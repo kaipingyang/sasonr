@@ -131,16 +131,23 @@ sas_tabulate_df <- function(df, ...) {
   data_api_tables(data_api_core_ir(df, "tabulate", step, tab_step_spec))
 }
 
-#' @rdname sas_data_procs
+#' PROC FREQ on a data frame
+#'
+#' The data-level form of PROC FREQ (spec 11): a data frame in, the ODS tables
+#' out, with the arguments of [sas_proc_freq()].
+#' @param df The input data frame.
+#' @param ... The arguments of [sas_proc_freq()] except `data`: `tables`
+#'   ([sas_freq_tables()]), `by`, `weight`, `exact` ([sas_freq_exact()]),
+#'   `output`, and the switches of the PROC statement.
+#' @return The ODS tables of the procedure.
+#' @examples
+#' d <- data.frame(arm = c("a", "a", "b"), sex = c("f", "m", "f"))
+#' as.data.frame(sas_freq_df(d, tables = sas_freq_tables("arm")))
 #' @export
-sas_freq_df <- function(data, tables, by = NULL, weight = NULL, options = "") {
-  if (!rlang::is_string(tables)) rlang::abort("`tables` must be the text of one TABLES statement.", class = "sasonr_error")
-  weight <- data_api_names(weight, "weight")
-  if (length(weight) > 1L) rlang::abort("`weight` must be one variable name.", class = "sasonr_error")
-  body <- paste0(data_api_stmt("by", data_api_names(by, "by")), data_api_stmt("weight", weight), "  tables ", tables, ";\n")
-  res <- data_api_core(data, "freq", data_api_text("freq", options, body), freq_step_spec)
-  # FREQ output that has no ODS
-  # table yet: it would be left out of the result
+sas_freq_df <- function(df, ...) {
+  step <- data_api_step("freq", df, rlang::enexprs(...), parent.frame())
+  res <- data_api_core_ir(df, "freq", step, freq_step_spec)
+  # FREQ output that has no ODS table yet: it would be left out of the result
   lines <- Filter(function(tb) identical(attr(tb, "template", exact = TRUE), "base.freq.lines"), res$tables)
   content <- Filter(function(tb) !isTRUE(attr(tb, "decor", exact = TRUE)), lines)
   if (any(lengths(lapply(content, attr, "lines")) > 0L)) {
@@ -149,6 +156,21 @@ sas_freq_df <- function(data, tables, by = NULL, weight = NULL, options = "") {
   res$tables <- Filter(function(tb) !identical(attr(tb, "template", exact = TRUE), "base.freq.lines"), res$tables)
   if (!length(res$tables)) abort_unsupported("sas_freq_df() without a printed table (NOPRINT)")
   data_api_tables(res)
+}
+
+#' PROC UNIVARIATE at the data level
+#'
+#' The data-level form of PROC UNIVARIATE (spec 11): a data frame in, the ODS
+#' tables out, with the arguments of [sas_proc_univariate()].
+#' @param df The input data frame.
+#' @param ... The arguments of [sas_proc_univariate()] except `data`.
+#' @return The ODS tables of the procedure.
+#' @examples
+#' sas_univariate_df(data.frame(x = c(1, 2, 3)), var = c(x))
+#' @export
+sas_univariate_df <- function(df, ...) {
+  step <- data_api_step("univariate", df, rlang::enexprs(...), parent.frame())
+  data_api_tables(data_api_core_ir(df, "univariate", step, univ_step_spec))
 }
 
 #' PROC TRANSPOSE on a data frame

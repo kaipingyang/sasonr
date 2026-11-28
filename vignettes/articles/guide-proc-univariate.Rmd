@@ -38,6 +38,37 @@ run;
 cat(res$listing, sep = "\n")
 ```
 
+## PROC UNIVARIATE as an R call
+
+The translation of the program writes the step as one call of
+`sas_proc_univariate()`, and `sas_run()` runs that same call. The options of
+the PROC statement are arguments (`noprint = TRUE`, `pctldef = 5`, `vardef = "df"`),
+and each statement is an argument named after it: `var`, `class`, `by`,
+`weight`, `format`, `label`, and `output` for the OUTPUT statement.
+
+```{r}
+cat(tail(as.character(sas_script(res)), 2), sep = "\n")
+```
+
+The same call in a session of your own:
+
+```{r}
+s <- sas_session(work = list(vitals = res$work$vitals))
+s |> sas_proc_univariate(data = "vitals", var = c(sbp))
+cat(head(sas_listing(s), 12), sep = "\n")
+```
+
+## On a data frame
+
+`sas_univariate_df()` runs the step on a data frame without a session: it takes
+the arguments of `sas_proc_univariate()`, with the data frame in place of
+`data`. `as.data.frame()` drops the table attributes and `sas_html()` gives the
+HTML document.
+
+```{r}
+as.data.frame(sas_univariate_df(data.frame(sbp = c(128, 124, 135)), var = c(sbp)))
+```
+
 ## The HTML output
 
 The same tables as an HTML document, from `sas_html()`:

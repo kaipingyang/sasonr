@@ -823,7 +823,7 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
   if (!is.function(fn)) rlang::abort("`fn` must be a function of `work`.", class = "sasonr_error")
   # the SAS text gives the variable attributes of the outputs and the log
   if (missing(.sas_src) || !inherits(.sas_src, "sas_src")) {
-    rlang::abort("`.sas_src` must come from `sas_src()` (the SAS text of the DATA step).", class = "sasonr_error")
+    rlang::abort("`.sas_src` must come from `sas_src()` (the source of the DATA step).", class = "sasonr_error")
   }
   if (!is.character(data)) rlang::abort("`data` must be a character vector.", class = "sasonr_error")
   b <- body(fn)
@@ -1033,9 +1033,20 @@ sas_proc_summary <- function(session, data = NULL, ..., .sas_src = NULL) {
 }
 
 #' @rdname sas_step_verbs
+#' @rdname sas_proc_verbs
 #' @export
-sas_proc_freq <- function(session, options = "", ..., line = 1L) {
-  script_submit(session, script_proc_text("freq", options, list(...), line), line[1])
+sas_proc_freq <- function(session, data = NULL, ..., .sas_src = NULL) {
+  dots <- rlang::enexprs(...)
+  if (proc_old_form(data, dots)) return(proc_old_run("freq", session, data, dots, parent.frame()))
+  proc_verb_args("freq", session, list(data = data), dots, parent.frame(), .sas_src)
+}
+
+#' @rdname sas_proc_verbs
+#' @export
+sas_proc_univariate <- function(session, data = NULL, ..., .sas_src = NULL) {
+  dots <- rlang::enexprs(...)
+  if (proc_old_form(data, dots)) return(proc_old_run("univariate", session, data, dots, parent.frame()))
+  proc_verb_args("univariate", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
 #' @rdname sas_proc_verbs

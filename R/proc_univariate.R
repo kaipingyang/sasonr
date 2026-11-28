@@ -38,6 +38,16 @@ univ_stat_label <- c(n = "number of nonmissing values", mean = "the mean", std =
 
 parse_proc_univariate <- function(p, line) {
   advance(p)
+  start <- p$pos
+  opts <- parse_univariate_options(p, line, "univariate")
+  # the text of the options (the R call of the step, proc_api.R)
+  opt_text <- if (p$pos > start) tok_render(p, start, p$pos - 1L)
+  advance(p)
+  body <- proc_parse_body(p, "univariate", parse_univariate_stmt)
+  list(type = "proc", name = "univariate", line = line, options = opts, stmts = body$stmts,
+       titles = body$titles, opt_text = opt_text)
+}
+parse_univariate_options <- function(p, line, pname) {
   opts <- list()
   while (tk_type(p) != "semi") {
     if (at_eof(p)) abort_syntax("missing semicolon after PROC UNIVARIATE", line)
@@ -69,8 +79,9 @@ parse_proc_univariate <- function(p, line) {
     opts$noprint <- TRUE
     advance(p)
   }
-  advance(p)
-  body <- proc_parse_body(p, "univariate", function(p, kw, sline) {
+  opts
+}
+parse_univariate_stmt <- function(p, kw, sline) {
     switch(kw,
       var = parse_items_stmt(p, "var"),
       output = parse_univ_output(p),
@@ -85,8 +96,6 @@ parse_proc_univariate <- function(p, line) {
       inset = abort_unsupported(paste0("PROC UNIVARIATE ", toupper(kw), " statement"), sline),
       abort_syntax("Statement is not valid or it is used out of proper order. (ERROR 180-322)", sline, tk_col(p), tk_val(p))
     )
-  })
-  list(type = "proc", name = "univariate", line = line, options = opts, stmts = body$stmts, titles = body$titles)
 }
 
 parse_univ_output <- function(p) {

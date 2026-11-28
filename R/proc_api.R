@@ -77,6 +77,14 @@ proc_api_spec$tabulate <- list(kind = "options", ds = c("data", "out", "classdat
                                 stmt = "parse_tabulate_stmt", stat = NULL, state = "tab_uns", state_field = "unsupported",
                                 opt_alias = c(format = "format_opt"),
                                 stmts = c("class", "var", "table", "tables", "keylabel", "where", "by", "format", "label"))
+proc_api_spec$freq <- list(kind = "options", ds = "data", options = "parse_freq_options",
+                               stmt = "parse_freq_stmt", stat = NULL,
+                               stmts = c("tables", "by", "where", "weight", "exact", "output", "format",
+                                         "label", "attrib"))
+proc_api_spec$univariate <- list(kind = "options", ds = "data", options = "parse_univariate_options",
+                                  stmt = "parse_univariate_stmt", stat = NULL,
+                                  stmts = c("var", "output", "where", "format", "label", "attrib", "by",
+                                            "class", "weight"))
 proc_api_spec$transpose <- list(kind = "options", ds = c("data", "out"), options = "parse_transpose_options",
                                  stmt = "parse_transpose_stmt", stat = NULL, opt_alias = c(label = "label_opt"),
                                  stmts = c("var", "id", "idlabel", "copy", "by", "where", "format", "label", "attrib"))
@@ -128,7 +136,7 @@ proc_stmt_of_arg <- function(name, kw, e, state = NULL) {
 # The argument of a statement node: names when the statement is plain
 # variable names (BY with desc()), else its SAS text; NULL when the text was
 # not kept (a token form tok_render() does not write).
-proc_stmt_value <- function(s) {
+proc_stmt_value <- function(s, proc = NULL) {
   if (identical(s$stmt, "output")) return(proc_output_call(s) %||% s[["text"]])
   if (identical(s$stmt, "format")) return(proc_format_value(s) %||% s[["text"]])
   if (identical(s$stmt, "by")) {
@@ -145,7 +153,16 @@ proc_stmt_value <- function(s) {
   if (is.null(text)) return(NULL)
   # SAS syntax without an R form, marked: an expression, a variable list
   if (identical(s$stmt, "where")) return(rlang::call2("sas_expr", text))
-  if (identical(s$stmt, "table")) return(rlang::call2("sas_tabulate_table", text))
+  # TABLES and TABLE: FREQ has sas_freq_tables(), TABULATE sas_tabulate_table()
+  if (s$stmt %in% c("table", "tables")) {
+    if (identical(proc, "freq")) return(rlang::call2("sas_freq_tables", text))
+    if (!identical(s$stmt, "table")) return(text)
+    return(rlang::call2("sas_tabulate_table", text))
+  }
+  # FREQ EXACT: the tests as names, which sas_freq_exact() reads
+  if (identical(s$stmt, "exact") && identical(proc, "freq") && length(s$kws)) {
+    return(rlang::call2("sas_freq_exact", !!!lapply(s$kws, rlang::sym)))
+  }
   if (s$stmt %in% c("var", "id", "sum", "sumby", "copy", "idlabel") || (identical(s$stmt, "class") && !length(s$opts))) {
     return(rlang::call2("sas_vars", text))
   }
@@ -214,7 +231,7 @@ proc_call_of_ir <- function(step, src = NULL) {
     if (is.null(oa)) return(NULL)
     args <- c(args, oa)
     for (s in step$stmts) {
-      v <- proc_stmt_value(s)
+      v <- proc_stmt_value(s, step$name)
       if (is.null(v)) return(NULL)
       args <- c(args, stats::setNames(list(v), s$stmt))
     }
@@ -229,7 +246,7 @@ proc_call_of_ir <- function(step, src = NULL) {
   for (nm in sp$flags) if (isTRUE(o[[nm]])) args[[nm]] <- TRUE
   for (nm in sp$values) if (!is.null(o[[nm]])) args[[nm]] <- o[[nm]]
   for (s in step$stmts) {
-    v <- proc_stmt_value(s)
+    v <- proc_stmt_value(s, step$name)
     if (is.null(v)) return(NULL)
     args <- c(args, stats::setNames(list(v), s$stmt))
   }
@@ -293,7 +310,7 @@ proc_step_text <- function(step) {
                   vapply(intersect(sp$values, names(o)), function(nm) paste0(nm, "='", gsub("'", "''", o[[nm]]), "'"), "")),
                 collapse = " ")
   body <- vapply(step$stmts, function(s) {
-    v <- proc_stmt_value(s)
+    v <- proc_stmt_value(s, step$name)
     paste0("  ", s$stmt, " ", if (is.character(v)) v else proc_stmt_arg_text(v, s$stmt), ";")
   }, "")
   paste(c(paste0(head, ";"), body, "run;"), collapse = "\n")
@@ -443,6 +460,10 @@ proc_output_spec_text <- function(k, e) {
 # The sas_stats_output() call of an OUTPUT statement node, or NULL (a form it does
 # not write: variable ranges, a reference whose text was not kept).
 proc_output_call <- function(s) {
+  # parts of the statement sas_stats_output() does not write: the statement
+  # runs as its SAS text instead (NULL), never as a call that loses them
+  known <- c("out", "specs", "opts", "stmt", "line", "text")
+  if (length(setdiff(names(s), known))) return(NULL)
   args <- list()
   if (!is.null(s$out)) {
     t <- proc_ds_value(s$out)
@@ -648,7 +669,8 @@ proc_ds_call <- function(text) {
 # Is `e` a call of one of the helpers that build the arguments of the verbs
 # (they are evaluated where the verb reads its arguments)?
 proc_helper_call <- function(e) {
-  is.call(e) && is.symbol(e[[1]]) && as.character(e[[1]]) %in% c("sas_stats_output", "sas_expr", "sas_vars", "sas_dataset", "sas_tabulate_table")
+  is.call(e) && is.symbol(e[[1]]) && as.character(e[[1]]) %in% c("sas_stats_output", "sas_expr", "sas_vars", "sas_dataset",
+                                            "sas_tabulate_table", "sas_freq_tables", "sas_freq_exact")
 }
 
 # The argument of a data set reference: its name, or a sas_dataset() call, or its

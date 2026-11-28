@@ -44,7 +44,7 @@ test_that("arguments are checked", {
 
 test_that("sas_freq_df() gives the OneWayFreqs table of the program", {
   d <- data.frame(g = c("a", "a", "b", NA), w = c(1, 2, 3, 4))
-  tb <- sas_freq_df(d, "g")
+  tb <- sas_freq_df(d, tables = sas_freq_tables("g"))
   expect_s3_class(tb, "sasonr_ods_table")
   expect_identical(attr(tb, "name"), "OneWayFreqs")
   expect_identical(attr(tb, "path"), "Freq.Table1.OneWayFreqs")
@@ -52,36 +52,36 @@ test_that("sas_freq_df() gives the OneWayFreqs table of the program", {
   expect_equal(tb$CumPercent, c(200 / 3, 100))
   r <- sas_run("data d; input g $ w; datalines;\na 1\na 2\nb 3\n. 4\n;\nrun;\nproc freq data=d; tables g; run;")
   expect_equal(as.data.frame(r$ods[[1]])[-1], as.data.frame(tb)[-1])
-  tw <- sas_freq_df(d, "g", weight = "w")
+  tw <- sas_freq_df(d, tables = sas_freq_tables("g"), weight = "w")
   expect_equal(tw$Frequency, c(3, 3))
-  two <- sas_freq_df(d, "g w")
+  two <- sas_freq_df(d, tables = sas_freq_tables("g w"))
   expect_s3_class(two, "sasonr_ods_list")
   expect_identical(vapply(two, attr, "", "path"), c("Freq.Table1.OneWayFreqs", "Freq.Table2.OneWayFreqs"))
 })
 
 test_that("sas_freq_df() fails loud on output without an ODS table yet", {
   d <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "y"), k = c("u", "u", "v"))
-  ct <- sas_freq_df(d, "g*h")
+  ct <- sas_freq_df(d, tables = sas_freq_tables("g*h"))
   expect_identical(attr(ct, "name"), "CrossTabFreqs")
   expect_identical(ct[["_TYPE_"]], c("11", "11", "10", "11", "11", "10", "01", "01", "00"))
   expect_equal(ct$Frequency, c(1, 1, 2, 0, 1, 1, 1, 2, 3))
-  st <- sas_freq_df(d, "g*h / chisq fisher")
+  st <- sas_freq_df(d, tables = sas_freq_tables("g*h / chisq fisher"))
   expect_identical(vapply(st, attr, "", "name"), c("CrossTabFreqs", "ChiSq", "FishersExact"))
   expect_identical(st[[2]]$Statistic[1], "Chi-Square")
   expect_identical(st[[3]]$Name, c("FISHER_F", "XPL_FISH", "XPR_FISH", "XPT_FISH", "XP2_FISH"))
-  expect_identical(vapply(sas_freq_df(d, "g*h*k"), attr, "", "name"), c("CrossTabFreqs", "CrossTabFreqs"))
-  expect_identical(attr(sas_freq_df(d, "g*h / list"), "name"), "List")
-  expect_identical(attr(sas_freq_df(d, "g*h / relrisk")[[2]], "name"), "RelativeRisks")
-  expect_identical(vapply(sas_freq_df(d, "g / chisq"), attr, "", "name"), c("OneWayFreqs", "OneWayChiSq"))
-  expect_identical(vapply(sas_freq_df(d, "g / binomial"), attr, "", "name"),
+  expect_identical(vapply(sas_freq_df(d, tables = sas_freq_tables("g*h*k")), attr, "", "name"), c("CrossTabFreqs", "CrossTabFreqs"))
+  expect_identical(attr(sas_freq_df(d, tables = sas_freq_tables("g*h / list")), "name"), "List")
+  expect_identical(attr(sas_freq_df(d, tables = sas_freq_tables("g*h / relrisk"))[[2]], "name"), "RelativeRisks")
+  expect_identical(vapply(sas_freq_df(d, tables = sas_freq_tables("g / chisq")), attr, "", "name"), c("OneWayFreqs", "OneWayChiSq"))
+  expect_identical(vapply(sas_freq_df(d, tables = sas_freq_tables("g / binomial")), attr, "", "name"),
                    c("OneWayFreqs", "Binomial", "BinomialCLs", "BinomialTest"))
-  expect_identical(vapply(sas_freq_df(d, "g / binomial chisq"), attr, "", "name"),
+  expect_identical(vapply(sas_freq_df(d, tables = sas_freq_tables("g / binomial chisq")), attr, "", "name"),
                    c("OneWayFreqs", "OneWayChiSq", "Binomial", "BinomialCLs", "BinomialTest"))
-  expect_identical(attr(sas_freq_df(d, "g", options = "nlevels")[[1]], "name"), "NLevels")
-  expect_match(sas_html(sas_freq_df(d, "g*h")), "Table\u00a0of\u00a0g\u00a0by\u00a0h", fixed = TRUE)
-  expect_match(sas_html(sas_freq_df(d, "g / binomial")), "Test of H0: Proportion = 0.5", fixed = TRUE)
+  expect_identical(attr(sas_freq_df(d, tables = sas_freq_tables("g"), nlevels = TRUE)[[1]], "name"), "NLevels")
+  expect_match(sas_html(sas_freq_df(d, tables = sas_freq_tables("g*h"))), "Table\u00a0of\u00a0g\u00a0by\u00a0h", fixed = TRUE)
+  expect_match(sas_html(sas_freq_df(d, tables = sas_freq_tables("g / binomial"))), "Test of H0: Proportion = 0.5", fixed = TRUE)
   d2 <- data.frame(g = c("a", "a", "b", "b", "a", "b"), h = c("x", "y", "x", "y", "x", "y"))
-  expect_match(sas_html(sas_freq_df(d2, "g*h / relrisk(cl=wald)")), "Relative Risk =", fixed = TRUE)
+  expect_match(sas_html(sas_freq_df(d2, tables = sas_freq_tables("g*h / relrisk(cl=wald)"))), "Relative Risk =", fixed = TRUE)
 })
 
 test_that("sas_html() fails loud on PROC PRINT and PROC FREQ output instead of leaving it out", {

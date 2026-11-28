@@ -77,11 +77,50 @@ res <- sas_run(paste(prog, "proc freq data=ae noprint; tables arm*sev / out=coun
 res$work$counts
 ```
 
+## PROC FREQ as an R call
+
+The translation of the program writes the step as one call of
+`sas_proc_freq()`, and `sas_run()` runs that same call. The options of the PROC
+statement are arguments (`noprint = TRUE`, `order = "formatted"`), and each
+statement is an argument named after it: `tables` from `sas_freq_tables()`,
+`exact` from `sas_freq_exact()`, `by`, `weight`, `format`, `label`.
+
+```{r}
+prog_call <- paste(
+  "data ae;",
+  "  input arm $ sev $;",
+  "  datalines;",
+  "A MILD", "A SEVERE", "B MILD", "B MILD", ";", "run;",
+  "proc freq data=ae;",
+  "  tables arm*sev / chisq;",
+  "  exact fisher;",
+  "run;")
+res_call <- sas_run(prog_call)
+cat(tail(as.character(sas_script(res_call)), 2), sep = "\n")
+```
+
+The same call in a session of your own:
+
+```{r}
+s <- sas_session(work = list(ae = res_call$work$ae))
+s |> sas_proc_freq(data = "ae", tables = sas_freq_tables("arm*sev / chisq"),
+                   exact = sas_freq_exact(fisher))
+cat(head(sas_listing(s), 12), sep = "\n")
+```
+
+`sas_freq_tables()` checks its text with the TABLES parser, so a request the
+parser does not accept fails at the call, not inside the procedure.
+
 ## On a data frame
 
-`sas_freq_df()` runs a one-way table on a data frame.
+`sas_freq_df()` runs the step on a data frame without a session: it takes the
+arguments of `sas_proc_freq()`, with the data frame in place of `data`. The step
+is built and computed as the step of a program, so the table is the one the
+program gives. `as.data.frame()` drops the table attributes, `sas_log()` gives
+the WARNINGs and NOTEs of the computation and `sas_html()` the HTML document.
 
 ```{r}
 df <- data.frame(sev = c("MILD", "MILD", "SEVERE"))
-as.data.frame(sas_freq_df(df, "sev"))
+as.data.frame(sas_freq_df(df, tables = sas_freq_tables("sev")))
 ```
+

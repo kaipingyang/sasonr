@@ -15,7 +15,7 @@
 \usage{
 sas_data_step(session, data, fn, .sas_src, level = NULL)
 
-sas_proc_freq(session, options = "", ..., line = 1L)
+sas_proc_freq(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_sql(session, sql, options = "", line = 1L)
 
@@ -45,15 +45,15 @@ text gives the attributes of the output data sets and the log).}
 \item{level}{\code{NULL} (the level of the translation) or \code{"L3"} (the step ran
 row by row).}
 
-\item{options}{Options of the PROC (or OPTIONS) statement as SAS text.}
-
 \item{...}{Statements of the PROC step: \code{name = "text"}.}
+
+\item{sql}{SQL statements, each ending with a semicolon.}
+
+\item{options}{Options of the PROC (or OPTIONS) statement as SAS text.}
 
 \item{line}{The SAS line the step starts on (line numbers in the log). For
 the PROC verbs also one line per statement, the PROC statement first, to
 keep the program's layout.}
-
-\item{sql}{SQL statements, each ending with a semicolon.}
 
 \item{sas}{SAS text of the step.}
 

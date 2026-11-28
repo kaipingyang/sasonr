@@ -24,6 +24,16 @@ freq_stat_gate <- function(k, line) {
 
 parse_proc_freq <- function(p, line) {
   advance(p)
+  start <- p$pos
+  opts <- parse_freq_options(p, line, "freq")
+  # the text of the options (the R call of the step, proc_api.R)
+  opt_text <- if (p$pos > start) tok_render(p, start, p$pos - 1L)
+  advance(p)
+  body <- proc_parse_body(p, "freq", parse_freq_stmt)
+  list(type = "proc", name = "freq", line = line, options = opts, stmts = body$stmts, titles = body$titles,
+       opt_text = opt_text)
+}
+parse_freq_options <- function(p, line, pname) {
   opts <- list()
   while (tk_type(p) != "semi") {
     if (at_eof(p)) abort_syntax("missing semicolon after PROC FREQ", line)
@@ -47,8 +57,9 @@ parse_proc_freq <- function(p, line) {
     opts[[o]] <- TRUE
     advance(p)
   }
-  advance(p)
-  body <- proc_parse_body(p, "freq", function(p, kw, sline) {
+  opts
+}
+parse_freq_stmt <- function(p, kw, sline) {
     switch(kw,
       table = ,
       tables = parse_freq_tables(p),
@@ -108,8 +119,53 @@ parse_proc_freq <- function(p, line) {
       attrib = parse_attrib(p),
       abort_syntax("Statement is not valid or it is used out of proper order. (ERROR 180-322)", sline, tk_col(p), tk_val(p))
     )
-  })
-  list(type = "proc", name = "freq", line = line, options = opts, stmts = body$stmts, titles = body$titles)
+}
+
+#' The TABLES statement of PROC FREQ
+#'
+#' Builds the `tables` argument of [sas_proc_freq()] and [sas_freq_df()]: the
+#' cross tabulation with its `/` options, checked by the TABLES parser.
+#' @param text The TABLES request: `"a*b / chisq nocum"`.
+#' @return The statement as text (class `sas_stmt_text`), which the verbs read.
+#' @examples
+#' sas_freq_tables("arm * sex / chisq nocum")
+#' @export
+sas_freq_tables <- function(text) {
+  if (!rlang::is_string(text) || !nzchar(trimws(text))) {
+    rlang::abort("`text` must be a TABLES request (a string).", class = "sasonr_error")
+  }
+  p <- new_parser(sas_lex(paste0("tables ", text, ";")))
+  parse_freq_tables(p)
+  if (!at_eof(p)) abort_syntax(paste0("unexpected ", tok_desc(p), " in `sas_freq_tables()`"))
+  structure(text, class = c("sas_freq_tables", "sas_stmt_text"))
+}
+
+#' The EXACT statement of PROC FREQ
+#'
+#' Builds the `exact` argument of [sas_proc_freq()] and [sas_freq_df()]: the
+#' exact tests to request, given as names.
+#' @param ... The tests: `fisher`, `binomial`, `relrisk`, `riskdiff`, `chisq`.
+#' @return The statement as text (class `sas_stmt_text`).
+#' @examples
+#' sas_freq_exact(fisher)
+#' sas_freq_exact(fisher, chisq)
+#' @export
+sas_freq_exact <- function(...) {
+  q <- rlang::enexprs(...)
+  allowed <- c("fisher", "binomial", "bin", "relrisk", "riskdiff", "chisq")
+  words <- character()
+  for (e in q) {
+    w <- if (rlang::is_symbol(e)) rlang::as_string(e) else if (rlang::is_string(e)) e else NULL
+    if (is.null(w)) rlang::abort("`sas_freq_exact()` takes test names: `fisher`, `chisq`, ...", class = "sasonr_error")
+    w <- tolower(w)
+    if (!w %in% allowed) {
+      rlang::abort(paste0("Unknown EXACT test ", toupper(w), " in `sas_freq_exact()`."), class = "sasonr_error")
+    }
+    words <- c(words, w)
+  }
+  if (!length(words)) rlang::abort("`sas_freq_exact()` needs at least one test.", class = "sasonr_error")
+  text <- paste(words, collapse = " ")
+  structure(text, class = c("sas_freq_exact", "sas_stmt_text"))
 }
 
 # BINOMIAL( options ): P=, LEVEL=, CL= (single value or a list),

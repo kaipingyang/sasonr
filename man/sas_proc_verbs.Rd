@@ -6,6 +6,7 @@
 \alias{sas_proc_print}
 \alias{sas_proc_means}
 \alias{sas_proc_summary}
+\alias{sas_proc_univariate}
 \alias{sas_proc_transpose}
 \alias{sas_proc_tabulate}
 \title{PROC SORT, PRINT, MEANS, SUMMARY, TRANSPOSE and TABULATE as R calls}
@@ -17,6 +18,8 @@ sas_proc_print(session, data = NULL, ..., .sas_src = NULL)
 sas_proc_means(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_summary(session, data = NULL, ..., .sas_src = NULL)
+
+sas_proc_univariate(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_transpose(session, data = NULL, ..., .sas_src = NULL)
 

@@ -2,18 +2,14 @@
 % Please edit documentation in R/data_api.R
 \name{sas_data_procs}
 \alias{sas_data_procs}
-\alias{sas_freq_df}
 \title{Data-level PROC FREQ}
-\usage{
-sas_freq_df(data, tables, by = NULL, weight = NULL, options = "")
-}
 \arguments{
 \item{data}{A data frame.}
 
+\item{by}{BY variable names (a character vector).}
+
 \item{tables}{The TABLES statement of PROC FREQ, as SAS text (\code{"grp sex"},
 \code{"grp / nocum"}).}
-
-\item{by}{BY variable names (a character vector).}
 
 \item{weight}{The WEIGHT variable (one name).}
 
