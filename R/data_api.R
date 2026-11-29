@@ -55,36 +55,6 @@ data_api_tables <- function(res) {
   out
 }
 
-#' Data-level PROC FREQ
-#'
-#' Run one procedure on a data frame without writing a SAS program.
-#' `sas_freq_df()` returns the ODS
-#' table of the step (a `sasonr_ods_table`, a tibble with the SAS table
-#' attributes), or a list of them when there are several (one per BY group
-#' or table request); `sas_freq_df()` supports one-way (OneWayFreqs) and
-#' two-way (CrossTabFreqs) tables without statistics options so far.  The arguments are read by the same parser
-#' and specification builder as the PROC step of a program, and the
-#' computation is the one [sas_run()] calls for that step, so the values and
-#' the column attributes are the same.  `sas_log()` gives the WARNINGs and
-#' NOTEs of the computation and `sas_html()` the HTML document of the tables
-#' (both are S3 generics with methods for these results).
-#'
-#' @param data A data frame.
-#' @param by BY variable names (a character vector).
-#' @param tables The TABLES statement of PROC FREQ, as SAS text (`"grp sex"`,
-#'   `"grp / nocum"`).
-#' @param weight The WEIGHT variable (one name).
-#' @param options Further options of the PROC statement, as SAS text.
-#' @return See Description.
-#' @examples
-#' d <- data.frame(grp = c("a", "a", "b"), x = c(1, 2, 4))
-
-
-#' as.data.frame(sas_freq_df(d, "grp"))
-
-#' @name sas_data_procs
-NULL
-
 #' PROC MEANS and PROC SUMMARY on a data frame
 #'
 #' Runs one PROC MEANS (or SUMMARY) step on a data frame, without a session

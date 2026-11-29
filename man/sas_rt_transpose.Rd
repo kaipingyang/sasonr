@@ -7,9 +7,9 @@
 sas_rt_transpose(df, sp)
 }
 \arguments{
-\item{sp}{Specification built by the translator.}
+\item{df}{Input data (after WHERE).}
 
-\item{d}{Input data (after WHERE).}
+\item{sp}{Specification built by the translator.}
 }
 \description{
 PROC TRANSPOSE engine

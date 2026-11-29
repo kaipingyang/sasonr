@@ -821,15 +821,17 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 #' [sas_run()] itself runs for them.
 #'
 #' Options of the PROC statement are arguments: `data` and `out` name data
-#' sets (`"adsl"`, `"lib.adsl"`, with data set options in SAS form if any:
-#' `"adsl(where=(age > 30))"`); switches are `TRUE` (`nodupkey = TRUE`,
+#' sets (`"adsl"`, `"lib.adsl"`; with data set options built by
+#' [sas_dataset()]: `sas_dataset("adsl", where = sas_expr("age > 30"))`);
+#' switches are `TRUE` (`nodupkey = TRUE`,
 #' `noobs = TRUE`); valued options are strings (`split = "*"`).
 #'
 #' Each statement is an argument named after it, in the order of the step
 #' (a statement given twice is two arguments): variable names
 #' (`by = c(usubjid, desc(age))`, `var = c(a, b)`), or the statement's SAS
 #' text as strings (`by = c("usubjid", "descending age")`, `var = "x1-x5"`,
-#' `where = "age > 30"`, `format = "aval 8.2"`). A vector held in a variable
+#' `format = "aval 8.2"`); a WHERE condition is built by [sas_expr()]
+#' (`where = sas_expr("age > 30")`). A vector held in a variable
 #' is injected with `!!`.
 #'
 #' @param session A session from [sas_session()].
@@ -864,6 +866,7 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 #'   FORMAT takes a named vector
 #'   (`format = c(aval = "8.2")`). A statement value held in a variable is
 #'   injected with `!!`. Any other argument fails.
+#' @param base The BASE= data set of PROC APPEND (a name).
 #' @param .sas_src The SAS source of the step, [sas_src()]: the source echo
 #'   and line numbers of the log. Without it the log echoes a SAS form of the
 #'   call from line 1.
@@ -872,7 +875,7 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 #' s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3), x = c(5, NA, 7))))
 #' s |> sas_proc_sort(data = "a", out = "b", by = desc(id))
 #' sas_work(s)$b
-#' s |> sas_proc_print(data = "b", noobs = TRUE, var = c(id, x), where = "id > 1")
+#' s |> sas_proc_print(data = "b", noobs = TRUE, var = c(id, x), where = sas_expr("id > 1"))
 #' cat(sas_listing(s), sep = "\n")
 #' @name sas_proc_verbs
 NULL

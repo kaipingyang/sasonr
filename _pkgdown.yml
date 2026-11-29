@@ -92,21 +92,24 @@ reference:
   - sas_proc_verbs
   - sas_step_verbs
 - title: Building the arguments of the step verbs
-  desc: Data sets with data set options, SAS expressions and variable lists, the OUTPUT statement of PROC MEANS, the source of a step.
+  desc: Data sets with data set options, SAS expressions and variable lists, the OUTPUT statement of PROC MEANS, the TABLE of PROC TABULATE, the TABLES and EXACT statements of PROC FREQ, the source of a step.
   contents:
   - sas_dataset
   - sas_syntax
   - sas_stats_output
   - sas_tabulate_table
+  - sas_freq_tables
+  - sas_freq_exact
   - sas_src
 - title: Procedures on data frames
   desc: Run one procedure on a data frame without writing a SAS program.
   contents:
   - sas_means_df
+  - sas_freq_df
+  - sas_univariate_df
   - sas_transpose_df
   - sas_tabulate_df
   - sas_contents_df
-  - sas_data_procs
   - sas_sort_df
 - title: Front end (lexer, parser, analysis)
   contents:

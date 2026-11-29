@@ -82,6 +82,8 @@ injected with \verb{!!}. Any other argument fails.}
 \item{.sas_src}{The SAS source of the step, \code{\link[=sas_src]{sas_src()}}: the source echo
 and line numbers of the log. Without it the log echoes a SAS form of the
 call from line 1.}
+
+\item{base}{The BASE= data set of PROC APPEND (a name).}
 }
 \value{
 The session, invisibly.
@@ -94,21 +96,23 @@ the calls \code{\link[=sas_script]{sas_script()}} writes for these steps, and th
 }
 \details{
 Options of the PROC statement are arguments: \code{data} and \code{out} name data
-sets (\code{"adsl"}, \code{"lib.adsl"}, with data set options in SAS form if any:
-\code{"adsl(where=(age > 30))"}); switches are \code{TRUE} (\code{nodupkey = TRUE},
+sets (\code{"adsl"}, \code{"lib.adsl"}; with data set options built by
+\code{\link[=sas_dataset]{sas_dataset()}}: \code{sas_dataset("adsl", where = sas_expr("age > 30"))});
+switches are \code{TRUE} (\code{nodupkey = TRUE},
 \code{noobs = TRUE}); valued options are strings (\code{split = "*"}).
 
 Each statement is an argument named after it, in the order of the step
 (a statement given twice is two arguments): variable names
 (\code{by = c(usubjid, desc(age))}, \code{var = c(a, b)}), or the statement's SAS
 text as strings (\code{by = c("usubjid", "descending age")}, \code{var = "x1-x5"},
-\code{where = "age > 30"}, \code{format = "aval 8.2"}). A vector held in a variable
+\code{format = "aval 8.2"}); a WHERE condition is built by \code{\link[=sas_expr]{sas_expr()}}
+(\code{where = sas_expr("age > 30")}). A vector held in a variable
 is injected with \verb{!!}.
 }
 \examples{
 s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3), x = c(5, NA, 7))))
 s |> sas_proc_sort(data = "a", out = "b", by = desc(id))
 sas_work(s)$b
-s |> sas_proc_print(data = "b", noobs = TRUE, var = c(id, x), where = "id > 1")
+s |> sas_proc_print(data = "b", noobs = TRUE, var = c(id, x), where = sas_expr("id > 1"))
 cat(sas_listing(s), sep = "\n")
 }

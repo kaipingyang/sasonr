@@ -121,7 +121,7 @@ transpose_valid_name <- function(s) {
 }
 
 #' PROC TRANSPOSE engine
-#' @param d Input data (after WHERE).
+#' @param df Input data (after WHERE).
 #' @param sp Specification built by the translator.
 #' @export
 #' @keywords internal
