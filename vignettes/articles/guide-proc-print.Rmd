@@ -113,7 +113,7 @@ The translation of the program writes each PROC PRINT step as one call of
 statement are arguments (`noobs = TRUE`, `split = "*"`), each statement is an
 argument named after it: variable names (`var = c(subj, sbp)`), a named
 vector for FORMAT (`format = c(sbp = "5.1")`), and `sas_expr()` for the WHERE
-condition, which follows the SAS rules (`where = sas_expr("sbp > 125")`).
+condition, written as in the program (`where = sas_expr("sbp > 125")`).
 A data set with data set options is `sas_dataset("vitals", keep = c(subj, sbp))`.
 
 ```{r}
