@@ -94,7 +94,7 @@ prog_call <- paste(
   "proc freq data=ae;",
   "  tables arm*sev / chisq;",
   "  exact fisher;",
-  "run;")
+  "run;", sep = "\n")
 res_call <- sas_run(prog_call)
 cat(tail(as.character(sas_script(res_call)), 2), sep = "\n")
 ```
