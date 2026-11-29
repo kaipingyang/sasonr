@@ -85,6 +85,15 @@ proc_api_spec$univariate <- list(kind = "options", ds = "data", options = "parse
                                   stmt = "parse_univariate_stmt", stat = NULL,
                                   stmts = c("var", "output", "where", "format", "label", "attrib", "by",
                                             "class", "weight"))
+# PROC APPEND and PROC DELETE parse into a PROC DATASETS step (`origin`
+# names them); `build` makes that step from their options.  `ds_list`: an
+# option that takes several data sets (`data = c("a", "b")`).
+proc_api_spec$append <- list(kind = "options", ds = c("base", "data", "out", "new"), options = "parse_append_options",
+                             build = "append_ir", stat = NULL, stmts = character())
+proc_api_spec$delete <- list(kind = "options", ds = character(), ds_list = "data", options = "parse_delete_options",
+                             build = "delete_ir", stat = NULL, stmts = character())
+proc_api_spec$contents <- list(kind = "options", ds = c("data", "out"), options = "parse_contents_options",
+                               stmt = "parse_contents_stmt", stat = NULL, stmts = character())
 proc_api_spec$transpose <- list(kind = "options", ds = c("data", "out"), options = "parse_transpose_options",
                                  stmt = "parse_transpose_stmt", stat = NULL, opt_alias = c(label = "label_opt"),
                                  stmts = c("var", "id", "idlabel", "copy", "by", "where", "format", "label", "attrib"))
@@ -191,9 +200,12 @@ proc_ir_of_args <- function(name, opts, stmts, line = 1L) {
     p <- new_parser(sas_lex(paste0(text, ";")))
     if (!is.null(state)) p[[sp$state]] <- state
     o <- match.fun(sp$options)(p, 1L, name)
-    if (!identical(tk_type(p), "semi") || p$pos != p$n) abort_syntax(paste0("unexpected ", tok_desc(p), " in the options of `sas_proc_", name, "()`"))
-    ir <- list(type = "proc", name = name, line = vctrs::vec_cast(line, integer()), options = o, stmts = unname(nodes),
-               titles = list(), opt_text = if (nzchar(text)) text)
+    # (an option parser stops at the semicolon, or reads it too)
+    if (!(at_eof(p) || (identical(tk_type(p), "semi") && p$pos == p$n))) abort_syntax(paste0("unexpected ", tok_desc(p), " in the options of `sas_proc_", name, "()`"))
+    ir <- if (!is.null(sp$build)) match.fun(sp$build)(o, vctrs::vec_cast(line, integer())) else
+      list(type = "proc", name = name, line = vctrs::vec_cast(line, integer()), options = o, stmts = unname(nodes),
+           titles = list())
+    ir$opt_text <- if (nzchar(text)) text
     if (!is.null(state)) ir[[sp$state_field]] <- state$list
     return(ir)
   }
@@ -220,23 +232,29 @@ proc_ir_of_args <- function(name, opts, stmts, line = 1L) {
   list(type = "proc", name = name, options = o, stmts = unname(nodes), titles = list(), line = vctrs::vec_cast(line, integer()))
 }
 
+# The name of the verb of a step: PROC APPEND and PROC DELETE steps are PROC
+# DATASETS steps with an `origin`.
+proc_api_name <- function(step) if (!is.null(step[["origin"]])) step[["origin"]] else step$name
+
 # The R call of a step (IR -> call); NULL when the step has a part the call
 # cannot hold (a statement whose text was not kept).  `src` a sas_src or NULL.
 proc_call_of_ir <- function(step, src = NULL) {
-  sp <- proc_api_spec[[step$name]]
+  name <- proc_api_name(step)
+  sp <- proc_api_spec[[name]]
   o <- step$options
   args <- list(quote(s))
   if (identical(sp$kind, "options")) {
-    oa <- proc_opts_args(step$name, step[["opt_text"]])
+    oa <- proc_opts_args(name, step[["opt_text"]])
     if (is.null(oa)) return(NULL)
     args <- c(args, oa)
-    for (s in step$stmts) {
+    # (a built step has no statements of its own)
+    if (is.null(sp$build)) for (s in step$stmts) {
       v <- proc_stmt_value(s, step$name)
       if (is.null(v)) return(NULL)
       args <- c(args, stats::setNames(list(v), s$stmt))
     }
     if (!is.null(src)) args$.sas_src <- rlang::call2("sas_src", src$lines, src$text)
-    return(rlang::call2(paste0("sas_proc_", step$name), !!!args))
+    return(rlang::call2(paste0("sas_proc_", name), !!!args))
   }
   for (nm in c("data", "out")) {
     if (is.null(o[[nm]])) next
@@ -294,7 +312,7 @@ proc_ir_via_call <- function(step) {
   if (is.null(call)) return(step)
   ir <- proc_ir_of_call(call, step$line)
   if (!identical(proc_ir_core(ir), proc_ir_core(step))) {
-    abort_unsupported(paste0("a PROC ", toupper(step$name), " step whose R call gives a different step"), step$line)
+    abort_unsupported(paste0("a PROC ", toupper(proc_api_name(step)), " step whose R call gives a different step"), step$line)
   }
   step
 }
@@ -302,8 +320,10 @@ proc_ir_via_call <- function(step) {
 # The SAS text of a step IR (the source echo of a verb called without
 # `.sas_src`).
 proc_step_text <- function(step) {
-  sp <- proc_api_spec[[step$name]]
+  name <- proc_api_name(step)
+  sp <- proc_api_spec[[name]]
   o <- step$options
+  if (!is.null(sp$build)) return(paste0(paste(c(paste("proc", name), step[["opt_text"]]), collapse = " "), ";\nrun;"))
   head <- if (identical(sp$kind, "options")) paste(c(paste("proc", step$name), step[["opt_text"]]), collapse = " ") else
     paste(c(paste("proc", step$name), if (!is.null(o$data)) paste0("data=", proc_ds_text(o$data)),
                   if (!is.null(o$out)) paste0("out=", proc_ds_text(o$out)), intersect(sp$flags, names(o)),
@@ -346,6 +366,19 @@ proc_opts_args <- function(name, opt_text) {
     }
     if (!is.null(args[[w]])) return(NULL)
     advance(p, 2L)
+    if (w %in% sp$ds_list) {
+      v <- character()
+      while (tk_type(p) == "name" && !is_op(p, "=", 1L)) {
+        start <- p$pos
+        parse_ds_ref(p, "input")
+        t <- tok_render(p, start, p$pos - 1L)
+        if (is.null(t) || grepl("(", t, fixed = TRUE)) return(NULL)
+        v <- c(v, t)
+      }
+      if (!length(v)) return(NULL)
+      args[[w]] <- v
+      next
+    }
     if (w %in% sp$ds) {
       start <- p$pos
       parse_ds_ref(p, "input")
@@ -384,7 +417,9 @@ proc_opts_text <- function(name, opts) {
   for (nm in names(opts)) {
     v <- opts[[nm]]
     if (nm %in% sp$opt_alias) nm <- names(sp$opt_alias)[match(nm, sp$opt_alias)]
-    if (identical(nm, "stats")) {
+    if (nm %in% sp$ds_list && is.character(v) && length(v) && !anyNA(v)) {
+      out <- c(out, paste0(nm, "=", paste(v, collapse = " ")))
+    } else if (identical(nm, "stats")) {
       t <- proc_stmt_arg_text(v)
       if (is.null(t)) rlang::abort("`stats` takes statistic names (`c(n, mean)`) or strings.", class = "sasonr_error")
       out <- c(out, t)
@@ -430,7 +465,8 @@ sas_stats_output <- function(out = NULL, ..., autoname = FALSE, autolabel = FALS
     rlang::abort("Every statistic of `sas_stats_output()` must be named by its keyword (`mean = c(m1, m2)`).", class = "sasonr_error")
   }
   parts <- if (!is.null(out)) paste0("out=", out) else character()
-  for (k in names(specs)) parts <- c(parts, proc_output_spec_text(k, specs[[k]]))
+  # by position: a keyword may come twice (PROBT and its alias PRT)
+  for (i in seq_along(specs)) parts <- c(parts, proc_output_spec_text(names(specs)[i], specs[[i]]))
   flags <- c(autoname = autoname, autolabel = autolabel, noinherit = noinherit, inherit = inherit, keeplen = keeplen,
              levels = levels, ways = ways)
   if (any(flags)) parts <- c(parts, "/", names(flags)[flags])

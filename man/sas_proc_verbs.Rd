@@ -8,6 +8,9 @@
 \alias{sas_proc_summary}
 \alias{sas_proc_univariate}
 \alias{sas_proc_transpose}
+\alias{sas_proc_append}
+\alias{sas_proc_delete}
+\alias{sas_proc_contents}
 \alias{sas_proc_tabulate}
 \title{PROC SORT, PRINT, MEANS, SUMMARY, TRANSPOSE and TABULATE as R calls}
 \usage{
@@ -22,6 +25,12 @@ sas_proc_summary(session, data = NULL, ..., .sas_src = NULL)
 sas_proc_univariate(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_transpose(session, data = NULL, ..., .sas_src = NULL)
+
+sas_proc_append(session, base = NULL, data = NULL, ..., .sas_src = NULL)
+
+sas_proc_delete(session, data = NULL, ..., .sas_src = NULL)
+
+sas_proc_contents(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_tabulate(session, data = NULL, ..., .sas_src = NULL)
 }
@@ -46,7 +55,11 @@ keywords as \code{stats = c(n, mean, std)}; statements \code{var}, \code{class},
 \code{format}, \code{label}, \code{attrib}. PROC TABULATE: \code{out}, \code{classdata},
 \code{format}, \code{order}, \code{missing}, \code{exclusive}; statements \code{class}, \code{var},
 \code{table} (built with \code{\link[=sas_tabulate_table]{sas_tabulate_table()}}), \code{keylabel}, \code{where}, \code{by},
-\code{format}, \code{label}. FORMAT takes a named vector
+\code{format}, \code{label}. PROC CONTENTS: \code{out}, \code{order}, \code{noprint}, \code{varnum},
+\code{short}, \code{position}, \code{details}, \code{nodetails}, \code{nods}; no statements.
+PROC APPEND: \code{base}, \code{data}, \code{force}, \code{nowarn}. PROC DELETE: \code{data},
+one data set or several (\code{data = c("a", "b")}).
+FORMAT takes a named vector
 (\code{format = c(aval = "8.2")}). A statement value held in a variable is
 injected with \verb{!!}. Any other argument fails.}
 

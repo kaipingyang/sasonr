@@ -105,6 +105,7 @@ reference:
   - sas_means_df
   - sas_transpose_df
   - sas_tabulate_df
+  - sas_contents_df
   - sas_data_procs
   - sas_sort_df
 - title: Front end (lexer, parser, analysis)

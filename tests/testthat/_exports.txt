@@ -237,10 +237,14 @@ public sas_proc_transpose
 public sas_proc_univariate
 public sas_proc_print
 public sas_proc_tabulate
+public sas_proc_contents
+public sas_proc_append
+public sas_proc_delete
 public sas_macro_put
 public sas_means_df
 public sas_summary_df
 public sas_tabulate_df
+public sas_contents_df
 public sas_univariate_df
 public sas_freq_df
 public sas_freq_exact

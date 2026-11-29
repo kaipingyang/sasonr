@@ -114,7 +114,7 @@ engine_exec_steps <- function(eng, text, line) {
   for (k in seq_along(prog$steps)) {
     step <- prog$steps[[k]]
     # a PROC SORT or PRINT step runs as its R call gives it (proc_api.R)
-    if (identical(step$type, "proc") && isTRUE(step$name %in% names(proc_api_spec))) step <- proc_ir_via_call(step)
+    if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) step <- proc_ir_via_call(step)
     if (length(eng$session$macro$ce_queue)) {
       abort_unsupported("CALL EXECUTE in a DATA step that did not end normally (not supported)", step$line)
     }

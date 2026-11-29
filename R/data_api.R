@@ -221,7 +221,7 @@ data_api_means_like <- function(name, df, dots, env) {
 }
 
 # The step IR of a data-level call (spec 11 converter).
-data_api_step <- function(name, df, dots, env) {
+data_api_step <- function(name, df, dots, env, data_name = "data") {
   if (!is.data.frame(df)) rlang::abort("`df` must be a data frame.", class = "sasonr_error")
   sp <- proc_api_spec[[name]]
   if (length(dots) && (is.null(names(dots)) || any(!nzchar(names(dots))))) {
@@ -231,7 +231,7 @@ data_api_step <- function(name, df, dots, env) {
   is_stmt <- names(dots) %in% sp$stmts
   ev <- dots[!is_stmt]
   ev[names(ev) != "stats"] <- lapply(ev[names(ev) != "stats"], eval, envir = env)
-  proc_ir_of_args(name, c(list(data = "data"), ev), dots[is_stmt])
+  proc_ir_of_args(name, c(list(data = data_name), ev), dots[is_stmt])
 }
 
 # data_api_core() for a step IR.
@@ -252,4 +252,41 @@ data_api_core_ir <- function(df, proc, step, builder) {
   res <- proc_registry_entry(proc)$compute(d, b$spec)
   res$messages <- c(b$warnings, res$events)
   res
+}
+
+#' PROC CONTENTS on a data frame
+#'
+#' The variables of a data frame as PROC CONTENTS describes them (the OUT=
+#' data set of the step: one row per variable, with type, length, format,
+#' label, ...), without a session. The arguments are those of
+#' [sas_proc_contents()]; the member name is the name of the data frame in
+#' the call (`"DATA"` when it is not a SAS name). A plain data frame has no
+#' SAS lengths or formats: they are the defaults sasonr gives it (character
+#' length the longest value, numbers 8).
+#' @param df A data frame.
+#' @param ... Options, as in [sas_proc_contents()] (`out` is optional here).
+#' @return The OUT= data set of PROC CONTENTS.
+#' @examples
+#' adsl <- data.frame(usubjid = c("S01", "S02"), age = c(34, 41))
+#' sas_contents_df(adsl)
+#' @export
+sas_contents_df <- function(df, ...) {
+  if (!is.data.frame(df)) rlang::abort("`df` must be a data frame.", class = "sasonr_error")
+  nm <- tolower(deparse1(substitute(df)))
+  if (!grepl("^[a-z_][a-z0-9_]{0,31}$", nm)) nm <- "data"
+  dots <- rlang::enexprs(...)
+  if (!"out" %in% names(dots)) dots <- c(list(out = "contents"), dots)
+  if (!"noprint" %in% names(dots)) dots <- c(dots, list(noprint = TRUE))
+  step <- data_api_step("contents", df, dots, parent.frame(), data_name = nm)
+  s <- SasSession$new()
+  on.exit(s$close(), add = TRUE)
+  session_add_work(s, stats::setNames(list(df), nm))
+  old <- sas_rt_active(s)
+  on.exit(sas_rt_active(old), add = TRUE)
+  sp <- Filter(Negate(is.null), step$options[c("noprint", "varnum", "short", "position", "order", "out")])
+  r <- sas_rt_contents(s$work, nm, s$meta[[nm]], sp)
+  sas_rt_store(s$work, r$out)
+  out <- tibble::as_tibble(get(step$options$out$name, envir = s$work))
+  # character values without their trailing blanks, as sas_work() gives them
+  dplyr::mutate(out, dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
 }

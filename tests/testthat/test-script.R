@@ -526,3 +526,42 @@ test_that("an option named like a statement is <name>_opt in the call (TABULATE 
   env <- run_script(sas_script(r))
   expect_identical(sas_listing(env$s), r$listing)
 })
+
+test_that("PROC CONTENTS runs as its R call; sas_contents_df() describes a data frame", {
+  prog <- "data adsl;\n  length usubjid $ 6;\n  input usubjid $ age;\n  label age = 'Age (years)';\n  datalines;\nS01 34\nS02 41\n;\nrun;\nproc contents data=adsl varnum out=meta noprint; run;\n"
+  r <- sas_run(prog)
+  txt <- paste(as.character(sas_script(r)), collapse = "\n")
+  expect_match(txt, "sas_proc_contents(data = \"adsl\", varnum = TRUE, out = \"meta\", noprint = TRUE", fixed = TRUE)
+  env <- run_script(sas_script(r))
+  expect_identical(sas_work(env$s)$meta$name, r$work$meta$name)
+  adsl <- data.frame(usubjid = c("S01", "S02"), age = c(34, 41))
+  x <- sas_contents_df(adsl)
+  expect_identical(x$memname, c("ADSL", "ADSL"))
+  expect_identical(sort(x$name), c("age", "usubjid"))
+  expect_identical(x$length[x$name == "age"], 8)
+})
+
+test_that("PROC APPEND and PROC DELETE run as their R calls", {
+  prog <- paste0("data a;\n  x = 1;\nrun;\ndata b;\n  x = 2;\nrun;\ndata c;\n  x = 3;\nrun;\n",
+                 "proc append base=a data=b force; run;\nproc delete data=b c; run;\n")
+  r <- sas_run(prog)
+  txt <- paste(as.character(sas_script(r)), collapse = "\n")
+  expect_match(txt, "sas_proc_append(base = \"a\", data = \"b\", force = TRUE", fixed = TRUE)
+  expect_match(txt, "sas_proc_delete(data = c(\"b\", \"c\")", fixed = TRUE)
+  expect_identical(r$work$a$x, c(1, 2))
+  expect_false(any(c("b", "c") %in% names(r$work)))
+  env <- run_script(sas_script(r))
+  expect_identical(sas_work(env$s)$a$x, c(1, 2))
+  s <- sas_session()
+  invisible(sas_run("data a; x = 1; run; data b; x = 2; run;", session = s))
+  s |> sas_proc_append(base = "a", data = "b")
+  s |> sas_proc_delete(data = "b")
+  expect_identical(sas_work(s)$a$x, c(1, 2))
+  expect_false("b" %in% names(sas_work(s)))
+  expect_error(s |> sas_proc_append(base = "a", data = "a", bogus = TRUE), class = "sasonr_unsupported")
+})
+
+test_that("sas_stats_output() keeps a statistic keyword given twice", {
+  x <- sas_stats_output(out = "o", probt = pb, prt = pr, prt = pr2)
+  expect_identical(unclass(x), "out=o probt=pb prt=pr prt=pr2")
+})

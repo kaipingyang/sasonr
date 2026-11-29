@@ -44,6 +44,34 @@ res <- sas_run(paste(prog, "proc contents data=adsl; run;"))
 cat(res$listing, sep = "\n")
 ```
 
+### As an R call
+
+The translation of a PROC CONTENTS step is one call of `sas_proc_contents()`,
+the call `sas_run()` itself runs: `data` and `out` name the data sets, switches
+such as `varnum` and `noprint` are `TRUE`.
+
+```{r}
+res <- sas_run(paste(prog, "proc contents data=adsl varnum out=meta noprint; run;"))
+cat(tail(as.character(sas_script(res)), 3), sep = "\n")
+```
+
+```{r}
+s <- sas_session()
+invisible(sas_run(prog, session = s))
+s |> sas_proc_contents(data = "adsl", out = "meta", noprint = TRUE)
+sas_work(s)$meta[, c("name", "type", "length", "label", "format")]
+```
+
+### On a data frame
+
+`sas_contents_df()` describes a data frame without a session and returns the
+`OUT=` data set (character values without trailing blanks).
+
+```{r}
+df <- data.frame(subj = c("S01", "S02"), age = c(34, 41))
+sas_contents_df(df)[, c("memname", "name", "type", "length")]
+```
+
 ## PROC APPEND
 
 `BASE=` gets the observations of `DATA=`.
@@ -51,6 +79,22 @@ cat(res$listing, sep = "\n")
 ```{r}
 res <- sas_run(paste(prog, "proc append base=adsl data=extra; run;"))
 res$work$adsl
+```
+
+### As an R call
+
+`sas_proc_append()` takes `base` and `data` as data set names and `force` as
+a switch; the translation is that call.
+
+```{r}
+cat(tail(as.character(sas_script(res)), 2), sep = "\n")
+```
+
+```{r}
+s <- sas_session()
+invisible(sas_run(prog, session = s))
+s |> sas_proc_append(base = "adsl", data = "extra")
+sas_work(s)$adsl
 ```
 
 ## PROC DATASETS and PROC DELETE
@@ -62,4 +106,11 @@ res <- sas_run(paste(prog, "proc datasets library=work nolist; delete extra; run
 names(res$work)
 res <- sas_run(paste(prog, "proc delete data=extra; run;"))
 names(res$work)
+```
+
+`sas_proc_delete()` takes one data set name or several (`data = c("a", "b")`):
+
+```{r}
+s |> sas_proc_delete(data = "extra")
+names(sas_work(s))
 ```

@@ -49,11 +49,22 @@ parse_contents_opts <- function(p, line, what) {
 
 parse_proc_contents <- function(p, line) {
   advance(p)
-  opts <- parse_contents_opts(p, line, "PROC CONTENTS")
-  body <- proc_parse_body(p, "contents", function(p, kw, sline) {
-    abort_syntax(paste0("Statement ", toupper(kw), " is not valid in PROC CONTENTS"), sline)
-  })
-  list(type = "proc", name = "contents", line = line, options = opts, stmts = body$stmts, titles = body$titles)
+  start <- p$pos
+  opts <- parse_contents_options(p, line, "contents")
+  # the text of the options (the R call of the step, proc_api.R; the option
+  # parser reads the semicolon too)
+  opt_text <- if (p$pos - 1L > start) tok_render(p, start, p$pos - 2L)
+  body <- proc_parse_body(p, "contents", parse_contents_stmt)
+  list(type = "proc", name = "contents", line = line, options = opts, stmts = body$stmts, titles = body$titles,
+       opt_text = opt_text)
+}
+
+# The options of the PROC CONTENTS statement, with its semicolon.
+parse_contents_options <- function(p, line, pname) parse_contents_opts(p, line, "PROC CONTENTS")
+
+# PROC CONTENTS has no statements.
+parse_contents_stmt <- function(p, kw, sline) {
+  abort_syntax(paste0("Statement ", toupper(kw), " is not valid in PROC CONTENTS"), sline)
 }
 
 # Rows of the variable table (attributes of one member).
@@ -679,6 +690,19 @@ datasets_append <- function(eng, s) {
 # DATASETS engine (`origin` tells them apart in syntax-check mode, run.R).
 parse_proc_append <- function(p, line) {
   advance(p)
+  start <- p$pos
+  o <- parse_append_options(p, line, "append")
+  opt_text <- if (p$pos > start) tok_render(p, start, p$pos - 1L)
+  expect_semi(p, "PROC APPEND")
+  body <- proc_parse_body(p, "append", function(p, kw, sline) abort_syntax(paste0("Statement ", toupper(kw), " is not valid in PROC APPEND"), sline))
+  ir <- append_ir(o, line)
+  ir$titles <- body$titles
+  ir$opt_text <- opt_text
+  ir
+}
+
+# The options of PROC APPEND (up to the semicolon).
+parse_append_options <- function(p, line, pname) {
   o <- list()
   while (tk_type(p) == "name") {
     k <- tk_low(p)
@@ -692,15 +716,32 @@ parse_proc_append <- function(p, line) {
     r <- parse_ds_ref(p, if (k %in% c("data", "new")) "input" else "output")
     o[[if (k == "out") "base" else if (k == "new") "data" else k]] <- r
   }
-  expect_semi(p, "PROC APPEND")
-  body <- proc_parse_body(p, "append", function(p, kw, sline) abort_syntax(paste0("Statement ", toupper(kw), " is not valid in PROC APPEND"), sline))
+  o
+}
+
+# The PROC DATASETS step of PROC APPEND options.
+append_ir <- function(o, line) {
   if (is.null(o$data)) abort_unsupported("PROC APPEND without DATA= (_LAST_)", line)
   list(type = "proc", name = "datasets", origin = "append", line = line, options = list(nolist = TRUE),
-       stmts = list(list(stmt = "append", base = o$base, data = o$data, force = isTRUE(o$force), line = line)), titles = body$titles)
+       stmts = list(list(stmt = "append", base = o$base, data = o$data, force = isTRUE(o$force), line = line)),
+       titles = list())
 }
 
 parse_proc_delete <- function(p, line) {
   advance(p)
+  start <- p$pos
+  o <- parse_delete_options(p, line, "delete")
+  opt_text <- if (p$pos > start) tok_render(p, start, p$pos - 1L)
+  expect_semi(p, "PROC DELETE")
+  body <- proc_parse_body(p, "delete", function(p, kw, sline) abort_syntax(paste0("Statement ", toupper(kw), " is not valid in PROC DELETE"), sline))
+  ir <- delete_ir(o, line)
+  ir$titles <- body$titles
+  ir$opt_text <- opt_text
+  ir
+}
+
+# The options of PROC DELETE (DATA= and its list of data sets).
+parse_delete_options <- function(p, line, pname) {
   items <- list()
   while (tk_type(p) == "name") {
     k <- tk_low(p)
@@ -714,8 +755,11 @@ parse_proc_delete <- function(p, line) {
     }
     abort_unsupported(paste0("PROC DELETE option ", toupper(k)), line)
   }
-  expect_semi(p, "PROC DELETE")
-  body <- proc_parse_body(p, "delete", function(p, kw, sline) abort_syntax(paste0("Statement ", toupper(kw), " is not valid in PROC DELETE"), sline))
+  list(items = items)
+}
+
+# The PROC DATASETS step of PROC DELETE options.
+delete_ir <- function(o, line) {
   list(type = "proc", name = "datasets", origin = "delete", line = line, options = list(nolist = TRUE),
-       stmts = list(list(stmt = "delete", items = items, line = line)), titles = body$titles)
+       stmts = list(list(stmt = "delete", items = o$items, line = line)), titles = list())
 }

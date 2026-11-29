@@ -27,7 +27,7 @@ script_record <- function(eng, step, text, line, tr = NULL) {
                col = if (is.null(step$span)) 1L else as.integer(step$span[["col"]]),
                sas = script_slice(text, line, step$span), tr = tr, macro_stack = stack)
   # a PROC SORT or PRINT step is written as its R call (proc_api.R)
-  if (identical(step$type, "proc") && step$name %in% names(proc_api_spec)) node$step <- step
+  if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) node$step <- step
   if (eng$execute && !length(stack) && !is.null(node$sas)) node <- script_inner_macro(eng, node)
   # the %PUT lines of the invocations before this step
   script_flush_puts(eng)
@@ -909,7 +909,11 @@ script_proc_lines <- function(st, line) {
 #'   `format`, `label`, `attrib`. PROC TABULATE: `out`, `classdata`,
 #'   `format`, `order`, `missing`, `exclusive`; statements `class`, `var`,
 #'   `table` (built with [sas_tabulate_table()]), `keylabel`, `where`, `by`,
-#'   `format`, `label`. FORMAT takes a named vector
+#'   `format`, `label`. PROC CONTENTS: `out`, `order`, `noprint`, `varnum`,
+#'   `short`, `position`, `details`, `nodetails`, `nods`; no statements.
+#'   PROC APPEND: `base`, `data`, `force`, `nowarn`. PROC DELETE: `data`,
+#'   one data set or several (`data = c("a", "b")`).
+#'   FORMAT takes a named vector
 #'   (`format = c(aval = "8.2")`). A statement value held in a variable is
 #'   injected with `!!`. Any other argument fails.
 #' @param .sas_src The SAS source of the step, [sas_src()]: the source echo
@@ -1060,6 +1064,26 @@ sas_proc_transpose <- function(session, data = NULL, ..., .sas_src = NULL) {
 
 #' @rdname sas_proc_verbs
 #' @export
+sas_proc_append <- function(session, base = NULL, data = NULL, ..., .sas_src = NULL) {
+  proc_verb_args("append", session, list(base = base, data = data), rlang::enexprs(...), parent.frame(), .sas_src)
+}
+
+#' @rdname sas_proc_verbs
+#' @export
+sas_proc_delete <- function(session, data = NULL, ..., .sas_src = NULL) {
+  proc_verb_args("delete", session, list(data = data), rlang::enexprs(...), parent.frame(), .sas_src)
+}
+
+#' @rdname sas_proc_verbs
+#' @export
+sas_proc_contents <- function(session, data = NULL, ..., .sas_src = NULL) {
+  dots <- rlang::enexprs(...)
+  if (proc_old_form(data, dots)) return(proc_old_run("contents", session, data, dots, parent.frame()))
+  proc_verb_args("contents", session, list(data = data), dots, parent.frame(), .sas_src)
+}
+
+#' @rdname sas_proc_verbs
+#' @export
 sas_proc_tabulate <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
   if (proc_old_form(data, dots)) return(proc_old_run("tabulate", session, data, dots, parent.frame()))
@@ -1138,7 +1162,8 @@ script_call_text <- function(lang) {
         paste0("c(", paste0(ln, "L", collapse = ", "), ")")
       return(paste0(".sas_src = sas_src(", lt, ", ", r_raw(v[[3]]), ")"))
     }
-    paste0(nm, " = ", if (is.character(v)) r_str(v) else rlang::expr_deparse(v, width = 500L))
+    paste0(nm, " = ", if (is.character(v) && length(v) > 1L) paste0("c(", paste(vapply(v, r_str, ""), collapse = ", "), ")") else
+      if (is.character(v)) r_str(v) else rlang::expr_deparse(v, width = 500L))
   }
   parts <- vapply(seq_along(args)[-1], function(i) fmt(names(args)[i], args[[i]]), "")
   src <- startsWith(parts, ".sas_src")
