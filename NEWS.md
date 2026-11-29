@@ -5,6 +5,36 @@ the development version provides.
 
 ## Running SAS programs
 
+* One path from SAS to R: `sas_run()` runs the R calls that `sas_script()`
+  prints. A PROC step becomes one call of its verb, `sas_proc_<name>()`
+  (SORT, PRINT, MEANS, SUMMARY, FREQ, UNIVARIATE, TRANSPOSE, TABULATE,
+  CONTENTS, DATASETS, APPEND, DELETE, FORMAT), with R arguments: data set
+  names as strings, switches as `TRUE`, statements as arguments in the order
+  of the step (`by = c(subj, desc(age))`). Data set options are built with
+  `sas_dataset()`, WHERE with `sas_expr()`, variable lists with `sas_vars()`,
+  the OUTPUT statement of PROC MEANS with `sas_stats_output()`, a TABLE with
+  `sas_tabulate_table()`, FREQ TABLES and EXACT with `sas_freq_tables()` and
+  `sas_freq_exact()`. Before a step runs, its call is converted back and
+  must give the same step; a step it cannot hold runs from its source
+  (`sas_proc()`).
+* Every step verb takes `.sas_src = sas_src(lines, text)`, the program lines
+  and text of the step, for the source echo and line numbers of the log;
+  `sas_data_step()` requires it. `sas_proc()`, `sas_global()` and
+  `sas_deferred()` take only `.sas_src`; `sas_options()`, `sas_title()` and
+  `sas_proc_sql()` take it in place of `line`.
+* The text form of the first verbs (`sas_proc_sort(s, "data=a out=b", by =
+  "x", line = 8L)`), a WHERE condition and data set options in a plain
+  string are errors: a plain string is a name or a value.
+* Procedures on data frames take the arguments of the verbs:
+  `sas_means_df(df, ...)`, `sas_summary_df()`, `sas_freq_df()`,
+  `sas_univariate_df()`, `sas_transpose_df()`, `sas_tabulate_df()`,
+  `sas_contents_df()` (the OUT= data set of PROC CONTENTS), `sas_sort_df()`.
+* Run-time helpers that translated code calls are named `sas_rt_*`.
+* PROC MEANS and SUMMARY order CLASS levels with one stable sort (the same
+  levels, faster on many groups).
+* A PROC DATASETS statement after RUN (a second RUN group) fails loud; before,
+  it was read as a new step and gave an ERROR.
+
 * PROC FORMAT PICTURE: digit selectors (0 suppresses leading zeros, 1-9
   keep them), the default multiplier from the decimals of the picture,
   `MULT=`, `PREFIX=` (also for a range of negative values), message

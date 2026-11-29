@@ -14,17 +14,17 @@
 \usage{
 sas_data_step(session, data, fn, .sas_src, level = NULL)
 
-sas_proc_sql(session, sql, options = "", line = 1L)
+sas_proc_sql(session, sql, options = "", .sas_src = NULL)
 
-sas_proc(session, sas, line = 1L)
+sas_proc(session, .sas_src)
 
-sas_options(session, options, line = 1L)
+sas_options(session, options, .sas_src = NULL)
 
-sas_title(session, title = "", n = 1L, line = 1L)
+sas_title(session, title = "", n = 1L, .sas_src = NULL)
 
-sas_global(session, sas, line = 1L)
+sas_global(session, .sas_src)
 
-sas_deferred(session, sas, line = 1L)
+sas_deferred(session, .sas_src)
 
 sas_macro_put(session, text, line = 1L)
 }
@@ -36,21 +36,17 @@ text names them).}
 
 \item{fn}{A function of \code{work} whose body is the code of the step.}
 
-\item{.sas_src}{The SAS source of the DATA step, \code{\link[=sas_src]{sas_src()}} (required: its
-text gives the attributes of the output data sets and the log).}
+\item{.sas_src}{The SAS source of the step or statement, \code{\link[=sas_src]{sas_src()}}: its
+program lines and text (required for \code{sas_data_step()}, \code{sas_proc()},
+\code{sas_global()} and \code{sas_deferred()}; for the others it gives the line
+numbers of the log).}
 
 \item{level}{\code{NULL} (the level of the translation) or \code{"L3"} (the step ran
 row by row).}
 
 \item{sql}{SQL statements, each ending with a semicolon.}
 
-\item{options}{Options of the PROC (or OPTIONS) statement as SAS text.}
-
-\item{line}{The SAS line the step starts on (line numbers in the log). For
-the PROC verbs also one line per statement, the PROC statement first, to
-keep the program's layout.}
-
-\item{sas}{SAS text of the step.}
+\item{options}{Options of the PROC SQL (or OPTIONS) statement as SAS text.}
 
 \item{title}{The text of a TITLE statement (quoted SAS strings).}
 
@@ -58,7 +54,7 @@ keep the program's layout.}
 
 \item{text}{The lines a macro invocation wrote with \%PUT.}
 
-\item{...}{Statements of the PROC step: \code{name = "text"}.}
+\item{line}{The program line of the macro invocation.}
 }
 \value{
 The session, invisibly.
@@ -76,19 +72,16 @@ the DATA step of \code{.sas_src}) in place of its translation; the SAS text
 gives the variable attributes of the output data sets and the log. When
 vectorised code meets a data error the step is run again row by row from
 its SAS text, as in \code{\link[=sas_run]{sas_run()}}.
-\item \code{\link[=sas_proc_sort]{sas_proc_sort()}}, \code{\link[=sas_proc_print]{sas_proc_print()}}, \code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_summary]{sas_proc_summary()}},
-\code{\link[=sas_proc_transpose]{sas_proc_transpose()}} and \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}} take R
-arguments (their own page). \code{sas_proc_freq()}: the
-options of the PROC statement and one argument per statement
-(\code{tables = "grp"}), as
-the program wrote them; a statement given twice is two arguments with
-the same name.
+\item The PROC verbs (\code{\link[=sas_proc_sort]{sas_proc_sort()}}, \code{\link[=sas_proc_means]{sas_proc_means()}} and the others)
+take R arguments (their own page, \link{sas_proc_verbs}).
 \item \code{sas_proc_sql()}: the SQL statements of a PROC SQL step.
 \item \code{sas_macro_put()}: in the trace of a run, the lines a macro invocation
 wrote with \%PUT while it was expanded (outside its steps).
-\item \code{sas_proc()}: any PROC step as SAS text.
-\item \code{sas_options()}, \code{sas_title()}, \code{sas_global()}: global statements.
-\item \code{sas_deferred()}: SAS text with macro code, run through the macro
+\item \code{sas_proc()}: a PROC step whose R call the translation does not write,
+as its source.
+\item \code{sas_options()}, \code{sas_title()}, \code{sas_global()}: global statements
+(\code{sas_global()} from its source).
+\item \code{sas_deferred()}: source with macro code, run through the macro
 processor (code that depends on values known only at run time).
 }
 }

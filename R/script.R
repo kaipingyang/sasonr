@@ -296,30 +296,31 @@ script_node <- function(nd, mode) {
     return(new_script_node("sas_macro_put", lang, text, "", line, kind, why = "%PUT output of a macro invocation"))
   }
   if (identical(nd$type, "macro")) {
-    lang <- rlang::call2("sas_deferred", quote(s), stext, line = line)
-    text <- paste0("s |> sas_deferred(", r_raw(stext), ", line = ", line, "L)")
+    lang <- rlang::call2("sas_deferred", quote(s), .sas_src = rlang::call2("sas_src", lines, stext))
+    text <- paste0("s |> sas_deferred(.sas_src = ", script_src_text(lines, stext), ")")
     return(new_script_node("deferred", lang, text, stext, lines, "deferred", why = "macro statements in open code"))
   }
   if (identical(nd$type, "deferred")) {
-    lang <- rlang::call2("sas_deferred", quote(s), stext, line = line)
+    lang <- rlang::call2("sas_deferred", quote(s), .sas_src = rlang::call2("sas_src", lines, stext))
     text <- paste0("# ", nd$why, ": run by the sasonr engine\n",
-                   "s |> sas_deferred(", r_raw(stext), ", line = ", line, "L)")
+                   "s |> sas_deferred(.sas_src = ", script_src_text(lines, stext), ")")
     return(new_script_node("deferred", lang, text, stext, lines, if (isTRUE(nd$traced)) kind else "deferred", why = nd$why))
   }
   if (identical(nd$type, "global")) {
     st <- script_stmts(stext)
     key <- if (length(st)) st[[1]]$key else ""
     if (identical(key, "options")) {
-      lang <- rlang::call2("sas_options", quote(s), st[[1]]$rest, line = line)
-      text <- paste0("s |> sas_options(", r_str(st[[1]]$rest), ", line = ", line, "L)")
+      lang <- rlang::call2("sas_options", quote(s), st[[1]]$rest, .sas_src = rlang::call2("sas_src", lines, stext))
+      text <- paste0("s |> sas_options(", r_str(st[[1]]$rest), ", .sas_src = ", script_src_text(lines, stext), ")")
     } else if (length(st) == 1L && grepl("^title([1-9]|10)?$", key)) {
       n <- suppressWarnings(as.integer(sub("^title", "", key)))
       if (is.na(n)) n <- 1L
-      lang <- rlang::call2("sas_title", quote(s), st[[1]]$rest, n = n, line = line)
-      text <- paste0("s |> sas_title(", r_str(st[[1]]$rest), if (n != 1L) paste0(", n = ", n, "L"), ", line = ", line, "L)")
+      lang <- rlang::call2("sas_title", quote(s), st[[1]]$rest, n = n, .sas_src = rlang::call2("sas_src", lines, stext))
+      text <- paste0("s |> sas_title(", r_str(st[[1]]$rest), if (n != 1L) paste0(", n = ", n, "L"), ", .sas_src = ",
+                     script_src_text(lines, stext), ")")
     } else {
-      lang <- rlang::call2("sas_global", quote(s), stext, line = line)
-      text <- paste0("s |> sas_global(", r_raw(stext), ", line = ", line, "L)")
+      lang <- rlang::call2("sas_global", quote(s), .sas_src = rlang::call2("sas_src", lines, stext))
+      text <- paste0("s |> sas_global(.sas_src = ", script_src_text(lines, stext), ")")
     }
     return(new_script_node("global", lang, text, stext, lines, kind, why = "a global statement"))
   }
@@ -350,24 +351,8 @@ script_node <- function(nd, mode) {
     return(new_script_node(verb, lang, script_call_text(lang), stext, lines, kind, outs,
                            paste0("PROC ", toupper(name), " runs in the session")))
   }
-  if (identical(nd$type, "proc") && name %in% c("sort", "means", "freq", "transpose", "print", "tabulate")) {
-    st <- script_stmts(stext)
-    head <- st[[1]]
-    opts <- sub("^[[:alnum:]_]+[[:space:]]*", "", head$rest)
-    body <- Filter(function(x) !x$key %in% c("run", "quit"), st[-1])
-    verb <- paste0("sas_proc_", name)
-    args <- stats::setNames(lapply(body, `[[`, "rest"), vapply(body, `[[`, "", "key"))
-    pl <- script_proc_lines(c(list(head), body), line)
-    lang <- rlang::call2(verb, quote(s), opts, !!!args, line = pl)
-    text <- paste0("s |> ", verb, "(", paste(c(r_str(opts), vapply(seq_along(args), function(i) {
-      paste0(names(args)[i], " = ", r_str(args[[i]]))
-    }, ""), paste0("line = ", if (length(pl) == 1L) paste0(pl, "L") else paste0("c(", paste0(pl, "L", collapse = ", "), ")"))),
-      collapse = ", "), ")")
-    # (the sort order, which later steps check, is kept in the session)
-    return(new_script_node(verb, lang, text, stext, lines, kind, outs, paste0("PROC ", toupper(name), " runs in the session")))
-  }
-  lang <- rlang::call2("sas_proc", quote(s), stext, line = line)
-  text <- paste0("s |> sas_proc(", r_raw(stext), ", line = ", line, "L)")
+  lang <- rlang::call2("sas_proc", quote(s), .sas_src = rlang::call2("sas_src", lines, stext))
+  text <- paste0("s |> sas_proc(.sas_src = ", script_src_text(lines, stext), ")")
   new_script_node("proc", lang, text, stext, lines, kind, outs, paste0("PROC ", toupper(name), " runs in the session"))
 }
 
@@ -379,10 +364,11 @@ script_node_sql <- function(stext, first, last, mode) {
   sql <- paste(vapply(body, function(x) paste0(x$text, ";"), ""), collapse = "\n")
   args <- list(quote(s), sql)
   if (nzchar(opts)) args$options <- opts
-  args$line <- as.integer(first)
+  lines <- seq.int(first, max(first, last))
+  args$.sas_src <- rlang::call2("sas_src", lines, stext)
   lang <- rlang::call2("sas_proc_sql", !!!args)
   text <- paste0("s |> sas_proc_sql(", r_raw(sql), if (nzchar(opts)) paste0(", options = ", r_str(opts)),
-                 ", line = ", first, "L)")
+                 ",\n  .sas_src = ", script_src_text(lines, stext), ")")
   new_script_node("sas_proc_sql", lang, text, stext, seq.int(first, max(first, last)),
                   if (identical(mode, "trace")) "traced" else "static", why = "PROC SQL runs in the session")
 }
@@ -775,39 +761,34 @@ script_submit <- function(session, text, line = 1L, macro = FALSE, override = NU
 #'   gives the variable attributes of the output data sets and the log. When
 #'   vectorised code meets a data error the step is run again row by row from
 #'   its SAS text, as in [sas_run()].
-#' * [sas_proc_sort()], [sas_proc_print()], [sas_proc_means()], [sas_proc_summary()],
-#'   [sas_proc_transpose()] and [sas_proc_tabulate()] take R
-#'   arguments (their own page). `sas_proc_freq()`: the
-#'   options of the PROC statement and one argument per statement
-#'   (`tables = "grp"`), as
-#'   the program wrote them; a statement given twice is two arguments with
-#'   the same name.
+#' * The PROC verbs ([sas_proc_sort()], [sas_proc_means()] and the others)
+#'   take R arguments (their own page, [sas_proc_verbs]).
 #' * `sas_proc_sql()`: the SQL statements of a PROC SQL step.
 #' * `sas_macro_put()`: in the trace of a run, the lines a macro invocation
 #'   wrote with %PUT while it was expanded (outside its steps).
-#' * `sas_proc()`: any PROC step as SAS text.
-#' * `sas_options()`, `sas_title()`, `sas_global()`: global statements.
-#' * `sas_deferred()`: SAS text with macro code, run through the macro
+#' * `sas_proc()`: a PROC step whose R call the translation does not write,
+#'   as its source.
+#' * `sas_options()`, `sas_title()`, `sas_global()`: global statements
+#'   (`sas_global()` from its source).
+#' * `sas_deferred()`: source with macro code, run through the macro
 #'   processor (code that depends on values known only at run time).
 #'
 #' @param session A session from [sas_session()].
 #' @param data The output data sets of the DATA step (for the reader; the SAS
 #'   text names them).
 #' @param fn A function of `work` whose body is the code of the step.
-#' @param .sas_src The SAS source of the DATA step, [sas_src()] (required: its
-#'   text gives the attributes of the output data sets and the log).
-#' @param sas SAS text of the step.
-#' @param line The SAS line the step starts on (line numbers in the log). For
-#'   the PROC verbs also one line per statement, the PROC statement first, to
-#'   keep the program's layout.
+#' @param .sas_src The SAS source of the step or statement, [sas_src()]: its
+#'   program lines and text (required for `sas_data_step()`, `sas_proc()`,
+#'   `sas_global()` and `sas_deferred()`; for the others it gives the line
+#'   numbers of the log).
 #' @param level `NULL` (the level of the translation) or `"L3"` (the step ran
 #'   row by row).
-#' @param options Options of the PROC (or OPTIONS) statement as SAS text.
-#' @param ... Statements of the PROC step: `name = "text"`.
+#' @param options Options of the PROC SQL (or OPTIONS) statement as SAS text.
 #' @param sql SQL statements, each ending with a semicolon.
 #' @param title The text of a TITLE statement (quoted SAS strings).
 #' @param n The title line (`TITLEn`).
 #' @param text The lines a macro invocation wrote with %PUT.
+#' @param line The program line of the macro invocation.
 #' @return The session, invisibly.
 #' @examples
 #' s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
@@ -832,43 +813,6 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
   script_submit(session, .sas_src$text, .sas_src$lines[1], override = exprs, level = level)
 }
 
-# The text of a PROC step from its options and statements.  `line`: the SAS
-# line of the PROC statement, or one line per statement (the PROC statement
-# first), which puts each statement on its line of the program, so that the
-# messages that name a line inside the step name the program's line.
-script_proc_text <- function(name, options, stmts, line = 1L) {
-  if (length(stmts) && (is.null(names(stmts)) || any(!nzchar(names(stmts))))) {
-    rlang::abort("Every statement must be named (`by = \"x\"`).", class = "sasonr_error")
-  }
-  head <- paste0("proc ", name, if (nzchar(options)) " ", options, ";")
-  st <- if (length(stmts)) paste0(names(stmts), " ", unlist(stmts), ";") else character()
-  if (length(line) == 1L) {
-    return(paste0(head, "\n", paste0("  ", st, "\n", collapse = ""), "run;"))
-  }
-  if (length(line) != length(st) + 1L || is.unsorted(line)) {
-    rlang::abort("`line` must be one line, or one line per statement in order (the PROC statement first).",
-                 class = "sasonr_error")
-  }
-  out <- head
-  cur <- line[1] + lengths(gregexpr("\n", head, fixed = TRUE)) * grepl("\n", head, fixed = TRUE)
-  for (k in seq_along(st)) {
-    gap <- line[k + 1L] - cur
-    out <- paste0(out, if (gap > 0L) paste0(strrep("\n", gap), "  ") else " ", st[k])
-    cur <- line[k + 1L] + if (grepl("\n", st[k], fixed = TRUE)) lengths(gregexpr("\n", st[k], fixed = TRUE)) else 0L
-  }
-  paste0(out, "\nrun;")
-}
-
-# The `line` argument of a PROC verb for statements `st` of a step at `line`:
-# one line when the default layout (one statement per line) puts every
-# statement on its program line, else the line of each statement.
-script_proc_lines <- function(st, line) {
-  abs <- line + vapply(st, `[[`, 1L, "line") - 1L
-  nl <- function(x) if (grepl("\n", x, fixed = TRUE)) lengths(gregexpr("\n", x, fixed = TRUE)) else 0L
-  dflt <- line + c(0L, cumsum(vapply(st, function(x) nl(x$text) + 1L, 1L)))[seq_along(st)]
-  if (identical(as.integer(abs), as.integer(dflt))) line else as.integer(abs)
-}
-
 #' PROC SORT, PRINT, MEANS, SUMMARY, TRANSPOSE and TABULATE as R calls
 #'
 #' Run a PROC SORT, PRINT, MEANS, SUMMARY, TRANSPOSE or TABULATE step in a session from R arguments; the log,
@@ -888,9 +832,6 @@ script_proc_lines <- function(st, line) {
 #' `where = "age > 30"`, `format = "aval 8.2"`). A vector held in a variable
 #' is injected with `!!`.
 #'
-#' The form of earlier releases, `sas_proc_sort(s, "data=a out=b", by =
-#' "descending x", line = 8L)` (SAS options as text), still runs and warns
-#' that it is deprecated.
 #' @param session A session from [sas_session()].
 #' @param data,out The input and output data sets (`out` for PROC SORT only;
 #'   without it PROC SORT sorts `data` in place).
@@ -940,7 +881,6 @@ NULL
 #' @export
 sas_proc_sort <- function(session, data = NULL, out = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
-  if (proc_old_form(data, dots)) return(proc_old_run("sort", session, data, dots, parent.frame()))
   proc_verb_args("sort", session, list(data = data, out = out), dots, parent.frame(), .sas_src)
 }
 
@@ -948,7 +888,6 @@ sas_proc_sort <- function(session, data = NULL, out = NULL, ..., .sas_src = NULL
 #' @export
 sas_proc_print <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
-  if (proc_old_form(data, dots)) return(proc_old_run("print", session, data, dots, parent.frame()))
   proc_verb_args("print", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
@@ -976,13 +915,12 @@ proc_verb_run <- function(name, session, opts, stmts, .sas_src) {
 # expressions (names, desc(), strings).
 proc_verb_args <- function(name, session, opts, dots, env, .sas_src) {
   sp <- proc_api_spec[[name]]
-  # SAS syntax in plain strings (the form of the first release of the verbs)
+  # SAS syntax in a plain string (a plain string is a name or a value)
   plain_syntax <- (is.character(dots$where) && !inherits(dots$where, "sas_stmt_text")) ||
     any(vapply(opts, function(v) rlang::is_string(v) && !inherits(v, "sas_stmt_text") && grepl("(", v, fixed = TRUE), NA))
   if (plain_syntax) {
-    rlang::warn(c("A WHERE condition or data set options in a plain string are deprecated in the step verbs.",
-                  i = "Use `sas_expr()` for WHERE and `sas_dataset()` for data set options."),
-                .frequency = "once", .frequency_id = "sasonr_plain_syntax")
+    rlang::abort(c("A WHERE condition or data set options in a plain string.",
+                   i = "Use `sas_expr()` for WHERE and `sas_dataset()` for data set options."), class = "sasonr_error")
   }
   if (length(dots) && (is.null(names(dots)) || any(!nzchar(names(dots))))) {
     rlang::abort(paste0("Every argument of `sas_proc_", name, "()` must be named."), class = "sasonr_error")
@@ -998,40 +936,10 @@ proc_verb_args <- function(name, session, opts, dots, env, .sas_src) {
   proc_verb_run(name, session, opts, dots[is_stmt], .sas_src)
 }
 
-# The SAS-text form of earlier releases: options as one string, statements
-# as strings, `line =`.
-proc_old_form <- function(data, dots) {
-  if (any(c("line", "options") %in% names(dots))) return(TRUE)
-  if (!rlang::is_string(data)) return(FALSE)
-  # a data set reference is one name with options in parentheses; the old
-  # form has several words or `=` outside parentheses (or is empty)
-  outside <- data
-  repeat {
-    nxt <- gsub("\\([^()]*\\)", "", outside)
-    if (identical(nxt, outside)) break
-    outside <- nxt
-  }
-  outside <- trimws(outside)
-  !nzchar(outside) || grepl("[[:space:]=]", outside)
-}
-
-proc_old_run <- function(name, session, data, dots, env) {
-  rlang::warn(c(paste0("The text form of `sas_proc_", name, "()` is deprecated."),
-                i = "Use R arguments: `sas_proc_sort(s, data = \"a\", out = \"b\", by = c(x, desc(y)))`."),
-              .frequency = "once", .frequency_id = paste0("sasonr_proc_text_", name))
-  vals <- lapply(dots, eval, envir = env)
-  line <- vals$line %||% 1L
-  options <- data %||% vals$options %||% ""
-  vals$line <- NULL
-  vals$options <- NULL
-  script_submit(session, script_proc_text(name, options, vals, line), line[1])
-}
-
 #' @rdname sas_proc_verbs
 #' @export
 sas_proc_means <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
-  if (proc_old_form(data, dots)) return(proc_old_run("means", session, data, dots, parent.frame()))
   proc_verb_args("means", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
@@ -1039,7 +947,6 @@ sas_proc_means <- function(session, data = NULL, ..., .sas_src = NULL) {
 #' @export
 sas_proc_summary <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
-  if (proc_old_form(data, dots)) return(proc_old_run("summary", session, data, dots, parent.frame()))
   proc_verb_args("summary", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
@@ -1047,7 +954,6 @@ sas_proc_summary <- function(session, data = NULL, ..., .sas_src = NULL) {
 #' @export
 sas_proc_freq <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
-  if (proc_old_form(data, dots)) return(proc_old_run("freq", session, data, dots, parent.frame()))
   proc_verb_args("freq", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
@@ -1055,7 +961,6 @@ sas_proc_freq <- function(session, data = NULL, ..., .sas_src = NULL) {
 #' @export
 sas_proc_univariate <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
-  if (proc_old_form(data, dots)) return(proc_old_run("univariate", session, data, dots, parent.frame()))
   proc_verb_args("univariate", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
@@ -1063,7 +968,6 @@ sas_proc_univariate <- function(session, data = NULL, ..., .sas_src = NULL) {
 #' @export
 sas_proc_transpose <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
-  if (proc_old_form(data, dots)) return(proc_old_run("transpose", session, data, dots, parent.frame()))
   proc_verb_args("transpose", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
@@ -1096,7 +1000,6 @@ sas_proc_delete <- function(session, data = NULL, ..., .sas_src = NULL) {
 #' @export
 sas_proc_contents <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
-  if (proc_old_form(data, dots)) return(proc_old_run("contents", session, data, dots, parent.frame()))
   proc_verb_args("contents", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
@@ -1104,39 +1007,56 @@ sas_proc_contents <- function(session, data = NULL, ..., .sas_src = NULL) {
 #' @export
 sas_proc_tabulate <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
-  if (proc_old_form(data, dots)) return(proc_old_run("tabulate", session, data, dots, parent.frame()))
   proc_verb_args("tabulate", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
 #' @rdname sas_step_verbs
 #' @export
-sas_proc_sql <- function(session, sql, options = "", line = 1L) {
-  script_submit(session, paste0("proc sql", if (nzchar(options)) " ", options, ";\n", sql, "\nquit;"), line)
+sas_proc_sql <- function(session, sql, options = "", .sas_src = NULL) {
+  script_submit(session, paste0("proc sql", if (nzchar(options)) " ", options, ";\n", sql, "\nquit;"), script_src_line(.sas_src))
 }
 
 #' @rdname sas_step_verbs
 #' @export
-sas_proc <- function(session, sas, line = 1L) script_submit(session, sas, line)
-
-#' @rdname sas_step_verbs
-#' @export
-sas_options <- function(session, options, line = 1L) {
-  script_submit(session, paste0("options ", options, ";"), line)
+sas_proc <- function(session, .sas_src) {
+  .sas_src <- script_src_checked(.sas_src)
+  script_submit(session, .sas_src$text, .sas_src$lines[1])
 }
 
 #' @rdname sas_step_verbs
 #' @export
-sas_title <- function(session, title = "", n = 1L, line = 1L) {
-  script_submit(session, paste0("title", if (n != 1L) n, if (nzchar(title)) " ", title, ";"), line)
+sas_options <- function(session, options, .sas_src = NULL) {
+  script_submit(session, paste0("options ", options, ";"), script_src_line(.sas_src))
 }
 
 #' @rdname sas_step_verbs
 #' @export
-sas_global <- function(session, sas, line = 1L) script_submit(session, sas, line)
+sas_title <- function(session, title = "", n = 1L, .sas_src = NULL) {
+  script_submit(session, paste0("title", if (n != 1L) n, if (nzchar(title)) " ", title, ";"), script_src_line(.sas_src))
+}
 
 #' @rdname sas_step_verbs
 #' @export
-sas_deferred <- function(session, sas, line = 1L) script_submit(session, sas, line, macro = TRUE)
+sas_global <- function(session, .sas_src) {
+  .sas_src <- script_src_checked(.sas_src)
+  script_submit(session, .sas_src$text, .sas_src$lines[1])
+}
+
+#' @rdname sas_step_verbs
+#' @export
+sas_deferred <- function(session, .sas_src) {
+  .sas_src <- script_src_checked(.sas_src)
+  script_submit(session, .sas_src$text, .sas_src$lines[1], macro = TRUE)
+}
+
+# A `.sas_src` argument (an error when it is not one).
+script_src_checked <- function(x) {
+  if (!inherits(x, "sas_src")) rlang::abort("`.sas_src` must come from `sas_src()`.", class = "sasonr_error")
+  x
+}
+
+# The first program line of an optional `.sas_src` (1 without one).
+script_src_line <- function(x) if (is.null(x)) 1L else script_src_checked(x)$lines[1]
 
 #' @rdname sas_step_verbs
 #' @export

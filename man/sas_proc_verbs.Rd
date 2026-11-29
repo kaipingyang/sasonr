@@ -104,9 +104,6 @@ Each statement is an argument named after it, in the order of the step
 text as strings (\code{by = c("usubjid", "descending age")}, \code{var = "x1-x5"},
 \code{where = "age > 30"}, \code{format = "aval 8.2"}). A vector held in a variable
 is injected with \verb{!!}.
-
-The form of earlier releases, \code{sas_proc_sort(s, "data=a out=b", by = "descending x", line = 8L)} (SAS options as text), still runs and warns
-that it is deprecated.
 }
 \examples{
 s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3), x = c(5, NA, 7))))

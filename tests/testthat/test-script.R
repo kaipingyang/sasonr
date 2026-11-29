@@ -105,16 +105,14 @@ test_that("PROC SORT runs as its R call; the call gives back the parsed step", {
   r <- sas_run(prog)
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
-  # BY items as strings, a vector injected with !!, the SAS-text form (deprecated)
+  # BY items as strings, a vector injected with !!; SAS options as text fail
   s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3))))
   v <- "descending id"
   s |> sas_proc_sort(data = "a", out = "b", by = !!v)
   expect_identical(sas_work(s)$b$id, c(3, 2, 1))
   s |> sas_proc_sort(data = "a", out = "c", by = c("id"))
   expect_identical(sas_work(s)$c$id, c(1, 2, 3))
-  rlang::local_options(rlib_warning_verbosity = "verbose")
-  expect_warning(s |> sas_proc_sort("data=a out=d", by = "descending id"), "deprecated")
-  expect_identical(sas_work(s)$d$id, c(3, 2, 1))
+  expect_error(s |> sas_proc_sort("data=a out=d", by = "descending id"), class = "sasonr_error")
 })
 
 test_that("macro code that depends on run-time values is deferred", {
@@ -426,10 +424,9 @@ test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
   # a BY string with more than one statement fails; an unknown statement fails
   expect_error(s |> sas_proc_sort(data = "a", by = "id; x"), class = "sasonr_syntax_error")
   expect_error(s |> sas_proc_print(data = "a", table = "id"), class = "sasonr_error")
-  # the old form with options = and with several words warns and runs
-  rlang::local_options(rlib_warning_verbosity = "verbose")
-  expect_warning(s |> sas_proc_sort("nodupkey data=a out=d", by = "id"), "deprecated")
-  expect_identical(sas_work(s)$d$id, c(1, 2))
+  # the text form of the first release (SAS options in one string) fails
+  expect_error(s |> sas_proc_sort("nodupkey data=a out=d", by = "id"), class = "sasonr_error")
+  expect_error(s |> sas_proc_print(data = "a", where = "id > 1"), class = "sasonr_error")
 })
 
 test_that("PROC MEANS and SUMMARY run as their R calls; options as arguments, statistics as stats", {
