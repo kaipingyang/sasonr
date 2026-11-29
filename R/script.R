@@ -912,7 +912,12 @@ script_proc_lines <- function(st, line) {
 #'   `format`, `label`. PROC CONTENTS: `out`, `order`, `noprint`, `varnum`,
 #'   `short`, `position`, `details`, `nodetails`, `nods`; no statements.
 #'   PROC APPEND: `base`, `data`, `force`, `nowarn`. PROC DELETE: `data`,
-#'   one data set or several (`data = c("a", "b")`).
+#'   one data set or several (`data = c("a", "b")`). PROC DATASETS:
+#'   `library` (WORK), `nolist`, `nodetails`, `details`, `kill`, `noprint`,
+#'   `nowarn`, `force`; statements `delete`, `change`, `modify`, `format`,
+#'   `informat`, `label`, `rename`, `attrib`, `contents`, `append`, in the
+#'   order of the step (`modify = "a"` before the statements that change
+#'   data set `a`).
 #'   FORMAT takes a named vector
 #'   (`format = c(aval = "8.2")`). A statement value held in a variable is
 #'   injected with `!!`. Any other argument fails.
@@ -1036,7 +1041,6 @@ sas_proc_summary <- function(session, data = NULL, ..., .sas_src = NULL) {
   proc_verb_args("summary", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
-#' @rdname sas_step_verbs
 #' @rdname sas_proc_verbs
 #' @export
 sas_proc_freq <- function(session, data = NULL, ..., .sas_src = NULL) {
@@ -1061,6 +1065,12 @@ sas_proc_transpose <- function(session, data = NULL, ..., .sas_src = NULL) {
   proc_verb_args("transpose", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
+
+#' @rdname sas_proc_verbs
+#' @export
+sas_proc_datasets <- function(session, ..., .sas_src = NULL) {
+  proc_verb_args("datasets", session, list(), rlang::enexprs(...), parent.frame(), .sas_src)
+}
 
 #' @rdname sas_proc_verbs
 #' @export

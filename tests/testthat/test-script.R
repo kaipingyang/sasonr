@@ -565,3 +565,28 @@ test_that("sas_stats_output() keeps a statistic keyword given twice", {
   x <- sas_stats_output(out = "o", probt = pb, prt = pr, prt = pr2)
   expect_identical(unclass(x), "out=o probt=pb prt=pr prt=pr2")
 })
+
+test_that("PROC DATASETS runs as its R call, RUN groups as `run = TRUE`", {
+  prog <- paste0("data a;\n  x = 1;\nrun;\ndata b;\n  y = 2;\nrun;\ndata c;\n  z = 3;\nrun;\n",
+                 "proc datasets library=work nolist;\n  delete c;\n  change b = bb;\n  modify a;\n",
+                 "    rename x = x2;\n    label x2 = 'New';\n    format x2 8.2;\nrun;\nquit;\n")
+  r <- sas_run(prog)
+  txt <- paste(as.character(sas_script(r)), collapse = "\n")
+  expect_match(txt, "sas_proc_datasets(library = \"work\", nolist = TRUE, delete = c, change = \"b = bb\", modify = \"a\"", fixed = TRUE)
+  expect_identical(sort(names(r$work)), c("a", "bb"))
+  env <- run_script(sas_script(r))
+  expect_identical(sort(names(sas_work(env$s))), c("a", "bb"))
+  expect_identical(names(sas_work(env$s)$a), "x2")
+  s <- sas_session()
+  invisible(sas_run("data a; x = 1; run; data b; y = 2; run;", session = s))
+  s |> sas_proc_datasets(nolist = TRUE, modify = "a", rename = "x = x3", run = TRUE, delete = b)
+  expect_identical(names(sas_work(s)), "a")
+  expect_identical(names(sas_work(s)$a), "x3")
+  # the directory listing is not implemented
+  expect_error(s |> sas_proc_datasets(delete = a), class = "sasonr_unsupported")
+})
+
+test_that("a PROC DATASETS statement after RUN fails loud (RUN groups)", {
+  prog <- "data a; x = 1; run;\nproc datasets nolist;\n  modify a;\nrun;\n  delete a;\nrun;\nquit;\n"
+  expect_error(sas_run(prog), class = "sasonr_unsupported")
+})

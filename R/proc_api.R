@@ -92,6 +92,12 @@ proc_api_spec$append <- list(kind = "options", ds = c("base", "data", "out", "ne
                              build = "append_ir", stat = NULL, stmts = character())
 proc_api_spec$delete <- list(kind = "options", ds = character(), ds_list = "data", options = "parse_delete_options",
                              build = "delete_ir", stat = NULL, stmts = character())
+# PROC DATASETS: statements in the order of the step (RUN groups are not
+# kept; the step ends at QUIT).
+proc_api_spec$datasets <- list(kind = "options", ds = character(), options = "parse_datasets_options",
+                               stmt = "parse_datasets_stmt", stat = NULL,
+                               stmts = c("run", "delete", "change", "modify", "format", "informat", "label", "rename",
+                                         "attrib", "contents", "append"))
 proc_api_spec$contents <- list(kind = "options", ds = c("data", "out"), options = "parse_contents_options",
                                stmt = "parse_contents_stmt", stat = NULL, stmts = character())
 proc_api_spec$transpose <- list(kind = "options", ds = c("data", "out"), options = "parse_transpose_options",
@@ -128,6 +134,10 @@ proc_stmt_arg_text <- function(e, kw = NULL) {
 # A statement node from a statement argument (`kw` its keyword), parsed by
 # the statement parser of procedure `name`.
 proc_stmt_of_arg <- function(name, kw, e, state = NULL) {
+  if (identical(kw, "run")) {
+    if (!isTRUE(e)) rlang::abort("`run` takes TRUE (the end of a RUN group).", class = "sasonr_error")
+    return(list(stmt = "run", line = 1L))
+  }
   text <- proc_stmt_arg_text(e, kw)
   if (is.null(text) || !nzchar(trimws(text))) {
     rlang::abort(paste0("`", kw, "` takes variable names, desc(name) or the statement as text (strings), not `", rlang::expr_deparse(e), "`."),
@@ -146,13 +156,15 @@ proc_stmt_of_arg <- function(name, kw, e, state = NULL) {
 # variable names (BY with desc()), else its SAS text; NULL when the text was
 # not kept (a token form tok_render() does not write).
 proc_stmt_value <- function(s, proc = NULL) {
+  # a RUN that ends a RUN group (PROC DATASETS)
+  if (identical(s$stmt, "run")) return(TRUE)
   if (identical(s$stmt, "output")) return(proc_output_call(s) %||% s[["text"]])
   if (identical(s$stmt, "format")) return(proc_format_value(s) %||% s[["text"]])
   if (identical(s$stmt, "by")) {
     items <- Map(function(v, d) if (d) rlang::call2("desc", rlang::sym(v)) else rlang::sym(v), s$vars, s$descending)
     return(if (length(items) == 1L) items[[1]] else rlang::call2("c", !!!unname(items)))
   }
-  plain <- (s$stmt %in% c("var", "id", "sum", "sumby", "copy", "idlabel") || (identical(s$stmt, "class") && !length(s$opts))) &&
+  plain <- (s$stmt %in% c("var", "id", "sum", "sumby", "copy", "idlabel", "delete") || (identical(s$stmt, "class") && !length(s$opts))) &&
     length(s$items) && all(vapply(s$items, function(it) identical(it$kind, "name") && is.null(it$to), NA))
   if (plain) {
     items <- lapply(s$items, function(it) rlang::sym(it$text %||% it$name))
@@ -172,7 +184,7 @@ proc_stmt_value <- function(s, proc = NULL) {
   if (identical(s$stmt, "exact") && identical(proc, "freq") && length(s$kws)) {
     return(rlang::call2("sas_freq_exact", !!!lapply(s$kws, rlang::sym)))
   }
-  if (s$stmt %in% c("var", "id", "sum", "sumby", "copy", "idlabel") || (identical(s$stmt, "class") && !length(s$opts))) {
+  if (s$stmt %in% c("var", "id", "sum", "sumby", "copy", "idlabel", "delete") || (identical(s$stmt, "class") && !length(s$opts))) {
     return(rlang::call2("sas_vars", text))
   }
   if (identical(s$stmt, "label") && length(s$labels) && !is.null(s$texts)) {
@@ -249,6 +261,8 @@ proc_call_of_ir <- function(step, src = NULL) {
     args <- c(args, oa)
     # (a built step has no statements of its own)
     if (is.null(sp$build)) for (s in step$stmts) {
+      # a statement the call has no argument for: the step keeps its SAS text
+      if (!isTRUE(s$stmt %in% sp$stmts)) return(NULL)
       v <- proc_stmt_value(s, step$name)
       if (is.null(v)) return(NULL)
       args <- c(args, stats::setNames(list(v), s$stmt))
@@ -333,7 +347,7 @@ proc_step_text <- function(step) {
     v <- proc_stmt_value(s, step$name)
     paste0("  ", s$stmt, " ", if (is.character(v)) v else proc_stmt_arg_text(v, s$stmt), ";")
   }, "")
-  paste(c(paste0(head, ";"), body, "run;"), collapse = "\n")
+  paste(c(paste0(head, ";"), body, if (identical(name, "datasets")) "run;\nquit;" else "run;"), collapse = "\n")
 }
 
 

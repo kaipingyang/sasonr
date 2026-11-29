@@ -108,9 +108,30 @@ res <- sas_run(paste(prog, "proc delete data=extra; run;"))
 names(res$work)
 ```
 
+### As an R call
+
+`sas_proc_datasets()` takes the options of the PROC DATASETS statement and its
+statements as arguments, in the order of the step: `delete` takes names, the
+other statements their text, and `run = TRUE` ends a RUN group (and the data
+set of `modify`).
+
+```{r}
+res <- sas_run(paste(prog, "proc datasets library=work nolist; modify adsl; rename age = agey; run; quit;"))
+cat(tail(as.character(sas_script(res)), 3), sep = "\n")
+```
+
+```{r}
+s <- sas_session()
+invisible(sas_run(prog, session = s))
+s |> sas_proc_datasets(nolist = TRUE, modify = "adsl", label = "age = 'Age at entry'", run = TRUE, delete = extra)
+names(sas_work(s))
+```
+
 `sas_proc_delete()` takes one data set name or several (`data = c("a", "b")`):
 
 ```{r}
+s <- sas_session()
+invisible(sas_run(prog, session = s))
 s |> sas_proc_delete(data = "extra")
 names(sas_work(s))
 ```

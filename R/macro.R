@@ -323,6 +323,10 @@ code_sink <- function(ses) {
   s$dl <- FALSE
   s$dl4 <- FALSE
   s$sql <- FALSE
+  # after a RUN of PROC DATASETS (before its QUIT or the next step): a
+  # statement of the procedure there continues it in a new RUN group
+  s$dd_run <- FALSE
+  s$dd <- FALSE
   # inside a DATA or PROC step other than PROC SQL (from its DATA / PROC
   # statement to its RUN / QUIT, the end of its data lines or the next step)
   s$step <- FALSE
@@ -357,9 +361,15 @@ code_sink <- function(ses) {
     s$stmt_begin <- NA_integer_
     if (first %in% c("run", "quit") && rest %in% c("", "cancel")) {
       if (first == "quit") s$sql <- FALSE
+      s$dd_run <- first == "run" && s$dd
+      if (first == "quit") s$dd <- FALSE
       flush_upto(pos)
       step_done()
       return(pos)
+    } else if (s$dd_run && first %in% dd_run_group_words) {
+      # RUN-group processing of PROC DATASETS (the procedure stays active
+      # after RUN) is not implemented
+      abort_unsupported(paste0("PROC DATASETS statement ", toupper(first), " after RUN (a second RUN group)"), s$stmt_line)
     } else if (first %in% datalines_stmt_words && rest == "" && !s$sql) {
       # data lines that a macro generates stop the DATA step and the macro with
       # an ERROR; that error handling is not implemented
@@ -376,6 +386,8 @@ code_sink <- function(ses) {
         shift <- begin - 1L
       }
       step_done()
+      s$dd <- first == "proc" && first_word(rest) == "datasets"
+      s$dd_run <- FALSE
       # PROC SQL executes each statement as soon as it is complete
       s$sql <- first == "proc" && first_word(rest) == "sql"
       if (s$sql) {
@@ -875,6 +887,11 @@ mp_resolve_amp_run <- function(text, ses) {
 }
 
 # The leading SAS name of a (lower-case, trimmed) statement remainder.
+# The statements of PROC DATASETS (RUN-group processing).
+dd_run_group_words <- c("age", "append", "attrib", "audit", "change", "contents", "copy", "delete", "exchange",
+                        "exclude", "format", "ic", "index", "informat", "label", "modify", "rename", "repair",
+                        "save", "select")
+
 first_word <- function(txt) {
   cp <- utf8ToInt(txt)
   k <- 1L

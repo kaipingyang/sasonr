@@ -3,7 +3,6 @@
 \name{sas_step_verbs}
 \alias{sas_step_verbs}
 \alias{sas_data_step}
-\alias{sas_proc_freq}
 \alias{sas_proc_sql}
 \alias{sas_proc}
 \alias{sas_options}
@@ -14,8 +13,6 @@
 \title{Run one SAS step in a session}
 \usage{
 sas_data_step(session, data, fn, .sas_src, level = NULL)
-
-sas_proc_freq(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_sql(session, sql, options = "", line = 1L)
 
@@ -45,8 +42,6 @@ text gives the attributes of the output data sets and the log).}
 \item{level}{\code{NULL} (the level of the translation) or \code{"L3"} (the step ran
 row by row).}
 
-\item{...}{Statements of the PROC step: \code{name = "text"}.}
-
 \item{sql}{SQL statements, each ending with a semicolon.}
 
 \item{options}{Options of the PROC (or OPTIONS) statement as SAS text.}
@@ -62,6 +57,8 @@ keep the program's layout.}
 \item{n}{The title line (\code{TITLEn}).}
 
 \item{text}{The lines a macro invocation wrote with \%PUT.}
+
+\item{...}{Statements of the PROC step: \code{name = "text"}.}
 }
 \value{
 The session, invisibly.

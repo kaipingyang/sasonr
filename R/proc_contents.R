@@ -270,6 +270,22 @@ translate_proc_contents <- function(step, meta, last) {
 
 parse_proc_datasets <- function(p, line) {
   advance(p)
+  start <- p$pos
+  opts <- parse_datasets_options(p, line, "datasets")
+  opt_text <- if (p$pos > start) tok_render(p, start, p$pos - 1L)
+  advance(p)
+  body <- proc_parse_body(p, "datasets", parse_datasets_stmt, run_ends = FALSE)
+  # a RUN before QUIT (or the end of the step) ends nothing the end of the
+  # step does not end; one between statements ends a RUN group (and MODIFY)
+  stmts <- body$stmts
+  while (length(stmts) && identical(stmts[[length(stmts)]]$stmt, "run")) stmts <- stmts[-length(stmts)]
+  list(type = "proc", name = "datasets", line = line, options = opts, stmts = stmts, titles = body$titles,
+       opt_text = opt_text)
+}
+
+# The options of the PROC DATASETS statement (up to the semicolon, which it
+# leaves).  LIBRARY= takes WORK only, MEMTYPE= DATA only; neither is kept.
+parse_datasets_options <- function(p, line, pname) {
   opts <- list()
   while (tk_type(p) != "semi") {
     if (at_eof(p)) abort_syntax("missing semicolon after PROC DATASETS", line)
@@ -292,94 +308,95 @@ parse_proc_datasets <- function(p, line) {
     opts[[o]] <- TRUE
     advance(p)
   }
-  advance(p)
   if (!isTRUE(opts$nolist) && !isTRUE(opts$noprint)) abort_unsupported("PROC DATASETS directory listing (use NOLIST)", line)
-  body <- proc_parse_body(p, "datasets", function(p, kw, sline) {
-    switch(kw,
-      delete = {
-        s <- parse_items_stmt(p, "delete")
-        s
-      },
-      save = abort_unsupported("DATASETS SAVE", sline),
-      change = {
-        advance(p)
-        pairs <- character()
-        while (tk_type(p) == "name" && is_op(p, "=", 1L)) {
-          pairs[tk_low(p)] <- tk_low(p, 2L)
-          advance(p, 3L)
-        }
-        if (is_op(p, "/")) abort_unsupported("CHANGE statement options", sline)
-        expect_semi(p, "CHANGE")
-        list(stmt = "change", pairs = pairs, line = sline)
-      },
-      modify = {
-        advance(p)
-        ref <- parse_ds_ref_dslabel(p, sline)
-        if (is_op(p, "/")) abort_unsupported("MODIFY statement options", sline)
-        expect_semi(p, "MODIFY")
-        list(stmt = "modify", name = ref$name, label = ref$label, line = sline)
-      },
-      format = parse_format_stmt(p),
-      informat = {
-        s <- parse_format_stmt(p)
-        s$stmt <- "informat"
-        s
-      },
-      label = parse_dd_label(p),
-      rename = {
-        advance(p)
-        pairs <- parse_rename_pairs(p, paren = FALSE)
-        expect_semi(p, "RENAME")
-        list(stmt = "rename", pairs = pairs, line = sline)
-      },
-      attrib = parse_dd_attrib(p),
-      length = {
-        while (tk_type(p) != "semi") advance(p)
-        advance(p)
-        list(stmt = "length_ignored", line = sline)
-      },
-      contents = {
-        advance(p)
-        list(stmt = "contents", opts = parse_contents_opts(p, sline, "CONTENTS"), line = sline)
-      },
-      append = {
-        advance(p)
-        o <- list()
-        while (tk_type(p) == "name") {
-          k <- tk_low(p)
-          if (k == "force") {
-            o$force <- TRUE
-            advance(p)
-            next
-          }
-          if (!k %in% c("base", "data", "out", "new") || !is_op(p, "=", 1L)) abort_unsupported(paste0("APPEND option ", toupper(k)), sline)
-          advance(p, 2L)
-          r <- parse_ds_ref(p, if (k == "data") "input" else "output")
-          o[[if (k %in% c("out")) "base" else if (k == "new") "data" else k]] <- r
-        }
-        if (is_op(p, "/")) {
+  opts
+}
+
+# A statement of PROC DATASETS (`kw` its keyword, at the current token).
+parse_datasets_stmt <- function(p, kw, sline) {
+  switch(kw,
+    delete = {
+      s <- parse_items_stmt(p, "delete")
+      s
+    },
+    save = abort_unsupported("DATASETS SAVE", sline),
+    change = {
+      advance(p)
+      pairs <- character()
+      while (tk_type(p) == "name" && is_op(p, "=", 1L)) {
+        pairs[tk_low(p)] <- tk_low(p, 2L)
+        advance(p, 3L)
+      }
+      if (is_op(p, "/")) abort_unsupported("CHANGE statement options", sline)
+      expect_semi(p, "CHANGE")
+      list(stmt = "change", pairs = pairs, line = sline)
+    },
+    modify = {
+      advance(p)
+      ref <- parse_ds_ref_dslabel(p, sline)
+      if (is_op(p, "/")) abort_unsupported("MODIFY statement options", sline)
+      expect_semi(p, "MODIFY")
+      list(stmt = "modify", name = ref$name, label = ref$label, line = sline)
+    },
+    format = parse_format_stmt(p),
+    informat = {
+      s <- parse_format_stmt(p)
+      s$stmt <- "informat"
+      s
+    },
+    label = parse_dd_label(p),
+    rename = {
+      advance(p)
+      pairs <- parse_rename_pairs(p, paren = FALSE)
+      expect_semi(p, "RENAME")
+      list(stmt = "rename", pairs = pairs, line = sline)
+    },
+    attrib = parse_dd_attrib(p),
+    length = {
+      while (tk_type(p) != "semi") advance(p)
+      advance(p)
+      list(stmt = "length_ignored", line = sline)
+    },
+    contents = {
+      advance(p)
+      list(stmt = "contents", opts = parse_contents_opts(p, sline, "CONTENTS"), line = sline)
+    },
+    append = {
+      advance(p)
+      o <- list()
+      while (tk_type(p) == "name") {
+        k <- tk_low(p)
+        if (k == "force") {
+          o$force <- TRUE
           advance(p)
-          while (tk_type(p) == "name") {
-            if (tk_low(p) != "force") abort_unsupported(paste0("APPEND option ", toupper(tk_val(p))), sline)
-            o$force <- TRUE
-            advance(p)
-          }
+          next
         }
-        expect_semi(p, "APPEND")
-        list(stmt = "append", base = o$base, data = o$data, force = isTRUE(o$force), line = sline)
-      },
-      page = {
+        if (!k %in% c("base", "data", "out", "new") || !is_op(p, "=", 1L)) abort_unsupported(paste0("APPEND option ", toupper(k)), sline)
+        advance(p, 2L)
+        r <- parse_ds_ref(p, if (k == "data") "input" else "output")
+        o[[if (k %in% c("out")) "base" else if (k == "new") "data" else k]] <- r
+      }
+      if (is_op(p, "/")) {
         advance(p)
-        expect_semi(p, "PAGE")
-        NULL
-      },
-      footnote = ,
-      footnote1 = ,
-      options = parse_global_stmt(p),
-      abort_unsupported(paste0("PROC DATASETS statement ", toupper(kw)), sline)
-    )
-  }, run_ends = FALSE)
-  list(type = "proc", name = "datasets", line = line, options = opts, stmts = body$stmts, titles = body$titles)
+        while (tk_type(p) == "name") {
+          if (tk_low(p) != "force") abort_unsupported(paste0("APPEND option ", toupper(tk_val(p))), sline)
+          o$force <- TRUE
+          advance(p)
+        }
+      }
+      expect_semi(p, "APPEND")
+      list(stmt = "append", base = o$base, data = o$data, force = isTRUE(o$force), line = sline)
+    },
+    page = {
+      advance(p)
+      expect_semi(p, "PAGE")
+      NULL
+    },
+    footnote = ,
+    footnote1 = ,
+    options = parse_global_stmt(p),
+    abort_unsupported(paste0("PROC DATASETS statement ", toupper(kw)), sline)
+  )
 }
 
 parse_ds_ref_dslabel <- function(p, line) {

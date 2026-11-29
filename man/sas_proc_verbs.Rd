@@ -6,8 +6,10 @@
 \alias{sas_proc_print}
 \alias{sas_proc_means}
 \alias{sas_proc_summary}
+\alias{sas_proc_freq}
 \alias{sas_proc_univariate}
 \alias{sas_proc_transpose}
+\alias{sas_proc_datasets}
 \alias{sas_proc_append}
 \alias{sas_proc_delete}
 \alias{sas_proc_contents}
@@ -22,9 +24,13 @@ sas_proc_means(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_summary(session, data = NULL, ..., .sas_src = NULL)
 
+sas_proc_freq(session, data = NULL, ..., .sas_src = NULL)
+
 sas_proc_univariate(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_transpose(session, data = NULL, ..., .sas_src = NULL)
+
+sas_proc_datasets(session, ..., .sas_src = NULL)
 
 sas_proc_append(session, base = NULL, data = NULL, ..., .sas_src = NULL)
 
@@ -58,7 +64,12 @@ keywords as \code{stats = c(n, mean, std)}; statements \code{var}, \code{class},
 \code{format}, \code{label}. PROC CONTENTS: \code{out}, \code{order}, \code{noprint}, \code{varnum},
 \code{short}, \code{position}, \code{details}, \code{nodetails}, \code{nods}; no statements.
 PROC APPEND: \code{base}, \code{data}, \code{force}, \code{nowarn}. PROC DELETE: \code{data},
-one data set or several (\code{data = c("a", "b")}).
+one data set or several (\code{data = c("a", "b")}). PROC DATASETS:
+\code{library} (WORK), \code{nolist}, \code{nodetails}, \code{details}, \code{kill}, \code{noprint},
+\code{nowarn}, \code{force}; statements \code{delete}, \code{change}, \code{modify}, \code{format},
+\code{informat}, \code{label}, \code{rename}, \code{attrib}, \code{contents}, \code{append}, in the
+order of the step (\code{modify = "a"} before the statements that change
+data set \code{a}).
 FORMAT takes a named vector
 (\code{format = c(aval = "8.2")}). A statement value held in a variable is
 injected with \verb{!!}. Any other argument fails.}
