@@ -9,6 +9,7 @@
 \alias{sas_title}
 \alias{sas_global}
 \alias{sas_deferred}
+\alias{sas_step_error}
 \alias{sas_macro_put}
 \title{Run one SAS step in a session}
 \usage{
@@ -26,6 +27,8 @@ sas_global(session, .sas_src)
 
 sas_deferred(session, .sas_src)
 
+sas_step_error(session, outputs = character(), .sas_src)
+
 sas_macro_put(session, text, line = 1L)
 }
 \arguments{
@@ -38,8 +41,8 @@ text names them).}
 
 \item{.sas_src}{The SAS source of the step or statement, \code{\link[=sas_src]{sas_src()}}: its
 program lines and text (required for \code{sas_data_step()}, \code{sas_proc()},
-\code{sas_global()} and \code{sas_deferred()}; for the others it gives the line
-numbers of the log).}
+\code{sas_global()}, \code{sas_deferred()} and \code{sas_step_error()}; for the others
+it gives the line numbers of the log).}
 
 \item{level}{\code{NULL} (the level of the translation) or \code{"L3"} (the step ran
 row by row).}
@@ -51,6 +54,9 @@ row by row).}
 \item{title}{The text of a TITLE statement (quoted SAS strings).}
 
 \item{n}{The title line (\code{TITLEn}).}
+
+\item{outputs}{The names of the data sets the stopped step leaves in WORK
+(\code{character()}: none).}
 
 \item{text}{The lines a macro invocation wrote with \%PUT.}
 
@@ -83,7 +89,18 @@ as its source.
 (\code{sas_global()} from its source).
 \item \code{sas_deferred()}: source with macro code, run through the macro
 processor (code that depends on values known only at run time).
+\item \code{sas_step_error()}: a step (or global statement) that stops with an
+ERROR, as its source: its text does not parse or does not compile, so
+it has no R call. It writes the ERROR messages, starts syntax-check mode
+where the step does, and leaves the data sets of \code{outputs} in WORK with
+0 observations (their variables as the step compiled them). The call
+fails when the source does not stop with an ERROR, or leaves other data
+sets.
 }
+
+A script is one program: syntax-check mode, once started, carries over
+from one verb to the next in the session, so the steps after an ERROR are
+checked but not run, as in \code{\link[=sas_run]{sas_run()}}.
 }
 \examples{
 s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))

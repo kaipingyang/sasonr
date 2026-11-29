@@ -87,6 +87,8 @@ engine_exec <- function(eng, text, line) {
   if (!identical(eng$on_error, "sas")) return(engine_exec_steps(eng, text, line))
   eng$phase <- "compile"
   eng$cur_step <- NULL
+  # whether the script has a node for the current step (script_record_error())
+  eng$cur_recorded <- FALSE
   # the first program line of the chunk (lines of a step parsed again after an ERROR)
   eng$chunk_line <- line
   # the last program line of the chunk (the source echo after an ERROR)
@@ -122,6 +124,7 @@ engine_exec_steps <- function(eng, text, line) {
     eng$phase <- "compile"
     # the AST of the step being compiled / run (errors.R derives from it what an ERROR leaves in WORK)
     eng$cur_step <- step
+    eng$cur_recorded <- FALSE
     # the step index of the log events (a PROC SQL step counts from PROC SQL)
     if (step$type %in% c("data", "proc", "sql_begin")) {
       log_step_start(eng, log_step_label(step), step$line, ends[k], tail = attr(ends, "tail")[[k]])
@@ -236,7 +239,16 @@ engine_exec_steps <- function(eng, text, line) {
       next
     }
     # syntax-check mode: PROC CONTENTS runs on (OUT= with 0 observations below)
-    if (isTRUE(eng$syntax_check) && !engine_check_step(eng, step)) next
+    if (isTRUE(eng$syntax_check)) {
+      eng$check_tr <- NULL
+      if (!engine_check_step(eng, step)) {
+        # in the script the verb of the step checks it again (syntax-check
+        # mode carries over between the verbs)
+        node <- script_record(eng, step, text, line, eng$check_tr)
+        eng$script[[node]]$check <- TRUE
+        next
+      }
+    }
     if (step$type == "proc" && step$name == "datasets") {
       for (t in step$titles) engine_global(eng, t)
       eng$steps <- c(eng$steps, list(list(code = untranslated_code("PROC DATASETS", step$line),
@@ -633,6 +645,7 @@ engine_check_step <- function(eng, step) {
       }
     } else {
       tr <- translate_proc(step, eng$session$meta, eng$session$last)
+      eng$check_tr <- tr
       outs <- tr$outputs
       if (length(outs) > 1L) unsupported(paste0("PROC ", toupper(step$name), " with several output data sets"))
       if (step$name == "sort") {
@@ -662,6 +675,7 @@ engine_check_step <- function(eng, step) {
     return(FALSE)
   }
   tr <- translate_step(step, lib_step_meta(eng$session, step), eng$level)
+  eng$check_tr <- tr
   log_boundary(eng)
   old <- vapply(tr$outputs, function(nm) exists(nm, envir = eng$session$work, inherits = FALSE), logical(1))
   if (any(old)) {

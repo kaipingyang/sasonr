@@ -429,7 +429,12 @@ engine_global_error <- function(eng, e) {
 
 # Handle an ERROR of the program raised while compiling or running the step in `text`.
 engine_step_error <- function(eng, e, text, sql = FALSE) {
-  if (inherits(e, "sasonr_global_error")) return(engine_global_error(eng, e))
+  if (inherits(e, "sasonr_global_error")) {
+    engine_global_error(eng, e)
+    eng$step_error_outputs <- character()
+    script_record_error(eng, text, character())
+    return(invisible())
+  }
   if (identical(eng$phase, "execute_data")) {
     abort_unsupported(paste0("the data sets that an execution-time ERROR leaves in WORK (", conditionMessage(e), ")"),
                       e$sas_line %||% NULL)
@@ -460,6 +465,8 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
     }
   }
   if (in_sql) {
+    # a PROC SQL statement is in the script unless its text does not parse
+    script_record_error(eng, text, character(), sql = TRUE)
     if (!isTRUE(eng$sql_noexec)) {
       log_emit(eng, id = "sql.noexec")
     }
@@ -488,6 +495,9 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
     log_emit(eng, id = "step.syntax_check")
     eng$syntax_check <- TRUE
   }
+  # the script runs the step again from its source (sas_step_error())
+  eng$step_error_outputs <- names(rec$outputs) %||% character()
+  script_record_error(eng, text, eng$step_error_outputs)
   kept <- FALSE
   for (nm in names(rec$outputs)) {
     old <- get0(nm, envir = eng$session$work, inherits = FALSE)

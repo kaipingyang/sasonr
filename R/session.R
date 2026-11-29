@@ -8,7 +8,8 @@
 # (`rt`).  `sas_run()` drives one *submission* against a session; the
 # per-submission bookkeeping (steps translated, phase, syntax-check mode,
 # ERRORs of this submission) lives in the engine environment of that call
-# (run.R), not in the session.
+# (run.R), not in the session; only the step verbs of a script, one
+# submission per step, carry syntax-check mode in the session (`check_mode`).
 #
 # Generated step code does not receive the session as an argument: the engine
 # binds the active session for the duration of a submission
@@ -90,6 +91,9 @@ SasSession <- R6::R6Class("SasSession",
     ct = NULL,
     # busy: TRUE while a submission runs (a nested submission to the same session is refused).
     busy = FALSE,
+    # check_mode: syntax-check mode as the step verbs of a script carry it from one
+    #   verb to the next (script_submit()): NULL, or list(on, pending, pending_what).
+    check_mode = NULL,
 
     # A new session with an empty WORK library and SAS default options.
     initialize = function() {

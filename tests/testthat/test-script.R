@@ -606,3 +606,56 @@ test_that("PROC FORMAT runs as its R call (VALUE, INVALUE and PICTURE as text)",
   expect_error(s |> sas_proc_format(fmtlib = TRUE))
   expect_error(s |> sas_proc_format(select = "yn"), class = "sasonr_error")
 })
+
+# The log of a run without echo, trailing blanks and blank lines dropped.
+log_body <- function(x) {
+  v <- sub("[[:space:]]+$", "", as.character(sas_log(x, echo = FALSE)))
+  v[nzchar(v)]
+}
+
+test_that("a step that stops with an ERROR is sas_step_error() and the script re-runs to the same WORK and log", {
+  withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = TRUE)
+  prog <- "data a; x = 1; run;\ndata b; set a; y = ; run;\nproc sort data=a out=c; by x y z; run;\ndata d; set a; z = x + 1; run;\n"
+  r <- sas_run(prog)
+  sc <- sas_script(r)
+  expect_equal(vapply(sc, `[[`, "", "verb"), c("data", "step_error", "step_error", "data"))
+  expect_equal(sc[[2]]$outputs, "b")
+  expect_match(sc[[2]]$text, "sas_step_error(outputs = \"b\"", fixed = TRUE)
+  env <- run_script(sc)
+  expect_identical(sas_work(env$s), r$work)
+  expect_identical(log_body(env$s), log_body(r))
+  # syntax-check mode carried over: D has 0 observations
+  expect_equal(nrow(sas_work(env$s)$d), 0L)
+  expect_true(any(grepl("syntax check mode", log_body(env$s))))
+})
+
+test_that("an ERROR in a global statement and a PROC that stops replay from the script", {
+  withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = TRUE)
+  for (prog in c("options ls=abc;\ndata a; x = 1; run;\n",
+                 "data a; x = 1; run;\nproc print data=a; var y; run;\nproc print data=a; run;\n",
+                 "data a; x = 1; run;\ndata b; set a; if x then do; y = 2; run;\ndata c; set a; run;\n",
+                 "data a; x = 1; run;\nproc sql;\ncreate table d as select nosuch from a;\nquit;\ndata c; set a; run;\n",
+                 "data a; x = 1; run;\n%nosuch;\ndata b; y = 2; run;\n")) {
+    r <- suppressWarnings(sas_run(prog))
+    env <- suppressWarnings(run_script(sas_script(r)))
+    expect_identical(sas_work(env$s), r$work)
+    expect_identical(log_body(env$s), log_body(r))
+    expect_identical(as.character(sas_listing(env$s)), as.character(r$listing))
+  }
+})
+
+test_that("sas_step_error() fails when the source does not stop as `outputs` says", {
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  expect_error(sas_step_error(s, .sas_src = sas_src(1L, "data b; set a; run;")), "did not stop with an ERROR",
+               class = "sasonr_error")
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  expect_error(sas_step_error(s, outputs = "c", .sas_src = sas_src(1L, "data b; set a; y = ; run;")),
+               "`outputs` are not", class = "sasonr_error")
+  expect_error(sas_step_error(s, outputs = 1, .sas_src = sas_src(1L, "data b; run;")), class = "sasonr_error")
+})
+
+test_that("an ERROR step the script cannot represent fails loud in sas_script()", {
+  withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = TRUE)
+  r <- sas_run("%macro m; data b; set a; y = ; run; %mend;\ndata a; x = 1; run;\n%m\n")
+  expect_error(sas_script(r), "macro generated", class = "sasonr_unsupported")
+})

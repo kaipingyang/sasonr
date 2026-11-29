@@ -258,6 +258,7 @@ public sas_options
 public sas_title
 public sas_global
 public sas_deferred
+public sas_step_error
 public sasonr_tidy_log
 internal sas_rt_and
 internal sas_rt_arith

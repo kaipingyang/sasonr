@@ -32,9 +32,62 @@ script_record <- function(eng, step, text, line, tr = NULL) {
   # the %PUT lines of the invocations before this step
   script_flush_puts(eng)
   eng$script <- c(eng$script, list(node))
+  eng$cur_recorded <- TRUE
   if (step$type %in% c("sql", "proc")) eng$sql_seen <- TRUE
   if (identical(step$type, "sql_begin")) eng$sql_begin_line <- step$line
   length(eng$script)
+}
+
+# A step or global statement that stopped with an ERROR before it was
+# recorded (its text does not parse, or it stopped while compiled): a node
+# that runs it again from its source (sas_step_error()).  `outputs`: the data
+# sets the stopped step leaves in WORK.  The step parsed: its source span;
+# else the chunk from its first token.
+script_record_error <- function(eng, text, outputs, sql = FALSE) {
+  if (isTRUE(eng$cur_recorded)) return(invisible())
+  line <- eng$chunk_line %||% 1L
+  step <- eng$cur_step
+  if (is.null(step) || is.null(step$span)) {
+    tok <- tryCatch(sas_lex(text), error = function(e) NULL)
+    if (is.null(tok) || !nrow(tok)) {
+      eng$script <- c(eng$script, list(list(type = "unscriptable", line = line, why = "a step whose text does not scan",
+                                            macro_stack = list())))
+      return(invisible())
+    }
+    span <- c(line = line + tok$line[1] - 1L, col = tok$col[1], end_line = NA_integer_, end_col = NA_integer_)
+    step <- list(type = "step_error", line = span[["line"]], span = span)
+  } else {
+    step <- list(type = "step_error", line = step$line, span = step$span)
+  }
+  # a PROC SQL statement runs in the block of its PROC SQL statement
+  if (sql) step$type <- "unscriptable"
+  k <- script_record(eng, step, text, line)
+  nd <- eng$script[[k]]
+  nd$outputs <- outputs
+  if (sql) nd$why <- "a PROC SQL statement whose text does not parse"
+  # text that a macro generated or changed: its ERROR lines and echo depend on
+  # the macro processor (a step with macro statements inside it runs through
+  # it again, script_inner_macro())
+  if (identical(nd$type, "step_error")) {
+    span <- seq.int(nd$line, nd$line + mp_count_nl(nd$sas %||% ""))
+    src <- eng$program$lines
+    if (length(nd$macro_stack) || any(span %in% eng$session$rt$macro_lines)) {
+      nd$type <- "unscriptable"
+      nd$why <- "a step that stops with an ERROR in text a macro generated or changed"
+    } else if (any(span %in% eng$macro_warn_lines)) {
+      # a macro WARNING on its lines (an unresolved macro call): the lines,
+      # when they hold the step alone, run through the macro processor again
+      orig <- if (max(span) <= length(src)) trimws(paste(src[span], collapse = "\n")) else ""
+      nd <- if (identical(orig, trimws(nd$sas))) {
+        list(type = "deferred", line = nd$line, sas = orig, macro_stack = list(), why = "a macro WARNING inside the step", traced = TRUE)
+      } else {
+        list(type = "unscriptable", line = nd$line, macro_stack = list(),
+             why = "a step that stops with an ERROR on a line with a macro WARNING")
+      }
+    }
+  }
+  eng$script[[k]] <- nd
+  invisible()
 }
 
 # A trace: a step with macro statements inside it (%LET, %PUT in a PROC
@@ -306,6 +359,17 @@ script_node <- function(nd, mode) {
                    "s |> sas_deferred(.sas_src = ", script_src_text(lines, stext), ")")
     return(new_script_node("deferred", lang, text, stext, lines, if (isTRUE(nd$traced)) kind else "deferred", why = nd$why))
   }
+  if (identical(nd$type, "step_error")) {
+    outs <- nd$outputs %||% character()
+    lang <- if (length(outs)) {
+      rlang::call2("sas_step_error", quote(s), outputs = outs, .sas_src = rlang::call2("sas_src", lines, stext))
+    } else {
+      rlang::call2("sas_step_error", quote(s), .sas_src = rlang::call2("sas_src", lines, stext))
+    }
+    return(new_script_node("step_error", lang, script_call_text(lang), stext, lines, kind, outs,
+                           why = "the step stops with an ERROR"))
+  }
+  if (identical(nd$type, "unscriptable")) abort_unsupported(paste0("the script of ", nd$why), line)
   if (identical(nd$type, "global")) {
     st <- script_stmts(stext)
     key <- if (length(st)) st[[1]]$key else ""
@@ -336,7 +400,7 @@ script_node <- function(nd, mode) {
     text <- paste0("s |> sas_data_step(", r_chr(outs), ", \\(work) {\n",
                    paste0("  ", strsplit(code, "\n", fixed = TRUE)[[1]], collapse = "\n"), "\n}, .sas_src = ", script_src_text(lines, stext),
                    if (!is.null(level)) ", level = \"L3\"", ")")
-    why <- script_why_data(tr, level)
+    why <- if (isTRUE(nd$check)) "the step runs in syntax-check mode" else script_why_data(tr, level)
     td <- if (is.null(why)) script_tidy_code(tr) else NULL
     if (is.null(why) && is.null(td)) why <- "the step reads or writes WORK in a way the tidy form does not cover"
     node <- new_script_node("data", lang, text, stext, lines, kind, outs, why, td$code)
@@ -711,7 +775,11 @@ as.character.sasonr_script <- function(x, ...) format(x)
 # Submit the program text to `session` as one submission: with `macro = FALSE` straight
 # to the executor (the text is already macro-expanded), else through the
 # macro processor.  `override`: the code a DATA step runs (sas_data_step()).
-script_submit <- function(session, text, line = 1L, macro = FALSE, override = NULL, level = "auto", step = NULL) {
+# Syntax-check mode carries over from the verb before (session$check_mode).
+# `expect_error`: the text must stop with an ERROR that leaves these data sets
+# in WORK (sas_step_error()), under the batch error handling.
+script_submit <- function(session, text, line = 1L, macro = FALSE, override = NULL, level = "auto", step = NULL,
+                          expect_error = NULL, sql = FALSE) {
   check_session(session)
   if (!rlang::is_string(text)) rlang::abort("The SAS text must be a single string.", class = "sasonr_error")
   line <- vctrs::vec_cast(line, integer())
@@ -719,9 +787,13 @@ script_submit <- function(session, text, line = 1L, macro = FALSE, override = NU
   on.exit(session_leave(session), add = TRUE)
   eng <- new_engine(session, level, execute = TRUE)
   on_error <- getOption("sasonr.on_error", "sas")[1]
-  eng$on_error <- rlang::arg_match(on_error, c("sas", "abort"))
+  eng$on_error <- if (is.null(expect_error)) rlang::arg_match(on_error, c("sas", "abort")) else "sas"
   eng$status <- "ok"
   eng$override <- override
+  cm <- session$check_mode
+  eng$syntax_check <- isTRUE(cm$on)
+  eng$sc_pending <- isTRUE(cm$pending)
+  eng$sc_pending_what <- cm$pending_what
   # a step built from R arguments (proc_api.R): run instead of parsing `text`
   if (!is.null(step)) eng$prog_override <- structure(list(steps = list(step)), class = "sasonr_program")
   old <- .active$session
@@ -741,12 +813,46 @@ script_submit <- function(session, text, line = 1L, macro = FALSE, override = NU
     }, sasonr_syntax_error = function(e) macro_error_unsupported(e),
     sasonr_runtime_error = function(e) macro_error_unsupported(e))
   } else {
-    eng$chunk_no <- 1L
     session$rt$macro_lines <- integer()
-    engine_exec(eng, text, line)
+    # PROC SQL runs each statement as soon as it is complete (as the macro
+    # processor passes it on, code_sink()): an ERROR in one statement leaves
+    # the next ones and QUIT to run
+    chunks <- if (sql) script_sql_chunks(text, line) else list(list(text = text, line = line))
+    for (k in seq_along(chunks)) {
+      eng$chunk_no <- k
+      engine_exec(eng, chunks[[k]]$text, chunks[[k]]$line)
+    }
   }
+  if (!is.null(expect_error)) {
+    got <- eng$step_error_outputs
+    if (is.null(got)) {
+      rlang::abort("The step of `.sas_src` did not stop with an ERROR.", class = "sasonr_error")
+    }
+    if (!setequal(got, expect_error)) {
+      rlang::abort(c("`outputs` are not the data sets the stopped step leaves in WORK.",
+                     i = paste0("The step leaves: ", if (length(got)) paste(toupper(got), collapse = ", ") else "none", ".")),
+                   class = "sasonr_error")
+    }
+  }
+  session$check_mode <- list(on = isTRUE(eng$syntax_check), pending = isTRUE(eng$sc_pending), pending_what = eng$sc_pending_what)
   log_approx_close(eng)
   invisible(session)
+}
+
+# The statements of a PROC SQL step as chunks: each ends at its semicolon,
+# the next starts right after it; list(text, line).
+script_sql_chunks <- function(text, line) {
+  tok <- tryCatch(sas_lex(text), error = function(e) NULL)
+  if (is.null(tok)) return(list(list(text = text, line = line)))
+  semi <- which(tok$type == "semi")
+  lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
+  start <- c(0L, cumsum(nchar(lines) + 1L))
+  ends <- start[tok$line[semi]] + tok$col[semi]
+  ends <- unique(c(ends[ends < nchar(text)], nchar(text)))
+  from <- c(1L, utils::head(ends, -1L) + 1L)
+  lapply(seq_along(ends), function(k) {
+    list(text = substr(text, from[k], ends[k]), line = line + mp_count_nl(substr(text, 1L, from[k] - 1L)))
+  })
 }
 
 #' Run one SAS step in a session
@@ -772,6 +878,17 @@ script_submit <- function(session, text, line = 1L, macro = FALSE, override = NU
 #'   (`sas_global()` from its source).
 #' * `sas_deferred()`: source with macro code, run through the macro
 #'   processor (code that depends on values known only at run time).
+#' * `sas_step_error()`: a step (or global statement) that stops with an
+#'   ERROR, as its source: its text does not parse or does not compile, so
+#'   it has no R call. It writes the ERROR messages, starts syntax-check mode
+#'   where the step does, and leaves the data sets of `outputs` in WORK with
+#'   0 observations (their variables as the step compiled them). The call
+#'   fails when the source does not stop with an ERROR, or leaves other data
+#'   sets.
+#'
+#' A script is one program: syntax-check mode, once started, carries over
+#' from one verb to the next in the session, so the steps after an ERROR are
+#' checked but not run, as in [sas_run()].
 #'
 #' @param session A session from [sas_session()].
 #' @param data The output data sets of the DATA step (for the reader; the SAS
@@ -779,8 +896,8 @@ script_submit <- function(session, text, line = 1L, macro = FALSE, override = NU
 #' @param fn A function of `work` whose body is the code of the step.
 #' @param .sas_src The SAS source of the step or statement, [sas_src()]: its
 #'   program lines and text (required for `sas_data_step()`, `sas_proc()`,
-#'   `sas_global()` and `sas_deferred()`; for the others it gives the line
-#'   numbers of the log).
+#'   `sas_global()`, `sas_deferred()` and `sas_step_error()`; for the others
+#'   it gives the line numbers of the log).
 #' @param level `NULL` (the level of the translation) or `"L3"` (the step ran
 #'   row by row).
 #' @param options Options of the PROC SQL (or OPTIONS) statement as SAS text.
@@ -789,6 +906,8 @@ script_submit <- function(session, text, line = 1L, macro = FALSE, override = NU
 #' @param n The title line (`TITLEn`).
 #' @param text The lines a macro invocation wrote with %PUT.
 #' @param line The program line of the macro invocation.
+#' @param outputs The names of the data sets the stopped step leaves in WORK
+#'   (`character()`: none).
 #' @return The session, invisibly.
 #' @examples
 #' s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
@@ -1016,7 +1135,8 @@ sas_proc_tabulate <- function(session, data = NULL, ..., .sas_src = NULL) {
 #' @rdname sas_step_verbs
 #' @export
 sas_proc_sql <- function(session, sql, options = "", .sas_src = NULL) {
-  script_submit(session, paste0("proc sql", if (nzchar(options)) " ", options, ";\n", sql, "\nquit;"), script_src_line(.sas_src))
+  script_submit(session, paste0("proc sql", if (nzchar(options)) " ", options, ";\n", sql, "\nquit;"), script_src_line(.sas_src),
+                sql = TRUE)
 }
 
 #' @rdname sas_step_verbs
@@ -1050,6 +1170,14 @@ sas_global <- function(session, .sas_src) {
 sas_deferred <- function(session, .sas_src) {
   .sas_src <- script_src_checked(.sas_src)
   script_submit(session, .sas_src$text, .sas_src$lines[1], macro = TRUE)
+}
+
+#' @rdname sas_step_verbs
+#' @export
+sas_step_error <- function(session, outputs = character(), .sas_src) {
+  .sas_src <- script_src_checked(.sas_src)
+  if (!is.character(outputs)) rlang::abort("`outputs` must be a character vector.", class = "sasonr_error")
+  script_submit(session, .sas_src$text, .sas_src$lines[1], expect_error = tolower(outputs))
 }
 
 # A `.sas_src` argument (an error when it is not one).
@@ -1108,6 +1236,7 @@ script_call_text <- function(lang) {
   }
   parts <- vapply(seq_along(args)[-1], function(i) fmt(names(args)[i], args[[i]]), "")
   src <- startsWith(parts, ".sas_src")
+  if (!any(!src)) return(paste0("s |> ", verb, "(", paste(parts[src], collapse = ", "), ")"))
   paste0("s |> ", verb, "(", paste(parts[!src], collapse = ", "),
          if (any(src)) paste0(",\n  ", parts[src]), ")")
 }
