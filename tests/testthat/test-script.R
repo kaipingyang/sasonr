@@ -590,3 +590,22 @@ test_that("a PROC DATASETS statement after RUN fails loud (RUN groups)", {
   prog <- "data a; x = 1; run;\nproc datasets nolist;\n  modify a;\nrun;\n  delete a;\nrun;\nquit;\n"
   expect_error(sas_run(prog), class = "sasonr_unsupported")
 })
+
+test_that("PROC FORMAT runs as its R call (VALUE, INVALUE and PICTURE as text)", {
+  prog <- paste0("proc format;\n  value $sexf \"M\" = \"Male\" \"F\" = \"Female\";\n",
+                 "  value agef low -< 18 = \"Child\" 18 - high = \"Adult\";\n  invalue yn \"Y\" = 1 \"N\" = 0;\nrun;\n",
+                 "data a;\n  length s $ 6;\n  s = put(\"F\", $sexf.);\n  g = put(30, agef.);\n  y = input(\"Y\", yn.);\nrun;\n")
+  r <- sas_run(prog)
+  txt <- paste(as.character(sas_script(r)), collapse = "\n")
+  expect_match(txt, "sas_proc_format(value = \"$sexf 'M' = 'Male' 'F' = 'Female'\"", fixed = TRUE)
+  expect_identical(r$work$a$s, "Female")
+  env <- run_script(sas_script(r))
+  expect_identical(sas_work(env$s)$a$g, "Adult")
+  s <- sas_session()
+  s |> sas_proc_format(value = "yn 1 = 'Yes' 0 = 'No'")
+  r2 <- sas_run("data b; length t $ 3; t = put(1, yn.); run;", session = s)
+  expect_identical(sas_work(s)$b$t, "Yes")
+  # FMTLIB (the listing of the catalog) is not implemented
+  expect_error(s |> sas_proc_format(fmtlib = TRUE))
+  expect_error(s |> sas_proc_format(select = "yn"), class = "sasonr_error")
+})

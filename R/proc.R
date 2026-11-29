@@ -650,20 +650,10 @@ print_split_underscore <- function(h, w) {
 proc_format_options <- c("library", "lib", "fmtlib", "nofmtlib", "maxlablen", "maxselen", "mxlablen")
 
 parse_proc_format <- function(p, line) {
-  fmtlib_opt <- FALSE
   advance(p)
-  while (tk_type(p) != "semi") {
-    if (tk_type(p) != "name") abort_syntax(paste("unexpected", tok_desc(p), "in PROC FORMAT"), line)
-    o <- tk_low(p)
-    if (o %in% c("cntlin", "cntlout")) abort_unsupported(paste0("PROC FORMAT ", toupper(o), "="), line)
-    if (!o %in% proc_format_options) abort_syntax(paste0("Unrecognized PROC FORMAT option ", toupper(o)), line)
-    if (o %in% c("library", "lib") && is_op(p, "=", 1L) && !tk_low(p, 2L) %in% c("work")) {
-      abort_unsupported(paste0("PROC FORMAT LIBRARY=", toupper(tk_val(p, 2L))), line)
-    }
-    if (o == "fmtlib") fmtlib_opt <- TRUE
-    advance(p)
-    if (is_op(p, "=")) advance(p, 2L)
-  }
+  start <- p$pos
+  o <- parse_format_options(p, line, "format")
+  opt_text <- if (p$pos > start) tok_render(p, start, p$pos - 1L)
   advance(p)
   defs <- list()
   repeat {
@@ -677,19 +667,50 @@ parse_proc_format <- function(p, line) {
       break
     }
     sline <- tk_line(p)
-    kw <- tk_low(p)
-    if (kw %in% c("value", "invalue")) {
-      defs <- c(defs, list(parse_format_def(p, kw, sline)))
-      next
-    }
-    if (kw == "picture") {
-      defs <- c(defs, list(parse_format_def(p, kw, sline)))
-      next
-    }
-    abort_unsupported(paste0("PROC FORMAT statement ", toupper(tk_val(p))), sline)
+    start <- p$pos
+    d <- parse_proc_format_stmt(p, tk_low(p), sline)
+    # the text after the keyword (the R call of the step, proc_api.R)
+    if (p$pos - 2L > start && identical(p$type[p$pos - 1L], "semi")) d$text <- tok_render(p, start + 1L, p$pos - 2L)
+    defs <- c(defs, list(d))
   }
-  if (fmtlib_opt && length(defs) == 0 && length(ls(sas_rt_active()$formats %||% emptyenv())) == 0) abort_runtime("Catalog WORK.FORMATS does not exist", line)
-  if (fmtlib_opt) abort_unsupported("PROC FORMAT FMTLIB listing", line)
+  ir <- format_ir(o, line, defs)
+  ir$opt_text <- opt_text
+  ir
+}
+
+# The options of the PROC FORMAT statement (up to the semicolon, which it
+# leaves); FMTLIB is kept for format_ir().
+parse_format_options <- function(p, line, pname) {
+  o <- list()
+  while (tk_type(p) != "semi") {
+    if (tk_type(p) != "name") abort_syntax(paste("unexpected", tok_desc(p), "in PROC FORMAT"), line)
+    k <- tk_low(p)
+    if (k %in% c("cntlin", "cntlout")) abort_unsupported(paste0("PROC FORMAT ", toupper(k), "="), line)
+    if (!k %in% proc_format_options) abort_syntax(paste0("Unrecognized PROC FORMAT option ", toupper(k)), line)
+    if (k %in% c("library", "lib") && is_op(p, "=", 1L) && !tk_low(p, 2L) %in% c("work")) {
+      abort_unsupported(paste0("PROC FORMAT LIBRARY=", toupper(tk_val(p, 2L))), line)
+    }
+    if (k == "fmtlib") o$fmtlib <- TRUE
+    advance(p)
+    if (is_op(p, "=")) advance(p, 2L)
+  }
+  o
+}
+
+# A VALUE, INVALUE or PICTURE statement of PROC FORMAT.
+parse_proc_format_stmt <- function(p, kw, sline) {
+  if (!kw %in% c("value", "invalue", "picture")) abort_unsupported(paste0("PROC FORMAT statement ", toupper(tk_val(p))), sline)
+  d <- parse_format_def(p, kw, sline)
+  d$stmt <- kw
+  d
+}
+
+# The PROC FORMAT step of its options and definitions.
+format_ir <- function(o, line, defs) {
+  if (isTRUE(o$fmtlib) && length(defs) == 0 && length(ls(sas_rt_active()$formats %||% emptyenv())) == 0) {
+    abort_runtime("Catalog WORK.FORMATS does not exist", line)
+  }
+  if (isTRUE(o$fmtlib)) abort_unsupported("PROC FORMAT FMTLIB listing", line)
   list(type = "proc", name = "format", line = line, options = list(), stmts = list(), titles = list(), defs = defs)
 }
 

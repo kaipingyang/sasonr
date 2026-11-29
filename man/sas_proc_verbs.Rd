@@ -9,6 +9,7 @@
 \alias{sas_proc_freq}
 \alias{sas_proc_univariate}
 \alias{sas_proc_transpose}
+\alias{sas_proc_format}
 \alias{sas_proc_datasets}
 \alias{sas_proc_append}
 \alias{sas_proc_delete}
@@ -29,6 +30,8 @@ sas_proc_freq(session, data = NULL, ..., .sas_src = NULL)
 sas_proc_univariate(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_transpose(session, data = NULL, ..., .sas_src = NULL)
+
+sas_proc_format(session, ..., .sas_src = NULL)
 
 sas_proc_datasets(session, ..., .sas_src = NULL)
 
@@ -69,7 +72,9 @@ one data set or several (\code{data = c("a", "b")}). PROC DATASETS:
 \code{nowarn}, \code{force}; statements \code{delete}, \code{change}, \code{modify}, \code{format},
 \code{informat}, \code{label}, \code{rename}, \code{attrib}, \code{contents}, \code{append}, in the
 order of the step (\code{modify = "a"} before the statements that change
-data set \code{a}).
+data set \code{a}). PROC FORMAT: \code{library} (WORK), \code{maxlablen}, \code{maxselen};
+statements \code{value}, \code{invalue}, \code{picture} as their text
+(\code{value = "$sexf 'M' = 'Male' 'F' = 'Female'"}).
 FORMAT takes a named vector
 (\code{format = c(aval = "8.2")}). A statement value held in a variable is
 injected with \verb{!!}. Any other argument fails.}

@@ -42,6 +42,23 @@ cat(res$listing, sep = "\n")
 res$work$pts
 ```
 
+### As an R call
+
+The translation of a PROC FORMAT step is one call of `sas_proc_format()`, the
+call `sas_run()` itself runs: each VALUE, INVALUE or PICTURE statement is an
+argument with its text.
+
+```{r}
+cat(as.character(sas_script(res))[grep("sas_proc_format", as.character(sas_script(res))) + 0:1], sep = "\n")
+```
+
+```{r}
+s <- sas_session()
+s |> sas_proc_format(value = "yn 1 = 'Yes' 0 = 'No'")
+res <- sas_run("data a; x = 1; length t $ 3; t = put(x, yn.); run;", session = s)
+sas_work(s)$a
+```
+
 ## PICTURE formats
 
 Digit selectors `9` (a digit, zeros kept) and `0` (a digit, leading zeros

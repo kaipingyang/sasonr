@@ -238,6 +238,7 @@ public sas_proc_univariate
 public sas_proc_print
 public sas_proc_tabulate
 public sas_proc_contents
+public sas_proc_format
 public sas_proc_datasets
 public sas_proc_append
 public sas_proc_delete

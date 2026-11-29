@@ -917,7 +917,9 @@ script_proc_lines <- function(st, line) {
 #'   `nowarn`, `force`; statements `delete`, `change`, `modify`, `format`,
 #'   `informat`, `label`, `rename`, `attrib`, `contents`, `append`, in the
 #'   order of the step (`modify = "a"` before the statements that change
-#'   data set `a`).
+#'   data set `a`). PROC FORMAT: `library` (WORK), `maxlablen`, `maxselen`;
+#'   statements `value`, `invalue`, `picture` as their text
+#'   (`value = "$sexf 'M' = 'Male' 'F' = 'Female'"`).
 #'   FORMAT takes a named vector
 #'   (`format = c(aval = "8.2")`). A statement value held in a variable is
 #'   injected with `!!`. Any other argument fails.
@@ -1065,6 +1067,12 @@ sas_proc_transpose <- function(session, data = NULL, ..., .sas_src = NULL) {
   proc_verb_args("transpose", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
+
+#' @rdname sas_proc_verbs
+#' @export
+sas_proc_format <- function(session, ..., .sas_src = NULL) {
+  proc_verb_args("format", session, list(), rlang::enexprs(...), parent.frame(), .sas_src)
+}
 
 #' @rdname sas_proc_verbs
 #' @export

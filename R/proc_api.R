@@ -98,6 +98,11 @@ proc_api_spec$datasets <- list(kind = "options", ds = character(), options = "pa
                                stmt = "parse_datasets_stmt", stat = NULL,
                                stmts = c("run", "delete", "change", "modify", "format", "informat", "label", "rename",
                                          "attrib", "contents", "append"))
+# PROC FORMAT: its VALUE, INVALUE and PICTURE statements are the `defs` of
+# the step (`nodes`), given as their text.
+proc_api_spec$format <- list(kind = "options", ds = character(), options = "parse_format_options",
+                             stmt = "parse_proc_format_stmt", build = "format_ir", nodes = "defs", stat = NULL,
+                             stmts = c("value", "invalue", "picture"))
 proc_api_spec$contents <- list(kind = "options", ds = c("data", "out"), options = "parse_contents_options",
                                stmt = "parse_contents_stmt", stat = NULL, stmts = character())
 proc_api_spec$transpose <- list(kind = "options", ds = c("data", "out"), options = "parse_transpose_options",
@@ -214,7 +219,8 @@ proc_ir_of_args <- function(name, opts, stmts, line = 1L) {
     o <- match.fun(sp$options)(p, 1L, name)
     # (an option parser stops at the semicolon, or reads it too)
     if (!(at_eof(p) || (identical(tk_type(p), "semi") && p$pos == p$n))) abort_syntax(paste0("unexpected ", tok_desc(p), " in the options of `sas_proc_", name, "()`"))
-    ir <- if (!is.null(sp$build)) match.fun(sp$build)(o, vctrs::vec_cast(line, integer())) else
+    ir <- if (!is.null(sp$nodes)) match.fun(sp$build)(o, vctrs::vec_cast(line, integer()), unname(nodes)) else
+      if (!is.null(sp$build)) match.fun(sp$build)(o, vctrs::vec_cast(line, integer())) else
       list(type = "proc", name = name, line = vctrs::vec_cast(line, integer()), options = o, stmts = unname(nodes),
            titles = list())
     ir$opt_text <- if (nzchar(text)) text
@@ -259,8 +265,9 @@ proc_call_of_ir <- function(step, src = NULL) {
     oa <- proc_opts_args(name, step[["opt_text"]])
     if (is.null(oa)) return(NULL)
     args <- c(args, oa)
-    # (a built step has no statements of its own)
-    if (is.null(sp$build)) for (s in step$stmts) {
+    # (a built step has no statements of its own, or keeps them in `nodes`)
+    nodes <- if (!is.null(sp$nodes)) step[[sp$nodes]] else if (is.null(sp$build)) step$stmts
+    for (s in nodes) {
       # a statement the call has no argument for: the step keeps its SAS text
       if (!isTRUE(s$stmt %in% sp$stmts)) return(NULL)
       v <- proc_stmt_value(s, step$name)
@@ -337,7 +344,10 @@ proc_step_text <- function(step) {
   name <- proc_api_name(step)
   sp <- proc_api_spec[[name]]
   o <- step$options
-  if (!is.null(sp$build)) return(paste0(paste(c(paste("proc", name), step[["opt_text"]]), collapse = " "), ";\nrun;"))
+  if (!is.null(sp$build)) {
+    body <- vapply(if (!is.null(sp$nodes)) step[[sp$nodes]] else list(), function(s) paste0("  ", s$stmt, " ", s[["text"]], ";"), "")
+    return(paste(c(paste0(paste(c(paste("proc", name), step[["opt_text"]]), collapse = " "), ";"), body, "run;"), collapse = "\n"))
+  }
   head <- if (identical(sp$kind, "options")) paste(c(paste("proc", step$name), step[["opt_text"]]), collapse = " ") else
     paste(c(paste("proc", step$name), if (!is.null(o$data)) paste0("data=", proc_ds_text(o$data)),
                   if (!is.null(o$out)) paste0("out=", proc_ds_text(o$out)), intersect(sp$flags, names(o)),
