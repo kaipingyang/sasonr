@@ -672,6 +672,8 @@ sas_format <- function(x, fmt = NULL) {
 # p = 1, 2, 3, 4, 6 and k = -9..12 (inst/formats/d_decimals.csv); where the
 # table marks the E form the text is BESTw.  Other widths, p values and
 # magnitudes, and a rounding that reaches the next magnitude fail loud.
+# `best` gives the E form (a caller may narrow BESTw. where the kernel has no
+# rule of its own).
 d_decimals <- local({
   tab <- NULL
   function() {
@@ -683,7 +685,7 @@ d_decimals <- local({
   }
 })
 
-fmt_d <- function(v, w, p) {
+fmt_d <- function(v, w, p, best = sas_fmt_best) {
   if (is.na(p)) p <- 3L
   what <- paste0("format D", w, ".", p, " of ", format(v, digits = 17))
   if (v == 0) {
@@ -702,7 +704,7 @@ fmt_d <- function(v, w, p) {
   if (length(hit) != 1L) abort_unsupported(what)
   if (is.na(hit)) {
     # the E form is the BESTw. text [measured, every E entry of the table]
-    e <- sas_fmt_best(v, w)
+    e <- best(v, w)
     if (!grepl("E", e, fixed = TRUE)) abort_unsupported(paste0(what, " (E form)"))
     return(e)
   }

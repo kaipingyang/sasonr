@@ -274,13 +274,22 @@ parse_proc_datasets <- function(p, line) {
   opts <- parse_datasets_options(p, line, "datasets")
   opt_text <- if (p$pos > start) tok_render(p, start, p$pos - 1L)
   advance(p)
+  parse_datasets_group(p, line, list(options = opts, opt_text = opt_text))
+}
+
+# The statements of PROC DATASETS up to its QUIT, the next step or the end of
+# the text, as a step with the options of the PROC statement (`dd`:
+# list(options, opt_text)).  Also a RUN group of the procedure after an earlier
+# RUN: the procedure is still active, and the group runs with the options of
+# its PROC statement (code_sink(), engine_datasets_open()).
+parse_datasets_group <- function(p, line, dd) {
   body <- proc_parse_body(p, "datasets", parse_datasets_stmt, run_ends = FALSE)
   # a RUN before QUIT (or the end of the step) ends nothing the end of the
   # step does not end; one between statements ends a RUN group (and MODIFY)
   stmts <- body$stmts
   while (length(stmts) && identical(stmts[[length(stmts)]]$stmt, "run")) stmts <- stmts[-length(stmts)]
-  list(type = "proc", name = "datasets", line = line, options = opts, stmts = stmts, titles = body$titles,
-       opt_text = opt_text)
+  list(type = "proc", name = "datasets", line = line, options = dd$options, stmts = stmts, titles = body$titles,
+       opt_text = dd$opt_text)
 }
 
 # The options of the PROC DATASETS statement (up to the semicolon, which it
@@ -488,6 +497,8 @@ dd_named_fmt <- function(f) {
 # descriptors).
 engine_datasets <- function(eng, step) {
   notes <- character()
+  # a DELETE of a member that does not exist (a NOTE)
+  missing <- FALSE
   note <- function(x) notes <<- c(notes, x)
   exists_ds <- function(nm) exists(nm, envir = eng$session$work, inherits = FALSE)
   drop_ds <- function(nm) {
@@ -540,7 +551,8 @@ engine_datasets <- function(eng, step) {
               note(sprintf("NOTE: Deleting WORK.%s (memtype=DATA).", toupper(nm)))
               drop_ds(nm)
             } else if (it$kind == "name") {
-              note(sprintf("WARNING: The file WORK.%s (memtype=DATA) was not found, but appears on a DELETE statement.", toupper(nm)))
+              missing <- TRUE
+              note(sprintf("NOTE: The file WORK.%s (memtype=DATA) was not found, but appears on a DELETE statement.", toupper(nm)))
             }
           }
         }
@@ -651,6 +663,35 @@ engine_datasets <- function(eng, step) {
   end_modify()
   if (rt_notes_on() && eng$step_notes) log_emit_lines(eng, notes)
   engine_add_listing(eng, lst, step$line)
+  # (SYSINFO is known after the step only when every member was found)
+  invisible(!missing)
+}
+
+# RUN-group processing: PROC DATASETS stays active after RUN until QUIT or
+# the next step, and each RUN group runs when its RUN (or QUIT) is read
+# (code_sink()).  The options of the PROC statement for the RUN group that
+# starts at program line `line` (parse_datasets_group()).  Not supported: a
+# group after one that stopped with an ERROR, in syntax-check mode, or with
+# KILL (which acts at the PROC statement).
+engine_datasets_open <- function(eng, line) {
+  dd <- eng$dd_proc
+  if (isTRUE(eng$syntax_check) || isTRUE(eng$sc_pending)) {
+    abort_unsupported("a PROC DATASETS RUN group in syntax-check mode", line)
+  }
+  if (is.null(dd)) abort_unsupported("a PROC DATASETS RUN group after a RUN group that stopped with an ERROR", line)
+  if (isTRUE(dd$options$kill)) abort_unsupported("PROC DATASETS KILL with more than one RUN group", line)
+  dd
+}
+
+# PROC DATASETS, active after a RUN group, ends at QUIT (`line`, the line of
+# the QUIT statement) or at the next step (`line` NA): the source echo writes
+# a blank line there.
+engine_datasets_end <- function(eng, line) {
+  if (!is.na(line)) log_source_read(eng, line)
+  log_open_code(eng)
+  log_boundary(eng)
+  eng$dd_proc <- NULL
+  eng$dd_line <- NULL
   invisible()
 }
 
@@ -779,4 +820,41 @@ parse_delete_options <- function(p, line, pname) {
 delete_ir <- function(o, line) {
   list(type = "proc", name = "datasets", origin = "delete", line = line, options = list(nolist = TRUE),
        stmts = list(list(stmt = "delete", items = o$items, line = line)), titles = list())
+}
+
+# The MODIFY statement of PROC DATASETS acts when it is read: when more text
+# follows it on its program line, the echo writes the line up to the end of
+# the MODIFY statement, then the rest on a line that starts with the number in
+# 9 columns and "! ", the text before it written as blanks
+# (eng$program$split: the column of that end, by line).  Other layouts are not
+# implemented and leave the echo out: a MODIFY statement that does not start
+# its line or does not end on it, two on one line, one a macro generated, a
+# comment after it.
+datasets_modify_split <- function(eng, step) {
+  if (!is.null(step$origin)) return(invisible())
+  for (s in step$stmts) {
+    if (!identical(s$stmt, "modify")) next
+    l <- eng$program$lines[s$line]
+    if (length(l) != 1L || is.na(l)) next
+    tok <- tryCatch(sas_lex(l), error = function(e) NULL)
+    k <- if (!is.null(tok)) which(tok$type == "name" & tolower(tok$value) == "modify")
+    if (length(k) != 1L || k != 1L) {
+      log_echo_omit(eng, "a MODIFY statement of PROC DATASETS that does not start its line")
+      next
+    }
+    semi <- which(tok$type == "semi")
+    if (!length(semi)) {
+      log_echo_omit(eng, "a MODIFY statement of PROC DATASETS that continues on the next line")
+      next
+    }
+    end <- tok$col[semi[1]]
+    rest <- substring(l, end + 1L)
+    if (!grepl("\\S", rest)) next
+    if (semi[1] == nrow(tok)) {
+      log_echo_omit(eng, "a comment after a MODIFY statement of PROC DATASETS")
+      next
+    }
+    log_echo_split(eng, s$line, end)
+  }
+  invisible()
 }

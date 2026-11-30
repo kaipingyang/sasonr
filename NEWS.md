@@ -49,8 +49,21 @@ the development version provides.
   valid SAS names, and two names that differ only by case fail loud.
 * PROC MEANS and SUMMARY order CLASS levels with one stable sort (the same
   levels, faster on many groups).
-* A PROC DATASETS statement after RUN (a second RUN group) fails loud; before,
-  it was read as a new step and gave an ERROR.
+* PROC DATASETS RUN groups: after RUN the procedure stays active until QUIT
+  or the next step, and each RUN group runs when its RUN is read, with the
+  options of the PROC DATASETS statement. Macro statements and global
+  statements between groups see the state after the earlier group. In a
+  script each group is one `sas_proc_datasets()` call whose `.sas_src` is the
+  text of the group. A group that the next step or the end of the program
+  ends, a group after one that stopped with an ERROR, KILL with more than one
+  group, and groups in syntax-check mode fail loud.
+* The log of PROC DATASETS: a blank line before what each RUN group writes
+  and where the procedure ends after a RUN group; a MODIFY statement with
+  more text on its line splits the echo of that line. DELETE of a member that
+  does not exist writes a NOTE (was a WARNING).
+* `&SYSINFO` is 0 after a PROC DATASETS RUN group that found every member it
+  names; elsewhere a reference still fails loud. `%SYSFUNC(EXIST(member))`
+  looks up WORK as it is when the macro processor reaches it.
 
 * PROC FORMAT PICTURE: digit selectors (0 suppresses leading zeros, 1-9
   keep them), the default multiplier from the decimals of the picture,

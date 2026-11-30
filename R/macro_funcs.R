@@ -271,6 +271,13 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
   res <- switch(fname,
     putn = sas_format(vals[[1]], vals[[2]]),
     putc = sas_format(vals[[1]], vals[[2]]),
+    # EXIST: the members of WORK when the macro processor gets there (the
+    # steps before have run); a translation does not run them
+    exist = {
+      if (length(vals) > 2L) abort_unsupported("%SYSFUNC(EXIST) with a generation argument", line)
+      if (!isTRUE(ses$executes)) abort_runtime("%SYSFUNC(EXIST) needs the steps before it to have run", line)
+      sas_f_exist(vals[[1]], if (length(vals) > 1L) vals[[2]], .work = sas_rt_active()$work)
+    },
     if (fname %in% names(fn_policy)) {
       # invalid arguments: one NOTE for the %SYSFUNC call, not the DATA step NOTEs
       old <- list(err = rt$err, notes = rt$notes, places = log_places_save(rt))

@@ -56,6 +56,9 @@ new_macro_session <- function(exec = NULL) {
   for (nm in names(auto)) assign(nm, auto[[nm]], envir = ses$globals)
   # automatic variables whose value sasonr does not know (mac_auto_unknown())
   ses$auto_unknown <- list()
+  # SYSINFO: procedure-specific; sasonr knows it only after PROC DATASETS
+  # (mac_set_sysinfo())
+  mac_auto_unknown(ses, "sysinfo", "the start of the session")
   mac_set_last(ses, NULL)
   class(ses) <- c("sasonr_macro_session", class(ses))
   ses
@@ -84,7 +87,7 @@ mac_auto_ro <- c("sysaddrbits", "syscharwidth", "sysdatastepphase", "sysdate", "
                  "systimezoneoffset", "sysuserid", "sysver", "sysvlong", "sysvlong4", "syswarningtext")
 mac_auto_implemented <- c("sysdate", "sysdate9", "sysday", "systime", "sysver", "sysvlong", "sysscp", "sysscpl",
                           "syserr", "syscc", "sysrc", "sysmacroname", "sysindex", "sysncpu",
-                          "syslast", "sysdsn", "sysfilrc")
+                          "syslast", "sysdsn", "sysfilrc", "sysinfo")
 # Macro variables PROC SQL sets that sasonr does not set (SQL Procedure
 # User's Guide): a reference fails loud.  SQLOBS and SQLRC are set; before the
 # first PROC SQL statement they do not exist.
@@ -132,6 +135,14 @@ mac_set_last <- function(ses, name) {
   assign("syslast", syslast, envir = ses$globals)
   assign("sysdsn", sysdsn, envir = ses$globals)
   ses$auto_unknown[c("syslast", "sysdsn")] <- NULL
+  invisible()
+}
+
+# SYSINFO after a step that sets it (a PROC DATASETS RUN group without
+# ERRORs and without a member it did not find: 0).
+mac_set_sysinfo <- function(ses, value) {
+  assign("sysinfo", value, envir = ses$globals)
+  ses$auto_unknown$sysinfo <- NULL
   invisible()
 }
 
@@ -326,10 +337,12 @@ code_sink <- function(ses) {
   s$dl <- FALSE
   s$dl4 <- FALSE
   s$sql <- FALSE
-  # after a RUN of PROC DATASETS (before its QUIT or the next step): a
-  # statement of the procedure there continues it in a new RUN group
+  # after a RUN of PROC DATASETS (before its QUIT or the next step): the
+  # procedure is still active and a statement of it starts a new RUN group
   s$dd_run <- FALSE
   s$dd <- FALSE
+  # inside such a RUN group (from its first statement to its RUN or QUIT)
+  s$dd_cont <- FALSE
   # inside a DATA or PROC step other than PROC SQL (from its DATA / PROC
   # statement to its RUN / QUIT, the end of its data lines or the next step)
   s$step <- FALSE
@@ -364,15 +377,34 @@ code_sink <- function(ses) {
     s$stmt_begin <- NA_integer_
     if (first %in% c("run", "quit") && rest %in% c("", "cancel")) {
       if (first == "quit") s$sql <- FALSE
+      # PROC DATASETS: the procedure was active after an earlier RUN; the
+      # text ends a RUN group that continues it
+      open <- s$dd_run
+      cont <- s$dd_cont
+      s$dd_cont <- FALSE
       s$dd_run <- first == "run" && s$dd
       if (first == "quit") s$dd <- FALSE
+      ses$exec_dd <- list(cont = cont, open = s$dd_run)
+      on.exit(ses$exec_dd <- NULL, add = TRUE)
       flush_upto(pos)
+      ses$exec_dd <- NULL
       step_done()
+      # QUIT after a RUN group: the procedure ends here
+      if (open && !cont && is.function(ses$on_dd_end)) ses$on_dd_end(s$stmt_line)
       return(pos)
     } else if (s$dd_run && first %in% dd_run_group_words) {
-      # RUN-group processing of PROC DATASETS (the procedure stays active
-      # after RUN) is not implemented
-      abort_unsupported(paste0("PROC DATASETS statement ", toupper(first), " after RUN (a second RUN group)"), s$stmt_line)
+      # RUN-group processing of PROC DATASETS: after RUN the procedure is
+      # still active, so its statement starts a new RUN group, which runs at
+      # its RUN (or QUIT) with the options of the PROC DATASETS statement
+      shift <- 0L
+      if (!is.na(begin) && begin > 1L) {
+        flush_upto(begin - 1L)
+        shift <- begin - 1L
+      }
+      s$dd_run <- FALSE
+      s$dd_cont <- TRUE
+      s$step <- TRUE
+      return(shift)
     } else if (first %in% datalines_stmt_words && rest == "" && !s$sql) {
       # data lines that a macro generates stop the DATA step and the macro with
       # an ERROR; that error handling is not implemented
@@ -383,6 +415,11 @@ code_sink <- function(ses) {
       s$dl <- TRUE
       s$dl4 <- endsWith(first, "4")
     } else if (first %in% c("data", "proc") && !startsWith(rest, "=")) {
+      if (s$dd_cont) {
+        abort_unsupported("a PROC DATASETS RUN group that the next step ends (without RUN or QUIT)", s$stmt_line)
+      }
+      # the next step ends PROC DATASETS, active after a RUN group
+      if (s$dd_run && is.function(ses$on_dd_end)) ses$on_dd_end(NA_integer_)
       shift <- 0L
       if (!is.na(begin) && begin > 1L) {
         flush_upto(begin - 1L)
@@ -541,6 +578,9 @@ code_sink <- function(ses) {
     step_done()
   }
   s$finish <- function() {
+    if (s$dd_cont && nzchar(trimws(s$acc))) {
+      abort_unsupported("a PROC DATASETS RUN group at the end of the program (without RUN or QUIT)", s$stmt_line)
+    }
     if (nzchar(trimws(s$acc))) flush_upto(nchar(s$acc))
     step_done()
   }

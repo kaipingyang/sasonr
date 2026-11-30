@@ -23,7 +23,7 @@ sas_parse <- function(code, resolved = FALSE, sql_open = FALSE) {
 # and an END without DO do not stop the parse; they are recorded in the
 # step (`block_errors`) for the engine to report (ERROR 117-185,
 # 161-185; engine_block_errors()).
-parse_program <- function(code, resolved = FALSE, sql_open = FALSE, recover = FALSE) {
+parse_program <- function(code, resolved = FALSE, sql_open = FALSE, recover = FALSE, dd_open = NULL) {
   toks <- if (is.data.frame(code)) code else sas_lex(code)
   if (resolved) toks$type[toks$type == "str_macro"] <- "str"
   p <- new_parser(toks)
@@ -35,6 +35,11 @@ parse_program <- function(code, resolved = FALSE, sql_open = FALSE, recover = FA
     res <- parse_sql_stmts(p)
     steps <- step_span(p, res$steps, 0L, 1L)
     sql_open <- res$open
+  }
+  # a RUN group of an active PROC DATASETS (`dd_open`: the options of its
+  # PROC statement, parse_datasets_group())
+  if (!is.null(dd_open) && !at_eof(p)) {
+    steps <- step_span(p, list(parse_proc_step(p, dd_open = dd_open)), 0L, 1L)
   }
   n0 <- length(steps)
   from <- p$pos

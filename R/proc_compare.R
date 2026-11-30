@@ -234,6 +234,7 @@ sas_compare_df <- function(base_df, comp_df, id = character(), var = character()
   pairs <- pairs[keep, , drop = FALSE]
   n_common <- 0L
   dup_base <- character(); dup_comp <- character()
+  dup_b <- integer(); dup_c <- integer()
   if (length(id) > 0) {
     key_of <- function(d) {
       parts <- lapply(id, function(v) {
@@ -281,6 +282,7 @@ sas_compare_df <- function(base_df, comp_df, id = character(), var = character()
     if (!sorted_by_id(comp_df)) abort_unsupported("PROC COMPARE with an ID the input had to sort (COMPARE=)")
     # the first observation with a repeated ID takes part
     idx_b <- which(!duplicated(bk)); idx_c <- which(!duplicated(ck))
+    dup_b <- which(duplicated(bk)); dup_c <- which(duplicated(ck))
     kb <- bk[idx_b]; kc <- ck[idx_c]
     mc <- match(kb, kc)
     only_b <- setdiff(seq_along(bk), idx_b[!is.na(mc)])
@@ -298,6 +300,9 @@ sas_compare_df <- function(base_df, comp_df, id = character(), var = character()
   n_common <- nrow(idx)
   ndiff <- integer(nrow(pairs)); maxdiff <- rep(NA_real_, nrow(pairs)); missdiff <- integer(nrow(pairs))
   unequal <- rep(FALSE, n_common); diffs <- list()
+  # the largest difference over every pair of non-missing values, also the
+  # ones inside the criterion (the Maximum Difference line)
+  maxdiff_all <- 0
   for (vi in seq_len(nrow(pairs))) {
     vb <- base_df[[pairs$base[vi]]]; vc <- comp_df[[pairs$compare[vi]]]
     char <- is.character(vb)
@@ -305,6 +310,7 @@ sas_compare_df <- function(base_df, comp_df, id = character(), var = character()
     for (k in seq_len(n_common)) {
       a <- vb[idx$b[k]]; b <- vc[idx$c[k]]
       amiss <- cmp_missing(a); bmiss <- cmp_missing(b)
+      if (!char && !amiss && !bmiss) maxdiff_all <- max(maxdiff_all, abs(as.numeric(a) - as.numeric(b)))
       if (!cmp_equal(a, b, char, method, criterion)) {
         nd <- nd + 1L; unequal[k] <- TRUE
         if (amiss || bmiss) md <- md + 1L
@@ -359,7 +365,8 @@ sas_compare_df <- function(base_df, comp_df, id = character(), var = character()
   if (length(only_b) > 0L) sysinfo <- sysinfo + 64L
   if (length(only_c) > 0L) sysinfo <- sysinfo + 128L
   list(pairs = pairs, idx = idx, n_common = n_common, id_mode = id_mode,
-       only_b = only_b, only_c = only_c, ndiff = ndiff, maxdiff = maxdiff, missdiff = missdiff,
+       only_b = only_b, only_c = only_c, dup_b = dup_b, dup_c = dup_c,
+       ndiff = ndiff, maxdiff = maxdiff, maxdiff_all = maxdiff_all, missdiff = missdiff,
        unequal = unequal, diffs = diffs, total_unequal = sum(ndiff),
        total_exact = total_exact, max_criterion = max_criterion, max_crit_var = max_crit_var,
        nunequal_vars = sum(ndiff > 0L), nequal_vars = sum(ndiff == 0L),
@@ -402,9 +409,14 @@ fmt_text_of <- function(f) {
 }
 
 compare_out_labels <- c("_TYPE_" = "Type of Observation", "_OBS_" = "Observation Number")
+# the OUTSTATS= data set labels its columns as statistics
+compare_outstats_labels <- c("_VAR_" = "Base Variable Name", "_TYPE_" = "Name of Statistic",
+                             "_BASE_" = "Statistic for Base Values", "_COMP_" = "Statistic for Comparison Values",
+                             "_DIF_" = "Statistic for Difference Values",
+                             "_PCTDIF_" = "Statistic for Percent Difference Values")
 compare_out_lens <- c("_TYPE_" = 8L, "_OBS_" = 8L)
-compare_out_label <- function(nm) {
-  v <- unname(compare_out_labels[nm])
+compare_out_label <- function(nm, typemem = "COMP") {
+  v <- unname((if (identical(typemem, "STAT")) compare_outstats_labels else compare_out_labels)[nm])
   if (length(v) == 0L || is.na(v)) NULL else v
 }
 compare_out_len <- function(nm, ch, v) {
@@ -416,7 +428,7 @@ compare_out_store <- function(d, typemem = "COMP", memlabel = "") {
   cols <- lapply(names(d), function(nm) {
     v <- d[[nm]]
     ch <- is.character(v)
-    list(name = nm, char = ch, len = compare_out_len(nm, ch, v), label = compare_out_label(nm))
+    list(name = nm, char = ch, len = compare_out_len(nm, ch, v), label = compare_out_label(nm, typemem))
   })
   m <- proc_out_meta(cols)
   m$typemem <- typemem
@@ -461,6 +473,9 @@ compare_compute <- function(df, spec) {
                           method = spec$method, criterion = spec$criterion,
                           explicit_method = isTRUE(spec$explicit_method))
       r$base <- toupper(bn); r$compare <- toupper(cn)
+      # duplicate ID values inside a BY group: the warning and the summary
+      # lines of a group are not implemented
+      if (length(r$dup_b) || length(r$dup_c)) abort_unsupported("PROC COMPARE BY with duplicate ID values", spec$line)
       r$obs_b <- which(kb == g)[r$idx$b]; r$obs_c <- which(kc == g)[r$idx$c]
       r$only_b <- which(kb == g)[r$only_b]; r$only_c <- which(kc == g)[r$only_c]
       r$id_values <- if (length(spec$ids)) setNames(lapply(spec$ids, function(v) b[[v]][r$idx$b]), spec$ids) else list()
@@ -483,6 +498,9 @@ compare_compute <- function(df, spec) {
   res <- sas_compare_df(df, comp_df, id = spec$ids, var = spec$vars, with = spec$with,
                         method = spec$method, criterion = spec$criterion,
                         explicit_method = isTRUE(spec$explicit_method))
+  # the duplicate-ID warning names the data set
+  res$dup_base <- sub("WORK.BASE ", paste0("WORK.", toupper(bn), " "), res$dup_base, fixed = TRUE)
+  res$dup_comp <- sub("WORK.COMPARE ", paste0("WORK.", toupper(cn), " "), res$dup_comp, fixed = TRUE)
   }
   attr_diff <- compare_attr_rows(df, comp_df, ses$meta[[bn]], ses$meta[[cn]], res$pairs)
   sysinfo <- res$sysinfo
@@ -821,35 +839,24 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
     uq <- which(rep$unequal)
     nrows <- nrow(rep$idx)
     ob <- rep$obs_b %||% rep$idx$b; oc <- rep$obs_c %||% rep$idx$c
-    n_only <- length(rep$only_b) + length(rep$only_c)
-    add(sprintf("First Obs %11d %8d%s", ob[1], oc[1], idval(1)))
+    ev <- compare_obs_ends(rep, ob, oc)
+    if ((!ev$first$match || !ev$last$match) && length(uq)) {
+      abort_unsupported("PROC COMPARE Observation Summary with both First/Last Match and First/Last Unequal lines (their order)")
+    }
+    obs_cell <- function(x) if (is.na(x)) "." else as.character(x)
+    add(sprintf("First Obs %11s %8s%s", obs_cell(ev$first$b), obs_cell(ev$first$c), ev$first$id))
+    if (!ev$first$match) add(sprintf("First Match %9d %8d%s", ob[1], oc[1], idval(1)))
     if (length(uq)) {
       add(sprintf("First Unequal %7d %8d%s", ob[uq[1]], oc[uq[1]], idval(uq[1])))
       add(sprintf("Last  Unequal %7d %8d%s", ob[tail(uq, 1L)], oc[tail(uq, 1L)], idval(tail(uq, 1L))))
     }
-    # with unmatched observations the last matched pair and the last
-    # observation are different lines
-    if (n_only > 0L) {
-      add(sprintf("Last  Match %9d %8d%s", ob[nrows], oc[nrows], idval(nrows)))
-      lb <- if (length(rep$only_b)) max(rep$only_b) else NA_integer_
-      lc <- if (length(rep$only_c)) max(rep$only_c) else NA_integer_
-      if (!is.na(lc)) lb <- NA_integer_
-      if (!is.na(lc) || !is.na(lb)) lc <- if (is.na(lc)) NA_integer_ else lc
-      show_b <- if (is.na(lb)) "." else as.character(lb)
-      show_c <- if (is.na(lc)) "." else as.character(lc)
-      idv <- if (length(rep$ids)) {
-        v <- rep$ids[1L]
-        src <- if (!is.na(lb)) rep$id_base[[v]][lb] else rep$id_comp[[v]][lc]
-        paste0("  ", v, "=", cmp_char(src))
-      } else ""
-      add(sprintf("Last  Obs %11s %8s%s", show_b, show_c, idv))
-    } else {
-      add(sprintf("Last  Obs %11d %8d%s", ob[nrows], oc[nrows], idval(nrows)))
-    }
+    if (!ev$last$match) add(sprintf("Last  Match %9d %8d%s", ob[nrows], oc[nrows], idval(nrows)))
+    add(sprintf("Last  Obs %11s %8s%s", obs_cell(ev$last$b), obs_cell(ev$last$c), ev$last$id))
     add("")
     add(sprintf("Number of Observations in Common: %d.", rep$n_common))
     if (length(rep$only_b)) add(sprintf("Number of Observations in WORK.%s but not in WORK.%s: %d.", rep$base, rep$compare, length(rep$only_b)))
     if (length(rep$only_c)) add(sprintf("Number of Observations in WORK.%s but not in WORK.%s: %d.", rep$compare, rep$base, length(rep$only_c)))
+    if (length(rep$dup_b)) add(sprintf("Number of Duplicate Observations found in WORK.%s: %d.", rep$base, length(rep$dup_b)))
     add(sprintf("Total Number of Observations Read from WORK.%s: %d.", rep$base, rep$nobs_base))
     add(sprintf("Total Number of Observations Read from WORK.%s: %d.", rep$compare, rep$nobs_comp), "")
     add(sprintf("Number of Observations with Some Compared Variables Unequal: %d.", rep$nunequal_obs))
@@ -877,9 +884,11 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
     if (rep$method %in% c("relative", "percent")) {
       add(sprintf("Maximum Difference Criterion Value: %s.", crit_text(rep$max_criterion)))
     } else {
-      add(sprintf("Maximum Difference: %s.", dif_text(max(rep$maxdiff))))
+      add(sprintf("Maximum Difference: %s.", dif_text(rep$maxdiff_all %||% max(rep$maxdiff))))
     }
     add("", "")
+    # every value inside the criterion: no table and no value listing
+    if (!length(unequal_vars)) return(o)
     has_miss <- any(rep$missdiff > 0L); has_with <- any(rep$pairs$base != rep$pairs$compare)
     crit_cols <- rep$method %in% c("relative", "percent")
     if (!length(unequal_vars)) {
@@ -896,7 +905,7 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
       withcell <- if (has_with) sprintf(" %-6s %3d", rep$pairs$compare[vi], ln) else ""
       if (isTRUE(inf$char)) add(sprintf("%-9s %-5s %3d%s %5d%s", rep$pairs$base[vi], ty, ln, withcell, rep$ndiff[vi], mdf))
       else {
-        mdtxt <- if (crit_cols) sprintf("%.3f", rep$max_crit_var[vi])
+        mdtxt <- if (crit_cols) compare_d(rep$max_crit_var[vi], 7L, 2L)
                  else maxdif_text(rep$maxdiff[vi])
         add(sprintf("%-9s %-5s %3d%s %5d %8s%s", rep$pairs$base[vi], ty, ln, withcell, rep$ndiff[vi], mdtxt, mdf))
       }
@@ -908,10 +917,26 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
   obs_lab <- if (length(rep$ids)) rep$ids[1L] else "Obs"
   valtxt <- function(x) {
     if (is.na(x)) return(ml(x))
-    v <- as.numeric(x)
-    if (v != 0 && abs(v) < 0.01) sprintf("%.6f", v) else sprintf("%.4f", v)
+    compare_d(as.numeric(x), 9L, 3L)
   }
   rawval <- function(v, k) v[k]
+  # the row label: the observation number, or the value of the ID variable
+  # (an integer number; other ID values and several ID variables are not
+  # implemented, nor an observation number that differs inside a BY group)
+  row_label <- function(obs) {
+    if (!length(rep$ids)) {
+      if (!is.null(rep$obs_b) && !identical(as.integer(rep$obs_b[match(obs, rep$idx$b)]), as.integer(obs))) {
+        abort_unsupported("PROC COMPARE BY value table (the observation numbers of a later BY group)")
+      }
+      return(sprintf("%9d", obs))
+    }
+    if (length(rep$ids) > 1L) abort_unsupported("PROC COMPARE value table with several ID variables")
+    x <- rep$id_base[[rep$ids]][obs]
+    if (!is.numeric(x) || is.na(x) || x != trunc(x) || abs(x) >= 1e7) {
+      abort_unsupported("PROC COMPARE value table with an ID value that is not an integer number")
+    }
+    sprintf("%8s", sprintf("%.0f", x))
+  }
   mp <- spec[["maxprint"]]
   printed <- 0L
   stopped <- FALSE
@@ -928,7 +953,7 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
       add(if (length(rep$ids)) paste0("  _______  ||  ", und(cw), "              ", und(cw))
           else paste0("  ________  ||  ", und(cw), "              ", und(cw)), "            ||")
       for (d in Filter(function(x) identical(x$var, vi), rep$diffs))
-        add(sprintf("%9d  ||  %-9s            %-9s", d$obs, cmp_char(d$base), cmp_char(d$compare)))
+        add(sprintf("%s  ||  %-9s            %-9s", row_label(d$obs), cmp_char(d$base), cmp_char(d$compare)))
     } else {
       add("           ||       Base    Compare")
       add(sprintf("%10s ||          %-9s %-9s Diff.     %% Diff", obs_lab, v, cv))
@@ -943,12 +968,14 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
         printed <- printed + 1L; var_printed <- var_printed + 1L
         rb <- d$base; rc <- d$compare
         num <- !is.na(rb) && !is.na(rc)
-        dfv <- if (num) abs(as.numeric(rc) - as.numeric(rb)) else NA_real_
-        pcv <- if (num && as.numeric(rb) != 0) 100 * dfv / abs(as.numeric(rb)) else NA_real_
-        add(sprintf("%9d  ||  %9s  %9s  %9s  %9s", d$obs,
+        dfv <- if (num) as.numeric(rc) - as.numeric(rb) else NA_real_
+        # the sign of % Diff for a BASE value below zero is not implemented
+        if (num && as.numeric(rb) < 0) abort_unsupported("PROC COMPARE value table with a BASE value below zero")
+        pcv <- if (num && as.numeric(rb) != 0) 100 * dfv / as.numeric(rb) else NA_real_
+        add(sprintf("%s  ||  %9s  %9s  %9s  %9s", row_label(d$obs),
                     valtxt(rb), valtxt(rc),
-                    if (is.na(dfv)) "." else if (dfv != 0 && dfv < 0.01) sprintf("%.6f", dfv) else sprintf("%.4f", dfv),
-                    if (is.na(pcv)) "." else pct_text(pcv)))
+                    if (is.na(dfv)) "." else compare_diff_text(dfv),
+                    if (is.na(pcv)) "." else compare_diff_text(pcv)))
       }
     }
     if (!is.null(mp)) {
@@ -968,23 +995,111 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
   o
 }
 
-# the percent columns use width 8 with 4 decimals; a wider number
-# drops the decimals instead of the column.
-pct_text <- function(x) {
-  t <- sprintf("%.4f", x)
-  if (nchar(t) > 8L) sprintf("%.0f", x) else t
+# The first and the last observation of the Observation Summary.  The
+# observations are read in the order of the ID values (by position without
+# ID): the first (last) one is the first (last) matched pair unless an
+# observation without a partner comes before (after) it.  The First / Last
+# Match line is written only when the matched pair is not that observation.
+compare_obs_ends <- function(rep, ob, oc) {
+  if (!length(ob)) abort_unsupported("PROC COMPARE Observation Summary without a matching observation")
+  dup_b <- rep$dup_b %||% integer(); dup_c <- rep$dup_c %||% integer()
+  # one duplicate in BASE= is the documented case; more, or duplicates in
+  # COMPARE=, and the order of their summary lines are not implemented
+  if (length(dup_c)) abort_unsupported("PROC COMPARE with duplicate ID values in the COMPARE= data set")
+  if (length(dup_b) > 1L) abort_unsupported("PROC COMPARE with more than one duplicate ID value")
+  if (length(dup_b) && length(rep$only_c)) {
+    abort_unsupported("PROC COMPARE with duplicate ID values and observations only in the COMPARE= data set")
+  }
+  all_b <- sort(c(ob, rep$only_b)); all_c <- sort(c(oc, rep$only_c))
+  idtxt <- function(vals, k) {
+    if (!length(rep$ids)) return("")
+    v <- rep$ids[1L]
+    paste0("  ", v, "=", cmp_char(vals[[v]][k]))
+  }
+  pair <- function(k) list(match = TRUE, b = ob[k], c = oc[k], id = idtxt(rep$id_values, k))
+  lone_b <- function(i) {
+    # a duplicate ID read last: where it falls among the summary lines is not implemented
+    if (i %in% dup_b) abort_unsupported("PROC COMPARE with a duplicate ID value at the end of the BASE= data set")
+    list(match = FALSE, b = all_b[i], c = NA_integer_, id = idtxt(rep$id_base, i))
+  }
+  lone_c <- function(j) list(match = FALSE, b = NA_integer_, c = all_c[j], id = idtxt(rep$id_comp, j))
+  end <- function(i, j, k, last) {
+    if (ob[k] == all_b[i] && oc[k] == all_c[j]) return(pair(k))
+    b_lone <- !(all_b[i] %in% ob); c_lone <- !(all_c[j] %in% oc)
+    if (b_lone && !c_lone) return(lone_b(i))
+    if (c_lone && !b_lone) return(lone_c(j))
+    if (!b_lone && !c_lone) abort_unsupported("PROC COMPARE Observation Summary (matched observations out of order)")
+    s <- compare_key_order(rep, i, j)
+    if ((s < 0) != last) lone_b(i) else lone_c(j)
+  }
+  list(first = end(1L, 1L, 1L, FALSE),
+       last = end(length(all_b), length(all_c), length(ob), TRUE))
 }
-# Maximum Difference prints as an integer when it is one.
+
+# The order of the ID values of observation i of BASE= and j of COMPARE=:
+# -1 when the BASE= one sorts first.  Numbers compare as numbers, character
+# values byte by byte with trailing blanks; a missing value fails loud.
+compare_key_order <- function(rep, i, j) {
+  if (!length(rep$ids)) abort_unsupported("PROC COMPARE Observation Summary (unmatched observations on both sides)")
+  for (v in rep$ids) {
+    a <- rep$id_base[[v]][i]; b <- rep$id_comp[[v]][j]
+    if (is.numeric(a) && is.numeric(b)) {
+      if (is.na(a) || is.na(b)) abort_unsupported("PROC COMPARE Observation Summary with a missing ID value")
+      if (a != b) return(if (a < b) -1L else 1L)
+    } else {
+      ra <- charToRaw(enc2native(cmp_char(a))); rb <- charToRaw(enc2native(cmp_char(b)))
+      n <- max(length(ra), length(rb))
+      ra <- c(ra, rep(as.raw(32L), n - length(ra))); rb <- c(rb, rep(as.raw(32L), n - length(rb)))
+      d <- which(ra != rb)
+      if (length(d)) return(if (as.integer(ra[d[1L]]) < as.integer(rb[d[1L]])) -1L else 1L)
+    }
+  }
+  abort_unsupported("PROC COMPARE Observation Summary (equal ID values not matched)")
+}
+
+# The numbers of the Values Comparison Summary table (MaxDif, MaxCrit) are
+# written with D7.2., the values of the Value Comparison Results with D9.3.
+# D7.2. takes its E form from BEST7., which the format kernel has no rule for
+# below 1E-3: the BEST8. text is taken when its mantissa is one digit (a
+# narrower BESTw. cannot show more digits), otherwise it fails loud.
+compare_d <- function(x, w, p) {
+  best <- function(v, w) {
+    if (w >= 8L) return(sas_fmt_best(v, w))
+    t <- trimws(sas_fmt_best(v, 8L))
+    if (!grepl("^-?[1-9]E-?[0-9]+$", t) || nchar(t) > w) {
+      abort_unsupported(paste0("format D", w, ".", p, " of ", format(v, digits = 17), " in PROC COMPARE (E form)"))
+    }
+    just_right(t, w)
+  }
+  fmt_d(x, w, p, best = best)
+}
+# a difference below zero in the value table: its sign is not implemented
+compare_diff_text <- function(x) {
+  if (x < 0) abort_unsupported("PROC COMPARE value table with a COMPARE value below the BASE value")
+  compare_d(x, 9L, 3L)
+}
+# the MaxDif column (D7.2.)
 maxdif_text <- function(x) {
   if (is.na(x)) return(".")
-  if (x == 0) return("0")
-  t <- sprintf("%.3f", x)
-  if (nchar(t) > 6L) sprintf("%.0f", x) else t
+  compare_d(x, 7L, 2L)
 }
-# the summary line prints the value without a fixed number of decimals
+# The Maximum Difference line shows the value without trailing zeros.  The
+# number of digits is known only to lie between 7 and 8 significant digits or
+# 7 and 14 decimals; a value whose text depends on which fails loud.
 dif_text <- function(x) {
   if (is.na(x)) return(".")
-  format(x, scientific = FALSE, trim = TRUE)
+  if (x == 0) return("0")
+  trim <- function(s) if (grepl(".", s, fixed = TRUE)) sub("[.]$", "", sub("0+$", "", s)) else s
+  sig <- function(s) {
+    d <- s - 1L - floor(log10(abs(x)))
+    if (d >= 0) sprintf("%.*f", as.integer(d), x) else sprintf("%.0f", signif(x, s))
+  }
+  cand <- unique(c(vapply(7:8, function(s) trim(sig(s)), ""),
+                   vapply(7:14, function(d) trim(sprintf("%.*f", d, x)), "")))
+  if (length(cand) != 1L) {
+    abort_unsupported(paste0("PROC COMPARE Maximum Difference of ", format(x, digits = 17), " (the number of digits)"))
+  }
+  cand
 }
 # the criterion value prints with its significant digits (0.024691).
 crit_text <- function(x) {

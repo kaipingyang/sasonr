@@ -239,6 +239,8 @@ session_leave <- function(session) {
   m$exec <- NULL
   m$on_put <- NULL
   m$on_step_options <- NULL
+  m$on_dd_end <- NULL
+  m$exec_dd <- NULL
   m$step_opts <- NULL
   m$frames <- list()
   rt <- session$rt

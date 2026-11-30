@@ -92,8 +92,10 @@ proc_api_spec$append <- list(kind = "options", ds = c("base", "data", "out", "ne
                              build = "append_ir", stat = NULL, stmts = character())
 proc_api_spec$delete <- list(kind = "options", ds = character(), ds_list = "data", options = "parse_delete_options",
                              build = "delete_ir", stat = NULL, stmts = character())
-# PROC DATASETS: statements in the order of the step (RUN groups are not
-# kept; the step ends at QUIT).
+# PROC DATASETS: statements in the order of the step (`run` ends MODIFY).  A
+# RUN group of a program is one call: sas_run() runs each group when its RUN
+# is read (code_sink()); a later group's source has no PROC statement and
+# runs with the options of the call (proc_verb_run()).
 proc_api_spec$datasets <- list(kind = "options", ds = character(), options = "parse_datasets_options",
                                stmt = "parse_datasets_stmt", stat = NULL,
                                stmts = c("run", "delete", "change", "modify", "format", "informat", "label", "rename",

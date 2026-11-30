@@ -161,3 +161,100 @@ test_that("the Data Set Summary prints a real date-time", {
   expect_false(any(grepl("<datetime>", sm, fixed = TRUE)))
   expect_true(any(grepl("[0-9]{2}[A-Z]{3}[0-9]{2}:[0-9]{2}:[0-9]{2}", sm)))
 })
+
+compare_tiny <- function(proc) paste(
+  "data b; input id x; datalines;", "1 1.0000001", "2 2.5", ";", "run;",
+  "data c; input id x; datalines;", "1 1.0000002", "2 2.500000000001", ";", "run;",
+  proc, sep = "\n")
+
+test_that("small differences are written with the D format of each column", {
+  r <- sas_run(compare_tiny("proc compare base=b compare=c; id id; run;"))
+  lst <- r$listing
+  expect_true("Maximum Difference: 0.0000001." %in% lst)
+  # MaxDif: D7.2.; the value table: D9.3.
+  expect_true("x         NUM     8     2     1E-7" %in% lst)
+  expect_true("       1  ||     1.0000     1.0000       1E-7       1E-5" %in% lst)
+  expect_true("       2  ||     2.5000     2.5000      1E-12      4E-11" %in% lst)
+  # with an ID statement the row shows the ID value
+  r2 <- sas_run(paste("data b; input id x; datalines;", "5 1", "7 2", ";", "run;",
+    "data c; input id x; datalines;", "5 1", "7 3", ";", "run;",
+    "proc compare base=b compare=c; id id; run;", sep = "\n"))
+  expect_true("       7  ||     2.0000     3.0000     1.0000    50.0000" %in% r2$listing)
+})
+
+test_that("the column formats follow D7.2. and D9.3.", {
+  expect_identical(trimws(vapply(c(1, 10, 88, 200, 0.05, 0), maxdif_text, "")),
+                   c("1.000", "10.000", "88.000", "200", "0.050", "0"))
+  expect_identical(trimws(vapply(c(1000, 666.6666667, 0.0011, 0.000100000000000001, 2.5),
+                                 function(x) compare_d(x, 9L, 3L), "")),
+                   c("1000", "666.6667", "0.001100", "0.000100", "2.5000"))
+  # an E form of D7.2. with more than one mantissa place fails loud
+  expect_error(maxdif_text(1.234567e-7), class = "sasonr_unsupported")
+  # the Maximum Difference line: one text for every precision it may use
+  expect_identical(vapply(c(0, 5, 360, 0.04999999999999716, 1.0000002 - 1.0000001), dif_text, ""),
+                   c("0", "5", "360", "0.05", "0.0000001"))
+  expect_error(dif_text(1 / 3), class = "sasonr_unsupported")
+})
+
+test_that("a comparison inside the criterion ends with the Maximum Difference line", {
+  r <- sas_run(compare_tiny("proc compare base=b compare=c criterion=0.01 method=absolute; id id; run;"))
+  lst <- r$listing[nzchar(trimws(r$listing))]
+  expect_identical(tail(lst, 1L), "Maximum Difference: 0.0000001.")
+  expect_false(any(grepl("Value Comparison Results", lst, fixed = TRUE)))
+})
+
+test_that("the Observation Summary prints a Match line only when it is not the first or last observation", {
+  # a duplicate ID inside BASE=: the last pair is also the last observation
+  r <- sas_run(paste("data base; input id a; datalines;", "1 10", "1 20", "2 30", ";", "run;",
+    "data comp; input id a; datalines;", "1 10", "2 30", ";", "run;",
+    "proc compare base=base compare=comp; id id; run;", sep = "\n"))
+  expect_true("Last  Obs           3        2  id=2" %in% r$listing)
+  expect_false(any(grepl("Match", r$listing, fixed = TRUE)))
+  expect_true("Number of Duplicate Observations found in WORK.BASE: 1." %in% r$listing)
+  # an observation only in COMPARE= after the last pair
+  r2 <- sas_run(paste("data base; input id a; datalines;", "1 10", "2 20", "3 30", ";", "run;",
+    "data comp; input id a; datalines;", "1 10", "3 30", "4 40", ";", "run;",
+    "proc compare base=base compare=comp; id id; run;", sep = "\n"))
+  expect_true(all(c("First Obs           1        1  id=1", "Last  Match         3        2  id=3",
+                    "Last  Obs           .        3  id=4") %in% r2$listing))
+  # an observation only in COMPARE= before the first pair
+  r3 <- sas_run(paste("data base; input id a; datalines;", "2 20", "3 30", ";", "run;",
+    "data comp; input id a; datalines;", "1 10", "2 20", "3 30", ";", "run;",
+    "proc compare base=base compare=comp; id id; run;", sep = "\n"))
+  expect_true(all(c("First Obs           .        1  id=1", "First Match         1        2  id=2",
+                    "Last  Obs           2        3  id=3") %in% r3$listing))
+})
+
+test_that("Observation Summary configurations that are not implemented fail loud", {
+  run <- function(b, c) sas_run(paste(
+    "data base; input id a; datalines;", b, ";", "run;",
+    "data comp; input id a; datalines;", c, ";", "run;",
+    "proc compare base=base compare=comp; id id; run;", sep = "\n"))
+  # a duplicate ID as the last observation
+  expect_error(run("1 10\n2 20\n2 30", "1 10\n2 20"), class = "sasonr_unsupported")
+  # a duplicate ID in COMPARE=
+  expect_error(run("1 10\n2 20", "1 10\n1 11\n2 20"), class = "sasonr_unsupported")
+  # Match lines together with Unequal lines
+  expect_error(run("1 10\n2 20\n3 30", "1 10\n2 25"), class = "sasonr_unsupported")
+  # a COMPARE value below the BASE value
+  expect_error(run("1 10\n2 20", "1 10\n2 15"), class = "sasonr_unsupported")
+})
+
+test_that("the OUTSTATS= data set labels its columns", {
+  expect_identical(compare_out_label("_BASE_", "STAT"), "Statistic for Base Values")
+  expect_identical(compare_out_label("_TYPE_", "STAT"), "Name of Statistic")
+  expect_identical(compare_out_label("_TYPE_", "COMP"), "Type of Observation")
+  st <- compare_out_store(tibble::tibble(`_VAR_` = "x", `_TYPE_` = "N", `_BASE_` = 1, `_COMP_` = 1,
+                                         `_DIF_` = 1, `_PCTDIF_` = 1), "STAT")
+  expect_identical(st$meta$labels[["_PCTDIF_"]], "Statistic for Percent Difference Values")
+  expect_identical(st$meta$len[["_VAR_"]], 1L)
+})
+
+test_that("PROC PRINT fails loud on a value too small for the decimals of its column", {
+  expect_error(sas_run(paste("data a; x = 1e-7; output; x = 1e-12; output; run;",
+                             "proc print data=a; run;", sep = "\n")), class = "sasonr_unsupported")
+  # decimals held at 2 by a wide integer part: the small value is 0.00
+  r <- sas_run(paste("data a; v = 0.000123; output; v = 123456789012; output; run;",
+                     "proc print data=a; run;", sep = "\n"))
+  expect_true(any(grepl("^ *1 +0\\.00$", r$listing)))
+})

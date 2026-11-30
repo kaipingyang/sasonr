@@ -215,8 +215,10 @@ proc_end_reached <- function(p) {
   at_eof(p) || (is_kw(p, c("data", "proc")) && !is_op(p, c("=", "+"), 1L))
 }
 
-parse_proc_step <- function(p) {
+parse_proc_step <- function(p, dd_open = NULL) {
   line <- tk_line(p)
+  # a RUN group of an active PROC DATASETS: no PROC statement (parse_program())
+  if (!is.null(dd_open)) return(parse_datasets_group(p, line, dd_open))
   advance(p)
   if (tk_type(p) != "name") abort_syntax("expected a procedure name after PROC", line)
   name <- tk_low(p)
@@ -406,7 +408,8 @@ translate_proc <- function(step, meta, last = NULL) {
       by$descending <- rep(by$descending, length(vars))
     }
     miss <- setdiff(by$vars, vars)
-    if (length(miss) > 0) abort_runtime(paste0("Variable ", toupper(miss[1]), " not found"), by$line)
+    # SYSERR and SYSCC 3000 (not the 1012 of other stopped steps)
+    if (length(miss) > 0) abort_runtime(paste0("Variable ", toupper(miss[1]), " not found."), by$line, syserr = 3000)
     out <- step$options$out %||% list(name = inp$ds$name, options = list())
     plan <- ds_out_plan(vars, out$options, out$name, step$line)
     out_vars <- plan$vars
@@ -590,6 +593,13 @@ print_num_column <- function(x) {
       dmax
     }, 1L)
     d <- max(need)
+    # a value too small for the column's decimals: zero is written when the
+    # decimals are held at 2 by a wide integer part (0.000123 next to
+    # 123456789012 -> 0.00); a narrower column is not implemented
+    if (max(ip) < 4L && any(v != 0 & abs(v) < 0.5 * 10^-d)) {
+      abort_unsupported(paste0("PROC PRINT of an unformatted numeric column with a value too small for ", d,
+                               " decimals (", format(v[v != 0 & abs(v) < 0.5 * 10^-d][1L], digits = 17), ")"))
+    }
     out[!miss] <- vapply(v, display_fixed, "", d = d)
     # the decimals held at 2 (more than 4 integer digits) and a value rounded
     # to them: the heading is laid out as over a formatted column

@@ -232,8 +232,10 @@ script_defer <- function(eng, text, line, why = NULL) {
     if (!any(span %in% ses$macro_lines)) return(FALSE)
   }
   eng$deferred <- TRUE
-  # inside an open PROC SQL block: from its PROC SQL statement
+  # inside an open PROC SQL block: from its PROC SQL statement; while PROC
+  # DATASETS is active after a RUN group: from its PROC statement
   from <- if (isTRUE(eng$sql_open) && !is.null(eng$sql_begin_line)) min(line, eng$sql_begin_line) else line
+  if (!is.null(eng$dd_line)) from <- min(from, eng$dd_line)
   src <- eng$program$lines
   # open code before the chunk runs first; the steps that the same macro
   # invocation generated before are in the deferred text again
@@ -1037,7 +1039,10 @@ proc_verb_run <- function(name, session, opts, stmts, .sas_src) {
   if (!is.null(.sas_src)) {
     # the source must be the step of the arguments; it then runs as parsed
     # from the source (the line numbers of its parts, for the messages)
-    prog <- parse_program(paste0(strrep("\n", line - 1L), text), resolved = TRUE)
+    # a later RUN group of PROC DATASETS: its source has no PROC statement;
+    # it runs with the options of the call (engine_datasets_open())
+    dd_open <- if (identical(name, "datasets") && !script_starts_proc(text)) list(options = step$options, opt_text = step$opt_text)
+    prog <- parse_program(paste0(strrep("\n", line - 1L), text), resolved = TRUE, dd_open = dd_open)
     src <- if (length(prog$steps) == 1L) prog$steps[[1]]
     if (is.null(src) || !identical(proc_ir_core(src), proc_ir_core(step))) {
       rlang::abort(paste0("`.sas_src` of `sas_proc_", name, "()` is not the step of its arguments."), class = "sasonr_error")
@@ -1045,6 +1050,14 @@ proc_verb_run <- function(name, session, opts, stmts, .sas_src) {
     step <- src
   }
   script_submit(session, text, line, step = step)
+}
+
+# Whether a step source starts with a PROC statement (after null statements).
+script_starts_proc <- function(text) {
+  tok <- tryCatch(sas_lex(text), error = function(e) NULL)
+  if (is.null(tok)) return(TRUE)
+  tok <- tok[tok$type != "semi", , drop = FALSE]
+  nrow(tok) > 0L && tok$type[1] == "name" && tolower(tok$value[1]) == "proc"
 }
 
 # The arguments of a verb: options are evaluated, statements kept as

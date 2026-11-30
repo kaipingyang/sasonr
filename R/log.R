@@ -57,6 +57,8 @@ log_program <- function(eng, text) {
   eng$program$ls <- data.frame(line = 0L, ls = vctrs::vec_cast(o$linesize %||% 132L, integer()))
   eng$program$source <- data.frame(line = 0L, on = !isFALSE(o$source))
   eng$program$echo_omit <- NULL
+  # the lines whose echo splits after a column (datasets_modify_split())
+  eng$program$split <- integer()
   invisible()
 }
 
@@ -96,6 +98,13 @@ log_place_check <- function(at) {
 # plain log keeps the messages and the PUT output (log_items()).
 log_echo_omit <- function(eng, reason) {
   if (is.null(eng$program$echo_omit)) eng$program$echo_omit <- reason
+  invisible()
+}
+
+# The echo of program line `line` breaks after column `col`
+# (datasets_modify_split(), log_echo_lines()).
+log_echo_split <- function(eng, line, col) {
+  eng$program$split[as.character(line)] <- vctrs::vec_cast(col, integer())
   invisible()
 }
 

@@ -170,6 +170,7 @@ gen_lang <- function(e, cx) {
         if (gen_missing_node(e$lhs, cx)) at <- c(at, list(.gen_a = TRUE))
         if (gen_missing_node(e$rhs, cx)) at <- c(at, list(.gen_b = TRUE))
       }
+      if (isTRUE(e$sc_cond)) return(gen_logic_lang(e$op, a, b, cx))
       if (is.na(fun)) cg_call("sas_rt_arith", c(list(a, b, e$op), at)) else cg_call(fun, c(list(a, b), at))
     },
     compare = if (isTRUE(e$colon)) {
@@ -204,6 +205,101 @@ gen_in_values <- function(e) {
 }
 
 at_code <- function(e) sprintf(", .at = c(%dL, %dL)", as.integer(e$line), as.integer(e$col %||% NA_integer_))
+
+# AND / OR ------------------------------------------------------------------
+
+# In the condition of an IF statement (IF-THEN, subsetting IF) the right
+# operand of AND / OR is not evaluated when the left one decides the result
+# (no NOTE, no _ERROR_, no missing-value place); LAG and DIF calls in it still
+# run on every evaluation (their queues are updated).  This holds for the AND /
+# OR operators reached from the top of the condition through AND / OR only
+# (sc_cond()).  Elsewhere (an assignment: `r = a & not b ** c` with a = 0 writes
+# the NOTE of **) both operands are evaluated.
+# A right operand without such effects keeps the plain call (sas_rt_and()).
+# Otherwise the right operand becomes a function of the rows to evaluate
+# (sas_rt_and_sc()): in vectorised code its column references are subset to
+# those rows; its LAG / DIF calls are evaluated before, on every row, and
+# passed in.  WHERE conditions and PROC SQL keep the plain call.
+gen_logic_lang <- function(op, a, b, cx) {
+  plain <- rlang::call2(if (op == "and") "sas_rt_and" else "sas_rt_or", a, b)
+  if (isTRUE(cx$where) || identical(cx$an$context, "sql") || sc_effect_free(b)) return(plain)
+  cols <- if (cx$mode == "vec") unique(c(cx$an$order, names(cx$an$info))) else character()
+  # vectorised code that depends on the row positions cannot be subset
+  if (cx$mode != "row" && sc_positional(b)) return(plain)
+  cx$n_sc <- (cx$n_sc %||% 0L) + 1L
+  i_sym <- rlang::sym(paste0(".i", cx$n_sc))
+  p_sym <- rlang::sym(paste0(".p", cx$n_sc))
+  pre <- list()
+  sub <- cx$mode != "row"
+  walk <- function(x) {
+    if (is.symbol(x)) {
+      if (sub && as.character(x) %in% cols) return(rlang::call2("[", x, i_sym))
+      return(x)
+    }
+    if (!is.call(x)) return(x)
+    head <- x[[1]]
+    if (is.symbol(head) && as.character(head) %in% sc_lag_calls) {
+      pre[[length(pre) + 1L]] <<- x
+      ref <- rlang::call2("[[", p_sym, length(pre))
+      return(if (sub) rlang::call2("[", ref, i_sym) else ref)
+    }
+    if (identical(head, as.name("function"))) {
+      x[[3]] <- walk(x[[3]])
+      return(x)
+    }
+    if (sub && identical(head, as.name("$")) && identical(x[[2]], as.name(".df"))) return(rlang::call2("[", x, i_sym))
+    if (length(x) > 1L) for (k in 2:length(x)) if (!is.null(x[[k]]) && !rlang::is_missing(x[[k]])) x[[k]] <- walk(x[[k]])
+    x
+  }
+  body <- walk(b)
+  formals <- if (length(pre)) {
+    stats::setNames(as.pairlist(alist(, )), c(as.character(i_sym), as.character(p_sym)))
+  } else {
+    stats::setNames(as.pairlist(alist(, )[1]), as.character(i_sym))
+  }
+  # (the fourth element, the srcref, is NULL as in parsed code)
+  # in parentheses: deparse() writes a function literal inside a formula (the
+  # arms of case_when()) in prefix form otherwise
+  fn <- rlang::call2("(", as.call(list(as.name("function"), formals, body, NULL)))
+  args <- c(list(a, fn), if (length(pre)) list(cg_call("list", pre)))
+  cg_call(if (op == "and") "sas_rt_and_sc" else "sas_rt_or_sc", args)
+}
+
+# The condition `e` of an IF statement with its AND / OR operators that
+# short-circuit marked (field sc_cond).
+sc_cond <- function(e) {
+  if (is.null(e) || !identical(e$node, "binary") || !e$op %in% c("and", "or")) return(e)
+  e$sc_cond <- TRUE
+  e$lhs <- sc_cond(e$lhs)
+  e$rhs <- sc_cond(e$rhs)
+  e
+}
+
+# LAG / DIF in generated code (row loop and vectorised).
+sc_lag_calls <- c("sas_rt_lag", "sas_rt_dif", "sas_rt_lag_vec")
+
+# Calls without a run-time effect (NOTE, _ERROR_, missing-value place): the
+# comparisons and logic, missing-value literals; LAG / DIF run anyway.
+sc_free_calls <- c(unname(cmp_helper), "sas_rt_cmp_trunc", "sas_rt_chain", "sas_rt_not", "sas_rt_and", "sas_rt_or",
+                   "sas_rt_true", "sas_rt_in", "sas_rt_between", "sas_f_missing", "sas_missing", "(", "!", "-", "c",
+                   "list", "$", sc_lag_calls)
+
+sc_effect_free <- function(x) {
+  if (!is.call(x)) return(TRUE)
+  head <- x[[1]]
+  if (!is.symbol(head) || !as.character(head) %in% sc_free_calls) return(FALSE)
+  if (as.character(head) %in% sc_lag_calls) return(TRUE)
+  all(vapply(as.list(x)[-1], sc_effect_free, logical(1)))
+}
+
+# Generated vectorised code that depends on the row positions (dplyr::n(),
+# dplyr::row_number() ...): a namespaced call.
+sc_positional <- function(x) {
+  if (!is.call(x)) return(FALSE)
+  if (identical(x[[1]], as.name("::"))) return(TRUE)
+  if (is.call(x[[1]]) && identical(x[[1]][[1]], as.name("::"))) return(TRUE)
+  any(vapply(as.list(x), sc_positional, logical(1)))
+}
 
 fmt_lang <- function(fmt) cg_val(fmt[c("name", "w", "d", "char", "text")])
 
@@ -752,7 +848,7 @@ gen_vec_carry <- function(i, cx) {
     set <- plan$sets[[k]]
     cv <- sprintf(".cv_%s_%d", v, seq_along(plan$sets))
     cs <- sprintf(".cs_%s_%d", v, seq_along(plan$sets))
-    cond <- if (is.null(set$cond)) TRUE else rlang::call2("sas_rt_true", gen_lang(set$cond, cx))
+    cond <- if (is.null(set$cond)) TRUE else rlang::call2("sas_rt_true", gen_lang(sc_cond(set$cond), cx))
     cx$inexact <- !is.null(set$cond)
     val <- coerce_var_lang(gen_lang(set$value, cx), v, an)
     cx$inexact <- FALSE
@@ -804,7 +900,7 @@ gen_vec_stmt <- function(s, guard, cx) {
     },
     "if" = gen_vec_if(s, guard, cx),
     subset_if = {
-      cond <- rlang::call2("sas_rt_true", gen_lang(s$cond, cx))
+      cond <- rlang::call2("sas_rt_true", gen_lang(sc_cond(s$cond), cx))
       add_stage(cx, "filter", if (is.null(guard)) cond else rlang::call2("!", rlang::call2("(", rlang::call2("&", rlang::sym(guard), rlang::call2("!", cond)))))
     },
     delete = add_stage(cx, "filter", if (is.null(guard)) FALSE else rlang::call2("!", rlang::sym(guard))),
@@ -860,7 +956,7 @@ gen_vec_if <- function(s, guard, cx) {
     on.exit(cx$inexact <- old)
     conds <- lapply(seq_along(ch$conds), function(k) {
       if (k > 1) cx$inexact <- TRUE
-      rlang::call2("sas_rt_true", gen_lang(ch$conds[[k]], cx))
+      rlang::call2("sas_rt_true", gen_lang(sc_cond(ch$conds[[k]]), cx))
     })
     cx$inexact <- TRUE
     vals <- lapply(ch$vals, function(a) coerce_var_lang(gen_lang(a$value, cx), v, an))
@@ -873,7 +969,7 @@ gen_vec_if <- function(s, guard, cx) {
     return(invisible())
   }
   g <- new_guard(cx)
-  add_stage(cx, "mutate", stats::setNames(list(and_guard(guard, rlang::call2("sas_rt_true", gen_lang(s$cond, cx)))), g))
+  add_stage(cx, "mutate", stats::setNames(list(and_guard(guard, rlang::call2("sas_rt_true", gen_lang(sc_cond(s$cond), cx)))), g))
   gen_vec_stmt(s$then, g, cx)
   if (!is.null(s[["else"]])) {
     g2 <- new_guard(cx)
@@ -1232,12 +1328,12 @@ gen_row_stmt1 <- function(s, cx) {
                                                            cg_at(s$line, s$col)))))
     },
     "if" = {
-      rc <- row_cond(s$cond, cx)
+      rc <- row_cond(sc_cond(s$cond), cx)
       then <- brace(gen_row_block(list(s$then), cx))
       out <- if (is.null(s[["else"]])) rlang::call2("if", rc$cond, then) else rlang::call2("if", rc$cond, then, brace(gen_row_block(list(s[["else"]]), cx)))
       c(rc$pre, list(out))
     },
-    subset_if = list(rlang::expr(if (!sas_rt_true(!!g(s$cond))) sas_rt_delete())),
+    subset_if = list(rlang::expr(if (!sas_rt_true(!!g(sc_cond(s$cond)))) sas_rt_delete())),
     stop = list(quote(sas_rt_stop_step(stmt = TRUE))),
     "return" = list(quote(sas_rt_return())),
     delete = list(quote(sas_rt_delete())),

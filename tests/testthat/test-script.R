@@ -583,9 +583,16 @@ test_that("PROC DATASETS runs as its R call, RUN groups as `run = TRUE`", {
   expect_error(s |> sas_proc_datasets(delete = a), class = "sasonr_unsupported")
 })
 
-test_that("a PROC DATASETS statement after RUN fails loud (RUN groups)", {
-  prog <- "data a; x = 1; run;\nproc datasets nolist;\n  modify a;\nrun;\n  delete a;\nrun;\nquit;\n"
-  expect_error(sas_run(prog), class = "sasonr_unsupported")
+test_that("a PROC DATASETS statement after RUN starts a RUN group, one verb call per group", {
+  prog <- "data a; x = 1; run;\ndata b; y = 2; run;\nproc datasets nolist;\n  modify a;\nrun;\n  delete b;\nrun;\nquit;\n"
+  r <- sas_run(prog)
+  sc <- sas_script(r)
+  expect_identical(vapply(sc, `[[`, "", "verb"), c("data", "data", "sas_proc_datasets", "sas_proc_datasets"))
+  txt <- paste(as.character(sc), collapse = "\n")
+  expect_match(txt, "sas_proc_datasets(nolist = TRUE, delete = b,", fixed = TRUE)
+  env <- run_script(sc)
+  expect_identical(sas_work(env$s), r$work)
+  expect_identical(sas_log(env$s, echo = FALSE), sas_log(r, echo = FALSE))
 })
 
 test_that("PROC FORMAT runs as its R call (VALUE, INVALUE and PICTURE as text)", {
