@@ -698,3 +698,14 @@ test_that("crosstable headings: one line with five blanks when they fit, row val
   expect_true(any(startsWith(l, "RRRRRRRRRRRRRRRR |")))
   expect_true(any(startsWith(l, "RRXY             |")))
 })
+
+test_that("WEIGHT: counts are double sums in observation order; PERCENT is the count times 100 over the total", {
+  d <- "data h; input g w @@; datalines;\n1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 2 0.5\n;\nrun;\n"
+  o <- sas_run(paste0(d, "proc freq data=h noprint; tables g / out=o; weight w; run;"))$work$o
+  expect_identical(o$count, c(1 - 2^-53, 0.5))
+  expect_identical(o$percent, c((1 - 2^-53) * 100 / 1.5, 50 / 1.5))
+  # a two-way table of non-integer weights (its totals are not measured)
+  expect_error(sas_run(paste0(d, "proc freq data=h noprint; tables g*w / out=o; weight w; run;")),
+               class = "sasonr_unsupported")
+  expect_identical(sasonr:::freq_cumsum(c(0.1, 0.2, 0.3)), c(0.1, 0.1 + 0.2, 0.1 + 0.2 + 0.3))
+})

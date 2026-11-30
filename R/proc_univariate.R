@@ -218,7 +218,8 @@ univ_step_spec <- function(step, meta, last) {
   }
   list(spec = list(vars = vars, disp = stats::setNames(lapply(vars, function(v) col_info(v)$disp), vars),
                    labels = stats::setNames(lapply(vars, function(v) col_info(v)$label), vars),
-                   groups = lapply(c(by, class), col_info), by = by, class = class, weight = weight, outputs = outputs,
+                   groups = lapply(c(by, class), col_info), by = by, by_info = if (length(by)) proc_var_info(st, by),
+                   data = inp$ds$name, class = class, weight = weight, outputs = outputs,
                    vardef = o$vardef %||% "df", pctldef = o$pctldef %||% 5L, line = step$line, print = print),
        inp = inp)
 }
@@ -261,7 +262,7 @@ univ_var_stats <- function(x, stats, spec, w = NULL) {
                                 "mode", "css", "uss", "cv", "stderr"))
   val <- as.list(means_cell_stats(x, rep(1, length(x)), w, mstats, sp, TRUE))
   if (!is.null(w)) val[intersect(names(val), c("mean", "css", "var", "std", "stderr", "cv"))] <- NULL
-  if (!is.null(w)) val <- c(val, univ_weighted_moments(x, w, spec$vardef))
+  if (!is.null(w)) val <- c(val, univ_weighted_moments(x, w, spec$vardef, stats))
   val$nobs <- length(x)
   # several modes: the smallest, without a NOTE under NOPRINT (measured)
   if (any(c("t", "probt", "msign", "probm", "signrank", "probs") %in% stats)) {
@@ -276,20 +277,51 @@ univ_var_stats <- function(x, stats, spec, w = NULL) {
   val
 }
 
-# Weighted moments (measured): the weighted mean, then the corrected sum of
-# squares in a second pass over the values; the divisor of VARDEF=.
-univ_weighted_moments <- function(x, w, vardef) {
+# Weighted moments: the weighted mean of the PROC MEANS moment kernel
+# (stats_means_moments(): a fused multiply-add sum over the sequential sum of
+# the weights); the corrected sum of squares in a second pass over the
+# values, the divisor of VARDEF=.  The two-pass sum is supported where it is
+# the correctly rounded one; elsewhere CSS, VAR and STD fail loud.
+univ_weighted_moments <- function(x, w, vardef, need = c("mean", "css", "var", "std")) {
   ok <- !is.na(x) & !is.na(w) & w > 0
   x <- x[ok]
   w <- w[ok]
   n <- length(x)
-  if (n == 0) return(list(mean = NA_real_, css = NA_real_, var = NA_real_, std = NA_real_))
-  W <- sum(w)
-  m <- sum(w * x) / W
-  css <- sum(w * (x - m)^2)
+  out <- list(mean = NA_real_, css = NA_real_, var = NA_real_, std = NA_real_)
+  if (n == 0) return(out)
+  k <- stats_moments(x, "means", weight = w, vardef = vardef, need = "mean")
+  W <- k$W
+  out$mean <- k$mean
+  if (!any(need %in% c("css", "var", "std"))) return(out)
+  t2 <- w * (x - k$mean)^2
+  css <- stats_seq_sum(t2)
+  if (css != univ_css_accurate(x, w, k$mean)) {
+    abort_unsupported("PROC UNIVARIATE CSS, VAR or STD with WEIGHT where the two-pass corrected sum of squares is not the correctly rounded one (not supported)")
+  }
   div <- switch(vardef, df = n - 1, n = n, wdf = W - 1, weight = W)
-  v <- if (div > 0) css / div else NA_real_
-  list(mean = m, css = css, var = v, std = sqrt(v))
+  out$css <- css
+  out$var <- if (div > 0) css / div else NA_real_
+  out$std <- sqrt(out$var)
+  out
+}
+
+# The corrected sum of squares about `m` in double-double arithmetic (error-
+# free sums and products), rounded once: the value the two-pass sum is
+# checked against.
+univ_css_accurate <- function(x, w, m) {
+  d <- eft_two_sum(x, -m)
+  sq <- eft_two_prod(d$s, d$s)
+  wp <- eft_two_prod(w, sq$p)
+  hi <- wp$p
+  lo <- wp$e + w * (sq$e + 2 * d$s * d$e)
+  s <- 0
+  e <- 0
+  for (i in seq_along(hi)) {
+    t <- eft_two_sum(s, hi[i])
+    s <- t$s
+    e <- e + t$e + lo[i]
+  }
+  s + e
 }
 
 univ_compute <- function(df, spec) {
@@ -305,30 +337,23 @@ univ_compute <- function(df, spec) {
   }
   stats <- setdiff(unique(unlist(lapply(spec$outputs, function(o) vapply(o$cols, `[[`, "", "stat")))), "pctlpt")
   gv <- c(spec$by, spec$class)
-  if (length(spec$by)) {
-    key <- interaction(lapply(spec$by, function(v) df[[v]]), drop = TRUE, lex.order = TRUE)
-    runs <- rle(as.integer(key))$values
-    if (anyDuplicated(runs)) abort_runtime("Data set is not sorted in ascending sequence.", spec$line)
-  }
-  # the groups: BY groups in data order, CLASS levels in sorted order; missing
-  # CLASS values are left out
-  if (length(spec$class)) df <- df[!is.na(df[[spec$class]]) & !(is.character(df[[spec$class]]) & sas_rt_rtrim(df[[spec$class]]) == ""), , drop = FALSE]
-  if (length(gv)) {
-    g <- if (length(spec$class)) {
-      cl <- df[[spec$class]]
-      lv <- if (is.character(cl)) sort(unique(cl), method = "radix") else sort(unique(cl))
-      byk <- if (length(spec$by)) as.integer(interaction(lapply(spec$by, function(v) df[[v]]), drop = TRUE, lex.order = TRUE)) else rep(1L, nrow(df))
-      byo <- match(byk, unique(byk))
-      paste(byo, match(cl, lv), sep = "\r")
-    } else {
-      byk <- interaction(lapply(spec$by, function(v) df[[v]]), drop = TRUE, lex.order = TRUE)
-      as.character(match(as.integer(byk), unique(as.integer(byk))))
-    }
-    ord <- if (length(spec$class)) order(as.integer(sub("\r.*", "", g)), as.integer(sub(".*\r", "", g))) else seq_len(nrow(df))
-    keys <- unique(g[ord])
-    rows <- lapply(keys, function(k) which(g == k))
+  # the groups: BY groups in data order (proc_by_groups(): formatted values,
+  # special missing values, the sort check), within them the CLASS levels in
+  # sorted order; missing CLASS values are left out
+  rows <- if (length(spec$by)) {
+    proc_by_groups(df, spec$by, rep(FALSE, length(spec$by)), spec$data, spec$by_info)
   } else {
-    rows <- list(seq_len(nrow(df)))
+    list(seq_len(nrow(df)))
+  }
+  if (length(spec$class)) {
+    cl <- df[[spec$class]]
+    keep <- !is.na(cl) & !(is.character(cl) & sas_rt_rtrim(cl) == "")
+    lv <- if (is.character(cl)) sort(unique(cl[keep]), method = "radix") else sort(unique(cl[keep]))
+    rows <- unlist(lapply(rows, function(ix) {
+      ix <- ix[keep[ix]]
+      li <- match(cl[ix], lv)
+      unname(split(ix, li))
+    }), recursive = FALSE)
   }
   data <- list()
   for (o in spec$outputs) {

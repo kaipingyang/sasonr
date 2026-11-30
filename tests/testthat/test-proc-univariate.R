@@ -83,3 +83,37 @@ test_that("the printed output writes the five tables of each variable", {
   lst <- sas_run("data d; input x; label x = 'Lab Value'; datalines;\n1\n2\n3\n;\nrun; proc univariate data=d; var x; run;")$listing
   expect_true("Variable:  x  (Lab Value)" %in% lst)
 })
+
+test_that("WEIGHT: the mean of the PROC MEANS kernel; a CSS that depends on the order of the additions fails loud", {
+  d <- "data h; input x w @@; datalines;\n1e16 1 1 1 1 1 1 1 1 0.1 0.3 0.2\n;\nrun;\n"
+  r <- sas_run(paste0(d, "proc univariate data=h noprint; var x; weight w; output out=u mean=m; run;\n",
+                      "proc means data=h noprint; var x; weight w; output out=m mean=m; run;"))
+  expect_identical(r$work$u$m, r$work$m$m)
+  expect_identical(r$work$u$m, 2325581395348837.5)
+  expect_error(sas_run(paste0(d, "proc univariate data=h noprint; var x; weight w; output out=u var=v; run;")),
+               class = "sasonr_unsupported")
+})
+
+test_that("BY groups: special missing values apart, formatted values together, plain missing values first", {
+  r <- sas_run(paste0("data h; input k x @@; if k = 2 then g = .A; else g = .B; drop k; datalines;\n2 3 2 4 3 5 3 6\n;\nrun;\n",
+                      "proc univariate data=h noprint; by g; var x; output out=o sum=s n=n; run;"))
+  expect_identical(r$work$o$s, c(7, 11))
+  r <- sas_run(paste0("data h; input g x @@; format g 1.; datalines;\n1.2 1 1.4 2 2 3\n;\nrun;\n",
+                      "proc univariate data=h noprint; by g; var x; output out=o sum=s n=n; run;"))
+  expect_identical(r$work$o$g, c(1.2, 2))
+  expect_identical(r$work$o$s, c(3, 3))
+  r <- sas_run(paste0("data h; input g x @@; datalines;\n. 1 . 2 1 3 1 4\n;\nrun;\n",
+                      "proc univariate data=h noprint; by g; var x; output out=o sum=s n=n; run;"))
+  expect_identical(r$work$o$s, c(3, 7))
+})
+
+test_that("BY groups not sorted: the ERROR, syntax-check mode and an empty OUTPUT data set", {
+  r <- sas_run(paste0("data h; input g x @@; datalines;\n2 1 2 2 1 3 1 4\n;\nrun;\n",
+                      "proc univariate data=h noprint; by g; var x; output out=o sum=s; run;"), on_error = "sas")
+  lg <- as.character(sas_log(r))
+  expect_true(paste0("ERROR: Data set WORK.H is not sorted in ascending sequence. The current BY group has g = 2 ",
+                     "and the next BY group has g = 1.") %in% lg)
+  expect_true(any(startsWith(lg, "WARNING: The data set WORK.O may be incomplete.")))
+  expect_identical(nrow(r$work$o), 0L)
+  expect_identical(names(r$work$o), c("g", "s"))
+})

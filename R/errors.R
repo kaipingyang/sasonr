@@ -356,6 +356,14 @@ err_recover_step <- function(eng, text, e = NULL) {
       }
       return(list(kind = "proc", outputs = outs, syntax_check = TRUE, step = step))
     }
+    if (step$name == "univariate") {
+      # PROC UNIVARIATE stopped by unsorted BY groups (measured): the OUTPUT
+      # data sets are left empty with their variables, and syntax-check mode
+      # starts; other ERRORs are not implemented
+      if (!inherits(e, "sasonr_by_unsorted") || is.null(eng$cur_step) || !length(eng$steps)) return(NULL)
+      tr <- eng$steps[[length(eng$steps)]]
+      return(list(kind = "proc", outputs = tr$meta, syntax_check = TRUE, step = step))
+    }
     if (step$name %in% c("means", "summary", "freq")) {
       # the output data sets (OUTPUT OUT=, TABLES / OUT=) a stopped PROC MEANS,
       # SUMMARY or FREQ leaves in WORK are not implemented
@@ -532,8 +540,8 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
                                                                          e$sas_line %||% "?", ")"))
     }
   }
-  if (identical(rec$kind, "proc") && rec$step$name %in% c("means", "summary", "freq", "tabulate") && is.null(e$sas_syserr)) {
-    # the SYSERR and SYSCC values after a stopped PROC MEANS, SUMMARY, FREQ or TABULATE
+  if (identical(rec$kind, "proc") && rec$step$name %in% c("means", "summary", "freq", "tabulate", "univariate") && is.null(e$sas_syserr)) {
+    # the SYSERR and SYSCC values after a stopped PROC MEANS, SUMMARY, FREQ, TABULATE or UNIVARIATE
     # are not implemented: a reference fails loud
     mac_auto_unknown(eng$session$macro, c("syserr", "syscc"),
                      paste0("a PROC ", toupper(rec$step$name), " step that stopped with an ERROR (SAS line ", e$sas_line %||% "?", ")"))
