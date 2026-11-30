@@ -160,3 +160,21 @@ test_that("a PROC SQL ERROR while a statement runs starts syntax-check mode at Q
   expect_true(any(grepl("enabling syntax check mode", sas_log(r, echo = FALSE))))
   expect_identical(nrow(r$work$after), 0L)
 })
+
+test_that("PROC SORT with a BY variable that does not exist sets SYSERR and SYSCC 3000", {
+  r <- run_sas_mode("
+data a; input g $ x; datalines;
+b 1
+a 3
+;
+run;
+proc sort data=a out=s; by nosuch; run;
+%put @@ syserr=&syserr syscc=&syscc;
+data after; set a; run;
+")
+  expect_true("ERROR: Variable NOSUCH not found." %in% msgs(r))
+  expect_true("@@ syserr=3000 syscc=3000" %in% msgs(r))
+  expect_true(any(grepl("enabling syntax check mode", msgs(r))))
+  expect_identical(nrow(r$work$s), 0L)
+  expect_identical(nrow(r$work$after), 0L)
+})

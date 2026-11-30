@@ -406,7 +406,8 @@ translate_proc <- function(step, meta, last = NULL) {
       by$descending <- rep(by$descending, length(vars))
     }
     miss <- setdiff(by$vars, vars)
-    if (length(miss) > 0) abort_runtime(paste0("Variable ", toupper(miss[1]), " not found"), by$line)
+    # SYSERR and SYSCC 3000 (not the 1012 of other stopped steps)
+    if (length(miss) > 0) abort_runtime(paste0("Variable ", toupper(miss[1]), " not found."), by$line, syserr = 3000)
     out <- step$options$out %||% list(name = inp$ds$name, options = list())
     plan <- ds_out_plan(vars, out$options, out$name, step$line)
     out_vars <- plan$vars
