@@ -23,8 +23,11 @@ Imports:
     vctrs
 Suggests:
     haven,
+    hms,
+    S7,
     testthat (>= 3.0.0),
     tidylog,
+    tidyr,
     withr
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)

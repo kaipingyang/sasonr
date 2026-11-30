@@ -4,23 +4,131 @@
 meta_from_df <- function(df, disp = names(df)) {
   vars <- tolower(names(df))
   type <- lapply(df, function(x) if (is.character(x)) "char" else "num")
-  len <- lapply(df, function(x) if (is.character(x)) max(1L, chr_bytes(x), na.rm = TRUE) else 8L)
+  len <- lapply(df, meta_default)
   disp <- as.list(disp)
   names(type) <- names(len) <- names(disp) <- vars
   list(vars = vars, type = type, len = len, formats = list(), disp = disp)
 }
 
+# The R data frames given as WORK members: column names checked, column types
+# converted (import_column()), names lower-cased, character values padded.
+# Attribute `formats` of the result: per member, the formats given to
+# converted date, datetime and time columns.
 prepare_work <- function(work) {
   if (length(work) == 0) return(list())
   if (is.null(names(work)) || any(!nzchar(names(work)))) {
     rlang::abort("`work` must be a named list of data frames.", class = "sasonr_error")
   }
-  out <- lapply(work, function(df) {
-    df <- tibble::as_tibble(df)
+  fmts <- list()
+  out <- lapply(seq_along(work), function(k) {
+    nm <- names(work)[k]
+    df <- tibble::as_tibble(work[[k]])
+    check_work_names(names(df), nm)
+    f <- list()
+    for (j in seq_along(df)) {
+      imp <- import_column(df[[j]], names(df)[j], nm)
+      df[[j]] <- imp$x
+      if (!is.null(imp$format)) f[[tolower(names(df)[j])]] <- imp$format
+    }
+    fmts[[tolower(nm)]] <<- f
     names(df) <- tolower(names(df))
     pad_char_columns(df)
   })
   names(out) <- tolower(names(work))
+  attr(out, "formats") <- fmts
+  out
+}
+
+work_input_abort <- function(msg) sasonr_abort(msg, "sasonr_input_error")
+
+# Variable names of an R data frame: valid SAS names (at most 32 bytes,
+# letters, digits and underscores, not starting with a digit), unique when
+# case is ignored.
+check_work_names <- function(nms, member) {
+  bad <- nms[!grepl("^[A-Za-z_][A-Za-z0-9_]*$", nms) | nchar(nms, type = "bytes") > 32L]
+  if (length(bad)) {
+    work_input_abort(paste0("column ", encodeString(bad[1], quote = "\""), " of `", member,
+                            "` is not a valid variable name (at most 32 letters, digits or underscores, not starting with a digit)"))
+  }
+  low <- tolower(nms)
+  dup <- unique(low[duplicated(low)])
+  if (length(dup)) {
+    work_input_abort(paste0("columns ", paste(nms[low == dup[1]], collapse = " and "), " of `", member,
+                            "` differ only by case; variable names ignore case"))
+  }
+  invisible()
+}
+
+# One R column as a SAS variable: list(x, format), `x` a bare character or
+# double vector, `format` the format given to a converted date, datetime or
+# time column (NULL otherwise). Character and double columns are taken as they
+# are, integer columns as doubles; Date, POSIXct (time zone UTC) and hms
+# columns are converted to SAS date, datetime and time values when every value
+# converts exactly; haven_labelled columns give their underlying values
+# (tagged NA as special missing values). Every other column type fails loud.
+import_column <- function(x, col, member) {
+  what <- paste0("column ", col, " of `", member, "`")
+  if (inherits(x, "haven_labelled")) {
+    tag <- if (is.double(x) && rlang::is_installed("haven")) haven::na_tag(x)
+    x <- vctrs::vec_data(x)
+    attributes(x) <- NULL
+    if (any(!is.na(tag))) {
+      at <- which(!is.na(tag))
+      x[at] <- vapply(tag[at], function(t) sas_missing(paste0(".", t)), 1)
+    }
+    if (is.character(x) || is.double(x)) return(list(x = x))
+  }
+  # a format the column already carries wins (resolved later, as a FORMAT
+  # statement would be)
+  given <- function() col_attrs_get(x, col)$format
+  if (inherits(x, "Date")) {
+    f <- given()
+    return(list(x = import_shift(unclass(x), 3653, what, "date"), format = f %||% sas_fmt_text("date9.")))
+  }
+  if (inherits(x, "POSIXct")) {
+    tz <- attr(x, "tzone", exact = TRUE)
+    if (!identical(tz, "UTC")) {
+      work_input_abort(paste0(what, " is a date-time in time zone ", encodeString(tz %||% "", quote = "\""),
+                              "; datetime values have no time zone: convert it to UTC first"))
+    }
+    f <- given()
+    return(list(x = import_shift(unclass(x), 315619200, what, "date-time"), format = f %||% sas_fmt_text("datetime19.")))
+  }
+  if (inherits(x, "hms")) {
+    if (!identical(attr(x, "units", exact = TRUE), "secs")) work_input_abort(paste0(what, " is a time whose units are not seconds"))
+    f <- given()
+    return(list(x = import_shift(unclass(x), 0, what, "time"), format = f %||% sas_fmt_text("time8.")))
+  }
+  if (is.object(x)) {
+    cls <- class(x)[1]
+    hint <- if (is.factor(x)) "; a factor's codes are not its values: convert it with as.character() first" else ""
+    work_input_abort(paste0(what, " has the R class <", cls, ">, which is neither character nor numeric", hint))
+  }
+  if (is.character(x) || is.double(x)) return(list(x = x))
+  if (is.integer(x)) return(list(x = as.double(x)))
+  if (is.logical(x)) {
+    # an all-missing logical column whose SAS type is given (sasonr.type)
+    type <- attr(x, "sasonr.type", exact = TRUE)
+    if (all(is.na(x)) && (identical(type, "char") || identical(type, "num"))) {
+      return(list(x = if (type == "char") rep(NA_character_, length(x)) else rep(NA_real_, length(x))))
+    }
+    work_input_abort(paste0(what, " is logical; a data set has no logical type: convert it explicitly (as.numeric() or as.character())"))
+  }
+  work_input_abort(paste0(what, " has the R type <", typeof(x), ">, which is neither character nor numeric"))
+}
+
+# Values of a Date, POSIXct or hms column moved to the SAS origin
+# (1960-01-01): every value must survive the shift exactly.
+import_shift <- function(v, shift, what, kind) {
+  v <- as.double(v)
+  attributes(v) <- NULL
+  ok <- is.na(v) | (is.finite(v) & (v + shift) - shift == v)
+  if (!all(ok)) {
+    work_input_abort(paste0(what, " has a ", kind, " value (", format(v[which(!ok)[1]], digits = 17L),
+                            ") that does not convert exactly"))
+  }
+  out <- v + shift
+  out[is.na(v)] <- NA_real_
   out
 }
 

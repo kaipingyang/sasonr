@@ -73,7 +73,7 @@ sql_table_rel <- function(src, eng, outer) {
     char <- is.character(d[[v]])
     cols[[j]] <- list(id = id, name = out_names[j], disp = if (out_names[j] == v) (m$disp[[v]] %||% v) else out_names[j],
                       quals = unique(c(quals, name)), type = if (char) "char" else "num",
-                      len = if (char) (m$len[[v]] %||% max(1L, chr_bytes(d[[v]]))) else (m$len[[v]] %||% 8L),
+                      len = m$len[[v]] %||% meta_default(d[[v]]),
                       format = m$formats[[v]], informat = m$informats[[v]], label = m$labels[[v]], src_table = name)
     data[[id]] <- d[[v]]
   }

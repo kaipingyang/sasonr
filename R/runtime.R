@@ -1505,8 +1505,7 @@ sas_rt_set_input <- function(dfs, in_vars = NULL, by = NULL, descending = NULL) 
 pad_char_columns <- function(df) {
   for (v in names(df)) {
     if (is.character(df[[v]]) && nrow(df) > 0) {
-      len <- max(1L, chr_bytes(df[[v]]), na.rm = TRUE)
-      df[[v]] <- sas_rt_char(df[[v]], len)
+      df[[v]] <- sas_rt_char(df[[v]], meta_default(df[[v]]))
     }
   }
   df

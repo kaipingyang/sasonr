@@ -106,7 +106,7 @@ lib_finish <- function(df, vars, type, len, fmt, informat, label, memlabel, ref,
   fmts <- stats::setNames(lapply(fmt, pf), vars)
   infs <- stats::setNames(lapply(informat, pf), vars)
   labs <- stats::setNames(lapply(label, function(l) if (nzchar(l)) l), vars)
-  meta <- list(vars = vars, type = stats::setNames(as.list(type), vars), len = stats::setNames(as.list(as.integer(ifelse(type == "char", len, NA))), vars),
+  meta <- list(vars = vars, type = stats::setNames(as.list(type), vars), len = stats::setNames(as.list(as.integer(ifelse(type == "char", len, 8L))), vars),
                formats = Filter(Negate(is.null), fmts), disp = stats::setNames(as.list(disp), vars),
                labels = Filter(Negate(is.null), labs), informats = Filter(Negate(is.null), infs))
   if (nzchar(memlabel)) meta$memlabel <- memlabel
