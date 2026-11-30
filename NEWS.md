@@ -47,6 +47,23 @@ the development version provides.
   or `TIME8.` unless the column carries one; `haven_labelled` columns give
   their values (tagged `NA` as special missing values). Column names must be
   valid SAS names, and two names that differ only by case fail loud.
+* R data frames given as WORK members bring their column attributes: a
+  `label`, a format and informat as haven writes them (`haven::read_sas()`
+  gives them), the data set label. A format of a CLASS variable now groups
+  its values in `sas_means_df()` and the other `sas_*_df()` functions as a
+  FORMAT statement would; before, column attributes were ignored. A column
+  whose attributes R copied from another column still in the data frame
+  (`mutate(y = x * 2)`) loses them; the only column carrying the attributes
+  of a column that is gone is taken as a rename (with a message); two or more
+  such columns fail loud. WORK columns are stored without attributes.
+* `sas_session_add(attrs = )`: replacing a data set with a data frame whose
+  columns carry no attributes, where the old variables had a format, informat,
+  label or a length other than the default, fails loud by default; `attrs =
+  "keep"` keeps the old attributes, `attrs = "columns"` takes the columns as
+  they are.
+* `sas_work()` gives column names in the case the program or the input data
+  frame wrote them (`Age`, `USUBJID`, `_TYPE_`, `COL1`); before, they were
+  lower case. `sas_run()` results keep lower-case names.
 * PROC MEANS and SUMMARY order CLASS levels with one stable sort (the same
   levels, faster on many groups).
 * A PROC DATASETS statement after RUN (a second RUN group) fails loud; before,
