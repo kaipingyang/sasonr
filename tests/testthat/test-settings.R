@@ -1,0 +1,58 @@
+# sas_settings(): the settings of a procedure (spec 12 section 7).
+
+test_that("sas_settings() builds settings with the SAS defaults", {
+  st <- sasonr:::sas_settings()
+  expect_s3_class(st, "sasonr_settings")
+  expect_identical(st$linesize, 132L)
+  expect_identical(st$pagesize, Inf)
+  expect_identical(st$formats, list())
+  expect_identical(st$ods_output, list())
+  expect_false(st$ods_trace)
+  expect_identical(st$titles, character())
+  st <- sasonr:::sas_settings(linesize = 100, center = TRUE, titles = "Table 1")
+  expect_identical(st$linesize, 100L)
+  expect_true(st$center)
+  expect_identical(st$titles, "Table 1")
+})
+
+test_that("sas_settings() validates its fields", {
+  ss <- sasonr:::sas_settings
+  expect_error(ss(linesize = 63), "linesize", class = "sasonr_error")
+  expect_error(ss(linesize = 257), "linesize", class = "sasonr_error")
+  expect_error(ss(linesize = 100.5), "linesize", class = "sasonr_error")
+  expect_error(ss(pagesize = 10), "pagesize", class = "sasonr_error")
+  expect_error(ss(pagesize = 20.5), "pagesize", class = "sasonr_error")
+  expect_error(ss(center = NA), "center", class = "sasonr_error")
+  expect_error(ss(ods_trace = "yes"), "ods_trace", class = "sasonr_error")
+  expect_error(ss(formats = list(1)), "formats", class = "sasonr_error")
+  expect_error(ss(formats = list(fmt = list())), "value: or invalue:", class = "sasonr_error")
+  expect_error(ss(titles = NA_character_), "titles", class = "sasonr_error")
+  expect_error(ss(ods_output = "x"), "ods_output", class = "sasonr_error")
+  expect_error(sasonr:::validate_sas_settings(list()), "sasonr_settings", class = "sasonr_error")
+  expect_identical(ss(pagesize = 60)$pagesize, 60)
+})
+
+test_that("sas_settings(s) is the snapshot of a session and does not follow it", {
+  s <- sas_session()
+  sas_run("options ls=100 center; title 'T1'; proc format; value yn 1 = 'Yes'; run;", session = s)
+  st <- sasonr:::sas_settings(s)
+  expect_identical(st, sasonr:::settings_of_session(s))
+  expect_identical(st$linesize, 100L)
+  expect_true(st$center)
+  expect_identical(st$titles, "T1")
+  expect_named(st$formats, "value:yn")
+  expect_true(is.list(st$formats) && !is.environment(st$formats))
+  sas_run("options ls=120; proc format; value nf 1 = 'One'; run;", session = s)
+  expect_identical(st$linesize, 100L)
+  expect_named(st$formats, "value:yn")
+  expect_error(sasonr:::sas_settings(s, linesize = 80), "not both", class = "sasonr_error")
+  expect_error(sasonr:::sas_settings("s"), "session", class = "sasonr_error")
+})
+
+test_that("settings print a summary", {
+  st <- sasonr:::sas_settings(linesize = 80, titles = c("a", "b"))
+  out <- format(st)
+  expect_match(out[1], "sasonr settings")
+  expect_match(out[2], "linesize: 80")
+  expect_output(print(st), "titles: 2")
+})

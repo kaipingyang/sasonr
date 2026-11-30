@@ -9,6 +9,7 @@ errors.R,engine
 any_classes.R,base
 registry.R,base
 session.R,state
+settings.R,state
 log.R,state
 log_catalog.R,state
 log_render.R,state
