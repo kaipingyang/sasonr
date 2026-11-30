@@ -62,6 +62,8 @@ pass_all_cols <- c("pick", "across", "c_across", "cur_data", "cur_data_all", "ev
 # Every name and string an expression mentions.
 pass_used_names <- function(e) {
   strings <- function(x) {
+    # (the empty default of a formal argument)
+    if (missing(x)) return(character())
     if (is.character(x)) return(x)
     if (is.call(x) || is.pairlist(x)) return(unlist(lapply(as.list(x), strings)))
     character()

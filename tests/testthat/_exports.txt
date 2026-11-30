@@ -261,6 +261,7 @@ public sas_deferred
 public sas_step_error
 public sasonr_tidy_log
 internal sas_rt_and
+internal sas_rt_and_sc
 internal sas_rt_arith
 internal sas_rt_between
 internal sas_rt_call_execute
@@ -329,6 +330,7 @@ internal sas_rt_note_read
 internal sas_rt_num
 internal sas_rt_obs_window
 internal sas_rt_or
+internal sas_rt_or_sc
 internal sas_rt_pow
 internal sas_rt_contents
 internal sas_rt_put_all

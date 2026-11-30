@@ -343,6 +343,46 @@ sas_rt_and <- function(a, b) as.numeric(sas_rt_true(a) & sas_rt_true(b))
 #' @export
 sas_rt_or <- function(a, b) as.numeric(sas_rt_true(a) | sas_rt_true(b))
 
+# AND / OR in a DATA step whose right operand can have an effect (a NOTE,
+# _ERROR_, a missing-value place): the right operand is evaluated only where
+# the left one does not decide the result (AND: where it is true; OR: where it
+# is false).  `b`: function(i) or function(i, pre) giving the right operand on
+# the rows `i` (TRUE: all rows; in the row loop one value); `pre`: the values
+# of the LAG / DIF calls of the right operand, evaluated on every row (their
+# queues are updated also where the operand is skipped).
+
+#' AND / OR that evaluate the right operand only where needed
+#' @param a The left operand.
+#' @param b A function of the rows to evaluate (and of `pre`) giving the right operand.
+#' @param pre The values of the LAG / DIF calls of the right operand.
+#' @return 1 or 0.
+#' @export
+#' @keywords internal
+sas_rt_and_sc <- function(a, b, pre) {
+  sc_logic(sas_rt_true(a), b, if (missing(pre)) NULL else pre, decide = FALSE)
+}
+#' @rdname sas_rt_and_sc
+#' @export
+sas_rt_or_sc <- function(a, b, pre) {
+  sc_logic(sas_rt_true(a), b, if (missing(pre)) NULL else pre, decide = TRUE)
+}
+
+sc_logic <- function(ta, b, pre, decide) {
+  # the left operand first, then the LAG / DIF calls, also where the right
+  # operand is skipped
+  force(ta)
+  force(pre)
+  call_b <- function(i) sas_rt_true(if (is.null(pre)) b(i) else b(i, pre))
+  if (length(ta) == 1L) {
+    if (ta == decide) return(as.numeric(decide))
+    return(as.numeric(call_b(TRUE)))
+  }
+  out <- as.numeric(ta)
+  i <- which(ta != decide)
+  if (length(i)) out[i] <- as.numeric(call_b(i))
+  out
+}
+
 #' @export
 sas_rt_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
   if (anyNA(a) || anyNA(b)) {
@@ -355,7 +395,13 @@ sas_rt_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b =
     if (any(cnt)) sas_mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
   }
   zero <- !is.na(b) & b == 0
-  if (any(zero & !is.na(a))) rt_error(paste0("NOTE: Division by zero detected", at_text(.at), "."))
+  dz <- zero & !is.na(a)
+  if (any(dz)) {
+    rt_error(paste0("NOTE: Division by zero detected", at_text(.at), "."))
+    # the place is also listed in the step's "Mathematical operations could
+    # not be performed" NOTE
+    if (length(.at) >= 2L && !anyNA(.at)) log_place("math.failed", at = .at, n = sum(dz))
+  }
   bb <- rep_len(b, max(length(a), length(b)))
   bb[rep_len(zero, length(bb))] <- NA_real_
   out <- sas_rt_num(a / bb, .at)

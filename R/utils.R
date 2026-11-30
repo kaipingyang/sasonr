@@ -2,11 +2,11 @@
 
 # `col`, `token`: the column and text of the token the condition is about
 # (fields `sas_col`, `sas_token`; the ERROR marker of the source echo).
-sasonr_abort <- function(msg, class, line = NULL, col = NULL, token = NULL) {
+sasonr_abort <- function(msg, class, line = NULL, col = NULL, token = NULL, ...) {
   if (!is.null(line) && length(line) == 1 && !is.na(line)) {
     msg <- paste0(msg, " (SAS line ", line, ")")
   }
-  rlang::abort(msg, class = c(class, "sasonr_error"), sas_line = line, sas_col = col, sas_token = token)
+  rlang::abort(msg, class = c(class, "sasonr_error"), sas_line = line, sas_col = col, sas_token = token, ...)
 }
 
 abort_unsupported <- function(msg, line = NULL) {
@@ -34,8 +34,10 @@ abort_syntax_numbered <- function(msg, line, col, token, also = NULL, syserr = N
                sas_token = token, sas_also = also, sas_syserr = syserr, sas_wrap = TRUE)
 }
 
-abort_runtime <- function(msg, line = NULL) {
-  sasonr_abort(paste("Runtime error:", msg), "sasonr_runtime_error", line)
+# `syserr`: the SYSERR and SYSCC value of the stopped step when it differs
+# from the default of its kind (engine_step_error()).
+abort_runtime <- function(msg, line = NULL, syserr = NULL) {
+  sasonr_abort(paste("Runtime error:", msg), "sasonr_runtime_error", line, sas_syserr = syserr)
 }
 
 # An ERROR in a global statement (OPTIONS, FILENAME ...).  `what` names the
