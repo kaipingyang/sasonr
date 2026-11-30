@@ -83,11 +83,33 @@ fmt_known <- function(fmt) {
 
 user_fmt <- function(name, char, kind = "value") {
   if (!nzchar(name)) return(NULL)
-  # outside a submission there is no user format catalog
-  cat <- .active$session$formats
+  cat <- fmt_catalog()
   key <- paste0(if (char) "$", name)
   f <- cat[[paste0(kind, ":", key)]]
   f
+}
+
+# The user format catalog the format engine reads.  A procedure installs the
+# catalog of its settings for its computation (with_fmt_catalog(),
+# proc_compute()): the format engine is shared with the DATA step and the
+# function layer, so the catalog reaches it by dynamic scope, not by an
+# argument of every formatting function.  Otherwise the catalog of the bound
+# session; outside a submission there is none.
+.fmt_scope <- new.env(parent = emptyenv())
+.fmt_scope$set <- FALSE
+
+fmt_catalog <- function() if (.fmt_scope$set) .fmt_scope$catalog else .active$session$formats
+
+with_fmt_catalog <- function(catalog, code) {
+  old_set <- .fmt_scope$set
+  old <- .fmt_scope$catalog
+  on.exit({
+    .fmt_scope$set <- old_set
+    .fmt_scope$catalog <- old
+  }, add = TRUE)
+  .fmt_scope$set <- TRUE
+  .fmt_scope$catalog <- catalog
+  code
 }
 
 # Small helpers --------------------------------------------------------------

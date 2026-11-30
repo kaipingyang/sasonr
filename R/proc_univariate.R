@@ -231,7 +231,7 @@ translate_proc_univariate <- function(step, meta, last) {
   code <- c(
     header,
     paste0(".df <- ", proc_source_code(b$inp)),
-    paste0(".r <- sas_rt_proc(\"univariate\", .df, ", r_lit(spec), ")"),
+    paste0(".r <- sas_rt_proc(\"univariate\", .df, ", r_lit(spec), ", .settings)"),
     if (isTRUE(spec$print)) ".lst <- sas_rt_lst_c(.lst, sas_rt_univ_titles(.titles, .r$tables))",
     ".meta <- c(.meta, sas_rt_store(work, .r$out))"
   )
@@ -324,13 +324,13 @@ univ_css_accurate <- function(x, w, m) {
   s + e
 }
 
-univ_compute <- function(df, spec) {
+univ_compute <- function(df, spec, ls) {
   if (isTRUE(spec$print)) {
     # one page per analysis variable
     tabs <- lapply(spec$vars, function(v) {
       tb <- new_sasonr_ods_table(tibble::tibble(), name = "Univariate", label = "Univariate", path = "Univariate",
                                  proc = "Univariate", template = "base.univariate.lines")
-      attr(tb, "lines") <- univ_print_var(as.numeric(df[[v]]), spec$disp[[v]], spec$labels[[v]])
+      attr(tb, "lines") <- univ_print_var(as.numeric(df[[v]]), spec$disp[[v]], spec$labels[[v]], ls)
       tb
     })
     return(list(tables = tabs, data = list(), events = character()))

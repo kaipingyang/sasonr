@@ -43,7 +43,9 @@ data_api_core <- function(data, proc, code, builder) {
     sas_rt_store(s$work, r$out)
     return(list(out = tibble::as_tibble(get(b$spec$out, envir = s$work)), messages = c(b$warnings, s$rt$proc_notes)))
   }
-  res <- proc_registry_entry(proc)$compute(d, b$spec)
+  # the computation takes its settings explicitly: the SAS defaults, no user
+  # formats (step 3 of spec 12 replaces the throw-away session as well)
+  res <- proc_compute_core(proc, d, b$spec, sas_settings())
   res$messages <- c(b$warnings, res$events)
   res
 }
@@ -219,7 +221,9 @@ data_api_core_ir <- function(df, proc, step, builder) {
     sas_rt_store(s$work, r$out)
     return(list(out = tibble::as_tibble(get(b$spec$out, envir = s$work)), messages = c(b$warnings, s$rt$proc_notes)))
   }
-  res <- proc_registry_entry(proc)$compute(d, b$spec)
+  # the computation takes its settings explicitly: the SAS defaults, no user
+  # formats (step 3 of spec 12 replaces the throw-away session as well)
+  res <- proc_compute_core(proc, d, b$spec, sas_settings())
   res$messages <- c(b$warnings, res$events)
   res
 }

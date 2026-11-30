@@ -3,9 +3,11 @@
 # Two layers (spec 11):
 #   sas_compare_df(base_df, comp_df, ...)  pure: two data frames in, the
 #                                          comparison result out (no log, no session)
-#   compare_compute(df, spec)              the PROC registry entry: reads the
-#                                          COMPARE= data set from WORK, writes
-#                                          &SYSINFO, returns the ODS tables
+#   compare_compute(df, spec, settings)    the PROC registry entry: the
+#                                          COMPARE= input of
+#                                          sas_rt_compare_input() in, the ODS
+#                                          tables and &SYSINFO (for the
+#                                          session merge) out
 # The listing is rendered from the result; the program text is never rebuilt.
 
 # ---- parser ------------------------------------------------------------------
@@ -137,7 +139,8 @@ translate_proc_compare <- function(step, meta, last = NULL) {
   code <- c(
     sprintf("# ---- PROC COMPARE (SAS line %d)", as.integer(line)),
     paste0(".df <- ", proc_source_code(inp)),
-    paste0(".r <- sas_rt_proc(\"compare\", .df, ", r_lit(spec), ")"),
+    paste0(".cmp <- sas_rt_compare_input(work, ", r_str(spec$base), ", ", r_str(spec$compare), ", ", r_lit(spec$line), ")"),
+    paste0(".r <- sas_rt_proc(\"compare\", .df, c(", r_lit(spec), ", list(compare_input = .cmp)), .settings)"),
     ".lst <- sas_rt_lst_c(.lst, sas_rt_titles_once(.titles, .r$listing))",
     ".ods <- c(.ods, .r$tables)",
     ".meta <- c(.meta, sas_rt_store(work, .r$out))")
@@ -424,17 +427,38 @@ compare_out_store <- function(d, typemem = "COMP", memlabel = "") {
   list(data = d, meta = m)
 }
 
-compare_compute <- function(df, spec) {
-  ses <- sas_rt_active()
-  bn <- spec$base; cn <- spec$compare
-  if (!exists(cn, envir = ses$work, inherits = FALSE)) {
-    abort_runtime(sprintf("File WORK.%s.DATA does not exist.", toupper(cn)), spec$line)
+#' The COMPARE= input of a PROC COMPARE step
+#'
+#' Reads the COMPARE= data set from WORK (with its read NOTE) and the WORK
+#' metadata of both data sets, for the procedure (`sas_rt_proc("compare",
+#' ...)`): the step's snapshot of its inputs.
+#' @param work The WORK library of the step.
+#' @param base,compare The member names of BASE= and COMPARE=.
+#' @param line The SAS line of the step.
+#' @return list(data, meta_base, meta_comp).
+#' @export
+#' @keywords internal
+sas_rt_compare_input <- function(work, base, compare, line) {
+  if (!exists(compare, envir = work, inherits = FALSE)) {
+    abort_runtime(sprintf("File WORK.%s.DATA does not exist.", toupper(compare)), line)
   }
-  comp_df <- tibble::as_tibble(sas_rt_note_read(get(cn, envir = ses$work), cn))
+  data <- tibble::as_tibble(sas_rt_note_read(get(compare, envir = work), compare))
+  meta <- sas_rt_active()$meta
+  list(data = data, meta_base = meta[[base]], meta_comp = meta[[compare]])
+}
+
+# The procedure (pure): `spec$compare_input` is the COMPARE= input of
+# sas_rt_compare_input(); SYSINFO goes to the result (`macro`) for the
+# session merge.
+compare_compute <- function(df, spec, settings) {
+  input <- spec$compare_input
+  spec$compare_input <- NULL
+  bn <- spec$base; cn <- spec$compare
+  comp_df <- input$data
   byv <- spec$by %||% character()
   if (length(byv) > 0L) {
     # the ODS side of a BY step is not implemented: the tables are group 1 only
-    if (length(sas_rt_active()$ods_trace %||% logical()) && isTRUE(any(unlist(sas_rt_active()$ods_trace)))) {
+    if (isTRUE(settings$ods_trace)) {
       abort_unsupported("PROC COMPARE BY with ODS TRACE", spec$line)
     }
     # the output data sets of a BY step are not implemented
@@ -484,19 +508,15 @@ compare_compute <- function(df, spec) {
                         method = spec$method, criterion = spec$criterion,
                         explicit_method = isTRUE(spec$explicit_method))
   }
-  attr_diff <- compare_attr_rows(df, comp_df, ses$meta[[bn]], ses$meta[[cn]], res$pairs)
+  attr_diff <- compare_attr_rows(df, comp_df, input$meta_base, input$meta_comp, res$pairs)
   sysinfo <- res$sysinfo
   if (length(attr_diff) > 0L) sysinfo <- sysinfo + 56L
   # the PROBT row of OUTSTATS= comes from PROBT, which the registry
-  # holds as approximate: strict mode refuses the step before SYSINFO is written
+  # holds as approximate: strict mode refuses the step before SYSINFO is set
   if (!is.null(spec$outstats)) feature_check("function", "probt", spec$line)
-  assign("sysinfo", as.character(sysinfo), envir = ses$macro$globals)
   # (review) an unknown SYSINFO fails loud when it is read, not silently wrong
-  if (isTRUE(res$sysinfo_unknown)) {
-    mac_auto_unknown(ses$macro, "sysinfo", "PROC COMPARE with a variable in one data set only")
-  } else {
-    ses$macro$auto_unknown[["sysinfo"]] <- NULL
-  }
+  macro <- list(sysinfo = list(value = as.character(sysinfo),
+                               unknown = if (isTRUE(res$sysinfo_unknown)) "PROC COMPARE with a variable in one data set only"))
 
   info <- spec$info
   vinfo <- lapply(res$pairs$base, function(v) {
@@ -508,7 +528,7 @@ compare_compute <- function(df, spec) {
   id_comp <- if (length(spec$ids)) setNames(lapply(spec$ids, function(v) comp_df[[v]]), spec$ids) else list()
   ds_time <- sas_datetime_now()
   report <- c(res, list(base = toupper(bn), compare = toupper(cn), vinfo = vinfo, ds_time = ds_time,
-                        meta_base = ses$meta[[bn]] %||% list(), meta_comp = ses$meta[[cn]] %||% list(), id_values = id_values, id_base = id_base, id_comp = id_comp,
+                        meta_base = input$meta_base %||% list(), meta_comp = input$meta_comp %||% list(), id_values = id_values, id_base = id_base, id_comp = id_comp,
                         attr_diff = attr_diff, sysinfo = sysinfo, spec = spec))
 
   tb <- new_sasonr_ods_table(
@@ -546,7 +566,7 @@ compare_compute <- function(df, spec) {
   if (!is.null(spec$outstats))
     out[[spec$outstats]] <- compare_out_store(compare_outstats(res, report, df, comp_df), "STAT", memlab)
   attr(tables[[1L]], "report") <- report
-  list(tables = tables, data = out, events = character())
+  list(tables = tables, data = out, events = character(), macro = macro)
 }
 
 # _TYPE_ rows of OUT=: DIF by default, plus BASE/COMPARE/PERCENT

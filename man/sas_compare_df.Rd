@@ -27,7 +27,7 @@ in common.}
 \item{with}{The variables of \code{comp_df} to pair with \code{var} (\code{WITH} statement).}
 
 \item{method, }{criterion \verb{METHOD=} and \verb{CRITERION=}.  With a criterion and no
-method the comparison is relative (measured).}
+method the comparison is relative.}
 }
 \value{
 A list with the matched pairs, the per-variable and per-observation
