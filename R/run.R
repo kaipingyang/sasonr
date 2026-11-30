@@ -1285,7 +1285,7 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #'   NOTEs, WARNINGs, ERRORs and PUT output; see [sas_log()]), `$log_events`
 #'   (a tibble of the log events), `$listing` (procedure output), `$ods` (the
 #'   ODS tables of the procedure output in output order, each a
-#'   `sasonr_ods_table`; PROC MEANS and SUMMARY), `$work` (output data sets with trailing blanks removed),
+#'   `sasonr_ods_table`; PROC MEANS and SUMMARY), `$work` (output data sets with trailing blanks removed and column names in display case, as [sas_work()] gives them),
 #'   `$translation`, `$macro_vars` (global macro variables), `$status`
 #'   (`"ok"` or `"error"`), `$errors` (the ERROR messages) and `$error_line`
 #'   (SAS line of the first ERROR). With a `session`, `$log`, `$log_events`, `$listing`,
@@ -1419,11 +1419,27 @@ engine_flush <- function(eng) {
 # Automatic macro variables (not listed among the user's global macro variables).
 macro_auto_vars <- mac_auto_implemented
 
+# The display-case names of a WORK member's columns (its metadata `disp`).
+work_disp_names <- function(vars, m, member) {
+  if (is.null(m)) {
+    rlang::abort(paste0("WORK.", toupper(member), " has no metadata"), class = "sasonr_internal_error")
+  }
+  vapply(vars, function(v) {
+    d <- m$disp[[v]]
+    if (is.null(d) || !identical(tolower(d), tolower(v))) {
+      rlang::abort(paste0("variable ", v, " of WORK.", toupper(member), " has no display name"), class = "sasonr_internal_error")
+    }
+    d
+  }, "", USE.NAMES = FALSE)
+}
+
 # The sasonr_result of an engine.
 engine_result <- function(eng) {
   out <- lapply(as.list(eng$session$work), function(df) {
     dplyr::mutate(df, dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
   })
+  # column names in display case, as sas_work() gives them
+  for (nm in names(out)) names(out[[nm]]) <- work_disp_names(names(out[[nm]]), eng$session$meta[[nm]], nm)
   mv <- as.list(eng$session$macro$globals)
   autos <- macro_auto_vars
   mv <- mv[setdiff(sort(names(mv)), autos)]

@@ -34,7 +34,9 @@ sas_session_close(session)
 without attributes fail when the variable of the same name had a format,
 informat, label or a length other than the default), \code{"keep"} (such
 columns keep the attributes of the old variable) or \code{"columns"} (the
-columns alone decide).}
+columns alone decide). Only variable attributes are kept: the data set
+label and the sort information come from the new data frame in every
+mode.}
 
 \item{scope}{\code{"global"} (user-defined global macro variables) or
 \code{"automatic"} (automatic macro variables such as \code{SYSCC}).}

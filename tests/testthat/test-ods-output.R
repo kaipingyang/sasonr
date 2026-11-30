@@ -11,9 +11,9 @@ oo_run <- function(code) withr::with_options(list(sasonr.step_notes = TRUE), sas
 
 test_that("ODS OUTPUT Summary without CLASS writes one row of <var>_<Statistic> columns", {
   r <- oo_run("ods output Summary=s;\nproc means data=have mean sum; var x; run;")
-  expect_identical(names(r$work$s), c("x_mean", "x_sum"))
-  expect_identical(r$work$s$x_mean, 2.5)
-  expect_identical(r$work$s$x_sum, 10)
+  expect_identical(names(r$work$s), c("x_Mean", "x_Sum"))
+  expect_identical(r$work$s$x_Mean, 2.5)
+  expect_identical(r$work$s$x_Sum, 10)
   m <- r$meta$s
   expect_identical(unname(unlist(m$disp)), c("x_Mean", "x_Sum"))
   expect_identical(unname(unlist(m$labels)), c("Mean", "Sum"))
@@ -23,10 +23,10 @@ test_that("ODS OUTPUT Summary without CLASS writes one row of <var>_<Statistic> 
 
 test_that("with CLASS the class variable and NObs come before the statistics", {
   r <- oo_run("ods output Summary=s;\nproc means data=have mean sum; class grp; var x; run;")
-  expect_identical(names(r$work$s), c("grp", "nobs", "x_mean", "x_sum"))
+  expect_identical(names(r$work$s), c("grp", "NObs", "x_Mean", "x_Sum"))
   expect_identical(r$work$s$grp, c("a", "b"))
-  expect_identical(r$work$s$nobs, c(2, 2))
-  expect_identical(r$work$s$x_mean, c(1.5, 3.5))
+  expect_identical(r$work$s$NObs, c(2, 2))
+  expect_identical(r$work$s$x_Mean, c(1.5, 3.5))
   m <- r$meta$s
   expect_identical(m$disp$nobs, "NObs")
   expect_identical(m$labels$nobs, "N Obs")
@@ -38,14 +38,14 @@ test_that("with CLASS the class variable and NObs come before the statistics", {
 
 test_that("BY groups are concatenated with the BY variable first", {
   r <- oo_run("proc sort data=have; by grp; run;\nods output Summary=s;\nproc means data=have mean; by grp; var x; run;")
-  expect_identical(names(r$work$s), c("grp", "x_mean"))
+  expect_identical(names(r$work$s), c("grp", "x_Mean"))
   expect_identical(r$work$s$grp, c("a", "b"))
-  expect_identical(r$work$s$x_mean, c(1.5, 3.5))
+  expect_identical(r$work$s$x_Mean, c(1.5, 3.5))
 })
 
 test_that("the path form Means.Summary and a WORK. data set name are accepted", {
   r <- oo_run("ods output Means.Summary=work.s;\nproc means data=have sum; var x; run;")
-  expect_identical(r$work$s$x_sum, 10)
+  expect_identical(r$work$s$x_Sum, 10)
 })
 
 test_that("the data set NOTE comes before the observations read", {
@@ -114,14 +114,14 @@ test_that("the default statistics give N with BEST<digits>. and the others with 
   r <- oo2_run("ods output Summary=s;\nproc means data=have; var x; run;")
   expect_identical(oo_attrs(r$meta$s), c("x_N|num|8|BEST1.|N", "x_Mean|num|8|BEST12.|Mean", "x_StdDev|num|8|BEST12.|Std Dev",
                                          "x_Min|num|8|BEST12.|Minimum", "x_Max|num|8|BEST12.|Maximum"))
-  expect_identical(r$work$s$x_stddev, sd(c(1, 2, 3, 4, 5)))
+  expect_identical(r$work$s$x_StdDev, sd(c(1, 2, 3, 4, 5)))
   expect_true(any(grepl("WORK.S has 1 observations and 5 variables", r$log, fixed = TRUE)))
 })
 
 test_that("two analysis variables add a VName_<var> column before the statistics of each variable", {
   r <- oo2_run("ods output Summary=s;\nproc means data=have n mean; var x y; run;")
   expect_identical(unname(unlist(r$meta$s$disp)), c("VName_x", "x_N", "x_Mean", "VName_y", "y_N", "y_Mean"))
-  expect_identical(r$work$s$vname_x, "x")
+  expect_identical(r$work$s$VName_x, "x")
   expect_identical(r$meta$s$len$vname_x, 1L)
   expect_identical(r$meta$s$labels$vname_y, "Variable")
 })
@@ -134,8 +134,8 @@ test_that("labels add Label_<var> columns as long as the label, and the CLASS va
     "grp|char|8|$3.|", "NObs|num|8|BEST1.|N Obs", "VName_x|char|1||Variable", "Label_x|char|12||Label",
     "x_Mean|num|8|BEST12.|Mean", "x_Sum|num|8|BEST12.|Sum", "VName_y|char|1||Variable", "Label_y|char|1||Label",
     "y_Mean|num|8|BEST12.|Mean", "y_Sum|num|8|BEST12.|Sum"))
-  expect_identical(r$work$s$label_x, c("Weight in kg", "Weight in kg"))
-  expect_identical(r$work$s$label_y, c("", ""))
+  expect_identical(r$work$s$Label_x, c("Weight in kg", "Weight in kg"))
+  expect_identical(r$work$s$Label_y, c("", ""))
 })
 
 test_that("a count of two digits gives BEST2. and a long name a VName column of its length", {
@@ -149,23 +149,23 @@ test_that("TYPES rows are stacked in type order with blank class values", {
   r <- oo2_run("ods output Summary=s;\nproc means data=have mean sum; class grp sub; types grp sub grp*sub; var x; run;")
   expect_identical(r$work$s$grp, c("", "", "a", "b", "a", "a", "b", "b"))
   expect_identical(r$work$s$sub, c("s1", "s2", "", "", "s1", "s2", "s1", "s2"))
-  expect_identical(r$work$s$nobs, c(3, 3, 3, 3, 2, 1, 1, 2))
-  expect_identical(r$work$s$x_sum, c(8, 7, 6, 9, 4, 2, 4, 5))
+  expect_identical(r$work$s$NObs, c(3, 3, 3, 3, 2, 1, 1, 2))
+  expect_identical(r$work$s$x_Sum, c(8, 7, 6, 9, 4, 2, 4, 5))
 })
 
 test_that("NWAY gives one row per class combination", {
   r <- oo2_run("ods output Summary=s;\nproc means data=have mean nway; class grp sub; var x; run;")
-  expect_identical(names(r$work$s), c("grp", "sub", "nobs", "x_mean"))
-  expect_identical(r$work$s$x_mean, c(2, 2, 4, 5))
+  expect_identical(names(r$work$s), c("grp", "sub", "NObs", "x_Mean"))
+  expect_identical(r$work$s$x_Mean, c(2, 2, 4, 5))
 })
 
 test_that("BY and CLASS together put the BY variables first", {
   r <- oo2_run("proc sort data=have out=sorted; by grp sub; run;\nods output Summary=s;\nproc means data=sorted mean sum; by grp; class sub; var x; run;")
-  expect_identical(names(r$work$s), c("grp", "sub", "nobs", "x_mean", "x_sum"))
+  expect_identical(names(r$work$s), c("grp", "sub", "NObs", "x_Mean", "x_Sum"))
   expect_identical(r$work$s$grp, c("a", "a", "b", "b"))
   r2 <- oo2_run("proc sort data=have out=sorted; by grp sub; run;\nods output Summary=s;\nproc means data=sorted mean; by grp sub; var x; run;")
-  expect_identical(names(r2$work$s), c("grp", "sub", "x_mean"))
-  expect_identical(r2$work$s$x_mean, c(2, 2, 4, 5))
+  expect_identical(names(r2$work$s), c("grp", "sub", "x_Mean"))
+  expect_identical(r2$work$s$x_Mean, c(2, 2, 4, 5))
 })
 
 test_that("quartiles and confidence limits are written with their labels", {
@@ -173,7 +173,7 @@ test_that("quartiles and confidence limits are written with their labels", {
     oo2_run("ods output Summary=s;\nproc means data=have median q1 q3 clm; class grp; var x; run;")))
   expect_identical(unname(unlist(r$meta$s$labels)), c("N Obs", "Median", "Lower Quartile", "Upper Quartile",
                                                           "Lower 95% CL for Mean", "Upper 95% CL for Mean"))
-  expect_identical(r$work$s$x_q3, c(3, 5))
+  expect_identical(r$work$s$x_Q3, c(3, 5))
 })
 
 test_that("PROC PRINT with a request pending writes the WARNING and ends the request", {
@@ -189,7 +189,7 @@ test_that("PROC PRINT with a request pending writes the WARNING and ends the req
 test_that("a DATA step leaves the request for the next PROC MEANS", {
   r <- oo2_run("ods output Summary=s2;\ndata d; set have; run;\nproc means data=have sum; var x; run;")
   expect_setequal(names(r$work), c("have", "d", "s2"))
-  expect_identical(r$work$s2$x_sum, 15)
+  expect_identical(r$work$s2$x_Sum, 15)
 })
 
 test_that("a table PROC MEANS does not produce gets the WARNING after the data set NOTE", {

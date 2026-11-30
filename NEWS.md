@@ -61,9 +61,9 @@ the development version provides.
   label or a length other than the default, fails loud by default; `attrs =
   "keep"` keeps the old attributes, `attrs = "columns"` takes the columns as
   they are.
-* `sas_work()` gives column names in the case the program or the input data
-  frame wrote them (`Age`, `USUBJID`, `_TYPE_`, `COL1`); before, they were
-  lower case. `sas_run()` results keep lower-case names.
+* `sas_work()` and the `work` element of `sas_run()` results give column
+  names in the case the program or the input data frame wrote them (`Age`,
+  `USUBJID`, `_TYPE_`, `COL1`); before, they were lower case.
 * PROC MEANS and SUMMARY order CLASS levels with one stable sort (the same
   levels, faster on many groups).
 * A PROC DATASETS statement after RUN (a second RUN group) fails loud; before,

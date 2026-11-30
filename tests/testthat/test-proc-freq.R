@@ -30,8 +30,8 @@ proc freq data=d; tables g / out=o; run;")
     "The FREQ Procedure", "Cumulative Cumulative", "g Frequency Percent Frequency Percent", strrep("-", 54),
     "1 2 66.67 2 66.67", "2 1 33.33 3 100.00", "Frequency Missing = 1"
   ))
-  expect_equal(res$work$o$count, c(1, 2, 1))
-  expect_equal(res$work$o$percent, c(NA, 200 / 3, 100 / 3))
+  expect_equal(res$work$o$COUNT, c(1, 2, 1))
+  expect_equal(res$work$o$PERCENT, c(NA, 200 / 3, 100 / 3))
   expect_equal(res$meta$o$labels$count, "Frequency Count")
 })
 
@@ -43,14 +43,14 @@ test_that("crosstabulation listing and OUTPCT", {
   expect_equal(l[9:12], c("A | 13 | 19 | 32", "| 21.31 | 31.15 | 52.46", "| 40.63 | 59.38 |", "| 39.39 | 67.86 |"))
   expect_equal(utils::tail(l, 2), c("Total 33 28 61", "54.10 45.90 100.00"))
   o <- res$work$o
-  expect_equal(names(o), c("trt", "resp", "count", "percent", "pct_row", "pct_col"))
-  expect_equal(o$pct_row[1], 13 / 32 * 100)
+  expect_equal(names(o), c("trt", "resp", "COUNT", "PERCENT", "PCT_ROW", "PCT_COL"))
+  expect_equal(o$PCT_ROW[1], 13 / 32 * 100)
 })
 
 test_that("TABLES grouping syntax and LIST / n-way tables", {
   res <- sas_run(paste(freq_data, "proc freq data=d noprint; tables (trt resp)*s / out=o; run;
     proc freq data=d; tables s*trt*resp / list; run;"))
-  expect_equal(names(res$work$o), c("resp", "s", "count", "percent"))
+  expect_equal(names(res$work$o), c("resp", "s", "COUNT", "PERCENT"))
   expect_true("s trt resp Frequency Percent Frequency Percent" %in% squish(res$listing))
 })
 
@@ -702,8 +702,8 @@ test_that("crosstable headings: one line with five blanks when they fit, row val
 test_that("WEIGHT: counts are double sums in observation order; PERCENT is the count times 100 over the total", {
   d <- "data h; input g w @@; datalines;\n1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 1 0.1 2 0.5\n;\nrun;\n"
   o <- sas_run(paste0(d, "proc freq data=h noprint; tables g / out=o; weight w; run;"))$work$o
-  expect_identical(o$count, c(1 - 2^-53, 0.5))
-  expect_identical(o$percent, c((1 - 2^-53) * 100 / 1.5, 50 / 1.5))
+  expect_identical(o$COUNT, c(1 - 2^-53, 0.5))
+  expect_identical(o$PERCENT, c((1 - 2^-53) * 100 / 1.5, 50 / 1.5))
   # a two-way table of non-integer weights (its totals are not measured)
   expect_error(sas_run(paste0(d, "proc freq data=h noprint; tables g*w / out=o; weight w; run;")),
                class = "sasonr_unsupported")

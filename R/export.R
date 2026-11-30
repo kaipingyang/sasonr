@@ -47,7 +47,12 @@ sas_export_work <- function(res, dir, values = TRUE) {
     d <- res$work[[nm]]
     m <- res$meta[[nm]]
     if (is.null(m)) rlang::abort(paste0("sas_export_work(): WORK.", toupper(nm), " has no metadata"), class = "sasonr_internal_error")
-    vars <- names(d)
+    # the columns are named in display case; the metadata is keyed by variable
+    vars <- m$vars[match(tolower(names(d)), tolower(m$vars))]
+    if (anyNA(vars)) {
+      rlang::abort(paste0("sas_export_work(): the columns of WORK.", toupper(nm), " do not match its metadata"), class = "sasonr_internal_error")
+    }
+    names(d) <- vars
     disp <- vapply(vars, function(v) m$disp[[v]] %||% v, "")
     if (values) {
       cols <- lapply(vars, function(v) csv_field(export_values(d[[v]], m$formats[[v]])))

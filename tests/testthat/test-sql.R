@@ -186,7 +186,7 @@ test_that("CREATE TABLE keeps column attributes; unnamed expressions get _TEMA n
     "create table t as select id label='Ident', x format=8.2, g length=3, x + 1, upcase(g) as ug from a;",
     "quit;"))
   m <- r$meta$t
-  expect_equal(names(r$work$t), c("id", "x", "g", "_tema001", "ug"))
+  expect_equal(names(r$work$t), c("id", "x", "g", "_TEMA001", "ug"))
   expect_equal(m$labels$id, "Ident")
   expect_equal(m$formats$x$text, "8.2")
   expect_equal(m$len$g, 3L)

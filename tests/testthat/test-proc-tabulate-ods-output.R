@@ -41,10 +41,10 @@ test_that("one CLASS variable and SUM: class, _TYPE_, _PAGE_, _TABLE_, then <var
                                                        "Table for Observation"))
   expect_length(r$meta$ta$formats, 0L)
   expect_identical(d$grp, c("a", "b", "c"))
-  expect_identical(d$`_type_`, c("1", "1", "1"))
-  expect_identical(d$`_page_`, c(1, 1, 1))
-  expect_identical(d$`_table_`, c(1, 1, 1))
-  expect_identical(d$v_sum, c(60, 150, 80))
+  expect_identical(d$`_TYPE_`, c("1", "1", "1"))
+  expect_identical(d$`_PAGE_`, c(1, 1, 1))
+  expect_identical(d$`_TABLE_`, c(1, 1, 1))
+  expect_identical(d$v_Sum, c(60, 150, 80))
   expect_true(any(grepl("^last=WORK.TA\\s*$", r$log)))
   expect_true(any(grepl("NOTE: The data set WORK.TA has 3 observations and 5 variables.", r$log, fixed = TRUE)))
 })
@@ -57,18 +57,18 @@ test_that("CLASS crossed with ALL: one observation per class-level combination, 
   expect_identical(to_attrs(m)$names, c("grp", "trt", "_TYPE_", "_PAGE_", "_TABLE_", "v_N", "v_Mean"))
   expect_identical(m$len$`_type_`, 2L)
   expect_identical(m$formats$trt$text, "trtf4.")
-  expect_identical(d$`_type_`, c(rep("11", 6), rep("10", 3), "01", "01", "00"))
+  expect_identical(d$`_TYPE_`, c(rep("11", 6), rep("10", 3), "01", "01", "00"))
   expect_identical(trimws(d$grp), c("a", "a", "b", "b", "c", "c", "a", "b", "c", "", "", ""))
   expect_identical(d$trt, c(1, 2, 1, 2, 1, 2, NA, NA, NA, 1, 2, NA))
-  expect_identical(d$v_n, c(2, 1, 1, 2, 0, 1, 3, 3, 1, 3, 4, 7))
-  expect_identical(d$v_mean[1:6], c(20, 20, 50, 50, NA, 80))
-  expect_equal(d$v_mean[12], 290 / 7)
+  expect_identical(d$v_N, c(2, 1, 1, 2, 0, 1, 3, 3, 1, 3, 4, 7))
+  expect_identical(d$v_Mean[1:6], c(20, 20, 50, 50, NA, 80))
+  expect_equal(d$v_Mean[12], 290 / 7)
 })
 
 test_that("N without an analysis variable is the column N", {
   r <- to_run("ods output Table=tc;\nproc tabulate data=have; class grp sub; table grp, sub*n; run;")
   expect_identical(to_attrs(r$meta$tc)$names, c("grp", "sub", "_TYPE_", "_PAGE_", "_TABLE_", "N"))
-  expect_identical(r$work$tc$n, c(2, 1, 1, 2, 1, 1))
+  expect_identical(r$work$tc$N, c(2, 1, 1, 2, 1, 1))
 })
 
 test_that("a page dimension numbers _PAGE_ and PCTN is named <var>_PctN_<0 per CLASS variable>_<var>", {
@@ -78,15 +78,15 @@ test_that("a page dimension numbers _PAGE_ and PCTN is named <var>_PctN_<0 per C
   expect_identical(to_attrs(r$meta$td)$names,
                    c("grp", "sub", "_TYPE_", "_PAGE_", "_TABLE_", "v_Sum", "v_PctN_00_v", "w_Mean"))
   expect_identical(d$sub, c("x", "x", "x", "y", "y", "y"))
-  expect_identical(d$`_page_`, c(1, 1, 1, 2, 2, 2))
-  expect_identical(d$v_sum, c(30, 40, NA, 30, 110, 80))
-  expect_identical(d$v_pctn_00_v, c(2, 1, 0, 1, 2, 1) / 7 * 100)
-  expect_identical(d$w_mean, c(2, 4.5, 7.5, 3.5, 6.5, 8.5))
+  expect_identical(d$`_PAGE_`, c(1, 1, 1, 2, 2, 2))
+  expect_identical(d$v_Sum, c(30, 40, NA, 30, 110, 80))
+  expect_identical(d$v_PctN_00_v, c(2, 1, 0, 1, 2, 1) / 7 * 100)
+  expect_identical(d$w_Mean, c(2, 4.5, 7.5, 3.5, 6.5, 8.5))
 })
 
 test_that("the full path Tabulate.Report.Table is accepted", {
   r <- to_run("ods output Tabulate.Report.Table=t;\nproc tabulate data=have; class grp; var v; table grp, v*sum; run;")
-  expect_identical(r$work$t$v_sum, c(60, 150, 80))
+  expect_identical(r$work$t$v_Sum, c(60, 150, 80))
 })
 
 test_that("layouts outside the measured scope fail loud", {

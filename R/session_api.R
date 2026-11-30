@@ -68,7 +68,9 @@ check_session <- function(session) {
 #'   without attributes fail when the variable of the same name had a format,
 #'   informat, label or a length other than the default), `"keep"` (such
 #'   columns keep the attributes of the old variable) or `"columns"` (the
-#'   columns alone decide).
+#'   columns alone decide). Only variable attributes are kept: the data set
+#'   label and the sort information come from the new data frame in every
+#'   mode.
 #' @param scope `"global"` (user-defined global macro variables) or
 #'   `"automatic"` (automatic macro variables such as `SYSCC`).
 #' @return `sas_work()`: named list of tibbles. `sas_meta()`: named list of
@@ -95,20 +97,6 @@ sas_work <- function(session, trim = TRUE) {
   }
   for (nm in names(out)) names(out[[nm]]) <- work_disp_names(names(out[[nm]]), session$meta[[nm]], nm)
   out[sort(names(out) %||% character())]
-}
-
-# The display-case names of a WORK member's columns (its metadata `disp`).
-work_disp_names <- function(vars, m, member) {
-  if (is.null(m)) {
-    rlang::abort(paste0("WORK.", toupper(member), " has no metadata"), class = "sasonr_internal_error")
-  }
-  vapply(vars, function(v) {
-    d <- m$disp[[v]]
-    if (is.null(d) || !identical(tolower(d), tolower(v))) {
-      rlang::abort(paste0("variable ", v, " of WORK.", toupper(member), " has no display name"), class = "sasonr_internal_error")
-    }
-    d
-  }, "", USE.NAMES = FALSE)
 }
 
 #' @rdname sas_session_accessors

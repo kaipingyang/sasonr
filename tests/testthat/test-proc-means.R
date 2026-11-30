@@ -43,9 +43,9 @@ test_that("OUTPUT OUT= with CLASS: _TYPE_ numbering, _FREQ_, missing class value
   res <- sas_run(paste(means_data, "proc means data=d noprint; class g h; var x;
     output out=o mean=m n=cnt; run;"))
   o <- res$work$o
-  expect_equal(names(o), c("g", "h", "_type_", "_freq_", "m", "cnt"))
-  expect_equal(o$`_type_`, c(0, 1, 1, 2, 2, 3, 3, 3))
-  expect_equal(o$`_freq_`, c(3, 2, 1, 2, 1, 1, 1, 1))
+  expect_equal(names(o), c("g", "h", "_TYPE_", "_FREQ_", "m", "cnt"))
+  expect_equal(o$`_TYPE_`, c(0, 1, 1, 2, 2, 3, 3, 3))
+  expect_equal(o$`_FREQ_`, c(3, 2, 1, 2, 1, 1, 1, 1))
   expect_equal(o$m, c(20, 20, 20, 15, 30, 10, 20, 30))
   expect_equal(o$g, c("", "", "", "A", "B", "A", "A", "B"))
   expect_equal(res$meta$o$disp[["_type_"]], "_TYPE_")
@@ -58,15 +58,15 @@ test_that("CLASS / MISSING, NWAY, TYPES and WAYS select the combinations", {
     proc means data=d noprint; class g h; ways 1; var x; output out=w n=n; run;"))
   expect_equal(res$work$o$g, c("", "A", "B"))
   expect_equal(res$work$o$s, c(50, 30, 70))
-  expect_equal(res$work$t$`_type_`, c(2, 2, 3, 3, 3))
-  expect_equal(res$work$w$`_type_`, c(1, 1, 2, 2))
+  expect_equal(res$work$t$`_TYPE_`, c(2, 2, 3, 3, 3))
+  expect_equal(res$work$w$`_TYPE_`, c(1, 1, 2, 2))
 })
 
 test_that("FREQ and WEIGHT: weighted SUM / MEAN / VAR, frequencies count in N", {
   res <- sas_run(paste(means_data, "proc means data=d noprint; var x; freq f;
     output out=a n=n sum=s mean=m; run;
     proc means data=d noprint; var x; weight w; output out=b n=n sum=s mean=m var=v sumwgt=sw stderr=se; run;"))
-  expect_equal(unlist(res$work$a[c("_freq_", "n", "s", "m")]), c(`_freq_` = 8, n = 8, s = 240, m = 30))
+  expect_equal(unlist(res$work$a[c("_FREQ_", "n", "s", "m")]), c(`_FREQ_` = 8, n = 8, s = 240, m = 30))
   b <- res$work$b
   expect_equal(b$s, 10 + 40 + 90 + 160 + 50)
   expect_equal(b$sw, 11)
@@ -90,10 +90,10 @@ test_that("default OUT= is the _STAT_ long form; AUTONAME and empty names", {
   res <- sas_run(paste(means_data, "proc means data=d noprint; var x w; output out=o; run;
     proc means data=d noprint; var x; output out=a mean= max= / autoname; run;
     proc means data=d noprint; var x w; output out=b mean=; run;"))
-  expect_equal(res$work$o$`_stat_`, c("N", "MIN", "MAX", "MEAN", "STD"))
-  expect_equal(names(res$work$o), c("_type_", "_freq_", "_stat_", "x", "w"))
+  expect_equal(res$work$o$`_STAT_`, c("N", "MIN", "MAX", "MEAN", "STD"))
+  expect_equal(names(res$work$o), c("_TYPE_", "_FREQ_", "_STAT_", "x", "w"))
   expect_equal(res$meta$a$disp[["x_mean"]], "x_Mean")
-  expect_equal(names(res$work$b), c("_type_", "_freq_", "x", "w"))
+  expect_equal(names(res$work$b), c("_TYPE_", "_FREQ_", "x", "w"))
 })
 
 test_that("BY groups must be sorted; ID keeps the group maximum", {
@@ -107,7 +107,7 @@ test_that("BY groups must be sorted; ID keeps the group maximum", {
 run;
 proc means data=d noprint; class g; id id; var x; output out=o mean=m; run;")
   expect_equal(res$work$o$id, c(4, 2, 4))
-  expect_equal(names(res$work$o), c("g", "id", "_type_", "_freq_", "m"))
+  expect_equal(names(res$work$o), c("g", "id", "_TYPE_", "_FREQ_", "m"))
 })
 
 test_that("confidence limits, t and p values; MAXDEC in the listing", {

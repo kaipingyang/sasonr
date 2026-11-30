@@ -11,10 +11,10 @@ run;
 test_that("BY + ID + VAR: wide layout, _NAME_ / _LABEL_ and their attributes", {
   res <- sas_run(paste(tr_data, "proc transpose data=long out=wide; by usubjid; id param; var aval; run;"))
   w <- res$work$wide
-  expect_equal(names(w), c("usubjid", "_name_", "_label_", "alt", "ast"))
-  expect_equal(w$alt, c(30, 40))
-  expect_equal(w$ast, c(25, NA))
-  expect_equal(w$`_label_`, c("Analysis Value", "Analysis Value"))
+  expect_equal(names(w), c("usubjid", "_NAME_", "_LABEL_", "ALT", "AST"))
+  expect_equal(w$ALT, c(30, 40))
+  expect_equal(w$AST, c(25, NA))
+  expect_equal(w$`_LABEL_`, c("Analysis Value", "Analysis Value"))
   m <- res$meta$wide
   expect_equal(m$disp[["alt"]], "ALT")
   expect_equal(m$labels[["_name_"]], "NAME OF FORMER VARIABLE")
@@ -24,7 +24,7 @@ test_that("BY + ID + VAR: wide layout, _NAME_ / _LABEL_ and their attributes", {
 test_that("no ID: COLn, PREFIX/SUFFIX, NAME=, IDLABEL", {
   res <- sas_run(paste(tr_data, "proc transpose data=long out=a prefix=v suffix=_x name=src; by usubjid; var aval; run;
     proc transpose data=long(where=(usubjid='S01')) out=b(drop=_name_ _label_); id param; idlabel pname; var aval; run;"))
-  expect_equal(names(res$work$a), c("usubjid", "src", "_label_", "v1_x", "v2_x"))
+  expect_equal(names(res$work$a), c("usubjid", "src", "_LABEL_", "v1_x", "v2_x"))
   expect_equal(res$meta$b$labels[["alt"]], "Alanine")
 })
 
@@ -37,7 +37,7 @@ x-1,1,20
 run;
 proc transpose data=d out=o; id id; var v; run;
 proc transpose data=d out=m delimiter=_; id id g; var v; run;")
-  expect_equal(names(res$work$o), c("_name_", "a_b", "x_1", "_1a"))
+  expect_equal(names(res$work$o), c("_NAME_", "A_B", "x_1", "_1a"))
   expect_equal(res$meta$o$disp[["a_b"]], "A_B")
   expect_equal(res$meta$m$disp[["a_b_1"]], "A_B_1")
   dup <- "data d; input g id v; datalines;
@@ -59,12 +59,12 @@ run;
 proc transpose data=d out=t; by g; var x c; run;
 proc transpose data=d out=cp; by g; var x; copy k; run;")
   t <- res$work$t
-  expect_true(is.character(t$col1))
-  expect_equal(trimws(t$col1), c("1", "p"))
+  expect_true(is.character(t$COL1))
+  expect_equal(trimws(t$COL1), c("1", "p"))
   expect_equal(res$meta$t$len[["col1"]], 12L)
   expect_equal(res$work$cp$k, c(7, 8))
-  expect_equal(res$work$cp$`_name_`, c("x", ""))
-  expect_equal(res$work$cp$col2, c(2, NA))
+  expect_equal(res$work$cp$`_NAME_`, c("x", ""))
+  expect_equal(res$work$cp$COL2, c(2, NA))
 })
 
 test_that("unsupported TRANSPOSE surfaces fail loud", {

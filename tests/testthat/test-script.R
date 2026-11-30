@@ -45,7 +45,7 @@ test_that("the script of a translation names it and runs to the same WORK and lo
   expect_match(txt[1], "Translation of the SAS program", fixed = TRUE)
   expect_true("library(sasonr)" %in% txt)
   env <- run_script(sc)
-  expect_identical(sas_work(env$s), work_disp(ref))
+  expect_identical(sas_work(env$s), ref$work)
   expect_identical(sas_meta(env$s)[names(ref$meta)], ref$meta)
   expect_identical(as.character(sas_log(env$s, echo = FALSE)), as.character(sas_log(ref, echo = FALSE)))
 })
@@ -56,7 +56,7 @@ test_that("the trace of a run runs to the same WORK and log", {
   expect_match(as.character(sc)[1], "Trace of this run", fixed = TRUE)
   expect_true(all(vapply(sc, `[[`, "", "kind") == "traced"))
   env <- run_script(sc)
-  expect_identical(sas_work(env$s), work_disp(ref))
+  expect_identical(sas_work(env$s), ref$work)
   expect_identical(as.character(sas_log(env$s, echo = FALSE)), as.character(sas_log(ref, echo = FALSE)))
 })
 
@@ -104,7 +104,7 @@ test_that("PROC SORT runs as its R call; the call gives back the parsed step", {
   # the trace runs the call and gives the same WORK and log
   r <- sas_run(prog)
   env <- run_script(sas_script(r))
-  expect_identical(sas_work(env$s), work_disp(r))
+  expect_identical(sas_work(env$s), r$work)
   # BY items as strings, a vector injected with !!; SAS options as text fail
   s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3))))
   v <- "descending id"
@@ -128,14 +128,14 @@ data _null_; call symputx('n', 2); run;
   expect_true("deferred" %in% kinds)
   expect_true(any(grepl("sas_deferred(", as.character(sc), fixed = TRUE)))
   env <- run_script(sc)
-  expect_identical(sas_work(env$s), work_disp(ref))
+  expect_identical(sas_work(env$s), ref$work)
 })
 
 test_that("open-code macro statements stay in the script", {
   prog <- "%let k = 3;\n%put k is &k;\ndata a; x = &k; run;"
   ref <- sas_run(prog)
   env <- run_script(sas_script(sas_translate(prog)))
-  expect_identical(sas_work(env$s), work_disp(ref))
+  expect_identical(sas_work(env$s), ref$work)
   expect_identical(as.character(sas_log(env$s, echo = FALSE)), as.character(sas_log(ref, echo = FALSE)))
 })
 
@@ -151,7 +151,7 @@ test_that("the tidy form writes WORK data sets as R variables with the same valu
     env <- sasonr_tidy_log(run_script(sc))
     for (nm in names(ref$work)) {
       got <- dplyr::mutate(tibble::as_tibble(env[[nm]]), dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
-      expect_identical(got, ref$work[[nm]])
+      expect_identical(got, dplyr::rename_with(ref$work[[nm]], tolower))
     }
   }
 })
@@ -238,7 +238,7 @@ test_that("SAS comments become R comment lines above the step or the statement",
   env <- new.env(parent = globalenv())
   env$a <- a
   suppressMessages(eval(parse(text = txt), env))
-  expect_identical(sas_work(env$s), work_disp(sas_run(cm_prog, work = list(a = a))))
+  expect_identical(sas_work(env$s), sas_run(cm_prog, work = list(a = a))$work)
   # the executed objects do not change
   # the code parses to the same objects as without the comment lines
   for (nd in sc) {
@@ -304,7 +304,7 @@ test_that("a variable assigned before it is read starts without its missing valu
   expect_true(all(c("      y = NA_real_,", "      z = NA_real_,") %in% txt))
   expect_false("      w = NA_real_," %in% txt)
   ref <- sas_run("data a; x = 1; y = y + x; if x then z = 2; w = 3; w = w + 1; run;")
-  expect_identical(sas_work(run_script(sas_script(ref))$s), work_disp(ref))
+  expect_identical(sas_work(run_script(sas_script(ref))$s), ref$work)
 })
 
 test_that("the tidy form keeps body comments where a pipeline was merged", {
@@ -346,7 +346,7 @@ proc transpose data=a out=t; var x; run;"
   for (nd in sc) s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
   r <- sas_run(code)
   expect_identical(sas_listing(s), r$listing)
-  expect_identical(sas_work(s)$t, work_disp(r)$t)
+  expect_identical(sas_work(s)$t, r$work$t)
 })
 
 test_that("PROC PRINT and PROC TABULATE become session verbs in the script", {
@@ -415,7 +415,7 @@ test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
   expect_true(any(grepl("sas_proc_print(data = \"b\", noobs = TRUE, label = TRUE, split = \"*\", var = c(id, x, y), sum = y, format = c(y = \"5.1\"),",
                         txt, fixed = TRUE)))
   env <- run_script(sas_script(r))
-  expect_identical(sas_work(env$s), work_disp(r))
+  expect_identical(sas_work(env$s), r$work)
   expect_identical(sas_listing(env$s), r$listing)
   # a source that is not the step of the arguments fails
   s <- sas_session(work = list(a = data.frame(id = c(2, 1))))
@@ -439,7 +439,7 @@ test_that("PROC MEANS and SUMMARY run as their R calls; options as arguments, st
                         txt, fixed = TRUE)))
   expect_true(any(grepl("sas_proc_summary(data = sas_dataset(\"trial\", where = sas_expr(\"week > 0\")), print = TRUE, var = aval,", txt, fixed = TRUE)))
   env <- run_script(sas_script(r))
-  expect_identical(sas_work(env$s), work_disp(r))
+  expect_identical(sas_work(env$s), r$work)
   expect_identical(sas_listing(env$s), r$listing)
   call <- proc_call_of_ir(sas_parse(prog)$steps[[3]])
   expect_identical(proc_ir_core(proc_ir_of_call(call, 1L)), proc_ir_core(sas_parse(prog)$steps[[3]]))
@@ -459,7 +459,7 @@ test_that("sas_stats_output() builds the OUTPUT statement; the trace writes it s
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
   expect_match(txt, "output = sas_stats_output(out = sas_dataset(\"m\", drop = `_type_`), mean = c(mx, my), std = c(sx = x), n = TRUE, autoname = TRUE)", fixed = TRUE)
   env <- run_script(sas_script(r))
-  expect_identical(sas_work(env$s), work_disp(r))
+  expect_identical(sas_work(env$s), r$work)
   # a statement value held in a variable is injected
   s <- sas_session(work = list(t = r$work$t))
   o <- sas_stats_output(out = "st", mean = c(m_x, m_y))
@@ -482,7 +482,7 @@ test_that("sas_expr(), sas_vars() and sas_dataset() mark SAS syntax; the trace u
   expect_match(txt, "data = sas_dataset(\"t\", where = sas_expr(\"yy ne .\"), keep = c(arm, x1, x2, y), rename = c(yy = y))", fixed = TRUE)
   expect_match(txt, "var = sas_vars(\"x1-x2 y\"), where = sas_expr(\"x1 > 1 and arm = 'A'\")", fixed = TRUE)
   env <- run_script(sas_script(r))
-  expect_identical(sas_work(env$s), work_disp(r))
+  expect_identical(sas_work(env$s), r$work)
   expect_identical(sas_listing(env$s), r$listing)
 })
 
@@ -494,7 +494,7 @@ test_that("PROC TRANSPOSE runs as its R call; sas_transpose_df() takes the verb'
   expect_match(txt, "sas_proc_transpose(data = \"l\", out = \"w\", prefix = \"v_\", name = \"src\", by = c(subj, visit), id = param, var = aval",
                fixed = TRUE)
   env <- run_script(sas_script(r))
-  expect_identical(sas_work(env$s), work_disp(r))
+  expect_identical(sas_work(env$s), r$work)
   df <- data.frame(subj = c("S01", "S01", "S02"), param = c("ALT", "AST", "ALT"), aval = c(25, 22, 31))
   t1 <- sas_transpose_df(df, var = aval, by = subj, id = param)
   expect_identical(names(t1), c("subj", "_name_", "alt", "ast"))
@@ -530,7 +530,8 @@ test_that("PROC CONTENTS runs as its R call; sas_contents_df() describes a data 
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
   expect_match(txt, "sas_proc_contents(data = \"adsl\", varnum = TRUE, out = \"meta\", noprint = TRUE", fixed = TRUE)
   env <- run_script(sas_script(r))
-  expect_identical(sas_work(env$s)$meta$NAME, r$work$meta$name)
+  expect_identical(sas_work(env$s)$meta$NAME, r$work$meta$NAME)
+  expect_length(r$work$meta$NAME, 2L)
   adsl <- data.frame(usubjid = c("S01", "S02"), age = c(34, 41))
   x <- sas_contents_df(adsl)
   expect_identical(x$memname, c("ADSL", "ADSL"))
@@ -617,7 +618,7 @@ expect_error_replay <- function(prog, verbs, on_error = "sas") {
   sc <- sas_script(r)
   expect_identical(vapply(sc, `[[`, "", "verb"), verbs)
   env <- withr::with_options(list(sasonr.on_error = on_error), suppressWarnings(run_script(sc)))
-  expect_identical(sas_work(env$s), work_disp(r))
+  expect_identical(sas_work(env$s), r$work)
   expect_identical(as.character(sas_log(env$s, echo = FALSE)), as.character(sas_log(r, echo = FALSE)))
   expect_identical(as.character(sas_log(env$s)), as.character(sas_log(r)))
   expect_identical(as.character(sas_listing(env$s)), as.character(r$listing))
