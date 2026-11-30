@@ -397,7 +397,8 @@ script_node <- function(nd, mode) {
     # rlang fails to capture the call stack of a condition raised in the step
     fn <- rlang::call2("function", as.pairlist(alist(work = )), rlang::call2("{", !!!as.list(cg_exec(tr$exprs))), NULL)
     lang <- rlang::call2("sas_data_step", quote(s), outs, fn, .sas_src = rlang::call2("sas_src", lines, stext), level = level)
-    text <- paste0("s |> sas_data_step(", r_chr(outs), ", \\(work) {\n",
+    text <- paste0(if (isTRUE(nd$check)) "# syntax-check mode: the step is checked, not run\n",
+                   "s |> sas_data_step(", r_chr(outs), ", \\(work) {\n",
                    paste0("  ", strsplit(code, "\n", fixed = TRUE)[[1]], collapse = "\n"), "\n}, .sas_src = ", script_src_text(lines, stext),
                    if (!is.null(level)) ", level = \"L3\"", ")")
     why <- if (isTRUE(nd$check)) "the step runs in syntax-check mode" else script_why_data(tr, level)
@@ -823,18 +824,21 @@ script_submit <- function(session, text, line = 1L, macro = FALSE, override = NU
       engine_exec(eng, chunks[[k]]$text, chunks[[k]]$line)
     }
   }
+  # (also when the checks below fail: WORK and the mode have changed)
+  session$check_mode <- list(on = isTRUE(eng$syntax_check), pending = isTRUE(eng$sc_pending), pending_what = eng$sc_pending_what)
   if (!is.null(expect_error)) {
-    got <- eng$step_error_outputs
-    if (is.null(got)) {
+    # the steps of this text that stopped (err_step_stopped())
+    evs <- eng$step_errors
+    if (!length(evs)) {
       rlang::abort("The step of `.sas_src` did not stop with an ERROR.", class = "sasonr_error")
     }
+    got <- unique(unlist(lapply(evs, `[[`, "outputs")))
     if (!setequal(got, expect_error)) {
       rlang::abort(c("`outputs` are not the data sets the stopped step leaves in WORK.",
                      i = paste0("The step leaves: ", if (length(got)) paste(toupper(got), collapse = ", ") else "none", ".")),
                    class = "sasonr_error")
     }
   }
-  session$check_mode <- list(on = isTRUE(eng$syntax_check), pending = isTRUE(eng$sc_pending), pending_what = eng$sc_pending_what)
   log_approx_close(eng)
   invisible(session)
 }
@@ -881,14 +885,19 @@ script_sql_chunks <- function(text, line) {
 #' * `sas_step_error()`: a step (or global statement) that stops with an
 #'   ERROR, as its source: its text does not parse or does not compile, so
 #'   it has no R call. It writes the ERROR messages, starts syntax-check mode
-#'   where the step does, and leaves the data sets of `outputs` in WORK with
-#'   0 observations (their variables as the step compiled them). The call
-#'   fails when the source does not stop with an ERROR, or leaves other data
-#'   sets.
+#'   where the step does, and leaves the data sets of `outputs` in WORK: a new
+#'   one with 0 observations (its variables as the step compiled them), one
+#'   that already exists as it was. It runs with the batch error handling
+#'   whatever `options(sasonr.on_error)` says. The call fails when the source
+#'   does not stop with an ERROR, or leaves other data sets; a PROC SQL step
+#'   is not taken (an ERROR in one of its statements does not stop it; use
+#'   `sas_proc_sql()`).
 #'
 #' A script is one program: syntax-check mode, once started, carries over
 #' from one verb to the next in the session, so the steps after an ERROR are
-#' checked but not run, as in [sas_run()].
+#' checked but not run, as in [sas_run()]. A printed script marks such a
+#' DATA step with a comment. A [sas_run()] on the session is a program of its
+#' own: it starts outside syntax-check mode, and so do the verbs after it.
 #'
 #' @param session A session from [sas_session()].
 #' @param data The output data sets of the DATA step (for the reader; the SAS
@@ -914,6 +923,11 @@ script_sql_chunks <- function(text, line) {
 #' s |> sas_proc_sort(data = "a", out = "b", by = desc(x))
 #' s |> sas_proc_means(data = "b", noprint = TRUE, var = x, output = sas_stats_output(out = "m", mean = xm))
 #' sas_work(s)$m
+#' # a step that stops with an ERROR: B2 is left with 0 observations, and the
+#' # step after it is checked but not run
+#' s |> sas_step_error(outputs = "b2", .sas_src = sas_src(1L, "data b2; set a; y = ; run;"))
+#' s |> sas_proc_sort(data = "a", out = "c", by = x)
+#' nrow(sas_work(s)$c)
 #' @name sas_step_verbs
 NULL
 
@@ -1176,7 +1190,16 @@ sas_deferred <- function(session, .sas_src) {
 #' @export
 sas_step_error <- function(session, outputs = character(), .sas_src) {
   .sas_src <- script_src_checked(.sas_src)
-  if (!is.character(outputs)) rlang::abort("`outputs` must be a character vector.", class = "sasonr_error")
+  if (!rlang::is_character(outputs) || anyNA(outputs) || anyDuplicated(tolower(outputs))) {
+    rlang::abort("`outputs` must be a character vector of distinct data set names.", class = "sasonr_error")
+  }
+  # a PROC SQL step goes on after an ERROR in one statement (NOEXEC): it is
+  # not a step that stops, and its statements run one at a time
+  tok <- tryCatch(sas_lex(.sas_src$text), error = function(e) NULL)
+  if (!is.null(tok) && nrow(tok) >= 2L && identical(tolower(tok$value[1:2]), c("proc", "sql"))) {
+    rlang::abort(c("`sas_step_error()` does not take a PROC SQL step.", i = "Use `sas_proc_sql()`."),
+                 class = "sasonr_error")
+  }
   script_submit(session, .sas_src$text, .sas_src$lines[1], expect_error = tolower(outputs))
 }
 

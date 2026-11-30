@@ -607,41 +607,95 @@ test_that("PROC FORMAT runs as its R call (VALUE, INVALUE and PICTURE as text)",
   expect_error(s |> sas_proc_format(select = "yn"), class = "sasonr_error")
 })
 
-# The log of a run without echo, trailing blanks and blank lines dropped.
-log_body <- function(x) {
-  v <- sub("[[:space:]]+$", "", as.character(sas_log(x, echo = FALSE)))
-  v[nzchar(v)]
+# Run `prog`, check the verbs of its script, re-run the script (under
+# `on_error`) and compare WORK, the log (with and without the source echo, as
+# it is), the listing; the program ends with a %PUT of SYSERR, SYSCC and
+# SYSLAST, so the log holds them.
+expect_error_replay <- function(prog, verbs, on_error = "sas") {
+  prog <- paste0(prog, "%put &syserr &syscc &syslast;\n")
+  r <- suppressWarnings(sas_run(prog))
+  sc <- sas_script(r)
+  expect_identical(vapply(sc, `[[`, "", "verb"), verbs)
+  env <- withr::with_options(list(sasonr.on_error = on_error), suppressWarnings(run_script(sc)))
+  expect_identical(sas_work(env$s), r$work)
+  expect_identical(as.character(sas_log(env$s, echo = FALSE)), as.character(sas_log(r, echo = FALSE)))
+  expect_identical(as.character(sas_log(env$s)), as.character(sas_log(r)))
+  expect_identical(as.character(sas_listing(env$s)), as.character(r$listing))
+  invisible(list(r = r, sc = sc, env = env))
 }
 
 test_that("a step that stops with an ERROR is sas_step_error() and the script re-runs to the same WORK and log", {
   withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = TRUE)
   prog <- "data a; x = 1; run;\ndata b; set a; y = ; run;\nproc sort data=a out=c; by x y z; run;\ndata d; set a; z = x + 1; run;\n"
-  r <- sas_run(prog)
-  sc <- sas_script(r)
-  expect_equal(vapply(sc, `[[`, "", "verb"), c("data", "step_error", "step_error", "data"))
+  x <- expect_error_replay(prog, c("data", "step_error", "step_error", "data", "deferred"))
+  sc <- x$sc
   expect_equal(sc[[2]]$outputs, "b")
   expect_match(sc[[2]]$text, "sas_step_error(outputs = \"b\"", fixed = TRUE)
-  env <- run_script(sc)
-  expect_identical(sas_work(env$s), r$work)
-  expect_identical(log_body(env$s), log_body(r))
-  # syntax-check mode carried over: D has 0 observations
-  expect_equal(nrow(sas_work(env$s)$d), 0L)
-  expect_true(any(grepl("syntax check mode", log_body(env$s))))
+  # syntax-check mode carried over: D has 0 observations, and the printed
+  # script says that its step is only checked
+  expect_equal(nrow(sas_work(x$env$s)$d), 0L)
+  expect_true(any(grepl("syntax check mode", as.character(sas_log(x$env$s)))))
+  expect_match(sc[[4]]$text, "^# syntax-check mode: the step is checked, not run\ns [|]> sas_data_step")
+  expect_false(grepl("syntax-check mode", sc[[1]]$text, fixed = TRUE))
+  expect_match(sas_log(x$r, echo = FALSE), "^[0-9]+ [0-9]+ WORK[.]D$", all = FALSE)
 })
 
-test_that("an ERROR in a global statement and a PROC that stops replay from the script", {
+test_that("ERRORs in global statements, PROCs, PROC SQL and the first step replay from the script", {
   withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = TRUE)
-  for (prog in c("options ls=abc;\ndata a; x = 1; run;\n",
-                 "data a; x = 1; run;\nproc print data=a; var y; run;\nproc print data=a; run;\n",
-                 "data a; x = 1; run;\ndata b; set a; if x then do; y = 2; run;\ndata c; set a; run;\n",
-                 "data a; x = 1; run;\nproc sql;\ncreate table d as select nosuch from a;\nquit;\ndata c; set a; run;\n",
-                 "data a; x = 1; run;\n%nosuch;\ndata b; y = 2; run;\n")) {
-    r <- suppressWarnings(sas_run(prog))
-    env <- suppressWarnings(run_script(sas_script(r)))
-    expect_identical(sas_work(env$s), r$work)
-    expect_identical(log_body(env$s), log_body(r))
-    expect_identical(as.character(sas_listing(env$s)), as.character(r$listing))
-  }
+  a <- "data a; x = 1; run;\n"
+  # a global statement that does not parse
+  expect_error_replay("options ls=abc;\ndata a; x = 1; run;\n", c("step_error", "data", "deferred"))
+  expect_error_replay(paste0(a, "proc print data=a; var y; run;\nproc print data=a; run;\n"),
+                      c("data", "step_error", "sas_proc_print", "deferred"))
+  expect_error_replay(paste0(a, "data b; set a; if x then do; y = 2; run;\ndata c; set a; run;\n"),
+                      c("data", "step_error", "data", "deferred"))
+  # an ERROR in the first step
+  expect_error_replay("data b; x = 1; y = ; run;\ndata a; x = 1; run;\n", c("step_error", "data", "deferred"))
+  # two ERROR steps in a row: the second is checked in syntax-check mode
+  x <- expect_error_replay(paste0(a, "data b; set a; y = ; run;\ndata c; set a; z = ; run;\ndata d; set a; run;\n"),
+                           c("data", "step_error", "step_error", "data", "deferred"))
+  expect_equal(x$sc[[3]]$outputs, "c")
+  # an ERROR, then DATA _NULL_ (checked, its PUT does not run)
+  x <- expect_error_replay(paste0(a, "data b; set a; y = ; run;\ndata _null_; set a; put x=; run;\n"),
+                           c("data", "step_error", "data", "deferred"))
+  expect_match(x$sc[[3]]$text, "^# syntax-check mode", all = FALSE)
+  # PROC SQL: a statement that stops; and one after a statement that ran
+  expect_error_replay(paste0(a, "proc sql;\ncreate table d as select nosuch from a;\nquit;\ndata c; set a; run;\n"),
+                      c("data", "sas_proc_sql", "data", "deferred"))
+  x <- expect_error_replay(paste0(a, "proc sql;\ncreate table d as select x from a;\ncreate table e as select nosuch from a;\nquit;\ndata c; set a; run;\n"),
+                           c("data", "sas_proc_sql", "data", "deferred"))
+  expect_equal(nrow(sas_work(x$env$s)$d), 1L)
+  expect_null(sas_work(x$env$s)$e)
+  # an unresolved macro call is no ERROR: the program runs on
+  expect_error_replay(paste0(a, "%nosuch;\ndata b; y = 2; run;\n"), c("data", "deferred", "data", "deferred"))
+})
+
+test_that("a script with ERROR steps replays the same under options(sasonr.on_error = \"abort\")", {
+  withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = TRUE)
+  a <- "data a; x = 1; run;\n"
+  expect_error_replay(paste0(a, "data b; set a; y = ; run;\nproc sort data=a out=c; by x y z; run;\ndata d; set a; run;\n"),
+                      c("data", "step_error", "step_error", "data", "deferred"), on_error = "abort")
+  expect_error_replay(paste0(a, "data b; set a; y = ; run;\ndata _null_; set a; put x=; run;\n"),
+                      c("data", "step_error", "data", "deferred"), on_error = "abort")
+})
+
+test_that("sas_run() on a session is a program of its own: syntax-check mode neither enters nor leaves it", {
+  withr::local_options(sasonr.on_error = "sas")
+  src <- sas_src(1L, "data b; set a; y = ; run;")
+  # a script in syntax-check mode, then a run: the run and the verbs after it run
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  s |> sas_step_error(outputs = "b", .sas_src = src)
+  s |> sas_proc_sort(data = "a", out = "c", by = x)
+  expect_equal(nrow(sas_work(s)$c), 0L)
+  sas_run("data d; set a; run;", session = s)
+  expect_equal(nrow(sas_work(s)$d), 1L)
+  s |> sas_proc_sort(data = "a", out = "e", by = x)
+  expect_equal(nrow(sas_work(s)$e), 1L)
+  # a run that ends in syntax-check mode: the verbs after it run
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  sas_run(src$text, session = s)
+  s |> sas_proc_sort(data = "a", out = "e", by = x)
+  expect_equal(nrow(sas_work(s)$e), 1L)
 })
 
 test_that("sas_step_error() fails when the source does not stop as `outputs` says", {
@@ -652,6 +706,34 @@ test_that("sas_step_error() fails when the source does not stop as `outputs` say
   expect_error(sas_step_error(s, outputs = "c", .sas_src = sas_src(1L, "data b; set a; y = ; run;")),
                "`outputs` are not", class = "sasonr_error")
   expect_error(sas_step_error(s, outputs = 1, .sas_src = sas_src(1L, "data b; run;")), class = "sasonr_error")
+  expect_error(sas_step_error(s, outputs = NA_character_, .sas_src = sas_src(1L, "data b; run;")),
+               "distinct data set names", class = "sasonr_error")
+  expect_error(sas_step_error(s, outputs = c("b", "B"), .sas_src = sas_src(1L, "data b; run;")),
+               "distinct data set names", class = "sasonr_error")
+  # a data set that already exists is kept as it was
+  s <- sas_session(work = list(a = data.frame(x = 1), b = data.frame(z = 5)))
+  s |> sas_step_error(outputs = "b", .sas_src = sas_src(1L, "data b; set a; y = ; run;"))
+  expect_equal(sas_work(s)$b$z, 5)
+  # a PROC SQL step is not a step that stops
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  expect_error(sas_step_error(s, .sas_src = sas_src(1L, "proc sql; create table d as select nosuch from a; quit;")),
+               "PROC SQL", class = "sasonr_error")
+})
+
+test_that("sas_step_error() under options(sasonr.on_error = \"abort\") still runs with the batch error handling", {
+  withr::local_options(sasonr.on_error = "abort")
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  s |> sas_step_error(outputs = "b", .sas_src = sas_src(1L, "data b; set a; y = ; run;"))
+  expect_equal(nrow(sas_work(s)$b), 0L)
+})
+
+test_that("a step that CALL EXECUTE generates does not count as the step of sas_step_error()", {
+  withr::local_options(sasonr.on_error = "sas")
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  src <- sas_src(1L, "data _null_; call execute('proc print data=work.nosuch; run;'); run;")
+  r <- sas_run(src$text, work = list(a = data.frame(x = 1)))
+  expect_match(sas_log(r, echo = FALSE), "^ERROR", all = FALSE)
+  expect_error(sas_step_error(s, .sas_src = src), "did not stop with an ERROR", class = "sasonr_error")
 })
 
 test_that("an ERROR step the script cannot represent fails loud in sas_script()", {

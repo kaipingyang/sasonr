@@ -22,6 +22,13 @@ the development version provides.
   `sas_data_step()` requires it. `sas_proc()`, `sas_global()` and
   `sas_deferred()` take only `.sas_src`; `sas_options()`, `sas_title()` and
   `sas_proc_sql()` take it in place of `line`.
+* `sas_step_error()`: in a script, a step that stops with an ERROR (its
+  text does not parse or does not compile) runs again from its source. It
+  checks that the step stops and which data sets it leaves in WORK. The steps
+  after it are checked in syntax-check mode, which carries over from verb to
+  verb (the printed script marks such a DATA step); a `sas_run()` on the
+  session starts outside it. `sas_proc_sql()` runs its statements one at a
+  time. A stopped step in macro-generated text fails loud in `sas_script()`.
 * The text form of the first verbs (`sas_proc_sort(s, "data=a out=b", by =
   "x", line = 8L)`), a WHERE condition and data set options in a plain
   string are errors: a plain string is a name or a value.

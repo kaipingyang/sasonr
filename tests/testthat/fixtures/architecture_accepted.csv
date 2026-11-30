@@ -14,9 +14,9 @@ run.R,engine_exec,script.R,script_defer,engine,api
 run.R,engine_exec,script.R,script_has_call_execute,engine,api
 run.R,engine_exec,script.R,script_open_code,engine,api
 run.R,engine_exec,script.R,script_exec_after_sql,engine,api
+run.R,engine_exec,script.R,script_record_error,engine,api
 run.R,engine_exec_steps,check.R,engine_check_step_seen,engine,api
 run.R,engine_exec_steps,script.R,script_record,engine,api
-errors.R,engine_step_error,script.R,script_record_error,engine,api
 run.R,engine_program,script.R,script_open_code,engine,api
 run.R,engine_result,script.R,script_raw,engine,api
 run.R,sas_run,session_api.R,check_session,engine,api

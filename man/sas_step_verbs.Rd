@@ -92,19 +92,29 @@ processor (code that depends on values known only at run time).
 \item \code{sas_step_error()}: a step (or global statement) that stops with an
 ERROR, as its source: its text does not parse or does not compile, so
 it has no R call. It writes the ERROR messages, starts syntax-check mode
-where the step does, and leaves the data sets of \code{outputs} in WORK with
-0 observations (their variables as the step compiled them). The call
-fails when the source does not stop with an ERROR, or leaves other data
-sets.
+where the step does, and leaves the data sets of \code{outputs} in WORK: a new
+one with 0 observations (its variables as the step compiled them), one
+that already exists as it was. It runs with the batch error handling
+whatever \code{options(sasonr.on_error)} says. The call fails when the source
+does not stop with an ERROR, or leaves other data sets; a PROC SQL step
+is not taken (an ERROR in one of its statements does not stop it; use
+\code{sas_proc_sql()}).
 }
 
 A script is one program: syntax-check mode, once started, carries over
 from one verb to the next in the session, so the steps after an ERROR are
-checked but not run, as in \code{\link[=sas_run]{sas_run()}}.
+checked but not run, as in \code{\link[=sas_run]{sas_run()}}. A printed script marks such a
+DATA step with a comment. A \code{\link[=sas_run]{sas_run()}} on the session is a program of its
+own: it starts outside syntax-check mode, and so do the verbs after it.
 }
 \examples{
 s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
 s |> sas_proc_sort(data = "a", out = "b", by = desc(x))
 s |> sas_proc_means(data = "b", noprint = TRUE, var = x, output = sas_stats_output(out = "m", mean = xm))
 sas_work(s)$m
+# a step that stops with an ERROR: B2 is left with 0 observations, and the
+# step after it is checked but not run
+s |> sas_step_error(outputs = "b2", .sas_src = sas_src(1L, "data b2; set a; y = ; run;"))
+s |> sas_proc_sort(data = "a", out = "c", by = x)
+nrow(sas_work(s)$c)
 }

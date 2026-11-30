@@ -92,7 +92,8 @@ SasSession <- R6::R6Class("SasSession",
     # busy: TRUE while a submission runs (a nested submission to the same session is refused).
     busy = FALSE,
     # check_mode: syntax-check mode as the step verbs of a script carry it from one
-    #   verb to the next (script_submit()): NULL, or list(on, pending, pending_what).
+    #   verb to the next (script_submit()): NULL, or list(on, pending, pending_what);
+    #   sas_run() sets it back to NULL (a run is a program of its own).
     check_mode = NULL,
 
     # A new session with an empty WORK library and SAS default options.

@@ -427,12 +427,24 @@ engine_global_error <- function(eng, e) {
   invisible()
 }
 
+# A step (or global statement) of the submission that stopped with an ERROR,
+# as an event: its text, the data sets it leaves in WORK, whether it is a PROC
+# SQL statement and whether the script already has its node.  engine_exec()
+# puts the steps without a node in the script (script_record_error()) and
+# sas_step_error() checks the events (script_submit()).  A step that CALL
+# EXECUTE generated is not a step of the script: no event.
+err_step_stopped <- function(eng, text, outputs, sql = FALSE) {
+  if (isTRUE(eng$session$rt$ce_running)) return(invisible())
+  eng$step_errors <- c(eng$step_errors, list(list(text = text, outputs = outputs, sql = sql,
+                                                  recorded = isTRUE(eng$cur_recorded))))
+  invisible()
+}
+
 # Handle an ERROR of the program raised while compiling or running the step in `text`.
 engine_step_error <- function(eng, e, text, sql = FALSE) {
   if (inherits(e, "sasonr_global_error")) {
     engine_global_error(eng, e)
-    eng$step_error_outputs <- character()
-    script_record_error(eng, text, character())
+    err_step_stopped(eng, text, character())
     return(invisible())
   }
   if (identical(eng$phase, "execute_data")) {
@@ -466,7 +478,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
   }
   if (in_sql) {
     # a PROC SQL statement is in the script unless its text does not parse
-    script_record_error(eng, text, character(), sql = TRUE)
+    err_step_stopped(eng, text, character(), sql = TRUE)
     if (!isTRUE(eng$sql_noexec)) {
       log_emit(eng, id = "sql.noexec")
     }
@@ -496,8 +508,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
     eng$syntax_check <- TRUE
   }
   # the script runs the step again from its source (sas_step_error())
-  eng$step_error_outputs <- names(rec$outputs) %||% character()
-  script_record_error(eng, text, eng$step_error_outputs)
+  err_step_stopped(eng, text, names(rec$outputs) %||% character())
   kept <- FALSE
   for (nm in names(rec$outputs)) {
     old <- get0(nm, envir = eng$session$work, inherits = FALSE)

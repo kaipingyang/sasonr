@@ -93,9 +93,15 @@ engine_exec <- function(eng, text, line) {
   eng$chunk_line <- line
   # the last program line of the chunk (the source echo after an ERROR)
   eng$chunk_end <- log_chunk_last(text, line)
+  n_err <- length(eng$step_errors)
   tryCatch(engine_exec_steps(eng, text, line),
            sasonr_syntax_error = function(e) engine_step_error(eng, e, text),
            sasonr_runtime_error = function(e) engine_step_error(eng, e, text))
+  # a step that stopped before the script had a node for it: its node runs it
+  # again from its source (err_step_stopped())
+  for (ev in eng$step_errors[seq_along(eng$step_errors) > n_err]) {
+    if (!ev$recorded) script_record_error(eng, ev$text, ev$outputs, sql = ev$sql)
+  }
   if (!isTRUE(eng$in_sql_step)) log_open_code(eng)
   invisible()
 }
@@ -1085,6 +1091,9 @@ sas_run <- function(code, work = list(), level = c("auto", "L3"),
   # a nested submission to the same session fails here, before anything changes
   session_enter(session)
   on.exit(session_leave(session), add = TRUE)
+  # a run is a program of its own: it starts outside syntax-check mode (its
+  # engine does), and the step verbs after it start there too
+  session$check_mode <- NULL
   session_add_work(session, work)
   eng <- new_engine(session, level, execute = TRUE)
   eng$on_error <- on_error
