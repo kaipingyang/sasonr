@@ -573,13 +573,21 @@ err_wrap_items <- function(text, ls) {
 }
 
 # A data set with 0 observations and the variables (types, lengths, formats)
-# of the output metadata `m` (eng$session$meta form).
+# of the output metadata `m` (eng$session$meta form), which must give the
+# type, length and display name of every variable.
 engine_empty_dataset <- function(eng, nm, m) {
   vars <- m$vars %||% character()
+  for (v in vars) {
+    if (!(identical(m$type[[v]], "char") || identical(m$type[[v]], "num")) || is.null(m$len[[v]]) || is.na(m$len[[v]]) ||
+        is.null(m$disp[[v]])) {
+      rlang::abort(paste0("engine_empty_dataset(): variable ", v, " of WORK.", toupper(nm), " has no type, length or display name"),
+                   class = "sasonr_internal_error")
+    }
+  }
   cols <- lapply(vars, function(v) if (identical(m$type[[v]], "char")) character() else numeric())
   d <- tibble::as_tibble(stats::setNames(cols, vars), .rows = 0L)
   assign(nm, d, envir = eng$session$work)
-  eng$session$meta[[nm]] <- utils::modifyList(meta_from_df(d), m)
+  eng$session$meta[[nm]] <- utils::modifyList(list(vars = vars, type = list(), len = list(), formats = list(), disp = list()), m)
   invisible()
 }
 

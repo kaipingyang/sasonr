@@ -143,3 +143,21 @@ test_that("sas_work() gives the column names in display case", {
   expect_identical(names(sas_work(s)$b), c("USUBJID", "Age", "AgeGrp"))
   expect_identical(names(get("b", envir = s$work)), c("usubjid", "age", "agegrp"))
 })
+
+test_that("metadata fallbacks are internal errors (export, DICTIONARY, empty data sets)", {
+  res <- sas_run("data a; x = 1; c = 'y'; run;")
+  bad <- res
+  bad$meta$a <- NULL
+  expect_error(sas_export_work(bad, tempfile()), class = "sasonr_internal_error")
+  bad <- res
+  bad$meta$a$len$x <- NULL
+  expect_error(sas_export_work(bad, tempfile(), values = FALSE), class = "sasonr_internal_error")
+  s <- sas_session(work = list(a = data.frame(x = 1)))
+  on.exit(sas_session_close(s))
+  s$meta$a$len$x <- NULL
+  expect_error(sas_run("proc sql; create table d as select * from dictionary.columns where libname = 'WORK'; quit;", session = s, on_error = "abort"),
+               class = "sasonr_internal_error")
+  eng <- list(session = s)
+  expect_error(engine_empty_dataset(eng, "e", list(vars = "x", type = list(x = "num"), len = list(), disp = list(x = "x"))),
+               class = "sasonr_internal_error")
+})

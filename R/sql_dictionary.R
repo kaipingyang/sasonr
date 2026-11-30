@@ -70,7 +70,9 @@ sql_dict_members <- function(eng) {
   out <- list()
   for (nm in ls(s$work)) {
     d <- get(nm, envir = s$work)
-    out[[nm]] <- list(name = nm, type = "DATA", meta = s$meta[[nm]] %||% meta_from_df(d), nobs = nrow(d))
+    m <- s$meta[[nm]]
+    if (is.null(m)) rlang::abort(paste0("DICTIONARY: WORK.", toupper(nm), " has no metadata"), class = "sasonr_internal_error")
+    out[[nm]] <- list(name = nm, type = "DATA", meta = m, nobs = nrow(d))
   }
   for (nm in names(s$views)) {
     res <- sql_query(s$views[[nm]], eng)
@@ -89,8 +91,13 @@ sql_dict_data <- function(eng, kind, line) {
   for (m in mem) {
     me <- m$meta
     vars <- me$vars
-    type <- vapply(vars, function(v) me$type[[v]] %||% "num", "")
-    len <- vapply(vars, function(v) as.numeric(me$len[[v]] %||% 8L), 1)
+    miss <- vars[vapply(vars, function(v) is.null(me$type[[v]]) || is.null(me$len[[v]]) || is.na(me$len[[v]]), logical(1))]
+    if (length(miss)) {
+      rlang::abort(paste0("DICTIONARY: variable ", miss[1], " of WORK.", toupper(m$name), " has no type or length"),
+                   class = "sasonr_internal_error")
+    }
+    type <- vapply(vars, function(v) me$type[[v]], "")
+    len <- vapply(vars, function(v) as.numeric(me$len[[v]]), 1)
     if (kind == "columns") {
       num <- type == "num"
       npos <- numeric(length(vars))
