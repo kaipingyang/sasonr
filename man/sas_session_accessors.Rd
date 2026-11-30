@@ -12,7 +12,7 @@
 \usage{
 sas_work(session, trim = TRUE)
 
-sas_session_add(session, work)
+sas_session_add(session, work, attrs = c("error", "keep", "columns"))
 
 sas_meta(session)
 
@@ -30,6 +30,14 @@ sas_session_close(session)
 
 \item{work}{Named list of data frames to add to (or replace in) \code{WORK}.}
 
+\item{attrs}{When a data frame replaces a data set: \code{"error"} (columns
+without attributes fail when the variable of the same name had a format,
+informat, label or a length other than the default), \code{"keep"} (such
+columns keep the attributes of the old variable) or \code{"columns"} (the
+columns alone decide). Only variable attributes are kept: the data set
+label and the sort information come from the new data frame in every
+mode.}
+
 \item{scope}{\code{"global"} (user-defined global macro variables) or
 \code{"automatic"} (automatic macro variables such as \code{SYSCC}).}
 }
@@ -41,10 +49,22 @@ the session, invisibly.
 }
 \description{
 Functional accessors of a \code{\link[=sas_session]{sas_session()}}: the WORK data sets (trailing
-blanks of character values removed, as in \code{\link[=sas_run]{sas_run()}} results), their
+blanks of character values removed, as in \code{\link[=sas_run]{sas_run()}} results; column names
+in the case the program or the input data frame wrote them, such as \code{Age}
+or \code{USUBJID}), their
 metadata, the macro variables and the cumulative listing of all
 submissions (\code{\link[=sas_log]{sas_log()}} gives the cumulative log). \code{sas_session_close()}
 closes the PROC SQL connection.
+}
+\details{
+Data frames added with \code{sas_session_add()} (or \code{sas_session(work = )})
+bring their column attributes: a \code{label}, and a format or informat as
+haven writes them (\code{haven::read_sas()} gives both); a column without them
+gets no label or format, its longest value as character length, and length
+8 for numbers. A column whose attributes R copied from another column that
+is still in the data frame (\code{mutate(y = x * 2)}) loses them; a column that
+is the only one carrying the attributes of a column that is gone is taken
+as a rename (with a message); two or more such columns are an error.
 }
 \examples{
 s <- sas_session()

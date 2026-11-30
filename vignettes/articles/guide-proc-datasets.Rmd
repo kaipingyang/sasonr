@@ -59,7 +59,7 @@ cat(tail(as.character(sas_script(res)), 3), sep = "\n")
 s <- sas_session()
 invisible(sas_run(prog, session = s))
 s |> sas_proc_contents(data = "adsl", out = "meta", noprint = TRUE)
-sas_work(s)$meta[, c("name", "type", "length", "label", "format")]
+sas_work(s)$meta[, c("NAME", "TYPE", "LENGTH", "LABEL", "FORMAT")]
 ```
 
 ### On a data frame

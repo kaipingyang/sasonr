@@ -151,7 +151,7 @@ test_that("the tidy form writes WORK data sets as R variables with the same valu
     env <- sasonr_tidy_log(run_script(sc))
     for (nm in names(ref$work)) {
       got <- dplyr::mutate(tibble::as_tibble(env[[nm]]), dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
-      expect_identical(got, ref$work[[nm]])
+      expect_identical(got, dplyr::rename_with(ref$work[[nm]], tolower))
     }
   }
 })
@@ -530,7 +530,8 @@ test_that("PROC CONTENTS runs as its R call; sas_contents_df() describes a data 
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
   expect_match(txt, "sas_proc_contents(data = \"adsl\", varnum = TRUE, out = \"meta\", noprint = TRUE", fixed = TRUE)
   env <- run_script(sas_script(r))
-  expect_identical(sas_work(env$s)$meta$name, r$work$meta$name)
+  expect_identical(sas_work(env$s)$meta$NAME, r$work$meta$NAME)
+  expect_length(r$work$meta$NAME, 2L)
   adsl <- data.frame(usubjid = c("S01", "S02"), age = c(34, 41))
   x <- sas_contents_df(adsl)
   expect_identical(x$memname, c("ADSL", "ADSL"))

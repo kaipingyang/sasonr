@@ -10,33 +10,155 @@ meta_from_df <- function(df, disp = names(df)) {
   list(vars = vars, type = type, len = len, formats = list(), disp = disp)
 }
 
+# Add data frames to a session's WORK library. The metadata comes from the
+# columns (meta_from_columns(): their SAS attributes, defaults where a column
+# carries none) after the stamp rules (work_stamps()); a replaced member is
+# checked against its old metadata (`attrs`, work_replace()). WORK keeps bare
+# columns with lower-case names and padded character values; the metadata
+# keeps the variable-name case. Nothing changes when one data frame fails.
+session_add_work <- function(session, work, attrs = "error") {
+  inputs <- prepare_work(work)
+  if (length(inputs) == 0) return(invisible(session))
+  store <- list()
+  for (nm in names(inputs)) {
+    df <- work_stamps(inputs[[nm]], nm)
+    old_df <- get0(nm, envir = session$work, inherits = FALSE)
+    old <- if (!is.null(old_df)) session$meta[[nm]]
+    df <- work_replace(df, old, old_df, attrs, nm)
+    m <- meta_from_columns(df)
+    if (!is.null(m$sortedby)) {
+      abort_unsupported(paste0("the sasonr.sortedby attribute of `", nm, "` (sort information on a data frame is not checked yet)"))
+    }
+    store[[nm]] <- list(df = work_store_values(df, m, nm), meta = m)
+  }
+  for (nm in names(store)) {
+    session$meta[[nm]] <- store[[nm]]$meta
+    assign(nm, store[[nm]]$df, envir = session$work)
+  }
+  invisible(session)
+}
+
 # The R data frames given as WORK members: column names checked, column types
-# converted (import_column()), names lower-cased, character values padded.
-# Attribute `formats` of the result: per member, the formats given to
-# converted date, datetime and time columns.
+# converted (import_column()). Each column keeps its SAS attributes in the
+# form col_attrs_set() writes (the format given to a converted date, datetime
+# or time column when it carries none); the data frame keeps its data-frame
+# attributes. Names keep their case; the stamp rules, the metadata and the
+# stored values come next (session_add_work()).
 prepare_work <- function(work) {
   if (length(work) == 0) return(list())
   if (is.null(names(work)) || any(!nzchar(names(work)))) {
     rlang::abort("`work` must be a named list of data frames.", class = "sasonr_error")
   }
-  fmts <- list()
   out <- lapply(seq_along(work), function(k) {
     nm <- names(work)[k]
+    da <-df_attrs_get(work[[k]])
     df <- tibble::as_tibble(work[[k]])
     check_work_names(names(df), nm)
-    f <- list()
     for (j in seq_along(df)) {
-      imp <- import_column(df[[j]], names(df)[j], nm)
-      df[[j]] <- imp$x
-      if (!is.null(imp$format)) f[[tolower(names(df)[j])]] <- imp$format
+      raw <- df[[j]]
+      imp <- import_column(raw, names(df)[j], nm)
+      a <- col_attrs_get(raw, names(df)[j])
+      a$format <- a$format %||% imp$format
+      a$type <- NULL
+      df[[j]] <- col_attrs_set(imp$x, a)
     }
-    fmts[[tolower(nm)]] <<- f
-    names(df) <- tolower(names(df))
-    pad_char_columns(df)
+    df_attrs_set(df, da)
   })
   names(out) <- tolower(names(work))
-  attr(out, "formats") <- fmts
   out
+}
+
+# The stamp rules (sasonr.var) of a data frame's columns: a column stamped for
+# another variable that is still in the data frame is a copy (its attributes
+# are removed); the only column claiming a variable that is gone is a rename
+# (kept and re-stamped, with a message); several columns claiming a variable
+# that is gone fail loud.
+work_stamps <- function(df, member) {
+  cols <- names(df)
+  low <- tolower(cols)
+  stamp <- vapply(df, function(x) tolower(attr(x, "sasonr.var", exact = TRUE) %||% NA_character_), "", USE.NAMES = FALSE)
+  foreign <- !is.na(stamp) & stamp != low
+  for (j in which(foreign & stamp %in% low)) df[[j]] <- col_attrs_set(df[[j]], list())
+  claim <- foreign & !(stamp %in% low)
+  for (v in unique(stamp[claim])) {
+    js <- which(claim & stamp == v)
+    if (length(js) > 1L) {
+      sasonr_abort(paste0("columns ", paste(toupper(cols[js]), collapse = ", "), " of `", member, "` carry the attributes of ",
+                          toupper(v), ", which is not in the data frame: remove them from all columns but one"),
+                   "sasonr_attr_inherited")
+    }
+    attr(df[[js]], "sasonr.var") <- low[js]
+    rlang::inform(paste0("Column ", cols[js], " of `", member, "` carries the attributes of ", toupper(v),
+                         "; taken as a rename of ", toupper(v), "."), class = "sasonr_attr_rename")
+  }
+  df
+}
+
+# Whether a column carries no SAS attributes at all (case D of the stamp rules).
+col_attrs_none <- function(x) {
+  a <- col_attrs_get(x)
+  is.null(a$label) && is.null(a$format) && is.null(a$informat) && is.null(a$length) && is.null(a$var)
+}
+
+# Replacing a WORK member (`old`: its metadata, `old_df`: its stored values):
+# columns without attributes take the defaults ("columns"), the old metadata
+# of the same variable ("keep"), or fail loud when the old variable had a
+# format, informat, label or a length other than the default ("error").
+work_replace <- function(df, old, old_df, mode, member) {
+  if (is.null(old) || identical(mode, "columns")) return(df)
+  low <- tolower(names(df))
+  lost <- character()
+  for (j in seq_along(df)) {
+    v <- low[j]
+    if (!v %in% old$vars || !col_attrs_none(df[[j]])) next
+    olen <- old$len[[v]]
+    if (identical(mode, "keep")) {
+      if (!identical(old$type[[v]], col_storage_type(df[[j]]))) {
+        sasonr_abort(paste0("column ", names(df)[j], " of `", member, "` has another type than variable ", toupper(v),
+                            " of WORK.", toupper(member), "; its attributes cannot be kept"), "sasonr_attr_lost")
+      }
+      df[[j]] <- col_attrs_set(df[[j]], list(label = old$labels[[v]], format = old$formats[[v]], informat = old$informats[[v]],
+                                             length = if (!is.null(olen) && !is.na(olen)) olen, var = v))
+      next
+    }
+    deflen <- if (identical(old$type[[v]], "char")) meta_default(sas_rt_rtrim(old_df[[v]])) else 8L
+    if (!is.null(old$formats[[v]]) || !is.null(old$informats[[v]]) || !is.null(old$labels[[v]]) ||
+        (!is.null(olen) && !is.na(olen) && olen != deflen)) {
+      lost <- c(lost, names(df)[j])
+    }
+  }
+  if (length(lost)) {
+    sasonr_abort(paste0("replacing WORK.", toupper(member), ": column", if (length(lost) > 1L) "s", " ",
+                        paste(toupper(lost), collapse = ", "), " carr", if (length(lost) > 1L) "y" else "ies",
+                        " no attributes, but the variable", if (length(lost) > 1L) "s", " had a format, informat, label or length; ",
+                        "pass attrs = \"keep\" to keep them or attrs = \"columns\" to use the columns as they are"),
+                 "sasonr_attr_lost")
+  }
+  df
+}
+
+# The stored form of an imported member: bare columns, lower-case names,
+# character values padded to their length (a longer value fails loud),
+# numbers with a length below 8 must be exact at that length.
+work_store_values <- function(df, m, member) {
+  cols <- lapply(seq_along(df), function(j) {
+    v <- m$vars[j]
+    x <- df[[j]]
+    attributes(x) <- NULL
+    len <- m$len[[v]]
+    if (identical(m$type[[v]], "char")) {
+      if (any(chr_bytes(x) > len, na.rm = TRUE)) {
+        work_input_abort(paste0("column ", names(df)[j], " of `", member, "` has a value longer than its length ", len))
+      }
+      return(sas_rt_char(x, len))
+    }
+    if (len < 8L && !identical(sas_num_store(x, len), x)) {
+      work_input_abort(paste0("column ", names(df)[j], " of `", member, "` has a value that a length of ", len,
+                              " cannot store exactly"))
+    }
+    x
+  })
+  tibble::new_tibble(stats::setNames(cols, m$vars), nrow = nrow(df))
 }
 
 work_input_abort <- function(msg) sasonr_abort(msg, "sasonr_input_error")
@@ -1191,7 +1313,7 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #'   NOTEs, WARNINGs, ERRORs and PUT output; see [sas_log()]), `$log_events`
 #'   (a tibble of the log events), `$listing` (procedure output), `$ods` (the
 #'   ODS tables of the procedure output in output order, each a
-#'   `sasonr_ods_table`; PROC MEANS and SUMMARY), `$work` (output data sets with trailing blanks removed),
+#'   `sasonr_ods_table`; PROC MEANS and SUMMARY), `$work` (output data sets with trailing blanks removed and column names in display case, as [sas_work()] gives them),
 #'   `$translation`, `$macro_vars` (global macro variables), `$status`
 #'   (`"ok"` or `"error"`), `$errors` (the ERROR messages) and `$error_line`
 #'   (SAS line of the first ERROR). With a `session`, `$log`, `$log_events`, `$listing`,
@@ -1325,11 +1447,27 @@ engine_flush <- function(eng) {
 # Automatic macro variables (not listed among the user's global macro variables).
 macro_auto_vars <- mac_auto_implemented
 
+# The display-case names of a WORK member's columns (its metadata `disp`).
+work_disp_names <- function(vars, m, member) {
+  if (is.null(m)) {
+    rlang::abort(paste0("WORK.", toupper(member), " has no metadata"), class = "sasonr_internal_error")
+  }
+  vapply(vars, function(v) {
+    d <- m$disp[[v]]
+    if (is.null(d) || !identical(tolower(d), tolower(v))) {
+      rlang::abort(paste0("variable ", v, " of WORK.", toupper(member), " has no display name"), class = "sasonr_internal_error")
+    }
+    d
+  }, "", USE.NAMES = FALSE)
+}
+
 # The sasonr_result of an engine.
 engine_result <- function(eng) {
   out <- lapply(as.list(eng$session$work), function(df) {
     dplyr::mutate(df, dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
   })
+  # column names in display case, as sas_work() gives them
+  for (nm in names(out)) names(out[[nm]]) <- work_disp_names(names(out[[nm]]), eng$session$meta[[nm]], nm)
   mv <- as.list(eng$session$macro$globals)
   autos <- macro_auto_vars
   mv <- mv[setdiff(sort(names(mv)), autos)]

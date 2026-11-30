@@ -708,7 +708,7 @@ format.sasonr_script <- function(x, ...) {
            "library(sasonr)", "library(dplyr)", "library(tidylog)", "")
   for (nm in inputs) {
     rn <- r_name(nm)
-    out <- c(out, paste0(rn, " <- sas_work(sas_session(work = list(", rn, " = ", rn, ")), trim = FALSE)$", rn,
+    out <- c(out, paste0(rn, " <- sas_work(sas_session(work = list(", rn, " = ", rn, ")), trim = FALSE)$", rn, " |> rename_with(tolower)",
                          "  # SAS character values"))
   }
   fresh <- inputs
@@ -744,10 +744,10 @@ format.sasonr_script <- function(x, ...) {
       out <- c(out, paste0(".s <- sas_session(", if (!is.null(push)) paste0("work = ", push), ")"))
       has_s <- TRUE
     } else if (!is.null(push)) {
-      out <- c(out, paste0("sas_session_add(.s, ", push, ")"))
+      out <- c(out, paste0("sas_session_add(.s, ", push, ", attrs = \"columns\")"))
     }
     out <- c(out, gsub("(^|\n)s [|]> ", "\\1.s |> ", vapply(block, `[[`, "", "text")),
-             "list2env(sas_work(.s, trim = FALSE), environment())", "")
+             "list2env(lapply(sas_work(.s, trim = FALSE), rename_with, tolower), environment())", "")
     fresh <- character()
   }
   unlist(strsplit(paste(out, collapse = "\n"), "\n", fixed = TRUE))

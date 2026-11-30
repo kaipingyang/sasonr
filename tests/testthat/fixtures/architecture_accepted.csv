@@ -47,7 +47,6 @@ notes.R,sas_rt_mv_res,runtime.R,sas_miss_code,state,values
 notes.R,stmt_assigns_all,input.R,input_var_names,state,values
 notes.R,stmt_assigns_all,classify.R,stmt_children,state,analyze
 notes.R,uninit_vars,input.R,input_var_names,state,values
-session.R,session_add_work,run.R,prepare_work,state,engine
 session.R,session_set_last,macro.R,mac_set_last,state,macro
 fn_policy.R,sas_rt_fcall,step_exception.R,sas_step_exception,values,engine
 functions.R,prx_state,session_api.R,check_session,values,api

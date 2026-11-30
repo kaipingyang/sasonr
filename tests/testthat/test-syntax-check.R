@@ -230,7 +230,7 @@ test_that("what each step does in syntax-check mode", {
   # VAR variable; the input keeps its observations
   withr::local_options(sasonr.step_notes = TRUE)
   r <- run("proc transpose data=a out=t; var x; run; %put 1 &syserr &syslast;")
-  expect_identical(r$work$t$`_name_`, "x")
+  expect_identical(r$work$t$`_NAME_`, "x")
   expect_identical(nrow(r$work$a), 1L)
   expect_true(all(c("NOTE: There were 0 observations read from the data set WORK.A.",
                     "NOTE: The data set WORK.T has 1 observations and 1 variables.") %in% msgs(r)))

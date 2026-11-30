@@ -45,8 +45,14 @@ sas_export_work <- function(res, dir, values = TRUE) {
   attr_rows <- list()
   for (nm in names(res$work)) {
     d <- res$work[[nm]]
-    m <- res$meta[[nm]] %||% meta_from_df(d)
-    vars <- names(d)
+    m <- res$meta[[nm]]
+    if (is.null(m)) rlang::abort(paste0("sas_export_work(): WORK.", toupper(nm), " has no metadata"), class = "sasonr_internal_error")
+    # the columns are named in display case; the metadata is keyed by variable
+    vars <- m$vars[match(tolower(names(d)), tolower(m$vars))]
+    if (anyNA(vars)) {
+      rlang::abort(paste0("sas_export_work(): the columns of WORK.", toupper(nm), " do not match its metadata"), class = "sasonr_internal_error")
+    }
+    names(d) <- vars
     disp <- vapply(vars, function(v) m$disp[[v]] %||% v, "")
     if (values) {
       cols <- lapply(vars, function(v) csv_field(export_values(d[[v]], m$formats[[v]])))
@@ -61,8 +67,10 @@ sas_export_work <- function(res, dir, values = TRUE) {
     for (k in seq_along(vars)) {
       v <- vars[k]
       char <- is.character(d[[v]])
-      len <- m$len[[v]] %||% meta_default(d[[v]])
-      if (is.na(len)) len <- 8L
+      len <- m$len[[v]]
+      if (is.null(len) || is.na(len)) {
+        rlang::abort(paste0("sas_export_work(): variable ", v, " of WORK.", toupper(nm), " has no length"), class = "sasonr_internal_error")
+      }
       attr_rows[[length(attr_rows) + 1L]] <- c(
         toupper(nm), k, disp[[k]], if (char) "char" else "num", len,
         fmt_attr_text(m$formats[[v]]), fmt_attr_text(m$informats[[v]]), m$labels[[v]] %||% ""
