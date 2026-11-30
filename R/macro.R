@@ -94,6 +94,9 @@ mac_sql_unset <- c("sqloops", "sqlexitcode", "sqlxrc", "sqlxmsg")
 # found in table `e`.
 mac_auto_read <- function(ses, name, e = NULL) {
   auto <- name %in% c(mac_auto_rw, mac_auto_ro) && !name %in% c(mac_auto_implemented, "syspbuff")
+  # (measured) SYSINFO exists only after the procedure that sets it: a program
+  # that reads it earlier fails loud, one that reads it after PROC COMPARE does not
+  if (auto && name %in% c("sysinfo") && exists(name, envir = ses$globals, inherits = FALSE)) auto <- FALSE
   if (auto || name %in% mac_sql_unset) {
     abort_unsupported(paste0("the ", if (auto) "automatic " else "PROC SQL ", "macro variable ", toupper(name),
                              " (not implemented)"), ses$line)

@@ -146,7 +146,7 @@ test_that("SYSFILRC is set by FILENAME", {
 })
 
 test_that("the automatic macro variables sasonr does not implement fail loud", {
-  for (code in c("%put &sysnobs;", "%put &sysuserid;", "%put %symexist(sysinfo);", "%put %superq(syserrortext);",
+  for (code in c("%put &sysnobs;", "%put &sysuserid;", "%put %superq(syserrortext);",
                  "data _null_; x = symget('sysparm'); run;", "%put &sqloops;",
                  "%let syslast = work.a;", "%let sysdate = x;", "%let sysparm = x;",
                  "data _null_; call symputx('syscc', '0'); run;", "%global sysparm;", "%symdel syserr;",

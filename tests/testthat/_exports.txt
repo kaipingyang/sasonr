@@ -242,6 +242,7 @@ public sas_proc_format
 public sas_proc_datasets
 public sas_proc_append
 public sas_proc_delete
+public sas_proc_compare
 public sas_macro_put
 public sas_means_df
 public sas_summary_df
@@ -252,6 +253,7 @@ public sas_freq_df
 public sas_freq_exact
 public sas_freq_tables
 public sas_transpose_df
+public sas_compare_df
 public sas_proc_sql
 public sas_proc
 public sas_options

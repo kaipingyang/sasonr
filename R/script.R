@@ -1088,6 +1088,13 @@ sas_proc_summary <- function(session, data = NULL, ..., .sas_src = NULL) {
 
 #' @rdname sas_proc_verbs
 #' @export
+sas_proc_compare <- function(session, base = NULL, compare = NULL, ..., .sas_src = NULL) {
+  dots <- rlang::enexprs(...)
+  proc_verb_args("compare", session, list(base = base, compare = compare), dots, parent.frame(), .sas_src)
+}
+
+#' @rdname sas_proc_verbs
+#' @export
 sas_proc_freq <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
   proc_verb_args("freq", session, list(data = data), dots, parent.frame(), .sas_src)

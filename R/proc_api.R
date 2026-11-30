@@ -109,6 +109,14 @@ proc_api_spec$transpose <- list(kind = "options", ds = c("data", "out"), options
                                  stmt = "parse_transpose_stmt", stat = NULL, opt_alias = c(label = "label_opt"),
                                  stmts = c("var", "id", "idlabel", "copy", "by", "where", "format", "label", "attrib"))
 
+# PROC COMPARE: BASE= and COMPARE= are the two data set references; OUT= and
+# OUTSTATS= name output data sets.  (measured) OUTNOEQUAL, OUTBASE, OUTCOMP,
+# OUTDIF, OUTALL and OUTPERCENT are switches.
+proc_api_spec$compare <- list(
+  kind = "options", ds = c("base", "compare", "out", "outstats"),
+  options = "parse_compare_options", stmt = "parse_compare_stmt",
+  stmts = c("var", "with", "id", "by"))
+
 # The SAS text of a statement argument: names (`c(a, desc(b))`, `a`), or
 # strings with the statement's SAS text (`c("a", "descending b")`,
 # `"x > 1"`).  NULL when the expression is neither.

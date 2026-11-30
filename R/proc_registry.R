@@ -8,6 +8,10 @@
 # in the registry keep their own run-time helper.
 
 proc_registry <- list(
+  # PROC COMPARE: the listing is rendered from the computed comparison
+  compare = list(compute = function(df, spec) compare_compute(df, spec),
+                 templates = c(CompareDatasets = "compare.datasets"),
+                 listing = function(tables, ls) compare_render(tables[[1L]], ls)),
   means = list(compute = function(d, spec) means_compute(d, spec), templates = c(Summary = "base.summary"),
                ods_output = function(tables, spec, line) means_ods_output(tables, spec, line)),
   # no procedure title line; the tables of a step are written page by page
@@ -80,7 +84,9 @@ sas_rt_proc <- function(name, df, spec) {
 listing_templates <- list(
   base.summary = function(tb, ls, ps) listing_base_summary(tb, ls),
   base.tabulate = function(tb, ls, ps) tab_listing_tables(list(tb), ls),
-  base.print = function(tb, ls, ps) listing_base_print(tb)
+  base.print = function(tb, ls, ps) listing_base_print(tb),
+  compare.datasets = function(tb, ls, ps) compare_render(tb, ls, ps),
+  compare.empty = function(tb, ls, ps) character()
 )
 
 #' @noRd

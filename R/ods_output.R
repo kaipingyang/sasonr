@@ -223,6 +223,8 @@ ods_trace_lines <- function(tables, step) {
       ds <- step$options$data$name
       if (is.null(ds) || grepl(".", ds, fixed = TRUE)) abort_unsupported("ODS TRACE of PROC PRINT without DATA= of a WORK data set", step$line)
       fields <- c(paste0("Label:      Data Set WORK.", toupper(ds)), "Data Name:  ProcPrintTable")
+    } else if (proc == "Compare" && name %in% c("CompareDatasets", "CompareVariables", "CompareSummary", "CompareDifferences")) {
+      fields <- c(paste0("Label:      ", attr(tb, "label")), "Data Name:  BatchOutput")
     } else {
       abort_unsupported(paste0("ODS TRACE of the table ", name, " of PROC ", toupper(proc)), step$line)
     }

@@ -6,6 +6,7 @@
 \alias{sas_proc_print}
 \alias{sas_proc_means}
 \alias{sas_proc_summary}
+\alias{sas_proc_compare}
 \alias{sas_proc_freq}
 \alias{sas_proc_univariate}
 \alias{sas_proc_transpose}
@@ -24,6 +25,8 @@ sas_proc_print(session, data = NULL, ..., .sas_src = NULL)
 sas_proc_means(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_summary(session, data = NULL, ..., .sas_src = NULL)
+
+sas_proc_compare(session, base = NULL, compare = NULL, ..., .sas_src = NULL)
 
 sas_proc_freq(session, data = NULL, ..., .sas_src = NULL)
 

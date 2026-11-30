@@ -230,6 +230,7 @@ parse_proc_step <- function(p) {
   if (name == "datasets") return(parse_proc_datasets(p, line))
   if (name == "append") return(parse_proc_append(p, line))
   if (name == "delete") return(parse_proc_delete(p, line))
+  if (name == "compare") return(parse_proc_compare(p, line))
   if (!name %in% c("sort", "print")) abort_unsupported(paste0("PROC ", toupper(tk_val(p))), line)
   advance(p)
   opts <- list()
@@ -392,6 +393,7 @@ translate_proc <- function(step, meta, last = NULL) {
   if (step$name == "freq") return(translate_proc_freq(step, meta, last))
   if (step$name == "transpose") return(translate_proc_transpose(step, meta, last))
   if (step$name == "contents") return(translate_proc_contents(step, meta, last))
+  if (step$name == "compare") return(translate_proc_compare(step, meta, last))
   inp <- proc_input(step, meta, last)
   vars <- inp$ds$out_names
   header <- sprintf("# ---- PROC %s (SAS line %d)", toupper(step$name), as.integer(step$line))
