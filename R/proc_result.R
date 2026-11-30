@@ -1,0 +1,79 @@
+# The result of one procedure (spec 12 section 6): an S3 value, never changed
+# once made, recording one step only.  The session merge (sas_rt_proc() and
+# the generated code of the step) writes it into the session: the listing,
+# the ODS tables, the OUT= data sets, the messages, the macro variables.
+#
+# Fields:
+#   tables    the ODS tables (sasonr_ods_table), in order
+#   out       the OUT= (and ODS OUTPUT) data sets: named list of list(data, meta)
+#   listing   the listing lines of the step (lst object, listing_center.R),
+#             not paginated: no titles, no page numbers
+#   messages  the WARNINGs and NOTEs of the computation, in order
+#   status    "ok" (a procedure that stops raises a condition today)
+#   macro     automatic macro variables the step sets: named list of
+#             list(value, unknown) (`unknown`: the reason a later read fails
+#             loud, or NULL)
+#   pages, groups  the page and BY-group layout of the listing (PROC TABULATE)
+#   diag      step diagnostics the session merge records until the log layer
+#             takes them from `messages`: ods_notes (ODS OUTPUT data set
+#             NOTEs), ods_missing (requested tables the step does not
+#             produce), reads_reset (the step reads nothing), freq_lines
+#             (PROC FREQ output that is not an ODS table yet)
+
+proc_result_fields <- c("tables", "out", "listing", "messages", "status", "macro", "pages", "groups", "diag")
+
+proc_result_diag <- function(ods_notes = list(), ods_missing = character(), reads_reset = FALSE, freq_lines = FALSE) {
+  list(ods_notes = ods_notes, ods_missing = ods_missing, reads_reset = reads_reset, freq_lines = freq_lines)
+}
+
+new_sasonr_proc_result <- function(tables = list(), out = list(), listing = character(), messages = character(),
+                                   status = "ok", macro = list(), pages = NULL, groups = NULL,
+                                   diag = proc_result_diag()) {
+  structure(
+    list(tables = tables, out = out, listing = listing, messages = messages, status = status, macro = macro,
+         pages = pages, groups = groups, diag = diag),
+    class = c("sasonr_proc_result", "list")
+  )
+}
+
+validate_sasonr_proc_result <- function(x) {
+  bad <- function(msg) rlang::abort(paste0("Invalid sasonr_proc_result: ", msg), class = "sasonr_internal_error")
+  if (!inherits(x, "sasonr_proc_result")) bad("not of class sasonr_proc_result")
+  if (!identical(names(unclass(x)), proc_result_fields)) bad(paste0("the fields must be ", paste(proc_result_fields, collapse = ", ")))
+  if (!is.list(x$tables) || is.data.frame(x$tables) || !all(vapply(x$tables, inherits, NA, "sasonr_ods_table"))) {
+    bad("`tables` must be a list of ODS tables")
+  }
+  o <- x$out
+  if (!is.list(o) || is.data.frame(o) || (length(o) > 0L && (is.null(names(o)) || any(!nzchar(names(o)))))) {
+    bad("`out` must be a named list of data sets")
+  }
+  if (!all(vapply(o, function(d) is.list(d) && is.data.frame(d$data), NA))) bad("each `out` data set must be list(data, meta)")
+  if (!is.character(x$listing) || anyNA(x$listing)) bad("`listing` must be character lines")
+  if (!is.character(x$messages) || anyNA(x$messages)) bad("`messages` must be a character vector")
+  if (!rlang::is_string(x$status) || !x$status %in% c("ok", "error")) bad("`status` must be \"ok\" or \"error\"")
+  m <- x$macro
+  if (!is.list(m) || (length(m) > 0L && (is.null(names(m)) || any(!nzchar(names(m)))))) bad("`macro` must be a named list")
+  if (!all(vapply(m, function(v) is.list(v) && rlang::is_string(v$value) && (is.null(v$unknown) || rlang::is_string(v$unknown)), NA))) {
+    bad("each `macro` entry must be list(value = <string>, unknown = NULL or <string>)")
+  }
+  d <- x$diag
+  if (!is.list(d) || !identical(names(d), names(proc_result_diag()))) bad("`diag` must come from proc_result_diag()")
+  x
+}
+
+#' @export
+format.sasonr_proc_result <- function(x, ...) {
+  lst <- as.character(x$listing)
+  if (length(lst)) return(lst)
+  n_out <- length(x$out)
+  paste0("<sasonr procedure result: ", length(x$tables), " ODS table", if (length(x$tables) != 1L) "s",
+         ", ", n_out, " output data set", if (n_out != 1L) "s",
+         if (n_out) paste0(" (", paste(toupper(names(x$out)), collapse = ", "), ")"),
+         ", ", length(x$messages), " message", if (length(x$messages) != 1L) "s", ", no listing>")
+}
+
+#' @export
+print.sasonr_proc_result <- function(x, ...) {
+  cat(format(x, ...), sep = "\n")
+  invisible(x)
+}
