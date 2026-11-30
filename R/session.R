@@ -267,6 +267,11 @@ session_add_work <- function(session, work) {
   if (length(inputs) == 0) return(invisible(session))
   meta <- Map(meta_from_df, inputs, lapply(work, names))
   names(meta) <- names(inputs)
+  # the formats of converted date, datetime and time columns
+  for (nm in names(meta)) {
+    f <- attr(inputs, "formats")[[nm]]
+    if (length(f)) meta[[nm]]$formats <- f[intersect(meta[[nm]]$vars, names(f))]
+  }
   session$meta[names(meta)] <- meta
   for (nm in names(inputs)) assign(nm, inputs[[nm]], envir = session$work)
   invisible(session)

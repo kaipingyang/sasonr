@@ -30,6 +30,16 @@ the development version provides.
   `sas_univariate_df()`, `sas_transpose_df()`, `sas_tabulate_df()`,
   `sas_contents_df()` (the OUT= data set of PROC CONTENTS), `sas_sort_df()`.
 * Run-time helpers that translated code calls are named `sas_rt_*`.
+* R data frames given as WORK members (`sas_session(work =)`,
+  `sas_session_add()`, `sas_run(work =)`, the `sas_*_df()` functions) have
+  their column types checked. Factor and logical columns, which were
+  silently treated as numbers, now fail loud (convert a factor with
+  `as.character()`); integer columns become doubles; Date, POSIXct (time zone
+  UTC) and hms columns are converted to SAS date, datetime and time values
+  when every value converts exactly, with the format `DATE9.`, `DATETIME19.`
+  or `TIME8.` unless the column carries one; `haven_labelled` columns give
+  their values (tagged `NA` as special missing values). Column names must be
+  valid SAS names, and two names that differ only by case fail loud.
 * PROC MEANS and SUMMARY order CLASS levels with one stable sort (the same
   levels, faster on many groups).
 * A PROC DATASETS statement after RUN (a second RUN group) fails loud; before,
