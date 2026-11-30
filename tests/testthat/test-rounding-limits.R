@@ -29,10 +29,11 @@ test_that("ROUNDE and ROUNDZ fail loud from |x/unit| = 2^49 as ROUND does", {
   expect_error(sas_run("data _null_; y = rounde(507561523905906.125, 0.25); run;"), class = "sasonr_unsupported")
 })
 
-test_that("integers from 1E18 to 1E21 without decimals: the known point only", {
+test_that("integers from 1E18: w.d writes the exact digits; the shared kernel keeps the known point only", {
   drt <- sasonr:::display_round_text
   expect_error(drt(1e18, 0L), class = "sasonr_unsupported")
-  expect_error(sas_f_putn(1e18, "32."), class = "sasonr_unsupported")
+  expect_identical(trimws(sas_f_putn(1e18, "32.")), "1000000000000000000")
+  expect_error(sas_f_putn(1e18, "COMMA32."), class = "sasonr_unsupported")
   expect_identical(trimws(sas_f_putn(26745296926266265600, "32.")), "26745296926266265600")
   expect_identical(drt(939586291501115008, 0L), "939586291501115008")
   expect_identical(trimws(sas_f_putn(1e18, "8.")), "1E18")                # no fixed form fits: E notation

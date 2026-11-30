@@ -132,3 +132,22 @@ test_that("the exact decimal expansion is platform independent (UCRT printf is n
   expect_identical(sig(0.1)$digits, "1000000000000000055511151231257827021181583404541015625")
   expect_identical(sig(0.1)$ex, -1L)
 })
+
+test_that("ROUND with a unit near 1/7: 1/n within 14 ulp(n), k * unit from 15 ulp(n)", {
+  hexd <- function(h) readBin(as.raw(strtoi(substring(h, seq(1, 15, 2), seq(2, 16, 2)), 16L)), "double", size = 8L, endian = "big")
+  x <- hexd("400921FB54442D18") # pi
+  u <- function(tail) hexd(paste0("3FC24924924924", tail))
+  r <- function(tail, xx = x) hex(sas_f_round(xx, u(tail)))
+  # 1/unit is 14, 13, 5, 0 and -12 ulp(7) from 7: k / 7
+  for (tl in c("89", "8A", "8F", "92", "9A")) expect_identical(r(tl), "4009249249249249")
+  # 15 ulp and more: the double nearest to 22 * unit
+  expect_identical(r("85"), "4009249249249237")
+  expect_identical(r("85", -x), "C009249249249237")
+  expect_identical(r("80"), "4009249249249230")
+  expect_identical(r("88"), "400924924924923B")
+  expect_identical(r("9C"), "4009249249249256")
+  expect_identical(r("A8"), "4009249249249267")
+  # 1/unit 10 ulp(4) from 4 is within 14 ulp but beyond 8 eps relative: not supported
+  expect_error(sas_f_round(1, 1 / (4 + 10 * 2^-50)), class = "sasonr_unsupported")
+  expect_identical(sas_f_round(1, 1 / (4 + 4 * 2^-50)), 1)
+})
