@@ -46,7 +46,7 @@ univ_titled <- function(title, lines) {
   c(paste0(strrep(" ", max(0L, (w - nchar(title)) %/% 2L)), title), "", lines)
 }
 
-univ_print_var <- function(x0, disp, label = NULL) {
+univ_print_var <- function(x0, disp, label = NULL, ls) {
   # the statistics of the nonmissing values; the observation numbers of the
   # extreme values count every observation
   keep <- which(!is.na(x0))
@@ -154,7 +154,7 @@ univ_print_var <- function(x0, disp, label = NULL) {
   # (an empty label written '' shows as (') in the listing: not supported)
   if (length(label) && !nzchar(label)) abort_unsupported("PROC UNIVARIATE printed output of a variable with an empty label")
   vline <- paste0("Variable:  ", disp, if (length(label)) paste0("  (", label, ")"))
-  if (nchar(vline) > rt_linesize()) abort_unsupported("a PROC UNIVARIATE variable line wider than LINESIZE")
+  if (nchar(vline) > ls) abort_unsupported("a PROC UNIVARIATE variable line wider than LINESIZE")
   lst_c(lst_lines(c("The UNIVARIATE Procedure", vline, "")), lst_unit(univ_titled("Moments", moments)),
         lst_lines(c("", "")), lst_unit(basic), if (length(note)) lst_lines(note), lst_lines(c("", "")), lst_unit(tests),
         lst_lines(c("", "")), qunits, lst_lines(c("", "")), lst_unit(ext), if (length(miss)) lst_c(lst_lines(c("", "")), lst_unit(miss)))

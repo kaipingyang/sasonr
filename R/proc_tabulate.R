@@ -680,10 +680,10 @@ translate_proc_tabulate <- function(step, meta, last) {
     warn_code,
     paste0(".df <- ", proc_source_code(inp)),
     if (is.null(spec$classdata)) {
-      paste0(".r <- sas_rt_proc(\"tabulate\", .df, ", r_lit(spec), ")")
+      paste0(".r <- sas_rt_proc(\"tabulate\", .df, ", r_lit(spec), ", .settings)")
     } else c(
       paste0(".cd <- sas_rt_ds(work, ", r_str(spec$classdata), ") |> sas_rt_note_read(", r_str(spec$classdata), ")"),
-      paste0(".r <- sas_rt_proc(\"tabulate\", .df, c(", r_lit(spec), ", list(classdata_rows = .cd)))")
+      paste0(".r <- sas_rt_proc(\"tabulate\", .df, c(", r_lit(spec), ", list(classdata_rows = .cd)), .settings)")
     ),
     ".lst <- sas_rt_lst_c(.lst, sas_rt_tab_titles(.titles, .r))",
     ".ods <- c(.ods, .r$tables)",

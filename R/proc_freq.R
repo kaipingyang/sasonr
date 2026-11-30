@@ -628,7 +628,7 @@ translate_proc_freq <- function(step, meta, last) {
   code <- c(
     header,
     paste0(".df <- ", proc_source_code(inp)),
-    paste0(".r <- sas_rt_proc(\"freq\", .df, ", r_lit(spec), ")"),
+    paste0(".r <- sas_rt_proc(\"freq\", .df, ", r_lit(spec), ", .settings)"),
     ".lst <- sas_rt_lst_c(.lst, sas_rt_titles_once(.titles, .r$listing))",
     ".ods <- c(.ods, Filter(function(tb) !identical(attr(tb, \"template\", exact = TRUE), \"base.freq.lines\"), .r$tables))",
     ".meta <- c(.meta, sas_rt_store(work, .r$out))"
@@ -725,10 +725,12 @@ freq_stat_num <- function(v) {
 #' Runs the FREQ entry of the PROC registry (`sas_rt_proc("freq", ...)`).
 #' @param df Input data (after WHERE).
 #' @param sp Specification built by the translator.
+#' @param settings The settings of the step (`sas_settings()`); by default
+#'   the snapshot of the session that runs the step.
 #' @export
 #' @keywords internal
-sas_rt_freq <- function(df, sp) {
-  r <- sas_rt_proc("freq", df, sp)
+sas_rt_freq <- function(df, sp, settings = settings_of_session(sas_rt_active())) {
+  r <- sas_rt_proc("freq", df, sp, settings)
   list(listing = r$listing, out = r$out)
 }
 
@@ -749,7 +751,7 @@ freq_table_lines <- function(lines, k, by) {
 # Centring units (listing_center.R): the BY line, the procedure title, the
 # table heading lines of a crosstabulation (also "Controlling for"), each
 # table; the statistics tables are not measured (unmarked).
-freq_center_units <- function(x, template) {
+freq_center_units <- function(x, template, center) {
   if (identical(template, "base.freq.oneway")) return(lst_unit(x))
   if (identical(template, "base.freq.crosstab")) {
     i <- match("", x)
@@ -765,7 +767,7 @@ freq_center_units <- function(x, template) {
   tr <- trimws(x)
   head <- vapply(tr, function(t) nzchar(t) && exists(t, envir = freq_heads, inherits = FALSE), TRUE, USE.NAMES = FALSE)
   up <- vapply(seq_along(tr), function(i) head[i] && isTRUE(get(tr[i], envir = freq_heads)), TRUE)
-  if (isTRUE(rt_center())) x[head] <- tr[head]
+  if (isTRUE(center)) x[head] <- tr[head]
   blank <- !nzchar(tr)
   unit <- seq_along(x)
   own <- grepl("^(Sample Size|Frequency Missing) = ", tr)
@@ -781,7 +783,7 @@ freq_center_units <- function(x, template) {
   structure(x, units = unit, up = up)
 }
 
-freq_listing_tables <- function(tables) {
+freq_listing_tables <- function(tables, center) {
   lst <- character()
   last <- 0L
   for (tb in tables) {
@@ -805,22 +807,23 @@ freq_listing_tables <- function(tables) {
       base.freq.riskdiff = , base.freq.riskdiffcl = freq_riskdiff_listing(tb),
       base.freq.onewaychisq = freq_onewaychisq_listing(tb),
       base.freq.nlevels = freq_nlevels_listing(tb),
-      attr(tb, "lines", exact = TRUE)), tpl))
+      attr(tb, "lines", exact = TRUE)), tpl, center))
   }
   lst
 }
 
 freq_compute <- function(df, sp) {
   info <- sp$info
+  # output that is not an ODS table yet (run.R: a marker for the HTML destination)
+  lines_marked <- FALSE
   # every request NOPRINT without statistics, no OUT= and no OUTPUT
   # statement: the step reads nothing [measured, TABLES / NOPRINT]
   stat_opts <- c("chisq", "fisher", "binomial", "cmh", "cmh1", "cmh2", "relrisk", "riskdiff")
   idle <- length(sp$requests) > 0L && sp$print && !sp$nlevels && is.null(sp$output) && length(sp$exact) == 0L &&
     all(vapply(sp$requests, function(r) isTRUE(r$opts$noprint) && is.null(r$opts$out) && !any(stat_opts %in% names(r$opts)), TRUE))
   if (idle) {
-    rt <- rt_diag()
-    rt$reads <- list()
-    return(list(tables = list(), data = list(),
+    # the step reads nothing: the session merge drops the read NOTE
+    return(list(tables = list(), data = list(), reads_reset = TRUE,
                 events = "NOTE: Processing will terminate because there are no valid requests for displayed output or output data sets."))
   }
   groups <- if (!is.null(sp$by)) proc_by_groups(df, sp$by, sp$by_desc, sp$data, info) else list(seq_len(nrow(df)))
@@ -884,8 +887,7 @@ freq_compute <- function(df, sp) {
           tl <- freq_table_lines(as.character(pc), gi, by)
           attr(tl, "decor") <- isTRUE(attr(pc, "decor", exact = TRUE))
           if (!attr(tl, "decor") && length(pc) > 0L) {
-            rt <- rt_diag()
-            rt$freq_lines <- TRUE
+            lines_marked <<- TRUE
           }
           return(tl)
         }
@@ -909,7 +911,7 @@ freq_compute <- function(df, sp) {
     outs[[nm]] <- proc_out_options(data, m, x$opts, x$line)
   }
   if (!is.null(sp$output)) outs[[sp$output$name]] <- freq_output_data(stat_rows, sp)
-  list(tables = tables, data = outs, events = character())
+  list(tables = tables, data = outs, events = character(), freq_lines = lines_marked)
 }
 
 freq_col_of <- function(v, info) {

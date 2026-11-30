@@ -506,7 +506,7 @@ translate_proc <- function(step, meta, last = NULL) {
     header,
     paste0(".df <- ", proc_source_code(inp, obs_col = TRUE)),
     if (length(vars) > 0) c(
-      paste0(".r <- sas_rt_proc(\"print\", .df, ", r_lit(spec), ")"),
+      paste0(".r <- sas_rt_proc(\"print\", .df, ", r_lit(spec), ", .settings)"),
       ".lst <- sas_rt_lst_c(.lst, sas_rt_titles_once(.titles, .r$listing))",
       ".ods <- c(.ods, .r$tables)"
     )

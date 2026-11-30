@@ -9,6 +9,7 @@ errors.R,engine
 any_classes.R,base
 registry.R,base
 session.R,state
+settings.R,state
 log.R,state
 log_catalog.R,state
 log_render.R,state
@@ -60,6 +61,7 @@ proc_freq.R,engine
 proc_means.R,engine
 proc_print.R,engine
 proc_registry.R,engine
+proc_result.R,engine
 proc_tabulate.R,engine
 proc_tabulate_compute.R,engine
 proc_tabulate_listing.R,engine

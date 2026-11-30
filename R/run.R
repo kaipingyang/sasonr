@@ -888,6 +888,9 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   env$.meta <- list()
   env$.symtab <- eng$session$macro
   env$.titles <- eng$session$titles
+  # the settings of the step (settings.R): the snapshot a PROC step passes to
+  # its procedure (sas_rt_proc())
+  env$.settings <- settings_of_session(eng$session)
   # a DATA step runs its language objects (its text is for display only);
   # PROC code is still built as text
   run <- if (!is.null(tr$exprs)) cg_exec(tr$exprs) else as.expression(rlang::parse_exprs(paste(tr$code, collapse = "\n")))

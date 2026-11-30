@@ -4,7 +4,7 @@
 \alias{sas_rt_proc}
 \title{Run a procedure of the PROC registry}
 \usage{
-sas_rt_proc(name, df, spec)
+sas_rt_proc(name, df, spec, settings)
 }
 \arguments{
 \item{name}{The procedure name as written (\code{"means"}, \code{"summary"}).}
@@ -12,13 +12,19 @@ sas_rt_proc(name, df, spec)
 \item{df}{Input data (after WHERE).}
 
 \item{spec}{Specification built by the translator.}
+
+\item{settings}{The settings of the step (\code{.settings} in the translated
+code: the snapshot of the session when the step starts).}
 }
 \value{
-list(listing, out, tables).
+The result of the procedure (a \code{sasonr_proc_result}).
 }
 \description{
-Computes the tables and output data sets of one PROC step, then routes
-them: the data sets go to WORK (through \code{sas_rt_store()} in the
-translated code), the tables are rendered to the listing.
+The step form of a registry procedure: runs the procedure on the input
+data with the settings of the session (a snapshot, \code{sas_settings()}),
+then merges the step diagnostics of the result into the session (the
+messages, the ODS OUTPUT NOTEs, the macro variables). The translated code
+merges the rest: the data sets go to WORK through \code{sas_rt_store()}, the
+listing and the tables to the session's destinations.
 }
 \keyword{internal}

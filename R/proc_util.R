@@ -190,8 +190,8 @@ proc_levels_extend <- function(l, extra_values, info) {
 
 # The values a user format's ranges give (PRELOADFMT): discrete values only.
 proc_preload_values <- function(fmt, char, line) {
-  s <- sas_rt_active()
-  def <- s$formats[[paste0("value:", if (char) "$", fmt$name)]]
+  # the catalog of the procedure's settings (fmt_catalog(), formats.R)
+  def <- fmt_catalog()[[paste0("value:", if (char) "$", fmt$name)]]
   if (is.null(def)) abort_unsupported(paste0("PRELOADFMT with the format ", toupper(fmt$name), " that is not a user format"), line)
   vapply(def$entries, function(e) {
     lo <- e[["lo"]]

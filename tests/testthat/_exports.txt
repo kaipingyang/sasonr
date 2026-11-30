@@ -339,6 +339,7 @@ internal sas_rt_put_all
 internal sas_rt_freq
 internal sas_rt_store
 internal sas_rt_proc
+internal sas_rt_compare_input
 internal sas_rt_transpose
 internal sas_rt_put_fvalue
 internal sas_rt_put_layout

@@ -62,10 +62,13 @@ ods_output_match <- function(req, tb) {
 
 # Write the requested tables of a step.  `writer(tables, spec, line)` builds the
 # data set (list(data, meta)) of one request from the tables it matches.
-# Returns the data sets (named list for sas_rt_store()) and queues the NOTEs.
+# Returns list(data = the data sets (named list for sas_rt_store()), notes = the
+# data set NOTEs, missing = the requested tables the step does not produce); the
+# session merge queues the NOTEs and the WARNING (proc_merge_session()).
 ods_output_write <- function(tables, spec, reqs, writer, proc) {
-  rt <- rt_diag()
   out <- list()
+  notes <- list()
+  missing <- character()
   for (rq in reqs) {
     if (length(rq$object) > 3L) {
       abort_unsupported(paste0("ODS OUTPUT path ", paste(rq$object, collapse = "."), " (supported: <table> or the full path)"), rq$line)
@@ -82,16 +85,16 @@ ods_output_write <- function(tables, spec, reqs, writer, proc) {
         abort_unsupported(paste0("ODS OUTPUT ", paste(rq$object, collapse = "."),
                                  ": the step does not produce the table"), rq$line)
       }
-      if (length(rt$ods_missing) > 0L) abort_unsupported("two ODS OUTPUT requests for tables the step does not produce", rq$line)
-      rt$ods_missing <- c(rt$ods_missing, rq$object)
+      if (length(missing) > 0L) abort_unsupported("two ODS OUTPUT requests for tables the step does not produce", rq$line)
+      missing <- c(missing, rq$object)
       next
     }
     if (rq$ds %in% names(out)) abort_unsupported(paste0("two ODS OUTPUT requests for the data set WORK.", toupper(rq$ds)), rq$line)
     res <- writer(hit, spec, rq$line)
     out[[rq$ds]] <- res
-    rt$ods_notes <- c(rt$ods_notes, list(list(name = toupper(rq$ds), nobs = nrow(res$data), nvar = ncol(res$data))))
+    notes <- c(notes, list(list(name = toupper(rq$ds), nobs = nrow(res$data), nvar = ncol(res$data))))
   }
-  out
+  list(data = out, notes = notes, missing = missing)
 }
 
 # MEANS Summary as a data set.  The columns: the BY variables, the CLASS

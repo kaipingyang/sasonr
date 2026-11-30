@@ -307,7 +307,7 @@ translate_proc_means <- function(step, meta, last) {
   code <- c(
     header,
     paste0(".df <- ", proc_source_code(b$inp)),
-    paste0(".r <- sas_rt_proc(\"", pname, "\", .df, ", r_lit(spec), ")"),
+    paste0(".r <- sas_rt_proc(\"", pname, "\", .df, ", r_lit(spec), ", .settings)"),
     ".lst <- sas_rt_lst_c(.lst, sas_rt_titles_once(.titles, .r$listing))",
     ".ods <- c(.ods, .r$tables)",
     ".meta <- c(.meta, sas_rt_store(work, .r$out))"
@@ -697,7 +697,7 @@ means_types_wanted <- function(sp, k, for_print) {
 # the printed output and the OUTPUT data sets.  `d` is the input data (after
 # WHERE), `sp` the specification built by the translator.
 means_compute <- function(df, sp) {
-  rt <- rt_diag()
+  events <- character()
   cn <- vapply(sp$class, `[[`, "", "name")
   k <- length(cn)
   info <- sp$info
@@ -707,7 +707,7 @@ means_compute <- function(df, sp) {
     groups <- list(seq_len(nrow(df)))
   }
   if (sp$vardef != "df" && any(sp$stats %in% c("stderr", "t", "prt", "lclm", "uclm"))) {
-    rt$proc_notes <- c(rt$proc_notes, "WARNING: STDERR and related statistics, T, PROBT, LCLM and UCLM can only be computed when VARDEF is set to its default value of DF.")
+    events <- c(events, "WARNING: STDERR and related statistics, T, PROBT, LCLM and UCLM can only be computed when VARDEF is set to its default value of DF.")
   }
   need_types <- sort(unique(c(
     if (sp$print) means_types_wanted(sp, k, TRUE),
@@ -768,7 +768,7 @@ means_compute <- function(df, sp) {
     out[[o$name]] <- res
   }
   tables <- if (sp$print) means_tables(df, sp, cells_by, means_types_wanted(sp, k, TRUE)) else list()
-  list(tables = tables, data = out, events = character())
+  list(tables = tables, data = out, events = events)
 }
 
 means_id_value <- function(x, idmin) {

@@ -114,7 +114,7 @@ print_heading <- function(c, fw, split) {
   print_header_lines(h, fw)$lines
 }
 
-listing_base_print <- function(tb) {
+listing_base_print <- function(tb, ls) {
   a <- attr(tb, "print", exact = TRUE)
   sums <- a$sums
   nc <- length(a$cols)
@@ -131,10 +131,10 @@ listing_base_print <- function(tb) {
   # the gap between columns: 4, or the widest of 3, 2, 1 that fits the table
   # on the line (measured, print_wide); a table that does not fit with a gap of
   # 1 is split into column panels, which is not implemented
-  gap <- print_fit_gap(widths)
+  gap <- print_fit_gap(widths, ls)
   panels <- NULL
   if (is.na(gap)) {
-    wide <- print_wide_plan(a, heads, fws, widths, attr(tb, "by", exact = TRUE))
+    wide <- print_wide_plan(a, heads, fws, widths, attr(tb, "by", exact = TRUE), ls)
     heads <- wide$heads
     widths <- wide$widths
     panels <- wide$panels
@@ -253,14 +253,14 @@ listing_base_print <- function(tb) {
   lst_c(top, lst_unit(c(head_lines, "", body, out)), if (!is.null(a$n)) lst_lines(c("", paste0("N = ", a$n))))
 }
 
-print_listing_tables <- function(tables) {
-  do.call(lst_c, lapply(tables, listing_base_print))
+print_listing_tables <- function(tables, ls) {
+  do.call(lst_c, lapply(tables, listing_base_print, ls = ls))
 }
 
 # The gap between columns of widths `w`: 4, or the widest of 3, 2, 1 that fits
 # the columns on the line (measured, print_wide); NA when none does.
-print_fit_gap <- function(w) {
-  g <- (4:1)[vapply(4:1, function(g) sum(w) + g * (length(w) - 1L) <= rt_linesize(), NA)]
+print_fit_gap <- function(w, ls) {
+  g <- (4:1)[vapply(4:1, function(g) sum(w) + g * (length(w) - 1L) <= ls, NA)]
   if (length(g)) g[1] else NA_integer_
 }
 
@@ -278,7 +278,7 @@ print_fit_gap <- function(w) {
 # Everything else (more than one observation, BY groups, sums, N, the Obs
 # column, columns of different widths, names of different lengths, names in
 # panels wider than the values ...) is not measured: fail loud.
-print_wide_plan <- function(a, heads, fws, widths, by) {
+print_wide_plan <- function(a, heads, fws, widths, by, ls) {
   nc <- length(a$cols)
   nr <- length(a$text[[1]]$values)
   no <- function(what) abort_unsupported(paste0("a PROC PRINT table wider than LINESIZE ", what))
@@ -295,7 +295,7 @@ print_wide_plan <- function(a, heads, fws, widths, by) {
     if (length(unique(nchar(nms))) != 1L) no("with vertical headings of names of different lengths")
     heads <- lapply(nms, function(h) strsplit(h, "", fixed = TRUE)[[1]])
     widths <- rep(1L, nc)
-    gap <- print_fit_gap(widths)
+    gap <- print_fit_gap(widths, ls)
     if (is.na(gap)) no("with vertical headings that do not fit either")
     return(list(heads = heads, widths = widths, gap = gap, panels = NULL))
   }
@@ -305,7 +305,7 @@ print_wide_plan <- function(a, heads, fws, widths, by) {
   rest <- if (id) seq.int(2L, length.out = nc - 1L) else seq_len(nc)
   if (length(unique(widths[rest])) != 1L) no("with columns of different widths (column panels)")
   w <- widths[rest[1]]
-  room <- rt_linesize() + 1L - (if (id) widths[1] + 1L else 0L)
+  room <- ls + 1L - (if (id) widths[1] + 1L else 0L)
   cap <- room %/% (w + 1L)
   if (cap < 1L) no("with a column wider than the line")
   np <- ceiling(length(rest) / cap)
@@ -315,7 +315,7 @@ print_wide_plan <- function(a, heads, fws, widths, by) {
   if (any(size < 1L)) no("with an empty last column panel")
   panels <- lapply(seq_len(np), function(k) {
     cols <- c(if (id) 1L, rest[seq.int(ends[k] - size[k] + 1L, ends[k])])
-    list(cols = cols, gap = print_fit_gap(widths[cols]))
+    list(cols = cols, gap = print_fit_gap(widths[cols], ls))
   })
   g1 <- panels[[1]]$gap
   panels <- lapply(panels, function(pn) {

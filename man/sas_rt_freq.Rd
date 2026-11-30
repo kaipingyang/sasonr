@@ -4,12 +4,15 @@
 \alias{sas_rt_freq}
 \title{PROC FREQ engine}
 \usage{
-sas_rt_freq(df, sp)
+sas_rt_freq(df, sp, settings = settings_of_session(sas_rt_active()))
 }
 \arguments{
 \item{df}{Input data (after WHERE).}
 
 \item{sp}{Specification built by the translator.}
+
+\item{settings}{The settings of the step (\code{sas_settings()}); by default
+the snapshot of the session that runs the step.}
 }
 \description{
 Runs the FREQ entry of the PROC registry (\code{sas_rt_proc("freq", ...)}).
