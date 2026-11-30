@@ -228,9 +228,12 @@ proc_by_groups <- function(df, by, descending, dsname, info) {
       desc <- function(r) paste(vapply(seq_along(by), function(k) {
         paste0(info[[by[k]]]$disp, " = ", proc_value_text(df[[by[k]]][r], info[[by[k]]]))
       }, ""), collapse = " ")
-      abort_runtime(paste0("Data set WORK.", toupper(dsname), " is not sorted in ",
-                           if (all(descending)) "descending" else "ascending", " sequence. The current BY group has ",
-                           desc(i), " and the next BY group has ", desc(i + 1L), "."))
+      # (class sasonr_by_unsorted: errors.R knows what some procedures leave
+      # in WORK after it)
+      sasonr_abort(paste0("Runtime error: Data set WORK.", toupper(dsname), " is not sorted in ",
+                          if (all(descending)) "descending" else "ascending", " sequence. The current BY group has ",
+                          desc(i), " and the next BY group has ", desc(i + 1L), "."),
+                   c("sasonr_by_unsorted", "sasonr_runtime_error"))
     }
   }
   chg <- rep(FALSE, n)

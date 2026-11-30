@@ -669,12 +669,30 @@ freq_levels <- function(x, wt, info, order) {
     data = order(first),
     formatted = if (is.numeric(x) && is.null(info$fmt)) io else order(txt, method = "radix"),
     freq = {
-      cnt <- vapply(u, function(k) sum(wt[key == k]), 1)
+      cnt <- vapply(u, function(k) stats_seq_sum(wt[key == k]), 1)
       miss <- if (is.numeric(x)) !is.na(sas_miss_code(rv)) else !nzchar(sas_rt_rtrim(rv))
       order(!miss, -cnt, txt, method = "radix")
     }
   )
   list(keys = u[ord], values = rv[ord], text = txt[ord], key = key)
+}
+
+# Weighted frequencies are sums of the weights in double precision, one
+# addition after another in observation order (as the PROC MEANS sums), not R's
+# extended-precision sum().  `g`: the cell of each observation.
+freq_wsum <- function(w, g) vapply(split(w, g), stats_seq_sum, 1)
+
+# Cumulative frequencies: running double sums.
+freq_cumsum <- function(x) if (length(x)) as.numeric(stats::filter(as.numeric(x), 1, method = "recursive")) else numeric()
+
+# Weights whose sums are exact (integers with a total below 2**53, multiples
+# of 2**-20 with a total below 2**33) give the same counts in any order of the
+# additions; other weights are supported where the order is measured (the
+# cells of a one-way table and their total).
+freq_exact_weights <- function(w) {
+  tot <- stats_seq_sum(abs(w))
+  s <- w * 2^20
+  (all(w == trunc(w)) && tot < 2^53) || (all(s == trunc(s)) && tot < 2^33)
 }
 
 freq_is_missing <- function(x) {
@@ -924,7 +942,7 @@ freq_one_request <- function(db, wt, rq, sp) {
   miss_opt <- isTRUE(o$missing)
   missprint <- isTRUE(o$missprint) && !miss_opt
   anymiss <- Reduce(`|`, lapply(vars, function(v) freq_is_missing(db[[v]])), rep(FALSE, nrow(db)))
-  nmiss <- if (miss_opt) 0 else sum(wt[anymiss])
+  nmiss <- if (miss_opt) 0 else stats_seq_sum(wt[anymiss])
   # The TABLES statement options EXPECTED / DEVIATION / CELLCHI2 apply to
   # two-way and multiway tables in the default crosstabulation cell format; the
   # manual states that they have no effect for one-way frequency tables, so
@@ -957,13 +975,23 @@ freq_one_request <- function(db, wt, rq, sp) {
   tab <- array(0, dim = pmax(dims, 0L))
   if (nrow(dd) > 0 && all(dims > 0)) {
     lin <- Reduce(function(a, j) a + (idx[[j]] - 1) * prod(dims[seq_len(j - 1)]), seq_len(k)[-1], idx[[1]])
-    s <- tapply(ww, lin, sum)
+    s <- freq_wsum(ww, lin)
     tab[as.integer(names(s))] <- s
     present <- tapply(rep(1, length(lin)), lin, sum)
     obs <- array(0, dim = dims)
     obs[as.integer(names(present))] <- present
   } else {
     obs <- tab
+  }
+  if (!freq_exact_weights(ww) && k == 1) {
+    # a grand total whose value depends on the order of the additions is not
+    # measured (multi-way tables: below)
+    mcell <- freq_is_missing(lv[[1]]$values)
+    mrow <- freq_is_missing(dd[[vars[1]]])
+    if (stats_seq_sum(as.numeric(tab)) != stats_seq_sum(ww) ||
+        stats_seq_sum(as.numeric(tab)[!mcell]) != stats_seq_sum(ww[!mrow])) {
+      abort_unsupported("PROC FREQ total of non-integer weights that depends on the order of the additions (not measured)", rq$line)
+    }
   }
   neg <- any(ww < 0)
   res <- list(listing = character(), out = NULL, out_cols = NULL, stats = list())
@@ -974,7 +1002,7 @@ freq_one_request <- function(db, wt, rq, sp) {
     if (!miss_opt && !missprint && nmiss > 0) {
       dm <- db[anymiss, , drop = FALSE]
       ml <- freq_levels(dm[[vars[1]]], wt[anymiss], info[[vars[1]]], "internal")
-      mc <- vapply(ml$keys, function(kk) sum(wt[anymiss][ml$key == kk]), 1)
+      mc <- vapply(ml$keys, function(kk) stats_seq_sum(wt[anymiss][ml$key == kk]), 1)
       mo <- list()
       mo[[vars[1]]] <- ml$values
       mo$count <- unname(mc)
@@ -1008,6 +1036,12 @@ freq_one_request <- function(db, wt, rq, sp) {
     abort_unsupported("MISSPRINT with statistics for a table that is not 2x2 (only the 2x2 layout is supported)", rq$line)
   }
   res$stats <- freq_request_stats(stat_tab, stat_lv, vars, info, o, sp, nmiss)
+  # the cell, row, column and grand totals of a multi-way table of
+  # non-integer weights (the order of their additions) are not measured; the
+  # statistics above name their own limits first
+  if (k > 1 && !freq_exact_weights(ww)) {
+    abort_unsupported("PROC FREQ multi-way tables with non-integer weights (the order of the weighted sums is not measured)", rq$line)
+  }
   segs <- c(res$pieces, if (length(res$listing)) list(freq_lines_seg(res$listing)),
             freq_stats_listing(res$stats, tab, vars, info, o, sp, pieces = TRUE))
   # the tables of the request: OneWayFreqs / CrossTabFreqs, then the
@@ -1063,9 +1097,9 @@ freq_oneway <- function(tab, obs, l, vars, info, o, nmiss, neg, missprint) {
   cnt <- as.numeric(tab)
   is_m <- if (n > 0) freq_is_missing(l$values) else logical()
   if (missprint) {
-    tot <- sum(cnt[!is_m])
+    tot <- stats_seq_sum(cnt[!is_m])
   } else {
-    tot <- sum(cnt)
+    tot <- stats_seq_sum(cnt)
   }
   test <- freq_oneway_test_spec(o, cnt)
   if (!is.null(test)) {
@@ -1074,10 +1108,11 @@ freq_oneway <- function(tab, obs, l, vars, info, o, nmiss, neg, missprint) {
       abort_unsupported("CHISQ TESTP= / TESTF= with NOFREQ / NOPERCENT / NOCUM (not supported)")
     }
   }
-  pct <- cnt / tot * 100
+  # (the count times 100, then divided by the total: measured with weights)
+  pct <- cnt * 100 / tot
   pct[is_m & missprint] <- NA
-  cum <- cumsum(ifelse(is_m & missprint, 0, cnt))
-  cpct <- cum / tot * 100
+  cum <- freq_cumsum(ifelse(is_m & missprint, 0, cnt))
+  cpct <- cum * 100 / tot
   show_pct <- !isTRUE(o$nopercent) && !neg
   show_cum <- !isTRUE(o$nocum)
   # the OneWayFreqs table: the raw class values and the statistics; the
@@ -2311,7 +2346,7 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
     if ("binomial" %in% okw) want <- c(want, "binomial")
   }
   want <- unique(want)
-  st <- list(n = sum(tab), nmiss = nmiss)
+  st <- list(n = stats_seq_sum(as.numeric(tab)), nmiss = nmiss)
   if (length(want) == 0) return(st)
   if (any(as.numeric(tab) < 0)) abort_unsupported("statistics with negative weights")
   if (length(sp$by) > 0 && (k != 2L || nrow(tab) != 2L || ncol(tab) != 2L)) {
