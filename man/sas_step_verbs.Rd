@@ -78,8 +78,11 @@ the DATA step of \code{.sas_src}) in place of its translation; the SAS text
 gives the variable attributes of the output data sets and the log. When
 vectorised code meets a data error the step is run again row by row from
 its SAS text, as in \code{\link[=sas_run]{sas_run()}}.
-\item The PROC verbs (\code{\link[=sas_proc_sort]{sas_proc_sort()}}, \code{\link[=sas_proc_means]{sas_proc_means()}} and the others)
-take R arguments (their own page, \link{sas_proc_verbs}).
+\item The PROC verbs (\code{\link[=sas_proc_sort]{sas_proc_sort()}} and the others) take R arguments
+(their own page, \link{sas_proc_verbs}); PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
+TABULATE and COMPARE steps are \code{\link[=sas_proc_step]{sas_proc_step()}} with the call of the
+procedure form (\code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_univariate]{sas_proc_univariate()}},
+\code{\link[=sas_proc_freq]{sas_proc_freq()}}, \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}}, \code{\link[=sas_proc_compare]{sas_proc_compare()}}).
 \item \code{sas_proc_sql()}: the SQL statements of a PROC SQL step.
 \item \code{sas_macro_put()}: in the trace of a run, the lines a macro invocation
 wrote with \%PUT while it was expanded (outside its steps).
@@ -110,7 +113,8 @@ own: it starts outside syntax-check mode, and so do the verbs after it.
 \examples{
 s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
 s |> sas_proc_sort(data = "a", out = "b", by = desc(x))
-s |> sas_proc_means(data = "b", noprint = TRUE, var = x, output = sas_stats_output(out = "m", mean = xm))
+s |> sas_proc_step(sas_proc_means(data = "b", options = sas_means_options(noprint = TRUE), var = x,
+                                  output = sas_stats_output(out = "m", mean = xm)))
 sas_work(s)$m
 # a step that stops with an ERROR: B2 is left with 0 observations, and the
 # step after it is checked but not run

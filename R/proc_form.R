@@ -1,0 +1,840 @@
+# The procedure form of a PROC (spec 12 sections 2, 4-6): a data frame and
+# settings in, a result object (proc_result.R) out, no session.  The step form
+# `sas_proc_step(s, sas_proc_<name>(data = "member", ...))` (script.R) runs the
+# step in a session: the engine reads the input (data set options, WHERE, the
+# read NOTE), hands the WORK data with the session's metadata on its columns
+# to the procedure form (proc_form_of_step(), called by sas_rt_proc()), and
+# merges the result into the session.  So far PROC MEANS, PROC SUMMARY,
+# PROC UNIVARIATE, PROC FREQ, PROC TABULATE and PROC COMPARE (`form` in
+# their PROC registry entry, proc_registry.R).
+
+# The options of the PROC statement of each procedure form: the formal
+# arguments of its constructor and their kind ("flag": TRUE/FALSE, "number",
+# "string").  The option parser of the procedure checks the values.
+proc_option_types <- list(
+  compare = c(noprint = "flag", brief = "flag", nosummary = "flag", listall = "flag", maxprint = "number",
+              method = "string", criterion = "number", outnoequal = "flag", outbase = "flag", outcomp = "flag",
+              outdif = "flag", outall = "flag", outpercent = "flag"),
+  means = c(noprint = "flag", print = "flag", nway = "flag", missing = "flag", descending = "flag",
+            order = "string", maxdec = "number", fw = "number", alpha = "number", vardef = "string",
+            qntldef = "number", pctldef = "number", qmethod = "string", exclnpwgt = "flag", nonobs = "flag",
+            idmin = "flag", threads = "flag", nothreads = "flag", notrap = "flag", stackodsoutput = "flag"),
+  freq = c(noprint = "flag", nlevels = "flag", order = "string", page = "flag", compress = "flag")
+)
+
+#' Options of the PROC MEANS and PROC SUMMARY statement
+#'
+#' Builds the `options` argument of [sas_proc_means()] and
+#' [sas_proc_summary()]: one argument per option of the PROC statement that
+#' sasonr implements, with the default of the statement. An option that is
+#' not an argument here is not implemented. A plain list
+#' (`options = list(nway = TRUE, maxdec = 2)`) is accepted too and checked by
+#' the same rules. The input data set (`data`) and the statistic keywords
+#' (`stats`) are arguments of the procedure, not options.
+#'
+#' @param noprint No printed table (PROC MEANS).
+#' @param print A printed table (PROC SUMMARY prints nothing without it).
+#' @param nway Only the combination of all CLASS variables in the output data
+#'   sets.
+#' @param missing Missing values of CLASS variables form groups.
+#' @param descending The OUTPUT data sets list the types in descending order.
+#' @param order The order of the CLASS levels: `"internal"` (the default),
+#'   `"formatted"`, `"freq"` or `"data"` (`"unformatted"` is `"internal"`).
+#' @param maxdec The number of decimals of the printed statistics (0 to 8).
+#' @param fw The field width of the printed statistics (12 by default).
+#' @param alpha The confidence level of the confidence limits is
+#'   `1 - alpha` (0.05 by default).
+#' @param vardef The divisor of the variance: `"df"` (the default), `"n"`,
+#'   `"wdf"` or `"weight"` (`"wgt"`).
+#' @param qntldef,pctldef The definition of the quantiles (1 to 5; 5 by
+#'   default); the two names are the same option.
+#' @param qmethod The quantile method: only `"os"`.
+#' @param exclnpwgt Observations with a weight that is not positive are left
+#'   out.
+#' @param nonobs No N Obs column in the printed table.
+#' @param idmin The ID values of the minimum instead of the maximum.
+#' @param threads,nothreads,notrap,stackodsoutput Accepted; they do not
+#'   change the results.
+#' @return A `sasonr_proc_options` object: the options given, in the order
+#'   given (switches that are `FALSE` and values that are `NULL` left out).
+#' @examples
+#' sas_means_options(nway = TRUE, maxdec = 2)
+#' df <- data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))
+#' df |> sas_proc_means(options = sas_means_options(maxdec = 1), stats = c(n, mean), class = arm, var = aval)
+#' @export
+sas_means_options <- function(noprint = FALSE, print = FALSE, nway = FALSE, missing = FALSE, descending = FALSE,
+                              order = NULL, maxdec = NULL, fw = NULL, alpha = NULL, vardef = NULL, qntldef = NULL,
+                              pctldef = NULL, qmethod = NULL, exclnpwgt = FALSE, nonobs = FALSE, idmin = FALSE,
+                              threads = FALSE, nothreads = FALSE, notrap = FALSE, stackodsoutput = FALSE) {
+  nms <- proc_options_names(sys.call(), names(formals(sys.function())))
+  out <- proc_options_new("means", mget(nms, envir = environment()))
+  # two names of one option must not disagree (neither silently wins)
+  if (!is.null(out$qntldef) && !is.null(out$pctldef) && !identical(as.numeric(out$qntldef), as.numeric(out$pctldef))) {
+    rlang::abort("`qntldef` and `pctldef` are the same option; give one value.", class = "sasonr_error")
+  }
+  out
+}
+
+#' Options of the PROC FREQ statement
+#'
+#' Builds the `options` argument of [sas_proc_freq()]: one argument per
+#' option of the PROC FREQ statement that sasonr implements, with the default
+#' of the statement. An option that is not an argument here is not
+#' implemented. A plain list (`options = list(order = "freq")`) is accepted
+#' too and checked by the same rules. The input data set (`data`) is an
+#' argument of the procedure, not an option.
+#'
+#' @param noprint No printed output (the OUT= data sets and the data set of
+#'   the OUTPUT statement are still written).
+#' @param nlevels The table of the number of levels of each variable.
+#' @param order The order of the levels: `"internal"` (the default),
+#'   `"formatted"`, `"freq"` or `"data"` (`"unformatted"` is `"internal"`).
+#' @param page,compress Accepted only with `noprint = TRUE`: the page layout they ask for is not
+#'   implemented, so with printed output they fail loud.
+#' @return A `sasonr_proc_options` object: the options given, in the order
+#'   given (switches that are `FALSE` and values that are `NULL` left out).
+#' @examples
+#' sas_freq_options(order = "freq", nlevels = TRUE)
+#' ae <- data.frame(sev = c("MILD", "SEVERE", "MILD"))
+#' ae |> sas_proc_freq(options = sas_freq_options(order = "freq"), tables = sas_freq_tables("sev"))
+#' @export
+sas_freq_options <- function(noprint = FALSE, nlevels = FALSE, order = NULL, page = FALSE, compress = FALSE) {
+  nms <- proc_options_names(sys.call(), names(formals(sys.function())))
+  proc_options_new("freq", mget(nms, envir = environment()))
+}
+
+# The full names of the arguments of a constructor call, in the order given.
+proc_options_names <- function(call, formal_names) {
+  nms <- names(call)[-1] %||% rep("", length(call) - 1L)
+  if (any(!nzchar(nms))) rlang::abort("Give each option by its name (`nway = TRUE`).", class = "sasonr_error")
+  formal_names[pmatch(nms, formal_names, duplicates.ok = FALSE)]
+}
+
+# The options object of procedure `proc` from the values of its constructor.
+proc_options_new <- function(proc, vals) {
+  types <- proc_option_types[[proc]]
+  out <- list()
+  for (nm in names(vals)) {
+    v <- vals[[nm]]
+    if (is.null(v)) next
+    ty <- types[[nm]]
+    if (ty == "flag") {
+      if (!rlang::is_bool(v)) rlang::abort(paste0("`", nm, "` must be TRUE or FALSE."), class = "sasonr_error")
+      if (!v) next
+    } else if (ty == "number") {
+      if (!is.numeric(v) || length(v) != 1L || is.na(v)) rlang::abort(paste0("`", nm, "` must be one number."), class = "sasonr_error")
+    } else if (!rlang::is_string(v)) {
+      rlang::abort(paste0("`", nm, "` must be one string."), class = "sasonr_error")
+    }
+    out[[nm]] <- v
+  }
+  structure(out, class = c("sasonr_proc_options", "list"), proc = proc)
+}
+
+#' @export
+print.sasonr_proc_options <- function(x, ...) {
+  v <- unclass(x)
+  attr(v, "proc") <- NULL
+  cat("<sasonr PROC ", toupper(attr(x, "proc", exact = TRUE)), " options>",
+      if (!length(v)) " (the defaults)", "\n", sep = "")
+  for (nm in names(v)) cat("  ", nm, " = ", if (is.character(v[[nm]])) encodeString(v[[nm]], quote = "\"") else format(v[[nm]]), "\n", sep = "")
+  invisible(x)
+}
+
+# The `options` argument of a procedure as a plain named list of option
+# values: NULL, an object of its constructor, or a list checked by the
+# constructor.
+proc_options_list <- function(name, options) {
+  sp <- proc_api_spec[[name]]
+  ctor <- sp$options_fn
+  if (is.null(options)) return(list())
+  if (inherits(options, "sasonr_proc_options")) {
+    if (!identical(attr(options, "proc", exact = TRUE), sp$options_of)) {
+      rlang::abort(paste0("`options` of `sas_proc_", name, "()` must come from `", ctor, "()`."), class = "sasonr_error")
+    }
+    v <- unclass(options)
+    attr(v, "proc") <- NULL
+    return(v)
+  }
+  if (!is.list(options) || is.object(options)) {
+    rlang::abort(paste0("`options` must come from `", ctor, "()` or be a named list."), class = "sasonr_error")
+  }
+  if (length(options) && (is.null(names(options)) || any(!nzchar(names(options))))) {
+    rlang::abort("`options` must be a named list.", class = "sasonr_error")
+  }
+  bad <- setdiff(names(options), names(proc_option_types[[sp$options_of]]))
+  if (length(bad)) {
+    rlang::abort(c(paste0("Unknown option of PROC ", toupper(name), ": `", bad[1], "`."),
+                   i = paste0("The options are the arguments of `", ctor, "()`.")), class = "sasonr_error")
+  }
+  proc_options_list(name, do.call(ctor, options))
+}
+
+# The data set arguments of a procedure form by role (proc_api_spec `ds` and
+# `ds_in`): `input` the data sets it reads (the first one is its main input),
+# `output` the data sets it writes (WORK member names in both forms).
+proc_form_ds <- function(name) {
+  sp <- proc_api_spec[[name]]
+  ds <- sp$ds %||% character()
+  input <- sp$ds_in %||% character()
+  if (!length(input) || !all(input %in% ds)) {
+    rlang::abort(paste0("PROC ", toupper(name), " has no input data set argument"), class = "sasonr_internal_error")
+  }
+  list(input = input, output = setdiff(ds, input))
+}
+
+# The arguments of a call of a procedure form, by role: the data set
+# arguments (`ds`, named; the first unnamed argument is the main input),
+# options, stats, .settings and the statements (in order).  Expressions, not
+# evaluated.
+proc_form_split <- function(name, args) {
+  roles <- proc_form_ds(name)
+  main <- roles$input[1]
+  nms <- names(args) %||% rep("", length(args))
+  pos <- which(!nzchar(nms))
+  if (length(pos) > 1L || (length(pos) == 1L && (pos != 1L || main %in% nms))) {
+    rlang::abort(paste0("Every argument of `sas_proc_", name, "()` but the first (`", main, "`) must be named."),
+                 class = "sasonr_error")
+  }
+  nms[pos] <- main
+  names(args) <- nms
+  ds_args <- c(roles$input, roles$output)
+  special <- c(ds_args, "options", "stats", ".settings")
+  for (nm in special) {
+    if (sum(nms == nm) > 1L) rlang::abort(paste0("`", nm, "` is given twice."), class = "sasonr_error")
+  }
+  ds <- args[intersect(ds_args, nms)]
+  list(ds = ds[order(match(names(ds), ds_args))], options = args[["options", exact = TRUE]],
+       stats = args[["stats", exact = TRUE]], settings = args[[".settings", exact = TRUE]],
+       has_settings = ".settings" %in% nms, stmts = args[!nms %in% special])
+}
+
+# The step IR of a procedure form: `ds` the data set references by argument
+# (a name or a sas_dataset() value; the main input NULL or left out: _LAST_),
+# `options` the options argument (evaluated), `stats` the statistics (an
+# expression), `stmts` the statement arguments (expressions, in order).
+# `check_text`: refuse SAS syntax in a plain string (a call written in R; the
+# round trip of a parsed step does not check it, as before).
+proc_form_ir <- function(name, ds, options, stats, stmts, line = 1L, check_text = TRUE) {
+  sp <- proc_api_spec[[name]]
+  fn <- paste0("`sas_proc_", name, "()`")
+  if (length(stmts) && (is.null(names(stmts)) || any(!nzchar(names(stmts))))) {
+    rlang::abort(paste0("Every argument of ", fn, " but `", proc_form_ds(name)$input[1], "` must be named."), class = "sasonr_error")
+  }
+  if (".sas_src" %in% names(stmts)) {
+    rlang::abort(paste0("`.sas_src` is an argument of `sas_proc_step()`, not of ", fn, "."), class = "sasonr_error")
+  }
+  opt_names <- names(proc_option_types[[sp$options_of]])
+  # (an option named like a statement of the procedure is the statement here:
+  # TABULATE FORMAT=)
+  wrong <- intersect(setdiff(names(stmts), sp$stmts), opt_names)
+  if (length(wrong)) {
+    rlang::abort(c(paste0("`", wrong[1], "` is an option of the PROC statement, not an argument of ", fn, "."),
+                   i = paste0("Give it in `options = ", sp$options_fn, "(", wrong[1], " = ...)`.")), class = "sasonr_error")
+  }
+  bad <- setdiff(names(stmts), sp$stmts)
+  if (!is.null(stats) && is.null(sp$stat)) bad <- c("stats", bad)
+  if (length(bad)) rlang::abort(paste0("Unknown argument of ", fn, ": `", bad[1], "`."), class = "sasonr_error")
+  ds <- Filter(Negate(is.null), ds)
+  # SAS syntax in a plain string (a plain string is a name or a value)
+  where <- stmts[names(stmts) == "where"]
+  plain_opts <- vapply(ds, function(d) rlang::is_string(d) && !inherits(d, "sas_stmt_text") && grepl("(", d, fixed = TRUE), NA)
+  if (check_text && (any(vapply(where, function(w) is.character(w), NA)) || any(plain_opts))) {
+    rlang::abort(c("A WHERE condition or data set options in a plain string.",
+                   i = "Use `sas_expr()` for WHERE and `sas_dataset()` for data set options."), class = "sasonr_error")
+  }
+  opts <- c(ds, proc_options_list(name, options), if (!is.null(stats)) list(stats = stats))
+  proc_ir_of_args(name, opts, stmts, line)
+}
+
+# The member name of a data frame given to a procedure form: the name of the
+# variable it was given as (`adlb |> sas_proc_means()`), else `default`.
+proc_form_data_name <- function(e, default = "data") {
+  nm <- if (is.symbol(e)) tolower(as.character(e)) else ""
+  if (!grepl("^[a-z_][a-z0-9_]{0,31}$", nm) || nm %in% c("_null_", "_last_", "_data_", "_all_")) default else nm
+}
+
+# The data frames of a procedure form as the input of one step (spec 12a
+# sections 3-5), in a scratch session: the import of sas_session_add() (the
+# metadata from the column attributes, defaults where a column carries none;
+# the values as WORK stores them).  `inputs`: a named list, member name ->
+# data frame.  Attributes stamped for another variable fail loud: a procedure
+# form has no earlier metadata that could tell a copy from a rename.
+proc_form_import <- function(inputs) {
+  for (df in inputs) {
+    if (!is.data.frame(df)) rlang::abort("`data` must be a data frame.", class = "sasonr_error")
+    nms <- names(df)
+    for (j in seq_along(df)) {
+      v <- attr(df[[j]], "sasonr.var", exact = TRUE)
+      if (!is.null(v) && !identical(tolower(v), tolower(nms[j]))) {
+        sasonr_abort(paste0("column ", nms[j], " carries the attributes of variable ", toupper(v),
+                            " (copied by an R operation); remove its attributes first"), "sasonr_attr_inherited")
+      }
+    }
+  }
+  tmp <- SasSession$new()
+  session_add_work(tmp, inputs)
+  tmp
+}
+
+# Run a procedure form on data frames: `inputs` a named list (member name ->
+# data frame; the first one the main input), `step` its IR (its data set
+# references name those members), `settings` a sasonr_settings.  The data
+# frames are imported into a scratch WORK library, the main input read
+# through the reading code of the step (data set options, WHERE), and the
+# step computed by the registry entry with the settings: the same builder
+# (`form$step_spec`) and computation as a step of a program.  Returns
+# list(res, spec, warnings): the result object, the computation spec and the
+# WARNINGs of the PROC statement.  `read`: the observations of the input data
+# set when the main input was read before (the step of a session), else the
+# rows of the main input data frame.  `reads`: the further inputs as the
+# step of a session read them (`.in`), else NULL: they are read here from
+# the data frames (`reads` of `form$step_spec`).
+proc_form_run <- function(name, inputs, step, settings, call = NULL, read = NULL, reads = NULL) {
+  if (!inherits(settings, "sasonr_settings")) {
+    rlang::abort("`.settings` must come from `sas_settings()`.", class = "sasonr_error")
+  }
+  form <- proc_form_entry(name)
+  tmp <- proc_form_import(inputs)
+  # the line size the checks of the step read (rt_linesize(): TABULATE's
+  # WARNINGs) is that of the settings
+  tmp$options$linesize <- settings$linesize
+  on.exit(tmp$close(), add = TRUE)
+  old <- sas_rt_active(tmp)
+  on.exit(sas_rt_active(old), add = TRUE)
+  b <- with_fmt_catalog(settings$formats, form$step_spec(step, tmp$meta, NULL))
+  env <- new.env(parent = asNamespace("sasonr"))
+  env$work <- tmp$work
+  d <- eval(parse(text = proc_source_code(b$inp), keep.source = FALSE), envir = env)
+  # the further inputs of the step (`reads`: COMPARE COMPARE=, TABULATE
+  # CLASSDATA=), read on their own (no WHERE, no data set options of the
+  # main input)
+  inputs_read <- if (!is.null(reads)) reads[names(b$reads)] else
+    lapply(b$reads, function(r) eval(parse(text = proc_source_code(r), keep.source = FALSE), envir = env))
+  sas_rt_active(old)
+  res <- proc_compute(name, d, b$spec, settings, inputs_read)
+  res$call <- call
+  read <- read %||% nrow(get(names(inputs)[1], envir = tmp$work))
+  res$obs <- list(read = read, used = nrow(d), excluded = read - nrow(d))
+  list(res = validate_sasonr_proc_result(res), spec = b$spec, warnings = b$warnings)
+}
+
+# A procedure form called from R: `ds` the values of its data set arguments
+# (inputs: data frames; outputs: names), `ds_exprs` their expressions (the
+# member names of the inputs).  The IR from its arguments, run on the data
+# frames; the WARNINGs of the PROC statement come first in the messages.
+proc_form_call <- function(name, ds, ds_exprs, stmts, options, stats, settings, call) {
+  roles <- proc_form_ds(name)
+  inputs <- list()
+  refs <- list()
+  for (arg in roles$input) {
+    v <- ds[[arg]]
+    if (is.null(v) && !identical(arg, roles$input[1])) next
+    if (!is.data.frame(v)) {
+      rlang::abort(c(paste0("`", arg, "` of `sas_proc_", name, "()` must be a data frame."),
+                     i = "Inside `sas_proc_step()` it names a data set of the session instead."), class = "sasonr_error")
+    }
+    # one member per data frame, named after its variable (unique)
+    member <- proc_form_data_name(ds_exprs[[arg]], arg)
+    if (member %in% names(inputs)) member <- if (arg %in% names(inputs)) paste0(arg, length(inputs) + 1L) else arg
+    inputs[[member]] <- v
+    refs[[arg]] <- member
+  }
+  for (arg in roles$output) {
+    v <- ds[[arg]]
+    if (is.null(v)) next
+    if (is.data.frame(v)) {
+      rlang::abort(paste0("`", arg, "` of `sas_proc_", name, "()` names an output data set (a string)."), class = "sasonr_error")
+    }
+    refs[[arg]] <- v
+  }
+  step <- proc_form_ir(name, refs, options, stats, stmts)
+  out <- proc_form_run(name, inputs, step, settings, call)
+  res <- out$res
+  res$messages <- c(out$warnings %||% character(), res$messages)
+  res
+}
+
+# The translation of a step of a procedure with its procedure form (the
+# registry entry's `form`, proc_registry.R): the code reads the main input
+# (the snapshot: data set options, WHERE, the read NOTE) and runs the
+# procedure; the step layer merges the result `.r` into the session
+# (step_finish(), proc_step_merge(); `merge = TRUE`).  `form$step_spec`
+# builds the computation, `form$outputs` gives the output data sets the
+# translation knows (their names, metadata and compile-time WARNINGs).
+translate_proc_form <- function(step, meta, last) {
+  form <- proc_form_entry(step$name)
+  b <- form$step_spec(step, meta, last)
+  spec <- b$spec
+  pname <- step$name
+  # the further inputs (`reads`: COMPARE COMPARE=, TABULATE CLASSDATA=): read
+  # after the main input, each with its read NOTE, and given to the procedure
+  # as `.in`
+  reads <- b$reads %||% list()
+  # WARNINGs of the PROC statement written when the step runs, before its
+  # NOTEs (registry `form$run_warnings`: TABULATE), else at compile time
+  run_warn <- isTRUE(form$run_warnings) && length(b$warnings)
+  code <- c(
+    sprintf("# ---- PROC %s (SAS line %d)", toupper(pname), as.integer(step$line)),
+    if (run_warn) paste0(".log <- c(.log, ", r_lit(stats::setNames(b$warnings, rep("msg", length(b$warnings)))), ")"),
+    paste0(".df <- ", proc_source_code(b$inp)),
+    if (length(reads)) paste0(".in <- list(", paste0(names(reads), " = ", vapply(reads, proc_source_code, ""), collapse = ", "), ")"),
+    "# the engine merges the result .r into the session (proc_merge_session())",
+    paste0(".r <- sas_rt_proc(\"", pname, "\", .df, ", r_lit(spec), ", .settings", if (length(reads)) ", .in", ")")
+  )
+  o <- form$outputs(spec)
+  list(code = paste(code, collapse = "\n"), level = "PROC", reasons = paste("PROC", toupper(pname)),
+       line = step$line, outputs = o$names, meta = o$meta, compile_notes = c(if (!run_warn) b$warnings, o$warnings),
+       merge = TRUE)
+}
+
+# The input data sets of a step of sas_proc_step(), resolved when the engine
+# translates the step (run.R): the translation then replaces the session's
+# metadata with that of the OUTPUT data sets and sets _LAST_ to the last one,
+# so the input cannot be resolved again when the step runs (`out = "a"` on
+# `data = "a"`, or no `data` and an OUTPUT data set).  `name` the main input
+# member, `meta` its metadata after its data set options, `members` the
+# metadata of the members named by the other input data set arguments.
+# Without compile-time messages: the engine writes them when it translates
+# the step.
+proc_form_input <- function(step, meta, last) {
+  old <- sas_rt_active(NULL)
+  on.exit(sas_rt_active(old), add = TRUE)
+  inp <- proc_input(step, meta, last)
+  members <- list()
+  for (arg in proc_form_ds(step$name)$input[-1]) {
+    ref <- step$options[[arg]]
+    if (!is.null(ref) && !grepl(".", ref$name, fixed = TRUE)) members[ref$name] <- list(meta[[ref$name]])
+  }
+  list(name = inp$ds$name, meta = proc_meta(inp$st, inp$ds$out_names), members = members)
+}
+
+# The step of sas_proc_step() (sas_rt_proc() of the translated code, with the
+# step in `pf` and its inputs as translated in `pf$input`, proc_form_input()):
+# the snapshot of the session for the procedure form.  The engine has read
+# the main input (`df`, after its data set options and WHERE, writing its
+# NOTE); it goes to the procedure with its metadata on its columns.  Every
+# other input data set argument of the step (proc_api_spec `ds_in`: TABULATE
+# CLASSDATA=, COMPARE COMPARE=) names a member of the session: the member
+# with its metadata (for the computation spec); the engine has read it too
+# (`inputs`, `.in` of the translated code: its own read, without the WHERE
+# and data set options of the main input, with its read NOTE), and the
+# procedure gets that reading.  Output data set arguments stay names.  The
+# procedure must build the computation the translation built (`spec`), else
+# it fails loud.
+proc_form_of_step <- function(pf, name, df, spec, settings, inputs_read = NULL) {
+  s <- sas_rt_active()
+  step <- pf$step
+  roles <- proc_form_ds(name)
+  inp <- pf$input
+  if (is.null(inp)) rlang::abort("The step of a procedure form has no translated input", class = "sasonr_internal_error")
+  main <- inp$name
+  inputs <- stats::setNames(list(meta_to_columns(tibble::as_tibble(df), inp$meta)), main)
+  twice <- FALSE
+  for (arg in roles$input[-1]) {
+    ref <- step$options[[arg]]
+    if (is.null(ref)) next
+    if (ref$name %in% names(inputs)) {
+      # the main input as a further input (COMPARE= the BASE= data set,
+      # CLASSDATA= the DATA= data set): its rows are the engine's own read
+      # (`inputs_read`, without the WHERE and the data set options of the
+      # main input), its metadata that of the snapshot: the member's, unless
+      # the data set options of the main input change it
+      twice <- twice || (identical(ref$name, main) && length(step$options[[roles$input[1]]]$options) > 0L)
+      next
+    }
+    inputs[[ref$name]] <- proc_form_member(s, ref$name, inp$members[[ref$name]], step$line)
+  }
+  step$stmts <- Filter(function(x) !identical(x$stmt, "where"), step$stmts)
+  step$options[[roles$input[1]]] <- list(name = main, options = list(), line = step$line)
+  # the observations read: those of the input data set, before its data set
+  # options and WHERE (the engine read `df` after them)
+  read <- nrow(get0(main, envir = s$work, inherits = FALSE) %||% df)
+  out <- proc_form_run(name, inputs, step, settings, pf$call, read = read, reads = inputs_read)
+  if (!identical(out$spec, spec)) {
+    # the computation reads the metadata of the further input, which the
+    # data set options of the main input changed in the snapshot
+    if (twice) {
+      abort_unsupported(paste0("PROC ", toupper(name), " reading data set WORK.", toupper(main),
+                               " twice, once with data set options that change its variables"), step$line)
+    }
+    rlang::abort(paste0("The procedure form of PROC ", toupper(name), " built another computation than the step"),
+                 class = "sasonr_internal_error")
+  }
+  out$res
+}
+
+# A member of the session's WORK library with its metadata `meta` (as the
+# translation saw it) on its columns: the snapshot of a data set argument; a
+# library member fails loud.  The sort information of the member stays in
+# the session, as for the main input (proc_form_input() gives its variables'
+# metadata only): the import of a procedure form refuses a data frame that
+# carries sort information (session_add_work()), which it cannot check.
+proc_form_member <- function(s, member, meta, line) {
+  if (grepl(".", member, fixed = TRUE)) abort_unsupported(paste0("the library member ", toupper(member), " as a data set argument of a procedure"), line)
+  d <- get0(member, envir = s$work, inherits = FALSE)
+  if (is.null(d) || is.null(meta)) abort_unsupported(paste0("data set WORK.", toupper(member), " does not exist"), line)
+  meta$sortedby <- NULL
+  meta$sortedby_unknown <- NULL
+  meta_to_columns(tibble::as_tibble(d), meta)
+}
+
+#' PROC MEANS and PROC SUMMARY
+#'
+#' The procedure form of PROC MEANS and PROC SUMMARY: one step on a data
+#' frame, without a session. The result is a value (a `sasonr_proc_result`)
+#' that holds the ODS tables, the OUTPUT data sets, the listing and the
+#' messages of the step; nothing is printed until the result is printed.
+#'
+#' In a session the same call runs as a step inside [sas_proc_step()]: there
+#' `data` names a data set of the session (`data = "adlb"`, or with data set
+#' options `data = sas_dataset("adlb", where = sas_expr("aval > 0"))`), and
+#' the step writes the log, the listing and the OUTPUT data sets of the
+#' session. Inside `sas_proc_step()` the call is not run as written: the step
+#' gives it the data set of the session and the settings of the session.
+#'
+#' The options of the PROC statement are one argument, `options`
+#' ([sas_means_options()] or a plain list). `data` and `stats` (the
+#' statistic keywords) are arguments of their own. Each statement is an
+#' argument named after it, in the order of the step (a statement given twice
+#' is two arguments): variable names (`class = c(arm, week)`, `var = aval`,
+#' `by = c(arm, desc(week))`), the statement's SAS text as strings
+#' (`var = "x1-x5"`), a WHERE condition built by [sas_expr()], FORMAT as a
+#' named vector (`format = c(aval = "8.2")`), LABEL as a named vector, and the
+#' OUTPUT statement built by [sas_stats_output()]. Statements: `var`,
+#' `class`, `by`, `id`, `where`, `freq`, `weight`, `types`, `ways`, `output`,
+#' `format`, `label`, `attrib`. A value held in a variable is injected with
+#' `!!`.
+#'
+#' The variables of the data frame take their label, format, informat and
+#' length from the column attributes (`label`, the format attribute of haven,
+#' `sasonr.length`); a column without them gets the defaults (character
+#' length the longest value in bytes, numbers 8, no format). Character,
+#' double and integer columns are accepted, and Date, POSIXct (UTC) and hms
+#' columns are converted. A data frame that carries sort information (the
+#' `sasonr.sortedby` attribute, which the metadata of a sorted data set puts
+#' on it) fails loud, as in [sas_session_add()]: the sort information of a
+#' data frame is not checked yet.
+#'
+#' @param data A data frame (the input data set).
+#' @param ... The statements, as arguments named after them.
+#' @param options The options of the PROC statement: [sas_means_options()],
+#'   or a list of them.
+#' @param stats The statistic keywords as names or strings
+#'   (`stats = c(n, mean, std)`); without them N, MEAN, STD, MIN and MAX.
+#' @param .settings The settings the procedure reads (LINESIZE, the user
+#'   formats, the TITLE lines that head the listing, ...): [sas_settings()].
+#' @return A `sasonr_proc_result`. Printing it shows the output: the HTML
+#'   document in the viewer when R runs interactively with one, the listing
+#'   otherwise, the HTML document in a knitr document;
+#'   `options(sasonr.print = "html")`, `"listing"` or `"both"` chooses. A
+#'   result without printed output prints one line. The parts:
+#'   `as_tibble()` and `tidy()` the main ODS table (the BY variables in front),
+#'   `glance()` one row of facts about the step, [sas_tables()] all ODS tables,
+#'   [sas_out()] an OUTPUT data set, [sas_listing()], [sas_log()] (the
+#'   WARNINGs and NOTEs of the computation), [sas_html()]; `res$call` the call.
+#' @examples
+#' adlb <- data.frame(arm = c("A", "A", "B", "B"), aval = c(10.2, 11.8, 10.9, 10.4))
+#' res <- adlb |> sas_proc_means(stats = c(n, mean), class = arm, var = aval)
+#' res
+#' tibble::as_tibble(res)
+#' # an OUTPUT data set, with PROC SUMMARY (no printed table)
+#' res <- adlb |> sas_proc_summary(options = sas_means_options(nway = TRUE), class = arm, var = aval,
+#'                                 output = sas_stats_output(out = "stats", mean = m_aval))
+#' sas_out(res, "stats")
+#' @export
+sas_proc_means <- function(data, ..., options = NULL, stats = NULL, .settings = sas_settings()) {
+  proc_form_call("means", list(data = data), list(data = substitute(data)), rlang::enexprs(...), options,
+                 rlang::enexpr(stats), .settings, match.call())
+}
+
+#' @rdname sas_proc_means
+#' @export
+sas_proc_summary <- function(data, ..., options = NULL, stats = NULL, .settings = sas_settings()) {
+  proc_form_call("summary", list(data = data), list(data = substitute(data)), rlang::enexprs(...), options,
+                 rlang::enexpr(stats), .settings, match.call())
+}
+
+#' PROC FREQ
+#'
+#' The procedure form of PROC FREQ: one step on a data frame, without a
+#' session. The result is a value (a `sasonr_proc_result`) that holds the ODS
+#' tables, the OUT= data sets, the listing and the messages of the step;
+#' nothing is printed until the result is printed.
+#'
+#' In a session the same call runs as a step inside [sas_proc_step()]: there
+#' `data` names a data set of the session (`data = "ae"`, or with data set
+#' options `data = sas_dataset("ae", where = sas_expr("aeser = 'Y'"))`), and
+#' the step writes the log, the listing and the output data sets of the
+#' session. Inside `sas_proc_step()` the call is not run as written: the step
+#' gives it the data set of the session and the settings of the session.
+#'
+#' The options of the PROC statement are one argument, `options`
+#' ([sas_freq_options()] or a plain list); `data` is an argument of its own.
+#' Each statement is an argument named after it, in the order of the step (a
+#' statement given twice is two arguments): `tables` built by
+#' [sas_freq_tables()] (`tables = sas_freq_tables("arm*sev / chisq")`), `by`
+#' as variable names (`by = c(arm, desc(week))`), `where` built by
+#' [sas_expr()], `weight` as a variable name or the statement's text
+#' (`weight = "count / zeros"`), `exact` built by [sas_freq_exact()],
+#' `output` as the statement's text (`output = "out=stats chisq"`), FORMAT and
+#' LABEL as named vectors (`format = c(sev = "$sevf.")`), and `attrib`. A
+#' value held in a variable is injected with `!!`.
+#'
+#' The variables of the data frame take their label, format, informat and
+#' length from the column attributes, as for [sas_proc_means()].
+#'
+#' @param data A data frame (the input data set).
+#' @param ... The statements, as arguments named after them.
+#' @param options The options of the PROC statement: [sas_freq_options()],
+#'   or a list of them.
+#' @param .settings The settings the procedure reads (LINESIZE, CENTER, the
+#'   user formats, the TITLE lines that head the listing, ...):
+#'   [sas_settings()].
+#' @return A `sasonr_proc_result`, with the parts and the printing of the
+#'   result of [sas_proc_means()]: `as_tibble()` and `tidy()` give the first
+#'   ODS table of the step (one per BY group, the BY variables in front),
+#'   [sas_tables()] all ODS tables, [sas_out()] an OUT= data set or the data
+#'   set of the OUTPUT statement. Some PROC FREQ output is in the listing but
+#'   not yet an ODS table; for such a result `as_tibble()`, `tidy()`,
+#'   `sas_tables()` and `sas_html()` fail rather than leave it out, and
+#'   printing shows the listing.
+#' @examples
+#' ae <- data.frame(arm = c("A", "A", "B", "B", "B"), sev = c("MILD", "SEVERE", "MILD", "MILD", "SEVERE"))
+#' res <- ae |> sas_proc_freq(tables = sas_freq_tables("sev"))
+#' res
+#' tibble::as_tibble(res)
+#' # the counts of a two-way table as an OUT= data set, without printed output
+#' res <- ae |> sas_proc_freq(options = sas_freq_options(noprint = TRUE),
+#'                            tables = sas_freq_tables("arm*sev / out=counts"))
+#' sas_out(res, "counts")
+#' @export
+sas_proc_freq <- function(data, ..., options = NULL, .settings = sas_settings()) {
+  proc_form_call("freq", list(data = data), list(data = substitute(data)), rlang::enexprs(...), options,
+                 NULL, .settings, match.call())
+}
+
+# Accessors ---------------------------------------------------------------------
+
+check_proc_result <- function(x) {
+  if (!inherits(x, "sasonr_proc_result")) {
+    rlang::abort("`x` must be the result of a procedure (`sas_proc_means()`).", class = "sasonr_error")
+  }
+  x
+}
+
+# Whether the printed output of a result has a part that is not an ODS table
+# yet (PROC FREQ, `diag$freq_lines`: listing lines without an ODS table).
+# Its tables would leave that part out, so the table accessors fail loud;
+# the listing has it.
+proc_result_untabled <- function(x) isTRUE(x$diag$freq_lines)
+
+check_proc_result_tables <- function(x) {
+  check_proc_result(x)
+  if (proc_result_untabled(x)) {
+    abort_unsupported("the ODS tables of a PROC FREQ result with output that is not an ODS table yet (it is in the listing, `sas_listing()`)")
+  }
+  x
+}
+
+#' The parts of a procedure result
+#'
+#' `sas_out()` gives an OUTPUT data set of a procedure result as a tibble:
+#' the variable names as the step wrote them, character values without their
+#' trailing blanks, and the label, format, informat and length of each
+#' variable as column attributes. `sas_tables()` gives all ODS tables of the
+#' result, in output order (one per BY group).
+#' @param x The result of a procedure ([sas_proc_means()]).
+#' @param name The name of the data set (`NULL`: the only one).
+#' @return `sas_out()`: a tibble. `sas_tables()`: a list of ODS tables
+#'   (`sasonr_ods_table`).
+#' @examples
+#' df <- data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))
+#' res <- df |> sas_proc_means(class = arm, var = aval, output = sas_stats_output(out = "m", mean = m))
+#' sas_out(res, "m")
+#' length(sas_tables(res))
+#' @export
+sas_out <- function(x, name = NULL) {
+  check_proc_result(x)
+  outs <- names(x$out)
+  if (is.null(name)) {
+    if (length(outs) != 1L) {
+      rlang::abort(paste0("The result has ", length(outs), " output data sets; give `name`",
+                          if (length(outs)) paste0(" (", paste(toupper(outs), collapse = ", "), ")"), "."), class = "sasonr_error")
+    }
+    name <- outs
+  }
+  if (!rlang::is_string(name)) rlang::abort("`name` must be one data set name.", class = "sasonr_error")
+  o <- x$out[[tolower(name)]]
+  if (is.null(o)) {
+    rlang::abort(paste0("The result has no output data set ", toupper(name), "."), class = "sasonr_error")
+  }
+  d <- tibble::as_tibble(o$data)
+  m <- o$meta
+  for (v in names(d)) {
+    if (is.character(d[[v]])) d[[v]] <- sas_rt_rtrim(sas_rt_char(d[[v]], m$len[[v]]))
+  }
+  meta_to_columns(d, m)
+}
+
+#' @rdname sas_out
+#' @export
+sas_tables <- function(x) {
+  check_proc_result_tables(x)
+  # PROC FREQ tables whose full-precision values are not supported (strict mode)
+  freq_tables_gate(x$tables)
+  structure(x$tables, class = "sasonr_ods_list", sasonr_log = x$messages)
+}
+
+# The main ODS table of a result as one tibble: the tables named as the first
+# one (one per BY group), the BY variables in front.
+proc_result_tibble <- function(x) {
+  check_proc_result_tables(x)
+  tabs <- x$tables
+  if (!length(tabs)) {
+    rlang::abort(c("The result has no ODS table (no printed output).", i = "`sas_out()` gives its output data sets."),
+                 class = "sasonr_error")
+  }
+  first <- attr(tabs[[1]], "name", exact = TRUE)
+  tabs <- Filter(function(tb) identical(attr(tb, "name", exact = TRUE), first), tabs)
+  freq_tables_gate(tabs)
+  parts <- lapply(tabs, function(tb) {
+    d <- tibble::as_tibble(as.data.frame(tb))
+    by <- attr(tb, "by", exact = TRUE)
+    if (is.null(by)) return(d)
+    vals <- tibble::as_tibble(lapply(by$values, function(v) rep(v, nrow(d))))
+    dplyr::bind_cols(vals, d)
+  })
+  dplyr::bind_rows(parts)
+}
+
+#' @exportS3Method tibble::as_tibble
+as_tibble.sasonr_proc_result <- function(x, ...) proc_result_tibble(x)
+
+# broom-style methods (generics in Suggests: registered when generics is loaded)
+#' @exportS3Method generics::tidy
+tidy.sasonr_proc_result <- function(x, ...) proc_result_tibble(x)
+
+#' @exportS3Method generics::glance
+glance.sasonr_proc_result <- function(x, ...) {
+  fn <- if (is.call(x$call)) as.character(x$call[[1]]) else ""
+  fn <- fn[length(fn)]
+  groups <- unique(unlist(lapply(x$tables, function(tb) attr(tb, "by", exact = TRUE)$group)))
+  syserr <- x$macro$syserr$value
+  tibble::tibble(
+    procedure = if (startsWith(fn, "sas_proc_")) toupper(sub("^sas_proc_", "", fn)) else NA_character_,
+    obs_read = if (is.null(x$obs)) NA_integer_ else as.integer(x$obs$read),
+    obs_used = if (is.null(x$obs)) NA_integer_ else as.integer(x$obs$used),
+    obs_excluded = if (is.null(x$obs)) NA_integer_ else as.integer(x$obs$excluded),
+    by_groups = if (length(groups)) length(groups) else NA_integer_,
+    status = x$status,
+    syserr = if (is.null(syserr)) NA_character_ else syserr,
+    tables = length(x$tables),
+    output_data_sets = length(x$out),
+    messages = length(x$messages)
+  )
+}
+
+#' @export
+sas_log_view.sasonr_proc_result <- function(x, format, echo, compact) {
+  log_view_lines(structure(list(), sasonr_log = x$messages), format)
+}
+
+#' @export
+sas_html.sasonr_proc_result <- function(x, file = NULL, log = FALSE) {
+  # parts printed only as listing lines have no ODS table: sas_tables() fails loud first
+  if (proc_result_untabled(x)) return(sas_html(sas_tables(x), file, log))
+  if (!length(x$tables)) {
+    rlang::abort("The result has no ODS table (no printed output), so no HTML document.", class = "sasonr_error")
+  }
+  # display only (the values at the precision of the table templates): not
+  # gated as sas_tables() is
+  sas_html(structure(x$tables, class = "sasonr_ods_list", sasonr_log = x$messages), file, log)
+}
+
+# Printing ------------------------------------------------------------------------
+
+# The one line of a result without printed output.
+proc_result_line <- function(x) {
+  n_out <- length(x$out)
+  paste0("<sasonr procedure result: ", length(x$tables), " ODS table", if (length(x$tables) != 1L) "s",
+         ", ", n_out, " output data set", if (n_out != 1L) "s",
+         if (n_out) paste0(" (", paste(toupper(names(x$out)), collapse = ", "), ")"),
+         ", ", length(x$messages), " message", if (length(x$messages) != 1L) "s", ", no listing>")
+}
+
+# The line about observations the data set options and WHERE left out (none
+# when they left none out).
+proc_result_obs_line <- function(x) {
+  ob <- x$obs
+  if (is.null(ob) || ob$excluded <= 0L) return(character())
+  paste0("# ", ob$excluded, " of ", ob$read, " observations left out by WHERE or data set options")
+}
+
+#' @export
+format.sasonr_proc_result <- function(x, ...) {
+  lst <- as.character(x$listing)
+  if (!length(lst)) return(proc_result_line(x))
+  c(lst, proc_result_obs_line(x))
+}
+
+# Where a result prints: options(sasonr.print = "html" | "listing" | "both"),
+# else the HTML document in the viewer when R runs interactively with one, the
+# listing otherwise.
+proc_print_mode <- function() {
+  o <- getOption("sasonr.print")
+  if (!is.null(o)) {
+    if (!rlang::is_string(o) || !o %in% c("html", "listing", "both")) {
+      rlang::abort("`options(sasonr.print = )` must be \"html\", \"listing\" or \"both\".", class = "sasonr_error")
+    }
+    return(o)
+  }
+  if (interactive() && is.function(getOption("viewer"))) "html" else "listing"
+}
+
+# Show the HTML document of a result in the viewer (or the browser).
+proc_result_view <- function(x) {
+  f <- tempfile("sasonr", fileext = ".html")
+  sas_html(x, file = f)
+  viewer <- getOption("viewer")
+  if (is.function(viewer)) viewer(f) else utils::browseURL(f)
+  invisible(f)
+}
+
+#' @export
+print.sasonr_proc_result <- function(x, ...) {
+  if (!length(x$tables) && !length(x$listing)) {
+    cat(proc_result_line(x), sep = "\n")
+    return(invisible(x))
+  }
+  mode <- proc_print_mode()
+  # output without an HTML view (sas_html() fails loud on it): the listing
+  html <- proc_result_html_ok(x)
+  if (mode %in% c("listing", "both") || !html) cat(format(x), sep = "\n")
+  if (mode %in% c("html", "both") && html) proc_result_view(x)
+  invisible(x)
+}
+
+# Whether the printed output of a result has an HTML view: every part is an
+# ODS table (proc_result_untabled()) whose template is drawn (html_undrawn).
+proc_result_html_ok <- function(x) {
+  tpl <- vapply(x$tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
+  !proc_result_untabled(x) && !any(tpl %in% html_undrawn)
+}
+
+# knitr: the HTML document in an isolated frame (its style sheet does not mix
+# with the page); the listing with options(sasonr.print = "listing").
+#' @exportS3Method knitr::knit_print
+knit_print.sasonr_proc_result <- function(x, ...) {
+  mode <- getOption("sasonr.print") %||% "html"
+  if (!length(x$tables) || identical(mode, "listing") || !proc_result_html_ok(x)) return(knitr::normal_print(x))
+  doc <- sas_html(x)
+  esc <- gsub("\"", "&quot;", gsub("&", "&amp;", doc, fixed = TRUE), fixed = TRUE)
+  height <- min(900L, 80L + 22L * length(x$listing))
+  frame <- sprintf("<iframe srcdoc=\"%s\" style=\"width: 100%%; height: %dpx; border: 1px solid #c1c1c1;\"></iframe>",
+                   esc, height)
+  if (identical(mode, "both")) {
+    frame <- c(paste0("<pre>", html_escape(paste(format(x), collapse = "\n")), "</pre>"), frame)
+  }
+  knitr::asis_output(paste(frame, collapse = "\n"))
+}

@@ -775,10 +775,36 @@ mp_skip_macro_comment <- function(src, k) {
 mp_copy_datalines <- function(src, i, ses, sink) {
   n <- src$n
   four <- sink$dl4
+  mapped <- !is.null(src$line_of)
+  # The data lines go to the sink in one piece: adding them one by one grows
+  # the sink's text and position maps once per line (quadratic in the number
+  # of lines). A line is added on its own while the sink's text is empty (the
+  # sink then takes the current line as the line of its text).
+  pending <- vector("list", 64L)
+  n_pending <- 0L
+  flush <- function() {
+    if (n_pending > 0L) {
+      text <- paste(unlist(pending[seq_len(n_pending)], use.names = FALSE), collapse = "")
+      n_pending <<- 0L
+      sink$add(text, mapped = mapped)
+    }
+    invisible()
+  }
+  add <- function(text) {
+    if (identical(sink$acc, "")) {
+      flush()
+      sink$add(text, mapped = mapped)
+      return(invisible())
+    }
+    n_pending <<- n_pending + 1L
+    if (n_pending > length(pending)) length(pending) <<- 2L * length(pending)
+    pending[[n_pending]] <<- text
+    invisible()
+  }
   e <- i
   while (e <= n && src$cp[e] != 10L) e <- e + 1L
   # (the last line of the text may have no line break: up to its end)
-  sink$add(src_text(src, i, min(e, n)), mapped = !is.null(src$line_of))
+  sink$add(src_text(src, i, min(e, n)), mapped = mapped)
   i <- e + 1L
   while (i <= n) {
     e <- i
@@ -786,22 +812,25 @@ mp_copy_datalines <- function(src, i, ses, sink) {
     line_cp <- if (e > i) src$cp[i:(e - 1L)] else integer()
     if (four) {
       if (length(line_cp) >= 4L && all(line_cp[1:4] == 59L)) {
-        sink$add(src_text(src, i, i + 3L), mapped = !is.null(src$line_of))
+        flush()
+        sink$add(src_text(src, i, i + 3L), mapped = mapped)
         sink$end_datalines()
         return(i + 4L)
       }
     } else {
       nb <- which(!is_ws_cp(line_cp))
       if (length(nb) > 0 && line_cp[nb[1]] == 59L) {
-        sink$add(src_text(src, i, i + nb[1] - 1L), mapped = !is.null(src$line_of))
+        flush()
+        sink$add(src_text(src, i, i + nb[1] - 1L), mapped = mapped)
         sink$end_datalines()
         return(i + nb[1])
       }
     }
-    if (!is.null(src$line_of)) ses$line <- src$line_of[i]
-    sink$add(src_text(src, i, min(e, n)), mapped = !is.null(src$line_of))
+    if (mapped) ses$line <- src$line_of[i]
+    add(src_text(src, i, min(e, n)))
     i <- e + 1L
   }
+  flush()
   sink$end_datalines()
   n + 1L
 }

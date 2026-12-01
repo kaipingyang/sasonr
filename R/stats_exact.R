@@ -175,6 +175,15 @@ stats_seq_sum <- function(x) {
   n <- length(x)
   if (n == 0L) return(0)
   if (n == 1L) return(x[1])
+  # short vectors (PROC MEANS cells, BY groups): the same additions in a loop,
+  # acc = x[i] + acc from acc = 0 as filter() does, without its set-up cost.
+  # A missing value or a NaN on the way (filter() then gives NA_real_ for the
+  # rest) takes filter() itself.
+  if (n <= 256L && !anyNA(x)) {
+    acc <- 0
+    for (v in x) acc <- v + acc
+    if (!is.nan(acc)) return(acc)
+  }
   as.numeric(stats::filter(x, 1, method = "recursive"))[n]
 }
 

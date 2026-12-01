@@ -40,7 +40,7 @@ tab_listing_tables <- function(tables, ls) {
   pages <- 0L
   # BY groups: the BY line and a blank line above the first page of a group;
   # `groups` gives the line of each BY line, its values and the number of
-  # pages of the group (sas_rt_tab_titles() puts the titles above it)
+  # pages of the group (tab_listing_titles() puts the titles above it)
   groups <- list()
   group <- NULL
   # centring units (listing_center.R): each page one unit (with its
@@ -86,15 +86,12 @@ tab_byval_title <- function(titles, values, info) {
   }, "", USE.NAMES = FALSE)
 }
 
-#' TITLE lines above the listing of a PROC TABULATE step
-#'
-#' The titles and a blank line go above the output of a step that prints one
-#' page; titles above an output of several pages fail loud.
-#' @param titles The TITLE lines.
-#' @param r The result of `sas_rt_proc()`.
-#' @export
-#' @keywords internal
-sas_rt_tab_titles <- function(titles, r) {
+# The listing of PROC TABULATE headed by the TITLE lines `titles` (those of
+# the settings; registry `titles`, proc_listing_titles()): `r` holds the
+# listing, its pages and its BY groups.  The titles and a blank line go above
+# the output of a step that prints one page, and above each BY group (with
+# #BYVAL); titles above a step or a BY group of several pages fail loud.
+tab_listing_titles <- function(titles, r) {
   groups <- r$groups
   if (!is.null(groups)) {
     if (length(titles) == 0L) return(r$listing)

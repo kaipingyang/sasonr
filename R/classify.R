@@ -121,9 +121,12 @@ classify_step <- function(an) {
 
   scan_block <- function(stmts, guarded, top, tail_ok) {
     n <- length(stmts)
+    # rest_inert[i]: every statement after the i-th is inert (one pass from
+    # the end instead of rescanning the rest for each statement)
+    later <- vapply(stmts[-1L], is_inert, logical(1))
+    rest_inert <- c(rev(cumsum(rev(!later)) == 0L), TRUE)
     for (i in seq_len(n)) {
-      rest <- if (i < n) stmts[(i + 1L):n] else list()
-      tail_i <- tail_ok && all(vapply(rest, is_inert, logical(1)))
+      tail_i <- tail_ok && rest_inert[i]
       scan_stmt(stmts[[i]], guarded, top %||% i, is.null(top), tail_i)
     }
   }

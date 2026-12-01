@@ -1,13 +1,18 @@
-# PROC COMPARE (spec 05 2.5): parser, translator, compute kernel and listing.
+# PROC COMPARE (spec 05 2.5): parser, step specification, compute kernel and
+# listing.
 #
-# Two layers (spec 11):
-#   sas_compare_df(base_df, comp_df, ...)  pure: two data frames in, the
-#                                          comparison result out (no log, no session)
-#   compare_compute(df, spec, settings)    the PROC registry entry: the
-#                                          COMPARE= input of
-#                                          sas_rt_compare_input() in, the ODS
-#                                          tables and &SYSINFO (for the
-#                                          session merge) out
+# Two forms (spec 12): the procedure form sas_proc_compare() on two data
+# frames, and the step sas_proc_step(s, sas_proc_compare(base = "a", compare =
+# "b", ...)) in a session; a step of a program translates through
+# translate_proc_form() (registry `form`: compare_step_spec(),
+# compare_form_outputs()).
+#   compare_kernel(base_df, comp_df, ...)  pure: two data frames in, the
+#                                          comparison result out
+#   compare_compute(df, spec, settings)    the PROC registry entry: BASE= in
+#                                          `df`, COMPARE= in
+#                                          `spec$inputs$compare`; the ODS
+#                                          tables, OUT=/OUTSTATS= and &SYSINFO
+#                                          out
 # The listing is rendered from the result; the program text is never rebuilt.
 
 # ---- parser ------------------------------------------------------------------
@@ -82,7 +87,9 @@ parse_compare_options <- function(p, line, pname = "compare") {
     abort_unsupported(paste0("PROC COMPARE option ", toupper(o)), oline)
   }
   if (is.null(opts[["base"]]) || is.null(opts[["compare"]])) {
-    abort_syntax("PROC COMPARE requires BASE= and COMPARE=", line)
+    # without COMPARE= SAS compares the data set with itself (VAR/WITH), and
+    # without BASE= it uses _LAST_: not implemented, so not a syntax error either
+    abort_unsupported("PROC COMPARE without BASE= or COMPARE=", line)
   }
   # (review) data set options on COMPARE= would have to apply to that read
   if (length(opts[["compare"]][["options"]])) {
@@ -98,14 +105,31 @@ parse_compare_stmt <- function(p, kw, sline) {
   abort_unsupported(paste0("PROC COMPARE statement ", toupper(kw)), sline)
 }
 
-# ---- translation -------------------------------------------------------------
+# ---- the step (registry `form`) ----------------------------------------------
 
-translate_proc_compare <- function(step, meta, last = NULL) {
+# The specification of a PROC COMPARE step (registry `form$step_spec`, shared
+# by the translator and the procedure form sas_proc_compare()):
+# list(spec, inp, reads, warnings).  `inp` reads BASE= (the main input, with
+# its data set options), `reads$compare` reads COMPARE= (after BASE=, with its
+# read NOTE); the metadata of both data sets (type, length, format and label
+# of each variable) is part of the spec.
+compare_step_spec <- function(step, meta, last) {
   o <- step$options
   line <- step$line
-  st <- new_state(meta)
-  rd <- an_reader(list(stmt = "set", datasets = list(o[["base"]]), line = line), st)
-  inp <- list(ds = rd$datasets[[1]], st = st, where = NULL)
+  # the parser requires both data sets; the procedure and step forms check here
+  if (is.null(o[["base"]]) || is.null(o[["compare"]])) {
+    abort_unsupported("PROC COMPARE without BASE= or COMPARE=", line)
+  }
+  # (review) data set options on COMPARE= would have to apply to that read
+  if (length(o[["compare"]][["options"]])) {
+    abort_unsupported("PROC COMPARE with data set options on COMPARE=", line)
+  }
+  inp <- proc_input(step, meta, last)
+  st <- inp$st
+  cstep <- step
+  cstep$options[["base"]] <- o[["compare"]]
+  cstep$stmts <- list()
+  cinp <- proc_input(cstep, meta, NULL)
   resolve <- function(kind) {
     ss <- Filter(function(s) identical(s$stmt, kind), step$stmts)
     if (length(ss) == 0) return(character())
@@ -128,25 +152,120 @@ translate_proc_compare <- function(step, meta, last = NULL) {
     explicit_method = !is.null(o[["method"]]), criterion_given = !is.null(o[["criterion"]]),
     criterion = if (is.null(o[["criterion"]])) 1e-5 else o[["criterion"]],
     maxprint = o[["maxprint"]], brief = isTRUE(o[["brief"]]), nosummary = isTRUE(o[["nosummary"]]),
-    listall = isTRUE(o[["listall"]]),
     listall = isTRUE(o[["listall"]]), noprint = isTRUE(o[["noprint"]]),
     out = if (is.null(o[["out"]])) NULL else o[["out"]][["name"]],
     outstats = if (is.null(o[["outstats"]])) NULL else o[["outstats"]][["name"]],
     outnoequal = isTRUE(o[["outnoequal"]]),
     out_base = isTRUE(o[["outbase"]]), out_comp = isTRUE(o[["outcomp"]]), out_dif = isTRUE(o[["outdif"]]),
     out_all = isTRUE(o[["outall"]]), out_percent = isTRUE(o[["outpercent"]]),
-    info = proc_var_info(st, inp$ds$out_names))
-  code <- c(
-    sprintf("# ---- PROC COMPARE (SAS line %d)", as.integer(line)),
-    paste0(".df <- ", proc_source_code(inp)),
-    paste0(".cmp <- sas_rt_compare_input(work, ", r_str(spec$base), ", ", r_str(spec$compare), ", ", r_lit(spec$line), ")"),
-    paste0(".r <- sas_rt_proc(\"compare\", .df, c(", r_lit(spec), ", list(compare_input = .cmp)), .settings)"),
-    ".lst <- sas_rt_lst_c(.lst, sas_rt_titles_once(.titles, .r$listing))",
-    ".ods <- c(.ods, .r$tables)",
-    ".meta <- c(.meta, sas_rt_store(work, .r$out))")
-  outs <- Filter(Negate(is.null), c(spec$out, spec$outstats))
-  list(code = paste(code, collapse = "\n"), level = "PROC", reasons = "PROC COMPARE",
-       line = line, outputs = outs, meta = list(), compile_notes = character())
+    info = proc_var_info(st, inp$ds$out_names),
+    meta_base = proc_meta(st, inp$ds$out_names), meta_comp = proc_meta(cinp$st, cinp$ds$out_names))
+  list(spec = spec, inp = inp, reads = list(compare = cinp), warnings = character())
+}
+
+# The output data sets of a PROC COMPARE computation `spec` as the
+# translation knows them (registry `form$outputs`): OUT= and OUTSTATS=,
+# without metadata (their variables are known when the step has run).
+compare_form_outputs <- function(spec) {
+  list(names = c(spec$out, spec$outstats), meta = list(), warnings = character())
+}
+
+#' Options of the PROC COMPARE statement
+#'
+#' Builds the `options` argument of [sas_proc_compare()]: one argument per
+#' option of the PROC COMPARE statement that sasonr implements, with the
+#' default of the statement. An option that is not an argument here is not
+#' implemented. A plain list (`options = list(brief = TRUE)`) is accepted too
+#' and checked by the same rules. The data sets (`base`, `compare`, `out`,
+#' `outstats`) are arguments of the procedure, not options.
+#'
+#' @param noprint No printed output (OUT= and OUTSTATS= are still written).
+#' @param brief The short report.
+#' @param nosummary No summary reports.
+#' @param listall List the variables and observations found in one data set
+#'   only.
+#' @param maxprint The most differences printed, per variable and in total.
+#' @param method How two numbers are compared: `"exact"` (the default),
+#'   `"absolute"`, `"relative"` or `"percent"`.
+#' @param criterion The criterion of `method` (with a criterion and no
+#'   method the comparison is relative).
+#' @param outnoequal Only the observations with a difference in the OUT=
+#'   data set.
+#' @param outbase,outcomp,outdif,outall,outpercent The observations the OUT=
+#'   data set holds for each pair: the BASE= values, the COMPARE= values, the
+#'   differences (the default), all four, the percent differences.
+#' @return A `sasonr_proc_options` object: the options given, in the order
+#'   given (switches that are `FALSE` and values that are `NULL` left out).
+#' @examples
+#' sas_compare_options(brief = TRUE, method = "absolute", criterion = 0.01)
+#' a <- data.frame(id = c(1, 2, 3), x = c(1, 2, 3))
+#' b <- data.frame(id = c(1, 2, 3), x = c(1, 2, 3.001))
+#' res <- a |> sas_proc_compare(compare = b, id = id, out = "diffs",
+#'                              options = sas_compare_options(noprint = TRUE, outnoequal = TRUE))
+#' sas_out(res, "diffs")
+#' @export
+sas_compare_options <- function(noprint = FALSE, brief = FALSE, nosummary = FALSE, listall = FALSE, maxprint = NULL,
+                                method = NULL, criterion = NULL, outnoequal = FALSE, outbase = FALSE, outcomp = FALSE,
+                                outdif = FALSE, outall = FALSE, outpercent = FALSE) {
+  nms <- proc_options_names(sys.call(), names(formals(sys.function())))
+  proc_options_new("compare", mget(nms, envir = environment()))
+}
+
+#' PROC COMPARE
+#'
+#' The procedure form of PROC COMPARE: one step on two data frames, without a
+#' session. The result is a value (a `sasonr_proc_result`) that holds the ODS
+#' tables, the OUT= and OUTSTATS= data sets, the listing, the messages and
+#' the SYSINFO return code of the step; nothing is printed until the result
+#' is printed.
+#'
+#' In a session the same call runs as a step inside [sas_proc_step()]: there
+#' `base` and `compare` name data sets of the session (`base = "adsl"`, or
+#' with data set options `base = sas_dataset("adsl", where = sas_expr("age >
+#' 60"))`), and the step writes the log, the listing, the output data sets
+#' and the macro variable SYSINFO of the session. Inside `sas_proc_step()`
+#' the call is not run as written: the step gives it the data sets of the
+#' session and the settings of the session.
+#'
+#' The options of the PROC statement are one argument, `options`
+#' ([sas_compare_options()] or a plain list). `base`, `compare`, `out` and
+#' `outstats` are arguments of their own. Each statement is an argument named
+#' after it, in the order of the step: `id`, `by`, `var` and `with` as
+#' variable names (`id = c(usubjid, visitnum)`) or as the statement's text
+#' (`var = "x1-x5"`). A value held in a variable is injected with `!!`.
+#'
+#' The data frames are compared as two data sets named after the variables
+#' they were given as (`a |> sas_proc_compare(compare = b)` compares WORK.A
+#' with WORK.B); their variables take their label, format, informat and
+#' length from the column attributes, as for [sas_proc_means()]. Both data
+#' sets must be given: without `compare` the call fails.
+#'
+#' @param base A data frame (the BASE= data set).
+#' @param compare A data frame (the COMPARE= data set).
+#' @param ... The statements, as arguments named after them.
+#' @param out,outstats The OUT= and OUTSTATS= data sets (names).
+#' @param options The options of the PROC statement: [sas_compare_options()],
+#'   or a list of them.
+#' @param .settings The settings the procedure reads (LINESIZE, the user
+#'   formats, the TITLE lines that head the listing, ...): [sas_settings()].
+#' @return A `sasonr_proc_result`, with the parts and the printing of the
+#'   result of [sas_proc_means()]: [sas_listing()] the report, [sas_out()] the
+#'   OUT= and OUTSTATS= data sets, `res$macro$sysinfo$value` the SYSINFO
+#'   return code (`"0"` when the data sets are equal). The ODS tables of PROC
+#'   COMPARE have no HTML view yet: `sas_html()` fails, and printing shows the
+#'   listing.
+#' @examples
+#' a <- data.frame(id = c(1, 2, 3), x = c(1, 2, 3))
+#' b <- data.frame(id = c(1, 2, 3), x = c(1, 2, 9))
+#' res <- a |> sas_proc_compare(compare = b, id = id)
+#' cat(sas_listing(res)[1:12], sep = "\n")
+#' res$macro$sysinfo$value
+#' @export
+sas_proc_compare <- function(base, compare = NULL, ..., out = NULL, outstats = NULL, options = NULL,
+                             .settings = sas_settings()) {
+  proc_form_call("compare", list(base = base, compare = compare, out = out, outstats = outstats),
+                 list(base = substitute(base), compare = substitute(compare)), rlang::enexprs(...), options,
+                 NULL, .settings, match.call())
 }
 
 # ---- comparison kernel (pure) ------------------------------------------------
@@ -174,28 +293,15 @@ cmp_equal <- function(a, b, char, method, criterion) {
   FALSE
 }
 
-#' Compare two data frames the way PROC COMPARE compares two data sets
-#'
-#' The data level of PROC COMPARE (spec 11): two data frames in, the
-#' comparison result out.  No log, no session, no ODS tables.
-#' @param base_df,comp_df The two data frames.
-#' @param id Variables that identify an observation (`ID` statement); without
-#'   them the observations are matched by position.
-#' @param var The variables to compare (`VAR` statement), by default the ones
-#'   in common.
-#' @param with The variables of `comp_df` to pair with `var` (`WITH` statement).
-#' @param method,criterion `METHOD=` and `CRITERION=`.  With a criterion and no
-#'   method the comparison is relative.
-#' @param explicit_method Whether `METHOD=` was given (a criterion without it
-#'   compares relative values).
-#' @return A list with the matched pairs, the per-variable and per-observation
-#'   counts, the differences, the attribute differences and `sysinfo`.
-#' @export
-#' @examples
-#' a <- data.frame(id = 1:3, x = c(1, 2, 3))
-#' b <- data.frame(id = 1:3, x = c(1, 2, 9))
-#' sas_compare_df(a, b, id = "id")$total_unequal
-sas_compare_df <- function(base_df, comp_df, id = character(), var = character(),
+# The comparison of two data frames the way PROC COMPARE compares two data
+# sets (the kernel of compare_compute()): the matched pairs, the
+# per-variable and per-observation counts, the differences, the attribute
+# differences and `sysinfo`.  `id` the ID variables (without them the
+# observations match by position), `var`/`with` the VAR and WITH variables
+# (by default the ones in common), `method`/`criterion` METHOD= and
+# CRITERION= (with a criterion and no method the comparison is relative:
+# `explicit_method` FALSE).
+compare_kernel <- function(base_df, comp_df, id = character(), var = character(),
                            with = character(), method = c("exact", "absolute", "relative", "percent"),
                            criterion = 1e-5, explicit_method = TRUE) {
   method <- match.arg(method)
@@ -444,34 +550,17 @@ compare_out_store <- function(d, typemem = "COMP", memlabel = "") {
   list(data = d, meta = m)
 }
 
-#' The COMPARE= input of a PROC COMPARE step
-#'
-#' Reads the COMPARE= data set from WORK (with its read NOTE) and the WORK
-#' metadata of both data sets, for the procedure (`sas_rt_proc("compare",
-#' ...)`): the step's snapshot of its inputs.
-#' @param work The WORK library of the step.
-#' @param base,compare The member names of BASE= and COMPARE=.
-#' @param line The SAS line of the step.
-#' @return list(data, meta_base, meta_comp).
-#' @export
-#' @keywords internal
-sas_rt_compare_input <- function(work, base, compare, line) {
-  if (!exists(compare, envir = work, inherits = FALSE)) {
-    abort_runtime(sprintf("File WORK.%s.DATA does not exist.", toupper(compare)), line)
-  }
-  data <- tibble::as_tibble(sas_rt_note_read(get(compare, envir = work), compare))
-  meta <- sas_rt_active()$meta
-  list(data = data, meta_base = meta[[base]], meta_comp = meta[[compare]])
-}
-
-# The procedure (pure): `spec$compare_input` is the COMPARE= input of
-# sas_rt_compare_input(); SYSINFO goes to the result (`macro`) for the
-# session merge.
+# The procedure (pure): BASE= in `df`, COMPARE= in `spec$inputs$compare`
+# (read by the step, compare_step_spec() `reads`), the metadata of both in
+# `spec$meta_base` and `spec$meta_comp`; SYSINFO goes to the result
+# (`macro`) for the session merge.
 compare_compute <- function(df, spec, settings) {
-  input <- spec$compare_input
-  spec$compare_input <- NULL
+  comp_df <- spec$inputs$compare
+  if (is.null(comp_df)) rlang::abort("PROC COMPARE was given no COMPARE= input", class = "sasonr_internal_error")
+  comp_df <- tibble::as_tibble(comp_df)
+  spec$inputs <- NULL
+  input <- list(meta_base = spec$meta_base, meta_comp = spec$meta_comp)
   bn <- spec$base; cn <- spec$compare
-  comp_df <- input$data
   byv <- spec$by %||% character()
   if (length(byv) > 0L) {
     # the ODS side of a BY step is not implemented: the tables are group 1 only
@@ -498,7 +587,7 @@ compare_compute <- function(df, spec, settings) {
     groups <- lapply(unique(kb), function(g) {
       b <- df[kb == g, , drop = FALSE]; cv <- comp_df[kc == g, , drop = FALSE]
       gvar <- if (length(spec$vars)) spec$vars else setdiff(intersect(names(b), names(cv)), c(byv, spec$ids))
-      r <- sas_compare_df(b, cv, id = spec$ids, var = gvar, with = spec$with,
+      r <- compare_kernel(b, cv, id = spec$ids, var = gvar, with = spec$with,
                           method = spec$method, criterion = spec$criterion,
                           explicit_method = isTRUE(spec$explicit_method))
       r$base <- toupper(bn); r$compare <- toupper(cn)
@@ -524,7 +613,7 @@ compare_compute <- function(df, spec, settings) {
     res$nvar_base <- ncol(df); res$nvar_comp <- ncol(comp_df)
     res$nvar_common <- length(intersect(names(df), names(comp_df)))
   } else {
-  res <- sas_compare_df(df, comp_df, id = spec$ids, var = spec$vars, with = spec$with,
+  res <- compare_kernel(df, comp_df, id = spec$ids, var = spec$vars, with = spec$with,
                         method = spec$method, criterion = spec$criterion,
                         explicit_method = isTRUE(spec$explicit_method))
   # the duplicate-ID warning names the data set
@@ -689,6 +778,11 @@ compare_outstats <- function(res, report, base_df, comp_df) {
   rows <- list()
   for (vi in seq_len(nrow(res$pairs))) {
     v <- res$pairs$base[vi]
+    # OUTSTATS= statistics of a character variable: no defined result yet
+    if ((v %in% names(base_df) && is.character(base_df[[v]])) ||
+        (res$pairs$compare[vi] %in% names(comp_df) && is.character(comp_df[[res$pairs$compare[vi]]]))) {
+      abort_unsupported(paste0("PROC COMPARE OUTSTATS= with the character variable ", toupper(v)))
+    }
     a <- if (v %in% names(base_df)) as.numeric(base_df[[v]][res$idx$b]) else rep(NA_real_, 0)
     b <- if (v %in% names(comp_df)) as.numeric(comp_df[[v]][res$idx$c]) else rep(NA_real_, 0)
     n <- min(length(a), length(b))

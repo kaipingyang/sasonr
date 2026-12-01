@@ -138,7 +138,8 @@ sas_rt_err_sync <- function(pdv) {
   if (!rt$err && length(rt$notes) == 0) return(pdv)
   env <- parent.frame()
   if (length(rt$notes) > 0) {
-    if (rt_notes_on()) log_buffer_add(env, rt$notes)
+    # NONOTES leaves out the NOTEs, not the ERRORs and WARNINGs
+    log_buffer_add(env, if (rt_notes_on()) rt$notes else rt$notes[!startsWith(rt$notes, "NOTE")])
     rt$notes <- character()
   }
   if (rt$err) pdv[["_error_"]] <- 1

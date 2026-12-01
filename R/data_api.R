@@ -50,101 +50,6 @@ data_api_core <- function(data, proc, code, builder) {
   res
 }
 
-data_api_tables <- function(res) {
-  tb <- res$tables
-  out <- if (length(tb) == 1L) tb[[1]] else structure(tb, class = "sasonr_ods_list")
-  attr(out, "sasonr_log") <- res$messages
-  out
-}
-
-#' PROC MEANS and PROC SUMMARY on a data frame
-#'
-#' Runs one PROC MEANS (or SUMMARY) step on a data frame, without a session
-#' or a program. The arguments are those of [sas_proc_means()] (the options
-#' of the PROC statement, `stats`, and the statements as arguments named
-#' after them); the data frame takes the place of `data`. The step is built
-#' and computed as the step of a program, so the values are the same.
-#' @param df A data frame.
-#' @param ... Options, `stats` and statements, as in [sas_proc_means()].
-#' @return The ODS table of the step (a `sasonr_ods_table`), or a list of
-#'   them (several tables, BY groups). `sas_log()` gives the WARNINGs and
-#'   NOTEs of the computation and `sas_html()` the HTML document.
-#' @examples
-#' df <- data.frame(grp = c("a", "a", "b"), x = c(1, 2, 4))
-#' sas_means_df(df, stats = c(n, mean), class = grp, var = x)
-#' sas_summary_df(df, print = TRUE, var = x)
-#' @export
-sas_means_df <- function(df, ...) {
-  data_api_means_like("means", df, rlang::enexprs(...), parent.frame())
-}
-
-#' @rdname sas_means_df
-#' @export
-sas_summary_df <- function(df, ...) {
-  data_api_means_like("summary", df, rlang::enexprs(...), parent.frame())
-}
-
-#' PROC TABULATE on a data frame
-#'
-#' Runs one PROC TABULATE step on a data frame, without a session: the
-#' arguments are those of [sas_proc_tabulate()], with the data frame in place
-#' of `data`. The step is built and computed as the step of a program.
-#' @param df A data frame.
-#' @param ... Options and statements, as in [sas_proc_tabulate()]; the TABLE
-#'   statement through [sas_tabulate_table()].
-#' @return The ODS table of the step (a `sasonr_ods_table`), or a list of them;
-#'   `sas_log()` and `sas_html()` as for [sas_means_df()].
-#' @examples
-#' df <- data.frame(grp = c("a", "a", "b"), x = c(1, 2, 4))
-#' as.data.frame(sas_tabulate_df(df, class = grp, var = x, table = sas_tabulate_table("grp all, x*(n sum)")))
-#' @export
-sas_tabulate_df <- function(df, ...) {
-  step <- data_api_step("tabulate", df, rlang::enexprs(...), parent.frame())
-  data_api_tables(data_api_core_ir(df, "tabulate", step, tab_step_spec))
-}
-
-#' PROC FREQ on a data frame
-#'
-#' The data-level form of PROC FREQ (spec 11): a data frame in, the ODS tables
-#' out, with the arguments of [sas_proc_freq()].
-#' @param df The input data frame.
-#' @param ... The arguments of [sas_proc_freq()] except `data`: `tables`
-#'   ([sas_freq_tables()]), `by`, `weight`, `exact` ([sas_freq_exact()]),
-#'   `output`, and the switches of the PROC statement.
-#' @return The ODS tables of the procedure.
-#' @examples
-#' d <- data.frame(arm = c("a", "a", "b"), sex = c("f", "m", "f"))
-#' as.data.frame(sas_freq_df(d, tables = sas_freq_tables("arm")))
-#' @export
-sas_freq_df <- function(df, ...) {
-  step <- data_api_step("freq", df, rlang::enexprs(...), parent.frame())
-  res <- data_api_core_ir(df, "freq", step, freq_step_spec)
-  # FREQ output that has no ODS table yet: it would be left out of the result
-  lines <- Filter(function(tb) identical(attr(tb, "template", exact = TRUE), "base.freq.lines"), res$tables)
-  content <- Filter(function(tb) !isTRUE(attr(tb, "decor", exact = TRUE)), lines)
-  if (any(lengths(lapply(content, attr, "lines")) > 0L)) {
-    abort_unsupported("sas_freq_df() for PROC FREQ output without an ODS table")
-  }
-  res$tables <- Filter(function(tb) !identical(attr(tb, "template", exact = TRUE), "base.freq.lines"), res$tables)
-  if (!length(res$tables)) abort_unsupported("sas_freq_df() without a printed table (NOPRINT)")
-  data_api_tables(res)
-}
-
-#' PROC UNIVARIATE at the data level
-#'
-#' The data-level form of PROC UNIVARIATE (spec 11): a data frame in, the ODS
-#' tables out, with the arguments of [sas_proc_univariate()].
-#' @param df The input data frame.
-#' @param ... The arguments of [sas_proc_univariate()] except `data`.
-#' @return The ODS tables of the procedure.
-#' @examples
-#' sas_univariate_df(data.frame(x = c(1, 2, 3)), var = c(x))
-#' @export
-sas_univariate_df <- function(df, ...) {
-  step <- data_api_step("univariate", df, rlang::enexprs(...), parent.frame())
-  data_api_tables(data_api_core_ir(df, "univariate", step, univ_step_spec))
-}
-
 #' PROC TRANSPOSE on a data frame
 #'
 #' Runs one PROC TRANSPOSE step on a data frame, without a session: the
@@ -182,14 +87,6 @@ print.sasonr_ods_list <- function(x, ...) {
   cat("<sasonr_ods_list> ", length(x), " tables\n", sep = "")
   for (tb in x) print(tb)
   invisible(x)
-}
-
-# The data-level form of a procedure on the spec 11 converter: the arguments
-# as in its verb (`sas_proc_means(s, data = , ...)`), the data frame as
-# `data`; the step IR from proc_ir_of_args(), no SAS text.
-data_api_means_like <- function(name, df, dots, env) {
-  step <- data_api_step(name, df, dots, env)
-  data_api_tables(data_api_core_ir(df, name, step, means_step_spec))
 }
 
 # The step IR of a data-level call (spec 11 converter).

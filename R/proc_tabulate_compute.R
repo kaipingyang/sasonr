@@ -112,7 +112,7 @@ tab_spec <- function(step, decl, irs, inp) {
     }
   }
   list(line = line, data = inp$ds$name, class = cls, by = by, by_info = by_info, out = o$out,
-       classdata = o$classdata, exclusive = isTRUE(o$exclusive), vars = decl$vars, info = info, irs = irs, format = o$format,
+       classdata = o$classdata$name, exclusive = isTRUE(o$exclusive), vars = decl$vars, info = info, irs = irs, format = o$format,
        keylabel = keylabel, ds_order = intersect(st$order, decl$class),
        label_stmt = any(vapply(step$stmts, function(s) identical(s$stmt, "label"), logical(1))))
 }
@@ -157,7 +157,7 @@ tab_compute_rows <- function(df, sp) {
   # CLASSDATA= with EXCLUSIVE: only the rows whose class value is a CLASSDATA value
   if (!is.null(sp$classdata)) {
     v <- names(sp$class)[1]
-    cd <- sp$classdata_rows
+    cd <- sp$inputs$classdata
     if (is.null(cd[[v]])) abort_unsupported(paste0("a CLASSDATA= data set without the CLASS variable ", toupper(v)), line)
     if (sp$exclusive) df <- df[proc_group_key(df[[v]], sp$info[[v]]) %in% proc_group_key(cd[[v]], sp$info[[v]]), , drop = FALSE]
   }
@@ -165,7 +165,7 @@ tab_compute_rows <- function(df, sp) {
   for (v in used) {
     lv[[v]] <- tab_levels(df[[v]], sp$class[[v]], sp$info[[v]], line)
     extra <- NULL
-    if (!is.null(sp$classdata)) extra <- sp$classdata_rows[[v]]
+    if (!is.null(sp$classdata)) extra <- sp$inputs$classdata[[v]]
     if (isTRUE(sp$class[[v]]$preloadfmt)) {
       extra <- vctrs::vec_c(extra, proc_preload_values(sp$info[[v]]$fmt, is.character(df[[v]]), line))
     }

@@ -212,7 +212,13 @@ dsir_facts <- function(ir, an) {
     site_rows[[length(site_rows) + 1L]] <- list(block = id, pos = k, op = i$op, line = i$line,
                                                 var = if (i$op == "sum") i$target$name else NA_character_)
   }
-  sites <- if (length(site_rows)) vctrs::vec_rbind(!!!lapply(site_rows, as.data.frame, stringsAsFactors = FALSE)) else
+  # (columns built directly: binding one data frame per instruction was slow
+  # for steps with thousands of statements)
+  col <- function(nm) unlist(lapply(site_rows, `[[`, nm), use.names = FALSE)
+  sites <- if (length(site_rows)) {
+    data.frame(block = col("block"), pos = col("pos"), op = col("op"), line = col("line"), var = col("var"),
+               stringsAsFactors = FALSE)
+  } else
     data.frame(block = character(), pos = integer(), op = character(), line = integer(), var = character())
   sites$once <- vapply(sites$block, once, NA)
   lags <- ir$lag_sites[!is.na(ir$lag_sites$block), ]

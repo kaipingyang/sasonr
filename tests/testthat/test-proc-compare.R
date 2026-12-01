@@ -1,8 +1,8 @@
-test_that("sas_compare_df() compares two data frames at the data level", {
+test_that("the comparison kernel compares two data frames at the data level", {
   a <- data.frame(id = 1:3, x = c(1, 2, 3), y = c("a", "b", "c"), stringsAsFactors = FALSE)
   b <- a
   b$x[2] <- 9
-  r <- sas_compare_df(a, b, id = "id")
+  r <- compare_kernel(a, b, id = "id")
   expect_identical(r$total_unequal, 1L)
   expect_identical(r$nunequal_vars, 1L)
   expect_identical(r$n_common, 3L)
@@ -10,30 +10,30 @@ test_that("sas_compare_df() compares two data frames at the data level", {
   expect_identical(r$pairs$base, c("x", "y"))
 })
 
-test_that("sas_compare_df() matches observations by position without ID", {
+test_that("the comparison kernel matches observations by position without ID", {
   a <- data.frame(x = c(1, 2, 3))
   b <- data.frame(x = c(1, 5, 3))
-  r <- sas_compare_df(a, b)
+  r <- compare_kernel(a, b)
   expect_false(r$id_mode)
   expect_identical(r$total_unequal, 1L)
 })
 
-test_that("sas_compare_df() separates the special missing values", {
+test_that("the comparison kernel separates the special missing values", {
   a <- data.frame(x = c(1, NA_real_))
   b <- data.frame(x = c(1, sas_missing(".A")))
-  r <- sas_compare_df(a, b)
+  r <- compare_kernel(a, b)
   expect_identical(r$total_unequal, 1L)
   # two plain missing values are equal
-  expect_identical(sas_compare_df(data.frame(x = NA_real_), data.frame(x = NA_real_))$total_unequal, 0L)
+  expect_identical(compare_kernel(data.frame(x = NA_real_), data.frame(x = NA_real_))$total_unequal, 0L)
 })
 
-test_that("sas_compare_df() applies METHOD and CRITERION", {
+test_that("the comparison kernel applies METHOD and CRITERION", {
   a <- data.frame(x = c(10, 100))
   b <- data.frame(x = c(10.0001, 100.05))
-  expect_identical(sas_compare_df(a, b)$total_unequal, 2L)
-  expect_identical(sas_compare_df(a, b, method = "absolute", criterion = 1e-4)$total_unequal, 1L)
-  expect_identical(sas_compare_df(a, b, method = "relative", criterion = 0.001)$total_unequal, 0L)
-  expect_identical(sas_compare_df(a, b, method = "percent", criterion = 0.1)$total_unequal, 0L)
+  expect_identical(compare_kernel(a, b)$total_unequal, 2L)
+  expect_identical(compare_kernel(a, b, method = "absolute", criterion = 1e-4)$total_unequal, 1L)
+  expect_identical(compare_kernel(a, b, method = "relative", criterion = 0.001)$total_unequal, 0L)
+  expect_identical(compare_kernel(a, b, method = "percent", criterion = 0.1)$total_unequal, 0L)
 })
 
 test_that("PROC COMPARE runs and reports through the step verb", {
@@ -66,18 +66,18 @@ test_that("PROC COMPARE writes the OUT= data set", {
   s <- sas_session(work = list(
     base = data.frame(id = 1:3, a = c(10, 20, 30)),
     comp = data.frame(id = 1:3, a = c(10, 25, 30))))
-  s <- sas_proc_compare(s, base = "base", compare = "comp", out = "d")
+  s |> sas_proc_step(sas_proc_compare(base = "base", compare = "comp", out = "d"))
   d <- sas_work(s)$d
   expect_identical(names(d), c("_TYPE_", "_OBS_", "id", "a"))
   expect_identical(nrow(d), 3L)
   expect_identical(d$a, c(0, 5, 0))
 })
 
-test_that("the step verb takes the R arguments of PROC COMPARE", {
+test_that("the step form takes the R arguments of PROC COMPARE", {
   s <- sas_session(work = list(
     base = data.frame(id = 1:2, a = c(1, 2)),
     comp = data.frame(id = 1:2, a = c(1, 9))))
-  s <- sas_proc_compare(s, base = "base", compare = "comp", id = "id")
+  s |> sas_proc_step(sas_proc_compare(base = "base", compare = "comp", id = id))
   expect_true(any(grepl("Total Number of Values which Compare Unequal: 1.", sas_listing(s), fixed = TRUE)))
 })
 
@@ -104,27 +104,27 @@ test_that("PROC COMPARE fails loud on what is not implemented", {
   one <- function(...) {
     a <- data.frame(id = 1:2, x = c(1, 2))
     b <- data.frame(id = 1:2, x = c(1, 9))
-    sas_compare_df(a, b, ...)
+    compare_kernel(a, b, ...)
   }
   # BY and an output data set
   expect_error(sas_run(paste("data a; input g $ x; datalines;", "a 1", "b 2", ";", "run;",
     "proc compare base=a compare=a out=o; by g; run;", sep = "\n")), class = "sasonr_unsupported")
   # a duplicate ID warns and the first observation takes part
   d <- data.frame(id = c(1, 1), x = c(1, 2))
-  dup <- sas_compare_df(d, d, id = "id")
+  dup <- compare_kernel(d, d, id = "id")
   expect_true(length(dup$dup_base) > 0L)
   expect_identical(dup$total_unequal, 0L)
   # a variable present on one side only
   a <- data.frame(id = 1:2, x = 1:2); b <- data.frame(id = 1:2, y = 1:2)
-  expect_error(sas_compare_df(a, b, var = c("x", "y")), class = "sasonr_unsupported")
+  expect_error(compare_kernel(a, b, var = c("x", "y")), class = "sasonr_unsupported")
   # a character/numeric clash: counted and listed, not compared
   c1 <- data.frame(id = 1:2, x = c("5", "6")); c2 <- data.frame(id = 1:2, x = c(5, 6))
-  cl <- sas_compare_df(c1, c2, id = "id")
+  cl <- compare_kernel(c1, c2, id = "id")
   expect_identical(cl$conflicting, "x")
   expect_identical(nrow(cl$pairs), 0L)
   # PERCENT against a zero base: equal values are equal
   z1 <- data.frame(id = 1:2, x = c(0, 1)); z2 <- data.frame(id = 1:2, x = c(0, 2))
-  expect_identical(sas_compare_df(z1, z2, method = "percent")$total_unequal, 1L)
+  expect_identical(compare_kernel(z1, z2, method = "percent")$total_unequal, 1L)
 })
 
 test_that("MAXPRINT= limits the printed values and says so", {
@@ -148,7 +148,7 @@ test_that("MAXPRINT= limits the printed values and says so", {
 test_that("PROC COMPARE turns a factor into its labels", {
   a <- data.frame(id = 1:2, f = factor(c("a", "b")))
   b <- data.frame(id = 1:2, f = factor(c("a", "c"), levels = c("a", "b", "c")))
-  out <- sas_compare_df(a, b, id = "id", var = "f")
+  out <- compare_kernel(a, b, id = "id", var = "f")
   expect_identical(out$total_unequal, 1L)
 })
 

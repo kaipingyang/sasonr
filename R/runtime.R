@@ -2082,7 +2082,14 @@ sas_rt_iter_run <- function(expr) {
 sas_rt_write_pdv <- function(st, pdv, k = seq_along(st$vars)) {
   for (j in k) {
     nm <- paste0("out", j)
-    st[[nm]][[length(st[[nm]]) + 1L]] <- pdv[st$vars[[j]]]
+    # the environment's reference is dropped while the row is appended, so
+    # the list grows in place (appending through `st[[nm]]` copied the whole
+    # list for every observation: quadratic in the number of observations)
+    row <- pdv[st$vars[[j]]]
+    rows <- st[[nm]]
+    st[[nm]] <- NULL
+    rows[[length(rows) + 1L]] <- row
+    st[[nm]] <- rows
   }
   invisible()
 }

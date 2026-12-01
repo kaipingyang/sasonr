@@ -6,21 +6,52 @@
 
 #' Settings of a procedure
 #'
-#' The session context a procedure reads: LINESIZE, PAGESIZE, CENTER, the
-#' user format catalog, the ODS OUTPUT requests, ODS TRACE and the TITLE
-#' lines. `sas_settings()` builds one from its arguments (the SAS defaults
-#' otherwise); `sas_settings(s)` takes the snapshot of a session.
-#' @param session A session to take the snapshot of (then no other argument).
-#' @param linesize,pagesize LINESIZE (64 to 256) and PAGESIZE (`Inf` or a
-#'   whole number of at least 15).
-#' @param center CENTER (`TRUE`) or NOCENTER (`FALSE`).
-#' @param formats The user format catalog: a named list of format
-#'   definitions (keys `"value:name"`, `"value:$name"`, `"invalue:name"`).
-#' @param ods_output The pending ODS OUTPUT requests (a list).
-#' @param ods_trace ODS TRACE ON.
-#' @param titles The TITLE lines.
-#' @return A `sasonr_settings` object.
-#' @noRd
+#' The session context a procedure reads, as one value: LINESIZE, PAGESIZE,
+#' CENTER, the user format catalog, the pending ODS OUTPUT requests, ODS TRACE
+#' and the TITLE lines. `sas_settings()` builds one from its arguments (the SAS
+#' defaults for the others); `sas_settings(s)` takes the snapshot of the
+#' session `s`. A settings object never changes once made: the format catalog
+#' it holds is a copy, so later statements in the session do not reach it.
+#'
+#' A procedure form such as [sas_proc_means()] on a data frame reads its
+#' settings from its `.settings` argument (by default `sas_settings()`, the
+#' SAS defaults). Run as a step in a session ([sas_proc_step()] or
+#' [sas_run()]), a procedure is given the snapshot of that session instead:
+#' its options, formats and TITLE lines.
+#'
+#' @param session A session from [sas_session()] to take the snapshot of; then
+#'   no other argument may be given.
+#' @param linesize LINESIZE: one whole number from 64 to 256 (default 132).
+#' @param pagesize PAGESIZE: `Inf` (no page breaks, the default) or one whole
+#'   number of at least 15.
+#' @param center CENTER (`TRUE`) or NOCENTER (`FALSE`). The default is the
+#'   CENTER setting of a new session (`options(sasonr.center)`).
+#' @param formats The user format catalog: a named list of format definitions,
+#'   keyed `"value:name"`, `"value:$name"` or `"invalue:name"`. Normally taken
+#'   from a session that ran PROC FORMAT, with `sas_settings(s)`.
+#' @param ods_output The pending ODS OUTPUT requests (a list), as a session
+#'   holds them after an ODS OUTPUT statement.
+#' @param ods_trace ODS TRACE ON (`TRUE`) or OFF (`FALSE`, the default).
+#' @param titles The TITLE lines (a character vector, TITLE1 first) that head
+#'   the printed output.
+#' @return A `sasonr_settings` object (a list with the fields `linesize`,
+#'   `pagesize`, `center`, `formats`, `ods_output`, `ods_trace` and
+#'   `titles`). Printing it shows a short summary.
+#' @seealso [sas_proc_means()], [sas_proc_step()].
+#' @examples
+#' sas_settings(linesize = 100)
+#' # TITLE lines head the listing of the procedure
+#' adlb <- data.frame(arm = c("A", "A", "B", "B"), aval = c(10.2, 11.8, 10.9, 10.4))
+#' titles <- c("Table 14.1", "Safety population")
+#' res <- adlb |> sas_proc_means(stats = c(n, mean), class = arm, var = aval,
+#'                               .settings = sas_settings(titles = titles))
+#' sas_listing(res)
+#' # the snapshot of a session: its options and TITLE lines
+#' s <- sas_session()
+#' invisible(sas_run("options linesize=80; title 'Lab values';", session = s))
+#' sas_settings(s)
+#' sas_session_close(s)
+#' @export
 sas_settings <- function(session = NULL, linesize = 132L, pagesize = Inf,
                          center = settings_default_center(), formats = list(),
                          ods_output = list(), ods_trace = FALSE, titles = character()) {

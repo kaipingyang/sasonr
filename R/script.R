@@ -619,7 +619,7 @@ r_raw <- function(x) {
 #' `sas_script()` turns the result of [sas_translate()] (the translation of
 #' the program, before it runs) or of [sas_run()] (the trace of that run: the
 #' code that ran) into a script: one call of a step verb per SAS step
-#' ([sas_data_step()], [sas_proc_sort()], [sas_proc_means()],
+#' ([sas_data_step()], [sas_proc_sort()], [sas_proc_step()],
 #' [sas_proc_sql()], [sas_proc()], [sas_options()], [sas_title()],
 #' [sas_global()], [sas_deferred()]), each running its step in a session
 #' created by [sas_session()]. Printing the object writes the script;
@@ -782,12 +782,15 @@ as.character.sasonr_script <- function(x, ...) format(x)
 # `expect_error`: the text must stop with an ERROR that leaves these data sets
 # in WORK (sas_step_error()), under the batch error handling.
 script_submit <- function(session, text, line = 1L, macro = FALSE, override = NULL, level = "auto", step = NULL,
-                          expect_error = NULL, sql = FALSE) {
+                          expect_error = NULL, sql = FALSE, proc_form = NULL) {
   check_session(session)
   if (!rlang::is_string(text)) rlang::abort("The SAS text must be a single string.", class = "sasonr_error")
   line <- vctrs::vec_cast(line, integer())
   session_enter(session)
   on.exit(session_leave(session), add = TRUE)
+  # the step of sas_proc_step(): its procedure form computes it (sas_rt_proc())
+  session$rt$proc_form <- proc_form
+  on.exit(session$rt$proc_form <- NULL, add = TRUE)
   eng <- new_engine(session, level, execute = TRUE)
   on_error <- getOption("sasonr.on_error", "sas")[1]
   eng$on_error <- if (is.null(expect_error)) rlang::arg_match(on_error, c("sas", "abort")) else "sas"
@@ -873,8 +876,11 @@ script_sql_chunks <- function(text, line) {
 #'   gives the variable attributes of the output data sets and the log. When
 #'   vectorised code meets a data error the step is run again row by row from
 #'   its SAS text, as in [sas_run()].
-#' * The PROC verbs ([sas_proc_sort()], [sas_proc_means()] and the others)
-#'   take R arguments (their own page, [sas_proc_verbs]).
+#' * The PROC verbs ([sas_proc_sort()] and the others) take R arguments
+#'   (their own page, [sas_proc_verbs]); PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
+#'   TABULATE and COMPARE steps are [sas_proc_step()] with the call of the
+#'   procedure form ([sas_proc_means()], [sas_proc_univariate()],
+#'   [sas_proc_freq()], [sas_proc_tabulate()], [sas_proc_compare()]).
 #' * `sas_proc_sql()`: the SQL statements of a PROC SQL step.
 #' * `sas_macro_put()`: in the trace of a run, the lines a macro invocation
 #'   wrote with %PUT while it was expanded (outside its steps).
@@ -923,7 +929,8 @@ script_sql_chunks <- function(text, line) {
 #' @examples
 #' s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
 #' s |> sas_proc_sort(data = "a", out = "b", by = desc(x))
-#' s |> sas_proc_means(data = "b", noprint = TRUE, var = x, output = sas_stats_output(out = "m", mean = xm))
+#' s |> sas_proc_step(sas_proc_means(data = "b", options = sas_means_options(noprint = TRUE), var = x,
+#'                                   output = sas_stats_output(out = "m", mean = xm)))
 #' sas_work(s)$m
 #' # a step that stops with an ERROR: B2 is left with 0 observations, and the
 #' # step after it is checked but not run
@@ -948,9 +955,9 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
   script_submit(session, .sas_src$text, .sas_src$lines[1], override = exprs, level = level)
 }
 
-#' PROC SORT, PRINT, MEANS, SUMMARY, TRANSPOSE and TABULATE as R calls
+#' PROC SORT, PRINT, TRANSPOSE, TABULATE and other procedures as R calls
 #'
-#' Run a PROC SORT, PRINT, MEANS, SUMMARY, TRANSPOSE or TABULATE step in a session from R arguments; the log,
+#' Run a PROC SORT, PRINT, TRANSPOSE, TABULATE or other PROC step in a session from R arguments; the log,
 #' the listing and WORK of the session change as with [sas_run()]. These are
 #' the calls [sas_script()] writes for these steps, and the calls
 #' [sas_run()] itself runs for them.
@@ -977,17 +984,12 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 #'   `tagsort`, `threads`, `nothreads`, `overwrite`; statements `by`
 #'   (required) and `where`. PROC PRINT: `noobs`, `uniform`, `n`, `label`,
 #'   `obs`, `split`; statements `var`, `id`, `by`, `sum`, `sumby`, `where`,
-#'   `format`. PROC MEANS and SUMMARY: the options of the PROC statement as
-#'   arguments (`nway = TRUE`, `maxdec = 2`, `vardef = "wdf"`), the statistic
-#'   keywords as `stats = c(n, mean, std)`; statements `var`, `class`, `by`,
-#'   `id`, `where`, `freq`, `weight`, `types`, `ways`, `output` (built with
-#'   [sas_stats_output()]), `format`, `label`, `attrib`. PROC TRANSPOSE:
-#'   `out`, `prefix`, `suffix`, `delimiter`, `name`, `label`, `let`,
+#'   `format`. PROC MEANS, SUMMARY, UNIVARIATE, FREQ, TABULATE and COMPARE:
+#'   see [sas_proc_step()], [sas_proc_means()], [sas_proc_univariate()],
+#'   [sas_proc_freq()], [sas_proc_tabulate()] and [sas_proc_compare()]. PROC
+#'   TRANSPOSE: `out`, `prefix`, `suffix`, `delimiter`, `name`, `label`, `let`,
 #'   `noprint`; statements `var`, `id`, `idlabel`, `copy`, `by`, `where`,
-#'   `format`, `label`, `attrib`. PROC TABULATE: `out`, `classdata`,
-#'   `format`, `order`, `missing`, `exclusive`; statements `class`, `var`,
-#'   `table` (built with [sas_tabulate_table()]), `keylabel`, `where`, `by`,
-#'   `format`, `label`. PROC CONTENTS: `out`, `order`, `noprint`, `varnum`,
+#'   `format`, `label`, `attrib`. PROC CONTENTS: `out`, `order`, `noprint`, `varnum`,
 #'   `short`, `position`, `details`, `nodetails`, `nods`; no statements.
 #'   PROC APPEND: `base`, `data`, `force`, `nowarn`. PROC DELETE: `data`,
 #'   one data set or several (`data = c("a", "b")`). PROC DATASETS:
@@ -1002,7 +1004,6 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 #'   (`format = c(aval = "8.2")`). A statement value held in a variable is
 #'   injected with `!!`. Any other argument fails.
 #' @param base The BASE= data set of PROC APPEND (a name).
-#' @param compare The COMPARE= data set of PROC COMPARE (a name).
 #' @param .sas_src The SAS source of the step, [sas_src()]: the source echo
 #'   and line numbers of the log. Without it the log echoes a SAS form of the
 #'   call from line 1.
@@ -1035,6 +1036,14 @@ proc_verb_run <- function(name, session, opts, stmts, .sas_src) {
   if (!is.null(.sas_src) && !inherits(.sas_src, "sas_src")) rlang::abort("`.sas_src` must come from `sas_src()`.", class = "sasonr_error")
   line <- if (is.null(.sas_src)) 1L else .sas_src$lines[1]
   step <- proc_ir_of_args(name, opts, stmts, line)
+  proc_step_submit(name, session, step, .sas_src)
+}
+
+# Run the IR of a step in the session.  `.sas_src`: its source (checked to be
+# the same step, which then runs as parsed from it); `form_call`: the call of
+# a procedure form (sas_proc_step()), which then computes the step.
+proc_step_submit <- function(name, session, step, .sas_src, form_call = NULL) {
+  line <- if (is.null(.sas_src)) 1L else .sas_src$lines[1]
   step$span <- proc_text_span(line)
   text <- if (is.null(.sas_src)) proc_step_text(step) else .sas_src$text
   if (!is.null(.sas_src)) {
@@ -1050,7 +1059,8 @@ proc_verb_run <- function(name, session, opts, stmts, .sas_src) {
     }
     step <- src
   }
-  script_submit(session, text, line, step = step)
+  form <- if (!is.null(form_call)) list(step = step, call = form_call)
+  script_submit(session, text, line, step = step, proc_form = form)
 }
 
 # Whether a step source starts with a PROC statement (after null statements).
@@ -1086,39 +1096,77 @@ proc_verb_args <- function(name, session, opts, dots, env, .sas_src) {
   proc_verb_run(name, session, opts, dots[is_stmt], .sas_src)
 }
 
-#' @rdname sas_proc_verbs
+#' A PROC step in a session
+#'
+#' Runs one PROC step in a session from the call of its procedure form: the
+#' log, the listing, WORK and the macro variables of the session change as
+#' with [sas_run()]. This is the call [sas_script()] writes for PROC MEANS,
+#' SUMMARY, UNIVARIATE, FREQ, TABULATE and COMPARE steps, and the call
+#' [sas_run()] itself runs for them.
+#'
+#' `call` is a call of a procedure form such as [sas_proc_means()], written
+#' as for a data frame except that `data` names a data set of the session
+#' (`data = "adlb"`, `data = sas_dataset("adlb", where = sas_expr("aval >
+#' 0"))`; without it the last data set created). The call is not run as
+#' written. The step reads the data set (with its data set options and the
+#' WHERE statement, writing the NOTE of the log), gives it to the procedure
+#' with the labels, formats and lengths of the session on its columns,
+#' together with the settings of the session ([sas_settings()]: LINESIZE, the
+#' user formats, the TITLE lines, ...), and merges the result into the
+#' session: the listing with titles and page numbers, the NOTEs and WARNINGs
+#' of the log, the OUTPUT data sets with their attributes in WORK, the
+#' automatic macro variables. Errors name the arguments of the inner call.
+#'
+#' Other procedures have their session verbs ([sas_proc_verbs]) until they get
+#' their procedure forms.
+#'
+#' @param session A session from [sas_session()].
+#' @param call The call of a procedure form (`sas_proc_means(data = "adlb",
+#'   ...)`).
+#' @param .sas_src The SAS source of the step, [sas_src()]: the source echo
+#'   and line numbers of the log. Without it the log echoes a SAS form of the
+#'   call from line 1.
+#' @return The session, invisibly.
+#' @examples
+#' s <- sas_session(work = list(adlb = data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))))
+#' s |> sas_proc_step(sas_proc_means(data = "adlb", stats = c(n, mean), class = arm, var = aval))
+#' cat(sas_listing(s), sep = "\n")
+#' s |> sas_proc_step(sas_proc_summary(data = "adlb", options = sas_means_options(nway = TRUE), class = arm,
+#'                                     var = aval, output = sas_stats_output(out = "m", mean = m_aval)))
+#' sas_work(s)$m
 #' @export
-sas_proc_means <- function(session, data = NULL, ..., .sas_src = NULL) {
-  dots <- rlang::enexprs(...)
-  proc_verb_args("means", session, list(data = data), dots, parent.frame(), .sas_src)
-}
-
-#' @rdname sas_proc_verbs
-#' @export
-sas_proc_summary <- function(session, data = NULL, ..., .sas_src = NULL) {
-  dots <- rlang::enexprs(...)
-  proc_verb_args("summary", session, list(data = data), dots, parent.frame(), .sas_src)
-}
-
-#' @rdname sas_proc_verbs
-#' @export
-sas_proc_compare <- function(session, base = NULL, compare = NULL, ..., .sas_src = NULL) {
-  dots <- rlang::enexprs(...)
-  proc_verb_args("compare", session, list(base = base, compare = compare), dots, parent.frame(), .sas_src)
-}
-
-#' @rdname sas_proc_verbs
-#' @export
-sas_proc_freq <- function(session, data = NULL, ..., .sas_src = NULL) {
-  dots <- rlang::enexprs(...)
-  proc_verb_args("freq", session, list(data = data), dots, parent.frame(), .sas_src)
-}
-
-#' @rdname sas_proc_verbs
-#' @export
-sas_proc_univariate <- function(session, data = NULL, ..., .sas_src = NULL) {
-  dots <- rlang::enexprs(...)
-  proc_verb_args("univariate", session, list(data = data), dots, parent.frame(), .sas_src)
+sas_proc_step <- function(session, call, .sas_src = NULL) {
+  check_session(session)
+  q <- rlang::enquo(call)
+  expr <- rlang::quo_get_expr(q)
+  env <- rlang::quo_get_env(q)
+  fn <- if (is.call(expr)) expr[[1]]
+  # sasonr::sas_proc_means(...)
+  if (is.call(fn) && length(fn) == 3L && (identical(fn[[1]], as.name("::")) || identical(fn[[1]], as.name(":::")))) fn <- fn[[3]]
+  name <- if (is.symbol(fn)) sub("^sas_proc_", "", as.character(fn))
+  if (is.null(name) || !proc_has_form(name) || !startsWith(as.character(fn), "sas_proc_")) {
+    rlang::abort(c("`call` must be the call of a procedure form, such as `sas_proc_means(data = \"adlb\", ...)`.",
+                   i = "Procedures without a procedure form keep their session verbs (`s |> sas_proc_transpose(...)`)."),
+                 class = "sasonr_error")
+  }
+  if (!is.null(.sas_src) && !inherits(.sas_src, "sas_src")) rlang::abort("`.sas_src` must come from `sas_src()`.", class = "sasonr_error")
+  a <- proc_form_split(name, rlang::call_args(expr))
+  if (a$has_settings) {
+    rlang::abort(paste0("`.settings` of `sas_proc_", name, "()` is given by `sas_proc_step()` (the settings of the session)."),
+                 class = "sasonr_error")
+  }
+  # every data set argument names a data set of the session (an input) or
+  # the WORK member a data set is written to (an output)
+  ds <- lapply(a$ds, rlang::eval_tidy, env = env)
+  for (arg in names(ds)) {
+    if (!is.data.frame(ds[[arg]])) next
+    rlang::abort(c(paste0("`", arg, "` of `sas_proc_", name, "()` inside `sas_proc_step()` names a data set of the session."),
+                   i = paste0("Call `sas_proc_", name, "()` without `sas_proc_step()` for a data frame.")), class = "sasonr_error")
+  }
+  options <- if (!is.null(a$options)) rlang::eval_tidy(a$options, env = env)
+  line <- if (is.null(.sas_src)) 1L else .sas_src$lines[1]
+  step <- proc_form_ir(name, ds, options, a$stats, a$stmts, line)
+  proc_step_submit(name, session, step, .sas_src, form_call = expr)
 }
 
 #' @rdname sas_proc_verbs
@@ -1158,13 +1206,6 @@ sas_proc_delete <- function(session, data = NULL, ..., .sas_src = NULL) {
 sas_proc_contents <- function(session, data = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
   proc_verb_args("contents", session, list(data = data), dots, parent.frame(), .sas_src)
-}
-
-#' @rdname sas_proc_verbs
-#' @export
-sas_proc_tabulate <- function(session, data = NULL, ..., .sas_src = NULL) {
-  dots <- rlang::enexprs(...)
-  proc_verb_args("tabulate", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
 #' @rdname sas_step_verbs
@@ -1278,7 +1319,14 @@ script_call_text <- function(lang) {
     paste0(nm, " = ", if (is.character(v) && length(v) > 1L) paste0("c(", paste(vapply(v, r_str, ""), collapse = ", "), ")") else
       if (is.character(v)) r_str(v) else rlang::expr_deparse(v, width = 500L))
   }
-  parts <- vapply(seq_along(args)[-1], function(i) fmt(names(args)[i], args[[i]]), "")
+  # the call of a procedure form inside sas_proc_step(): its arguments as a verb's
+  inner <- function(v) {
+    a <- rlang::call_args(v)
+    paste0(as.character(v[[1]]), "(", paste(vapply(seq_along(a), function(i) fmt(names(a)[i], a[[i]]), ""), collapse = ", "), ")")
+  }
+  parts <- vapply(seq_along(args)[-1], function(i) {
+    if (!nzchar(names(args)[i]) && is.call(args[[i]])) inner(args[[i]]) else fmt(names(args)[i], args[[i]])
+  }, "")
   src <- startsWith(parts, ".sas_src")
   if (!any(!src)) return(paste0("s |> ", verb, "(", paste(parts[src], collapse = ", "), ")"))
   paste0("s |> ", verb, "(", paste(parts[!src], collapse = ", "),

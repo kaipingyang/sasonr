@@ -47,7 +47,7 @@ test_that("E notation with 14 digits: truncated up to 0.888 of the 14th digit, f
 })
 
 test_that("CONSTANT('EXACTINT', 1E300): a step exception, the step stops with 0 observations", {
-  r <- sas_run("data a; x = constant('EXACTINT', 1e300); run;")
+  r <- sas_run("data a; x = constant('EXACTINT', 1e300); run;", on_error = "sas")
   expect_true(any(grepl("ERROR:  An exception has been encountered.", msgs(r), fixed = TRUE)))
   expect_equal(nrow(r$work$a), 0L)
   expect_equal(names(r$work$a), "x")

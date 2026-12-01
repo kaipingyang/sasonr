@@ -67,24 +67,34 @@ proc_api_spec <- list(
 # Procedures whose PROC statement has its own option parser (spec 11 4b): the
 # options of a call are written back as the option list and read by it.
 # `stat`: the option words that are statistic keywords (one `stats` argument).
-proc_means_api <- list(kind = "options", ds = "data", options = "parse_means_options", stmt = "parse_means_stmt",
+# `ds`: the data set arguments; `ds_in` those the procedure reads (the first
+# one is its main input, the first unnamed argument of its procedure form),
+# the others name the data sets it writes (WORK members in both forms).
+# A procedure with its procedure form (spec 12: `sas_proc_<name>()` on a data
+# frame, `sas_proc_step()` in a session; `form` in its PROC registry entry,
+# proc_registry.R) takes its PROC statement options as one `options` argument
+# built by `options_fn` (the option table `proc_option_types[[options_of]]`,
+# proc_form.R).
+proc_means_api <- list(kind = "options", ds = "data", ds_in = "data", options = "parse_means_options", stmt = "parse_means_stmt",
                        stat = function(x) !is.na(means_canon_stat(x)),
+                       options_fn = "sas_means_options", options_of = "means",
                        stmts = c("var", "id", "class", "by", "where", "freq", "weight", "types", "ways", "output",
                                  "format", "label", "attrib"))
 proc_api_spec$means <- proc_means_api
 proc_api_spec$summary <- proc_means_api
-proc_api_spec$tabulate <- list(kind = "options", ds = c("data", "out", "classdata"), options = "parse_tabulate_options",
+proc_api_spec$tabulate <- list(kind = "options", ds = c("data", "out", "classdata"), ds_in = c("data", "classdata"), options = "parse_tabulate_options",
                                 stmt = "parse_tabulate_stmt", stat = NULL, state = "tab_uns", state_field = "unsupported",
-                                opt_alias = c(format = "format_opt"),
+                                options_fn = "sas_tabulate_options", options_of = "tabulate",
                                 stmts = c("class", "var", "table", "tables", "keylabel", "where", "by", "format", "label"))
-proc_api_spec$freq <- list(kind = "options", ds = "data", options = "parse_freq_options",
-                               stmt = "parse_freq_stmt", stat = NULL,
+proc_api_spec$freq <- list(kind = "options", ds = "data", ds_in = "data", options = "parse_freq_options",
+                               stmt = "parse_freq_stmt", stat = NULL, options_fn = "sas_freq_options", options_of = "freq",
                                stmts = c("tables", "by", "where", "weight", "exact", "output", "format",
                                          "label", "attrib"))
-proc_api_spec$univariate <- list(kind = "options", ds = "data", options = "parse_univariate_options",
+proc_api_spec$univariate <- list(kind = "options", ds = "data", ds_in = "data", options = "parse_univariate_options",
                                   stmt = "parse_univariate_stmt", stat = NULL,
                                   stmts = c("var", "output", "where", "format", "label", "attrib", "by",
-                                            "class", "weight"))
+                                            "class", "weight"),
+                                  options_fn = "sas_univariate_options", options_of = "univariate")
 # PROC APPEND and PROC DELETE parse into a PROC DATASETS step (`origin`
 # names them); `build` makes that step from their options.  `ds_list`: an
 # option that takes several data sets (`data = c("a", "b")`).
@@ -115,8 +125,9 @@ proc_api_spec$transpose <- list(kind = "options", ds = c("data", "out"), options
 # OUTSTATS= name output data sets.  (measured) OUTNOEQUAL, OUTBASE, OUTCOMP,
 # OUTDIF, OUTALL and OUTPERCENT are switches.
 proc_api_spec$compare <- list(
-  kind = "options", ds = c("base", "compare", "out", "outstats"),
+  kind = "options", ds = c("base", "compare", "out", "outstats"), ds_in = c("base", "compare"),
   options = "parse_compare_options", stmt = "parse_compare_stmt",
+  options_fn = "sas_compare_options", options_of = "compare",
   stmts = c("var", "with", "id", "by"))
 
 # The SAS text of a statement argument: names (`c(a, desc(b))`, `a`), or
@@ -274,7 +285,18 @@ proc_call_of_ir <- function(step, src = NULL) {
   if (identical(sp$kind, "options")) {
     oa <- proc_opts_args(name, step[["opt_text"]])
     if (is.null(oa)) return(NULL)
-    args <- c(args, oa)
+    # a procedure with its procedure form: `sas_proc_step(s, sas_proc_<name>(data
+    # = , <other data sets>, options = <constructor>(...), stats = , <statements>))`
+    form <- proc_has_form(name)
+    if (form) {
+      ds <- sp$ds %||% character()
+      opt <- oa[setdiff(names(oa), c(ds, "stats"))]
+      if (!all(names(opt) %in% names(proc_option_types[[sp$options_of]]))) return(NULL)
+      args <- c(oa[intersect(ds, names(oa))], if (length(opt)) list(options = rlang::call2(sp$options_fn, !!!opt)),
+                oa[intersect("stats", names(oa))])
+    } else {
+      args <- c(args, oa)
+    }
     # (a built step has no statements of its own, or keeps them in `nodes`)
     nodes <- if (!is.null(sp$nodes)) step[[sp$nodes]] else if (is.null(sp$build)) step$stmts
     for (s in nodes) {
@@ -283,6 +305,11 @@ proc_call_of_ir <- function(step, src = NULL) {
       v <- proc_stmt_value(s, step$name)
       if (is.null(v)) return(NULL)
       args <- c(args, stats::setNames(list(v), s$stmt))
+    }
+    if (form) {
+      inner <- rlang::call2(paste0("sas_proc_", name), !!!args)
+      return(if (is.null(src)) rlang::call2("sas_proc_step", quote(s), inner) else
+        rlang::call2("sas_proc_step", quote(s), inner, .sas_src = rlang::call2("sas_src", src$lines, src$text)))
     }
     if (!is.null(src)) args$.sas_src <- rlang::call2("sas_src", src$lines, src$text)
     return(rlang::call2(paste0("sas_proc_", name), !!!args))
@@ -303,8 +330,16 @@ proc_call_of_ir <- function(step, src = NULL) {
   rlang::call2(paste0("sas_proc_", step$name), !!!args)
 }
 
-# The IR of a call of a PROC verb, as the verb builds it.
+# The IR of a call of a PROC verb, as the verb builds it; for a procedure
+# with a procedure form, of the call of sas_proc_step() (its inner call).
 proc_ir_of_call <- function(call, line) {
+  if (identical(call[[1]], as.name("sas_proc_step"))) {
+    inner <- rlang::call_args(call)[[2]]
+    name <- sub("^sas_proc_", "", as.character(inner[[1]]))
+    a <- proc_form_split(name, rlang::call_args(inner))
+    ev <- function(e) if (proc_helper_call(e)) eval(e, asNamespace("sasonr")) else e
+    return(proc_form_ir(name, lapply(a$ds, ev), ev(a$options), a$stats, a$stmts, line, check_text = FALSE))
+  }
   name <- sub("^sas_proc_", "", as.character(call[[1]]))
   args <- rlang::call_args(call)[-1]
   args$.sas_src <- NULL
@@ -400,6 +435,16 @@ proc_opts_args <- function(name, opt_text) {
     }
     if (!is.null(args[[w]])) return(NULL)
     advance(p, 2L)
+    # a format (TABULATE FORMAT=): its text, a string
+    if (w %in% proc_format_opts(sp)) {
+      if (!is_format_ahead(p)) return(NULL)
+      start <- p$pos
+      parse_format(p)
+      t <- tok_render(p, start, p$pos - 1L)
+      if (is.null(t)) return(NULL)
+      args[[w]] <- t
+      next
+    }
     if (w %in% sp$ds_list) {
       v <- character()
       while (tk_type(p) == "name" && !is_op(p, "=", 1L)) {
@@ -440,6 +485,13 @@ proc_opts_args <- function(name, opt_text) {
   args
 }
 
+# The options of a procedure form whose value is a format (`"format"` in
+# proc_option_types: TABULATE FORMAT=), written as the format's text.
+proc_format_opts <- function(sp) {
+  types <- if (!is.null(sp$options_of)) proc_option_types[[sp$options_of]]
+  names(types)[types == "format"]
+}
+
 # A number as the option list writes it back (the text it was read from).
 proc_num_text <- function(x) format(x, digits = 15L, scientific = FALSE, trim = TRUE)
 
@@ -463,6 +515,8 @@ proc_opts_text <- function(name, opts) {
       next
     } else if (is.numeric(v) && length(v) == 1L && !is.na(v)) {
       out <- c(out, paste0(nm, "=", proc_num_text(v)))
+    } else if (rlang::is_string(v) && nm %in% proc_format_opts(sp)) {
+      out <- c(out, paste0(nm, "=", v))
     } else if (rlang::is_string(v)) {
       # a name as it is, any other text quoted
       q <- if (nm %in% sp$ds || grepl("^[A-Za-z_][A-Za-z0-9_]*$", v)) v else paste0("'", gsub("'", "''", v, fixed = TRUE), "'")
@@ -740,8 +794,12 @@ proc_ds_call <- function(text) {
 # (they are evaluated where the verb reads its arguments)?
 proc_helper_call <- function(e) {
   is.call(e) && is.symbol(e[[1]]) && as.character(e[[1]]) %in% c("sas_stats_output", "sas_expr", "sas_vars", "sas_dataset",
-                                            "sas_tabulate_table", "sas_freq_tables", "sas_freq_exact")
+                                            "sas_tabulate_table", "sas_freq_tables", "sas_freq_exact",
+                                            proc_options_fns())
 }
+
+# The options constructors of the procedure forms (`options_fn`, sas_means_options() ...).
+proc_options_fns <- function() unique(unlist(lapply(proc_api_spec, `[[`, "options_fn")))
 
 # The argument of a data set reference: its name, or a sas_dataset() call, or its
 # text when an option has a form sas_dataset() does not write; NULL when the text
@@ -756,8 +814,8 @@ proc_ds_value <- function(ref) {
 #'
 #' Marks the dimensions of a TABLE statement (page, row and column, crossed
 #' with `*`, concatenated with blanks, `ALL` for totals) as SAS syntax for the
-#' `table` argument of [sas_proc_tabulate()] and [sas_tabulate_df()]; the
-#' text is checked when the helper is called.
+#' `table` argument of [sas_proc_tabulate()]; the text is checked when the
+#' helper is called.
 #' @param text The TABLE statement without the keyword (`"grp all, x*(n mean)"`).
 #' @return The text with class `sas_tabulate_table` (and `sas_stmt_text`).
 #' @examples

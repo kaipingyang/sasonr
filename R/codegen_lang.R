@@ -38,7 +38,15 @@ cg_exec <- function(exprs) as.expression(lapply(exprs, cg_lang))
 # deparse() indents by 4 spaces; the generated text uses 2 (a string never
 # spans lines: deparse() writes its newlines as \n).
 cg_deparse <- function(x, width = 80L, collapse = "\n") {
+  # a single string or integer deparses the same with 15 or 17 digits; on one
+  # line, without leading blanks, the layout fixes below do not change it, so
+  # the parse-back check is skipped (a c() of thousands of DATALINES lines
+  # formats each element)
   lines <- deparse(x, width.cutoff = width, backtick = TRUE, control = cg_deparse_opts15)
+  if ((is.character(x) || is.integer(x)) && length(x) == 1L && is.null(attributes(x)) &&
+      length(lines) == 1L && !startsWith(lines, " ")) {
+    return(paste(lines, collapse = collapse))
+  }
   back <- tryCatch(rlang::parse_exprs(paste(lines, collapse = "\n")), error = function(e) NULL)
   if (!(length(back) == 1L && identical(back[[1]], x, num.eq = FALSE))) {
     lines <- deparse(x, width.cutoff = width, backtick = TRUE, control = cg_deparse_opts)

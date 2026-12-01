@@ -83,7 +83,7 @@ test_that("a step exception in a branch that does not run is not reported", {
   expect_identical(res$work$a$y, 3)
   expect_false(any(grepl("exception", msgs(res))))
   # taken: the exception (row-by-row run) as before
-  res <- sas_run("data a; x = 2; if x = 2 then y = constant('EXACTINT', 1E300); else y = 3; run;")
+  res <- sas_run("data a; x = 2; if x = 2 then y = constant('EXACTINT', 1E300); else y = 3; run;", on_error = "sas")
   expect_true(any(grepl("An exception has been encountered", msgs(res))))
   expect_identical(nrow(res$work$a), 0L)
 })

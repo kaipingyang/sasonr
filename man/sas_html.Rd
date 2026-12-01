@@ -7,8 +7,8 @@
 sas_html(x, file = NULL, log = FALSE)
 }
 \arguments{
-\item{x}{A result of \code{\link[=sas_run]{sas_run()}}, or of a data-level PROC function
-(\code{\link[=sas_means_df]{sas_means_df()}}, \code{\link[=sas_tabulate_df]{sas_tabulate_df()}}).}
+\item{x}{A result of \code{\link[=sas_run]{sas_run()}}, of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}),
+or its ODS tables (\code{\link[=sas_tables]{sas_tables()}}).}
 
 \item{file}{\code{NULL}, or a path: the document is written there.}
 

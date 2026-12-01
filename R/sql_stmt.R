@@ -1,9 +1,11 @@
 # PROC SQL statements and their integration with the engine (WORK, metadata,
 # log, listing, macro variables).
 
-# A catalogued message of PROC SQL (log_catalog.R), written under NOTES.
+# A catalogued message of PROC SQL (log_catalog.R): a NOTE is written under
+# NOTES, a WARNING always (NONOTES does not suppress warning messages).
 sql_msg <- function(eng, id, ...) {
-  if (rt_notes_on() && isTRUE(eng$step_notes)) log_emit(eng, id = id, ...)
+  notes <- rt_notes_on() && isTRUE(eng$step_notes)
+  if (notes || !identical(log_entry(id)$kind, "note")) log_emit(eng, id = id, ...)
   invisible()
 }
 

@@ -299,19 +299,12 @@ parse_means_output <- function(p) {
 
 # Translation -------------------------------------------------------------------
 
-translate_proc_means <- function(step, meta, last) {
-  b <- means_step_spec(step, meta, last)
-  spec <- b$spec
-  pname <- step$name
-  header <- sprintf("# ---- PROC %s (SAS line %d)", toupper(pname), as.integer(step$line))
-  code <- c(
-    header,
-    paste0(".df <- ", proc_source_code(b$inp)),
-    paste0(".r <- sas_rt_proc(\"", pname, "\", .df, ", r_lit(spec), ", .settings)"),
-    ".lst <- sas_rt_lst_c(.lst, sas_rt_titles_once(.titles, .r$listing))",
-    ".ods <- c(.ods, .r$tables)",
-    ".meta <- c(.meta, sas_rt_store(work, .r$out))"
-  )
+# (the step itself: translate_proc_form(), proc_form.R)
+
+# The OUTPUT data sets of a PROC MEANS / SUMMARY computation `spec` as the
+# translation knows them (registry `form$outputs`): list(names, meta,
+# warnings).
+means_form_outputs <- function(spec) {
   outputs <- spec$outputs
   outs <- vapply(outputs, `[[`, "", "name")
   # with the KEEP=/DROP=/RENAME= of each OUTPUT data set applied, so that a
@@ -329,12 +322,11 @@ translate_proc_means <- function(step, meta, last) {
     if (length(x$ds_opts) == 0) return(character())
     ds_out_plan(means_out_layout(spec, x)$meta$vars, x$ds_opts, x$name, x$line)$warnings
   }), ptype = character(), name_spec = rlang::zap())
-  list(code = paste(code, collapse = "\n"), level = "PROC", reasons = paste("PROC", toupper(pname)),
-       line = step$line, outputs = outs, meta = static_meta, compile_notes = c(b$warnings, warns))
+  list(names = outs, meta = static_meta, warnings = warns)
 }
 
 # The computation spec of a PROC MEANS / SUMMARY step (shared by the
-# translator and the data-level sas_means_df()): list(spec, inp, warnings).
+# translator and the procedure form sas_proc_means()): list(spec, inp, warnings).
 means_step_spec <- function(step, meta, last) {
   pname <- step$name
   o <- step$options

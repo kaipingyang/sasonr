@@ -224,21 +224,15 @@ univ_step_spec <- function(step, meta, last) {
        inp = inp)
 }
 
-translate_proc_univariate <- function(step, meta, last) {
-  b <- univ_step_spec(step, meta, last)
-  spec <- b$spec
-  header <- sprintf("# ---- PROC UNIVARIATE (SAS line %d)", as.integer(step$line))
-  code <- c(
-    header,
-    paste0(".df <- ", proc_source_code(b$inp)),
-    paste0(".r <- sas_rt_proc(\"univariate\", .df, ", r_lit(spec), ", .settings)"),
-    if (isTRUE(spec$print)) ".lst <- sas_rt_lst_c(.lst, sas_rt_univ_titles(.titles, .r$tables))",
-    ".meta <- c(.meta, sas_rt_store(work, .r$out))"
-  )
+# (the step itself: translate_proc_form(), proc_form.R)
+
+# The OUTPUT data sets of a PROC UNIVARIATE computation `spec` as the
+# translation knows them (registry `form$outputs`): list(names, meta,
+# warnings).
+univ_form_outputs <- function(spec) {
   outs <- vapply(spec$outputs, `[[`, "", "name")
-  static_meta <- stats::setNames(lapply(spec$outputs, function(x) univ_out_meta(spec, x)), outs)
-  list(code = paste(code, collapse = "\n"), level = "PROC", reasons = "PROC UNIVARIATE",
-       line = step$line, outputs = outs, meta = static_meta)
+  list(names = outs, meta = stats::setNames(lapply(spec$outputs, function(x) univ_out_meta(spec, x)), outs),
+       warnings = character())
 }
 
 univ_out_meta <- function(spec, x) {
@@ -421,12 +415,99 @@ univ_location_tests <- function(x, mu0 = 0) {
   out
 }
 
-#' The printed output of PROC UNIVARIATE: the TITLE lines above the page of
-#' each analysis variable
-#' @param titles The TITLE lines.
-#' @param tables The tables of `sas_rt_proc()`.
-#' @export
-#' @keywords internal
-sas_rt_univ_titles <- function(titles, tables) {
+# The listing of PROC UNIVARIATE headed by the TITLE lines `titles` (those
+# of the settings; registry `titles`, proc_listing_titles()): the titles
+# above the page of each analysis variable (one table each).
+univ_listing_titles <- function(titles, tables) {
   do.call(lst_c, lapply(tables, function(t) sas_rt_titles_once(titles, attr(t, "lines", exact = TRUE))))
+}
+
+# The procedure form (spec 12) ------------------------------------------------
+
+# The options of the PROC UNIVARIATE statement (proc_option_types, proc_form.R):
+# the formal arguments of sas_univariate_options().
+proc_option_types$univariate <- c(noprint = "flag", pctldef = "number", vardef = "string")
+
+#' Options of the PROC UNIVARIATE statement
+#'
+#' Builds the `options` argument of [sas_proc_univariate()]: one argument per
+#' option of the PROC statement that sasonr implements, with the default of
+#' the statement. An option that is not an argument here is not implemented.
+#' A plain list (`options = list(noprint = TRUE)`) is accepted too and checked
+#' by the same rules. The input data set (`data`) is an argument of the
+#' procedure, not an option.
+#'
+#' @param noprint No printed output (the OUTPUT data sets only).
+#' @param pctldef The definition of the percentiles (1 to 5; 5 by default).
+#' @param vardef The divisor of the variance: `"df"` (the default), `"n"`,
+#'   `"wdf"` or `"weight"` (`"wgt"`).
+#' @return A `sasonr_proc_options` object: the options given, in the order
+#'   given (switches that are `FALSE` and values that are `NULL` left out).
+#' @examples
+#' sas_univariate_options(noprint = TRUE, pctldef = 4)
+#' df <- data.frame(x = c(1, 2, 4, 8))
+#' res <- df |> sas_proc_univariate(options = sas_univariate_options(noprint = TRUE), var = x,
+#'                                  output = sas_stats_output(out = "q", median = md, q3 = up))
+#' sas_out(res, "q")
+#' @export
+sas_univariate_options <- function(noprint = FALSE, pctldef = NULL, vardef = NULL) {
+  nms <- proc_options_names(sys.call(), names(formals(sys.function())))
+  proc_options_new("univariate", mget(nms, envir = environment()))
+}
+
+#' PROC UNIVARIATE
+#'
+#' The procedure form of PROC UNIVARIATE: one step on a data frame, without a
+#' session. The result is a value (a `sasonr_proc_result`) that holds the
+#' printed output (one table per analysis variable: the moments, the basic
+#' measures, the tests for location, the quantiles and the extreme
+#' observations), the OUTPUT data sets, the listing and the messages of the
+#' step; nothing is printed until the result is printed.
+#'
+#' In a session the same call runs as a step inside [sas_proc_step()]: there
+#' `data` names a data set of the session (`data = "vitals"`, or with data
+#' set options `data = sas_dataset("vitals", where = sas_expr("sbp > 0"))`),
+#' and the step writes the log, the listing and the OUTPUT data sets of the
+#' session. Inside `sas_proc_step()` the call is not run as written: the step
+#' gives it the data set of the session and the settings of the session.
+#'
+#' The options of the PROC statement are one argument, `options`
+#' ([sas_univariate_options()] or a plain list). Each statement is an
+#' argument named after it, in the order of the step (a statement given twice
+#' is two arguments): variable names (`var = c(sbp, dbp)`, `by = arm`), the
+#' statement's SAS text as strings (`var = "x1-x5"`), a WHERE condition built
+#' by [sas_expr()], FORMAT as a named vector (`format = c(sbp = "8.1")`),
+#' LABEL as a named vector, and the OUTPUT statement built by
+#' [sas_stats_output()] (or its SAS text as a string, for PCTLPTS= and
+#' PCTLPRE=). Statements: `var`, `output`, `where`, `format`, `label`,
+#' `attrib`, `by`, `class`, `weight`. The printed output is implemented
+#' without BY, CLASS, WEIGHT and OUTPUT; with them the step needs
+#' `noprint = TRUE`. A value held in a variable is injected with `!!`.
+#'
+#' The variables of the data frame take their label, format, informat and
+#' length from the column attributes, as for [sas_proc_means()].
+#'
+#' @param data A data frame (the input data set).
+#' @param ... The statements, as arguments named after them.
+#' @param options The options of the PROC statement:
+#'   [sas_univariate_options()], or a list of them.
+#' @param .settings The settings the procedure reads (LINESIZE, the user
+#'   formats, the TITLE lines above the output of each analysis variable,
+#'   ...): [sas_settings()].
+#' @return A `sasonr_proc_result`, as for [sas_proc_means()]: printing it
+#'   shows the output; [sas_tables()] gives the table of each analysis
+#'   variable, [sas_out()] an OUTPUT data set, [sas_listing()] the listing and
+#'   [sas_log()] the messages; `res$call` the call.
+#' @examples
+#' vitals <- data.frame(sbp = c(128, 124, 135, 131, 118, 121, 140, 126, 133, 119))
+#' res <- vitals |> sas_proc_univariate(var = sbp)
+#' res
+#' # an OUTPUT data set, without printed output
+#' res <- vitals |> sas_proc_univariate(options = sas_univariate_options(noprint = TRUE), var = sbp,
+#'                                      output = sas_stats_output(out = "stats", mean = m, median = md))
+#' sas_out(res, "stats")
+#' @export
+sas_proc_univariate <- function(data, ..., options = NULL, .settings = sas_settings()) {
+  proc_form_call("univariate", list(data = data), list(data = substitute(data)), rlang::enexprs(...), options,
+                 NULL, .settings, match.call())
 }

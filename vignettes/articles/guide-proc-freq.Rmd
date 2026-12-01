@@ -20,7 +20,11 @@ library(sasonr)
 
 PROC FREQ counts the values of variables: one-way tables with percentages and
 cumulative columns, two-way tables with row and column percentages, and the
-chi-square tests of a two-way table.
+chi-square tests of a two-way table. This article shows a PROC FREQ step in
+three forms: the SAS program, the step as an R call in a session
+(`sas_proc_step()`), and the procedure on a data frame (`sas_proc_freq()`).
+
+## The SAS program
 
 ```{r}
 prog <- "
@@ -40,21 +44,21 @@ run;
 "
 ```
 
-## One-way tables
+### One-way tables
 
 ```{r}
 res <- sas_run(paste(prog, "proc freq data=ae; tables sev; run;"))
 cat(res$listing, sep = "\n")
 ```
 
-## Two-way tables
+### Two-way tables
 
 ```{r}
 res <- sas_run(paste(prog, "proc freq data=ae; tables arm*sev; run;"))
 cat(res$listing, sep = "\n")
 ```
 
-## The HTML output
+### The HTML output
 
 `sas_html()` writes the tables of a result as an HTML document in the
 blue-and-grey style of the HTML destination. `CHISQ` adds the chi-square
@@ -68,7 +72,7 @@ res <- sas_run(paste(prog, "proc freq data=ae; tables arm*sev / chisq; run;"))
 show_html(sas_html(res), height = 520)
 ```
 
-## OUT= data sets
+### OUT= data sets
 
 `OUT=` on the TABLES statement writes the counts and percentages as a data set.
 
@@ -77,13 +81,17 @@ res <- sas_run(paste(prog, "proc freq data=ae noprint; tables arm*sev / out=coun
 res$work$counts
 ```
 
-## PROC FREQ as an R call
+## The step in a session
 
 The translation of the program writes the step as one call of
-`sas_proc_freq()`, and `sas_run()` runs that same call. The options of the PROC
-statement are arguments (`noprint = TRUE`, `order = "formatted"`), and each
-statement is an argument named after it: `tables` from `sas_freq_tables()`,
-`exact` from `sas_freq_exact()`, `by`, `weight`, `format`, `label`.
+`sas_proc_step()`, and `sas_run()` runs that same call. Inside it is the call
+of the procedure, `sas_proc_freq()`, written as for a data frame, but with
+`data` naming a data set of the session. The options of the PROC statement are
+one argument, `options = sas_freq_options(order = "freq", nlevels = TRUE)` (a
+plain list such as `list(order = "freq")` works too), and each statement is an
+argument named after it: `tables` from `sas_freq_tables()`, `exact` from
+`sas_freq_exact()`, `by` and `weight` as variable names, `where` from
+`sas_expr()`, `format` and `label` as named vectors.
 
 ```{r}
 prog_call <- paste(
@@ -91,36 +99,90 @@ prog_call <- paste(
   "  input arm $ sev $;",
   "  datalines;",
   "A MILD", "A SEVERE", "B MILD", "B MILD", ";", "run;",
-  "proc freq data=ae;",
+  "proc freq data=ae order=freq;",
   "  tables arm*sev / chisq;",
   "  exact fisher;",
   "run;", sep = "\n")
 res_call <- sas_run(prog_call)
-cat(tail(as.character(sas_script(res_call)), 2), sep = "\n")
+txt <- as.character(sas_script(res_call))
+cat(txt[grep("sas_proc_step", txt, fixed = TRUE):length(txt)], sep = "\n")
 ```
 
-The same call in a session of your own:
+The same call in a session of your own. The step reads the data set from the
+session (with the NOTE in the log), gives it to the procedure with the labels,
+formats and lengths of the session and the session's settings (LINESIZE,
+user formats, titles), and writes the listing, the log and the OUT= data sets
+of the session:
 
 ```{r}
 s <- sas_session(work = list(ae = res_call$work$ae))
-s |> sas_proc_freq(data = "ae", tables = sas_freq_tables("arm*sev / chisq"),
-                   exact = sas_freq_exact(fisher))
-cat(head(sas_listing(s), 12), sep = "\n")
+s |> sas_proc_step(sas_proc_freq(data = "ae", options = sas_freq_options(order = "freq"),
+                                 tables = sas_freq_tables("arm*sev / chisq"),
+                                 exact = sas_freq_exact(fisher)))
+cat(head(sas_listing(s), 24), sep = "\n")
 ```
 
 `sas_freq_tables()` checks its text with the TABLES parser, so a request the
 parser does not accept fails at the call, not inside the procedure.
 
-## On a data frame
+## The procedure on a data frame
 
-`sas_freq_df()` runs the step on a data frame without a session: it takes the
-arguments of `sas_proc_freq()`, with the data frame in place of `data`. The step
-is built and computed as the step of a program, so the table is the one the
-program gives. `as.data.frame()` drops the table attributes, `sas_log()` gives
-the WARNINGs and NOTEs of the computation and `sas_html()` the HTML document.
+Called on its own, `sas_proc_freq()` runs the step on a data frame, without a
+session, and returns the result of the step as a value. The step is built and
+computed as the step of a program, so the tables are the ones the program
+gives. Nothing is printed when the result is made; printing it shows the
+output (in a document such as this page the HTML document;
+`options(sasonr.print = "listing")` chooses the listing).
 
 ```{r}
-df <- data.frame(sev = c("MILD", "MILD", "SEVERE"))
-as.data.frame(sas_freq_df(df, tables = sas_freq_tables("sev")))
+ae <- data.frame(arm = c("A", "A", "A", "B", "B", "B", "B"),
+                 sev = c("MILD", "MILD", "SEVERE", "MILD", "MODERATE", "SEVERE", "SEVERE"))
+f <- ae |> sas_proc_freq(tables = sas_freq_tables("sev"))
+f
 ```
 
+The listing of the same result (`sas_listing()`, without titles and page
+numbers, which belong to a session):
+
+```{r}
+cat(sas_listing(f), sep = "\n")
+```
+
+`as_tibble()` (or `tidy()` with broom) gives the first ODS table, with the BY
+variables in front when there are BY groups; `sas_tables()` gives all ODS
+tables, `glance()` one row of facts about the step:
+
+```{r}
+tibble::as_tibble(f)
+f2 <- ae |> sas_proc_freq(tables = sas_freq_tables("arm*sev / chisq"))
+generics::glance(f2)
+```
+
+The statistics tables (ChiSq, CMH and the others) hold their values at full
+precision, and those values are not all supported in their last bits yet. Under
+strict mode (the default) `sas_tables()`, `as_tibble()` and `tidy()` stop with
+an error naming the table instead of handing them out; the listing and
+`sas_html()` show them at their printed precision, and
+`options(sasonr.strict = FALSE)` lets the tables through with a warning:
+
+```{r}
+old <- options(sasonr.strict = FALSE)
+vapply(sas_tables(f2), attr, "", "name")
+options(old)
+```
+
+`sas_out()` returns an OUT= data set, with the label, format and length of
+each variable as column attributes. With NOPRINT the result has no printed
+output and prints as one line:
+
+```{r}
+f3 <- ae |> sas_proc_freq(options = sas_freq_options(noprint = TRUE),
+                          tables = sas_freq_tables("arm*sev / out=counts"))
+f3
+sas_out(f3, "counts")
+```
+
+Some PROC FREQ output, such as the exact chi-square tests (`EXACT CHISQ`), is
+in the listing but not yet an ODS table. For such a result `as_tibble()`,
+`sas_tables()` and `sas_html()` stop with an error instead of leaving that
+output out, and printing shows the listing.

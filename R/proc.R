@@ -347,9 +347,18 @@ parse_proc_stmt <- function(p, name) {
 
 # Translation -----------------------------------------------------------------
 
-# Analyse the DATA= reference of a PROC: PDV of the input data set plus WHERE.
+# The argument of the main input data set of procedure `name`: the first
+# registered input role (proc_api_spec `ds_in`: COMPARE `base`), else `data`.
+proc_input_role <- function(name) {
+  sp <- if (rlang::is_string(name)) proc_api_spec[[tolower(name)]]
+  sp$ds_in[1] %||% "data"
+}
+
+# Analyse the main input reference of a PROC (DATA=, or the first registered
+# input role, proc_input_role()): PDV of the input data set plus WHERE.
+# Without a reference the step reads _LAST_.
 proc_input <- function(step, meta, last) {
-  ref <- step$options$data
+  ref <- step$options[[proc_input_role(step$name)]]
   if (is.null(ref)) {
     if (is.null(last)) abort_runtime("There is no default input data set (_LAST_ is _NULL_)", step$line)
     ref <- list(name = last, options = list(), line = step$line)
@@ -389,13 +398,11 @@ proc_source_code <- function(inp, obs_col = FALSE) {
 
 translate_proc <- function(step, meta, last = NULL) {
   if (step$name == "format") return(translate_proc_format(step))
-  if (step$name %in% c("means", "summary")) return(translate_proc_means(step, meta, last))
-  if (step$name == "tabulate") return(translate_proc_tabulate(step, meta, last))
-  if (step$name == "univariate") return(translate_proc_univariate(step, meta, last))
-  if (step$name == "freq") return(translate_proc_freq(step, meta, last))
+  # a procedure with its procedure form (PROC MEANS, SUMMARY, UNIVARIATE, FREQ, TABULATE and
+  # COMPARE): the generic translation
+  if (proc_has_form(step$name)) return(translate_proc_form(step, meta, last))
   if (step$name == "transpose") return(translate_proc_transpose(step, meta, last))
   if (step$name == "contents") return(translate_proc_contents(step, meta, last))
-  if (step$name == "compare") return(translate_proc_compare(step, meta, last))
   inp <- proc_input(step, meta, last)
   vars <- inp$ds$out_names
   header <- sprintf("# ---- PROC %s (SAS line %d)", toupper(step$name), as.integer(step$line))

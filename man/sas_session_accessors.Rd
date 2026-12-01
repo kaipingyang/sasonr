@@ -23,7 +23,9 @@ sas_listing(session)
 sas_session_close(session)
 }
 \arguments{
-\item{session}{A session from \code{\link[=sas_session]{sas_session()}}.}
+\item{session}{A session from \code{\link[=sas_session]{sas_session()}}; for \code{sas_listing()} also
+the result of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}: its listing, headed by
+the TITLE lines of its settings, without page numbers).}
 
 \item{trim}{\code{TRUE} (trailing blanks of character values removed) or
 \code{FALSE} (the values as stored, padded to the variable length).}

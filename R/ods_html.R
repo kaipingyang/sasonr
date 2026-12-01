@@ -56,7 +56,7 @@ html_templates <- list(
   base.freq.nlevels = function(tb) html_freq_nlevels(tb)
 )
 # the templates without an HTML view (sas_html() fails loud on them)
-html_undrawn <- c("base.print", "base.freq.lines")
+html_undrawn <- c("base.print", "base.freq.lines", "base.univariate.lines", "compare.datasets", "compare.empty")
 
 # PROC FREQ tables [measured, freq_html cases: one-way, crosstabulation,
 # chi-square].  The other FREQ tables have no HTML view yet.
@@ -438,8 +438,8 @@ render_html_output <- function(o) {
 #'
 #' The style sheet is `system.file("css", "sasonr.css", package = "sasonr")`;
 #' the document embeds it.
-#' @param x A result of [sas_run()], or of a data-level PROC function
-#'   ([sas_means_df()], [sas_tabulate_df()]).
+#' @param x A result of [sas_run()], of a procedure ([sas_proc_means()]),
+#'   or its ODS tables ([sas_tables()]).
 #' @param file `NULL`, or a path: the document is written there.
 #' @param log `TRUE` adds the log after the tables (`sas_log(x, "html")`).
 #' @return The document as one string (invisibly when `file` is given).
@@ -490,6 +490,9 @@ sas_html.sasonr_ods_list <- function(x, file = NULL, log = FALSE) {
   tables <- unclass(x)
   attributes(tables) <- NULL
   proc <- if (length(tables)) attr(tables[[1]], "proc", exact = TRUE) else ""
+  # the same gate as for a whole result: tables without an HTML view fail loud
+  tpl <- vapply(tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
+  if (any(tpl %in% html_undrawn)) abort_unsupported(paste0("the HTML output of PROC ", toupper(proc %||% "")))
   body <- render_html_output(list(proc = proc, titles = character(), footnotes = character(), tables = tables))
   html_document(body, if (isTRUE(log)) sas_log(x, "html"), file)
 }

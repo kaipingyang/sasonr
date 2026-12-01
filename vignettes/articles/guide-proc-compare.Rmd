@@ -1,0 +1,137 @@
+---
+title: "PROC COMPARE"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+```{r setup}
+library(sasonr)
+```
+
+PROC COMPARE compares two data sets, BASE= and COMPARE=: it matches their
+observations (by position, or by the variables of the ID statement), compares
+the values of the variables they have in common, prints a report of the
+differences, and sets the macro variable SYSINFO to a return code (0 when the
+data sets are equal). With OUT= and OUTSTATS= it writes the differences and
+summary statistics to data sets. It is the usual tool of double programming:
+two programs build the same data set and PROC COMPARE checks that they agree.
+sasonr runs the step in three ways: as part of a SAS program, as a step in a
+session from R, and as a procedure on two data frames.
+
+## The program
+
+```{r}
+res <- sas_run("
+options nocenter;
+data prod;
+  input id usubjid $ visit aval;
+  datalines;
+1 S01 1 120
+2 S01 2 118
+3 S02 1 131
+4 S02 2 127
+;
+run;
+data qc;
+  input id usubjid $ visit aval;
+  datalines;
+1 S01 1 120
+2 S01 2 118
+3 S02 1 131
+4 S02 2 129
+;
+run;
+title 'QC of the vital signs data set';
+proc compare base=prod compare=qc out=diffs outnoequal;
+  id id;
+run;
+%put SYSINFO=&sysinfo;
+")
+cat(res$listing, sep = "\n")
+res$work$diffs
+grep("SYSINFO=", res$log, value = TRUE)
+```
+
+SYSINFO 4096 says that some values compare unequal.
+
+## The step in a session
+
+The translation of the program writes each PROC COMPARE step as one call of
+`sas_proc_step()`, and `sas_run()` runs that same call. Inside it is the call
+of the procedure, `sas_proc_compare()`, written as for data frames, but with
+`base` and `compare` naming data sets of the session. `out` and `outstats`
+name the output data sets. The options of the PROC statement are one
+argument, `options = sas_compare_options(outnoequal = TRUE, method =
+"absolute", criterion = 0.01)` (a plain list such as `list(brief = TRUE)`
+works too), and each statement is an argument named after it: `id`, `by`,
+`var` and `with`.
+
+```{r}
+txt <- as.character(sas_script(res))
+cat(txt[grep("sas_proc_step(sas_proc_compare", txt, fixed = TRUE)[1]:length(txt)], sep = "\n")
+```
+
+The same call in a session of your own. The step reads both data sets from
+the session, gives them to the procedure with the labels, formats and lengths
+of the session and the session's settings (LINESIZE, user formats, titles),
+and writes the listing, the log, the output data sets and SYSINFO of the
+session. A data set sorted by PROC SORT is compared as it is:
+
+```{r}
+s <- sas_session(work = list(prod = res$work$prod, qc = res$work$qc))
+s |> sas_proc_sort(data = "qc", out = "qcs", by = id)
+s |> sas_proc_step(sas_proc_compare(base = "prod", compare = "qcs", id = id,
+                                    options = sas_compare_options(brief = TRUE)))
+cat(sas_listing(s), sep = "\n")
+sas_macro_vars(s, "automatic")$sysinfo
+```
+
+## The procedure on data frames
+
+Called on its own, `sas_proc_compare()` compares two data frames, without a
+session, and returns the result of the step as a value. The step is built and
+computed as the step of a program; the data frames are compared as data sets
+named after the variables they were given as. Nothing is printed when the
+result is made; printing it shows the listing.
+
+```{r}
+prod <- res$work$prod
+qc <- res$work$qc
+cmp <- prod |> sas_proc_compare(compare = qc, id = id, out = "diffs",
+                                options = sas_compare_options(outnoequal = TRUE, outbase = TRUE,
+                                                              outcomp = TRUE, outdif = TRUE))
+cmp
+```
+
+The settings are an argument (here the default ones: no TITLE line). The
+parts of the result: `sas_out()` gives an output data set with the label and
+length of each variable as column attributes, `cmp$macro$sysinfo$value` the
+return code, `sas_log()` the messages, `cmp$call` the call.
+
+```{r}
+sas_out(cmp, "diffs")
+cmp$macro$sysinfo$value
+cmp$call
+```
+
+A criterion turns small differences into equal values:
+
+```{r}
+near <- prod |> sas_proc_compare(compare = qc, id = id,
+                                 options = sas_compare_options(method = "absolute", criterion = 5))
+near$macro$sysinfo$value
+```
+
+## What fails loud
+
+Options of the PROC statement that are not arguments of
+`sas_compare_options()` (ALLSTATS, TRANSPOSE, FUZZ=, ...), data set options
+on COMPARE=, statements other than ID, BY, VAR and WITH, and report layouts
+that are not implemented stop with a `sasonr_unsupported` condition. The ODS
+tables of PROC COMPARE have no HTML view yet, so `sas_html()` stops too:
+
+```{r}
+tryCatch(sas_html(cmp), sasonr_unsupported = conditionMessage)
+```

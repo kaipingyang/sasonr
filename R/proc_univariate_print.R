@@ -69,9 +69,12 @@ univ_print_var <- function(x0, disp, label = NULL, ls) {
                m("Std Deviation", st$std, "Variance", st$var), m("Skewness", st$skew, "Kurtosis", st$kurt),
                m("Uncorrected SS", st$uss, "Corrected SS", st$css), m("Coeff Variation", st$cv, "Std Error Mean", st$stderr))
   # the mode: the most frequent value, the smallest of several
-  tb <- table(x)
+  # (counted on the values themselves: table() groups by text of 15
+  # significant digits)
+  ux <- sort(unique(x))
+  tb <- tabulate(match(x, ux), nbins = length(ux))
   cnt <- max(tb)
-  modes <- sort(as.numeric(names(tb)[tb == cnt]))
+  modes <- ux[tb == cnt]
   mode <- if (cnt > 1L || n == 1L) modes[1] else NA_real_
   loc <- fmt_d_column(c(st$mean, st$median, mode), 8L, 6L)
   var <- fmt_d_column(c(st$std, st$var, st$range, st$q3 - st$q1), 10L, 4L)

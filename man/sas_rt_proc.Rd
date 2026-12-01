@@ -4,7 +4,7 @@
 \alias{sas_rt_proc}
 \title{Run a procedure of the PROC registry}
 \usage{
-sas_rt_proc(name, df, spec, settings)
+sas_rt_proc(name, df, spec, settings, inputs = NULL)
 }
 \arguments{
 \item{name}{The procedure name as written (\code{"means"}, \code{"summary"}).}
@@ -15,16 +15,21 @@ sas_rt_proc(name, df, spec, settings)
 
 \item{settings}{The settings of the step (\code{.settings} in the translated
 code: the snapshot of the session when the step starts).}
+
+\item{inputs}{The further input data sets of the step, read by its code
+(\code{.in}: PROC COMPARE COMPARE=, PROC TABULATE CLASSDATA=), by role; \code{NULL} when it has none.}
 }
 \value{
 The result of the procedure (a \code{sasonr_proc_result}).
 }
 \description{
-The step form of a registry procedure: runs the procedure on the input
-data with the settings of the session (a snapshot, \code{sas_settings()}),
-then merges the step diagnostics of the result into the session (the
-messages, the ODS OUTPUT NOTEs, the macro variables). The translated code
-merges the rest: the data sets go to WORK through \code{sas_rt_store()}, the
-listing and the tables to the session's destinations.
+Runs the procedure on the input data with the settings of the session (a
+snapshot, \code{sas_settings()}). For a procedure with its procedure form the
+step layer then merges the whole result into the session
+(\code{proc_merge_session()}); for the others this merges the step diagnostics
+(the messages, the ODS OUTPUT NOTEs, the macro variables) and the
+translated code the rest: the data sets go to WORK through
+\code{sas_rt_store()}, the listing and the tables to the session's
+destinations.
 }
 \keyword{internal}

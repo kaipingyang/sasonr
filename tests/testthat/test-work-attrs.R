@@ -125,12 +125,52 @@ test_that("T6: a new member, or variables with default metadata, never conflict"
   expect_true("b" %in% names(sas_work(s)))
 })
 
-test_that("T11: sas_means_df() groups CLASS values by the format a column carries", {
+test_that("a plain format attribute (fmtr) is ignored with a message; the label is read", {
+  x <- c(1.234, 5.6)
+  attr(x, "label") <- "Dose"
+  attr(x, "format") <- "%.1f"
+  f <- function(v) sprintf("%.2f", v)
+  y <- c(2, 3)
+  attr(y, "format") <- f
+  z <- c("a", "b")
+  attr(z, "format") <- structure(list(), class = "fmt")
+  expect_message(w <- add_meta(tibble::tibble(x = x, y = y, z = z, n = 1)),
+                 "Columns x, y, z of `d` carry a `format` attribute \\(as fmtr writes\\), which is not read",
+                 class = "sasonr_attr_foreign")
+  expect_identical(w$meta$labels, list(x = "Dose"))
+  expect_length(w$meta$formats, 0L)
+  expect_identical(w$data$x, c(1.234, 5.6))
+  expect_null(attributes(w$data$x))
+  # a SAS format in format.sas is read as before; the plain attribute next to it is not
+  v <- 3
+  attr(v, "format.sas") <- "8.3"
+  attr(v, "format") <- "%5.1f"
+  expect_message(w <- add_meta(tibble::tibble(v = v)), "Column v of `d` carries", class = "sasonr_message")
+  expect_identical(w$meta$formats$v, sas_fmt_text("8.3"))
+  # no message without the attribute
+  expect_no_message(add_meta(tibble::tibble(n = 1)))
+})
+
+test_that("a plain format attribute makes a bare column under every attrs = mode", {
+  s <- sas_session()
+  on.exit(sas_session_close(s))
+  sas_run("data a; n = 1; format n 5.1; run;", session = s)
+  n <- 2
+  attr(n, "format") <- "%.1f"
+  expect_error(expect_message(sas_session_add(s, list(a = data.frame(n = n))), class = "sasonr_attr_foreign"),
+               class = "sasonr_attr_lost")
+  expect_message(sas_session_add(s, list(a = data.frame(n = n)), attrs = "keep"), class = "sasonr_attr_foreign")
+  expect_identical(s$meta$a$formats$n, sas_fmt_text("5.1"))
+  expect_message(sas_session_add(s, list(a = data.frame(n = n)), attrs = "columns"), class = "sasonr_attr_foreign")
+  expect_null(s$meta$a$formats$n)
+})
+
+test_that("T11: sas_proc_means() groups CLASS values by the format a column carries", {
   g <- c(1.2, 1.4, 2.6)
   df <- data.frame(g = g, y = c(1, 2, 4))
   ref <- sas_run("proc means data=d n mean; class g; format g 1.; var y; run;", work = list(d = df))
   attr(df$g, "format.sas") <- "1."
-  m <- sas_means_df(df, var = "y", class = "g", stats = c("n", "mean"))
+  m <- sas_tables(sas_proc_means(df, var = "y", class = "g", stats = c("n", "mean")))[[1]]
   expect_identical(as.data.frame(m), as.data.frame(ref$ods[[1]]))
   expect_identical(nrow(as.data.frame(m)), 2L)
 })

@@ -126,13 +126,15 @@ log_catalog <- list(
 # of the step), "reads" the observations read, "proc" the NOTEs and WARNINGs
 # of the procedure, "datasets" the output data sets, "ods" the ODS OUTPUT
 # data sets of the step and "ods.warn" the WARNING for a requested ODS table
-# the step did not produce (ods_output.R).  `notes`: written only
-# under NOTES (and sasonr.step_notes).  PROC SQL writes no "Missing values
-# were generated" NOTE.
+# the step did not produce (ods_output.R).  `notes`: a part of NOTEs only,
+# written only under NOTES (and sasonr.step_notes).  The parts that also hold
+# WARNINGs or ERRORs (compile, proc, datasets: "may be incomplete") are
+# written under NONOTES without their NOTEs (log_step_close()).  PROC SQL
+# writes no "Missing values were generated" NOTE.
 log_close_order <- list(
   data = data.frame(part = c("compile", "run", "input.new_line", "mv.generated", "math.failed", "looping", "reads", "proc", "datasets"),
-                    notes = c(TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE)),
+                    notes = c(FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE)),
   proc = data.frame(part = c("compile", "run", "input.new_line", "mv.generated", "math.failed", "trace", "ods", "ods.warn", "reads", "proc", "datasets"),
-                    notes = c(TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE)),
+                    notes = c(FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE)),
   sql = data.frame(part = c("input.new_line", "math.failed"), notes = c(TRUE, TRUE))
 )

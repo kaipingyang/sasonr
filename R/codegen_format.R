@@ -180,14 +180,14 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
       return(lines)
     }
   }
-  body <- character()
+  body <- vector("list", length(args))
   for (k in seq_along(args)) {
     pre <- if (nzchar(nm[k])) paste0(cg_name(nm[k]), " = ") else ""
     lines <- cg_prefix(pre, cg_format(args[[k]], base + 2L + nchar(pre), if (k < length(args)) 1L else 0L, base + 2L))
     if (k < length(args)) lines[length(lines)] <- paste0(lines[length(lines)], ",")
-    body <- c(body, paste0("  ", lines))
+    body[[k]] <- paste0("  ", lines)
   }
-  c(head, body, ")")
+  c(head, unlist(body, use.names = FALSE), ")")
 }
 
 cg_is_ns <- function(f) is.call(f) && length(f) == 3L && (identical(f[[1]], as.name("::")) || identical(f[[1]], as.name(":::")))
@@ -210,17 +210,26 @@ cg_normalize <- function(e) {
     return(e)
   }
   if (!is.call(e)) return(e)
-  for (k in seq_along(e)[-1]) if (!is.null(e[[k]]) && !identical(e[[k]], quote(expr = ))) e[[k]] <- cg_normalize(e[[k]])
-  if (identical(e[[1]], as.name("{")) && length(e) > 2L) {
-    for (k in 2:(length(e) - 1L)) {
-      s <- e[[k]]
-      if (is.call(s) && identical(s[[1]], as.name("if")) && length(s) == 3L && !(is.call(s[[3]]) && identical(s[[3]][[1]], as.name("{")))) {
+  # Only the arguments that are calls can change. They are rewritten in a
+  # list and the call is rebuilt once: assigning into the call element by
+  # element is quadratic in its length (a c() of thousands of DATALINES lines).
+  parts <- as.list(e)
+  sub <- which(vapply(parts, is.call, NA))
+  sub <- sub[sub > 1L]
+  if (!length(sub)) return(e)
+  for (k in sub) parts[[k]] <- cg_normalize(parts[[k]])
+  if (identical(parts[[1]], as.name("{")) && length(parts) > 2L) {
+    for (k in sub[sub < length(parts)]) {
+      s <- parts[[k]]
+      if (identical(s[[1]], as.name("if")) && length(s) == 3L && !(is.call(s[[3]]) && identical(s[[3]][[1]], as.name("{")))) {
         s[[3]] <- call("{", s[[3]])
-        e[[k]] <- s
+        parts[[k]] <- s
       }
     }
   }
-  e
+  out <- as.call(parts)
+  if (!is.null(attributes(e))) attributes(out) <- attributes(e)
+  out
 }
 
 # The target of a pipeline: a name, or an expression such as work$ex.

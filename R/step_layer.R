@@ -1,0 +1,168 @@
+# The step layer (spec 12 sections 2 and 4): what every executed DATA or
+# PROC step does after its code ran, in one place.  A step is
+#
+#   snapshot      the reading of the input in the step's code (`.df <- ...`
+#                 applies the data set options and WHERE and records the
+#                 observations read for the read NOTE, sas_rt_note_read());
+#   computation   the DATA step body, or the procedure (sas_rt_proc(); for a
+#                 procedure with its procedure form the same computation in
+#                 both paths, a program step and sas_proc_step());
+#   merge         a procedure result into the session (proc_step_merge(),
+#                 proc_merge_session());
+#   close         step_finish(): the output data sets in syntax-check mode
+#                 and of a stopped step, the end-of-step log (compile NOTEs,
+#                 what the step wrote, the read NOTEs, the procedure's NOTEs,
+#                 the data set NOTEs), the listing, the ODS destinations,
+#                 SYSERR and the run-time metadata.
+#
+# The program path (sas_run()) and the step verbs (sas_proc_step(),
+# sas_data_step(): script_submit() with the step given) both run their steps
+# in engine_exec_steps(), which calls step_finish() after the step's code.
+# A procedure that gets its procedure form only registers it (proc_registry.R
+# `form`): its translation (translate_proc_form()) reads the input and calls
+# sas_rt_proc() with `merge = TRUE`, and the step layer merges its result.
+# Syntax-check mode before a step (whether a step runs at all) stays in
+# engine_check_step().
+
+# The end of an executed step `step` (its translation `tr`, the environment
+# `env` its code ran in).  `sc_empty`: the data sets the step read with 0
+# observations (PROC TRANSPOSE in syntax-check mode, engine_check_step()).
+step_finish <- function(eng, step, tr, env, sc_empty = character()) {
+  if (isTRUE(tr$merge)) proc_step_merge(eng, step, env)
+  stopped <- step_finish_outputs(eng, step, tr, env, sc_empty)
+  step_finish_log(eng, step, tr, env, stopped)
+  step_finish_destinations(eng, step, tr, env)
+  step_finish_status(eng, env, stopped, null = isTRUE(step$null))
+  invisible()
+}
+
+# A procedure with its procedure form: the result `.r` of the step's code
+# merged into the session (proc_merge_session(): its messages, macro
+# variables and output data sets); its listing, tables and the metadata of
+# its output data sets go to what the step writes (`env`).
+proc_step_merge <- function(eng, step, env) {
+  m <- proc_merge_session(eng$session, env$.r, step)
+  env$.lst <- sas_rt_lst_c(env$.lst, m$listing)
+  env$.ods <- c(env$.ods, m$tables)
+  env$.meta <- c(env$.meta, m$meta)
+  invisible(m)
+}
+
+# The output data sets of the step in syntax-check mode and of a stopped
+# DATA step, and the storage of short numbers.  Returns whether the step was
+# stopped.
+step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
+  rt <- eng$session$rt
+  if (length(sc_empty)) {
+    # PROC TRANSPOSE in syntax-check mode (engine_check_step()): run on its
+    # input with 0 observations
+    for (nm in tr$outputs) assign(nm, env$work[[nm]], envir = eng$session$work)
+  } else if (isTRUE(eng$syntax_check)) {
+    # PROC CONTENTS in syntax-check mode (engine_check_step()): OUT= has 0
+    # observations
+    for (nm in tr$outputs) assign(nm, get(nm, envir = eng$session$work)[0, , drop = FALSE], envir = eng$session$work)
+  }
+  stopped <- step$type == "data" && isTRUE(rt$stop_step)
+  if (stopped) {
+    # An execution-time ERROR that stops the step (SYMGET): the step ends
+    # after the current observation and keeps what was written ("WARNING: The
+    # data set ... may be incomplete").  Only a one-observation step is
+    # supported; a longer step would have to stop part-way through.
+    big <- vapply(tr$outputs, function(nm) NROW(get0(nm, envir = eng$session$work, inherits = FALSE)) > 1L, logical(1))
+    if (any(big)) abort_unsupported("an execution-time ERROR that stops a DATA step with more than one observation", step$line)
+    if (isTRUE(step$null_mixed)) {
+      # what a stopped `data a _null_;` step does is not implemented
+      abort_unsupported("an execution-time ERROR that stops a DATA step with _NULL_ among other output data sets", step$line)
+    }
+    if (!identical(eng$on_error, "sas")) abort_runtime("an execution-time ERROR stopped the DATA step", step$line)
+    eng$status <- "error"
+    eng$errors <- c(eng$errors, "An execution-time ERROR stopped the DATA step.")
+    if (is.null(eng$error_line)) eng$error_line <- step$line
+    notes <- isTRUE(eng$session$options$notes)
+    if (notes) log_buffer_add(env, log_render("step.stopped"))
+    # a DATA step that creates a data set and is stopped by an ERROR starts
+    # syntax-check mode (OBS=0) under SYNTAXCHECK, the batch default; DATA
+    # _NULL_ does not.  The NOTE comes right after the "stopped" NOTE (both
+    # NOTEs are left out under NONOTES).
+    if (!isTRUE(step$null) && !isTRUE(eng$syntax_check) && !isTRUE(eng$session$options$nosyntaxcheck)) {
+      if (notes) log_buffer_add(env, log_render("step.syntax_check"))
+      eng$syntax_check <- TRUE
+    }
+  }
+  if (step$type == "data") engine_store_numlen(eng, tr$outputs)
+  stopped
+}
+
+# The log of the end of the step (log_step_close()) and its listing.
+step_finish_log <- function(eng, step, tr, env, stopped) {
+  rt <- eng$session$rt
+  # ODS TRACE ON: the "Output Added" lines of the step's tables
+  if (isTRUE(eng$session$ods_trace) && length(env$.ods)) rt$trace_lines <- ods_trace_lines(env$.ods, step)
+  # PROC PRINT with an ODS OUTPUT request pending: the table is not created
+  if (step$type == "proc" && step$name == "print" && length(eng$session$ods_output) > 0) {
+    rt$ods_missing <- eng$session$ods_output[[1]]$object
+  }
+  log_step_close(eng, if (step$type == "data") "data" else "proc", tr = tr, env = env, stopped = stopped,
+                 notes = isTRUE(eng$session$options$notes) && eng$step_notes)
+  engine_add_listing(eng, env$.lst, step$line)
+  invisible()
+}
+
+# _LAST_ after ODS OUTPUT data sets, the end of the ODS OUTPUT requests, and
+# the step's tables in the ODS destinations (HTML, RTF).
+step_finish_destinations <- function(eng, step, tr, env) {
+  rt <- eng$session$rt
+  # the ODS OUTPUT requests end with the PROC step (no PERSIST=).  A step
+  # that wrote one ODS OUTPUT data set and no other data set makes it _LAST_.
+  if (length(rt$ods_notes) == 1L && length(tr$outputs) == 0L) {
+    session_set_last(eng$session, tolower(rt$ods_notes[[1]]$name))
+  } else if (length(rt$ods_notes) > 0L && length(tr$outputs) == 0L) {
+    eng$session$last_ods <- TRUE
+  }
+  if (step$type == "proc") eng$session$ods_output <- NULL
+  eng$ods <- c(eng$ods, env$.ods)
+  # every table goes to the HTML destination; sas_html() stops on the ones
+  # it cannot draw (PROC PRINT, PROC FREQ) instead of leaving them out
+  html_tables <- env$.ods
+  # PROC FREQ output that is not an ODS table yet (n-way and LIST tables):
+  # a marker without an HTML view
+  if (isTRUE(rt$freq_lines)) {
+    html_tables <- c(html_tables, list(new_sasonr_ods_table(tibble::tibble(), name = "Freq", label = "Freq", path = "Freq.Freq",
+                                                            proc = "Freq", template = "base.freq.lines")))
+  }
+  if (length(html_tables) > 0 && isTRUE(eng$session$ods_html)) {
+    o <- list(proc = step$name, line = step$line, titles = env$.titles, footnotes = eng$session$footnotes,
+              tables = html_tables, center = html_center(eng$session$options))
+    eng$html <- c(eng$html, list(o))
+    if (!is.null(eng$session$ods_html_file)) {
+      tpl <- vapply(html_tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
+      if (any(tpl %in% html_undrawn)) abort_unsupported(paste0("the HTML output of PROC ", toupper(step$name)), step$line)
+      eng$session$ods_html_file$outputs <- c(eng$session$ods_html_file$outputs, list(o))
+    }
+  }
+  if (length(env$.ods) > 0 && !is.null(eng$session$ods_rtf)) {
+    eng$session$ods_rtf$outputs <- c(eng$session$ods_rtf$outputs,
+                                     list(list(proc = step$name, titles = env$.titles, footnotes = eng$session$footnotes,
+                                               tables = env$.ods)))
+  }
+  invisible()
+}
+
+# SYSERR after a step that ran (3 in syntax-check mode, else 0; SYSERR and
+# SYSCC 1012 after a DATA step stopped by an execution-time ERROR), and the
+# metadata of output data sets whose layout is only known at run time (PROC
+# TRANSPOSE, a merged procedure result).
+step_finish_status <- function(eng, env, stopped = FALSE, null = FALSE) {
+  if (stopped && (null || isTRUE(eng$session$options$nosyntaxcheck))) {
+    # SYSERR and SYSCC after a stopped DATA _NULL_ step or a stopped step
+    # under NOSYNTAXCHECK are not implemented: a reference fails loud
+    mac_auto_unknown(eng$session$macro, c("syserr", "syscc"),
+                     "a DATA _NULL_ step, or a step under NOSYNTAXCHECK, stopped by an execution-time ERROR")
+  } else if (stopped) {
+    err_set_macro(eng, syserr = 1012, syscc = 1012)
+  } else if (identical(eng$on_error, "sas")) {
+    err_set_macro(eng, syserr = if (isTRUE(eng$syntax_check)) 3 else 0)
+  }
+  if (length(env$.meta) > 0) eng$session$meta[names(env$.meta)] <- env$.meta
+  invisible()
+}

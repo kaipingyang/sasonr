@@ -289,8 +289,10 @@ log_split_lines <- function(x, put = rep(FALSE, length(x))) {
 # DATASETS step): one event per message or PUT line, in order.  `put`: the
 # elements known to be PUT output whatever they start with (only the step
 # buffer knows them, log_emit_buffer()); the kind of the other lines comes
-# from their text (log_line_kinds()).
-log_emit_lines <- function(eng, lines, phase = NULL, put = rep(FALSE, length(lines))) {
+# from their text (log_line_kinds()).  `notes = FALSE` (NONOTES): only the
+# WARNING and ERROR messages are written, in their order (NONOTES does not
+# suppress error and warning messages).
+log_emit_lines <- function(eng, lines, phase = NULL, put = rep(FALSE, length(lines)), notes = TRUE) {
   if (!length(lines)) return(invisible())
   sp <- log_split_lines(lines, put)
   lines <- sp$lines
@@ -299,7 +301,11 @@ log_emit_lines <- function(eng, lines, phase = NULL, put = rep(FALSE, length(lin
   start <- c(TRUE, kinds[-1] == "put" | kinds[-1] != kinds[-length(kinds)] |
                      !startsWith(lines[-1], "      "))
   grp <- cumsum(start)
-  for (g in unique(grp)) log_emit(eng, kinds[grp == g][1], text = lines[grp == g], phase = phase, split = FALSE)
+  for (g in unique(grp)) {
+    kind <- kinds[grp == g][1]
+    if (!notes && !kind %in% c("warning", "error")) next
+    log_emit(eng, kind, text = lines[grp == g], phase = phase, split = FALSE)
+  }
   invisible()
 }
 
@@ -620,7 +626,7 @@ log_step_close <- function(eng, kind, tr = NULL, env = NULL, stopped = FALSE, no
     if (ord$notes[k] && !notes) next
     part <- ord$part[k]
     switch(part,
-      compile = log_emit_lines(eng, tr$compile_notes, phase = "compile"),
+      compile = log_emit_lines(eng, tr$compile_notes, phase = "compile", notes = notes),
       run = {
         log_boundary(eng)
         log_emit_buffer(eng, env$.log)
@@ -633,8 +639,8 @@ log_step_close <- function(eng, kind, tr = NULL, env = NULL, stopped = FALSE, no
       ods.warn = for (nm in rt$ods_missing) log_emit_lines(eng, ods_not_created_lines(nm), phase = "step_end"),
       looping = if (isTRUE(rt$looping)) log_emit(eng, id = "ds.looping", phase = "step_end"),
       reads = log_emit_reads(eng, tr),
-      proc = log_emit_lines(eng, rt$proc_notes, phase = "step_end"),
-      datasets = log_emit_datasets(eng, tr$outputs, stopped),
+      proc = log_emit_lines(eng, rt$proc_notes, phase = "step_end", notes = notes),
+      datasets = log_emit_datasets(eng, tr$outputs, stopped, notes = notes),
       rlang::abort(paste0("log_step_close(): unknown part `", part, "`."), .internal = TRUE)
     )
   }
@@ -679,11 +685,12 @@ log_emit_reads <- function(eng, tr) {
   invisible()
 }
 
-# The size of each output data set ("may be incomplete" when the step was stopped).
-log_emit_datasets <- function(eng, outputs, stopped = FALSE) {
+# The size of each output data set ("may be incomplete" when the step was
+# stopped, a WARNING that NONOTES (`notes = FALSE`) keeps).
+log_emit_datasets <- function(eng, outputs, stopped = FALSE, notes = TRUE) {
   for (nm in outputs) {
     d <- get0(nm, envir = eng$session$work, inherits = FALSE)
-    if (is.null(d)) next
+    if (is.null(d) || (!notes && !stopped)) next
     log_emit(eng, id = if (stopped) "ds.incomplete" else "ds.created", name = toupper(nm), nobs = nrow(d),
              nvar = ncol(d), phase = "step_close")
   }

@@ -123,10 +123,11 @@ parse_freq_stmt <- function(p, kw, sline) {
 
 #' The TABLES statement of PROC FREQ
 #'
-#' Builds the `tables` argument of [sas_proc_freq()] and [sas_freq_df()]: the
-#' cross tabulation with its `/` options, checked by the TABLES parser.
+#' Builds the `tables` argument of [sas_proc_freq()]: the cross tabulation
+#' with its `/` options, checked by the TABLES parser.
 #' @param text The TABLES request: `"a*b / chisq nocum"`.
-#' @return The statement as text (class `sas_stmt_text`), which the verbs read.
+#' @return The statement as text (class `sas_stmt_text`), which
+#'   [sas_proc_freq()] reads.
 #' @examples
 #' sas_freq_tables("arm * sex / chisq nocum")
 #' @export
@@ -142,8 +143,8 @@ sas_freq_tables <- function(text) {
 
 #' The EXACT statement of PROC FREQ
 #'
-#' Builds the `exact` argument of [sas_proc_freq()] and [sas_freq_df()]: the
-#' exact tests to request, given as names.
+#' Builds the `exact` argument of [sas_proc_freq()]: the exact tests to
+#' request, given as names.
 #' @param ... The tests: `fisher`, `binomial`, `relrisk`, `riskdiff`, `chisq`.
 #' @return The statement as text (class `sas_stmt_text`).
 #' @examples
@@ -475,10 +476,16 @@ parse_freq_tables <- function(p) {
 
 # Translation -------------------------------------------------------------------
 
-# The specification of a PROC FREQ step (shared by the translator and
-# sas_freq_df()): list(spec, inp, warnings).
+# The specification of a PROC FREQ step (registry `form$step_spec`, shared by
+# the translator and the procedure form sas_proc_freq()): list(spec, inp,
+# warnings).
 freq_step_spec <- function(step, meta, last) {
   o <- step$options
+  # PAGE and COMPRESS change where the printed tables start; that layout is not
+  # implemented, so they fail loud unless nothing is printed (both forms pass here)
+  for (k in c("page", "compress")) {
+    if (isTRUE(o[[k]]) && !isTRUE(o$noprint)) abort_unsupported(paste0("PROC FREQ option ", toupper(k), " with printed output"), step$line)
+  }
   inp <- proc_input(step, meta, last)
   st <- inp$st
   proc_apply_attr_stmts(step$stmts, st)
@@ -526,9 +533,9 @@ freq_step_spec <- function(step, meta, last) {
     if (kv != 2 && any(c("relrisk", "riskdiff") %in% names(rq$opts))) {
       abort_unsupported("RELRISK / RISKDIFF for a table that is not 2x2 (only the 2x2 layout is supported)", rq$line)
     }
-    # NOPRINT suppresses the frequency tables, not the statistics [measured,
-    # chisq / fisher / two-way, cmh / multiway, binomial / one-way]; the
-    # per-stratum statistics of a multiway table are not measured
+    # NOPRINT suppresses the frequency tables, not the statistics
+    # (chisq / fisher / two-way, cmh / multiway, binomial / one-way); the
+    # per-stratum statistics of a multiway table are not supported
     if (isTRUE(rq$opts$noprint) && kv > 2 &&
         (any(c("chisq", "fisher", "binomial", "relrisk", "riskdiff") %in% names(rq$opts)) || length(exact) > 0)) {
       abort_unsupported("TABLES option NOPRINT with per-stratum statistics of a multiway table", rq$line)
@@ -545,7 +552,7 @@ freq_step_spec <- function(step, meta, last) {
     }
     rd0 <- rq$opts$riskdiff_opts %||% list()
     rel0 <- rq$opts$relrisk_opts %||% list()
-    # measured: a 2x2 table with only CL= in both (the risk difference limits
+    # supported: a 2x2 table with only CL= in both (the risk difference limits
     # after the column 1 risks, the relative risk limits after the column 2
     # risks); other suboptions, ALPHA=, EXACT or strata are not
     if (isTRUE(rq$opts$relrisk) && isTRUE(rq$opts$riskdiff) &&
@@ -619,23 +626,16 @@ freq_step_spec <- function(step, meta, last) {
   list(spec = spec, inp = inp, warnings = character())
 }
 
-translate_proc_freq <- function(step, meta, last) {
-  b <- freq_step_spec(step, meta, last)
-  spec <- b$spec
-  inp <- b$inp
-  requests <- spec$requests
-  header <- sprintf("# ---- PROC FREQ (SAS line %d)", as.integer(step$line))
-  code <- c(
-    header,
-    paste0(".df <- ", proc_source_code(inp)),
-    paste0(".r <- sas_rt_proc(\"freq\", .df, ", r_lit(spec), ", .settings)"),
-    ".lst <- sas_rt_lst_c(.lst, sas_rt_titles_once(.titles, .r$listing))",
-    ".ods <- c(.ods, Filter(function(tb) !identical(attr(tb, \"template\", exact = TRUE), \"base.freq.lines\"), .r$tables))",
-    ".meta <- c(.meta, sas_rt_store(work, .r$out))"
-  )
-  out_names <- c(vctrs::list_unchop(lapply(requests, function(r) r$opts$out$name), ptype = character(), name_spec = rlang::zap()), spec$output$name)
-  list(code = paste(code, collapse = "\n"), level = "PROC", reasons = "PROC FREQ", line = step$line,
-       outputs = unique(out_names), meta = list())
+# (the step itself: translate_proc_form(), proc_form.R)
+
+# The output data sets of a PROC FREQ computation `spec` as the translation
+# knows them (registry `form$outputs`): the OUT= data sets of the TABLES
+# requests and the data set of the OUTPUT statement, without metadata (their
+# variables are known when the step has run).
+freq_form_outputs <- function(spec) {
+  outs <- c(vctrs::list_unchop(lapply(spec$requests, function(r) r$opts$out$name), ptype = character(), name_spec = rlang::zap()),
+            spec$output$name)
+  list(names = unique(outs), meta = list(), warnings = character())
 }
 
 # Run time --------------------------------------------------------------------------
@@ -687,7 +687,7 @@ freq_cumsum <- function(x) if (length(x)) as.numeric(stats::filter(as.numeric(x)
 
 # Weights whose sums are exact (integers with a total below 2**53, multiples
 # of 2**-20 with a total below 2**33) give the same counts in any order of the
-# additions; other weights are supported where the order is measured (the
+# additions; other weights are supported where the order is known (the
 # cells of a one-way table and their total).
 freq_exact_weights <- function(w) {
   tot <- stats_seq_sum(abs(w))
@@ -720,20 +720,6 @@ freq_stat_num <- function(v) {
   trimws(sas_fmt_best(v, 6L))
 }
 
-#' PROC FREQ engine
-#'
-#' Runs the FREQ entry of the PROC registry (`sas_rt_proc("freq", ...)`).
-#' @param df Input data (after WHERE).
-#' @param sp Specification built by the translator.
-#' @param settings The settings of the step (`sas_settings()`); by default
-#'   the snapshot of the session that runs the step.
-#' @export
-#' @keywords internal
-sas_rt_freq <- function(df, sp, settings = settings_of_session(sas_rt_active())) {
-  r <- sas_rt_proc("freq", df, sp, settings)
-  list(listing = r$listing, out = r$out)
-}
-
 # The tables of a PROC FREQ step (registry compute()).  Each table holds the
 # listing lines of one piece of output (attr `lines`; the NLEVELS table or
 # one table request) until the ODS tables of FREQ carry their own columns
@@ -750,7 +736,7 @@ freq_table_lines <- function(lines, k, by) {
 # the BY line of every BY group (each group starts its own page).
 # Centring units (listing_center.R): the BY line, the procedure title, the
 # table heading lines of a crosstabulation (also "Controlling for"), each
-# table; the statistics tables are not measured (unmarked).
+# table; the statistics tables are not marked.
 freq_center_units <- function(x, template, center) {
   if (identical(template, "base.freq.oneway")) return(lst_unit(x))
   if (identical(template, "base.freq.crosstab")) {
@@ -758,7 +744,7 @@ freq_center_units <- function(x, template, center) {
     if (is.na(i)) return(x)
     return(lst_c(lst_lines(x[seq_len(i)]), lst_unit(x[-seq_len(i)])))
   }
-  # statistics output [measured, cases center_listing]: a heading written by
+  # statistics output: a heading written by
   # freq_head_over() is a unit of its own, centred on its own under CENTER
   # (rounding up for the one-way chi-square test heading); the rest of a
   # statistics table is one unit; in free lines each run of lines with a
@@ -817,7 +803,7 @@ freq_compute <- function(df, sp) {
   # output that is not an ODS table yet (run.R: a marker for the HTML destination)
   lines_marked <- FALSE
   # every request NOPRINT without statistics, no OUT= and no OUTPUT
-  # statement: the step reads nothing [measured, TABLES / NOPRINT]
+  # statement: the step reads nothing
   stat_opts <- c("chisq", "fisher", "binomial", "cmh", "cmh1", "cmh2", "relrisk", "riskdiff")
   idle <- length(sp$requests) > 0L && sp$print && !sp$nlevels && is.null(sp$output) && length(sp$exact) == 0L &&
     all(vapply(sp$requests, function(r) isTRUE(r$opts$noprint) && is.null(r$opts$out) && !any(stat_opts %in% names(r$opts)), TRUE))
@@ -855,13 +841,13 @@ freq_compute <- function(df, sp) {
       if (isTRUE(rq$opts$noprint)) {
         st_segs <- res$tables[-seq_len(res$n_freq)]
         # the statistics of a one-way table get the heading of the table they
-        # belong to [measured, binomial]
+        # belong to
         if (length(rq$vars) == 1L && length(st_segs) > 0L) {
           st_segs <- c(list(freq_lines_seg(c(paste("Statistics for Table of", info[[rq$vars]]$disp), ""), decor = TRUE)), st_segs)
         }
         # the multiway CMH summary starts a page of its own after the stratum
         # tables; without them it is the first output and the procedure
-        # title is written once [measured, cmh]
+        # title is written once
         if (length(rq$vars) > 2L && length(st_segs) > 0L && identical(utils::head(as.character(st_segs[[1]]), 1L), "The FREQ Procedure")) {
           if (length(pieces) > 0L) abort_unsupported("TABLES option NOPRINT with a multiway table after other output of the step", rq$line)
           st_segs[[1]] <- freq_lines_seg(as.character(st_segs[[1]])[-(1:2)], decor = TRUE)
@@ -906,7 +892,7 @@ freq_compute <- function(df, sp) {
                                                 vapply(cols, `[[`, "", "name")))
     }
     m <- proc_out_meta(cols)
-    # the data set label of a TABLES OUT= data set (measured)
+    # the data set label of a TABLES OUT= data set
     m$memlabel <- "Frequency Counts and Percentages"
     outs[[nm]] <- proc_out_options(data, m, x$opts, x$line)
   }
@@ -987,12 +973,12 @@ freq_one_request <- function(db, wt, rq, sp) {
   }
   if (!freq_exact_weights(ww) && k == 1) {
     # a grand total whose value depends on the order of the additions is not
-    # measured (multi-way tables: below)
+    # supported (multi-way tables: below)
     mcell <- freq_is_missing(lv[[1]]$values)
     mrow <- freq_is_missing(dd[[vars[1]]])
     if (stats_seq_sum(as.numeric(tab)) != stats_seq_sum(ww) ||
         stats_seq_sum(as.numeric(tab)[!mcell]) != stats_seq_sum(ww[!mrow])) {
-      abort_unsupported("PROC FREQ total of non-integer weights that depends on the order of the additions (not measured)", rq$line)
+      abort_unsupported("PROC FREQ total of non-integer weights that depends on the order of the additions (not supported)", rq$line)
     }
   }
   neg <- any(ww < 0)
@@ -1039,10 +1025,10 @@ freq_one_request <- function(db, wt, rq, sp) {
   }
   res$stats <- freq_request_stats(stat_tab, stat_lv, vars, info, o, sp, nmiss)
   # the cell, row, column and grand totals of a multi-way table of
-  # non-integer weights (the order of their additions) are not measured; the
+  # non-integer weights (the order of their additions) are not supported; the
   # statistics above name their own limits first
   if (k > 1 && !freq_exact_weights(ww)) {
-    abort_unsupported("PROC FREQ multi-way tables with non-integer weights (the order of the weighted sums is not measured)", rq$line)
+    abort_unsupported("PROC FREQ multi-way tables with non-integer weights (the order of the weighted sums is not supported)", rq$line)
   }
   segs <- c(res$pieces, if (length(res$listing)) list(freq_lines_seg(res$listing)),
             freq_stats_listing(res$stats, tab, vars, info, o, sp, pieces = TRUE))
@@ -1065,7 +1051,7 @@ freq_value_cell <- function(lvl, j, info, v) lvl$text[j]
 freq_oneway_test_spec <- function(o, cnt) {
   op <- o$chisq_opts
   if (is.null(op) || (is.null(op$testp) && is.null(op$testf))) return(NULL)
-  n <- sum(cnt)
+  n <- stats_seq_sum(cnt)
   if (!is.null(op$testp)) {
     p <- op$testp
     if (length(p) != length(cnt)) {
@@ -1110,7 +1096,7 @@ freq_oneway <- function(tab, obs, l, vars, info, o, nmiss, neg, missprint) {
       abort_unsupported("CHISQ TESTP= / TESTF= with NOFREQ / NOPERCENT / NOCUM (not supported)")
     }
   }
-  # (the count times 100, then divided by the total: measured with weights)
+  # (the count times 100, then divided by the total, also with weights)
   pct <- cnt * 100 / tot
   pct[is_m & missprint] <- NA
   cum <- freq_cumsum(ifelse(is_m & missprint, 0, cnt))
@@ -1301,9 +1287,11 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
   x[[vars[2]]] <- lc$values[rows$c]
   x[["_TYPE_"]] <- type
   x$Frequency <- sv("freq")
-  x$Expected <- sv("expected")
-  x$Deviation <- sv("deviation")
-  x$CellChiSquare <- sv("cellchi2")
+  # the cell statistics that are not requested are hidden and missing
+  sv_shown <- function(s) if (isTRUE(show[[s]])) sv(s) else rep(NA_real_, nrow(rows))
+  x$Expected <- sv_shown("expected")
+  x$Deviation <- sv_shown("deviation")
+  x$CellChiSquare <- sv_shown("cellchi2")
   x$Percent <- sv("pct")
   x$RowPercent <- sv("row")
   x$ColPercent <- sv("col")
@@ -1373,7 +1361,7 @@ freq_crosstab_listing <- function(tb) {
     i <- if (!is.na(r) && !is.na(cc)) (r - 1L) * (nc + 1L) + cc else if (!is.na(r)) r * (nc + 1L) else nr * (nc + 1L) + (if (is.na(cc)) nc + 1L else cc)
     tb[[stat_cols[[s]]]][i]
   }
-  # a row value is written in pieces of 16 characters (measured): the row
+  # a row value is written in pieces of 16 characters: the row
   # label column is at most 17 wide for the values
   R <- max(c(9L, nchar(labels), pmin(nchar(rvals), 16L) + 1L))
   C <- max(c(8L, nchar(cvals), 7L))
@@ -1382,10 +1370,9 @@ freq_crosstab_listing <- function(tb) {
   # not fit before the first column puts the column heading on the next line
   rh <- paste0(ri$disp, if (!is.null(ri$label)) paste0("(", ri$label, ")"))
   ch <- paste0(ci$disp, if (!is.null(ci$label)) paste0("(", ci$label, ")"))
-  # measured: a row heading longer than the row label column with the column
-  # heading on the next line when both would not fit the table width; when they
-  # would, the measured output has them on one line, at a column that is not measured
-  # (measured): five blanks between them on one line when the row heading is
+  # a row heading longer than the row label column puts the column heading
+  # on the next line when both would not fit the table width; when they
+  # would, both go on one line, five blanks between them, when the row heading is
   # longer than the row label column and both fit the table width
   one_line <- nchar(rh) + 5L + nchar(ch) <= R + 1L + (C + 1L) * nc + 7L
   # the column heading at least five blanks after the row heading
@@ -1495,7 +1482,7 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
           title = paste("Statistics for Table", ti, "of", info[[vars[k - 1L]]]$disp, "by", info[[vars[k]]]$disp),
           stratum_line = paste("Controlling for", ctl), pieces = TRUE)
         # the first statistics table of a stratum carries its heading (in the
-        # HTML document a title block before the table) [measured, f21]
+        # HTML document a title block before the table)
         first <- TRUE
         sseg <- lapply(sseg, function(x) {
           if (inherits(x, "sasonr_ods_table") && first) {
@@ -1594,7 +1581,9 @@ freq_chisq <- function(tb, rs, cs) {
   C <- ncol(tb)
   e <- outer(rowSums(tb), colSums(tb)) / n
   df <- (R - 1) * (C - 1)
-  pchi <- sum((tb - e)^2 / e)
+  # Pearson chi-square: the cell contributions added one after another in
+  # double precision, row by row (not R's extended-precision sum())
+  pchi <- stats_seq_sum(as.numeric(t((tb - e)^2 / e)))
   lr <- 2 * sum(ifelse(tb > 0, tb * log(tb / e), 0))
   out <- list(n = n, df = df, pchi = pchi, p_pchi = stats::pchisq(pchi, df, lower.tail = FALSE),
               lrchi = lr, p_lrchi = stats::pchisq(lr, df, lower.tail = FALSE), small = mean(e < 5), R = R, C = C)
@@ -1677,7 +1666,7 @@ freq_exact_chisq_2x2 <- function(tb) {
 # order, missing levels excluded), `x_index` selects the level the proportion
 # refers to.
 freq_binomial <- function(cnt, alpha = 0.05, p0 = 0.5, x_index = 1L, cl = NULL, correct = FALSE) {
-  n <- sum(cnt)
+  n <- stats_seq_sum(cnt)
   x <- cnt[x_index]
   p <- x / n
   z <- stats::qnorm(1 - alpha / 2)
@@ -1808,7 +1797,8 @@ freq_cmh <- function(tab, lv, scores = "table") {
 # (the Breslow-Day section says so explicitly; the common estimates use the
 # same nonempty strata).  A zero cell in a nonempty stratum would need the
 # documented 0.5 correction and its warning; that case is not supported, so it
-# fails loud.
+# fails loud.  The sums over the strata are sequential double sums in stratum
+# order (stats_seq_sum()), not R's extended-precision sum().
 freq_cmh_common <- function(tab, alpha) {
   dims <- dim(tab)
   k <- length(dims)
@@ -1833,21 +1823,21 @@ freq_cmh_common <- function(tab, alpha) {
   v <- which(valid)
   ad <- a * dd / n
   bc <- b * cc / n
-  or_mh <- sum(ad[v]) / sum(bc[v])
+  or_mh <- stats_seq_sum(ad[v]) / stats_seq_sum(bc[v])
   if (!is.finite(or_mh) || or_mh <= 0) {
     abort_unsupported("CMH common odds ratio is undefined (zero denominator)")
   }
   # Robins, Breslow and Greenland (1986) variance of log(OR_MH)
-  s2 <- sum((a + dd)[v] * (a * dd)[v] / n[v]^2) / (2 * sum(ad[v])^2) +
-    sum(((a + dd) * (b * cc) + (b + cc) * (a * dd))[v] / n[v]^2) / (2 * sum(ad[v]) * sum(bc[v])) +
-    sum((b + cc)[v] * (b * cc)[v] / n[v]^2) / (2 * sum(bc[v])^2)
+  s2 <- stats_seq_sum((a + dd)[v] * (a * dd)[v] / n[v]^2) / (2 * stats_seq_sum(ad[v])^2) +
+    stats_seq_sum(((a + dd) * (b * cc) + (b + cc) * (a * dd))[v] / n[v]^2) / (2 * stats_seq_sum(ad[v]) * stats_seq_sum(bc[v])) +
+    stats_seq_sum((b + cc)[v] * (b * cc)[v] / n[v]^2) / (2 * stats_seq_sum(bc[v])^2)
   or_mh_ci <- or_mh * exp(c(-z, z) * sqrt(s2))
   # Mantel-Haenszel relative risks with the Greenland-Robins variance
   rr_mh <- function(x1, x2, ncol) {
-    num <- sum((x1 * m2 / n)[v])
-    den <- sum((x2 * m1 / n)[v])
+    num <- stats_seq_sum((x1 * m2 / n)[v])
+    den <- stats_seq_sum((x2 * m1 / n)[v])
     rr <- num / den
-    vr <- sum(((m1 * m2 * ncol - x1 * x2 * n) / n^2)[v]) / (num * den)
+    vr <- stats_seq_sum(((m1 * m2 * ncol - x1 * x2 * n) / n^2)[v]) / (num * den)
     c(rr, rr * exp(c(-z, z) * sqrt(vr)))
   }
   rr1 <- rr_mh(a, cc, nc1)
@@ -1856,14 +1846,14 @@ freq_cmh_common <- function(tab, alpha) {
   orh <- a * dd / (b * cc)
   vh <- 1 / a + 1 / b + 1 / cc + 1 / dd
   w <- 1 / vh
-  or_l <- exp(sum(w[v] * log(orh[v])) / sum(w[v]))
-  or_l_ci <- or_l * exp(c(-z, z) / sqrt(sum(w[v])))
+  or_l <- exp(stats_seq_sum(w[v] * log(orh[v])) / stats_seq_sum(w[v]))
+  or_l_ci <- or_l * exp(c(-z, z) / sqrt(stats_seq_sum(w[v])))
   logit_rr <- function(x1, x2) {
     rrh <- (x1 / m1) / (x2 / m2)
     vh <- 1 / x1 - 1 / m1 + 1 / x2 - 1 / m2
     w <- 1 / vh
-    est <- exp(sum(w[v] * log(rrh[v])) / sum(w[v]))
-    c(est, est * exp(c(-z, z) / sqrt(sum(w[v]))))
+    est <- exp(stats_seq_sum(w[v] * log(rrh[v])) / stats_seq_sum(w[v]))
+    c(est, est * exp(c(-z, z) / sqrt(stats_seq_sum(w[v]))))
   }
   rr1l <- logit_rr(a, cc)
   rr2l <- logit_rr(b, dd)
@@ -1895,7 +1885,7 @@ freq_cmh_common <- function(tab, alpha) {
     Ec <- nc1 - E
     Ed <- n - m1 - nc1 + E
     vE <- 1 / (1 / E + 1 / Eb + 1 / Ec + 1 / Ed)
-    chisq <- sum((a[kept] - E[kept])^2 / vE[kept])
+    chisq <- stats_seq_sum((a[kept] - E[kept])^2 / vE[kept])
     df <- nev - 1L
     bd <- list(chisq = chisq, df = df, p = stats::pchisq(chisq, df, lower.tail = FALSE))
   }
@@ -2378,7 +2368,7 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
     }
     alpha <- o$alpha %||% 0.05
     # BINOMIAL(EXACT) asks for the exact (Clopper-Pearson) confidence limits,
-    # as CL=EXACT; the exact test is the EXACT BINOMIAL statement [measured]
+    # as CL=EXACT; the exact test is the EXACT BINOMIAL statement
     if (isTRUE(bo$exact)) bo$cl <- unique(c(bo$cl, "exact"))
     if ("binomial" %in% sp$exact) {
       n_bin <- sum(cnt_nm)
@@ -2387,6 +2377,11 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
       if (any(abs(c(cnt_nm, n_bin) - round(c(cnt_nm, n_bin))) > 1e-9)) {
         abort_unsupported("EXACT BINOMIAL with non-integer weights (the exact test requires integer frequencies)")
       }
+    }
+    # with non-integer weights the exact (Clopper-Pearson) limits are not
+    # defined and the binomial output omits them; that layout is not supported
+    if (any(cnt_nm != trunc(cnt_nm))) {
+      abort_unsupported("BINOMIAL with non-integer weights (the output without the exact confidence limits is not supported)")
     }
     st <- c(st, freq_binomial(cnt_nm, alpha, bo$p0 %||% 0.5, sel, bo$cl, isTRUE(bo$correct)))
     st$bin_level <- txt[sel]
@@ -2401,14 +2396,15 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
       test <- freq_oneway_test_spec(o, cnt)
       if (!is.null(test)) {
         e <- test$expected
-        x2 <- sum((cnt - e)^2 / e)
+        x2 <- stats_seq_sum((cnt - e)^2 / e)
         df <- length(cnt) - 1L
         st <- c(st, list(pchi = x2, df_pchi = df, p_pchi = stats::pchisq(x2, df, lower.tail = FALSE),
                          oneway_small = any(e < 5), oneway_test = test$kind))
       } else {
         cnt <- cnt[cnt > 0]
-        e <- sum(cnt) / length(cnt)
-        x2 <- sum((cnt - e)^2 / e)
+        # sequential double sums in level order (not R's extended-precision sum())
+        e <- stats_seq_sum(cnt) / length(cnt)
+        x2 <- stats_seq_sum((cnt - e)^2 / e)
         st <- c(st, list(pchi = x2, df_pchi = length(cnt) - 1, p_pchi = stats::pchisq(x2, length(cnt) - 1, lower.tail = FALSE),
                          oneway_small = e < 5))
       }
@@ -2571,7 +2567,7 @@ freq_binomial_listing <- function(st, info) {
            line("ASE", f4(st$e_bin), w_prop))
   cl <- st$bin_cl
   if (is.null(cl)) {
-    # with CORRECT the Wald limits are the corrected ones [measured]
+    # with CORRECT the Wald limits are the corrected ones
     wl <- if (isTRUE(st$correct)) st$cl$wald_corrected else st$cl$wald
     out <- c(out, line(paste0(conf_pct, "% Lower Conf Limit"), f4(wl[1]), w_prop),
              line(paste0(conf_pct, "% Upper Conf Limit"), f4(wl[2]), w_prop), "",
@@ -2606,7 +2602,7 @@ freq_binomial_listing <- function(st, info) {
   # centred over the test table (32 columns, 35 with the exact test), rounded
   # down: P= 0.5 -> 2 spaces, 0.25 / 0.125 / 0.95 -> 1, 0.1234 -> 0
   h0 <- paste0("Test of H0: Proportion = ", freq_num(st$p0))
-  # longer headings (P= with five or more decimals) have no measured layout
+  # longer headings (P= with five or more decimals) have no supported layout
   if (nchar(h0) > 31L) abort_unsupported(paste0("BINOMIAL P=", freq_num(st$p0), " (heading layout)"))
   out <- c(out, freq_head_over(h0, w_test), "")
   use_c <- isTRUE(st$correct)
@@ -2677,7 +2673,7 @@ freq_cmh_summary <- function(st, vars, info, o) {
 }
 
 # A heading line centred over a table `w` wide, rounding down (in the first
-# position when it is wider) [measured, statistics tables of PROC FREQ].
+# position when it is wider).
 freq_head_over <- function(text, w, up = FALSE) {
   assign(text, up, envir = freq_heads)
   paste0(strrep(" ", max(0L, (w - nchar(text)) %/% 2L)), text)
@@ -2730,7 +2726,7 @@ freq_breslow_listing <- function(tb) {
 # (`pieces = TRUE`), or the listing lines.
 freq_stats_listing <- function(st, tab, vars, info, o, sp, title = NULL, stratum_line = NULL, pieces = FALSE) {
   # BINOMIAL alone; with CHISQ the chi-square test comes first, whatever the
-  # order of the options, and the sample size once at the end [measured]
+  # order of the options, and the sample size once at the end
   both <- !is.null(st$bin_var) && isTRUE(st$oneway_chi) && isTRUE(o$chisq)
   if (!is.null(st$bin_var) && !both) {
     return(if (pieces) freq_binomial_tables(st, info) else freq_binomial_listing(st, info))
@@ -2792,13 +2788,16 @@ freq_stats_listing <- function(st, tab, vars, info, o, sp, title = NULL, stratum
     did <- TRUE
   } else if ((isTRUE(o$chisq) || isTRUE(o$fisher) || "fisher" %in% sp$exact) && k == 2 && !is.null(st$pchi)) {
     # FISHER also prints the chi-square table (it is computed with every 2-way test)
-    rows <- list(c("Chi-Square", st$df_pchi, st$pchi, st$p_pchi), c("Likelihood Ratio Chi-Square", st$df_lrchi, st$lrchi, st$p_lrchi))
-    if (!is.null(st$ajchi)) rows <- c(rows, list(c("Continuity Adj. Chi-Square", 1, st$ajchi, st$p_ajchi)))
-    rows <- c(rows, list(c("Mantel-Haenszel Chi-Square", 1, st$mhchi, st$p_mhchi)))
-    rows <- c(rows, list(c("Phi Coefficient", NA, st$phi, NA), c("Contingency Coefficient", NA, st$contgy, NA),
-                         c("Cramer's V", NA, st$cramv, NA)))
-    chi <- tibble::tibble(Statistic = vapply(rows, `[[`, "", 1L), DF = as.numeric(vapply(rows, `[[`, "", 2L)),
-                          Value = as.numeric(vapply(rows, `[[`, "", 3L)), Prob = as.numeric(vapply(rows, `[[`, "", 4L)))
+    # one row per statistic; the columns are built from the numbers (a
+    # character row keeps only 15 significant digits of each value)
+    num <- function(v) if (is.null(v)) NA_real_ else as.numeric(v)
+    rows <- list(list("Chi-Square", st$df_pchi, st$pchi, st$p_pchi), list("Likelihood Ratio Chi-Square", st$df_lrchi, st$lrchi, st$p_lrchi))
+    if (!is.null(st$ajchi)) rows <- c(rows, list(list("Continuity Adj. Chi-Square", 1, st$ajchi, st$p_ajchi)))
+    rows <- c(rows, list(list("Mantel-Haenszel Chi-Square", 1, st$mhchi, st$p_mhchi)))
+    rows <- c(rows, list(list("Phi Coefficient", NA, st$phi, NA), list("Contingency Coefficient", NA, st$contgy, NA),
+                         list("Cramer's V", NA, st$cramv, NA)))
+    chi <- tibble::tibble(Statistic = vapply(rows, function(r) r[[1L]], ""), DF = vapply(rows, function(r) num(r[[2L]]), 0),
+                          Value = vapply(rows, function(r) num(r[[3L]]), 0), Prob = vapply(rows, function(r) num(r[[4L]]), 0))
     out <- c(out, hdr, "")
     flush(decor = TRUE)
     push(new_sasonr_ods_table(chi, name = "ChiSq", label = "Chi-Square Tests", path = "Freq.Table1.ChiSq", proc = "Freq",
@@ -2815,7 +2814,7 @@ freq_stats_listing <- function(st, tab, vars, info, o, sp, title = NULL, stratum
       # EXACT CHISQ: one block per chi-square test with its exact conditional
       # p-value
       ex <- st$exact_chisq
-      # 34 positions wide, the values right-aligned [measured, statistics tables of PROC FREQ]
+      # 34 positions wide, the values right-aligned
       lv <- function(l, v) paste0(l, formatC(v, width = 34L - nchar(l)))
       blk <- function(lab, val, df, pval, pexact) {
         c(freq_head_over(lab, 34L), strrep("-", 34),
@@ -2900,6 +2899,56 @@ freq_stats_listing <- function(st, tab, vars, info, o, sp, title = NULL, stratum
 }
 
 freq_lines_seg <- function(lines, decor = FALSE) structure(lines, decor = decor)
+
+# The PROC statistics registry entry (proc FREQ, statistic TABLE_<name>) of an
+# ODS table handed out at full precision (sas_tables(), as_tibble(), tidy() of
+# a procedure result), or NULL when the table needs none.  The printed output
+# (listing, HTML) shows the values at the precision of the table template and
+# is not gated here.  The frequency tables need none: counts, and percentages
+# computed as in the OUT= data sets.  Every other table (the statistics
+# tables, and table kinds added later) is gated by its own row, so strict
+# mode fails loud until the full-precision values are supported;
+# options(sasonr.strict = FALSE) opts out.
+freq_table_gate_stat <- function(tb) {
+  if (!identical(attr(tb, "proc", exact = TRUE), "Freq")) return(NULL)
+  nm <- attr(tb, "name", exact = TRUE) %||% ""
+  cols <- attr(tb, "cols", exact = TRUE)
+  shown <- if (is.null(cols)) names(tb) else cols$name[!cols$hidden]
+  if (nm %in% c("OneWayFreqs", "CrossTabFreqs", "List", "NLevels", "Freq")) {
+    # the cell statistics of the crosstab and the test percentages of a
+    # one-way table are computed values
+    if (identical(nm, "CrossTabFreqs") && any(c("Expected", "Deviation", "CellChiSquare") %in% shown)) {
+      return("TABLE_CROSSTABFREQS_CELLSTATS")
+    }
+    if (identical(nm, "OneWayFreqs") && "TestPercent" %in% shown) return("TABLE_ONEWAYFREQS_TESTP")
+    return(NULL)
+  }
+  fam <- if (startsWith(nm, "Binomial")) "Binomial" else if (startsWith(nm, "RiskDiffCol")) "RiskDiff" else nm
+  paste0("TABLE_", toupper(fam))
+}
+
+# Gate the PROC FREQ ODS tables of a list before they are handed out at full
+# precision (see freq_table_gate_stat()).
+# The tables of a program result's `$ods` that strict mode keeps out: the
+# PROC FREQ tables whose full-precision values the gate would refuse.  (`$ods`
+# is a plain list, so the tables are left out instead of failing on access.)
+freq_ods_strict <- function(tables) {
+  if (!length(tables)) return(tables)
+  ok <- vapply(tables, function(tb) {
+    s <- freq_table_gate_stat(tb)
+    if (is.null(s)) return(TRUE)
+    !inherits(tryCatch(proc_stat_check("FREQ", s), error = function(e) e), "error")
+  }, logical(1))
+  out <- tables[ok]
+  if (!all(ok)) attr(out, "sasonr_left_out") <- vapply(tables[!ok], function(tb) attr(tb, "name", exact = TRUE) %||% "", "")
+  out
+}
+
+freq_tables_gate <- function(tables) {
+  stats <- unique(unlist(lapply(tables, freq_table_gate_stat)))
+  for (s in stats) proc_stat_check("FREQ", s)
+  invisible(tables)
+}
 
 # The listing lines of a segment of the statistics output.
 freq_seg_lines <- function(seg) {
@@ -3007,8 +3056,7 @@ freq_riskdiff_listing <- function(tb) {
 
 # A confidence-limits table (RELRISK / RISKDIFF CL=): the title, the estimate
 # centred over the table, the types in the width of the longest one plus 4,
-# the limits right-aligned in 7 and 14; the column line centred under it
-# [measured, statistics tables of PROC FREQ].
+# the limits right-aligned in 7 and 14; the column line centred under it.
 freq_cl_listing <- function(title, est, level, types, lo, hi, column) {
   tw <- max(nchar(types)) + 4L
   head <- paste0(formatC("Type", width = -tw), level, " Confidence Limits")
@@ -3077,7 +3125,7 @@ freq_sample_size <- function(st) {
 freq_output_data <- function(rows, sp) {
   kws <- sp$output$kws
   map <- list(
-    n = list(c("n", "N", "Number of Nonmissing Observations")),
+    n = list(c("n", "N", "Number of Subjects")),
     nmiss = list(c("nmiss", "NMISS", "Number of Missing Observations")),
     pchi = list(c("pchi", "_PCHI_", "Chi-Square"), c("df_pchi", "DF_PCHI", "DF for Chi-Square"), c("p_pchi", "P_PCHI", "P-value for Chi-Square")),
     lrchi = list(c("lrchi", "_LRCHI_", "Likelihood Ratio Chi-Square"), c("df_lrchi", "DF_LRCHI", "DF for Likelihood Ratio Chi-Square"),

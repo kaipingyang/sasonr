@@ -5,10 +5,32 @@ the development version provides.
 
 ## Running SAS programs
 
+* A DATA step that an execution-time ERROR stops (for example SYMGET with a
+  blank name) now sets SYSERR and SYSCC to 1012 and starts syntax-check mode
+  (OBS=0) for the steps that follow, as documented for batch runs; with
+  `on_error = "abort"` such a stop, and a step exception, end the run with an
+  error. Under NONOTES the "stopped" and "OBS=0" NOTEs are left out.
+
+* PROC FREQ statistics tables (ChiSq, OneWayChiSq, CMH, CommonRelRisks,
+  BreslowDayTest, FishersExact, the binomial, relative risk and risk
+  difference tables, and CrossTabFreqs with EXPECTED, DEVIATION or CELLCHI2)
+  are not yet supported at full precision (their last bits): under strict mode
+  `sas_tables()`,
+  `as_tibble()` and `tidy()` of a PROC FREQ result stop with a
+  `sasonr_strict_error` naming the table; `options(sasonr.strict = FALSE)`
+  lets them through with a warning. The listing and `sas_html()` show them at
+  their printed precision as before. The ChiSq table now holds each
+  statistic at full precision (it kept 15 significant digits), and the cell
+  statistics a crosstabulation does not request are missing in its table.
+
+* PROC FREQ options PAGE and COMPRESS stop with an "unsupported" error when the
+  step prints tables (their page layout is not implemented); with NOPRINT they
+  are accepted as before.
+
 * One path from SAS to R: `sas_run()` runs the R calls that `sas_script()`
   prints. A PROC step becomes one call of its verb, `sas_proc_<name>()`
-  (SORT, PRINT, MEANS, SUMMARY, FREQ, UNIVARIATE, TRANSPOSE, TABULATE,
-  CONTENTS, DATASETS, APPEND, DELETE, FORMAT), with R arguments: data set
+  (SORT, PRINT, TRANSPOSE, CONTENTS, DATASETS,
+  APPEND, DELETE, FORMAT; MEANS, SUMMARY, UNIVARIATE, FREQ, TABULATE and COMPARE: `sas_proc_step()`, below), with R arguments: data set
   names as strings, switches as `TRUE`, statements as arguments in the order
   of the step (`by = c(subj, desc(age))`). Data set options are built with
   `sas_dataset()`, WHERE with `sas_expr()`, variable lists with `sas_vars()`,
@@ -33,9 +55,89 @@ the development version provides.
   "x", line = 8L)`), a WHERE condition and data set options in a plain
   string are errors: a plain string is a name or a value.
 * Procedures on data frames take the arguments of the verbs:
-  `sas_means_df(df, ...)`, `sas_summary_df()`, `sas_freq_df()`,
-  `sas_univariate_df()`, `sas_transpose_df()`, `sas_tabulate_df()`,
-  `sas_contents_df()` (the OUT= data set of PROC CONTENTS), `sas_sort_df()`.
+  `sas_transpose_df()`,
+  `sas_contents_df()` (the OUT= data set of PROC
+  CONTENTS), `sas_sort_df()`.
+* PROC MEANS and PROC SUMMARY have two forms. `sas_proc_means(df, ...)` and
+  `sas_proc_summary()` are the procedure: a data frame in (labels, formats
+  and lengths read from its column attributes), a result object out, with
+  the ODS tables (`as_tibble()`, `tidy()`, `sas_tables()`), the OUTPUT data
+  sets with their attributes (`sas_out()`), the listing (`sas_listing()`),
+  the messages (`sas_log()`), the HTML document (`sas_html()`), one row of
+  facts about the step (`glance()`) and the call (`res$call`). The options
+  of the PROC statement are one argument, `options = sas_means_options(nway
+  = TRUE, maxdec = 2)` or a plain list; `data` and `stats` stay arguments.
+  The settings the procedure reads (LINESIZE, user formats, titles) are
+  `.settings = sas_settings(...)`; `sas_settings()` is exported, and
+  `sas_settings(titles = ...)` puts TITLE lines at the head of the listing. A result prints when it is printed, never
+  when it is made: the HTML document in the viewer of an interactive
+  session, the listing in a terminal, the HTML document in knitr;
+  `options(sasonr.print = "html" | "listing" | "both")` chooses.
+  `sas_proc_step(s, sas_proc_means(data = "adlb", ...))` runs the same call
+  as a step in a session and is what scripts now write for these steps; the
+  session verbs `sas_proc_means(s, ...)` and `sas_proc_summary(s, ...)` and
+  the functions `sas_means_df()` and `sas_summary_df()` are removed.
+* PROC UNIVARIATE has the same two forms: `sas_proc_univariate(df, ...)`
+  on a data frame, with `options = sas_univariate_options(noprint = TRUE,
+  pctldef = 4, vardef = "wdf")` or a plain list, and
+  `sas_proc_step(s, sas_proc_univariate(data = "vitals", ...))` in a
+  session, which scripts now write for these steps. The TITLE lines of the
+  settings head the output of each analysis variable. The session verb
+  `sas_proc_univariate(s, ...)` and `sas_univariate_df()` are removed.
+* PROC FREQ has the same two forms. `sas_proc_freq(df, ...)` is the
+  procedure on a data frame, with the options of the PROC statement as
+  `options = sas_freq_options(order = "freq", nlevels = TRUE)` (or a plain
+  list) and the statements as arguments (`tables = sas_freq_tables(...)`,
+  `exact = sas_freq_exact(...)`, `by`, `where`, `weight`, `output`, `format`,
+  `label`, `attrib`); it returns the result object, whose `sas_out()` gives
+  the OUT= data sets. PROC FREQ output that is in the listing but not yet an
+  ODS table (the exact chi-square tests, for example) makes `as_tibble()`,
+  `sas_tables()` and `sas_html()` of the result stop with an error rather
+  than leave it out; printing shows the listing. `sas_proc_step(s,
+  sas_proc_freq(data = "ae", ...))` runs the step in a session and is what
+  scripts now write for PROC FREQ steps; the session verb
+  `sas_proc_freq(s, ...)` and the function `sas_freq_df()` are removed. The
+  TITLE lines of a PROC FREQ listing come from the settings, as for PROC
+  MEANS.
+* PROC COMPARE has the same two forms. `sas_proc_compare(base, compare =
+  comp, ...)` compares two data frames (named after the variables they are
+  given as), with `out` and `outstats` as arguments, the options of the PROC
+  statement as `options = sas_compare_options(method = "absolute",
+  criterion = 0.01, outnoequal = TRUE)` (or a plain list) and the statements
+  `id`, `by`, `var` and `with` as arguments; the result holds the report
+  (`sas_listing()`), the OUT= and OUTSTATS= data sets (`sas_out()`) and the
+  SYSINFO return code (`res$macro$sysinfo$value`). `sas_proc_step(s,
+  sas_proc_compare(base = "a", compare = "b", ...))` runs the step in a
+  session and is what scripts now write for PROC COMPARE steps; the session
+  verb `sas_proc_compare(s, ...)` and the function `sas_compare_df()` are
+  removed. The TITLE lines come from the settings. A COMPARE= data set
+  sorted by PROC SORT can be compared in a step. The ODS tables of PROC
+  COMPARE have no HTML view: `sas_html()` and ODS HTML stop with an
+  "unsupported" error instead of drawing empty tables, and a result prints
+  its listing.
+* PROC TABULATE has the same two forms. `sas_proc_tabulate(df, ...)` is the
+  procedure on a data frame, with `classdata` (a data frame) and `out` (the
+  name of the OUT= data set) as arguments, the options of the PROC statement
+  as `options = sas_tabulate_options(missing = TRUE, order = "freq", format =
+  "8.2")` (or a plain list; FORMAT= is an option there and no longer clashes
+  with the FORMAT statement, `format_opt` is gone), and the statements as
+  arguments (`class`, `var`, `table = sas_tabulate_table(...)`, `keylabel`,
+  `by`, `where`, `format`, `label`). `sas_proc_step(s, sas_proc_tabulate(data
+  = "trial", ...))` runs the step in a session and is what scripts now write
+  for PROC TABULATE steps; the session verb `sas_proc_tabulate(s, ...)`, the
+  function `sas_tabulate_df()` and the run-time helper `sas_rt_tab_titles()`
+  are removed. The TITLE lines come from the settings, above the output and
+  above each BY group (with `#BYVAL`); titles above an output or a BY group of
+  more than one page still stop with an "unsupported" error.
+* A further input data set of a procedure (PROC TABULATE `CLASSDATA=`, PROC
+  COMPARE `COMPARE=`) is read on its own, after the main input, with one
+  read NOTE: the WHERE statement and the data set options of the main input
+  do not apply to it, also when it names the same data set. PROC TABULATE
+  `CLASSDATA=` may name the `DATA=` data set again (in a program, in a step
+  of a session and on data frames). In a step of a session, a further input
+  that names the main input when data set options of the main input change
+  its variables (`keep`, `drop`, `rename`) stops with an "unsupported"
+  error.
 * Run-time helpers that translated code calls are named `sas_rt_*`.
 * R data frames given as WORK members (`sas_session(work =)`,
   `sas_session_add()`, `sas_run(work =)`, the `sas_*_df()` functions) have
@@ -50,12 +152,15 @@ the development version provides.
 * R data frames given as WORK members bring their column attributes: a
   `label`, a format and informat as haven writes them (`haven::read_sas()`
   gives them), the data set label. A format of a CLASS variable now groups
-  its values in `sas_means_df()` and the other `sas_*_df()` functions as a
+  its values in `sas_proc_means()` and the `sas_*_df()` functions as a
   FORMAT statement would; before, column attributes were ignored. A column
   whose attributes R copied from another column still in the data frame
   (`mutate(y = x * 2)`) loses them; the only column carrying the attributes
   of a column that is gone is taken as a rename (with a message); two or more
-  such columns fail loud. WORK columns are stored without attributes.
+  such columns fail loud. WORK columns are stored without attributes. A
+  plain `format` attribute (as fmtr writes: an sprintf string, a function or
+  an `fmt` object) is not a SAS format: it is ignored, with a message naming
+  the columns, and the column's `label` is read as usual.
 * `sas_session_add(attrs = )`: replacing a data set with a data frame whose
   columns carry no attributes, where the old variables had a format, informat,
   label or a length other than the default, fails loud by default; `attrs =
@@ -422,7 +527,7 @@ the development version provides.
 * PROC TABULATE `ORDER=FREQ` puts tied levels in data order (the order of
   their first observation); ties under `ORDER=FREQ` with `DESCENDING` are an
   Unsupported error.
-* `sas_means_df()`, `sas_tabulate_df()` and `sas_transpose_df()` run one
+* `sas_tabulate_df()` and `sas_transpose_df()` run one
   procedure on a data frame without a program and return its ODS table
   (or the output data set of PROC TRANSPOSE). They call the computation that
   `sas_run()` calls for the same step, with the specification from the same

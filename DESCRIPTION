@@ -22,8 +22,11 @@ Imports:
     tibble,
     vctrs
 Suggests:
+    broom,
+    generics,
     haven,
     hms,
+    knitr,
     S7,
     testthat (>= 3.0.0),
     tidylog,

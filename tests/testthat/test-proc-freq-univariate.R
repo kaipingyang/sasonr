@@ -15,31 +15,20 @@ test_that("sas_freq_exact() takes the test names", {
   expect_error(sas_freq_exact(), class = "sasonr_error")
 })
 
-test_that("sas_proc_freq() runs the step from R arguments", {
+test_that("sas_proc_step() runs a PROC FREQ step from R arguments", {
   s <- sas_session(work = list(d = data.frame(arm = c("a", "a", "b", "b"), sex = c("f", "m", "f", "f"))))
-  s <- sas_proc_freq(s, data = "d", tables = sas_freq_tables("arm"))
+  s <- sas_proc_step(s, sas_proc_freq(data = "d", tables = sas_freq_tables("arm")))
   expect_identical(length(sas_listing(s)) > 0L, TRUE)
   # the same step as a program
   s2 <- sas_run("data d; input arm $; datalines;\na\na\nb\n;\nrun;\nproc freq data=d; tables arm; run;")
   expect_identical(length(s2$listing) > 0L, TRUE)
 })
 
-test_that("sas_freq_df() keeps its arguments and takes the PROC FREQ switches", {
+test_that("sas_proc_freq() checks its arguments", {
   d <- data.frame(g = c("a", "a", "b"), x = c(1, 2, 3))
-  expect_s3_class(sas_freq_df(d, tables = sas_freq_tables("g")), "sasonr_ods_table")
-  expect_error(sas_freq_df(d, tables = 1), class = "sasonr_error")
-  expect_error(sas_freq_df(d, tables = "g", weight = c("x", "g")), class = "sasonr_error")
-})
-
-test_that("sas_proc_univariate() runs the step from R arguments", {
-  s <- sas_session(work = list(d = data.frame(x = c(1, 2, 3, 4))))
-  s <- sas_proc_univariate(s, data = "d", var = c(x))
-  expect_identical(length(sas_listing(s)) > 0L, TRUE)
-})
-
-test_that("sas_univariate_df() is the data level of PROC UNIVARIATE", {
-  tb <- sas_univariate_df(data.frame(x = c(1, 2, 3)), var = c(x))
-  expect_true(inherits(tb, "sasonr_ods_table") || inherits(tb, "sasonr_ods_list"))
+  expect_s3_class(sas_tables(sas_proc_freq(d, tables = sas_freq_tables("g")))[[1]], "sasonr_ods_table")
+  expect_error(sas_proc_freq(d, tables = 1), class = "sasonr_error")
+  expect_error(sas_proc_freq(d, tables = "g", weight = c("x", "g")), class = "sasonr_error")
 })
 
 test_that("the OUTPUT statement keeps its text when sas_stats_output() cannot hold it", {

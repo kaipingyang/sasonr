@@ -1,0 +1,103 @@
+# Code paths that once grew quadratically with the size of a step (thousands of
+# DATALINES lines or statements, hundreds of thousands of OUTPUTs) give the
+# same results as the element-by-element forms they replaced.
+
+# the element-by-element form of cg_normalize() (before the call was rebuilt
+# from a list)
+cg_normalize_elementwise <- function(e) {
+  if (inherits(e, "cg_pipe")) {
+    e$src <- cg_normalize_elementwise(e$src)
+    e$stages <- lapply(e$stages, cg_normalize_elementwise)
+    return(e)
+  }
+  if (!is.call(e)) return(e)
+  for (k in seq_along(e)[-1]) if (!is.null(e[[k]]) && !identical(e[[k]], quote(expr = ))) e[[k]] <- cg_normalize_elementwise(e[[k]])
+  if (identical(e[[1]], as.name("{")) && length(e) > 2L) {
+    for (k in 2:(length(e) - 1L)) {
+      s <- e[[k]]
+      if (is.call(s) && identical(s[[1]], as.name("if")) && length(s) == 3L && !(is.call(s[[3]]) && identical(s[[3]][[1]], as.name("{")))) {
+        s[[3]] <- call("{", s[[3]])
+        e[[k]] <- s
+      }
+    }
+  }
+  e
+}
+
+test_that("cg_normalize() gives the element-by-element result", {
+  cases <- list(
+    quote(x),
+    quote(f(a = 1, , NULL, g(h(2)), b = "s")),
+    quote(x[, 1]),
+    quote({
+      if (a) b <- 1
+      if (c) d(if (e) f)
+      g <- function(x, y = 2) {
+        if (x) y
+        x
+      }
+      if (h) i
+    }),
+    quote(f(a, {
+      if (p) q
+      r
+    })),
+    rlang::call2("c", !!!as.list(as.character(seq_len(3000)))),
+    rlang::call2("{", !!!rep(list(quote(if (a) b <- 1)), 500), quote(z)),
+    cg_pipe(quote(df), list(quote(mutate(x = 1)), quote(filter({
+      if (a) b
+      c
+    }))), target = "out")
+  )
+  for (e in cases) expect_identical(cg_normalize(e), cg_normalize_elementwise(e))
+})
+
+test_that("many DATALINES lines are read in order, with the step's line numbers", {
+  n <- 2500L
+  vals <- (seq_len(n) * 7919L) %% 10007L
+  code <- paste(c("data a;", "  input x @@;", "  datalines;", as.character(vals), ";", "run;",
+                  "data _null_; set a end = e; s + x; z = 1 / 0; if e then put s= _n_=; run;"), collapse = "\n")
+  withr::local_options(sasonr.step_notes = TRUE)
+  res <- sas_run(code)
+  lg <- as.character(sas_log(res))
+  expect_identical(res$work$a$x, as.numeric(vals))
+  expect_true(any(grepl(paste0("s=", sum(vals), " _N_=", n), lg, fixed = TRUE)))
+  # the program lines after the data lines keep their numbers
+  expect_true(any(startsWith(lg, paste0(n + 4L, " "))))
+  expect_true(any(grepl(paste0("detected at line ", n + 6L, " column"), lg, fixed = TRUE)))
+})
+
+test_that("a row-by-row step writes many OUTPUT observations in order", {
+  code <- "data b; do i = 1 to 20000; x = mod(i * 7, 13); output; end; run;"
+  res <- sas_run(code)
+  expect_identical(nrow(res$work$b), 20000L)
+  expect_identical(res$work$b$i, as.numeric(1:20000))
+  expect_identical(res$work$b$x, as.numeric((1:20000 * 7) %% 13))
+})
+
+test_that("sas_rt_write_pdv() appends to every output data set", {
+  st <- sas_rt_step_state(list(a = 1, b = 2), outputs = list(c("a", "b"), "b"))
+  for (i in 1:3) sas_rt_write_pdv(st, list(a = i, b = 10 * i))
+  sas_rt_write_pdv(st, list(a = 4, b = 40), k = 2L)
+  expect_identical(st$out1, lapply(1:3, function(i) list(a = i, b = 10 * i)))
+  expect_identical(st$out2, lapply(c(10, 20, 30, 40), function(v) list(b = v)))
+})
+
+test_that("a step of many statements is classified as before", {
+  rows <- vapply(seq_len(300), function(i) sprintf("x = %d; output;", i), "")
+  code <- paste(c("data c;", rows, "put 'done';", "run;"), collapse = "\n")
+  res <- sas_run(code)
+  expect_identical(res$work$c$x, as.numeric(seq_len(300)))
+})
+
+test_that("stats_seq_sum() gives the bits of the recursive filter", {
+  ref <- function(x) as.numeric(stats::filter(x, 1, method = "recursive"))[length(x)]
+  bits <- function(v) writeBin(as.double(v), raw())
+  set.seed(20261201)
+  cases <- list(
+    c(-0, -0), c(-0, 0), c(0.1, 0.2, 0.3), c(1e16, 1, -1e16, 1), c(Inf, 1), c(Inf, -Inf, 1), c(Inf, -Inf),
+    c(1, NA, 2), c(NaN, 1), 1:10, c(TRUE, FALSE, TRUE),
+    runif(200) * 10^sample(-20:20, 200, TRUE), rnorm(256) * 1e8, rnorm(257), rnorm(5000)
+  )
+  for (x in cases) expect_identical(bits(stats_seq_sum(x)), bits(ref(x)))
+})

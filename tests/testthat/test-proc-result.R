@@ -3,7 +3,7 @@
 test_that("the result object has the fields of spec 12 and validates them", {
   r <- sasonr:::new_sasonr_proc_result()
   expect_s3_class(r, c("sasonr_proc_result", "list"), exact = TRUE)
-  expect_named(r, c("tables", "out", "listing", "messages", "status", "macro", "pages", "groups", "diag"))
+  expect_named(r, c("tables", "out", "listing", "messages", "status", "macro", "pages", "groups", "diag", "call", "obs"))
   expect_identical(sasonr:::validate_sasonr_proc_result(r), r)
   bad <- function(...) {
     x <- sasonr:::new_sasonr_proc_result(...)
@@ -18,6 +18,8 @@ test_that("the result object has the fields of spec 12 and validates them", {
   bad(macro = list(sysinfo = "0"))
   bad(macro = list(list(value = "0")))
   bad(diag = list())
+  bad(call = "sas_proc_means()")
+  bad(obs = list(read = 3))
   ok <- sasonr:::new_sasonr_proc_result(out = list(a = list(data = data.frame(x = 1), meta = list())),
                                         macro = list(sysinfo = list(value = "0", unknown = NULL)))
   expect_identical(sasonr:::validate_sasonr_proc_result(ok), ok)

@@ -120,6 +120,41 @@ test_that("OPTIONS NONOTES suppresses NOTEs", {
   expect_length(msgs(r), 0)
 })
 
+test_that("OPTIONS NONOTES and sasonr.step_notes = FALSE keep the WARNINGs and ERRORs of a step", {
+  progs <- list(
+    c("data a; x = 1; run;", "proc means data=a maxdec=-1; var x; run;"),
+    c("data a; x = 1; output; x = 2; output; run;", "proc means data=a vardef=n n stderr; var x; run;"),
+    c("data b(keep=zz); x = 1; run;"),
+    c("data c; length y $8; y = symget(' '); run;"),
+    c("proc sql; drop table nosuch; quit;"),
+    c("data a; x = 1; output; x = 2; output; run;", "proc sql outobs=1; create table b as select * from a; quit;")
+  )
+  want <- list(
+    "WARNING: NDec value is inappropriate, BEST format will be used.",
+    "WARNING: STDERR and related statistics, T, PROBT, LCLM and UCLM can only be computed when VARDEF is set to its default value of DF.",
+    "WARNING: The variable zz in the DROP, KEEP, or RENAME list has never been referenced.",
+    c("ERROR: The macro variable name is either all blank or missing.", "y=  _ERROR_=1 _N_=1",
+      "WARNING: The data set WORK.C may be incomplete.  When this step was stopped there were 1 observations and 1 variables."),
+    "WARNING: File WORK.NOSUCH.DATA does not exist.",
+    "WARNING: Statement terminated early due to OUTOBS=1 option."
+  )
+  for (k in seq_along(progs)) {
+    expect_equal(msgs(withr::with_options(list(sasonr.on_error = "sas"), run_notes(c("options nonotes;", progs[[k]])))), want[[k]])
+    # sasonr.step_notes = FALSE leaves out the step-level NOTEs only
+    got <- withr::with_options(list(sasonr.step_notes = FALSE), msgs(suppressWarnings(sas_run(progs[[k]], on_error = "sas"))))
+    expect_equal(got[!grepl("^(NOTE|      )", got)], want[[k]])
+  }
+  # under NOTES the WARNING keeps its place before the step's NOTEs
+  r <- run_notes(c("data a; x = 1; run;", "proc means data=a maxdec=-1; var x; run;", "data b(keep=zz); x = 1; run;"))
+  expect_equal(msgs(r), c(
+    "NOTE: The data set WORK.A has 1 observations and 1 variables.",
+    "WARNING: NDec value is inappropriate, BEST format will be used.",
+    "NOTE: There were 1 observations read from the data set WORK.A.",
+    "WARNING: The variable zz in the DROP, KEEP, or RENAME list has never been referenced.",
+    "NOTE: The data set WORK.B has 1 observations and 0 variables."
+  ))
+})
+
 test_that("variable attributes are kept for export", {
   r <- run_notes(c("data a; length c $5 n 4; format d date9.; informat d date9.; label c = 'Char';",
                    "c = 'x'; n = 1; d = 0; run;",

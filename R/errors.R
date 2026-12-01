@@ -487,7 +487,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
   if (in_sql) {
     # a PROC SQL statement is in the script unless its text does not parse
     err_step_stopped(eng, text, character(), sql = TRUE)
-    if (!isTRUE(eng$sql_noexec)) {
+    if (!isTRUE(eng$sql_noexec) && isTRUE(eng$session$options$notes)) {
       log_emit(eng, id = "sql.noexec")
     }
     eng$sql_noexec <- TRUE
@@ -509,10 +509,12 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
   if (inherits(e, "sasonr_syntax_error") && isTRUE(eng$session$options$notes) && eng$step_notes) {
     log_emit_lines(eng, rec$conversion_notes, phase = "compile")
   }
-  log_emit(eng, id = "step.stopped")
+  # (NONOTES leaves out both NOTEs; syntax-check mode starts all the same)
+  notes <- isTRUE(eng$session$options$notes)
+  if (notes) log_emit(eng, id = "step.stopped")
   # one NOTE per step, also when the step has several ERRORs
   if (isTRUE(rec$syntax_check) && !isTRUE(eng$syntax_check) && !isTRUE(eng$session$options$nosyntaxcheck)) {
-    log_emit(eng, id = "step.syntax_check")
+    if (notes) log_emit(eng, id = "step.syntax_check")
     eng$syntax_check <- TRUE
   }
   # the script runs the step again from its source (sas_step_error())

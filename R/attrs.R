@@ -16,6 +16,9 @@
 #                                    attributes were written for
 #                 sasonr.type        "char"/"num", only on an all-missing
 #                                    logical column
+#                 format             not read: a plain `format` attribute
+#                                    (fmtr) is not a SAS format; dropped with
+#                                    a message in prepare_work()
 #   data frame    label              data set label
 #                 sasonr.sortedby    sort information (or list(unknown = TRUE))
 #                 sasonr.typemem     special data set type

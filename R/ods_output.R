@@ -64,7 +64,7 @@ ods_output_match <- function(req, tb) {
 # data set (list(data, meta)) of one request from the tables it matches.
 # Returns list(data = the data sets (named list for sas_rt_store()), notes = the
 # data set NOTEs, missing = the requested tables the step does not produce); the
-# session merge queues the NOTEs and the WARNING (proc_merge_session()).
+# session merge queues the NOTEs and the WARNING (proc_merge_diag()).
 ods_output_write <- function(tables, spec, reqs, writer, proc) {
   out <- list()
   notes <- list()

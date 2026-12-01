@@ -21,7 +21,12 @@ library(sasonr)
 PROC TABULATE builds a table from CLASS and VAR variables and a TABLE
 statement: the page, row and column dimensions, crossed with `*`, concatenated
 with blanks, and `ALL` for totals. sasonr writes the table in the listing with
-its box lines, as an ODS table, and in the HTML or RTF document.
+its box lines, as an ODS table, and in the HTML or RTF document. This article
+shows a PROC TABULATE step in three forms: the SAS program, the step as an R
+call in a session (`sas_proc_step()`), and the procedure on a data frame
+(`sas_proc_tabulate()`).
+
+## The SAS program
 
 ```{r}
 prog <- "
@@ -40,7 +45,7 @@ run;
 "
 ```
 
-## Counts by two classes
+### Counts by two classes
 
 ```{r}
 res <- sas_run(paste(prog, "
@@ -51,7 +56,7 @@ run;"))
 cat(res$listing, sep = "\n")
 ```
 
-## Statistics of an analysis variable
+### Statistics of an analysis variable
 
 ```{r}
 res <- sas_run(paste(prog, "
@@ -63,7 +68,7 @@ run;"))
 cat(res$listing, sep = "\n")
 ```
 
-## The HTML output
+### The HTML output
 
 The same table as an HTML document, from `sas_html()`:
 
@@ -71,28 +76,127 @@ The same table as an HTML document, from `sas_html()`:
 show_html(sas_html(res), height = 300)
 ```
 
-## PROC TABULATE as an R call
+### CLASSDATA= and OUT=
 
-The translation writes the step as one call of `sas_proc_tabulate()`: CLASS
-and VAR are variable names, the TABLE statement is marked with
-`sas_tabulate_table()` (its dimensions are SAS syntax).
+`CLASSDATA=` names a data set whose values are the levels of the CLASS
+variable (with `EXCLUSIVE`, only those levels). It is read on its own,
+after `DATA=`: the WHERE statement does not apply to it. `OUT=` writes the
+cells of the table as a data set.
 
 ```{r}
-cat(tail(as.character(sas_script(res)), 3), sep = "\n")
+res <- sas_run(paste(prog, "
+data arms;
+  input arm $;
+  datalines;
+A
+B
+C
+;
+run;
+proc tabulate data=trial classdata=arms;
+  class arm;
+  var age;
+  table arm, age*(n mean);
+run;
+proc tabulate data=trial out=cells;
+  class arm;
+  var age;
+  table arm, age*(n mean);
+run;"))
+res$work$cells
 ```
 
+## The step in a session
+
+The translation of the program writes the step as one call of
+`sas_proc_step()`, and `sas_run()` runs that same call. Inside it is the call
+of the procedure, `sas_proc_tabulate()`, written as for a data frame, but with
+`data` and `classdata` naming data sets of the session. The options of the
+PROC statement are one argument, `options = sas_tabulate_options(missing =
+TRUE, order = "freq", format = "8.2")` (a plain list works too); `out` names
+the OUT= data set. Each statement is an argument named after it: CLASS and
+VAR as variable names, the TABLE statement marked with `sas_tabulate_table()`
+(its dimensions are SAS syntax), `by` as variable names, `where` from
+`sas_expr()`, `format` and `label` as named vectors. The FORMAT= option and
+the FORMAT statement do not clash: one is in `options`, the other is the
+`format` argument.
+
 ```{r}
-s <- sas_session()
-invisible(sas_run(prog, session = s))
-s |> sas_proc_tabulate(data = "trial", class = c(arm, sex), table = sas_tabulate_table("sex all, arm*n"))
+prog_call <- paste(prog, "
+proc tabulate data=trial format=6.1;
+  class arm sex;
+  var age;
+  format age 5.1;
+  table sex all, arm*age*(n mean);
+run;")
+res_call <- sas_run(prog_call)
+txt <- as.character(sas_script(res_call))
+cat(txt[grep("sas_proc_step", txt, fixed = TRUE):length(txt)], sep = "\n")
+```
+
+The same call in a session of your own. The step reads the data set from the
+session (with the NOTE in the log), gives it to the procedure with the labels,
+formats and lengths of the session and the session's settings (LINESIZE, user
+formats, titles), and writes the listing, the log and the OUT= data set of the
+session:
+
+```{r}
+s <- sas_session(work = list(trial = res_call$work$trial))
+s |> sas_proc_step(sas_proc_tabulate(data = "trial", class = c(arm, sex),
+                                     table = sas_tabulate_table("sex all, arm*n")))
 cat(sas_listing(s), sep = "\n")
 ```
 
-## On a data frame
+`sas_tabulate_table()` checks its text with the TABLE parser, so a table the
+parser does not accept fails at the call, not inside the procedure.
 
-`sas_tabulate_df()` takes the same arguments with a data frame.
+## The procedure on a data frame
+
+Called on its own, `sas_proc_tabulate()` runs the step on a data frame,
+without a session, and returns the result of the step as a value. The step is
+built and computed as the step of a program, so the table is the one the
+program gives. Nothing is printed when the result is made; printing it shows
+the output (in a document such as this page the HTML document;
+`options(sasonr.print = "listing")` chooses the listing).
 
 ```{r}
-df <- data.frame(arm = c("A", "A", "B"), age = c(34, 41, 52))
-as.data.frame(sas_tabulate_df(df, class = arm, var = age, table = sas_tabulate_table("arm all, age*(n mean)")))
+trial <- data.frame(arm = c("A", "A", "A", "B", "B", "B"), sex = c("F", "M", "F", "M", "F", "M"),
+                    age = c(34, 41, 29, 52, 47, 38))
+tb <- trial |> sas_proc_tabulate(class = c(arm, sex), var = age,
+                                 table = sas_tabulate_table("sex all, arm*age*(n mean)"))
+tb
+```
+
+The listing of the same result (`sas_listing()`), here with the TITLE lines
+given in the settings:
+
+```{r}
+tb2 <- trial |> sas_proc_tabulate(class = arm, var = age, table = sas_tabulate_table("arm all, age*(n mean)"),
+                                  .settings = sas_settings(titles = "Age by arm"))
+cat(sas_listing(tb2), sep = "\n")
+```
+
+`as_tibble()` (or `tidy()` with broom) gives the first table, with the BY
+variables in front when there are BY groups; `sas_tables()` gives all tables:
+
+```{r}
+tibble::as_tibble(tb2)
+```
+
+`classdata` takes a data frame of levels:
+
+```{r}
+arms <- data.frame(arm = c("A", "B", "C"))
+tb3 <- trial |> sas_proc_tabulate(classdata = arms, class = arm, var = age,
+                                  table = sas_tabulate_table("arm, age*(n mean)"))
+cat(sas_listing(tb3), sep = "\n")
+```
+
+and `sas_out()` returns the OUT= data set, with the label, format and length
+of each variable as column attributes:
+
+```{r}
+tb4 <- trial |> sas_proc_tabulate(out = "cells", class = arm, var = age,
+                                  table = sas_tabulate_table("arm, age*(n mean)"))
+sas_out(tb4, "cells")
 ```

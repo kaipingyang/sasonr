@@ -33,6 +33,8 @@ navbar:
         href: articles/guide-proc-tabulate.html
       - text: "PROC UNIVARIATE"
         href: articles/guide-proc-univariate.html
+      - text: "PROC COMPARE"
+        href: articles/guide-proc-compare.html
       - text: "PROC FORMAT"
         href: articles/guide-proc-format.html
       - text: "PROC CONTENTS, DATASETS, APPEND, DELETE"
@@ -62,6 +64,7 @@ articles:
   - articles/guide-proc-freq
   - articles/guide-proc-tabulate
   - articles/guide-proc-univariate
+  - articles/guide-proc-compare
   - articles/guide-proc-format
   - articles/guide-proc-datasets
 - title: Developers
@@ -86,6 +89,22 @@ reference:
   contents:
   - sas_script
   - sasonr_tidy_log
+- title: Procedures
+  desc: A procedure on a data frame (a result object that holds its tables, output data sets, listing and messages), and the same call as a step in a session.
+  contents:
+  - sas_proc_means
+  - sas_means_options
+  - sas_proc_freq
+  - sas_freq_options
+  - sas_settings
+  - sas_proc_step
+  - sas_out
+  - sas_proc_univariate
+  - sas_univariate_options
+  - sas_proc_compare
+  - sas_compare_options
+  - sas_proc_tabulate
+  - sas_tabulate_options
 - title: Step verbs
   desc: One call per SAS step on a session; the calls a script is made of, and the calls sas_run() runs.
   contents:
@@ -104,14 +123,9 @@ reference:
 - title: Procedures on data frames
   desc: Run one procedure on a data frame without writing a SAS program.
   contents:
-  - sas_means_df
-  - sas_freq_df
-  - sas_univariate_df
   - sas_transpose_df
-  - sas_tabulate_df
   - sas_contents_df
   - sas_sort_df
-  - sas_compare_df
 - title: Front end (lexer, parser, analysis)
   contents:
   - sas_lex

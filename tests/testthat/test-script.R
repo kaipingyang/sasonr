@@ -63,7 +63,7 @@ test_that("the trace of a run runs to the same WORK and log", {
 test_that("PROC SORT is an R call; PROC MEANS shows only the options the program gave", {
   txt <- as.character(sas_script(sas_translate(script_prog)))
   expect_true(any(grepl("sas_proc_sort(data = \"adsl\", out = \"srt\", nodupkey = TRUE, by = desc(age),", txt, fixed = TRUE)))
-  expect_true(any(grepl("sas_proc_means(data = \"srt\", noprint = TRUE, nway = TRUE, class = sex, var = age, output = sas_stats_output(out = \"m\", mean = mage)",
+  expect_true(any(grepl("sas_proc_step(sas_proc_means(data = \"srt\", options = sas_means_options(noprint = TRUE, nway = TRUE), class = sex, var = age, output = sas_stats_output(out = \"m\", mean = mage))",
                         txt, fixed = TRUE)))
   expect_true(any(grepl("sas_proc_sql(r\"(create table c as select * from srt where age > 50;)\"", txt, fixed = TRUE)))
 })
@@ -82,7 +82,8 @@ test_that("the step verbs chain and return the session", {
   s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
   out <- s |> sas_proc_sort(data = "a", out = "b", by = desc(x))
   expect_identical(out, s)
-  s |> sas_proc_means(data = "b", noprint = TRUE, var = x, output = sas_stats_output(out = "m", mean = xm))
+  s |> sas_proc_step(sas_proc_means(data = "b", options = sas_means_options(noprint = TRUE), var = x,
+                                    output = sas_stats_output(out = "m", mean = xm)))
   expect_identical(sas_work(s)$b$x, c(3, 2, 1))
   expect_identical(sas_work(s)$m$xm, 2)
   s |> sas_options("nonotes") |> sas_title("'T'", n = 2L)
@@ -335,13 +336,14 @@ test_that("a vectorised MERGE step is a pipeline of the tidy form", {
   expect_identical(tibble::as_tibble(env$c), ref$work$c)
 })
 
-test_that("PROC FREQ and PROC TRANSPOSE become session verbs in the script", {
+test_that("PROC FREQ becomes sas_proc_step() and PROC TRANSPOSE a session verb in the script", {
   code <- "data a; input g $ x; datalines;\na 1\nb 2\na 3\n;\nrun;
 proc freq data=a; tables g; run;
 proc transpose data=a out=t; var x; run;"
   sc <- sas_script(sas_translate(code))
   verbs <- vapply(sc, `[[`, "", "verb")
   expect_true(all(c("sas_proc_freq", "sas_proc_transpose") %in% verbs))
+  expect_identical(sc[[which(verbs == "sas_proc_freq")]]$lang[[1]], as.name("sas_proc_step"))
   s <- sas_session()
   for (nd in sc) s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
   r <- sas_run(code)
@@ -349,13 +351,14 @@ proc transpose data=a out=t; var x; run;"
   expect_identical(sas_work(s)$t, r$work$t)
 })
 
-test_that("PROC PRINT and PROC TABULATE become session verbs in the script", {
+test_that("PROC PRINT becomes a session verb, PROC TABULATE sas_proc_step() in the script", {
   code <- "data a; input g $ h $ x; datalines;\na u 1\nb u 2\na v 3\n;\nrun;
 proc print data=a noobs; var g x; sum x; run;
 proc tabulate data=a; class g; class h; var x; table g all, x*(sum mean); table h, x*n; run;"
   sc <- sas_script(sas_translate(code))
   verbs <- vapply(sc, `[[`, "", "verb")
   expect_true(all(c("sas_proc_print", "sas_proc_tabulate") %in% verbs))
+  expect_identical(sc[[which(verbs == "sas_proc_tabulate")]]$lang[[1]], as.name("sas_proc_step"))
   s <- sas_session()
   for (nd in sc) s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
   r <- sas_run(code)
@@ -429,15 +432,15 @@ test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
   expect_error(s |> sas_proc_print(data = "a", where = "id > 1"), class = "sasonr_error")
 })
 
-test_that("PROC MEANS and SUMMARY run as their R calls; options as arguments, statistics as stats", {
+test_that("PROC MEANS and SUMMARY steps are sas_proc_step() calls; options in `options`, statistics as stats", {
   prog <- paste0("options nocenter;\ndata trial;\n  input arm $ week aval;\n  datalines;\nA 0 10.2\nA 4 11.8\nB 0 10.9\nB 4 9.8\n;\nrun;\n",
                  "proc means data=trial n mean std maxdec=2 nway;\n  class arm;\n  var aval;\n  output out=m mean=mval;\nrun;\n",
                  "proc summary data=trial(where=(week > 0)) print;\n  var aval;\nrun;\n")
   r <- sas_run(prog)
   txt <- as.character(sas_script(r))
-  expect_true(any(grepl("sas_proc_means(data = \"trial\", stats = c(n, mean, std), maxdec = 2, nway = TRUE, class = arm, var = aval,",
+  expect_true(any(grepl("s |> sas_proc_step(sas_proc_means(data = \"trial\", options = sas_means_options(maxdec = 2, nway = TRUE), stats = c(n, mean, std), class = arm, var = aval,",
                         txt, fixed = TRUE)))
-  expect_true(any(grepl("sas_proc_summary(data = sas_dataset(\"trial\", where = sas_expr(\"week > 0\")), print = TRUE, var = aval,", txt, fixed = TRUE)))
+  expect_true(any(grepl("sas_proc_step(sas_proc_summary(data = sas_dataset(\"trial\", where = sas_expr(\"week > 0\")), options = sas_means_options(print = TRUE), var = aval)", txt, fixed = TRUE)))
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
   expect_identical(sas_listing(env$s), r$listing)
@@ -445,9 +448,12 @@ test_that("PROC MEANS and SUMMARY run as their R calls; options as arguments, st
   expect_identical(proc_ir_core(proc_ir_of_call(call, 1L)), proc_ir_core(sas_parse(prog)$steps[[3]]))
   s <- sas_session()
   invisible(sas_run(prog, session = s))
-  s |> sas_proc_means(data = "trial", stats = c(n, mean), maxdec = 1, class = arm, var = aval)
+  s |> sas_proc_step(sas_proc_means(data = "trial", options = list(maxdec = 1), stats = c(n, mean), class = arm, var = aval))
   expect_true(any(grepl("^A +2 +2 +11\\.0$", sas_listing(s))))
-  expect_error(s |> sas_proc_means(data = "trial", frobnicate = TRUE, var = aval), class = "sasonr_error")
+  expect_error(s |> sas_proc_step(sas_proc_means(data = "trial", frobnicate = TRUE, var = aval)), class = "sasonr_error")
+  expect_error(s |> sas_proc_step(sas_proc_means(data = "trial", nway = TRUE, var = aval)), "is an option of the PROC statement")
+  expect_error(s |> sas_proc_step(sas_proc_means(data = "trial", options = list(frobnicate = TRUE), var = aval)),
+               "Unknown option of PROC MEANS")
 })
 
 test_that("sas_stats_output() builds the OUTPUT statement; the trace writes it so", {
@@ -463,7 +469,7 @@ test_that("sas_stats_output() builds the OUTPUT statement; the trace writes it s
   # a statement value held in a variable is injected
   s <- sas_session(work = list(t = r$work$t))
   o <- sas_stats_output(out = "st", mean = c(m_x, m_y))
-  s |> sas_proc_means(data = "t", noprint = TRUE, var = c(x, y), output = !!o)
+  s |> sas_proc_step(sas_proc_means(data = "t", options = sas_means_options(noprint = TRUE), var = c(x, y), output = !!o))
   expect_identical(sas_work(s)$st$m_x, 2)
 })
 
@@ -506,7 +512,8 @@ test_that("PROC TABULATE runs as its R call; the TABLE statement through sas_tab
                  "proc tabulate data=t missing;\n  class arm sex;\n  var age;\n  table sex all, arm*age*(n mean);\nrun;\n")
   r <- sas_run(prog)
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, "sas_proc_tabulate(data = \"t\", missing = TRUE, class = c(arm, sex), var = age, table = sas_tabulate_table(\"sex all, arm*age*(n mean)\")",
+  expect_match(txt, paste0("s |> sas_proc_step(sas_proc_tabulate(data = \"t\", options = sas_tabulate_options(missing = TRUE), ",
+                           "class = c(arm, sex), var = age, table = sas_tabulate_table(\"sex all, arm*age*(n mean)\")),"),
                fixed = TRUE)
   env <- run_script(sas_script(r))
   expect_identical(sas_listing(env$s), r$listing)
@@ -515,11 +522,12 @@ test_that("PROC TABULATE runs as its R call; the TABLE statement through sas_tab
   expect_error(sas_run(paste0(prog, "proc tabulate data=t; class arm; table arm; frobnicate x; run;")), class = "sasonr_unsupported")
 })
 
-test_that("an option named like a statement is <name>_opt in the call (TABULATE FORMAT=, TRANSPOSE LABEL=)", {
+test_that("an option named like a statement: TABULATE FORMAT= in the options, TRANSPOSE LABEL= as label_opt", {
   prog <- "options nocenter;\ndata t;\n  input g $ v;\n  datalines;\na 1\nb 2\n;\nrun;\nproc tabulate data=t format=8.2;\n  class g;\n  var v;\n  format v 5.1;\n  table g, v*sum;\nrun;\n"
   r <- sas_run(prog)
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, "sas_proc_tabulate(data = \"t\", format_opt = 8.2, class = g, var = v, format = c(v = \"5.1\")", fixed = TRUE)
+  expect_match(txt, paste0("sas_proc_tabulate(data = \"t\", options = sas_tabulate_options(format = \"8.2\"), class = g, var = v, ",
+                           "format = c(v = \"5.1\")"), fixed = TRUE)
   env <- run_script(sas_script(r))
   expect_identical(sas_listing(env$s), r$listing)
 })

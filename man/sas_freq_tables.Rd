@@ -10,11 +10,12 @@ sas_freq_tables(text)
 \item{text}{The TABLES request: \code{"a*b / chisq nocum"}.}
 }
 \value{
-The statement as text (class \code{sas_stmt_text}), which the verbs read.
+The statement as text (class \code{sas_stmt_text}), which
+\code{\link[=sas_proc_freq]{sas_proc_freq()}} reads.
 }
 \description{
-Builds the \code{tables} argument of \code{\link[=sas_proc_freq]{sas_proc_freq()}} and \code{\link[=sas_freq_df]{sas_freq_df()}}: the
-cross tabulation with its \code{/} options, checked by the TABLES parser.
+Builds the \code{tables} argument of \code{\link[=sas_proc_freq]{sas_proc_freq()}}: the cross tabulation
+with its \code{/} options, checked by the TABLES parser.
 }
 \examples{
 sas_freq_tables("arm * sex / chisq nocum")

@@ -15,8 +15,8 @@ The text with class \code{sas_tabulate_table} (and \code{sas_stmt_text}).
 \description{
 Marks the dimensions of a TABLE statement (page, row and column, crossed
 with \code{*}, concatenated with blanks, \code{ALL} for totals) as SAS syntax for the
-\code{table} argument of \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}} and \code{\link[=sas_tabulate_df]{sas_tabulate_df()}}; the
-text is checked when the helper is called.
+\code{table} argument of \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}}; the text is checked when the
+helper is called.
 }
 \examples{
 sas_tabulate_table("sex all, arm*n")

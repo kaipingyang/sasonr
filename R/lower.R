@@ -220,21 +220,31 @@ dsir_lower <- function(an) {
   g$reader <- 0L
   g$cur <- NULL
   g$starts <- list()
+  g$ins <- new.env(parent = emptyenv())
   out_names <- vapply(d$slots$outputs, `[[`, "", "name")
 
   new_block <- function(loop = NULL) {
     g$n <- g$n + 1L
     id <- paste0("B", g$n)
     g$blocks[[id]] <- list(id = id, instrs = list(), term = NULL, loop = loop)
+    # the instructions are collected in a growable buffer per block (appending
+    # to the block's list copied it on every instruction: quadratic) and put
+    # into the blocks once lowering is done
+    buf <- new.env(parent = emptyenv())
+    buf$n <- 0L
+    buf$items <- vector("list", 8L)
+    g$ins[[id]] <- buf
     id
   }
   cur_loop <- function(ctx) if (length(ctx$loops)) ctx$loops[[length(ctx$loops)]]$id
   emit <- function(op, s, ...) {
     ins <- list(op = op, line = s$line %||% NA_integer_, col = s$col %||% NA_integer_, ...)
     ins$stmt <- s
-    b <- g$blocks[[g$cur]]
-    b$instrs <- c(b$instrs, list(ins))
-    g$blocks[[g$cur]] <- b
+    buf <- g$ins[[g$cur]]
+    k <- buf$n + 1L
+    if (k > length(buf$items)) length(buf$items) <- 2L * length(buf$items)
+    buf$items[[k]] <- ins
+    buf$n <- k
   }
   term <- function(tk, s, ...) {
     g$blocks[[g$cur]]$term <- list(term = tk, line = s$line %||% NA_integer_, ...)
@@ -433,6 +443,10 @@ dsir_lower <- function(an) {
   goto(entry)
   lower_body(an$stmts, list(loops = list()))
   term("end_iteration", list(line = NA_integer_))
+  for (id in names(g$blocks)) {
+    buf <- g$ins[[id]]
+    g$blocks[[id]]$instrs <- buf$items[seq_len(buf$n)]
+  }
 
   # drop the unreachable blocks
   seen <- character()
@@ -447,8 +461,9 @@ dsir_lower <- function(an) {
   dead <- setdiff(names(g$blocks), seen)
   # every executable statement that starts in a removed block, also those
   # that give only a terminator (DELETE, STOP, ...) or a head (IF, DO, SELECT)
-  starts <- vctrs::vec_rbind(!!!g$starts, .ptype = data.frame(block = character(), line = character()))
-  unreachable <- sort(unique(as.integer(starts[starts[, "block"] %in% dead, "line"])))
+  start_block <- vapply(g$starts, `[[`, "", "block")
+  start_line <- vapply(g$starts, `[[`, "", "line")
+  unreachable <- sort(unique(as.integer(start_line[start_block %in% dead])))
   lags <- dsir_lag_sites(g$blocks)
   lags$block[lags$block %in% dead] <- NA_character_
   d$blocks <- g$blocks[seen[order(as.integer(sub("^B", "", seen)))]]

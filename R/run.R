@@ -54,13 +54,27 @@ prepare_work <- function(work) {
     da <-df_attrs_get(work[[k]])
     df <- tibble::as_tibble(work[[k]])
     check_work_names(names(df), nm)
+    foreign <- character()
     for (j in seq_along(df)) {
       raw <- df[[j]]
+      # a plain `format` attribute (fmtr: an sprintf string, a function or an
+      # fmt object) is not a SAS format: never read, dropped, and named
+      if (!is.null(attr(raw, "format", exact = TRUE))) {
+        foreign <- c(foreign, names(df)[j])
+        attr(raw, "format") <- NULL
+      }
       imp <- import_column(raw, names(df)[j], nm)
       a <- col_attrs_get(raw, names(df)[j])
       a$format <- a$format %||% imp$format
       a$type <- NULL
       df[[j]] <- col_attrs_set(imp$x, a)
+    }
+    if (length(foreign)) {
+      rlang::inform(paste0("Column", if (length(foreign) > 1L) "s", " ", paste(foreign, collapse = ", "), " of `", nm,
+                           "` carr", if (length(foreign) > 1L) "y" else "ies",
+                           " a `format` attribute (as fmtr writes), which is not read: it is ignored. ",
+                           "A format is read from the format.sas or haven_meta attribute."),
+                    class = c("sasonr_attr_foreign", "sasonr_message"))
     }
     df_attrs_set(df, da)
   })
@@ -395,15 +409,27 @@ engine_exec_steps <- function(eng, text, line) {
       # after an ERROR in a global statement syntax-check mode starts at the
       # next step, here a DATA step (also DATA _NULL_, also with a TITLE
       # statement in between; engine_global_error()), unless OPTIONS
-      # NOSYNTAXCHECK came in between
+      # NOSYNTAXCHECK came in between; after a DATA step that ended with an
+      # exception (engine_step_exception()) the same, here a DATA step that
+      # creates a data set
+      exc <- eng$sc_pending_what %||% ""
+      if (identical(exc, "exception_null")) {
+        abort_unsupported("a step after a DATA _NULL_ step that ended with an exception (not supported)", step$line)
+      }
       if (step$type != "data") {
-        abort_unsupported("a PROC step after an ERROR in a global statement (supported: a DATA step)", step$line)
+        abort_unsupported(paste0("a PROC step after ", if (identical(exc, "exception")) "a DATA step that ended with an exception" else
+          "an ERROR in a global statement", " (supported: a DATA step)"), step$line)
+      }
+      if (identical(exc, "exception") && (isTRUE(step$null) || !length(step$outputs))) {
+        abort_unsupported("a DATA _NULL_ step after a DATA step that ended with an exception (supported: a DATA step that creates a data set)",
+                          step$line)
       }
       eng$sc_pending <- FALSE
       if (!isTRUE(eng$session$options$nosyntaxcheck)) {
         # the NOTE is the first thing the step writes: after its lines
+        # (left out under NONOTES)
         log_boundary(eng)
-        log_emit(eng, id = "step.syntax_check")
+        if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "step.syntax_check")
         eng$syntax_check <- TRUE
       }
     }
@@ -443,7 +469,7 @@ engine_exec_steps <- function(eng, text, line) {
         # sasonr models PROC SQL in syntax-check mode as follows: as with
         # NOEXEC no statement runs, SQLOBS and SQLRC are 0, the step ends
         # "stopped" with SYSERR 1012
-        log_emit(eng, id = "sql.noexec")
+        if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "sql.noexec")
         eng$sql_noexec <- TRUE
       }
       next
@@ -455,10 +481,11 @@ engine_exec_steps <- function(eng, text, line) {
         if ("other" %in% eng$sql_error_kind && !isTRUE(eng$syntax_check) && !isTRUE(eng$session$options$nosyntaxcheck)) {
           abort_unsupported("whether this PROC SQL ERROR starts syntax-check mode (not supported)", step$line)
         }
-        log_emit(eng, id = "step.stopped")
+        # (NONOTES leaves out the NOTEs)
+        if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "step.stopped")
         eng$sql_noexec <- FALSE
         if ("run" %in% eng$sql_error_kind && !isTRUE(eng$syntax_check) && !isTRUE(eng$session$options$nosyntaxcheck)) {
-          log_emit(eng, id = "step.syntax_check")
+          if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "step.syntax_check")
           eng$syntax_check <- TRUE
         }
         eng$sql_error_kind <- NULL
@@ -477,7 +504,7 @@ engine_exec_steps <- function(eng, text, line) {
         next
       }
       if (isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {
-        if (isTRUE(eng$sql_noexec)) log_emit(eng, id = "sql.not_executed")
+        if (isTRUE(eng$sql_noexec) && isTRUE(eng$session$options$notes)) log_emit(eng, id = "sql.not_executed")
         if (isTRUE(eng$syntax_check)) sql_set_status(eng, 0, 0)
         next
       }
@@ -525,6 +552,11 @@ engine_exec_steps <- function(eng, text, line) {
       for (t in step$titles) engine_global(eng, t)
       engine_check_last_view(eng, step)
       tr <- translate_proc(step, eng$session$meta, eng$session$last)
+      # the step of sas_proc_step(): its inputs as translated, before the
+      # outputs replace the metadata and _LAST_ (proc_form_input())
+      if (!is.null(eng$session$rt$proc_form) && proc_has_form(step$name)) {
+        eng$session$rt$proc_form$input <- proc_form_input(step, eng$session$meta, eng$session$last)
+      }
     } else {
       tr <- translate_step(step, lib_step_meta(eng$session, step), eng$level)
       # sas_data_step(): the step runs the code of the script
@@ -575,72 +607,9 @@ engine_exec_steps <- function(eng, text, line) {
       # NOTEs that are not data errors (e.g. INPUT going to a new line)
       if (length(rt$notes) > 0 && isTRUE(eng$session$options$notes)) log_buffer_add(env, rt$notes)
     }
-    if (length(sc_empty)) {
-      # PROC TRANSPOSE in syntax-check mode (engine_check_step()): run on its
-      # input with 0 observations
-      for (nm in tr$outputs) assign(nm, env$work[[nm]], envir = eng$session$work)
-    } else if (isTRUE(eng$syntax_check)) {
-      # PROC CONTENTS in syntax-check mode (engine_check_step()): OUT= has 0
-      # observations
-      for (nm in tr$outputs) assign(nm, get(nm, envir = eng$session$work)[0, , drop = FALSE], envir = eng$session$work)
-    }
-    stopped <- step$type == "data" && isTRUE(rt$stop_step)
-    if (stopped) {
-      # An execution-time ERROR that stops the step (SYMGET): the step ends
-      # after the current observation and keeps what was written ("WARNING: The
-      # data set ... may be incomplete").  Only a one-observation step is
-      # supported; a longer step would have to stop part-way through.
-      big <- vapply(tr$outputs, function(nm) NROW(get0(nm, envir = eng$session$work, inherits = FALSE)) > 1L, logical(1))
-      if (any(big)) abort_unsupported("an execution-time ERROR that stops a DATA step with more than one observation", step$line)
-      log_buffer_add(env, log_render("step.stopped"))
-    }
-    if (step$type == "data") engine_store_numlen(eng, tr$outputs)
-    # ODS TRACE ON: the "Output Added" lines of the step's tables
-    if (isTRUE(eng$session$ods_trace) && length(env$.ods)) rt$trace_lines <- ods_trace_lines(env$.ods, step)
-    # PROC PRINT with an ODS OUTPUT request pending: the table is not created
-    if (step$type == "proc" && step$name == "print" && length(eng$session$ods_output) > 0) {
-      rt$ods_missing <- eng$session$ods_output[[1]]$object
-    }
-    log_step_close(eng, if (step$type == "data") "data" else "proc", tr = tr, env = env, stopped = stopped,
-                   notes = isTRUE(eng$session$options$notes) && eng$step_notes)
-    engine_add_listing(eng, env$.lst, step$line)
-    # the ODS OUTPUT requests end with the PROC step (no PERSIST=).  A step
-    # that wrote one ODS OUTPUT data set and no other data set makes it _LAST_.
-    if (length(rt$ods_notes) == 1L && length(tr$outputs) == 0L) {
-      session_set_last(eng$session, tolower(rt$ods_notes[[1]]$name))
-    } else if (length(rt$ods_notes) > 0L && length(tr$outputs) == 0L) {
-      eng$session$last_ods <- TRUE
-    }
-    if (step$type == "proc") eng$session$ods_output <- NULL
-    eng$ods <- c(eng$ods, env$.ods)
-    # every table goes to the HTML destination; sas_html() stops on the ones
-    # it cannot draw (PROC PRINT, PROC FREQ) instead of leaving them out
-    html_tables <- env$.ods
-    # PROC FREQ output that is not an ODS table yet (n-way and LIST tables):
-    # a marker without an HTML view
-    if (isTRUE(rt$freq_lines)) {
-      html_tables <- c(html_tables, list(new_sasonr_ods_table(tibble::tibble(), name = "Freq", label = "Freq", path = "Freq.Freq",
-                                                              proc = "Freq", template = "base.freq.lines")))
-    }
-    if (length(html_tables) > 0 && isTRUE(eng$session$ods_html)) {
-      o <- list(proc = step$name, line = step$line, titles = env$.titles, footnotes = eng$session$footnotes,
-                tables = html_tables, center = html_center(eng$session$options))
-      eng$html <- c(eng$html, list(o))
-      if (!is.null(eng$session$ods_html_file)) {
-        tpl <- vapply(html_tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
-        if (any(tpl %in% html_undrawn)) abort_unsupported(paste0("the HTML output of PROC ", toupper(step$name)), step$line)
-        eng$session$ods_html_file$outputs <- c(eng$session$ods_html_file$outputs, list(o))
-      }
-    }
-    if (length(env$.ods) > 0 && !is.null(eng$session$ods_rtf)) {
-      eng$session$ods_rtf$outputs <- c(eng$session$ods_rtf$outputs,
-                                       list(list(proc = step$name, titles = env$.titles, footnotes = eng$session$footnotes,
-                                                 tables = env$.ods)))
-    }
-    if (identical(eng$on_error, "sas")) err_set_macro(eng, syserr = if (isTRUE(eng$syntax_check)) 3 else 0)
-    # output data sets whose layout is only known at run time (PROC TRANSPOSE...)
-    if (length(env$.meta) > 0) eng$session$meta[names(env$.meta)] <- env$.meta
-    if (length(env$.meta) > 0) eng$session$meta[names(env$.meta)] <- env$.meta
+    # the end of the step (step_layer.R): the merge of a procedure result,
+    # the end-of-step log, the listing, the destinations, SYSERR
+    step_finish(eng, step, tr, env, sc_empty)
     if (step$type == "data") engine_call_execute_drain(eng, step$line)
   }
   # what follows the chunk (%PUT, global statements) is open code
@@ -925,7 +894,7 @@ engine_check_step <- function(eng, step) {
         if (any(vapply(step$stmts, function(x) identical(x$stmt, "output") && length(x$out$options) > 0, logical(1)))) {
           unsupported("PROC MEANS with data set options on OUT=")
         }
-        log_emit(eng, id = "step.stopped")
+        if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "step.stopped")
         if (length(outs)) out_ds(outs, stopped = TRUE)
         syserr <- 1012
       } else if (step$name != "print") {
@@ -1024,7 +993,8 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
     rlang::cnd_signal(e)
   })
   if (!stage && length(rt$notes) > 0) {
-    log_buffer_add(env, rt$notes)
+    # NONOTES leaves out the NOTEs, not the ERRORs and WARNINGs (sas_rt_err_sync())
+    log_buffer_add(env, if (rt_notes_on()) rt$notes else rt$notes[!startsWith(rt$notes, "NOTE")])
     rt$notes <- character()
   }
   env
@@ -1205,7 +1175,8 @@ engine_program <- function(eng, code) {
   sink$finish()
   if (!isTRUE(eng$deferred)) script_open_code(eng, "", length(eng$program$lines) + 1L, end = TRUE)
   # (measured: after ERROR 180-322 in open code a program may end there)
-  if (isTRUE(eng$sc_pending) && !identical(eng$sc_pending_what, "unknown_stmt")) {
+  # (a step exception at the end: its OBS=0 NOTE belongs to a next step that does not come)
+  if (isTRUE(eng$sc_pending) && !eng$sc_pending_what %in% c("unknown_stmt", "exception", "exception_null")) {
     abort_unsupported("the end of a program after an ERROR in a global statement (supported: a DATA step follows)")
   }
   # the RTF file is written when the destination closes; a program that
@@ -1313,7 +1284,9 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #'   NOTEs, WARNINGs, ERRORs and PUT output; see [sas_log()]), `$log_events`
 #'   (a tibble of the log events), `$listing` (procedure output), `$ods` (the
 #'   ODS tables of the procedure output in output order, each a
-#'   `sasonr_ods_table`; PROC MEANS and SUMMARY), `$work` (output data sets with trailing blanks removed and column names in display case, as [sas_work()] gives them),
+#'   `sasonr_ods_table`; in strict mode the PROC FREQ statistic tables whose
+#'   full-precision values are not supported yet are left out, their names in the
+#'   attribute `sasonr_left_out`), `$work` (output data sets with trailing blanks removed and column names in display case, as [sas_work()] gives them),
 #'   `$translation`, `$macro_vars` (global macro variables), `$status`
 #'   (`"ok"` or `"error"`), `$errors` (the ERROR messages) and `$error_line`
 #'   (SAS line of the first ERROR). With a `session`, `$log`, `$log_events`, `$listing`,
@@ -1474,7 +1447,7 @@ engine_result <- function(eng) {
   dsn <- sort(names(out) %||% character())
   structure(
     list(log = log_view_plain(ev <- log_result_events(eng), log_echo_default), log_events = ev,
-         listing = eng$listing, ods = eng$ods, work = out[dsn], meta = eng$session$meta[intersect(dsn, names(eng$session$meta))],
+         listing = eng$listing, ods = freq_ods_strict(eng$ods), work = out[dsn], meta = eng$session$meta[intersect(dsn, names(eng$session$meta))],
          unordered = intersect(eng$session$unordered, dsn),
          translation = structure(list(steps = eng$steps, script = script_raw(eng$script, "trace", eng$inputs %||% character(), eng$program$lines)),
                                  class = "sasonr_translation"),

@@ -179,46 +179,114 @@ sas_log(res_out, echo = FALSE)
 res_out$work$stats
 ```
 
-## PROC MEANS as an R call
+## The step in a session
 
 The translation of the program writes the step as one call of
-`sas_proc_means()`, and `sas_run()` runs that same call. The options of the
-PROC statement are arguments (`maxdec = 2`, `nway = TRUE`), the statistic
-keywords are `stats`, and each statement is an argument named after it:
-variable names (`class = c(arm, week)`, `var = aval`), a named vector for
-FORMAT (`format = c(aval = "8.2")`), and `sas_stats_output()` for the OUTPUT
-statement (`output = sas_stats_output(out = "m", mean = mval, std = c(sd_aval = aval))`).
+`sas_proc_step()`, and `sas_run()` runs that same call. Inside it is the
+call of the procedure, `sas_proc_means()`, written as for a data frame, but
+with `data` naming a data set of the session. The options of the PROC
+statement are one argument, `options = sas_means_options(maxdec = 2, nway =
+TRUE)` (a plain list such as `list(maxdec = 2)` works too); `data` and the
+statistic keywords (`stats`) are arguments of their own; and each statement
+is an argument named after it: variable names (`class = c(arm, week)`,
+`var = aval`), a named vector for FORMAT (`format = c(aval = "8.2")`), and
+`sas_stats_output()` for the OUTPUT statement
+(`output = sas_stats_output(out = "m", mean = mval, std = c(sd_aval = aval))`).
 
 ```{r}
-cat(tail(as.character(sas_script(res)), 3), sep = "\n")
+txt <- as.character(sas_script(res))
+cat(txt[grep("sas_proc_step", txt, fixed = TRUE):length(txt)], sep = "\n")
 ```
 
-The same call in a session of your own:
+The same call in a session of your own. The step reads the data set from
+the session (with the NOTE in the log), gives it to the procedure with the
+labels, formats and lengths of the session and the session's settings
+(LINESIZE, user formats, titles), and writes the listing, the log and the
+OUTPUT data sets of the session:
 
 ```{r}
 s <- sas_session(work = list(trial = res$work$trial))
-s |> sas_proc_means(data = "trial", stats = c(n, mean), maxdec = 1, class = arm, var = aval)
+s |> sas_proc_step(sas_proc_means(data = "trial", options = sas_means_options(maxdec = 1),
+                                  stats = c(n, mean), class = arm, var = aval))
 cat(sas_listing(s), sep = "\n")
 ```
 
 `sas_proc_summary()` takes the same arguments (PROC SUMMARY writes no table
-unless `print = TRUE`).
+unless `options = sas_means_options(print = TRUE)`).
 
-## Procedures on data frames
+## The procedure on a data frame
 
-`sas_means_df()` runs the step on a data frame without a session: it takes
-the arguments of `sas_proc_means()`, with the data frame in place of `data`.
-`sas_tabulate_df()`, `sas_freq_df()` (one-way tables) and `sas_transpose_df()`
-do the same for their procedures. The step is built and computed as the step
-of a program, so the table is the one the program gives. `as.data.frame()` drops the table attributes; `sas_log()` gives the
-WARNINGs and NOTEs of the computation and `sas_html()` the HTML document.
+Called on its own, `sas_proc_means()` runs the step on a data frame, without
+a session, and returns the result of the step as a value. The step is built
+and computed as the step of a program, so the table is the one the program
+gives. Nothing is printed when the result is made; printing it shows the
+output: in an interactive session with a viewer the HTML document, in a
+terminal the listing, and in a document such as this page the HTML
+document. `options(sasonr.print = "listing")`, `"html"` or `"both"` chooses.
+
+```{r}
+trial <- res$work$trial
+m <- trial |> sas_proc_means(options = sas_means_options(maxdec = 2), stats = c(n, mean),
+                             class = arm, var = aval)
+m
+```
+
+The listing of the same result (`sas_listing()`, without titles and page
+numbers, which belong to a session):
+
+```{r}
+cat(sas_listing(m), sep = "\n")
+```
+
+The parts of the result: `as_tibble()` (or `tidy()` with broom) gives the
+main ODS table, with the BY variables in front when there are BY groups;
+`glance()` gives one row of facts about the step; `sas_tables()` all ODS
+tables; `sas_out()` an OUTPUT data set, with the label, format and length of
+each variable as column attributes; `sas_log()` the WARNINGs and NOTEs of the
+computation; `m$call` the call.
+
+```{r}
+tibble::as_tibble(m)
+generics::glance(m)
+m$call
+```
+
+`as_tibble()` is the printed Summary table: one row per combination of
+CLASS levels in that table. The other combinations of the CLASS variables,
+one row per `_TYPE_` (the overall row with `_TYPE_` 0 included), are in the
+data set of OUTPUT OUT=, which `sas_out()` returns:
+
+```{r}
+mo <- trial |> sas_proc_means(stats = c(n, mean), class = arm, var = aval,
+                              output = sas_stats_output(out = "stats", mean = m_aval))
+tibble::as_tibble(mo)
+sas_out(mo, "stats")
+```
+
+The variables of the data frame take their label, format and length from
+the column attributes (as `haven::read_sas()` or `sas_out()` sets them); a
+column without them gets the defaults (character length the longest value,
+numbers 8, no format). The settings the procedure reads are an argument,
+`.settings = sas_settings(linesize = 100)`, or `.settings = sas_settings(s)`
+for those of a session. With PROC SUMMARY and NOPRINT the result has no
+printed output and prints as one line:
+
+```{r}
+st <- trial |> sas_proc_summary(options = sas_means_options(nway = TRUE), class = arm, var = aval,
+                                output = sas_stats_output(out = "stats", mean = m_aval, std = sd_aval))
+st
+sas_out(st, "stats")
+```
+
+`sas_proc_freq()` and `sas_proc_tabulate()` are the procedure forms of
+PROC FREQ and PROC TABULATE (their own articles). `sas_transpose_df()` runs
+PROC TRANSPOSE on a data frame (it gets its procedure form later).
+`as.data.frame()` drops the table attributes:
 
 ```{r}
 df <- data.frame(arm = c("A", "A", "B", "B"), aval = c(10.2, 11.8, 10.9, 10.4))
-m <- sas_means_df(df, stats = c(n, mean), class = arm, var = aval)
-as.data.frame(m)
-as.data.frame(sas_tabulate_df(df, class = arm, var = aval, table = sas_tabulate_table("arm all, aval*(n mean)")))
-as.data.frame(sas_freq_df(df, tables = sas_freq_tables("arm")))
+as.data.frame(sas_tables(sas_proc_tabulate(df, class = arm, var = aval,
+                                           table = sas_tabulate_table("arm all, aval*(n mean)")))[[1]])
 ```
 
 ## The RTF document

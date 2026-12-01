@@ -4,33 +4,17 @@
 \alias{sas_proc_verbs}
 \alias{sas_proc_sort}
 \alias{sas_proc_print}
-\alias{sas_proc_means}
-\alias{sas_proc_summary}
-\alias{sas_proc_compare}
-\alias{sas_proc_freq}
-\alias{sas_proc_univariate}
 \alias{sas_proc_transpose}
 \alias{sas_proc_format}
 \alias{sas_proc_datasets}
 \alias{sas_proc_append}
 \alias{sas_proc_delete}
 \alias{sas_proc_contents}
-\alias{sas_proc_tabulate}
-\title{PROC SORT, PRINT, MEANS, SUMMARY, TRANSPOSE and TABULATE as R calls}
+\title{PROC SORT, PRINT, TRANSPOSE, TABULATE and other procedures as R calls}
 \usage{
 sas_proc_sort(session, data = NULL, out = NULL, ..., .sas_src = NULL)
 
 sas_proc_print(session, data = NULL, ..., .sas_src = NULL)
-
-sas_proc_means(session, data = NULL, ..., .sas_src = NULL)
-
-sas_proc_summary(session, data = NULL, ..., .sas_src = NULL)
-
-sas_proc_compare(session, base = NULL, compare = NULL, ..., .sas_src = NULL)
-
-sas_proc_freq(session, data = NULL, ..., .sas_src = NULL)
-
-sas_proc_univariate(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_transpose(session, data = NULL, ..., .sas_src = NULL)
 
@@ -43,8 +27,6 @@ sas_proc_append(session, base = NULL, data = NULL, ..., .sas_src = NULL)
 sas_proc_delete(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_contents(session, data = NULL, ..., .sas_src = NULL)
-
-sas_proc_tabulate(session, data = NULL, ..., .sas_src = NULL)
 }
 \arguments{
 \item{session}{A session from \code{\link[=sas_session]{sas_session()}}.}
@@ -57,17 +39,12 @@ statements. PROC SORT: \code{nodupkey}, \code{noduprecs}, \code{equals}, \code{f
 \code{tagsort}, \code{threads}, \code{nothreads}, \code{overwrite}; statements \code{by}
 (required) and \code{where}. PROC PRINT: \code{noobs}, \code{uniform}, \code{n}, \code{label},
 \code{obs}, \code{split}; statements \code{var}, \code{id}, \code{by}, \code{sum}, \code{sumby}, \code{where},
-\code{format}. PROC MEANS and SUMMARY: the options of the PROC statement as
-arguments (\code{nway = TRUE}, \code{maxdec = 2}, \code{vardef = "wdf"}), the statistic
-keywords as \code{stats = c(n, mean, std)}; statements \code{var}, \code{class}, \code{by},
-\code{id}, \code{where}, \code{freq}, \code{weight}, \code{types}, \code{ways}, \code{output} (built with
-\code{\link[=sas_stats_output]{sas_stats_output()}}), \code{format}, \code{label}, \code{attrib}. PROC TRANSPOSE:
-\code{out}, \code{prefix}, \code{suffix}, \code{delimiter}, \code{name}, \code{label}, \code{let},
+\code{format}. PROC MEANS, SUMMARY, UNIVARIATE, FREQ, TABULATE and COMPARE:
+see \code{\link[=sas_proc_step]{sas_proc_step()}}, \code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_univariate]{sas_proc_univariate()}},
+\code{\link[=sas_proc_freq]{sas_proc_freq()}}, \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}} and \code{\link[=sas_proc_compare]{sas_proc_compare()}}. PROC
+TRANSPOSE: \code{out}, \code{prefix}, \code{suffix}, \code{delimiter}, \code{name}, \code{label}, \code{let},
 \code{noprint}; statements \code{var}, \code{id}, \code{idlabel}, \code{copy}, \code{by}, \code{where},
-\code{format}, \code{label}, \code{attrib}. PROC TABULATE: \code{out}, \code{classdata},
-\code{format}, \code{order}, \code{missing}, \code{exclusive}; statements \code{class}, \code{var},
-\code{table} (built with \code{\link[=sas_tabulate_table]{sas_tabulate_table()}}), \code{keylabel}, \code{where}, \code{by},
-\code{format}, \code{label}. PROC CONTENTS: \code{out}, \code{order}, \code{noprint}, \code{varnum},
+\code{format}, \code{label}, \code{attrib}. PROC CONTENTS: \code{out}, \code{order}, \code{noprint}, \code{varnum},
 \code{short}, \code{position}, \code{details}, \code{nodetails}, \code{nods}; no statements.
 PROC APPEND: \code{base}, \code{data}, \code{force}, \code{nowarn}. PROC DELETE: \code{data},
 one data set or several (\code{data = c("a", "b")}). PROC DATASETS:
@@ -87,14 +64,12 @@ and line numbers of the log. Without it the log echoes a SAS form of the
 call from line 1.}
 
 \item{base}{The BASE= data set of PROC APPEND (a name).}
-
-\item{compare}{The COMPARE= data set of PROC COMPARE (a name).}
 }
 \value{
 The session, invisibly.
 }
 \description{
-Run a PROC SORT, PRINT, MEANS, SUMMARY, TRANSPOSE or TABULATE step in a session from R arguments; the log,
+Run a PROC SORT, PRINT, TRANSPOSE, TABULATE or other PROC step in a session from R arguments; the log,
 the listing and WORK of the session change as with \code{\link[=sas_run]{sas_run()}}. These are
 the calls \code{\link[=sas_script]{sas_script()}} writes for these steps, and the calls
 \code{\link[=sas_run]{sas_run()}} itself runs for them.

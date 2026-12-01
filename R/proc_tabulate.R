@@ -3,7 +3,7 @@
 # The step is parsed into
 #   list(type = "proc", name = "tabulate", line, options, stmts, titles, unsupported)
 # where `unsupported` holds every feature outside the implemented scope (each
-# list(msg, line)); translate_proc_tabulate() reports them together (sas_check()
+# list(msg, line)); tab_step_spec() reports them together (sas_check()
 # lists each one).  A TABLE statement is parsed into an AST:
 #   concat(items = <cross>...)  blank-separated elements (concatenation)
 #   cross(items = <factor>...)  `*`-separated factors (crossing)
@@ -77,7 +77,7 @@ parse_tabulate_options <- function(p, line, pname) {
       } else if (o == "classdata") {
         ref <- parse_ds_ref(p, "input")
         if (length(ref$options)) tab_note(uns, "data set options on PROC TABULATE CLASSDATA=", oline)
-        opts$classdata <- ref$name
+        opts$classdata <- ref
       } else if (o == "out") {
         ref <- parse_ds_ref(p, "output")
         if (length(ref$options)) tab_note(uns, "data set options on PROC TABULATE OUT=", oline)
@@ -667,36 +667,21 @@ tab_abort_error <- function(lines, before, line, at_end = TRUE) {
 
 # Translation -----------------------------------------------------------------------
 
-translate_proc_tabulate <- function(step, meta, last) {
-  b <- tab_step_spec(step, meta, last)
-  spec <- b$spec
-  inp <- b$inp
-  header <- sprintf("# ---- PROC TABULATE (SAS line %d)", as.integer(step$line))
-  # the WARNINGs are written when the step runs, before its NOTEs
-  warns <- b$warnings
-  warn_code <- if (length(warns)) paste0(".log <- c(.log, ", r_lit(stats::setNames(warns, rep("msg", length(warns)))), ")")
-  code <- c(
-    header,
-    warn_code,
-    paste0(".df <- ", proc_source_code(inp)),
-    if (is.null(spec$classdata)) {
-      paste0(".r <- sas_rt_proc(\"tabulate\", .df, ", r_lit(spec), ", .settings)")
-    } else c(
-      paste0(".cd <- sas_rt_ds(work, ", r_str(spec$classdata), ") |> sas_rt_note_read(", r_str(spec$classdata), ")"),
-      paste0(".r <- sas_rt_proc(\"tabulate\", .df, c(", r_lit(spec), ", list(classdata_rows = .cd)), .settings)")
-    ),
-    ".lst <- sas_rt_lst_c(.lst, sas_rt_tab_titles(.titles, .r))",
-    ".ods <- c(.ods, .r$tables)",
-    # the ODS OUTPUT data sets (ods_output.R)
-    ".meta <- c(.meta, sas_rt_store(work, .r$out))"
-  )
-  list(code = paste(code, collapse = "\n"), level = "PROC", reasons = "PROC TABULATE", line = step$line,
-       outputs = character(), meta = list())
-}
+# (the step itself: translate_proc_form(), proc_form.R)
 
-# The computation spec of a PROC TABULATE step after the checks (shared by
-# the translator and sas_tabulate_df()): list(spec, inp, warnings) with the
-# WARNING lines the step writes when it runs.
+# The output data sets of a PROC TABULATE computation `spec` as the
+# translation knows them (registry `form$outputs`): none.  The OUT= data set
+# and the ODS OUTPUT data sets are known when the step has run; the procedure
+# writes the NOTE of OUT= itself (tab_compute_out()).
+tab_form_outputs <- function(spec) list(names = character(), meta = list(), warnings = character())
+
+# The computation spec of a PROC TABULATE step after the checks (registry
+# `form$step_spec`, shared by the translator and the procedure form
+# sas_proc_tabulate()): list(spec, inp, reads, warnings) with the WARNING
+# lines the step writes when it runs.  `inp` reads DATA= (with its data set
+# options and the WHERE statement), `reads$classdata` reads CLASSDATA= on its
+# own, after DATA= (its read NOTE; no WHERE, so CLASSDATA= may name the DATA=
+# data set); the computation gets its rows as `spec$inputs$classdata`.
 tab_step_spec <- function(step, meta, last) {
   found <- step$unsupported
   decl <- tab_declared(step)
@@ -807,5 +792,113 @@ tab_step_spec <- function(step, meta, last) {
   if (length(dup_warn) && length(self_warn)) unexact("a repeated CLASS WARNING and a self-crossing WARNING in one step")
   if (any(nchar(c(warn, dup_warn, self_warn)) > rt_linesize())) unexact("a WARNING longer than the line size")
   spec <- tab_spec(step, decl, irs, inp)
-  list(spec = spec, inp = inp, warnings = c(warn, dup_warn, self_warn))
+  reads <- list()
+  if (!is.null(step$options$classdata)) {
+    cstep <- step
+    cstep$options$data <- step$options$classdata
+    cstep$stmts <- list()
+    reads$classdata <- proc_input(cstep, meta, NULL)
+  }
+  list(spec = spec, inp = inp, reads = reads, warnings = c(warn, dup_warn, self_warn))
+}
+
+# The procedure form (spec 12) ------------------------------------------------
+
+# The options of the PROC TABULATE statement (proc_option_types, proc_form.R):
+# the formal arguments of sas_tabulate_options().  FORMAT= is a format, given
+# as its text.
+proc_option_types$tabulate <- c(missing = "flag", exclusive = "flag", order = "string", format = "format")
+
+#' Options of the PROC TABULATE statement
+#'
+#' Builds the `options` argument of [sas_proc_tabulate()]: one argument per
+#' option of the PROC TABULATE statement that sasonr implements, with the
+#' default of the statement. An option that is not an argument here is not
+#' implemented. A plain list (`options = list(order = "freq")`) is accepted
+#' too and checked by the same rules. The data set options DATA=, CLASSDATA=
+#' and OUT= are arguments of the procedure (`data`, `classdata`, `out`), not
+#' options. The FORMAT= option and the FORMAT statement do not clash: the
+#' option is `options = sas_tabulate_options(format = "8.2")`, the statement
+#' the `format` argument of the procedure (`format = c(x = "5.1")`).
+#'
+#' @param missing Missing values of the CLASS variables are levels.
+#' @param exclusive With `classdata`: only the levels of the CLASSDATA= data
+#'   set.
+#' @param order The order of the class levels: `"internal"` (the default),
+#'   `"formatted"`, `"freq"` or `"data"` (`"unformatted"` is `"internal"`).
+#' @param format The format of the table cells, as its text (`"8.2"`,
+#'   `"comma10.1"`).
+#' @return A `sasonr_proc_options` object: the options given, in the order
+#'   given (switches that are `FALSE` and values that are `NULL` left out).
+#' @examples
+#' sas_tabulate_options(order = "freq", format = "8.1")
+#' trial <- data.frame(arm = c("A", "B", "A"), age = c(34, 52, 41))
+#' trial |> sas_proc_tabulate(options = sas_tabulate_options(format = "6.1"), class = arm, var = age,
+#'                            table = sas_tabulate_table("arm all, age*mean"))
+#' @export
+sas_tabulate_options <- function(missing = FALSE, exclusive = FALSE, order = NULL, format = NULL) {
+  nms <- proc_options_names(sys.call(), names(formals(sys.function())))
+  proc_options_new("tabulate", mget(nms, envir = environment()))
+}
+
+#' PROC TABULATE
+#'
+#' The procedure form of PROC TABULATE: one step on a data frame, without a
+#' session. The result is a value (a `sasonr_proc_result`) that holds the
+#' tables (one ODS table per page of each TABLE statement, one set per BY
+#' group), the OUT= and ODS OUTPUT data sets, the listing and the messages of
+#' the step; nothing is printed until the result is printed.
+#'
+#' In a session the same call runs as a step inside [sas_proc_step()]: there
+#' `data` names a data set of the session (`data = "trial"`, or with data set
+#' options `data = sas_dataset("trial", where = sas_expr("age > 30"))`),
+#' `classdata` names a data set of the session too, and the step writes the
+#' log, the listing and the output data sets of the session. Inside
+#' `sas_proc_step()` the call is not run as written: the step gives it the
+#' data sets of the session and the settings of the session.
+#'
+#' The options of the PROC statement are one argument, `options`
+#' ([sas_tabulate_options()] or a plain list); `data`, `classdata` and `out`
+#' are arguments of their own. Each statement is an argument named after it,
+#' in the order of the step (a statement given twice is two arguments): CLASS
+#' and VAR as variable names (`class = c(arm, sex)`, `var = age`) or the
+#' statement's text (`class = "arm / order=freq"`), `table` built by
+#' [sas_tabulate_table()] (`table = sas_tabulate_table("sex all, arm*n")`),
+#' KEYLABEL as its text (`keylabel = "all = 'Total'"`), `by` as variable
+#' names, `where` built by [sas_expr()], FORMAT and LABEL as named vectors
+#' (`format = c(age = "5.1")`, `label = c(age = "Age (y)")`). A value held in
+#' a variable is injected with `!!`.
+#'
+#' The variables of the data frames take their label, format, informat and
+#' length from the column attributes, as for [sas_proc_means()].
+#'
+#' @param data A data frame (the input data set).
+#' @param ... The statements, as arguments named after them.
+#' @param classdata A data frame (the CLASSDATA= data set: the levels of the
+#'   CLASS variable), or `NULL`.
+#' @param out The name of the OUT= data set (a string), or `NULL`.
+#' @param options The options of the PROC statement:
+#'   [sas_tabulate_options()], or a list of them.
+#' @param .settings The settings the procedure reads (LINESIZE, the user
+#'   formats, the TITLE lines that head the listing, the ODS OUTPUT
+#'   requests, ...): [sas_settings()].
+#' @return A `sasonr_proc_result`, with the parts and the printing of the
+#'   result of [sas_proc_means()]: `as_tibble()` and `tidy()` give the first
+#'   table (one per BY group, the BY variables in front), [sas_tables()] all
+#'   tables, [sas_out()] the OUT= data set, [sas_listing()] the listing and
+#'   [sas_log()] the messages; `res$call` the call.
+#' @examples
+#' trial <- data.frame(arm = c("A", "A", "A", "B", "B", "B"), sex = c("F", "M", "F", "M", "F", "M"),
+#'                     age = c(34, 41, 29, 52, 47, 38))
+#' res <- trial |> sas_proc_tabulate(class = c(arm, sex), var = age,
+#'                                   table = sas_tabulate_table("sex all, arm*age*(n mean)"))
+#' res
+#' # the cells as an OUT= data set
+#' res <- trial |> sas_proc_tabulate(class = arm, table = sas_tabulate_table("arm, n"), out = "counts")
+#' sas_out(res, "counts")
+#' @export
+sas_proc_tabulate <- function(data, ..., classdata = NULL, out = NULL, options = NULL, .settings = sas_settings()) {
+  proc_form_call("tabulate", list(data = data, classdata = classdata, out = out),
+                 list(data = substitute(data), classdata = substitute(classdata)), rlang::enexprs(...), options,
+                 NULL, .settings, match.call())
 }

@@ -13,8 +13,8 @@ sas_freq_exact(...)
 The statement as text (class \code{sas_stmt_text}).
 }
 \description{
-Builds the \code{exact} argument of \code{\link[=sas_proc_freq]{sas_proc_freq()}} and \code{\link[=sas_freq_df]{sas_freq_df()}}: the
-exact tests to request, given as names.
+Builds the \code{exact} argument of \code{\link[=sas_proc_freq]{sas_proc_freq()}}: the exact tests to
+request, given as names.
 }
 \examples{
 sas_freq_exact(fisher)

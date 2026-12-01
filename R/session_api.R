@@ -60,7 +60,9 @@ check_session <- function(session) {
 #' is the only one carrying the attributes of a column that is gone is taken
 #' as a rename (with a message); two or more such columns are an error.
 #'
-#' @param session A session from [sas_session()].
+#' @param session A session from [sas_session()]; for `sas_listing()` also
+#'   the result of a procedure ([sas_proc_means()]: its listing, headed by
+#'   the TITLE lines of its settings, without page numbers).
 #' @param trim `TRUE` (trailing blanks of character values removed) or
 #'   `FALSE` (the values as stored, padded to the variable length).
 #' @param work Named list of data frames to add to (or replace in) `WORK`.
@@ -128,6 +130,8 @@ sas_macro_vars <- function(session, scope = c("global", "automatic")) {
 #' @rdname sas_session_accessors
 #' @export
 sas_listing <- function(session) {
+  # the listing of a procedure result: its table blocks, not paginated
+  if (inherits(session, "sasonr_proc_result")) return(as.character(session$listing))
   check_session(session)
   session$listing
 }

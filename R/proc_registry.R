@@ -8,28 +8,65 @@
 #   listing(tables, settings)  the listing of the tables (default:
 #                     render_listing_tables() with the templates)
 #   templates         listing template of each table (render_listing())
+#   titles            optional: function(titles, r) that places the TITLE
+#                     lines in the listing `r$listing` (proc_listing_titles();
+#                     default: once above it)
+#   form              the procedure form (spec 12), for a procedure that has
+#                     one: list(step_spec = function(step, meta, last),
+#                     outputs = function(spec)).  `step_spec` builds the
+#                     computation from the step IR, shared by the translator
+#                     and the procedure form, returning list(spec, inp,
+#                     warnings) (`inp`: the reading of the main input,
+#                     proc_input(), whose argument is the first `ds_in` role;
+#                     optionally `reads`, the readings of further inputs by
+#                     role, given to the computation as `spec$inputs`);
+#                     `outputs` gives the output data sets the translation
+#                     knows: list(names, meta, warnings); optional
+#                     `run_warnings = TRUE`: the WARNINGs of `step_spec` are
+#                     written when the step runs (else at compile time).
+#                     The translation is
+#                     translate_proc_form() (it reads the input and computes:
+#                     `.r <- sas_rt_proc(...)`, `merge = TRUE`); the listing
+#                     of the result starts with the TITLE lines of the
+#                     settings (proc_listing_titles()), and the step layer
+#                     merges the result into the session (step_finish(),
+#                     step_layer.R).  Its API entry (proc_api_spec) gives
+#                     `options_fn`, `options_of` and the data set arguments
+#                     `ds` / `ds_in`.
 # Aliases map to their entry (SUMMARY runs the MEANS entry).  Procedures not
 # in the registry keep their own run-time helper.
 
 proc_registry <- list(
   # PROC COMPARE: the listing is rendered from the computed comparison
   compare = list(compute = function(df, spec, settings) compare_compute(df, spec, settings),
+                 form = list(step_spec = function(step, meta, last) compare_step_spec(step, meta, last),
+                             outputs = function(spec) compare_form_outputs(spec)),
                  templates = c(CompareDatasets = "compare.datasets"),
                  listing = function(tables, settings) compare_render(tables[[1L]], settings$linesize)),
   means = list(compute = function(d, spec, settings) means_compute(d, spec), templates = c(Summary = "base.summary"),
-               ods_output = function(tables, spec, line) means_ods_output(tables, spec, line)),
+               ods_output = function(tables, spec, line) means_ods_output(tables, spec, line),
+               form = list(step_spec = function(step, meta, last) means_step_spec(step, meta, last),
+                           outputs = function(spec) means_form_outputs(spec))),
   # no procedure title line; the tables of a step are written page by page
   tabulate = list(compute = function(d, spec, settings) tab_compute_out(d, spec, settings), templates = c(Table = "base.tabulate"),
-                  proctitle = FALSE,
+                  proctitle = FALSE, titles = function(titles, r) tab_listing_titles(titles, r),
                   listing = function(tables, settings) tab_listing_tables(tables, settings$linesize),
-                  ods_output = function(tables, spec, line) tab_output_data(tables, spec, line)),
+                  ods_output = function(tables, spec, line) tab_output_data(tables, spec, line),
+                  form = list(step_spec = function(step, meta, last) tab_step_spec(step, meta, last),
+                              outputs = function(spec) tab_form_outputs(spec),
+                              run_warnings = TRUE)),
   # the procedure title is part of the listing of the tables (freq_listing_tables())
   freq = list(compute = function(d, spec, settings) freq_compute(d, spec), templates = c(Freq = "base.freq.lines"),
-              listing = function(tables, settings) freq_listing_tables(tables, settings$center)),
+              listing = function(tables, settings) freq_listing_tables(tables, settings$center),
+              form = list(step_spec = function(step, meta, last) freq_step_spec(step, meta, last),
+                          outputs = function(spec) freq_form_outputs(spec))),
   # NOPRINT with OUTPUT OUT= only (block U1): no listing
   # printed output: the lines of proc_univariate_print.R (with their centring units)
   univariate = list(compute = function(d, spec, settings) univ_compute(d, spec, settings$linesize), templates = character(),
-                    proctitle = FALSE, listing = function(tables, settings) do.call(lst_c, lapply(tables, function(t) attr(t, "lines", exact = TRUE)))),
+                    proctitle = FALSE, titles = function(titles, r) univ_listing_titles(titles, r$tables),
+                    listing = function(tables, settings) do.call(lst_c, lapply(tables, function(t) attr(t, "lines", exact = TRUE))),
+                    form = list(step_spec = function(step, meta, last) univ_step_spec(step, meta, last),
+                                outputs = function(spec) univ_form_outputs(spec))),
   # one table per page (BY group); no procedure title
   print = list(compute = function(d, spec, settings) print_compute(d, spec), templates = c(Print = "base.print"),
                proctitle = FALSE, listing = function(tables, settings) print_listing_tables(tables, settings$linesize))
@@ -44,25 +81,49 @@ proc_registry_entry <- function(name) {
   e
 }
 
+# Whether procedure `name` (as written) has its procedure form (spec 12).
+proc_has_form <- function(name) {
+  if (!rlang::is_string(name)) return(FALSE)
+  name <- tolower(name)
+  key <- if (name %in% names(proc_registry_alias)) proc_registry_alias[[name]] else name
+  !is.null(proc_registry[[key]]$form)
+}
+
+# The procedure form part of the registry entry of `name` (fails when it has none).
+proc_form_entry <- function(name) {
+  f <- proc_registry_entry(name)$form
+  if (is.null(f)) rlang::abort(paste0("PROC ", toupper(name), " has no procedure form"), class = "sasonr_internal_error")
+  f
+}
+
 #' Run a procedure of the PROC registry
 #'
-#' The step form of a registry procedure: runs the procedure on the input
-#' data with the settings of the session (a snapshot, `sas_settings()`),
-#' then merges the step diagnostics of the result into the session (the
-#' messages, the ODS OUTPUT NOTEs, the macro variables). The translated code
-#' merges the rest: the data sets go to WORK through `sas_rt_store()`, the
-#' listing and the tables to the session's destinations.
+#' Runs the procedure on the input data with the settings of the session (a
+#' snapshot, `sas_settings()`). For a procedure with its procedure form the
+#' step layer then merges the whole result into the session
+#' (`proc_merge_session()`); for the others this merges the step diagnostics
+#' (the messages, the ODS OUTPUT NOTEs, the macro variables) and the
+#' translated code the rest: the data sets go to WORK through
+#' `sas_rt_store()`, the listing and the tables to the session's
+#' destinations.
 #' @param name The procedure name as written (`"means"`, `"summary"`).
 #' @param df Input data (after WHERE).
 #' @param spec Specification built by the translator.
 #' @param settings The settings of the step (`.settings` in the translated
 #'   code: the snapshot of the session when the step starts).
+#' @param inputs The further input data sets of the step, read by its code
+#'   (`.in`: PROC COMPARE COMPARE=, PROC TABULATE CLASSDATA=), by role; `NULL` when it has none.
 #' @return The result of the procedure (a `sasonr_proc_result`).
 #' @export
 #' @keywords internal
-sas_rt_proc <- function(name, df, spec, settings) {
+sas_rt_proc <- function(name, df, spec, settings, inputs = NULL) {
+  if (proc_has_form(name)) {
+    # a step of sas_proc_step(): the procedure form computes it (proc_form.R)
+    pf <- rt_diag()$proc_form
+    return(if (!is.null(pf)) proc_form_of_step(pf, name, df, spec, settings, inputs) else proc_compute(name, df, spec, settings, inputs))
+  }
   res <- proc_compute(name, df, spec, settings)
-  proc_merge_session(res)
+  proc_merge_diag(sas_rt_active(), res)
   res
 }
 
@@ -71,11 +132,11 @@ sas_rt_proc <- function(name, df, spec, settings) {
 # listing width, CENTER and the ODS OUTPUT requests come from `settings`, the
 # user formats from `settings$formats` (installed for the format engine by
 # with_fmt_catalog()).
-proc_compute <- function(name, df, spec, settings) {
+proc_compute <- function(name, df, spec, settings, inputs = NULL) {
   if (!inherits(settings, "sasonr_settings")) {
     rlang::abort("`settings` must be a sasonr_settings object.", class = "sasonr_internal_error")
   }
-  with_fmt_catalog(settings$formats, proc_compute_in(name, df, spec, settings))
+  with_fmt_catalog(settings$formats, proc_compute_in(name, df, spec, settings, inputs))
 }
 
 # The computation of a registry entry alone (no ODS OUTPUT, no listing), for
@@ -84,9 +145,10 @@ proc_compute_core <- function(name, df, spec, settings) {
   with_fmt_catalog(settings$formats, proc_registry_entry(name)$compute(df, spec, settings))
 }
 
-proc_compute_in <- function(name, df, spec, settings) {
+proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
   e <- proc_registry_entry(name)
-  res <- e$compute(df, spec, settings)
+  # the further inputs of the step (PROC COMPARE COMPARE=) reach the computation in its spec
+  res <- e$compute(df, if (length(inputs)) c(spec, list(inputs = inputs)) else spec, settings)
   diag <- proc_result_diag(reads_reset = isTRUE(res$reads_reset), freq_lines = isTRUE(res$freq_lines))
   reqs <- settings$ods_output
   # PROC PRINT: the engine writes the WARNING of a pending request (run.R)
@@ -107,19 +169,71 @@ proc_compute_in <- function(name, df, spec, settings) {
   } else {
     e$listing(res$tables, settings)
   }
+  pages <- attr(listing, "pages", exact = TRUE)
+  groups <- attr(listing, "groups", exact = TRUE)
+  # a procedure form: the TITLE lines of the settings head its listing (the
+  # step passes the session's, spec 12 section 14 question 2)
+  if (!is.null(e$form)) {
+    listing <- proc_listing_titles(name, settings$titles, listing, res$tables, pages, groups)
+  }
+  # PROC FREQ output that is not an ODS table yet (freq_table_lines()) is a
+  # part of the listing only: the tables of the result leave it out (the
+  # result records it, `diag$freq_lines`)
+  tables <- Filter(function(tb) !identical(attr(tb, "template", exact = TRUE), "base.freq.lines"), res$tables)
   validate_sasonr_proc_result(new_sasonr_proc_result(
-    tables = res$tables, out = res$data, listing = listing, messages = res$events %||% character(),
-    macro = res$macro %||% list(), pages = attr(listing, "pages", exact = TRUE),
-    groups = attr(listing, "groups", exact = TRUE), diag = diag
+    tables = tables, out = res$data, listing = listing, messages = res$events %||% character(),
+    macro = res$macro %||% list(), pages = pages, groups = groups, diag = diag
   ))
 }
 
-# The session merge of a procedure result that the translated code does not
-# do itself: the step diagnostics (the messages and the ODS OUTPUT NOTEs and
-# WARNING go to the log at the end of the step, log.R) and the automatic macro
-# variables.
-proc_merge_session <- function(res) {
-  rt <- rt_diag()
+# The listing of procedure `name` headed by the TITLE lines `titles` (those
+# of the settings, spec 12 section 14 question 2): the one helper every
+# procedure form uses (proc_compute_in()).  By default the titles and a
+# blank line go above the listing once (none without a listing); a registry
+# entry with `titles = function(titles, r)` places them itself, `r` holding
+# the listing, the tables and the pages and BY groups of the listing
+# (TABULATE per BY group, UNIVARIATE per analysis variable).
+proc_listing_titles <- function(name, titles, listing, tables = list(), pages = NULL, groups = NULL) {
+  name <- tolower(name)
+  key <- if (name %in% names(proc_registry_alias)) proc_registry_alias[[name]] else name
+  place <- proc_registry[[key]]$titles
+  if (is.null(place)) return(sas_rt_titles_once(titles, listing))
+  place(titles, list(listing = listing, tables = tables, pages = pages, groups = groups))
+}
+
+# The session merge of a procedure result (spec 12 section 2: a step = the
+# procedure on a snapshot of the session + this merge).  `s` the session,
+# `res` the result, `step` the step IR (its name and line).  It changes `s`
+# only, and only from `res`:
+#   - the messages and the step diagnostics, queued for the log at the end of
+#     the step (log_step_close(): the computation's WARNINGs and NOTEs, the
+#     ODS OUTPUT NOTEs and WARNING);
+#   - the automatic macro variables the procedure sets;
+#   - the OUTPUT (and ODS OUTPUT) data sets in WORK, with their metadata.
+# It returns what the step layer writes to the session's destinations:
+# list(listing, tables, meta) (the listing starts with the TITLE lines of
+# the settings the procedure was given).  The step layer (step_finish(),
+# step_layer.R; proc_step_merge() calls this) keeps what every step has,
+# DATA steps included: the end-of-step NOTEs (the read NOTEs the reading of
+# the input recorded), syntax-check mode outputs and SYSERR, the listing and
+# the ODS destinations; the engine (engine_exec_steps()) the source echo.
+proc_merge_session <- function(s, res, step) {
+  if (!inherits(s, "SasSession")) rlang::abort("`s` must be a session.", class = "sasonr_internal_error")
+  if (!inherits(res, "sasonr_proc_result")) {
+    rlang::abort(paste0("PROC ", toupper(step$name), " gave no procedure result to merge"), class = "sasonr_internal_error")
+  }
+  proc_merge_diag(s, res)
+  meta <- sas_rt_store(s$work, res$out)
+  if (length(meta)) s$meta[names(meta)] <- meta
+  list(listing = res$listing, tables = res$tables, meta = meta)
+}
+
+# The part of the merge that the translated code of a procedure without a
+# procedure form does not do itself: the step diagnostics and the automatic
+# macro variables (no session: nothing to merge into).
+proc_merge_diag <- function(s, res) {
+  if (is.null(s)) return(invisible(res))
+  rt <- s$rt
   if (length(res$messages) > 0) rt$proc_notes <- c(rt$proc_notes, res$messages)
   d <- res$diag
   if (isTRUE(d$reads_reset)) rt$reads <- list()
@@ -127,12 +241,11 @@ proc_merge_session <- function(res) {
   if (length(d$ods_notes)) rt$ods_notes <- c(rt$ods_notes, d$ods_notes)
   if (length(d$ods_missing)) rt$ods_missing <- c(rt$ods_missing, d$ods_missing)
   if (length(res$macro)) {
-    ses <- sas_rt_active()
     for (nm in names(res$macro)) {
       m <- res$macro[[nm]]
-      assign(nm, m$value, envir = ses$macro$globals)
+      assign(nm, m$value, envir = s$macro$globals)
       # an unknown value fails loud when it is read, not silently wrong
-      if (!is.null(m$unknown)) mac_auto_unknown(ses$macro, nm, m$unknown) else ses$macro$auto_unknown[[nm]] <- NULL
+      if (!is.null(m$unknown)) mac_auto_unknown(s$macro, nm, m$unknown) else s$macro$auto_unknown[[nm]] <- NULL
     }
   }
   invisible(res)
