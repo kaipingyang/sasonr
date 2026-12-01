@@ -111,6 +111,7 @@ reference:
   - sas_tabulate_df
   - sas_contents_df
   - sas_sort_df
+  - sas_compare_df
 - title: Front end (lexer, parser, analysis)
   contents:
   - sas_lex
