@@ -1002,6 +1002,7 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 #'   (`format = c(aval = "8.2")`). A statement value held in a variable is
 #'   injected with `!!`. Any other argument fails.
 #' @param base The BASE= data set of PROC APPEND (a name).
+#' @param compare The COMPARE= data set of PROC COMPARE (a name).
 #' @param .sas_src The SAS source of the step, [sas_src()]: the source echo
 #'   and line numbers of the log. Without it the log echoes a SAS form of the
 #'   call from line 1.

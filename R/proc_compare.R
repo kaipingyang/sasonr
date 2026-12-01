@@ -184,8 +184,10 @@ cmp_equal <- function(a, b, char, method, criterion) {
 #' @param var The variables to compare (`VAR` statement), by default the ones
 #'   in common.
 #' @param with The variables of `comp_df` to pair with `var` (`WITH` statement).
-#' @param method, criterion `METHOD=` and `CRITERION=`.  With a criterion and no
+#' @param method,criterion `METHOD=` and `CRITERION=`.  With a criterion and no
 #'   method the comparison is relative.
+#' @param explicit_method Whether `METHOD=` was given (a criterion without it
+#'   compares relative values).
 #' @return A list with the matched pairs, the per-variable and per-observation
 #'   counts, the differences, the attribute differences and `sysinfo`.
 #' @export
@@ -502,9 +504,9 @@ compare_compute <- function(df, spec, settings) {
       if (length(r$dup_b) || length(r$dup_c)) abort_unsupported("PROC COMPARE BY with duplicate ID values", spec$line)
       r$obs_b <- which(kb == g)[r$idx$b]; r$obs_c <- which(kc == g)[r$idx$c]
       r$only_b <- which(kb == g)[r$only_b]; r$only_c <- which(kc == g)[r$only_c]
-      r$id_values <- if (length(spec$ids)) setNames(lapply(spec$ids, function(v) b[[v]][r$idx$b]), spec$ids) else list()
-      r$id_base <- if (length(spec$ids)) setNames(lapply(spec$ids, function(v) b[[v]]), spec$ids) else list()
-      r$id_comp <- if (length(spec$ids)) setNames(lapply(spec$ids, function(v) cv[[v]]), spec$ids) else list()
+      r$id_values <- if (length(spec$ids)) stats::setNames(lapply(spec$ids, function(v) b[[v]][r$idx$b]), spec$ids) else list()
+      r$id_base <- if (length(spec$ids)) stats::setNames(lapply(spec$ids, function(v) b[[v]]), spec$ids) else list()
+      r$id_comp <- if (length(spec$ids)) stats::setNames(lapply(spec$ids, function(v) cv[[v]]), spec$ids) else list()
       r$vinfo <- lapply(r$pairs$base, function(v) spec$info[[v]] %||% list(char = is.character(b[[v]]), len = NA_integer_))
       r$by_label <- paste(paste(byv, vapply(byv, function(v) cmp_char(b[[v]][1]), ""), sep = "="), collapse = " ")
       r$frame <- list(base = b, comp = cv)
@@ -541,9 +543,9 @@ compare_compute <- function(df, spec, settings) {
     inf <- info[[v]]
     if (is.null(inf)) list(char = is.character(df[[v]]), len = NA_integer_) else inf
   })
-  id_values <- if (length(spec$ids)) setNames(lapply(spec$ids, function(v) df[[v]][res$idx$b]), spec$ids) else list()
-  id_base <- if (length(spec$ids)) setNames(lapply(spec$ids, function(v) df[[v]]), spec$ids) else list()
-  id_comp <- if (length(spec$ids)) setNames(lapply(spec$ids, function(v) comp_df[[v]]), spec$ids) else list()
+  id_values <- if (length(spec$ids)) stats::setNames(lapply(spec$ids, function(v) df[[v]][res$idx$b]), spec$ids) else list()
+  id_base <- if (length(spec$ids)) stats::setNames(lapply(spec$ids, function(v) df[[v]]), spec$ids) else list()
+  id_comp <- if (length(spec$ids)) stats::setNames(lapply(spec$ids, function(v) comp_df[[v]]), spec$ids) else list()
   ds_time <- sas_datetime_now()
   report <- c(res, list(base = toupper(bn), compare = toupper(cn), vinfo = vinfo, ds_time = ds_time,
                         meta_base = input$meta_base %||% list(), meta_comp = input$meta_comp %||% list(), id_values = id_values, id_base = id_base, id_comp = id_comp,
@@ -868,7 +870,7 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
     if (!ev$first$match) add(sprintf("First Match %9d %8d%s", ob[1], oc[1], idval(1)))
     if (length(uq)) {
       add(sprintf("First Unequal %7d %8d%s", ob[uq[1]], oc[uq[1]], idval(uq[1])))
-      add(sprintf("Last  Unequal %7d %8d%s", ob[tail(uq, 1L)], oc[tail(uq, 1L)], idval(tail(uq, 1L))))
+      add(sprintf("Last  Unequal %7d %8d%s", ob[utils::tail(uq, 1L)], oc[utils::tail(uq, 1L)], idval(utils::tail(uq, 1L))))
     }
     if (!ev$last$match) add(sprintf("Last  Match %9d %8d%s", ob[nrows], oc[nrows], idval(nrows)))
     add(sprintf("Last  Obs %11s %8s%s", obs_cell(ev$last$b), obs_cell(ev$last$c), ev$last$id))

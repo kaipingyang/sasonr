@@ -87,6 +87,8 @@ and line numbers of the log. Without it the log echoes a SAS form of the
 call from line 1.}
 
 \item{base}{The BASE= data set of PROC APPEND (a name).}
+
+\item{compare}{The COMPARE= data set of PROC COMPARE (a name).}
 }
 \value{
 The session, invisibly.
