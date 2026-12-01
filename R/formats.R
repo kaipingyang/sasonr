@@ -175,7 +175,40 @@ int_zeros_listed <- function(v, w, d, commas, dollar, zero, swap) {
 # without the leading zero, then without thousands separators, then without
 # the dollar sign; then the E form (sci_fit); then asterisks.  A rounding at
 # the edge of the display fuzz only fails loud when the text would fit.
-fit_number <- function(v, w, d, commas = FALSE, dollar = FALSE, zero = FALSE, swap = FALSE, down_rel = 0) {
+fit_number <- function(v, w, d, commas = FALSE, dollar = FALSE, zero = FALSE, swap = FALSE, down_rel = 0,
+                       wd = FALSE) {
+  if (is.finite(v) && v != 0 && abs(v) < sas_tiny) {
+    # w.d: a subnormal value is written as an unsigned zero; the other
+    # formats sharing this ladder are not supported for a negative one
+    if (wd) {
+      v <- 0
+    } else if (v < 0) {
+      abort_unsupported(paste0("format ", w, ".", d, " of a negative subnormal value is not supported"))
+    }
+  }
+  if (wd && is.finite(v) && v == trunc(v) && abs(v) >= 1e18) {
+    # w.d of an integer from 1E18 with at most 23 digits: the exact digits of
+    # the double, with min(d, w - length - 1) decimal zeros; the E form when
+    # the sign and the digits do not fit in w
+    sig <- exact_significant_digits(abs(v))
+    ip <- paste0(sig$digits, strrep("0", sig$ex + 1L - nchar(sig$digits)))
+    len <- nchar(ip) + (v < 0)
+    if (nchar(ip) > 23L) {
+      if (len <= w) {
+        abort_unsupported(paste0("format ", w, ".", d, " of an integer of more than 23 digits is not supported"))
+      }
+    } else if (len <= w) {
+      dd <- min(d, w - len - 1L)
+      return(just_right(paste0(if (v < 0) "-", ip, if (dd > 0L) paste0(".", strrep("0", dd))), w))
+    } else {
+      # the double nearest a power of ten is written 1E<p> (1E23 is
+      # 99999999999999991611392); other values take the general E form
+      p <- nchar(ip) - 1L + (substr(ip, 1L, 1L) == "9")
+      s <- if (abs(v) == as.numeric(paste0("1e", p))) paste0(if (v < 0) "-", "1E", p) else sci_fit(v, w)
+      if (!is.na(s) && nchar(s) > w) s <- NA_character_
+      return(if (is.na(s)) stars(w) else just_right(s, w))
+    }
+  }
   # an integer beyond 2^53 / 10^d: the decimals are zeros (fewer zeros when
   # they do not fit)
   # Supported only where display_round_text is (below 1E15; 3 decimals below
@@ -670,7 +703,7 @@ sas_format <- function(x, fmt = NULL) {
     v <- x[i]
     switch(bn$base,
       best = sas_fmt_best(v, w),
-      w = fit_number(v, w, d),
+      w = fit_number(v, w, d, wd = TRUE),
       z = fit_number(v, w, d, zero = TRUE),
       d = fmt_d(v, w, fmt$d),
       comma = fit_number(v, w, d, commas = TRUE),

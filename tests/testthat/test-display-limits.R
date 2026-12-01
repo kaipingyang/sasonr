@@ -86,3 +86,46 @@ test_that("WHERE: a concatenation beyond 32767 characters fails loud", {
   src <- "data a; length s $32767; s = repeat('x', 32766); r = s || '|'; run; data b; set a; where s || '|' = r; run;"
   expect_error(sas_run(src), class = "sasonr_unsupported")
 })
+
+test_that("w.d writes subnormal values as an unsigned zero", {
+  f <- function(x, fmt) trimws(sas_f_putn(x, fmt))
+  for (h in c("8000000000000001", "0000000000000001", "800FFFFFFFFFFFFF")) {
+    x <- hexd(h)
+    expect_identical(f(x, "32."), "0")
+    expect_identical(f(x, "32.2"), "0.00")
+    expect_identical(f(x, "32.15"), "0.000000000000000")
+    expect_identical(f(x, "1."), "0")
+    expect_identical(f(x, "5.3"), "0.000")
+  }
+  # the smallest negative normal keeps its sign
+  x <- hexd("8010000000000000")
+  expect_identical(f(x, "32."), "-0")
+  expect_identical(f(x, "8.2"), "-0.00")
+  expect_identical(f(x, "5.3"), "-.000")
+  expect_identical(f(x, "1."), "0")
+  # the other formats of the w.d ladder: not supported for a negative subnormal
+  expect_error(sas_f_putn(-5e-324, "COMMA8.2"), class = "sasonr_unsupported")
+})
+
+test_that("w.d of integers from 1E20 to 1E23: exact digits, decimals cut to fit, else E form", {
+  f <- function(x, fmt) trimws(sas_f_putn(x, fmt))
+  expect_identical(f(1e22, "32."), "10000000000000000000000")
+  expect_identical(f(1e22, "32.5"), "10000000000000000000000.00000")
+  expect_identical(f(1e22, "32.15"), "10000000000000000000000.00000000")
+  expect_identical(f(-1e22, "32.9"), "-10000000000000000000000.0000000")
+  expect_identical(f(-1e22, "26.2"), "-10000000000000000000000.0")
+  expect_identical(f(1e22, "22."), "1E22")
+  expect_identical(f(1e22, "23."), "10000000000000000000000")
+  expect_identical(f(-1e22, "23."), "-1E22")
+  expect_identical(f(1e21, "21."), "1E21")
+  expect_identical(f(1e21, "22."), "1000000000000000000000")
+  expect_identical(f(-1e21, "22."), "-1E21")
+  expect_identical(f(1e21, "32.15"), "1000000000000000000000.000000000")
+  expect_identical(f(1e20, "21."), "100000000000000000000")
+  expect_identical(f(1e20, "32.10"), "100000000000000000000.0000000000")
+  expect_identical(f(1e23, "32."), "99999999999999991611392")
+  expect_identical(f(1e23, "32.2"), "99999999999999991611392.00")
+  expect_identical(f(1e23, "22."), "1E23")
+  # more than 23 digits that would fit: not supported
+  expect_error(sas_f_putn(1e24, "32."), class = "sasonr_unsupported")
+})

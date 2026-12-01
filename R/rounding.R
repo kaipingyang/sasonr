@@ -10,8 +10,11 @@
 #    ties to even);
 #  * the result is the double nearest to k times the decimal value of the
 #    unit when the unit has at most 15 significant digits (ROUND(x, 0.1) gives
-#    the literal 0.3, not 3 * 0.1), k / n when the unit is 1/n, and the
-#    sign is that of x (x < 0 gives -0 for a zero result);
+#    the literal 0.3, not 3 * 0.1), k / n when the unit is 1/n (1/unit in
+#    double within 14 ulp(n) and 8 eps relative of the integer n), the
+#    double nearest to k * unit when 1/unit is 15 ulp(n) and 60/7 eps
+#    relative or more (up to 1E-9 relative) away from n, and the sign is
+#    that of x (x < 0 gives -0 for a zero result);
 #  * |q| >= 2^52: x is returned unchanged;
 #  * FLOOR / CEIL / INT have an absolute fuzz of 1.5e-12 towards the next
 #    integer; FLOOR returns +0 for a zero result, CEIL(x) = -FLOOR(-x),
@@ -22,8 +25,9 @@
 # fuzz width below a half-integer (also anything up to 2E-6 below it once
 # 1.1E-12 |q| > 1E-6), a fractional unit that is not a power of ten with a
 # non-integer 1e15 <= |x| < 2^53, a fractional unit with a non-integer
-# |x/unit| >= 2^49 (ROUND, ROUNDE, ROUNDZ), and a unit that is neither a short
-# decimal nor 1/n.
+# |x/unit| >= 2^49 (ROUND, ROUNDE, ROUNDZ), a unit whose reciprocal lies
+# between those two distances from an integer, and a unit that is neither a
+# short decimal nor within 1E-9 relative of 1/n.
 
 sas_tiny <- 2.2250738585072014e-308
 
@@ -82,8 +86,22 @@ unit_multiple <- function(k, unit, dec) {
     digits <- if (dec$mant == "1") int_digits(k) else mul_decimal(int_digits(k), dec$mant)
     return(as.numeric(paste0(digits, "e", dec$exp)))
   }
-  n <- round(1 / unit)
-  if (n >= 2 && abs(1 / unit - n) <= 1e-9 * n) return(k / n)
+  r <- 1 / unit
+  n <- round(r)
+  if (n >= 2 && abs(r - n) <= 1e-9 * n) {
+    # 1/n only when 1/unit (in double) is close enough to n: within 14
+    # ulp(n) and 8 eps relative; from 15 ulp(n) and 60/7 eps relative on the
+    # result is the double nearest to k * unit.  The two measures coincide
+    # for n = 7; where they disagree, or in the band between, fail loud.
+    dist <- abs(r - n)
+    ulp_n <- 2^(floor(log2(n)) - 52)
+    rel <- dist / (n * .Machine$double.eps)
+    if (dist <= 14 * ulp_n && rel <= 8) return(k / n)
+    if (dist >= 15 * ulp_n && rel >= 60 / 7) return(k * unit)
+    abort_unsupported(paste0("ROUND with rounding unit ", format(unit, digits = 17), ": 1/unit is ",
+                             format(dist / ulp_n, digits = 3), " ulp from ", format(n),
+                             " (whether the unit counts as 1/", format(n), " is not supported)"))
+  }
   abort_unsupported(paste0("ROUND with rounding unit ", format(unit, digits = 17),
                            " (neither a short decimal nor 1/n): not supported"))
 }
@@ -225,7 +243,9 @@ sas_f_intz <- function(x) {
 #
 # Supported domain (outside it: fail loud, or NA for the E form):
 #  * |x| >= 1, non-integer, below 1E15: every d; 1E15 or more: d <= 3;
-#  * integers: no decimals below 1E18, d <= 3 below 2^53, any d below 1E15;
+#  * integers: no decimals below 1E18, d <= 3 below 2^53, any d below 1E15
+#    (the w.d format itself writes integers from 1E18 with up to 23 digits
+#    exactly, see fit_number());
 #  * |x| < 1: d <= 14, and d <= 16 when |x| < 0.01 (decimal exponent <= -3);
 #    more decimals (0.01 <= |x| < 0.1 with d >= 15, 0.1 <= |x| < 1 with
 #    d >= 16) fail loud.
