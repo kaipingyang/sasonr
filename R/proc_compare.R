@@ -429,12 +429,15 @@ compare_out_len <- function(nm, ch, v) {
   if (length(l) && !is.na(l)) return(l)
   if (ch) max(nchar(v), 1L) else 8L
 }
+# WORK names are lower case; the display case (`_TYPE_`, ...) is in the metadata
 compare_out_store <- function(d, typemem = "COMP", memlabel = "") {
   cols <- lapply(names(d), function(nm) {
     v <- d[[nm]]
     ch <- is.character(v)
-    list(name = nm, char = ch, len = compare_out_len(nm, ch, v), label = compare_out_label(nm, typemem))
+    list(name = tolower(nm), disp = nm, char = ch, len = compare_out_len(nm, ch, v),
+         label = compare_out_label(nm, typemem))
   })
+  names(d) <- tolower(names(d))
   m <- proc_out_meta(cols)
   m$typemem <- typemem
   m$memlabel <- memlabel

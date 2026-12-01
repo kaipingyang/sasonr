@@ -1454,7 +1454,7 @@ work_disp_names <- function(vars, m, member) {
   }
   vapply(vars, function(v) {
     d <- m$disp[[v]]
-    if (is.null(d) || !identical(tolower(d), tolower(v))) {
+    if (is.null(d) || !identical(tolower(d), v)) {
       rlang::abort(paste0("variable ", v, " of WORK.", toupper(member), " has no display name"), class = "sasonr_internal_error")
     }
     d

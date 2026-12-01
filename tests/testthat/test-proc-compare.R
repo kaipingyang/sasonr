@@ -246,8 +246,11 @@ test_that("the OUTSTATS= data set labels its columns", {
   expect_identical(compare_out_label("_TYPE_", "COMP"), "Type of Observation")
   st <- compare_out_store(tibble::tibble(`_VAR_` = "x", `_TYPE_` = "N", `_BASE_` = 1, `_COMP_` = 1,
                                          `_DIF_` = 1, `_PCTDIF_` = 1), "STAT")
-  expect_identical(st$meta$labels[["_PCTDIF_"]], "Statistic for Percent Difference Values")
-  expect_identical(st$meta$len[["_VAR_"]], 1L)
+  expect_identical(st$meta$labels[["_pctdif_"]], "Statistic for Percent Difference Values")
+  expect_identical(st$meta$len[["_var_"]], 1L)
+  # WORK names are lower case, the display case is in the metadata
+  expect_identical(names(st$data), c("_var_", "_type_", "_base_", "_comp_", "_dif_", "_pctdif_"))
+  expect_identical(unlist(st$meta$disp, use.names = FALSE), c("_VAR_", "_TYPE_", "_BASE_", "_COMP_", "_DIF_", "_PCTDIF_"))
 })
 
 test_that("PROC PRINT fails loud on a value too small for the decimals of its column", {
@@ -257,4 +260,10 @@ test_that("PROC PRINT fails loud on a value too small for the decimals of its co
   r <- sas_run(paste("data a; v = 0.000123; output; v = 123456789012; output; run;",
                      "proc print data=a; run;", sep = "\n"))
   expect_true(any(grepl("^ *1 +0\\.00$", r$listing)))
+})
+
+test_that("WORK variable names must be lower case with the display case in the metadata", {
+  expect_identical(work_disp_names(c("_type_", "id"), list(disp = list(`_type_` = "_TYPE_", id = "Id")), "d"),
+                   c("_TYPE_", "Id"))
+  expect_error(work_disp_names("_TYPE_", list(disp = list(`_TYPE_` = "_TYPE_")), "d"), class = "sasonr_internal_error")
 })
