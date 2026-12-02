@@ -38,16 +38,22 @@ local_ide_clean <- function(env = parent.frame()) {
   old <- list(
     warned = ide_env$warned,
     cache = ide_env$cache,
-    pages = ide_env$pages
+    pages = ide_env$pages,
+    programs = ide_env$programs,
+    markers_shown = ide_env$markers_shown
   )
   ide_env$warned <- character()
   ide_env$cache <- list()
   ide_env$pages <- new.env(parent = emptyenv())
+  ide_env$programs <- list()
+  ide_env$markers_shown <- FALSE
   withr::defer(
     {
       ide_env$warned <- old$warned
       ide_env$cache <- old$cache
       ide_env$pages <- old$pages
+      ide_env$programs <- old$programs
+      ide_env$markers_shown <- old$markers_shown
     },
     envir = env
   )

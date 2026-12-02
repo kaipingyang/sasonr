@@ -312,6 +312,31 @@ session_emit <- function(event, ...) {
   answer
 }
 
+# Pass `value` through the handlers of `event` (with `...`): each handler
+# returns the value for the next one ("log_print": the printed log lines of a
+# result, which the IDE layer may give links).  A handler that fails, or
+# returns something that is not a character vector of the same length, is
+# skipped (one warning per handler and R session, session_hook_failed()).
+session_filter <- function(event, value, ...) {
+  handlers <- .hooks[[event]]
+  for (id in names(handlers)) {
+    value <- tryCatch(
+      {
+        out <- handlers[[id]](value, ...)
+        if (!is.character(out) || length(out) != length(value)) {
+          rlang::abort("the handler did not return the lines it was given")
+        }
+        out
+      },
+      error = function(e) {
+        session_hook_failed(event, id, e)
+        value
+      }
+    )
+  }
+  value
+}
+
 # The warning of a failed handler, once per handler and R session.
 session_hook_failed <- function(event, id, e) {
   key <- paste0(event, ":", id)

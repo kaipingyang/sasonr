@@ -34,7 +34,7 @@ document, and the IDE offers what the feature needs:\tabular{llll}{
    Markers \tab \code{sasonr.markers} \tab on \tab the Markers pane (\code{rstudioapi::sourceMarkers()}) \cr
    Connections \tab \code{sasonr.connections} \tab on \tab the Connections pane (\code{getOption("connectionObserver")}) \cr
    Background jobs \tab \code{sasonr.jobs} \tab on \tab background jobs (\code{rstudioapi::jobRunScript()}) \cr
-   Links in the log \tab \code{sasonr.hyperlinks} \tab on \tab links in the console (\code{cli::ansi_has_hyperlink_support()}) \cr
+   Links in the log \tab \code{sasonr.hyperlinks} \tab on where the Markers pane is not used \tab links in the console (\code{cli::ansi_has_hyperlink_support()}) \cr
 }
 
 

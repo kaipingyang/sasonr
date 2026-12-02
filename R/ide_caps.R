@@ -23,7 +23,7 @@
 #' | Markers | `sasonr.markers` | on | the Markers pane (`rstudioapi::sourceMarkers()`) |
 #' | Connections | `sasonr.connections` | on | the Connections pane (`getOption("connectionObserver")`) |
 #' | Background jobs | `sasonr.jobs` | on | background jobs (`rstudioapi::jobRunScript()`) |
-#' | Links in the log | `sasonr.hyperlinks` | on | links in the console (`cli::ansi_has_hyperlink_support()`) |
+#' | Links in the log | `sasonr.hyperlinks` | on where the Markers pane is not used | links in the console (`cli::ansi_has_hyperlink_support()`) |
 #'
 #' Where the IDE does not offer a feature, sasonr leaves it out and prints to
 #' the console as usual. In a session that is not interactive (`Rscript`,
@@ -96,6 +96,10 @@ ide_env <- new.env(parent = emptyenv())
 ide_env$cache <- list()
 ide_env$warned <- character()
 ide_env$pages <- new.env(parent = emptyenv())
+# The temporary program copies (ide_diagnostics.R), by the hash of their
+# lines, and whether the Markers pane shows markers of sasonr.
+ide_env$programs <- list()
+ide_env$markers_shown <- FALSE
 
 # The features: the capability each needs, the capability an explicit TRUE
 # accepts (`forced`, for Positron's legacy Connections pane) and the default
@@ -276,11 +280,13 @@ ide_call <- function(fun, ..., .feature, .caps = ide_caps()) {
   )
 }
 
-ide_warn_once <- function(feature, msg) {
-  if (feature %in% ide_env$warned) {
+# One warning per feature and R session (`key`: the feature; an invalid
+# setting is warned about once, whichever feature reads it).
+ide_warn_once <- function(feature, msg, key = feature) {
+  if (key %in% ide_env$warned) {
     return(invisible())
   }
-  ide_env$warned <- c(ide_env$warned, feature)
+  ide_env$warned <- c(ide_env$warned, key)
   rlang::warn(
     paste0(
       "The IDE call for the ",

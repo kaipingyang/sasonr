@@ -5,6 +5,15 @@ the development version provides.
 
 ## Running SAS programs
 
+* New `sas_markers(x)`: the ERROR and WARNING messages of a result or a
+  session as a table of program file, line, column, type and message. In
+  RStudio they are shown in the Markers pane after each submission; in
+  Positron, VS Code and terminals with links, the ERROR and WARNING lines of
+  a printed result link to the program line. A program given as a string
+  gets a temporary copy that the markers and links open.
+  `options(sasonr.markers = FALSE)` and `options(sasonr.hyperlinks = FALSE)`
+  turn them off.
+
 * New `sas_results(s)`: the results page of a session, one HTML page with
   the procedure output of every submission and a contents panel of steps and
   tables. In an interactive session with a viewer it opens by itself and is

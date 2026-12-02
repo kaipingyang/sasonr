@@ -210,6 +210,7 @@ public sas_listing
 public sas_html
 public sas_log
 public sas_macro_vars
+public sas_markers
 public sas_meta
 public sas_missing
 public sas_parse

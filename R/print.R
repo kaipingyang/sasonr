@@ -156,14 +156,17 @@ print.sasonr_result <- function(x, ...) {
     result_print_heading("Log")
     # the coloured log with the source echo in a terminal with colours
     # (sas_log(format = "ansi")); options(sasonr.log_style = "plain") turns it off
+    # the subscribers of "log_print" (ide_hooks.R) may make the ERROR and
+    # WARNING lines links to the program; the text stays the same
     if (
       !identical(getOption("sasonr.log_style"), "plain") &&
         cli::num_ansi_colors() > 1 &&
         !is.null(x$log_events)
     ) {
-      cat(result_trim_end(sas_log(x, "ansi")), sep = "\n")
+      lines <- as.character(result_trim_end(sas_log(x, "ansi")))
+      cat(session_filter("log_print", lines, x), sep = "\n")
     } else if (length(x$log) > 0) {
-      cat(result_trim_end(x$log), sep = "\n")
+      cat(session_filter("log_print", result_trim_end(x$log), x), sep = "\n")
     } else {
       cat("(empty)\n")
     }

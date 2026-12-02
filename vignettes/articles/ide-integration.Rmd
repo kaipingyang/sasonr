@@ -30,7 +30,7 @@ work in each place where R runs.
 | Results page (`sas_results()`) | Viewer | Viewer | Viewer | file only | no |
 | Log in the console | yes | yes | yes | yes | no |
 | Log tab (planned) | editor tab | editor tab | editor tab | no | no |
-| ERROR and WARNING lines (planned) | Markers pane | links in the log | links in the log | links, where the terminal has them | no |
+| ERROR and WARNING lines (`sas_markers()`) | Markers pane | links in the log | links in the log | links, where the terminal has them | no |
 | Libraries (planned) | Connections pane | only with the older Connections pane | no | no | no |
 | Table viewer (planned) | `View()` with labels | Data Explorer | values only | no | no |
 | Run a SAS file or selection (planned) | addins | command palette | addins | no | no |
@@ -163,6 +163,102 @@ it.
 
 The page never changes a run. If the Viewer fails, sasonr gives one
 warning and the program runs on.
+
+## Errors and warnings
+
+In a SAS client a click on an ERROR in the log opens the program at its
+line. sasonr gives the same jump from the ERROR and WARNING lines of the
+log.
+
+### The call
+
+`sas_markers()` takes a result or a session:
+
+```{r}
+bad <- "
+data vitals;
+  input arm $ pulse;
+  datalines;
+A 72
+B 68
+;
+run;
+
+data high;
+  set vitals;
+  flag = pulse >;
+run;
+"
+
+res3 <- sas_run(
+  bad,
+  on_error = "sas"
+)
+
+m <- sas_markers(res3)
+m[, c("line", "type", "message")]
+```
+
+It returns one row per ERROR or WARNING message:
+
+| Column | What it holds |
+|---|---|
+| `file` | the program file |
+| `line` | the program line of the message |
+| `column` | the column, when the message gives one; else `NA` |
+| `type` | `"ERROR"` or `"WARNING"` |
+| `message` | the text of the message |
+
+A program given to `sas_run()` as a string has no file.
+sasonr writes a copy of it to the temporary directory of the R session
+and points to the copy. Its lines are numbered as in the log.
+
+```{r}
+basename(m$file)
+```
+
+### What appears
+
+| Where R runs | What you get |
+|---|---|
+| RStudio | the Markers pane, one marker per message; a click opens the program at the line |
+| Positron | the ERROR and WARNING lines of a printed result are links; a click opens the program at the line |
+| VS Code | the same links, where the terminal shows links |
+| Terminal | the same links, where the terminal shows links; else the plain log |
+| knitr, `Rscript` | the table only |
+
+In RStudio the markers appear by themselves after each submission that has
+ERRORs or WARNINGs. A later submission without any clears them.
+
+<!-- ![The Markers pane in RStudio](figures/ide/rstudio-markers.png) -->
+
+The links do not change the printed text. Only the first line of each
+message becomes a link. Where the console has no links, the log prints as
+before.
+
+### Turning it off
+
+The markers and the links are on by default. To turn them off:
+
+```{r, eval = FALSE}
+options(
+  sasonr.markers = FALSE,
+  sasonr.hyperlinks = FALSE
+)
+```
+
+| Setting | Effect |
+|---|---|
+| `sasonr.markers` not set | markers after each submission, where the IDE has a Markers pane |
+| `sasonr.markers = TRUE` | the same; where the IDE has no Markers pane, an error stops each submission before it runs |
+| `sasonr.markers = FALSE` | no markers by themselves; `sas_markers()` still shows them |
+| `sasonr.hyperlinks` not set | links where the console shows them and the Markers pane is not used |
+| `sasonr.hyperlinks = TRUE` | links also next to the Markers pane |
+| `sasonr.hyperlinks = FALSE` | no links |
+
+The environment variables `SASONR_MARKERS` and `SASONR_HYPERLINKS` do the
+same. If a call to the Markers pane fails, sasonr gives one warning and the
+program runs on.
 
 ```{r, include = FALSE}
 sas_session_close(s)
