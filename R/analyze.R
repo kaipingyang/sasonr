@@ -1121,9 +1121,11 @@ an_stmt <- function(s, st) {
         }
         reg_var(st, s$target$name, disp = s$target$text %||% s$target$name)
         s$value <- assign_target_type(st, s$target$name, s$value, line)
-        # CATX writes into a buffer as long as the target variable
+        # CATX writes into a buffer as long as the target variable (or a
+        # 200-byte buffer when the target is also an argument, runtime.R)
         if (s$value$node == "call" && s$value$name %in% c("catx", "cat", "cats", "catt")) {
           s$value$buf_len <- st$info[[s$target$name]]$len
+          s$value$buf_self <- s$target$name %in% expr_reads(s$value)
         }
       } else {
         s$target <- an_expr(s$target, st)

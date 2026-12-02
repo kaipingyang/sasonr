@@ -584,6 +584,9 @@ gen_call <- function(e, cx) {
   at <- if (cx$mode == "row" && e$name %in% err_fns && !is.null(e$col)) cg_at(e$line, e$col)
   if (e$name %in% c("catx", "cat", "cats", "catt")) {
     at <- c(at, list(.len = as.integer(e$buf_len %||% 200L)))
+    if (isTRUE(e$buf_self)) {
+      at <- c(at, list(.self = TRUE))
+    }
   }
   if (e$name %in% mv_note_fns && !is.null(e$col) && length(args) > 0) {
     # count missing arguments once, then call with the evaluated arguments

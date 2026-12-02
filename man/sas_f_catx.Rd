@@ -10,7 +10,9 @@
 
 \item{.at}{Internal: source position \code{c(line, column)} used in log NOTEs.}
 
-\item{.len}{Internal: length of the result buffer (CATX).}
+\item{.len}{Internal: length of the result buffer (the length of the target variable).}
+
+\item{.self}{Internal: \code{TRUE} when the target variable is also one of the items.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

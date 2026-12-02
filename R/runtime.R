@@ -776,26 +776,108 @@ cat_num_text <- function(a) {
 }
 cat_item <- function(a, trim) if (is.numeric(a)) cat_num_text(a) else trim(a)
 
-# A result longer than the target variable (`.len`, 200 for a new variable):
-# blank result and _ERROR_ = 1, no NOTE (CATX also writes a NOTE).
-cat_fit <- function(out, .len, fname = NULL, args = NULL, .at = NULL, trim = identity) {
+# The result buffer of CAT, CATS, CATT and CATX is as long as the target
+# variable (`.len`; 200 for a new variable or a value used in an expression).
+# A longer result is blank, with the buffer WARNING, the NOTE on the left-most
+# argument that does not fit and _ERROR_ = 1.  After five WARNINGs from one
+# call a NOTE says that further WARNINGs from it are suppressed; the NOTE on
+# the argument is still written.
+#
+# When the target variable is one of the arguments (`.self`, as in
+# t = cats(t, c)), CATS fills a 200-byte buffer and the assignment truncates
+# the value; a longer result of CAT, CATT or CATX in that case is not
+# supported.
+cat_fit <- function(
+  out,
+  .len,
+  fname = NULL,
+  args = NULL,
+  .at = NULL,
+  trim = identity,
+  .self = FALSE
+) {
   if (is.null(.len)) {
     return(out)
   }
-  # the CAT functions build their value in a 200-byte buffer: a longer value is
-  # blank (a shorter target variable just truncates, as in t = cats(t, c))
+  if (isTRUE(.self)) {
+    if (!identical(fname, "cats") && any(nchar(out) > .len)) {
+      abort_unsupported(sprintf(
+        "%s result longer than its target variable when the target is also an argument",
+        toupper(fname %||% "cat")
+      ))
+    }
+    .len <- 200L
+  }
   if (.len > 200L && any(nchar(out) > 200L)) {
     abort_unsupported("CAT, CATS or CATT result longer than 200 characters")
   }
-  long <- nchar(out) > 200L
-  if (any(long)) {
+  if (isTRUE(.active$chr_bytes) && !is.null(fname)) {
+    long <- nchar(out) > 200L
+    if (any(long)) {
+      rt_error()
+      out[long] <- ""
+    }
+    return(cat_fit_bytes(out, .len, fname, args, .at, trim))
+  }
+  long <- which(nchar(out) > .len)
+  if (!length(long)) {
+    return(out)
+  }
+  if (is.null(fname) || is.null(.at)) {
+    # vectorised code (re-run row by row when _ERROR_ is set) or a value
+    # without a call position: blank result and _ERROR_ only
     rt_error()
     out[long] <- ""
+    return(out)
   }
-  if (isTRUE(.active$chr_bytes) && !is.null(fname)) {
-    out <- cat_fit_bytes(out, .len, fname, args, .at, trim)
+  for (i in long) {
+    v <- vapply(args, function(a) cat_item(a[min(i, length(a))], trim), "")
+    argn <- which(cumsum(nchar(v)) > .len)[1]
+    cat_overflow_log(fname, nchar(out[i]), .len, .at)
+    note_invalid_arg(
+      fname,
+      argn,
+      .at,
+      lapply(args, function(a) a[min(i, length(a))]),
+      NULL,
+      numbered = TRUE,
+      math = FALSE,
+      trim = FALSE
+    )
+    out[i] <- ""
   }
   out
+}
+
+# The buffer WARNING of a CAT function call, written at most five times per
+# call (the fifth time followed by a NOTE that further WARNINGs from the call
+# are suppressed).
+cat_overflow_log <- function(fname, n_correct, .len, .at) {
+  rt <- rt_diag()
+  key <- paste(c(fname, .at), collapse = ":")
+  k <- (rt$cat_warn[[key]] %||% 0L) + 1L
+  rt$cat_warn[[key]] <- k
+  if (k > 5L) {
+    return(invisible())
+  }
+  rt$notes <- c(
+    rt$notes,
+    paste0(
+      "WARNING: In a call to the ",
+      toupper(fname),
+      " function, the buffer allocated for the result was not long enough to contain ",
+      "the concatenation of all the arguments. The correct result would contain ",
+      n_correct,
+      " characters, but the actual result might either be truncated to ",
+      .len,
+      " character(s) or be completely blank, depending on the calling environment. ",
+      "The following note indicates the left-most argument that caused truncation."
+    ),
+    if (k == 5L) {
+      sprintf("NOTE: Further warning from this call to %s will be suppressed.", toupper(fname))
+    }
+  )
+  invisible()
 }
 
 # A target variable shorter than the result of CAT, CATS or CATT, for values
@@ -849,12 +931,12 @@ cat_fit_bytes <- function(out, .len, fname, args, .at, trim) {
   out
 }
 #' @export
-sas_f_cats <- function(..., .at = NULL, .len = NULL) {
+sas_f_cats <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
   if (chr_any_wide(...)) {
     return(chr_bytes_call(
       "cats",
       sys.function(),
-      c(list(...), list(.at = .at, .len = .len)),
+      c(list(...), list(.at = .at, .len = .len, .self = .self)),
       chr = TRUE
     ))
   }
@@ -864,16 +946,17 @@ sas_f_cats <- function(..., .at = NULL, .len = NULL) {
     "cats",
     list(...),
     .at,
-    strip_both
+    strip_both,
+    .self
   )
 }
 #' @export
-sas_f_catt <- function(..., .at = NULL, .len = NULL) {
+sas_f_catt <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
   if (chr_any_wide(...)) {
     return(chr_bytes_call(
       "catt",
       sys.function(),
-      c(list(...), list(.at = .at, .len = .len)),
+      c(list(...), list(.at = .at, .len = .len, .self = .self)),
       chr = TRUE
     ))
   }
@@ -883,16 +966,17 @@ sas_f_catt <- function(..., .at = NULL, .len = NULL) {
     "catt",
     list(...),
     .at,
-    sas_rt_rtrim
+    sas_rt_rtrim,
+    .self
   )
 }
 #' @export
-sas_f_cat <- function(..., .at = NULL, .len = NULL) {
+sas_f_cat <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
   if (chr_any_wide(...)) {
     return(chr_bytes_call(
       "cat",
       sys.function(),
-      c(list(...), list(.at = .at, .len = .len)),
+      c(list(...), list(.at = .at, .len = .len, .self = .self)),
       chr = TRUE
     ))
   }
@@ -902,20 +986,20 @@ sas_f_cat <- function(..., .at = NULL, .len = NULL) {
     "cat",
     list(...),
     .at,
-    identity
+    identity,
+    .self
   )
 }
 #' @export
-sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L) {
+sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L, .self = FALSE) {
   if (chr_any_wide(sep, ...)) {
     return(chr_bytes_call(
       "catx",
       sys.function(),
-      c(list(sep), list(...), list(.at = .at, .len = .len)),
+      c(list(sep), list(...), list(.at = .at, .len = .len, .self = .self)),
       chr = TRUE
     ))
   }
-  rt <- rt_diag()
   args <- list(...)
   # numeric items: BEST32. without blanks (missing values are written, not
   # skipped: '.', 'A'); only blank character items are skipped
@@ -930,35 +1014,30 @@ sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L) {
       keep <- nzchar(v)
       out <- paste(v[keep], collapse = sep[i])
       if (nchar(out) > .len) {
-        # the buffer is too short: blank result, WARNING and _ERROR_
+        if (isTRUE(.self)) {
+          abort_unsupported(
+            "CATX result longer than its target variable when the target is also an argument"
+          )
+        }
+        # the buffer is too short: blank result, WARNING, NOTE and _ERROR_
         cum <- cumsum(
           ifelse(keep, nchar(v), 0L) + ifelse(keep & cumsum(keep) > 1, nchar(sep[i]), 0L)
         )
         argn <- which(cum > .len)[1] + 1L
-        rt$notes <- c(
-          rt$notes,
-          paste0(
-            "WARNING: In a call to the CATX function, the buffer allocated for the result was not long enough to contain ",
-            "the concatenation of all the arguments. The correct result would contain ",
-            nchar(out),
-            " characters, but the actual result might either be truncated to ",
-            .len,
-            " character(s) or be completely blank, depending on the calling environment. ",
-            "The following note indicates the left-most argument that caused truncation."
-          )
-        )
+        cat_overflow_log("catx", nchar(out), .len, .at)
         note_invalid_arg(
           "catx",
           argn,
           .at,
           lapply(
-            c(list(sep[i]), lapply(args, `[`, min(i, max(lengths(args))))),
+            c(list(sep[i]), lapply(args, function(a) a[min(i, length(a))])),
             chr_from_bytes,
             "catx"
           ),
           NULL,
           numbered = TRUE,
-          math = FALSE
+          math = FALSE,
+          trim = FALSE
         )
         return("")
       }

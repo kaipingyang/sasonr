@@ -282,7 +282,8 @@ NULL
 #'
 #' @param ... Character or numeric items to concatenate. Numeric items are converted with the BESTw. format and leading blanks are removed; a missing number becomes `.`. Character items are used as is, with all leading and trailing blanks kept.
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
-#' @param .len Internal: length of the result buffer (CATX).
+#' @param .len Internal: length of the result buffer (the length of the target variable).
+#' @param .self Internal: `TRUE` when the target variable is also one of the items.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: SAS character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @example inst/examples/sas_f_cat.R
@@ -296,7 +297,8 @@ NULL
 #'
 #' @param ... Character or numeric items to concatenate. Numeric items are converted with the BESTw. format and leading blanks are removed; a missing number becomes `.`. Leading and trailing blanks are removed from every item.
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
-#' @param .len Internal: length of the result buffer (CATX).
+#' @param .len Internal: length of the result buffer (the length of the target variable).
+#' @param .self Internal: `TRUE` when the target variable is also one of the items.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: SAS character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @example inst/examples/sas_f_cats.R
@@ -310,7 +312,8 @@ NULL
 #'
 #' @param ... Character or numeric items to concatenate. Numeric items are converted with the BESTw. format and leading blanks are removed; a missing number becomes `.`. Trailing blanks are removed from every item; leading blanks are kept.
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
-#' @param .len Internal: length of the result buffer (CATX).
+#' @param .len Internal: length of the result buffer (the length of the target variable).
+#' @param .self Internal: `TRUE` when the target variable is also one of the items.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: SAS character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @example inst/examples/sas_f_catt.R
@@ -325,7 +328,8 @@ NULL
 #' @param sep Delimiter string inserted between consecutive nonblank items, used as given (its blanks are kept).
 #' @param ... Character or numeric items to concatenate. Numeric items are converted with the BESTw. format and leading blanks are removed; a missing number becomes `.`. Leading and trailing blanks are removed from every item, and blank or missing items are skipped together with their delimiter.
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
-#' @param .len Internal: length of the result buffer (CATX).
+#' @param .len Internal: length of the result buffer (the length of the target variable).
+#' @param .self Internal: `TRUE` when the target variable is also one of the items.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: SAS character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @example inst/examples/sas_f_catx.R

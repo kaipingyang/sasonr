@@ -21,6 +21,8 @@ rt_reset <- function(rt = rt_diag()) {
   log_places_reset(rt)
   rt$mv_rerun <- FALSE
   rt$reads <- list()
+  # buffer WARNINGs written per CAT function call (cat_overflow_log())
+  rt$cat_warn <- list()
   # a MERGE with repeats of BY values in more than one data set (log NOTE)
   rt$merge_repeats <- FALSE
   # a STOP statement ran in the step (the MERGE NOTE above is then not written)
@@ -86,7 +88,7 @@ note_invalid_arg <- function(
       args,
       function(a) {
         v <- a[min(i, length(a))]
-        if (is.character(v)) note_chr(v) else trimws(sas_fmt_best(v, 12L))
+        if (is.character(v)) note_chr(v, trim) else trimws(sas_fmt_best(v, 12L))
       },
       ""
     )
@@ -184,9 +186,18 @@ sas_rt_err_sync <- function(pdv) {
   }
   env <- parent.frame()
   if (length(rt$notes) > 0) {
-    # NONOTES leaves out the NOTEs, not the ERRORs and WARNINGs
-    log_buffer_add(env, if (rt_notes_on()) rt$notes else rt$notes[!startsWith(rt$notes, "NOTE")])
+    notes <- rt$notes
     rt$notes <- character()
+    if (rt$err && errors_limit_reached(env)) {
+      # ERRORS=20 was reached in an earlier iteration: the data-error NOTEs of
+      # later iterations are not written
+      if (!all(startsWith(notes, "NOTE:"))) {
+        abort_unsupported("a data-error WARNING or ERROR after the ERRORS= limit was reached")
+      }
+      notes <- character()
+    }
+    # NONOTES leaves out the NOTEs, not the ERRORs and WARNINGs
+    log_buffer_add(env, if (rt_notes_on()) notes else notes[!startsWith(notes, "NOTE")])
   }
   if (rt$err) {
     pdv[["_error_"]] <- 1
@@ -239,6 +250,18 @@ sas_rt_put_all <- function(pdv, st) {
   dump_wrap(items, rt_linesize())
 }
 
+# The ERRORS= option (only the default, 20, is implemented: proc.R): the
+# number of iterations with _ERROR_ set whose NOTEs and PDV dump are written.
+errors_limit <- 20L
+
+# Has the step written the last PDV dump allowed by ERRORS=?  `env` is the
+# frame of the generated row-by-row code (its state `.st` holds the dump spec).
+errors_limit_reached <- function(env) {
+  st <- get0(".st", envir = env)
+  spec <- if (is.environment(st)) st$dump
+  is.environment(spec) && !is.null(spec$count) && spec$count >= errors_limit
+}
+
 #' End-of-iteration PDV dump when `_ERROR_` is set
 #'
 #' Returns the log lines: the input buffer (with the RULE line the first time
@@ -256,12 +279,18 @@ sas_rt_iter_dump <- function(pdv, spec, inf = NULL) {
     return(character())
   }
   spec$count <- spec$count + 1L
-  if (spec$count > 20L) {
+  if (spec$count > errors_limit) {
     return(character())
   }
   out <- character()
+  if (spec$count == errors_limit) {
+    # the last dump: the WARNING comes before the input buffer and the dump
+    out <- c(
+      msg = "WARNING: Limit set by ERRORS= option reached.  Further errors of this type will not be printed."
+    )
+  }
   if (!is.null(inf)) {
-    out <- input_buffer_lines(inf)
+    out <- c(out, input_buffer_lines(inf))
   }
   vals <- vapply(
     seq_along(spec$vars),
