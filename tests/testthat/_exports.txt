@@ -214,6 +214,7 @@ public sas_meta
 public sas_missing
 public sas_parse
 public sas_parse_expr
+public sas_results
 public sas_run
 public sas_session
 public sas_session_close

@@ -2046,6 +2046,8 @@ engine_flush <- function(eng) {
   s <- eng$session
   log_flush(eng)
   s$listing <- c(s$listing, eng$listing)
+  # the subscribers of the session events (the results page, ide_hooks.R)
+  session_emit("program_finished", s)
   invisible()
 }
 

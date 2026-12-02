@@ -17,6 +17,8 @@ log_render.R,state
 diag.R,state
 notes.R,state
 ide_caps.R,ide
+ide_results.R,ide
+ide_hooks.R,ide
 step_exception.R,engine
 runtime.R,values
 formats.R,values

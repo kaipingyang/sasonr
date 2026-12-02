@@ -15,6 +15,10 @@
 #' * the HTML document in the viewer, when R runs interactively and has a
 #'   viewer (RStudio, Positron, VS Code with the R extension).
 #'
+#' A result of `sas_run(session = s)` whose output the results page of the
+#' session shows already ([sas_results()]) prints the same console parts, and
+#' the viewer keeps the results page.
+#'
 #' The parts are also there to take one by one: `x$log` or [sas_log()],
 #' `x$listing` or [sas_listing()], and `x$html` or [sas_html()] (the HTML
 #' document is built when it is asked for).
@@ -144,6 +148,9 @@ print.sasonr_result <- function(x, ...) {
   has_html <- length(attr(x, "html_output", exact = TRUE)) > 0L
   undrawn <- if (!is.null(viewer) && has_html) result_html_undrawn(x) else character()
   show_html <- !is.null(viewer) && has_html && !length(undrawn)
+  # the results page of the session shows this document already (its
+  # subscriber answers "result_print", ide_hooks.R): the viewer keeps it
+  on_page <- show_html && session_emit("result_print", x)
   if (mode == "all") {
     result_print_heading("Log")
     # the coloured log with the source echo in a terminal with colours
@@ -182,7 +189,7 @@ print.sasonr_result <- function(x, ...) {
     result_print_data(x$work, "WORK.")
     result_print_text("Levels: {vapply(x$translation$steps, `[[`, '', 'level')}")
   }
-  if (show_html) {
+  if (show_html && !on_page) {
     result_print_html(x, viewer)
   }
   invisible(x)

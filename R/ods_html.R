@@ -980,8 +980,9 @@ html_proctitle <- function(proc) {
 # One procedure output: the titles and the procedure title once, per BY group
 # its byline and tables, then the footnotes.  Under OPTIONS CENTER the titles
 # and the tables are centred, under NOCENTER on the left (as the ODS HTML
-# destination writes align="center" / align="left").
-render_html_output <- function(o) {
+# destination writes align="center" / align="left").  `anchors`: NULL, or an
+# id per table, written as an empty anchor before it (the results page).
+render_html_output <- function(o, anchors = NULL) {
   out <- c(
     paste0('<div class="sas-proc ', if (isFALSE(o$center)) "sas-left" else "sas-center", '">'),
     if (length(o$titles)) paste0('<div class="sas-title">', html_escape(o$titles), "</div>"),
@@ -990,11 +991,15 @@ render_html_output <- function(o) {
     }
   )
   group <- NULL
-  for (tb in o$tables) {
+  for (j in seq_along(o$tables)) {
+    tb <- o$tables[[j]]
     by <- attr(tb, "by", exact = TRUE)
     if (!is.null(by) && !identical(by$group, group)) {
       out <- c(out, paste0('<div class="sas-byline">', html_escape(by$text), "</div>"))
       group <- by$group
+    }
+    if (!is.null(anchors)) {
+      out <- c(out, paste0('<a id="', anchors[[j]], '"></a>'))
     }
     out <- c(out, render_html(tb))
   }

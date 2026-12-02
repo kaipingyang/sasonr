@@ -30,6 +30,8 @@
 #' @export
 sas_session <- function(work = list()) {
   s <- SasSession$new()
+  # a session of the user: it has a results page (sas_results())
+  s$user <- TRUE
   session_add_work(s, work)
   s
 }

@@ -15,8 +15,10 @@
 # binds the active session for the duration of a submission
 # (`sas_rt_active(session)`, restored with `on.exit()`), and the run-time
 # helpers read it through `sas_rt_active()` / `rt_diag()` / `ct_diag()`.
-# The only package-level mutable object is that binding slot (`.active`): it
-# holds a reference to the bound session, never run state of its own.  There
+# The only package-level mutable objects are that binding slot (`.active`),
+# which holds a reference to the bound session, never run state of its own,
+# and the subscribers of the session events (`.hooks`, set when the package
+# is loaded).  There
 # is no default session: a function-layer call outside any
 # submission (`sas_f_round()` in the user's own code) runs without hidden
 # state - its diagnostics go to a throw-away state (rt_diag(), ct_diag()), it
@@ -96,9 +98,22 @@ SasSession <- R6::R6Class(
     #   verb to the next (script_submit()): NULL, or list(on, pending, pending_what);
     #   sas_run() sets it back to NULL (a run is a program of its own).
     check_mode = NULL,
+    # id: a name of the session, unique in this R session (the folder of its
+    #   results page, ide_results.R).
+    id = NULL,
+    # user: TRUE for a session made by sas_session() (not for the throw-away
+    #   session of sas_run() without `session`).
+    user = FALSE,
+    # submissions: the number of submissions started (session_enter()).
+    submissions = 0L,
+    # results: the procedure outputs the HTML destination received, in all
+    #   submissions: list(submission, output) each (session_add_result()).
+    results = NULL,
 
     # A new session with an empty WORK library and SAS default options.
     initialize = function() {
+      self$id <- basename(tempfile("session"))
+      self$results <- list()
       self$work <- new.env(parent = emptyenv())
       self$meta <- list()
       self$unordered <- character()
@@ -245,7 +260,45 @@ session_enter <- function(session) {
     )
   }
   session$busy <- TRUE
+  session$submissions <- session$submissions + 1L
   invisible(session)
+}
+
+# Keep a procedure output the HTML destination received (step_layer.R) with
+# the number of its submission: the results page of the session reads them.
+session_add_result <- function(session, output) {
+  session$results <- c(
+    session$results,
+    list(list(submission = session$submissions, output = output))
+  )
+  invisible(session)
+}
+
+# Session events (spec 13 section 8).  The engine emits an event when a step
+# ends ("step_finished"), when a submission ends ("program_finished") and when
+# a result of sas_run() is printed with its HTML document ("result_print");
+# the layers above it (the IDE layer, ide_hooks.R) subscribe to them.  The
+# engine never calls a subscriber by name, so calls go from the top layer
+# down only.  A handler gets the arguments of session_emit(); it reads them
+# and never changes them.  The value of session_emit() is TRUE when a handler
+# returned TRUE (for "result_print": the HTML document is shown already).
+.hooks <- new.env(parent = emptyenv())
+
+# Subscribe `fun` to `event` under the name `id`; `fun = NULL` removes it.
+session_hook <- function(event, id, fun) {
+  handlers <- .hooks[[event]] %||% list()
+  handlers[[id]] <- fun
+  assign(event, handlers, envir = .hooks)
+  invisible()
+}
+
+# Call the handlers of `event` with `...`.
+session_emit <- function(event, ...) {
+  answer <- FALSE
+  for (h in .hooks[[event]]) {
+    if (isTRUE(h(...))) answer <- TRUE
+  }
+  answer
 }
 
 # End a submission: drop the per-submission closures (they hold the engine of

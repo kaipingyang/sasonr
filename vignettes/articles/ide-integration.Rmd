@@ -1,0 +1,158 @@
+---
+title: "IDE integration"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+```{r, child = "_html-frame.Rmd"}
+```
+
+```{r setup}
+library(sasonr)
+```
+
+A SAS client has windows around the program: a results window, the log, a
+list of libraries, a table viewer. sasonr shows the same things in the panes
+of the IDE that R runs in.
+
+The IDE features only show things. A result, its data sets and its values
+are the same in every IDE, in a terminal and in a knitr document.
+
+## What each IDE offers
+
+The features come one at a time. The table lists what each one needs to
+work in each place where R runs.
+
+| Feature | RStudio | Positron | VS Code | Terminal | knitr |
+|---|---|---|---|---|---|
+| Results page (`sas_results()`) | Viewer | Viewer | Viewer | file only | no |
+| Log in the console | yes | yes | yes | yes | no |
+| Log tab (planned) | editor tab | editor tab | editor tab | no | no |
+| ERROR and WARNING lines (planned) | Markers pane | links in the log | links in the log | links, where the terminal has them | no |
+| Libraries (planned) | Connections pane | only with the older Connections pane | no | no | no |
+| Table viewer (planned) | `View()` with labels | Data Explorer | values only | no | no |
+| Run a SAS file or selection (planned) | addins | command palette | addins | no | no |
+| Long programs in the background (planned) | Jobs pane | background R process | background R process | background R process | no |
+
+"Viewer" needs R to run interactively and an IDE that has a viewer.
+In VS Code that is the R extension.
+
+No feature is used in a session that is not interactive (`Rscript`, tests)
+or while knitr renders a document.
+The options of all features are on the help page `?sasonr_ide`.
+
+## Results page
+
+The results page shows the procedure output of a session on one page.
+It is the results window of a SAS client.
+
+### The call
+
+Make a session and run programs in it:
+
+```{r}
+s <- sas_session()
+
+prog <- "
+data vitals;
+  input arm $ pulse;
+  datalines;
+A 72
+A 80
+B 68
+B 75
+;
+run;
+
+proc means data=vitals n mean;
+  var pulse;
+run;
+"
+
+res <- sas_run(
+  prog,
+  session = s
+)
+
+res2 <- sas_run(
+  "proc means data=vitals n max; class arm; var pulse; run;",
+  session = s
+)
+```
+
+In RStudio, Positron and VS Code the page opens in the Viewer by itself.
+It is refreshed after each step that writes procedure output.
+
+To open the page again, for example after closing the Viewer:
+
+```{r, eval = FALSE}
+sas_results(s)
+```
+
+`sas_results()` returns the path of the page. The page is a file in the
+temporary directory of the R session.
+
+### What appears
+
+The page has two parts:
+
+* on the left, the **contents**: each submission, its procedure steps and
+  their tables, each a link to its place on the page;
+* on the right, the **output** of each step, under a line that names the
+  submission, the program line and the procedure.
+
+The newest output is in view when the page opens.
+In a narrow Viewer the contents move above the output.
+
+This is the page of the session above:
+
+```{r, echo = FALSE}
+show_html(paste(
+  readLines(sas_results(s)),
+  collapse = "\n"
+))
+```
+
+<!-- Screenshot of the page in the RStudio Viewer (added with the IDE screenshots):
+![The results page in the RStudio Viewer](figures/ide/rstudio-results-page.png)
+-->
+
+Output that has no HTML view yet, such as PROC COMPARE, gets a one-line
+note on the page. `sas_listing()` gives its listing.
+
+### The page and printing a result
+
+Printing a result shows its HTML document in the Viewer
+(see `?sasonr_print`). When the results page already shows that output,
+the Viewer keeps the results page, and the console shows the log, the
+listing and the data sets as usual.
+
+A run of `sas_run()` without `session` has no results page.
+Printing its result shows its own HTML document.
+
+### Turning it off
+
+The results page is on by default. To turn it off:
+
+```{r, eval = FALSE}
+options(
+  sasonr.results_page = FALSE
+)
+```
+
+The environment variable `SASONR_RESULTS_PAGE=false` does the same.
+`options(sasonr.ide = FALSE)` turns off every IDE feature.
+
+With the page turned off, `sas_results(s)` still opens it.
+
+| Setting | Results page after each step |
+|---|---|
+| not set (the default) | on, where the IDE has a viewer |
+| `TRUE` | on; an error where the IDE has no viewer |
+| `FALSE` | off |
+
+```{r, include = FALSE}
+sas_session_close(s)
+```

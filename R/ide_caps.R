@@ -86,11 +86,15 @@ NULL
 # Positron's default Data Connections pane does not show connectionObserver
 # connections, so `connections` is FALSE there.
 
-# Per-session state: positive results of the slow probes and the features
-# that have already warned.
+# Per-session state: positive results of the slow probes, the features
+# that have already warned, and per session of sasonr the outputs its results
+# page shows from its last submission (`pages`) and the number of outputs
+# the page has looked at (`seen`) (ide_results.R).
 ide_env <- new.env(parent = emptyenv())
 ide_env$cache <- list()
 ide_env$warned <- character()
+ide_env$pages <- list()
+ide_env$seen <- list()
 
 # The features: the capability each needs, the capability an explicit TRUE
 # accepts (`forced`, for Positron's legacy Connections pane) and the default

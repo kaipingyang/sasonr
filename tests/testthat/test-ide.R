@@ -1,50 +1,6 @@
 # The IDE capability layer (spec 13, step 1): capabilities, settings and
-# guarded IDE calls.  No real IDE is needed: the probes are mocked.
-
-# Capabilities of an interactive session in an IDE that offers everything,
-# with `...` overriding single entries.
-fake_caps <- function(...) {
-  caps <- list(
-    ide = "rstudio",
-    interactive = TRUE,
-    knitr = FALSE,
-    viewer = TRUE,
-    navigate = TRUE,
-    markers = TRUE,
-    connections_observer = TRUE,
-    connections = TRUE,
-    jobs = TRUE,
-    hyperlinks = TRUE,
-    addins = TRUE
-  )
-  utils::modifyList(caps, list(...))
-}
-
-# No setting from the environment of the test run.
-local_ide_clean <- function(env = parent.frame()) {
-  vars <- c(
-    "SASONR_IDE",
-    "SASONR_RESULTS_PAGE",
-    "SASONR_LOG_TAB",
-    "SASONR_MARKERS",
-    "SASONR_CONNECTIONS",
-    "SASONR_JOBS",
-    "SASONR_HYPERLINKS"
-  )
-  withr::local_envvar(setNames(rep(NA, length(vars)), vars), .local_envir = env)
-  opts <- paste0("sasonr.", c("ide", names(ide_features)))
-  withr::local_options(setNames(vector("list", length(opts)), opts), .local_envir = env)
-  old <- list(warned = ide_env$warned, cache = ide_env$cache)
-  ide_env$warned <- character()
-  ide_env$cache <- list()
-  withr::defer(
-    {
-      ide_env$warned <- old$warned
-      ide_env$cache <- old$cache
-    },
-    envir = env
-  )
-}
+# guarded IDE calls.  No real IDE is needed: the probes are mocked
+# (helper-ide.R).
 
 test_that("ide_caps() probes each capability and never fails", {
   local_ide_clean()

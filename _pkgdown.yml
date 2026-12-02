@@ -3,7 +3,7 @@ template:
   bootstrap: 5
 navbar:
   structure:
-    left: [getstarted, guides, procs, reference, developers, news]
+    left: [getstarted, guides, procs, ide, reference, developers, news]
     right: [search, github]
   components:
     getstarted:
@@ -45,6 +45,9 @@ navbar:
         href: articles/guide-proc-contents.html
       - text: "PROC DATASETS, APPEND, DELETE"
         href: articles/guide-proc-datasets.html
+    ide:
+      text: IDE integration
+      href: articles/ide-integration.html
     developers:
       text: Developers
       menu:
@@ -76,6 +79,9 @@ articles:
   - articles/guide-proc-contents
   - articles/guide-proc-format
   - articles/guide-proc-datasets
+- title: IDE integration
+  contents:
+  - articles/ide-integration
 - title: Developers
   contents:
   - articles/architecture
@@ -93,6 +99,7 @@ reference:
   - sas_html
   - sasonr_print
   - sasonr_ide
+  - sas_results
   - sas_export_work
   - sasonr_strict
 - title: The translation as an R script

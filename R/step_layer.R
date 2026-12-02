@@ -35,6 +35,8 @@ step_finish <- function(eng, step, tr, env, sc_empty = character()) {
   step_finish_log(eng, step, tr, env, stopped)
   step_finish_destinations(eng, step, tr, env)
   step_finish_status(eng, env, stopped, null = isTRUE(step$null))
+  # the subscribers of the session events (the results page, ide_hooks.R)
+  session_emit("step_finished", eng$session)
   invisible()
 }
 
@@ -186,6 +188,8 @@ step_finish_destinations <- function(eng, step, tr, env) {
       center = html_center(eng$session$options)
     )
     eng$html <- c(eng$html, list(o))
+    # the results of the session (its results page reads them)
+    session_add_result(eng$session, o)
     if (!is.null(eng$session$ods_html_file)) {
       tpl <- vapply(html_tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
       if (any(tpl %in% html_undrawn)) {
