@@ -244,7 +244,11 @@ Some messages point less exactly:
 In RStudio the markers appear by themselves after each submission that has
 ERRORs or WARNINGs. A later submission without any clears them.
 
-<!-- ![The Markers pane in RStudio](figures/ide/rstudio-markers.png) -->
+![The Markers pane in RStudio with a WARNING at line 1 and an ERROR at line 12 of the program copy](figures/ide/rstudio-markers.png)
+
+A click on the ERROR marker opens the program at that line.
+
+![The program copy open in the RStudio editor at line 12, below it the Markers pane with the ERROR selected](figures/ide/rstudio-markers-jump.png)
 
 The links do not change the printed text. Only the first line of each
 message becomes a link. Where the console has no links, the log prints as
