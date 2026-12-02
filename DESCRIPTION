@@ -27,6 +27,7 @@ Suggests:
     haven,
     hms,
     knitr,
+    rstudioapi,
     S7,
     testthat (>= 3.0.0),
     tidylog,

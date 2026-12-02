@@ -92,6 +92,7 @@ reference:
   - sas_log
   - sas_html
   - sasonr_print
+  - sasonr_ide
   - sas_export_work
   - sasonr_strict
 - title: The translation as an R script

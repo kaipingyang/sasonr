@@ -5,6 +5,13 @@ the development version provides.
 
 ## Running SAS programs
 
+* New help page `?sasonr_ide` with the options for the IDE features that
+  are coming: a results page in the Viewer, a log tab, the Markers pane, the
+  Connections pane, background jobs and links in the log. Each feature has
+  an option and an environment variable (`TRUE`, `FALSE`, or `NULL` for
+  "where the IDE offers it"); `options(sasonr.ide = FALSE)` turns them all
+  off. Nothing changes yet in what sasonr shows.
+
 * PROC PRINT has the two forms of the other procedures.
   `sas_proc_print(df, ...)` is the procedure on a data frame, with the
   options of the PROC statement as `options = sas_print_options(noobs = TRUE,
