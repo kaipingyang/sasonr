@@ -149,7 +149,7 @@ test_that("listColumns gives the type, length, format and label of each variable
   )
 })
 
-test_that("previewObject gives at most rowLimit rows as sas_work() gives them", {
+test_that("previewObject gives at most rowLimit rows as sas_view() shows them", {
   obs <- cn_local_ide()
   s <- sas_session()
   withr::defer(sas_session_close(s))
@@ -157,13 +157,11 @@ test_that("previewObject gives at most rowLimit rows as sas_work() gives them", 
   p <- obs$con$previewObject(rowLimit = 2, schema = "WORK", table = "TRIAL")
   expect_s3_class(p, "data.frame")
   expect_identical(nrow(p), 2L)
-  w <- as.data.frame(utils::head(sas_work(s)$trial, 2))
-  w[] <- lapply(w, function(x) {
-    attributes(x) <- NULL
-    x
-  })
-  expect_identical(p, w)
+  expect_identical(lapply(p, as.vector), lapply(sas_view(s, "trial")[1:2, ], as.vector))
   expect_identical(p$arm, c("A", "B"))
+  # formatted values, labels as column labels
+  expect_identical(p$visit, c("26MAR2020", "27MAR2020"))
+  expect_identical(attr(p$dose, "label"), "Dose (mg)")
   expect_identical(
     nrow(obs$con$previewObject(rowLimit = 100, schema = "WORK", table = "TRIAL")),
     4L
@@ -247,7 +245,10 @@ test_that("a LIBNAME library lists its transport file member", {
   expect_identical(cols$name, c("USUBJID", "AGE"))
   expect_identical(cols$type, c("Char 2", 'Num 8 "Age"'))
   p <- obs$con$previewObject(rowLimit = 1, schema = "TR", table = "DM")
-  expect_identical(p, data.frame(USUBJID = "01", AGE = 30))
+  expect_identical(p$USUBJID, "01")
+  expect_identical(as.vector(p$AGE), "30")
+  expect_identical(attr(p$AGE, "label"), "Age")
+  expect_identical(sas_view(s, "tr.dm")$AGE, structure(c("30", "41", "52"), label = "Age"))
 })
 
 test_that("sas_connect() and sas_disconnect() open and close the connection", {
@@ -457,7 +458,8 @@ test_that("a BASE library lists its .sas7bdat members with their attributes", {
   expect_match(cols$type[1], "^Char( 2)?$")
   expect_match(cols$type[2], '^Num( 8)? "Dose"$')
   p <- obs$con$previewObject(rowLimit = 1, schema = "LB", table = "TRIAL")
-  expect_identical(p, data.frame(arm = "A", dose = 10))
+  expect_identical(p$arm, "A")
+  expect_identical(as.vector(p$dose), "10")
 })
 
 test_that("the pane holds no reference to the session; a collected session is closed", {

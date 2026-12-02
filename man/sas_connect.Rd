@@ -22,8 +22,8 @@ the libraries window of a SAS client: the libraries of the session (WORK,
 SASHELP and the librefs that LIBNAME statements assigned), the data sets
 of each library and the variables of each data set with their type and
 length (\verb{Char 8}, \verb{Num 8}), format and label. The preview of a data set
-shows its first rows as \code{\link[=sas_work]{sas_work()}} gives them (trailing blanks of
-character values removed, values not formatted). \code{sas_disconnect()} takes
+shows its first rows as \code{\link[=sas_view]{sas_view()}} shows them: each value written with
+the format of its variable. \code{sas_disconnect()} takes
 the session out of the pane; the session itself stays open and keeps its
 data sets.
 }

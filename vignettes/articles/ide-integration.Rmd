@@ -32,7 +32,7 @@ work in each place where R runs.
 | Log tab (planned) | editor tab | editor tab | editor tab | no | no |
 | ERROR and WARNING lines (`sas_markers()`) | Markers pane | links in the log | links in the log | links, where the terminal has them | no |
 | Libraries (`sas_connect()`) | Connections pane | only with the older Connections pane | no | no | no |
-| Table viewer (planned) | `View()` with labels | Data Explorer | values only | no | no |
+| Table viewer (`sas_view()`) | `View()` with labels | Data Explorer, labels on hover | values only | no | no |
 | Run a SAS file or selection (planned) | addins | command palette | addins | no | no |
 | Long programs in the background (planned) | Jobs pane | background R process | background R process | background R process | no |
 
@@ -343,8 +343,8 @@ the variables of `WORK.TRIAL` read:
 ![The Connections pane in RStudio: the session expanded to WORK, the data set TRIAL and its variables with type, length, format and label](figures/ide/rstudio-connections.png)
 
 The table icon next to a data set opens a preview. It shows the first rows
-as `sas_work()` gives them: trailing blanks of character values are
-removed, and the values are not formatted.
+as `sas_view()` shows them (see [Viewing a data set](#viewing-a-data-set)):
+each value is written with the format of its variable.
 
 ![The preview of WORK.TRIAL in RStudio](figures/ide/rstudio-connections-preview.png)
 
@@ -390,6 +390,86 @@ options(
 The environment variable `SASONR_CONNECTIONS` does the same. If a call to
 the Connections pane fails, sasonr gives one warning and the program runs
 on.
+
+## Viewing a data set
+
+A SAS client opens a data set in a table viewer. The viewer writes each
+value with the format of its variable and shows the variable labels.
+`sas_view()` does the same with the data viewer of the IDE.
+
+### The call
+
+Give the session and the data set:
+
+```{r, eval = FALSE}
+sas_view(s, "trial")
+```
+
+A member name alone is a WORK data set. `"libref.member"` names a data set
+of another library, such as `"sashelp.class"`.
+
+`sas_view()` also takes:
+
+| First argument | Example |
+|---|---|
+| a session | `sas_view(s, "trial")` |
+| the result of `sas_run()` | `sas_view(res, "trial")` |
+| the result of a procedure | `sas_view(means, "stats")` |
+| a data frame with `label` and `format.sas` attributes | `sas_view(df)` |
+
+### What appears
+
+The viewer gets a copy of the data set. The data set itself is not
+changed. In the copy:
+
+* each variable is a column of text, named by the variable name;
+* a value of a variable with a format is the text that `PUT()` writes with
+  that format;
+* a number without a format is written with the BEST12. format;
+* a missing number is `.`, a special missing value its letter, and a
+  missing character value is blank;
+* each variable label is the `label` attribute of its column.
+
+User formats come from the PROC FORMAT steps of the session. For a result
+or a data frame, give them with `.settings = sas_settings(formats = )`.
+
+For the data set of the earlier example, with labels on two variables:
+
+```{r}
+sas_run(
+  "
+data trial;
+  set trial;
+  label visit = 'Visit date';
+run;
+",
+  session = s
+)
+shown <- sas_view(s, "trial")
+shown
+attr(shown$visit, "label")
+```
+
+In RStudio the viewer tab is named `WORK.TRIAL`. The dates show as
+`26MAR2020`, and each label shows under its column name:
+
+![The data viewer in RStudio: WORK.TRIAL with the visit dates in DATE9. form and the labels under the column names](figures/ide/rstudio-view.png)
+
+A format that sasonr does not support stops `sas_view()` with an error, as
+it stops a program.
+
+### Where it works
+
+| Where R runs | What you get |
+|---|---|
+| RStudio | the data viewer, with the labels under the column names |
+| Positron | the Data Explorer; a label shows when the pointer is on its column name |
+| VS Code | the data viewer, without the labels |
+| terminal, knitr, `Rscript` | no viewer; `sas_view()` returns the copy |
+
+`options(sasonr.ide = FALSE)` also keeps the viewer closed: `sas_view()`
+then only returns the copy. If the call to the viewer fails, `sas_view()`
+gives a warning and returns the copy.
 
 ```{r, include = FALSE}
 sas_session_close(s)

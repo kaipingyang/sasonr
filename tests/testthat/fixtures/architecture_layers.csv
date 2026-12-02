@@ -21,6 +21,7 @@ ide_results.R,ide
 ide_hooks.R,ide
 ide_diagnostics.R,ide
 ide_connections.R,ide
+ide_view.R,ide
 zzz.R,ide
 step_exception.R,engine
 runtime.R,values

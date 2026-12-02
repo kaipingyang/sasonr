@@ -5,8 +5,8 @@
 #' SASHELP and the librefs that LIBNAME statements assigned), the data sets
 #' of each library and the variables of each data set with their type and
 #' length (`Char 8`, `Num 8`), format and label. The preview of a data set
-#' shows its first rows as [sas_work()] gives them (trailing blanks of
-#' character values removed, values not formatted). `sas_disconnect()` takes
+#' shows its first rows as [sas_view()] shows them: each value written with
+#' the format of its variable. `sas_disconnect()` takes
 #' the session out of the pane; the session itself stays open and keeps its
 #' data sets.
 #'
@@ -324,23 +324,31 @@ ide_conn_df_vars <- function(df) {
   )
 }
 
-# The first `n` rows of a member as sas_work() gives them: names in display
-# case, trailing blanks of character values removed.  A member of a
+# The first `n` rows of a member as the table viewer shows them: the display
+# copy of sas_view() (ide_view_model(): names in display case, values
+# written with their formats, labels as column labels).  A member of a
 # transport file with several members gives no rows (haven reads the first
 # member only).
 ide_conn_preview <- function(session, lib, member, n) {
-  key <- tolower(lib)
-  mem <- tolower(member)
   n <- max(0L, as.integer(n))
-  df <- if (key == "work") {
+  src <- ide_conn_member(session, tolower(lib), tolower(member), n)
+  ide_view_model(src$cols, src$vars, session$formats)
+}
+
+# The first `n` rows of member `mem` of library `key` (lower case) and its
+# variables: list(cols (in variable order), vars (as ide_view_model() reads
+# them)).
+ide_conn_member <- function(session, key, mem, n) {
+  if (key == "work") {
     d <- get0(mem, envir = session$work, inherits = FALSE)
-    if (is.null(d)) {
+    m <- session$meta[[mem]]
+    if (is.null(d) || is.null(m)) {
       rlang::abort(paste0("WORK.", toupper(mem), " does not exist."))
     }
     d <- utils::head(d, n)
-    names(d) <- work_disp_names(names(d), session$meta[[mem]], mem)
-    d
-  } else if (key == "sashelp") {
+    return(list(cols = unname(as.list(d)[m$vars]), vars = ide_view_meta_vars(m)))
+  }
+  df <- if (key == "sashelp") {
     ide_conn_sashelp_rows(mem, n)
   } else {
     lib <- ide_conn_lib(session, key)
@@ -350,12 +358,21 @@ ide_conn_preview <- function(session, lib, member, n) {
       haven::read_sas(ide_conn_sas7bdat(lib$path, mem), n_max = n)
     }
   }
-  cols <- lapply(df, function(x) {
-    attributes(x) <- NULL
-    if (is.character(x)) sas_rt_rtrim(x) else x
+  v <- ide_conn_vars(session, key, mem)
+  k <- match(tolower(v$name), tolower(names(df)))
+  if (anyNA(k)) {
+    rlang::abort(
+      paste0("The rows of ", toupper(key), ".", toupper(mem), " do not match its variables."),
+      class = "sasonr_internal_error"
+    )
+  }
+  fmt <- lapply(seq_along(v$name), function(j) {
+    attr_fmt_spec(v$format[[j]], "format", v$name[[j]])
   })
-  # a plain data frame (no attributes of the file or of a tibble)
-  data.frame(cols, check.names = FALSE, stringsAsFactors = FALSE)
+  list(
+    cols = unname(as.list(df)[k]),
+    vars = list(name = v$name, type = v$type, fmt = fmt, label = v$label)
+  )
 }
 
 ide_conn_xpt_rows <- function(lib, mem, n) {
