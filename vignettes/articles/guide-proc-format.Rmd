@@ -159,6 +159,137 @@ txt <- "grade 1 = 'Mild' 2 = 'Moderate' 3 = 'Severe'"
 sas_proc_format(value = !!txt)
 ```
 
+## Formats as factors and labelled vectors
+
+A format catalog also works with R's own tools for categories:
+
+* `sas_format_factor()` makes a factor of formatted values;
+* `sas_format_labelled()` makes value labels (the haven package).
+
+### A factor in the order of a procedure
+
+`sas_format_factor()` writes each value with the format, as `PUT()` does.
+The formatted values become the levels of a factor.
+The levels come in the order a procedure lists its class levels:
+
+| Argument | Meaning |
+|---|---|
+| `proc` | the procedure: `"freq"`, `"means"`, `"summary"` or `"tabulate"` |
+| `order` | the `ORDER=` option: `"internal"`, `"formatted"`, `"data"` or `"freq"` |
+| `missing` | `TRUE` keeps missing values as levels (the `MISSING` option) |
+
+```{r}
+sevf <- sas_proc_format(
+  value = "sevf 1 = 'Mild' 2 = 'Moderate' 3 = 'Severe'"
+)
+sev <- c(2, 1, 3, 2, 1, 2, NA)
+
+sas_format_factor(
+  sev,
+  fmt = "sevf.",
+  proc = "freq",
+  .settings = sas_settings(formats = sevf)
+)
+```
+
+The default order is `"internal"`: the levels follow the values (1, 2, 3).
+The missing value is `NA` in the factor.
+
+With `order = "freq"` the most frequent level comes first:
+
+```{r}
+sas_format_factor(
+  sev,
+  fmt = "sevf.",
+  order = "freq",
+  proc = "freq",
+  .settings = sas_settings(formats = sevf)
+)
+```
+
+Ties under `order = "freq"` depend on the procedure:
+
+* PROC FREQ breaks them by the formatted value;
+* PROC TABULATE breaks them by the order of the data.
+
+```{r}
+trt <- c(1, 1, 2, 2, 3)
+revf <- sas_proc_format(
+  value = "revf 1 = 'Zulu' 2 = 'Mike' 3 = 'Alpha'"
+)
+
+sas_format_factor(
+  trt,
+  fmt = "revf.",
+  order = "freq",
+  proc = "freq",
+  .settings = sas_settings(formats = revf)
+)
+
+sas_format_factor(
+  trt,
+  fmt = "revf.",
+  order = "freq",
+  proc = "tabulate",
+  .settings = sas_settings(formats = revf)
+)
+```
+
+The factor works with dplyr and ggplot2 like any factor.
+For example, `dplyr::count()` lists the levels in the procedure's order:
+
+```{r}
+ae <- data.frame(sev = sev)
+ae$sev_f <- sas_format_factor(
+  ae$sev,
+  fmt = "sevf.",
+  order = "freq",
+  proc = "freq",
+  .settings = sas_settings(formats = sevf)
+)
+dplyr::count(ae, sev_f)
+```
+
+### Value labels
+
+`sas_format_labelled()` turns a VALUE format into value labels.
+The values stay as they are; the format gives one label per value:
+
+```{r}
+yn <- sas_proc_format(
+  value = "yn 1 = 'Yes' 0 = 'No'"
+)
+
+answer <- sas_format_labelled(
+  c(1, 0, 1),
+  fmt = "yn.",
+  .settings = sas_settings(formats = yn)
+)
+answer
+haven::as_factor(answer)
+```
+
+Value labels hold single values only.
+These formats stop with a `sasonr_unsupported` condition:
+
+* ranges such as `low -< 18` or `'A' - 'C'`;
+* `OTHER`;
+* a format nested in a label, such as `[yn.]`;
+* PICTURE formats;
+* labels for missing values, and special missing values in the data.
+
+### What fails loud
+
+Some level orders are not established.
+`sas_format_factor()` stops with a `sasonr_unsupported` condition for them:
+
+| Case | Procedures |
+|---|---|
+| `order = "formatted"` | `"freq"`, `"means"`, `"summary"` |
+| `order = "freq"` with two levels of the same count | `"means"`, `"summary"` |
+| `order = "freq"`, numbers without a format, tied counts whose text and value orders differ | `"freq"` |
+| `missing = TRUE` with missing values | `"means"`, `"summary"` |
+
 ## PICTURE formats
 
 * Digit selector `9` writes a digit and keeps zeros.

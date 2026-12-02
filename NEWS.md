@@ -73,6 +73,20 @@ the development version provides.
   programs too; before they were accepted, and all of them but UPCASE were
   ignored.
 
+* New `sas_format_factor(x, fmt, order, proc, missing)`: the values written
+  with a format, as a factor whose levels come in the order PROC FREQ, PROC
+  MEANS, PROC SUMMARY or PROC TABULATE lists the class levels under the
+  `ORDER=` option (`"internal"`, `"formatted"`, `"data"`, `"freq"`) and the
+  MISSING option. Level orders that are not established stop with an
+  "unsupported" error: `ORDER=FORMATTED` for PROC FREQ, MEANS and SUMMARY,
+  tied counts under `ORDER=FREQ` for PROC MEANS and SUMMARY, and missing
+  levels of PROC MEANS and SUMMARY.
+
+* New `sas_format_labelled(x, fmt)`: a discrete user VALUE format (single
+  values, numeric or character) as haven value labels. Ranges, `OTHER`,
+  nested formats, PICTURE formats and labels for missing values stop with an
+  "unsupported" error.
+
 * New `sas_results(s)`: the results page of a session, one HTML page with
   the procedure output of every submission and a contents panel of steps and
   tables. In an interactive session with a viewer it opens by itself and is

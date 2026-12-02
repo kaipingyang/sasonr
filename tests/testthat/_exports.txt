@@ -263,6 +263,8 @@ public sas_tables
 public sas_tabulate_options
 public sas_contents_options
 public sas_format_options
+public sas_format_factor
+public sas_format_labelled
 public sas_freq_exact
 public sas_freq_tables
 public sas_transpose_options
