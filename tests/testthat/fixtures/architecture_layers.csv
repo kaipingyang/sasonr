@@ -1,5 +1,6 @@
 # The layer of each R/ file (spec 09 section 1), lowest first:
-# base, state, values, lex, macro, parse, analyze, codegen, engine, api.
+# base, state, values, lex, macro, parse, analyze, codegen, engine, api, ide
+# (ide: the IDE integration of spec 13; nothing below it may call it).
 # A function may call functions of its own layer and of lower layers;
 # the calls against the order that exist today are listed in
 # architecture_accepted.csv and may only be removed.
@@ -15,7 +16,7 @@ log_catalog.R,state
 log_render.R,state
 diag.R,state
 notes.R,state
-ide.R,state
+ide_caps.R,ide
 step_exception.R,engine
 runtime.R,values
 formats.R,values

@@ -196,7 +196,8 @@ arch_layer_order <- c(
   "analyze",
   "codegen",
   "engine",
-  "api"
+  "api",
+  "ide"
 )
 
 arch_read_csv <- function(name) {
