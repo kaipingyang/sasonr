@@ -15,6 +15,7 @@ log_catalog.R,state
 log_render.R,state
 diag.R,state
 notes.R,state
+ide.R,state
 step_exception.R,engine
 runtime.R,values
 formats.R,values
