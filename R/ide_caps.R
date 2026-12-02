@@ -84,9 +84,9 @@ NULL
 # Internal capability layer (spec 13, step 1).  Every IDE feature asks
 # ide_feature_on() whether to run and makes its IDE calls through ide_call().
 # Capabilities are probed, never inferred from the name of the IDE: `ide` is
-# information for messages only.  The one exception is a measured fact:
+# information for messages only.  The one exception:
 # Positron's default Data Connections pane does not show connectionObserver
-# connections, so `connections` is FALSE there.
+# connections, so `connections` is FALSE there (ide_observer_shows()).
 
 # Per-session state: positive results of the slow probes, the features
 # that have already warned, and per session of sasonr (by its id) the state
@@ -166,6 +166,47 @@ ide_name <- function(knitr) {
   }
 }
 
+# Whether the IDE shows the connections given to `observer` (the
+# connectionObserver option): not Positron's (its default Data Connections
+# pane does not show them).  The IDE is read from where the observer's
+# functions live (RStudio's "tools:rstudio" or calls of .rs.* functions,
+# Positron's "tools:positron" or calls of .ps.* functions); only when that
+# does not tell, from the environment variable POSITRON, which an RStudio
+# started from a Positron terminal inherits.
+ide_observer_shows <- function(observer) {
+  kind <- tryCatch(ide_observer_kind(observer), error = function(e) NA_character_)
+  if (is.na(kind)) {
+    return(Sys.getenv("POSITRON") != "1")
+  }
+  kind != "positron"
+}
+
+ide_observer_kind <- function(observer) {
+  f <- observer$connectionOpened
+  if (!is.function(f)) {
+    return(NA_character_)
+  }
+  env <- environment(f)
+  while (is.environment(env) && !identical(env, emptyenv()) && !identical(env, globalenv())) {
+    name <- environmentName(env)
+    if (identical(name, "tools:positron")) {
+      return("positron")
+    }
+    if (identical(name, "tools:rstudio")) {
+      return("rstudio")
+    }
+    env <- parent.env(env)
+  }
+  code <- paste(deparse(body(f)), collapse = " ")
+  if (grepl(".ps.", code, fixed = TRUE)) {
+    return("positron")
+  }
+  if (grepl(".rs.", code, fixed = TRUE)) {
+    return("rstudio")
+  }
+  NA_character_
+}
+
 # The capabilities of this R session, a named list of TRUE/FALSE plus `ide`.
 # `refresh = TRUE` forgets the cached probes.
 ide_caps <- function(refresh = FALSE) {
@@ -182,7 +223,7 @@ ide_caps <- function(refresh = FALSE) {
     navigate = ide_probe_cached("navigate", function() ide_has_fun("navigateToFile")),
     markers = ide_probe_cached("markers", function() ide_has_fun("sourceMarkers")),
     connections_observer = observer,
-    connections = observer && Sys.getenv("POSITRON") != "1",
+    connections = observer && ide_observer_shows(getOption("connectionObserver")),
     jobs = ide_probe_cached("jobs", function() ide_has_fun("jobRunScript")),
     hyperlinks = ide_probe(cli::ansi_has_hyperlink_support()),
     addins = ide_probe_cached("addins", ide_rstudioapi)

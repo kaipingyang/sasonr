@@ -73,7 +73,8 @@ test_that("a new session opens a connection and a submission updates it", {
   expect_identical(cn_funs(obs), "connectionOpened")
   expect_identical(obs$con$type, "sasonr")
   expect_identical(obs$con$host, s$id)
-  expect_identical(obs$con$connectionObject, s)
+  # the pane keeps no reference to the session
+  expect_null(obs$con$connectionObject)
   sas_run(cn_prog, session = s)
   expect_identical(cn_funs(obs), c("connectionOpened", "connectionUpdated"))
   expect_identical(obs$calls[[2]]$args$host, s$id)
@@ -250,22 +251,27 @@ test_that("the option FALSE and sasonr.ide = FALSE give no connection", {
   expect_length(obs$calls, 0L)
 })
 
-test_that("without a Connections pane nothing is called; TRUE stops before anything runs", {
+test_that("without a Connections pane nothing is called; TRUE stops the first submission", {
   obs <- cn_local_ide(connections = FALSE, connections_observer = FALSE)
   withr::local_options(connectionObserver = NULL)
   s <- sas_session()
   sas_run(cn_prog, session = s)
   expect_error(sas_connect(s), class = "sasonr_ide_unavailable")
   sas_session_close(s)
+  # sas_session() itself does not fail: the session is not lost
   withr::local_options(sasonr.connections = TRUE)
-  expect_error(sas_session(), class = "sasonr_ide_unavailable")
-  withr::local_options(sasonr.connections = NULL)
   s <- sas_session()
   withr::defer(sas_session_close(s))
-  withr::local_options(sasonr.connections = TRUE)
+  expect_s3_class(s, "SasSession")
   expect_error(sas_run("data a; x = 1; run;", session = s), class = "sasonr_ide_unavailable")
+  expect_error(sas_connect(s), class = "sasonr_ide_unavailable")
   expect_length(sas_work(s), 0L)
   expect_length(obs$calls, 0L)
+  withr::local_envvar(SASONR_CONNECTIONS = "true")
+  withr::local_options(sasonr.connections = NULL)
+  s2 <- sas_session()
+  withr::defer(sas_session_close(s2))
+  expect_error(sas_run("data a; x = 1; run;", session = s2), class = "sasonr_ide_unavailable")
 })
 
 test_that("Positron: no automatic connection, sas_connect() and TRUE use the observer", {
@@ -328,8 +334,142 @@ test_that("the type text has the length, format and label of a variable", {
       c("char", "num", "num", "char"),
       c(8L, 8L, NA, 200L),
       c("", "DATE9.", "best12.", "$CHAR200."),
-      c("", "", "Visit", "Comment")
+      c("", "", "Visit", 'Say "hi"')
     ),
-    c("Char 8", "Num 8 DATE9.", 'Num BEST12. "Visit"', 'Char 200 $CHAR200. "Comment"')
+    c("Char 8", "Num 8 DATE9.", 'Num BEST12. "Visit"', 'Char 200 $CHAR200. "Say ""hi"""')
   )
+})
+
+# A transport file with two members of two variables each: the members of
+# two single-member files, the second without its library header.
+cn_two_member_xpt <- function(dir) {
+  a <- file.path(dir, "a.xpt")
+  b <- file.path(dir, "b.xpt")
+  haven::write_xpt(
+    data.frame(USUBJID = c("01", "02"), AGE = c(30, 41)),
+    a,
+    version = 5,
+    name = "DM"
+  )
+  haven::write_xpt(data.frame(USUBJID = c("09"), AESEQ = c(7)), b, version = 5, name = "AE")
+  rb <- function(f) readBin(f, "raw", file.info(f)$size)
+  out <- file.path(dir, "two.xpt")
+  writeBin(c(rb(a), rb(b)[-seq_len(240L)]), out)
+  out
+}
+
+test_that("a member of a transport file with several members has no preview, never wrong data", {
+  skip_if_not_installed("haven")
+  xpt <- cn_two_member_xpt(withr::local_tempdir())
+  obs <- cn_local_ide()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  s$libs$tr <- list(engine = "XPORT", path = xpt)
+  expect_identical(obs$con$listObjects(schema = "TR")$name, c("AE", "DM"))
+  expect_identical(obs$con$listColumns(schema = "TR", table = "AE")$name, c("USUBJID", "AESEQ"))
+  p <- obs$con$previewObject(rowLimit = 5, schema = "TR", table = "AE")
+  expect_identical(nrow(p), 0L)
+  expect_identical(names(p), c("USUBJID", "AESEQ"))
+  p <- obs$con$previewObject(rowLimit = 5, schema = "TR", table = "DM")
+  expect_identical(nrow(p), 0L)
+})
+
+test_that("the members of a transport file are read once per version of the file", {
+  skip_if_not_installed("haven")
+  dir <- withr::local_tempdir()
+  xpt <- file.path(dir, "dm.xpt")
+  haven::write_xpt(data.frame(USUBJID = c("01", "02")), xpt, version = 5, name = "DM")
+  obs <- cn_local_ide()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  s$libs$tr <- list(engine = "XPORT", path = xpt)
+  n <- 0L
+  real <- xpt_meta
+  local_mocked_bindings(xpt_meta = function(path) {
+    n <<- n + 1L
+    real(path)
+  })
+  obs$con$listObjects(schema = "TR")
+  obs$con$listObjects(schema = "TR")
+  obs$con$listColumns(schema = "TR", table = "DM")
+  sas_run("data a; x = 1; run;", session = s)
+  obs$con$listObjects(schema = "TR")
+  expect_identical(n, 1L)
+  haven::write_xpt(
+    data.frame(USUBJID = c("01", "02", "03"), AGE = 1:3),
+    xpt,
+    version = 5,
+    name = "DM"
+  )
+  Sys.setFileTime(xpt, Sys.time() + 5)
+  expect_identical(obs$con$listColumns(schema = "TR", table = "DM")$name, c("USUBJID", "AGE"))
+  expect_identical(n, 2L)
+})
+
+test_that("a BASE library lists its .sas7bdat members with their attributes", {
+  skip_if_not_installed("haven")
+  dir <- withr::local_tempdir()
+  df <- data.frame(arm = c("A", "BB"), dose = c(10, 20))
+  attr(df$dose, "label") <- "Dose"
+  suppressWarnings(haven::write_sas(df, file.path(dir, "Trial.SAS7BDAT")))
+  obs <- cn_local_ide()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run(paste0("libname lb '", dir, "';"), session = s)
+  expect_identical(obs$con$listObjects(schema = "LB")$name, "TRIAL")
+  cols <- obs$con$listColumns(schema = "LB", table = "TRIAL")
+  expect_identical(cols$name, c("arm", "dose"))
+  expect_match(cols$type[1], "^Char( 2)?$")
+  expect_match(cols$type[2], '^Num( 8)? "Dose"$')
+  p <- obs$con$previewObject(rowLimit = 1, schema = "LB", table = "TRIAL")
+  expect_identical(p, data.frame(arm = "A", dose = 10))
+})
+
+test_that("the pane holds no reference to the session; a collected session is closed", {
+  obs <- cn_local_ide()
+  local({
+    s <- sas_session()
+    invisible(NULL)
+  })
+  gc()
+  gc()
+  expect_identical(cn_funs(obs), c("connectionOpened", "connectionClosed"))
+  expect_length(ide_env$connections, 0L)
+  expect_identical(nrow(obs$con$listObjects()), 0L)
+})
+
+test_that("the disconnect button closes the connection also with sasonr.ide = FALSE", {
+  obs <- cn_local_ide()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  withr::local_options(sasonr.ide = FALSE)
+  obs$con$disconnect()
+  expect_identical(cn_funs(obs), c("connectionOpened", "connectionClosed"))
+  expect_length(ide_env$connections, 0L)
+})
+
+# A connection observer whose functions live in an environment named `name`.
+cn_named_observer <- function(name) {
+  e <- new.env()
+  attr(e, "name") <- name
+  f <- function(...) invisible()
+  environment(f) <- e
+  list(connectionOpened = f, connectionClosed = f, connectionUpdated = f)
+}
+
+test_that("the Connections capability comes from the observer, the variable POSITRON only as a fallback", {
+  local_ide_clean()
+  withr::local_options(connectionObserver = cn_named_observer("tools:rstudio"))
+  withr::local_envvar(POSITRON = "1")
+  caps <- ide_caps(refresh = TRUE)
+  expect_true(caps$connections)
+  withr::local_options(connectionObserver = cn_named_observer("tools:positron"))
+  withr::local_envvar(POSITRON = NA)
+  caps <- ide_caps(refresh = TRUE)
+  expect_false(caps$connections)
+  expect_true(caps$connections_observer)
+  withr::local_options(connectionObserver = cn_named_observer("somewhere"))
+  expect_true(ide_caps(refresh = TRUE)$connections)
+  withr::local_envvar(POSITRON = "1")
+  expect_false(ide_caps(refresh = TRUE)$connections)
 })

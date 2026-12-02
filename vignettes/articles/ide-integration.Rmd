@@ -354,6 +354,13 @@ The pane only reads the session. Listing SASHELP reads the column
 attributes of its members, not their data, and a preview reads only the
 rows it shows.
 
+Members of a `LIBNAME` library are read from their files. Where a file does
+not give the length of a variable, the type shows without it (`Char`,
+`Num`). A member of a transport file with several members has no preview.
+
+The pane does not keep the session alive. Remove the session (`rm(s)`), and
+once R has collected it, it leaves the pane.
+
 ### Where it works
 
 | Where R runs | What you get |
@@ -377,7 +384,7 @@ options(
 | Setting | Effect |
 |---|---|
 | `sasonr.connections` not set | each new session in the pane, where the IDE has a Connections pane |
-| `sasonr.connections = TRUE` | the same; where the IDE has no Connections pane, an error stops `sas_session()` and each submission before anything runs |
+| `sasonr.connections = TRUE` | the same; where the IDE has no Connections pane, an error stops each submission before it runs, and `sas_connect()`; `sas_session()` still makes the session |
 | `sasonr.connections = FALSE` | no session in the pane by itself; `sas_connect()` still adds one |
 
 The environment variable `SASONR_CONNECTIONS` does the same. If a call to

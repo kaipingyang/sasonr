@@ -23,19 +23,21 @@ SASHELP and the librefs that LIBNAME statements assigned), the data sets
 of each library and the variables of each data set with their type and
 length (\verb{Char 8}, \verb{Num 8}), format and label. The preview of a data set
 shows its first rows as \code{\link[=sas_work]{sas_work()}} gives them (trailing blanks of
-character values removed). \code{sas_disconnect()} takes the session out of the
-pane; the session itself stays open and keeps its data sets.
+character values removed, values not formatted). \code{sas_disconnect()} takes
+the session out of the pane; the session itself stays open and keeps its
+data sets.
 }
 \details{
 In an interactive R session in RStudio every session made with
 \code{\link[=sas_session]{sas_session()}} is shown in the pane by itself, and the pane is refreshed
 at the end of each submission, so that new WORK data sets appear.
-\code{\link[=sas_session_close]{sas_session_close()}} takes the session out of the pane.
+\code{\link[=sas_session_close]{sas_session_close()}} takes the session out of the pane, and so does
+removing the session (once R has collected it).
 \code{options(sasonr.connections = FALSE)} turns that off (see \link{sasonr_ide});
 \code{sas_connect()} still shows the session. With
 \code{options(sasonr.connections = TRUE)} in an R session without a Connections
-pane, \code{\link[=sas_session]{sas_session()}} and each submission stop with an error before
-anything runs.
+pane, \code{\link[=sas_session]{sas_session()}} makes the session as usual, and each submission to
+it stops with an error before anything runs; so does \code{sas_connect()}.
 
 SASHELP is listed only when a SASHELP directory is set with
 \code{options(sasonr.sashelp_dir)} or the environment variable
@@ -43,6 +45,11 @@ SASHELP is listed only when a SASHELP directory is set with
 that directory. For a member stored as a \code{.sas7bdat} file, the variables
 come from its column attribute file and the preview reads only the rows it
 shows.
+
+Members of a LIBNAME library are read from their files: the variables from
+the file's header, the preview from its first rows. Where the file does
+not give the length of a variable, the type shows without it (\code{Char},
+\code{Num}). A member of a transport file with several members has no preview.
 
 The pane only reads the session: its data sets, their metadata and the
 results are not changed. In a session that is not interactive (\code{Rscript},

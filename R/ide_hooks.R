@@ -41,8 +41,7 @@ ide_hooks_subscribe <- function() {
 
 # A subscriber of feature `feature` that never breaks a run: an R error in
 # `fun` gives one warning per feature (ide_warn_once()) and the answer FALSE.
-# Only a stop of a submission before it runs, or of sas_session() before it
-# returns ("sasonr_hook_stop"), passes.
+# Only a stop of a submission before it runs ("sasonr_hook_stop") passes.
 ide_hooks_guard <- function(feature, fun) {
   force(fun)
   function(...) {

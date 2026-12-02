@@ -6,18 +6,20 @@
 #' of each library and the variables of each data set with their type and
 #' length (`Char 8`, `Num 8`), format and label. The preview of a data set
 #' shows its first rows as [sas_work()] gives them (trailing blanks of
-#' character values removed). `sas_disconnect()` takes the session out of the
-#' pane; the session itself stays open and keeps its data sets.
+#' character values removed, values not formatted). `sas_disconnect()` takes
+#' the session out of the pane; the session itself stays open and keeps its
+#' data sets.
 #'
 #' In an interactive R session in RStudio every session made with
 #' [sas_session()] is shown in the pane by itself, and the pane is refreshed
 #' at the end of each submission, so that new WORK data sets appear.
-#' [sas_session_close()] takes the session out of the pane.
+#' [sas_session_close()] takes the session out of the pane, and so does
+#' removing the session (once R has collected it).
 #' `options(sasonr.connections = FALSE)` turns that off (see [sasonr_ide]);
 #' `sas_connect()` still shows the session. With
 #' `options(sasonr.connections = TRUE)` in an R session without a Connections
-#' pane, [sas_session()] and each submission stop with an error before
-#' anything runs.
+#' pane, [sas_session()] makes the session as usual, and each submission to
+#' it stops with an error before anything runs; so does `sas_connect()`.
 #'
 #' SASHELP is listed only when a SASHELP directory is set with
 #' `options(sasonr.sashelp_dir)` or the environment variable
@@ -25,6 +27,11 @@
 #' that directory. For a member stored as a `.sas7bdat` file, the variables
 #' come from its column attribute file and the preview reads only the rows it
 #' shows.
+#'
+#' Members of a LIBNAME library are read from their files: the variables from
+#' the file's header, the preview from its first rows. Where the file does
+#' not give the length of a variable, the type shows without it (`Char`,
+#' `Num`). A member of a transport file with several members has no preview.
 #'
 #' The pane only reads the session: its data sets, their metadata and the
 #' results are not changed. In a session that is not interactive (`Rscript`,
@@ -83,10 +90,7 @@ sas_connect <- function(session) {
 #' @export
 sas_disconnect <- function(session) {
   check_session(session)
-  if (!ide_conn_can_call()) {
-    return(invisible(FALSE))
-  }
-  invisible(ide_conn_close(session))
+  invisible(ide_conn_close(session$id))
 }
 
 # Libraries / Explorer (spec 13 section 8): the model lists the libraries of
@@ -97,9 +101,18 @@ sas_disconnect <- function(session) {
 # model only reads the session.  The members of LIBNAME libraries and of
 # SASHELP are read from their files without the session's read cache
 # (lib_member() would add them to the session).
+#
+# The pane holds the session id only: the callbacks find the session through
+# a weak reference (ide_env$conn_refs), so a session the user no longer
+# holds is collected, its finalizer closes it and the connection is closed
+# ("session_closed").
 
-# The sessions shown in the pane, by session id: list(type, host).
+# The sessions shown in the pane, by session id: list(type, host); weak
+# references to them, by session id; the members of transport files, by path
+# (with the size and time of the file they were read from).
 ide_env$connections <- list()
+ide_env$conn_refs <- list()
+ide_env$xpt <- list()
 
 ide_conn_type <- "sasonr"
 
@@ -173,9 +186,24 @@ ide_conn_lib <- function(session, key) {
 
 ide_conn_lib_members <- function(lib) {
   if (identical(lib$engine, "XPORT")) {
-    return(vapply(xpt_meta(lib$path)$members, function(m) tolower(m$name), ""))
+    return(vapply(ide_conn_xpt_meta(lib$path)$members, function(m) tolower(m$name), ""))
   }
-  sub("[.]sas7bdat$", "", list.files(lib$path, pattern = "[.]sas7bdat$", ignore.case = TRUE))
+  files <- list.files(lib$path, pattern = "[.]sas7bdat$", ignore.case = TRUE)
+  tolower(sub("[.]sas7bdat$", "", files, ignore.case = TRUE))
+}
+
+# The members of a transport file (xpt_meta()), read once per version of the
+# file (its size and modification time).
+ide_conn_xpt_meta <- function(path) {
+  info <- file.info(path)
+  stamp <- paste(info$size, as.numeric(info$mtime))
+  got <- ide_env$xpt[[path]]
+  if (!is.null(got) && identical(got$stamp, stamp)) {
+    return(got$meta)
+  }
+  meta <- xpt_meta(path)
+  ide_env$xpt[[path]] <- list(stamp = stamp, meta = meta)
+  meta
 }
 
 # The variables of member `member` of library `lib`, in their order: a data
@@ -190,13 +218,13 @@ ide_conn_columns <- function(session, lib, member) {
 }
 
 # The type text of a variable: "Char 8" / "Num 8", then the format and the
-# label in quotes when it has them.  A length that is not known (NA) is left
-# out.
+# label in quotes (a quote in it doubled) when it has them.  A length that is
+# not known (NA) is left out.
 ide_conn_type_text <- function(type, len, format, label) {
   txt <- ifelse(type == "char", "Char", "Num")
   txt <- ifelse(is.na(len), txt, paste(txt, len))
   txt <- ifelse(nzchar(format), paste(txt, toupper(format)), txt)
-  ifelse(nzchar(label), paste0(txt, ' "', label, '"'), txt)
+  ifelse(nzchar(label), paste0(txt, ' "', gsub('"', '""', label, fixed = TRUE), '"'), txt)
 }
 
 # The variables of a member: list(name, type, len, format, label), the names
@@ -218,12 +246,11 @@ ide_conn_vars <- function(session, key, mem) {
     v <- ide_conn_xpt_member(lib, mem)$vars
     return(list(name = v$name, type = v$type, len = v$len, format = v$format, label = v$label))
   }
-  df <- haven::read_sas(ide_conn_sas7bdat(lib$path, mem), n_max = 0L)
-  ide_conn_df_vars(df, len = FALSE)
+  ide_conn_df_vars(haven::read_sas(ide_conn_sas7bdat(lib$path, mem), n_max = 0L))
 }
 
 ide_conn_xpt_member <- function(lib, mem) {
-  members <- xpt_meta(lib$path)$members
+  members <- ide_conn_xpt_meta(lib$path)$members
   k <- match(mem, vapply(members, function(m) tolower(m$name), ""))
   if (is.na(k)) {
     rlang::abort(paste0("The member ", toupper(mem), " is not in the library."))
@@ -241,7 +268,8 @@ ide_conn_sas7bdat <- function(dir, mem) {
 }
 
 # The variables of a SASHELP member: from its column attribute file (the
-# data are not read), or from the .rds data frame.
+# data are not read), or from the .rds data frame (an R object is read as a
+# whole).
 ide_conn_sashelp_vars <- function(mem) {
   f <- sashelp_files(mem)
   if (is.null(f)) {
@@ -249,8 +277,7 @@ ide_conn_sashelp_vars <- function(mem) {
   }
   if (!is.null(f$rds)) {
     d <- readRDS(f$rds)
-    m <- meta_from_df(d)
-    cv <- contents_vars(m)
+    cv <- contents_vars(meta_from_df(d))
     return(list(name = names(d), type = cv$type, len = cv$len, format = cv$fmt, label = cv$label))
   }
   m <- utils::read.csv(f$meta, stringsAsFactors = FALSE, colClasses = "character")
@@ -267,24 +294,40 @@ ide_conn_sashelp_vars <- function(mem) {
   )
 }
 
-# The variables of a data frame read with haven (its column attributes); the
-# length is not in them.
-ide_conn_df_vars <- function(df, len = TRUE) {
-  attr_text <- function(x, a) {
-    v <- attr(x, a, exact = TRUE)
-    if (is.character(v) && length(v) == 1L && !is.na(v)) v else ""
+# The variables of a data frame read with haven (its column attributes): the
+# length when haven gives it (the `width` of its `haven_meta` attribute),
+# else NA.
+ide_conn_df_vars <- function(df) {
+  text_attr <- function(x) {
+    if (is.character(x) && length(x) == 1L && !is.na(x)) x else ""
   }
+  one <- function(x) {
+    meta <- attr(x, "haven_meta", exact = TRUE)
+    width <- attr(meta, "width", exact = TRUE)
+    fmt <- text_attr(attr(x, "format.sas", exact = TRUE))
+    if (!nzchar(fmt)) {
+      fmt <- text_attr(attr(meta, "format", exact = TRUE))
+    }
+    list(
+      len = if (is.numeric(width) && length(width) == 1L) as.integer(width) else NA_integer_,
+      format = fmt,
+      label = text_attr(attr(x, "label", exact = TRUE))
+    )
+  }
+  a <- lapply(df, one)
   list(
     name = names(df),
-    type = ifelse(vapply(df, is.character, TRUE), "char", "num"),
-    len = rep(NA_integer_, ncol(df)),
-    format = unname(vapply(df, attr_text, "", "format.sas")),
-    label = unname(vapply(df, attr_text, "", "label"))
+    type = unname(ifelse(vapply(df, is.character, TRUE), "char", "num")),
+    len = unname(vapply(a, `[[`, 1L, "len")),
+    format = unname(vapply(a, `[[`, "", "format")),
+    label = unname(vapply(a, `[[`, "", "label"))
   )
 }
 
 # The first `n` rows of a member as sas_work() gives them: names in display
-# case, trailing blanks of character values removed.
+# case, trailing blanks of character values removed.  A member of a
+# transport file with several members gives no rows (haven reads the first
+# member only).
 ide_conn_preview <- function(session, lib, member, n) {
   key <- tolower(lib)
   mem <- tolower(member)
@@ -302,9 +345,7 @@ ide_conn_preview <- function(session, lib, member, n) {
   } else {
     lib <- ide_conn_lib(session, key)
     if (identical(lib$engine, "XPORT")) {
-      d <- haven::read_xpt(lib$path, n_max = n)
-      names(d) <- ide_conn_xpt_member(lib, mem)$vars$name
-      d
+      ide_conn_xpt_rows(lib, mem, n)
     } else {
       haven::read_sas(ide_conn_sas7bdat(lib$path, mem), n_max = n)
     }
@@ -315,6 +356,18 @@ ide_conn_preview <- function(session, lib, member, n) {
   })
   # a plain data frame (no attributes of the file or of a tibble)
   data.frame(cols, check.names = FALSE, stringsAsFactors = FALSE)
+}
+
+ide_conn_xpt_rows <- function(lib, mem, n) {
+  meta <- ide_conn_xpt_meta(lib$path)
+  v <- ide_conn_xpt_member(lib, mem)$vars
+  if (length(meta$members) != 1L) {
+    empty <- lapply(v$type, function(t) if (t == "char") character() else numeric())
+    return(stats::setNames(empty, v$name))
+  }
+  d <- haven::read_xpt(lib$path, n_max = n)
+  names(d) <- v$name
+  d
 }
 
 # The first `n` rows of a SASHELP member; of a .sas7bdat member only those
@@ -336,20 +389,81 @@ ide_conn_sashelp_rows <- function(mem, n) {
 
 # Adapter ----------------------------------------------------------------------
 
-# A callback of the pane: an error gives one warning (ide_warn_once()) and
-# the value `empty`; the pane never gets an R error.
-ide_conn_guard <- function(fun, empty) {
+# The session of id `id`, or NULL when it is gone.
+ide_conn_session <- function(id) {
+  ref <- ide_env$conn_refs[[id]]
+  if (is.null(ref)) {
+    return(NULL)
+  }
+  rlang::wref_key(ref)
+}
+
+# A callback of the pane for the session of id `id`: `fun(session, ...)`.
+# When the session is gone, the connection is closed and the answer is
+# `empty`; an error gives one warning (ide_warn_once()) and `empty`.  The
+# pane never gets an R error.
+ide_conn_callback <- function(id, fun, empty) {
+  force(id)
   force(fun)
+  force(empty)
   function(...) {
-    tryCatch(fun(...), error = function(e) {
-      ide_warn_once("connections", conditionMessage(e))
-      empty
-    })
+    tryCatch(
+      {
+        session <- ide_conn_session(id)
+        if (is.null(session)) {
+          ide_conn_close(id)
+          return(empty)
+        }
+        fun(session, ...)
+      },
+      error = function(e) {
+        ide_warn_once("connections", conditionMessage(e))
+        empty
+      }
+    )
   }
 }
 
 ide_conn_empty <- function() {
   data.frame(name = character(), type = character(), stringsAsFactors = FALSE)
+}
+
+# The functions the pane calls for the session of id `id`; they hold the id,
+# never the session.
+ide_conn_functions <- function(id) {
+  list(
+    listObjects = ide_conn_callback(
+      id,
+      function(session, ...) {
+        a <- list(...)
+        if (is.null(a$schema)) {
+          ide_conn_libraries(session)
+        } else {
+          ide_conn_members(session, a$schema)
+        }
+      },
+      ide_conn_empty()
+    ),
+    listColumns = ide_conn_callback(
+      id,
+      function(session, ...) {
+        a <- list(...)
+        ide_conn_columns(session, a$schema, a$table)
+      },
+      ide_conn_empty()
+    ),
+    previewObject = ide_conn_callback(
+      id,
+      function(session, rowLimit, ...) {
+        a <- list(...)
+        ide_conn_preview(session, a$schema, a$table, rowLimit)
+      },
+      data.frame()
+    ),
+    # the disconnect button: whatever the settings, the IDE is there
+    disconnect = function() ide_conn_close(id, force = TRUE),
+    results = ide_conn_callback(id, function(session) sas_results(session), NULL)
+  )
 }
 
 # Register `session` with the connection observer.  TRUE when the call did
@@ -359,40 +473,23 @@ ide_conn_open <- function(session, caps = ide_caps()) {
   if (is.null(observer)) {
     return(FALSE)
   }
-  host <- session$id
-  list_objects <- function(...) {
-    a <- list(...)
-    if (is.null(a$schema)) {
-      ide_conn_libraries(session)
-    } else {
-      ide_conn_members(session, a$schema)
-    }
-  }
-  list_columns <- function(...) {
-    a <- list(...)
-    ide_conn_columns(session, a$schema, a$table)
-  }
-  preview <- function(rowLimit, ...) {
-    a <- list(...)
-    ide_conn_preview(session, a$schema, a$table, rowLimit)
-  }
+  id <- session$id
+  ide_env$conn_refs[[id]] <- rlang::new_weakref(session)
+  fns <- ide_conn_functions(id)
   ok <- FALSE
   ide_call(
     function() {
       observer$connectionOpened(
         type = ide_conn_type,
-        host = host,
-        displayName = paste("sasonr", host),
+        host = id,
+        displayName = paste("sasonr", id),
         connectCode = "library(sasonr)\ns <- sas_session()",
-        disconnect = function() sas_disconnect(session),
+        disconnect = fns$disconnect,
         listObjectTypes = ide_conn_object_types,
-        listObjects = ide_conn_guard(list_objects, ide_conn_empty()),
-        listColumns = ide_conn_guard(list_columns, ide_conn_empty()),
-        previewObject = ide_conn_guard(preview, data.frame()),
-        actions = list(
-          Results = list(icon = "", callback = function() sas_results(session))
-        ),
-        connectionObject = session
+        listObjects = fns$listObjects,
+        listColumns = fns$listColumns,
+        previewObject = fns$previewObject,
+        actions = list(Results = list(icon = "", callback = fns$results))
       )
       ok <<- TRUE
     },
@@ -400,20 +497,31 @@ ide_conn_open <- function(session, caps = ide_caps()) {
     .caps = caps
   )
   if (ok) {
-    ide_env$connections[[host]] <- list(type = ide_conn_type, host = host)
+    ide_env$connections[[id]] <- list(type = ide_conn_type, host = id)
+  } else {
+    ide_env$conn_refs[[id]] <- NULL
   }
   ok
 }
 
-# Tell the observer that the session is closed (when it is shown).
-ide_conn_close <- function(session) {
-  con <- ide_env$connections[[session$id]]
+# Take the session of id `id` out of the pane (when it is shown): the record
+# is always dropped; the observer is called in an interactive session that
+# is not rendering with knitr, and (unless `force`) with the IDE features
+# not turned off.
+ide_conn_close <- function(id, force = FALSE) {
+  con <- ide_env$connections[[id]]
+  ide_env$conn_refs[[id]] <- NULL
   if (is.null(con)) {
     return(FALSE)
   }
-  ide_env$connections[[session$id]] <- NULL
+  ide_env$connections[[id]] <- NULL
   observer <- getOption("connectionObserver")
   if (is.null(observer)) {
+    return(FALSE)
+  }
+  if (
+    !force && isFALSE(tryCatch(ide_setting("sasonr.ide", "SASONR_IDE"), error = function(e) FALSE))
+  ) {
     return(FALSE)
   }
   ok <- FALSE
@@ -443,24 +551,17 @@ ide_conn_update <- function(session) {
 
 # The subscribers (ide_hooks.R).
 
-# Whether the connections feature is on; an explicit TRUE without the
-# capability stops the caller (sas_session() or a submission) here.
-ide_conn_feature_on <- function() {
-  tryCatch(
-    ide_feature_on("connections"),
-    sasonr_ide_unavailable = function(e) {
-      class(e) <- c("sasonr_hook_stop", class(e))
-      stop(e)
-    }
-  )
-}
-
-# "session_opened": show a session of the user in the pane.
+# "session_opened": show a session of the user in the pane.  An explicit
+# TRUE without the capability does not stop sas_session() (the session would
+# be lost); the first submission stops instead (ide_conn_on_start()).
 ide_conn_on_open <- function(session) {
-  if (!isTRUE(session$user) || !ide_conn_feature_on()) {
+  if (!isTRUE(session$user)) {
     return(FALSE)
   }
-  ide_conn_open(session)
+  on <- tryCatch(ide_feature_on("connections"), sasonr_ide_unavailable = function(e) FALSE)
+  if (on) {
+    ide_conn_open(session)
+  }
   FALSE
 }
 
@@ -468,7 +569,13 @@ ide_conn_on_open <- function(session) {
 # submission before it runs.
 ide_conn_on_start <- function(session) {
   if (isTRUE(session$user)) {
-    ide_conn_feature_on()
+    tryCatch(
+      ide_feature_on("connections"),
+      sasonr_ide_unavailable = function(e) {
+        class(e) <- c("sasonr_hook_stop", class(e))
+        stop(e)
+      }
+    )
   }
   FALSE
 }
@@ -483,6 +590,6 @@ ide_conn_on_finish <- function(session) {
 
 # "session_closed": take the session out of the pane.
 ide_conn_on_close <- function(session) {
-  ide_conn_close(session)
+  ide_conn_close(session$id)
   FALSE
 }
