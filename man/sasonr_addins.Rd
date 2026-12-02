@@ -22,7 +22,8 @@ submit commands of a SAS client:
 \itemize{
 \item \strong{Submit SAS file} (\code{sasonr_addin_run_file()}) submits the whole
 document of the editor. A document that has a file is saved first; a
-new document that was never saved is submitted as it is. A document
+new document that was never saved (or whose path is not a file on disk,
+such as \code{Untitled-1}) is submitted as it is. A document
 whose file name ends in something other than \code{.sas} is not submitted.
 \item \strong{Submit SAS selection} (\code{sasonr_addin_run_selection()}) submits the
 selected text, or the line of the cursor when nothing is selected.

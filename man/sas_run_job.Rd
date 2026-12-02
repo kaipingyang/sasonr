@@ -13,56 +13,86 @@ sas_run_job(file, ..., result = NULL, name = NULL)
 \code{session} cannot be given: the program runs in another R process.}
 
 \item{result}{The RDS file for the result. \code{NULL} (the default) is a new
-file in the temporary directory of this R session, named after the
-program (\verb{<tempdir>/sasonr/prog-<random>.rds}); it is removed when R
-ends, so give a path to keep the result.}
+file named after the program in the \code{jobs} folder of the user cache
+directory (\verb{<cache>/jobs/prog-<random>.rds}).}
 
 \item{name}{The name of the job; the default is the file name.}
 }
 \value{
 A \code{sasonr_job} object, invisibly: a list with \code{name}, \code{file},
-\code{result} (the RDS file), \code{log} (the log file of a callr process,
-otherwise \code{NULL}), \code{backend} (\code{"rstudio"} or \code{"callr"}), \code{id} (the
-RStudio job) and \code{process} (the callr process).
+\code{result} (the RDS file), \code{status} (the status file), \code{log} (the log
+file of a callr process, otherwise \code{NULL}), \code{backend} (\code{"rstudio"} or
+\code{"callr"}), \code{id} (the RStudio job) and \code{process} (the callr process).
 }
 \description{
 \code{sas_run_job()} runs a SAS program file with \code{\link[=sas_run]{sas_run()}} in another R
 process, so the console stays free while it runs. The result is saved to
 an RDS file when the program ends; read it back with \code{readRDS()}.
 }
-\details{
-Where the program runs:
+\section{Where the program runs}{
+
 \itemize{
 \item In RStudio it runs as a background job (\code{rstudioapi::jobRunScript()}).
 The Background Jobs pane lists it with its progress: a line per step
 as it ends, then the log and the listing.
 \item Elsewhere (Positron, VS Code, a terminal, \code{Rscript}) it runs in a
-background R process of the callr package. The log and the listing go
-to a text file next to the result (\code{.log} instead of \code{.rds}). The
-process is in \code{job$process}: \code{job$process$is_alive()} tells whether it
-still runs, and \code{job$process$get_result()} returns the result once it
-has ended.
+background R process of the callr package. The progress lines, the log
+and the listing go to a text file next to the result (\code{.log} instead of
+\code{.rds}). The process is in \code{job$process}: \code{job$process$is_alive()}
+tells whether it still runs.
 }
 
 Without RStudio's background jobs and without the callr package,
 \code{sas_run_job()} stops with an error of class \code{sasonr_ide_unavailable}.
 \code{options(sasonr.jobs = FALSE)} uses the callr process in RStudio too (see
 \link{sasonr_ide}).
+}
+
+\section{The background R process}{
+
+
+The process starts like a new R session: it reads the startup files
+(\code{.Rprofile}) in both cases. Then it takes the settings of the console:
+\itemize{
+\item the library paths (\code{.libPaths()});
+\item every \verb{sasonr.*} option (\code{sasonr.center}, \code{sasonr.on_error},
+\code{sasonr.strict}, \code{sasonr.sashelp_dir}, ...) and every \verb{SASONR_*}
+environment variable, except those of the IDE features (see
+\link{sasonr_ide}), which are off in the background process.
+}
+
+So the program gives the result that \code{sas_run()} gives in the console.
+The program file is read as UTF-8 text, as the editor of the IDE reads it.
 
 The program runs in a session of its own, as \code{sas_run(code)} without a
 session: the WORK data sets of the console session are not there; give
-data frames with \verb{work =}. The IDE features (results page, Markers,
-Connections) are not used in the background process. The result is the
-one \code{sas_run()} returns in the console.
+data frames with \verb{work =}.
 
-The result file is written only when the run ends without an R error
-(an ERROR in the SAS log is not an R error). After an R error the job
-output (or the log file) shows the error, and the result file is not
-there.
+The process loads the installed sasonr, not a development copy loaded
+with \code{pkgload::load_all()}. When the sasonr of the console is not the
+installed one, \code{sas_run_job()} gives a warning of class
+\code{sasonr_job_version}.
 }
+
+\section{The result}{
+
+
+The result file is written when the run ends without an R error (an
+ERROR in the SAS log is not an R error). A status file next to it
+(\code{.status}) says \code{running}, \code{done}, or \verb{failed:} with the R error; the
+printed job shows it. A result or log file of an earlier run with the
+same name is removed when the job starts.
+
+Unless \verb{result =} names another file, the files of a job are kept in the
+user cache directory of sasonr, \code{tools::R_user_dir("sasonr", "cache")},
+in the folder \code{jobs}. They are kept after R ends (and after a restart of
+R while a job runs); remove them when they are no longer needed.
+}
+
 \examples{
 \dontrun{
 job <- sas_run_job("long_program.sas")
+job
 # ... later, when the job has ended
 res <- readRDS(job$result)
 res

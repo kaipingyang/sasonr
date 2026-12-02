@@ -17,6 +17,14 @@ ad_ctx <- function(contents, path = "", sel_text = "", row = 1L) {
   )
 }
 
+# A file on disk (the document of the editor has a path that exists).
+ad_file <- function(name, env = parent.frame()) {
+  dir <- withr::local_tempdir(.local_envir = env)
+  path <- file.path(dir, name)
+  writeLines("", path)
+  path
+}
+
 # An interactive session in an IDE with an editor holding `ctx`; the
 # session of the addins lives in `calls$env`, saves are recorded.
 ad_local_ide <- function(ctx, fail = FALSE, env = parent.frame()) {
@@ -81,7 +89,7 @@ test_that("the code of a selection is its text, or the line of the cursor", {
 })
 
 test_that("Submit SAS file runs the document in sasonr_session and prints the result", {
-  calls <- ad_local_ide(ad_ctx(strsplit(ad_prog, "\n")[[1]], path = "/tmp/x/prog.sas"))
+  calls <- ad_local_ide(ad_ctx(strsplit(ad_prog, "\n")[[1]], path = ad_file("prog.sas")))
   expect_message(
     out <- capture.output(res <- sasonr_addin_run_file()),
     class = "sasonr_message"
@@ -113,7 +121,7 @@ test_that("a new document is submitted without saving; the session is kept", {
 })
 
 test_that("Submit SAS file refuses a document that is not a SAS program", {
-  calls <- ad_local_ide(ad_ctx("x <- 1", path = "/tmp/x/analysis.R"))
+  calls <- ad_local_ide(ad_ctx("x <- 1", path = ad_file("analysis.R")))
   expect_error(sasonr_addin_run_file(), class = "sasonr_addin")
   expect_identical(calls$saved, character())
   expect_null(calls$env$sasonr_session)
@@ -164,4 +172,18 @@ test_that("the addins are listed in addins.dcf with their bindings", {
   expect_identical(unname(x[, "Name"]), c("Submit SAS file", "Submit SAS selection"))
   expect_identical(unname(x[, "Binding"]), c("sasonr_addin_run_file", "sasonr_addin_run_selection"))
   expect_true(all(x[, "Binding"] %in% getNamespaceExports("sasonr")))
+})
+
+test_that("a path that is not a file on disk is a new document", {
+  calls <- ad_local_ide(ad_ctx(strsplit(ad_prog, "\n")[[1]], path = "Untitled-1"))
+  suppressMessages(capture.output(res <- sasonr_addin_run_file()))
+  expect_identical(calls$saved, character())
+  expect_s3_class(res, "sasonr_result")
+})
+
+test_that("an empty document submits nothing, with its own message", {
+  calls <- ad_local_ide(ad_ctx(c("", "  ")))
+  expect_message(res <- sasonr_addin_run_file(), "the document is empty")
+  expect_null(res)
+  expect_null(calls$env$sasonr_session)
 })

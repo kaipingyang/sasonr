@@ -5,7 +5,8 @@
 #'
 #' * **Submit SAS file** (`sasonr_addin_run_file()`) submits the whole
 #'   document of the editor. A document that has a file is saved first; a
-#'   new document that was never saved is submitted as it is. A document
+#'   new document that was never saved (or whose path is not a file on disk,
+#'   such as `Untitled-1`) is submitted as it is. A document
 #'   whose file name ends in something other than `.sas` is not submitted.
 #' * **Submit SAS selection** (`sasonr_addin_run_selection()`) submits the
 #'   selected text, or the line of the cursor when nothing is selected.
@@ -56,7 +57,7 @@ sasonr_addin_run_file <- function() {
     }
     ide_call(ide_addin_save_api, ctx$id, .feature = "addins")
   }
-  ide_addin_submit(ide_addin_file_code(ctx))
+  ide_addin_submit(ide_addin_file_code(ctx), empty = "the document is empty")
 }
 
 #' @rdname sasonr_addins
@@ -93,10 +94,11 @@ ide_addin_selection_code <- function(ctx) {
   lines[[row]]
 }
 
-# The file of the document; "" for a new document.
+# The file of the document; "" for a new document (no path, or a path that
+# is not a file on disk, such as "Untitled-1" in VS Code and Positron).
 ide_addin_path <- function(ctx) {
   path <- ctx$path
-  if (!rlang::is_string(path) || is.na(path)) "" else path
+  if (!rlang::is_string(path) || is.na(path) || !nzchar(path) || !file.exists(path)) "" else path
 }
 
 # The calls of the IDE (functions of their own, so that tests can mock them).
@@ -133,10 +135,10 @@ ide_addin_editor <- function(caps = ide_caps()) {
 
 # Run `code` in the session of the global variable `sasonr_session` (made
 # when it is missing) and print the result.
-ide_addin_submit <- function(code) {
+ide_addin_submit <- function(code, empty = "the selection or the line is empty") {
   if (!nzchar(trimws(code))) {
     cli::cli_inform(
-      c("i" = "Nothing to submit: the selection or the line is empty."),
+      c("i" = "Nothing to submit: {empty}."),
       class = "sasonr_message"
     )
     return(invisible(NULL))
