@@ -7,27 +7,56 @@
 \usage{
 sas_out(x, name = NULL)
 
-sas_tables(x)
+sas_tables(x, match_all = FALSE)
 }
 \arguments{
 \item{x}{The result of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}).}
 
 \item{name}{The name of the data set (\code{NULL}: the only one).}
+
+\item{match_all}{\code{FALSE} (the default): one data set per table name.
+\code{TRUE}: one data set per table.}
 }
 \value{
-\code{sas_out()}: a tibble. \code{sas_tables()}: a list of ODS tables
-(\code{sasonr_ods_table}).
+\code{sas_out()}: a tibble. \code{sas_tables()}: a named list of tibbles
+(class \code{sasonr_ods_data}).
 }
 \description{
 \code{sas_out()} gives an OUTPUT data set of a procedure result as a tibble:
 the variable names as the step wrote them, character values without their
 trailing blanks, and the label, format, informat and length of each
-variable as column attributes. \code{sas_tables()} gives all ODS tables of the
-result, in output order (one per BY group).
+variable as column attributes. \code{sas_tables()} gives the ODS tables of the
+result as the data sets that the ODS OUTPUT statement writes.
+}
+\details{
+By default \code{sas_tables()} gives one tibble per table name, the data set
+of \verb{ODS OUTPUT <name>=<data set>}. The tables of one name (one per BY
+group, for example) are merged into one data set, with the BY variables
+in front.
+
+With \code{match_all = TRUE} it gives one tibble per table, the data sets of
+\verb{ODS OUTPUT <name>(MATCH_ALL)=<data set>}. They are named as MATCH_ALL
+names the data sets: \code{Summary}, \code{Summary1}, \code{Summary2}, and so on. Each
+tibble has two attributes:
+\itemize{
+\item \code{path}: the ODS path of its table (\code{"Means.ByGroup2.Summary"});
+\item \code{by}: the values of its BY group as a named list (\code{NULL} without BY
+groups).
+}
+
+The data sets are available for the PROC MEANS \code{Summary} table and the
+PROC TABULATE \code{Table} table. Other tables, and layouts of these tables
+that ODS OUTPUT does not support in sasonr, stop with an "unsupported"
+error. The listing (\code{\link[=sas_listing]{sas_listing()}}) and the HTML view (\code{\link[=sas_html]{sas_html()}})
+still show them.
 }
 \examples{
 df <- data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))
 res <- df |> sas_proc_means(class = arm, var = aval, output = sas_stats_output(out = "m", mean = m))
 sas_out(res, "m")
-length(sas_tables(res))
+sas_tables(res)
+
+# one data set per BY group
+by_arm <- df |> sas_proc_means(by = arm, var = aval, stats = c(mean))
+names(sas_tables(by_arm, match_all = TRUE))
 }

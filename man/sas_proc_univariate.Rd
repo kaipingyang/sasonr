@@ -20,9 +20,10 @@ formats, the TITLE lines above the output of each analysis variable,
 }
 \value{
 A \code{sasonr_proc_result}, as for \code{\link[=sas_proc_means]{sas_proc_means()}}: printing it
-shows the output; \code{\link[=sas_tables]{sas_tables()}} gives the table of each analysis
-variable, \code{\link[=sas_out]{sas_out()}} an OUTPUT data set, \code{\link[=sas_listing]{sas_listing()}} the listing and
-\code{\link[=sas_log]{sas_log()}} the messages; \code{res$call} the call.
+shows the output; \code{\link[=sas_out]{sas_out()}} gives an OUTPUT data set, \code{\link[=sas_listing]{sas_listing()}}
+the listing and \code{\link[=sas_log]{sas_log()}} the messages; \code{res$call} the call. The ODS
+OUTPUT data sets of its tables are not available yet: \code{\link[=sas_tables]{sas_tables()}}
+stops with an "unsupported" error.
 }
 \description{
 The procedure form of PROC UNIVARIATE: one step on a data frame, without a

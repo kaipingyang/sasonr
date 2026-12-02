@@ -28,6 +28,10 @@
 #             NOTEs), ods_missing (requested tables the step does not
 #             produce), reads_reset (the step reads nothing), freq_lines
 #             (PROC FREQ output that is not an ODS table yet)
+#   ods       what builds the ODS OUTPUT data sets of the tables (sas_tables()):
+#             list(proc, spec, formats) (the registry procedure whose
+#             `ods_output` writer builds them, the spec of the step and the
+#             user formats of its settings), or NULL (no such writer)
 
 proc_result_fields <- c(
   "tables",
@@ -40,7 +44,8 @@ proc_result_fields <- c(
   "groups",
   "diag",
   "call",
-  "obs"
+  "obs",
+  "ods"
 )
 
 proc_result_diag <- function(
@@ -68,7 +73,8 @@ new_sasonr_proc_result <- function(
   groups = NULL,
   diag = proc_result_diag(),
   call = NULL,
-  obs = NULL
+  obs = NULL,
+  ods = NULL
 ) {
   structure(
     list(
@@ -82,7 +88,8 @@ new_sasonr_proc_result <- function(
       groups = groups,
       diag = diag,
       call = call,
-      obs = obs
+      obs = obs,
+      ods = ods
     ),
     class = c("sasonr_proc_result", "list")
   )
@@ -157,6 +164,10 @@ validate_sasonr_proc_result <- function(x) {
         all(vapply(ob, function(v) rlang::is_integerish(v, n = 1L, finite = TRUE), NA)))
   ) {
     bad("`obs` must be list(read, used, excluded) or NULL")
+  }
+  od <- x$ods
+  if (!is.null(od) && !(is.list(od) && identical(names(od), c("proc", "spec", "formats")))) {
+    bad("`ods` must be list(proc, spec, formats) or NULL")
   }
   x
 }

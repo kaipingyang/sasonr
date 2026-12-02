@@ -9,6 +9,14 @@
 #   listing(tables, settings)  the listing of the tables (default:
 #                     render_listing_tables() with the templates)
 #   templates         listing template of each table (render_listing())
+#   ods_output        optional: function(tables, spec, line) that builds the
+#                     ODS OUTPUT data set (list(data, meta)) of the tables of
+#                     one name (ods_output.R): the data sets of `ODS OUTPUT`
+#                     and of sas_tables() (proc_ods_data())
+#   ods_match_all     optional: function(tables, spec, line) that accepts the
+#                     MATCH_ALL form (one data set per output object) of
+#                     several tables of one name or fails loud; without it
+#                     that form fails loud
 #   titles            optional: function(titles, r) that places the TITLE
 #                     lines in the listing `r$listing` (proc_listing_titles();
 #                     default: once above it)
@@ -58,6 +66,7 @@ proc_registry <- list(
     compute = function(d, spec, settings) means_compute(d, spec),
     templates = c(Summary = "base.summary"),
     ods_output = function(tables, spec, line) means_ods_output(tables, spec, line),
+    ods_match_all = function(tables, spec, line) means_ods_match_all(tables, spec, line),
     form = list(
       step_spec = function(step, meta, last) means_step_spec(step, meta, last),
       outputs = function(spec) means_form_outputs(spec)
@@ -137,9 +146,14 @@ proc_registry <- list(
 )
 proc_registry_alias <- c(summary = "means")
 
+proc_registry_key <- function(name) {
+  name <- tolower(name)
+  if (name %in% names(proc_registry_alias)) proc_registry_alias[[name]] else name
+}
+
 proc_registry_entry <- function(name) {
   name <- tolower(name)
-  key <- if (name %in% names(proc_registry_alias)) proc_registry_alias[[name]] else name
+  key <- proc_registry_key(name)
   e <- proc_registry[[key]]
   if (is.null(e)) {
     rlang::abort(
@@ -286,7 +300,11 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
     macro = res$macro %||% list(),
     pages = pages,
     groups = groups,
-    diag = diag
+    diag = diag,
+    # the ODS OUTPUT data sets of the tables, built when asked (sas_tables())
+    ods = if (!is.null(e$ods_output)) {
+      list(proc = proc_registry_key(name), spec = spec, formats = settings$formats)
+    }
   ))
 }
 

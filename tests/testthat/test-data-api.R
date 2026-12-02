@@ -5,17 +5,23 @@ api_d <- data.frame(grp = c("a", "a", "b"), x = c(1, 2, 4))
 api_ref <- function(code) sas_run(code, session = sas_session(work = list(data = api_d)))
 
 test_that("sas_proc_means() returns the table of the same PROC MEANS step", {
-  m <- sas_tables(sas_proc_means(api_d, var = "x", class = "grp", stats = c("n", "mean")))[[1]]
+  res <- sas_proc_means(api_d, var = "x", class = "grp", stats = c("n", "mean"))
   r <- api_ref("proc means data=data n mean; class grp; var x; run;")
+  m <- res$tables[[1]]
   expect_s3_class(m, "sasonr_ods_table")
   expect_identical(as.data.frame(m), as.data.frame(r$ods[[1]]))
   expect_identical(as.data.frame(m)$x_Mean, c(1.5, 4))
+  # sas_tables(): the same values as the ODS OUTPUT data set
+  s <- sas_tables(res)$Summary
+  expect_identical(as.vector(s$x_Mean), c(1.5, 4))
 })
 
-test_that("BY groups give a list of tables", {
-  b <- sas_tables(sas_proc_means(api_d, var = "x", by = "grp"))
-  expect_s3_class(b, "sasonr_ods_list")
-  expect_length(b, 2L)
+test_that("BY groups give one data set, or one per BY group with MATCH_ALL", {
+  b <- sas_proc_means(api_d, var = "x", by = "grp", stats = c("mean"))
+  expect_s3_class(sas_tables(b), "sasonr_ods_data")
+  expect_length(sas_tables(b), 1L)
+  expect_length(sas_tables(b, match_all = TRUE), 2L)
+  expect_error(sas_tables(b, match_all = NA), class = "sasonr_error")
 })
 
 test_that("sas_proc_tabulate() and sas_proc_transpose()", {
@@ -24,9 +30,14 @@ test_that("sas_proc_tabulate() and sas_proc_transpose()", {
     class = grp,
     var = x,
     table = sas_tabulate_table("grp all, x*(n sum)")
-  ))[[1]]
-  r <- api_ref("proc tabulate data=data; class grp; var x; table grp all, x*(n sum); run;")
-  expect_identical(as.data.frame(t), as.data.frame(r$ods[[1]]))
+  ))$Table
+  r <- api_ref(
+    "ods output Table=t; proc tabulate data=data; class grp; var x; table grp all, x*(n sum); run;"
+  )
+  expect_identical(
+    as.data.frame(lapply(t, as.vector)),
+    as.data.frame(lapply(r$work$t, as.vector))
+  )
   tr <- sas_out(sas_proc_transpose(api_d, out = "t", var = x))
   expect_identical(as.vector(tr$COL3), 4)
 })
@@ -36,10 +47,12 @@ test_that("sas_log() and sas_html() take the result", {
   expect_s3_class(sas_log(m), "sasonr_log")
   expect_length(sas_log(m), 0L)
   expect_match(sas_html(m), "<table", fixed = TRUE)
+  expect_length(sas_log(sas_tables(m)), 0L)
   # the WARNINGs of the computation are its log
   t <- sas_proc_tabulate(api_d, class = grp, table = sas_tabulate_table("grp*grp"))
   expect_match(as.character(sas_log(t)), "crossed with itself", fixed = TRUE)
-  expect_match(as.character(sas_log(sas_tables(t))), "crossed with itself", fixed = TRUE)
+  # (a class crossed with itself has no Table data set)
+  expect_error(sas_tables(t), class = "sasonr_unsupported")
 })
 
 test_that("arguments are checked", {
@@ -51,11 +64,21 @@ test_that("arguments are checked", {
   )
 })
 
-# The ODS tables of a PROC FREQ procedure result: one table, or a list of them.
+# The ODS tables of a PROC FREQ procedure result (the computed tables behind
+# the listing and the HTML view; strict mode gates them as sas_tables() does):
+# one table, or a list of them.
 api_freq <- function(df, ...) {
-  tbs <- suppressWarnings(sas_tables(sas_proc_freq(df, ...)))
+  res <- sas_proc_freq(df, ...)
+  suppressWarnings(sasonr:::freq_tables_gate(res$tables))
+  tbs <- structure(res$tables, class = "sasonr_ods_list")
   if (length(tbs) == 1L) tbs[[1]] else tbs
 }
+
+test_that("sas_tables() of a PROC FREQ result fails loud (no ODS OUTPUT data sets yet)", {
+  d <- data.frame(g = c("a", "a", "b"))
+  res <- sas_proc_freq(d, tables = sas_freq_tables("g"))
+  expect_error(sas_tables(res), "OneWayFreqs", class = "sasonr_unsupported")
+})
 
 test_that("sas_proc_freq() gives the OneWayFreqs table of the program", {
   d <- data.frame(g = c("a", "a", "b", NA), w = c(1, 2, 3, 4))
@@ -219,13 +242,13 @@ test_that("sas_proc_means() gives the program's table", {
   r <- sas_run(
     "data t; input arm $ aval; datalines;\nA 10.2\nA 11.8\nB 10.9\nB .\n;\nrun;\nods output Summary = s; proc means data=t n mean std; class arm; var aval; run;"
   )
-  expect_identical(m$aval_Mean, r$work$s$aval_Mean)
-  expect_identical(m$aval_StdDev, r$work$s$aval_StdDev)
+  expect_identical(as.vector(m$aval_Mean), r$work$s$aval_Mean)
+  expect_identical(as.vector(m$aval_StdDev), r$work$s$aval_StdDev)
   s <- tibble::as_tibble(sas_proc_summary(
     df,
     options = sas_means_options(print = TRUE),
     var = aval
   ))
-  expect_identical(s$aval_N, 3)
+  expect_identical(as.vector(s$aval_N), 3)
   expect_error(sas_proc_means(df, data = "t", var = aval), class = "sasonr_error")
 })

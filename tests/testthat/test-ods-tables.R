@@ -1,0 +1,136 @@
+# sas_tables(): the tables of a procedure result as the ODS OUTPUT data sets
+# (one per table name, objects of the same name merged; MATCH_ALL: one per
+# output object).
+
+ot_have <- data.frame(
+  grp = c("a", "a", "b", "b", "b"),
+  arm = c("P", "Q", "P", "Q", "Q"),
+  x = c(1, 2, 4, 5, NA)
+)
+
+# The data set that `ods_stmt` (an ODS OUTPUT statement) followed by `step`
+# writes to WORK as `member`, with its metadata as column attributes.
+ot_ods_data <- function(ods_stmt, step, member) {
+  s <- sas_session(work = list(have = ot_have))
+  on.exit(sas_session_close(s))
+  sas_run(paste0("proc sort data=have; by grp; run;\n", ods_stmt, "\n", step), session = s)
+  sasonr:::meta_to_columns(tibble::as_tibble(get(member, envir = s$work)), s$meta[[member]])
+}
+
+ot_sorted <- ot_have[order(ot_have$grp), ]
+
+test_that("one tibble per table name: the ODS OUTPUT data set of PROC MEANS", {
+  res <- ot_sorted |> sas_proc_means(stats = c(n, mean), class = arm, var = x)
+  tabs <- sas_tables(res)
+  expect_s3_class(tabs, "sasonr_ods_data")
+  expect_named(tabs, "Summary")
+  ref <- ot_ods_data(
+    "ods output Summary=s;",
+    "proc means data=have n mean; class arm; var x; run;",
+    "s"
+  )
+  expect_identical(tabs$Summary, ref)
+  # the table name is the request of the ODS OUTPUT statement
+  expect_identical(attr(tabs$Summary$x_Mean, "format.sas"), attr(ref$x_Mean, "format.sas"))
+})
+
+test_that("the objects of a name are merged: BY variables in front, one data set", {
+  res <- ot_sorted |> sas_proc_means(stats = c(mean), by = grp, var = x)
+  expect_length(res$tables, 2L)
+  tabs <- sas_tables(res)
+  expect_named(tabs, "Summary")
+  expect_named(tabs$Summary, c("grp", "x_Mean"))
+  ref <- ot_ods_data("ods output Summary=s;", "proc means data=have mean; by grp; var x; run;", "s")
+  expect_identical(tabs$Summary, ref)
+})
+
+test_that("as_tibble() and tidy() give the first table of sas_tables()", {
+  res <- ot_sorted |> sas_proc_means(stats = c(mean), by = grp, var = x)
+  expect_identical(tibble::as_tibble(res), sas_tables(res)[[1]])
+  skip_if_not_installed("generics")
+  expect_identical(generics::tidy(res), sas_tables(res)[[1]])
+})
+
+test_that("match_all = TRUE: one tibble per output object, named Summary, Summary1, ...", {
+  res <- ot_sorted |> sas_proc_means(stats = c(mean), by = grp, var = x)
+  tabs <- sas_tables(res, match_all = TRUE)
+  expect_named(tabs, c("Summary", "Summary1"))
+  expect_identical(as.vector(tabs$Summary$grp), "a")
+  expect_identical(as.vector(tabs$Summary1$x_Mean), 4.5)
+  expect_identical(attr(tabs$Summary, "path"), "Means.ByGroup1.Summary")
+  expect_identical(attr(tabs$Summary1, "path"), "Means.ByGroup2.Summary")
+  expect_identical(attr(tabs$Summary1, "by"), list(grp = "b"))
+  # each data set holds the rows of its object only, laid out as the merged one
+  merged <- sas_tables(res)$Summary
+  expect_identical(names(tabs$Summary1), names(merged))
+  # a single object: the same data set in both forms, without a BY group
+  one <- ot_sorted |> sas_proc_means(stats = c(mean), var = x)
+  m1 <- sas_tables(one, match_all = TRUE)
+  expect_named(m1, "Summary")
+  expect_identical(attr(m1$Summary, "path"), "Means.Summary")
+  expect_null(attr(m1$Summary, "by"))
+  attr(m1$Summary, "path") <- NULL
+  expect_identical(m1$Summary, sas_tables(one)$Summary)
+})
+
+test_that("the MATCH_ALL names count on from a trailing number", {
+  expect_identical(
+    sasonr:::ods_match_all_names("Summary", 3L),
+    c("Summary", "Summary1", "Summary2")
+  )
+  expect_identical(sasonr:::ods_match_all_names("May5", 3L), c("May5", "May6", "May7"))
+})
+
+test_that("layouts outside the ODS OUTPUT rules sasonr has fail loud", {
+  # MATCH_ALL of several objects with CLASS variables or counts
+  bc <- ot_sorted |> sas_proc_means(stats = c(n, mean), by = grp, class = arm, var = x)
+  expect_error(sas_tables(bc, match_all = TRUE), class = "sasonr_unsupported")
+  expect_s3_class(sas_tables(bc)$Summary, "tbl_df")
+  # an option of the Summary table that ODS OUTPUT does not support
+  md <- ot_sorted |>
+    sas_proc_means(options = sas_means_options(maxdec = 2), stats = c(mean), var = x)
+  expect_error(sas_tables(md), "MAXDEC", class = "sasonr_unsupported")
+  expect_error(tibble::as_tibble(md), class = "sasonr_unsupported")
+  # PROC TABULATE with BY groups
+  tb <- ot_sorted |>
+    sas_proc_tabulate(by = grp, class = arm, table = sas_tabulate_table("arm, n"))
+  expect_error(sas_tables(tb), "BY", class = "sasonr_unsupported")
+  expect_match(sas_html(tb), "<table", fixed = TRUE)
+  # a procedure whose ODS OUTPUT data sets are not built yet
+  fr <- ot_have |> sas_proc_freq(tables = sas_freq_tables("grp"))
+  expect_error(sas_tables(fr), "OneWayFreqs", class = "sasonr_unsupported")
+  expect_error(tibble::as_tibble(fr), class = "sasonr_unsupported")
+  expect_match(sas_html(fr), "<table", fixed = TRUE)
+})
+
+test_that("strict mode still gates the full-precision FREQ tables first", {
+  d <- data.frame(g = c("a", "a", "b"), h = c("x", "y", "y"))
+  res <- d |> sas_proc_freq(tables = sas_freq_tables("g*h / chisq"))
+  expect_error(sas_tables(res), "TABLE_CHISQ", class = "sasonr_strict_error")
+  withr::local_options(sasonr.strict = FALSE)
+  expect_error(suppressWarnings(sas_tables(res)), class = "sasonr_unsupported")
+})
+
+test_that("PROC TABULATE: the Table data set of ODS OUTPUT", {
+  res <- ot_have |>
+    sas_proc_tabulate(class = arm, var = x, table = sas_tabulate_table("arm, x*(n sum)"))
+  tabs <- sas_tables(res)
+  expect_named(tabs, "Table")
+  ref <- ot_ods_data(
+    "ods output Table=t;",
+    "proc tabulate data=have; class arm; var x; table arm, x*(n sum); run;",
+    "t"
+  )
+  expect_identical(tabs$Table, ref)
+  expect_identical(tibble::as_tibble(res), ref)
+})
+
+test_that("the list keeps the messages of the computation", {
+  t <- ot_have |> sas_proc_tabulate(class = grp, table = sas_tabulate_table("grp*grp"))
+  expect_error(sas_tables(t), class = "sasonr_unsupported")
+  m <- ot_sorted |> sas_proc_means(stats = c(mean), var = x)
+  expect_s3_class(sas_log(sas_tables(m)), "sasonr_log")
+  expect_error(sas_html(sas_tables(m)), class = "sasonr_error")
+  out <- capture.output(print(sas_tables(m)))
+  expect_true(any(grepl("Summary", out, fixed = TRUE)))
+})

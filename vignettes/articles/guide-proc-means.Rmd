@@ -276,17 +276,23 @@ its parts: the log, the listing, the HTML document, the tables and the output
 data sets.
 For PROC MEANS:
 
-* `as_tibble()` and `tidy()` give the Summary table;
+* `as_tibble()` and `tidy()` give the Summary table as the data set of
+  `ODS OUTPUT Summary=`;
 * `sas_out()` gives the data set of an OUTPUT statement.
+
+The ODS OUTPUT data set of a step with MAXDEC= is not supported yet: for `m`
+`as_tibble()` stops with an "unsupported" error.
+The same step without MAXDEC= has it:
 
 ```{r}
 cat(sas_listing(m), sep = "\n")
-tibble::as_tibble(m)
+m2 <- trial |> sas_proc_means(stats = c(n, mean), class = arm, var = aval)
+tibble::as_tibble(m2)
 ```
 
 ### The OUTPUT data set
 
-`as_tibble()` is the printed Summary table: one row per combination of CLASS
+`as_tibble()` is the Summary table: one row per combination of CLASS
 levels in that table.
 The other combinations of the CLASS variables are in the data set of
 OUTPUT OUT=, one row per `_TYPE_`, including the overall row with `_TYPE_` 0.

@@ -16,8 +16,9 @@ As \code{\link[=sas_log]{sas_log()}}.
 }
 \description{
 Methods: a result of \code{\link[=sas_run]{sas_run()}} and a session (the log events of the
-submissions), an ODS table or list of tables (\code{\link[=sas_tables]{sas_tables()}}: the WARNINGs
-and NOTEs of the computation that made them), and a
+submissions), an ODS table or list of tables, the data sets of
+\code{\link[=sas_tables]{sas_tables()}} (the WARNINGs and NOTEs of the computation that made
+them), and a
 procedure result (\code{\link[=sas_proc_means]{sas_proc_means()}}: the same).
 }
 \keyword{internal}

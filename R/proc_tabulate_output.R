@@ -57,6 +57,9 @@ tab_output_data <- function(tables, sp, line) {
   if (!length(tables)) {
     no("no table")
   }
+  if (any(vapply(tables, function(tb) !is.null(attr(tb, "by", exact = TRUE)), NA))) {
+    no("BY groups")
+  }
   info <- sp$info
   cn <- names(sp$class)
   if (!length(cn)) {

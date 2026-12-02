@@ -396,3 +396,120 @@ ods_trace_lines <- function(tables, step) {
   }
   out
 }
+
+# The ODS OUTPUT data sets of a procedure result (sas_tables()).
+#
+# Without MATCH_ALL: one data set per table name, in the order the names
+# first occur, each built from all the tables of that name by the writer of
+# the procedure (`ods_output` of its registry entry), exactly as `ODS OUTPUT
+# <name>=<data set>` builds it in a program: the BY variables in front, the
+# objects of the name concatenated.  With MATCH_ALL: one data set per table,
+# named by ods_match_all_names(), each with the `path` of its table and the
+# values of its BY group (`by`, NULL without BY groups); a name with several
+# tables needs the `ods_match_all` check of the procedure.  `first`: only
+# the data set(s) of the first table name (as_tibble()).  A procedure
+# without a writer, a table name its writer does not build and every layout
+# the writer does not support fail loud.  Returns a named list of tibbles.
+proc_ods_data <- function(x, match_all = FALSE, first = FALSE) {
+  tables <- x$tables
+  tnames <- vapply(tables, function(tb) attr(tb, "name", exact = TRUE) %||% "", "")
+  want <- unique(tnames)
+  if (isTRUE(first)) {
+    want <- want[1]
+  }
+  od <- x$ods
+  if (is.null(od)) {
+    abort_unsupported(
+      paste0(
+        "the ODS OUTPUT data sets of the PROC ",
+        proc_result_name(x),
+        " tables ",
+        paste(want, collapse = ", "),
+        " (the listing is `sas_listing()`, the HTML view `sas_html()`)"
+      ),
+      NULL
+    )
+  }
+  e <- proc_registry_entry(od$proc)
+  line <- od$spec$line
+  bad <- setdiff(want, names(e$templates))
+  if (length(bad)) {
+    abort_unsupported(
+      paste0("the ODS OUTPUT data set of the PROC ", toupper(od$proc), " table ", bad[1]),
+      line
+    )
+  }
+  build <- function(tbs) {
+    with_fmt_catalog(od$formats, out_data_tibble(e$ods_output(tbs, od$spec, line)))
+  }
+  out <- list()
+  for (nm in want) {
+    hit <- tables[tnames == nm]
+    if (!isTRUE(match_all)) {
+      out[[nm]] <- build(hit)
+      next
+    }
+    if (length(hit) > 1L) {
+      if (is.null(e$ods_match_all)) {
+        abort_unsupported(
+          paste0(
+            "ODS OUTPUT ",
+            nm,
+            "(MATCH_ALL) of ",
+            length(hit),
+            " tables of PROC ",
+            toupper(od$proc)
+          ),
+          line
+        )
+      }
+      e$ods_match_all(hit, od$spec, line)
+    }
+    dsn <- ods_match_all_names(nm, length(hit))
+    for (i in seq_along(hit)) {
+      d <- build(hit[i])
+      attr(d, "path") <- attr(hit[[i]], "path", exact = TRUE)
+      attr(d, "by") <- attr(hit[[i]], "by", exact = TRUE)$values
+      out[[dsn[i]]] <- d
+    }
+  }
+  out
+}
+
+# The names of the data sets of ODS OUTPUT <name>(MATCH_ALL): the name, then
+# the name with 1, 2, ... appended, or, when the name ends in a number, the
+# numbers that follow it (May5, May6, May7).
+ods_match_all_names <- function(name, n) {
+  if (n < 1L) {
+    return(character())
+  }
+  num <- regmatches(name, regexpr("[0-9]+$", name))
+  if (length(num)) {
+    stem <- substr(name, 1L, nchar(name) - nchar(num))
+    return(paste0(stem, as.numeric(num) + seq_len(n) - 1L))
+  }
+  c(name, if (n > 1L) paste0(name, seq_len(n - 1L)))
+}
+
+# MATCH_ALL of the Summary tables of several BY groups: one data set per BY
+# group, the BY variables and the statistic columns of one analysis
+# variable.  CLASS variables, counts (whose BEST<w>. width comes from the
+# counts of the data set) and several analysis variables fail loud.
+means_ods_match_all <- function(tables, sp, line) {
+  no <- function(what) {
+    abort_unsupported(paste("ODS OUTPUT Summary(MATCH_ALL) of PROC MEANS with", what), line)
+  }
+  if (!length(sp$by)) {
+    no("several tables without BY groups")
+  }
+  if (length(sp$class)) {
+    no("CLASS variables")
+  }
+  if ("n" %in% sp$stats) {
+    no("the statistic N")
+  }
+  if (length(sp$vars) != 1L) {
+    no("more than one analysis variable")
+  }
+  invisible(TRUE)
+}

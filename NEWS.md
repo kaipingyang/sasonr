@@ -11,6 +11,18 @@ the development version provides.
   refreshed after each submission with output; `options(sasonr.results_page =
   FALSE)` turns that off. New article "IDE integration".
 
+* Breaking: `sas_tables()` of a procedure result now gives the tables as the
+  data sets of the ODS OUTPUT statement: one tibble per table name, with the
+  tables of one name merged and the BY variables in front. `sas_tables(x,
+  match_all = TRUE)` gives one data set per table, named `Summary`,
+  `Summary1`, ..., with its ODS path and BY values as attributes.
+  `as_tibble()` and `tidy()` give the first of them. The data sets are
+  available for the PROC MEANS Summary and PROC TABULATE Table tables.
+  `sas_tables()`, `as_tibble()` and `tidy()` of PROC FREQ, PROC UNIVARIATE
+  and PROC COMPARE results now stop with an "unsupported" error, as do PROC
+  TABULATE with BY groups and PROC MEANS with MAXDEC=; use the listing,
+  `sas_html()` or `res$tables` (the tables as the listing shows them).
+
 * New help page `?sasonr_ide` with the options for the IDE features that
   are coming: a results page in the Viewer, a log tab, the Markers pane, the
   Connections pane, background jobs and links in the log. Each feature has

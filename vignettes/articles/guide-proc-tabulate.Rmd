@@ -242,8 +242,10 @@ cat(sas_listing(tb2), sep = "\n")
 
 [Procedures](procedures.html) explains how a result prints and how to take
 its parts.
-For PROC TABULATE, `as_tibble()` and `tidy()` give the first table and
-`sas_tables()` gives all tables.
+For PROC TABULATE, `as_tibble()` and `tidy()` give the Table table as the
+data set of `ODS OUTPUT Table=`, the same data set as OUT=.
+With BY groups that data set is not available, and they stop with an
+"unsupported" error.
 
 ```{r}
 tibble::as_tibble(tb2)

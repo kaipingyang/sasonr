@@ -165,11 +165,11 @@ variable, as in a session.
 its parts.
 For PROC UNIVARIATE:
 
-* `sas_tables()` gives one table per analysis variable;
-* `sas_out()` gives the data set of an OUTPUT statement.
+* `sas_out()` gives the data set of an OUTPUT statement;
+* `sas_tables()` stops with an "unsupported" error: the ODS OUTPUT data sets
+  of the PROC UNIVARIATE tables are not available yet.
 
 ```{r}
-length(sas_tables(u))
 u$call
 ```
 

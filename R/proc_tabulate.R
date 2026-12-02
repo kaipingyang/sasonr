@@ -1239,10 +1239,11 @@ sas_tabulate_options <- function(missing = FALSE, exclusive = FALSE, order = NUL
 #'   formats, the TITLE lines that head the listing, the ODS OUTPUT
 #'   requests, ...): [sas_settings()].
 #' @return A `sasonr_proc_result`, with the parts and the printing of the
-#'   result of [sas_proc_means()]: `as_tibble()` and `tidy()` give the first
-#'   table (one per BY group, the BY variables in front), [sas_tables()] all
-#'   tables, [sas_out()] the OUT= data set, [sas_listing()] the listing and
-#'   [sas_log()] the messages; `res$call` the call.
+#'   result of [sas_proc_means()]: `as_tibble()` and `tidy()` give the Table
+#'   table as its ODS OUTPUT data set (the same data set as OUT=),
+#'   [sas_tables()] the ODS OUTPUT data sets, [sas_out()] the OUT= data set,
+#'   [sas_listing()] the listing and [sas_log()] the messages; `res$call` the
+#'   call. With BY groups the data set is not available.
 #' @examples
 #' trial <- data.frame(
 #'   arm = c("A", "A", "A", "B", "B", "B"),

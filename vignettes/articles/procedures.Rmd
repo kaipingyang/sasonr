@@ -147,9 +147,9 @@ Each part of a result can also be taken on its own:
 | `sas_log(x)` | the log; `echo = FALSE` keeps only the messages |
 | `sas_listing(x)`, `x$listing` | the listing as lines of text |
 | `sas_html(x)`, `x$html` | the HTML document as one string; `file =` writes it |
-| `tibble::as_tibble(x)`, `tidy(x)` | the main ODS table, with the BY variables in front |
+| `tibble::as_tibble(x)`, `tidy(x)` | the main table as its ODS OUTPUT data set, with the BY variables in front |
 | `glance(x)` | one row of facts about the step |
-| `sas_tables(x)` | all ODS tables of the step |
+| `sas_tables(x)` | the ODS OUTPUT data sets of the step, one per table name |
 | `sas_out(x, "name")` | an output data set of the step |
 | `x$call` | the call that made the result |
 
@@ -160,13 +160,22 @@ output data sets it writes.
 
 ```{r}
 cat(sas_listing(m), sep = "\n")
-tibble::as_tibble(m)
 generics::glance(m)
 m$call
 ```
 
 `sas_listing()` of a result on a data frame has no titles and page numbers:
 those belong to a session.
+
+The step above has MAXDEC=, an option of the printed output.
+The ODS OUTPUT data set of a Summary table with MAXDEC= is not supported
+yet, so `as_tibble()` of `m` stops with an "unsupported" error.
+Without it, `as_tibble()` gives the Summary table as a data set:
+
+```{r}
+m2 <- trial |> sas_proc_means(stats = c(n, mean), class = arm, var = aval)
+tibble::as_tibble(m2)
+```
 
 ### Output data sets
 
@@ -186,16 +195,40 @@ sas_out(mo, "stats")
 
 ### ODS tables
 
-`sas_tables()` returns the ODS tables.
-Each table is a tibble of the raw values; its name, label and column headers
-are attributes.
-`as.data.frame()` drops the attributes:
+`sas_tables()` returns the ODS tables as the data sets that the ODS OUTPUT
+statement writes:
+
+* one tibble per table name, as `ODS OUTPUT Summary=s;` writes it;
+* the tables of one name (one per BY group, for example) are merged into one
+  data set, with the BY variables in front;
+* the label, format and length of each variable are column attributes, as
+  in `sas_out()`.
 
 ```{r}
-tb <- sas_tables(m)[[1]]
-attr(tb, "name")
-as.data.frame(tb)
+sas_tables(m2)
 ```
+
+`match_all = TRUE` gives one data set per table instead, as
+`ODS OUTPUT Summary(MATCH_ALL)=s;` does.
+The data sets are named `Summary`, `Summary1`, `Summary2`, and so on.
+Each carries the ODS path of its table (`path`) and the values of its BY
+group (`by`) as attributes:
+
+```{r}
+by_arm <- trial[order(trial$arm), ] |>
+  sas_proc_means(stats = c(mean), by = arm, var = aval)
+tabs <- sas_tables(by_arm, match_all = TRUE)
+names(tabs)
+attr(tabs$Summary1, "path")
+attr(tabs$Summary1, "by")
+```
+
+The data sets are available for the PROC MEANS Summary table and the PROC
+TABULATE Table table.
+For other tables, and for layouts of these tables that sasonr does not
+support yet, `sas_tables()`, `as_tibble()` and `tidy()` stop with an
+"unsupported" error.
+The listing and `sas_html()` still show the tables.
 
 ## Attributes and settings
 

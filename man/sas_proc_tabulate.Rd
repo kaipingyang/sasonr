@@ -32,10 +32,11 @@ requests, ...): \code{\link[=sas_settings]{sas_settings()}}.}
 }
 \value{
 A \code{sasonr_proc_result}, with the parts and the printing of the
-result of \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{as_tibble()} and \code{tidy()} give the first
-table (one per BY group, the BY variables in front), \code{\link[=sas_tables]{sas_tables()}} all
-tables, \code{\link[=sas_out]{sas_out()}} the OUT= data set, \code{\link[=sas_listing]{sas_listing()}} the listing and
-\code{\link[=sas_log]{sas_log()}} the messages; \code{res$call} the call.
+result of \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{as_tibble()} and \code{tidy()} give the Table
+table as its ODS OUTPUT data set (the same data set as OUT=),
+\code{\link[=sas_tables]{sas_tables()}} the ODS OUTPUT data sets, \code{\link[=sas_out]{sas_out()}} the OUT= data set,
+\code{\link[=sas_listing]{sas_listing()}} the listing and \code{\link[=sas_log]{sas_log()}} the messages; \code{res$call} the
+call. With BY groups the data set is not available.
 }
 \description{
 The procedure form of PROC TABULATE: one step on a data frame, without a

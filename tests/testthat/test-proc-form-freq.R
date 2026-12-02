@@ -88,7 +88,7 @@ test_that("the step's products equal the program's and the procedure's result me
   withr::with_options(
     list(sasonr.strict = FALSE),
     suppressWarnings(
-      expect_identical(vapply(sas_tables(res), attr, "", "name"), c("CrossTabFreqs", "ChiSq"))
+      expect_identical(vapply(res$tables, attr, "", "name"), c("CrossTabFreqs", "ChiSq"))
     )
   )
   # the merge of the result into the session before the step gives the step's session
@@ -127,12 +127,15 @@ test_that("BY groups, WHERE, OUT= and the OUTPUT statement: the step equals the 
     sas_macro_vars(s1, "automatic")[c("syslast", "syserr")],
     sas_macro_vars(s2, "automatic")[c("syslast", "syserr")]
   )
-  # the procedure: the same data sets, one table per BY group with the BY variable in front
+  # the procedure: the same data sets, one table per BY group
   srt <- sas_work(s2)$srt
   res <- srt |> sas_proc_freq(by = arm, tables = sas_freq_tables("sev"))
-  tb <- tibble::as_tibble(res)
-  expect_identical(names(tb)[1:2], c("arm", "sev"))
-  expect_identical(unique(tb$arm), c("A", "B"))
+  expect_identical(
+    vapply(res$tables, function(tb) attr(tb, "by")$values$arm, ""),
+    c("A", "B")
+  )
+  # the ODS OUTPUT data sets of the FREQ tables are not built yet
+  expect_error(tibble::as_tibble(res), "OneWayFreqs", class = "sasonr_unsupported")
   skip_if_not_installed("generics")
   expect_identical(generics::glance(res)$by_groups, 2L)
   expect_identical(generics::glance(res)$procedure, "FREQ")
@@ -226,7 +229,7 @@ test_that("sas_freq_options() has the options of the PROC FREQ option parser; er
   a <- d |> sas_proc_freq(options = list(order = "freq"), tables = sas_freq_tables("g"))
   b <- d |> sas_proc_freq(options = sas_freq_options(order = "freq"), tables = sas_freq_tables("g"))
   expect_identical(sas_listing(a), sas_listing(b))
-  expect_identical(tibble::as_tibble(b)$g, c("b", "a"))
+  expect_identical(b$tables[[1]]$g, c("b", "a"))
   expect_error(sas_proc_freq(d, options = list(maxdec = 2)), "Unknown option of PROC FREQ")
   expect_error(sas_proc_freq(d, options = sas_means_options(nway = TRUE)), "sas_freq_options")
   expect_error(sas_proc_freq(d, options = list(order = "sideways")), class = "sasonr_error")
@@ -269,15 +272,16 @@ test_that("statistics tables handed out at full precision are gated by strict mo
   expect_match(sas_html(res), "Chi-Square", fixed = TRUE)
   expect_error(sas_tables(res), "TABLE_CHISQ", class = "sasonr_strict_error")
   # the first table (CrossTabFreqs) holds frequencies and percentages only
-  expect_identical(nrow(tibble::as_tibble(res)), 12L)
+  expect_identical(nrow(res$tables[[1]]), 12L)
   # the statistics table first: as_tibble() is gated as well
   np <- ae |> sas_proc_freq(tables = sas_freq_tables("arm*sev / chisq noprint"))
   expect_error(tibble::as_tibble(np), class = "sasonr_strict_error")
   withr::local_options(sasonr.strict = FALSE)
-  chi <- suppressWarnings(tibble::as_tibble(np))
+  expect_error(suppressWarnings(tibble::as_tibble(np)), class = "sasonr_unsupported")
+  chi <- np$tables[[1]]
   expect_identical(chi$Statistic[1:2], c("Chi-Square", "Likelihood Ratio Chi-Square"))
   expect_identical(
-    vapply(suppressWarnings(sas_tables(res)), attr, "", "name"),
+    vapply(res$tables, attr, "", "name"),
     c("CrossTabFreqs", "ChiSq")
   )
 })
@@ -293,7 +297,7 @@ test_that("the CMH tables of stratified 2x2 tables are gated by strict mode", {
   expect_true(any(grepl("Breslow-Day", sas_listing(res))))
   expect_error(sas_tables(res), "TABLE_CMH", class = "sasonr_strict_error")
   withr::local_options(sasonr.strict = FALSE)
-  nm <- vapply(suppressWarnings(sas_tables(res)), attr, "", "name")
+  nm <- vapply(res$tables, attr, "", "name")
   expect_true(all(c("CMH", "CommonRelRisks", "BreslowDayTest") %in% nm))
 })
 
@@ -317,7 +321,7 @@ test_that("the ChiSq table holds the statistics exactly as computed (no text rou
 
 test_that("the cell statistics a crosstab does not request are missing in its table", {
   d <- data.frame(a = c("x", "x", "y", "y", "y"), b = c("p", "q", "p", "q", "q"))
-  tb <- tibble::as_tibble(d |> sas_proc_freq(tables = sas_freq_tables("a*b")))
+  tb <- (d |> sas_proc_freq(tables = sas_freq_tables("a*b")))$tables[[1]]
   expect_true(all(is.na(tb$Expected)) && all(is.na(tb$Deviation)) && all(is.na(tb$CellChiSquare)))
   ex <- d |> sas_proc_freq(tables = sas_freq_tables("a*b / expected"))
   expect_error(

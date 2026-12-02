@@ -16,7 +16,8 @@ test_that("the result object has the fields of spec 12 and validates them", {
       "groups",
       "diag",
       "call",
-      "obs"
+      "obs",
+      "ods"
     )
   )
   expect_identical(sasonr:::validate_sasonr_proc_result(r), r)
@@ -35,6 +36,7 @@ test_that("the result object has the fields of spec 12 and validates them", {
   bad(diag = list())
   bad(call = "sas_proc_means()")
   bad(obs = list(read = 3))
+  bad(ods = list(proc = "means"))
   ok <- sasonr:::new_sasonr_proc_result(
     out = list(a = list(data = data.frame(x = 1), meta = list())),
     macro = list(sysinfo = list(value = "0", unknown = NULL))

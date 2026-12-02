@@ -73,7 +73,7 @@ test_that("the step's products equal the program's: printed output, several vari
   invisible(sas_run("title 'Vital signs';", session = s0))
   res <- uf_snapshot(s0, "vit") |>
     sas_proc_univariate(var = c(sbp, dbp), .settings = sas_settings(s0))
-  expect_length(sas_tables(res), 2L)
+  expect_length(res$tables, 2L)
   lst <- sas_listing(res)
   heads <- which(lst == "Vital signs")
   expect_length(heads, 2L)
@@ -356,7 +356,7 @@ test_that("the result: tables, listing width, log, glance, call", {
       .settings = sas_settings(linesize = 80)
     ))
   )
-  expect_length(sas_tables(r), 2L)
+  expect_length(r$tables, 2L)
   expect_true(all(nchar(sas_listing(r)) <= 80L))
   expect_s3_class(sas_log(r), "sasonr_log")
   withr::local_options(sasonr.print = "listing")

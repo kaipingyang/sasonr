@@ -31,7 +31,7 @@ test_that("sas_proc_step() runs a PROC FREQ step from R arguments", {
 test_that("sas_proc_freq() checks its arguments", {
   d <- data.frame(g = c("a", "a", "b"), x = c(1, 2, 3))
   expect_s3_class(
-    sas_tables(sas_proc_freq(d, tables = sas_freq_tables("g")))[[1]],
+    sas_proc_freq(d, tables = sas_freq_tables("g"))$tables[[1]],
     "sasonr_ods_table"
   )
   expect_error(sas_proc_freq(d, tables = 1), class = "sasonr_error")

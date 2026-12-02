@@ -1024,7 +1024,7 @@ render_html_output <- function(o, anchors = NULL) {
 #' The style sheet is `system.file("css", "sasonr.css", package = "sasonr")`;
 #' the document embeds it.
 #' @param x A result of [sas_run()], of a procedure ([sas_proc_means()]),
-#'   or its ODS tables ([sas_tables()]).
+#'   or an ODS table of a program result (`res$ods`).
 #' @param file `NULL`, or a path: the document is written there.
 #' @param log `TRUE` adds the log after the tables (`sas_log(x, "html")`).
 #' @return The document as one string (invisibly when `file` is given).
@@ -1053,7 +1053,7 @@ sas_html <- function(x, file = NULL, log = FALSE) UseMethod("sas_html")
 #' @export
 sas_html.default <- function(x, file = NULL, log = FALSE) {
   rlang::abort(
-    "`x` must be a result of sas_run() or of a procedure (sas_proc_means()), or its ODS tables (sas_tables()).",
+    "`x` must be a result of sas_run() or of a procedure (sas_proc_means()), or an ODS table of a program result.",
     class = "sasonr_error"
   )
 }

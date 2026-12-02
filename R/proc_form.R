@@ -839,8 +839,9 @@ proc_form_member <- function(s, member, meta, line) {
 #'   the OUTPUT data sets, and the HTML document in the viewer when R runs
 #'   interactively with one; a knitr document shows the HTML document.
 #'   `options(sasonr.print = )` chooses the parts ([sasonr_print]). The parts:
-#'   `as_tibble()` and `tidy()` the main ODS table (the BY variables in front),
-#'   `glance()` one row of facts about the step, [sas_tables()] all ODS tables,
+#'   `as_tibble()` and `tidy()` the Summary table as its ODS OUTPUT data set
+#'   (the BY variables in front), `glance()` one row of facts about the step,
+#'   [sas_tables()] the ODS OUTPUT data sets of the tables,
 #'   [sas_out()] an OUTPUT data set, [sas_listing()], [sas_log()] (the
 #'   WARNINGs and NOTEs of the computation), [sas_html()]; `res$call` the call.
 #' @examples
@@ -923,13 +924,13 @@ sas_proc_summary <- function(data, ..., options = NULL, stats = NULL, .settings 
 #'   user formats, the TITLE lines that head the listing, ...):
 #'   [sas_settings()].
 #' @return A `sasonr_proc_result`, with the parts and the printing of the
-#'   result of [sas_proc_means()]: `as_tibble()` and `tidy()` give the first
-#'   ODS table of the step (one per BY group, the BY variables in front),
-#'   [sas_tables()] all ODS tables, [sas_out()] an OUT= data set or the data
-#'   set of the OUTPUT statement. Some PROC FREQ output is in the listing but
-#'   not yet an ODS table; for such a result `as_tibble()`, `tidy()`,
-#'   `sas_tables()` and `sas_html()` fail rather than leave it out, and
-#'   printing shows the listing.
+#'   result of [sas_proc_means()]: [sas_out()] gives an OUT= data set or the
+#'   data set of the OUTPUT statement, [sas_listing()] the listing and
+#'   [sas_html()] the HTML view. The ODS OUTPUT data sets of the PROC FREQ
+#'   tables are not available yet: [sas_tables()], `as_tibble()` and `tidy()`
+#'   stop with an "unsupported" error. Some PROC FREQ output is in the
+#'   listing but not yet an ODS table; for such a result `sas_html()` fails
+#'   rather than leave it out, and printing shows the listing.
 #' @examples
 #' ae <- data.frame(
 #'   arm = c("A", "A", "B", "B", "B"),
@@ -937,7 +938,6 @@ sas_proc_summary <- function(data, ..., options = NULL, stats = NULL, .settings 
 #' )
 #' res <- ae |> sas_proc_freq(tables = sas_freq_tables("sev"))
 #' res
-#' tibble::as_tibble(res)
 #' # the counts of a two-way table as an OUT= data set, without printed output
 #' res <- ae |>
 #'   sas_proc_freq(
@@ -1009,17 +1009,43 @@ check_proc_result_tables <- function(x) {
 #' `sas_out()` gives an OUTPUT data set of a procedure result as a tibble:
 #' the variable names as the step wrote them, character values without their
 #' trailing blanks, and the label, format, informat and length of each
-#' variable as column attributes. `sas_tables()` gives all ODS tables of the
-#' result, in output order (one per BY group).
+#' variable as column attributes. `sas_tables()` gives the ODS tables of the
+#' result as the data sets that the ODS OUTPUT statement writes.
+#'
+#' By default `sas_tables()` gives one tibble per table name, the data set
+#' of `ODS OUTPUT <name>=<data set>`. The tables of one name (one per BY
+#' group, for example) are merged into one data set, with the BY variables
+#' in front.
+#'
+#' With `match_all = TRUE` it gives one tibble per table, the data sets of
+#' `ODS OUTPUT <name>(MATCH_ALL)=<data set>`. They are named as MATCH_ALL
+#' names the data sets: `Summary`, `Summary1`, `Summary2`, and so on. Each
+#' tibble has two attributes:
+#'
+#' * `path`: the ODS path of its table (`"Means.ByGroup2.Summary"`);
+#' * `by`: the values of its BY group as a named list (`NULL` without BY
+#'   groups).
+#'
+#' The data sets are available for the PROC MEANS `Summary` table and the
+#' PROC TABULATE `Table` table. Other tables, and layouts of these tables
+#' that ODS OUTPUT does not support in sasonr, stop with an "unsupported"
+#' error. The listing ([sas_listing()]) and the HTML view ([sas_html()])
+#' still show them.
 #' @param x The result of a procedure ([sas_proc_means()]).
 #' @param name The name of the data set (`NULL`: the only one).
-#' @return `sas_out()`: a tibble. `sas_tables()`: a list of ODS tables
-#'   (`sasonr_ods_table`).
+#' @param match_all `FALSE` (the default): one data set per table name.
+#'   `TRUE`: one data set per table.
+#' @return `sas_out()`: a tibble. `sas_tables()`: a named list of tibbles
+#'   (class `sasonr_ods_data`).
 #' @examples
 #' df <- data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))
 #' res <- df |> sas_proc_means(class = arm, var = aval, output = sas_stats_output(out = "m", mean = m))
 #' sas_out(res, "m")
-#' length(sas_tables(res))
+#' sas_tables(res)
+#'
+#' # one data set per BY group
+#' by_arm <- df |> sas_proc_means(by = arm, var = aval, stats = c(mean))
+#' names(sas_tables(by_arm, match_all = TRUE))
 #' @export
 sas_out <- function(x, name = NULL) {
   check_proc_result(x)
@@ -1049,6 +1075,13 @@ sas_out <- function(x, name = NULL) {
       class = "sasonr_error"
     )
   }
+  out_data_tibble(o)
+}
+
+# A data set (list(data, meta)) as a tibble: character values without their
+# trailing blanks, the metadata as column attributes (sas_out(),
+# sas_tables()).
+out_data_tibble <- function(o) {
   d <- tibble::as_tibble(o$data)
   m <- o$meta
   for (v in names(d)) {
@@ -1059,15 +1092,22 @@ sas_out <- function(x, name = NULL) {
 
 #' @rdname sas_out
 #' @export
-sas_tables <- function(x) {
+sas_tables <- function(x, match_all = FALSE) {
   check_proc_result_tables(x)
+  if (!rlang::is_bool(match_all)) {
+    rlang::abort("`match_all` must be `TRUE` or `FALSE`.", class = "sasonr_error")
+  }
   # PROC FREQ tables whose full-precision values are not supported (strict mode)
   freq_tables_gate(x$tables)
-  structure(x$tables, class = "sasonr_ods_list", sasonr_log = x$messages)
+  structure(
+    proc_ods_data(x, match_all),
+    class = c("sasonr_ods_data", "list"),
+    sasonr_log = x$messages
+  )
 }
 
-# The main ODS table of a result as one tibble: the tables named as the first
-# one (one per BY group), the BY variables in front.
+# The main ODS table of a result as one tibble: the first data set of
+# sas_tables() (the tables named as the first one, the BY variables in front).
 proc_result_tibble <- function(x) {
   check_proc_result_tables(x)
   tabs <- x$tables
@@ -1081,18 +1121,8 @@ proc_result_tibble <- function(x) {
     )
   }
   first <- attr(tabs[[1]], "name", exact = TRUE)
-  tabs <- Filter(function(tb) identical(attr(tb, "name", exact = TRUE), first), tabs)
-  freq_tables_gate(tabs)
-  parts <- lapply(tabs, function(tb) {
-    d <- tibble::as_tibble(as.data.frame(tb))
-    by <- attr(tb, "by", exact = TRUE)
-    if (is.null(by)) {
-      return(d)
-    }
-    vals <- tibble::as_tibble(lapply(by$values, function(v) rep(v, nrow(d))))
-    dplyr::bind_cols(vals, d)
-  })
-  dplyr::bind_rows(parts)
+  freq_tables_gate(Filter(function(tb) identical(attr(tb, "name", exact = TRUE), first), tabs))
+  proc_ods_data(x, first = TRUE)[[1]]
 }
 
 #' @exportS3Method tibble::as_tibble
@@ -1133,9 +1163,9 @@ sas_log_view.sasonr_proc_result <- function(x, format, echo, compact) {
 
 #' @export
 sas_html.sasonr_proc_result <- function(x, file = NULL, log = FALSE) {
-  # parts printed only as listing lines have no ODS table: sas_tables() fails loud first
+  # parts printed only as listing lines have no ODS table: fail loud
   if (proc_result_untabled(x)) {
-    return(sas_html(sas_tables(x), file, log))
+    check_proc_result_tables(x)
   }
   if (!length(x$tables)) {
     rlang::abort(

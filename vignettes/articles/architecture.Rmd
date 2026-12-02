@@ -186,7 +186,8 @@ adlb |> sas_proc_means(stats = c(n, mean), class = arm, var = aval)
   settings value never changes once made.
 * It returns a **result object**: a plain value that records one step. It
   holds the ODS tables, the output data sets, the listing, the messages and
-  the call. `as_tibble()` and `sas_tables()` give the tables, `sas_out()` an
+  the call. `as_tibble()` and `sas_tables()` give the tables as ODS OUTPUT
+  data sets, `sas_out()` an
   output data set, and `sas_log()`, `sas_listing()` and `sas_html()` the
   printed parts.
 

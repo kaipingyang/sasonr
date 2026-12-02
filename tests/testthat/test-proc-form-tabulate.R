@@ -88,7 +88,7 @@ test_that("the step's products equal the program's and the procedure's result me
     as.character(sas_listing(res)),
     tail(as.character(sas_listing(s1)), length(sas_listing(res)))
   )
-  expect_identical(vapply(sas_tables(res), attr, "", "name"), "Table")
+  expect_identical(vapply(res$tables, attr, "", "name"), "Table")
   # the merge of the result into the session before the step gives its tables
   step <- sas_parse(text)$steps[[1]]
   m <- sasonr:::proc_merge_session(s0, res, step)
@@ -264,10 +264,9 @@ test_that("BY groups: the titles of the settings above each group, with #BYVAL",
       table = sas_tabulate_table("grp, v*(n mean pctn)")
     )
   expect_identical(length(rl) - length(sas_listing(plain)), 4L)
-  # one table per BY group; the main table with the BY variable in front
-  expect_length(sas_tables(res), 2L)
-  tb <- tibble::as_tibble(res)
-  expect_identical(names(tb)[1], "sub")
+  # one table per BY group; the Table data set with BY groups is not supported
+  expect_length(res$tables, 2L)
+  expect_error(tibble::as_tibble(res), "BY groups", class = "sasonr_unsupported")
   skip_if_not_installed("generics")
   expect_identical(generics::glance(res)$by_groups, 2L)
   expect_identical(generics::glance(res)$procedure, "TABULATE")
@@ -290,7 +289,7 @@ test_that("an output of several pages: without titles the step equals the progra
       table = sas_tabulate_table("sub, n")
     )
   expect_identical(res$pages, 2L)
-  expect_length(sas_tables(res), 2L)
+  expect_length(res$tables, 2L)
   # titles above a page of a multi-page output: not implemented, in both forms
   expect_error(
     have |>
@@ -563,7 +562,7 @@ test_that("the HTML view of the tables: sas_html() of the result and of its tabl
     sas_proc_tabulate(class = grp, var = v, table = sas_tabulate_table("grp all, v*(n mean)"))
   doc <- sas_html(res)
   expect_match(doc, "<table", fixed = TRUE)
-  expect_identical(doc, sas_html(sas_tables(res)))
+  expect_error(sas_html(sas_tables(res)), class = "sasonr_error")
   # the step's tables go to the HTML destination of a run
   r <- sas_run(paste0(
     tf_prog,

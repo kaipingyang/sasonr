@@ -109,7 +109,7 @@ test_that("the step's products equal the program's and the procedure's result me
   expect_identical(get("diffs", envir = work), get("diffs", envir = s1$work))
   expect_identical(cf_lst(sas_listing(res)), cf_lst(sas_listing(s1))[seq_along(sas_listing(res))])
   expect_identical(
-    vapply(sas_tables(res), attr, "", "name"),
+    vapply(res$tables, attr, "", "name"),
     c("CompareDatasets", "CompareSummary", "CompareDifferences")
   )
   # the merge of the result into the session before the step gives the step's session

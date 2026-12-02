@@ -198,14 +198,16 @@ cat(sas_listing(f), sep = "\n")
 its parts.
 For PROC FREQ:
 
-* `as_tibble()` and `tidy()` give the first ODS table, the frequency table of
-  the first TABLES request;
-* `sas_tables()` gives the frequency tables and the statistics tables;
-* `sas_out()` gives the data set of an OUT= option.
+* `sas_out()` gives the data set of an OUT= option;
+* `generics::glance()` gives one row of facts about the step.
+
+`sas_tables()`, `as_tibble()` and `tidy()` give the tables as the data sets
+of the ODS OUTPUT statement.
+These data sets are not available for the PROC FREQ tables yet, so the three
+functions stop with an "unsupported" error.
+The listing and `sas_html()` show the tables.
 
 ```{r}
-tibble::as_tibble(f)
-
 f2 <- ae |> sas_proc_freq(tables = sas_freq_tables("arm*sev / chisq"))
 generics::glance(f2)
 ```
@@ -217,15 +219,8 @@ precision.
 Those values are not all supported in their last bits yet.
 
 * Under strict mode (the default), `sas_tables()`, `as_tibble()` and `tidy()`
-  stop with an error naming the table instead of handing them out.
+  stop with an error naming the table.
 * The listing and `sas_html()` show them at their printed precision.
-* `options(sasonr.strict = FALSE)` lets the tables through with a warning.
-
-```{r}
-old <- options(sasonr.strict = FALSE)
-vapply(sas_tables(f2), attr, "", "name")
-options(old)
-```
 
 ### NOPRINT and OUT= data sets
 

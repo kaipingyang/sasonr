@@ -806,9 +806,10 @@ sas_univariate_options <- function(noprint = FALSE, pctldef = NULL, vardef = NUL
 #'   formats, the TITLE lines above the output of each analysis variable,
 #'   ...): [sas_settings()].
 #' @return A `sasonr_proc_result`, as for [sas_proc_means()]: printing it
-#'   shows the output; [sas_tables()] gives the table of each analysis
-#'   variable, [sas_out()] an OUTPUT data set, [sas_listing()] the listing and
-#'   [sas_log()] the messages; `res$call` the call.
+#'   shows the output; [sas_out()] gives an OUTPUT data set, [sas_listing()]
+#'   the listing and [sas_log()] the messages; `res$call` the call. The ODS
+#'   OUTPUT data sets of its tables are not available yet: [sas_tables()]
+#'   stops with an "unsupported" error.
 #' @examples
 #' vitals <- data.frame(sbp = c(128, 124, 135, 131, 118, 121, 140, 126, 133, 119))
 #' res <- vitals |> sas_proc_univariate(var = sbp)

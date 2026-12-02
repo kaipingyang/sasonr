@@ -20,13 +20,13 @@ user formats, the TITLE lines that head the listing, ...):
 }
 \value{
 A \code{sasonr_proc_result}, with the parts and the printing of the
-result of \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{as_tibble()} and \code{tidy()} give the first
-ODS table of the step (one per BY group, the BY variables in front),
-\code{\link[=sas_tables]{sas_tables()}} all ODS tables, \code{\link[=sas_out]{sas_out()}} an OUT= data set or the data
-set of the OUTPUT statement. Some PROC FREQ output is in the listing but
-not yet an ODS table; for such a result \code{as_tibble()}, \code{tidy()},
-\code{sas_tables()} and \code{sas_html()} fail rather than leave it out, and
-printing shows the listing.
+result of \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{\link[=sas_out]{sas_out()}} gives an OUT= data set or the
+data set of the OUTPUT statement, \code{\link[=sas_listing]{sas_listing()}} the listing and
+\code{\link[=sas_html]{sas_html()}} the HTML view. The ODS OUTPUT data sets of the PROC FREQ
+tables are not available yet: \code{\link[=sas_tables]{sas_tables()}}, \code{as_tibble()} and \code{tidy()}
+stop with an "unsupported" error. Some PROC FREQ output is in the
+listing but not yet an ODS table; for such a result \code{sas_html()} fails
+rather than leave it out, and printing shows the listing.
 }
 \description{
 The procedure form of PROC FREQ: one step on a data frame, without a
@@ -64,7 +64,6 @@ ae <- data.frame(
 )
 res <- ae |> sas_proc_freq(tables = sas_freq_tables("sev"))
 res
-tibble::as_tibble(res)
 # the counts of a two-way table as an OUT= data set, without printed output
 res <- ae |>
   sas_proc_freq(
