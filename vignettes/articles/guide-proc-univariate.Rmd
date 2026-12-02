@@ -161,11 +161,12 @@ variable, as in a session.
 
 ### The parts of the result
 
-* `sas_tables()`: one table per analysis variable;
-* `sas_out()`: an OUTPUT data set, with the label and length of each variable
-  as column attributes;
-* `sas_log()`: the messages;
-* `u$call`: the call.
+[Procedures](procedures.html) explains how a result prints and how to take
+its parts.
+For PROC UNIVARIATE:
+
+* `sas_tables()` gives one table per analysis variable;
+* `sas_out()` gives the data set of an OUTPUT statement.
 
 ```{r}
 length(sas_tables(u))

@@ -764,7 +764,7 @@ sas_log_view <- function(x, format, echo, compact) UseMethod("sas_log_view")
 #' @export
 sas_log_view.default <- function(x, format, echo, compact) {
   rlang::abort(
-    "`x` must be a result of `sas_run()`, a session from `sas_session()` or a result of a data-level PROC function.",
+    "`x` must be a result of `sas_run()`, a session from `sas_session()` or a result of a procedure (`sas_proc_means()`).",
     class = "sasonr_error"
   )
 }
@@ -793,7 +793,7 @@ sas_log_view.SasSession <- function(x, format, echo, compact) {
   log_view_events(log_session_events(x), format, echo, compact)
 }
 
-# a data-level result has no program: its log is the messages of the computation
+# a procedure result has no program: its log is the messages of the computation
 log_view_lines <- function(x, format) {
   lines <- attr(x, "sasonr_log", exact = TRUE) %||% character()
   if (format == "html") {

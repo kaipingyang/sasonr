@@ -4,21 +4,9 @@ title: "PROC FREQ"
 
 ```{r, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
 
-# Show an HTML document in an isolated frame, so its style sheet does not
-# mix with the page.
-show_html <- function(doc, height = 320) {
-  esc <- gsub("&", "&amp;", doc, fixed = TRUE)
-  esc <- gsub('"', "&quot;", esc, fixed = TRUE)
-  knitr::asis_output(sprintf(
-    paste0(
-      '<iframe srcdoc="%s" style="width: 100%%; height: %dpx; ',
-      'border: 1px solid #c1c1c1;"></iframe>'
-    ),
-    esc,
-    height
-  ))
-}
+```{r, child = "_html-frame.Rmd"}
 ```
 
 ```{r setup}
@@ -43,7 +31,6 @@ All examples in this section use the same DATA step:
 
 ```{r}
 prog <- "
-options nocenter;
 data ae;
   input subj $ arm $ sev $;
   datalines;
@@ -84,7 +71,7 @@ res <- sas_run(paste(prog, "proc freq data=ae; tables arm*sev / chisq; run;"))
 ```
 
 ```{r, echo = FALSE}
-show_html(sas_html(res), height = 520)
+show_html(sas_html(res))
 ```
 
 ### OUT= data sets
@@ -207,12 +194,14 @@ cat(sas_listing(f), sep = "\n")
 
 ### The parts of the result
 
-* `as_tibble()` (or `tidy()` with broom): the first ODS table, with the BY
-  variables in front when there are BY groups;
-* `sas_tables()`: all ODS tables;
-* `glance()`: one row of facts about the step;
-* `sas_out()`: an OUT= data set, with the label, format and length of each
-  variable as column attributes.
+[Procedures](procedures.html) explains how a result prints and how to take
+its parts.
+For PROC FREQ:
+
+* `as_tibble()` and `tidy()` give the first ODS table, the frequency table of
+  the first TABLES request;
+* `sas_tables()` gives the frequency tables and the statistics tables;
+* `sas_out()` gives the data set of an OUT= option.
 
 ```{r}
 tibble::as_tibble(f)

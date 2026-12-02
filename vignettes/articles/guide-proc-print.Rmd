@@ -1,9 +1,12 @@
 ---
-title: "PROC PRINT"
+title: "PROC PRINT: log, listing and HTML output"
 ---
 
 ```{r, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+```{r, child = "_html-frame.Rmd"}
 ```
 
 ```{r setup}
@@ -11,13 +14,23 @@ library(sasonr)
 ```
 
 PROC PRINT lists the observations of a data set.
-sasonr writes the listing as text laid out at `LINESIZE`.
-When the RTF destination is open, the table also goes into the RTF document.
 
-sasonr runs a PROC PRINT step in two ways:
+sasonr runs a PROC PRINT step in three ways:
 
 * as part of a SAS program, with `sas_run()`;
-* as a step in a session from R, with `sas_proc_print()`.
+* as a step in a session from R, with `sas_proc_step()`;
+* as a procedure on a data frame, with `sas_proc_print()`.
+
+A step has up to three outputs:
+
+* the **log**: the program lines with the NOTEs of each step;
+* the **listing**: the observations as text, laid out at `LINESIZE`;
+* the **HTML** document: the same table in the blue-and-grey style of the
+  HTML destination.
+
+The listing and the HTML document show the same text in each cell.
+The listing pads the values into columns; the HTML table puts each value in a
+cell of its own.
 
 The examples use one small invented data set:
 
@@ -33,26 +46,56 @@ S01 A 2 124 80
 S02 A 1 135 88
 S02 A 2 131 85
 S03 B 1 118 76
-S03 B 2 121 79
+S03 B 2 121.5 79
 ;
 run;
 "
 ```
 
-## A plain listing
-
-The `Obs` column numbers the observations; numbers without a format are
-right-aligned and the column headings are centred over their columns.
+## Run a SAS program
 
 ```{r}
 res <- sas_run(paste(prog, "proc print data=vitals; run;"))
+```
+
+### The log
+
+```{r}
+sas_log(res, echo = FALSE)
+```
+
+### The listing
+
+The `Obs` column numbers the observations.
+Numbers without a format share the number of decimals of their column.
+Character values are on the left, numbers on the right.
+
+```{r}
 cat(res$listing, sep = "\n")
+```
+
+### The HTML document
+
+`sas_html()` writes the procedure output of a result as an HTML document:
+
+* the `Obs` column is the row heading;
+* numbers are on the right, character values on the left;
+* the table summary names the data set (`Data Set WORK.VITALS`).
+
+```{r, eval = FALSE}
+sas_html(res, file = "print.html")
+```
+
+```{r, echo = FALSE}
+show_html(sas_html(res))
 ```
 
 ## VAR, ID and NOOBS
 
-`VAR` chooses and orders the columns; `ID` replaces the `Obs` column by a
-variable; `NOOBS` drops it.
+* `VAR` chooses and orders the columns.
+* `ID` replaces the `Obs` column by a variable.
+  In the HTML table that variable is the row heading.
+* `NOOBS` drops the `Obs` column.
 
 ```{r}
 res <- sas_run(paste(
@@ -62,23 +105,44 @@ res <- sas_run(paste(
 cat(res$listing, sep = "\n")
 ```
 
+```{r, echo = FALSE}
+show_html(sas_html(res))
+```
+
 ## Labels and SPLIT=
 
-`LABEL` uses the variable labels as headings. A label wider than its column is
-split at blanks; `SPLIT=` names the character where the heading breaks.
+`LABEL` uses the variable labels as headings.
+
+* In the listing, a label wider than its column is split at blanks.
+* `SPLIT=` names the character where the heading breaks, in the listing and in
+  the HTML table.
 
 ```{r}
 res <- sas_run(paste(
   prog,
-  "proc print data=vitals noobs label; var subj sbp dbp; run;"
+  "
+data v2;
+  set vitals;
+  label sbp = 'Systolic/BP' dbp = 'Diastolic/BP';
+run;
+proc print data=v2 noobs split='/';
+  var subj sbp dbp;
+run;"
 ))
 cat(res$listing, sep = "\n")
 ```
 
+```{r, echo = FALSE}
+show_html(sas_html(res))
+```
+
 ## BY groups, SUM and N
 
-With `BY` the data must be sorted by the BY variables; each group gets its BY
-line. `SUM` adds the group totals and the grand total.
+With `BY` the data must be sorted by the BY variables.
+Each group gets its BY line and a table of its own.
+
+`SUM` adds the total of each group and the grand total.
+In the HTML table these rows are in the heading style.
 
 ```{r}
 res <- sas_run(paste(
@@ -94,7 +158,11 @@ run;"
 cat(res$listing, sep = "\n")
 ```
 
-`N` writes the number of observations of each group.
+```{r, echo = FALSE}
+show_html(sas_html(res))
+```
+
+`N` writes the number of observations of each group under its table.
 
 ```{r}
 res <- sas_run(paste(
@@ -109,16 +177,24 @@ run;"
 cat(res$listing, sep = "\n")
 ```
 
+```{r, echo = FALSE}
+show_html(sas_html(res))
+```
+
+Without `SUM`, each BY group lines up the decimals of its own values.
+
 ## Tables wider than the line
 
-The gap between columns is 4 blanks, or 3, 2 or 1 when that makes the table
-fit on the line.
+The gap between listing columns is 4 blanks, or 3, 2 or 1 when that makes the
+table fit on the line.
 When it does not fit with a gap of 1:
 
 * variable names wider than one-position values are written down the
   columns;
 * otherwise the columns are split into panels, each panel repeating the `ID`
   column.
+
+The HTML table is never split: it keeps all columns in one table.
 
 Twelve character variables at `LS=64`:
 
@@ -140,20 +216,28 @@ cat(sas_run(wide)$listing, sep = "\n")
 ## Run the step in a session
 
 The translation of a program writes each PROC PRINT step as one call of
-`sas_proc_print()`, and `sas_run()` runs that same call.
+`sas_proc_step()`, and `sas_run()` runs that same call.
+Inside it is the call of the procedure, `sas_proc_print()`.
+It is written as for a data frame, except that `data` names a data set of the
+session.
 
 The parts of the step map to arguments of `sas_proc_print()`:
 
-| SAS                           | R argument        | Example                                             |
-|-------------------------------|-------------------|-----------------------------------------------------|
-| `DATA=`                       | `data`            | `data = "vitals"`                                   |
-| `DATA=` with data set options | `data`            | `data = sas_dataset("vitals", keep = c(subj, sbp))` |
-| options of the PROC statement | one argument each | `noobs = TRUE`, `split = "*"`                       |
-| VAR statement                 | `var`             | `var = c(subj, sbp)`                                |
-| FORMAT statement              | `format`          | `format = c(sbp = "5.1")`                           |
-| WHERE statement               | `where`           | `where = sas_expr("sbp > 125")`                     |
+| SAS                            | R argument | Example                                             |
+|--------------------------------|------------|-----------------------------------------------------|
+| `DATA=`                        | `data`     | `data = "vitals"`                                   |
+| `DATA=` with data set options  | `data`     | `data = sas_dataset("vitals", keep = c(subj, sbp))` |
+| other options of the PROC statement | `options` | `options = sas_print_options(noobs = TRUE, split = "*")` |
+| VAR statement                  | `var`      | `var = c(subj, sbp)`                                |
+| ID statement                   | `id`       | `id = subj`                                         |
+| BY statement                   | `by`       | `by = arm`                                          |
+| SUM statement                  | `sum`      | `sum = sbp`                                         |
+| FORMAT statement               | `format`   | `format = c(sbp = "5.1")`                           |
+| WHERE statement                | `where`    | `where = sas_expr("sbp > 125")`                     |
 
+* `options` also takes a plain list, such as `list(noobs = TRUE)`.
 * Each statement is an argument named after it.
+  Variable names are written bare, as in `var = c(subj, sbp)`.
 * `sas_expr()` takes the WHERE condition written as in the program.
 
 For the step
@@ -170,21 +254,60 @@ s <- sas_session()
 invisible(sas_run(prog, session = s))
 
 s |>
-  sas_proc_print(
-    data = "vitals",
-    noobs = TRUE,
-    label = TRUE,
-    var = c(subj, sbp),
-    where = sas_expr("sbp > 125")
+  sas_proc_step(
+    sas_proc_print(
+      data = "vitals",
+      options = sas_print_options(noobs = TRUE, label = TRUE),
+      var = c(subj, sbp),
+      where = sas_expr("sbp > 125")
+    )
   )
 
 cat(sas_listing(s), sep = "\n")
 ```
 
+The step:
+
+* reads the data set from the session, with the NOTE in the log;
+* gives it to the procedure with the labels, formats and lengths of the
+  session;
+* uses the session's settings (LINESIZE, user formats, titles);
+* writes the listing and the log of the session.
+
+## Run the procedure on a data frame
+
+Called on its own, `sas_proc_print()` runs the step on a data frame, without a
+session.
+It returns the result of the step as a value.
+The `Obs` column numbers the rows of the data frame.
+
+```{r}
+vitals <- res$work$vitals
+
+p <- vitals |>
+  sas_proc_print(
+    options = sas_print_options(label = TRUE),
+    var = c(subj, visit, sbp),
+    where = sas_expr("arm = 'B'")
+  )
+p
+```
+
+[Procedures](procedures.html) explains how a result prints and how to take
+its parts.
+PROC PRINT has no output tables: `sas_tables()`, `as_tibble()` and `tidy()`
+of its result stop with an error.
+The listing and the HTML document show the printed table.
+
+The HTML document of the result:
+
+```{r, echo = FALSE}
+show_html(sas_html(p))
+```
+
 ## The RTF document
 
-PROC PRINT has no HTML view yet.
-Under `ODS RTF FILE="path";` its table goes into an RTF document, written at
+Under `ODS RTF FILE="path";` the table goes into an RTF document, written at
 `ODS RTF CLOSE;`.
 The document follows the default RTF style:
 
@@ -205,11 +328,15 @@ ods rtf close;"
 ## What fails loud
 
 sasonr stops with a `sasonr_unsupported` condition, naming the SAS line, for
-the layouts it does not implement yet, for example:
+what it does not implement yet, for example:
 
+* the options WIDTH=, DOUBLE, HEADING= and ROWS=, and `N` together with
+  `SUM`;
 * column panels with more than one observation, BY groups or `SUM`;
 * the page headers of a listing longer than one page under a small
-  `PAGESIZE=`.
+  `PAGESIZE=`;
+* in the HTML table: a numeric ID variable, and a variable name that the
+  listing writes on several lines.
 
 The wide data set from above, with two observations:
 

@@ -21,12 +21,16 @@ navbar:
     procs:
       text: Procedures
       menu:
+      - text: "Overview: forms and results"
+        href: articles/procedures.html
       - text: "PROC MEANS"
         href: articles/guide-proc-means.html
       - text: "PROC PRINT"
         href: articles/guide-proc-print.html
-      - text: "PROC SORT and PROC TRANSPOSE"
-        href: articles/guide-proc-sort-transpose.html
+      - text: "PROC SORT"
+        href: articles/guide-proc-sort.html
+      - text: "PROC TRANSPOSE"
+        href: articles/guide-proc-transpose.html
       - text: "PROC FREQ"
         href: articles/guide-proc-freq.html
       - text: "PROC TABULATE"
@@ -37,7 +41,9 @@ navbar:
         href: articles/guide-proc-compare.html
       - text: "PROC FORMAT"
         href: articles/guide-proc-format.html
-      - text: "PROC CONTENTS, DATASETS, APPEND, DELETE"
+      - text: "PROC CONTENTS"
+        href: articles/guide-proc-contents.html
+      - text: "PROC DATASETS, APPEND, DELETE"
         href: articles/guide-proc-datasets.html
     developers:
       text: Developers
@@ -58,13 +64,16 @@ articles:
   - articles/guide-functions
 - title: Procedures
   contents:
+  - articles/procedures
   - articles/guide-proc-means
   - articles/guide-proc-print
-  - articles/guide-proc-sort-transpose
+  - articles/guide-proc-sort
+  - articles/guide-proc-transpose
   - articles/guide-proc-freq
   - articles/guide-proc-tabulate
   - articles/guide-proc-univariate
   - articles/guide-proc-compare
+  - articles/guide-proc-contents
   - articles/guide-proc-format
   - articles/guide-proc-datasets
 - title: Developers
@@ -91,7 +100,7 @@ reference:
   - sas_script
   - sasonr_tidy_log
 - title: Procedures
-  desc: A procedure on a data frame (a result object that holds its tables, output data sets, listing and messages), and the same call as a step in a session.
+  desc: A procedure on a data frame without writing a SAS program (a result object that holds its tables, output data sets, listing and messages), the same call as a step in a session, and sas_sort_df() to sort a data frame by the rules of PROC SORT.
   contents:
   - sas_proc_means
   - sas_means_options
@@ -106,6 +115,13 @@ reference:
   - sas_compare_options
   - sas_proc_tabulate
   - sas_tabulate_options
+  - sas_proc_contents
+  - sas_contents_options
+  - sas_proc_transpose
+  - sas_transpose_options
+  - sas_proc_print
+  - sas_print_options
+  - sas_sort_df
 - title: Step verbs
   desc: One call per SAS step on a session; the calls a script is made of, and the calls sas_run() runs.
   contents:
@@ -121,12 +137,6 @@ reference:
   - sas_freq_tables
   - sas_freq_exact
   - sas_src
-- title: Procedures on data frames
-  desc: Run one procedure on a data frame without writing a SAS program.
-  contents:
-  - sas_transpose_df
-  - sas_contents_df
-  - sas_sort_df
 - title: Front end (lexer, parser, analysis)
   contents:
   - sas_lex

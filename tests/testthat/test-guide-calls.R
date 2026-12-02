@@ -129,12 +129,13 @@ run;",
   print = c(
     "proc print data=vitals noobs label; var subj sbp; where sbp > 125; run;",
     's |>
-  sas_proc_print(
-    data = "vitals",
-    noobs = TRUE,
-    label = TRUE,
-    var = c(subj, sbp),
-    where = sas_expr("sbp > 125")
+  sas_proc_step(
+    sas_proc_print(
+      data = "vitals",
+      options = sas_print_options(noobs = TRUE, label = TRUE),
+      var = c(subj, sbp),
+      where = sas_expr("sbp > 125")
+    )
   )'
   ),
   sort = c(
@@ -152,12 +153,14 @@ run;",
   var aval;
 run;",
     's |>
-  sas_proc_transpose(
-    data = "labs",
-    out = "wide",
-    by = c(subj, visit),
-    id = param,
-    var = aval
+  sas_proc_step(
+    sas_proc_transpose(
+      data = "labs",
+      out = "wide",
+      by = c(subj, visit),
+      id = param,
+      var = aval
+    )
   )'
   ),
   transpose_prefix = c(
@@ -166,12 +169,14 @@ run;",
   var aval;
 run;",
     's |>
-  sas_proc_transpose(
-    data = "labs",
-    out = "wide",
-    prefix = "v_",
-    by = c(subj, visit),
-    var = aval
+  sas_proc_step(
+    sas_proc_transpose(
+      data = "labs",
+      out = "wide",
+      options = sas_transpose_options(prefix = "v_"),
+      by = c(subj, visit),
+      var = aval
+    )
   )'
   ),
   format = c(
@@ -194,11 +199,22 @@ run;",
   contents = c(
     "proc contents data=adsl varnum out=meta noprint; run;",
     's |>
-  sas_proc_contents(
-    data = "adsl",
-    varnum = TRUE,
-    out = "meta",
-    noprint = TRUE
+  sas_proc_step(
+    sas_proc_contents(
+      data = "adsl",
+      out = "meta",
+      options = sas_contents_options(varnum = TRUE, noprint = TRUE)
+    )
+  )'
+  ),
+  contents_short = c(
+    "proc contents data=bytrt short; run;",
+    's |>
+  sas_proc_step(
+    sas_proc_contents(
+      data = "bytrt",
+      options = sas_contents_options(short = TRUE)
+    )
   )'
   ),
   append = c(
@@ -232,6 +248,7 @@ test_that("the calls the PROC guides show are the calls of the translation", {
     qcs = ids,
     labs = data.frame(subj = "S01", visit = 1, param = "ALT", aval = 31),
     adsl = data.frame(subj = "S01", age = 34),
+    bytrt = data.frame(subj = "S01", age = 34),
     extra = data.frame(subj = "S03", age = 29)
   )
   for (nm in names(guide_calls)) {

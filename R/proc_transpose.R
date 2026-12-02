@@ -1,4 +1,13 @@
-# PROC TRANSPOSE: parser, translation and run-time engine.
+# PROC TRANSPOSE: parser, step specification and compute kernel.
+#
+# Two forms (spec 12): the procedure form sas_proc_transpose() on a data
+# frame, and the step sas_proc_step(s, sas_proc_transpose(data = "a", ...))
+# in a session; a step of a program translates through translate_proc_form()
+# (registry `form`: transpose_step_spec(), transpose_form_outputs()).
+#   transpose_compute(df, spec, settings)  the PROC registry entry: the input
+#                                          in, the OUT= data set and the
+#                                          WARNINGs out (no ODS table, no
+#                                          listing)
 
 parse_proc_transpose <- function(p, line) {
   advance(p)
@@ -81,27 +90,9 @@ parse_transpose_stmt <- function(p, kw, sline) {
   )
 }
 
-translate_proc_transpose <- function(step, meta, last) {
-  b <- transpose_step_spec(step, meta, last)
-  spec <- b$spec
-  code <- c(
-    sprintf("# ---- PROC TRANSPOSE (SAS line %d)", as.integer(step$line)),
-    paste0(".df <- ", proc_source_code(b$inp)),
-    paste0(".r <- sas_rt_transpose(.df, ", r_lit(spec), ")"),
-    ".meta <- c(.meta, sas_rt_store(work, .r$out))"
-  )
-  list(
-    code = paste(code, collapse = "\n"),
-    level = "PROC",
-    reasons = "PROC TRANSPOSE",
-    line = step$line,
-    outputs = spec$out,
-    meta = list()
-  )
-}
-
-# The computation spec of a PROC TRANSPOSE step (shared by the translator and
-# sas_transpose_df()): list(spec, inp, warnings).
+# The specification of a PROC TRANSPOSE step (registry `form$step_spec`,
+# shared by the translator and the procedure form sas_proc_transpose()):
+# list(spec, inp, warnings).
 transpose_step_spec <- function(step, meta, last) {
   o <- step$options
   inp <- proc_input(step, meta, last)
@@ -180,13 +171,20 @@ transpose_valid_name <- function(s) {
   substr(s, 1L, 32L)
 }
 
-#' PROC TRANSPOSE engine
-#' @param df Input data (after WHERE).
-#' @param sp Specification built by the translator.
-#' @export
-#' @keywords internal
-sas_rt_transpose <- function(df, sp) {
-  rt <- rt_diag()
+# The output data sets of a PROC TRANSPOSE computation `spec` as the
+# translation knows them (registry `form$outputs`): OUT=, without metadata
+# (its variables come from the values of the ID variables, known when the
+# step has run).
+transpose_form_outputs <- function(spec) {
+  list(names = spec$out, meta = list(), warnings = character())
+}
+
+# The procedure (pure; registry `compute`): the input `df` (after the data
+# set options and WHERE) and the spec of transpose_step_spec() in, the OUT=
+# data set (`data`) and the WARNINGs of the step (`events`) out.  PROC
+# TRANSPOSE has no ODS table and no listing.
+transpose_compute <- function(df, sp, settings) {
+  events <- character()
   info <- sp$info
   vars <- sp$vars
   groups <- if (length(sp$by) > 0) {
@@ -279,8 +277,8 @@ sas_rt_transpose <- function(df, sp) {
           if (length(sp$by) > 0) "same BY group." else "input data set."
         ))
       }
-      rt$proc_notes <- c(
-        rt$proc_notes,
+      events <- c(
+        events,
         paste0(
           "WARNING: The ID value \"",
           nm_disp[dup][1],
@@ -422,5 +420,140 @@ sas_rt_transpose <- function(df, sp) {
   res <- proc_out_options(data, proc_out_meta(cols), sp$out_opts, sp$line)
   out <- list()
   out[[sp$out]] <- res
-  list(out = out)
+  list(tables = list(), data = out, events = events)
+}
+
+# The options of the PROC TRANSPOSE statement (proc_option_types, proc_form.R):
+# the formal arguments of sas_transpose_options().
+proc_option_types$transpose <- c(
+  prefix = "string",
+  suffix = "string",
+  delimiter = "string",
+  name = "string",
+  label = "string",
+  let = "flag",
+  noprint = "flag"
+)
+
+#' Options of the PROC TRANSPOSE statement
+#'
+#' Builds the `options` argument of [sas_proc_transpose()]: one argument per
+#' option of the PROC TRANSPOSE statement that sasonr implements, with the
+#' default of the statement. An option that is not an argument here is not
+#' implemented. A plain list (`options = list(prefix = "v_")`) is accepted too
+#' and checked by the same rules. The data sets (`data`, `out`) are arguments
+#' of the procedure, not options.
+#'
+#' @param prefix The start of the names of the new variables (`COL` without
+#'   an ID statement).
+#' @param suffix The end of the names of the new variables.
+#' @param delimiter The text between the values of several ID variables in a
+#'   new variable name (DELIMITER=, also written DELIM=).
+#' @param name The name of the variable that holds the names of the
+#'   transposed variables (`_NAME_` by default).
+#' @param label The name of the variable that holds their labels (`_LABEL_`
+#'   by default).
+#' @param let A duplicate ID value in a BY group is a WARNING and the last
+#'   observation of the duplicates wins (without it, an ERROR).
+#' @param noprint Accepted; PROC TRANSPOSE prints nothing.
+#' @return A `sasonr_proc_options` object: the options given, in the order
+#'   given (switches that are `FALSE` and values that are `NULL` left out).
+#' @examples
+#' sas_transpose_options(prefix = "v_", name = "param")
+#' labs <- data.frame(subj = c("S01", "S01", "S02"), aval = c(25, 22, 31))
+#' res <- labs |>
+#'   sas_proc_transpose(
+#'     out = "wide",
+#'     options = sas_transpose_options(prefix = "v_"),
+#'     by = subj,
+#'     var = aval
+#'   )
+#' sas_out(res)
+#' @export
+sas_transpose_options <- function(
+  prefix = NULL,
+  suffix = NULL,
+  delimiter = NULL,
+  name = NULL,
+  label = NULL,
+  let = FALSE,
+  noprint = FALSE
+) {
+  nms <- proc_options_names(sys.call(), names(formals(sys.function())))
+  proc_options_new("transpose", mget(nms, envir = environment()))
+}
+
+#' PROC TRANSPOSE
+#'
+#' The procedure form of PROC TRANSPOSE: one step on a data frame, without a
+#' session. The result is a value (a `sasonr_proc_result`) that holds the
+#' OUT= data set and the messages of the step. PROC TRANSPOSE prints nothing:
+#' its product is the OUT= data set, which [sas_out()] gives.
+#'
+#' In a session the same call runs as a step inside [sas_proc_step()]: there
+#' `data` names a data set of the session (`data = "labs"`, or with data set
+#' options `data = sas_dataset("labs", where = sas_expr("aval > 0"))`), and
+#' the step writes the log and the OUT= data set of the session. Inside
+#' `sas_proc_step()` the call is not run as written: the step gives it the
+#' data set of the session and the settings of the session.
+#'
+#' The options of the PROC statement are one argument, `options`
+#' ([sas_transpose_options()] or a plain list). `data` and `out` are
+#' arguments of their own. Each statement is an argument named after it, in
+#' the order of the step: `var`, `id`, `idlabel`, `copy` and `by` as variable
+#' names (`by = c(subj, visit)`) or as the statement's text
+#' (`var = "x1-x5"`), a WHERE condition built by [sas_expr()], FORMAT and
+#' LABEL as named vectors (`label = c(aval = "Value")`), and `attrib`. A
+#' value held in a variable is injected with `!!`.
+#'
+#' The variables of the data frame take their label, format, informat and
+#' length from the column attributes, as for [sas_proc_means()].
+#'
+#' @param data A data frame (the input data set).
+#' @param ... The statements, as arguments named after them.
+#' @param out The name of the OUT= data set (a string). Without it the step
+#'   stops with an "unsupported" error: the default DATAn name of the data
+#'   set is not implemented.
+#' @param options The options of the PROC statement:
+#'   [sas_transpose_options()], or a list of them.
+#' @param .settings The settings the procedure reads (the user formats of ID
+#'   values, ...): [sas_settings()].
+#' @return A `sasonr_proc_result`: [sas_out()] the OUT= data set (with the
+#'   label, format and length of each variable as column attributes),
+#'   [sas_log()] the messages (the WARNING of a duplicate ID value with
+#'   `let = TRUE`), `res$call` the call. PROC TRANSPOSE writes no ODS table
+#'   and no listing, so `as_tibble()` and `sas_tables()` have no table to
+#'   give; printing the result shows the log and the OUT= data set.
+#' @examples
+#' labs <- data.frame(
+#'   subj = c("S01", "S01", "S02"),
+#'   param = c("ALT", "AST", "ALT"),
+#'   aval = c(25, 22, 31)
+#' )
+#' res <- labs |>
+#'   sas_proc_transpose(
+#'     out = "wide",
+#'     by = subj,
+#'     id = param,
+#'     var = aval
+#'   )
+#' sas_out(res)
+#' @export
+sas_proc_transpose <- function(
+  data,
+  ...,
+  out = NULL,
+  options = NULL,
+  .settings = sas_settings()
+) {
+  proc_form_call(
+    "transpose",
+    list(data = data, out = out),
+    list(data = substitute(data)),
+    rlang::enexprs(...),
+    options,
+    NULL,
+    .settings,
+    match.call()
+  )
 }

@@ -24,7 +24,7 @@ a SAS expression (a WHERE condition), \code{sas_vars()} a SAS variable list
 (\code{x1-x5}, \code{a--c}, \verb{pre:}). The text is checked when the helper is called.
 }
 \examples{
-s <- sas_session(work = list(a = data.frame(x = 1:3, y = c("a", "b", "a"))))
-s |> sas_proc_print(data = "a", where = sas_expr("x > 1 and y = 'a'"))
+a <- data.frame(x = 1:3, y = c("a", "b", "a"))
+a |> sas_proc_print(where = sas_expr("x > 1 and y = 'a'"))
 sas_vars("x1-x3 y")
 }

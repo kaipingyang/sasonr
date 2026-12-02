@@ -3,20 +3,13 @@
 \name{sas_proc_verbs}
 \alias{sas_proc_verbs}
 \alias{sas_proc_sort}
-\alias{sas_proc_print}
-\alias{sas_proc_transpose}
 \alias{sas_proc_format}
 \alias{sas_proc_datasets}
 \alias{sas_proc_append}
 \alias{sas_proc_delete}
-\alias{sas_proc_contents}
-\title{PROC SORT, PRINT, TRANSPOSE, TABULATE and other procedures as R calls}
+\title{PROC SORT, FORMAT, DATASETS and other procedures as R calls}
 \usage{
 sas_proc_sort(session, data = NULL, out = NULL, ..., .sas_src = NULL)
-
-sas_proc_print(session, data = NULL, ..., .sas_src = NULL)
-
-sas_proc_transpose(session, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_format(session, ..., .sas_src = NULL)
 
@@ -25,8 +18,6 @@ sas_proc_datasets(session, ..., .sas_src = NULL)
 sas_proc_append(session, base = NULL, data = NULL, ..., .sas_src = NULL)
 
 sas_proc_delete(session, data = NULL, ..., .sas_src = NULL)
-
-sas_proc_contents(session, data = NULL, ..., .sas_src = NULL)
 }
 \arguments{
 \item{session}{A session from \code{\link[=sas_session]{sas_session()}}.}
@@ -37,15 +28,11 @@ without it PROC SORT sorts \code{data} in place).}
 \item{...}{Switches and valued options of the PROC statement, and the
 statements. PROC SORT: \code{nodupkey}, \code{noduprecs}, \code{equals}, \code{force},
 \code{tagsort}, \code{threads}, \code{nothreads}, \code{overwrite}; statements \code{by}
-(required) and \code{where}. PROC PRINT: \code{noobs}, \code{uniform}, \code{n}, \code{label},
-\code{obs}, \code{split}; statements \code{var}, \code{id}, \code{by}, \code{sum}, \code{sumby}, \code{where},
-\code{format}. PROC MEANS, SUMMARY, UNIVARIATE, FREQ, TABULATE and COMPARE:
-see \code{\link[=sas_proc_step]{sas_proc_step()}}, \code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_univariate]{sas_proc_univariate()}},
-\code{\link[=sas_proc_freq]{sas_proc_freq()}}, \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}} and \code{\link[=sas_proc_compare]{sas_proc_compare()}}. PROC
-TRANSPOSE: \code{out}, \code{prefix}, \code{suffix}, \code{delimiter}, \code{name}, \code{label}, \code{let},
-\code{noprint}; statements \code{var}, \code{id}, \code{idlabel}, \code{copy}, \code{by}, \code{where},
-\code{format}, \code{label}, \code{attrib}. PROC CONTENTS: \code{out}, \code{order}, \code{noprint}, \code{varnum},
-\code{short}, \code{position}, \code{details}, \code{nodetails}, \code{nods}; no statements.
+(required) and \code{where}. PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
+TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT: see
+\code{\link[=sas_proc_step]{sas_proc_step()}}, \code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_univariate]{sas_proc_univariate()}},
+\code{\link[=sas_proc_freq]{sas_proc_freq()}}, \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}}, \code{\link[=sas_proc_compare]{sas_proc_compare()}},
+\code{\link[=sas_proc_contents]{sas_proc_contents()}}, \code{\link[=sas_proc_transpose]{sas_proc_transpose()}} and \code{\link[=sas_proc_print]{sas_proc_print()}}.
 PROC APPEND: \code{base}, \code{data}, \code{force}, \code{nowarn}. PROC DELETE: \code{data},
 one data set or several (\code{data = c("a", "b")}). PROC DATASETS:
 \code{library} (WORK), \code{nolist}, \code{nodetails}, \code{details}, \code{kill}, \code{noprint},
@@ -69,7 +56,7 @@ call from line 1.}
 The session, invisibly.
 }
 \description{
-Run a PROC SORT, PRINT, TRANSPOSE, TABULATE or other PROC step in a session from R arguments; the log,
+Run a PROC SORT, FORMAT, DATASETS, APPEND or DELETE step in a session from R arguments; the log,
 the listing and WORK of the session change as with \code{\link[=sas_run]{sas_run()}}. These are
 the calls \code{\link[=sas_script]{sas_script()}} writes for these steps, and the calls
 \code{\link[=sas_run]{sas_run()}} itself runs for them.
@@ -78,8 +65,8 @@ the calls \code{\link[=sas_script]{sas_script()}} writes for these steps, and th
 Options of the PROC statement are arguments: \code{data} and \code{out} name data
 sets (\code{"adsl"}, \code{"lib.adsl"}; with data set options built by
 \code{\link[=sas_dataset]{sas_dataset()}}: \code{sas_dataset("adsl", where = sas_expr("age > 30"))});
-switches are \code{TRUE} (\code{nodupkey = TRUE},
-\code{noobs = TRUE}); valued options are strings (\code{split = "*"}).
+switches are \code{TRUE} (\code{nodupkey = TRUE}); valued options are strings or
+numbers.
 
 Each statement is an argument named after it, in the order of the step
 (a statement given twice is two arguments): variable names
@@ -93,6 +80,12 @@ is injected with \verb{!!}.
 s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3), x = c(5, NA, 7))))
 s |> sas_proc_sort(data = "a", out = "b", by = desc(id))
 sas_work(s)$b
-s |> sas_proc_print(data = "b", noobs = TRUE, var = c(id, x), where = sas_expr("id > 1"))
+s |>
+  sas_proc_step(sas_proc_print(
+    data = "b",
+    options = sas_print_options(noobs = TRUE),
+    var = c(id, x),
+    where = sas_expr("id > 1")
+  ))
 cat(sas_listing(s), sep = "\n")
 }

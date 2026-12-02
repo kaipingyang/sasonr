@@ -404,7 +404,7 @@ test_that("a vectorised MERGE step is a pipeline of the tidy form", {
   expect_identical(tibble::as_tibble(env$c), ref$work$c)
 })
 
-test_that("PROC FREQ becomes sas_proc_step() and PROC TRANSPOSE a session verb in the script", {
+test_that("PROC FREQ and PROC TRANSPOSE become sas_proc_step() in the script", {
   code <- "data a; input g $ x; datalines;\na 1\nb 2\na 3\n;\nrun;
 proc freq data=a; tables g; run;
 proc transpose data=a out=t; var x; run;"
@@ -412,6 +412,7 @@ proc transpose data=a out=t; var x; run;"
   verbs <- vapply(sc, `[[`, "", "verb")
   expect_true(all(c("sas_proc_freq", "sas_proc_transpose") %in% verbs))
   expect_identical(sc[[which(verbs == "sas_proc_freq")]]$lang[[1]], as.name("sas_proc_step"))
+  expect_identical(sc[[which(verbs == "sas_proc_transpose")]]$lang[[1]], as.name("sas_proc_step"))
   s <- sas_session()
   for (nd in sc) {
     s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
@@ -421,7 +422,7 @@ proc transpose data=a out=t; var x; run;"
   expect_identical(sas_work(s)$t, r$work$t)
 })
 
-test_that("PROC PRINT becomes a session verb, PROC TABULATE sas_proc_step() in the script", {
+test_that("PROC PRINT and PROC TABULATE become sas_proc_step() calls in the script", {
   code <- "data a; input g $ h $ x; datalines;\na u 1\nb u 2\na v 3\n;\nrun;
 proc print data=a noobs; var g x; sum x; run;
 proc tabulate data=a; class g; class h; var x; table g all, x*(sum mean); table h, x*n; run;"
@@ -429,6 +430,7 @@ proc tabulate data=a; class g; class h; var x; table g all, x*(sum mean); table 
   verbs <- vapply(sc, `[[`, "", "verb")
   expect_true(all(c("sas_proc_print", "sas_proc_tabulate") %in% verbs))
   expect_identical(sc[[which(verbs == "sas_proc_tabulate")]]$lang[[1]], as.name("sas_proc_step"))
+  expect_identical(sc[[which(verbs == "sas_proc_print")]]$lang[[1]], as.name("sas_proc_step"))
   s <- sas_session()
   for (nd in sc) {
     s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
@@ -503,7 +505,7 @@ test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
     fixed = TRUE
   )))
   expect_true(any(grepl(
-    "sas_proc_print(data = \"b\", noobs = TRUE, label = TRUE, split = \"*\", var = c(id, x, y), sum = y, format = c(y = \"5.1\"),",
+    "sas_proc_step(sas_proc_print(data = \"b\", options = sas_print_options(noobs = TRUE, label = TRUE, split = \"*\"), var = c(id, x, y), sum = y, format = c(y = \"5.1\")),",
     txt,
     fixed = TRUE
   )))
@@ -524,10 +526,13 @@ test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
   )
   # a BY string with more than one statement fails; an unknown statement fails
   expect_error(s |> sas_proc_sort(data = "a", by = "id; x"), class = "sasonr_syntax_error")
-  expect_error(s |> sas_proc_print(data = "a", table = "id"), class = "sasonr_error")
+  expect_error(s |> sas_proc_step(sas_proc_print(data = "a", table = "id")), class = "sasonr_error")
   # the text form of the first release (SAS options in one string) fails
   expect_error(s |> sas_proc_sort("nodupkey data=a out=d", by = "id"), class = "sasonr_error")
-  expect_error(s |> sas_proc_print(data = "a", where = "id > 1"), class = "sasonr_error")
+  expect_error(
+    s |> sas_proc_step(sas_proc_print(data = "a", where = "id > 1")),
+    class = "sasonr_error"
+  )
 })
 
 test_that("PROC MEANS and SUMMARY steps are sas_proc_step() calls; options in `options`, statistics as stats", {
@@ -654,7 +659,7 @@ test_that("sas_expr(), sas_vars() and sas_dataset() mark SAS syntax; the trace u
   expect_identical(sas_listing(env$s), r$listing)
 })
 
-test_that("PROC TRANSPOSE runs as its R call; sas_transpose_df() takes the verb's arguments", {
+test_that("PROC TRANSPOSE runs as its R call; the procedure form takes the same arguments", {
   prog <- paste0(
     "data l;\n  input subj $ visit param $ aval;\n  datalines;\nS01 1 ALT 25\nS01 1 AST 22\nS02 1 ALT 31\n;\nrun;\n",
     "proc transpose data=l out=w prefix=v_ name=src;\n  by subj visit;\n  id param;\n  var aval;\nrun;\n"
@@ -663,7 +668,11 @@ test_that("PROC TRANSPOSE runs as its R call; sas_transpose_df() takes the verb'
   txt <- paste(script_flat(sas_script(r)), collapse = "\n")
   expect_match(
     txt,
-    "sas_proc_transpose(data = \"l\", out = \"w\", prefix = \"v_\", name = \"src\", by = c(subj, visit), id = param, var = aval",
+    paste0(
+      "s |> sas_proc_step(sas_proc_transpose(data = \"l\", out = \"w\", ",
+      "options = sas_transpose_options(prefix = \"v_\", name = \"src\"), ",
+      "by = c(subj, visit), id = param, var = aval)"
+    ),
     fixed = TRUE
   )
   env <- run_script(sas_script(r))
@@ -673,9 +682,9 @@ test_that("PROC TRANSPOSE runs as its R call; sas_transpose_df() takes the verb'
     param = c("ALT", "AST", "ALT"),
     aval = c(25, 22, 31)
   )
-  t1 <- sas_transpose_df(df, var = aval, by = subj, id = param)
-  expect_identical(names(t1), c("subj", "_name_", "alt", "ast"))
-  expect_identical(t1$alt, c(25, 31))
+  t1 <- sas_out(sas_proc_transpose(df, out = "t", var = aval, by = subj, id = param))
+  expect_identical(names(t1), c("subj", "_NAME_", "ALT", "AST"))
+  expect_identical(as.vector(t1$ALT), c(25, 31))
 })
 
 test_that("PROC TABULATE runs as its R call; the TABLE statement through sas_tabulate_table()", {
@@ -703,7 +712,7 @@ test_that("PROC TABULATE runs as its R call; the TABLE statement through sas_tab
   )
 })
 
-test_that("an option named like a statement: TABULATE FORMAT= in the options, TRANSPOSE LABEL= as label_opt", {
+test_that("an option named like a statement: TABULATE FORMAT= and TRANSPOSE LABEL= in the options", {
   prog <- "options nocenter;\ndata t;\n  input g $ v;\n  datalines;\na 1\nb 2\n;\nrun;\nproc tabulate data=t format=8.2;\n  class g;\n  var v;\n  format v 5.1;\n  table g, v*sum;\nrun;\n"
   r <- sas_run(prog)
   txt <- paste(script_flat(sas_script(r)), collapse = "\n")
@@ -717,25 +726,40 @@ test_that("an option named like a statement: TABULATE FORMAT= in the options, TR
   )
   env <- run_script(sas_script(r))
   expect_identical(sas_listing(env$s), r$listing)
+  # TRANSPOSE: the LABEL= option and the LABEL statement in one step
+  prog <- "data t;\n  input g $ v;\n  datalines;\na 1\nb 2\n;\nrun;\nproc transpose data=t out=w label=lab;\n  var v;\n  label v = 'Value';\nrun;\n"
+  r <- sas_run(prog)
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
+  expect_match(
+    txt,
+    paste0(
+      "sas_proc_transpose(data = \"t\", out = \"w\", options = sas_transpose_options(label = \"lab\"), ",
+      "var = v, label = c(v = \"Value\"))"
+    ),
+    fixed = TRUE
+  )
+  expect_identical(r$work$w$lab, "Value")
+  env <- run_script(sas_script(r))
+  expect_identical(sas_work(env$s), r$work)
 })
 
-test_that("PROC CONTENTS runs as its R call; sas_contents_df() describes a data frame", {
+test_that("PROC CONTENTS runs as its R call; sas_proc_contents() describes a data frame", {
   prog <- "data adsl;\n  length usubjid $ 6;\n  input usubjid $ age;\n  label age = 'Age (years)';\n  datalines;\nS01 34\nS02 41\n;\nrun;\nproc contents data=adsl varnum out=meta noprint; run;\n"
   r <- sas_run(prog)
   txt <- paste(script_flat(sas_script(r)), collapse = "\n")
   expect_match(
     txt,
-    "sas_proc_contents(data = \"adsl\", varnum = TRUE, out = \"meta\", noprint = TRUE",
+    "sas_proc_contents(data = \"adsl\", out = \"meta\", options = sas_contents_options(varnum = TRUE, noprint = TRUE)",
     fixed = TRUE
   )
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s)$meta$NAME, r$work$meta$NAME)
   expect_length(r$work$meta$NAME, 2L)
   adsl <- data.frame(usubjid = c("S01", "S02"), age = c(34, 41))
-  x <- sas_contents_df(adsl)
-  expect_identical(x$memname, c("ADSL", "ADSL"))
-  expect_identical(sort(x$name), c("age", "usubjid"))
-  expect_identical(x$length[x$name == "age"], 8)
+  x <- sas_out(sas_proc_contents(adsl, out = "contents", options = list(noprint = TRUE)))
+  expect_identical(as.vector(x$MEMNAME), c("ADSL", "ADSL"))
+  expect_identical(sort(as.vector(x$NAME)), c("age", "usubjid"))
+  expect_identical(as.vector(x$LENGTH[x$NAME == "age"]), 8)
 })
 
 test_that("PROC APPEND and PROC DELETE run as their R calls", {

@@ -18,7 +18,7 @@ test_that("BY groups give a list of tables", {
   expect_length(b, 2L)
 })
 
-test_that("sas_proc_tabulate() and sas_transpose_df()", {
+test_that("sas_proc_tabulate() and sas_proc_transpose()", {
   t <- sas_tables(sas_proc_tabulate(
     api_d,
     class = grp,
@@ -27,8 +27,8 @@ test_that("sas_proc_tabulate() and sas_transpose_df()", {
   ))[[1]]
   r <- api_ref("proc tabulate data=data; class grp; var x; table grp all, x*(n sum); run;")
   expect_identical(as.data.frame(t), as.data.frame(r$ods[[1]]))
-  tr <- sas_transpose_df(api_d, var = "x")
-  expect_identical(tr$col3, 4)
+  tr <- sas_out(sas_proc_transpose(api_d, out = "t", var = x))
+  expect_identical(as.vector(tr$COL3), 4)
 })
 
 test_that("sas_log() and sas_html() take the result", {
@@ -150,13 +150,13 @@ test_that("sas_proc_freq() gives the ODS tables; output without an ODS table yet
   expect_identical(capture.output(print(exc)), format(exc))
 })
 
-test_that("sas_html() fails loud on PROC PRINT and PROC FREQ output instead of leaving it out", {
+test_that("sas_html() fails loud on PROC COMPARE and PROC FREQ output instead of leaving it out", {
   r <- sas_run(
-    "data a; input g $ x; datalines;\na 1\nb 2\n;\nrun;\nproc means data=a; var x; run;\nproc print data=a; run;"
+    "data a; input g $ x; datalines;\na 1\nb 2\n;\nrun;\nproc means data=a; var x; run;\nproc compare base=a compare=a; run;"
   )
   expect_error(
     sas_html(r),
-    "the HTML output of PROC PRINT \\(SAS line 7\\)",
+    "the HTML output of PROC COMPARE \\(SAS line 7\\)",
     class = "sasonr_unsupported"
   )
   # FREQ tables without a supported HTML view

@@ -5,8 +5,9 @@
 # read NOTE), hands the WORK data with the session's metadata on its columns
 # to the procedure form (proc_form_of_step(), called by sas_rt_proc()), and
 # merges the result into the session.  So far PROC MEANS, PROC SUMMARY,
-# PROC UNIVARIATE, PROC FREQ, PROC TABULATE and PROC COMPARE (`form` in
-# their PROC registry entry, proc_registry.R).
+# PROC UNIVARIATE, PROC FREQ, PROC TABULATE, PROC COMPARE, PROC CONTENTS,
+# PROC TRANSPOSE and PROC PRINT (`form` in their PROC registry entry,
+# proc_registry.R).
 
 # The options of the PROC statement of each procedure form: the formal
 # arguments of its constructor and their kind ("flag": TRUE/FALSE, "number",
@@ -49,7 +50,18 @@ proc_option_types <- list(
     notrap = "flag",
     stackodsoutput = "flag"
   ),
-  freq = c(noprint = "flag", nlevels = "flag", order = "string", page = "flag", compress = "flag")
+  freq = c(noprint = "flag", nlevels = "flag", order = "string", page = "flag", compress = "flag"),
+  contents = c(
+    noprint = "flag",
+    varnum = "flag",
+    short = "flag",
+    position = "flag",
+    details = "flag",
+    nodetails = "flag",
+    nods = "flag",
+    order = "string",
+    memtype = "string"
+  )
 )
 
 #' Options of the PROC MEANS and PROC SUMMARY statement
@@ -409,7 +421,10 @@ proc_form_data_name <- function(e, default = "data") {
 # the values as WORK stores them).  `inputs`: a named list, member name ->
 # data frame.  Attributes stamped for another variable fail loud: a procedure
 # form has no earlier metadata that could tell a copy from a rename.
-proc_form_import <- function(inputs) {
+# `trusted`: the data frames are the snapshot of a step, whose sort
+# information the session wrote itself (spec 12a section 2.2): kept, not
+# refused.
+proc_form_import <- function(inputs, trusted = FALSE) {
   for (df in inputs) {
     if (!is.data.frame(df)) {
       rlang::abort("`data` must be a data frame.", class = "sasonr_error")
@@ -431,8 +446,23 @@ proc_form_import <- function(inputs) {
       }
     }
   }
+  sorted <- list()
+  if (trusted) {
+    for (nm in names(inputs)) {
+      sorted[nm] <- list(attr(inputs[[nm]], "sasonr.sortedby", exact = TRUE))
+      attr(inputs[[nm]], "sasonr.sortedby") <- NULL
+    }
+  }
   tmp <- SasSession$new()
   session_add_work(tmp, inputs)
+  for (nm in names(sorted)) {
+    sb <- sorted[[nm]]
+    if (identical(sb, list(unknown = TRUE))) {
+      tmp$meta[[tolower(nm)]]$sortedby_unknown <- TRUE
+    } else if (!is.null(sb)) {
+      tmp$meta[[tolower(nm)]]$sortedby <- sb
+    }
+  }
   tmp
 }
 
@@ -446,15 +476,28 @@ proc_form_import <- function(inputs) {
 # list(res, spec, warnings): the result object, the computation spec and the
 # WARNINGs of the PROC statement.  `read`: the observations of the input data
 # set when the main input was read before (the step of a session), else the
-# rows of the main input data frame.  `reads`: the further inputs as the
+# rows of the main input data frame.  `obs`: the observation numbers of the
+# rows the step of a session read (the `.obs` column of its reading).
+# `reads`: the further inputs as the
 # step of a session read them (`.in`), else NULL: they are read here from
-# the data frames (`reads` of `form$step_spec`).
-proc_form_run <- function(name, inputs, step, settings, call = NULL, read = NULL, reads = NULL) {
+# the data frames (`reads` of `form$step_spec`).  `trusted`: the inputs are
+# the snapshot of a step (proc_form_import()).
+proc_form_run <- function(
+  name,
+  inputs,
+  step,
+  settings,
+  call = NULL,
+  read = NULL,
+  reads = NULL,
+  trusted = FALSE,
+  obs = NULL
+) {
   if (!inherits(settings, "sasonr_settings")) {
     rlang::abort("`.settings` must come from `sas_settings()`.", class = "sasonr_error")
   }
   form <- proc_form_entry(name)
-  tmp <- proc_form_import(inputs)
+  tmp <- proc_form_import(inputs, trusted)
   # the line size the checks of the step read (rt_linesize(): TABULATE's
   # WARNINGs) is that of the settings
   tmp$options$linesize <- settings$linesize
@@ -465,6 +508,11 @@ proc_form_run <- function(name, inputs, step, settings, call = NULL, read = NULL
   env <- new.env(parent = asNamespace("sasonr"))
   env$work <- tmp$work
   d <- eval(parse(text = proc_source_code(b$inp), keep.source = FALSE), envir = env)
+  # the observation numbers of the step's own reading (`obs`: before its WHERE
+  # and data set options, PROC PRINT's Obs column)
+  if (!is.null(obs) && ".obs" %in% names(d)) {
+    d$.obs <- obs
+  }
   # the further inputs of the step (`reads`: COMPARE COMPARE=, TABULATE
   # CLASSDATA=), read on their own (no WHERE, no data set options of the
   # main input)
@@ -561,7 +609,9 @@ translate_proc_form <- function(step, meta, last) {
         ")"
       )
     },
-    paste0(".df <- ", proc_source_code(b$inp)),
+    # (a step that reads no observations, `read = FALSE`: PROC PRINT with
+    # no variables to print)
+    if (isFALSE(b$read)) ".df <- NULL" else paste0(".df <- ", proc_source_code(b$inp)),
     if (length(reads)) {
       paste0(
         ".in <- list(",
@@ -613,7 +663,15 @@ proc_form_input <- function(step, meta, last) {
       members[ref$name] <- list(meta[[ref$name]])
     }
   }
-  list(name = inp$ds$name, meta = proc_meta(inp$st, inp$ds$out_names), members = members)
+  # a procedure that describes the member itself (registry `form$member`:
+  # CONTENTS) gets the member's own metadata (its data set label, type and
+  # sort information too)
+  m <- if (isTRUE(proc_form_entry(step$name)$member)) {
+    meta[[inp$ds$name]]
+  } else {
+    proc_meta(inp$st, inp$ds$out_names)
+  }
+  list(name = inp$ds$name, meta = m, members = members)
 }
 
 # The step of sas_proc_step() (sas_rt_proc() of the translated code, with the
@@ -641,6 +699,13 @@ proc_form_of_step <- function(pf, name, df, spec, settings, inputs_read = NULL) 
     )
   }
   main <- inp$name
+  # a step that reads no observations (translate_proc_form()): the member
+  if (is.null(df)) {
+    df <- get0(main, envir = s$work, inherits = FALSE) %||% tibble::tibble()
+  }
+  # the observation numbers of the engine's reading (PROC PRINT's Obs column)
+  obs <- df[[".obs"]]
+  df[[".obs"]] <- NULL
   inputs <- stats::setNames(list(meta_to_columns(tibble::as_tibble(df), inp$meta)), main)
   twice <- FALSE
   for (arg in roles$input[-1]) {
@@ -665,7 +730,17 @@ proc_form_of_step <- function(pf, name, df, spec, settings, inputs_read = NULL) 
   # the observations read: those of the input data set, before its data set
   # options and WHERE (the engine read `df` after them)
   read <- nrow(get0(main, envir = s$work, inherits = FALSE) %||% df)
-  out <- proc_form_run(name, inputs, step, settings, pf$call, read = read, reads = inputs_read)
+  out <- proc_form_run(
+    name,
+    inputs,
+    step,
+    settings,
+    pf$call,
+    read = read,
+    reads = inputs_read,
+    trusted = TRUE,
+    obs = obs
+  )
   if (!identical(out$spec, spec)) {
     # the computation reads the metadata of the further input, which the
     # data set options of the main input changed in the snapshot
@@ -900,14 +975,31 @@ check_proc_result <- function(x) {
 # yet (PROC FREQ, `diag$freq_lines`: listing lines without an ODS table).
 # Its tables would leave that part out, so the table accessors fail loud;
 # the listing has it.
-proc_result_untabled <- function(x) isTRUE(x$diag$freq_lines)
+# A result whose printed output is not (yet) ODS tables: PROC FREQ parts in
+# listing lines, and PROC CONTENTS (its Attributes, EngineHost, Variables and
+# Sortedby tables are not built; the listing is).
+proc_result_untabled <- function(x) {
+  isTRUE(x$diag$freq_lines) ||
+    (identical(proc_result_name(x), "CONTENTS") && length(x$listing) > 0)
+}
 
 check_proc_result_tables <- function(x) {
   check_proc_result(x)
   if (proc_result_untabled(x)) {
-    abort_unsupported(
-      "the ODS tables of a PROC FREQ result with output that is not an ODS table yet (it is in the listing, `sas_listing()`)"
-    )
+    abort_unsupported(paste0(
+      "the ODS tables of a PROC ",
+      proc_result_name(x),
+      " result whose output is not an ODS table yet (it is in the listing, `sas_listing()`)"
+    ))
+  }
+  # PROC PRINT does not support the ODS OUTPUT statement: its printed table
+  # is not a data set, so it has no table form; the listing and the HTML view
+  # show it
+  if (identical(proc_result_name(x), "PRINT")) {
+    abort_unsupported(paste0(
+      "the ODS tables of a PROC PRINT result (PROC PRINT has no output tables; ",
+      "the listing is `sas_listing()`, the HTML view `sas_html()`)"
+    ))
   }
   x
 }
@@ -1105,6 +1197,38 @@ proc_result_html_ok <- function(x) {
   !proc_result_untabled(x) && !any(tpl %in% html_undrawn)
 }
 
+# An HTML document in an isolated frame (its style sheet does not mix with the
+# page).  When the frame has loaded, and whenever the document changes size (a
+# log step opened or closed, a narrower window), the frame takes the height of
+# the document plus a horizontal scroll bar, if any: the whole document shows,
+# without an inner scroll bar or an empty band below it.  `height` is the height
+# before that (or when scripts are off).  The vignettes use it too.
+html_frame <- function(doc, height = 300L) {
+  esc <- gsub("\"", "&quot;", gsub("&", "&amp;", doc, fixed = TRUE), fixed = TRUE)
+  # the height is read in a frame of no height (the scroll height of the
+  # document is then its own height) without scroll bars (which would narrow
+  # the document)
+  fit <- paste0(
+    "var f = this, w = f.contentWindow, e = f.contentDocument.documentElement; ",
+    "var fit = function() { ",
+    "e.style.overflow = 'hidden'; f.style.height = '0px'; ",
+    "var h = e.scrollHeight; ",
+    "e.style.overflow = ''; f.style.height = h + 'px'; ",
+    "f.style.height = (h + w.innerHeight - e.clientHeight) + 'px'; }; ",
+    "fit(); ",
+    "if (w.ResizeObserver) new w.ResizeObserver(fit).observe(f.contentDocument.body);"
+  )
+  sprintf(
+    paste0(
+      "<iframe srcdoc=\"%s\" onload=\"%s\" ",
+      "style=\"box-sizing: content-box; width: calc(100%% - 2px); height: %dpx; border: 1px solid #c1c1c1;\"></iframe>"
+    ),
+    esc,
+    fit,
+    as.integer(height)
+  )
+}
+
 # knitr: the HTML document in an isolated frame (its style sheet does not mix
 # with the page) for "all" (the default) and "html", the listing above it for
 # "both"; the listing alone for "listing", for output without an HTML view and
@@ -1117,14 +1241,7 @@ knit_print.sasonr_proc_result <- function(x, ...) {
     cat(format(x), sep = "\n")
     return(invisible(x))
   }
-  doc <- sas_html(x)
-  esc <- gsub("\"", "&quot;", gsub("&", "&amp;", doc, fixed = TRUE), fixed = TRUE)
-  height <- min(900L, 80L + 22L * length(x$listing))
-  frame <- sprintf(
-    "<iframe srcdoc=\"%s\" style=\"width: 100%%; height: %dpx; border: 1px solid #c1c1c1;\"></iframe>",
-    esc,
-    height
-  )
+  frame <- html_frame(sas_html(x), height = min(900L, 80L + 22L * length(x$listing)))
   if (identical(mode, "both")) {
     frame <- c(paste0("<pre>", html_escape(paste(format(x), collapse = "\n")), "</pre>"), frame)
   }

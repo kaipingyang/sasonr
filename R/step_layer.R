@@ -55,13 +55,10 @@ proc_step_merge <- function(eng, step, env) {
 # stopped.
 step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
   rt <- eng$session$rt
-  if (length(sc_empty)) {
-    # PROC TRANSPOSE in syntax-check mode (engine_check_step()): run on its
-    # input with 0 observations
-    for (nm in tr$outputs) {
-      assign(nm, env$work[[nm]], envir = eng$session$work)
-    }
-  } else if (isTRUE(eng$syntax_check)) {
+  # PROC TRANSPOSE in syntax-check mode (engine_check_step(), `sc_empty`) ran
+  # on its input with 0 observations; the merge of its result
+  # (proc_step_merge()) wrote its OUT= data set to WORK
+  if (!length(sc_empty) && isTRUE(eng$syntax_check)) {
     # PROC CONTENTS in syntax-check mode (engine_check_step()): OUT= has 0
     # observations
     for (nm in tr$outputs) {

@@ -664,6 +664,22 @@ engine_exec_steps <- function(eng, text, line) {
       )
     }
     if (length(eng$session$ods_output) > 0 && step$type %in% c("data", "proc", "sql_begin")) {
+      # an ODS OUTPUT request for the PROC PRINT table at a PROC PRINT step
+      # is not supported (PROC PRINT does not support the ODS OUTPUT statement)
+      if (
+        step$type == "proc" &&
+          step$name == "print" &&
+          any(vapply(
+            eng$session$ods_output,
+            function(rq) identical(tolower(rq$object[1]), "print"),
+            TRUE
+          ))
+      ) {
+        abort_unsupported(
+          "ODS OUTPUT of the table Print in a PROC PRINT step (not supported)",
+          step$line
+        )
+      }
       # ODS OUTPUT requests apply to the next PROC step (a DATA step leaves them
       # pending): PROC MEANS, PROC TABULATE, or PROC PRINT of an existing data set with one
       # request (the WARNING "not created", ods_output.R)

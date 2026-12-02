@@ -30,7 +30,7 @@
 #' * `"both"`: the listing in the console and the HTML document in the viewer.
 #'
 #' The HTML document is never shown in a session that is not interactive
-#' (`Rscript`, knitr, tests). Output that has no HTML view yet (PROC PRINT,
+#' (`Rscript`, knitr, tests). Output that has no HTML view yet (PROC COMPARE,
 #' for example) prints a one-line note under the listing instead;
 #' [sas_html()] fails on it. In a knitr document a procedure result shows
 #' its HTML document, or its listing with `"listing"`.

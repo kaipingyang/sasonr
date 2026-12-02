@@ -4213,9 +4213,11 @@ freq_stats_listing <- function(
     ))
     did <- TRUE
     if (isTRUE(st$small > 0) && !isTRUE(o$nowarn)) {
+      # (the HTML footer breaks the line where the listing does; the HTML
+      # destination keeps a blank before the continuation)
       attr(segs[[length(segs)]], "freq") <- list(
         warning = sprintf(
-          "WARNING: %.0f%% of the cells have expected counts less than 5. Chi-Square may not be a valid test.",
+          "WARNING: %.0f%% of the cells have expected counts less\n than 5. Chi-Square may not be a valid test.",
           st$small * 100
         )
       )

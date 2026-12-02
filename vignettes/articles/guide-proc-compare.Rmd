@@ -175,11 +175,12 @@ line.
 
 ### The parts of the result
 
-* `sas_out()`: an output data set, with the label and length of each variable
-  as column attributes;
-* `cmp$macro$sysinfo$value`: the return code;
-* `sas_log()`: the messages;
-* `cmp$call`: the call.
+[Procedures](procedures.html) explains how a result prints and how to take
+its parts.
+For PROC COMPARE:
+
+* `sas_out()` gives the data set of OUT=;
+* `cmp$macro$sysinfo$value` is the return code.
 
 ```{r}
 sas_out(cmp, "diffs")

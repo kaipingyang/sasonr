@@ -6,7 +6,8 @@
 \title{Strict mode: approximate and unsupported features fail loud}
 \description{
 Every function, format and informat that sasonr implements has a status
-in the feature registry (\code{\link[=sas_feature_registry]{sas_feature_registry()}}). The option
+in the feature registry, the files \code{functions.csv} and \code{formats.csv} in
+\code{system.file("registry", package = "sasonr")}. The option
 \code{sasonr.strict} decides what happens when a program uses a feature that is
 not supported:
 }

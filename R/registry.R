@@ -120,7 +120,8 @@ feature_status_text <- function(status) {
 #' Strict mode: approximate and unsupported features fail loud
 #'
 #' Every function, format and informat that sasonr implements has a status
-#' in the feature registry ([sas_feature_registry()]). The option
+#' in the feature registry, the files `functions.csv` and `formats.csv` in
+#' `system.file("registry", package = "sasonr")`. The option
 #' `sasonr.strict` decides what happens when a program uses a feature that is
 #' not supported:
 #'

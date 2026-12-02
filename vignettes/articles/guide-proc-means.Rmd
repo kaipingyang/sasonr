@@ -4,36 +4,9 @@ title: "PROC MEANS: log, listing and HTML output"
 
 ```{r, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
 
-# Show an HTML document in an isolated frame, so its style sheet does not
-# mix with the page.
-show_html <- function(doc, height = 320) {
-  esc <- gsub("&", "&amp;", doc, fixed = TRUE)
-  esc <- gsub('"', "&quot;", esc, fixed = TRUE)
-  knitr::asis_output(sprintf(
-    paste0(
-      '<iframe srcdoc="%s" style="width: 100%%; height: %dpx; ',
-      'border: 1px solid #c1c1c1;"></iframe>'
-    ),
-    esc,
-    height
-  ))
-}
-
-# The log of a result as an HTML document with the package style sheet.
-show_log_html <- function(res, height = 380) {
-  css <- readLines(system.file("css", "sasonr.css", package = "sasonr"))
-  show_html(
-    paste0(
-      "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>",
-      paste(css, collapse = "\n"),
-      "</style></head><body>",
-      sas_log(res, format = "html"),
-      "</body></html>"
-    ),
-    height = height
-  )
-}
+```{r, child = "_html-frame.Rmd"}
 ```
 
 ```{r setup}
@@ -129,14 +102,13 @@ sas_html(res, file = "means.html")
 ```
 
 ```{r, echo = FALSE}
-show_html(sas_html(res), height = 330)
+show_html(sas_html(res))
 ```
 
-* `sas_html(res, log = TRUE)` adds the log after the tables.
-* The HTML destination is open when a program starts.
-* `ODS HTML CLOSE;` closes it: the tables of the following steps are left out
-  of the document.
-* `ODS HTML;` opens it again.
+The statistics are on the right under their headers.
+The CLASS levels and the variable names are row headings on the left.
+[Procedures](procedures.html) explains the HTML document of every procedure:
+the log after the tables, `ODS HTML CLOSE;` and centring.
 
 ### BY groups
 
@@ -171,7 +143,7 @@ cat(res_by$listing, sep = "\n")
 ```
 
 ```{r, echo = FALSE}
-show_html(sas_html(res_by), height = 380)
+show_html(sas_html(res_by))
 ```
 
 ### The ODS tables
@@ -299,59 +271,17 @@ m <- trial |>
 m
 ```
 
-### Printing the result
+[Procedures](procedures.html) explains how a result prints and how to take
+its parts: the log, the listing, the HTML document, the tables and the output
+data sets.
+For PROC MEANS:
 
-Nothing is printed when the result is made.
-Typing the name of the result at the console shows everything at once:
-
-* the log: the counts of ERRORs and WARNINGs and the messages of the step;
-* the listing;
-* the OUTPUT data sets, one line each;
-* the HTML document in the viewer, when R runs interactively with one
-  (RStudio, Positron, VS Code with the R extension).
-
-In a document such as this page the result shows its HTML document.
-
-`options(sasonr.print = )` chooses the parts:
-
-| Value | In the console | In the viewer |
-|---|---|---|
-| `"all"` (the default) | log, listing, data sets | HTML document |
-| `"html"` | nothing (the listing without a viewer) | HTML document |
-| `"listing"` | listing | nothing |
-| `"both"` | listing | HTML document |
-
-A result of `sas_run()` prints the same way, with its WORK data sets.
-Output that has no HTML view yet, such as PROC PRINT, prints a note under the
-listing instead.
-
-In a plain R session the default gives:
-
-```{r}
-print(m)
-```
-`sas_listing()` gives the listing of the same result, without titles and page
-numbers (they belong to a session):
+* `as_tibble()` and `tidy()` give the Summary table;
+* `sas_out()` gives the data set of an OUTPUT statement.
 
 ```{r}
 cat(sas_listing(m), sep = "\n")
-```
-
-### The parts of the result
-
-* `as_tibble()` (or `tidy()` with broom): the main ODS table, with the BY
-  variables in front when there are BY groups;
-* `glance()`: one row of facts about the step;
-* `sas_tables()`: all ODS tables;
-* `sas_out()`: an OUTPUT data set, with the label, format and length of each
-  variable as column attributes;
-* `sas_log()`: the WARNINGs and NOTEs of the computation;
-* `m$call`: the call.
-
-```{r}
 tibble::as_tibble(m)
-generics::glance(m)
-m$call
 ```
 
 ### The OUTPUT data set
@@ -374,16 +304,6 @@ tibble::as_tibble(mo)
 sas_out(mo, "stats")
 ```
 
-### Attributes and settings
-
-* The variables of the data frame take their label, format and length from
-  the column attributes, as `haven::read_sas()` or `sas_out()` sets them.
-* A column without them gets the defaults: character length the longest
-  value, numbers 8, no format.
-* The settings the procedure reads are an argument:
-  `.settings = sas_settings(linesize = 100)`, or `.settings = sas_settings(s)`
-  for those of a session.
-
 ### PROC SUMMARY and NOPRINT
 
 With PROC SUMMARY (or NOPRINT) the result has no printed output and prints as
@@ -401,60 +321,6 @@ st
 sas_out(st, "stats")
 ```
 
-### Other procedure forms
-
-* `sas_proc_freq()` and `sas_proc_tabulate()` are the procedure forms of
-  PROC FREQ and PROC TABULATE (see their own articles).
-* `sas_transpose_df()` runs PROC TRANSPOSE on a data frame; it gets its
-  procedure form later.
-* `as.data.frame()` drops the table attributes:
-
-```{r}
-df <- data.frame(
-  arm = c("A", "A", "B", "B"),
-  aval = c(10.2, 11.8, 10.9, 10.4)
-)
-
-tb <- df |>
-  sas_proc_tabulate(
-    class = arm,
-    var = aval,
-    table = sas_tabulate_table("arm all, aval*(n mean)")
-  )
-as.data.frame(sas_tables(tb)[[1]])
-```
-
-## The RTF document
-
-`ODS RTF FILE="path";` opens the RTF destination.
-The PROC PRINT and PROC TABULATE tables of the steps that follow go into the
-document, which is written at `ODS RTF CLOSE;`.
-The document follows the default RTF style:
-
-* a heading row repeated on every page;
-* row titles and headings in bold;
-* merged row titles;
-* BY lines;
-* the column widths of that style.
-
-```{r, eval = FALSE}
-sas_run(
-  "
-data trial;
-  input arm $ aval;
-  datalines;
-A 10
-B 11
-;
-run;
-ods rtf file=\"trial.rtf\";
-proc print data=trial;
-run;
-ods rtf close;
-"
-)
-```
-
 ## What fails loud
 
 sasonr stops with a `sasonr_unsupported` condition, naming the SAS line, for
@@ -464,8 +330,3 @@ output requests it does not implement:
 * `ODS OUTPUT` with MATCH_ALL, PERSIST= or BY groups;
 * the ODS actions (CLOSE, SELECT, EXCLUDE, ...);
 * FOOTNOTE statements in the HTML document.
-
-`sas_html()` also stops when the HTML destination received output that has no
-HTML view yet: PROC PRINT, and PROC FREQ statistics other than CHISQ.
-Close the destination around those steps with `ODS HTML CLOSE;` to get the
-document of the others.

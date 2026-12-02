@@ -173,7 +173,7 @@ test_that("the procedure form takes settings, and errors name its own arguments"
     sas_proc_step(s, sas_proc_means(data = "trial", var = aval, .settings = sas_settings())),
     "given by `sas_proc_step\\(\\)`"
   )
-  expect_error(sas_proc_step(s, sas_proc_transpose(data = "trial")), "procedure form")
+  expect_error(sas_proc_step(s, sas_proc_sort(data = "trial")), "procedure form")
   expect_error(sas_proc_step(s, mean(1)), "procedure form")
 })
 
@@ -274,6 +274,9 @@ test_that("printing: listing in a terminal, one line without printed output, nev
   withr::local_options(sasonr.print = NULL)
   k <- knitr::knit_print(r)
   expect_match(as.character(k), "<iframe srcdoc=", fixed = TRUE)
+  # the frame takes the height of the document; the page background fills it
+  expect_match(as.character(k), "onload=\"[^\"]*scrollHeight[^\"]*ResizeObserver")
+  expect_match(as.character(k), "class=&quot;sasonr-page&quot;", fixed = TRUE)
 })
 
 test_that("the step is the procedure on the snapshot merged into the session (proc_merge_session())", {
@@ -376,10 +379,13 @@ test_that("the registry entry of a procedure form and its data set arguments", {
     expect_true(is.function(getExportedValue("sasonr", paste0("sas_proc_", nm))))
     expect_identical(sasonr:::proc_form_ds(nm), list(input = "data", output = character()))
   }
-  others <- setdiff(names(sasonr:::proc_api_spec), c(forms, "univariate", "tabulate", "compare"))
+  others <- setdiff(
+    names(sasonr:::proc_api_spec),
+    c(forms, "univariate", "tabulate", "compare", "contents", "transpose", "print")
+  )
   expect_false(any(vapply(others, sasonr:::proc_has_form, NA)))
   expect_false(sasonr:::proc_has_form(NULL))
-  expect_error(sasonr:::proc_form_entry("transpose"), class = "sasonr_internal_error")
+  expect_error(sasonr:::proc_form_entry("sort"), class = "sasonr_internal_error")
   # TABULATE: CLASSDATA= a further input, OUT= an output
   expect_true(sasonr:::proc_has_form("tabulate"))
   expect_null(sasonr:::proc_form_entry("tabulate")$compute_spec)

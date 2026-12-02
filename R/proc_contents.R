@@ -128,7 +128,58 @@ contents_alpha_order <- function(disp, how = "ascii") {
   }
 }
 
-contents_var_table <- function(cv, idx, title) {
+# The description of a member that PROC CONTENTS prints and writes (`m` its
+# metadata): the variables in creation order (contents_vars()), the parts of
+# their formats and informats, and the data set label, type and sort
+# information.  The same from the metadata of a session's member and from the
+# column attributes of a data frame (proc_form_import()), so the step and the
+# procedure form build the same computation.
+contents_member <- function(m) {
+  cv <- contents_vars(m)
+  fpart <- function(f, part) {
+    vapply(
+      cv$vars,
+      function(v) {
+        x <- f[[v]]
+        if (is.null(x)) {
+          return(0)
+        }
+        val <- if (part == "w") x$w else x$d
+        if (is.null(val) || is.na(val)) 0 else as.numeric(val)
+      },
+      1,
+      USE.NAMES = FALSE
+    )
+  }
+  fname <- function(f) {
+    vapply(
+      cv$vars,
+      function(v) {
+        x <- f[[v]]
+        if (is.null(x)) "" else toupper(paste0(if (isTRUE(x$char)) "$", x$name))
+      },
+      "",
+      USE.NAMES = FALSE
+    )
+  }
+  c(
+    cv,
+    list(
+      fmtname = fname(m$formats),
+      fmtw = fpart(m$formats, "w"),
+      fmtd = fpart(m$formats, "d"),
+      infname = fname(m$informats),
+      infw = fpart(m$informats, "w"),
+      infd = fpart(m$informats, "d"),
+      memlabel = m$memlabel %||% "",
+      typemem = m$typemem %||% "",
+      sortedby = m[["sortedby", exact = TRUE]],
+      sortedby_unknown = isTRUE(m$sortedby_unknown)
+    )
+  )
+}
+
+contents_var_table <- function(cv, idx, title, ls) {
   num <- as.character(idx)
   cols <- list(
     list(parts = "#", width = max(1L, nchar(num)), right = FALSE, cells = num),
@@ -186,7 +237,7 @@ contents_var_table <- function(cv, idx, title) {
   }
   # a table wider than the line: the gaps narrow and the labels wrap, by a
   # rule not supported (fail loud)
-  if (table_width(cols, 4L) > rt_linesize()) {
+  if (table_width(cols, 4L) > ls) {
     abort_unsupported("a PROC CONTENTS variable table wider than LINESIZE (long labels or formats)")
   }
   tb <- render_table(cols, gap = 4L, rule = FALSE)
@@ -200,23 +251,18 @@ contents_var_table <- function(cv, idx, title) {
   lst_unit(c(paste0(strrep(" ", ceiling((w - nchar(title)) / 2)), title), "", tb, ""))
 }
 
-#' PROC CONTENTS listing and OUT= data set
-#' @param work The WORK environment.
-#' @param name Member name.
-#' @param m Member metadata.
-#' @param sp Options.
-#' @export
-#' @keywords internal
-sas_rt_contents <- function(work, name, m, sp) {
-  d <- work[[name]]
-  if (is.null(d)) {
-    abort_runtime(paste0("File WORK.", toupper(name), ".DATA does not exist."))
-  }
-  nobs <- nrow(d)
-  cv <- contents_vars(m)
+
+# The listing and the OUT= data set of PROC CONTENTS (or of the CONTENTS
+# statement of PROC DATASETS, `proc`): member `name` of WORK with `nobs`
+# observations, described by `cm` (contents_member()), with the options `sp`
+# (NOPRINT, VARNUM, SHORT, POSITION, ORDER=), the OUT= reference `out` and
+# the line size `ls`.  Returns list(listing, out).  Created and Last Modified
+# (CRDATE, MODATE) are the time the step runs.
+contents_output <- function(name, nobs, cm, sp, out = NULL, ls = 132L, proc = "CONTENTS") {
+  cv <- cm
   np <- contents_npos(cv)
   n <- length(cv$vars)
-  if (isTRUE(m$sortedby_unknown)) {
+  if (isTRUE(cm$sortedby_unknown)) {
     abort_unsupported(
       "PROC CONTENTS of a table whose sort information after PROC SQL is not supported (GROUP BY of several columns, DISTINCT of several columns, a set operation, a sorted data set read as it is)"
     )
@@ -224,7 +270,7 @@ sas_rt_contents <- function(work, name, m, sp) {
   lst <- character()
   if (!isTRUE(sp$noprint)) {
     now <- format(Sys.time(), "%m/%d/%Y %H:%M:%S")
-    sorted <- if (!is.null(m$sortedby)) "YES" else "NO"
+    sorted <- if (!is.null(cm$sortedby)) "YES" else "NO"
     # numeric variables come first; the record is padded to a multiple of 8
     # when it holds an 8-byte numeric (shorter numerics and characters are not aligned)
     obslen <- if (any(cv$type == "num" & cv$len == 8L)) {
@@ -236,7 +282,7 @@ sas_rt_contents <- function(work, name, m, sp) {
     # centring units (listing_center.R): the procedure title, the attribute
     # table, each variable table and the sort information with their headings,
     # each line of the SHORT list
-    lst <- lst_lines(c(paste0("The ", sp$proc %||% "CONTENTS", " Procedure"), ""))
+    lst <- lst_lines(c(paste0("The ", proc, " Procedure"), ""))
     # SHORT writes no data set attributes
     if (!isTRUE(sp$short)) {
       lst <- lst_c(
@@ -248,8 +294,8 @@ sas_rt_contents <- function(work, name, m, sp) {
           two("Created", now, "Observation Length", obslen),
           two("Last Modified", now, "Deleted Observations", 0),
           two("Protection", "", "Compressed", "NO"),
-          two("Data Set Type", m$typemem %||% "", "Sorted", sorted),
-          two("Label", m$memlabel %||% "", "", ""),
+          two("Data Set Type", cm$typemem, "Sorted", sorted),
+          two("Label", cm$memlabel, "", ""),
           "Data Representation  SOLARIS_X86_64, LINUX_X86_64, ALPHA_TRU64, LINUX_IA64",
           "Encoding             utf-8  Unicode (UTF-8)",
           ""
@@ -277,23 +323,24 @@ sas_rt_contents <- function(work, name, m, sp) {
       )
     } else {
       if (isTRUE(sp$varnum) || identical(sp$order, "varnum")) {
-        lst <- lst_c(lst, contents_var_table(cv, seq_len(n), "Variables in Creation Order"))
+        lst <- lst_c(lst, contents_var_table(cv, seq_len(n), "Variables in Creation Order", ls))
       } else {
         lst <- lst_c(
           lst,
           contents_var_table(
             cv,
             contents_alpha_order(cv$disp, sp$order %||% "ascii"),
-            "Alphabetic List of Variables and Attributes"
+            "Alphabetic List of Variables and Attributes",
+            ls
           )
         )
         if (isTRUE(sp$position)) {
-          lst <- lst_c(lst, contents_var_table(cv, seq_len(n), "Variables in Creation Order"))
+          lst <- lst_c(lst, contents_var_table(cv, seq_len(n), "Variables in Creation Order", ls))
         }
       }
     }
-    if (!is.null(m$sortedby)) {
-      if (isTRUE(m$sortedby$noduprec)) {
+    if (!is.null(cm$sortedby)) {
+      if (isTRUE(cm$sortedby$noduprec)) {
         abort_unsupported(
           "PROC CONTENTS of a data set sorted with NODUPREC (its sort option line is not implemented)"
         )
@@ -302,13 +349,13 @@ sas_rt_contents <- function(work, name, m, sp) {
         paste0(
           "Sortedby       ",
           paste(
-            ifelse(m$sortedby$descending, paste("DESCENDING", m$sortedby$vars), m$sortedby$vars),
+            ifelse(cm$sortedby$descending, paste("DESCENDING", cm$sortedby$vars), cm$sortedby$vars),
             collapse = " "
           )
         ),
         "Validated      YES",
         "Character Set  ASCII",
-        if (isTRUE(m$sortedby$nodupkey)) "Sort Option    NODUPKEY"
+        if (isTRUE(cm$sortedby$nodupkey)) "Sort Option    NODUPKEY"
       )
       # the heading centred over the table, rounding down
       lst <- lst_c(
@@ -322,53 +369,27 @@ sas_rt_contents <- function(work, name, m, sp) {
       )
     }
   }
-  out <- list()
-  if (!is.null(sp$out)) {
+  res_out <- list()
+  if (!is.null(out)) {
     ord <- order(cv$disp, method = "radix")
-    fl <- function(f, part) {
-      vapply(
-        cv$vars[ord],
-        function(v) {
-          x <- f[[v]]
-          if (is.null(x)) {
-            return(0)
-          }
-          val <- if (part == "w") x$w else x$d
-          if (is.na(val)) 0 else as.numeric(val)
-        },
-        1,
-        USE.NAMES = FALSE
-      )
-    }
-    fname <- function(f) {
-      vapply(
-        cv$vars[ord],
-        function(v) {
-          x <- f[[v]]
-          if (is.null(x)) "" else toupper(paste0(if (isTRUE(x$char)) "$", x$name))
-        },
-        "",
-        USE.NAMES = FALSE
-      )
-    }
     crdate <- as.numeric(difftime(Sys.time(), as.POSIXct("1960-01-01", tz = "UTC"), units = "secs"))
-    sb <- m$sortedby
+    sb <- cm$sortedby
     data <- list(
       libname = rep("WORK", n),
       memname = rep(toupper(name), n),
-      memlabel = rep(m$memlabel %||% "", n),
-      typemem = rep(m$typemem %||% "", n),
+      memlabel = rep(cm$memlabel, n),
+      typemem = rep(cm$typemem, n),
       name = cv$disp[ord],
       type = ifelse(cv$type[ord] == "num", 1, 2),
       length = as.numeric(cv$len[ord]),
       varnum = as.numeric(seq_len(n)[ord]),
       label = cv$label[ord],
-      format = fname(m$formats),
-      formatl = fl(m$formats, "w"),
-      formatd = fl(m$formats, "d"),
-      informat = fname(m$informats),
-      informl = fl(m$informats, "w"),
-      informd = fl(m$informats, "d"),
+      format = cm$fmtname[ord],
+      formatl = cm$fmtw[ord],
+      formatd = cm$fmtd[ord],
+      informat = cm$infname[ord],
+      informl = cm$infw[ord],
+      informd = cm$infd[ord],
       just = ifelse(cv$type[ord] == "num", 1, 0),
       npos = as.numeric(np$npos[ord]),
       nobs = rep(nobs, n),
@@ -460,16 +481,22 @@ sas_rt_contents <- function(work, name, m, sp) {
       )
     })
     names(data) <- vapply(spec, `[`, "", 1)
-    out[[sp$out$name]] <- proc_out_options(
+    res_out[[out$name]] <- proc_out_options(
       tibble::as_tibble(data),
       proc_out_meta(cols),
-      sp$out$options
+      out$options
     )
   }
-  list(listing = lst, out = out)
+  list(listing = lst, out = res_out)
 }
 
-translate_proc_contents <- function(step, meta, last) {
+# The procedure form (spec 12) ------------------------------------------------
+
+# The computation of a PROC CONTENTS step (registry `form$step_spec`): the
+# member it describes (DATA=, else _LAST_), its description
+# (contents_member()), the options and the OUT= reference.  `inp` reads the
+# member (the step layer drops the read NOTE: `reads_reset`).
+contents_step_spec <- function(step, meta, last) {
   o <- step$options
   ref <- o$data
   if (is.null(ref)) {
@@ -485,21 +512,158 @@ translate_proc_contents <- function(step, meta, last) {
   if (is.null(m)) {
     abort_runtime(paste0("File WORK.", toupper(ref$name), ".DATA does not exist."), step$line)
   }
-  sp <- o[c("noprint", "varnum", "short", "position", "order", "out")]
-  sp <- Filter(Negate(is.null), sp)
-  code <- c(
-    sprintf("# ---- PROC CONTENTS (SAS line %d)", as.integer(step$line)),
-    sprintf(".r <- sas_rt_contents(work, %s, %s, %s)", r_str(ref$name), r_lit(m), r_lit(sp)),
-    ".lst <- sas_rt_lst_c(.lst, sas_rt_titles_once(.titles, .r$listing))",
-    ".meta <- c(.meta, sas_rt_store(work, .r$out))"
-  )
+  opts <- Filter(Negate(is.null), o[c("noprint", "varnum", "short", "position", "order")])
   list(
-    code = paste(code, collapse = "\n"),
-    level = "PROC",
-    reasons = "PROC CONTENTS",
-    line = step$line,
-    outputs = if (!is.null(o$out)) o$out$name else character(),
-    meta = list()
+    spec = list(
+      name = ref$name,
+      member = contents_member(m),
+      opts = if (length(opts)) opts else list(),
+      out = o$out,
+      line = step$line
+    ),
+    inp = proc_input(step, meta, last),
+    warnings = character()
+  )
+}
+
+# The OUT= data set of a PROC CONTENTS computation `spec` as the translation
+# knows it (registry `form$outputs`): its name; its metadata comes with the
+# result.
+contents_form_outputs <- function(spec) {
+  list(names = spec$out$name %||% character(), meta = list(), warnings = character())
+}
+
+# The computation of PROC CONTENTS (registry `compute`): no ODS tables, the
+# listing and the OUT= data set; the step reads no observations, so the
+# step layer writes no read NOTE (`reads_reset`).
+contents_compute <- function(df, spec, settings) {
+  r <- contents_output(spec$name, nrow(df), spec$member, spec$opts, spec$out, settings$linesize)
+  list(
+    tables = list(),
+    data = r$out,
+    listing = r$listing,
+    events = character(),
+    reads_reset = TRUE
+  )
+}
+
+#' Options of the PROC CONTENTS statement
+#'
+#' Builds the `options` argument of [sas_proc_contents()]: one argument per
+#' option of the PROC CONTENTS statement that sasonr implements, with the
+#' default of the statement. An option that is not an argument here is not
+#' implemented. A plain list (`options = list(varnum = TRUE)`) is accepted
+#' too and checked by the same rules. The input data set (`data`) and the
+#' output data set (`out`) are arguments of the procedure, not options.
+#'
+#' @param noprint No printed output (the OUT= data set only).
+#' @param varnum The variables in creation order instead of alphabetic order.
+#' @param short Only the list of variable names.
+#' @param position The variables in creation order as well, after the
+#'   alphabetic list.
+#' @param details,nodetails,nods Accepted; they do not change the output
+#'   for one data set.
+#' @param order The order of the variables: alphabetic by default (as
+#'   `"collate"`), `"casecollate"` or `"ignorecase"` (alphabetic ignoring
+#'   case), or `"varnum"` (creation order).
+#' @param memtype The member type: only `"data"`.
+#' @return A `sasonr_proc_options` object: the options given, in the order
+#'   given (switches that are `FALSE` and values that are `NULL` left out).
+#' @examples
+#' sas_contents_options(varnum = TRUE)
+#' adsl <- data.frame(usubjid = c("S01", "S02"), age = c(34, 41))
+#' adsl |> sas_proc_contents(options = sas_contents_options(short = TRUE))
+#' @export
+sas_contents_options <- function(
+  noprint = FALSE,
+  varnum = FALSE,
+  short = FALSE,
+  position = FALSE,
+  details = FALSE,
+  nodetails = FALSE,
+  nods = FALSE,
+  order = NULL,
+  memtype = NULL
+) {
+  nms <- proc_options_names(sys.call(), names(formals(sys.function())))
+  proc_options_new("contents", mget(nms, envir = environment()))
+}
+
+#' PROC CONTENTS
+#'
+#' The procedure form of PROC CONTENTS: the description of a data frame as a
+#' SAS data set, without a session. The result is a value (a
+#' `sasonr_proc_result`) that holds the listing (the data set attributes and
+#' the variables with their type, length, format, informat and label) and the
+#' OUT= data set; nothing is printed until the result is printed.
+#'
+#' In a session the same call runs as a step inside [sas_proc_step()]: there
+#' `data` names a data set of the session (`data = "adsl"`), and the step
+#' writes the log, the listing and the OUT= data set of the session. Inside
+#' `sas_proc_step()` the call is not run as written: the step gives it the
+#' data set of the session, with the metadata of the session, and the
+#' settings of the session.
+#'
+#' The options of the PROC statement are one argument, `options`
+#' ([sas_contents_options()] or a plain list); `data` and `out` are arguments
+#' of their own. PROC CONTENTS has no statements.
+#'
+#' A data frame is described as the data set `WORK.<name>`, `<name>` the name
+#' of the variable it is given as (`DATA` when that is not a SAS name):
+#'
+#' * each column is a variable, in the order of the columns (the creation
+#'   order); character columns have type `Char`, the others `Num` (Date,
+#'   POSIXct and hms columns are converted, as for [sas_proc_means()]);
+#' * the length is the `sasonr.length` attribute of a column, else the
+#'   longest value in bytes for a character column and 8 for a number;
+#' * the format and informat are the format attributes of haven, the label
+#'   the `label` attribute;
+#' * the data set label is the `label` attribute of the data frame, the data
+#'   set type its `sasonr.typemem` attribute;
+#' * Created and Last Modified are the time the procedure runs, when the
+#'   data frame becomes a WORK data set; the engine, the encoding and the
+#'   other data set attributes are those of a WORK data set.
+#'
+#' A data frame that carries sort information (the `sasonr.sortedby`
+#' attribute) fails loud, as in [sas_session_add()]: the sort information of
+#' a data frame is not checked yet. In a session the sort information of a
+#' sorted data set is shown.
+#'
+#' @param data A data frame (the data set described).
+#' @param ... Not used: PROC CONTENTS has no statements.
+#' @param out The name of the OUT= data set (a string): one row per variable.
+#' @param options The options of the PROC statement:
+#'   [sas_contents_options()], or a list of them.
+#' @param .settings The settings the procedure reads (LINESIZE, the TITLE
+#'   lines that head the listing, ...): [sas_settings()].
+#' @return A `sasonr_proc_result`, with the printing of the result of
+#'   [sas_proc_means()]. Its ODS tables are not available ([sas_tables()]
+#'   stops with an error): [sas_out()] gives the OUT= data
+#'   set, [sas_listing()] the listing, [sas_log()] the messages; `res$call`
+#'   the call.
+#' @examples
+#' adsl <- data.frame(usubjid = c("S01", "S02"), age = c(34, 41))
+#' attr(adsl$age, "label") <- "Age (years)"
+#' res <- adsl |> sas_proc_contents(options = sas_contents_options(varnum = TRUE))
+#' sas_listing(res)
+#' # the OUT= data set, without printed output
+#' res <- adsl |>
+#'   sas_proc_contents(
+#'     out = "meta",
+#'     options = sas_contents_options(noprint = TRUE)
+#'   )
+#' sas_out(res, "meta")[, c("NAME", "TYPE", "LENGTH", "LABEL")]
+#' @export
+sas_proc_contents <- function(data, ..., out = NULL, options = NULL, .settings = sas_settings()) {
+  proc_form_call(
+    "contents",
+    list(data = data, out = out),
+    list(data = substitute(data)),
+    rlang::enexprs(...),
+    options,
+    NULL,
+    .settings,
+    match.call()
   )
 }
 
@@ -1001,18 +1165,32 @@ engine_datasets <- function(eng, step) {
           (if (!is.null(cur)) list(name = cur, options = list())) %||%
           list(name = eng$session$last, options = list())
         m <- eng$session$meta[[ref$name]]
-        if (is.null(m)) {
+        d <- eng$session$work[[ref$name]]
+        if (is.null(m) || is.null(d)) {
           abort_runtime(paste0("File WORK.", toupper(ref$name), ".DATA does not exist."), s$line)
         }
         sp <- Filter(
           Negate(is.null),
-          o[c("noprint", "varnum", "short", "position", "order", "out")]
+          o[c("noprint", "varnum", "short", "position", "order")]
         )
-        sp$proc <- "DATASETS"
-        r <- sas_rt_contents(eng$session$work, ref$name, m, sp)
+        # the procedure form's computation, with the settings of the session
+        settings <- settings_of_session(eng$session)
+        r <- contents_output(
+          ref$name,
+          nrow(d),
+          contents_member(m),
+          sp,
+          o$out,
+          settings$linesize,
+          proc = "DATASETS"
+        )
         if (length(r$listing) > 0) {
-          tl <- if (length(lst) == 0) c(eng$session$titles, if (length(eng$session$titles)) "")
-          lst <- lst_c(lst, if (length(tl)) lst_lines(tl), r$listing)
+          # the TITLE lines head the listing of the step once
+          lst <- if (length(lst) == 0) {
+            proc_listing_titles("contents", settings$titles, r$listing)
+          } else {
+            lst_c(lst, r$listing)
+          }
         }
         eng$session$meta[names(r$out)] <- sas_rt_store(eng$session$work, r$out)
         if (length(r$out)) {

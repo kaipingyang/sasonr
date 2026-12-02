@@ -1,0 +1,22 @@
+```{r, include = FALSE}
+# Shared by the articles (`child = "_html-frame.Rmd"`; pkgdown skips files whose
+# name starts with "_").
+
+# Show an HTML document in an isolated frame, so its style sheet does not mix
+# with the page; the frame takes the height of the document.
+show_html <- function(doc) {
+  knitr::asis_output(sasonr:::html_frame(doc))
+}
+
+# The log of a result as an HTML document with the package style sheet.
+show_log_html <- function(res) {
+  css <- readLines(system.file("css", "sasonr.css", package = "sasonr"))
+  show_html(paste0(
+    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>",
+    paste(css, collapse = "\n"),
+    "</style></head><body>",
+    sas_log(res, format = "html"),
+    "</body></html>"
+  ))
+}
+```

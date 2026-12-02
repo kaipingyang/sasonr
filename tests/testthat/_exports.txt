@@ -252,10 +252,11 @@ public sas_proc_step
 public sas_out
 public sas_tables
 public sas_tabulate_options
-public sas_contents_df
+public sas_contents_options
 public sas_freq_exact
 public sas_freq_tables
-public sas_transpose_df
+public sas_transpose_options
+public sas_print_options
 public sas_univariate_options
 public sas_proc_sql
 public sas_proc
@@ -337,11 +338,9 @@ internal sas_rt_obs_window
 internal sas_rt_or
 internal sas_rt_or_sc
 internal sas_rt_pow
-internal sas_rt_contents
 internal sas_rt_put_all
 internal sas_rt_store
 internal sas_rt_proc
-internal sas_rt_transpose
 internal sas_rt_put_fvalue
 internal sas_rt_put_layout
 internal sas_rt_put_line

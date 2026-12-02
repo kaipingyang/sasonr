@@ -1,5 +1,5 @@
 ---
-title: "PROC CONTENTS, PROC DATASETS, PROC APPEND and PROC DELETE"
+title: "PROC DATASETS, PROC APPEND and PROC DELETE"
 ---
 
 ```{r, include = FALSE}
@@ -10,7 +10,9 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 library(sasonr)
 ```
 
-These procedures describe and manage the members of a library (WORK here).
+These procedures manage the members of a library (WORK here).
+PROC CONTENTS, which describes a data set, has its own page
+([PROC CONTENTS](guide-proc-contents.html)).
 
 ```{r}
 prog <- "
@@ -33,51 +35,6 @@ S03 29
 ;
 run;
 "
-```
-
-## PROC CONTENTS
-
-The variables of a data set with their type, length, format and label.
-
-```{r}
-res <- sas_run(paste(prog, "proc contents data=adsl; run;"))
-cat(res$listing, sep = "\n")
-```
-
-### As an R call
-
-The translation of a PROC CONTENTS step is one call of `sas_proc_contents()`,
-and `sas_run()` runs that same call.
-
-* `data` and `out` name the data sets.
-* Switches such as `varnum` and `noprint` are `TRUE`.
-
-For the step `proc contents data=adsl varnum out=meta noprint; run;` the
-translation writes this call.
-Here it runs in a session of your own:
-
-```{r}
-s <- sas_session()
-invisible(sas_run(prog, session = s))
-
-s |>
-  sas_proc_contents(
-    data = "adsl",
-    varnum = TRUE,
-    out = "meta",
-    noprint = TRUE
-  )
-sas_work(s)$meta[, c("NAME", "TYPE", "LENGTH", "LABEL", "FORMAT")]
-```
-
-### On a data frame
-
-`sas_contents_df()` describes a data frame without a session and returns the
-`OUT=` data set (character values without trailing blanks).
-
-```{r}
-df <- data.frame(subj = c("S01", "S02"), age = c(34, 41))
-sas_contents_df(df)[, c("memname", "name", "type", "length")]
 ```
 
 ## PROC APPEND

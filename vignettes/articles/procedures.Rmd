@@ -1,0 +1,268 @@
+---
+title: "Procedures"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+```{r setup}
+library(sasonr)
+```
+
+This page lists the procedures sasonr runs and the ways to call each one.
+It also explains, once, what a result of a procedure holds and how to get at
+its parts.
+Each procedure has its own guide with its statements, options and limits.
+
+## The procedures and their forms
+
+A procedure step runs in up to four forms:
+
+* **Program**: the step is part of a SAS program, and `sas_run()` runs the program.
+* **Session**: the step runs in a session from R.
+  The translation of a program writes each step in this form.
+* **Data frame**: the procedure runs on a data frame, without a session, and
+  returns its result as a value.
+* **Data level**: a function that does the work of the procedure on a data
+  frame and returns a data frame.
+
+| Procedure | Session | Data frame | Data level | Guide |
+|---|---|---|---|---|
+| MEANS, SUMMARY | `sas_proc_step(s, sas_proc_means(...))` | `sas_proc_means()`, `sas_proc_summary()` | | [PROC MEANS](guide-proc-means.html) |
+| FREQ | `sas_proc_step(s, sas_proc_freq(...))` | `sas_proc_freq()` | | [PROC FREQ](guide-proc-freq.html) |
+| TABULATE | `sas_proc_step(s, sas_proc_tabulate(...))` | `sas_proc_tabulate()` | | [PROC TABULATE](guide-proc-tabulate.html) |
+| UNIVARIATE | `sas_proc_step(s, sas_proc_univariate(...))` | `sas_proc_univariate()` | | [PROC UNIVARIATE](guide-proc-univariate.html) |
+| COMPARE | `sas_proc_step(s, sas_proc_compare(...))` | `sas_proc_compare()` | | [PROC COMPARE](guide-proc-compare.html) |
+| PRINT | `sas_proc_step(s, sas_proc_print(...))` | `sas_proc_print()` | | [PROC PRINT](guide-proc-print.html) |
+| SORT | `sas_proc_sort(s, ...)` | | `sas_sort_df()` | [PROC SORT](guide-proc-sort.html) |
+| TRANSPOSE | `sas_proc_step(s, sas_proc_transpose(...))` | `sas_proc_transpose()` | | [PROC TRANSPOSE](guide-proc-transpose.html) |
+| FORMAT | `sas_proc_format(s, ...)` | | | [PROC FORMAT](guide-proc-format.html) |
+| CONTENTS | `sas_proc_step(s, sas_proc_contents(...))` | `sas_proc_contents()` | | [PROC CONTENTS](guide-proc-contents.html) |
+| DATASETS, APPEND, DELETE | `sas_proc_datasets(s, ...)`, `sas_proc_append(s, ...)`, `sas_proc_delete(s, ...)` | | | [PROC DATASETS, APPEND, DELETE](guide-proc-datasets.html) |
+| SQL | `sas_proc_sql(s, ...)` | | | [PROC SQL](guide-sql.html) |
+
+Every procedure also runs as part of a program, so the program form is not a
+column of the table.
+`s` is a session made by `sas_session()`.
+
+## Three ways to run a step
+
+The same PROC MEANS step, first as part of a program:
+
+```{r}
+res <- sas_run(
+  "
+data trial;
+  input arm $ aval;
+  datalines;
+A 10.2
+A 11.8
+B 10.9
+B 10.4
+;
+run;
+proc means data=trial n mean maxdec=2;
+  class arm;
+  var aval;
+run;
+"
+)
+```
+
+Then as a step in a session.
+`data` names a data set of the session:
+
+```{r}
+s <- sas_session(work = list(trial = res$work$trial))
+
+s |>
+  sas_proc_step(
+    sas_proc_means(
+      data = "trial",
+      options = sas_means_options(maxdec = 2),
+      stats = c(n, mean),
+      class = arm,
+      var = aval
+    )
+  )
+
+cat(sas_listing(s), sep = "\n")
+```
+
+Then on a data frame:
+
+```{r}
+trial <- res$work$trial
+
+m <- trial |>
+  sas_proc_means(
+    options = sas_means_options(maxdec = 2),
+    stats = c(n, mean),
+    class = arm,
+    var = aval
+  )
+```
+
+The three forms build and compute the step the same way, so they give the
+same tables.
+
+## Printing a result
+
+Nothing is printed when a result is made.
+Typing its name at the console shows everything at once:
+
+* the log: the counts of ERRORs and WARNINGs and the messages of the step;
+* the listing;
+* the data sets the step wrote, one line each;
+* the HTML document in the viewer, when R runs interactively with one
+  (RStudio, Positron, VS Code with the R extension).
+
+`options(sasonr.print = )` chooses the parts:
+
+| Value | In the console | In the viewer |
+|---|---|---|
+| `"all"` (the default) | log, listing, data sets | HTML document |
+| `"html"` | nothing (the listing without a viewer) | HTML document |
+| `"listing"` | listing | nothing |
+| `"both"` | listing | HTML document |
+
+A result of `sas_run()` prints the same way, with its WORK data sets.
+In a document such as this page, a result shows its HTML document.
+Output that has no HTML view yet, such as PROC UNIVARIATE, prints a note
+under the listing instead.
+
+In a plain R session the default gives:
+
+```{r}
+print(m)
+```
+
+## The parts of a result
+
+Each part of a result can also be taken on its own:
+
+| Function | Gives |
+|---|---|
+| `sas_log(x)` | the log; `echo = FALSE` keeps only the messages |
+| `sas_listing(x)`, `x$listing` | the listing as lines of text |
+| `sas_html(x)`, `x$html` | the HTML document as one string; `file =` writes it |
+| `tibble::as_tibble(x)`, `tidy(x)` | the main ODS table, with the BY variables in front |
+| `glance(x)` | one row of facts about the step |
+| `sas_tables(x)` | all ODS tables of the step |
+| `sas_out(x, "name")` | an output data set of the step |
+| `x$call` | the call that made the result |
+
+`tidy()` and `glance()` are the generics of the broom family
+(`generics::tidy()`, `generics::glance()`).
+Each guide says which table is the main table of its procedure and which
+output data sets it writes.
+
+```{r}
+cat(sas_listing(m), sep = "\n")
+tibble::as_tibble(m)
+generics::glance(m)
+m$call
+```
+
+`sas_listing()` of a result on a data frame has no titles and page numbers:
+those belong to a session.
+
+### Output data sets
+
+`sas_out()` returns an output data set with the label, format and length of
+each variable as column attributes:
+
+```{r}
+mo <- trial |>
+  sas_proc_means(
+    stats = c(n, mean),
+    class = arm,
+    var = aval,
+    output = sas_stats_output(out = "stats", mean = m_aval)
+  )
+sas_out(mo, "stats")
+```
+
+### ODS tables
+
+`sas_tables()` returns the ODS tables.
+Each table is a tibble of the raw values; its name, label and column headers
+are attributes.
+`as.data.frame()` drops the attributes:
+
+```{r}
+tb <- sas_tables(m)[[1]]
+attr(tb, "name")
+as.data.frame(tb)
+```
+
+## Attributes and settings
+
+On a data frame:
+
+* The variables take their label, format and length from the column
+  attributes, as `haven::read_sas()` or `sas_out()` sets them.
+* A column without them gets the defaults: character length the longest
+  value, numbers 8, no format.
+* The settings the procedure reads are an argument:
+  `.settings = sas_settings(linesize = 100)`, or `.settings = sas_settings(s)`
+  for those of a session.
+
+In a session, the step reads the data set from the session, uses the
+session's settings (LINESIZE, user formats, titles) and writes the listing,
+the log and the output data sets of the session.
+
+## The HTML document
+
+`sas_html()` writes the procedure output of a result as an HTML document,
+with one table per ODS table under the titles.
+The document embeds its style sheet,
+`system.file("css", "sasonr.css", package = "sasonr")`.
+
+```{r, eval = FALSE}
+sas_html(res, file = "means.html")
+```
+
+* `sas_html(res, log = TRUE)` adds the log after the tables.
+* The HTML destination is open when a program starts.
+* `ODS HTML CLOSE;` closes it: the tables of the following steps are left out
+  of the document.
+* `ODS HTML;` opens it again.
+* Under `OPTIONS NOCENTER;` the tables and titles are on the left; otherwise
+  they are centred.
+
+PROC MEANS, PROC FREQ, PROC TABULATE and PROC PRINT have an HTML view.
+`sas_html()` stops with an error on output that has none, rather than
+leaving it out.
+
+## The RTF document
+
+`ODS RTF FILE="path";` opens the RTF destination.
+The PROC PRINT and PROC TABULATE tables of the steps that follow go into the
+document, which is written at `ODS RTF CLOSE;`.
+The document follows the default RTF style:
+
+* a heading row repeated on every page;
+* row titles and headings in bold;
+* merged row titles;
+* BY lines;
+* the column widths of that style.
+
+```{r, eval = FALSE}
+sas_run(
+  "
+data trial;
+  input arm $ aval;
+  datalines;
+A 10
+B 11
+;
+run;
+ods rtf file=\"trial.rtf\";
+proc print data=trial;
+run;
+ods rtf close;
+"
+)
+```

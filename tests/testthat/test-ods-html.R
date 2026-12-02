@@ -8,18 +8,18 @@ run;
 
 html_body <- function(doc) sub("(?s)<style>.*</style>", "", doc, perl = TRUE)
 
-test_that("a CLASS table renders the spanning heading, row headers and right-aligned numbers", {
+test_that("a CLASS table renders the spanning heading, row headings and right-aligned numbers", {
   r <- sas_run(paste0(html_prog, "proc means data=a; class grp; var x; run;"))
   tb <- sasonr:::render_html(r$ods[[1]])
   expect_identical(tb[1], '<table class="sas-table" summary="Procedure Means: Summary statistics">')
   expect_true(any(grepl('colspan="7">Analysis Variable : x </th>', tb, fixed = TRUE)))
   expect_true(any(grepl(
-    '<th class="sas-rowheader" scope="row">a</th><td class="sas-data sas-num">2</td>',
+    '<th class="sas-data sas-l sas-t">a</th><th class="sas-data sas-r sas-t">2</th>',
     tb,
     fixed = TRUE
   )))
   # the missing standard deviation of a one-observation group is the listing text "."
-  expect_true(any(grepl('<td class="sas-data sas-num">.</td>', tb, fixed = TRUE)))
+  expect_true(any(grepl('<td class="sas-data sas-r">.</td>', tb, fixed = TRUE)))
 })
 
 test_that("cell text is the listing text", {
@@ -52,7 +52,7 @@ proc means data=b; class g h; var x; run;"
   )
   tb <- sasonr:::render_html(r$ods[[1]])
   expect_true(any(grepl(
-    '<tr><th class="sas-rowheader" scope="row">&nbsp;</th><th class="sas-rowheader" scope="row">q</th>',
+    '<tr><th class="sas-data sas-l sas-t">&nbsp;</th><th class="sas-data sas-l sas-t">q</th>',
     tb,
     fixed = TRUE
   )))
@@ -65,7 +65,7 @@ test_that("CLASS with several analysis variables keeps one row per class level a
   expect_identical(lengths(regmatches(head, gregexpr("<th ", head))), 9L)
   expect_match(
     head,
-    '<th class="sas-header" scope="col">grp</th><th class="sas-header sas-num" scope="col">N Obs</th><th class="sas-header" scope="col">Variable</th><th class="sas-header" scope="col">Label</th>',
+    '<th class="sas-header sas-l sas-b" scope="col">grp</th><th class="sas-header sas-r sas-b" scope="col">N Obs</th><th class="sas-header sas-l sas-b" scope="col">Variable</th><th class="sas-header sas-l sas-b" scope="col">Label</th>',
     fixed = TRUE
   )
   expect_no_match(head, "colspan", fixed = TRUE)
@@ -73,7 +73,7 @@ test_that("CLASS with several analysis variables keeps one row per class level a
   expect_length(body, 2L)
   expect_match(
     body[1],
-    '<th class="sas-rowheader" scope="row">a</th><td class="sas-data sas-num">2</td>',
+    '<th class="sas-data sas-l sas-t">a</th><th class="sas-data sas-r sas-t">2</th>',
     fixed = TRUE
   )
   expect_match(
@@ -114,10 +114,10 @@ proc means data=b; class g h; var x y; run;"
   expect_length(body, 3L)
   expect_match(
     body[2],
-    '^<tr><th class="sas-rowheader" scope="row">&nbsp;</th><th class="sas-rowheader" scope="row">q</th>'
+    '^<tr><th class="sas-data sas-l sas-t">&nbsp;</th><th class="sas-data sas-l sas-t">q</th>'
   )
   expect_identical(
-    lengths(regmatches(body[2], gregexpr('class="sas-data sas-num sas-stacked"', body[2]))),
+    lengths(regmatches(body[2], gregexpr('class="sas-data sas-r sas-stacked"', body[2]))),
     5L
   )
 })

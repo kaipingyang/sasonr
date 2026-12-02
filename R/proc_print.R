@@ -17,10 +17,290 @@
 #   heading lines of several lines are centred with ceiling(...) and stacked
 #   at the bottom.
 
+# Parser ------------------------------------------------------------------------
+
+parse_proc_print <- function(p, line) {
+  advance(p)
+  start <- p$pos
+  opts <- parse_print_options(p, line, "print")
+  # the text of the options (the R call of the step, proc_api.R)
+  opt_text <- if (p$pos > start) tok_render(p, start, p$pos - 1L)
+  advance(p)
+  body <- proc_parse_body(p, "print", parse_print_stmt)
+  list(
+    type = "proc",
+    name = "print",
+    line = line,
+    options = opts,
+    stmts = body$stmts,
+    titles = body$titles,
+    opt_text = opt_text
+  )
+}
+
+# The options of the PROC PRINT statement, up to its semicolon.  OBS=,
+# SPLIT= and CONTENTS= take a quoted string; WIDTH= (the column widths) is
+# not implemented.
+parse_print_options <- function(p, line, pname) {
+  opts <- list()
+  while (tk_type(p) != "semi") {
+    if (at_eof(p)) {
+      abort_syntax("missing semicolon after PROC statement", line)
+    }
+    if (tk_type(p) != "name") {
+      abort_syntax(paste("unexpected", tok_desc(p), "in PROC PRINT"), line)
+    }
+    opt <- tk_low(p)
+    oline <- tk_line(p)
+    if (is_op(p, "=", 1L)) {
+      advance(p, 2L)
+      if (opt == "data") {
+        opts$data <- parse_ds_ref(p, "input")
+        next
+      }
+      if (!opt %in% c("obs", "split", "contents")) {
+        abort_unsupported(paste0("PROC PRINT option ", toupper(opt), "="), oline)
+      }
+      if (!tk_type(p) %in% c("str", "str_macro")) {
+        abort_unsupported(
+          paste0("PROC PRINT option ", toupper(opt), "= without a quoted string"),
+          oline
+        )
+      }
+      opts[[opt]] <- tk_val(p)
+      advance(p)
+      next
+    }
+    if (!opt %in% c("noobs", "uniform", "n", "label")) {
+      proc_option_error("print", p)
+      abort_unsupported(paste0("PROC PRINT option ", toupper(opt)), oline)
+    }
+    opts[[opt]] <- TRUE
+    advance(p)
+  }
+  opts
+}
+
+# One statement of a PROC PRINT step (proc_parse_body()).
+parse_print_stmt <- function(p, kw, sline) {
+  items_stmt <- function(kw) {
+    advance(p)
+    items <- list()
+    while (tk_type(p) == "name") {
+      items <- c(items, list(parse_varlist_item(p)))
+    }
+    if (kw == "var" && is_op(p, "/")) {
+      abort_unsupported("VAR statement options in PROC PRINT", sline)
+    }
+    expect_semi(p, toupper(kw))
+    if (kw != "var" && length(items) == 0) {
+      abort_syntax(paste(toupper(kw), "statement without variables"), sline)
+    }
+    list(stmt = kw, items = items, line = sline)
+  }
+  switch(
+    kw,
+    by = {
+      b <- parse_by(p)
+      if (any(b$descending)) {
+        abort_unsupported("BY DESCENDING in PROC PRINT", sline)
+      }
+      b
+    },
+    id = ,
+    sum = ,
+    sumby = ,
+    var = items_stmt(kw),
+    where = parse_where(p),
+    format = parse_format_stmt(p),
+    abort_unsupported(paste0("PROC PRINT statement ", toupper(tk_val(p))), sline)
+  )
+}
+
+# The data set of a PROC PRINT step as the summary of its HTML table names it
+# ("Data Set WORK.HAVE").
+print_data_label <- function(name) {
+  name <- toupper(name)
+  paste0("Data Set ", if (grepl(".", name, fixed = TRUE)) name else paste0("WORK.", name))
+}
+
+# The output data sets of a PROC PRINT step (registry `form$outputs`): none.
+print_form_outputs <- function(spec) {
+  list(names = character(), meta = list(), warnings = character())
+}
+
+
+# The specification of a PROC PRINT step (registry `form$step_spec`, shared
+# by the translator and the procedure form sas_proc_print()): list(spec, inp,
+# warnings).  The reading of the input keeps the observation numbers (`.obs`,
+# the Obs column).
+print_step_spec <- function(step, meta, last) {
+  inp <- proc_input(step, meta, last)
+  inp$obs_col <- TRUE
+  vars <- inp$ds$out_names
+  # FORMAT statements attach formats for this step only
+  for (fs in Filter(function(s) identical(s$stmt, "format"), step$stmts)) {
+    for (sp in fs$specs) {
+      check_format(sp$fmt, fs$line)
+    }
+  }
+  proc_apply_attr_stmts(step$stmts, inp$st)
+  for (v in names(inp$st$formats)) {
+    f <- inp$st$formats[[v]]
+    t <- inp$st$info[[v]]$type
+    if (is.null(f) || is.null(t)) {
+      next
+    }
+    if (t == "num" && isTRUE(f$char)) {
+      abort_syntax(
+        paste0(
+          "The character format ",
+          f$text,
+          " cannot be used with numeric variable ",
+          toupper(v)
+        ),
+        step$line
+      )
+    }
+    if (t == "char" && !isTRUE(f$char)) {
+      abort_syntax(
+        paste0("The format $", toupper(f$name), " was not found or could not be loaded"),
+        step$line
+      )
+    }
+  }
+  resolve_stmts <- function(kw) {
+    ss <- Filter(function(s) s$stmt == kw, step$stmts)
+    if (length(ss) == 0) {
+      return(NULL)
+    }
+    out <- vctrs::list_unchop(
+      lapply(ss, function(s) {
+        tmp <- new_state(list())
+        tmp$order <- vars
+        tmp$info <- inp$st$info[vars]
+        resolve_items(s$items, tmp, s$line, register = FALSE)
+      }),
+      ptype = character(),
+      name_spec = rlang::zap()
+    )
+    miss <- setdiff(out, vars)
+    if (length(miss) > 0) {
+      abort_runtime(paste0("Variable ", toupper(miss[1]), " not found"), ss[[1]]$line)
+    }
+    unique(out)
+  }
+  by_stmts <- Filter(function(s) s$stmt == "by", step$stmts)
+  if (length(by_stmts) > 1) {
+    abort_unsupported("more than one BY statement in PROC PRINT", by_stmts[[2]]$line)
+  }
+  by <- if (length(by_stmts) == 1) by_stmts[[1]]$vars else character()
+  miss <- setdiff(by, vars)
+  if (length(miss) > 0) {
+    abort_runtime(paste0("Variable ", toupper(miss[1]), " not found"), by_stmts[[1]]$line)
+  }
+  ids <- resolve_stmts("id") %||% character()
+  sums <- resolve_stmts("sum") %||% character()
+  sumby <- resolve_stmts("sumby") %||% character()
+  pvars <- resolve_stmts("var")
+  has_var <- !is.null(pvars)
+  if (!has_var) {
+    pvars <- setdiff(vars, c(by, ids))
+  }
+  # a VAR statement that resolves to no variables: nothing to print, and the
+  # step reads no observations (`read = FALSE`, translate_proc_form())
+  if (has_var && length(pvars) == 0) {
+    return(list(
+      spec = list(line = step$line, data = inp$ds$name, skip = TRUE, none = TRUE),
+      inp = inp,
+      warnings = character(),
+      read = FALSE
+    ))
+  }
+  o <- step$options
+  # outside the supported rules: fail loud
+  if (length(intersect(ids, pvars)) > 0) {
+    abort_unsupported("a PROC PRINT ID variable that is also in the VAR list", step$line)
+  }
+  if (length(ids) > 1) {
+    abort_unsupported("more than one PROC PRINT ID variable", step$line)
+  }
+  if (length(intersect(ids, by)) > 0) {
+    abort_unsupported("a PROC PRINT ID variable that is also a BY variable", step$line)
+  }
+  if (length(sums) > 0) {
+    bad <- setdiff(sums, pvars)
+    if (length(bad) > 0) {
+      abort_unsupported(
+        paste0("a PROC PRINT SUM variable that is not printed (", toupper(bad[1]), ")"),
+        step$line
+      )
+    }
+    if (any(vapply(sums, function(v) identical(inp$st$info[[v]]$type, "char"), TRUE))) {
+      abort_unsupported("SUM of a character variable in PROC PRINT", step$line)
+    }
+    if (length(by) > 1) {
+      abort_unsupported("PROC PRINT SUM with more than one BY variable", step$line)
+    }
+    if (isTRUE(o[["n"]])) abort_unsupported("PROC PRINT option N together with SUM", step$line)
+  }
+  if (length(sumby) > 0 && !(length(by) == 1 && identical(sumby, by) && length(sums) > 0)) {
+    abort_unsupported("PROC PRINT SUMBY other than the BY variable with SUM", step$line)
+  }
+  if (isTRUE(o[["uniform"]]) && length(by) > 0) {
+    abort_unsupported("PROC PRINT option UNIFORM with BY", step$line)
+  }
+  use_label <- isTRUE(o[["label"]]) || !is.null(o[["split"]])
+  col_spec <- function(v) {
+    inf <- inp$st$info[[v]]
+    lab <- if (use_label && v %in% names(inp$st$labels)) inp$st$labels[[v]] else NULL
+    list(
+      name = v,
+      disp = inf$disp %||% v,
+      label = lab,
+      char = identical(inf$type, "char"),
+      fmt = if (is.null(inp$st$formats[[v]])) {
+        NULL
+      } else {
+        inp$st$formats[[v]][c("name", "w", "d", "char", "text")]
+      }
+    )
+  }
+  info <- lapply(by, function(v) {
+    list(disp = inp$st$info[[v]]$disp %||% v, fmt = inp$st$formats[[v]])
+  })
+  names(info) <- by
+  spec <- list(
+    line = step$line,
+    data = inp$ds$name,
+    cols = lapply(pvars, col_spec),
+    id = if (length(ids)) col_spec(ids) else NULL,
+    id_n = length(ids),
+    noobs = isTRUE(o[["noobs"]]),
+    obs_label = o[["obs"]] %||% "Obs",
+    n = isTRUE(o[["n"]]),
+    split = o[["split"]],
+    by = by,
+    by_info = info,
+    sums = sums,
+    data_label = print_data_label(inp$ds$name)
+  )
+  # a data set without variables: "No variables in data set"
+  # (log_emit_reads()), no listing
+  spec$skip <- length(vars) == 0
+  list(spec = spec, inp = inp, warnings = character())
+}
+
+# Computation ----------------------------------------------------------------
+
 print_compute <- function(df, spec) {
-  # an empty data set prints nothing
-  if (nrow(df) == 0) {
-    return(list(tables = list(), data = list(), events = character()))
+  # an empty data set prints nothing, nor does a step without variables to print
+  if (isTRUE(spec$skip) || nrow(df) == 0) {
+    return(list(
+      tables = list(),
+      data = list(),
+      events = if (isTRUE(spec$none)) "NOTE: No variables to print." else character()
+    ))
   }
   cols <- c(if (!is.null(spec$id)) list(spec$id), spec$cols)
   obs <- is.null(spec$id) && !isTRUE(spec$noobs)
@@ -35,20 +315,25 @@ print_compute <- function(df, spec) {
     }
   )
   sums <- spec$sums %||% character()
-  # the text of each column over the whole data set, so that the decimals of
-  # unformatted numbers line up across pages and with the sums
+  # the text of each column per BY group (each group is a table of its own):
+  # the values of the group with, for a SUM variable, the subtotal of the
+  # group when it is printed and, in the last group, the grand total
   sum_of <- function(x) {
     v <- x[is.na(sas_miss_code(x))]
     if (length(v) == 0) NA_real_ else Reduce(`+`, v)
   }
-  sub_tot <- lapply(sums, function(v) vapply(groups, function(g) sum_of(df[[v]][g]), 0))
   grand <- lapply(sums, function(v) sum_of(df[[v]]))
-  names(sub_tot) <- names(grand) <- sums
-  n <- nrow(df)
+  names(grand) <- sums
   ng <- length(groups)
-  text <- lapply(cols, function(s) {
-    x <- df[[s$name]]
-    extra <- if (s$name %in% sums) c(sub_tot[[s$name]], grand[[s$name]]) else NULL
+  sub_rows <- length(sums) > 0 && length(spec$by) > 0
+  # a BY group of one observation has no subtotal line
+  has_sub <- function(k) sub_rows && length(groups[[k]]) > 1L
+  # col_text(s, rows, sub, grand): the text of column s for the rows of one
+  # group, its subtotal (NULL when not printed) and the grand total (NULL
+  # when not printed)
+  col_text <- function(s, rows, sub = NULL, grand = NULL) {
+    extra <- c(sub, grand)
+    x <- df[[s$name]][rows]
     all <- if (s$char) {
       # character values are written left-justified (leading blanks dropped)
       sub("^ +", "", if (is.null(s$fmt)) sas_rt_rtrim(x) else sas_rt_rtrim(sas_format(x, s$fmt)))
@@ -57,21 +342,62 @@ print_compute <- function(df, spec) {
       # a formatted number keeps the blanks its format writes after the value
       if (is.null(s$fmt)) print_num_column(y) else sub("^ +", "", sas_format(y, s$fmt))
     }
+    m <- length(rows)
     list(
-      values = all[seq_len(n)],
-      sub = if (!is.null(extra)) all[n + seq_len(ng)],
-      grand = if (!is.null(extra)) all[n + ng + 1L],
+      values = all[seq_len(m)],
+      sub = if (!is.null(sub)) all[m + 1L],
+      grand = if (!is.null(grand)) all[m + length(sub) + 1L],
       rounded = attr(all, "rounded", exact = TRUE),
       dec = attr(all, "dec", exact = TRUE),
       sfw = attr(all, "sfw", exact = TRUE),
       hdec = attr(all, "hdec", exact = TRUE)
     )
-  })
-  names(text) <- vapply(cols, `[[`, "", "name")
-  sub_rows <- length(sums) > 0 && length(spec$by) > 0
+  }
+  # text_of(k): the text of each column in BY group k (values of the group)
+  text_of <- function(k) {
+    g <- groups[[k]]
+    lapply(cols, function(s) {
+      if (!s$name %in% sums) {
+        return(col_text(s, g))
+      }
+      col_text(
+        s,
+        g,
+        sub = if (has_sub(k)) sum_of(df[[s$name]][g]),
+        grand = if (k == ng) grand[[s$name]]
+      )
+    })
+  }
+  col_names <- vapply(cols, `[[`, "", "name")
+  # the BY label of a subtotal widens the first column; for a group of one
+  # observation (no subtotal line) the width of that column is not covered
+  if (sub_rows) {
+    lab <- spec$by_info[[spec$by]]$disp
+    c1 <- cols[[1]]
+    for (k in seq_along(groups)) {
+      if (has_sub(k)) {
+        next
+      }
+      w1 <- if (obs) {
+        max(nchar(spec$obs_label), nchar(as.character(df$.obs[groups[[k]]])))
+      } else {
+        max(
+          nchar(text_of(k)[[1]]$values),
+          if (is.null(c1$label)) nchar(c1$disp) else 0L
+        )
+      }
+      if (nchar(lab) > w1) {
+        abort_unsupported(
+          "PROC PRINT SUM with BY: a BY group of one observation where the BY label is wider than the first column",
+          spec$line
+        )
+      }
+    }
+  }
   tables <- lapply(seq_along(groups), function(k) {
     g <- groups[[k]]
-    x <- tibble::as_tibble(stats::setNames(lapply(cols, function(s) df[[s$name]][g]), names(text)))
+    text <- stats::setNames(text_of(k), col_names)
+    x <- tibble::as_tibble(stats::setNames(lapply(cols, function(s) df[[s$name]][g]), col_names))
     if (obs) {
       x <- tibble::add_column(x, Obs = as.integer(df$.obs[g]), .before = 1L)
     }
@@ -113,9 +439,9 @@ print_compute <- function(df, spec) {
         if (obs) list(list(values = as.character(df$.obs[g]))),
         lapply(names(text), function(nm) {
           list(
-            values = text[[nm]]$values[g],
-            sub = text[[nm]]$sub[k],
-            grand = if (k == ng) text[[nm]]$grand,
+            values = text[[nm]]$values,
+            sub = text[[nm]]$sub,
+            grand = text[[nm]]$grand,
             rounded = text[[nm]]$rounded,
             dec = text[[nm]]$dec,
             sfw = text[[nm]]$sfw,
@@ -124,7 +450,8 @@ print_compute <- function(df, spec) {
         })
       ),
       sums = sums,
-      sub_label = if (sub_rows) spec$by_info[[spec$by]]$disp else NULL,
+      data_label = spec$data_label,
+      sub_label = if (has_sub(k)) spec$by_info[[spec$by]]$disp else NULL,
       last = k == ng,
       n = if (isTRUE(spec$n)) length(g) else NULL,
       split = spec$split,
@@ -182,13 +509,15 @@ print_heading <- function(c, fw, split) {
   print_header_lines(h, fw)$lines
 }
 
-listing_base_print <- function(tb, ls) {
-  a <- attr(tb, "print", exact = TRUE)
+# The field width of each column of a PROC PRINT table (`a` its "print"
+# attribute): its widest entry (values, sums, the BY label of a subtotal in
+# the first column; one more position for the sign of an unformatted number),
+# at least the width of its format.
+print_field_widths <- function(a) {
   sums <- a$sums
-  nc <- length(a$cols)
   label_first <- !is.null(a$sub_label)
-  fws <- vapply(
-    seq_len(nc),
+  vapply(
+    seq_along(a$cols),
     function(j) {
       t <- a$text[[j]]
       e <- c(
@@ -206,6 +535,14 @@ listing_base_print <- function(tb, ls) {
     },
     1L
   )
+}
+
+listing_base_print <- function(tb, ls) {
+  a <- attr(tb, "print", exact = TRUE)
+  sums <- a$sums
+  nc <- length(a$cols)
+  label_first <- !is.null(a$sub_label)
+  fws <- print_field_widths(a)
   heads <- lapply(seq_len(nc), function(j) print_heading(a$cols[[j]], fws[j], a$split))
   widths <- pmax(fws, vapply(heads, function(h) max(nchar(h)), 1L))
   # the gap between columns: 4, or the widest of 3, 2, 1 that fits the table

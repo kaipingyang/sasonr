@@ -4,7 +4,8 @@
 #   compute(df, spec, settings)  returns list(tables = <sasonr_ods_table>...,
 #                     data = <named list of OUT= data sets>, events = <log
 #                     lines>, and optionally macro, reads_reset, freq_lines:
-#                     see proc_result.R); `settings` is a sas_settings() value
+#                     see proc_result.R; listing: the listing of a procedure
+#                     without ODS tables); `settings` is a sas_settings() value
 #   listing(tables, settings)  the listing of the tables (default:
 #                     render_listing_tables() with the templates)
 #   templates         listing template of each table (render_listing())
@@ -19,11 +20,17 @@
 #                     warnings) (`inp`: the reading of the main input,
 #                     proc_input(), whose argument is the first `ds_in` role;
 #                     optionally `reads`, the readings of further inputs by
-#                     role, given to the computation as `spec$inputs`);
+#                     role, given to the computation as `spec$inputs`;
+#                     `read = FALSE`: the step reads no observations, the
+#                     computation gets NULL: PROC PRINT without variables
+#                     to print);
 #                     `outputs` gives the output data sets the translation
 #                     knows: list(names, meta, warnings); optional
 #                     `run_warnings = TRUE`: the WARNINGs of `step_spec` are
-#                     written when the step runs (else at compile time).
+#                     written when the step runs (else at compile time);
+#                     optional `member = TRUE`: the procedure describes its
+#                     input member (CONTENTS), so the snapshot of a step
+#                     gives it the member's own metadata (proc_form_input()).
 #                     The translation is
 #                     translate_proc_form() (it reads the input and computes:
 #                     `.r <- sas_rt_proc(...)`, `merge = TRUE`); the listing
@@ -95,12 +102,37 @@ proc_registry <- list(
       outputs = function(spec) univ_form_outputs(spec)
     )
   ),
+  # no ODS tables: the listing comes with the computation (`listing` of its
+  # result); the procedure form describes the member itself, so the snapshot
+  # of a step carries its data set label, type and sort information (`member`)
+  contents = list(
+    compute = function(d, spec, settings) contents_compute(d, spec, settings),
+    templates = character(),
+    form = list(
+      step_spec = function(step, meta, last) contents_step_spec(step, meta, last),
+      outputs = function(spec) contents_form_outputs(spec),
+      member = TRUE
+    )
+  ),
+  # no ODS table and no listing: the OUT= data set is the product
+  transpose = list(
+    compute = function(d, spec, settings) transpose_compute(d, spec, settings),
+    templates = character(),
+    form = list(
+      step_spec = function(step, meta, last) transpose_step_spec(step, meta, last),
+      outputs = function(spec) transpose_form_outputs(spec)
+    )
+  ),
   # one table per page (BY group); no procedure title
   print = list(
     compute = function(d, spec, settings) print_compute(d, spec),
     templates = c(Print = "base.print"),
     proctitle = FALSE,
-    listing = function(tables, settings) print_listing_tables(tables, settings$linesize)
+    listing = function(tables, settings) print_listing_tables(tables, settings$linesize),
+    form = list(
+      step_spec = function(step, meta, last) print_step_spec(step, meta, last),
+      outputs = function(spec) print_form_outputs(spec)
+    )
   )
 )
 proc_registry_alias <- c(summary = "means")
@@ -189,12 +221,6 @@ proc_compute <- function(name, df, spec, settings, inputs = NULL) {
   with_fmt_catalog(settings$formats, proc_compute_in(name, df, spec, settings, inputs))
 }
 
-# The computation of a registry entry alone (no ODS OUTPUT, no listing), for
-# the data-level functions (data_api.R): the raw result of its compute().
-proc_compute_core <- function(name, df, spec, settings) {
-  with_fmt_catalog(settings$formats, proc_registry_entry(name)$compute(df, spec, settings))
-}
-
 proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
   e <- proc_registry_entry(name)
   # the further inputs of the step (PROC COMPARE COMPARE=) reach the computation in its spec
@@ -226,7 +252,10 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
     }
     res$data <- c(ods$data, res$data)
   }
-  listing <- if (is.null(e$listing)) {
+  # (a computation without ODS tables gives its listing itself: CONTENTS)
+  listing <- if (!is.null(res$listing)) {
+    res$listing
+  } else if (is.null(e$listing)) {
     render_listing_tables(
       res$tables,
       paste0("The ", toupper(name), " Procedure"),

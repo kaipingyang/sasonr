@@ -43,17 +43,17 @@ test_that("a two-dimensional table: corner cell, class heading row and data cell
   expect_identical(
     tab_html_part(tb, "<thead>", "</thead>"),
     c(
-      '<tr><th class="sas-header" scope="col" rowspan="2">&nbsp;</th><th class="sas-header" scope="col">v</th></tr>',
-      '<tr><th class="sas-header" scope="col">Mean</th></tr>'
+      '<tr><th class="sas-header sas-c sas-m" scope="col" rowspan="2">&nbsp;</th><th class="sas-header sas-c" scope="col">v</th></tr>',
+      '<tr><th class="sas-header sas-c" scope="col">Mean</th></tr>'
     )
   )
   expect_identical(
     tab_html_part(tb, "<tbody>", "</tbody>"),
     c(
-      '<tr><th class="sas-rowheader" scope="row">grp</th><td class="sas-data sas-num" rowspan="2">20.00</td></tr>',
-      '<tr><th class="sas-rowheader" scope="row">a</th></tr>',
-      '<tr><th class="sas-rowheader" scope="row">b</th><td class="sas-data sas-num">50.00</td></tr>',
-      '<tr><th class="sas-rowheader" scope="row">c</th><td class="sas-data sas-num">80.00</td></tr>'
+      '<tr><th class="sas-rowheader sas-l sas-t" scope="row">grp</th><td class="sas-data sas-r sas-b" rowspan="2">20.00</td></tr>',
+      '<tr><th class="sas-rowheader sas-l sas-t" scope="row">a</th></tr>',
+      '<tr><th class="sas-rowheader sas-l sas-t" scope="row">b</th><td class="sas-data sas-r sas-b">50.00</td></tr>',
+      '<tr><th class="sas-rowheader sas-l sas-t" scope="row">c</th><td class="sas-data sas-r sas-b">80.00</td></tr>'
     )
   )
 })
@@ -66,27 +66,27 @@ test_that("nested row levels span their sub-rows and the corner spans the row-ti
   tb <- tab_html_table(r)
   expect_identical(
     tab_html_part(tb, "<thead>", "</thead>"),
-    '<tr><th class="sas-header" scope="colgroup" colspan="2">&nbsp;</th><th class="sas-header" scope="col">N</th></tr>'
+    '<tr><th class="sas-header sas-c sas-m" scope="colgroup" colspan="2">&nbsp;</th><th class="sas-header sas-c" scope="col">N</th></tr>'
   )
   body <- tab_html_part(tb, "<tbody>", "</tbody>")
   expect_identical(
     body[1],
     paste0(
-      '<tr><th class="sas-rowheader" scope="row">grp</th><th class="sas-rowheader" scope="row">sub</th>',
-      '<td class="sas-data sas-num" rowspan="2">2</td></tr>'
+      '<tr><th class="sas-rowheader sas-l sas-t" scope="row">grp</th><th class="sas-rowheader sas-l sas-t" scope="row">sub</th>',
+      '<td class="sas-data sas-r sas-b" rowspan="2">2</td></tr>'
     )
   )
   expect_identical(
     body[2],
-    '<tr><th class="sas-rowheader" scope="rowgroup" rowspan="2">a</th><th class="sas-rowheader" scope="row">x</th></tr>'
+    '<tr><th class="sas-rowheader sas-l sas-t" scope="rowgroup" rowspan="2">a</th><th class="sas-rowheader sas-l sas-t" scope="row">x</th></tr>'
   )
   expect_identical(
     body[3],
-    '<tr><th class="sas-rowheader" scope="row">y</th><td class="sas-data sas-num">1</td></tr>'
+    '<tr><th class="sas-rowheader sas-l sas-t" scope="row">y</th><td class="sas-data sas-r sas-b">1</td></tr>'
   )
   expect_match(
     body[length(body)],
-    '<th class="sas-rowheader" scope="row" colspan="2">All</th>',
+    '<th class="sas-rowheader sas-l sas-t" scope="row" colspan="2">All</th>',
     fixed = TRUE
   )
 })
@@ -100,11 +100,15 @@ proc tabulate data=have format=dollar9.2; class grp; var v; table grp, v*(n mean
   b1 <- tab_html_part(tab_html_table(r, 1L), "<tbody>", "</tbody>")
   expect_match(
     b1[1],
-    '>3</td><td class="sas-data sas-num" rowspan="2">0</td><td class="sas-data sas-num" rowspan="2">60.00</td>',
+    '>3</td><td class="sas-data sas-r sas-b" rowspan="2">0</td><td class="sas-data sas-r sas-b" rowspan="2">60.00</td>',
     fixed = TRUE
   )
   b2 <- tab_html_part(tab_html_table(r, 2L), "<tbody>", "</tbody>")
-  expect_match(b2[1], '>$3</td><td class="sas-data sas-num" rowspan="2">$20.00</td>', fixed = TRUE)
+  expect_match(
+    b2[1],
+    '>$3</td><td class="sas-data sas-r sas-b" rowspan="2">$20.00</td>',
+    fixed = TRUE
+  )
   expect_true(any(grepl("|    $3.00|   $20.00|", r$listing, fixed = TRUE)))
 })
 
@@ -133,7 +137,7 @@ table grp='' all='Total', v=''*mean='' / box='Corner'; run;"
   expect_no_match(paste(tb, collapse = ""), "Corner", fixed = TRUE)
   expect_identical(
     tab_html_part(tb, "<tbody>", "</tbody>")[4],
-    '<tr><th class="sas-rowheader" scope="row">Total</th><td class="sas-data sas-num">41.43</td></tr>'
+    '<tr><th class="sas-rowheader sas-l sas-t" scope="row">Total</th><td class="sas-data sas-r sas-b">41.43</td></tr>'
   )
 })
 
@@ -144,7 +148,7 @@ test_that("a short MISSTEXT is the text of an empty cell", {
   ))
   expect_match(
     paste(tab_html_table(r), collapse = ""),
-    '<td class="sas-data sas-num">none</td>',
+    '<td class="sas-data sas-r sas-b">none</td>',
     fixed = TRUE
   )
 })

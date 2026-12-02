@@ -70,8 +70,8 @@ proc_ds_text <- function(ref) {
 # The procedures whose steps run as their R call, with the switches of the
 # PROC statement (TRUE in the IR), its valued options (strings in the IR) and
 # the statements the call takes as arguments (parse_proc_stmt()).  The
-# parser accepts more options than these (WIDTH=, CONTENTS=, SORTSIZE=), but
-# keeps nothing of them.
+# parser accepts more options than these (SORTSIZE=), but keeps nothing of
+# them.
 proc_api_spec <- list(
   sort = list(
     flags = c(
@@ -86,11 +86,6 @@ proc_api_spec <- list(
     ),
     values = character(),
     stmts = c("by", "where")
-  ),
-  print = list(
-    flags = c("noobs", "uniform", "n", "label"),
-    values = c("obs", "split"),
-    stmts = c("var", "id", "by", "sum", "sumby", "where", "format")
   )
 )
 # Procedures whose PROC statement has its own option parser (spec 11 4b): the
@@ -225,18 +220,34 @@ proc_api_spec$format <- list(
 proc_api_spec$contents <- list(
   kind = "options",
   ds = c("data", "out"),
+  ds_in = "data",
   options = "parse_contents_options",
   stmt = "parse_contents_stmt",
   stat = NULL,
+  options_fn = "sas_contents_options",
+  options_of = "contents",
   stmts = character()
+)
+proc_api_spec$print <- list(
+  kind = "options",
+  ds = "data",
+  ds_in = "data",
+  options = "parse_print_options",
+  stmt = "parse_print_stmt",
+  stat = NULL,
+  options_fn = "sas_print_options",
+  options_of = "print",
+  stmts = c("var", "id", "by", "sum", "sumby", "where", "format")
 )
 proc_api_spec$transpose <- list(
   kind = "options",
   ds = c("data", "out"),
+  ds_in = "data",
   options = "parse_transpose_options",
   stmt = "parse_transpose_stmt",
   stat = NULL,
-  opt_alias = c(label = "label_opt"),
+  options_fn = "sas_transpose_options",
+  options_of = "transpose",
   stmts = c("var", "id", "idlabel", "copy", "by", "where", "format", "label", "attrib")
 )
 
@@ -758,10 +769,6 @@ proc_opts_args <- function(name, opt_text) {
       return(NULL)
     }
     w <- tk_low(p)
-    # an option named like a statement of the procedure is `<name>_opt` in the call
-    if (w %in% names(sp$opt_alias)) {
-      w <- sp$opt_alias[[w]]
-    }
     if (!is_op(p, "=", 1L)) {
       if (!is.null(sp$stat) && sp$stat(w)) {
         stats <- c(stats, w)
@@ -847,6 +854,13 @@ proc_format_opts <- function(sp) {
   names(types)[types == "format"]
 }
 
+# The options of a procedure form whose value is a quoted string (`"text"`
+# in proc_option_types: PROC PRINT OBS=, SPLIT=).
+proc_text_opts <- function(sp) {
+  types <- if (!is.null(sp$options_of)) proc_option_types[[sp$options_of]]
+  names(types)[types == "text"]
+}
+
 # A number as the option list writes it back (the text it was read from).
 proc_num_text <- function(x) format(x, digits = 15L, scientific = FALSE, trim = TRUE)
 
@@ -857,9 +871,6 @@ proc_opts_text <- function(name, opts) {
   out <- character()
   for (nm in names(opts)) {
     v <- opts[[nm]]
-    if (nm %in% sp$opt_alias) {
-      nm <- names(sp$opt_alias)[match(nm, sp$opt_alias)]
-    }
     if (nm %in% sp$ds_list && is.character(v) && length(v) && !anyNA(v)) {
       out <- c(out, paste0(nm, "=", paste(v, collapse = " ")))
     } else if (identical(nm, "stats")) {
@@ -879,6 +890,9 @@ proc_opts_text <- function(name, opts) {
       out <- c(out, paste0(nm, "=", proc_num_text(v)))
     } else if (rlang::is_string(v) && nm %in% proc_format_opts(sp)) {
       out <- c(out, paste0(nm, "=", v))
+    } else if (rlang::is_string(v) && nm %in% proc_text_opts(sp)) {
+      # a quoted string (PROC PRINT OBS=, SPLIT=)
+      out <- c(out, paste0(nm, "='", gsub("'", "''", v, fixed = TRUE), "'"))
     } else if (rlang::is_string(v)) {
       # a name as it is, any other text quoted
       q <- if (nm %in% sp$ds || grepl("^[A-Za-z_][A-Za-z0-9_]*$", v)) {
@@ -1076,8 +1090,8 @@ proc_format_value <- function(s) {
 #' @return The text with class `sas_expr` or `sas_vars` (and
 #'   `sas_stmt_text`).
 #' @examples
-#' s <- sas_session(work = list(a = data.frame(x = 1:3, y = c("a", "b", "a"))))
-#' s |> sas_proc_print(data = "a", where = sas_expr("x > 1 and y = 'a'"))
+#' a <- data.frame(x = 1:3, y = c("a", "b", "a"))
+#' a |> sas_proc_print(where = sas_expr("x > 1 and y = 'a'"))
 #' sas_vars("x1-x3 y")
 #' @name sas_syntax
 NULL

@@ -5,6 +5,47 @@ the development version provides.
 
 ## Running SAS programs
 
+* PROC PRINT has the two forms of the other procedures.
+  `sas_proc_print(df, ...)` is the procedure on a data frame, with the
+  options of the PROC statement as `options = sas_print_options(noobs = TRUE,
+  split = "*")` (NOOBS, LABEL, SPLIT=, OBS=, N, UNIFORM, CONTENTS=; or a
+  plain list) and the statements `var`, `id`, `by`, `sum`, `sumby`, `where`
+  and `format` as arguments. `sas_proc_step(s, sas_proc_print(data =
+  "vitals", ...))` runs the step in a session and is what scripts now write
+  for PROC PRINT steps; the session verb `sas_proc_print(s, ...)` is removed.
+  WIDTH= now stops with an "unsupported" error (the column widths it asks
+  for are not implemented; before, it was ignored).
+
+* PROC PRINT has an HTML view: one table per BY group under its BY line, the
+  Obs or ID column as row headings, numbers on the right and character values
+  on the left, SPLIT= headings on several lines, the SUM totals in the heading
+  style and the N line across the table. A numeric ID variable and a variable
+  name that the listing writes on several lines stop with an "unsupported"
+  error in the HTML document.
+
+* PROC PRINT lines up the decimals of an unformatted number within each BY
+  group: with SUM, over the values of the group, its subtotal and, in the last
+  group, the grand total (before, across all groups). A BY group of one
+  observation has no subtotal line.
+
+* `sas_tables()`, `as_tibble()` and `tidy()` of a PROC PRINT result stop with
+  an "unsupported" error: PROC PRINT has no output tables. `sas_listing()` and
+  `sas_html()` show the printed table.
+
+* A character value that starts with a minus sign, other than a minus sign
+  followed by digits or by letters, stops the HTML view of PROC PRINT with an
+  "unsupported" error, as does an ID value that starts with a minus sign.
+
+* The HTML document aligns its cells as the HTMLBlue style of the HTML
+  destination does: in PROC FREQ the headers of number columns and the column
+  levels of a crosstabulation are on the right, the crosstabulation legend
+  stands beside its table, and footers (the chi-square warning, the risk
+  difference and binomial notes) are centred below the table; PROC MEANS
+  writes its CLASS levels and variable names as row headings in the data
+  style; PROC TABULATE puts its values at the bottom of their cells and its
+  column headings in the centre. Headers have the light blue background of
+  that style, the grid lines are single and the procedure title is upright.
+
 * `sas_listing()` takes a `sas_run()` result too, and `res$html` gives the
   HTML document of a result (built when it is asked for, as `sas_html(res)`).
 
@@ -43,8 +84,8 @@ the development version provides.
 
 * One path from SAS to R: `sas_run()` runs the R calls that `sas_script()`
   prints. A PROC step becomes one call of its verb, `sas_proc_<name>()`
-  (SORT, PRINT, TRANSPOSE, CONTENTS, DATASETS,
-  APPEND, DELETE, FORMAT; MEANS, SUMMARY, UNIVARIATE, FREQ, TABULATE and COMPARE: `sas_proc_step()`, below), with R arguments: data set
+  (SORT, DATASETS,
+  APPEND, DELETE, FORMAT; MEANS, SUMMARY, UNIVARIATE, FREQ, TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT: `sas_proc_step()`, below), with R arguments: data set
   names as strings, switches as `TRUE`, statements as arguments in the order
   of the step (`by = c(subj, desc(age))`). Data set options are built with
   `sas_dataset()`, WHERE with `sas_expr()`, variable lists with `sas_vars()`,
@@ -69,9 +110,7 @@ the development version provides.
   "x", line = 8L)`), a WHERE condition and data set options in a plain
   string are errors: a plain string is a name or a value.
 * Procedures on data frames take the arguments of the verbs:
-  `sas_transpose_df()`,
-  `sas_contents_df()` (the OUT= data set of PROC
-  CONTENTS), `sas_sort_df()`.
+  `sas_sort_df()`.
 * PROC MEANS and PROC SUMMARY have two forms. `sas_proc_means(df, ...)` and
   `sas_proc_summary()` are the procedure: a data frame in (labels, formats
   and lengths read from its column attributes), a result object out, with
@@ -141,6 +180,33 @@ the development version provides.
   are removed. The TITLE lines come from the settings, above the output and
   above each BY group (with `#BYVAL`); titles above an output or a BY group of
   more than one page still stop with an "unsupported" error.
+* PROC CONTENTS has the same two forms. `sas_proc_contents(df, out =
+  "meta", options = sas_contents_options(varnum = TRUE))` describes a data
+  frame as the data set `WORK.<name>`: its columns are the variables, with
+  the type, length, format, informat and label of their column attributes,
+  and the `label` attribute of the data frame is the data set label. The
+  result holds the listing (`sas_listing()`) and the OUT= data set
+  (`sas_out()`); it has no ODS tables. `sas_proc_step(s,
+  sas_proc_contents(data = "adsl", ...))` runs the step in a session, with
+  the sort information the session holds, and is what scripts now write for
+  PROC CONTENTS steps; the session verb `sas_proc_contents(s, ...)`, the
+  function `sas_contents_df()` and the run-time helper `sas_rt_contents()`
+  are removed. The TITLE lines come from the settings, also for the
+  CONTENTS statement of PROC DATASETS.
+
+* PROC TRANSPOSE has the same two forms. `sas_proc_transpose(df, out =
+  "wide", ...)` is the procedure on a data frame, with the options of the
+  PROC statement as `options = sas_transpose_options(prefix = "v_", let =
+  TRUE)` (or a plain list; LABEL= is an option there and no longer clashes
+  with the LABEL statement, `label_opt` is gone) and the statements `var`,
+  `id`, `idlabel`, `copy`, `by`, `where`, `format`, `label` and `attrib` as
+  arguments. PROC TRANSPOSE prints nothing: `sas_out()` of the result gives
+  the OUT= data set, and `sas_log()` the WARNING of a duplicate ID value
+  under LET. `sas_proc_step(s, sas_proc_transpose(data = "labs", ...))` runs
+  the step in a session and is what scripts now write for PROC TRANSPOSE
+  steps; the session verb `sas_proc_transpose(s, ...)`, the function
+  `sas_transpose_df()` and the run-time helper `sas_rt_transpose()` are
+  removed. PROC SORT and PROC TRANSPOSE have their own articles.
 * A further input data set of a procedure (PROC TABULATE `CLASSDATA=`, PROC
   COMPARE `COMPARE=`) is read on its own, after the main input, with one
   read NOTE: the WHERE statement and the data set options of the main input

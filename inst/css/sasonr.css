@@ -10,29 +10,44 @@
 .sas-marker { font-weight: normal; }
 .sas-put { color: inherit; }
 .sas-src { color: inherit; }
+/* lighter colours on a dark page; a document of sas_html() keeps its light page */
 @media (prefers-color-scheme: dark) {
-  .sas-log details.sas-step > summary { color: #aaaaaa; }
-  .sas-note { color: #6ea8fe; }
-  .sas-warning { color: #75d17b; }
-  .sas-error { color: #ff6b6b; }
+  body:not(.sasonr-page) .sas-log details.sas-step > summary { color: #aaaaaa; }
+  body:not(.sasonr-page) .sas-note { color: #6ea8fe; }
+  body:not(.sasonr-page) .sas-warning { color: #75d17b; }
+  body:not(.sasonr-page) .sas-error { color: #ff6b6b; }
 }
-/* Procedure output (sas_html()): light page, white data cells, dark blue
-   headings, light grey grid lines, small sans-serif text. */
+/* Procedure output (sas_html()), after the HTMLBlue style: light page, dark
+   blue bold headings on light blue, white data cells, grey grid lines, small
+   sans-serif text.  A cell's classes give its style element (sas-header,
+   sas-rowheader, sas-data, sas-linecontent, sas-footer) and its justification (sas-l, sas-c,
+   sas-r; sas-t, sas-m, sas-b; cells are top-aligned by default). */
+/* The page of a document of sas_html(): the background of the body fills the
+   whole window (and a frame that shows the document), as in HTMLBlue. */
+body.sasonr-page { background-color: #fafbfe; color: #000000; margin: 8px; }
 .sasonr-output { background-color: #fafbfe; color: #000000; font-family: Arial, Helvetica, sans-serif; font-size: x-small; padding: 7px; }
 .sasonr-output .sas-proc { margin: 0 0 1.5em 0; }
 .sasonr-output .sas-title, .sasonr-output .sas-proctitle, .sasonr-output .sas-byline { color: #112277; font-weight: bold; margin: 0.5em 0; }
-.sasonr-output .sas-proctitle { font-style: italic; }
+.sasonr-output .sas-title { font-size: small; }
 .sasonr-output .sas-center .sas-title, .sasonr-output .sas-center .sas-proctitle, .sasonr-output .sas-center .sas-byline, .sasonr-output .sas-center .sas-footnote { text-align: center; }
 .sasonr-output .sas-left .sas-title, .sasonr-output .sas-left .sas-proctitle, .sasonr-output .sas-left .sas-byline, .sasonr-output .sas-left .sas-footnote { text-align: left; }
-.sasonr-output .sas-center table.sas-table { margin-left: auto; margin-right: auto; }
+.sasonr-output .sas-center table.sas-table, .sasonr-output .sas-center table.sas-layout { margin-left: auto; margin-right: auto; }
 .sasonr-output .sas-footnote { color: #112277; margin: 0.5em 0; }
 .sasonr-output .sas-note-text { margin: 0.25em 0; }
-.sasonr-output table.sas-table { border-collapse: separate; border-spacing: 1px; background-color: #fafbfe; border: 1px solid #c1c1c1; margin: 0.5em 0; }
-.sasonr-output table.sas-table th, .sasonr-output table.sas-table td { padding: 5px; border-style: solid; border-color: #c1c1c1; border-width: 0 1px 1px 0; text-align: left; }
-.sasonr-output table.sas-table th.sas-header { color: #112277; font-weight: bold; background-color: #fafbfe; vertical-align: bottom; }
-.sasonr-output table.sas-table th[colspan] { text-align: center; }
-.sasonr-output table.sas-table th.sas-rowheader { color: #112277; font-weight: bold; background-color: #fafbfe; vertical-align: top; }
-.sasonr-output table.sas-table td.sas-data { background-color: #ffffff; font-weight: normal; vertical-align: top; }
-.sasonr-output table.sas-table .sas-num { text-align: right; }
-.sasonr-output .sas-stack { white-space: nowrap; }
+.sasonr-output table.sas-table { border-collapse: collapse; border-spacing: 0; background-color: #fafbfe; border: 1px solid #c1c1c1; margin: 0.5em 0; }
+.sasonr-output table.sas-table th, .sasonr-output table.sas-table td { padding: 5px; border-style: solid; border-color: #c1c1c1; border-width: 0 1px 1px 0; text-align: left; vertical-align: top; }
+.sasonr-output table.sas-table .sas-header, .sasonr-output table.sas-table .sas-rowheader, .sasonr-output table.sas-table .sas-footer { color: #112277; font-weight: bold; background-color: #edf2f9; border-color: #b0b7bb; }
+.sasonr-output table.sas-table .sas-data { color: #000000; font-weight: normal; background-color: #ffffff; }
+.sasonr-output table.sas-table .sas-linecontent { color: #112277; font-weight: normal; background-color: #fafbfe; }
+.sasonr-output table.sas-table .sas-l { text-align: left; }
+.sasonr-output table.sas-table .sas-c { text-align: center; }
+.sasonr-output table.sas-table .sas-r { text-align: right; }
+.sasonr-output table.sas-table .sas-t { vertical-align: top; }
+.sasonr-output table.sas-table .sas-m { vertical-align: middle; }
+.sasonr-output table.sas-table .sas-b { vertical-align: bottom; }
+/* a legend beside its table (the PROC FREQ crosstabulation) */
+.sasonr-output table.sas-layout { border-collapse: separate; border-spacing: 2px; margin: 0.5em 0; }
+.sasonr-output table.sas-layout > tbody > tr > td, .sasonr-output table.sas-layout > tr > td { padding: 1px; vertical-align: top; }
+.sasonr-output table.sas-layout table.sas-table { margin: 0; }
+.sasonr-output .sas-stack { white-space: nowrap; padding: 1px 0; }
 .sasonr-output .sas-pagetext { margin: 0.5em 0 0 0; }

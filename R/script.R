@@ -33,7 +33,7 @@ script_record <- function(eng, step, text, line, tr = NULL) {
     tr = tr,
     macro_stack = stack
   )
-  # a PROC SORT or PRINT step is written as its R call (proc_api.R)
+  # a PROC step of proc_api_spec is written as its R call (proc_api.R)
   if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) {
     node$step <- step
   }
@@ -655,7 +655,7 @@ script_node <- function(nd, mode) {
     return(node)
   }
   name <- nd$name %||% ""
-  # PROC SORT and PROC PRINT: the R call of the step (proc_api.R)
+  # a PROC step of proc_api_spec: the R call of the step (proc_api.R)
   lang <- if (identical(nd$type, "proc") && !is.null(nd$step) && !length(nd$step$titles)) {
     proc_call_of_ir(nd$step, sas_src(lines, stext))
   }
@@ -1360,9 +1360,11 @@ script_sql_chunks <- function(text, line) {
 #'   its SAS text, as in [sas_run()].
 #' * The PROC verbs ([sas_proc_sort()] and the others) take R arguments
 #'   (their own page, [sas_proc_verbs]); PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
-#'   TABULATE and COMPARE steps are [sas_proc_step()] with the call of the
-#'   procedure form ([sas_proc_means()], [sas_proc_univariate()],
-#'   [sas_proc_freq()], [sas_proc_tabulate()], [sas_proc_compare()]).
+#'   TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT steps are
+#'   [sas_proc_step()] with the call of the procedure form
+#'   ([sas_proc_means()], [sas_proc_univariate()], [sas_proc_freq()],
+#'   [sas_proc_tabulate()], [sas_proc_compare()], [sas_proc_contents()],
+#'   [sas_proc_transpose()], [sas_proc_print()]).
 #' * `sas_proc_sql()`: the SQL statements of a PROC SQL step.
 #' * `sas_macro_put()`: in the trace of a run, the lines a macro invocation
 #'   wrote with %PUT while it was expanded (outside its steps).
@@ -1449,9 +1451,9 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
   script_submit(session, .sas_src$text, .sas_src$lines[1], override = exprs, level = level)
 }
 
-#' PROC SORT, PRINT, TRANSPOSE, TABULATE and other procedures as R calls
+#' PROC SORT, FORMAT, DATASETS and other procedures as R calls
 #'
-#' Run a PROC SORT, PRINT, TRANSPOSE, TABULATE or other PROC step in a session from R arguments; the log,
+#' Run a PROC SORT, FORMAT, DATASETS, APPEND or DELETE step in a session from R arguments; the log,
 #' the listing and WORK of the session change as with [sas_run()]. These are
 #' the calls [sas_script()] writes for these steps, and the calls
 #' [sas_run()] itself runs for them.
@@ -1459,8 +1461,8 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 #' Options of the PROC statement are arguments: `data` and `out` name data
 #' sets (`"adsl"`, `"lib.adsl"`; with data set options built by
 #' [sas_dataset()]: `sas_dataset("adsl", where = sas_expr("age > 30"))`);
-#' switches are `TRUE` (`nodupkey = TRUE`,
-#' `noobs = TRUE`); valued options are strings (`split = "*"`).
+#' switches are `TRUE` (`nodupkey = TRUE`); valued options are strings or
+#' numbers.
 #'
 #' Each statement is an argument named after it, in the order of the step
 #' (a statement given twice is two arguments): variable names
@@ -1476,15 +1478,11 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 #' @param ... Switches and valued options of the PROC statement, and the
 #'   statements. PROC SORT: `nodupkey`, `noduprecs`, `equals`, `force`,
 #'   `tagsort`, `threads`, `nothreads`, `overwrite`; statements `by`
-#'   (required) and `where`. PROC PRINT: `noobs`, `uniform`, `n`, `label`,
-#'   `obs`, `split`; statements `var`, `id`, `by`, `sum`, `sumby`, `where`,
-#'   `format`. PROC MEANS, SUMMARY, UNIVARIATE, FREQ, TABULATE and COMPARE:
-#'   see [sas_proc_step()], [sas_proc_means()], [sas_proc_univariate()],
-#'   [sas_proc_freq()], [sas_proc_tabulate()] and [sas_proc_compare()]. PROC
-#'   TRANSPOSE: `out`, `prefix`, `suffix`, `delimiter`, `name`, `label`, `let`,
-#'   `noprint`; statements `var`, `id`, `idlabel`, `copy`, `by`, `where`,
-#'   `format`, `label`, `attrib`. PROC CONTENTS: `out`, `order`, `noprint`, `varnum`,
-#'   `short`, `position`, `details`, `nodetails`, `nods`; no statements.
+#'   (required) and `where`. PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
+#'   TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT: see
+#'   [sas_proc_step()], [sas_proc_means()], [sas_proc_univariate()],
+#'   [sas_proc_freq()], [sas_proc_tabulate()], [sas_proc_compare()],
+#'   [sas_proc_contents()], [sas_proc_transpose()] and [sas_proc_print()].
 #'   PROC APPEND: `base`, `data`, `force`, `nowarn`. PROC DELETE: `data`,
 #'   one data set or several (`data = c("a", "b")`). PROC DATASETS:
 #'   `library` (WORK), `nolist`, `nodetails`, `details`, `kill`, `noprint`,
@@ -1506,7 +1504,13 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 #' s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3), x = c(5, NA, 7))))
 #' s |> sas_proc_sort(data = "a", out = "b", by = desc(id))
 #' sas_work(s)$b
-#' s |> sas_proc_print(data = "b", noobs = TRUE, var = c(id, x), where = sas_expr("id > 1"))
+#' s |>
+#'   sas_proc_step(sas_proc_print(
+#'     data = "b",
+#'     options = sas_print_options(noobs = TRUE),
+#'     var = c(id, x),
+#'     where = sas_expr("id > 1")
+#'   ))
 #' cat(sas_listing(s), sep = "\n")
 #' @name sas_proc_verbs
 NULL
@@ -1516,13 +1520,6 @@ NULL
 sas_proc_sort <- function(session, data = NULL, out = NULL, ..., .sas_src = NULL) {
   dots <- rlang::enexprs(...)
   proc_verb_args("sort", session, list(data = data, out = out), dots, parent.frame(), .sas_src)
-}
-
-#' @rdname sas_proc_verbs
-#' @export
-sas_proc_print <- function(session, data = NULL, ..., .sas_src = NULL) {
-  dots <- rlang::enexprs(...)
-  proc_verb_args("print", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
 # The verb of a procedure: the IR from the arguments, run in the session.
@@ -1618,7 +1615,7 @@ proc_verb_args <- function(name, session, opts, dots, env, .sas_src) {
 #' Runs one PROC step in a session from the call of its procedure form: the
 #' log, the listing, WORK and the macro variables of the session change as
 #' with [sas_run()]. This is the call [sas_script()] writes for PROC MEANS,
-#' SUMMARY, UNIVARIATE, FREQ, TABULATE and COMPARE steps, and the call
+#' SUMMARY, UNIVARIATE, FREQ, TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT steps, and the call
 #' [sas_run()] itself runs for them.
 #'
 #' `call` is a call of a procedure form such as [sas_proc_means()], written
@@ -1677,7 +1674,7 @@ sas_proc_step <- function(session, call, .sas_src = NULL) {
     rlang::abort(
       c(
         "`call` must be the call of a procedure form, such as `sas_proc_means(data = \"adlb\", ...)`.",
-        i = "Procedures without a procedure form keep their session verbs (`s |> sas_proc_transpose(...)`)."
+        i = "Procedures without a procedure form keep their session verbs (`s |> sas_proc_sort(...)`)."
       ),
       class = "sasonr_error"
     )
@@ -1725,14 +1722,6 @@ sas_proc_step <- function(session, call, .sas_src = NULL) {
 
 #' @rdname sas_proc_verbs
 #' @export
-sas_proc_transpose <- function(session, data = NULL, ..., .sas_src = NULL) {
-  dots <- rlang::enexprs(...)
-  proc_verb_args("transpose", session, list(data = data), dots, parent.frame(), .sas_src)
-}
-
-
-#' @rdname sas_proc_verbs
-#' @export
 sas_proc_format <- function(session, ..., .sas_src = NULL) {
   proc_verb_args("format", session, list(), rlang::enexprs(...), parent.frame(), .sas_src)
 }
@@ -1767,13 +1756,6 @@ sas_proc_delete <- function(session, data = NULL, ..., .sas_src = NULL) {
     parent.frame(),
     .sas_src
   )
-}
-
-#' @rdname sas_proc_verbs
-#' @export
-sas_proc_contents <- function(session, data = NULL, ..., .sas_src = NULL) {
-  dots <- rlang::enexprs(...)
-  proc_verb_args("contents", session, list(data = data), dots, parent.frame(), .sas_src)
 }
 
 #' @rdname sas_step_verbs

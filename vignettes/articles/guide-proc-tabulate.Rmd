@@ -4,21 +4,9 @@ title: "PROC TABULATE"
 
 ```{r, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
 
-# Show an HTML document in an isolated frame, so its style sheet does not
-# mix with the page.
-show_html <- function(doc, height = 320) {
-  esc <- gsub("&", "&amp;", doc, fixed = TRUE)
-  esc <- gsub('"', "&quot;", esc, fixed = TRUE)
-  knitr::asis_output(sprintf(
-    paste0(
-      '<iframe srcdoc="%s" style="width: 100%%; height: %dpx; ',
-      'border: 1px solid #c1c1c1;"></iframe>'
-    ),
-    esc,
-    height
-  ))
-}
+```{r, child = "_html-frame.Rmd"}
 ```
 
 ```{r setup}
@@ -47,7 +35,6 @@ All examples in this section use the same DATA step:
 
 ```{r}
 prog <- "
-options nocenter;
 data trial;
   input arm $ sex $ age;
   datalines;
@@ -96,7 +83,7 @@ cat(res$listing, sep = "\n")
 The same table as an HTML document, from `sas_html()`:
 
 ```{r, echo = FALSE}
-show_html(sas_html(res), height = 300)
+show_html(sas_html(res))
 ```
 
 ### CLASSDATA= and OUT=
@@ -253,9 +240,10 @@ tb2 <- trial |>
 cat(sas_listing(tb2), sep = "\n")
 ```
 
-* `as_tibble()` (or `tidy()` with broom): the first table, with the BY
-  variables in front when there are BY groups;
-* `sas_tables()`: all tables.
+[Procedures](procedures.html) explains how a result prints and how to take
+its parts.
+For PROC TABULATE, `as_tibble()` and `tidy()` give the first table and
+`sas_tables()` gives all tables.
 
 ```{r}
 tibble::as_tibble(tb2)
@@ -278,8 +266,7 @@ tb3 <- trial |>
 cat(sas_listing(tb3), sep = "\n")
 ```
 
-`sas_out()` returns the OUT= data set, with the label, format and length of
-each variable as column attributes:
+`sas_out()` returns the OUT= data set:
 
 ```{r}
 tb4 <- trial |>

@@ -377,6 +377,9 @@ parse_proc_step <- function(p, dd_open = NULL) {
   if (name == "transpose") {
     return(parse_proc_transpose(p, line))
   }
+  if (name == "print") {
+    return(parse_proc_print(p, line))
+  }
   if (name == "contents") {
     return(parse_proc_contents(p, line))
   }
@@ -392,7 +395,7 @@ parse_proc_step <- function(p, dd_open = NULL) {
   if (name == "compare") {
     return(parse_proc_compare(p, line))
   }
-  if (!name %in% c("sort", "print")) {
+  if (name != "sort") {
     abort_unsupported(paste0("PROC ", toupper(tk_val(p))), line)
   }
   advance(p)
@@ -411,59 +414,40 @@ parse_proc_step <- function(p, dd_open = NULL) {
       start <- p$pos
       if (opt == "data") {
         opts$data <- parse_ds_ref(p, "input")
-        # the text of a reference with options (the R call of a PROC SORT or PRINT step names it so)
-        if (name %in% c("sort", "print") && length(opts$data$options)) {
+        # the text of a reference with options (the R call of a PROC SORT step names it so)
+        if (length(opts$data$options)) {
           opts$data$text <- tok_render(p, start, p$pos - 1L)
         }
       } else if (opt == "out" && name == "sort") {
         opts$out <- parse_ds_ref(p, "output")
         if (length(opts$out$options)) opts$out$text <- tok_render(p, start, p$pos - 1L)
-      } else if (name == "print" && opt %in% c("obs", "split")) {
-        if (!tk_type(p) %in% c("str", "str_macro")) {
-          abort_unsupported(
-            paste0("PROC PRINT option ", toupper(opt), "= without a quoted string"),
-            oline
-          )
-        }
-        opts[[opt]] <- tk_val(p)
-        advance(p)
-      } else if (
-        name == "print" &&
-          opt %in% c("width", "contents") ||
-          name == "sort" && opt %in% c("sortsize")
-      ) {
+      } else if (opt %in% c("sortsize")) {
         advance(p)
       } else {
         abort_unsupported(paste0("PROC ", toupper(name), " option ", toupper(opt), "="), oline)
       }
       next
     }
-    ok <- switch(
-      name,
-      sort = opt %in%
-        c(
-          "nodupkey",
-          "nodupkeys",
-          "noduprecs",
-          "noduprec",
-          "nodup",
-          "force",
-          "tagsort",
-          "threads",
-          "nothreads",
-          "equals",
-          "overwrite"
-        ),
-      print = opt %in% c("noobs", "uniform", "n", "label")
-    )
+    ok <- opt %in%
+      c(
+        "nodupkey",
+        "nodupkeys",
+        "noduprecs",
+        "noduprec",
+        "nodup",
+        "force",
+        "tagsort",
+        "threads",
+        "nothreads",
+        "equals",
+        "overwrite"
+      )
     if (!ok) {
       proc_option_error(name, p)
       abort_unsupported(paste0("PROC ", toupper(name), " option ", toupper(opt)), oline)
     }
     # the aliases of PROC SORT options under one name
-    if (name == "sort") {
-      opt <- switch(opt, nodupkeys = "nodupkey", noduprec = , nodup = "noduprecs", opt)
-    }
+    opt <- switch(opt, nodupkeys = "nodupkey", noduprec = , nodup = "noduprecs", opt)
     opts[[opt]] <- TRUE
     advance(p)
   }
@@ -497,53 +481,17 @@ parse_proc_step <- function(p, dd_open = NULL) {
   list(type = "proc", name = name, line = line, options = opts, stmts = stmts, titles = titles)
 }
 
-# One statement of a PROC SORT or PROC PRINT step at the parser position
-# (`name` the procedure): its node, with the text of the statement after the
-# keyword (`text`, tok_render()) for the R call of the step (proc_api.R).
+# One statement of a PROC SORT step at the parser position (`name` the
+# procedure): its node, with the text of the statement after the keyword
+# (`text`, tok_render()) for the R call of the step (proc_api.R).
 parse_proc_stmt <- function(p, name) {
   sline <- tk_line(p)
   low <- tk_low(p)
   start <- p$pos
   s <- switch(
     paste(name, low),
-    "sort by" = ,
-    "print by" = {
-      b <- parse_by(p)
-      if (name == "print" && any(b$descending)) {
-        abort_unsupported("BY DESCENDING in PROC PRINT", sline)
-      }
-      b
-    },
-    "print id" = ,
-    "print sum" = ,
-    "print sumby" = {
-      kw <- low
-      advance(p)
-      items <- list()
-      while (tk_type(p) == "name") {
-        items <- c(items, list(parse_varlist_item(p)))
-      }
-      expect_semi(p, toupper(kw))
-      if (length(items) == 0) {
-        abort_syntax(paste(toupper(kw), "statement without variables"), sline)
-      }
-      list(stmt = kw, items = items, line = sline)
-    },
-    "sort where" = ,
-    "print where" = parse_where(p),
-    "print format" = parse_format_stmt(p),
-    "print var" = {
-      advance(p)
-      items <- list()
-      while (tk_type(p) == "name") {
-        items <- c(items, list(parse_varlist_item(p)))
-      }
-      if (is_op(p, "/")) {
-        abort_unsupported("VAR statement options in PROC PRINT", sline)
-      }
-      expect_semi(p, "VAR")
-      list(stmt = "var", items = items, line = sline)
-    },
+    "sort by" = parse_by(p),
+    "sort where" = parse_where(p),
     abort_unsupported(paste0("PROC ", toupper(name), " statement ", toupper(tk_val(p))), sline)
   )
   # the tokens between the keyword and the semicolon
@@ -622,7 +570,10 @@ proc_meta <- function(st, vars, out_names = vars) {
   )
 }
 
-proc_source_code <- function(inp, obs_col = FALSE) {
+# The code that reads the main input `inp` (proc_input()); `obs_col`: with
+# the `.obs` column (the observation numbers PROC PRINT shows), by default
+# when the reading asks for it (`inp$obs_col`).
+proc_source_code <- function(inp, obs_col = isTRUE(inp$obs_col)) {
   cgi_text(ds_code(inp$ds, list(arrays = list()), obs_col = obs_col, where = inp$where))
 }
 
@@ -630,16 +581,10 @@ translate_proc <- function(step, meta, last = NULL) {
   if (step$name == "format") {
     return(translate_proc_format(step))
   }
-  # a procedure with its procedure form (PROC MEANS, SUMMARY, UNIVARIATE, FREQ, TABULATE and
-  # COMPARE): the generic translation
+  # a procedure with its procedure form (`form` in its PROC registry entry):
+  # the generic translation
   if (proc_has_form(step$name)) {
     return(translate_proc_form(step, meta, last))
-  }
-  if (step$name == "transpose") {
-    return(translate_proc_transpose(step, meta, last))
-  }
-  if (step$name == "contents") {
-    return(translate_proc_contents(step, meta, last))
   }
   inp <- proc_input(step, meta, last)
   vars <- inp$ds$out_names
@@ -701,173 +646,7 @@ translate_proc <- function(step, meta, last = NULL) {
       compile_notes = plan$warnings
     ))
   }
-  # PROC PRINT
-  # FORMAT statements attach formats for this step only
-  for (fs in Filter(function(s) identical(s$stmt, "format"), step$stmts)) {
-    for (sp in fs$specs) {
-      check_format(sp$fmt, fs$line)
-    }
-  }
-  proc_apply_attr_stmts(step$stmts, inp$st)
-  for (v in names(inp$st$formats)) {
-    f <- inp$st$formats[[v]]
-    t <- inp$st$info[[v]]$type
-    if (is.null(f) || is.null(t)) {
-      next
-    }
-    if (t == "num" && isTRUE(f$char)) {
-      abort_syntax(
-        paste0(
-          "The character format ",
-          f$text,
-          " cannot be used with numeric variable ",
-          toupper(v)
-        ),
-        step$line
-      )
-    }
-    if (t == "char" && !isTRUE(f$char)) {
-      abort_syntax(
-        paste0("The format $", toupper(f$name), " was not found or could not be loaded"),
-        step$line
-      )
-    }
-  }
-  resolve_stmts <- function(kw) {
-    ss <- Filter(function(s) s$stmt == kw, step$stmts)
-    if (length(ss) == 0) {
-      return(NULL)
-    }
-    out <- vctrs::list_unchop(
-      lapply(ss, function(s) {
-        tmp <- new_state(list())
-        tmp$order <- vars
-        tmp$info <- inp$st$info[vars]
-        resolve_items(s$items, tmp, s$line, register = FALSE)
-      }),
-      ptype = character(),
-      name_spec = rlang::zap()
-    )
-    miss <- setdiff(out, vars)
-    if (length(miss) > 0) {
-      abort_runtime(paste0("Variable ", toupper(miss[1]), " not found"), ss[[1]]$line)
-    }
-    unique(out)
-  }
-  by_stmts <- Filter(function(s) s$stmt == "by", step$stmts)
-  if (length(by_stmts) > 1) {
-    abort_unsupported("more than one BY statement in PROC PRINT", by_stmts[[2]]$line)
-  }
-  by <- if (length(by_stmts) == 1) by_stmts[[1]]$vars else character()
-  miss <- setdiff(by, vars)
-  if (length(miss) > 0) {
-    abort_runtime(paste0("Variable ", toupper(miss[1]), " not found"), by_stmts[[1]]$line)
-  }
-  ids <- resolve_stmts("id") %||% character()
-  sums <- resolve_stmts("sum") %||% character()
-  sumby <- resolve_stmts("sumby") %||% character()
-  pvars <- resolve_stmts("var")
-  has_var <- !is.null(pvars)
-  if (!has_var) {
-    pvars <- setdiff(vars, c(by, ids))
-  }
-  if (has_var && length(pvars) == 0) {
-    return(list(
-      code = paste(c(header, "# no variables to print"), collapse = "\n"),
-      level = "PROC",
-      reasons = "PROC PRINT",
-      line = step$line,
-      outputs = character(),
-      meta = list()
-    ))
-  }
-  o <- step$options
-  # outside the supported rules: fail loud
-  if (length(intersect(ids, pvars)) > 0) {
-    abort_unsupported("a PROC PRINT ID variable that is also in the VAR list", step$line)
-  }
-  if (length(ids) > 1) {
-    abort_unsupported("more than one PROC PRINT ID variable", step$line)
-  }
-  if (length(intersect(ids, by)) > 0) {
-    abort_unsupported("a PROC PRINT ID variable that is also a BY variable", step$line)
-  }
-  if (length(sums) > 0) {
-    bad <- setdiff(sums, pvars)
-    if (length(bad) > 0) {
-      abort_unsupported(
-        paste0("a PROC PRINT SUM variable that is not printed (", toupper(bad[1]), ")"),
-        step$line
-      )
-    }
-    if (any(vapply(sums, function(v) identical(inp$st$info[[v]]$type, "char"), TRUE))) {
-      abort_unsupported("SUM of a character variable in PROC PRINT", step$line)
-    }
-    if (length(by) > 1) {
-      abort_unsupported("PROC PRINT SUM with more than one BY variable", step$line)
-    }
-    if (isTRUE(o[["n"]])) abort_unsupported("PROC PRINT option N together with SUM", step$line)
-  }
-  if (length(sumby) > 0 && !(length(by) == 1 && identical(sumby, by) && length(sums) > 0)) {
-    abort_unsupported("PROC PRINT SUMBY other than the BY variable with SUM", step$line)
-  }
-  if (isTRUE(o[["uniform"]]) && length(by) > 0) {
-    abort_unsupported("PROC PRINT option UNIFORM with BY", step$line)
-  }
-  use_label <- isTRUE(o[["label"]]) || !is.null(o[["split"]])
-  col_spec <- function(v) {
-    inf <- inp$st$info[[v]]
-    lab <- if (use_label && v %in% names(inp$st$labels)) inp$st$labels[[v]] else NULL
-    list(
-      name = v,
-      disp = inf$disp %||% v,
-      label = lab,
-      char = identical(inf$type, "char"),
-      fmt = if (is.null(inp$st$formats[[v]])) {
-        NULL
-      } else {
-        inp$st$formats[[v]][c("name", "w", "d", "char", "text")]
-      }
-    )
-  }
-  info <- lapply(by, function(v) {
-    list(disp = inp$st$info[[v]]$disp %||% v, fmt = inp$st$formats[[v]])
-  })
-  names(info) <- by
-  spec <- list(
-    line = step$line,
-    data = inp$ds$name,
-    cols = lapply(pvars, col_spec),
-    id = if (length(ids)) col_spec(ids) else NULL,
-    id_n = length(ids),
-    noobs = isTRUE(o[["noobs"]]),
-    obs_label = o[["obs"]] %||% "Obs",
-    n = isTRUE(o[["n"]]),
-    split = o[["split"]],
-    by = by,
-    by_info = info,
-    sums = sums
-  )
-  # a data set without variables: "No variables in data set" (log_emit_reads()), no listing
-  code <- c(
-    header,
-    paste0(".df <- ", proc_source_code(inp, obs_col = TRUE)),
-    if (length(vars) > 0) {
-      c(
-        paste0(".r <- sas_rt_proc(\"print\", .df, ", r_lit(spec), ", .settings)"),
-        ".lst <- sas_rt_lst_c(.lst, sas_rt_titles_once(.titles, .r$listing))",
-        ".ods <- c(.ods, .r$tables)"
-      )
-    }
-  )
-  list(
-    code = paste(code, collapse = "\n"),
-    level = "PROC",
-    reasons = "PROC PRINT",
-    line = step$line,
-    outputs = character(),
-    meta = list()
-  )
+  abort_unsupported(paste0("PROC ", toupper(step$name)), step$line)
 }
 
 # Runtime -------------------------------------------------------------------------

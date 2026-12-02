@@ -54,11 +54,29 @@ html_cell <- function(values, tag = "td", cls = character(), attrs = "") {
   )
 }
 
+# The classes of a cell: its style element (`role`: "header", "rowheader",
+# "data", "linecontent", "footer") and its justification, written as the HTML destination
+# writes them in the class attribute: "l", "c" or "r" (left, centre, right)
+# and optionally "t", "m" or "b" (top, middle, bottom; cells without one are
+# top-aligned).  html_align("header", "r b") is c("sas-header", "sas-r",
+# "sas-b").
+html_align <- function(role, align = character()) {
+  tokens <- strsplit(paste(align, collapse = " "), " ", fixed = TRUE)[[1]]
+  tokens <- tokens[nzchar(tokens)]
+  if (!all(tokens %in% c("l", "c", "r", "t", "m", "b"))) {
+    rlang::abort(
+      paste0("Unknown cell alignment: ", paste(align, collapse = " ")),
+      class = "sasonr_internal_error"
+    )
+  }
+  c(paste0("sas-", role), if (length(tokens)) paste0("sas-", tokens))
+}
+
 # HTML templates of the tables that are not drawn from their columns (the
 # MEANS layout below): the template name of a table picks its renderer.
 html_templates <- list(
   base.tabulate = function(tb) html_base_tabulate(tb),
-  base.print = function(tb) abort_unsupported("the HTML output of PROC PRINT"),
+  base.print = function(tb) html_base_print(tb),
   base.freq.oneway = function(tb) html_freq_oneway(tb),
   base.freq.crosstab = function(tb) html_freq_crosstab(tb),
   base.freq.list = function(tb) html_freq_list(tb),
@@ -77,33 +95,38 @@ html_templates <- list(
 )
 # the templates without an HTML view (sas_html() fails loud on them)
 html_undrawn <- c(
-  "base.print",
   "base.freq.lines",
   "base.univariate.lines",
   "compare.datasets",
   "compare.empty"
 )
 
-# PROC FREQ tables (one-way, crosstabulation, chi-square).  The other FREQ
-# tables have no HTML view yet.
-html_freq_table <- function(tb, head, body) {
+# PROC FREQ tables (one-way, LIST, chi-square): the first `nkey` columns are
+# row headings, their headers on the left; the other headers and the values
+# on the right; the headers at the bottom of their cells.
+html_freq_table <- function(tb, head, body, nkey = 1L) {
   cells <- list()
-  add <- function(r, c, text, kind, cs = 1L) {
+  add <- function(r, c, text, kind, align) {
     cells[[length(cells) + 1L]] <<- list(
       r0 = r,
       r1 = r,
       c0 = c,
-      c1 = c + cs - 1L,
+      c1 = c,
       text = text,
-      kind = kind
+      kind = kind,
+      align = align
     )
   }
   for (j in seq_along(head)) {
-    add(1L, j, head[[j]], "header")
+    add(1L, j, head[[j]], "header", if (j <= nkey) "l b" else "r b")
   }
   for (i in seq_along(body)) {
     for (j in seq_along(body[[i]])) {
-      add(i + 1L, j, body[[i]][[j]], if (j == 1L) "rowheader" else "data")
+      if (j <= nkey) {
+        add(i + 1L, j, body[[i]][[j]], "rowheader", "l")
+      } else {
+        add(i + 1L, j, body[[i]][[j]], "data", "r")
+      }
     }
   }
   render_html_grid(
@@ -180,7 +203,8 @@ html_freq_crosstab <- function(tb) {
       c0 = 1L,
       c1 = 1L,
       text = unname(all_labels_freq[shown]),
-      kind = "data"
+      kind = "header",
+      align = "l t"
     )),
     1L,
     0L,
@@ -199,49 +223,98 @@ html_freq_crosstab <- function(tb) {
       c0 = 1L,
       c1 = nc + 2L,
       text = nbsp(a$title %||% paste("Table of", a$ri$disp, "by", a$ci$disp)),
-      kind = "header"
+      kind = "header",
+      align = "c"
     )),
     if (sr) {
-      list(list(r0 = 2L, r1 = 2L, c0 = 1L, c1 = nc + 2L, text = nbsp(a$stratum), kind = "header"))
+      list(list(
+        r0 = 2L,
+        r1 = 2L,
+        c0 = 1L,
+        c1 = nc + 2L,
+        text = nbsp(a$stratum),
+        kind = "header",
+        align = "c"
+      ))
     },
     list(
-      list(r0 = 2L + sr, r1 = 3L + sr, c0 = 1L, c1 = 1L, text = rh, kind = "header"),
-      list(r0 = 2L + sr, r1 = 2L + sr, c0 = 2L, c1 = nc + 2L, text = ch, kind = "header")
+      list(r0 = 2L + sr, r1 = 3L + sr, c0 = 1L, c1 = 1L, text = rh, kind = "header", align = "c b"),
+      list(
+        r0 = 2L + sr,
+        r1 = 2L + sr,
+        c0 = 2L,
+        c1 = nc + 2L,
+        text = ch,
+        kind = "header",
+        align = "c b"
+      )
     )
   )
-  add <- function(r, c, text, kind) {
-    cells[[length(cells) + 1L]] <<- list(r0 = r, r1 = r, c0 = c, c1 = c, text = text, kind = kind)
+  add <- function(r, c, text, kind, align) {
+    cells[[length(cells) + 1L]] <<- list(
+      r0 = r,
+      r1 = r,
+      c0 = c,
+      c1 = c,
+      text = text,
+      kind = kind,
+      align = align
+    )
   }
+  # the column levels on the right, the row levels and the cells at the top
   for (cc in seq_len(nc)) {
-    add(3L + sr, cc + 1L, a$ctext[cc], "header")
+    add(3L + sr, cc + 1L, a$ctext[cc], "header", "r")
   }
-  add(3L + sr, nc + 2L, "Total", "header")
+  add(3L + sr, nc + 2L, "Total", "header", "r")
   tot_stats <- intersect(shown, c("freq", "pct"))
   for (r in seq_len(nr)) {
-    add(3L + sr + r, 1L, a$rtext[r], "rowheader")
+    add(3L + sr + r, 1L, a$rtext[r], "rowheader", "l t")
     for (cc in seq_len(nc)) {
-      add(3L + sr + r, cc + 1L, vapply(shown, function(s) txt(s, at(r, cc, s)), ""), "data")
+      add(
+        3L + sr + r,
+        cc + 1L,
+        vapply(shown, function(s) txt(s, at(r, cc, s)), ""),
+        "data",
+        "r t"
+      )
     }
     add(
       3L + sr + r,
       nc + 2L,
       vapply(shown, function(s) if (s %in% tot_stats) txt(s, at(r, NA, s)) else "", ""),
-      "data"
+      "data",
+      "r t"
     )
   }
-  add(4L + sr + nr, 1L, "Total", "rowheader")
+  add(4L + sr + nr, 1L, "Total", "rowheader", "l t")
   for (cc in seq_len(nc)) {
-    add(4L + sr + nr, cc + 1L, vapply(tot_stats, function(s) txt(s, at(NA, cc, s)), ""), "data")
+    add(
+      4L + sr + nr,
+      cc + 1L,
+      vapply(tot_stats, function(s) txt(s, at(NA, cc, s)), ""),
+      "data",
+      "r t"
+    )
   }
-  add(4L + sr + nr, nc + 2L, vapply(tot_stats, function(s) txt(s, at(NA, NA, s)), ""), "data")
+  add(
+    4L + sr + nr,
+    nc + 2L,
+    vapply(tot_stats, function(s) txt(s, at(NA, NA, s)), ""),
+    "data",
+    "r t"
+  )
+  # the legend stands to the left of the table (a layout table of two cells)
   c(
+    '<table class="sas-layout"><tr><td>',
     legend,
+    "</td><td>",
     render_html_grid(
       cells,
       4L + sr + nr,
       3L + sr,
       paste0("Procedure Freq: ", attr(tb, "label", exact = TRUE))
-    )
+    ),
+    "</td></tr></table>"
   )
 }
 
@@ -262,7 +335,7 @@ html_freq_list <- function(tb) {
       vapply(shown, function(nm) fmt(nm, tb[[nm]][i]), "")
     )
   })
-  html_freq_table(tb, c(a$disp, unname(stats[shown])), body)
+  html_freq_table(tb, c(a$disp, unname(stats[shown])), body, nkey = a$k)
 }
 
 # The title block before the statistics of a stratum of a multiway request.
@@ -291,19 +364,31 @@ html_freq_chisq_table <- function(tb) {
   out <- html_freq_table(tb, c("Statistic", "DF", "Value", "Prob"), body)
   warn <- attr(tb, "freq", exact = TRUE)$warning
   if (length(warn)) {
+    # the warning is the table's footer
     n <- length(out)
     out <- c(
-      out[seq_len(n - 2L)],
-      paste0('<tr><td class="sas-data" colspan="4">', html_escape(warn), "</td></tr>"),
-      out[(n - 1L):n]
+      out[seq_len(n - 1L)],
+      "<tfoot>",
+      paste0(
+        "<tr>",
+        html_cell(warn, "th", html_align("footer", "c b"), ' colspan="4"'),
+        "</tr>"
+      ),
+      "</tfoot>",
+      out[n]
     )
   }
   out
 }
 
 # A FREQ statistics table as rows of cells: `head` and `body` are lists of
-# rows, each a list of cells list(text, cs = column span); the first cell of
-# a body row is a row header unless the row is one cell over all columns.
+# rows, each a list of cells hc(text, cs = column span).  As the HTML
+# destination writes these tables: a spanning header is centred, the header
+# of the first column is on the left and the other headers on the right, all
+# at the bottom of their cells (an empty header at the top); the first cell
+# of a body row is a row header on the left, the values are on the right; a
+# body row of one cell is the table's footer.  hc(align =, kind =) overrides
+# a cell's justification and kind.
 html_freq_rows <- function(summary, head, body) {
   cells <- list()
   put <- function(rows, r0, kind) {
@@ -311,12 +396,24 @@ html_freq_rows <- function(summary, head, body) {
       c0 <- 1L
       for (cl in rows[[i]]) {
         cs <- cl$cs %||% 1L
-        k <- if (kind == "header") {
-          "header"
-        } else if (c0 == 1L && length(rows[[i]]) > 1L) {
-          "rowheader"
+        if (kind == "header") {
+          k <- "header"
+          al <- if (cs > 1L) {
+            "c b"
+          } else if (c0 == 1L) {
+            (if (nzchar(cl$text)) "l b" else "l")
+          } else {
+            "r b"
+          }
+        } else if (length(rows[[i]]) == 1L) {
+          k <- "footer"
+          al <- "c b"
+        } else if (c0 == 1L) {
+          k <- "rowheader"
+          al <- "l"
         } else {
-          "data"
+          k <- "data"
+          al <- "r"
         }
         cells[[length(cells) + 1L]] <<- list(
           r0 = r0 + i - 1L,
@@ -324,7 +421,8 @@ html_freq_rows <- function(summary, head, body) {
           c0 = c0,
           c1 = c0 + cs - 1L,
           text = cl$text,
-          kind = k
+          kind = cl$kind %||% k,
+          align = cl$align %||% al
         )
         c0 <- c0 + cs
       }
@@ -339,7 +437,9 @@ html_freq_rows <- function(summary, head, body) {
     paste0("Procedure Freq: ", summary)
   )
 }
-hc <- function(text, cs = 1L) list(text = text, cs = cs)
+hc <- function(text, cs = 1L, align = NULL, kind = NULL) {
+  list(text = text, cs = cs, align = align, kind = kind)
+}
 html_f4 <- function(v) if (is.na(v)) "" else display_fixed(v, 4L)
 html_pv <- function(v) if (is.na(v)) "" else trimws(fmt_pvalue(v, 6L, 4L))
 
@@ -402,12 +502,16 @@ html_freq_relrisk <- function(tb) {
   # (no-break spaces in this heading, as in the HTML destination)
   head <- list(
     list(hc("Odds Ratio and Relative Risks", 4L)),
-    list(hc("Statistic"), hc("Value"), hc(paste0(a$level, "\u00a0Confidence\u00a0Limits"), 2L))
+    list(
+      hc("Statistic"),
+      hc("Value"),
+      hc(paste0(a$level, "\u00a0Confidence\u00a0Limits"), 2L, "r b")
+    )
   )
   body <- lapply(seq_len(nrow(tb)), function(i) {
     list(
       hc(tb$Statistic[i]),
-      hc(html_f4(tb$Value[i])),
+      hc(html_f4(tb$Value[i]), kind = "rowdata"),
       hc(html_f4(tb$LowerCL[i])),
       hc(html_f4(tb$UpperCL[i]))
     )
@@ -567,12 +671,18 @@ html_freq_cmh <- function(tb) {
       ),
       5L
     )),
-    list(hc("Statistic"), hc("Alternative Hypothesis"), hc("DF"), hc("Value"), hc("Prob"))
+    list(
+      hc("Statistic", align = "r b"),
+      hc("Alternative Hypothesis", align = "l b"),
+      hc("DF"),
+      hc("Value"),
+      hc("Prob")
+    )
   )
   body <- lapply(seq_len(nrow(tb)), function(i) {
     list(
-      hc(as.character(tb$Statistic[i])),
-      hc(tb$AltHyp[i]),
+      hc(as.character(tb$Statistic[i]), align = "r"),
+      hc(tb$AltHyp[i], align = "l", kind = "rowheader"),
       hc(sprintf("%.0f", tb$DF[i])),
       hc(html_f4(tb$Value[i])),
       hc(html_pv(tb$Prob[i]))
@@ -587,15 +697,15 @@ html_freq_commonrr <- function(tb) {
     list(hc("Common Odds Ratio and Relative Risks", 5L)),
     list(
       hc("Statistic"),
-      hc("Method"),
+      hc("Method", align = "l b"),
       hc("Value"),
-      hc(paste0(a$level, "\u00a0Confidence\u00a0Limits"), 2L)
+      hc(paste0(a$level, "\u00a0Confidence\u00a0Limits"), 2L, "r b")
     )
   )
   body <- lapply(seq_len(nrow(tb)), function(i) {
     list(
       hc(if (identical(tb$Method[i], "Logit")) "" else tb$Statistic[i]),
-      hc(tb$Method[i]),
+      hc(tb$Method[i], align = "l", kind = "rowdata"),
       hc(html_f4(tb$Value[i])),
       hc(html_f4(tb$LowerCL[i])),
       hc(html_f4(tb$UpperCL[i]))
@@ -646,12 +756,20 @@ html_freq_nlevels <- function(tb) {
 }
 
 # A table laid out on a grid: `cells` is a list of rectangles list(r0, r1,
-# c0, c1, text, kind) over logical rows 1..nrow, `kind` "header" (in
-# <thead>, rows 1..nhead), "rowheader" or "data".  Each cell is written in
-# the row where it starts, in column order, with rowspan/colspan.
+# c0, c1, text, kind, align) over logical rows 1..nrow.  `kind` is "header"
+# (in <thead>, rows 1..nhead; in the body a row of totals, PROC PRINT SUM),
+# "rowheader", "rowdata" (a row heading in the data style, as the class
+# columns of PROC MEANS), "data", "linecontent" (a line of text across the
+# table, the N line of PROC PRINT) or "footer" (a row of footers goes to
+# <tfoot>); optional `attrs`: more attributes of the cell (" nowrap");
+# `align` is the justification (html_align();
+# defaults: headers on the left, a spanning header centred, data on the
+# right, footers centred at the bottom).  Each cell is written in the row
+# where it starts, in column order, with rowspan/colspan.
 render_html_grid <- function(cells, nrow, nhead, summary) {
   r0 <- vapply(cells, `[[`, 1L, "r0")
   c0 <- vapply(cells, `[[`, 1L, "c0")
+  kinds <- vapply(cells, `[[`, "", "kind")
   rows <- vapply(
     seq_len(nrow),
     function(r) {
@@ -670,15 +788,27 @@ render_html_grid <- function(cells, nrow, nhead, summary) {
             "row"
           }
           attrs <- paste0(
-            if (!identical(cl$kind, "data")) paste0(' scope="', scope, '"'),
+            if (cl$kind %in% c("header", "rowheader")) paste0(' scope="', scope, '"'),
             if (rs > 1L) paste0(' rowspan="', rs, '"'),
-            if (cs > 1L) paste0(' colspan="', cs, '"')
+            if (cs > 1L) paste0(' colspan="', cs, '"'),
+            cl$attrs
           )
+          align <- cl$align %||%
+            switch(
+              cl$kind,
+              header = if (cs > 1L) "c" else "l",
+              footer = "c b",
+              data = "r",
+              "l"
+            )
           switch(
             cl$kind,
-            header = html_cell(cl$text, "th", "sas-header", attrs),
-            rowheader = html_cell(cl$text, "th", "sas-rowheader", attrs),
-            data = html_cell(cl$text, "td", c("sas-data", "sas-num"), attrs)
+            header = html_cell(cl$text, "th", html_align("header", align), attrs),
+            rowheader = html_cell(cl$text, "th", html_align("rowheader", align), attrs),
+            rowdata = html_cell(cl$text, "th", html_align("data", align), attrs),
+            data = html_cell(cl$text, "td", html_align("data", align), attrs),
+            linecontent = html_cell(cl$text, "td", html_align("linecontent", align), attrs),
+            footer = html_cell(cl$text, "th", html_align("footer", align), attrs)
           )
         },
         ""
@@ -687,14 +817,18 @@ render_html_grid <- function(cells, nrow, nhead, summary) {
     },
     ""
   )
+  # rows of footers only go to <tfoot>, after the body
+  foot <- vapply(seq_len(nrow), function(r) any(r0 == r) && all(kinds[r0 == r] == "footer"), TRUE)
+  body <- setdiff(seq_len(nrow), c(seq_len(nhead), which(foot)))
   c(
     paste0('<table class="sas-table" summary="', html_escape(summary), '">'),
     "<thead>",
     rows[seq_len(nhead)],
     "</thead>",
     "<tbody>",
-    rows[setdiff(seq_len(nrow), seq_len(nhead))],
+    rows[body],
     "</tbody>",
+    if (any(foot)) c("<tfoot>", rows[foot], "</tfoot>"),
     "</table>"
   )
 }
@@ -732,10 +866,19 @@ render_html <- function(table) {
         function(i) {
           hi <- h[i, ]
           sp <- hi$span
+          # a spanning header centred, the leaf headers of numbers on the
+          # right, all at the bottom of their cells
+          align <- if (sp > 1L || lv != leaf_level) {
+            "c b"
+          } else if (is_num(hi)) {
+            "r b"
+          } else {
+            "l b"
+          }
           html_cell(
             paste(hi$text[[1]], collapse = " "),
             "th",
-            c("sas-header", if (lv == leaf_level && is_num(hi)) "sas-num"),
+            html_align("header", align),
             paste0(
               ' scope="',
               if (sp > 1L) "colgroup" else "col",
@@ -768,27 +911,34 @@ render_html <- function(table) {
           h <- leaves[i, ]
           switch(
             h$role,
+            # the row headings (class levels, N Obs, the variables and their
+            # labels) are written in the data style
             class = {
               k <<- k + 1L
               html_cell(
                 if (same[k]) "" else ctext[k],
                 "th",
-                c("sas-rowheader", if (is_num(h)) "sas-num"),
-                ' scope="row"'
+                html_align("data", if (is_num(h)) "r t" else "l t")
               )
             },
-            var = html_cell(vapply(vinfo, `[[`, "", "disp"), "th", "sas-rowheader", ' scope="row"'),
+            var = html_cell(vapply(vinfo, `[[`, "", "disp"), "th", html_align("data", "l")),
             label = html_cell(
               vapply(vinfo, function(i) i$label %||% "", ""),
               "th",
-              "sas-rowheader",
-              ' scope="row"'
+              html_align("data", "l")
             ),
-            html_cell(
-              vapply(h$columns[[1]], function(nm) ods_cell_text(table[[nm]][r], col_of(nm)), ""),
-              "td",
-              c("sas-data", if (is_num(h)) "sas-num")
-            )
+            {
+              text <- vapply(
+                h$columns[[1]],
+                function(nm) ods_cell_text(table[[nm]][r], col_of(nm)),
+                ""
+              )
+              if (identical(h$columns[[1]], "NObs")) {
+                html_cell(text, "th", html_align("data", "r t"))
+              } else {
+                html_cell(text, "td", html_align("data", if (is_num(h)) "r" else "l"))
+              }
+            }
           )
         },
         ""
@@ -898,7 +1048,7 @@ sas_html <- function(x, file = NULL, log = FALSE) UseMethod("sas_html")
 #' @export
 sas_html.default <- function(x, file = NULL, log = FALSE) {
   rlang::abort(
-    "`x` must be a result of sas_run() or an ODS table of a data-level PROC function.",
+    "`x` must be a result of sas_run() or of a procedure (sas_proc_means()), or its ODS tables (sas_tables()).",
     class = "sasonr_error"
   )
 }
@@ -961,7 +1111,7 @@ html_document <- function(body, log_html, file) {
       css,
       "</style>",
       "</head>",
-      "<body>",
+      '<body class="sasonr-page">',
       '<div class="sasonr-output">',
       body,
       "</div>",

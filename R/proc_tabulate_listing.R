@@ -575,6 +575,9 @@ html_base_tabulate <- function(tb) {
   }
   cells <- tab_grid(g, seq_along(g$scols), data_text, "")
   kinds <- c(center = "header", box = "header", left = "rowheader", raw = "data")
+  # column headings centred, the box centred in the middle, row headings on
+  # the left at the top, values on the right at the bottom
+  aligns <- c(center = "c", box = "c m", left = "l t", raw = "r b")
   html_cells <- lapply(cells, function(cl) {
     text <- paste(cl$text, collapse = " ")
     if (identical(cl$align, "center")) {
@@ -583,7 +586,10 @@ html_base_tabulate <- function(tb) {
         fail("a heading longer than its column")
       }
     }
-    c(cl[c("r0", "r1", "c0", "c1")], list(text = text, kind = kinds[[cl$align]]))
+    c(
+      cl[c("r0", "r1", "c0", "c1")],
+      list(text = text, kind = kinds[[cl$align]], align = aligns[[cl$align]])
+    )
   })
   c(
     if (!is.null(page)) {
