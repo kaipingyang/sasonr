@@ -1,6 +1,6 @@
 # The table viewer (spec 13, step 5): the display copy of sas_view() (values
 # written with their formats, labels as column labels) and its adapter on
-# utils::View(), which is mocked (helper-ide.R for the capabilities).
+# View(), which is mocked (helper-ide.R for the capabilities).
 
 vw_prog <- "
 proc format;
@@ -180,4 +180,16 @@ test_that("bad arguments stop", {
   expect_error(sas_view(s, "nope"))
   expect_error(sas_view(1), class = "sasonr_error")
   expect_error(sas_view(s, "trial", .settings = list()), class = "sasonr_error")
+})
+
+test_that("the adapter calls the View() of the search path, where an IDE puts its viewer", {
+  got <- NULL
+  ide <- new.env()
+  ide$View <- function(x, title) got <<- list(x = x, title = title)
+  attach_fun <- get("attach", envir = baseenv())
+  attach_fun(ide, name = "tools:sasonr_test_ide", warn.conflicts = FALSE)
+  withr::defer(detach("tools:sasonr_test_ide", character.only = TRUE))
+  ide_view_call(data.frame(a = "1"), "WORK.A")
+  expect_identical(got$title, "WORK.A")
+  expect_identical(got$x, data.frame(a = "1"))
 })

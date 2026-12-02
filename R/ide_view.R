@@ -103,7 +103,7 @@ sas_view <- function(x, member = NULL, .settings = NULL) {
 
 # Table viewer (spec 13 section 8): the model turns the columns of a member
 # and its variables into the display copy, with the format engine of PUT()
-# (sas_format()); the adapter hands the copy to utils::View().  The model
+# (sas_format()); the adapter hands the copy to View().  The model
 # only reads the member: its values and metadata are not changed.
 
 # The display copy.  `cols`: the columns of the member in variable order;
@@ -247,7 +247,7 @@ ide_view_df_source <- function(df, title) {
   list(cols = unname(as.list(d)), vars = ide_view_meta_vars(m), title = title)
 }
 
-# The adapter: utils::View() in an interactive session that is not
+# The adapter: View() (ide_view_call()) in an interactive session that is not
 # rendering with knitr, the IDE features not turned off.  A failing call
 # gives a warning; the display copy is returned all the same.
 ide_view_open <- function(df, title) {
@@ -278,4 +278,10 @@ ide_view_open <- function(df, title) {
   )
 }
 
-ide_view_call <- function(df, title) utils::View(df, title)
+# View() as the console finds it: RStudio and Positron put their data
+# viewer on the search path ("tools:rstudio", "tools:positron") in front of
+# utils::View(), which alone would open R's own data editor.
+ide_view_call <- function(df, title) {
+  view <- get("View", envir = globalenv(), mode = "function")
+  view(df, title)
+}
