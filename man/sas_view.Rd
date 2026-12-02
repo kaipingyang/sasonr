@@ -4,7 +4,12 @@
 \alias{sas_view}
 \title{View a data set with its formats and labels}
 \usage{
-sas_view(x, member = NULL, .settings = NULL)
+sas_view(
+  x,
+  member = NULL,
+  n = getOption("sasonr.view_rows", 1000),
+  .settings = NULL
+)
 }
 \arguments{
 \item{x}{A session from \code{\link[=sas_session]{sas_session()}}, the result of \code{\link[=sas_run]{sas_run()}}, the
@@ -17,9 +22,12 @@ frame whose columns carry the attributes that \code{\link[=sas_session_add]{sas_
 statement). For a program or procedure result, the name of one of its
 data sets; \code{NULL} for the only one. Not used for a data frame.}
 
+\item{n}{The number of observations to write: a whole number or \code{Inf}.}
+
 \item{.settings}{The user formats: \code{sas_settings(formats = )}. \code{NULL}
-(the default) uses the format catalog of the session for a session and
-no user formats otherwise.}
+(the default) uses the format catalog of the session for a session, the
+formats of the program for a \code{\link[=sas_run]{sas_run()}} result, and no user formats
+otherwise.}
 }
 \value{
 The display copy (a data frame), invisibly.
@@ -35,18 +43,31 @@ The display copy is a data frame of character columns, one per variable,
 named by the variable names:
 \itemize{
 \item A value of a variable with a format is the text that \code{PUT()} with that
-format writes, without its leading and trailing blanks. User formats
-come from the format catalog of the session (PROC FORMAT steps) or from
+format writes. User formats come from the format catalog of the session
+(PROC FORMAT steps), of the program for a \code{\link[=sas_run]{sas_run()}} result, or from
 \code{.settings}.
 \item A number without a format is written with the BEST12. format.
+\item The text of a number has no leading or trailing blanks (numeric formats
+right-justify their text in the format width; the padding is removed).
+The text of a character value keeps its leading blanks, as \code{PUT()}
+writes them; its trailing blanks are removed.
 \item A missing number is \code{.}; a special missing value is its letter (\code{A},
 \verb{_}), as \code{PUT()} writes it; a missing character value is blank.
-\item Character values keep their leading blanks; trailing blanks are
-removed.
 \item A variable label is the \code{label} attribute of its column. RStudio shows
 it under the column name, Positron when the pointer is on the column
 name; VS Code does not show it.
 }
+
+Because every column is text, the viewer sorts and filters by the text
+shown: \code{10} sorts before \code{9}, and \verb{01FEB2020} before \verb{01JAN2020}. Use
+\code{\link[=sas_work]{sas_work()}} (or \code{View()} of it) to sort by the values themselves.
+
+Only the first \code{n} observations are written, 1000 unless
+\code{options(sasonr.view_rows = )} says otherwise. When the data set has
+more, \code{sas_view()} says so in a message, the title of the viewer reads
+\verb{WORK.TRIAL (first 1000 of 52000)}, and the returned copy holds those
+rows only. \code{n = Inf} writes all of them, which takes time for large data
+sets.
 
 A format that sasonr does not support, or that strict mode does not
 accept (see \link{sasonr_strict}), stops with an error, as in a program.
@@ -56,6 +77,11 @@ renders a document and with \code{options(sasonr.ide = FALSE)}, \code{sas_view()
 does not open the viewer and only returns the display copy. When the IDE
 call fails, \code{sas_view()} gives a warning of class \code{sasonr_ide_warning} and
 returns the display copy.
+
+The viewer is the \code{View()} that R finds on the search path outside the
+global environment (the one of RStudio or Positron, else
+\code{utils::View()}). A \code{View()} that calls \code{sas_view()} again is not
+followed: the viewer stays closed, with the same warning.
 }
 \examples{
 s <- sas_session()

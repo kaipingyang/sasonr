@@ -31,6 +31,23 @@ sas_missing <- function(code = ".") {
   readBin(bytes, "double", n = 1L)
 }
 
+# The special missing values (.A-.Z, ._) that haven gives as tagged NA,
+# as sasonr's special missing values (sas_missing()); every other value and
+# the attributes of `x` unchanged.  Used wherever haven reads a member.
+haven_tagged_missing <- function(x) {
+  if (!is.double(x) || !rlang::is_installed("haven")) {
+    return(x)
+  }
+  tag <- haven::na_tag(x)
+  at <- which(!is.na(tag))
+  if (length(at)) {
+    u <- unique(tag[at])
+    vals <- vapply(u, function(t) sas_missing(paste0(".", t)), 1, USE.NAMES = FALSE)
+    x[at] <- vals[match(tag[at], u)]
+  }
+  x
+}
+
 #' Rank of SAS missing values
 #'
 #' @return Integer vector: `NA` for non-missing, 0 for `._`, 1 for `.`,

@@ -426,12 +426,28 @@ changed. In the copy:
 * a value of a variable with a format is the text that `PUT()` writes with
   that format;
 * a number without a format is written with the BEST12. format;
+* a number has no blanks around its text; a character value keeps its
+  leading blanks and loses its trailing ones;
 * a missing number is `.`, a special missing value its letter, and a
   missing character value is blank;
 * each variable label is the `label` attribute of its column.
 
-User formats come from the PROC FORMAT steps of the session. For a result
-or a data frame, give them with `.settings = sas_settings(formats = )`.
+User formats come from the PROC FORMAT steps of the session, or of the
+program for a `sas_run()` result. For a data frame, give them with
+`.settings = sas_settings(formats = )`.
+
+Because each column is text, the viewer sorts and filters by the text you
+see: `10` comes before `9`. To sort by the values, view `sas_work(s)$trial`
+instead.
+
+Only the first 1000 observations are written. A larger data set gets a
+message, and the viewer tab reads `WORK.TRIAL (first 1000 of 52000)`. Set
+another number, or `Inf` for all of them:
+
+```{r, eval = FALSE}
+options(sasonr.view_rows = 5000)
+sas_view(s, "trial", n = Inf)
+```
 
 For the data set of the earlier example, with labels on two variables:
 

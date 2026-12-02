@@ -87,18 +87,7 @@ lib_read_xpt <- function(path, ref, mem, line) {
   v <- m$members[[k]]$vars
   d <- as.data.frame(haven::read_xpt(path))
   # special missing values (.A-.Z, ._) arrive as tagged NA
-  for (j in seq_along(d)) {
-    x <- d[[j]]
-    if (!is.double(x)) {
-      next
-    }
-    tag <- haven::na_tag(x)
-    if (any(!is.na(tag))) {
-      at <- which(!is.na(tag))
-      x[at] <- vapply(tag[at], function(t) sas_missing(paste0(".", t)), 1)
-      d[[j]] <- x
-    }
-  }
+  d[] <- lapply(d, haven_tagged_missing)
   lib_finish(
     d,
     v$name,

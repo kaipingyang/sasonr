@@ -100,7 +100,9 @@ sashelp_read_sas7bdat <- function(path, meta_path, name = basename(path), line =
   m <- utils::read.csv(meta_path, stringsAsFactors = FALSE, colClasses = "character")
   m$length <- as.integer(m$length)
   d <- as.data.frame(haven::read_sas(path))
+  # special missing values (.A-.Z, ._) arrive as tagged NA
   d[] <- lapply(d, function(x) {
+    x <- haven_tagged_missing(x)
     attributes(x) <- NULL
     x
   })

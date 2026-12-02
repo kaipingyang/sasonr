@@ -11,7 +11,12 @@ the development version provides.
   set is not changed. It takes a session and a member (`"trial"`,
   `"libref.member"`), a program or procedure result, or a data frame. Outside
   an interactive session it returns the copy without opening the viewer.
+  It writes the first 1000 observations (`n`, `options(sasonr.view_rows)`).
   The preview of the Connections pane shows the same formatted values.
+
+* Special missing values (`.A`-`.Z`, `._`) of `.sas7bdat` members of
+  SASHELP are now read as special missing values, as they already were
+  from transport files.
 
 * New `sas_connect(session)` and `sas_disconnect(session)`: the session in
   the RStudio Connections pane, with its libraries (WORK, SASHELP when a

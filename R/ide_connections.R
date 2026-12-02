@@ -179,7 +179,10 @@ ide_conn_sashelp_members <- function() {
 ide_conn_lib <- function(session, key) {
   lib <- session$libs[[key]]
   if (is.null(lib)) {
-    rlang::abort(paste0("The library ", toupper(key), " is not assigned in the session."))
+    rlang::abort(
+      paste0("The library ", toupper(key), " is not assigned in the session."),
+      class = "sasonr_error"
+    )
   }
   lib
 }
@@ -233,7 +236,7 @@ ide_conn_vars <- function(session, key, mem) {
   if (key == "work") {
     m <- session$meta[[mem]]
     if (!exists(mem, envir = session$work, inherits = FALSE) || is.null(m)) {
-      rlang::abort(paste0("WORK.", toupper(mem), " does not exist."))
+      rlang::abort(paste0("WORK.", toupper(mem), " does not exist."), class = "sasonr_error")
     }
     cv <- contents_vars(m)
     return(list(name = cv$disp, type = cv$type, len = cv$len, format = cv$fmt, label = cv$label))
@@ -253,7 +256,10 @@ ide_conn_xpt_member <- function(lib, mem) {
   members <- ide_conn_xpt_meta(lib$path)$members
   k <- match(mem, vapply(members, function(m) tolower(m$name), ""))
   if (is.na(k)) {
-    rlang::abort(paste0("The member ", toupper(mem), " is not in the library."))
+    rlang::abort(
+      paste0("The member ", toupper(mem), " is not in the library."),
+      class = "sasonr_error"
+    )
   }
   members[[k]]
 }
@@ -262,7 +268,10 @@ ide_conn_sas7bdat <- function(dir, mem) {
   files <- list.files(dir, pattern = "[.]sas7bdat$", ignore.case = TRUE)
   f <- files[tolower(sub("[.]sas7bdat$", "", files, ignore.case = TRUE)) == mem]
   if (!length(f)) {
-    rlang::abort(paste0("The member ", toupper(mem), " is not in the library."))
+    rlang::abort(
+      paste0("The member ", toupper(mem), " is not in the library."),
+      class = "sasonr_error"
+    )
   }
   file.path(dir, f[[1]])
 }
@@ -273,7 +282,10 @@ ide_conn_sas7bdat <- function(dir, mem) {
 ide_conn_sashelp_vars <- function(mem) {
   f <- sashelp_files(mem)
   if (is.null(f)) {
-    rlang::abort(paste0("SASHELP.", toupper(mem), " is not in the SASHELP directory."))
+    rlang::abort(
+      paste0("SASHELP.", toupper(mem), " is not in the SASHELP directory."),
+      class = "sasonr_error"
+    )
   }
   if (!is.null(f$rds)) {
     d <- readRDS(f$rds)
@@ -332,21 +344,21 @@ ide_conn_df_vars <- function(df) {
 ide_conn_preview <- function(session, lib, member, n) {
   n <- max(0L, as.integer(n))
   src <- ide_conn_member(session, tolower(lib), tolower(member), n)
-  ide_view_model(src$cols, src$vars, session$formats)
+  ide_view_model(src$cols, src$vars, session$formats, src$nobs)
 }
 
 # The first `n` rows of member `mem` of library `key` (lower case) and its
 # variables: list(cols (in variable order), vars (as ide_view_model() reads
-# them)).
+# them), nobs (the number of rows read)).
 ide_conn_member <- function(session, key, mem, n) {
   if (key == "work") {
     d <- get0(mem, envir = session$work, inherits = FALSE)
     m <- session$meta[[mem]]
     if (is.null(d) || is.null(m)) {
-      rlang::abort(paste0("WORK.", toupper(mem), " does not exist."))
+      rlang::abort(paste0("WORK.", toupper(mem), " does not exist."), class = "sasonr_error")
     }
     d <- utils::head(d, n)
-    return(list(cols = unname(as.list(d)[m$vars]), vars = ide_view_meta_vars(m)))
+    return(list(cols = unname(as.list(d)[m$vars]), vars = ide_view_meta_vars(m), nobs = nrow(d)))
   }
   df <- if (key == "sashelp") {
     ide_conn_sashelp_rows(mem, n)
@@ -370,8 +382,9 @@ ide_conn_member <- function(session, key, mem, n) {
     attr_fmt_spec(v$format[[j]], "format", v$name[[j]])
   })
   list(
-    cols = unname(as.list(df)[k]),
-    vars = list(name = v$name, type = v$type, fmt = fmt, label = v$label)
+    cols = lapply(unname(as.list(df)[k]), haven_tagged_missing),
+    vars = list(name = v$name, type = v$type, fmt = fmt, label = v$label),
+    nobs = nrow(df)
   )
 }
 
@@ -380,7 +393,7 @@ ide_conn_xpt_rows <- function(lib, mem, n) {
   v <- ide_conn_xpt_member(lib, mem)$vars
   if (length(meta$members) != 1L) {
     empty <- lapply(v$type, function(t) if (t == "char") character() else numeric())
-    return(stats::setNames(empty, v$name))
+    return(tibble::as_tibble(stats::setNames(empty, v$name)))
   }
   d <- haven::read_xpt(lib$path, n_max = n)
   names(d) <- v$name
@@ -392,7 +405,10 @@ ide_conn_xpt_rows <- function(lib, mem, n) {
 ide_conn_sashelp_rows <- function(mem, n) {
   f <- sashelp_files(mem)
   if (is.null(f)) {
-    rlang::abort(paste0("SASHELP.", toupper(mem), " is not in the SASHELP directory."))
+    rlang::abort(
+      paste0("SASHELP.", toupper(mem), " is not in the SASHELP directory."),
+      class = "sasonr_error"
+    )
   }
   if (!is.null(f$rds)) {
     return(utils::head(readRDS(f$rds), n))

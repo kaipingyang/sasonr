@@ -193,3 +193,159 @@ test_that("the adapter calls the View() of the search path, where an IDE puts it
   expect_identical(got$title, "WORK.A")
   expect_identical(got$x, data.frame(a = "1"))
 })
+
+test_that("a View() that calls sas_view() again is not followed", {
+  local_ide_clean()
+  local_mocked_bindings(
+    ide_interactive = function() TRUE,
+    ide_caps = function(refresh = FALSE) fake_caps()
+  )
+  withr::local_options(knitr.in.progress = NULL)
+  depth <- 0L
+  ide <- new.env()
+  ide$View <- function(x, title) {
+    depth <<- depth + 1L
+    sas_view(x)
+  }
+  attach_fun <- get("attach", envir = baseenv())
+  attach_fun(ide, name = "tools:sasonr_test_ide", warn.conflicts = FALSE)
+  withr::defer(detach("tools:sasonr_test_ide", character.only = TRUE))
+  expect_warning(v <- sas_view(data.frame(a = "1")), class = "sasonr_ide_warning")
+  expect_identical(depth, 1L)
+  expect_identical(v$a, "1")
+  expect_false(isTRUE(ide_env$viewing))
+})
+
+test_that("a View() of the workspace is passed over", {
+  got <- NULL
+  ide <- new.env()
+  ide$View <- function(x, title) got <<- title
+  attach_fun <- get("attach", envir = baseenv())
+  attach_fun(ide, name = "tools:sasonr_test_ide", warn.conflicts = FALSE)
+  withr::defer(detach("tools:sasonr_test_ide", character.only = TRUE))
+  assign("View", function(x, title) stop("the workspace View"), envir = globalenv())
+  withr::defer(rm("View", envir = globalenv()))
+  ide_view_call(data.frame(a = "1"), "WORK.A")
+  expect_identical(got, "WORK.A")
+})
+
+test_that("only the first n observations are written, with a message and the title", {
+  calls <- vw_local_ide()
+  s <- vw_session()
+  withr::local_options(sasonr.view_rows = 2)
+  expect_message(v <- sas_view(s, "trial"), class = "sasonr_view_rows")
+  expect_identical(nrow(v), 2L)
+  expect_identical(as.vector(v$visit), c("26MAR2020", "27MAR2020"))
+  expect_identical(calls$args[[1]]$title, "WORK.TRIAL (first 2 of 3)")
+  expect_no_message(v <- sas_view(s, "trial", n = Inf))
+  expect_identical(nrow(v), 3L)
+  expect_identical(calls$args[[2]]$title, "WORK.TRIAL")
+  expect_no_message(sas_view(s, "trial", n = 3))
+  expect_identical(nrow(suppressMessages(sas_view(s, "trial", n = 0))), 0L)
+  expect_error(sas_view(s, "trial", n = 1.5), class = "sasonr_error")
+  expect_error(sas_view(s, "trial", n = -1), class = "sasonr_error")
+})
+
+test_that("each distinct value is written once, with the values PUT() writes one by one", {
+  x <- c(0, -0, 1.5, 1.5, NA, sas_missing(".A"), sas_missing(".B"), sas_missing("._"), 1e15, -2.25)
+  for (f in list(NULL, sas_fmt_text("8.2"), sas_fmt_text("BEST12."), sas_fmt_text("DATE9."))) {
+    one <- vapply(x, function(v) sas_format(v, f), "")
+    expect_identical(ide_view_text(x, "num", f), sub("^ +", "", sas_rt_rtrim(one)))
+  }
+  expect_identical(ide_view_text(x, "num", NULL)[5:8], c(".", "A", "B", "_"))
+})
+
+test_that("a user VALUE format with OTHER and $CHAR. with leading blanks", {
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run(
+    "
+proc format;
+  value grp 1 = 'One' other = 'Many';
+run;
+data b;
+  length c $ 6;
+  g = 1; c = '  ab'; output;
+  g = 7; c = ' x'; output;
+  g = .; c = ''; output;
+  format g grp. c $char6.;
+run;
+",
+    session = s
+  )
+  v <- sas_view(s, "b")
+  expect_identical(v$g, c("One", "Many", "Many"))
+  expect_identical(v$c, c("  ab", " x", ""))
+})
+
+test_that("a member without variables gives a data frame without columns", {
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run("data z; run;", session = s)
+  v <- sas_view(s, "z")
+  expect_identical(ncol(v), 0L)
+  expect_identical(nrow(v), nrow(sas_work(s)$z))
+})
+
+test_that("the user formats of a program without a session come with its result", {
+  res <- sas_run(
+    "proc format; value $f 'a' = 'Alpha'; run; data a; y = 'a'; format y $f.; run;"
+  )
+  expect_identical(sas_view(res)$y, "Alpha")
+  # a data frame without the catalog: the error says where formats come from
+  df <- data.frame(y = "a")
+  attr(df$y, "format.sas") <- "$F."
+  expect_error(sas_view(df), "sas_settings\\(formats = \\)", class = "sasonr_unsupported")
+})
+
+test_that("an unknown member or library is a sasonr_error", {
+  s <- vw_session()
+  expect_error(sas_view(s, "nope"), class = "sasonr_error")
+  expect_error(sas_view(s, "nolib.nope"), class = "sasonr_error")
+})
+
+test_that("special missing values of a transport file show as PUT() writes them", {
+  skip_if_not_installed("haven")
+  dir <- withr::local_tempdir()
+  df <- data.frame(ID = c("01", "02", "03"), AVAL = c(1, haven::tagged_na("a"), NA))
+  haven::write_xpt(df, file.path(dir, "adx.xpt"), version = 5, name = "ADX")
+  back <- haven::read_xpt(file.path(dir, "adx.xpt"))
+  skip_if(is.na(haven::na_tag(back$AVAL[2])), "haven does not keep the tag in this file")
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run(paste0("libname tr xport '", file.path(dir, "adx.xpt"), "';"), session = s)
+  expect_identical(sas_view(s, "tr.adx")$AVAL, c("1", "A", "."))
+  # the DATA step reads it the same way
+  sas_run("data w; set tr.adx; run;", session = s)
+  expect_identical(sas_view(s, "w")$AVAL, c("1", "A", "."))
+})
+
+test_that("special missing values of .sas7bdat members show as PUT() writes them", {
+  skip_if_not_installed("haven")
+  dir <- withr::local_tempdir()
+  df <- data.frame(NAME = c("a", "b"), V = c(haven::tagged_na("b"), 2))
+  suppressWarnings(haven::write_sas(df, file.path(dir, "sm.sas7bdat")))
+  back <- haven::read_sas(file.path(dir, "sm.sas7bdat"))
+  skip_if(is.na(haven::na_tag(back$V[1])), "haven does not write the tag to .sas7bdat")
+  utils::write.csv(
+    data.frame(
+      memname = "SM",
+      varnum = 1:2,
+      name = c("NAME", "V"),
+      type = c("char", "num"),
+      length = c(1, 8),
+      format = c("", ""),
+      informat = c("", ""),
+      label = c("", "")
+    ),
+    file.path(dir, "sm_meta.csv"),
+    row.names = FALSE
+  )
+  withr::local_options(sasonr.sashelp_dir = dir)
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  # SASHELP and a LIBNAME library of .sas7bdat files
+  expect_identical(sas_view(s, "sashelp.sm")$V, c("B", "2"))
+  sas_run(paste0("libname lb '", dir, "';"), session = s)
+  expect_identical(sas_view(s, "lb.sm")$V, c("B", "2"))
+})

@@ -319,13 +319,10 @@ check_work_names <- function(nms, member) {
 import_column <- function(x, col, member) {
   what <- paste0("column ", col, " of `", member, "`")
   if (inherits(x, "haven_labelled")) {
-    tag <- if (is.double(x) && rlang::is_installed("haven")) haven::na_tag(x)
     x <- vctrs::vec_data(x)
     attributes(x) <- NULL
-    if (any(!is.na(tag))) {
-      at <- which(!is.na(tag))
-      x[at] <- vapply(tag[at], function(t) sas_missing(paste0(".", t)), 1)
-    }
+    # the tag of a tagged NA lives in its bits, so it survives the above
+    x <- haven_tagged_missing(x)
     if (is.character(x) || is.double(x)) return(list(x = x))
   }
   # a format the column already carries wins (resolved later, as a FORMAT
@@ -2115,6 +2112,8 @@ engine_result <- function(eng) {
     ),
     # the procedure outputs of the HTML destination (sas_html())
     html_output = eng$html,
+    # the user formats of the session (sas_view() of the result)
+    formats = if (length(fmts <- as.list(eng$session$formats))) fmts,
     class = "sasonr_result"
   )
 }
