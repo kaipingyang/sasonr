@@ -78,7 +78,7 @@ installed one, \code{sas_run_job()} gives a warning of class
 
 
 The result file is written when the run ends without an R error (an
-ERROR in the SAS log is not an R error). A status file next to it
+ERROR in the log of the program is not an R error). A status file next to it
 (\code{.status}) says \code{running}, \code{done}, or \verb{failed:} with the R error; the
 printed job shows it. A result or log file of an earlier run with the
 same name is removed when the job starts.

@@ -46,7 +46,7 @@
 #' @section The result:
 #'
 #' The result file is written when the run ends without an R error (an
-#' ERROR in the SAS log is not an R error). A status file next to it
+#' ERROR in the log of the program is not an R error). A status file next to it
 #' (`.status`) says `running`, `done`, or `failed:` with the R error; the
 #' printed job shows it. A result or log file of an earlier run with the
 #' same name is removed when the job starts.

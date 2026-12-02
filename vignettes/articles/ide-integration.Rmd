@@ -671,7 +671,7 @@ the log and the listing of the program.
 * A result or log file of an earlier run with the same name is removed
   when the job starts.
 * The result file is written only when the run ends without an R error. An
-  ERROR in the SAS log is not an R error.
+  ERROR in the log of the program is not an R error.
 * Without RStudio and without the callr package, `sas_run_job()` stops with
   an error.
 
