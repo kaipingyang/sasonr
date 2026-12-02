@@ -24,8 +24,11 @@ Converts a vector and a user VALUE format into a \code{haven_labelled} vector
 (\code{\link[haven:labelled]{haven::labelled()}}): the values of \code{x} unchanged, and one value label per
 value of the format. The labels are the text \code{PUT()} writes for each value
 with the format, so a width in \code{fmt} or the DEFAULT= width of the format
-applies. Value labels hold single values only, so the format must be
-discrete: each range one value, numeric or character.
+applies. A label is that text without leading and trailing blanks
+(\code{"  No"} gives \code{"No"}). Value labels hold single values only, so the
+format must be discrete: each range one value, numeric or character. Two
+values that the format writes with the same text keep one label each, with
+that text.
 }
 \details{
 These formats stop with an "unsupported" error, because value labels cannot
@@ -37,12 +40,14 @@ stop with the same error.
 The haven package must be installed.
 }
 \examples{
+\dontshow{if (rlang::is_installed("haven")) withAutoprint(\{ # examplesIf}
 fmts <- sas_proc_format(value = "yn 1 = 'Yes' 0 = 'No'")
 sas_format_labelled(
   c(1, 0, 1),
   fmt = "yn.",
   .settings = sas_settings(formats = fmts)
 )
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link[=sas_format_factor]{sas_format_factor()}}, \code{\link[=sas_proc_format]{sas_proc_format()}}.

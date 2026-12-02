@@ -153,33 +153,83 @@ test_that("an unknown format fails loud", {
   )
 })
 
+# Level orders of further class-level listings -----------------------------------
+
+test_that("PROC MEANS and SUMMARY ORDER=FREQ keep tied levels in data order", {
+  g <- c("b", "a", "a", "b", "c")
+  expect_identical(ff_levels(g, order = "freq", proc = "means"), c("b", "a", "c"))
+  expect_identical(ff_levels(g, order = "freq", proc = "summary"), c("b", "a", "c"))
+})
+
+test_that("PROC TABULATE ORDER=FORMATTED sorts numbers by their right-aligned text", {
+  x <- c(10, 9, 100, -1)
+  expect_identical(ff_levels(x, order = "formatted", proc = "tabulate"), c("9", "-1", "10", "100"))
+  expect_identical(ff_levels(x, "best12.", "formatted", "tabulate"), c("9", "-1", "10", "100"))
+})
+
+test_that("PROC MEANS ORDER=FORMATTED sorts by the formatted text", {
+  expect_identical(
+    ff_levels(c("b", "c", "a"), order = "formatted", proc = "means"),
+    c("a", "b", "c")
+  )
+  expect_identical(ff_levels(c(3, 1, 2), order = "formatted", proc = "summary"), c("1", "2", "3"))
+  expect_identical(
+    ff_levels(c(1, 2), "revf.", "formatted", "means", value = "revf 1 = 'Zeta' 2 = 'Alpha'"),
+    c("Alpha", "Zeta")
+  )
+})
+
+test_that("PROC MEANS keeps leading blanks of character values in the levels", {
+  g <- c(" a", "a", "a", " a")
+  f <- sas_format_factor(g, proc = "means")
+  expect_identical(levels(f), c(" a", "a"))
+  expect_identical(as.integer(f), c(1L, 2L, 2L, 1L))
+  # PROC TABULATE writes both levels as "a": the texts collide
+  expect_error(sas_format_factor(g, proc = "tabulate"), "same text", class = "sasonr_unsupported")
+})
+
+test_that("PROC TABULATE MISSING with ORDER=DATA and ORDER=FREQ", {
+  x <- c(2, NA, 1, 2, NA)
+  cc <- c("b", "", "a", "b", "")
+  for (o in c("data", "freq")) {
+    expect_identical(ff_levels(x, order = o, proc = "tabulate", missing = TRUE), c("2", ".", "1"))
+    expect_identical(ff_levels(cc, order = o, proc = "tabulate", missing = TRUE), c("b", "", "a"))
+  }
+})
+
+test_that("PROC FREQ ORDER=FREQ with MISSING lists the missing level first", {
+  x <- c(2, NA, 1, 2, NA)
+  cc <- c("b", "", "a", "b", "")
+  expect_identical(ff_levels(x, order = "freq", proc = "freq", missing = TRUE), c(".", "2", "1"))
+  expect_identical(ff_levels(cc, order = "freq", proc = "freq", missing = TRUE), c("", "b", "a"))
+})
+
 # Fail loud ------------------------------------------------------------------------
 
-test_that("orders without established level rules fail loud", {
+test_that("PROC FREQ ORDER=FORMATTED fails loud", {
   expect_error(
     sas_format_factor(c("b", "a"), order = "formatted", proc = "freq"),
     "ORDER=FORMATTED",
     class = "sasonr_unsupported"
   )
+})
+
+test_that("ORDER=FORMATTED on numeric texts of unequal length fails loud", {
+  for (p in c("means", "summary")) {
+    expect_error(
+      sas_format_factor(c(10, 9, 100, -1), order = "formatted", proc = p),
+      "ORDER=FORMATTED",
+      class = "sasonr_unsupported"
+    )
+  }
   expect_error(
-    sas_format_factor(c("b", "a"), order = "formatted", proc = "means"),
+    sas_format_factor(c(10, 9), "3.", order = "formatted", proc = "tabulate"),
     "ORDER=FORMATTED",
     class = "sasonr_unsupported"
   )
-  # PROC MEANS ORDER=FREQ with tied counts
-  expect_error(
-    sas_format_factor(c("b", "a", "a", "b"), order = "freq", proc = "means"),
-    "tied",
-    class = "sasonr_unsupported"
-  )
-  # PROC FREQ ORDER=FREQ ties of unformatted numbers whose text and value orders differ
-  expect_error(
-    sas_format_factor(c(10, 9), order = "freq", proc = "freq"),
-    "tied",
-    class = "sasonr_unsupported"
-  )
-  expect_identical(ff_levels(c(2, 1), order = "freq", proc = "freq"), c("1", "2"))
-  # PROC MEANS MISSING with missing values
+})
+
+test_that("PROC MEANS MISSING with missing values fails loud", {
   expect_error(
     sas_format_factor(c(1, NA), proc = "means", missing = TRUE),
     "MISSING",
@@ -188,12 +238,75 @@ test_that("orders without established level rules fail loud", {
   expect_identical(ff_levels(c(2, 1), proc = "means", missing = TRUE), c("1", "2"))
 })
 
+test_that("PROC FREQ: a format that writes a missing and a nonmissing value alike fails loud", {
+  mx <- "mx . , 1 = 'X' 2 = 'Y'"
+  for (m in c(FALSE, TRUE)) {
+    expect_error(
+      sas_format_factor(
+        c(1, NA, 2, 1),
+        "mx.",
+        proc = "freq",
+        missing = m,
+        .settings = ff_settings(value = mx)
+      ),
+      "missing",
+      class = "sasonr_unsupported"
+    )
+  }
+  # without a missing value in the data the levels are established
+  expect_identical(ff_levels(c(1, 2, 1), "mx.", proc = "freq", value = mx), c("X", "Y"))
+})
+
+test_that("PROC FREQ ORDER=FREQ ties of numbers with a built-in format fail loud", {
+  x <- c(10, 9, 10, 9, 8)
+  for (f in list(NULL, "best12.", "3.")) {
+    expect_error(
+      sas_format_factor(x, f, order = "freq", proc = "freq"),
+      "tied",
+      class = "sasonr_unsupported"
+    )
+  }
+  expect_error(
+    sas_format_factor(c(-1, 9), order = "freq", proc = "freq"),
+    "tied",
+    class = "sasonr_unsupported"
+  )
+  # tied texts of one length in the order of their values
+  expect_identical(ff_levels(c(2, 1), order = "freq", proc = "freq"), c("1", "2"))
+  expect_identical(ff_levels(c(2, 1, 2, 1, 3), "3.", "freq", "freq"), c("1", "2", "3"))
+})
+
+test_that("PROC FREQ: character values that differ only in leading blanks fail loud", {
+  expect_error(
+    sas_format_factor(c(" a", "a", "a", " a"), proc = "freq"),
+    "leading blanks",
+    class = "sasonr_unsupported"
+  )
+  expect_identical(ff_levels(c(" a", " b"), proc = "freq"), c("a", "b"))
+})
+
+test_that("PROC FREQ ORDER=DATA with MISSING and missing values fails loud", {
+  expect_error(
+    sas_format_factor(c(2, NA, 1), order = "data", proc = "freq", missing = TRUE),
+    "ORDER=DATA",
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_format_factor(c("b", "", "a"), order = "data", proc = "freq", missing = TRUE),
+    "ORDER=DATA",
+    class = "sasonr_unsupported"
+  )
+  expect_identical(ff_levels(c(2, 1), order = "data", proc = "freq", missing = TRUE), c("2", "1"))
+})
+
 test_that("two levels with the same text fail loud", {
   expect_error(
     sas_format_factor(c(1, 1 + 1e-15), proc = "means"),
     "same text",
     class = "sasonr_unsupported"
   )
+  # PROC FREQ groups the values by their text: one level
+  expect_identical(ff_levels(c(1, 1 + 1e-15), proc = "freq"), "1")
 })
 
 # haven::labelled ----------------------------------------------------------------
@@ -230,6 +343,19 @@ test_that("labels are the text PUT writes with the width of the format", {
     attr(sas_format_labelled(1, "t6.", .settings = st), "labels"),
     c(Long = 1, Lo = 2)
   )
+})
+
+test_that("two values with one label keep one label each; labels lose leading blanks", {
+  skip_if_not_installed("haven")
+  st <- ff_settings(value = "yy 1 = 'Yes' 2 = 'Yes' 0 = '  No'")
+  expect_identical(
+    attr(sas_format_labelled(c(1, 2), "yy.", .settings = st), "labels"),
+    c(No = 0, Yes = 1, Yes = 2)
+  )
+  # the factor: one level per formatted value
+  f <- sas_format_factor(c(2, 0, 1), "yy.", proc = "freq", .settings = st)
+  expect_identical(levels(f), c("No", "Yes"))
+  expect_identical(as.character(f), c("Yes", "No", "Yes"))
 })
 
 test_that("formats that are not discrete fail loud", {

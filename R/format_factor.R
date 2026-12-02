@@ -14,8 +14,9 @@
 #' PROC TABULATE (a CLASS variable) with the same values, format and `ORDER=`
 #' option.
 #'
-#' Values that share a formatted value form one level. The procedures order
-#' the levels like this:
+#' Values that share a formatted value form one level, in every procedure:
+#' two values that a format writes with the same label are one level. The
+#' procedures order the levels like this:
 #'
 #' | `order` | levels |
 #' |---|---|
@@ -25,26 +26,45 @@
 #' | `"freq"` | by descending count |
 #'
 #' Under `order = "freq"` the procedures break ties differently. PROC FREQ
-#' breaks them by the formatted value, PROC TABULATE by the order of the first
-#' row.
+#' breaks them by the formatted value; PROC MEANS, SUMMARY and TABULATE by the
+#' order of the first row. Under `order = "formatted"` PROC TABULATE sorts
+#' numbers without a format, or with `BEST12.`, by their text right-aligned
+#' in 12 columns, so `9` comes before `-1` and `-1` before `10`.
 #'
 #' Missing values (`NA`, special missing values, blank strings) are left out:
 #' their rows are `NA` in the factor. With `missing = TRUE` they form levels
 #' too, as with the MISSING option. PROC FREQ lists the missing levels first,
 #' in the order `.`, `.A` to `.Z`, `._`.
 #'
+#' The level texts are the formatted values without leading and trailing
+#' blanks: a label `"  No"` gives the level `"No"`. One exception: with
+#' `proc = "means"` or `"summary"`, a character value without a format keeps
+#' its leading blanks, so `" a"` and `"a"` are two levels, as PROC MEANS lists
+#' them.
+#'
 #' These cases stop with an "unsupported" error, because their level order is
 #' not established:
 #'
-#' * `order = "formatted"` with `proc = "freq"`, `"means"` or `"summary"`;
-#' * `order = "freq"` with `proc = "means"` or `"summary"` when two levels
-#'   have the same count;
-#' * `order = "freq"` with `proc = "freq"`, numbers without a format, when two
-#'   levels with the same count sort differently as numbers and as text;
+#' * `order = "formatted"` with `proc = "freq"`;
+#' * `order = "formatted"` on numbers whose formatted texts differ in length,
+#'   with `proc = "means"` or `"summary"`, and with `proc = "tabulate"` and a
+#'   built-in format other than `BEST12.`;
 #' * `missing = TRUE` with `proc = "means"` or `"summary"` when `x` has
 #'   missing values;
-#' * two levels with the same text (numbers without a format that differ
-#'   beyond the 12 characters of `BEST12.`).
+#' * with `proc = "freq"`: a format that writes a missing value and a
+#'   nonmissing value of `x` with the same text;
+#' * with `proc = "freq"`: character values that differ only in their leading
+#'   blanks (without a user format);
+#' * with `proc = "freq"`: `order = "freq"` when levels of numbers (without a
+#'   user format) have the same count and their texts differ in length or do
+#'   not sort as their values;
+#' * with `proc = "freq"`: `order = "data"` and `missing = TRUE` when `x` has
+#'   missing values;
+#' * with `proc = "means"`, `"summary"` or `"tabulate"`: two levels with the
+#'   same text, such as numbers without a format that differ beyond the 12
+#'   characters of `BEST12.`, or (TABULATE) character values that differ only
+#'   in their leading blanks. PROC FREQ groups the values by their text, so
+#'   there such values form one level.
 #'
 #' @param x A numeric or character vector.
 #' @param fmt The format, a string such as `"sexf."`, `"$sexf."` or
@@ -59,8 +79,7 @@
 #' @param .settings The settings that hold the user formats:
 #'   `sas_settings(formats = catalog)` with a catalog from
 #'   [sas_proc_format()].
-#' @return A factor as long as `x`. The levels are the formatted values
-#'   without leading and trailing blanks.
+#' @return A factor as long as `x`, with the level texts described above.
 #' @seealso [sas_format_labelled()] for value labels, [sas_proc_format()].
 #' @examples
 #' fmts <- sas_proc_format(
@@ -118,10 +137,10 @@ sas_format_factor <- function(
 
 format_factor_in <- function(x, info, order, proc, missing) {
   ptxt <- toupper(proc)
-  if (order == "formatted" && proc != "tabulate") {
-    abort_unsupported(paste0("the level order of PROC ", ptxt, " ORDER=FORMATTED"))
-  }
   miss <- sas_is_missing(x)
+  if (proc == "freq") {
+    format_factor_freq_check(x, info, order, missing, miss)
+  }
   if (missing && proc %in% c("means", "summary") && any(miss)) {
     abort_unsupported(paste0("the missing levels of PROC ", ptxt, " with the MISSING option"))
   }
@@ -132,14 +151,14 @@ format_factor_in <- function(x, info, order, proc, missing) {
     proc,
     freq = freq_levels(xk, rep(1, length(xk)), info, order),
     tabulate = tab_levels(xk, list(order = order, descending = FALSE), info, NULL),
-    means_class_levels(xk, rep(1, length(xk)), list(order = order, descending = FALSE), info)
+    means_class_levels(xk, rep(1, length(xk)), list(order = order, descending = FALSE), info, ptxt)
   )
   idx <- match(l$key, l$keys)
-  if (order == "freq" && length(l$keys)) {
-    cnt <- tabulate(idx, length(l$keys))
-    format_factor_tie_check(l, cnt, info, proc, is.numeric(x))
+  if (proc == "freq" && order == "freq" && length(l$keys)) {
+    format_factor_freq_ties(l, tabulate(idx, length(l$keys)), info)
   }
-  text <- l$text %||% proc_value_text(l$values, info)
+  text <- l$text %||%
+    if (proc == "tabulate") proc_value_text(l$values, info) else means_class_text(l$values, info)
   if (anyDuplicated(text)) {
     abort_unsupported(paste0(
       "two levels with the same text (",
@@ -152,24 +171,49 @@ format_factor_in <- function(x, info, order, proc, missing) {
   structure(out, levels = text, class = "factor")
 }
 
-# ORDER=FREQ ties whose order is not established fail loud: every tie of
-# PROC MEANS / SUMMARY, and PROC FREQ ties of numbers without a format where
-# the order of their text (the procedure's tie order) and of their values
-# differ.
-format_factor_tie_check <- function(l, cnt, info, proc, numeric) {
-  if (!anyDuplicated(cnt)) {
+# PROC FREQ level lists that sasonr does not establish yet fail loud:
+# ORDER=FORMATTED; a format that writes a missing and a nonmissing value of
+# `x` alike; character values that differ only in their leading blanks
+# (without a user format); ORDER=DATA with MISSING when `x` has missing values.
+format_factor_freq_check <- function(x, info, order, missing, miss) {
+  if (order == "formatted") {
+    abort_unsupported("the level order of PROC FREQ ORDER=FORMATTED")
+  }
+  if (!is.null(info$fmt) && any(miss) && any(!miss)) {
+    txt <- proc_value_text(x, info)
+    if (any(txt[miss] %in% txt[!miss])) {
+      abort_unsupported(
+        "PROC FREQ levels where the format writes a missing and a nonmissing value alike"
+      )
+    }
+  }
+  user <- !is.null(info$fmt) && !is.null(user_fmt(info$fmt$name, TRUE))
+  if (is.character(x) && !user) {
+    u <- unique(sas_rt_rtrim(x[!miss]))
+    if (anyDuplicated(trimws(u, which = "left"))) {
+      abort_unsupported(
+        "PROC FREQ levels of character values that differ only in their leading blanks"
+      )
+    }
+  }
+  if (order == "data" && missing && any(miss)) {
+    abort_unsupported("the place of the missing level of PROC FREQ ORDER=DATA with MISSING")
+  }
+  invisible()
+}
+
+# PROC FREQ ORDER=FREQ ties of numbers without a user format: sasonr breaks
+# them by the text, which is established only when the tied texts have one
+# length and come in the order of their values.
+format_factor_freq_ties <- function(l, cnt, info) {
+  if (!is.numeric(l$values) || !is.null(info$fmt) && !is.null(user_fmt(info$fmt$name, FALSE))) {
     return(invisible())
   }
-  if (proc %in% c("means", "summary")) {
-    abort_unsupported(paste0("the order of tied levels of PROC ", toupper(proc), " ORDER=FREQ"))
-  }
-  if (proc == "freq" && numeric && is.null(info$fmt)) {
-    miss <- !is.na(sas_miss_code(l$values))
-    by_value <- order(!miss, -cnt, match(seq_along(l$values), proc_internal_order(l$values)))
-    if (!identical(by_value, seq_along(cnt))) {
-      abort_unsupported(
-        "the order of tied levels of PROC FREQ ORDER=FREQ for numbers without a format"
-      )
+  nonmiss <- is.na(sas_miss_code(l$values))
+  for (n in unique(cnt[nonmiss][duplicated(cnt[nonmiss])])) {
+    i <- which(nonmiss & cnt == n)
+    if (length(unique(nchar(l$text[i]))) > 1L || is.unsorted(l$values[i])) {
+      abort_unsupported("the order of tied levels of PROC FREQ ORDER=FREQ for numbers")
     }
   }
   invisible()
@@ -181,8 +225,11 @@ format_factor_tie_check <- function(l, cnt, info, proc, numeric) {
 #' ([haven::labelled()]): the values of `x` unchanged, and one value label per
 #' value of the format. The labels are the text `PUT()` writes for each value
 #' with the format, so a width in `fmt` or the DEFAULT= width of the format
-#' applies. Value labels hold single values only, so the format must be
-#' discrete: each range one value, numeric or character.
+#' applies. A label is that text without leading and trailing blanks
+#' (`"  No"` gives `"No"`). Value labels hold single values only, so the
+#' format must be discrete: each range one value, numeric or character. Two
+#' values that the format writes with the same text keep one label each, with
+#' that text.
 #'
 #' These formats stop with an "unsupported" error, because value labels cannot
 #' hold them: ranges (`1 - 5`, `low -< 18`), `OTHER`, a format nested in a
@@ -198,7 +245,7 @@ format_factor_tie_check <- function(l, cnt, info, proc, numeric) {
 #' @return A `haven_labelled` vector with the values of `x` (character values
 #'   without trailing blanks) and the labels, sorted by value.
 #' @seealso [sas_format_factor()], [sas_proc_format()].
-#' @examples
+#' @examplesIf rlang::is_installed("haven")
 #' fmts <- sas_proc_format(value = "yn 1 = 'Yes' 0 = 'No'")
 #' sas_format_labelled(
 #'   c(1, 0, 1),

@@ -138,6 +138,12 @@ parse_global_stmt <- function(p, open_code = FALSE) {
       advance(p, 4L)
       return(list(type = "global", kind = "ods_trace", on = on, line = line))
     }
+    # `ODS LISTING;` opens the LISTING destination, which a batch program
+    # already has open: nothing changes.  Its options fail loud below.
+    if (is_kw(p, "listing", 1L) && tk_type(p, 2L) == "semi") {
+      advance(p, 3L)
+      return(list(type = "global", kind = "ods_listing", line = line))
+    }
     abort_unsupported(paste0("ODS ", toupper(tk_val(p, 1L)), " statement"), line)
   }
   if (low == "filename") {

@@ -34,8 +34,7 @@ option).}
 \code{\link[=sas_proc_format]{sas_proc_format()}}.}
 }
 \value{
-A factor as long as \code{x}. The levels are the formatted values
-without leading and trailing blanks.
+A factor as long as \code{x}, with the level texts described above.
 }
 \description{
 Writes the values of \code{x} with a format, as \code{PUT()} writes them, and returns
@@ -46,8 +45,9 @@ PROC TABULATE (a CLASS variable) with the same values, format and \verb{ORDER=}
 option.
 }
 \details{
-Values that share a formatted value form one level. The procedures order
-the levels like this:\tabular{ll}{
+Values that share a formatted value form one level, in every procedure:
+two values that a format writes with the same label are one level. The
+procedures order the levels like this:\tabular{ll}{
    \code{order} \tab levels \cr
    \code{"internal"} \tab by the lowest value of each level (the default) \cr
    \code{"formatted"} \tab by the formatted value \cr
@@ -57,26 +57,45 @@ the levels like this:\tabular{ll}{
 
 
 Under \code{order = "freq"} the procedures break ties differently. PROC FREQ
-breaks them by the formatted value, PROC TABULATE by the order of the first
-row.
+breaks them by the formatted value; PROC MEANS, SUMMARY and TABULATE by the
+order of the first row. Under \code{order = "formatted"} PROC TABULATE sorts
+numbers without a format, or with \code{BEST12.}, by their text right-aligned
+in 12 columns, so \code{9} comes before \code{-1} and \code{-1} before \code{10}.
 
 Missing values (\code{NA}, special missing values, blank strings) are left out:
 their rows are \code{NA} in the factor. With \code{missing = TRUE} they form levels
 too, as with the MISSING option. PROC FREQ lists the missing levels first,
 in the order \code{.}, \code{.A} to \code{.Z}, \code{._}.
 
+The level texts are the formatted values without leading and trailing
+blanks: a label \code{"  No"} gives the level \code{"No"}. One exception: with
+\code{proc = "means"} or \code{"summary"}, a character value without a format keeps
+its leading blanks, so \code{" a"} and \code{"a"} are two levels, as PROC MEANS lists
+them.
+
 These cases stop with an "unsupported" error, because their level order is
 not established:
 \itemize{
-\item \code{order = "formatted"} with \code{proc = "freq"}, \code{"means"} or \code{"summary"};
-\item \code{order = "freq"} with \code{proc = "means"} or \code{"summary"} when two levels
-have the same count;
-\item \code{order = "freq"} with \code{proc = "freq"}, numbers without a format, when two
-levels with the same count sort differently as numbers and as text;
+\item \code{order = "formatted"} with \code{proc = "freq"};
+\item \code{order = "formatted"} on numbers whose formatted texts differ in length,
+with \code{proc = "means"} or \code{"summary"}, and with \code{proc = "tabulate"} and a
+built-in format other than \code{BEST12.};
 \item \code{missing = TRUE} with \code{proc = "means"} or \code{"summary"} when \code{x} has
 missing values;
-\item two levels with the same text (numbers without a format that differ
-beyond the 12 characters of \code{BEST12.}).
+\item with \code{proc = "freq"}: a format that writes a missing value and a
+nonmissing value of \code{x} with the same text;
+\item with \code{proc = "freq"}: character values that differ only in their leading
+blanks (without a user format);
+\item with \code{proc = "freq"}: \code{order = "freq"} when levels of numbers (without a
+user format) have the same count and their texts differ in length or do
+not sort as their values;
+\item with \code{proc = "freq"}: \code{order = "data"} and \code{missing = TRUE} when \code{x} has
+missing values;
+\item with \code{proc = "means"}, \code{"summary"} or \code{"tabulate"}: two levels with the
+same text, such as numbers without a format that differ beyond the 12
+characters of \code{BEST12.}, or (TABULATE) character values that differ only
+in their leading blanks. PROC FREQ groups the values by their text, so
+there such values form one level.
 }
 }
 \examples{

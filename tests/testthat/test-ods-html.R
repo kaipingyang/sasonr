@@ -200,6 +200,22 @@ test_that("ODS HTML options and other ODS statements fail loud", {
   expect_error(sas_run("ods rtf;"), class = "sasonr_unsupported")
 })
 
+test_that("ODS LISTING; without options changes nothing, its options fail loud", {
+  prog <- "data a; x = 1; run;\nproc means data=a; var x; run;"
+  r0 <- sas_run(prog)
+  r <- sas_run(paste0("ods listing;\n", prog))
+  expect_identical(r$status, "ok")
+  expect_identical(r$listing, r0$listing)
+  expect_identical(html_body(sas_html(r)), html_body(sas_html(r0)))
+  msgs <- function(x) {
+    grep("^(NOTE|WARNING|ERROR)", as.character(sas_log(x, echo = FALSE)), value = TRUE)
+  }
+  expect_identical(msgs(r), msgs(r0))
+  for (s in c("ods listing close;", "ods listing file='x.lst';", "ods listing style=journal;")) {
+    expect_error(sas_run(s), class = "sasonr_unsupported")
+  }
+})
+
 test_that("sas_html() writes a file and adds the log on request", {
   r <- sas_run(paste0(html_prog, "proc means data=a; var x; run;"))
   f <- withr::local_tempfile(fileext = ".html")

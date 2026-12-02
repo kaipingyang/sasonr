@@ -78,14 +78,25 @@ the development version provides.
   MEANS, PROC SUMMARY or PROC TABULATE lists the class levels under the
   `ORDER=` option (`"internal"`, `"formatted"`, `"data"`, `"freq"`) and the
   MISSING option. Level orders that are not established stop with an
-  "unsupported" error: `ORDER=FORMATTED` for PROC FREQ, MEANS and SUMMARY,
-  tied counts under `ORDER=FREQ` for PROC MEANS and SUMMARY, and missing
-  levels of PROC MEANS and SUMMARY.
+  "unsupported" error:
+  * `ORDER=FORMATTED` for PROC FREQ;
+  * `ORDER=FORMATTED` on numbers whose formatted texts differ in length, for
+    PROC MEANS and SUMMARY, and for PROC TABULATE with a built-in format
+    other than `BEST12.`;
+  * missing levels of PROC MEANS and SUMMARY;
+  * for PROC FREQ: a format that writes a missing and a nonmissing value
+    with the same text; character values that differ only in their leading
+    blanks; `ORDER=FREQ` ties of numbers whose texts differ in length or do
+    not sort as their values; `ORDER=DATA` with MISSING when there are
+    missing values;
+  * for PROC MEANS, SUMMARY and TABULATE: two levels with the same text.
+    PROC FREQ groups by the formatted value, so there such values form one
+    level.
 
 * New `sas_format_labelled(x, fmt)`: a discrete user VALUE format (single
   values, numeric or character) as haven value labels. Ranges, `OTHER`,
-  nested formats, PICTURE formats and labels for missing values stop with an
-  "unsupported" error.
+  nested formats, PICTURE formats, labels for missing values and special
+  missing values in `x` stop with an "unsupported" error.
 
 * New `sas_results(s)`: the results page of a session, one HTML page with
   the procedure output of every submission and a contents panel of steps and
@@ -1116,6 +1127,10 @@ the development version provides.
   built-in numeric formats fail loud when the alignment changes that order.
   The PROC MEANS listing prints a character CLASS value with its leading
   blanks, so `" a"` and `"a"` are two labelled rows.
+
+* `ODS LISTING;` without options changes nothing: the LISTING destination of
+  a batch program is already open. Before it stopped with an "unsupported"
+  error. Its options (`CLOSE`, `FILE=`, `STYLE=`, ...) still do.
 
 * PROC MEANS builds its output as ODS tables (the `Summary` table, with the
   BY groups, the titles and the column headers); the listing and the HTML
