@@ -1,17 +1,38 @@
 # The subscriptions of the IDE layer to the session events (session.R,
 # spec 13 section 8).  The engine emits the events; it never calls the IDE
-# layer by name.  Subscribing is made when the package is loaded and again
-# replaces the same subscriber (one per feature and event).
-
-.onLoad <- function(libname, pkgname) {
-  ide_hooks_subscribe()
-  invisible()
-}
+# layer by name.  Subscribing is made when the package is loaded (zzz.R) and
+# again replaces the same subscriber (one per feature and event).
 
 ide_hooks_subscribe <- function() {
   # the results page (ide_results.R)
-  session_hook("step_finished", "results_page", ide_results_on_event)
-  session_hook("program_finished", "results_page", ide_results_on_event)
-  session_hook("result_print", "results_page", ide_results_on_print)
+  hooks <- list(
+    program_started = ide_results_on_start,
+    step_finished = ide_results_on_step,
+    program_finished = ide_results_on_finish,
+    result_print = ide_results_on_print,
+    session_closed = ide_results_on_close
+  )
+  for (event in names(hooks)) {
+    session_hook(event, "results_page", ide_hooks_guard("results_page", hooks[[event]]))
+  }
   invisible()
+}
+
+# A subscriber of feature `feature` that never breaks a run: an R error in
+# `fun` gives one warning per feature (ide_warn_once()) and the answer FALSE.
+# Only a stop of a submission before it runs ("sasonr_hook_stop") passes.
+ide_hooks_guard <- function(feature, fun) {
+  force(fun)
+  function(...) {
+    tryCatch(
+      fun(...),
+      error = function(e) {
+        if (inherits(e, "sasonr_hook_stop")) {
+          stop(e)
+        }
+        ide_warn_once(feature, conditionMessage(e))
+        FALSE
+      }
+    )
+  }
 }

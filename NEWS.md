@@ -8,7 +8,7 @@ the development version provides.
 * New `sas_results(s)`: the results page of a session, one HTML page with
   the procedure output of every submission and a contents panel of steps and
   tables. In an interactive session with a viewer it opens by itself and is
-  refreshed after each step with output; `options(sasonr.results_page =
+  refreshed after each submission with output; `options(sasonr.results_page =
   FALSE)` turns that off. New article "IDE integration".
 
 * New help page `?sasonr_ide` with the options for the IDE features that

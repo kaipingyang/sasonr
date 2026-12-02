@@ -55,7 +55,8 @@
 #'
 #' * `TRUE` (`"true"` in the environment variable): the feature is on. When
 #'   the IDE does not offer it, using it stops with an error of class
-#'   `sasonr_ide_unavailable`.
+#'   `sasonr_ide_unavailable`. For the results page that error comes when a
+#'   submission starts, before any step runs.
 #' * `FALSE` (`"false"`): the feature is off.
 #' * `NULL` (an unset option), `"auto"` or an empty variable: the default.
 #'   A feature that is on by default is used when the IDE offers it.
@@ -65,7 +66,8 @@
 #'
 #' A call to the IDE that fails does not stop the program: sasonr gives one
 #' warning of class `sasonr_ide_warning` per feature and R session and goes
-#' on without the feature.
+#' on without the feature. A setting that is not valid while a program runs
+#' gives the same warning, and the program runs as without the feature.
 #'
 #' @name sasonr_ide
 #' @aliases sasonr.ide sasonr.results_page sasonr.log_tab sasonr.markers sasonr.connections sasonr.jobs sasonr.hyperlinks
@@ -87,14 +89,13 @@ NULL
 # connections, so `connections` is FALSE there.
 
 # Per-session state: positive results of the slow probes, the features
-# that have already warned, and per session of sasonr the outputs its results
-# page shows from its last submission (`pages`) and the number of outputs
-# the page has looked at (`seen`) (ide_results.R).
+# that have already warned, and per session of sasonr (by its id) the state
+# of its results page (`pages`, ide_results.R; dropped when the session is
+# closed).
 ide_env <- new.env(parent = emptyenv())
 ide_env$cache <- list()
 ide_env$warned <- character()
-ide_env$pages <- list()
-ide_env$seen <- list()
+ide_env$pages <- new.env(parent = emptyenv())
 
 # The features: the capability each needs, the capability an explicit TRUE
 # accepts (`forced`, for Positron's legacy Connections pane) and the default

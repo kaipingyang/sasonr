@@ -33,10 +33,10 @@ step_finish <- function(eng, step, tr, env, sc_empty = character()) {
   }
   stopped <- step_finish_outputs(eng, step, tr, env, sc_empty)
   step_finish_log(eng, step, tr, env, stopped)
-  step_finish_destinations(eng, step, tr, env)
+  html_out <- step_finish_destinations(eng, step, tr, env)
   step_finish_status(eng, env, stopped, null = isTRUE(step$null))
   # the subscribers of the session events (the results page, ide_hooks.R)
-  session_emit("step_finished", eng$session)
+  session_emit("step_finished", eng$session, html_out)
   invisible()
 }
 
@@ -146,8 +146,10 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
 }
 
 # _LAST_ after ODS OUTPUT data sets, the end of the ODS OUTPUT requests, and
-# the step's tables in the ODS destinations (HTML, RTF).
+# the step's tables in the ODS destinations (HTML, RTF).  The value: the
+# procedure output the HTML destination received (a list of 0 or 1).
 step_finish_destinations <- function(eng, step, tr, env) {
+  html_out <- list()
   rt <- eng$session$rt
   # the ODS OUTPUT requests end with the PROC step (no PERSIST=).  A step
   # that wrote one ODS OUTPUT data set and no other data set makes it _LAST_.
@@ -188,8 +190,7 @@ step_finish_destinations <- function(eng, step, tr, env) {
       center = html_center(eng$session$options)
     )
     eng$html <- c(eng$html, list(o))
-    # the results of the session (its results page reads them)
-    session_add_result(eng$session, o)
+    html_out <- list(o)
     if (!is.null(eng$session$ods_html_file)) {
       tpl <- vapply(html_tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
       if (any(tpl %in% html_undrawn)) {
@@ -209,7 +210,7 @@ step_finish_destinations <- function(eng, step, tr, env) {
       ))
     )
   }
-  invisible()
+  invisible(html_out)
 }
 
 # SYSERR after a step that ran (3 in syntax-check mode, else 0; SYSERR and

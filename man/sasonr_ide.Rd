@@ -70,7 +70,8 @@ The values are:
 \itemize{
 \item \code{TRUE} (\code{"true"} in the environment variable): the feature is on. When
 the IDE does not offer it, using it stops with an error of class
-\code{sasonr_ide_unavailable}.
+\code{sasonr_ide_unavailable}. For the results page that error comes when a
+submission starts, before any step runs.
 \item \code{FALSE} (\code{"false"}): the feature is off.
 \item \code{NULL} (an unset option), \code{"auto"} or an empty variable: the default.
 A feature that is on by default is used when the IDE offers it.
@@ -81,7 +82,8 @@ off.
 
 A call to the IDE that fails does not stop the program: sasonr gives one
 warning of class \code{sasonr_ide_warning} per feature and R session and goes
-on without the feature.
+on without the feature. A setting that is not valid while a program runs
+gives the same warning, and the program runs as without the feature.
 }
 
 \examples{

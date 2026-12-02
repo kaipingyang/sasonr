@@ -7,11 +7,19 @@
 #'
 #' In an interactive R session in an IDE with a viewer (RStudio, Positron,
 #' VS Code with the R extension) the page opens in the viewer by itself and
-#' is refreshed after each step that writes procedure output, for every
+#' is refreshed after each submission that writes procedure output, for every
 #' session made with [sas_session()]. `options(sasonr.results_page = FALSE)`
 #' turns that off (see [sasonr_ide]); `sas_results()` still opens the page.
+#' `options(sasonr.results_page = TRUE)` in an R session without a viewer
+#' stops each submission with an error before it runs.
+#' `options(sasonr.ide = FALSE)` turns off every IDE feature: the session
+#' keeps no output for the page, and `sas_results()` does not open it.
 #' A run of [sas_run()] without `session` has no results page: printing its
 #' result shows its output in the viewer.
+#'
+#' A session keeps its procedure output for the page in an interactive R
+#' session and while knitr renders a document. In a session that is not
+#' interactive (`Rscript`, tests) it keeps none, and the page has no output.
 #'
 #' The page is written to a file in the temporary directory of the R
 #' session. Outside an IDE, in a session that is not interactive and while
@@ -51,22 +59,58 @@ sas_results <- function(session) {
   check_session(session)
   caps <- ide_caps()
   file <- ide_results_write(session)
-  if (ide_results_can_open(caps)) {
-    ide_call(getOption("viewer"), file, .feature = "results_page", .caps = caps)
+  if (ide_results_can_open(caps) && ide_results_view(file)) {
+    st <- ide_env$pages[[session$id]]
+    if (!is.null(st)) {
+      st$shown <- TRUE
+    }
   }
   invisible(file)
 }
 
-# The results page (spec 13 section 8): a model of the session's procedure
-# outputs, the page built from it with the HTML renderer of sas_html()
+# The results page (spec 13 section 8): the procedure outputs of a session
+# (kept by the IDE layer from the "step_finished" events), a model of them,
+# the page built from it with the HTML renderer of sas_html()
 # (render_html_output()), and the viewer adapter.  The page only reads the
-# session (`session$results`, kept by step_finish_destinations()).
+# outputs: the session is not changed.
+
+# The state of the page of a session (ide_env$pages, by session id): an
+# environment with the outputs (`items`: "1", "2", ... -> list(submission,
+# output), `n` of them), whether the current submission keeps its outputs
+# (`collect`) and opens the page at its end (`show`), the number of outputs
+# on the page file (`rendered`), the file and its text (`file`, `page`), and
+# whether the viewer shows the page (`shown`, set after a viewer call that
+# did not fail).
+ide_results_state <- function(session, create = FALSE) {
+  st <- ide_env$pages[[session$id]]
+  if (is.null(st) && create) {
+    st <- new.env(parent = emptyenv())
+    st$items <- new.env(parent = emptyenv())
+    st$n <- 0L
+    st$collect <- FALSE
+    st$show <- FALSE
+    st$rendered <- 0L
+    st$file <- NULL
+    st$page <- NULL
+    st$shown <- FALSE
+    assign(session$id, st, envir = ide_env$pages)
+  }
+  st
+}
+
+# The first `n` outputs of a page state.
+ide_results_items <- function(st, n = st$n) {
+  if (is.null(st) || n < 1L) {
+    return(list())
+  }
+  unname(mget(as.character(seq_len(n)), envir = st$items))
+}
 
 # The model: one entry per procedure output, in the order of the session:
 # its anchor id, submission, procedure, program line, whether it has an HTML
 # view, and its tables (label, anchor id).
 ide_results_model <- function(session) {
-  res <- session$results %||% list()
+  res <- ide_results_items(ide_results_state(session))
   lapply(seq_along(res), function(k) {
     o <- res[[k]]$output
     id <- paste0("step-", k)
@@ -102,8 +146,10 @@ ide_results_table_label <- function(tb) {
   label
 }
 
-# The page: the contents panel and one section per procedure output.
-ide_results_html <- function(model) {
+# The page: the contents panel and one section per procedure output.  The
+# page opens at the output `target` (an id of the model), by default at the
+# newest one (unless the address names a place).
+ide_results_html <- function(model, target = NULL) {
   css <- readLines(system.file("css", "sasonr.css", package = "sasonr"), warn = FALSE)
   paste(
     c(
@@ -126,12 +172,14 @@ ide_results_html <- function(model) {
       },
       unlist(lapply(model, ide_results_section)),
       "</main>",
-      # the newest output in view (unless the address names a place); the
-      # page scrolls its own window only, never a page that holds it
+      # the target in view; the page scrolls its own window only, never a
+      # page that holds it
       "<script>",
       "if (!location.hash) {",
+      ide_results_target_line(target),
       "  var s = document.querySelectorAll('section.sasonr-results-step');",
-      "  if (s.length) window.scrollTo(0, s[s.length - 1].offsetTop);",
+      "  var el = target ? document.getElementById(target) : s[s.length - 1];",
+      "  if (el) window.scrollTo(0, el.offsetTop);",
       "}",
       "</script>",
       "</body>",
@@ -234,6 +282,11 @@ ide_results_css <- c(
   "}"
 )
 
+# The line of the page script that names the output to open the page at.
+ide_results_target_line <- function(target = NULL) {
+  paste0('  var target = "', target %||% "", '";')
+}
+
 # The file of the page: <tempdir>/sasonr/<session>/results.html (a viewer
 # shows files of the temporary directory).
 ide_results_file <- function(session) {
@@ -242,15 +295,33 @@ ide_results_file <- function(session) {
   file.path(dir, "results.html")
 }
 
-# Write the page of `session` and note the outputs of its last submission
-# (ide_results_on_print()).
+# Write the page of `session` with the outputs it keeps.
 ide_results_write <- function(session) {
   file <- ide_results_file(session)
-  writeLines(ide_results_html(ide_results_model(session)), file, useBytes = TRUE)
-  res <- session$results %||% list()
-  last <- Filter(function(r) r$submission == session$submissions, res)
-  ide_env$pages[[session$id]] <- lapply(last, `[[`, "output")
+  page <- ide_results_html(ide_results_model(session))
+  writeLines(page, file, useBytes = TRUE)
+  st <- ide_results_state(session)
+  if (!is.null(st)) {
+    st$rendered <- st$n
+    st$file <- file
+    st$page <- page
+  }
   file
+}
+
+# Show `file` in `viewer`: TRUE when the call did not fail; a failure gives
+# one warning (ide_warn_once()).
+ide_results_view <- function(file, viewer = getOption("viewer")) {
+  tryCatch(
+    {
+      viewer(file)
+      TRUE
+    },
+    error = function(e) {
+      ide_warn_once("results_page", conditionMessage(e))
+      FALSE
+    }
+  )
 }
 
 # Whether sas_results() opens the page: an interactive session with a
@@ -262,42 +333,86 @@ ide_results_can_open <- function(caps) {
     isTRUE(caps$viewer)
 }
 
-# Subscriber of "step_finished" and "program_finished": refresh the page of a
-# session of the user when it has new output and the feature is on.  A
-# failure gives one warning (ide_warn_once()) and the run goes on.
-ide_results_on_event <- function(session) {
-  if (!isTRUE(session$user) || !ide_interactive()) {
+# The subscribers (ide_hooks.R).  A failure in one gives one warning
+# (ide_hooks_guard()) and the run goes on unchanged.
+
+# "program_started": whether the submission keeps its procedure outputs (a
+# session of the user, IDE features not turned off, an interactive session
+# or knitr) and opens the page at its end (the results_page feature).  An
+# explicit TRUE without a viewer stops the submission here, before it runs.
+ide_results_on_start <- function(session) {
+  if (!isTRUE(session$user)) {
     return(FALSE)
   }
-  # each output is looked at once (also when the feature is off or fails
-  # loud: the end of the submission does not fail again)
-  n <- length(session$results)
-  if (n <= (ide_env$seen[[session$id]] %||% 0L)) {
+  st <- ide_results_state(session)
+  if (!is.null(st)) {
+    st$collect <- FALSE
+    st$show <- FALSE
+  }
+  if (isFALSE(ide_setting("sasonr.ide", "SASONR_IDE"))) {
     return(FALSE)
   }
-  ide_env$seen[[session$id]] <- n
   caps <- ide_caps()
-  if (!ide_feature_on("results_page", caps)) {
+  if (!isTRUE(caps$interactive) && !isTRUE(caps$knitr)) {
     return(FALSE)
   }
-  file <- tryCatch(ide_results_write(session), error = function(e) {
-    ide_warn_once("results_page", conditionMessage(e))
-    NULL
-  })
-  if (!is.null(file)) {
-    ide_call(getOption("viewer"), file, .feature = "results_page", .caps = caps)
+  show <- tryCatch(
+    ide_feature_on("results_page", caps),
+    sasonr_ide_unavailable = function(e) {
+      class(e) <- c("sasonr_hook_stop", class(e))
+      stop(e)
+    }
+  )
+  st <- ide_results_state(session, create = TRUE)
+  st$collect <- TRUE
+  st$show <- show
+  FALSE
+}
+
+# "step_finished": keep the procedure outputs of the step.
+ide_results_on_step <- function(session, outputs) {
+  st <- ide_results_state(session)
+  if (is.null(st) || !isTRUE(st$collect) || !length(outputs)) {
+    return(FALSE)
+  }
+  for (o in outputs) {
+    st$n <- st$n + 1L
+    assign(
+      as.character(st$n),
+      list(submission = session$submissions, output = o),
+      envir = st$items
+    )
   }
   FALSE
 }
 
-# Subscriber of "result_print": TRUE when a results page shows the output of
-# the printed result already (the last submission of its session), so that
-# printing leaves the viewer to the page.  The outputs are compared as
+# "program_finished": write the page and show it, once per submission with
+# new output.
+ide_results_on_finish <- function(session) {
+  st <- ide_results_state(session)
+  if (is.null(st) || !isTRUE(st$collect)) {
+    return(FALSE)
+  }
+  st$collect <- FALSE
+  if (!isTRUE(st$show) || st$n <= st$rendered) {
+    return(FALSE)
+  }
+  st$shown <- FALSE
+  file <- ide_results_write(session)
+  st$shown <- ide_results_view(file)
+  FALSE
+}
+
+# "result_print": when the viewer shows the results page of a session with
+# the output of the printed result, show the page again at that output (the
+# viewer may show something else since) and answer TRUE, so that printing
+# does not show the document on its own.  The outputs are compared as
 # objects (their addresses), not by value: a run of the same program without
 # a session gives equal outputs that the page does not show.
-ide_results_on_print <- function(x) {
+ide_results_on_print <- function(x, viewer) {
   outs <- attr(x, "html_output", exact = TRUE)
-  if (!length(outs) || !length(ide_env$pages)) {
+  ids <- ls(ide_env$pages)
+  if (!length(outs) || !length(ids)) {
     return(FALSE)
   }
   on <- tryCatch(ide_feature_on("results_page"), error = function(e) FALSE)
@@ -305,5 +420,37 @@ ide_results_on_print <- function(x) {
     return(FALSE)
   }
   addr <- vapply(outs, rlang::obj_address, "")
-  any(vapply(ide_env$pages, function(p) identical(vapply(p, rlang::obj_address, ""), addr), TRUE))
+  for (id in ids) {
+    st <- ide_env$pages[[id]]
+    if (!isTRUE(st$shown) || is.null(st$page)) {
+      next
+    }
+    have <- vapply(
+      ide_results_items(st, st$rendered),
+      function(it) rlang::obj_address(it$output),
+      ""
+    )
+    k <- match(addr, have)
+    if (anyNA(k)) {
+      next
+    }
+    page <- sub(
+      ide_results_target_line(),
+      ide_results_target_line(paste0("step-", k[[1]])),
+      st$page,
+      fixed = TRUE
+    )
+    writeLines(page, st$file, useBytes = TRUE)
+    st$shown <- ide_results_view(st$file, viewer)
+    return(st$shown)
+  }
+  FALSE
+}
+
+# "session_closed": drop the state of the page.
+ide_results_on_close <- function(session) {
+  if (exists(session$id, envir = ide_env$pages, inherits = FALSE)) {
+    rm(list = session$id, envir = ide_env$pages)
+  }
+  FALSE
 }

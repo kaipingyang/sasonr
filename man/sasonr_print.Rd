@@ -36,8 +36,8 @@ viewer (RStudio, Positron, VS Code with the R extension).
 }
 
 A result of \code{sas_run(session = s)} whose output the results page of the
-session shows already (\code{\link[=sas_results]{sas_results()}}) prints the same console parts, and
-the viewer keeps the results page.
+session shows (\code{\link[=sas_results]{sas_results()}}) prints the same console parts, and the
+viewer shows the results page at that output.
 
 The parts are also there to take one by one: \code{x$log} or \code{\link[=sas_log]{sas_log()}},
 \code{x$listing} or \code{\link[=sas_listing]{sas_listing()}}, and \code{x$html} or \code{\link[=sas_html]{sas_html()}} (the HTML

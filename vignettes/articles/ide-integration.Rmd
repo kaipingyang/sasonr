@@ -83,7 +83,7 @@ res2 <- sas_run(
 ```
 
 In RStudio, Positron and VS Code the page opens in the Viewer by itself.
-It is refreshed after each step that writes procedure output.
+It is refreshed after each submission that writes procedure output.
 
 To open the page again, for example after closing the Viewer:
 
@@ -93,6 +93,9 @@ sas_results(s)
 
 `sas_results()` returns the path of the page. The page is a file in the
 temporary directory of the R session.
+
+A session keeps its output for the page in an interactive R session and
+while knitr renders a document. In `Rscript` and in tests it keeps none.
 
 ### What appears
 
@@ -125,9 +128,9 @@ note on the page. `sas_listing()` gives its listing.
 ### The page and printing a result
 
 Printing a result shows its HTML document in the Viewer
-(see `?sasonr_print`). When the results page already shows that output,
-the Viewer keeps the results page, and the console shows the log, the
-listing and the data sets as usual.
+(see `?sasonr_print`). When the results page shows that output, the
+Viewer shows the results page again, at that output. The console shows
+the log, the listing and the data sets as usual.
 
 A run of `sas_run()` without `session` has no results page.
 Printing its result shows its own HTML document.
@@ -143,15 +146,21 @@ options(
 ```
 
 The environment variable `SASONR_RESULTS_PAGE=false` does the same.
-`options(sasonr.ide = FALSE)` turns off every IDE feature.
 
 With the page turned off, `sas_results(s)` still opens it.
 
-| Setting | Results page after each step |
+`options(sasonr.ide = FALSE)` turns off every IDE feature. Then the
+session keeps no output for the page, and `sas_results(s)` does not open
+it.
+
+| Setting | Results page after each submission |
 |---|---|
 | not set (the default) | on, where the IDE has a viewer |
-| `TRUE` | on; an error where the IDE has no viewer |
+| `TRUE` | on; where the IDE has no viewer, an error stops each submission before it runs |
 | `FALSE` | off |
+
+The page never changes a run. If the Viewer fails, sasonr gives one
+warning and the program runs on.
 
 ```{r, include = FALSE}
 sas_session_close(s)

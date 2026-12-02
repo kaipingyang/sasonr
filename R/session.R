@@ -17,8 +17,8 @@
 # helpers read it through `sas_rt_active()` / `rt_diag()` / `ct_diag()`.
 # The only package-level mutable objects are that binding slot (`.active`),
 # which holds a reference to the bound session, never run state of its own,
-# and the subscribers of the session events (`.hooks`, set when the package
-# is loaded).  There
+# the subscribers of the session events (`.hooks`, set when the package
+# is loaded) and the subscribers that have failed (`.hooks_failed`).  There
 # is no default session: a function-layer call outside any
 # submission (`sas_f_round()` in the user's own code) runs without hidden
 # state - its diagnostics go to a throw-away state (rt_diag(), ct_diag()), it
@@ -106,14 +106,10 @@ SasSession <- R6::R6Class(
     user = FALSE,
     # submissions: the number of submissions started (session_enter()).
     submissions = 0L,
-    # results: the procedure outputs the HTML destination received, in all
-    #   submissions: list(submission, output) each (session_add_result()).
-    results = NULL,
 
     # A new session with an empty WORK library and SAS default options.
     initialize = function() {
       self$id <- basename(tempfile("session"))
-      self$results <- list()
       self$work <- new.env(parent = emptyenv())
       self$meta <- list()
       self$unordered <- character()
@@ -135,6 +131,8 @@ SasSession <- R6::R6Class(
     # Close the SQL back-end connection (it is reopened on demand).
     close = function() {
       sql_duck_close(self$sql)
+      # the subscribers drop what they keep for the session (ide_hooks.R)
+      session_emit("session_closed", self)
       invisible(self)
     },
 
@@ -251,7 +249,9 @@ rt_notes_on <- function() {
 # executor, line counter, PRXPARSE ids and log callbacks to its own engine, so
 # a second submission to the same session while one runs (sas_run() called
 # from code the first one runs) would write into the inner engine and leave
-# the outer one corrupted: it is refused before anything is changed.
+# the outer one corrupted: it is refused before anything is changed.  A
+# subscriber of "program_started" may stop the submission here too, before
+# anything is changed (an IDE feature set to TRUE that the IDE does not offer).
 session_enter <- function(session) {
   if (isTRUE(session$busy)) {
     rlang::abort(
@@ -259,30 +259,30 @@ session_enter <- function(session) {
       class = "sasonr_error"
     )
   }
+  session_emit("program_started", session)
   session$busy <- TRUE
   session$submissions <- session$submissions + 1L
   invisible(session)
 }
 
-# Keep a procedure output the HTML destination received (step_layer.R) with
-# the number of its submission: the results page of the session reads them.
-session_add_result <- function(session, output) {
-  session$results <- c(
-    session$results,
-    list(list(submission = session$submissions, output = output))
-  )
-  invisible(session)
-}
-
-# Session events (spec 13 section 8).  The engine emits an event when a step
-# ends ("step_finished"), when a submission ends ("program_finished") and when
-# a result of sas_run() is printed with its HTML document ("result_print");
-# the layers above it (the IDE layer, ide_hooks.R) subscribe to them.  The
-# engine never calls a subscriber by name, so calls go from the top layer
-# down only.  A handler gets the arguments of session_emit(); it reads them
-# and never changes them.  The value of session_emit() is TRUE when a handler
-# returned TRUE (for "result_print": the HTML document is shown already).
+# Session events (spec 13 section 8).  The engine emits an event when a
+# submission starts ("program_started", before anything runs), when a step
+# ends ("step_finished", with the procedure outputs of the step), when a
+# submission ends ("program_finished"), when a result of sas_run() is printed
+# with its HTML document ("result_print", with the viewer) and when a session
+# is closed ("session_closed"); the layers above it (the IDE layer,
+# ide_hooks.R) subscribe to them.  The engine never calls a subscriber by
+# name, so calls go from the top layer down only.  A handler gets the
+# arguments of session_emit(); it reads them and never changes them.  The
+# value of session_emit() is TRUE when a handler returned TRUE (for
+# "result_print": the HTML document is shown already).
+#
+# A handler never breaks or changes a run: an R error in it gives one warning
+# per handler and R session, and the run goes on.  The one exception is an
+# error of class "sasonr_hook_stop" from a "program_started" handler: it
+# stops the submission before anything runs.
 .hooks <- new.env(parent = emptyenv())
+.hooks_failed <- new.env(parent = emptyenv())
 
 # Subscribe `fun` to `event` under the name `id`; `fun = NULL` removes it.
 session_hook <- function(event, id, fun) {
@@ -295,10 +295,43 @@ session_hook <- function(event, id, fun) {
 # Call the handlers of `event` with `...`.
 session_emit <- function(event, ...) {
   answer <- FALSE
-  for (h in .hooks[[event]]) {
-    if (isTRUE(h(...))) answer <- TRUE
+  handlers <- .hooks[[event]]
+  for (id in names(handlers)) {
+    ok <- tryCatch(
+      isTRUE(handlers[[id]](...)),
+      error = function(e) {
+        if (event == "program_started" && inherits(e, "sasonr_hook_stop")) {
+          stop(e)
+        }
+        session_hook_failed(event, id, e)
+        FALSE
+      }
+    )
+    if (ok) answer <- TRUE
   }
   answer
+}
+
+# The warning of a failed handler, once per handler and R session.
+session_hook_failed <- function(event, id, e) {
+  key <- paste0(event, ":", id)
+  if (isTRUE(.hooks_failed[[key]])) {
+    return(invisible())
+  }
+  assign(key, TRUE, envir = .hooks_failed)
+  rlang::warn(
+    paste0(
+      "The ",
+      id,
+      " handler of the ",
+      event,
+      " event failed: ",
+      conditionMessage(e),
+      "\nsasonr goes on without it."
+    ),
+    class = "sasonr_hook_warning"
+  )
+  invisible()
 }
 
 # End a submission: drop the per-submission closures (they hold the engine of
