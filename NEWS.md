@@ -5,6 +5,17 @@ the development version provides.
 
 ## Running SAS programs
 
+* Printing a result shows everything at once (`?sasonr_print`). A result of
+  `sas_run()` and a procedure result such as `sas_proc_means()` print the log,
+  the listing and the data sets the step wrote (WORK data sets, or the OUTPUT
+  data sets of a procedure), and show the HTML document in the viewer when R
+  runs interactively with one. `options(sasonr.print = )` takes the new value
+  `"all"` (the default); `"html"`, `"listing"` and `"both"` keep their
+  meaning and now apply to `sas_run()` results too. Output without an HTML
+  view prints a one-line note under the listing instead of failing. The
+  headings are written to standard output with the rest of the printed
+  result. In knitr documents a procedure result still shows its HTML document.
+
 * A DATA step that an execution-time ERROR stops (for example SYMGET with a
   blank name) now sets SYSERR and SYSCC to 1012 and starts syntax-check mode
   (OBS=0) for the steps that follow, as documented for batch runs; with
@@ -70,9 +81,7 @@ the development version provides.
   The settings the procedure reads (LINESIZE, user formats, titles) are
   `.settings = sas_settings(...)`; `sas_settings()` is exported, and
   `sas_settings(titles = ...)` puts TITLE lines at the head of the listing. A result prints when it is printed, never
-  when it is made: the HTML document in the viewer of an interactive
-  session, the listing in a terminal, the HTML document in knitr;
-  `options(sasonr.print = "html" | "listing" | "both")` chooses.
+  when it is made (see `?sasonr_print` for what it shows).
   `sas_proc_step(s, sas_proc_means(data = "adlb", ...))` runs the same call
   as a step in a session and is what scripts now write for these steps; the
   session verbs `sas_proc_means(s, ...)` and `sas_proc_summary(s, ...)` and
