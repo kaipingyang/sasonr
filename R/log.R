@@ -438,7 +438,10 @@ log_echo_default <- TRUE
 # written for a step as a whole (`step_end_seq`) come from log_step_close().
 log_program_record <- function(eng, sub) {
   p <- eng$program
-  p$session <- eng$session$id
+  # only a session of the user (sas_session()) owns the program copies of its
+  # submissions; the session of a sas_run() without `session` is collected
+  # and closed while its result is still in use
+  p$session <- if (isTRUE(eng$session$user)) eng$session$id
   p$submission <- sub
   p$macro_lines <- sort(eng$session$macro$macro_lines %||% integer())
   p
