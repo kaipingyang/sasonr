@@ -489,7 +489,10 @@ ide_conn_open <- function(session, caps = ide_caps()) {
         listObjects = fns$listObjects,
         listColumns = fns$listColumns,
         previewObject = fns$previewObject,
-        actions = list(Results = list(icon = "", callback = fns$results))
+        actions = list(Results = list(icon = "", callback = fns$results)),
+        # required by the contract (RStudio's observer has no default for it):
+        # an object that names the session and holds no reference to it
+        connectionObject = structure(list(id = id), class = "sasonr_connection")
       )
       ok <<- TRUE
     },

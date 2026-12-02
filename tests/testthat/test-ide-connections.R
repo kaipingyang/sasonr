@@ -36,10 +36,43 @@ cn_observer <- function(fail = NULL) {
       invisible()
     }
   }
+  # the functions with the arguments of RStudio's connection observer: an
+  # argument without a default must be given (RStudio's own observer
+  # catches the error, and the pane stays empty)
+  contract <- function(fun, f) {
+    force(f)
+    function(...) {
+      args <- list(...)
+      formals_needed <- names(Filter(function(x) identical(x, quote(expr = )), formals(f)))
+      missing_args <- setdiff(formals_needed, names(args))
+      if (length(missing_args)) {
+        stop("argument \"", missing_args[[1]], "\" is missing, with no default")
+      }
+      do.call(rec(fun), args)
+    }
+  }
   obs$observer <- list(
-    connectionOpened = rec("connectionOpened"),
-    connectionClosed = rec("connectionClosed"),
-    connectionUpdated = rec("connectionUpdated")
+    connectionOpened = contract(
+      "connectionOpened",
+      function(
+        type,
+        host,
+        displayName,
+        icon = NULL,
+        connectCode,
+        disconnect,
+        listObjectTypes,
+        listObjects,
+        listColumns,
+        previewObject,
+        connectionObject,
+        actions = NULL
+      ) {
+        NULL
+      }
+    ),
+    connectionClosed = contract("connectionClosed", function(type, host) NULL),
+    connectionUpdated = contract("connectionUpdated", function(type, host, hint) NULL)
   )
   obs
 }
@@ -74,7 +107,9 @@ test_that("a new session opens a connection and a submission updates it", {
   expect_identical(obs$con$type, "sasonr")
   expect_identical(obs$con$host, s$id)
   # the pane keeps no reference to the session
-  expect_null(obs$con$connectionObject)
+  # the connection object names the session; it holds no reference to it
+  expect_s3_class(obs$con$connectionObject, "sasonr_connection")
+  expect_identical(unclass(obs$con$connectionObject), list(id = s$id))
   sas_run(cn_prog, session = s)
   expect_identical(cn_funs(obs), c("connectionOpened", "connectionUpdated"))
   expect_identical(obs$calls[[2]]$args$host, s$id)
