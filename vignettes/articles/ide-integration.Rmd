@@ -118,9 +118,9 @@ show_html(paste(
 ))
 ```
 
-<!-- Screenshot of the page in the RStudio Viewer (added with the IDE screenshots):
+In RStudio the page is in the Viewer pane, next to the Console:
+
 ![The results page in the RStudio Viewer](figures/ide/rstudio-results-page.png)
--->
 
 Output that has no HTML view yet, such as PROC COMPARE, gets a one-line
 note on the page. `sas_listing()` gives its listing.
@@ -131,6 +131,8 @@ Printing a result shows its HTML document in the Viewer
 (see `?sasonr_print`). When the results page shows that output, the
 Viewer shows the results page again, at that output. The console shows
 the log, the listing and the data sets as usual.
+
+![Printing a result in the RStudio Console; the Viewer keeps the results page](figures/ide/rstudio-results-console.png)
 
 A run of `sas_run()` without `session` has no results page.
 Printing its result shows its own HTML document.
