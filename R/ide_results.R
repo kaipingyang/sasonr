@@ -14,7 +14,7 @@
 #' stops each submission with an error before it runs.
 #' `options(sasonr.ide = FALSE)` turns off every IDE feature: the session
 #' keeps no output for the page, and `sas_results()` does not open it.
-#' A run of [sas_run()] without `session` has no results page: printing its
+#' Without `session`, [sas_run()] has no results page: printing its
 #' result shows its output in the viewer.
 #'
 #' A session keeps its procedure output for the page in an interactive R

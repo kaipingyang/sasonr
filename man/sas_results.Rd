@@ -28,7 +28,7 @@ turns that off (see \link{sasonr_ide}); \code{sas_results()} still opens the pag
 stops each submission with an error before it runs.
 \code{options(sasonr.ide = FALSE)} turns off every IDE feature: the session
 keeps no output for the page, and \code{sas_results()} does not open it.
-A run of \code{\link[=sas_run]{sas_run()}} without \code{session} has no results page: printing its
+Without \code{session}, \code{\link[=sas_run]{sas_run()}} has no results page: printing its
 result shows its output in the viewer.
 
 A session keeps its procedure output for the page in an interactive R
