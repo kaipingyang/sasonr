@@ -89,6 +89,37 @@ ide_logtab_can_open <- function(caps) {
 # The adapter: open `file` with the cursor on `line` (column 1).
 ide_logtab_api <- function(file, line) {
   rstudioapi::navigateToFile(file, line = line, column = 1L)
+  ide_logtab_settle(file, line)
+}
+
+# RStudio moves the cursor of a tab that is already open before it reloads
+# the rewritten file, so the cursor stays at the end of the old text.  When
+# the active editor holds the file but not yet `line` lines, wait (at most
+# `wait` seconds) until it does and move the cursor again.
+ide_logtab_settle <- function(file, line, wait = 1) {
+  if (!ide_has_fun("getSourceEditorContext")) {
+    return(invisible(FALSE))
+  }
+  path <- normalizePath(file, mustWork = FALSE)
+  deadline <- Sys.time() + wait
+  stale <- FALSE
+  repeat {
+    ctx <- tryCatch(rstudioapi::getSourceEditorContext(), error = function(e) NULL)
+    same <- !is.null(ctx) &&
+      identical(normalizePath(ctx$path %||% "", mustWork = FALSE), path)
+    if (same && length(ctx$contents) >= line) {
+      break
+    }
+    if (Sys.time() > deadline) {
+      return(invisible(FALSE))
+    }
+    stale <- TRUE
+    Sys.sleep(0.05)
+  }
+  if (stale) {
+    rstudioapi::navigateToFile(file, line = line, column = 1L)
+  }
+  invisible(TRUE)
 }
 
 # Open `file` at its last line: TRUE when the call did not fail; a failure

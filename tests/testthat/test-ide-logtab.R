@@ -184,3 +184,38 @@ test_that("a failing navigateToFile() gives one warning and leaves the results u
   # the file is still written
   expect_identical(readLines(lt_file(s)), c(r1$log, r2$log))
 })
+
+test_that("the adapter moves the cursor again once the editor has reloaded the file", {
+  skip_if_not_installed("rstudioapi")
+  f <- withr::local_tempfile(lines = paste("line", 1:11))
+  nav <- list()
+  polls <- 0L
+  local_mocked_bindings(ide_has_fun = function(name) TRUE)
+  local_mocked_bindings(
+    navigateToFile = function(file, line = -1L, column = -1L, ...) {
+      nav[[length(nav) + 1L]] <<- line
+      invisible()
+    },
+    # the editor holds the old text (5 lines) for two polls
+    getSourceEditorContext = function(...) {
+      polls <<- polls + 1L
+      list(path = f, contents = if (polls < 3L) paste("line", 1:5) else paste("line", 1:11))
+    },
+    .package = "rstudioapi"
+  )
+  expect_true(ide_logtab_api(f, 11L))
+  expect_identical(nav, list(11L, 11L))
+  # an editor that already holds the text: one call, no wait
+  nav <- list()
+  expect_true(ide_logtab_api(f, 11L))
+  expect_identical(nav, list(11L))
+  # an editor that never shows the file: give up after `wait`
+  local_mocked_bindings(
+    getSourceEditorContext = function(...) list(path = "other.R", contents = ""),
+    .package = "rstudioapi"
+  )
+  expect_false(ide_logtab_settle(f, 11L, wait = 0.1))
+  # without getSourceEditorContext(): no wait
+  local_mocked_bindings(ide_has_fun = function(name) FALSE)
+  expect_false(ide_logtab_settle(f, 11L))
+})
