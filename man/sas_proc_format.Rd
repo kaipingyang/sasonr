@@ -8,8 +8,11 @@ sas_proc_format(..., options = NULL, .settings = sas_settings())
 }
 \arguments{
 \item{...}{The statements: arguments named \code{value}, \code{invalue} or
-\code{picture}, each a string with the text of the statement after its
-keyword. A text held in a variable is injected with \verb{!!}.}
+\code{picture}, each one string with the text of the statement after its
+keyword. A text held in a variable is injected with \verb{!!}
+(\code{value = !!txt}); a variable name alone is an error. The text is not
+given to the macro processor: a macro reference (\verb{&name}, \verb{\%name})
+outside single-quoted strings stops with an "unsupported" error.}
 
 \item{options}{The options of the PROC FORMAT statement:
 \code{\link[=sas_format_options]{sas_format_options()}}, or a list of them.}
@@ -23,7 +26,8 @@ A \code{sasonr_format_catalog}: a named list of format definitions,
 keyed \code{"value:name"}, \code{"value:$name"} (character formats; PICTURE
 formats are numeric VALUE formats) and \code{"invalue:name"}. Printing it
 lists the formats with their type and number of ranges. Catalogs combine
-with \code{c()}, a later definition of a format replacing an earlier one.
+with \code{c()}, a later definition of a format replacing an earlier one;
+the formats of a session join with \code{c(sas_proc_format(), sas_settings(s)$formats, catalog)} (a catalog first).
 }
 \description{
 The procedure form of PROC FORMAT: user formats and informats defined

@@ -197,3 +197,133 @@ test_that("sas_format_options() takes the implemented options", {
   expect_s3_class(sas_proc_format(options = o, value = "yn 1 = 'Yes'"), "sasonr_format_catalog")
   expect_error(sas_format_options(maxlablen = "8"), class = "sasonr_error")
 })
+
+# The catalog of the procedure form against the session catalog of the same
+# PROC FORMAT step of a program (`stmts`: named statement texts; `before`: a
+# program run first, whose formats the settings of the procedure hold).
+fm_expect_same <- function(stmts, before = NULL) {
+  prog <- paste0(
+    "proc format;\n",
+    paste0("  ", names(stmts), " ", unlist(stmts), ";\n", collapse = ""),
+    "run;\n"
+  )
+  s <- sas_session()
+  on.exit(sas_session_close(s))
+  if (!is.null(before)) {
+    invisible(sas_run(before, session = s))
+  }
+  st <- sas_settings(s)
+  old <- names(st$formats)
+  invisible(sas_run(prog, session = s))
+  all <- sas_settings(s)$formats
+  ref <- all[setdiff(names(all), old)]
+  got <- rlang::inject(sas_proc_format(!!!stmts, .settings = st))
+  expect_identical(sort(names(got)), sort(names(ref)))
+  expect_identical(unclass(got)[names(ref)], ref)
+  invisible(got)
+}
+
+test_that("the catalog equals the program's for the forms of the statements", {
+  # OTHER, missing, exclusive ranges
+  fm_expect_same(list(value = "lt . = 'dot' 1 <-< 5 = 'in' 5 - high = 'hi' other = 'out'"))
+  fm_expect_same(list(value = "$cf 'a' - 'c' = 'abc' other = 'z'"))
+  # DEFAULT=
+  fm_expect_same(list(value = "dw (default=3) 1 = 'abcdefgh'"))
+  # PICTURE options
+  fm_expect_same(list(
+    picture = "pf low - high = '00,009' (prefix = '$')",
+    picture = "pm low - high = '0009' (mult = 100)",
+    picture = "pn low - high = 'ab9' (noedit)"
+  ))
+  # INVALUE with _SAME_ and _ERROR_
+  fm_expect_same(list(invalue = "iv 'A' = 1 'B' = _same_ other = _error_"))
+  # a name defined twice in one step: the later definition
+  got <- fm_expect_same(list(value = "dup 1 = 'one'", value = "dup 1 = 'uno'"))
+  expect_identical(got[["value:dup"]]$entries[[1]]$label, "uno")
+  # a nested format takes its default width from the formats of the settings
+  inner <- "proc format; value inner 1 = 'a long label'; run;"
+  fm_expect_same(list(value = "outer 1 - 5 = [inner.] other = 'o'"), before = inner)
+})
+
+test_that("the format options without an implementation fail loud in a program", {
+  for (o in c("min=4", "max=10", "fuzz=0.1", "just", "upcase", "notsorted")) {
+    expect_error(
+      sas_run(paste0("proc format; value zz (", o, ") 1 = 'a'; run;")),
+      class = "sasonr_unsupported"
+    )
+    expect_error(
+      sas_proc_format(value = !!paste0("zz (", o, ") 1 = 'a'")),
+      class = "sasonr_unsupported"
+    )
+  }
+})
+
+test_that("a statement is a string; a variable is injected with !!", {
+  txt <- "a 1 = 'x'"
+  expect_error(sas_proc_format(value = txt), "!!txt", class = "sasonr_error")
+  expect_error(sas_proc_format(value = paste0("a 1 = ", "'x'")), "string", class = "sasonr_error")
+  expect_error(sas_proc_format(value = c("a 1 = 'x'", "b 1 = 'y'")), class = "sasonr_error")
+  expect_named(sas_proc_format(value = !!txt), "value:a")
+  s <- sas_session()
+  expect_error(s |> sas_proc_step(sas_proc_format(value = txt)), "!!txt", class = "sasonr_error")
+  s |> sas_proc_step(sas_proc_format(value = !!txt))
+  expect_named(sas_settings(s)$formats, "value:a")
+  sas_session_close(s)
+})
+
+test_that("macro references in a statement fail loud; single-quoted text stays as it is", {
+  expect_error(sas_proc_format(value = "m 1 = \"&x\""), "macro", class = "sasonr_unsupported")
+  expect_error(sas_proc_format(value = "m 1 = &x"), class = "sasonr_unsupported")
+  expect_error(sas_proc_format(value = "m 1 = \"%f\""), class = "sasonr_unsupported")
+  expect_error(sas_proc_format(value = "&n 1 = 'a'"), class = "sasonr_unsupported")
+  cat1 <- sas_proc_format(value = "m 1 = '&x' 2 = '%f' 3 = \"50%\"")
+  expect_identical(
+    vapply(cat1[["value:m"]]$entries, `[[`, "", "label"),
+    c("&x", "%f", "50%")
+  )
+  s <- sas_session()
+  invisible(sas_run("%let x = Hi;", session = s))
+  expect_error(
+    s |> sas_proc_step(sas_proc_format(value = "m 1 = \"&x\"")),
+    class = "sasonr_unsupported"
+  )
+  sas_session_close(s)
+  # the translation of a program resolves the reference first
+  r <- sas_run(
+    "%let x = Hi;\nproc format; value m 1 = \"&x\"; run;\ndata a; length t $ 2; t = put(1, m.); run;\n"
+  )
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
+  expect_match(txt, "sas_proc_format(value = \"m 1 = 'Hi'\")", fixed = TRUE)
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = as.character(sas_script(r))), env))
+  expect_identical(sas_work(env$s)$a$t, "Hi")
+  # an unresolved reference: the script never hands a macro trigger to the
+  # procedure form (it keeps the step's text, or the literal in single quotes)
+  r <- suppressWarnings(sas_run("proc format; value m 1 = \"&nosuch\"; run;"))
+  sc <- sas_script(r)
+  txt <- paste(script_flat(sc), collapse = "\n")
+  expect_false(grepl("sas_proc_format(value = \"m 1 = \\\"&", txt, fixed = TRUE), label = txt)
+  env <- new.env(parent = globalenv())
+  suppressWarnings(suppressMessages(eval(parse(text = as.character(sc)), env)))
+  expect_identical(sas_settings(env$s)$formats[["value:m"]]$entries[[1]]$label, "&nosuch")
+  # the R call of a step whose text keeps a macro trigger: none (the step
+  # keeps its SAS form)
+  step <- sasonr:::parse_program("proc format; value m 1 = \"&nosuch\"; run;")$steps[[1]]
+  expect_null(sasonr:::proc_call_of_ir(step))
+})
+
+test_that("catalogs combine with the catalog of a session", {
+  s <- sas_session()
+  invisible(sas_run("proc format; value yn 1 = 'Yes'; run;", session = s))
+  extra <- sas_proc_format(value = "$sexf 'F' = 'Female'")
+  all <- c(sas_proc_format(), sas_settings(s)$formats, extra)
+  expect_s3_class(all, "sasonr_format_catalog")
+  expect_setequal(names(all), c("value:yn", "value:$sexf"))
+  expect_error(c(sas_proc_format(), list(1)), class = "sasonr_error")
+  sas_session_close(s)
+})
+
+test_that("a PICTURE format with nested labels prints as PICTURE", {
+  out <- capture.output(print(sas_proc_format(picture = "pn low - high = [8.2]")))
+  expect_true(any(grepl("PN +PICTURE", out)))
+})

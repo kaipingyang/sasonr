@@ -570,6 +570,11 @@ proc_call_of_ir <- function(step, src = NULL) {
       if (is.null(v)) {
         return(NULL)
       }
+      # PROC FORMAT text with a macro reference left in it (an unresolved
+      # one): the procedure form refuses it, so the step keeps its SAS form
+      if (identical(name, "format") && is.character(v) && format_text_has_macro(v)) {
+        return(NULL)
+      }
       args <- c(args, stats::setNames(list(v), s$stmt))
     }
     if (form) {

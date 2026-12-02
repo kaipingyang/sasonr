@@ -70,8 +70,11 @@ sas_format_options <- function(
 #' than DEFAULT= (MULTILABEL, NOTSORTED, MIN=, MAX=, FUZZ=, JUST, UPCASE).
 #'
 #' @param ... The statements: arguments named `value`, `invalue` or
-#'   `picture`, each a string with the text of the statement after its
-#'   keyword. A text held in a variable is injected with `!!`.
+#'   `picture`, each one string with the text of the statement after its
+#'   keyword. A text held in a variable is injected with `!!`
+#'   (`value = !!txt`); a variable name alone is an error. The text is not
+#'   given to the macro processor: a macro reference (`&name`, `%name`)
+#'   outside single-quoted strings stops with an "unsupported" error.
 #' @param options The options of the PROC FORMAT statement:
 #'   [sas_format_options()], or a list of them.
 #' @param .settings The settings the definitions read: a nested format with
@@ -81,7 +84,9 @@ sas_format_options <- function(
 #'   keyed `"value:name"`, `"value:$name"` (character formats; PICTURE
 #'   formats are numeric VALUE formats) and `"invalue:name"`. Printing it
 #'   lists the formats with their type and number of ranges. Catalogs combine
-#'   with `c()`, a later definition of a format replacing an earlier one.
+#'   with `c()`, a later definition of a format replacing an earlier one;
+#'   the formats of a session join with `c(sas_proc_format(),
+#'   sas_settings(s)$formats, catalog)` (a catalog first).
 #' @seealso [sas_settings()] to give the catalog to a procedure,
 #'   [sas_proc_step()] for the step in a session.
 #' @examples
@@ -175,7 +180,47 @@ format_form_check <- function(stmts, env) {
       class = "sasonr_error"
     )
   }
+  # each statement is one string (a symbol would be read as the format name)
+  for (i in seq_along(stmts)) {
+    e <- stmts[[i]]
+    if (!rlang::is_string(e) || is.na(e)) {
+      hint <- if (is.symbol(e)) {
+        paste0("For a text held in a variable use `", nms[i], " = !!", as.character(e), "`.")
+      } else {
+        paste0("Build the text first and inject it: `", nms[i], " = !!txt`.")
+      }
+      rlang::abort(
+        c(
+          paste0(
+            "`",
+            nms[i],
+            "` of `sas_proc_format()` takes the text of the statement as one string."
+          ),
+          i = hint
+        ),
+        class = "sasonr_error"
+      )
+    }
+    if (format_text_has_macro(e)) {
+      abort_unsupported(
+        paste0(
+          "a macro reference in `",
+          nms[i],
+          "` of `sas_proc_format()` (the procedure form does not resolve macro references)"
+        ),
+        1L
+      )
+    }
+  }
   invisible()
+}
+
+# Whether the text of a statement holds a macro trigger (`&name`, `%name`)
+# outside single-quoted strings: the lexer marks them (macro variable and
+# macro tokens, double-quoted strings with a trigger).
+format_text_has_macro <- function(text) {
+  tok <- tryCatch(sas_lex(text), error = function(e) NULL)
+  !is.null(tok) && any(tok$type %in% c("str_macro", "macro_var", "macro"))
 }
 
 # The step IR of a call of sas_proc_format(): `stmts` the statements
@@ -256,9 +301,13 @@ c.sasonr_format_catalog <- function(...) {
     if (is.null(x)) {
       next
     }
-    if (!inherits(x, "sasonr_format_catalog")) {
+    # a catalog, or the formats of a settings object (sas_settings(s)$formats)
+    if (!inherits(x, "sasonr_format_catalog") && !format_defs_ok(x)) {
       rlang::abort(
-        "`c()` combines format catalogs of `sas_proc_format()` only.",
+        c(
+          "`c()` combines format catalogs of `sas_proc_format()` and the formats of `sas_settings()`.",
+          i = "Start with a catalog: `c(sas_proc_format(), sas_settings(s)$formats, catalog)`."
+        ),
         class = "sasonr_error"
       )
     }
@@ -267,6 +316,31 @@ c.sasonr_format_catalog <- function(...) {
     }
   }
   new_sasonr_format_catalog(out)
+}
+
+# Whether `x` is a plain list of format definitions keyed as a catalog.
+format_defs_ok <- function(x) {
+  if (!is.list(x) || is.object(x)) {
+    return(FALSE)
+  }
+  if (!length(x)) {
+    return(TRUE)
+  }
+  nms <- names(x)
+  !is.null(nms) &&
+    all(grepl("^(value|invalue):", nms)) &&
+    all(vapply(
+      seq_along(x),
+      function(i) {
+        d <- x[[i]]
+        is.list(d) &&
+          rlang::is_string(d$kind) &&
+          rlang::is_string(d$name) &&
+          rlang::is_bool(d$char) &&
+          identical(nms[i], paste0(d$kind, ":", if (d$char) "$", d$name))
+      },
+      NA
+    ))
 }
 
 #' @export
@@ -285,7 +359,7 @@ format.sasonr_format_catalog <- function(x, ...) {
   kind <- vapply(
     v,
     function(d) {
-      pic <- any(vapply(d$entries, function(e) !is.null(e$picture), NA))
+      pic <- isTRUE(d$picture) || any(vapply(d$entries, function(e) !is.null(e$picture), NA))
       if (pic) "PICTURE" else toupper(d$kind)
     },
     ""

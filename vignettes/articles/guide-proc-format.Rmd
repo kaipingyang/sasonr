@@ -140,6 +140,25 @@ pts |>
 The same works for the other procedures, such as `sas_proc_freq()` and
 `sas_proc_means()`.
 
+The formats of a session join a catalog with `c()`.
+Start with a catalog, so that `c()` makes a catalog:
+
+```{r}
+s_fmts <- c(
+  sas_proc_format(),
+  sas_settings(s)$formats,
+  fmts
+)
+s_fmts
+```
+
+A statement text held in a variable is injected with `!!`:
+
+```{r}
+txt <- "grade 1 = 'Mild' 2 = 'Moderate' 3 = 'Severe'"
+sas_proc_format(value = !!txt)
+```
+
 ## PICTURE formats
 
 * Digit selector `9` writes a digit and keeps zeros.
@@ -180,3 +199,7 @@ They stop with a `sasonr_unsupported` condition, in a program and in
 
 The SELECT and EXCLUDE statements are not arguments of `sas_proc_format()`:
 the call fails with an error.
+
+`sas_proc_format()` does not resolve macro references.
+A `&name` or `%name` outside single quotes in a statement text stops with a
+`sasonr_unsupported` condition; in single quotes it is text, as in a program.

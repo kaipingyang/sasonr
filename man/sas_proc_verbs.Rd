@@ -6,7 +6,7 @@
 \alias{sas_proc_datasets}
 \alias{sas_proc_append}
 \alias{sas_proc_delete}
-\title{PROC SORT, FORMAT, DATASETS and other procedures as R calls}
+\title{PROC SORT, DATASETS and other procedures as R calls}
 \usage{
 sas_proc_sort(session, data = NULL, out = NULL, ..., .sas_src = NULL)
 

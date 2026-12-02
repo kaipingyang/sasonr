@@ -1242,7 +1242,7 @@ format_def_value <- function(d) {
   }
   # a PICTURE is a numeric format of the catalogue's VALUE kind
   kind <- if (d$kind == "picture") "value" else d$kind
-  list(
+  out <- list(
     kind = kind,
     name = d$name,
     char = d$char,
@@ -1250,6 +1250,11 @@ format_def_value <- function(d) {
     default_w = dw,
     upcase = isTRUE(d$opts$upcase)
   )
+  # (a PICTURE format, for the summary of a catalog)
+  if (d$kind == "picture") {
+    out$picture <- TRUE
+  }
+  out
 }
 
 translate_proc_format <- function(step) {

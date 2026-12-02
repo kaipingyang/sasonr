@@ -23,6 +23,9 @@ the development version provides.
   argument moved to the step form: `s |> sas_proc_step(sas_proc_format(...))`
   replaces `s |> sas_proc_format(...)`, and `sas_script()` writes that call.
   The options of the PROC statement are `options = sas_format_options()`.
+  Each statement is one string (`value = !!txt` for a text in a variable);
+  a macro reference in it stops with an "unsupported" error, as the
+  procedure form has no macro processor.
   The format options MIN=, MAX=, FUZZ=, JUST, UPCASE and NOTSORTED of a
   VALUE or INVALUE statement now stop with an "unsupported" error in
   programs too; before they were accepted, and all of them but UPCASE were

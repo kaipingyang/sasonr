@@ -1360,11 +1360,11 @@ script_sql_chunks <- function(text, line) {
 #'   its SAS text, as in [sas_run()].
 #' * The PROC verbs ([sas_proc_sort()] and the others) take R arguments
 #'   (their own page, [sas_proc_verbs]); PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
-#'   TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT steps are
+#'   TABULATE, COMPARE, CONTENTS, TRANSPOSE, PRINT and FORMAT steps are
 #'   [sas_proc_step()] with the call of the procedure form
 #'   ([sas_proc_means()], [sas_proc_univariate()], [sas_proc_freq()],
 #'   [sas_proc_tabulate()], [sas_proc_compare()], [sas_proc_contents()],
-#'   [sas_proc_transpose()], [sas_proc_print()]).
+#'   [sas_proc_transpose()], [sas_proc_print()], [sas_proc_format()]).
 #' * `sas_proc_sql()`: the SQL statements of a PROC SQL step.
 #' * `sas_macro_put()`: in the trace of a run, the lines a macro invocation
 #'   wrote with %PUT while it was expanded (outside its steps).
@@ -1451,7 +1451,7 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
   script_submit(session, .sas_src$text, .sas_src$lines[1], override = exprs, level = level)
 }
 
-#' PROC SORT, FORMAT, DATASETS and other procedures as R calls
+#' PROC SORT, DATASETS and other procedures as R calls
 #'
 #' Run a PROC SORT, DATASETS, APPEND or DELETE step in a session from R arguments; the log,
 #' the listing and WORK of the session change as with [sas_run()]. These are
