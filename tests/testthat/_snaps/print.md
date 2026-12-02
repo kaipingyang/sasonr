@@ -21,7 +21,6 @@
       B        1    1       3.0000000
       -------------------------------
       
-      
       -- Output data sets --
       
       STATS: 3 obs, 4 vars
@@ -42,7 +41,6 @@
       5            var x;
       6          run;
       
-      
       -- Listing --
       
       The MEANS Procedure
@@ -53,7 +51,6 @@
       -----------------
       1       1.0000000
       -----------------
-      
       
       -- WORK data sets --
       
