@@ -1049,8 +1049,10 @@ means_cell_stats <- function(x, f, w, stats, sp, two_sided) {
   out
 }
 
-# Level table of one CLASS variable within a BY group.
-means_class_levels <- function(x, f, cl, info) {
+# Level table of one CLASS variable within a BY group.  ORDER=FREQ: descending
+# count, tied levels in the order of their first row (data order); ties under
+# ORDER=FREQ DESCENDING are not supported and fail loud.
+means_class_levels <- function(x, f, cl, info, proc = "MEANS") {
   key <- proc_group_key(x, info)
   u <- unique(key)
   first <- match(u, key)
@@ -1067,18 +1069,43 @@ means_class_levels <- function(x, f, cl, info) {
     cl$order,
     internal = proc_internal_order(rep_val),
     data = order(first),
-    formatted = order(proc_value_text(rep_val, info), method = "radix"),
+    formatted = class_formatted_order(rep_val, info, proc),
     freq = {
       cnt <- vapply(split(f, factor(grp, levels = seq_along(u))), sum, 1)
-      io <- proc_internal_order(rep_val)
-      rank_int <- match(seq_along(u), io)
-      order(-cnt, rank_int)
+      if (cl$descending && anyDuplicated(cnt)) {
+        abort_unsupported(paste("PROC", proc, "ORDER=FREQ DESCENDING with tied counts"))
+      }
+      order(-cnt, first)
     }
   )
   if (cl$descending) {
     ord <- rev(ord)
   }
   list(keys = u[ord], values = rep_val[ord], key = key)
+}
+
+# ORDER=FORMATTED: the levels sorted by their formatted text.  A numeric value
+# without a format is written with BEST12., right-aligned, and TABULATE sorts
+# that text with its leading blanks (9 before -1 before 10).  Where the
+# alignment changes the order (texts of different lengths), the other
+# built-in numeric formats and PROC MEANS / SUMMARY are not supported and
+# fail loud.
+class_formatted_order <- function(v, info, proc) {
+  txt <- proc_value_text(v, info)
+  builtin <- is.numeric(v) && (is.null(info$fmt) || is.null(user_fmt(info$fmt$name, FALSE)))
+  if (builtin && length(unique(nchar(txt))) > 1L) {
+    best <- is.null(info$fmt) || identical(info$fmt$name, "best")
+    if (!identical(proc, "TABULATE") || !best) {
+      abort_unsupported(paste0(
+        "PROC ",
+        proc,
+        " ORDER=FORMATTED on numeric values whose formatted text differs in length",
+        if (!is.null(info$fmt)) paste0(" (format ", info$fmt$text, ")")
+      ))
+    }
+    txt <- sas_format(v, info$fmt)
+  }
+  order(txt, method = "radix")
 }
 
 # The class-variable subsets (as logical masks over `class`) for each _TYPE_.
@@ -1804,6 +1831,15 @@ means_tables <- function(df, sp, cells_by, print_types) {
   tables
 }
 
+# Printed text of a CLASS value: a character value without a format keeps its
+# leading blanks (" a" and "a" are two levels with two labels).
+means_class_text <- function(x, info) {
+  if (is.character(x) && is.null(info$fmt)) {
+    return(sas_rt_rtrim(x))
+  }
+  proc_value_text(x, info)
+}
+
 # Listing template base.summary: the printed MEANS table of one Summary table
 # (panels of statistics after the class, N Obs, Variable and Label columns).
 listing_base_summary <- function(tb, ls) {
@@ -1837,7 +1873,7 @@ listing_base_summary <- function(tb, ls) {
   for (i in seq_len(n)) {
     txt <- vapply(
       seq_len(nrow(ccols)),
-      function(z) proc_value_text(tb[[ccols$name[z]]][i], ccols$info[[z]]),
+      function(z) means_class_text(tb[[ccols$name[z]]][i], ccols$info[[z]]),
       ""
     )
     same <- if (is.null(prev)) rep(FALSE, length(txt)) else cumprod(txt == prev) == 1

@@ -344,7 +344,7 @@ tab_levels <- function(x, cl, info, line) {
     ord <- if (cl$descending) order(cnt) else order(-cnt, seq_along(cnt))
     l <- list(keys = base$keys[ord], values = base$values[ord], key = base$key)
   } else {
-    l <- means_class_levels(x, rep(1, length(x)), cl, info)
+    l <- means_class_levels(x, rep(1, length(x)), cl, info, proc = "TABULATE")
   }
   l$idx <- match(l$key, l$keys)
   l

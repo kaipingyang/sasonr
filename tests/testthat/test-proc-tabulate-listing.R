@@ -1255,3 +1255,25 @@ test_that("a table without a row dimension wider than the line is split into pan
   expect_identical(sum(l == "(Continued)"), 2L)
   expect_true(any(grepl("^\\|    v11     \\|", l)))
 })
+
+test_that("ORDER=FORMATTED sorts numeric levels by their right-aligned BEST12. text", {
+  d <- "data d; input x @@; datalines;\n10 9 100 -1\n;\n"
+  for (fmt in c("", "format x best12.;")) {
+    l <- tab_listing(paste0(
+      d,
+      "proc tabulate data=d order=formatted; class x; ",
+      fmt,
+      " table x, n; run;"
+    ))
+    lev <- trimws(sub("^\\|([^|]*)\\|.*$", "\\1", l[grepl("^\\|-?[0-9]", l)]))
+    expect_identical(lev, c("9", "-1", "10", "100"))
+  }
+  # another built-in format whose texts differ in length is not established
+  expect_error(
+    tab_listing(paste0(
+      d,
+      "proc tabulate data=d order=formatted; class x; format x 5.1; table x, n; run;"
+    )),
+    class = "sasonr_unsupported"
+  )
+})

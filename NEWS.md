@@ -1094,6 +1094,15 @@ the development version provides.
 
 ## Procedures
 
+* PROC MEANS and SUMMARY with `ORDER=FREQ` keep levels with the same count
+  in the order of their first observation, in the listing and in the OUTPUT
+  data set; tied counts with `DESCENDING` fail loud. PROC TABULATE with
+  `ORDER=FORMATTED` sorts numeric levels by their BEST12. text as it is
+  written, right-aligned (`9`, `-1`, `10`, `100`); PROC MEANS and other
+  built-in numeric formats fail loud when the alignment changes that order.
+  The PROC MEANS listing prints a character CLASS value with its leading
+  blanks, so `" a"` and `"a"` are two labelled rows.
+
 * PROC MEANS builds its output as ODS tables (the `Summary` table, with the
   BY groups, the titles and the column headers); the listing and the HTML
   destination render the same table. `sas_html(x, file, log = FALSE)` writes

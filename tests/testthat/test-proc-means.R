@@ -369,3 +369,43 @@ test_that("a negative WAYS value warns and is ignored; a fractional one is trunc
     squish(sas_run(paste0(d, "proc means data=a mean; class g h; ways 1; var x; run;"))$listing)
   )
 })
+
+test_that("ORDER=FREQ keeps tied levels in data order", {
+  d <- "data d; input g $ x @@; datalines;\nb 1 a 1 a 1 b 1 c 1\n;\n"
+  res <- sas_run(paste0(
+    d,
+    "proc means data=d order=freq n; class g; var x; output out=o n=n; run;"
+  ))
+  expect_equal(res$work$o$g, c("", "b", "a", "c"))
+  expect_equal(squish(res$listing)[6:8], c("b 2 2", "a 2 2", "c 1 1"))
+  r2 <- sas_run(paste0(d, "proc summary data=d order=freq; class g; var x; output out=o n=n; run;"))
+  expect_equal(r2$work$o$g, c("", "b", "a", "c"))
+  # the tie order under DESCENDING is not established
+  expect_error(
+    sas_run(paste0(d, "proc means data=d n; class g / order=freq descending; var x; run;")),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("ORDER=FORMATTED on numeric texts of different lengths fails loud", {
+  d <- "data d; input x @@; datalines;\n10 9 100 -1\n;\n"
+  expect_error(
+    sas_run(paste0(d, "proc means data=d order=formatted n; class x; var x; run;")),
+    class = "sasonr_unsupported"
+  )
+  # texts of one length sort the same with or without the alignment
+  res <- sas_run(paste0(
+    "data d; input x @@; datalines;\n3 1 2\n;\n",
+    "proc means data=d order=formatted noprint; class x; var x; output out=o n=n; run;"
+  ))
+  expect_equal(res$work$o$x, c(NA, 1, 2, 3))
+})
+
+test_that("character class values that differ in leading blanks print as two rows", {
+  res <- sas_run(
+    "data d; input g $char3. x; datalines;\n a 1\na  2\na  3\n a 4\n;\nproc means data=d n sum; class g; var x; run;"
+  )
+  l <- res$listing[nzchar(trimws(res$listing))]
+  rows <- l[startsWith(trimws(l), "a")]
+  expect_equal(substr(rows, 1, 10), c(" a       2", "a        2"))
+})
