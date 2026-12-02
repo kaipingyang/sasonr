@@ -1,8 +1,25 @@
 # Generated code as language objects: exact display, runnable display text.
 
 test_that("displayed literals parse back to identical values", {
-  vals <- list(0.1 + 0.2, 1 / 3, 1e-300, .Machine$double.xmin / 4, -0, NA_real_, NA_character_, NA, NA_integer_,
-               Inf, -Inf, 5L, "a\"b", "tab\there", "caf\xe9", 1e22, -123.456)
+  vals <- list(
+    0.1 + 0.2,
+    1 / 3,
+    1e-300,
+    .Machine$double.xmin / 4,
+    -0,
+    NA_real_,
+    NA_character_,
+    NA,
+    NA_integer_,
+    Inf,
+    -Inf,
+    5L,
+    "a\"b",
+    "tab\there",
+    "caf\xe9",
+    1e22,
+    -123.456
+  )
   for (v in vals) {
     e <- call("<-", as.name("x"), v)
     back <- eval(parse(text = cg_render(list(e)), keep.source = FALSE)[[1]][[3]])
@@ -13,11 +30,21 @@ test_that("displayed literals parse back to identical values", {
 })
 
 test_that("a pipeline is displayed with |> and runs as the nested call", {
-  p <- cg_pipe(quote(data.frame(x = 1:4)),
-               list(quote(dplyr::filter(x > 1)), quote(dplyr::mutate(y = x * 2))), target = ".d")
+  p <- cg_pipe(
+    quote(data.frame(x = 1:4)),
+    list(quote(dplyr::filter(x > 1)), quote(dplyr::mutate(y = x * 2))),
+    target = ".d"
+  )
   txt <- cg_render(list(p), header = "# ---- a pipeline")
-  expect_equal(strsplit(txt, "\n")[[1]],
-               c("# ---- a pipeline", ".d <- data.frame(x = 1:4) |>", "  dplyr::filter(x > 1) |>", "  dplyr::mutate(y = x * 2)"))
+  expect_equal(
+    strsplit(txt, "\n")[[1]],
+    c(
+      "# ---- a pipeline",
+      ".d <- data.frame(x = 1:4) |>",
+      "  dplyr::filter(x > 1) |>",
+      "  dplyr::mutate(y = x * 2)"
+    )
+  )
   e1 <- new.env()
   eval(cg_exec(list(p)), e1)
   e2 <- new.env()
@@ -40,7 +67,8 @@ cgl_progs <- c(
     "substr(s, 1, 1) = 'Q'; select (g); when ('A') m = 1; when ('B', 'C') m = 2; otherwise m = 3; end;",
     "if v > 1 then put 'big ' v= s=; else if v > 0 then w = 1; else do; w = 2; z = 3; end;",
     "j = 0; do while (j < 2); j + 1; end; do until (j > 4); j + 1; if j = 3 then continue; end;",
-    "do q = 'a', 'b'; end; call sortn(v, w); if m < 3; run;")
+    "do q = 'a', 'b'; end; call sortn(v, w); if m < 3; run;"
+  )
 )
 
 test_that("the displayed code of a DATA step parses to the objects that run", {
@@ -63,7 +91,9 @@ test_that("running the displayed code gives the same WORK as sas_run()", {
     log_buffer_init(env)
     env$.lst <- character()
     env$.meta <- list()
-    for (s in tr$steps) eval(parse(text = s$code, keep.source = FALSE), envir = env)
+    for (s in tr$steps) {
+      eval(parse(text = s$code, keep.source = FALSE), envir = env)
+    }
     for (ds in names(r$work)) {
       got <- dplyr::mutate(env$work[[ds]], dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
       expect_identical(as.data.frame(got), as.data.frame(r$work[[ds]]), info = paste(nm, ds))

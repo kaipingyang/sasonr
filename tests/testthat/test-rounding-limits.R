@@ -10,7 +10,10 @@ test_that("w.d integer zeros: only inside the supported domain and at the known 
   expect_error(sas_f_putn(1234567890123456, "Z32.4"), class = "sasonr_unsupported")
   expect_error(sas_f_putn(939586291501115008, "32.4"), class = "sasonr_unsupported")
   expect_error(sas_f_putn(-1e15, "COMMA32.4"), class = "sasonr_unsupported")
-  expect_error(sas_run("data _null_; x = 1234567890123456; put x 32.4; run;"), class = "sasonr_unsupported")
+  expect_error(
+    sas_run("data _null_; x = 1234567890123456; put x 32.4; run;"),
+    class = "sasonr_unsupported"
+  )
   # the known points
   expect_identical(f(1e15, "COMMA32.4"), "1,000,000,000,000,000.0000")
   expect_identical(f(1e15, "DOLLAR32.4"), "$1,000,000,000,000,000.0000")
@@ -26,7 +29,10 @@ test_that("ROUNDE and ROUNDZ fail loud from |x/unit| = 2^49 as ROUND does", {
   expect_error(sas_f_round(507561523905906.125, 0.25), class = "sasonr_unsupported")
   expect_error(sas_f_rounde(507561523905906.125, 0.25), class = "sasonr_unsupported")
   expect_error(sas_f_roundz(507561523905906.125, 0.25), class = "sasonr_unsupported")
-  expect_error(sas_run("data _null_; y = rounde(507561523905906.125, 0.25); run;"), class = "sasonr_unsupported")
+  expect_error(
+    sas_run("data _null_; y = rounde(507561523905906.125, 0.25); run;"),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("integers from 1E18: w.d writes the exact digits; the shared kernel keeps the known point only", {
@@ -36,7 +42,7 @@ test_that("integers from 1E18: w.d writes the exact digits; the shared kernel ke
   expect_error(sas_f_putn(1e18, "COMMA32."), class = "sasonr_unsupported")
   expect_identical(trimws(sas_f_putn(26745296926266265600, "32.")), "26745296926266265600")
   expect_identical(drt(939586291501115008, 0L), "939586291501115008")
-  expect_identical(trimws(sas_f_putn(1e18, "8.")), "1E18")                # no fixed form fits: E notation
+  expect_identical(trimws(sas_f_putn(1e18, "8.")), "1E18") # no fixed form fits: E notation
 })
 
 test_that("ROUNDE: the unsupported window fails loud from 1.1E-12 |q| > 1E-6", {
@@ -44,7 +50,7 @@ test_that("ROUNDE: the unsupported window fails loud from 1.1E-12 |q| > 1E-6", {
   expect_error(sas_f_rounde(1000000.5 - 1.5e-6, 1), class = "sasonr_unsupported")
   expect_error(sas_f_rounde(1000000.5 - 1e-9, 1), class = "sasonr_unsupported")
   expect_equal(sas_f_rounde(1000.5 - 1.5e-6, 1), 1000) # small |q|: unchanged rule
-  expect_equal(sas_f_rounde(1000000.5, 1), 1000000)    # exact tie: even
+  expect_equal(sas_f_rounde(1000000.5, 1), 1000000) # exact tie: even
 })
 
 test_that("wide BEST E form: BEST16.-BEST19. and k = 13 fail loud outside the known forms", {
@@ -57,8 +63,13 @@ test_that("wide BEST E form: BEST16.-BEST19. and k = 13 fail loud outside the kn
   # k = 13 at BEST20. (-1.5E-12: 20 - 1 - 3 - 1 - 2 = 13 mantissa decimals)
   expect_error(sas_f_putn(-1.2345678901234567e-12, "BEST20."), class = "sasonr_unsupported")
   # BEST16.: mantissas of at most 4 significant digits
-  expect_identical(sas_f_putn(c(-1e15, 1e16, -1e16, 1e20, -1e20, 1.234e-7, -1.234e-7, 1e-10, -1e-10), "BEST16."),
-                   formatC(c("-1E15", "1E16", "-1E16", "1E20", "-1E20", "1.234E-7", "-1.234E-7", "1E-10", "-1E-10"), width = 16))
+  expect_identical(
+    sas_f_putn(c(-1e15, 1e16, -1e16, 1e20, -1e20, 1.234e-7, -1.234e-7, 1e-10, -1e-10), "BEST16."),
+    formatC(
+      c("-1E15", "1E16", "-1E16", "1E20", "-1E20", "1.234E-7", "-1.234E-7", "1E-10", "-1E-10"),
+      width = 16
+    )
+  )
   # BEST32. (k >= 14) unchanged
   expect_identical(trimws(sas_f_putn(1.2345678901234567e-6, "BEST32.")), "1.2345678901234E-6")
 })

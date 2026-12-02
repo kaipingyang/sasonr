@@ -300,7 +300,10 @@ the development version provides.
   laid out like the air formatter writes it: an expression that fits in 80
   columns stays on one line; a longer call puts one argument per line, a
   pipeline one step per line; a `mutate()` of several columns writes one
-  column per line. The code that runs is the code shown.
+  column per line. The code that runs is the code shown. The step calls of
+  `sas_script()` follow the same layout: a call too long for the line is
+  written as `s |>` and the verb on the next line, one argument per line,
+  with `.sas_src` on a line of its own.
 * PROC UNIVARIATE writes its printed output (without NOPRINT): the Moments,
   Basic Statistical Measures, Tests for Location, Quantiles and Extreme
   Observations tables of each analysis variable, with the mode Note and the
@@ -390,8 +393,8 @@ the development version provides.
   column is written on at most three lines, at the narrowest width that
   allows it (a longer label still fails loud). A variable name with an
   underscore and a lowercase-uppercase change that is wider than its values
-  (such as an AUTONAME name) fails loud: SAS splits it, at places not yet
-  measured.
+  (such as an AUTONAME name) fails loud: the places where such a name is
+  split are not implemented yet.
 * PROC SQL reads `DICTIONARY.COLUMNS` and `DICTIONARY.TABLES` (and the
   views `SASHELP.VCOLUMN` / `SASHELP.VTABLE`) for the WORK members, data
   sets and views: a query must restrict `libname = 'WORK'`, and the TABLES
@@ -411,7 +414,7 @@ the development version provides.
   `PCTLPTS=` with `PCTLPRE=` and `PCTLNAME=`, and
   34 statistics (N NMISS NOBS MEAN SUM STD VAR SKEWNESS KURTOSIS SUMWGT MAX
   MIN RANGE the quartiles and P1-P99 QRANGE MODE CSS USS CV STDMEAN T PROBT
-  MSIGN PROBM SIGNRANK PROBS). The OUT= columns follow the measured order
+  MSIGN PROBM SIGNRANK PROBS). The OUT= columns follow a fixed order
   (by statistic, then variable), carry SAS's labels, and the data set has
   type OUT and the label "Selected Summary Statistics" (with the percentile
   definition when a percentile is requested); the step writes no
@@ -438,7 +441,7 @@ the development version provides.
   `DESC`), `GROUP BY` of one result column and `SELECT DISTINCT` of one
   column (with the sort option NODUPKEY when the rows are unique by it), and
   `UNION` of one column ordered by it. Query shapes whose sort information
-  is not measured make PROC CONTENTS of the table fail loud. PROC CONTENTS
+  is not supported make PROC CONTENTS of the table fail loud. PROC CONTENTS
   also writes `Character Set ASCII` (it wrote ANSI), the `Sort Option
   NODUPKEY` line, and the names after `DESCENDING` as stored.
 * PROC FREQ: `RELRISK(CL=)` together with `RISKDIFF(CL=)` on a 2x2 table
@@ -490,10 +493,10 @@ the development version provides.
   page text of a page dimension (one section per page), the same width rule
   as PROC PRINT, a column heading over several columns setting a minimum
   width for each of them. A table wider than 9322 twips (it may be split
-  into column groups) and characters whose advance is not measured are an
+  into column groups) and characters whose advance is not known are an
   Unsupported error. PROC PRINT: the
   table rows, borders, heading and row-header styles, BY lines, SPLIT= line
-  breaks and the column widths (from the measured character advances of the
+  breaks and the column widths (from the character advances of the
   default fonts); the N line sets a minimum width for each column it spans
   (also with BY). Other procedures, options of the ODS RTF statement, titles
   in the document, and a destination left open at the end of the program are an Unsupported
@@ -975,7 +978,7 @@ the development version provides.
   outside ASCII. New `KSUBSTR` counts characters; for ASCII values it is
   `SUBSTR`, a value with bytes outside ASCII fails loud.
 * `ANY*` and `NOT*` take the class of a character outside ASCII from a
-  table of measured classes: every code point from U+00A0 to U+00FF, plus
+  table of classes: every code point from U+00A0 to U+00FF, plus
   U+0100, U+0152, U+0391, U+4E2D and U+20AC. Among them, the multiplication
   and division signs are neither letters nor punctuation, the micro sign is a
   lower case letter, the ordinal indicators and U+4E2D are letters that are
@@ -991,7 +994,7 @@ the development version provides.
   `COMPBL`, the `CAT` functions, `SCAN`, `SUBSTRN`, `COMPRESS`, `TRANSLATE`,
   `REVERSE` and `REPEAT`. Character lists and delimiters are sets of bytes;
   the `I` modifier and the class modifiers recognise ASCII characters only;
-  `ANY*` and `NOT*` classify the characters of a table of measured classes
+  `ANY*` and `NOT*` classify the characters of a table of classes
   (see above) and return the position of the first byte. A result that would leave part of a
   multi-byte character fails loud. A `CAT` result cut inside a character by a
   shorter target variable is blank, with the buffer WARNING and `_ERROR_`.

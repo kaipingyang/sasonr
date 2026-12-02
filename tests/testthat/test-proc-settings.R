@@ -18,7 +18,10 @@ test_that("a procedure computes from its settings, not from the session", {
   on.exit(sasonr:::sas_rt_active(old), add = TRUE)
   r2 <- sasonr:::proc_compute("means", df, b$spec, sas_settings(linesize = 132L))
   expect_identical(r2$listing, r1$listing)
-  expect_error(sasonr:::proc_compute("means", df, b$spec, list(linesize = 132L)), class = "sasonr_internal_error")
+  expect_error(
+    sasonr:::proc_compute("means", df, b$spec, list(linesize = 132L)),
+    class = "sasonr_internal_error"
+  )
 })
 
 test_that("the user formats of a procedure come from its settings", {
@@ -34,7 +37,10 @@ test_that("the user formats of a procedure come from its settings", {
   with_fmt <- sasonr:::proc_compute("freq", df, b$spec, st)
   expect_true(any(grepl("One", format(with_fmt))))
   # without it the format is unknown and the step fails loud
-  expect_error(sasonr:::proc_compute("freq", df, b$spec, sas_settings()), class = "sasonr_unsupported")
+  expect_error(
+    sasonr:::proc_compute("freq", df, b$spec, sas_settings()),
+    class = "sasonr_unsupported"
+  )
   # the scope ends with the computation
   expect_null(sasonr:::user_fmt("g", FALSE))
 })

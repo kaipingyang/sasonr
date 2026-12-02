@@ -3,12 +3,12 @@
 \name{sas_rt_put_all}
 \alias{sas_rt_put_all}
 \title{The lines of PUT \emph{ALL}: every variable of the PDV as \code{name=value}, then
-\verb{_ERROR_} and \verb{_N_}, as in the error dump (measured)}
+\verb{_ERROR_} and \verb{_N_}, as in the error dump}
 \usage{
 sas_rt_put_all(pdv, st)
 }
 \description{
 The lines of PUT \emph{ALL}: every variable of the PDV as \code{name=value}, then
-\verb{_ERROR_} and \verb{_N_}, as in the error dump (measured)
+\verb{_ERROR_} and \verb{_N_}, as in the error dump
 }
 \keyword{internal}

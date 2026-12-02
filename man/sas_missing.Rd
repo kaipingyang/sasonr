@@ -14,9 +14,9 @@ sas_missing(code = ".")
 NaN payloads so that they keep the SAS sort order \verb{._ < . < .A < ... < .Z}.
 }
 \examples{
-sas_missing()      # .  (NA_real_)
+sas_missing() # .  (NA_real_)
 a <- sas_missing(".A")
 is.na(a)
-sas_f_missing(a)   # SAS MISSING(.A) is 1
-sas_f_max(a, 1)    # missing values are ignored by MAX
+sas_f_missing(a) # SAS MISSING(.A) is 1
+sas_f_max(a, 1) # missing values are ignored by MAX
 }

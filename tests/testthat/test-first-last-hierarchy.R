@@ -22,9 +22,14 @@ data out;
   lb = last.b;
 run;
 "
-  want <- data.frame(a = c(1, 1, 2, 2), b = c(1, 2, 2, 2),
-                     fa = c(1, 0, 1, 0), la = c(0, 1, 0, 1),
-                     fb = c(1, 1, 1, 0), lb = c(1, 1, 0, 1))
+  want <- data.frame(
+    a = c(1, 1, 2, 2),
+    b = c(1, 2, 2, 2),
+    fa = c(1, 0, 1, 0),
+    la = c(0, 1, 0, 1),
+    fb = c(1, 1, 1, 0),
+    lb = c(1, 1, 0, 1)
+  )
   for (level in c("auto", "L3")) {
     res <- if (level == "auto") sas_run(code) else sas_run(code, level = "L3")
     expect_identical(as.data.frame(res$work$out), want, label = paste("level", level))

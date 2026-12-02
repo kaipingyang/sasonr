@@ -5,6 +5,6 @@
 old <- options(sasonr.strict = FALSE)
 
 # A missing probability gives a missing result.
-sas_f_cinv(NA_real_, 2)  # cinv(., 2) = .
+sas_f_cinv(NA_real_, 2) # cinv(., 2) = .
 
 options(old)

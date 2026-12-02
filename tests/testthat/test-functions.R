@@ -7,7 +7,9 @@ run1 <- function(stmts, setup = "") {
 }
 
 test_that("$HEXw. and HEX16. write the bytes of the value", {
-  d <- run1("length r $6 h $12; r = 'bcd'; h = putc(r, '$hex12.'); x = 1; n = put(x, hex16.); z = put(-0.4 * 0, hex16.);")
+  d <- run1(
+    "length r $6 h $12; r = 'bcd'; h = putc(r, '$hex12.'); x = 1; n = put(x, hex16.); z = put(-0.4 * 0, hex16.);"
+  )
   expect_equal(d$h, "626364202020")
   # a new variable gets the length of PUTC's first argument (putc('abc', '$hex6.') = '616')
   d2 <- run1("r = putc('abc', '$hex6.'); l = vlength(r);")
@@ -54,7 +56,9 @@ test_that("too many arguments to a function with a known SAS maximum is a syntax
 })
 
 test_that("ROUND: invalid unit, special missing, large magnitudes, fuzz", {
-  d <- run1("a = round(5, 0); b = round(.A); c = round(1e15 + 0.5); f = round(2**53 + 1); g = round(123.456, 1e-10);")
+  d <- run1(
+    "a = round(5, 0); b = round(.A); c = round(1e15 + 0.5); f = round(2**53 + 1); g = round(123.456, 1e-10);"
+  )
   expect_true(is.na(d$a))
   expect_equal(d$e, 1)
   expect_identical(sasonr:::sas_miss_code(d$b), sasonr:::sas_miss_code(NA_real_))
@@ -76,16 +80,22 @@ test_that("CATX: numeric items, missing items kept, buffer overflow", {
 })
 
 test_that("INTNX / INTCK: floor of increment, WEEK.d, continuous counts, invalid arguments", {
-  d <- run1("a = intnx('month', '15JAN2020'd, -1.5); b = intnx('week.2', '15JAN2020'd, 1);
+  d <- run1(
+    "a = intnx('month', '15JAN2020'd, -1.5); b = intnx('week.2', '15JAN2020'd, 1);
     c = intck('week.2', '05JAN2020'd, '06JAN2020'd); f = intck('month', '01MAR2020'd, '15JAN2020'd, 'c');
-    g = intck('month', '15JAN2020'd, '15MAR2020'd, 'cont');")
+    g = intck('month', '15JAN2020'd, '15MAR2020'd, 'cont');"
+  )
   expect_equal(d$a, as.numeric(as.Date("2019-11-01") - as.Date("1960-01-01")))
   expect_equal(d$b, as.numeric(as.Date("2020-01-20") - as.Date("1960-01-01")))
   expect_equal(c(d$c, d$f, d$g), c(1, -2, 2))
   expect_equal(d$e, 0)
-  for (src in c("r = intck('month', '15JAN2020'd, '15MAR2020'd, 'x');", "r = intck('month', 0, 1e7);",
-                "r = intnx('month', '15JAN2020:10:00:00'dt, 1);", "r = intnx('year', 0, 1e6);",
-                "r = intnx('month', '15JAN2020'd, 1, 'x');")) {
+  for (src in c(
+    "r = intck('month', '15JAN2020'd, '15MAR2020'd, 'x');",
+    "r = intck('month', 0, 1e7);",
+    "r = intnx('month', '15JAN2020:10:00:00'dt, 1);",
+    "r = intnx('year', 0, 1e6);",
+    "r = intnx('month', '15JAN2020'd, 1, 'x');"
+  )) {
     d <- run1(src)
     expect_true(is.na(d$r))
     expect_equal(d$e, 1)
@@ -93,43 +103,56 @@ test_that("INTNX / INTCK: floor of increment, WEEK.d, continuous counts, invalid
 })
 
 test_that("PUT: w. overflow, BEST32. of tiny values, $QUOTE. width, $w./w. on the other type", {
-  d <- run1("a = put(123456789, 5.); b = put(1e10, 8.); c = put(1e-300, best32.); q = put('abc', $quote.);
-    n = put(123, $5.); s = put('abc', 8.);")
+  d <- run1(
+    "a = put(123456789, 5.); b = put(1e10, 8.); c = put(1e-300, best32.); q = put('abc', $quote.);
+    n = put(123, $5.); s = put('abc', 8.);"
+  )
   expect_equal(d$a, "123E6")
   expect_equal(d$b, "    1E10")
   expect_equal(trimws(d$c), "1E-300")
   expect_equal(d$q, "\"abc\"")
   expect_equal(d$n, "  123")
   expect_equal(d$s, "abc")
-  expect_equal(sasonr:::sas_format(strrep("x", 10), list(name = "quote", w = 6L, d = NA_integer_, char = TRUE)), "\"xxxx\"")
+  expect_equal(
+    sasonr:::sas_format(
+      strrep("x", 10),
+      list(name = "quote", w = 6L, d = NA_integer_, char = TRUE)
+    ),
+    "\"xxxx\""
+  )
 })
 
 test_that("%SYSFUNC: COMPRESS with three arguments, INTCK and INTNX", {
-  res <- sas_run("%let a = %sysfunc(compress(a1b2,,d)); %let b = %sysfunc(intck(month,0,31));
-    %let c = %sysfunc(intnx(month,0,1,e));")
+  res <- sas_run(
+    "%let a = %sysfunc(compress(a1b2,,d)); %let b = %sysfunc(intck(month,0,31));
+    %let c = %sysfunc(intnx(month,0,1,e));"
+  )
   expect_equal(res$macro_vars$a, "ab")
   expect_equal(res$macro_vars$b, "1")
   expect_equal(res$macro_vars$c, "59")
 })
 
 test_that("INTCK / INTNX support WEEKDAY, SEMIMONTH and TENDAY", {
-  res <- sas_run("
+  res <- sas_run(
+    "
 data d;
   a = intck('weekday', '17JAN2020'd, '20JAN2020'd);
   b = intck('semimonth', '14JAN2020'd, '16JAN2020'd);
   c = intck('tenday', '09JAN2020'd, '11JAN2020'd);
   e = intnx('weekday', '17JAN2020'd, 1);
   f = intnx('tenday', '15FEB2020'd, 1);
-run;")
-  expect_equal(res$work$d$a, 1)       # Fri -> Mon crosses one weekday
-  expect_equal(res$work$d$b, 1)       # 14th (1-15) -> 16th (16-end)
-  expect_equal(res$work$d$c, 1)       # 9th (1-10) -> 11th (11-20)
-  expect_equal(res$work$d$e, 21934)   # Fri 17 Jan 2020 + 1 weekday = Mon 20 Jan
-  expect_equal(res$work$d$f, 21966)   # 15 Feb -> start of 21-29 block
+run;"
+  )
+  expect_equal(res$work$d$a, 1) # Fri -> Mon crosses one weekday
+  expect_equal(res$work$d$b, 1) # 14th (1-15) -> 16th (16-end)
+  expect_equal(res$work$d$c, 1) # 9th (1-10) -> 11th (11-20)
+  expect_equal(res$work$d$e, 21934) # Fri 17 Jan 2020 + 1 weekday = Mon 20 Jan
+  expect_equal(res$work$d$f, 21966) # 15 Feb -> start of 21-29 block
 })
 test_that("EXIST() reports WORK and SASHELP members", {
   # 1 / 0 as EXIST returns them
-  res <- sas_run("data work.present; x = 1; run;
+  res <- sas_run(
+    "data work.present; x = 1; run;
 data work.check;
   e1 = exist('work.present');
   e2 = exist('work.absent');
@@ -137,13 +160,19 @@ data work.check;
   e4 = exist('work.present', 'DATA');
   e5 = exist('WORK.PRESENT');
   e6 = exist('work.present', 'ANY');
-run;")
+run;"
+  )
   expect_identical(unlist(res$work$check), c(e1 = 1, e2 = 0, e3 = 1, e4 = 1, e5 = 1, e6 = 0))
   # PROC SQL
-  r2 <- sas_run("data work.present; x = 1; run; proc sql; create table t as select exist('work.present') as e from present; quit;")
+  r2 <- sas_run(
+    "data work.present; x = 1; run; proc sql; create table t as select exist('work.present') as e from present; quit;"
+  )
   expect_identical(r2$work$t$e, 1)
   # a SASHELP member missing from the SASHELP directory fails loud (it may still be a SASHELP member)
-  expect_error(sas_run("data c; f = exist('sashelp.nope'); run;", on_error = "abort"), class = "sasonr_unsupported")
+  expect_error(
+    sas_run("data c; f = exist('sashelp.nope'); run;", on_error = "abort"),
+    class = "sasonr_unsupported"
+  )
   # unsupported shapes fail loud instead of guessing
   expect_error(sas_run("data c; e = exist('other.ds'); run;"), class = "sasonr_unsupported")
   expect_error(sas_run("data c; e = exist('work.x', 'VIEW'); run;"), class = "sasonr_unsupported")
@@ -153,16 +182,29 @@ test_that("VLENGTH of a numeric variable is its storage length", {
     r <- sas_run(code, ...)
     sub("^L ", "", grep("^L ", r$log, value = TRUE))
   }
-  expect_identical(vl("data _null_; length x3 3 x4 4 x7 7 x8 8; x3 = 1; l3 = vlength(x3); l4 = vlength(x4);
-    l7 = vlength(x7); l8 = vlength(x8); l = vlength(z); z = 1; put 'L ' l3= l4= l7= l8= l=; run;"),
-    "l3=3 l4=4 l7=7 l8=8 l=8")
-  expect_identical(vl("data _null_; attrib x length=5; x = 1; l = vlength(x); put 'L ' l=; run;", level = "L3"), "l=5")
+  expect_identical(
+    vl(
+      "data _null_; length x3 3 x4 4 x7 7 x8 8; x3 = 1; l3 = vlength(x3); l4 = vlength(x4);
+    l7 = vlength(x7); l8 = vlength(x8); l = vlength(z); z = 1; put 'L ' l3= l4= l7= l8= l=; run;"
+    ),
+    "l3=3 l4=4 l7=7 l8=8 l=8"
+  )
+  expect_identical(
+    vl("data _null_; attrib x length=5; x = 1; l = vlength(x); put 'L ' l=; run;", level = "L3"),
+    "l=5"
+  )
   # the length travels with the data set into a later step, also through an array
-  expect_identical(vl("data a; length x 4; x = 1; run; proc sort data=a out=b; by x; run;
-    data _null_; set b; array q{2} x y; l1 = vlength(q{1}); l2 = vlength(q{2}); l = vlength(x); put 'L ' l1= l2= l=; run;"),
-    "l1=4 l2=8 l=4")
-  expect_error(sas_run("data _null_; length x 6; v = 'x'; l = vlengthx(v); run;", on_error = "abort"),
-               class = "sasonr_unsupported")
+  expect_identical(
+    vl(
+      "data a; length x 4; x = 1; run; proc sort data=a out=b; by x; run;
+    data _null_; set b; array q{2} x y; l1 = vlength(q{1}); l2 = vlength(q{2}); l = vlength(x); put 'L ' l1= l2= l=; run;"
+    ),
+    "l1=4 l2=8 l=4"
+  )
+  expect_error(
+    sas_run("data _null_; length x 6; v = 'x'; l = vlengthx(v); run;", on_error = "abort"),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("YEAR, MONTH, DAY, QTR, WEEKDAY: 1582, 1960, year 4000 (no 29 February), 19950, missing values", {

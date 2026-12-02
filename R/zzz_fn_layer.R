@@ -25,7 +25,15 @@
 # replaced here by a wrapper with the same arguments that calls the
 # implementation (kept in the table `fn_layer_impl`) through fn_layer_call().
 
-fn_layer_internal <- c("cvt_c2n", "cvt_n2c", "sqlcase", "sqlinlist", "sqllike", "sqlmonotonic", "sqlquant")
+fn_layer_internal <- c(
+  "cvt_c2n",
+  "cvt_n2c",
+  "sqlcase",
+  "sqlinlist",
+  "sqllike",
+  "sqlmonotonic",
+  "sqlquant"
+)
 
 # Arguments that name a format (PUT) or an informat (INPUT).
 fn_layer_fmt_arg <- c(put = "format", input = "informat")
@@ -38,10 +46,13 @@ fn_layer_call <- function(name, impl, call, env) {
   old_rt <- .active$rt
   .active$fn_layer <- TRUE
   .active$rt <- rt <- new_rt_state()
-  on.exit({
-    .active$fn_layer <- NULL
-    .active$rt <- old_rt
-  }, add = TRUE)
+  on.exit(
+    {
+      .active$fn_layer <- NULL
+      .active$rt <- old_rt
+    },
+    add = TRUE
+  )
   # the call as written (match.call() names the matched arguments and expands
   # `...`), every non-empty argument evaluated once; empty arguments stay empty
   mc <- match.call(impl, call, expand.dots = TRUE, envir = env)
@@ -56,13 +67,19 @@ fn_layer_call <- function(name, impl, call, env) {
   feature_check("function", name, context = "data")
   # character arguments with bytes outside ASCII (sas_rt_chr_arg(); PUT and INPUT
   # check their values themselves)
-  if (!name %in% c(chr_wide_ok_fns, "put", "input")) for (v in vals) sas_rt_chr_arg(v, name)
+  if (!name %in% c(chr_wide_ok_fns, "put", "input")) {
+    for (v in vals) {
+      sas_rt_chr_arg(v, name)
+    }
+  }
   if (name %in% names(fn_layer_fmt_arg)) {
     k <- match("fmt", nms)
     if (!is.na(k) && !empty[k]) vals[[k]] <- fn_layer_fmt(vals[[k]], fn_layer_fmt_arg[[name]])
   }
   exact <- mc
-  for (i in which(!empty)) exact[i + 1L] <- list(vals[[i]])
+  for (i in which(!empty)) {
+    exact[i + 1L] <- list(vals[[i]])
+  }
   exact[[1L]] <- impl
   run <- function(...) eval(exact, env)
   res <- tryCatch(
@@ -71,14 +88,21 @@ fn_layer_call <- function(name, impl, call, env) {
       # code passes them: formals in order, NULL for an empty or omitted one
       # before a given one, `...` in place; the implementation gets the call
       # as written
-      rlang::exec(sas_rt_fcall, name, run, !!!fn_layer_positional(impl, nms, vals, empty),
-                  !!!if (".at" %in% nms) list(.at = vals[[match(".at", nms)]]))
+      rlang::exec(
+        sas_rt_fcall,
+        name,
+        run,
+        !!!fn_layer_positional(impl, nms, vals, empty),
+        !!!if (".at" %in% nms) list(.at = vals[[match(".at", nms)]])
+      )
     } else {
       eval(exact, env)
     },
     sasonr_step_exception = function(e) {
-      abort_unsupported(sprintf("%s with these arguments outside a DATA step (a step exception, which stops the step)",
-                                toupper(name)))
+      abort_unsupported(sprintf(
+        "%s with these arguments outside a DATA step (a step exception, which stops the step)",
+        toupper(name)
+      ))
     }
   )
   fn_layer_data_errors(rt, name)
@@ -92,11 +116,17 @@ fn_layer_positional <- function(impl, nms, vals, empty) {
   for (f in names(formals(impl))) {
     if (f == "...") {
       k <- which(!nms %in% names(formals(impl)))
-      for (i in k) out[length(out) + 1L] <- list(if (empty[i]) NULL else vals[[i]])
-      if (length(k)) last <- length(out)
+      for (i in k) {
+        out[length(out) + 1L] <- list(if (empty[i]) NULL else vals[[i]])
+      }
+      if (length(k)) {
+        last <- length(out)
+      }
       next
     }
-    if (startsWith(f, ".")) next
+    if (startsWith(f, ".")) {
+      next
+    }
     i <- match(f, nms)
     out[length(out) + 1L] <- list(if (is.na(i) || empty[i]) NULL else vals[[i]])
     if (!is.na(i) && !empty[i]) last <- length(out)
@@ -114,7 +144,9 @@ fn_layer_fmt <- function(fmt, kind) {
     }
     fmt <- sas_fmt_text(fmt)
   }
-  if (!is.list(fmt) || is.null(fmt$name)) abort_unsupported(sprintf("a %s that is neither text nor a parsed specification", kind))
+  if (!is.list(fmt) || is.null(fmt$name)) {
+    abort_unsupported(sprintf("a %s that is neither text nor a parsed specification", kind))
+  }
   putn_check(fmt, kind)
   fmt
 }
@@ -123,7 +155,10 @@ fn_layer_fmt <- function(fmt, kind) {
 fn_layer_data_errors <- function(rt, name) {
   msgs <- rt$notes
   if (!length(msgs) && length(log_places_get(rt, "math.failed"))) {
-    msgs <- c(msgs, "NOTE: Mathematical operations could not be performed. The result of the operation has been set to a missing value.")
+    msgs <- c(
+      msgs,
+      "NOTE: Mathematical operations could not be performed. The result of the operation has been set to a missing value."
+    )
   }
   if (!length(msgs) && isTRUE(rt$err)) {
     msgs <- sprintf("_ERROR_ is set to 1 by this call of %s.", toupper(name))
@@ -149,7 +184,9 @@ local({
   ns <- topenv()
   for (fn in ls(ns, pattern = "^sas_f_")) {
     name <- sub("^sas_f_", "", fn)
-    if (name %in% fn_layer_internal) next
+    if (name %in% fn_layer_internal) {
+      next
+    }
     impl <- get(fn, envir = ns)
     assign(name, impl, envir = fn_layer_impl)
     assign(fn, fn_layer_wrap(name, impl), envir = ns)

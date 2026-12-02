@@ -18,10 +18,33 @@
 #   list(type = "sql", stmt, line)           one SQL statement
 #   list(type = "sql_end", line)             QUIT
 
-sql_proc_options <- c("noprint", "print", "number", "nonumber", "double", "nodouble", "flow", "noflow",
-                      "feedback", "nofeedback", "stimer", "nostimer", "errorstop", "noerrorstop",
-                      "warnrecurs", "nowarnrecurs", "threads", "nothreads", "exec", "remerge", "noremerge",
-                      "sortmsg", "nosortmsg", "nowarn", "warn")
+sql_proc_options <- c(
+  "noprint",
+  "print",
+  "number",
+  "nonumber",
+  "double",
+  "nodouble",
+  "flow",
+  "noflow",
+  "feedback",
+  "nofeedback",
+  "stimer",
+  "nostimer",
+  "errorstop",
+  "noerrorstop",
+  "warnrecurs",
+  "nowarnrecurs",
+  "threads",
+  "nothreads",
+  "exec",
+  "remerge",
+  "noremerge",
+  "sortmsg",
+  "nosortmsg",
+  "nowarn",
+  "warn"
+)
 
 # The options of the PROC SQL statement or of RESET.  OUTOBS=, INOBS= and
 # LOOPS= take an integer constant: another token (2.5, -1, abc) is the syntax
@@ -35,29 +58,44 @@ sql_option_expecting <- paste(
   "NOCONSTDATETIME, NODICTDIAG, NODOUBLE, NOERRORSTOP, NOEXEC, NOFEEDBACK, NOFLOW, NOIPASSTHRU, NONUMBER, NOPRINT,",
   "NOPROMPT, NOREMERGE, NOSORTMSG, NOSTIMER, NOSTOPONTRUNC, NOTHREADS, NOWARNRECURS, NUMBER, OUTOBS, PRINT, PROMPT,",
   "REDUCEPUT, REDUCEPUTOBS, REDUCEPUTVALUES, REMERGE, SORTMSG, SORTSEQ, STIMER, STOPONTRUNC, THREADS, UBUFSIZE,",
-  "UNDO_POLICY, WARNRECURS. (ERROR 22-322)")
+  "UNDO_POLICY, WARNRECURS. (ERROR 22-322)"
+)
 
 parse_sql_options <- function(p, line) {
   opts <- list()
   while (tk_type(p) != "semi") {
-    if (at_eof(p)) abort_syntax("missing semicolon after PROC SQL", line)
-    if (tk_type(p) != "name") abort_syntax(paste("unexpected", tok_desc(p), "in PROC SQL options"), line)
+    if (at_eof(p)) {
+      abort_syntax("missing semicolon after PROC SQL", line)
+    }
+    if (tk_type(p) != "name") {
+      abort_syntax(paste("unexpected", tok_desc(p), "in PROC SQL options"), line)
+    }
     opt <- tk_low(p)
     if (is_op(p, "=", 1L)) {
       advance(p, 2L)
-      if (!opt %in% c("outobs", "inobs", "loops", "undo_policy")) abort_unsupported(paste0("PROC SQL option ", toupper(opt), "="), line)
+      if (!opt %in% c("outobs", "inobs", "loops", "undo_policy")) {
+        abort_unsupported(paste0("PROC SQL option ", toupper(opt), "="), line)
+      }
       if (opt %in% c("outobs", "inobs", "loops")) {
         if (!tk_int(p)) {
-          if (at_eof(p)) abort_syntax("missing semicolon after PROC SQL", line)
-          e <- tryCatch(abort_syntax(sql_option_expecting, tk_line(p), tk_col(p), tk_val(p)),
-                        sasonr_syntax_error = function(e) e)
+          if (at_eof(p)) {
+            abort_syntax("missing semicolon after PROC SQL", line)
+          }
+          e <- tryCatch(
+            abort_syntax(sql_option_expecting, tk_line(p), tk_col(p), tk_val(p)),
+            sasonr_syntax_error = function(e) e
+          )
           e$sql_also <- if (tk_type(p) == "name") {
             "ERROR 202-322: The option or parameter is not recognized and will be ignored."
           } else {
             "ERROR 200-322: The symbol is not recognized and will be ignored."
           }
-          while (!at_eof(p) && tk_type(p) != "semi") advance(p)
-          if (at_eof(p)) abort_syntax("missing semicolon after PROC SQL", line)
+          while (!at_eof(p) && tk_type(p) != "semi") {
+            advance(p)
+          }
+          if (at_eof(p)) {
+            abort_syntax("missing semicolon after PROC SQL", line)
+          }
           advance(p)
           return(structure(opts, error = e))
         }
@@ -66,8 +104,12 @@ parse_sql_options <- function(p, line) {
       advance(p)
       next
     }
-    if (opt == "noexec") abort_unsupported("PROC SQL option NOEXEC", line)
-    if (!opt %in% sql_proc_options) abort_unsupported(paste0("PROC SQL option ", toupper(opt)), line)
+    if (opt == "noexec") {
+      abort_unsupported("PROC SQL option NOEXEC", line)
+    }
+    if (!opt %in% sql_proc_options) {
+      abort_unsupported(paste0("PROC SQL option ", toupper(opt)), line)
+    }
     opts[[opt]] <- TRUE
     advance(p)
   }
@@ -81,7 +123,10 @@ parse_sql_block <- function(p) {
   advance(p, 2L)
   opts <- parse_sql_options(p, line)
   res <- parse_sql_stmts(p)
-  res$steps <- c(list(list(type = "sql_begin", options = opts, error = attr(opts, "error"), line = line)), res$steps)
+  res$steps <- c(
+    list(list(type = "sql_begin", options = opts, error = attr(opts, "error"), line = line)),
+    res$steps
+  )
   res
 }
 
@@ -89,7 +134,9 @@ parse_sql_block <- function(p) {
 parse_sql_stmts <- function(p) {
   steps <- list()
   repeat {
-    if (at_eof(p)) return(list(steps = steps, open = TRUE))
+    if (at_eof(p)) {
+      return(list(steps = steps, open = TRUE))
+    }
     if (tk_type(p) == "semi") {
       advance(p)
       next
@@ -104,10 +151,16 @@ parse_sql_stmts <- function(p) {
       advance(p, 2L) # RUN has no effect in PROC SQL
       next
     }
-    if (is_kw(p, c("data", "proc")) && !is_op(p, c("=", "+"), 1L)) return(list(steps = steps, open = FALSE))
-    if (tk_type(p) != "name") abort_syntax(paste("unexpected", tok_desc(p), "in PROC SQL"), line)
+    if (is_kw(p, c("data", "proc")) && !is_op(p, c("=", "+"), 1L)) {
+      return(list(steps = steps, open = FALSE))
+    }
+    if (tk_type(p) != "name") {
+      abort_syntax(paste("unexpected", tok_desc(p), "in PROC SQL"), line)
+    }
     low <- tk_low(p)
-    if (startsWith(low, "title") || low %in% c("footnote", "options", "option", "filename", "libname")) {
+    if (
+      startsWith(low, "title") || low %in% c("footnote", "options", "option", "filename", "libname")
+    ) {
       steps <- c(steps, list(parse_global_stmt(p)))
       next
     }
@@ -119,7 +172,8 @@ parse_sql_stmts <- function(p) {
 parse_sql_statement <- function(p) {
   line <- tk_line(p)
   low <- tk_low(p)
-  st <- switch(low,
+  st <- switch(
+    low,
     select = list(kind = "select", query = parse_sql_query(p)),
     create = parse_sql_create(p),
     insert = parse_sql_insert(p),
@@ -135,7 +189,9 @@ parse_sql_statement <- function(p) {
     abort_unsupported(paste0("PROC SQL statement ", toupper(tk_val(p))), line)
   )
   st$line <- line
-  if (low != "reset") expect_semi(p, paste("PROC SQL", toupper(low), "statement"))
+  if (low != "reset") {
+    expect_semi(p, paste("PROC SQL", toupper(low), "statement"))
+  }
   st
 }
 
@@ -143,14 +199,19 @@ parse_sql_statement <- function(p) {
 
 parse_sql_table_name <- function(p) {
   line <- tk_line(p)
-  if (tk_type(p) != "name") abort_syntax(paste("expected a table name but found", tok_desc(p)), line)
+  if (tk_type(p) != "name") {
+    abort_syntax(paste("expected a table name but found", tok_desc(p)), line)
+  }
   name <- tk_low(p)
   text <- tk_val(p)
   advance(p)
   libref <- NULL
   if (tk_type(p) == "dot" && tk_type(p, 1L) == "name") {
     if (name != "work" && name != "sashelp" && name != "dictionary") {
-      abort_unsupported(paste0("library ", toupper(name), " (only WORK and SASHELP are available)"), line)
+      abort_unsupported(
+        paste0("library ", toupper(name), " (only WORK and SASHELP are available)"),
+        line
+      )
     }
     libref <- name
     advance(p)
@@ -163,10 +224,13 @@ parse_sql_table_name <- function(p) {
 
 # Queries -------------------------------------------------------------------
 
-sql_reserved <- c("from", "where", "group", "having", "order", "into", "union", "except", "intersect", "outer",
-                  "on", "join", "inner", "left", "right", "full", "cross", "natural", "as", "format", "label",
-                  "length", "informat", "transcode", "and", "or", "not", "then", "else", "end", "when", "set",
-                  "values", "select", "quit", "run", "desc", "asc", "by", "using", "corr", "all", "distinct")
+# fmt: skip
+sql_reserved <- c(
+  "from", "where", "group", "having", "order", "into", "union", "except", "intersect", "outer",
+  "on", "join", "inner", "left", "right", "full", "cross", "natural", "as", "format", "label",
+  "length", "informat", "transcode", "and", "or", "not", "then", "else", "end", "when", "set",
+  "values", "select", "quit", "run", "desc", "asc", "by", "using", "corr", "all", "distinct"
+)
 
 parse_sql_query <- function(p) {
   q <- parse_sql_union(p)
@@ -221,7 +285,15 @@ parse_sql_intersect <- function(p) {
     advance(p)
     t <- parse_sql_setop_tail(p)
     rhs <- parse_sql_query_term(p)
-    q <- list(node = "setop", op = "intersect", all = t$all, corr = t$corr, lhs = q, rhs = rhs, line = line)
+    q <- list(
+      node = "setop",
+      op = "intersect",
+      all = t$all,
+      corr = t$corr,
+      lhs = q,
+      rhs = rhs,
+      line = line
+    )
   }
   q
 }
@@ -247,16 +319,33 @@ parse_sql_select <- function(p) {
   items <- list()
   repeat {
     items <- c(items, list(parse_sql_select_item(p)))
-    if (tk_type(p) != "comma") break
+    if (tk_type(p) != "comma") {
+      break
+    }
     advance(p)
     # FROM and a name right after the comma of the select list: FROM is read
     # as a column, so the name after it is ERROR 79-322
     if (is_kw(p, "from") && tk_type(p, 1L) == "name") {
-      abort_syntax_numbered("Expecting a FROM. (ERROR 79-322)", tk_line(p, 1L), tk_col(p, 1L), tk_val(p, 1L))
+      abort_syntax_numbered(
+        "Expecting a FROM. (ERROR 79-322)",
+        tk_line(p, 1L),
+        tk_col(p, 1L),
+        tk_val(p, 1L)
+      )
     }
   }
-  q <- list(node = "select", distinct = distinct, items = items, into = NULL, from = list(), where = NULL,
-            group = list(), having = NULL, order = list(), line = line)
+  q <- list(
+    node = "select",
+    distinct = distinct,
+    items = items,
+    into = NULL,
+    from = list(),
+    where = NULL,
+    group = list(),
+    having = NULL,
+    order = list(),
+    line = line
+  )
   if (is_kw(p, "into")) {
     advance(p)
     q$into <- parse_sql_into(p)
@@ -275,7 +364,9 @@ parse_sql_select <- function(p) {
     advance(p, 2L)
     repeat {
       q$group <- c(q$group, list(parse_sql_expr(p)))
-      if (tk_type(p) != "comma") break
+      if (tk_type(p) != "comma") {
+        break
+      }
       advance(p)
     }
   }
@@ -294,12 +385,16 @@ parse_sql_col_attrs <- function(p, item, line) {
       item[[k]] <- parse_format(p)
     } else if (is_kw(p, "label") && is_op(p, "=", 1L)) {
       advance(p, 2L)
-      if (tk_type(p) != "str") abort_syntax("expected a quoted label after LABEL=", line)
+      if (tk_type(p) != "str") {
+        abort_syntax("expected a quoted label after LABEL=", line)
+      }
       item$label <- tk_val(p)
       advance(p)
     } else if (is_kw(p, "length") && is_op(p, "=", 1L)) {
       advance(p, 2L)
-      if (tk_type(p) != "num") abort_syntax("expected a number after LENGTH=", line)
+      if (tk_type(p) != "num") {
+        abort_syntax("expected a number after LENGTH=", line)
+      }
       item$length <- as.integer(tk_val(p))
       advance(p)
     } else if (is_kw(p, "transcode") && is_op(p, "=", 1L)) {
@@ -329,7 +424,9 @@ parse_sql_select_item <- function(p) {
   item <- list(star = FALSE, expr = e, alias = NULL, line = line)
   if (is_kw(p, "as")) {
     advance(p)
-    if (tk_type(p) != "name") abort_syntax(paste("expected a column alias after AS but found", tok_desc(p)), line)
+    if (tk_type(p) != "name") {
+      abort_syntax(paste("expected a column alias after AS but found", tok_desc(p)), line)
+    }
     item$alias <- tk_low(p)
     item$alias_text <- tk_val(p)
     advance(p)
@@ -346,9 +443,13 @@ parse_sql_into <- function(p) {
   targets <- list()
   sep <- NULL
   repeat {
-    if (!is_op(p, ":")) abort_syntax(paste("expected ':macro-variable' in INTO but found", tok_desc(p)), line)
+    if (!is_op(p, ":")) {
+      abort_syntax(paste("expected ':macro-variable' in INTO but found", tok_desc(p)), line)
+    }
     advance(p)
-    if (tk_type(p) != "name") abort_syntax("expected a macro variable name after ':'", line)
+    if (tk_type(p) != "name") {
+      abort_syntax("expected a macro variable name after ':'", line)
+    }
     nm <- tk_low(p)
     advance(p)
     tg <- list(name = nm, to = NULL, open = FALSE, trimmed = FALSE)
@@ -363,13 +464,17 @@ parse_sql_into <- function(p) {
       }
     } else if (is_kw(p, "thru", 0L) || is_kw(p, "through")) {
       advance(p)
-      if (is_op(p, ":")) advance(p)
+      if (is_op(p, ":")) {
+        advance(p)
+      }
       tg$to <- tk_low(p)
       advance(p)
     }
     if (is_kw(p, "separated") && is_kw(p, "by", 1L)) {
       advance(p, 2L)
-      if (tk_type(p) != "str") abort_syntax("expected a quoted separator after SEPARATED BY", line)
+      if (tk_type(p) != "str") {
+        abort_syntax("expected a quoted separator after SEPARATED BY", line)
+      }
       tg$sep <- tk_val(p)
       advance(p)
     }
@@ -378,7 +483,9 @@ parse_sql_into <- function(p) {
       advance(p)
     }
     targets <- c(targets, list(tg))
-    if (tk_type(p) != "comma") break
+    if (tk_type(p) != "comma") {
+      break
+    }
     advance(p)
   }
   targets
@@ -388,7 +495,9 @@ parse_sql_from <- function(p) {
   srcs <- list()
   repeat {
     srcs <- c(srcs, list(parse_sql_join(p)))
-    if (tk_type(p) != "comma") break
+    if (tk_type(p) != "comma") {
+      break
+    }
     advance(p)
   }
   srcs
@@ -408,7 +517,9 @@ parse_sql_join <- function(p) {
     } else if (is_kw(p, c("left", "right", "full"))) {
       type <- tk_low(p)
       advance(p)
-      if (is_kw(p, "outer")) advance(p)
+      if (is_kw(p, "outer")) {
+        advance(p)
+      }
       expect_kw(p, "join")
     } else if (is_kw(p, "cross") && is_kw(p, "join", 1L)) {
       type <- "cross"
@@ -421,7 +532,9 @@ parse_sql_join <- function(p) {
     rhs <- parse_sql_source(p)
     on <- NULL
     if (type != "cross") {
-      if (is_kw(p, "using")) abort_unsupported("JOIN ... USING", line)
+      if (is_kw(p, "using")) {
+        abort_unsupported("JOIN ... USING", line)
+      }
       expect_kw(p, "on")
       on <- parse_sql_expr(p)
     }
@@ -446,8 +559,15 @@ parse_sql_source <- function(p) {
     }
   } else {
     tn <- parse_sql_table_name(p)
-    src <- list(kind = "table", name = tn$name, text = tn$text, alias = NULL, options = list(),
-                line = line, libref = tn$libref)
+    src <- list(
+      kind = "table",
+      name = tn$name,
+      text = tn$text,
+      alias = NULL,
+      options = list(),
+      line = line,
+      libref = tn$libref
+    )
     if (tk_type(p) == "lparen") src$options <- parse_ds_options(p, "input")
   }
   if (is_kw(p, "as")) {
@@ -473,7 +593,9 @@ parse_sql_order <- function(p) {
       advance(p)
     }
     items <- c(items, list(list(expr = e, desc = desc)))
-    if (tk_type(p) != "comma") break
+    if (tk_type(p) != "comma") {
+      break
+    }
     advance(p)
   }
   items
@@ -484,20 +606,32 @@ parse_sql_order <- function(p) {
 parse_sql_create <- function(p) {
   line <- tk_line(p)
   advance(p)
-  if (is_kw(p, c("unique", "index"))) abort_unsupported("CREATE INDEX", line)
+  if (is_kw(p, c("unique", "index"))) {
+    abort_unsupported("CREATE INDEX", line)
+  }
   what <- tk_low(p)
-  if (!what %in% c("table", "view")) abort_syntax(paste("expected TABLE or VIEW after CREATE but found", tok_desc(p)), line)
+  if (!what %in% c("table", "view")) {
+    abort_syntax(paste("expected TABLE or VIEW after CREATE but found", tok_desc(p)), line)
+  }
   advance(p)
   tn <- parse_sql_table_name(p)
   if (tk_type(p) == "lparen" && !is_kw(p, "select", 1L)) {
-    if (tk_type(p, 1L) == "name" && is_op(p, "=", 2L)) abort_unsupported("data set options on a CREATE TABLE target", line)
-    if (what == "view") abort_syntax("column definitions are not allowed in CREATE VIEW", line)
+    if (tk_type(p, 1L) == "name" && is_op(p, "=", 2L)) {
+      abort_unsupported("data set options on a CREATE TABLE target", line)
+    }
+    if (what == "view") {
+      abort_syntax("column definitions are not allowed in CREATE VIEW", line)
+    }
     advance(p)
     cols <- list()
     repeat {
-      if (is_kw(p, c("constraint", "primary", "foreign", "unique", "check"))) abort_unsupported("integrity constraints", line)
+      if (is_kw(p, c("constraint", "primary", "foreign", "unique", "check"))) {
+        abort_unsupported("integrity constraints", line)
+      }
       cols <- c(cols, list(parse_sql_coldef(p)))
-      if (tk_type(p) != "comma") break
+      if (tk_type(p) != "comma") {
+        break
+      }
       advance(p)
     }
     expect_type(p, "rparen", "')' after column definitions")
@@ -510,16 +644,27 @@ parse_sql_create <- function(p) {
   }
   expect_kw(p, "as")
   q <- parse_sql_query(p)
-  if (is_kw(p, "using")) abort_unsupported("CREATE VIEW ... USING", line)
-  list(kind = if (what == "view") "create_view" else "create_table", table = tn$name, text = tn$text, query = q)
+  if (is_kw(p, "using")) {
+    abort_unsupported("CREATE VIEW ... USING", line)
+  }
+  list(
+    kind = if (what == "view") "create_view" else "create_table",
+    table = tn$name,
+    text = tn$text,
+    query = q
+  )
 }
 
 parse_sql_coldef <- function(p) {
   line <- tk_line(p)
-  if (tk_type(p) != "name") abort_syntax(paste("expected a column name but found", tok_desc(p)), line)
+  if (tk_type(p) != "name") {
+    abort_syntax(paste("expected a column name but found", tok_desc(p)), line)
+  }
   col <- list(name = tk_low(p), text = tk_val(p), line = line)
   advance(p)
-  if (tk_type(p) != "name") abort_syntax(paste("expected a data type but found", tok_desc(p)), line)
+  if (tk_type(p) != "name") {
+    abort_syntax(paste("expected a data type but found", tok_desc(p)), line)
+  }
   ty <- tk_low(p)
   advance(p)
   width <- NULL
@@ -527,16 +672,34 @@ parse_sql_coldef <- function(p) {
     advance(p)
     width <- as.integer(tk_val(p))
     advance(p)
-    if (tk_type(p) == "comma") advance(p, 2L)
+    if (tk_type(p) == "comma") {
+      advance(p, 2L)
+    }
     expect_type(p, "rparen", "')'")
   }
   if (ty %in% c("char", "character", "varchar")) {
     col$type <- "char"
     col$len <- width %||% 8L
-  } else if (ty %in% c("num", "numeric", "decimal", "float", "real", "double", "int", "integer", "smallint", "date")) {
+  } else if (
+    ty %in%
+      c(
+        "num",
+        "numeric",
+        "decimal",
+        "float",
+        "real",
+        "double",
+        "int",
+        "integer",
+        "smallint",
+        "date"
+      )
+  ) {
     col$type <- "num"
     col$len <- 8L
-    if (ty == "date") col$format <- list(name = "date", w = 9L, d = NA_integer_, char = FALSE, text = "date9.")
+    if (ty == "date") {
+      col$format <- list(name = "date", w = 9L, d = NA_integer_, char = FALSE, text = "date9.")
+    }
   } else {
     abort_unsupported(paste0("column type ", toupper(ty)), line)
   }
@@ -544,9 +707,13 @@ parse_sql_coldef <- function(p) {
     col$not_null <- TRUE
     advance(p, 2L)
   }
-  if (is_kw(p, c("primary", "unique", "check", "references"))) abort_unsupported("column constraints", line)
+  if (is_kw(p, c("primary", "unique", "check", "references"))) {
+    abort_unsupported("column constraints", line)
+  }
   col <- parse_sql_col_attrs(p, col, line)
-  if (!is.null(col$length)) col$len <- col$length
+  if (!is.null(col$length)) {
+    col$len <- col$length
+  }
   col
 }
 
@@ -562,7 +729,9 @@ parse_sql_insert <- function(p) {
     repeat {
       cols <- c(cols, tk_low(p))
       advance(p)
-      if (tk_type(p) != "comma") break
+      if (tk_type(p) != "comma") {
+        break
+      }
       advance(p)
     }
     expect_type(p, "rparen", "')'")
@@ -575,7 +744,9 @@ parse_sql_insert <- function(p) {
       vals <- list()
       repeat {
         vals <- c(vals, list(parse_sql_expr(p)))
-        if (tk_type(p) != "comma") break
+        if (tk_type(p) != "comma") {
+          break
+        }
         advance(p)
       }
       expect_type(p, "rparen", "')'")
@@ -591,10 +762,14 @@ parse_sql_insert <- function(p) {
       repeat {
         cn <- tk_low(p)
         advance(p)
-        if (!is_op(p, "=")) abort_syntax("expected '=' in INSERT ... SET", line)
+        if (!is_op(p, "=")) {
+          abort_syntax("expected '=' in INSERT ... SET", line)
+        }
         advance(p)
         sets[[cn]] <- parse_sql_expr(p)
-        if (tk_type(p) != "comma") break
+        if (tk_type(p) != "comma") {
+          break
+        }
         advance(p)
       }
       rows <- c(rows, list(sets))
@@ -612,7 +787,9 @@ parse_sql_update <- function(p) {
   advance(p)
   tn <- parse_sql_table_name(p)
   alias <- NULL
-  if (is_kw(p, "as")) advance(p)
+  if (is_kw(p, "as")) {
+    advance(p)
+  }
   if (tk_type(p) == "name" && !is_kw(p, "set")) {
     alias <- tk_low(p)
     advance(p)
@@ -622,11 +799,17 @@ parse_sql_update <- function(p) {
   repeat {
     cn <- tk_low(p)
     advance(p)
-    if (tk_type(p) == "dot") abort_unsupported("qualified column in UPDATE ... SET", line)
-    if (!is_op(p, "=")) abort_syntax("expected '=' in UPDATE ... SET", line)
+    if (tk_type(p) == "dot") {
+      abort_unsupported("qualified column in UPDATE ... SET", line)
+    }
+    if (!is_op(p, "=")) {
+      abort_syntax("expected '=' in UPDATE ... SET", line)
+    }
     advance(p)
     sets <- c(sets, list(list(name = cn, expr = parse_sql_expr(p))))
-    if (tk_type(p) != "comma") break
+    if (tk_type(p) != "comma") {
+      break
+    }
     advance(p)
   }
   where <- NULL
@@ -640,11 +823,15 @@ parse_sql_update <- function(p) {
 parse_sql_delete <- function(p) {
   line <- tk_line(p)
   advance(p)
-  if (is_op(p, "*")) advance(p)
+  if (is_op(p, "*")) {
+    advance(p)
+  }
   expect_kw(p, "from")
   tn <- parse_sql_table_name(p)
   alias <- NULL
-  if (is_kw(p, "as")) advance(p)
+  if (is_kw(p, "as")) {
+    advance(p)
+  }
   if (tk_type(p) == "name" && !is_kw(p, "where")) {
     alias <- tk_low(p)
     advance(p)
@@ -661,12 +848,16 @@ parse_sql_drop <- function(p) {
   line <- tk_line(p)
   advance(p)
   what <- tk_low(p)
-  if (!what %in% c("table", "view")) abort_unsupported(paste0("DROP ", toupper(tk_val(p))), line)
+  if (!what %in% c("table", "view")) {
+    abort_unsupported(paste0("DROP ", toupper(tk_val(p))), line)
+  }
   advance(p)
   names <- character()
   repeat {
     names <- c(names, parse_sql_table_name(p)$name)
-    if (tk_type(p) != "comma") break
+    if (tk_type(p) != "comma") {
+      break
+    }
     advance(p)
   }
   list(kind = "drop", what = what, tables = names)
@@ -681,33 +872,45 @@ parse_sql_alter <- function(p) {
   repeat {
     if (is_kw(p, "add")) {
       advance(p)
-      if (is_kw(p, c("constraint", "primary", "foreign", "unique", "check"))) abort_unsupported("integrity constraints", line)
+      if (is_kw(p, c("constraint", "primary", "foreign", "unique", "check"))) {
+        abort_unsupported("integrity constraints", line)
+      }
       repeat {
         actions <- c(actions, list(list(op = "add", col = parse_sql_coldef(p))))
-        if (tk_type(p) != "comma") break
+        if (tk_type(p) != "comma") {
+          break
+        }
         advance(p)
       }
     } else if (is_kw(p, "drop")) {
       advance(p)
-      if (is_kw(p, c("constraint", "primary", "foreign"))) abort_unsupported("integrity constraints", line)
+      if (is_kw(p, c("constraint", "primary", "foreign"))) {
+        abort_unsupported("integrity constraints", line)
+      }
       repeat {
         actions <- c(actions, list(list(op = "drop", name = tk_low(p))))
         advance(p)
-        if (tk_type(p) != "comma") break
+        if (tk_type(p) != "comma") {
+          break
+        }
         advance(p)
       }
     } else if (is_kw(p, "modify")) {
       advance(p)
       repeat {
         actions <- c(actions, list(list(op = "modify", col = parse_sql_modify_col(p))))
-        if (tk_type(p) != "comma") break
+        if (tk_type(p) != "comma") {
+          break
+        }
         advance(p)
       }
     } else {
       break
     }
   }
-  if (length(actions) == 0) abort_syntax("expected ADD, DROP or MODIFY in ALTER TABLE", line)
+  if (length(actions) == 0) {
+    abort_syntax("expected ADD, DROP or MODIFY in ALTER TABLE", line)
+  }
   list(kind = "alter", table = tn$name, actions = actions)
 }
 
@@ -720,7 +923,9 @@ parse_sql_modify_col <- function(p) {
   col <- list(name = tk_low(p), text = tk_val(p), line = line)
   advance(p)
   col <- parse_sql_col_attrs(p, col, line)
-  if (!is.null(col$length)) col$len <- col$length
+  if (!is.null(col$length)) {
+    col$len <- col$length
+  }
   col
 }
 
@@ -735,13 +940,17 @@ parse_sql_expr <- function(p, min_bp = 1L) {
   st <- list(cond_bp = NA_integer_, used = "")
   repeat {
     info <- sql_peek_infix(p)
-    if (is.null(info) || info$bp < min_bp) break
+    if (is.null(info) || info$bp < min_bp) {
+      break
+    }
     sas_op_check(st, info, p)
     line <- tk_line(p)
     col <- tk_col(p)
     if (info$cond) {
       # NOT IN / NOT BETWEEN / NOT LIKE / NOT CONTAINS
-      if (info$negate) advance(p)
+      if (info$negate) {
+        advance(p)
+      }
       lhs <- parse_sql_postfix(p, lhs, info, line)
       last_cmp <- FALSE
       st <- sas_op_after(info)
@@ -760,7 +969,15 @@ parse_sql_expr <- function(p, min_bp = 1L) {
         next
       }
       rhs <- parse_sql_expr(p, info$bp + 1L)
-      lhs <- sas_op_compare(lhs, sub(":", "", info$op, fixed = TRUE), endsWith(info$op, ":"), rhs, line, last_cmp, "sql")
+      lhs <- sas_op_compare(
+        lhs,
+        sub(":", "", info$op, fixed = TRUE),
+        endsWith(info$op, ":"),
+        rhs,
+        line,
+        last_cmp,
+        "sql"
+      )
       last_cmp <- TRUE
       st <- sas_op_after(info)
       next
@@ -780,10 +997,15 @@ sql_peek_infix <- function(p) {
   t <- tk_type(p)
   if (t == "op") {
     v <- tk_val(p)
-    if (v == "=" && is_op(p, "*", 1L) && tk_adjacent(p, 0L, 1L)) abort_unsupported("the sounds-like operator =*", tk_line(p))
+    if (v == "=" && is_op(p, "*", 1L) && tk_adjacent(p, 0L, 1L)) {
+      abort_unsupported("the sounds-like operator =*", tk_line(p))
+    }
     base <- sub(":", "", v, fixed = TRUE)
-    if (base %in% cmp_ops) return(sas_infix("cmp", v, "cmp", "sql"))
-    return(switch(v,
+    if (base %in% cmp_ops) {
+      return(sas_infix("cmp", v, "cmp", "sql"))
+    }
+    return(switch(
+      v,
       "|" = sas_infix("binary", "or", "or", "sql"),
       "&" = sas_infix("binary", "and", "and", "sql"),
       "||" = ,
@@ -798,11 +1020,18 @@ sql_peek_infix <- function(p) {
       NULL
     ))
   }
-  if (t != "name") return(NULL)
+  if (t != "name") {
+    return(NULL)
+  }
   low <- tk_low(p)
-  if (low %in% names(mnemonic_cmp)) return(sas_infix("cmp", mnemonic_cmp[[low]], "cmp", "sql"))
-  if (low %in% names(sql_trunc_ops)) return(sas_infix("cmp", sql_trunc_ops[[low]], "cmp", "sql"))
-  switch(low,
+  if (low %in% names(mnemonic_cmp)) {
+    return(sas_infix("cmp", mnemonic_cmp[[low]], "cmp", "sql"))
+  }
+  if (low %in% names(sql_trunc_ops)) {
+    return(sas_infix("cmp", sql_trunc_ops[[low]], "cmp", "sql"))
+  }
+  switch(
+    low,
     or = sas_infix("binary", "or", "or", "sql"),
     and = sas_infix("binary", "and", "and", "sql"),
     # the MIN / MAX word operators (a min b) are accepted by PROC SQL, not implemented
@@ -828,7 +1057,8 @@ parse_sql_postfix <- function(p, lhs, info, line) {
   negate <- info$negate
   obp <- info$bp + 1L
   advance(p)
-  switch(op,
+  switch(
+    op,
     "in" = {
       expect_type(p, "lparen", "'(' after IN")
       if (is_kw(p, "select")) {
@@ -839,7 +1069,9 @@ parse_sql_postfix <- function(p, lhs, info, line) {
       items <- list()
       repeat {
         items <- c(items, list(parse_sql_expr(p, obp)))
-        if (tk_type(p) != "comma") break
+        if (tk_type(p) != "comma") {
+          break
+        }
         advance(p)
       }
       expect_type(p, "rparen", "')'")
@@ -860,14 +1092,22 @@ parse_sql_postfix <- function(p, lhs, info, line) {
       }
       list(node = "like", lhs = lhs, rhs = rhs, escape = esc, negate = negate, line = line)
     },
-    contains = list(node = "contains", lhs = lhs, rhs = parse_sql_expr(p, obp), negate = negate, line = line),
+    contains = list(
+      node = "contains",
+      lhs = lhs,
+      rhs = parse_sql_expr(p, obp),
+      negate = negate,
+      line = line
+    ),
     is = {
       neg <- FALSE
       if (is_kw(p, "not")) {
         neg <- TRUE
         advance(p)
       }
-      if (!is_kw(p, c("missing", "null"))) abort_syntax("expected MISSING or NULL after IS", line)
+      if (!is_kw(p, c("missing", "null"))) {
+        abort_syntax("expected MISSING or NULL after IS", line)
+      }
       advance(p)
       list(node = "is_missing", lhs = lhs, negate = neg, line = line)
     }
@@ -899,7 +1139,9 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     name <- switch(v, "-" = "neg", "+" = "pos", "^" = "not")
     o <- sas_prefix_op(name, "sql", min_bp, p, sign)
     advance(p)
-    if (name != "not") p$prefix_sign <- name
+    if (name != "not") {
+      p$prefix_sign <- name
+    }
     on.exit(p$prefix_sign <- NULL, add = TRUE)
     arg <- parse_sql_expr(p, o$bp)
     return(list(node = "unary", op = if (v == "^") "not" else v, arg = arg, line = line, col = col))
@@ -909,7 +1151,9 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     advance(p)
     return(list(node = "missing", code = if (t == "dot") "." else v, line = line))
   }
-  if (t != "name") return(parse_prefix(p))
+  if (t != "name") {
+    return(parse_prefix(p))
+  }
   low <- tk_low(p)
   if (low == "not") {
     o <- sas_prefix_op("not", "sql", min_bp, p)
@@ -928,8 +1172,12 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
     advance(p)
     return(list(node = "calc", name = nm, line = line))
   }
-  if (low == "case") return(parse_sql_case(p))
-  if (low == "null" && !tk_type(p, 1L) %in% c("lparen", "dot")) abort_unsupported("the NULL keyword as a value", line)
+  if (low == "case") {
+    return(parse_sql_case(p))
+  }
+  if (low == "null" && !tk_type(p, 1L) %in% c("lparen", "dot")) {
+    abort_unsupported("the NULL keyword as a value", line)
+  }
   if (tk_type(p, 1L) == "lparen") {
     if (low %in% c("put", "input")) {
       # the first argument is an SQL expression (columns, table.column)
@@ -959,7 +1207,14 @@ parse_sql_call <- function(p) {
   args <- list()
   if (is_op(p, "*") && tk_type(p, 1L) == "rparen") {
     advance(p, 2L)
-    return(list(node = "call", name = name, args = list(list(node = "star", line = line)), distinct = FALSE, line = line, col = col))
+    return(list(
+      node = "call",
+      name = name,
+      args = list(list(node = "star", line = line)),
+      distinct = FALSE,
+      line = line,
+      col = col
+    ))
   }
   # UNIQUE is a synonym of DISTINCT in summary functions: count(unique x)
   if (is_kw(p, "distinct") || (is_kw(p, "unique") && tk_type(p, 1L) %in% c("name", "lparen"))) {
@@ -968,10 +1223,19 @@ parse_sql_call <- function(p) {
   }
   if (tk_type(p) == "rparen") {
     advance(p)
-    return(list(node = "call", name = name, args = args, distinct = distinct, line = line, col = col))
+    return(list(
+      node = "call",
+      name = name,
+      args = args,
+      distinct = distinct,
+      line = line,
+      col = col
+    ))
   }
   repeat {
-    if (is_kw(p, "of") && tk_type(p, 1L) == "name") abort_unsupported("OF lists in PROC SQL", line)
+    if (is_kw(p, "of") && tk_type(p, 1L) == "name") {
+      abort_unsupported("OF lists in PROC SQL", line)
+    }
     if (tk_type(p) %in% c("comma", "rparen")) {
       args <- c(args, list(list(node = "omitted", line = line)))
     } else {
@@ -991,7 +1255,9 @@ parse_sql_case <- function(p) {
   line <- tk_line(p)
   advance(p)
   operand <- NULL
-  if (!is_kw(p, "when")) operand <- parse_sql_expr(p)
+  if (!is_kw(p, "when")) {
+    operand <- parse_sql_expr(p)
+  }
   whens <- list()
   while (is_kw(p, "when")) {
     advance(p)
@@ -999,7 +1265,9 @@ parse_sql_case <- function(p) {
     expect_kw(p, "then")
     whens <- c(whens, list(list(cond = cond, value = parse_sql_expr(p))))
   }
-  if (length(whens) == 0) abort_syntax("CASE without WHEN", line)
+  if (length(whens) == 0) {
+    abort_syntax("CASE without WHEN", line)
+  }
   else_ <- NULL
   if (is_kw(p, "else")) {
     advance(p)

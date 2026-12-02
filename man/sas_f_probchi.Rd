@@ -28,7 +28,7 @@ Chi-square cumulative probability. See the \href{https://documentation.sas.com/d
 old <- options(sasonr.strict = FALSE)
 
 # A missing argument gives a missing result.
-sas_f_probchi(NA_real_, 1)  # probchi(., 1) = .
+sas_f_probchi(NA_real_, 1) # probchi(., 1) = .
 
 options(old)
 }

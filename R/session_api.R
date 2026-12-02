@@ -95,9 +95,13 @@ sas_work <- function(session, trim = TRUE) {
   check_session(session)
   out <- as.list(session$work)
   if (isTRUE(trim)) {
-    out <- lapply(out, function(df) dplyr::mutate(df, dplyr::across(dplyr::where(is.character), sas_rt_rtrim)))
+    out <- lapply(out, function(df) {
+      dplyr::mutate(df, dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
+    })
   }
-  for (nm in names(out)) names(out[[nm]]) <- work_disp_names(names(out[[nm]]), session$meta[[nm]], nm)
+  for (nm in names(out)) {
+    names(out[[nm]]) <- work_disp_names(names(out[[nm]]), session$meta[[nm]], nm)
+  }
   out[sort(names(out) %||% character())]
 }
 
@@ -131,7 +135,9 @@ sas_macro_vars <- function(session, scope = c("global", "automatic")) {
 #' @export
 sas_listing <- function(session) {
   # the listing of a procedure result: its table blocks, not paginated
-  if (inherits(session, "sasonr_proc_result")) return(as.character(session$listing))
+  if (inherits(session, "sasonr_proc_result")) {
+    return(as.character(session$listing))
+  }
   check_session(session)
   session$listing
 }

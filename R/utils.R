@@ -6,7 +6,14 @@ sasonr_abort <- function(msg, class, line = NULL, col = NULL, token = NULL, ...)
   if (!is.null(line) && length(line) == 1 && !is.na(line)) {
     msg <- paste0(msg, " (SAS line ", line, ")")
   }
-  rlang::abort(msg, class = c(class, "sasonr_error"), sas_line = line, sas_col = col, sas_token = token, ...)
+  rlang::abort(
+    msg,
+    class = c(class, "sasonr_error"),
+    sas_line = line,
+    sas_col = col,
+    sas_token = token,
+    ...
+  )
 }
 
 abort_unsupported <- function(msg, line = NULL) {
@@ -16,7 +23,11 @@ abort_unsupported <- function(msg, line = NULL) {
 # Unsupported whatever the values (a type mismatch found at run time): the
 # engine does not re-run a vectorised step row by row for it (run.R).
 abort_unsupported_construct <- function(msg, line = NULL) {
-  sasonr_abort(paste("Unsupported:", msg), c("sasonr_unsupported_construct", "sasonr_unsupported"), line)
+  sasonr_abort(
+    paste("Unsupported:", msg),
+    c("sasonr_unsupported_construct", "sasonr_unsupported"),
+    line
+  )
 }
 
 abort_syntax <- function(msg, line = NULL, col = NULL, token = NULL) {
@@ -29,9 +40,19 @@ abort_syntax <- function(msg, line = NULL, col = NULL, token = NULL) {
 # (engine_step_error()).
 abort_syntax_numbered <- function(msg, line, col, token, also = NULL, syserr = NULL) {
   msg <- paste("Syntax error:", msg)
-  if (!is.null(line) && length(line) == 1 && !is.na(line)) msg <- paste0(msg, " (SAS line ", line, ")")
-  rlang::abort(msg, class = c("sasonr_syntax_error", "sasonr_error"), sas_line = line, sas_col = col,
-               sas_token = token, sas_also = also, sas_syserr = syserr, sas_wrap = TRUE)
+  if (!is.null(line) && length(line) == 1 && !is.na(line)) {
+    msg <- paste0(msg, " (SAS line ", line, ")")
+  }
+  rlang::abort(
+    msg,
+    class = c("sasonr_syntax_error", "sasonr_error"),
+    sas_line = line,
+    sas_col = col,
+    sas_token = token,
+    sas_also = also,
+    sas_syserr = syserr,
+    sas_wrap = TRUE
+  )
 }
 
 # `syserr`: the SYSERR and SYSCC value of the stopped step when it differs
@@ -45,10 +66,19 @@ abort_runtime <- function(msg, line = NULL, syserr = NULL) {
 # error model (engine_global_error(), errors.R) handles only the cases it
 # supports, everything else fails loud.
 abort_global <- function(msg, line, what, open_code = FALSE, col = NULL, token = NULL) {
-  if (!is.null(line) && length(line) == 1 && !is.na(line)) msg <- paste0(msg, " (SAS line ", line, ")")
-  rlang::abort(paste("Syntax error:", msg), class = c("sasonr_global_error", "sasonr_syntax_error", "sasonr_error"),
-               sas_line = line, what = what, open_code = open_code, sas_col = col, sas_token = token,
-               sas_wrap = !is.null(col))
+  if (!is.null(line) && length(line) == 1 && !is.na(line)) {
+    msg <- paste0(msg, " (SAS line ", line, ")")
+  }
+  rlang::abort(
+    paste("Syntax error:", msg),
+    class = c("sasonr_global_error", "sasonr_syntax_error", "sasonr_error"),
+    sas_line = line,
+    what = what,
+    open_code = open_code,
+    sas_col = col,
+    sas_token = token,
+    sas_wrap = !is.null(col)
+  )
 }
 
 `%||%` <- function(x, y) if (is.null(x)) y else x
@@ -58,7 +88,9 @@ split_trailing_digits <- function(s) {
   cp <- utf8ToInt(s)
   is_digit <- cp >= 48L & cp <= 57L
   k <- length(cp)
-  while (k > 0 && is_digit[k]) k <- k - 1L
+  while (k > 0 && is_digit[k]) {
+    k <- k - 1L
+  }
   base <- if (k > 0) intToUtf8(cp[seq_len(k)]) else ""
   digits <- if (k < length(cp)) intToUtf8(cp[(k + 1L):length(cp)]) else ""
   list(base = base, width = if (nzchar(digits)) as.integer(digits) else NA_integer_)
@@ -85,23 +117,35 @@ r_str <- function(x) {
 }
 
 r_num <- function(x) {
-  if (is.na(x)) return("NA_real_")
-  if (is.infinite(x)) return(if (x > 0) "Inf" else "-Inf")
+  if (is.na(x)) {
+    return("NA_real_")
+  }
+  if (is.infinite(x)) {
+    return(if (x > 0) "Inf" else "-Inf")
+  }
   s <- format(x, digits = 15)
-  if (as.numeric(s) != x) s <- sprintf("%.17g", x)
+  if (as.numeric(s) != x) {
+    s <- sprintf("%.17g", x)
+  }
   s
 }
 
 r_chr_vec <- function(x) {
-  if (length(x) == 0) return("character()")
-  if (length(x) == 1) return(r_str(x))
+  if (length(x) == 0) {
+    return("character()")
+  }
+  if (length(x) == 1) {
+    return(r_str(x))
+  }
   paste0("c(", paste(r_str(x), collapse = ", "), ")")
 }
 
 r_lit <- function(x) paste(deparse(x, width.cutoff = 500L), collapse = " ")
 
 indent_lines <- function(x, n = 1L) {
-  if (length(x) == 0) return(x)
+  if (length(x) == 0) {
+    return(x)
+  }
   pad <- strrep("  ", n)
   ifelse(nzchar(x), paste0(pad, x), x)
 }

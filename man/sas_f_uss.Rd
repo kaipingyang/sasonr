@@ -20,13 +20,13 @@ Uncorrected sum of squares. See the \href{https://documentation.sas.com/doc/en/l
 # USS: each call is explained above it and followed by its result
 
 # USS is the uncorrected sum of squares: 1 + 4 + 9 = 14.
-sas_f_uss(1, 2, 3)  # uss(1, 2, 3) = 14
+sas_f_uss(1, 2, 3) # uss(1, 2, 3) = 14
 
 # Missing values are ignored: 1 + 4 = 5.
-sas_f_uss(1, NA_real_, 2)  # uss(1, ., 2) = 5
+sas_f_uss(1, NA_real_, 2) # uss(1, ., 2) = 5
 
 # All arguments are missing, so the result is missing.
-sas_f_uss(NA_real_, NA_real_)  # uss(., .) = .
+sas_f_uss(NA_real_, NA_real_) # uss(., .) = .
 }
 \seealso{
 Other descriptive functions:

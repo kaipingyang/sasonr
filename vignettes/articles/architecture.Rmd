@@ -80,27 +80,33 @@ Everything a SAS program can change lives in one session object
 | Sinks | the cumulative log and listing of all submissions |
 | Diagnostics | compile-time NOTEs of the step being translated; run-time state of the step being run (`_ERROR_` flag, data-error NOTEs, missing-value and math-error counters, observations read, PRXPARSE ids) |
 
-`sas_run(code)` creates a throw-away session; `sas_session()` creates one
-that several `sas_run(code, session = s)` calls share, one submission after
-another (each submission still starts outside syntax-check mode).
-`sas_work()`, `sas_meta()`, `sas_macro_vars()`,
-`sas_log()` and `sas_listing()` read a session.
+* `sas_run(code)` creates a throw-away session.
+* `sas_session()` creates one that several `sas_run(code, session = s)` calls
+  share, one submission after another (each submission still starts outside
+  syntax-check mode).
+* `sas_work()`, `sas_meta()`, `sas_macro_vars()`, `sas_log()` and
+  `sas_listing()` read a session.
 
-The generated step code does not take the session as an argument. The engine
-binds the session for the duration of a submission and restores the previous
-binding on exit; the run-time helpers that generated code calls
-(`sas_rt_err_sync()`, `sas_rt_put_line()`, the functions and formats) read the
-bound session. Two sessions used alternately therefore never see each
-other's state, and a `sas_run()` nested inside a running step gets its own
-session without disturbing the outer one; a nested submission to the
-*same* session is refused (it would rebind the running submission's log and
-macro executor).
+The generated step code does not take the session as an argument.
+The engine binds the session for the duration of a submission and restores
+the previous binding on exit.
+The run-time helpers that generated code calls (`sas_rt_err_sync()`,
+`sas_rt_put_line()`, the functions and formats) read the bound session.
+Therefore:
 
-The listing has the layout of `NOCENTER NODATE NONUMBER FORMDLIM=' '
-PAGESIZE=MAX`. A procedure that writes output while `CENTER`,
-`DATE` or `NUMBER` is set, while `FORMDLIM=` is not a blank (from the
-second page on), or with more lines than fit on one page of a finite
-`PAGESIZE=` fails loud.
+* two sessions used alternately never see each other's state;
+* a `sas_run()` nested inside a running step gets its own session without
+  disturbing the outer one;
+* a nested submission to the *same* session is refused (it would rebind the
+  running submission's log and macro executor).
+
+The listing has the layout of
+`NOCENTER NODATE NONUMBER FORMDLIM=' ' PAGESIZE=MAX`.
+A procedure that writes output fails loud in these cases:
+
+* while `CENTER`, `DATE` or `NUMBER` is set;
+* while `FORMDLIM=` is not a blank (from the second page on);
+* with more lines than fit on one page of a finite `PAGESIZE=`.
 
 ### Semantics across submissions
 
@@ -114,15 +120,17 @@ This state does not carry over from one submission to the next:
 | PROC SQL without `QUIT;` | closed at the end of the submission |
 | PROC SQL options (`NUMBER`, `NOPRINT`, ...) | reset with each submission |
 
-Function-layer calls made outside
-any run (`sas_f_round()` in your own code) have no hidden state: there is no
-default session. Their data-error NOTEs are discarded, they see no user
-formats and no filerefs, use `LINESIZE=132` (or their `.ls` argument), and
-PRXPARSE ids need an explicit session (`sas_f_prxparse(re, session = s)`).
+Function-layer calls made outside any run (`sas_f_round()` in your own code)
+have no hidden state: there is no default session.
 
-Parsed programs, translations and results are plain S3 values; the function,
-format and procedure-option registries are built once at load time and are
-never changed by a run.
+* Their data-error NOTEs are discarded.
+* They see no user formats and no filerefs.
+* They use `LINESIZE=132` (or their `.ls` argument).
+* PRXPARSE ids need an explicit session (`sas_f_prxparse(re, session = s)`).
+
+Parsed programs, translations and results are plain S3 values.
+The function, format and procedure-option registries are built once at load
+time and are never changed by a run.
 
 ## Why not keyword mapping or regular expressions
 

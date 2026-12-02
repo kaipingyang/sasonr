@@ -26,17 +26,17 @@ SAS date from month, day and year. See the \href{https://documentation.sas.com/d
 # MDY: each call is explained above it and followed by its result
 
 # MDY builds a SAS date from month, day and year: 15 March 2024 is 23450.
-sas_f_mdy(3, 15, 2024)  # mdy(3, 15, 2024) = 23450
+sas_f_mdy(3, 15, 2024) # mdy(3, 15, 2024) = 23450
 
 # 30 February is not a valid date, so the result is missing (with a note in the
 # log).
-sas_f_mdy(2, 30, 2024)  # mdy(2, 30, 2024) = .
+sas_f_mdy(2, 30, 2024) # mdy(2, 30, 2024) = .
 
 # 1 January 1960 is SAS date 0.
-sas_f_mdy(1, 1, 1960)  # mdy(1, 1, 1960) = 0
+sas_f_mdy(1, 1, 1960) # mdy(1, 1, 1960) = 0
 
 # A missing argument gives a missing result.
-sas_f_mdy(NA_real_, 1, 2024)  # mdy(., 1, 2024) = .
+sas_f_mdy(NA_real_, 1, 2024) # mdy(., 1, 2024) = .
 }
 \seealso{
 Other datetime functions:

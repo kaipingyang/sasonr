@@ -10,12 +10,23 @@ cg_normalize_elementwise <- function(e) {
     e$stages <- lapply(e$stages, cg_normalize_elementwise)
     return(e)
   }
-  if (!is.call(e)) return(e)
-  for (k in seq_along(e)[-1]) if (!is.null(e[[k]]) && !identical(e[[k]], quote(expr = ))) e[[k]] <- cg_normalize_elementwise(e[[k]])
+  if (!is.call(e)) {
+    return(e)
+  }
+  for (k in seq_along(e)[-1]) {
+    if (!is.null(e[[k]]) && !identical(e[[k]], quote(expr = ))) {
+      e[[k]] <- cg_normalize_elementwise(e[[k]])
+    }
+  }
   if (identical(e[[1]], as.name("{")) && length(e) > 2L) {
     for (k in 2:(length(e) - 1L)) {
       s <- e[[k]]
-      if (is.call(s) && identical(s[[1]], as.name("if")) && length(s) == 3L && !(is.call(s[[3]]) && identical(s[[3]][[1]], as.name("{")))) {
+      if (
+        is.call(s) &&
+          identical(s[[1]], as.name("if")) &&
+          length(s) == 3L &&
+          !(is.call(s[[3]]) && identical(s[[3]][[1]], as.name("{")))
+      ) {
         s[[3]] <- call("{", s[[3]])
         e[[k]] <- s
       }
@@ -25,6 +36,7 @@ cg_normalize_elementwise <- function(e) {
 }
 
 test_that("cg_normalize() gives the element-by-element result", {
+  # fmt: skip
   cases <- list(
     quote(x),
     quote(f(a = 1, , NULL, g(h(2)), b = "s")),
@@ -49,14 +61,26 @@ test_that("cg_normalize() gives the element-by-element result", {
       c
     }))), target = "out")
   )
-  for (e in cases) expect_identical(cg_normalize(e), cg_normalize_elementwise(e))
+  for (e in cases) {
+    expect_identical(cg_normalize(e), cg_normalize_elementwise(e))
+  }
 })
 
 test_that("many DATALINES lines are read in order, with the step's line numbers", {
   n <- 2500L
   vals <- (seq_len(n) * 7919L) %% 10007L
-  code <- paste(c("data a;", "  input x @@;", "  datalines;", as.character(vals), ";", "run;",
-                  "data _null_; set a end = e; s + x; z = 1 / 0; if e then put s= _n_=; run;"), collapse = "\n")
+  code <- paste(
+    c(
+      "data a;",
+      "  input x @@;",
+      "  datalines;",
+      as.character(vals),
+      ";",
+      "run;",
+      "data _null_; set a end = e; s + x; z = 1 / 0; if e then put s= _n_=; run;"
+    ),
+    collapse = "\n"
+  )
   withr::local_options(sasonr.step_notes = TRUE)
   res <- sas_run(code)
   lg <- as.character(sas_log(res))
@@ -77,7 +101,9 @@ test_that("a row-by-row step writes many OUTPUT observations in order", {
 
 test_that("sas_rt_write_pdv() appends to every output data set", {
   st <- sas_rt_step_state(list(a = 1, b = 2), outputs = list(c("a", "b"), "b"))
-  for (i in 1:3) sas_rt_write_pdv(st, list(a = i, b = 10 * i))
+  for (i in 1:3) {
+    sas_rt_write_pdv(st, list(a = i, b = 10 * i))
+  }
   sas_rt_write_pdv(st, list(a = 4, b = 40), k = 2L)
   expect_identical(st$out1, lapply(1:3, function(i) list(a = i, b = 10 * i)))
   expect_identical(st$out2, lapply(c(10, 20, 30, 40), function(v) list(b = v)))
@@ -95,9 +121,23 @@ test_that("stats_seq_sum() gives the bits of the recursive filter", {
   bits <- function(v) writeBin(as.double(v), raw())
   set.seed(20261201)
   cases <- list(
-    c(-0, -0), c(-0, 0), c(0.1, 0.2, 0.3), c(1e16, 1, -1e16, 1), c(Inf, 1), c(Inf, -Inf, 1), c(Inf, -Inf),
-    c(1, NA, 2), c(NaN, 1), 1:10, c(TRUE, FALSE, TRUE),
-    runif(200) * 10^sample(-20:20, 200, TRUE), rnorm(256) * 1e8, rnorm(257), rnorm(5000)
+    c(-0, -0),
+    c(-0, 0),
+    c(0.1, 0.2, 0.3),
+    c(1e16, 1, -1e16, 1),
+    c(Inf, 1),
+    c(Inf, -Inf, 1),
+    c(Inf, -Inf),
+    c(1, NA, 2),
+    c(NaN, 1),
+    1:10,
+    c(TRUE, FALSE, TRUE),
+    runif(200) * 10^sample(-20:20, 200, TRUE),
+    rnorm(256) * 1e8,
+    rnorm(257),
+    rnorm(5000)
   )
-  for (x in cases) expect_identical(bits(stats_seq_sum(x)), bits(ref(x)))
+  for (x in cases) {
+    expect_identical(bits(stats_seq_sum(x)), bits(ref(x)))
+  }
 })

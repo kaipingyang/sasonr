@@ -83,5 +83,11 @@ the same rules. The input data set (\code{data}) and the statistic keywords
 \examples{
 sas_means_options(nway = TRUE, maxdec = 2)
 df <- data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))
-df |> sas_proc_means(options = sas_means_options(maxdec = 1), stats = c(n, mean), class = arm, var = aval)
+df |>
+  sas_proc_means(
+    options = sas_means_options(maxdec = 1),
+    stats = c(n, mean),
+    class = arm,
+    var = aval
+  )
 }

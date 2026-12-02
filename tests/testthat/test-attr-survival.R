@@ -31,7 +31,9 @@ expect_col_attrs <- function(x, var) {
 }
 
 expect_bare <- function(x) {
-  for (a in col_attr_names) expect_null(attr(x, a))
+  for (a in col_attr_names) {
+    expect_null(attr(x, a))
+  }
 }
 
 test_that("filter(), arrange() and slice() keep column attributes (D.2-1)", {
@@ -100,7 +102,11 @@ test_that("bind_rows() keeps the variable label of haven_labelled columns, first
 
 test_that("pivot_longer() keeps a single value column's attributes and drops them for two (D.2-7)", {
   skip_if_not_installed("tidyr")
-  df <- tibble::tibble(id = attr_col(c(1, 2), "id"), a = attr_col(c(3, 4), "a"), b = attr_col(c(5, 6), "b"))
+  df <- tibble::tibble(
+    id = attr_col(c(1, 2), "id"),
+    a = attr_col(c(3, 4), "a"),
+    b = attr_col(c(5, 6), "b")
+  )
   one <- tidyr::pivot_longer(df, "a")
   expect_col_attrs(one$value, "a")
   expect_col_attrs(one$id, "id")
@@ -111,7 +117,11 @@ test_that("pivot_longer() keeps a single value column's attributes and drops the
 
 test_that("pivot_wider() copies the value column's attributes to every new column (D.2-7)", {
   skip_if_not_installed("tidyr")
-  df <- tibble::tibble(id = c(1, 1, 2, 2), name = c("a", "b", "a", "b"), v = attr_col(c(1, 2, 3, 4), "v"))
+  df <- tibble::tibble(
+    id = c(1, 1, 2, 2),
+    name = c("a", "b", "a", "b"),
+    v = attr_col(c(1, 2, 3, 4), "v")
+  )
   out <- tidyr::pivot_wider(df, names_from = "name", values_from = "v")
   expect_col_attrs(out$a, "v")
   expect_col_attrs(out$b, "v")

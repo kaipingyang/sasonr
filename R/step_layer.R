@@ -28,7 +28,9 @@
 # `env` its code ran in).  `sc_empty`: the data sets the step read with 0
 # observations (PROC TRANSPOSE in syntax-check mode, engine_check_step()).
 step_finish <- function(eng, step, tr, env, sc_empty = character()) {
-  if (isTRUE(tr$merge)) proc_step_merge(eng, step, env)
+  if (isTRUE(tr$merge)) {
+    proc_step_merge(eng, step, env)
+  }
   stopped <- step_finish_outputs(eng, step, tr, env, sc_empty)
   step_finish_log(eng, step, tr, env, stopped)
   step_finish_destinations(eng, step, tr, env)
@@ -56,11 +58,15 @@ step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
   if (length(sc_empty)) {
     # PROC TRANSPOSE in syntax-check mode (engine_check_step()): run on its
     # input with 0 observations
-    for (nm in tr$outputs) assign(nm, env$work[[nm]], envir = eng$session$work)
+    for (nm in tr$outputs) {
+      assign(nm, env$work[[nm]], envir = eng$session$work)
+    }
   } else if (isTRUE(eng$syntax_check)) {
     # PROC CONTENTS in syntax-check mode (engine_check_step()): OUT= has 0
     # observations
-    for (nm in tr$outputs) assign(nm, get(nm, envir = eng$session$work)[0, , drop = FALSE], envir = eng$session$work)
+    for (nm in tr$outputs) {
+      assign(nm, get(nm, envir = eng$session$work)[0, , drop = FALSE], envir = eng$session$work)
+    }
   }
   stopped <- step$type == "data" && isTRUE(rt$stop_step)
   if (stopped) {
@@ -68,28 +74,52 @@ step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
     # after the current observation and keeps what was written ("WARNING: The
     # data set ... may be incomplete").  Only a one-observation step is
     # supported; a longer step would have to stop part-way through.
-    big <- vapply(tr$outputs, function(nm) NROW(get0(nm, envir = eng$session$work, inherits = FALSE)) > 1L, logical(1))
-    if (any(big)) abort_unsupported("an execution-time ERROR that stops a DATA step with more than one observation", step$line)
+    big <- vapply(
+      tr$outputs,
+      function(nm) NROW(get0(nm, envir = eng$session$work, inherits = FALSE)) > 1L,
+      logical(1)
+    )
+    if (any(big)) {
+      abort_unsupported(
+        "an execution-time ERROR that stops a DATA step with more than one observation",
+        step$line
+      )
+    }
     if (isTRUE(step$null_mixed)) {
       # what a stopped `data a _null_;` step does is not implemented
-      abort_unsupported("an execution-time ERROR that stops a DATA step with _NULL_ among other output data sets", step$line)
+      abort_unsupported(
+        "an execution-time ERROR that stops a DATA step with _NULL_ among other output data sets",
+        step$line
+      )
     }
-    if (!identical(eng$on_error, "sas")) abort_runtime("an execution-time ERROR stopped the DATA step", step$line)
+    if (!identical(eng$on_error, "sas")) {
+      abort_runtime("an execution-time ERROR stopped the DATA step", step$line)
+    }
     eng$status <- "error"
     eng$errors <- c(eng$errors, "An execution-time ERROR stopped the DATA step.")
-    if (is.null(eng$error_line)) eng$error_line <- step$line
+    if (is.null(eng$error_line)) {
+      eng$error_line <- step$line
+    }
     notes <- isTRUE(eng$session$options$notes)
-    if (notes) log_buffer_add(env, log_render("step.stopped"))
+    if (notes) {
+      log_buffer_add(env, log_render("step.stopped"))
+    }
     # a DATA step that creates a data set and is stopped by an ERROR starts
     # syntax-check mode (OBS=0) under SYNTAXCHECK, the batch default; DATA
     # _NULL_ does not.  The NOTE comes right after the "stopped" NOTE (both
     # NOTEs are left out under NONOTES).
-    if (!isTRUE(step$null) && !isTRUE(eng$syntax_check) && !isTRUE(eng$session$options$nosyntaxcheck)) {
-      if (notes) log_buffer_add(env, log_render("step.syntax_check"))
+    if (
+      !isTRUE(step$null) && !isTRUE(eng$syntax_check) && !isTRUE(eng$session$options$nosyntaxcheck)
+    ) {
+      if (notes) {
+        log_buffer_add(env, log_render("step.syntax_check"))
+      }
       eng$syntax_check <- TRUE
     }
   }
-  if (step$type == "data") engine_store_numlen(eng, tr$outputs)
+  if (step$type == "data") {
+    engine_store_numlen(eng, tr$outputs)
+  }
   stopped
 }
 
@@ -97,13 +127,21 @@ step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
 step_finish_log <- function(eng, step, tr, env, stopped) {
   rt <- eng$session$rt
   # ODS TRACE ON: the "Output Added" lines of the step's tables
-  if (isTRUE(eng$session$ods_trace) && length(env$.ods)) rt$trace_lines <- ods_trace_lines(env$.ods, step)
+  if (isTRUE(eng$session$ods_trace) && length(env$.ods)) {
+    rt$trace_lines <- ods_trace_lines(env$.ods, step)
+  }
   # PROC PRINT with an ODS OUTPUT request pending: the table is not created
   if (step$type == "proc" && step$name == "print" && length(eng$session$ods_output) > 0) {
     rt$ods_missing <- eng$session$ods_output[[1]]$object
   }
-  log_step_close(eng, if (step$type == "data") "data" else "proc", tr = tr, env = env, stopped = stopped,
-                 notes = isTRUE(eng$session$options$notes) && eng$step_notes)
+  log_step_close(
+    eng,
+    if (step$type == "data") "data" else "proc",
+    tr = tr,
+    env = env,
+    stopped = stopped,
+    notes = isTRUE(eng$session$options$notes) && eng$step_notes
+  )
   engine_add_listing(eng, env$.lst, step$line)
   invisible()
 }
@@ -119,7 +157,9 @@ step_finish_destinations <- function(eng, step, tr, env) {
   } else if (length(rt$ods_notes) > 0L && length(tr$outputs) == 0L) {
     eng$session$last_ods <- TRUE
   }
-  if (step$type == "proc") eng$session$ods_output <- NULL
+  if (step$type == "proc") {
+    eng$session$ods_output <- NULL
+  }
   eng$ods <- c(eng$ods, env$.ods)
   # every table goes to the HTML destination; sas_html() stops on the ones
   # it cannot draw (PROC PRINT, PROC FREQ) instead of leaving them out
@@ -127,23 +167,46 @@ step_finish_destinations <- function(eng, step, tr, env) {
   # PROC FREQ output that is not an ODS table yet (n-way and LIST tables):
   # a marker without an HTML view
   if (isTRUE(rt$freq_lines)) {
-    html_tables <- c(html_tables, list(new_sasonr_ods_table(tibble::tibble(), name = "Freq", label = "Freq", path = "Freq.Freq",
-                                                            proc = "Freq", template = "base.freq.lines")))
+    html_tables <- c(
+      html_tables,
+      list(new_sasonr_ods_table(
+        tibble::tibble(),
+        name = "Freq",
+        label = "Freq",
+        path = "Freq.Freq",
+        proc = "Freq",
+        template = "base.freq.lines"
+      ))
+    )
   }
   if (length(html_tables) > 0 && isTRUE(eng$session$ods_html)) {
-    o <- list(proc = step$name, line = step$line, titles = env$.titles, footnotes = eng$session$footnotes,
-              tables = html_tables, center = html_center(eng$session$options))
+    o <- list(
+      proc = step$name,
+      line = step$line,
+      titles = env$.titles,
+      footnotes = eng$session$footnotes,
+      tables = html_tables,
+      center = html_center(eng$session$options)
+    )
     eng$html <- c(eng$html, list(o))
     if (!is.null(eng$session$ods_html_file)) {
       tpl <- vapply(html_tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
-      if (any(tpl %in% html_undrawn)) abort_unsupported(paste0("the HTML output of PROC ", toupper(step$name)), step$line)
+      if (any(tpl %in% html_undrawn)) {
+        abort_unsupported(paste0("the HTML output of PROC ", toupper(step$name)), step$line)
+      }
       eng$session$ods_html_file$outputs <- c(eng$session$ods_html_file$outputs, list(o))
     }
   }
   if (length(env$.ods) > 0 && !is.null(eng$session$ods_rtf)) {
-    eng$session$ods_rtf$outputs <- c(eng$session$ods_rtf$outputs,
-                                     list(list(proc = step$name, titles = env$.titles, footnotes = eng$session$footnotes,
-                                               tables = env$.ods)))
+    eng$session$ods_rtf$outputs <- c(
+      eng$session$ods_rtf$outputs,
+      list(list(
+        proc = step$name,
+        titles = env$.titles,
+        footnotes = eng$session$footnotes,
+        tables = env$.ods
+      ))
+    )
   }
   invisible()
 }
@@ -156,13 +219,18 @@ step_finish_status <- function(eng, env, stopped = FALSE, null = FALSE) {
   if (stopped && (null || isTRUE(eng$session$options$nosyntaxcheck))) {
     # SYSERR and SYSCC after a stopped DATA _NULL_ step or a stopped step
     # under NOSYNTAXCHECK are not implemented: a reference fails loud
-    mac_auto_unknown(eng$session$macro, c("syserr", "syscc"),
-                     "a DATA _NULL_ step, or a step under NOSYNTAXCHECK, stopped by an execution-time ERROR")
+    mac_auto_unknown(
+      eng$session$macro,
+      c("syserr", "syscc"),
+      "a DATA _NULL_ step, or a step under NOSYNTAXCHECK, stopped by an execution-time ERROR"
+    )
   } else if (stopped) {
     err_set_macro(eng, syserr = 1012, syscc = 1012)
   } else if (identical(eng$on_error, "sas")) {
     err_set_macro(eng, syserr = if (isTRUE(eng$syntax_check)) 3 else 0)
   }
-  if (length(env$.meta) > 0) eng$session$meta[names(env$.meta)] <- env$.meta
+  if (length(env$.meta) > 0) {
+    eng$session$meta[names(env$.meta)] <- env$.meta
+  }
   invisible()
 }

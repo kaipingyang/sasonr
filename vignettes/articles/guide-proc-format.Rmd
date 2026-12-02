@@ -10,15 +10,19 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 library(sasonr)
 ```
 
-PROC FORMAT defines user formats: `VALUE` maps values or ranges to labels,
-`PICTURE` writes numbers through a template of digit selectors. The formats
-go into the session's format catalogue; PUT, FORMAT statements and the
-procedures use them like the built-in formats.
+PROC FORMAT defines user formats:
+
+* `VALUE` maps values or ranges to labels;
+* `PICTURE` writes numbers through a template of digit selectors.
+
+The formats go into the session's format catalogue.
+PUT, FORMAT statements and the procedures use them like the built-in formats.
 
 ## VALUE formats
 
 ```{r}
-res <- sas_run("
+res <- sas_run(
+  "
 options nocenter;
 proc format;
   value agegrp low -< 18 = 'Child'
@@ -37,36 +41,54 @@ data pts;
 ;
 run;
 proc print data=pts noobs; run;
-")
+"
+)
 cat(res$listing, sep = "\n")
 res$work$pts
 ```
 
 ### As an R call
 
-The translation of a PROC FORMAT step is one call of `sas_proc_format()`, the
-call `sas_run()` itself runs: each VALUE, INVALUE or PICTURE statement is an
-argument with its text.
+The translation of a PROC FORMAT step is one call of `sas_proc_format()`, and
+`sas_run()` runs that same call.
+Each VALUE, INVALUE or PICTURE statement is an argument with its text.
 
-```{r}
-cat(as.character(sas_script(res))[grep("sas_proc_format", as.character(sas_script(res))) + 0:1], sep = "\n")
-```
+For the PROC FORMAT step above, the translation writes this call.
+Here it runs in a session of your own:
 
 ```{r}
 s <- sas_session()
+
+s |>
+  sas_proc_format(
+    value = "agegrp low -< 18 = 'Child' 18 -< 65 = 'Adult' 65 - high = 'Senior'",
+    value = "$sexf 'F' = 'Female' 'M' = 'Male'"
+  )
+```
+
+A format of your own, used by a later step of the session:
+
+```{r}
 s |> sas_proc_format(value = "yn 1 = 'Yes' 0 = 'No'")
-res <- sas_run("data a; x = 1; length t $ 3; t = put(x, yn.); run;", session = s)
+
+res <- sas_run(
+  "data a; x = 1; length t $ 3; t = put(x, yn.); run;",
+  session = s
+)
 sas_work(s)$a
 ```
 
 ## PICTURE formats
 
-Digit selectors `9` (a digit, zeros kept) and `0` (a digit, leading zeros
-dropped) fill the template from the right; other characters are written as
-they are. `PREFIX=` and `MULT=` are options of the picture.
+* Digit selector `9` writes a digit and keeps zeros.
+* Digit selector `0` writes a digit and drops leading zeros.
+* The selectors fill the template from the right.
+* Other characters are written as they are.
+* `PREFIX=` and `MULT=` are options of the picture.
 
 ```{r}
-res <- sas_run("
+res <- sas_run(
+  "
 proc format;
   picture pct low - high = '009.9%';
   picture usd low - high = '00,000,009' (prefix = '$');
@@ -75,7 +97,8 @@ data _null_;
   x = 12.34; put x pct.;
   y = 1234567; put y usd.;
 run;
-")
+"
+)
 cat(grep("^[ 0-9$]", sas_log(res, echo = FALSE), value = TRUE), sep = "\n")
 ```
 

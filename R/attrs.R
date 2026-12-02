@@ -24,15 +24,28 @@
 #                 sasonr.typemem     special data set type
 #                 sasonr.unordered   TRUE: the rows have no defined order
 
-col_attr_names <- c("label", "format.sas", "haven_meta", "sasonr.informat", "sasonr.length",
-                    "sasonr.var", "sasonr.type", "width", "display_width")
+col_attr_names <- c(
+  "label",
+  "format.sas",
+  "haven_meta",
+  "sasonr.informat",
+  "sasonr.length",
+  "sasonr.var",
+  "sasonr.type",
+  "width",
+  "display_width"
+)
 df_attr_names <- c("label", "sasonr.sortedby", "sasonr.typemem", "sasonr.unordered")
 
 # "meta" when the installed haven has meta() (column metadata in one
 # haven_meta attribute), else "legacy" (format.sas). Decided per call: haven
 # may be upgraded during an R session.
 haven_form <- function() {
-  if (rlang::is_installed("haven") && "meta_var_sas" %in% getNamespaceExports("haven")) "meta" else "legacy"
+  if (rlang::is_installed("haven") && "meta_var_sas" %in% getNamespaceExports("haven")) {
+    "meta"
+  } else {
+    "legacy"
+  }
 }
 
 attr_abort <- function(msg, class = "sasonr_attr_invalid") {
@@ -42,18 +55,26 @@ attr_abort <- function(msg, class = "sasonr_attr_invalid") {
 # A format spec from the text of a format attribute ("DATE9.", "$CHAR10.",
 # "8.2", and the width-only "2"); NULL for an absent or empty text.
 attr_fmt_spec <- function(text, what, col) {
-  if (is.null(text)) return(NULL)
+  if (is.null(text)) {
+    return(NULL)
+  }
   if (!is.character(text) || length(text) != 1L || is.na(text)) {
     attr_abort(paste0("the ", what, " attribute of column ", col, " is not a single string"))
   }
   t <- toupper(strip_both(text))
-  if (!nzchar(t)) return(NULL)
-  if (!grepl(".", t, fixed = TRUE)) t <- paste0(t, ".")
+  if (!nzchar(t)) {
+    return(NULL)
+  }
+  if (!grepl(".", t, fixed = TRUE)) {
+    t <- paste0(t, ".")
+  }
   if (!grepl("^[$]?([A-Z_][A-Z0-9_]*)?[0-9]*[.][0-9]*$", t)) {
     attr_abort(paste0("the ", what, " ", text, " of column ", col, " is not a format name"))
   }
   f <- sas_fmt_text(t)
-  if (!identical(toupper(f$text), t)) attr_abort(paste0("the ", what, " ", text, " of column ", col, " is not a format name"))
+  if (!identical(toupper(f$text), t)) {
+    attr_abort(paste0("the ", what, " ", text, " of column ", col, " is not a format name"))
+  }
   f
 }
 
@@ -62,7 +83,11 @@ attr_fmt_same <- function(a, b) identical(toupper(a$text), toupper(b$text))
 # The SAS type a column's R storage gives; NULL when it does not decide it
 # (a logical column).
 col_storage_type <- function(x) {
-  if (is.character(x)) "char" else if (is.double(x) || is.integer(x)) "num"
+  if (is.character(x)) {
+    "char"
+  } else if (is.double(x) || is.integer(x)) {
+    "num"
+  }
 }
 
 #' Read the SAS attributes of a column
@@ -79,28 +104,60 @@ col_attrs_get <- function(x, col = "?") {
   if (!is.null(hm)) {
     # an S7 object: read only through the haven that defines it
     if (haven_form() != "meta") {
-      abort_unsupported(paste0("the haven_meta attribute of column ", col, " (it needs a haven version with meta())"))
+      abort_unsupported(paste0(
+        "the haven_meta attribute of column ",
+        col,
+        " (it needs a haven version with meta())"
+      ))
     }
     if (!S7::S7_inherits(hm, haven::meta_var_sas)) {
-      abort_unsupported(paste0("the haven_meta attribute of column ", col, " (metadata of another file type, not meta_var_sas)"))
+      abort_unsupported(paste0(
+        "the haven_meta attribute of column ",
+        col,
+        " (metadata of another file type, not meta_var_sas)"
+      ))
     }
     mf <- attr_fmt_spec(S7::prop(hm, "format"), "format", col)
     mi <- attr_fmt_spec(S7::prop(hm, "informat"), "informat", col)
     if (!is.null(mf) && !is.null(fmt) && !attr_fmt_same(mf, fmt)) {
-      attr_abort(paste0("column ", col, " has the format ", toupper(mf$text), " in haven_meta and ",
-                        toupper(fmt$text), " in format.sas"), "sasonr_attr_conflict")
+      attr_abort(
+        paste0(
+          "column ",
+          col,
+          " has the format ",
+          toupper(mf$text),
+          " in haven_meta and ",
+          toupper(fmt$text),
+          " in format.sas"
+        ),
+        "sasonr_attr_conflict"
+      )
     }
     if (!is.null(mi) && !is.null(inf) && !attr_fmt_same(mi, inf)) {
-      attr_abort(paste0("column ", col, " has the informat ", toupper(mi$text), " in haven_meta and ",
-                        toupper(inf$text), " in sasonr.informat"), "sasonr_attr_conflict")
+      attr_abort(
+        paste0(
+          "column ",
+          col,
+          " has the informat ",
+          toupper(mi$text),
+          " in haven_meta and ",
+          toupper(inf$text),
+          " in sasonr.informat"
+        ),
+        "sasonr_attr_conflict"
+      )
     }
     fmt <- mf %||% fmt
     inf <- mi %||% inf
   }
   label <- attr(x, "label", exact = TRUE)
   if (!is.null(label)) {
-    if (!is.character(label) || length(label) != 1L || is.na(label)) attr_abort(paste0("the label of column ", col, " is not a single string"))
-    if (nchar(label, type = "bytes") > 256L) attr_abort(paste0("the label of column ", col, " is longer than 256 bytes"))
+    if (!is.character(label) || length(label) != 1L || is.na(label)) {
+      attr_abort(paste0("the label of column ", col, " is not a single string"))
+    }
+    if (nchar(label, type = "bytes") > 256L) {
+      attr_abort(paste0("the label of column ", col, " is longer than 256 bytes"))
+    }
   }
   var <- attr(x, "sasonr.var", exact = TRUE)
   if (!is.null(var) && (!is.character(var) || length(var) != 1L || is.na(var))) {
@@ -108,8 +165,16 @@ col_attrs_get <- function(x, col = "?") {
   }
   type <- attr(x, "sasonr.type", exact = TRUE)
   if (!is.null(type)) {
-    if (!identical(type, "char") && !identical(type, "num")) attr_abort(paste0("the sasonr.type attribute of column ", col, " is not \"char\" or \"num\""))
-    if (!is.logical(x) || !all(is.na(x))) attr_abort(paste0("the sasonr.type attribute of column ", col, " is allowed only on an all-missing logical column"))
+    if (!identical(type, "char") && !identical(type, "num")) {
+      attr_abort(paste0("the sasonr.type attribute of column ", col, " is not \"char\" or \"num\""))
+    }
+    if (!is.logical(x) || !all(is.na(x))) {
+      attr_abort(paste0(
+        "the sasonr.type attribute of column ",
+        col,
+        " is allowed only on an all-missing logical column"
+      ))
+    }
   }
   st <- col_storage_type(x) %||% type
   len <- attr(x, "sasonr.length", exact = TRUE)
@@ -119,13 +184,22 @@ col_attrs_get <- function(x, col = "?") {
     }
     len <- vctrs::vec_cast(len, integer())
     rng <- if (identical(st, "char")) c(1L, 32767L) else c(3L, 8L)
-    if (len < rng[1] || len > rng[2]) attr_abort(paste0("the length ", len, " of column ", col, " is out of range"))
+    if (len < rng[1] || len > rng[2]) {
+      attr_abort(paste0("the length ", len, " of column ", col, " is out of range"))
+    }
   }
   if (!is.null(st)) {
     for (f in list(fmt, inf)) {
       if (!is.null(f) && !identical(f$char, st == "char")) {
-        attr_abort(paste0("the format or informat ", toupper(f$text), " of column ", col, " does not match its type (",
-                          if (st == "char") "character" else "numeric", ")"))
+        attr_abort(paste0(
+          "the format or informat ",
+          toupper(f$text),
+          " of column ",
+          col,
+          " does not match its type (",
+          if (st == "char") "character" else "numeric",
+          ")"
+        ))
       }
     }
   }
@@ -139,21 +213,33 @@ col_attrs_get <- function(x, col = "?") {
 #' legacy format.sas, width and display_width.
 #' @noRd
 col_attrs_set <- function(x, a) {
-  for (nm in col_attr_names) attr(x, nm) <- NULL
-  if (!is.null(a$label)) attr(x, "label") <- a$label
+  for (nm in col_attr_names) {
+    attr(x, nm) <- NULL
+  }
+  if (!is.null(a$label)) {
+    attr(x, "label") <- a$label
+  }
   fmt <- if (!is.null(a$format)) toupper(a$format$text)
   inf <- if (!is.null(a$informat)) toupper(a$informat$text)
   if (!is.null(fmt) || !is.null(inf)) {
     if (haven_form() == "meta") {
       attr(x, "haven_meta") <- haven::meta_var_sas(format = fmt, informat = inf)
     } else {
-      if (!is.null(fmt)) attr(x, "format.sas") <- fmt
+      if (!is.null(fmt)) {
+        attr(x, "format.sas") <- fmt
+      }
       if (!is.null(inf)) attr(x, "sasonr.informat") <- inf
     }
   }
-  if (!is.null(a$length)) attr(x, "sasonr.length") <- vctrs::vec_cast(a$length, integer())
-  if (!is.null(a$var)) attr(x, "sasonr.var") <- a$var
-  if (!is.null(a$type)) attr(x, "sasonr.type") <- a$type
+  if (!is.null(a$length)) {
+    attr(x, "sasonr.length") <- vctrs::vec_cast(a$length, integer())
+  }
+  if (!is.null(a$var)) {
+    attr(x, "sasonr.var") <- a$var
+  }
+  if (!is.null(a$type)) {
+    attr(x, "sasonr.type") <- a$type
+  }
   x
 }
 
@@ -162,25 +248,46 @@ col_attrs_set <- function(x, a) {
 df_attrs_get <- function(df) {
   label <- attr(df, "label", exact = TRUE)
   if (!is.null(label)) {
-    if (!is.character(label) || length(label) != 1L || is.na(label)) attr_abort("the data set label is not a single string")
-    if (nchar(label, type = "bytes") > 256L) attr_abort("the data set label is longer than 256 bytes")
+    if (!is.character(label) || length(label) != 1L || is.na(label)) {
+      attr_abort("the data set label is not a single string")
+    }
+    if (nchar(label, type = "bytes") > 256L) {
+      attr_abort("the data set label is longer than 256 bytes")
+    }
   }
   typemem <- attr(df, "sasonr.typemem", exact = TRUE)
   if (!is.null(typemem) && (!is.character(typemem) || length(typemem) != 1L || is.na(typemem))) {
     attr_abort("the sasonr.typemem attribute is not a single string")
   }
   sb <- attr(df, "sasonr.sortedby", exact = TRUE)
-  if (!is.null(sb) && !is.list(sb)) attr_abort("the sasonr.sortedby attribute is not a list")
-  list(label = label, sortedby = sb, typemem = typemem, unordered = isTRUE(attr(df, "sasonr.unordered", exact = TRUE)))
+  if (!is.null(sb) && !is.list(sb)) {
+    attr_abort("the sasonr.sortedby attribute is not a list")
+  }
+  list(
+    label = label,
+    sortedby = sb,
+    typemem = typemem,
+    unordered = isTRUE(attr(df, "sasonr.unordered", exact = TRUE))
+  )
 }
 
 #' @noRd
 df_attrs_set <- function(df, a) {
-  for (nm in df_attr_names) attr(df, nm) <- NULL
-  if (!is.null(a$label)) attr(df, "label") <- a$label
-  if (!is.null(a$sortedby)) attr(df, "sasonr.sortedby") <- a$sortedby
-  if (!is.null(a$typemem)) attr(df, "sasonr.typemem") <- a$typemem
-  if (isTRUE(a$unordered)) attr(df, "sasonr.unordered") <- TRUE
+  for (nm in df_attr_names) {
+    attr(df, nm) <- NULL
+  }
+  if (!is.null(a$label)) {
+    attr(df, "label") <- a$label
+  }
+  if (!is.null(a$sortedby)) {
+    attr(df, "sasonr.sortedby") <- a$sortedby
+  }
+  if (!is.null(a$typemem)) {
+    attr(df, "sasonr.typemem") <- a$typemem
+  }
+  if (isTRUE(a$unordered)) {
+    attr(df, "sasonr.unordered") <- TRUE
+  }
   df
 }
 
@@ -205,25 +312,47 @@ meta_default <- function(x) {
 meta_to_columns <- function(df, m, unordered = FALSE) {
   vars <- m$vars %||% character()
   if (!identical(names(df), vars)) {
-    rlang::abort("meta_to_columns(): the columns do not match the metadata variables", class = "sasonr_internal_error")
+    rlang::abort(
+      "meta_to_columns(): the columns do not match the metadata variables",
+      class = "sasonr_internal_error"
+    )
   }
   for (v in vars) {
     x <- df[[v]]
     type <- m$type[[v]]
     if (!identical(col_storage_type(x), type)) {
-      rlang::abort(paste0("meta_to_columns(): column ", v, " is not stored as its type ", type), class = "sasonr_internal_error")
+      rlang::abort(
+        paste0("meta_to_columns(): column ", v, " is not stored as its type ", type),
+        class = "sasonr_internal_error"
+      )
     }
     len <- m$len[[v]]
     if (is.null(len) || is.na(len)) {
-      if (type == "char") rlang::abort(paste0("meta_to_columns(): character column ", v, " has no length"), class = "sasonr_internal_error")
+      if (type == "char") {
+        rlang::abort(
+          paste0("meta_to_columns(): character column ", v, " has no length"),
+          class = "sasonr_internal_error"
+        )
+      }
       len <- 8L
     }
-    df[[v]] <- col_attrs_set(x, list(label = m$labels[[v]], format = m$formats[[v]], informat = m$informats[[v]],
-                                     length = len, var = v))
+    df[[v]] <- col_attrs_set(
+      x,
+      list(
+        label = m$labels[[v]],
+        format = m$formats[[v]],
+        informat = m$informats[[v]],
+        length = len,
+        var = v
+      )
+    )
   }
   names(df) <- vapply(vars, function(v) m$disp[[v]] %||% v, "", USE.NAMES = FALSE)
   sb <- if (isTRUE(m$sortedby_unknown)) list(unknown = TRUE) else m$sortedby
-  df_attrs_set(df, list(label = m$memlabel, sortedby = sb, typemem = m$typemem, unordered = unordered))
+  df_attrs_set(
+    df,
+    list(label = m$memlabel, sortedby = sb, typemem = m$typemem, unordered = unordered)
+  )
 }
 
 #' Read a member's metadata from its columns and the data frame
@@ -244,7 +373,10 @@ meta_from_columns <- function(df) {
     a <- col_attrs_get(x, disp[j])
     t <- col_storage_type(x) %||% a$type
     if (is.null(t)) {
-      rlang::abort(paste0("meta_from_columns(): column ", disp[j], " has no type"), class = "sasonr_internal_error")
+      rlang::abort(
+        paste0("meta_from_columns(): column ", disp[j], " has no type"),
+        class = "sasonr_internal_error"
+      )
     }
     type[[v]] <- t
     len[[v]] <- a$length %||% (if (t == "char") meta_default(as.character(x)) else 8L)
@@ -252,12 +384,26 @@ meta_from_columns <- function(df) {
     informats[v] <- list(a$informat)
     labels[v] <- list(a$label)
   }
-  m <- list(vars = vars, type = type, len = len, formats = Filter(Negate(is.null), formats),
-            disp = stats::setNames(as.list(disp), vars), labels = Filter(Negate(is.null), labels),
-            informats = Filter(Negate(is.null), informats))
+  m <- list(
+    vars = vars,
+    type = type,
+    len = len,
+    formats = Filter(Negate(is.null), formats),
+    disp = stats::setNames(as.list(disp), vars),
+    labels = Filter(Negate(is.null), labels),
+    informats = Filter(Negate(is.null), informats)
+  )
   da <- df_attrs_get(df)
-  if (!is.null(da$label)) m$memlabel <- da$label
-  if (identical(da$sortedby, list(unknown = TRUE))) m$sortedby_unknown <- TRUE else if (!is.null(da$sortedby)) m$sortedby <- da$sortedby
-  if (!is.null(da$typemem)) m$typemem <- da$typemem
+  if (!is.null(da$label)) {
+    m$memlabel <- da$label
+  }
+  if (identical(da$sortedby, list(unknown = TRUE))) {
+    m$sortedby_unknown <- TRUE
+  } else if (!is.null(da$sortedby)) {
+    m$sortedby <- da$sortedby
+  }
+  if (!is.null(da$typemem)) {
+    m$typemem <- da$typemem
+  }
   m
 }

@@ -13,8 +13,10 @@ terms_of <- function(x) vapply(x$blocks, function(b) b$term$term, "")
 ops_of <- function(x, id) vapply(x$blocks[[id]]$instrs, `[[`, "", "op")
 # the block holding the first instruction that assigns `var`
 block_assigning <- function(x, var) {
-  for (b in x$blocks) for (i in b$instrs) {
-    if (i$op %in% c("assign", "sum") && identical(i$target$name, var)) return(b$id)
+  for (b in x$blocks) {
+    for (i in b$instrs) {
+      if (i$op %in% c("assign", "sum") && identical(i$target$name, var)) return(b$id)
+    }
   }
   NA_character_
 }
@@ -32,7 +34,9 @@ cfg_check <- function(x) {
   while (length(todo)) {
     id <- todo[1]
     todo <- todo[-1]
-    if (id %in% seen) next
+    if (id %in% seen) {
+      next
+    }
     seen <- c(seen, id)
     todo <- c(todo, dsir_succ(x$blocks[[id]]$term))
   }
@@ -45,7 +49,10 @@ test_that("a straight-line step: the read, the end-of-input stop, one block endi
   expect_equal(x$entry, "B1")
   expect_equal(ops_of(x, "B1"), "read")
   expect_equal(x$blocks$B1$instrs[[1]]$reader, 1L)
-  expect_equal(x$blocks$B1$term[c("term", "true", "false", "eof")], list(term = "branch", true = "B2", false = "B3", eof = TRUE))
+  expect_equal(
+    x$blocks$B1$term[c("term", "true", "false", "eof")],
+    list(term = "branch", true = "B2", false = "B3", eof = TRUE)
+  )
   expect_equal(x$blocks$B1$term$cond, list(node = "eof", reader = 1L))
   expect_equal(x$blocks$B2$term[c("term", "eof")], list(term = "stop", eof = TRUE))
   expect_equal(ops_of(x, "B3"), c("assign", "sum"))
@@ -109,7 +116,10 @@ test_that("iterative DO: init, test, body, increment", {
   expect_equal(lp[c("kind", "var")], list(kind = "iter", var = "i"))
   # init in the entry block: start value, TO and BY evaluated once, then the index
   init <- x$blocks$B1$instrs
-  expect_equal(vapply(init, function(i) i$target$node, ""), c("loop_temp", "loop_temp", "loop_temp", "var"))
+  expect_equal(
+    vapply(init, function(i) i$target$node, ""),
+    c("loop_temp", "loop_temp", "loop_temp", "var")
+  )
   expect_equal(vapply(init[1:3], function(i) i$target$name, ""), c("from", "to", "by"))
   expect_equal(x$blocks$B1$term$to, lp$head)
   th <- x$blocks[[lp$head]]$term
@@ -151,7 +161,10 @@ test_that("DO value list keeps a position and assigns the value in the body", {
   lp <- x$loops[[1]]
   expect_equal(lp$kind, "list")
   # the values are evaluated once in the pre-header, then the position
-  expect_equal(vapply(x$blocks$B1$instrs, function(i) i$target$name, ""), c("v1", "v2", "v3", "index"))
+  expect_equal(
+    vapply(x$blocks$B1$instrs, function(i) i$target$name, ""),
+    c("v1", "v2", "v3", "index")
+  )
   b <- x$blocks[[lp$body]]
   expect_equal(b$instrs[[1]]$expr$node, "loop_value")
   expect_equal(b$instrs[[1]]$expr$values[[3]], list(node = "loop_temp", loop = 1L, name = "v3"))
@@ -181,9 +194,13 @@ test_that("DO WHILE tests at the top, DO UNTIL at the bottom", {
 })
 
 test_that("LEAVE jumps to the loop exit, CONTINUE to the latch", {
-  x <- cfg_of("data c; do i = 1 to 5; if i = 2 then continue; if i = 4 then leave; x = i; end; run;")
+  x <- cfg_of(
+    "data c; do i = 1 to 5; if i = 2 then continue; if i = 4 then leave; x = i; end; run;"
+  )
   lp <- x$loops[[1]]
-  jumps <- unlist(lapply(x$blocks, function(b) if (b$term$term == "jump" && identical(b$loop, 1L)) b$term$to))
+  jumps <- unlist(lapply(x$blocks, function(b) {
+    if (b$term$term == "jump" && identical(b$loop, 1L)) b$term$to
+  }))
   expect_true(lp$latch %in% jumps)
   expect_true(lp$exit %in% jumps)
   cfg_check(x)
@@ -204,7 +221,9 @@ test_that("DO UNTIL with LEAVE", {
 })
 
 test_that("nested IF in a DO loop stays inside the loop", {
-  x <- cfg_of("data c; do i = 1 to 3; if i > 1 then do; if i > 2 then x = 1; else x = 2; end; end; run;")
+  x <- cfg_of(
+    "data c; do i = 1 to 3; if i > 1 then do; if i > 2 then x = 1; else x = 2; end; end; run;"
+  )
   b_then <- block_assigning(x, "x")
   expect_equal(x$blocks[[b_then]]$loop, 1L)
   inner <- Filter(function(b) identical(b$term$term, "branch") && identical(b$loop, 1L), x$blocks)
@@ -213,7 +232,9 @@ test_that("nested IF in a DO loop stays inside the loop", {
 })
 
 test_that("SELECT with OTHERWISE is a branch chain", {
-  x <- cfg_of("data c; set a; select (g); when ('A') x = 1; when ('B', 'C') x = 2; otherwise x = 3; end; y = 1; run;")
+  x <- cfg_of(
+    "data c; set a; select (g); when ('A') x = 1; when ('B', 'C') x = 2; otherwise x = 3; end; y = 1; run;"
+  )
   expect_equal(ops_of(x, "B3"), "assign")
   expect_equal(x$blocks$B3$instrs[[1]]$target$node, "select_temp")
   t1 <- x$blocks$B3$term
@@ -262,7 +283,10 @@ test_that("PUT, CALL and INPUT are instructions; MERGE is a read", {
   expect_equal(x$blocks$B1$instrs[[1]]$reader, 1L)
   expect_true(isTRUE(x$blocks$B1$term$eof))
   x <- cfg_of("data c; merge a b; by g; run;")
-  expect_equal(x$blocks$B1$instrs[[1]][c("op", "kind", "reader")], list(op = "read", kind = "merge", reader = 1L))
+  expect_equal(
+    x$blocks$B1$instrs[[1]][c("op", "kind", "reader")],
+    list(op = "read", kind = "merge", reader = 1L)
+  )
 })
 
 test_that("LAG sites: unconditional, conditional and in a loop test", {
@@ -343,7 +367,9 @@ test_that("a read and an INPUT end their block with the end-of-input stop", {
 })
 
 test_that("unreachable lists statements that give only a terminator or a head", {
-  x <- cfg_of("data c;\nset a;\ndelete;\nstop;\nif v > 1 then w = 1;\ndo i = 1 to 2; end;\nselect (g); otherwise; end;\nreturn;\nrun;")
+  x <- cfg_of(
+    "data c;\nset a;\ndelete;\nstop;\nif v > 1 then w = 1;\ndo i = 1 to 2; end;\nselect (g); otherwise; end;\nreturn;\nrun;"
+  )
   expect_equal(x$unreachable, 4:8)
   # a DELETE in a THEN branch does not make the IF unreachable
   x <- cfg_of("data c;\nset a;\nif v > 1 then delete;\nw = 1;\nrun;")
@@ -351,7 +377,9 @@ test_that("unreachable lists statements that give only a terminator or a head", 
 })
 
 test_that("LEAVE inside a SELECT jumps to the end of the SELECT, not the loop exit", {
-  x <- cfg_of("data c; do k = 'a', 'b'; select (k); when ('b') leave; otherwise; end; x = 1; end; run;")
+  x <- cfg_of(
+    "data c; do k = 'a', 'b'; select (k); when ('b') leave; otherwise; end; x = 1; end; run;"
+  )
   lp <- x$loops[[1]]
   jumps <- unlist(lapply(x$blocks, function(b) if (b$term$term == "jump") b$term$to))
   expect_false(lp$exit %in% jumps[names(jumps) != lp$head])
@@ -359,10 +387,15 @@ test_that("LEAVE inside a SELECT jumps to the end of the SELECT, not the loop ex
   after <- block_assigning(x, "x")
   expect_true(sum(jumps == after) >= 2)
   # a LEAVE in an IF inside a DO group inside the SELECT acts on the SELECT too
-  x <- cfg_of("data c; do i = 1 to 3; select; when (i = 2) do; if i > 1 then leave; end; otherwise; end; end; run;")
+  x <- cfg_of(
+    "data c; do i = 1 to 3; select; when (i = 2) do; if i > 1 then leave; end; otherwise; end; end; run;"
+  )
   lp <- x$loops[[1]]
-  expect_false(any(vapply(x$blocks, function(b) identical(b$loop, 1L) && b$term$term == "jump" &&
-                                     identical(b$term$to, lp$exit), NA)))
+  expect_false(any(vapply(
+    x$blocks,
+    function(b) identical(b$loop, 1L) && b$term$term == "jump" && identical(b$term$to, lp$exit),
+    NA
+  )))
   cfg_check(x)
 })
 
@@ -464,8 +497,10 @@ test_that("dsir_level is more precise where the data flow shows no carried value
 })
 
 test_that("dsir_level: RETURN forces L3 (the generators do not emit it)", {
-  for (p in c("data c; set a; if v > 1 then return; w = 1; run;",
-              "data _null_; x = 1; put 'x=' x; return; put 'never'; run;")) {
+  for (p in c(
+    "data c; set a; if v > 1 then return; w = 1; run;",
+    "data _null_; x = 1; put 'x=' x; return; put 'never'; run;"
+  )) {
     r <- facts_of(p)
     expect_equal(r$lv$level, "L3", info = p)
     expect_true("RETURN statement" %in% r$lv$reasons, info = p)
@@ -483,7 +518,9 @@ test_that("dsir_level: a carried value may be read after its last assignment", {
 })
 
 test_that("dsir_level: a carried assignment inside a DO group with other statements is not the pattern", {
-  r <- facts_of("data c; set a; by g; retain b; if first.g then b = .; if v = 1 then do; f = 'Y'; b = v; end; else w = v - b; run;")
+  r <- facts_of(
+    "data c; set a; by g; retain b; if first.g then b = .; if v = 1 then do; f = 'Y'; b = v; end; else w = v - b; run;"
+  )
   expect_equal(r$cls$level, "L3")
   expect_equal(r$lv$level, "L3")
 })

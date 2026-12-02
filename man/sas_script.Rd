@@ -63,13 +63,16 @@ session with \code{\link[=sas_session_add]{sas_session_add()}} and come back wit
 the tidy steps carry no labels or formats into later session steps.
 }
 \examples{
-tr <- sas_translate("
+tr <- sas_translate(
+  "
 data b;
   set a;
   y = x * 2;
 run;
 proc sort data=b; by descending y; run;
-", work = list(a = data.frame(x = c(1, 3, 2))))
+",
+  work = list(a = data.frame(x = c(1, 3, 2)))
+)
 sas_script(tr)
 sas_script(tr, tidy = TRUE)
 }

@@ -43,9 +43,12 @@ test_that("source: INPUT is a reading statement", {
 })
 
 test_that("where: every WHERE statement in order, the last one is effective", {
-  an <- sas_analyze(sas_parse(
-    "data c; set a; where v > 0; x = 1; do i = 1 to 2; where v > 1; end; where g = 'A'; run;"
-  )$steps[[1]], slot_meta)
+  an <- sas_analyze(
+    sas_parse(
+      "data c; set a; where v > 0; x = 1; do i = 1 to 2; where v > 1; end; where g = 'A'; run;"
+    )$steps[[1]],
+    slot_meta
+  )
   w <- dsir_slots(an)$slots$where
   expect_length(w$stmts, 3)
   expect_equal(vapply(w$stmts, `[[`, NA, "in_block"), c(FALSE, TRUE, FALSE))
@@ -76,9 +79,14 @@ test_that("attrs: declarative statements keep statement order, also after execut
     "retain r1 0 r2 'x'; array t{2} t1 t2 (5 6); informat q 8.; attrib k length = $ 3 label = 'K';",
     "do i = 1 to 2; length m 8; end; run;"
   ))$attrs
-  expect_equal(vapply(at, `[[`, "", "kind"),
-               c("length", "format", "label", "retain", "array", "informat", "attrib", "length"))
-  expect_equal(vapply(at, `[[`, NA, "in_block"), c(FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE))
+  expect_equal(
+    vapply(at, `[[`, "", "kind"),
+    c("length", "format", "label", "retain", "array", "informat", "attrib", "length")
+  )
+  expect_equal(
+    vapply(at, `[[`, NA, "in_block"),
+    c(FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE)
+  )
   expect_equal(at[[3]]$content$labels, c(v = "Value"))
 })
 
@@ -117,13 +125,19 @@ test_that("slot_where_effective: the last WHERE wins", {
 })
 
 test_that("a BY statement inside an IF or SELECT block fails loud; in a DO loop it belongs to its SET", {
-  an <- sas_analyze(sas_parse("data c; do until (e); set a end = e; by g; end; run;")$steps[[1]], slot_meta)
+  an <- sas_analyze(
+    sas_parse("data c; do until (e); set a end = e; by g; end; run;")$steps[[1]],
+    slot_meta
+  )
   expect_identical(an$readers[[1]]$by_spec$vars, "g")
   for (code in c(
     "data c; set a; if v > 1 then do; by g; end; run;",
     "data c; set a; select (g); when ('A') by g; otherwise; end; run;"
   )) {
-    expect_error(sas_analyze(sas_parse(code)$steps[[1]], slot_meta), "a BY statement inside a block",
-                 class = "sasonr_unsupported")
+    expect_error(
+      sas_analyze(sas_parse(code)$steps[[1]], slot_meta),
+      "a BY statement inside a block",
+      class = "sasonr_unsupported"
+    )
   }
 })

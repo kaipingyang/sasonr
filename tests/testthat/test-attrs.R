@@ -15,7 +15,9 @@ meta_canon <- function(m) {
 # The values of a snapshot: attributes removed, names lower case.
 snapshot_values <- function(df) {
   df[] <- lapply(df, function(x) {
-    for (a in col_attr_names) attr(x, a) <- NULL
+    for (a in col_attr_names) {
+      attr(x, a) <- NULL
+    }
     x
   })
   names(df) <- tolower(names(df))
@@ -24,7 +26,8 @@ snapshot_values <- function(df) {
 
 attrs_fixture_session <- function() {
   s <- sas_session()
-  r <- sas_run("
+  r <- sas_run(
+    "
 data a(label='Données d’essai');
   length c $5 n 4 m 3 w 8;
   format d date9. c $char5. p 8.2 w best12.;
@@ -41,7 +44,9 @@ proc sort data=a out=b nodupkey; by descending n c; run;
 proc sql; create table q as select c, n from a; quit;
 proc univariate data=a noprint; var p; output out=u mean=mp; run;
 data e; set a; stop; run;
-", session = s)
+",
+    session = s
+  )
   expect_identical(r$status, "ok")
   s
 }
@@ -74,18 +79,33 @@ test_that("T1: the snapshot uses display-case names and stamps every column", {
   expect_identical(attr(snap$Age, "sasonr.var"), "age")
   expect_identical(attr(snap$Age, "sasonr.length"), 8L)
   expect_identical(attr(snap$NAME, "sasonr.length"), 2L)
-  expect_error(meta_to_columns(get("inp", envir = s$work)[, 2:1], s$meta$inp), class = "sasonr_internal_error")
+  expect_error(
+    meta_to_columns(get("inp", envir = s$work)[, 2:1], s$meta$inp),
+    class = "sasonr_internal_error"
+  )
 })
 
 test_that("T1: a numeric library length of NA is written as 8", {
-  m <- list(vars = "x", type = list(x = "num"), len = list(x = NA_integer_), formats = list(), disp = list(x = "X"))
+  m <- list(
+    vars = "x",
+    type = list(x = "num"),
+    len = list(x = NA_integer_),
+    formats = list(),
+    disp = list(x = "X")
+  )
   snap <- meta_to_columns(tibble::tibble(x = 1), m)
   expect_identical(attr(snap$X, "sasonr.length"), 8L)
 })
 
 test_that("T2: the legacy form is written and read", {
   local_mocked_bindings(haven_form = function() "legacy")
-  a <- list(label = "Start", format = sas_fmt_text("date9."), informat = sas_fmt_text("yymmdd10."), length = 8L, var = "d")
+  a <- list(
+    label = "Start",
+    format = sas_fmt_text("date9."),
+    informat = sas_fmt_text("yymmdd10."),
+    length = 8L,
+    var = "d"
+  )
   x <- col_attrs_set(c(1, 2), a)
   expect_identical(attr(x, "format.sas"), "DATE9.")
   expect_identical(attr(x, "sasonr.informat"), "YYMMDD10.")
@@ -95,7 +115,13 @@ test_that("T2: the legacy form is written and read", {
 
 test_that("T2: haven's meta() form is written and read", {
   skip_if_not(haven_form() == "meta")
-  a <- list(label = "Name", format = sas_fmt_text("$char10."), informat = sas_fmt_text("$10."), length = 10L, var = "nm")
+  a <- list(
+    label = "Name",
+    format = sas_fmt_text("$char10."),
+    informat = sas_fmt_text("$10."),
+    length = 10L,
+    var = "nm"
+  )
   x <- col_attrs_set(c("a", "b"), a)
   expect_null(attr(x, "format.sas"))
   expect_identical(haven::meta(x)@format, "$CHAR10.")
@@ -138,7 +164,9 @@ test_that("T2: writing removes stale format.sas, width and other attributes", {
   expect_null(attr(x, "label"))
   expect_null(attr(x, "sasonr.informat"))
   expect_identical(col_attrs_get(x)$format, sas_fmt_text("best12."))
-  if (haven_form() == "meta") expect_null(attr(x, "format.sas"))
+  if (haven_form() == "meta") {
+    expect_null(attr(x, "format.sas"))
+  }
   bare <- col_attrs_set(x, list())
   expect_null(attributes(bare))
 })
@@ -173,10 +201,18 @@ test_that("T2: attributes are validated when read", {
 
 test_that("T2: data-frame attributes are written and read", {
   df <- tibble::tibble(x = 1)
-  a <- list(label = "Demo", sortedby = list(vars = "x", descending = FALSE), typemem = "OUT", unordered = TRUE)
+  a <- list(
+    label = "Demo",
+    sortedby = list(vars = "x", descending = FALSE),
+    typemem = "OUT",
+    unordered = TRUE
+  )
   out <- df_attrs_set(df, a)
   expect_identical(df_attrs_get(out), a)
-  expect_identical(df_attrs_get(df_attrs_set(out, list())), list(label = NULL, sortedby = NULL, typemem = NULL, unordered = FALSE))
+  expect_identical(
+    df_attrs_get(df_attrs_set(out, list())),
+    list(label = NULL, sortedby = NULL, typemem = NULL, unordered = FALSE)
+  )
 })
 
 test_that("T3: meta_default() counts bytes, ignores missing values and gives numbers 8", {
@@ -198,16 +234,27 @@ test_that("T3: meta_from_df() lengths equal the earlier inline rule", {
 })
 
 test_that("T4: the format text round trip is the identity for every registry format", {
-  reg <- utils::read.csv(system.file("registry", "formats.csv", package = "sasonr"), stringsAsFactors = FALSE)
+  reg <- utils::read.csv(
+    system.file("registry", "formats.csv", package = "sasonr"),
+    stringsAsFactors = FALSE
+  )
   for (nm in unique(reg$name)) {
     base <- if (nm == "w.d") "" else nm
     for (suffix in c(".", "12.", "10.2", ".3")) {
-      if (!nzchar(base) && suffix %in% c(".", ".3")) next
-      if (base == "$" && suffix %in% c(".", ".3")) next
+      if (!nzchar(base) && suffix %in% c(".", ".3")) {
+        next
+      }
+      if (base == "$" && suffix %in% c(".", ".3")) {
+        next
+      }
       f <- sas_fmt_text(paste0(base, suffix))
       expect_identical(sas_fmt_text(toupper(f$text)), f, label = paste0(base, suffix))
       col <- if (f$char) "a" else 1
-      expect_identical(col_attrs_get(col_attrs_set(col, list(format = f)))$format, f, label = paste0(base, suffix))
+      expect_identical(
+        col_attrs_get(col_attrs_set(col, list(format = f)))$format,
+        f,
+        label = paste0(base, suffix)
+      )
     }
   }
 })

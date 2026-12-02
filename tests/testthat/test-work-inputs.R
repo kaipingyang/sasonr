@@ -39,11 +39,21 @@ test_that("T7: an all-missing logical column with sasonr.type takes that type", 
 })
 
 test_that("T7: factor, list, complex and raw columns fail loud", {
-  expect_error(work_of(data.frame(f = factor(c("a", "b")))), "as.character", class = "sasonr_input_error")
+  expect_error(
+    work_of(data.frame(f = factor(c("a", "b")))),
+    "as.character",
+    class = "sasonr_input_error"
+  )
   expect_error(work_of(tibble::tibble(l = list(1, 2))), class = "sasonr_input_error")
-  expect_error(work_of(data.frame(z = complex(real = 1, imaginary = 1))), class = "sasonr_input_error")
+  expect_error(
+    work_of(data.frame(z = complex(real = 1, imaginary = 1))),
+    class = "sasonr_input_error"
+  )
   expect_error(work_of(data.frame(r = as.raw(1:2))), class = "sasonr_input_error")
-  expect_error(work_of(data.frame(t = as.difftime(1, units = "mins"))), class = "sasonr_input_error")
+  expect_error(
+    work_of(data.frame(t = as.difftime(1, units = "mins"))),
+    class = "sasonr_input_error"
+  )
 })
 
 test_that("T7: Date columns become SAS dates with DATE9.", {
@@ -61,8 +71,14 @@ test_that("T7: a Date column keeps a format it carries", {
 })
 
 test_that("T7: a fractional Date that does not survive the shift fails loud", {
-  expect_error(work_of(data.frame(d = structure(0.1, class = "Date"))), class = "sasonr_input_error")
-  expect_error(work_of(data.frame(d = structure(Inf, class = "Date"))), class = "sasonr_input_error")
+  expect_error(
+    work_of(data.frame(d = structure(0.1, class = "Date"))),
+    class = "sasonr_input_error"
+  )
+  expect_error(
+    work_of(data.frame(d = structure(Inf, class = "Date"))),
+    class = "sasonr_input_error"
+  )
   w <- work_of(data.frame(d = structure(0.5, class = "Date")))
   expect_identical(w$data$d, 3653.5)
 })
@@ -100,11 +116,18 @@ test_that("T7: haven_labelled columns give their values, tagged NA as special mi
 })
 
 test_that("T7: column names must be SAS names, unique when case is ignored", {
-  expect_error(work_of(data.frame(Age = 1, age = 2)), "differ only by case", class = "sasonr_input_error")
+  expect_error(
+    work_of(data.frame(Age = 1, age = 2)),
+    "differ only by case",
+    class = "sasonr_input_error"
+  )
   expect_error(work_of(data.frame(`a b` = 1, check.names = FALSE)), class = "sasonr_input_error")
   expect_error(work_of(data.frame(`1x` = 1, check.names = FALSE)), class = "sasonr_input_error")
   expect_error(work_of(data.frame(x.1 = 1)), class = "sasonr_input_error")
-  expect_error(work_of(stats::setNames(data.frame(1), strrep("a", 33L))), class = "sasonr_input_error")
+  expect_error(
+    work_of(stats::setNames(data.frame(1), strrep("a", 33L))),
+    class = "sasonr_input_error"
+  )
   w <- work_of(stats::setNames(data.frame(1), strrep("a", 32L)))
   expect_identical(names(w$data), strrep("a", 32L))
   w2 <- work_of(data.frame(Age = 1, `_b` = 2, check.names = FALSE))

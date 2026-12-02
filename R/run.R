@@ -18,7 +18,9 @@ meta_from_df <- function(df, disp = names(df)) {
 # keeps the variable-name case. Nothing changes when one data frame fails.
 session_add_work <- function(session, work, attrs = "error") {
   inputs <- prepare_work(work)
-  if (length(inputs) == 0) return(invisible(session))
+  if (length(inputs) == 0) {
+    return(invisible(session))
+  }
   store <- list()
   for (nm in names(inputs)) {
     df <- work_stamps(inputs[[nm]], nm)
@@ -27,7 +29,11 @@ session_add_work <- function(session, work, attrs = "error") {
     df <- work_replace(df, old, old_df, attrs, nm)
     m <- meta_from_columns(df)
     if (!is.null(m$sortedby)) {
-      abort_unsupported(paste0("the sasonr.sortedby attribute of `", nm, "` (sort information on a data frame is not checked yet)"))
+      abort_unsupported(paste0(
+        "the sasonr.sortedby attribute of `",
+        nm,
+        "` (sort information on a data frame is not checked yet)"
+      ))
     }
     store[[nm]] <- list(df = work_store_values(df, m, nm), meta = m)
   }
@@ -45,13 +51,15 @@ session_add_work <- function(session, work, attrs = "error") {
 # attributes. Names keep their case; the stamp rules, the metadata and the
 # stored values come next (session_add_work()).
 prepare_work <- function(work) {
-  if (length(work) == 0) return(list())
+  if (length(work) == 0) {
+    return(list())
+  }
   if (is.null(names(work)) || any(!nzchar(names(work)))) {
     rlang::abort("`work` must be a named list of data frames.", class = "sasonr_error")
   }
   out <- lapply(seq_along(work), function(k) {
     nm <- names(work)[k]
-    da <-df_attrs_get(work[[k]])
+    da <- df_attrs_get(work[[k]])
     df <- tibble::as_tibble(work[[k]])
     check_work_names(names(df), nm)
     foreign <- character()
@@ -70,11 +78,21 @@ prepare_work <- function(work) {
       df[[j]] <- col_attrs_set(imp$x, a)
     }
     if (length(foreign)) {
-      rlang::inform(paste0("Column", if (length(foreign) > 1L) "s", " ", paste(foreign, collapse = ", "), " of `", nm,
-                           "` carr", if (length(foreign) > 1L) "y" else "ies",
-                           " a `format` attribute (as fmtr writes), which is not read: it is ignored. ",
-                           "A format is read from the format.sas or haven_meta attribute."),
-                    class = c("sasonr_attr_foreign", "sasonr_message"))
+      rlang::inform(
+        paste0(
+          "Column",
+          if (length(foreign) > 1L) "s",
+          " ",
+          paste(foreign, collapse = ", "),
+          " of `",
+          nm,
+          "` carr",
+          if (length(foreign) > 1L) "y" else "ies",
+          " a `format` attribute (as fmtr writes), which is not read: it is ignored. ",
+          "A format is read from the format.sas or haven_meta attribute."
+        ),
+        class = c("sasonr_attr_foreign", "sasonr_message")
+      )
     }
     df_attrs_set(df, da)
   })
@@ -90,20 +108,48 @@ prepare_work <- function(work) {
 work_stamps <- function(df, member) {
   cols <- names(df)
   low <- tolower(cols)
-  stamp <- vapply(df, function(x) tolower(attr(x, "sasonr.var", exact = TRUE) %||% NA_character_), "", USE.NAMES = FALSE)
+  stamp <- vapply(
+    df,
+    function(x) tolower(attr(x, "sasonr.var", exact = TRUE) %||% NA_character_),
+    "",
+    USE.NAMES = FALSE
+  )
   foreign <- !is.na(stamp) & stamp != low
-  for (j in which(foreign & stamp %in% low)) df[[j]] <- col_attrs_set(df[[j]], list())
+  for (j in which(foreign & stamp %in% low)) {
+    df[[j]] <- col_attrs_set(df[[j]], list())
+  }
   claim <- foreign & !(stamp %in% low)
   for (v in unique(stamp[claim])) {
     js <- which(claim & stamp == v)
     if (length(js) > 1L) {
-      sasonr_abort(paste0("columns ", paste(toupper(cols[js]), collapse = ", "), " of `", member, "` carry the attributes of ",
-                          toupper(v), ", which is not in the data frame: remove them from all columns but one"),
-                   "sasonr_attr_inherited")
+      sasonr_abort(
+        paste0(
+          "columns ",
+          paste(toupper(cols[js]), collapse = ", "),
+          " of `",
+          member,
+          "` carry the attributes of ",
+          toupper(v),
+          ", which is not in the data frame: remove them from all columns but one"
+        ),
+        "sasonr_attr_inherited"
+      )
     }
     attr(df[[js]], "sasonr.var") <- low[js]
-    rlang::inform(paste0("Column ", cols[js], " of `", member, "` carries the attributes of ", toupper(v),
-                         "; taken as a rename of ", toupper(v), "."), class = "sasonr_attr_rename")
+    rlang::inform(
+      paste0(
+        "Column ",
+        cols[js],
+        " of `",
+        member,
+        "` carries the attributes of ",
+        toupper(v),
+        "; taken as a rename of ",
+        toupper(v),
+        "."
+      ),
+      class = "sasonr_attr_rename"
+    )
   }
   df
 }
@@ -111,7 +157,11 @@ work_stamps <- function(df, member) {
 # Whether a column carries no SAS attributes at all (case D of the stamp rules).
 col_attrs_none <- function(x) {
   a <- col_attrs_get(x)
-  is.null(a$label) && is.null(a$format) && is.null(a$informat) && is.null(a$length) && is.null(a$var)
+  is.null(a$label) &&
+    is.null(a$format) &&
+    is.null(a$informat) &&
+    is.null(a$length) &&
+    is.null(a$var)
 }
 
 # Replacing a WORK member (`old`: its metadata, `old_df`: its stored values):
@@ -119,34 +169,74 @@ col_attrs_none <- function(x) {
 # of the same variable ("keep"), or fail loud when the old variable had a
 # format, informat, label or a length other than the default ("error").
 work_replace <- function(df, old, old_df, mode, member) {
-  if (is.null(old) || identical(mode, "columns")) return(df)
+  if (is.null(old) || identical(mode, "columns")) {
+    return(df)
+  }
   low <- tolower(names(df))
   lost <- character()
   for (j in seq_along(df)) {
     v <- low[j]
-    if (!v %in% old$vars || !col_attrs_none(df[[j]])) next
+    if (!v %in% old$vars || !col_attrs_none(df[[j]])) {
+      next
+    }
     olen <- old$len[[v]]
     if (identical(mode, "keep")) {
       if (!identical(old$type[[v]], col_storage_type(df[[j]]))) {
-        sasonr_abort(paste0("column ", names(df)[j], " of `", member, "` has another type than variable ", toupper(v),
-                            " of WORK.", toupper(member), "; its attributes cannot be kept"), "sasonr_attr_lost")
+        sasonr_abort(
+          paste0(
+            "column ",
+            names(df)[j],
+            " of `",
+            member,
+            "` has another type than variable ",
+            toupper(v),
+            " of WORK.",
+            toupper(member),
+            "; its attributes cannot be kept"
+          ),
+          "sasonr_attr_lost"
+        )
       }
-      df[[j]] <- col_attrs_set(df[[j]], list(label = old$labels[[v]], format = old$formats[[v]], informat = old$informats[[v]],
-                                             length = if (!is.null(olen) && !is.na(olen)) olen, var = v))
+      df[[j]] <- col_attrs_set(
+        df[[j]],
+        list(
+          label = old$labels[[v]],
+          format = old$formats[[v]],
+          informat = old$informats[[v]],
+          length = if (!is.null(olen) && !is.na(olen)) olen,
+          var = v
+        )
+      )
       next
     }
     deflen <- if (identical(old$type[[v]], "char")) meta_default(sas_rt_rtrim(old_df[[v]])) else 8L
-    if (!is.null(old$formats[[v]]) || !is.null(old$informats[[v]]) || !is.null(old$labels[[v]]) ||
-        (!is.null(olen) && !is.na(olen) && olen != deflen)) {
+    if (
+      !is.null(old$formats[[v]]) ||
+        !is.null(old$informats[[v]]) ||
+        !is.null(old$labels[[v]]) ||
+        (!is.null(olen) && !is.na(olen) && olen != deflen)
+    ) {
       lost <- c(lost, names(df)[j])
     }
   }
   if (length(lost)) {
-    sasonr_abort(paste0("replacing WORK.", toupper(member), ": column", if (length(lost) > 1L) "s", " ",
-                        paste(toupper(lost), collapse = ", "), " carr", if (length(lost) > 1L) "y" else "ies",
-                        " no attributes, but the variable", if (length(lost) > 1L) "s", " had a format, informat, label or length; ",
-                        "pass attrs = \"keep\" to keep them or attrs = \"columns\" to use the columns as they are"),
-                 "sasonr_attr_lost")
+    sasonr_abort(
+      paste0(
+        "replacing WORK.",
+        toupper(member),
+        ": column",
+        if (length(lost) > 1L) "s",
+        " ",
+        paste(toupper(lost), collapse = ", "),
+        " carr",
+        if (length(lost) > 1L) "y" else "ies",
+        " no attributes, but the variable",
+        if (length(lost) > 1L) "s",
+        " had a format, informat, label or length; ",
+        "pass attrs = \"keep\" to keep them or attrs = \"columns\" to use the columns as they are"
+      ),
+      "sasonr_attr_lost"
+    )
   }
   df
 }
@@ -162,13 +252,27 @@ work_store_values <- function(df, m, member) {
     len <- m$len[[v]]
     if (identical(m$type[[v]], "char")) {
       if (any(chr_bytes(x) > len, na.rm = TRUE)) {
-        work_input_abort(paste0("column ", names(df)[j], " of `", member, "` has a value longer than its length ", len))
+        work_input_abort(paste0(
+          "column ",
+          names(df)[j],
+          " of `",
+          member,
+          "` has a value longer than its length ",
+          len
+        ))
       }
       return(sas_rt_char(x, len))
     }
     if (len < 8L && !identical(sas_num_store(x, len), x)) {
-      work_input_abort(paste0("column ", names(df)[j], " of `", member, "` has a value that a length of ", len,
-                              " cannot store exactly"))
+      work_input_abort(paste0(
+        "column ",
+        names(df)[j],
+        " of `",
+        member,
+        "` has a value that a length of ",
+        len,
+        " cannot store exactly"
+      ))
     }
     x
   })
@@ -183,14 +287,24 @@ work_input_abort <- function(msg) sasonr_abort(msg, "sasonr_input_error")
 check_work_names <- function(nms, member) {
   bad <- nms[!grepl("^[A-Za-z_][A-Za-z0-9_]*$", nms) | nchar(nms, type = "bytes") > 32L]
   if (length(bad)) {
-    work_input_abort(paste0("column ", encodeString(bad[1], quote = "\""), " of `", member,
-                            "` is not a valid variable name (at most 32 letters, digits or underscores, not starting with a digit)"))
+    work_input_abort(paste0(
+      "column ",
+      encodeString(bad[1], quote = "\""),
+      " of `",
+      member,
+      "` is not a valid variable name (at most 32 letters, digits or underscores, not starting with a digit)"
+    ))
   }
   low <- tolower(nms)
   dup <- unique(low[duplicated(low)])
   if (length(dup)) {
-    work_input_abort(paste0("columns ", paste(nms[low == dup[1]], collapse = " and "), " of `", member,
-                            "` differ only by case; variable names ignore case"))
+    work_input_abort(paste0(
+      "columns ",
+      paste(nms[low == dup[1]], collapse = " and "),
+      " of `",
+      member,
+      "` differ only by case; variable names ignore case"
+    ))
   }
   invisible()
 }
@@ -219,38 +333,77 @@ import_column <- function(x, col, member) {
   given <- function() col_attrs_get(x, col)$format
   if (inherits(x, "Date")) {
     f <- given()
-    return(list(x = import_shift(unclass(x), 3653, what, "date"), format = f %||% sas_fmt_text("date9.")))
+    return(list(
+      x = import_shift(unclass(x), 3653, what, "date"),
+      format = f %||% sas_fmt_text("date9.")
+    ))
   }
   if (inherits(x, "POSIXct")) {
     tz <- attr(x, "tzone", exact = TRUE)
     if (!identical(tz, "UTC")) {
-      work_input_abort(paste0(what, " is a date-time in time zone ", encodeString(tz %||% "", quote = "\""),
-                              "; datetime values have no time zone: convert it to UTC first"))
+      work_input_abort(paste0(
+        what,
+        " is a date-time in time zone ",
+        encodeString(tz %||% "", quote = "\""),
+        "; datetime values have no time zone: convert it to UTC first"
+      ))
     }
     f <- given()
-    return(list(x = import_shift(unclass(x), 315619200, what, "date-time"), format = f %||% sas_fmt_text("datetime19.")))
+    return(list(
+      x = import_shift(unclass(x), 315619200, what, "date-time"),
+      format = f %||% sas_fmt_text("datetime19.")
+    ))
   }
   if (inherits(x, "hms")) {
-    if (!identical(attr(x, "units", exact = TRUE), "secs")) work_input_abort(paste0(what, " is a time whose units are not seconds"))
+    if (!identical(attr(x, "units", exact = TRUE), "secs")) {
+      work_input_abort(paste0(what, " is a time whose units are not seconds"))
+    }
     f <- given()
-    return(list(x = import_shift(unclass(x), 0, what, "time"), format = f %||% sas_fmt_text("time8.")))
+    return(list(
+      x = import_shift(unclass(x), 0, what, "time"),
+      format = f %||% sas_fmt_text("time8.")
+    ))
   }
   if (is.object(x)) {
     cls <- class(x)[1]
-    hint <- if (is.factor(x)) "; a factor's codes are not its values: convert it with as.character() first" else ""
-    work_input_abort(paste0(what, " has the R class <", cls, ">, which is neither character nor numeric", hint))
+    hint <- if (is.factor(x)) {
+      "; a factor's codes are not its values: convert it with as.character() first"
+    } else {
+      ""
+    }
+    work_input_abort(paste0(
+      what,
+      " has the R class <",
+      cls,
+      ">, which is neither character nor numeric",
+      hint
+    ))
   }
-  if (is.character(x) || is.double(x)) return(list(x = x))
-  if (is.integer(x)) return(list(x = as.double(x)))
+  if (is.character(x) || is.double(x)) {
+    return(list(x = x))
+  }
+  if (is.integer(x)) {
+    return(list(x = as.double(x)))
+  }
   if (is.logical(x)) {
     # an all-missing logical column whose SAS type is given (sasonr.type)
     type <- attr(x, "sasonr.type", exact = TRUE)
     if (all(is.na(x)) && (identical(type, "char") || identical(type, "num"))) {
-      return(list(x = if (type == "char") rep(NA_character_, length(x)) else rep(NA_real_, length(x))))
+      return(list(
+        x = if (type == "char") rep(NA_character_, length(x)) else rep(NA_real_, length(x))
+      ))
     }
-    work_input_abort(paste0(what, " is logical; a data set has no logical type: convert it explicitly (as.numeric() or as.character())"))
+    work_input_abort(paste0(
+      what,
+      " is logical; a data set has no logical type: convert it explicitly (as.numeric() or as.character())"
+    ))
   }
-  work_input_abort(paste0(what, " has the R type <", typeof(x), ">, which is neither character nor numeric"))
+  work_input_abort(paste0(
+    what,
+    " has the R type <",
+    typeof(x),
+    ">, which is neither character nor numeric"
+  ))
 }
 
 # Values of a Date, POSIXct or hms column moved to the SAS origin
@@ -260,8 +413,14 @@ import_shift <- function(v, shift, what, kind) {
   attributes(v) <- NULL
   ok <- is.na(v) | (is.finite(v) & (v + shift) - shift == v)
   if (!all(ok)) {
-    work_input_abort(paste0(what, " has a ", kind, " value (", format(v[which(!ok)[1]], digits = 17L),
-                            ") that does not convert exactly"))
+    work_input_abort(paste0(
+      what,
+      " has a ",
+      kind,
+      " value (",
+      format(v[which(!ok)[1]], digits = 17L),
+      ") that does not convert exactly"
+    ))
   }
   out <- v + shift
   out[is.na(v)] <- NA_real_
@@ -324,17 +483,35 @@ new_engine <- function(session, level, execute) {
 }
 
 engine_exec <- function(eng, text, line) {
-  if (!is.null(eng$check)) return(engine_check_exec(eng, text, line))
+  if (!is.null(eng$check)) {
+    return(engine_check_exec(eng, text, line))
+  }
   # sas_translate(): a chunk whose text depends on run-time values is kept as
   # SAS text (script.R)
-  if (!eng$execute && script_defer(eng, text, line)) return(invisible())
+  if (!eng$execute && script_defer(eng, text, line)) {
+    return(invisible())
+  }
   # sas_translate(): the code CALL EXECUTE generates is only known at run time
-  if (!eng$execute && is.null(eng$check) && script_has_call_execute(text) && script_defer(eng, text, line, why = "the code CALL EXECUTE generates is known only at run time")) {
+  if (
+    !eng$execute &&
+      is.null(eng$check) &&
+      script_has_call_execute(text) &&
+      script_defer(
+        eng,
+        text,
+        line,
+        why = "the code CALL EXECUTE generates is known only at run time"
+      )
+  ) {
     return(invisible())
   }
   script_open_code(eng, text, line)
-  if (!eng$execute && isTRUE(eng$sql_seen)) return(script_exec_after_sql(eng, text, line))
-  if (!identical(eng$on_error, "sas")) return(engine_exec_steps(eng, text, line))
+  if (!eng$execute && isTRUE(eng$sql_seen)) {
+    return(script_exec_after_sql(eng, text, line))
+  }
+  if (!identical(eng$on_error, "sas")) {
+    return(engine_exec_steps(eng, text, line))
+  }
   eng$phase <- "compile"
   eng$cur_step <- NULL
   # whether the script has a node for the current step (script_record_error())
@@ -344,15 +521,19 @@ engine_exec <- function(eng, text, line) {
   # the last program line of the chunk (the source echo after an ERROR)
   eng$chunk_end <- log_chunk_last(text, line)
   n_err <- length(eng$step_errors)
-  tryCatch(engine_exec_steps(eng, text, line),
-           sasonr_syntax_error = function(e) engine_step_error(eng, e, text),
-           sasonr_runtime_error = function(e) engine_step_error(eng, e, text))
+  tryCatch(
+    engine_exec_steps(eng, text, line),
+    sasonr_syntax_error = function(e) engine_step_error(eng, e, text),
+    sasonr_runtime_error = function(e) engine_step_error(eng, e, text)
+  )
   # a step that stopped before the script had a node for it: its node runs it
   # again from its source (err_step_stopped())
   for (ev in eng$step_errors[seq_along(eng$step_errors) > n_err]) {
     if (!ev$recorded) script_record_error(eng, ev$text, ev$outputs, sql = ev$sql)
   }
-  if (!isTRUE(eng$in_sql_step)) log_open_code(eng)
+  if (!isTRUE(eng$in_sql_step)) {
+    log_open_code(eng)
+  }
   invisible()
 }
 
@@ -366,22 +547,36 @@ engine_exec_steps <- function(eng, text, line) {
   # a step a verb built from R arguments (spec 11) runs without parsing `text`
   # (its source, for the echo)
   prog <- eng$prog_override %||%
-    parse_program(paste0(strrep("\n", max(0L, line - 1L)), text), resolved = TRUE, sql_open = eng$sql_open,
-                  recover = identical(eng$on_error, "sas"), dd_open = dd_open)
+    parse_program(
+      paste0(strrep("\n", max(0L, line - 1L)), text),
+      resolved = TRUE,
+      sql_open = eng$sql_open,
+      recover = identical(eng$on_error, "sas"),
+      dd_open = dd_open
+    )
   eng$prog_override <- NULL
   eng$sql_open <- isTRUE(attr(prog, "sql_open"))
   # the last program line of each step (the source echo of the rich log views)
   ends <- log_step_ends(prog$steps, text, line)
   # the RUN; after the data lines of a DATALINES step belongs to that step
-  if (!length(prog$steps) && log_step_tail_extend(eng, log_chunk_last(text, line), text)) return(invisible())
+  if (!length(prog$steps) && log_step_tail_extend(eng, log_chunk_last(text, line), text)) {
+    return(invisible())
+  }
   for (k in seq_along(prog$steps)) {
     step <- prog$steps[[k]]
     # a PROC SORT or PRINT step runs as its R call gives it (proc_api.R)
-    if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) step <- proc_ir_via_call(step)
-    if (length(eng$session$macro$ce_queue)) {
-      abort_unsupported("CALL EXECUTE in a DATA step that did not end normally (not supported)", step$line)
+    if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) {
+      step <- proc_ir_via_call(step)
     }
-    if (!is.null(eng$check)) engine_check_step_seen(eng, step)
+    if (length(eng$session$macro$ce_queue)) {
+      abort_unsupported(
+        "CALL EXECUTE in a DATA step that did not end normally (not supported)",
+        step$line
+      )
+    }
+    if (!is.null(eng$check)) {
+      engine_check_step_seen(eng, step)
+    }
     eng$phase <- "compile"
     # the AST of the step being compiled / run (errors.R derives from it what an ERROR leaves in WORK)
     eng$cur_step <- step
@@ -390,19 +585,31 @@ engine_exec_steps <- function(eng, text, line) {
     if (step$type %in% c("data", "proc", "sql_begin")) {
       log_step_start(eng, log_step_label(step), step$line, ends[k], tail = attr(ends, "tail")[[k]])
       # SYSINFO: set by PROC DATASETS (below), not known after other steps
-      mac_auto_unknown(eng$session$macro, "sysinfo", paste0(log_step_label(step), " (SAS line ", step$line, ")"))
+      mac_auto_unknown(
+        eng$session$macro,
+        "sysinfo",
+        paste0(log_step_label(step), " (SAS line ", step$line, ")")
+      )
       # a step of text generated by CALL EXECUTE: its echo line (engine_call_execute_drain())
       if (!is.null(eng$ce_echo)) {
         eng$ce_k <- eng$ce_k + 1L
         log_emit(eng, "put", text = eng$ce_echo[[eng$ce_k]], split = FALSE)
       }
-      if (!is.null(dl <- log_step_datalines(step))) log_source_skip(eng, dl$line_no)
-      if (!is.null(step$block_errors)) engine_block_errors(eng, step)
+      if (!is.null(dl <- log_step_datalines(step))) {
+        log_source_skip(eng, dl$line_no)
+      }
+      if (!is.null(step$block_errors)) {
+        engine_block_errors(eng, step)
+      }
       eng$in_sql_step <- step$type == "sql_begin"
     } else {
       # global statements between steps are open code; a PROC SQL step lasts until QUIT
-      if (step$type == "global" && !isTRUE(eng$in_sql_step)) log_open_code(eng)
-      if (step$type == "sql_end") eng$in_sql_step <- FALSE
+      if (step$type == "global" && !isTRUE(eng$in_sql_step)) {
+        log_open_code(eng)
+      }
+      if (step$type == "sql_end") {
+        eng$in_sql_step <- FALSE
+      }
       log_source_read(eng, ends[k])
     }
     if (isTRUE(eng$sc_pending) && step$type != "global") {
@@ -414,45 +621,89 @@ engine_exec_steps <- function(eng, text, line) {
       # creates a data set
       exc <- eng$sc_pending_what %||% ""
       if (identical(exc, "exception_null")) {
-        abort_unsupported("a step after a DATA _NULL_ step that ended with an exception (not supported)", step$line)
+        abort_unsupported(
+          "a step after a DATA _NULL_ step that ended with an exception (not supported)",
+          step$line
+        )
       }
       if (step$type != "data") {
-        abort_unsupported(paste0("a PROC step after ", if (identical(exc, "exception")) "a DATA step that ended with an exception" else
-          "an ERROR in a global statement", " (supported: a DATA step)"), step$line)
+        abort_unsupported(
+          paste0(
+            "a PROC step after ",
+            if (identical(exc, "exception")) {
+              "a DATA step that ended with an exception"
+            } else {
+              "an ERROR in a global statement"
+            },
+            " (supported: a DATA step)"
+          ),
+          step$line
+        )
       }
       if (identical(exc, "exception") && (isTRUE(step$null) || !length(step$outputs))) {
-        abort_unsupported("a DATA _NULL_ step after a DATA step that ended with an exception (supported: a DATA step that creates a data set)",
-                          step$line)
+        abort_unsupported(
+          "a DATA _NULL_ step after a DATA step that ended with an exception (supported: a DATA step that creates a data set)",
+          step$line
+        )
       }
       eng$sc_pending <- FALSE
       if (!isTRUE(eng$session$options$nosyntaxcheck)) {
         # the NOTE is the first thing the step writes: after its lines
         # (left out under NONOTES)
         log_boundary(eng)
-        if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "step.syntax_check")
+        if (isTRUE(eng$session$options$notes)) {
+          log_emit(eng, id = "step.syntax_check")
+        }
         eng$syntax_check <- TRUE
       }
     }
     if (isTRUE(eng$syntax_check) && isTRUE(eng$sql_noexec) && step$type %in% c("data", "proc")) {
-      abort_unsupported("a PROC SQL step in syntax-check mode that ends without QUIT (not supported)", step$line)
+      abort_unsupported(
+        "a PROC SQL step in syntax-check mode that ends without QUIT (not supported)",
+        step$line
+      )
     }
     if (length(eng$session$ods_output) > 0 && step$type %in% c("data", "proc", "sql_begin")) {
       # ODS OUTPUT requests apply to the next PROC step (a DATA step leaves them
       # pending): PROC MEANS, PROC TABULATE, or PROC PRINT of an existing data set with one
       # request (the WARNING "not created", ods_output.R)
-      ok_print <- step$type == "proc" && step$name == "print" && length(eng$session$ods_output) == 1L &&
-        length(eng$session$ods_output[[1]]$object) == 1L && length(step$options$data$options) == 0L && !is.null(step$options$data$name %||% eng$session$last) &&
-        exists(tolower(step$options$data$name %||% eng$session$last), envir = eng$session$work, inherits = FALSE)
-      ok <- step$type == "data" || (step$type == "proc" && step$name %in% c("means", "tabulate")) || ok_print
+      ok_print <- step$type == "proc" &&
+        step$name == "print" &&
+        length(eng$session$ods_output) == 1L &&
+        length(eng$session$ods_output[[1]]$object) == 1L &&
+        length(step$options$data$options) == 0L &&
+        !is.null(step$options$data$name %||% eng$session$last) &&
+        exists(
+          tolower(step$options$data$name %||% eng$session$last),
+          envir = eng$session$work,
+          inherits = FALSE
+        )
+      ok <- step$type == "data" ||
+        (step$type == "proc" && step$name %in% c("means", "tabulate")) ||
+        ok_print
       if (!ok || isTRUE(eng$syntax_check)) {
-        abort_unsupported(paste0("ODS OUTPUT requests at ", if (step$type == "data") "a DATA step" else
-          paste("PROC", toupper(if (step$type == "sql_begin") "sql" else step$name)),
-          if (isTRUE(eng$syntax_check)) " in syntax-check mode", " (supported: PROC MEANS, PROC TABULATE, PROC PRINT with one request, a DATA step in between)"), step$line)
+        abort_unsupported(
+          paste0(
+            "ODS OUTPUT requests at ",
+            if (step$type == "data") {
+              "a DATA step"
+            } else {
+              paste("PROC", toupper(if (step$type == "sql_begin") "sql" else step$name))
+            },
+            if (isTRUE(eng$syntax_check)) " in syntax-check mode",
+            " (supported: PROC MEANS, PROC TABULATE, PROC PRINT with one request, a DATA step in between)"
+          ),
+          step$line
+        )
       }
     }
-    if (step$type %in% c("global", "sql_begin", "sql", "sql_end")) script_record(eng, step, text, line)
+    if (step$type %in% c("global", "sql_begin", "sql", "sql_end")) {
+      script_record(eng, step, text, line)
+    }
     if (step$type == "global") {
-      if (identical(step$kind, "filename_noref")) step$quote <- engine_quote_at(text, line, step)
+      if (identical(step$kind, "filename_noref")) {
+        step$quote <- engine_quote_at(text, line, step)
+      }
       engine_global(eng, step)
       next
     }
@@ -461,7 +712,9 @@ engine_exec_steps <- function(eng, text, line) {
       if (!is.null(step$error)) {
         # a syntax ERROR in the PROC SQL statement: PROC SQL sets NOEXEC and
         # checks the statements that follow
-        if (!identical(eng$on_error, "sas")) rlang::cnd_signal(step$error)
+        if (!identical(eng$on_error, "sas")) {
+          rlang::cnd_signal(step$error)
+        }
         engine_step_error(eng, step$error, text, sql = TRUE)
         next
       }
@@ -469,7 +722,9 @@ engine_exec_steps <- function(eng, text, line) {
         # sasonr models PROC SQL in syntax-check mode as follows: as with
         # NOEXEC no statement runs, SQLOBS and SQLRC are 0, the step ends
         # "stopped" with SYSERR 1012
-        if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "sql.noexec")
+        if (isTRUE(eng$session$options$notes)) {
+          log_emit(eng, id = "sql.noexec")
+        }
         eng$sql_noexec <- TRUE
       }
       next
@@ -478,14 +733,31 @@ engine_exec_steps <- function(eng, text, line) {
       if (isTRUE(eng$sql_noexec)) {
         # (under NOSYNTAXCHECK, or already in syntax-check mode, the step
         # ends the same way for every ERROR)
-        if ("other" %in% eng$sql_error_kind && !isTRUE(eng$syntax_check) && !isTRUE(eng$session$options$nosyntaxcheck)) {
-          abort_unsupported("whether this PROC SQL ERROR starts syntax-check mode (not supported)", step$line)
+        if (
+          "other" %in%
+            eng$sql_error_kind &&
+            !isTRUE(eng$syntax_check) &&
+            !isTRUE(eng$session$options$nosyntaxcheck)
+        ) {
+          abort_unsupported(
+            "whether this PROC SQL ERROR starts syntax-check mode (not supported)",
+            step$line
+          )
         }
         # (NONOTES leaves out the NOTEs)
-        if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "step.stopped")
+        if (isTRUE(eng$session$options$notes)) {
+          log_emit(eng, id = "step.stopped")
+        }
         eng$sql_noexec <- FALSE
-        if ("run" %in% eng$sql_error_kind && !isTRUE(eng$syntax_check) && !isTRUE(eng$session$options$nosyntaxcheck)) {
-          if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "step.syntax_check")
+        if (
+          "run" %in%
+            eng$sql_error_kind &&
+            !isTRUE(eng$syntax_check) &&
+            !isTRUE(eng$session$options$nosyntaxcheck)
+        ) {
+          if (isTRUE(eng$session$options$notes)) {
+            log_emit(eng, id = "step.syntax_check")
+          }
           eng$syntax_check <- TRUE
         }
         eng$sql_error_kind <- NULL
@@ -498,20 +770,39 @@ engine_exec_steps <- function(eng, text, line) {
       if (!is.null(step$stmt$error)) {
         # a syntax ERROR in a RESET statement is handled like one in the PROC SQL
         # statement
-        if (isTRUE(eng$syntax_check)) abort_unsupported("a RESET option ERROR in syntax-check mode", step$line)
-        if (!identical(eng$on_error, "sas")) rlang::cnd_signal(step$stmt$error)
+        if (isTRUE(eng$syntax_check)) {
+          abort_unsupported("a RESET option ERROR in syntax-check mode", step$line)
+        }
+        if (!identical(eng$on_error, "sas")) {
+          rlang::cnd_signal(step$stmt$error)
+        }
         engine_step_error(eng, step$stmt$error, text, sql = TRUE)
         next
       }
       if (isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {
-        if (isTRUE(eng$sql_noexec) && isTRUE(eng$session$options$notes)) log_emit(eng, id = "sql.not_executed")
-        if (isTRUE(eng$syntax_check)) sql_set_status(eng, 0, 0)
+        if (isTRUE(eng$sql_noexec) && isTRUE(eng$session$options$notes)) {
+          log_emit(eng, id = "sql.not_executed")
+        }
+        if (isTRUE(eng$syntax_check)) {
+          sql_set_status(eng, 0, 0)
+        }
         next
       }
-      eng$steps <- c(eng$steps, list(list(code = untranslated_code(paste("PROC SQL", toupper(step$stmt$kind)), step$line),
-                                          level = "SQL", reasons = "PROC SQL", line = step$line, outputs = character(), meta = list())))
+      eng$steps <- c(
+        eng$steps,
+        list(list(
+          code = untranslated_code(paste("PROC SQL", toupper(step$stmt$kind)), step$line),
+          level = "SQL",
+          reasons = "PROC SQL",
+          line = step$line,
+          outputs = character(),
+          meta = list()
+        ))
+      )
       eng$phase <- "sql"
-      if (eng$execute) engine_sql(eng, step$stmt)
+      if (eng$execute) {
+        engine_sql(eng, step$stmt)
+      }
       next
     }
     # syntax-check mode: PROC CONTENTS runs on (OUT= with 0 observations below)
@@ -526,12 +817,25 @@ engine_exec_steps <- function(eng, text, line) {
       }
     }
     if (step$type == "proc" && step$name == "datasets") {
-      for (t in step$titles) engine_global(eng, t)
-      eng$steps <- c(eng$steps, list(list(code = untranslated_code("PROC DATASETS", step$line),
-                                          level = "PROC", reasons = "PROC DATASETS", line = step$line, outputs = character(), meta = list())))
+      for (t in step$titles) {
+        engine_global(eng, t)
+      }
+      eng$steps <- c(
+        eng$steps,
+        list(list(
+          code = untranslated_code("PROC DATASETS", step$line),
+          level = "PROC",
+          reasons = "PROC DATASETS",
+          line = step$line,
+          outputs = character(),
+          meta = list()
+        ))
+      )
       script_record(eng, step, text, line)
       eng$dd_proc <- NULL
-      if (!isTRUE(dd$cont)) eng$dd_line <- NULL
+      if (!isTRUE(dd$cont)) {
+        eng$dd_line <- NULL
+      }
       if (eng$execute) {
         rt_reset(rt)
         datasets_modify_split(eng, step)
@@ -549,7 +853,9 @@ engine_exec_steps <- function(eng, text, line) {
       next
     }
     if (step$type == "proc") {
-      for (t in step$titles) engine_global(eng, t)
+      for (t in step$titles) {
+        engine_global(eng, t)
+      }
       engine_check_last_view(eng, step)
       tr <- translate_proc(step, eng$session$meta, eng$session$last)
       # the step of sas_proc_step(): its inputs as translated, before the
@@ -567,10 +873,14 @@ engine_exec_steps <- function(eng, text, line) {
     }
     eng$session$meta[names(tr$meta)] <- tr$meta
     eng$session$unordered <- setdiff(eng$session$unordered, tr$outputs)
-    if (length(tr$outputs) > 0) session_set_last(eng$session, tr$outputs[length(tr$outputs)])
+    if (length(tr$outputs) > 0) {
+      session_set_last(eng$session, tr$outputs[length(tr$outputs)])
+    }
     eng$steps <- c(eng$steps, list(tr))
     node <- script_record(eng, step, text, line, tr)
-    if (!eng$execute) next
+    if (!eng$execute) {
+      next
+    }
     vec <- step$type == "data" && tr$level %in% c("L1", "L2")
     eng$phase <- if (step$type == "data") "execute_data" else "execute"
     # run-wide state the vectorised attempt may change before a re-run (PRXPARSE ids)
@@ -582,28 +892,41 @@ engine_exec_steps <- function(eng, text, line) {
     # whatever the values (sasonr_unsupported_construct) fails loud at once.
     sc_empty <- eng$sc_empty %||% character()
     eng$sc_empty <- NULL
-    env <- tryCatch(engine_eval(eng, tr, stage = vec, empty = sc_empty),
-                    sasonr_step_exception = function(e) if (vec) e else engine_step_exception(eng, step, tr, e),
-                    sasonr_unsupported = function(e) {
-                      if (vec && !inherits(e, "sasonr_unsupported_construct")) e else rlang::cnd_signal(e)
-                    })
+    env <- tryCatch(
+      engine_eval(eng, tr, stage = vec, empty = sc_empty),
+      sasonr_step_exception = function(e) if (vec) e else engine_step_exception(eng, step, tr, e),
+      sasonr_unsupported = function(e) {
+        if (vec && !inherits(e, "sasonr_unsupported_construct")) e else rlang::cnd_signal(e)
+      }
+    )
     branch <- vec && inherits(env, c("sasonr_unsupported", "sasonr_step_exception"))
-    if (!branch && !is.environment(env)) next
+    if (!branch && !is.environment(env)) {
+      next
+    }
     if (branch || (vec && (rt$err || isTRUE(rt$mv_rerun)))) {
       # A data error in vectorised code: re-run the step row by row (L3) so
       # that _ERROR_, the NOTEs and the PDV dump follow the row-by-row execution.
       rt$prx <- prx0
       tr <- translate_step(step, lib_step_meta(eng$session, step), "L3")
-      tr$reasons <- c(if (branch) "unsupported value or step exception in vectorised code (re-run row by row)" else
-        "data error at run time (re-run of the vectorised step)", tr$reasons)
+      tr$reasons <- c(
+        if (branch) {
+          "unsupported value or step exception in vectorised code (re-run row by row)"
+        } else {
+          "data error at run time (re-run of the vectorised step)"
+        },
+        tr$reasons
+      )
       eng$steps[[length(eng$steps)]] <- tr
       eng$script[[node]]$tr <- tr
       eng$script[[node]]$rerun <- TRUE
-      env <- tryCatch(engine_eval(eng, tr, stage = FALSE),
-                      sasonr_step_exception = function(e) engine_step_exception(eng, step, tr, e))
+      env <- tryCatch(engine_eval(eng, tr, stage = FALSE), sasonr_step_exception = function(e) {
+        engine_step_exception(eng, step, tr, e)
+      })
       if (!is.environment(env)) next
     } else if (vec) {
-      for (nm in tr$outputs) assign(nm, env$work[[nm]], envir = eng$session$work)
+      for (nm in tr$outputs) {
+        assign(nm, env$work[[nm]], envir = eng$session$work)
+      }
       # NOTEs that are not data errors (e.g. INPUT going to a new line)
       if (length(rt$notes) > 0 && isTRUE(eng$session$options$notes)) log_buffer_add(env, rt$notes)
     }
@@ -613,7 +936,9 @@ engine_exec_steps <- function(eng, text, line) {
     if (step$type == "data") engine_call_execute_drain(eng, step$line)
   }
   # what follows the chunk (%PUT, global statements) is open code
-  if (!isTRUE(eng$in_sql_step)) log_open_code(eng)
+  if (!isTRUE(eng$in_sql_step)) {
+    log_open_code(eng)
+  }
   invisible()
 }
 
@@ -627,10 +952,15 @@ engine_exec_steps <- function(eng, text, line) {
 engine_call_execute_drain <- function(eng, line) {
   ses <- eng$session$macro
   q <- ses$ce_queue
-  if (!length(q)) return(invisible())
+  if (!length(q)) {
+    return(invisible())
+  }
   ses$ce_queue <- character()
   if (!is.null(eng$ce_echo) && eng$ce_k < length(eng$ce_echo) || isTRUE(eng$ce_more)) {
-    abort_unsupported("CALL EXECUTE in generated code with more generated code after it (not supported)", line)
+    abort_unsupported(
+      "CALL EXECUTE in generated code with more generated code after it (not supported)",
+      line
+    )
   }
   # macro code that generated no text: only its macro statements took effect
   if (!any(nzchar(q))) {
@@ -643,46 +973,69 @@ engine_call_execute_drain <- function(eng, line) {
   log_emit(eng, id = "call_execute.generated", phase = "step_close")
   # the generated steps are not steps of the script (sas_script()): there the
   # DATA step queues the text again and the session runs it
-  saved <- list(echo = eng$ce_echo, k = eng$ce_k, more = eng$ce_more, running = eng$session$rt$ce_running, script = eng$script)
+  saved <- list(
+    echo = eng$ce_echo,
+    k = eng$ce_k,
+    more = eng$ce_more,
+    running = eng$session$rt$ce_running,
+    script = eng$script
+  )
   eng$session$rt$ce_running <- TRUE
-  on.exit({
-    eng$script <- saved$script
-    eng$session$rt$ce_running <- saved$running
-    eng$ce_echo <- saved$echo
-    eng$ce_k <- saved$k
-    eng$ce_more <- saved$more
-  }, add = TRUE)
+  on.exit(
+    {
+      eng$script <- saved$script
+      eng$session$rt$ce_running <- saved$running
+      eng$ce_echo <- saved$echo
+      eng$ce_k <- saved$k
+      eng$ce_more <- saved$more
+    },
+    add = TRUE
+  )
   for (n in seq_along(plans)) {
     p <- plans[[n]]
     eng$ce_more <- n < length(plans) || isTRUE(saved$more)
     n_err <- sum(vapply(eng$events, function(ev) identical(ev$kind, "error"), logical(1)))
-    gen_error <- function(e) abort_unsupported("an ERROR in code generated by CALL EXECUTE (not supported)", line)
+    gen_error <- function(e) {
+      abort_unsupported("an ERROR in code generated by CALL EXECUTE (not supported)", line)
+    }
     if (isTRUE(p$macro)) {
       # one echo line for the entry; the steps its macro call generates have none
       eng$ce_echo <- NULL
       eng$ce_k <- 0L
       log_emit(eng, "put", text = p$echo, split = FALSE)
-      tryCatch({
-        sink <- code_sink(ses)
-        mp_scan(mp_src(p$text), ses, sink, mode = "code")
-        sink$finish()
-      }, sasonr_syntax_error = gen_error, sasonr_runtime_error = gen_error)
+      tryCatch(
+        {
+          sink <- code_sink(ses)
+          mp_scan(mp_src(p$text), ses, sink, mode = "code")
+          sink$finish()
+        },
+        sasonr_syntax_error = gen_error,
+        sasonr_runtime_error = gen_error
+      )
     } else {
       eng$ce_echo <- p$echo
       eng$ce_k <- 0L
       # an ERROR in a generated step (on_error = "sas"): the step stops as in
       # the program, the queue goes on (one step per entry)
       step_err <- function(e) {
-        if (!identical(eng$on_error, "sas") || length(p$echo) != 1L || eng$ce_k != 1L) gen_error(e)
+        if (!identical(eng$on_error, "sas") || length(p$echo) != 1L || eng$ce_k != 1L) {
+          gen_error(e)
+        }
         eng$ce_failed <- TRUE
         engine_step_error(eng, e, p$text)
       }
       eng$ce_failed <- FALSE
-      tryCatch(engine_exec_steps(eng, p$text, max(1L, eng$src_line)),
-               sasonr_syntax_error = step_err, sasonr_runtime_error = step_err)
+      tryCatch(
+        engine_exec_steps(eng, p$text, max(1L, eng$src_line)),
+        sasonr_syntax_error = step_err,
+        sasonr_runtime_error = step_err
+      )
     }
-    if ((!isTRUE(eng$ce_failed) && sum(vapply(eng$events, function(ev) identical(ev$kind, "error"), logical(1))) > n_err) ||
-        (!isTRUE(p$macro) && eng$ce_k != length(p$echo))) {
+    if (
+      (!isTRUE(eng$ce_failed) &&
+        sum(vapply(eng$events, function(ev) identical(ev$kind, "error"), logical(1))) > n_err) ||
+        (!isTRUE(p$macro) && eng$ce_k != length(p$echo))
+    ) {
       abort_unsupported("an ERROR in code generated by CALL EXECUTE (not supported)", line)
     }
   }
@@ -692,7 +1045,9 @@ engine_call_execute_drain <- function(eng, line) {
 # One CALL EXECUTE entry: its steps (start and end character), their echo
 # lines and the text the engine runs (newlines between steps as blanks).
 ce_entry_plan <- function(text, n, ls, line) {
-  bad <- function(what) abort_unsupported(paste0("CALL EXECUTE text ", what, " (not supported)"), line)
+  bad <- function(what) {
+    abort_unsupported(paste0("CALL EXECUTE text ", what, " (not supported)"), line)
+  }
   if (any(mq_is_masked_cp(utf8ToInt(text)))) {
     # macro quoting (%NRSTR) kept a macro call for the time the entry runs:
     # the entry is echoed as it is and goes through the macro processor then
@@ -702,12 +1057,18 @@ ce_entry_plan <- function(text, n, ls, line) {
       bad("with macro quoting other than one macro call")
     }
     echo <- paste0(formatC(as.character(n), width = -10), "+ ", text)
-    if (nchar(echo) > ls) bad("whose echo line is longer than LINESIZE")
+    if (nchar(echo) > ls) {
+      bad("whose echo line is longer than LINESIZE")
+    }
     return(list(text = text, echo = echo, macro = TRUE))
   }
-  if (grepl("[^\x20-\x7e\n]", text, perl = TRUE)) bad("with characters other than printable ASCII and newlines")
+  if (grepl("[^\x20-\x7e\n]", text, perl = TRUE)) {
+    bad("with characters other than printable ASCII and newlines")
+  }
   tok <- tryCatch(sas_lex(text), error = function(e) bad("that does not scan"))
-  if (!nrow(tok) || tok$type[nrow(tok)] != "semi") bad("that does not end with a semicolon")
+  if (!nrow(tok) || tok$type[nrow(tok)] != "semi") {
+    bad("that does not end with a semicolon")
+  }
   lines <- strsplit(text, "\n", perl = TRUE)[[1]]
   line_at <- c(0L, cumsum(nchar(lines) + 1L))
   pos <- line_at[tok$line] + tok$col
@@ -719,9 +1080,14 @@ ce_entry_plan <- function(text, n, ls, line) {
   for (i in seq_along(semi)) {
     w <- word[i]
     if (is.null(open)) {
-      if (!w %in% c("data", "proc")) bad("with a statement outside a DATA or PROC step ending in RUN; or QUIT;")
+      if (!w %in% c("data", "proc")) {
+        bad("with a statement outside a DATA or PROC step ending in RUN; or QUIT;")
+      }
       open <- c(start = pos[first[i]], proc = w == "proc")
-    } else if (w %in% c("data", "proc", "datalines", "cards", "datalines4", "cards4", "parmcards", "parmcards4")) {
+    } else if (
+      w %in%
+        c("data", "proc", "datalines", "cards", "datalines4", "cards4", "parmcards", "parmcards4")
+    ) {
       bad("with a step that does not end with RUN; or QUIT;, or with data lines")
     }
     if (w %in% c("run", "quit")) {
@@ -729,12 +1095,23 @@ ce_entry_plan <- function(text, n, ls, line) {
       open <- NULL
     }
   }
-  if (!is.null(open)) bad("with a step that does not end with RUN; or QUIT;")
-  if (steps[[1]][1] != 1L) bad("that starts with blanks")
+  if (!is.null(open)) {
+    bad("with a step that does not end with RUN; or QUIT;")
+  }
+  if (steps[[1]][1] != 1L) {
+    bad("that starts with blanks")
+  }
   echo <- lapply(steps, function(st) {
     body <- substr(text, st[1], st[2])
-    if (grepl("\n", body)) bad("with a newline inside a step")
-    ce_echo_wrap(paste0(formatC(as.character(n), width = -10), "+ ", strrep(" ", st[1] - 1L)), body, ls, bad)
+    if (grepl("\n", body)) {
+      bad("with a newline inside a step")
+    }
+    ce_echo_wrap(
+      paste0(formatC(as.character(n), width = -10), "+ ", strrep(" ", st[1] - 1L)),
+      body,
+      ls,
+      bad
+    )
   })
   list(text = gsub("\n", " ", text), echo = echo)
 }
@@ -745,10 +1122,16 @@ ce_entry_plan <- function(text, n, ls, line) {
 # (the blank is dropped); the lines after it start in column 1.  A word
 # longer than LINESIZE starts a new line and is cut every LINESIZE characters.
 ce_echo_wrap <- function(head, body, ls, bad) {
-  if (nchar(head) + nchar(body) <= ls) return(paste0(head, body))
-  if (nchar(head) >= ls) bad("whose echo line is longer than LINESIZE before its text")
+  if (nchar(head) + nchar(body) <= ls) {
+    return(paste0(head, body))
+  }
+  if (nchar(head) >= ls) {
+    bad("whose echo line is longer than LINESIZE before its text")
+  }
   words <- strsplit(body, " ", fixed = TRUE)[[1]]
-  if (!length(words) || any(!nzchar(words))) bad("with more than one blank in a row in an echo longer than LINESIZE")
+  if (!length(words) || any(!nzchar(words))) {
+    bad("with more than one blank in a row in an echo longer than LINESIZE")
+  }
   out <- character()
   cur <- head
   sep <- ""
@@ -759,7 +1142,9 @@ ce_echo_wrap <- function(head, body, ls, bad) {
         out <- c(out, substr(w, 1L, ls))
         w <- substr(w, ls + 1L, nchar(w))
       }
-      if (!nzchar(w)) bad("with a word whose length is a multiple of LINESIZE")
+      if (!nzchar(w)) {
+        bad("with a word whose length is a multiple of LINESIZE")
+      }
       cur <- w
       sep <- " "
       next
@@ -780,14 +1165,34 @@ ce_echo_wrap <- function(head, body, ls, bad) {
 # data sets of one step becomes `_LAST_` is not modelled: reading `_LAST_` after
 # such a step fails loud.
 engine_check_last_view <- function(eng, step) {
-  if (isTRUE(eng$session$last_ods) && is.null(step$options$data) &&
-      step$name %in% c("sort", "print", "means", "summary", "freq", "transpose", "contents")) {
-    abort_unsupported(paste0("PROC ", toupper(step$name), " reading _LAST_ after a step that wrote ODS OUTPUT data sets"), step$line)
+  if (
+    isTRUE(eng$session$last_ods) &&
+      is.null(step$options$data) &&
+      step$name %in% c("sort", "print", "means", "summary", "freq", "transpose", "contents")
+  ) {
+    abort_unsupported(
+      paste0(
+        "PROC ",
+        toupper(step$name),
+        " reading _LAST_ after a step that wrote ODS OUTPUT data sets"
+      ),
+      step$line
+    )
   }
-  if (isTRUE(eng$session$last_view) && is.null(step$options$data) &&
-      step$name %in% c("sort", "print", "means", "summary", "freq", "transpose", "contents")) {
-    abort_unsupported(paste0("PROC ", toupper(step$name), " reading _LAST_, the PROC SQL view WORK.",
-                             toupper(eng$session$last)), step$line)
+  if (
+    isTRUE(eng$session$last_view) &&
+      is.null(step$options$data) &&
+      step$name %in% c("sort", "print", "means", "summary", "freq", "transpose", "contents")
+  ) {
+    abort_unsupported(
+      paste0(
+        "PROC ",
+        toupper(step$name),
+        " reading _LAST_, the PROC SQL view WORK.",
+        toupper(eng$session$last)
+      ),
+      step$line
+    )
   }
 }
 
@@ -820,7 +1225,10 @@ engine_check_last_view <- function(eng, step) {
 # Returns TRUE when the caller runs the step (PROC CONTENTS), FALSE otherwise.
 engine_check_step <- function(eng, step) {
   unsupported <- function(what) {
-    abort_unsupported(paste0(what, " in syntax-check mode (after an ERROR; not supported)"), step$line)
+    abort_unsupported(
+      paste0(what, " in syntax-check mode (after an ERROR; not supported)"),
+      step$line
+    )
   }
   if (step$type == "proc") {
     if (step$name == "contents") {
@@ -829,15 +1237,25 @@ engine_check_step <- function(eng, step) {
     if (step$name == "transpose") {
       o <- step$options
       din <- o$data$name %||% ""
-      ok <- setequal(names(o), c("data", "out")) && !length(o$data$options) && !length(o$out$options) &&
-        nzchar(din) && exists(din, envir = eng$session$work, inherits = FALSE) &&
-        !exists(o$out$name, envir = eng$session$work, inherits = FALSE) && !length(step$titles) &&
+      ok <- setequal(names(o), c("data", "out")) &&
+        !length(o$data$options) &&
+        !length(o$out$options) &&
+        nzchar(din) &&
+        exists(din, envir = eng$session$work, inherits = FALSE) &&
+        !exists(o$out$name, envir = eng$session$work, inherits = FALSE) &&
+        !length(step$titles) &&
         all(vapply(step$stmts, function(x) identical(x$stmt, "var"), logical(1)))
-      if (!ok) unsupported("this PROC TRANSPOSE (supported: DATA=, a new OUT= data set and a VAR statement)")
+      if (!ok) {
+        unsupported(
+          "this PROC TRANSPOSE (supported: DATA=, a new OUT= data set and a VAR statement)"
+        )
+      }
       eng$sc_empty <- din
       return(TRUE)
     }
-    for (t in step$titles) engine_global(eng, t)
+    for (t in step$titles) {
+      engine_global(eng, t)
+    }
     log_boundary(eng)
     exists_ds <- function(nm) exists(nm, envir = eng$session$work, inherits = FALSE)
     notes_on <- isTRUE(eng$session$options$notes) && eng$step_notes
@@ -850,17 +1268,27 @@ engine_check_step <- function(eng, step) {
         log_emit(eng, id = "ds.created", name = toupper(nm), nobs = 0L, nvar = 0L)
       }
       if (exists_ds(nm)) {
-        log_emit(eng, id = if (stopped) "ds.not_replaced_stopped" else "ds.not_replaced_incomplete", name = toupper(nm))
+        log_emit(
+          eng,
+          id = if (stopped) "ds.not_replaced_stopped" else "ds.not_replaced_incomplete",
+          name = toupper(nm)
+        )
         return(invisible())
       }
-      engine_empty_dataset(eng, nm, list(vars = character(), type = list(), len = list(), formats = list(), disp = list()))
+      engine_empty_dataset(
+        eng,
+        nm,
+        list(vars = character(), type = list(), len = list(), formats = list(), disp = list())
+      )
       session_set_last(eng$session, nm)
     }
     syserr <- 3
     if (step$name == "datasets") {
       if (identical(step$origin, "append")) {
         s <- step$stmts[[1]]
-        if (length(s$base$options) || length(s$data$options) || !exists_ds(s$data$name)) unsupported("this PROC APPEND")
+        if (length(s$base$options) || length(s$data$options) || !exists_ds(s$data$name)) {
+          unsupported("this PROC APPEND")
+        }
         if (!exists_ds(s$base$name)) out_ds(s$base$name)
       } else if (!identical(step$origin, "delete")) {
         for (s in step$stmts) {
@@ -870,32 +1298,51 @@ engine_check_step <- function(eng, step) {
             unsupported(paste("PROC DATASETS statement", toupper(s$stmt)))
           }
         }
-        bad <- setdiff(names(step$options), c("nolist", "noprint", "kill", "nowarn", "nodetails", "details", "force"))
+        bad <- setdiff(
+          names(step$options),
+          c("nolist", "noprint", "kill", "nowarn", "nodetails", "details", "force")
+        )
         if (length(bad)) unsupported(paste("PROC DATASETS option", toupper(bad[1])))
       }
     } else {
       tr <- translate_proc(step, eng$session$meta, eng$session$last)
       eng$check_tr <- tr
       outs <- tr$outputs
-      if (length(outs) > 1L) unsupported(paste0("PROC ", toupper(step$name), " with several output data sets"))
+      if (length(outs) > 1L) {
+        unsupported(paste0("PROC ", toupper(step$name), " with several output data sets"))
+      }
       if (step$name == "sort") {
         # in place: nothing happens
         if (!is.null(step$options$out)) {
-          if (length(step$options$out$options)) unsupported("PROC SORT with data set options on OUT=")
+          if (length(step$options$out$options)) {
+            unsupported("PROC SORT with data set options on OUT=")
+          }
           out_ds(outs)
         }
       } else if (step$name == "freq") {
-        if (any(vapply(step$stmts, function(x) identical(x$stmt, "output"), logical(1)))) unsupported("PROC FREQ OUTPUT")
+        if (any(vapply(step$stmts, function(x) identical(x$stmt, "output"), logical(1)))) {
+          unsupported("PROC FREQ OUTPUT")
+        }
         if (any(vapply(step$stmts, function(x) length(x$opts$out$options) > 0, logical(1)))) {
           unsupported("PROC FREQ with data set options on OUT=")
         }
         if (length(outs)) out_ds(outs)
       } else if (step$name == "means") {
-        if (any(vapply(step$stmts, function(x) identical(x$stmt, "output") && length(x$out$options) > 0, logical(1)))) {
+        if (
+          any(vapply(
+            step$stmts,
+            function(x) identical(x$stmt, "output") && length(x$out$options) > 0,
+            logical(1)
+          ))
+        ) {
           unsupported("PROC MEANS with data set options on OUT=")
         }
-        if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "step.stopped")
-        if (length(outs)) out_ds(outs, stopped = TRUE)
+        if (isTRUE(eng$session$options$notes)) {
+          log_emit(eng, id = "step.stopped")
+        }
+        if (length(outs)) {
+          out_ds(outs, stopped = TRUE)
+        }
         syserr <- 1012
       } else if (step$name != "print") {
         unsupported(paste0("PROC ", toupper(step$name)))
@@ -907,9 +1354,15 @@ engine_check_step <- function(eng, step) {
   tr <- translate_step(step, lib_step_meta(eng$session, step), eng$level)
   eng$check_tr <- tr
   log_boundary(eng)
-  old <- vapply(tr$outputs, function(nm) exists(nm, envir = eng$session$work, inherits = FALSE), logical(1))
+  old <- vapply(
+    tr$outputs,
+    function(nm) exists(nm, envir = eng$session$work, inherits = FALSE),
+    logical(1)
+  )
   if (any(old)) {
-    if (length(tr$outputs) > 1L) unsupported("a DATA step with several output data sets, one of them existing,")
+    if (length(tr$outputs) > 1L) {
+      unsupported("a DATA step with several output data sets, one of them existing,")
+    }
   }
   for (nm in tr$outputs) {
     m <- tr$meta[[nm]]
@@ -924,7 +1377,9 @@ engine_check_step <- function(eng, step) {
     }
   }
   # _LAST_: the new output data set; an existing one leaves it
-  if (length(tr$outputs) && !any(old)) session_set_last(eng$session, tr$outputs[length(tr$outputs)])
+  if (length(tr$outputs) && !any(old)) {
+    session_set_last(eng$session, tr$outputs[length(tr$outputs)])
+  }
   err_set_macro(eng, syserr = 3)
   FALSE
 }
@@ -935,12 +1390,24 @@ engine_store_numlen <- function(eng, outputs) {
   for (nm in outputs) {
     m <- eng$session$meta[[nm]]
     d <- get0(nm, envir = eng$session$work, inherits = FALSE)
-    if (is.null(m) || is.null(d)) next
-    short <- names(m$len)[vapply(names(m$len), function(v) identical(m$type[[v]], "num") &&
-                                    isTRUE(m$len[[v]] < 8L), logical(1))]
+    if (is.null(m) || is.null(d)) {
+      next
+    }
+    short <- names(m$len)[vapply(
+      names(m$len),
+      function(v) {
+        identical(m$type[[v]], "num") &&
+          isTRUE(m$len[[v]] < 8L)
+      },
+      logical(1)
+    )]
     short <- intersect(short, names(d))
-    if (length(short) == 0) next
-    for (v in short) d[[v]] <- sas_num_store(d[[v]], m$len[[v]])
+    if (length(short) == 0) {
+      next
+    }
+    for (v in short) {
+      d[[v]] <- sas_num_store(d[[v]], m$len[[v]])
+    }
     assign(nm, d, envir = eng$session$work)
   }
 }
@@ -949,7 +1416,9 @@ engine_store_numlen <- function(eng, outputs) {
 #' @keywords internal
 sas_num_store <- function(x, len) {
   ok <- !is.na(x)
-  if (len >= 8L || !any(ok)) return(x)
+  if (len >= 8L || !any(ok)) {
+    return(x)
+  }
   b <- matrix(writeBin(as.double(x[ok]), raw(), size = 8L, endian = "big"), nrow = 8L)
   b[(len + 1L):8L, ] <- as.raw(0)
   x[ok] <- readBin(as.vector(b), "double", n = sum(ok), size = 8L, endian = "big")
@@ -984,12 +1453,20 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   env$.settings <- settings_of_session(eng$session)
   # a DATA step runs its language objects (its text is for display only);
   # PROC code is still built as text
-  run <- if (!is.null(tr$exprs)) cg_exec(tr$exprs) else as.expression(rlang::parse_exprs(paste(tr$code, collapse = "\n")))
+  run <- if (!is.null(tr$exprs)) {
+    cg_exec(tr$exprs)
+  } else {
+    as.expression(rlang::parse_exprs(paste(tr$code, collapse = "\n")))
+  }
   tryCatch(eval(run, envir = env), error = function(e) {
     # surface a sasonr condition wrapped by dplyr (e.g. raised inside mutate())
     p <- e
-    while (!is.null(p) && !inherits(p, "sasonr_error")) p <- p$parent
-    if (!is.null(p)) rlang::cnd_signal(p)
+    while (!is.null(p) && !inherits(p, "sasonr_error")) {
+      p <- p$parent
+    }
+    if (!is.null(p)) {
+      rlang::cnd_signal(p)
+    }
     rlang::cnd_signal(e)
   })
   if (!stage && length(rt$notes) > 0) {
@@ -1006,8 +1483,23 @@ html_center <- function(o) if (isTRUE(o$center_set)) isTRUE(o$center) else TRUE
 
 engine_global <- function(eng, g) {
   if (g$kind == "libname") {
-    ok <- if (g$engine == "XPORT") file.exists(g$path) && !dir.exists(g$path) else dir.exists(g$path)
-    if (!ok) abort_unsupported(paste0("LIBNAME ", toupper(g$ref), " with a physical path that does not exist (", g$path, ")"), g$line)
+    ok <- if (g$engine == "XPORT") {
+      file.exists(g$path) && !dir.exists(g$path)
+    } else {
+      dir.exists(g$path)
+    }
+    if (!ok) {
+      abort_unsupported(
+        paste0(
+          "LIBNAME ",
+          toupper(g$ref),
+          " with a physical path that does not exist (",
+          g$path,
+          ")"
+        ),
+        g$line
+      )
+    }
     eng$session$libs[[g$ref]] <- list(engine = g$engine, path = g$path)
     lib_drop_members(eng$session, g$ref)
     log_emit(eng, id = "lib.assigned", ref = toupper(g$ref))
@@ -1015,7 +1507,12 @@ engine_global <- function(eng, g) {
     log_emit(eng, id = "lib.path", path = g$path)
   }
   if (g$kind == "libname_clear") {
-    if (is.null(eng$session$libs[[g$ref]])) abort_unsupported(paste0("LIBNAME ", toupper(g$ref), " CLEAR of a libref that is not assigned"), g$line)
+    if (is.null(eng$session$libs[[g$ref]])) {
+      abort_unsupported(
+        paste0("LIBNAME ", toupper(g$ref), " CLEAR of a libref that is not assigned"),
+        g$line
+      )
+    }
     eng$session$libs[[g$ref]] <- NULL
     lib_drop_members(eng$session, g$ref)
     log_emit(eng, id = "lib.deassigned", ref = toupper(g$ref))
@@ -1028,7 +1525,9 @@ engine_global <- function(eng, g) {
   }
   if (g$kind == "filename_noref") {
     q <- g$quote %||% abort_unsupported("FILENAME with a quoted name and no physical path", g$line)
-    if (eng$step_notes) log_emit(eng, id = "filename.no_assign", quote = q, name = g$text)
+    if (eng$step_notes) {
+      log_emit(eng, id = "filename.no_assign", quote = q, name = g$text)
+    }
     assign("sysfilrc", "-20004", envir = eng$session$macro$globals)
   }
   if (g$kind == "options") {
@@ -1040,9 +1539,12 @@ engine_global <- function(eng, g) {
     # the positive and negative forms apply in the order written: the last one
     # wins
     for (opt in g$opts) {
-      switch(opt,
-        notes = o$notes <- TRUE, nonotes = o$notes <- FALSE,
-        syntaxcheck = o$nosyntaxcheck <- FALSE, nosyntaxcheck = o$nosyntaxcheck <- TRUE,
+      switch(
+        opt,
+        notes = o$notes <- TRUE,
+        nonotes = o$notes <- FALSE,
+        syntaxcheck = o$nosyntaxcheck <- FALSE,
+        nosyntaxcheck = o$nosyntaxcheck <- TRUE,
         center = {
           o$center <- TRUE
           o$center_set <- TRUE
@@ -1051,17 +1553,24 @@ engine_global <- function(eng, g) {
           o$center <- FALSE
           o$center_set <- TRUE
         },
-        mprint = o$mprint <- TRUE, nomprint = o$mprint <- FALSE,
-        date = o$date <- TRUE, nodate = o$date <- FALSE,
-        number = o$number <- TRUE, nonumber = o$number <- FALSE,
+        mprint = o$mprint <- TRUE,
+        nomprint = o$mprint <- FALSE,
+        date = o$date <- TRUE,
+        nodate = o$date <- FALSE,
+        number = o$number <- TRUE,
+        nonumber = o$number <- FALSE,
         source = log_source_option(eng, g$end_line %||% g$line, TRUE),
         nosource = log_source_option(eng, g$end_line %||% g$line, FALSE)
       )
     }
-    if (!is.null(g$ps)) o$pagesize <- g$ps
+    if (!is.null(g$ps)) {
+      o$pagesize <- g$ps
+    }
     if (!is.null(g$formdlim)) o$formdlim <- g$formdlim
   }
-  if (g$kind == "ods_trace") eng$session$ods_trace <- g$on
+  if (g$kind == "ods_trace") {
+    eng$session$ods_trace <- g$on
+  }
   if (g$kind == "ods_html") {
     # a file of the HTML destination is written when it closes
     if (!g$open && !is.null(eng$session$ods_html_file)) {
@@ -1070,8 +1579,15 @@ engine_global <- function(eng, g) {
       eng$session$ods_html_file <- NULL
     }
     if (g$open && !is.null(g$file)) {
-      if (!is.null(eng$session$ods_html_file)) abort_unsupported("ODS HTML FILE= while an HTML file is open", g$line)
-      if (!dir.exists(dirname(g$file))) abort_unsupported(paste0("ODS HTML FILE= in a directory that does not exist (", dirname(g$file), ")"), g$line)
+      if (!is.null(eng$session$ods_html_file)) {
+        abort_unsupported("ODS HTML FILE= while an HTML file is open", g$line)
+      }
+      if (!dir.exists(dirname(g$file))) {
+        abort_unsupported(
+          paste0("ODS HTML FILE= in a directory that does not exist (", dirname(g$file), ")"),
+          g$line
+        )
+      }
       eng$session$ods_html_file <- list(file = g$file, outputs = list())
       log_emit(eng, id = "ods.html_body", file = g$file)
     }
@@ -1079,7 +1595,9 @@ engine_global <- function(eng, g) {
   }
   if (g$kind == "ods_rtf") {
     if (isTRUE(g$open)) {
-      if (!is.null(eng$session$ods_rtf)) abort_unsupported("ODS RTF FILE= while the RTF destination is open", g$line)
+      if (!is.null(eng$session$ods_rtf)) {
+        abort_unsupported("ODS RTF FILE= while the RTF destination is open", g$line)
+      }
       eng$session$ods_rtf <- list(file = g$file, outputs = list())
       log_emit(eng, id = "ods.rtf_body", file = g$file)
     } else if (!is.null(eng$session$ods_rtf)) {
@@ -1087,12 +1605,18 @@ engine_global <- function(eng, g) {
       eng$session$ods_rtf <- NULL
     }
   }
-  if (g$kind == "ods_output") eng$session$ods_output <- c(eng$session$ods_output, g$requests)
+  if (g$kind == "ods_output") {
+    eng$session$ods_output <- c(eng$session$ods_output, g$requests)
+  }
   if (g$kind == "title") {
     keep <- eng$session$titles[seq_len(min(length(eng$session$titles), g$level - 1L))]
-    if (length(keep) < g$level - 1L) keep <- c(keep, rep("", g$level - 1L - length(keep)))
+    if (length(keep) < g$level - 1L) {
+      keep <- c(keep, rep("", g$level - 1L - length(keep)))
+    }
     eng$session$titles <- if (nzchar(g$text)) c(keep, g$text) else keep
-    while (length(eng$session$titles) > 0 && !nzchar(eng$session$titles[length(eng$session$titles)])) {
+    while (
+      length(eng$session$titles) > 0 && !nzchar(eng$session$titles[length(eng$session$titles)])
+    ) {
       eng$session$titles <- eng$session$titles[-length(eng$session$titles)]
     }
   }
@@ -1105,7 +1629,9 @@ engine_global <- function(eng, g) {
 engine_quote_at <- function(text, line, g) {
   src <- strsplit(text, "\n", fixed = TRUE)[[1]]
   k <- g$line - line + 1L
-  if (is.null(g$col) || k < 1L || k > length(src)) return(NULL)
+  if (is.null(g$col) || k < 1L || k > length(src)) {
+    return(NULL)
+  }
   q <- substr(src[k], g$col, g$col)
   if (q %in% c("'", "\"")) q else NULL
 }
@@ -1126,19 +1652,36 @@ engine_quote_at <- function(text, line, g) {
 # error when it runs.
 engine_step_options <- function(eng, text, line) {
   ses <- eng$session$macro
-  if (isTRUE(ses$step_opts$unknown)) return(invisible())
-  st <- tryCatch(sas_parse(paste0(strrep("\n", max(0L, line - 1L)), text), resolved = TRUE)$steps,
-                 error = function(e) NULL)
+  if (isTRUE(ses$step_opts$unknown)) {
+    return(invisible())
+  }
+  st <- tryCatch(
+    sas_parse(paste0(strrep("\n", max(0L, line - 1L)), text), resolved = TRUE)$steps,
+    error = function(e) NULL
+  )
   g <- if (length(st) == 1L) st[[1]] else NULL
-  if (is.null(g) || !identical(g$type, "global") || !identical(g$kind, "options") ||
-      (!is.null(g$ls) && g$ls != 256L) || "notes" %in% g$opts) {
+  if (
+    is.null(g) ||
+      !identical(g$type, "global") ||
+      !identical(g$kind, "options") ||
+      (!is.null(g$ls) && g$ls != 256L) ||
+      "notes" %in% g$opts
+  ) {
     ses$step_opts <- list(unknown = TRUE, line = line)
     return(invisible())
   }
-  o <- ses$step_opts %||% list(unknown = FALSE, linesize = eng$session$options$linesize,
-                               notes = isTRUE(eng$session$options$notes))
-  if (!is.null(g$ls)) o$linesize <- g$ls
-  if ("nonotes" %in% g$opts) o$notes <- FALSE
+  o <- ses$step_opts %||%
+    list(
+      unknown = FALSE,
+      linesize = eng$session$options$linesize,
+      notes = isTRUE(eng$session$options$notes)
+    )
+  if (!is.null(g$ls)) {
+    o$linesize <- g$ls
+  }
+  if ("nonotes" %in% g$opts) {
+    o$notes <- FALSE
+  }
   ses$step_opts <- o
   invisible()
 }
@@ -1146,8 +1689,18 @@ engine_step_options <- function(eng, text, line) {
 # The code of a step that the engine runs itself (PROC SQL, PROC DATASETS):
 # no R translation; evaluating it fails loud.
 untranslated_code <- function(what, line) {
-  paste0("# ", what, " (SAS line ", line, "): run by the sasonr engine, no R translation\n",
-         "sas_rt_untranslated(", r_lit(what), ", ", as.integer(line), "L)")
+  paste0(
+    "# ",
+    what,
+    " (SAS line ",
+    line,
+    "): run by the sasonr engine, no R translation\n",
+    "sas_rt_untranslated(",
+    r_lit(what),
+    ", ",
+    as.integer(line),
+    "L)"
+  )
 }
 
 #' Stop: a step that has no R translation
@@ -1168,16 +1721,25 @@ engine_program <- function(eng, code) {
   src <- src_include_expand(paste(code, collapse = "\n"))
   text <- src$text
   log_program(eng, text)
-  if (any(src$level > 0L)) log_source_skip(eng, which(src$level > 0L))
+  if (any(src$level > 0L)) {
+    log_source_skip(eng, which(src$level > 0L))
+  }
   eng$include_level <- src$level
   sink <- code_sink(eng$session$macro)
   mp_scan(mp_src(src$run, line_of = TRUE), eng$session$macro, sink, mode = "code")
   sink$finish()
-  if (!isTRUE(eng$deferred)) script_open_code(eng, "", length(eng$program$lines) + 1L, end = TRUE)
-  # (measured: after ERROR 180-322 in open code a program may end there)
+  if (!isTRUE(eng$deferred)) {
+    script_open_code(eng, "", length(eng$program$lines) + 1L, end = TRUE)
+  }
+  # (after ERROR 180-322 in open code a program may end there)
   # (a step exception at the end: its OBS=0 NOTE belongs to a next step that does not come)
-  if (isTRUE(eng$sc_pending) && !eng$sc_pending_what %in% c("unknown_stmt", "exception", "exception_null")) {
-    abort_unsupported("the end of a program after an ERROR in a global statement (supported: a DATA step follows)")
+  if (
+    isTRUE(eng$sc_pending) &&
+      !eng$sc_pending_what %in% c("unknown_stmt", "exception", "exception_null")
+  ) {
+    abort_unsupported(
+      "the end of a program after an ERROR in a global statement (supported: a DATA step follows)"
+    )
   }
   # the RTF file is written when the destination closes; a program that
   # leaves it open would write no file here
@@ -1185,19 +1747,22 @@ engine_program <- function(eng, code) {
     abort_unsupported("an ODS RTF destination that the program does not close (ODS RTF CLOSE;)")
   }
   if (!isTRUE(eng$deferred) && !is.null(eng$session$ods_html_file)) {
-    abort_unsupported("an ODS HTML FILE= destination that the program does not close (ODS HTML CLOSE;)")
+    abort_unsupported(
+      "an ODS HTML FILE= destination that the program does not close (ODS HTML CLOSE;)"
+    )
   }
   # OPTIONS PAGESIZE= also pages the log (a page header after each page);
   # where the pages break depends on the lines of the session start, so a log
-  # that may reach the end of a page fails loud: 40 lines of margin (a log of
-  # 23 lines, its long source lines wrapped, ended a page of 60: print_wide w05)
+  # that may reach the end of a page fails loud: 40 lines of margin
   ps <- eng$session$options$pagesize
   if (!isTRUE(eng$deferred) && is.finite(ps)) {
     # the lines as SAS wraps them at LINESIZE (a continued source line carries
     # an 11-column prefix)
     lines <- log_view_plain(log_result_events(eng), TRUE)
     n_log <- sum(pmax(1L, ceiling(nchar(lines) / max(1L, rt_linesize() - 11L))))
-    if (n_log + 40L > ps) abort_unsupported(paste0("the page headers of a log longer than PAGESIZE=", ps, " allows"))
+    if (n_log + 40L > ps) {
+      abort_unsupported(paste0("the page headers of a log longer than PAGESIZE=", ps, " allows"))
+    }
   }
   invisible(eng)
 }
@@ -1234,8 +1799,10 @@ engine_program <- function(eng, code) {
 #' code only where the result is the same: the same WORK data sets and the
 #' same log. [sas_run()] runs the code with the same passes.
 #' @examples
-#' tr <- sas_translate("data b; set a; y = round(x, 0.1); run;",
-#'                     work = list(a = data.frame(x = c(1.25, 2.35))))
+#' tr <- sas_translate(
+#'   "data b; set a; y = round(x, 0.1); run;",
+#'   work = list(a = data.frame(x = c(1.25, 2.35)))
+#' )
 #' tr
 #' @export
 sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
@@ -1251,10 +1818,18 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
   eng$dynamic <- script_dynamic(code)
   # in a program that can depend on run-time values, macro code that fails
   # without them ends the translation: the rest is deferred (script.R)
-  tryCatch(engine_program(eng, code), sasonr_runtime_error = function(e) script_defer_rest(eng, e),
-           sasonr_syntax_error = function(e) script_defer_rest(eng, e))
-  structure(list(steps = eng$steps, script = script_raw(eng$script, "translation", tolower(names(work)), eng$program$lines)),
-            class = "sasonr_translation")
+  tryCatch(
+    engine_program(eng, code),
+    sasonr_runtime_error = function(e) script_defer_rest(eng, e),
+    sasonr_syntax_error = function(e) script_defer_rest(eng, e)
+  )
+  structure(
+    list(
+      steps = eng$steps,
+      script = script_raw(eng$script, "translation", tolower(names(work)), eng$program$lines)
+    ),
+    class = "sasonr_translation"
+  )
 }
 
 #' Run a SAS program on the R engine
@@ -1293,7 +1868,8 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #'   `$translation`, `$status` and `$errors` describe this submission, `$work`
 #'   and `$macro_vars` the whole session.
 #' @examples
-#' res <- sas_run("
+#' res <- sas_run(
+#'   "
 #' data class;
 #'   input name $ age;
 #'   length group $ 5;
@@ -1304,12 +1880,18 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #' ;
 #' run;
 #' proc print data=class; run;
-#' ")
+#' "
+#' )
 #' res$work$class
 #' cat(res$listing, sep = "\n")
 #' @export
-sas_run <- function(code, work = list(), level = c("auto", "L3"),
-                    on_error = getOption("sasonr.on_error", c("sas", "abort")), session = NULL) {
+sas_run <- function(
+  code,
+  work = list(),
+  level = c("auto", "L3"),
+  on_error = getOption("sasonr.on_error", c("sas", "abort")),
+  session = NULL
+) {
   level <- rlang::arg_match(level)
   on_error <- rlang::arg_match(on_error, c("sas", "abort"))
   if (is.null(session)) {
@@ -1343,9 +1925,11 @@ sas_run <- function(code, work = list(), level = c("auto", "L3"),
     # step ERRORs are handled by engine_exec(); a condition that reaches this
     # level was raised by the macro processor, whose error handling
     # (ERROR text, stopping the macro, what %LET receives) is not implemented
-    tryCatch(engine_program(eng, code),
-             sasonr_syntax_error = function(e) macro_error_unsupported(e),
-             sasonr_runtime_error = function(e) macro_error_unsupported(e))
+    tryCatch(
+      engine_program(eng, code),
+      sasonr_syntax_error = function(e) macro_error_unsupported(e),
+      sasonr_runtime_error = function(e) macro_error_unsupported(e)
+    )
   } else {
     engine_program(eng, code)
   }
@@ -1355,8 +1939,11 @@ sas_run <- function(code, work = list(), level = c("auto", "L3"),
 
 macro_error_unsupported <- function(e) {
   msg <- sub("^(Syntax error|Runtime error): ", "", conditionMessage(e))
-  rlang::abort(paste0("Unsupported: macro-time error handling (", msg, ")"),
-               class = c("sasonr_unsupported", "sasonr_error"), sas_line = e$sas_line)
+  rlang::abort(
+    paste0("Unsupported: macro-time error handling (", msg, ")"),
+    class = c("sasonr_unsupported", "sasonr_error"),
+    sas_line = e$sas_line
+  )
 }
 
 # sas_run(code, on_error = "abort") that keeps what ran before an error:
@@ -1373,11 +1960,18 @@ engine_run_partial <- function(code) {
   old <- .active$session
   on.exit(sas_rt_active(old), add = TRUE)
   sas_rt_active(session)
-  err <- tryCatch({
-    engine_program(eng, code)
-    NULL
-  }, error = function(e) e)
-  res <- if (is.null(err)) engine_result(eng) else tryCatch(engine_result(eng), error = function(e) NULL)
+  err <- tryCatch(
+    {
+      engine_program(eng, code)
+      NULL
+    },
+    error = function(e) e
+  )
+  res <- if (is.null(err)) {
+    engine_result(eng)
+  } else {
+    tryCatch(engine_result(eng), error = function(e) NULL)
+  }
   list(result = res, error = err)
 }
 
@@ -1390,18 +1984,35 @@ engine_run_partial <- function(code) {
 # loud.  An output of at most PAGESIZE - 3 lines fits on one page (margin for
 # the title lines).
 engine_add_listing <- function(eng, lst, line = NULL) {
-  if (length(lst) == 0) return(invisible())
-  o <- eng$session$options
-  bad <- c(if (isTRUE(o$center) && !lst_marked(lst)) "CENTER", if (isTRUE(o$date)) "DATE", if (isTRUE(o$number)) "NUMBER",
-           if (!identical(o$formdlim, " ") && length(eng$session$listing) + length(eng$listing) > 0)
-             "FORMDLIM= other than ' '",
-           if (length(lst) + 3L > o$pagesize) paste0("PAGESIZE=", o$pagesize, " (output longer than one page)"))
-  if (length(bad)) {
-    abort_unsupported(paste0("procedure output under OPTIONS ", paste(bad, collapse = ", "),
-                             " (only the NODATE NONUMBER FORMDLIM=' ' PAGESIZE=MAX listing is supported, under CENTER for the",
-                             " outputs whose centring is implemented)"), line)
+  if (length(lst) == 0) {
+    return(invisible())
   }
-  if (isTRUE(o$center)) lst <- lst_center(lst, o$linesize)
+  o <- eng$session$options
+  bad <- c(
+    if (isTRUE(o$center) && !lst_marked(lst)) "CENTER",
+    if (isTRUE(o$date)) "DATE",
+    if (isTRUE(o$number)) "NUMBER",
+    if (!identical(o$formdlim, " ") && length(eng$session$listing) + length(eng$listing) > 0) {
+      "FORMDLIM= other than ' '"
+    },
+    if (length(lst) + 3L > o$pagesize) {
+      paste0("PAGESIZE=", o$pagesize, " (output longer than one page)")
+    }
+  )
+  if (length(bad)) {
+    abort_unsupported(
+      paste0(
+        "procedure output under OPTIONS ",
+        paste(bad, collapse = ", "),
+        " (only the NODATE NONUMBER FORMDLIM=' ' PAGESIZE=MAX listing is supported, under CENTER for the",
+        " outputs whose centring is implemented)"
+      ),
+      line
+    )
+  }
+  if (isTRUE(o$center)) {
+    lst <- lst_center(lst, o$linesize)
+  }
   eng$listing <- c(eng$listing, as.character(lst))
   invisible()
 }
@@ -1409,7 +2020,9 @@ engine_add_listing <- function(eng, lst, line = NULL) {
 # The log and listing of a submission are appended to the session's cumulative
 # log and listing when the submission ends (also after an R error).
 engine_flush <- function(eng) {
-  if (isTRUE(eng$flushed)) return(invisible())
+  if (isTRUE(eng$flushed)) {
+    return(invisible())
+  }
   eng$flushed <- TRUE
   s <- eng$session
   log_flush(eng)
@@ -1423,15 +2036,26 @@ macro_auto_vars <- mac_auto_implemented
 # The display-case names of a WORK member's columns (its metadata `disp`).
 work_disp_names <- function(vars, m, member) {
   if (is.null(m)) {
-    rlang::abort(paste0("WORK.", toupper(member), " has no metadata"), class = "sasonr_internal_error")
+    rlang::abort(
+      paste0("WORK.", toupper(member), " has no metadata"),
+      class = "sasonr_internal_error"
+    )
   }
-  vapply(vars, function(v) {
-    d <- m$disp[[v]]
-    if (is.null(d) || !identical(tolower(d), v)) {
-      rlang::abort(paste0("variable ", v, " of WORK.", toupper(member), " has no display name"), class = "sasonr_internal_error")
-    }
-    d
-  }, "", USE.NAMES = FALSE)
+  vapply(
+    vars,
+    function(v) {
+      d <- m$disp[[v]]
+      if (is.null(d) || !identical(tolower(d), v)) {
+        rlang::abort(
+          paste0("variable ", v, " of WORK.", toupper(member), " has no display name"),
+          class = "sasonr_internal_error"
+        )
+      }
+      d
+    },
+    "",
+    USE.NAMES = FALSE
+  )
 }
 
 # The sasonr_result of an engine.
@@ -1440,19 +2064,34 @@ engine_result <- function(eng) {
     dplyr::mutate(df, dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
   })
   # column names in display case, as sas_work() gives them
-  for (nm in names(out)) names(out[[nm]]) <- work_disp_names(names(out[[nm]]), eng$session$meta[[nm]], nm)
+  for (nm in names(out)) {
+    names(out[[nm]]) <- work_disp_names(names(out[[nm]]), eng$session$meta[[nm]], nm)
+  }
   mv <- as.list(eng$session$macro$globals)
   autos <- macro_auto_vars
   mv <- mv[setdiff(sort(names(mv)), autos)]
   dsn <- sort(names(out) %||% character())
   structure(
-    list(log = log_view_plain(ev <- log_result_events(eng), log_echo_default), log_events = ev,
-         listing = eng$listing, ods = freq_ods_strict(eng$ods), work = out[dsn], meta = eng$session$meta[intersect(dsn, names(eng$session$meta))],
-         unordered = intersect(eng$session$unordered, dsn),
-         translation = structure(list(steps = eng$steps, script = script_raw(eng$script, "trace", eng$inputs %||% character(), eng$program$lines)),
-                                 class = "sasonr_translation"),
-         macro_vars = mv, status = eng$status, errors = eng$errors %||% character(),
-         error_line = eng$error_line %||% NA_integer_),
+    list(
+      log = log_view_plain(ev <- log_result_events(eng), log_echo_default),
+      log_events = ev,
+      listing = eng$listing,
+      ods = freq_ods_strict(eng$ods),
+      work = out[dsn],
+      meta = eng$session$meta[intersect(dsn, names(eng$session$meta))],
+      unordered = intersect(eng$session$unordered, dsn),
+      translation = structure(
+        list(
+          steps = eng$steps,
+          script = script_raw(eng$script, "trace", eng$inputs %||% character(), eng$program$lines)
+        ),
+        class = "sasonr_translation"
+      ),
+      macro_vars = mv,
+      status = eng$status,
+      errors = eng$errors %||% character(),
+      error_line = eng$error_line %||% NA_integer_
+    ),
     # the procedure outputs of the HTML destination (sas_html())
     html_output = eng$html,
     class = "sasonr_result"
@@ -1461,7 +2100,9 @@ engine_result <- function(eng) {
 
 #' @export
 print.sasonr_translation <- function(x, ...) {
-  for (s in x$steps) cat(s$code, "\n\n", sep = "")
+  for (s in x$steps) {
+    cat(s$code, "\n\n", sep = "")
+  }
   invisible(x)
 }
 
@@ -1469,7 +2110,11 @@ print.sasonr_translation <- function(x, ...) {
 print.sasonr_result <- function(x, ...) {
   # the coloured log with the source echo in a terminal with colours
   # (sas_log(format = "ansi")); options(sasonr.log_style = "plain") turns it off
-  if (!identical(getOption("sasonr.log_style"), "plain") && cli::num_ansi_colors() > 1 && !is.null(x$log_events)) {
+  if (
+    !identical(getOption("sasonr.log_style"), "plain") &&
+      cli::num_ansi_colors() > 1 &&
+      !is.null(x$log_events)
+  ) {
     cli::cli_h2("Log")
     cat(sas_log(x, "ansi"), sep = "\n")
   } else {
@@ -1481,9 +2126,13 @@ print.sasonr_result <- function(x, ...) {
     cat(x$listing, sep = "\n")
   }
   cli::cli_h2("WORK data sets")
-  if (length(x$work) == 0) cli::cli_text("{.emph (none)}")
+  if (length(x$work) == 0) {
+    cli::cli_text("{.emph (none)}")
+  }
   for (nm in names(x$work)) {
-    cli::cli_text("{.strong WORK.{toupper(nm)}}: {nrow(x$work[[nm]])} obs, {ncol(x$work[[nm]])} vars")
+    cli::cli_text(
+      "{.strong WORK.{toupper(nm)}}: {nrow(x$work[[nm]])} obs, {ncol(x$work[[nm]])} vars"
+    )
   }
   cli::cli_text("Levels: {vapply(x$translation$steps, `[[`, '', 'level')}")
   invisible(x)

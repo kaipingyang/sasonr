@@ -58,12 +58,18 @@ The variables of the data frame take their label, format, informat and
 length from the column attributes, as for \code{\link[=sas_proc_means]{sas_proc_means()}}.
 }
 \examples{
-ae <- data.frame(arm = c("A", "A", "B", "B", "B"), sev = c("MILD", "SEVERE", "MILD", "MILD", "SEVERE"))
+ae <- data.frame(
+  arm = c("A", "A", "B", "B", "B"),
+  sev = c("MILD", "SEVERE", "MILD", "MILD", "SEVERE")
+)
 res <- ae |> sas_proc_freq(tables = sas_freq_tables("sev"))
 res
 tibble::as_tibble(res)
 # the counts of a two-way table as an OUT= data set, without printed output
-res <- ae |> sas_proc_freq(options = sas_freq_options(noprint = TRUE),
-                           tables = sas_freq_tables("arm*sev / out=counts"))
+res <- ae |>
+  sas_proc_freq(
+    options = sas_freq_options(noprint = TRUE),
+    tables = sas_freq_tables("arm*sev / out=counts")
+  )
 sas_out(res, "counts")
 }

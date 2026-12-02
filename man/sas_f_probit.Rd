@@ -24,10 +24,10 @@ Standard normal quantile. See the \href{https://documentation.sas.com/doc/en/lef
 old <- options(sasonr.strict = FALSE)
 
 # The probability 0.5 maps to 0.
-sas_f_probit(0.5)  # probit(0.5) = 0
+sas_f_probit(0.5) # probit(0.5) = 0
 
 # A missing argument gives a missing result.
-sas_f_probit(NA_real_)  # probit(.) = .
+sas_f_probit(NA_real_) # probit(.) = .
 
 options(old)
 }

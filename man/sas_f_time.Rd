@@ -20,10 +20,10 @@ Current time of day. See the \href{https://documentation.sas.com/doc/en/lefuncti
 
 # TIME() returns the current time of day in seconds since midnight, which is
 # never negative.
-as.numeric(sas_f_time() >= 0)  # time() >= 0 = 1
+as.numeric(sas_f_time() >= 0) # time() >= 0 = 1
 
 # The time of day is always less than 86400 seconds (24 hours).
-as.numeric(sas_f_time() < 86400)  # time() < 86400 = 1
+as.numeric(sas_f_time() < 86400) # time() < 86400 = 1
 }
 \seealso{
 Other datetime functions:

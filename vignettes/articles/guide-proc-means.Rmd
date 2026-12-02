@@ -4,13 +4,35 @@ title: "PROC MEANS: log, listing and HTML output"
 
 ```{r, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
-# Show an HTML document of sas_html() in an isolated frame, so its style
-# sheet does not mix with the page.
+
+# Show an HTML document in an isolated frame, so its style sheet does not
+# mix with the page.
 show_html <- function(doc, height = 320) {
-  esc <- gsub('"', "&quot;", gsub("&", "&amp;", doc, fixed = TRUE), fixed = TRUE)
+  esc <- gsub("&", "&amp;", doc, fixed = TRUE)
+  esc <- gsub('"', "&quot;", esc, fixed = TRUE)
   knitr::asis_output(sprintf(
-    '<iframe srcdoc="%s" style="width: 100%%; height: %dpx; border: 1px solid #c1c1c1;"></iframe>',
-    esc, height))
+    paste0(
+      '<iframe srcdoc="%s" style="width: 100%%; height: %dpx; ',
+      'border: 1px solid #c1c1c1;"></iframe>'
+    ),
+    esc,
+    height
+  ))
+}
+
+# The log of a result as an HTML document with the package style sheet.
+show_log_html <- function(res, height = 380) {
+  css <- readLines(system.file("css", "sasonr.css", package = "sasonr"))
+  show_html(
+    paste0(
+      "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>",
+      paste(css, collapse = "\n"),
+      "</style></head><body>",
+      sas_log(res, format = "html"),
+      "</body></html>"
+    ),
+    height = height
+  )
 }
 ```
 
@@ -18,23 +40,32 @@ show_html <- function(doc, height = 320) {
 library(sasonr)
 ```
 
-A procedure step has three outputs in sasonr while the HTML destination is
-open:
+PROC MEANS computes descriptive statistics (N, mean, standard deviation,
+minimum, maximum and more) of analysis variables, overall or by groups.
+
+sasonr runs a PROC MEANS step in three ways:
+
+* as part of a SAS program, with `sas_run()`;
+* as a step in a session from R, with `sas_proc_step()`;
+* as a procedure on a data frame, with `sas_proc_means()`.
+
+While the HTML destination is open, a step has three outputs:
 
 * the **log**: the program lines with the NOTEs of each step;
 * the **listing**: the procedure output as text, laid out at `LINESIZE`;
-* the **HTML** document: the same tables with the blue-and-grey style of the
+* the **HTML** document: the same tables in the blue-and-grey style of the
   HTML destination.
 
-PROC MEANS builds its output once, as ODS tables (`sasonr_ods_table`); the
-listing and the HTML document are both rendered from these tables, so they
-always show the same numbers. This article uses one small invented data set
-throughout.
+PROC MEANS builds its output once, as ODS tables (`sasonr_ods_table`).
+The listing and the HTML document are both rendered from these tables, so
+they always show the same numbers.
+This article uses one small invented data set throughout.
 
-## The program
+## Run a SAS program
 
 ```{r}
-res <- sas_run("
+res <- sas_run(
+  "
 data trial;
   input arm $ visit week aval;
   datalines;
@@ -54,44 +85,44 @@ proc means data=trial n mean std min max maxdec=2;
   class arm week;
   var aval;
 run;
-")
+"
+)
 ```
 
-## The log
+### The log
 
-`sas_log()` gives the program lines with their numbers and the NOTEs of
-each step:
+`sas_log()` gives the program lines with their numbers and the NOTEs of each
+step:
 
 ```{r}
 sas_log(res)
 ```
 
-`sas_log(res, echo = FALSE)` keeps only the messages; in a terminal with
-colours, `print(res)` shows NOTEs in blue, WARNINGs in green and ERRORs in
-red. The same log as HTML:
+`sas_log(res, echo = FALSE)` keeps only the messages.
+In a terminal with colours, `print(res)` shows NOTEs in blue, WARNINGs in
+green and ERRORs in red.
+The same log as HTML:
 
 ```{r, echo = FALSE}
-show_html(paste0("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>",
-                 paste(readLines(system.file("css", "sasonr.css", package = "sasonr")), collapse = "\n"),
-                 "</style></head><body>", sas_log(res, format = "html"), "</body></html>"),
-          height = 380)
+show_log_html(res)
 ```
 
-## The listing
+### The listing
 
-`$listing` holds the procedure output as text, with the title, the procedure
-title, the CLASS columns and the statistic columns laid out at `LINESIZE`
-(MAXDEC=2 here):
+`res$listing` holds the procedure output as text.
+It has the title, the procedure title, the CLASS columns and the statistic
+columns, laid out at `LINESIZE` (here with MAXDEC=2):
 
 ```{r}
 cat(res$listing, sep = "\n")
 ```
 
-## The HTML output
+### The HTML document
 
-`sas_html()` writes the procedure output of a result as an HTML document:
-one table per ODS table, under the titles. The document embeds its style
-sheet (`system.file("css", "sasonr.css", package = "sasonr")`):
+`sas_html()` writes the procedure output of a result as an HTML document,
+with one table per ODS table under the titles.
+The document embeds its style sheet,
+`system.file("css", "sasonr.css", package = "sasonr")`.
 
 ```{r, eval = FALSE}
 sas_html(res, file = "means.html")
@@ -101,18 +132,20 @@ sas_html(res, file = "means.html")
 show_html(sas_html(res), height = 330)
 ```
 
-`sas_html(res, log = TRUE)` adds the log after the tables. The HTML
-destination is open when a program starts; `ODS HTML CLOSE;` closes it (the
-tables of the following steps are left out of the document) and `ODS HTML;`
-opens it again.
+* `sas_html(res, log = TRUE)` adds the log after the tables.
+* The HTML destination is open when a program starts.
+* `ODS HTML CLOSE;` closes it: the tables of the following steps are left out
+  of the document.
+* `ODS HTML;` opens it again.
 
-## BY groups
+### BY groups
 
-With a BY statement each BY group gets its own table under a BY line, in
-the listing and in the HTML document:
+With a BY statement, each BY group gets its own table under a BY line, in the
+listing and in the HTML document:
 
 ```{r}
-res_by <- sas_run("
+res_by <- sas_run(
+  "
 data trial;
   input arm $ visit week aval;
   datalines;
@@ -132,7 +165,8 @@ proc means data=trial n mean maxdec=1;
   by arm;
   var aval;
 run;
-")
+"
+)
 cat(res_by$listing, sep = "\n")
 ```
 
@@ -140,11 +174,11 @@ cat(res_by$listing, sep = "\n")
 show_html(sas_html(res_by), height = 380)
 ```
 
-## The ODS tables
+### The ODS tables
 
-`$ods` holds the ODS tables of a result in output order. Each is a tibble of
-the raw values (numbers unformatted) with the table's name, label, path,
-BY values and column headers as attributes:
+`res$ods` holds the ODS tables of a result, in output order.
+Each table is a tibble of the raw values (numbers unformatted).
+Its name, label, path, BY values and column headers are attributes:
 
 ```{r}
 tab <- res$ods[[1]]
@@ -153,13 +187,15 @@ attr(tab, "path")
 tab
 ```
 
-## ODS OUTPUT: the table as a data set
+### ODS OUTPUT: the table as a data set
 
-`ODS OUTPUT Summary=<data set>;` before the PROC MEANS step writes the
-Summary table to WORK, with the usual data set NOTE in the log:
+`ODS OUTPUT Summary=<data set>;` before the PROC MEANS step writes the Summary
+table to WORK.
+The log has the usual data set NOTE:
 
 ```{r}
-res_out <- sas_run("
+res_out <- sas_run(
+  "
 data trial;
   input arm $ aval;
   datalines;
@@ -174,76 +210,122 @@ proc means data=trial n mean;
   class arm;
   var aval;
 run;
-")
+"
+)
 sas_log(res_out, echo = FALSE)
 res_out$work$stats
 ```
 
-## The step in a session
+## Run the step in a session
 
-The translation of the program writes the step as one call of
-`sas_proc_step()`, and `sas_run()` runs that same call. Inside it is the
-call of the procedure, `sas_proc_means()`, written as for a data frame, but
-with `data` naming a data set of the session. The options of the PROC
-statement are one argument, `options = sas_means_options(maxdec = 2, nway =
-TRUE)` (a plain list such as `list(maxdec = 2)` works too); `data` and the
-statistic keywords (`stats`) are arguments of their own; and each statement
-is an argument named after it: variable names (`class = c(arm, week)`,
-`var = aval`), a named vector for FORMAT (`format = c(aval = "8.2")`), and
-`sas_stats_output()` for the OUTPUT statement
-(`output = sas_stats_output(out = "m", mean = mval, std = c(sd_aval = aval))`).
+The translation of a program writes each PROC MEANS step as one call of
+`sas_proc_step()`, and `sas_run()` runs that same call.
+Inside it is the call of the procedure, `sas_proc_means()`.
+It is written as for a data frame, except that `data` names a data set of the
+session.
 
-```{r}
-txt <- as.character(sas_script(res))
-cat(txt[grep("sas_proc_step", txt, fixed = TRUE):length(txt)], sep = "\n")
-```
+The parts of the PROC MEANS step map to arguments of `sas_proc_means()`:
 
-The same call in a session of your own. The step reads the data set from
-the session (with the NOTE in the log), gives it to the procedure with the
-labels, formats and lengths of the session and the session's settings
-(LINESIZE, user formats, titles), and writes the listing, the log and the
-OUTPUT data sets of the session:
+| SAS                                | R argument | Example                                                  |
+|------------------------------------|------------|----------------------------------------------------------|
+| `DATA=`                            | `data`     | `data = "trial"`                                         |
+| other options of the PROC statement| `options`  | `options = sas_means_options(maxdec = 2, nway = TRUE)`   |
+| statistic keywords                 | `stats`    | `stats = c(n, mean, std)`                                |
+| CLASS statement                    | `class`    | `class = c(arm, week)`                                   |
+| VAR statement                      | `var`      | `var = aval`                                             |
+| FORMAT statement                   | `format`   | `format = c(aval = "8.2")`                               |
+| OUTPUT statement                   | `output`   | `output = sas_stats_output(out = "m", mean = mval)`      |
+
+* `options` also takes a plain list, such as `list(maxdec = 2)`.
+* Each statement is an argument named after it.
+  Variable names are written bare, as in `class = c(arm, week)`.
+* In `sas_stats_output()`, each statistic is named by its keyword.
+  A named vector renames the output variable of one analysis variable:
+  `std = c(sd_aval = aval)`.
+
+For the step of the program above, the translation writes this call.
+Here it runs in a session of your own:
 
 ```{r}
 s <- sas_session(work = list(trial = res$work$trial))
-s |> sas_proc_step(sas_proc_means(data = "trial", options = sas_means_options(maxdec = 1),
-                                  stats = c(n, mean), class = arm, var = aval))
+
+s |>
+  sas_proc_step(
+    sas_proc_means(
+      data = "trial",
+      options = sas_means_options(maxdec = 2),
+      stats = c(n, mean, std, min, max),
+      class = c(arm, week),
+      var = aval
+    )
+  )
+
 cat(sas_listing(s), sep = "\n")
 ```
 
-`sas_proc_summary()` takes the same arguments (PROC SUMMARY writes no table
-unless `options = sas_means_options(print = TRUE)`).
+The translation also passes the SAS text of the step as `.sas_src`;
+`sas_script(res)` shows the whole translated program.
 
-## The procedure on a data frame
+The step:
 
-Called on its own, `sas_proc_means()` runs the step on a data frame, without
-a session, and returns the result of the step as a value. The step is built
-and computed as the step of a program, so the table is the one the program
-gives. Nothing is printed when the result is made; printing it shows the
-output: in an interactive session with a viewer the HTML document, in a
-terminal the listing, and in a document such as this page the HTML
-document. `options(sasonr.print = "listing")`, `"html"` or `"both"` chooses.
+* reads the data set from the session, with the NOTE in the log;
+* gives it to the procedure with the labels, formats and lengths of the
+  session;
+* uses the session's settings (LINESIZE, user formats, titles);
+* writes the listing, the log and the OUTPUT data sets of the session.
+
+`sas_proc_summary()` takes the same arguments.
+PROC SUMMARY writes no table unless
+`options = sas_means_options(print = TRUE)`.
+
+## Run the procedure on a data frame
+
+Called on its own, `sas_proc_means()` runs the step on a data frame, without a
+session.
+It returns the result of the step as a value.
+The step is built and computed as the step of a program, so the table is the
+one the program gives.
 
 ```{r}
 trial <- res$work$trial
-m <- trial |> sas_proc_means(options = sas_means_options(maxdec = 2), stats = c(n, mean),
-                             class = arm, var = aval)
+
+m <- trial |>
+  sas_proc_means(
+    options = sas_means_options(maxdec = 2),
+    stats = c(n, mean),
+    class = arm,
+    var = aval
+  )
 m
 ```
 
-The listing of the same result (`sas_listing()`, without titles and page
-numbers, which belong to a session):
+### Printing the result
+
+Nothing is printed when the result is made.
+Printing it shows the output:
+
+* in an interactive session with a viewer: the HTML document;
+* in a terminal: the listing;
+* in a document such as this page: the HTML document.
+
+`options(sasonr.print = "listing")`, `"html"` or `"both"` chooses.
+`sas_listing()` gives the listing of the same result, without titles and page
+numbers (they belong to a session):
 
 ```{r}
 cat(sas_listing(m), sep = "\n")
 ```
 
-The parts of the result: `as_tibble()` (or `tidy()` with broom) gives the
-main ODS table, with the BY variables in front when there are BY groups;
-`glance()` gives one row of facts about the step; `sas_tables()` all ODS
-tables; `sas_out()` an OUTPUT data set, with the label, format and length of
-each variable as column attributes; `sas_log()` the WARNINGs and NOTEs of the
-computation; `m$call` the call.
+### The parts of the result
+
+* `as_tibble()` (or `tidy()` with broom): the main ODS table, with the BY
+  variables in front when there are BY groups;
+* `glance()`: one row of facts about the step;
+* `sas_tables()`: all ODS tables;
+* `sas_out()`: an OUTPUT data set, with the label, format and length of each
+  variable as column attributes;
+* `sas_log()`: the WARNINGs and NOTEs of the computation;
+* `m$call`: the call.
 
 ```{r}
 tibble::as_tibble(m)
@@ -251,54 +333,92 @@ generics::glance(m)
 m$call
 ```
 
-`as_tibble()` is the printed Summary table: one row per combination of
-CLASS levels in that table. The other combinations of the CLASS variables,
-one row per `_TYPE_` (the overall row with `_TYPE_` 0 included), are in the
-data set of OUTPUT OUT=, which `sas_out()` returns:
+### The OUTPUT data set
+
+`as_tibble()` is the printed Summary table: one row per combination of CLASS
+levels in that table.
+The other combinations of the CLASS variables are in the data set of
+OUTPUT OUT=, one row per `_TYPE_`, including the overall row with `_TYPE_` 0.
+`sas_out()` returns it:
 
 ```{r}
-mo <- trial |> sas_proc_means(stats = c(n, mean), class = arm, var = aval,
-                              output = sas_stats_output(out = "stats", mean = m_aval))
+mo <- trial |>
+  sas_proc_means(
+    stats = c(n, mean),
+    class = arm,
+    var = aval,
+    output = sas_stats_output(out = "stats", mean = m_aval)
+  )
 tibble::as_tibble(mo)
 sas_out(mo, "stats")
 ```
 
-The variables of the data frame take their label, format and length from
-the column attributes (as `haven::read_sas()` or `sas_out()` sets them); a
-column without them gets the defaults (character length the longest value,
-numbers 8, no format). The settings the procedure reads are an argument,
-`.settings = sas_settings(linesize = 100)`, or `.settings = sas_settings(s)`
-for those of a session. With PROC SUMMARY and NOPRINT the result has no
-printed output and prints as one line:
+### Attributes and settings
+
+* The variables of the data frame take their label, format and length from
+  the column attributes, as `haven::read_sas()` or `sas_out()` sets them.
+* A column without them gets the defaults: character length the longest
+  value, numbers 8, no format.
+* The settings the procedure reads are an argument:
+  `.settings = sas_settings(linesize = 100)`, or `.settings = sas_settings(s)`
+  for those of a session.
+
+### PROC SUMMARY and NOPRINT
+
+With PROC SUMMARY (or NOPRINT) the result has no printed output and prints as
+one line:
 
 ```{r}
-st <- trial |> sas_proc_summary(options = sas_means_options(nway = TRUE), class = arm, var = aval,
-                                output = sas_stats_output(out = "stats", mean = m_aval, std = sd_aval))
+st <- trial |>
+  sas_proc_summary(
+    options = sas_means_options(nway = TRUE),
+    class = arm,
+    var = aval,
+    output = sas_stats_output(out = "stats", mean = m_aval, std = sd_aval)
+  )
 st
 sas_out(st, "stats")
 ```
 
-`sas_proc_freq()` and `sas_proc_tabulate()` are the procedure forms of
-PROC FREQ and PROC TABULATE (their own articles). `sas_transpose_df()` runs
-PROC TRANSPOSE on a data frame (it gets its procedure form later).
-`as.data.frame()` drops the table attributes:
+### Other procedure forms
+
+* `sas_proc_freq()` and `sas_proc_tabulate()` are the procedure forms of
+  PROC FREQ and PROC TABULATE (see their own articles).
+* `sas_transpose_df()` runs PROC TRANSPOSE on a data frame; it gets its
+  procedure form later.
+* `as.data.frame()` drops the table attributes:
 
 ```{r}
-df <- data.frame(arm = c("A", "A", "B", "B"), aval = c(10.2, 11.8, 10.9, 10.4))
-as.data.frame(sas_tables(sas_proc_tabulate(df, class = arm, var = aval,
-                                           table = sas_tabulate_table("arm all, aval*(n mean)")))[[1]])
+df <- data.frame(
+  arm = c("A", "A", "B", "B"),
+  aval = c(10.2, 11.8, 10.9, 10.4)
+)
+
+tb <- df |>
+  sas_proc_tabulate(
+    class = arm,
+    var = aval,
+    table = sas_tabulate_table("arm all, aval*(n mean)")
+  )
+as.data.frame(sas_tables(tb)[[1]])
 ```
 
 ## The RTF document
 
-`ODS RTF FILE="path";` opens the RTF destination; the PROC PRINT and PROC
-TABULATE tables of the steps that follow go into the document, which is
-written at `ODS RTF CLOSE;`. The document follows the default RTF style: a
-heading row repeated on every page, row titles and headings in bold, merged
-row titles, BY lines, and the column widths of that style.
+`ODS RTF FILE="path";` opens the RTF destination.
+The PROC PRINT and PROC TABULATE tables of the steps that follow go into the
+document, which is written at `ODS RTF CLOSE;`.
+The document follows the default RTF style:
+
+* a heading row repeated on every page;
+* row titles and headings in bold;
+* merged row titles;
+* BY lines;
+* the column widths of that style.
 
 ```{r, eval = FALSE}
-sas_run("
+sas_run(
+  "
 data trial;
   input arm $ aval;
   datalines;
@@ -310,15 +430,21 @@ ods rtf file=\"trial.rtf\";
 proc print data=trial;
 run;
 ods rtf close;
-")
+"
+)
 ```
 
 ## What fails loud
 
-sasonr stops with a `sasonr_unsupported` condition, naming the SAS line,
-for output requests it does not implement: ODS HTML options other than
-`FILE=` and `STYLE=HTMLBlue`,
-`ODS OUTPUT` with MATCH_ALL, PERSIST= or BY groups, the ODS actions (CLOSE,
-SELECT, EXCLUDE, ...), and FOOTNOTE statements in the HTML document. `sas_html()` also stops when the HTML destination received output that has
-no HTML view yet (PROC PRINT, PROC FREQ statistics other than CHISQ) (close the destination around
-those steps with `ODS HTML CLOSE;` to get the document of the others).
+sasonr stops with a `sasonr_unsupported` condition, naming the SAS line, for
+output requests it does not implement:
+
+* ODS HTML options other than `FILE=` and `STYLE=HTMLBlue`;
+* `ODS OUTPUT` with MATCH_ALL, PERSIST= or BY groups;
+* the ODS actions (CLOSE, SELECT, EXCLUDE, ...);
+* FOOTNOTE statements in the HTML document.
+
+`sas_html()` also stops when the HTML destination received output that has no
+HTML view yet: PROC PRINT, and PROC FREQ statistics other than CHISQ.
+Close the destination around those steps with `ODS HTML CLOSE;` to get the
+document of the others.

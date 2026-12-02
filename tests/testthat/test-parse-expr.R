@@ -46,8 +46,10 @@ test_that("function calls, OF lists and array references", {
 })
 
 test_that("WHERE-only operators require WHERE context", {
-  expect_equal(px("v between 2 and 4 and n contains 'b'", where = TRUE),
-               "(and (between v 2 4) (contains n 'b'))")
+  expect_equal(
+    px("v between 2 and 4 and n contains 'b'", where = TRUE),
+    "(and (between v 2 4) (contains n 'b'))"
+  )
   expect_equal(px("x is missing", where = TRUE), "(is-missing x)")
   expect_error(sas_parse_expr("v between 2 and 4"), class = "sasonr_syntax_error")
 })
@@ -68,7 +70,9 @@ pw <- function(code) px(code, where = TRUE)
 psql <- function(code) {
   p <- new_parser(sas_lex(code))
   e <- parse_sql_expr(p)
-  if (!at_eof(p)) abort_syntax(paste("unexpected", tok_desc(p)), tk_line(p))
+  if (!at_eof(p)) {
+    abort_syntax(paste("unexpected", tok_desc(p)), tk_line(p))
+  }
   expr_to_sexpr(e)
 }
 
@@ -112,8 +116,18 @@ test_that("chains of comparison operators", {
 })
 
 test_that("WHERE: a condition is no operand of a comparison or of another condition", {
-  for (e in c("a < b in (0)", "a in (0) < b", "a in (0) in (1)", "a < b like 'x%'", "a like 'x%' = b",
-              "a between 1 and 2 < c", "a < b < c in (0)", "a is missing = 1", "a in (0) + b", "a ? 'b' = c")) {
+  for (e in c(
+    "a < b in (0)",
+    "a in (0) < b",
+    "a in (0) in (1)",
+    "a < b like 'x%'",
+    "a like 'x%' = b",
+    "a between 1 and 2 < c",
+    "a < b < c in (0)",
+    "a is missing = 1",
+    "a in (0) + b",
+    "a ? 'b' = c"
+  )) {
     expect_error(sas_parse_expr(e, where = TRUE), class = "sasonr_syntax_error")
   }
   expect_equal(pw("a < b < c"), "(chain < < a b c)")
@@ -155,8 +169,19 @@ test_that("PROC SQL: NOT takes a comparison; the conditions stand alone", {
   expect_equal(psql("a between b and c - d"), "(between a b (- c d))")
   expect_equal(psql("a like b || c"), "(like a (|| b c))")
   expect_equal(psql("a || b in ('ab')"), "(in (|| a b) 'ab')")
-  for (e in c("a < b in (0)", "a in (0) < b", "a in (0) in (1)", "a in (0) + b", "a like b = c", "a < b between 1 and 2",
-              "a = not b", "not not a", "- not a", "- + a", "a is missing = 1")) {
+  for (e in c(
+    "a < b in (0)",
+    "a in (0) < b",
+    "a in (0) in (1)",
+    "a in (0) + b",
+    "a like b = c",
+    "a < b between 1 and 2",
+    "a = not b",
+    "not not a",
+    "- not a",
+    "- + a",
+    "a is missing = 1"
+  )) {
     expect_error(psql(e), class = "sasonr_syntax_error")
   }
 })
@@ -196,7 +221,9 @@ test_that("a WHERE expression with an error leaves the parser in the DATA step r
   p <- new_parser(sas_lex("where a * ; - + 1"))
   expect_error(parse_where(p), class = "sasonr_syntax_error")
   expect_false(isTRUE(p$where_ctx))
-  while (tk_type(p) != "semi") advance(p)
+  while (tk_type(p) != "semi") {
+    advance(p)
+  }
   advance(p)
   expect_equal(expr_to_sexpr(parse_expr(p)), "(neg (+ 1))")
 })
@@ -204,7 +231,10 @@ test_that("a WHERE expression with an error leaves the parser in the DATA step r
 test_that("expression nodes carry their source span and an S3 class (spec 09 contract 3)", {
   s <- sas_parse("data out; set a; if x > 1 then y = x + 2*z; run;")$steps[[1]]$stmts[[2]]
   expect_s3_class(s$cond, c("sas_compare", "sas_node"), exact = TRUE)
-  expect_identical(s$cond$span[c("line", "col", "end_line", "end_col")], c(line = 1L, col = 21L, end_line = 1L, end_col = 25L))
+  expect_identical(
+    s$cond$span[c("line", "col", "end_line", "end_col")],
+    c(line = 1L, col = 21L, end_line = 1L, end_col = 25L)
+  )
   v <- s$then$value
   expect_s3_class(v, "sas_binary")
   expect_identical(unname(v$span[c("col", "end_col")]), c(36L, 42L))

@@ -57,7 +57,9 @@ test_that("zero-length results of STRIP and TRIMN have LENGTHC 0", {
 })
 
 test_that("SYMGET: a name with a leading blank is invalid", {
-  res <- sas_run("%let mv = hello;\ndata d; r1 = symget('mv'); r2 = symget(' mv '); e = _error_; run;")
+  res <- sas_run(
+    "%let mv = hello;\ndata d; r1 = symget('mv'); r2 = symget(' mv '); e = _error_; run;"
+  )
   expect_equal(res$work$d$r1, "hello")
   expect_equal(res$work$d$r2, "")
   expect_equal(res$work$d$e, 1)
@@ -77,8 +79,10 @@ test_that("STRIP and TRIM: blanks only, all-blank values, missing values, other 
     expect_identical(sas_f_strip("stra\u00dfe  "), "stra\u00dfe")
     expect_identical(sas_f_trim("\u00e9t\u00e9 "), "\u00e9t\u00e9")
   }
-  expect_identical(sas_f_trim(c("ab  ", "", "   ", strrep(" ", 5000), NA, " a\t ")),
-                   c("ab", " ", " ", " ", NA, " a\t"))
+  expect_identical(
+    sas_f_trim(c("ab  ", "", "   ", strrep(" ", 5000), NA, " a\t ")),
+    c("ab", " ", " ", " ", NA, " a\t")
+  )
   expect_identical(sas_f_strip(c(a = " x ")), c(a = "x"))
 })
 
@@ -89,7 +93,9 @@ test_that("COUNT: non-overlapping matches, empty and missing substrings, T and I
   expect_identical(sas_f_count("AbA ", "a ", "it"), 2)
   expect_identical(sas_f_count(c("a a ", "a a "), "a ", c("", "t")), c(2, 2))
   # the I modifier folds ASCII letters only
-  if (isTRUE(l10n_info()[["UTF-8"]])) expect_identical(sas_f_count("stra\u00dfe", "SS", "i"), 0)
+  if (isTRUE(l10n_info()[["UTF-8"]])) {
+    expect_identical(sas_f_count("stra\u00dfe", "SS", "i"), 0)
+  }
   expect_identical(sas_f_count(strrep(" ", 3000), "  "), 1500)
   expect_error(sas_f_count("abc", NA_character_), class = "sasonr_unsupported")
 })
@@ -108,7 +114,12 @@ test_that("COMPRESS with a character list and modifiers; LENGTHC counts bytes", 
 })
 
 test_that("TRANWRD with one target: blanks, empty and missing values", {
-  expect_identical(sas_f_tranwrd(c("a b a", "", NA, "aa  "), "a", "xy"), c("xy b xy", "", NA, "xyxy  "))
-  if (isTRUE(l10n_info()[["UTF-8"]])) expect_identical(sas_f_tranwrd(c(n = "stra\u00dfe"), "\u00df", "ss"), "strasse")
+  expect_identical(
+    sas_f_tranwrd(c("a b a", "", NA, "aa  "), "a", "xy"),
+    c("xy b xy", "", NA, "xyxy  ")
+  )
+  if (isTRUE(l10n_info()[["UTF-8"]])) {
+    expect_identical(sas_f_tranwrd(c(n = "stra\u00dfe"), "\u00df", "ss"), "strasse")
+  }
   expect_identical(sas_f_tranwrd(c("ab", "b"), "b", ""), c("a", ""))
 })

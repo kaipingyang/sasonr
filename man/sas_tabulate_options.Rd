@@ -41,6 +41,11 @@ the \code{format} argument of the procedure (\code{format = c(x = "5.1")}).
 \examples{
 sas_tabulate_options(order = "freq", format = "8.1")
 trial <- data.frame(arm = c("A", "B", "A"), age = c(34, 52, 41))
-trial |> sas_proc_tabulate(options = sas_tabulate_options(format = "6.1"), class = arm, var = age,
-                           table = sas_tabulate_table("arm all, age*mean"))
+trial |>
+  sas_proc_tabulate(
+    options = sas_tabulate_options(format = "6.1"),
+    class = arm,
+    var = age,
+    table = sas_tabulate_table("arm all, age*mean")
+  )
 }

@@ -10,10 +10,16 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 library(sasonr)
 ```
 
-PROC PRINT lists the observations of a data set. sasonr writes the listing as
-text laid out at `LINESIZE`, and the
-table in the HTML or RTF document when one of those destinations is open. The
-examples use one small invented data set.
+PROC PRINT lists the observations of a data set.
+sasonr writes the listing as text laid out at `LINESIZE`.
+When the RTF destination is open, the table also goes into the RTF document.
+
+sasonr runs a PROC PRINT step in two ways:
+
+* as part of a SAS program, with `sas_run()`;
+* as a step in a session from R, with `sas_proc_print()`.
+
+The examples use one small invented data set:
 
 ```{r}
 prog <- "
@@ -49,7 +55,10 @@ cat(res$listing, sep = "\n")
 variable; `NOOBS` drops it.
 
 ```{r}
-res <- sas_run(paste(prog, "proc print data=vitals; id subj; var visit sbp dbp; run;"))
+res <- sas_run(paste(
+  prog,
+  "proc print data=vitals; id subj; var visit sbp dbp; run;"
+))
 cat(res$listing, sep = "\n")
 ```
 
@@ -59,7 +68,10 @@ cat(res$listing, sep = "\n")
 split at blanks; `SPLIT=` names the character where the heading breaks.
 
 ```{r}
-res <- sas_run(paste(prog, "proc print data=vitals noobs label; var subj sbp dbp; run;"))
+res <- sas_run(paste(
+  prog,
+  "proc print data=vitals noobs label; var subj sbp dbp; run;"
+))
 cat(res$listing, sep = "\n")
 ```
 
@@ -69,92 +81,152 @@ With `BY` the data must be sorted by the BY variables; each group gets its BY
 line. `SUM` adds the group totals and the grand total.
 
 ```{r}
-res <- sas_run(paste(prog, "
+res <- sas_run(paste(
+  prog,
+  "
 proc sort data=vitals; by arm; run;
 proc print data=vitals noobs;
   by arm;
   var subj visit sbp;
   sum sbp;
-run;"))
+run;"
+))
 cat(res$listing, sep = "\n")
 ```
 
 `N` writes the number of observations of each group.
 
 ```{r}
-res <- sas_run(paste(prog, "
+res <- sas_run(paste(
+  prog,
+  "
 proc sort data=vitals; by arm; run;
 proc print data=vitals noobs n;
   by arm;
   var subj sbp;
-run;"))
+run;"
+))
 cat(res$listing, sep = "\n")
 ```
 
 ## Tables wider than the line
 
-The gap between columns is 4 blanks, or 3, 2, 1 when that makes the table fit
-on the line. When it does not fit with a gap of 1, variable names wider than
-one-position values are written down the columns; otherwise the columns are
-split into panels, each panel repeating the `ID` column.
+The gap between columns is 4 blanks, or 3, 2 or 1 when that makes the table
+fit on the line.
+When it does not fit with a gap of 1:
+
+* variable names wider than one-position values are written down the
+  columns;
+* otherwise the columns are split into panels, each panel repeating the `ID`
+  column.
+
+Twelve character variables at `LS=64`:
 
 ```{r}
-wide <- paste0("options nocenter ls=64; data w; length ",
-               paste(sprintf("v%02d", 1:12), collapse = " "), " $8; ",
-               paste0(sprintf("v%02d", 1:12), "='xxxxxx';", collapse = " "),
-               " run; proc print data=w noobs; run;")
+wide <- "
+options nocenter ls=64;
+data w;
+  length v01 v02 v03 v04 v05 v06 v07 v08 v09 v10 v11 v12 $8;
+  v01 = 'xxxxxx'; v02 = 'xxxxxx'; v03 = 'xxxxxx'; v04 = 'xxxxxx';
+  v05 = 'xxxxxx'; v06 = 'xxxxxx'; v07 = 'xxxxxx'; v08 = 'xxxxxx';
+  v09 = 'xxxxxx'; v10 = 'xxxxxx'; v11 = 'xxxxxx'; v12 = 'xxxxxx';
+run;
+proc print data=w noobs;
+run;
+"
 cat(sas_run(wide)$listing, sep = "\n")
 ```
 
-## PROC PRINT as an R call
+## Run the step in a session
 
-The translation of the program writes each PROC PRINT step as one call of
-`sas_proc_print()`, and `sas_run()` runs that same call. Options of the PROC
-statement are arguments (`noobs = TRUE`, `split = "*"`), each statement is an
-argument named after it: variable names (`var = c(subj, sbp)`), a named
-vector for FORMAT (`format = c(sbp = "5.1")`), and `sas_expr()` for the WHERE
-condition, written as in the program (`where = sas_expr("sbp > 125")`).
-A data set with data set options is `sas_dataset("vitals", keep = c(subj, sbp))`.
+The translation of a program writes each PROC PRINT step as one call of
+`sas_proc_print()`, and `sas_run()` runs that same call.
 
-```{r}
-res <- sas_run(paste(prog, "proc print data=vitals noobs label; var subj sbp; where sbp > 125; run;"))
-script <- sas_script(res)
-cat(tail(as.character(script), 3), sep = "\n")
+The parts of the step map to arguments of `sas_proc_print()`:
+
+| SAS                           | R argument        | Example                                             |
+|-------------------------------|-------------------|-----------------------------------------------------|
+| `DATA=`                       | `data`            | `data = "vitals"`                                   |
+| `DATA=` with data set options | `data`            | `data = sas_dataset("vitals", keep = c(subj, sbp))` |
+| options of the PROC statement | one argument each | `noobs = TRUE`, `split = "*"`                       |
+| VAR statement                 | `var`             | `var = c(subj, sbp)`                                |
+| FORMAT statement              | `format`          | `format = c(sbp = "5.1")`                           |
+| WHERE statement               | `where`           | `where = sas_expr("sbp > 125")`                     |
+
+* Each statement is an argument named after it.
+* `sas_expr()` takes the WHERE condition written as in the program.
+
+For the step
+
+```
+proc print data=vitals noobs label; var subj sbp; where sbp > 125; run;
 ```
 
-The same call works in a session of your own:
+the translation writes the call below.
+Here it runs in a session of your own:
 
 ```{r}
 s <- sas_session()
 invisible(sas_run(prog, session = s))
-s |> sas_proc_print(data = "vitals", noobs = TRUE, var = c(subj, visit, sbp), where = sas_expr("sbp > 125"))
+
+s |>
+  sas_proc_print(
+    data = "vitals",
+    noobs = TRUE,
+    label = TRUE,
+    var = c(subj, sbp),
+    where = sas_expr("sbp > 125")
+  )
+
 cat(sas_listing(s), sep = "\n")
 ```
 
 ## The RTF document
 
-PROC PRINT has no HTML view yet; under `ODS RTF FILE="path";` its table goes
-into an RTF document in the default RTF style (heading row repeated on every
-page, BY lines, tables wider than the page split into column groups), written
-at `ODS RTF CLOSE;`.
+PROC PRINT has no HTML view yet.
+Under `ODS RTF FILE="path";` its table goes into an RTF document, written at
+`ODS RTF CLOSE;`.
+The document follows the default RTF style:
+
+* a heading row repeated on every page;
+* BY lines;
+* tables wider than the page split into column groups.
 
 ```{r, eval = FALSE}
-sas_run(paste(prog, "
+sas_run(paste(
+  prog,
+  "
 ods rtf file=\"vitals.rtf\";
 proc print data=vitals noobs label; var subj visit sbp dbp; run;
-ods rtf close;"))
+ods rtf close;"
+))
 ```
 
 ## What fails loud
 
 sasonr stops with a `sasonr_unsupported` condition, naming the SAS line, for
-the layouts it does not implement yet, for example column panels with more
-than one observation, BY groups or `SUM`, and the page headers of a listing
-longer than one page under a small `PAGESIZE=`.
+the layouts it does not implement yet, for example:
+
+* column panels with more than one observation, BY groups or `SUM`;
+* the page headers of a listing longer than one page under a small
+  `PAGESIZE=`.
+
+The wide data set from above, with two observations:
 
 ```{r, error = TRUE}
-sas_run(paste0("options nocenter ls=64; data w; length ",
-               paste(sprintf("v%02d", 1:12), collapse = " "), " $8; ",
-               paste0(sprintf("v%02d", 1:12), "='xxxxxx';", collapse = " "),
-               " output; output; run; proc print data=w noobs; run;"))
+sas_run(
+  "
+options nocenter ls=64;
+data w;
+  length v01 v02 v03 v04 v05 v06 v07 v08 v09 v10 v11 v12 $8;
+  v01 = 'xxxxxx'; v02 = 'xxxxxx'; v03 = 'xxxxxx'; v04 = 'xxxxxx';
+  v05 = 'xxxxxx'; v06 = 'xxxxxx'; v07 = 'xxxxxx'; v08 = 'xxxxxx';
+  v09 = 'xxxxxx'; v10 = 'xxxxxx'; v11 = 'xxxxxx'; v12 = 'xxxxxx';
+  output;
+  output;
+run;
+proc print data=w noobs;
+run;
+"
+)
 ```

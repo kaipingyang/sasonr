@@ -48,7 +48,12 @@ sas_feature_registry <- function(kind = c("functions", "formats")) {
     registry_cache[[kind]] <- if (nzchar(f)) {
       utils::read.csv(f, stringsAsFactors = FALSE, colClasses = "character")
     } else {
-      data.frame(name = character(), kind = character(), status = character(), stringsAsFactors = FALSE)
+      data.frame(
+        name = character(),
+        kind = character(),
+        status = character(),
+        stringsAsFactors = FALSE
+      )
     }
   }
   registry_cache[[kind]]
@@ -65,30 +70,46 @@ feature_status <- function(kind, name) {
 # Registry name of a format/informat specification: "w.d" (no name, numeric),
 # "$" (no name, character), otherwise the upper-case name ("$CHAR", "DATE").
 fmt_registry_name <- function(fmt) {
-  if (!nzchar(fmt$name)) return(if (fmt$char) "$" else "w.d")
+  if (!nzchar(fmt$name)) {
+    return(if (fmt$char) "$" else "w.d")
+  }
   paste0(if (fmt$char) "$", toupper(fmt$name))
 }
 
 # Registry statuses that are gated by `sasonr.strict` (NA: not in the registry).
-feature_gated <- function(status) is.na(status) || !status %in% c("supported", "partial", "not_comparable")
+feature_gated <- function(status) {
+  is.na(status) || !status %in% c("supported", "partial", "not_comparable")
+}
 
 # Contexts in which a function is supported ("data", "where", "sql", "sysfunc", "statement").
 feature_contexts <- function(name) {
   reg <- sas_feature_registry("functions")
   hit <- reg$contexts[toupper(reg$name) == toupper(name) & reg$kind == "function"]
-  if (!length(hit) || is.na(hit[1])) return(character())
+  if (!length(hit) || is.na(hit[1])) {
+    return(character())
+  }
   strsplit(hit[1], " ", fixed = TRUE)[[1]]
 }
 
 feature_context_label <- function(context) {
-  switch(context, data = "the DATA step", where = "a WHERE expression", sql = "PROC SQL",
-         sysfunc = "%SYSFUNC", runtime = "a format named at run time",
-         statement = "the SUBSTR statement (left of =)", context)
+  switch(
+    context,
+    data = "the DATA step",
+    where = "a WHERE expression",
+    sql = "PROC SQL",
+    sysfunc = "%SYSFUNC",
+    runtime = "a format named at run time",
+    statement = "the SUBSTR statement (left of =)",
+    context
+  )
 }
 
 feature_status_text <- function(status) {
-  if (is.na(status)) return("is not in the feature registry")
-  switch(status,
+  if (is.na(status)) {
+    return("is not in the feature registry")
+  }
+  switch(
+    status,
     approximate = "is approximate",
     unsupported = "is unsupported",
     mismatch = "is unsupported",
@@ -139,8 +160,10 @@ feature_status_text <- function(status) {
 #' @examples
 #' # PROBT() is approximate: the last bits of some results may not be exact
 #' try(sas_run("data a; y = probt(1.5, 10); run;"))
-#' res <- rlang::with_options(sasonr.strict = FALSE,
-#'   suppressWarnings(sas_run("data a; y = probt(1.5, 10); run;")))
+#' res <- rlang::with_options(
+#'   sasonr.strict = FALSE,
+#'   suppressWarnings(sas_run("data a; y = probt(1.5, 10); run;"))
+#' )
 #' res$work$a$y
 #' # the NOTE at the end of the log lists the approximate features
 #' tail(res$log, 1)
@@ -150,23 +173,47 @@ NULL
 # which its results are exact (the "?" rows of its policy, fn_policy.R).
 feature_check <- function(kind, name, line = NULL, context = "data") {
   if (identical(kind, "domain")) {
-    what <- sprintf("function %s with these arguments is approximate (outside its exact argument domain)", toupper(name))
-    return(strict_gate(what, line, feature = sprintf("function %s (arguments outside its exact domain)", toupper(name)),
-                       fields = list(kind = "domain", name = toupper(name), status = "approximate", context = context)))
+    what <- sprintf(
+      "function %s with these arguments is approximate (outside its exact argument domain)",
+      toupper(name)
+    )
+    return(strict_gate(
+      what,
+      line,
+      feature = sprintf("function %s (arguments outside its exact domain)", toupper(name)),
+      fields = list(
+        kind = "domain",
+        name = toupper(name),
+        status = "approximate",
+        context = context
+      )
+    ))
   }
   st <- feature_status(kind, name)
   feature <- paste(kind, toupper(name))
   if (feature_gated(st)) {
     what <- sprintf("%s %s %s", kind, toupper(name), feature_status_text(st))
   } else if (kind == "function" && !context %in% (ctx <- feature_contexts(name))) {
-    what <- sprintf("function %s is unsupported in %s (supported in: %s)", toupper(name),
-                    feature_context_label(context), if (length(ctx)) paste(vapply(ctx, feature_context_label, ""), collapse = ", ") else "no context")
+    what <- sprintf(
+      "function %s is unsupported in %s (supported in: %s)",
+      toupper(name),
+      feature_context_label(context),
+      if (length(ctx)) {
+        paste(vapply(ctx, feature_context_label, ""), collapse = ", ")
+      } else {
+        "no context"
+      }
+    )
     feature <- paste(feature, "in", feature_context_label(context))
   } else {
     return(invisible())
   }
-  strict_gate(what, line, feature = feature,
-              fields = list(kind = kind, name = toupper(name), status = st, context = context))
+  strict_gate(
+    what,
+    line,
+    feature = feature,
+    fields = list(kind = kind, name = toupper(name), status = st, context = context)
+  )
 }
 
 # The strict gate (?sasonr_strict).  `what`: the feature and why it is gated;
@@ -178,19 +225,37 @@ feature_check <- function(kind, name, line = NULL, context = "data") {
 strict_gate <- function(what, line = NULL, feature = what, fields = list()) {
   has_line <- !is.null(line) && length(line) == 1 && !is.na(line)
   if (!isFALSE(getOption("sasonr.strict", TRUE))) {
-    msg <- paste0(what, "; set options(sasonr.strict = FALSE) to use it", if (has_line) paste0(" (SAS line ", line, ")"))
-    rlang::exec(rlang::abort, msg, class = c("sasonr_strict_error", "sasonr_unsupported", "sasonr_error"),
-                sas_line = line, !!!fields)
+    msg <- paste0(
+      what,
+      "; set options(sasonr.strict = FALSE) to use it",
+      if (has_line) paste0(" (SAS line ", line, ")")
+    )
+    rlang::exec(
+      rlang::abort,
+      msg,
+      class = c("sasonr_strict_error", "sasonr_unsupported", "sasonr_error"),
+      sas_line = line,
+      !!!fields
+    )
   }
   msg <- paste0("sasonr: ", what, if (has_line) sprintf(" at line %s", line))
   s <- .active$session
   if (!is.null(s) && isTRUE(s$busy)) {
-    if (!log_approx_add(s$rt, feature)) return(invisible())
+    if (!log_approx_add(s$rt, feature)) {
+      return(invisible())
+    }
     rlang::exec(rlang::warn, msg, class = "sasonr_strict_warning", feature = feature, !!!fields)
     return(invisible())
   }
-  rlang::exec(rlang::warn, msg, class = "sasonr_strict_warning", feature = feature, !!!fields,
-              .frequency = "once", .frequency_id = feature)
+  rlang::exec(
+    rlang::warn,
+    msg,
+    class = "sasonr_strict_warning",
+    feature = feature,
+    !!!fields,
+    .frequency = "once",
+    .frequency_id = feature
+  )
   invisible()
 }
 
@@ -200,9 +265,13 @@ strict_gate <- function(what, line = NULL, feature = what, fields = list()) {
 registry_arg_types <- function(name, n) {
   reg <- sas_feature_registry("functions")
   ty <- reg$sas_arg_types[reg$name == toupper(name)]
-  if (!length(ty) || is.na(ty[1]) || !nzchar(ty[1])) return(NULL)
+  if (!length(ty) || is.na(ty[1]) || !nzchar(ty[1])) {
+    return(NULL)
+  }
   ty <- strsplit(ty[1], " ", fixed = TRUE)[[1]]
-  if (n > length(ty)) ty <- c(ty, rep(ty[length(ty)], n - length(ty)))
+  if (n > length(ty)) {
+    ty <- c(ty, rep(ty[length(ty)], n - length(ty)))
+  }
   out <- ty[seq_len(n)]
   out[!out %in% c("num", "char")] <- NA_character_
   out
@@ -213,7 +282,9 @@ registry_arg_types <- function(name, n) {
 registry_arg_counts <- function(name) {
   reg <- sas_feature_registry("functions")
   r <- reg[reg$name == toupper(name), , drop = FALSE]
-  if (!nrow(r) || is.na(r$sas_minarg[1]) || !nzchar(r$sas_minarg[1])) return(NULL)
+  if (!nrow(r) || is.na(r$sas_minarg[1]) || !nzchar(r$sas_minarg[1])) {
+    return(NULL)
+  }
   c(as.numeric(r$sas_minarg[1]), suppressWarnings(as.numeric(r$sas_maxarg[1])))
 }
 
@@ -221,8 +292,14 @@ registry_arg_counts <- function(name) {
 # (feature registry, from the SAS inventory); NA when unknown.
 registry_defw <- function(kind, fmt) {
   reg <- sas_feature_registry("formats")
-  if (!nrow(reg) || is.null(reg$sas_defw)) return(NA_integer_)
-  nm <- if (!nzchar(fmt$name)) (if (fmt$char) "$" else "F") else paste0(if (fmt$char) "$", toupper(fmt$name))
+  if (!nrow(reg) || is.null(reg$sas_defw)) {
+    return(NA_integer_)
+  }
+  nm <- if (!nzchar(fmt$name)) {
+    (if (fmt$char) "$" else "F")
+  } else {
+    paste0(if (fmt$char) "$", toupper(fmt$name))
+  }
   w <- reg$sas_defw[toupper(reg$name) == nm & reg$kind == kind]
   if (!length(w) || is.na(w[1]) || !nzchar(w[1])) NA_integer_ else as.integer(w[1])
 }
@@ -231,7 +308,9 @@ registry_defw <- function(kind, fmt) {
 # names from the SAS inventory)?  Unknown names are a compile-time ERROR in SAS.
 # Without the inventory nothing can be decided: an error (fail closed).
 sas_known_function <- function(name) {
-  if (is.null(registry_cache$fn_names)) registry_cache$fn_names <- sas_function_inventory()
+  if (is.null(registry_cache$fn_names)) {
+    registry_cache$fn_names <- sas_function_inventory()
+  }
   toupper(name) %in% registry_cache$fn_names
 }
 
@@ -240,17 +319,31 @@ sas_known_function <- function(name) {
 # inventory)?  An unknown name is the compile-time ERROR 48-59.
 sas_known_format <- function(fmt, kind = "format") {
   if (is.null(registry_cache$fmt_names)) {
-    registry_cache$fmt_names <- sas_function_inventory(system.file("registry", "sas_format_names.txt", package = "sasonr"))
+    registry_cache$fmt_names <- sas_function_inventory(system.file(
+      "registry",
+      "sas_format_names.txt",
+      package = "sasonr"
+    ))
   }
-  nm <- if (nzchar(fmt$name)) paste0(if (fmt$char) "$", toupper(fmt$name)) else if (fmt$char) "$" else "F"
+  nm <- if (nzchar(fmt$name)) {
+    paste0(if (fmt$char) "$", toupper(fmt$name))
+  } else if (fmt$char) {
+    "$"
+  } else {
+    "F"
+  }
   paste(if (kind == "informat") "I" else "F", nm) %in% registry_cache$fmt_names
 }
 
-sas_function_inventory <- function(f = system.file("registry", "sas_function_names.txt", package = "sasonr")) {
+sas_function_inventory <- function(
+  f = system.file("registry", "sas_function_names.txt", package = "sasonr")
+) {
   nm <- if (nzchar(f) && file.exists(f)) setdiff(readLines(f), "") else character()
   if (!length(nm)) {
-    rlang::abort(paste0("sasonr: the SAS 9.4 inventory (", basename(f %||% ""), ") is missing"),
-                 class = "sasonr_error")
+    rlang::abort(
+      paste0("sasonr: the SAS 9.4 inventory (", basename(f %||% ""), ") is missing"),
+      class = "sasonr_error"
+    )
   }
   nm
 }

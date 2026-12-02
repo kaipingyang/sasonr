@@ -31,10 +31,12 @@
 #'   feature; `"info"`: checked when the program runs), `feature` (what is not
 #'   supported) and `message` (the full condition message).
 #' @examples
-#' chk <- sas_check("
+#' chk <- sas_check(
+#'   "
 #' data a; x = 1; run;
 #' proc rank data=a out=b; var x; run;
-#' ")
+#' "
+#' )
 #' chk
 #' chk$feature
 #' @export
@@ -51,8 +53,13 @@ sas_check <- function(code, work = list()) {
     tryCatch(engine_program(eng, code), error = function(e) check_program_error(eng, e)),
     # a reference the macro processor cannot resolve: remembered for the next step
     sasonr_macro_warning = function(w) {
-      m <- regmatches(conditionMessage(w), regexec("symbolic reference ([A-Za-z_][A-Za-z0-9_]*) not resolved", conditionMessage(w)))[[1]]
-      if (length(m) == 2L) eng$check$unresolved <- c(eng$check$unresolved, m[2])
+      m <- regmatches(
+        conditionMessage(w),
+        regexec("symbolic reference ([A-Za-z_][A-Za-z0-9_]*) not resolved", conditionMessage(w))
+      )[[1]]
+      if (length(m) == 2L) {
+        eng$check$unresolved <- c(eng$check$unresolved, m[2])
+      }
       invokeRestart("muffleWarning")
     },
     warning = function(w) invokeRestart("muffleWarning"),
@@ -70,9 +77,19 @@ engine_check_exec <- function(eng, text, line) {
   eng$check$unresolved <- character()
   if (length(unresolved) && isTRUE(ck$runtime_macro)) {
     eng$check$step <- step0 + 1L
-    check_add(eng, step0 + 1L, line, NA_integer_, "info",
-              paste0("a step that uses macro variable ", paste(toupper(unresolved), collapse = ", "), " set at run time"),
-              "Checked when the program runs: the step uses a macro variable set by an earlier step at run time.")
+    check_add(
+      eng,
+      step0 + 1L,
+      line,
+      NA_integer_,
+      "info",
+      paste0(
+        "a step that uses macro variable ",
+        paste(toupper(unresolved), collapse = ", "),
+        " set at run time"
+      ),
+      "Checked when the program runs: the step uses a macro variable set by an earlier step at run time."
+    )
     return(invisible())
   }
   eng$cur_step <- NULL
@@ -81,22 +98,28 @@ engine_check_exec <- function(eng, text, line) {
     eng$check$step <- k
     check_step_error(eng, e, text, k)
   }
-  tryCatch(engine_exec_steps(eng, text, line),
-           sasonr_unsupported = function(e) {
-             k <- max(eng$check$step, step0 + 1L)
-             eng$check$step <- k
-             check_add_condition(eng, k, e, line)
-           },
-           sasonr_syntax_error = step_error,
-           sasonr_runtime_error = step_error)
+  tryCatch(
+    engine_exec_steps(eng, text, line),
+    sasonr_unsupported = function(e) {
+      k <- max(eng$check$step, step0 + 1L)
+      eng$check$step <- k
+      check_add_condition(eng, k, e, line)
+    },
+    sasonr_syntax_error = step_error,
+    sasonr_runtime_error = step_error
+  )
   invisible()
 }
 
 # Called by engine_exec_steps() for every step it reads in a check: counts the
 # steps and notes whether the step can set macro variables at run time.
 engine_check_step_seen <- function(eng, step) {
-  if (step$type %in% c("data", "proc", "sql_begin")) eng$check$step <- eng$check$step + 1L
-  if (!isTRUE(eng$check$runtime_macro) && check_sets_macro_vars(step)) eng$check$runtime_macro <- TRUE
+  if (step$type %in% c("data", "proc", "sql_begin")) {
+    eng$check$step <- eng$check$step + 1L
+  }
+  if (!isTRUE(eng$check$runtime_macro) && check_sets_macro_vars(step)) {
+    eng$check$runtime_macro <- TRUE
+  }
   check_static_step(eng, step)
 }
 
@@ -108,21 +131,41 @@ engine_check_step_seen <- function(eng, step) {
 check_static_step <- function(eng, step) {
   k <- max(eng$check$step, 1L)
   walk <- function(x) {
-    if (!is.list(x)) return(invisible())
-    if (identical(x$libref, "sashelp") && is.character(x$name) && length(x$name) == 1L && !sashelp_has(x$name)) {
+    if (!is.list(x)) {
+      return(invisible())
+    }
+    if (
+      identical(x$libref, "sashelp") &&
+        is.character(x$name) &&
+        length(x$name) == 1L &&
+        !sashelp_has(x$name)
+    ) {
       check_static_try(eng, k, x$line, sashelp_member(x$name, x$line))
     }
-    if (identical(x$node, "call") && is.character(x$name) && tolower(x$name) %in% c("intck", "intnx") &&
-        length(x$args) >= 1L && identical(x$args[[1]]$node, "str")) {
+    if (
+      identical(x$node, "call") &&
+        is.character(x$name) &&
+        tolower(x$name) %in% c("intck", "intnx") &&
+        length(x$args) >= 1L &&
+        identical(x$args[[1]]$node, "str")
+    ) {
       fname <- tolower(x$name)
       check_static_try(eng, k, x$line, {
         iv <- interval_or_fail(x$args[[1]]$value, fname, NULL)
-        if (fname == "intck" && !is.null(iv) && iv$base %in% interval_narrow && length(x$args) >= 4L) {
-          abort_unsupported(paste0("INTCK with the ", toupper(iv$base), " interval and an explicit method (only the default is supported)"))
+        if (
+          fname == "intck" && !is.null(iv) && iv$base %in% interval_narrow && length(x$args) >= 4L
+        ) {
+          abort_unsupported(paste0(
+            "INTCK with the ",
+            toupper(iv$base),
+            " interval and an explicit method (only the default is supported)"
+          ))
         }
       })
     }
-    for (el in x) walk(el)
+    for (el in x) {
+      walk(el)
+    }
     invisible()
   }
   walk(step)
@@ -131,7 +174,10 @@ check_static_step <- function(eng, step) {
 check_static_try <- function(eng, step, line, expr) {
   tryCatch(expr, sasonr_unsupported = function(e) {
     if (is.null(e$sas_line) && !is.null(line) && !is.na(line)) {
-      e <- tryCatch(abort_unsupported(sub("^Unsupported: ", "", conditionMessage(e)), line), sasonr_unsupported = identity)
+      e <- tryCatch(
+        abort_unsupported(sub("^Unsupported: ", "", conditionMessage(e)), line),
+        sasonr_unsupported = identity
+      )
     }
     check_add_condition(eng, step, e, line)
   })
@@ -145,26 +191,54 @@ check_static_try <- function(eng, step, line, expr) {
 check_step_error <- function(eng, e, text, step) {
   # under on_error = "abort" sas_run() stops at the ERROR itself; a run-time
   # ERROR in a check is often a consequence of an earlier refused step
-  if (!identical(getOption("sasonr.on_error", "sas")[1], "sas") || !inherits(e, "sasonr_syntax_error")) return(invisible())
-  if (inherits(e, "sasonr_global_error") || isTRUE(eng$sql_open)) return(invisible())
-  if (!is.null(eng$cur_step) && eng$cur_step$type %in% c("sql_begin", "sql", "sql_end")) return(invisible())
-  if (!is.null(err_recover_step(eng, text, e))) return(invisible())
-  cnd <- tryCatch(abort_unsupported(paste0("the data sets that this ERROR leaves in WORK, or whether it starts syntax-check mode, ",
-                                           "could not be derived from the parsed step (", conditionMessage(e), ")"),
-                                    e$sas_line %||% NULL),
-                  sasonr_unsupported = identity)
+  if (
+    !identical(getOption("sasonr.on_error", "sas")[1], "sas") || !inherits(e, "sasonr_syntax_error")
+  ) {
+    return(invisible())
+  }
+  if (inherits(e, "sasonr_global_error") || isTRUE(eng$sql_open)) {
+    return(invisible())
+  }
+  if (!is.null(eng$cur_step) && eng$cur_step$type %in% c("sql_begin", "sql", "sql_end")) {
+    return(invisible())
+  }
+  if (!is.null(err_recover_step(eng, text, e))) {
+    return(invisible())
+  }
+  cnd <- tryCatch(
+    abort_unsupported(
+      paste0(
+        "the data sets that this ERROR leaves in WORK, or whether it starts syntax-check mode, ",
+        "could not be derived from the parsed step (",
+        conditionMessage(e),
+        ")"
+      ),
+      e$sas_line %||% NULL
+    ),
+    sasonr_unsupported = identity
+  )
   check_add_condition(eng, step, cnd, e$sas_line %||% NA_integer_)
   invisible()
 }
 
 # Does a step's AST call SYMPUT / SYMPUTX / SYMPUTN or select INTO :?
 check_sets_macro_vars <- function(x) {
-  if (!is.list(x)) return(FALSE)
-  if (identical(x$stmt, "call") && is.character(x$routine) && tolower(x$routine) %in% c("symput", "symputx", "symputn")) {
+  if (!is.list(x)) {
+    return(FALSE)
+  }
+  if (
+    identical(x$stmt, "call") &&
+      is.character(x$routine) &&
+      tolower(x$routine) %in% c("symput", "symputx", "symputn")
+  ) {
     return(TRUE)
   }
-  if (identical(x$node, "select") && length(x$into)) return(TRUE)
-  for (el in x) if (check_sets_macro_vars(el)) return(TRUE)
+  if (identical(x$node, "select") && length(x$into)) {
+    return(TRUE)
+  }
+  for (el in x) {
+    if (check_sets_macro_vars(el)) return(TRUE)
+  }
   FALSE
 }
 
@@ -175,9 +249,15 @@ check_program_error <- function(eng, e) {
   if (inherits(e, "sasonr_unsupported")) {
     check_add_condition(eng, k, e, NA_integer_)
   } else if (isTRUE(eng$check$runtime_macro)) {
-    check_add(eng, k, e$sas_line %||% NA_integer_, NA_integer_, "info",
-              "macro code that depends on a value set at run time",
-              paste("Checked when the program runs:", conditionMessage(e)))
+    check_add(
+      eng,
+      k,
+      e$sas_line %||% NA_integer_,
+      NA_integer_,
+      "info",
+      "macro code that depends on a value set at run time",
+      paste("Checked when the program runs:", conditionMessage(e))
+    )
   } else if (!inherits(e, c("sasonr_syntax_error", "sasonr_runtime_error"))) {
     rlang::cnd_signal(e)
   }
@@ -190,25 +270,43 @@ check_add_condition <- function(eng, step, e, line) {
   feature <- sub(" \\(SAS line [0-9]+\\)$", "", feature)
   feature <- sub("; set options\\(sasonr.strict = FALSE\\) to use it.*$", "", feature)
   ln <- e$sas_line
-  if (is.null(ln) || length(ln) != 1L || is.na(ln)) ln <- line
+  if (is.null(ln) || length(ln) != 1L || is.na(ln)) {
+    ln <- line
+  }
   col <- e$sas_col
-  if (is.null(col) || length(col) != 1L) col <- NA_integer_
+  if (is.null(col) || length(col) != 1L) {
+    col <- NA_integer_
+  }
   check_add(eng, step, ln, col, "error", feature, msg)
   # further findings of the same step raised together (`sas_more`)
-  for (m in e$sas_more) check_add_condition(eng, step, m, line)
+  for (m in e$sas_more) {
+    check_add_condition(eng, step, m, line)
+  }
 }
 
 check_add <- function(eng, step, line, col, severity, feature, message) {
   eng$check$findings[[length(eng$check$findings) + 1L]] <- list(
-    step = as.integer(step), line = as.integer(line %||% NA_integer_), col = as.integer(col),
-    severity = severity, feature = feature, message = message)
+    step = as.integer(step),
+    line = as.integer(line %||% NA_integer_),
+    col = as.integer(col),
+    severity = severity,
+    feature = feature,
+    message = message
+  )
 }
 
 check_result <- function(findings) {
-  col <- function(name, ptype) vctrs::vec_cast(unlist(lapply(findings, `[[`, name)) %||% ptype, ptype)
-  out <- tibble::tibble(step = col("step", integer()), line = col("line", integer()), col = col("col", integer()),
-                        severity = col("severity", character()), feature = col("feature", character()),
-                        message = col("message", character()))
+  col <- function(name, ptype) {
+    vctrs::vec_cast(unlist(lapply(findings, `[[`, name)) %||% ptype, ptype)
+  }
+  out <- tibble::tibble(
+    step = col("step", integer()),
+    line = col("line", integer()),
+    col = col("col", integer()),
+    severity = col("severity", character()),
+    feature = col("feature", character()),
+    message = col("message", character())
+  )
   class(out) <- c("sasonr_check", class(out))
   out
 }
@@ -221,13 +319,21 @@ print.sasonr_check <- function(x, ...) {
   }
   err <- x$severity == "error"
   if (any(err)) {
-    cat(sprintf("This program uses %d unsupported feature%s:\n", sum(err), if (sum(err) == 1L) "" else "s"))
+    cat(sprintf(
+      "This program uses %d unsupported feature%s:\n",
+      sum(err),
+      if (sum(err) == 1L) "" else "s"
+    ))
   }
   where <- function(i) if (is.na(x$line[i])) "" else sprintf(" (line %d)", x$line[i])
-  for (i in which(err)) cat("- ", x$feature[i], where(i), "\n", sep = "")
+  for (i in which(err)) {
+    cat("- ", x$feature[i], where(i), "\n", sep = "")
+  }
   if (any(!err)) {
     cat("Checked when the program runs:\n")
-    for (i in which(!err)) cat("- ", x$feature[i], where(i), "\n", sep = "")
+    for (i in which(!err)) {
+      cat("- ", x$feature[i], where(i), "\n", sep = "")
+    }
   }
   invisible(x)
 }

@@ -8,14 +8,19 @@ test_that("names, numbers and operators are tokenised", {
     tok("x=1e3+.5**2;"),
     c("name:x", "op:=", "num:1e3", "op:+", "num:.5", "op:**", "num:2", "semi:;")
   )
-  expect_equal(tok("a<>b><c ^= d ~= e"), c("name:a", "op:<>", "name:b", "op:><", "name:c", "op:^=", "name:d", "op:^=", "name:e"))
+  expect_equal(
+    tok("a<>b><c ^= d ~= e"),
+    c("name:a", "op:<>", "name:b", "op:><", "name:c", "op:^=", "name:d", "op:^=", "name:e")
+  )
   expect_equal(tok("a || b !! c"), c("name:a", "op:||", "name:b", "op:||", "name:c"))
   expect_equal(tok("s =: 'AB'"), c("name:s", "op:=:", "str:AB"))
 })
 
 test_that("strings collapse doubled quotes and keep semicolons", {
-  expect_equal(tok("t = \"c\"\"d\"; u = 'it''s;';"),
-               c("name:t", "op:=", "str:c\"d", "semi:;", "name:u", "op:=", "str:it's;", "semi:;"))
+  expect_equal(
+    tok("t = \"c\"\"d\"; u = 'it''s;';"),
+    c("name:t", "op:=", "str:c\"d", "semi:;", "name:u", "op:=", "str:it's;", "semi:;")
+  )
 })
 
 test_that("typed literals carry their suffix", {
@@ -33,8 +38,10 @@ test_that("special missing values are recognised only where a value is expected"
 })
 
 test_that("comments are skipped, statement comments only at statement start", {
-  expect_equal(tok("x = 1; /* ; */ * a comment; y = 2 * 3;"),
-               c("name:x", "op:=", "num:1", "semi:;", "name:y", "op:=", "num:2", "op:*", "num:3", "semi:;"))
+  expect_equal(
+    tok("x = 1; /* ; */ * a comment; y = 2 * 3;"),
+    c("name:x", "op:=", "num:1", "semi:;", "name:y", "op:=", "num:2", "op:*", "num:3", "semi:;")
+  )
   expect_equal(tok("%* macro ; x=1;"), c("name:x", "op:=", "num:1", "semi:;"))
 })
 
@@ -44,7 +51,10 @@ test_that("an unmatched quote in a comment swallows the rest of the program", {
 })
 
 test_that("datalines blocks are captured raw", {
-  expect_error(sas_lex("data a; input s $; datalines;\na b\nc;d\n;\nrun;"), class = "sasonr_unsupported")
+  expect_error(
+    sas_lex("data a; input s $; datalines;\na b\nc;d\n;\nrun;"),
+    class = "sasonr_unsupported"
+  )
   t <- sas_lex("data a; input s $; datalines4;\na;b\n;;;;\nrun;")
   expect_equal(t$value[t$type == "datalines"], "a;b")
   expect_true("datalines_end" %in% t$type)
@@ -53,9 +63,25 @@ test_that("datalines blocks are captured raw", {
 })
 
 test_that("macro tokens are cut out but not expanded", {
-  expect_equal(tok("%let a=1; x=&a; y=&&v&i;"),
-               c("macro:%let", "name:a", "op:=", "num:1", "semi:;", "name:x", "op:=", "macro_var:&a",
-                 "semi:;", "name:y", "op:=", "macro_var:&&v", "macro_var:&i", "semi:;"))
+  expect_equal(
+    tok("%let a=1; x=&a; y=&&v&i;"),
+    c(
+      "macro:%let",
+      "name:a",
+      "op:=",
+      "num:1",
+      "semi:;",
+      "name:x",
+      "op:=",
+      "macro_var:&a",
+      "semi:;",
+      "name:y",
+      "op:=",
+      "macro_var:&&v",
+      "macro_var:&i",
+      "semi:;"
+    )
+  )
   expect_equal(sas_lex("x = \"&a\";")$type[3], "str_macro")
   expect_equal(sas_lex("x = '&a';")$type[3], "str")
 })
@@ -113,11 +139,13 @@ test_that("DATALINES and CARDS4 data round-trip", {
 
 test_that("in-stream data starts on the line after DATALINES", {
   # text after the statement on its line is statements, not data: fail loud
-  for (code in c("data a; input x; datalines; 3 1 2 ; run; proc rank data=a out=b; run;",
-                 "data a; input x; cards; 3 1 2 ;\nrun;",
-                 "data a; input x; datalines4; 3 1 2 ;\n;;;;\nrun;",
-                 "data a; input x; lines; run;\n3\n;\n",
-                 "data a; input x;\ndatalines; /* open\n3\n*/\n;\nrun;")) {
+  for (code in c(
+    "data a; input x; datalines; 3 1 2 ; run; proc rank data=a out=b; run;",
+    "data a; input x; cards; 3 1 2 ;\nrun;",
+    "data a; input x; datalines4; 3 1 2 ;\n;;;;\nrun;",
+    "data a; input x; lines; run;\n3\n;\n",
+    "data a; input x;\ndatalines; /* open\n3\n*/\n;\nrun;"
+  )) {
     e <- tryCatch(sas_lex(code), error = function(e) e)
     expect_s3_class(e, "sasonr_unsupported")
     expect_match(conditionMessage(e), "text after DATALINES on the same line", fixed = TRUE)
@@ -138,7 +166,10 @@ test_that("in-stream data starts on the line after DATALINES", {
 
 test_that("quoted strings, hex and date literals keep their source text", {
   tok <- expect_lossless("t = \"c\"\"d\"; u = 'it''s;'; h = 0FFx; d = '15mar2026'd; x = 'AB'x;")
-  expect_equal(tok$text[tok$kind %in% c("str", "date", "hexstr")], c("\"c\"\"d\"", "'it''s;'", "'15mar2026'd", "'AB'x"))
+  expect_equal(
+    tok$text[tok$kind %in% c("str", "date", "hexstr")],
+    c("\"c\"\"d\"", "'it''s;'", "'15mar2026'd", "'AB'x")
+  )
   expect_equal(tok$text[tok$kind == "num"], "0FFx")
   expect_equal(tok$value[tok$kind == "num"], "255")
   expect_lossless("a ~= b !! c")
@@ -158,8 +189,13 @@ test_that("CRLF, tabs, trailing blanks and latin1 round-trip", {
 })
 
 test_that("inputs sas_lex() rejects still round-trip and fail in tokens_semantic()", {
-  for (code in c("x = 1; /* open", "x = 'open", "x = 1 ` 2;", "x = 12345678901234x;",
-                 "data a; input s $; datalines;\nc;d\n;\nrun;")) {
+  for (code in c(
+    "x = 1; /* open",
+    "x = 'open",
+    "x = 1 ` 2;",
+    "x = 12345678901234x;",
+    "data a; input s $; datalines;\nc;d\n;\nrun;"
+  )) {
     tok <- sas_lex(code, lossless = TRUE)
     expect_identical(paste0(tok$text, collapse = ""), code)
     e1 <- tryCatch(sas_lex(code), error = function(e) e)
@@ -170,6 +206,9 @@ test_that("inputs sas_lex() rejects still round-trip and fail in tokens_semantic
   }
   tok <- sas_lex("x = 1; /* open", lossless = TRUE)
   expect_equal(tail(tok$kind, 1), "comment")
-  expect_warning(tok <- sas_lex("%* it's ;\nx = 1;", lossless = TRUE), class = "sasonr_unmatched_quote_in_comment")
+  expect_warning(
+    tok <- sas_lex("%* it's ;\nx = 1;", lossless = TRUE),
+    class = "sasonr_unmatched_quote_in_comment"
+  )
   expect_equal(tok$kind, "comment")
 })

@@ -47,8 +47,10 @@ that carries the NOTE text.
 \examples{
 # PROBT() is approximate: the last bits of some results may not be exact
 try(sas_run("data a; y = probt(1.5, 10); run;"))
-res <- rlang::with_options(sasonr.strict = FALSE,
-  suppressWarnings(sas_run("data a; y = probt(1.5, 10); run;")))
+res <- rlang::with_options(
+  sasonr.strict = FALSE,
+  suppressWarnings(sas_run("data a; y = probt(1.5, 10); run;"))
+)
 res$work$a$y
 # the NOTE at the end of the log lists the approximate features
 tail(res$log, 1)

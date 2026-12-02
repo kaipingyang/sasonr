@@ -24,7 +24,9 @@ run;
 
 to_run <- function(code) {
   withr::with_options(list(sasonr.step_notes = TRUE, sasonr.strict = FALSE), {
-    withCallingHandlers(sas_run(paste0(to_prog, code)), sasonr_strict_warning = function(w) invokeRestart("muffleWarning"))
+    withCallingHandlers(sas_run(paste0(to_prog, code)), sasonr_strict_warning = function(w) {
+      invokeRestart("muffleWarning")
+    })
   })
 }
 
@@ -33,12 +35,22 @@ to_attrs <- function(m) {
 }
 
 test_that("one CLASS variable and SUM: class, _TYPE_, _PAGE_, _TABLE_, then <var>_Sum", {
-  r <- to_run("ods output Table=ta;\nproc tabulate data=have; class grp; var v; table grp, v*sum; run;\n%put last=&syslast;")
+  r <- to_run(
+    "ods output Table=ta;\nproc tabulate data=have; class grp; var v; table grp, v*sum; run;\n%put last=&syslast;"
+  )
   d <- r$work$ta
-  expect_identical(to_attrs(r$meta$ta), list(names = c("grp", "_TYPE_", "_PAGE_", "_TABLE_", "v_Sum"),
-                                             type = c("char", "char", "num", "num", "num"), len = c(1L, 1L, 8L, 8L, 8L)))
-  expect_identical(unname(unlist(r$meta$ta$labels)), c("Group", "Type of Observation", "Page for Observation",
-                                                       "Table for Observation"))
+  expect_identical(
+    to_attrs(r$meta$ta),
+    list(
+      names = c("grp", "_TYPE_", "_PAGE_", "_TABLE_", "v_Sum"),
+      type = c("char", "char", "num", "num", "num"),
+      len = c(1L, 1L, 8L, 8L, 8L)
+    )
+  )
+  expect_identical(
+    unname(unlist(r$meta$ta$labels)),
+    c("Group", "Type of Observation", "Page for Observation", "Table for Observation")
+  )
   expect_length(r$meta$ta$formats, 0L)
   expect_identical(d$grp, c("a", "b", "c"))
   expect_identical(d$`_TYPE_`, c("1", "1", "1"))
@@ -46,15 +58,24 @@ test_that("one CLASS variable and SUM: class, _TYPE_, _PAGE_, _TABLE_, then <var
   expect_identical(d$`_TABLE_`, c(1, 1, 1))
   expect_identical(d$v_Sum, c(60, 150, 80))
   expect_true(any(grepl("^last=WORK.TA\\s*$", r$log)))
-  expect_true(any(grepl("NOTE: The data set WORK.TA has 3 observations and 5 variables.", r$log, fixed = TRUE)))
+  expect_true(any(grepl(
+    "NOTE: The data set WORK.TA has 3 observations and 5 variables.",
+    r$log,
+    fixed = TRUE
+  )))
 })
 
 test_that("CLASS crossed with ALL: one observation per class-level combination, ordered by type", {
-  r <- to_run(paste("ods output Table=tb;\nproc tabulate data=have; class grp trt; format trt trtf.; var v;",
-                    "table grp all, (trt all)*v*(n mean); run;"))
+  r <- to_run(paste(
+    "ods output Table=tb;\nproc tabulate data=have; class grp trt; format trt trtf.; var v;",
+    "table grp all, (trt all)*v*(n mean); run;"
+  ))
   d <- r$work$tb
   m <- r$meta$tb
-  expect_identical(to_attrs(m)$names, c("grp", "trt", "_TYPE_", "_PAGE_", "_TABLE_", "v_N", "v_Mean"))
+  expect_identical(
+    to_attrs(m)$names,
+    c("grp", "trt", "_TYPE_", "_PAGE_", "_TABLE_", "v_N", "v_Mean")
+  )
   expect_identical(m$len$`_type_`, 2L)
   expect_identical(m$formats$trt$text, "trtf4.")
   expect_identical(d$`_TYPE_`, c(rep("11", 6), rep("10", 3), "01", "01", "00"))
@@ -66,17 +87,23 @@ test_that("CLASS crossed with ALL: one observation per class-level combination, 
 })
 
 test_that("N without an analysis variable is the column N", {
-  r <- to_run("ods output Table=tc;\nproc tabulate data=have; class grp sub; table grp, sub*n; run;")
+  r <- to_run(
+    "ods output Table=tc;\nproc tabulate data=have; class grp sub; table grp, sub*n; run;"
+  )
   expect_identical(to_attrs(r$meta$tc)$names, c("grp", "sub", "_TYPE_", "_PAGE_", "_TABLE_", "N"))
   expect_identical(r$work$tc$N, c(2, 1, 1, 2, 1, 1))
 })
 
 test_that("a page dimension numbers _PAGE_ and PCTN is named <var>_PctN_<0 per CLASS variable>_<var>", {
-  r <- to_run(paste("ods output Table=td;\nproc tabulate data=have; class grp sub; var v w;",
-                    "table sub, grp, v*(sum pctn) w*mean; run;"))
+  r <- to_run(paste(
+    "ods output Table=td;\nproc tabulate data=have; class grp sub; var v w;",
+    "table sub, grp, v*(sum pctn) w*mean; run;"
+  ))
   d <- r$work$td
-  expect_identical(to_attrs(r$meta$td)$names,
-                   c("grp", "sub", "_TYPE_", "_PAGE_", "_TABLE_", "v_Sum", "v_PctN_00_v", "w_Mean"))
+  expect_identical(
+    to_attrs(r$meta$td)$names,
+    c("grp", "sub", "_TYPE_", "_PAGE_", "_TABLE_", "v_Sum", "v_PctN_00_v", "w_Mean")
+  )
   expect_identical(d$sub, c("x", "x", "x", "y", "y", "y"))
   expect_identical(d$`_PAGE_`, c(1, 1, 1, 2, 2, 2))
   expect_identical(d$v_Sum, c(30, 40, NA, 30, 110, 80))
@@ -85,11 +112,13 @@ test_that("a page dimension numbers _PAGE_ and PCTN is named <var>_PctN_<0 per C
 })
 
 test_that("the full path Tabulate.Report.Table is accepted", {
-  r <- to_run("ods output Tabulate.Report.Table=t;\nproc tabulate data=have; class grp; var v; table grp, v*sum; run;")
+  r <- to_run(
+    "ods output Tabulate.Report.Table=t;\nproc tabulate data=have; class grp; var v; table grp, v*sum; run;"
+  )
   expect_identical(r$work$t$v_Sum, c(60, 150, 80))
 })
 
-test_that("layouts outside the measured scope fail loud", {
+test_that("layouts outside the supported scope fail loud", {
   bad <- c(
     "class grp; var v; table grp, v*std;",
     "class grp; var v; table grp, v*pctsum;",
@@ -104,8 +133,11 @@ test_that("layouts outside the measured scope fail loud", {
     "class grp sub; var v; table grp, sub*v*n all*v*mean;"
   )
   for (b in bad) {
-    expect_error(to_run(paste0("ods output Table=t;\nproc tabulate data=have; ", b, " run;")),
-                 class = "sasonr_unsupported", info = b)
+    expect_error(
+      to_run(paste0("ods output Table=t;\nproc tabulate data=have; ", b, " run;")),
+      class = "sasonr_unsupported",
+      info = b
+    )
   }
 })
 
@@ -123,6 +155,11 @@ proc tabulate data=h; class g; var v; table g, v*(n sum); run;"
   r <- sas_run(prog)
   expect_identical(r$work$o, r$work$t)
   notes <- grep("^NOTE", as.character(sas_log(r)), value = TRUE)
-  expect_identical(notes[2:3], c("NOTE: There were 3 observations read from the data set WORK.H.",
-                                 "NOTE: The data set WORK.O has 2 observations and 6 variables."))
+  expect_identical(
+    notes[2:3],
+    c(
+      "NOTE: There were 3 observations read from the data set WORK.H.",
+      "NOTE: The data set WORK.O has 2 observations and 6 variables."
+    )
+  )
 })

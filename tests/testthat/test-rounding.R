@@ -1,6 +1,8 @@
 # ROUND family, INT/FLOOR/CEIL and w.d-type formats: values and display.
 
-hex <- function(x) toupper(paste(as.character(writeBin(x, raw(), size = 8L, endian = "big")), collapse = ""))
+hex <- function(x) {
+  toupper(paste(as.character(writeBin(x, raw(), size = 8L, endian = "big")), collapse = ""))
+}
 
 test_that("ROUND returns the double nearest to the decimal multiple", {
   expect_identical(sas_f_round(0.1 + 0.2, 0.1), 0.3)
@@ -37,8 +39,8 @@ test_that("a subnormal literal is a syntax error", {
 test_that("ROUND fails loud where the result is not determined", {
   # floor(fl(fl(|q| + 0.5) + min(1E-12 |q|, 1E-6)))
   expect_identical(sas_f_round(1267.7744999989193, 0.001), 1267.774)
-  expect_identical(sas_f_round(0.03499999999996535, 0.01), 0.04)     # 0.99E-12 |q| below the half point: up
-  expect_identical(sas_f_round(-0.034999999999964386, 0.01), -0.03)  # 1.02E-12 |q| below: down
+  expect_identical(sas_f_round(0.03499999999996535, 0.01), 0.04) # 0.99E-12 |q| below the half point: up
+  expect_identical(sas_f_round(-0.034999999999964386, 0.01), -0.03) # 1.02E-12 |q| below: down
   expect_error(sas_f_round(507561523905906.125, 0.25), class = "sasonr_unsupported") # |x/unit| >= 2^49
   expect_error(sas_f_round(1e15 + 0.5, 0.2), class = "sasonr_unsupported")
 })
@@ -134,12 +136,21 @@ test_that("the exact decimal expansion is platform independent (UCRT printf is n
 })
 
 test_that("ROUND with a unit near 1/7: 1/n within 14 ulp(n), k * unit from 15 ulp(n)", {
-  hexd <- function(h) readBin(as.raw(strtoi(substring(h, seq(1, 15, 2), seq(2, 16, 2)), 16L)), "double", size = 8L, endian = "big")
+  hexd <- function(h) {
+    readBin(
+      as.raw(strtoi(substring(h, seq(1, 15, 2), seq(2, 16, 2)), 16L)),
+      "double",
+      size = 8L,
+      endian = "big"
+    )
+  }
   x <- hexd("400921FB54442D18") # pi
   u <- function(tail) hexd(paste0("3FC24924924924", tail))
   r <- function(tail, xx = x) hex(sas_f_round(xx, u(tail)))
   # 1/unit is 14, 13, 5, 0 and -12 ulp(7) from 7: k / 7
-  for (tl in c("89", "8A", "8F", "92", "9A")) expect_identical(r(tl), "4009249249249249")
+  for (tl in c("89", "8A", "8F", "92", "9A")) {
+    expect_identical(r(tl), "4009249249249249")
+  }
   # 15 ulp and more: the double nearest to 22 * unit
   expect_identical(r("85"), "4009249249249237")
   expect_identical(r("85", -x), "C009249249249237")

@@ -1,8 +1,7 @@
 # Validation of AST nodes (spec 09 L3d): the fields each kind of node always
 # has, checked in tests and when options(sasonr.validate_ast = TRUE), not on
 # every parse. The tables come from the fields the parser writes on every node
-# of a kind [measured: every node of the parsable programs of the test cases,
-# 2026-11-27]; a kind not listed is checked only for its class and span.
+# of a kind; a kind not listed is checked only for its class and span.
 
 ast_expr_fields <- list(
   array_ref = c("index", "line", "name"),
@@ -87,21 +86,36 @@ ast_problems <- function(x, path = "") {
     kind <- if (stmt) x$stmt else x$node
     want <- if (stmt) paste0("sas_stmt_", kind) else paste0("sas_", kind)
     here <- paste0(path, if (stmt) " stmt " else " ", kind)
-    if (!is.character(kind) || length(kind) != 1L) return(paste0(path, ": a node without its kind"))
-    if (!identical(class(x), c(want, if (stmt) "sas_stmt" else "sas_node"))) out <- c(out, paste0(here, ": class ", paste(class(x), collapse = "/")))
+    if (!is.character(kind) || length(kind) != 1L) {
+      return(paste0(path, ": a node without its kind"))
+    }
+    if (!identical(class(x), c(want, if (stmt) "sas_stmt" else "sas_node"))) {
+      out <- c(out, paste0(here, ": class ", paste(class(x), collapse = "/")))
+    }
     sp <- x$span
-    if (!is.integer(sp) || length(sp) != 6L || !identical(names(sp), c("tok", "tok_end", "line", "col", "end_line", "end_col")) ||
-        anyNA(sp) || sp[["tok"]] > sp[["tok_end"]]) {
+    if (
+      !is.integer(sp) ||
+        length(sp) != 6L ||
+        !identical(names(sp), c("tok", "tok_end", "line", "col", "end_line", "end_col")) ||
+        anyNA(sp) ||
+        sp[["tok"]] > sp[["tok_end"]]
+    ) {
       out <- c(out, paste0(here, ": span"))
     }
     req <- (if (stmt) ast_stmt_fields else ast_expr_fields)[[kind]]
     miss <- setdiff(req, names(x))
-    if (length(miss)) out <- c(out, paste0(here, ": no field ", paste(miss, collapse = ", ")))
+    if (length(miss)) {
+      out <- c(out, paste0(here, ": no field ", paste(miss, collapse = ", ")))
+    }
     path <- here
   }
   if (is.list(x)) {
     nm <- names(x) %||% rep("", length(x))
-    for (k in seq_along(x)) if (is.list(x[[k]])) out <- c(out, ast_problems(x[[k]], paste0(path, "$", if (nzchar(nm[k])) nm[k] else k)))
+    for (k in seq_along(x)) {
+      if (is.list(x[[k]])) {
+        out <- c(out, ast_problems(x[[k]], paste0(path, "$", if (nzchar(nm[k])) nm[k] else k)))
+      }
+    }
   }
   out
 }
@@ -109,6 +123,11 @@ ast_problems <- function(x, path = "") {
 # Stops with the problems of a parsed program (sas_parse()) or a node.
 validate_sas_node <- function(x) {
   p <- ast_problems(x)
-  if (length(p)) sasonr_abort(paste(c("internal: invalid AST nodes", utils::head(p, 20L)), collapse = "\n"), "sasonr_internal_error")
+  if (length(p)) {
+    sasonr_abort(
+      paste(c("internal: invalid AST nodes", utils::head(p, 20L)), collapse = "\n"),
+      "sasonr_internal_error"
+    )
+  }
   invisible(x)
 }

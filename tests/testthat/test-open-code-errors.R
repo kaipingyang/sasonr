@@ -9,7 +9,15 @@ oce_log <- function(code) {
 test_that("an unknown word in open code writes ERROR 180-322 and starts syntax-check mode", {
   lg <- oce_log("data a; x=1; run;\nfoo;\ndata b; y=2; run;")
   k <- which(lg == "2          foo;")
-  expect_identical(lg[k + 1:4], c("           ___", "           180", "", "ERROR 180-322: Statement is not valid or it is used out of proper order."))
+  expect_identical(
+    lg[k + 1:4],
+    c(
+      "           ___",
+      "           180",
+      "",
+      "ERROR 180-322: Statement is not valid or it is used out of proper order."
+    )
+  )
   expect_true("NOTE: The data set WORK.B has 0 observations and 1 variables." %in% lg)
 })
 
@@ -26,5 +34,8 @@ test_that("under NOSYNTAXCHECK the ERROR starts no syntax-check mode", {
 })
 
 test_that("numbered TITLE / FOOTNOTE statements are not unknown words", {
-  expect_false(any(grepl("ERROR 180-322", tryCatch(oce_log("footnote2 'x';\ndata a; x=1; run;"), error = function(e) ""))))
+  expect_false(any(grepl(
+    "ERROR 180-322",
+    tryCatch(oce_log("footnote2 'x';\ndata a; x=1; run;"), error = function(e) "")
+  )))
 })

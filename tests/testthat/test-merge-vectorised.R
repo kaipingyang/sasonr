@@ -35,19 +35,25 @@ data c; input id z; datalines;
 "
 
 test_that("one data set: MERGE with BY is the BY-group read of that data set", {
-  code <- paste0(merge_inputs, "
+  code <- paste0(
+    merge_inputs,
+    "
 data m; merge a; by id; f = first.id; l = last.id; run;
-")
+"
+  )
   expect_merge_same(code, c("L1", "L1", "L1", "L2"))
 })
 
 test_that("two data sets: overlapping variables, one-to-many, groups in one data set, IN=", {
-  code <- paste0(merge_inputs, "
+  code <- paste0(
+    merge_inputs,
+    "
 data m; merge a(in = ina) b(in = inb); by id;
   both = ina and inb; fid = first.id; lid = last.id;
 run;
 data inner; merge a(in = ina) b(in = inb); by id; if ina and inb; run;
-")
+"
+  )
   res <- expect_merge_same(code, c("L1", "L1", "L1", "L2", "L2"))
   m <- res$work$m
   # a data set that has run out of rows in the group keeps its values
@@ -61,17 +67,22 @@ data inner; merge a(in = ina) b(in = inb); by id; if ina and inb; run;
 })
 
 test_that("three data sets: non-overlapping variables, one-to-many groups", {
-  code <- paste0(merge_inputs, "
+  code <- paste0(
+    merge_inputs,
+    "
 data m; merge a(in = ina) b c(in = inc); by id; k = _n_; run;
 data mm; merge b(keep = id w) c; by id; run;
-")
+"
+  )
   expect_merge_same(code, c("L1", "L1", "L1", "L2", "L2"))
 })
 
 merge_note <- "NOTE: MERGE statement has more than one data set with repeats of BY values."
 
 test_that("many-to-many: the NOTE about repeats of BY values comes before the reads", {
-  code <- paste0(merge_inputs, "
+  code <- paste0(
+    merge_inputs,
+    "
 data b2; input id w; datalines;
 2 200
 2 201
@@ -82,24 +93,33 @@ data c2; input id z; datalines;
 2 8
 ;
 data mm; merge b2 c2(in = inc); by id; put id= w= z=; run;
-")
+"
+  )
   res <- expect_merge_same(code, c("L1", "L1", "L1", "L1", "L1", "L2"))
   # B has three rows for id 2, C2 two: the third row keeps C2's last value
   expect_equal(res$work$mm$z[res$work$mm$id %in% 2], c(7, 8, 8))
   lg <- as.character(res$log)
   k <- which(lg == merge_note)
   expect_length(k, 1L)
-  expect_identical(lg[k + 1:2], c("NOTE: There were 3 observations read from the data set WORK.B2.",
-                                  "NOTE: There were 2 observations read from the data set WORK.C2."))
+  expect_identical(
+    lg[k + 1:2],
+    c(
+      "NOTE: There were 3 observations read from the data set WORK.B2.",
+      "NOTE: There were 2 observations read from the data set WORK.C2."
+    )
+  )
   expect_true(k > max(grep("^id=", lg)))
 })
 
 test_that("two many-to-many MERGE steps write one NOTE each; NONOTES drops it", {
-  code <- paste0(merge_inputs, "
+  code <- paste0(
+    merge_inputs,
+    "
 data b1; set b; output; if id = 1 then output; run;
 data m3; merge a b1 c; by id; run;
 data m4; merge a b1; by id; run;
-")
+"
+  )
   res <- expect_merge_same(code, c("L1", "L1", "L1", "L3", "L2", "L2"))
   expect_equal(sum(as.character(res$log) == merge_note), 2L)
   quiet <- sas_run(paste0("options nonotes;", code))
@@ -107,16 +127,21 @@ data m4; merge a b1; by id; run;
 })
 
 test_that("repeats of BY values in several data sets but different BY groups write no NOTE", {
-  code <- paste0(merge_inputs, "
+  code <- paste0(
+    merge_inputs,
+    "
 data d; input id u; datalines;
 2 1
 2 2
 ;
 data m; merge a d; by id; run;
-")
+"
+  )
   res <- expect_merge_same(code, c("L1", "L1", "L1", "L1", "L2"))
   expect_equal(sum(as.character(res$log) == merge_note), 0L)
-  expect_true("NOTE: There were 5 observations read from the data set WORK.A." %in% as.character(res$log))
+  expect_true(
+    "NOTE: There were 5 observations read from the data set WORK.A." %in% as.character(res$log)
+  )
 })
 
 test_that("missing BY values and DESCENDING", {
@@ -153,7 +178,9 @@ data u; merge ua ub; by k n; run;
 })
 
 test_that("BY-group accumulators, subsetting IF, END=, KEEP/RENAME and WHERE run vectorised", {
-  code <- paste0(merge_inputs, "
+  code <- paste0(
+    merge_inputs,
+    "
 data s; merge a(rename = (v = va)) b(drop = name) end = eof; by id;
   where id ne 3;
   if first.id then tot = 0;
@@ -162,7 +189,8 @@ data s; merge a(rename = (v = va)) b(drop = name) end = eof; by id;
   if va > 10;
   keep id va w tot last_row;
 run;
-")
+"
+  )
   expect_merge_same(code, c("L1", "L1", "L1", "L2"))
 })
 
@@ -184,25 +212,35 @@ data n; merge e b; by id; run;
 })
 
 test_that("a step that assigns or retains a variable read by MERGE stays row-wise", {
-  code <- paste0(merge_inputs, "
+  code <- paste0(
+    merge_inputs,
+    "
 data m; merge a b; by id; if w = . then w = 0; run;
 data r; merge a b; by id; retain v; run;
-")
+"
+  )
   res <- sas_run(code)
   rows <- sas_run(code, level = "L3")
   expect_equal(merge_levels(res), c("L1", "L1", "L1", "L3", "L3"))
   expect_identical(res$work, rows$work)
   reasons <- lapply(res$translation$steps, `[[`, "reasons")
-  expect_true("MERGE with an assignment to or RETAIN of a variable read by MERGE (w)" %in% reasons[[4]])
-  expect_true("MERGE with an assignment to or RETAIN of a variable read by MERGE (v)" %in% reasons[[5]])
+  expect_true(
+    "MERGE with an assignment to or RETAIN of a variable read by MERGE (w)" %in% reasons[[4]]
+  )
+  expect_true(
+    "MERGE with an assignment to or RETAIN of a variable read by MERGE (v)" %in% reasons[[5]]
+  )
   # id 4 is only in A: W is missing and the step sets it to 0
   expect_equal(res$work$m$w[res$work$m$id %in% 4], 0)
 })
 
 test_that("an assigned variable read by MERGE carries its changed value within the BY group", {
-  code <- paste0(merge_inputs, "
+  code <- paste0(
+    merge_inputs,
+    "
 data p; merge a b; by id; w = w + 1; run;
-")
+"
+  )
   res <- sas_run(code)
   rows <- sas_run(code, level = "L3")
   expect_equal(merge_levels(res)[4], "L3")

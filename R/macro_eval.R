@@ -7,14 +7,25 @@
 # number (%SYSEVALF); comparisons are numeric when both sides are numeric,
 # otherwise character comparisons of the operand text.
 
-mac_ops_word <- c(and = "and", or = "or", not = "not", eq = "=", ne = "^=", lt = "<",
-                  le = "<=", gt = ">", ge = ">=")
+mac_ops_word <- c(
+  and = "and",
+  or = "or",
+  not = "not",
+  eq = "=",
+  ne = "^=",
+  lt = "<",
+  le = "<=",
+  gt = ">",
+  ge = ">="
+)
 
 mac_tokenize <- function(text) {
   cp <- utf8ToInt(text)
   n <- length(cp)
   toks <- list()
-  add <- function(type, value, a, b) toks[[length(toks) + 1L]] <<- list(type = type, value = value, a = a, b = b)
+  add <- function(type, value, a, b) {
+    toks[[length(toks) + 1L]] <<- list(type = type, value = value, a = a, b = b)
+  }
   is_ws <- function(c) c %in% c(32L, 9L, 10L, 13L)
   op_chars <- c(43L, 45L, 42L, 47L, 40L, 41L, 60L, 62L, 61L, 94L, 126L, 172L, 38L, 124L)
   i <- 1L
@@ -26,8 +37,15 @@ mac_tokenize <- function(text) {
       next
     }
     if (c %in% op_chars) {
-      op <- switch(as.character(c),
-        "43" = "+", "45" = "-", "47" = "/", "40" = "(", "41" = ")", "38" = "and", "124" = "or",
+      op <- switch(
+        as.character(c),
+        "43" = "+",
+        "45" = "-",
+        "47" = "/",
+        "40" = "(",
+        "41" = ")",
+        "38" = "and",
+        "124" = "or",
         "61" = "=",
         "42" = if (nx == 42L) "**" else "*",
         "60" = if (nx == 61L) "<=" else "<",
@@ -45,7 +63,9 @@ mac_tokenize <- function(text) {
       if (cp[j] %in% c(34L, 39L)) {
         q <- cp[j]
         j <- j + 1L
-        while (j <= n && cp[j] != q) j <- j + 1L
+        while (j <= n && cp[j] != q) {
+          j <- j + 1L
+        }
       }
       j <- j + 1L
     }
@@ -83,9 +103,13 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL") {
     t <- peek()
     t$type == "op" && t$value %in% ops
   }
-  bad <- function(msg) sasonr_abort(paste0(msg, " in ", what, ": ", mq_unmask(text)), "sasonr_runtime_error")
+  bad <- function(msg) {
+    sasonr_abort(paste0(msg, " in ", what, ": ", mq_unmask(text)), "sasonr_runtime_error")
+  }
   as_num <- function(v) {
-    if (v$kind == "num") return(v$value)
+    if (v$kind == "num") {
+      return(v$value)
+    }
     bad(paste0("A character operand was found where a numeric operand is required (", v$value, ")"))
   }
   num <- function(x) list(kind = "num", value = x)
@@ -93,13 +117,19 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL") {
     s <- mq_unmask(s)
     if (!float) {
       cp <- utf8ToInt(s)
-      if (length(cp) > 0 && all(cp >= 48L & cp <= 57L)) return(num(as.numeric(s)))
+      if (length(cp) > 0 && all(cp >= 48L & cp <= 57L)) {
+        return(num(as.numeric(s)))
+      }
       return(list(kind = "str", value = s))
     }
     v <- if (s == ".") NA_real_ else suppressWarnings(as.numeric(s))
-    if (!is.na(v) || s == ".") return(num(v))
+    if (!is.na(v) || s == ".") {
+      return(num(v))
+    }
     dt <- mac_dt_literal(s)
-    if (!is.null(dt)) return(num(dt))
+    if (!is.null(dt)) {
+      return(num(dt))
+    }
     list(kind = "str", value = s)
   }
   primary <- function() {
@@ -111,7 +141,9 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL") {
     if (t$type == "op" && t$value == "(") {
       pos <<- pos + 1L
       v <- or_e()
-      if (!is_op(")")) bad("Missing closing parenthesis")
+      if (!is_op(")")) {
+        bad("Missing closing parenthesis")
+      }
       pos <<- pos + 1L
       return(v)
     }
@@ -153,7 +185,9 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL") {
         l <- num(a * b)
         if (!float && !is.na(l$value) && abs(l$value) >= 2^63) bad("Overflow has occurred")
       } else {
-        if (!is.na(b) && b == 0) bad("Division by zero")
+        if (!is.na(b) && b == 0) {
+          bad("Division by zero")
+        }
         l <- num(if (float) a / b else trunc(a / b))
       }
     }
@@ -182,8 +216,15 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL") {
       } else {
         text_cmp(val_text(l), val_text(r))
       }
-      l <- num(as.numeric(switch(op, "=" = o == 0, "^=" = o != 0, "<" = o < 0, "<=" = o <= 0,
-                                 ">" = o > 0, ">=" = o >= 0)))
+      l <- num(as.numeric(switch(
+        op,
+        "=" = o == 0,
+        "^=" = o != 0,
+        "<" = o < 0,
+        "<=" = o <= 0,
+        ">" = o > 0,
+        ">=" = o >= 0
+      )))
     }
     l
   }
@@ -209,9 +250,13 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL") {
     }
     l
   }
-  if (length(toks) == 0) bad("Missing expression")
+  if (length(toks) == 0) {
+    bad("Missing expression")
+  }
   v <- or_e()
-  if (pos <= length(toks)) bad(paste0("Unexpected '", peek()$value, "'"))
+  if (pos <= length(toks)) {
+    bad(paste0("Unexpected '", peek()$value, "'"))
+  }
   v$single <- length(toks) == 1L && toks[[1]]$type == "atom"
   v
 }
@@ -220,9 +265,15 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL") {
 val_text <- function(v) if (v$kind == "str") v$value else mac_float_text(v$value)
 
 num_cmp <- function(a, b) {
-  if (is.na(a) && is.na(b)) return(0L)
-  if (is.na(a)) return(-1L)
-  if (is.na(b)) return(1L)
+  if (is.na(a) && is.na(b)) {
+    return(0L)
+  }
+  if (is.na(a)) {
+    return(-1L)
+  }
+  if (is.na(b)) {
+    return(1L)
+  }
   sign(a - b)
 }
 
@@ -231,7 +282,9 @@ text_cmp <- function(a, b) {
   y <- utf8ToInt(b)
   m <- min(length(x), length(y))
   d <- which(x[seq_len(m)] != y[seq_len(m)])
-  if (length(d) > 0) return(sign(x[d[1]] - y[d[1]]))
+  if (length(d) > 0) {
+    return(sign(x[d[1]] - y[d[1]]))
+  }
   sign(length(x) - length(y))
 }
 
@@ -239,17 +292,31 @@ text_cmp <- function(a, b) {
 # Other values had glibc's 15-digit rounding (%.15g), which is not SAS's
 # display rounding, and are not supported: fail loud.
 mac_num_text <- function(x) {
-  if (is.na(x)) return(".")
-  if (x == trunc(x) && abs(x) < 1e15) return(sprintf("%.0f", x))
-  abort_unsupported(paste0("the macro text of the value ", format(x, digits = 17),
-                           " (a non-integer or an integer of 1E15 or more is not supported)"))
+  if (is.na(x)) {
+    return(".")
+  }
+  if (x == trunc(x) && abs(x) < 1e15) {
+    return(sprintf("%.0f", x))
+  }
+  abort_unsupported(paste0(
+    "the macro text of the value ",
+    format(x, digits = 17),
+    " (a non-integer or an integer of 1E15 or more is not supported)"
+  ))
 }
 
 mac_eval_int <- function(text, what = "%EVAL") {
   v <- mac_eval(text, float = FALSE, what = what)
   if (v$kind != "num") {
-    sasonr_abort(paste0("A character operand was found in ", what, " where a numeric operand is required: ",
-                        mq_unmask(text)), "sasonr_runtime_error")
+    sasonr_abort(
+      paste0(
+        "A character operand was found in ",
+        what,
+        " where a numeric operand is required: ",
+        mq_unmask(text)
+      ),
+      "sasonr_runtime_error"
+    )
   }
   v$value
 }
@@ -261,13 +328,21 @@ mac_eval_bool <- function(text, what = "%IF condition") {
 
 mac_sysevalf <- function(text, conv = NULL) {
   v <- mac_eval(text, float = TRUE, what = "%SYSEVALF")
-  if (v$single && is.null(conv) && is.null(mac_dt_literal(trimws(mq_unmask(mq_strip(text)))))) return(mq_unmask(mq_strip(text)))
+  if (v$single && is.null(conv) && is.null(mac_dt_literal(trimws(mq_unmask(mq_strip(text)))))) {
+    return(mq_unmask(mq_strip(text)))
+  }
   if (v$kind != "num") {
-    sasonr_abort(paste0("A character operand was found in %SYSEVALF: ", mq_unmask(text)), "sasonr_runtime_error")
+    sasonr_abort(
+      paste0("A character operand was found in %SYSEVALF: ", mq_unmask(text)),
+      "sasonr_runtime_error"
+    )
   }
   x <- v$value
-  if (is.null(conv)) return(mac_float_text(x))
-  switch(tolower(conv),
+  if (is.null(conv)) {
+    return(mac_float_text(x))
+  }
+  switch(
+    tolower(conv),
     boolean = if (is.na(x) || x == 0) "0" else "1",
     integer = mac_num_text(trunc(x)),
     ceil = mac_num_text(ceiling(x)),
@@ -278,17 +353,32 @@ mac_sysevalf <- function(text, conv = NULL) {
 
 # `1e-2`: a sign directly after the exponent marker of a number is part of it.
 num_exp_sign <- function(cp, i, j) {
-  if (!cp[j] %in% c(43L, 45L) || j <= i + 1L || j == length(cp) || !(cp[j + 1L] >= 48L && cp[j + 1L] <= 57L)) return(FALSE)
+  if (
+    !cp[j] %in% c(43L, 45L) ||
+      j <= i + 1L ||
+      j == length(cp) ||
+      !(cp[j + 1L] >= 48L && cp[j + 1L] <= 57L)
+  ) {
+    return(FALSE)
+  }
   pre <- cp[i:(j - 1L)]
   last <- pre[length(pre)]
   body <- pre[-length(pre)]
-  last %in% c(69L, 101L) && length(body) > 0 && all((body >= 48L & body <= 57L) | body == 46L) && any(body >= 48L & body <= 57L)
+  last %in%
+    c(69L, 101L) &&
+    length(body) > 0 &&
+    all((body >= 48L & body <= 57L) | body == 46L) &&
+    any(body >= 48L & body <= 57L)
 }
 
 # %SYSEVALF results: integers in full, otherwise BEST16.-style text.
 mac_float_text <- function(x) {
-  if (is.na(x)) return(".")
-  if (x == trunc(x) && abs(x) < 1e15) return(sprintf("%.0f", x))
+  if (is.na(x)) {
+    return(".")
+  }
+  if (x == trunc(x) && abs(x) < 1e15) {
+    return(sprintf("%.0f", x))
+  }
   trimws(sas_fmt_best(x, 16L))
 }
 
@@ -296,7 +386,9 @@ mac_float_text <- function(x) {
 # operand of %SYSEVALF or a numeric %SYSFUNC argument: its SAS value, or NULL.
 mac_dt_literal <- function(s) {
   m <- regmatches(s, regexec("^(['\"])(.*)\\1(dt|d|t)$", s, ignore.case = TRUE))[[1]]
-  if (length(m) == 0) return(NULL)
+  if (length(m) == 0) {
+    return(NULL)
+  }
   kind <- c(d = "date", t = "time", dt = "datetime")[[tolower(m[4])]]
   v <- sas_parse_dt_literal(m[3], kind)
   if (is.na(v)) NULL else v

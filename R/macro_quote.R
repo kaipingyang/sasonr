@@ -3,8 +3,31 @@
 # macro triggers nor delimiters. They are restored when text leaves the macro
 # layer (compiler-bound text, %PUT output, macro function arguments).
 
-mq_plain <- c(";", ",", "'", "\"", "(", ")", "+", "-", "*", "/", "<", ">", "=",
-              "^", "~", "|", "#", " ", "\t", "\n", "\u00ac", "&", "%")
+mq_plain <- c(
+  ";",
+  ",",
+  "'",
+  "\"",
+  "(",
+  ")",
+  "+",
+  "-",
+  "*",
+  "/",
+  "<",
+  ">",
+  "=",
+  "^",
+  "~",
+  "|",
+  "#",
+  " ",
+  "\t",
+  "\n",
+  "\u00ac",
+  "&",
+  "%"
+)
 mq_masked <- intToUtf8(0xE000 + seq_along(mq_plain) - 1L, multiple = TRUE)
 mq_n_nontrigger <- length(mq_plain) - 2L # everything except & and %
 
@@ -12,13 +35,20 @@ mq_plain_cp <- utf8ToInt(paste(mq_plain, collapse = ""))
 mq_masked_cp <- 0xE000L + seq_along(mq_plain) - 1L
 
 mq_map <- function(x, from, to) {
-  vapply(x, function(s) {
-    cp <- utf8ToInt(s)
-    k <- match(cp, from)
-    if (all(is.na(k))) return(s)
-    cp[!is.na(k)] <- to[k[!is.na(k)]]
-    intToUtf8(cp)
-  }, "", USE.NAMES = FALSE)
+  vapply(
+    x,
+    function(s) {
+      cp <- utf8ToInt(s)
+      k <- match(cp, from)
+      if (all(is.na(k))) {
+        return(s)
+      }
+      cp[!is.na(k)] <- to[k[!is.na(k)]]
+      intToUtf8(cp)
+    },
+    "",
+    USE.NAMES = FALSE
+  )
 }
 
 mq_mask <- function(x, triggers = TRUE) {
@@ -34,7 +64,9 @@ mq_is_masked_cp <- function(c) c >= 0xE000 & c < 0xE000 + length(mq_plain)
 mq_strip <- function(x) {
   cp <- utf8ToInt(x)
   ws <- cp %in% c(32L, 9L, 10L, 13L, 11L, 12L)
-  if (all(ws)) return("")
+  if (all(ws)) {
+    return("")
+  }
   keep <- which(!ws)
   intToUtf8(cp[keep[1]:keep[length(keep)]])
 }
@@ -49,7 +81,9 @@ mq_split_commas <- function(x) {
   for (k in seq_along(cp)) {
     c <- cp[k]
     if (quote != 0L) {
-      if (c == quote) quote <- 0L
+      if (c == quote) {
+        quote <- 0L
+      }
       next
     }
     if (c == 34L || c == 39L) {

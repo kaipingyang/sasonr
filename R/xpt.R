@@ -22,8 +22,12 @@ xpt_meta <- function(path) {
     iconv(rawToChar(b), "latin1", "UTF-8")
   }
   n_rec <- length(raw) %/% 80L
-  if (n_rec < 3L || !grepl("LIBRARY", rec(1L), fixed = TRUE)) stop("not a transport (XPORT) file: ", path)
-  if (grepl("LIBV8", rec(1L), fixed = TRUE)) stop("a version 8 transport file (LIBV8): ", path)
+  if (n_rec < 3L || !grepl("LIBRARY", rec(1L), fixed = TRUE)) {
+    stop("not a transport (XPORT) file: ", path)
+  }
+  if (grepl("LIBV8", rec(1L), fixed = TRUE)) {
+    stop("a version 8 transport file (LIBV8): ", path)
+  }
   be_int <- function(b) {
     v <- sum(as.integer(b) * 256^rev(seq_along(b) - 1L))
     if (length(b) == 2L && v >= 32768) v - 65536 else v
@@ -40,9 +44,13 @@ xpt_meta <- function(path) {
       d2 <- raw[(i + 2L) * 80L + seq_len(80L)]
       name <- txt(d1[9:16])
       label <- txt(d2[33:72])
-      if (!identical(substr(r, 76L, 78L), "140")) stop("a NAMESTR length other than 140 in member header: ", path)
+      if (!identical(substr(r, 76L, 78L), "140")) {
+        stop("a NAMESTR length other than 140 in member header: ", path)
+      }
       nh <- rec(i + 4L)
-      if (!grepl("NAMESTR", nh, fixed = TRUE)) stop("no NAMESTR header after member ", name)
+      if (!grepl("NAMESTR", nh, fixed = TRUE)) {
+        stop("no NAMESTR header after member ", name)
+      }
       nvar <- as.integer(substr(nh, 55L, 58L))
       start <- (i + 4L) * 80L
       vars <- lapply(seq_len(nvar), function(k) {
@@ -53,12 +61,25 @@ xpt_meta <- function(path) {
         ifmt <- txt(b[73:80])
         ifl <- be_int(b[81:82])
         ifd <- be_int(b[83:84])
-        fmt_text <- function(n, w, d) if (!nzchar(n) && w == 0) "" else paste0(n, if (w > 0) w, ".", if (d > 0) d)
-        data.frame(name = txt(b[9:16]), type = if (be_int(b[1:2]) == 2) "char" else "num", len = be_int(b[5:6]),
-                   varnum = be_int(b[7:8]), label = txt(b[17:56]), format = fmt_text(fmt, fl, fd),
-                   informat = fmt_text(ifmt, ifl, ifd), stringsAsFactors = FALSE)
+        fmt_text <- function(n, w, d) {
+          if (!nzchar(n) && w == 0) "" else paste0(n, if (w > 0) w, ".", if (d > 0) d)
+        }
+        data.frame(
+          name = txt(b[9:16]),
+          type = if (be_int(b[1:2]) == 2) "char" else "num",
+          len = be_int(b[5:6]),
+          varnum = be_int(b[7:8]),
+          label = txt(b[17:56]),
+          format = fmt_text(fmt, fl, fd),
+          informat = fmt_text(ifmt, ifl, ifd),
+          stringsAsFactors = FALSE
+        )
       })
-      members[[length(members) + 1L]] <- list(name = name, label = label, vars = do.call(rbind, vars))
+      members[[length(members) + 1L]] <- list(
+        name = name,
+        label = label,
+        vars = do.call(rbind, vars)
+      )
       i <- (start + nvar * 140L) %/% 80L + 1L
       next
     }

@@ -4,7 +4,13 @@
 step_exprs <- function(code, i = 2L) sas_translate(code)$steps[[i]]$exprs
 # The names a step's pipeline mentions, also as argument names (columns it creates).
 step_names <- function(code, i = 2L) {
-  walk <- function(e) if (is.call(e)) c(names(e), unlist(lapply(as.list(e), walk))) else if (is.symbol(e)) as.character(e)
+  walk <- function(e) {
+    if (is.call(e)) {
+      c(names(e), unlist(lapply(as.list(e), walk)))
+    } else if (is.symbol(e)) {
+      as.character(e)
+    }
+  }
   setdiff(walk(step_exprs(code, i)[[1]]), "")
 }
 
@@ -36,7 +42,9 @@ S03 1 7
 run;
 "
 
-baseline <- paste0(lab_data, "
+baseline <- paste0(
+  lab_data,
+  "
 data chg;
   set lab;
   by usubjid;
@@ -44,7 +52,8 @@ data chg;
   if first.usubjid then base = aval;
   chg = aval - base;
 run;
-")
+"
+)
 
 test_that("the pass table lists the passes and the option selects them", {
   tab <- codegen_pass_table()
@@ -57,13 +66,16 @@ test_that("the pass table lists the passes and the option selects them", {
 })
 
 test_that("unused FIRST./LAST. columns are dropped", {
-  code <- paste0(lab_data, "
+  code <- paste0(
+    lab_data,
+    "
 data x;
   set lab;
   by usubjid;
   if last.usubjid then flag = 1;
 run;
-")
+"
+  )
   withr::local_options(sasonr.passes = "unused_first_last")
   nm <- step_names(code)
   expect_false("first.usubjid" %in% nm)
@@ -74,13 +86,16 @@ run;
 })
 
 test_that("a FIRST./LAST. column read by a later statement or by PUT stays", {
-  code <- paste0(lab_data, "
+  code <- paste0(
+    lab_data,
+    "
 data _null_;
   set lab;
   by usubjid;
   if first.usubjid then put usubjid=;
 run;
-")
+"
+  )
   withr::local_options(sasonr.passes = "unused_first_last")
   nm <- step_names(code)
   expect_true("first.usubjid" %in% nm)
@@ -117,7 +132,9 @@ run;
   lab1 <- list(lab = data.frame(usubjid = c("a", "a", "b"), aval = c(3L, 4L, NA)))
   attr(lab1$lab$aval, "label") <- "Analysis value"
   expect_same_run(empty, work = lab1)
-  lab2 <- list(lab = data.frame(usubjid = c("a", "a", "b"), aval = as.Date(c("2020-01-01", NA, "2020-02-01"))))
+  lab2 <- list(
+    lab = data.frame(usubjid = c("a", "a", "b"), aval = as.Date(c("2020-01-01", NA, "2020-02-01")))
+  )
   expect_same_run(empty, work = lab2)
 })
 
@@ -156,15 +173,23 @@ test_that("patterns the baseline pass cannot prove equal are left alone", {
     expect_same_run(code)
   }
   # an expression, not a column: evaluated per row it can write a NOTE
-  not_rewritten("data x; set lab; by usubjid; retain base; if first.usubjid then base = aval * 2; run;")
+  not_rewritten(
+    "data x; set lab; by usubjid; retain base; if first.usubjid then base = aval * 2; run;"
+  )
   # a second assignment
-  not_rewritten("data x; set lab; by usubjid; retain base; if first.usubjid then base = aval; if aval > 11 then base = aval; run;")
+  not_rewritten(
+    "data x; set lab; by usubjid; retain base; if first.usubjid then base = aval; if aval > 11 then base = aval; run;"
+  )
   # a subsetting IF before the assignment removes the first row of a group
-  not_rewritten("data x; set lab; by usubjid; retain base; if visit > 1; if first.usubjid then base = aval; run;")
+  not_rewritten(
+    "data x; set lab; by usubjid; retain base; if visit > 1; if first.usubjid then base = aval; run;"
+  )
   # a condition that is not FIRST.
   not_rewritten("data x; set lab; by usubjid; retain base; if last.usubjid then base = aval; run;")
   # a character variable
-  not_rewritten("data x; set lab; by usubjid; length b $8; retain b; if first.usubjid then b = usubjid; run;")
+  not_rewritten(
+    "data x; set lab; by usubjid; length b $8; retain b; if first.usubjid then b = usubjid; run;"
+  )
 })
 
 test_that("with all passes off the code is the code built without passes", {
@@ -190,7 +215,12 @@ run;
 "
   tr <- sas_translate(code2)
   got <- unlist(lapply(tr$steps, function(s) {
-    c("## code", s$code, "## exprs", unlist(lapply(s$exprs, function(e) deparse(e, width.cutoff = 500L))))
+    c(
+      "## code",
+      s$code,
+      "## exprs",
+      unlist(lapply(s$exprs, function(e) deparse(e, width.cutoff = 500L)))
+    )
   }))
   want <- readLines(test_path("fixtures", "getting_started_passes_off.txt"))
   expect_identical(strsplit(paste(got, collapse = "\n"), "\n", fixed = TRUE)[[1]], want)

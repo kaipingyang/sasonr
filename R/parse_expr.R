@@ -23,7 +23,9 @@ new_parser <- function(tokens) {
 }
 
 parser_saw <- function(p, name) {
-  if (!is.null(p$seen)) p$seen <- c(p$seen, name)
+  if (!is.null(p$seen)) {
+    p$seen <- c(p$seen, name)
+  }
   invisible()
 }
 
@@ -40,7 +42,9 @@ tk_low <- function(p, k = 0L) {
   if (j > p$n) "" else p$low[j]
 }
 tk_line <- function(p, k = 0L) {
-  if (p$n == 0) return(NA_integer_)
+  if (p$n == 0) {
+    return(NA_integer_)
+  }
   p$line[min(p$pos + k, p$n)]
 }
 # An integer constant: a number token with no decimal point or exponent
@@ -81,7 +85,9 @@ expect_kw <- function(p, kw) {
 tk_adjacent <- function(p, k1 = 0L, k2 = 1L) {
   a <- p$pos + k1
   b <- p$pos + k2
-  if (b > p$n) return(FALSE)
+  if (b > p$n) {
+    return(FALSE)
+  }
   p$line[a] == p$line[b] && p$col[b] == p$col[a] + nchar(p$value[a])
 }
 
@@ -92,12 +98,31 @@ tk_adjacent <- function(p, k1 = 0L, k2 = 1L) {
 tok_render <- function(p, from, to) {
   k <- seq.int(from, to)
   lit <- c(date = "d", time = "t", datetime = "dt")
-  if (!all(p$type[k] %in% c("name", "num", "op", "lparen", "rparen", "dot", "comma", "str", "missing", names(lit)))) return(NULL)
+  if (
+    !all(
+      p$type[k] %in%
+        c("name", "num", "op", "lparen", "rparen", "dot", "comma", "str", "missing", names(lit))
+    )
+  ) {
+    return(NULL)
+  }
   q <- p$type[k] %in% c("str", names(lit))
-  txt <- ifelse(q, paste0("'", gsub("'", "''", p$value[k], fixed = TRUE), "'", ifelse(p$type[k] %in% names(lit), lit[p$type[k]], "")),
-                p$value[k])
-  touch <- c(FALSE, p$line[k[-1]] == p$line[k[-length(k)]] & p$col[k[-1]] == p$col[k[-length(k)]] + nchar(p$value[k[-length(k)]]) &
-               !q[-length(k)])
+  txt <- ifelse(
+    q,
+    paste0(
+      "'",
+      gsub("'", "''", p$value[k], fixed = TRUE),
+      "'",
+      ifelse(p$type[k] %in% names(lit), lit[p$type[k]], "")
+    ),
+    p$value[k]
+  )
+  touch <- c(
+    FALSE,
+    p$line[k[-1]] == p$line[k[-length(k)]] &
+      p$col[k[-1]] == p$col[k[-length(k)]] + nchar(p$value[k[-length(k)]]) &
+      !q[-length(k)]
+  )
   paste0(ifelse(touch, "", " "), txt, collapse = "") |> sub(pattern = "^ ", replacement = "")
 }
 
@@ -117,7 +142,9 @@ sas_parse_expr <- function(text, where = FALSE) {
   p <- new_parser(sas_lex(text))
   p$where_ctx <- where
   e <- parse_expr(p)
-  if (!at_eof(p)) abort_syntax(paste("unexpected", tok_desc(p)), tk_line(p))
+  if (!at_eof(p)) {
+    abort_syntax(paste("unexpected", tok_desc(p)), tk_line(p))
+  }
   e
 }
 
@@ -135,8 +162,11 @@ peek_infix <- function(p) {
   if (t == "op") {
     v <- tk_val(p)
     base <- sub(":", "", v, fixed = TRUE)
-    if (base %in% cmp_ops) return(sas_infix("cmp", v, "cmp", ctx))
-    return(switch(v,
+    if (base %in% cmp_ops) {
+      return(sas_infix("cmp", v, "cmp", ctx))
+    }
+    return(switch(
+      v,
       "|" = sas_infix("binary", "or", "or", ctx),
       "&" = sas_infix("binary", "and", "and", ctx),
       "||" = ,
@@ -147,13 +177,21 @@ peek_infix <- function(p) {
       "**" = sas_infix("binary", v, v, ctx),
       "><" = if (p$where_ctx) {
         abort_unsupported("the >< operator in a WHERE expression", tk_line(p))
-      } else sas_infix("binary", "min", "min", ctx),
-      "<>" = if (p$where_ctx) sas_infix("cmp", "^=", "cmp", ctx) else sas_infix("binary", "max", "max", ctx),
+      } else {
+        sas_infix("binary", "min", "min", ctx)
+      },
+      "<>" = if (p$where_ctx) {
+        sas_infix("cmp", "^=", "cmp", ctx)
+      } else {
+        sas_infix("binary", "max", "max", ctx)
+      },
       "?" = if (p$where_ctx) sas_infix("contains", "contains", "contains", ctx) else NULL, # WHERE: ? is CONTAINS
       NULL
     ))
   }
-  if (t != "name") return(NULL)
+  if (t != "name") {
+    return(NULL)
+  }
   low <- tk_low(p)
   if (low %in% names(mnemonic_cmp)) {
     # GE: / EQ: ... the colon modifier on a mnemonic operator (prefix compare)
@@ -162,7 +200,8 @@ peek_infix <- function(p) {
     }
     return(sas_infix("cmp", mnemonic_cmp[[low]], "cmp", ctx))
   }
-  switch(low,
+  switch(
+    low,
     or = sas_infix("binary", "or", "or", ctx),
     and = sas_infix("binary", "and", "and", ctx),
     min = sas_infix("binary", "min", "min", ctx),
@@ -170,8 +209,12 @@ peek_infix <- function(p) {
     "in" = sas_infix("in", "in", "in", ctx),
     not = {
       nxt <- tk_low(p, 1L)
-      if (tk_type(p, 1L) != "name") return(NULL)
-      if (nxt == "in") return(sas_infix("in", "in", "in", ctx, ntok = 2L, negate = TRUE))
+      if (tk_type(p, 1L) != "name") {
+        return(NULL)
+      }
+      if (nxt == "in") {
+        return(sas_infix("in", "in", "in", ctx, ntok = 2L, negate = TRUE))
+      }
       if (p$where_ctx && nxt %in% c("between", "contains", "like")) {
         return(sas_infix(nxt, nxt, nxt, ctx, ntok = 2L, negate = TRUE))
       }
@@ -190,10 +233,18 @@ peek_infix <- function(p) {
 # Every node that parse_expr() returns carries one, with the class
 # c("sas_<node>", "sas_node").
 node_span <- function(p, node, start) {
-  if (!is.list(node) || !is.character(node$node)) return(node)
+  if (!is.list(node) || !is.character(node$node)) {
+    return(node)
+  }
   last <- max(start, p$pos - 1L)
-  node$span <- c(tok = start, tok_end = last, line = p$line[start], col = p$col[start],
-                 end_line = p$line[last], end_col = p$col[last])
+  node$span <- c(
+    tok = start,
+    tok_end = last,
+    line = p$line[start],
+    col = p$col[start],
+    end_line = p$line[last],
+    end_col = p$col[last]
+  )
   class(node) <- c(paste0("sas_", node$node), "sas_node")
   node
 }
@@ -205,7 +256,9 @@ parse_expr <- function(p, min_bp = 1L) {
   st <- list(cond_bp = NA_integer_, used = "")
   repeat {
     info <- peek_infix(p)
-    if (is.null(info) || info$bp < min_bp) break
+    if (is.null(info) || info$bp < min_bp) {
+      break
+    }
     sas_op_check(st, info, p)
     line <- tk_line(p)
     col <- tk_col(p)
@@ -213,15 +266,27 @@ parse_expr <- function(p, min_bp = 1L) {
 
     if (info$kind == "cmp") {
       rhs <- parse_expr(p, info$bp + 1L)
-      lhs <- node_span(p, sas_op_compare(lhs, sub(":", "", info$op, fixed = TRUE), endsWith(info$op, ":"), rhs, line, last_cmp,
-                                         expr_ctx(p)), start)
+      lhs <- node_span(
+        p,
+        sas_op_compare(
+          lhs,
+          sub(":", "", info$op, fixed = TRUE),
+          endsWith(info$op, ":"),
+          rhs,
+          line,
+          last_cmp,
+          expr_ctx(p)
+        ),
+        start
+      )
       last_cmp <- TRUE
       st <- sas_op_after(info)
       next
     }
     last_cmp <- FALSE
 
-    lhs <- switch(info$kind,
+    lhs <- switch(
+      info$kind,
       binary = {
         p$operand_of <- info$op
         rhs <- parse_expr(p, if (info$right) info$bp else info$bp + 1L)
@@ -234,15 +299,29 @@ parse_expr <- function(p, min_bp = 1L) {
         hi <- parse_expr(p, info$bp + 1L)
         list(node = "between", lhs = lhs, lo = lo, hi = hi, negate = info$negate, line = line)
       },
-      contains = list(node = "contains", lhs = lhs, rhs = parse_expr(p, info$bp + 1L), negate = info$negate, line = line),
-      like = list(node = "like", lhs = lhs, rhs = parse_expr(p, info$bp + 1L), negate = info$negate, line = line),
+      contains = list(
+        node = "contains",
+        lhs = lhs,
+        rhs = parse_expr(p, info$bp + 1L),
+        negate = info$negate,
+        line = line
+      ),
+      like = list(
+        node = "like",
+        lhs = lhs,
+        rhs = parse_expr(p, info$bp + 1L),
+        negate = info$negate,
+        line = line
+      ),
       is = {
         negate <- FALSE
         if (is_kw(p, "not")) {
           negate <- TRUE
           advance(p)
         }
-        if (!is_kw(p, c("missing", "null"))) abort_syntax("expected MISSING or NULL after IS", line)
+        if (!is_kw(p, c("missing", "null"))) {
+          abort_syntax("expected MISSING or NULL after IS", line)
+        }
         advance(p)
         list(node = "is_missing", lhs = lhs, negate = negate, line = line)
       }
@@ -267,10 +346,18 @@ parse_prefix <- function(p, min_bp = 1L) {
   v <- tk_val(p)
   line <- tk_line(p)
   col <- tk_col(p)
-  switch(t,
+  switch(
+    t,
     num = {
       advance(p)
-      return(list(node = "num", value = sas_num_literal(v, line), text = v, kind = "num", line = line, col = col))
+      return(list(
+        node = "num",
+        value = sas_num_literal(v, line),
+        text = v,
+        kind = "num",
+        line = line,
+        col = col
+      ))
     },
     str = {
       advance(p)
@@ -280,7 +367,9 @@ parse_prefix <- function(p, min_bp = 1L) {
     time = ,
     datetime = {
       val <- sas_parse_dt_literal(v, t)
-      if (is.na(val)) abort_syntax(paste0("invalid ", t, " constant '", v, "'"), line)
+      if (is.na(val)) {
+        abort_syntax(paste0("invalid ", t, " constant '", v, "'"), line)
+      }
       advance(p)
       return(list(node = "num", value = val, text = v, kind = t, line = line, col = col))
     },
@@ -290,7 +379,10 @@ parse_prefix <- function(p, min_bp = 1L) {
     },
     str_macro = ,
     macro = ,
-    macro_var = abort_unsupported(paste0("macro reference ", v, " (macro language not implemented)"), line),
+    macro_var = abort_unsupported(
+      paste0("macro reference ", v, " (macro language not implemented)"),
+      line
+    ),
     namelit = abort_unsupported("name literals ('...'n)", line),
     hexstr = {
       advance(p)
@@ -310,7 +402,9 @@ parse_prefix <- function(p, min_bp = 1L) {
         name <- switch(v, "-" = "neg", "+" = "pos", "^" = "not")
         o <- sas_prefix_op(name, expr_ctx(p), min_bp, p, sign, operand_of)
         advance(p)
-        if (name != "not") p$prefix_sign <- name
+        if (name != "not") {
+          p$prefix_sign <- name
+        }
         on.exit(p$prefix_sign <- NULL, add = TRUE)
         p$operand_of <- name
         arg <- parse_expr(p, o$bp)
@@ -319,7 +413,9 @@ parse_prefix <- function(p, min_bp = 1L) {
     },
     name = return(parse_name_primary(p, min_bp, operand_of))
   )
-  if (t == "semi") expr_missing_operand(p, value_start, operand_of, line, col)
+  if (t == "semi") {
+    expr_missing_operand(p, value_start, operand_of, line, col)
+  }
   abort_syntax(paste("unexpected", tok_desc(p), "in expression"), line)
 }
 
@@ -334,8 +430,13 @@ expr_missing_operand <- function(p, value_start, operand_of, line, col) {
     abort_syntax_numbered(paste(head, "INPUT, PUT. (ERROR 22-322)"), line, col, ";")
   }
   if (identical(operand_of, "+") && (p$paren_depth %||% 0L) >= 1L) {
-    abort_syntax_numbered(paste(head, "arrayname, (, +, -, INPUT, NOT, PUT, ^, _NEW_, ~. (ERROR 22-322)"), line, col, ";",
-                          also = "ERROR 76-322: Syntax error, statement will be ignored.")
+    abort_syntax_numbered(
+      paste(head, "arrayname, (, +, -, INPUT, NOT, PUT, ^, _NEW_, ~. (ERROR 22-322)"),
+      line,
+      col,
+      ";",
+      also = "ERROR 76-322: Syntax error, statement will be ignored."
+    )
   }
   invisible()
 }
@@ -351,19 +452,31 @@ parse_name_primary <- function(p, min_bp = 1L, operand_of = NULL) {
     return(list(node = "unary", op = "not", arg = parse_expr(p, o$bp), line = line))
   }
   # first.x / last.x
-  if (low %in% c("first", "last") && tk_type(p, 1L) == "dot" && tk_type(p, 2L) == "name" &&
-      tk_adjacent(p, 0L, 1L) && tk_adjacent(p, 1L, 2L)) {
+  if (
+    low %in%
+      c("first", "last") &&
+      tk_type(p, 1L) == "dot" &&
+      tk_type(p, 2L) == "name" &&
+      tk_adjacent(p, 0L, 1L) &&
+      tk_adjacent(p, 1L, 2L)
+  ) {
     name <- paste0(low, ".", tk_low(p, 2L))
     advance(p, 3L)
     parser_saw(p, name)
     return(list(node = "var", name = name, text = name, line = line))
   }
-  if (tk_type(p, 1L) == "dot" && tk_adjacent(p, 0L, 1L)) return(parse_obj_ref(p))
-  if (low == "_new_") abort_unsupported("the _NEW_ operator (component objects are created by DECLARE)", line)
+  if (tk_type(p, 1L) == "dot" && tk_adjacent(p, 0L, 1L)) {
+    return(parse_obj_ref(p))
+  }
+  if (low == "_new_") {
+    abort_unsupported("the _NEW_ operator (component objects are created by DECLARE)", line)
+  }
   if (tk_type(p, 1L) == "lbrace" || (tk_type(p, 1L) == "lparen" && low %in% p$arrays)) {
     return(parse_array_ref(p))
   }
-  if (tk_type(p, 1L) == "lparen") return(parse_call(p))
+  if (tk_type(p, 1L) == "lparen") {
+    return(parse_call(p))
+  }
   advance(p)
   parser_saw(p, low)
   list(node = "var", name = low, text = tk_val(p, -1L), line = line, col = col)
@@ -377,10 +490,14 @@ parse_obj_ref <- function(p) {
   line <- tk_line(p)
   col <- tk_col(p)
   obj <- tk_low(p)
-  if (tk_type(p, 2L) != "name" || !tk_adjacent(p, 1L, 2L)) abort_syntax(paste0("expecting a method or attribute name after ", toupper(obj), "."), line)
+  if (tk_type(p, 2L) != "name" || !tk_adjacent(p, 1L, 2L)) {
+    abort_syntax(paste0("expecting a method or attribute name after ", toupper(obj), "."), line)
+  }
   m <- tk_low(p, 2L)
   advance(p, 3L)
-  if (tk_type(p) != "lparen") return(list(node = "obj_attr", obj = obj, attr = m, line = line, col = col))
+  if (tk_type(p) != "lparen") {
+    return(list(node = "obj_attr", obj = obj, attr = m, line = line, col = col))
+  }
   list(node = "method", obj = obj, method = m, args = parse_obj_args(p), line = line, col = col)
 }
 
@@ -415,7 +532,9 @@ parse_array_ref <- function(p) {
   line <- tk_line(p)
   close <- if (tk_type(p, 1L) == "lparen") "rparen" else "rbrace"
   advance(p, 2L)
-  if (is_op(p, "*")) abort_unsupported(paste0("array reference ", name, "{*} outside an OF list"), line)
+  if (is_op(p, "*")) {
+    abort_unsupported(paste0("array reference ", name, "{*} outside an OF list"), line)
+  }
   idx <- list(parse_expr(p))
   while (tk_type(p) == "comma") {
     advance(p)
@@ -426,7 +545,9 @@ parse_array_ref <- function(p) {
 }
 
 tk_col <- function(p, k = 0L) {
-  if (p$n == 0) return(NA_integer_)
+  if (p$n == 0) {
+    return(NA_integer_)
+  }
   p$col[min(p$pos + k, p$n)]
 }
 
@@ -435,12 +556,19 @@ tk_col <- function(p, k = 0L) {
 parse_put_input_call <- function(p, name, line, col, arg_parser = parse_expr) {
   arg <- arg_parser(p)
   # PUT(x) / INPUT(s): the parser expects an operator at `)` and ignores the
-  # statement [measured]
+  # statement
   if (tk_type(p) == "rparen") {
-    abort_syntax_numbered("Expecting an arithmetic operator. (ERROR 388-185)", line, tk_col(p), ")",
-                          also = "ERROR 76-322: Syntax error, statement will be ignored.")
+    abort_syntax_numbered(
+      "Expecting an arithmetic operator. (ERROR 388-185)",
+      line,
+      tk_col(p),
+      ")",
+      also = "ERROR 76-322: Syntax error, statement will be ignored."
+    )
   }
-  if (tk_type(p) != "comma") abort_syntax(paste0("expected ',' and a format in ", toupper(name), "()"), line)
+  if (tk_type(p) != "comma") {
+    abort_syntax(paste0("expected ',' and a format in ", toupper(name), "()"), line)
+  }
   advance(p)
   qq <- ""
   if (name == "input" && is_op(p, "?")) {
@@ -452,12 +580,26 @@ parse_put_input_call <- function(p, name, line, col, arg_parser = parse_expr) {
   }
   fmt <- parse_format(p)
   align <- NULL
-  if (name == "put" && is_op(p, "-") && tk_type(p, 1L) == "name" && tk_low(p, 1L) %in% c("l", "r", "c")) {
+  if (
+    name == "put" &&
+      is_op(p, "-") &&
+      tk_type(p, 1L) == "name" &&
+      tk_low(p, 1L) %in% c("l", "r", "c")
+  ) {
     align <- tk_low(p, 1L)
     advance(p, 2L)
   }
   expect_type(p, "rparen", paste0("')' to close ", toupper(name), "()"))
-  list(node = "call", name = name, args = list(arg), fmt = fmt, qq = qq, align = align, line = line, col = col)
+  list(
+    node = "call",
+    name = name,
+    args = list(arg),
+    fmt = fmt,
+    qq = qq,
+    align = align,
+    line = line,
+    col = col
+  )
 }
 
 parse_call <- function(p) {
@@ -465,7 +607,9 @@ parse_call <- function(p) {
   line <- tk_line(p)
   col <- tk_col(p)
   advance(p, 2L)
-  if (name %in% c("put", "input")) return(parse_put_input_call(p, name, line, col))
+  if (name %in% c("put", "input")) {
+    return(parse_put_input_call(p, name, line, col))
+  }
   args <- list()
   if (tk_type(p) == "rparen") {
     advance(p)
@@ -515,7 +659,9 @@ parse_varlist_item <- function(p) {
     return(list(kind = "prefix", prefix = nm))
   }
   advance(p)
-  if (nm %in% c("_numeric_", "_character_", "_all_")) return(list(kind = "special", name = nm))
+  if (nm %in% c("_numeric_", "_character_", "_all_")) {
+    return(list(kind = "special", name = nm))
+  }
   list(kind = "name", name = nm, text = tk_val(p, -1L))
 }
 
@@ -523,7 +669,9 @@ parse_of_list <- function(p) {
   line <- tk_line(p)
   advance(p) # OF
   items <- list()
-  while (tk_type(p) == "name") items <- c(items, list(parse_varlist_item(p)))
+  while (tk_type(p) == "name") {
+    items <- c(items, list(parse_varlist_item(p)))
+  }
   list(node = "of", items = items, line = line)
 }
 
@@ -531,7 +679,9 @@ parse_constant <- function(p, what = "constant") {
   line <- tk_line(p)
   sign <- 1
   if (is_op(p, c("-", "+"))) {
-    if (tk_val(p) == "-") sign <- -1
+    if (tk_val(p) == "-") {
+      sign <- -1
+    }
     advance(p)
     if (tk_type(p) != "num") abort_syntax(paste("expected a number in", what), line)
   }
@@ -539,7 +689,13 @@ parse_constant <- function(p, what = "constant") {
   v <- tk_val(p)
   if (t == "num") {
     advance(p)
-    return(list(node = "num", value = sign * sas_num_literal(v, line), text = paste0(if (sign < 0) "-", v), kind = "num", line = line))
+    return(list(
+      node = "num",
+      value = sign * sas_num_literal(v, line),
+      text = paste0(if (sign < 0) "-", v),
+      kind = "num",
+      line = line
+    ))
   }
   if (t == "str") {
     advance(p)
@@ -549,8 +705,13 @@ parse_constant <- function(p, what = "constant") {
     advance(p)
     return(list(node = "num", value = sas_parse_dt_literal(v, t), text = v, kind = t, line = line))
   }
-  if (t == "dot" && tk_type(p, 1L) == "name" && tk_adjacent(p, 0L, 1L) && nchar(tk_val(p, 1L)) == 1L &&
-      grepl("^[A-Za-z_]$", tk_val(p, 1L))) {
+  if (
+    t == "dot" &&
+      tk_type(p, 1L) == "name" &&
+      tk_adjacent(p, 0L, 1L) &&
+      nchar(tk_val(p, 1L)) == 1L &&
+      grepl("^[A-Za-z_]$", tk_val(p, 1L))
+  ) {
     # special missing value such as .A in a list of constants (RETAIN, ARRAY)
     code <- paste0(".", toupper(tk_val(p, 1L)))
     advance(p, 2L)
@@ -572,14 +733,23 @@ parse_in_list <- function(p, lhs, negate, line) {
   if (is_op(p, ":")) {
     # IN: compares prefixes, as =: does: x in: (a, b) is (x =: a) or (x =: b)
     advance(p)
-    if (!lhs$node %in% c("var", "str", "num")) abort_unsupported("IN: with an operand other than a variable or a constant", line)
+    if (!lhs$node %in% c("var", "str", "num")) {
+      abort_unsupported("IN: with an operand other than a variable or a constant", line)
+    }
     e <- parse_in_list(p, lhs, FALSE, line)
     cmp <- lapply(e$items, function(it) {
-      if (!it$node %in% c("str", "num")) abort_unsupported("IN: with a value range or a non-constant item", line)
+      if (!it$node %in% c("str", "num")) {
+        abort_unsupported("IN: with a value range or a non-constant item", line)
+      }
       list(node = "compare", op = "=", colon = TRUE, lhs = lhs, rhs = it, line = line)
     })
-    if (length(cmp) == 0) abort_unsupported("IN: with an empty list", line)
-    out <- Reduce(function(a, b) list(node = "binary", op = "or", lhs = a, rhs = b, line = line), cmp)
+    if (length(cmp) == 0) {
+      abort_unsupported("IN: with an empty list", line)
+    }
+    out <- Reduce(
+      function(a, b) list(node = "binary", op = "or", lhs = a, rhs = b, line = line),
+      cmp
+    )
     return(if (negate) list(node = "unary", op = "not", arg = out, line = line) else out)
   }
   expect_type(p, "lparen", "'(' after IN")
@@ -597,7 +767,9 @@ parse_in_list <- function(p, lhs, negate, line) {
     if (is_op(p, ":")) {
       advance(p)
       to <- parse_constant(p, "IN range bound")
-      if (item$node != "num" || to$node != "num") abort_syntax("IN range bounds must be numbers", line)
+      if (item$node != "num" || to$node != "num") {
+        abort_syntax("IN range bounds must be numbers", line)
+      }
       item <- list(node = "range", from = item$value, to = to$value)
     }
     items <- c(items, list(item))
@@ -608,7 +780,8 @@ parse_in_list <- function(p, lhs, negate, line) {
 # Compact S-expression rendering of an expression AST (for tests and debugging).
 expr_to_sexpr <- function(e) {
   s <- function(x) expr_to_sexpr(x)
-  switch(e$node,
+  switch(
+    e$node,
     num = e$text,
     str = paste0("'", e$value, "'"),
     missing = e$code,
@@ -616,24 +789,117 @@ expr_to_sexpr <- function(e) {
     unary = paste0("(", if (e$op == "-") "neg" else e$op, " ", s(e$arg), ")"),
     binary = paste0("(", e$op, " ", s(e$lhs), " ", s(e$rhs), ")"),
     compare = paste0("(", e$op, if (isTRUE(e$colon)) ":", " ", s(e$lhs), " ", s(e$rhs), ")"),
-    chain = paste0("(chain ", paste(e$ops, collapse = " "), " ", paste(vapply(e$args, s, ""), collapse = " "), ")"),
-    "in" = paste0("(", if (e$negate) "not-in" else "in", " ", s(e$lhs), " ",
-                  paste(vapply(e$items, function(it) if (it$node == "range") paste0(it$from, ":", it$to) else s(it), ""), collapse = " "), ")"),
-    between = paste0("(", if (isTRUE(e$negate)) "not-between" else "between", " ", s(e$lhs), " ", s(e$lo), " ", s(e$hi), ")"),
-    contains = paste0("(", if (isTRUE(e$negate)) "not-contains" else "contains", " ", s(e$lhs), " ", s(e$rhs), ")"),
-    like = paste0("(", if (isTRUE(e$negate)) "not-like" else "like", " ", s(e$lhs), " ", s(e$rhs), ")"),
+    chain = paste0(
+      "(chain ",
+      paste(e$ops, collapse = " "),
+      " ",
+      paste(vapply(e$args, s, ""), collapse = " "),
+      ")"
+    ),
+    "in" = paste0(
+      "(",
+      if (e$negate) "not-in" else "in",
+      " ",
+      s(e$lhs),
+      " ",
+      paste(
+        vapply(
+          e$items,
+          function(it) if (it$node == "range") paste0(it$from, ":", it$to) else s(it),
+          ""
+        ),
+        collapse = " "
+      ),
+      ")"
+    ),
+    between = paste0(
+      "(",
+      if (isTRUE(e$negate)) "not-between" else "between",
+      " ",
+      s(e$lhs),
+      " ",
+      s(e$lo),
+      " ",
+      s(e$hi),
+      ")"
+    ),
+    contains = paste0(
+      "(",
+      if (isTRUE(e$negate)) "not-contains" else "contains",
+      " ",
+      s(e$lhs),
+      " ",
+      s(e$rhs),
+      ")"
+    ),
+    like = paste0(
+      "(",
+      if (isTRUE(e$negate)) "not-like" else "like",
+      " ",
+      s(e$lhs),
+      " ",
+      s(e$rhs),
+      ")"
+    ),
     # PROC SQL nodes
     col = if (is.null(e$table)) e$name else paste0(e$table, ".", e$name),
-    in_list = paste0("(", if (isTRUE(e$negate)) "not-in" else "in", " ", s(e$lhs), " ",
-                     paste(vapply(e$items, s, ""), collapse = " "), ")"),
-    is_missing = paste0("(", if (isTRUE(e$negate)) "is-not-missing" else "is-missing", " ", s(e$lhs), ")"),
-    call = paste0("(call ", e$name, paste0(" ", vapply(e$args, function(a) {
-      if (a$node == "of") {
-        paste0("(of ", paste(vapply(a$items, function(it) switch(it$kind,
-          name = it$name, range = paste0(it$from, "-", it$to), prefix = paste0(it$prefix, ":"),
-          array = paste0(it$name, "{*}"), pos_range = paste0(it$from, "--", it$to), it$name), ""), collapse = " "), ")")
-      } else s(a)
-    }, ""), collapse = ""), ")"),
+    in_list = paste0(
+      "(",
+      if (isTRUE(e$negate)) "not-in" else "in",
+      " ",
+      s(e$lhs),
+      " ",
+      paste(vapply(e$items, s, ""), collapse = " "),
+      ")"
+    ),
+    is_missing = paste0(
+      "(",
+      if (isTRUE(e$negate)) "is-not-missing" else "is-missing",
+      " ",
+      s(e$lhs),
+      ")"
+    ),
+    call = paste0(
+      "(call ",
+      e$name,
+      paste0(
+        " ",
+        vapply(
+          e$args,
+          function(a) {
+            if (a$node == "of") {
+              paste0(
+                "(of ",
+                paste(
+                  vapply(
+                    a$items,
+                    function(it) {
+                      switch(
+                        it$kind,
+                        name = it$name,
+                        range = paste0(it$from, "-", it$to),
+                        prefix = paste0(it$prefix, ":"),
+                        array = paste0(it$name, "{*}"),
+                        pos_range = paste0(it$from, "--", it$to),
+                        it$name
+                      )
+                    },
+                    ""
+                  ),
+                  collapse = " "
+                ),
+                ")"
+              )
+            } else {
+              s(a)
+            }
+          },
+          ""
+        ),
+        collapse = ""
+      ),
+      ")"
+    ),
     array_ref = paste0("(aref ", e$name, " ", s(e$index[[1]]), ")"),
     e$node
   )
@@ -643,7 +909,9 @@ expr_to_sexpr <- function(e) {
 # are an error.
 sas_num_literal <- function(v, line = NULL) {
   val <- as.numeric(v)
-  if (is.infinite(val)) abort_syntax(paste0("Invalid number ", v), line)
+  if (is.infinite(val)) {
+    abort_syntax(paste0("Invalid number ", v), line)
+  }
   if (val != 0 && abs(val) < .Machine$double.xmin) {
     abort_syntax(paste0("Invalid number ", v), line)
   }

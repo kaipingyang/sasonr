@@ -634,7 +634,7 @@ NULL
 
 #' Runtime helper: Implicit character-to-numeric conversion of a function argument.
 #'
-#' Implicit character-to-numeric conversion of a function argument. 
+#' Implicit character-to-numeric conversion of a function argument.
 #'
 #' @param x Character value used where a number is expected. Leading and trailing blanks are ignored; a value that is not a valid number gives a missing result with a note in the log.
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
@@ -648,7 +648,7 @@ NULL
 
 #' Runtime helper: Implicit numeric-to-character conversion of a function argument.
 #'
-#' Implicit numeric-to-character conversion of a function argument. 
+#' Implicit numeric-to-character conversion of a function argument.
 #'
 #' @param x Numeric value used where a character value is expected; it is written with the BEST12. format, right-aligned in 12 columns, and a missing value becomes `.`.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
@@ -2188,7 +2188,7 @@ NULL
 
 #' Runtime helper: PROC SQL CASE expression.
 #'
-#' PROC SQL CASE expression. 
+#' PROC SQL CASE expression.
 #'
 #' @param ... Alternating conditions and values of a PROC SQL CASE expression: when1, then1, when2, then2, ..., followed by the ELSE value, which is returned if no condition is true.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
@@ -2201,7 +2201,7 @@ NULL
 
 #' Runtime helper: PROC SQL IN list.
 #'
-#' PROC SQL IN list. 
+#' PROC SQL IN list.
 #'
 #' @param x Value tested by the IN operator; numeric or character.
 #' @param ... List values; the result is 1 if `x` equals any of them (a missing value equals another missing value), else 0.
@@ -2215,7 +2215,7 @@ NULL
 
 #' Runtime helper: PROC SQL LIKE operator.
 #'
-#' PROC SQL LIKE operator. 
+#' PROC SQL LIKE operator.
 #'
 #' @param x Character value tested by LIKE; trailing blanks are ignored.
 #' @param pattern LIKE pattern: percent sign matches any sequence of characters, underscore matches exactly one character, other characters match themselves.
@@ -2230,7 +2230,7 @@ NULL
 
 #' Runtime helper: PROC SQL MONOTONIC().
 #'
-#' PROC SQL MONOTONIC(). 
+#' PROC SQL MONOTONIC().
 #'
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Used by translated code; not a SAS function.
@@ -2241,7 +2241,7 @@ NULL
 
 #' Runtime helper: PROC SQL quantified comparison.
 #'
-#' PROC SQL quantified comparison. 
+#' PROC SQL quantified comparison.
 #'
 #' @param x Left-hand value of the comparison.
 #' @param values Values returned by the subquery.
@@ -2624,4 +2624,3 @@ NULL
 #' @family datetime functions
 #' @name sas_f_yrdif
 NULL
-

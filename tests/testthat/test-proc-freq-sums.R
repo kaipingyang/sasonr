@@ -3,7 +3,11 @@ test_that("the Pearson chi-square adds the cell contributions row by row in doub
   e <- outer(rowSums(tb), colSums(tb)) / sum(tb)
   terms <- (tb - e)^2 / e
   row_wise <- 0
-  for (i in seq_len(nrow(tb))) for (j in seq_len(ncol(tb))) row_wise <- row_wise + terms[i, j]
+  for (i in seq_len(nrow(tb))) {
+    for (j in seq_len(ncol(tb))) {
+      row_wise <- row_wise + terms[i, j]
+    }
+  }
   got <- freq_chisq(tb, seq_len(3), seq_len(4))$pchi
   expect_identical(got, row_wise)
   # the table is chosen so that the extended-precision sum() differs
@@ -31,10 +35,14 @@ proc freq data=t noprint; weight w; tables g / chisq; output out=o n pchi; run;"
   o <- w_all[[match("o", tolower(names(w_all)))]]
   names(o) <- toupper(names(o))
   n <- 0
-  for (v in w) n <- n + v
+  for (v in w) {
+    n <- n + v
+  }
   e <- n / 5
   x2 <- 0
-  for (v in w) x2 <- x2 + (v - e)^2 / e
+  for (v in w) {
+    x2 <- x2 + (v - e)^2 / e
+  }
   expect_identical(o$N, n)
   expect_identical(o[["_PCHI_"]], x2)
 })
@@ -54,7 +62,9 @@ test_that("the common odds ratio sums over the strata in stratum order", {
   n <- a + b + cc + dd
   seq_add <- function(x) {
     acc <- 0
-    for (v in x) acc <- acc + v
+    for (v in x) {
+      acc <- acc + v
+    }
     acc
   }
   expect_identical(r$ormh[1], seq_add(a * dd / n) / seq_add(b * cc / n))

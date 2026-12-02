@@ -15,7 +15,10 @@
 # choices; cg_emit() dispatches on its class. One backend today, the layout of
 # the air formatter (`cg_backend()`, line width 80).
 cg_backend <- function(name = "air", width = 80L) {
-  structure(list(name = name, width = as.integer(width)), class = c(paste0("cg_backend_", name), "cg_backend"))
+  structure(
+    list(name = name, width = as.integer(width)),
+    class = c(paste0("cg_backend_", name), "cg_backend")
+  )
 }
 
 #' The display lines of an item for a backend
@@ -37,7 +40,9 @@ cg_state$width <- 80L
 # statements it comes from (air keeps a call broken after its opening
 # parenthesis, so the layout is stable under air).
 cg_force_break <- function(e) {
-  if (!is.call(e)) return(FALSE)
+  if (!is.call(e)) {
+    return(FALSE)
+  }
   f <- e[[1]]
   is_mut <- identical(f, as.name("mutate")) || (cg_is_ns(f) && identical(f[[3]], as.name("mutate")))
   is_mut && sum(nzchar(names(e)[-1] %||% character())) >= 2L
@@ -47,34 +52,73 @@ cg_force_break <- function(e) {
 cg_flat <- function(e) {
   if (inherits(e, "cg_pipe")) {
     parts <- c(cg_flat(e$src), vapply(e$stages, cg_flat, ""))
-    if (anyNA(parts)) return(NA_character_)
+    if (anyNA(parts)) {
+      return(NA_character_)
+    }
     txt <- paste(parts, collapse = " |> ")
     return(if (is.null(e$target)) txt else paste(cg_flat(cg_target(e$target)), "<-", txt))
   }
-  if (cg_has_brace(e) || cg_has_forced(e)) return(NA_character_)
+  if (cg_has_brace(e) || cg_has_forced(e)) {
+    return(NA_character_)
+  }
   txt <- cg_deparse(e, width = 500L, collapse = NULL)
   if (length(txt) != 1L) NA_character_ else txt
 }
 
 cg_has_forced <- function(e) {
-  if (!is.call(e)) return(FALSE)
-  if (cg_force_break(e)) return(TRUE)
-  for (a in as.list(e)) if (!missing(a) && cg_has_forced(a)) return(TRUE)
+  if (!is.call(e)) {
+    return(FALSE)
+  }
+  if (cg_force_break(e)) {
+    return(TRUE)
+  }
+  for (a in as.list(e)) {
+    if (!missing(a) && cg_has_forced(a)) return(TRUE)
+  }
   FALSE
 }
 
 cg_has_brace <- function(e) {
-  if (!is.call(e)) return(FALSE)
-  if (identical(e[[1]], as.name("{"))) return(TRUE)
-  for (a in as.list(e)) if (!missing(a) && cg_has_brace(a)) return(TRUE)
+  if (!is.call(e)) {
+    return(FALSE)
+  }
+  if (identical(e[[1]], as.name("{"))) {
+    return(TRUE)
+  }
+  for (a in as.list(e)) {
+    if (!missing(a) && cg_has_brace(a)) return(TRUE)
+  }
   FALSE
 }
 
-cg_binary_ops <- c("|>", "&", "|", "&&", "||", "+", "-", "*", "/", "==", "!=", "<", ">", "<=", ">=", "%in%", "%%", "%/%")
+cg_binary_ops <- c(
+  "|>",
+  "&",
+  "|",
+  "&&",
+  "||",
+  "+",
+  "-",
+  "*",
+  "/",
+  "==",
+  "!=",
+  "<",
+  ">",
+  "<=",
+  ">=",
+  "%in%",
+  "%%",
+  "%/%"
+)
 
 # The operands of a left-nested chain of one operator: a & b & c -> a, b, c.
 cg_chain <- function(e, op) {
-  if (is.call(e) && length(e) == 3L && identical(e[[1]], as.name(op))) c(cg_chain(e[[2]], op), list(e[[3]])) else list(e)
+  if (is.call(e) && length(e) == 3L && identical(e[[1]], as.name(op))) {
+    c(cg_chain(e[[2]], op), list(e[[3]]))
+  } else {
+    list(e)
+  }
 }
 
 #' The display lines of an expression or a cg_pipe
@@ -86,7 +130,9 @@ cg_chain <- function(e, op) {
 #' @noRd
 cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
   flat <- if (cg_force_break(e)) NA_character_ else cg_flat(e)
-  if (!is.na(flat) && col + nchar(flat) + tail <= cg_state$width) return(flat)
+  if (!is.na(flat) && col + nchar(flat) + tail <= cg_state$width) {
+    return(flat)
+  }
   pad <- function(lines) c(lines[1], if (length(lines) > 1L) paste0("  ", lines[-1]))
   if (inherits(e, "cg_pipe") && !is.null(e$target)) {
     lhs <- paste0(cg_flat(cg_target(e$target)), " <- ")
@@ -97,14 +143,21 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
     body <- character()
     for (k in seq_along(steps)) {
       last <- k == length(steps)
-      lines <- if (k == 1L) cg_format(steps[[k]], col, if (last) tail else 3L, base) else
+      lines <- if (k == 1L) {
+        cg_format(steps[[k]], col, if (last) tail else 3L, base)
+      } else {
         cg_format(steps[[k]], base + 2L, if (last) tail else 3L, base + 2L)
-      if (!last) lines[length(lines)] <- paste0(lines[length(lines)], " |>")
+      }
+      if (!last) {
+        lines[length(lines)] <- paste0(lines[length(lines)], " |>")
+      }
       body <- c(body, if (k == 1L) lines else paste0("  ", lines))
     }
     return(body)
   }
-  if (!is.call(e)) return(cg_deparse(e, collapse = NULL))
+  if (!is.call(e)) {
+    return(cg_deparse(e, collapse = NULL))
+  }
   f <- e[[1]]
   fn <- if (is.name(f)) as.character(f) else ""
   if (fn %in% c("<-", "=") && length(e) == 3L) {
@@ -113,7 +166,11 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
   }
   if (fn == "{") {
     stmts <- as.list(e)[-1]
-    return(c("{", unlist(lapply(stmts, function(s) paste0("  ", cg_format(s, base + 2L, 0L, base + 2L)))), "}"))
+    return(c(
+      "{",
+      unlist(lapply(stmts, function(s) paste0("  ", cg_format(s, base + 2L, 0L, base + 2L)))),
+      "}"
+    ))
   }
   if (fn == "if") {
     cond <- paste0("if (", cg_flat(e[[2]]), ") ")
@@ -126,7 +183,9 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
     }
     return(out)
   }
-  if (fn == "repeat") return(cg_prefix("repeat ", cg_format(e[[2]], col + 7L, tail, base)))
+  if (fn == "repeat") {
+    return(cg_prefix("repeat ", cg_format(e[[2]], col + 7L, tail, base)))
+  }
   if (fn == "while" && length(e) == 3L) {
     head <- paste0("while (", cg_flat(e[[2]]), ") ")
     return(cg_prefix(head, cg_format(e[[3]], col + nchar(head), tail, base)))
@@ -141,8 +200,14 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
     for (k in seq_along(ops)) {
       last <- k == length(ops)
       tl <- if (last) tail else nchar(fn) + 1L
-      lines <- if (k == 1L) cg_format(ops[[k]], col, tl, base) else cg_format(ops[[k]], base + 2L, tl, base + 2L)
-      if (!last) lines[length(lines)] <- paste0(lines[length(lines)], " ", fn)
+      lines <- if (k == 1L) {
+        cg_format(ops[[k]], col, tl, base)
+      } else {
+        cg_format(ops[[k]], base + 2L, tl, base + 2L)
+      }
+      if (!last) {
+        lines[length(lines)] <- paste0(lines[length(lines)], " ", fn)
+      }
       out <- c(out, if (k == 1L) lines else pad(c("", lines))[-1])
     }
     return(out)
@@ -156,22 +221,36 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
     lines[length(lines)] <- paste0(lines[length(lines)], close)
     return(lines)
   }
-  if (fn %in% c("function", "(", "[", "[[", "$", "@", "::", ":::", "-", "!") || (!is.name(f) && !cg_is_ns(f))) {
+  if (
+    fn %in%
+      c("function", "(", "[", "[[", "$", "@", "::", ":::", "-", "!") ||
+      (!is.name(f) && !cg_is_ns(f))
+  ) {
     return(cg_deparse(e, collapse = NULL))
   }
   # a call: one argument per line
   head <- paste0(cg_flat(f), "(")
   args <- as.list(e)[-1]
   nm <- names(args) %||% rep("", length(args))
-  if (!length(args)) return(paste0(head, ")"))
+  if (!length(args)) {
+    return(paste0(head, ")"))
+  }
   # a last argument in braces hugs the call when the arguments before it fit
   # on the line: `f(a, {` ... `})`
   last <- args[[length(args)]]
   if (is.call(last) && identical(last[[1]], as.name("{")) && !nzchar(nm[length(args)])) {
-    before <- vapply(seq_len(length(args) - 1L), function(k) {
-      fl <- cg_flat(args[[k]])
-      if (is.na(fl)) NA_character_ else paste0(if (nzchar(nm[k])) paste0(cg_name(nm[k]), " = ") else "", fl, ", ")
-    }, "")
+    before <- vapply(
+      seq_len(length(args) - 1L),
+      function(k) {
+        fl <- cg_flat(args[[k]])
+        if (is.na(fl)) {
+          NA_character_
+        } else {
+          paste0(if (nzchar(nm[k])) paste0(cg_name(nm[k]), " = ") else "", fl, ", ")
+        }
+      },
+      ""
+    )
     open <- paste0(head, paste(before, collapse = ""))
     if (!anyNA(before) && col + nchar(open) + 1L <= cg_state$width) {
       lines <- cg_format(last, base, 0L, base)
@@ -183,14 +262,23 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
   body <- vector("list", length(args))
   for (k in seq_along(args)) {
     pre <- if (nzchar(nm[k])) paste0(cg_name(nm[k]), " = ") else ""
-    lines <- cg_prefix(pre, cg_format(args[[k]], base + 2L + nchar(pre), if (k < length(args)) 1L else 0L, base + 2L))
-    if (k < length(args)) lines[length(lines)] <- paste0(lines[length(lines)], ",")
+    lines <- cg_prefix(
+      pre,
+      cg_format(args[[k]], base + 2L + nchar(pre), if (k < length(args)) 1L else 0L, base + 2L)
+    )
+    if (k < length(args)) {
+      lines[length(lines)] <- paste0(lines[length(lines)], ",")
+    }
     body[[k]] <- paste0("  ", lines)
   }
   c(head, unlist(body, use.names = FALSE), ")")
 }
 
-cg_is_ns <- function(f) is.call(f) && length(f) == 3L && (identical(f[[1]], as.name("::")) || identical(f[[1]], as.name(":::")))
+cg_is_ns <- function(f) {
+  is.call(f) &&
+    length(f) == 3L &&
+    (identical(f[[1]], as.name("::")) || identical(f[[1]], as.name(":::")))
+}
 
 cg_name <- function(x) if (make.names(x) == x || x == "...") x else paste0("`", x, "`")
 
@@ -209,26 +297,38 @@ cg_normalize <- function(e) {
     e$stages <- lapply(e$stages, cg_normalize)
     return(e)
   }
-  if (!is.call(e)) return(e)
+  if (!is.call(e)) {
+    return(e)
+  }
   # Only the arguments that are calls can change. They are rewritten in a
   # list and the call is rebuilt once: assigning into the call element by
   # element is quadratic in its length (a c() of thousands of DATALINES lines).
   parts <- as.list(e)
   sub <- which(vapply(parts, is.call, NA))
   sub <- sub[sub > 1L]
-  if (!length(sub)) return(e)
-  for (k in sub) parts[[k]] <- cg_normalize(parts[[k]])
+  if (!length(sub)) {
+    return(e)
+  }
+  for (k in sub) {
+    parts[[k]] <- cg_normalize(parts[[k]])
+  }
   if (identical(parts[[1]], as.name("{")) && length(parts) > 2L) {
     for (k in sub[sub < length(parts)]) {
       s <- parts[[k]]
-      if (identical(s[[1]], as.name("if")) && length(s) == 3L && !(is.call(s[[3]]) && identical(s[[3]][[1]], as.name("{")))) {
+      if (
+        identical(s[[1]], as.name("if")) &&
+          length(s) == 3L &&
+          !(is.call(s[[3]]) && identical(s[[3]][[1]], as.name("{")))
+      ) {
         s[[3]] <- call("{", s[[3]])
         parts[[k]] <- s
       }
     }
   }
   out <- as.call(parts)
-  if (!is.null(attributes(e))) attributes(out) <- attributes(e)
+  if (!is.null(attributes(e))) {
+    attributes(out) <- attributes(e)
+  }
   out
 }
 

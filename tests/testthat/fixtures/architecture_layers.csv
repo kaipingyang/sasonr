@@ -49,6 +49,7 @@ codegen_passes.R,codegen
 codegen_tidy.R,codegen
 script.R,api
 script_comments.R,codegen
+script_layout.R,api
 hash.R,values
 input.R,values
 xpt.R,values

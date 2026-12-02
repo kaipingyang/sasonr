@@ -41,12 +41,16 @@ rt_reset <- function(rt = rt_diag()) {
 rt_error <- function(note = NULL) {
   rt <- rt_diag()
   rt$err <- TRUE
-  if (!is.null(note) && length(rt$notes) < 1000L) rt$notes <- c(rt$notes, note)
+  if (!is.null(note) && length(rt$notes) < 1000L) {
+    rt$notes <- c(rt$notes, note)
+  }
   invisible()
 }
 
 at_text <- function(.at) {
-  if (is.null(.at) || length(.at) < 2 || anyNA(.at)) return("")
+  if (is.null(.at) || length(.at) < 2 || anyNA(.at)) {
+    return("")
+  }
   log_place_check(.at)
   sprintf(" at line %d column %d", as.integer(.at[1]), as.integer(.at[2]))
 }
@@ -57,33 +61,64 @@ arg_ord <- c("first", "second", "third", "fourth", "fifth")
 # shown ("'abababababab'[12 of 200 characters shown]").
 note_chr <- function(v, trim = TRUE) {
   t <- if (trim) sas_rt_rtrim(v) else v
-  if (nchar(t) > 12) return(sprintf("'%s'[12 of %d characters shown]", substr(t, 1L, 12L), nchar(v)))
+  if (nchar(t) > 12) {
+    return(sprintf("'%s'[12 of %d characters shown]", substr(t, 1L, 12L), nchar(v)))
+  }
   paste0("'", if (nzchar(t)) gsub("'", "''", t, fixed = TRUE) else " ", "'")
 }
 
 # `args`/`bad`: the argument values and the failing elements; the NOTE shows
 # the arguments of the failing call, e.g. "Invalid argument to function LOG(-1)".
-note_invalid_arg <- function(fname, argn = NULL, .at = NULL, args = NULL, bad = NULL, numbered = FALSE, math = TRUE,
-                             trim = TRUE) {
+note_invalid_arg <- function(
+  fname,
+  argn = NULL,
+  .at = NULL,
+  args = NULL,
+  bad = NULL,
+  numbered = FALSE,
+  math = TRUE,
+  trim = TRUE
+) {
   if (numbered) {
     # "NOTE: Argument 2 to function SCAN('a b c',0) at line 3 column 7 is invalid."
     i <- if (is.null(bad)) 1L else which(bad)[1]
-    vals <- vapply(args, function(a) {
-      v <- a[min(i, length(a))]
-      if (is.character(v)) note_chr(v) else trimws(sas_fmt_best(v, 12L))
-    }, "")
-    if (math) log_place("math.failed", at = .at, n = sum(bad %||% TRUE))
-    return(rt_error(sprintf("NOTE: Argument %d to function %s(%s)%s is invalid.", argn, toupper(fname),
-                            paste(vals, collapse = ","), at_text(.at))))
+    vals <- vapply(
+      args,
+      function(a) {
+        v <- a[min(i, length(a))]
+        if (is.character(v)) note_chr(v) else trimws(sas_fmt_best(v, 12L))
+      },
+      ""
+    )
+    if (math) {
+      log_place("math.failed", at = .at, n = sum(bad %||% TRUE))
+    }
+    return(rt_error(sprintf(
+      "NOTE: Argument %d to function %s(%s)%s is invalid.",
+      argn,
+      toupper(fname),
+      paste(vals, collapse = ","),
+      at_text(.at)
+    )))
   }
   what <- if (is.null(argn)) "argument" else paste(arg_ord[argn], "argument")
   call <- toupper(fname)
   if (!is.null(args)) {
     i <- if (is.null(bad)) 1L else which(bad)[1]
-    vals <- vapply(args, function(a) {
-      v <- a[min(i, length(a))]
-      if (is.null(v) || length(v) == 0) "" else if (is.character(v)) note_chr(v, trim) else trimws(sas_fmt_best(v, 12L))
-    }, "")
+    vals <- vapply(
+      args,
+      function(a) {
+        v <- a[min(i, length(a))]
+        if (is.null(v) || length(v) == 0) {
+          ""
+        } else if (is.character(v)) {
+          note_chr(v, trim)
+        } else {
+          trimws(sas_fmt_best(v, 12L))
+        }
+      },
+      ""
+    )
     call <- paste0(call, "(", paste(vals, collapse = ","), ")")
     # the failed call also counts as a place where a mathematical operation
     # could not be performed (summary NOTE at the end of the step)
@@ -104,12 +139,21 @@ note_invalid_arg <- function(fname, argn = NULL, .at = NULL, args = NULL, bad = 
 #' @keywords internal
 sas_rt_where_cond <- function(x) {
   rt <- rt_diag()
-  saved <- list(err = rt$err, notes = rt$notes, places = log_places_save(rt), mv_rerun = rt$mv_rerun)
+  saved <- list(
+    err = rt$err,
+    notes = rt$notes,
+    places = log_places_save(rt),
+    mv_rerun = rt$mv_rerun
+  )
   force(x)
   n0 <- length(saved$notes)
   added <- if (length(rt$notes) > n0) rt$notes[(n0 + 1L):length(rt$notes)] else character()
   if (any(startsWith(added, "ERROR"))) {
-    abort_unsupported(paste0("an ERROR of a function in a WHERE condition (", sub("^ERROR: ", "", added[startsWith(added, "ERROR")][1]), ")"))
+    abort_unsupported(paste0(
+      "an ERROR of a function in a WHERE condition (",
+      sub("^ERROR: ", "", added[startsWith(added, "ERROR")][1]),
+      ")"
+    ))
   }
   if (any(startsWith(added, "NOTE: Division by zero detected"))) {
     abort_unsupported("a division by zero in a WHERE condition")
@@ -135,14 +179,18 @@ note_math <- function(.at = NULL, n = 1L) {
 #' @keywords internal
 sas_rt_err_sync <- function(pdv) {
   rt <- rt_diag()
-  if (!rt$err && length(rt$notes) == 0) return(pdv)
+  if (!rt$err && length(rt$notes) == 0) {
+    return(pdv)
+  }
   env <- parent.frame()
   if (length(rt$notes) > 0) {
     # NONOTES leaves out the NOTEs, not the ERRORs and WARNINGs
     log_buffer_add(env, if (rt_notes_on()) rt$notes else rt$notes[!startsWith(rt$notes, "NOTE")])
     rt$notes <- character()
   }
-  if (rt$err) pdv[["_error_"]] <- 1
+  if (rt$err) {
+    pdv[["_error_"]] <- 1
+  }
   rt$err <- FALSE
   pdv
 }
@@ -170,16 +218,24 @@ dump_value <- function(v, fmt) {
 }
 
 #' The lines of PUT _ALL_: every variable of the PDV as `name=value`, then
-#' `_ERROR_` and `_N_`, as in the error dump (measured)
+#' `_ERROR_` and `_N_`, as in the error dump
 #' @export
 #' @keywords internal
 sas_rt_put_all <- function(pdv, st) {
   spec <- st$dump
-  vals <- vapply(seq_along(spec$vars), function(k) {
-    v <- spec$vars[k]
-    paste0(spec$names[k], "=", dump_value(pdv[[v]], spec$fmts[[v]]))
-  }, "")
-  items <- c(vals, paste0("_ERROR_=", dump_value(pdv[["_error_"]], NULL)), paste0("_N_=", dump_value(pdv[["_n_"]], NULL)))
+  vals <- vapply(
+    seq_along(spec$vars),
+    function(k) {
+      v <- spec$vars[k]
+      paste0(spec$names[k], "=", dump_value(pdv[[v]], spec$fmts[[v]]))
+    },
+    ""
+  )
+  items <- c(
+    vals,
+    paste0("_ERROR_=", dump_value(pdv[["_error_"]], NULL)),
+    paste0("_N_=", dump_value(pdv[["_n_"]], NULL))
+  )
   dump_wrap(items, rt_linesize())
 }
 
@@ -192,18 +248,34 @@ sas_rt_put_all <- function(pdv, st) {
 #' @keywords internal
 sas_rt_iter_dump <- function(pdv, spec, inf = NULL) {
   # the state of a row-by-row step holds its dump spec
-  if (is.environment(spec) && !is.null(spec$dump)) spec <- spec$dump
+  if (is.environment(spec) && !is.null(spec$dump)) {
+    spec <- spec$dump
+  }
   err <- pdv[["_error_"]]
-  if (is.null(err) || !sas_rt_true(err)) return(character())
+  if (is.null(err) || !sas_rt_true(err)) {
+    return(character())
+  }
   spec$count <- spec$count + 1L
-  if (spec$count > 20L) return(character())
+  if (spec$count > 20L) {
+    return(character())
+  }
   out <- character()
-  if (!is.null(inf)) out <- input_buffer_lines(inf)
-  vals <- vapply(seq_along(spec$vars), function(k) {
-    v <- spec$vars[k]
-    paste0(spec$names[k], "=", dump_value(pdv[[v]], spec$fmts[[v]]))
-  }, "")
-  items <- c(vals, paste0("_ERROR_=", dump_value(err, NULL)), paste0("_N_=", dump_value(pdv[["_n_"]], NULL)))
+  if (!is.null(inf)) {
+    out <- input_buffer_lines(inf)
+  }
+  vals <- vapply(
+    seq_along(spec$vars),
+    function(k) {
+      v <- spec$vars[k]
+      paste0(spec$names[k], "=", dump_value(pdv[[v]], spec$fmts[[v]]))
+    },
+    ""
+  )
+  items <- c(
+    vals,
+    paste0("_ERROR_=", dump_value(err, NULL)),
+    paste0("_N_=", dump_value(pdv[["_n_"]], NULL))
+  )
   c(out, dump_wrap(items, rt_linesize()))
 }
 
@@ -219,7 +291,9 @@ dump_wrap <- function(items, ls) {
     }
     if (nchar(it) > ls) {
       # an item wider than the line continues on the next lines, cut every `ls` columns
-      if (nzchar(cur)) lines <- c(lines, cur)
+      if (nzchar(cur)) {
+        lines <- c(lines, cur)
+      }
       starts <- seq(1L, nchar(it), by = ls)
       chunks <- substring(it, starts, pmin(starts + ls - 1L, nchar(it)))
       lines <- c(lines, chunks[-length(chunks)])

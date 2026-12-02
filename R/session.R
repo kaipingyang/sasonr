@@ -32,7 +32,8 @@
 # (`sasonr.step_notes`) or at use (`sasonr.strict`, `sasonr.on_error`,
 # `sasonr.sashelp_dir`) are user policy, not session state.
 
-SasSession <- R6::R6Class("SasSession",
+SasSession <- R6::R6Class(
+  "SasSession",
   cloneable = FALSE,
   public = list(
     # work: WORK library: an environment, member name (lower case) -> tibble.
@@ -126,8 +127,16 @@ SasSession <- R6::R6Class("SasSession",
     # @param ... Unused.
     print = function(...) {
       mem <- sort(ls(self$work))
-      cat("<SasSession> WORK: ", length(mem), " data set", if (length(mem) != 1L) "s", if (length(mem)) ": ",
-          paste(toupper(mem), collapse = " "), "\n", sep = "")
+      cat(
+        "<SasSession> WORK: ",
+        length(mem),
+        " data set",
+        if (length(mem) != 1L) "s",
+        if (length(mem)) ": ",
+        paste(toupper(mem), collapse = " "),
+        "\n",
+        sep = ""
+      )
       invisible(self)
     }
   ),
@@ -154,7 +163,10 @@ new_session_options <- function() {
   o$linesize <- 132L
   o$notes <- TRUE
   o$nosyntaxcheck <- FALSE
-  o$center <- isTRUE(getOption("sasonr.center", identical(toupper(Sys.getenv("SASONR_CENTER")), "TRUE")))
+  o$center <- isTRUE(getOption(
+    "sasonr.center",
+    identical(toupper(Sys.getenv("SASONR_CENTER")), "TRUE")
+  ))
   # whether the program set CENTER or NOCENTER (the HTML output is centred
   # unless the program asks for NOCENTER)
   o$center_set <- FALSE
@@ -194,7 +206,9 @@ new_ct_state <- function() {
 # unbinds with NULL) and returns the previously bound session invisibly;
 # callers register the restore with on.exit() before binding.
 sas_rt_active <- function(session) {
-  if (missing(session)) return(.active$session)
+  if (missing(session)) {
+    return(.active$session)
+  }
   old <- .active$session
   .active$session <- session
   .active$rt <- if (is.null(session)) NULL else session$rt
@@ -225,8 +239,10 @@ rt_notes_on <- function() {
 # the outer one corrupted: it is refused before anything is changed.
 session_enter <- function(session) {
   if (isTRUE(session$busy)) {
-    rlang::abort("A session cannot run a submission while another submission to it is running.",
-                 class = "sasonr_error")
+    rlang::abort(
+      "A session cannot run a submission while another submission to it is running.",
+      class = "sasonr_error"
+    )
   }
   session$busy <- TRUE
   invisible(session)

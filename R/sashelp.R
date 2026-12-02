@@ -24,12 +24,18 @@ sashelp_dir <- function() {
 # The files of a member in the local store (NULL when it is not there).
 sashelp_files <- function(name) {
   dir <- sashelp_dir()
-  if (!nzchar(dir) || !dir.exists(dir)) return(NULL)
+  if (!nzchar(dir) || !dir.exists(dir)) {
+    return(NULL)
+  }
   key <- tolower(name)
   rds <- file.path(dir, paste0(key, ".rds"))
-  if (file.exists(rds)) return(list(rds = rds))
+  if (file.exists(rds)) {
+    return(list(rds = rds))
+  }
   ds <- file.path(dir, paste0(key, ".sas7bdat"))
-  if (file.exists(ds)) return(list(sas7bdat = ds, meta = file.path(dir, paste0(key, "_meta.csv"))))
+  if (file.exists(ds)) {
+    return(list(sas7bdat = ds, meta = file.path(dir, paste0(key, "_meta.csv"))))
+  }
   NULL
 }
 
@@ -38,13 +44,26 @@ sashelp_has <- function(name) !is.null(sashelp_files(name))
 sashelp_member <- function(name, line = NULL) {
   key <- tolower(name)
   cached <- sashelp_cache[[key]]
-  if (!is.null(cached)) return(cached)
+  if (!is.null(cached)) {
+    return(cached)
+  }
   f <- sashelp_files(name)
   if (is.null(f)) {
-    abort_unsupported(paste0("SASHELP.", toupper(name), " (not in the SASHELP directory: set ",
-                             "options(sasonr.sashelp_dir) or SASONR_SASHELP_DIR)"), line)
+    abort_unsupported(
+      paste0(
+        "SASHELP.",
+        toupper(name),
+        " (not in the SASHELP directory: set ",
+        "options(sasonr.sashelp_dir) or SASONR_SASHELP_DIR)"
+      ),
+      line
+    )
   }
-  d <- if (!is.null(f$rds)) readRDS(f$rds) else sashelp_read_sas7bdat(f$sas7bdat, f$meta, name, line)
+  d <- if (!is.null(f$rds)) {
+    readRDS(f$rds)
+  } else {
+    sashelp_read_sas7bdat(f$sas7bdat, f$meta, name, line)
+  }
   d <- as.data.frame(d, stringsAsFactors = FALSE)
   # SAS names are case insensitive; sasonr works with the lower-case form
   names(d) <- tolower(names(d))
@@ -57,11 +76,26 @@ sashelp_member <- function(name, line = NULL) {
 # LENGTHC()/SUBSTR()/comparisons depend on).
 sashelp_read_sas7bdat <- function(path, meta_path, name = basename(path), line = NULL) {
   if (!requireNamespace("haven", quietly = TRUE)) {
-    abort_unsupported(paste0("SASHELP.", toupper(name), " (reading the local .sas7bdat copy needs the haven package)"), line)
+    abort_unsupported(
+      paste0(
+        "SASHELP.",
+        toupper(name),
+        " (reading the local .sas7bdat copy needs the haven package)"
+      ),
+      line
+    )
   }
   if (!file.exists(meta_path)) {
-    abort_unsupported(paste0("SASHELP.", toupper(name), " (the column attributes ", basename(meta_path),
-                             " are missing next to the .sas7bdat copy; the declared lengths are not known)"), line)
+    abort_unsupported(
+      paste0(
+        "SASHELP.",
+        toupper(name),
+        " (the column attributes ",
+        basename(meta_path),
+        " are missing next to the .sas7bdat copy; the declared lengths are not known)"
+      ),
+      line
+    )
   }
   m <- utils::read.csv(meta_path, stringsAsFactors = FALSE, colClasses = "character")
   m$length <- as.integer(m$length)
@@ -72,14 +106,34 @@ sashelp_read_sas7bdat <- function(path, meta_path, name = basename(path), line =
   })
   names(d) <- tolower(names(d))
   if (!setequal(tolower(m$name), names(d))) {
-    abort_unsupported(paste0("SASHELP.", toupper(name), " (", basename(meta_path), " does not list the columns of the data set)"), line)
+    abort_unsupported(
+      paste0(
+        "SASHELP.",
+        toupper(name),
+        " (",
+        basename(meta_path),
+        " does not list the columns of the data set)"
+      ),
+      line
+    )
   }
   for (i in seq_len(nrow(m))) {
-    if (m$type[i] != "char") next
+    if (m$type[i] != "char") {
+      next
+    }
     v <- tolower(m$name[i])
     x <- d[[v]]
     if (any(nchar(x[!is.na(x)]) > m$length[i])) {
-      abort_unsupported(paste0("SASHELP.", toupper(name), " (values of ", m$name[i], " longer than its declared length)"), line)
+      abort_unsupported(
+        paste0(
+          "SASHELP.",
+          toupper(name),
+          " (values of ",
+          m$name[i],
+          " longer than its declared length)"
+        ),
+        line
+      )
     }
     pad <- pmax(0L, m$length[i] - nchar(x))
     d[[v]] <- ifelse(is.na(x), NA_character_, paste0(x, strrep(" ", pad)))

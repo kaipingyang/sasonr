@@ -11,7 +11,9 @@ test_that("proc_input() reads the first registered input role: COMPARE's BASE=",
   expect_identical(sasonr:::proc_input_role("print"), "data")
   expect_identical(sasonr:::proc_input_role("transpose"), "data")
   expect_identical(sasonr:::proc_input_role(NULL), "data")
-  s <- sas_session(work = list(a = data.frame(x = c(1, 2, 3), y = c(4, 5, 6)), b = data.frame(x = c(1, 2))))
+  s <- sas_session(
+    work = list(a = data.frame(x = c(1, 2, 3), y = c(4, 5, 6)), b = data.frame(x = c(1, 2)))
+  )
   step <- sas_parse("proc compare base=a compare=b; run;")$steps[[1]]
   # _LAST_ (b) is not the main input: BASE= is
   inp <- sasonr:::proc_input(step, s$meta, "b")
@@ -35,7 +37,10 @@ test_that("proc_input() reads the first registered input role: COMPARE's BASE=",
 
 test_that("proc_listing_titles() heads a listing with the TITLE lines of the settings", {
   lst <- c("line 1", "line 2")
-  expect_identical(sasonr:::proc_listing_titles("means", c("T1", "T2"), lst), c("T1", "T2", "", lst))
+  expect_identical(
+    sasonr:::proc_listing_titles("means", c("T1", "T2"), lst),
+    c("T1", "T2", "", lst)
+  )
   expect_identical(sasonr:::proc_listing_titles("summary", character(), lst), lst)
   # no listing: no titles
   expect_length(sasonr:::proc_listing_titles("means", "T1", character()), 0L)
@@ -44,21 +49,29 @@ test_that("proc_listing_titles() heads a listing with the TITLE lines of the set
   expect_identical(sasonr:::proc_listing_titles("freq", "T1", lst), sas_rt_titles_once("T1", lst))
   # UNIVARIATE: above the page of each analysis variable
   tabs <- list(structure(list(), lines = c("a1", "a2")), structure(list(), lines = "b1"))
-  expect_identical(as.character(sasonr:::proc_listing_titles("univariate", "T1", c("a1", "a2", "b1"), tabs)),
-                   c("T1", "", "a1", "a2", "T1", "", "b1"))
-  expect_identical(sasonr:::proc_listing_titles("univariate", "T1", c("a1", "a2", "b1"), tabs),
-                   sasonr:::univ_listing_titles("T1", tabs))
+  expect_identical(
+    as.character(sasonr:::proc_listing_titles("univariate", "T1", c("a1", "a2", "b1"), tabs)),
+    c("T1", "", "a1", "a2", "T1", "", "b1")
+  )
+  expect_identical(
+    sasonr:::proc_listing_titles("univariate", "T1", c("a1", "a2", "b1"), tabs),
+    sasonr:::univ_listing_titles("T1", tabs)
+  )
   # TABULATE: its own placement (one page here: once above it)
-  expect_identical(sasonr:::proc_listing_titles("tabulate", "T1", lst, pages = 1L),
-                   sasonr:::tab_listing_titles("T1", list(listing = lst, pages = 1L)))
+  expect_identical(
+    sasonr:::proc_listing_titles("tabulate", "T1", lst, pages = 1L),
+    sasonr:::tab_listing_titles("T1", list(listing = lst, pages = 1L))
+  )
 })
 
 test_that("every executed step ends in the step layer, a procedure result merged there", {
   # a program with a DATA step and a PROC MEANS step: the step layer writes
   # the read NOTE, the data set NOTE, SYSERR and the listing
-  prog <- paste0("data a; input x; datalines;\n1\n2\n3\n;\nrun;\n",
-                 "proc means data=a(where=(x > 1)) n mean; var x; output out=m mean=mx; run;\n",
-                 "%put &=syserr;\n")
+  prog <- paste0(
+    "data a; input x; datalines;\n1\n2\n3\n;\nrun;\n",
+    "proc means data=a(where=(x > 1)) n mean; var x; output out=m mean=mx; run;\n",
+    "%put &=syserr;\n"
+  )
   calls <- character()
   withr::local_options(sasonr.step_notes = TRUE)
   merge <- sasonr:::proc_step_merge
@@ -71,8 +84,16 @@ test_that("every executed step ends in the step layer, a procedure result merged
   )
   r <- sas_run(prog)
   expect_identical(calls, "means")
-  expect_true(any(grepl("There were 2 observations read from the data set WORK.A.", r$log, fixed = TRUE)))
-  expect_true(any(grepl("The data set WORK.M has 1 observations and 3 variables.", r$log, fixed = TRUE)))
+  expect_true(any(grepl(
+    "There were 2 observations read from the data set WORK.A.",
+    r$log,
+    fixed = TRUE
+  )))
+  expect_true(any(grepl(
+    "The data set WORK.M has 1 observations and 3 variables.",
+    r$log,
+    fixed = TRUE
+  )))
   expect_true(any(grepl("SYSERR=0", r$log, fixed = TRUE)))
   expect_identical(r$work$m$mx, 2.5)
   expect_true(length(r$listing) > 0L)
@@ -90,17 +111,23 @@ expect_round_trip <- function(prog, args = list()) {
   expect_false(is.null(call), info = prog)
   # a procedure form: the arguments of the inner call of sas_proc_step()
   inner <- if (identical(call[[1]], as.name("sas_proc_step"))) rlang::call_args(call)[[2]] else call
-  for (nm in names(args)) expect_identical(rlang::call_args(inner)[[nm]], args[[nm]], info = prog)
+  for (nm in names(args)) {
+    expect_identical(rlang::call_args(inner)[[nm]], args[[nm]], info = prog)
+  }
   ir <- sasonr:::proc_ir_of_call(call, step$line)
   step$titles <- list()
   expect_identical(sasonr:::proc_ir_core(ir), sasonr:::proc_ir_core(step), info = prog)
 }
 
 test_that("COMPARE output data set arguments (OUT=, OUTSTATS=) survive the round trip", {
-  expect_round_trip("proc compare base=a compare=b out=d outnoequal outbase outcomp outdif; id x; run;",
-                    list(base = "a", compare = "b", out = "d"))
-  expect_round_trip("proc compare base=a compare=b out=d outstats=st noprint; var y; run;",
-                    list(out = "d", outstats = "st"))
+  expect_round_trip(
+    "proc compare base=a compare=b out=d outnoequal outbase outcomp outdif; id x; run;",
+    list(base = "a", compare = "b", out = "d")
+  )
+  expect_round_trip(
+    "proc compare base=a compare=b out=d outstats=st noprint; var y; run;",
+    list(out = "d", outstats = "st")
+  )
   expect_round_trip("proc compare base=a compare=b outstats=st; run;", list(outstats = "st"))
   # data set options on an output data set
   expect_round_trip("proc compare base=a compare=b out=d(keep=x y) outall; id x; run;")
@@ -108,13 +135,24 @@ test_that("COMPARE output data set arguments (OUT=, OUTSTATS=) survive the round
 
 test_that("TABULATE output data set arguments (OUT=) survive the round trip", {
   # (the call is sas_proc_step() with the call of the procedure form)
-  inner <- function(prog) rlang::call_args(rlang::call_args(sasonr:::proc_call_of_ir(sas_parse(prog)$steps[[1]]))[[2]])
+  inner <- function(prog) {
+    rlang::call_args(rlang::call_args(sasonr:::proc_call_of_ir(sas_parse(prog)$steps[[1]]))[[2]])
+  }
   expect_round_trip("proc tabulate data=a out=t; class g; var x; table g, x*mean; run;")
-  expect_identical(inner("proc tabulate data=a out=t; class g; var x; table g, x*mean; run;")[c("data", "out")],
-                   list(data = "a", out = "t"))
+  expect_identical(
+    inner("proc tabulate data=a out=t; class g; var x; table g, x*mean; run;")[c("data", "out")],
+    list(data = "a", out = "t")
+  )
   expect_round_trip("proc tabulate data=a out=t classdata=cd; class g; var x; table g, x; run;")
-  expect_identical(inner("proc tabulate data=a out=t classdata=cd; class g; var x; table g, x; run;")[c("out", "classdata")],
-                   list(out = "t", classdata = "cd"))
+  expect_identical(
+    inner("proc tabulate data=a out=t classdata=cd; class g; var x; table g, x; run;")[c(
+      "out",
+      "classdata"
+    )],
+    list(out = "t", classdata = "cd")
+  )
   # data set options on the output data set
-  expect_round_trip("proc tabulate data=a out=t(drop=_page_ _table_); class g; var x; table g, x*sum; run;")
+  expect_round_trip(
+    "proc tabulate data=a out=t(drop=_page_ _table_); class g; var x; table g, x*sum; run;"
+  )
 })

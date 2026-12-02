@@ -28,10 +28,10 @@ Quantile of the t distribution. See the \href{https://documentation.sas.com/doc/
 old <- options(sasonr.strict = FALSE)
 
 # The t distribution is symmetric about 0, so its median is 0.
-sas_f_tinv(0.5, 5)  # tinv(0.5, 5) = 0
+sas_f_tinv(0.5, 5) # tinv(0.5, 5) = 0
 
 # A missing probability gives a missing result.
-sas_f_tinv(NA_real_, 5)  # tinv(., 5) = .
+sas_f_tinv(NA_real_, 5) # tinv(., 5) = .
 
 options(old)
 }

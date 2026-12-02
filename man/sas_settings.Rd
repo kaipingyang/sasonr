@@ -64,8 +64,13 @@ sas_settings(linesize = 100)
 # TITLE lines head the listing of the procedure
 adlb <- data.frame(arm = c("A", "A", "B", "B"), aval = c(10.2, 11.8, 10.9, 10.4))
 titles <- c("Table 14.1", "Safety population")
-res <- adlb |> sas_proc_means(stats = c(n, mean), class = arm, var = aval,
-                              .settings = sas_settings(titles = titles))
+res <- adlb |>
+  sas_proc_means(
+    stats = c(n, mean),
+    class = arm,
+    var = aval,
+    .settings = sas_settings(titles = titles)
+  )
 sas_listing(res)
 # the snapshot of a session: its options and TITLE lines
 s <- sas_session()

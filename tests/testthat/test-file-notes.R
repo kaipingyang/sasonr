@@ -8,12 +8,16 @@ withr_local_dir <- function(env = parent.frame()) {
 }
 
 # log NOTEs are switched off for most tests (helper-options.R)
-notes_on <- function(env = parent.frame()) withr::local_options(sasonr.step_notes = TRUE, .local_envir = env)
+notes_on <- function(env = parent.frame()) {
+  withr::local_options(sasonr.step_notes = TRUE, .local_envir = env)
+}
 
 test_that("FILE writes PUT output to an external file; MOD appends", {
   d <- withr_local_dir()
-  r <- sas_run("data _null_; x = 1; file 'out.txt'; put 'a' x; run;
-data _null_; file 'out.txt' mod lrecl=1000; put 'b'; run;")
+  r <- sas_run(
+    "data _null_; x = 1; file 'out.txt'; put 'a' x; run;
+data _null_; file 'out.txt' mod lrecl=1000; put 'b'; run;"
+  )
   expect_equal(readLines(file.path(d, "out.txt")), c("a1", "b"))
   expect_false(any(c("a1", "b") %in% msgs(r)))
   # FILE LOG keeps the log as destination
@@ -30,9 +34,15 @@ test_that("FILE writes the empty lines of PUT output", {
 
 test_that("FILE inside a condition, FILE PRINT and unknown options fail loud", {
   withr_local_dir()
-  expect_error(sas_run("data _null_; if 1 then file 'a.txt'; put 'x'; run;"), class = "sasonr_unsupported")
+  expect_error(
+    sas_run("data _null_; if 1 then file 'a.txt'; put 'x'; run;"),
+    class = "sasonr_unsupported"
+  )
   expect_error(sas_run("data _null_; file print; put 'x'; run;"), class = "sasonr_unsupported")
-  expect_error(sas_run("data _null_; file 'a.txt' recfm=v; put 'x'; run;"), class = "sasonr_unsupported")
+  expect_error(
+    sas_run("data _null_; file 'a.txt' recfm=v; put 'x'; run;"),
+    class = "sasonr_unsupported"
+  )
   expect_error(sas_run("data _null_; put 'x'; file 'a.txt'; run;"), class = "sasonr_unsupported")
 })
 
@@ -43,7 +53,10 @@ test_that("OPTIONS LINESIZE= sets the log line size (PUT wrapping, NOTE layout)"
   expect_length(msgs(sas_run(code)), 2)
   expect_length(msgs(sas_run(paste("options linesize=max;", code))), 1)
   log <- msgs(sas_run("options linesize=max; data _null_; x = input('abc', 8.); run;"))
-  expect_true(any(startsWith(log, "NOTE: Mathematical operations could not be performed at the following places. The results of the operations have been set to missing values.")))
+  expect_true(any(startsWith(
+    log,
+    "NOTE: Mathematical operations could not be performed at the following places. The results of the operations have been set to missing values."
+  )))
 })
 
 test_that("implicit conversions of function arguments write the NOTEs", {
@@ -77,7 +90,10 @@ test_that("INPUT() with invalid data is listed in the mathematical-operations NO
 
 test_that("an invalid PRX pattern fails loud (no Perl diagnostic in the log)", {
   notes_on()
-  expect_error(sas_run("data _null_;\n  rx = prxparse('/(abc/');\nrun;"), class = "sasonr_unsupported")
+  expect_error(
+    sas_run("data _null_;\n  rx = prxparse('/(abc/');\nrun;"),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("%SYSFUNC(CATX) with an empty argument reports the %SYSEVALF ERROR and continues", {
@@ -92,7 +108,10 @@ test_that("the PDV dump writes a blank character value as one blank and wraps at
   expect_true("a=  b=  _ERROR_=1 _N_=1" %in% log)
   items <- c(paste0("s=", strrep("ab", 100)), "r= ", "_ERROR_=1", "_N_=1")
   # a value wider than the line continues on the next lines (cut every LINESIZE columns)
-  expect_equal(dump_wrap(items, 132L), c(substr(items[1], 1, 132), paste(substring(items[1], 133), "r=  _ERROR_=1 _N_=1")))
+  expect_equal(
+    dump_wrap(items, 132L),
+    c(substr(items[1], 1, 132), paste(substring(items[1], 133), "r=  _ERROR_=1 _N_=1"))
+  )
   expect_equal(dump_wrap(c("a=1", "b=2"), 132L), "a=1 b=2")
 })
 
@@ -107,15 +126,20 @@ test_that("PROC EXPORT records longer than LRECL=32767 are cut (sas_export_work)
 
 test_that("HEX16. informat reads IEEE 754 bit patterns; invalid digits are invalid data", {
   notes_on()
-  r <- sas_run("data a; x = input('3FF8000000000000', hex16.); y = input('8000000000000000', hex16.);
-  z = input('400921FB54442D18', hex16.); i = input('FF', hex2.); run;")
+  r <- sas_run(
+    "data a; x = input('3FF8000000000000', hex16.); y = input('8000000000000000', hex16.);
+  z = input('400921FB54442D18', hex16.); i = input('FF', hex2.); run;"
+  )
   expect_equal(r$work$a$x, 1.5)
   expect_identical(1 / r$work$a$y, -Inf)
   expect_equal(r$work$a$z, pi)
   expect_equal(r$work$a$i, 255)
   log <- msgs(sas_run("data _null_;\n  x = input('3FF800000000000G', hex16.);\nrun;"))
   expect_true(any(startsWith(log, "NOTE: Invalid argument to function INPUT")))
-  expect_error(sas_run("data _null_; x = input('3FF8', hex16.); run;"), class = "sasonr_unsupported")
+  expect_error(
+    sas_run("data _null_; x = input('3FF8', hex16.); run;"),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("ABS/SIGN return an ordinary missing for special missing; all-missing MIN/SUM are counted", {

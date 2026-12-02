@@ -63,14 +63,32 @@ dsir_slots <- function(an) {
     k <- s$stmt
     if (k %in% c("set", "merge", "update", "input")) {
       n_reader <<- n_reader + 1L
-      dss <- if (k == "input") list() else lapply(s$datasets, function(d) {
-        list(name = d$name, options = d$options, vars = d$vars, out_names = d$out_names,
-             opts = ds_opts_record(d))
-      })
-      acc$source <- c(acc$source, list(list(
-        kind = k, line = s$line, in_block = in_block, reader = n_reader, datasets = dss,
-        end = s$end, nobs = s$nobs, stmt = s
-      )))
+      dss <- if (k == "input") {
+        list()
+      } else {
+        lapply(s$datasets, function(d) {
+          list(
+            name = d$name,
+            options = d$options,
+            vars = d$vars,
+            out_names = d$out_names,
+            opts = ds_opts_record(d)
+          )
+        })
+      }
+      acc$source <- c(
+        acc$source,
+        list(list(
+          kind = k,
+          line = s$line,
+          in_block = in_block,
+          reader = n_reader,
+          datasets = dss,
+          end = s$end,
+          nobs = s$nobs,
+          stmt = s
+        ))
+      )
     } else if (k == "by") {
       # a BY statement belongs to its SET or MERGE statement (the analysis
       # attaches it), wherever it stands
@@ -80,36 +98,58 @@ dsir_slots <- function(an) {
       items <- if (k == "rename") s$pairs else s$items
       acc$sel <- c(acc$sel, list(list(kind = k, line = s$line, in_block = in_block, items = items)))
     } else if (k %in% c("length", "format", "informat", "label", "attrib", "retain", "array")) {
-      content <- switch(k,
-        length = , format = , informat = list(specs = s$specs),
+      content <- switch(
+        k,
+        length = ,
+        format = ,
+        informat = list(specs = s$specs),
         label = list(labels = s$labels, texts = s$texts),
         attrib = list(groups = s$groups),
-        retain = list(groups = lapply(s$groups, function(g) {
-          g$init_values <- lapply(g$init, const_value)
-          g
-        })),
+        retain = list(
+          groups = lapply(s$groups, function(g) {
+            g$init_values <- lapply(g$init, const_value)
+            g
+          })
+        ),
         array = an$arrays[[s$name]]
       )
-      acc$attrs <- c(acc$attrs, list(list(kind = k, line = s$line, in_block = in_block, content = content)))
+      acc$attrs <- c(
+        acc$attrs,
+        list(list(kind = k, line = s$line, in_block = in_block, content = content))
+      )
     }
-    for (ch in stmt_children(s)) visit(ch, TRUE)
+    for (ch in stmt_children(s)) {
+      visit(ch, TRUE)
+    }
   }
-  for (s in an$stmts) visit(s, FALSE)
+  for (s in an$stmts) {
+    visit(s, FALSE)
+  }
 
   wheres <- acc$where
   # the combined statement lists: KEEP/DROP items in order, RENAME pairs (a
   # later pair for the same old name replaces an earlier one)
   sel <- list(keep = list(), drop = list(), rename = character())
   for (x in acc$sel) {
-    if (x$kind == "rename") sel$rename[names(x$items)] <- x$items
-    else sel[[x$kind]] <- c(sel[[x$kind]], x$items)
+    if (x$kind == "rename") {
+      sel$rename[names(x$items)] <- x$items
+    } else {
+      sel[[x$kind]] <- c(sel[[x$kind]], x$items)
+    }
   }
   resolved <- output_specs(an, sel)
-  by <- if (is.null(an$by)) NULL else list(
-    vars = an$by$vars, descending = an$by$descending,
-    # the parser rejects NOTSORTED and GROUPFORMAT
-    notsorted = FALSE, groupformat = FALSE, line = an$by$line
-  )
+  by <- if (is.null(an$by)) {
+    NULL
+  } else {
+    list(
+      vars = an$by$vars,
+      descending = an$by$descending,
+      # the parser rejects NOTSORTED and GROUPFORMAT
+      notsorted = FALSE,
+      groupformat = FALSE,
+      line = an$by$line
+    )
+  }
   outs <- lapply(seq_along(resolved), function(i) {
     o <- an$step$outputs[[i]]
     r <- resolved[[i]]
@@ -122,7 +162,10 @@ dsir_slots <- function(an) {
       effective = slot_where_effective(wheres)$expr
     ),
     select_rename = list(
-      stmts = acc$sel, keep = sel$keep, drop = sel$drop, rename = sel$rename,
+      stmts = acc$sel,
+      keep = sel$keep,
+      drop = sel$drop,
+      rename = sel$rename,
       per_output = lapply(resolved, function(o) o[c("name", "vars", "out_names")])
     ),
     attrs = acc$attrs,
@@ -140,7 +183,9 @@ dsir_slots <- function(an) {
 #' @return The last element of `wheres`, or NULL when there is none.
 #' @noRd
 slot_where_effective <- function(wheres) {
-  if (length(wheres) == 0) return(NULL)
+  if (length(wheres) == 0) {
+    return(NULL)
+  }
   wheres[[length(wheres)]]
 }
 
@@ -242,7 +287,9 @@ dsir_lower <- function(an) {
     ins$stmt <- s
     buf <- g$ins[[g$cur]]
     k <- buf$n + 1L
-    if (k > length(buf$items)) length(buf$items) <- 2L * length(buf$items)
+    if (k > length(buf$items)) {
+      length(buf$items) <- 2L * length(buf$items)
+    }
     buf$items[[k]] <- ins
     buf$n <- k
   }
@@ -263,19 +310,37 @@ dsir_lower <- function(an) {
     loop <- cur_loop(ctx)
     stop_b <- new_block(loop)
     next_b <- new_block(loop)
-    term("branch", s, cond = list(node = "eof", reader = g$reader), true = stop_b, false = next_b, eof = TRUE)
+    term(
+      "branch",
+      s,
+      cond = list(node = "eof", reader = g$reader),
+      true = stop_b,
+      false = next_b,
+      eof = TRUE
+    )
     goto(stop_b)
     term("stop", s, eof = TRUE)
     goto(next_b)
   }
   lower_stmt <- function(s, ctx) {
     if (!s$stmt %in% c(decl_stmts, "datalines", "file", "infile", "null")) {
-      g$starts[[length(g$starts) + 1L]] <- c(block = g$cur, line = as.character(s$line %||% NA_integer_))
+      g$starts[[length(g$starts) + 1L]] <- c(
+        block = g$cur,
+        line = as.character(s$line %||% NA_integer_)
+      )
     }
-    switch(s$stmt,
+    switch(
+      s$stmt,
       assign = emit("assign", s, target = s$target, expr = s$value),
-      substr_assign = emit("assign", s, target = list(node = "var", name = s$var), expr = s$value,
-                           substr = TRUE, pos = s$pos, len = s$len),
+      substr_assign = emit(
+        "assign",
+        s,
+        target = list(node = "var", name = s$var),
+        expr = s$value,
+        substr = TRUE,
+        pos = s$pos,
+        len = s$len
+      ),
       sum = emit("sum", s, target = s$target, expr = s$value),
       set = ,
       merge = ,
@@ -289,12 +354,22 @@ dsir_lower <- function(an) {
         emit("input", s, reader = g$reader, items = s$items)
         end_of_input(s, ctx)
       },
-      output = emit("output", s, targets = s$targets,
-                    index = if (length(s$targets)) match(s$targets, out_names) else seq_along(out_names)),
+      output = emit(
+        "output",
+        s,
+        targets = s$targets,
+        index = if (length(s$targets)) match(s$targets, out_names) else seq_along(out_names)
+      ),
       put = emit("put", s, items = s$items),
       call = emit("call", s, routine = s$routine, args = s$args, targets = s$targets),
       # component objects: instructions of a CALL routine's kind
-      declare = emit("call", s, routine = "declare", args = lapply(s$args, `[[`, "value"), targets = list()),
+      declare = emit(
+        "call",
+        s,
+        routine = "declare",
+        args = lapply(s$args, `[[`, "value"),
+        targets = list()
+      ),
       method = emit("call", s, routine = "method", args = list(s$call), targets = list()),
       "if" = {
         loop <- cur_loop(ctx)
@@ -325,22 +400,53 @@ dsir_lower <- function(an) {
       stop = transfer("stop", s, ctx),
       "return" = transfer("return", s, ctx),
       # LEAVE leaves the innermost DO loop or SELECT group
-      leave = transfer("jump", s, ctx, to = if (isTRUE(ctx$in_select)) ctx$select_join else ctx$loops[[length(ctx$loops)]]$exit),
+      leave = transfer(
+        "jump",
+        s,
+        ctx,
+        to = if (isTRUE(ctx$in_select)) ctx$select_join else ctx$loops[[length(ctx$loops)]]$exit
+      ),
       continue = transfer("jump", s, ctx, to = ctx$loops[[length(ctx$loops)]]$latch),
       do = lower_do(s, ctx),
       select = lower_select(s, ctx),
       # declarative (slots) or step-wide (FILE, INFILE): no instruction
-      where = , by = , keep = , drop = , rename = , length = , format = , informat = ,
-      label = , attrib = , retain = , array = , datalines = , file = , infile = , null = NULL,
-      rlang::abort(sprintf("dsir_lower(): no lowering for the %s statement (line %s)", toupper(s$stmt), s$line %||% "?"),
-           .internal = TRUE)
+      where = ,
+      by = ,
+      keep = ,
+      drop = ,
+      rename = ,
+      length = ,
+      format = ,
+      informat = ,
+      label = ,
+      attrib = ,
+      retain = ,
+      array = ,
+      datalines = ,
+      file = ,
+      infile = ,
+      null = NULL,
+      rlang::abort(
+        sprintf(
+          "dsir_lower(): no lowering for the %s statement (line %s)",
+          toupper(s$stmt),
+          s$line %||% "?"
+        ),
+        .internal = TRUE
+      )
     )
     invisible()
   }
-  lower_body <- function(stmts, ctx) for (s in stmts) lower_stmt(s, ctx)
+  lower_body <- function(stmts, ctx) {
+    for (s in stmts) {
+      lower_stmt(s, ctx)
+    }
+  }
 
   lower_do <- function(s, ctx) {
-    if (s$kind == "block") return(lower_body(s$body, ctx))
+    if (s$kind == "block") {
+      return(lower_body(s$body, ctx))
+    }
     k <- length(g$loops) + 1L
     outer <- cur_loop(ctx)
     lp <- list(id = k, kind = s$kind, var = s$var, line = s$line)
@@ -350,12 +456,24 @@ dsir_lower <- function(an) {
         # the start, TO and BY are evaluated before the index is assigned
         emit("assign", s, target = loop_temp(k, "from"), expr = s$from)
         emit("assign", s, target = loop_temp(k, "to"), expr = s$to)
-        emit("assign", s, target = loop_temp(k, "by"), expr = s$by %||% list(node = "num", value = 1, text = "1"))
+        emit(
+          "assign",
+          s,
+          target = loop_temp(k, "by"),
+          expr = s$by %||% list(node = "num", value = 1, text = "1")
+        )
         emit("assign", s, target = list(node = "var", name = s$var), expr = loop_temp(k, "from"))
       } else {
         # every value is evaluated once, before the first iteration
-        for (j in seq_along(s$values)) emit("assign", s, target = loop_temp(k, paste0("v", j)), expr = s$values[[j]])
-        emit("assign", s, target = loop_temp(k, "index"), expr = list(node = "loop_first", loop = k))
+        for (j in seq_along(s$values)) {
+          emit("assign", s, target = loop_temp(k, paste0("v", j)), expr = s$values[[j]])
+        }
+        emit(
+          "assign",
+          s,
+          target = loop_temp(k, "index"),
+          expr = list(node = "loop_first", loop = k)
+        )
       }
       head <- new_block(outer)
       term("jump", s, to = head)
@@ -366,25 +484,45 @@ dsir_lower <- function(an) {
       incr <- if (identical(wu$kind, "until")) new_block(outer) else latch
       exit <- new_block(outer)
       goto(head)
-      term("branch", s, cond = list(node = "loop_test", loop = k, kind = s$kind), true = wtest %||% body, false = exit)
+      term(
+        "branch",
+        s,
+        cond = list(node = "loop_test", loop = k, kind = s$kind),
+        true = wtest %||% body,
+        false = exit
+      )
       if (!is.null(wtest)) {
         goto(wtest)
         term("branch", s, cond = wu$cond, true = body, false = exit)
       }
       goto(latch)
-      if (identical(wu$kind, "until")) term("branch", s, cond = wu$cond, true = exit, false = incr)
+      if (identical(wu$kind, "until")) {
+        term("branch", s, cond = wu$cond, true = exit, false = incr)
+      }
       goto(incr)
       if (s$kind == "iter") {
-        emit("assign", s, target = list(node = "var", name = s$var), expr = list(node = "loop_next", loop = k))
+        emit(
+          "assign",
+          s,
+          target = list(node = "var", name = s$var),
+          expr = list(node = "loop_next", loop = k)
+        )
       } else {
         emit("assign", s, target = loop_temp(k, "index"), expr = list(node = "loop_next", loop = k))
       }
       term("jump", s, to = head)
       goto(body)
       if (s$kind == "list") {
-        emit("assign", s, target = list(node = "var", name = s$var),
-             expr = list(node = "loop_value", loop = k,
-                         values = lapply(seq_along(s$values), function(j) loop_temp(k, paste0("v", j)))))
+        emit(
+          "assign",
+          s,
+          target = list(node = "var", name = s$var),
+          expr = list(
+            node = "loop_value",
+            loop = k,
+            values = lapply(seq_along(s$values), function(j) loop_temp(k, paste0("v", j)))
+          )
+        )
       }
     } else {
       # DO WHILE: test at the top; DO UNTIL: the body runs once before the test
@@ -393,8 +531,11 @@ dsir_lower <- function(an) {
       exit <- new_block(outer)
       term("jump", s, to = if (s$kind == "while") test else body)
       goto(test)
-      if (s$kind == "while") term("branch", s, cond = s$cond, true = body, false = exit)
-      else term("branch", s, cond = s$cond, true = exit, false = body)
+      if (s$kind == "while") {
+        term("branch", s, cond = s$cond, true = body, false = exit)
+      } else {
+        term("branch", s, cond = s$cond, true = exit, false = body)
+      }
       head <- if (s$kind == "while") test else body
       latch <- test
       goto(body)
@@ -419,16 +560,32 @@ dsir_lower <- function(an) {
     join <- new_block(loop)
     ctx$in_select <- TRUE
     ctx$select_join <- join
-    if (!is.null(s$expr)) emit("assign", s, target = list(node = "select_temp", select = k), expr = s$expr)
+    if (!is.null(s$expr)) {
+      emit("assign", s, target = list(node = "select_temp", select = k), expr = s$expr)
+    }
     no_match <- function() {
-      if (isTRUE(s$has_otherwise)) lower_stmt(s$otherwise, ctx)
-      else transfer("abort", s, ctx, kind = "select", msg = "no WHEN clause matched and there is no OTHERWISE clause")
+      if (isTRUE(s$has_otherwise)) {
+        lower_stmt(s$otherwise, ctx)
+      } else {
+        transfer(
+          "abort",
+          s,
+          ctx,
+          kind = "select",
+          msg = "no WHEN clause matched and there is no OTHERWISE clause"
+        )
+      }
     }
     for (w in s$whens) {
       body <- new_block(loop)
       nxt <- new_block(loop)
-      term("branch", w, cond = list(node = "when_test", select = k, has_expr = !is.null(s$expr), values = w$values),
-           true = body, false = nxt)
+      term(
+        "branch",
+        w,
+        cond = list(node = "when_test", select = k, has_expr = !is.null(s$expr), values = w$values),
+        true = body,
+        false = nxt
+      )
       goto(body)
       lower_stmt(w$body, ctx)
       term("jump", w, to = join)
@@ -454,7 +611,9 @@ dsir_lower <- function(an) {
   while (length(todo)) {
     id <- todo[1]
     todo <- todo[-1]
-    if (id %in% seen) next
+    if (id %in% seen) {
+      next
+    }
     seen <- c(seen, id)
     todo <- c(todo, dsir_succ(g$blocks[[id]]$term))
   }
@@ -478,11 +637,7 @@ dsir_lower <- function(an) {
 #' Successor block ids of a terminator
 #' @noRd
 dsir_succ <- function(t) {
-  switch(t$term,
-    jump = t$to,
-    branch = unique(c(t$true, t$false)),
-    character()
-  )
+  switch(t$term, jump = t$to, branch = unique(c(t$true, t$false)), character())
 }
 
 #' LAG/DIF call sites of the blocks
@@ -494,19 +649,37 @@ dsir_succ <- function(t) {
 dsir_lag_sites <- function(blocks) {
   acc <- list()
   walk <- function(x, b) {
-    if (!is.list(x)) return(invisible())
-    if (!is.null(x$site) && !is.null(x$lag)) {
-      acc[[length(acc) + 1L]] <<- data.frame(id = vctrs::vec_cast(x$site, integer()), fn = x$lag$kind,
-                                             n = vctrs::vec_cast(x$lag$n, integer()), block = b, stringsAsFactors = FALSE)
+    if (!is.list(x)) {
+      return(invisible())
     }
-    for (y in x) walk(y, b)
+    if (!is.null(x$site) && !is.null(x$lag)) {
+      acc[[length(acc) + 1L]] <<- data.frame(
+        id = vctrs::vec_cast(x$site, integer()),
+        fn = x$lag$kind,
+        n = vctrs::vec_cast(x$lag$n, integer()),
+        block = b,
+        stringsAsFactors = FALSE
+      )
+    }
+    for (y in x) {
+      walk(y, b)
+    }
   }
   for (b in blocks) {
-    for (i in b$instrs) walk(i[setdiff(names(i), "stmt")], b$id)
+    for (i in b$instrs) {
+      walk(i[setdiff(names(i), "stmt")], b$id)
+    }
     if (identical(b$term$term, "branch")) walk(b$term$cond, b$id)
   }
-  if (!length(acc)) return(data.frame(id = integer(), fn = character(), n = integer(), block = character(),
-                                      stringsAsFactors = FALSE))
+  if (!length(acc)) {
+    return(data.frame(
+      id = integer(),
+      fn = character(),
+      n = integer(),
+      block = character(),
+      stringsAsFactors = FALSE
+    ))
+  }
   out <- vctrs::vec_rbind(!!!acc)
   out <- out[!duplicated(out$id), ]
   out <- out[order(out$id), ]
@@ -525,11 +698,25 @@ dsir_lag_sites <- function(blocks) {
 dsir_dump <- function(x, print = FALSE) {
   L <- character()
   for (b in x$blocks) {
-    L <- c(L, paste0(b$id, if (identical(b$id, x$entry)) " (entry)", if (!is.null(b$loop)) sprintf(" (loop %d)", b$loop), ":"))
+    L <- c(
+      L,
+      paste0(
+        b$id,
+        if (identical(b$id, x$entry)) " (entry)",
+        if (!is.null(b$loop)) sprintf(" (loop %d)", b$loop),
+        ":"
+      )
+    )
     for (i in b$instrs) {
-      what <- switch(i$op,
-        assign = , sum = paste0(dsir_expr_text(i$target), if (i$op == "sum") " + " else " = ", dsir_expr_text(i$expr),
-                                if (isTRUE(i$substr)) " [substr]"),
+      what <- switch(
+        i$op,
+        assign = ,
+        sum = paste0(
+          dsir_expr_text(i$target),
+          if (i$op == "sum") " + " else " = ",
+          dsir_expr_text(i$expr),
+          if (isTRUE(i$substr)) " [substr]"
+        ),
         read = sprintf("%s reader %d", i$kind, i$reader),
         input = sprintf("reader %d", i$reader),
         output = if (length(i$targets)) paste(i$targets, collapse = " ") else "(all)",
@@ -539,33 +726,64 @@ dsir_dump <- function(x, print = FALSE) {
       L <- c(L, sprintf("  %s: %s %s", i$line %||% "?", i$op, what))
     }
     t <- b$term
-    L <- c(L, paste0("  -> ", switch(t$term,
-      jump = paste("jump", t$to),
-      branch = sprintf("branch %s ? %s : %s", dsir_expr_text(t$cond), t$true, t$false),
-      abort = sprintf("abort %s", t$kind),
-      t$term
-    )))
+    L <- c(
+      L,
+      paste0(
+        "  -> ",
+        switch(
+          t$term,
+          jump = paste("jump", t$to),
+          branch = sprintf("branch %s ? %s : %s", dsir_expr_text(t$cond), t$true, t$false),
+          abort = sprintf("abort %s", t$kind),
+          t$term
+        )
+      )
+    )
   }
   if (nrow(x$lag_sites)) {
-    L <- c(L, paste0("lag sites: ", paste(sprintf("%d %s%d in %s", x$lag_sites$id, x$lag_sites$fn, x$lag_sites$n,
-                                                  x$lag_sites$block), collapse = "; ")))
+    L <- c(
+      L,
+      paste0(
+        "lag sites: ",
+        paste(
+          sprintf(
+            "%d %s%d in %s",
+            x$lag_sites$id,
+            x$lag_sites$fn,
+            x$lag_sites$n,
+            x$lag_sites$block
+          ),
+          collapse = "; "
+        )
+      )
+    )
   }
-  if (print) cat(L, sep = "\n")
+  if (print) {
+    cat(L, sep = "\n")
+  }
   invisible(L)
 }
 
 # A short text of an expression node for dsir_dump().
 dsir_expr_text <- function(e) {
-  if (is.null(e)) return("NULL")
-  switch(e$node %||% "?",
+  if (is.null(e)) {
+    return("NULL")
+  }
+  switch(
+    e$node %||% "?",
     var = e$name,
     num = e$text %||% format(e$value),
     str = paste0("'", e$value, "'"),
     missing = e$code %||% ".",
-    binary = , compare = sprintf("(%s %s %s)", dsir_expr_text(e$lhs), e$op, dsir_expr_text(e$rhs)),
+    binary = ,
+    compare = sprintf("(%s %s %s)", dsir_expr_text(e$lhs), e$op, dsir_expr_text(e$rhs)),
     unary = sprintf("%s %s", e$op, dsir_expr_text(e$arg)),
     call = sprintf("%s(%s)", e$name, paste(vapply(e$args, dsir_expr_text, ""), collapse = ", ")),
-    array_ref = sprintf("%s{%s}", e$name, paste(vapply(e$index, dsir_expr_text, ""), collapse = ", ")),
+    array_ref = sprintf(
+      "%s{%s}",
+      e$name,
+      paste(vapply(e$index, dsir_expr_text, ""), collapse = ", ")
+    ),
     loop_temp = sprintf(".%s%d", e$name, e$loop),
     loop_test = sprintf("loop_test(%d)", e$loop),
     loop_first = sprintf("loop_first(%d)", e$loop),

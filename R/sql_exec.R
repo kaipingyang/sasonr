@@ -17,13 +17,17 @@ sql_rel_rows <- function(rel, idx) {
   d <- rel$data[idx, , drop = FALSE]
   if (anyNA(idx)) {
     miss <- is.na(idx)
-    for (c in rel$cols) if (c$type == "char") d[[c$id]][miss] <- strrep(" ", c$len)
+    for (c in rel$cols) {
+      if (c$type == "char") d[[c$id]][miss] <- strrep(" ", c$len)
+    }
   }
   rownames(d) <- NULL
   list(data = d, cols = rel$cols, ordered = rel$ordered, src = rel$src)
 }
 
-sql_empty_rel <- function(n = 1L) list(data = tibble::tibble(.rows = n), cols = list(), ordered = TRUE)
+sql_empty_rel <- function(n = 1L) {
+  list(data = tibble::tibble(.rows = n), cols = list(), ordered = TRUE)
+}
 
 # A WORK data set (or view) as a relation, with data set options applied.
 sql_table_rel <- function(src, eng, outer) {
@@ -43,7 +47,11 @@ sql_table_rel <- function(src, eng, outer) {
     sm <- attr(d, "sashelp_meta")
     # the declared lengths of the SASHELP columns (DICTIONARY.COLUMNS), not
     # the longest value
-    if (!is.null(sm)) for (i in seq_len(nrow(sm))) m$len[[tolower(sm$name[i])]] <- vctrs::vec_cast(sm$length[i], integer())
+    if (!is.null(sm)) {
+      for (i in seq_len(nrow(sm))) {
+        m$len[[tolower(sm$name[i])]] <- vctrs::vec_cast(sm$length[i], integer())
+      }
+    }
     o <- src$options
   } else {
     if (!is.null(eng$session$views[[name]])) {
@@ -55,11 +63,15 @@ sql_table_rel <- function(src, eng, outer) {
       return(res)
     }
     d <- get0(name, envir = eng$session$work, inherits = FALSE)
-    if (is.null(d)) abort_runtime(paste0("File WORK.", toupper(name), ".DATA does not exist."), src$line)
+    if (is.null(d)) {
+      abort_runtime(paste0("File WORK.", toupper(name), ".DATA does not exist."), src$line)
+    }
     m <- eng$session$meta[[name]] %||% meta_from_df(d)
     o <- src$options
   }
-  if (!is.null(o$in_var)) abort_unsupported("IN= in PROC SQL", src$line)
+  if (!is.null(o$in_var)) {
+    abort_unsupported("IN= in PROC SQL", src$line)
+  }
   # KEEP=/DROP=/RENAME=: the input role of the data set option component
   plan <- ds_in_plan(names(d), o, name, src$line, sql = TRUE)
   vars <- plan$vars
@@ -71,43 +83,69 @@ sql_table_rel <- function(src, eng, outer) {
     v <- vars[j]
     id <- sql_new_id(eng)
     char <- is.character(d[[v]])
-    cols[[j]] <- list(id = id, name = out_names[j], disp = if (out_names[j] == v) (m$disp[[v]] %||% v) else out_names[j],
-                      quals = unique(c(quals, name)), type = if (char) "char" else "num",
-                      len = m$len[[v]] %||% meta_default(d[[v]]),
-                      format = m$formats[[v]], informat = m$informats[[v]], label = m$labels[[v]], src_table = name)
+    cols[[j]] <- list(
+      id = id,
+      name = out_names[j],
+      disp = if (out_names[j] == v) (m$disp[[v]] %||% v) else out_names[j],
+      quals = unique(c(quals, name)),
+      type = if (char) "char" else "num",
+      len = m$len[[v]] %||% meta_default(d[[v]]),
+      format = m$formats[[v]],
+      informat = m$informats[[v]],
+      label = m$labels[[v]],
+      src_table = name
+    )
     data[[id]] <- d[[v]]
   }
   # `src`: the single data set read in its stored order, with its sort flag
   # (PROC SQL keeps that order within GROUP BY groups only when the data set
   # is flagged as sorted by the group columns)
-  rel <- list(data = tibble::as_tibble(data, .rows = nrow(d)), cols = cols, ordered = TRUE,
-              src = list(name = name, sortedby = m$sortedby,
-                         var_of = stats::setNames(vars, vapply(cols, `[[`, "", "id"))))
+  rel <- list(
+    data = tibble::as_tibble(data, .rows = nrow(d)),
+    cols = cols,
+    ordered = TRUE,
+    src = list(
+      name = name,
+      sortedby = m$sortedby,
+      var_of = stats::setNames(vars, vapply(cols, `[[`, "", "id"))
+    )
+  )
   if (!is.null(o$where)) {
     ctx <- sql_ctx(eng, rel)
     keep <- sas_rt_true(sql_eval(sql_from_ds_expr(o$where, rel), ctx))
     rel <- sql_rel_rows(rel, which(keep))
   }
   # FIRSTOBS=/OBS= on the rows after WHERE=, then INOBS=
-  if (!is.null(o$firstobs) || !is.null(o$obs)) rel <- sql_rel_rows(rel, ds_obs_rows(nrow(rel$data), o$firstobs, o$obs))
-  if (!is.null(inobs) && nrow(rel$data) > inobs) rel <- sql_rel_rows(rel, seq_len(inobs))
+  if (!is.null(o$firstobs) || !is.null(o$obs)) {
+    rel <- sql_rel_rows(rel, ds_obs_rows(nrow(rel$data), o$firstobs, o$obs))
+  }
+  if (!is.null(inobs) && nrow(rel$data) > inobs) {
+    rel <- sql_rel_rows(rel, seq_len(inobs))
+  }
   rel
 }
 
 # A WHERE= data set option is a DATA step expression: turn its variables into
 # column references.
 sql_from_ds_expr <- function(e, rel) {
-  if (!is.list(e)) return(e)
-  if (identical(e$node, "var")) return(list(node = "col", table = NULL, name = e$name, text = e$text, line = e$line))
+  if (!is.list(e)) {
+    return(e)
+  }
+  if (identical(e$node, "var")) {
+    return(list(node = "col", table = NULL, name = e$name, text = e$text, line = e$line))
+  }
   if (identical(e$node, "in")) {
     e$node <- "in_list"
   }
-  for (k in names(e)) if (is.list(e[[k]])) e[[k]] <- sql_from_ds_expr(e[[k]], rel)
+  for (k in names(e)) {
+    if (is.list(e[[k]])) e[[k]] <- sql_from_ds_expr(e[[k]], rel)
+  }
   e
 }
 
 sql_source_rel <- function(src, eng, outer) {
-  switch(src$kind,
+  switch(
+    src$kind,
     table = sql_table_rel(src, eng, outer),
     subquery = {
       res <- sql_query(src$query, eng)
@@ -124,14 +162,22 @@ sql_source_rel <- function(src, eng, outer) {
 }
 
 sql_conjuncts <- function(e) {
-  if (is.null(e)) return(list())
-  if (e$node == "binary" && e$op == "and" && !isTRUE(e$paren)) return(c(sql_conjuncts(e$lhs), sql_conjuncts(e$rhs)))
-  if (e$node == "binary" && e$op == "and") return(c(sql_conjuncts(e$lhs), sql_conjuncts(e$rhs)))
+  if (is.null(e)) {
+    return(list())
+  }
+  if (e$node == "binary" && e$op == "and" && !isTRUE(e$paren)) {
+    return(c(sql_conjuncts(e$lhs), sql_conjuncts(e$rhs)))
+  }
+  if (e$node == "binary" && e$op == "and") {
+    return(c(sql_conjuncts(e$lhs), sql_conjuncts(e$rhs)))
+  }
   list(e)
 }
 
 sql_and_all <- function(es) {
-  if (length(es) == 0) return(NULL)
+  if (length(es) == 0) {
+    return(NULL)
+  }
   Reduce(function(a, b) list(node = "binary", op = "and", lhs = a, rhs = b, line = a$line), es)
 }
 
@@ -140,20 +186,36 @@ sql_expr_side <- function(e, lcols, rcols) {
   sides <- character()
   ok <- TRUE
   sql_walk(e, function(x) {
-    if (x$node %in% c("subq", "exists", "in_subq", "quant", "calc")) ok <<- FALSE
+    if (x$node %in% c("subq", "exists", "in_subq", "quant", "calc")) {
+      ok <<- FALSE
+    }
     if (x$node == "col") {
       hl <- length(sql_col_match(lcols, x$name, x$table)) > 0
       hr <- length(sql_col_match(rcols, x$name, x$table)) > 0
-      if (hl && hr) ok <<- FALSE
-      if (hl) sides <<- c(sides, "l")
-      if (hr) sides <<- c(sides, "r")
+      if (hl && hr) {
+        ok <<- FALSE
+      }
+      if (hl) {
+        sides <<- c(sides, "l")
+      }
+      if (hr) {
+        sides <<- c(sides, "r")
+      }
       if (!hl && !hr) ok <<- FALSE
     }
     TRUE
   })
-  if (!ok) return("other")
+  if (!ok) {
+    return("other")
+  }
   sides <- unique(sides)
-  if (length(sides) == 0) "none" else if (length(sides) == 2) "both" else sides
+  if (length(sides) == 0) {
+    "none"
+  } else if (length(sides) == 2) {
+    "both"
+  } else {
+    sides
+  }
 }
 
 # Join two relations. `conds` are the ON conjuncts (or pushed-down WHERE
@@ -169,13 +231,20 @@ sql_join_rels <- function(l, r, type, conds, eng, outer) {
       sl <- sql_expr_side(cnd$lhs, l$cols, r$cols)
       sr <- sql_expr_side(cnd$rhs, l$cols, r$cols)
       pair <- NULL
-      if (sl == "l" && sr == "r") pair <- list(cnd$lhs, cnd$rhs)
-      if (sl == "r" && sr == "l") pair <- list(cnd$rhs, cnd$lhs)
+      if (sl == "l" && sr == "r") {
+        pair <- list(cnd$lhs, cnd$rhs)
+      }
+      if (sl == "r" && sr == "l") {
+        pair <- list(cnd$rhs, cnd$lhs)
+      }
       if (!is.null(pair)) {
         kl <- sql_eval(pair[[1]], lctx)
         kr <- sql_eval(pair[[2]], rctx)
         if (is.character(kl) != is.character(kr)) {
-          abort_syntax("Expression using equals (=) has components that are of different data types.", cnd$line)
+          abort_syntax(
+            "Expression using equals (=) has components that are of different data types.",
+            cnd$line
+          )
         }
         keys_l <- c(keys_l, list(kl))
         keys_r <- c(keys_r, list(kr))
@@ -232,7 +301,9 @@ sql_join <- function(src, eng, outer) {
 
 # FROM: the joined relation and the WHERE conjuncts not used as join keys.
 sql_from <- function(from, where, eng, outer) {
-  if (length(from) == 0) return(list(rel = sql_empty_rel(1L), where = where))
+  if (length(from) == 0) {
+    return(list(rel = sql_empty_rel(1L), where = where))
+  }
   rels <- lapply(from, sql_source_rel, eng = eng, outer = outer)
   rel <- rels[[1]]
   if (length(from) > 1 || from[[1]]$kind == "join") {
@@ -242,10 +313,19 @@ sql_from <- function(from, where, eng, outer) {
   rest <- sql_conjuncts(where)
   for (k in seq_along(rels)[-1]) {
     r <- rels[[k]]
-    use <- vapply(rest, function(cnd) {
-      cnd$node == "compare" && cnd$op == "=" && !isTRUE(cnd$colon) &&
-        setequal(c(sql_expr_side(cnd$lhs, rel$cols, r$cols), sql_expr_side(cnd$rhs, rel$cols, r$cols)), c("l", "r"))
-    }, logical(1))
+    use <- vapply(
+      rest,
+      function(cnd) {
+        cnd$node == "compare" &&
+          cnd$op == "=" &&
+          !isTRUE(cnd$colon) &&
+          setequal(
+            c(sql_expr_side(cnd$lhs, rel$cols, r$cols), sql_expr_side(cnd$rhs, rel$cols, r$cols)),
+            c("l", "r")
+          )
+      },
+      logical(1)
+    )
     rel <- sql_join_rels(rel, r, "inner", rest[use], eng, outer)
     rest <- rest[!use]
   }
@@ -257,13 +337,19 @@ sql_from <- function(from, where, eng, outer) {
 #' @noRd
 sql_query <- function(q, eng, outer = NULL) {
   res <- if (q$node == "setop") sql_setop(q, eng, outer) else sql_select(q, eng, outer)
-  if (q$node == "setop" && length(q$order) > 0) res <- sql_order_result(res, q$order, q$line)
+  if (q$node == "setop" && length(q$order) > 0) {
+    res <- sql_order_result(res, q$order, q$line)
+  }
   res
 }
 
 sql_item_name <- function(it) {
-  if (!is.null(it$alias)) return(list(name = it$alias, disp = it$alias_text %||% it$alias))
-  if (it$expr$node == "col") return(NULL)
+  if (!is.null(it$alias)) {
+    return(list(name = it$alias, disp = it$alias_text %||% it$alias))
+  }
+  if (it$expr$node == "col") {
+    return(NULL)
+  }
   list(name = "", disp = "")
 }
 
@@ -275,10 +361,30 @@ sql_expand_items <- function(items, rel) {
       next
     }
     cols <- if (is.null(it$table)) rel$cols else Filter(function(c) it$table %in% c$quals, rel$cols)
-    if (!is.null(it$table) && length(cols) == 0) abort_syntax(paste0("Unresolved reference to table/correlation name ", it$table, "."), it$line)
+    if (!is.null(it$table) && length(cols) == 0) {
+      abort_syntax(
+        paste0("Unresolved reference to table/correlation name ", it$table, "."),
+        it$line
+      )
+    }
     for (c in cols) {
-      out <- c(out, list(list(star = FALSE, expr = list(node = "col", table = NULL, name = c$name, text = c$disp, line = it$line, id = c$id),
-                              alias = NULL, line = it$line, from_star = TRUE)))
+      out <- c(
+        out,
+        list(list(
+          star = FALSE,
+          expr = list(
+            node = "col",
+            table = NULL,
+            name = c$name,
+            text = c$disp,
+            line = it$line,
+            id = c$id
+          ),
+          alias = NULL,
+          line = it$line,
+          from_star = TRUE
+        ))
+      )
     }
   }
   out
@@ -287,7 +393,9 @@ sql_expand_items <- function(items, rel) {
 # Columns referenced outside summary functions that are not GROUP BY items
 # (they make the query remerge).
 sql_col_id <- function(x, ctx) {
-  if (!is.null(x$id)) return(x$id)
+  if (!is.null(x$id)) {
+    return(x$id)
+  }
   m <- sql_col_match(ctx$rel$cols, x$name, x$table)
   if (length(m) == 1) ctx$rel$cols[[m]]$id else NA_character_
 }
@@ -296,23 +404,47 @@ sql_col_id <- function(x, ctx) {
 # column, or the GROUP BY names it (alias, CALCULATED or position); a GROUP BY
 # expression does not make an identical SELECT expression a group key.
 sql_needs_remerge <- function(e, group, ctx, item_k = NULL) {
-  if (is.null(e)) return(FALSE)
-  gitems <- vctrs::list_unchop(lapply(group, attr, "item"), ptype = integer(), name_spec = rlang::zap())
-  if (!is.null(item_k) && item_k %in% gitems) return(FALSE)
-  galias <- vctrs::list_unchop(lapply(ctx$items[gitems], `[[`, "alias"), ptype = character(), name_spec = rlang::zap())
-  gids <- vctrs::list_unchop(lapply(group, function(g) if (g$node == "col") sql_col_id(g, ctx)), ptype = character(), name_spec = rlang::zap())
+  if (is.null(e)) {
+    return(FALSE)
+  }
+  gitems <- vctrs::list_unchop(
+    lapply(group, attr, "item"),
+    ptype = integer(),
+    name_spec = rlang::zap()
+  )
+  if (!is.null(item_k) && item_k %in% gitems) {
+    return(FALSE)
+  }
+  galias <- vctrs::list_unchop(
+    lapply(ctx$items[gitems], `[[`, "alias"),
+    ptype = character(),
+    name_spec = rlang::zap()
+  )
+  gids <- vctrs::list_unchop(
+    lapply(group, function(g) if (g$node == "col") sql_col_id(g, ctx)),
+    ptype = character(),
+    name_spec = rlang::zap()
+  )
   hit <- FALSE
   sql_walk(e, function(x) {
-    if (hit) return(FALSE)
-    if (x$node == "call" && is_sql_agg(x)) return(FALSE)
+    if (hit) {
+      return(FALSE)
+    }
+    if (x$node == "call" && is_sql_agg(x)) {
+      return(FALSE)
+    }
     if (x$node == "col") {
       id <- sql_col_id(x, ctx)
       if (!is.na(id) && !id %in% gids) hit <<- TRUE
     }
     if (x$node == "calc") {
-      if (x$name %in% galias) return(FALSE)
+      if (x$name %in% galias) {
+        return(FALSE)
+      }
       it <- sql_find_item(ctx, x$name)
-      if (!is.null(it) && sql_needs_remerge(it$expr, group, ctx)) hit <<- TRUE
+      if (!is.null(it) && sql_needs_remerge(it$expr, group, ctx)) {
+        hit <<- TRUE
+      }
       return(FALSE)
     }
     TRUE
@@ -328,15 +460,33 @@ sql_needs_remerge <- function(e, group, ctx, item_k = NULL) {
 # errors.R).
 sql_item_position <- function(e, clause) {
   bad <- function() {
-    rlang::abort(paste0("Syntax error: ", clause, " clause requires a positive column number. (SAS line ", e$line, ")"),
-                 class = c("sasonr_syntax_error", "sasonr_error"), sas_line = e$line, sql_timing = "syntax")
+    rlang::abort(
+      paste0(
+        "Syntax error: ",
+        clause,
+        " clause requires a positive column number. (SAS line ",
+        e$line,
+        ")"
+      ),
+      class = c("sasonr_syntax_error", "sasonr_error"),
+      sas_line = e$line,
+      sql_timing = "syntax"
+    )
   }
   is_num <- function(x) identical(x$node, "num") && identical(x$kind, "num")
-  if (identical(e$node, "unary") && identical(e$op, "-") && is_num(e$arg) && !isTRUE(e$arg$paren)) bad()
-  if (!is_num(e)) return(NULL)
+  if (identical(e$node, "unary") && identical(e$op, "-") && is_num(e$arg) && !isTRUE(e$arg$paren)) {
+    bad()
+  }
+  if (!is_num(e)) {
+    return(NULL)
+  }
   txt <- e$text %||% ""
-  if (grepl("^[0-9]+$", txt)) return(as.integer(e$value))
-  if (e$value != trunc(e$value)) bad()
+  if (grepl("^[0-9]+$", txt)) {
+    return(as.integer(e$value))
+  }
+  if (e$value != trunc(e$value)) {
+    bad()
+  }
   abort_unsupported(paste0(clause, " column position written as ", txt), e$line)
 }
 
@@ -345,14 +495,22 @@ sql_resolve_item_ref <- function(e, items, rel) {
   item <- function(k) structure(items[[k]]$expr, item = k)
   k <- sql_item_position(e, "GROUP BY")
   if (!is.null(k)) {
-    if (k < 1 || k > length(items)) abort_syntax(paste0("Invalid column position ", k, "."), e$line)
+    if (k < 1 || k > length(items)) {
+      abort_syntax(paste0("Invalid column position ", k, "."), e$line)
+    }
     return(item(k))
   }
   alias <- NULL
-  if (e$node == "col" && is.null(e$table) && length(sql_col_match(rel$cols, e$name)) == 0) alias <- e$name
-  if (e$node == "calc") alias <- e$name
+  if (e$node == "col" && is.null(e$table) && length(sql_col_match(rel$cols, e$name)) == 0) {
+    alias <- e$name
+  }
+  if (e$node == "calc") {
+    alias <- e$name
+  }
   if (!is.null(alias)) {
-    for (k in seq_along(items)) if (identical(items[[k]]$alias, alias)) return(item(k))
+    for (k in seq_along(items)) {
+      if (identical(items[[k]]$alias, alias)) return(item(k))
+    }
   }
   e
 }
@@ -377,9 +535,16 @@ sql_select <- function(q, eng, outer) {
   order <- q$order
   agg_exprs <- c(lapply(items, `[[`, "expr"), list(q$having))
   aggs <- list()
-  for (e in agg_exprs) if (!is.null(e)) aggs <- c(aggs, sql_find_aggs(e))
+  for (e in agg_exprs) {
+    if (!is.null(e)) aggs <- c(aggs, sql_find_aggs(e))
+  }
   for (o in order) {
-    if (sql_has_agg(o$expr)) abort_syntax("Summary functions are restricted to the SELECT and HAVING clauses only.", o$expr$line)
+    if (sql_has_agg(o$expr)) {
+      abort_syntax(
+        "Summary functions are restricted to the SELECT and HAVING clauses only.",
+        o$expr$line
+      )
+    }
   }
   aggs <- aggs[!duplicated(names(aggs))]
   if (length(group) > 0 && length(aggs) == 0) {
@@ -411,21 +576,46 @@ sql_select <- function(q, eng, outer) {
     }
     specs <- lapply(aggs, function(a) {
       star <- identical(a$args[[1]]$node, "star")
-      if (star && !a$name %in% c("count", "freq", "n")) abort_syntax(paste0("'*' is not valid in ", toupper(a$name), "()"), a$line)
+      if (star && !a$name %in% c("count", "freq", "n")) {
+        abort_syntax(paste0("'*' is not valid in ", toupper(a$name), "()"), a$line)
+      }
       arg <- if (star) NULL else sql_eval(a$args[[1]], ctx)
       # MIN/MAX keep the type of their argument; the other statistics are numeric
       char <- !is.null(arg) && is.character(arg) && a$name %in% c("min", "max")
-      list(fn = if (a$name == "mean") "avg" else a$name, arg = arg, distinct = isTRUE(a$distinct),
-           type = if (char) "char" else "num",
-           len = if (char) sql_expr_type(a$args[[1]], ctx)$len else 8L)
+      list(
+        fn = if (a$name == "mean") "avg" else a$name,
+        arg = arg,
+        distinct = isTRUE(a$distinct),
+        type = if (char) "char" else "num",
+        len = if (char) sql_expr_type(a$args[[1]], ctx)$len else 8L
+      )
     })
     if (n == 0 && length(group) == 0) {
-      vals <- lapply(specs, function(s) if (s$fn %in% c("count", "freq", "n", "nmiss")) 0 else if (s$type == "char") NA_character_ else NA_real_)
+      vals <- lapply(specs, function(s) {
+        if (s$fn %in% c("count", "freq", "n", "nmiss")) {
+          0
+        } else if (s$type == "char") {
+          NA_character_
+        } else {
+          NA_real_
+        }
+      })
     } else {
-      vals <- sql_duck_aggregate(eng, gid, G, specs, order_known = sql_group_order_known(rel, group, ctx), line = q$line)
+      vals <- sql_duck_aggregate(
+        eng,
+        gid,
+        G,
+        specs,
+        order_known = sql_group_order_known(rel, group, ctx),
+        line = q$line
+      )
     }
-    for (k in seq_along(items)) if (sql_needs_remerge(items[[k]]$expr, group, ctx, item_k = k)) remerge <- TRUE
-    if (sql_needs_remerge(q$having, group, ctx)) remerge <- TRUE
+    for (k in seq_along(items)) {
+      if (sql_needs_remerge(items[[k]]$expr, group, ctx, item_k = k)) remerge <- TRUE
+    }
+    if (sql_needs_remerge(q$having, group, ctx)) {
+      remerge <- TRUE
+    }
     if (remerge) {
       ord <- if (length(group) > 0) order(gid, seq_len(n), method = "radix") else seq_len(n)
       rel <- sql_rel_rows(rel, ord)
@@ -443,10 +633,22 @@ sql_select <- function(q, eng, outer) {
       id <- sql_new_id(eng, ".a")
       v <- vals[[k]][rows_gid]
       s <- specs[[k]]
-      if (s$type == "char") v <- sas_rt_char(ifelse(is.na(v), "", v), s$len)
+      if (s$type == "char") {
+        v <- sas_rt_char(ifelse(is.na(v), "", v), s$len)
+      }
       rel$data[[id]] <- v
-      rel$cols <- c(rel$cols, list(list(id = id, name = id, disp = id, quals = character(), type = s$type,
-                                        len = s$len, hidden = TRUE)))
+      rel$cols <- c(
+        rel$cols,
+        list(list(
+          id = id,
+          name = id,
+          disp = id,
+          quals = character(),
+          type = s$type,
+          len = s$len,
+          hidden = TRUE
+        ))
+      )
       agg_map[[names(aggs)[k]]] <- list(id = id)
     }
     ctx <- sql_ctx(eng, rel, outer, items = items, allow_alias = TRUE)
@@ -489,31 +691,57 @@ sql_select <- function(q, eng, outer) {
       col$name <- nm$name
       col$disp <- nm$disp
     }
-    for (a in c("format", "informat", "label")) if (!is.null(it[[a]])) col[[a]] <- it[[a]]
-    if (!is.null(it$length)) col$len <- it$length
+    for (a in c("format", "informat", "label")) {
+      if (!is.null(it[[a]])) col[[a]] <- it[[a]]
+    }
+    if (!is.null(it$length)) {
+      col$len <- it$length
+    }
     # a computed character column whose DATA step length is the 200 default
     # takes the width of its longest value
-    const_args <- e$node == "call" && length(e$args) > 0 &&
+    const_args <- e$node == "call" &&
+      length(e$args) > 0 &&
       all(vapply(e$args, function(a) a$node %in% c("num", "str", "missing"), logical(1)))
     if (ty$type == "char" && is.null(it$length) && const_args && e$name %in% sql_fold_fns) {
       # constant arguments: the call is evaluated once; the column has the length of the value
       col$len <- max(1L, chr_bytes(v[1] %||% ""))
-    } else if (ty$type == "char" && is.null(it$length) && const_args && identical(fn_table[[e$name]]$len, 200L) &&
-               e$name %in% sql_200_fns) {
+    } else if (
+      ty$type == "char" &&
+        is.null(it$length) &&
+        const_args &&
+        identical(fn_table[[e$name]]$len, 200L) &&
+        e$name %in% sql_200_fns
+    ) {
       col$len <- 200L
-    } else if (ty$type == "char" && is.null(it$length) && !const_args && e$node == "call" && e$name %in% sql_200_fixed) {
+    } else if (
+      ty$type == "char" &&
+        is.null(it$length) &&
+        !const_args &&
+        e$node == "call" &&
+        e$name %in% sql_200_fixed
+    ) {
       # the CAT family keeps its DATA step 200 length in SQL even though the
       # value is built from column arguments
       col$len <- 200L
-    } else if (ty$type == "char" && is.null(it$length) && e$node == "call" && identical(fn_table[[e$name]]$len, 200L)) {
+    } else if (
+      ty$type == "char" &&
+        is.null(it$length) &&
+        e$node == "call" &&
+        identical(fn_table[[e$name]]$len, 200L)
+    ) {
       col$len <- max(1L, chr_bytes(sas_rt_rtrim(v)))
     }
-    if (ty$type == "char") v <- sas_rt_char(v, col$len)
+    if (ty$type == "char") {
+      v <- sas_rt_char(v, col$len)
+    }
     out_cols <- c(out_cols, list(col))
     out_data[[id]] <- v
   }
-  out <- list(data = tibble::as_tibble(out_data, .rows = nrow(rel$data)), cols = out_cols,
-              ordered = isTRUE(rel$ordered) || (grouped && !remerge))
+  out <- list(
+    data = tibble::as_tibble(out_data, .rows = nrow(rel$data)),
+    cols = out_cols,
+    ordered = isTRUE(rel$ordered) || (grouped && !remerge)
+  )
   # ORDER BY keys are computed on the pre-projection rows
   okeys <- NULL
   if (length(order) > 0) {
@@ -522,7 +750,9 @@ sql_select <- function(q, eng, outer) {
       e <- o$expr
       k <- sql_item_position(e, "ORDER BY")
       if (!is.null(k)) {
-        if (k < 1 || k > length(out_cols)) abort_syntax(paste0("ORDER BY item ", k, " is out of range."), e$line)
+        if (k < 1 || k > length(out_cols)) {
+          abort_syntax(paste0("ORDER BY item ", k, " is out of range."), e$line)
+        }
         return(out$data[[out_cols[[k]]$id]])
       }
       if (e$node == "col" && is.null(e$table)) {
@@ -541,11 +771,16 @@ sql_select <- function(q, eng, outer) {
     }
     dup <- duplicated(keyd)
     out <- sql_rel_rows(out, which(!dup))
-    if (!is.null(okeys)) okeys <- lapply(okeys, function(k) k[!dup])
+    if (!is.null(okeys)) {
+      okeys <- lapply(okeys, function(k) k[!dup])
+    }
     out$ordered <- TRUE
   }
   if (!is.null(okeys)) {
-    kd <- as.data.frame(stats::setNames(okeys, paste0("k", seq_along(okeys))), stringsAsFactors = FALSE)
+    kd <- as.data.frame(
+      stats::setNames(okeys, paste0("k", seq_along(okeys))),
+      stringsAsFactors = FALSE
+    )
     o <- sas_order(kd, names(kd), vapply(order, function(x) isTRUE(x$desc), logical(1)))
     out <- sql_rel_rows(out, o)
     out$ordered <- TRUE
@@ -561,12 +796,24 @@ sql_select <- function(q, eng, outer) {
 # the rows (not stably) unless the data set is flagged as sorted by the group
 # columns.
 sql_group_order_known <- function(rel, group, ctx) {
-  if (!isTRUE(rel$ordered)) return(FALSE)
-  if (length(group) == 0) return(TRUE)
+  if (!isTRUE(rel$ordered)) {
+    return(FALSE)
+  }
+  if (length(group) == 0) {
+    return(TRUE)
+  }
   sb <- rel$src$sortedby
-  if (is.null(sb) || length(group) > length(sb$vars) || any(sb$descending[seq_along(group)])) return(FALSE)
-  ids <- vapply(group, function(g) if (identical(g$node, "col")) sql_col_id(g, ctx) else NA_character_, "")
-  if (anyNA(ids)) return(FALSE)
+  if (is.null(sb) || length(group) > length(sb$vars) || any(sb$descending[seq_along(group)])) {
+    return(FALSE)
+  }
+  ids <- vapply(
+    group,
+    function(g) if (identical(g$node, "col")) sql_col_id(g, ctx) else NA_character_,
+    ""
+  )
+  if (anyNA(ids)) {
+    return(FALSE)
+  }
   identical(tolower(unname(rel$src$var_of[ids])), tolower(sb$vars[seq_along(group)]))
 }
 
@@ -581,8 +828,12 @@ sql_order_result <- function(res, order, line) {
   keys <- lapply(order, function(o) {
     e <- o$expr
     k <- sql_item_position(e, "ORDER BY") %||% NA_integer_
-    if (e$node == "col") k <- which(vapply(res$cols, function(c) identical(c$name, e$name), logical(1)))[1]
-    if (is.na(k) || k < 1 || k > length(res$cols)) abort_syntax("ORDER BY items of a set operation must be result columns or positions.", line)
+    if (e$node == "col") {
+      k <- which(vapply(res$cols, function(c) identical(c$name, e$name), logical(1)))[1]
+    }
+    if (is.na(k) || k < 1 || k > length(res$cols)) {
+      abort_syntax("ORDER BY items of a set operation must be result columns or positions.", line)
+    }
     res$data[[res$cols[[k]]$id]]
   })
   kd <- as.data.frame(stats::setNames(keys, paste0("k", seq_along(keys))), stringsAsFactors = FALSE)
@@ -623,15 +874,30 @@ sql_setop <- function(q, eng, outer) {
       }
       r
     }
-    if (length(a$cols) < length(b$cols)) a <- widen(a, b) else b <- widen(b, a)
+    if (length(a$cols) < length(b$cols)) {
+      a <- widen(a, b)
+    } else {
+      b <- widen(b, a)
+    }
     sql_msg(eng, "sql.null_columns", op = toupper(q$op))
   }
   cols <- a$cols
   for (k in seq_along(cols)) {
     if (a$cols[[k]]$type != b$cols[[k]]$type) {
-      abort_syntax(paste0("Column ", k, " from the first contributor of ", toupper(q$op), " is not the same type as its counterpart from the second."), q$line)
+      abort_syntax(
+        paste0(
+          "Column ",
+          k,
+          " from the first contributor of ",
+          toupper(q$op),
+          " is not the same type as its counterpart from the second."
+        ),
+        q$line
+      )
     }
-    if (cols[[k]]$type == "char") cols[[k]]$len <- max(a$cols[[k]]$len, b$cols[[k]]$len)
+    if (cols[[k]]$type == "char") {
+      cols[[k]]$len <- max(a$cols[[k]]$len, b$cols[[k]]$len)
+    }
     if (!nzchar(cols[[k]]$name)) {
       cols[[k]]$name <- b$cols[[k]]$name
       cols[[k]]$disp <- b$cols[[k]]$disp
@@ -641,18 +907,29 @@ sql_setop <- function(q, eng, outer) {
   norm <- function(r) {
     d <- r$data
     names(d) <- ids
-    for (k in seq_along(cols)) if (cols[[k]]$type == "char") d[[ids[k]]] <- sas_rt_char(sas_rt_rtrim(d[[ids[k]]]), cols[[k]]$len)
+    for (k in seq_along(cols)) {
+      if (cols[[k]]$type == "char") {
+        d[[ids[k]]] <- sas_rt_char(sas_rt_rtrim(d[[ids[k]]]), cols[[k]]$len)
+      }
+    }
     d
   }
   da <- norm(a)
   db <- norm(b)
-  keyof <- function(d) rlang::exec(paste, !!!unname(lapply(d, function(x) {
-    x <- sql_norm_key(x)
-    ifelse(is.na(x), "\001NA", as.character(x))
-  })), sep = "\002")
+  keyof <- function(d) {
+    rlang::exec(
+      paste,
+      !!!unname(lapply(d, function(x) {
+        x <- sql_norm_key(x)
+        ifelse(is.na(x), "\001NA", as.character(x))
+      })),
+      sep = "\002"
+    )
+  }
   ka <- if (ncol(da) > 0) keyof(da) else rep("", nrow(da))
   kb <- if (ncol(db) > 0) keyof(db) else rep("", nrow(db))
-  d <- switch(q$op,
+  d <- switch(
+    q$op,
     union = dplyr::bind_rows(da, db),
     except = if (q$all) {
       cnt <- table(kb)
@@ -696,14 +973,20 @@ sql_outer_union <- function(a, b, q, eng) {
     n2 <- nrow(b$data)
     d1 <- a$data
     d2 <- b$data
-    for (c in b$cols) d1[[c$id]] <- sql_blank(c, n1)
-    for (c in a$cols) d2[[c$id]] <- sql_blank(c, n2)
+    for (c in b$cols) {
+      d1[[c$id]] <- sql_blank(c, n1)
+    }
+    for (c in a$cols) {
+      d2[[c$id]] <- sql_blank(c, n2)
+    }
     return(list(data = dplyr::bind_rows(d1, d2[names(d1)]), cols = cols, ordered = TRUE))
   }
   an <- vapply(a$cols, `[[`, "", "name")
   bn <- vapply(b$cols, `[[`, "", "name")
   cols <- a$cols
-  for (k in seq_along(b$cols)) if (!bn[k] %in% an) cols <- c(cols, list(b$cols[[k]]))
+  for (k in seq_along(b$cols)) {
+    if (!bn[k] %in% an) cols <- c(cols, list(b$cols[[k]]))
+  }
   ids <- vapply(cols, `[[`, "", "id")
   part <- function(r, rn) {
     d <- list()
@@ -712,7 +995,9 @@ sql_outer_union <- function(a, b, q, eng) {
       if (is.na(j)) {
         d[[c$id]] <- sql_blank(c, nrow(r$data))
       } else {
-        if (r$cols[[j]]$type != c$type) abort_syntax("OUTER UNION CORR columns of the same name must have the same type.", q$line)
+        if (r$cols[[j]]$type != c$type) {
+          abort_syntax("OUTER UNION CORR columns of the same name must have the same type.", q$line)
+        }
         d[[c$id]] <- r$data[[r$cols[[j]]$id]]
       }
     }
@@ -725,7 +1010,9 @@ sql_outer_union <- function(a, b, q, eng) {
     }
   }
   d <- dplyr::bind_rows(part(a, an), part(b, bn))
-  for (c in cols) if (c$type == "char") d[[c$id]] <- sas_rt_char(sas_rt_rtrim(d[[c$id]]), c$len)
+  for (c in cols) {
+    if (c$type == "char") d[[c$id]] <- sas_rt_char(sas_rt_rtrim(d[[c$id]]), c$len)
+  }
   list(data = d, cols = cols, ordered = TRUE)
 }
 

@@ -50,42 +50,64 @@ sas_literals <- function(dir) {
 
 test_that("every SAS in a string literal is an allowed use", {
   d <- testthat::test_path("..", "..", "R")
-  if (!dir.exists(d)) testthat::skip("package sources (R/) not available")
+  if (!dir.exists(d)) {
+    testthat::skip("package sources (R/) not available")
+  }
   lits <- sas_literals(d)
   expect_gt(nrow(lits), 0)
   # remove the allowed uses, then the word may not be left anywhere
   rest <- lits$text
-  for (a in sas_wording_allowed$text) rest <- gsub(a, "", rest, fixed = TRUE)
+  for (a in sas_wording_allowed$text) {
+    rest <- gsub(a, "", rest, fixed = TRUE)
+  }
   ok <- !grepl("\\bSAS\\b", rest, perl = TRUE)
   expect_identical(paste(lits$where[!ok], lits$text[!ok]), character())
   # every entry is still used (the list stays short)
-  used <- vapply(sas_wording_allowed$text, function(a) any(grepl(a, lits$text, fixed = TRUE)), logical(1))
+  used <- vapply(
+    sas_wording_allowed$text,
+    function(a) any(grepl(a, lits$text, fixed = TRUE)),
+    logical(1)
+  )
   expect_identical(sas_wording_allowed$text[!used], character())
 })
 
 test_that("the catalogue templates name sasonr where the original wording names itself", {
   tpl <- unlist(lapply(sasonr:::log_catalog, function(m) c(m$template, m$wrapped)))
   rest <- tpl
-  for (a in sas_wording_allowed$text) rest <- gsub(a, "", rest, fixed = TRUE)
+  for (a in sas_wording_allowed$text) {
+    rest <- gsub(a, "", rest, fixed = TRUE)
+  }
   hits <- tpl[grepl("\\bSAS\\b", rest, perl = TRUE)]
   expect_identical(unname(hits), character())
   # a neutral entry has a neutral line somewhere in its template; no other
   # entry has one (except the messages only sasonr writes, ids "sasonr.*")
   cat <- sasonr:::log_catalog
-  has_neutral <- vapply(cat, function(m) {
-    any(vapply(sas_neutral_lines, function(n) any(grepl(n, c(m$template, m$wrapped), fixed = TRUE)), logical(1)))
-  }, logical(1))
+  has_neutral <- vapply(
+    cat,
+    function(m) {
+      any(vapply(
+        sas_neutral_lines,
+        function(n) any(grepl(n, c(m$template, m$wrapped), fixed = TRUE)),
+        logical(1)
+      ))
+    },
+    logical(1)
+  )
   marked <- vapply(cat, function(m) isTRUE(m$neutral), logical(1))
   expect_identical(names(cat)[marked & !has_neutral], character())
   own <- startsWith(names(cat), "sasonr.")
   expect_identical(names(cat)[!marked & has_neutral & !own], character())
   # a new neutral entry needs a reviewed change of this list
-  expect_identical(sort(names(cat)[marked]),
-                   c("input.new_line", "step.exception", "step.stopped", "step.syntax_check"))
+  expect_identical(
+    sort(names(cat)[marked]),
+    c("input.new_line", "step.exception", "step.stopped", "step.syntax_check")
+  )
 })
 
 test_that("the allowlist check catches SAS next to an allowed use", {
   rest <- paste("SAS", "(SAS line ")
-  for (a in sas_wording_allowed$text) rest <- gsub(a, "", rest, fixed = TRUE)
+  for (a in sas_wording_allowed$text) {
+    rest <- gsub(a, "", rest, fixed = TRUE)
+  }
   expect_true(grepl("\\bSAS\\b", rest, perl = TRUE))
 })

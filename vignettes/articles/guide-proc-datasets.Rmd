@@ -47,18 +47,26 @@ cat(res$listing, sep = "\n")
 ### As an R call
 
 The translation of a PROC CONTENTS step is one call of `sas_proc_contents()`,
-the call `sas_run()` itself runs: `data` and `out` name the data sets, switches
-such as `varnum` and `noprint` are `TRUE`.
+and `sas_run()` runs that same call.
 
-```{r}
-res <- sas_run(paste(prog, "proc contents data=adsl varnum out=meta noprint; run;"))
-cat(tail(as.character(sas_script(res)), 3), sep = "\n")
-```
+* `data` and `out` name the data sets.
+* Switches such as `varnum` and `noprint` are `TRUE`.
+
+For the step `proc contents data=adsl varnum out=meta noprint; run;` the
+translation writes this call.
+Here it runs in a session of your own:
 
 ```{r}
 s <- sas_session()
 invisible(sas_run(prog, session = s))
-s |> sas_proc_contents(data = "adsl", out = "meta", noprint = TRUE)
+
+s |>
+  sas_proc_contents(
+    data = "adsl",
+    varnum = TRUE,
+    out = "meta",
+    noprint = TRUE
+  )
 sas_work(s)$meta[, c("NAME", "TYPE", "LENGTH", "LABEL", "FORMAT")]
 ```
 
@@ -84,15 +92,13 @@ res$work$adsl
 ### As an R call
 
 `sas_proc_append()` takes `base` and `data` as data set names and `force` as
-a switch; the translation is that call.
-
-```{r}
-cat(tail(as.character(sas_script(res)), 2), sep = "\n")
-```
+a switch.
+The translation of the step above is this call:
 
 ```{r}
 s <- sas_session()
 invisible(sas_run(prog, session = s))
+
 s |> sas_proc_append(base = "adsl", data = "extra")
 sas_work(s)$adsl
 ```
@@ -102,7 +108,10 @@ sas_work(s)$adsl
 `DELETE` removes members; the log lists what was deleted.
 
 ```{r}
-res <- sas_run(paste(prog, "proc datasets library=work nolist; delete extra; run; quit;"))
+res <- sas_run(paste(
+  prog,
+  "proc datasets library=work nolist; delete extra; run; quit;"
+))
 names(res$work)
 res <- sas_run(paste(prog, "proc delete data=extra; run;"))
 names(res$work)
@@ -110,20 +119,45 @@ names(res$work)
 
 ### As an R call
 
-`sas_proc_datasets()` takes the options of the PROC DATASETS statement and its
-statements as arguments, in the order of the step: `delete` takes names, the
-other statements their text, and `run = TRUE` ends a RUN group (and the data
-set of `modify`).
+`sas_proc_datasets()` takes the options of the PROC DATASETS statement and
+its statements as arguments, in the order of the step:
 
-```{r}
-res <- sas_run(paste(prog, "proc datasets library=work nolist; modify adsl; rename age = agey; run; quit;"))
-cat(tail(as.character(sas_script(res)), 3), sep = "\n")
-```
+* `delete` takes names;
+* the other statements take their text;
+* `run = TRUE` ends a RUN group (and the data set of `modify`).
+
+For the step
+`proc datasets library=work nolist; modify adsl; rename age = agey; run; quit;`
+the translation writes this call:
 
 ```{r}
 s <- sas_session()
 invisible(sas_run(prog, session = s))
-s |> sas_proc_datasets(nolist = TRUE, modify = "adsl", label = "age = 'Age at entry'", run = TRUE, delete = extra)
+
+s |>
+  sas_proc_datasets(
+    library = "work",
+    nolist = TRUE,
+    modify = "adsl",
+    rename = "age = agey"
+  )
+names(sas_work(s)$adsl)
+```
+
+Several statements in one call, with a RUN group:
+
+```{r}
+s <- sas_session()
+invisible(sas_run(prog, session = s))
+
+s |>
+  sas_proc_datasets(
+    nolist = TRUE,
+    modify = "adsl",
+    label = "age = 'Age at entry'",
+    run = TRUE,
+    delete = extra
+  )
 names(sas_work(s))
 ```
 

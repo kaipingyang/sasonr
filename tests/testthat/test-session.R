@@ -5,13 +5,16 @@
 test_that("WORK, macro variables, formats, options and titles persist across submissions", {
   s <- sas_session(work = list(inp = data.frame(x = c(1, 2))))
   on.exit(sas_session_close(s))
-  r1 <- sas_run("
+  r1 <- sas_run(
+    "
 data a; set inp; run;
 %let k = 10;
 options nonotes ls = 80;
 title 'T1';
 proc format; value yn 1 = 'one' 2 = 'two'; run;
-", session = s)
+",
+    session = s
+  )
   expect_identical(r1$status, "ok")
   r2 <- sas_run("data b; set a; y = x * &k; z = put(x, yn.); run;", session = s)
   expect_identical(r2$work$b$y, c(10, 20))
@@ -52,11 +55,16 @@ test_that("an ERROR does not put the next submission in syntax-check mode; SYSCC
 })
 
 test_that("a run without a session is independent of every other run", {
-  r1 <- sas_run("data a; x = 1; run; %let m = 1; options ls = 64; proc format; value yn 1 = 'y'; run;")
+  r1 <- sas_run(
+    "data a; x = 1; run; %let m = 1; options ls = 64; proc format; value yn 1 = 'y'; run;"
+  )
   r2 <- sas_run("data b; x = 1; run;")
   expect_identical(names(r2$work), "b")
   expect_null(r2$macro_vars$m)
-  expect_error(sas_run("data c; z = put(1, yn.); run;", on_error = "abort"), class = "sasonr_syntax_error")
+  expect_error(
+    sas_run("data c; z = put(1, yn.); run;", on_error = "abort"),
+    class = "sasonr_syntax_error"
+  )
   # nothing is left bound after a run
   expect_null(sasonr:::.active$session)
 })
@@ -68,8 +76,14 @@ test_that("two interleaved sessions give independent results", {
     sas_session_close(s1)
     sas_session_close(s2)
   })
-  sas_run("%let v = one; data a; x = 1; run; proc format; value fs 1 = 'S1'; run; options ls = 70;", session = s1)
-  sas_run("%let v = two; data a; x = 2; run; proc format; value fs 2 = 'S2'; run; options ls = 90;", session = s2)
+  sas_run(
+    "%let v = one; data a; x = 1; run; proc format; value fs 1 = 'S1'; run; options ls = 70;",
+    session = s1
+  )
+  sas_run(
+    "%let v = two; data a; x = 2; run; proc format; value fs 2 = 'S2'; run; options ls = 90;",
+    session = s2
+  )
   r1 <- sas_run("data b; set a; y = put(x, fs.); length w $ 8; w = \"&v\"; run;", session = s1)
   r2 <- sas_run("data b; set a; y = put(x, fs.); length w $ 8; w = \"&v\"; run;", session = s2)
   expect_identical(r1$work$b$y, "S1")
@@ -90,8 +104,12 @@ test_that("a nested sas_run() inside a step does not corrupt the outer run", {
   })
   s <- sas_session()
   on.exit(sas_session_close(s))
-  res <- sas_run("options ls = 100; %let mv = outer;
-data a; length c $ 3; x = 0; c = upcase('ab'); y = 1 / x; put c= y=; run;", session = s, level = "L3")
+  res <- sas_run(
+    "options ls = 100; %let mv = outer;
+data a; length c $ 3; x = 0; c = upcase('ab'); y = 1 / x; put c= y=; run;",
+    session = s,
+    level = "L3"
+  )
   # the inner run had its own session
   expect_identical(names(inner$work), "z")
   expect_identical(inner$macro_vars$mv, "inner")
@@ -110,11 +128,20 @@ test_that("a nested submission to the same session is refused; the outer run is 
   nested <- NULL
   orig <- sasonr:::sas_f_upcase
   local_mocked_bindings(sas_f_upcase = function(...) {
-    if (is.null(nested)) nested <<- tryCatch(sas_run("%let mv = inner; %put inner;", session = s), error = function(e) e)
+    if (is.null(nested)) {
+      nested <<- tryCatch(
+        sas_run("%let mv = inner; %put inner;", session = s),
+        error = function(e) e
+      )
+    }
     orig(...)
   })
-  res <- sas_run("%let mv = outer;
-data a; length c $ 3; x = 0; c = upcase('ab'); y = 1 / x; put c=; run;", session = s, level = "L3")
+  res <- sas_run(
+    "%let mv = outer;
+data a; length c $ 3; x = 0; c = upcase('ab'); y = 1 / x; put c=; run;",
+    session = s,
+    level = "L3"
+  )
   expect_s3_class(nested, "sasonr_error")
   expect_match(conditionMessage(nested), "another submission")
   expect_identical(res$work$a$c, "AB")
@@ -138,7 +165,10 @@ test_that("a submission releases the session and drops its closures, also after 
   }
   sas_run("data a; x = 1; put x=; run;", session = s)
   released()
-  expect_error(sas_run("data b; set nosuch; run;", session = s, on_error = "abort"), class = "sasonr_runtime_error")
+  expect_error(
+    sas_run("data b; set nosuch; run;", session = s, on_error = "abort"),
+    class = "sasonr_runtime_error"
+  )
   released()
   expect_identical(sas_run("data c; set a; run;", session = s)$work$c$x, 1)
 })
@@ -161,7 +191,9 @@ test_that("the SQL connection is opened on first use and closed with the session
   seen <- NULL
   orig <- sasonr:::sql_duck_close
   local_mocked_bindings(sql_duck_close = function(sql) {
-    if (!is.null(sql$con)) seen <<- sql$con
+    if (!is.null(sql$con)) {
+      seen <<- sql$con
+    }
     orig(sql)
   })
   sas_run("data a; x = 1; run; proc sql; create table b as select sum(x) as t from a; quit;")
@@ -181,10 +213,15 @@ test_that("function-layer calls outside a run have no hidden state", {
   expect_null(sasonr:::user_fmt("yn", FALSE))
   expect_identical(sasonr:::rt_linesize(), 132L)
   expect_true(sasonr:::rt_notes_on())
-  expect_error(sasonr::sas_rt_define_format(list(kind = "value", name = "yn", char = FALSE)), class = "sasonr_error")
+  expect_error(
+    sasonr::sas_rt_define_format(list(kind = "value", name = "yn", char = FALSE)),
+    class = "sasonr_error"
+  )
   # a fileref has nothing to resolve against: fails loud
-  expect_error(sas_analyze(sas_parse("filename f 'x.txt'; data a; infile f; input x; run;")$steps[[2]]),
-               class = "sasonr_unsupported")
+  expect_error(
+    sas_analyze(sas_parse("filename f 'x.txt'; data a; infile f; input x; run;")$steps[[2]]),
+    class = "sasonr_unsupported"
+  )
   # PRXPARSE ids need an explicit session; pattern texts work without one
   expect_error(sas_f_prxparse("/a+/"), class = "sasonr_error")
   expect_error(sas_f_prxmatch(1, "aa"), class = "sasonr_error")
@@ -194,7 +231,10 @@ test_that("function-layer calls outside a run have no hidden state", {
   expect_identical(sas_f_prxparse("/a+/", session = s), 1)
   expect_identical(sas_f_prxparse("/b/", session = s), 2)
   expect_identical(sas_f_prxmatch(2, "abc", session = s), 2)
-  expect_identical(sas_f_prxchange(sas_f_prxparse("s/a/X/", session = s), -1, "banana", session = s), "bXnXnX")
+  expect_identical(
+    sas_f_prxchange(sas_f_prxparse("s/a/X/", session = s), -1, "banana", session = s),
+    "bXnXnX"
+  )
   # a run has its own ids and does not change the session's (another session)
   res <- sas_run("data a; id = prxparse('/c/'); run;")
   expect_identical(res$work$a$id, 1)

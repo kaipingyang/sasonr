@@ -8,16 +8,37 @@
 
 # Raised from generated code (sas_rt_fcall) at the failing call.
 sas_step_exception <- function(.at = NULL) {
-  rlang::abort("step exception", class = c("sasonr_step_exception", "sasonr_error"), sas_line = .at[1] %||% NULL)
+  rlang::abort(
+    "step exception",
+    class = c("sasonr_step_exception", "sasonr_error"),
+    sas_line = .at[1] %||% NULL
+  )
 }
 
 # One pass, no observation written before the failing statement.
 step_runs_once <- function(step) {
-  bad <- c("set", "merge", "update", "modify", "infile", "input", "datalines", "cards", "output", "do", "link", "goto")
+  bad <- c(
+    "set",
+    "merge",
+    "update",
+    "modify",
+    "infile",
+    "input",
+    "datalines",
+    "cards",
+    "output",
+    "do",
+    "link",
+    "goto"
+  )
   walk <- function(stmts) {
     for (s in stmts) {
-      if (!is.list(s) || is.null(s$stmt)) next
-      if (tolower(s$stmt) %in% bad) return(FALSE)
+      if (!is.list(s) || is.null(s$stmt)) {
+        next
+      }
+      if (tolower(s$stmt) %in% bad) {
+        return(FALSE)
+      }
       # every nested statement: IF then/else, DO bodies, SELECT whens and otherwise
       if (!walk(stmt_children(s))) return(FALSE)
     }
@@ -28,20 +49,35 @@ step_runs_once <- function(step) {
 
 engine_step_exception <- function(eng, step, tr, e) {
   if (!identical(step$type, "data") || !step_runs_once(step)) {
-    abort_unsupported("a step exception (crash) in a DATA step that may have written observations before it", e$sas_line %||% NULL)
+    abort_unsupported(
+      "a step exception (crash) in a DATA step that may have written observations before it",
+      e$sas_line %||% NULL
+    )
   }
   # on_error = "abort": stop at the first ERROR, as for a stopped step
-  if (!identical(eng$on_error, "sas")) abort_runtime("an exception stopped the DATA step", e$sas_line %||% step$line)
+  if (!identical(eng$on_error, "sas")) {
+    abort_runtime("an exception stopped the DATA step", e$sas_line %||% step$line)
+  }
   eng$status <- "error"
   eng$errors <- c(eng$errors, "An exception has been encountered.")
-  if (is.null(eng$error_line)) eng$error_line <- e$sas_line %||% NA_integer_
+  if (is.null(eng$error_line)) {
+    eng$error_line <- e$sas_line %||% NA_integer_
+  }
   log_boundary(eng)
   log_emit(eng, id = "step.exception", task = "DATASTEP")
-  if (isTRUE(eng$session$options$notes)) log_emit(eng, id = "step.stopped")
+  if (isTRUE(eng$session$options$notes)) {
+    log_emit(eng, id = "step.stopped")
+  }
   for (nm in tr$outputs) {
     m <- tr$meta[[nm]]
     old <- get0(nm, envir = eng$session$work, inherits = FALSE)
-        log_emit(eng, id = "ds.incomplete", name = toupper(nm), nobs = 0L, nvar = length(m$vars %||% character()))
+    log_emit(
+      eng,
+      id = "ds.incomplete",
+      name = toupper(nm),
+      nobs = 0L,
+      nvar = length(m$vars %||% character())
+    )
     if (!is.null(old)) {
       log_emit(eng, id = "ds.not_replaced_stopped", name = toupper(nm))
     } else {
@@ -61,11 +97,19 @@ engine_step_exception <- function(eng, step, tr, e) {
     if (!nosc && !isTRUE(step$null) && length(tr$outputs)) {
       err_set_macro(eng, syserr = 20002, syscc = 20002)
     } else {
-      mac_auto_unknown(eng$session$macro, c("syserr", "syscc"), "a DATA step that ended with an exception")
+      mac_auto_unknown(
+        eng$session$macro,
+        c("syserr", "syscc"),
+        "a DATA step that ended with an exception"
+      )
     }
     if (!nosc) {
       eng$sc_pending <- TRUE
-      eng$sc_pending_what <- if (!isTRUE(step$null) && length(tr$outputs)) "exception" else "exception_null"
+      eng$sc_pending_what <- if (!isTRUE(step$null) && length(tr$outputs)) {
+        "exception"
+      } else {
+        "exception_null"
+      }
     }
   }
   invisible()

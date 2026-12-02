@@ -20,8 +20,7 @@ test_that("the exact decimal expansion of a double is the same on every platform
   # 0.1: the binary value is 0.1000000000000000055511151231257827...; the old
   # sprintf("%.800e") tail check and this expansion must agree with the exact
   # decimal representation, not with a platform's printf
-  expect_identical(sig(0.1)$digits,
-                   "1000000000000000055511151231257827021181583404541015625")
+  expect_identical(sig(0.1)$digits, "1000000000000000055511151231257827021181583404541015625")
   expect_identical(sig(0.1)$ex, -1L)
 
   # subnormal: exact expansion of the smallest positive double (about 751 digits)

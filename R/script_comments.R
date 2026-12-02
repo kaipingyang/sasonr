@@ -31,18 +31,26 @@
 # statement is the first statement of its step), `position` ("leading" or
 # "trailing") and `stmt` (line, col, end_line, end_col of the statement).
 script_comment_attach <- function(tok, starts) {
-  if (!nrow(tok) || !nrow(starts)) return(list())
+  if (!nrow(tok) || !nrow(starts)) {
+    return(list())
+  }
   is_cm <- tok$kind == "comment" & grepl("^(/\\*|\\*)", tok$text)
   sem <- which(!tok$kind %in% trivia_kinds)
-  if (!any(is_cm)) return(list())
+  if (!any(is_cm)) {
+    return(list())
+  }
   # statements: runs of non-trivia rows ending at a semicolon
   semi <- tok$kind[sem] == "semi"
   sid <- cumsum(c(1L, utils::head(semi, -1L)))
   n_st <- max(c(0L, sid))
   st_first <- sem[match(seq_len(n_st), sid)]
   st_last <- sem[length(sid) + 1L - match(seq_len(n_st), rev(sid))]
-  st <- data.frame(line = tok$line[st_first], col = tok$col[st_first],
-                   end_line = tok$end_line[st_last], end_col = tok$end_col[st_last])
+  st <- data.frame(
+    line = tok$line[st_first],
+    col = tok$col[st_first],
+    end_line = tok$end_line[st_last],
+    end_col = tok$end_col[st_last]
+  )
   # the step of each statement: the last one starting at or before it
   key <- function(l, c) l * 1e6 + c
   sk <- key(starts$line, starts$col)
@@ -54,24 +62,46 @@ script_comment_attach <- function(tok, starts) {
     prev <- if (length(prev)) prev[length(prev)] else NA_integer_
     nxt <- sem[sem > i]
     trailing <- !is.na(prev) && tok$kind[prev] == "semi" && tok$end_line[prev] == tok$line[i]
-    s <- if (trailing) sid[match(prev, sem)] else if (length(nxt)) sid[match(nxt[1], sem)] else NA_integer_
-    out <- c(out, list(list(
-      text = tok$text[i], line = tok$line[i], end_line = tok$end_line[i],
-      step = if (is.na(s)) NA_integer_ else st$step[s], first = !is.na(s) && st$first[s],
-      position = if (trailing) "trailing" else "leading",
-      stmt = if (is.na(s)) NULL else unlist(st[s, c("line", "col", "end_line", "end_col")])
-    )))
+    s <- if (trailing) {
+      sid[match(prev, sem)]
+    } else if (length(nxt)) {
+      sid[match(nxt[1], sem)]
+    } else {
+      NA_integer_
+    }
+    out <- c(
+      out,
+      list(list(
+        text = tok$text[i],
+        line = tok$line[i],
+        end_line = tok$end_line[i],
+        step = if (is.na(s)) NA_integer_ else st$step[s],
+        first = !is.na(s) && st$first[s],
+        position = if (trailing) "trailing" else "leading",
+        stmt = if (is.na(s)) NULL else unlist(st[s, c("line", "col", "end_line", "end_col")])
+      ))
+    )
   }
   out
 }
 
 # The lines of a comment as R comment lines (without the indentation).
 script_comment_lines <- function(text) {
-  x <- if (startsWith(text, "/*")) sub("\\*/$", "", substring(text, 3L)) else sub(";$", "", substring(text, 2L))
+  x <- if (startsWith(text, "/*")) {
+    sub("\\*/$", "", substring(text, 3L))
+  } else {
+    sub(";$", "", substring(text, 2L))
+  }
   lines <- sub("[[:space:]]+$", "", sub("^[[:space:]]+", "", strsplit(x, "\n", fixed = TRUE)[[1]]))
-  if (!length(lines)) lines <- ""
-  while (length(lines) > 1L && !nzchar(lines[1])) lines <- lines[-1L]
-  while (length(lines) > 1L && !nzchar(lines[length(lines)])) lines <- lines[-length(lines)]
+  if (!length(lines)) {
+    lines <- ""
+  }
+  while (length(lines) > 1L && !nzchar(lines[1])) {
+    lines <- lines[-1L]
+  }
+  while (length(lines) > 1L && !nzchar(lines[length(lines)])) {
+    lines <- lines[-length(lines)]
+  }
   ifelse(nzchar(lines), paste0("# ", lines), "#")
 }
 
@@ -86,16 +116,23 @@ script_body_anchor <- function(code, stmt) {
     for (a in m[[k]]) {
       v <- as.integer(regmatches(a, gregexpr("[0-9]+", a))[[1]])
       p <- v[1] * 1e6 + v[2]
-      if (p >= stmt[["line"]] * 1e6 + stmt[["col"]] && p <= stmt[["end_line"]] * 1e6 + stmt[["end_col"]]) {
+      if (
+        p >= stmt[["line"]] * 1e6 + stmt[["col"]] &&
+          p <= stmt[["end_line"]] * 1e6 + stmt[["end_col"]]
+      ) {
         hit <- k
         break
       }
     }
     if (!is.na(hit)) break
   }
-  if (is.na(hit)) return(NA_integer_)
+  if (is.na(hit)) {
+    return(NA_integer_)
+  }
   ex <- tryCatch(parse(text = code, keep.source = TRUE), error = function(e) NULL)
-  if (is.null(ex)) return(NA_integer_)
+  if (is.null(ex)) {
+    return(NA_integer_)
+  }
   pd <- utils::getParseData(ex)
   pd <- pd[order(pd$line1, pd$col1), ]
   brace <- unique(pd$parent[pd$token == "'{'"])
@@ -107,13 +144,17 @@ script_body_anchor <- function(code, stmt) {
     sib <- pd[pd$parent == par, ]
     fn_expr <- sib$id[sib$token == "expr"][1]
     fn_names <- pd$text[pd$parent %in% fn_expr & pd$token == "SYMBOL_FUNCTION_CALL"]
-    if (!any(fn_names %in% c("mutate", "transmute"))) next
+    if (!any(fn_names %in% c("mutate", "transmute"))) {
+      next
+    }
     after <- sib[sib$line1 > pd$line1[r] | (sib$line1 == pd$line1[r] & sib$col1 > pd$col1[r]), ]
     val <- after[after$token == "expr", ][1, ]
     if (!is.na(val$line2)) cand <- rbind(cand, data.frame(start = pd$line1[r], end = val$line2))
   }
   cand <- cand[cand$start <= hit & cand$end >= hit, ]
-  if (!nrow(cand)) return(NA_integer_)
+  if (!nrow(cand)) {
+    return(NA_integer_)
+  }
   max(cand$start)
 }
 
@@ -121,7 +162,9 @@ script_body_anchor <- function(code, stmt) {
 # comment); NULL when the result does not parse to the same objects.
 script_insert_comments <- function(lines, at, cms) {
   before <- tryCatch(parse(text = lines, keep.source = FALSE), error = function(e) NULL)
-  if (is.null(before)) return(NULL)
+  if (is.null(before)) {
+    return(NULL)
+  }
   out <- character()
   for (k in seq_along(lines)) {
     for (j in which(at == k)) {
@@ -131,7 +174,9 @@ script_insert_comments <- function(lines, at, cms) {
     out <- c(out, lines[k])
   }
   after <- tryCatch(parse(text = out, keep.source = FALSE), error = function(e) NULL)
-  if (is.null(after) || !identical(as.list(before), as.list(after))) return(NULL)
+  if (is.null(after) || !identical(as.list(before), as.list(after))) {
+    return(NULL)
+  }
   out
 }
 
@@ -139,9 +184,13 @@ script_insert_comments <- function(lines, at, cms) {
 # of each node) from the program text `src`, and put the comments into the
 # `text` (and `tidy`) of the nodes.
 script_comments <- function(ir, pos, src) {
-  if (!length(src) || !length(ir)) return(ir)
+  if (!length(src) || !length(ir)) {
+    return(ir)
+  }
   tok <- tryCatch(sas_tokens(src), error = function(e) NULL)
-  if (is.null(tok) || !is.null(attr(tok, "lex_error"))) return(ir)
+  if (is.null(tok) || !is.null(attr(tok, "lex_error"))) {
+    return(ir)
+  }
   starts <- data.frame(line = vapply(pos, `[[`, 1L, "line"), col = vapply(pos, `[[`, 1L, "col"))
   recs <- script_comment_attach(tok, starts)
   for (r in recs) {
@@ -149,22 +198,43 @@ script_comments <- function(ir, pos, src) {
     nd <- ir[[k]]
     lines <- range(nd$sas_lines)
     # macro and deferred text keeps its comments as SAS text
-    if (identical(nd$verb, "deferred") && r$line >= lines[1] && r$line <= lines[2]) next
+    if (identical(nd$verb, "deferred") && r$line >= lines[1] && r$line <= lines[2]) {
+      next
+    }
     # comments in code a macro generated
-    if (length(nd$macro_stack) && !r$first) next
-    place <- if (is.na(r$step)) "after" else if (r$first) "step" else "body"
+    if (length(nd$macro_stack) && !r$first) {
+      next
+    }
+    place <- if (is.na(r$step)) {
+      "after"
+    } else if (r$first) {
+      "step"
+    } else {
+      "body"
+    }
     why <- NULL
     if (identical(place, "body") && !(identical(nd$verb, "data") && !length(nd$macro_stack))) {
       place <- "step"
       why <- "the statement runs inside the step"
     }
-    ir[[k]]$comments <- c(nd$comments, list(list(
-      text = r$text, lines = script_comment_lines(r$text), line = r$line, end_line = r$end_line,
-      position = r$position, stmt_line = if (is.null(r$stmt)) NA_integer_ else as.integer(r$stmt[["line"]]),
-      stmt = r$stmt, place = place, why = why
-    )))
+    ir[[k]]$comments <- c(
+      nd$comments,
+      list(list(
+        text = r$text,
+        lines = script_comment_lines(r$text),
+        line = r$line,
+        end_line = r$end_line,
+        position = r$position,
+        stmt_line = if (is.null(r$stmt)) NA_integer_ else as.integer(r$stmt[["line"]]),
+        stmt = r$stmt,
+        place = place,
+        why = why
+      ))
+    )
   }
-  for (k in seq_along(ir)) if (length(ir[[k]]$comments)) ir[[k]] <- script_comments_render(ir[[k]])
+  for (k in seq_along(ir)) {
+    if (length(ir[[k]]$comments)) ir[[k]] <- script_comments_render(ir[[k]])
+  }
   ir
 }
 
@@ -175,16 +245,30 @@ script_comments_render <- function(nd) {
   body <- which(vapply(cms, function(c) identical(c$place, "body"), TRUE))
   if (length(body)) {
     tl <- strsplit(nd$text, "\n", fixed = TRUE)[[1]]
-    open <- 1L
-    close <- grep("^\\}, \\.sas_src = ", tl)[1]
-    code <- if (!is.na(close)) substring(tl[(open + 1L):(close - 1L)], 3L) else character()
+    # the body of the step function: the lines between `\(work) {` and its `}`
+    # (script_text(), script_layout.R)
+    open <- grep("^ *\\\\\\(work\\) \\{$", tl)[1]
+    ind <- if (is.na(open)) "" else sub("[^ ].*$", "", tl[open])
+    close <- if (is.na(open)) NA_integer_ else which(tl == paste0(ind, "},"))
+    close <- close[close > open][1]
+    code <- if (!is.na(close)) {
+      substring(tl[(open + 1L):(close - 1L)], nchar(ind) + 3L)
+    } else {
+      character()
+    }
     at <- vapply(cms[body], function(c) script_body_anchor(code, c$stmt), 1L)
     for (j in which(is.na(at))) {
       cms[[body[j]]]$place <- "step"
-      cms[[body[j]]]$why <- "no line of the generated code carries the SAS position of the statement"
+      cms[[body[
+        j
+      ]]]$why <- "no line of the generated code carries the SAS position of the statement"
     }
     ok <- !is.na(at)
-    new_text <- if (any(ok)) script_insert_comments(tl, ifelse(ok, at + 1L, NA_integer_), cms[body]) else NULL
+    new_text <- if (any(ok)) {
+      script_insert_comments(tl, ifelse(ok, at + open, NA_integer_), cms[body])
+    } else {
+      NULL
+    }
     tidy <- nd$tidy
     new_tidy <- if (!is.null(new_text) && !is.null(tidy)) {
       # the line of the tidy code of each statement: the mutate() column
@@ -208,7 +292,9 @@ script_comments_render <- function(nd) {
   above <- unlist(lapply(cms, function(c) if (identical(c$place, "step")) c$lines))
   below <- unlist(lapply(cms, function(c) if (identical(c$place, "after")) c$lines))
   nd$text <- paste(c(above, nd$text, below), collapse = "\n")
-  if (!is.null(nd$tidy) && length(below)) nd$tidy <- paste(c(nd$tidy, below), collapse = "\n")
+  if (!is.null(nd$tidy) && length(below)) {
+    nd$tidy <- paste(c(nd$tidy, below), collapse = "\n")
+  }
   nd$comments <- cms
   nd
 }
@@ -217,7 +303,11 @@ script_comments_render <- function(nd) {
 script_tidy_anchor <- function(anchors, stmt) {
   for (a in anchors) {
     p <- a[["line"]] * 1e6 + a[["col"]]
-    if (p >= stmt[["line"]] * 1e6 + stmt[["col"]] && p <= stmt[["end_line"]] * 1e6 + stmt[["end_col"]]) return(as.integer(a[["at"]]))
+    if (
+      p >= stmt[["line"]] * 1e6 + stmt[["col"]] && p <= stmt[["end_line"]] * 1e6 + stmt[["end_col"]]
+    ) {
+      return(as.integer(a[["at"]]))
+    }
   }
   NA_integer_
 }

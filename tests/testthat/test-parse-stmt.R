@@ -23,11 +23,16 @@ test_that("DO forms are parsed faithfully", {
   expect_equal(stmts("data _null_; do k = 1, 3, 5; end; run;")[[1]]$kind, "list")
   expect_equal(stmts("data _null_; do c = 'a', 'b'; end; run;")[[1]]$kind, "list")
   expect_equal(stmts("data _null_; do until (m > 3); m + 1; end; run;")[[1]]$kind, "until")
-  expect_equal(stmts("data _null_; do; x = 1; do; y = 2; end; end; run;")[[1]]$body[[2]]$kind, "block")
+  expect_equal(
+    stmts("data _null_; do; x = 1; do; y = 2; end; end; run;")[[1]]$body[[2]]$kind,
+    "block"
+  )
 })
 
 test_that("SELECT keeps WHEN lists and OTHERWISE", {
-  s <- stmts("data _null_; select (g); when ('A', 'B') x = 1; when ('C') do; x = 2; end; otherwise; end; run;")[[1]]
+  s <- stmts(
+    "data _null_; select (g); when ('A', 'B') x = 1; when ('C') do; x = 2; end; otherwise; end; run;"
+  )[[1]]
   expect_equal(s$stmt, "select")
   expect_length(s$whens, 2)
   expect_length(s$whens[[1]]$values, 2)
@@ -36,7 +41,9 @@ test_that("SELECT keeps WHEN lists and OTHERWISE", {
 })
 
 test_that("SET/MERGE data set options and statement options", {
-  s <- stmts("data m; merge a(in=ina rename=(x=y) keep=id x where=(x > 1)) work.b(drop=z) end=eof; by id descending t; run;")
+  s <- stmts(
+    "data m; merge a(in=ina rename=(x=y) keep=id x where=(x > 1)) work.b(drop=z) end=eof; by id descending t; run;"
+  )
   expect_equal(s[[1]]$stmt, "merge")
   o <- s[[1]]$datasets[[1]]$options
   expect_equal(o$in_var, "ina")
@@ -48,8 +55,10 @@ test_that("SET/MERGE data set options and statement options", {
 })
 
 test_that("declarations: RETAIN, LENGTH, FORMAT, LABEL, ARRAY", {
-  s <- stmts("data a; retain x y 0 z 'a'; length c $3 n 8; format d date9. x 8.2; label x='X lab';
-              array t{3} _temporary_ (10 20 30); array a{*} $ 5 c1-c3; run;")
+  s <- stmts(
+    "data a; retain x y 0 z 'a'; length c $3 n 8; format d date9. x 8.2; label x='X lab';
+              array t{3} _temporary_ (10 20 30); array a{*} $ 5 c1-c3; run;"
+  )
   expect_equal(s[[1]]$groups[[1]]$init[[1]]$value, 0)
   expect_equal(s[[2]]$specs[[1]]$len, 3L)
   expect_equal(s[[3]]$specs[[1]]$fmt$text, "date9.")
@@ -78,7 +87,10 @@ test_that("step boundaries: RUN, the next DATA, and DATALINES", {
 })
 
 test_that("unsupported statements fail loud with the SAS line number", {
-  err <- expect_error(sas_parse("data a;\n  x = 1;\n  window w;\nrun;"), class = "sasonr_unsupported")
+  err <- expect_error(
+    sas_parse("data a;\n  x = 1;\n  window w;\nrun;"),
+    class = "sasonr_unsupported"
+  )
   expect_equal(err$sas_line, 3L)
   expect_error(sas_parse("proc report data=a; run;"), class = "sasonr_unsupported")
   expect_error(sas_parse("%let x = 1;"), class = "sasonr_unsupported")
@@ -98,32 +110,71 @@ test_that("fractional lengths: truncated, and range-checked on the value as writ
   expect_identical(attrib_len("data a; attrib a length=$1.5; run;"), 1L)
   expect_identical(attrib_len("data a; attrib a length=$8.; run;"), 8L)
   expect_identical(attrib_len("data a; attrib n length=3.5; run;"), 3L)
-  expect_error(sas_parse("data a; attrib n length=8.5; run;"), "numeric variables is 3-8", class = "sasonr_syntax_error")
-  expect_error(sas_parse("data a; attrib n length=2.5; run;"), "numeric variables is 3-8", class = "sasonr_syntax_error")
+  expect_error(
+    sas_parse("data a; attrib n length=8.5; run;"),
+    "numeric variables is 3-8",
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_parse("data a; attrib n length=2.5; run;"),
+    "numeric variables is 3-8",
+    class = "sasonr_syntax_error"
+  )
   expect_identical(stmts("data a; length n 3.5; run;")[[1]]$specs[[1]]$len, 3L)
-  expect_error(sas_parse("data a; length n 8.5; run;"), "numeric variables is 3-8", class = "sasonr_syntax_error")
+  expect_error(
+    sas_parse("data a; length n 8.5; run;"),
+    "numeric variables is 3-8",
+    class = "sasonr_syntax_error"
+  )
 })
 
 test_that("an integer is required for ARRAY dimensions, repetitions and INPUT columns and lines", {
   expect_identical(stmts("data a; array b{2} x1-x2; run;")[[1]]$dim, 2L)
-  expect_error(sas_parse("data a; array b{2.5} x1-x2; run;"), "an integer constant, \\*", class = "sasonr_syntax_error")
-  expect_error(sas_parse("data a; array b{1.5:3} x1-x2; run;"), "an integer constant, \\*", class = "sasonr_syntax_error")
+  expect_error(
+    sas_parse("data a; array b{2.5} x1-x2; run;"),
+    "an integer constant, \\*",
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_parse("data a; array b{1.5:3} x1-x2; run;"),
+    "an integer constant, \\*",
+    class = "sasonr_syntax_error"
+  )
   expect_length(stmts("data a; array v{3} (2*7 9); run;")[[1]]$init, 3)
-  expect_error(sas_parse("data a; array v{3} (2.5*7 9); run;"), "Expecting iterator", class = "sasonr_syntax_error")
-  expect_error(sas_parse("data a; input x 1-3.5; datalines;\n12345\n;\nrun;"), "Invalid decimal specification",
-               class = "sasonr_syntax_error")
-  expect_error(sas_parse("data a; input #1 a 1-2 #2.5 b 1-2; datalines;\n11\n22\n;\nrun;"), "a name, an integer constant",
-               class = "sasonr_syntax_error")
-  expect_error(sas_parse("data a; input #1.5 a 1-2; datalines;\n11\n;\nrun;"), "a name, an integer constant",
-               class = "sasonr_syntax_error")
-  expect_error(sas_parse("data _null_; file 'o.txt' lrecl=20.5; put 'abc'; run;"), "Invalid value for the LRECL option",
-               class = "sasonr_syntax_error")
+  expect_error(
+    sas_parse("data a; array v{3} (2.5*7 9); run;"),
+    "Expecting iterator",
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_parse("data a; input x 1-3.5; datalines;\n12345\n;\nrun;"),
+    "Invalid decimal specification",
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_parse("data a; input #1 a 1-2 #2.5 b 1-2; datalines;\n11\n22\n;\nrun;"),
+    "a name, an integer constant",
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_parse("data a; input #1.5 a 1-2; datalines;\n11\n;\nrun;"),
+    "a name, an integer constant",
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_parse("data _null_; file 'o.txt' lrecl=20.5; put 'abc'; run;"),
+    "Invalid value for the LRECL option",
+    class = "sasonr_syntax_error"
+  )
 })
 
 test_that("statement nodes carry their source span up to the semicolon (spec 09 L3b)", {
   st <- sas_parse("data out;\n  set a;\n  if x > 1 then\n    y = 2;\nrun;")$steps[[1]]$stmts
   expect_s3_class(st[[1]], c("sas_stmt_set", "sas_stmt"), exact = TRUE)
-  expect_identical(unname(st[[2]]$span[c("line", "col", "end_line", "end_col")]), c(3L, 3L, 4L, 10L))
+  expect_identical(
+    unname(st[[2]]$span[c("line", "col", "end_line", "end_col")]),
+    c(3L, 3L, 4L, 10L)
+  )
   expect_identical(unname(st[[2]]$then$span[c("line", "col", "end_col")]), c(4L, 5L, 10L))
 })
 

@@ -5,10 +5,10 @@
 
 # DATE() is an alias of TODAY(): both return the current date as a SAS date
 # value.
-as.numeric(sas_f_date() == sas_f_today())  # date() = today() = 1
+as.numeric(sas_f_date() == sas_f_today()) # date() = today() = 1
 
 # The current date is later than 1 January 2024.
-as.numeric(sas_f_date() > 23376)  # date() > '01JAN2024'd = 1
+as.numeric(sas_f_date() > 23376) # date() > '01JAN2024'd = 1
 
 # A SAS date value is a whole number of days since 1 January 1960.
-as.numeric(sas_f_date() == sas_f_int(sas_f_date()))  # date() = int(date()) = 1
+as.numeric(sas_f_date() == sas_f_int(sas_f_date())) # date() = int(date()) = 1

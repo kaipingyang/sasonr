@@ -28,16 +28,16 @@ Substitutes with a Perl regular expression. See the \href{https://documentation.
 # PRXCHANGE: each call is explained above it and followed by its result
 
 # Times -1 applies the Perl substitution s/a/X/ to every match.
-sas_f_prxchange("s/a/X/", -1, "banana")  # prxchange('s/a/X/', -1, 'banana') = "bXnXnX"
+sas_f_prxchange("s/a/X/", -1, "banana") # prxchange('s/a/X/', -1, 'banana') = "bXnXnX"
 
 # Times 1 replaces only the first match.
-sas_f_prxchange("s/a/X/", 1, "banana")  # prxchange('s/a/X/', 1, 'banana') = "bXnana"
+sas_f_prxchange("s/a/X/", 1, "banana") # prxchange('s/a/X/', 1, 'banana') = "bXnana"
 
 # The capture groups $1 and $2 swap the two words.
-sas_f_prxchange("s/(\\\\w+) (\\\\w+)/$2 $1/", -1, "hello world")  # prxchange('s/(\w+) (\w+)/$2 $1/', -1, 'hello world') = "world hello"
+sas_f_prxchange("s/(\\\\w+) (\\\\w+)/$2 $1/", -1, "hello world") # prxchange('s/(\w+) (\w+)/$2 $1/', -1, 'hello world') = "world hello"
 
 # The i option after the pattern makes matching case-insensitive.
-sas_f_prxchange("s/x/y/i", -1, "XxX")  # prxchange('s/x/y/i', -1, 'XxX') = "yyy"
+sas_f_prxchange("s/x/y/i", -1, "XxX") # prxchange('s/x/y/i', -1, 'XxX') = "yyy"
 }
 \seealso{
 Other special functions:

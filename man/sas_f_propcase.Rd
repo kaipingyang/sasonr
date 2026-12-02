@@ -27,18 +27,18 @@ Converts to proper case. See the \href{https://documentation.sas.com/doc/en/lefu
 
 # PROPCASE capitalizes the first letter of each word and lowercases the other
 # letters.
-sas_f_propcase("hello WORLD")  # propcase('hello WORLD') = "Hello World"
+sas_f_propcase("hello WORLD") # propcase('hello WORLD') = "Hello World"
 
 # The second argument replaces the default delimiters: with only '-' the blank
 # no longer starts a word, so 'c' stays lowercase.
-sas_f_propcase("a-b c", "-")  # propcase('a-b c', '-') = "A-B c"
+sas_f_propcase("a-b c", "-") # propcase('a-b c', '-') = "A-B c"
 
 # With the default delimiters (blank, slash, hyphen, open parenthesis, period,
 # tab) the letter after '-' is capitalized.
-sas_f_propcase("jean-luc")  # propcase('jean-luc') = "Jean-Luc"
+sas_f_propcase("jean-luc") # propcase('jean-luc') = "Jean-Luc"
 
 # A blank string stays blank.
-sas_f_propcase(" ")  # propcase('') = ""
+sas_f_propcase(" ") # propcase('') = ""
 }
 \seealso{
 Other character functions:

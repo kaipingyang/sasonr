@@ -17,8 +17,12 @@ datalines_rest_blank <- function(x) {
       j <- j + 1L
     } else if (j < n && x[j] == 47L && x[j + 1L] == 42L) {
       k <- j + 2L
-      while (k < n && !(x[k] == 42L && x[k + 1L] == 47L)) k <- k + 1L
-      if (k >= n) return(FALSE)
+      while (k < n && !(x[k] == 42L && x[k + 1L] == 47L)) {
+        k <- k + 1L
+      }
+      if (k >= n) {
+        return(FALSE)
+      }
       j <- k + 2L
     } else {
       return(FALSE)
@@ -29,9 +33,29 @@ datalines_rest_blank <- function(x) {
 
 # After these keywords a value is expected, so `.a` is a special missing value.
 value_expecting_kw <- c(
-  "if", "then", "else", "and", "or", "not", "until", "while", "to", "by",
-  "eq", "ne", "lt", "le", "gt", "ge", "in", "min", "max", "contains", "like",
-  "when", "return"
+  "if",
+  "then",
+  "else",
+  "and",
+  "or",
+  "not",
+  "until",
+  "while",
+  "to",
+  "by",
+  "eq",
+  "ne",
+  "lt",
+  "le",
+  "gt",
+  "ge",
+  "in",
+  "min",
+  "max",
+  "contains",
+  "like",
+  "when",
+  "return"
 )
 
 #' Tokenize SAS source code
@@ -52,7 +76,9 @@ value_expecting_kw <- c(
 #' sas_lex("x = 1; /* comment */", lossless = TRUE)
 #' @export
 sas_lex <- function(text, lossless = FALSE) {
-  if (isTRUE(lossless)) return(sas_tokens(text))
+  if (isTRUE(lossless)) {
+    return(sas_tokens(text))
+  }
   text <- paste(text, collapse = "\n")
   cp <- utf8ToInt(enc2utf8(text))
   cp <- cp[cp != 13L] # normalise CRLF
@@ -60,7 +86,10 @@ sas_lex <- function(text, lossless = FALSE) {
   # tibble::new_tibble(): the same object as tibble::tibble(), without its
   # per-call column checks (the lexer runs once per statement chunk)
   if (n == 0) {
-    return(tibble::new_tibble(list(type = character(), value = character(), line = integer(), col = integer()), nrow = 0L))
+    return(tibble::new_tibble(
+      list(type = character(), value = character(), line = integer(), col = integer()),
+      nrow = 0L
+    ))
   }
 
   is_nl <- cp == 10L
@@ -100,11 +129,29 @@ sas_lex <- function(text, lossless = FALSE) {
   }
 
   value_position <- function() {
-    if (ntok == 0L) return(TRUE)
+    if (ntok == 0L) {
+      return(TRUE)
+    }
     t <- types[ntok]
-    if (t == "name") return(tolower(values[ntok]) %in% value_expecting_kw)
-    !t %in% c("num", "str", "str_macro", "date", "time", "datetime", "namelit",
-              "hexstr", "missing", "rparen", "rbrace", "dot", "macro_var")
+    if (t == "name") {
+      return(tolower(values[ntok]) %in% value_expecting_kw)
+    }
+    !t %in%
+      c(
+        "num",
+        "str",
+        "str_macro",
+        "date",
+        "time",
+        "datetime",
+        "namelit",
+        "hexstr",
+        "missing",
+        "rparen",
+        "rbrace",
+        "dot",
+        "macro_var"
+      )
   }
 
   # Find the end of a quoted literal starting at quote position j.
@@ -135,8 +182,10 @@ sas_lex <- function(text, lossless = FALSE) {
         k <- close_quote(j)
         if (is.na(k)) {
           cli::cli_warn(
-            c("Unmatched quote inside a {what} (line {line_of[j]}).",
-              "i" = "The rest of the program is swallowed."),
+            c(
+              "Unmatched quote inside a {what} (line {line_of[j]}).",
+              "i" = "The rest of the program is swallowed."
+            ),
             class = "sasonr_unmatched_quote_in_comment"
           )
           return(n + 1L)
@@ -144,7 +193,9 @@ sas_lex <- function(text, lossless = FALSE) {
         j <- k + 1L
         next
       }
-      if (c == 59L) return(j + 1L)
+      if (c == 59L) {
+        return(j + 1L)
+      }
       j <- j + 1L
     }
     n + 1L
@@ -153,7 +204,9 @@ sas_lex <- function(text, lossless = FALSE) {
   lex_datalines <- function(j, four) {
     # j: position just after the `;` of the DATALINES statement.
     s <- j
-    while (j <= n && cp[j] != 10L) j <- j + 1L
+    while (j <= n && cp[j] != 10L) {
+      j <- j + 1L
+    }
     if (j > s && !datalines_rest_blank(cp[s:(j - 1L)])) {
       abort_unsupported("text after DATALINES on the same line", line_of[s])
     }
@@ -164,7 +217,9 @@ sas_lex <- function(text, lossless = FALSE) {
         return(n + 1L)
       }
       e <- j
-      while (e <= n && cp[e] != 10L) e <- e + 1L
+      while (e <= n && cp[e] != 10L) {
+        e <- e + 1L
+      }
       line_txt <- substr_cp(j, e - 1L)
       line_cp <- if (e > j) cp[j:(e - 1L)] else integer()
       if (four) {
@@ -199,8 +254,12 @@ sas_lex <- function(text, lossless = FALSE) {
     # Block comment
     if (c == 47L && nx == 42L) {
       k <- i + 2L
-      while (k < n && !(cp[k] == 42L && cp[k + 1L] == 47L)) k <- k + 1L
-      if (k >= n) abort_syntax("unterminated /* comment", line_of[i])
+      while (k < n && !(cp[k] == 42L && cp[k + 1L] == 47L)) {
+        k <- k + 1L
+      }
+      if (k >= n) {
+        abort_syntax("unterminated /* comment", line_of[i])
+      }
       i <- k + 2L
       next
     }
@@ -217,16 +276,26 @@ sas_lex <- function(text, lossless = FALSE) {
     # Quoted literals with optional type suffix
     if (c == 39L || c == 34L) {
       k <- close_quote(i)
-      if (is.na(k)) abort_syntax("unterminated quoted string", line_of[i])
+      if (is.na(k)) {
+        abort_syntax("unterminated quoted string", line_of[i])
+      }
       q <- intToUtf8(c)
       body <- substr_cp(i + 1L, k - 1L)
       body <- gsub(strrep(q, 2), q, body, fixed = TRUE)
       s <- k + 1L
-      while (s <= n && is_name_char(cp[s])) s <- s + 1L
+      while (s <= n && is_name_char(cp[s])) {
+        s <- s + 1L
+      }
       suffix <- tolower(substr_cp(k + 1L, s - 1L))
-      type <- switch(suffix,
-        d = "date", t = "time", dt = "datetime", n = "namelit", x = "hexstr",
-        b = "bitstr", NA_character_
+      type <- switch(
+        suffix,
+        d = "date",
+        t = "time",
+        dt = "datetime",
+        n = "namelit",
+        x = "hexstr",
+        b = "bitstr",
+        NA_character_
       )
       if (is.na(type)) {
         type <- "str"
@@ -247,14 +316,18 @@ sas_lex <- function(text, lossless = FALSE) {
     if (is_alpha(c)) {
       was_stmt_start <- stmt_start
       k <- i
-      while (k <= n && is_name_char(cp[k])) k <- k + 1L
+      while (k <= n && is_name_char(cp[k])) {
+        k <- k + 1L
+      }
       word <- substr_cp(i, k - 1L)
       emit("name", word, i)
       i <- k
       low <- tolower(word)
       if (was_stmt_start && low %in% datalines_words) {
         k <- i
-        while (k <= n && is_space(cp[k])) k <- k + 1L
+        while (k <= n && is_space(cp[k])) {
+          k <- k + 1L
+        }
         if (at(k) == 59L) {
           emit("semi", ";", k)
           i <- lex_datalines(k + 1L, four = endsWith(low, "4"))
@@ -266,10 +339,17 @@ sas_lex <- function(text, lossless = FALSE) {
     if (is_digit(c)) {
       is_hex <- function(c) is_digit(c) | (c >= 65L & c <= 70L) | (c >= 97L & c <= 102L)
       k <- i
-      while (k <= n && is_hex(cp[k])) k <- k + 1L
+      while (k <= n && is_hex(cp[k])) {
+        k <- k + 1L
+      }
       if (at(k) %in% c(88L, 120L) && !is_name_char(at(k + 1L))) {
         hx <- substr_cp(i, k - 1L)
-        if (nchar(hx) > 13L) abort_unsupported(paste0("hexadecimal constant ", hx, "x with more than 13 digits"), line_of[i])
+        if (nchar(hx) > 13L) {
+          abort_unsupported(
+            paste0("hexadecimal constant ", hx, "x with more than 13 digits"),
+            line_of[i]
+          )
+        }
         v <- Reduce(function(a, d) a * 16 + d, strtoi(strsplit(hx, "")[[1]], 16L), 0)
         emit("num", format(v, scientific = FALSE), i)
         i <- k + 1L
@@ -279,17 +359,29 @@ sas_lex <- function(text, lossless = FALSE) {
     # Numbers: 12, 1.5, .5, 1e3, 10.
     if (is_digit(c) || (c == 46L && is_digit(nx))) {
       k <- i
-      while (k <= n && is_digit(cp[k])) k <- k + 1L
+      while (k <= n && is_digit(cp[k])) {
+        k <- k + 1L
+      }
       if (at(k) == 46L) {
         k <- k + 1L
-        while (k <= n && is_digit(cp[k])) k <- k + 1L
+        while (k <= n && is_digit(cp[k])) {
+          k <- k + 1L
+        }
       }
       if (at(k) %in% c(69L, 101L)) {
         e1 <- at(k + 1L)
-        skip <- if (is_digit(e1)) 1L else if (e1 %in% c(43L, 45L) && is_digit(at(k + 2L))) 2L else 0L
+        skip <- if (is_digit(e1)) {
+          1L
+        } else if (e1 %in% c(43L, 45L) && is_digit(at(k + 2L))) {
+          2L
+        } else {
+          0L
+        }
         if (skip > 0L) {
           k <- k + skip
-          while (k <= n && is_digit(cp[k])) k <- k + 1L
+          while (k <= n && is_digit(cp[k])) {
+            k <- k + 1L
+          }
         }
       }
       emit("num", substr_cp(i, k - 1L), i)
@@ -315,23 +407,36 @@ sas_lex <- function(text, lossless = FALSE) {
     # Macro tokens (not expanded in this version)
     if (c == 38L && (is_alpha(nx) || nx == 38L)) {
       k <- i
-      while (k <= n && cp[k] == 38L) k <- k + 1L
-      while (k <= n && is_name_char(cp[k])) k <- k + 1L
+      while (k <= n && cp[k] == 38L) {
+        k <- k + 1L
+      }
+      while (k <= n && is_name_char(cp[k])) {
+        k <- k + 1L
+      }
       emit("macro_var", substr_cp(i, k - 1L), i)
       i <- k
       next
     }
     if (c == 37L && is_alpha(nx)) {
       k <- i + 1L
-      while (k <= n && is_name_char(cp[k])) k <- k + 1L
+      while (k <= n && is_name_char(cp[k])) {
+        k <- k + 1L
+      }
       emit("macro", substr_cp(i, k - 1L), i)
       i <- k
       next
     }
     # Punctuation
-    punct <- switch(as.character(c),
-      "59" = "semi", "40" = "lparen", "41" = "rparen", "44" = "comma",
-      "123" = "lbrace", "91" = "lbrace", "125" = "rbrace", "93" = "rbrace",
+    punct <- switch(
+      as.character(c),
+      "59" = "semi",
+      "40" = "lparen",
+      "41" = "rparen",
+      "44" = "comma",
+      "123" = "lbrace",
+      "91" = "lbrace",
+      "125" = "rbrace",
+      "93" = "rbrace",
       NA_character_
     )
     if (!is.na(punct)) {
@@ -343,17 +448,48 @@ sas_lex <- function(text, lossless = FALSE) {
     op <- NA_character_
     len <- 1L
     if (c == 42L) {
-      if (nx == 42L) { op <- "**"; len <- 2L } else op <- "*"
+      if (nx == 42L) {
+        op <- "**"
+        len <- 2L
+      } else {
+        op <- "*"
+      }
     } else if (c %in% c(124L, 33L, 166L)) {
-      if (nx == c) { op <- "||"; len <- 2L } else op <- "|"
+      if (nx == c) {
+        op <- "||"
+        len <- 2L
+      } else {
+        op <- "|"
+      }
     } else if (c == 60L) {
-      if (nx == 61L) { op <- "<="; len <- 2L } else if (nx == 62L) { op <- "<>"; len <- 2L } else op <- "<"
+      if (nx == 61L) {
+        op <- "<="
+        len <- 2L
+      } else if (nx == 62L) {
+        op <- "<>"
+        len <- 2L
+      } else {
+        op <- "<"
+      }
     } else if (c == 62L) {
-      if (nx == 61L) { op <- ">="; len <- 2L } else if (nx == 60L) { op <- "><"; len <- 2L } else op <- ">"
+      if (nx == 61L) {
+        op <- ">="
+        len <- 2L
+      } else if (nx == 60L) {
+        op <- "><"
+        len <- 2L
+      } else {
+        op <- ">"
+      }
     } else if (c == 61L) {
       op <- "="
     } else if (c %in% c(94L, 126L, 172L)) {
-      if (nx == 61L) { op <- "^="; len <- 2L } else op <- "^"
+      if (nx == 61L) {
+        op <- "^="
+        len <- 2L
+      } else {
+        op <- "^"
+      }
     } else if (c == 38L) {
       op <- "&"
     } else if (c %in% c(43L, 45L, 47L, 36L, 64L, 35L, 58L, 63L)) {
@@ -370,8 +506,13 @@ sas_lex <- function(text, lossless = FALSE) {
     i <- i + len
   }
 
-  tibble::new_tibble(list(
-    type = types[seq_len(ntok)], value = values[seq_len(ntok)],
-    line = lines[seq_len(ntok)], col = cols[seq_len(ntok)]
-  ), nrow = ntok)
+  tibble::new_tibble(
+    list(
+      type = types[seq_len(ntok)],
+      value = values[seq_len(ntok)],
+      line = lines[seq_len(ntok)],
+      col = cols[seq_len(ntok)]
+    ),
+    nrow = ntok
+  )
 }

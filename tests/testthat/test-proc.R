@@ -41,8 +41,7 @@ proc sort data=m out=d; by descending x; run;
   res <- sas_run(code)
   lab <- function(x) {
     k <- sas_miss_code(x)
-    ifelse(is.na(k), format(x, trim = TRUE),
-           ifelse(k == 1L, ".", paste0(".", miss_label(k))))
+    ifelse(is.na(k), format(x, trim = TRUE), ifelse(k == 1L, ".", paste0(".", miss_label(k))))
   }
   expect_identical(lab(res$work$u$x)[1:3], c("._", ".", ".A"))
   expect_identical(res$work$u$x[4:5], c(-1e300, 1))
@@ -84,13 +83,19 @@ title 'My title';
 proc print data=graded noobs; where LBSTRESN > 40; run;
 "
   res <- sas_run(code)
-  expect_equal(squish(res$listing), c(
-    "Obs USUBJID LBSTRESN ratio",
-    "1 01-001 45 1.125", "2 01-002 130 3.250", "3 01-003 38 .",
-    "My title",
-    "USUBJID LBSTRESN LBORNRHI ratio",
-    "01-001 45 40 1.125", "01-002 130 40 3.250"
-  ))
+  expect_equal(
+    squish(res$listing),
+    c(
+      "Obs USUBJID LBSTRESN ratio",
+      "1 01-001 45 1.125",
+      "2 01-002 130 3.250",
+      "3 01-003 38 .",
+      "My title",
+      "USUBJID LBSTRESN LBORNRHI ratio",
+      "01-001 45 40 1.125",
+      "01-002 130 40 3.250"
+    )
+  )
 })
 
 test_that("PROC PRINT Obs shows physical observation numbers; decimals are aligned", {
@@ -107,7 +112,10 @@ data f; x = 0.1 + 0.2; y = 1 / 3; z = 10 / 4; run;
 proc print data=f; run;
 "
   res <- sas_run(code)
-  expect_equal(squish(res$listing), c("Obs name age", "3 Cy 13", "4 Di 14", "Obs x y z", "1 0.3 0.33333 2.5"))
+  expect_equal(
+    squish(res$listing),
+    c("Obs name age", "3 Cy 13", "4 Di 14", "Obs x y z", "1 0.3 0.33333 2.5")
+  )
 })
 
 test_that("PROC PRINT uses stored formats; empty data sets print nothing", {
@@ -123,11 +131,20 @@ proc print data=e; run;
 test_that("unsupported PROCs, options and statements fail loud", {
   d <- "data a; x = 1; run;"
   expect_error(sas_run(paste(d, "proc gplot data=a; plot x*x; run;")), class = "sasonr_unsupported")
-  expect_error(sas_run(paste(d, "proc print data=a; by descending x; run;")), class = "sasonr_unsupported")
+  expect_error(
+    sas_run(paste(d, "proc print data=a; by descending x; run;")),
+    class = "sasonr_unsupported"
+  )
   expect_error(sas_run(paste(d, "proc print data=a double; run;")), class = "sasonr_unsupported")
-  expect_error(sas_run(paste(d, "proc sort data=a dupout=b; by x; run;")), class = "sasonr_unsupported")
+  expect_error(
+    sas_run(paste(d, "proc sort data=a dupout=b; by x; run;")),
+    class = "sasonr_unsupported"
+  )
   expect_error(sas_run(paste(d, "proc sort data=a; by y; run;")), class = "sasonr_runtime_error")
-  expect_error(sas_run(paste(d, "proc print data=a; where y > 1; run;")), class = "sasonr_runtime_error")
+  expect_error(
+    sas_run(paste(d, "proc print data=a; where y > 1; run;")),
+    class = "sasonr_runtime_error"
+  )
 })
 
 test_that("data steps after PROC SORT see the sorted data and its metadata", {
@@ -151,7 +168,10 @@ test_that("listing layout options fail loud only when procedure output is writte
   # the supported layout, and other values while no output is written
   r <- sas_run(paste("options nocenter nodate nonumber pageno = 1 ps = max formdlim = ' ';", prt))
   expect_identical(r$status, "ok")
-  expect_identical(sas_run("options center date number ps = 60 formdlim = '-'; data a; x = 1; run;")$status, "ok")
+  expect_identical(
+    sas_run("options center date number ps = 60 formdlim = '-'; data a; x = 1; run;")$status,
+    "ok"
+  )
   # a small PAGESIZE pages the log too (its page headers are not implemented)
   expect_error(sas_run("options ps = 15; data a; x = 1; run;"), class = "sasonr_unsupported")
   for (o in c("date", "number")) {
@@ -162,7 +182,10 @@ test_that("listing layout options fail loud only when procedure output is writte
   expect_error(sas_run(paste("options ps = 20;", prt)), class = "sasonr_unsupported")
   # FORMDLIM: the delimiter line is written from the second page on
   expect_identical(sas_run(paste("options formdlim = '-';", prt))$status, "ok")
-  expect_error(sas_run(paste("options formdlim = '-';", prt, "proc print data = a; run;")), class = "sasonr_unsupported")
+  expect_error(
+    sas_run(paste("options formdlim = '-';", prt, "proc print data = a; run;")),
+    class = "sasonr_unsupported"
+  )
   # the settings persist in a session
   s <- sas_session()
   on.exit(sas_session_close(s))

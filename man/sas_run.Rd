@@ -57,7 +57,8 @@ The macro processor hands complete steps to the executor one at a time
 the macro code that follows the step, including inside macro bodies.
 }
 \examples{
-res <- sas_run("
+res <- sas_run(
+  "
 data class;
   input name $ age;
   length group $ 5;
@@ -68,7 +69,8 @@ Bob 14
 ;
 run;
 proc print data=class; run;
-")
+"
+)
 res$work$class
 cat(res$listing, sep = "\n")
 }

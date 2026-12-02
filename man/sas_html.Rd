@@ -30,7 +30,8 @@ The style sheet is \code{system.file("css", "sasonr.css", package = "sasonr")};
 the document embeds it.
 }
 \examples{
-res <- sas_run("
+res <- sas_run(
+  "
 data a;
   input grp $ x;
   datalines;
@@ -43,7 +44,8 @@ proc means data=a;
   class grp;
   var x;
 run;
-")
+"
+)
 doc <- sas_html(res)
 substr(doc, 1, 60)
 }

@@ -36,10 +36,13 @@ Missing values sort before every number. `OUT=` writes a new data set and
 leaves the input as it is.
 
 ```{r}
-res <- sas_run(paste(prog, "
+res <- sas_run(paste(
+  prog,
+  "
 proc sort data=labs out=bysubj;
   by subj descending visit;
-run;"))
+run;"
+))
 res$work$bysubj
 cat(sas_log(res), sep = "\n")
 ```
@@ -48,29 +51,47 @@ cat(sas_log(res), sep = "\n")
 it deleted.
 
 ```{r}
-res <- sas_run(paste(prog, "
+res <- sas_run(paste(
+  prog,
+  "
 proc sort data=labs out=first nodupkey;
   by subj;
-run;"))
+run;"
+))
 res$work$first
 ```
 
 ### As an R call
 
-The translation of a PROC SORT step is one call of `sas_proc_sort()`, the
-call `sas_run()` itself runs: `data` and `out` name the data sets, `by` takes
-variable names with `desc()` for a descending one (or the BY text as
-strings), switches such as `nodupkey` are `TRUE`.
+The translation of a PROC SORT step is one call of `sas_proc_sort()`, and
+`sas_run()` runs that same call.
 
-```{r}
-res <- sas_run(paste(prog, "proc sort data=labs out=bysubj; by subj descending visit; run;"))
-cat(tail(as.character(sas_script(res)), 3), sep = "\n")
-```
+| SAS                   | R argument      | Example                      |
+|-----------------------|-----------------|------------------------------|
+| `DATA=`               | `data`          | `data = "labs"`              |
+| `OUT=`                | `out`           | `out = "bysubj"`             |
+| BY statement          | `by`            | `by = c(subj, desc(visit))`  |
+| switches              | `TRUE`          | `nodupkey = TRUE`            |
+
+* `by` takes variable names, with `desc()` for a descending one.
+* `by` also takes the BY text as strings.
+
+For the step `proc sort data=labs out=bysubj; by subj descending visit; run;`
+the translation writes this call.
+Here it runs in a session of your own:
 
 ```{r}
 s <- sas_session()
 invisible(sas_run(prog, session = s))
-s |> sas_proc_sort(data = "labs", out = "first", by = subj, nodupkey = TRUE)
+
+s |> sas_proc_sort(data = "labs", out = "bysubj", by = c(subj, desc(visit)))
+sas_work(s)$bysubj
+```
+
+With NODUPKEY:
+
+```{r}
+s |> sas_proc_sort(data = "labs", out = "first", nodupkey = TRUE, by = subj)
 sas_work(s)$first
 ```
 
@@ -89,29 +110,60 @@ sas_sort_df(df, by = c("subj", "aval"))
 variables to transpose; `_NAME_` holds the name of the transposed variable.
 
 ```{r}
-res <- sas_run(paste(prog, "
+res <- sas_run(paste(
+  prog,
+  "
 proc sort data=labs; by subj visit; run;
 proc transpose data=labs out=wide;
   by subj visit;
   id param;
   var aval;
-run;"))
+run;"
+))
 res$work$wide
 ```
 
 ### As an R call
 
-`sas_proc_transpose()` is the call of the translation; options are arguments
-(`out = "wide"`, `prefix = "v_"`), statements are variable names.
+`sas_proc_transpose()` is the call of the translation:
 
-```{r}
-cat(tail(as.character(sas_script(res)), 3), sep = "\n")
-```
+* options of the PROC statement are arguments, such as `out = "wide"` and
+  `prefix = "v_"`;
+* statements are arguments with variable names, such as `by = c(subj, visit)`,
+  `id = param` and `var = aval`.
+
+For the PROC TRANSPOSE step above, the translation writes this call.
+Here it runs in a session of your own:
 
 ```{r}
 s <- sas_session()
-invisible(sas_run(paste(prog, "proc sort data=labs; by subj visit; run;"), session = s))
-s |> sas_proc_transpose(data = "labs", out = "wide", prefix = "v_", by = c(subj, visit), var = aval)
+invisible(sas_run(
+  paste(prog, "proc sort data=labs; by subj visit; run;"),
+  session = s
+))
+
+s |>
+  sas_proc_transpose(
+    data = "labs",
+    out = "wide",
+    by = c(subj, visit),
+    id = param,
+    var = aval
+  )
+sas_work(s)$wide
+```
+
+With a prefix for the new columns instead of ID:
+
+```{r}
+s |>
+  sas_proc_transpose(
+    data = "labs",
+    out = "wide",
+    prefix = "v_",
+    by = c(subj, visit),
+    var = aval
+  )
 sas_work(s)$wide
 ```
 
@@ -120,6 +172,10 @@ sas_work(s)$wide
 `sas_transpose_df()` takes the same arguments with a data frame.
 
 ```{r}
-df <- data.frame(subj = c("S01", "S01", "S02"), param = c("ALT", "AST", "ALT"), aval = c(25, 22, 31))
+df <- data.frame(
+  subj = c("S01", "S01", "S02"),
+  param = c("ALT", "AST", "ALT"),
+  aval = c(25, 22, 31)
+)
 sas_transpose_df(df, var = aval, by = subj, id = param)
 ```

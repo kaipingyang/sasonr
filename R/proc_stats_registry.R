@@ -24,8 +24,13 @@ sas_proc_stat_registry <- function() {
     registry_cache$proc_stats <- if (nzchar(f)) {
       utils::read.csv(f, stringsAsFactors = FALSE, colClasses = "character")
     } else {
-      data.frame(proc = character(), statistic = character(), condition = character(), status = character(),
-                 stringsAsFactors = FALSE)
+      data.frame(
+        proc = character(),
+        statistic = character(),
+        condition = character(),
+        status = character(),
+        stringsAsFactors = FALSE
+      )
     }
   }
   registry_cache$proc_stats
@@ -36,10 +41,14 @@ sas_proc_stat_registry <- function() {
 proc_stat_status <- function(proc, stat, condition = "default") {
   reg <- sas_proc_stat_registry()
   proc <- toupper(proc)
-  if (proc == "SUMMARY") proc <- "MEANS"
+  if (proc == "SUMMARY") {
+    proc <- "MEANS"
+  }
   sel <- reg$proc == proc & reg$condition == condition
   hit <- reg$status[sel & reg$statistic == toupper(stat)]
-  if (!length(hit)) hit <- reg$status[sel & reg$statistic == "*"]
+  if (!length(hit)) {
+    hit <- reg$status[sel & reg$statistic == "*"]
+  }
   if (length(hit)) hit[1] else NA_character_
 }
 
@@ -47,9 +56,21 @@ proc_stat_status <- function(proc, stat, condition = "default") {
 # condition such as "weight").  Returns invisibly when it may run.
 proc_stat_check <- function(proc, stat, line = NULL, condition = "default") {
   st <- proc_stat_status(proc, stat, condition)
-  if (!feature_gated(st)) return(invisible())
+  if (!feature_gated(st)) {
+    return(invisible())
+  }
   cond_txt <- if (identical(condition, "default")) "" else paste0(" (", condition, ")")
-  what <- sprintf("PROC %s statistic %s%s %s", toupper(proc), toupper(stat), cond_txt, feature_status_text(st))
-  strict_gate(what, line, feature = sprintf("PROC %s statistic %s%s", toupper(proc), toupper(stat), cond_txt),
-              fields = list(kind = "proc_statistic", proc = toupper(proc), name = toupper(stat), status = st))
+  what <- sprintf(
+    "PROC %s statistic %s%s %s",
+    toupper(proc),
+    toupper(stat),
+    cond_txt,
+    feature_status_text(st)
+  )
+  strict_gate(
+    what,
+    line,
+    feature = sprintf("PROC %s statistic %s%s", toupper(proc), toupper(stat), cond_txt),
+    fields = list(kind = "proc_statistic", proc = toupper(proc), name = toupper(stat), status = st)
+  )
 }

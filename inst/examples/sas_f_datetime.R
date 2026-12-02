@@ -5,7 +5,7 @@
 
 # DATETIME() returns the current date and time in seconds since midnight, 1
 # January 1960.
-as.numeric(sas_f_datetime() > 2019686400)  # datetime() > '01JAN2024:00:00:00'dt = 1
+as.numeric(sas_f_datetime() > 2019686400) # datetime() > '01JAN2024:00:00:00'dt = 1
 
 # The date part of the current datetime equals today's date.
-as.numeric(sas_f_datepart(sas_f_datetime()) == sas_f_today())  # datepart(datetime()) = today() = 1
+as.numeric(sas_f_datepart(sas_f_datetime()) == sas_f_today()) # datepart(datetime()) = today() = 1

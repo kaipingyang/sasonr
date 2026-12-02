@@ -4,8 +4,8 @@
 # floor((LINESIZE - w) / 2), w being the length of its longest line (without
 # trailing blanks): a TITLE line, the procedure title, a BY line and a heading
 # line above a table are units of one line; a table is one unit (all its lines
-# keep their relative position).  [measured, PROC PRINT, MEANS, FREQ,
-# TABULATE, CONTENTS and SQL at LINESIZE= 64, 72, 80 and 132]
+# keep their relative position).  The listings of PROC PRINT, MEANS, FREQ,
+# TABULATE, CONTENTS and SQL follow this rule.
 #
 # The listing code of a procedure marks the units: lst_unit() makes its lines
 # one unit, lst_lines() makes each line a unit of its own and lst_c()
@@ -22,14 +22,18 @@ lst_lines <- function(lines) {
   structure(lines, units = seq_along(lines))
 }
 
-lst_by_block <- function(blank_before, text) lst_c(lst_lines(blank_before), lst_by(text), lst_lines(""))
+lst_by_block <- function(blank_before, text) {
+  lst_c(lst_lines(blank_before), lst_by(text), lst_lines(""))
+}
 
 # A BY line: under CENTER it is written between dashes over the whole line.
 lst_by <- function(text) structure(as.character(text), units = 1L, by = TRUE)
 
 # Lines centred on their own with floor rounded up: (LINESIZE - w + 1) %/% 2
 # (a PROC CONTENTS heading wider than its table).
-lst_lines_up <- function(lines) structure(as.character(lines), units = seq_along(lines), up = rep(TRUE, length(lines)))
+lst_lines_up <- function(lines) {
+  structure(as.character(lines), units = seq_along(lines), up = rep(TRUE, length(lines)))
+}
 
 lst_c <- function(...) {
   parts <- list(...)
@@ -39,9 +43,13 @@ lst_c <- function(...) {
   up <- logical()
   top <- 0L
   for (p in parts) {
-    if (is.null(p) || !length(p)) next
+    if (is.null(p) || !length(p)) {
+      next
+    }
     u <- attr(p, "units", exact = TRUE)
-    if (is.null(u)) return(structure(unlist(lapply(parts, as.character)), units = NULL))
+    if (is.null(u)) {
+      return(structure(unlist(lapply(parts, as.character)), units = NULL))
+    }
     out <- c(out, as.character(p))
     units <- c(units, u + top)
     by <- c(by, attr(p, "by", exact = TRUE) %||% rep(FALSE, length(p)))
@@ -60,14 +68,21 @@ lst_center <- function(lst, ls) {
   for (i in which(by)) {
     t <- out[i]
     a <- (ls - nchar(t) - 2L) %/% 2L
-    if (a < 1L) abort_unsupported("a BY line under OPTIONS CENTER as wide as the line")
+    if (a < 1L) {
+      abort_unsupported("a BY line under OPTIONS CENTER as wide as the line")
+    }
     out[i] <- paste0(strrep("-", a), " ", t, " ", strrep("-", ls - nchar(t) - 2L - a))
   }
   for (k in unique(u)) {
     i <- which(u == k & nzchar(trimws(out)))
-    if (!length(i)) next
+    if (!length(i)) {
+      next
+    }
     w <- max(nchar(sas_rt_rtrim(out[i])))
-    off <- max(0L, (ls - w + if (isTRUE((attr(lst, "up", exact = TRUE) %||% FALSE)[i[1]])) 1L else 0L) %/% 2L)
+    off <- max(
+      0L,
+      (ls - w + if (isTRUE((attr(lst, "up", exact = TRUE) %||% FALSE)[i[1]])) 1L else 0L) %/% 2L
+    )
     if (off > 0L) out[i] <- paste0(strrep(" ", off), out[i])
   }
   out

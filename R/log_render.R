@@ -9,7 +9,9 @@
 # end that still belong to it, c(from, to) (empty when from > to; NULL for
 # the other steps).
 log_step_ends <- function(steps, text, line) {
-  if (!length(steps)) return(integer())
+  if (!length(steps)) {
+    return(integer())
+  }
   last <- log_chunk_last(text, line)
   starts <- vapply(steps, function(s) vctrs::vec_cast(s$line %||% line, integer()), 1L)
   maxl <- vapply(steps, log_max_line, 1L)
@@ -27,8 +29,12 @@ log_step_ends <- function(steps, text, line) {
 
 # The DATALINES statement of a DATA step (NULL: none).
 log_step_datalines <- function(step) {
-  if (!identical(step$type, "data")) return(NULL)
-  for (s in step$stmts) if (is.list(s) && identical(s$stmt, "datalines")) return(s)
+  if (!identical(step$type, "data")) {
+    return(NULL)
+  }
+  for (s in step$stmts) {
+    if (is.list(s) && identical(s$stmt, "datalines")) return(s)
+  }
   NULL
 }
 
@@ -42,17 +48,24 @@ log_chunk_last <- function(text, line) {
 log_max_line <- function(x) {
   m <- NA_integer_
   walk <- function(y) {
-    if (!is.list(y)) return()
+    if (!is.list(y)) {
+      return()
+    }
     l <- y[["line"]]
-    if (is.numeric(l) && length(l) == 1L && !is.na(l)) m <<- max(m, vctrs::vec_cast(l, integer()), na.rm = TRUE)
-    for (z in y) if (is.list(z)) walk(z)
+    if (is.numeric(l) && length(l) == 1L && !is.na(l)) {
+      m <<- max(m, vctrs::vec_cast(l, integer()), na.rm = TRUE)
+    }
+    for (z in y) {
+      if (is.list(z)) walk(z)
+    }
   }
   walk(x)
   m
 }
 
 log_step_label <- function(step) {
-  switch(step$type,
+  switch(
+    step$type,
     data = "DATA step",
     sql_begin = "PROC SQL",
     proc = paste("PROC", toupper(step$origin %||% step$name)),
@@ -68,7 +81,11 @@ log_events_table <- function(events, programs, sub = 1L) {
   col <- function(f, type) vapply(events, function(ev) ev[[f]] %||% NA, type)
   out <- tibble::tibble(
     seq = col("seq", integer(1)),
-    submission = vapply(events, function(ev) vctrs::vec_cast(ev$sub %||% sub, integer()), integer(1)),
+    submission = vapply(
+      events,
+      function(ev) vctrs::vec_cast(ev$sub %||% sub, integer()),
+      integer(1)
+    ),
     step = col("step", integer(1)),
     phase = col("phase", character(1)),
     kind = col("kind", character(1)),
@@ -77,7 +94,11 @@ log_events_table <- function(events, programs, sub = 1L) {
     at = lapply(events, `[[`, "at"),
     places = lapply(events, `[[`, "places"),
     text = lapply(events, `[[`, "text"),
-    source_line = vapply(events, function(ev) vctrs::vec_cast(ev$src %||% 0L, integer()), integer(1))
+    source_line = vapply(
+      events,
+      function(ev) vctrs::vec_cast(ev$src %||% 0L, integer()),
+      integer(1)
+    )
   )
   attr(out, "programs") <- programs
   out
@@ -124,8 +145,15 @@ log_items <- function(ev, echo, compact = FALSE) {
       })
     }
     if (!is.null(why)) {
-      one <- c(list(list(type = "note", step = 0L, sub = sub, lines = log_render("sasonr.echo_omitted", list(reason = why)))),
-               log_sub_items(e, p, sub, FALSE))
+      one <- c(
+        list(list(
+          type = "note",
+          step = 0L,
+          sub = sub,
+          lines = log_render("sasonr.echo_omitted", list(reason = why))
+        )),
+        log_sub_items(e, p, sub, FALSE)
+      )
     } else if (!echo) {
       one <- log_sub_items(e, p, sub, FALSE)
     }
@@ -141,7 +169,9 @@ log_items <- function(ev, echo, compact = FALSE) {
 # lines lose the same columns, so they stay under their tokens.
 log_compact_items <- function(items) {
   type <- vapply(items, `[[`, "", "type")
-  if (!any(type == "src")) return(items)
+  if (!any(type == "src")) {
+    return(items)
+  }
   head <- function(l) substr(l, 1L, 11L)
   src <- unlist(lapply(items[type == "src"], `[[`, "lines"))
   w <- max(nchar(sub(" .*$", "", head(src)))) + 1L
@@ -151,7 +181,9 @@ log_compact_items <- function(items) {
     num[grepl("! $", head(l))] <- "!"
     items[[k]]$lines <- paste0(formatC(num, width = -w), substring(l, 12L))
   }
-  for (k in which(type == "marker")) items[[k]]$lines <- substring(items[[k]]$lines, 12L - w)
+  for (k in which(type == "marker")) {
+    items[[k]]$lines <- substring(items[[k]]$lines, 12L - w)
+  }
   items
 }
 
@@ -164,14 +196,18 @@ log_echo_unknown <- function(reason) {
 # The items of submission `sub` (its events `e`, its program `p`).
 log_sub_items <- function(e, p, sub, echo) {
   items <- list()
-  add <- function(type, step, sub, lines) items[[length(items) + 1L]] <<- list(type = type, step = step, sub = sub, lines = lines)
+  add <- function(type, step, sub, lines) {
+    items[[length(items) + 1L]] <<- list(type = type, step = step, sub = sub, lines = lines)
+  }
   {
     lines <- if (echo && !is.null(p)) p$lines else character()
     marks <- if (length(lines)) log_markers(e, lines) else list()
     done <- 0L
     # the lines after the data lines of a DATALINES step stay in that step
     st <- p$steps
-    tails <- if (is.data.frame(st) && !is.null(st$tail_from)) st[!is.na(st$tail_from), , drop = FALSE]
+    tails <- if (is.data.frame(st) && !is.null(st$tail_from)) {
+      st[!is.na(st$tail_from), , drop = FALSE]
+    }
     line_steps <- function(n, step) {
       s <- rep(step, length(n))
       for (k in seq_len(if (is.null(tails)) 0L else nrow(tails))) {
@@ -186,11 +222,15 @@ log_sub_items <- function(e, p, sub, echo) {
     # one item per run of lines of the same step; a marker ends a run
     echo_to <- function(upto, step) {
       upto <- min(upto, length(lines))
-      if (done >= upto) return(invisible())
+      if (done >= upto) {
+        return(invisible())
+      }
       n <- (done + 1L):upto
       done <<- upto
       n <- n[!(n %in% p$skip) & src_on[n]]
-      if (!length(n)) return(invisible())
+      if (!length(n)) {
+        return(invisible())
+      }
       s <- line_steps(n, step)
       mk <- as.character(n) %in% names(marks)
       grp <- cumsum(c(TRUE, s[-1L] != s[-length(s)] | mk[-length(mk)]))
@@ -198,14 +238,18 @@ log_sub_items <- function(e, p, sub, echo) {
         w <- grp == g
         idx <- n[w]
         cut <- unname(p$split[as.character(idx)])
-        if (any(!is.na(cut) & as.character(idx) %in% names(marks))) log_echo_unknown("an ERROR marker under a split echo line")
+        if (any(!is.na(cut) & as.character(idx) %in% names(marks))) {
+          log_echo_unknown("an ERROR marker under a split echo line")
+        }
         add("src", s[w][1L], sub, log_echo_lines(idx, lines[idx], ls_all[idx], cut))
         m <- marks[[as.character(idx[length(idx)])]]
         if (!is.null(m)) add("marker", s[w][1L], sub, m)
       }
     }
     for (i in seq_len(nrow(e))) {
-      if (e$kind[i] == "echo" && !echo) next
+      if (e$kind[i] == "echo" && !echo) {
+        next
+      }
       n0 <- length(items)
       echo_to(e$source_line[i], e$step[i])
       # the step ends on the line of its numbered messages (log_step_end_at())
@@ -213,7 +257,9 @@ log_sub_items <- function(e, p, sub, echo) {
       if (!is.null(k)) {
         blank <- list(type = "echo", step = e$step[i], sub = sub, lines = "")
         for (m in rev(k)) {
-          if (m == length(items) || items[[m + 1L]]$type != "echo") items <- append(items, list(blank), after = m)
+          if (m == length(items) || items[[m + 1L]]$type != "echo") {
+            items <- append(items, list(blank), after = m)
+          }
         }
         items <- append(items, list(blank), after = k[1L] - 1L)
         next
@@ -225,11 +271,15 @@ log_sub_items <- function(e, p, sub, echo) {
       # (macro-generated text, a line of an included file; err_emit_error())
       # is a marker item; without the source echo it is left out
       if (e$kind[i] == "put" && isTRUE(e$args[[i]]$gen_echo)) {
-        if (echo) add("marker", e$step[i], sub, e$text[[i]])
+        if (echo) {
+          add("marker", e$step[i], sub, e$text[[i]])
+        }
         next
       }
       add(e$kind[i], e$step[i], sub, e$text[[i]])
-      if (echo && e$kind[i] == "error" && log_error_blank(e$text[[i]], st$label[st$step == e$step[i]])) {
+      if (
+        echo && e$kind[i] == "error" && log_error_blank(e$text[[i]], st$label[st$step == e$step[i]])
+      ) {
         add("echo", e$step[i], sub, "")
       }
     }
@@ -250,19 +300,37 @@ log_sub_items <- function(e, p, sub, echo) {
 # the last numbered one.
 log_step_end_at <- function(items, step) {
   j <- length(items)
-  while (j >= 1L && identical(items[[j]]$step, step) && items[[j]]$type %in% c("error", "echo", "note", "warning")) j <- j - 1L
+  while (
+    j >= 1L &&
+      identical(items[[j]]$step, step) &&
+      items[[j]]$type %in% c("error", "echo", "note", "warning")
+  ) {
+    j <- j - 1L
+  }
   tail <- seq_len(length(items) - j) + j
-  num <- tail[vapply(items[tail], function(it) it$type == "error" && log_error_numbered(it$lines), logical(1))]
-  if (!length(num)) return(NULL)
-  ok <- j >= 1L && identical(items[[j]]$step, step) && items[[j]]$type %in% c("src", "marker") &&
+  num <- tail[vapply(
+    items[tail],
+    function(it) it$type == "error" && log_error_numbered(it$lines),
+    logical(1)
+  )]
+  if (!length(num)) {
+    return(NULL)
+  }
+  ok <- j >= 1L &&
+    identical(items[[j]]$step, step) &&
+    items[[j]]$type %in% c("src", "marker") &&
     all(vapply(items[tail], `[[`, "", "type") %in% c("error", "echo")) &&
     all(vapply(items[tail[tail > max(num)]], `[[`, "", "type") == "echo")
-  if (!ok) log_echo_unknown("the blank lines around numbered ERRORs at the end of a step")
+  if (!ok) {
+    log_echo_unknown("the blank lines around numbered ERRORs at the end of a step")
+  }
   num
 }
 
 log_error_numbered <- function(text) length(text) > 0L && grepl("^ERROR [0-9]+-[0-9]+:", text[1])
-log_warning_numbered <- function(text) length(text) > 0L && grepl("^WARNING [0-9]+-[0-9]+:", text[1])
+log_warning_numbered <- function(text) {
+  length(text) > 0L && grepl("^WARNING [0-9]+-[0-9]+:", text[1])
+}
 
 # Whether the source echo writes a blank line after an ERROR message (`text`,
 # in a step labelled `label`; none: open code): after a numbered ERROR
@@ -278,8 +346,21 @@ log_error_blank <- function(text, label) {
 # more of the step's lines follow. The DATA step, global statements and PROC
 # SQL, FORMAT, PRINT, TABULATE, DELETE, DATASETS, IMPORT and EXPORT write one.
 # (A numbered WARNING, "WARNING 1-322: ...", leaves the echo out.)
-log_error_no_blank <- paste("PROC", c("MEANS", "SUMMARY", "UNIVARIATE", "TRANSPOSE", "COMPARE",
-                                      "SORT", "FREQ", "RANK", "APPEND", "CONTENTS"))
+log_error_no_blank <- paste(
+  "PROC",
+  c(
+    "MEANS",
+    "SUMMARY",
+    "UNIVARIATE",
+    "TRANSPOSE",
+    "COMPARE",
+    "SORT",
+    "FREQ",
+    "RANK",
+    "APPEND",
+    "CONTENTS"
+  )
+)
 
 # The echo of program line `n`: the line number left-justified in 11
 # columns, then the text without trailing blanks; a longer line than `ls`
@@ -306,7 +387,9 @@ log_echo_line <- function(n, text, ls) {
     out <- c(out, substr(full, 1L, cut))
     rest <- paste0(formatC(n, width = -9), "! ", substring(full, cut + 1L + skip))
     # every turn moves at least one character of the text to `out`
-    if (nchar(rest) >= nchar(full)) rlang::abort("log_echo_line(): the line does not get shorter.", .internal = TRUE)
+    if (nchar(rest) >= nchar(full)) {
+      rlang::abort("log_echo_line(): the line does not get shorter.", .internal = TRUE)
+    }
     full <- rest
   }
   c(out, full)
@@ -319,11 +402,22 @@ log_echo_line <- function(n, text, ls) {
 log_echo_lines <- function(n, text, ls, split = NULL) {
   full <- paste0(formatC(n, width = -11), sub("[[:space:]]+$", "", text))
   out <- as.list(full)
-  for (j in which(nchar(full) > ls)) out[[j]] <- log_echo_line(n[j], text[j], ls[j])
+  for (j in which(nchar(full) > ls)) {
+    out[[j]] <- log_echo_line(n[j], text[j], ls[j])
+  }
   for (j in which(!is.na(split %||% rep(NA_integer_, length(n))))) {
-    two <- c(paste0(formatC(n[j], width = -11), substr(text[j], 1L, split[j])),
-             paste0(formatC(n[j], width = -9), "! ", strrep(" ", split[j]), sub("[[:space:]]+$", "", substring(text[j], split[j] + 1L))))
-    if (any(nchar(two) > ls[j])) log_echo_unknown("a split echo line longer than LINESIZE")
+    two <- c(
+      paste0(formatC(n[j], width = -11), substr(text[j], 1L, split[j])),
+      paste0(
+        formatC(n[j], width = -9),
+        "! ",
+        strrep(" ", split[j]),
+        sub("[[:space:]]+$", "", substring(text[j], split[j] + 1L))
+      )
+    )
+    if (any(nchar(two) > ls[j])) {
+      log_echo_unknown("a split echo line longer than LINESIZE")
+    }
     out[[j]] <- two
   }
   unlist(out)
@@ -335,30 +429,40 @@ log_echo_lines <- function(n, text, ls, split = NULL) {
 # its lines from the line it is used on (`%let t = %str(...); &t`).
 log_setting_at <- function(line, value, n, default) {
   out <- rep(default, length(n))
-  for (i in seq_along(line)) out[n > line[i]] <- value[i]
+  for (i in seq_along(line)) {
+    out[n > line[i]] <- value[i]
+  }
   out
 }
 
 log_source_on_all <- function(src, n) {
-  if (is.null(src) || !nrow(src)) return(rep(TRUE, length(n)))
+  if (is.null(src) || !nrow(src)) {
+    return(rep(TRUE, length(n)))
+  }
   log_setting_at(src$line, src$on, n, TRUE)
 }
 
 log_ls_at_all <- function(ls, n) {
-  if (is.null(ls) || !nrow(ls)) return(rep(132L, length(n)))
+  if (is.null(ls) || !nrow(ls)) {
+    return(rep(132L, length(n)))
+  }
   log_setting_at(ls$line, ls$ls, n, ls$ls[1])
 }
 
 # OPTIONS SOURCE / NOSOURCE in effect for program line `n`.
 log_source_on <- function(src, n) {
-  if (is.null(src) || !nrow(src)) return(TRUE)
+  if (is.null(src) || !nrow(src)) {
+    return(TRUE)
+  }
   before <- src$on[src$line < n]
   !length(before) || before[length(before)]
 }
 
 # The LINESIZE in effect for program line `n`.
 log_ls_at <- function(ls, n) {
-  if (is.null(ls) || !nrow(ls)) return(132L)
+  if (is.null(ls) || !nrow(ls)) {
+    return(132L)
+  }
   v <- ls$ls[ls$line < n]
   if (length(v)) v[length(v)] else ls$ls[1]
 }
@@ -376,15 +480,27 @@ log_markers <- function(e, lines) {
   for (i in seq_len(nrow(err))) {
     at <- err$at[[i]]
     tok <- err$args[[i]]$token
-    if (length(at) < 2L || anyNA(at[1:2]) || !is.character(tok) || length(tok) != 1L || !nzchar(tok)) next
+    if (
+      length(at) < 2L || anyNA(at[1:2]) || !is.character(tok) || length(tok) != 1L || !nzchar(tok)
+    ) {
+      next
+    }
     ln <- vctrs::vec_cast(at[1], integer())
     col <- vctrs::vec_cast(at[2], integer())
-    if (ln < 1L || ln > length(lines) || !identical(toupper(substr(lines[ln], col, col + nchar(tok) - 1L)), toupper(tok))) next
+    if (
+      ln < 1L ||
+        ln > length(lines) ||
+        !identical(toupper(substr(lines[ln], col, col + nchar(tok) - 1L)), toupper(tok))
+    ) {
+      next
+    }
     code <- regmatches(err$text[[i]][1], regexec("^ERROR ([0-9]+)-[0-9]+:", err$text[[i]][1]))[[1]]
     len <- nchar(tok)
     k <- as.character(ln)
-    by_line[[k]] <- vctrs::vec_rbind(by_line[[k]], data.frame(col = col, len = len,
-                                                   code = if (length(code) == 2L) code[2] else ""))
+    by_line[[k]] <- vctrs::vec_rbind(
+      by_line[[k]],
+      data.frame(col = col, len = len, code = if (length(code) == 2L) code[2] else "")
+    )
   }
   lapply(by_line, function(m) {
     m <- m[order(m$col), , drop = FALSE]
@@ -394,8 +510,13 @@ log_markers <- function(e, lines) {
       pos <- 11L + m$col[j] - 1L
       # several ERRORs at the same token: one underline, the numbers stacked
       # under it (22 above 76)
-      if (j > 1L && m$col[j] == m$col[j - 1L] && m$len[j] == m$len[j - 1L] && nzchar(m$code[j]) &&
-          nzchar(cl[length(cl)])) {
+      if (
+        j > 1L &&
+          m$col[j] == m$col[j - 1L] &&
+          m$len[j] == m$len[j - 1L] &&
+          nzchar(m$code[j]) &&
+          nzchar(cl[length(cl)])
+      ) {
         cl <- c(cl, paste0(strrep(" ", pos), m$code[j]))
         next
       }
@@ -423,8 +544,10 @@ log_summary_counts <- function(ev) {
 
 log_summary_text <- function(counts, style = identity) {
   word <- function(k, w) paste0(counts[[k]], " ", w, if (counts[[k]] != 1L) "s")
-  parts <- c(if (counts[["error"]] > 0) style("error", word("error", "ERROR")),
-             if (counts[["warning"]] > 0) style("warning", word("warning", "WARNING")))
+  parts <- c(
+    if (counts[["error"]] > 0) style("error", word("error", "ERROR")),
+    if (counts[["warning"]] > 0) style("warning", word("warning", "WARNING"))
+  )
   if (!length(parts)) "No ERRORs or WARNINGs" else paste(parts, collapse = ", ")
 }
 
@@ -433,8 +556,10 @@ log_view_plain <- function(ev, echo, compact = FALSE) {
 }
 
 log_ansi_style <- function(type, x) {
-  switch(type,
-    error = , marker = cli::col_red(x),
+  switch(
+    type,
+    error = ,
+    marker = cli::col_red(x),
     warning = cli::col_green(x),
     note = cli::col_blue(x),
     x
@@ -443,7 +568,9 @@ log_ansi_style <- function(type, x) {
 
 log_view_ansi <- function(ev, echo, compact = FALSE) {
   items <- log_items(ev, echo, compact)
-  head <- cli::style_bold(log_summary_text(log_summary_counts(ev), function(k, x) log_ansi_style(k, x)))
+  head <- cli::style_bold(log_summary_text(log_summary_counts(ev), function(k, x) {
+    log_ansi_style(k, x)
+  }))
   body <- unlist(lapply(items, function(it) as.character(log_ansi_style(it$type, it$lines))))
   c(as.character(head), body %||% character())
 }
@@ -454,8 +581,15 @@ log_html_escape <- function(x) {
   gsub(">", "&gt;", x, fixed = TRUE)
 }
 
-log_html_class <- c(note = "sas-note", warning = "sas-warning", error = "sas-error", put = "sas-put",
-                    echo = "sas-src", src = "sas-src", marker = "sas-error sas-marker")
+log_html_class <- c(
+  note = "sas-note",
+  warning = "sas-warning",
+  error = "sas-error",
+  put = "sas-put",
+  echo = "sas-src",
+  src = "sas-src",
+  marker = "sas-error sas-marker"
+)
 
 # One <details> block per step of each submission; the CSS classes are those
 # of inst/css/sasonr.css.
@@ -464,9 +598,16 @@ log_view_html <- function(ev, echo, compact = FALSE) {
   progs <- attr(ev, "programs") %||% list()
   counts <- log_summary_counts(ev)
   cls <- c(error = "sas-error", warning = "sas-warning")
-  out <- c('<div class="sas-log">',
-           paste0('<p class="sas-log-summary">',
-                  log_summary_text(counts, function(k, x) paste0('<span class="', cls[[k]], '">', x, "</span>")), "</p>"))
+  out <- c(
+    '<div class="sas-log">',
+    paste0(
+      '<p class="sas-log-summary">',
+      log_summary_text(counts, function(k, x) {
+        paste0('<span class="', cls[[k]], '">', x, "</span>")
+      }),
+      "</p>"
+    )
+  )
   key <- vapply(items, function(it) paste(it$sub, it$step), "")
   grp <- cumsum(c(TRUE, key[-1] != key[-length(key)]))
   for (g in unique(grp)) {
@@ -475,13 +616,23 @@ log_view_html <- function(ev, echo, compact = FALSE) {
     step <- its[[1]]$step
     st <- progs[[as.character(sub)]]$steps
     hit <- if (!is.null(st)) which(st$step == step) else integer()
-    label <- if (length(hit)) sprintf("%s (line %d)", st$label[hit[1]], st$line[hit[1]]) else "Open code"
-    if (length(progs) > 1L) label <- paste0("Submission ", sub, ": ", label)
+    label <- if (length(hit)) {
+      sprintf("%s (line %d)", st$label[hit[1]], st$line[hit[1]])
+    } else {
+      "Open code"
+    }
+    if (length(progs) > 1L) {
+      label <- paste0("Submission ", sub, ": ", label)
+    }
     body <- unlist(lapply(its, function(it) {
       paste0('<span class="', log_html_class[[it$type]], '">', log_html_escape(it$lines), "</span>")
     }))
-    out <- c(out, paste0('<details class="sas-step" open><summary>', log_html_escape(label), "</summary>"),
-             paste0('<pre class="sas-log-text">', paste(body, collapse = "\n"), "</pre>"), "</details>")
+    out <- c(
+      out,
+      paste0('<details class="sas-step" open><summary>', log_html_escape(label), "</summary>"),
+      paste0('<pre class="sas-log-text">', paste(body, collapse = "\n"), "</pre>"),
+      "</details>"
+    )
   }
   paste(c(out, "</div>"), collapse = "\n")
 }
@@ -564,23 +715,36 @@ log_view_html <- function(ev, echo, compact = FALSE) {
 #' cat(sas_log(res, "html"))
 #' res$log_events[, c("step", "kind", "id")]
 #' @export
-sas_log <- function(x, format = c("plain", "ansi", "html"), echo = log_echo_default, ...,
-                    compact = FALSE, session) {
+sas_log <- function(
+  x,
+  format = c("plain", "ansi", "html"),
+  echo = log_echo_default,
+  ...,
+  compact = FALSE,
+  session
+) {
   rlang::check_dots_empty()
   # `session =`: the name of the first argument before `x`; then `x` is
   # missing or the format given by position (`sas_log(session = s, "html")`)
   if (!missing(session)) {
     if (!missing(x)) {
       if (!missing(format) || !rlang::is_string(x)) {
-        rlang::abort("Give the result or session as `x` or as `session`, not both.", class = "sasonr_error")
+        rlang::abort(
+          "Give the result or session as `x` or as `session`, not both.",
+          class = "sasonr_error"
+        )
       }
       format <- x
     }
     x <- session
   }
   format <- rlang::arg_match(format, c("plain", "ansi", "html"))
-  if (!rlang::is_bool(echo)) rlang::abort("`echo` must be `TRUE` or `FALSE`.", class = "sasonr_error")
-  if (!rlang::is_bool(compact)) rlang::abort("`compact` must be `TRUE` or `FALSE`.", class = "sasonr_error")
+  if (!rlang::is_bool(echo)) {
+    rlang::abort("`echo` must be `TRUE` or `FALSE`.", class = "sasonr_error")
+  }
+  if (!rlang::is_bool(compact)) {
+    rlang::abort("`compact` must be `TRUE` or `FALSE`.", class = "sasonr_error")
+  }
   sas_log_view(x, format, echo, compact)
 }
 
@@ -599,12 +763,15 @@ sas_log_view <- function(x, format, echo, compact) UseMethod("sas_log_view")
 
 #' @export
 sas_log_view.default <- function(x, format, echo, compact) {
-  rlang::abort("`x` must be a result of `sas_run()`, a session from `sas_session()` or a result of a data-level PROC function.",
-               class = "sasonr_error")
+  rlang::abort(
+    "`x` must be a result of `sas_run()`, a session from `sas_session()` or a result of a data-level PROC function.",
+    class = "sasonr_error"
+  )
 }
 
 log_view_events <- function(ev, format, echo, compact) {
-  switch(format,
+  switch(
+    format,
     plain = new_sasonr_log(log_view_plain(ev, echo, compact)),
     ansi = new_sasonr_log(log_view_ansi(ev, echo, compact)),
     html = log_view_html(ev, echo, compact)
@@ -613,17 +780,25 @@ log_view_events <- function(ev, format, echo, compact) {
 
 #' @export
 sas_log_view.sasonr_result <- function(x, format, echo, compact) {
-  ev <- x$log_events %||% rlang::abort("`x` has no log events (a result of an older version of sasonr).", class = "sasonr_error")
+  ev <- x$log_events %||%
+    rlang::abort(
+      "`x` has no log events (a result of an older version of sasonr).",
+      class = "sasonr_error"
+    )
   log_view_events(ev, format, echo, compact)
 }
 
 #' @export
-sas_log_view.SasSession <- function(x, format, echo, compact) log_view_events(log_session_events(x), format, echo, compact)
+sas_log_view.SasSession <- function(x, format, echo, compact) {
+  log_view_events(log_session_events(x), format, echo, compact)
+}
 
 # a data-level result has no program: its log is the messages of the computation
 log_view_lines <- function(x, format) {
   lines <- attr(x, "sasonr_log", exact = TRUE) %||% character()
-  if (format == "html") return(paste0('<pre class="sas-log">', paste(html_escape(lines), collapse = "\n"), "</pre>"))
+  if (format == "html") {
+    return(paste0('<pre class="sas-log">', paste(html_escape(lines), collapse = "\n"), "</pre>"))
+  }
   new_sasonr_log(lines)
 }
 

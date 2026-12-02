@@ -19,26 +19,60 @@ test_that("rowwise() gives a zero-length vector of the result type", {
 })
 
 test_that("rowwise() fails on a result of the wrong length or a lossy type", {
-  for (n in list(1, 1:2)) expect_error(rw(function(x) c(x, x), n, type = numeric(1)), class = "sasonr_rowwise_contract")
-  for (n in list(1, 1:2)) expect_error(rw(function(x) "a", n, type = numeric(1)), class = "sasonr_rowwise_contract")
-  for (n in list(1, 1:2)) expect_error(rw(function(x) 1, n), class = "sasonr_rowwise_contract")
-  for (n in list(1, 1:2)) expect_error(rw(function(x) 2.7, n, type = integer(1)), class = "sasonr_rowwise_contract")
-  for (n in list(1, 1:2)) expect_error(rw(function(x) NULL, n, type = numeric(1)), class = "sasonr_rowwise_contract")
+  for (n in list(1, 1:2)) {
+    expect_error(rw(function(x) c(x, x), n, type = numeric(1)), class = "sasonr_rowwise_contract")
+  }
+  for (n in list(1, 1:2)) {
+    expect_error(rw(function(x) "a", n, type = numeric(1)), class = "sasonr_rowwise_contract")
+  }
+  for (n in list(1, 1:2)) {
+    expect_error(rw(function(x) 1, n), class = "sasonr_rowwise_contract")
+  }
+  for (n in list(1, 1:2)) {
+    expect_error(rw(function(x) 2.7, n, type = integer(1)), class = "sasonr_rowwise_contract")
+  }
+  for (n in list(1, 1:2)) {
+    expect_error(rw(function(x) NULL, n, type = numeric(1)), class = "sasonr_rowwise_contract")
+  }
 })
 
 test_that("rowwise() on one row coerces like the vector path", {
-  vals <- list(2, 2.5, TRUE, 1L, 0L, 2L, "a", NA, NA_character_, c(a = 1), factor("a"), as.Date(0), list(1), NULL, c(1, 2))
+  vals <- list(
+    2,
+    2.5,
+    TRUE,
+    1L,
+    0L,
+    2L,
+    "a",
+    NA,
+    NA_character_,
+    c(a = 1),
+    factor("a"),
+    as.Date(0),
+    list(1),
+    NULL,
+    c(1, 2)
+  )
   types <- list(integer(1), numeric(1), logical(1), character(1))
-  for (v in vals) for (ty in types) {
-    one <- tryCatch(rw(function(x) v, 1, type = ty), error = function(e) "error")
-    two <- tryCatch(rw(function(x) v, c(1, 1), type = ty), error = function(e) "error")
-    expect_identical(one, if (identical(two, "error")) "error" else two[1], info = paste(deparse(v), typeof(ty)))
+  for (v in vals) {
+    for (ty in types) {
+      one <- tryCatch(rw(function(x) v, 1, type = ty), error = function(e) "error")
+      two <- tryCatch(rw(function(x) v, c(1, 1), type = ty), error = function(e) "error")
+      expect_identical(
+        one,
+        if (identical(two, "error")) "error" else two[1],
+        info = paste(deparse(v), typeof(ty))
+      )
+    }
   }
 })
 
 test_that("rowwise() passes a condition raised by the function through unchanged", {
   f <- function(x) rlang::abort("inner", class = "sasonr_error")
-  for (n in list(1, 1:3)) expect_error(rw(f, n, type = numeric(1)), class = "sasonr_error")
+  for (n in list(1, 1:3)) {
+    expect_error(rw(f, n, type = numeric(1)), class = "sasonr_error")
+  }
   for (n in list(1, 1:3)) {
     e <- tryCatch(rw(f, n, type = numeric(1)), error = identity)
     expect_false(inherits(e, "purrr_error_indexed"))

@@ -47,14 +47,51 @@
 # data become paths; between dimensions every pair is a cell, empty when no
 # row matches both.
 
-tab_stat_canon <- c(n = "n", nmiss = "nmiss", sum = "sum", mean = "mean", std = "std", stddev = "std", min = "min",
-                    max = "max", range = "range", median = "median", p50 = "p50", pctn = "n", pctsum = "sum",
-                    colpctn = "n", rowpctn = "n", reppctn = "n", pagepctn = "n",
-                    colpctsum = "sum", rowpctsum = "sum", reppctsum = "sum", pagepctsum = "sum")
-tab_stat_heading <- c(n = "N", nmiss = "NMiss", sum = "Sum", mean = "Mean", std = "Std", min = "Min", max = "Max",
-                      range = "Range", median = "Median", p50 = "P50", pctn = "PctN", pctsum = "PctSum",
-                      colpctn = "ColPctN", rowpctn = "RowPctN", reppctn = "RepPctN", pagepctn = "PagePctN",
-                      colpctsum = "ColPctSum", rowpctsum = "RowPctSum", reppctsum = "RepPctSum", pagepctsum = "PagePctSum")
+tab_stat_canon <- c(
+  n = "n",
+  nmiss = "nmiss",
+  sum = "sum",
+  mean = "mean",
+  std = "std",
+  stddev = "std",
+  min = "min",
+  max = "max",
+  range = "range",
+  median = "median",
+  p50 = "p50",
+  pctn = "n",
+  pctsum = "sum",
+  colpctn = "n",
+  rowpctn = "n",
+  reppctn = "n",
+  pagepctn = "n",
+  colpctsum = "sum",
+  rowpctsum = "sum",
+  reppctsum = "sum",
+  pagepctsum = "sum"
+)
+tab_stat_heading <- c(
+  n = "N",
+  nmiss = "NMiss",
+  sum = "Sum",
+  mean = "Mean",
+  std = "Std",
+  min = "Min",
+  max = "Max",
+  range = "Range",
+  median = "Median",
+  p50 = "P50",
+  pctn = "PctN",
+  pctsum = "PctSum",
+  colpctn = "ColPctN",
+  rowpctn = "RowPctN",
+  reppctn = "RepPctN",
+  pagepctn = "PagePctN",
+  colpctsum = "ColPctSum",
+  rowpctsum = "RowPctSum",
+  reppctsum = "RepPctSum",
+  pagepctsum = "PagePctSum"
+)
 tab_default_format <- list(name = "", w = 12L, d = 2L, char = FALSE, text = "12.2")
 
 # Specification ---------------------------------------------------------------
@@ -69,73 +106,132 @@ tab_spec <- function(step, decl, irs, inp) {
   })
   cls <- lapply(decl$class, function(v) {
     co <- decl$class_opts[[v]]
-    list(name = v, missing = isTRUE(co$missing) || isTRUE(o$missing), order = co$order %||% o$order %||% "internal",
-         descending = isTRUE(co$descending), preloadfmt = isTRUE(co$preloadfmt))
+    list(
+      name = v,
+      missing = isTRUE(co$missing) || isTRUE(o$missing),
+      order = co$order %||% o$order %||% "internal",
+      descending = isTRUE(co$descending),
+      preloadfmt = isTRUE(co$preloadfmt)
+    )
   })
   names(cls) <- decl$class
   keylabel <- character()
-  for (s in Filter(function(s) identical(s$stmt, "keylabel"), step$stmts)) keylabel[names(s$labels)] <- s$labels
+  for (s in Filter(function(s) identical(s$stmt, "keylabel"), step$stmts)) {
+    keylabel[names(s$labels)] <- s$labels
+  }
   info <- proc_var_info(st, c(decl$class, decl$vars))
   # the heading of a variable is its name as stored; a different spelling in
-  # the step is not measured
+  # the step is not supported
   for (v in c(decl$class, decl$vars)) {
     written <- if (v %in% decl$class) decl$class_text[[v]] else decl$var_text[[v]]
     if (!identical(written, info[[v]]$disp)) {
-      abort_unsupported(paste0("a CLASS or VAR variable written in another case than in its data set (", toupper(v), ")"),
-                        line)
+      abort_unsupported(
+        paste0(
+          "a CLASS or VAR variable written in another case than in its data set (",
+          toupper(v),
+          ")"
+        ),
+        line
+      )
     }
   }
-  if (!is.null(o$format) && isTRUE(o$format$char)) abort_unsupported("PROC TABULATE FORMAT= with a character format", line)
+  if (!is.null(o$format) && isTRUE(o$format$char)) {
+    abort_unsupported("PROC TABULATE FORMAT= with a character format", line)
+  }
   by_stmts <- Filter(function(s) identical(s$stmt, "by"), step$stmts)
-  if (length(by_stmts) > 1L) abort_unsupported("more than one BY statement in PROC TABULATE", line)
+  if (length(by_stmts) > 1L) {
+    abort_unsupported("more than one BY statement in PROC TABULATE", line)
+  }
   by <- if (length(by_stmts)) by_stmts[[1]]$vars else character()
   miss <- setdiff(by, st$order)
-  if (length(miss)) abort_runtime(paste0("Variable ", toupper(miss[1]), " not found."), by_stmts[[1]]$line)
-  if (length(intersect(by, c(decl$class, decl$vars)))) abort_unsupported("a PROC TABULATE BY variable that is also a CLASS or VAR variable", line)
+  if (length(miss)) {
+    abort_runtime(paste0("Variable ", toupper(miss[1]), " not found."), by_stmts[[1]]$line)
+  }
+  if (length(intersect(by, c(decl$class, decl$vars)))) {
+    abort_unsupported("a PROC TABULATE BY variable that is also a CLASS or VAR variable", line)
+  }
   by_info <- proc_var_info(st, by)
-  if (!is.null(o$out) && length(by)) abort_unsupported("PROC TABULATE OUT= with BY", line)
-  # CLASSDATA=, EXCLUSIVE, PRELOADFMT (+ PRINTMISS): the measured scope of
-  # cases tabulate_t2/p2b, p2c (one CLASS variable, internal order)
+  if (!is.null(o$out) && length(by)) {
+    abort_unsupported("PROC TABULATE OUT= with BY", line)
+  }
+  # CLASSDATA=, EXCLUSIVE, PRELOADFMT (+ PRINTMISS): supported for one CLASS
+  # variable in internal order
   pre <- names(Filter(function(cl) cl$preloadfmt, cls))
   extended <- !is.null(o$classdata) || length(pre) > 0L
-  if (isTRUE(o$exclusive) && is.null(o$classdata)) abort_unsupported("PROC TABULATE EXCLUSIVE without CLASSDATA=", line)
+  if (isTRUE(o$exclusive) && is.null(o$classdata)) {
+    abort_unsupported("PROC TABULATE EXCLUSIVE without CLASSDATA=", line)
+  }
   if (extended) {
-    fail <- function(what) abort_unsupported(paste0("PROC TABULATE CLASSDATA= or PRELOADFMT ", what), line)
-    if (length(cls) != 1L) fail("with more than one CLASS variable")
-    if (length(by) || !is.null(o$out)) fail("with BY or OUT=")
-    if (!identical(cls[[1]]$order, "internal") || cls[[1]]$descending || cls[[1]]$missing) fail("with ORDER=, DESCENDING or MISSING")
-    if (length(pre) && isTRUE(o$exclusive)) fail("together with EXCLUSIVE")
-    if (length(pre) && !all(vapply(irs, function(ir) isTRUE(ir$printmiss), TRUE))) fail("without PRINTMISS")
+    fail <- function(what) {
+      abort_unsupported(paste0("PROC TABULATE CLASSDATA= or PRELOADFMT ", what), line)
+    }
+    if (length(cls) != 1L) {
+      fail("with more than one CLASS variable")
+    }
+    if (length(by) || !is.null(o$out)) {
+      fail("with BY or OUT=")
+    }
+    if (!identical(cls[[1]]$order, "internal") || cls[[1]]$descending || cls[[1]]$missing) {
+      fail("with ORDER=, DESCENDING or MISSING")
+    }
+    if (length(pre) && isTRUE(o$exclusive)) {
+      fail("together with EXCLUSIVE")
+    }
+    if (length(pre) && !all(vapply(irs, function(ir) isTRUE(ir$printmiss), TRUE))) {
+      fail("without PRINTMISS")
+    }
     for (v in pre) {
       f <- info[[v]]$fmt
       if (is.null(f) || !nzchar(f$name %||% "")) fail("on a variable without a user format")
     }
   }
-  list(line = line, data = inp$ds$name, class = cls, by = by, by_info = by_info, out = o$out,
-       classdata = o$classdata$name, exclusive = isTRUE(o$exclusive), vars = decl$vars, info = info, irs = irs, format = o$format,
-       keylabel = keylabel, ds_order = intersect(st$order, decl$class),
-       label_stmt = any(vapply(step$stmts, function(s) identical(s$stmt, "label"), logical(1))))
+  list(
+    line = line,
+    data = inp$ds$name,
+    class = cls,
+    by = by,
+    by_info = by_info,
+    out = o$out,
+    classdata = o$classdata$name,
+    exclusive = isTRUE(o$exclusive),
+    vars = decl$vars,
+    info = info,
+    irs = irs,
+    format = o$format,
+    keylabel = keylabel,
+    ds_order = intersect(st$order, decl$class),
+    label_stmt = any(vapply(step$stmts, function(s) identical(s$stmt, "label"), logical(1)))
+  )
 }
 
 # Computation -------------------------------------------------------------------
 
 # BY groups (sorted data, proc_by_groups()): each group is computed on its
 # own rows (PCTN/PCTSUM per group) and its tables carry the BY line; each BY
-# group starts a page under the titles [measured, case tabulate_t2/p1_by].
+# group starts a page under the titles.
 tabulate_compute <- function(df, sp) {
-  if (!length(sp$by)) return(tab_compute_rows(df, sp))
+  if (!length(sp$by)) {
+    return(tab_compute_rows(df, sp))
+  }
   groups <- proc_by_groups(df, sp$by, rep(FALSE, length(sp$by)), sp$data, sp$by_info)
   tables <- list()
   events <- character()
   for (k in seq_along(groups)) {
     g <- groups[[k]]
     r <- tab_compute_rows(df[g, , drop = FALSE], sp)
-    by <- list(values = lapply(stats::setNames(sp$by, sp$by), function(v) df[[v]][g[1]]),
-               text = proc_by_line(df, g[1], sp$by, sp$by_info), group = k, info = sp$by_info)
-    tables <- c(tables, lapply(r$tables, function(t) {
-      attr(t, "by") <- by
-      t
-    }))
+    by <- list(
+      values = lapply(stats::setNames(sp$by, sp$by), function(v) df[[v]][g[1]]),
+      text = proc_by_line(df, g[1], sp$by, sp$by_info),
+      group = k,
+      info = sp$by_info
+    )
+    tables <- c(
+      tables,
+      lapply(r$tables, function(t) {
+        attr(t, "by") <- by
+        t
+      })
+    )
     if (length(r$events)) abort_unsupported("a PROC TABULATE WARNING inside a BY group", sp$line)
   }
   list(tables = tables, data = list(), events = events)
@@ -146,38 +242,70 @@ tab_compute_rows <- function(df, sp) {
   events <- character()
   n0 <- nrow(df)
   keep <- rep(TRUE, n0)
-  for (cl in sp$class) if (!cl$missing) keep <- keep & !sas_is_missing(df[[cl$name]])
+  for (cl in sp$class) {
+    if (!cl$missing) keep <- keep & !sas_is_missing(df[[cl$name]])
+  }
   df <- df[keep, , drop = FALSE]
   if (n0 > 0L && nrow(df) == 0L) {
     events <- "WARNING: A class, frequency, or weight variable is missing on every observation."
   }
-  used <- unique(unlist(lapply(sp$irs, function(ir) {
-    lapply(ir$dims, function(t) vapply(Filter(function(n) identical(n$kind, "class"), tab_nodes(t)), `[[`, "", "name"))
-  }), use.names = FALSE))
+  used <- unique(unlist(
+    lapply(sp$irs, function(ir) {
+      lapply(ir$dims, function(t) {
+        vapply(Filter(function(n) identical(n$kind, "class"), tab_nodes(t)), `[[`, "", "name")
+      })
+    }),
+    use.names = FALSE
+  ))
   # CLASSDATA= with EXCLUSIVE: only the rows whose class value is a CLASSDATA value
   if (!is.null(sp$classdata)) {
     v <- names(sp$class)[1]
     cd <- sp$inputs$classdata
-    if (is.null(cd[[v]])) abort_unsupported(paste0("a CLASSDATA= data set without the CLASS variable ", toupper(v)), line)
-    if (sp$exclusive) df <- df[proc_group_key(df[[v]], sp$info[[v]]) %in% proc_group_key(cd[[v]], sp$info[[v]]), , drop = FALSE]
+    if (is.null(cd[[v]])) {
+      abort_unsupported(
+        paste0("a CLASSDATA= data set without the CLASS variable ", toupper(v)),
+        line
+      )
+    }
+    if (sp$exclusive) {
+      df <- df[
+        proc_group_key(df[[v]], sp$info[[v]]) %in% proc_group_key(cd[[v]], sp$info[[v]]),
+        ,
+        drop = FALSE
+      ]
+    }
   }
   lv <- list()
   for (v in used) {
     lv[[v]] <- tab_levels(df[[v]], sp$class[[v]], sp$info[[v]], line)
     extra <- NULL
-    if (!is.null(sp$classdata)) extra <- sp$inputs$classdata[[v]]
+    if (!is.null(sp$classdata)) {
+      extra <- sp$inputs$classdata[[v]]
+    }
     if (isTRUE(sp$class[[v]]$preloadfmt)) {
-      extra <- vctrs::vec_c(extra, proc_preload_values(sp$info[[v]]$fmt, is.character(df[[v]]), line))
+      extra <- vctrs::vec_c(
+        extra,
+        proc_preload_values(sp$info[[v]]$fmt, is.character(df[[v]]), line)
+      )
     }
     if (!is.null(extra)) {
-      if (is.character(extra)) extra <- sas_rt_rtrim(extra)
+      if (is.character(extra)) {
+        extra <- sas_rt_rtrim(extra)
+      }
       lv[[v]] <- proc_levels_extend(lv[[v]], extra, sp$info[[v]])
     }
   }
-  used_stats <- unique(unlist(lapply(sp$irs, function(ir) {
-    lapply(ir$dims, function(t) vapply(Filter(function(n) identical(n$kind, "stat"), tab_nodes(t)), `[[`, "", "name"))
-  }), use.names = FALSE))
-  for (s in used_stats) proc_stat_check("TABULATE", if (s == "stddev") "std" else s, line)
+  used_stats <- unique(unlist(
+    lapply(sp$irs, function(ir) {
+      lapply(ir$dims, function(t) {
+        vapply(Filter(function(n) identical(n$kind, "stat"), tab_nodes(t)), `[[`, "", "name")
+      })
+    }),
+    use.names = FALSE
+  ))
+  for (s in used_stats) {
+    proc_stat_check("TABULATE", if (s == "stddev") "std" else s, line)
+  }
   msp <- list(freq = NULL, vardef = "df", exclnpwgt = FALSE, alpha = 0.05, qntldef = 5L)
   stats_of <- function(v, rows, need) {
     x <- df[[v]][rows]
@@ -190,18 +318,24 @@ tab_compute_rows <- function(df, sp) {
     ir <- sp$irs[[k]]
     tables <- c(tables, tab_table_pages(ir, k, df, sp, lv, tot, stats_of))
   }
-  for (t in tables) validate_sasonr_ods_table(t)
+  for (t in tables) {
+    validate_sasonr_ods_table(t)
+  }
   list(tables = tables, data = list(), events = events)
 }
 
 # Class levels of one variable (means_class_levels()) and the level index of
 # every row.  ORDER=FREQ: descending count, tied levels in the order of their
-# first row (data order) [measured, case tabulate/p08c]; ties under
-# ORDER=FREQ DESCENDING are not measured and fail loud.
+# first row (data order); ties under ORDER=FREQ DESCENDING are not supported
+# and fail loud.
 tab_levels <- function(x, cl, info, line) {
   if (identical(cl$order, "freq") && length(x)) {
-    base <- means_class_levels(x, rep(1, length(x)), utils::modifyList(cl, list(order = "data", descending = FALSE)),
-                               info)
+    base <- means_class_levels(
+      x,
+      rep(1, length(x)),
+      utils::modifyList(cl, list(order = "data", descending = FALSE)),
+      info
+    )
     idx <- match(base$key, base$keys)
     cnt <- tabulate(idx, length(base$keys))
     if (cl$descending && anyDuplicated(cnt)) {
@@ -240,11 +374,18 @@ tab_expand <- function(tree, rows, lv) {
       ex <- lv[[n$name]]$extra
       if (any(ex)) {
         if (any(vapply(tab_nodes(ch), function(m) identical(m$kind, "class"), logical(1)))) {
-          abort_unsupported("CLASSDATA= or PRELOADFMT levels of a class variable crossed with another class variable")
+          abort_unsupported(
+            "CLASSDATA= or PRELOADFMT levels of a class variable crossed with another class variable"
+          )
         }
         ks <- sort(unique(c(ks, which(ex))))
       }
-      for (k in ks) out <- c(out, tab_expand_below(list(node = n, level = k, extra = isTRUE(ex[k])), ch, rows[li == k], lv))
+      for (k in ks) {
+        out <- c(
+          out,
+          tab_expand_below(list(node = n, level = k, extra = isTRUE(ex[k])), ch, rows[li == k], lv)
+        )
+      }
     } else {
       out <- c(out, tab_expand_below(list(node = n, level = NA_integer_), ch, rows, lv))
     }
@@ -253,7 +394,9 @@ tab_expand <- function(tree, rows, lv) {
 }
 
 tab_expand_below <- function(el, ch, rows, lv) {
-  if (!length(ch)) return(list(list(elems = list(el), rows = rows)))
+  if (!length(ch)) {
+    return(list(list(elems = list(el), rows = rows)))
+  }
   lapply(tab_expand(ch, rows, lv), function(p) {
     p$elems <- c(list(el), p$elems)
     p
@@ -263,35 +406,52 @@ tab_expand_below <- function(el, ch, rows, lv) {
 # The elements of a path that is absent (no row dimension, no page
 # dimension): one path over every row.
 tab_paths <- function(tree, rows, lv) {
-  if (is.null(tree)) return(list(list(elems = list(), rows = rows)))
+  if (is.null(tree)) {
+    return(list(list(elems = list(), rows = rows)))
+  }
   tab_expand(tree, rows, lv)
 }
 
 # The number of paths of a dimension when every level of every class node is
-# taken (PRINTMISS: a dimension whose data paths are fewer is not measured).
+# taken (PRINTMISS: a dimension whose data paths are fewer is not supported).
 tab_count_full <- function(tree, lv) {
-  if (!length(tree)) return(1L)
-  sum(vapply(tree, function(n) {
-    below <- tab_count_full(n$children, lv)
-    if (identical(n$kind, "class")) length(lv[[n$name]]$keys) * below else below
-  }, 1))
+  if (!length(tree)) {
+    return(1L)
+  }
+  sum(vapply(
+    tree,
+    function(n) {
+      below <- tab_count_full(n$children, lv)
+      if (identical(n$kind, "class")) length(lv[[n$name]]$keys) * below else below
+    },
+    1
+  ))
 }
 
 # Heading texts --------------------------------------------------------------------
 
 # Heading of a class or analysis variable (NA_character_: no heading).
 tab_var_heading <- function(n, sp) {
-  if (!is.na(n$label)) return(if (nzchar(n$label)) n$label else NA_character_)
+  if (!is.na(n$label)) {
+    return(if (nzchar(n$label)) n$label else NA_character_)
+  }
   inf <- sp$info[[n$name]]
   inf$label %||% inf$disp
 }
 
 tab_node_heading <- function(n, sp, line) {
   lab <- n$label
-  switch(n$kind,
+  switch(
+    n$kind,
     class = ,
     var = tab_var_heading(n, sp),
-    all = if (!is.na(lab)) lab else if ("all" %in% names(sp$keylabel)) sp$keylabel[["all"]] else "All",
+    all = if (!is.na(lab)) {
+      lab
+    } else if ("all" %in% names(sp$keylabel)) {
+      sp$keylabel[["all"]]
+    } else {
+      "All"
+    },
     stat = {
       if (!is.na(lab)) {
         lab
@@ -308,13 +468,18 @@ tab_node_heading <- function(n, sp, line) {
 
 # The heading of a class level.  A missing numeric level prints its formatted
 # text (`.`, `A` for .A) in the row dimension; in the column and page
-# dimensions it is not measured.
+# dimensions it is not supported.
 tab_level_text <- function(v, level, lv, sp, line, row = FALSE) {
   val <- lv[[v]]$values[level]
   if (!row && !is.character(val) && sas_is_missing(val)) {
-    abort_unsupported(paste0("the heading of a missing level of the numeric CLASS variable ", toupper(v)), line)
+    abort_unsupported(
+      paste0("the heading of a missing level of the numeric CLASS variable ", toupper(v)),
+      line
+    )
   }
-  if (is.character(val) && !nzchar(sas_rt_rtrim(val))) return("")
+  if (is.character(val) && !nzchar(sas_rt_rtrim(val))) {
+    return("")
+  }
   proc_value_text(val, sp$info[[v]])
 }
 
@@ -334,37 +499,65 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
       t <- dims[[dn]]
       np <- length(switch(dn, page = pages, row = rpaths, col = cpaths))
       if (!is.null(t) && np != tab_count_full(t, lv)) {
-        abort_unsupported("PRINTMISS with a combination of class levels that does not occur in the data", line)
+        abort_unsupported(
+          "PRINTMISS with a combination of class levels that does not occur in the data",
+          line
+        )
       }
     }
   }
   if (nrow(df) == 0L) {
-    col_class <- any(vapply(tab_nodes(dims$col), function(n) identical(n$kind, "class"), logical(1)))
+    col_class <- any(vapply(
+      tab_nodes(dims$col),
+      function(n) identical(n$kind, "class"),
+      logical(1)
+    ))
     if (!is.null(dims$page) || is.null(dims$row) || length(rpaths) || col_class) {
-      abort_unsupported("an empty PROC TABULATE table with an ALL row, a page dimension or class columns", line)
+      abort_unsupported(
+        "an empty PROC TABULATE table with an ALL row, a page dimension or class columns",
+        line
+      )
     }
   }
   if (!is.null(dims$page)) {
-    for (pg in pages) for (p in c(rpaths, cpaths)) {
-      if (!length(intersect(pg$rows, p$rows))) {
-        abort_unsupported("a row or column of PROC TABULATE without observations on a page of the page dimension", line)
+    for (pg in pages) {
+      for (p in c(rpaths, cpaths)) {
+        if (!length(intersect(pg$rows, p$rows))) {
+          abort_unsupported(
+            "a row or column of PROC TABULATE without observations on a page of the page dimension",
+            line
+          )
+        }
       }
     }
     for (n in tab_nodes(dims$page)) {
       if (!is.null(n$format)) abort_unsupported("F= in the page dimension of PROC TABULATE", line)
     }
   }
-  other <- any(vapply(c(tab_nodes(dims$page), tab_nodes(dims$row)), function(n) n$kind %in% c("stat", "var"), logical(1)))
+  other <- any(vapply(
+    c(tab_nodes(dims$page), tab_nodes(dims$row)),
+    function(n) n$kind %in% c("stat", "var"),
+    logical(1)
+  ))
   header <- tab_col_header(cpaths, other, sp, lv, line)
   stat_names <- header$names
-  row_class <- unique(vapply(Filter(function(n) identical(n$kind, "class"), tab_nodes(dims$row)), `[[`, "", "name"))
+  row_class <- unique(vapply(
+    Filter(function(n) identical(n$kind, "class"), tab_nodes(dims$row)),
+    `[[`,
+    "",
+    "name"
+  ))
   all_names <- make.unique(c(row_class, stat_names), sep = "_")
   stat_names <- all_names[length(row_class) + seq_along(stat_names)]
-  header$cells$columns <- lapply(header$cells$columns, function(cc) stat_names[match(cc, header$names)])
+  header$cells$columns <- lapply(header$cells$columns, function(cc) {
+    stat_names[match(cc, header$names)]
+  })
   rh <- tab_row_header(rpaths, sp, lv, line)
   pct_denom <- function(v, what) {
     t <- tot[[v]][[what]]
-    if (is.na(t) || t == 0) abort_unsupported("PCTN or PCTSUM with a denominator of 0 or missing", line)
+    if (is.na(t) || t == 0) {
+      abort_unsupported("PCTN or PCTSUM with a denominator of 0 or missing", line)
+    }
     t
   }
   out <- list()
@@ -375,7 +568,10 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
       vals <- lv[[v]]$values
       col <- vctrs::vec_init(vals, nr)
       for (i in seq_len(nr)) {
-        hit <- Filter(function(e) identical(e$node$kind, "class") && identical(e$node$name, v), rpaths[[i]]$elems)
+        hit <- Filter(
+          function(e) identical(e$node$kind, "class") && identical(e$node$name, v),
+          rpaths[[i]]$elems
+        )
         if (length(hit)) col[i] <- vals[hit[[1]]$level]
       }
       data[[v]] <- col
@@ -393,14 +589,41 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
         rp <- rpaths[[i]]
         elems <- c(pg$elems, rp$elems, cp$elems)
         rows <- intersect(intersect(pg$rows, rp$rows), cp$rows)
-        fj[i] <- list(tab_path_format(cp$elems) %||% tab_path_format(rp$elems) %||% sp$format %||% tab_default_format)
-        src[i] <- if (!is.null(tab_path_format(cp$elems)) || !is.null(tab_path_format(rp$elems))) "f"
-                  else if (!is.null(sp$format)) "proc" else "default"
+        fj[i] <- list(
+          tab_path_format(cp$elems) %||%
+            tab_path_format(rp$elems) %||%
+            sp$format %||%
+            tab_default_format
+        )
+        src[i] <- if (!is.null(tab_path_format(cp$elems)) || !is.null(tab_path_format(rp$elems))) {
+          "f"
+        } else if (!is.null(sp$format)) {
+          "proc"
+        } else {
+          "default"
+        }
         st[i] <- tab_cell_stat(elems)
-        den_rows <- function(stat, denom) tab_denom_rows(stat, denom, pg, rp, cp, elems, all_rows, lv, line)
-        vals[i] <- tab_cell_value(elems, rows, stats_of, pct_denom, line, den_rows, length(all_rows))
-        cells[[length(cells) + 1L]] <- list(row = i, col = j, key = tab_cell_key(elems), var = tab_path_var(elems),
-                                            stat = st[i], n = length(rows), value = vals[i])
+        den_rows <- function(stat, denom) {
+          tab_denom_rows(stat, denom, pg, rp, cp, elems, all_rows, lv, line)
+        }
+        vals[i] <- tab_cell_value(
+          elems,
+          rows,
+          stats_of,
+          pct_denom,
+          line,
+          den_rows,
+          length(all_rows)
+        )
+        cells[[length(cells) + 1L]] <- list(
+          row = i,
+          col = j,
+          key = tab_cell_key(elems),
+          var = tab_path_var(elems),
+          stat = st[i],
+          n = length(rows),
+          value = vals[i]
+        )
       }
       data[[stat_names[j]]] <- vals
       fmts[[j]] <- fj
@@ -408,18 +631,31 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
       fsrc[[j]] <- src
     }
     tb <- tibble::new_tibble(data, nrow = nr)
-    uniform <- lapply(fmts, function(fj) if (length(fj) && all(vapply(fj, identical, logical(1), fj[[1]]))) fj[[1]])
+    uniform <- lapply(fmts, function(fj) {
+      if (length(fj) && all(vapply(fj, identical, logical(1), fj[[1]]))) fj[[1]]
+    })
     cols <- ods_cols(
       name = c(row_class, stat_names),
       format = c(rep(list(NULL), length(row_class)), uniform),
       hidden = c(rep(TRUE, length(row_class)), rep(FALSE, length(stat_names))),
       role = c(rep("class", length(row_class)), rep("stat", length(stat_names))),
-      var = c(row_class, vapply(cpaths, function(cp) tab_path_var(cp$elems) %||% NA_character_, "")),
+      var = c(
+        row_class,
+        vapply(cpaths, function(cp) tab_path_var(cp$elems) %||% NA_character_, "")
+      ),
       stat = c(rep(NA_character_, length(row_class)), header$stats),
       info = c(unname(sp$info[row_class]), rep(list(NULL), length(stat_names)))
     )
-    t <- new_sasonr_ods_table(tb, name = "Table", label = paste("Table", k), path = "Tabulate.Report.Table",
-                           proc = "Tabulate", template = "base.tabulate", cols = cols, header = header$cells)
+    t <- new_sasonr_ods_table(
+      tb,
+      name = "Table",
+      label = paste("Table", k),
+      path = "Tabulate.Report.Table",
+      proc = "Tabulate",
+      template = "base.tabulate",
+      cols = cols,
+      header = header$cells
+    )
     attr(t, "row_header") <- rh
     attr(t, "formats") <- fmts
     attr(t, "cell_stats") <- stats
@@ -440,13 +676,17 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
 # variable, in the order of the elements (page, row, column).
 tab_cell_key <- function(elems) {
   key <- integer()
-  for (e in elems) if (identical(e$node$kind, "class")) key <- c(key, stats::setNames(e$level, e$node$name))
+  for (e in elems) {
+    if (identical(e$node$kind, "class")) key <- c(key, stats::setNames(e$level, e$node$name))
+  }
   key
 }
 
 tab_path_format <- function(elems) {
   f <- NULL
-  for (e in elems) if (!is.null(e$node$format)) f <- e$node$format
+  for (e in elems) {
+    if (!is.null(e$node$format)) f <- e$node$format
+  }
   f
 }
 
@@ -454,24 +694,30 @@ tab_path_format <- function(elems) {
 # without an analysis variable and SUM with one.
 tab_cell_stat <- function(elems) {
   stat <- NULL
-  for (e in elems) if (identical(e$node$kind, "stat")) stat <- e$node$name
+  for (e in elems) {
+    if (identical(e$node$kind, "stat")) stat <- e$node$name
+  }
   stat %||% (if (is.null(tab_path_var(elems))) "n" else "sum")
 }
 
 tab_cell_denom <- function(elems) {
   den <- NULL
-  for (e in elems) if (identical(e$node$kind, "stat")) den <- e$node$denom
+  for (e in elems) {
+    if (identical(e$node$kind, "stat")) den <- e$node$denom
+  }
   den
 }
 
 tab_path_var <- function(elems) {
-  for (e in elems) if (identical(e$node$kind, "var")) return(e$node$name)
+  for (e in elems) {
+    if (identical(e$node$kind, "var")) return(e$node$name)
+  }
   NULL
 }
 
 # The value of one cell: `elems` the elements of its page, row and column
 # paths, `rows` the matching rows.  NA is an empty cell.
-# The rows of the denominator of a percentage [measured, case tabulate_t2/p3]:
+# The rows of the denominator of a percentage:
 # COLPCTN/COLPCTSUM the page and column classes of the cell, ROWPCTN/ROWPCTSUM
 # the page and row classes, PAGEPCTN/PAGEPCTSUM the page, REPPCTN/REPPCTSUM
 # every row of the table (all pages); PCTN<vars>/PCTSUM<vars> the class levels
@@ -481,10 +727,13 @@ tab_denom_rows <- function(stat, denom, pg, rp, cp, elems, all_rows, lv, line) {
     vars <- tab_denom_vars(denom, line)
     keep <- Filter(function(e) identical(e$node$kind, "class") && !e$node$name %in% vars, elems)
     rows <- all_rows
-    for (e in keep) rows <- intersect(rows, which(lv[[e$node$name]]$idx == e$level))
+    for (e in keep) {
+      rows <- intersect(rows, which(lv[[e$node$name]]$idx == e$level))
+    }
     return(rows)
   }
-  switch(sub("(pctn|pctsum)$", "", stat),
+  switch(
+    sub("(pctn|pctsum)$", "", stat),
     col = intersect(pg$rows, cp$rows),
     row = intersect(pg$rows, rp$rows),
     page = pg$rows,
@@ -494,46 +743,77 @@ tab_denom_rows <- function(stat, denom, pg, rp, cp, elems, all_rows, lv, line) {
 
 # The variables of a <denominator>: one or more class variable names.
 tab_denom_vars <- function(denom, line) {
-  bad <- function() abort_unsupported("a PCTN or PCTSUM denominator other than a list of class variables", line)
-  if (!identical(denom$node, "concat")) bad()
-  vapply(denom$items, function(it) {
-    if (!identical(it$node, "cross") || length(it$items) != 1L) bad()
-    el <- it$items[[1]]
-    if (!identical(el$node, "elem") || length(el$denom)) bad()
-    el$name
-  }, "")
+  bad <- function() {
+    abort_unsupported("a PCTN or PCTSUM denominator other than a list of class variables", line)
+  }
+  if (!identical(denom$node, "concat")) {
+    bad()
+  }
+  vapply(
+    denom$items,
+    function(it) {
+      if (!identical(it$node, "cross") || length(it$items) != 1L) {
+        bad()
+      }
+      el <- it$items[[1]]
+      if (!identical(el$node, "elem") || length(el$denom)) {
+        bad()
+      }
+      el$name
+    },
+    ""
+  )
 }
 
 tab_cell_value <- function(elems, rows, stats_of, pct_denom, line, den_rows = NULL, n_all = NULL) {
   v <- tab_path_var(elems)
   stat <- tab_cell_stat(elems)
   if (!length(rows)) {
-    if (stat %in% c("n", "nmiss") && any(vapply(elems, function(e) isTRUE(e$extra), logical(1)))) return(0)
+    if (stat %in% c("n", "nmiss") && any(vapply(elems, function(e) isTRUE(e$extra), logical(1)))) {
+      return(0)
+    }
     return(NA_real_)
   }
   denom <- tab_cell_denom(elems)
   # N and PCTN without an analysis variable count the observations
   if (is.null(v) && stat %in% c("pctn", "colpctn", "rowpctn", "reppctn", "pagepctn")) {
     dr <- if (stat == "pctn" && is.null(denom)) seq_len(n_all %||% 0L) else den_rows(stat, denom)
-    if (!length(dr)) return(NA_real_)
+    if (!length(dr)) {
+      return(NA_real_)
+    }
     return(length(rows) / length(dr) * 100)
   }
   if (!is.null(denom) || stat %in% tab_stats_pct_denom) {
-    if (is.null(v)) abort_unsupported(paste0("PROC TABULATE ", toupper(stat), " without an analysis variable"), line)
+    if (is.null(v)) {
+      abort_unsupported(
+        paste0("PROC TABULATE ", toupper(stat), " without an analysis variable"),
+        line
+      )
+    }
     what <- tab_stat_canon[[stat]]
     s <- stats_of(v, rows, unique(c("n", what)))
-    if (what == "sum" && s[["n"]] == 0) return(NA_real_)
+    if (what == "sum" && s[["n"]] == 0) {
+      return(NA_real_)
+    }
     dr <- den_rows(stat, denom)
     t <- if (length(dr)) stats_of(v, dr, unique(c("n", what)))[[what]] else NA_real_
-    if (is.na(t) || t == 0) return(NA_real_)
+    if (is.na(t) || t == 0) {
+      return(NA_real_)
+    }
     return(s[[what]] / t * 100)
   }
   if (is.null(v)) {
-    if (stat != "n") abort_unsupported(paste0("PROC TABULATE ", toupper(stat), " without an analysis variable"), line)
+    if (stat != "n") {
+      abort_unsupported(
+        paste0("PROC TABULATE ", toupper(stat), " without an analysis variable"),
+        line
+      )
+    }
     return(as.numeric(length(rows)))
   }
   s <- stats_of(v, rows, unique(c("n", tab_stat_canon[[stat]])))
-  switch(stat,
+  switch(
+    stat,
     pctn = s[["n"]] / pct_denom(v, "n") * 100,
     pctsum = if (s[["n"]] == 0) NA_real_ else s[["sum"]] / pct_denom(v, "sum") * 100,
     unname(s[[tab_stat_canon[[stat]]]])
@@ -549,13 +829,22 @@ tab_col_header <- function(cpaths, other_stat_var, sp, lv, line) {
     key <- ""
     row <- 1L
     add <- function(k, text, role, rowspan) {
-      out[[length(out) + 1L]] <<- list(key = k, text = text, role = role, level = row, rowspan = rowspan)
+      out[[length(out) + 1L]] <<- list(
+        key = k,
+        text = text,
+        role = role,
+        level = row,
+        rowspan = rowspan
+      )
       row <<- row + rowspan
     }
     for (e in p$elems) {
       n <- e$node
       if (n$kind %in% c("class", "all") && !is.na(n$label) && !nzchar(n$label)) {
-        abort_unsupported("an empty label on a CLASS variable or ALL in the column dimension of PROC TABULATE", line)
+        abort_unsupported(
+          "an empty label on a CLASS variable or ALL in the column dimension of PROC TABULATE",
+          line
+        )
       }
       here <- paste0(key, "/", n$id)
       if (n$kind == "class") {
@@ -572,67 +861,118 @@ tab_col_header <- function(cpaths, other_stat_var, sp, lv, line) {
     }
     # the default statistic of a column without a statistic (N, or SUM with an
     # analysis variable) prints its heading at the bottom; a statistic or an
-    # analysis variable in another dimension is not measured
+    # analysis variable in another dimension is not supported
     if (!any(vapply(p$elems, function(e) identical(e$node$kind, "stat"), logical(1)))) {
       if (other_stat_var) {
-        abort_unsupported("a PROC TABULATE column without a statistic when the rows give a statistic or an analysis variable", line)
+        abort_unsupported(
+          "a PROC TABULATE column without a statistic when the rows give a statistic or an analysis variable",
+          line
+        )
       }
       dflt <- if (is.null(tab_path_var(p$elems))) "n" else "sum"
-      add(paste0(key, "/default"), tab_node_heading(list(kind = "stat", name = dflt, label = NA_character_), sp, line),
-          "stat", 1L)
+      add(
+        paste0(key, "/default"),
+        tab_node_heading(list(kind = "stat", name = dflt, label = NA_character_), sp, line),
+        "stat",
+        1L
+      )
     }
     list(cells = out, depth = row - 1L)
   })
   # a column with fewer heading rows than the deepest one: its top heading
   # cell reaches down over the missing rows (text at the bottom), the cells
-  # below it move down; a top cell shared with a deeper column is not measured
+  # below it move down; a top cell shared with a deeper column is not supported
   depth <- vapply(slots, `[[`, 1L, "depth")
   big <- max(c(0L, depth))
   for (j in which(depth < big)) {
     s <- slots[[j]]$cells
-    if (!length(s)) abort_unsupported("a PROC TABULATE column without headings next to columns with headings", line)
+    if (!length(s)) {
+      abort_unsupported(
+        "a PROC TABULATE column without headings next to columns with headings",
+        line
+      )
+    }
     top <- s[[1]]$key
-    shared <- vapply(slots[depth != depth[j]], function(o) length(o$cells) > 0L && identical(o$cells[[1]]$key, top), NA)
+    shared <- vapply(
+      slots[depth != depth[j]],
+      function(o) length(o$cells) > 0L && identical(o$cells[[1]]$key, top),
+      NA
+    )
     if (any(shared)) {
-      abort_unsupported("column headings of PROC TABULATE with a different number of heading rows below a shared heading", line)
+      abort_unsupported(
+        "column headings of PROC TABULATE with a different number of heading rows below a shared heading",
+        line
+      )
     }
     extra <- big - depth[j]
     s[[1]]$rowspan <- s[[1]]$rowspan + extra
-    for (q in seq_along(s)[-1]) s[[q]]$level <- s[[q]]$level + extra
+    for (q in seq_along(s)[-1]) {
+      s[[q]]$level <- s[[q]]$level + extra
+    }
     slots[[j]]$cells <- s
   }
   cells <- list()
-  for (j in seq_along(slots)) for (c in slots[[j]]$cells) {
-    id <- paste0(c$level, "|", c$key)
-    m <- Position(function(x) identical(x$id, id) && identical(x$last_col, j - 1L), cells)
-    if (!is.na(m)) {
-      cells[[m]]$columns <- c(cells[[m]]$columns, names[j])
-      cells[[m]]$last_col <- j
-    } else {
-      cells[[length(cells) + 1L]] <- list(id = id, level = c$level, rowspan = c$rowspan, text = c$text, role = c$role,
-                                          columns = names[j], last_col = j)
+  for (j in seq_along(slots)) {
+    for (c in slots[[j]]$cells) {
+      id <- paste0(c$level, "|", c$key)
+      m <- Position(function(x) identical(x$id, id) && identical(x$last_col, j - 1L), cells)
+      if (!is.na(m)) {
+        cells[[m]]$columns <- c(cells[[m]]$columns, names[j])
+        cells[[m]]$last_col <- j
+      } else {
+        cells[[length(cells) + 1L]] <- list(
+          id = id,
+          level = c$level,
+          rowspan = c$rowspan,
+          text = c$text,
+          role = c$role,
+          columns = names[j],
+          last_col = j
+        )
+      }
     }
   }
   ord <- order(vapply(cells, `[[`, 1L, "level"))
   cells <- cells[ord]
-  hd <- ods_header(level = vapply(cells, `[[`, 1L, "level"), text = lapply(cells, `[[`, "text"),
-                   span = vapply(cells, function(x) length(x$columns), 1L), columns = lapply(cells, `[[`, "columns"),
-                   role = vapply(cells, `[[`, "", "role"))
+  hd <- ods_header(
+    level = vapply(cells, `[[`, 1L, "level"),
+    text = lapply(cells, `[[`, "text"),
+    span = vapply(cells, function(x) length(x$columns), 1L),
+    columns = lapply(cells, `[[`, "columns"),
+    role = vapply(cells, `[[`, "", "role")
+  )
   hd$rowspan <- vapply(cells, `[[`, 1L, "rowspan")
-  stats <- vapply(cpaths, function(p) {
-    s <- NA_character_
-    for (e in p$elems) if (identical(e$node$kind, "stat")) s <- e$node$name
-    if (is.na(s)) s <- if (is.null(tab_path_var(p$elems))) "n" else "sum"
-    s
-  }, "")
+  stats <- vapply(
+    cpaths,
+    function(p) {
+      s <- NA_character_
+      for (e in p$elems) {
+        if (identical(e$node$kind, "stat")) s <- e$node$name
+      }
+      if (is.na(s)) {
+        s <- if (is.null(tab_path_var(p$elems))) "n" else "sum"
+      }
+      s
+    },
+    ""
+  )
   list(cells = hd, names = names, stats = stats)
 }
 
 # Row-title cells of the row paths (see the header of this file).
 tab_row_header <- function(rpaths, sp, lv, line) {
-  empty <- tibble::tibble(row = integer(), nrow = integer(), col = integer(), ncol = integer(), text = list(),
-                          role = character(), heading = logical())
-  if (!length(rpaths) || !length(rpaths[[1]]$elems)) return(empty)
+  empty <- tibble::tibble(
+    row = integer(),
+    nrow = integer(),
+    col = integer(),
+    ncol = integer(),
+    text = list(),
+    role = character(),
+    heading = logical()
+  )
+  if (!length(rpaths) || !length(rpaths[[1]]$elems)) {
+    return(empty)
+  }
   slots <- lapply(rpaths, function(p) {
     out <- list()
     key <- ""
@@ -643,18 +983,37 @@ tab_row_header <- function(rpaths, sp, lv, line) {
       if (n$kind == "class") {
         h <- tab_var_heading(n, sp)
         col <- length(Filter(function(x) !x$heading, out)) + 1L
-        if (!is.na(h)) out[[length(out) + 1L]] <- list(key = paste0("h", idkey), text = h, role = "title", col = col,
-                                                         heading = TRUE)
+        if (!is.na(h)) {
+          out[[length(out) + 1L]] <- list(
+            key = paste0("h", idkey),
+            text = h,
+            role = "title",
+            col = col,
+            heading = TRUE
+          )
+        }
         key <- paste0(key, "/", n$id, ":", e$level)
-        out[[length(out) + 1L]] <- list(key = key, text = tab_level_text(n$name, e$level, lv, sp, line, row = TRUE),
-                                        role = "class", col = col, heading = FALSE)
+        out[[length(out) + 1L]] <- list(
+          key = key,
+          text = tab_level_text(n$name, e$level, lv, sp, line, row = TRUE),
+          role = "class",
+          col = col,
+          heading = FALSE
+        )
       } else {
         key <- paste0(key, "/", n$id)
         h <- tab_node_heading(n, sp, line)
-        if (is.na(h) || (!is.na(n$label) && !nzchar(n$label))) next
+        if (is.na(h) || (!is.na(n$label) && !nzchar(n$label))) {
+          next
+        }
         col <- length(Filter(function(x) !x$heading, out)) + 1L
-        out[[length(out) + 1L]] <- list(key = key, text = h, role = if (n$kind == "all") "class" else n$kind, col = col,
-                                        heading = FALSE)
+        out[[length(out) + 1L]] <- list(
+          key = key,
+          text = h,
+          role = if (n$kind == "all") "class" else n$kind,
+          col = col,
+          heading = FALSE
+        )
       }
     }
     out
@@ -671,15 +1030,29 @@ tab_row_header <- function(rpaths, sp, lv, line) {
         cells[[m]]$last_row <- i
       } else {
         ncol <- if (!c$heading && c$col == last_col) ncols - c$col + 1L else 1L
-        cells[[length(cells) + 1L]] <- list(key = c$key, row = i, nrow = 1L, col = c$col, ncol = ncol, text = c$text,
-                                            role = c$role, heading = c$heading, last_row = i)
+        cells[[length(cells) + 1L]] <- list(
+          key = c$key,
+          row = i,
+          nrow = 1L,
+          col = c$col,
+          ncol = ncol,
+          text = c$text,
+          role = c$role,
+          heading = c$heading,
+          last_row = i
+        )
       }
     }
   }
-  tibble::tibble(row = vapply(cells, `[[`, 1L, "row"), nrow = vapply(cells, `[[`, 1L, "nrow"),
-                 col = vapply(cells, `[[`, 1L, "col"), ncol = vapply(cells, `[[`, 1L, "ncol"),
-                 text = lapply(cells, `[[`, "text"), role = vapply(cells, `[[`, "", "role"),
-                 heading = vapply(cells, `[[`, NA, "heading"))
+  tibble::tibble(
+    row = vapply(cells, `[[`, 1L, "row"),
+    nrow = vapply(cells, `[[`, 1L, "nrow"),
+    col = vapply(cells, `[[`, 1L, "col"),
+    ncol = vapply(cells, `[[`, 1L, "ncol"),
+    text = lapply(cells, `[[`, "text"),
+    role = vapply(cells, `[[`, "", "role"),
+    heading = vapply(cells, `[[`, NA, "heading")
+  )
 }
 
 # The heading of one page: the text of each page-dimension element.
@@ -698,7 +1071,9 @@ tab_page_text <- function(elems, sp, lv, line) {
       role <- c(role, "class")
     } else {
       h <- tab_node_heading(n, sp, line)
-      if (is.na(h) || (!is.na(n$label) && !nzchar(n$label))) next
+      if (is.na(h) || (!is.na(n$label) && !nzchar(n$label))) {
+        next
+      }
       text <- c(text, h)
       role <- c(role, if (n$kind == "all") "class" else n$kind)
     }

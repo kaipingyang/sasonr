@@ -69,10 +69,17 @@ The variables of the data frames take their label, format, informat and
 length from the column attributes, as for \code{\link[=sas_proc_means]{sas_proc_means()}}.
 }
 \examples{
-trial <- data.frame(arm = c("A", "A", "A", "B", "B", "B"), sex = c("F", "M", "F", "M", "F", "M"),
-                    age = c(34, 41, 29, 52, 47, 38))
-res <- trial |> sas_proc_tabulate(class = c(arm, sex), var = age,
-                                  table = sas_tabulate_table("sex all, arm*age*(n mean)"))
+trial <- data.frame(
+  arm = c("A", "A", "A", "B", "B", "B"),
+  sex = c("F", "M", "F", "M", "F", "M"),
+  age = c(34, 41, 29, 52, 47, 38)
+)
+res <- trial |>
+  sas_proc_tabulate(
+    class = c(arm, sex),
+    var = age,
+    table = sas_tabulate_table("sex all, arm*age*(n mean)")
+  )
 res
 # the cells as an OUT= data set
 res <- trial |> sas_proc_tabulate(class = arm, table = sas_tabulate_table("arm, n"), out = "counts")

@@ -2,24 +2,62 @@
 # their effect on the PDV.
 
 hash_put <- function(body) {
-  r <- sas_run(paste0("data _null_; length k $4 v 8;\n if _n_ = 1 then do;\n declare hash h();\n h.definekey('k');\n h.definedata('v');\n h.definedone();\n end;\n", body, "\nrun;"))
+  r <- sas_run(paste0(
+    "data _null_; length k $4 v 8;\n if _n_ = 1 then do;\n declare hash h();\n h.definekey('k');\n h.definedata('v');\n h.definedone();\n end;\n",
+    body,
+    "\nrun;"
+  ))
   as.character(sas_log(r, echo = FALSE))
 }
 
 test_that("ADD, FIND, CHECK, REPLACE, REMOVE and their return codes", {
-  expect_true("find=0  v=1" %in% hash_put("k = 'one'; v = 1; rc = h.add(); k = 'two'; v = 2; rc = h.add(); k = 'one'; rc = h.find(); put 'find=' rc ' v=' v;"))
-  expect_true("rc=160038 v=." %in% hash_put("k = 'one'; v = 1; rc = h.add(); v = .; k = 'missing'; rc = h.find(); put 'rc=' rc 'v=' v;"))
-  expect_true("check_a=0  v=10" %in% hash_put("k = 'a'; v = 10; rc = h.add(); v = 10; rc = h.check(); put 'check_a=' rc ' v=' v;"))
-  expect_true("add=0  replace=0  find=0  v=2" %in% hash_put("k = 'a'; v = 1; rc1 = h.add(); v = 2; rc2 = h.replace(); v = .; rc3 = h.find(); put 'add=' rc1 ' replace=' rc2 ' find=' rc3 ' v=' v;"))
-  expect_true("remove=0  find_after=160038" %in% hash_put("k = 'a'; v = 1; rc = h.add(); rc_rm = h.remove(); rc_f = h.find(); put 'remove=' rc_rm ' find_after=' rc_f;"))
-  expect_true("add1=0  add2=160036  v=1" %in% hash_put("k = 'a'; v = 1; rc1 = h.add(); v = 2; rc2 = h.add(); rc3 = h.find(); put 'add1=' rc1 ' add2=' rc2 ' v=' v;"))
+  expect_true(
+    "find=0  v=1" %in%
+      hash_put(
+        "k = 'one'; v = 1; rc = h.add(); k = 'two'; v = 2; rc = h.add(); k = 'one'; rc = h.find(); put 'find=' rc ' v=' v;"
+      )
+  )
+  expect_true(
+    "rc=160038 v=." %in%
+      hash_put(
+        "k = 'one'; v = 1; rc = h.add(); v = .; k = 'missing'; rc = h.find(); put 'rc=' rc 'v=' v;"
+      )
+  )
+  expect_true(
+    "check_a=0  v=10" %in%
+      hash_put("k = 'a'; v = 10; rc = h.add(); v = 10; rc = h.check(); put 'check_a=' rc ' v=' v;")
+  )
+  expect_true(
+    "add=0  replace=0  find=0  v=2" %in%
+      hash_put(
+        "k = 'a'; v = 1; rc1 = h.add(); v = 2; rc2 = h.replace(); v = .; rc3 = h.find(); put 'add=' rc1 ' replace=' rc2 ' find=' rc3 ' v=' v;"
+      )
+  )
+  expect_true(
+    "remove=0  find_after=160038" %in%
+      hash_put(
+        "k = 'a'; v = 1; rc = h.add(); rc_rm = h.remove(); rc_f = h.find(); put 'remove=' rc_rm ' find_after=' rc_f;"
+      )
+  )
+  expect_true(
+    "add1=0  add2=160036  v=1" %in%
+      hash_put(
+        "k = 'a'; v = 1; rc1 = h.add(); v = 2; rc2 = h.add(); rc3 = h.find(); put 'add1=' rc1 ' add2=' rc2 ' v=' v;"
+      )
+  )
   # the return code in a condition; NUM_ITEMS
-  expect_true("n=1 found" %in% hash_put("k = 'a'; v = 1; rc = h.add(); n = h.num_items; if h.find() = 0 then put 'n=' n 'found';"))
+  expect_true(
+    "n=1 found" %in%
+      hash_put(
+        "k = 'a'; v = 1; rc = h.add(); n = h.num_items; if h.find() = 0 then put 'n=' n 'found';"
+      )
+  )
 })
 
 test_that("DATASET: loads a lookup table; a FIND per observation", {
   withr::local_options(sasonr.step_notes = TRUE)
-  r <- sas_run("data lookup; input id $ grp $; datalines;
+  r <- sas_run(
+    "data lookup; input id $ grp $; datalines;
 a g1
 b g2
 ;
@@ -39,39 +77,65 @@ data out;
   set have;
   rc = h.find();
   if rc ne 0 then grp = 'NA';
-run;")
+run;"
+  )
   expect_identical(r$work$out$grp, c("g1", "g2", "NA"))
   expect_identical(r$work$out$rc, c(0, 0, 160038))
   m <- as.character(sas_log(r, echo = FALSE))
   expect_false(any(grepl("^WARNING: Multiple lengths", m)))
-  expect_lt(match("NOTE: There were 2 observations read from the data set WORK.LOOKUP.", m),
-            match("NOTE: There were 3 observations read from the data set WORK.HAVE.", m))
+  expect_lt(
+    match("NOTE: There were 2 observations read from the data set WORK.LOOKUP.", m),
+    match("NOTE: There were 3 observations read from the data set WORK.HAVE.", m)
+  )
 })
 
-test_that("what is not measured fails loud", {
+test_that("what is not supported fails loud", {
   base <- "data _null_; length k $4 v 8; declare hash h(); h.definekey('k'); h.definedata('v'); h.definedone(); k = 'a'; v = 1;"
   expect_error(sas_run(paste(base, "h.find(); run;")), class = "sasonr_unsupported")
-  expect_error(sas_run(paste(base, "rc = h.add(); h.output(dataset: 'o'); run;")), class = "sasonr_unsupported")
-  expect_error(sas_run(paste(base, "x = 1; if x = 1 and h.find() = 0 then y = 1; run;")), class = "sasonr_unsupported")
+  expect_error(
+    sas_run(paste(base, "rc = h.add(); h.output(dataset: 'o'); run;")),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(paste(base, "x = 1; if x = 1 and h.find() = 0 then y = 1; run;")),
+    class = "sasonr_unsupported"
+  )
   expect_error(sas_run("data _null_; declare hiter it('h'); run;"), class = "sasonr_unsupported")
   expect_error(sas_run("data _null_; rc = h.find(); run;"), class = "sasonr_unsupported")
 })
 
 test_that("REPLACE adds a missing key; REMOVE of a missing key returns 160032; DECLARE again is a new object", {
-  expect_true("rep=0 n=1 rm=160032" %in% hash_put("k = 'a'; v = 1; rep = h.replace(); n = h.num_items; k = 'z'; rm = h.remove(); put rep= n= rm=;"))
-  r <- sas_run("data _null_; length k $4; do i = 1 to 2; declare hash h(); h.definekey('k'); h.definedone(); k = 'a'; rc = h.add(); n = h.num_items; put n=; end; run;")
-  expect_identical(grep("^n=", as.character(sas_log(r, echo = FALSE)), value = TRUE), c("n=1", "n=1"))
+  expect_true(
+    "rep=0 n=1 rm=160032" %in%
+      hash_put(
+        "k = 'a'; v = 1; rep = h.replace(); n = h.num_items; k = 'z'; rm = h.remove(); put rep= n= rm=;"
+      )
+  )
+  r <- sas_run(
+    "data _null_; length k $4; do i = 1 to 2; declare hash h(); h.definekey('k'); h.definedone(); k = 'a'; rc = h.add(); n = h.num_items; put n=; end; run;"
+  )
+  expect_identical(
+    grep("^n=", as.character(sas_log(r, echo = FALSE)), value = TRUE),
+    c("n=1", "n=1")
+  )
 })
 
 test_that("ADD and REPLACE with KEY: and DATA: values", {
-  p <- hash_put("rc = h.add(key: 'x', data: 5); rc2 = h.replace(key: 'x', data: 6); k = 'x'; v = .; rc3 = h.find(); put rc= rc2= rc3= v=;")
+  p <- hash_put(
+    "rc = h.add(key: 'x', data: 5); rc2 = h.replace(key: 'x', data: 6); k = 'x'; v = .; rc3 = h.find(); put rc= rc2= rc3= v=;"
+  )
   expect_true("rc=0 rc2=0 rc3=0 v=6" %in% p)
-  expect_error(sas_run("data _null_; length k $4 v 8; declare hash h(); h.definekey('k'); h.definedata('v'); h.definedone(); rc = h.add(key: 'x'); run;"),
-               class = "sasonr_unsupported")
+  expect_error(
+    sas_run(
+      "data _null_; length k $4 v 8; declare hash h(); h.definekey('k'); h.definedata('v'); h.definedone(); rc = h.add(key: 'x'); run;"
+    ),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("OUTPUT of an ordered hash object writes the data variables in key order", {
-  r <- sas_run("data nums; input k @@; datalines;
+  r <- sas_run(
+    "data nums; input k @@; datalines;
 5 -2 . .A 10 0
 ;
 data _null_;
@@ -84,18 +148,24 @@ data _null_;
   end;
   rc1 = ha.output(dataset: 'outa');
   rc2 = hd.output(dataset: 'outd');
-run;")
+run;"
+  )
   a <- sas_missing(".A")
   expect_identical(sasonr:::sas_miss_code(r$work$outa$k), c(1L, 2L, NA, NA, NA, NA))
   expect_identical(r$work$outa$k[3:6], c(-2, 0, 5, 10))
   expect_identical(r$work$outd$k[1:4], c(10, 5, 0, -2))
   # without ORDERED: the order is the object's internal one
-  expect_error(sas_run("data _null_; length k 8; declare hash h(); h.definekey('k'); h.definedone(); k = 1; rc = h.add(); h.output(dataset: 'o'); run;"),
-               class = "sasonr_unsupported")
+  expect_error(
+    sas_run(
+      "data _null_; length k 8; declare hash h(); h.definekey('k'); h.definedone(); k = 1; rc = h.add(); h.output(dataset: 'o'); run;"
+    ),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("a hash iterator walks an ordered hash object; past the end it returns 160038 and starts over", {
-  r <- sas_run("data _null_; length k $4 v 8;
+  r <- sas_run(
+    "data _null_; length k $4 v 8;
   declare hash h(ordered: 'a'); h.definekey('k'); h.definedata('v'); h.definedone();
   k = 'b'; v = 2; h.add(); k = 'a'; v = 1; h.add(); k = 'c'; v = 3; h.add();
   declare hiter hi('h');
@@ -103,7 +173,8 @@ test_that("a hash iterator walks an ordered hash object; past the end it returns
   rc = hi.next(); rc = hi.next(); rc = hi.next(); put 'past=' rc v=;
   rc = hi.next(); put 'again=' rc v=;
   rc = hi.prev(); put 'p=' rc v=;
-run;")
+run;"
+  )
   m <- as.character(sas_log(r, echo = FALSE))
   expect_true(all(c("n1=0 v=1", "past=160038 v=3", "again=0 v=1", "p=160038 v=1") %in% m))
 })

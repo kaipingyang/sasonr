@@ -12,7 +12,11 @@ test_that("every exported SAS function goes through the direct-call gate", {
   for (fn in fn_layer_exports()) {
     f <- getExportedValue("sasonr", fn)
     expect_identical(as.character(body(f)[[1]]), "fn_layer_call", info = fn)
-    expect_identical(formals(f), formals(sasonr:::fn_layer_impl[[sub("^sas_f_", "", fn)]]), info = fn)
+    expect_identical(
+      formals(f),
+      formals(sasonr:::fn_layer_impl[[sub("^sas_f_", "", fn)]]),
+      info = fn
+    )
   }
 })
 
@@ -20,7 +24,9 @@ test_that("approximate and unsupported functions fail loud in strict mode and ru
   reg <- sas_feature_registry("functions")
   for (fn in fn_layer_exports()) {
     st <- sasonr:::feature_status("function", sub("^sas_f_", "", fn))
-    if (!sasonr:::feature_gated(st)) next
+    if (!sasonr:::feature_gated(st)) {
+      next
+    }
     # the gate comes before the arguments are used
     expect_error(getExportedValue("sasonr", fn)(), class = "sasonr_strict_error", info = fn)
   }
@@ -110,29 +116,64 @@ test_that("arguments outside the exact domain go through the strict gate in dire
     year = list(1e+15),
     yrdif = list(1e+15, 0.5)
   )
-  for (nm in c("byte", "collate", "datejul", "dhms", "gcd", "harmean", "hms", "lcm", "weekday",
-               "anyalnum", "cos", "datdif", "datepart", "day", "gamma", "hour", "juldate", "mdy",
-               "sin", "tan", "timepart", "week", "year")) {
+  for (nm in c(
+    "byte",
+    "collate",
+    "datejul",
+    "dhms",
+    "gcd",
+    "harmean",
+    "hms",
+    "lcm",
+    "weekday",
+    "anyalnum",
+    "cos",
+    "datdif",
+    "datepart",
+    "day",
+    "gamma",
+    "hour",
+    "juldate",
+    "mdy",
+    "sin",
+    "tan",
+    "timepart",
+    "week",
+    "year"
+  )) {
     expect_true(nm %in% names(dom_points), info = nm)
   }
   # strict mode fails loud; with sasonr.strict = FALSE the call runs and warns
   for (nm in names(dom_points)) {
     f <- getExportedValue("sasonr", paste0("sas_f_", nm))
-    expect_error(withr::with_options(list(sasonr.strict = TRUE), do.call(f, dom_points[[nm]])),
-                 class = "sasonr_strict_error", info = nm)
+    expect_error(
+      withr::with_options(list(sasonr.strict = TRUE), do.call(f, dom_points[[nm]])),
+      class = "sasonr_strict_error",
+      info = nm
+    )
     w <- NULL
-    withr::with_options(list(sasonr.strict = FALSE, rlib_warning_verbosity = "verbose"), withCallingHandlers(
-      try(do.call(f, dom_points[[nm]]), silent = TRUE),
-      warning = function(x) {
-        if (inherits(x, "sasonr_strict_warning")) w <<- c(w, x$kind)
-        invokeRestart("muffleWarning")
-      }))
+    withr::with_options(
+      list(sasonr.strict = FALSE, rlib_warning_verbosity = "verbose"),
+      withCallingHandlers(
+        try(do.call(f, dom_points[[nm]]), silent = TRUE),
+        warning = function(x) {
+          if (inherits(x, "sasonr_strict_warning")) {
+            w <<- c(w, x$kind)
+          }
+          invokeRestart("muffleWarning")
+        }
+      )
+    )
     expect_true("domain" %in% w, info = nm)
   }
 })
 
 test_that("data errors of direct calls are warnings of class sasonr_data_error", {
-  expect_warning(v <- sas_f_sqrt(-1), "Invalid argument to function SQRT", class = "sasonr_data_error")
+  expect_warning(
+    v <- sas_f_sqrt(-1),
+    "Invalid argument to function SQRT",
+    class = "sasonr_data_error"
+  )
   expect_true(is.na(v))
   expect_warning(v <- sas_f_log(0), class = "sasonr_data_error")
   expect_true(is.na(v))
@@ -179,7 +220,10 @@ test_that("a direct call passes the arguments as written to the implementation",
   expect_identical(sas_f_sum(1, NA, 3), impl("sum")(1, NA, 3))
   # each argument is evaluated once
   k <- 0
-  arg <- function() { k <<- k + 1; 4 }
+  arg <- function() {
+    k <<- k + 1
+    4
+  }
   expect_identical(sas_f_sqrt(arg()), 2)
   expect_identical(k, 1)
 })

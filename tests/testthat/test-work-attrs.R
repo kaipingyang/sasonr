@@ -3,7 +3,10 @@
 # (T11) and the display-case names of sas_work().
 
 stamped <- function(x, var, fmt = NULL, label = NULL, len = NULL) {
-  col_attrs_set(x, list(label = label, format = if (!is.null(fmt)) sas_fmt_text(fmt), length = len, var = var))
+  col_attrs_set(
+    x,
+    list(label = label, format = if (!is.null(fmt)) sas_fmt_text(fmt), length = len, var = var)
+  )
 }
 
 add_meta <- function(df, ...) {
@@ -73,10 +76,18 @@ test_that("T5 D: bare columns take the defaults", {
 test_that("declared lengths are checked against the values", {
   long <- c("abc")
   attr(long, "sasonr.length") <- 2L
-  expect_error(add_meta(tibble::tibble(c1 = long)), "longer than its length", class = "sasonr_input_error")
+  expect_error(
+    add_meta(tibble::tibble(c1 = long)),
+    "longer than its length",
+    class = "sasonr_input_error"
+  )
   n <- 1 / 3
   attr(n, "sasonr.length") <- 4L
-  expect_error(add_meta(tibble::tibble(n = n)), "cannot store exactly", class = "sasonr_input_error")
+  expect_error(
+    add_meta(tibble::tibble(n = n)),
+    "cannot store exactly",
+    class = "sasonr_input_error"
+  )
   ok <- sas_num_store(1 / 3, 4L)
   attr(ok, "sasonr.length") <- 4L
   expect_identical(add_meta(tibble::tibble(n = ok))$meta$len$n, 4L)
@@ -113,7 +124,10 @@ test_that("T6: replacing a member whose variables had attributes (attrs =)", {
   expect_identical(s$meta$a$formats$n, sas_fmt_text("8.3"))
   # "keep" needs the same type
   sas_run("data a; n = 1; format n 5.1; run;", session = s)
-  expect_error(sas_session_add(s, list(a = data.frame(n = "x")), attrs = "keep"), class = "sasonr_attr_lost")
+  expect_error(
+    sas_session_add(s, list(a = data.frame(n = "x")), attrs = "keep"),
+    class = "sasonr_attr_lost"
+  )
 })
 
 test_that("T6: a new member, or variables with default metadata, never conflict", {
@@ -134,9 +148,11 @@ test_that("a plain format attribute (fmtr) is ignored with a message; the label 
   attr(y, "format") <- f
   z <- c("a", "b")
   attr(z, "format") <- structure(list(), class = "fmt")
-  expect_message(w <- add_meta(tibble::tibble(x = x, y = y, z = z, n = 1)),
-                 "Columns x, y, z of `d` carry a `format` attribute \\(as fmtr writes\\), which is not read",
-                 class = "sasonr_attr_foreign")
+  expect_message(
+    w <- add_meta(tibble::tibble(x = x, y = y, z = z, n = 1)),
+    "Columns x, y, z of `d` carry a `format` attribute \\(as fmtr writes\\), which is not read",
+    class = "sasonr_attr_foreign"
+  )
   expect_identical(w$meta$labels, list(x = "Dose"))
   expect_length(w$meta$formats, 0L)
   expect_identical(w$data$x, c(1.234, 5.6))
@@ -145,7 +161,11 @@ test_that("a plain format attribute (fmtr) is ignored with a message; the label 
   v <- 3
   attr(v, "format.sas") <- "8.3"
   attr(v, "format") <- "%5.1f"
-  expect_message(w <- add_meta(tibble::tibble(v = v)), "Column v of `d` carries", class = "sasonr_message")
+  expect_message(
+    w <- add_meta(tibble::tibble(v = v)),
+    "Column v of `d` carries",
+    class = "sasonr_message"
+  )
   expect_identical(w$meta$formats$v, sas_fmt_text("8.3"))
   # no message without the attribute
   expect_no_message(add_meta(tibble::tibble(n = 1)))
@@ -157,11 +177,19 @@ test_that("a plain format attribute makes a bare column under every attrs = mode
   sas_run("data a; n = 1; format n 5.1; run;", session = s)
   n <- 2
   attr(n, "format") <- "%.1f"
-  expect_error(expect_message(sas_session_add(s, list(a = data.frame(n = n))), class = "sasonr_attr_foreign"),
-               class = "sasonr_attr_lost")
-  expect_message(sas_session_add(s, list(a = data.frame(n = n)), attrs = "keep"), class = "sasonr_attr_foreign")
+  expect_error(
+    expect_message(sas_session_add(s, list(a = data.frame(n = n))), class = "sasonr_attr_foreign"),
+    class = "sasonr_attr_lost"
+  )
+  expect_message(
+    sas_session_add(s, list(a = data.frame(n = n)), attrs = "keep"),
+    class = "sasonr_attr_foreign"
+  )
   expect_identical(s$meta$a$formats$n, sas_fmt_text("5.1"))
-  expect_message(sas_session_add(s, list(a = data.frame(n = n)), attrs = "columns"), class = "sasonr_attr_foreign")
+  expect_message(
+    sas_session_add(s, list(a = data.frame(n = n)), attrs = "columns"),
+    class = "sasonr_attr_foreign"
+  )
   expect_null(s$meta$a$formats$n)
 })
 
@@ -195,9 +223,21 @@ test_that("metadata fallbacks are internal errors (export, DICTIONARY, empty dat
   s <- sas_session(work = list(a = data.frame(x = 1)))
   on.exit(sas_session_close(s))
   s$meta$a$len$x <- NULL
-  expect_error(sas_run("proc sql; create table d as select * from dictionary.columns where libname = 'WORK'; quit;", session = s, on_error = "abort"),
-               class = "sasonr_internal_error")
+  expect_error(
+    sas_run(
+      "proc sql; create table d as select * from dictionary.columns where libname = 'WORK'; quit;",
+      session = s,
+      on_error = "abort"
+    ),
+    class = "sasonr_internal_error"
+  )
   eng <- list(session = s)
-  expect_error(engine_empty_dataset(eng, "e", list(vars = "x", type = list(x = "num"), len = list(), disp = list(x = "x"))),
-               class = "sasonr_internal_error")
+  expect_error(
+    engine_empty_dataset(
+      eng,
+      "e",
+      list(vars = "x", type = list(x = "num"), len = list(), disp = list(x = "x"))
+    ),
+    class = "sasonr_internal_error"
+  )
 })

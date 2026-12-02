@@ -29,48 +29,133 @@
 #             produce), reads_reset (the step reads nothing), freq_lines
 #             (PROC FREQ output that is not an ODS table yet)
 
-proc_result_fields <- c("tables", "out", "listing", "messages", "status", "macro", "pages", "groups", "diag", "call", "obs")
+proc_result_fields <- c(
+  "tables",
+  "out",
+  "listing",
+  "messages",
+  "status",
+  "macro",
+  "pages",
+  "groups",
+  "diag",
+  "call",
+  "obs"
+)
 
-proc_result_diag <- function(ods_notes = list(), ods_missing = character(), reads_reset = FALSE, freq_lines = FALSE) {
-  list(ods_notes = ods_notes, ods_missing = ods_missing, reads_reset = reads_reset, freq_lines = freq_lines)
+proc_result_diag <- function(
+  ods_notes = list(),
+  ods_missing = character(),
+  reads_reset = FALSE,
+  freq_lines = FALSE
+) {
+  list(
+    ods_notes = ods_notes,
+    ods_missing = ods_missing,
+    reads_reset = reads_reset,
+    freq_lines = freq_lines
+  )
 }
 
-new_sasonr_proc_result <- function(tables = list(), out = list(), listing = character(), messages = character(),
-                                   status = "ok", macro = list(), pages = NULL, groups = NULL,
-                                   diag = proc_result_diag(), call = NULL, obs = NULL) {
+new_sasonr_proc_result <- function(
+  tables = list(),
+  out = list(),
+  listing = character(),
+  messages = character(),
+  status = "ok",
+  macro = list(),
+  pages = NULL,
+  groups = NULL,
+  diag = proc_result_diag(),
+  call = NULL,
+  obs = NULL
+) {
   structure(
-    list(tables = tables, out = out, listing = listing, messages = messages, status = status, macro = macro,
-         pages = pages, groups = groups, diag = diag, call = call, obs = obs),
+    list(
+      tables = tables,
+      out = out,
+      listing = listing,
+      messages = messages,
+      status = status,
+      macro = macro,
+      pages = pages,
+      groups = groups,
+      diag = diag,
+      call = call,
+      obs = obs
+    ),
     class = c("sasonr_proc_result", "list")
   )
 }
 
 validate_sasonr_proc_result <- function(x) {
-  bad <- function(msg) rlang::abort(paste0("Invalid sasonr_proc_result: ", msg), class = "sasonr_internal_error")
-  if (!inherits(x, "sasonr_proc_result")) bad("not of class sasonr_proc_result")
-  if (!identical(names(unclass(x)), proc_result_fields)) bad(paste0("the fields must be ", paste(proc_result_fields, collapse = ", ")))
-  if (!is.list(x$tables) || is.data.frame(x$tables) || !all(vapply(x$tables, inherits, NA, "sasonr_ods_table"))) {
+  bad <- function(msg) {
+    rlang::abort(paste0("Invalid sasonr_proc_result: ", msg), class = "sasonr_internal_error")
+  }
+  if (!inherits(x, "sasonr_proc_result")) {
+    bad("not of class sasonr_proc_result")
+  }
+  if (!identical(names(unclass(x)), proc_result_fields)) {
+    bad(paste0("the fields must be ", paste(proc_result_fields, collapse = ", ")))
+  }
+  if (
+    !is.list(x$tables) ||
+      is.data.frame(x$tables) ||
+      !all(vapply(x$tables, inherits, NA, "sasonr_ods_table"))
+  ) {
     bad("`tables` must be a list of ODS tables")
   }
   o <- x$out
-  if (!is.list(o) || is.data.frame(o) || (length(o) > 0L && (is.null(names(o)) || any(!nzchar(names(o)))))) {
+  if (
+    !is.list(o) ||
+      is.data.frame(o) ||
+      (length(o) > 0L && (is.null(names(o)) || any(!nzchar(names(o)))))
+  ) {
     bad("`out` must be a named list of data sets")
   }
-  if (!all(vapply(o, function(d) is.list(d) && is.data.frame(d$data), NA))) bad("each `out` data set must be list(data, meta)")
-  if (!is.character(x$listing) || anyNA(x$listing)) bad("`listing` must be character lines")
-  if (!is.character(x$messages) || anyNA(x$messages)) bad("`messages` must be a character vector")
-  if (!rlang::is_string(x$status) || !x$status %in% c("ok", "error")) bad("`status` must be \"ok\" or \"error\"")
+  if (!all(vapply(o, function(d) is.list(d) && is.data.frame(d$data), NA))) {
+    bad("each `out` data set must be list(data, meta)")
+  }
+  if (!is.character(x$listing) || anyNA(x$listing)) {
+    bad("`listing` must be character lines")
+  }
+  if (!is.character(x$messages) || anyNA(x$messages)) {
+    bad("`messages` must be a character vector")
+  }
+  if (!rlang::is_string(x$status) || !x$status %in% c("ok", "error")) {
+    bad("`status` must be \"ok\" or \"error\"")
+  }
   m <- x$macro
-  if (!is.list(m) || (length(m) > 0L && (is.null(names(m)) || any(!nzchar(names(m)))))) bad("`macro` must be a named list")
-  if (!all(vapply(m, function(v) is.list(v) && rlang::is_string(v$value) && (is.null(v$unknown) || rlang::is_string(v$unknown)), NA))) {
+  if (!is.list(m) || (length(m) > 0L && (is.null(names(m)) || any(!nzchar(names(m)))))) {
+    bad("`macro` must be a named list")
+  }
+  if (
+    !all(vapply(
+      m,
+      function(v) {
+        is.list(v) &&
+          rlang::is_string(v$value) &&
+          (is.null(v$unknown) || rlang::is_string(v$unknown))
+      },
+      NA
+    ))
+  ) {
     bad("each `macro` entry must be list(value = <string>, unknown = NULL or <string>)")
   }
   d <- x$diag
-  if (!is.list(d) || !identical(names(d), names(proc_result_diag()))) bad("`diag` must come from proc_result_diag()")
-  if (!is.null(x$call) && !is.call(x$call)) bad("`call` must be a call or NULL")
+  if (!is.list(d) || !identical(names(d), names(proc_result_diag()))) {
+    bad("`diag` must come from proc_result_diag()")
+  }
+  if (!is.null(x$call) && !is.call(x$call)) {
+    bad("`call` must be a call or NULL")
+  }
   ob <- x$obs
-  if (!is.null(ob) && !(is.list(ob) && identical(names(ob), c("read", "used", "excluded")) &&
-                        all(vapply(ob, function(v) rlang::is_integerish(v, n = 1L, finite = TRUE), NA)))) {
+  if (
+    !is.null(ob) &&
+      !(is.list(ob) &&
+        identical(names(ob), c("read", "used", "excluded")) &&
+        all(vapply(ob, function(v) rlang::is_integerish(v, n = 1L, finite = TRUE), NA)))
+  ) {
     bad("`obs` must be list(read, used, excluded) or NULL")
   }
   x

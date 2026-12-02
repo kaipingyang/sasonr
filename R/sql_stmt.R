@@ -5,7 +5,9 @@
 # NOTES, a WARNING always (NONOTES does not suppress warning messages).
 sql_msg <- function(eng, id, ...) {
   notes <- rt_notes_on() && isTRUE(eng$step_notes)
-  if (notes || !identical(log_entry(id)$kind, "note")) log_emit(eng, id = id, ...)
+  if (notes || !identical(log_entry(id)$kind, "note")) {
+    log_emit(eng, id = id, ...)
+  }
   invisible()
 }
 
@@ -28,7 +30,8 @@ engine_sql <- function(eng, st) {
     # PROC SQL writes no "Missing values were generated" NOTE (log_close_order)
     log_step_close(eng, "sql", notes = rt_notes_on() && isTRUE(eng$step_notes))
   })
-  switch(st$kind,
+  switch(
+    st$kind,
     select = sql_stmt_select(eng, st),
     create_table = sql_stmt_create(eng, st),
     create_view = {
@@ -38,8 +41,15 @@ engine_sql <- function(eng, st) {
     },
     create_like = {
       src <- get0(st$source, envir = eng$session$work, inherits = FALSE)
-      if (is.null(src)) abort_runtime(paste0("File WORK.", toupper(st$source), ".DATA does not exist."), st$line)
-      sql_store(eng, st$table, src[0, , drop = FALSE], eng$session$meta[[st$source]] %||% meta_from_df(src))
+      if (is.null(src)) {
+        abort_runtime(paste0("File WORK.", toupper(st$source), ".DATA does not exist."), st$line)
+      }
+      sql_store(
+        eng,
+        st$table,
+        src[0, , drop = FALSE],
+        eng$session$meta[[st$source]] %||% meta_from_df(src)
+      )
       sql_msg(eng, "sql.table_created", name = toupper(st$table), nrow = 0L, ncol = ncol(src))
     },
     create_cols = sql_stmt_create_cols(eng, st),
@@ -69,7 +79,9 @@ engine_sql <- function(eng, st) {
       o <- eng$sql_opts %||% list()
       for (nm in names(st$options)) {
         pair <- c(print = "noprint", noprint = "print", number = "nonumber", nonumber = "number")
-        if (nm %in% names(pair)) o[[pair[[nm]]]] <- NULL
+        if (nm %in% names(pair)) {
+          o[[pair[[nm]]]] <- NULL
+        }
         o[[nm]] <- st$options[[nm]]
       }
       eng$sql_opts <- o
@@ -93,22 +105,34 @@ sql_stmt_select <- function(eng, st) {
   res <- sql_outobs(eng, sql_query(q, eng))
   n <- nrow(res$data)
   into <- if (q$node == "select") q$into else NULL
-  if (n == 0) sql_msg(eng, "sql.no_rows")
-  if (!is.null(into)) sql_into(eng, res, into, st$line)
+  if (n == 0) {
+    sql_msg(eng, "sql.no_rows")
+  }
+  if (!is.null(into)) {
+    sql_into(eng, res, into, st$line)
+  }
   if (!isTRUE(eng$sql_opts$noprint) && n > 0) {
-    engine_add_listing(eng, sas_sql_listing(res, eng$session$titles, number = isTRUE(eng$sql_opts$number)), st$line)
+    engine_add_listing(
+      eng,
+      sas_sql_listing(res, eng$session$titles, number = isTRUE(eng$sql_opts$number)),
+      st$line
+    )
   }
   sql_set_status(eng, n)
 }
 
 # Text of a value for INTO: the column format, or BEST8. for numbers.
 sql_into_text <- function(v, c) {
-  if (c$type == "char") return(if (is.null(c$format)) v else sas_format(v, c$format))
+  if (c$type == "char") {
+    return(if (is.null(c$format)) v else sas_format(v, c$format))
+  }
   if (is.null(c$format)) sas_fmt_best(v, 8L) else sas_format(v, c$format)
 }
 
 sql_into <- function(eng, res, into, line) {
-  if (length(into) > length(res$cols)) abort_syntax("The number of INTO host variables is greater than the number of columns.", line)
+  if (length(into) > length(res$cols)) {
+    abort_syntax("The number of INTO host variables is greater than the number of columns.", line)
+  }
   n <- nrow(res$data)
   for (k in seq_along(into)) {
     tg <- into[[k]]
@@ -130,14 +154,18 @@ sql_into <- function(eng, res, into, line) {
       }
       next
     }
-    if (n == 0) next
+    if (n == 0) {
+      next
+    }
     if (!is.null(tg$sep)) {
       vv <- if (isTRUE(tg$notrim)) vals else trimws(vals)
       sql_set_mvar(eng, tg$name, paste(vv, collapse = tg$sep))
       next
     }
     v <- vals[1]
-    if (isTRUE(tg$trimmed)) v <- trimws(v)
+    if (isTRUE(tg$trimmed)) {
+      v <- trimws(v)
+    }
     sql_set_mvar(eng, tg$name, v)
   }
 }
@@ -162,7 +190,9 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
   names <- names[keep]
   d <- res$data[vapply(cols, `[[`, "", "id")]
   names(d) <- names
-  for (k in seq_along(cols)) if (cols[[k]]$type == "char") d[[names[k]]] <- sas_rt_char(d[[names[k]]], cols[[k]]$len)
+  for (k in seq_along(cols)) {
+    if (cols[[k]]$type == "char") d[[names[k]]] <- sas_rt_char(d[[names[k]]], cols[[k]]$len)
+  }
   meta <- list(
     vars = names,
     type = stats::setNames(lapply(cols, `[[`, "type"), names),
@@ -180,8 +210,14 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
 sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE) {
   assign(name, tibble::as_tibble(df), envir = eng$session$work)
   eng$session$meta[[name]] <- meta
-  if (last) session_set_last(eng$session, name)
-  eng$session$unordered <- if (ordered) setdiff(eng$session$unordered, name) else union(eng$session$unordered, name)
+  if (last) {
+    session_set_last(eng$session, name)
+  }
+  eng$session$unordered <- if (ordered) {
+    setdiff(eng$session$unordered, name)
+  } else {
+    union(eng$session$unordered, name)
+  }
   invisible()
 }
 
@@ -192,58 +228,101 @@ sql_stmt_create <- function(eng, st) {
   tb <- sql_rel_to_table(eng, res, st$line)
   tb$meta$sortedby <- NULL
   sb <- sql_sort_info(eng, st$query, vapply(res$cols, `[[`, "", "name"), remerge)
-  if (identical(sb, "unknown")) tb$meta$sortedby_unknown <- TRUE else tb$meta$sortedby <- sb
+  if (identical(sb, "unknown")) {
+    tb$meta$sortedby_unknown <- TRUE
+  } else {
+    tb$meta$sortedby <- sb
+  }
   sql_store(eng, st$table, tb$data, tb$meta, ordered = isTRUE(res$ordered))
-  sql_msg(eng, "sql.table_created", name = toupper(st$table), nrow = nrow(tb$data), ncol = ncol(tb$data))
+  sql_msg(
+    eng,
+    "sql.table_created",
+    name = toupper(st$table),
+    nrow = nrow(tb$data),
+    ncol = ncol(tb$data)
+  )
   sql_set_status(eng, nrow(tb$data))
 }
 
 # The sort information CREATE TABLE records (PROC CONTENTS "Sort
-# Information", Validated YES).  Measured: ORDER BY of result columns (by
+# Information", Validated YES): ORDER BY of result columns (by
 # name, alias or position; DESC) records them, an ORDER BY with an expression
 # or a column not in the result records none; UNION (without ALL) of one
 # column ordered by it adds the sort option NODUPKEY; without ORDER BY,
 # GROUP BY of one result column records it (NODUPKEY when the query does not
 # remerge; GROUP BY of a column not in the result records none) and SELECT DISTINCT of one column records it with NODUPKEY; a
 # query without ORDER BY, GROUP BY or DISTINCT (also a join) records none.
-# "unknown": a shape that is not measured (PROC CONTENTS fails loud on it).
+# "unknown": a shape that is not supported (PROC CONTENTS fails loud on it).
 sql_sort_info <- function(eng, q, out, remerge = FALSE) {
   low <- tolower(out)
   ref_name <- function(e) {
     k <- sql_item_position(e, "ORDER BY")
-    if (!is.null(k)) return(if (k >= 1 && k <= length(out)) out[k] else NA_character_)
-    if (identical(e$node, "col") && sum(low == tolower(e$name)) == 1L) return(out[low == tolower(e$name)])
+    if (!is.null(k)) {
+      return(if (k >= 1 && k <= length(out)) out[k] else NA_character_)
+    }
+    if (identical(e$node, "col") && sum(low == tolower(e$name)) == 1L) {
+      return(out[low == tolower(e$name)])
+    }
     NA_character_
   }
-  sb <- function(v, desc = rep(FALSE, length(v)), nodupkey = FALSE) list(vars = v, descending = desc, nodupkey = nodupkey, noduprec = FALSE)
+  sb <- function(v, desc = rep(FALSE, length(v)), nodupkey = FALSE) {
+    list(vars = v, descending = desc, nodupkey = nodupkey, noduprec = FALSE)
+  }
   setop_distinct <- identical(q$node, "setop") && !isTRUE(q$all) && !identical(q$op, "outer union")
   if (length(q$order) > 0) {
     vars <- vapply(q$order, function(o) ref_name(o$expr), "")
-    if (anyNA(vars)) return(NULL)
-    if (anyDuplicated(tolower(vars))) return("unknown")
+    if (anyNA(vars)) {
+      return(NULL)
+    }
+    if (anyDuplicated(tolower(vars))) {
+      return("unknown")
+    }
     desc <- vapply(q$order, function(o) isTRUE(o$desc), logical(1))
     unique_rows <- setop_distinct || isTRUE(q$distinct) || (length(q$group) > 0 && !remerge)
-    if (!unique_rows) return(sb(vars, desc))
-    # rows unique by the keys: measured for UNION of one column ordered by it
-    if (setop_distinct && length(out) == 1L && length(vars) == 1L) return(sb(vars, desc, nodupkey = TRUE))
+    if (!unique_rows) {
+      return(sb(vars, desc))
+    }
+    # rows unique by the keys: UNION of one column ordered by it
+    if (setop_distinct && length(out) == 1L && length(vars) == 1L) {
+      return(sb(vars, desc, nodupkey = TRUE))
+    }
     return("unknown")
   }
-  if (identical(q$node, "setop")) return(if (setop_distinct) "unknown" else NULL)
+  if (identical(q$node, "setop")) {
+    return(if (setop_distinct) "unknown" else NULL)
+  }
   if (length(q$group) > 0) {
-    if (length(q$group) != 1L) return("unknown")
+    if (length(q$group) != 1L) {
+      return("unknown")
+    }
     v <- ref_name(q$group[[1]])
     return(if (is.na(v)) NULL else sb(v, nodupkey = !remerge))
   }
-  if (isTRUE(q$distinct)) return(if (length(out) == 1L) sb(out, nodupkey = TRUE) else "unknown")
-  # a single sorted data set read as it is: not measured
-  if (length(q$from) == 1L && identical(q$from[[1]]$kind, "table") &&
-      !is.null(eng$session$meta[[tolower(q$from[[1]]$name)]]$sortedby)) return("unknown")
+  if (isTRUE(q$distinct)) {
+    return(if (length(out) == 1L) sb(out, nodupkey = TRUE) else "unknown")
+  }
+  # a single sorted data set read as it is: not supported
+  if (
+    length(q$from) == 1L &&
+      identical(q$from[[1]]$kind, "table") &&
+      !is.null(eng$session$meta[[tolower(q$from[[1]]$name)]]$sortedby)
+  ) {
+    return("unknown")
+  }
   NULL
 }
 
 sql_stmt_create_cols <- function(eng, st) {
   d <- list()
-  meta <- list(vars = character(), type = list(), len = list(), formats = list(), informats = list(), labels = list(), disp = list())
+  meta <- list(
+    vars = character(),
+    type = list(),
+    len = list(),
+    formats = list(),
+    informats = list(),
+    labels = list(),
+    disp = list()
+  )
   for (c in st$cols) {
     nm <- c$name
     d[[nm]] <- if (c$type == "char") character() else numeric()
@@ -251,8 +330,12 @@ sql_stmt_create_cols <- function(eng, st) {
     meta$type[[nm]] <- c$type
     meta$len[[nm]] <- sql_col_len(c$len)
     meta$disp[[nm]] <- c$text
-    if (!is.null(c$format)) meta$formats[[nm]] <- c$format
-    if (!is.null(c$informat)) meta$informats[[nm]] <- c$informat
+    if (!is.null(c$format)) {
+      meta$formats[[nm]] <- c$format
+    }
+    if (!is.null(c$informat)) {
+      meta$informats[[nm]] <- c$informat
+    }
     if (!is.null(c$label)) meta$labels[[nm]] <- c$label
   }
   sql_store(eng, st$table, tibble::as_tibble(d), meta)
@@ -262,17 +345,23 @@ sql_stmt_create_cols <- function(eng, st) {
 
 sql_target <- function(eng, name, line) {
   d <- get0(name, envir = eng$session$work, inherits = FALSE)
-  if (is.null(d)) abort_runtime(paste0("File WORK.", toupper(name), ".DATA does not exist."), line)
+  if (is.null(d)) {
+    abort_runtime(paste0("File WORK.", toupper(name), ".DATA does not exist."), line)
+  }
   list(data = d, meta = eng$session$meta[[name]] %||% meta_from_df(d))
 }
 
 # Coerce new values to a target column.
 sql_coerce_col <- function(v, type, len, name, line) {
   if (type == "char") {
-    if (!is.character(v)) abort_syntax(paste0("Value for column ", name, " is not character."), line)
+    if (!is.character(v)) {
+      abort_syntax(paste0("Value for column ", name, " is not character."), line)
+    }
     return(sas_rt_char(v, len))
   }
-  if (is.character(v)) abort_syntax(paste0("Value for column ", name, " is not numeric."), line)
+  if (is.character(v)) {
+    abort_syntax(paste0("Value for column ", name, " is not numeric."), line)
+  }
   as.numeric(v)
 }
 
@@ -282,16 +371,35 @@ sql_coerce_col <- function(v, type, len, name, line) {
 sql_values_col <- function(x, type, name, line) {
   char <- identical(type, "char")
   bad <- vapply(x, is.character, NA) != char
-  if (any(bad)) abort_syntax(paste0("Value for column ", name, " is not ", if (char) "character" else "numeric", "."), line)
+  if (any(bad)) {
+    abort_syntax(
+      paste0("Value for column ", name, " is not ", if (char) "character" else "numeric", "."),
+      line
+    )
+  }
   vctrs::list_unchop(x, ptype = if (char) character() else double(), name_spec = rlang::zap())
 }
 
 # INSERT ... SET with a value whose type is not the column's type.  This
 # ERROR starts syntax-check mode at QUIT (sql_timing "run", errors.R).
 sql_set_type_error <- function(char_value, line) {
-  msg <- if (char_value) "a character expression to a numeric value" else "a numeric expression to a character value"
-  rlang::abort(paste0("Syntax error: It is invalid to assign ", msg, " using the SET clause. (SAS line ", line, ")"),
-               class = c("sasonr_syntax_error", "sasonr_error"), sas_line = line, sql_timing = "run")
+  msg <- if (char_value) {
+    "a character expression to a numeric value"
+  } else {
+    "a numeric expression to a character value"
+  }
+  rlang::abort(
+    paste0(
+      "Syntax error: It is invalid to assign ",
+      msg,
+      " using the SET clause. (SAS line ",
+      line,
+      ")"
+    ),
+    class = c("sasonr_syntax_error", "sasonr_error"),
+    sas_line = line,
+    sql_timing = "run"
+  )
 }
 
 sql_stmt_insert <- function(eng, st) {
@@ -301,7 +409,12 @@ sql_stmt_insert <- function(eng, st) {
   if (st$kind == "insert_query") {
     res <- sql_query(st$query, eng)
     cols <- st$cols %||% vars
-    if (length(res$cols) != length(cols)) abort_syntax("The number of columns in the query does not match the INSERT column list.", st$line)
+    if (length(res$cols) != length(cols)) {
+      abort_syntax(
+        "The number of columns in the query does not match the INSERT column list.",
+        st$line
+      )
+    }
     new <- lapply(seq_along(cols), function(k) res$data[[res$cols[[k]]$id]])
     names(new) <- cols
     nrows <- nrow(res$data)
@@ -313,20 +426,39 @@ sql_stmt_insert <- function(eng, st) {
       r <- rows[[ri]]
       cols <- if (st$kind == "insert_set") names(r) else (st$cols %||% vars)
       vals <- if (st$kind == "insert_set") unname(r) else r
-      if (length(vals) != length(cols)) abort_syntax("VALUES clause has a different number of values than columns.", st$line)
+      if (length(vals) != length(cols)) {
+        abort_syntax("VALUES clause has a different number of values than columns.", st$line)
+      }
       for (k in seq_along(cols)) {
         v <- sql_eval(vals[[k]], ctx)
         type <- m$type[[cols[k]]] %||% (if (is.character(tg$data[[cols[k]]])) "char" else "num")
         # a value whose type is not the column's type is an ERROR when the
         # statement runs (documented message of PROC SQL)
-        if (st$kind == "insert_values" && cols[k] %in% vars && is.character(v) != identical(type, "char")) {
-          abort_runtime(paste0("Value ", k, " of VALUES clause ", ri, " does not match the data type of the corresponding ",
-                               "column in the object-item list (in the SELECT clause)."), st$line)
+        if (
+          st$kind == "insert_values" &&
+            cols[k] %in% vars &&
+            is.character(v) != identical(type, "char")
+        ) {
+          abort_runtime(
+            paste0(
+              "Value ",
+              k,
+              " of VALUES clause ",
+              ri,
+              " does not match the data type of the corresponding ",
+              "column in the object-item list (in the SELECT clause)."
+            ),
+            st$line
+          )
         }
         if (st$kind == "insert_set") {
           # a value of the other type in any SET clause: no row is inserted
-          if (cols[k] %in% vars && is.character(v) != identical(type, "char")) sql_set_type_error(is.character(v), st$line)
-          if (is.null(new[[cols[k]]])) new[[cols[k]]] <- vector("list", length(rows))
+          if (cols[k] %in% vars && is.character(v) != identical(type, "char")) {
+            sql_set_type_error(is.character(v), st$line)
+          }
+          if (is.null(new[[cols[k]]])) {
+            new[[cols[k]]] <- vector("list", length(rows))
+          }
           new[[cols[k]]][ri] <- list(v)
         } else {
           new[[cols[k]]] <- c(new[[cols[k]]], list(v))
@@ -338,23 +470,43 @@ sql_stmt_insert <- function(eng, st) {
     # for a character column)
     if (st$kind == "insert_set") {
       for (nm in intersect(names(new), vars)) {
-        char <- identical(m$type[[nm]] %||% (if (is.character(tg$data[[nm]])) "char" else "num"), "char")
+        char <- identical(
+          m$type[[nm]] %||% (if (is.character(tg$data[[nm]])) "char" else "num"),
+          "char"
+        )
         omitted <- vapply(new[[nm]], is.null, NA)
         new[[nm]][omitted] <- list(if (char) "" else NA_real_)
       }
     }
   }
   miss <- setdiff(names(new), vars)
-  if (length(miss) > 0) abort_syntax(paste0("Column ", miss[1], " could not be found in the table/view identified with the correlation name ", toupper(st$table), "."), st$line)
+  if (length(miss) > 0) {
+    abort_syntax(
+      paste0(
+        "Column ",
+        miss[1],
+        " could not be found in the table/view identified with the correlation name ",
+        toupper(st$table),
+        "."
+      ),
+      st$line
+    )
+  }
   add <- list()
   for (v in vars) {
     type <- m$type[[v]] %||% (if (is.character(tg$data[[v]])) "char" else "num")
     len <- m$len[[v]] %||% 8L
     add[[v]] <- if (v %in% names(new)) {
       x <- new[[v]]
-      if (is.list(x)) x <- sql_values_col(x, type, v, st$line)
+      if (is.list(x)) {
+        x <- sql_values_col(x, type, v, st$line)
+      }
       sql_coerce_col(x, type, len, v, st$line)
-    } else if (type == "char") rep(strrep(" ", len), nrows) else rep(NA_real_, nrows)
+    } else if (type == "char") {
+      rep(strrep(" ", len), nrows)
+    } else {
+      rep(NA_real_, nrows)
+    }
   }
   d <- dplyr::bind_rows(tg$data, tibble::as_tibble(add, .rows = nrows))
   sql_store(eng, st$table, d, m, ordered = !st$table %in% eng$session$unordered, last = FALSE)
@@ -380,7 +532,18 @@ sql_stmt_update <- function(eng, st) {
     vals <- lapply(st$sets, function(s) sql_eval(s$expr, sctx))
     for (k in seq_along(st$sets)) {
       v <- st$sets[[k]]$name
-      if (!v %in% names(d)) abort_syntax(paste0("Column ", v, " could not be found in the table/view identified with the correlation name ", toupper(st$table), "."), st$line)
+      if (!v %in% names(d)) {
+        abort_syntax(
+          paste0(
+            "Column ",
+            v,
+            " could not be found in the table/view identified with the correlation name ",
+            toupper(st$table),
+            "."
+          ),
+          st$line
+        )
+      }
       type <- tg$meta$type[[v]] %||% (if (is.character(d[[v]])) "char" else "num")
       d[[v]][idx] <- sql_coerce_col(vals[[k]], type, tg$meta$len[[v]] %||% 8L, v, st$line)
     }
@@ -393,7 +556,11 @@ sql_stmt_update <- function(eng, st) {
 sql_stmt_delete <- function(eng, st) {
   tg <- sql_target(eng, st$table, st$line)
   rel <- sql_target_rel(eng, st)
-  hit <- if (is.null(st$where)) rep(TRUE, nrow(rel$data)) else sas_rt_true(sql_eval(st$where, sql_ctx(eng, rel)))
+  hit <- if (is.null(st$where)) {
+    rep(TRUE, nrow(rel$data))
+  } else {
+    sas_rt_true(sql_eval(st$where, sql_ctx(eng, rel)))
+  }
   d <- tg$data[!hit, , drop = FALSE]
   k <- sum(hit)
   sql_store(eng, st$table, d, tg$meta, ordered = !st$table %in% eng$session$unordered, last = FALSE)
@@ -408,31 +575,62 @@ sql_stmt_alter <- function(eng, st) {
   for (a in st$actions) {
     if (a$op == "add") {
       c <- a$col
-      if (c$name %in% names(d)) abort_syntax(paste0("Column ", c$name, " already exists in table WORK.", toupper(st$table), "."), st$line)
-      d[[c$name]] <- if (c$type == "char") rep(strrep(" ", c$len), nrow(d)) else rep(NA_real_, nrow(d))
+      if (c$name %in% names(d)) {
+        abort_syntax(
+          paste0("Column ", c$name, " already exists in table WORK.", toupper(st$table), "."),
+          st$line
+        )
+      }
+      d[[c$name]] <- if (c$type == "char") {
+        rep(strrep(" ", c$len), nrow(d))
+      } else {
+        rep(NA_real_, nrow(d))
+      }
       m$vars <- c(m$vars, c$name)
       m$type[[c$name]] <- c$type
       m$len[[c$name]] <- sql_col_len(c$len)
       m$disp[[c$name]] <- c$text
-      if (!is.null(c$format)) m$formats[[c$name]] <- c$format
-      if (!is.null(c$informat)) m$informats[[c$name]] <- c$informat
+      if (!is.null(c$format)) {
+        m$formats[[c$name]] <- c$format
+      }
+      if (!is.null(c$informat)) {
+        m$informats[[c$name]] <- c$informat
+      }
       if (!is.null(c$label)) m$labels[[c$name]] <- c$label
     } else if (a$op == "drop") {
-      if (!a$name %in% names(d)) abort_syntax(paste0("Column ", a$name, " could not be found in table WORK.", toupper(st$table), "."), st$line)
+      if (!a$name %in% names(d)) {
+        abort_syntax(
+          paste0("Column ", a$name, " could not be found in table WORK.", toupper(st$table), "."),
+          st$line
+        )
+      }
       d[[a$name]] <- NULL
       m$vars <- setdiff(m$vars, a$name)
-      for (f in c("type", "len", "formats", "informats", "labels", "disp")) m[[f]][[a$name]] <- NULL
+      for (f in c("type", "len", "formats", "informats", "labels", "disp")) {
+        m[[f]][[a$name]] <- NULL
+      }
     } else {
       c <- a$col
       v <- c$name
-      if (!v %in% names(d)) abort_syntax(paste0("Column ", v, " could not be found in table WORK.", toupper(st$table), "."), st$line)
-      if (!is.null(c$type) && c$type != m$type[[v]]) abort_unsupported("changing the type of a column with ALTER TABLE MODIFY", st$line)
+      if (!v %in% names(d)) {
+        abort_syntax(
+          paste0("Column ", v, " could not be found in table WORK.", toupper(st$table), "."),
+          st$line
+        )
+      }
+      if (!is.null(c$type) && c$type != m$type[[v]]) {
+        abort_unsupported("changing the type of a column with ALTER TABLE MODIFY", st$line)
+      }
       if (!is.null(c$len) && identical(m$type[[v]], "char")) {
         d[[v]] <- sas_rt_char(d[[v]], c$len)
         m$len[[v]] <- sql_col_len(c$len)
       }
-      if (!is.null(c$format)) m$formats[[v]] <- c$format
-      if (!is.null(c$informat)) m$informats[[v]] <- c$informat
+      if (!is.null(c$format)) {
+        m$formats[[v]] <- c$format
+      }
+      if (!is.null(c$informat)) {
+        m$informats[[v]] <- c$informat
+      }
       if (!is.null(c$label)) m$labels[[v]] <- c$label
     }
   }
@@ -443,6 +641,8 @@ sql_stmt_alter <- function(eng, st) {
 # The length of a result column: one integer, set for every column (a missing
 # length would drop the column's entry from the metadata).
 sql_col_len <- function(x) {
-  if (length(x) != 1L) rlang::abort("sql_col_len(): a result column has no single length.", .internal = TRUE)
+  if (length(x) != 1L) {
+    rlang::abort("sql_col_len(): a result column has no single length.", .internal = TRUE)
+  }
   vctrs::vec_cast(x, integer())
 }

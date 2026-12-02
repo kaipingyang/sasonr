@@ -24,15 +24,42 @@
 
 # T1 statistics (the table cells): N NMISS SUM MEAN STD/STDDEV MIN MAX RANGE
 # MEDIAN P50 PCTN PCTSUM.
-tab_stats_supported <- c("n", "nmiss", "sum", "mean", "std", "stddev", "min", "max", "range", "median", "p50",
-                         "pctn", "pctsum")
-tab_stats_pct_denom <- c("colpctn", "rowpctn", "reppctn", "pagepctn", "colpctsum", "rowpctsum", "reppctsum",
-                         "pagepctsum")
-tab_stat_keywords <- unique(c(means_stat_names, names(means_stat_alias), "pctn", "pctsum", tab_stats_pct_denom))
+tab_stats_supported <- c(
+  "n",
+  "nmiss",
+  "sum",
+  "mean",
+  "std",
+  "stddev",
+  "min",
+  "max",
+  "range",
+  "median",
+  "p50",
+  "pctn",
+  "pctsum"
+)
+tab_stats_pct_denom <- c(
+  "colpctn",
+  "rowpctn",
+  "reppctn",
+  "pagepctn",
+  "colpctsum",
+  "rowpctsum",
+  "reppctsum",
+  "pagepctsum"
+)
+tab_stat_keywords <- unique(c(
+  means_stat_names,
+  names(means_stat_alias),
+  "pctn",
+  "pctsum",
+  tab_stats_pct_denom
+))
 # names that a CLASS or VAR variable shadows (WARNING "conflicts with the keyword")
 tab_keywords <- c("all", tab_stat_keywords)
 
-# Spelling of a statistic in the nesting path of an ERROR (measured for MEAN and SUM).
+# Spelling of a statistic in the nesting path of an ERROR (MEAN and SUM).
 tab_path_stat <- c(mean = "Mean", sum = "Sum")
 
 # Parser ------------------------------------------------------------------------
@@ -48,8 +75,16 @@ parse_proc_tabulate <- function(p, line) {
   opt_text <- if (p$pos > start) tok_render(p, start, p$pos - 1L)
   advance(p)
   body <- proc_parse_body(p, "tabulate", parse_tabulate_stmt)
-  list(type = "proc", name = "tabulate", line = line, options = opts, stmts = body$stmts, titles = body$titles,
-       unsupported = p$tab_uns$list, opt_text = opt_text)
+  list(
+    type = "proc",
+    name = "tabulate",
+    line = line,
+    options = opts,
+    stmts = body$stmts,
+    titles = body$titles,
+    unsupported = p$tab_uns$list,
+    opt_text = opt_text
+  )
 }
 
 # The deferred notes of the parser (p$tab_uns, made by the first user).
@@ -66,8 +101,12 @@ parse_tabulate_options <- function(p, line, pname) {
   uns <- tab_uns_of(p)
   opts <- list()
   while (tk_type(p) != "semi") {
-    if (at_eof(p)) abort_syntax("missing semicolon after PROC TABULATE", line)
-    if (tk_type(p) != "name") abort_syntax(paste("unexpected", tok_desc(p), "in PROC TABULATE"), line)
+    if (at_eof(p)) {
+      abort_syntax("missing semicolon after PROC TABULATE", line)
+    }
+    if (tk_type(p) != "name") {
+      abort_syntax(paste("unexpected", tok_desc(p), "in PROC TABULATE"), line)
+    }
     o <- tk_low(p)
     oline <- tk_line(p)
     if (is_op(p, "=", 1L)) {
@@ -76,18 +115,28 @@ parse_tabulate_options <- function(p, line, pname) {
         opts$data <- parse_ds_ref(p, "input")
       } else if (o == "classdata") {
         ref <- parse_ds_ref(p, "input")
-        if (length(ref$options)) tab_note(uns, "data set options on PROC TABULATE CLASSDATA=", oline)
+        if (length(ref$options)) {
+          tab_note(uns, "data set options on PROC TABULATE CLASSDATA=", oline)
+        }
         opts$classdata <- ref
       } else if (o == "out") {
         ref <- parse_ds_ref(p, "output")
-        if (length(ref$options)) tab_note(uns, "data set options on PROC TABULATE OUT=", oline)
+        if (length(ref$options)) {
+          tab_note(uns, "data set options on PROC TABULATE OUT=", oline)
+        }
         opts$out <- ref$name
       } else if (o == "format") {
-        if (!is_format_ahead(p)) tab_skip_value(p) else opts$format <- parse_format(p)
+        if (!is_format_ahead(p)) {
+          tab_skip_value(p)
+        } else {
+          opts$format <- parse_format(p)
+        }
         if (is.null(opts$format)) tab_note(uns, "PROC TABULATE FORMAT= without a format", oline)
       } else if (o == "order") {
         v <- tolower(parse_opt_value(p, o, oline))
-        if (v == "unformatted") v <- "internal"
+        if (v == "unformatted") {
+          v <- "internal"
+        }
         if (!v %in% c("internal", "formatted", "freq", "data")) {
           tab_note(uns, paste0("PROC TABULATE ORDER=", toupper(v)), oline)
         } else {
@@ -112,7 +161,8 @@ parse_tabulate_options <- function(p, line, pname) {
 # One statement of a PROC TABULATE step (proc_parse_body()).
 parse_tabulate_stmt <- function(p, kw, sline) {
   uns <- tab_uns_of(p)
-  switch(kw,
+  switch(
+    kw,
     class = parse_tabulate_class(p, uns),
     var = {
       s <- parse_items_stmt_opts(p, "var", uns)
@@ -124,7 +174,9 @@ parse_tabulate_stmt <- function(p, kw, sline) {
     where = parse_where(p),
     by = {
       b <- parse_by(p)
-      if (any(b$descending)) tab_note(uns, "BY DESCENDING in PROC TABULATE", sline)
+      if (any(b$descending)) {
+        tab_note(uns, "BY DESCENDING in PROC TABULATE", sline)
+      }
       b
     },
     format = parse_format_stmt(p),
@@ -144,8 +196,12 @@ tab_note <- function(uns, msg, line) {
 
 # Skip to the end of the statement (past its semicolon).
 tab_skip_stmt <- function(p) {
-  while (!at_eof(p) && tk_type(p) != "semi") advance(p)
-  if (!at_eof(p)) advance(p)
+  while (!at_eof(p) && tk_type(p) != "semi") {
+    advance(p)
+  }
+  if (!at_eof(p)) {
+    advance(p)
+  }
   invisible()
 }
 
@@ -154,10 +210,16 @@ tab_skip_value <- function(p) {
   if (tk_type(p) %in% c("lbrace", "lparen")) {
     depth <- 0L
     repeat {
-      if (at_eof(p)) break
+      if (at_eof(p)) {
+        break
+      }
       t <- tk_type(p)
-      if (t %in% c("lbrace", "lparen")) depth <- depth + 1L
-      if (t %in% c("rbrace", "rparen")) depth <- depth - 1L
+      if (t %in% c("lbrace", "lparen")) {
+        depth <- depth + 1L
+      }
+      if (t %in% c("rbrace", "rparen")) {
+        depth <- depth - 1L
+      }
       advance(p)
       if (depth == 0L) break
     }
@@ -172,7 +234,9 @@ parse_items_stmt_opts <- function(p, what, uns) {
   line <- tk_line(p)
   advance(p)
   items <- list()
-  while (tk_type(p) == "name") items <- c(items, list(tab_varlist_item(p)))
+  while (tk_type(p) == "name") {
+    items <- c(items, list(tab_varlist_item(p)))
+  }
   if (is_op(p, "/")) {
     tab_note(uns, paste0(toupper(what), " statement options"), line)
     tab_skip_stmt(p)
@@ -186,7 +250,9 @@ parse_items_stmt_opts <- function(p, what, uns) {
 tab_varlist_item <- function(p) {
   text <- tk_val(p)
   it <- parse_varlist_item(p)
-  if (identical(it$kind, "name")) it$text <- text
+  if (identical(it$kind, "name")) {
+    it$text <- text
+  }
   it
 }
 
@@ -194,7 +260,9 @@ parse_tabulate_class <- function(p, uns) {
   line <- tk_line(p)
   advance(p)
   items <- list()
-  while (tk_type(p) == "name") items <- c(items, list(tab_varlist_item(p)))
+  while (tk_type(p) == "name") {
+    items <- c(items, list(tab_varlist_item(p)))
+  }
   o <- list()
   if (is_op(p, "/")) {
     advance(p)
@@ -204,7 +272,9 @@ parse_tabulate_class <- function(p, uns) {
         advance(p, 2L)
         if (k == "order") {
           v <- tolower(parse_opt_value(p, k, line))
-          if (v == "unformatted") v <- "internal"
+          if (v == "unformatted") {
+            v <- "internal"
+          }
           if (!v %in% c("internal", "formatted", "freq", "data")) {
             tab_note(uns, paste0("CLASS option ORDER=", toupper(v)), line)
           } else {
@@ -249,7 +319,9 @@ parse_tabulate_keylabel <- function(p, uns) {
     advance(p)
   }
   bad <- setdiff(names(labels), tab_keywords)
-  for (b in bad) tab_note(uns, paste0("KEYLABEL for ", toupper(b)), line)
+  for (b in bad) {
+    tab_note(uns, paste0("KEYLABEL for ", toupper(b)), line)
+  }
   list(stmt = "keylabel", labels = labels, line = line)
 }
 
@@ -262,15 +334,20 @@ parse_tabulate_table <- function(p, uns) {
     tab_skip_stmt(p)
     list(stmt = "table", dims = list(), box = NULL, misstext = NULL, line = line, failed = TRUE)
   }
-  res <- tryCatch({
-    dims <- list(tab_parse_concat(p, uns))
-    while (tk_type(p) == "comma") {
-      advance(p)
-      dims <- c(dims, list(tab_parse_concat(p, uns)))
-    }
-    dims
-  }, tab_parse_error = function(e) NULL)
-  if (is.null(res)) return(bad())
+  res <- tryCatch(
+    {
+      dims <- list(tab_parse_concat(p, uns))
+      while (tk_type(p) == "comma") {
+        advance(p)
+        dims <- c(dims, list(tab_parse_concat(p, uns)))
+      }
+      dims
+    },
+    tab_parse_error = function(e) NULL
+  )
+  if (is.null(res)) {
+    return(bad())
+  }
   if (length(res) > 3L) {
     tab_note(uns, "a TABLE statement with more than three dimensions", line)
   }
@@ -283,7 +360,11 @@ parse_tabulate_table <- function(p, uns) {
       k <- tk_low(p)
       oline <- tk_line(p)
       if (!is_op(p, "=", 1L)) {
-        if (k == "printmiss") printmiss <- TRUE else tab_note(uns, paste0("TABLE option ", toupper(k)), oline)
+        if (k == "printmiss") {
+          printmiss <- TRUE
+        } else {
+          tab_note(uns, paste0("TABLE option ", toupper(k)), oline)
+        }
         advance(p)
         next
       }
@@ -298,15 +379,28 @@ parse_tabulate_table <- function(p, uns) {
         misstext <- tk_val(p)
         advance(p)
       } else {
-        what <- if (k == "box" && is_kw(p, "_page_")) "TABLE option BOX=_PAGE_" else paste0("TABLE option ", toupper(k), "=")
+        what <- if (k == "box" && is_kw(p, "_page_")) {
+          "TABLE option BOX=_PAGE_"
+        } else {
+          paste0("TABLE option ", toupper(k), "=")
+        }
         tab_skip_value(p)
         tab_note(uns, what, oline)
       }
     }
   }
-  if (tk_type(p) != "semi") return(bad())
+  if (tk_type(p) != "semi") {
+    return(bad())
+  }
   advance(p)
-  list(stmt = "table", dims = res, box = box, misstext = misstext, printmiss = printmiss, line = line)
+  list(
+    stmt = "table",
+    dims = res,
+    box = box,
+    misstext = misstext,
+    printmiss = printmiss,
+    line = line
+  )
 }
 
 tab_parse_fail <- function() {
@@ -319,8 +413,12 @@ tab_starts_factor <- function(p) {
 
 tab_parse_concat <- function(p, uns) {
   items <- list()
-  while (tab_starts_factor(p)) items <- c(items, list(tab_parse_cross(p, uns)))
-  if (!length(items)) tab_parse_fail()
+  while (tab_starts_factor(p)) {
+    items <- c(items, list(tab_parse_cross(p, uns)))
+  }
+  if (!length(items)) {
+    tab_parse_fail()
+  }
   list(node = "concat", items = items)
 }
 
@@ -345,11 +443,15 @@ tab_parse_factor <- function(p, uns) {
   if (tk_type(p) == "lparen") {
     advance(p)
     inner <- tab_parse_concat(p, uns)
-    if (tk_type(p) != "rparen") tab_parse_fail()
+    if (tk_type(p) != "rparen") {
+      tab_parse_fail()
+    }
     advance(p)
     return(list(node = "paren", inner = inner, line = line, col = col))
   }
-  if (tk_type(p) != "name") tab_parse_fail()
+  if (tk_type(p) != "name") {
+    tab_parse_fail()
+  }
   low <- tk_low(p)
   if (low %in% c("f", "format") && is_op(p, "=", 1L)) {
     pos <- p$pos
@@ -367,33 +469,74 @@ tab_parse_factor <- function(p, uns) {
   }
   # a numbered range list as the whole content of parentheses, `(v1-v30)`:
   # the concatenation of its variables
-  if (is_op(p, "-", 1L) && tk_type(p, 2L) == "name" && tk_type(p, -1L) == "lparen" && tk_type(p, 3L) == "rparen") {
+  if (
+    is_op(p, "-", 1L) &&
+      tk_type(p, 2L) == "name" &&
+      tk_type(p, -1L) == "lparen" &&
+      tk_type(p, 3L) == "rparen"
+  ) {
     a <- regmatches(tk_val(p), regexec("^(.*?)([0-9]+)$", tk_val(p)))[[1]]
     b <- regmatches(tk_val(p, 2L), regexec("^(.*?)([0-9]+)$", tk_val(p, 2L)))[[1]]
-    if (length(a) == 3L && length(b) == 3L && tolower(a[2]) == tolower(b[2]) && nzchar(a[2]) &&
-        as.integer(a[3]) <= as.integer(b[3])) {
+    if (
+      length(a) == 3L &&
+        length(b) == 3L &&
+        tolower(a[2]) == tolower(b[2]) &&
+        nzchar(a[2]) &&
+        as.integer(a[3]) <= as.integer(b[3])
+    ) {
       ks <- seq.int(as.integer(a[3]), as.integer(b[3]))
       advance(p, 3L)
-      items <- lapply(ks, function(k) list(node = "cross", items = list(
-        list(node = "elem", name = tolower(paste0(a[2], k)), text = paste0(a[2], k), label = NA_character_,
-             denom = NULL, line = line, col = col))))
-      return(list(node = "paren", inner = list(node = "concat", items = items), line = line, col = col))
+      items <- lapply(ks, function(k) {
+        list(
+          node = "cross",
+          items = list(
+            list(
+              node = "elem",
+              name = tolower(paste0(a[2], k)),
+              text = paste0(a[2], k),
+              label = NA_character_,
+              denom = NULL,
+              line = line,
+              col = col
+            )
+          )
+        )
+      })
+      return(list(
+        node = "paren",
+        inner = list(node = "concat", items = items),
+        line = line,
+        col = col
+      ))
     }
   }
   if ((is_op(p, ":", 1L) && tk_adjacent(p, 0L, 1L)) || is_op(p, "-", 1L)) {
     tab_note(uns, "a variable list in a TABLE statement", line)
     advance(p)
-    while (is_op(p, c(":", "-"))) advance(p)
-    if (tk_type(p) == "name" && is_op(p, "-", -1L)) advance(p)
+    while (is_op(p, c(":", "-"))) {
+      advance(p)
+    }
+    if (tk_type(p) == "name" && is_op(p, "-", -1L)) {
+      advance(p)
+    }
     return(list(node = "style", line = line, col = col))
   }
-  el <- list(node = "elem", name = low, text = tk_val(p), label = NA_character_, denom = NULL,
-             line = line, col = col)
+  el <- list(
+    node = "elem",
+    name = low,
+    text = tk_val(p),
+    label = NA_character_,
+    denom = NULL,
+    line = line,
+    col = col
+  )
   advance(p)
   if (is_op(p, "<")) {
     advance(p)
     el$denom <- tab_parse_concat(p, uns)
-    if (!is_op(p, ">")) tab_parse_fail()
+    if (!is_op(p, ">")) {
+      tab_parse_fail()
+    }
     advance(p)
   }
   if (is_op(p, "=") && tk_type(p, 1L) %in% c("str", "str_macro")) {
@@ -443,12 +586,16 @@ tab_declared <- function(step) {
     s <- step$stmts[[j]]
     if (identical(s$stmt, "class")) {
       it <- item_names(s$items)
-      if (!it$ok) lists <- TRUE
+      if (!it$ok) {
+        lists <- TRUE
+      }
       for (k in seq_along(it$names)) {
         v <- it$names[k]
         if (v %in% class) {
           dup <- c(dup, it$text[k])
-          if (j %in% class_stmt[[v]]) dup_same <- TRUE
+          if (j %in% class_stmt[[v]]) {
+            dup_same <- TRUE
+          }
           class_stmt[[v]] <- c(class_stmt[[v]], j)
           next
         }
@@ -459,25 +606,48 @@ tab_declared <- function(step) {
       }
     } else if (identical(s$stmt, "var")) {
       it <- item_names(s$items)
-      if (!it$ok) lists <- TRUE
-      if (is.na(var_line)) var_line <- s$line
+      if (!it$ok) {
+        lists <- TRUE
+      }
+      if (is.na(var_line)) {
+        var_line <- s$line
+      }
       for (k in seq_along(it$names)) {
         v <- it$names[k]
-        if (v %in% vars) next
+        if (v %in% vars) {
+          next
+        }
         vars <- c(vars, v)
         var_text[v] <- it$text[k]
       }
     }
   }
-  list(class = class, class_text = class_text, class_opts = class_opts, dup = dup, dup_same = dup_same, vars = vars,
-       var_text = var_text, var_line = var_line, lists = lists)
+  list(
+    class = class,
+    class_text = class_text,
+    class_opts = class_opts,
+    dup = dup,
+    dup_same = dup_same,
+    vars = vars,
+    var_text = var_text,
+    var_line = var_line,
+    lists = lists
+  )
 }
 
 tab_elem_kind <- function(name, decl) {
-  if (name %in% decl$class) return("class")
-  if (name %in% decl$vars) return("var")
-  if (name == "all") return("all")
-  if (name %in% tab_stat_keywords) return("stat")
+  if (name %in% decl$class) {
+    return("class")
+  }
+  if (name %in% decl$vars) {
+    return("var")
+  }
+  if (name == "all") {
+    return("all")
+  }
+  if (name %in% tab_stat_keywords) {
+    return("stat")
+  }
   "unknown"
 }
 
@@ -486,13 +656,20 @@ tab_table_ir <- function(stmt, decl) {
   dims <- lapply(stmt$dims, tab_tree_concat, decl = decl)
   k <- length(dims)
   get <- function(i) if (i >= 1L && i <= k) dims[[i]] else NULL
-  list(dims = list(page = if (k == 3L) get(1L), row = if (k >= 2L) get(k - 1L), col = get(k)),
-       box = stmt$box, misstext = stmt$misstext, printmiss = isTRUE(stmt$printmiss), line = stmt$line)
+  list(
+    dims = list(page = if (k == 3L) get(1L), row = if (k >= 2L) get(k - 1L), col = get(k)),
+    box = stmt$box,
+    misstext = stmt$misstext,
+    printmiss = isTRUE(stmt$printmiss),
+    line = stmt$line
+  )
 }
 
 tab_tree_concat <- function(concat, decl) {
   out <- list()
-  for (it in concat$items) out <- c(out, tab_tree_cross(it$items, decl))
+  for (it in concat$items) {
+    out <- c(out, tab_tree_cross(it$items, decl))
+  }
   out
 }
 
@@ -500,15 +677,30 @@ tab_tree_cross <- function(factors, decl) {
   fmts <- Filter(function(f) identical(f$node, "fmt"), factors)
   rest <- Filter(function(f) !f$node %in% c("fmt", "style"), factors)
   build <- function(fs) {
-    if (!length(fs)) return(list())
+    if (!length(fs)) {
+      return(list())
+    }
     head <- fs[[1]]
     sub <- build(fs[-1])
-    if (identical(head$node, "paren")) return(tab_graft(tab_tree_concat(head$inner, decl), sub))
-    list(list(kind = tab_elem_kind(head$name, decl), name = head$name, text = head$text, label = head$label,
-              format = NULL, denom = head$denom, children = sub, line = head$line, col = head$col))
+    if (identical(head$node, "paren")) {
+      return(tab_graft(tab_tree_concat(head$inner, decl), sub))
+    }
+    list(list(
+      kind = tab_elem_kind(head$name, decl),
+      name = head$name,
+      text = head$text,
+      label = head$label,
+      format = NULL,
+      denom = head$denom,
+      children = sub,
+      line = head$line,
+      col = head$col
+    ))
   }
   tree <- build(rest)
-  if (length(fmts)) tree <- tab_set_format(tree, fmts[[length(fmts)]]$fmt)
+  if (length(fmts)) {
+    tree <- tab_set_format(tree, fmts[[length(fmts)]]$fmt)
+  }
   tree
 }
 
@@ -547,7 +739,9 @@ tab_terms <- function(tree) {
     if (!length(ch)) {
       out <- c(out, list(list(n)))
     } else {
-      for (t in tab_terms(ch)) out <- c(out, list(c(list(n), t)))
+      for (t in tab_terms(ch)) {
+        out <- c(out, list(c(list(n), t)))
+      }
     }
   }
   out
@@ -556,7 +750,9 @@ tab_terms <- function(tree) {
 # Every node of a tree, depth first.
 tab_nodes <- function(tree) {
   out <- list()
-  for (n in tree) out <- c(out, list(n), tab_nodes(n$children))
+  for (n in tree) {
+    out <- c(out, list(n), tab_nodes(n$children))
+  }
   out
 }
 
@@ -565,18 +761,40 @@ tab_nodes <- function(tree) {
 # Features of the IR outside the implemented scope: list(msg, line) each.
 tab_ir_unsupported <- function(ir) {
   out <- list()
-  for (d in ir$dims) for (n in tab_nodes(d)) {
-    if (!identical(n$kind, "stat")) {
-      if (!is.null(n$denom)) out <- c(out, list(list(msg = "a denominator after a TABLE element that is not PCTN or PCTSUM", line = n$line)))
-      next
-    }
-    if (!is.null(n$denom) && !n$name %in% c("pctn", "pctsum")) {
-      out <- c(out, list(list(msg = paste0("a ", toupper(n$name), " denominator in a TABLE statement"), line = n$line)))
-    } else if (n$name %in% c("reppctsum", "pagepctsum")) {
-      # not in the measured cases
-      out <- c(out, list(list(msg = paste0("PROC TABULATE statistic ", toupper(n$name)), line = n$line)))
-    } else if (!n$name %in% c(tab_stats_supported, tab_stats_pct_denom)) {
-      out <- c(out, list(list(msg = paste0("PROC TABULATE statistic ", toupper(n$name)), line = n$line)))
+  for (d in ir$dims) {
+    for (n in tab_nodes(d)) {
+      if (!identical(n$kind, "stat")) {
+        if (!is.null(n$denom)) {
+          out <- c(
+            out,
+            list(list(
+              msg = "a denominator after a TABLE element that is not PCTN or PCTSUM",
+              line = n$line
+            ))
+          )
+        }
+        next
+      }
+      if (!is.null(n$denom) && !n$name %in% c("pctn", "pctsum")) {
+        out <- c(
+          out,
+          list(list(
+            msg = paste0("a ", toupper(n$name), " denominator in a TABLE statement"),
+            line = n$line
+          ))
+        )
+      } else if (n$name %in% c("reppctsum", "pagepctsum")) {
+        # not supported
+        out <- c(
+          out,
+          list(list(msg = paste0("PROC TABULATE statistic ", toupper(n$name)), line = n$line))
+        )
+      } else if (!n$name %in% c(tab_stats_supported, tab_stats_pct_denom)) {
+        out <- c(
+          out,
+          list(list(msg = paste0("PROC TABULATE statistic ", toupper(n$name)), line = n$line))
+        )
+      }
     }
   }
   if (!is.null(ir$box) && identical(ir$box$kind, "var")) {
@@ -593,8 +811,12 @@ tab_cells <- function(ir) {
   rw <- pick(ir$dims$row)
   cl <- pick(ir$dims$col)
   out <- list()
-  for (a in pg) for (b in rw) for (j in seq_along(cl)) {
-    out <- c(out, list(list(elems = c(a, b, cl[[j]]), col = j)))
+  for (a in pg) {
+    for (b in rw) {
+      for (j in seq_along(cl)) {
+        out <- c(out, list(list(elems = c(a, b, cl[[j]]), col = j)))
+      }
+    }
   }
   out
 }
@@ -603,10 +825,16 @@ tab_cells <- function(ir) {
 tab_cell_violations <- function(elems) {
   kinds <- vapply(elems, `[[`, "", "kind")
   v <- character()
-  if (sum(kinds == "var") > 1L) v <- c(v, "analysis")
-  if (sum(kinds == "stat") > 1L) v <- c(v, "statistics")
+  if (sum(kinds == "var") > 1L) {
+    v <- c(v, "analysis")
+  }
+  if (sum(kinds == "stat") > 1L) {
+    v <- c(v, "statistics")
+  }
   stats <- vapply(elems[kinds == "stat"], `[[`, "", "name")
-  if (!any(kinds == "var") && any(!stats %in% c("n", "pctn"))) v <- c(v, "novar")
+  if (!any(kinds == "var") && any(!stats %in% c("n", "pctn"))) {
+    v <- c(v, "novar")
+  }
   v
 }
 
@@ -622,14 +850,20 @@ tab_violation_text <- c(
 tab_nesting_path <- function(elems, decl) {
   parts <- character()
   for (n in elems) {
-    if (!is.na(n$label) || !is.null(n$format)) return(NULL)
+    if (!is.na(n$label) || !is.null(n$format)) {
+      return(NULL)
+    }
     if (n$kind %in% c("class", "var")) {
       decl_text <- if (n$kind == "class") decl$class_text[[n$name]] else decl$var_text[[n$name]]
-      if (!identical(n$text, n$name) || !identical(decl_text, n$name)) return(NULL)
+      if (!identical(n$text, n$name) || !identical(decl_text, n$name)) {
+        return(NULL)
+      }
       parts <- c(parts, n$name)
     } else if (n$kind == "stat") {
       s <- tab_path_stat[n$name]
-      if (is.na(s)) return(NULL)
+      if (is.na(s)) {
+        return(NULL)
+      }
       parts <- c(parts, unname(s))
     } else {
       return(NULL)
@@ -649,10 +883,16 @@ tab_crosses_self <- function(ir) {
 
 # Raise every unsupported finding at once (sas_check() lists each one).
 tab_fail_all <- function(found) {
-  conds <- lapply(found, function(f) tryCatch(abort_unsupported(f$msg, f$line), sasonr_unsupported = identity))
+  conds <- lapply(found, function(f) {
+    tryCatch(abort_unsupported(f$msg, f$line), sasonr_unsupported = identity)
+  })
   first <- conds[[1]]
-  rlang::abort(conditionMessage(first), class = c("sasonr_unsupported", "sasonr_error"),
-               sas_line = first$sas_line, sas_more = conds[-1])
+  rlang::abort(
+    conditionMessage(first),
+    class = c("sasonr_unsupported", "sasonr_error"),
+    sas_line = first$sas_line,
+    sas_more = conds[-1]
+  )
 }
 
 # A program ERROR of the step: `lines` the ERROR lines (the first without its
@@ -661,8 +901,15 @@ tab_fail_all <- function(found) {
 # step (not the line it is about).
 tab_abort_error <- function(lines, before, line, at_end = TRUE) {
   msg <- paste0("Runtime error: ", sub("^ERROR: ", "", lines[1]), " (SAS line ", line, ")")
-  rlang::abort(msg, class = c("sasonr_runtime_error", "sasonr_error"), sas_line = line,
-               sas_also = lines[-1], sas_before = before, sas_step_end = at_end, tab_error = TRUE)
+  rlang::abort(
+    msg,
+    class = c("sasonr_runtime_error", "sasonr_error"),
+    sas_line = line,
+    sas_also = lines[-1],
+    sas_before = before,
+    sas_step_end = at_end,
+    tab_error = TRUE
+  )
 }
 
 # Translation -----------------------------------------------------------------------
@@ -686,53 +933,102 @@ tab_step_spec <- function(step, meta, last) {
   found <- step$unsupported
   decl <- tab_declared(step)
   tables <- Filter(function(s) identical(s$stmt, "table"), step$stmts)
-  if (decl$lists) found <- c(found, list(list(msg = "a variable list in a CLASS or VAR statement of PROC TABULATE", line = step$line)))
-  if (!length(tables)) found <- c(found, list(list(msg = "PROC TABULATE without a TABLE statement", line = step$line)))
+  if (decl$lists) {
+    found <- c(
+      found,
+      list(list(
+        msg = "a variable list in a CLASS or VAR statement of PROC TABULATE",
+        line = step$line
+      ))
+    )
+  }
+  if (!length(tables)) {
+    found <- c(found, list(list(msg = "PROC TABULATE without a TABLE statement", line = step$line)))
+  }
   both <- intersect(decl$class, decl$vars)
   if (length(both)) {
-    found <- c(found, list(list(msg = paste0("a variable in both the CLASS and the VAR statement (", toupper(both[1]), ")"),
-                                line = step$line)))
+    found <- c(
+      found,
+      list(list(
+        msg = paste0("a variable in both the CLASS and the VAR statement (", toupper(both[1]), ")"),
+        line = step$line
+      ))
+    )
   }
   irs <- lapply(Filter(function(s) !isTRUE(s$failed), tables), tab_table_ir, decl = decl)
-  for (ir in irs) found <- c(found, tab_ir_unsupported(ir))
-  if (length(found)) tab_fail_all(found)
+  for (ir in irs) {
+    found <- c(found, tab_ir_unsupported(ir))
+  }
+  if (length(found)) {
+    tab_fail_all(found)
+  }
 
   inp <- proc_input(step, meta, last)
   st <- inp$st
   missing_vars <- setdiff(c(decl$class, decl$vars), st$order)
   if (length(missing_vars)) {
-    abort_unsupported(paste0("a CLASS or VAR variable that is not in the input data set (", toupper(missing_vars[1]),
-                             "; the ERROR text is not implemented)"), step$line)
+    abort_unsupported(
+      paste0(
+        "a CLASS or VAR variable that is not in the input data set (",
+        toupper(missing_vars[1]),
+        "; the ERROR text is not implemented)"
+      ),
+      step$line
+    )
   }
-  unexact <- function(what) abort_unsupported(paste0("the log of this PROC TABULATE step (", what, ")"), step$line)
+  unexact <- function(what) {
+    abort_unsupported(paste0("the log of this PROC TABULATE step (", what, ")"), step$line)
+  }
 
   # WARNINGs of the declarations
   conflict <- c(decl$class[decl$class %in% tab_keywords], decl$vars[decl$vars %in% tab_keywords])
   conflict_text <- c(decl$class_text, decl$var_text)[conflict]
-  if (length(conflict) && !identical(unname(conflict_text), conflict)) unexact("a keyword-named variable not written in lower case")
-  warn <- if (length(conflict)) paste0("WARNING: The variable ", conflict, " conflicts with the keyword of the same name.") else character()
+  if (length(conflict) && !identical(unname(conflict_text), conflict)) {
+    unexact("a keyword-named variable not written in lower case")
+  }
+  warn <- if (length(conflict)) {
+    paste0("WARNING: The variable ", conflict, " conflicts with the keyword of the same name.")
+  } else {
+    character()
+  }
   # WARNING of a CLASS variable declared again (the second declaration is ignored)
   dup_warn <- character()
   # (one per repeat, in the order of the repeats, after the keyword WARNINGs)
   if (length(decl$dup)) {
-    if (decl$dup_same) unexact("a variable repeated inside one CLASS statement")
+    if (decl$dup_same) {
+      unexact("a variable repeated inside one CLASS statement")
+    }
     v <- tolower(decl$dup)
     if (!identical(decl$dup, v) || !identical(unname(decl$class_text[unique(v)]), unique(v))) {
       unexact("a repeated CLASS variable not written in lower case")
     }
-    if (any(v %in% conflict)) unexact("a keyword-named CLASS variable declared again")
-    dup_warn <- paste0("WARNING: Class variable ", v, " was defined in a previous statement, duplicate definition will be ignored.")
+    if (any(v %in% conflict)) {
+      unexact("a keyword-named CLASS variable declared again")
+    }
+    dup_warn <- paste0(
+      "WARNING: Class variable ",
+      v,
+      " was defined in a previous statement, duplicate definition will be ignored."
+    )
   }
   other_warn <- length(decl$dup) > 0L || any(vapply(irs, tab_crosses_self, logical(1)))
 
   # ERROR: a character analysis variable
-  char_vars <- decl$vars[vapply(decl$vars, function(v) identical(st$info[[v]]$type, "char"), logical(1))]
+  char_vars <- decl$vars[vapply(
+    decl$vars,
+    function(v) identical(st$info[[v]]$type, "char"),
+    logical(1)
+  )]
   # ERROR: a name that is neither a CLASS / VAR variable nor a keyword (the first one)
   unknown <- NULL
   for (ir in irs) {
-    for (d in ir$dims) for (n in tab_nodes(d)) if (identical(n$kind, "unknown")) {
-      unknown <- n
-      break
+    for (d in ir$dims) {
+      for (n in tab_nodes(d)) {
+        if (identical(n$kind, "unknown")) {
+          unknown <- n
+          break
+        }
+      }
     }
     if (!is.null(unknown)) break
   }
@@ -741,15 +1037,26 @@ tab_step_spec <- function(step, meta, last) {
   err_cols <- integer()
   err_tables <- 0L
   for (ir in irs) {
-    if (!is.null(unknown)) break
+    if (!is.null(unknown)) {
+      break
+    }
     e_ir <- character()
     for (cell in tab_cells(ir)) {
       v <- tab_cell_violations(cell$elems)
-      if (!length(v)) next
-      if (length(v) > 1L) unexact("a table cell with more than one kind of violation")
+      if (!length(v)) {
+        next
+      }
+      if (length(v) > 1L) {
+        unexact("a table cell with more than one kind of violation")
+      }
       path <- tab_nesting_path(cell$elems, decl)
-      if (is.null(path)) unexact("the nesting path of a table cell in an ERROR")
-      e_ir <- c(e_ir, paste0("ERROR: ", tab_violation_text[[v]], " in the following nesting : ", path, "."))
+      if (is.null(path)) {
+        unexact("the nesting path of a table cell in an ERROR")
+      }
+      e_ir <- c(
+        e_ir,
+        paste0("ERROR: ", tab_violation_text[[v]], " in the following nesting : ", path, ".")
+      )
       err_cols <- c(err_cols, cell$col)
     }
     if (length(e_ir)) {
@@ -762,35 +1069,74 @@ tab_step_spec <- function(step, meta, last) {
   }
 
   n_kinds <- (length(char_vars) > 0L) + !is.null(unknown) + (length(errs) > 0L)
-  if (n_kinds > 1L) unexact("ERRORs of more than one kind")
+  if (n_kinds > 1L) {
+    unexact("ERRORs of more than one kind")
+  }
   if (length(char_vars)) {
-    if (length(warn) || other_warn) unexact("an ERROR after a WARNING")
+    if (length(warn) || other_warn) {
+      unexact("an ERROR after a WARNING")
+    }
     v <- char_vars[1]
-    if (!identical(decl$var_text[[v]], v)) unexact("a variable not written in lower case")
-    tab_abort_error(paste0("ERROR: Variable ", v, " in list does not match type prescribed for this list."),
-                    character(), decl$var_line, at_end = FALSE)
+    if (!identical(decl$var_text[[v]], v)) {
+      unexact("a variable not written in lower case")
+    }
+    tab_abort_error(
+      paste0("ERROR: Variable ", v, " in list does not match type prescribed for this list."),
+      character(),
+      decl$var_line,
+      at_end = FALSE
+    )
   }
   if (!is.null(unknown)) {
-    if (length(warn) || other_warn) unexact("an ERROR after a WARNING")
-    if (!identical(unknown$text, unknown$name)) unexact("a name not written in lower case")
-    tab_abort_error(paste0("ERROR: The type of name (", unknown$name, ") is unknown."), character(), unknown$line)
+    if (length(warn) || other_warn) {
+      unexact("an ERROR after a WARNING")
+    }
+    if (!identical(unknown$text, unknown$name)) {
+      unexact("a name not written in lower case")
+    }
+    tab_abort_error(
+      paste0("ERROR: The type of name (", unknown$name, ") is unknown."),
+      character(),
+      unknown$line
+    )
   }
   if (length(errs)) {
-    if (other_warn) unexact("an ERROR after a WARNING of a CLASS declaration or a self-crossing")
-    if (err_tables > 1L) unexact("ERRORs in more than one TABLE statement")
-    if (length(errs) > 1L && length(unique(err_cols)) > 1L) unexact("ERRORs in more than one column of a table")
+    if (other_warn) {
+      unexact("an ERROR after a WARNING of a CLASS declaration or a self-crossing")
+    }
+    if (err_tables > 1L) {
+      unexact("ERRORs in more than one TABLE statement")
+    }
+    if (length(errs) > 1L && length(unique(err_cols)) > 1L) {
+      unexact("ERRORs in more than one column of a table")
+    }
     ls <- rt_linesize()
-    if (any(nchar(c(warn, errs)) > ls)) unexact("an ERROR or WARNING longer than the line size")
+    if (any(nchar(c(warn, errs)) > ls)) {
+      unexact("an ERROR or WARNING longer than the line size")
+    }
     tab_abort_error(errs, warn, err_line)
   }
   # WARNING of a class variable crossed with itself (one per TABLE statement)
-  self_warn <- vapply(Filter(tab_crosses_self, irs), function(ir) {
-    paste0("WARNING: A class variable is crossed with itself in the table statement at line ", ir$line,
-           ".  This may cause unpredictable results.")
-  }, "")
-  if (length(warn) && length(self_warn)) unexact("a keyword WARNING and a self-crossing WARNING in one step")
-  if (length(dup_warn) && length(self_warn)) unexact("a repeated CLASS WARNING and a self-crossing WARNING in one step")
-  if (any(nchar(c(warn, dup_warn, self_warn)) > rt_linesize())) unexact("a WARNING longer than the line size")
+  self_warn <- vapply(
+    Filter(tab_crosses_self, irs),
+    function(ir) {
+      paste0(
+        "WARNING: A class variable is crossed with itself in the table statement at line ",
+        ir$line,
+        ".  This may cause unpredictable results."
+      )
+    },
+    ""
+  )
+  if (length(warn) && length(self_warn)) {
+    unexact("a keyword WARNING and a self-crossing WARNING in one step")
+  }
+  if (length(dup_warn) && length(self_warn)) {
+    unexact("a repeated CLASS WARNING and a self-crossing WARNING in one step")
+  }
+  if (any(nchar(c(warn, dup_warn, self_warn)) > rt_linesize())) {
+    unexact("a WARNING longer than the line size")
+  }
   spec <- tab_spec(step, decl, irs, inp)
   reads <- list()
   if (!is.null(step$options$classdata)) {
@@ -807,7 +1153,12 @@ tab_step_spec <- function(step, meta, last) {
 # The options of the PROC TABULATE statement (proc_option_types, proc_form.R):
 # the formal arguments of sas_tabulate_options().  FORMAT= is a format, given
 # as its text.
-proc_option_types$tabulate <- c(missing = "flag", exclusive = "flag", order = "string", format = "format")
+proc_option_types$tabulate <- c(
+  missing = "flag",
+  exclusive = "flag",
+  order = "string",
+  format = "format"
+)
 
 #' Options of the PROC TABULATE statement
 #'
@@ -833,8 +1184,13 @@ proc_option_types$tabulate <- c(missing = "flag", exclusive = "flag", order = "s
 #' @examples
 #' sas_tabulate_options(order = "freq", format = "8.1")
 #' trial <- data.frame(arm = c("A", "B", "A"), age = c(34, 52, 41))
-#' trial |> sas_proc_tabulate(options = sas_tabulate_options(format = "6.1"), class = arm, var = age,
-#'                            table = sas_tabulate_table("arm all, age*mean"))
+#' trial |>
+#'   sas_proc_tabulate(
+#'     options = sas_tabulate_options(format = "6.1"),
+#'     class = arm,
+#'     var = age,
+#'     table = sas_tabulate_table("arm all, age*mean")
+#'   )
 #' @export
 sas_tabulate_options <- function(missing = FALSE, exclusive = FALSE, order = NULL, format = NULL) {
   nms <- proc_options_names(sys.call(), names(formals(sys.function())))
@@ -888,17 +1244,38 @@ sas_tabulate_options <- function(missing = FALSE, exclusive = FALSE, order = NUL
 #'   tables, [sas_out()] the OUT= data set, [sas_listing()] the listing and
 #'   [sas_log()] the messages; `res$call` the call.
 #' @examples
-#' trial <- data.frame(arm = c("A", "A", "A", "B", "B", "B"), sex = c("F", "M", "F", "M", "F", "M"),
-#'                     age = c(34, 41, 29, 52, 47, 38))
-#' res <- trial |> sas_proc_tabulate(class = c(arm, sex), var = age,
-#'                                   table = sas_tabulate_table("sex all, arm*age*(n mean)"))
+#' trial <- data.frame(
+#'   arm = c("A", "A", "A", "B", "B", "B"),
+#'   sex = c("F", "M", "F", "M", "F", "M"),
+#'   age = c(34, 41, 29, 52, 47, 38)
+#' )
+#' res <- trial |>
+#'   sas_proc_tabulate(
+#'     class = c(arm, sex),
+#'     var = age,
+#'     table = sas_tabulate_table("sex all, arm*age*(n mean)")
+#'   )
 #' res
 #' # the cells as an OUT= data set
 #' res <- trial |> sas_proc_tabulate(class = arm, table = sas_tabulate_table("arm, n"), out = "counts")
 #' sas_out(res, "counts")
 #' @export
-sas_proc_tabulate <- function(data, ..., classdata = NULL, out = NULL, options = NULL, .settings = sas_settings()) {
-  proc_form_call("tabulate", list(data = data, classdata = classdata, out = out),
-                 list(data = substitute(data), classdata = substitute(classdata)), rlang::enexprs(...), options,
-                 NULL, .settings, match.call())
+sas_proc_tabulate <- function(
+  data,
+  ...,
+  classdata = NULL,
+  out = NULL,
+  options = NULL,
+  .settings = sas_settings()
+) {
+  proc_form_call(
+    "tabulate",
+    list(data = data, classdata = classdata, out = out),
+    list(data = substitute(data), classdata = substitute(classdata)),
+    rlang::enexprs(...),
+    options,
+    NULL,
+    .settings,
+    match.call()
+  )
 }

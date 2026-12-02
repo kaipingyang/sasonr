@@ -89,7 +89,12 @@ res <- adlb |> sas_proc_means(stats = c(n, mean), class = arm, var = aval)
 res
 tibble::as_tibble(res)
 # an OUTPUT data set, with PROC SUMMARY (no printed table)
-res <- adlb |> sas_proc_summary(options = sas_means_options(nway = TRUE), class = arm, var = aval,
-                                output = sas_stats_output(out = "stats", mean = m_aval))
+res <- adlb |>
+  sas_proc_summary(
+    options = sas_means_options(nway = TRUE),
+    class = arm,
+    var = aval,
+    output = sas_stats_output(out = "stats", mean = m_aval)
+  )
 sas_out(res, "stats")
 }

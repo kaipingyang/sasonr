@@ -5,8 +5,13 @@
 # sasonr.strict = FALSE, its sasonr_strict_warning muffled (the strict gate of
 # direct calls is tested in test-fn-layer.R).
 lenient <- function(expr) {
-  withr::with_options(list(sasonr.strict = FALSE), withCallingHandlers(
-    expr, sasonr_strict_warning = function(w) invokeRestart("muffleWarning")))
+  withr::with_options(
+    list(sasonr.strict = FALSE),
+    withCallingHandlers(
+      expr,
+      sasonr_strict_warning = function(w) invokeRestart("muffleWarning")
+    )
+  )
 }
 
 # The messages and PUT output of a result (its log without the source echo).

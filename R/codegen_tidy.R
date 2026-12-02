@@ -7,8 +7,14 @@
 #   out  `.df$x` after the pipeline (PUT text)
 #   row  `pdv$x` inside the L3 loop
 
-cmp_helper <- c("=" = "sas_rt_eq", "^=" = "sas_rt_ne", "<" = "sas_rt_lt", "<=" = "sas_rt_le",
-                ">" = "sas_rt_gt", ">=" = "sas_rt_ge")
+cmp_helper <- c(
+  "=" = "sas_rt_eq",
+  "^=" = "sas_rt_ne",
+  "<" = "sas_rt_lt",
+  "<=" = "sas_rt_le",
+  ">" = "sas_rt_gt",
+  ">=" = "sas_rt_ge"
+)
 
 new_cx <- function(mode, an) {
   cx <- new.env(parent = emptyenv())
@@ -28,7 +34,8 @@ with_mode <- function(cx, mode) {
 }
 
 var_lang <- function(name, cx) {
-  switch(cx$mode,
+  switch(
+    cx$mode,
     vec = rlang::sym(name),
     out = rlang::call2("$", rlang::sym(".df"), rlang::sym(name)),
     row = rlang::call2("$", rlang::sym("pdv"), rlang::sym(name))
@@ -41,7 +48,8 @@ negate_if <- function(x, negate) if (isTRUE(negate)) rlang::call2("sas_rt_not", 
 # arithmetic operation on such operands (the operation itself valid); NULL
 # for anything else.
 const_num_value <- function(e) {
-  switch(e$node,
+  switch(
+    e$node,
     num = if (identical(e$kind, "num")) e$value,
     unary = if (e$op %in% c("-", "+")) {
       v <- const_num_value(e$arg)
@@ -50,9 +58,15 @@ const_num_value <- function(e) {
     binary = if (e$op %in% c("+", "-", "*", "/", "**")) {
       a <- const_num_value(e$lhs)
       b <- const_num_value(e$rhs)
-      if (is.null(a) || is.null(b)) return(NULL)
-      if (e$op == "/" && b == 0) return(NULL)
-      if (e$op == "**" && ((a == 0 && b <= 0) || (a < 0 && b != trunc(b)))) return(NULL)
+      if (is.null(a) || is.null(b)) {
+        return(NULL)
+      }
+      if (e$op == "/" && b == 0) {
+        return(NULL)
+      }
+      if (e$op == "**" && ((a == 0 && b <= 0) || (a < 0 && b != trunc(b)))) {
+        return(NULL)
+      }
       v <- switch(e$op, "+" = a + b, "-" = a - b, "*" = a * b, "/" = a / b, "**" = a^b)
       if (is.finite(v)) v
     },
@@ -69,7 +83,9 @@ const_num_value <- function(e) {
 # call nothing is skipped: every operation records its place
 # (int((a - 1) / 7): 3 places).
 gen_missing_node <- function(x, cx) {
-  if (isTRUE(cx$fn_arg)) return(FALSE)
+  if (isTRUE(cx$fn_arg)) {
+    return(FALSE)
+  }
   x$node == "binary" && x$op %in% c("+", "-", "*", "/") || x$node == "unary" && identical(x$op, "-")
 }
 
@@ -79,9 +95,15 @@ missing_lang <- function(code) if (code == ".") NA_real_ else rlang::call2("sas_
 gen_lang <- function(e, cx) {
   g <- function(x) gen_lang(x, cx)
   inexact <- function() if (isTRUE(cx$inexact)) list(.exact = FALSE)
-  switch(e$node,
+  switch(
+    e$node,
     method = {
-      if (!isTRUE(cx$hoisted[[obj_site(e)]])) abort_unsupported(paste0("a ", toupper(e$method), " method call in this position of an expression"), e$line)
+      if (!isTRUE(cx$hoisted[[obj_site(e)]])) {
+        abort_unsupported(
+          paste0("a ", toupper(e$method), " method call in this position of an expression"),
+          e$line
+        )
+      }
       rlang::call2("sas_rt_hash_rc", obj_sym(e$obj))
     },
     obj_attr = rlang::call2("sas_rt_hash_num_items", obj_sym(e$obj)),
@@ -90,14 +112,17 @@ gen_lang <- function(e, cx) {
     missing = missing_lang(e$code),
     var = var_lang(e$name, cx),
     array_ref = gen_array_lang(e, cx),
-    unary = switch(e$op,
+    unary = switch(
+      e$op,
       "-" = {
         # SAS records the place of a unary minus at the operand's position; the
         # minus itself is not recorded when the operand is a generated missing
         # value (gen_missing_node(): -(a + b) records the "+" only, -(a ** 2)
         # records the "**" and the minus)
         at <- if (!is.null(e$arg$col)) cg_at(e$arg$line, e$arg$col)
-        if (gen_missing_node(e$arg, cx)) at <- c(at, list(.gen_a = TRUE))
+        if (gen_missing_node(e$arg, cx)) {
+          at <- c(at, list(.gen_a = TRUE))
+        }
         cg_call("sas_rt_neg", c(list(g(e$arg)), at, inexact()))
       },
       "+" = g(e$arg),
@@ -108,14 +133,25 @@ gen_lang <- function(e, cx) {
       # in a WHERE condition the compile-time NOTEs of constant operations
       # below are not supported
       where_ct <- function() {
-        if (isTRUE(cx$where)) abort_unsupported("a constant operation with a compile-time NOTE in a WHERE condition", e$line)
+        if (isTRUE(cx$where)) {
+          abort_unsupported(
+            "a constant operation with a compile-time NOTE in a WHERE condition",
+            e$line
+          )
+        }
       }
       # constant division by zero is folded at compile time (no _ERROR_ at run time)
       if (e$op == "/" && e$lhs$node == "num" && e$rhs$node == "num" && e$rhs$value == 0) {
         where_ct()
         log_place_check(c(e$line, e$col %||% NA))
-        ct$notes <- c(ct$notes, sprintf("NOTE: Division by zero detected during the compilation phase, detected at line %d column %d.",
-                                        as.integer(e$line), as.integer(e$col %||% 0L)))
+        ct$notes <- c(
+          ct$notes,
+          sprintf(
+            "NOTE: Division by zero detected during the compilation phase, detected at line %d column %d.",
+            as.integer(e$line),
+            as.integer(e$col %||% 0L)
+          )
+        )
         return(NA_real_)
       }
       arith <- e$op %in% c("+", "-", "*", "/", "**")
@@ -126,8 +162,11 @@ gen_lang <- function(e, cx) {
       if (identical(e$op, "**")) {
         a0 <- const_num_value(e$lhs)
         b0 <- const_num_value(e$rhs)
-        if (!is.null(a0) && !is.null(b0) &&
-            ((a0 == 0 && b0 <= 0) || (a0 < 0 && b0 != trunc(b0)) || is.infinite(a0^b0))) {
+        if (
+          !is.null(a0) &&
+            !is.null(b0) &&
+            ((a0 == 0 && b0 <= 0) || (a0 < 0 && b0 != trunc(b0)) || is.infinite(a0^b0))
+        ) {
           where_ct()
           ct$notes <- c(ct$notes, "NOTE: Invalid argument(s) to the exponential operator \"**\".")
           return(NA_real_)
@@ -141,37 +180,64 @@ gen_lang <- function(e, cx) {
         if (is.infinite(v0)) {
           where_ct()
           log_place_check(c(e$line, e$col %||% NA))
-          ct$notes <- c(ct$notes, sprintf("NOTE: A number has become too large during the compilation phase, detected at line %d column %d. ",
-                                          as.integer(e$line), as.integer(e$col %||% 0L)))
+          ct$notes <- c(
+            ct$notes,
+            sprintf(
+              "NOTE: A number has become too large during the compilation phase, detected at line %d column %d. ",
+              as.integer(e$line),
+              as.integer(e$col %||% 0L)
+            )
+          )
         }
       }
       # an operation on constants with a missing operand is folded as well
-      if (arith && e$lhs$node %in% c("num", "missing") && e$rhs$node %in% c("num", "missing") &&
-          (e$lhs$node == "missing" || e$rhs$node == "missing")) {
+      if (
+        arith &&
+          e$lhs$node %in% c("num", "missing") &&
+          e$rhs$node %in% c("num", "missing") &&
+          (e$lhs$node == "missing" || e$rhs$node == "missing")
+      ) {
         where_ct()
         log_place("mv.compile", at = c(e$line, e$col %||% NA_integer_))
         return(NA_real_)
       }
       a <- g(e$lhs)
       b <- g(e$rhs)
-      fun <- switch(e$op,
-        "/" = "sas_rt_div", "**" = "sas_rt_pow", "||" = "sas_rt_concat", and = "sas_rt_and",
-        or = "sas_rt_or", min = "sas_rt_min_op", max = "sas_rt_max_op", NA_character_
+      fun <- switch(
+        e$op,
+        "/" = "sas_rt_div",
+        "**" = "sas_rt_pow",
+        "||" = "sas_rt_concat",
+        and = "sas_rt_and",
+        or = "sas_rt_or",
+        min = "sas_rt_min_op",
+        max = "sas_rt_max_op",
+        NA_character_
       )
       at <- if (arith && !is.null(e$col)) cg_at(e$line, e$col)
       # vectorised code evaluates guarded expressions for every row, so the
       # missing-value counts there are not exact (the engine re-runs as L3)
-      if (arith && isTRUE(cx$inexact)) at <- c(at, list(.exact = FALSE))
+      if (arith && isTRUE(cx$inexact)) {
+        at <- c(at, list(.exact = FALSE))
+      }
       # an operand that is a generated missing value (gen_missing_node()): its place
       # was already recorded and +, -, *, / do not record another one (a + b + c with
       # b missing: 1 place; (a + b) / 3: 1 place).  ** always records its place,
       # also for a generated operand ((a + b) ** 2: 2 places).
       if ((is.na(fun) || fun == "sas_rt_div") && length(at)) {
-        if (gen_missing_node(e$lhs, cx)) at <- c(at, list(.gen_a = TRUE))
+        if (gen_missing_node(e$lhs, cx)) {
+          at <- c(at, list(.gen_a = TRUE))
+        }
         if (gen_missing_node(e$rhs, cx)) at <- c(at, list(.gen_b = TRUE))
       }
-      if (isTRUE(e$sc_cond)) return(gen_logic_lang(e$op, a, b, cx))
-      if (is.na(fun)) cg_call("sas_rt_arith", c(list(a, b, e$op), at)) else cg_call(fun, c(list(a, b), at))
+      if (isTRUE(e$sc_cond)) {
+        return(gen_logic_lang(e$op, a, b, cx))
+      }
+      if (is.na(fun)) {
+        cg_call("sas_rt_arith", c(list(a, b, e$op), at))
+      } else {
+        cg_call(fun, c(list(a, b), at))
+      }
     },
     compare = if (isTRUE(e$colon)) {
       rlang::call2("sas_rt_cmp_trunc", e$op, g(e$lhs), g(e$rhs))
@@ -181,7 +247,10 @@ gen_lang <- function(e, cx) {
     chain = rlang::call2("sas_rt_chain", cg_call("list", lapply(e$args, g)), cg_val(e$ops)),
     "in" = negate_if(rlang::call2("sas_rt_in", g(e$lhs), gen_in_values(e)), e$negate),
     between = negate_if(rlang::call2("sas_rt_between", g(e$lhs), g(e$lo), g(e$hi)), e$negate),
-    contains = negate_if(rlang::expr(as.numeric(sas_f_index(!!g(e$lhs), sas_rt_rtrim(!!g(e$rhs))) > 0)), e$negate),
+    contains = negate_if(
+      rlang::expr(as.numeric(sas_f_index(!!g(e$lhs), sas_rt_rtrim(!!g(e$rhs))) > 0)),
+      e$negate
+    ),
     is_missing = negate_if(rlang::call2("sas_f_missing", g(e$lhs)), e$negate),
     call = gen_call(e, cx),
     omitted = quote(NULL),
@@ -190,21 +259,29 @@ gen_lang <- function(e, cx) {
 }
 
 gen_in_values <- function(e) {
-  vals <- unlist(lapply(e$items, function(it) {
-    switch(it$node,
-      num = list(cg_num(it$value)),
-      str = list(it$value),
-      missing = list(missing_lang(it$code)),
-      range = {
-        if (it$to - it$from > 10000) abort_unsupported("IN range wider than 10000 values", e$line)
-        lapply(seq(it$from, it$to), function(v) cg_num(as.numeric(v)))
-      }
-    )
-  }), recursive = FALSE)
+  vals <- unlist(
+    lapply(e$items, function(it) {
+      switch(
+        it$node,
+        num = list(cg_num(it$value)),
+        str = list(it$value),
+        missing = list(missing_lang(it$code)),
+        range = {
+          if (it$to - it$from > 10000) {
+            abort_unsupported("IN range wider than 10000 values", e$line)
+          }
+          lapply(seq(it$from, it$to), function(v) cg_num(as.numeric(v)))
+        }
+      )
+    }),
+    recursive = FALSE
+  )
   cg_call("c", vals)
 }
 
-at_code <- function(e) sprintf(", .at = c(%dL, %dL)", as.integer(e$line), as.integer(e$col %||% NA_integer_))
+at_code <- function(e) {
+  sprintf(", .at = c(%dL, %dL)", as.integer(e$line), as.integer(e$col %||% NA_integer_))
+}
 
 # AND / OR ------------------------------------------------------------------
 
@@ -222,10 +299,14 @@ at_code <- function(e) sprintf(", .at = c(%dL, %dL)", as.integer(e$line), as.int
 # passed in.  WHERE conditions and PROC SQL keep the plain call.
 gen_logic_lang <- function(op, a, b, cx) {
   plain <- rlang::call2(if (op == "and") "sas_rt_and" else "sas_rt_or", a, b)
-  if (isTRUE(cx$where) || identical(cx$an$context, "sql") || sc_effect_free(b)) return(plain)
+  if (isTRUE(cx$where) || identical(cx$an$context, "sql") || sc_effect_free(b)) {
+    return(plain)
+  }
   cols <- if (cx$mode == "vec") unique(c(cx$an$order, names(cx$an$info))) else character()
   # vectorised code that depends on the row positions cannot be subset
-  if (cx$mode != "row" && sc_positional(b)) return(plain)
+  if (cx$mode != "row" && sc_positional(b)) {
+    return(plain)
+  }
   cx$n_sc <- (cx$n_sc %||% 0L) + 1L
   i_sym <- rlang::sym(paste0(".i", cx$n_sc))
   p_sym <- rlang::sym(paste0(".p", cx$n_sc))
@@ -233,10 +314,14 @@ gen_logic_lang <- function(op, a, b, cx) {
   sub <- cx$mode != "row"
   walk <- function(x) {
     if (is.symbol(x)) {
-      if (sub && as.character(x) %in% cols) return(rlang::call2("[", x, i_sym))
+      if (sub && as.character(x) %in% cols) {
+        return(rlang::call2("[", x, i_sym))
+      }
       return(x)
     }
-    if (!is.call(x)) return(x)
+    if (!is.call(x)) {
+      return(x)
+    }
     head <- x[[1]]
     if (is.symbol(head) && as.character(head) %in% sc_lag_calls) {
       pre[[length(pre) + 1L]] <<- x
@@ -247,15 +332,21 @@ gen_logic_lang <- function(op, a, b, cx) {
       x[[3]] <- walk(x[[3]])
       return(x)
     }
-    if (sub && identical(head, as.name("$")) && identical(x[[2]], as.name(".df"))) return(rlang::call2("[", x, i_sym))
-    if (length(x) > 1L) for (k in 2:length(x)) if (!is.null(x[[k]]) && !rlang::is_missing(x[[k]])) x[[k]] <- walk(x[[k]])
+    if (sub && identical(head, as.name("$")) && identical(x[[2]], as.name(".df"))) {
+      return(rlang::call2("[", x, i_sym))
+    }
+    if (length(x) > 1L) {
+      for (k in 2:length(x)) {
+        if (!is.null(x[[k]]) && !rlang::is_missing(x[[k]])) x[[k]] <- walk(x[[k]])
+      }
+    }
     x
   }
   body <- walk(b)
   formals <- if (length(pre)) {
-    stats::setNames(as.pairlist(alist(, )), c(as.character(i_sym), as.character(p_sym)))
+    stats::setNames(as.pairlist(alist(,)), c(as.character(i_sym), as.character(p_sym)))
   } else {
-    stats::setNames(as.pairlist(alist(, )[1]), as.character(i_sym))
+    stats::setNames(as.pairlist(alist(,)[1]), as.character(i_sym))
   }
   # (the fourth element, the srcref, is NULL as in parsed code)
   # in parentheses: deparse() writes a function literal inside a formula (the
@@ -268,7 +359,9 @@ gen_logic_lang <- function(op, a, b, cx) {
 # The condition `e` of an IF statement with its AND / OR operators that
 # short-circuit marked (field sc_cond).
 sc_cond <- function(e) {
-  if (is.null(e) || !identical(e$node, "binary") || !e$op %in% c("and", "or")) return(e)
+  if (is.null(e) || !identical(e$node, "binary") || !e$op %in% c("and", "or")) {
+    return(e)
+  }
   e$sc_cond <- TRUE
   e$lhs <- sc_cond(e$lhs)
   e$rhs <- sc_cond(e$rhs)
@@ -280,24 +373,53 @@ sc_lag_calls <- c("sas_rt_lag", "sas_rt_dif", "sas_rt_lag_vec")
 
 # Calls without a run-time effect (NOTE, _ERROR_, missing-value place): the
 # comparisons and logic, missing-value literals; LAG / DIF run anyway.
-sc_free_calls <- c(unname(cmp_helper), "sas_rt_cmp_trunc", "sas_rt_chain", "sas_rt_not", "sas_rt_and", "sas_rt_or",
-                   "sas_rt_true", "sas_rt_in", "sas_rt_between", "sas_f_missing", "sas_missing", "(", "!", "-", "c",
-                   "list", "$", sc_lag_calls)
+sc_free_calls <- c(
+  unname(cmp_helper),
+  "sas_rt_cmp_trunc",
+  "sas_rt_chain",
+  "sas_rt_not",
+  "sas_rt_and",
+  "sas_rt_or",
+  "sas_rt_true",
+  "sas_rt_in",
+  "sas_rt_between",
+  "sas_f_missing",
+  "sas_missing",
+  "(",
+  "!",
+  "-",
+  "c",
+  "list",
+  "$",
+  sc_lag_calls
+)
 
 sc_effect_free <- function(x) {
-  if (!is.call(x)) return(TRUE)
+  if (!is.call(x)) {
+    return(TRUE)
+  }
   head <- x[[1]]
-  if (!is.symbol(head) || !as.character(head) %in% sc_free_calls) return(FALSE)
-  if (as.character(head) %in% sc_lag_calls) return(TRUE)
+  if (!is.symbol(head) || !as.character(head) %in% sc_free_calls) {
+    return(FALSE)
+  }
+  if (as.character(head) %in% sc_lag_calls) {
+    return(TRUE)
+  }
   all(vapply(as.list(x)[-1], sc_effect_free, logical(1)))
 }
 
 # Generated vectorised code that depends on the row positions (dplyr::n(),
 # dplyr::row_number() ...): a namespaced call.
 sc_positional <- function(x) {
-  if (!is.call(x)) return(FALSE)
-  if (identical(x[[1]], as.name("::"))) return(TRUE)
-  if (is.call(x[[1]]) && identical(x[[1]][[1]], as.name("::"))) return(TRUE)
+  if (!is.call(x)) {
+    return(FALSE)
+  }
+  if (identical(x[[1]], as.name("::"))) {
+    return(TRUE)
+  }
+  if (is.call(x[[1]]) && identical(x[[1]][[1]], as.name("::"))) {
+    return(TRUE)
+  }
   any(vapply(as.list(x), sc_positional, logical(1)))
 }
 
@@ -314,26 +436,66 @@ gen_var_info <- function(e, cx) {
     # a numeric variable reports its storage length (LENGTH / ATTRIB or the input
     # data set), 8 by default
     len <- if (char) inf$len else vctrs::vec_cast(an$numlen[[v]] %||% 8L, integer())
-    fmt_text <- if (!is.null(fmt)) toupper(fmt$text) else if (char) paste0("$", len, ".") else "BEST12."
-    switch(e$name,
+    fmt_text <- if (!is.null(fmt)) {
+      toupper(fmt$text)
+    } else if (char) {
+      paste0("$", len, ".")
+    } else {
+      "BEST12."
+    }
+    switch(
+      e$name,
       vname = inf$disp %||% v,
       vlength = cg_num(as.numeric(len)),
       vtype = if (char) "C" else "N",
       vlabel = if (!is.na(an$labels[v] %|NA|% NA)) an$labels[[v]] else (inf$disp %||% v),
       vformat = fmt_text,
-      vformatn = if (!is.null(fmt)) toupper(paste0(if (fmt$char) "$", fmt$name)) else if (char) "$" else "BEST",
-      vformatw = cg_num(as.numeric(if (!is.null(fmt) && !is.na(fmt$w)) fmt$w else if (char) len else 12)),
+      vformatn = if (!is.null(fmt)) {
+        toupper(paste0(if (fmt$char) "$", fmt$name))
+      } else if (char) {
+        "$"
+      } else {
+        "BEST"
+      },
+      vformatw = cg_num(as.numeric(
+        if (!is.null(fmt) && !is.na(fmt$w)) {
+          fmt$w
+        } else if (char) {
+          len
+        } else {
+          12
+        }
+      )),
       vformatd = cg_num(as.numeric(if (!is.null(fmt) && !is.na(fmt$d)) fmt$d else 0)),
       vinformat = if (char) paste0("$", len, ".") else "BEST32.",
-      vvalue = rlang::call2("sas_rt_rtrim", cg_call("sas_rt_put_value", c(list(var_lang(v, cx)), if (!is.null(fmt)) list(fmt_lang(fmt)))))
+      vvalue = rlang::call2(
+        "sas_rt_rtrim",
+        cg_call(
+          "sas_rt_put_value",
+          c(list(var_lang(v, cx)), if (!is.null(fmt)) list(fmt_lang(fmt)))
+        )
+      )
     )
   }
-  if (a$node == "var") return(info_of(a$name))
+  if (a$node == "var") {
+    return(info_of(a$name))
+  }
   arr <- an$arrays[[a$name]]
-  if (arr$temporary) abort_unsupported(paste0(toupper(e$name), " of a temporary array element"), e$line)
-  if (cx$mode != "row") abort_unsupported("array reference in vectorised code", e$line)
-  idx <- rlang::call2("sas_rt_idx", gen_lang(a$index[[1]], cx), as.integer(arr$lo), as.integer(arr$dim))
-  if (e$name == "vvalue") return(rlang::expr(sas_rt_rtrim(sas_rt_put_value(!!gen_array_lang(a, cx)))))
+  if (arr$temporary) {
+    abort_unsupported(paste0(toupper(e$name), " of a temporary array element"), e$line)
+  }
+  if (cx$mode != "row") {
+    abort_unsupported("array reference in vectorised code", e$line)
+  }
+  idx <- rlang::call2(
+    "sas_rt_idx",
+    gen_lang(a$index[[1]], cx),
+    as.integer(arr$lo),
+    as.integer(arr$dim)
+  )
+  if (e$name == "vvalue") {
+    return(rlang::expr(sas_rt_rtrim(sas_rt_put_value(!!gen_array_lang(a, cx)))))
+  }
   rlang::call2("[", cg_call("c", lapply(arr$elems, info_of)), idx)
 }
 
@@ -350,16 +512,31 @@ gen_call <- function(e, cx) {
     n <- e$bound_dim %||% 1L
     size <- if (length(arr$dims) > 1L) arr$dims[n] else arr$dim
     lo <- if (length(arr$dims) > 1L) arr$los[n] else arr$lo
-    return(switch(e$name, dim = as.integer(size), lbound = as.integer(lo), hbound = as.integer(lo + size - 1L)))
+    return(switch(
+      e$name,
+      dim = as.integer(size),
+      lbound = as.integer(lo),
+      hbound = as.integer(lo + size - 1L)
+    ))
   }
-  if (e$name %in% var_info_fns) return(gen_var_info(e, cx))
+  if (e$name %in% var_info_fns) {
+    return(gen_var_info(e, cx))
+  }
   if (e$name == "put") {
-    return(cg_call("sas_f_put", c(list(g(e$args[[1]]), fmt_lang(e$fmt)), if (!is.null(e$align)) list(align = e$align))))
+    return(cg_call(
+      "sas_f_put",
+      c(list(g(e$args[[1]]), fmt_lang(e$fmt)), if (!is.null(e$align)) list(align = e$align))
+    ))
   }
   if (e$name == "input") {
-    return(cg_call("sas_f_input", c(list(g(e$args[[1]]), fmt_lang(e$fmt)),
-                                    if (nzchar(e$qq)) list(qq = e$qq),
-                                    if (cx$mode == "row" && !is.null(e$col)) cg_at(e$line, e$col))))
+    return(cg_call(
+      "sas_f_input",
+      c(
+        list(g(e$args[[1]]), fmt_lang(e$fmt)),
+        if (nzchar(e$qq)) list(qq = e$qq),
+        if (cx$mode == "row" && !is.null(e$col)) cg_at(e$line, e$col)
+      )
+    ))
   }
   if (e$name == "exist") {
     # EXIST(member <, type>): the generated DATA step environment carries the
@@ -367,9 +544,12 @@ gen_call <- function(e, cx) {
     a2 <- if (length(e$args) > 1) g(e$args[[2]]) else quote(NULL)
     return(rlang::call2("sas_f_exist", g(e$args[[1]]), a2, rlang::sym("work")))
   }
-  args <- unlist(lapply(e$args, function(a) {
-    if (a$node == "of") lapply(a$vars, var_lang, cx = cx) else list(g(a))
-  }), recursive = FALSE)
+  args <- unlist(
+    lapply(e$args, function(a) {
+      if (a$node == "of") lapply(a$vars, var_lang, cx = cx) else list(g(a))
+    }),
+    recursive = FALSE
+  )
   if (!is.null(e$lag)) {
     x <- args[[1]]
     n <- as.integer(e$lag$n)
@@ -377,30 +557,52 @@ gen_call <- function(e, cx) {
       fun <- if (e$lag$kind == "lag") "sas_rt_lag" else "sas_rt_dif"
       return(rlang::call2(fun, rlang::sym(".lags"), paste0("site", e$site), x, n))
     }
-    if (e$lag$kind == "lag") return(rlang::call2("sas_rt_lag_vec", x, n))
+    if (e$lag$kind == "lag") {
+      return(rlang::call2("sas_rt_lag_vec", x, n))
+    }
     return(rlang::expr((!!x - sas_rt_lag_vec(!!x, !!n))))
   }
   args <- chr_arg_gates(e, args, cx)
-  if (e$name == "symget") args <- c(list(rlang::sym(".symtab")), args)
+  if (e$name == "symget") {
+    args <- c(list(rlang::sym(".symtab")), args)
+  }
   in_sql <- identical(cx$an$context, "sql")
   if (e$name %in% names(fn_policy) && (!is.null(e$col) || in_sql)) {
     # missing / invalid arguments: log NOTEs and _ERROR_ (fn_policy.R).
     # In PROC SQL the expressions carry no line/column; the invalid-argument
     # NOTE of PROC SQL does not use them either (diag.R).
-    return(cg_call("sas_rt_fcall", c(list(e$name, rlang::sym(paste0("sas_f_", e$name))), args,
-                                  if (!is.null(e$col)) cg_at(e$line, e$col), inexact)))
+    return(cg_call(
+      "sas_rt_fcall",
+      c(
+        list(e$name, rlang::sym(paste0("sas_f_", e$name))),
+        args,
+        if (!is.null(e$col)) cg_at(e$line, e$col),
+        inexact
+      )
+    ))
   }
   at <- if (cx$mode == "row" && e$name %in% err_fns && !is.null(e$col)) cg_at(e$line, e$col)
-  if (e$name %in% c("catx", "cat", "cats", "catt")) at <- c(at, list(.len = as.integer(e$buf_len %||% 200L)))
+  if (e$name %in% c("catx", "cat", "cats", "catt")) {
+    at <- c(at, list(.len = as.integer(e$buf_len %||% 200L)))
+  }
   if (e$name %in% mv_note_fns && !is.null(e$col) && length(args) > 0) {
     # count missing arguments once, then call with the evaluated arguments
-    mv <- cg_call("sas_rt_mv_args", c(list(rlang::call2("c", as.integer(e$line), as.integer(e$col))), args, inexact))
-    return(rlang::call2("do.call", rlang::sym(paste0("sas_f_", e$name)),
-                if (length(at)) rlang::call2("c", mv, cg_call("list", at)) else rlang::call2("c", mv)))
+    mv <- cg_call(
+      "sas_rt_mv_args",
+      c(list(rlang::call2("c", as.integer(e$line), as.integer(e$col))), args, inexact)
+    )
+    return(rlang::call2(
+      "do.call",
+      rlang::sym(paste0("sas_f_", e$name)),
+      if (length(at)) rlang::call2("c", mv, cg_call("list", at)) else rlang::call2("c", mv)
+    ))
   }
   out <- cg_call(paste0("sas_f_", e$name), c(args, at))
   if (e$name %in% mv_result_fns && !is.null(e$col)) {
-    out <- cg_call("sas_rt_mv_res", c(list(out, rlang::call2("c", as.integer(e$line), as.integer(e$col))), inexact))
+    out <- cg_call(
+      "sas_rt_mv_res",
+      c(list(out, rlang::call2("c", as.integer(e$line), as.integer(e$col))), inexact)
+    )
   }
   out
 }
@@ -409,63 +611,117 @@ gen_call <- function(e, cx) {
 # except the case and length functions.  Arguments known to be numeric are
 # not checked.
 chr_arg_gates <- function(e, args, cx) {
-  if (e$name %in% chr_wide_ok_fns && !(e$name %in% chr_wide_data_fns && identical(cx$an$context, "sql"))) return(args)
-  nodes <- unlist(lapply(e$args, function(a) {
-    if (a$node == "of") lapply(a$vars, function(v) list(node = "var", name = v)) else list(a)
-  }), recursive = FALSE)
+  if (
+    e$name %in%
+      chr_wide_ok_fns &&
+      !(e$name %in% chr_wide_data_fns && identical(cx$an$context, "sql"))
+  ) {
+    return(args)
+  }
+  nodes <- unlist(
+    lapply(e$args, function(a) {
+      if (a$node == "of") lapply(a$vars, function(v) list(node = "var", name = v)) else list(a)
+    }),
+    recursive = FALSE
+  )
   # no node per argument: every argument is checked
-  if (length(nodes) != length(args)) nodes <- vector("list", length(args))
+  if (length(nodes) != length(args)) {
+    nodes <- vector("list", length(args))
+  }
   line <- if (is.null(e$line)) NULL else as.integer(e$line)
   exact <- if (isTRUE(cx$inexact)) list(.exact = FALSE)
   for (k in seq_along(args)) {
     a <- args[[k]]
-    if (is.null(a) || identical(a, quote(expr = )) || is.numeric(a) || (is.character(a) && !any(chr_wide(a)))) next
-    ty <- if (is.null(nodes[[k]])) NA_character_ else
+    if (
+      is.null(a) ||
+        identical(a, quote(expr = )) ||
+        is.numeric(a) ||
+        (is.character(a) && !any(chr_wide(a)))
+    ) {
+      next
+    }
+    ty <- if (is.null(nodes[[k]])) {
+      NA_character_
+    } else {
       tryCatch(expr_type(nodes[[k]], cx$an)$type, error = function(err) NA_character_)
-    if (identical(ty, "num")) next
-    args[k] <- list(cg_call("sas_rt_chr_arg", c(list(a, e$name), if (length(line)) list(.line = line), exact)))
+    }
+    if (identical(ty, "num")) {
+      next
+    }
+    args[k] <- list(cg_call(
+      "sas_rt_chr_arg",
+      c(list(a, e$name), if (length(line)) list(.line = line), exact)
+    ))
   }
   args
 }
 
 # Can evaluating this expression raise a SAS data error (sets _ERROR_)?
 expr_may_error <- function(e) {
-  if (is.null(e)) return(FALSE)
+  if (is.null(e)) {
+    return(FALSE)
+  }
   hit <- FALSE
   walk_expr(e, function(x) {
-    if (x$node == "call" && (x$name %in% err_fns || x$name %in% names(fn_policy))) hit <<- TRUE
+    if (x$node == "call" && (x$name %in% err_fns || x$name %in% names(fn_policy))) {
+      hit <<- TRUE
+    }
     if (x$node == "binary" && x$op %in% c("/", "**", "*", "+", "-")) hit <<- TRUE
   })
   hit
 }
 
 stmt_may_error <- function(s) {
-  if (s$stmt %in% c("input", "substr_assign")) return(TRUE)
+  if (s$stmt %in% c("input", "substr_assign")) {
+    return(TRUE)
+  }
   # an invalid POINT= observation number sets _ERROR_
-  if (identical(s$stmt, "set") && !is.null(s$point)) return(TRUE)
+  if (identical(s$stmt, "set") && !is.null(s$point)) {
+    return(TRUE)
+  }
   any(vapply(Filter(Negate(is.null), stmt_exprs(s)), expr_may_error, logical(1)))
 }
 
 gen_array_lang <- function(e, cx) {
-  if (cx$mode != "row") abort_unsupported("array reference in vectorised code", e$line)
+  if (cx$mode != "row") {
+    abort_unsupported("array reference in vectorised code", e$line)
+  }
   arr <- cx$an$arrays[[e$name]]
   idx <- if (length(arr$dims) > 1L) {
-    rlang::call2("sas_rt_idx_md", cg_call("c", lapply(e$index, gen_lang, cx = cx)), cg_val(as.integer(arr$los)), cg_val(as.integer(arr$dims)))
+    rlang::call2(
+      "sas_rt_idx_md",
+      cg_call("c", lapply(e$index, gen_lang, cx = cx)),
+      cg_val(as.integer(arr$los)),
+      cg_val(as.integer(arr$dims))
+    )
   } else {
     rlang::call2("sas_rt_idx", gen_lang(e$index[[1]], cx), as.integer(arr$lo), as.integer(arr$dim))
   }
-  if (arr$temporary) rlang::call2("[", rlang::sym(paste0(".ta_", arr$name)), idx)
-  else rlang::call2("[[", rlang::sym("pdv"), rlang::call2("[", rlang::sym(paste0(".arr_", arr$name)), idx))
+  if (arr$temporary) {
+    rlang::call2("[", rlang::sym(paste0(".ta_", arr$name)), idx)
+  } else {
+    rlang::call2(
+      "[[",
+      rlang::sym("pdv"),
+      rlang::call2("[", rlang::sym(paste0(".arr_", arr$name)), idx)
+    )
+  }
 }
 
 gen_array_ref <- function(e, cx) cg_text(gen_array_lang(e, cx))
 
 proto_lang <- function(inf, use_init = TRUE) {
   init <- if (use_init) inf$init else NULL
-  if (inf$type == "char") return(sas_rt_char(if (is.null(init)) "" else init, inf$len))
-  if (is.null(init)) return(NA_real_)
+  if (inf$type == "char") {
+    return(sas_rt_char(if (is.null(init)) "" else init, inf$len))
+  }
+  if (is.null(init)) {
+    return(NA_real_)
+  }
   code <- sas_miss_code(init)
-  if (!is.na(code) && code != 1L) return(rlang::call2("sas_missing", paste0(".", miss_label(code))))
+  if (!is.na(code) && code != 1L) {
+    return(rlang::call2("sas_missing", paste0(".", miss_label(code))))
+  }
   cg_num(init)
 }
 
@@ -476,25 +732,38 @@ put_item_lang <- function(it, cx) {
   if (!is.null(it$ref)) {
     arr <- cx$an$arrays[[it$name]]
     v <- gen_array_lang(it$ref, cx)
-    if (it$kind != "named") return(cg_call("sas_rt_put_value", list(v)))
+    if (it$kind != "named") {
+      return(cg_call("sas_rt_put_value", list(v)))
+    }
     disps <- vapply(arr$elems, function(e) cx$an$info[[e]]$disp %||% e, "", USE.NAMES = FALSE)
     nm <- rlang::call2("[", cg_val(disps), v[[3]][[3]])
     return(cg_call("sas_rt_put_named", list(nm, v)))
   }
   fmt <- it$fmt %||% cx$an$formats[[it$name]]
   args <- c(list(var_lang(it$name, cx)), if (!is.null(fmt)) list(fmt_lang(fmt)))
-  if (it$kind == "named") return(cg_call("sas_rt_put_named", c(list(cx$an$info[[it$name]]$disp %||% it$name), args)))
+  if (it$kind == "named") {
+    return(cg_call("sas_rt_put_named", c(list(cx$an$info[[it$name]]$disp %||% it$name), args)))
+  }
   cg_call(if (!is.null(it$fmt)) "sas_rt_put_fvalue" else "sas_rt_put_value", args)
 }
 
 put_line_lang <- function(s, cx, guard = NULL) {
-  if (any(vapply(s$items, function(it) it$kind == "ptr", logical(1)))) return(put_ptr_lang(s, cx, guard))
+  if (any(vapply(s$items, function(it) it$kind == "ptr", logical(1)))) {
+    return(put_ptr_lang(s, cx, guard))
+  }
   items <- lapply(s$items, function(it) if (it$kind == "lit") it$text else put_item_lang(it, cx))
   # literals and formatted (unnamed, explicit format) items add no trailing blank
-  lit <- vapply(s$items, function(it) it$kind == "lit" || (it$kind == "value" && !is.null(it$fmt)), logical(1))
+  lit <- vapply(
+    s$items,
+    function(it) it$kind == "lit" || (it$kind == "value" && !is.null(it$fmt)),
+    logical(1)
+  )
   ln <- if (is.numeric(s$line) && length(s$line) == 1L) as.integer(s$line)
   file_args <- if (!is.null(cx$an$file)) list(.file = TRUE, .line = ln)
-  cg_call("sas_rt_put_line", c(items, if (any(lit)) list(.lit = cg_val(lit)), put_ls_arg(cx), file_args))
+  cg_call(
+    "sas_rt_put_line",
+    c(items, if (any(lit)) list(.lit = cg_val(lit)), put_ls_arg(cx), file_args)
+  )
 }
 
 # PUT with pointer controls: every item becomes a positioned piece of text.
@@ -503,13 +772,25 @@ put_line_lang <- function(s, cx, guard = NULL) {
 put_ptr_lang <- function(s, cx, guard = NULL) {
   piece <- function(...) cg_call("list", list(...))
   pieces <- lapply(s$items, function(it) {
-    if (it$kind == "ptr") return(if (it$k == "next") piece(k = "next") else piece(k = it$k, v = gen_lang(it$v, cx)))
-    if (it$kind == "lit") return(piece(k = "text", s = it$text, blank = FALSE))
+    if (it$kind == "ptr") {
+      return(if (it$k == "next") piece(k = "next") else piece(k = it$k, v = gen_lang(it$v, cx)))
+    }
+    if (it$kind == "lit") {
+      return(piece(k = "text", s = it$text, blank = FALSE))
+    }
     piece(k = "text", s = put_item_lang(it, cx), blank = it$kind == "named" || is.null(it$fmt))
   })
   ln <- if (is.numeric(s$line) && length(s$line) == 1L) as.integer(s$line)
-  cg_call("sas_rt_put_layout", c(list(cg_call("list", pieces)), put_ls_arg(cx), if (!is.null(cx$an$file)) list(.file = TRUE),
-                              list(.line = ln), if (!is.null(guard)) list(.guard = guard)))
+  cg_call(
+    "sas_rt_put_layout",
+    c(
+      list(cg_call("list", pieces)),
+      put_ls_arg(cx),
+      if (!is.null(cx$an$file)) list(.file = TRUE),
+      list(.line = ln),
+      if (!is.null(guard)) list(.guard = guard)
+    )
+  )
 }
 
 # The line size argument of the PUT helpers: a FILE passes its LRECL, the
@@ -534,14 +815,18 @@ ds_read_code <- function(d, an, where = NULL) {
   for (j in seq_along(d$vars)) {
     v <- d$vars[j]
     o <- d$out_names[j]
-    if (!identical(m$type[[v]], "char")) next
+    if (!identical(m$type[[v]], "char")) {
+      next
+    }
     lp <- an$info[[o]]$len
     ld <- m$len[[v]]
     if (!is.null(lp) && !is.na(lp) && !is.null(ld) && !identical(as.integer(lp), as.integer(ld))) {
       fix[[o]] <- rlang::call2("sas_rt_char", rlang::sym(o), as.integer(lp))
     }
   }
-  if (length(fix)) x <- cgi_pipe(x, rlang::call2(quote(dplyr::mutate), !!!fix))
+  if (length(fix)) {
+    x <- cgi_pipe(x, rlang::call2(quote(dplyr::mutate), !!!fix))
+  }
   x
 }
 
@@ -549,22 +834,36 @@ ds_read_code <- function(d, an, where = NULL) {
 input_spec_lang <- function(rd, an) {
   rcx <- new_cx("row", an)
   ptr <- function(v) {
-    if (v$node %in% c("num", "str")) return(if (v$node == "num") cg_num(v$value) else v$value)
+    if (v$node %in% c("num", "str")) {
+      return(if (v$node == "num") cg_num(v$value) else v$value)
+    }
     cg_fn(alist(pdv = ), gen_lang(v, rcx))
   }
   items <- lapply(rd$items, function(it) {
-    if (it$k != "var") return(cg_call("list", c(list(k = it$k), if (!is.null(it$v)) list(v = ptr(it$v)))))
+    if (it$k != "var") {
+      return(cg_call("list", c(list(k = it$k), if (!is.null(it$v)) list(v = ptr(it$v)))))
+    }
     inf <- an$info[[it$name]]
     char <- identical(inf$type, "char")
-    cg_call("list", c(
-      list(k = "var", name = it$name, disp = inf$disp %||% it$name, char = char,
-           len = if (char) as.integer(inf$len) else NA_integer_, mode = it$mode),
-      if (!is.null(it$fmt)) list(fmt = fmt_lang(it$fmt)),
-      if (it$mode == "column") list(from = as.integer(it$from), to = as.integer(it$to)),
-      if (!is.null(it$cd)) list(cd = as.integer(it$cd)),
-      if (isTRUE(it$amp)) list(amp = TRUE), if (isTRUE(it$tilde)) list(tilde = TRUE),
-      if (nzchar(it$qq %||% "")) list(qq = it$qq)
-    ))
+    cg_call(
+      "list",
+      c(
+        list(
+          k = "var",
+          name = it$name,
+          disp = inf$disp %||% it$name,
+          char = char,
+          len = if (char) as.integer(inf$len) else NA_integer_,
+          mode = it$mode
+        ),
+        if (!is.null(it$fmt)) list(fmt = fmt_lang(it$fmt)),
+        if (it$mode == "column") list(from = as.integer(it$from), to = as.integer(it$to)),
+        if (!is.null(it$cd)) list(cd = as.integer(it$cd)),
+        if (isTRUE(it$amp)) list(amp = TRUE),
+        if (isTRUE(it$tilde)) list(tilde = TRUE),
+        if (nzchar(it$qq %||% "")) list(qq = it$qq)
+      )
+    )
   })
   rlang::call2("list", items = cg_call("list", items), hold = rd$hold %||% "")
 }
@@ -574,80 +873,173 @@ input_spec_code <- function(rd, an) {
   x <- input_spec_lang(rd, an)
   x <- as.list(x)
   items <- vapply(as.list(x$items)[-1L], cg_text, "")
-  sprintf("list(items = list(\n    %s\n  ), hold = %s)", paste(items, collapse = ",\n    "), cg_text(x$hold))
+  sprintf(
+    "list(items = list(\n    %s\n  ), hold = %s)",
+    paste(items, collapse = ",\n    "),
+    cg_text(x$hold)
+  )
 }
 
 # Code that opens the input stream of a step (INFILE or DATALINES).
 infile_open_lang <- function(an) {
   inf <- an$infile
   opts <- if (is.null(inf)) list() else inf$opts
-  n_lines <- max(c(1L, vctrs::list_unchop(lapply(an$readers, function(r) {
-    if (r$stmt != "input") return(NULL)
-    vctrs::list_unchop(lapply(r$items, function(it) if (it$k == "line" && it$v$node == "num") as.integer(it$v$value)), ptype = integer(), name_spec = rlang::zap())
-  }), ptype = integer(), name_spec = rlang::zap())))
-  ropts <- list(dlm = opts$dlm, dsd = opts$dsd, mode = opts$mode, firstobs = opts$firstobs, obs = opts$obs, ls = opts$ls,
-                pad = opts$pad, lines = max(n_lines, opts$lines %||% 1L))
+  n_lines <- max(c(
+    1L,
+    vctrs::list_unchop(
+      lapply(an$readers, function(r) {
+        if (r$stmt != "input") {
+          return(NULL)
+        }
+        vctrs::list_unchop(
+          lapply(r$items, function(it) {
+            if (it$k == "line" && it$v$node == "num") as.integer(it$v$value)
+          }),
+          ptype = integer(),
+          name_spec = rlang::zap()
+        )
+      }),
+      ptype = integer(),
+      name_spec = rlang::zap()
+    )
+  ))
+  ropts <- list(
+    dlm = opts$dlm,
+    dsd = opts$dsd,
+    mode = opts$mode,
+    firstobs = opts$firstobs,
+    obs = opts$obs,
+    ls = opts$ls,
+    pad = opts$pad,
+    lines = max(n_lines, opts$lines %||% 1L)
+  )
   ropts <- Filter(Negate(is.null), ropts)
   if (!is.null(inf) && identical(inf$source$kind, "file")) {
-    return(rlang::expr(sas_rt_infile_open(sas_rt_read_file(!!inf$source$path), opts = !!cg_val(ropts), instream = FALSE)))
+    return(rlang::expr(sas_rt_infile_open(
+      sas_rt_read_file(!!inf$source$path),
+      opts = !!cg_val(ropts),
+      instream = FALSE
+    )))
   }
   dl <- an$dl
-  if (is.null(dl)) abort_unsupported("INFILE DATALINES without a DATALINES block", inf$line)
+  if (is.null(dl)) {
+    abort_unsupported("INFILE DATALINES without a DATALINES block", inf$line)
+  }
   ropts$end_text <- if (isTRUE(dl$four)) ";;;;" else ";"
-  line_no <- if (length(dl$line_no) == 0) quote(integer()) else rlang::call2("c", !!!as.list(as.integer(dl$line_no)))
-  rlang::call2("sas_rt_infile_open", cg_val(dl$lines), line_no,
-       opts = cg_val(ropts))
+  line_no <- if (length(dl$line_no) == 0) {
+    quote(integer())
+  } else {
+    rlang::call2("c", !!!as.list(as.integer(dl$line_no)))
+  }
+  rlang::call2("sas_rt_infile_open", cg_val(dl$lines), line_no, opts = cg_val(ropts))
 }
 
 # The input source of a step: a [cgi()] item.
 source_item <- function(an, rd = if (length(an$readers) > 0) an$readers[[1]] else NULL) {
-  if (is.null(rd)) return(cgi(quote(tibble::tibble(.rows = 1L))))
+  if (is.null(rd)) {
+    return(cgi(quote(tibble::tibble(.rows = 1L))))
+  }
   if (rd$stmt == "input") {
     end_var <- an$infile$opts$end
     inf <- infile_open_lang(an)
     spec <- input_spec_lang(rd, an)
     end <- if (!is.null(end_var)) list(end_var = end_var)
-    return(cgi(cg_call("sas_rt_read_input", c(list(inf, spec), end)),
-               sprintf("sas_rt_read_input(%s, %s%s)", cg_text(inf), input_spec_code(rd, an),
-                       if (is.null(end)) "" else paste0(", end_var = ", cg_text(end_var)))))
+    return(cgi(
+      cg_call("sas_rt_read_input", c(list(inf, spec), end)),
+      sprintf(
+        "sas_rt_read_input(%s, %s%s)",
+        cg_text(inf),
+        input_spec_code(rd, an),
+        if (is.null(end)) "" else paste0(", end_var = ", cg_text(end_var))
+      )
+    ))
   }
   srcs <- lapply(rd$datasets, ds_read_code, an = an, where = an$dsir$slots$where$effective)
   in_vars <- vapply(rd$datasets, function(d) d$options$in_var %||% NA_character_, "")
   if (rd$stmt == "merge") {
     # match-merge: the input table of the observation plan (FIRST./LAST. included)
-    args <- list(cg_call("list", lapply(srcs, `[[`, "lang")), by = cg_val(rd$by_spec$vars),
-                 descending = cg_val(rd$by_spec$descending), in_vars = cg_val(in_vars))
-    return(cgi(cg_call("sas_rt_merge_input", args),
-               sprintf("sas_rt_merge_input(\n  list(\n    %s\n  ),\n  %s\n)",
-                       paste(vapply(srcs, `[[`, "", "text"), collapse = ",\n    "),
-                       paste0(names(args)[-1], " = ", vapply(args[-1], cg_text, ""), collapse = ", "))))
+    args <- list(
+      cg_call("list", lapply(srcs, `[[`, "lang")),
+      by = cg_val(rd$by_spec$vars),
+      descending = cg_val(rd$by_spec$descending),
+      in_vars = cg_val(in_vars)
+    )
+    return(cgi(
+      cg_call("sas_rt_merge_input", args),
+      sprintf(
+        "sas_rt_merge_input(\n  list(\n    %s\n  ),\n  %s\n)",
+        paste(vapply(srcs, `[[`, "", "text"), collapse = ",\n    "),
+        paste0(names(args)[-1], " = ", vapply(args[-1], cg_text, ""), collapse = ", ")
+      )
+    ))
   }
-  if (length(srcs) == 1 && all(is.na(in_vars))) return(srcs[[1]])
-  by <- if (!is.null(rd$by_spec) && length(srcs) > 1) list(by = cg_val(rd$by_spec$vars), descending = cg_val(rd$by_spec$descending))
+  if (length(srcs) == 1 && all(is.na(in_vars))) {
+    return(srcs[[1]])
+  }
+  by <- if (!is.null(rd$by_spec) && length(srcs) > 1) {
+    list(by = cg_val(rd$by_spec$vars), descending = cg_val(rd$by_spec$descending))
+  }
   args <- c(list(cg_call("list", lapply(srcs, `[[`, "lang")), in_vars = cg_val(in_vars)), by)
-  cgi(cg_call("sas_rt_set_input", args),
-      sprintf("sas_rt_set_input(list(%s), %s)", paste(vapply(srcs, `[[`, "", "text"), collapse = ", "),
-              paste0(names(args)[-1], " = ", vapply(args[-1], cg_text, ""), collapse = ", ")))
+  cgi(
+    cg_call("sas_rt_set_input", args),
+    sprintf(
+      "sas_rt_set_input(list(%s), %s)",
+      paste(vapply(srcs, `[[`, "", "text"), collapse = ", "),
+      paste0(names(args)[-1], " = ", vapply(args[-1], cg_text, ""), collapse = ", ")
+    )
+  )
 }
 
 input_columns <- function(an) {
   rd <- if (length(an$readers) > 0) an$readers[[1]] else NULL
-  if (is.null(rd)) return(character())
-  if (rd$stmt == "input") return(unique(vctrs::list_unchop(lapply(an$readers, function(r) if (r$stmt == "input") input_var_names(r)), ptype = character(), name_spec = rlang::zap())))
-  c(vctrs::list_unchop(lapply(rd$datasets, `[[`, "out_names"), ptype = character(), name_spec = rlang::zap()),
-    vctrs::list_unchop(lapply(rd$datasets, function(d) d$options$in_var), ptype = character(), name_spec = rlang::zap()))
+  if (is.null(rd)) {
+    return(character())
+  }
+  if (rd$stmt == "input") {
+    return(unique(vctrs::list_unchop(
+      lapply(an$readers, function(r) if (r$stmt == "input") input_var_names(r)),
+      ptype = character(),
+      name_spec = rlang::zap()
+    )))
+  }
+  c(
+    vctrs::list_unchop(
+      lapply(rd$datasets, `[[`, "out_names"),
+      ptype = character(),
+      name_spec = rlang::zap()
+    ),
+    vctrs::list_unchop(
+      lapply(rd$datasets, function(d) d$options$in_var),
+      ptype = character(),
+      name_spec = rlang::zap()
+    )
+  )
 }
 
 # Stages common to L1/L2/L3 input preparation: WHERE, _N_, END=, FIRST./LAST.
-add_input_stages <- function(cx, include_n = TRUE, rd = if (length(cx$an$readers) > 0) cx$an$readers[[1]] else NULL) {
+add_input_stages <- function(
+  cx,
+  include_n = TRUE,
+  rd = if (length(cx$an$readers) > 0) cx$an$readers[[1]] else NULL
+) {
   an <- cx$an
-  if (include_n && "_n_" %in% an$order) add_stage(cx, "mutate", list(`_n_` = quote(as.numeric(dplyr::row_number()))))
+  if (include_n && "_n_" %in% an$order) {
+    add_stage(cx, "mutate", list(`_n_` = quote(as.numeric(dplyr::row_number()))))
+  }
   if (!is.null(rd) && !is.null(rd$end) && rd$stmt %in% c("set", "merge")) {
-    add_stage(cx, "mutate", stats::setNames(list(quote(as.numeric(dplyr::row_number() == dplyr::n()))), rd$end))
+    add_stage(
+      cx,
+      "mutate",
+      stats::setNames(list(quote(as.numeric(dplyr::row_number() == dplyr::n()))), rd$end)
+    )
   }
   by <- rd$by_spec
   if (!is.null(by) && !is.null(rd) && rd$stmt == "set") {
-    add_stage(cx, "raw", rlang::call2("sas_rt_check_sorted", cg_val(by$vars), cg_val(by$descending)))
+    add_stage(
+      cx,
+      "raw",
+      rlang::call2("sas_rt_check_sorted", cg_val(by$vars), cg_val(by$descending))
+    )
     flags <- list()
     for (k in seq_along(by$vars)) {
       keys <- rlang::syms(by$vars[seq_len(k)])
@@ -670,10 +1062,14 @@ add_stage <- function(cx, kind, code) {
 # indentation of its column.
 mutate_value_text <- function(x) {
   if (is.call(x) && identical(x[[1]], quote(dplyr::case_when))) {
-    parts <- vapply(seq_along(as.list(x))[-1L], function(i) {
-      nm <- names(as.list(x))[i]
-      paste0(if (!is.null(nm) && nzchar(nm)) paste0(nm, " = ") else "", cg_text(x[[i]]))
-    }, "")
+    parts <- vapply(
+      seq_along(as.list(x))[-1L],
+      function(i) {
+        nm <- names(as.list(x))[i]
+        paste0(if (!is.null(nm) && nzchar(nm)) paste0(nm, " = ") else "", cg_text(x[[i]]))
+      },
+      ""
+    )
     return(paste0("dplyr::case_when(\n      ", paste(parts, collapse = ",\n      "), "\n    )"))
   }
   cg_text(x)
@@ -693,7 +1089,8 @@ render_pipeline <- function(target, src, stages) {
   }
   x <- src
   for (s in merged) {
-    st <- switch(s$kind,
+    st <- switch(
+      s$kind,
       mutate = rlang::call2(quote(dplyr::mutate), !!!s$code),
       filter = rlang::call2(quote(dplyr::filter), s$code),
       raw = s$code
@@ -710,24 +1107,35 @@ new_guard <- function(cx) {
   paste0(".g", cx$n_guard)
 }
 
-and_guard <- function(guard, cond) if (is.null(guard)) cond else rlang::call2("&", rlang::sym(guard), cond)
+and_guard <- function(guard, cond) {
+  if (is.null(guard)) cond else rlang::call2("&", rlang::sym(guard), cond)
+}
 
 gen_vec_step <- function(an) {
   cx <- new_cx("vec", an)
   add_input_stages(cx)
   # Variables created by the step start missing (or at their RETAIN value).
   inputs <- input_columns(an)
-  init_vars <- Filter(function(v) {
-    inf <- an$info[[v]]
-    inf$kind == "data" && !v %in% inputs && !v %in% names(an$sum_plan)
-  }, an$order)
+  init_vars <- Filter(
+    function(v) {
+      inf <- an$info[[v]]
+      inf$kind == "data" && !v %in% inputs && !v %in% names(an$sum_plan)
+    },
+    an$order
+  )
   k0 <- NA_integer_
   if (length(init_vars) > 0) {
-    add_stage(cx, "mutate", stats::setNames(lapply(init_vars, function(v) proto_lang(an$info[[v]])), init_vars))
+    add_stage(
+      cx,
+      "mutate",
+      stats::setNames(lapply(init_vars, function(v) proto_lang(an$info[[v]])), init_vars)
+    )
     k0 <- length(cx$stages)
   }
   gen_vec_block(an$stmts, NULL, cx, top = TRUE)
-  if (!is.na(k0)) cx$stages <- drop_dead_inits(cx$stages, k0)
+  if (!is.na(k0)) {
+    cx$stages <- drop_dead_inits(cx$stages, k0)
+  }
   cx$stages <- apply_codegen_passes(cx$stages, list(an = an, reads_after = vec_reads_after(cx)))
 
   c(list(render_pipeline(".df", source_item(an), cx$stages)), vec_put_item(cx), vec_output_item(an))
@@ -752,11 +1160,32 @@ vec_reads_after <- function(cx) {
 drop_dead_inits <- function(stages, k0) {
   pending <- names(stages[[k0]]$code)
   dead <- character()
-  all_cols <- c("pick", "across", "c_across", "cur_data", "cur_data_all", "everything", "all_of", "any_of",
-                ".data", "starts_with", "ends_with", "matches", "contains", "num_range", "where", "get", "mget")
+  all_cols <- c(
+    "pick",
+    "across",
+    "c_across",
+    "cur_data",
+    "cur_data_all",
+    "everything",
+    "all_of",
+    "any_of",
+    ".data",
+    "starts_with",
+    "ends_with",
+    "matches",
+    "contains",
+    "num_range",
+    "where",
+    "get",
+    "mget"
+  )
   strings <- function(e) {
-    if (is.character(e)) return(e)
-    if (is.call(e) || is.pairlist(e)) return(unlist(lapply(as.list(e), strings)))
+    if (is.character(e)) {
+      return(e)
+    }
+    if (is.call(e) || is.pairlist(e)) {
+      return(unlist(lapply(as.list(e), strings)))
+    }
     character()
   }
   k <- k0 + 1L
@@ -770,14 +1199,20 @@ drop_dead_inits <- function(stages, k0) {
         break
       }
       v <- names(code)[j]
-      if (v %in% pending && !v %in% used) dead <- c(dead, v)
+      if (v %in% pending && !v %in% used) {
+        dead <- c(dead, v)
+      }
       pending <- setdiff(pending, c(used, v))
     }
     k <- k + 1L
   }
-  if (!length(dead)) return(stages)
+  if (!length(dead)) {
+    return(stages)
+  }
   keep <- !names(stages[[k0]]$code) %in% dead
-  if (!any(keep)) return(stages[-k0])
+  if (!any(keep)) {
+    return(stages[-k0])
+  }
   stages[[k0]]$code <- stages[[k0]]$code[keep]
   stages
 }
@@ -786,36 +1221,67 @@ drop_dead_inits <- function(stages, k0) {
 # (a row of `.df`), also for a PUT whose items are literals only (its line is
 # computed once).
 vec_put_lang <- function(cx) {
-  if (length(cx$puts) == 0) return(NULL)
+  if (length(cx$puts) == 0) {
+    return(NULL)
+  }
   sink <- rlang::sym(cx$sink)
   lines <- cg_call("list", lapply(cx$puts, `[[`, "line"))
-  guards <- cg_call("list", lapply(cx$puts, function(p) if (is.null(p$guard)) TRUE else rlang::call2("$", rlang::sym(".df"), rlang::sym(p$guard))))
-  assign_lang(sink, rlang::call2("c", sink, cg_call("sas_rt_put_rows", list(lines, guards, n = quote(nrow(.df))))))
+  guards <- cg_call(
+    "list",
+    lapply(cx$puts, function(p) {
+      if (is.null(p$guard)) TRUE else rlang::call2("$", rlang::sym(".df"), rlang::sym(p$guard))
+    })
+  )
+  assign_lang(
+    sink,
+    rlang::call2("c", sink, cg_call("sas_rt_put_rows", list(lines, guards, n = quote(nrow(.df)))))
+  )
 }
 
 # Its display: one argument of sas_rt_put_rows() per line, one PUT per line.
 vec_put_item <- function(cx) {
   x <- vec_put_lang(cx)
-  if (is.null(x)) return(list())
+  if (is.null(x)) {
+    return(list())
+  }
   rows <- x[[3]][[3]]
   args <- function(l, sep) paste(vapply(as.list(l)[-1L], cg_text, ""), collapse = sep)
-  list(cgi(x, sprintf("%s <- c(%s, sas_rt_put_rows(\n  list(%s),\n  list(%s),\n  n = nrow(.df)\n))", cx$sink, cx$sink,
-                      args(rows[[2]], ",\n       "), args(rows[[3]], ", "))))
+  list(cgi(
+    x,
+    sprintf(
+      "%s <- c(%s, sas_rt_put_rows(\n  list(%s),\n  list(%s),\n  n = nrow(.df)\n))",
+      cx$sink,
+      cx$sink,
+      args(rows[[2]], ",\n       "),
+      args(rows[[3]], ", ")
+    )
+  ))
 }
 
 select_lang <- function(o) {
   cols <- rlang::syms(o$vars)
-  if (any(o$vars != o$out_names)) names(cols) <- ifelse(o$vars == o$out_names, "", o$out_names)
+  if (any(o$vars != o$out_names)) {
+    names(cols) <- ifelse(o$vars == o$out_names, "", o$out_names)
+  }
   cg_call("dplyr::select", cols)
 }
 select_code <- function(o) cg_text(select_lang(o))
 
 vec_output_item <- function(an) {
-  if (length(an$dsir$slots$outputs) == 0) return(list())
+  if (length(an$dsir$slots$outputs) == 0) {
+    return(list())
+  }
   o <- an$dsir$slots$outputs[[1]]
   x <- cgi(rlang::sym(".df"))
   if (!is.null(an$output_pattern$cond)) {
-    x <- cgi_pipe(x, rlang::call2(quote(dplyr::filter), rlang::call2("sas_rt_true", rlang::sym(an$output_pattern$cond))), sep = " |>\n  ")
+    x <- cgi_pipe(
+      x,
+      rlang::call2(
+        quote(dplyr::filter),
+        rlang::call2("sas_rt_true", rlang::sym(an$output_pattern$cond))
+      ),
+      sep = " |>\n  "
+    )
   }
   x <- cgi_pipe(x, select_lang(o), sep = " |>\n  ")
   list(work_assign(o$name, x))
@@ -829,8 +1295,12 @@ work_assign <- function(name, x) {
 
 gen_vec_block <- function(stmts, guard, cx, top = FALSE) {
   for (i in seq_along(stmts)) {
-    if (top && i %in% cx$an$skip_top) next
-    if (top && gen_vec_carry(i, cx)) next
+    if (top && i %in% cx$an$skip_top) {
+      next
+    }
+    if (top && gen_vec_carry(i, cx)) {
+      next
+    }
     gen_vec_stmt(stmts[[i]], guard, cx)
   }
 }
@@ -843,19 +1313,29 @@ gen_vec_carry <- function(i, cx) {
   for (v in names(an$carry_plan)) {
     plan <- an$carry_plan[[v]]
     k <- which(vapply(plan$sets, `[[`, 0L, "idx") == i)
-    if (length(k) == 0) next
+    if (length(k) == 0) {
+      next
+    }
     hit <- TRUE
     set <- plan$sets[[k]]
     cv <- sprintf(".cv_%s_%d", v, seq_along(plan$sets))
     cs <- sprintf(".cs_%s_%d", v, seq_along(plan$sets))
-    cond <- if (is.null(set$cond)) TRUE else rlang::call2("sas_rt_true", gen_lang(sc_cond(set$cond), cx))
+    cond <- if (is.null(set$cond)) {
+      TRUE
+    } else {
+      rlang::call2("sas_rt_true", gen_lang(sc_cond(set$cond), cx))
+    }
     cx$inexact <- !is.null(set$cond)
     val <- coerce_var_lang(gen_lang(set$value, cx), v, an)
     cx$inexact <- FALSE
     add_stage(cx, "mutate", stats::setNames(list(val, cond), c(cv[k], cs[k])))
     if (i == plan$last) {
-      carry <- rlang::call2("sas_rt_carry", cg_call("list", rlang::syms(cv)), cg_call("list", rlang::syms(cs)),
-                    proto_lang(an$info[[v]]))
+      carry <- rlang::call2(
+        "sas_rt_carry",
+        cg_call("list", rlang::syms(cv)),
+        cg_call("list", rlang::syms(cs)),
+        proto_lang(an$info[[v]])
+      )
       add_stage(cx, "mutate", stats::setNames(list(carry), v))
     }
   }
@@ -865,8 +1345,13 @@ gen_vec_carry <- function(i, cx) {
 # `v = val` (or `v = if_else(guard, val, v)`) as a one-item mutate list.
 # `guard`: the name of a guard column or a condition.
 assign_item <- function(v, val, guard) {
-  if (is.character(guard)) guard <- rlang::sym(guard)
-  stats::setNames(list(if (is.null(guard)) val else cg_call("dplyr::if_else", list(guard, val, rlang::sym(v)))), v)
+  if (is.character(guard)) {
+    guard <- rlang::sym(guard)
+  }
+  stats::setNames(
+    list(if (is.null(guard)) val else cg_call("dplyr::if_else", list(guard, val, rlang::sym(v)))),
+    v
+  )
 }
 
 gen_vec_stmt <- function(s, guard, cx) {
@@ -874,7 +1359,8 @@ gen_vec_stmt <- function(s, guard, cx) {
   old <- cx$inexact
   cx$inexact <- isTRUE(old) || !is.null(guard)
   on.exit(cx$inexact <- old)
-  switch(s$stmt,
+  switch(
+    s$stmt,
     assign = {
       v <- s$target$name
       add_stage(cx, "mutate", assign_item(v, coerce_var_lang(gen_lang(s$value, cx), v, an), guard))
@@ -883,32 +1369,73 @@ gen_vec_stmt <- function(s, guard, cx) {
       v <- s$target$name
       plan <- an$sum_plan[[v]]
       e <- gen_lang(s$value, cx)
-      cum <- function(init) stats::setNames(list(rlang::call2("sas_rt_cumsum", e, cg_num(as.numeric(init)), quote(dplyr::n()))), v)
+      cum <- function(init) {
+        stats::setNames(
+          list(rlang::call2("sas_rt_cumsum", e, cg_num(as.numeric(init)), quote(dplyr::n()))),
+          v
+        )
+      }
       if (is.null(plan$reset_var)) {
         add_stage(cx, "mutate", cum(plan$init))
       } else {
-        add_stage(cx, "raw", rlang::expr(dplyr::group_by(.grp = cumsum(!!rlang::sym(plan$reset_var)))))
+        add_stage(
+          cx,
+          "raw",
+          rlang::expr(dplyr::group_by(.grp = cumsum(!!rlang::sym(plan$reset_var))))
+        )
         add_stage(cx, "mutate", cum(plan$reset_value))
         add_stage(cx, "raw", quote(dplyr::ungroup()))
       }
     },
     substr_assign = {
       v <- s$var
-      val <- cg_call("sas_rt_substr_assign", c(list(rlang::sym(v), gen_lang(s$pos, cx), if (!is.null(s$len)) gen_lang(s$len, cx),
-                                                 gen_lang(s$value, cx)), cg_at(s$line, s$col)))
+      val <- cg_call(
+        "sas_rt_substr_assign",
+        c(
+          list(
+            rlang::sym(v),
+            gen_lang(s$pos, cx),
+            if (!is.null(s$len)) gen_lang(s$len, cx),
+            gen_lang(s$value, cx)
+          ),
+          cg_at(s$line, s$col)
+        )
+      )
       add_stage(cx, "mutate", assign_item(v, val, guard))
     },
     "if" = gen_vec_if(s, guard, cx),
     subset_if = {
       cond <- rlang::call2("sas_rt_true", gen_lang(sc_cond(s$cond), cx))
-      add_stage(cx, "filter", if (is.null(guard)) cond else rlang::call2("!", rlang::call2("(", rlang::call2("&", rlang::sym(guard), rlang::call2("!", cond)))))
+      add_stage(
+        cx,
+        "filter",
+        if (is.null(guard)) {
+          cond
+        } else {
+          rlang::call2(
+            "!",
+            rlang::call2("(", rlang::call2("&", rlang::sym(guard), rlang::call2("!", cond)))
+          )
+        }
+      )
     },
-    delete = add_stage(cx, "filter", if (is.null(guard)) FALSE else rlang::call2("!", rlang::sym(guard))),
+    delete = add_stage(
+      cx,
+      "filter",
+      if (is.null(guard)) FALSE else rlang::call2("!", rlang::sym(guard))
+    ),
     do = gen_vec_block(s$body, guard, cx),
     select = gen_vec_select(s, guard, cx),
     put = {
-      g <- if (is.null(guard)) quote(rep(TRUE, nrow(.df))) else rlang::call2("$", rlang::sym(".df"), rlang::sym(guard))
-      cx$puts <- c(cx$puts, list(list(guard = guard, line = put_line_lang(s, with_mode(cx, "out"), g))))
+      g <- if (is.null(guard)) {
+        quote(rep(TRUE, nrow(.df)))
+      } else {
+        rlang::call2("$", rlang::sym(".df"), rlang::sym(guard))
+      }
+      cx$puts <- c(
+        cx$puts,
+        list(list(guard = guard, line = put_line_lang(s, with_mode(cx, "out"), g)))
+      )
     },
     NULL
   )
@@ -922,16 +1449,22 @@ if_chain <- function(s) {
   cur <- s
   repeat {
     th <- cur$then
-    if (th$stmt != "assign" || th$target$node != "var") return(NULL)
+    if (th$stmt != "assign" || th$target$node != "var") {
+      return(NULL)
+    }
     conds <- c(conds, list(cur$cond))
     vals <- c(vals, list(th))
     e <- cur[["else"]]
-    if (is.null(e)) break
+    if (is.null(e)) {
+      break
+    }
     if (e$stmt == "if") {
       cur <- e
       next
     }
-    if (e$stmt == "assign" && e$target$node == "var") return(list(conds = conds, vals = vals, default = e))
+    if (e$stmt == "assign" && e$target$node == "var") {
+      return(list(conds = conds, vals = vals, default = e))
+    }
     return(NULL)
   }
   list(conds = conds, vals = vals, default = NULL)
@@ -940,8 +1473,13 @@ if_chain <- function(s) {
 # `target = dplyr::case_when(...)` as a one-item mutate list.
 case_when_item <- function(target, conds, vals, default, guard) {
   arms <- unname(Map(function(c, v) rlang::call2("~", and_guard(guard, c), v), conds, vals))
-  tail <- if (!is.null(default) && is.null(guard)) list(.default = default) else {
-    c(if (!is.null(default)) list(rlang::call2("~", rlang::sym(guard), default)), list(.default = rlang::sym(target)))
+  tail <- if (!is.null(default) && is.null(guard)) {
+    list(.default = default)
+  } else {
+    c(
+      if (!is.null(default)) list(rlang::call2("~", rlang::sym(guard), default)),
+      list(.default = rlang::sym(target))
+    )
   }
   stats::setNames(list(cg_call("dplyr::case_when", c(arms, tail))), target)
 }
@@ -949,18 +1487,28 @@ case_when_item <- function(target, conds, vals, default, guard) {
 gen_vec_if <- function(s, guard, cx) {
   an <- cx$an
   ch <- if_chain(s)
-  targets <- unique(vapply(c(ch$vals, if (!is.null(ch$default)) list(ch$default)), function(a) a$target$name, ""))
+  targets <- unique(vapply(
+    c(ch$vals, if (!is.null(ch$default)) list(ch$default)),
+    function(a) a$target$name,
+    ""
+  ))
   if (!is.null(ch) && length(targets) == 1) {
     v <- targets
     old <- cx$inexact
     on.exit(cx$inexact <- old)
     conds <- lapply(seq_along(ch$conds), function(k) {
-      if (k > 1) cx$inexact <- TRUE
+      if (k > 1) {
+        cx$inexact <- TRUE
+      }
       rlang::call2("sas_rt_true", gen_lang(sc_cond(ch$conds[[k]]), cx))
     })
     cx$inexact <- TRUE
     vals <- lapply(ch$vals, function(a) coerce_var_lang(gen_lang(a$value, cx), v, an))
-    default <- if (is.null(ch$default)) NULL else coerce_var_lang(gen_lang(ch$default$value, cx), v, an)
+    default <- if (is.null(ch$default)) {
+      NULL
+    } else {
+      coerce_var_lang(gen_lang(ch$default$value, cx), v, an)
+    }
     if (length(conds) == 1 && is.null(default)) {
       add_stage(cx, "mutate", assign_item(v, vals[[1]], and_guard(guard, conds[[1]])))
     } else {
@@ -969,11 +1517,22 @@ gen_vec_if <- function(s, guard, cx) {
     return(invisible())
   }
   g <- new_guard(cx)
-  add_stage(cx, "mutate", stats::setNames(list(and_guard(guard, rlang::call2("sas_rt_true", gen_lang(sc_cond(s$cond), cx)))), g))
+  add_stage(
+    cx,
+    "mutate",
+    stats::setNames(
+      list(and_guard(guard, rlang::call2("sas_rt_true", gen_lang(sc_cond(s$cond), cx)))),
+      g
+    )
+  )
   gen_vec_stmt(s$then, g, cx)
   if (!is.null(s[["else"]])) {
     g2 <- new_guard(cx)
-    add_stage(cx, "mutate", stats::setNames(list(and_guard(guard, rlang::call2("!", rlang::sym(g)))), g2))
+    add_stage(
+      cx,
+      "mutate",
+      stats::setNames(list(and_guard(guard, rlang::call2("!", rlang::sym(g)))), g2)
+    )
     gen_vec_stmt(s[["else"]], g2, cx)
   }
 }
@@ -982,16 +1541,24 @@ gen_vec_if <- function(s, guard, cx) {
 # there is none).
 when_cond_lang <- function(w, sel, cx) {
   vals <- lapply(w$values, gen_lang, cx = cx)
-  if (!is.null(sel)) return(rlang::call2("sas_rt_true", rlang::call2("sas_rt_in", sel, cg_call("list", vals))))
+  if (!is.null(sel)) {
+    return(rlang::call2("sas_rt_true", rlang::call2("sas_rt_in", sel, cg_call("list", vals))))
+  }
   conds <- lapply(vals, function(v) rlang::call2("sas_rt_true", v))
-  if (length(conds) == 1) return(conds[[1]])
+  if (length(conds) == 1) {
+    return(conds[[1]])
+  }
   rlang::call2("(", Reduce(function(a, b) rlang::call2("|", a, b), conds))
 }
 
 gen_vec_select <- function(s, guard, cx) {
   an <- cx$an
   bodies <- c(lapply(s$whens, `[[`, "body"), list(s$otherwise))
-  all_assign <- all(vapply(bodies, function(b) b$stmt == "assign" && b$target$node == "var", logical(1)))
+  all_assign <- all(vapply(
+    bodies,
+    function(b) b$stmt == "assign" && b$target$node == "var",
+    logical(1)
+  ))
   sel <- if (is.null(s$expr)) NULL else gen_lang(s$expr, cx)
   old <- cx$inexact
   on.exit(cx$inexact <- old)
@@ -1016,7 +1583,11 @@ gen_vec_select <- function(s, guard, cx) {
     add_stage(cx, "mutate", stats::setNames(list(and_guard(rem, when_cond_lang(w, sel, cx))), g))
     gen_vec_stmt(w$body, g, cx)
     r <- new_guard(cx)
-    add_stage(cx, "mutate", stats::setNames(list(and_guard(rem, rlang::call2("!", rlang::sym(g)))), r))
+    add_stage(
+      cx,
+      "mutate",
+      stats::setNames(list(and_guard(rem, rlang::call2("!", rlang::sym(g)))), r)
+    )
     rem <- r
   }
   gen_vec_stmt(s$otherwise, rem, cx)
@@ -1039,14 +1610,24 @@ has_stmt <- function(stmts, kind) {
 # loud only when such an iteration happens).
 loop_read_why <- function(stmts) {
   readers <- c("set", "merge", "update", "input")
-  if (has_stmt(stmts, "return")) return("a RETURN statement in a DATA step with an iteration that executed no SET, MERGE or INPUT statement")
+  if (has_stmt(stmts, "return")) {
+    return(
+      "a RETURN statement in a DATA step with an iteration that executed no SET, MERGE or INPUT statement"
+    )
+  }
   known <- function(s) {
-    if (s$stmt %in% readers || !has_stmt(list(s), readers)) return(TRUE)
-    if (s$stmt %in% c("if", "do")) return(all(vapply(stmt_children(s), known, logical(1))))
+    if (s$stmt %in% readers || !has_stmt(list(s), readers)) {
+      return(TRUE)
+    }
+    if (s$stmt %in% c("if", "do")) {
+      return(all(vapply(stmt_children(s), known, logical(1))))
+    }
     FALSE
   }
   if (!all(vapply(stmts, known, logical(1)))) {
-    return("a DATA step iteration that executed no SET, MERGE or INPUT statement when a reading statement is in a SELECT group")
+    return(
+      "a DATA step iteration that executed no SET, MERGE or INPUT statement when a reading statement is in a SELECT group"
+    )
   }
   NULL
 }
@@ -1059,7 +1640,9 @@ gen_row_step <- function(an) {
   add <- function(...) L <<- c(L, lapply(list(...), function(x) if (is.language(x)) cgi(x) else x))
 
   has_input <- any(vapply(an$readers, function(r) r$stmt == "input", logical(1)))
-  if (has_input) add(cgi_assign(".inf", cgi(infile_open_lang(an))))
+  if (has_input) {
+    add(cgi_assign(".inf", cgi(infile_open_lang(an))))
+  }
   # each SET or MERGE statement owns a reader (`.r`, `.r2` ... for SET, `.m`
   # ... for MERGE; sas_rt_set_reader(), sas_rt_merge_reader()): its input here, the
   # reader object after the PDV
@@ -1071,31 +1654,71 @@ gen_row_step <- function(an) {
     notes <- if (length(ds_readers) > 1L) list(notes = cg_val(n_notes + seq_along(r$datasets)))
     if (r$stmt == "set") {
       pcx <- new_cx("vec", an)
-      if (rd$stmt != "input" && is.null(r$point)) add_input_stages(pcx, include_n = FALSE, rd = r)
+      if (rd$stmt != "input" && is.null(r$point)) {
+        add_input_stages(pcx, include_n = FALSE, rd = r)
+      }
       add(render_pipeline(rd_name(".in", r), source_item(an, r), pcx$stages))
       ahead <- if (!is.null(r$by_spec) && length(r$datasets) == 1L) list(ahead = TRUE)
-      rd_objs <- c(rd_objs, list(rlang::call2("<-", rs(".r"), rlang::call2("sas_rt_set_reader", rs(".in"), !!!c(notes, ahead)))))
+      rd_objs <- c(
+        rd_objs,
+        list(rlang::call2(
+          "<-",
+          rs(".r"),
+          rlang::call2("sas_rt_set_reader", rs(".in"), !!!c(notes, ahead))
+        ))
+      )
     } else if (r$stmt == "update") {
       # UPDATE: the observations of the step, each master observation with the
       # transactions of its BY group applied (sas_rt_update_reader())
       srcs <- lapply(r$datasets, ds_read_code, an = an, where = an$dsir$slots$where$effective)
       add(cgi(rlang::call2("<-", rs(".m_in"), cg_call("list", lapply(srcs, `[[`, "lang")))))
-      rd_objs <- c(rd_objs, list(rlang::call2("<-", rs(".u"), rlang::call2("sas_rt_update_reader", rs(".m_in"),
-        by = cg_val(r$by_spec$vars), descending = cg_val(r$by_spec$descending),
-        !!!c(if (identical(r$updatemode, "nomissingcheck")) list(missing = TRUE), list(line = as.integer(r$line)))))))
+      rd_objs <- c(
+        rd_objs,
+        list(rlang::call2(
+          "<-",
+          rs(".u"),
+          rlang::call2(
+            "sas_rt_update_reader",
+            rs(".m_in"),
+            by = cg_val(r$by_spec$vars),
+            descending = cg_val(r$by_spec$descending),
+            !!!c(
+              if (identical(r$updatemode, "nomissingcheck")) list(missing = TRUE),
+              list(line = as.integer(r$line))
+            )
+          )
+        ))
+      )
     } else {
       srcs <- lapply(r$datasets, ds_read_code, an = an, where = an$dsir$slots$where$effective)
-      merged_vars <- unique(vctrs::list_unchop(lapply(r$datasets, `[[`, "out_names"), ptype = character(), name_spec = rlang::zap()))
+      merged_vars <- unique(vctrs::list_unchop(
+        lapply(r$datasets, `[[`, "out_names"),
+        ptype = character(),
+        name_spec = rlang::zap()
+      ))
       add(cgi(rlang::call2("<-", rs(".m_in"), cg_call("list", lapply(srcs, `[[`, "lang")))))
       in_vars <- vapply(r$datasets, function(d) d$options$in_var %||% NA_character_, "")
       # a MERGE that is not the step's only reader at its top level may stop
       # before its last observation: the read counts are known only when it
       # read all of them (`check`)
-      check <- if (length(ds_readers) > 1L || !any(vapply(an$stmts, identical, NA, r))) list(check = as.integer(r$line))
-      rd_objs <- c(rd_objs, list(rlang::call2("<-", rs(".m"), rlang::call2("sas_rt_merge_reader", rs(".m_in"),
-        by = cg_val(r$by_spec$vars), descending = cg_val(r$by_spec$descending),
-        reset = rlang::call2("[", quote(pdv), cg_val(merged_vars)),
-        !!!c(if (!all(is.na(in_vars))) list(in_vars = cg_val(in_vars)), check, notes)))))
+      check <- if (length(ds_readers) > 1L || !any(vapply(an$stmts, identical, NA, r))) {
+        list(check = as.integer(r$line))
+      }
+      rd_objs <- c(
+        rd_objs,
+        list(rlang::call2(
+          "<-",
+          rs(".m"),
+          rlang::call2(
+            "sas_rt_merge_reader",
+            rs(".m_in"),
+            by = cg_val(r$by_spec$vars),
+            descending = cg_val(r$by_spec$descending),
+            reset = rlang::call2("[", quote(pdv), cg_val(merged_vars)),
+            !!!c(if (!all(is.na(in_vars))) list(in_vars = cg_val(in_vars)), check, notes)
+          )
+        ))
+      )
     }
     n_notes <- n_notes + length(r$datasets)
   }
@@ -1105,7 +1728,9 @@ gen_row_step <- function(an) {
       vals <- lapply(seq_len(arr$dim), function(k) {
         if (!is.null(arr$init) && k <= length(arr$init)) {
           if (arr$type == "char") sas_rt_char(arr$init[[k]], arr$len) else cg_num(arr$init[[k]])
-        } else miss
+        } else {
+          miss
+        }
       })
       add(rlang::call2("<-", rlang::sym(paste0(".ta_", arr$name)), rlang::call2("c", !!!vals)))
     } else {
@@ -1115,53 +1740,109 @@ gen_row_step <- function(an) {
 
   pdv_order <- union(an$order, c("_error_", "_n_"))
   # END=, IN= and POINT= variables start at 0, FIRST. and LAST. at 1 (seen before the
-  # first read: statements before SET, the DOW loop) [measured]
-  zero_auto <- unlist(lapply(an$readers, function(r) c(r$end, r$point, unlist(lapply(r$datasets, function(d) d$options$in_var)))))
+  # first read: statements before SET, the DOW loop)
+  zero_auto <- unlist(lapply(an$readers, function(r) {
+    c(r$end, r$point, unlist(lapply(r$datasets, function(d) d$options$in_var)))
+  }))
   pdv_vals <- lapply(pdv_order, function(v) {
     inf <- an$info[[v]]
     if (is.null(inf) || inf$kind == "auto") {
-      return(if (v == "_error_" || v %in% zero_auto) 0 else if (grepl("^(first|last)[.]", v)) 1 else NA_real_)
+      return(
+        if (v == "_error_" || v %in% zero_auto) {
+          0
+        } else if (grepl("^(first|last)[.]", v)) {
+          1
+        } else {
+          NA_real_
+        }
+      )
     }
     proto_lang(inf, use_init = isTRUE(inf$retained))
   })
-  add(cgi(rlang::call2("<-", rlang::sym("pdv"), cg_call("list", stats::setNames(pdv_vals, pdv_order))),
-          paste0("pdv <- list(\n", paste0("  ", r_name(pdv_order), " = ", vapply(pdv_vals, cg_text, ""), collapse = ",\n"), "\n)")))
+  add(cgi(
+    rlang::call2("<-", rlang::sym("pdv"), cg_call("list", stats::setNames(pdv_vals, pdv_order))),
+    paste0(
+      "pdv <- list(\n",
+      paste0("  ", r_name(pdv_order), " = ", vapply(pdv_vals, cg_text, ""), collapse = ",\n"),
+      "\n)"
+    )
+  ))
   dump_vars <- setdiff(an$order, c("_error_", "_n_"))
   dump_names <- vapply(dump_vars, function(v) an$info[[v]]$disp %||% v, "", USE.NAMES = FALSE)
   is_flag <- startsWith(dump_vars, "first.") | startsWith(dump_vars, "last.")
   if (any(is_flag)) {
     base <- sub("^[^.]*[.]", "", dump_vars[is_flag])
-    dump_names[is_flag] <- paste0(toupper(sub("[.].*$", "", dump_vars[is_flag])), ".",
-                                  vapply(base, function(v) an$info[[v]]$disp %||% v, "", USE.NAMES = FALSE))
+    dump_names[is_flag] <- paste0(
+      toupper(sub("[.].*$", "", dump_vars[is_flag])),
+      ".",
+      vapply(base, function(v) an$info[[v]]$disp %||% v, "", USE.NAMES = FALSE)
+    )
   }
-  dump_fmts <- Filter(Negate(is.null), lapply(stats::setNames(dump_vars, dump_vars), function(v) an$formats[[v]]))
-  dump_spec <- rlang::call2("sas_rt_dump_spec", cg_val(dump_vars), cg_val(dump_names),
-                            if (length(dump_fmts) == 0) quote(list())
-                            else cg_val(lapply(dump_fmts, function(f) f[c("name", "w", "d", "char", "text")])))
+  dump_fmts <- Filter(
+    Negate(is.null),
+    lapply(stats::setNames(dump_vars, dump_vars), function(v) an$formats[[v]])
+  )
+  dump_spec <- rlang::call2(
+    "sas_rt_dump_spec",
+    cg_val(dump_vars),
+    cg_val(dump_names),
+    if (length(dump_fmts) == 0) {
+      quote(list())
+    } else {
+      cg_val(lapply(dump_fmts, function(f) f[c("name", "w", "d", "char", "text")]))
+    }
+  )
   for (r in ds_readers) {
-    if (is.null(r$nobs)) next
-    nobs <- Reduce(function(a, b) rlang::call2("+", a, b), lapply(vapply(r$datasets, `[[`, "", "name"), function(nm) {
-      rlang::expr(nrow(work[[!!nm]]))
-    }))
+    if (is.null(r$nobs)) {
+      next
+    }
+    nobs <- Reduce(
+      function(a, b) rlang::call2("+", a, b),
+      lapply(vapply(r$datasets, `[[`, "", "name"), function(nm) {
+        rlang::expr(nrow(work[[!!nm]]))
+      })
+    )
     add(rlang::call2("<-", pdv_ref(r$nobs), nobs))
   }
-  reset_vars <- Filter(function(v) an$info[[v]]$kind == "data" && !isTRUE(an$info[[v]]$retained), an$order)
-  for (x in rd_objs) add(x)
+  reset_vars <- Filter(
+    function(v) an$info[[v]]$kind == "data" && !isTRUE(an$info[[v]]$retained),
+    an$order
+  )
+  for (x in rd_objs) {
+    add(x)
+  }
   # an object whose OUTPUT data set is written at the end of the step exists
   # also when its DECLARE did not run
-  for (ob in unique(vapply(an$hash_outputs, `[[`, "", "obj"))) add(assign_lang(obj_sym(ob), NULL))
+  for (ob in unique(vapply(an$hash_outputs, `[[`, "", "obj"))) {
+    add(assign_lang(obj_sym(ob), NULL))
+  }
   # the step state (sas_rt_step_state()): the PDV prototype, the values each
   # iteration resets, the variables of each output data set, the error dump,
   # the readers (an iteration that ran none of them ends the step)
   outputs <- lapply(an$dsir$slots$outputs, function(o) cg_val(o$vars))
-  rd_syms <- c(lapply(ds_readers, function(r) rlang::sym(rd_name(switch(r$stmt, set = ".r", update = ".u", ".m"), r))),
-               if (has_input) list(quote(.inf)))
-  add(rlang::call2("<-", rlang::sym(".st"), rlang::call2("sas_rt_step_state", quote(pdv),
-    !!!c(if (length(reset_vars)) list(reset = cg_val(reset_vars)),
-         if (length(outputs)) list(outputs = cg_call("list", outputs)),
-         list(dump = dump_spec),
-         if (length(rd_syms)) list(readers = cg_call("list", rd_syms))))))
-  if (an$lag_sites > 0) add(quote(.lags <- new.env()))
+  rd_syms <- c(
+    lapply(ds_readers, function(r) {
+      rlang::sym(rd_name(switch(r$stmt, set = ".r", update = ".u", ".m"), r))
+    }),
+    if (has_input) list(quote(.inf))
+  )
+  add(rlang::call2(
+    "<-",
+    rlang::sym(".st"),
+    rlang::call2(
+      "sas_rt_step_state",
+      quote(pdv),
+      !!!c(
+        if (length(reset_vars)) list(reset = cg_val(reset_vars)),
+        if (length(outputs)) list(outputs = cg_call("list", outputs)),
+        list(dump = dump_spec),
+        if (length(rd_syms)) list(readers = cg_call("list", rd_syms))
+      )
+    )
+  ))
+  if (an$lag_sites > 0) {
+    add(quote(.lags <- new.env()))
+  }
 
   cx$sync_each <- "_error_" %in% an$uses || has_stmt(an$stmts, c("put", "call", "file", "input"))
   body <- gen_row_block(an$stmts, cx)
@@ -1169,28 +1850,50 @@ gen_row_step <- function(an) {
   # the loop: begin the iteration, run the step's statements (how they ended:
   # .status), the error dump, the implicit OUTPUT
   status <- rlang::call2("<-", rlang::sym(".status"), rlang::call2("sas_rt_iter_run", brace(body)))
-  dump <- rlang::call2("sas_rt_iter_dump", rlang::sym("pdv"), rlang::sym(".st"), !!!if (has_input) list(rlang::sym(".inf")))
+  dump <- rlang::call2(
+    "sas_rt_iter_dump",
+    rlang::sym("pdv"),
+    rlang::sym(".st"),
+    !!!if (has_input) list(rlang::sym(".inf"))
+  )
   out_if <- if (implicit_output) rlang::expr(if (.status == "ok") sas_rt_write_pdv(.st, pdv))
   loop <- list(
     quote(pdv <- sas_rt_iter_begin(.st, pdv)),
     status,
-    if (has_input) quote(if (.status == "stop" && !is.null(.inf$pdv)) pdv[names(.inf$pdv)] <- .inf$pdv),
+    if (has_input) {
+      quote(if (.status == "stop" && !is.null(.inf$pdv)) pdv[names(.inf$pdv)] <- .inf$pdv)
+    },
     err_sync(),
     rlang::expr(.log <- c(.log, !!dump)),
     if (has_input) quote(sas_rt_input_iter_end(.inf)),
     out_if,
     # STOP, or an iteration that ran no reader (sas_rt_iter_done())
-    rlang::call2("if", rlang::call2("sas_rt_iter_done", quote(.st), quote(.status), !!!if (!is.null(why <- loop_read_why(an$stmts))) list(why)), quote(break))
+    rlang::call2(
+      "if",
+      rlang::call2(
+        "sas_rt_iter_done",
+        quote(.st),
+        quote(.status),
+        !!!if (!is.null(why <- loop_read_why(an$stmts))) list(why)
+      ),
+      quote(break)
+    )
   )
   loop <- Filter(Negate(is.null), loop)
   add(cgi(rlang::call2("repeat", brace(loop))))
-  if (length(ds_readers)) add(quote(sas_rt_step_end(.st)))
+  if (length(ds_readers)) {
+    add(quote(sas_rt_step_end(.st)))
+  }
   # the data sets of hash object OUTPUT calls
-  for (o in an$hash_outputs) add(work_assign(o$name, cgi(rlang::call2("sas_rt_hash_written", obj_sym(o$obj), o$name))))
+  for (o in an$hash_outputs) {
+    add(work_assign(o$name, cgi(rlang::call2("sas_rt_hash_written", obj_sym(o$obj), o$name))))
+  }
   for (k in seq_along(an$dsir$slots$outputs)) {
     o <- an$dsir$slots$outputs[[k]]
     x <- cgi(rlang::call2("sas_rt_step_output", rlang::sym(".st"), k))
-    if (any(o$vars != o$out_names)) x <- cgi_pipe(x, select_lang(o), sep = " |>\n  ")
+    if (any(o$vars != o$out_names)) {
+      x <- cgi_pipe(x, select_lang(o), sep = " |>\n  ")
+    }
     add(work_assign(o$name, x))
   }
   L
@@ -1200,14 +1903,18 @@ gen_row_step <- function(an) {
 
 # The name of a reader's run-time object: `.r` for the first SET or MERGE
 # statement of the step, `.r2` for the second one ...
-rd_name <- function(base, r) if (identical(r$ds_k, 1L) || is.null(r$ds_k)) base else paste0(base, r$ds_k)
+rd_name <- function(base, r) {
+  if (identical(r$ds_k, 1L) || is.null(r$ds_k)) base else paste0(base, r$ds_k)
+}
 
 pdv_ref <- function(v) rlang::call2("$", rlang::sym("pdv"), rlang::sym(v))
 assign_lang <- function(target, value) rlang::call2("<-", target, value)
 brace <- function(body) rlang::call2("{", !!!body)
 err_sync <- function() quote(pdv <- sas_rt_err_sync(pdv))
 
-coerce_lang <- function(x, type, len) if (type == "char") rlang::call2("sas_rt_char", x, as.integer(len)) else x
+coerce_lang <- function(x, type, len) {
+  if (type == "char") rlang::call2("sas_rt_char", x, as.integer(len)) else x
+}
 coerce_var_lang <- function(x, name, an) {
   inf <- an$info[[name]]
   coerce_lang(x, inf$type, inf$len)
@@ -1218,24 +1925,39 @@ gen_row_block <- function(stmts, cx) {
   # reads `_ERROR_` or writes lines of its own (PUT, CALL routines) between
   # them; otherwise once at the end of the iteration
   sync_each <- cx$sync_each %||% TRUE
-  unlist(lapply(stmts, function(s) {
-    code <- gen_row_stmt(s, cx)
-    if (sync_each && length(code) > 0 && !s$stmt %in% c("if", "do", "select") && stmt_may_error(s)) code <- c(code, list(err_sync()))
-    code
-  }), recursive = FALSE) %||% list()
+  unlist(
+    lapply(stmts, function(s) {
+      code <- gen_row_stmt(s, cx)
+      if (
+        sync_each && length(code) > 0 && !s$stmt %in% c("if", "do", "select") && stmt_may_error(s)
+      ) {
+        code <- c(code, list(err_sync()))
+      }
+      code
+    }),
+    recursive = FALSE
+  ) %||%
+    list()
 }
 
 # The display lines of L3 statements (2-space indentation, as the rest of the
 # generated text).
-row_lines <- function(objs) unlist(lapply(objs, function(x) strsplit(cg_deparse(x), "\n", fixed = TRUE)[[1]]))
+row_lines <- function(objs) {
+  unlist(lapply(objs, function(x) strsplit(cg_deparse(x), "\n", fixed = TRUE)[[1]]))
+}
 
 # A condition whose evaluation may raise a data error: evaluate it first so
 # _ERROR_ is set before the branch runs.
 row_cond <- function(e, cx, out_name) {
-  if (!expr_may_error(e)) return(list(pre = list(), cond = rlang::call2("sas_rt_true", gen_lang(e, cx))))
+  if (!expr_may_error(e)) {
+    return(list(pre = list(), cond = rlang::call2("sas_rt_true", gen_lang(e, cx))))
+  }
   cx$n_tmp <- cx$n_tmp + 1L
   v <- rlang::sym(paste0(".c", cx$n_tmp))
-  list(pre = list(assign_lang(v, rlang::call2("sas_rt_true", gen_lang(e, cx))), err_sync()), cond = v)
+  list(
+    pre = list(assign_lang(v, rlang::call2("sas_rt_true", gen_lang(e, cx))), err_sync()),
+    cond = v
+  )
 }
 
 gen_row_stmt <- function(s, cx) {
@@ -1247,11 +1969,20 @@ gen_row_stmt <- function(s, cx) {
 # data set), for the WARNING about multiple lengths.
 declare_lengths <- function(s, an) {
   ds <- Find(function(a) identical(a$tag, "dataset"), s$args)
-  if (is.null(ds)) return(list())
-  if (!identical(ds$value$node, "str")) abort_unsupported("DATASET: other than a quoted data set name", s$line)
+  if (is.null(ds)) {
+    return(list())
+  }
+  if (!identical(ds$value$node, "str")) {
+    abort_unsupported("DATASET: other than a quoted data set name", s$line)
+  }
   nm <- tolower(trimws(ds$value$value))
   m <- an$meta[[nm]]
-  if (is.null(m)) abort_unsupported(paste0("DATASET: '", ds$value$value, "' (not a WORK data set of the program)"), s$line)
+  if (is.null(m)) {
+    abort_unsupported(
+      paste0("DATASET: '", ds$value$value, "' (not a WORK data set of the program)"),
+      s$line
+    )
+  }
   ch <- Filter(function(v) identical(m$type[[v]], "char"), m$vars)
   lens <- lapply(m$len[ch], as.integer)
   list(.work = quote(work), .lengths = cg_call("c", stats::setNames(lens, ch)))
@@ -1266,9 +1997,12 @@ obj_site <- function(e) paste(e$obj, e$method, e$line, e$col %||% 0L)
 method_call_lang <- function(e, cx, stmt = FALSE) {
   args <- lapply(e$args, function(a) gen_lang(a$value, cx))
   names(args) <- vapply(e$args, function(a) a$tag %||% "", "")
-  if (all(!nzchar(names(args)))) names(args) <- NULL
+  if (all(!nzchar(names(args)))) {
+    names(args) <- NULL
+  }
   # (a statement whose call can fail: .stmt)
-  fails <- stmt && e$method %in% c("add", "find", "check", "replace", "remove", "first", "last", "next", "prev")
+  fails <- stmt &&
+    e$method %in% c("add", "find", "check", "replace", "remove", "first", "last", "next", "prev")
   call_args <- c(list(obj_sym(e$obj), e$method, quote(pdv)), args, if (fails) list(.stmt = TRUE))
   assign_lang(quote(pdv), rlang::call2("sas_rt_hash_call", !!!call_args))
 }
@@ -1279,18 +2013,30 @@ method_call_lang <- function(e, cx, stmt = FALSE) {
 # (the order of evaluation is kept); otherwise not supported.
 hoist_methods <- function(s, cx) {
   ex <- switch(s$stmt, assign = list(s$value), "if" = , subset_if = list(s$cond), NULL)
-  if (is.null(ex)) return(list())
+  if (is.null(ex)) {
+    return(list())
+  }
   calls <- list()
   walk_expr(ex[[1]], function(x) if (identical(x$node, "method")) calls[[length(calls) + 1L]] <<- x)
-  if (!length(calls)) return(list())
-  if (length(calls) > 1L) abort_unsupported("several method calls in one statement", s$line)
+  if (!length(calls)) {
+    return(list())
+  }
+  if (length(calls) > 1L) {
+    abort_unsupported("several method calls in one statement", s$line)
+  }
   e <- calls[[1]]
   rest <- ex[[1]]
   others <- character()
   walk_expr(rest, function(x) if (identical(x$node, "var")) others <<- c(others, x$name))
   arg_reads <- unlist(lapply(e$args, function(a) expr_reads(a$value)))
-  if (length(setdiff(others, arg_reads)) || (s$stmt == "assign" && !identical(ex[[1]], e) && length(others))) {
-    abort_unsupported(paste0("a ", toupper(e$method), " method call in an expression that also reads variables"), s$line)
+  if (
+    length(setdiff(others, arg_reads)) ||
+      (s$stmt == "assign" && !identical(ex[[1]], e) && length(others))
+  ) {
+    abort_unsupported(
+      paste0("a ", toupper(e$method), " method call in an expression that also reads variables"),
+      s$line
+    )
   }
   cx$hoisted[[obj_site(e)]] <- TRUE
   list(method_call_lang(e, cx))
@@ -1299,14 +2045,26 @@ hoist_methods <- function(s, cx) {
 gen_row_stmt1 <- function(s, cx) {
   an <- cx$an
   g <- function(e) gen_lang(e, cx)
-  switch(s$stmt,
+  switch(
+    s$stmt,
     declare = if (s$class == "hiter") {
-      list(assign_lang(obj_sym(s$name), rlang::call2("sas_rt_hiter_new", obj_sym(s$hash), .line = as.integer(s$line))))
+      list(assign_lang(
+        obj_sym(s$name),
+        rlang::call2("sas_rt_hiter_new", obj_sym(s$hash), .line = as.integer(s$line))
+      ))
     } else {
       args <- lapply(s$args, function(a) g(a$value))
       names(args) <- vapply(s$args, function(a) a$tag %||% "", "")
-      if (length(args) && any(!nzchar(names(args)))) abort_unsupported("a DECLARE HASH argument without its tag", s$line)
-      list(assign_lang(obj_sym(s$name), rlang::call2("sas_rt_hash_new", !!!c(args, declare_lengths(s, an), list(.line = as.integer(s$line))))))
+      if (length(args) && any(!nzchar(names(args)))) {
+        abort_unsupported("a DECLARE HASH argument without its tag", s$line)
+      }
+      list(assign_lang(
+        obj_sym(s$name),
+        rlang::call2(
+          "sas_rt_hash_new",
+          !!!c(args, declare_lengths(s, an), list(.line = as.integer(s$line)))
+        )
+      ))
     },
     method = list(method_call_lang(s$call, cx, stmt = TRUE)),
     assign = {
@@ -1319,18 +2077,34 @@ gen_row_stmt1 <- function(s, cx) {
       }
     },
     sum = {
-      ref <- if (identical(s$target$node, "array_ref")) gen_array_lang(s$target, cx) else var_lang(s$target$name, cx)
+      ref <- if (identical(s$target$node, "array_ref")) {
+        gen_array_lang(s$target, cx)
+      } else {
+        var_lang(s$target$name, cx)
+      }
       list(assign_lang(ref, rlang::call2("sas_f_sum", ref, g(s$value))))
     },
     substr_assign = {
       ref <- var_lang(s$var, cx)
-      list(assign_lang(ref, cg_call("sas_rt_substr_assign", c(list(ref, g(s$pos), if (is.null(s$len)) NULL else g(s$len), g(s$value)),
-                                                           cg_at(s$line, s$col)))))
+      list(assign_lang(
+        ref,
+        cg_call(
+          "sas_rt_substr_assign",
+          c(
+            list(ref, g(s$pos), if (is.null(s$len)) NULL else g(s$len), g(s$value)),
+            cg_at(s$line, s$col)
+          )
+        )
+      ))
     },
     "if" = {
       rc <- row_cond(sc_cond(s$cond), cx)
       then <- brace(gen_row_block(list(s$then), cx))
-      out <- if (is.null(s[["else"]])) rlang::call2("if", rc$cond, then) else rlang::call2("if", rc$cond, then, brace(gen_row_block(list(s[["else"]]), cx)))
+      out <- if (is.null(s[["else"]])) {
+        rlang::call2("if", rc$cond, then)
+      } else {
+        rlang::call2("if", rc$cond, then, brace(gen_row_block(list(s[["else"]]), cx)))
+      }
       c(rc$pre, list(out))
     },
     subset_if = list(rlang::expr(if (!sas_rt_true(!!g(sc_cond(s$cond)))) sas_rt_delete())),
@@ -1342,89 +2116,203 @@ gen_row_stmt1 <- function(s, cx) {
     do = gen_row_do(s, cx),
     select = gen_row_select(s, cx),
     set = if (!is.null(s$point)) {
-      list(rlang::call2("<-", quote(pdv), rlang::call2("sas_rt_set_point", rlang::sym(rd_name(".r", s)), quote(pdv), pdv_ref(s$point))))
+      list(rlang::call2(
+        "<-",
+        quote(pdv),
+        rlang::call2("sas_rt_set_point", rlang::sym(rd_name(".r", s)), quote(pdv), pdv_ref(s$point))
+      ))
     } else {
-      list(rlang::call2("<-", quote(pdv), rlang::call2("sas_rt_set_next", rlang::sym(rd_name(".r", s)), quote(pdv))))
+      list(rlang::call2(
+        "<-",
+        quote(pdv),
+        rlang::call2("sas_rt_set_next", rlang::sym(rd_name(".r", s)), quote(pdv))
+      ))
     },
     input = c(
-      list(assign_lang(rlang::sym("pdv"), rlang::expr(sas_rt_input_stmt(.inf, pdv, !!input_spec_lang(s, an))))),
-      if (!is.null(an$infile$opts$end)) list(assign_lang(pdv_ref(an$infile$opts$end), quote(sas_rt_input_at_end(.inf))))
+      list(assign_lang(
+        rlang::sym("pdv"),
+        rlang::expr(sas_rt_input_stmt(.inf, pdv, !!input_spec_lang(s, an)))
+      )),
+      if (!is.null(an$infile$opts$end)) {
+        list(assign_lang(pdv_ref(an$infile$opts$end), quote(sas_rt_input_at_end(.inf))))
+      }
     ),
     update = c(
-      list(rlang::call2("<-", quote(pdv), rlang::call2("sas_rt_set_next", rlang::sym(rd_name(".u", s)), quote(pdv)))),
-      if (!is.null(s$end)) list(assign_lang(pdv_ref(s$end), rlang::call2("sas_rt_update_at_end", rlang::sym(rd_name(".u", s)))))
+      list(rlang::call2(
+        "<-",
+        quote(pdv),
+        rlang::call2("sas_rt_set_next", rlang::sym(rd_name(".u", s)), quote(pdv))
+      )),
+      if (!is.null(s$end)) {
+        list(assign_lang(
+          pdv_ref(s$end),
+          rlang::call2("sas_rt_update_at_end", rlang::sym(rd_name(".u", s)))
+        ))
+      }
     ),
-    merge = list(rlang::call2("<-", quote(pdv), rlang::call2("sas_rt_merge_next", rlang::sym(rd_name(".m", s)), quote(pdv),
-                                                     !!!if (!is.null(s$end)) list(end = s$end)))),
+    merge = list(rlang::call2(
+      "<-",
+      quote(pdv),
+      rlang::call2(
+        "sas_rt_merge_next",
+        rlang::sym(rd_name(".m", s)),
+        quote(pdv),
+        !!!if (!is.null(s$end)) list(end = s$end)
+      )
+    )),
     output = {
-      targets <- if (length(s$targets) == 0) integer() else {
+      targets <- if (length(s$targets) == 0) {
+        integer()
+      } else {
         k <- match(s$targets, vapply(an$dsir$slots$outputs, `[[`, "", "name"))
-        if (anyNA(k)) abort_syntax(paste0("OUTPUT to ", toupper(s$targets[is.na(k)][1]), " which is not on the DATA statement"), s$line)
+        if (anyNA(k)) {
+          abort_syntax(
+            paste0(
+              "OUTPUT to ",
+              toupper(s$targets[is.na(k)][1]),
+              " which is not on the DATA statement"
+            ),
+            s$line
+          )
+        }
         k
       }
       output_langs(targets)
     },
     put = if (length(s$items) == 1L && identical(s$items[[1]]$kind, "all")) {
-      list(assign_lang(rlang::sym(cx$sink), rlang::call2("c", rlang::sym(cx$sink), rlang::call2("sas_rt_put_all", quote(pdv), quote(.st)))))
+      list(assign_lang(
+        rlang::sym(cx$sink),
+        rlang::call2(
+          "c",
+          rlang::sym(cx$sink),
+          rlang::call2("sas_rt_put_all", quote(pdv), quote(.st))
+        )
+      ))
     } else {
-      list(assign_lang(rlang::sym(cx$sink), rlang::call2("c", rlang::sym(cx$sink), put_line_lang(s, cx))))
+      list(assign_lang(
+        rlang::sym(cx$sink),
+        rlang::call2("c", rlang::sym(cx$sink), put_line_lang(s, cx))
+      ))
     },
-    call = if (s$routine %in% c("missing", "sortn", "sortc")) gen_row_call_vars(s, cx) else if (s$routine == "execute") {
+    call = if (s$routine %in% c("missing", "sortn", "sortc")) {
+      gen_row_call_vars(s, cx)
+    } else if (s$routine == "execute") {
       # the %PUT lines of its macro code go to the log between the PUT lines
-      list(assign_lang(rlang::sym(".log"), rlang::call2("c", rlang::sym(".log"),
-                                                        cg_call("sas_rt_call_execute", list(rlang::sym(".symtab"), g(s$args[[1]]), .line = as.integer(s$line))))))
+      list(assign_lang(
+        rlang::sym(".log"),
+        rlang::call2(
+          "c",
+          rlang::sym(".log"),
+          cg_call(
+            "sas_rt_call_execute",
+            list(rlang::sym(".symtab"), g(s$args[[1]]), .line = as.integer(s$line))
+          )
+        )
+      ))
     } else {
-      args <- lapply(s$args, function(a) cg_call("sas_rt_chr_arg", list(g(a), s$routine, .line = as.integer(s$line))))
-      list(cg_call("sas_rt_symput", c(list(rlang::sym(".symtab"), args[[1]], args[[2]], trim = s$routine == "symputx"),
-                                   if (length(args) >= 3) list(scope = args[[3]]))))
+      args <- lapply(s$args, function(a) {
+        cg_call("sas_rt_chr_arg", list(g(a), s$routine, .line = as.integer(s$line)))
+      })
+      list(cg_call(
+        "sas_rt_symput",
+        c(
+          list(rlang::sym(".symtab"), args[[1]], args[[2]], trim = s$routine == "symputx"),
+          if (length(args) >= 3) list(scope = args[[3]])
+        )
+      ))
     },
     list()
   )
 }
 
 output_langs <- function(ks) {
-  list(rlang::call2("sas_rt_write_pdv", rlang::sym(".st"), rlang::sym("pdv"), !!!if (length(ks)) list(cg_val(as.integer(ks)))))
+  list(rlang::call2(
+    "sas_rt_write_pdv",
+    rlang::sym(".st"),
+    rlang::sym("pdv"),
+    !!!if (length(ks)) list(cg_val(as.integer(ks)))
+  ))
 }
 
 # CALL MISSING / SORTN / SORTC on variables and array elements.
 gen_row_call_vars <- function(s, cx) {
   an <- cx$an
-  refs <- lapply(s$targets, function(t) if (t$node == "var") var_lang(t$name, cx) else gen_array_lang(t, cx))
+  refs <- lapply(s$targets, function(t) {
+    if (t$node == "var") var_lang(t$name, cx) else gen_array_lang(t, cx)
+  })
   if (s$routine == "missing") {
-    return(Map(function(ref, t) {
-      ty <- expr_type(t, an)
-      assign_lang(ref, if (ty$type == "char") strrep(" ", ty$len) else NA_real_)
-    }, refs, s$targets))
+    return(Map(
+      function(ref, t) {
+        ty <- expr_type(t, an)
+        assign_lang(ref, if (ty$type == "char") strrep(" ", ty$len) else NA_real_)
+      },
+      refs,
+      s$targets
+    ))
   }
   cx$n_tmp <- cx$n_tmp + 1L
   tmp <- rlang::sym(paste0(".srt", cx$n_tmp))
-  c(list(assign_lang(tmp, rlang::call2("sas_rt_sort_values", cg_call("list", refs)))),
-    Map(function(ref, k) assign_lang(ref, rlang::call2("[[", tmp, k)), refs, seq_along(refs)))
+  c(
+    list(assign_lang(tmp, rlang::call2("sas_rt_sort_values", cg_call("list", refs)))),
+    Map(function(ref, k) assign_lang(ref, rlang::call2("[[", tmp, k)), refs, seq_along(refs))
+  )
 }
 
 gen_row_do <- function(s, cx) {
   g <- function(e) gen_lang(e, cx)
   body <- gen_row_block(s$body, cx)
-  if (s$kind == "block") return(body)
+  if (s$kind == "block") {
+    return(body)
+  }
   cx$n_tmp <- cx$n_tmp + 1L
   k <- cx$n_tmp
   tmp <- function(stem) rlang::sym(paste0(".", stem, k))
   brk_unless <- function(cond) rlang::call2("if", rlang::call2("!", cond), quote(break))
-  if (s$kind == "while") return(list(rlang::call2("repeat", brace(c(list(brk_unless(rlang::call2("sas_rt_true", g(s$cond)))), body)))))
+  if (s$kind == "while") {
+    return(list(rlang::call2(
+      "repeat",
+      brace(c(list(brk_unless(rlang::call2("sas_rt_true", g(s$cond)))), body))
+    )))
+  }
   plain <- !loop_ctl(s, "continue")
   if (s$kind == "until" && plain) {
     # the body, then the test (CONTINUE would skip the test: the form below)
-    return(list(rlang::call2("repeat", brace(c(body, list(rlang::call2("if", rlang::call2("sas_rt_true", g(s$cond)), quote(break))))))))
+    return(list(rlang::call2(
+      "repeat",
+      brace(c(body, list(rlang::call2("if", rlang::call2("sas_rt_true", g(s$cond)), quote(break)))))
+    )))
   }
   if (s$kind == "until") {
-    return(list(assign_lang(tmp("first"), TRUE), rlang::call2("repeat", brace(c(list(
-      rlang::call2("if", rlang::call2("&&", rlang::call2("!", tmp("first")), rlang::call2("sas_rt_true", g(s$cond))), quote(break)),
-      assign_lang(tmp("first"), FALSE)), body)))))
+    return(list(
+      assign_lang(tmp("first"), TRUE),
+      rlang::call2(
+        "repeat",
+        brace(c(
+          list(
+            rlang::call2(
+              "if",
+              rlang::call2(
+                "&&",
+                rlang::call2("!", tmp("first")),
+                rlang::call2("sas_rt_true", g(s$cond))
+              ),
+              quote(break)
+            ),
+            assign_lang(tmp("first"), FALSE)
+          ),
+          body
+        ))
+      )
+    ))
   }
   ref <- var_lang(s$var, cx)
   if (s$kind == "list") {
-    return(list(rlang::call2("for", tmp("v"), cg_call("list", lapply(s$values, g)),
-                     brace(c(list(assign_lang(ref, coerce_var_lang(tmp("v"), s$var, cx$an))), body)))))
+    return(list(rlang::call2(
+      "for",
+      tmp("v"),
+      cg_call("list", lapply(s$values, g)),
+      brace(c(list(assign_lang(ref, coerce_var_lang(tmp("v"), s$var, cx$an))), body))
+    )))
   }
   wu <- s$while_until
   const <- function(e) !is.null(e) && identical(e$node, "num")
@@ -1433,7 +2321,11 @@ gen_row_do <- function(s, cx) {
     by <- if (is.null(s$by)) 1 else g(s$by)
     return(list(
       assign_lang(ref, g(s$from)),
-      rlang::call2("while", rlang::call2("sas_rt_do_test", ref, g(s$to), by), brace(c(body, list(assign_lang(ref, rlang::expr(!!ref + !!by))))))
+      rlang::call2(
+        "while",
+        rlang::call2("sas_rt_do_test", ref, g(s$to), by),
+        brace(c(body, list(assign_lang(ref, rlang::expr(!!ref + !!by)))))
+      )
     ))
   }
   # the start, TO and BY are evaluated before the index is assigned
@@ -1443,15 +2335,27 @@ gen_row_do <- function(s, cx) {
     assign_lang(tmp("by"), if (is.null(s$by)) 1 else g(s$by)),
     assign_lang(ref, tmp("from")),
     assign_lang(tmp("first"), TRUE),
-    rlang::call2("repeat", brace(c(
-      list(rlang::call2("if", rlang::call2("!", tmp("first")), brace(c(
-        if (identical(wu$kind, "until")) list(rlang::call2("if", rlang::call2("sas_rt_true", g(wu$cond)), quote(break))),
-        list(assign_lang(ref, rlang::expr(!!ref + !!tmp("by"))))
-      )))),
-      list(assign_lang(tmp("first"), FALSE), brk_unless(rlang::call2("sas_rt_do_test", ref, tmp("to"), tmp("by")))),
-      if (identical(wu$kind, "while")) list(brk_unless(rlang::call2("sas_rt_true", g(wu$cond)))),
-      body
-    )))
+    rlang::call2(
+      "repeat",
+      brace(c(
+        list(rlang::call2(
+          "if",
+          rlang::call2("!", tmp("first")),
+          brace(c(
+            if (identical(wu$kind, "until")) {
+              list(rlang::call2("if", rlang::call2("sas_rt_true", g(wu$cond)), quote(break)))
+            },
+            list(assign_lang(ref, rlang::expr(!!ref + !!tmp("by"))))
+          ))
+        )),
+        list(
+          assign_lang(tmp("first"), FALSE),
+          brk_unless(rlang::call2("sas_rt_do_test", ref, tmp("to"), tmp("by")))
+        ),
+        if (identical(wu$kind, "while")) list(brk_unless(rlang::call2("sas_rt_true", g(wu$cond)))),
+        body
+      ))
+    )
   )
 }
 
@@ -1459,9 +2363,15 @@ gen_row_do <- function(s, cx) {
 # acts on this loop (outside nested DO loops)?
 loop_ctl <- function(s, what) {
   has <- function(x) {
-    if (is.null(x)) return(FALSE)
-    if (x$stmt == what) return(TRUE)
-    if (x$stmt == "do" && x$kind != "block") return(FALSE)
+    if (is.null(x)) {
+      return(FALSE)
+    }
+    if (x$stmt == what) {
+      return(TRUE)
+    }
+    if (x$stmt == "do" && x$kind != "block") {
+      return(FALSE)
+    }
     any(vapply(stmt_children(x), has, NA))
   }
   any(vapply(s$body, has, NA))
@@ -1475,21 +2385,33 @@ gen_row_select <- function(s, cx) {
     sel <- paste0(".s", cx$n_tmp)
     pre <- list(assign_lang(rlang::sym(sel), gen_lang(s$expr, cx)))
   }
-  other <- if (s$has_otherwise) gen_row_stmt(s$otherwise, cx) else list(rlang::call2("sas_rt_select_error", as.integer(s$line)))
+  other <- if (s$has_otherwise) {
+    gen_row_stmt(s$otherwise, cx)
+  } else {
+    list(rlang::call2("sas_rt_select_error", as.integer(s$line)))
+  }
   # the WHEN chain from the last clause up: `if (c1) {..} else if (c2) {..} else {..}`
   conds <- lapply(s$whens, when_cond_lang, sel = if (!is.null(sel)) rlang::sym(sel), cx = cx)
   bodies <- lapply(s$whens, function(w) brace(gen_row_stmt(w$body, cx)))
-  chain <- if (length(s$whens) == 0) other else {
+  chain <- if (length(s$whens) == 0) {
+    other
+  } else {
     acc <- if (length(other)) brace(other)
     for (k in rev(seq_along(s$whens))) {
-      acc <- if (is.null(acc)) rlang::call2("if", conds[[k]], bodies[[k]]) else rlang::call2("if", conds[[k]], bodies[[k]], acc)
+      acc <- if (is.null(acc)) {
+        rlang::call2("if", conds[[k]], bodies[[k]])
+      } else {
+        rlang::call2("if", conds[[k]], bodies[[k]], acc)
+      }
     }
     list(acc)
   }
   out <- c(pre, chain)
   # LEAVE leaves the SELECT group: the SELECT runs inside a one-pass loop
   # whose `break` is the LEAVE
-  if (!select_ctl(s, "leave")) return(out)
+  if (!select_ctl(s, "leave")) {
+    return(out)
+  }
   if (select_ctl(s, "continue", nested = TRUE)) {
     abort_unsupported("CONTINUE inside a SELECT group that holds a LEAVE", s$line)
   }
@@ -1501,10 +2423,18 @@ gen_row_select <- function(s, cx) {
 # groups when `nested`)?
 select_ctl <- function(s, what, nested = FALSE) {
   has <- function(x) {
-    if (is.null(x)) return(FALSE)
-    if (x$stmt == what) return(TRUE)
-    if (x$stmt == "do" && x$kind != "block") return(FALSE)
-    if (x$stmt == "select" && !nested) return(FALSE)
+    if (is.null(x)) {
+      return(FALSE)
+    }
+    if (x$stmt == what) {
+      return(TRUE)
+    }
+    if (x$stmt == "do" && x$kind != "block") {
+      return(FALSE)
+    }
+    if (x$stmt == "select" && !nested) {
+      return(FALSE)
+    }
     any(vapply(stmt_children(x), has, NA))
   }
   any(vapply(stmt_children(s), has, NA))
@@ -1515,27 +2445,54 @@ select_ctl <- function(s, what, nested = FALSE) {
 translate_step <- function(step, meta, level = "auto") {
   ct_reset()
   an <- sas_analyze(step, meta, level)
-  title <- if (step$null) "_NULL_" else paste(toupper(vapply(step$outputs, `[[`, "", "name")), collapse = " ")
+  title <- if (step$null) {
+    "_NULL_"
+  } else {
+    paste(toupper(vapply(step$outputs, `[[`, "", "name")), collapse = " ")
+  }
   header <- c(
     sprintf("# ---- DATA %s (SAS line %d) -- level %s", title, as.integer(step$line), an$level),
     paste0("# ", an$level, ": ", paste(an$reasons, collapse = "; "))
   )
   body <- if (an$level == "L3") gen_row_step(an) else gen_vec_step(an)
   if (!is.null(an$file)) {
-    body <- c(list(cgi(quote(.fput <- character()))), body,
-              list(cgi(rlang::call2("sas_rt_file_write", an$file$path, quote(.fput), mod = isTRUE(an$file$mod)))))
+    body <- c(
+      list(cgi(quote(.fput <- character()))),
+      body,
+      list(cgi(rlang::call2(
+        "sas_rt_file_write",
+        an$file$path,
+        quote(.fput),
+        mod = isTRUE(an$file$mod)
+      )))
+    )
   }
   uninit <- uninit_vars(an)
-  notes <- c(compile_notes(),
-             if (length(uninit) > 0) sprintf("NOTE: Variable %s is uninitialized.",
-                                             vapply(uninit, function(v) an$info[[v]]$disp %||% v, "")))
+  notes <- c(
+    compile_notes(),
+    if (length(uninit) > 0) {
+      sprintf(
+        "NOTE: Variable %s is uninitialized.",
+        vapply(uninit, function(v) an$info[[v]]$disp %||% v, "")
+      )
+    }
+  )
+  items <- vapply(body, cgi_text, "")
   list(
     # `exprs`: the language objects that run; `code`: their display
-    code = paste(c(header, vapply(body, cgi_text, "")), collapse = "\n"), exprs = lapply(body, cgi_run),
-    # the structures the display is rendered from (the tidy form of sas_script())
+    code = paste(c(header, items), collapse = "\n"),
+    exprs = lapply(body, cgi_run),
+    # the structures the display is rendered from (the tidy form of sas_script()),
+    # the comment lines above them and the text of each (sas_script() lays the
+    # step out again for the column of its body)
     disp = lapply(body, cgi_disp),
-    level = an$level, reasons = an$reasons,
-    line = step$line, outputs = c(vapply(an$dsir$slots$outputs, `[[`, "", "name"), names(an$hash_outputs)), meta = out_meta(an),
+    header = header,
+    items = items,
+    level = an$level,
+    reasons = an$reasons,
+    line = step$line,
+    outputs = c(vapply(an$dsir$slots$outputs, `[[`, "", "name"), names(an$hash_outputs)),
+    meta = out_meta(an),
     compile_notes = notes
   )
 }

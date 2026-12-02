@@ -38,38 +38,70 @@
 
 proc_registry <- list(
   # PROC COMPARE: the listing is rendered from the computed comparison
-  compare = list(compute = function(df, spec, settings) compare_compute(df, spec, settings),
-                 form = list(step_spec = function(step, meta, last) compare_step_spec(step, meta, last),
-                             outputs = function(spec) compare_form_outputs(spec)),
-                 templates = c(CompareDatasets = "compare.datasets"),
-                 listing = function(tables, settings) compare_render(tables[[1L]], settings$linesize)),
-  means = list(compute = function(d, spec, settings) means_compute(d, spec), templates = c(Summary = "base.summary"),
-               ods_output = function(tables, spec, line) means_ods_output(tables, spec, line),
-               form = list(step_spec = function(step, meta, last) means_step_spec(step, meta, last),
-                           outputs = function(spec) means_form_outputs(spec))),
+  compare = list(
+    compute = function(df, spec, settings) compare_compute(df, spec, settings),
+    form = list(
+      step_spec = function(step, meta, last) compare_step_spec(step, meta, last),
+      outputs = function(spec) compare_form_outputs(spec)
+    ),
+    templates = c(CompareDatasets = "compare.datasets"),
+    listing = function(tables, settings) compare_render(tables[[1L]], settings$linesize)
+  ),
+  means = list(
+    compute = function(d, spec, settings) means_compute(d, spec),
+    templates = c(Summary = "base.summary"),
+    ods_output = function(tables, spec, line) means_ods_output(tables, spec, line),
+    form = list(
+      step_spec = function(step, meta, last) means_step_spec(step, meta, last),
+      outputs = function(spec) means_form_outputs(spec)
+    )
+  ),
   # no procedure title line; the tables of a step are written page by page
-  tabulate = list(compute = function(d, spec, settings) tab_compute_out(d, spec, settings), templates = c(Table = "base.tabulate"),
-                  proctitle = FALSE, titles = function(titles, r) tab_listing_titles(titles, r),
-                  listing = function(tables, settings) tab_listing_tables(tables, settings$linesize),
-                  ods_output = function(tables, spec, line) tab_output_data(tables, spec, line),
-                  form = list(step_spec = function(step, meta, last) tab_step_spec(step, meta, last),
-                              outputs = function(spec) tab_form_outputs(spec),
-                              run_warnings = TRUE)),
+  tabulate = list(
+    compute = function(d, spec, settings) tab_compute_out(d, spec, settings),
+    templates = c(Table = "base.tabulate"),
+    proctitle = FALSE,
+    titles = function(titles, r) tab_listing_titles(titles, r),
+    listing = function(tables, settings) tab_listing_tables(tables, settings$linesize),
+    ods_output = function(tables, spec, line) tab_output_data(tables, spec, line),
+    form = list(
+      step_spec = function(step, meta, last) tab_step_spec(step, meta, last),
+      outputs = function(spec) tab_form_outputs(spec),
+      run_warnings = TRUE
+    )
+  ),
   # the procedure title is part of the listing of the tables (freq_listing_tables())
-  freq = list(compute = function(d, spec, settings) freq_compute(d, spec), templates = c(Freq = "base.freq.lines"),
-              listing = function(tables, settings) freq_listing_tables(tables, settings$center),
-              form = list(step_spec = function(step, meta, last) freq_step_spec(step, meta, last),
-                          outputs = function(spec) freq_form_outputs(spec))),
+  freq = list(
+    compute = function(d, spec, settings) freq_compute(d, spec),
+    templates = c(Freq = "base.freq.lines"),
+    listing = function(tables, settings) freq_listing_tables(tables, settings$center),
+    form = list(
+      step_spec = function(step, meta, last) freq_step_spec(step, meta, last),
+      outputs = function(spec) freq_form_outputs(spec)
+    )
+  ),
   # NOPRINT with OUTPUT OUT= only (block U1): no listing
   # printed output: the lines of proc_univariate_print.R (with their centring units)
-  univariate = list(compute = function(d, spec, settings) univ_compute(d, spec, settings$linesize), templates = character(),
-                    proctitle = FALSE, titles = function(titles, r) univ_listing_titles(titles, r$tables),
-                    listing = function(tables, settings) do.call(lst_c, lapply(tables, function(t) attr(t, "lines", exact = TRUE))),
-                    form = list(step_spec = function(step, meta, last) univ_step_spec(step, meta, last),
-                                outputs = function(spec) univ_form_outputs(spec))),
+  univariate = list(
+    compute = function(d, spec, settings) univ_compute(d, spec, settings$linesize),
+    templates = character(),
+    proctitle = FALSE,
+    titles = function(titles, r) univ_listing_titles(titles, r$tables),
+    listing = function(tables, settings) {
+      do.call(lst_c, lapply(tables, function(t) attr(t, "lines", exact = TRUE)))
+    },
+    form = list(
+      step_spec = function(step, meta, last) univ_step_spec(step, meta, last),
+      outputs = function(spec) univ_form_outputs(spec)
+    )
+  ),
   # one table per page (BY group); no procedure title
-  print = list(compute = function(d, spec, settings) print_compute(d, spec), templates = c(Print = "base.print"),
-               proctitle = FALSE, listing = function(tables, settings) print_listing_tables(tables, settings$linesize))
+  print = list(
+    compute = function(d, spec, settings) print_compute(d, spec),
+    templates = c(Print = "base.print"),
+    proctitle = FALSE,
+    listing = function(tables, settings) print_listing_tables(tables, settings$linesize)
+  )
 )
 proc_registry_alias <- c(summary = "means")
 
@@ -77,13 +109,20 @@ proc_registry_entry <- function(name) {
   name <- tolower(name)
   key <- if (name %in% names(proc_registry_alias)) proc_registry_alias[[name]] else name
   e <- proc_registry[[key]]
-  if (is.null(e)) rlang::abort(paste0("PROC ", toupper(name), " is not in the PROC registry"), class = "sasonr_internal_error")
+  if (is.null(e)) {
+    rlang::abort(
+      paste0("PROC ", toupper(name), " is not in the PROC registry"),
+      class = "sasonr_internal_error"
+    )
+  }
   e
 }
 
 # Whether procedure `name` (as written) has its procedure form (spec 12).
 proc_has_form <- function(name) {
-  if (!rlang::is_string(name)) return(FALSE)
+  if (!rlang::is_string(name)) {
+    return(FALSE)
+  }
   name <- tolower(name)
   key <- if (name %in% names(proc_registry_alias)) proc_registry_alias[[name]] else name
   !is.null(proc_registry[[key]]$form)
@@ -92,7 +131,12 @@ proc_has_form <- function(name) {
 # The procedure form part of the registry entry of `name` (fails when it has none).
 proc_form_entry <- function(name) {
   f <- proc_registry_entry(name)$form
-  if (is.null(f)) rlang::abort(paste0("PROC ", toupper(name), " has no procedure form"), class = "sasonr_internal_error")
+  if (is.null(f)) {
+    rlang::abort(
+      paste0("PROC ", toupper(name), " has no procedure form"),
+      class = "sasonr_internal_error"
+    )
+  }
   f
 }
 
@@ -120,7 +164,13 @@ sas_rt_proc <- function(name, df, spec, settings, inputs = NULL) {
   if (proc_has_form(name)) {
     # a step of sas_proc_step(): the procedure form computes it (proc_form.R)
     pf <- rt_diag()$proc_form
-    return(if (!is.null(pf)) proc_form_of_step(pf, name, df, spec, settings, inputs) else proc_compute(name, df, spec, settings, inputs))
+    return(
+      if (!is.null(pf)) {
+        proc_form_of_step(pf, name, df, spec, settings, inputs)
+      } else {
+        proc_compute(name, df, spec, settings, inputs)
+      }
+    )
   }
   res <- proc_compute(name, df, spec, settings)
   proc_merge_diag(sas_rt_active(), res)
@@ -149,7 +199,10 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
   e <- proc_registry_entry(name)
   # the further inputs of the step (PROC COMPARE COMPARE=) reach the computation in its spec
   res <- e$compute(df, if (length(inputs)) c(spec, list(inputs = inputs)) else spec, settings)
-  diag <- proc_result_diag(reads_reset = isTRUE(res$reads_reset), freq_lines = isTRUE(res$freq_lines))
+  diag <- proc_result_diag(
+    reads_reset = isTRUE(res$reads_reset),
+    freq_lines = isTRUE(res$freq_lines)
+  )
   reqs <- settings$ods_output
   # PROC PRINT: the engine writes the WARNING of a pending request (run.R)
   if (length(reqs) > 0 && !tolower(name) %in% c("print", "freq")) {
@@ -161,11 +214,24 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
     diag$ods_notes <- ods$notes
     diag$ods_missing <- ods$missing
     clash <- intersect(names(ods$data), names(res$data))
-    if (length(clash) > 0) abort_unsupported(paste0("an ODS OUTPUT data set that is also an OUTPUT data set (WORK.", toupper(clash[1]), ")"), spec$line)
+    if (length(clash) > 0) {
+      abort_unsupported(
+        paste0(
+          "an ODS OUTPUT data set that is also an OUTPUT data set (WORK.",
+          toupper(clash[1]),
+          ")"
+        ),
+        spec$line
+      )
+    }
     res$data <- c(ods$data, res$data)
   }
   listing <- if (is.null(e$listing)) {
-    render_listing_tables(res$tables, paste0("The ", toupper(name), " Procedure"), settings$linesize)
+    render_listing_tables(
+      res$tables,
+      paste0("The ", toupper(name), " Procedure"),
+      settings$linesize
+    )
   } else {
     e$listing(res$tables, settings)
   }
@@ -179,10 +245,19 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
   # PROC FREQ output that is not an ODS table yet (freq_table_lines()) is a
   # part of the listing only: the tables of the result leave it out (the
   # result records it, `diag$freq_lines`)
-  tables <- Filter(function(tb) !identical(attr(tb, "template", exact = TRUE), "base.freq.lines"), res$tables)
+  tables <- Filter(
+    function(tb) !identical(attr(tb, "template", exact = TRUE), "base.freq.lines"),
+    res$tables
+  )
   validate_sasonr_proc_result(new_sasonr_proc_result(
-    tables = tables, out = res$data, listing = listing, messages = res$events %||% character(),
-    macro = res$macro %||% list(), pages = pages, groups = groups, diag = diag
+    tables = tables,
+    out = res$data,
+    listing = listing,
+    messages = res$events %||% character(),
+    macro = res$macro %||% list(),
+    pages = pages,
+    groups = groups,
+    diag = diag
   ))
 }
 
@@ -193,11 +268,20 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
 # entry with `titles = function(titles, r)` places them itself, `r` holding
 # the listing, the tables and the pages and BY groups of the listing
 # (TABULATE per BY group, UNIVARIATE per analysis variable).
-proc_listing_titles <- function(name, titles, listing, tables = list(), pages = NULL, groups = NULL) {
+proc_listing_titles <- function(
+  name,
+  titles,
+  listing,
+  tables = list(),
+  pages = NULL,
+  groups = NULL
+) {
   name <- tolower(name)
   key <- if (name %in% names(proc_registry_alias)) proc_registry_alias[[name]] else name
   place <- proc_registry[[key]]$titles
-  if (is.null(place)) return(sas_rt_titles_once(titles, listing))
+  if (is.null(place)) {
+    return(sas_rt_titles_once(titles, listing))
+  }
   place(titles, list(listing = listing, tables = tables, pages = pages, groups = groups))
 }
 
@@ -218,13 +302,20 @@ proc_listing_titles <- function(name, titles, listing, tables = list(), pages = 
 # the input recorded), syntax-check mode outputs and SYSERR, the listing and
 # the ODS destinations; the engine (engine_exec_steps()) the source echo.
 proc_merge_session <- function(s, res, step) {
-  if (!inherits(s, "SasSession")) rlang::abort("`s` must be a session.", class = "sasonr_internal_error")
+  if (!inherits(s, "SasSession")) {
+    rlang::abort("`s` must be a session.", class = "sasonr_internal_error")
+  }
   if (!inherits(res, "sasonr_proc_result")) {
-    rlang::abort(paste0("PROC ", toupper(step$name), " gave no procedure result to merge"), class = "sasonr_internal_error")
+    rlang::abort(
+      paste0("PROC ", toupper(step$name), " gave no procedure result to merge"),
+      class = "sasonr_internal_error"
+    )
   }
   proc_merge_diag(s, res)
   meta <- sas_rt_store(s$work, res$out)
-  if (length(meta)) s$meta[names(meta)] <- meta
+  if (length(meta)) {
+    s$meta[names(meta)] <- meta
+  }
   list(listing = res$listing, tables = res$tables, meta = meta)
 }
 
@@ -232,20 +323,36 @@ proc_merge_session <- function(s, res, step) {
 # procedure form does not do itself: the step diagnostics and the automatic
 # macro variables (no session: nothing to merge into).
 proc_merge_diag <- function(s, res) {
-  if (is.null(s)) return(invisible(res))
+  if (is.null(s)) {
+    return(invisible(res))
+  }
   rt <- s$rt
-  if (length(res$messages) > 0) rt$proc_notes <- c(rt$proc_notes, res$messages)
+  if (length(res$messages) > 0) {
+    rt$proc_notes <- c(rt$proc_notes, res$messages)
+  }
   d <- res$diag
-  if (isTRUE(d$reads_reset)) rt$reads <- list()
-  if (isTRUE(d$freq_lines)) rt$freq_lines <- TRUE
-  if (length(d$ods_notes)) rt$ods_notes <- c(rt$ods_notes, d$ods_notes)
-  if (length(d$ods_missing)) rt$ods_missing <- c(rt$ods_missing, d$ods_missing)
+  if (isTRUE(d$reads_reset)) {
+    rt$reads <- list()
+  }
+  if (isTRUE(d$freq_lines)) {
+    rt$freq_lines <- TRUE
+  }
+  if (length(d$ods_notes)) {
+    rt$ods_notes <- c(rt$ods_notes, d$ods_notes)
+  }
+  if (length(d$ods_missing)) {
+    rt$ods_missing <- c(rt$ods_missing, d$ods_missing)
+  }
   if (length(res$macro)) {
     for (nm in names(res$macro)) {
       m <- res$macro[[nm]]
       assign(nm, m$value, envir = s$macro$globals)
       # an unknown value fails loud when it is read, not silently wrong
-      if (!is.null(m$unknown)) mac_auto_unknown(s$macro, nm, m$unknown) else s$macro$auto_unknown[[nm]] <- NULL
+      if (!is.null(m$unknown)) {
+        mac_auto_unknown(s$macro, nm, m$unknown)
+      } else {
+        s$macro$auto_unknown[[nm]] <- NULL
+      }
     }
   }
   invisible(res)
@@ -265,7 +372,10 @@ listing_templates <- list(
 render_listing <- function(table, ls, ps = NULL) {
   f <- listing_templates[[attr(table, "template", exact = TRUE)]]
   if (is.null(f)) {
-    rlang::abort(paste0("No listing template ", attr(table, "template", exact = TRUE)), class = "sasonr_internal_error")
+    rlang::abort(
+      paste0("No listing template ", attr(table, "template", exact = TRUE)),
+      class = "sasonr_internal_error"
+    )
   }
   f(table, ls, ps)
 }

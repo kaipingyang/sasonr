@@ -11,39 +11,78 @@
 
 # Function catalogue ------------------------------------------------------
 
-fn_spec <- function(type, min, max = min, len = NA) list(type = type, min = min, max = max, len = len)
+fn_spec <- function(type, min, max = min, len = NA) {
+  list(type = type, min = min, max = max, len = len)
+}
 
 fn_table <- list(
-  sum = fn_spec("num", 1, Inf), n = fn_spec("num", 1, Inf), nmiss = fn_spec("num", 1, Inf),
-  mean = fn_spec("num", 1, Inf), min = fn_spec("num", 1, Inf), max = fn_spec("num", 1, Inf),
-  round = fn_spec("num", 1, 2), mod = fn_spec("num", 2), int = fn_spec("num", 1),
-  abs = fn_spec("num", 1), floor = fn_spec("num", 1), ceil = fn_spec("num", 1),
-  sqrt = fn_spec("num", 1), exp = fn_spec("num", 1), log = fn_spec("num", 1),
-  log10 = fn_spec("num", 1), sign = fn_spec("num", 1), missing = fn_spec("num", 1),
-  coalesce = fn_spec("num", 1, Inf), mdy = fn_spec("num", 3), year = fn_spec("num", 1),
-  month = fn_spec("num", 1), day = fn_spec("num", 1), qtr = fn_spec("num", 1),
-  weekday = fn_spec("num", 1), today = fn_spec("num", 0), date = fn_spec("num", 0),
-  datepart = fn_spec("num", 1), timepart = fn_spec("num", 1), hour = fn_spec("num", 1),
-  minute = fn_spec("num", 1), second = fn_spec("num", 1), hms = fn_spec("num", 3),
-  intck = fn_spec("num", 3), intnx = fn_spec("num", 3, 4), index = fn_spec("num", 2),
-  indexc = fn_spec("num", 2, Inf), length = fn_spec("num", 1), lengthn = fn_spec("num", 1),
-  cats = fn_spec("char", 1, Inf, 200L), catt = fn_spec("char", 1, Inf, 200L),
-  cat = fn_spec("char", 1, Inf, 200L), catx = fn_spec("char", 2, Inf, 200L),
-  trim = fn_spec("char", 1, 1, "arg"), trimn = fn_spec("char", 1, 1, "arg"),
-  strip = fn_spec("char", 1, 1, "arg"), left = fn_spec("char", 1, 1, "arg"),
-  right = fn_spec("char", 1, 1, "arg"), upcase = fn_spec("char", 1, 1, "arg"),
-  lowcase = fn_spec("char", 1, 1, "arg"), propcase = fn_spec("char", 1, 1, "arg"),
-  reverse = fn_spec("char", 1, 1, "arg"), substr = fn_spec("char", 2, 3, "arg"),
+  sum = fn_spec("num", 1, Inf),
+  n = fn_spec("num", 1, Inf),
+  nmiss = fn_spec("num", 1, Inf),
+  mean = fn_spec("num", 1, Inf),
+  min = fn_spec("num", 1, Inf),
+  max = fn_spec("num", 1, Inf),
+  round = fn_spec("num", 1, 2),
+  mod = fn_spec("num", 2),
+  int = fn_spec("num", 1),
+  abs = fn_spec("num", 1),
+  floor = fn_spec("num", 1),
+  ceil = fn_spec("num", 1),
+  sqrt = fn_spec("num", 1),
+  exp = fn_spec("num", 1),
+  log = fn_spec("num", 1),
+  log10 = fn_spec("num", 1),
+  sign = fn_spec("num", 1),
+  missing = fn_spec("num", 1),
+  coalesce = fn_spec("num", 1, Inf),
+  mdy = fn_spec("num", 3),
+  year = fn_spec("num", 1),
+  month = fn_spec("num", 1),
+  day = fn_spec("num", 1),
+  qtr = fn_spec("num", 1),
+  weekday = fn_spec("num", 1),
+  today = fn_spec("num", 0),
+  date = fn_spec("num", 0),
+  datepart = fn_spec("num", 1),
+  timepart = fn_spec("num", 1),
+  hour = fn_spec("num", 1),
+  minute = fn_spec("num", 1),
+  second = fn_spec("num", 1),
+  hms = fn_spec("num", 3),
+  intck = fn_spec("num", 3),
+  intnx = fn_spec("num", 3, 4),
+  index = fn_spec("num", 2),
+  indexc = fn_spec("num", 2, Inf),
+  length = fn_spec("num", 1),
+  lengthn = fn_spec("num", 1),
+  cats = fn_spec("char", 1, Inf, 200L),
+  catt = fn_spec("char", 1, Inf, 200L),
+  cat = fn_spec("char", 1, Inf, 200L),
+  catx = fn_spec("char", 2, Inf, 200L),
+  trim = fn_spec("char", 1, 1, "arg"),
+  trimn = fn_spec("char", 1, 1, "arg"),
+  strip = fn_spec("char", 1, 1, "arg"),
+  left = fn_spec("char", 1, 1, "arg"),
+  right = fn_spec("char", 1, 1, "arg"),
+  upcase = fn_spec("char", 1, 1, "arg"),
+  lowcase = fn_spec("char", 1, 1, "arg"),
+  propcase = fn_spec("char", 1, 1, "arg"),
+  reverse = fn_spec("char", 1, 1, "arg"),
+  substr = fn_spec("char", 2, 3, "arg"),
   ksubstr = fn_spec("char", 2, 3, "arg"),
-  scan = fn_spec("char", 2, 3, 200L), compress = fn_spec("char", 1, 2, "arg"),
-  tranwrd = fn_spec("char", 3, 3, 200L), translate = fn_spec("char", 3, 3, "arg"),
+  scan = fn_spec("char", 2, 3, 200L),
+  compress = fn_spec("char", 1, 2, "arg"),
+  tranwrd = fn_spec("char", 3, 3, 200L),
+  translate = fn_spec("char", 3, 3, "arg"),
   coalescec = fn_spec("char", 1, Inf, 200L)
 )
 
 # lag, lag2, dif3 ... -> list(kind, n) or NULL
 lag_kind <- function(name) {
   sp <- split_trailing_digits(name)
-  if (!sp$base %in% c("lag", "dif")) return(NULL)
+  if (!sp$base %in% c("lag", "dif")) {
+    return(NULL)
+  }
   list(kind = sp$base, n = if (is.na(sp$width)) 1L else sp$width)
 }
 
@@ -89,8 +128,16 @@ an_where <- function(e, st) {
   an_expr(e, st)
 }
 
-reg_var <- function(st, name, type = NA_character_, len = NA_integer_, kind = "data",
-                    disp = name, retained = FALSE, init = NULL) {
+reg_var <- function(
+  st,
+  name,
+  type = NA_character_,
+  len = NA_integer_,
+  kind = "data",
+  disp = name,
+  retained = FALSE,
+  init = NULL
+) {
   inf <- st$info[[name]]
   if (is.null(inf)) {
     st$order <- c(st$order, name)
@@ -101,7 +148,9 @@ reg_var <- function(st, name, type = NA_character_, len = NA_integer_, kind = "d
       inf$type <- type
       inf$len <- len
     }
-    if (retained) inf$retained <- TRUE
+    if (retained) {
+      inf$retained <- TRUE
+    }
     if (!is.null(init)) inf$init <- init
   }
   st$info[[name]] <- inf
@@ -118,9 +167,12 @@ resolve_items <- function(items, st, line = NULL, register = TRUE) {
   out <- character()
   disp <- character()
   for (it in items) {
-    names <- switch(it$kind,
+    names <- switch(
+      it$kind,
       name = {
-        if (!is.null(it$text)) disp[it$name] <- it$text
+        if (!is.null(it$text)) {
+          disp[it$name] <- it$text
+        }
         it$name
       },
       range = {
@@ -135,28 +187,50 @@ resolve_items <- function(items, st, line = NULL, register = TRUE) {
       pos_range = {
         a <- match(it$from, st$order)
         b <- match(it$to, st$order)
-        if (is.na(a) || is.na(b) || a > b) abort_syntax(paste0("invalid variable range ", it$from, "--", it$to), line)
+        if (is.na(a) || is.na(b) || a > b) {
+          abort_syntax(paste0("invalid variable range ", it$from, "--", it$to), line)
+        }
         st$order[a:b]
       },
-      prefix = st$order[startsWith(st$order, it$prefix) & vapply(st$order, function(v) st$info[[v]]$kind == "data", logical(1))],
+      prefix = st$order[
+        startsWith(st$order, it$prefix) &
+          vapply(st$order, function(v) st$info[[v]]$kind == "data", logical(1))
+      ],
       array = {
         arr <- st$arrays[[it$name]]
-        if (is.null(arr)) abort_syntax(paste0("'", it$name, "' is not an array"), line)
-        if (arr$temporary) abort_unsupported("temporary arrays in variable lists", line)
+        if (is.null(arr)) {
+          abort_syntax(paste0("'", it$name, "' is not an array"), line)
+        }
+        if (arr$temporary) {
+          abort_unsupported("temporary arrays in variable lists", line)
+        }
         arr$elems
       },
       special = {
         data_vars <- st$order[vapply(st$order, function(v) st$info[[v]]$kind == "data", logical(1))]
-        switch(it$name,
+        switch(
+          it$name,
           "_all_" = data_vars,
-          "_numeric_" = data_vars[vapply(data_vars, function(v) var_type(st, v) == "num", logical(1))],
-          "_character_" = data_vars[vapply(data_vars, function(v) var_type(st, v) == "char", logical(1))]
+          "_numeric_" = data_vars[vapply(
+            data_vars,
+            function(v) var_type(st, v) == "num",
+            logical(1)
+          )],
+          "_character_" = data_vars[vapply(
+            data_vars,
+            function(v) var_type(st, v) == "char",
+            logical(1)
+          )]
         )
       }
     )
     out <- c(out, names)
   }
-  if (register) for (v in out) if (is.null(st$info[[v]])) reg_var(st, v, disp = disp[v] %|NA|% v)
+  if (register) {
+    for (v in out) {
+      if (is.null(st$info[[v]])) reg_var(st, v, disp = disp[v] %|NA|% v)
+    }
+  }
   attr(out, "disp") <- disp
   out
 }
@@ -165,8 +239,11 @@ resolve_items <- function(items, st, line = NULL, register = TRUE) {
 
 expr_type <- function(e, st) {
   num <- list(type = "num", len = 8L)
-  if (!is.null(e$sql_type)) return(e$sql_type)
-  switch(e$node,
+  if (!is.null(e$sql_type)) {
+    return(e$sql_type)
+  }
+  switch(
+    e$node,
     num = ,
     missing = ,
     method = ,
@@ -184,7 +261,10 @@ expr_type <- function(e, st) {
       if (e$op == "||") {
         a <- expr_type(e$lhs, st)
         b <- expr_type(e$rhs, st)
-        list(type = "char", len = (if (a$type == "char") a$len else 12L) + (if (b$type == "char") b$len else 12L))
+        list(
+          type = "char",
+          len = (if (a$type == "char") a$len else 12L) + (if (b$type == "char") b$len else 12L)
+        )
       } else {
         num
       }
@@ -192,36 +272,57 @@ expr_type <- function(e, st) {
     call = {
       lk <- lag_kind(e$name)
       if (!is.null(lk)) {
-        if (lk$kind == "dif") return(num)
+        if (lk$kind == "dif") {
+          return(num)
+        }
         return(expr_type(e$args[[1]], st))
       }
       if (e$name == "put") {
         a <- expr_type(e$args[[1]], st)
         w <- fmt_width(e$fmt, a$type == "char")
-        if (is.na(w)) w <- if (a$type == "char") a$len + if (identical(e$fmt$name, "quote")) 2L else 0L else 12L
+        if (is.na(w)) {
+          w <- if (a$type == "char") a$len + if (identical(e$fmt$name, "quote")) 2L else 0L else 12L
+        }
         return(list(type = "char", len = vctrs::vec_cast(w, integer())))
       }
       if (e$name == "input") {
         uf <- user_fmt(e$fmt$name, e$fmt$char, "invalue")
         if (e$fmt$char || isTRUE(uf$char)) {
           w <- if (!is.null(uf) && is.na(e$fmt$w)) uf$default_w else e$fmt$w
-          if (is.na(w) && is.null(uf)) w <- registry_defw("informat", e$fmt)
+          if (is.na(w) && is.null(uf)) {
+            w <- registry_defw("informat", e$fmt)
+          }
           if (is.na(w)) {
             a <- expr_type(e$args[[1]], st)
             w <- if (a$type == "char") a$len else 12L
           }
           # $HEXw. yields w/2 bytes, every other character informat keeps w
-          len <- if (identical(e$fmt$name, "hex")) vctrs::vec_cast(w %/% 2L, integer()) else vctrs::vec_cast(w, integer())
+          len <- if (identical(e$fmt$name, "hex")) {
+            vctrs::vec_cast(w %/% 2L, integer())
+          } else {
+            vctrs::vec_cast(w, integer())
+          }
           return(list(type = "char", len = len))
         }
         return(num)
       }
       spec <- fn_table[[e$name]]
-      if (is.null(spec) || spec$type == "num") return(num)
+      if (is.null(spec) || spec$type == "num") {
+        return(num)
+      }
       if (identical(spec$len, "arg")) {
         a <- expr_type(e$args[[1]], st)
         # SUBSTRN of a number: length 8; others: the BEST12. text
-        return(list(type = "char", len = if (a$type == "char") a$len else if (e$name == "substrn") 8L else 12L))
+        return(list(
+          type = "char",
+          len = if (a$type == "char") {
+            a$len
+          } else if (e$name == "substrn") {
+            8L
+          } else {
+            12L
+          }
+        ))
       }
       list(type = "char", len = spec$len)
     },
@@ -232,31 +333,61 @@ expr_type <- function(e, st) {
 # Expression annotation ---------------------------------------------------
 
 an_expr <- function(e, st) {
-  if (is.null(e)) return(e)
-  switch(e$node,
+  if (is.null(e)) {
+    return(e)
+  }
+  switch(
+    e$node,
     method = ,
     obj_attr = {
-      if (is.null(st$objects[[e$obj]])) abort_unsupported(paste0(toupper(e$obj), " is not an object declared before this reference"), e$line)
-      if (e$node == "obj_attr" && (e$attr != "num_items" || st$objects[[e$obj]] != "hash")) abort_unsupported(paste0("the attribute ", toupper(e$attr)), e$line)
-      if (e$node == "method" && st$objects[[e$obj]] == "hiter" && !e$method %in% c("first", "last", "next", "prev")) {
+      if (is.null(st$objects[[e$obj]])) {
+        abort_unsupported(
+          paste0(toupper(e$obj), " is not an object declared before this reference"),
+          e$line
+        )
+      }
+      if (e$node == "obj_attr" && (e$attr != "num_items" || st$objects[[e$obj]] != "hash")) {
+        abort_unsupported(paste0("the attribute ", toupper(e$attr)), e$line)
+      }
+      if (
+        e$node == "method" &&
+          st$objects[[e$obj]] == "hiter" &&
+          !e$method %in% c("first", "last", "next", "prev")
+      ) {
         abort_unsupported(paste0("the hash iterator method ", toupper(e$method)), e$line)
       }
       if (e$node == "method") {
         # a variable named only in method arguments gets no uninitialized
-        # NOTE [measured]
-        for (k in seq_along(e$args)) st$method_arg_vars <- c(st$method_arg_vars, expr_var_names(e$args[[k]]$value))
-        for (k in seq_along(e$args)) e$args[[k]]$value <- an_expr(e$args[[k]]$value, st)
+        # NOTE
+        for (k in seq_along(e$args)) {
+          st$method_arg_vars <- c(st$method_arg_vars, expr_var_names(e$args[[k]]$value))
+        }
+        for (k in seq_along(e$args)) {
+          e$args[[k]]$value <- an_expr(e$args[[k]]$value, st)
+        }
         an_hash_method(e, st)
       }
     },
     var = {
-      if (e$name %in% c("_infile_", "_cmd_", "_msg_", "_iorc_")) abort_unsupported(paste0("automatic variable ", toupper(e$name)), e$line)
+      if (e$name %in% c("_infile_", "_cmd_", "_msg_", "_iorc_")) {
+        abort_unsupported(paste0("automatic variable ", toupper(e$name)), e$line)
+      }
       if (e$name %in% c("_n_", "_error_")) {
         reg_var(st, e$name, "num", kind = "auto", disp = toupper(e$name))
       } else if (startsWith(e$name, "first.") || startsWith(e$name, "last.")) {
         # a flag used before its SET or MERGE statement (DO UNTIL (LAST.x) of the DOW pattern)
-        if (is.null(st$info[[e$name]]) && sub("^[^.]*[.]", "", e$name) %in% st$by$vars) register_by_flags(st)
-        if (is.null(st$info[[e$name]])) abort_unsupported(paste0(toupper(e$name), " without a BY statement for a SET or MERGE statement before it"), e$line)
+        if (is.null(st$info[[e$name]]) && sub("^[^.]*[.]", "", e$name) %in% st$by$vars) {
+          register_by_flags(st)
+        }
+        if (is.null(st$info[[e$name]])) {
+          abort_unsupported(
+            paste0(
+              toupper(e$name),
+              " without a BY statement for a SET or MERGE statement before it"
+            ),
+            e$line
+          )
+        }
       } else if (is.null(st$info[[e$name]])) {
         reg_var(st, e$name, disp = e$text %||% e$name)
       }
@@ -264,9 +395,24 @@ an_expr <- function(e, st) {
     },
     array_ref = {
       arr <- st$arrays[[e$name]]
-      if (is.null(arr)) abort_syntax(paste0("'", e$name, "' is not an array"), e$line)
+      if (is.null(arr)) {
+        abort_syntax(paste0("'", e$name, "' is not an array"), e$line)
+      }
       n_dim <- max(1L, length(arr$dims))
-      if (length(e$index) != n_dim) abort_unsupported(paste0("a reference to array ", toupper(e$name), " with ", length(e$index), " subscripts for ", n_dim, " dimensions"), e$line)
+      if (length(e$index) != n_dim) {
+        abort_unsupported(
+          paste0(
+            "a reference to array ",
+            toupper(e$name),
+            " with ",
+            length(e$index),
+            " subscripts for ",
+            n_dim,
+            " dimensions"
+          ),
+          e$line
+        )
+      }
       e$index <- lapply(e$index, an_expr, st = st)
     },
     unary = e$arg <- an_expr(e$arg, st),
@@ -277,20 +423,39 @@ an_expr <- function(e, st) {
       # where the DATA step value (truncated to 32767) is compared; not
       # implemented
       # WHERE and PROC SQL do not convert numbers for a concatenation
-      if (e$op == "||" && st$context %in% c("where", "sql") &&
-          (expr_type(e$lhs, st)$type != "char" || expr_type(e$rhs, st)$type != "char")) {
-        abort_syntax(if (identical(st$context, "sql")) "Concatenation (||) requires character operands." else
-          "WHERE clause operator requires character variables.", e$line)
+      if (
+        e$op == "||" &&
+          st$context %in% c("where", "sql") &&
+          (expr_type(e$lhs, st)$type != "char" || expr_type(e$rhs, st)$type != "char")
+      ) {
+        abort_syntax(
+          if (identical(st$context, "sql")) {
+            "Concatenation (||) requires character operands."
+          } else {
+            "WHERE clause operator requires character variables."
+          },
+          e$line
+        )
       }
       if (e$op == "||" && identical(st$context, "where") && expr_type(e, st)$len > 32767L) {
-        abort_unsupported("a WHERE concatenation of more than 32767 characters (not supported)", e$line)
+        abort_unsupported(
+          "a WHERE concatenation of more than 32767 characters (not supported)",
+          e$line
+        )
       }
-      if (e$op == "||" && identical(st$context, "data")) an_concat_n2c(e, st)
+      if (e$op == "||" && identical(st$context, "data")) {
+        an_concat_n2c(e, st)
+      }
       if (e$op %in% c("+", "-", "*", "/", "**", "min", "max", "and", "or")) {
-        if (!identical(st$context, "data") && (expr_type(e$lhs, st)$type == "char" || expr_type(e$rhs, st)$type == "char")) {
+        if (
+          !identical(st$context, "data") &&
+            (expr_type(e$lhs, st)$type == "char" || expr_type(e$rhs, st)$type == "char")
+        ) {
           abort_unsupported("automatic character-to-numeric conversion", e$line)
         }
-        if (expr_type(e$lhs, st)$type == "char") e$lhs <- an_convert(e$lhs, "num", st)
+        if (expr_type(e$lhs, st)$type == "char") {
+          e$lhs <- an_convert(e$lhs, "num", st)
+        }
         if (expr_type(e$rhs, st)$type == "char") e$rhs <- an_convert(e$rhs, "num", st)
       }
     },
@@ -298,9 +463,15 @@ an_expr <- function(e, st) {
       e$lhs <- an_expr(e$lhs, st)
       e$rhs <- an_expr(e$rhs, st)
       if (expr_type(e$lhs, st)$type != expr_type(e$rhs, st)$type) {
-        if (!identical(st$context, "data")) abort_unsupported("comparison between character and numeric values", e$line)
-        # the character side is converted to a number [measured]
-        if (expr_type(e$lhs, st)$type == "char") e$lhs <- an_convert(e$lhs, "num", st) else e$rhs <- an_convert(e$rhs, "num", st)
+        if (!identical(st$context, "data")) {
+          abort_unsupported("comparison between character and numeric values", e$line)
+        }
+        # the character side is converted to a number
+        if (expr_type(e$lhs, st)$type == "char") {
+          e$lhs <- an_convert(e$lhs, "num", st)
+        } else {
+          e$rhs <- an_convert(e$rhs, "num", st)
+        }
       }
     },
     chain = e$args <- lapply(e$args, an_expr, st = st),
@@ -316,13 +487,31 @@ an_expr <- function(e, st) {
       e$rhs <- an_expr(e$rhs, st)
       # LIKE and CONTAINS compare character operands only
       if (expr_type(e$lhs, st)$type != "char" || expr_type(e$rhs, st)$type != "char") {
-        abort_syntax(if (identical(st$context, "sql")) paste0(toupper(e$node), " operator requires character operands.") else
-          "WHERE clause operator requires character variables.", e$line)
+        abort_syntax(
+          if (identical(st$context, "sql")) {
+            paste0(toupper(e$node), " operator requires character operands.")
+          } else {
+            "WHERE clause operator requires character variables."
+          },
+          e$line
+        )
       }
       if (e$node == "like") {
-        if (!is.null(e$escape)) abort_unsupported("LIKE ... ESCAPE in a WHERE statement", e$line)
-        call <- list(node = "call", name = "sqllike", args = list(e$lhs, e$rhs), line = e$line, construct = TRUE)
-        e <- if (isTRUE(e$negate)) list(node = "unary", op = "not", arg = call, line = e$line) else call
+        if (!is.null(e$escape)) {
+          abort_unsupported("LIKE ... ESCAPE in a WHERE statement", e$line)
+        }
+        call <- list(
+          node = "call",
+          name = "sqllike",
+          args = list(e$lhs, e$rhs),
+          line = e$line,
+          construct = TRUE
+        )
+        e <- if (isTRUE(e$negate)) {
+          list(node = "unary", op = "not", arg = call, line = e$line)
+        } else {
+          call
+        }
       }
     },
     is_missing = e$lhs <- an_expr(e$lhs, st),
@@ -335,11 +524,28 @@ an_expr <- function(e, st) {
 
 # Runtime functions behind language constructs (registry.R): only the nodes
 # marked `construct = TRUE` by the code that builds them may call them.
-construct_fns <- c("sqllike", "sqlinlist", "sqlcase", "sqlmonotonic", "sqlquant", "cvt_n2c", "cvt_c2n")
+construct_fns <- c(
+  "sqllike",
+  "sqlinlist",
+  "sqlcase",
+  "sqlmonotonic",
+  "sqlquant",
+  "cvt_n2c",
+  "cvt_c2n"
+)
 
 an_call <- function(e, st) {
   if (!isTRUE(e$construct) && e$name %in% construct_fns) {
-    abort_syntax(paste0("The function ", toupper(e$name), " is unknown, or cannot be accessed. (ERROR 68-185)"), e$line, e$col, e$name)
+    abort_syntax(
+      paste0(
+        "The function ",
+        toupper(e$name),
+        " is unknown, or cannot be accessed. (ERROR 68-185)"
+      ),
+      e$line,
+      e$col,
+      e$name
+    )
   }
   lk <- lag_kind(e$name)
   # DIMn, LBOUNDn, HBOUNDn: the n-th dimension (also DIM(array, n))
@@ -353,23 +559,39 @@ an_call <- function(e, st) {
       abort_syntax(paste(toupper(e$name), "requires an array name"), e$line)
     }
     if (length(e$args) == 2L) {
-      if (!identical(e$args[[2]]$node, "num") || !is.null(e$bound_dim)) abort_unsupported(paste0(toupper(e$name), " with a dimension other than a constant"), e$line)
+      if (!identical(e$args[[2]]$node, "num") || !is.null(e$bound_dim)) {
+        abort_unsupported(
+          paste0(toupper(e$name), " with a dimension other than a constant"),
+          e$line
+        )
+      }
       e$bound_dim <- as.integer(e$args[[2]]$value)
       e$args <- e$args[1]
     }
-    if (length(e$args) > 2L) abort_syntax(paste("too many arguments to", toupper(e$name)), e$line)
+    if (length(e$args) > 2L) {
+      abort_syntax(paste("too many arguments to", toupper(e$name)), e$line)
+    }
     arr <- st$arrays[[e$args[[1]]$name]]
     n_dim <- max(1L, length(arr$dims))
     if (!is.null(e$bound_dim) && (e$bound_dim < 1L || e$bound_dim > n_dim)) {
-      abort_unsupported(paste0(toupper(e$name), " of dimension ", e$bound_dim, " of an array with ", n_dim), e$line)
+      abort_unsupported(
+        paste0(toupper(e$name), " of dimension ", e$bound_dim, " of an array with ", n_dim),
+        e$line
+      )
     }
     return(e)
   }
   if (e$name %in% c("put", "input")) {
     f <- e$fmt
     # PUT(char, name.) with only a character user format $NAME: $NAME applies
-    if (e$name == "put" && !f$char && nzchar(f$name) && is.null(user_fmt(f$name, FALSE)) &&
-        !is.null(user_fmt(f$name, TRUE)) && expr_type(e$args[[1]], st)$type == "char") {
+    if (
+      e$name == "put" &&
+        !f$char &&
+        nzchar(f$name) &&
+        is.null(user_fmt(f$name, FALSE)) &&
+        !is.null(user_fmt(f$name, TRUE)) &&
+        expr_type(e$args[[1]], st)$type == "char"
+    ) {
       f$char <- TRUE
       f$text <- paste0("$", f$text)
       e$fmt <- f
@@ -377,30 +599,58 @@ an_call <- function(e, st) {
     known <- if (e$name == "put") fmt_known(f) else infmt_known(f)
     if (!known) {
       k <- if (e$name == "put") "format" else "informat"
-      if (is.null(user_fmt(f$name, f$char, if (k == "informat") "invalue" else "value")) && nzchar(f$name) &&
-          !sas_known_format(f, k)) {
-        abort_syntax(sprintf("The %s %s was not found or could not be loaded. (ERROR 48-59)", k,
-                             toupper(paste0(if (f$char) "$", f$name))), e$line)
+      if (
+        is.null(user_fmt(f$name, f$char, if (k == "informat") "invalue" else "value")) &&
+          nzchar(f$name) &&
+          !sas_known_format(f, k)
+      ) {
+        abort_syntax(
+          sprintf(
+            "The %s %s was not found or could not be loaded. (ERROR 48-59)",
+            k,
+            toupper(paste0(if (f$char) "$", f$name))
+          ),
+          e$line
+        )
       }
-      if (f$char || e$name == "input") abort_unsupported(paste0(if (e$name == "put") "format " else "informat ", f$text), e$line)
+      if (f$char || e$name == "input") {
+        abort_unsupported(paste0(if (e$name == "put") "format " else "informat ", f$text), e$line)
+      }
       abort_unsupported(paste0("format ", f$text), e$line)
     }
-    if (e$name == "put") check_format_width(f, e$line)
+    if (e$name == "put") {
+      check_format_width(f, e$line)
+    }
     feature_check("function", e$name, e$line, st$context)
-    if (is.null(if (e$name == "put") user_fmt(f$name, f$char) else user_fmt(f$name, f$char, "invalue"))) {
+    if (
+      is.null(
+        if (e$name == "put") user_fmt(f$name, f$char) else user_fmt(f$name, f$char, "invalue")
+      )
+    ) {
       feature_check(if (e$name == "put") "format" else "informat", fmt_registry_name(f), e$line)
     }
     e$args <- lapply(e$args, an_expr, st = st)
     a <- expr_type(e$args[[1]], st)
-    if (e$name == "input" && a$type == "num") log_place("conv.n2c", e$args[[1]]$line %||% e$line, e$args[[1]]$col %||% e$col)
+    if (e$name == "input" && a$type == "num") {
+      log_place("conv.n2c", e$args[[1]]$line %||% e$line, e$args[[1]]$col %||% e$col)
+    }
     # PUT(123, $5.) writes the number with 5.; PUT('abc', 8.) writes the text with $8.
-    if (e$name == "put" && f$name == "" && !is.na(f$w) && is.na(f$d) && f$char != (a$type == "char") &&
-        is.null(user_fmt("", TRUE))) {
+    if (
+      e$name == "put" &&
+        f$name == "" &&
+        !is.na(f$w) &&
+        is.na(f$d) &&
+        f$char != (a$type == "char") &&
+        is.null(user_fmt("", TRUE))
+    ) {
       e$fmt <- fmt_spec("", f$w, NA_integer_, a$type == "char")
       return(e)
     }
     if (e$name == "put" && a$type == "num" && f$char && is.null(user_fmt(f$name, TRUE))) {
-      abort_syntax(paste0("The format $", toupper(f$name), " was not found or could not be loaded"), e$line)
+      abort_syntax(
+        paste0("The format $", toupper(f$name), " was not found or could not be loaded"),
+        e$line
+      )
     }
     return(e)
   }
@@ -412,7 +662,9 @@ an_call <- function(e, st) {
     return(e)
   }
   if (!is.null(lk)) {
-    if (length(e$args) != 1) abort_syntax(paste0(toupper(e$name), " takes one argument"), e$line)
+    if (length(e$args) != 1) {
+      abort_syntax(paste0(toupper(e$name), " takes one argument"), e$line)
+    }
     st$lag_sites <- st$lag_sites + 1L
     e$site <- st$lag_sites
     e$lag <- lk
@@ -420,22 +672,48 @@ an_call <- function(e, st) {
     spec <- fn_table[[e$name]]
     if (is.null(spec)) {
       if (!sas_known_function(e$name)) {
-        abort_syntax(paste0("The function ", toupper(e$name), " is unknown, or cannot be accessed. (ERROR 68-185)"), e$line, e$col, e$name)
+        abort_syntax(
+          paste0(
+            "The function ",
+            toupper(e$name),
+            " is unknown, or cannot be accessed. (ERROR 68-185)"
+          ),
+          e$line,
+          e$col,
+          e$name
+        )
       }
       abort_unsupported(paste0("function ", toupper(e$name), "()"), e$line)
     }
-    if (!isTRUE(e$construct)) feature_check("function", e$name, e$line, st$context)
-    if (identical(st$context, "where") && !isTRUE(e$construct)) where_arg_types(e, st)
+    if (!isTRUE(e$construct)) {
+      feature_check("function", e$name, e$line, st$context)
+    }
+    if (identical(st$context, "where") && !isTRUE(e$construct)) {
+      where_arg_types(e, st)
+    }
     nargs <- sum(vapply(e$args, function(a) if (a$node == "of") 2L else 1L, integer(1)))
     # the accepted argument counts (feature registry, from the SAS inventory): more or fewer is a compile-time ERROR
     sas_n <- registry_arg_counts(e$name)
     if (!is.null(sas_n)) {
-      if (!is.na(sas_n[2]) && length(e$args) > sas_n[2]) e <- an_extra_args(e, st, sas_n[2])
+      if (!is.na(sas_n[2]) && length(e$args) > sas_n[2]) {
+        e <- an_extra_args(e, st, sas_n[2])
+      }
       if (length(e$args) < sas_n[1] && nargs < sas_n[1]) {
-        abort_syntax(paste0("The ", toupper(e$name), " function call does not have enough arguments (ERROR 71-185)"), e$line, e$col, e$name)
+        abort_syntax(
+          paste0(
+            "The ",
+            toupper(e$name),
+            " function call does not have enough arguments (ERROR 71-185)"
+          ),
+          e$line,
+          e$col,
+          e$name
+        )
       }
     }
-    if (length(e$args) > spec$max && e$name %in% fn_max_exact) e <- an_extra_args(e, st, spec$max)
+    if (length(e$args) > spec$max && e$name %in% fn_max_exact) {
+      e <- an_extra_args(e, st, spec$max)
+    }
     if (length(e$args) > spec$max) {
       # optional arguments beyond those implemented here are not supported
       abort_unsupported(paste0("more than ", spec$max, " arguments to ", toupper(e$name)), e$line)
@@ -457,21 +735,47 @@ an_call <- function(e, st) {
   })
   # an OF list that matches no variable (sum(of zz:)) supplies no argument
   if (any(vapply(e$args, function(a) identical(a$node, "of"), logical(1)))) {
-    n_res <- sum(vapply(e$args, function(a) if (identical(a$node, "of")) length(a$vars) else 1L, integer(1)))
+    n_res <- sum(vapply(
+      e$args,
+      function(a) if (identical(a$node, "of")) length(a$vars) else 1L,
+      integer(1)
+    ))
     n_min <- max(registry_arg_counts(e$name)[1] %|NA|% 0L, fn_table[[e$name]]$min %||% 0L)
     if (n_res < n_min) {
-      abort_syntax(paste0("The ", toupper(e$name), " function call does not have enough arguments (ERROR 71-185)"), e$line, e$col, e$name)
+      abort_syntax(
+        paste0(
+          "The ",
+          toupper(e$name),
+          " function call does not have enough arguments (ERROR 71-185)"
+        ),
+        e$line,
+        e$col,
+        e$name
+      )
     }
   }
-  if (is.null(lk)) e$args <- convert_fn_args(e, st)
+  if (is.null(lk)) {
+    e$args <- convert_fn_args(e, st)
+  }
   # DIF computes a difference: a character argument is converted to numeric
   # like any numeric operand (conversion NOTE, invalid data sets _ERROR_)
-  if (!is.null(lk) && lk$kind == "dif" && length(e$args) && e$args[[1]]$node != "of" &&
-      expr_type(e$args[[1]], st)$type == "char") {
+  if (
+    !is.null(lk) &&
+      lk$kind == "dif" &&
+      length(e$args) &&
+      e$args[[1]]$node != "of" &&
+      expr_type(e$args[[1]], st)$type == "char"
+  ) {
     a <- e$args[[1]]
     log_place("conv.c2n", a$line %||% e$line, a$col %||% e$col)
-    e$args[[1]] <- list(node = "call", name = "cvt_c2n", args = list(a),
-                        line = a$line %||% e$line, col = a$col %||% e$col, construct = TRUE)
+    e$args[[1]] <- list(
+      node = "call",
+      name = "cvt_c2n",
+      args = list(a),
+      line = a$line %||% e$line,
+      col = a$col %||% e$col,
+      construct = TRUE
+    )
   }
   e
 }
@@ -479,21 +783,30 @@ an_call <- function(e, st) {
 # A numeric operand of || in a DATA step is converted to character text: the
 # conversion NOTE gives the place of the operand: a variable at its name, an
 # arithmetic expression at its operator (binary: the operator between its
-# operands; prefix -, + or NOT: that operator) [measured].  Other operands
+# operands; prefix -, + or NOT: that operator).  Other operands
 # (constants, function calls, comparisons, parentheses) fail loud.
 an_concat_n2c <- function(e, st) {
   for (a in list(e$lhs, e$rhs)) {
-    if (expr_type(a, st)$type == "char") next
-    place <- switch(a$node %||% "",
+    if (expr_type(a, st)$type == "char") {
+      next
+    }
+    place <- switch(
+      a$node %||% "",
       var = c(a$line, a$col),
       binary = if (!is.null(a$col)) c(a$line, a$col),
-      # (a prefix + on a character value: not measured)
-      unary = if (length(a$span) && !(identical(a$op, "+") && expr_type(a$arg, st)$type == "char")) c(a$span[["line"]], a$span[["col"]]),
+      # (a prefix + on a character value: not supported)
+      unary = if (
+        length(a$span) && !(identical(a$op, "+") && expr_type(a$arg, st)$type == "char")
+      ) {
+        c(a$span[["line"]], a$span[["col"]])
+      },
       NULL
     )
     if (length(place) != 2L) {
-      abort_unsupported("a numeric constant, function call or comparison as an operand of || (supported: a variable or an arithmetic expression)",
-                        a$line %||% e$line)
+      abort_unsupported(
+        "a numeric constant, function call or comparison as an operand of || (supported: a variable or an arithmetic expression)",
+        a$line %||% e$line
+      )
     }
     log_place("conv.n2c", place[1], place[2])
   }
@@ -507,16 +820,32 @@ an_concat_n2c <- function(e, st) {
 # converted, with a place in the conversion NOTE.
 an_extra_args <- function(e, st, max) {
   if (!isTRUE(st$extra_args)) {
-    abort_syntax(paste0("The ", toupper(e$name), " function call has too many arguments (ERROR 72-185)"), e$line, e$col, e$name)
+    abort_syntax(
+      paste0("The ", toupper(e$name), " function call has too many arguments (ERROR 72-185)"),
+      e$line,
+      e$col,
+      e$name
+    )
   }
   types <- fn_arg_types[[e$name]] %||% registry_arg_types(e$name, max)
   want <- if (length(types)) types[length(types)] else NA_character_
-  if (is.na(want)) abort_unsupported(paste0("the argument types of a ", toupper(e$name), " call with too many arguments"), e$line)
+  if (is.na(want)) {
+    abort_unsupported(
+      paste0("the argument types of a ", toupper(e$name), " call with too many arguments"),
+      e$line
+    )
+  }
   for (a in e$args[-seq_len(max)]) {
-    if (a$node %in% c("of", "omitted")) abort_unsupported(paste0("an extra OF list or omitted argument to ", toupper(e$name)), e$line)
+    if (a$node %in% c("of", "omitted")) {
+      abort_unsupported(paste0("an extra OF list or omitted argument to ", toupper(e$name)), e$line)
+    }
     a <- an_expr(a, st)
     if (expr_type(a, st)$type != want) {
-      log_place(if (want == "char") "conv.n2c" else "conv.c2n", a$line %||% e$line, a$col %||% e$col)
+      log_place(
+        if (want == "char") "conv.n2c" else "conv.c2n",
+        a$line %||% e$line,
+        a$col %||% e$col
+      )
     }
   }
   e$args <- e$args[seq_len(max)]
@@ -532,16 +861,28 @@ an_extra_args <- function(e, st, max) {
 # convert; for the others a mismatch keeps the previous behaviour.
 convert_fn_args <- function(e, st) {
   types <- fn_arg_types[[e$name]] %||% registry_arg_types(e$name, length(e$args))
-  if (is.null(types)) return(e$args)
+  if (is.null(types)) {
+    return(e$args)
+  }
   lapply(seq_along(e$args), function(k) {
     a <- e$args[[k]]
     want <- if (k <= length(types)) types[k] else NA_character_
-    if (is.na(want) || a$node %in% c("of", "omitted")) return(a)
+    if (is.na(want) || a$node %in% c("of", "omitted")) {
+      return(a)
+    }
     have <- expr_type(a, st)$type
-    if (have == want) return(a)
+    if (have == want) {
+      return(a)
+    }
     log_place(if (want == "char") "conv.n2c" else "conv.c2n", a$line %||% e$line, a$col %||% e$col)
-    list(node = "call", name = if (want == "char") "cvt_n2c" else "cvt_c2n", args = list(a),
-         line = a$line %||% e$line, col = a$col %||% e$col, construct = TRUE)
+    list(
+      node = "call",
+      name = if (want == "char") "cvt_n2c" else "cvt_c2n",
+      args = list(a),
+      line = a$line %||% e$line,
+      col = a$col %||% e$col,
+      construct = TRUE
+    )
   })
 }
 
@@ -550,33 +891,61 @@ convert_fn_args <- function(e, st) {
 # here so that the step fails loud whether or not the IF runs.
 an_cond <- function(e, st, line) {
   e <- an_expr(e, st)
-  if (expr_type(e, st)$type == "char") abort_unsupported("character value used as a condition", e$line %||% line)
+  if (expr_type(e, st)$type == "char") {
+    abort_unsupported("character value used as a condition", e$line %||% line)
+  }
   e
 }
 
 # Statement annotation ----------------------------------------------------
 
 check_format <- function(fmt, line) {
-  if (is.null(fmt)) return(invisible())
-  if (!fmt_known(fmt) || (fmt$name == "" && is.na(fmt$w) && !fmt$char)) abort_unsupported(paste0("format ", fmt$text), line)
+  if (is.null(fmt)) {
+    return(invisible())
+  }
+  if (!fmt_known(fmt) || (fmt$name == "" && is.na(fmt$w) && !fmt$char)) {
+    abort_unsupported(paste0("format ", fmt$text), line)
+  }
   check_format_width(fmt, line)
   if (is.null(user_fmt(fmt$name, fmt$char))) feature_check("format", fmt_registry_name(fmt), line)
 }
 
 check_format_width <- function(fmt, line) {
-  if (fmt$char || !is.null(user_fmt(fmt$name, fmt$char))) return(invisible())
+  if (fmt$char || !is.null(user_fmt(fmt$name, fmt$char))) {
+    return(invisible())
+  }
   nm <- if (nzchar(fmt$name)) fmt$name else "w"
   # format widths outside the SAS range are an error ("Width specified for format X is invalid")
   rng <- num_fmt_width_range[[nm]]
-  if (is.null(rng) && !is.null(fmt_base_name(nm)$sep)) rng <- c(2, 10)
+  if (is.null(rng) && !is.null(fmt_base_name(nm)$sep)) {
+    rng <- c(2, 10)
+  }
   if (!is.null(rng) && !is.na(fmt$w) && (fmt$w < rng[1] || fmt$w > rng[2])) {
-    abort_syntax(paste0("Width specified for format ", toupper(if (nzchar(fmt$name)) fmt$name else "F"), " is invalid"), line)
+    abort_syntax(
+      paste0(
+        "Width specified for format ",
+        toupper(if (nzchar(fmt$name)) fmt$name else "F"),
+        " is invalid"
+      ),
+      line
+    )
   }
   # PVALUE's default of 4 decimals needs a width of at least 5
   if (nm == "pvalue" && !is.na(fmt$w) && is.na(fmt$d) && fmt$w <= 4) {
-    abort_syntax(sprintf("The decimal specification of 4 must be less than the width specification of %d (ERROR 156-185)", fmt$w), line)
+    abort_syntax(
+      sprintf(
+        "The decimal specification of 4 must be less than the width specification of %d (ERROR 156-185)",
+        fmt$w
+      ),
+      line
+    )
   }
-  if (!is.na(fmt$d) && !is.na(fmt$w) && fmt$d >= fmt$w && nm %in% c("w", "f", "z", "comma", "dollar", "commax", "dollarx")) {
+  if (
+    !is.na(fmt$d) &&
+      !is.na(fmt$w) &&
+      fmt$d >= fmt$w &&
+      nm %in% c("w", "f", "z", "comma", "dollar", "commax", "dollarx")
+  ) {
     abort_syntax(paste0("Decimal specified for format ", fmt$text, " is invalid"), line)
   }
   invisible()
@@ -600,20 +969,46 @@ assign_target_type <- function(st, name, value, line) {
 # An implicit conversion (spec 01 P0-6): a character value used as a number
 # is read as with the BEST32. informat (invalid data: missing, _ERROR_ and an
 # "Invalid numeric data" NOTE naming the variable), a number used as a
-# character value is written with BEST12. [measured]; the place of the
+# character value is written with BEST12.; the place of the
 # operand goes to the conversion NOTE. Supported for a variable operand and a
 # quoted string read as a number.
 an_convert <- function(a, to, st, len = NULL) {
   # a variable, or a quoted string read as a number (the Invalid numeric data
-  # NOTE then shows the value alone [measured])
+  # NOTE then shows the value alone)
   if (!(identical(a$node, "var") || (to == "num" && identical(a$node, "str"))) || is.null(a$col)) {
-    abort_unsupported(paste0("automatic ", if (to == "num") "character-to-numeric" else "numeric-to-character",
-                             " conversion of a value other than a variable"), a$line)
+    abort_unsupported(
+      paste0(
+        "automatic ",
+        if (to == "num") "character-to-numeric" else "numeric-to-character",
+        " conversion of a value other than a variable"
+      ),
+      a$line
+    )
   }
   log_place(if (to == "num") "conv.c2n" else "conv.n2c", a$line, a$col)
-  args <- if (to == "num") c(list(a), if (identical(a$node, "var")) list(list(node = "str", value = a$text %||% a$name, line = a$line))) else
-    c(list(a), if (!is.null(len)) list(list(node = "num", value = len, text = as.character(len), line = a$line)))
-  list(node = "call", name = if (to == "num") "cvt_c2n" else "cvt_n2c", args = args, line = a$line, col = a$col, construct = TRUE)
+  args <- if (to == "num") {
+    c(
+      list(a),
+      if (identical(a$node, "var")) {
+        list(list(node = "str", value = a$text %||% a$name, line = a$line))
+      }
+    )
+  } else {
+    c(
+      list(a),
+      if (!is.null(len)) {
+        list(list(node = "num", value = len, text = as.character(len), line = a$line))
+      }
+    )
+  }
+  list(
+    node = "call",
+    name = if (to == "num") "cvt_c2n" else "cvt_n2c",
+    args = args,
+    line = a$line,
+    col = a$col,
+    construct = TRUE
+  )
 }
 
 an_stmts <- function(stmts, st) lapply(stmts, an_stmt, st = st)
@@ -623,27 +1018,44 @@ an_stmts <- function(stmts, st) lapply(stmts, an_stmt, st = st)
 # same file, with no PUT executed before the first of them (so every PUT of
 # the step goes to that file).  Anything else fails loud.
 file_target <- function(stmts) {
-  nested <- function(ss) any(vapply(ss, function(s) s$stmt == "file" || nested(stmt_children(s)), logical(1)))
-  has_put <- function(ss) any(vapply(ss, function(s) s$stmt == "put" || has_put(stmt_children(s)), logical(1)))
+  nested <- function(ss) {
+    any(vapply(ss, function(s) s$stmt == "file" || nested(stmt_children(s)), logical(1)))
+  }
+  has_put <- function(ss) {
+    any(vapply(ss, function(s) s$stmt == "put" || has_put(stmt_children(s)), logical(1)))
+  }
   if (any(vapply(stmts, function(s) nested(stmt_children(s)), logical(1)))) {
     f <- Find(function(s) nested(stmt_children(s)), stmts)
     abort_unsupported("FILE statement inside a conditional or DO block", f$line)
   }
   k <- which(vapply(stmts, function(s) s$stmt == "file", logical(1)))
-  if (length(k) == 0) return(NULL)
+  if (length(k) == 0) {
+    return(NULL)
+  }
   dests <- lapply(stmts[k], function(s) {
     d <- s$dest
-    if (d$kind == "print") abort_unsupported("FILE PRINT", s$line)
+    if (d$kind == "print") {
+      abort_unsupported("FILE PRINT", s$line)
+    }
     if (d$kind == "fileref") {
       path <- sas_rt_active()$filerefs[[d$ref]]
-      if (is.null(path)) abort_unsupported(paste0("FILE fileref ", toupper(d$ref), " (no FILENAME statement)"), s$line)
+      if (is.null(path)) {
+        abort_unsupported(
+          paste0("FILE fileref ", toupper(d$ref), " (no FILENAME statement)"),
+          s$line
+        )
+      }
       d <- list(kind = "path", path = path)
     }
     c(d, s$opts)
   })
   keys <- unique(vapply(dests, function(d) paste(d$kind, d$path %||% "", d$mod, d$lrecl), ""))
-  if (length(keys) > 1) abort_unsupported("several FILE destinations in one step", stmts[[k[2]]]$line)
-  if (dests[[1]]$kind == "log") return(NULL)
+  if (length(keys) > 1) {
+    abort_unsupported("several FILE destinations in one step", stmts[[k[2]]]$line)
+  }
+  if (dests[[1]]$kind == "log") {
+    return(NULL)
+  }
   if (k[1] > 1 && has_put(stmts[seq_len(k[1] - 1L)])) {
     abort_unsupported("PUT before the FILE statement of the step", stmts[[k[1]]]$line)
   }
@@ -652,21 +1064,41 @@ file_target <- function(stmts) {
 
 an_stmt <- function(s, st) {
   line <- s$line
-  switch(s$stmt,
+  switch(
+    s$stmt,
     declare = {
       if (s$class == "hiter") {
         a <- s$args
-        if (length(a) != 1L || !is.null(a[[1]]$tag) || !identical(a[[1]]$value$node, "str") ||
-            !identical(st$objects[[tolower(trimws(a[[1]]$value$value))]], "hash")) {
-          abort_unsupported("DECLARE HITER other than over a hash object declared before it, named in quotes", line)
+        if (
+          length(a) != 1L ||
+            !is.null(a[[1]]$tag) ||
+            !identical(a[[1]]$value$node, "str") ||
+            !identical(st$objects[[tolower(trimws(a[[1]]$value$value))]], "hash")
+        ) {
+          abort_unsupported(
+            "DECLARE HITER other than over a hash object declared before it, named in quotes",
+            line
+          )
         }
         s$hash <- tolower(trimws(a[[1]]$value$value))
       }
       ds <- Find(function(a) identical(a$tag, "dataset"), s$args)
-      st$obj_def[[s$name]] <- list(keys = character(), data = character(),
-                                   dataset = if (!is.null(ds) && identical(ds$value$node, "str")) tolower(trimws(ds$value$value)))
-      if (!is.null(st$info[[s$name]]) || !is.null(st$objects[[s$name]])) abort_unsupported(paste0("DECLARE of the name ", toupper(s$name), " that is used already"), line)
-      for (k in seq_along(s$args)) s$args[[k]]$value <- an_expr(s$args[[k]]$value, st)
+      st$obj_def[[s$name]] <- list(
+        keys = character(),
+        data = character(),
+        dataset = if (!is.null(ds) && identical(ds$value$node, "str")) {
+          tolower(trimws(ds$value$value))
+        }
+      )
+      if (!is.null(st$info[[s$name]]) || !is.null(st$objects[[s$name]])) {
+        abort_unsupported(
+          paste0("DECLARE of the name ", toupper(s$name), " that is used already"),
+          line
+        )
+      }
+      for (k in seq_along(s$args)) {
+        s$args[[k]]$value <- an_expr(s$args[[k]]$value, st)
+      }
       st$objects[[s$name]] <- s$class
     },
     method = {
@@ -682,18 +1114,24 @@ an_stmt <- function(s, st) {
         # is on the right-hand side, which makes s numeric
         existed <- !is.null(st$info[[s$target$name]])
         s$value <- an_expr(s$value, st)
-        if (!existed && !is.null(st$info[[s$target$name]]) && is.na(st$info[[s$target$name]]$type)) {
+        if (
+          !existed && !is.null(st$info[[s$target$name]]) && is.na(st$info[[s$target$name]]$type)
+        ) {
           reg_var(st, s$target$name, "num")
         }
         reg_var(st, s$target$name, disp = s$target$text %||% s$target$name)
         s$value <- assign_target_type(st, s$target$name, s$value, line)
         # CATX writes into a buffer as long as the target variable
-        if (s$value$node == "call" && s$value$name %in% c("catx", "cat", "cats", "catt")) s$value$buf_len <- st$info[[s$target$name]]$len
+        if (s$value$node == "call" && s$value$name %in% c("catx", "cat", "cats", "catt")) {
+          s$value$buf_len <- st$info[[s$target$name]]$len
+        }
       } else {
         s$target <- an_expr(s$target, st)
         s$value <- an_expr(s$value, st)
         arr <- st$arrays[[s$target$name]]
-        if (arr$type != expr_type(s$value, st)$type) abort_unsupported("automatic type conversion in array assignment", line)
+        if (arr$type != expr_type(s$value, st)$type) {
+          abort_unsupported("automatic type conversion in array assignment", line)
+        }
       }
     },
     sum = if (identical(s$target$node, "array_ref")) {
@@ -702,19 +1140,32 @@ an_stmt <- function(s, st) {
       # array are kept anyway
       s$target <- an_expr(s$target, st)
       arr <- st$arrays[[s$target$name]]
-      if (arr$type != "num") abort_unsupported("sum statement on character values", line)
+      if (arr$type != "num") {
+        abort_unsupported("sum statement on character values", line)
+      }
       if (!arr$temporary) {
-        k <- if (length(s$target$index) == 1L && identical(s$target$index[[1]]$node, "num")) s$target$index[[1]]$value - arr$lo + 1
-        if (is.null(k) || k < 1 || k > arr$dim || k != trunc(k)) abort_unsupported("sum statement on an array element with a subscript other than a constant", line)
+        k <- if (length(s$target$index) == 1L && identical(s$target$index[[1]]$node, "num")) {
+          s$target$index[[1]]$value - arr$lo + 1
+        }
+        if (is.null(k) || k < 1 || k > arr$dim || k != trunc(k)) {
+          abort_unsupported(
+            "sum statement on an array element with a subscript other than a constant",
+            line
+          )
+        }
         v <- arr$elems[k]
         st$info[[v]]$retained <- TRUE
         if (is.null(st$info[[v]]$init)) st$info[[v]]$init <- 0
       }
       s$value <- an_expr(s$value, st)
-      if (expr_type(s$value, st)$type != "num") abort_unsupported("sum statement on character values", line)
+      if (expr_type(s$value, st)$type != "num") {
+        abort_unsupported("sum statement on character values", line)
+      }
     } else {
       reg_var(st, s$target$name, "num", disp = s$target$text, retained = TRUE)
-      if (is.null(st$info[[s$target$name]]$init)) st$info[[s$target$name]]$init <- 0
+      if (is.null(st$info[[s$target$name]]$init)) {
+        st$info[[s$target$name]]$init <- 0
+      }
       s$value <- an_expr(s$value, st)
       if (var_type(st, s$target$name) != "num" || expr_type(s$value, st)$type != "num") {
         abort_unsupported("sum statement on character values", line)
@@ -729,16 +1180,24 @@ an_stmt <- function(s, st) {
         # an undeclared target is not supported
         abort_unsupported("SUBSTR assignment to an undeclared variable", line)
       }
-      if (!identical(var_type(st, s$var), "char")) abort_unsupported("SUBSTR assignment to a numeric variable", line)
+      if (!identical(var_type(st, s$var), "char")) {
+        abort_unsupported("SUBSTR assignment to a numeric variable", line)
+      }
       st$uses <- c(st$uses, s$var)
       s$pos <- an_expr(s$pos, st)
-      if (!is.null(s$len)) s$len <- an_expr(s$len, st)
+      if (!is.null(s$len)) {
+        s$len <- an_expr(s$len, st)
+      }
       s$value <- an_expr(s$value, st)
-      if (!identical(expr_type(s$pos, st)$type, "num")) abort_unsupported("SUBSTR position must be numeric", line)
+      if (!identical(expr_type(s$pos, st)$type, "num")) {
+        abort_unsupported("SUBSTR position must be numeric", line)
+      }
       if (!is.null(s$len) && !identical(expr_type(s$len, st)$type, "num")) {
         abort_unsupported("SUBSTR length must be numeric", line)
       }
-      if (!identical(expr_type(s$value, st)$type, "char")) abort_unsupported("SUBSTR assignment of a numeric value", line)
+      if (!identical(expr_type(s$value, st)$type, "char")) {
+        abort_unsupported("SUBSTR assignment of a numeric value", line)
+      }
     },
     "if" = {
       s$cond <- an_cond(s$cond, st, line)
@@ -747,7 +1206,11 @@ an_stmt <- function(s, st) {
     },
     # ref_only: errors.R's stand-in that only registers the variables a failed
     # statement references (not a condition that runs)
-    subset_if = s$cond <- if (isTRUE(s$ref_only)) an_expr(s$cond, st) else an_cond(s$cond, st, line),
+    subset_if = s$cond <- if (isTRUE(s$ref_only)) {
+      an_expr(s$cond, st)
+    } else {
+      an_cond(s$cond, st, line)
+    },
     where = {
       s$cond <- an_where(s$cond, st)
     },
@@ -756,12 +1219,26 @@ an_stmt <- function(s, st) {
       # element _I_
       if (s$kind == "over") {
         arr <- st$arrays[[s$array]]
-        if (is.null(arr)) abort_syntax(paste0("'", s$array, "' is not an array"), line)
-        if (!arr$implicit) abort_unsupported("DO OVER of an explicitly subscripted array (ERROR 184-185)", line)
+        if (is.null(arr)) {
+          abort_syntax(paste0("'", s$array, "' is not an array"), line)
+        }
+        if (!arr$implicit) {
+          abort_unsupported("DO OVER of an explicitly subscripted array (ERROR 184-185)", line)
+        }
         reg_var(st, "_i_", "num", kind = "auto", disp = "_I_")
         num <- function(v) list(node = "num", value = v, text = as.character(v), line = line)
-        s <- list(stmt = "do", kind = "iter", var = "_i_", var_text = "_I_", from = num(1), to = num(arr$dim), by = NULL,
-                  while_until = NULL, body = over_rewrite(s$body, s$array), line = line)
+        s <- list(
+          stmt = "do",
+          kind = "iter",
+          var = "_i_",
+          var_text = "_I_",
+          from = num(1),
+          to = num(arr$dim),
+          by = NULL,
+          while_until = NULL,
+          body = over_rewrite(s$body, s$array),
+          line = line
+        )
         st$over_index <- c(st$over_index, "_i_")
       }
       if (s$kind == "iter") {
@@ -774,7 +1251,9 @@ an_stmt <- function(s, st) {
         reg_var(st, s$var, disp = s$var_text)
         s$values <- lapply(s$values, an_expr, st = st)
         types <- vapply(s$values, function(v) expr_type(v, st)$type, character(1))
-        if (length(unique(types)) > 1) abort_syntax("DO value list mixes character and numeric values", line)
+        if (length(unique(types)) > 1) {
+          abort_syntax("DO value list mixes character and numeric values", line)
+        }
         if (is.na(st$info[[s$var]]$type)) {
           lens <- vapply(s$values, function(v) expr_type(v, st)$len, integer(1))
           reg_var(st, s$var, types[1], if (types[1] == "char") max(lens) else NA_integer_)
@@ -798,20 +1277,28 @@ an_stmt <- function(s, st) {
       if (!is.null(s$otherwise)) s$otherwise <- an_stmt(s$otherwise, st)
     },
     leave = ,
-    continue = if (st$loop_depth == 0) abort_syntax(paste(toupper(s$stmt), "outside an iterative DO loop"), line),
+    continue = if (st$loop_depth == 0) {
+      abort_syntax(paste(toupper(s$stmt), "outside an iterative DO loop"), line)
+    },
     set = ,
     merge = s <- an_reader(s, st),
     update = {
       # UPDATE master transaction; BY ...;
-      if (length(s$datasets) != 2L) abort_syntax("UPDATE needs a master and a transaction data set", line)
-      if (any(vapply(s$datasets, function(d) !is.null(d$options$in_var), NA))) abort_unsupported("UPDATE with IN=", line)
+      if (length(s$datasets) != 2L) {
+        abort_syntax("UPDATE needs a master and a transaction data set", line)
+      }
+      if (any(vapply(s$datasets, function(d) !is.null(d$options$in_var), NA))) {
+        abort_unsupported("UPDATE with IN=", line)
+      }
       s <- an_reader(s, st)
       if (is.null(s$by_spec)) abort_unsupported("UPDATE without BY", line)
     },
     input = {
       s$items <- lapply(s$items, function(it) {
         if (it$k != "var") {
-          if (!is.null(it$v)) it$v <- an_expr(it$v, st)
+          if (!is.null(it$v)) {
+            it$v <- an_expr(it$v, st)
+          }
           return(it)
         }
         if (is.null(it$fmt) && it$mode == "list" && !is.null(st$informats[[it$name]])) {
@@ -820,37 +1307,55 @@ an_stmt <- function(s, st) {
           it$char <- it$char || it$fmt$char
         }
         if (!is.null(it$fmt)) {
-          if (!infmt_known(it$fmt)) abort_unsupported(paste0("informat ", it$fmt$text), line)
+          if (!infmt_known(it$fmt)) {
+            abort_unsupported(paste0("informat ", it$fmt$text), line)
+          }
           uf <- user_fmt(it$fmt$name, it$fmt$char, "invalue")
-          if (is.null(uf)) feature_check("informat", fmt_registry_name(it$fmt), line)
+          if (is.null(uf)) {
+            feature_check("informat", fmt_registry_name(it$fmt), line)
+          }
           if (isTRUE(uf$char)) it$char <- TRUE
         }
         inf <- st$info[[it$name]]
         if (!is.null(inf) && !is.na(inf$type)) {
           it$char <- inf$type == "char"
         } else if (it$char) {
-          w <- switch(it$mode,
+          w <- switch(
+            it$mode,
             column = it$to - it$from + 1L,
             list = 8L,
             if (!is.null(it$fmt)) infmt_default_w(it$fmt) else 8L
           )
-          if (is.na(w)) w <- 8L
+          if (is.na(w)) {
+            w <- 8L
+          }
           reg_var(st, it$name, "char", vctrs::vec_cast(w, integer()), disp = it$text)
         } else {
           reg_var(st, it$name, "num", disp = it$text)
         }
-        if (is.null(st$info[[it$name]])) reg_var(st, it$name, disp = it$text)
-        if (!it$char && !is.null(it$fmt) && it$fmt$char) abort_syntax(paste0("character informat ", it$fmt$text, " for numeric variable"), line)
+        if (is.null(st$info[[it$name]])) {
+          reg_var(st, it$name, disp = it$text)
+        }
+        if (!it$char && !is.null(it$fmt) && it$fmt$char) {
+          abort_syntax(paste0("character informat ", it$fmt$text, " for numeric variable"), line)
+        }
         it
       })
       st$readers <- c(st$readers, list(s))
     },
     file = NULL,
     infile = {
-      if (!is.null(st$infile)) abort_unsupported("more than one INFILE statement in a step", line)
+      if (!is.null(st$infile)) {
+        abort_unsupported("more than one INFILE statement in a step", line)
+      }
       if (identical(s$source$kind, "fileref")) {
         path <- sas_rt_active()$filerefs[[s$source$ref]]
-        if (is.null(path)) abort_unsupported(paste0("INFILE fileref ", toupper(s$source$ref), " (no FILENAME statement)"), line)
+        if (is.null(path)) {
+          abort_unsupported(
+            paste0("INFILE fileref ", toupper(s$source$ref), " (no FILENAME statement)"),
+            line
+          )
+        }
         s$source <- list(kind = "file", path = path)
       }
       st$infile <- s
@@ -877,11 +1382,28 @@ an_stmt <- function(s, st) {
           } else if (length(g$init) > 1) {
             init <- if (k <= length(g$init)) g$init[[k]] else list(node = "missing", code = ".")
           }
-          type <- if (is.null(init)) NA_character_ else if (init$node == "str") "char" else "num"
+          type <- if (is.null(init)) {
+            NA_character_
+          } else if (init$node == "str") {
+            "char"
+          } else {
+            "num"
+          }
           len <- if (identical(type, "char")) max(1L, chr_bytes(init$value)) else NA_integer_
-          if (is.null(st$info[[vars[k]]]) && is.null(init)) st$retain_only <- c(st$retain_only, vars[k])
-          reg_var(st, vars[k], type, len, retained = TRUE, disp = attr(vars, "disp")[vars[k]] %|NA|% vars[k])
-          if (!is.null(init)) st$info[[vars[k]]]$init <- const_value(init)
+          if (is.null(st$info[[vars[k]]]) && is.null(init)) {
+            st$retain_only <- c(st$retain_only, vars[k])
+          }
+          reg_var(
+            st,
+            vars[k],
+            type,
+            len,
+            retained = TRUE,
+            disp = attr(vars, "disp")[vars[k]] %|NA|% vars[k]
+          )
+          if (!is.null(init)) {
+            st$info[[vars[k]]]$init <- const_value(init)
+          }
           st$retain_stmt_vars <- c(st$retain_stmt_vars, vars[k])
         }
       }
@@ -892,10 +1414,22 @@ an_stmt <- function(s, st) {
         for (v in vv) {
           old_t <- st$info[[v]]$type
           if (!is.null(old_t) && !is.na(old_t) && old_t != sp$type) {
-            abort_syntax(if (sp$type == "num") paste0("Numeric length cannot be used with character variable ", v, ".")
-                         else paste0("Character length cannot be used with numeric variable ", v, "."), line)
+            abort_syntax(
+              if (sp$type == "num") {
+                paste0("Numeric length cannot be used with character variable ", v, ".")
+              } else {
+                paste0("Character length cannot be used with numeric variable ", v, ".")
+              },
+              line
+            )
           }
-          reg_var(st, v, sp$type, if (sp$type == "char") sp$len else NA_integer_, disp = attr(vv, "disp")[v] %|NA|% v)
+          reg_var(
+            st,
+            v,
+            sp$type,
+            if (sp$type == "char") sp$len else NA_integer_,
+            disp = attr(vv, "disp")[v] %|NA|% v
+          )
           if (sp$type == "num") st$numlen[[v]] <- sp$len
         }
       }
@@ -908,8 +1442,11 @@ an_stmt <- function(s, st) {
           if (is.null(st$info[[v]])) {
             # first seen in FORMAT: a $w. format fixes the type and length
             f <- sp$fmt
-            if (isTRUE(f$char) && !is.na(f$w)) reg_var(st, v, "char", f$w, disp = attr(vv, "disp")[v] %|NA|% v)
-            else reg_var(st, v, disp = attr(vv, "disp")[v] %|NA|% v)
+            if (isTRUE(f$char) && !is.na(f$w)) {
+              reg_var(st, v, "char", f$w, disp = attr(vv, "disp")[v] %|NA|% v)
+            } else {
+              reg_var(st, v, disp = attr(vv, "disp")[v] %|NA|% v)
+            }
           }
           st$formats[[v]] <- sp$fmt
         }
@@ -928,14 +1465,24 @@ an_stmt <- function(s, st) {
     },
     informat = {
       for (sp in s$specs) {
-        if (is.null(sp$fmt)) next
-        if (!infmt_known(sp$fmt)) abort_unsupported(paste0("informat ", sp$fmt$text), line)
-        if (is.null(user_fmt(sp$fmt$name, sp$fmt$char, "invalue"))) feature_check("informat", fmt_registry_name(sp$fmt), line)
+        if (is.null(sp$fmt)) {
+          next
+        }
+        if (!infmt_known(sp$fmt)) {
+          abort_unsupported(paste0("informat ", sp$fmt$text), line)
+        }
+        if (is.null(user_fmt(sp$fmt$name, sp$fmt$char, "invalue"))) {
+          feature_check("informat", fmt_registry_name(sp$fmt), line)
+        }
         vv <- resolve_items(sp$vars, st, line, register = FALSE)
         for (v in vv) {
           dv <- attr(vv, "disp")[v] %|NA|% v
           if (is.null(st$info[[v]])) {
-            if (sp$fmt$char) reg_var(st, v, "char", if (is.na(sp$fmt$w)) 8L else sp$fmt$w, disp = dv) else reg_var(st, v, "num", disp = dv)
+            if (sp$fmt$char) {
+              reg_var(st, v, "char", if (is.na(sp$fmt$w)) 8L else sp$fmt$w, disp = dv)
+            } else {
+              reg_var(st, v, "num", disp = dv)
+            }
           }
           st$informats[[v]] <- sp$fmt
         }
@@ -946,50 +1493,106 @@ an_stmt <- function(s, st) {
         vv <- resolve_items(g$vars, st, line, register = FALSE)
         for (v in vv) {
           dv <- attr(vv, "disp")[v] %|NA|% v
-          if (!is.null(g$len)) reg_var(st, v, g$len$type, if (g$len$type == "char") g$len$len else NA_integer_, disp = dv)
-          if (!is.null(g$len) && g$len$type == "num") st$numlen[[v]] <- g$len$len
+          if (!is.null(g$len)) {
+            reg_var(
+              st,
+              v,
+              g$len$type,
+              if (g$len$type == "char") g$len$len else NA_integer_,
+              disp = dv
+            )
+          }
+          if (!is.null(g$len) && g$len$type == "num") {
+            st$numlen[[v]] <- g$len$len
+          }
           if (!is.null(g$format)) {
             check_format(g$format, line)
-            if (is.null(st$info[[v]])) reg_var(st, v, if (g$format$char) "char" else "num", if (g$format$char) (if (is.na(g$format$w)) 8L else g$format$w) else NA_integer_, disp = dv)
+            if (is.null(st$info[[v]])) {
+              reg_var(
+                st,
+                v,
+                if (g$format$char) "char" else "num",
+                if (g$format$char) (if (is.na(g$format$w)) 8L else g$format$w) else NA_integer_,
+                disp = dv
+              )
+            }
             st$formats[[v]] <- g$format
           }
           if (!is.null(g$informat)) {
-            if (!infmt_known(g$informat)) abort_unsupported(paste0("informat ", g$informat$text), line)
+            if (!infmt_known(g$informat)) {
+              abort_unsupported(paste0("informat ", g$informat$text), line)
+            }
             if (is.null(user_fmt(g$informat$name, g$informat$char, "invalue"))) {
               feature_check("informat", fmt_registry_name(g$informat), line)
             }
-            if (is.null(st$info[[v]]) && isTRUE(g$informat$char) && !is.na(g$informat$w)) reg_var(st, v, "char", g$informat$w, disp = dv)
+            if (is.null(st$info[[v]]) && isTRUE(g$informat$char) && !is.na(g$informat$w)) {
+              reg_var(st, v, "char", g$informat$w, disp = dv)
+            }
             st$informats[[v]] <- g$informat
           }
-          if (!is.null(g$label)) st$labels[v] <- g$label
+          if (!is.null(g$label)) {
+            st$labels[v] <- g$label
+          }
           if (is.null(st$info[[v]])) reg_var(st, v, disp = dv)
         }
       }
     },
     # KEEP, DROP and RENAME are collected into the step slots (dsir_slots())
-    keep = , drop = , rename = NULL,
+    keep = ,
+    drop = ,
+    rename = NULL,
     array = an_array(s, st),
     put = {
       # a[*]: the values of all elements
       if (any(vapply(s$items, function(it) identical(it$kind, "array_all"), NA))) {
-        s$items <- unlist(lapply(s$items, function(it) {
-          if (!identical(it$kind, "array_all")) return(list(it))
-          arr <- st$arrays[[it$name]]
-          if (is.null(arr) || arr$temporary) abort_unsupported(paste0("PUT ", toupper(it$name), "{*} of a _TEMPORARY_ array"), line)
-          lapply(arr$elems, function(v) list(kind = "value", name = v, text = st$info[[v]]$disp %||% v))
-        }), recursive = FALSE)
+        s$items <- unlist(
+          lapply(s$items, function(it) {
+            if (!identical(it$kind, "array_all")) {
+              return(list(it))
+            }
+            arr <- st$arrays[[it$name]]
+            if (is.null(arr) || arr$temporary) {
+              abort_unsupported(
+                paste0("PUT ", toupper(it$name), "{*} of a _TEMPORARY_ array"),
+                line
+              )
+            }
+            lapply(arr$elems, function(v) {
+              list(kind = "value", name = v, text = st$info[[v]]$disp %||% v)
+            })
+          }),
+          recursive = FALSE
+        )
       }
       if (length(s$items) == 1L && identical(s$items[[1]]$kind, "all")) {
-        if (!is.null(st$file)) abort_unsupported("PUT _ALL_ to a FILE", line)
+        if (!is.null(st$file)) {
+          abort_unsupported("PUT _ALL_ to a FILE", line)
+        }
         st$put_all <- TRUE
         return(s)
       }
       s$items <- lapply(s$items, function(it) {
-        if (it$kind == "lit") return(it)
+        if (it$kind == "lit") {
+          return(it)
+        }
         if (!is.null(it$ref)) {
           arr <- st$arrays[[it$name]]
-          if (arr$temporary && it$kind == "named") abort_unsupported(paste0("PUT ", toupper(it$name), "{...}= of a _TEMPORARY_ array"), line)
-          if (any(arr$elems %in% names(st$formats))) abort_unsupported(paste0("PUT of an element of array ", toupper(it$name), " whose elements have formats"), line)
+          if (arr$temporary && it$kind == "named") {
+            abort_unsupported(
+              paste0("PUT ", toupper(it$name), "{...}= of a _TEMPORARY_ array"),
+              line
+            )
+          }
+          if (any(arr$elems %in% names(st$formats))) {
+            abort_unsupported(
+              paste0(
+                "PUT of an element of array ",
+                toupper(it$name),
+                " whose elements have formats"
+              ),
+              line
+            )
+          }
           it$ref <- an_expr(it$ref, st)
           return(it)
         }
@@ -997,39 +1600,96 @@ an_stmt <- function(s, st) {
           reg_var(st, it$name, "char", if (is.na(it$fmt$w)) 8L else it$fmt$w, disp = it$text)
         }
         if (it$kind == "ptr") {
-          if (!is.null(it$v)) it$v <- an_expr(it$v, st)
+          if (!is.null(it$v)) {
+            it$v <- an_expr(it$v, st)
+          }
           return(it)
         }
         an_expr(list(node = "var", name = it$name, text = it$text, line = line), st)
         # a character user format on a numeric variable: SAS looks for the
         # numeric format of that name (ERROR 48-59 when there is none)
         f <- it$fmt
-        if (isTRUE(f$char) && nzchar(f$name %||% "") && identical(st$info[[it$name]]$type, "num") &&
-            !is.null(user_fmt(f$name, TRUE)) && is.null(user_fmt(f$name, FALSE))) {
-          abort_syntax(sprintf("The format %s was not found or could not be loaded. (ERROR 48-59)", toupper(f$name)), line)
+        if (
+          isTRUE(f$char) &&
+            nzchar(f$name %||% "") &&
+            identical(st$info[[it$name]]$type, "num") &&
+            !is.null(user_fmt(f$name, TRUE)) &&
+            is.null(user_fmt(f$name, FALSE))
+        ) {
+          abort_syntax(
+            sprintf(
+              "The format %s was not found or could not be loaded. (ERROR 48-59)",
+              toupper(f$name)
+            ),
+            line
+          )
         }
         # a SAS character format on a numeric variable: the WARNING, then
         # ERROR 48-59 under the format when no numeric format has that name
-        # ($QUOTE., $CHAR.); $w. writes the value with w. [measured]
-        if (isTRUE(f$char) && identical(st$info[[it$name]]$type, "num") && is.null(user_fmt(f$name %||% "", TRUE))) {
-          warn <- sprintf("WARNING: Variable %s has already been defined as numeric.", st$info[[it$name]]$disp %||% it$name)
+        # ($QUOTE., $CHAR.); $w. writes the value with w.
+        if (
+          isTRUE(f$char) &&
+            identical(st$info[[it$name]]$type, "num") &&
+            is.null(user_fmt(f$name %||% "", TRUE))
+        ) {
+          warn <- sprintf(
+            "WARNING: Variable %s has already been defined as numeric.",
+            st$info[[it$name]]$disp %||% it$name
+          )
           if (nzchar(f$name %||% "") && isTRUE(st$extra_args)) {
             # the step is compiled again after an earlier ERROR: this ERROR is
             # written after it, at its own line (err_data_schema())
-            if (!f$name %in% c("quote", "char")) abort_unsupported(paste0("the character format ", f$text, " on a numeric variable"), line)
+            if (!f$name %in% c("quote", "char")) {
+              abort_unsupported(
+                paste0("the character format ", f$text, " on a numeric variable"),
+                line
+              )
+            }
             ct <- ct_diag()
-            ct$secondary <- c(ct$secondary, list(list(line = line, col = it$fmt_col, token = f$text, before = warn,
-              text = sprintf("ERROR 48-59: The format %s was not found or could not be loaded.", toupper(f$name)))))
+            ct$secondary <- c(
+              ct$secondary,
+              list(list(
+                line = line,
+                col = it$fmt_col,
+                token = f$text,
+                before = warn,
+                text = sprintf(
+                  "ERROR 48-59: The format %s was not found or could not be loaded.",
+                  toupper(f$name)
+                )
+              ))
+            )
           } else if (nzchar(f$name %||% "")) {
-            if (!f$name %in% c("quote", "char")) abort_unsupported(paste0("the character format ", f$text, " on a numeric variable"), line)
-            rlang::abort(sprintf("Syntax error: The format %s was not found or could not be loaded. (ERROR 48-59) (SAS line %d)", toupper(f$name), line),
-                         class = c("sasonr_syntax_error", "sasonr_error"), sas_line = line, sas_col = it$fmt_col,
-                         sas_token = f$text, sas_before = warn, sas_wrap = TRUE)
+            if (!f$name %in% c("quote", "char")) {
+              abort_unsupported(
+                paste0("the character format ", f$text, " on a numeric variable"),
+                line
+              )
+            }
+            rlang::abort(
+              sprintf(
+                "Syntax error: The format %s was not found or could not be loaded. (ERROR 48-59) (SAS line %d)",
+                toupper(f$name),
+                line
+              ),
+              class = c("sasonr_syntax_error", "sasonr_error"),
+              sas_line = line,
+              sas_col = it$fmt_col,
+              sas_token = f$text,
+              sas_before = warn,
+              sas_wrap = TRUE
+            )
           }
           if (!nzchar(f$name %||% "")) {
             ct <- ct_diag()
             ct$notes <- c(ct$notes, warn)
-            it$fmt <- list(name = "", w = f$w, d = NA_integer_, char = FALSE, text = paste0(f$w, "."))
+            it$fmt <- list(
+              name = "",
+              w = f$w,
+              d = NA_integer_,
+              char = FALSE,
+              text = paste0(f$w, ".")
+            )
           }
         }
         check_format(it$fmt, line)
@@ -1041,9 +1701,13 @@ an_stmt <- function(s, st) {
         targets <- list()
         for (a in s$args) {
           if (a$node == "of") {
-            for (v in resolve_items(a$items, st, line)) targets <- c(targets, list(list(node = "var", name = v, line = line)))
+            for (v in resolve_items(a$items, st, line)) {
+              targets <- c(targets, list(list(node = "var", name = v, line = line)))
+            }
           } else if (a$node == "var") {
-            if (is.null(st$info[[a$name]])) reg_var(st, a$name, disp = a$text %||% a$name)
+            if (is.null(st$info[[a$name]])) {
+              reg_var(st, a$name, disp = a$text %||% a$name)
+            }
             targets <- c(targets, list(a))
           } else if (a$node == "array_ref") {
             targets <- c(targets, list(an_expr(a, st)))
@@ -1054,8 +1718,12 @@ an_stmt <- function(s, st) {
         s$targets <- targets
         s$args <- list()
         types <- vapply(targets, function(t) expr_type(t, st)$type, "")
-        if (s$routine == "sortn" && any(types != "num")) abort_syntax("CALL SORTN requires numeric variables", line)
-        if (s$routine == "sortc" && any(types != "char")) abort_syntax("CALL SORTC requires character variables", line)
+        if (s$routine == "sortn" && any(types != "num")) {
+          abort_syntax("CALL SORTN requires numeric variables", line)
+        }
+        if (s$routine == "sortc" && any(types != "char")) {
+          abort_syntax("CALL SORTC requires character variables", line)
+        }
       } else {
         s$args <- lapply(s$args, an_expr, st = st)
       }
@@ -1068,7 +1736,8 @@ an_stmt <- function(s, st) {
 }
 
 const_value <- function(e) {
-  switch(e$node,
+  switch(
+    e$node,
     num = e$value,
     str = e$value,
     missing = if (e$code == ".") NA_real_ else sas_missing(e$code)
@@ -1078,12 +1747,20 @@ const_value <- function(e) {
 # The body of DO OVER `arr`: each reference to `arr` without a subscript
 # becomes the element _I_.
 over_rewrite <- function(x, arr) {
-  if (!is.list(x)) return(x)
-  if (identical(x$node, "var") && identical(x$name, arr)) {
-    return(list(node = "array_ref", name = arr, index = list(list(node = "var", name = "_i_", text = "_I_", line = x$line)),
-                line = x$line))
+  if (!is.list(x)) {
+    return(x)
   }
-  if (identical(x$stmt, "do") && identical(x$kind, "over")) return(x)
+  if (identical(x$node, "var") && identical(x$name, arr)) {
+    return(list(
+      node = "array_ref",
+      name = arr,
+      index = list(list(node = "var", name = "_i_", text = "_I_", line = x$line)),
+      line = x$line
+    ))
+  }
+  if (identical(x$stmt, "do") && identical(x$kind, "over")) {
+    return(x)
+  }
   y <- lapply(x, over_rewrite, arr = arr)
   attributes(y) <- attributes(x)
   y
@@ -1097,7 +1774,9 @@ an_array <- function(s, st) {
   if (!s$temporary) {
     elems <- resolve_items(s$items, st, line, register = FALSE)
     if (length(elems) == 0) {
-      if (is.na(s$dim)) abort_syntax("array with {*} needs elements", line)
+      if (is.na(s$dim)) {
+        abort_syntax("array with {*} needs elements", line)
+      }
       elems <- paste0(s$name, seq_len(s$dim))
     }
   } else if (length(s$items) > 0) {
@@ -1108,7 +1787,12 @@ an_array <- function(s, st) {
     # character array (it takes the type of the existing variables)
     known <- vapply(elems, function(v) st$info[[v]]$type %||% NA_character_, "")
     if (any(known %in% "char", na.rm = TRUE)) {
-      if (anyNA(known)) abort_unsupported(paste("array", s$name, "of existing character and new variables without $"), line)
+      if (anyNA(known)) {
+        abort_unsupported(
+          paste("array", s$name, "of existing character and new variables without $"),
+          line
+        )
+      }
       if (all(known == "char")) {
         type <- "char"
         len <- st$info[[elems[1]]]$len
@@ -1116,27 +1800,48 @@ an_array <- function(s, st) {
     }
   }
   dim <- if (is.na(s$dim)) length(elems) else s$dim
-  if (!s$temporary && length(elems) != dim) abort_syntax("array dimension does not match its elements", line)
+  if (!s$temporary && length(elems) != dim) {
+    abort_syntax("array dimension does not match its elements", line)
+  }
   init <- if (is.null(s$init)) NULL else lapply(s$init, const_value)
-  if (!is.null(init) && length(init) > dim) abort_syntax("too many initial values for array", line)
+  if (!is.null(init) && length(init) > dim) {
+    abort_syntax("too many initial values for array", line)
+  }
   for (k in seq_along(elems)) {
     iv <- if (!is.null(init) && k <= length(init)) init[[k]] else NULL
-    reg_var(st, elems[k], type, len, retained = !is.null(iv), init = iv,
-            disp = (attr(elems, "disp") %||% character())[elems[k]] %|NA|% elems[k])
+    reg_var(
+      st,
+      elems[k],
+      type,
+      len,
+      retained = !is.null(iv),
+      init = iv,
+      disp = (attr(elems, "disp") %||% character())[elems[k]] %|NA|% elems[k]
+    )
     if (st$info[[elems[k]]]$type != type) abort_syntax(paste("array", s$name, "mixes types"), line)
   }
   # the elements keep the length they already have (LENGTH before ARRAY):
   # an element reference stores with that length
   if (type == "char" && length(elems) > 0) {
     lens <- unique(vapply(elems, function(v) as.integer(st$info[[v]]$len %||% NA_integer_), 1L))
-    if (length(lens) > 1L || anyNA(lens)) abort_unsupported(paste("array", s$name, "of character variables of different lengths"), line)
+    if (length(lens) > 1L || anyNA(lens)) {
+      abort_unsupported(paste("array", s$name, "of character variables of different lengths"), line)
+    }
     len <- lens
   }
   st$arrays[[s$name]] <- list(
-    name = s$name, elems = elems, temporary = s$temporary, dim = dim, lo = s$lo,
+    name = s$name,
+    elems = elems,
+    temporary = s$temporary,
+    dim = dim,
+    lo = s$lo,
     # a multi-dimensional array: the size and lower bound of each dimension
-    dims = if (!is.null(s$dims)) as.integer(s$dims), los = attr(s$dims, "lo"), implicit = isTRUE(s$implicit),
-    type = type, len = len, init = init
+    dims = if (!is.null(s$dims)) as.integer(s$dims),
+    los = attr(s$dims, "lo"),
+    implicit = isTRUE(s$implicit),
+    type = type,
+    len = len,
+    init = init
   )
   invisible()
 }
@@ -1147,7 +1852,11 @@ an_reader <- function(s, st) {
     ds <- s$datasets[[k]]
     m <- st$meta[[ds$name]]
     if (is.null(m)) {
-      sasonr_abort(paste0("data set WORK.", toupper(ds$name), " does not exist"), "sasonr_runtime_error", line)
+      sasonr_abort(
+        paste0("data set WORK.", toupper(ds$name), " does not exist"),
+        "sasonr_runtime_error",
+        line
+      )
     }
     o <- ds$options
     # KEEP=/DROP=/RENAME=: the input role of the data set option component
@@ -1157,14 +1866,28 @@ an_reader <- function(s, st) {
     for (j in seq_along(vars)) {
       v <- vars[j]
       is_char <- identical(m$type[[v]], "char")
-      if (!is_char && !is.null(m$len[[v]]) && !is.na(m$len[[v]]) && is.null(st$numlen[[out_names[j]]])) {
+      if (
+        !is_char && !is.null(m$len[[v]]) && !is.na(m$len[[v]]) && is.null(st$numlen[[out_names[j]]])
+      ) {
         st$numlen[[out_names[j]]] <- m$len[[v]]
       }
-      if (!is.null(m$informats[[v]]) && is.null(st$informats[[out_names[j]]])) st$informats[[out_names[j]]] <- m$informats[[v]]
-      reg_var(st, out_names[j], m$type[[v]], if (is_char) m$len[[v]] else NA_integer_, retained = TRUE,
-              disp = if (out_names[j] == v) m$disp[[v]] %||% v else out_names[j])
-      if (!is.null(m$formats[[v]]) && is.null(st$formats[[out_names[j]]])) st$formats[[out_names[j]]] <- m$formats[[v]]
-      if (!is.null(m$labels[[v]]) && !out_names[j] %in% names(st$labels)) st$labels[out_names[j]] <- m$labels[[v]]
+      if (!is.null(m$informats[[v]]) && is.null(st$informats[[out_names[j]]])) {
+        st$informats[[out_names[j]]] <- m$informats[[v]]
+      }
+      reg_var(
+        st,
+        out_names[j],
+        m$type[[v]],
+        if (is_char) m$len[[v]] else NA_integer_,
+        retained = TRUE,
+        disp = if (out_names[j] == v) m$disp[[v]] %||% v else out_names[j]
+      )
+      if (!is.null(m$formats[[v]]) && is.null(st$formats[[out_names[j]]])) {
+        st$formats[[out_names[j]]] <- m$formats[[v]]
+      }
+      if (!is.null(m$labels[[v]]) && !out_names[j] %in% names(st$labels)) {
+        st$labels[out_names[j]] <- m$labels[[v]]
+      }
     }
     s$datasets[[k]]$vars <- vars
     s$datasets[[k]]$out_names <- out_names
@@ -1176,12 +1899,17 @@ an_reader <- function(s, st) {
   # WHERE= is evaluated against the renamed input variables.
   for (k in seq_along(s$datasets)) {
     w <- s$datasets[[k]]$options$where
-    if (is.null(w)) next
+    if (is.null(w)) {
+      next
+    }
     on_file <- s$datasets[[k]]$out_names
     if (!is.null(on_file)) {
       miss <- setdiff(expr_var_names(w), on_file)
       if (length(miss) > 0) {
-        abort_syntax(sprintf("Variable %s is not on file WORK.%s.", miss[1], toupper(s$datasets[[k]]$name)), line)
+        abort_syntax(
+          sprintf("Variable %s is not on file WORK.%s.", miss[1], toupper(s$datasets[[k]]$name)),
+          line
+        )
       }
     }
     s$datasets[[k]]$options$where <- an_where(w, st)
@@ -1190,12 +1918,18 @@ an_reader <- function(s, st) {
   # to output data sets; END= is never set; data set options that select
   # observations, a WHERE statement or BY are not supported with it.
   if (!is.null(s$point)) {
-    if (!is.null(st$by)) abort_unsupported("SET with POINT= and BY", line)
+    if (!is.null(st$by)) {
+      abort_unsupported("SET with POINT= and BY", line)
+    }
     for (d in s$datasets) {
-      if (any(c("where", "firstobs", "obs") %in% names(d$options))) abort_unsupported("SET with POINT= and WHERE=, FIRSTOBS= or OBS=", line)
+      if (any(c("where", "firstobs", "obs") %in% names(d$options))) {
+        abort_unsupported("SET with POINT= and WHERE=, FIRSTOBS= or OBS=", line)
+      }
     }
     reg_var(st, s$point, "num", disp = s$point)
-    if (!identical(st$info[[s$point]]$type, "num")) abort_syntax(paste0("the POINT= variable ", toupper(s$point), " is not numeric"), line)
+    if (!identical(st$info[[s$point]]$type, "num")) {
+      abort_syntax(paste0("the POINT= variable ", toupper(s$point), " is not numeric"), line)
+    }
     st$info[[s$point]]$kind <- "auto"
     st$info[[s$point]]$retained <- TRUE
     st$has_point <- TRUE
@@ -1214,19 +1948,26 @@ an_reader <- function(s, st) {
 
 # The name of `name` as written in the variable-list items (else `name`).
 ds_item_text <- function(items, name) {
-  for (it in items) if (identical(it$kind, "name") && identical(it$name, name)) return(it$text %||% name)
+  for (it in items) {
+    if (identical(it$kind, "name") && identical(it$name, name)) return(it$text %||% name)
+  }
   name
 }
 
 resolve_ds_items <- function(items, vars, line) {
-  vctrs::list_unchop(lapply(items, function(it) {
-    switch(it$kind,
-      name = it$name,
-      range = expand_numbered_range(it$from, it$to, line),
-      prefix = vars[startsWith(vars, it$prefix)],
-      abort_unsupported("this variable list form in a data set option", line)
-    )
-  }), ptype = character(), name_spec = rlang::zap())
+  vctrs::list_unchop(
+    lapply(items, function(it) {
+      switch(
+        it$kind,
+        name = it$name,
+        range = expand_numbered_range(it$from, it$to, line),
+        prefix = vars[startsWith(vars, it$prefix)],
+        abort_unsupported("this variable list form in a data set option", line)
+      )
+    }),
+    ptype = character(),
+    name_spec = rlang::zap()
+  )
 }
 
 # Main entry --------------------------------------------------------------
@@ -1251,7 +1992,9 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
   stmts <- step$stmts
   by <- reader_by_specs(stmts)
   st$by_of <- by$of
-  if (length(by$all)) st$by <- by$all[[1]]
+  if (length(by$all)) {
+    st$by <- by$all[[1]]
+  }
   st$file <- file_target(stmts)
   # Arrays are declared before use; declare them in order while annotating.
   stmts <- an_stmts(stmts, st)
@@ -1263,15 +2006,34 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
   }
   for (v in st$order) {
     inf <- st$info[[v]]
-    if (is.na(inf$type)) st$info[[v]]$type <- "num"
+    if (is.na(inf$type)) {
+      st$info[[v]]$type <- "num"
+    }
     if (identical(st$info[[v]]$type, "char") && is.na(st$info[[v]]$len)) st$info[[v]]$len <- 8L
   }
   for (v in names(st$formats)) {
     f <- st$formats[[v]]
     t <- st$info[[v]]$type
-    if (is.null(f) || is.null(t)) next
-    if (t == "char" && !f$char) abort_syntax(paste0("The format $", toupper(f$name), " was not found or could not be loaded"), step$line)
-    if (t == "num" && f$char) abort_syntax(paste0("The character format ", f$text, " cannot be used with numeric variable ", toupper(v)), step$line)
+    if (is.null(f) || is.null(t)) {
+      next
+    }
+    if (t == "char" && !f$char) {
+      abort_syntax(
+        paste0("The format $", toupper(f$name), " was not found or could not be loaded"),
+        step$line
+      )
+    }
+    if (t == "num" && f$char) {
+      abort_syntax(
+        paste0(
+          "The character format ",
+          f$text,
+          " cannot be used with numeric variable ",
+          toupper(v)
+        ),
+        step$line
+      )
+    }
   }
   an <- as.list(st)
   an$stmts <- stmts
@@ -1313,11 +2075,23 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
   lv <- dsir_level(dsir_facts(dsir_lower(an), an), an)
   # where both give the same level the reasons of classify_step() stay (the
   # header of the generated code does not change)
-  if (is.na(lv$level) || identical(lv$level, cls$level) || (lv$level == "L2" && !identical(cls$level, "L2"))) {
+  if (
+    is.na(lv$level) ||
+      identical(lv$level, cls$level) ||
+      (lv$level == "L2" && !identical(cls$level, "L2"))
+  ) {
     # the fallback: classify_step() must have decided a level
-    if (!(is.character(cls$level) && length(cls$level) == 1L && cls$level %in% c("L1", "L2", "L3"))) {
-      rlang::abort(paste0("sas_analyze(): classify_step() gave no valid level (", paste(format(cls$level), collapse = ", "),
-                          ")."), .internal = TRUE)
+    if (
+      !(is.character(cls$level) && length(cls$level) == 1L && cls$level %in% c("L1", "L2", "L3"))
+    ) {
+      rlang::abort(
+        paste0(
+          "sas_analyze(): classify_step() gave no valid level (",
+          paste(format(cls$level), collapse = ", "),
+          ")."
+        ),
+        .internal = TRUE
+      )
     }
     lv <- cls
   }
@@ -1326,7 +2100,9 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
     rlang::abort("sas_analyze(): no level decided for the step.", .internal = TRUE)
   }
   # L1: no value is carried across rows, every assignment is a plain one
-  if (lv$level == "L1") an$carry_plan <- list()
+  if (lv$level == "L1") {
+    an$carry_plan <- list()
+  }
   an$level <- lv$level
   an$reasons <- lv$reasons
   an
@@ -1345,7 +2121,9 @@ reader_by_specs <- function(stmts) {
   early <- NULL
   walk <- function(ss, cond = FALSE) {
     for (s in ss) {
-      if (cond && identical(s$stmt, "by")) abort_unsupported("a BY statement inside a block of an IF or SELECT statement", s$line)
+      if (cond && identical(s$stmt, "by")) {
+        abort_unsupported("a BY statement inside a block of an IF or SELECT statement", s$line)
+      }
       if (s$stmt %in% c("set", "merge", "update")) {
         n <<- n + 1L
         n_ds <<- n_ds + 1L
@@ -1354,7 +2132,9 @@ reader_by_specs <- function(stmts) {
         if (n == 0L) {
           early <<- s
         } else {
-          if (length(of) >= n && !is.null(of[[n]])) abort_unsupported("more than one BY statement for one SET or MERGE statement", s$line)
+          if (length(of) >= n && !is.null(of[[n]])) {
+            abort_unsupported("more than one BY statement for one SET or MERGE statement", s$line)
+          }
           of[n] <<- list(s)
         }
       }
@@ -1363,14 +2143,32 @@ reader_by_specs <- function(stmts) {
   }
   walk(stmts)
   if (!is.null(early)) {
-    if (n_ds == 0L) abort_syntax("BY statement requires SET or MERGE", early$line)
-    if (n_ds > 1L) abort_unsupported("a BY statement before the first of several SET or MERGE statements", early$line)
-    if (length(of) >= 1L && !is.null(of[[1]])) abort_unsupported("more than one BY statement for one SET or MERGE statement", all[[2]]$line)
+    if (n_ds == 0L) {
+      abort_syntax("BY statement requires SET or MERGE", early$line)
+    }
+    if (n_ds > 1L) {
+      abort_unsupported(
+        "a BY statement before the first of several SET or MERGE statements",
+        early$line
+      )
+    }
+    if (length(of) >= 1L && !is.null(of[[1]])) {
+      abort_unsupported("more than one BY statement for one SET or MERGE statement", all[[2]]$line)
+    }
     of[1] <- list(early)
   }
   if (length(all) > 1L) {
-    same <- vapply(all[-1], function(b) identical(b$vars, all[[1]]$vars) && identical(b$descending, all[[1]]$descending), NA)
-    if (!all(same)) abort_unsupported("BY statements with different variables in one step", all[[which(!same)[1] + 1L]]$line)
+    same <- vapply(
+      all[-1],
+      function(b) identical(b$vars, all[[1]]$vars) && identical(b$descending, all[[1]]$descending),
+      NA
+    )
+    if (!all(same)) {
+      abort_unsupported(
+        "BY statements with different variables in one step",
+        all[[which(!same)[1] + 1L]]$line
+      )
+    }
   }
   list(of = of, all = all)
 }
@@ -1382,24 +2180,50 @@ reader_by_specs <- function(stmts) {
 an_hash_method <- function(e, st) {
   def <- st$obj_def[[e$obj]] %||% list(keys = character(), data = character(), dataset = NULL)
   strs <- function() {
-    v <- vapply(e$args, function(a) if (is.null(a$tag) && identical(a$value$node, "str")) tolower(trimws(a$value$value)) else NA_character_, "")
+    v <- vapply(
+      e$args,
+      function(a) {
+        if (is.null(a$tag) && identical(a$value$node, "str")) {
+          tolower(trimws(a$value$value))
+        } else {
+          NA_character_
+        }
+      },
+      ""
+    )
     if (anyNA(v)) NULL else v
   }
-  if (e$method == "definekey") def$keys <- c(def$keys, strs() %||% NA_character_)
+  if (e$method == "definekey") {
+    def$keys <- c(def$keys, strs() %||% NA_character_)
+  }
   if (e$method == "definedata") {
     all_yes <- length(e$args) == 1L && identical(e$args[[1]]$tag, "all")
-    def$data <- c(def$data, if (all_yes && !is.null(def$dataset)) st$meta[[def$dataset]]$vars else strs() %||% NA_character_)
+    def$data <- c(
+      def$data,
+      if (all_yes && !is.null(def$dataset)) {
+        st$meta[[def$dataset]]$vars
+      } else {
+        strs() %||% NA_character_
+      }
+    )
   }
   st$obj_def[[e$obj]] <- def
   if (e$method == "output") {
     a <- e$args
-    if (length(a) != 1L || !identical(a[[1]]$tag, "dataset") || !identical(a[[1]]$value$node, "str") ||
-        !grepl("^[A-Za-z_][A-Za-z0-9_]*$", trimws(a[[1]]$value$value))) {
+    if (
+      length(a) != 1L ||
+        !identical(a[[1]]$tag, "dataset") ||
+        !identical(a[[1]]$value$node, "str") ||
+        !grepl("^[A-Za-z_][A-Za-z0-9_]*$", trimws(a[[1]]$value$value))
+    ) {
       abort_unsupported("OUTPUT(DATASET:) other than a quoted WORK data set name", e$line)
     }
     vars <- if (length(def$data)) def$data else def$keys
     if (!length(vars) || anyNA(vars) || any(vapply(vars, function(v) is.null(st$info[[v]]), NA))) {
-      abort_unsupported("OUTPUT of a hash object whose data variables are not known when the step is compiled", e$line)
+      abort_unsupported(
+        "OUTPUT of a hash object whose data variables are not known when the step is compiled",
+        e$line
+      )
     }
     ds <- tolower(trimws(a[[1]]$value$value))
     st$hash_outputs[[ds]] <- list(name = ds, obj = e$obj, vars = vars, out_names = vars)
@@ -1410,7 +2234,9 @@ an_hash_method <- function(e, st) {
 # Pre-register FIRST./LAST. vars right after the reader is annotated, from the
 # BY statement of that reader (`by`).
 register_by_flags <- function(st, by = st$by) {
-  if (is.null(by)) return(invisible())
+  if (is.null(by)) {
+    return(invisible())
+  }
   for (v in by$vars) {
     reg_var(st, paste0("first.", v), "num", kind = "auto", retained = TRUE)
     reg_var(st, paste0("last.", v), "num", kind = "auto", retained = TRUE)
@@ -1422,23 +2248,49 @@ register_by_flags <- function(st, by = st$by) {
 # `sel`: the combined KEEP, DROP and RENAME statements (`keep`, `drop`,
 # `rename`), as dsir_slots() collects them.
 output_specs <- function(an, sel) {
-  if (an$step$null) return(list())
+  if (an$step$null) {
+    return(list())
+  }
   data_vars <- an$order[vapply(an$order, function(v) an$info[[v]]$kind == "data", logical(1))]
   # A variable that appears only in RETAIN, without an initial value, is not
   # written to the output data set.
-  assigned <- unique(vctrs::list_unchop(lapply(an$stmts, stmt_assigns), ptype = character(), name_spec = rlang::zap()))
-  in_arrays <- vctrs::list_unchop(lapply(an$arrays, `[[`, "elems"), ptype = character(), name_spec = rlang::zap())
-  inputs <- vctrs::list_unchop(lapply(an$readers, function(r) {
-    if (r$stmt == "input") input_var_names(r) else vctrs::list_unchop(lapply(r$datasets, `[[`, "out_names"), ptype = character(), name_spec = rlang::zap())
-  }), ptype = character(), name_spec = rlang::zap())
+  assigned <- unique(vctrs::list_unchop(
+    lapply(an$stmts, stmt_assigns),
+    ptype = character(),
+    name_spec = rlang::zap()
+  ))
+  in_arrays <- vctrs::list_unchop(
+    lapply(an$arrays, `[[`, "elems"),
+    ptype = character(),
+    name_spec = rlang::zap()
+  )
+  inputs <- vctrs::list_unchop(
+    lapply(an$readers, function(r) {
+      if (r$stmt == "input") {
+        input_var_names(r)
+      } else {
+        vctrs::list_unchop(
+          lapply(r$datasets, `[[`, "out_names"),
+          ptype = character(),
+          name_spec = rlang::zap()
+        )
+      }
+    }),
+    ptype = character(),
+    name_spec = rlang::zap()
+  )
   retain_only <- setdiff(an$retain_only, c(an$uses, assigned, in_arrays, inputs))
   data_vars <- setdiff(data_vars, retain_only)
   tmp <- new_state(list())
   tmp$order <- data_vars
   tmp$info <- an$info[data_vars]
   base <- data_vars
-  if (length(sel$keep) > 0) base <- intersect(base, resolve_items(sel$keep, tmp, register = FALSE))
-  if (length(sel$drop) > 0) base <- setdiff(base, resolve_items(sel$drop, tmp, register = FALSE))
+  if (length(sel$keep) > 0) {
+    base <- intersect(base, resolve_items(sel$keep, tmp, register = FALSE))
+  }
+  if (length(sel$drop) > 0) {
+    base <- setdiff(base, resolve_items(sel$drop, tmp, register = FALSE))
+  }
   # Order of application: DROP/KEEP statements (old names), RENAME statement,
   # then the output data set options DROP=/KEEP= (new names) and RENAME=.
   rename_by <- function(names, ren) {
@@ -1465,12 +2317,31 @@ out_meta <- function(an) {
     fmts <- lapply(o$vars, function(v) an$formats[[v]])
     disp <- Map(function(v, on) if (on == v) an$info[[v]]$disp %||% v else on, o$vars, o$out_names)
     names(type) <- names(len) <- names(fmts) <- names(disp) <- o$out_names
-    len <- Map(function(v, l) if (identical(an$info[[v]]$type, "char")) l else vctrs::vec_cast(an$numlen[[v]] %||% 8L, integer()), o$vars, len)
+    len <- Map(
+      function(v, l) {
+        if (identical(an$info[[v]]$type, "char")) {
+          l
+        } else {
+          vctrs::vec_cast(an$numlen[[v]] %||% 8L, integer())
+        }
+      },
+      o$vars,
+      len
+    )
     infs <- lapply(o$vars, function(v) an$informats[[v]])
-    labs <- lapply(o$vars, function(v) if (v %in% names(an$labels)) substr(an$labels[[v]], 1L, 256L) else NULL)
+    labs <- lapply(o$vars, function(v) {
+      if (v %in% names(an$labels)) substr(an$labels[[v]], 1L, 256L) else NULL
+    })
     names(labs) <- names(infs) <- names(len) <- o$out_names
-    res[[o$name]] <- list(vars = o$out_names, type = type, len = len, formats = Filter(Negate(is.null), fmts), disp = disp,
-                          labels = Filter(Negate(is.null), labs), informats = Filter(Negate(is.null), infs))
+    res[[o$name]] <- list(
+      vars = o$out_names,
+      type = type,
+      len = len,
+      formats = Filter(Negate(is.null), fmts),
+      disp = disp,
+      labels = Filter(Negate(is.null), labs),
+      informats = Filter(Negate(is.null), infs)
+    )
     if (!is.null(o$options$label)) res[[o$name]]$memlabel <- o$options$label
   }
   res
@@ -1478,7 +2349,12 @@ out_meta <- function(an) {
 
 # Names of the variables an (unanalysed) expression refers to.
 expr_var_names <- function(e) {
-  if (!is.list(e)) return(character())
+  if (!is.list(e)) {
+    return(character())
+  }
   out <- if (identical(e$node, "var") && is.character(e$name)) e$name else character()
-  unique(c(out, vctrs::list_unchop(lapply(e, expr_var_names), ptype = character(), name_spec = rlang::zap())))
+  unique(c(
+    out,
+    vctrs::list_unchop(lapply(e, expr_var_names), ptype = character(), name_spec = rlang::zap())
+  ))
 }

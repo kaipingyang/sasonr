@@ -45,10 +45,12 @@ that is not implemented, for example. \code{\link[=sas_run]{sas_run()}} still st
 Passing \code{sas_check()} therefore does not mean that the program will run.
 }
 \examples{
-chk <- sas_check("
+chk <- sas_check(
+  "
 data a; x = 1; run;
 proc rank data=a out=b; var x; run;
-")
+"
+)
 chk
 chk$feature
 }

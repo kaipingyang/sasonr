@@ -113,8 +113,13 @@ own: it starts outside syntax-check mode, and so do the verbs after it.
 \examples{
 s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
 s |> sas_proc_sort(data = "a", out = "b", by = desc(x))
-s |> sas_proc_step(sas_proc_means(data = "b", options = sas_means_options(noprint = TRUE), var = x,
-                                  output = sas_stats_output(out = "m", mean = xm)))
+s |>
+  sas_proc_step(sas_proc_means(
+    data = "b",
+    options = sas_means_options(noprint = TRUE),
+    var = x,
+    output = sas_stats_output(out = "m", mean = xm)
+  ))
 sas_work(s)$m
 # a step that stops with an ERROR: B2 is left with 0 observations, and the
 # step after it is checked but not run

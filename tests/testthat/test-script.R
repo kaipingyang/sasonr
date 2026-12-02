@@ -28,14 +28,28 @@ test_that("sas_script() returns a list of step nodes with the IR fields", {
   sc <- sas_script(sas_translate(script_prog))
   expect_s3_class(sc, "sasonr_script")
   nd <- sc[[3]]
-  expect_true(all(c("lang", "text", "sas", "sas_lines", "macro_stack", "include", "kind", "comments") %in% names(nd)))
+  expect_true(all(
+    c("lang", "text", "sas", "sas_lines", "macro_stack", "include", "kind", "comments") %in%
+      names(nd)
+  ))
   expect_equal(nd$kind, "static")
   expect_equal(nd$sas_lines[1], 4L)
   expect_null(nd$include)
   expect_equal(nd$macro_stack, list())
   expect_true(is.call(nd$lang))
-  expect_equal(vapply(sc, `[[`, "", "verb"),
-               c("global", "global", "data", "global", "sas_proc_sort", "sas_proc_means", "sas_proc_sql", "data"))
+  expect_equal(
+    vapply(sc, `[[`, "", "verb"),
+    c(
+      "global",
+      "global",
+      "data",
+      "global",
+      "sas_proc_sort",
+      "sas_proc_means",
+      "sas_proc_sql",
+      "data"
+    )
+  )
 })
 
 test_that("the script of a translation names it and runs to the same WORK and log", {
@@ -47,7 +61,10 @@ test_that("the script of a translation names it and runs to the same WORK and lo
   env <- run_script(sc)
   expect_identical(sas_work(env$s), ref$work)
   expect_identical(sas_meta(env$s)[names(ref$meta)], ref$meta)
-  expect_identical(as.character(sas_log(env$s, echo = FALSE)), as.character(sas_log(ref, echo = FALSE)))
+  expect_identical(
+    as.character(sas_log(env$s, echo = FALSE)),
+    as.character(sas_log(ref, echo = FALSE))
+  )
 })
 
 test_that("the trace of a run runs to the same WORK and log", {
@@ -57,24 +74,46 @@ test_that("the trace of a run runs to the same WORK and log", {
   expect_true(all(vapply(sc, `[[`, "", "kind") == "traced"))
   env <- run_script(sc)
   expect_identical(sas_work(env$s), ref$work)
-  expect_identical(as.character(sas_log(env$s, echo = FALSE)), as.character(sas_log(ref, echo = FALSE)))
+  expect_identical(
+    as.character(sas_log(env$s, echo = FALSE)),
+    as.character(sas_log(ref, echo = FALSE))
+  )
 })
 
 test_that("PROC SORT is an R call; PROC MEANS shows only the options the program gave", {
-  txt <- as.character(sas_script(sas_translate(script_prog)))
-  expect_true(any(grepl("sas_proc_sort(data = \"adsl\", out = \"srt\", nodupkey = TRUE, by = desc(age),", txt, fixed = TRUE)))
-  expect_true(any(grepl("sas_proc_step(sas_proc_means(data = \"srt\", options = sas_means_options(noprint = TRUE, nway = TRUE), class = sex, var = age, output = sas_stats_output(out = \"m\", mean = mage))",
-                        txt, fixed = TRUE)))
-  expect_true(any(grepl("sas_proc_sql(r\"(create table c as select * from srt where age > 50;)\"", txt, fixed = TRUE)))
+  txt <- script_flat(sas_script(sas_translate(script_prog)))
+  expect_true(any(grepl(
+    "sas_proc_sort(data = \"adsl\", out = \"srt\", nodupkey = TRUE, by = desc(age),",
+    txt,
+    fixed = TRUE
+  )))
+  expect_true(any(grepl(
+    "sas_proc_step(sas_proc_means(data = \"srt\", options = sas_means_options(noprint = TRUE, nway = TRUE), class = sex, var = age, output = sas_stats_output(out = \"m\", mean = mage))",
+    txt,
+    fixed = TRUE
+  )))
+  expect_true(any(grepl(
+    "sas_proc_sql(r\"(create table c as select * from srt where age > 50;)\"",
+    txt,
+    fixed = TRUE
+  )))
 })
 
 test_that("a DATA step verb runs the code of its function", {
   s <- sas_session()
-  s |> sas_data_step("a", \(work) {
-    work$a <- tibble::tibble(x = 5)
-  }, .sas_src = sas_src(1L, "data a; x = 1; run;"))
+  s |>
+    sas_data_step(
+      "a",
+      \(work) {
+        work$a <- tibble::tibble(x = 5)
+      },
+      .sas_src = sas_src(1L, "data a; x = 1; run;")
+    )
   expect_identical(sas_work(s)$a$x, 5)
-  expect_error(sas_data_step(s, "a", 1, .sas_src = sas_src(1L, "data a; x = 1; run;")), class = "sasonr_error")
+  expect_error(
+    sas_data_step(s, "a", 1, .sas_src = sas_src(1L, "data a; x = 1; run;")),
+    class = "sasonr_error"
+  )
   expect_error(sas_data_step(s, "a", \(work) NULL), class = "sasonr_error")
 })
 
@@ -82,8 +121,13 @@ test_that("the step verbs chain and return the session", {
   s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
   out <- s |> sas_proc_sort(data = "a", out = "b", by = desc(x))
   expect_identical(out, s)
-  s |> sas_proc_step(sas_proc_means(data = "b", options = sas_means_options(noprint = TRUE), var = x,
-                                    output = sas_stats_output(out = "m", mean = xm)))
+  s |>
+    sas_proc_step(sas_proc_means(
+      data = "b",
+      options = sas_means_options(noprint = TRUE),
+      var = x,
+      output = sas_stats_output(out = "m", mean = xm)
+    ))
   expect_identical(sas_work(s)$b$x, c(3, 2, 1))
   expect_identical(sas_work(s)$m$xm, 2)
   s |> sas_options("nonotes") |> sas_title("'T'", n = 2L)
@@ -137,7 +181,10 @@ test_that("open-code macro statements stay in the script", {
   ref <- sas_run(prog)
   env <- run_script(sas_script(sas_translate(prog)))
   expect_identical(sas_work(env$s), ref$work)
-  expect_identical(as.character(sas_log(env$s, echo = FALSE)), as.character(sas_log(ref, echo = FALSE)))
+  expect_identical(
+    as.character(sas_log(env$s, echo = FALSE)),
+    as.character(sas_log(ref, echo = FALSE))
+  )
 })
 
 test_that("the tidy form writes WORK data sets as R variables with the same values", {
@@ -151,7 +198,10 @@ test_that("the tidy form writes WORK data sets as R variables with the same valu
     expect_true(any(grepl("^# In a sasonr session: ", txt)))
     env <- sasonr_tidy_log(run_script(sc))
     for (nm in names(ref$work)) {
-      got <- dplyr::mutate(tibble::as_tibble(env[[nm]]), dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
+      got <- dplyr::mutate(
+        tibble::as_tibble(env[[nm]]),
+        dplyr::across(dplyr::where(is.character), sas_rt_rtrim)
+      )
       expect_identical(got, dplyr::rename_with(ref$work[[nm]], tolower))
     }
   }
@@ -225,13 +275,15 @@ test_that("SAS comments become R comment lines above the step or the statement",
   # a multi-line block comment and a trailing comment of the DATA statement
   i <- match("# derive", txt)
   expect_equal(txt[i + 1:2], c("# the groups", "# one row per x"))
-  expect_match(txt[i + 3], "^s [|]> sas_data_step[(]\"b\"")
+  expect_equal(txt[i + 3:4], c("s |>", "  sas_data_step("))
+  expect_equal(txt[i + 5], "    \"b\",")
   # a statement comment next to an assignment, a trailing comment
   j <- grep("^ +# double it$", txt)
   expect_match(txt[j + 1L], "^ +y = sas_rt_arith[(]x, 2")
   expect_match(txt[grep("^ +# plus one$", txt) + 1L], "^ +z = sas_rt_arith[(]y, 1")
   # a comment between steps goes above the next step
-  expect_match(txt[match("# between the steps", txt) + 1L], "^s [|]> sas_data_step[(]\"c\"")
+  k <- match("# between the steps", txt)
+  expect_equal(txt[k + 1:3], c("s |>", "  sas_data_step(", "    \"c\","))
   # inside a row-by-row step
   expect_match(txt[grep("^ +# scaled$", txt) + 1L], "pdv\\$k <- ")
   expect_equal(cm_places(sc[[1]]), c("step", "step", "body", "body"))
@@ -244,8 +296,10 @@ test_that("SAS comments become R comment lines above the step or the statement",
   # the code parses to the same objects as without the comment lines
   for (nd in sc) {
     tl <- strsplit(nd$text, "\n", fixed = TRUE)[[1]]
-    expect_identical(as.list(parse(text = tl, keep.source = FALSE)),
-                     as.list(parse(text = tl[!grepl("^ *#", tl)], keep.source = FALSE)))
+    expect_identical(
+      as.list(parse(text = tl, keep.source = FALSE)),
+      as.list(parse(text = tl[!grepl("^ *#", tl)], keep.source = FALSE))
+    )
   }
 })
 
@@ -261,7 +315,9 @@ test_that("comments are kept in the tidy form and in a trace", {
 })
 
 test_that("a comment after the last step follows it; a statement without code puts it above the step", {
-  sc <- sas_script(sas_translate("data b; x = 1;\n  /* no code */\n  length c $ 2;\nrun;\n/* the end */\n"))
+  sc <- sas_script(sas_translate(
+    "data b; x = 1;\n  /* no code */\n  length c $ 2;\nrun;\n/* the end */\n"
+  ))
   cms <- sc[[1]]$comments
   expect_equal(vapply(cms, `[[`, "", "place"), c("step", "after"))
   expect_false(is.null(cms[[1]]$why))
@@ -271,19 +327,27 @@ test_that("a comment after the last step follows it; a statement without code pu
 
 test_that("a tidy step reads earlier data sets as R variables in one pipeline", {
   skip_if_not_installed("tidylog")
-  prog <- paste("data in; input g x; datalines;\n1 2\n2 3\n;\nrun;",
-                "data out; set in; y = x*2; run;",
-                "data out2; set out(keep = g y); if y > 4; run;", sep = "\n")
+  prog <- paste(
+    "data in; input g x; datalines;\n1 2\n2 3\n;\nrun;",
+    "data out; set in; y = x*2; run;",
+    "data out2; set out(keep = g y); if y > 4; run;",
+    sep = "\n"
+  )
   ref <- sas_run(prog)
   sc <- sas_script(ref, tidy = TRUE)
   txt <- as.character(sc)
   expect_false(any(grepl("sas_session|sas_data_step|^\\.df <- |sas_rt_note_read|\\.at = ", txt)))
   # (laid out as air does: a pipeline that fits stays on one line)
   expect_true("out <- `in` |> mutate(y = sas_rt_arith(x, 2, \"*\")) |> select(g, x, y)" %in% txt)
-  expect_true(all(c("out2 <- out |>", "  sas_rt_ds(keep = c(\"g\", \"y\")) |>", "  select(g, y)") %in% txt))
+  expect_true(all(
+    c("out2 <- out |>", "  sas_rt_ds(keep = c(\"g\", \"y\")) |>", "  select(g, y)") %in% txt
+  ))
   env <- sasonr_tidy_log(run_script(sc))
   for (nm in names(ref$work)) {
-    got <- dplyr::mutate(tibble::as_tibble(env[[nm]]), dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
+    got <- dplyr::mutate(
+      tibble::as_tibble(env[[nm]]),
+      dplyr::across(dplyr::where(is.character), sas_rt_rtrim)
+    )
     expect_identical(got, ref$work[[nm]])
   }
 })
@@ -300,10 +364,12 @@ test_that("a tidy step after a session block reads the data sets the block retur
 })
 
 test_that("a variable assigned before it is read starts without its missing value", {
-  txt <- as.character(sas_script(sas_translate("data a; x = 1; y = y + x; if x then z = 2; w = 3; w = w + 1; run;")))
-  expect_false("      x = NA_real_," %in% txt)
-  expect_true(all(c("      y = NA_real_,", "      z = NA_real_,") %in% txt))
-  expect_false("      w = NA_real_," %in% txt)
+  txt <- as.character(sas_script(sas_translate(
+    "data a; x = 1; y = y + x; if x then z = 2; w = 3; w = w + 1; run;"
+  )))
+  expect_false("          x = NA_real_," %in% txt)
+  expect_true(all(c("          y = NA_real_,", "          z = NA_real_,") %in% txt))
+  expect_false("          w = NA_real_," %in% txt)
   ref <- sas_run("data a; x = 1; y = y + x; if x then z = 2; w = 3; w = w + 1; run;")
   expect_identical(sas_work(run_script(sas_script(ref))$s), ref$work)
 })
@@ -322,7 +388,9 @@ test_that("a row-wise MERGE step runs in a session block that says why", {
   prog <- "data a; k = 1; x = 1; run;\ndata b; k = 1; y = 2; run;\ndata c; merge a b; by k; x = 5; run;"
   txt <- as.character(sas_script(sas_translate(prog), tidy = TRUE))
   expect_true("# In a sasonr session: a MERGE step (MERGE runs row by row, L3)" %in% txt)
-  expect_true(all(c("a <- tibble::tibble(.rows = 1L) |>", "b <- tibble::tibble(.rows = 1L) |>") %in% txt))
+  expect_true(all(
+    c("a <- tibble::tibble(.rows = 1L) |>", "b <- tibble::tibble(.rows = 1L) |>") %in% txt
+  ))
 })
 
 test_that("a vectorised MERGE step is a pipeline of the tidy form", {
@@ -345,7 +413,9 @@ proc transpose data=a out=t; var x; run;"
   expect_true(all(c("sas_proc_freq", "sas_proc_transpose") %in% verbs))
   expect_identical(sc[[which(verbs == "sas_proc_freq")]]$lang[[1]], as.name("sas_proc_step"))
   s <- sas_session()
-  for (nd in sc) s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
+  for (nd in sc) {
+    s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
+  }
   r <- sas_run(code)
   expect_identical(sas_listing(s), r$listing)
   expect_identical(sas_work(s)$t, r$work$t)
@@ -360,7 +430,9 @@ proc tabulate data=a; class g; class h; var x; table g all, x*(sum mean); table 
   expect_true(all(c("sas_proc_print", "sas_proc_tabulate") %in% verbs))
   expect_identical(sc[[which(verbs == "sas_proc_tabulate")]]$lang[[1]], as.name("sas_proc_step"))
   s <- sas_session()
-  for (nd in sc) s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
+  for (nd in sc) {
+    s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
+  }
   r <- sas_run(code)
   expect_identical(sas_listing(s), r$listing)
 })
@@ -370,8 +442,13 @@ test_that("a script node's lang runs a step whose vectorised code falls back row
   code <- "data _null_; length c4 $4; c4 = cats('a', 'é', 'é'); put c4= $hex8.; run;"
   sc <- sas_script(sas_translate(code))
   s <- sas_session()
-  for (nd in sc) s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
-  expect_identical(as.character(sas_log(s, echo = FALSE)), as.character(sas_log(sas_run(code), echo = FALSE)))
+  for (nd in sc) {
+    s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
+  }
+  expect_identical(
+    as.character(sas_log(s, echo = FALSE)),
+    as.character(sas_log(sas_run(code), echo = FALSE))
+  )
 })
 
 test_that("a translation without a run applies KEEP= of a PROC MEANS OUTPUT data set", {
@@ -380,7 +457,9 @@ proc means data=ex noprint nway; class id; var d; output out=tot(keep=id total) 
 data pct; merge ex tot; by id; p = d / total; run;"
   sc <- sas_script(sas_translate(code))
   s <- sas_session()
-  for (nd in sc) s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
+  for (nd in sc) {
+    s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
+  }
   expect_identical(sas_work(s)$pct, sas_run(code)$work$pct)
 })
 
@@ -393,7 +472,9 @@ test_that("a step with a macro-time WARNING is kept as SAS text in the trace, so
   writeLines(as.character(s), f)
   e <- new.env()
   suppressWarnings(sys.source(f, envir = e))
-  expect_true("WARNING: Apparent symbolic reference NOSUCH not resolved." %in% as.character(sas_log(e$s)))
+  expect_true(
+    "WARNING: Apparent symbolic reference NOSUCH not resolved." %in% as.character(sas_log(e$s))
+  )
 })
 
 test_that("the script of a program with %INCLUDE runs the included steps once, without the statement", {
@@ -409,21 +490,38 @@ test_that("the script of a program with %INCLUDE runs the included steps once, w
 })
 
 test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
-  prog <- paste0("options nocenter;\ndata a;\n  input id x $ y;\n  label y = 'Why';\n  datalines;\n2 b 5\n1 a .\n3 c 7\n;\nrun;\n",
-                 "proc sort data=a out=b; where y ne .; by descending id; run;\n",
-                 "proc print data=b noobs label split='*';\n  var id x y;\n  sum y;\n  format y 5.1;\nrun;\n")
+  prog <- paste0(
+    "options nocenter;\ndata a;\n  input id x $ y;\n  label y = 'Why';\n  datalines;\n2 b 5\n1 a .\n3 c 7\n;\nrun;\n",
+    "proc sort data=a out=b; where y ne .; by descending id; run;\n",
+    "proc print data=b noobs label split='*';\n  var id x y;\n  sum y;\n  format y 5.1;\nrun;\n"
+  )
   r <- sas_run(prog)
-  txt <- as.character(sas_script(r))
-  expect_true(any(grepl("sas_proc_sort(data = \"a\", out = \"b\", where = sas_expr(\"y ne .\"), by = desc(id),", txt, fixed = TRUE)))
-  expect_true(any(grepl("sas_proc_print(data = \"b\", noobs = TRUE, label = TRUE, split = \"*\", var = c(id, x, y), sum = y, format = c(y = \"5.1\"),",
-                        txt, fixed = TRUE)))
+  txt <- script_flat(sas_script(r))
+  expect_true(any(grepl(
+    "sas_proc_sort(data = \"a\", out = \"b\", where = sas_expr(\"y ne .\"), by = desc(id),",
+    txt,
+    fixed = TRUE
+  )))
+  expect_true(any(grepl(
+    "sas_proc_print(data = \"b\", noobs = TRUE, label = TRUE, split = \"*\", var = c(id, x, y), sum = y, format = c(y = \"5.1\"),",
+    txt,
+    fixed = TRUE
+  )))
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
   expect_identical(sas_listing(env$s), r$listing)
   # a source that is not the step of the arguments fails
   s <- sas_session(work = list(a = data.frame(id = c(2, 1))))
-  expect_error(s |> sas_proc_sort(data = "a", out = "b", by = id, .sas_src = sas_src(1:3, "proc sort data=a out=c;\n  by id;\nrun;")),
-               class = "sasonr_error")
+  expect_error(
+    s |>
+      sas_proc_sort(
+        data = "a",
+        out = "b",
+        by = id,
+        .sas_src = sas_src(1:3, "proc sort data=a out=c;\n  by id;\nrun;")
+      ),
+    class = "sasonr_error"
+  )
   # a BY string with more than one statement fails; an unknown statement fails
   expect_error(s |> sas_proc_sort(data = "a", by = "id; x"), class = "sasonr_syntax_error")
   expect_error(s |> sas_proc_print(data = "a", table = "id"), class = "sasonr_error")
@@ -433,43 +531,89 @@ test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
 })
 
 test_that("PROC MEANS and SUMMARY steps are sas_proc_step() calls; options in `options`, statistics as stats", {
-  prog <- paste0("options nocenter;\ndata trial;\n  input arm $ week aval;\n  datalines;\nA 0 10.2\nA 4 11.8\nB 0 10.9\nB 4 9.8\n;\nrun;\n",
-                 "proc means data=trial n mean std maxdec=2 nway;\n  class arm;\n  var aval;\n  output out=m mean=mval;\nrun;\n",
-                 "proc summary data=trial(where=(week > 0)) print;\n  var aval;\nrun;\n")
+  prog <- paste0(
+    "options nocenter;\ndata trial;\n  input arm $ week aval;\n  datalines;\nA 0 10.2\nA 4 11.8\nB 0 10.9\nB 4 9.8\n;\nrun;\n",
+    "proc means data=trial n mean std maxdec=2 nway;\n  class arm;\n  var aval;\n  output out=m mean=mval;\nrun;\n",
+    "proc summary data=trial(where=(week > 0)) print;\n  var aval;\nrun;\n"
+  )
   r <- sas_run(prog)
-  txt <- as.character(sas_script(r))
-  expect_true(any(grepl("s |> sas_proc_step(sas_proc_means(data = \"trial\", options = sas_means_options(maxdec = 2, nway = TRUE), stats = c(n, mean, std), class = arm, var = aval,",
-                        txt, fixed = TRUE)))
-  expect_true(any(grepl("sas_proc_step(sas_proc_summary(data = sas_dataset(\"trial\", where = sas_expr(\"week > 0\")), options = sas_means_options(print = TRUE), var = aval)", txt, fixed = TRUE)))
+  txt <- script_flat(sas_script(r))
+  expect_true(any(grepl(
+    "s |> sas_proc_step(sas_proc_means(data = \"trial\", options = sas_means_options(maxdec = 2, nway = TRUE), stats = c(n, mean, std), class = arm, var = aval,",
+    txt,
+    fixed = TRUE
+  )))
+  expect_true(any(grepl(
+    "sas_proc_step(sas_proc_summary(data = sas_dataset(\"trial\", where = sas_expr(\"week > 0\")), options = sas_means_options(print = TRUE), var = aval)",
+    txt,
+    fixed = TRUE
+  )))
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
   expect_identical(sas_listing(env$s), r$listing)
   call <- proc_call_of_ir(sas_parse(prog)$steps[[3]])
-  expect_identical(proc_ir_core(proc_ir_of_call(call, 1L)), proc_ir_core(sas_parse(prog)$steps[[3]]))
+  expect_identical(
+    proc_ir_core(proc_ir_of_call(call, 1L)),
+    proc_ir_core(sas_parse(prog)$steps[[3]])
+  )
   s <- sas_session()
   invisible(sas_run(prog, session = s))
-  s |> sas_proc_step(sas_proc_means(data = "trial", options = list(maxdec = 1), stats = c(n, mean), class = arm, var = aval))
+  s |>
+    sas_proc_step(sas_proc_means(
+      data = "trial",
+      options = list(maxdec = 1),
+      stats = c(n, mean),
+      class = arm,
+      var = aval
+    ))
   expect_true(any(grepl("^A +2 +2 +11\\.0$", sas_listing(s))))
-  expect_error(s |> sas_proc_step(sas_proc_means(data = "trial", frobnicate = TRUE, var = aval)), class = "sasonr_error")
-  expect_error(s |> sas_proc_step(sas_proc_means(data = "trial", nway = TRUE, var = aval)), "is an option of the PROC statement")
-  expect_error(s |> sas_proc_step(sas_proc_means(data = "trial", options = list(frobnicate = TRUE), var = aval)),
-               "Unknown option of PROC MEANS")
+  expect_error(
+    s |> sas_proc_step(sas_proc_means(data = "trial", frobnicate = TRUE, var = aval)),
+    class = "sasonr_error"
+  )
+  expect_error(
+    s |> sas_proc_step(sas_proc_means(data = "trial", nway = TRUE, var = aval)),
+    "is an option of the PROC statement"
+  )
+  expect_error(
+    s |>
+      sas_proc_step(sas_proc_means(data = "trial", options = list(frobnicate = TRUE), var = aval)),
+    "Unknown option of PROC MEANS"
+  )
 })
 
 test_that("sas_stats_output() builds the OUTPUT statement; the trace writes it so", {
-  expect_identical(unclass(sas_stats_output(out = "st", mean = c(m_x, m_y), std = c(sd_x = x), n = TRUE, autoname = TRUE)),
-                   "out=st mean=m_x m_y std(x)=sd_x n= / autoname")
+  expect_identical(
+    unclass(sas_stats_output(
+      out = "st",
+      mean = c(m_x, m_y),
+      std = c(sd_x = x),
+      n = TRUE,
+      autoname = TRUE
+    )),
+    "out=st mean=m_x m_y std(x)=sd_x n= / autoname"
+  )
   expect_error(sas_stats_output(mean = c(a, b = x)), class = "sasonr_error")
   prog <- "data t;\n  input arm $ x y;\n  datalines;\nA 1 2\nA 3 5\nB 2 2\n;\nrun;\nproc means data=t noprint nway;\n  class arm;\n  var x y;\n  output out=m(drop=_type_) mean=mx my std(x)=sx n= / autoname;\nrun;\n"
   r <- sas_run(prog)
-  txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, "output = sas_stats_output(out = sas_dataset(\"m\", drop = `_type_`), mean = c(mx, my), std = c(sx = x), n = TRUE, autoname = TRUE)", fixed = TRUE)
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
+  expect_match(
+    txt,
+    "output = sas_stats_output(out = sas_dataset(\"m\", drop = `_type_`), mean = c(mx, my), std = c(sx = x), n = TRUE, autoname = TRUE)",
+    fixed = TRUE
+  )
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
   # a statement value held in a variable is injected
   s <- sas_session(work = list(t = r$work$t))
   o <- sas_stats_output(out = "st", mean = c(m_x, m_y))
-  s |> sas_proc_step(sas_proc_means(data = "t", options = sas_means_options(noprint = TRUE), var = c(x, y), output = !!o))
+  s |>
+    sas_proc_step(sas_proc_means(
+      data = "t",
+      options = sas_means_options(noprint = TRUE),
+      var = c(x, y),
+      output = !!o
+    ))
   expect_identical(sas_work(s)$st$m_x, 2)
 })
 
@@ -477,57 +621,100 @@ test_that("sas_expr(), sas_vars() and sas_dataset() mark SAS syntax; the trace u
   expect_s3_class(sas_expr("x > 1 and y = 'a'"), "sas_expr")
   expect_error(sas_expr("x > "), class = "sasonr_syntax_error")
   expect_error(sas_vars("x1- ;"), class = "sasonr_error")
-  expect_identical(unclass(sas_dataset("t", where = sas_expr("w > 0"), keep = c(a, b), rename = c(bb = b), obs = 5)),
-                   "t(keep=a b rename=(b=bb) where=(w > 0) obs=5)")
+  expect_identical(
+    unclass(sas_dataset(
+      "t",
+      where = sas_expr("w > 0"),
+      keep = c(a, b),
+      rename = c(bb = b),
+      obs = 5
+    )),
+    "t(keep=a b rename=(b=bb) where=(w > 0) obs=5)"
+  )
   expect_error(sas_dataset("t", where = "w > 0"), class = "sasonr_error")
-  prog <- paste0("options nocenter;\ndata t;\n  input arm $ x1 x2 y;\n  datalines;\nA 1 2 3\nA 3 5 1\nB 2 2 .\n;\nrun;\n",
-                 "proc sort data=t(where=(yy ne .) keep=arm x1 x2 y rename=(y=yy)) out=s2(drop=x2); by arm; run;\n",
-                 "proc print data=t; var x1-x2 y; where x1 > 1 and arm = 'A'; run;\n")
+  prog <- paste0(
+    "options nocenter;\ndata t;\n  input arm $ x1 x2 y;\n  datalines;\nA 1 2 3\nA 3 5 1\nB 2 2 .\n;\nrun;\n",
+    "proc sort data=t(where=(yy ne .) keep=arm x1 x2 y rename=(y=yy)) out=s2(drop=x2); by arm; run;\n",
+    "proc print data=t; var x1-x2 y; where x1 > 1 and arm = 'A'; run;\n"
+  )
   r <- sas_run(prog)
-  txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, "data = sas_dataset(\"t\", where = sas_expr(\"yy ne .\"), keep = c(arm, x1, x2, y), rename = c(yy = y))", fixed = TRUE)
-  expect_match(txt, "var = sas_vars(\"x1-x2 y\"), where = sas_expr(\"x1 > 1 and arm = 'A'\")", fixed = TRUE)
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
+  expect_match(
+    txt,
+    "data = sas_dataset(\"t\", where = sas_expr(\"yy ne .\"), keep = c(arm, x1, x2, y), rename = c(yy = y))",
+    fixed = TRUE
+  )
+  expect_match(
+    txt,
+    "var = sas_vars(\"x1-x2 y\"), where = sas_expr(\"x1 > 1 and arm = 'A'\")",
+    fixed = TRUE
+  )
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
   expect_identical(sas_listing(env$s), r$listing)
 })
 
 test_that("PROC TRANSPOSE runs as its R call; sas_transpose_df() takes the verb's arguments", {
-  prog <- paste0("data l;\n  input subj $ visit param $ aval;\n  datalines;\nS01 1 ALT 25\nS01 1 AST 22\nS02 1 ALT 31\n;\nrun;\n",
-                 "proc transpose data=l out=w prefix=v_ name=src;\n  by subj visit;\n  id param;\n  var aval;\nrun;\n")
+  prog <- paste0(
+    "data l;\n  input subj $ visit param $ aval;\n  datalines;\nS01 1 ALT 25\nS01 1 AST 22\nS02 1 ALT 31\n;\nrun;\n",
+    "proc transpose data=l out=w prefix=v_ name=src;\n  by subj visit;\n  id param;\n  var aval;\nrun;\n"
+  )
   r <- sas_run(prog)
-  txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, "sas_proc_transpose(data = \"l\", out = \"w\", prefix = \"v_\", name = \"src\", by = c(subj, visit), id = param, var = aval",
-               fixed = TRUE)
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
+  expect_match(
+    txt,
+    "sas_proc_transpose(data = \"l\", out = \"w\", prefix = \"v_\", name = \"src\", by = c(subj, visit), id = param, var = aval",
+    fixed = TRUE
+  )
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
-  df <- data.frame(subj = c("S01", "S01", "S02"), param = c("ALT", "AST", "ALT"), aval = c(25, 22, 31))
+  df <- data.frame(
+    subj = c("S01", "S01", "S02"),
+    param = c("ALT", "AST", "ALT"),
+    aval = c(25, 22, 31)
+  )
   t1 <- sas_transpose_df(df, var = aval, by = subj, id = param)
   expect_identical(names(t1), c("subj", "_name_", "alt", "ast"))
   expect_identical(t1$alt, c(25, 31))
 })
 
 test_that("PROC TABULATE runs as its R call; the TABLE statement through sas_tabulate_table()", {
-  prog <- paste0("options nocenter;\ndata t;\n  input arm $ sex $ age;\n  datalines;\nA F 34\nA M 41\nB M 52\n;\nrun;\n",
-                 "proc tabulate data=t missing;\n  class arm sex;\n  var age;\n  table sex all, arm*age*(n mean);\nrun;\n")
+  prog <- paste0(
+    "options nocenter;\ndata t;\n  input arm $ sex $ age;\n  datalines;\nA F 34\nA M 41\nB M 52\n;\nrun;\n",
+    "proc tabulate data=t missing;\n  class arm sex;\n  var age;\n  table sex all, arm*age*(n mean);\nrun;\n"
+  )
   r <- sas_run(prog)
-  txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, paste0("s |> sas_proc_step(sas_proc_tabulate(data = \"t\", options = sas_tabulate_options(missing = TRUE), ",
-                           "class = c(arm, sex), var = age, table = sas_tabulate_table(\"sex all, arm*age*(n mean)\")),"),
-               fixed = TRUE)
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
+  expect_match(
+    txt,
+    paste0(
+      "s |> sas_proc_step(sas_proc_tabulate(data = \"t\", options = sas_tabulate_options(missing = TRUE), ",
+      "class = c(arm, sex), var = age, table = sas_tabulate_table(\"sex all, arm*age*(n mean)\")),"
+    ),
+    fixed = TRUE
+  )
   env <- run_script(sas_script(r))
   expect_identical(sas_listing(env$s), r$listing)
   expect_error(sas_tabulate_table("sex all, ("), class = "sasonr_error")
   # a step with a feature outside the scope still fails loud as before
-  expect_error(sas_run(paste0(prog, "proc tabulate data=t; class arm; table arm; frobnicate x; run;")), class = "sasonr_unsupported")
+  expect_error(
+    sas_run(paste0(prog, "proc tabulate data=t; class arm; table arm; frobnicate x; run;")),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("an option named like a statement: TABULATE FORMAT= in the options, TRANSPOSE LABEL= as label_opt", {
   prog <- "options nocenter;\ndata t;\n  input g $ v;\n  datalines;\na 1\nb 2\n;\nrun;\nproc tabulate data=t format=8.2;\n  class g;\n  var v;\n  format v 5.1;\n  table g, v*sum;\nrun;\n"
   r <- sas_run(prog)
-  txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, paste0("sas_proc_tabulate(data = \"t\", options = sas_tabulate_options(format = \"8.2\"), class = g, var = v, ",
-                           "format = c(v = \"5.1\")"), fixed = TRUE)
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
+  expect_match(
+    txt,
+    paste0(
+      "sas_proc_tabulate(data = \"t\", options = sas_tabulate_options(format = \"8.2\"), class = g, var = v, ",
+      "format = c(v = \"5.1\")"
+    ),
+    fixed = TRUE
+  )
   env <- run_script(sas_script(r))
   expect_identical(sas_listing(env$s), r$listing)
 })
@@ -535,8 +722,12 @@ test_that("an option named like a statement: TABULATE FORMAT= in the options, TR
 test_that("PROC CONTENTS runs as its R call; sas_contents_df() describes a data frame", {
   prog <- "data adsl;\n  length usubjid $ 6;\n  input usubjid $ age;\n  label age = 'Age (years)';\n  datalines;\nS01 34\nS02 41\n;\nrun;\nproc contents data=adsl varnum out=meta noprint; run;\n"
   r <- sas_run(prog)
-  txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, "sas_proc_contents(data = \"adsl\", varnum = TRUE, out = \"meta\", noprint = TRUE", fixed = TRUE)
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
+  expect_match(
+    txt,
+    "sas_proc_contents(data = \"adsl\", varnum = TRUE, out = \"meta\", noprint = TRUE",
+    fixed = TRUE
+  )
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s)$meta$NAME, r$work$meta$NAME)
   expect_length(r$work$meta$NAME, 2L)
@@ -548,10 +739,12 @@ test_that("PROC CONTENTS runs as its R call; sas_contents_df() describes a data 
 })
 
 test_that("PROC APPEND and PROC DELETE run as their R calls", {
-  prog <- paste0("data a;\n  x = 1;\nrun;\ndata b;\n  x = 2;\nrun;\ndata c;\n  x = 3;\nrun;\n",
-                 "proc append base=a data=b force; run;\nproc delete data=b c; run;\n")
+  prog <- paste0(
+    "data a;\n  x = 1;\nrun;\ndata b;\n  x = 2;\nrun;\ndata c;\n  x = 3;\nrun;\n",
+    "proc append base=a data=b force; run;\nproc delete data=b c; run;\n"
+  )
   r <- sas_run(prog)
-  txt <- paste(as.character(sas_script(r)), collapse = "\n")
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
   expect_match(txt, "sas_proc_append(base = \"a\", data = \"b\", force = TRUE", fixed = TRUE)
   expect_match(txt, "sas_proc_delete(data = c(\"b\", \"c\")", fixed = TRUE)
   expect_identical(r$work$a$x, c(1, 2))
@@ -564,7 +757,10 @@ test_that("PROC APPEND and PROC DELETE run as their R calls", {
   s |> sas_proc_delete(data = "b")
   expect_identical(sas_work(s)$a$x, c(1, 2))
   expect_false("b" %in% names(sas_work(s)))
-  expect_error(s |> sas_proc_append(base = "a", data = "a", bogus = TRUE), class = "sasonr_unsupported")
+  expect_error(
+    s |> sas_proc_append(base = "a", data = "a", bogus = TRUE),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("sas_stats_output() keeps a statistic keyword given twice", {
@@ -573,12 +769,18 @@ test_that("sas_stats_output() keeps a statistic keyword given twice", {
 })
 
 test_that("PROC DATASETS runs as its R call, RUN groups as `run = TRUE`", {
-  prog <- paste0("data a;\n  x = 1;\nrun;\ndata b;\n  y = 2;\nrun;\ndata c;\n  z = 3;\nrun;\n",
-                 "proc datasets library=work nolist;\n  delete c;\n  change b = bb;\n  modify a;\n",
-                 "    rename x = x2;\n    label x2 = 'New';\n    format x2 8.2;\nrun;\nquit;\n")
+  prog <- paste0(
+    "data a;\n  x = 1;\nrun;\ndata b;\n  y = 2;\nrun;\ndata c;\n  z = 3;\nrun;\n",
+    "proc datasets library=work nolist;\n  delete c;\n  change b = bb;\n  modify a;\n",
+    "    rename x = x2;\n    label x2 = 'New';\n    format x2 8.2;\nrun;\nquit;\n"
+  )
   r <- sas_run(prog)
-  txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, "sas_proc_datasets(library = \"work\", nolist = TRUE, delete = c, change = \"b = bb\", modify = \"a\"", fixed = TRUE)
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
+  expect_match(
+    txt,
+    "sas_proc_datasets(library = \"work\", nolist = TRUE, delete = c, change = \"b = bb\", modify = \"a\"",
+    fixed = TRUE
+  )
   expect_identical(sort(names(r$work)), c("a", "bb"))
   env <- run_script(sas_script(r))
   expect_identical(sort(names(sas_work(env$s))), c("a", "bb"))
@@ -596,8 +798,11 @@ test_that("a PROC DATASETS statement after RUN starts a RUN group, one verb call
   prog <- "data a; x = 1; run;\ndata b; y = 2; run;\nproc datasets nolist;\n  modify a;\nrun;\n  delete b;\nrun;\nquit;\n"
   r <- sas_run(prog)
   sc <- sas_script(r)
-  expect_identical(vapply(sc, `[[`, "", "verb"), c("data", "data", "sas_proc_datasets", "sas_proc_datasets"))
-  txt <- paste(as.character(sc), collapse = "\n")
+  expect_identical(
+    vapply(sc, `[[`, "", "verb"),
+    c("data", "data", "sas_proc_datasets", "sas_proc_datasets")
+  )
+  txt <- paste(script_flat(sc), collapse = "\n")
   expect_match(txt, "sas_proc_datasets(nolist = TRUE, delete = b,", fixed = TRUE)
   env <- run_script(sc)
   expect_identical(sas_work(env$s), r$work)
@@ -605,11 +810,13 @@ test_that("a PROC DATASETS statement after RUN starts a RUN group, one verb call
 })
 
 test_that("PROC FORMAT runs as its R call (VALUE, INVALUE and PICTURE as text)", {
-  prog <- paste0("proc format;\n  value $sexf \"M\" = \"Male\" \"F\" = \"Female\";\n",
-                 "  value agef low -< 18 = \"Child\" 18 - high = \"Adult\";\n  invalue yn \"Y\" = 1 \"N\" = 0;\nrun;\n",
-                 "data a;\n  length s $ 6;\n  s = put(\"F\", $sexf.);\n  g = put(30, agef.);\n  y = input(\"Y\", yn.);\nrun;\n")
+  prog <- paste0(
+    "proc format;\n  value $sexf \"M\" = \"Male\" \"F\" = \"Female\";\n",
+    "  value agef low -< 18 = \"Child\" 18 - high = \"Adult\";\n  invalue yn \"Y\" = 1 \"N\" = 0;\nrun;\n",
+    "data a;\n  length s $ 6;\n  s = put(\"F\", $sexf.);\n  g = put(30, agef.);\n  y = input(\"Y\", yn.);\nrun;\n"
+  )
   r <- sas_run(prog)
-  txt <- paste(as.character(sas_script(r)), collapse = "\n")
+  txt <- paste(script_flat(sas_script(r)), collapse = "\n")
   expect_match(txt, "sas_proc_format(value = \"$sexf 'M' = 'Male' 'F' = 'Female'\"", fixed = TRUE)
   expect_identical(r$work$a$s, "Female")
   env <- run_script(sas_script(r))
@@ -634,7 +841,10 @@ expect_error_replay <- function(prog, verbs, on_error = "sas") {
   expect_identical(vapply(sc, `[[`, "", "verb"), verbs)
   env <- withr::with_options(list(sasonr.on_error = on_error), suppressWarnings(run_script(sc)))
   expect_identical(sas_work(env$s), r$work)
-  expect_identical(as.character(sas_log(env$s, echo = FALSE)), as.character(sas_log(r, echo = FALSE)))
+  expect_identical(
+    as.character(sas_log(env$s, echo = FALSE)),
+    as.character(sas_log(r, echo = FALSE))
+  )
   expect_identical(as.character(sas_log(env$s)), as.character(sas_log(r)))
   expect_identical(as.character(sas_listing(env$s)), as.character(r$listing))
   invisible(list(r = r, sc = sc, env = env))
@@ -646,12 +856,15 @@ test_that("a step that stops with an ERROR is sas_step_error() and the script re
   x <- expect_error_replay(prog, c("data", "step_error", "step_error", "data", "deferred"))
   sc <- x$sc
   expect_equal(sc[[2]]$outputs, "b")
-  expect_match(sc[[2]]$text, "sas_step_error(outputs = \"b\"", fixed = TRUE)
+  expect_match(script_flat(sc[[2]]$text), "sas_step_error(outputs = \"b\"", fixed = TRUE)
   # syntax-check mode carried over: D has 0 observations, and the printed
   # script says that its step is only checked
   expect_equal(nrow(sas_work(x$env$s)$d), 0L)
   expect_true(any(grepl("syntax check mode", as.character(sas_log(x$env$s)))))
-  expect_match(sc[[4]]$text, "^# syntax-check mode: the step is checked, not run\ns [|]> sas_data_step")
+  expect_match(
+    sc[[4]]$text,
+    "^# syntax-check mode: the step is checked, not run\ns [|]>\n  sas_data_step[(]"
+  )
   expect_false(grepl("syntax-check mode", sc[[1]]$text, fixed = TRUE))
   expect_match(sas_log(x$r, echo = FALSE), "^[0-9]+ [0-9]+ WORK[.]D$", all = FALSE)
 })
@@ -661,38 +874,68 @@ test_that("ERRORs in global statements, PROCs, PROC SQL and the first step repla
   a <- "data a; x = 1; run;\n"
   # a global statement that does not parse
   expect_error_replay("options ls=abc;\ndata a; x = 1; run;\n", c("step_error", "data", "deferred"))
-  expect_error_replay(paste0(a, "proc print data=a; var y; run;\nproc print data=a; run;\n"),
-                      c("data", "step_error", "sas_proc_print", "deferred"))
-  expect_error_replay(paste0(a, "data b; set a; if x then do; y = 2; run;\ndata c; set a; run;\n"),
-                      c("data", "step_error", "data", "deferred"))
+  expect_error_replay(
+    paste0(a, "proc print data=a; var y; run;\nproc print data=a; run;\n"),
+    c("data", "step_error", "sas_proc_print", "deferred")
+  )
+  expect_error_replay(
+    paste0(a, "data b; set a; if x then do; y = 2; run;\ndata c; set a; run;\n"),
+    c("data", "step_error", "data", "deferred")
+  )
   # an ERROR in the first step
-  expect_error_replay("data b; x = 1; y = ; run;\ndata a; x = 1; run;\n", c("step_error", "data", "deferred"))
+  expect_error_replay(
+    "data b; x = 1; y = ; run;\ndata a; x = 1; run;\n",
+    c("step_error", "data", "deferred")
+  )
   # two ERROR steps in a row: the second is checked in syntax-check mode
-  x <- expect_error_replay(paste0(a, "data b; set a; y = ; run;\ndata c; set a; z = ; run;\ndata d; set a; run;\n"),
-                           c("data", "step_error", "step_error", "data", "deferred"))
+  x <- expect_error_replay(
+    paste0(a, "data b; set a; y = ; run;\ndata c; set a; z = ; run;\ndata d; set a; run;\n"),
+    c("data", "step_error", "step_error", "data", "deferred")
+  )
   expect_equal(x$sc[[3]]$outputs, "c")
   # an ERROR, then DATA _NULL_ (checked, its PUT does not run)
-  x <- expect_error_replay(paste0(a, "data b; set a; y = ; run;\ndata _null_; set a; put x=; run;\n"),
-                           c("data", "step_error", "data", "deferred"))
+  x <- expect_error_replay(
+    paste0(a, "data b; set a; y = ; run;\ndata _null_; set a; put x=; run;\n"),
+    c("data", "step_error", "data", "deferred")
+  )
   expect_match(x$sc[[3]]$text, "^# syntax-check mode", all = FALSE)
   # PROC SQL: a statement that stops; and one after a statement that ran
-  expect_error_replay(paste0(a, "proc sql;\ncreate table d as select nosuch from a;\nquit;\ndata c; set a; run;\n"),
-                      c("data", "sas_proc_sql", "data", "deferred"))
-  x <- expect_error_replay(paste0(a, "proc sql;\ncreate table d as select x from a;\ncreate table e as select nosuch from a;\nquit;\ndata c; set a; run;\n"),
-                           c("data", "sas_proc_sql", "data", "deferred"))
+  expect_error_replay(
+    paste0(a, "proc sql;\ncreate table d as select nosuch from a;\nquit;\ndata c; set a; run;\n"),
+    c("data", "sas_proc_sql", "data", "deferred")
+  )
+  x <- expect_error_replay(
+    paste0(
+      a,
+      "proc sql;\ncreate table d as select x from a;\ncreate table e as select nosuch from a;\nquit;\ndata c; set a; run;\n"
+    ),
+    c("data", "sas_proc_sql", "data", "deferred")
+  )
   expect_equal(nrow(sas_work(x$env$s)$d), 1L)
   expect_null(sas_work(x$env$s)$e)
   # an unresolved macro call is no ERROR: the program runs on
-  expect_error_replay(paste0(a, "%nosuch;\ndata b; y = 2; run;\n"), c("data", "deferred", "data", "deferred"))
+  expect_error_replay(
+    paste0(a, "%nosuch;\ndata b; y = 2; run;\n"),
+    c("data", "deferred", "data", "deferred")
+  )
 })
 
 test_that("a script with ERROR steps replays the same under options(sasonr.on_error = \"abort\")", {
   withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = TRUE)
   a <- "data a; x = 1; run;\n"
-  expect_error_replay(paste0(a, "data b; set a; y = ; run;\nproc sort data=a out=c; by x y z; run;\ndata d; set a; run;\n"),
-                      c("data", "step_error", "step_error", "data", "deferred"), on_error = "abort")
-  expect_error_replay(paste0(a, "data b; set a; y = ; run;\ndata _null_; set a; put x=; run;\n"),
-                      c("data", "step_error", "data", "deferred"), on_error = "abort")
+  expect_error_replay(
+    paste0(
+      a,
+      "data b; set a; y = ; run;\nproc sort data=a out=c; by x y z; run;\ndata d; set a; run;\n"
+    ),
+    c("data", "step_error", "step_error", "data", "deferred"),
+    on_error = "abort"
+  )
+  expect_error_replay(
+    paste0(a, "data b; set a; y = ; run;\ndata _null_; set a; put x=; run;\n"),
+    c("data", "step_error", "data", "deferred"),
+    on_error = "abort"
+  )
 })
 
 test_that("sas_run() on a session is a program of its own: syntax-check mode neither enters nor leaves it", {
@@ -716,24 +959,45 @@ test_that("sas_run() on a session is a program of its own: syntax-check mode nei
 
 test_that("sas_step_error() fails when the source does not stop as `outputs` says", {
   s <- sas_session(work = list(a = data.frame(x = 1)))
-  expect_error(sas_step_error(s, .sas_src = sas_src(1L, "data b; set a; run;")), "did not stop with an ERROR",
-               class = "sasonr_error")
+  expect_error(
+    sas_step_error(s, .sas_src = sas_src(1L, "data b; set a; run;")),
+    "did not stop with an ERROR",
+    class = "sasonr_error"
+  )
   s <- sas_session(work = list(a = data.frame(x = 1)))
-  expect_error(sas_step_error(s, outputs = "c", .sas_src = sas_src(1L, "data b; set a; y = ; run;")),
-               "`outputs` are not", class = "sasonr_error")
-  expect_error(sas_step_error(s, outputs = 1, .sas_src = sas_src(1L, "data b; run;")), class = "sasonr_error")
-  expect_error(sas_step_error(s, outputs = NA_character_, .sas_src = sas_src(1L, "data b; run;")),
-               "distinct data set names", class = "sasonr_error")
-  expect_error(sas_step_error(s, outputs = c("b", "B"), .sas_src = sas_src(1L, "data b; run;")),
-               "distinct data set names", class = "sasonr_error")
+  expect_error(
+    sas_step_error(s, outputs = "c", .sas_src = sas_src(1L, "data b; set a; y = ; run;")),
+    "`outputs` are not",
+    class = "sasonr_error"
+  )
+  expect_error(
+    sas_step_error(s, outputs = 1, .sas_src = sas_src(1L, "data b; run;")),
+    class = "sasonr_error"
+  )
+  expect_error(
+    sas_step_error(s, outputs = NA_character_, .sas_src = sas_src(1L, "data b; run;")),
+    "distinct data set names",
+    class = "sasonr_error"
+  )
+  expect_error(
+    sas_step_error(s, outputs = c("b", "B"), .sas_src = sas_src(1L, "data b; run;")),
+    "distinct data set names",
+    class = "sasonr_error"
+  )
   # a data set that already exists is kept as it was
   s <- sas_session(work = list(a = data.frame(x = 1), b = data.frame(z = 5)))
   s |> sas_step_error(outputs = "b", .sas_src = sas_src(1L, "data b; set a; y = ; run;"))
   expect_equal(sas_work(s)$b$z, 5)
   # a PROC SQL step is not a step that stops
   s <- sas_session(work = list(a = data.frame(x = 1)))
-  expect_error(sas_step_error(s, .sas_src = sas_src(1L, "proc sql; create table d as select nosuch from a; quit;")),
-               "PROC SQL", class = "sasonr_error")
+  expect_error(
+    sas_step_error(
+      s,
+      .sas_src = sas_src(1L, "proc sql; create table d as select nosuch from a; quit;")
+    ),
+    "PROC SQL",
+    class = "sasonr_error"
+  )
 })
 
 test_that("sas_step_error() under options(sasonr.on_error = \"abort\") still runs with the batch error handling", {
@@ -749,11 +1013,60 @@ test_that("a step that CALL EXECUTE generates does not count as the step of sas_
   src <- sas_src(1L, "data _null_; call execute('proc print data=work.nosuch; run;'); run;")
   r <- sas_run(src$text, work = list(a = data.frame(x = 1)))
   expect_match(sas_log(r, echo = FALSE), "^ERROR", all = FALSE)
-  expect_error(sas_step_error(s, .sas_src = src), "did not stop with an ERROR", class = "sasonr_error")
+  expect_error(
+    sas_step_error(s, .sas_src = src),
+    "did not stop with an ERROR",
+    class = "sasonr_error"
+  )
 })
 
 test_that("an ERROR step the script cannot represent fails loud in sas_script()", {
   withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = TRUE)
   r <- sas_run("%macro m; data b; set a; y = ; run; %mend;\ndata a; x = 1; run;\n%m\n")
   expect_error(sas_script(r), "macro generated", class = "sasonr_unsupported")
+})
+
+test_that("a step call that fits on the line stays on it; a longer one has an argument per line", {
+  txt <- as.character(sas_script(sas_translate(script_prog)))
+  expect_true(
+    "s |> sas_options(\"nonotes\", .sas_src = sas_src(2L, r\"(options nonotes;)\"))" %in% txt
+  )
+  k <- match("  sas_proc_sort(", txt)
+  expect_identical(txt[k - 1L], "s |>")
+  expect_identical(
+    txt[k + 1:5],
+    c(
+      "    data = \"adsl\",",
+      "    out = \"srt\",",
+      "    nodupkey = TRUE,",
+      "    by = desc(age),",
+      "    .sas_src = sas_src("
+    )
+  )
+  # the SAS text of a step keeps its lines as they are
+  k <- match("  sas_data_step(", txt)
+  expect_identical(txt[k + 1:2], c("    \"adsl\",", "    \\(work) {"))
+  expect_true("a 70 F" %in% txt)
+})
+
+test_that("the layout of a script is the layout air gives it at line width 80", {
+  prog <- paste0(
+    script_prog,
+    "title2 'A title long enough that the call of its step does not fit on one line';\n",
+    "proc sql noprint;\n  create table d as\n    select sex, count(*) as n\n    from srt\n",
+    "    group by sex;\nquit;\n",
+    "proc datasets library=work nolist;\n  change d = d2;\nrun;\nquit;\n"
+  )
+  txt <- as.character(sas_script(sas_translate(prog)))
+  air <- Sys.getenv("AIR", path.expand("~/.local/bin/air"))
+  skip_if_not(file.exists(air), "air is not installed")
+  d <- withr::local_tempdir()
+  writeLines(
+    c("[format]", "line-width = 80", "indent-width = 2", "persistent-line-breaks = true"),
+    file.path(d, "air.toml")
+  )
+  f <- file.path(d, "script.R")
+  writeLines(txt, f)
+  expect_identical(system2(air, c("format", shQuote(f))), 0L)
+  expect_identical(readLines(f), txt)
 })

@@ -10,17 +10,31 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 library(sasonr)
 ```
 
-PROC UNIVARIATE describes the distribution of numeric variables: moments,
-basic measures of location and variability, tests for location, quantiles and
-extreme observations. With NOPRINT and an OUTPUT statement it writes chosen
-statistics to a data set instead. sasonr runs the step in three ways: as part
-of a SAS program, as a step in a session from R, and as a procedure on a data
-frame.
+PROC UNIVARIATE describes the distribution of numeric variables:
 
-## The program
+* moments;
+* basic measures of location and variability;
+* tests for location;
+* quantiles;
+* extreme observations.
+
+With NOPRINT and an OUTPUT statement, it writes chosen statistics to a data
+set instead.
+
+sasonr runs a PROC UNIVARIATE step in three ways:
+
+* as part of a SAS program, with `sas_run()`;
+* as a step in a session from R, with `sas_proc_step()`;
+* as a procedure on a data frame, with `sas_proc_univariate()`.
+
+## Run a SAS program
+
+The program below prints the analysis of `sbp`, then writes three statistics
+per arm to the data set `stats`:
 
 ```{r}
-res <- sas_run("
+res <- sas_run(
+  "
 options nocenter;
 data vitals;
   input arm $ sbp @@;
@@ -37,70 +51,137 @@ proc univariate data=vitals noprint;
   var sbp;
   output out=stats n=n mean=mean median=median;
 run;
-")
+"
+)
 cat(res$listing, sep = "\n")
 res$work$stats
 ```
 
+## Run the step in a session
 
-## The step in a session
+The translation of a program writes each PROC UNIVARIATE step as one call of
+`sas_proc_step()`, and `sas_run()` runs that same call.
+Inside it is the call of the procedure, `sas_proc_univariate()`.
+It is written as for a data frame, except that `data` names a data set of the
+session.
 
-The translation of the program writes each PROC UNIVARIATE step as one call
-of `sas_proc_step()`, and `sas_run()` runs that same call. Inside it is the
-call of the procedure, `sas_proc_univariate()`, written as for a data frame,
-but with `data` naming a data set of the session. The options of the PROC
-statement are one argument, `options = sas_univariate_options(noprint =
-TRUE, pctldef = 4, vardef = "df")` (a plain list such as `list(noprint =
-TRUE)` works too), and each statement is an argument named after it: `var`,
-`class`, `by`, `weight`, `where` (built by `sas_expr()`), `format`, `label`,
-and `output` for the OUTPUT statement (built by `sas_stats_output()`).
+The parts of the step map to arguments of `sas_proc_univariate()`:
 
-```{r}
-txt <- as.character(sas_script(res))
-cat(txt[grep("sas_proc_step(sas_proc_univariate", txt, fixed = TRUE)[1]:length(txt)], sep = "\n")
-```
+| SAS                                 | R argument | Example                                                       |
+|-------------------------------------|------------|---------------------------------------------------------------|
+| `DATA=`                             | `data`     | `data = "vitals"`                                             |
+| other options of the PROC statement | `options`  | `options = sas_univariate_options(noprint = TRUE, pctldef = 4, vardef = "df")` |
+| VAR statement                       | `var`      | `var = sbp`                                                   |
+| CLASS statement                     | `class`    | `class = arm`                                                 |
+| BY statement                        | `by`       | `by = arm`                                                    |
+| WEIGHT statement                    | `weight`   | `weight = w`                                                  |
+| WHERE statement                     | `where`    | `where = sas_expr("arm = 'B'")`                               |
+| FORMAT statement                    | `format`   | `format = c(sbp = "5.1")`                                     |
+| LABEL statement                     | `label`    | `label = c(sbp = "Systolic BP")`                              |
+| OUTPUT statement                    | `output`   | `output = sas_stats_output(out = "stats", mean = mean)`       |
 
-The same call in a session of your own. The step reads the data set from
-the session, gives it to the procedure with the labels, formats and lengths
-of the session and the session's settings (LINESIZE, user formats, titles),
-and writes the listing, the log and the OUTPUT data sets of the session:
+`options` also takes a plain list, such as `list(noprint = TRUE)`.
+
+For the second step of the program, the translation writes this call.
+Here it runs in a session of your own:
 
 ```{r}
 s <- sas_session(work = list(vitals = res$work$vitals))
-s |> sas_proc_step(sas_proc_univariate(data = "vitals", options = sas_univariate_options(noprint = TRUE),
-                                       class = arm, var = sbp,
-                                       output = sas_stats_output(out = "q", q1 = q1, median = median, q3 = q3)))
+
+s |>
+  sas_proc_step(
+    sas_proc_univariate(
+      data = "vitals",
+      options = sas_univariate_options(noprint = TRUE),
+      by = arm,
+      var = sbp,
+      output = sas_stats_output(
+        out = "stats",
+        n = n,
+        mean = mean,
+        median = median
+      )
+    )
+  )
+
+sas_work(s)$stats
+```
+
+The step:
+
+* reads the data set from the session;
+* gives it to the procedure with the labels, formats and lengths of the
+  session;
+* uses the session's settings (LINESIZE, user formats, titles);
+* writes the listing, the log and the OUTPUT data sets of the session.
+
+A CLASS variable instead of BY, with quartiles in the OUTPUT data set:
+
+```{r}
+s |>
+  sas_proc_step(
+    sas_proc_univariate(
+      data = "vitals",
+      options = sas_univariate_options(noprint = TRUE),
+      class = arm,
+      var = sbp,
+      output = sas_stats_output(out = "q", q1 = q1, median = median, q3 = q3)
+    )
+  )
+
 sas_work(s)$q
 sas_log(s, echo = FALSE)
 ```
 
-## The procedure on a data frame
+## Run the procedure on a data frame
 
 Called on its own, `sas_proc_univariate()` runs the step on a data frame,
-without a session, and returns the result of the step as a value. The step is
-built and computed as the step of a program. Nothing is printed when the
-result is made; printing it shows the output (in this document the listing,
-chosen with `options(sasonr.print = "listing")`).
+without a session.
+It returns the result of the step as a value.
+The step is built and computed as the step of a program.
+
+Nothing is printed when the result is made; printing it shows the output.
+This page chooses the listing with `options(sasonr.print = "listing")`.
 
 ```{r}
 options(sasonr.print = "listing")
 vitals <- res$work$vitals
-u <- vitals |> sas_proc_univariate(var = sbp, .settings = sas_settings(titles = "Systolic blood pressure"))
+
+u <- vitals |>
+  sas_proc_univariate(
+    var = sbp,
+    .settings = sas_settings(titles = "Systolic blood pressure")
+  )
 u
 ```
 
-The settings are an argument: here the TITLE line, which heads the output of
-each analysis variable, as in a session. The parts of the result:
-`sas_tables()` gives one table per analysis variable, `sas_out()` an OUTPUT
-data set with the label and length of each variable as column attributes,
-`sas_log()` the messages, `u$call` the call.
+The settings are an argument.
+Here they give the TITLE line, which heads the output of each analysis
+variable, as in a session.
+
+### The parts of the result
+
+* `sas_tables()`: one table per analysis variable;
+* `sas_out()`: an OUTPUT data set, with the label and length of each variable
+  as column attributes;
+* `sas_log()`: the messages;
+* `u$call`: the call.
 
 ```{r}
 length(sas_tables(u))
 u$call
-st <- vitals |> sas_proc_univariate(options = sas_univariate_options(noprint = TRUE), var = sbp,
-                                    where = sas_expr("arm = 'B'"),
-                                    output = sas_stats_output(out = "stats", mean = mean, std = sd))
+```
+
+An OUTPUT data set from a step with NOPRINT and a WHERE condition:
+
+```{r}
+st <- vitals |>
+  sas_proc_univariate(
+    options = sas_univariate_options(noprint = TRUE),
+    var = sbp,
+    where = sas_expr("arm = 'B'"),
+    output = sas_stats_output(out = "stats", mean = mean, std = sd)
+  )
 st
 sas_out(st, "stats")
 attr(sas_out(st, "stats")$mean, "label")
@@ -109,11 +190,19 @@ attr(sas_out(st, "stats")$mean, "label")
 ## What fails loud
 
 The printed output is implemented for VAR without BY, CLASS, WEIGHT or an
-OUTPUT statement; with those the step needs NOPRINT. Options of the PROC
-statement other than NOPRINT, PCTLDEF= and VARDEF=, the statements FREQ, ID,
-HISTOGRAM, QQPLOT, PROBPLOT, PPPLOT, CDFPLOT and INSET, and OUTPUT statistics
-that are not implemented stop with a `sasonr_unsupported` condition:
+OUTPUT statement; with those, the step needs NOPRINT.
+
+These stop with a `sasonr_unsupported` condition:
+
+* options of the PROC statement other than NOPRINT, PCTLDEF= and VARDEF=;
+* the statements FREQ, ID, HISTOGRAM, QQPLOT, PROBPLOT, PPPLOT, CDFPLOT and
+  INSET;
+* OUTPUT statistics that are not implemented;
+* printed output with BY, CLASS, WEIGHT or OUTPUT (without NOPRINT).
 
 ```{r}
-tryCatch(vitals |> sas_proc_univariate(by = arm, var = sbp), sasonr_unsupported = conditionMessage)
+tryCatch(
+  vitals |> sas_proc_univariate(by = arm, var = sbp),
+  sasonr_unsupported = conditionMessage
+)
 ```

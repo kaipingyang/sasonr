@@ -9,7 +9,9 @@ csv_field <- function(x) {
 }
 
 fmt_attr_text <- function(f) {
-  if (is.null(f)) return("")
+  if (is.null(f)) {
+    return("")
+  }
   toupper(f$text)
 }
 
@@ -46,11 +48,23 @@ sas_export_work <- function(res, dir, values = TRUE) {
   for (nm in names(res$work)) {
     d <- res$work[[nm]]
     m <- res$meta[[nm]]
-    if (is.null(m)) rlang::abort(paste0("sas_export_work(): WORK.", toupper(nm), " has no metadata"), class = "sasonr_internal_error")
+    if (is.null(m)) {
+      rlang::abort(
+        paste0("sas_export_work(): WORK.", toupper(nm), " has no metadata"),
+        class = "sasonr_internal_error"
+      )
+    }
     # the columns are named in display case; the metadata is keyed by variable
     vars <- m$vars[match(tolower(names(d)), tolower(m$vars))]
     if (anyNA(vars)) {
-      rlang::abort(paste0("sas_export_work(): the columns of WORK.", toupper(nm), " do not match its metadata"), class = "sasonr_internal_error")
+      rlang::abort(
+        paste0(
+          "sas_export_work(): the columns of WORK.",
+          toupper(nm),
+          " do not match its metadata"
+        ),
+        class = "sasonr_internal_error"
+      )
     }
     names(d) <- vars
     disp <- vapply(vars, function(v) m$disp[[v]] %||% v, "")
@@ -58,10 +72,14 @@ sas_export_work <- function(res, dir, values = TRUE) {
       cols <- lapply(vars, function(v) csv_field(export_values(d[[v]], m$formats[[v]])))
       lines <- csv_field(disp)
       lines <- paste(lines, collapse = ",")
-      if (nrow(d) > 0 && length(vars) > 0) lines <- c(lines, rlang::exec(paste, !!!unname(cols), sep = ","))
+      if (nrow(d) > 0 && length(vars) > 0) {
+        lines <- c(lines, rlang::exec(paste, !!!unname(cols), sep = ","))
+      }
       # PROC EXPORT writes records of at most LRECL=32767 bytes; longer ones are cut
       long <- nchar(lines, type = "bytes") > 32767L
-      if (any(long)) lines[long] <- vapply(lines[long], function(l) rawToChar(charToRaw(l)[1:32767]), "")
+      if (any(long)) {
+        lines[long] <- vapply(lines[long], function(l) rawToChar(charToRaw(l)[1:32767]), "")
+      }
       writeLines(lines, file.path(dir, paste0(toupper(nm), ".csv")), useBytes = TRUE)
     }
     for (k in seq_along(vars)) {
@@ -69,17 +87,28 @@ sas_export_work <- function(res, dir, values = TRUE) {
       char <- is.character(d[[v]])
       len <- m$len[[v]]
       if (is.null(len) || is.na(len)) {
-        rlang::abort(paste0("sas_export_work(): variable ", v, " of WORK.", toupper(nm), " has no length"), class = "sasonr_internal_error")
+        rlang::abort(
+          paste0("sas_export_work(): variable ", v, " of WORK.", toupper(nm), " has no length"),
+          class = "sasonr_internal_error"
+        )
       }
       attr_rows[[length(attr_rows) + 1L]] <- c(
-        toupper(nm), k, disp[[k]], if (char) "char" else "num", len,
-        fmt_attr_text(m$formats[[v]]), fmt_attr_text(m$informats[[v]]), m$labels[[v]] %||% ""
+        toupper(nm),
+        k,
+        disp[[k]],
+        if (char) "char" else "num",
+        len,
+        fmt_attr_text(m$formats[[v]]),
+        fmt_attr_text(m$informats[[v]]),
+        m$labels[[v]] %||% ""
       )
     }
   }
   hdr <- "memname,varnum,name,type,length,format,informat,label"
   body <- vapply(attr_rows, function(r) paste(csv_field(r), collapse = ","), "")
   writeLines(c(hdr, body), file.path(dir, "__attr.csv"), useBytes = TRUE)
-  if (length(res$unordered) > 0) writeLines(toupper(res$unordered), file.path(dir, "__unordered.txt"))
+  if (length(res$unordered) > 0) {
+    writeLines(toupper(res$unordered), file.path(dir, "__unordered.txt"))
+  }
   invisible(dir)
 }

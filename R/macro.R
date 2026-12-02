@@ -17,16 +17,37 @@
 # expanded, and CALL SYMPUT(X) results are visible to the macro text after it.
 
 mac_reserved_unsupported <- c(
-  "include", "goto", "return", "abort", "label", "syscall", "sysexec", "window",
-  "display", "input", "copy", "sysrput", "syslput", "sysget", "sysprod", "sysmacdelete",
-  "verify", "compstor", "qcmpres", "sysmexecdepth", "sysmexecname", "symdel_all", "qsysfunc_"
+  "include",
+  "goto",
+  "return",
+  "abort",
+  "label",
+  "syscall",
+  "sysexec",
+  "window",
+  "display",
+  "input",
+  "copy",
+  "sysrput",
+  "syslput",
+  "sysget",
+  "sysprod",
+  "sysmacdelete",
+  "verify",
+  "compstor",
+  "qcmpres",
+  "sysmexecdepth",
+  "sysmexecname",
+  "symdel_all",
+  "qsysfunc_"
 )
 
+# fmt: skip
 mac_builtin_functions <- c(
-  "eval", "sysevalf", "str", "nrstr", "quote", "nrquote", "bquote", "nrbquote", "superq",
-  "unquote", "upcase", "qupcase", "lowcase", "qlowcase", "scan", "qscan", "substr",
-  "qsubstr", "index", "length", "sysfunc", "qsysfunc", "left", "qleft", "trim", "qtrim",
-  "cmpres", "symexist", "symglobl", "symlocal", "datatyp", "sysmacexist"
+  "eval", "sysevalf", "str", "nrstr", "quote", "nrquote", "bquote", "nrbquote", "superq", "unquote",
+  "upcase", "qupcase", "lowcase", "qlowcase", "scan", "qscan", "substr", "qsubstr", "index",
+  "length", "sysfunc", "qsysfunc", "left", "qleft", "trim", "qtrim", "cmpres", "symexist",
+  "symglobl", "symlocal", "datatyp", "sysmacexist"
 )
 
 # Session ------------------------------------------------------------------
@@ -43,17 +64,32 @@ new_macro_session <- function(exec = NULL) {
   # on &SYSDAY
   now <- getOption("sasonr.start_time") %||% Sys.time()
   if (!inherits(now, "POSIXct") || length(now) != 1L || is.na(now)) {
-    rlang::abort("Option `sasonr.start_time` must be one date-time (POSIXct).", class = "sasonr_error")
+    rlang::abort(
+      "Option `sasonr.start_time` must be one date-time (POSIXct).",
+      class = "sasonr_error"
+    )
   }
   auto <- list(
-    sysdate = toupper(format(now, "%d%b%y")), sysdate9 = toupper(format(now, "%d%b%Y")),
-    sysday = format(now, "%A"), systime = format(now, "%H:%M"), sysver = "9.4",
-    sysvlong = "9.04.01M7P080520", sysscp = "LIN X64", sysscpl = "Linux", syserr = "0",
-    syscc = "0", sysrc = "0", sysmacroname = "", sysindex = "0", sysncpu = "1",
+    sysdate = toupper(format(now, "%d%b%y")),
+    sysdate9 = toupper(format(now, "%d%b%Y")),
+    sysday = format(now, "%A"),
+    systime = format(now, "%H:%M"),
+    sysver = "9.4",
+    sysvlong = "9.04.01M7P080520",
+    sysscp = "LIN X64",
+    sysscpl = "Linux",
+    syserr = "0",
+    syscc = "0",
+    sysrc = "0",
+    sysmacroname = "",
+    sysindex = "0",
+    sysncpu = "1",
     # SYSFILRC before any FILENAME statement
     sysfilrc = "0"
   )
-  for (nm in names(auto)) assign(nm, auto[[nm]], envir = ses$globals)
+  for (nm in names(auto)) {
+    assign(nm, auto[[nm]], envir = ses$globals)
+  }
   # automatic variables whose value sasonr does not know (mac_auto_unknown())
   ses$auto_unknown <- list()
   # SYSINFO: procedure-specific; sasonr knows it only after PROC DATASETS
@@ -74,20 +110,54 @@ new_macro_session <- function(exec = NULL) {
 # SYMPUT, %GLOBAL, %LOCAL, %SYMDEL, a macro parameter) except a %LET of the
 # read-and-write SYSCC, SYSRC or SYSFILRC.  SYSPBUFF
 # is local to a macro defined with PARMBUFF and an ordinary variable there.
-mac_auto_rw <- c("sysbuffr", "syscc", "syscmd", "sysdevic", "sysdmg", "sysdsn", "sysfilrc", "syslast",
-                 "syslckrc", "syslibrc", "sysmsg", "sysparm", "syspbuff", "sysrc")
-mac_auto_ro <- c("sysaddrbits", "syscharwidth", "sysdatastepphase", "sysdate", "sysdate9", "sysday", "sysencoding",
-                 "sysendian", "sysenv", "syserr", "syserrortext", "syshostinfolong", "syshostname",
-                 "sysincludefiledevice", "sysincludefiledir", "sysincludefilefileref", "sysincludefilename",
-                 "sysindex", "sysinfo", "sysjobid", "syslogapplname", "sysmacroname", "sysmaxlong", "sysmenv",
-                 "sysncpu", "sysnobs", "sysodsescapechar", "sysodsgraphics", "sysodspath", "sysprinttolist",
-                 "sysprinttolog", "sysprocessid", "sysprocessmode", "sysprocessname", "sysprocname", "sysscp",
-                 "sysscpl", "syssite", "syssizeoflong", "syssizeofptr", "syssizeofunicode", "sysstartid",
-                 "sysstartname", "systcpiphostname", "systime", "systimezone", "systimezoneident",
-                 "systimezoneoffset", "sysuserid", "sysver", "sysvlong", "sysvlong4", "syswarningtext")
-mac_auto_implemented <- c("sysdate", "sysdate9", "sysday", "systime", "sysver", "sysvlong", "sysscp", "sysscpl",
-                          "syserr", "syscc", "sysrc", "sysmacroname", "sysindex", "sysncpu",
-                          "syslast", "sysdsn", "sysfilrc", "sysinfo")
+mac_auto_rw <- c(
+  "sysbuffr",
+  "syscc",
+  "syscmd",
+  "sysdevic",
+  "sysdmg",
+  "sysdsn",
+  "sysfilrc",
+  "syslast",
+  "syslckrc",
+  "syslibrc",
+  "sysmsg",
+  "sysparm",
+  "syspbuff",
+  "sysrc"
+)
+# fmt: skip
+mac_auto_ro <- c(
+  "sysaddrbits", "syscharwidth", "sysdatastepphase", "sysdate", "sysdate9", "sysday", "sysencoding",
+  "sysendian", "sysenv", "syserr", "syserrortext", "syshostinfolong", "syshostname",
+  "sysincludefiledevice", "sysincludefiledir", "sysincludefilefileref", "sysincludefilename",
+  "sysindex", "sysinfo", "sysjobid", "syslogapplname", "sysmacroname", "sysmaxlong", "sysmenv",
+  "sysncpu", "sysnobs", "sysodsescapechar", "sysodsgraphics", "sysodspath", "sysprinttolist",
+  "sysprinttolog", "sysprocessid", "sysprocessmode", "sysprocessname", "sysprocname", "sysscp",
+  "sysscpl", "syssite", "syssizeoflong", "syssizeofptr", "syssizeofunicode", "sysstartid",
+  "sysstartname", "systcpiphostname", "systime", "systimezone", "systimezoneident",
+  "systimezoneoffset", "sysuserid", "sysver", "sysvlong", "sysvlong4", "syswarningtext"
+)
+mac_auto_implemented <- c(
+  "sysdate",
+  "sysdate9",
+  "sysday",
+  "systime",
+  "sysver",
+  "sysvlong",
+  "sysscp",
+  "sysscpl",
+  "syserr",
+  "syscc",
+  "sysrc",
+  "sysmacroname",
+  "sysindex",
+  "sysncpu",
+  "syslast",
+  "sysdsn",
+  "sysfilrc",
+  "sysinfo"
+)
 # Macro variables PROC SQL sets that sasonr does not set (SQL Procedure
 # User's Guide): a reference fails loud.  SQLOBS and SQLRC are set; before the
 # first PROC SQL statement they do not exist.
@@ -97,26 +167,50 @@ mac_sql_unset <- c("sqloops", "sqlexitcode", "sqlxrc", "sqlxmsg")
 # found in table `e`.
 mac_auto_read <- function(ses, name, e = NULL) {
   auto <- name %in% c(mac_auto_rw, mac_auto_ro) && !name %in% c(mac_auto_implemented, "syspbuff")
-  # (measured) SYSINFO exists only after the procedure that sets it: a program
+  # SYSINFO exists only after the procedure that sets it: a program
   # that reads it earlier fails loud, one that reads it after PROC COMPARE does not
-  if (auto && name %in% c("sysinfo") && exists(name, envir = ses$globals, inherits = FALSE)) auto <- FALSE
+  if (auto && name %in% c("sysinfo") && exists(name, envir = ses$globals, inherits = FALSE)) {
+    auto <- FALSE
+  }
   if (auto || name %in% mac_sql_unset) {
-    abort_unsupported(paste0("the ", if (auto) "automatic " else "PROC SQL ", "macro variable ", toupper(name),
-                             " (not implemented)"), ses$line)
+    abort_unsupported(
+      paste0(
+        "the ",
+        if (auto) "automatic " else "PROC SQL ",
+        "macro variable ",
+        toupper(name),
+        " (not implemented)"
+      ),
+      ses$line
+    )
   }
   why <- ses$auto_unknown[[name]]
   if (!is.null(why) && (is.null(e) || identical(e, ses$globals))) {
-    abort_unsupported(paste0("&", toupper(name), " after ", why, " (its value there is not supported)"), ses$line)
+    abort_unsupported(
+      paste0("&", toupper(name), " after ", why, " (its value there is not supported)"),
+      ses$line
+    )
   }
   invisible()
 }
 
 # An assignment of `name` (`how`: the statement), see mac_auto_rw.
 mac_auto_write <- function(ses, name, how) {
-  if (!name %in% c(mac_auto_rw, mac_auto_ro) || name == "syspbuff") return(invisible())
-  if (how == "%LET" && name %in% c("syscc", "sysrc", "sysfilrc")) return(invisible())
-  abort_unsupported(paste0(how, " of the automatic macro variable ", toupper(name),
-                           if (name %in% mac_auto_ro) " (read-only in SAS)" else " (not implemented)"), ses$line)
+  if (!name %in% c(mac_auto_rw, mac_auto_ro) || name == "syspbuff") {
+    return(invisible())
+  }
+  if (how == "%LET" && name %in% c("syscc", "sysrc", "sysfilrc")) {
+    return(invisible())
+  }
+  abort_unsupported(
+    paste0(
+      how,
+      " of the automatic macro variable ",
+      toupper(name),
+      if (name %in% mac_auto_ro) " (read-only in SAS)" else " (not implemented)"
+    ),
+    ses$line
+  )
 }
 
 # SYSLAST / SYSDSN from `_LAST_` (`name`, a WORK member, or NULL): "WORK." and
@@ -150,7 +244,9 @@ mac_set_sysinfo <- function(ses, value) {
 # whose effect on them sasonr does not model): a reference fails loud until
 # they are set again.
 mac_auto_unknown <- function(ses, names, why) {
-  for (nm in names) ses$auto_unknown[[nm]] <- why
+  for (nm in names) {
+    ses$auto_unknown[[nm]] <- why
+  }
   invisible()
 }
 
@@ -163,7 +259,9 @@ mv_find <- function(ses, name) {
   for (k in rev(seq_along(ses$frames))) {
     if (exists(name, envir = ses$frames[[k]]$vars, inherits = FALSE)) return(ses$frames[[k]]$vars)
   }
-  if (exists(name, envir = ses$globals, inherits = FALSE)) return(ses$globals)
+  if (exists(name, envir = ses$globals, inherits = FALSE)) {
+    return(ses$globals)
+  }
   NULL
 }
 
@@ -181,7 +279,9 @@ mv_current <- function(ses) {
 
 mv_let <- function(ses, name, value, how = "%LET") {
   name <- tolower(name)
-  if (!mv_valid_name(name)) abort_syntax(paste0("Invalid symbolic variable name ", toupper(name)))
+  if (!mv_valid_name(name)) {
+    abort_syntax(paste0("Invalid symbolic variable name ", toupper(name)))
+  }
   mac_auto_write(ses, name, how)
   e <- mv_find(ses, name) %||% mv_current(ses)
   assign(name, value, envir = e)
@@ -193,7 +293,9 @@ mv_let <- function(ses, name, value, how = "%LET") {
 # lives; otherwise it is created in the most local nonempty symbol table.
 mv_symput <- function(ses, name, value, scope = NULL) {
   name <- tolower(name)
-  if (!mv_valid_name(name)) abort_runtime(paste0("Symbolic variable name ", toupper(name), " is invalid"))
+  if (!mv_valid_name(name)) {
+    abort_runtime(paste0("Symbolic variable name ", toupper(name), " is invalid"))
+  }
   mac_auto_write(ses, name, "CALL SYMPUT")
   scope <- toupper(scope %||% "")
   target <- NULL
@@ -222,7 +324,9 @@ mac_put <- function(ses, line) log_macro_put(ses, line)
 # A macro-time ERROR that does not stop processing (written to the log).
 mac_error_note <- function(msg) {
   rt <- rt_diag()
-  if (is.function(rt$on_error)) rt$on_error(msg)
+  if (is.function(rt$on_error)) {
+    rt$on_error(msg)
+  }
   invisible()
 }
 
@@ -250,7 +354,9 @@ mp_src <- function(text, line_of = NULL) {
   src$n <- length(src$cp)
   src$i <- 1L
   src$line_of <- line_of
-  if (isTRUE(line_of)) src$line_of <- cumsum(c(1L, src$cp == 10L))[seq_len(src$n)]
+  if (isTRUE(line_of)) {
+    src$line_of <- cumsum(c(1L, src$cp == 10L))[seq_len(src$n)]
+  }
   src
 }
 
@@ -270,16 +376,22 @@ mp_sub <- function(src, a, b) {
 src_at <- function(src, k = src$i) if (k >= 1L && k <= src$n) src$cp[k] else -1L
 src_text <- function(src, a, b) if (b < a) "" else intToUtf8(src$cp[a:b])
 src_skip_ws <- function(src, k = src$i) {
-  while (k <= src$n && is_ws_cp(src$cp[k])) k <- k + 1L
+  while (k <= src$n && is_ws_cp(src$cp[k])) {
+    k <- k + 1L
+  }
   k
 }
 src_word <- function(src, k) {
   j <- k
-  while (j <= src$n && is_name_cp(src$cp[j])) j <- j + 1L
+  while (j <= src$n && is_name_cp(src$cp[j])) {
+    j <- j + 1L
+  }
   src_text(src, k, j - 1L)
 }
 src_line <- function(src, k = src$i) {
-  if (is.null(src$line_of) || src$n == 0) return(NULL)
+  if (is.null(src$line_of) || src$n == 0) {
+    return(NULL)
+  }
   src$line_of[min(max(k, 1L), src$n)]
 }
 
@@ -369,28 +481,36 @@ code_sink <- function(ses) {
     txt <- tolower(trimws(intToUtf8(s$stmt)))
     cp <- utf8ToInt(txt)
     k <- 1L
-    while (k <= length(cp) && is_name_cp(cp[k])) k <- k + 1L
+    while (k <= length(cp) && is_name_cp(cp[k])) {
+      k <- k + 1L
+    }
     first <- substr(txt, 1L, k - 1L)
     rest <- trimws(substr(txt, k, nchar(txt)))
     begin <- s$stmt_begin
     s$stmt <- integer()
     s$stmt_begin <- NA_integer_
     if (first %in% c("run", "quit") && rest %in% c("", "cancel")) {
-      if (first == "quit") s$sql <- FALSE
+      if (first == "quit") {
+        s$sql <- FALSE
+      }
       # PROC DATASETS: the procedure was active after an earlier RUN; the
       # text ends a RUN group that continues it
       open <- s$dd_run
       cont <- s$dd_cont
       s$dd_cont <- FALSE
       s$dd_run <- first == "run" && s$dd
-      if (first == "quit") s$dd <- FALSE
+      if (first == "quit") {
+        s$dd <- FALSE
+      }
       ses$exec_dd <- list(cont = cont, open = s$dd_run)
       on.exit(ses$exec_dd <- NULL, add = TRUE)
       flush_upto(pos)
       ses$exec_dd <- NULL
       step_done()
       # QUIT after a RUN group: the procedure ends here
-      if (open && !cont && is.function(ses$on_dd_end)) ses$on_dd_end(s$stmt_line)
+      if (open && !cont && is.function(ses$on_dd_end)) {
+        ses$on_dd_end(s$stmt_line)
+      }
       return(pos)
     } else if (s$dd_run && first %in% dd_run_group_words) {
       # RUN-group processing of PROC DATASETS: after RUN the procedure is
@@ -409,17 +529,28 @@ code_sink <- function(ses) {
       # data lines that a macro generates stop the DATA step and the macro with
       # an ERROR; that error handling is not implemented
       if (length(ses$frames) > 0L) {
-        abort_unsupported(paste0("DATALINES or CARDS generated by the macro ", toupper(ses$frames[[length(ses$frames)]]$name),
-                                 " (the ERROR that stops the DATA step and the macro)"), s$stmt_line)
+        abort_unsupported(
+          paste0(
+            "DATALINES or CARDS generated by the macro ",
+            toupper(ses$frames[[length(ses$frames)]]$name),
+            " (the ERROR that stops the DATA step and the macro)"
+          ),
+          s$stmt_line
+        )
       }
       s$dl <- TRUE
       s$dl4 <- endsWith(first, "4")
     } else if (first %in% c("data", "proc") && !startsWith(rest, "=")) {
       if (s$dd_cont) {
-        abort_unsupported("a PROC DATASETS RUN group that the next step ends (without RUN or QUIT)", s$stmt_line)
+        abort_unsupported(
+          "a PROC DATASETS RUN group that the next step ends (without RUN or QUIT)",
+          s$stmt_line
+        )
       }
       # the next step ends PROC DATASETS, active after a RUN group
-      if (s$dd_run && is.function(ses$on_dd_end)) ses$on_dd_end(NA_integer_)
+      if (s$dd_run && is.function(ses$on_dd_end)) {
+        ses$on_dd_end(NA_integer_)
+      }
       shift <- 0L
       if (!is.na(begin) && begin > 1L) {
         flush_upto(begin - 1L)
@@ -449,8 +580,12 @@ code_sink <- function(ses) {
       }
       flush_upto(pos - shift)
       return(pos)
-    } else if (s$step && first %in% c("options", "option") && is.function(ses$on_step_options) &&
-               !substr(rest, 1L, 1L) %in% c("=", "+", "{", "(", "[")) {
+    } else if (
+      s$step &&
+        first %in% c("options", "option") &&
+        is.function(ses$on_step_options) &&
+        !substr(rest, 1L, 1L) %in% c("=", "+", "{", "(", "[")
+    ) {
       # not an assignment, sum statement or array element named OPTIONS
       # (the same distinction as parse_statement())
       ses$on_step_options(substr(s$acc, begin, pos), s$stmt_line)
@@ -465,21 +600,31 @@ code_sink <- function(ses) {
   # the MPRINT line of the text kept for the macro call at `depth`
   mprint_flush <- function(depth) {
     b <- if (depth <= length(s$mp)) s$mp[[depth]]
-    if (is.null(b)) return(invisible())
+    if (is.null(b)) {
+      return(invisible())
+    }
     s$mp[[depth]] <- list(name = b$name, cp = integer())
     txt <- intToUtf8(b$cp)
-    if (grepl("\\S", txt) && is.function(ses$on_mprint)) ses$on_mprint(txt, b$name, ses$line)
+    if (grepl("\\S", txt) && is.function(ses$on_mprint)) {
+      ses$on_mprint(txt, b$name, ses$line)
+    }
     invisible()
   }
   s$mprint_end <- function(depth) {
     mprint_flush(depth)
-    if (depth <= length(s$mp)) s$mp[[depth]] <- list(name = "", cp = integer())
+    if (depth <= length(s$mp)) {
+      s$mp[[depth]] <- list(name = "", cp = integer())
+    }
     invisible()
   }
   s$add <- function(text, mapped = FALSE) {
     text <- mq_unmask(text)
-    if (!nzchar(text)) return(invisible())
-    if (!nzchar(s$acc)) s$acc_line <- ses$line
+    if (!nzchar(text)) {
+      return(invisible())
+    }
+    if (!nzchar(s$acc)) {
+      s$acc_line <- ses$line
+    }
     base <- nchar(s$acc)
     nl <- !mapped && !s$dl && grepl("\n", text, fixed = TRUE)
     s$acc <- paste0(s$acc, if (nl) gsub("\n", " ", text, fixed = TRUE) else text)
@@ -498,7 +643,9 @@ code_sink <- function(ses) {
       s$pcall <- c(s$pcall, rep(NA_integer_, n_add))
       s$poff <- c(s$poff, rep(NA_integer_, n_add))
     }
-    if (s$dl) return(invisible())
+    if (s$dl) {
+      return(invisible())
+    }
     cps <- utf8ToInt(text)
     cur_line <- ses$line
     # OPTIONS MPRINT: the text a macro generates, kept per macro call until
@@ -507,23 +654,36 @@ code_sink <- function(ses) {
     mac <- !mapped && depth > 0L
     if (mac) {
       b <- if (depth <= length(s$mp)) s$mp[[depth]]
-      if (is.null(b) || !identical(b$name, ses$frames[[depth]]$name)) b <- list(name = ses$frames[[depth]]$name, cp = integer())
+      if (is.null(b) || !identical(b$name, ses$frames[[depth]]$name)) {
+        b <- list(name = ses$frames[[depth]]$name, cp = integer())
+      }
       s$mp[[depth]] <- b
     }
     for (k in seq_along(cps)) {
-      if (mac) s$mp[[depth]]$cp <- c(s$mp[[depth]]$cp, cps[k])
+      if (mac) {
+        s$mp[[depth]]$cp <- c(s$mp[[depth]]$cp, cps[k])
+      }
       c <- cps[k]
       st <- s$state
       if (nl && c == 10L) {
-        if (st == "q") abort_unsupported_construct("a line break inside a quoted string in macro-generated text", ses$line)
+        if (st == "q") {
+          abort_unsupported_construct(
+            "a line break inside a quoted string in macro-generated text",
+            ses$line
+          )
+        }
         c <- 32L
       }
-      if (mapped && k > 1L && cps[k - 1L] == 10L) cur_line <- cur_line + 1L
+      if (mapped && k > 1L && cps[k - 1L] == 10L) {
+        cur_line <- cur_line + 1L
+      }
       if (st == "code") {
         if (is_ws_cp(c)) {
           if (length(s$stmt) > 0) s$stmt[length(s$stmt) + 1L] <- 32L
         } else if (c == 59L) {
-          if (mac) mprint_flush(depth)
+          if (mac) {
+            mprint_flush(depth)
+          }
           base <- base - stmt_end(base + k)
         } else if (length(s$stmt) == 0 && c == 42L) {
           s$state <- "star"
@@ -540,7 +700,9 @@ code_sink <- function(ses) {
           }
         }
       } else if (st == "q") {
-        if (s$qret == "code") s$stmt[length(s$stmt) + 1L] <- c
+        if (s$qret == "code") {
+          s$stmt[length(s$stmt) + 1L] <- c
+        }
         if (c == s$qchar) s$state <- s$qret
       } else if (st == "star") {
         if (c == 59L) s$state <- "code"
@@ -554,18 +716,29 @@ code_sink <- function(ses) {
   # value, and `acc` ahead of the program means its lines are not known:
   # both fail loud.
   s$resync <- function(line, in_quote = FALSE) {
-    if (is.na(line) || !nzchar(s$acc)) return(invisible())
+    if (is.na(line) || !nzchar(s$acc)) {
+      return(invisible())
+    }
     end <- s$acc_line + mp_count_nl(s$acc)
-    if (end > line) abort_unsupported_construct("program text whose line numbers are not known after macro processing", line)
+    if (end > line) {
+      abort_unsupported_construct(
+        "program text whose line numbers are not known after macro processing",
+        line
+      )
+    }
     if (end < line) {
-      if (in_quote) abort_unsupported_construct("a macro reference spanning lines inside a quoted string", line)
+      if (in_quote) {
+        abort_unsupported_construct("a macro reference spanning lines inside a quoted string", line)
+      }
       s$add(strrep("\n", line - end), mapped = TRUE)
     }
     invisible()
   }
   s$at_stmt_start <- function() s$state == "code" && length(s$stmt) == 0 && !s$dl
   s$comment <- function(text) {
-    if (!nzchar(s$acc)) s$acc_line <- ses$line
+    if (!nzchar(s$acc)) {
+      s$acc_line <- ses$line
+    }
     s$acc <- paste0(s$acc, text)
     s$pcall <- c(s$pcall, rep(NA_integer_, nchar(text)))
     s$poff <- c(s$poff, rep(NA_integer_, nchar(text)))
@@ -579,9 +752,14 @@ code_sink <- function(ses) {
   }
   s$finish <- function() {
     if (s$dd_cont && nzchar(trimws(s$acc))) {
-      abort_unsupported("a PROC DATASETS RUN group at the end of the program (without RUN or QUIT)", s$stmt_line)
+      abort_unsupported(
+        "a PROC DATASETS RUN group at the end of the program (without RUN or QUIT)",
+        s$stmt_line
+      )
     }
-    if (nzchar(trimws(s$acc))) flush_upto(nchar(s$acc))
+    if (nzchar(trimws(s$acc))) {
+      flush_upto(nchar(s$acc))
+    }
     step_done()
   }
   s
@@ -601,8 +779,16 @@ code_sink <- function(ses) {
 #   triggers resolve & and % triggers (FALSE for %NRSTR).
 #   put_eq   `&=name` is written as NAME=value (%PUT).
 # Returns "eof", "char" or "kw"; the cursor is left at the stop token.
-mp_scan <- function(src, ses, sink, mode = "code", stop = NULL, mask_lit = FALSE,
-                    triggers = TRUE, put_eq = FALSE) {
+mp_scan <- function(
+  src,
+  ses,
+  sink,
+  mode = "code",
+  stop = NULL,
+  mask_lit = FALSE,
+  triggers = TRUE,
+  put_eq = FALSE
+) {
   cp <- src$cp
   n <- src$n
   at <- function(k) if (k >= 1L && k <= n) cp[k] else -1L
@@ -614,8 +800,12 @@ mp_scan <- function(src, ses, sink, mode = "code", stop = NULL, mask_lit = FALSE
   emit_lit <- function(to) {
     if (to >= lit) {
       txt <- intToUtf8(cp[lit:to])
-      if (mask_lit) txt <- mq_mask(txt, triggers = !triggers)
-      if (!is.null(src$line_of)) ses$line <- src$line_of[lit]
+      if (mask_lit) {
+        txt <- mq_mask(txt, triggers = !triggers)
+      }
+      if (!is.null(src$line_of)) {
+        ses$line <- src$line_of[lit]
+      }
       sink$add(txt, mapped = !is.null(src$line_of))
     }
   }
@@ -625,7 +815,9 @@ mp_scan <- function(src, ses, sink, mode = "code", stop = NULL, mask_lit = FALSE
   is_trigger <- function(k) {
     c <- cp[k]
     nx <- at(k + 1L)
-    if (c == 38L) return(is_alpha_cp(nx) || nx == 38L || (put_eq && nx == 61L && is_alpha_cp(at(k + 2L))))
+    if (c == 38L) {
+      return(is_alpha_cp(nx) || nx == 38L || (put_eq && nx == 61L && is_alpha_cp(at(k + 2L))))
+    }
     c == 37L && is_alpha_cp(nx)
   }
 
@@ -675,11 +867,17 @@ mp_scan <- function(src, ses, sink, mode = "code", stop = NULL, mask_lit = FALSE
     } else if (c == 47L && at(i + 1L) == 42L) {
       emit_lit(i - 1L)
       k <- i + 2L
-      while (k < n && !(cp[k] == 42L && cp[k + 1L] == 47L)) k <- k + 1L
-      if (k >= n) abort_syntax("unterminated /* comment", src_line(src, i))
+      while (k < n && !(cp[k] == 42L && cp[k + 1L] == 47L)) {
+        k <- k + 1L
+      }
+      if (k >= n) {
+        abort_syntax("unterminated /* comment", src_line(src, i))
+      }
       if (mode == "code") {
         # the comment starts on its own program line (it does not pass through emit_lit())
-        if (!is.null(src$line_of)) ses$line <- src$line_of[i]
+        if (!is.null(src$line_of)) {
+          ses$line <- src$line_of[i]
+        }
         sink$comment(intToUtf8(cp[i:(k + 1L)]))
       }
       i <- k + 2L
@@ -740,10 +938,14 @@ mp_consumed <- function(src, ses, sink, i0, i1, in_quote = FALSE) {
     src$unchanged <- FALSE
     return(invisible())
   }
-  if (is.null(src$line_of) || i1 <= i0) return(invisible())
+  if (is.null(src$line_of) || i1 <= i0) {
+    return(invisible())
+  }
   last <- min(i1 - 1L, src$n)
   ses$macro_lines <- union(ses$macro_lines, src$line_of[i0]:src$line_of[last])
-  if (is.function(sink$resync) && i1 <= src$n) sink$resync(src$line_of[i1], in_quote)
+  if (is.function(sink$resync) && i1 <= src$n) {
+    sink$resync(src$line_of[i1], in_quote)
+  }
   invisible()
 }
 
@@ -754,10 +956,15 @@ mp_skip_macro_comment <- function(src, k) {
     c <- src$cp[k]
     if (c == 39L || c == 34L) {
       j <- k + 1L
-      while (j <= src$n && src$cp[j] != c) j <- j + 1L
+      while (j <= src$n && src$cp[j] != c) {
+        j <- j + 1L
+      }
       if (j > src$n) {
         cli::cli_warn(
-          c("Unmatched quote inside a %* macro comment.", "i" = "The rest of the program is swallowed."),
+          c(
+            "Unmatched quote inside a %* macro comment.",
+            "i" = "The rest of the program is swallowed."
+          ),
           class = "sasonr_unmatched_quote_in_comment"
         )
         return(src$n + 1L)
@@ -765,7 +972,9 @@ mp_skip_macro_comment <- function(src, k) {
       k <- j + 1L
       next
     }
-    if (c == 59L) return(k + 1L)
+    if (c == 59L) {
+      return(k + 1L)
+    }
     k <- k + 1L
   }
   src$n + 1L
@@ -797,18 +1006,24 @@ mp_copy_datalines <- function(src, i, ses, sink) {
       return(invisible())
     }
     n_pending <<- n_pending + 1L
-    if (n_pending > length(pending)) length(pending) <<- 2L * length(pending)
+    if (n_pending > length(pending)) {
+      length(pending) <<- 2L * length(pending)
+    }
     pending[[n_pending]] <<- text
     invisible()
   }
   e <- i
-  while (e <= n && src$cp[e] != 10L) e <- e + 1L
+  while (e <= n && src$cp[e] != 10L) {
+    e <- e + 1L
+  }
   # (the last line of the text may have no line break: up to its end)
   sink$add(src_text(src, i, min(e, n)), mapped = mapped)
   i <- e + 1L
   while (i <= n) {
     e <- i
-    while (e <= n && src$cp[e] != 10L) e <- e + 1L
+    while (e <= n && src$cp[e] != 10L) {
+      e <- e + 1L
+    }
     line_cp <- if (e > i) src$cp[i:(e - 1L)] else integer()
     if (four) {
       if (length(line_cp) >= 4L && all(line_cp[1:4] == 59L)) {
@@ -826,7 +1041,9 @@ mp_copy_datalines <- function(src, i, ses, sink) {
         return(i + nb[1])
       }
     }
-    if (mapped) ses$line <- src$line_of[i]
+    if (mapped) {
+      ses$line <- src$line_of[i]
+    }
     add(src_text(src, i, min(e, n)))
     i <- e + 1L
   }
@@ -842,7 +1059,9 @@ mp_scan_text <- function(src, ses, stop = NULL, mode = "macro", ...) {
 }
 
 mp_resolve <- function(text, ses, mode = "macro") {
-  if (!grepl("[&%]", text)) return(text)
+  if (!grepl("[&%]", text)) {
+    return(text)
+  }
   mp_scan_text(mp_src(text), ses, mode = mode)$text
 }
 
@@ -857,13 +1076,17 @@ mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
     ses$line <- src$line_of[src$i]
     ses$macro_lines <- union(ses$macro_lines, ses$line)
   }
-  if (src$cp[src$i] == 38L) return(mp_amp(src, ses, sink, mode, put_eq))
+  if (src$cp[src$i] == 38L) {
+    return(mp_amp(src, ses, sink, mode, put_eq))
+  }
   k <- src$i + 1L
   name <- src_word(src, k)
   src$i <- k + nchar(name)
   mp_percent(tolower(name), name, src, ses, sink, mode, in_dq)
   # a call passed on unchanged leaves its line as it is
-  if (isTRUE(src$unchanged)) ses$macro_lines <- was
+  if (isTRUE(src$unchanged)) {
+    ses$macro_lines <- was
+  }
   invisible()
 }
 
@@ -886,18 +1109,26 @@ mp_amp <- function(src, ses, sink, mode, put_eq) {
   j <- i
   repeat {
     a <- j
-    while (j <= n && cp[j] == 38L) j <- j + 1L
+    while (j <= n && cp[j] == 38L) {
+      j <- j + 1L
+    }
     if (j > n || !is_alpha_cp(cp[j])) {
       j <- a
       break
     }
-    while (j <= n && is_name_cp(cp[j])) j <- j + 1L
-    if (j <= n && cp[j] == 46L) j <- j + 1L
+    while (j <= n && is_name_cp(cp[j])) {
+      j <- j + 1L
+    }
+    if (j <= n && cp[j] == 46L) {
+      j <- j + 1L
+    }
     if (j > n || cp[j] != 38L) break
   }
   if (j == i) {
     # `&&` not followed by a name: plain text
-    while (j <= n && cp[j] == 38L) j <- j + 1L
+    while (j <= n && cp[j] == 38L) {
+      j <- j + 1L
+    }
     sink$add(src_text(src, i, j - 1L))
     src$i <- j
     return(invisible())
@@ -931,7 +1162,9 @@ mp_resolve_amp_run <- function(text, ses) {
       }
       if (c == 38L && k < n && is_alpha_cp(cp[k + 1L])) {
         j <- k + 1L
-        while (j <= n && is_name_cp(cp[j])) j <- j + 1L
+        while (j <= n && is_name_cp(cp[j])) {
+          j <- j + 1L
+        }
         name <- intToUtf8(cp[(k + 1L):(j - 1L)])
         dot <- j <= n && cp[j] == 46L
         v <- mv_get(ses, name)
@@ -950,7 +1183,9 @@ mp_resolve_amp_run <- function(text, ses) {
     }
     new <- paste(out, collapse = "")
     if (!changed || !grepl("&[A-Za-z_&]", new)) {
-      for (u in unique(unresolved)) mac_warn(paste0("Apparent symbolic reference ", toupper(u), " not resolved."))
+      for (u in unique(unresolved)) {
+        mac_warn(paste0("Apparent symbolic reference ", toupper(u), " not resolved."))
+      }
       return(new)
     }
     text <- new
@@ -960,13 +1195,34 @@ mp_resolve_amp_run <- function(text, ses) {
 
 # The leading SAS name of a (lower-case, trimmed) statement remainder.
 # The statements of PROC DATASETS (RUN-group processing).
-dd_run_group_words <- c("age", "append", "attrib", "audit", "change", "contents", "copy", "delete", "exchange",
-                        "exclude", "format", "ic", "index", "informat", "label", "modify", "rename", "repair",
-                        "save", "select")
+dd_run_group_words <- c(
+  "age",
+  "append",
+  "attrib",
+  "audit",
+  "change",
+  "contents",
+  "copy",
+  "delete",
+  "exchange",
+  "exclude",
+  "format",
+  "ic",
+  "index",
+  "informat",
+  "label",
+  "modify",
+  "rename",
+  "repair",
+  "save",
+  "select"
+)
 
 first_word <- function(txt) {
   cp <- utf8ToInt(txt)
   k <- 1L
-  while (k <= length(cp) && is_name_cp(cp[k])) k <- k + 1L
+  while (k <= length(cp) && is_name_cp(cp[k])) {
+    k <- k + 1L
+  }
   substr(txt, 1L, k - 1L)
 }

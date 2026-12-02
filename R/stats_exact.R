@@ -34,7 +34,9 @@ eft_two_prod <- function(a, b) {
   list(p = p, e = ((A$hi * B$hi - p) + A$hi * B$lo + A$lo * B$hi) + A$lo * B$lo)
 }
 
-dbl_words <- function(x) matrix(readBin(writeBin(as.double(x), raw()), "integer", n = 2L * length(x)), nrow = 2L)
+dbl_words <- function(x) {
+  matrix(readBin(writeBin(as.double(x), raw()), "integer", n = 2L * length(x)), nrow = 2L)
+}
 dbl_from_words <- function(w, n) readBin(writeBin(as.vector(w), raw()), "double", n = n)
 
 # next double away from zero / toward zero (finite, non-zero x)
@@ -63,7 +65,9 @@ ro_sum <- function(a, b) {
     idx <- fix[even]
     if (length(idx)) {
       away <- (t$e[idx] > 0) == (s[idx] > 0)
-      if (any(away)) s[idx[away]] <- dbl_step(s[idx[away]], TRUE)
+      if (any(away)) {
+        s[idx[away]] <- dbl_step(s[idx[away]], TRUE)
+      }
       if (any(!away)) s[idx[!away]] <- dbl_step(s[idx[!away]], FALSE)
     }
   }
@@ -80,8 +84,11 @@ fma_min_product <- 2^-960
 # Fail loud: an intermediate value of the moment arithmetic left the range in
 # which the emulated arithmetic is exact.
 stats_range_fail <- function(what) {
-  abort_unsupported(paste0("moment statistics: ", what,
-                           " (outside the range of exact arithmetic; not supported)"))
+  abort_unsupported(paste0(
+    "moment statistics: ",
+    what,
+    " (outside the range of exact arithmetic; not supported)"
+  ))
 }
 
 # Missing values (NA, and the special missing values .A-.Z ._, which are NaN
@@ -90,7 +97,9 @@ stats_range_fail <- function(what) {
 # cannot be missing (PROC MEANS) a NaN is one too (`nan = TRUE`).
 stats_finite_check <- function(x, what, nan = FALSE) {
   bad <- is.infinite(x) | (nan & is.nan(x))
-  if (any(bad)) stats_range_fail(paste0(what, " overflowed or is undefined (NaN)"))
+  if (any(bad)) {
+    stats_range_fail(paste0(what, " overflowed or is undefined (NaN)"))
+  }
   invisible(x)
 }
 
@@ -100,7 +109,9 @@ stats_mul <- function(a, b) {
   p <- a * b
   stats_finite_check(c(a, b, p), "a product")
   nz <- !is.na(p) & !is.na(a) & !is.na(b) & a != 0 & b != 0
-  if (any(nz & abs(p) < 2^-1022)) stats_range_fail("a product underflowed")
+  if (any(nz & abs(p) < 2^-1022)) {
+    stats_range_fail("a product underflowed")
+  }
   p
 }
 
@@ -136,7 +147,9 @@ stats_fma <- function(a, b, c) {
   c <- rep_len(as.double(c), n)
   out <- rep(NA_real_, n)
   ok <- !(is.na(a) | is.na(b) | is.na(c))
-  if (!any(ok)) return(out)
+  if (!any(ok)) {
+    return(out)
+  }
   a <- a[ok]
   b <- b[ok]
   c <- c[ok]
@@ -151,7 +164,9 @@ stats_fma <- function(a, b, c) {
 # vectorised; tests/testthat/test-stats-exact.R checks the equality).
 stats_fma_accumulate <- function(a, b) {
   n <- length(a)
-  if (n == 0L) return(0)
+  if (n == 0L) {
+    return(0)
+  }
   a <- as.double(a)
   b <- as.double(b)
   stats_fma_check(a, b, 0)
@@ -159,7 +174,9 @@ stats_fma_accumulate <- function(a, b) {
   p <- u$p
   e <- u$e
   acc <- 0
-  for (i in seq_len(n)) acc <- fma_add_split(p[i], e[i], acc)
+  for (i in seq_len(n)) {
+    acc <- fma_add_split(p[i], e[i], acc)
+  }
   stats_finite_check(acc, "a fused multiply-add sum")
 }
 
@@ -173,15 +190,21 @@ stats_fma_range_ok <- function(x) {
 # Sequential double sum in observation order (no long double accumulator).
 stats_seq_sum <- function(x) {
   n <- length(x)
-  if (n == 0L) return(0)
-  if (n == 1L) return(x[1])
+  if (n == 0L) {
+    return(0)
+  }
+  if (n == 1L) {
+    return(x[1])
+  }
   # short vectors (PROC MEANS cells, BY groups): the same additions in a loop,
   # acc = x[i] + acc from acc = 0 as filter() does, without its set-up cost.
   # A missing value or a NaN on the way (filter() then gives NA_real_ for the
   # rest) takes filter() itself.
   if (n <= 256L && !anyNA(x)) {
     acc <- 0
-    for (v in x) acc <- v + acc
+    for (v in x) {
+      acc <- v + acc
+    }
     if (!is.nan(acc)) return(acc)
   }
   as.numeric(stats::filter(x, 1, method = "recursive"))[n]
@@ -190,11 +213,17 @@ stats_seq_sum <- function(x) {
 # PROC SQL moment statistics of one group (non-missing values in order):
 # the moment kernel with the PROC SQL derivation.
 stats_sql_moment <- function(fn, x) {
-  if (length(x) == 0L) return(NA_real_)
-  if (fn == "sum") return(stats_seq_sum(x))
+  if (length(x) == 0L) {
+    return(NA_real_)
+  }
+  if (fn == "sum") {
+    return(stats_seq_sum(x))
+  }
   k <- stats_moments(x, "sql")
-  switch(fn,
-    avg = , mean = k$mean,
+  switch(
+    fn,
+    avg = ,
+    mean = k$mean,
     css = k$css,
     uss = k$uss,
     var = k$var,
@@ -210,10 +239,18 @@ stats_sql_moment <- function(fn, x) {
 # which the rows are read?  Integer values whose sums (of values, squares) are
 # exact give the same SUM, MEAN and USS in every order.
 stats_order_free <- function(fn, x) {
-  if (!fn %in% c("sum", "avg", "mean", "uss")) return(FALSE)
-  if (!all(x == trunc(x))) return(FALSE)
-  if (sum(abs(x)) >= 2^53) return(FALSE)
-  if (fn == "uss" && sum(x * x) >= 2^53) return(FALSE)
+  if (!fn %in% c("sum", "avg", "mean", "uss")) {
+    return(FALSE)
+  }
+  if (!all(x == trunc(x))) {
+    return(FALSE)
+  }
+  if (sum(abs(x)) >= 2^53) {
+    return(FALSE)
+  }
+  if (fn == "uss" && sum(x * x) >= 2^53) {
+    return(FALSE)
+  }
   TRUE
 }
 
@@ -266,8 +303,12 @@ stats_row_fma_sq <- function(d) {
 
 stats_moments <- function(m, method = c("datastep", "sql", "means"), div = NULL, ...) {
   method <- rlang::arg_match(method)
-  if (method == "means") return(stats_means_moments(m, ...))
-  if (!is.matrix(m)) m <- matrix(as.numeric(m), nrow = 1L)
+  if (method == "means") {
+    return(stats_means_moments(m, ...))
+  }
+  if (!is.matrix(m)) {
+    m <- matrix(as.numeric(m), nrow = 1L)
+  }
   stats_finite_check(m, "an argument")
   n <- rowSums(!is.na(m))
   none <- n == 0
@@ -285,17 +326,29 @@ stats_moments <- function(m, method = c("datastep", "sql", "means"), div = NULL,
     sdd <- stats_row_seq_sum(stats_mul(d, d))
     css <- stats_fma(-sd, sd / n, sdd)
     # a negative CSS (cancellation) is not supported for PROC SQL
-    if (any(!is.na(css) & css < 0)) stats_range_fail("PROC SQL CSS of nearly constant values came out negative")
+    if (any(!is.na(css) & css < 0)) {
+      stats_range_fail("PROC SQL CSS of nearly constant values came out negative")
+    }
     mean <- stats_fma(n, c0, sd) / n
     uss <- stats_fma(c0, stats_fma(n, c0, 2 * sd), sdd)
   }
   div <- div %||% (n - 1)
   var <- ifelse(div > 0, css / div, NA_real_)
   std <- sqrt(var)
-  stderr <- if (method == "datastep") ifelse(n > 1, sqrt(css / (n * (n - 1))), NA_real_) else ifelse(n > 1, std / sqrt(n), NA_real_)
-  cv <- ifelse(!is.na(std) & mean != 0, if (method == "datastep") std / mean * 100 else 100 * std / mean, NA_real_)
+  stderr <- if (method == "datastep") {
+    ifelse(n > 1, sqrt(css / (n * (n - 1))), NA_real_)
+  } else {
+    ifelse(n > 1, std / sqrt(n), NA_real_)
+  }
+  cv <- ifelse(
+    !is.na(std) & mean != 0,
+    if (method == "datastep") std / mean * 100 else 100 * std / mean,
+    NA_real_
+  )
   # a zero CV of negative values is +0 in the DATA step
-  if (method == "datastep") cv[!is.na(cv) & cv == 0] <- 0
+  if (method == "datastep") {
+    cv[!is.na(cv) & cv == 0] <- 0
+  }
   # skewness and kurtosis (VARDEF=DF), DATA step (at most 9 arguments):
   # r = (N - 1) / CSS; SKEWNESS = N A3 / ((N - 1)(N - 2)) with A3 the sum of
   # fma(z z, z, .) over z = d sqrt(r) (see also sas_f_skewness());
@@ -320,13 +373,35 @@ stats_moments <- function(m, method = c("datastep", "sql", "means"), div = NULL,
     }
     nn <- n[ok]
     skew[ok] <- ifelse(nn > 2, nn * a3 / ((nn - 1) * (nn - 2)), NA_real_)
-    kurt[ok] <- ifelse(nn > 3, stats_fma(nn * (nn + 1) / ((nn - 1) * (nn - 2) * (nn - 3)), a4,
-                                         -3 * (nn - 1)^2 / ((nn - 2) * (nn - 3))), NA_real_)
+    kurt[ok] <- ifelse(
+      nn > 3,
+      stats_fma(
+        nn * (nn + 1) / ((nn - 1) * (nn - 2) * (nn - 3)),
+        a4,
+        -3 * (nn - 1)^2 / ((nn - 2) * (nn - 3))
+      ),
+      NA_real_
+    )
   }
-  out <- list(n = n, sum = sum, mean = mean, css = css, uss = uss, var = var, std = std, stderr = stderr, cv = cv,
-              skew = skew, kurt = kurt)
-  for (k in setdiff(names(out), "n")) out[[k]][none] <- NA_real_
-  for (k in names(out)) stats_finite_check(out[[k]], toupper(k))
+  out <- list(
+    n = n,
+    sum = sum,
+    mean = mean,
+    css = css,
+    uss = uss,
+    var = var,
+    std = std,
+    stderr = stderr,
+    cv = cv,
+    skew = skew,
+    kurt = kurt
+  )
+  for (k in setdiff(names(out), "n")) {
+    out[[k]][none] <- NA_real_
+  }
+  for (k in names(out)) {
+    stats_finite_check(out[[k]], toupper(k))
+  }
   out
 }
 
@@ -360,19 +435,53 @@ stats_means_moments <- function(x, freq = NULL, weight = NULL, vardef = "df", ne
   f <- freq %||% rep(1, length(x))
   w <- weight %||% rep(1, length(x))
   wt <- if (is.null(weight)) f else stats_mul(w, f)
-  css_family <- c("css", "uss", "var", "std", "stderr", "cv", "skew", "kurt", "t", "prt", "lclm", "uclm")
-  if ((!stats_fma_range_ok(x) || !stats_fma_range_ok(wt)) && any(need %in% c("sum", "mean", "sumwgt", css_family))) {
-    abort_unsupported("PROC MEANS moment statistics of values or weights beyond 1E140 or below 1E-140 in magnitude (not supported)")
+  css_family <- c(
+    "css",
+    "uss",
+    "var",
+    "std",
+    "stderr",
+    "cv",
+    "skew",
+    "kurt",
+    "t",
+    "prt",
+    "lclm",
+    "uclm"
+  )
+  if (
+    (!stats_fma_range_ok(x) || !stats_fma_range_ok(wt)) &&
+      any(need %in% c("sum", "mean", "sumwgt", css_family))
+  ) {
+    abort_unsupported(
+      "PROC MEANS moment statistics of values or weights beyond 1E140 or below 1E-140 in magnitude (not supported)"
+    )
   }
   n <- sum(f)
   W <- stats_seq_sum(wt)
   S <- if (all(wt == 1)) stats_seq_sum(x) else stats_fma_accumulate(wt, x)
-  out <- list(n = n, W = W, sum = S, mean = NA_real_, css = NA_real_, uss = NA_real_, var = NA_real_, std = NA_real_,
-              stderr = NA_real_, cv = NA_real_, skew = NA_real_, kurt = NA_real_)
-  if (!(W > 0)) return(stats_means_checked(out))
+  out <- list(
+    n = n,
+    W = W,
+    sum = S,
+    mean = NA_real_,
+    css = NA_real_,
+    uss = NA_real_,
+    var = NA_real_,
+    std = NA_real_,
+    stderr = NA_real_,
+    cv = NA_real_,
+    skew = NA_real_,
+    kurt = NA_real_
+  )
+  if (!(W > 0)) {
+    return(stats_means_checked(out))
+  }
   mean <- S / W
   out$mean <- mean
-  if (!any(need %in% css_family)) return(stats_means_checked(out))
+  if (!any(need %in% css_family)) {
+    return(stats_means_checked(out))
+  }
   c0 <- x[1]
   d <- x - c0
   wd <- stats_mul(wt, d)
@@ -385,15 +494,21 @@ stats_means_moments <- function(x, freq = NULL, weight = NULL, vardef = "df", ne
     rq <- abs(q) / abs(c0)
     if (rq <= 9.9751031807342009e-15) {
       if (any(wt != 1)) {
-        abort_unsupported("PROC MEANS moment statistics of nearly constant weighted data (the rounding of the mean shift is supported only without weights)")
+        abort_unsupported(
+          "PROC MEANS moment statistics of nearly constant weighted data (the rounding of the mean shift is supported only without weights)"
+        )
       }
       q <- 0
     } else if (rq < 1.0005986172898007e-14) {
-      abort_unsupported("PROC MEANS moment statistics of nearly constant data (a mean shift between 9.98E-15 and 1.0006E-14 relative is not supported)")
+      abort_unsupported(
+        "PROC MEANS moment statistics of nearly constant data (a mean shift between 9.98E-15 and 1.0006E-14 relative is not supported)"
+      )
     }
   }
   css <- if (s2 == 0) 0 else stats_fma(q, stats_mul(W, q) - 2 * s1, s2)
-  if (css < 0) css <- NA_real_
+  if (css < 0) {
+    css <- NA_real_
+  }
   out$css <- css
   out$uss <- stats_fma(S, mean, css)
   div <- switch(vardef, df = n - 1, n = n, wdf = W - 1, weight = W)
@@ -404,8 +519,10 @@ stats_means_moments <- function(x, freq = NULL, weight = NULL, vardef = "df", ne
     ratio <- var / stats_mul(mean, mean)
     if (ratio < STD_CUT_MIN) {
       if (any(need %in% c("std", "cv", "stderr", "t", "prt", "lclm", "uclm", "skew", "kurt"))) {
-        abort_unsupported(sprintf("PROC MEANS STD of a variance below %s times the squared mean (not supported)",
-                                  format(STD_CUT_MIN, digits = 4)))
+        abort_unsupported(sprintf(
+          "PROC MEANS STD of a variance below %s times the squared mean (not supported)",
+          format(STD_CUT_MIN, digits = 4)
+        ))
       }
     }
     if (ratio <= STD_CUT_ZERO) {
@@ -413,18 +530,27 @@ stats_means_moments <- function(x, freq = NULL, weight = NULL, vardef = "df", ne
       cut <- TRUE
     } else if (ratio < STD_CUT_KEEP) {
       if (any(need %in% c("std", "cv", "skew", "kurt"))) {
-        abort_unsupported(sprintf("PROC MEANS STD of a variance between %s and %s times the squared mean (the cut-off of STD to 0 is not supported there)",
-                                  format(STD_CUT_ZERO, digits = 4), format(STD_CUT_KEEP, digits = 4)))
+        abort_unsupported(sprintf(
+          "PROC MEANS STD of a variance between %s and %s times the squared mean (the cut-off of STD to 0 is not supported there)",
+          format(STD_CUT_ZERO, digits = 4),
+          format(STD_CUT_KEEP, digits = 4)
+        ))
       }
     }
   }
-  if (cut) stats_std_cut_check(need, freq, weight, vardef)
+  if (cut) {
+    stats_std_cut_check(need, freq, weight, vardef)
+  }
   out$var <- var
   out$std <- std
   out$cv <- if (!is.na(std) && mean != 0) 100 * std / mean else NA_real_
   # a zero CV of a negative mean is +0
-  if (!is.na(out$cv) && out$cv == 0) out$cv <- 0
-  if (vardef == "df" && n > 1 && !is.na(var)) out$stderr <- sqrt(var / W)
+  if (!is.na(out$cv) && out$cv == 0) {
+    out$cv <- 0
+  }
+  if (vardef == "df" && n > 1 && !is.na(var)) {
+    out$stderr <- sqrt(var / W)
+  }
   if (any(need %in% c("skew", "kurt")) && !is.na(std) && std > 0) {
     if (is.null(weight) && vardef %in% c("df", "n")) {
       t3 <- stats_mul(t2, d)
@@ -438,8 +564,16 @@ stats_means_moments <- function(x, freq = NULL, weight = NULL, vardef = "df", ne
       vv <- stats_mul(var, var)
       if (vardef == "df") {
         # SKEWNESS approximate (registry); KURTOSIS exact
-        if (n > 2) out$skew <- n * m3 / ((n - 1) * (n - 2)) / vs
-        if (n > 3) out$kurt <- stats_fma(n * (n + 1) / ((n - 1) * (n - 2) * (n - 3)), m4 / vv, -3 * (n - 1)^2 / ((n - 2) * (n - 3)))
+        if (n > 2) {
+          out$skew <- n * m3 / ((n - 1) * (n - 2)) / vs
+        }
+        if (n > 3) {
+          out$kurt <- stats_fma(
+            n * (n + 1) / ((n - 1) * (n - 2) * (n - 3)),
+            m4 / vv,
+            -3 * (n - 1)^2 / ((n - 2) * (n - 3))
+          )
+        }
       } else {
         # VARDEF=N
         out$skew <- m3 / stats_mul(n, vs)
@@ -452,8 +586,16 @@ stats_means_moments <- function(x, freq = NULL, weight = NULL, vardef = "df", ne
       s3w <- sum(f * w^1.5 * z^3)
       s4w <- sum(f * w^2 * z^4)
       if (vardef == "df") {
-        if (n > 2) out$skew <- n / ((n - 1) * (n - 2)) * s3w
-        if (n > 3) out$kurt <- n * (n + 1) / ((n - 1) * (n - 2) * (n - 3)) * s4w - 3 * (n - 1)^2 / ((n - 2) * (n - 3))
+        if (n > 2) {
+          out$skew <- n / ((n - 1) * (n - 2)) * s3w
+        }
+        if (n > 3) {
+          out$kurt <- n *
+            (n + 1) /
+            ((n - 1) * (n - 2) * (n - 3)) *
+            s4w -
+            3 * (n - 1)^2 / ((n - 2) * (n - 3))
+        }
       } else {
         out$skew <- s3w / n
         out$kurt <- s4w / n - 3
@@ -466,7 +608,9 @@ stats_means_moments <- function(x, freq = NULL, weight = NULL, vardef = "df", ne
 }
 
 stats_means_checked <- function(out) {
-  for (k in names(out)) stats_finite_check(out[[k]], toupper(k), nan = TRUE)
+  for (k in names(out)) {
+    stats_finite_check(out[[k]], toupper(k), nan = TRUE)
+  }
   out
 }
 
@@ -492,13 +636,20 @@ STD_CUT_SUPPORTED <- list(
 )
 
 stats_std_cut_check <- function(need, freq, weight, vardef) {
-  key <- paste(c(if (!is.null(freq)) "freq", if (!is.null(weight)) "weight", vardef), collapse = "/")
+  key <- paste(
+    c(if (!is.null(freq)) "freq", if (!is.null(weight)) "weight", vardef),
+    collapse = "/"
+  )
   dependent <- c("std", "cv", "stderr", "t", "prt", "lclm", "uclm", "skew", "kurt")
   open <- setdiff(intersect(need, dependent), STD_CUT_SUPPORTED[[key]])
   if (length(open)) {
-    abort_unsupported(paste0("PROC MEANS ", paste(toupper(open), collapse = ", "),
-                             " of data whose STD is cut to 0 (not supported under ",
-                             gsub("/", ", ", toupper(key), fixed = TRUE), ")"))
+    abort_unsupported(paste0(
+      "PROC MEANS ",
+      paste(toupper(open), collapse = ", "),
+      " of data whose STD is cut to 0 (not supported under ",
+      gsub("/", ", ", toupper(key), fixed = TRUE),
+      ")"
+    ))
   }
   invisible()
 }

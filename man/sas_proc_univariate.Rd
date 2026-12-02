@@ -61,7 +61,11 @@ vitals <- data.frame(sbp = c(128, 124, 135, 131, 118, 121, 140, 126, 133, 119))
 res <- vitals |> sas_proc_univariate(var = sbp)
 res
 # an OUTPUT data set, without printed output
-res <- vitals |> sas_proc_univariate(options = sas_univariate_options(noprint = TRUE), var = sbp,
-                                     output = sas_stats_output(out = "stats", mean = m, median = md))
+res <- vitals |>
+  sas_proc_univariate(
+    options = sas_univariate_options(noprint = TRUE),
+    var = sbp,
+    output = sas_stats_output(out = "stats", mean = m, median = md)
+  )
 sas_out(res, "stats")
 }

@@ -2,13 +2,25 @@
 
 pkg_r_dir <- function() {
   d <- testthat::test_path("..", "..", "R")
-  if (!dir.exists(d)) testthat::skip("package sources (R/) not available")
+  if (!dir.exists(d)) {
+    testthat::skip("package sources (R/) not available")
+  }
   d
 }
 
 # The log stores (R/log.R): only R/log.R, R/log_catalog.R, R/log_render.R ...
 # may assign them.
-log_store_fields <- c("log", ".log", "events", "log_programs", "program", "src_line", "step_no", "step_count", "approx")
+log_store_fields <- c(
+  "log",
+  ".log",
+  "events",
+  "log_programs",
+  "program",
+  "src_line",
+  "step_no",
+  "step_count",
+  "approx"
+)
 log_files_re <- "^log(_[a-z]+)?\\.R$"
 
 # The fields an assignment writes: for `a$b[[1]]$c <- v` the names b and c.
@@ -29,8 +41,14 @@ assigned_fields <- function(lhs) {
 # The function a call calls ("assign" for assign() and base::assign()).
 call_fn <- function(x) {
   f <- x[[1]]
-  if (is.name(f)) return(as.character(f))
-  if (is.call(f) && length(f) == 3 && (identical(f[[1]], as.name("::")) || identical(f[[1]], as.name(":::")))) {
+  if (is.name(f)) {
+    return(as.character(f))
+  }
+  if (
+    is.call(f) &&
+      length(f) == 3 &&
+      (identical(f[[1]], as.name("::")) || identical(f[[1]], as.name(":::")))
+  ) {
     return(as.character(f[[3]]))
   }
   ""
@@ -42,13 +60,26 @@ called_names <- function(x, fn) {
   a <- as.list(x)[-1]
   nm <- names(a) %||% rep("", length(a))
   lit <- function(v) if (is.character(v)) v else character()
-  switch(fn,
-    assign = , delayedAssign = lit(if ("x" %in% nm) a[[which(nm == "x")[1]]] else a[[which(!nzchar(nm))[1]]]),
-    env_poke = lit(if ("nm" %in% nm) a[[which(nm == "nm")[1]]] else if (sum(!nzchar(nm)) >= 2) a[[which(!nzchar(nm))[2]]]),
-    env_bind = , env_bind_lazy = setdiff(nm, c("", ".env")),
+  switch(
+    fn,
+    assign = ,
+    delayedAssign = lit(if ("x" %in% nm) a[[which(nm == "x")[1]]] else a[[which(!nzchar(nm))[1]]]),
+    env_poke = lit(
+      if ("nm" %in% nm) {
+        a[[which(nm == "nm")[1]]]
+      } else if (sum(!nzchar(nm)) >= 2) {
+        a[[which(!nzchar(nm))[2]]]
+      }
+    ),
+    env_bind = ,
+    env_bind_lazy = setdiff(nm, c("", ".env")),
     list2env = {
       l <- a[[which(!nzchar(nm))[1]]]
-      if (is.call(l) && call_fn(l) == "list") setdiff(names(as.list(l)[-1]) %||% character(), "") else character()
+      if (is.call(l) && call_fn(l) == "list") {
+        setdiff(names(as.list(l)[-1]) %||% character(), "")
+      } else {
+        character()
+      }
     },
     character()
   )
@@ -58,20 +89,30 @@ called_names <- function(x, fn) {
 log_store_writes <- function(expr, fields) {
   hits <- character()
   walk <- function(x) {
-    if (!is.call(x)) return()
+    if (!is.call(x)) {
+      return()
+    }
     fn <- call_fn(x)
     if (fn %in% c("<-", "=", "<<-") && length(x) == 3) {
       lhs <- x[[2]]
-      bare <- is.name(lhs) && (fn == "<<-" || as.character(lhs) == ".log") && as.character(lhs) %in% fields
-      if (bare || any(assigned_fields(lhs) %in% fields)) hits <<- c(hits, paste(deparse(lhs), collapse = ""))
+      bare <- is.name(lhs) &&
+        (fn == "<<-" || as.character(lhs) == ".log") &&
+        as.character(lhs) %in% fields
+      if (bare || any(assigned_fields(lhs) %in% fields)) {
+        hits <<- c(hits, paste(deparse(lhs), collapse = ""))
+      }
     }
     if (fn %in% c("assign", "delayedAssign", "env_poke", "env_bind", "env_bind_lazy", "list2env")) {
       w <- intersect(called_names(x, fn), fields)
       if (length(w)) hits <<- c(hits, paste0(fn, "(\"", w, "\")"))
     }
-    for (a in as.list(x)[-1]) if (!missing(a)) walk(a)
+    for (a in as.list(x)[-1]) {
+      if (!missing(a)) walk(a)
+    }
   }
-  for (e in as.list(expr)) walk(e)
+  for (e in as.list(expr)) {
+    walk(e)
+  }
   hits
 }
 
@@ -96,11 +137,25 @@ test_that("only R/log*.R writes the log stores", {
 })
 
 test_that("the log store check finds writes", {
-  ex <- parse(text = c("eng$log <- c(eng$log, 'x')", "env$.log <- character()", "s$events[[1]] <- 1",
-                       "assign('.log', 1, envir = e)", "base::assign(x = 'events', 1, envir = e)",
-                       ".log <<- 1", "log <<- 2", "rlang::env_poke(e, 'program', 1)", "rlang::env_bind(e, step_no = 1)",
-                       "list2env(list(src_line = 1), e)", "rt$approx <- 'f'",
-                       "x <- eng$log", "f(eng$log)", "log <- 1", "list(log = 1)"))
+  ex <- parse(
+    text = c(
+      "eng$log <- c(eng$log, 'x')",
+      "env$.log <- character()",
+      "s$events[[1]] <- 1",
+      "assign('.log', 1, envir = e)",
+      "base::assign(x = 'events', 1, envir = e)",
+      ".log <<- 1",
+      "log <<- 2",
+      "rlang::env_poke(e, 'program', 1)",
+      "rlang::env_bind(e, step_no = 1)",
+      "list2env(list(src_line = 1), e)",
+      "rt$approx <- 'f'",
+      "x <- eng$log",
+      "f(eng$log)",
+      "log <- 1",
+      "list(log = 1)"
+    )
+  )
   expect_length(log_store_writes(ex, log_store_fields), 11)
   expect_true(grepl(log_files_re, "log_render.R"))
   expect_false(grepl(log_files_re, "logistic.R"))
@@ -113,9 +168,14 @@ test_that("one function builds the columns of the TABULATE output data set", {
   for (f in files) {
     exprs <- parse(f, keep.source = FALSE)
     for (e in exprs) {
-      if (is.call(e) && identical(e[[1]], as.name("<-")) && is.name(e[[2]]) && is.call(e[[3]]) &&
+      if (
+        is.call(e) &&
+          identical(e[[1]], as.name("<-")) &&
+          is.name(e[[2]]) &&
+          is.call(e[[3]]) &&
           identical(e[[3]][[1]], as.name("function")) &&
-          any(grepl("Table for Observation", deparse(e[[3]]), fixed = TRUE))) {
+          any(grepl("Table for Observation", deparse(e[[3]]), fixed = TRUE))
+      ) {
         hits <- c(hits, as.character(e[[2]]))
       }
     }
@@ -126,10 +186,25 @@ test_that("one function builds the columns of the TABULATE output data set", {
 
 # Layers (spec 09 section 1) ----------------------------------------------------
 
-arch_layer_order <- c("base", "state", "values", "lex", "macro", "parse", "analyze", "codegen", "engine", "api")
+arch_layer_order <- c(
+  "base",
+  "state",
+  "values",
+  "lex",
+  "macro",
+  "parse",
+  "analyze",
+  "codegen",
+  "engine",
+  "api"
+)
 
 arch_read_csv <- function(name) {
-  utils::read.csv(testthat::test_path("fixtures", name), comment.char = "#", stringsAsFactors = FALSE)
+  utils::read.csv(
+    testthat::test_path("fixtures", name),
+    comment.char = "#",
+    stringsAsFactors = FALSE
+  )
 }
 
 # The calls between files of R/: for each top-level function definition
@@ -143,8 +218,13 @@ arch_call_edges <- function(rdir) {
   bodies <- list()
   for (f in files) {
     for (e in parse(f, keep.source = FALSE)) {
-      if (is.call(e) && (identical(e[[1]], as.name("<-")) || identical(e[[1]], as.name("="))) && is.name(e[[2]]) &&
-          is.call(e[[3]]) && identical(e[[3]][[1]], as.name("function"))) {
+      if (
+        is.call(e) &&
+          (identical(e[[1]], as.name("<-")) || identical(e[[1]], as.name("="))) &&
+          is.name(e[[2]]) &&
+          is.call(e[[3]]) &&
+          identical(e[[3]][[1]], as.name("function"))
+      ) {
         nm <- as.character(e[[2]])
         defs[[nm]] <- basename(f)
         bodies[[length(bodies) + 1L]] <- list(fn = nm, file = basename(f), body = e[[3]])
@@ -154,17 +234,33 @@ arch_call_edges <- function(rdir) {
   called <- function(x) {
     out <- character()
     walk <- function(x) {
-      if (!is.call(x)) return()
-      if (is.name(x[[1]])) out <<- c(out, as.character(x[[1]])) else walk(x[[1]])
-      for (a in as.list(x)[-1]) if (!missing(a)) walk(a)
+      if (!is.call(x)) {
+        return()
+      }
+      if (is.name(x[[1]])) {
+        out <<- c(out, as.character(x[[1]]))
+      } else {
+        walk(x[[1]])
+      }
+      for (a in as.list(x)[-1]) {
+        if (!missing(a)) walk(a)
+      }
     }
     walk(x)
     unique(out)
   }
   rows <- lapply(bodies, function(b) {
     to <- intersect(called(b$body), names(defs))
-    if (!length(to)) return(NULL)
-    data.frame(from_file = b$file, from_fn = b$fn, to_file = unlist(defs[to]), to_fn = to, stringsAsFactors = FALSE)
+    if (!length(to)) {
+      return(NULL)
+    }
+    data.frame(
+      from_file = b$file,
+      from_fn = b$fn,
+      to_file = unlist(defs[to]),
+      to_fn = to,
+      stringsAsFactors = FALSE
+    )
   })
   e <- do.call(rbind, rows)
   e[e$from_file != e$to_file, , drop = FALSE]

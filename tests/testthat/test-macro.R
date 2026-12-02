@@ -32,7 +32,10 @@ test_that("macro definitions: positional, keyword, PARMBUFF, no-paren calls", {
     mlog("%macro p(a, b=2, c=); %put R=&a|&b|&c|; %mend p; %p(1) %p(x, c=z, b=) %p"),
     c("R=1|2||", "R=x||z|", "R=|2||")
   )
-  expect_equal(mlog("%macro q / parmbuff; %put R=&syspbuff; %mend; %q(1, 2) %q"), c("R=(1, 2)", "R="))
+  expect_equal(
+    mlog("%macro q / parmbuff; %put R=&syspbuff; %mend; %q(1, 2) %q"),
+    c("R=(1, 2)", "R=")
+  )
   expect_equal(mlog("%macro r(a); %put &a; %mend; %r( spaced  )"), "spaced")
   expect_error(sas_run("%macro r(a); %mend; %r(1, 2)"), class = "sasonr_syntax_error")
   expect_error(sas_run("%macro r(a); %mend; %r(b=1)"), class = "sasonr_syntax_error")
@@ -52,19 +55,31 @@ test_that("%IF / %ELSE and %DO blocks", {
 })
 
 test_that("%DO loops: iterative (incl. negative %BY), %WHILE, %UNTIL", {
-  expect_equal(mlog("%macro m; %do i = 5 %to 1 %by -2; %put &i; %end; %put after=&i; %mend; %m"),
-               c("5", "3", "1", "after=-1"))
-  expect_equal(mlog("%macro w; %let k=1; %do %while(&k < 4); %put k=&k; %let k=%eval(&k+1); %end; %mend; %w"),
-               c("k=1", "k=2", "k=3"))
-  expect_equal(mlog("%macro u; %let k=10; %do %until(&k > 5); %put k=&k; %let k=%eval(&k+1); %end; %mend; %u"),
-               "k=10")
+  expect_equal(
+    mlog("%macro m; %do i = 5 %to 1 %by -2; %put &i; %end; %put after=&i; %mend; %m"),
+    c("5", "3", "1", "after=-1")
+  )
+  expect_equal(
+    mlog("%macro w; %let k=1; %do %while(&k < 4); %put k=&k; %let k=%eval(&k+1); %end; %mend; %w"),
+    c("k=1", "k=2", "k=3")
+  )
+  expect_equal(
+    mlog("%macro u; %let k=10; %do %until(&k > 5); %put k=&k; %let k=%eval(&k+1); %end; %mend; %u"),
+    "k=10"
+  )
   expect_equal(mlog("%macro n; %do i=1 %to 0; %put never; %end; %put i=&i; %mend; %n"), "i=1")
   expect_error(sas_run("%do i=1 %to 2; %end;"), class = "sasonr_syntax_error")
 })
 
 test_that("%EVAL is integer arithmetic; comparisons are numeric only for integers", {
-  expect_equal(mlog("%put %eval(7/2) %eval(-7/2) %eval(2**3) %eval(1+2*3) %eval((1+2)*3);"), "3 -3 8 7 9")
-  expect_equal(mlog("%put %eval(10 > 9) %eval(10.0 > 9) %eval(abc = abc) %eval(1 and 0 or 1);"), "1 0 1 1")
+  expect_equal(
+    mlog("%put %eval(7/2) %eval(-7/2) %eval(2**3) %eval(1+2*3) %eval((1+2)*3);"),
+    "3 -3 8 7 9"
+  )
+  expect_equal(
+    mlog("%put %eval(10 > 9) %eval(10.0 > 9) %eval(abc = abc) %eval(1 and 0 or 1);"),
+    "1 0 1 1"
+  )
   expect_equal(mlog("%put %eval(not 0) %eval(3 ne 3) %eval(a < b);"), "1 0 1")
   expect_error(sas_run("%put %eval(1.5 + 1);"), class = "sasonr_runtime_error")
   expect_error(sas_run("%put %eval(1/0);"), class = "sasonr_runtime_error")
@@ -72,9 +87,14 @@ test_that("%EVAL is integer arithmetic; comparisons are numeric only for integer
 })
 
 test_that("%SYSEVALF uses floating point and conversion types", {
-  expect_equal(mlog("%put %sysevalf(7/2) %sysevalf(2.5e2 + 1) %sysevalf(1e10) %sysevalf(10.5 > 9);"),
-               "3.5 251 1e10 1")
-  expect_equal(mlog("%put %sysevalf(2.4, ceil) %sysevalf(-2.6, integer) %sysevalf(0, boolean);"), "3 -2 0")
+  expect_equal(
+    mlog("%put %sysevalf(7/2) %sysevalf(2.5e2 + 1) %sysevalf(1e10) %sysevalf(10.5 > 9);"),
+    "3.5 251 1e10 1"
+  )
+  expect_equal(
+    mlog("%put %sysevalf(2.4, ceil) %sysevalf(-2.6, integer) %sysevalf(0, boolean);"),
+    "3 -2 0"
+  )
 })
 
 test_that("character macro functions", {
@@ -92,8 +112,14 @@ test_that("%SYSFUNC supports a small function set and formats", {
   expect_identical(mlog("%put %sysfunc(today(), date9.);"), today)
   # a function not yet supported in the macro context is gated
   expect_error(mlog("%put %sysfunc(anyalpha(abc));"), class = "sasonr_strict_error")
-  expect_equal(mlog("%put %sysfunc(putn(5, z3.)) %sysfunc(compress(a b c)) %sysfunc(sum(1, 2.5));"), "005 abc 3.5")
-  expect_equal(mlog("%put %sysfunc(cats(a, b, c))|%sysfunc(upcase(x))|%sysfunc(strip(  y  ));"), "abc|X|y")
+  expect_equal(
+    mlog("%put %sysfunc(putn(5, z3.)) %sysfunc(compress(a b c)) %sysfunc(sum(1, 2.5));"),
+    "005 abc 3.5"
+  )
+  expect_equal(
+    mlog("%put %sysfunc(cats(a, b, c))|%sysfunc(upcase(x))|%sysfunc(strip(  y  ));"),
+    "abc|X|y"
+  )
   expect_error(sas_run("%put %sysfunc(rand(uniform));"), class = "sasonr_unsupported")
 })
 
@@ -117,8 +143,14 @@ test_that("CALL SYMPUT(X) results are visible after the step, with SAS scoping",
 %m(1) %put out=%symexist(loc);"
   expect_equal(mlog(code), c("in=L", "out=0"))
   # empty local table -> global; 'G' forces global
-  expect_equal(mlog("%macro m2; data _null_; call symputx('g1', 'A'); run; %mend; %m2 %put &g1;"), "A")
-  expect_equal(mlog("%macro m3(p); data _null_; call symputx('g2', 'B', 'G'); run; %mend; %m3(1) %put &g2;"), "B")
+  expect_equal(
+    mlog("%macro m2; data _null_; call symputx('g1', 'A'); run; %mend; %m2 %put &g1;"),
+    "A"
+  )
+  expect_equal(
+    mlog("%macro m3(p); data _null_; call symputx('g2', 'B', 'G'); run; %mend; %m3(1) %put &g2;"),
+    "B"
+  )
   # the step before an implicit boundary runs before the next step's text is resolved
   expect_equal(mlog("data _null_; call symputx('a', 7); data _null_; put \"a=&a\"; run;"), "a=7")
   res <- sas_run("data _null_; call symputx('kept', 'yes'); run;")
@@ -178,7 +210,10 @@ test_that("statement comments do not treat quotes specially", {
 })
 
 test_that("SYSINDEX counts macro invocations; %SYSMACEXIST", {
-  expect_equal(mlog("%macro a; %mend; %a %a %put &sysindex %sysmacexist(a) %sysmacexist(zz);"), "2 1 0")
+  expect_equal(
+    mlog("%macro a; %mend; %a %a %put &sysindex %sysmacexist(a) %sysmacexist(zz);"),
+    "2 1 0"
+  )
 })
 
 test_that("single quotes hide & in %LET; the stored text resolves later in double quotes", {
@@ -192,37 +227,68 @@ data _null_; c = \"&q2\"; put c=; run;"
 })
 
 test_that("global statements take effect before the macro code that follows them", {
-  note <- paste("NOTE: Mathematical operations could not be performed during %SYSFUNC function execution.",
-                "The result of the operations have been set to a missing value.")
+  note <- paste(
+    "NOTE: Mathematical operations could not be performed during %SYSFUNC function execution.",
+    "The result of the operations have been set to a missing value."
+  )
   # a global statement applies to the macro code after it with
   # no step boundary in between, and the %SYSFUNC NOTE written at
   # LINESIZE=MAX is one line
-  expect_identical(msgs(sas_run("options linesize=max;\n%let d = %sysfunc(mdy(2, 30, 2024));")), note)
-  expect_identical(msgs(sas_run("%macro m; options linesize=max; %let d = %sysfunc(mdy(2, 30, 2024)); %mend; %m")), note)
+  expect_identical(
+    msgs(sas_run("options linesize=max;\n%let d = %sysfunc(mdy(2, 30, 2024));")),
+    note
+  )
+  expect_identical(
+    msgs(sas_run("%macro m; options linesize=max; %let d = %sysfunc(mdy(2, 30, 2024)); %mend; %m")),
+    note
+  )
   # PROC SQL runs its statements one by one
-  expect_true(note %in% msgs(sas_run("proc sql; options linesize=max; %let d = %sysfunc(mdy(2, 30, 2024)); quit;")))
+  expect_true(
+    note %in%
+      msgs(sas_run("proc sql; options linesize=max; %let d = %sysfunc(mdy(2, 30, 2024)); quit;"))
+  )
   # the session keeps the option for the next submission
   s <- sas_session()
   sas_run("options linesize=max;", session = s)
   expect_identical(msgs(sas_run("%let d = %sysfunc(mdy(2, 30, 2024));", session = s)), note)
   # an unsupported option fails loud at its own statement, before the macro call after it runs
-  expect_error(sas_run("options minoperator; %macro m; %if a in a b %then %put yes; %mend; %m"),
-               class = "sasonr_unsupported", regexp = "system option MINOPERATOR")
-  expect_error(sas_run("footnote 'f'; %put after;"), class = "sasonr_unsupported", regexp = "FOOTNOTE")
+  expect_error(
+    sas_run("options minoperator; %macro m; %if a in a b %then %put yes; %mend; %m"),
+    class = "sasonr_unsupported",
+    regexp = "system option MINOPERATOR"
+  )
+  expect_error(
+    sas_run("footnote 'f'; %put after;"),
+    class = "sasonr_unsupported",
+    regexp = "FOOTNOTE"
+  )
   # the line of an error in an open-code statement after macro code
-  e <- tryCatch(sas_run("data a; x = 1;\nrun;\n%put y;\n\noptions\n  linesize=abc;\n"), error = identity)
+  e <- tryCatch(
+    sas_run("data a; x = 1;\nrun;\n%put y;\n\noptions\n  linesize=abc;\n"),
+    error = identity
+  )
   expect_s3_class(e, "sasonr_syntax_error")
   expect_equal(e$sas_line, 5)
 })
 
 test_that("an OPTIONS statement inside a step applies to the macro code after it in the step", {
-  note <- paste("NOTE: Mathematical operations could not be performed during %SYSFUNC function execution.",
-                "The result of the operations have been set to a missing value.")
-  note132 <- c(paste("NOTE: Mathematical operations could not be performed during %SYSFUNC function execution.",
-                     "The result of the operations have been set"), "      to a missing value.")
+  note <- paste(
+    "NOTE: Mathematical operations could not be performed during %SYSFUNC function execution.",
+    "The result of the operations have been set to a missing value."
+  )
+  note132 <- c(
+    paste(
+      "NOTE: Mathematical operations could not be performed during %SYSFUNC function execution.",
+      "The result of the operations have been set"
+    ),
+    "      to a missing value."
+  )
   step <- function(body) {
-    paste0("data a; x = 1; run;\nproc datasets lib=work nolist;\n", body,
-           "\nquit;\n%let e = %sysfunc(mdy(2, 30, 2024));\ndata b; x = 1; run;")
+    paste0(
+      "data a; x = 1; run;\nproc datasets lib=work nolist;\n",
+      body,
+      "\nquit;\n%let e = %sysfunc(mdy(2, 30, 2024));\ndata b; x = 1; run;"
+    )
   }
   let <- "%let d = %sysfunc(mdy(2, 30, 2024));"
   # the OPTIONS statement applies when it is compiled,
@@ -236,13 +302,18 @@ test_that("an OPTIONS statement inside a step applies to the macro code after it
   expect_identical(msgs(sas_run(step(paste("options nonotes;", let)))), a_note)
   expect_identical(msgs(sas_run(step(paste(let, "options nonotes;")))), c(a_note, note132))
   # ... and in open code (the %SYSFUNC call after the step)
-  expect_identical(msgs(sas_run("options nonotes; %let d = %sysfunc(mdy(2, 30, 2024));")), character())
+  expect_identical(
+    msgs(sas_run("options nonotes; %let d = %sysfunc(mdy(2, 30, 2024));")),
+    character()
+  )
   withr::local_options(sasonr.step_notes = FALSE)
   # a variable, an array element or a sum statement named OPTIONS is not an OPTIONS statement
   r <- sas_run("data a; options = 1; %let d = %sysfunc(mdy(2, 30, 2024)); run;")
   expect_identical(msgs(r), note132)
   expect_equal(r$work$a$options, 1)
-  r <- sas_run("data a; array options{2} o1 o2; options{1} = 5; %let d = %sysfunc(mdy(2, 30, 2024)); run;")
+  r <- sas_run(
+    "data a; array options{2} o1 o2; options{1} = 5; %let d = %sysfunc(mdy(2, 30, 2024)); run;"
+  )
   expect_identical(msgs(r), note132)
   expect_equal(r$work$a$o1, 5)
   r <- sas_run("data a; option + 1; %let d = %sysfunc(mdy(2, 30, 2024)); run;")
@@ -252,30 +323,56 @@ test_that("an OPTIONS statement inside a step applies to the macro code after it
 
 test_that("the %SYSFUNC NOTE fails loud where the options in effect are not known", {
   in_step <- function(opt) {
-    paste("data a; x = 1; run; proc datasets lib=work nolist;", opt, "%let d = %sysfunc(mdy(2, 30, 2024)); quit;")
+    paste(
+      "data a; x = 1; run; proc datasets lib=work nolist;",
+      opt,
+      "%let d = %sysfunc(mdy(2, 30, 2024)); quit;"
+    )
   }
   # an OPTIONS statement of the step that does not parse before the step runs
-  expect_error(sas_run(in_step("options minoperator;")), class = "sasonr_unsupported", regexp = "whose effect before the step runs")
+  expect_error(
+    sas_run(in_step("options minoperator;")),
+    class = "sasonr_unsupported",
+    regexp = "whose effect before the step runs"
+  )
   # inside a step only LINESIZE=MAX and NONOTES are supported
-  expect_error(sas_run(in_step("options linesize=100;")), class = "sasonr_unsupported", regexp = "whose effect before the step runs")
-  expect_error(sas_run(in_step("options nonotes notes;")), class = "sasonr_unsupported", regexp = "whose effect before the step runs")
+  expect_error(
+    sas_run(in_step("options linesize=100;")),
+    class = "sasonr_unsupported",
+    regexp = "whose effect before the step runs"
+  )
+  expect_error(
+    sas_run(in_step("options nonotes notes;")),
+    class = "sasonr_unsupported",
+    regexp = "whose effect before the step runs"
+  )
 })
 
 test_that("positive and negative system options apply in the order written", {
   withr::local_options(sasonr.step_notes = TRUE)
   # the last of NOTES / NONOTES wins
-  r <- sas_run("options notes nonotes; data a; x = 1; run; options nonotes notes; data b; x = 1; run;")
+  r <- sas_run(
+    "options notes nonotes; data a; x = 1; run; options nonotes notes; data b; x = 1; run;"
+  )
   expect_identical(msgs(r), "NOTE: The data set WORK.B has 1 observations and 1 variables.")
   # NOSYNTAXCHECK wins, the step after the ERROR runs
-  r <- sas_run("options syntaxcheck nosyntaxcheck; data a; x = 1; run; data b; set a y = 2; run;
-    data c; x = 1; run;", on_error = "sas")
+  r <- sas_run(
+    "options syntaxcheck nosyntaxcheck; data a; x = 1; run; data b; set a y = 2; run;
+    data c; x = 1; run;",
+    on_error = "sas"
+  )
   expect_identical(r$status, "error")
   expect_identical(nrow(r$work$c), 1L)
   # CENTER wins: the listing is centred
   lst <- sas_run("data a; x = 1; run; options nocenter center; proc print data=a; run;")$listing
   expect_true(any(startsWith(lst, "  ")))
-  expect_false(any(startsWith(sas_run("data a; x = 1; run; options center nocenter; proc print data=a; run;")$listing, " Obs")))
-  expect_no_error(sas_run("data a; x = 1; run; options center nocenter date nodate number nonumber; proc print data=a; run;"))
+  expect_false(any(startsWith(
+    sas_run("data a; x = 1; run; options center nocenter; proc print data=a; run;")$listing,
+    " Obs"
+  )))
+  expect_no_error(sas_run(
+    "data a; x = 1; run; options center nocenter date nodate number nonumber; proc print data=a; run;"
+  ))
 })
 
 test_that("%STR(%') in %IF and %DO actions and in macro bodies", {
@@ -298,7 +395,10 @@ test_that("%STR(%') in %IF and %DO actions and in macro bodies", {
 })
 
 test_that("data lines generated by a macro fail loud", {
-  expect_error(sas_run("%macro m;\n  data a; input x; datalines;\n1\n;\n  run;\n%mend;\n%m\n"), class = "sasonr_unsupported")
+  expect_error(
+    sas_run("%macro m;\n  data a; input x; datalines;\n1\n;\n  run;\n%mend;\n%m\n"),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("%' outside %STR, %NRSTR, %QUOTE and %NRQUOTE fails loud", {
@@ -317,15 +417,25 @@ test_that("options(sasonr.start_time =) pins SYSDATE9, SYSDAY and SYSTIME", {
 })
 
 test_that("OPTIONS MPRINT writes the statements a macro generates, under the innermost macro", {
-  r <- sas_run("options mprint;\n%macro inner;\n  p    =    1;\n%mend;\n%macro outer;\n  %inner\n  q = 2;\n%mend;\ndata a;\n  %outer\nrun;\noptions nomprint;\ndata b;\n  %outer\nrun;")
+  r <- sas_run(
+    "options mprint;\n%macro inner;\n  p    =    1;\n%mend;\n%macro outer;\n  %inner\n  q = 2;\n%mend;\ndata a;\n  %outer\nrun;\noptions nomprint;\ndata b;\n  %outer\nrun;"
+  )
   l <- as.character(sas_log(r))
-  expect_identical(l[startsWith(l, "MPRINT")], c("MPRINT(INNER):   p = 1;", "MPRINT(OUTER):   q = 2;"))
+  expect_identical(
+    l[startsWith(l, "MPRINT")],
+    c("MPRINT(INNER):   p = 1;", "MPRINT(OUTER):   q = 2;")
+  )
   expect_identical(r$work$a, tibble::tibble(p = 1, q = 2))
   # the text as generated (no blanks added), and the text of each call up to
   # its end when no semicolon ends it
-  r <- sas_run("options mprint;\n%macro m;\n  x=1;\n%mend;\n%macro two;\n  2\n%mend;\ndata a;\n  %m\n  y = %two + %two;\nrun;")
+  r <- sas_run(
+    "options mprint;\n%macro m;\n  x=1;\n%mend;\n%macro two;\n  2\n%mend;\ndata a;\n  %m\n  y = %two + %two;\nrun;"
+  )
   l <- as.character(sas_log(r))
-  expect_identical(l[startsWith(l, "MPRINT")], c("MPRINT(M):   x=1;", "MPRINT(TWO):   2", "MPRINT(TWO):   2"))
+  expect_identical(
+    l[startsWith(l, "MPRINT")],
+    c("MPRINT(M):   x=1;", "MPRINT(TWO):   2", "MPRINT(TWO):   2")
+  )
 })
 
 test_that("%INCLUDE reads a file as the lines after the statement, not echoed", {
@@ -346,7 +456,10 @@ test_that("a numbered ERROR in macro-generated text echoes the generated line un
   l <- as.character(sas_log(r))
   k <- match("NOTE: Line generated by the invoked macro \"BAD\".", l)
   expect_false(is.na(k))
-  expect_identical(l[k + 1:3], c("5             this is not valid;", "              ____", "              180"))
+  expect_identical(
+    l[k + 1:3],
+    c("5             this is not valid;", "              ____", "              180")
+  )
   expect_identical(ncol(r$work$a), 0L)
 })
 

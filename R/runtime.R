@@ -12,18 +12,22 @@
 #' NaN payloads so that they keep the SAS sort order `._ < . < .A < ... < .Z`.
 #' @param code `"."`, `"._"`, or `".A"`-`".Z"` (the leading dot is optional).
 #' @examples
-#' sas_missing()      # .  (NA_real_)
+#' sas_missing() # .  (NA_real_)
 #' a <- sas_missing(".A")
 #' is.na(a)
-#' sas_f_missing(a)   # SAS MISSING(.A) is 1
-#' sas_f_max(a, 1)    # missing values are ignored by MAX
+#' sas_f_missing(a) # SAS MISSING(.A) is 1
+#' sas_f_max(a, 1) # missing values are ignored by MAX
 #' @export
 sas_missing <- function(code = ".") {
   code <- toupper(sub(".", "", code, fixed = TRUE))
-  if (!nzchar(code)) return(NA_real_)
+  if (!nzchar(code)) {
+    return(NA_real_)
+  }
   idx <- if (code == "_") 0L else utf8ToInt(code) - 64L
   bytes <- as.raw(c(idx, 0x5A, 0x5A, 0, 0, 0, 0xF8, 0x7F))
-  if (.Platform$endian == "big") bytes <- rev(bytes)
+  if (.Platform$endian == "big") {
+    bytes <- rev(bytes)
+  }
   readBin(bytes, "double", n = 1L)
 }
 
@@ -34,13 +38,17 @@ sas_missing <- function(code = ".") {
 #' @keywords internal
 sas_miss_code <- function(x) {
   out <- rep(NA_integer_, length(x))
-  if (!is.numeric(x)) return(out)
+  if (!is.numeric(x)) {
+    return(out)
+  }
   na <- is.na(x)
   out[na] <- 1L
   nan <- which(is.nan(x))
   if (length(nan) > 0) {
     raw <- matrix(writeBin(x[nan], raw()), nrow = 8L)
-    if (.Platform$endian == "big") raw <- raw[8:1, , drop = FALSE]
+    if (.Platform$endian == "big") {
+      raw <- raw[8:1, , drop = FALSE]
+    }
     special <- raw[2, ] == as.raw(0x5A) & raw[3, ] == as.raw(0x5A)
     idx <- as.integer(raw[1, ])
     out[nan[special]] <- ifelse(idx[special] == 0L, 0L, idx[special] + 1L)
@@ -65,10 +73,16 @@ sas_rt_rtrim <- function(x) sub(" +$", "", x)
 #' @export
 #' @keywords internal
 sas_rt_char <- function(x, len) {
-  if (is.numeric(x)) x <- sas_fmt_best(x, 12L)
-  if (anyNA(x)) x[is.na(x)] <- ""
+  if (is.numeric(x)) {
+    x <- sas_fmt_best(x, 12L)
+  }
+  if (anyNA(x)) {
+    x[is.na(x)] <- ""
+  }
   wide <- chr_wide(x)
-  if (any(wide)) return(sas_char_bytes(x, len, wide))
+  if (any(wide)) {
+    return(sas_char_bytes(x, len, wide))
+  }
   if (length(len) != 1L) {
     x <- substr(x, 1L, len)
     return(paste0(x, strrep(" ", pmax(0L, len - nchar(x)))))
@@ -81,7 +95,9 @@ sas_rt_char <- function(x, len) {
   }
   k <- pmax(0L, len - n)
   # short lengths: the blanks are looked up (strrep() per value is slower)
-  if (len <= 256L) return(paste0(x, strrep(" ", seq.int(0L, max(0L, len)))[k + 1L]))
+  if (len <= 256L) {
+    return(paste0(x, strrep(" ", seq.int(0L, max(0L, len)))[k + 1L]))
+  }
   paste0(x, strrep(" ", k))
 }
 
@@ -92,17 +108,23 @@ chr_wide <- function(x) grepl("[^\\x01-\\x7f]", x, perl = TRUE, useBytes = TRUE)
 # session that is not UTF-8, nor for bytes that are not valid UTF-8.
 chr_utf8 <- function(x) {
   if (!isTRUE(l10n_info()[["UTF-8"]])) {
-    abort_unsupported("a character value with bytes outside ASCII in an R session that is not UTF-8")
+    abort_unsupported(
+      "a character value with bytes outside ASCII in an R session that is not UTF-8"
+    )
   }
   x <- enc2utf8(x)
-  if (!all(validUTF8(x))) abort_unsupported("a character value whose bytes are not valid UTF-8")
+  if (!all(validUTF8(x))) {
+    abort_unsupported("a character value whose bytes are not valid UTF-8")
+  }
   x
 }
 
 # Number of bytes of each value (the storage length of a character value).
 chr_bytes <- function(x) {
   wide <- chr_wide(x) & !is.na(x)
-  if (!any(wide)) return(nchar(x))
+  if (!any(wide)) {
+    return(nchar(x))
+  }
   n <- nchar(x, type = "bytes")
   n[is.na(x)] <- NA_integer_
   n[wide] <- nchar(chr_utf8(x[wide]), type = "bytes")
@@ -120,15 +142,23 @@ chr_bytes <- function(x) {
 
 # Does a call need byte text?  Not inside a call that already uses it.
 chr_any_wide <- function(...) {
-  if (isTRUE(.active$chr_bytes)) return(FALSE)
-  for (a in list(...)) if (is.character(a) && any(chr_wide(a), na.rm = TRUE)) return(TRUE)
+  if (isTRUE(.active$chr_bytes)) {
+    return(FALSE)
+  }
+  for (a in list(...)) {
+    if (is.character(a) && any(chr_wide(a), na.rm = TRUE)) return(TRUE)
+  }
   FALSE
 }
 
 chr_to_bytes <- function(x) {
-  if (!is.character(x)) return(x)
+  if (!is.character(x)) {
+    return(x)
+  }
   w <- chr_wide(x) & !is.na(x)
-  if (!any(w)) return(x)
+  if (!any(w)) {
+    return(x)
+  }
   y <- chr_utf8(x[w])
   # one code point per byte (raw values: no code page mapping of 0x80-0x9F)
   x[w] <- vapply(y, function(v) intToUtf8(as.integer(charToRaw(v))), "", USE.NAMES = FALSE)
@@ -136,16 +166,27 @@ chr_to_bytes <- function(x) {
 }
 
 chr_from_bytes <- function(x, name) {
-  if (!is.character(x)) return(x)
+  if (!is.character(x)) {
+    return(x)
+  }
   w <- chr_wide(x) & !is.na(x)
-  if (!any(w)) return(x)
-  y <- vapply(x[w], function(v) {
-    cp <- utf8ToInt(v)
-    if (anyNA(cp) || any(cp > 255L)) return(NA_character_)
-    r <- rawToChar(as.raw(cp))
-    Encoding(r) <- "UTF-8"
-    r
-  }, "", USE.NAMES = FALSE)
+  if (!any(w)) {
+    return(x)
+  }
+  y <- vapply(
+    x[w],
+    function(v) {
+      cp <- utf8ToInt(v)
+      if (anyNA(cp) || any(cp > 255L)) {
+        return(NA_character_)
+      }
+      r <- rawToChar(as.raw(cp))
+      Encoding(r) <- "UTF-8"
+      r
+    },
+    "",
+    USE.NAMES = FALSE
+  )
   if (anyNA(y) || !all(validUTF8(y))) {
     abort_unsupported(sprintf("%s with a result that cuts a multi-byte character", toupper(name)))
   }
@@ -175,7 +216,9 @@ ascii_upper <- function(x) chartr("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNO
 sas_char_bytes <- function(x, len, wide) {
   len <- rep_len(len, length(x))
   out <- character(length(x))
-  if (any(!wide)) out[!wide] <- sas_rt_char(x[!wide], len[!wide])
+  if (any(!wide)) {
+    out[!wide] <- sas_rt_char(x[!wide], len[!wide])
+  }
   w <- which(wide)
   s <- chr_utf8(x[w])
   for (k in seq_along(w)) {
@@ -185,7 +228,10 @@ sas_char_bytes <- function(x, len, wide) {
       r <- r[seq_len(n)]
       t <- rawToChar(r)
       if (!validUTF8(t)) {
-        abort_unsupported(sprintf("a character value cut to %d bytes inside a multi-byte character", as.integer(n)))
+        abort_unsupported(sprintf(
+          "a character value cut to %d bytes inside a multi-byte character",
+          as.integer(n)
+        ))
       }
     }
     v <- rawToChar(c(r, rep(as.raw(0x20), max(0L, n - length(r)))))
@@ -264,7 +310,15 @@ sas_rt_gt <- function(a, b) as.numeric(sas_cmp(a, b) > 0L)
 sas_rt_ge <- function(a, b) as.numeric(sas_cmp(a, b) >= 0L)
 
 cmp_fun <- function(op) {
-  switch(op, "=" = sas_rt_eq, "^=" = sas_rt_ne, "<" = sas_rt_lt, "<=" = sas_rt_le, ">" = sas_rt_gt, ">=" = sas_rt_ge)
+  switch(
+    op,
+    "=" = sas_rt_eq,
+    "^=" = sas_rt_ne,
+    "<" = sas_rt_lt,
+    "<=" = sas_rt_le,
+    ">" = sas_rt_gt,
+    ">=" = sas_rt_ge
+  )
 }
 
 #' Truncated (colon-modified) character comparison, e.g. `s =: 'AB'`
@@ -273,7 +327,11 @@ cmp_fun <- function(op) {
 sas_rt_cmp_trunc <- function(op, a, b) {
   ab <- recycle2(a, b)
   # the prefix length counts bytes (byte text; the prefix may cut a character)
-  if (is.character(ab[[1]]) && is.character(ab[[2]]) && any(chr_wide(ab[[1]]) | chr_wide(ab[[2]]), na.rm = TRUE)) {
+  if (
+    is.character(ab[[1]]) &&
+      is.character(ab[[2]]) &&
+      any(chr_wide(ab[[1]]) | chr_wide(ab[[2]]), na.rm = TRUE)
+  ) {
     ab <- lapply(ab, chr_to_bytes)
   }
   len <- pmin(nchar(ab[[1]]), nchar(ab[[2]]))
@@ -307,7 +365,11 @@ sas_rt_chain <- function(args, ops) {
 #' @export
 #' @keywords internal
 sas_rt_between <- function(x, lo, hi) {
-  n <- if (length(x) == 0 || length(lo) == 0 || length(hi) == 0) 0L else max(length(x), length(lo), length(hi))
+  n <- if (length(x) == 0 || length(lo) == 0 || length(hi) == 0) {
+    0L
+  } else {
+    max(length(x), length(lo), length(hi))
+  }
   x <- rep_len(x, n)
   lo <- rep_len(lo, n)
   hi <- rep_len(hi, n)
@@ -322,7 +384,9 @@ sas_rt_between <- function(x, lo, hi) {
 #' @export
 sas_rt_in <- function(x, values) {
   res <- rep(FALSE, length(x))
-  for (v in values) res <- res | sas_cmp(x, v) == 0L
+  for (v in values) {
+    res <- res | sas_cmp(x, v) == 0L
+  }
   as.numeric(res)
 }
 
@@ -332,8 +396,12 @@ sas_rt_in <- function(x, values) {
 #' @export
 #' @keywords internal
 sas_rt_true <- function(x) {
-  if (is.logical(x)) return(!is.na(x) & x)
-  if (is.character(x)) abort_unsupported_construct("character value used as a condition")
+  if (is.logical(x)) {
+    return(!is.na(x) & x)
+  }
+  if (is.character(x)) {
+    abort_unsupported_construct("character value used as a condition")
+  }
   !is.na(x) & x != 0
 }
 #' @export
@@ -374,12 +442,16 @@ sc_logic <- function(ta, b, pre, decide) {
   force(pre)
   call_b <- function(i) sas_rt_true(if (is.null(pre)) b(i) else b(i, pre))
   if (length(ta) == 1L) {
-    if (ta == decide) return(as.numeric(decide))
+    if (ta == decide) {
+      return(as.numeric(decide))
+    }
     return(as.numeric(call_b(TRUE)))
   }
   out <- as.numeric(ta)
   i <- which(ta != decide)
-  if (length(i)) out[i] <- as.numeric(call_b(i))
+  if (length(i)) {
+    out[i] <- as.numeric(call_b(i))
+  }
   out
 }
 
@@ -412,13 +484,19 @@ sas_rt_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b =
 sas_rt_pow <- function(a, b, .at = NULL, .exact = TRUE) {
   # ** records its place also when an operand is a generated missing value
   # ((a + b) ** 2)
-  if (anyNA(a) || anyNA(b)) sas_mv_count(.at, a, b, .exact = .exact)
+  if (anyNA(a) || anyNA(b)) {
+    sas_mv_count(.at, a, b, .exact = .exact)
+  }
   # 0**0, 0**-n and a negative base with a non-integer exponent: an invalid
   # argument (NOTE, _ERROR_) and a mathematical operation that could not be
   # performed at the place of the operator
   bad <- !is.na(a) & !is.na(b) & ((a == 0 & b <= 0) | (a < 0 & b != trunc(b)))
   if (any(bad)) {
-    rt_error(paste0("NOTE: Invalid argument(s) to the exponential operator \"**\"", at_text(.at), "."))
+    rt_error(paste0(
+      "NOTE: Invalid argument(s) to the exponential operator \"**\"",
+      at_text(.at),
+      "."
+    ))
     note_math(.at, sum(bad))
   }
   x <- a^b
@@ -440,7 +518,11 @@ sas_rt_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
     cnt <- ma & !(.gen_a & ma)
     if (any(cnt)) {
       # the place is the operand's position; without one it cannot be written
-      if (is.null(.at)) abort_unsupported("missing-value NOTE of a unary minus whose operand has no source position")
+      if (is.null(.at)) {
+        abort_unsupported(
+          "missing-value NOTE of a unary minus whose operand has no source position"
+        )
+      }
       sas_mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
     }
   }
@@ -474,7 +556,9 @@ sas_f_sum <- function(...) {
   # sequential double sum in argument order; a missing argument counts as +0
   # for the sign of a zero result (SUM(., -0) is +0)
   out <- as.numeric(apply(m, 1, function(r) {
-    if (all(is.na(r))) return(0)
+    if (all(is.na(r))) {
+      return(0)
+    }
     r[is.na(r)] <- 0
     Reduce(`+`, r)
   }))
@@ -483,7 +567,9 @@ sas_f_sum <- function(...) {
   # all arguments missing: SUM(.A) is .A; mixed missing kinds are not supported
   for (i in which(none)) {
     codes <- unique(sas_miss_code(m[i, ]))
-    if (length(codes) == 1L && codes != 1L) out[i] <- m[i, 1]
+    if (length(codes) == 1L && codes != 1L) {
+      out[i] <- m[i, 1]
+    }
     if (length(codes) > 1L) abort_unsupported("SUM of different special missing values")
   }
   out
@@ -498,10 +584,14 @@ sas_f_mean <- function(...) {
   # sequential double sum (rowMeans accumulates in long double; MEAN(-0) is -0)
   out <- apply(m, 1, function(r) {
     v <- r[!is.na(r)]
-    if (length(v) == 0) return(NA_real_)
+    if (length(v) == 0) {
+      return(NA_real_)
+    }
     # all values are zero: the result has the first non-missing argument's sign
     # (MEAN(-0, 0) is -0, MEAN(0, -0) is +0)
-    if (all(v == 0)) return(v[1])
+    if (all(v == 0)) {
+      return(v[1])
+    }
     Reduce(`+`, v) / length(v)
   })
   as.numeric(out)
@@ -512,7 +602,9 @@ sas_f_min <- function(...) {
   # ties keep the first non-missing argument (its zero sign)
   out <- apply(m, 1, function(r) {
     v <- r[!is.na(r)]
-    if (length(v) == 0) return(NA_real_)
+    if (length(v) == 0) {
+      return(NA_real_)
+    }
     k <- min(v)
     v[which(v == k)[1L]]
   })
@@ -523,7 +615,9 @@ sas_f_max <- function(...) {
   m <- args_matrix(list(...))
   out <- apply(m, 1, function(r) {
     v <- r[!is.na(r)]
-    if (length(v) == 0) return(NA_real_)
+    if (length(v) == 0) {
+      return(NA_real_)
+    }
     k <- max(v)
     v[which(v == k)[1L]]
   })
@@ -569,10 +663,15 @@ sas_f_log10 <- function(x, .at = NULL) log_base(x, log10, "log10", .at)
 #' @export
 sas_f_log2 <- function(x, .at = NULL) {
   # powers of 2 give the exact exponent; other values log(x) * (1/log(2))
-  log_base(x, function(v) {
-    e <- log2(v)
-    ifelse(e == round(e) & 2^round(e) == v, round(e), v * 0 + log(v) * (1 / log(2)))
-  }, "log2", .at)
+  log_base(
+    x,
+    function(v) {
+      e <- log2(v)
+      ifelse(e == round(e) & 2^round(e) == v, round(e), v * 0 + log(v) * (1 / log(2)))
+    },
+    "log2",
+    .at
+  )
 }
 #' @export
 sas_f_mod <- function(a, b, .at = NULL) {
@@ -581,7 +680,9 @@ sas_f_mod <- function(a, b, .at = NULL) {
   b <- rep_len(as.numeric(b), n)
   out <- mod_exact(a, b)
   zero <- !is.na(b) & b == 0
-  if (any(zero & !is.na(a))) note_invalid_arg("mod", NULL, .at, list(a, b), zero & !is.na(a))
+  if (any(zero & !is.na(a))) {
+    note_invalid_arg("mod", NULL, .at, list(a, b), zero & !is.na(a))
+  }
   out[zero] <- NA_real_
   # fuzz: a remainder within 1e-12 (relative) of 0 or of the divisor is 0
   tol <- 1e-12 * pmax(abs(a), abs(b), 1, na.rm = TRUE)
@@ -618,7 +719,9 @@ strip_both <- function(x) sub("^ +", "", sas_rt_rtrim(x))
 # valid UTF-8 (a latin1 value, or invalid bytes, which must stay an error)
 # takes the base function `base`.
 remove_blanks <- function(x, pattern, base) {
-  if (!is.character(x) || !all(validUTF8(x))) return(base(x))
+  if (!is.character(x) || !all(validUTF8(x))) {
+    return(base(x))
+  }
   out <- stringr::str_remove_all(x, pattern)
   attributes(out) <- attributes(x)
   out
@@ -626,7 +729,9 @@ remove_blanks <- function(x, pattern, base) {
 
 #' @export
 sas_f_trim <- function(x) {
-  if (chr_any_wide(x)) return(chr_bytes_call("trim", sys.function(), list(x), chr = TRUE))
+  if (chr_any_wide(x)) {
+    return(chr_bytes_call("trim", sys.function(), list(x), chr = TRUE))
+  }
   out <- sas_rt_rtrim(as_sas_chr(x))
   out[!nzchar(out)] <- " "
   out
@@ -635,19 +740,25 @@ sas_f_trim <- function(x) {
 sas_f_trimn <- function(x) sas_rt_rtrim(as_sas_chr(x))
 #' @export
 sas_f_strip <- function(x) {
-  if (chr_any_wide(x)) return(chr_bytes_call("strip", sys.function(), list(x), chr = TRUE))
+  if (chr_any_wide(x)) {
+    return(chr_bytes_call("strip", sys.function(), list(x), chr = TRUE))
+  }
   remove_blanks(as_sas_chr(x), "\\A +| +\\z", strip_both)
 }
 #' @export
 sas_f_left <- function(x) {
-  if (chr_any_wide(x)) return(chr_bytes_call("left", sys.function(), list(x), chr = TRUE))
+  if (chr_any_wide(x)) {
+    return(chr_bytes_call("left", sys.function(), list(x), chr = TRUE))
+  }
   x <- as_sas_chr(x)
   s <- sub("^ +", "", x)
   paste0(s, strrep(" ", nchar(x) - nchar(s)))
 }
 #' @export
 sas_f_right <- function(x) {
-  if (chr_any_wide(x)) return(chr_bytes_call("right", sys.function(), list(x), chr = TRUE))
+  if (chr_any_wide(x)) {
+    return(chr_bytes_call("right", sys.function(), list(x), chr = TRUE))
+  }
   x <- as_sas_chr(x)
   s <- sas_rt_rtrim(x)
   paste0(strrep(" ", nchar(x) - nchar(s)), s)
@@ -668,16 +779,22 @@ cat_item <- function(a, trim) if (is.numeric(a)) cat_num_text(a) else trim(a)
 # A result longer than the target variable (`.len`, 200 for a new variable):
 # blank result and _ERROR_ = 1, no NOTE (CATX also writes a NOTE).
 cat_fit <- function(out, .len, fname = NULL, args = NULL, .at = NULL, trim = identity) {
-  if (is.null(.len)) return(out)
+  if (is.null(.len)) {
+    return(out)
+  }
   # the CAT functions build their value in a 200-byte buffer: a longer value is
   # blank (a shorter target variable just truncates, as in t = cats(t, c))
-  if (.len > 200L && any(nchar(out) > 200L)) abort_unsupported("CAT, CATS or CATT result longer than 200 characters")
+  if (.len > 200L && any(nchar(out) > 200L)) {
+    abort_unsupported("CAT, CATS or CATT result longer than 200 characters")
+  }
   long <- nchar(out) > 200L
   if (any(long)) {
     rt_error()
     out[long] <- ""
   }
-  if (isTRUE(.active$chr_bytes) && !is.null(fname)) out <- cat_fit_bytes(out, .len, fname, args, .at, trim)
+  if (isTRUE(.active$chr_bytes) && !is.null(fname)) {
+    out <- cat_fit_bytes(out, .len, fname, args, .at, trim)
+  }
   out
 }
 
@@ -688,47 +805,116 @@ cat_fit <- function(out, .len, fname = NULL, args = NULL, .at = NULL, trim = ide
 # characters is not supported.
 cat_fit_bytes <- function(out, .len, fname, args, .at, trim) {
   short <- nchar(out) > .len
-  if (!any(short)) return(out)
+  if (!any(short)) {
+    return(out)
+  }
   n <- max(lengths(args))
   for (i in which(short)) {
     nxt <- utf8ToInt(substr(out[i], .len + 1L, .len + 1L))
     # (vectorised code has no call position for the NOTE: not supported)
     if (!(nxt >= 0x80 && nxt < 0xC0) || is.null(.at)) {
-      abort_unsupported(sprintf("%s with a result longer than its target variable (bytes outside ASCII)", toupper(fname)))
+      abort_unsupported(sprintf(
+        "%s with a result longer than its target variable (bytes outside ASCII)",
+        toupper(fname)
+      ))
     }
     v <- vapply(args, function(a) cat_item(a[min(i, length(a))], trim), "")
     argn <- which(cumsum(nchar(v)) > .len)[1]
     rt <- rt_diag()
-    rt$notes <- c(rt$notes, paste0(
-      "WARNING: In a call to the ", toupper(fname), " function, the buffer allocated for the result was not long enough to contain ",
-      "the concatenation of all the arguments. The correct result would contain ", nchar(out[i]),
-      " characters, but the actual result might either be truncated to ", .len,
-      " character(s) or be completely blank, depending on the calling environment. ",
-      "The following note indicates the left-most argument that caused truncation."))
-    note_invalid_arg(fname, argn, .at, lapply(args, function(a) chr_from_bytes(a[min(i, length(a))], fname)), NULL,
-                     numbered = TRUE, math = FALSE)
+    rt$notes <- c(
+      rt$notes,
+      paste0(
+        "WARNING: In a call to the ",
+        toupper(fname),
+        " function, the buffer allocated for the result was not long enough to contain ",
+        "the concatenation of all the arguments. The correct result would contain ",
+        nchar(out[i]),
+        " characters, but the actual result might either be truncated to ",
+        .len,
+        " character(s) or be completely blank, depending on the calling environment. ",
+        "The following note indicates the left-most argument that caused truncation."
+      )
+    )
+    note_invalid_arg(
+      fname,
+      argn,
+      .at,
+      lapply(args, function(a) chr_from_bytes(a[min(i, length(a))], fname)),
+      NULL,
+      numbered = TRUE,
+      math = FALSE
+    )
     out[i] <- ""
   }
   out
 }
 #' @export
 sas_f_cats <- function(..., .at = NULL, .len = NULL) {
-  if (chr_any_wide(...)) return(chr_bytes_call("cats", sys.function(), c(list(...), list(.at = .at, .len = .len)), chr = TRUE))
-  cat_fit(rlang::exec(paste0, !!!lapply(list(...), cat_item, trim = strip_both)), .len, "cats", list(...), .at, strip_both)
+  if (chr_any_wide(...)) {
+    return(chr_bytes_call(
+      "cats",
+      sys.function(),
+      c(list(...), list(.at = .at, .len = .len)),
+      chr = TRUE
+    ))
+  }
+  cat_fit(
+    rlang::exec(paste0, !!!lapply(list(...), cat_item, trim = strip_both)),
+    .len,
+    "cats",
+    list(...),
+    .at,
+    strip_both
+  )
 }
 #' @export
 sas_f_catt <- function(..., .at = NULL, .len = NULL) {
-  if (chr_any_wide(...)) return(chr_bytes_call("catt", sys.function(), c(list(...), list(.at = .at, .len = .len)), chr = TRUE))
-  cat_fit(rlang::exec(paste0, !!!lapply(list(...), cat_item, trim = sas_rt_rtrim)), .len, "catt", list(...), .at, sas_rt_rtrim)
+  if (chr_any_wide(...)) {
+    return(chr_bytes_call(
+      "catt",
+      sys.function(),
+      c(list(...), list(.at = .at, .len = .len)),
+      chr = TRUE
+    ))
+  }
+  cat_fit(
+    rlang::exec(paste0, !!!lapply(list(...), cat_item, trim = sas_rt_rtrim)),
+    .len,
+    "catt",
+    list(...),
+    .at,
+    sas_rt_rtrim
+  )
 }
 #' @export
 sas_f_cat <- function(..., .at = NULL, .len = NULL) {
-  if (chr_any_wide(...)) return(chr_bytes_call("cat", sys.function(), c(list(...), list(.at = .at, .len = .len)), chr = TRUE))
-  cat_fit(rlang::exec(paste0, !!!lapply(list(...), cat_item, trim = identity)), .len, "cat", list(...), .at, identity)
+  if (chr_any_wide(...)) {
+    return(chr_bytes_call(
+      "cat",
+      sys.function(),
+      c(list(...), list(.at = .at, .len = .len)),
+      chr = TRUE
+    ))
+  }
+  cat_fit(
+    rlang::exec(paste0, !!!lapply(list(...), cat_item, trim = identity)),
+    .len,
+    "cat",
+    list(...),
+    .at,
+    identity
+  )
 }
 #' @export
 sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L) {
-  if (chr_any_wide(sep, ...)) return(chr_bytes_call("catx", sys.function(), c(list(sep), list(...), list(.at = .at, .len = .len)), chr = TRUE))
+  if (chr_any_wide(sep, ...)) {
+    return(chr_bytes_call(
+      "catx",
+      sys.function(),
+      c(list(sep), list(...), list(.at = .at, .len = .len)),
+      chr = TRUE
+    ))
+  }
   rt <- rt_diag()
   args <- list(...)
   # numeric items: BEST32. without blanks (missing values are written, not
@@ -737,26 +923,49 @@ sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L) {
   n <- max(lengths(parts), length(sep))
   parts <- lapply(parts, rep_len, n)
   sep <- rep_len(sep, n)
-  vapply(seq_len(n), function(i) {
-    v <- vapply(parts, `[`, character(1), i)
-    keep <- nzchar(v)
-    out <- paste(v[keep], collapse = sep[i])
-    if (nchar(out) > .len) {
-      # the buffer is too short: blank result, WARNING and _ERROR_
-      cum <- cumsum(ifelse(keep, nchar(v), 0L) + ifelse(keep & cumsum(keep) > 1, nchar(sep[i]), 0L))
-      argn <- which(cum > .len)[1] + 1L
-      rt$notes <- c(rt$notes, paste0(
-        "WARNING: In a call to the CATX function, the buffer allocated for the result was not long enough to contain ",
-        "the concatenation of all the arguments. The correct result would contain ", nchar(out),
-        " characters, but the actual result might either be truncated to ", .len,
-        " character(s) or be completely blank, depending on the calling environment. ",
-        "The following note indicates the left-most argument that caused truncation."))
-      note_invalid_arg("catx", argn, .at, lapply(c(list(sep[i]), lapply(args, `[`, min(i, max(lengths(args))))), chr_from_bytes, "catx"), NULL,
-                       numbered = TRUE, math = FALSE)
-      return("")
-    }
-    out
-  }, character(1))
+  vapply(
+    seq_len(n),
+    function(i) {
+      v <- vapply(parts, `[`, character(1), i)
+      keep <- nzchar(v)
+      out <- paste(v[keep], collapse = sep[i])
+      if (nchar(out) > .len) {
+        # the buffer is too short: blank result, WARNING and _ERROR_
+        cum <- cumsum(
+          ifelse(keep, nchar(v), 0L) + ifelse(keep & cumsum(keep) > 1, nchar(sep[i]), 0L)
+        )
+        argn <- which(cum > .len)[1] + 1L
+        rt$notes <- c(
+          rt$notes,
+          paste0(
+            "WARNING: In a call to the CATX function, the buffer allocated for the result was not long enough to contain ",
+            "the concatenation of all the arguments. The correct result would contain ",
+            nchar(out),
+            " characters, but the actual result might either be truncated to ",
+            .len,
+            " character(s) or be completely blank, depending on the calling environment. ",
+            "The following note indicates the left-most argument that caused truncation."
+          )
+        )
+        note_invalid_arg(
+          "catx",
+          argn,
+          .at,
+          lapply(
+            c(list(sep[i]), lapply(args, `[`, min(i, max(lengths(args))))),
+            chr_from_bytes,
+            "catx"
+          ),
+          NULL,
+          numbered = TRUE,
+          math = FALSE
+        )
+        return("")
+      }
+      out
+    },
+    character(1)
+  )
 }
 #' @export
 sas_f_substr <- function(x, pos, len = NULL, .at = NULL) substr_impl(x, pos, len, .at, "substr")
@@ -783,11 +992,14 @@ sas_f_ksubstr <- function(x, pos, len = NULL, .at = NULL) {
   has_len <- !is.null(len)
   len <- if (has_len) rep_len(as.numeric(len), m) else rep(NA_real_, m)
   wide <- chr_wide(x) & !is.na(x)
-  if (any(wide)) x[wide] <- chr_utf8(x[wide])
+  if (any(wide)) {
+    x[wide] <- chr_utf8(x[wide])
+  }
   n <- nchar(x, type = "chars")
   huge_p <- !is.na(pos) & abs(pos) >= 1e300
   huge_l <- has_len & !is.na(len) & abs(len) >= 1e300
-  mid <- (!is.na(pos) & abs(pos) > 32767 & !huge_p) | (has_len & !is.na(len) & abs(len) > 32767 & !huge_l)
+  mid <- (!is.na(pos) & abs(pos) > 32767 & !huge_p) |
+    (has_len & !is.na(len) & abs(len) > 32767 & !huge_l)
   p <- trunc(pos)
   bad_p <- !huge_p & (is.na(p) | p < 1 | p > n)
   miss_l <- has_len & is.na(len)
@@ -799,15 +1011,25 @@ sas_f_ksubstr <- function(x, pos, len = NULL, .at = NULL) {
     abort_unsupported("KSUBSTR with these position and length arguments")
   }
   if (any(wide & (bad_p | bad_l | huge_p | huge_l | over))) {
-    abort_unsupported("KSUBSTR with an invalid position or length for a value with bytes outside ASCII")
+    abort_unsupported(
+      "KSUBSTR with an invalid position or length for a value with bytes outside ASCII"
+    )
   }
   args <- if (has_len) list(x, pos, len) else list(x, pos)
   huge <- huge_p | huge_l
-  if (any(huge)) note_invalid_arg("ksubstr", NULL, .at, args, huge, math = FALSE)
-  if (any(bad_p)) note_invalid_arg("ksubstr", 2L, .at, args, bad_p, numbered = TRUE, math = FALSE)
+  if (any(huge)) {
+    note_invalid_arg("ksubstr", NULL, .at, args, huge, math = FALSE)
+  }
+  if (any(bad_p)) {
+    note_invalid_arg("ksubstr", 2L, .at, args, bad_p, numbered = TRUE, math = FALSE)
+  }
   bad_l <- bad_l & !bad_p & !huge_p
-  if (any(neg_l & bad_l)) rt_error("ERROR: Argument three to KSUBSTR is invalid. The value must be greater than zero.")
-  if (any(bad_l)) note_invalid_arg("ksubstr", 3L, .at, args, bad_l, numbered = TRUE, math = FALSE)
+  if (any(neg_l & bad_l)) {
+    rt_error("ERROR: Argument three to KSUBSTR is invalid. The value must be greater than zero.")
+  }
+  if (any(bad_l)) {
+    note_invalid_arg("ksubstr", 3L, .at, args, bad_l, numbered = TRUE, math = FALSE)
+  }
   ok <- !(huge | bad_p | bad_l)
   end <- if (has_len) pmin(p + trunc(len) - 1, n) else n
   out <- character(m)
@@ -822,7 +1044,9 @@ substr_impl <- function(x, pos, len, .at, fname) {
   m <- max(length(x), length(pos), length(len))
   x <- rep_len(x, m)
   wide <- chr_wide(x) & !is.na(x)
-  if (any(wide)) x[wide] <- chr_utf8(x[wide])
+  if (any(wide)) {
+    x[wide] <- chr_utf8(x[wide])
+  }
   n <- nchar(x, type = if (fname == "substr") "bytes" else "chars")
   pos <- rep_len(trunc(pos), m)
   bad_pos <- is.na(pos) | pos < 1 | pos > n
@@ -835,8 +1059,12 @@ substr_impl <- function(x, pos, len, .at, fname) {
     bad_len <- !bad_pos & (is.na(len) | len <= 0 | pos + len - 1 > n)
     end <- ifelse(is.na(len) | len <= 0, n, pmin(pos + len - 1, n))
   }
-  if (any(bad_len)) note_invalid_arg(fname, 3L, .at)
-  if (any(bad_pos)) note_invalid_arg(fname, 2L, .at)
+  if (any(bad_len)) {
+    note_invalid_arg(fname, 3L, .at)
+  }
+  if (any(bad_pos)) {
+    note_invalid_arg(fname, 2L, .at)
+  }
   out <- character(m)
   byte_cut <- fname == "substr" & wide & !bad_pos
   chr_cut <- !bad_pos & !byte_cut
@@ -846,8 +1074,11 @@ substr_impl <- function(x, pos, len, .at, fname) {
     # a start or end inside a multi-byte character leaves bytes that are not a
     # character: not supported
     if (!validUTF8(v)) {
-      abort_unsupported(sprintf("SUBSTR from byte %d to byte %d inside a multi-byte character",
-                                as.integer(pos[i]), as.integer(end[i])))
+      abort_unsupported(sprintf(
+        "SUBSTR from byte %d to byte %d inside a multi-byte character",
+        as.integer(pos[i]),
+        as.integer(end[i])
+      ))
     }
     Encoding(v) <- "UTF-8"
     out[i] <- v
@@ -874,24 +1105,32 @@ sas_rt_substr_assign <- function(x, pos, len = NULL, value, .at = NULL) {
   pos <- rep_len(trunc(pos), m)
   n <- nchar(x)
   bad <- is.na(pos) | pos < 1 | pos > n
-  if (any(bad)) note_invalid_arg("substr", 2L, .at)
+  if (any(bad)) {
+    note_invalid_arg("substr", 2L, .at)
+  }
   if (is.null(len)) {
     fill <- n - pos + 1L
   } else {
     len <- rep_len(trunc(len), m)
     bad_len <- !bad & (is.na(len) | len < 0)
-    if (any(bad_len)) note_invalid_arg("substr", 3L, .at)
+    if (any(bad_len)) {
+      note_invalid_arg("substr", 3L, .at)
+    }
     fill <- ifelse(is.na(len), n - pos + 1L, pmin(len, n - pos + 1L))
   }
   fill[bad] <- 0L
   fill <- pmax(0L, fill)
   out <- x
   for (i in seq_len(m)) {
-    if (is.na(fill[i]) || fill[i] <= 0L) next
+    if (is.na(fill[i]) || fill[i] <= 0L) {
+      next
+    }
     p <- pos[i]
     rep_txt <- substr(value[i], 1L, fill[i])
     pad <- fill[i] - nchar(rep_txt)
-    if (pad > 0L) rep_txt <- paste0(rep_txt, strrep(" ", pad))
+    if (pad > 0L) {
+      rep_txt <- paste0(rep_txt, strrep(" ", pad))
+    }
     out[i] <- paste0(substr(x[i], 1L, p - 1L), rep_txt, substr(x[i], p + fill[i], n[i]))
   }
   out
@@ -906,7 +1145,11 @@ sas_rt_substr_assign <- function(x, pos, len = NULL, value, .at = NULL) {
 sas_f_exist <- function(name, type = NULL, .work = NULL, .at = NULL) {
   n <- max(length(name), if (is.null(type)) 1L else length(type))
   nm <- rep_len(as_sas_chr(name), n)
-  ty <- if (is.null(type)) rep_len(NA_character_, n) else rep_len(toupper(trimws(as_sas_chr(type))), n)
+  ty <- if (is.null(type)) {
+    rep_len(NA_character_, n)
+  } else {
+    rep_len(toupper(trimws(as_sas_chr(type))), n)
+  }
   vapply(seq_len(n), function(i) sas_exist_one(nm[i], ty[i], .work, .at), 0)
 }
 
@@ -916,7 +1159,9 @@ sas_exist_one <- function(nm, type, .work, .at) {
     abort_unsupported("EXIST() of a missing or blank member name (not supported)")
   }
   # an explicit TYPE='ANY' is not a valid member type: EXIST returns 0
-  if (!is.na(type) && identical(type, "ANY")) return(0)
+  if (!is.na(type) && identical(type, "ANY")) {
+    return(0)
+  }
   if (!is.na(type) && !identical(type, "DATA")) {
     abort_unsupported(paste0("EXIST() with TYPE='", type, "' (only DATA is supported)"))
   }
@@ -929,38 +1174,62 @@ sas_exist_one <- function(nm, type, .work, .at) {
     mem <- nm
   }
   mem <- tolower(trimws(mem))
-  if (!nzchar(mem)) abort_unsupported("EXIST() with an empty member name (not supported)")
+  if (!nzchar(mem)) {
+    abort_unsupported("EXIST() with an empty member name (not supported)")
+  }
   if (lib %in% c("work", "w")) {
-    if (is.null(.work)) abort_unsupported("EXIST() outside a DATA step environment")
+    if (is.null(.work)) {
+      abort_unsupported("EXIST() outside a DATA step environment")
+    }
     return(as.numeric(mem %in% tolower(ls(.work, all.names = TRUE))))
   }
   if (lib == "sashelp") {
     # a member missing from the SASHELP directory may still be a SASHELP
     # member: only a member found there answers (1)
-    if (sashelp_has(mem)) return(1)
-    abort_unsupported(paste0("EXIST('SASHELP.", toupper(mem), "'): the member is not in the SASHELP directory ",
-                             "(EXIST cannot tell whether it is a SASHELP member)"))
+    if (sashelp_has(mem)) {
+      return(1)
+    }
+    abort_unsupported(paste0(
+      "EXIST('SASHELP.",
+      toupper(mem),
+      "'): the member is not in the SASHELP directory ",
+      "(EXIST cannot tell whether it is a SASHELP member)"
+    ))
   }
-  abort_unsupported(paste0("EXIST('", toupper(lib), ".", toupper(mem), "') for a library other than WORK or SASHELP (not supported)"))
+  abort_unsupported(paste0(
+    "EXIST('",
+    toupper(lib),
+    ".",
+    toupper(mem),
+    "') for a library other than WORK or SASHELP (not supported)"
+  ))
 }
 
 #' @export
 sas_f_index <- function(x, s) {
-  if (chr_any_wide(x, s)) return(chr_bytes_call("index", sys.function(), list(x, s)))
+  if (chr_any_wide(x, s)) {
+    return(chr_bytes_call("index", sys.function(), list(x, s)))
+  }
   ab <- recycle2(as_sas_chr(x), s)
   out <- mapply(function(a, b) regexpr(b, a, fixed = TRUE)[1], ab[[1]], ab[[2]], USE.NAMES = FALSE)
   as.numeric(pmax(out, 0L))
 }
 #' @export
 sas_f_indexc <- function(x, ...) {
-  if (chr_any_wide(x, ...)) return(chr_bytes_call("indexc", sys.function(), list(x, ...)))
+  if (chr_any_wide(x, ...)) {
+    return(chr_bytes_call("indexc", sys.function(), list(x, ...)))
+  }
   # the characters of all excerpts form one set (INDEXC(source, excerpt-1, ..., excerpt-n))
   ab <- rlang::exec(recycle_n, as_sas_chr(x), !!!lapply(list(...), as_sas_chr))
-  vapply(seq_along(ab[[1]]), function(i) {
-    set <- unlist(lapply(ab[-1], function(e) strsplit(e[i], "")[[1]]))
-    w <- which(strsplit(ab[[1]][i], "")[[1]] %in% set)
-    if (length(w) == 0) 0 else as.numeric(w[1])
-  }, numeric(1))
+  vapply(
+    seq_along(ab[[1]]),
+    function(i) {
+      set <- unlist(lapply(ab[-1], function(e) strsplit(e[i], "")[[1]]))
+      w <- which(strsplit(ab[[1]][i], "")[[1]] %in% set)
+      if (length(w) == 0) 0 else as.numeric(w[1])
+    },
+    numeric(1)
+  )
 }
 #' @export
 sas_f_length <- function(x) {
@@ -974,12 +1243,16 @@ sas_f_lengthn <- function(x) as.numeric(chr_bytes(sas_rt_rtrim(as_sas_chr(x))))
 sas_f_klength <- function(x) {
   s <- sas_rt_rtrim(as_sas_chr(x))
   wide <- chr_wide(s)
-  if (any(wide)) s[wide] <- chr_utf8(s[wide])
+  if (any(wide)) {
+    s[wide] <- chr_utf8(s[wide])
+  }
   as.numeric(nchar(s, type = "chars"))
 }
 #' @export
 sas_f_tranwrd <- function(x, from, to) {
-  if (chr_any_wide(x, from, to)) return(chr_bytes_call("tranwrd", sys.function(), list(x, from, to), chr = TRUE))
+  if (chr_any_wide(x, from, to)) {
+    return(chr_bytes_call("tranwrd", sys.function(), list(x, from, to), chr = TRUE))
+  }
   x <- as_sas_chr(x)
   # one target and one replacement: a single vectorised gsub(); its result
   # carries no attributes, like the element-wise path
@@ -995,15 +1268,21 @@ sas_f_coalescec <- function(...) {
   parts <- lapply(list(...), as_sas_chr)
   n <- max(lengths(parts))
   parts <- lapply(parts, rep_len, n)
-  vapply(seq_len(n), function(i) {
-    v <- vapply(parts, `[`, character(1), i)
-    v <- v[nzchar(sas_rt_rtrim(v))]
-    if (length(v) == 0) "" else v[1]
-  }, character(1))
+  vapply(
+    seq_len(n),
+    function(i) {
+      v <- vapply(parts, `[`, character(1), i)
+      v <- v[nzchar(sas_rt_rtrim(v))]
+      if (length(v) == 0) "" else v[1]
+    },
+    character(1)
+  )
 }
 #' @export
 sas_f_reverse <- function(x) {
-  if (chr_any_wide(x)) return(chr_bytes_call("reverse", sys.function(), list(x), chr = TRUE))
+  if (chr_any_wide(x)) {
+    return(chr_bytes_call("reverse", sys.function(), list(x), chr = TRUE))
+  }
   vapply(as_sas_chr(x), function(s) intToUtf8(rev(utf8ToInt(s))), character(1), USE.NAMES = FALSE)
 }
 
@@ -1018,25 +1297,39 @@ sas_parse_dt_literal <- function(text, kind) {
   text <- trimws(text)
   parse_date <- function(s) {
     m <- regmatches(s, regexec("^([0-9]{1,2})([A-Za-z]{3})([0-9]{2}|[0-9]{4})$", s))[[1]]
-    if (length(m) == 0) return(NA_real_)
+    if (length(m) == 0) {
+      return(NA_real_)
+    }
     mon <- match(toupper(m[3]), month_abb)
     yr <- as.integer(m[4])
-    if (nchar(m[4]) == 2) yr <- if (yr < 40) 2000L + yr else 1900L + yr
-    d <- tryCatch(as.Date(sprintf("%04d-%02d-%02d", yr, mon, as.integer(m[2]))), error = function(e) NA)
+    if (nchar(m[4]) == 2) {
+      yr <- if (yr < 40) 2000L + yr else 1900L + yr
+    }
+    d <- tryCatch(
+      as.Date(sprintf("%04d-%02d-%02d", yr, mon, as.integer(m[2]))),
+      error = function(e) NA
+    )
     as.numeric(d - sas_epoch)
   }
   parse_time <- function(s) {
     parts <- as.numeric(strsplit(s, ":", fixed = TRUE)[[1]])
-    if (length(parts) < 2 || length(parts) > 3 || anyNA(parts)) return(NA_real_)
-    if (length(parts) == 2) parts <- c(parts, 0)
+    if (length(parts) < 2 || length(parts) > 3 || anyNA(parts)) {
+      return(NA_real_)
+    }
+    if (length(parts) == 2) {
+      parts <- c(parts, 0)
+    }
     sum(parts * c(3600, 60, 1))
   }
-  switch(kind,
+  switch(
+    kind,
     date = parse_date(text),
     time = parse_time(text),
     datetime = {
       k <- regexpr(":", text, fixed = TRUE)
-      if (k < 0) return(NA_real_)
+      if (k < 0) {
+        return(NA_real_)
+      }
       parse_date(substr(text, 1L, k - 1L)) * 86400 + parse_time(substring(text, k + 1L))
     },
     NA_real_
@@ -1096,7 +1389,9 @@ from_ymd <- function(y, m, d) {
   ok <- !is.na(y) & !is.na(m) & !is.na(d) & abs(y) < 1e6 & m >= 1 & m <= 12 & d >= 1
   ok[ok] <- y[ok] == trunc(y[ok]) & m[ok] == trunc(m[ok]) & d[ok] == trunc(d[ok])
   out <- rep(NA_real_, n)
-  if (!any(ok)) return(out)
+  if (!any(ok)) {
+    return(out)
+  }
   leap <- (y %% 4 == 0 & y %% 100 != 0) | (y %% 400 == 0 & y %% 4000 != 0)
   dim <- c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[pmin(pmax(m, 1), 12)] + (m == 2 & leap)
   ok <- ok & d <= dim
@@ -1153,7 +1448,9 @@ sas_f_hms <- function(h, m, s) h * 3600 + m * 60 + s
 #' @keywords internal
 sas_rt_lag <- function(state, key, value, n = 1L) {
   q <- state[[key]]
-  if (is.null(q)) q <- rep(list(if (is.character(value)) "" else NA_real_), n)
+  if (is.null(q)) {
+    q <- rep(list(if (is.character(value)) "" else NA_real_), n)
+  }
   state[[key]] <- c(q[-1L], list(value))
   q[[1L]]
 }
@@ -1180,7 +1477,11 @@ best_digits15 <- function(v, w) {
   s <- sprintf("%.*f", dd + 25L, display_value(a))
   dot <- regexpr(".", s, fixed = TRUE)
   keep <- paste0(substr(s, 1L, dot - 1L), substr(s, dot + 1L, dot + dd))
-  r <- as.numeric(paste0(substr(keep, 1L, nchar(keep) - dd), ".", substring(keep, nchar(keep) - dd + 1L)))
+  r <- as.numeric(paste0(
+    substr(keep, 1L, nchar(keep) - dd),
+    ".",
+    substring(keep, nchar(keep) - dd + 1L)
+  ))
   if (v < 0) -r else r
 }
 
@@ -1208,8 +1509,13 @@ sas_fmt_best <- function(x, w = 12L) {
       next
     }
     if ((w <= 5L && abs(v) < 1) || (w <= 7L && abs(v) < 1e-3)) {
-      abort_unsupported(paste0("BEST", w, ". for a value below 1 in magnitude (", format(v, digits = 17),
-                               "): the narrow-width rules are not supported"))
+      abort_unsupported(paste0(
+        "BEST",
+        w,
+        ". for a value below 1 in magnitude (",
+        format(v, digits = 17),
+        "): the narrow-width rules are not supported"
+      ))
     }
     if (w > 16 && v != trunc(v) && abs(v) >= 1e-5) {
       # at most 15 digits are written (a leading 0 counts), truncating unless
@@ -1226,16 +1532,26 @@ sas_fmt_best <- function(x, w = 12L) {
     if (is.na(s)) {
       for (d in seq(min(w - 1L, dmax), 0L)) {
         # skip widths that cannot fit before rounding (rounding adds at most one digit)
-        if (nchar(sprintf("%.0f", trunc(abs(v)))) + (d > 0) + d + (v < 0) > w) next
+        if (nchar(sprintf("%.0f", trunc(abs(v)))) + (d > 0) + d + (v < 0) > w) {
+          next
+        }
         # above 15 columns a value below 1E-5 is written in E notation (below)
-        if (w > 15L && abs(v) < 1e-5) break
+        if (w > 15L && abs(v) < 1e-5) {
+          break
+        }
         if (w > 16L) {
           # above 16 columns v already holds the 15 digits (best_digits15):
           # written as they are; dropping some of them is not supported
           cand <- display_fixed(v, d, exact = TRUE)
           if (as.numeric(cand) != v) {
-            abort_unsupported(paste0("BEST", w, ". of ", format(v, digits = 17), ": fewer than its 15 digits in fixed ",
-                                     "notation is not supported"))
+            abort_unsupported(paste0(
+              "BEST",
+              w,
+              ". of ",
+              format(v, digits = 17),
+              ": fewer than its 15 digits in fixed ",
+              "notation is not supported"
+            ))
           }
           cand <- strip_zeros(cand)
         } else {
@@ -1243,7 +1559,9 @@ sas_fmt_best <- function(x, w = 12L) {
           cand <- strip_zeros(display_fixed(v, d))
         }
         if (nchar(cand) <= w) {
-          if (cand %in% c("0", "-0") && v != 0) break
+          if (cand %in% c("0", "-0") && v != 0) {
+            break
+          }
           s <- cand
           break
         }
@@ -1256,8 +1574,15 @@ sas_fmt_best <- function(x, w = 12L) {
       # w.d writes an integer mantissa ("25E5"); for BEST6. of 2500000 the
       # choice between that and "2.5E6" is not supported
       if (!is.na(sci) && grepl("^-?[0-9]{2,}E", sci)) {
-        abort_unsupported(paste0("BEST", w, ". of ", format(v, digits = 17), " in E notation with an integer mantissa (",
-                                 sci, "): not supported"))
+        abort_unsupported(paste0(
+          "BEST",
+          w,
+          ". of ",
+          format(v, digits = 17),
+          " in E notation with an integer mantissa (",
+          sci,
+          "): not supported"
+        ))
       }
     } else if ((is.na(s) || abs(v) < 1e-5) && w > 15L) {
       # wide widths: as many mantissa decimals k as fit in w (at most 14
@@ -1269,10 +1594,19 @@ sas_fmt_best <- function(x, w = 12L) {
       # are not supported (fail loud), except for mantissas of at most 4
       # significant digits (BEST16. of -1E15, 1E20, 1.234E-7, 1E-10), where
       # every k >= 3 and every carry rule give the same text
-      if ((w <= 19L || k == 13L) && nchar(sub("0+$", "", gsub("[^0-9]", "", sub("e.*$", "", sprintf("%.14e", abs(v)))))) > 4L) {
-        abort_unsupported(paste0("BEST", w, ". of ", format(v, digits = 17), " in E notation",
-                                 if (w <= 19L) " at widths 16-19" else " with 13 mantissa decimals",
-                                 ": not supported"))
+      if (
+        (w <= 19L || k == 13L) &&
+          nchar(sub("0+$", "", gsub("[^0-9]", "", sub("e.*$", "", sprintf("%.14e", abs(v)))))) > 4L
+      ) {
+        abort_unsupported(paste0(
+          "BEST",
+          w,
+          ". of ",
+          format(v, digits = 17),
+          " in E notation",
+          if (w <= 19L) " at widths 16-19" else " with 13 mantissa decimals",
+          ": not supported"
+        ))
       }
       if (k >= 13L) {
         g <- e14_digits(NULL, v, k)
@@ -1284,8 +1618,15 @@ sas_fmt_best <- function(x, w = 12L) {
         sci <- sci_dec_text(v, k)$text
       }
       if (nchar(sci) > w) {
-        abort_unsupported(paste0("BEST", w, ". of ", format(v, digits = 17), ": the E form ", sci,
-                                 " does not fit (not supported)"))
+        abort_unsupported(paste0(
+          "BEST",
+          w,
+          ". of ",
+          format(v, digits = 17),
+          ": the E form ",
+          sci,
+          " does not fit (not supported)"
+        ))
       }
     } else if (is.na(s) || (v != 0 && abs(v) < 1e-5)) {
       # the E form of w.d (sci_fit): as many mantissa decimals as fit, or an
@@ -1312,9 +1653,15 @@ sas_fmt_best <- function(x, w = 12L) {
             digits <- gsub(".", "", e$mant, fixed = TRUE)
             d2 <- sub("0+$", "", digits)
             t <- paste0(if (v < 0) "-", d2, "E", e$ex - (nchar(d2) - 1L))
-            if (nchar(t) > w || nchar(d2) < sig(sci)) next
+            if (nchar(t) > w || nchar(d2) < sig(sci)) {
+              next
+            }
             if (nchar(d2) > sig(sci) || nchar(t) < nchar(sci)) {
-              if (is.na(alt) || sig(t) > sig(alt) || (sig(t) == sig(alt) && nchar(t) < nchar(alt))) alt <- t
+              if (
+                is.na(alt) || sig(t) > sig(alt) || (sig(t) == sig(alt) && nchar(t) < nchar(alt))
+              ) {
+                alt <- t
+              }
             }
           }
         }
@@ -1324,8 +1671,15 @@ sas_fmt_best <- function(x, w = 12L) {
     # tiny values: E notation when it shows at least as many significant digits
     # (BEST12. of 1E-6 is 1E-6; below 1E-5 the E form wins a tie at every
     # width; at widths above 15 a value below 1E-5 is written in E notation)
-    if (!is.na(sci) && (is.na(s) || sig(sci) > sig(s) || (abs(v) < 1e-5 && sig(sci) >= sig(s)) ||
-                        (w > 15L && abs(v) < 1e-5))) s <- sci
+    if (
+      !is.na(sci) &&
+        (is.na(s) ||
+          sig(sci) > sig(s) ||
+          (abs(v) < 1e-5 && sig(sci) >= sig(s)) ||
+          (w > 15L && abs(v) < 1e-5))
+    ) {
+      s <- sci
+    }
     out[i] <- if (is.na(s)) strrep("*", w) else s
   }
   formatC(out, width = w)
@@ -1338,15 +1692,21 @@ sas_fmt_best <- function(x, w = 12L) {
 #' @keywords internal
 sas_rt_put_value <- function(value, fmt = NULL) {
   # list and named output write character values without leading blanks
-  if (is.character(value)) return(strip_both(sas_format(value, fmt)))
+  if (is.character(value)) {
+    return(strip_both(sas_format(value, fmt)))
+  }
   trimws(sas_format(value, fmt))
 }
 #' @export
 sas_rt_put_named <- function(name, value, fmt = NULL) {
-  if (length(value) == 0) return(character())
+  if (length(value) == 0) {
+    return(character())
+  }
   out <- sas_rt_put_value(value, fmt)
   # a blank character value is written as one blank ("r=  next=...")
-  if (is.character(value)) out[!nzchar(out)] <- " "
+  if (is.character(value)) {
+    out[!nzchar(out)] <- " "
+  }
   paste0(name, "=", out)
 }
 
@@ -1355,40 +1715,62 @@ sas_rt_put_named <- function(name, value, fmt = NULL) {
 #' @keywords internal
 sas_rt_put_line <- function(..., .lit = NULL, .ls = rt_linesize(), .file = FALSE, .line = NULL) {
   parts <- list(...)
-  if (length(parts) == 0) return("")
-  if (any(lengths(parts) == 0)) return(character())
+  if (length(parts) == 0) {
+    return("")
+  }
+  if (any(lengths(parts) == 0)) {
+    return(character())
+  }
   # List output writes a blank after each value; literals add none.
   lit <- .lit %||% rep(FALSE, length(parts))
   parts <- Map(function(p, l) if (l) p else paste0(p, " "), parts, lit)
   line <- rlang::exec(paste0, !!!unname(parts))
   if (any(nchar(line) > .ls)) {
     # the log line size is 132 (a FILE: its LRECL): an item that does not fit starts a new line
-    line <- vapply(seq_along(line), function(i) {
-      cur <- ""
-      out <- character()
-      for (p in parts) {
-        t <- rep_len(p, length(line))[i]
-        if (nchar(cur) > 0 && nchar(cur) + nchar(sas_rt_rtrim(t)) > .ls) {
-          out <- c(out, sas_rt_rtrim(cur))
-          cur <- ""
+    line <- vapply(
+      seq_along(line),
+      function(i) {
+        cur <- ""
+        out <- character()
+        for (p in parts) {
+          t <- rep_len(p, length(line))[i]
+          if (nchar(cur) > 0 && nchar(cur) + nchar(sas_rt_rtrim(t)) > .ls) {
+            out <- c(out, sas_rt_rtrim(cur))
+            cur <- ""
+          }
+          cur <- paste0(cur, t)
         }
-        cur <- paste0(cur, t)
-      }
-      paste(c(out, sas_rt_rtrim(cur)), collapse = "\n")
-    }, "")
+        paste(c(out, sas_rt_rtrim(cur)), collapse = "\n")
+      },
+      ""
+    )
     # a FILE record still longer than LRECL (one item wider than the record) is
     # split across records by SAS; that is not implemented yet
     if (.file && any(nchar(sas_rt_rtrim(unlist(strsplit(line, "\n", fixed = TRUE)))) > .ls)) {
       abort_unsupported_construct("PUT item longer than the FILE LRECL", .line)
     }
     # the log: a PUT of one item wider than LINESIZE is cut every LINESIZE
-    # characters (measured for one item; after other items it is not)
+    # characters (for one item; after other items it is not)
     if (!.file && length(parts) == 1L) {
-      line <- vapply(line, function(l) {
-        l <- sas_rt_rtrim(l)
-        if (nchar(l) <= .ls) return(l)
-        paste(substring(l, seq(1L, nchar(l), by = .ls), pmin(seq(1L, nchar(l), by = .ls) + .ls - 1L, nchar(l))), collapse = "\n")
-      }, "", USE.NAMES = FALSE)
+      line <- vapply(
+        line,
+        function(l) {
+          l <- sas_rt_rtrim(l)
+          if (nchar(l) <= .ls) {
+            return(l)
+          }
+          paste(
+            substring(
+              l,
+              seq(1L, nchar(l), by = .ls),
+              pmin(seq(1L, nchar(l), by = .ls) + .ls - 1L, nchar(l))
+            ),
+            collapse = "\n"
+          )
+        },
+        "",
+        USE.NAMES = FALSE
+      )
     }
   }
   sas_rt_rtrim(line)
@@ -1403,10 +1785,14 @@ sas_rt_file_write <- function(path, lines, mod = FALSE) {
   # every PUT line is a record, an empty one too (log_split_lines())
   lines <- log_split_lines(lines %||% character(), put = rep(TRUE, length(lines)))$lines
   # a file in a directory that does not exist cannot be opened (an ERROR)
-  if (!dir.exists(dirname(path))) abort_runtime(paste0("Physical file does not exist, ", path))
+  if (!dir.exists(dirname(path))) {
+    abort_runtime(paste0("Physical file does not exist, ", path))
+  }
   con <- file(path, open = if (mod) "ab" else "wb")
   on.exit(close(con))
-  if (length(lines)) writeLines(lines, con, useBytes = TRUE)
+  if (length(lines)) {
+    writeLines(lines, con, useBytes = TRUE)
+  }
   invisible()
 }
 
@@ -1415,10 +1801,15 @@ sas_rt_file_write <- function(path, lines, mod = FALSE) {
 #' @keywords internal
 sas_rt_put_rows <- function(lines, guards, n = NULL) {
   n <- n %||% max(lengths(lines), lengths(guards), 0L)
-  if (n == 0) return(character())
+  if (n == 0) {
+    return(character())
+  }
   # a line is computed once (literals only) or per row
   if (!all(lengths(lines) %in% c(1L, n)) || !all(lengths(guards) %in% c(1L, n))) {
-    rlang::abort("sas_rt_put_rows(): a PUT line or guard does not have one value per row.", .internal = TRUE)
+    rlang::abort(
+      "sas_rt_put_rows(): a PUT line or guard does not have one value per row.",
+      .internal = TRUE
+    )
   }
   lines <- lapply(lines, rep_len, n)
   guards <- lapply(guards, function(g) rep_len(sas_rt_true(g), n))
@@ -1438,7 +1829,9 @@ sas_rt_put_rows <- function(lines, guards, n = NULL) {
 #' @keywords internal
 sas_rt_lib_member <- function(name) {
   d <- .active$session$lib_members[[name]]$data
-  if (is.null(d)) abort_runtime(paste0("data set ", toupper(name), " is not read"))
+  if (is.null(d)) {
+    abort_runtime(paste0("data set ", toupper(name), " is not read"))
+  }
   d
 }
 
@@ -1448,14 +1841,32 @@ sas_rt_lib_member <- function(name) {
 #' as in the tidy form of a script; `name` is then not used).
 #' @export
 #' @keywords internal
-sas_rt_ds <- function(work, name, keep = NULL, drop = NULL, rename = NULL, firstobs = NULL, obs = NULL) {
+sas_rt_ds <- function(
+  work,
+  name,
+  keep = NULL,
+  drop = NULL,
+  rename = NULL,
+  firstobs = NULL,
+  obs = NULL
+) {
   d <- if (is.data.frame(work)) work else work[[name]]
   # a member of a read-only library (library.R)
-  if (is.null(d) && grepl(".", name, fixed = TRUE)) d <- sas_rt_lib_member(name)
-  if (is.null(d)) abort_runtime(paste0("data set WORK.", toupper(name), " does not exist"))
-  if (!is.null(keep)) d <- d[intersect(keep, names(d))]
-  if (!is.null(drop)) d <- d[setdiff(names(d), drop)]
-  if (!is.null(rename)) names(d)[match(names(rename), names(d))] <- unname(rename)
+  if (is.null(d) && grepl(".", name, fixed = TRUE)) {
+    d <- sas_rt_lib_member(name)
+  }
+  if (is.null(d)) {
+    abort_runtime(paste0("data set WORK.", toupper(name), " does not exist"))
+  }
+  if (!is.null(keep)) {
+    d <- d[intersect(keep, names(d))]
+  }
+  if (!is.null(drop)) {
+    d <- d[setdiff(names(d), drop)]
+  }
+  if (!is.null(rename)) {
+    names(d)[match(names(rename), names(d))] <- unname(rename)
+  }
   if (!is.null(firstobs) || !is.null(obs)) {
     from <- firstobs %||% 1
     to <- min(obs %||% nrow(d), nrow(d))
@@ -1479,9 +1890,17 @@ sort_keys <- function(df, by) {
 }
 
 sas_order <- function(df, by, descending = rep(FALSE, length(by))) {
-  if (nrow(df) == 0) return(integer())
+  if (nrow(df) == 0) {
+    return(integer())
+  }
   keys <- sort_keys(df, by)
-  dec <- vctrs::list_unchop(lapply(seq_along(by), function(k) rep(descending[k], if (is.character(df[[by[k]]])) 1L else 2L)), ptype = logical(), name_spec = rlang::zap())
+  dec <- vctrs::list_unchop(
+    lapply(seq_along(by), function(k) {
+      rep(descending[k], if (is.character(df[[by[k]]])) 1L else 2L)
+    }),
+    ptype = logical(),
+    name_spec = rlang::zap()
+  )
   rlang::exec(order, !!!unname(keys), decreasing = dec, method = "radix")
 }
 
@@ -1490,13 +1909,17 @@ sas_order <- function(df, by, descending = rep(FALSE, length(by))) {
 #' @keywords internal
 sas_rt_check_sorted <- function(df, by, descending = rep(FALSE, length(by))) {
   missing_vars <- setdiff(by, names(df))
-  if (length(missing_vars) > 0) abort_runtime(paste0("BY variable ", missing_vars[1], " not found"))
+  if (length(missing_vars) > 0) {
+    abort_runtime(paste0("BY variable ", missing_vars[1], " not found"))
+  }
   if (nrow(df) > 1) {
     res <- integer(nrow(df) - 1L)
     for (k in seq_along(by)) {
       x <- df[[by[k]]]
       ck <- sas_cmp(x[-nrow(df)], x[-1L])
-      if (descending[k]) ck <- -ck
+      if (descending[k]) {
+        ck <- -ck
+      }
       res <- ifelse(res == 0L, ck, res)
     }
     if (any(res > 0L)) abort_runtime(paste("data set is not sorted by", paste(by, collapse = " ")))
@@ -1505,7 +1928,9 @@ sas_rt_check_sorted <- function(df, by, descending = rep(FALSE, length(by))) {
 }
 
 same_value <- function(a, b) {
-  if (is.character(a)) return(sas_rt_rtrim(a) == sas_rt_rtrim(b))
+  if (is.character(a)) {
+    return(sas_rt_rtrim(a) == sas_rt_rtrim(b))
+  }
   sas_cmp(a, b) == 0L
 }
 
@@ -1513,9 +1938,15 @@ key_change <- function(...) {
   keys <- list(...)
   n <- length(keys[[1]])
   chg <- rep(FALSE, n)
-  if (n == 0) return(chg)
+  if (n == 0) {
+    return(chg)
+  }
   chg[1] <- TRUE
-  if (n > 1) for (v in keys) chg[-1] <- chg[-1] | !same_value(v[-1], v[-n])
+  if (n > 1) {
+    for (v in keys) {
+      chg[-1] <- chg[-1] | !same_value(v[-1], v[-n])
+    }
+  }
   chg
 }
 
@@ -1533,7 +1964,9 @@ sas_rt_last <- function(...) {
 #' @export
 #' @keywords internal
 sas_rt_set_input <- function(dfs, in_vars = NULL, by = NULL, descending = NULL) {
-  for (j in seq_along(dfs)) dfs[[j]][[".src"]] <- rep(j, nrow(dfs[[j]]))
+  for (j in seq_along(dfs)) {
+    dfs[[j]][[".src"]] <- rep(j, nrow(dfs[[j]]))
+  }
   d <- dplyr::bind_rows(dfs)
   if (!is.null(in_vars)) {
     for (j in seq_along(in_vars)) {
@@ -1541,7 +1974,9 @@ sas_rt_set_input <- function(dfs, in_vars = NULL, by = NULL, descending = NULL) 
     }
   }
   if (!is.null(by) && length(dfs) > 1) {
-    for (df in dfs) sas_rt_check_sorted(df, by, descending %||% rep(FALSE, length(by)))
+    for (df in dfs) {
+      sas_rt_check_sorted(df, by, descending %||% rep(FALSE, length(by)))
+    }
     d <- d[sas_order(d, c(by, ".src"), c(descending %||% rep(FALSE, length(by)), FALSE)), ]
   }
   d$.src <- NULL
@@ -1582,7 +2017,9 @@ sas_rt_read_row <- function(pdv, rows, i) {
 #' @export
 #' @keywords internal
 sas_rt_merge_plan <- function(dfs, by, descending = rep(FALSE, length(by)), in_vars = NULL) {
-  for (df in dfs) sas_rt_check_sorted(df, by, descending)
+  for (df in dfs) {
+    sas_rt_check_sorted(df, by, descending)
+  }
   keys <- dplyr::bind_rows(lapply(seq_along(dfs), function(j) {
     k <- dfs[[j]][by]
     k$.src <- rep(j, nrow(k))
@@ -1596,14 +2033,19 @@ sas_rt_merge_plan <- function(dfs, by, descending = rep(FALSE, length(by)), in_v
   for (g in unique(grp)) {
     sub <- keys[grp == g, ]
     rows_by_src <- lapply(seq_along(dfs), function(j) sub$.row[sub$.src == j])
-    if (sum(lengths(rows_by_src) > 1L) > 1L) rep_same_group <- TRUE
+    if (sum(lengths(rows_by_src) > 1L) > 1L) {
+      rep_same_group <- TRUE
+    }
     m <- max(lengths(rows_by_src))
     for (r in seq_len(m)) {
       idx <- vapply(rows_by_src, function(x) if (r <= length(x)) x[r] else NA_integer_, integer(1))
       plan[[length(plan) + 1L]] <- c(
         list(.new = r == 1L),
         stats::setNames(as.list(idx), paste0(".r", seq_along(dfs))),
-        stats::setNames(lapply(rows_by_src, function(x) as.numeric(length(x) > 0)), paste0(".in", seq_along(dfs))),
+        stats::setNames(
+          lapply(rows_by_src, function(x) as.numeric(length(x) > 0)),
+          paste0(".in", seq_along(dfs))
+        ),
         as.list(sub[1, by])
       )
     }
@@ -1625,7 +2067,9 @@ sas_rt_merge_plan <- function(dfs, by, descending = rep(FALSE, length(by)), in_v
 #' @export
 #' @keywords internal
 sas_rt_merge_read <- function(pdv, rows, plan, p, reset, in_vars, by) {
-  if (plan$.new[p]) pdv[names(reset)] <- reset
+  if (plan$.new[p]) {
+    pdv[names(reset)] <- reset
+  }
   for (j in seq_along(rows)) {
     r <- plan[[paste0(".r", j)]][p]
     if (!is.na(r)) {
@@ -1655,7 +2099,11 @@ sas_rt_merge_read <- function(pdv, rows, plan, p, reset, in_vars, by) {
 #' @keywords internal
 sas_rt_merge_input <- function(dfs, by, descending = rep(FALSE, length(by)), in_vars = NULL) {
   plan <- sas_rt_merge_plan(dfs, by, descending)
-  vars <- unique(vctrs::list_unchop(lapply(dfs, names), ptype = character(), name_spec = rlang::zap()))
+  vars <- unique(vctrs::list_unchop(
+    lapply(dfs, names),
+    ptype = character(),
+    name_spec = rlang::zap()
+  ))
   n <- nrow(plan)
   pos <- seq_len(n)
   # the plan row that starts the BY group of each row
@@ -1664,7 +2112,12 @@ sas_rt_merge_input <- function(dfs, by, descending = rep(FALSE, length(by)), in_
   for (v in vars) {
     js <- which(vapply(dfs, function(df) v %in% names(df), NA))
     cols <- lapply(dfs[js], `[[`, v)
-    vals <- vctrs::vec_c(!!!lapply(cols, function(x) { attributes(x) <- NULL; x }))
+    vals <- vctrs::vec_c(
+      !!!lapply(cols, function(x) {
+        attributes(x) <- NULL
+        x
+      })
+    )
     offs <- cumsum(c(0L, lengths(cols)))[seq_along(js)]
     # the row (in `vals`) a data set writes on each plan row; later data sets win
     src <- rep(NA_integer_, n)
@@ -1680,7 +2133,9 @@ sas_rt_merge_input <- function(dfs, by, descending = rep(FALSE, length(by)), in_
     idx[take] <- src[w[take]]
     col <- vals[idx]
     a <- attributes(cols[[1]])
-    if (length(a)) attributes(col) <- a[setdiff(names(a), "names")]
+    if (length(a)) {
+      attributes(col) <- a[setdiff(names(a), "names")]
+    }
     out[[v]] <- col
   }
   d <- tibble::as_tibble(out, .rows = n)
@@ -1688,7 +2143,9 @@ sas_rt_merge_input <- function(dfs, by, descending = rep(FALSE, length(by)), in_
     if (!is.na(in_vars[j])) d[[in_vars[j]]] <- if (n) plan[[paste0(".in", j)]] else numeric()
   }
   for (v in by) {
-    for (f in paste0(c("first.", "last."), v)) d[[f]] <- if (n) plan[[f]] else numeric()
+    for (f in paste0(c("first.", "last."), v)) {
+      d[[f]] <- if (n) plan[[f]] else numeric()
+    }
   }
   pad_char_columns(d)
 }
@@ -1709,19 +2166,29 @@ sas_rt_rows_to_tibble <- function(rows, proto) {
 #' Read in-stream data lines according to an INPUT specification
 #' @keywords internal
 sas_read_datalines <- function(lines, spec) {
-  if (any(chr_wide(lines))) abort_unsupported("INPUT from records with bytes outside ASCII")
+  if (any(chr_wide(lines))) {
+    abort_unsupported("INPUT from records with bytes outside ASCII")
+  }
   cols <- lapply(spec, function(s) if (s$char) character() else numeric())
   convert <- function(txt, s) {
     if (s$char) {
-      if (s$mode != "formatted" && txt == ".") txt <- ""
-      if (s$mode == "formatted" && s$fmt$name != "char") txt <- sub("^ +", "", txt)
+      if (s$mode != "formatted" && txt == ".") {
+        txt <- ""
+      }
+      if (s$mode == "formatted" && s$fmt$name != "char") {
+        txt <- sub("^ +", "", txt)
+      }
       return(sas_rt_char(txt, s$len))
     }
     txt <- trimws(txt)
-    if (txt %in% c("", ".")) return(NA_real_)
+    if (txt %in% c("", ".")) {
+      return(NA_real_)
+    }
     v <- suppressWarnings(as.numeric(txt))
     d <- if (is.null(s$fmt)) NA_integer_ else s$fmt$d
-    if (!is.na(v) && !is.na(d) && d > 0 && !grepl(".", txt, fixed = TRUE)) v <- v / 10^d
+    if (!is.na(v) && !is.na(d) && d > 0 && !grepl(".", txt, fixed = TRUE)) {
+      v <- v / 10^d
+    }
     v
   }
   li <- 1L
@@ -1741,8 +2208,12 @@ sas_read_datalines <- function(lines, spec) {
         next
       }
       repeat {
-        while (pos <= nchar(line) && substr(line, pos, pos) %in% c(" ", "\t")) pos <- pos + 1L
-        if (pos <= nchar(line)) break
+        while (pos <= nchar(line) && substr(line, pos, pos) %in% c(" ", "\t")) {
+          pos <- pos + 1L
+        }
+        if (pos <= nchar(line)) {
+          break
+        }
         li <- li + 1L # FLOWOVER: continue on the next line
         if (li > nl) {
           ok <- FALSE
@@ -1751,14 +2222,22 @@ sas_read_datalines <- function(lines, spec) {
         line <- lines[li]
         pos <- 1L
       }
-      if (!ok) break
+      if (!ok) {
+        break
+      }
       end <- pos
-      while (end <= nchar(line) && !substr(line, end, end) %in% c(" ", "\t")) end <- end + 1L
+      while (end <= nchar(line) && !substr(line, end, end) %in% c(" ", "\t")) {
+        end <- end + 1L
+      }
       rec[[k]] <- convert(substr(line, pos, end - 1L), s)
       pos <- end
     }
-    if (!ok) break
-    for (k in seq_along(spec)) cols[[k]] <- c(cols[[k]], rec[[k]])
+    if (!ok) {
+      break
+    }
+    for (k in seq_along(spec)) {
+      cols[[k]] <- c(cols[[k]], rec[[k]])
+    }
     li <- li + 1L
   }
   names(cols) <- vapply(spec, `[[`, character(1), "name")
@@ -1775,13 +2254,21 @@ sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL) {
   if (is.numeric(value)) {
     # SYMPUTX: integers keep every digit, other values BEST12.; SYMPUT: BEST12.
     value <- if (trim) {
-      ifelse(!is.na(value) & value == trunc(value) & abs(value) < 1e15, sprintf("%.0f", value), sas_fmt_best(value, 12L))
+      ifelse(
+        !is.na(value) & value == trunc(value) & abs(value) < 1e15,
+        sprintf("%.0f", value),
+        sas_fmt_best(value, 12L)
+      )
     } else {
       sas_fmt_best(value, 12L)
     }
   }
-  if (trim) value <- strip_both(value)
-  if (!is.null(scope)) scope <- strip_both(scope)
+  if (trim) {
+    value <- strip_both(value)
+  }
+  if (!is.null(scope)) {
+    scope <- strip_both(scope)
+  }
   for (i in seq_along(name)) {
     if (inherits(symtab, "sasonr_macro_session")) {
       mv_symput(symtab, name[i], value[i], scope[i])
@@ -1801,32 +2288,55 @@ sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL) {
 #' @export
 #' @keywords internal
 sas_rt_call_execute <- function(symtab, value, .line = NULL) {
-  if (!length(.line) || is.na(.line[1])) .line <- NULL
-  if (!inherits(symtab, "sasonr_macro_session")) abort_unsupported("CALL EXECUTE outside sas_run()", .line)
-  if (!is.character(value)) abort_unsupported("CALL EXECUTE with a numeric argument (not supported)", .line)
+  if (!length(.line) || is.na(.line[1])) {
+    .line <- NULL
+  }
+  if (!inherits(symtab, "sasonr_macro_session")) {
+    abort_unsupported("CALL EXECUTE outside sas_run()", .line)
+  }
+  if (!is.character(value)) {
+    abort_unsupported("CALL EXECUTE with a numeric argument (not supported)", .line)
+  }
   value <- sub(" +$", "", value)
   puts <- character()
   macro <- grepl("[%&]", value)
   if (macro) {
-    if (length(symtab$frames)) abort_unsupported("CALL EXECUTE with macro code in a step that a macro generated (not supported)", .line)
+    if (length(symtab$frames)) {
+      abort_unsupported(
+        "CALL EXECUTE with macro code in a step that a macro generated (not supported)",
+        .line
+      )
+    }
     rt <- rt_diag()
     old <- list(put = symtab$on_put, warn = rt$on_warn, error = rt$on_error, note = rt$on_note)
-    on.exit({
-      symtab$on_put <- old$put
-      rt$on_warn <- old$warn
-      rt$on_error <- old$error
-      rt$on_note <- old$note
-    }, add = TRUE)
+    on.exit(
+      {
+        symtab$on_put <- old$put
+        rt$on_warn <- old$warn
+        rt$on_error <- old$error
+        rt$on_note <- old$note
+      },
+      add = TRUE
+    )
     symtab$on_put <- function(line) puts <<- c(puts, line)
-    msg <- function(m, ...) abort_unsupported(paste0("a macro message from the CALL EXECUTE argument (", m, ")"), .line)
+    msg <- function(m, ...) {
+      abort_unsupported(paste0("a macro message from the CALL EXECUTE argument (", m, ")"), .line)
+    }
     rt$on_warn <- msg
     rt$on_error <- msg
     rt$on_note <- msg
-    value <- withCallingHandlers(mp_scan_text(mp_src(value), symtab, mode = "code")$text,
-                                 sasonr_macro_warning = function(w) msg(conditionMessage(w)))
+    value <- withCallingHandlers(
+      mp_scan_text(mp_src(value), symtab, mode = "code")$text,
+      sasonr_macro_warning = function(w) msg(conditionMessage(w))
+    )
     # the text the macro code generates starts at its first non-blank
     value <- sub("^[ \n\t]+", "", sub("[ \n\t]+$", "", value))
-    if (grepl("\n", value)) abort_unsupported("CALL EXECUTE with macro code that generates more than one line (not supported)", .line)
+    if (grepl("\n", value)) {
+      abort_unsupported(
+        "CALL EXECUTE with macro code that generates more than one line (not supported)",
+        .line
+      )
+    }
   } else if (!nzchar(value)) {
     abort_unsupported("CALL EXECUTE with a blank argument (not supported)", .line)
   }
@@ -1852,7 +2362,9 @@ sas_rt_return <- function() {
 # behaviour here is not known (it fails loud).
 #' @export
 sas_rt_loop_unread <- function(why = NULL) {
-  if (!is.null(why)) abort_unsupported(why)
+  if (!is.null(why)) {
+    abort_unsupported(why)
+  }
   rt <- rt_diag()
   rt$looping <- TRUE
   invisible()
@@ -1869,14 +2381,20 @@ sas_rt_stop_step <- function(stmt = FALSE) {
   abort_runtime("STOP signalled outside a DATA step loop")
 }
 #' @export
-sas_rt_select_error <- function(line) abort_runtime("no WHEN clause matched and there is no OTHERWISE", line)
+sas_rt_select_error <- function(line) {
+  abort_runtime("no WHEN clause matched and there is no OTHERWISE", line)
+}
 
 #' DO loop test for an iterative DO
 #' @export
 #' @keywords internal
 sas_rt_do_test <- function(i, to, by) {
-  if (is.na(by) || by == 0) abort_runtime("invalid DO loop BY value")
-  if (is.na(i) || is.na(to)) abort_runtime("invalid DO loop control value")
+  if (is.na(by) || by == 0) {
+    abort_runtime("invalid DO loop BY value")
+  }
+  if (is.na(i) || is.na(to)) {
+    abort_runtime("invalid DO loop control value")
+  }
   if (by > 0) i <= to else i >= to
 }
 
@@ -1897,7 +2415,9 @@ sas_rt_cumsum <- function(x, init, n) {
 sas_rt_carry <- function(values, sets, init) {
   n <- length(sets[[1]])
   src <- integer(n)
-  for (k in seq_along(sets)) src[sets[[k]] %in% TRUE] <- k
+  for (k in seq_along(sets)) {
+    src[sets[[k]] %in% TRUE] <- k
+  }
   cur <- rep(init, length.out = n)
   for (k in seq_along(values)) {
     on <- src == k
@@ -1944,7 +2464,9 @@ sas_rt_idx <- function(i, lo, dim) {
 #' @keywords internal
 sas_rt_num <- function(x, .at = NULL) {
   inf <- is.infinite(x)
-  if (any(inf)) note_math(.at, sum(inf))
+  if (any(inf)) {
+    note_math(.at, sum(inf))
+  }
   x[is.na(x) | inf] <- NA_real_
   x
 }
@@ -1953,7 +2475,9 @@ sas_rt_num <- function(x, .at = NULL) {
 #' @export
 #' @keywords internal
 sas_rt_trunc_chars <- function(df, lens) {
-  for (v in names(lens)) if (v %in% names(df)) df[[v]] <- sas_rt_char(df[[v]], lens[[v]])
+  for (v in names(lens)) {
+    if (v %in% names(df)) df[[v]] <- sas_rt_char(df[[v]], lens[[v]])
+  }
   df
 }
 
@@ -1971,9 +2495,29 @@ sas_rt_put_fvalue <- function(value, fmt) sas_format(value, fmt)
 #' element per row, NA where no line is written.
 #' @export
 #' @keywords internal
-sas_rt_put_layout <- function(pieces, .ls = rt_linesize(), .line = NULL, .file = FALSE, .guard = NULL) {
-  n <- max(1L, unlist(lapply(pieces, function(p) if (p$k == "text") length(p$s) else if (!is.null(p$v)) length(p$v) else 1L)), length(.guard))
-  if (any(vapply(pieces, function(p) p$k == "text" && length(p$s) == 0, logical(1)))) return(character())
+sas_rt_put_layout <- function(
+  pieces,
+  .ls = rt_linesize(),
+  .line = NULL,
+  .file = FALSE,
+  .guard = NULL
+) {
+  n <- max(
+    1L,
+    unlist(lapply(pieces, function(p) {
+      if (p$k == "text") {
+        length(p$s)
+      } else if (!is.null(p$v)) {
+        length(p$v)
+      } else {
+        1L
+      }
+    })),
+    length(.guard)
+  )
+  if (any(vapply(pieces, function(p) p$k == "text" && length(p$s) == 0, logical(1)))) {
+    return(character())
+  }
   run <- if (is.null(.guard)) rep(TRUE, n) else rep_len(sas_rt_true(.guard), n)
   has_next <- any(vapply(pieces, function(p) p$k == "next", logical(1)))
   row <- function(i) {
@@ -1990,37 +2534,53 @@ sas_rt_put_layout <- function(pieces, .ls = rt_linesize(), .line = NULL, .file =
       }
       if (p$k %in% c("col", "rel")) {
         v <- rep_len(p$v, n)[i]
-        if (is.na(v)) abort_runtime("invalid PUT pointer value")
+        if (is.na(v)) {
+          abort_runtime("invalid PUT pointer value")
+        }
         nc <- if (p$k == "col") trunc(v) else col + trunc(v)
         if (nc > 32767) {
           # a PUT to the log that starts with a pointer beyond 32767 writes no
           # line; other forms (a FILE, text before it, a `/`) are not implemented yet
-          if (!.file && j == 1L && p$k == "col" && !has_next) return(NA_character_)
+          if (!.file && j == 1L && p$k == "col" && !has_next) {
+            return(NA_character_)
+          }
           abort_unsupported_construct("PUT pointer beyond the line size", .line)
         }
         # what a pointer beyond the line size writes is not implemented yet
-        if (nc > .ls) abort_unsupported_construct("PUT pointer beyond the line size", .line)
+        if (nc > .ls) {
+          abort_unsupported_construct("PUT pointer beyond the line size", .line)
+        }
         col <- max(1L, as.integer(nc))
         next
       }
       t <- rep_len(p$s, n)[i]
       ch <- strsplit(t, "")[[1]]
-      if (length(buf) < col - 1L) buf <- c(buf, rep(" ", col - 1L - length(buf)))
-      if (length(ch) > 0) buf[col:(col + length(ch) - 1L)] <- ch
+      if (length(buf) < col - 1L) {
+        buf <- c(buf, rep(" ", col - 1L - length(buf)))
+      }
+      if (length(ch) > 0) {
+        buf[col:(col + length(ch) - 1L)] <- ch
+      }
       col <- col + length(ch)
       if (isTRUE(p$blank)) {
-        if (length(buf) < col) buf[col] <- " "
+        if (length(buf) < col) {
+          buf[col] <- " "
+        }
         col <- col + 1L
       }
     }
     buf[is.na(buf)] <- " "
     out <- c(lines, sas_rt_rtrim(paste(buf, collapse = "")))
     # a pointer line longer than the line size is not implemented yet (sas_rt_put_line() wraps list output)
-    if (any(nchar(out) > .ls)) abort_unsupported_construct("PUT with pointer controls writing past the line size", .line)
+    if (any(nchar(out) > .ls)) {
+      abort_unsupported_construct("PUT with pointer controls writing past the line size", .line)
+    }
     paste(out, collapse = "\n")
   }
   out <- rep(NA_character_, n)
-  for (i in which(run)) out[i] <- row(i)
+  for (i in which(run)) {
+    out[i] <- row(i)
+  }
   if (is.null(.guard)) out[!is.na(out)] else out
 }
 
@@ -2038,13 +2598,21 @@ sas_rt_put_layout <- function(pieces, .ls = rt_linesize(), .line = NULL, .file =
 #' INPUT statements.
 #' @export
 #' @keywords internal
-sas_rt_step_state <- function(pdv, reset = character(), outputs = list(), dump = NULL, readers = list()) {
+sas_rt_step_state <- function(
+  pdv,
+  reset = character(),
+  outputs = list(),
+  dump = NULL,
+  readers = list()
+) {
   st <- new.env(parent = emptyenv())
   st$readers <- readers
   st$proto <- pdv
   st$reset <- pdv[reset]
   st$vars <- outputs
-  for (k in seq_along(outputs)) st[[paste0("out", k)]] <- list()
+  for (k in seq_along(outputs)) {
+    st[[paste0("out", k)]] <- list()
+  }
   st$n <- 0L
   st$dump <- dump
   st
@@ -2055,8 +2623,12 @@ sas_rt_step_state <- function(pdv, reset = character(), outputs = list(), dump =
 #' @keywords internal
 sas_rt_iter_begin <- function(st, pdv) {
   st$n <- st$n + 1L
-  for (r in st$readers) r$read <- FALSE
-  if (length(st$reset)) pdv[names(st$reset)] <- st$reset
+  for (r in st$readers) {
+    r$read <- FALSE
+  }
+  if (length(st$reset)) {
+    pdv[names(st$reset)] <- st$reset
+  }
   pdv$`_n_` <- st$n
   pdv$`_error_` <- 0
   pdv
@@ -2070,10 +2642,15 @@ sas_rt_iter_begin <- function(st, pdv) {
 #' @export
 #' @keywords internal
 sas_rt_iter_run <- function(expr) {
-  tryCatch({
-    expr
-    "ok"
-  }, sasonr_delete = function(e) "delete", sasonr_stop = function(e) "stop", sasonr_return = function(e) "ok")
+  tryCatch(
+    {
+      expr
+      "ok"
+    },
+    sasonr_delete = function(e) "delete",
+    sasonr_stop = function(e) "stop",
+    sasonr_return = function(e) "ok"
+  )
 }
 
 #' Write the PDV to output data sets `k` (OUTPUT)
@@ -2130,7 +2707,9 @@ sas_rt_set_reader <- function(df, notes = NULL, ahead = FALSE) {
 #' @keywords internal
 sas_rt_set_next <- function(r, pdv) {
   r$p <- r$p + 1L
-  if (r$p > r$n) sas_rt_stop_step()
+  if (r$p > r$n) {
+    sas_rt_stop_step()
+  }
   pdv <- sas_rt_read_row(pdv, r$rows, r$p)
   r$read <- TRUE
   pdv
@@ -2139,7 +2718,7 @@ sas_rt_set_next <- function(r, pdv) {
 #' Execute a SET statement with POINT=: observation `k` into the PDV
 #'
 #' An invalid observation number (missing, not an integer, out of range)
-#' sets `_ERROR_` and leaves the PDV (measured). A POINT= reader writes no
+#' sets `_ERROR_` and leaves the PDV. A POINT= reader writes no
 #' NOTE about the observations it read.
 #' @export
 #' @keywords internal
@@ -2160,7 +2739,15 @@ sas_rt_set_point <- function(r, pdv, k) {
 #' (its read counts are known only when it read all of them).
 #' @export
 #' @keywords internal
-sas_rt_merge_reader <- function(dfs, by, descending, reset, in_vars = rep(NA_character_, length(dfs)), check = NULL, notes = NULL) {
+sas_rt_merge_reader <- function(
+  dfs,
+  by,
+  descending,
+  reset,
+  in_vars = rep(NA_character_, length(dfs)),
+  check = NULL,
+  notes = NULL
+) {
   r <- new.env(parent = emptyenv())
   r$kind <- "merge"
   r$rows <- lapply(dfs, sas_rt_rows)
@@ -2198,18 +2785,31 @@ merge_plan_noby <- function(dfs) {
 #' @keywords internal
 sas_rt_merge_next <- function(r, pdv, end = NULL) {
   r$p <- r$p + 1L
-  if (r$p > r$n) sas_rt_stop_step()
+  if (r$p > r$n) {
+    sas_rt_stop_step()
+  }
   pdv <- sas_rt_merge_read(pdv, r$rows, r$plan, r$p, r$reset, r$in_vars, r$by)
   if (r$noby) {
     # a data set whose observations are all read: its variables are missing
     gone <- which(is.na(unlist(r$plan[r$p, paste0(".r", seq_along(r$rows))])))
     for (j in gone) {
       shared <- intersect(r$vars[[j]], unlist(r$vars[-gone]))
-      if (length(shared)) abort_unsupported(paste0("a MERGE without BY where the variable ", toupper(shared[1]), " of a data set whose observations are all read is also in another one"), r$check)
+      if (length(shared)) {
+        abort_unsupported(
+          paste0(
+            "a MERGE without BY where the variable ",
+            toupper(shared[1]),
+            " of a data set whose observations are all read is also in another one"
+          ),
+          r$check
+        )
+      }
       pdv[r$vars[[j]]] <- r$reset[r$vars[[j]]]
     }
   }
-  if (!is.null(end)) pdv[[end]] <- as.numeric(r$p == r$n)
+  if (!is.null(end)) {
+    pdv[[end]] <- as.numeric(r$p == r$n)
+  }
   r$read <- TRUE
   pdv
 }
@@ -2226,14 +2826,24 @@ sas_rt_iter_read <- function(st) {
 #' @keywords internal
 sas_rt_step_end <- function(st) {
   for (r in st$readers) {
-    if (identical(r$kind, "set")) sas_reads_consumed(if (isTRUE(r$point)) 0 else r$p, r$notes, r$ahead)
+    if (identical(r$kind, "set")) {
+      sas_reads_consumed(if (isTRUE(r$point)) 0 else r$p, r$notes, r$ahead)
+    }
     # an UPDATE reads all its observations when the step reaches its end
-    if (identical(r$kind, "update") && r$p < r$n) abort_unsupported("an UPDATE step that stops before its last observation (the counts of its read NOTEs)", r$line)
+    if (identical(r$kind, "update") && r$p < r$n) {
+      abort_unsupported(
+        "an UPDATE step that stops before its last observation (the counts of its read NOTEs)",
+        r$line
+      )
+    }
     if (identical(r$kind, "merge") && !is.null(r$check)) {
       # a one-to-one MERGE of one data set that stopped early has read one
-      # observation ahead [measured]
-      if (isTRUE(r$noby) && length(r$rows) == 1L && r$p < r$n) sas_reads_consumed(r$p, r$notes, ahead = TRUE)
-      else sas_merge_consumed(r$p, r$n, r$check)
+      # observation ahead
+      if (isTRUE(r$noby) && length(r$rows) == 1L && r$p < r$n) {
+        sas_reads_consumed(r$p, r$notes, ahead = TRUE)
+      } else {
+        sas_merge_consumed(r$p, r$n, r$check)
+      }
     }
   }
   invisible()
@@ -2247,8 +2857,12 @@ sas_rt_step_end <- function(st) {
 #' @export
 #' @keywords internal
 sas_rt_iter_done <- function(st, status, why = NULL) {
-  if (identical(status, "stop") || !length(st$readers)) return(TRUE)
-  if (sas_rt_iter_read(st)) return(FALSE)
+  if (identical(status, "stop") || !length(st$readers)) {
+    return(TRUE)
+  }
+  if (sas_rt_iter_read(st)) {
+    return(FALSE)
+  }
   sas_rt_loop_unread(why)
   TRUE
 }
@@ -2258,7 +2872,7 @@ sas_rt_iter_done <- function(st, status, why = NULL) {
 #' Per BY group, the first master observation with the transaction
 #' observations of the group applied in order, then the group's other master
 #' observations unchanged; a BY group only in the transaction data set starts
-#' from missing values (measured). A missing value in a transaction does not
+#' from missing values. A missing value in a transaction does not
 #' replace a value (`missing = TRUE`: UPDATEMODE=NOMISSINGCHECK, it does);
 #' the special missing values .A-.Z do; `._` is not supported.
 #' @export
@@ -2276,11 +2890,17 @@ sas_rt_update_reader <- function(dfs, by, descending, missing = FALSE, line = NU
     for (v in names(t)) {
       x <- t[[v]]
       if (!missing) {
-        if (is.character(x) && !nzchar(trimws(x))) next
+        if (is.character(x) && !nzchar(trimws(x))) {
+          next
+        }
         if (is.numeric(x) && is.na(x)) {
           code <- sas_miss_code(x)
-          if (identical(code, 1L)) next
-          if (identical(code, 0L)) abort_unsupported("UPDATE with the special missing value ._ in a transaction", line)
+          if (identical(code, 1L)) {
+            next
+          }
+          if (identical(code, 0L)) {
+            abort_unsupported("UPDATE with the special missing value ._ in a transaction", line)
+          }
         }
       }
       cur[[v]] <- x
@@ -2294,9 +2914,13 @@ sas_rt_update_reader <- function(dfs, by, descending, missing = FALSE, line = NU
     mi <- stats::na.omit(sub$.r1)
     ti <- stats::na.omit(sub$.r2)
     first <- if (length(mi)) utils::modifyList(proto, rows_m[[mi[1]]]) else proto
-    for (j in ti) first <- apply_trans(first, rows_t[[j]])
+    for (j in ti) {
+      first <- apply_trans(first, rows_t[[j]])
+    }
     out[[length(out) + 1L]] <- first
-    for (j in mi[-1]) out[[length(out) + 1L]] <- utils::modifyList(proto, rows_m[[j]])
+    for (j in mi[-1]) {
+      out[[length(out) + 1L]] <- utils::modifyList(proto, rows_m[[j]])
+    }
   }
   r <- new.env(parent = emptyenv())
   r$kind <- "update"

@@ -55,7 +55,8 @@ data r3; set a; retain d; if v > 1; d = v; run;
 })
 
 test_that("LEAVE inside a SELECT inside a DO loop leaves only the SELECT", {
-  r <- sas_run("
+  r <- sas_run(
+    "
 data _null_;
   do i = 1 to 3;
     select (i);
@@ -66,21 +67,30 @@ data _null_;
   end;
   put 'after  i=' i=;
 run;
-")
+"
+  )
   put <- msgs(r)[startsWith(msgs(r), "loop") | startsWith(msgs(r), "after")]
   expect_equal(put, c("loop i=i=1", "loop i=i=2", "loop i=i=3", "after  i=i=4"))
   # a LEAVE in a nested iterative DO still leaves that loop (j keeps its value
   # within the iteration of the step); CONTINUE beside a SELECT-level LEAVE
   # fails loud
-  r <- sas_run("data a; do i = 1 to 2; select (i); when (1) do j = 1 to 5; if j = 2 then leave; end; otherwise; end; k = i; output; end; run;")
+  r <- sas_run(
+    "data a; do i = 1 to 2; select (i); when (1) do j = 1 to 5; if j = 2 then leave; end; otherwise; end; k = i; output; end; run;"
+  )
   expect_equal(r$work$a$j, c(2, 2))
   expect_equal(r$work$a$k, c(1, 2))
-  expect_error(sas_run("data a; do i = 1 to 2; select (i); when (1) leave; otherwise continue; end; end; run;", on_error = "abort"),
-               class = "sasonr_unsupported")
+  expect_error(
+    sas_run(
+      "data a; do i = 1 to 2; select (i); when (1) leave; otherwise continue; end; end; run;",
+      on_error = "abort"
+    ),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("an iterative DO evaluates TO before it assigns the start to the index", {
-  r <- sas_run("
+  r <- sas_run(
+    "
 data _null_;
   i = 10;
   put 'before i=' i=;
@@ -89,7 +99,8 @@ data _null_;
   end;
   put 'out    i=' i=;
 run;
-")
+"
+  )
   put <- msgs(r)[grepl("^(before|in|out) ", msgs(r))]
   expect_equal(put, c("before i=i=10", sprintf("in     i=i=%d", 1:10), "out    i=i=11"))
   r <- sas_run("data a; i = 3; s = 0; do i = i to 2 * i by i - 2; s + i; end; run;")
@@ -100,7 +111,9 @@ run;
 test_that("the fallback to the level of classify_step() fails loud without a valid level", {
   prog <- "data a; x = 1; run;"
   orig <- classify_step
-  local_mocked_bindings(dsir_level = function(facts, an) list(level = NA_character_, reasons = NA_character_))
+  local_mocked_bindings(dsir_level = function(facts, an) {
+    list(level = NA_character_, reasons = NA_character_)
+  })
   expect_equal(sas_translate(prog)$steps[[1]]$level, "L1")
   for (bad in list(NA_character_, "L4", NULL)) {
     local_mocked_bindings(classify_step = function(an) {

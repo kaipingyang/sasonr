@@ -6,25 +6,37 @@ run_sql <- function(code, notes = FALSE) {
 
 base_data <- c(
   "data a; input id x g $; datalines;",
-  "1 10 A", "2 . B", "3 30 A", "4 5 C", ";", "run;",
+  "1 10 A",
+  "2 . B",
+  "3 30 A",
+  "4 5 C",
+  ";",
+  "run;",
   "data b; input id y; datalines;",
-  "2 200", "3 300", "5 500", ";", "run;"
+  "2 200",
+  "3 300",
+  "5 500",
+  ";",
+  "run;"
 )
 
 test_that("PROC SQL parses queries, set operations and DML", {
-  prog <- sas_parse(paste(
-    "proc sql noprint outobs=5;",
-    "select a.id, sum(x) as s format=8.2 label='Sum', calculated s * 2 as t",
-    "  into :m1-:m3 separated by ',' from a as a left join b on a.id = b.id",
-    "  where x > 1 group by a.id having count(*) > 0 order by 1 desc, t;",
-    "select id from a union all corr select id from b except select id from b;",
-    "create table c as select * from a;",
-    "insert into c (id, x) values (9, 1) values (10, 2);",
-    "update c set x = x + 1 where id in (select id from b);",
-    "delete from c where x is missing;",
-    "drop table c;",
-    "quit;"
-  ), resolved = TRUE)
+  prog <- sas_parse(
+    paste(
+      "proc sql noprint outobs=5;",
+      "select a.id, sum(x) as s format=8.2 label='Sum', calculated s * 2 as t",
+      "  into :m1-:m3 separated by ',' from a as a left join b on a.id = b.id",
+      "  where x > 1 group by a.id having count(*) > 0 order by 1 desc, t;",
+      "select id from a union all corr select id from b except select id from b;",
+      "create table c as select * from a;",
+      "insert into c (id, x) values (9, 1) values (10, 2);",
+      "update c set x = x + 1 where id in (select id from b);",
+      "delete from c where x is missing;",
+      "drop table c;",
+      "quit;"
+    ),
+    resolved = TRUE
+  )
   types <- vapply(prog$steps, `[[`, "", "type")
   expect_equal(types, c("sql_begin", rep("sql", 7), "sql_end"))
   expect_equal(prog$steps[[1]]$options$outobs, 5)
@@ -45,28 +57,36 @@ test_that("PROC SQL parses queries, set operations and DML", {
 })
 
 test_that("missing values sort first and compare as smallest; NULL is missing", {
-  r <- run_sql(c(base_data, "proc sql;",
+  r <- run_sql(c(
+    base_data,
+    "proc sql;",
     "create table o as select id, x from a order by x;",
     "create table w as select id from a where x < 6;",
     "create table n as select id from a where x is null;",
-    "quit;"))
+    "quit;"
+  ))
   expect_equal(r$work$o$id, c(2, 4, 1, 3))
   expect_equal(r$work$w$id, c(2, 4))
   expect_equal(r$work$n$id, 2)
 })
 
 test_that("character comparison ignores trailing blanks", {
-  r <- run_sql(c("data s; length c $6; c = 'AB'; output; c = 'ABC'; output; run;",
-    "proc sql; create table t as select c from s where c = 'AB  '; quit;"))
+  r <- run_sql(c(
+    "data s; length c $6; c = 'AB'; output; c = 'ABC'; output; run;",
+    "proc sql; create table t as select c from s where c = 'AB  '; quit;"
+  ))
   expect_equal(r$work$t$c, "AB")
 })
 
 test_that("summary functions apply the SAS missing-value rules", {
-  r <- run_sql(c(base_data, "proc sql;",
+  r <- run_sql(c(
+    base_data,
+    "proc sql;",
     "create table s as select count(*) as n, count(x) as nx, nmiss(x) as nm, sum(x) as sx,",
     "  avg(x) as ax, min(x) as mn, max(x) as mx, count(distinct g) as ng, std(x) as sd from a;",
     "create table e as select count(*) as n, sum(x) as sx from a where id > 99;",
-    "quit;"))
+    "quit;"
+  ))
   s <- r$work$s
   expect_equal(c(s$n, s$nx, s$nm, s$sx, s$ax, s$mn, s$mx, s$ng), c(4, 3, 1, 45, 15, 5, 30, 3))
   expect_equal(s$sd, stats::sd(c(10, 30, 5)))
@@ -75,20 +95,29 @@ test_that("summary functions apply the SAS missing-value rules", {
 })
 
 test_that("GROUP BY output is sorted by the group keys; HAVING filters groups", {
-  r <- run_sql(c(base_data, "proc sql;",
+  r <- run_sql(c(
+    base_data,
+    "proc sql;",
     "create table g as select g, count(*) as n, sum(x) as s from a group by g having n >= 1;",
     "create table h as select g, sum(x) as s from a group by g having sum(x) > 6;",
-    "quit;"))
+    "quit;"
+  ))
   expect_equal(r$work$g$g, c("A", "B", "C"))
   expect_equal(r$work$g$n, c(2, 1, 1))
   expect_equal(r$work$h$g, "A")
 })
 
 test_that("remerge merges summary values back and writes the NOTE", {
-  r <- run_sql(c(base_data, "proc sql;",
-    "create table r as select id, x, max(x) as mx from a;",
-    "create table rg as select g, id, sum(x) as s from a group by g;",
-    "quit;"), notes = TRUE)
+  r <- run_sql(
+    c(
+      base_data,
+      "proc sql;",
+      "create table r as select id, x, max(x) as mx from a;",
+      "create table rg as select g, id, sum(x) as s from a group by g;",
+      "quit;"
+    ),
+    notes = TRUE
+  )
   expect_equal(r$work$r$mx, rep(30, 4))
   expect_equal(r$work$rg$g, c("A", "A", "B", "C"))
   expect_equal(r$work$rg$s, c(40, 40, NA, 5))
@@ -96,14 +125,24 @@ test_that("remerge merges summary values back and writes the NOTE", {
 })
 
 test_that("joins: inner, left, full; missing keys match missing keys", {
-  r <- run_sql(c(base_data, "proc sql;",
+  r <- run_sql(c(
+    base_data,
+    "proc sql;",
     "create table i as select a.id, x, y from a, b where a.id = b.id order by a.id;",
     "create table l as select a.id, y from a left join b on a.id = b.id order by a.id;",
     "create table f as select coalesce(a.id, b.id) as id, x, y from a full join b on a.id = b.id order by 1;",
     "quit;",
-    "data m1; input k v; datalines;", ". 1", "1 2", ";", "run;",
-    "data m2; input k w; datalines;", ". 9", ";", "run;",
-    "proc sql; create table mm as select v, w from m1 inner join m2 on m1.k = m2.k; quit;"))
+    "data m1; input k v; datalines;",
+    ". 1",
+    "1 2",
+    ";",
+    "run;",
+    "data m2; input k w; datalines;",
+    ". 9",
+    ";",
+    "run;",
+    "proc sql; create table mm as select v, w from m1 inner join m2 on m1.k = m2.k; quit;"
+  ))
   expect_equal(r$work$i$id, c(2, 3))
   expect_equal(r$work$l$y, c(NA, 200, 300, NA))
   expect_equal(r$work$f$id, c(1, 2, 3, 4, 5))
@@ -112,12 +151,15 @@ test_that("joins: inner, left, full; missing keys match missing keys", {
 })
 
 test_that("CALCULATED, CASE and functions", {
-  r <- run_sql(c(base_data, "proc sql;",
+  r <- run_sql(c(
+    base_data,
+    "proc sql;",
     "create table c as select id, x * 2 as d, calculated d + 1 as e,",
     "  case when x > 20 then 'big' when x > 6 then 'mid' else 'small' end as sz,",
     "  case g when 'A' then 1 else 0 end as isa, upcase(g) || '-' as u",
     "  from a where calculated d > 15;",
-    "quit;"))
+    "quit;"
+  ))
   c <- r$work$c
   expect_equal(c$id, c(1, 3))
   expect_equal(c$e, c(21, 61))
@@ -127,12 +169,15 @@ test_that("CALCULATED, CASE and functions", {
 })
 
 test_that("subqueries: scalar, IN, EXISTS, correlated", {
-  r <- run_sql(c(base_data, "proc sql;",
+  r <- run_sql(c(
+    base_data,
+    "proc sql;",
     "create table s1 as select id from a where x = (select max(x) from a);",
     "create table s2 as select id from a where id in (select id from b);",
     "create table s3 as select id from a where not exists (select * from b where b.id = a.id);",
     "create table s4 as select id, (select count(*) from b where b.id <= a.id) as k from a;",
-    "quit;"))
+    "quit;"
+  ))
   expect_equal(r$work$s1$id, 3)
   expect_equal(r$work$s2$id, c(2, 3))
   expect_equal(r$work$s3$id, c(1, 4))
@@ -140,13 +185,16 @@ test_that("subqueries: scalar, IN, EXISTS, correlated", {
 })
 
 test_that("set operations", {
-  r <- run_sql(c(base_data, "proc sql;",
+  r <- run_sql(c(
+    base_data,
+    "proc sql;",
     "create table u as select id from a union select id from b;",
     "create table ua as select id from b union all select id from b;",
     "create table e as select id from a except select id from b;",
     "create table i as select id from a intersect select id from b;",
     "create table oc as select id, x from a outer union corr select id, y from b;",
-    "quit;"))
+    "quit;"
+  ))
   expect_equal(r$work$u$id, c(1, 2, 3, 4, 5))
   expect_equal(r$work$ua$id, c(2, 3, 5, 2, 3, 5))
   expect_equal(r$work$e$id, c(1, 4))
@@ -156,7 +204,9 @@ test_that("set operations", {
 })
 
 test_that("INTO: single value, TRIMMED, SEPARATED BY, ranges, SQLOBS", {
-  r <- run_sql(c(base_data, "proc sql noprint;",
+  r <- run_sql(c(
+    base_data,
+    "proc sql noprint;",
     "select max(x) into :mx from a;",
     "select max(x) into :mxt trimmed from a;",
     "select g into :gl separated by ',' from a;",
@@ -164,27 +214,54 @@ test_that("INTO: single value, TRIMMED, SEPARATED BY, ranges, SQLOBS", {
     "select id into :j1- from b;",
     "select id into :none from a where id > 99;",
     "quit;",
-    "%put [&mx] [&mxt] [&gl] [&i1 &i2 &i3] [&j3] [&sqlobs];"))
+    "%put [&mx] [&mxt] [&gl] [&i1 &i2 &i3] [&j3] [&sqlobs];"
+  ))
   expect_equal(msgs(r), "[      30] [30] [A,B,A,C] [1 2 3] [5] [0]")
 })
 
 test_that("a SELECT runs before the macro code that follows it inside PROC SQL", {
-  r <- run_sql(c(base_data, "proc sql noprint;", "select count(*) into :n from a;", "%put n=&n;",
-                 "select count(*) into :n from b;", "%put n=&n;", "quit;"))
+  r <- run_sql(c(
+    base_data,
+    "proc sql noprint;",
+    "select count(*) into :n from a;",
+    "%put n=&n;",
+    "select count(*) into :n from b;",
+    "%put n=&n;",
+    "quit;"
+  ))
   # INTO without TRIMMED keeps the leading blanks of BEST8.
   expect_equal(msgs(r), c("n=       4", "n=       3"))
 })
 
 test_that("SELECT writes a SAS-style report to the listing", {
-  r <- run_sql(c(base_data, "title 'T';", "proc sql;", "select id, g, x format=5.1 label='X val' from a where id < 3;", "quit;"))
-  expect_equal(r$listing, c("T", "", "      id  g         X val", strrep("-", 25), "       1  A          10.0",
-                            "       2  B             .", ""))
+  r <- run_sql(c(
+    base_data,
+    "title 'T';",
+    "proc sql;",
+    "select id, g, x format=5.1 label='X val' from a where id < 3;",
+    "quit;"
+  ))
+  expect_equal(
+    r$listing,
+    c(
+      "T",
+      "",
+      "      id  g         X val",
+      strrep("-", 25),
+      "       1  A          10.0",
+      "       2  B             .",
+      ""
+    )
+  )
 })
 
 test_that("CREATE TABLE keeps column attributes; unnamed expressions get _TEMA names", {
-  r <- run_sql(c(base_data, "proc sql;",
+  r <- run_sql(c(
+    base_data,
+    "proc sql;",
     "create table t as select id label='Ident', x format=8.2, g length=3, x + 1, upcase(g) as ug from a;",
-    "quit;"))
+    "quit;"
+  ))
   m <- r$meta$t
   expect_equal(names(r$work$t), c("id", "x", "g", "_TEMA001", "ug"))
   expect_equal(m$labels$id, "Ident")
@@ -194,70 +271,127 @@ test_that("CREATE TABLE keeps column attributes; unnamed expressions get _TEMA n
 })
 
 test_that("INSERT, UPDATE, DELETE, ALTER, DROP and their NOTEs", {
-  r <- run_sql(c("proc sql;",
-    "create table t (k num, c char(4) label='C');",
-    "insert into t values (1, 'a') values (2, 'bb') values (3, 'ccccc');",
-    "insert into t set k = 4, c = 'd';",
-    "update t set k = k * 10 where c ne 'a';",
-    "delete from t where k = 30;",
-    "alter table t add z num format=date9. drop c;",
-    "create table u as select * from t;",
-    "drop table u;",
-    "quit;"), notes = TRUE)
+  r <- run_sql(
+    c(
+      "proc sql;",
+      "create table t (k num, c char(4) label='C');",
+      "insert into t values (1, 'a') values (2, 'bb') values (3, 'ccccc');",
+      "insert into t set k = 4, c = 'd';",
+      "update t set k = k * 10 where c ne 'a';",
+      "delete from t where k = 30;",
+      "alter table t add z num format=date9. drop c;",
+      "create table u as select * from t;",
+      "drop table u;",
+      "quit;"
+    ),
+    notes = TRUE
+  )
   expect_equal(r$work$t$k, c(1, 20, 40))
   expect_equal(names(r$work), "t")
   expect_equal(names(r$work$t), c("k", "z"))
-  expect_true(all(c("NOTE: 3 rows were inserted into WORK.T.", "NOTE: 1 row was inserted into WORK.T.",
-                    "NOTE: 3 rows were updated in WORK.T.", "NOTE: 1 row was deleted from WORK.T.",
-                    "NOTE: Table WORK.T has been modified, with 2 columns.", "NOTE: Table WORK.U has been dropped.") %in% msgs(r)))
+  expect_true(all(
+    c(
+      "NOTE: 3 rows were inserted into WORK.T.",
+      "NOTE: 1 row was inserted into WORK.T.",
+      "NOTE: 3 rows were updated in WORK.T.",
+      "NOTE: 1 row was deleted from WORK.T.",
+      "NOTE: Table WORK.T has been modified, with 2 columns.",
+      "NOTE: Table WORK.U has been dropped."
+    ) %in%
+      msgs(r)
+  ))
 })
 
 test_that("OUTOBS= limits the result; GROUP BY without summary functions orders", {
-  r <- run_sql(c(base_data, "proc sql outobs=2;", "create table o as select id from a;", "quit;",
-                 "proc sql;", "create table g as select id, g from a group by g;", "quit;"))
+  r <- run_sql(c(
+    base_data,
+    "proc sql outobs=2;",
+    "create table o as select id from a;",
+    "quit;",
+    "proc sql;",
+    "create table g as select id, g from a group by g;",
+    "quit;"
+  ))
   expect_equal(r$work$o$id, c(1, 2))
   expect_equal(r$work$g$g, c("A", "A", "B", "C"))
 })
 
 test_that("unsupported SQL fails loud", {
   expect_error(run_sql("proc sql; describe table a; quit;"), class = "sasonr_unsupported")
-  expect_error(run_sql(c(base_data, "proc sql; select * from a where name =* 'x'; quit;")), class = "sasonr_unsupported")
-  expect_error(run_sql(c(base_data, "proc sql; select * from dictionary.tables; quit;")), class = "sasonr_unsupported")
-  expect_error(run_sql(c(base_data, "proc sql; select id from a where sum(x) > 1; quit;")), class = "sasonr_syntax_error")
-  expect_error(run_sql(c(base_data, "proc sql; select id from a, b; quit;")), class = "sasonr_syntax_error")
+  expect_error(
+    run_sql(c(base_data, "proc sql; select * from a where name =* 'x'; quit;")),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    run_sql(c(base_data, "proc sql; select * from dictionary.tables; quit;")),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    run_sql(c(base_data, "proc sql; select id from a where sum(x) > 1; quit;")),
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    run_sql(c(base_data, "proc sql; select id from a, b; quit;")),
+    class = "sasonr_syntax_error"
+  )
 })
 
 test_that("PROC SQL sets the lengths of computed character columns", {
   # CATS of constants: the length of the value
-  r0 <- sas_run("data one; x = 1; run; proc sql; create table w as select cats('x', 12.5) as c from one; quit;")
+  r0 <- sas_run(
+    "data one; x = 1; run; proc sql; create table w as select cats('x', 12.5) as c from one; quit;"
+  )
   expect_equal(r0$meta$w$len$c, 5)
   # COMPRESS / SCAN / SUBSTR of constants in PROC SQL (values as hex)
-  res <- sas_run("data one; x = 1; run; proc sql;
+  res <- sas_run(
+    "data one; x = 1; run; proc sql;
     create table w as select compress('a b c') as p,
-      scan('a b c', 2) as s, substr('abcdef', 2, 3) as t from one; quit;")
+      scan('a b c', 2) as s, substr('abcdef', 2, 3) as t from one; quit;"
+  )
   m <- res$meta$w
   expect_identical(c(m$len$p, m$len$s, m$len$t), c(3L, 1L, 3L))
   hx <- function(v) toupper(paste(as.character(charToRaw(v)), collapse = ""))
-  expect_identical(c(hx(res$work$w$p), hx(res$work$w$s), hx(res$work$w$t)), c("616263", "62", "626364"))
+  expect_identical(
+    c(hx(res$work$w$p), hx(res$work$w$s), hx(res$work$w$t)),
+    c("616263", "62", "626364")
+  )
 })
 
 test_that("||, LIKE and CONTAINS take character operands in PROC SQL and WHERE", {
   base <- "data t; a = 1; b = 2; s = 'x'; run;\n"
-  expect_error(sas_run(paste0(base, "proc sql; create table q as select a || b as r from t; quit;")), class = "sasonr_syntax_error")
-  expect_error(sas_run(paste0(base, "proc sql; create table q as select a like 'x%' as r from t; quit;")),
-               class = "sasonr_syntax_error")
-  expect_error(sas_run(paste0(base, "proc sql; create table q as select a contains 'x' as r from t; quit;")),
-               class = "sasonr_syntax_error")
-  expect_error(sas_run(paste0(base, "data w; set t; where a || s = 'x'; run;")), class = "sasonr_syntax_error")
-  expect_error(sas_run(paste0(base, "data w; set t; where a like 'x%'; run;")), class = "sasonr_syntax_error")
-  r <- sas_run(paste0(base, "proc sql; create table q as select s || s as r, s like 'x%' as k from t; quit;"))
+  expect_error(
+    sas_run(paste0(base, "proc sql; create table q as select a || b as r from t; quit;")),
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_run(paste0(base, "proc sql; create table q as select a like 'x%' as r from t; quit;")),
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_run(paste0(base, "proc sql; create table q as select a contains 'x' as r from t; quit;")),
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_run(paste0(base, "data w; set t; where a || s = 'x'; run;")),
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_run(paste0(base, "data w; set t; where a like 'x%'; run;")),
+    class = "sasonr_syntax_error"
+  )
+  r <- sas_run(paste0(
+    base,
+    "proc sql; create table q as select s || s as r, s like 'x%' as k from t; quit;"
+  ))
   expect_identical(r$work$q$r, "xx")
   expect_identical(r$work$q$k, 1)
 })
 
 test_that("INSERT SET leaves a column that a SET clause omits missing in that row", {
-  r <- sas_run("proc sql; create table u (a num, b num, c char(4));
-    insert into u set a = 1, b = 2, c = 'x' set a = 3 set b = 8, c = 'yy'; quit;")
+  r <- sas_run(
+    "proc sql; create table u (a num, b num, c char(4));
+    insert into u set a = 1, b = 2, c = 'x' set a = 3 set b = 8, c = 'yy'; quit;"
+  )
   expect_identical(r$work$u$a, c(1, 3, NA))
   expect_identical(r$work$u$b, c(2, NA, 8))
   expect_identical(sub(" +$", "", r$work$u$c), c("x", "", "yy"))
@@ -265,17 +399,27 @@ test_that("INSERT SET leaves a column that a SET clause omits missing in that ro
 
 test_that("INSERT SET with a value of the other type inserts no row", {
   withr::local_options(sasonr.on_error = "sas")
-  r <- sas_run("options nosyntaxcheck; proc sql; create table v (a num, c char(4));
+  r <- sas_run(
+    "options nosyntaxcheck; proc sql; create table v (a num, c char(4));
     insert into v set a = 1, c = 'x' set a = 2, c = 5;
     select count(*) as n from v; quit;
-    proc sql; create table w (a num, c char(4)); insert into w set a = 1, c = 'x' set a = 'q', c = 'y'; quit;")
-  expect_true(any(r$log == "ERROR: It is invalid to assign a numeric expression to a character value using the SET clause."))
-  expect_true(any(r$log == "ERROR: It is invalid to assign a character expression to a numeric value using the SET clause."))
+    proc sql; create table w (a num, c char(4)); insert into w set a = 1, c = 'x' set a = 'q', c = 'y'; quit;"
+  )
+  expect_true(any(
+    r$log ==
+      "ERROR: It is invalid to assign a numeric expression to a character value using the SET clause."
+  ))
+  expect_true(any(
+    r$log ==
+      "ERROR: It is invalid to assign a character expression to a numeric value using the SET clause."
+  ))
   expect_true(any(r$log == "NOTE: Statement not executed due to NOEXEC option."))
   expect_identical(nrow(r$work$v), 0L)
   expect_identical(nrow(r$work$w), 0L)
   # INSERT VALUES keeps its message
-  r <- sas_run("options nosyntaxcheck; proc sql; create table v (a num, c char(4)); insert into v values(1, 5); quit;")
+  r <- sas_run(
+    "options nosyntaxcheck; proc sql; create table v (a num, c char(4)); insert into v values(1, 5); quit;"
+  )
   expect_true(any(grepl("^ERROR: Value 2 of VALUES clause 1 does not match the data type", r$log)))
 })
 
@@ -286,29 +430,44 @@ test_that("OUTOBS= and INOBS= take an integer constant in the PROC SQL statement
     proc sql inobs=abc; create table t as select * from have; quit;"
   r <- sas_run(code)
   err <- grep("^ERROR", r$log, value = TRUE)
-  expect_match(err[1], "^ERROR 22-322: Syntax error, expecting one of the following: an integer constant, ;, CHECK,")
+  expect_match(
+    err[1],
+    "^ERROR 22-322: Syntax error, expecting one of the following: an integer constant, ;, CHECK,"
+  )
   expect_identical(err[2], "ERROR 200-322: The symbol is not recognized and will be ignored.")
-  expect_identical(err[4], "ERROR 202-322: The option or parameter is not recognized and will be ignored.")
+  expect_identical(
+    err[4],
+    "ERROR 202-322: The option or parameter is not recognized and will be ignored."
+  )
   expect_true(any(r$log == "NOTE: Statement not executed due to NOEXEC option."))
   expect_null(r$work$s)
   expect_null(r$work$t)
-  expect_error(sas_run("data have; x = 1; run; proc sql outobs=-1; select * from have; quit;", on_error = "abort"),
-               class = "sasonr_syntax_error")
+  expect_error(
+    sas_run(
+      "data have; x = 1; run; proc sql outobs=-1; select * from have; quit;",
+      on_error = "abort"
+    ),
+    class = "sasonr_syntax_error"
+  )
 })
 
 test_that("GROUP BY and ORDER BY positions must be positive whole numbers", {
   withr::local_options(sasonr.on_error = "sas")
   base <- "options nosyntaxcheck; data have; input g $ x; datalines;\nb 3\na 1\n;\nproc sql; "
   run1 <- function(q) sas_run(paste0(base, q, " quit;"))
-  for (q in c("create table s as select g, sum(x) as t from have group by 1.5;",
-              "create table s as select g, sum(x) as t from have group by -1;")) {
+  for (q in c(
+    "create table s as select g, sum(x) as t from have group by 1.5;",
+    "create table s as select g, sum(x) as t from have group by -1;"
+  )) {
     r <- run1(q)
     expect_true(any(r$log == "ERROR: GROUP BY clause requires a positive column number."))
     expect_null(r$work$s)
   }
-  for (q in c("create table s as select g, x from have order by 2.5;",
-              "create table s as select g, x from have order by -1;",
-              "create table s as select g, x from have union select g, x from have order by 1.5;")) {
+  for (q in c(
+    "create table s as select g, x from have order by 2.5;",
+    "create table s as select g, x from have order by -1;",
+    "create table s as select g, x from have union select g, x from have order by 1.5;"
+  )) {
     r <- run1(q)
     expect_true(any(r$log == "ERROR: ORDER BY clause requires a positive column number."))
     expect_null(r$work$s)
@@ -320,37 +479,68 @@ test_that("GROUP BY and ORDER BY positions must be positive whole numbers", {
 test_that("RESET OUTOBS=, INOBS= and LOOPS= take an integer constant", {
   withr::local_options(sasonr.on_error = "sas")
   base <- "options nosyntaxcheck; data have; x = 1; output; x = 2; output; x = 3; output; run; proc sql; reset "
-  for (o in c("outobs=2.5", "outobs=-1", "inobs=2.5", "loops=2.5", "loops=-1", "outobs=abc", "inobs=abc")) {
-    r <- sas_run(paste0(base, o, "; create table s as select * from have; quit; %put syserr=&syserr;"))
+  for (o in c(
+    "outobs=2.5",
+    "outobs=-1",
+    "inobs=2.5",
+    "loops=2.5",
+    "loops=-1",
+    "outobs=abc",
+    "inobs=abc"
+  )) {
+    r <- sas_run(paste0(
+      base,
+      o,
+      "; create table s as select * from have; quit; %put syserr=&syserr;"
+    ))
     err <- grep("^ERROR", r$log, value = TRUE)
-    expect_match(err[1], "^ERROR 22-322: Syntax error, expecting one of the following: an integer constant, ;, CHECK,")
-    expect_identical(err[2], if (grepl("abc", o)) "ERROR 202-322: The option or parameter is not recognized and will be ignored." else
-      "ERROR 200-322: The symbol is not recognized and will be ignored.")
+    expect_match(
+      err[1],
+      "^ERROR 22-322: Syntax error, expecting one of the following: an integer constant, ;, CHECK,"
+    )
+    expect_identical(
+      err[2],
+      if (grepl("abc", o)) {
+        "ERROR 202-322: The option or parameter is not recognized and will be ignored."
+      } else {
+        "ERROR 200-322: The symbol is not recognized and will be ignored."
+      }
+    )
     expect_true(any(r$log == "NOTE: Statement not executed due to NOEXEC option."))
     expect_null(r$work$s)
     expect_true(any(r$log == "syserr=1012"))
   }
   r <- sas_run(paste0(base, "outobs=2; create table s as select * from have; quit;"))
   expect_identical(r$work$s$x, c(1, 2))
-  expect_error(sas_run("data have; x = 1; run; proc sql; reset outobs=2.5; select * from have; quit;", on_error = "abort"),
-               class = "sasonr_syntax_error")
+  expect_error(
+    sas_run(
+      "data have; x = 1; run; proc sql; reset outobs=2.5; select * from have; quit;",
+      on_error = "abort"
+    ),
+    class = "sasonr_syntax_error"
+  )
 })
 
 # The PROC SQL step with an ERROR, then a DATA step and PROC PRINT (default
 # options, so syntax-check mode can start at QUIT).
 sql_error_then_data <- function(stmt) {
-  sas_run(paste0("data have; input g $ x; datalines;\nb 3\na 1\nc 5\n;\nproc sql; ", stmt,
-                 " create table after_sql as select * from have; quit; %put e2 syserr=&syserr;",
-                 " data after; set have; y = x + 1; run; proc print data=after; run; %put end syserr=&syserr;"))
+  sas_run(paste0(
+    "data have; input g $ x; datalines;\nb 3\na 1\nc 5\n;\nproc sql; ",
+    stmt,
+    " create table after_sql as select * from have; quit; %put e2 syserr=&syserr;",
+    " data after; set have; y = x + 1; run; proc print data=after; run; %put end syserr=&syserr;"
+  ))
 }
 
 test_that("after a GROUP BY, ORDER BY or RESET ERROR in PROC SQL the next steps run", {
   withr::local_options(sasonr.on_error = "sas")
-  for (stmt in c("create table s as select g, sum(x) as t from have group by 1.5;",
-                 "create table s as select g, sum(x) as t from have group by -1;",
-                 "create table s as select g, x from have order by -1;",
-                 "create table s as select g, x from have union select g, x from have order by 1.5;",
-                 "reset outobs=2.5;")) {
+  for (stmt in c(
+    "create table s as select g, sum(x) as t from have group by 1.5;",
+    "create table s as select g, sum(x) as t from have group by -1;",
+    "create table s as select g, x from have order by -1;",
+    "create table s as select g, x from have union select g, x from have order by 1.5;",
+    "reset outobs=2.5;"
+  )) {
     r <- sql_error_then_data(stmt)
     expect_false(any(grepl("enabling syntax check mode", r$log)))
     expect_null(r$work$after_sql)
@@ -362,8 +552,13 @@ test_that("after a GROUP BY, ORDER BY or RESET ERROR in PROC SQL the next steps 
 
 test_that("after an INSERT SET type ERROR syntax-check mode starts at QUIT", {
   withr::local_options(sasonr.on_error = "sas")
-  r <- sql_error_then_data("create table v (a num, c char(4)); insert into v set a=1, c='x' set a=2, c=5;")
-  expect_true(any(r$log == "ERROR: It is invalid to assign a numeric expression to a character value using the SET clause."))
+  r <- sql_error_then_data(
+    "create table v (a num, c char(4)); insert into v set a=1, c='x' set a=2, c=5;"
+  )
+  expect_true(any(
+    r$log ==
+      "ERROR: It is invalid to assign a numeric expression to a character value using the SET clause."
+  ))
   expect_true(any(grepl("set option OBS=0, enabling syntax check mode", r$log)))
   expect_identical(nrow(r$work$v), 0L)
   expect_identical(nrow(r$work$after), 0L)
@@ -374,41 +569,83 @@ test_that("after an INSERT SET type ERROR syntax-check mode starts at QUIT", {
 test_that("CREATE TABLE records the sort information of ORDER BY, one-column GROUP BY and DISTINCT", {
   base <- "data a; input id x; datalines;\n2 5\n1 3\n2 4\n;\nrun;\n"
   sb <- function(q) {
-    r <- sas_run(paste0(base, "proc sql; create table t as ", q, "; quit;\nproc contents data=t; run;"))
+    r <- sas_run(paste0(
+      base,
+      "proc sql; create table t as ",
+      q,
+      "; quit;\nproc contents data=t; run;"
+    ))
     l <- trimws(gsub("\\s+", " ", r$listing))
-    c(sorted = sub(".*Sorted ", "", grep("Sorted (YES|NO)", l, value = TRUE)[1]),
+    c(
+      sorted = sub(".*Sorted ", "", grep("Sorted (YES|NO)", l, value = TRUE)[1]),
       by = sub("^Sortedby ", "", grep("^Sortedby ", l, value = TRUE)[1] %||% NA),
-      opt = any(l == "Sort Option NODUPKEY"))
+      opt = any(l == "Sort Option NODUPKEY")
+    )
   }
-  expect_identical(sb("select * from a order by id desc, x"), c(sorted = "YES", by = "DESCENDING id x", opt = "FALSE"))
+  expect_identical(
+    sb("select * from a order by id desc, x"),
+    c(sorted = "YES", by = "DESCENDING id x", opt = "FALSE")
+  )
   expect_identical(sb("select id, x*2 as y from a order by y")[["by"]], "y")
   expect_identical(sb("select * from a order by x*2")[["sorted"]], "NO")
   expect_identical(sb("select x from a order by id")[["sorted"]], "NO")
-  expect_identical(sb("select id, sum(x) as s from a group by id"), c(sorted = "YES", by = "id", opt = "TRUE"))
-  expect_identical(sb("select id, x, sum(x) as s from a group by id"), c(sorted = "YES", by = "id", opt = "FALSE"))
+  expect_identical(
+    sb("select id, sum(x) as s from a group by id"),
+    c(sorted = "YES", by = "id", opt = "TRUE")
+  )
+  expect_identical(
+    sb("select id, x, sum(x) as s from a group by id"),
+    c(sorted = "YES", by = "id", opt = "FALSE")
+  )
   expect_identical(sb("select distinct id from a"), c(sorted = "YES", by = "id", opt = "TRUE"))
 })
 
-test_that("PROC CONTENTS of a table whose SQL sort information is not measured fails loud", {
+test_that("PROC CONTENTS of a table whose SQL sort information is not supported fails loud", {
   base <- "data a; input id x; datalines;\n2 5\n1 3\n;\nrun;\n"
-  expect_error(sas_run(paste0(base, "proc sql; create table t as select distinct id, x from a; quit;\nproc contents data=t; run;")),
-               class = "sasonr_unsupported")
-  expect_error(sas_run(paste0(base, "proc sql; create table t as select id, x, count(*) as n from a group by id, x; quit;\nproc contents data=t; run;")),
-               class = "sasonr_unsupported")
+  expect_error(
+    sas_run(paste0(
+      base,
+      "proc sql; create table t as select distinct id, x from a; quit;\nproc contents data=t; run;"
+    )),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(paste0(
+      base,
+      "proc sql; create table t as select id, x, count(*) as n from a group by id, x; quit;\nproc contents data=t; run;"
+    )),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("DICTIONARY.COLUMNS and TABLES describe the WORK members", {
-  base <- paste0("data have; length g $8; input id x g $; label id='Identifier'; format x 8.2; datalines;\n1 10 a\n;\nrun;\n",
-                 "data lab(label='Second'); y = 1; run;\n")
-  r <- sas_run(paste0(base, "proc sql; create table c as select memname, name, type, npos, varnum, label, format from dictionary.columns ",
-                      "where libname='WORK' and memname='HAVE'; quit;"))
+  base <- paste0(
+    "data have; length g $8; input id x g $; label id='Identifier'; format x 8.2; datalines;\n1 10 a\n;\nrun;\n",
+    "data lab(label='Second'); y = 1; run;\n"
+  )
+  r <- sas_run(paste0(
+    base,
+    "proc sql; create table c as select memname, name, type, npos, varnum, label, format from dictionary.columns ",
+    "where libname='WORK' and memname='HAVE'; quit;"
+  ))
   c <- r$work$c
   expect_identical(c$name, c("g", "id", "x"))
   expect_identical(c$npos, c(16, 0, 8))
   expect_identical(c$format, c("", "", "8.2"))
-  r <- sas_run(paste0(base, "proc sql; create table t as select memname, nobs, nvar, memlabel from dictionary.tables where libname='WORK'; quit;"))
+  r <- sas_run(paste0(
+    base,
+    "proc sql; create table t as select memname, nobs, nvar, memlabel from dictionary.tables where libname='WORK'; quit;"
+  ))
   expect_identical(r$work$t$memlabel, c("", "Second"))
-  expect_error(sas_run(paste0(base, "proc sql; create table t as select * from dictionary.columns; quit;")), class = "sasonr_unsupported")
-  expect_error(sas_run(paste0(base, "proc sql; create table t as select crdate from dictionary.tables where libname='WORK'; quit;")),
-               class = "sasonr_unsupported")
+  expect_error(
+    sas_run(paste0(base, "proc sql; create table t as select * from dictionary.columns; quit;")),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(paste0(
+      base,
+      "proc sql; create table t as select crdate from dictionary.tables where libname='WORK'; quit;"
+    )),
+    class = "sasonr_unsupported"
+  )
 })

@@ -11,13 +11,17 @@ called_names <- function(code) {
       } else if (is.name(f)) {
         out <<- c(out, as.character(f))
       }
-      for (a in as.list(e)[-1]) if (!missing(a)) walk(a)
+      for (a in as.list(e)[-1]) {
+        if (!missing(a)) walk(a)
+      }
       if (!is.name(f)) walk(f)
     } else if (is.function(e)) {
       walk(body(e))
     }
   }
-  for (x in as.list(parse(text = code, keep.source = FALSE))) walk(x)
+  for (x in as.list(parse(text = code, keep.source = FALSE))) {
+    walk(x)
+  }
   unique(out)
 }
 
@@ -48,7 +52,10 @@ test_that("translated steps call only exported, base or package-prefixed functio
     nm <- called_names(st$code)
     bad <- nm[!grepl("::", nm, fixed = TRUE) & !nm %in% c(exports, base_fns)]
     # names bound in the code itself (local helper functions)
-    bound <- unique(unlist(regmatches(st$code, gregexpr("[.A-Za-z_][.A-Za-z0-9_]*(?=\\s*<-\\s*function)", st$code, perl = TRUE))))
+    bound <- unique(unlist(regmatches(
+      st$code,
+      gregexpr("[.A-Za-z_][.A-Za-z0-9_]*(?=\\s*<-\\s*function)", st$code, perl = TRUE)
+    )))
     expect_identical(setdiff(bad, bound), character(), info = st$code)
   }
   levels <- vapply(tr$steps, `[[`, "", "level")
@@ -56,11 +63,16 @@ test_that("translated steps call only exported, base or package-prefixed functio
 })
 
 test_that("steps without an R translation fail loud when their code is evaluated", {
-  tr <- sas_translate("data a; x = 1; run; proc sql; create table b as select * from a; quit;
-                       proc datasets lib=work nolist; delete b; quit;")
+  tr <- sas_translate(
+    "data a; x = 1; run; proc sql; create table b as select * from a; quit;
+                       proc datasets lib=work nolist; delete b; quit;"
+  )
   stub <- Filter(function(s) grepl("sas_rt_untranslated", s$code, fixed = TRUE), tr$steps)
   expect_length(stub, 2L)
   for (s in stub) {
-    expect_error(eval(parse(text = s$code), envir = new.env(parent = globalenv())), class = "sasonr_unsupported")
+    expect_error(
+      eval(parse(text = s$code), envir = new.env(parent = globalenv())),
+      class = "sasonr_unsupported"
+    )
   }
 })

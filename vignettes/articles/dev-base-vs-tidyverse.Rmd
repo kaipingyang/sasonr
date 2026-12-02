@@ -36,11 +36,16 @@ either exact or do not affect the results:
 sasonr's calendar does **not** treat years divisible by 4000 as leap years.
 The runtime implements that calendar explicitly (`runtime.R`,
 `skip4000_g`/`sas_day_to_greg`), while lubridate follows the proleptic
-Gregorian calendar, so dates beyond 4000 differ. Beyond that: SAS dates are days and datetimes are seconds since
-1960-01-01, `Date`/`POSIXct` add a timezone and a second conversion layer, the
-valid range is 1582-01-01..20000-12-31, and the SAS informats parse with their
-own rules (MDY-before-DMY preference, `YEARCUTOFF`, invalid input sets
-`_ERROR_` and returns missing). None of that maps onto lubridate's parsers.
+Gregorian calendar, so dates beyond 4000 differ.
+Beyond that:
+
+* SAS dates are days and datetimes are seconds since 1960-01-01;
+  `Date`/`POSIXct` add a timezone and a second conversion layer;
+* the valid range is 1582-01-01..20000-12-31;
+* the SAS informats parse with their own rules (MDY-before-DMY preference,
+  `YEARCUTOFF`, invalid input sets `_ERROR_` and returns missing).
+
+None of that maps onto lubridate's parsers.
 
 ### stringr: fixed width, bytes and missing values
 

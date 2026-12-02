@@ -27,13 +27,21 @@ ff_expect_same_step <- function(call_fn, text) {
   expect_identical(sas_meta(s1), sas_meta(s2))
   expect_identical(sas_listing(s1), sas_listing(s2))
   n <- length(sas_log(s1, echo = FALSE))
-  expect_identical(as.character(sas_log(s1, echo = FALSE)), tail(as.character(sas_log(s2, echo = FALSE)), n))
-  expect_identical(sas_macro_vars(s1, "automatic")[c("syslast", "syserr")], sas_macro_vars(s2, "automatic")[c("syslast", "syserr")])
+  expect_identical(
+    as.character(sas_log(s1, echo = FALSE)),
+    tail(as.character(sas_log(s2, echo = FALSE)), n)
+  )
+  expect_identical(
+    sas_macro_vars(s1, "automatic")[c("syslast", "syserr")],
+    sas_macro_vars(s2, "automatic")[c("syslast", "syserr")]
+  )
   invisible(list(s1 = s1, s2 = s2))
 }
 
-ff_step_text <- paste0("proc freq data=ae(where=(subj ne 'S07')) order=freq;\n  tables arm*sev / chisq out=counts;\n",
-                       "  weight wt;\nrun;")
+ff_step_text <- paste0(
+  "proc freq data=ae(where=(subj ne 'S07')) order=freq;\n  tables arm*sev / chisq out=counts;\n",
+  "  weight wt;\nrun;"
+)
 
 test_that("the step's products equal the program's and the procedure's result merged into the session", {
   called <- 0L
@@ -42,18 +50,34 @@ test_that("the step's products equal the program's and the procedure's result me
     called <<- called + 1L
     orig(...)
   })
-  ss <- ff_expect_same_step(function(s, src) {
-    s |> sas_proc_step(sas_proc_freq(data = sas_dataset("ae", where = sas_expr("subj ne 'S07'")),
-                                     options = sas_freq_options(order = "freq"),
-                                     tables = sas_freq_tables("arm*sev / chisq out=counts"), weight = wt), .sas_src = src)
-  }, ff_step_text)
+  ss <- ff_expect_same_step(
+    function(s, src) {
+      s |>
+        sas_proc_step(
+          sas_proc_freq(
+            data = sas_dataset("ae", where = sas_expr("subj ne 'S07'")),
+            options = sas_freq_options(order = "freq"),
+            tables = sas_freq_tables("arm*sev / chisq out=counts"),
+            weight = wt
+          ),
+          .sas_src = src
+        )
+    },
+    ff_step_text
+  )
   expect_identical(called, 1L)
   s1 <- ss$s1
   # the procedure on the snapshot of WORK.AE, with the settings of the session
   s0 <- ff_session()
   ae <- ff_snapshot(s0, "ae")
-  res <- ae |> sas_proc_freq(options = sas_freq_options(order = "freq"), tables = sas_freq_tables("arm*sev / chisq out=counts"),
-                             weight = wt, where = sas_expr("subj ne 'S07'"), .settings = sas_settings(s0))
+  res <- ae |>
+    sas_proc_freq(
+      options = sas_freq_options(order = "freq"),
+      tables = sas_freq_tables("arm*sev / chisq out=counts"),
+      weight = wt,
+      where = sas_expr("subj ne 'S07'"),
+      .settings = sas_settings(s0)
+    )
   expect_identical(res$obs, list(read = 7L, used = 6L, excluded = 1L))
   work <- new.env()
   expect_identical(sasonr:::sas_rt_store(work, res$out), list(counts = sas_meta(s1)$counts))
@@ -61,9 +85,12 @@ test_that("the step's products equal the program's and the procedure's result me
   expect_identical(sas_listing(res), sas_listing(s1)[seq_along(sas_listing(res))])
   # (the ChiSq table at full precision is outside the strict registry)
   expect_error(sas_tables(res), class = "sasonr_strict_error")
-  withr::with_options(list(sasonr.strict = FALSE), suppressWarnings(
-    expect_identical(vapply(sas_tables(res), attr, "", "name"), c("CrossTabFreqs", "ChiSq"))
-  ))
+  withr::with_options(
+    list(sasonr.strict = FALSE),
+    suppressWarnings(
+      expect_identical(vapply(sas_tables(res), attr, "", "name"), c("CrossTabFreqs", "ChiSq"))
+    )
+  )
   # the merge of the result into the session before the step gives the step's session
   step <- sas_parse(ff_step_text)$steps[[1]]
   m <- sasonr:::proc_merge_session(s0, res, step)
@@ -77,17 +104,29 @@ test_that("the step's products equal the program's and the procedure's result me
 test_that("BY groups, WHERE, OUT= and the OUTPUT statement: the step equals the program", {
   # (OUTPUT statement statistics are not in the strict registry)
   withr::local_options(sasonr.strict = FALSE)
-  text <- paste0("proc sort data=ae out=srt; by arm; run;\n",
-                 "proc freq data=srt noprint;\n  by arm;\n  where wt > 0;\n  tables sev / out=o1;\n  output out=o2 n;\nrun;")
+  text <- paste0(
+    "proc sort data=ae out=srt; by arm; run;\n",
+    "proc freq data=srt noprint;\n  by arm;\n  where wt > 0;\n  tables sev / out=o1;\n  output out=o2 n;\nrun;"
+  )
   s1 <- ff_session()
   invisible(sas_run("proc sort data=ae out=srt; by arm; run;", session = s1))
-  s1 |> sas_proc_step(sas_proc_freq(data = "srt", options = sas_freq_options(noprint = TRUE), by = arm,
-                                    where = sas_expr("wt > 0"), tables = sas_freq_tables("sev / out=o1"), output = "out=o2 n"))
+  s1 |>
+    sas_proc_step(sas_proc_freq(
+      data = "srt",
+      options = sas_freq_options(noprint = TRUE),
+      by = arm,
+      where = sas_expr("wt > 0"),
+      tables = sas_freq_tables("sev / out=o1"),
+      output = "out=o2 n"
+    ))
   s2 <- ff_session()
   invisible(sas_run(text, session = s2))
   expect_identical(sas_work(s1, trim = FALSE), sas_work(s2, trim = FALSE))
   expect_identical(sas_meta(s1), sas_meta(s2))
-  expect_identical(sas_macro_vars(s1, "automatic")[c("syslast", "syserr")], sas_macro_vars(s2, "automatic")[c("syslast", "syserr")])
+  expect_identical(
+    sas_macro_vars(s1, "automatic")[c("syslast", "syserr")],
+    sas_macro_vars(s2, "automatic")[c("syslast", "syserr")]
+  )
   # the procedure: the same data sets, one table per BY group with the BY variable in front
   srt <- sas_work(s2)$srt
   res <- srt |> sas_proc_freq(by = arm, tables = sas_freq_tables("sev"))
@@ -103,17 +142,25 @@ test_that("a printed BY step equals the program", {
   text <- "proc freq data=srt;\n  by arm;\n  tables sev subj*sev;\nrun;"
   s1 <- ff_session()
   invisible(sas_run("proc sort data=ae out=srt; by arm; run;", session = s1))
-  s1 |> sas_proc_step(sas_proc_freq(data = "srt", by = arm, tables = sas_freq_tables("sev subj*sev")),
-                      .sas_src = sas_src(18:21, text))
+  s1 |>
+    sas_proc_step(
+      sas_proc_freq(data = "srt", by = arm, tables = sas_freq_tables("sev subj*sev")),
+      .sas_src = sas_src(18:21, text)
+    )
   s2 <- ff_session()
   invisible(sas_run(paste0("proc sort data=ae out=srt; by arm; run;\n", text), session = s2))
   expect_identical(sas_listing(s1), sas_listing(s2))
   n <- length(sas_log(s1, echo = FALSE))
-  expect_identical(as.character(sas_log(s1, echo = FALSE)), tail(as.character(sas_log(s2, echo = FALSE)), n))
+  expect_identical(
+    as.character(sas_log(s1, echo = FALSE)),
+    tail(as.character(sas_log(s2, echo = FALSE)), n)
+  )
 })
 
 test_that("the round trip of a parsed PROC FREQ step: sas_proc_step() with the options constructor", {
-  step <- sas_parse("proc freq data=t order=formatted nlevels; tables a*b / out=o; weight w; by x; exact fisher; run;")$steps[[1]]
+  step <- sas_parse(
+    "proc freq data=t order=formatted nlevels; tables a*b / out=o; weight w; by x; exact fisher; run;"
+  )$steps[[1]]
   call <- sasonr:::proc_call_of_ir(step)
   expect_identical(call[[1]], as.name("sas_proc_step"))
   inner <- rlang::call_args(call)[[2]]
@@ -138,7 +185,11 @@ test_that("the translated code of a PROC FREQ step reads and computes; the step 
   # (OUTPUT statement statistics are not in the strict registry)
   withr::local_options(sasonr.strict = FALSE)
   st <- sas_session(work = list(t = data.frame(a = c("x", "y"))))
-  tr <- sasonr:::translate_proc(sas_parse("proc freq data=t; tables a / out=o; output out=o2 n; run;")$steps[[1]], st$meta, NULL)
+  tr <- sasonr:::translate_proc(
+    sas_parse("proc freq data=t; tables a / out=o; output out=o2 n; run;")$steps[[1]],
+    st$meta,
+    NULL
+  )
   expect_true(tr$merge)
   expect_match(tr$code, ".r <- sas_rt_proc(\"freq\"", fixed = TRUE)
   expect_false(grepl("sas_rt_store|sas_rt_titles_once|\\.lst <-|\\.ods <-", tr$code))
@@ -148,8 +199,11 @@ test_that("the translated code of a PROC FREQ step reads and computes; the step 
 
 test_that("titles come from the settings; the step writes the session's once", {
   plain <- ff_snapshot(ff_session(), "ae") |> sas_proc_freq(tables = sas_freq_tables("sev"))
-  titled <- ff_snapshot(ff_session(), "ae") |> sas_proc_freq(tables = sas_freq_tables("sev"),
-                                                             .settings = sas_settings(titles = c("Table 1", "AEs")))
+  titled <- ff_snapshot(ff_session(), "ae") |>
+    sas_proc_freq(
+      tables = sas_freq_tables("sev"),
+      .settings = sas_settings(titles = c("Table 1", "AEs"))
+    )
   expect_identical(sas_listing(titled), c("Table 1", "AEs", "", sas_listing(plain)))
   s <- ff_session()
   invisible(sas_run("title 'Table 1';", session = s))
@@ -181,20 +235,35 @@ test_that("sas_freq_options() has the options of the PROC FREQ option parser; er
   expect_error(sas_proc_freq("ae"), "must be a data frame")
   s <- ff_session()
   expect_error(sas_proc_step(s, sas_proc_freq(data = d)), "names a data set of the session")
-  expect_error(sas_proc_step(s, sas_proc_freq(data = "ae", stats = c(n))), "Unknown argument of `sas_proc_freq\\(\\)`: `stats`")
+  expect_error(
+    sas_proc_step(s, sas_proc_freq(data = "ae", stats = c(n))),
+    "Unknown argument of `sas_proc_freq\\(\\)`: `stats`"
+  )
 })
 
 test_that("PAGE and COMPRESS fail loud with printed output and are accepted with NOPRINT", {
   df <- data.frame(x = c("a", "b", "a"))
-  expect_error(sas_run("data d; input x $; datalines;\na\nb\n;\nrun;\nproc freq data=d page; tables x; run;"),
-               class = "sasonr_unsupported")
-  expect_error(df |> sas_proc_freq(tables = x, options = sas_freq_options(compress = TRUE)), class = "sasonr_unsupported")
-  res <- df |> sas_proc_freq(tables = sas_freq_tables("x / out=cnt"), options = sas_freq_options(noprint = TRUE, page = TRUE))
+  expect_error(
+    sas_run("data d; input x $; datalines;\na\nb\n;\nrun;\nproc freq data=d page; tables x; run;"),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    df |> sas_proc_freq(tables = x, options = sas_freq_options(compress = TRUE)),
+    class = "sasonr_unsupported"
+  )
+  res <- df |>
+    sas_proc_freq(
+      tables = sas_freq_tables("x / out=cnt"),
+      options = sas_freq_options(noprint = TRUE, page = TRUE)
+    )
   expect_equal(nrow(sas_out(res, "cnt")), 2L)
 })
 
 test_that("statistics tables handed out at full precision are gated by strict mode; the listing and HTML are not", {
-  ae <- data.frame(arm = c("A", "A", "A", "B", "B", "B", "B"), sev = c("MILD", "MILD", "SEVERE", "MILD", "MODERATE", "SEVERE", "SEVERE"))
+  ae <- data.frame(
+    arm = c("A", "A", "A", "B", "B", "B", "B"),
+    sev = c("MILD", "MILD", "SEVERE", "MILD", "MODERATE", "SEVERE", "SEVERE")
+  )
   res <- ae |> sas_proc_freq(tables = sas_freq_tables("arm*sev / chisq"))
   expect_true(any(grepl("Likelihood Ratio Chi-Square", sas_listing(res))))
   expect_match(sas_html(res), "Chi-Square", fixed = TRUE)
@@ -207,12 +276,19 @@ test_that("statistics tables handed out at full precision are gated by strict mo
   withr::local_options(sasonr.strict = FALSE)
   chi <- suppressWarnings(tibble::as_tibble(np))
   expect_identical(chi$Statistic[1:2], c("Chi-Square", "Likelihood Ratio Chi-Square"))
-  expect_identical(vapply(suppressWarnings(sas_tables(res)), attr, "", "name"), c("CrossTabFreqs", "ChiSq"))
+  expect_identical(
+    vapply(suppressWarnings(sas_tables(res)), attr, "", "name"),
+    c("CrossTabFreqs", "ChiSq")
+  )
 })
 
 test_that("the CMH tables of stratified 2x2 tables are gated by strict mode", {
-  d <- data.frame(s = rep(1:2, each = 4), trt = rep(c("A", "A", "B", "B"), 2), resp = rep(c("No", "Yes"), 4),
-                  w = c(5, 2, 12, 2, 2, 2, 19, 14))
+  d <- data.frame(
+    s = rep(1:2, each = 4),
+    trt = rep(c("A", "A", "B", "B"), 2),
+    resp = rep(c("No", "Yes"), 4),
+    w = c(5, 2, 12, 2, 2, 2, 19, 14)
+  )
   res <- d |> sas_proc_freq(tables = sas_freq_tables("s*trt*resp / cmh noprint"), weight = w)
   expect_true(any(grepl("Breslow-Day", sas_listing(res))))
   expect_error(sas_tables(res), "TABLE_CMH", class = "sasonr_strict_error")
@@ -223,10 +299,12 @@ test_that("the CMH tables of stratified 2x2 tables are gated by strict mode", {
 
 test_that("the ChiSq table holds the statistics exactly as computed (no text round trip)", {
   withr::local_options(sasonr.strict = FALSE)
-  prog <- paste0("data t;\n  input r c w;\n  datalines;\n",
-                 "0.3 0.7 15\n0.3 1.9 9\n0.3 3.2 6\n0.3 4.4 10\n1.1 0.7 5\n1.1 1.9 5\n1.1 3.2 13\n1.1 4.4 9\n",
-                 "2.6 0.7 10\n2.6 1.9 15\n2.6 3.2 10\n2.6 4.4 9\n;\nrun;\n",
-                 "proc freq data=t;\n  weight w;\n  tables r*c / chisq;\n  output out=o1 chisq;\nrun;\n")
+  prog <- paste0(
+    "data t;\n  input r c w;\n  datalines;\n",
+    "0.3 0.7 15\n0.3 1.9 9\n0.3 3.2 6\n0.3 4.4 10\n1.1 0.7 5\n1.1 1.9 5\n1.1 3.2 13\n1.1 4.4 9\n",
+    "2.6 0.7 10\n2.6 1.9 15\n2.6 3.2 10\n2.6 4.4 9\n;\nrun;\n",
+    "proc freq data=t;\n  weight w;\n  tables r*c / chisq;\n  output out=o1 chisq;\nrun;\n"
+  )
   res <- suppressWarnings(sas_run(prog))
   chi <- Filter(function(tb) identical(attr(tb, "name", exact = TRUE), "ChiSq"), res$ods)[[1]]
   o1 <- res$work$o1
@@ -242,7 +320,11 @@ test_that("the cell statistics a crosstab does not request are missing in its ta
   tb <- tibble::as_tibble(d |> sas_proc_freq(tables = sas_freq_tables("a*b")))
   expect_true(all(is.na(tb$Expected)) && all(is.na(tb$Deviation)) && all(is.na(tb$CellChiSquare)))
   ex <- d |> sas_proc_freq(tables = sas_freq_tables("a*b / expected"))
-  expect_error(tibble::as_tibble(ex), "TABLE_CROSSTABFREQS_CELLSTATS", class = "sasonr_strict_error")
+  expect_error(
+    tibble::as_tibble(ex),
+    "TABLE_CROSSTABFREQS_CELLSTATS",
+    class = "sasonr_strict_error"
+  )
   expect_true(any(grepl("^Expected", trimws(sas_listing(ex)))))
 })
 

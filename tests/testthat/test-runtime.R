@@ -33,7 +33,10 @@ test_that("dates use the 1960 epoch and SAS formats", {
 })
 
 test_that("BEST12. formatting", {
-  expect_equal(trimws(sas_fmt_best(c(8, -4, 3.5, 1 / 3, 1e15))), c("8", "-4", "3.5", "0.3333333333", "1E15"))
+  expect_equal(
+    trimws(sas_fmt_best(c(8, -4, 3.5, 1 / 3, 1e15))),
+    c("8", "-4", "3.5", "0.3333333333", "1E15")
+  )
   expect_equal(sas_rt_put_value(sas_missing(".A")), "A")
 })
 
@@ -61,32 +64,50 @@ data c; set a(firstobs=2 where=(x ne 2)); run;"
 })
 
 test_that("PUT: no blank after literals; formatted items keep their field", {
-  log <- msgs(sas_run("data _null_; x = 14; y = 3.14159; put 'x=' x ' y=' y; put 'b=[' y best8. ']'; put x= y= 5.2; run;"))
+  log <- msgs(sas_run(
+    "data _null_; x = 14; y = 3.14159; put 'x=' x ' y=' y; put 'b=[' y best8. ']'; put x= y= 5.2; run;"
+  ))
   expect_equal(log, c("x=14  y=3.14159", "b=[ 3.14159]", "x=14 y=3.14"))
 })
 
 test_that("arithmetic on special missing values and overflow yields ordinary missing", {
   # EXP is approximate (last bits): strict mode off for the overflow case
-  log <- msgs(withr::with_options(list(sasonr.strict = FALSE), suppressWarnings(
-    sas_run("data _null_; a = .A + 1; b = -.B; c = exp(1000); d = . ** 0; put a= b= c= d=; run;"))))
+  log <- msgs(withr::with_options(
+    list(sasonr.strict = FALSE),
+    suppressWarnings(
+      sas_run("data _null_; a = .A + 1; b = -.B; c = exp(1000); d = . ** 0; put a= b= c= d=; run;")
+    )
+  ))
   # EXP overflow is a data error: _ERROR_ is set and the PDV is dumped
-  expect_equal(grep("^NOTE", log, value = TRUE, invert = TRUE), c("a=. b=. c=. d=.", "a=. b=. c=. d=. _ERROR_=1 _N_=1"))
+  expect_equal(
+    grep("^NOTE", log, value = TRUE, invert = TRUE),
+    c("a=. b=. c=. d=.", "a=. b=. c=. d=. _ERROR_=1 _N_=1")
+  )
 })
 
 test_that("SUBSTR: nonpositive length returns the remainder, invalid position a blank", {
-  log <- msgs(sas_run("data _null_; a = substr('hello', 2, -1); b = substr('hello', 0, 2); c = substr('hello', 9); d = substr('hello', 2, 9);
-    put '[' a '][' b '][' c '][' d ']'; run;"))
+  log <- msgs(sas_run(
+    "data _null_; a = substr('hello', 2, -1); b = substr('hello', 0, 2); c = substr('hello', 9); d = substr('hello', 2, 9);
+    put '[' a '][' b '][' c '][' d ']'; run;"
+  ))
   # a blank character value is dumped as one blank ("b=  c=")
-  expect_equal(grep("^NOTE", log, value = TRUE, invert = TRUE), c("[ello ][ ][ ][ello ]", "a=ello b=  c=  d=ello _ERROR_=1 _N_=1"))
+  expect_equal(
+    grep("^NOTE", log, value = TRUE, invert = TRUE),
+    c("[ello ][ ][ ][ello ]", "a=ello b=  c=  d=ello _ERROR_=1 _N_=1")
+  )
 })
 
 test_that("BESTw. chooses E notation", {
-  expect_equal(trimws(sas_fmt_best(c(1e-7, 12345678901234.5, 1 / 3 * 1e-8, 0.000123, 1 / 3), 12)),
-               c("1E-7", "1.2345679E13", "3.3333333E-9", "0.000123", "0.3333333333"))
+  expect_equal(
+    trimws(sas_fmt_best(c(1e-7, 12345678901234.5, 1 / 3 * 1e-8, 0.000123, 1 / 3), 12)),
+    c("1E-7", "1.2345679E13", "3.3333333E-9", "0.000123", "0.3333333333")
+  )
 })
 
 test_that("short date format widths and invalid widths", {
-  log <- msgs(sas_run("data _null_; d = '17mar2013'd; put d mmddyy6. ' ' d yymmdd5. ' ' d mmddyy4. ' ' d ddmmyy8.; run;"))
+  log <- msgs(sas_run(
+    "data _null_; d = '17mar2013'd; put d mmddyy6. ' ' d yymmdd5. ' ' d mmddyy4. ' ' d ddmmyy8.; run;"
+  ))
   expect_equal(log, "031713 13-03 0317 17/03/13")
   expect_error(sas_run("data _null_; d = 1; put d date4.; run;"), class = "sasonr_syntax_error")
 })
@@ -153,8 +174,14 @@ test_that("invalid programs fail loud", {
   expect_error(sas_run("data a; length c $0; run;"), class = "sasonr_syntax_error")
   expect_error(sas_run("data a; length n 2; run;"), class = "sasonr_syntax_error")
   expect_error(sas_run("data a; a = 'x'; format a best8.; run;"), class = "sasonr_syntax_error")
-  expect_error(sas_run("data a; x = 1; run; data b; set a(drop=nothere); run;"), class = "sasonr_runtime_error")
-  expect_error(sas_run("data _null_; x = 1; select (x); otherwise; when (1); end; run;"), class = "sasonr_syntax_error")
+  expect_error(
+    sas_run("data a; x = 1; run; data b; set a(drop=nothere); run;"),
+    class = "sasonr_runtime_error"
+  )
+  expect_error(
+    sas_run("data _null_; x = 1; select (x); otherwise; when (1); end; run;"),
+    class = "sasonr_syntax_error"
+  )
 })
 
 test_that("TIMEw.d writes fractional seconds", {
@@ -174,21 +201,26 @@ test_that("left-hand SUBSTR replaces part of a variable (SAS semantics)", {
   expect_true(any(grepl("Invalid second argument to function SUBSTR", msgs(res3))))
 })
 test_that("SUBSTR assignment to an undeclared variable fails loud", {
-  expect_error(sas_run("data d; substr(t,2,2)='XY'; run;", on_error = "abort"), class = "sasonr_unsupported")
+  expect_error(
+    sas_run("data d; substr(t,2,2)='XY'; run;", on_error = "abort"),
+    class = "sasonr_unsupported"
+  )
   # a declared variable keeps its own length
   res2 <- sas_run("data d; length c $4; substr(c,2,2)='XY'; v=vlength(c); run;")
   expect_equal(res2$work$d$v, 4)
 })
 test_that("the sign of zero in SUM / MEAN / MIN / MAX and PROC MEANS", {
   hex <- function(x) paste(rev(as.character(writeBin(x, raw()))), collapse = "")
-  res <- sas_run("data f;
+  res <- sas_run(
+    "data f;
     p = input('0000000000000000', hex16.);
     n = input('8000000000000000', hex16.);
     m = .;
     sm_mn = sum(m,n); sm_nm = sum(n,m); sm_nn = sum(n,n);
     me_pn = mean(p,n); me_np = mean(n,p); me_npm = mean(n,p,m);
     mn_pn = min(p,n); mn_np = min(n,p);
-  run;")
+  run;"
+  )
   f <- res$work$f
   # a missing argument counts as +0 for the sign
   expect_identical(hex(f$sm_mn), "0000000000000000")
@@ -202,22 +234,26 @@ test_that("the sign of zero in SUM / MEAN / MIN / MAX and PROC MEANS", {
   expect_identical(hex(f$mn_pn), "0000000000000000")
   expect_identical(hex(f$mn_np), "8000000000000000")
   # PROC MEANS: SUM and MEAN are always +0, MIN / MAX keep the first value's sign
-  r2 <- sas_run("data d; length hx $16; input hx $; x = input(hx, hex16.); datalines;
+  r2 <- sas_run(
+    "data d; length hx $16; input hx $; x = input(hx, hex16.); datalines;
 8000000000000000
 0000000000000000
 ;
-proc means data=d noprint; var x; output out=o sum=s mean=mn min=mi max=ma; run;")
+proc means data=d noprint; var x; output out=o sum=s mean=mn min=mi max=ma; run;"
+  )
   expect_identical(hex(r2$work$o$s), "0000000000000000")
   expect_identical(hex(r2$work$o$mn), "0000000000000000")
-  expect_identical(hex(r2$work$o$mi), "8000000000000000")  # first value is -0
+  expect_identical(hex(r2$work$o$mi), "8000000000000000") # first value is -0
   expect_identical(hex(r2$work$o$ma), "8000000000000000")
 })
 
 test_that("BETWEEN takes its bounds in either order", {
-  r <- sas_run("data t; do a = 1 to 4; output; end; run;
+  r <- sas_run(
+    "data t; do a = 1 to 4; output; end; run;
 data w; set t; where a between 3 and 1; run;
 data m; set t; where a between 3 and .; run;
-proc sql; create table s as select a, a between 3 and 1 as r, a not between 3 and 1 as n from t; quit;")
+proc sql; create table s as select a, a between 3 and 1 as r, a not between 3 and 1 as n from t; quit;"
+  )
   expect_identical(r$work$w$a, c(1, 2, 3))
   expect_identical(r$work$m$a, c(1, 2, 3))
   expect_identical(r$work$s$r, c(1, 1, 1, 0))
@@ -230,7 +266,10 @@ test_that("0 ** 0 and 0 ** -1 are invalid arguments of **: NOTE, _ERROR_, missin
   r <- sas_run("data t; a = 0; b = 0; c = -1; x = a ** b; y = a ** c; z = 2 ** c; run;")
   expect_true(is.na(r$work$t$x) && is.na(r$work$t$y))
   expect_identical(r$work$t$z, 0.5)
-  expect_true(any(startsWith(msgs(r), "NOTE: Invalid argument(s) to the exponential operator \"**\" at line 1 column")))
+  expect_true(any(startsWith(
+    msgs(r),
+    "NOTE: Invalid argument(s) to the exponential operator \"**\" at line 1 column"
+  )))
   expect_true(any(startsWith(msgs(r), "NOTE: Mathematical operations could not be performed")))
   expect_true(any(grepl("_ERROR_=1", msgs(r), fixed = TRUE)))
 })
@@ -252,17 +291,25 @@ test_that("** of a negative base and a non-integer exponent is an invalid argume
   expect_true(is.na(r$work$t$x))
   expect_identical(r$work$t$e, 1)
   expect_identical(r$work$t$c, -8)
-  expect_true(any(startsWith(msgs(r), "NOTE: Invalid argument(s) to the exponential operator \"**\" at line 1 column")))
+  expect_true(any(startsWith(
+    msgs(r),
+    "NOTE: Invalid argument(s) to the exponential operator \"**\" at line 1 column"
+  )))
 })
 
 test_that("invalid ** of constant operands is folded at compile time", {
   old <- options(sasonr.step_notes = TRUE)
   on.exit(options(old))
-  r <- sas_run("data t; x1 = 0 ** -1; x2 = 0 ** (1-1); x3 = 2 ** 1024; x4 = (-8) ** (1/3); x5 = 2 ** 0.5; e = _error_; run;")
+  r <- sas_run(
+    "data t; x1 = 0 ** -1; x2 = 0 ** (1-1); x3 = 2 ** 1024; x4 = (-8) ** (1/3); x5 = 2 ** 0.5; e = _error_; run;"
+  )
   w <- r$work$t
   expect_true(all(is.na(c(w$x1, w$x2, w$x3, w$x4))))
   expect_equal(w$x5, sqrt(2))
   expect_identical(w$e, 0)
-  expect_identical(sum(msgs(r) == "NOTE: Invalid argument(s) to the exponential operator \"**\"."), 4L)
+  expect_identical(
+    sum(msgs(r) == "NOTE: Invalid argument(s) to the exponential operator \"**\"."),
+    4L
+  )
   expect_false(any(grepl("Mathematical operations|too large", msgs(r))))
 })

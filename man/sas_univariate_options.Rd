@@ -29,7 +29,11 @@ procedure, not an option.
 \examples{
 sas_univariate_options(noprint = TRUE, pctldef = 4)
 df <- data.frame(x = c(1, 2, 4, 8))
-res <- df |> sas_proc_univariate(options = sas_univariate_options(noprint = TRUE), var = x,
-                                 output = sas_stats_output(out = "q", median = md, q3 = up))
+res <- df |>
+  sas_proc_univariate(
+    options = sas_univariate_options(noprint = TRUE),
+    var = x,
+    output = sas_stats_output(out = "q", median = md, q3 = up)
+  )
 sas_out(res, "q")
 }

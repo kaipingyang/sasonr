@@ -33,7 +33,10 @@ test_that("the right operand of AND / OR runs only on the rows the left one does
   expect_identical(sas_rt_or_sc(5, b), 1)
   expect_null(seen)
   # the values of LAG calls are passed in for every row
-  expect_identical(sas_rt_and_sc(c(1, 0, 1), function(i, p) p[[1]][i], list(c(0, 7, 3))), c(0, 0, 1))
+  expect_identical(
+    sas_rt_and_sc(c(1, 0, 1), function(i, p) p[[1]][i], list(c(0, 7, 3))),
+    c(0, 0, 1)
+  )
 })
 
 test_that("short-circuit AND / OR in vectorised steps: no NOTE, LAG queue on every row", {
@@ -54,11 +57,18 @@ test_that("short-circuit AND / OR in vectorised steps: no NOTE, LAG queue on eve
     expect_identical(res$work$d$f, c(NA_real_, 1, NA_real_, 1), info = level)
     m <- msgs(res)
     # only IFN (line 10) divides by zero
-    expect_identical(grep("Division by zero", m, value = TRUE),
-                     "NOTE: Division by zero detected at line 10 column 35.", info = level)
+    expect_identical(
+      grep("Division by zero", m, value = TRUE),
+      "NOTE: Division by zero detected at line 10 column 35.",
+      info = level
+    )
     expect_identical(sum(grepl("_ERROR_=1", m)), 1L, info = level)
     # the division's place in the step-end NOTE
-    expect_identical(sum(grepl("^NOTE: Mathematical operations could not be performed", m)), 1L, info = level)
+    expect_identical(
+      sum(grepl("^NOTE: Mathematical operations could not be performed", m)),
+      1L,
+      info = level
+    )
     expect_true(any(grepl("^ +1 at 10:35 *$", m)), info = level)
   }
 })
@@ -110,6 +120,12 @@ run;
   for (level in c("auto", "L3")) {
     res <- sas_run(code, level = level)
     expect_identical(res$work$d$r, 0, info = level)
-    expect_true(any(grepl("Invalid argument\\(s\\) to the exponential operator .* at line 2 column", msgs(res))), info = level)
+    expect_true(
+      any(grepl(
+        "Invalid argument\\(s\\) to the exponential operator .* at line 2 column",
+        msgs(res)
+      )),
+      info = level
+    )
   }
 })

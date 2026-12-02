@@ -83,12 +83,21 @@
 #' @noRd
 ds_opts_record <- function(d) {
   o <- d$options
-  structure(list(
-    name = d$name,
-    keep = o$keep, drop = o$drop, rename = o$rename, where = o$where,
-    in_var = o$in_var, firstobs = o$firstobs, obs = o$obs,
-    vars = d$vars, out_names = d$out_names
-  ), class = "sas_ds_opts")
+  structure(
+    list(
+      name = d$name,
+      keep = o$keep,
+      drop = o$drop,
+      rename = o$rename,
+      where = o$where,
+      in_var = o$in_var,
+      firstobs = o$firstobs,
+      obs = o$obs,
+      vars = d$vars,
+      out_names = d$out_names
+    ),
+    class = "sas_ds_opts"
+  )
 }
 
 #' Code that reads an input data set with its options applied
@@ -103,23 +112,41 @@ ds_opts_record <- function(d) {
 #' @noRd
 ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL) {
   args <- list(rlang::sym("work"), rec$name)
-  if (!is.null(rec$keep) || !is.null(rec$drop)) args$keep <- cg_val(rec$vars)
-  if (!is.null(rec$rename)) args$rename <- rlang::call2("c", !!!as.list(rec$rename))
+  if (!is.null(rec$keep) || !is.null(rec$drop)) {
+    args$keep <- cg_val(rec$vars)
+  }
+  if (!is.null(rec$rename)) {
+    args$rename <- rlang::call2("c", !!!as.list(rec$rename))
+  }
   x <- cgi(cg_call("sas_rt_ds", args))
-  if (obs_col) x <- cgi_pipe(x, quote(dplyr::mutate(.obs = dplyr::row_number())))
+  if (obs_col) {
+    x <- cgi_pipe(x, quote(dplyr::mutate(.obs = dplyr::row_number())))
+  }
   where_stage <- function(e) {
     wcx <- new_cx("vec", an)
     wcx$where <- TRUE
     cg_call("dplyr::filter", list(rlang::expr(sas_rt_where_cond(sas_rt_true(!!gen_lang(e, wcx))))))
   }
-  if (!is.null(rec$where)) x <- cgi_pipe(x, where_stage(rec$where))
+  if (!is.null(rec$where)) {
+    x <- cgi_pipe(x, where_stage(rec$where))
+  }
   # the WHERE statement condition applies to every input data set without a
   # WHERE= option (the data set option takes precedence), before FIRSTOBS=/OBS=
-  if (!is.null(where) && is.null(rec$where)) x <- cgi_pipe(x, where_stage(where))
+  if (!is.null(where) && is.null(rec$where)) {
+    x <- cgi_pipe(x, where_stage(where))
+  }
   # FIRSTOBS= / OBS= count observations that satisfy WHERE= and WHERE
   if (!is.null(rec$firstobs) || !is.null(rec$obs)) {
-    x <- cgi_pipe(x, cg_call("sas_rt_obs_window", list(if (!is.null(rec$firstobs)) cg_num(rec$firstobs),
-                                                    if (!is.null(rec$obs)) cg_num(rec$obs))))
+    x <- cgi_pipe(
+      x,
+      cg_call(
+        "sas_rt_obs_window",
+        list(
+          if (!is.null(rec$firstobs)) cg_num(rec$firstobs),
+          if (!is.null(rec$obs)) cg_num(rec$obs)
+        )
+      )
+    )
   }
   # values from a data set whose character variable is longer than the PDV
   # variable (defined by an earlier data set) are truncated
@@ -129,14 +156,25 @@ ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL) {
     for (j in seq_along(rec$vars)) {
       inf <- an$info[[rec$out_names[j]]]
       ml <- m$len[[rec$vars[j]]]
-      if (identical(m$type[[rec$vars[j]]], "char") && identical(inf$type, "char") && !is.null(ml) && ml > inf$len) {
+      if (
+        identical(m$type[[rec$vars[j]]], "char") &&
+          identical(inf$type, "char") &&
+          !is.null(ml) &&
+          ml > inf$len
+      ) {
         tr[[rec$out_names[j]]] <- vctrs::vec_cast(inf$len, integer())
       }
     }
     if (length(tr) > 0) x <- cgi_pipe(x, rlang::call2("sas_rt_trunc_chars", cg_val(tr)))
   }
   wexpr <- rec$where %||% where
-  cgi_pipe(x, cg_call("sas_rt_note_read", c(list(rec$name), if (!is.null(wexpr)) list(where = where_text(wexpr)))))
+  cgi_pipe(
+    x,
+    cg_call(
+      "sas_rt_note_read",
+      c(list(rec$name), if (!is.null(wexpr)) list(where = where_text(wexpr)))
+    )
+  )
 }
 
 #' KEEP=, DROP= and RENAME= on an output data set
@@ -168,21 +206,36 @@ ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL) {
 #' @noRd
 ds_out_plan <- function(vars, opts, file, line = NULL, rename_rules = FALSE) {
   warn <- character()
-  never <- function(v) paste0("WARNING: The variable ", v, " in the DROP, KEEP, or RENAME list has never been referenced.")
-  if (!is.null(opts$where)) abort_unsupported("WHERE= on an output data set", line)
+  never <- function(v) {
+    paste0(
+      "WARNING: The variable ",
+      v,
+      " in the DROP, KEEP, or RENAME list has never been referenced."
+    )
+  }
+  if (!is.null(opts$where)) {
+    abort_unsupported("WHERE= on an output data set", line)
+  }
   keep <- vars
   if (!is.null(opts$keep)) {
     items <- resolve_ds_items(opts$keep, vars, line)
     miss <- setdiff(items, vars)
     if (length(miss) > 0) {
-      if (length(items) > 1) abort_unsupported("KEEP= on an output data set naming a variable that is not on it, among other variables", line)
+      if (length(items) > 1) {
+        abort_unsupported(
+          "KEEP= on an output data set naming a variable that is not on it, among other variables",
+          line
+        )
+      }
       warn <- c(warn, never(ds_item_text(opts$keep, miss)))
     }
     keep <- intersect(vars, items)
   }
   if (!is.null(opts$drop)) {
     items <- resolve_ds_items(opts$drop, vars, line)
-    if (length(setdiff(items, vars)) > 0) abort_unsupported("DROP= on an output data set naming a variable that is not on it", line)
+    if (length(setdiff(items, vars)) > 0) {
+      abort_unsupported("DROP= on an output data set naming a variable that is not on it", line)
+    }
     keep <- setdiff(keep, items)
   }
   out <- keep
@@ -190,7 +243,9 @@ ds_out_plan <- function(vars, opts, file, line = NULL, rename_rules = FALSE) {
   if (length(rn) > 0) {
     hit <- match(names(rn), keep)
     if (anyNA(hit)) {
-      if (length(rn) > 1 || !rename_rules) abort_unsupported("RENAME= on an output data set naming a variable that is not on it", line)
+      if (length(rn) > 1 || !rename_rules) {
+        abort_unsupported("RENAME= on an output data set naming a variable that is not on it", line)
+      }
       warn <- c(warn, never(names(rn)))
     } else {
       out[hit] <- unname(rn)
@@ -199,12 +254,17 @@ ds_out_plan <- function(vars, opts, file, line = NULL, rename_rules = FALSE) {
         if (length(rn) > 1 || !rename_rules || match(clash, keep) < hit) {
           abort_unsupported("RENAME= on an output data set to the name of another variable", line)
         }
-        warn <- c(warn, paste0("WARNING: Variable ", clash, " already exists on file WORK.", toupper(file), "."))
+        warn <- c(
+          warn,
+          paste0("WARNING: Variable ", clash, " already exists on file WORK.", toupper(file), ".")
+        )
         k <- match(clash, keep)
         keep <- keep[-k]
         out <- out[-k]
       }
-      if (anyDuplicated(out)) abort_unsupported("RENAME= on an output data set giving two variables one name", line)
+      if (anyDuplicated(out)) {
+        abort_unsupported("RENAME= on an output data set giving two variables one name", line)
+      }
     }
   }
   list(vars = keep, names = out, warnings = warn)
@@ -220,15 +280,21 @@ ds_out_plan <- function(vars, opts, file, line = NULL, rename_rules = FALSE) {
 #' @return `list(data, meta)`.
 #' @noRd
 proc_out_options <- function(df, m, opts, line = NULL, file = "", warned = FALSE) {
-  if (length(opts) == 0) return(list(data = df, meta = m))
+  if (length(opts) == 0) {
+    return(list(data = df, meta = m))
+  }
   plan <- ds_out_plan(m$vars, opts, file, line)
-  if (length(plan$warnings) > 0 && !warned) abort_unsupported(sub("^WARNING: ", "", plan$warnings[1]), line)
+  if (length(plan$warnings) > 0 && !warned) {
+    abort_unsupported(sub("^WARNING: ", "", plan$warnings[1]), line)
+  }
   keep <- plan$vars
   new <- plan$names
   df <- df[keep]
   ren <- function(l) {
     l <- l[intersect(keep, names(l))]
-    if (length(l) == 0) return(l)
+    if (length(l) == 0) {
+      return(l)
+    }
     names(l) <- new[match(names(l), keep)]
     l
   }
@@ -236,8 +302,18 @@ proc_out_options <- function(df, m, opts, line = NULL, file = "", warned = FALSE
   ch <- new != keep
   disp[ch] <- as.list(new[ch])
   names(df) <- new
-  list(data = df, meta = list(vars = new, type = ren(m$type), len = ren(m$len), formats = ren(m$formats),
-                             informats = ren(m$informats), labels = ren(m$labels), disp = stats::setNames(disp, new)))
+  list(
+    data = df,
+    meta = list(
+      vars = new,
+      type = ren(m$type),
+      len = ren(m$len),
+      formats = ren(m$formats),
+      informats = ren(m$informats),
+      labels = ren(m$labels),
+      disp = stats::setNames(disp, new)
+    )
+  )
 }
 
 #' KEEP=, DROP= and RENAME= on an input data set
@@ -262,30 +338,61 @@ proc_out_options <- function(df, m, opts, line = NULL, file = "", warned = FALSE
 #'   after RENAME=.
 #' @noRd
 ds_in_plan <- function(vars, opts, file, line = NULL, sql = FALSE) {
-  invalid <- paste0("\nERROR: Invalid DROP, KEEP, or RENAME option on file WORK.", toupper(file), ".")
+  invalid <- paste0(
+    "\nERROR: Invalid DROP, KEEP, or RENAME option on file WORK.",
+    toupper(file),
+    "."
+  )
   err <- function(msg, syntax = FALSE) {
-    if (sql || syntax) abort_syntax(paste0(msg, invalid), line) else abort_runtime(paste0(msg, invalid), line)
+    if (sql || syntax) {
+      abort_syntax(paste0(msg, invalid), line)
+    } else {
+      abort_runtime(paste0(msg, invalid), line)
+    }
   }
   for (opt in c("keep", "drop")) {
-    if (is.null(opts[[opt]])) next
+    if (is.null(opts[[opt]])) {
+      next
+    }
     miss <- setdiff(resolve_ds_items(opts[[opt]], vars, line), vars)
     if (length(miss) > 0) {
-      err(paste0("The variable ", ds_item_text(opts[[opt]], miss[1]), " in the DROP, KEEP, or RENAME list has never been referenced."))
+      err(paste0(
+        "The variable ",
+        ds_item_text(opts[[opt]], miss[1]),
+        " in the DROP, KEEP, or RENAME list has never been referenced."
+      ))
     }
   }
   keep <- vars
-  if (!is.null(opts$keep)) keep <- intersect(keep, resolve_ds_items(opts$keep, vars, line))
-  if (!is.null(opts$drop)) keep <- setdiff(keep, resolve_ds_items(opts$drop, vars, line))
+  if (!is.null(opts$keep)) {
+    keep <- intersect(keep, resolve_ds_items(opts$keep, vars, line))
+  }
+  if (!is.null(opts$drop)) {
+    keep <- setdiff(keep, resolve_ds_items(opts$drop, vars, line))
+  }
   out <- keep
   if (!is.null(opts$rename)) {
     old <- names(opts$rename)
-    if (any(!old %in% keep & old %in% vars)) abort_unsupported("RENAME= of a variable that KEEP=/DROP= removes", line)
-    if (any(!old %in% vars)) err(paste0("Variable ", old[!old %in% vars][1], " is not on file WORK.", toupper(file), "."))
+    if (any(!old %in% keep & old %in% vars)) {
+      abort_unsupported("RENAME= of a variable that KEEP=/DROP= removes", line)
+    }
+    if (any(!old %in% vars)) {
+      err(paste0("Variable ", old[!old %in% vars][1], " is not on file WORK.", toupper(file), "."))
+    }
     out[match(old, keep)] <- unname(opts$rename)
   }
   if (anyDuplicated(out)) {
-    if (sql) abort_unsupported("RENAME= in PROC SQL giving two columns one name", line)
-    err(sprintf("Variable %s already exists on file WORK.%s.", out[anyDuplicated(out)], toupper(file)), syntax = TRUE)
+    if (sql) {
+      abort_unsupported("RENAME= in PROC SQL giving two columns one name", line)
+    }
+    err(
+      sprintf(
+        "Variable %s already exists on file WORK.%s.",
+        out[anyDuplicated(out)],
+        toupper(file)
+      ),
+      syntax = TRUE
+    )
   }
   list(vars = keep, names = out)
 }

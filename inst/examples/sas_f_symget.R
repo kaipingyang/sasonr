@@ -2,11 +2,11 @@
 
 # SYMGET returns the value of the macro variable mv, which was set with a LET
 # statement.
-sas_f_symget(list2env(list(mv = "hello")), "mv")  # symget('mv') = "hello"
+sas_f_symget(list2env(list(mv = "hello")), "mv") # symget('mv') = "hello"
 
 # Macro variable names are not case sensitive.
-sas_f_symget(list2env(list(mv = "hello")), "MV")  # symget('MV') = "hello"
+sas_f_symget(list2env(list(mv = "hello")), "MV") # symget('MV') = "hello"
 
 # A name with a leading blank is invalid, so the result is blank (with a note
 # in the log).
-sas_f_symget(list2env(list(mv = "hello")), " mv ")  # symget(' mv ') = ""
+sas_f_symget(list2env(list(mv = "hello")), " mv ") # symget(' mv ') = ""

@@ -28,10 +28,10 @@ Survival function. See the \href{https://documentation.sas.com/doc/en/lefunction
 old <- options(sasonr.strict = FALSE)
 
 # Exponential distribution with the default scale 1: P(X > 1) = exp(-1).
-sas_f_sdf("EXPONENTIAL", 1)  # sdf('EXPONENTIAL', 1) = 0.367879441171442
+sas_f_sdf("EXPONENTIAL", 1) # sdf('EXPONENTIAL', 1) = 0.367879441171442
 
 # A missing quantile gives a missing result.
-sas_f_sdf("NORMAL", NA_real_)  # sdf('NORMAL', .) = .
+sas_f_sdf("NORMAL", NA_real_) # sdf('NORMAL', .) = .
 
 options(old)
 }

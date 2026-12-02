@@ -59,21 +59,34 @@ ROUNDE 99999.45 0.1
 test_that("a type-level unsupported construct fails loud and is not re-run", {
   # a character IF condition in a branch that does not run is not re-run row
   # by row (that run would miss the conversion NOTE)
-  expect_error(sas_run("data a; input x c $; if x = 1 then y = 1; else if c then y = 2; datalines;
+  expect_error(
+    sas_run(
+      "data a; input x c $; if x = 1 then y = 1; else if c then y = 2; datalines;
 1 a
 ;
-"), class = "sasonr_unsupported")
-  expect_error(sas_run("data a; input x c $; if c; datalines;
+"
+    ),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(
+      "data a; input x c $; if c; datalines;
 1 a
 ;
-"), class = "sasonr_unsupported")
+"
+    ),
+    class = "sasonr_unsupported"
+  )
   # the run-time safety net is not re-run either
   e <- tryCatch(sasonr:::sas_rt_true("a"), error = identity)
   expect_s3_class(e, "sasonr_unsupported_construct")
   e <- tryCatch(sasonr:::sas_cmp("a", 1), error = identity)
   expect_s3_class(e, "sasonr_unsupported_construct")
   # a translation-time unsupported construct in a vectorised step: loud
-  expect_error(sas_run("data a; x = 1; if x = 2 then y = _infile_; run;"), class = "sasonr_unsupported")
+  expect_error(
+    sas_run("data a; x = 1; if x = 2 then y = _infile_; run;"),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("a step exception in a branch that does not run is not reported", {
@@ -83,7 +96,10 @@ test_that("a step exception in a branch that does not run is not reported", {
   expect_identical(res$work$a$y, 3)
   expect_false(any(grepl("exception", msgs(res))))
   # taken: the exception (row-by-row run) as before
-  res <- sas_run("data a; x = 2; if x = 2 then y = constant('EXACTINT', 1E300); else y = 3; run;", on_error = "sas")
+  res <- sas_run(
+    "data a; x = 2; if x = 2 then y = constant('EXACTINT', 1E300); else y = 3; run;",
+    on_error = "sas"
+  )
   expect_true(any(grepl("An exception has been encountered", msgs(res))))
   expect_identical(nrow(res$work$a), 0L)
 })
@@ -96,17 +112,24 @@ test_that("a step that always falls back runs once vectorised and once row by ro
     orig(...)
   })
   rows <- paste(rep("ROUND 99999.45 0.1", 200), collapse = "\n")
-  res <- sas_run(paste0("data a; input f :$8. x u; select (f); when ('ROUND') r = round(x, u);
-    when ('ROUNDE') r = rounde(x, u); otherwise r = -1; end; datalines;\n", rows, "\n;\n"))
+  res <- sas_run(paste0(
+    "data a; input f :$8. x u; select (f); when ('ROUND') r = round(x, u);
+    when ('ROUNDE') r = rounde(x, u); otherwise r = -1; end; datalines;\n",
+    rows,
+    "\n;\n"
+  ))
   expect_identical(n, 2L)
   expect_identical(unique(res$work$a$r), 99999.5)
 })
 
 test_that("the character IF check skips errors.R's variable stand-ins", {
-  res <- sas_run("data d; input x k $; datalines;
+  res <- sas_run(
+    "data d; input x k $; datalines;
 1 a
 ;
-data w; set d; snd = (k =* \"a\"); run;", on_error = "sas")
+data w; set d; snd = (k =* \"a\"); run;",
+    on_error = "sas"
+  )
   expect_identical(res$status, "error")
   expect_true("w" %in% ls(res$work))
 })

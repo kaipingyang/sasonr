@@ -61,7 +61,12 @@ and checked by the same rules. The data sets (\code{base}, \code{compare}, \code
 sas_compare_options(brief = TRUE, method = "absolute", criterion = 0.01)
 a <- data.frame(id = c(1, 2, 3), x = c(1, 2, 3))
 b <- data.frame(id = c(1, 2, 3), x = c(1, 2, 3.001))
-res <- a |> sas_proc_compare(compare = b, id = id, out = "diffs",
-                             options = sas_compare_options(noprint = TRUE, outnoequal = TRUE))
+res <- a |>
+  sas_proc_compare(
+    compare = b,
+    id = id,
+    out = "diffs",
+    options = sas_compare_options(noprint = TRUE, outnoequal = TRUE)
+  )
 sas_out(res, "diffs")
 }

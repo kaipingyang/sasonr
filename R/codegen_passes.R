@@ -26,10 +26,7 @@ codegen_pass_table <- function() {
 }
 
 codegen_pass_fun <- function(id) {
-  switch(id,
-    by_first_value = pass_by_first_value,
-    unused_first_last = pass_unused_first_last
-  )
+  switch(id, by_first_value = pass_by_first_value, unused_first_last = pass_unused_first_last)
 }
 
 # The passes that run, in table order.
@@ -37,18 +34,25 @@ codegen_passes_on <- function() {
   ids <- codegen_pass_table()$id
   sel <- getOption("sasonr.passes", ids)
   if (!is.character(sel)) {
-    rlang::abort("Option `sasonr.passes` must be a character vector of pass ids.", class = "sasonr_error")
+    rlang::abort(
+      "Option `sasonr.passes` must be a character vector of pass ids.",
+      class = "sasonr_error"
+    )
   }
   bad <- setdiff(sel, ids)
   if (length(bad)) {
-    rlang::abort(paste0("Unknown pass in option `sasonr.passes`: ", paste(bad, collapse = ", "), "."),
-                 class = "sasonr_error")
+    rlang::abort(
+      paste0("Unknown pass in option `sasonr.passes`: ", paste(bad, collapse = ", "), "."),
+      class = "sasonr_error"
+    )
   }
   ids[ids %in% sel]
 }
 
 apply_codegen_passes <- function(stages, facts) {
-  for (id in codegen_passes_on()) stages <- codegen_pass_fun(id)(stages, facts)
+  for (id in codegen_passes_on()) {
+    stages <- codegen_pass_fun(id)(stages, facts)
+  }
   stages
 }
 
@@ -56,23 +60,48 @@ apply_codegen_passes <- function(stages, facts) {
 
 # Names that make an expression read columns by string or selection, so the
 # set of columns of the data matters to it.
-pass_all_cols <- c("pick", "across", "c_across", "cur_data", "cur_data_all", "everything", "all_of", "any_of",
-                   ".data", "starts_with", "ends_with", "matches", "contains", "num_range", "where", "get", "mget")
+pass_all_cols <- c(
+  "pick",
+  "across",
+  "c_across",
+  "cur_data",
+  "cur_data_all",
+  "everything",
+  "all_of",
+  "any_of",
+  ".data",
+  "starts_with",
+  "ends_with",
+  "matches",
+  "contains",
+  "num_range",
+  "where",
+  "get",
+  "mget"
+)
 
 # Every name and string an expression mentions.
 pass_used_names <- function(e) {
   strings <- function(x) {
     # (the empty default of a formal argument)
-    if (missing(x)) return(character())
-    if (is.character(x)) return(x)
-    if (is.call(x) || is.pairlist(x)) return(unlist(lapply(as.list(x), strings)))
+    if (missing(x)) {
+      return(character())
+    }
+    if (is.character(x)) {
+      return(x)
+    }
+    if (is.call(x) || is.pairlist(x)) {
+      return(unlist(lapply(as.list(x), strings)))
+    }
     character()
   }
   c(all.names(e), strings(e))
 }
 
 stage_used_names <- function(st) {
-  if (st$kind == "mutate") return(unlist(lapply(st$code, pass_used_names)))
+  if (st$kind == "mutate") {
+    return(unlist(lapply(st$code, pass_used_names)))
+  }
   pass_used_names(st$code)
 }
 
@@ -93,15 +122,26 @@ reads_all_after <- function(stages, k, facts) {
 pass_unused_first_last <- function(stages, facts) {
   for (k in seq_along(stages)) {
     st <- stages[[k]]
-    if (st$kind != "mutate") next
+    if (st$kind != "mutate") {
+      next
+    }
     nms <- names(st$code)
-    flag <- vapply(seq_along(st$code), function(j) {
-      e <- st$code[[j]]
-      grepl("^(first|last)\\.", nms[j]) && is.call(e) &&
-        (identical(e[[1]], quote(sas_rt_first)) || identical(e[[1]], quote(sas_rt_last)))
-    }, logical(1))
-    if (!any(flag)) next
-    if (reads_all_after(stages, k, facts)) next
+    flag <- vapply(
+      seq_along(st$code),
+      function(j) {
+        e <- st$code[[j]]
+        grepl("^(first|last)\\.", nms[j]) &&
+          is.call(e) &&
+          (identical(e[[1]], quote(sas_rt_first)) || identical(e[[1]], quote(sas_rt_last)))
+      },
+      logical(1)
+    )
+    if (!any(flag)) {
+      next
+    }
+    if (reads_all_after(stages, k, facts)) {
+      next
+    }
     later <- c(unlist(lapply(stages[seq_along(stages) > k], stage_used_names)), facts$reads_after)
     drop <- logical(length(nms))
     for (j in which(flag)) {
@@ -109,7 +149,9 @@ pass_unused_first_last <- function(stages, facts) {
       same <- unlist(lapply(st$code[seq_along(st$code) > j], pass_used_names))
       drop[j] <- !nms[j] %in% c(same, later) && !nms[j] %in% nms[seq_along(nms) > j]
     }
-    if (!any(drop)) next
+    if (!any(drop)) {
+      next
+    }
     stages[[k]]$code <- st$code[!drop]
   }
   Filter(function(st) st$kind != "mutate" || length(st$code) > 0, stages)
@@ -142,34 +184,78 @@ pass_unused_first_last <- function(stages, facts) {
 pass_by_first_value <- function(stages, facts) {
   an <- facts$an
   plan <- an$carry_plan
-  if (!length(plan) || is.null(an$by)) return(stages)
+  if (!length(plan) || is.null(an$by)) {
+    return(stages)
+  }
   for (v in names(plan)) {
     p <- plan[[v]]
-    if (length(p$sets) != 1L) next
-    if (!identical(an$info[[v]]$type, "num")) next
+    if (length(p$sets) != 1L) {
+      next
+    }
+    if (!identical(an$info[[v]]$type, "num")) {
+      next
+    }
     cv <- sprintf(".cv_%s_1", v)
     cs <- sprintf(".cs_%s_1", v)
-    k <- which(vapply(stages, function(st) st$kind == "mutate" && identical(names(st$code), c(cv, cs)), logical(1)))
-    if (length(k) != 1L || k >= length(stages)) next
+    k <- which(vapply(
+      stages,
+      function(st) st$kind == "mutate" && identical(names(st$code), c(cv, cs)),
+      logical(1)
+    ))
+    if (length(k) != 1L || k >= length(stages)) {
+      next
+    }
     nxt <- stages[[k + 1L]]
-    if (nxt$kind != "mutate" || !identical(names(nxt$code), v)) next
+    if (nxt$kind != "mutate" || !identical(names(nxt$code), v)) {
+      next
+    }
     carry <- nxt$code[[1]]
-    if (!is.call(carry) || !identical(carry[[1]], quote(sas_rt_carry)) ||
+    if (
+      !is.call(carry) ||
+        !identical(carry[[1]], quote(sas_rt_carry)) ||
         !identical(carry[[2]], rlang::call2("list", rlang::sym(cv))) ||
-        !identical(carry[[3]], rlang::call2("list", rlang::sym(cs)))) next
+        !identical(carry[[3]], rlang::call2("list", rlang::sym(cs)))
+    ) {
+      next
+    }
     x <- stages[[k]]$code[[1]]
     cond <- stages[[k]]$code[[2]]
-    if (!is.symbol(x)) next
-    if (!is.call(cond) || !identical(cond[[1]], quote(sas_rt_true)) || length(cond) != 2L || !is.symbol(cond[[2]])) next
+    if (!is.symbol(x)) {
+      next
+    }
+    if (
+      !is.call(cond) ||
+        !identical(cond[[1]], quote(sas_rt_true)) ||
+        length(cond) != 2L ||
+        !is.symbol(cond[[2]])
+    ) {
+      next
+    }
     flag <- as.character(cond[[2]])
     b <- sub("^first\\.", "", flag)
-    if (!startsWith(flag, "first.") || !b %in% an$by$vars) next
-    if (!first_flag_is_input(stages, k, flag, an$by$vars)) next
-    if (reads_all_after(stages, k + 1L, facts)) next
+    if (!startsWith(flag, "first.") || !b %in% an$by$vars) {
+      next
+    }
+    if (!first_flag_is_input(stages, k, flag, an$by$vars)) {
+      next
+    }
+    if (reads_all_after(stages, k + 1L, facts)) {
+      next
+    }
     new <- list(
-      list(kind = "raw", code = rlang::call2(quote(dplyr::group_by), .grp = rlang::call2("cumsum", rlang::sym(flag)))),
-      list(kind = "mutate", code = stats::setNames(list(
-        rlang::call2("as.numeric", rlang::call2(quote(dplyr::first), x))), v)),
+      list(
+        kind = "raw",
+        code = rlang::call2(quote(dplyr::group_by), .grp = rlang::call2("cumsum", rlang::sym(flag)))
+      ),
+      list(
+        kind = "mutate",
+        code = stats::setNames(
+          list(
+            rlang::call2("as.numeric", rlang::call2(quote(dplyr::first), x))
+          ),
+          v
+        )
+      ),
       list(kind = "raw", code = quote(dplyr::ungroup()))
     )
     stages <- c(stages[seq_len(k - 1L)], new, stages[seq_along(stages) > k + 1L])
@@ -188,12 +274,18 @@ first_flag_is_input <- function(stages, k, flag, by) {
     st <- stages[[i]]
     if (st$kind == "mutate") {
       if (flag %in% names(st$code)) {
-        if (!identical(st$code[[flag]], keys) || sum(names(st$code) == flag) != 1L) return(FALSE)
+        if (!identical(st$code[[flag]], keys) || sum(names(st$code) == flag) != 1L) {
+          return(FALSE)
+        }
         set_at <- c(set_at, i)
       }
       next
     }
-    if (st$kind == "raw" && is.call(st$code) && identical(st$code[[1]], quote(sas_rt_check_sorted))) next
+    if (
+      st$kind == "raw" && is.call(st$code) && identical(st$code[[1]], quote(sas_rt_check_sorted))
+    ) {
+      next
+    }
     return(FALSE)
   }
   length(set_at) == 1L

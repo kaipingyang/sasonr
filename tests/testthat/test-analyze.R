@@ -9,7 +9,10 @@ test_that("pure row-wise steps are L1", {
 })
 
 test_that("recognised cross-row patterns are L2", {
-  expect_equal(level_of("data b; set a; by g; if first.g then n = 0; n + v; if last.g then output; run;", dat), "L2")
+  expect_equal(
+    level_of("data b; set a; by g; if first.g then n = 0; n + v; if last.g then output; run;", dat),
+    "L2"
+  )
   expect_equal(level_of("data b; set a; p = lag(v); run;", dat), "L2")
   expect_equal(level_of("data b; set a end = e; if e then x = 1; run;", dat), "L2")
 })
@@ -23,7 +26,9 @@ test_that("anything else falls back to L3", {
 })
 
 test_that("PDV types and lengths follow first use", {
-  an <- sas_analyze(sas_parse("data _null_; x='ab'; x='abcd'; if 0 then y='long text'; y='hi'; z = x || '|'; run;")$steps[[1]])
+  an <- sas_analyze(sas_parse(
+    "data _null_; x='ab'; x='abcd'; if 0 then y='long text'; y='hi'; z = x || '|'; run;"
+  )$steps[[1]])
   expect_equal(an$info$x$len, 2L)
   expect_equal(an$info$y$len, 9L)
   expect_equal(an$info$z$len, 3L)
@@ -31,15 +36,26 @@ test_that("PDV types and lengths follow first use", {
 
 test_that("unknown functions and formats fail loud", {
   # not a SAS 9.4 function: the compile-time ERROR 68-185
-  expect_error(sas_translate("data _null_; x = notafunction(1); run;"), class = "sasonr_syntax_error")
-  expect_error(sas_translate("data _null_; x = 1; put x= mystery8.; run;"), class = "sasonr_unsupported")
+  expect_error(
+    sas_translate("data _null_; x = notafunction(1); run;"),
+    class = "sasonr_syntax_error"
+  )
+  expect_error(
+    sas_translate("data _null_; x = 1; put x= mystery8.; run;"),
+    class = "sasonr_unsupported"
+  )
   # a character value of another shape than a variable or a quoted string as a number
-  expect_error(sas_translate("data _null_; x = substr('12', 1, 1) + 1; run;"), class = "sasonr_unsupported")
+  expect_error(
+    sas_translate("data _null_; x = substr('12', 1, 1) + 1; run;"),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("implicit conversions: character values in arithmetic and comparisons, numbers assigned to character variables", {
   withr::local_options(sasonr.step_notes = TRUE)
-  r <- sas_run("data out;\n  length c $6 d $8;\n  c = 'abc'; e = '12';\n  n = 3;\n  s = n + c;\n  t = n + e;\n  if e > n then f = 1;\n  d = n;\nrun;")
+  r <- sas_run(
+    "data out;\n  length c $6 d $8;\n  c = 'abc'; e = '12';\n  n = 3;\n  s = n + c;\n  t = n + e;\n  if e > n then f = 1;\n  d = n;\nrun;"
+  )
   expect_identical(r$work$out$s, NA_real_)
   expect_identical(r$work$out$t, 15)
   expect_identical(r$work$out$f, 1)
@@ -50,11 +66,13 @@ test_that("implicit conversions: character values in arithmetic and comparisons,
   expect_true(any(grepl("^NOTE: Numeric values have been converted", m)))
 })
 
-adlb <- list(adlb = data.frame(
-  usubjid = c("01", "01", "01", "02", "02", "03", "03"),
-  aval = c(10, 12, NA, 5, 7, 9, 4),
-  ablfl = c("Y", "", "", "", "Y", "", "Y")
-))
+adlb <- list(
+  adlb = data.frame(
+    usubjid = c("01", "01", "01", "02", "02", "03", "03"),
+    aval = c(10, 12, NA, 5, 7, 9, 4),
+    ablfl = c("Y", "", "", "", "Y", "", "Y")
+  )
+)
 
 test_that("baseline carry-forward (retain + first./condition) is L2 and equals L3", {
   codes <- c(
@@ -97,7 +115,10 @@ test_that("carry-forward shapes that depend on state stay L3", {
 
 test_that("a numeric expression operand of || is converted at its operator, places in column order", {
   withr::local_options(sasonr.step_notes = TRUE)
-  r <- sas_run("data x;\n  a=0; b=0; c=0;\n  r = a + b || c;\n  s = - a || b;\nrun;", on_error = "sas")
+  r <- sas_run(
+    "data x;\n  a=0; b=0; c=0;\n  r = a + b || c;\n  s = - a || b;\nrun;",
+    on_error = "sas"
+  )
   l <- as.character(sas_log(r))
   k <- grep("^NOTE: Numeric values have been converted to character values", l)
   expect_match(l[k + 1L], "3:9 +3:16 +4:7 +4:14")

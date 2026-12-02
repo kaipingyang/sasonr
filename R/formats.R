@@ -15,7 +15,13 @@
 
 fmt_spec <- function(name = "", w = NA_integer_, d = NA_integer_, char = FALSE) {
   text <- paste0(if (char) "$", name, if (!is.na(w)) w, ".", if (!is.na(d)) d)
-  list(name = name, w = vctrs::vec_cast(w, integer()), d = vctrs::vec_cast(d, integer()), char = char, text = text)
+  list(
+    name = name,
+    w = vctrs::vec_cast(w, integer()),
+    d = vctrs::vec_cast(d, integer()),
+    char = char,
+    text = text
+  )
 }
 
 #' Parse a format or informat name held in a string (`"date9."`, `"$char10."`)
@@ -23,8 +29,12 @@ fmt_spec <- function(name = "", w = NA_integer_, d = NA_integer_, char = FALSE) 
 sas_fmt_text <- function(text) {
   s <- tolower(strip_both(text))
   char <- startsWith(s, "$")
-  if (char) s <- substring(s, 2L)
-  if (!grepl(".", s, fixed = TRUE)) s <- paste0(s, ".")
+  if (char) {
+    s <- substring(s, 2L)
+  }
+  if (!grepl(".", s, fixed = TRUE)) {
+    s <- paste0(s, ".")
+  }
   k <- regexpr(".", s, fixed = TRUE)
   head <- substr(s, 1L, k - 1L)
   tail <- substring(s, k + 1L)
@@ -36,13 +46,58 @@ sas_fmt_text <- function(text) {
 # Catalogue of built-in formats ---------------------------------------------
 
 num_fmt_defaults <- c(
-  best = 12, "f" = 12, "w" = 12, z = 1, d = 12, comma = 6, commax = 6, dollar = 6, dollarx = 6,
-  percent = 6, negparen = 6, e = 12, pvalue = 6, date = 7, yymmdd = 8, mmddyy = 8,
-  ddmmyy = 8, e8601da = 10, is8601da = 10, b8601da = 8, e8601dt = 19, is8601dt = 19,
-  e8601tm = 8, is8601tm = 8, e8601dn = 10, datetime = 16, dtdate = 7, dtmonyy = 5, dtyear = 4,
-  time = 8, tod = 8, hhmm = 5, hour = 2, mmss = 5, monyy = 5, monname = 9, downame = 9,
-  worddate = 18, worddatx = 18, weekdate = 29, weekdatx = 29, year = 4, qtr = 1, month = 2,
-  day = 2, weekday = 1, yymm = 7, mmyy = 7, yyq = 6, julian = 5, yymmn = 6, timeampm = 11,
+  best = 12,
+  "f" = 12,
+  "w" = 12,
+  z = 1,
+  d = 12,
+  comma = 6,
+  commax = 6,
+  dollar = 6,
+  dollarx = 6,
+  percent = 6,
+  negparen = 6,
+  e = 12,
+  pvalue = 6,
+  date = 7,
+  yymmdd = 8,
+  mmddyy = 8,
+  ddmmyy = 8,
+  e8601da = 10,
+  is8601da = 10,
+  b8601da = 8,
+  e8601dt = 19,
+  is8601dt = 19,
+  e8601tm = 8,
+  is8601tm = 8,
+  e8601dn = 10,
+  datetime = 16,
+  dtdate = 7,
+  dtmonyy = 5,
+  dtyear = 4,
+  time = 8,
+  tod = 8,
+  hhmm = 5,
+  hour = 2,
+  mmss = 5,
+  monyy = 5,
+  monname = 9,
+  downame = 9,
+  worddate = 18,
+  worddatx = 18,
+  weekdate = 29,
+  weekdatx = 29,
+  year = 4,
+  qtr = 1,
+  month = 2,
+  day = 2,
+  weekday = 1,
+  yymm = 7,
+  mmyy = 7,
+  yyq = 6,
+  julian = 5,
+  yymmn = 6,
+  timeampm = 11,
   hex = 8
 )
 # date formats with separator variants: yymmddb/c/d/n/p/s, mmddyy..., ddmmyy..., yymm..., mmyy...
@@ -50,7 +105,9 @@ sep_variants <- c(b = " ", c = ":", d = "-", n = "", p = ".", s = "/")
 sep_fmt_bases <- c("yymmdd", "mmddyy", "ddmmyy", "yymm", "mmyy")
 
 fmt_base_name <- function(name) {
-  if (name %in% names(num_fmt_defaults)) return(list(base = name, sep = NULL))
+  if (name %in% names(num_fmt_defaults)) {
+    return(list(base = name, sep = NULL))
+  }
   n <- nchar(name)
   if (n > 1) {
     base <- substr(name, 1L, n - 1L)
@@ -65,24 +122,52 @@ fmt_base_name <- function(name) {
 char_fmt_names <- c("", "char", "upcase", "quote", "hex")
 
 num_fmt_width_range <- list(
-  best = c(1, 32), w = c(1, 32), f = c(1, 32), z = c(1, 32), d = c(1, 32), comma = c(1, 32), commax = c(1, 32),
-  dollar = c(2, 32), dollarx = c(2, 32), percent = c(4, 32), negparen = c(1, 32), e = c(7, 32),
-  date = c(5, 11), yymmdd = c(2, 10), mmddyy = c(2, 10), ddmmyy = c(2, 10), e8601da = c(10, 10),
-  is8601da = c(10, 10), e8601dt = c(16, 26), is8601dt = c(16, 26), time = c(2, 20),
-  datetime = c(7, 40), monyy = c(5, 7), worddate = c(3, 32), weekdate = c(3, 37), year = c(2, 32),
-  tod = c(2, 20), hex = c(1, 16)
+  best = c(1, 32),
+  w = c(1, 32),
+  f = c(1, 32),
+  z = c(1, 32),
+  d = c(1, 32),
+  comma = c(1, 32),
+  commax = c(1, 32),
+  dollar = c(2, 32),
+  dollarx = c(2, 32),
+  percent = c(4, 32),
+  negparen = c(1, 32),
+  e = c(7, 32),
+  date = c(5, 11),
+  yymmdd = c(2, 10),
+  mmddyy = c(2, 10),
+  ddmmyy = c(2, 10),
+  e8601da = c(10, 10),
+  is8601da = c(10, 10),
+  e8601dt = c(16, 26),
+  is8601dt = c(16, 26),
+  time = c(2, 20),
+  datetime = c(7, 40),
+  monyy = c(5, 7),
+  worddate = c(3, 32),
+  weekdate = c(3, 37),
+  year = c(2, 32),
+  tod = c(2, 20),
+  hex = c(1, 16)
 )
 
 #' Is a (numeric or character) format known (built-in or user-defined)?
 #' @noRd
 fmt_known <- function(fmt) {
-  if (!is.null(user_fmt(fmt$name, fmt$char))) return(TRUE)
-  if (fmt$char) return(fmt$name %in% char_fmt_names)
+  if (!is.null(user_fmt(fmt$name, fmt$char))) {
+    return(TRUE)
+  }
+  if (fmt$char) {
+    return(fmt$name %in% char_fmt_names)
+  }
   !is.null(fmt_base_name(if (fmt$name == "") "w" else fmt$name))
 }
 
 user_fmt <- function(name, char, kind = "value") {
-  if (!nzchar(name)) return(NULL)
+  if (!nzchar(name)) {
+    return(NULL)
+  }
   cat <- fmt_catalog()
   key <- paste0(if (char) "$", name)
   f <- cat[[paste0(kind, ":", key)]]
@@ -103,10 +188,13 @@ fmt_catalog <- function() if (.fmt_scope$set) .fmt_scope$catalog else .active$se
 with_fmt_catalog <- function(catalog, code) {
   old_set <- .fmt_scope$set
   old <- .fmt_scope$catalog
-  on.exit({
-    .fmt_scope$set <- old_set
-    .fmt_scope$catalog <- old
-  }, add = TRUE)
+  on.exit(
+    {
+      .fmt_scope$set <- old_set
+      .fmt_scope$catalog <- old
+    },
+    add = TRUE
+  )
   .fmt_scope$set <- TRUE
   .fmt_scope$catalog <- catalog
   code
@@ -116,17 +204,33 @@ with_fmt_catalog <- function(catalog, code) {
 
 just_right <- function(s, w) if (is.na(w)) s else formatC(s, width = w)
 just_left <- function(s, w) {
-  if (is.na(w)) return(s)
+  if (is.na(w)) {
+    return(s)
+  }
   # the width counts bytes: text with bytes outside ASCII (a user format
   # label, an aligned PUT result) is not supported
-  if (!isTRUE(.active$chr_bytes) && any(chr_wide(s), na.rm = TRUE)) chr_wide_gate("put")
+  if (!isTRUE(.active$chr_bytes) && any(chr_wide(s), na.rm = TRUE)) {
+    chr_wide_gate("put")
+  }
   s <- substr(s, 1L, w)
   paste0(s, strrep(" ", pmax(0L, w - nchar(s))))
 }
 stars <- function(w) strrep("*", w)
 
-month_full <- c("January", "February", "March", "April", "May", "June", "July", "August",
-                "September", "October", "November", "December")
+month_full <- c(
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December"
+)
 day_full <- c("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
 
 # Year, month and day only (the fields of civil() that need the calendar).
@@ -144,8 +248,12 @@ civil <- function(day) {
 # Round |x| half away from zero to d decimals (display fuzz) and write it.
 fixed_body <- function(v, d, commas = FALSE, edge = "abort", down_rel = 0) {
   s <- display_round_text(v, d, edge, down_rel = down_rel)
-  if (is.na(s)) return(NA_character_)
-  if (commas) s <- add_commas(s)
+  if (is.na(s)) {
+    return(NA_character_)
+  }
+  if (commas) {
+    s <- add_commas(s)
+  }
   # a negative value that rounds to zero keeps its minus sign ("-0.00")
   list(s = s, neg = v < 0)
 }
@@ -165,9 +273,15 @@ add_commas <- function(s) {
 # supported (exact value, width, decimals, form): the points listed below (as
 # many zeros as fit); elsewhere fail loud.
 int_zeros_listed <- function(v, w, d, commas, dollar, zero, swap) {
-  if (v <= 0 || zero || swap || w != 32L) return(FALSE)
+  if (v <= 0 || zero || swap || w != 32L) {
+    return(FALSE)
+  }
   (v == 1e15 && d == 4L && commas) ||
-    (v %in% c(939586291501115008, 26745296926266265600) && d %in% c(15:18, 20L, 25L, 30L) && !commas && !dollar)
+    (v %in%
+      c(939586291501115008, 26745296926266265600) &&
+      d %in% c(15:18, 20L, 25L, 30L) &&
+      !commas &&
+      !dollar)
 }
 
 # Fit ladder shared by w.d / Z / COMMA / DOLLAR:
@@ -175,15 +289,30 @@ int_zeros_listed <- function(v, w, d, commas, dollar, zero, swap) {
 # without the leading zero, then without thousands separators, then without
 # the dollar sign; then the E form (sci_fit); then asterisks.  A rounding at
 # the edge of the display fuzz only fails loud when the text would fit.
-fit_number <- function(v, w, d, commas = FALSE, dollar = FALSE, zero = FALSE, swap = FALSE, down_rel = 0,
-                       wd = FALSE) {
+fit_number <- function(
+  v,
+  w,
+  d,
+  commas = FALSE,
+  dollar = FALSE,
+  zero = FALSE,
+  swap = FALSE,
+  down_rel = 0,
+  wd = FALSE
+) {
   if (is.finite(v) && v != 0 && abs(v) < sas_tiny) {
     # w.d: a subnormal value is written as an unsigned zero; the other
     # formats sharing this ladder are not supported for a negative one
     if (wd) {
       v <- 0
     } else if (v < 0) {
-      abort_unsupported(paste0("format ", w, ".", d, " of a negative subnormal value is not supported"))
+      abort_unsupported(paste0(
+        "format ",
+        w,
+        ".",
+        d,
+        " of a negative subnormal value is not supported"
+      ))
     }
   }
   if (wd && is.finite(v) && v == trunc(v) && abs(v) >= 1e18) {
@@ -195,7 +324,13 @@ fit_number <- function(v, w, d, commas = FALSE, dollar = FALSE, zero = FALSE, sw
     len <- nchar(ip) + (v < 0)
     if (nchar(ip) > 23L) {
       if (len <= w) {
-        abort_unsupported(paste0("format ", w, ".", d, " of an integer of more than 23 digits is not supported"))
+        abort_unsupported(paste0(
+          "format ",
+          w,
+          ".",
+          d,
+          " of an integer of more than 23 digits is not supported"
+        ))
       }
     } else if (len <= w) {
       dd <- min(d, w - len - 1L)
@@ -204,8 +339,14 @@ fit_number <- function(v, w, d, commas = FALSE, dollar = FALSE, zero = FALSE, sw
       # the double nearest a power of ten is written 1E<p> (1E23 is
       # 99999999999999991611392); other values take the general E form
       p <- nchar(ip) - 1L + (substr(ip, 1L, 1L) == "9")
-      s <- if (abs(v) == as.numeric(paste0("1e", p))) paste0(if (v < 0) "-", "1E", p) else sci_fit(v, w)
-      if (!is.na(s) && nchar(s) > w) s <- NA_character_
+      s <- if (abs(v) == as.numeric(paste0("1e", p))) {
+        paste0(if (v < 0) "-", "1E", p)
+      } else {
+        sci_fit(v, w)
+      }
+      if (!is.na(s) && nchar(s) > w) {
+        s <- NA_character_
+      }
       return(if (is.na(s)) stars(w) else just_right(s, w))
     }
   }
@@ -214,19 +355,47 @@ fit_number <- function(v, w, d, commas = FALSE, dollar = FALSE, zero = FALSE, sw
   # Supported only where display_round_text is (below 1E15; 3 decimals below
   # 2^53) and at the points of int_zeros_listed(); elsewhere fail loud when a
   # fixed-point text could fit.
-  if (d > 0 && is.finite(v) && v == trunc(v) && abs(v) * 10^d >= 2^53 && abs(v) < 1e21 &&
-      !(abs(v) < 1e15 || (d <= 3L && abs(v) < 2^53) || int_zeros_listed(v, w, d, commas, dollar, zero, swap)) &&
-      nchar(sprintf("%.0f", abs(v))) + (v < 0) <= w) {
-    abort_unsupported(paste0("format ", w, ".", d, " of the integer ", sprintf("%.0f", v),
-                             ": an integer of 16 or more digits with more than 3 decimals is not supported"))
+  if (
+    d > 0 &&
+      is.finite(v) &&
+      v == trunc(v) &&
+      abs(v) * 10^d >= 2^53 &&
+      abs(v) < 1e21 &&
+      !(abs(v) < 1e15 ||
+        (d <= 3L && abs(v) < 2^53) ||
+        int_zeros_listed(v, w, d, commas, dollar, zero, swap)) &&
+      nchar(sprintf("%.0f", abs(v))) + (v < 0) <= w
+  ) {
+    abort_unsupported(paste0(
+      "format ",
+      w,
+      ".",
+      d,
+      " of the integer ",
+      sprintf("%.0f", v),
+      ": an integer of 16 or more digits with more than 3 decimals is not supported"
+    ))
   }
-  if (d > 0 && is.finite(v) && v == trunc(v) && abs(v) * 10^d >= 2^53 && abs(v) < 1e21 &&
-      (abs(v) < 1e15 || (d <= 3L && abs(v) < 2^53) || int_zeros_listed(v, w, d, commas, dollar, zero, swap))) {
+  if (
+    d > 0 &&
+      is.finite(v) &&
+      v == trunc(v) &&
+      abs(v) * 10^d >= 2^53 &&
+      abs(v) < 1e21 &&
+      (abs(v) < 1e15 ||
+        (d <= 3L && abs(v) < 2^53) ||
+        int_zeros_listed(v, w, d, commas, dollar, zero, swap))
+  ) {
     ip <- sprintf("%.0f", abs(v))
     for (dd in seq(d, 1L)) {
-      forms <- c(if (commas && dd == d) paste0(add_commas(ip), ".", strrep("0", dd)), paste0(ip, ".", strrep("0", dd)))
+      forms <- c(
+        if (commas && dd == d) paste0(add_commas(ip), ".", strrep("0", dd)),
+        paste0(ip, ".", strrep("0", dd))
+      )
       for (s in forms) {
-        if (swap) s <- chartr(",.", ".,", s)
+        if (swap) {
+          s <- chartr(",.", ".,", s)
+        }
         s <- paste0(if (dollar && dd == d) "$", if (v < 0) "-", s)
         if (nchar(s) <= w) return(just_right(s, w))
       }
@@ -234,10 +403,16 @@ fit_number <- function(v, w, d, commas = FALSE, dollar = FALSE, zero = FALSE, sw
   }
   build <- function(dd, cm, dl, lead0 = TRUE, edge = "abort") {
     b <- fixed_body(v, dd, cm, edge, down_rel)
-    if (identical(b, NA_character_)) return(NA_character_)
+    if (identical(b, NA_character_)) {
+      return(NA_character_)
+    }
     s <- b$s
-    if (!lead0 && startsWith(s, "0.")) s <- substring(s, 2L)
-    if (swap) s <- chartr(",.", ".,", s)
+    if (!lead0 && startsWith(s, "0.")) {
+      s <- substring(s, 2L)
+    }
+    if (swap) {
+      s <- chartr(",.", ".,", s)
+    }
     paste0(if (dl) "$", if (b$neg) "-", s)
   }
   fits <- function(...) {
@@ -246,19 +421,27 @@ fit_number <- function(v, w, d, commas = FALSE, dollar = FALSE, zero = FALSE, sw
     !is.na(a) && !is.na(b) && (nchar(a) <= w || nchar(b) <= w)
   }
   pad <- function(s) {
-    if (!zero) return(just_right(s, w))
+    if (!zero) {
+      return(just_right(s, w))
+    }
     neg <- startsWith(s, "-")
     body <- if (neg) substring(s, 2L) else s
     paste0(if (neg) "-", strrep("0", max(0L, w - nchar(s))), body)
   }
   forms <- list(list(cm = commas, dl = dollar))
-  if (commas) forms <- c(forms, list(list(cm = FALSE, dl = dollar)))
-  if (dollar) forms <- c(forms, list(list(cm = FALSE, dl = FALSE)))
+  if (commas) {
+    forms <- c(forms, list(list(cm = FALSE, dl = dollar)))
+  }
+  if (dollar) {
+    forms <- c(forms, list(list(cm = FALSE, dl = FALSE)))
+  }
   for (dd in seq(d, 0L)) {
     # with fewer decimals than d the separators and the dollar sign are dropped
     for (f in if (dd == d) forms else list(list(cm = FALSE, dl = FALSE))) {
       for (lead0 in c(TRUE, FALSE)) {
-        if (!fits(dd, f$cm, f$dl, lead0)) next
+        if (!fits(dd, f$cm, f$dl, lead0)) {
+          next
+        }
         s <- build(dd, f$cm, f$dl, lead0)
         if (!is.na(s) && nchar(s) <= w) return(pad(s))
       }
@@ -266,10 +449,14 @@ fit_number <- function(v, w, d, commas = FALSE, dollar = FALSE, zero = FALSE, sw
   }
   if (is.finite(v) && v != 0) {
     # a negative value that rounds to zero and has no room for its sign is "0"
-    if (v < 0 && w >= 1L && identical(display_round_text(v, 0L, edge = "up"), "0")) return(pad("0"))
+    if (v < 0 && w >= 1L && identical(display_round_text(v, 0L, edge = "up"), "0")) {
+      return(pad("0"))
+    }
     s <- sci_fit(v, w)
     # COMMAX/DOLLARX write the E form with a decimal comma (1,23E6)
-    if (!is.na(s) && swap) s <- chartr(".", ",", s)
+    if (!is.na(s) && swap) {
+      s <- chartr(".", ",", s)
+    }
     if (!is.na(s)) return(pad(s))
   }
   stars(w)
@@ -282,7 +469,9 @@ fit_number <- function(v, w, d, commas = FALSE, dollar = FALSE, zero = FALSE, sw
 fmt_e <- function(v, w, d) {
   neg <- v < 0
   k <- if (is.na(d)) w - 7L else d
-  if (!neg && is.na(d) && k == 0L) k <- 1L
+  if (!neg && is.na(d) && k == 0L) {
+    k <- 1L
+  }
   repeat {
     # the mantissa comes from 15 significant digits (sig15); at 14 or more
     # decimals 14 significant digits are shown, padded with zeros
@@ -302,12 +491,26 @@ fmt_e <- function(v, w, d) {
       }
       m <- if (nchar(keep) > 1L) paste0(substr(keep, 1L, 1L), ".", substring(keep, 2L)) else keep
     }
-    if (k > 13L) m <- paste0(m, strrep("0", k - 13L))
-    if (k == 0L) m <- paste0(m, ".")
+    if (k > 13L) {
+      m <- paste0(m, strrep("0", k - 13L))
+    }
+    if (k == 0L) {
+      m <- paste0(m, ".")
+    }
     edig <- max(2L, nchar(as.character(abs(ex))))
-    body <- paste0(if (neg) "-", m, "E", if (ex < 0) "-" else "+", formatC(abs(ex), width = edig, flag = "0"))
-    if (nchar(body) <= w) return(just_right(body, w))
-    if (k <= 0L) return(stars(w))
+    body <- paste0(
+      if (neg) "-",
+      m,
+      "E",
+      if (ex < 0) "-" else "+",
+      formatC(abs(ex), width = edig, flag = "0")
+    )
+    if (nchar(body) <= w) {
+      return(just_right(body, w))
+    }
+    if (k <= 0L) {
+      return(stars(w))
+    }
     k <- k - 1L
   }
 }
@@ -328,16 +531,32 @@ e14_digits <- function(g, v, k = 14L) {
   keep <- substr(dg, 1L, 14L)
   r <- as.numeric(paste0("0.", substring(dg, 15L)))
   up <- if (k == 13L) {
-    if (r < 0.30) FALSE else if (r >= 0.55) TRUE else NA
+    if (r < 0.30) {
+      FALSE
+    } else if (r >= 0.55) {
+      TRUE
+    } else {
+      NA
+    }
   } else {
     # the smallest rest that carries, per leading digit (less 0.001): every
     # rest below it is truncated
-    lim <- c(0.965, 0.954, 0.927, 0.920, 0.895, 0.880, 0.849, 0.846, 0.838)[as.integer(substr(dg, 1L, 1L))]
+    lim <- c(0.965, 0.954, 0.927, 0.920, 0.895, 0.880, 0.849, 0.846, 0.838)[as.integer(substr(
+      dg,
+      1L,
+      1L
+    ))]
     if (r < lim) FALSE else NA
   }
   if (is.na(up)) {
-    abort_unsupported(paste0("E notation of ", format(v, digits = 17), " with 14 significant digits: the carry ",
-                             "into the 14th digit (rest ", format(r, digits = 3), ") is not supported"))
+    abort_unsupported(paste0(
+      "E notation of ",
+      format(v, digits = 17),
+      " with 14 significant digits: the carry ",
+      "into the 14th digit (rest ",
+      format(r, digits = 3),
+      ") is not supported"
+    ))
   }
   if (up) {
     keep <- incr_decimal(keep)
@@ -353,11 +572,15 @@ e14_digits <- function(g, v, k = 14L) {
 # columns, E notation included) followed by "% ", or "(" number "%)" for a
 # negative value.
 fmt_percent <- function(v, w, d) {
-  if (w < 4L) return(stars(w))
+  if (w < 4L) {
+    return(stars(w))
+  }
   # the w.d rule on fl(100 |x|) (PERCENTw.d with d = 0..4, values from 2^-31
   # to 2^29)
   num <- trimws(fit_number(abs(v) * 100, w - 3L, d))
-  if (v < 0) return(paste0("(", formatC(num, width = w - 3L), "%)"))
+  if (v < 0) {
+    return(paste0("(", formatC(num, width = w - 3L), "%)"))
+  }
   paste0(" ", formatC(num, width = w - 3L), "% ")
 }
 
@@ -365,10 +588,14 @@ fmt_negparen <- function(v, w, d) {
   for (dd in seq(d, 0L)) {
     for (cm in c(TRUE, FALSE)) {
       b <- fixed_body(v, dd, cm)
-      if (identical(b, NA_character_)) return(stars(w))
+      if (identical(b, NA_character_)) {
+        return(stars(w))
+      }
       # a positive value keeps a column for ")" only when the negative form would fit
       s <- if (b$neg) paste0("(", b$s, ")") else paste0(b$s, " ")
-      if (nchar(b$s) + 2L <= w) return(just_right(s, w))
+      if (nchar(b$s) + 2L <= w) {
+        return(just_right(s, w))
+      }
       # no room for the parentheses (or the trailing column): a minus sign (NEGPAREN6. of -1234 is -1,234)
       s <- if (b$neg) paste0("-", b$s) else b$s
       if (nchar(s) <= w) return(just_right(s, w))
@@ -378,7 +605,9 @@ fmt_negparen <- function(v, w, d) {
 }
 
 fmt_pvalue <- function(v, w, d) {
-  if (v < 10^-d) return(just_right(paste0("<", substring(display_fixed(10^-d, d), 2L)), w))
+  if (v < 10^-d) {
+    return(just_right(paste0("<", substring(display_fixed(10^-d, d), 2L)), w))
+  }
   fit_number(v, w, d)
 }
 
@@ -390,36 +619,78 @@ four <- function(x) formatC(x, width = 4, flag = "0")
 fmt_date_value <- function(v, base, w, sep = NULL, d = NA_integer_) {
   dt <- base %in% c("datetime", "e8601dt", "is8601dt", "e8601dn", "dtdate", "dtmonyy", "dtyear")
   # datetime values are rounded to the decimals shown (86399.5 is 02JAN60:00:00:00 with DATETIME16.)
-  if (base %in% c("datetime", "e8601dt", "is8601dt")) v <- round_half_away(v, if (is.na(d)) 0L else d)
+  if (base %in% c("datetime", "e8601dt", "is8601dt")) {
+    v <- round_half_away(v, if (is.na(d)) 0L else d)
+  }
   dd <- if (dt) floor(v / 86400) else floor(v)
-  if (base %in% c("time", "tod", "hhmm", "hour", "mmss", "e8601tm", "is8601tm", "timeampm")) return(fmt_time_value(v, base, w, d))
-  if (abs(dd) > 7e6) return(stars(w))
+  if (base %in% c("time", "tod", "hhmm", "hour", "mmss", "e8601tm", "is8601tm", "timeampm")) {
+    return(fmt_time_value(v, base, w, d))
+  }
+  if (abs(dd) > 7e6) {
+    return(stars(w))
+  }
   p <- civil(dd)
-  if (p$y > 9999 && base %in% c("date", "yymmdd", "mmddyy", "ddmmyy", "datetime", "e8601da", "is8601da", "b8601da",
-                                 "e8601dt", "is8601dt", "e8601dn")) {
+  if (
+    p$y > 9999 &&
+      base %in%
+        c(
+          "date",
+          "yymmdd",
+          "mmddyy",
+          "ddmmyy",
+          "datetime",
+          "e8601da",
+          "is8601da",
+          "b8601da",
+          "e8601dt",
+          "is8601dt",
+          "e8601dn"
+        )
+  ) {
     abort_unsupported(sprintf("format %s for a year beyond 9999 (not supported)", toupper(base)))
   }
-  if (base == "month" && w < 2 && p$m >= 10) abort_unsupported("MONTH1. for October to December")
+  if (base == "month" && w < 2 && p$m >= 10) {
+    abort_unsupported("MONTH1. for October to December")
+  }
   if ((base %in% c("weekdate", "weekdatx") && w < 29) || (base == "worddatx" && w < 12)) {
     abort_unsupported(sprintf("%s%d. (narrow widths not supported)", toupper(base), w))
   }
   y2 <- two(p$y %% 100)
-  body <- switch(base,
-    date = , dtdate = {
-      if (w < 5) return(stars(w))
-      if (w >= 11) paste0(two(p$d), "-", month_abb[p$m], "-", four(p$y))
-      else if (w >= 9) paste0(two(p$d), month_abb[p$m], four(p$y))
-      else if (w >= 7) paste0(two(p$d), month_abb[p$m], y2)
-      else paste0(two(p$d), month_abb[p$m])
+  body <- switch(
+    base,
+    date = ,
+    dtdate = {
+      if (w < 5) {
+        return(stars(w))
+      }
+      if (w >= 11) {
+        paste0(two(p$d), "-", month_abb[p$m], "-", four(p$y))
+      } else if (w >= 9) {
+        paste0(two(p$d), month_abb[p$m], four(p$y))
+      } else if (w >= 7) {
+        paste0(two(p$d), month_abb[p$m], y2)
+      } else {
+        paste0(two(p$d), month_abb[p$m])
+      }
     },
-    yymmdd = , mmddyy = , ddmmyy = {
-      parts <- switch(base, yymmdd = c(NA, p$m, p$d), mmddyy = c(p$m, p$d, NA), ddmmyy = c(p$d, p$m, NA))
+    yymmdd = ,
+    mmddyy = ,
+    ddmmyy = {
+      parts <- switch(
+        base,
+        yymmdd = c(NA, p$m, p$d),
+        mmddyy = c(p$m, p$d, NA),
+        ddmmyy = c(p$d, p$m, NA)
+      )
       s <- if (is.null(sep)) (if (base == "yymmdd") "-" else "/") else sep
       date3_text(base, p, w, s, explicit = !is.null(sep))
     },
-    e8601da = , is8601da = , e8601dn = paste0(four(p$y), "-", two(p$m), "-", two(p$d)),
+    e8601da = ,
+    is8601da = ,
+    e8601dn = paste0(four(p$y), "-", two(p$m), "-", two(p$d)),
     b8601da = paste0(four(p$y), two(p$m), two(p$d)),
-    e8601dt = , is8601dt = {
+    e8601dt = ,
+    is8601dt = {
       sec <- v - floor(v / 86400) * 86400
       h <- floor(sec / 3600)
       mi <- floor((sec - h * 3600) / 60)
@@ -439,26 +710,39 @@ fmt_date_value <- function(v, base, w, sep = NULL, d = NA_integer_) {
       # four-digit year only when the full value with a 4-digit year fits with one column to spare
       nd0 <- if (is.na(d)) 0L else d
       fy <- w >= 19L + if (nd0 > 0) nd0 + 1L else 0L
-      if (w < 16 && w > 7 && w != 10 && w != 13) abort_unsupported(sprintf("DATETIME%d.", w))
+      if (w < 16 && w > 7 && w != 10 && w != 13) {
+        abort_unsupported(sprintf("DATETIME%d.", w))
+      }
       out <- paste0(two(p$d), month_abb[p$m], if (fy) four(p$y) else y2)
       ww <- if (fy) w - 2L else w
-      if (ww >= 10) out <- paste0(out, ":", two(h))
-      if (ww >= 13) out <- paste0(out, ":", two(mi))
+      if (ww >= 10) {
+        out <- paste0(out, ":", two(h))
+      }
+      if (ww >= 13) {
+        out <- paste0(out, ":", two(mi))
+      }
       if (ww >= 16) {
         nd <- if (is.na(d)) 0L else d
-        if (nd > 0 && nchar(out) + 4L + nd > w) nd <- max(0L, w - nchar(out) - 4L)
+        if (nd > 0 && nchar(out) + 4L + nd > w) {
+          nd <- max(0L, w - nchar(out) - 4L)
+        }
         out <- paste0(out, ":", sec_text(s, nd))
       }
       out
     },
-    monyy = , dtmonyy = paste0(month_abb[p$m], if (w >= 7) four(p$y) else y2),
+    monyy = ,
+    dtmonyy = paste0(month_abb[p$m], if (w >= 7) four(p$y) else y2),
     monname = substr(month_full[p$m], 1L, w),
     downame = substr(day_full[p$wday], 1L, w),
     worddate = {
       full <- paste0(month_full[p$m], " ", p$d, ", ", p$y)
-      if (w >= nchar(full)) full
-      else if (w >= 12) paste0(substr(month_full[p$m], 1L, 3L), " ", p$d, ", ", p$y)
-      else substr(month_full[p$m], 1L, w)
+      if (w >= nchar(full)) {
+        full
+      } else if (w >= 12) {
+        paste0(substr(month_full[p$m], 1L, 3L), " ", p$d, ", ", p$y)
+      } else {
+        substr(month_full[p$m], 1L, w)
+      }
     },
     worddatx = {
       full <- paste0(p$d, " ", month_full[p$m], " ", p$y)
@@ -466,34 +750,73 @@ fmt_date_value <- function(v, base, w, sep = NULL, d = NA_integer_) {
     },
     weekdate = {
       full <- paste0(day_full[p$wday], ", ", month_full[p$m], " ", p$d, ", ", p$y)
-      if (w >= nchar(full)) full
-      else if (w >= 17) paste0(substr(day_full[p$wday], 1L, 3L), ", ", substr(month_full[p$m], 1L, 3L), " ", p$d, ", ", p$y)
-      else substr(day_full[p$wday], 1L, min(w, 3L))
+      if (w >= nchar(full)) {
+        full
+      } else if (w >= 17) {
+        paste0(
+          substr(day_full[p$wday], 1L, 3L),
+          ", ",
+          substr(month_full[p$m], 1L, 3L),
+          " ",
+          p$d,
+          ", ",
+          p$y
+        )
+      } else {
+        substr(day_full[p$wday], 1L, min(w, 3L))
+      }
     },
     weekdatx = {
       full <- paste0(day_full[p$wday], ", ", p$d, " ", month_full[p$m], " ", p$y)
-      if (w >= nchar(full)) full else paste0(substr(day_full[p$wday], 1L, 3L), ", ", p$d, " ", substr(month_full[p$m], 1L, 3L), " ", p$y)
+      if (w >= nchar(full)) {
+        full
+      } else {
+        paste0(
+          substr(day_full[p$wday], 1L, 3L),
+          ", ",
+          p$d,
+          " ",
+          substr(month_full[p$m], 1L, 3L),
+          " ",
+          p$y
+        )
+      }
     },
-    year = , dtyear = if (w >= 4) four(p$y) else y2,
+    year = ,
+    dtyear = if (w >= 4) four(p$y) else y2,
     qtr = as.character(floor((p$m - 1) / 3) + 1),
     month = as.character(p$m),
     day = as.character(p$d),
     weekday = as.character(p$wday),
-    yymm = paste0(if (w >= 7 || (!is.null(sep) && !nzchar(sep) && w >= 6)) four(p$y) else y2, sep %||% "M", two(p$m)),
+    yymm = paste0(
+      if (w >= 7 || (!is.null(sep) && !nzchar(sep) && w >= 6)) four(p$y) else y2,
+      sep %||% "M",
+      two(p$m)
+    ),
     yymmn = paste0(if (w >= 6) four(p$y) else y2, two(p$m)),
-    mmyy = paste0(two(p$m), sep %||% "M", if (w >= 7 || (!is.null(sep) && !nzchar(sep) && w >= 6)) four(p$y) else y2),
+    mmyy = paste0(
+      two(p$m),
+      sep %||% "M",
+      if (w >= 7 || (!is.null(sep) && !nzchar(sep) && w >= 6)) four(p$y) else y2
+    ),
     yyq = paste0(if (w >= 6) four(p$y) else y2, "Q", floor((p$m - 1) / 3) + 1),
     julian = paste0(if (w >= 7) four(p$y) else y2, formatC(p$yday, width = 3, flag = "0")),
     NULL
   )
-  if (nchar(body) > w) return(stars(w))
+  if (nchar(body) > w) {
+    return(stars(w))
+  }
   just_right(body, w)
 }
 
 sec_text <- function(s, nd) {
-  if (nd <= 0) return(two(floor(s + 1e-9)))
+  if (nd <= 0) {
+    return(two(floor(s + 1e-9)))
+  }
   txt <- formatC(round_half_away(s, nd), format = "f", digits = nd)
-  if (floor(s) < 10) txt <- paste0("0", txt)
+  if (floor(s) < 10) {
+    txt <- paste0("0", txt)
+  }
   txt
 }
 
@@ -502,14 +825,21 @@ sec_text <- function(s, nd) {
 # the one display engine (display_round_text): where the two disagree (a value
 # just below a half point) the rounding is not supported, so it fails loud.
 round_half_away <- function(v, nd) {
-  if (is.na(v)) return(v)
+  if (is.na(v)) {
+    return(v)
+  }
   m <- 10^nd
   r <- sign(v) * floor(abs(v) * m + 0.5 + 1e-9) / m
   if (abs(v) < 1e15) {
     e <- display_round_text(v, nd, edge = "up")
     if (!identical(e, NA_character_) && as.numeric(e) != abs(r)) {
-      abort_unsupported(paste0("time format rounding of ", format(v, digits = 17), " to ", nd,
-                               " decimals: the value lies just below a half point (not supported)"))
+      abort_unsupported(paste0(
+        "time format rounding of ",
+        format(v, digits = 17),
+        " to ",
+        nd,
+        " decimals: the value lies just below a half point (not supported)"
+      ))
     }
   }
   r
@@ -519,7 +849,8 @@ round_half_away <- function(v, nd) {
 date3_text <- function(base, p, w, sep, explicit) {
   four_year <- if (explicit && !nzchar(sep)) w >= 8 else w >= 10
   yr <- if (four_year) four(p$y) else two(p$y %% 100)
-  parts <- switch(base,
+  parts <- switch(
+    base,
     yymmdd = c(yr, two(p$m), two(p$d)),
     mmddyy = c(two(p$m), two(p$d), yr),
     ddmmyy = c(two(p$d), two(p$m), yr)
@@ -529,18 +860,32 @@ date3_text <- function(base, p, w, sep, explicit) {
   } else if (w >= 8) {
     return(paste(parts, collapse = sep))
   }
-  if (w >= 6) return(paste(parts, collapse = ""))
-  if (w == 5) return(paste(parts[1:2], collapse = sep))
-  if (w == 4) return(paste(parts[1:2], collapse = ""))
+  if (w >= 6) {
+    return(paste(parts, collapse = ""))
+  }
+  if (w == 5) {
+    return(paste(parts[1:2], collapse = sep))
+  }
+  if (w == 4) {
+    return(paste(parts[1:2], collapse = ""))
+  }
   parts[1]
 }
 
 fmt_time_value <- function(v, base, w, d) {
   nd <- if (is.na(d)) 0L else d
-  if (base %in% c("e8601tm", "is8601tm") && (v < 0 || v >= 86400)) return(stars(w))
-  if (base == "hour" && v < 0) abort_unsupported("HOUR format of a negative time")
-  if (base %in% c("time", "tod", "e8601tm", "is8601tm")) v <- round_half_away(v, nd)
-  if (base %in% c("tod", "e8601tm", "is8601tm")) v <- v - floor(v / 86400) * 86400
+  if (base %in% c("e8601tm", "is8601tm") && (v < 0 || v >= 86400)) {
+    return(stars(w))
+  }
+  if (base == "hour" && v < 0) {
+    abort_unsupported("HOUR format of a negative time")
+  }
+  if (base %in% c("time", "tod", "e8601tm", "is8601tm")) {
+    v <- round_half_away(v, nd)
+  }
+  if (base %in% c("tod", "e8601tm", "is8601tm")) {
+    v <- v - floor(v / 86400) * 86400
+  }
   av <- abs(v)
   sg <- if (v < 0) "-" else ""
   if (base == "hhmm") {
@@ -550,9 +895,13 @@ fmt_time_value <- function(v, base, w, d) {
       hh <- floor(mins / 60)
       mm <- mins - hh * 60
       txt <- formatC(mm, format = "f", digits = nd)
-      if (mm < 10) txt <- paste0("0", txt)
+      if (mm < 10) {
+        txt <- paste0("0", txt)
+      }
       body <- paste0(sg, hh, ":", txt)
-      if (nchar(body) <= w) return(just_right(body, w))
+      if (nchar(body) <= w) {
+        return(just_right(body, w))
+      }
       abort_unsupported(sprintf("HHMM%d.%d for this value", w, nd))
     }
     tot <- floor(av / 60 + 0.5)
@@ -571,10 +920,22 @@ fmt_time_value <- function(v, base, w, d) {
     s <- floor(sec - h * 3600 - m * 60)
     ap <- if (h < 12) "AM" else "PM"
     h12 <- h %% 12
-    if (h12 == 0) h12 <- 12
-    body <- if (w >= 11) paste0(h12, ":", two(m), ":", two(s), " ", ap) else if (w >= 8) paste0(h12, ":", two(m), " ", ap) else paste0(h12, " ", ap)
-    if (w == 2) return(ap)
-    if (nchar(body) > w) abort_unsupported(sprintf("TIMEAMPM%d.", w))
+    if (h12 == 0) {
+      h12 <- 12
+    }
+    body <- if (w >= 11) {
+      paste0(h12, ":", two(m), ":", two(s), " ", ap)
+    } else if (w >= 8) {
+      paste0(h12, ":", two(m), " ", ap)
+    } else {
+      paste0(h12, " ", ap)
+    }
+    if (w == 2) {
+      return(ap)
+    }
+    if (nchar(body) > w) {
+      abort_unsupported(sprintf("TIMEAMPM%d.", w))
+    }
     return(just_right(body, w))
   }
   if (base == "hour") {
@@ -587,7 +948,9 @@ fmt_time_value <- function(v, base, w, d) {
     mm <- floor(sv / 60)
     ss <- sv - mm * 60
     stxt <- if (nd > 0) formatC(ss, format = "f", digits = nd) else formatC(ss, format = "d")
-    if (ss < 10) stxt <- paste0("0", stxt)
+    if (ss < 10) {
+      stxt <- paste0("0", stxt)
+    }
     body <- paste0(sg, mm, ":", stxt)
     if (nchar(body) > w) {
       # too narrow for the seconds: the minutes only (truncated)
@@ -607,14 +970,18 @@ fmt_time_value <- function(v, base, w, d) {
       k <- min(nd, w - nchar(base_txt) - 1L)
       if (k >= 1) return(just_right(paste0(sg, hs, ":", two(m), ":", sec_text(s, k)), w))
     }
-    if (nchar(base_txt) <= w && (w >= 8 || !pad)) return(just_right(base_txt, w))
+    if (nchar(base_txt) <= w && (w >= 8 || !pad)) {
+      return(just_right(base_txt, w))
+    }
     if (nchar(base_txt) <= w && pad && hs == hss[length(hss)]) return(just_right(base_txt, w))
   }
   for (hs in hss) {
     short <- paste0(sg, hs, ":", two(m))
     if (nchar(short) <= w) return(just_right(short, w))
   }
-  for (hs in hss) if (nchar(paste0(sg, hs)) <= w) return(just_right(paste0(sg, hs), w))
+  for (hs in hss) {
+    if (nchar(paste0(sg, hs)) <= w) return(just_right(paste0(sg, hs), w))
+  }
   stars(w)
 }
 
@@ -628,96 +995,148 @@ fmt_time_value <- function(v, base, w, d) {
 #' @keywords internal
 sas_format <- function(x, fmt = NULL) {
   if (is.null(fmt)) {
-    if (is.character(x)) return(x)
+    if (is.character(x)) {
+      return(x)
+    }
     return(sas_fmt_best(x, 12L))
   }
   fmt$char <- isTRUE(fmt$char)
-  if (is.null(fmt$name)) fmt$name <- ""
-  if (is.null(fmt$w)) fmt$w <- NA_integer_
-  if (is.null(fmt$d)) fmt$d <- NA_integer_
+  if (is.null(fmt$name)) {
+    fmt$name <- ""
+  }
+  if (is.null(fmt$w)) {
+    fmt$w <- NA_integer_
+  }
+  if (is.null(fmt$d)) {
+    fmt$d <- NA_integer_
+  }
   uf <- user_fmt(fmt$name, if (is.character(x)) TRUE else fmt$char)
-  if (is.null(uf) && is.character(x) && !fmt$char) uf <- user_fmt(fmt$name, TRUE)
-  if (!is.null(uf)) return(apply_user_fmt(x, uf, fmt))
+  if (is.null(uf) && is.character(x) && !fmt$char) {
+    uf <- user_fmt(fmt$name, TRUE)
+  }
+  if (!is.null(uf)) {
+    return(apply_user_fmt(x, uf, fmt))
+  }
   if (is.character(x)) {
     # the width of a format counts bytes: $w., $CHARw. and $QUOTEw. work on
     # byte text (a cut inside a multi-byte character fails loud), $HEXw. writes
     # the bytes; other formats with bytes outside ASCII are not supported
     if (fmt$name != "hex" && chr_any_wide(x)) {
-      if (!fmt$name %in% c("", "char", "quote")) chr_wide_gate("put")
+      if (!fmt$name %in% c("", "char", "quote")) {
+        chr_wide_gate("put")
+      }
       return(chr_bytes_call("put", sas_format, list(x, fmt), chr = TRUE))
     }
     w <- fmt$w
-    if (fmt$name == "quote" && is.na(w)) w <- max(nchar(x), 0L) + 2L
-    if (!fmt$name %in% char_fmt_names) abort_unsupported(paste0("format ", fmt$text))
+    if (fmt$name == "quote" && is.na(w)) {
+      w <- max(nchar(x), 0L) + 2L
+    }
+    if (!fmt$name %in% char_fmt_names) {
+      abort_unsupported(paste0("format ", fmt$text))
+    }
     # PUT(x, $HEX.) without a width writes all bytes (result length 2 * length
     # of the argument), not the default width of the inventory; not implemented
-    if (fmt$name == "hex" && is.na(w)) abort_unsupported("format $HEX. without a width")
-    out <- switch(fmt$name,
+    if (fmt$name == "hex" && is.na(w)) {
+      abort_unsupported("format $HEX. without a width")
+    }
+    out <- switch(
+      fmt$name,
       upcase = toupper(x),
       quote = {
         inner <- gsub("\"", "\"\"", sas_rt_rtrim(x), fixed = TRUE)
         # too long for the width: the text is cut so that the closing quote
         # fits; a cut through a doubled quote drops its first half; $QUOTE1.
-        # writes a blank [measured, probe quote_width: w = 1..20]
+        # writes a blank
         if (!is.na(w)) {
-          inner <- vapply(inner, function(s) {
-            if (nchar(s) <= w - 2L) return(s)
-            r <- substr(s, 1L, max(w - 2L, 0L))
-            m <- regmatches(r, regexpr("\"+$", r))
-            if (length(m) && nchar(m) %% 2L == 1L) r <- substr(r, 1L, nchar(r) - 1L)
-            r
-          }, "", USE.NAMES = FALSE)
+          inner <- vapply(
+            inner,
+            function(s) {
+              if (nchar(s) <= w - 2L) {
+                return(s)
+              }
+              r <- substr(s, 1L, max(w - 2L, 0L))
+              m <- regmatches(r, regexpr("\"+$", r))
+              if (length(m) && nchar(m) %% 2L == 1L) {
+                r <- substr(r, 1L, nchar(r) - 1L)
+              }
+              r
+            },
+            "",
+            USE.NAMES = FALSE
+          )
         }
         out_q <- paste0("\"", inner, "\"")
-        if (!is.na(w) && w < 2L) out_q <- rep(strrep(" ", w), length(out_q))
+        if (!is.na(w) && w < 2L) {
+          out_q <- rep(strrep(" ", w), length(out_q))
+        }
         out_q
       },
       hex = fmt_hex_char(x, w),
       x
     )
-    if (!is.na(w)) out <- just_left(out, w)
+    if (!is.na(w)) {
+      out <- just_left(out, w)
+    }
     return(out)
   }
   name <- if (fmt$name %in% c("", "f")) "w" else fmt$name
   bn <- fmt_base_name(name)
-  if (is.null(bn)) abort_unsupported(paste0("format ", fmt$text))
+  if (is.null(bn)) {
+    abort_unsupported(paste0("format ", fmt$text))
+  }
   w <- fmt$w
-  if (is.na(w)) w <- registry_defw("format", fmt)
-  if (is.na(w)) w <- vctrs::vec_cast(num_fmt_defaults[[bn$base]], integer())
-  if (bn$base == "pvalue" && is.na(fmt$d)) fmt$d <- 4L
+  if (is.na(w)) {
+    w <- registry_defw("format", fmt)
+  }
+  if (is.na(w)) {
+    w <- vctrs::vec_cast(num_fmt_defaults[[bn$base]], integer())
+  }
+  if (bn$base == "pvalue" && is.na(fmt$d)) {
+    fmt$d <- 4L
+  }
   d <- if (is.na(fmt$d)) 0L else fmt$d
   code <- sas_miss_code(x)
-  vapply(seq_along(x), function(i) {
-    if (!is.na(code[i])) {
-      if (bn$base %in% c("w", "z", "comma", "commax", "dollar", "dollarx") && d > 0 && d < w) {
-        return(paste0(just_right(miss_label(code[i]), w - d), strrep(" ", d)))
+  vapply(
+    seq_along(x),
+    function(i) {
+      if (!is.na(code[i])) {
+        if (bn$base %in% c("w", "z", "comma", "commax", "dollar", "dollarx") && d > 0 && d < w) {
+          return(paste0(just_right(miss_label(code[i]), w - d), strrep(" ", d)))
+        }
+        # NEGPAREN keeps the column of the closing parenthesis; PVALUE puts the missing value in its units column
+        if (bn$base == "negparen" && w > d + 1L) {
+          return(paste0(just_right(miss_label(code[i]), w - d - 1L), strrep(" ", d + 1L)))
+        }
+        if (bn$base == "pvalue" && d < w) {
+          return(paste0(just_right(miss_label(code[i]), w - d), strrep(" ", d)))
+        }
+        if (bn$base == "percent" && w - d - 2L > 0) {
+          return(paste0(just_right(miss_label(code[i]), w - d - 2L), strrep(" ", d + 2L)))
+        }
+        return(just_right(miss_label(code[i]), w))
       }
-      # NEGPAREN keeps the column of the closing parenthesis; PVALUE puts the missing value in its units column
-      if (bn$base == "negparen" && w > d + 1L) return(paste0(just_right(miss_label(code[i]), w - d - 1L), strrep(" ", d + 1L)))
-      if (bn$base == "pvalue" && d < w) return(paste0(just_right(miss_label(code[i]), w - d), strrep(" ", d)))
-      if (bn$base == "percent" && w - d - 2L > 0) {
-        return(paste0(just_right(miss_label(code[i]), w - d - 2L), strrep(" ", d + 2L)))
-      }
-      return(just_right(miss_label(code[i]), w))
-    }
-    v <- x[i]
-    switch(bn$base,
-      best = sas_fmt_best(v, w),
-      w = fit_number(v, w, d, wd = TRUE),
-      z = fit_number(v, w, d, zero = TRUE),
-      d = fmt_d(v, w, fmt$d),
-      comma = fit_number(v, w, d, commas = TRUE),
-      commax = fit_number(v, w, d, commas = TRUE, swap = TRUE),
-      dollar = fit_number(v, w, d, commas = TRUE, dollar = TRUE),
-      dollarx = fit_number(v, w, d, commas = TRUE, dollar = TRUE, swap = TRUE),
-      percent = fmt_percent(v, w, d),
-      negparen = fmt_negparen(v, w, d),
-      e = fmt_e(v, w, fmt$d),
-      pvalue = fmt_pvalue(v, w, d),
-      hex = fmt_hex_num(v, w),
-      fmt_date_value(v, bn$base, w, bn$sep, fmt$d)
-    )
-  }, character(1), USE.NAMES = FALSE)
+      v <- x[i]
+      switch(
+        bn$base,
+        best = sas_fmt_best(v, w),
+        w = fit_number(v, w, d, wd = TRUE),
+        z = fit_number(v, w, d, zero = TRUE),
+        d = fmt_d(v, w, fmt$d),
+        comma = fit_number(v, w, d, commas = TRUE),
+        commax = fit_number(v, w, d, commas = TRUE, swap = TRUE),
+        dollar = fit_number(v, w, d, commas = TRUE, dollar = TRUE),
+        dollarx = fit_number(v, w, d, commas = TRUE, dollar = TRUE, swap = TRUE),
+        percent = fmt_percent(v, w, d),
+        negparen = fmt_negparen(v, w, d),
+        e = fmt_e(v, w, fmt$d),
+        pvalue = fmt_pvalue(v, w, d),
+        hex = fmt_hex_num(v, w),
+        fmt_date_value(v, bn$base, w, bn$sep, fmt$d)
+      )
+    },
+    character(1),
+    USE.NAMES = FALSE
+  )
 }
 
 # Dw.p: the value rounded half away from zero to a number of decimals that
@@ -734,70 +1153,111 @@ d_decimals <- local({
   function() {
     if (is.null(tab)) {
       f <- system.file("formats", "d_decimals.csv", package = "sasonr")
-      tab <<- utils::read.csv(f, colClasses = c("integer", "integer", "character", "integer", "integer"))
+      tab <<- utils::read.csv(
+        f,
+        colClasses = c("integer", "integer", "character", "integer", "integer")
+      )
     }
     tab
   }
 })
 
 fmt_d <- function(v, w, p, best = sas_fmt_best) {
-  if (is.na(p)) p <- 3L
+  if (is.na(p)) {
+    p <- 3L
+  }
   what <- paste0("format D", w, ".", p, " of ", format(v, digits = 17))
   if (v == 0) {
-    if (1 / v < 0) abort_unsupported(paste0(what, " (negative zero)"))
+    if (1 / v < 0) {
+      abort_unsupported(paste0(what, " (negative zero)"))
+    }
     return(just_right("0", w))
   }
   a <- abs(v)
   k <- floor(log10(a))
-  if (a < 10^k) k <- k - 1
-  if (a >= 10^(k + 1)) k <- k + 1
+  if (a < 10^k) {
+    k <- k - 1
+  }
+  if (a >= 10^(k + 1)) {
+    k <- k + 1
+  }
   tab <- d_decimals()
   # beyond the table the E form goes on when the table ends in it
   kk <- if (k > 12 || k < -9) (if (k > 12) 12 else -9) else k
   hit <- tab$d[tab$w == w & tab$p == p & tab$sign == (if (v < 0) "-" else "+") & tab$k == kk]
-  if (kk != k && length(hit) == 1L && !is.na(hit)) hit <- integer()
-  if (length(hit) != 1L) abort_unsupported(what)
+  if (kk != k && length(hit) == 1L && !is.na(hit)) {
+    hit <- integer()
+  }
+  if (length(hit) != 1L) {
+    abort_unsupported(what)
+  }
   if (is.na(hit)) {
-    # the E form is the BESTw. text [measured, every E entry of the table]
+    # the E form is the BESTw. text
     e <- best(v, w)
-    if (!grepl("E", e, fixed = TRUE)) abort_unsupported(paste0(what, " (E form)"))
+    if (!grepl("E", e, fixed = TRUE)) {
+      abort_unsupported(paste0(what, " (E form)"))
+    }
     return(e)
   }
   b <- fixed_body(v, hit)
-  if (identical(b, NA_character_) || as.numeric(b$s) >= 10^(k + 1)) abort_unsupported(paste0(what, " (rounding to the next magnitude)"))
+  if (identical(b, NA_character_) || as.numeric(b$s) >= 10^(k + 1)) {
+    abort_unsupported(paste0(what, " (rounding to the next magnitude)"))
+  }
   s <- paste0(if (b$neg) "-", b$s)
-  if (nchar(s) > w) abort_unsupported(what)
+  if (nchar(s) > w) {
+    abort_unsupported(what)
+  }
   just_right(s, w)
 }
 
 # $HEXw.: two hex digits per byte of the value padded with blanks to w/2 bytes
 fmt_hex_char <- function(x, w) {
   n <- (w + 1L) %/% 2L
-  vapply(x, function(s) {
-    b <- charToRaw(enc2native(s))
-    # a width beyond the value: only the bytes of the value are written (blank-padded text)
-    substr(toupper(paste(as.character(b[seq_len(min(n, length(b)))]), collapse = "")), 1L, w)
-  }, "", USE.NAMES = FALSE)
+  vapply(
+    x,
+    function(s) {
+      b <- charToRaw(enc2native(s))
+      # a width beyond the value: only the bytes of the value are written (blank-padded text)
+      substr(toupper(paste(as.character(b[seq_len(min(n, length(b)))]), collapse = "")), 1L, w)
+    },
+    "",
+    USE.NAMES = FALSE
+  )
 }
 
 # HEX16.: the IEEE 754 bytes of the value (big-endian); other widths write the
 # integer part in two's complement, which is not implemented
 fmt_hex_num <- function(v, w) {
-  if (w != 16L) abort_unsupported(paste0("format HEX", w, ". for numeric values (only HEX16.)"))
-  toupper(paste(as.character(writeBin(as.double(v), raw(), size = 8L, endian = "big")), collapse = ""))
+  if (w != 16L) {
+    abort_unsupported(paste0("format HEX", w, ". for numeric values (only HEX16.)"))
+  }
+  toupper(paste(
+    as.character(writeBin(as.double(v), raw(), size = 8L, endian = "big")),
+    collapse = ""
+  ))
 }
 
 #' Format width actually used (explicit or default) for a spec
 #' @noRd
 fmt_width <- function(fmt, x_char = fmt$char) {
-  if (!is.na(fmt$w)) return(fmt$w)
+  if (!is.na(fmt$w)) {
+    return(fmt$w)
+  }
   uf <- user_fmt(fmt$name, x_char)
-  if (!is.null(uf)) return(uf$default_w)
-  if (fmt$char || x_char) return(NA_integer_)
+  if (!is.null(uf)) {
+    return(uf$default_w)
+  }
+  if (fmt$char || x_char) {
+    return(NA_integer_)
+  }
   bn <- fmt_base_name(if (fmt$name %in% c("", "f")) "w" else fmt$name)
-  if (is.null(bn)) return(12L)
+  if (is.null(bn)) {
+    return(12L)
+  }
   w <- registry_defw("format", fmt)
-  if (!is.na(w)) return(w)
+  if (!is.na(w)) {
+    return(w)
+  }
   vctrs::vec_cast(num_fmt_defaults[[bn$base]], integer())
 }
 
@@ -812,7 +1272,12 @@ fmt_width <- function(fmt, x_char = fmt$char) {
 sas_rt_define_format <- function(def) {
   key <- paste0(def$kind, ":", if (def$char) "$", def$name)
   s <- sas_rt_active()
-  if (is.null(s)) rlang::abort("sas_rt_define_format() registers a format in a session: call it inside sas_run().", class = "sasonr_error")
+  if (is.null(s)) {
+    rlang::abort(
+      "sas_rt_define_format() registers a format in a session: call it inside sas_run().",
+      class = "sasonr_error"
+    )
+  }
   s$formats[[key]] <- def
   invisible(NULL)
 }
@@ -821,9 +1286,13 @@ match_user_entry <- function(v, uf) {
   ents <- uf$entries
   if (is.character(v)) {
     s <- sas_rt_rtrim(v)
-    if (isTRUE(uf$upcase)) s <- toupper(s)
+    if (isTRUE(uf$upcase)) {
+      s <- toupper(s)
+    }
     for (e in ents) {
-      if (isTRUE(e$other)) next
+      if (isTRUE(e$other)) {
+        next
+      }
       if (is.null(e[["hi"]])) {
         if (identical(sas_rt_rtrim(e[["lo"]]), s)) return(e)
       } else {
@@ -837,23 +1306,31 @@ match_user_entry <- function(v, uf) {
   } else {
     code <- sas_miss_code(v)
     for (e in ents) {
-      if (isTRUE(e$other)) next
-      if (!is.na(code)) {
-        if (!is.null(e$miss) && e$miss == code) return(e)
+      if (isTRUE(e$other)) {
         next
       }
-      if (!is.null(e$miss)) next
+      if (!is.na(code)) {
+        if (!is.null(e$miss) && e$miss == code) {
+          return(e)
+        }
+        next
+      }
+      if (!is.null(e$miss)) {
+        next
+      }
       fz <- 1e-12 * max(1, abs(v))
       lo_ok <- isTRUE(e$lo_low) || (if (e$lo_excl) v > e[["lo"]] + fz else v >= e[["lo"]] - fz)
       hi_ok <- isTRUE(e$hi_high) || (if (e$hi_excl) v < e[["hi"]] - fz else v <= e[["hi"]] + fz)
       if (lo_ok && hi_ok) return(e)
     }
   }
-  for (e in ents) if (isTRUE(e$other)) return(e)
+  for (e in ents) {
+    if (isTRUE(e$other)) return(e)
+  }
   NULL
 }
 
-# A value through a PICTURE template (measured): |x| times the multiplier (by
+# A value through a PICTURE template: |x| times the multiplier (by
 # default 10 to the number of digit selectors after the decimal point),
 # truncated; its last n digits fill the n digit selectors from the right;
 # everything before the first significant position (a nonzero digit or a
@@ -862,73 +1339,120 @@ match_user_entry <- function(v, uf) {
 # values are written as their code. NOEDIT writes the template as it is.
 picture_text <- function(v, tpl, po) {
   code <- sas_miss_code(v)
-  if (!is.na(code)) return(miss_label(code))
-  if (isTRUE(po$noedit)) return(tpl)
+  if (!is.na(code)) {
+    return(miss_label(code))
+  }
+  if (isTRUE(po$noedit)) {
+    return(tpl)
+  }
   ch <- strsplit(tpl, "", fixed = TRUE)[[1]]
   sel <- ch %in% as.character(0:9)
-  if (!any(sel)) abort_unsupported(paste0("a PICTURE template without digit selectors ('", tpl, "')"))
+  if (!any(sel)) {
+    abort_unsupported(paste0("a PICTURE template without digit selectors ('", tpl, "')"))
+  }
   dot <- which(ch == ".")
   ndec <- if (length(dot) == 1L) sum(sel[seq_along(ch) > dot]) else 0L
-  if (length(dot) > 1L) abort_unsupported(paste0("a PICTURE template with several decimal points ('", tpl, "')"))
+  if (length(dot) > 1L) {
+    abort_unsupported(paste0("a PICTURE template with several decimal points ('", tpl, "')"))
+  }
   mult <- po$mult %||% 10^ndec
   y <- abs(v) * mult
   k <- floor(y)
-  # (a product just below an integer: the truncation depends on fuzz rules not measured)
-  if (y - k > 1 - 1e-9) abort_unsupported(paste0("a PICTURE value whose scaled product ", format(y, digits = 17), " is just below an integer"))
+  # (a product just below an integer: the truncation depends on fuzz rules not supported)
+  if (y - k > 1 - 1e-9) {
+    abort_unsupported(paste0(
+      "a PICTURE value whose scaled product ",
+      format(y, digits = 17),
+      " is just below an integer"
+    ))
+  }
   n <- sum(sel)
-  if (n > 15L) abort_unsupported("a PICTURE template with more than 15 digit selectors")
-  digits <- strsplit(formatC(k %% 10^n, width = n, format = "f", digits = 0, flag = "0"), "", fixed = TRUE)[[1]]
+  if (n > 15L) {
+    abort_unsupported("a PICTURE template with more than 15 digit selectors")
+  }
+  digits <- strsplit(
+    formatC(k %% 10^n, width = n, format = "f", digits = 0, flag = "0"),
+    "",
+    fixed = TRUE
+  )[[1]]
   out <- ch
   out[sel] <- digits
   sig <- which(sel & (ch %in% as.character(1:9) | out != "0"))
   s <- if (length(sig)) paste(out[sig[1]:length(out)], collapse = "") else ""
   if (!is.null(po$prefix)) {
     s <- paste0(po$prefix, s)
-    if (nchar(s) > length(ch)) abort_unsupported("a PICTURE prefix and value longer than the template")
+    if (nchar(s) > length(ch)) {
+      abort_unsupported("a PICTURE prefix and value longer than the template")
+    }
   }
   s
 }
 
 apply_user_fmt <- function(x, uf, fmt) {
   w <- if (is.na(fmt$w)) uf$default_w else fmt$w
-  vapply(seq_along(x), function(i) {
-    v <- x[i]
-    e <- match_user_entry(v, uf)
-    if (is.null(e)) {
-      if (is.character(v)) return(just_left(sas_rt_rtrim(v), w))
-      code <- sas_miss_code(v)
-      if (!is.na(code)) return(just_right(miss_label(code), w))
-      return(sas_fmt_best(v, w))
-    }
-    if (!is.null(e$nested)) {
-      out <- sas_format(v, e$nested)
-      # a nested user format writes its label on the left (measured)
-      if (!is.character(v) && !is.null(user_fmt(e$nested$name, FALSE))) return(just_left(trimws(out), w))
-      return(if (is.character(v)) just_left(out, w) else just_right(trimws(out), w))
-    }
-    if (!is.null(e$picture)) return(just_right(picture_text(v, e$label, e$picture), w))
-    just_left(e$label, w)
-  }, character(1), USE.NAMES = FALSE)
+  vapply(
+    seq_along(x),
+    function(i) {
+      v <- x[i]
+      e <- match_user_entry(v, uf)
+      if (is.null(e)) {
+        if (is.character(v)) {
+          return(just_left(sas_rt_rtrim(v), w))
+        }
+        code <- sas_miss_code(v)
+        if (!is.na(code)) {
+          return(just_right(miss_label(code), w))
+        }
+        return(sas_fmt_best(v, w))
+      }
+      if (!is.null(e$nested)) {
+        out <- sas_format(v, e$nested)
+        # a nested user format writes its label on the left
+        if (!is.character(v) && !is.null(user_fmt(e$nested$name, FALSE))) {
+          return(just_left(trimws(out), w))
+        }
+        return(if (is.character(v)) just_left(out, w) else just_right(trimws(out), w))
+      }
+      if (!is.null(e$picture)) {
+        return(just_right(picture_text(v, e$label, e$picture), w))
+      }
+      just_left(e$label, w)
+    },
+    character(1),
+    USE.NAMES = FALSE
+  )
 }
 
 # Informats ----------------------------------------------------------------------
 
-num_informats <- c("w", "f", "best", "bestd", "comma", "commax", "dollar", "dollarx", "percent", "e",
-                   "date", "yymmdd", "mmddyy", "ddmmyy", "e8601da", "is8601da", "b8601da", "e8601dt",
-                   "is8601dt", "datetime", "time", "monyy", "anydtdte", "anydtdtm", "anydttme",
-                   "julian", "yymmn", "nlnum", "trailsgn", "e8601tm", "is8601tm", "hhmmss", "yyq", "bz", "hex")
+# fmt: skip
+num_informats <- c(
+  "w", "f", "best", "bestd", "comma", "commax", "dollar", "dollarx", "percent", "e", "date",
+  "yymmdd", "mmddyy", "ddmmyy", "e8601da", "is8601da", "b8601da", "e8601dt", "is8601dt", "datetime",
+  "time", "monyy", "anydtdte", "anydtdtm", "anydttme", "julian", "yymmn", "nlnum", "trailsgn",
+  "e8601tm", "is8601tm", "hhmmss", "yyq", "bz", "hex"
+)
 char_informats <- c("", "char", "upcase", "quote", "hex")
 
 infmt_known <- function(fmt) {
-  if (!is.null(user_fmt(fmt$name, fmt$char, "invalue"))) return(TRUE)
-  if (fmt$char) return(fmt$name %in% char_informats)
+  if (!is.null(user_fmt(fmt$name, fmt$char, "invalue"))) {
+    return(TRUE)
+  }
+  if (fmt$char) {
+    return(fmt$name %in% char_informats)
+  }
   nm <- if (fmt$name == "") "w" else fmt$name
-  nm %in% num_informats || (substr(nm, 1L, nchar(nm) - 1L) %in% c("yymmdd", "mmddyy", "ddmmyy") &&
-                              substring(nm, nchar(nm)) %in% names(sep_variants))
+  nm %in%
+    num_informats ||
+    (substr(nm, 1L, nchar(nm) - 1L) %in%
+      c("yymmdd", "mmddyy", "ddmmyy") &&
+      substring(nm, nchar(nm)) %in% names(sep_variants))
 }
 
 infmt_is_char <- function(fmt) {
-  if (fmt$char) return(TRUE)
+  if (fmt$char) {
+    return(TRUE)
+  }
   FALSE
 }
 
@@ -937,32 +1461,50 @@ std_num_re <- "^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eEdD][+-]?[0-9]+)?$"
 # Standard numeric read; returns list(v, ok)
 read_std_num <- function(s, d) {
   t <- strip_both(s)
-  if (!nzchar(t) || t == ".") return(list(v = NA_real_, ok = TRUE))
+  if (!nzchar(t) || t == ".") {
+    return(list(v = NA_real_, ok = TRUE))
+  }
   if (nchar(t) == 2 && substr(t, 1, 1) == "." && grepl("^[A-Za-z_]$", substr(t, 2, 2))) {
     return(list(v = sas_missing(t), ok = TRUE))
   }
-  if (!grepl(std_num_re, t)) return(list(v = NA_real_, ok = FALSE))
+  if (!grepl(std_num_re, t)) {
+    return(list(v = NA_real_, ok = FALSE))
+  }
   t2 <- chartr("dD", "ee", t)
   v <- as.numeric(t2)
   # implied decimals also apply to E notation without a decimal point ('1e3' with 8.2 is 10)
-  if (!is.na(d) && d > 0 && !grepl(".", t, fixed = TRUE)) v <- v / 10^d
-  if (!is.finite(v)) return(list(v = NA_real_, ok = FALSE))
+  if (!is.na(d) && d > 0 && !grepl(".", t, fixed = TRUE)) {
+    v <- v / 10^d
+  }
+  if (!is.finite(v)) {
+    return(list(v = NA_real_, ok = FALSE))
+  }
   list(v = v, ok = TRUE)
 }
 
 read_comma_num <- function(s, d, swap = FALSE, pct_div = FALSE) {
   t <- strip_both(s)
-  if (!nzchar(t) || t == ".") return(list(v = NA_real_, ok = TRUE))
-  if (swap) t <- chartr(",.", ".,", t)
+  if (!nzchar(t) || t == ".") {
+    return(list(v = NA_real_, ok = TRUE))
+  }
+  if (swap) {
+    t <- chartr(",.", ".,", t)
+  }
   neg <- startsWith(t, "(") && endsWith(t, ")")
-  if (neg) t <- substr(t, 2L, nchar(t) - 1L)
+  if (neg) {
+    t <- substr(t, 2L, nchar(t) - 1L)
+  }
   # COMMA/DOLLAR ignore a percent sign (PERCENT divides by 100)
   pct <- pct_div && grepl("%", t, fixed = TRUE)
   t <- gsub("[,$% ]", "", t)
-  if (endsWith(t, "-") && !startsWith(t, "-")) t <- paste0("-", substr(t, 1L, nchar(t) - 1L))
+  if (endsWith(t, "-") && !startsWith(t, "-")) {
+    t <- paste0("-", substr(t, 1L, nchar(t) - 1L))
+  }
   r <- read_std_num(t, d)
   if (r$ok && !is.na(r$v)) {
-    if (neg) r$v <- -r$v
+    if (neg) {
+      r$v <- -r$v
+    }
     if (pct) r$v <- r$v / 100
   }
   r
@@ -971,18 +1513,28 @@ read_comma_num <- function(s, d, swap = FALSE, pct_div = FALSE) {
 month_num <- function(s) match(toupper(s), month_abb)
 
 valid_ymd <- function(y, m, d) {
-  if (any(is.na(c(y, m, d)))) return(NA_real_)
-  if (m < 1 || m > 12 || d < 1 || d > 31 || y < 1582 || y > 20000) return(NA_real_)
+  if (any(is.na(c(y, m, d)))) {
+    return(NA_real_)
+  }
+  if (m < 1 || m > 12 || d < 1 || d > 31 || y < 1582 || y > 20000) {
+    return(NA_real_)
+  }
   out <- from_ymd(y, m, d)
-  if (is.na(out) || sas_f_day(out) != d) return(NA_real_)
+  if (is.na(out) || sas_f_day(out) != d) {
+    return(NA_real_)
+  }
   out
 }
 
 expand_year <- function(y, digits) if (digits <= 2) (if (y < 40) 2000 + y else 1900 + y) else y
 
 read_date9 <- function(t) {
-  m <- regmatches(t, regexec("^([0-9]{1,2})[-/ .]?([A-Za-z]{3})[-/ .]?([0-9]{2}|[0-9]{4})$", t))[[1]]
-  if (length(m) == 0) return(NA_real_)
+  m <- regmatches(t, regexec("^([0-9]{1,2})[-/ .]?([A-Za-z]{3})[-/ .]?([0-9]{2}|[0-9]{4})$", t))[[
+    1
+  ]]
+  if (length(m) == 0) {
+    return(NA_real_)
+  }
   valid_ymd(expand_year(as.numeric(m[4]), nchar(m[4])), month_num(m[3]), as.numeric(m[2]))
 }
 
@@ -990,15 +1542,36 @@ read_date9 <- function(t) {
 read_date3 <- function(t, order) {
   if (grepl("^[0-9]+$", t)) {
     n <- nchar(t)
-    pos <- switch(order,
-      ymd = if (n == 8) list(c(1, 4), c(5, 6), c(7, 8)) else if (n == 6) list(c(1, 2), c(3, 4), c(5, 6)) else NULL,
-      mdy = , dmy = if (n == 8) list(c(1, 2), c(3, 4), c(5, 8)) else if (n == 6) list(c(1, 2), c(3, 4), c(5, 6)) else NULL
+    pos <- switch(
+      order,
+      ymd = if (n == 8) {
+        list(c(1, 4), c(5, 6), c(7, 8))
+      } else if (n == 6) {
+        list(c(1, 2), c(3, 4), c(5, 6))
+      } else {
+        NULL
+      },
+      mdy = ,
+      dmy = if (n == 8) {
+        list(c(1, 2), c(3, 4), c(5, 8))
+      } else if (n == 6) {
+        list(c(1, 2), c(3, 4), c(5, 6))
+      } else {
+        NULL
+      }
     )
-    if (is.null(pos)) return(NA_real_)
+    if (is.null(pos)) {
+      return(NA_real_)
+    }
     parts <- vapply(pos, function(p) substr(t, p[1], p[2]), "")
   } else {
-    m <- regmatches(t, regexec("^([0-9]{1,4})[^0-9A-Za-z]+([0-9]{1,2}|[A-Za-z]{3})[^0-9A-Za-z]+([0-9]{1,4})$", t))[[1]]
-    if (length(m) == 0) return(NA_real_)
+    m <- regmatches(
+      t,
+      regexec("^([0-9]{1,4})[^0-9A-Za-z]+([0-9]{1,2}|[A-Za-z]{3})[^0-9A-Za-z]+([0-9]{1,4})$", t)
+    )[[1]]
+    if (length(m) == 0) {
+      return(NA_real_)
+    }
     parts <- m[2:4]
   }
   num <- function(s) if (grepl("^[A-Za-z]{3}$", s)) month_num(s) else as.numeric(s)
@@ -1006,7 +1579,9 @@ read_date3 <- function(t, order) {
   mi <- switch(order, ymd = 2L, mdy = 1L, dmy = 2L)
   di <- switch(order, ymd = 3L, mdy = 2L, dmy = 1L)
   # one- and two-digit years use the YEARCUTOFF window ('3/15/2' read with MMDDYY6. is 2002)
-  if (!nchar(parts[yi]) %in% c(1L, 2L, 4L)) return(NA_real_)
+  if (!nchar(parts[yi]) %in% c(1L, 2L, 4L)) {
+    return(NA_real_)
+  }
   valid_ymd(expand_year(as.numeric(parts[yi]), nchar(parts[yi])), num(parts[mi]), num(parts[di]))
 }
 
@@ -1017,34 +1592,60 @@ read_time <- function(t) {
     ampm <- substring(t, nchar(t) - 1L)
     t <- trimws(substr(t, 1L, nchar(t) - 2L))
   }
-  m <- regmatches(t, regexec("^([0-9]{1,2})[:.]([0-9]{1,2})([:.]([0-9]{1,2}(\\.[0-9]*)?))?$", t))[[1]]
+  m <- regmatches(t, regexec("^([0-9]{1,2})[:.]([0-9]{1,2})([:.]([0-9]{1,2}(\\.[0-9]*)?))?$", t))[[
+    1
+  ]]
   if (length(m) == 0) {
-    if (grepl("^[0-9]{1,2}$", t)) m <- c(t, t, "0", "", "")
-    else return(NA_real_)
+    if (grepl("^[0-9]{1,2}$", t)) {
+      m <- c(t, t, "0", "", "")
+    } else {
+      return(NA_real_)
+    }
   }
   h <- as.numeric(m[2])
   mi <- as.numeric(m[3])
   s <- if (nzchar(m[5])) as.numeric(m[5]) else 0
-  if (mi > 59 || s >= 60) return(NA_real_)
-  if (ampm == "PM" && h < 12) h <- h + 12
-  if (ampm == "AM" && h == 12) h <- 0
+  if (mi > 59 || s >= 60) {
+    return(NA_real_)
+  }
+  if (ampm == "PM" && h < 12) {
+    h <- h + 12
+  }
+  if (ampm == "AM" && h == 12) {
+    h <- 0
+  }
   h * 3600 + mi * 60 + s
 }
 
 read_iso_dt <- function(t) {
-  m <- regmatches(t, regexec("^([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2})(:([0-9]{2}(\\.[0-9]*)?))?$", t))[[1]]
-  if (length(m) == 0) return(NA_real_)
+  m <- regmatches(
+    t,
+    regexec(
+      "^([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2})(:([0-9]{2}(\\.[0-9]*)?))?$",
+      t
+    )
+  )[[1]]
+  if (length(m) == 0) {
+    return(NA_real_)
+  }
   dd <- valid_ymd(as.numeric(m[2]), as.numeric(m[3]), as.numeric(m[4]))
   s <- if (nzchar(m[8])) as.numeric(m[8]) else 0
   h <- as.numeric(m[5])
   mi <- as.numeric(m[6])
-  if (h > 24 || mi > 59 || s >= 60) return(NA_real_)
+  if (h > 24 || mi > 59 || s >= 60) {
+    return(NA_real_)
+  }
   dd * 86400 + h * 3600 + mi * 60 + s
 }
 
 read_datetime <- function(t) {
-  m <- regmatches(t, regexec("^([0-9]{1,2}[-/ ]?[A-Za-z]{3}[-/ ]?([0-9]{4}|[0-9]{2}))(([: ]|:[ ]*)(.*))?$", t))[[1]]
-  if (length(m) == 0) return(NA_real_)
+  m <- regmatches(
+    t,
+    regexec("^([0-9]{1,2}[-/ ]?[A-Za-z]{3}[-/ ]?([0-9]{4}|[0-9]{2}))(([: ]|:[ ]*)(.*))?$", t)
+  )[[1]]
+  if (length(m) == 0) {
+    return(NA_real_)
+  }
   dd <- read_date9(gsub("[-/ ]", "", m[2]))
   tm <- if (nzchar(m[6])) read_time(trimws(m[6])) else 0
   dd * 86400 + tm
@@ -1064,21 +1665,41 @@ read_anydate <- function(t) {
       v <- read_datetime(s)
       if (is.na(v) || !grepl(":", s, fixed = TRUE)) NA_real_ else floor(v / 86400)
     },
-    function(s) if (grepl("^[0-9]{8}$", s) && as.numeric(substr(s, 1, 4)) > 1581) read_date3(s, "ymd") else NA_real_,
+    function(s) {
+      if (grepl("^[0-9]{8}$", s) && as.numeric(substr(s, 1, 4)) > 1581) {
+        read_date3(s, "ymd")
+      } else {
+        NA_real_
+      }
+    },
     function(s) {
       # Julian yyyyddd (2012024 is 24 January 2012)
-      if (!grepl("^[0-9]{7}$", s)) return(NA_real_)
+      if (!grepl("^[0-9]{7}$", s)) {
+        return(NA_real_)
+      }
       y <- as.numeric(substr(s, 1, 4))
       dd <- as.numeric(substr(s, 5, 7))
-      if (y < 1582 || dd < 1 || dd > (if (y %% 4 == 0 && (y %% 100 != 0 || y %% 400 == 0)) 366 else 365)) return(NA_real_)
+      if (
+        y < 1582 ||
+          dd < 1 ||
+          dd > (if (y %% 4 == 0 && (y %% 100 != 0 || y %% 400 == 0)) 366 else 365)
+      ) {
+        return(NA_real_)
+      }
       valid_ymd(y, 1, 1) + dd - 1
     },
-    function(s) if (grepl("^[0-9]{4}[^0-9][0-9]{1,2}[^0-9][0-9]{1,2}$", s)) read_date3(s, "ymd") else NA_real_,
+    function(s) {
+      if (grepl("^[0-9]{4}[^0-9][0-9]{1,2}[^0-9][0-9]{1,2}$", s)) read_date3(s, "ymd") else NA_real_
+    },
     function(s) read_date3(s, "mdy"),
     function(s) read_date3(s, "dmy"),
     function(s) {
       m <- regmatches(s, regexec("^([A-Za-z]{3})[-/ ]?([0-9]{4}|[0-9]{2})$", s))[[1]]
-      if (length(m) == 0) NA_real_ else valid_ymd(expand_year(as.numeric(m[3]), nchar(m[3])), month_num(m[2]), 1)
+      if (length(m) == 0) {
+        NA_real_
+      } else {
+        valid_ymd(expand_year(as.numeric(m[3]), nchar(m[3])), month_num(m[2]), 1)
+      }
     },
     function(s) {
       m <- regmatches(s, regexec("^([0-9]{4})-([0-9]{2})$", s))[[1]]
@@ -1096,16 +1717,24 @@ read_anydate <- function(t) {
 # binary); w < 16 reads a positive integer (fixed-point binary).  Invalid
 # digits are invalid data (NOTE + _ERROR_), never a silent missing value.
 read_hex_num <- function(t, w) {
-  if (!grepl("^[0-9A-Fa-f]+$", t)) return(list(v = NA_real_, ok = FALSE))
+  if (!grepl("^[0-9A-Fa-f]+$", t)) {
+    return(list(v = NA_real_, ok = FALSE))
+  }
   if (identical(as.integer(w), 16L)) {
-    if (nchar(t) != 16L) abort_unsupported("HEX16. informat with fewer than 16 hexadecimal digits")
+    if (nchar(t) != 16L) {
+      abort_unsupported("HEX16. informat with fewer than 16 hexadecimal digits")
+    }
     b <- as.raw(strtoi(substring(t, seq(1L, 15L, 2L), seq(2L, 16L, 2L)), 16L))
     v <- readBin(b, "double", size = 8L, endian = "big")
     # NaN / infinity bit patterns are not SAS values
-    if (!is.finite(v)) return(list(v = NA_real_, ok = FALSE))
+    if (!is.finite(v)) {
+      return(list(v = NA_real_, ok = FALSE))
+    }
     return(list(v = v, ok = TRUE))
   }
-  if (nchar(t) > 13L) abort_unsupported(paste0("HEX", w, ". informat with more than 13 hexadecimal digits"))
+  if (nchar(t) > 13L) {
+    abort_unsupported(paste0("HEX", w, ". informat with more than 13 hexadecimal digits"))
+  }
   digits <- strtoi(strsplit(t, "")[[1]], 16L)
   list(v = Reduce(function(a, b) a * 16 + b, digits, 0), ok = TRUE)
 }
@@ -1119,51 +1748,91 @@ read_num_field <- function(s, fmt) {
   }
   d <- fmt$d
   t <- strip_both(s)
-  if (nm == "bz" && nzchar(s) && !nzchar(t)) return(list(v = 0, ok = TRUE))
-  if (!nzchar(t) || t == ".") return(list(v = NA_real_, ok = TRUE))
-  if (nm == "w") return(read_std_num(s, d))
-  if (nm == "bz") return(read_std_num(gsub(" ", "0", s), d))
-  if (nm == "hex") return(read_hex_num(t, fmt$w))
-  if (nm == "trailsgn" && grepl("\\+$", t)) return(read_comma_num(sub("\\+\\s*$", "", s), d))
-  if (nm %in% c("comma", "dollar", "trailsgn")) return(read_comma_num(s, d))
-  if (nm %in% c("commax", "dollarx")) return(read_comma_num(s, d, swap = TRUE))
+  if (nm == "bz" && nzchar(s) && !nzchar(t)) {
+    return(list(v = 0, ok = TRUE))
+  }
+  if (!nzchar(t) || t == ".") {
+    return(list(v = NA_real_, ok = TRUE))
+  }
+  if (nm == "w") {
+    return(read_std_num(s, d))
+  }
+  if (nm == "bz") {
+    return(read_std_num(gsub(" ", "0", s), d))
+  }
+  if (nm == "hex") {
+    return(read_hex_num(t, fmt$w))
+  }
+  if (nm == "trailsgn" && grepl("\\+$", t)) {
+    return(read_comma_num(sub("\\+\\s*$", "", s), d))
+  }
+  if (nm %in% c("comma", "dollar", "trailsgn")) {
+    return(read_comma_num(s, d))
+  }
+  if (nm %in% c("commax", "dollarx")) {
+    return(read_comma_num(s, d, swap = TRUE))
+  }
   if (nm == "percent") {
     r <- read_comma_num(s, d, pct_div = TRUE)
-    if (r$ok && !is.na(r$v) && !grepl("%", t, fixed = TRUE)) r$v <- r$v
+    if (r$ok && !is.na(r$v) && !grepl("%", t, fixed = TRUE)) {
+      r$v <- r$v
+    }
     return(r)
   }
-  if (nm == "e") return(read_std_num(s, d))
+  if (nm == "e") {
+    return(read_std_num(s, d))
+  }
   base <- nm
-  if (substr(nm, 1L, nchar(nm) - 1L) %in% c("yymmdd", "mmddyy", "ddmmyy")) base <- substr(nm, 1L, nchar(nm) - 1L)
-  v <- switch(base,
+  if (substr(nm, 1L, nchar(nm) - 1L) %in% c("yymmdd", "mmddyy", "ddmmyy")) {
+    base <- substr(nm, 1L, nchar(nm) - 1L)
+  }
+  v <- switch(
+    base,
     date = read_date9(t),
     yymmdd = read_date3(t, "ymd"),
     mmddyy = read_date3(t, "mdy"),
     ddmmyy = read_date3(t, "dmy"),
-    e8601da = , is8601da = if (grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", t)) read_date3(t, "ymd") else NA_real_,
-    b8601da = if (grepl("^[0-9]{8}$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", t)) read_date3(t, "ymd") else NA_real_,
-    e8601dt = , is8601dt = read_iso_dt(t),
+    e8601da = ,
+    is8601da = if (grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", t)) read_date3(t, "ymd") else NA_real_,
+    b8601da = if (grepl("^[0-9]{8}$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", t)) {
+      read_date3(t, "ymd")
+    } else {
+      NA_real_
+    },
+    e8601dt = ,
+    is8601dt = read_iso_dt(t),
     datetime = read_datetime(t),
     time = {
       # a leading minus sign is allowed; digits alone (no separator) are invalid
       neg <- startsWith(t, "-")
       tt <- if (neg) substring(t, 2L) else t
-      if (grepl("^[0-9]+$", tt)) NA_real_ else {
+      if (grepl("^[0-9]+$", tt)) {
+        NA_real_
+      } else {
         v <- read_time(tt)
         if (neg) -v else v
       }
     },
-    e8601tm = , is8601tm = {
+    e8601tm = ,
+    is8601tm = {
       v <- read_time(t)
-      if (!is.na(v) && v >= 86400) abort_unsupported("E8601TM informat with hours above 23")
+      if (!is.na(v) && v >= 86400) {
+        abort_unsupported("E8601TM informat with hours above 23")
+      }
       v
     },
     hhmmss = {
       if (grepl("^[0-9]+$", t)) {
-        if (nchar(t) %% 2 == 1) t <- paste0("0", t)
+        if (nchar(t) %% 2 == 1) {
+          t <- paste0("0", t)
+        }
         parts <- as.numeric(substring(t, seq(1, nchar(t), 2), seq(2, nchar(t), 2)))
         parts <- c(parts, 0, 0)[1:3]
-        if (nchar(t) > 6 || parts[2] > 59 || parts[3] > 59) NA_real_ else sum(parts * c(3600, 60, 1))
+        if (nchar(t) > 6 || parts[2] > 59 || parts[3] > 59) {
+          NA_real_
+        } else {
+          sum(parts * c(3600, 60, 1))
+        }
       } else {
         v <- read_time(t)
         if (is.na(v)) NA_real_ else floor(v)
@@ -1171,16 +1840,28 @@ read_num_field <- function(s, fmt) {
     },
     monyy = {
       m <- regmatches(t, regexec("^([A-Za-z]{3})[-/ ]?([0-9]{4}|[0-9]{2})$", t))[[1]]
-      if (length(m) == 0) NA_real_ else valid_ymd(expand_year(as.numeric(m[3]), nchar(m[3])), month_num(m[2]), 1)
+      if (length(m) == 0) {
+        NA_real_
+      } else {
+        valid_ymd(expand_year(as.numeric(m[3]), nchar(m[3])), month_num(m[2]), 1)
+      }
     },
     yymmn = {
-      if (grepl("^[0-9]{6}$", t)) valid_ymd(as.numeric(substr(t, 1, 4)), as.numeric(substr(t, 5, 6)), 1)
-      else if (grepl("^[0-9]{4}$", t)) valid_ymd(expand_year(as.numeric(substr(t, 1, 2)), 2), as.numeric(substr(t, 3, 4)), 1)
-      else NA_real_
+      if (grepl("^[0-9]{6}$", t)) {
+        valid_ymd(as.numeric(substr(t, 1, 4)), as.numeric(substr(t, 5, 6)), 1)
+      } else if (grepl("^[0-9]{4}$", t)) {
+        valid_ymd(expand_year(as.numeric(substr(t, 1, 2)), 2), as.numeric(substr(t, 3, 4)), 1)
+      } else {
+        NA_real_
+      }
     },
     yyq = {
       m <- regmatches(t, regexec("^([0-9]{2}|[0-9]{4})[Qq]([1-4])$", t))[[1]]
-      if (length(m) == 0) NA_real_ else valid_ymd(expand_year(as.numeric(m[2]), nchar(m[2])), (as.numeric(m[3]) - 1) * 3 + 1, 1)
+      if (length(m) == 0) {
+        NA_real_
+      } else {
+        valid_ymd(expand_year(as.numeric(m[2]), nchar(m[2])), (as.numeric(m[3]) - 1) * 3 + 1, 1)
+      }
     },
     julian = {
       if (grepl("^[0-9]{5}$|^[0-9]{7}$", t)) {
@@ -1189,14 +1870,20 @@ read_num_field <- function(s, fmt) {
         dd <- as.numeric(substring(t, yd + 1L))
         st <- valid_ymd(y, 1, 1)
         if (dd < 1 || dd > 366 || sas_f_year(st + dd - 1) != y) NA_real_ else st + dd - 1
-      } else NA_real_
+      } else {
+        NA_real_
+      }
     },
     anydtdte = read_anydate(t),
     anydtdtm = {
       # a time alone is a datetime on 1 January 1960
-      if (grepl("^[0-9]{1,2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]*)?)?$", t)) return(list(v = read_time(t), ok = TRUE))
+      if (grepl("^[0-9]{1,2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]*)?)?$", t)) {
+        return(list(v = read_time(t), ok = TRUE))
+      }
       v <- read_iso_dt(t)
-      if (is.na(v)) v <- read_datetime(t)
+      if (is.na(v)) {
+        v <- read_datetime(t)
+      }
       if (is.na(v)) {
         dd <- read_anydate(t)
         v <- if (is.na(dd)) NA_real_ else dd * 86400
@@ -1218,13 +1905,18 @@ read_num_field <- function(s, fmt) {
 }
 
 read_char_field <- function(s, fmt, keep_lead = FALSE) {
-  out <- switch(fmt$name,
+  out <- switch(
+    fmt$name,
     char = s,
     upcase = toupper(s),
     hex = read_hex_field(s, fmt),
     quote = {
       t <- strip_both(s)
-      if (nchar(t) >= 2 && substr(t, 1, 1) %in% c("'", "\"") && substring(t, nchar(t)) == substr(t, 1, 1)) {
+      if (
+        nchar(t) >= 2 &&
+          substr(t, 1, 1) %in% c("'", "\"") &&
+          substring(t, nchar(t)) == substr(t, 1, 1)
+      ) {
         q <- substr(t, 1, 1)
         # doubled quotation marks inside become single ones
         t <- gsub(paste0(q, q), q, substr(t, 2L, nchar(t) - 1L), fixed = TRUE)
@@ -1245,11 +1937,19 @@ read_char_field <- function(s, fmt, keep_lead = FALSE) {
 # INPUT" without the mathematical-operations NOTE.  list(v, ok).
 hex_field <- function(s, fmt) {
   w <- fmt$w
-  if (is.na(w)) w <- nchar(strip_both(s))
+  if (is.na(w)) {
+    w <- nchar(strip_both(s))
+  }
   t <- substr(sub("^ +", "", s), 1L, w)
-  if (nchar(t) %% 2L == 1L) t <- paste0(t, "0")
-  if (!grepl("^[0-9A-Fa-f]*$", t)) return(list(v = "", ok = FALSE))
-  if (!nzchar(t)) return(list(v = "", ok = TRUE))
+  if (nchar(t) %% 2L == 1L) {
+    t <- paste0(t, "0")
+  }
+  if (!grepl("^[0-9A-Fa-f]*$", t)) {
+    return(list(v = "", ok = FALSE))
+  }
+  if (!nzchar(t)) {
+    return(list(v = "", ok = TRUE))
+  }
   hi <- strtoi(substring(t, seq(1L, nchar(t), by = 2L), seq(2L, nchar(t), by = 2L)), 16L)
   list(v = rawToChar(as.raw(hi)), ok = TRUE)
 }
@@ -1258,19 +1958,27 @@ hex_field <- function(s, fmt) {
 # INPUT function), so it fails loud
 read_hex_field <- function(s, fmt) {
   r <- hex_field(s, fmt)
-  if (!r$ok) abort_unsupported("invalid data for the $HEX informat in an INPUT statement (not supported)")
+  if (!r$ok) {
+    abort_unsupported("invalid data for the $HEX informat in an INPUT statement (not supported)")
+  }
   r$v
 }
 
 apply_user_invalue <- function(s, uf) {
   t <- strip_both(s)
-  if (isTRUE(uf$upcase)) t <- toupper(t)
+  if (isTRUE(uf$upcase)) {
+    t <- toupper(t)
+  }
   e <- NULL
   for (en in uf$entries) {
-    if (isTRUE(en$other)) next
+    if (isTRUE(en$other)) {
+      next
+    }
     if (en$num_key) {
       r <- read_std_num(t, NA_integer_)
-      if (!r$ok || is.na(r$v)) next
+      if (!r$ok || is.na(r$v)) {
+        next
+      }
       v <- r$v
       lo_ok <- isTRUE(en$lo_low) || (if (en$lo_excl) v > en[["lo"]] else v >= en[["lo"]])
       hi_ok <- isTRUE(en$hi_high) || (if (en$hi_excl) v < en[["hi"]] else v <= en[["hi"]])
@@ -1283,17 +1991,27 @@ apply_user_invalue <- function(s, uf) {
         e <- en
         break
       }
-    } else if (chr_cmp(t, sas_rt_rtrim(en[["lo"]])) >= 0 && chr_cmp(t, sas_rt_rtrim(en[["hi"]])) <= 0) {
+    } else if (
+      chr_cmp(t, sas_rt_rtrim(en[["lo"]])) >= 0 && chr_cmp(t, sas_rt_rtrim(en[["hi"]])) <= 0
+    ) {
       e <- en
       break
     }
   }
-  if (is.null(e)) for (en in uf$entries) if (isTRUE(en$other)) e <- en
+  if (is.null(e)) {
+    for (en in uf$entries) {
+      if (isTRUE(en$other)) e <- en
+    }
+  }
   if (is.null(e) || identical(e$action, "_same_")) {
-    if (uf$char) return(list(v = t, ok = TRUE))
+    if (uf$char) {
+      return(list(v = t, ok = TRUE))
+    }
     return(read_std_num(t, NA_integer_))
   }
-  if (identical(e$action, "_error_")) return(list(v = if (uf$char) "" else NA_real_, ok = FALSE))
+  if (identical(e$action, "_error_")) {
+    return(list(v = if (uf$char) "" else NA_real_, ok = FALSE))
+  }
   list(v = e$value, ok = TRUE)
 }
 
@@ -1302,21 +2020,51 @@ apply_user_invalue <- function(s, uf) {
 #' @keywords internal
 sas_informat_read <- function(s, fmt, keep_lead = FALSE) {
   uf <- user_fmt(fmt$name, fmt$char, "invalue")
-  if (!is.null(uf)) return(apply_user_invalue(s, uf))
-  if (fmt$char && fmt$name == "hex") return(hex_field(s, fmt))
-  if (fmt$char) return(list(v = read_char_field(s, fmt, keep_lead), ok = TRUE))
+  if (!is.null(uf)) {
+    return(apply_user_invalue(s, uf))
+  }
+  if (fmt$char && fmt$name == "hex") {
+    return(hex_field(s, fmt))
+  }
+  if (fmt$char) {
+    return(list(v = read_char_field(s, fmt, keep_lead), ok = TRUE))
+  }
   read_num_field(s, fmt)
 }
 
 infmt_default_w <- function(fmt) {
-  if (!is.na(fmt$w)) return(fmt$w)
+  if (!is.na(fmt$w)) {
+    return(fmt$w)
+  }
   uf <- user_fmt(fmt$name, fmt$char, "invalue")
-  if (!is.null(uf)) return(uf$default_w)
+  if (!is.null(uf)) {
+    return(uf$default_w)
+  }
   nm <- if (fmt$name %in% c("", "f")) "w" else fmt$name
-  if (fmt$char) return(NA_integer_)
-  switch(nm, date = 7L, yymmdd = 6L, mmddyy = 6L, ddmmyy = 6L, datetime = 18L, time = 8L, monyy = 5L,
-         e8601da = 10L, is8601da = 10L, e8601dt = 19L, is8601dt = 19L, anydtdte = 9L, anydtdtm = 19L,
-         julian = 5L, comma = 1L, dollar = 1L, percent = 6L, 12L)
+  if (fmt$char) {
+    return(NA_integer_)
+  }
+  switch(
+    nm,
+    date = 7L,
+    yymmdd = 6L,
+    mmddyy = 6L,
+    ddmmyy = 6L,
+    datetime = 18L,
+    time = 8L,
+    monyy = 5L,
+    e8601da = 10L,
+    is8601da = 10L,
+    e8601dt = 19L,
+    is8601dt = 19L,
+    anydtdte = 9L,
+    anydtdtm = 19L,
+    julian = 5L,
+    comma = 1L,
+    dollar = 1L,
+    percent = 6L,
+    12L
+  )
 }
 
 # PUT() / INPUT() functions ----------------------------------------------------
@@ -1330,13 +2078,18 @@ sas_f_put <- function(x, fmt, align = NULL) {
   if (!is.null(align)) {
     w <- nchar(out)
     s <- strip_both(out)
-    out <- switch(align,
+    out <- switch(
+      align,
       l = just_left(s, w[1]),
       r = formatC(s, width = w[1]),
-      c = vapply(seq_along(s), function(i) {
-        lp <- (w[i] - nchar(s[i])) %/% 2
-        just_left(paste0(strrep(" ", lp), s[i]), w[i])
-      }, "")
+      c = vapply(
+        seq_along(s),
+        function(i) {
+          lp <- (w[i] - nchar(s[i])) %/% 2
+          just_left(paste0(strrep(" ", lp), s[i]), w[i])
+        },
+        ""
+      )
     )
   }
   out
@@ -1345,29 +2098,43 @@ sas_f_put <- function(x, fmt, align = NULL) {
 #' @export
 sas_f_input <- function(s, fmt, qq = "", .at = NULL) {
   # a numeric source is converted with BEST12. (right-aligned, leading blanks kept)
-  if (is.numeric(s)) s <- sas_fmt_best(s, 12L)
+  if (is.numeric(s)) {
+    s <- sas_fmt_best(s, 12L)
+  }
   # the width of an informat counts bytes: values with bytes outside ASCII are not supported
-  if (any(chr_wide(s), na.rm = TRUE)) chr_wide_gate("input", .at[1] %||% NULL)
+  if (any(chr_wide(s), na.rm = TRUE)) {
+    chr_wide_gate("input", .at[1] %||% NULL)
+  }
   w <- fmt$w
   is_char <- fmt$char || isTRUE(user_fmt(fmt$name, TRUE, "invalue")$char)
   # an informat without a width reads its default width (YYMMDD. reads 6 columns)
-  if (is.na(w) && is.null(user_fmt(fmt$name, fmt$char, "invalue"))) w <- registry_defw("informat", fmt)
+  if (is.na(w) && is.null(user_fmt(fmt$name, fmt$char, "invalue"))) {
+    w <- registry_defw("informat", fmt)
+  }
   vals <- vector(if (is_char) "character" else "numeric", length(s))
   bad <- FALSE
   for (i in seq_along(s)) {
     t <- s[i]
-    if (!is.na(w) && nchar(t) > w) t <- substr(t, 1L, w)
+    if (!is.na(w) && nchar(t) > w) {
+      t <- substr(t, 1L, w)
+    }
     r <- sas_informat_read(t, fmt)
-    if (!r$ok) bad <- TRUE
+    if (!r$ok) {
+      bad <- TRUE
+    }
     vals[i] <- if (is_char) as.character(r$v) else as.numeric(r$v)
   }
   if (bad && qq != "??") {
-    rt_error(if (qq == "?") NULL else paste0("NOTE: Invalid argument to function INPUT", at_text(.at), "."))
+    rt_error(
+      if (qq == "?") NULL else paste0("NOTE: Invalid argument to function INPUT", at_text(.at), ".")
+    )
     # the call is also listed in the "Mathematical operations could not be performed" NOTE
     # (not for a character informat such as $HEX)
     if (qq == "" && !is.null(.at) && !is_char) log_place("math.failed", at = .at)
   }
-  if (is_char && !is.na(w)) vals <- sas_rt_char(vals, w)
+  if (is_char && !is.na(w)) {
+    vals <- sas_rt_char(vals, w)
+  }
   vals
 }
 
@@ -1384,9 +2151,17 @@ putn_check <- function(f, kind) {
 #' @export
 sas_f_putn <- function(x, fmt, w = NULL, d = NULL) {
   specs <- unique(fmt)
-  for (sp in specs[!is.na(specs) & nzchar(trimws(specs))]) putn_check(putn_spec(sp, w, d), "format")
-  if (length(specs) == 1) return(sas_format(x, putn_spec(specs, w, d)))
-  vapply(seq_along(x), function(i) sas_format(x[i], putn_spec(rep_len(fmt, length(x))[i], w, d)), "")
+  for (sp in specs[!is.na(specs) & nzchar(trimws(specs))]) {
+    putn_check(putn_spec(sp, w, d), "format")
+  }
+  if (length(specs) == 1) {
+    return(sas_format(x, putn_spec(specs, w, d)))
+  }
+  vapply(
+    seq_along(x),
+    function(i) sas_format(x[i], putn_spec(rep_len(fmt, length(x))[i], w, d)),
+    ""
+  )
 }
 #' @export
 sas_f_putc <- function(x, fmt, w = NULL) sas_f_putn(x, fmt, w)
@@ -1394,25 +2169,41 @@ sas_f_putc <- function(x, fmt, w = NULL) sas_f_putn(x, fmt, w)
 putn_spec <- function(text, w, d) {
   f <- sas_fmt_text(text)
   # the optional width/decimals override the format's only when valid (else see fn_policy)
-  if (!is.null(w) && !is.na(w) && w >= 1 && w < 1e300) f$w <- as.integer(w)
-  if (!is.null(d) && !is.na(d) && d >= 0 && d < 1e300) f$d <- as.integer(d)
+  if (!is.null(w) && !is.na(w) && w >= 1 && w < 1e300) {
+    f$w <- as.integer(w)
+  }
+  if (!is.null(d) && !is.na(d) && d >= 0 && d < 1e300) {
+    f$d <- as.integer(d)
+  }
   # $ without a width is $1.
-  if (f$char && !nzchar(f$name) && is.na(f$w)) f$w <- 1L
+  if (f$char && !nzchar(f$name) && is.na(f$w)) {
+    f$w <- 1L
+  }
   f
 }
 
 #' @export
 sas_f_inputn <- function(s, fmt, w = NULL, d = NULL, .at = NULL) {
-  for (sp in Filter(function(t) !is.na(t) && nzchar(trimws(t)), unique(fmt))) putn_check(putn_spec(sp, w, d), "informat")
+  for (sp in Filter(function(t) !is.na(t) && nzchar(trimws(t)), unique(fmt))) {
+    putn_check(putn_spec(sp, w, d), "informat")
+  }
   # invalid data: missing result, only the mathematical-operations NOTE and _ERROR_
-  out <- vapply(seq_along(s), function(i) {
-    f <- putn_spec(rep_len(fmt, length(s))[i], w, d)
-    v <- as.numeric(sas_f_input(s[i], f, qq = "??"))
-    t <- if (is.numeric(s[i])) sas_fmt_best(s[i], 12L) else s[i]
-    if (!is.na(f$w) && nchar(t) > f$w) t <- substr(t, 1L, f$w)
-    if (!sas_informat_read(t, f)$ok) note_math(.at)
-    v
-  }, 0)
+  out <- vapply(
+    seq_along(s),
+    function(i) {
+      f <- putn_spec(rep_len(fmt, length(s))[i], w, d)
+      v <- as.numeric(sas_f_input(s[i], f, qq = "??"))
+      t <- if (is.numeric(s[i])) sas_fmt_best(s[i], 12L) else s[i]
+      if (!is.na(f$w) && nchar(t) > f$w) {
+        t <- substr(t, 1L, f$w)
+      }
+      if (!sas_informat_read(t, f)$ok) {
+        note_math(.at)
+      }
+      v
+    },
+    0
+  )
   out
 }
 #' @export
@@ -1422,22 +2213,28 @@ sas_f_inputc <- function(s, fmt, w = NULL) {
     f$char <- TRUE
     putn_check(f, "informat")
   }
-  vapply(seq_along(s), function(i) {
-    f <- putn_spec(rep_len(fmt, length(s))[i], w, NULL)
-    f$char <- TRUE
-    sas_rt_rtrim(sas_f_input(s[i], f))
-  }, "")
+  vapply(
+    seq_along(s),
+    function(i) {
+      f <- putn_spec(rep_len(fmt, length(s))[i], w, NULL)
+      f$char <- TRUE
+      sas_rt_rtrim(sas_f_input(s[i], f))
+    },
+    ""
+  )
 }
 
 # Dw.p over a table column: the values that are not written in the E form
 # share the fewest decimals any of them takes on its own (per value: fmt_d);
 # zero takes those decimals ("0" in a column of zeros); a missing value is
-# "." in the column of the decimal point [measured, PROC UNIVARIATE Basic
-# Statistical Measures].
+# "." in the column of the decimal point (PROC UNIVARIATE Basic Statistical
+# Measures).
 fmt_d_column <- function(v, w, p) {
   out <- rep(just_right(".", w), length(v))
   ok <- !is.na(v)
-  if (!any(ok)) return(out)
+  if (!any(ok)) {
+    return(out)
+  }
   each <- vapply(which(ok), function(i) fmt_d(v[i], w, p), "")
   e_form <- grepl("E", each, fixed = TRUE)
   nz <- v[ok] != 0 & !e_form
@@ -1448,12 +2245,28 @@ fmt_d_column <- function(v, w, p) {
   d <- if (any(nz)) min(vapply(each[nz], dec, 1L)) else 0L
   txt <- each
   fix <- !e_form & (v[ok] != 0 | any(nz))
-  txt[fix] <- vapply(v[ok][fix], function(x) {
-    b <- fixed_body(x, d)
-    if (identical(b, NA_character_)) abort_unsupported(paste0("format D", w, ".", p, " of ", format(x, digits = 17), " in a column"))
-    just_right(paste0(if (b$neg) "-", b$s), w)
-  }, "")
+  txt[fix] <- vapply(
+    v[ok][fix],
+    function(x) {
+      b <- fixed_body(x, d)
+      if (identical(b, NA_character_)) {
+        abort_unsupported(paste0(
+          "format D",
+          w,
+          ".",
+          p,
+          " of ",
+          format(x, digits = 17),
+          " in a column"
+        ))
+      }
+      just_right(paste0(if (b$neg) "-", b$s), w)
+    },
+    ""
+  )
   out[ok] <- txt
-  if (d > 0L) out[!ok] <- just_right(paste0(".", strrep(" ", d)), w)
+  if (d > 0L) {
+    out[!ok] <- just_right(paste0(".", strrep(" ", d)), w)
+  }
   out
 }

@@ -30,16 +30,20 @@ test_that("DO loops with constant bounds and DO UNTIL without CONTINUE are plain
   x <- l3_code("data a; do i = 1 to 3; if i = 2 then continue; output; end; run;")
   expect_match(x, ".first", fixed = TRUE)
   # the results do not depend on the form
-  for (code in c("data a; do i = 1 to 3; x = i; output; end; run;",
-                 "data a; do i = 3 to 1 by -1; x = i; output; end; put i=; run;",
-                 "data a; do until (x > 2); x = sum(x, 1); output; end; run;",
-                 "data a; do i = 1 to 4; if i = 2 then continue; if i = 4 then leave; output; end; run;")) {
+  for (code in c(
+    "data a; do i = 1 to 3; x = i; output; end; run;",
+    "data a; do i = 3 to 1 by -1; x = i; output; end; put i=; run;",
+    "data a; do until (x > 2); x = sum(x, 1); output; end; run;",
+    "data a; do i = 1 to 4; if i = 2 then continue; if i = 4 then leave; output; end; run;"
+  )) {
     expect_identical(sas_run(code, level = "L3")$work$a, sas_run(code)$work$a)
   }
 })
 
 test_that("an empty OTHERWISE writes no empty else; _ERROR_ syncs once without PUT", {
-  x <- l3_code("data a; do i = 1 to 2; select (i); when (1) x = 1; otherwise; end; output; end; run;")
+  x <- l3_code(
+    "data a; do i = 1 to 2; select (i); when (1) x = 1; otherwise; end; output; end; run;"
+  )
   expect_false(grepl("else {\n", x, fixed = TRUE))
   x <- l3_code("data a; do i = 1 to 2; x = 1 / (i - 1); output; end; run;")
   expect_identical(lengths(regmatches(x, gregexpr("sas_rt_err_sync", x, fixed = TRUE))), 1L)

@@ -23,40 +23,101 @@
 #             acted, or names no one, where SAS names itself
 # Messages with places are merged: one message per step with all its places.
 
-log_msg <- function(kind, template, wrap = "none", wrapped = NULL, places = "none", order = "line_col", pad = 0L,
-                    store = NA_character_, key = "at", neutral = FALSE) {
-  list(kind = kind, template = template, wrap = wrap, wrapped = wrapped, places = places, order = order,
-       pad = pad, store = store, key = key, neutral = neutral)
+log_msg <- function(
+  kind,
+  template,
+  wrap = "none",
+  wrapped = NULL,
+  places = "none",
+  order = "line_col",
+  pad = 0L,
+  store = NA_character_,
+  key = "at",
+  neutral = FALSE
+) {
+  list(
+    kind = kind,
+    template = template,
+    wrap = wrap,
+    wrapped = wrapped,
+    places = places,
+    order = order,
+    pad = pad,
+    store = store,
+    key = key,
+    neutral = neutral
+  )
 }
 
-log_mv_head <- c("NOTE: Missing values were generated as a result of performing an operation on missing values.",
-                 "      Each place is given by: (Number of times) at (Line):(Column).")
+log_mv_head <- c(
+  "NOTE: Missing values were generated as a result of performing an operation on missing values.",
+  "      Each place is given by: (Number of times) at (Line):(Column)."
+)
 
 # the exception block, written twice around the traceback heading
-log_exception_block <- c("ERROR:  An exception has been encountered.",
-                         "Please contact technical support and provide them with the following traceback information:",
-                         " ", "The task name is [<task>]", "Segmentation Violation", " ")
+log_exception_block <- c(
+  "ERROR:  An exception has been encountered.",
+  "Please contact technical support and provide them with the following traceback information:",
+  " ",
+  "The task name is [<task>]",
+  "Segmentation Violation",
+  " "
+)
 
 log_catalog <- list(
   # steps and the error model (errors.R, step_exception.R, run.R)
   # the source echo of a submission left out (log_items()); written by sas_log() only
-  sasonr.echo_omitted = log_msg("note", "NOTE: sasonr wrote no source echo for this submission: <reason>.",
-                                wrap = "linesize"),
+  sasonr.echo_omitted = log_msg(
+    "note",
+    "NOTE: sasonr wrote no source echo for this submission: <reason>.",
+    wrap = "linesize"
+  ),
   call_execute.generated = log_msg("note", "NOTE: CALL EXECUTE generated line."),
-  call_execute.none = log_msg("note", "NOTE: CALL EXECUTE routine executed successfully, but no SAS statements were generated."),
-  step.stopped = log_msg("note", "NOTE: sasonr stopped processing this step because of errors.", neutral = TRUE),
-  step.syntax_check = log_msg("note", c("NOTE: Due to ERROR(s) above, sasonr set option OBS=0, enabling syntax check mode.",
-                                        "      This prevents execution of subsequent data modification statements."),
-                              wrap = "join", neutral = TRUE),
-  step.exception = log_msg("error", c(log_exception_block, "Traceback of the Exception:", " ", " ", log_exception_block),
-                           neutral = TRUE),
+  call_execute.none = log_msg(
+    "note",
+    "NOTE: CALL EXECUTE routine executed successfully, but no SAS statements were generated."
+  ),
+  step.stopped = log_msg(
+    "note",
+    "NOTE: sasonr stopped processing this step because of errors.",
+    neutral = TRUE
+  ),
+  step.syntax_check = log_msg(
+    "note",
+    c(
+      "NOTE: Due to ERROR(s) above, sasonr set option OBS=0, enabling syntax check mode.",
+      "      This prevents execution of subsequent data modification statements."
+    ),
+    wrap = "join",
+    neutral = TRUE
+  ),
+  step.exception = log_msg(
+    "error",
+    c(log_exception_block, "Traceback of the Exception:", " ", " ", log_exception_block),
+    neutral = TRUE
+  ),
   # data sets
-  # (wrapped at LINESIZE at a blank, continued 6 positions in: measured at LS=64)
-  ds.created = log_msg("note", "NOTE: The data set WORK.<name> has <nobs> observations and <nvar> variables.", wrap = "linesize"),
-  ds.incomplete = log_msg("warning", paste("WARNING: The data set WORK.<name> may be incomplete.  When this step was stopped",
-                                           "there were <nobs> observations and <nvar> variables.")),
-  ds.not_replaced_stopped = log_msg("warning", "WARNING: Data set WORK.<name> was not replaced because this step was stopped."),
-  ds.not_replaced_incomplete = log_msg("warning", "WARNING: Data set WORK.<name> was not replaced because new file is incomplete."),
+  # (wrapped at LINESIZE at a blank, continued 6 positions in)
+  ds.created = log_msg(
+    "note",
+    "NOTE: The data set WORK.<name> has <nobs> observations and <nvar> variables.",
+    wrap = "linesize"
+  ),
+  ds.incomplete = log_msg(
+    "warning",
+    paste(
+      "WARNING: The data set WORK.<name> may be incomplete.  When this step was stopped",
+      "there were <nobs> observations and <nvar> variables."
+    )
+  ),
+  ds.not_replaced_stopped = log_msg(
+    "warning",
+    "WARNING: Data set WORK.<name> was not replaced because this step was stopped."
+  ),
+  ds.not_replaced_incomplete = log_msg(
+    "warning",
+    "WARNING: Data set WORK.<name> was not replaced because new file is incomplete."
+  ),
   ds.looping = log_msg("note", "NOTE: DATA STEP stopped due to looping."),
   ods.rtf_body = log_msg("note", "NOTE: Writing RTF Body file: <file>"),
   ods.html_body = log_msg("note", "NOTE: Writing HTML Body file: <file>"),
@@ -64,43 +125,103 @@ log_catalog <- list(
   lib.engine = log_msg("note", "      Engine:        <engine>"),
   lib.path = log_msg("note", "      Physical Name: <path>"),
   lib.deassigned = log_msg("note", "NOTE: Libref <ref> has been deassigned."),
-  ds.read_lib = log_msg("note", "NOTE: There were <nobs> observations read from the data set <name>."),
-  ds.read_where_lib = log_msg("note", c("NOTE: There were <nobs> observations read from the data set <name>.",
-                                        "      WHERE <where>;")),
-  ds.merge_repeats = log_msg("note", "NOTE: MERGE statement has more than one data set with repeats of BY values."),
-  ds.read = log_msg("note", "NOTE: There were <nobs> observations read from the data set WORK.<name>.", wrap = "linesize"),
-  ds.read_where = log_msg("note", c("NOTE: There were <nobs> observations read from the data set WORK.<name>.",
-                                    "      WHERE <where>;")),
+  ds.read_lib = log_msg(
+    "note",
+    "NOTE: There were <nobs> observations read from the data set <name>."
+  ),
+  ds.read_where_lib = log_msg(
+    "note",
+    c("NOTE: There were <nobs> observations read from the data set <name>.", "      WHERE <where>;")
+  ),
+  ds.merge_repeats = log_msg(
+    "note",
+    "NOTE: MERGE statement has more than one data set with repeats of BY values."
+  ),
+  ds.read = log_msg(
+    "note",
+    "NOTE: There were <nobs> observations read from the data set WORK.<name>.",
+    wrap = "linesize"
+  ),
+  ds.read_where = log_msg(
+    "note",
+    c(
+      "NOTE: There were <nobs> observations read from the data set WORK.<name>.",
+      "      WHERE <where>;"
+    )
+  ),
   ds.no_obs = log_msg("note", "NOTE: No observations in data set WORK.<name>."),
   ds.no_vars = log_msg("note", "NOTE: No variables in data set WORK.<name>."),
   # global statements
-  filename.no_assign = log_msg("warning", "WARNING: No logical assign for filename <quote><name><quote>."),
+  filename.no_assign = log_msg(
+    "warning",
+    "WARNING: No logical assign for filename <quote><name><quote>."
+  ),
   # DATA step run time and compile time
-  input.new_line = log_msg("note", "NOTE: sasonr went to a new line when INPUT statement reached past the end of a line.",
-                           neutral = TRUE),
+  input.new_line = log_msg(
+    "note",
+    "NOTE: sasonr went to a new line when INPUT statement reached past the end of a line.",
+    neutral = TRUE
+  ),
   mv.generated = log_msg("note", log_mv_head, places = "counted", store = "run"),
   mv.compile = log_msg("note", log_mv_head, places = "list", store = "compile"),
-  math.failed = log_msg("note",
-    c("NOTE: Mathematical operations could not be performed at the following places. The results of the operations have been set to missing values.",
-      "      Each place is given by: (Number of times) at (Line):(Column)."),
+  math.failed = log_msg(
+    "note",
+    c(
+      "NOTE: Mathematical operations could not be performed at the following places. The results of the operations have been set to missing values.",
+      "      Each place is given by: (Number of times) at (Line):(Column)."
+    ),
     wrap = "fixed",
-    wrapped = c("NOTE: Mathematical operations could not be performed at the following places. The results of the operations have been set to ",
-                "      missing values."),
-    places = "counted", store = "run"),
-  conv.n2c = log_msg("note", "NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).",
-                     places = "list", order = "line_coltext", pad = 6L, store = "compile", key = "line_col"),
-  conv.c2n = log_msg("note", "NOTE: Character values have been converted to numeric values at the places given by: (Line):(Column).",
-                     places = "list", order = "line_coltext", pad = 6L, store = "compile", key = "line_col"),
+    wrapped = c(
+      "NOTE: Mathematical operations could not be performed at the following places. The results of the operations have been set to ",
+      "      missing values."
+    ),
+    places = "counted",
+    store = "run"
+  ),
+  conv.n2c = log_msg(
+    "note",
+    "NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).",
+    places = "list",
+    order = "line_coltext",
+    pad = 6L,
+    store = "compile",
+    key = "line_col"
+  ),
+  conv.c2n = log_msg(
+    "note",
+    "NOTE: Character values have been converted to numeric values at the places given by: (Line):(Column).",
+    places = "list",
+    order = "line_coltext",
+    pad = 6L,
+    store = "compile",
+    key = "line_col"
+  ),
   # sasonr.strict = FALSE (strict_gate(), registry.R)
-  sasonr.approximate = log_msg("note", "NOTE: sasonr used approximate implementations: <features>.", wrap = "linesize"),
+  sasonr.approximate = log_msg(
+    "note",
+    "NOTE: sasonr used approximate implementations: <features>.",
+    wrap = "linesize"
+  ),
   # macro
-  sysfunc.math = log_msg("note", paste("NOTE: Mathematical operations could not be performed during %SYSFUNC function execution.",
-                                       "The result of the operations have been set to a missing value."), wrap = "linesize"),
+  sysfunc.math = log_msg(
+    "note",
+    paste(
+      "NOTE: Mathematical operations could not be performed during %SYSFUNC function execution.",
+      "The result of the operations have been set to a missing value."
+    ),
+    wrap = "linesize"
+  ),
   # PROC SQL
-  sql.noexec = log_msg("note", "NOTE: PROC SQL set option NOEXEC and will continue to check the syntax of statements."),
+  sql.noexec = log_msg(
+    "note",
+    "NOTE: PROC SQL set option NOEXEC and will continue to check the syntax of statements."
+  ),
   sql.not_executed = log_msg("note", "NOTE: Statement not executed due to NOEXEC option."),
   sql.view_defined = log_msg("note", "NOTE: SQL view WORK.<name> has been defined."),
-  sql.table_created = log_msg("note", "NOTE: Table WORK.<name> created, with <nrow> rows and <ncol> columns."),
+  sql.table_created = log_msg(
+    "note",
+    "NOTE: Table WORK.<name> created, with <nrow> rows and <ncol> columns."
+  ),
   sql.view_dropped = log_msg("note", "NOTE: View WORK.<name> has been dropped."),
   sql.table_dropped = log_msg("note", "NOTE: Table WORK.<name> has been dropped."),
   sql.no_file = log_msg("warning", "WARNING: File WORK.<name>.DATA does not exist."),
@@ -113,10 +234,22 @@ log_catalog <- list(
   sql.rows_updated = log_msg("note", "NOTE: <n> rows were updated in WORK.<name>."),
   sql.row_deleted = log_msg("note", "NOTE: <n> row was deleted from WORK.<name>."),
   sql.rows_deleted = log_msg("note", "NOTE: <n> rows were deleted from WORK.<name>."),
-  sql.table_modified = log_msg("note", "NOTE: Table WORK.<name> has been modified, with <ncol> columns."),
-  sql.remerge = log_msg("note", "NOTE: The query requires remerging summary statistics back with the original data."),
-  sql.null_columns = log_msg("warning", "WARNING: A table has been extended with null columns to perform the <op> set operation."),
-  sql.invalid_arg = log_msg("note", "NOTE: Invalid argument to function <fn>. Missing values may be generated.")
+  sql.table_modified = log_msg(
+    "note",
+    "NOTE: Table WORK.<name> has been modified, with <ncol> columns."
+  ),
+  sql.remerge = log_msg(
+    "note",
+    "NOTE: The query requires remerging summary statistics back with the original data."
+  ),
+  sql.null_columns = log_msg(
+    "warning",
+    "WARNING: A table has been extended with null columns to perform the <op> set operation."
+  ),
+  sql.invalid_arg = log_msg(
+    "note",
+    "NOTE: Invalid argument to function <fn>. Missing values may be generated."
+  )
 )
 
 # The parts of the end of a step, in the order they are written, per kind of
@@ -132,9 +265,35 @@ log_catalog <- list(
 # written under NONOTES without their NOTEs (log_step_close()).  PROC SQL
 # writes no "Missing values were generated" NOTE.
 log_close_order <- list(
-  data = data.frame(part = c("compile", "run", "input.new_line", "mv.generated", "math.failed", "looping", "reads", "proc", "datasets"),
-                    notes = c(FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE)),
-  proc = data.frame(part = c("compile", "run", "input.new_line", "mv.generated", "math.failed", "trace", "ods", "ods.warn", "reads", "proc", "datasets"),
-                    notes = c(FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE)),
+  data = data.frame(
+    part = c(
+      "compile",
+      "run",
+      "input.new_line",
+      "mv.generated",
+      "math.failed",
+      "looping",
+      "reads",
+      "proc",
+      "datasets"
+    ),
+    notes = c(FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE)
+  ),
+  proc = data.frame(
+    part = c(
+      "compile",
+      "run",
+      "input.new_line",
+      "mv.generated",
+      "math.failed",
+      "trace",
+      "ods",
+      "ods.warn",
+      "reads",
+      "proc",
+      "datasets"
+    ),
+    notes = c(FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE)
+  ),
   sql = data.frame(part = c("input.new_line", "math.failed"), notes = c(TRUE, TRUE))
 )

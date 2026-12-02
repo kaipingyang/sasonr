@@ -8,8 +8,28 @@
 # list(id, name, disp, quals, type, len, format, informat, label).
 # Character values are stored padded to their SAS length, as in WORK.
 
-sql_agg_fns <- c("count", "freq", "n", "sum", "avg", "mean", "min", "max", "nmiss", "std", "var", "range",
-                 "css", "uss", "cv", "stderr", "sumwgt", "t", "prt", "median")
+sql_agg_fns <- c(
+  "count",
+  "freq",
+  "n",
+  "sum",
+  "avg",
+  "mean",
+  "min",
+  "max",
+  "nmiss",
+  "std",
+  "var",
+  "range",
+  "css",
+  "uss",
+  "cv",
+  "stderr",
+  "sumwgt",
+  "t",
+  "prt",
+  "median"
+)
 
 sql_new_id <- function(eng, prefix = ".c") {
   eng$session$sql$id <- (eng$session$sql$id %||% 0L) + 1L
@@ -18,18 +38,24 @@ sql_new_id <- function(eng, prefix = ".c") {
 
 # A summary function call (one argument, COUNT(*), or DISTINCT).
 is_sql_agg <- function(e) {
-  e$node == "call" && e$name %in% sql_agg_fns &&
-    (length(e$args) == 1 || isTRUE(e$distinct)) && !identical(e$args[[1]]$node, "omitted")
+  e$node == "call" &&
+    e$name %in% sql_agg_fns &&
+    (length(e$args) == 1 || isTRUE(e$distinct)) &&
+    !identical(e$args[[1]]$node, "omitted")
 }
 
 # Canonical text of a node (positions removed) used to match expressions.
 sql_key <- function(e) {
   strip <- function(x) {
-    if (!is.list(x)) return(x)
+    if (!is.list(x)) {
+      return(x)
+    }
     x$line <- NULL
     x$col <- NULL
     x$paren <- NULL
-    if (!is.null(x$text) && !is.null(x$node) && x$node == "col") x$text <- NULL
+    if (!is.null(x$text) && !is.null(x$node) && x$node == "col") {
+      x$text <- NULL
+    }
     lapply(x, strip)
   }
   paste(deparse(strip(e), width.cutoff = 500L), collapse = "")
@@ -37,9 +63,14 @@ sql_key <- function(e) {
 
 # Walk an SQL expression without descending into subqueries.
 sql_walk <- function(e, f) {
-  if (is.null(e) || !is.list(e) || is.null(e$node)) return(invisible())
-  if (isFALSE(f(e))) return(invisible())
-  kids <- switch(e$node,
+  if (is.null(e) || !is.list(e) || is.null(e$node)) {
+    return(invisible())
+  }
+  if (isFALSE(f(e))) {
+    return(invisible())
+  }
+  kids <- switch(
+    e$node,
     unary = list(e$arg),
     binary = ,
     compare = ,
@@ -52,10 +83,19 @@ sql_walk <- function(e, f) {
     in_list = c(list(e$lhs), e$items),
     chain = ,
     call = e$args,
-    case = c(list(e$operand, e$else_), vctrs::list_unchop(lapply(e$whens, function(w) list(w$cond, w$value)), ptype = list(), name_spec = rlang::zap())),
+    case = c(
+      list(e$operand, e$else_),
+      vctrs::list_unchop(
+        lapply(e$whens, function(w) list(w$cond, w$value)),
+        ptype = list(),
+        name_spec = rlang::zap()
+      )
+    ),
     list()
   )
-  for (k in kids) sql_walk(k, f)
+  for (k in kids) {
+    sql_walk(k, f)
+  }
   invisible()
 }
 
@@ -92,15 +132,23 @@ sql_ctx <- function(eng, rel, outer = NULL, items = NULL, allow_alias = FALSE) {
   ctx$env$work <- eng$session$work
   ctx$st <- new_state(list())
   ctx$st$context <- "sql"
-  for (c in rel$cols) reg_var(ctx$st, c$id, c$type, if (c$type == "char") c$len else NA_integer_, disp = c$disp)
-  for (c in rel$cols) if (!is.null(c$format)) ctx$st$formats[[c$id]] <- c$format
+  for (c in rel$cols) {
+    reg_var(ctx$st, c$id, c$type, if (c$type == "char") c$len else NA_integer_, disp = c$disp)
+  }
+  for (c in rel$cols) {
+    if (!is.null(c$format)) ctx$st$formats[[c$id]] <- c$format
+  }
   ctx
 }
 
 sql_nrow <- function(rel) nrow(rel$data)
 
 sql_col_match <- function(cols, name, table = NULL) {
-  which(vapply(cols, function(c) c$name == name && (is.null(table) || table %in% c$quals), logical(1)))
+  which(vapply(
+    cols,
+    function(c) c$name == name && (is.null(table) || table %in% c$quals),
+    logical(1)
+  ))
 }
 
 # Bind a scalar (from an outer row) as a new variable of the context.
@@ -123,11 +171,16 @@ sql_bind_vector <- function(ctx, value, type, len) {
 sql_resolve_col <- function(e, ctx) {
   if (!is.null(e$id)) {
     # a column produced by SELECT * expansion
-    for (c in ctx$rel$cols) if (identical(c$id, e$id)) return(list(node = "var", name = c$id, text = c$id))
+    for (c in ctx$rel$cols) {
+      if (identical(c$id, e$id)) return(list(node = "var", name = c$id, text = c$id))
+    }
   }
   hit <- sql_col_match(ctx$rel$cols, e$name, e$table)
   if (length(hit) > 1) {
-    abort_syntax(paste0("Ambiguous reference, column ", e$text %||% e$name, " is in more than one table."), e$line)
+    abort_syntax(
+      paste0("Ambiguous reference, column ", e$text %||% e$name, " is in more than one table."),
+      e$line
+    )
   }
   if (length(hit) == 1) {
     c <- ctx$rel$cols[[hit]]
@@ -141,22 +194,42 @@ sql_resolve_col <- function(e, ctx) {
   path <- list(ctx)
   while (!is.null(o)) {
     hit <- sql_col_match(o$rel$cols, e$name, e$table)
-    if (length(hit) > 1) abort_syntax(paste0("Ambiguous reference, column ", e$name, " is in more than one table."), e$line)
+    if (length(hit) > 1) {
+      abort_syntax(
+        paste0("Ambiguous reference, column ", e$name, " is in more than one table."),
+        e$line
+      )
+    }
     if (length(hit) == 1) {
       c <- o$rel$cols[[hit]]
       # every query level between here and the owner of the column is correlated
-      for (q in path) q$qt$used_outer <- TRUE
-      v <- if (is.na(o$row)) (if (c$type == "char") strrep(" ", c$len) else NA_real_) else o$rel$data[[c$id]][o$row]
+      for (q in path) {
+        q$qt$used_outer <- TRUE
+      }
+      v <- if (is.na(o$row)) {
+        (if (c$type == "char") strrep(" ", c$len) else NA_real_)
+      } else {
+        o$rel$data[[c$id]][o$row]
+      }
       return(sql_bind_scalar(ctx, v, c$type, c$len))
     }
     path <- c(path, list(o))
     o <- o$outer
   }
-  abort_syntax(paste0("The following columns were not found in the contributing tables: ", e$text %||% e$name, "."), e$line)
+  abort_syntax(
+    paste0(
+      "The following columns were not found in the contributing tables: ",
+      e$text %||% e$name,
+      "."
+    ),
+    e$line
+  )
 }
 
 sql_find_item <- function(ctx, name) {
-  for (it in ctx$items) if (!isTRUE(it$star) && identical(it$alias, name)) return(it)
+  for (it in ctx$items) {
+    if (!isTRUE(it$star) && identical(it$alias, name)) return(it)
+  }
   NULL
 }
 
@@ -166,12 +239,24 @@ sql_fn_alias <- c(lower = "lowcase", upper = "upcase")
 
 sql_lower <- function(e, ctx) {
   L <- function(x) sql_lower(x, ctx)
-  switch(e$node,
+  switch(
+    e$node,
     col = sql_resolve_col(e, ctx),
     calc = {
-      if (e$name %in% ctx$calc_stack) abort_syntax(paste0("recursive CALCULATED reference to ", e$name), e$line)
+      if (e$name %in% ctx$calc_stack) {
+        abort_syntax(paste0("recursive CALCULATED reference to ", e$name), e$line)
+      }
       it <- sql_find_item(ctx, e$name)
-      if (is.null(it)) abort_syntax(paste0("The following columns were not found as CALCULATED references in the immediate query: ", e$name, "."), e$line)
+      if (is.null(it)) {
+        abort_syntax(
+          paste0(
+            "The following columns were not found as CALCULATED references in the immediate query: ",
+            e$name,
+            "."
+          ),
+          e$line
+        )
+      }
       ctx$calc_stack <- c(ctx$calc_stack, e$name)
       on.exit(ctx$calc_stack <- utils::head(ctx$calc_stack, -1L))
       L(it$expr)
@@ -206,22 +291,42 @@ sql_lower <- function(e, ctx) {
     },
     like = {
       args <- list(L(e$lhs), L(e$rhs))
-      if (sql_type_of(args[[1]], ctx)$type != "char" || sql_type_of(args[[2]], ctx)$type != "char") {
+      if (
+        sql_type_of(args[[1]], ctx)$type != "char" || sql_type_of(args[[2]], ctx)$type != "char"
+      ) {
         abort_syntax("LIKE operator requires character operands.", e$line)
       }
-      if (!is.null(e$escape)) args <- c(args, list(L(e$escape)))
+      if (!is.null(e$escape)) {
+        args <- c(args, list(L(e$escape)))
+      }
       out <- list(node = "call", name = "sqllike", args = args, line = e$line, construct = TRUE)
-      if (isTRUE(e$negate)) out <- list(node = "unary", op = "not", arg = out, line = e$line)
+      if (isTRUE(e$negate)) {
+        out <- list(node = "unary", op = "not", arg = out, line = e$line)
+      }
       out
     },
     in_list = {
       lhs <- L(e$lhs)
       items <- lapply(e$items, L)
       if (all(vapply(items, function(i) i$node %in% c("num", "str", "missing"), logical(1)))) {
-        return(list(node = "in", lhs = lhs, items = items, negate = isTRUE(e$negate), line = e$line))
+        return(list(
+          node = "in",
+          lhs = lhs,
+          items = items,
+          negate = isTRUE(e$negate),
+          line = e$line
+        ))
       }
-      out <- list(node = "call", name = "sqlinlist", args = c(list(lhs), items), line = e$line, construct = TRUE)
-      if (isTRUE(e$negate)) out <- list(node = "unary", op = "not", arg = out, line = e$line)
+      out <- list(
+        node = "call",
+        name = "sqlinlist",
+        args = c(list(lhs), items),
+        line = e$line,
+        construct = TRUE
+      )
+      if (isTRUE(e$negate)) {
+        out <- list(node = "unary", op = "not", arg = out, line = e$line)
+      }
       out
     },
     case = sql_lower_case(e, ctx),
@@ -242,8 +347,17 @@ sql_lower_case <- function(e, ctx) {
   args <- list()
   vals <- list()
   for (w in e$whens) {
-    cond <- if (is.null(op)) sql_lower(w$cond, ctx) else {
-      list(node = "compare", op = "=", colon = FALSE, lhs = op, rhs = sql_lower(w$cond, ctx), line = e$line)
+    cond <- if (is.null(op)) {
+      sql_lower(w$cond, ctx)
+    } else {
+      list(
+        node = "compare",
+        op = "=",
+        colon = FALSE,
+        lhs = op,
+        rhs = sql_lower(w$cond, ctx),
+        line = e$line
+      )
     }
     v <- sql_lower(w$value, ctx)
     args <- c(args, list(cond, v))
@@ -252,18 +366,38 @@ sql_lower_case <- function(e, ctx) {
   els <- if (is.null(e$else_)) NULL else sql_lower(e$else_, ctx)
   types <- lapply(c(vals, if (!is.null(els)) list(els)), sql_type_of, ctx = ctx)
   tt <- unique(vapply(types, `[[`, "", "type"))
-  if (length(tt) > 1) abort_syntax("Result of WHEN clause is not the same data type as the preceding results.", e$line)
+  if (length(tt) > 1) {
+    abort_syntax(
+      "Result of WHEN clause is not the same data type as the preceding results.",
+      e$line
+    )
+  }
   len <- max(vapply(types, function(t) vctrs::vec_cast(t$len, integer()), 1L))
-  if (is.null(els)) els <- if (tt == "char") list(node = "str", value = "", line = e$line) else list(node = "missing", code = ".", line = e$line)
-  list(node = "call", name = "sqlcase", args = c(args, list(els)), line = e$line, construct = TRUE,
-       sql_type = list(type = tt, len = if (tt == "char") len else 8L))
+  if (is.null(els)) {
+    els <- if (tt == "char") {
+      list(node = "str", value = "", line = e$line)
+    } else {
+      list(node = "missing", code = ".", line = e$line)
+    }
+  }
+  list(
+    node = "call",
+    name = "sqlcase",
+    args = c(args, list(els)),
+    line = e$line,
+    construct = TRUE,
+    sql_type = list(type = tt, len = if (tt == "char") len else 8L)
+  )
 }
 
 sql_lower_call <- function(e, ctx) {
   if (is_sql_agg(e)) {
     key <- sql_key(e)
     if (is.null(ctx$aggs) || is.null(ctx$aggs[[key]])) {
-      abort_syntax("Summary functions are restricted to the SELECT and HAVING clauses only.", e$line)
+      abort_syntax(
+        "Summary functions are restricted to the SELECT and HAVING clauses only.",
+        e$line
+      )
     }
     a <- ctx$aggs[[key]]
     return(list(node = "var", name = a$id, text = a$id))
@@ -272,13 +406,35 @@ sql_lower_call <- function(e, ctx) {
     e$args <- lapply(e$args, sql_lower, ctx = ctx)
     return(e)
   }
-  if (!is.null(lag_kind(e$name)) || e$name %in% c("vlength", "vlabel", "vformat", "vtype", "vname", "vinformat")) {
-    abort_syntax(paste0("The ", toupper(e$name), " function is not supported in PROC SQL, it is only valid within the DATA step."), e$line)
+  if (
+    !is.null(lag_kind(e$name)) ||
+      e$name %in% c("vlength", "vlabel", "vformat", "vtype", "vname", "vinformat")
+  ) {
+    abort_syntax(
+      paste0(
+        "The ",
+        toupper(e$name),
+        " function is not supported in PROC SQL, it is only valid within the DATA step."
+      ),
+      e$line
+    )
   }
   if (e$name == "monotonic") {
-    return(list(node = "call", name = "sqlmonotonic", args = list(), line = e$line, col = e$col, construct = TRUE))
+    return(list(
+      node = "call",
+      name = "sqlmonotonic",
+      args = list(),
+      line = e$line,
+      col = e$col,
+      construct = TRUE
+    ))
   }
-  if (isTRUE(e$distinct)) abort_syntax(paste0("DISTINCT is only valid in a summary function, not in ", toupper(e$name), "()"), e$line)
+  if (isTRUE(e$distinct)) {
+    abort_syntax(
+      paste0("DISTINCT is only valid in a summary function, not in ", toupper(e$name), "()"),
+      e$line
+    )
+  }
   name <- if (e$name %in% names(sql_fn_alias)) sql_fn_alias[[e$name]] else e$name
   args <- lapply(e$args, function(a) if (a$node == "omitted") a else sql_lower(a, ctx))
   out <- list(node = "call", name = name, args = args, line = e$line, col = e$col)
@@ -286,7 +442,10 @@ sql_lower_call <- function(e, ctx) {
     types <- lapply(args, sql_type_of, ctx = ctx)
     if (all(vapply(types, `[[`, "", "type") == "char")) {
       out$name <- "coalescec"
-      out$sql_type <- list(type = "char", len = max(vapply(types, function(t) vctrs::vec_cast(t$len, integer()), 1L)))
+      out$sql_type <- list(
+        type = "char",
+        len = max(vapply(types, function(t) vctrs::vec_cast(t$len, integer()), 1L))
+      )
     }
   }
   out
@@ -311,14 +470,22 @@ sql_lower_subquery <- function(e, ctx) {
   } else {
     vals <- vector("list", n)
     vals[[1]] <- sql_subq_value(e, first, ctx, 1L)
-    for (i in seq_len(n)[-1]) vals[[i]] <- sql_subq_value(e, run(i), ctx, i)
+    for (i in seq_len(n)[-1]) {
+      vals[[i]] <- sql_subq_value(e, run(i), ctx, i)
+    }
     ty0 <- attr(vals[[1]], "sql_type")
     v <- unlist(vals)
     attr(v, "sql_type") <- ty0
   }
-  ty <- attr(v, "sql_type") %||% list(type = if (is.character(v)) "char" else "num", len = if (is.character(v)) max(1L, chr_bytes(v)) else 8L)
+  ty <- attr(v, "sql_type") %||%
+    list(
+      type = if (is.character(v)) "char" else "num",
+      len = if (is.character(v)) max(1L, chr_bytes(v)) else 8L
+    )
   v <- as.vector(v)
-  if (!per_row) v <- v[1]
+  if (!per_row) {
+    v <- v[1]
+  }
   sql_bind_vector(ctx, v, ty$type, ty$len)
 }
 
@@ -326,20 +493,30 @@ sql_lower_subquery <- function(e, ctx) {
 # result of IN / a quantified comparison for the (current) row.
 sql_subq_value <- function(e, res, ctx, row) {
   d <- res$data
-  if (e$node == "exists") return(as.numeric(nrow(d) > 0))
+  if (e$node == "exists") {
+    return(as.numeric(nrow(d) > 0))
+  }
   if (length(res$cols) != 1 && e$node != "exists") {
     abort_syntax("A subquery used as an expression must return a single column.", e$line)
   }
   col <- res$cols[[1]]
   vals <- d[[col$id]]
   if (e$node == "subq") {
-    if (length(vals) > 1) abort_runtime("Subquery evaluated to more than one row.", e$line)
-    v <- if (length(vals) == 0) (if (col$type == "char") strrep(" ", col$len) else NA_real_) else vals[1]
+    if (length(vals) > 1) {
+      abort_runtime("Subquery evaluated to more than one row.", e$line)
+    }
+    v <- if (length(vals) == 0) {
+      (if (col$type == "char") strrep(" ", col$len) else NA_real_)
+    } else {
+      vals[1]
+    }
     return(structure(v, sql_type = list(type = col$type, len = col$len)))
   }
   lhs <- sql_eval_lowered(sql_lower(e$lhs, ctx), ctx, rows = row)
   lt <- if (is.character(lhs)) "char" else "num"
-  if (lt != col$type) abort_syntax("The comparison has components that are of different data types.", e$line)
+  if (lt != col$type) {
+    abort_syntax("The comparison has components that are of different data types.", e$line)
+  }
   if (e$node == "in_subq") {
     hit <- sas_rt_true(sas_rt_in(lhs, as.list(vals)))
     return(as.numeric(if (isTRUE(e$negate)) !hit else hit))
@@ -356,24 +533,39 @@ sql_eval_lowered <- function(low, ctx, rows = NULL) {
   lang <- gen_lang(low, cx)
   env <- new.env(parent = ctx$env)
   d <- ctx$rel$data
-  if (!is.null(rows)) d <- d[rows, , drop = FALSE]
+  if (!is.null(rows)) {
+    d <- d[rows, , drop = FALSE]
+  }
   n <- nrow(d)
-  for (id in names(d)) assign(id, d[[id]], envir = env)
+  for (id in names(d)) {
+    assign(id, d[[id]], envir = env)
+  }
   assign(".sql_n", n, envir = env)
   saved <- list(err = rt$err, notes = rt$notes, places = log_places_save(rt))
-  on.exit({
-    rt$err <- saved$err
-    rt$notes <- saved$notes
-    log_places_restore(rt, saved$places)
-  }, add = TRUE)
+  on.exit(
+    {
+      rt$err <- saved$err
+      rt$notes <- saved$notes
+      log_places_restore(rt, saved$places)
+    },
+    add = TRUE
+  )
   rt$err <- FALSE
   rt$notes <- character()
   log_places_reset(rt)
   v <- eval(lang, env)
   sql_function_notes(rt$notes, ctx)
-  sql_count_notes(log_places_get(rt, "mv.generated"), log_places_get(rt, "math.failed"), function_note = length(rt$notes) > 0L)
-  if (length(v) == 1 && n != 1) v <- rep(v, n)
-  if (length(v) != n) v <- rep_len(v, n)
+  sql_count_notes(
+    log_places_get(rt, "mv.generated"),
+    log_places_get(rt, "math.failed"),
+    function_note = length(rt$notes) > 0L
+  )
+  if (length(v) == 1 && n != 1) {
+    v <- rep(v, n)
+  }
+  if (length(v) != n) {
+    v <- rep_len(v, n)
+  }
   v
 }
 
@@ -385,7 +577,11 @@ sql_eval_lowered <- function(low, ctx, rows = NULL) {
 # is covered by that NOTE (only "Invalid argument to function MDY." is
 # written); any other math error is not supported in PROC SQL: fail loud.
 sql_count_notes <- function(mv, math, function_note = FALSE) {
-  if (length(math) && !function_note) abort_unsupported("the PROC SQL NOTE for mathematical operations that could not be performed (not supported)")
+  if (length(math) && !function_note) {
+    abort_unsupported(
+      "the PROC SQL NOTE for mathematical operations that could not be performed (not supported)"
+    )
+  }
   invisible()
 }
 
@@ -395,12 +591,18 @@ sql_count_notes <- function(mv, math, function_note = FALSE) {
 # function MDY(2,30,2024) at line ..."; other NOTEs, and several failing calls
 # or rows, are not supported in PROC SQL: fail loud instead of dropping them.
 sql_function_notes <- function(notes, ctx) {
-  if (!length(notes)) return(invisible())
+  if (!length(notes)) {
+    return(invisible())
+  }
   m <- regmatches(notes, regexec("^NOTE: Invalid argument to function ([A-Z0-9_]+)\\(", notes))
   fn <- vapply(m, function(x) if (length(x) == 2L) x[2] else NA_character_, "")
   if (anyNA(fn) || length(notes) > 1L) {
-    abort_unsupported(paste0("a function data-error NOTE in PROC SQL (", sub("^NOTE: ", "", notes[1]),
-                             if (length(notes) > 1L) paste0(" and ", length(notes) - 1L, " more"), ")"))
+    abort_unsupported(paste0(
+      "a function data-error NOTE in PROC SQL (",
+      sub("^NOTE: ", "", notes[1]),
+      if (length(notes) > 1L) paste0(" and ", length(notes) - 1L, " more"),
+      ")"
+    ))
   }
   sql_msg(ctx$eng, "sql.invalid_arg", fn = fn)
   invisible()

@@ -29,16 +29,22 @@ fpol <- function(miss = "none", pos = NULL, dom = NULL, nan = "inv", math = TRUE
 
 dom_n <- function(args, k) {
   n <- max(lengths(args))
-  if (k > length(args)) return(rep(NA_real_, n))
+  if (k > length(args)) {
+    return(rep(NA_real_, n))
+  }
   a <- args[[k]]
-  if (!is.numeric(a)) return(rep(NA_real_, n))
+  if (!is.numeric(a)) {
+    return(rep(NA_real_, n))
+  }
   rep_len(as.numeric(a), n)
 }
 # combine row codes: the first non-"ok" code wins
 dom_or <- function(...) {
   cs <- list(...)
   out <- cs[[1]]
-  for (c in cs[-1]) out <- ifelse(out == "ok", c, out)
+  for (c in cs[-1]) {
+    out <- ifelse(out == "ok", c, out)
+  }
   out
 }
 code_if <- function(cond, code) ifelse(!is.na(cond) & cond, code, "ok")
@@ -48,7 +54,9 @@ dom_huge <- function(x, ok, bad = 1e300, code = "inv") {
 }
 dom_all_huge <- function(args, ok, bad = 1e300, code = "inv") {
   out <- rep("ok", max(lengths(args)))
-  for (k in seq_along(args)) if (is.numeric(args[[k]])) out <- dom_or(out, dom_huge(dom_n(args, k), ok, bad, code))
+  for (k in seq_along(args)) {
+    if (is.numeric(args[[k]])) out <- dom_or(out, dom_huge(dom_n(args, k), ok, bad, code))
+  }
   out
 }
 is_int <- function(x) !is.na(x) & is.finite(x) & x == trunc(x)
@@ -57,7 +65,11 @@ sas_date_ok <- function(d) !is.na(d) & floor(d) >= -138061 & floor(d) <= 6589335
 # date and time parts: valid SAS dates (else invalid), huge values invalid
 dom_date <- function(args) {
   x <- dom_n(args, 1)
-  ifelse(is.na(x) | sas_date_ok(x), "ok", ifelse(abs(x) >= 1e300 | floor(x) == -138062 | floor(x) == 6589336, "inv", "?"))
+  ifelse(
+    is.na(x) | sas_date_ok(x),
+    "ok",
+    ifelse(abs(x) >= 1e300 | floor(x) == -138062 | floor(x) == 6589336, "inv", "?")
+  )
 }
 dom_date_huge <- function(args) {
   x <- dom_n(args, 1)
@@ -77,15 +89,29 @@ dom_stat <- function(need, zero_var = FALSE, zero_mean = FALSE) {
   force(need)
   function(args) {
     m <- args_matrix(lapply(args, as.numeric))
-    vapply(seq_len(nrow(m)), function(i) {
-      v <- m[i, !is.na(m[i, ])]
-      if (any(abs(v) >= 1e300)) return("inv")
-      if (any(abs(v) > 1e150)) return("?")
-      if (length(v) < need) return("mv")
-      if (zero_var && length(unique(v)) == 1L) return("inv")
-      if (zero_mean && mean(v) == 0) return("inv")
-      "ok"
-    }, "")
+    vapply(
+      seq_len(nrow(m)),
+      function(i) {
+        v <- m[i, !is.na(m[i, ])]
+        if (any(abs(v) >= 1e300)) {
+          return("inv")
+        }
+        if (any(abs(v) > 1e150)) {
+          return("?")
+        }
+        if (length(v) < need) {
+          return("mv")
+        }
+        if (zero_var && length(unique(v)) == 1L) {
+          return("inv")
+        }
+        if (zero_mean && mean(v) == 0) {
+          return("inv")
+        }
+        "ok"
+      },
+      ""
+    )
   }
 }
 
@@ -96,7 +122,9 @@ dom_prob <- function(args) {
   out <- rep("ok", max(lengths(args)))
   for (k in seq_along(args)) {
     x <- dom_n(args, k)
-    if (all(is.na(x))) next
+    if (all(is.na(x))) {
+      next
+    }
     out <- dom_or(out, ifelse(!is.na(x) & (abs(x) > 1e15 | (x != 0 & abs(x) < 1e-200)), "?", "ok"))
   }
   out
@@ -125,7 +153,11 @@ fn_policy <- list(
     # TAN at the double nearest pi/2 returns missing with the
     # invalid-argument NOTE; other x with |cos(x)| < 1E-15 fail loud.
     x <- dom_n(a, 1)
-    dom_or(dom_huge(x, 1e10), code_if(abs(x) == 1.5707963267948966, "inv"), code_if(abs(cos(x)) < 1e-15, "?"))
+    dom_or(
+      dom_huge(x, 1e10),
+      code_if(abs(x) == 1.5707963267948966, "inv"),
+      code_if(abs(cos(x)) < 1e-15, "?")
+    )
   }),
   cosh = fpol("mv", dom = function(a) dom_huge(dom_n(a, 1), log(.Machine$double.xmax), 710)),
   sinh = fpol("mv", dom = function(a) dom_huge(dom_n(a, 1), log(.Machine$double.xmax), 710)),
@@ -139,9 +171,14 @@ fn_policy <- list(
     x <- dom_n(a, 1)
     # GAMMA(171) is a number and GAMMA(172) an invalid argument;
     # arguments in between are not supported (fail loud)
-    dom_or(code_if(x <= 0 & is_int(x), "inv"), code_if(x >= 172, "inv"), code_if(x > 171 & x < 172, "?"),
-           code_if(x > 0 & x <= 1e-300, "inv"),
-           code_if(x > 1e-300 & x < 1e-15, "?"), code_if(x < -170, "?"))
+    dom_or(
+      code_if(x <= 0 & is_int(x), "inv"),
+      code_if(x >= 172, "inv"),
+      code_if(x > 171 & x < 172, "?"),
+      code_if(x > 0 & x <= 1e-300, "inv"),
+      code_if(x > 1e-300 & x < 1e-15, "?"),
+      code_if(x < -170, "?")
+    )
   }),
   lgamma = fpol("mv", dom = function(a) code_if(dom_n(a, 1) <= 0, "inv")),
   probit = fpol("mv", dom = function(a) {
@@ -156,8 +193,13 @@ fn_policy <- list(
     dd <- j - y * 1000
     yy <- ifelse(y < 100, ifelse(y < 40, 2000 + y, 1900 + y), y)
     leap <- (yy %% 4 == 0 & yy %% 100 != 0) | yy %% 400 == 0
-    dom_or(code_if(abs(j) >= 1e300, "inv"), code_if(abs(j) > 1e9, "?"), code_if(j < 1 | dd < 1 | dd >= ifelse(leap, 367, 366), "inv"),
-           code_if(dd != floor(dd), "?"), code_if(yy < 1582 | yy > 20000, "?"))
+    dom_or(
+      code_if(abs(j) >= 1e300, "inv"),
+      code_if(abs(j) > 1e9, "?"),
+      code_if(j < 1 | dd < 1 | dd >= ifelse(leap, 367, 366), "inv"),
+      code_if(dd != floor(dd), "?"),
+      code_if(yy < 1582 | yy > 20000, "?")
+    )
   }),
   datepart = fpol("mv", dom = dom_datetime),
   timepart = fpol("mv", dom = dom_datetime),
@@ -170,123 +212,271 @@ fn_policy <- list(
   hour = fpol("mv", dom = dom_time),
   minute = fpol("mv", dom = dom_time),
   second = fpol("mv", dom = dom_time),
-  hms = fpol("mv", dom = function(a) dom_or(dom_all_huge(a, 1e15, 1e300, "?"),
-                                            code_if(dom_n(a, 1) * 3600 + dom_n(a, 2) * 60 + dom_n(a, 3) < 0, "inv"))),
-  dhms = fpol("mv", dom = function(a) dom_or(dom_huge(dom_n(a, 1), 6589335 * 1.0, 1e300, "inv"),
-                                             dom_all_huge(a[-1], 1e15, 1e300, "?"))),
+  hms = fpol("mv", dom = function(a) {
+    dom_or(
+      dom_all_huge(a, 1e15, 1e300, "?"),
+      code_if(dom_n(a, 1) * 3600 + dom_n(a, 2) * 60 + dom_n(a, 3) < 0, "inv")
+    )
+  }),
+  dhms = fpol("mv", dom = function(a) {
+    dom_or(
+      dom_huge(dom_n(a, 1), 6589335 * 1.0, 1e300, "inv"),
+      dom_all_huge(a[-1], 1e15, 1e300, "?")
+    )
+  }),
   # combinatorics
   fact = fpol("inv", dom = function(a) {
     n <- dom_n(a, 1)
     code_if(n < 0 | !int_ok(n) | n > 170, "inv")
   }),
-  comb = fpol("math", dom = function(a) {
-    n <- dom_n(a, 1)
-    r <- dom_n(a, 2)
-    dom_or(code_if(n >= 1e300 | r >= 1e300, "inv"), code_if(abs(n) > 1e15 & n > -1e300 | abs(r) > 1e15, "?"),
-           code_if(!int_ok(n) | !int_ok(r) | n < 0 | r < 0 | r > n, "math"))
-  }, nan = "math"),
-  perm = fpol("mv", dom = function(a) {
-    n <- dom_n(a, 1)
-    r <- dom_n(a, 2)
-    dom_or(code_if(abs(n) > 1e15 | (!is.na(r) & abs(r) > 1e15), "?"),
-           code_if(!int_ok(n) | !int_ok(r) | n < 0 | (!is.na(r) & (r < 0 | r > n)), "math"),
-           code_if(is.na(r) & n > 170, "inv"))
-  }, nan = "math"),
-  beta = fpol("math", dom = function(a) code_if(dom_n(a, 1) <= 0 | dom_n(a, 2) <= 0, "math"), nan = "math"),
-  logbeta = fpol("math", dom = function(a) code_if(dom_n(a, 1) <= 0 | dom_n(a, 2) <= 0, "math"), nan = "math"),
-  gcd = fpol("math", dom = function(a) {
-    out <- rep("ok", max(lengths(a)))
-    for (k in seq_along(a)) {
-      x <- dom_n(a, k)
-      out <- dom_or(out, code_if(abs(x) >= 1e15, "?"), code_if(!int_ok(x), "math"), code_if(abs(x) >= 2^40, "math"),
-                    code_if(abs(x) >= 2^31, "?"))
-    }
-    out
-  }, nan = "math"),
-  lcm = fpol("math", dom = function(a) {
-    out <- rep("ok", max(lengths(a)))
-    for (k in seq_along(a)) {
-      x <- dom_n(a, k)
-      out <- dom_or(out, code_if(abs(x) >= 1e15, "?"), code_if(!int_ok(x) | x == 0, "math"))
-    }
-    out
-  }, nan = "none"),
+  comb = fpol(
+    "math",
+    dom = function(a) {
+      n <- dom_n(a, 1)
+      r <- dom_n(a, 2)
+      dom_or(
+        code_if(n >= 1e300 | r >= 1e300, "inv"),
+        code_if(abs(n) > 1e15 & n > -1e300 | abs(r) > 1e15, "?"),
+        code_if(!int_ok(n) | !int_ok(r) | n < 0 | r < 0 | r > n, "math")
+      )
+    },
+    nan = "math"
+  ),
+  perm = fpol(
+    "mv",
+    dom = function(a) {
+      n <- dom_n(a, 1)
+      r <- dom_n(a, 2)
+      dom_or(
+        code_if(abs(n) > 1e15 | (!is.na(r) & abs(r) > 1e15), "?"),
+        code_if(!int_ok(n) | !int_ok(r) | n < 0 | (!is.na(r) & (r < 0 | r > n)), "math"),
+        code_if(is.na(r) & n > 170, "inv")
+      )
+    },
+    nan = "math"
+  ),
+  beta = fpol(
+    "math",
+    dom = function(a) code_if(dom_n(a, 1) <= 0 | dom_n(a, 2) <= 0, "math"),
+    nan = "math"
+  ),
+  logbeta = fpol(
+    "math",
+    dom = function(a) code_if(dom_n(a, 1) <= 0 | dom_n(a, 2) <= 0, "math"),
+    nan = "math"
+  ),
+  gcd = fpol(
+    "math",
+    dom = function(a) {
+      out <- rep("ok", max(lengths(a)))
+      for (k in seq_along(a)) {
+        x <- dom_n(a, k)
+        out <- dom_or(
+          out,
+          code_if(abs(x) >= 1e15, "?"),
+          code_if(!int_ok(x), "math"),
+          code_if(abs(x) >= 2^40, "math"),
+          code_if(abs(x) >= 2^31, "?")
+        )
+      }
+      out
+    },
+    nan = "math"
+  ),
+  lcm = fpol(
+    "math",
+    dom = function(a) {
+      out <- rep("ok", max(lengths(a)))
+      for (k in seq_along(a)) {
+        x <- dom_n(a, k)
+        out <- dom_or(out, code_if(abs(x) >= 1e15, "?"), code_if(!int_ok(x) | x == 0, "math"))
+      }
+      out
+    },
+    nan = "none"
+  ),
   # order statistics: the index must be an integer from 1 to the number of (non-missing) values
   largest = fpol("math", pos = 1L, dom = function(a) kth_dom(a, FALSE), nan = "none"),
   smallest = fpol("math", pos = 1L, dom = function(a) kth_dom(a, FALSE), nan = "none"),
   # dates: mdy, datdif, yrdif
   mdy = fpol("mv", dom = function(a) dom_all_huge(a, 1e15, 1e300, "inv"), nan = "inv"),
-  datdif = fpol("inv", pos = 1:2, dom = function(a) dom_or(dom_all_huge(a[1:2], 7e6, 1e300, "inv")), nan = "inv"),
-  yrdif = fpol("inv", pos = 1:2, dom = function(a) dom_or(dom_all_huge(a[1:2], 7e6, 1e300, "inv")), nan = "inv"),
+  datdif = fpol(
+    "inv",
+    pos = 1:2,
+    dom = function(a) dom_or(dom_all_huge(a[1:2], 7e6, 1e300, "inv")),
+    nan = "inv"
+  ),
+  yrdif = fpol(
+    "inv",
+    pos = 1:2,
+    dom = function(a) dom_or(dom_all_huge(a[1:2], 7e6, 1e300, "inv")),
+    nan = "inv"
+  ),
   # remainders
-  mod = fpol("mv", dom = function(a) dom_or(dom_huge(dom_n(a, 1), 2^53, 1e300, "inv"), code_if(dom_n(a, 2) == 0, "math")),
-              nan = "none"),
-  modz = fpol("mv", dom = function(a) dom_or(dom_huge(dom_n(a, 1), 2^53, 1e300, "inv"), code_if(dom_n(a, 2) == 0, "inv")),
-               nan = "none"),
-  constant = fpol(dom = function(a) {
-    nm <- tolower(strip_both(as_sas_chr(a[[1]])))
-    p <- dom_n(a, 2)
-    # CONSTANT('EXACTINT', n) with |n| >= 1E300 is handled as a step
-    # exception (step_exception.R): "exc"; 1E15 <= |n| < 1E300 fails loud
-    dom_or(code_if(length(a) > 1 & nm == "exactint" & abs(p) >= 1e300, "exc"),
-           code_if(length(a) > 1 & nm == "exactint" & abs(p) >= 1e15, "?"),
-           code_if(length(a) > 1 & !is.na(p) & nm != "exactint" & nm %in% c("big", "e", "euler", "logbig", "logmaceps",
-                                                                            "logsmall", "maceps", "pi", "small", "sqrtbig",
-                                                                            "sqrtmaceps", "sqrtsmall"), "math"),
-           code_if(length(a) > 1 & nm == "exactint" & p == 2, "?"))
-  }, nan = "math"),
+  mod = fpol(
+    "mv",
+    dom = function(a) {
+      dom_or(dom_huge(dom_n(a, 1), 2^53, 1e300, "inv"), code_if(dom_n(a, 2) == 0, "math"))
+    },
+    nan = "none"
+  ),
+  modz = fpol(
+    "mv",
+    dom = function(a) {
+      dom_or(dom_huge(dom_n(a, 1), 2^53, 1e300, "inv"), code_if(dom_n(a, 2) == 0, "inv"))
+    },
+    nan = "none"
+  ),
+  constant = fpol(
+    dom = function(a) {
+      nm <- tolower(strip_both(as_sas_chr(a[[1]])))
+      p <- dom_n(a, 2)
+      # CONSTANT('EXACTINT', n) with |n| >= 1E300 is handled as a step
+      # exception (step_exception.R): "exc"; 1E15 <= |n| < 1E300 fails loud
+      dom_or(
+        code_if(length(a) > 1 & nm == "exactint" & abs(p) >= 1e300, "exc"),
+        code_if(length(a) > 1 & nm == "exactint" & abs(p) >= 1e15, "?"),
+        code_if(
+          length(a) > 1 &
+            !is.na(p) &
+            nm != "exactint" &
+            nm %in%
+              c(
+                "big",
+                "e",
+                "euler",
+                "logbig",
+                "logmaceps",
+                "logsmall",
+                "maceps",
+                "pi",
+                "small",
+                "sqrtbig",
+                "sqrtmaceps",
+                "sqrtsmall"
+              ),
+          "math"
+        ),
+        code_if(length(a) > 1 & nm == "exactint" & p == 2, "?")
+      )
+    },
+    nan = "math"
+  ),
   # character results with numeric arguments: a missing count or position only sets _ERROR_
   char = fpol("err", pos = 2L, nan = "none", math = FALSE),
-  `repeat` = fpol("err", pos = 2L, dom = function(a) {
-    n <- dom_n(a, 2)
-    dom_or(code_if(n < 0, "err"), code_if(n > 1e15 & n < 1e300, "?"))
-  }, nan = "none", math = FALSE),
-  substrn = fpol("err", pos = 2:3, dom = function(a) dom_or(code_if(dom_n(a, 2) <= -1e300, "inv"), dom_huge(dom_n(a, 2), 2^31, 1e300, "ok"),
-                                                            dom_huge(dom_n(a, 3), 2^31, 1e300, "ok")),
-                 nan = "none", math = FALSE),
-  collate = fpol("err", dom = function(a) {
-    s <- dom_n(a, 1)
-    e <- if (length(a) >= 2 && !is.null(a[[2]])) dom_n(a, 2) else rep(NA_real_, length(s))
-    has_e <- length(a) >= 2 && !is.null(a[[2]])
-    l <- if (length(a) >= 3 && !is.null(a[[3]])) dom_n(a, 3) else rep(NA_real_, length(s))
-    last <- if (has_e) e else ifelse(is.na(l), 255, s + l - 1)
-    dom_or(code_if(s < 0 | (has_e & e < s) | (has_e & e != trunc(e)), "err"),
-           code_if(abs(e) >= 1e300 | abs(l) >= 1e300, "inv"),
-           code_if(s < 32 | s != trunc(s) | (last > 126 & last >= s), "?"))
-  }, nan = "none", math = FALSE),
-  quote = fpol(dom = function(a) {
-    x <- as_sas_chr(a[[1]])
-    x <- sas_rt_rtrim(x)
-    code_if(nchar(x) + 2 + nchar(gsub("[^\"]", "", x)) > 200, "inv")
-  }, nan = "none", math = FALSE),
-  week = fpol("mv", pos = 1L, dom = function(a) {
-    n <- max(lengths(a))
-    if (is.character(a[[1]])) return(rep("math", n))
-    d <- if (length(a) >= 2) tolower(strip_both(as_sas_chr(a[[2]]))) else "u"
-    dom_or(dom_date_huge(a[1]), code_if(rep_len(!substr(d, 1L, 1L) %in% c("u", "v", "w") | nchar(d) != 1L, n), "math"))
-  }, nan = "none"),
-  nvalid = fpol(dom = function(a) {
-    o <- if (length(a) >= 2) tolower(strip_both(as_sas_chr(a[[2]]))) else "v7"
-    code_if(!o %in% c("", "v7", "any", "nliteral", "upcase"), "math")
-  }, nan = "none"),
-  prxchange = fpol("err", pos = 2L, dom = function(a) code_if(dom_n(a, 2) <= -1e300, "inv"), nan = "none", math = FALSE),
+  `repeat` = fpol(
+    "err",
+    pos = 2L,
+    dom = function(a) {
+      n <- dom_n(a, 2)
+      dom_or(code_if(n < 0, "err"), code_if(n > 1e15 & n < 1e300, "?"))
+    },
+    nan = "none",
+    math = FALSE
+  ),
+  substrn = fpol(
+    "err",
+    pos = 2:3,
+    dom = function(a) {
+      dom_or(
+        code_if(dom_n(a, 2) <= -1e300, "inv"),
+        dom_huge(dom_n(a, 2), 2^31, 1e300, "ok"),
+        dom_huge(dom_n(a, 3), 2^31, 1e300, "ok")
+      )
+    },
+    nan = "none",
+    math = FALSE
+  ),
+  collate = fpol(
+    "err",
+    dom = function(a) {
+      s <- dom_n(a, 1)
+      e <- if (length(a) >= 2 && !is.null(a[[2]])) dom_n(a, 2) else rep(NA_real_, length(s))
+      has_e <- length(a) >= 2 && !is.null(a[[2]])
+      l <- if (length(a) >= 3 && !is.null(a[[3]])) dom_n(a, 3) else rep(NA_real_, length(s))
+      last <- if (has_e) e else ifelse(is.na(l), 255, s + l - 1)
+      dom_or(
+        code_if(s < 0 | (has_e & e < s) | (has_e & e != trunc(e)), "err"),
+        code_if(abs(e) >= 1e300 | abs(l) >= 1e300, "inv"),
+        code_if(s < 32 | s != trunc(s) | (last > 126 & last >= s), "?")
+      )
+    },
+    nan = "none",
+    math = FALSE
+  ),
+  quote = fpol(
+    dom = function(a) {
+      x <- as_sas_chr(a[[1]])
+      x <- sas_rt_rtrim(x)
+      code_if(nchar(x) + 2 + nchar(gsub("[^\"]", "", x)) > 200, "inv")
+    },
+    nan = "none",
+    math = FALSE
+  ),
+  week = fpol(
+    "mv",
+    pos = 1L,
+    dom = function(a) {
+      n <- max(lengths(a))
+      if (is.character(a[[1]])) {
+        return(rep("math", n))
+      }
+      d <- if (length(a) >= 2) tolower(strip_both(as_sas_chr(a[[2]]))) else "u"
+      dom_or(
+        dom_date_huge(a[1]),
+        code_if(rep_len(!substr(d, 1L, 1L) %in% c("u", "v", "w") | nchar(d) != 1L, n), "math")
+      )
+    },
+    nan = "none"
+  ),
+  nvalid = fpol(
+    dom = function(a) {
+      o <- if (length(a) >= 2) tolower(strip_both(as_sas_chr(a[[2]]))) else "v7"
+      code_if(!o %in% c("", "v7", "any", "nliteral", "upcase"), "math")
+    },
+    nan = "none"
+  ),
+  prxchange = fpol(
+    "err",
+    pos = 2L,
+    dom = function(a) code_if(dom_n(a, 2) <= -1e300, "inv"),
+    nan = "none",
+    math = FALSE
+  ),
   putc = fpol(dom = function(a) width_dom(a, TRUE), nan = "none", math = FALSE),
   putn = fpol(dom = function(a) width_dom(a, FALSE), nan = "none", math = FALSE),
-  inputc = fpol(dom = function(a) {
-    f <- lapply(as_sas_chr(a[[2]]), sas_fmt_text)
-    unknown <- !vapply(f, function(x) {
-      x$char <- TRUE
-      infmt_known(x)
-    }, TRUE)
-    w <- dom_n(a, 3)
-    dom_or(code_if(rep_len(unknown, max(lengths(a))), "err"), code_if(w < 0 & w != -1 & w > -1e300, "err"), width_dom(a, TRUE))
-  }, nan = "none", math = FALSE),
+  inputc = fpol(
+    dom = function(a) {
+      f <- lapply(as_sas_chr(a[[2]]), sas_fmt_text)
+      unknown <- !vapply(
+        f,
+        function(x) {
+          x$char <- TRUE
+          infmt_known(x)
+        },
+        TRUE
+      )
+      w <- dom_n(a, 3)
+      dom_or(
+        code_if(rep_len(unknown, max(lengths(a))), "err"),
+        code_if(w < 0 & w != -1 & w > -1e300, "err"),
+        width_dom(a, TRUE)
+      )
+    },
+    nan = "none",
+    math = FALSE
+  ),
   inputn = fpol(dom = function(a) width_dom(a, FALSE, "math"), nan = "none"),
   ordinal = fpol("math", pos = 1L, dom = function(a) kth_dom(a, TRUE), nan = "none"),
-  pctl = fpol("math", pos = 1L, dom = function(a) {
-    p <- dom_n(a, 1)
-    code_if(p < 0 | p > 100, "math")
-  }, nan = "none"),
+  pctl = fpol(
+    "math",
+    pos = 1L,
+    dom = function(a) {
+      p <- dom_n(a, 1)
+      code_if(p < 0 | p > 100, "math")
+    },
+    nan = "none"
+  ),
   # descriptive statistics
   css = fpol(dom = dom_stat(1), nan = "none"),
   uss = fpol(dom = dom_stat(1), nan = "none"),
@@ -296,8 +486,14 @@ fn_policy <- list(
   cv = fpol(dom = dom_stat(2, zero_mean = TRUE), nan = "none"),
   skewness = fpol(dom = dom_stat(3, zero_var = TRUE), nan = "none"),
   kurtosis = fpol(dom = dom_stat(4, zero_var = TRUE), nan = "none"),
-  geomean = fpol(dom = function(a) dom_or(all_missing_mv(a), mean_neg(a), mean_extreme(a)), nan = "none"),
-  harmean = fpol(dom = function(a) dom_or(all_missing_mv(a), mean_neg(a), mean_extreme(a)), nan = "none"),
+  geomean = fpol(
+    dom = function(a) dom_or(all_missing_mv(a), mean_neg(a), mean_extreme(a)),
+    nan = "none"
+  ),
+  harmean = fpol(
+    dom = function(a) dom_or(all_missing_mv(a), mean_neg(a), mean_extreme(a)),
+    nan = "none"
+  ),
   range = fpol(dom = function(a) all_missing_mv(a), nan = "none"),
   sign = fpol("mv", nan = "none"),
   # bitwise operations on unsigned 32-bit integers
@@ -305,46 +501,135 @@ fn_policy <- list(
   bor = fpol("math", dom = function(a) bit_dom(a), nan = "math"),
   bxor = fpol("math", dom = function(a) bit_dom(a), nan = "math"),
   bnot = fpol("inv", dom = function(a) code_if(dom_n(a, 1) < 0 | dom_n(a, 1) >= 2^32, "inv")),
-  blshift = fpol("math", dom = function(a) dom_or(bit_dom(a[1]), code_if(dom_n(a, 2) < 0 | dom_n(a, 2) > 31, "math"),
-                                                  code_if(abs(dom_n(a, 2)) >= 2^32, "math")), nan = "math"),
-  brshift = fpol("math", dom = function(a) dom_or(bit_dom(a[1]), code_if(dom_n(a, 2) < 0 | dom_n(a, 2) > 31, "math"),
-                                                  code_if(abs(dom_n(a, 2)) >= 2^32, "math")), nan = "math"),
+  blshift = fpol(
+    "math",
+    dom = function(a) {
+      dom_or(
+        bit_dom(a[1]),
+        code_if(dom_n(a, 2) < 0 | dom_n(a, 2) > 31, "math"),
+        code_if(abs(dom_n(a, 2)) >= 2^32, "math")
+      )
+    },
+    nan = "math"
+  ),
+  brshift = fpol(
+    "math",
+    dom = function(a) {
+      dom_or(
+        bit_dom(a[1]),
+        code_if(dom_n(a, 2) < 0 | dom_n(a, 2) > 31, "math"),
+        code_if(abs(dom_n(a, 2)) >= 2^32, "math")
+      )
+    },
+    nan = "math"
+  ),
   # probability functions
-  probt = fpol("mv", dom = function(a) dom_or(dom_prob(a), code_if(dom_n(a, 2) > 1e7, "?"), code_if(dom_n(a, 2) <= 0, "math")),
-               nan = "math"),
-  probchi = fpol("mv", dom = function(a) dom_or(dom_prob(a), code_if(dom_n(a, 1) < 0 | dom_n(a, 2) <= 0 | dom_n(a, 3) < 0, "math")),
-                 nan = "math"),
-  probf = fpol("mv", dom = function(a) dom_or(dom_prob(a), code_if(dom_n(a, 1) < 0 | dom_n(a, 2) <= 0 | dom_n(a, 3) <= 0 |
-                                                                     dom_n(a, 4) < 0, "math")), nan = "math"),
-  tinv = fpol("mv", dom = function(a) dom_or(dom_prob(a), code_if(dom_n(a, 1) <= 0 | dom_n(a, 1) >= 1 | dom_n(a, 2) <= 0, "math")),
-              nan = "math"),
-  cinv = fpol("mv", dom = function(a) dom_or(dom_prob(a), code_if(dom_n(a, 1) < 0 | dom_n(a, 1) >= 1 | dom_n(a, 2) <= 0 |
-                                                                     dom_n(a, 3) < 0, "math")), nan = "math"),
-  finv = fpol("mv", dom = function(a) dom_or(dom_prob(a), code_if(dom_n(a, 1) < 0 | dom_n(a, 1) >= 1 | dom_n(a, 2) <= 0 |
-                                                                     dom_n(a, 3) <= 0 | dom_n(a, 4) < 0, "math")), nan = "math"),
-  probbnml = fpol("mv", dom = function(a) {
-    p <- dom_n(a, 1)
-    n <- dom_n(a, 2)
-    m <- dom_n(a, 3)
-    dom_or(dom_prob(a), code_if(p < 0 | p > 1 | !int_ok(n) | n < 1 | !int_ok(m) | m < 0 | m > n, "math"))
-  }, nan = "math"),
-  poisson = fpol("mv", dom = function(a) {
-    m <- dom_n(a, 1)
-    n <- dom_n(a, 2)
-    dom_or(dom_prob(a), code_if(m < 0 | n < 0 | !int_ok(n), "math"))
-  }, nan = "math"),
+  probt = fpol(
+    "mv",
+    dom = function(a) {
+      dom_or(dom_prob(a), code_if(dom_n(a, 2) > 1e7, "?"), code_if(dom_n(a, 2) <= 0, "math"))
+    },
+    nan = "math"
+  ),
+  probchi = fpol(
+    "mv",
+    dom = function(a) {
+      dom_or(dom_prob(a), code_if(dom_n(a, 1) < 0 | dom_n(a, 2) <= 0 | dom_n(a, 3) < 0, "math"))
+    },
+    nan = "math"
+  ),
+  probf = fpol(
+    "mv",
+    dom = function(a) {
+      dom_or(
+        dom_prob(a),
+        code_if(dom_n(a, 1) < 0 | dom_n(a, 2) <= 0 | dom_n(a, 3) <= 0 | dom_n(a, 4) < 0, "math")
+      )
+    },
+    nan = "math"
+  ),
+  tinv = fpol(
+    "mv",
+    dom = function(a) {
+      dom_or(dom_prob(a), code_if(dom_n(a, 1) <= 0 | dom_n(a, 1) >= 1 | dom_n(a, 2) <= 0, "math"))
+    },
+    nan = "math"
+  ),
+  cinv = fpol(
+    "mv",
+    dom = function(a) {
+      dom_or(
+        dom_prob(a),
+        code_if(dom_n(a, 1) < 0 | dom_n(a, 1) >= 1 | dom_n(a, 2) <= 0 | dom_n(a, 3) < 0, "math")
+      )
+    },
+    nan = "math"
+  ),
+  finv = fpol(
+    "mv",
+    dom = function(a) {
+      dom_or(
+        dom_prob(a),
+        code_if(
+          dom_n(a, 1) < 0 |
+            dom_n(a, 1) >= 1 |
+            dom_n(a, 2) <= 0 |
+            dom_n(a, 3) <= 0 |
+            dom_n(a, 4) < 0,
+          "math"
+        )
+      )
+    },
+    nan = "math"
+  ),
+  probbnml = fpol(
+    "mv",
+    dom = function(a) {
+      p <- dom_n(a, 1)
+      n <- dom_n(a, 2)
+      m <- dom_n(a, 3)
+      dom_or(
+        dom_prob(a),
+        code_if(p < 0 | p > 1 | !int_ok(n) | n < 1 | !int_ok(m) | m < 0 | m > n, "math")
+      )
+    },
+    nan = "math"
+  ),
+  poisson = fpol(
+    "mv",
+    dom = function(a) {
+      m <- dom_n(a, 1)
+      n <- dom_n(a, 2)
+      dom_or(dom_prob(a), code_if(m < 0 | n < 0 | !int_ok(n), "math"))
+    },
+    nan = "math"
+  ),
   cdf = fpol("mv", pos = 2:6, dom = dom_dist, nan = "math"),
   sdf = fpol("mv", pos = 2:6, dom = dom_dist, nan = "math"),
   pdf = fpol("mv", pos = 2:6, dom = dom_dist, nan = "math"),
   logcdf = fpol("mv", pos = 2:6, dom = dom_dist, nan = "math"),
   logsdf = fpol("mv", pos = 2:6, dom = dom_dist, nan = "math"),
   logpdf = fpol("mv", pos = 2:6, dom = dom_dist, nan = "math"),
-  quantile = fpol("mv", pos = 2:6, dom = function(a) {
-    d <- tolower(strip_both(as_sas_chr(a[[1]])))
-    dom_or(dom_dist(a), code_if(dom_n(a, 2) < 0 | dom_n(a, 2) > 1, "math"),
-           code_if(rep_len(d %in% c("binomial", "binom"), length(dom_n(a, 2))) & !int_ok(dom_n(a, 4)), "math"),
-           code_if(rep_len(d %in% c("binomial", "binom"), length(dom_n(a, 2))) & dom_n(a, 4) == 0, "inv"))
-  }, nan = "math"),
+  quantile = fpol(
+    "mv",
+    pos = 2:6,
+    dom = function(a) {
+      d <- tolower(strip_both(as_sas_chr(a[[1]])))
+      dom_or(
+        dom_dist(a),
+        code_if(dom_n(a, 2) < 0 | dom_n(a, 2) > 1, "math"),
+        code_if(
+          rep_len(d %in% c("binomial", "binom"), length(dom_n(a, 2))) & !int_ok(dom_n(a, 4)),
+          "math"
+        ),
+        code_if(
+          rep_len(d %in% c("binomial", "binom"), length(dom_n(a, 2))) & dom_n(a, 4) == 0,
+          "inv"
+        )
+      )
+    },
+    nan = "math"
+  ),
   # selection
   choosen = fpol("mv", pos = 1L, dom = function(a) choose_dom(a), nan = "none"),
   choosec = fpol("mv", pos = 1L, dom = function(a) choose_dom(a), nan = "none", math = FALSE)
@@ -356,15 +641,26 @@ fn_policy <- list(
 case_dom <- function(a) {
   x <- as_sas_chr(a[[1]])
   wide <- grepl("[^\\x01-\\x7f]", x, perl = TRUE, useBytes = TRUE)
-  if (!any(wide, na.rm = TRUE)) return(code_if(wide, "?"))
-  if (!isTRUE(l10n_info()[["UTF-8"]])) return(code_if(wide, "?"))
+  if (!any(wide, na.rm = TRUE)) {
+    return(code_if(wide, "?"))
+  }
+  if (!isTRUE(l10n_info()[["UTF-8"]])) {
+    return(code_if(wide, "?"))
+  }
   bad <- wide & !validUTF8(x)
   y <- ifelse(bad, "", x)
   n <- nchar(y, type = "bytes")
-  code_if(bad | (wide & (nchar(toupper(y), type = "bytes") != n |
-                           nchar(tolower(y), type = "bytes") != n)), "?")
+  code_if(
+    bad |
+      (wide &
+        (nchar(toupper(y), type = "bytes") != n |
+          nchar(tolower(y), type = "bytes") != n)),
+    "?"
+  )
 }
-for (nm in c("upcase", "lowcase", "propcase")) fn_policy[[nm]] <- fpol(dom = case_dom, nan = "none", math = FALSE)
+for (nm in c("upcase", "lowcase", "propcase")) {
+  fn_policy[[nm]] <- fpol(dom = case_dom, nan = "none", math = FALSE)
+}
 
 # Functions whose character arguments may have bytes outside ASCII: the case
 # functions above, the lengths (counted in bytes; KLENGTH in characters),
@@ -374,13 +670,47 @@ for (nm in c("upcase", "lowcase", "propcase")) fn_policy[[nm]] <- fpol(dom = cas
 # such an argument is outside its exact domain.  KSUBSTR stays outside: the
 # length of a variable that takes its length from KSUBSTR is not implemented.
 chr_byte_fns <- c(
-  "index", "indexw", "indexc", "find", "findw", "findc", "verify", "count", "countc", "countw",
+  "index",
+  "indexw",
+  "indexc",
+  "find",
+  "findw",
+  "findc",
+  "verify",
+  "count",
+  "countc",
+  "countw",
   paste0("any", c("alnum", "alpha", "digit", "lower", "print", "punct", "space", "upper")),
   paste0("not", c("alnum", "alpha", "digit", "lower", "print", "punct", "space", "upper")),
-  "tranwrd", "transtrn", "left", "right", "trim", "strip", "compbl", "cat", "cats", "catt", "catx",
-  "scan", "substrn", "compress", "translate", "reverse", "repeat"
+  "tranwrd",
+  "transtrn",
+  "left",
+  "right",
+  "trim",
+  "strip",
+  "compbl",
+  "cat",
+  "cats",
+  "catt",
+  "catx",
+  "scan",
+  "substrn",
+  "compress",
+  "translate",
+  "reverse",
+  "repeat"
 )
-chr_wide_ok_fns <- c("upcase", "lowcase", "propcase", "length", "lengthn", "lengthc", "klength", "substr", chr_byte_fns)
+chr_wide_ok_fns <- c(
+  "upcase",
+  "lowcase",
+  "propcase",
+  "length",
+  "lengthn",
+  "lengthc",
+  "klength",
+  "substr",
+  chr_byte_fns
+)
 # Of those, the functions available in a DATA step and in direct calls only
 # (%SYSFUNC and PROC SQL: outside the exact domain).
 chr_wide_data_fns <- c("substr", chr_byte_fns)
@@ -397,47 +727,87 @@ chr_wide_data_fns <- c("substr", chr_byte_fns)
 #' @keywords internal
 #' @export
 sas_rt_chr_arg <- function(x, .name, .line = NULL, .exact = TRUE) {
-  if (!is.character(x) || !any(chr_wide(x), na.rm = TRUE)) return(x)
-  if (!length(.line) || is.na(.line[1])) .line <- NULL
+  if (!is.character(x) || !any(chr_wide(x), na.rm = TRUE)) {
+    return(x)
+  }
+  if (!length(.line) || is.na(.line[1])) {
+    .line <- NULL
+  }
   chr_wide_gate(.name, .line, .exact)
   x
 }
 
 chr_wide_gate <- function(name, line = NULL, exact = TRUE, context = "data") {
-  if (!exact) abort_unsupported(sprintf("%s with these arguments (not supported)", toupper(name)), line)
+  if (!exact) {
+    abort_unsupported(sprintf("%s with these arguments (not supported)", toupper(name)), line)
+  }
   feature_check("domain", name, line, context = context)
 }
-fn_policy$indexw <- fpol(dom = function(a) {
-  # delimiters that also occur in the word: not supported
-  if (length(a) < 3) return(rep("ok", max(lengths(a))))
-  w <- strip_both(as_sas_chr(a[[2]]))
-  d <- as_sas_chr(a[[3]])
-  code_if(mapply(function(w, d) any(strsplit(w, "")[[1]] %in% strsplit(d, "")[[1]]), rep_len(w, max(lengths(a))),
-                 rep_len(d, max(lengths(a)))), "?")
-}, nan = "none")
-fn_policy$findw <- fpol(dom = function(a) {
-  n <- max(lengths(a))
-  if (length(a) >= 3 && is.numeric(a[[3]])) return(rep("?", n))
-  rep("ok", n)
-}, nan = "none")
+fn_policy$indexw <- fpol(
+  dom = function(a) {
+    # delimiters that also occur in the word: not supported
+    if (length(a) < 3) {
+      return(rep("ok", max(lengths(a))))
+    }
+    w <- strip_both(as_sas_chr(a[[2]]))
+    d <- as_sas_chr(a[[3]])
+    code_if(
+      mapply(
+        function(w, d) any(strsplit(w, "")[[1]] %in% strsplit(d, "")[[1]]),
+        rep_len(w, max(lengths(a))),
+        rep_len(d, max(lengths(a)))
+      ),
+      "?"
+    )
+  },
+  nan = "none"
+)
+fn_policy$findw <- fpol(
+  dom = function(a) {
+    n <- max(lengths(a))
+    if (length(a) >= 3 && is.numeric(a[[3]])) {
+      return(rep("?", n))
+    }
+    rep("ok", n)
+  },
+  nan = "none"
+)
 fn_policy$weekday <- fpol("mv", dom = function(a) {
   x <- dom_n(a, 1)
   dom_or(dom_date_huge(a), code_if(floor(x) < -137774, "?"))
 })
-fn_policy$byte <- fpol("mv", dom = function(a) {
-  x <- dom_n(a, 1)
-  dom_or(code_if(x < 0 | x >= 256, "inv"), code_if(x >= 0 & x < 1, "?"), code_if(x >= 128 & x < 256, "?"))
-}, nan = "none", math = FALSE)
+fn_policy$byte <- fpol(
+  "mv",
+  dom = function(a) {
+    x <- dom_n(a, 1)
+    dom_or(
+      code_if(x < 0 | x >= 256, "inv"),
+      code_if(x >= 0 & x < 1, "?"),
+      code_if(x >= 128 & x < 256, "?")
+    )
+  },
+  nan = "none",
+  math = FALSE
+)
 for (nm in c("find", "findc")) {
-  fn_policy[[nm]] <- fpol("mv", pos = 4L, dom = function(a) {
-    n <- max(lengths(a))
-    if (length(a) >= 4 && is.character(a[[4]])) return(rep("math", n))
-    rep("ok", n)
-  }, nan = "none")
+  fn_policy[[nm]] <- fpol(
+    "mv",
+    pos = 4L,
+    dom = function(a) {
+      n <- max(lengths(a))
+      if (length(a) >= 4 && is.character(a[[4]])) {
+        return(rep("math", n))
+      }
+      rep("ok", n)
+    },
+    nan = "none"
+  )
 }
 
-for (nm in c(paste0("any", c("alnum", "alpha", "digit", "lower", "print", "punct", "space", "upper")),
-              paste0("not", c("alnum", "alpha", "digit", "lower", "print", "punct", "space", "upper")))) {
+for (nm in c(
+  paste0("any", c("alnum", "alpha", "digit", "lower", "print", "punct", "space", "upper")),
+  paste0("not", c("alnum", "alpha", "digit", "lower", "print", "punct", "space", "upper"))
+)) {
   fn_policy[[nm]] <- fpol(dom = function(a) dom_huge(dom_n(a, 2), 2^31 - 1), nan = "none")
 }
 
@@ -447,15 +817,21 @@ kth_dom <- function(a, count_missing) {
   n <- if (count_missing) rep(ncol(m), nrow(m)) else rowSums(!is.na(m))
   n <- rep_len(n, length(k))
   # no non-missing value at all: missing result with the missing-values NOTE
-  dom_or(code_if(!count_missing & n == 0 & int_ok(k) & k >= 1, "mv"), code_if(!int_ok(k) | k < 1 | k > n, "math"))
+  dom_or(
+    code_if(!count_missing & n == 0 & int_ok(k) & k >= 1, "mv"),
+    code_if(!int_ok(k) | k < 1 | k > n, "math")
+  )
 }
 # values above 1e100 or below 1e-100 (other than 0) are not supported
 mean_extreme <- function(a) {
   m <- args_matrix(lapply(a, as.numeric))
-  code_if(apply(m, 1, function(r) {
-    v <- r[!is.na(r)]
-    length(unique(v)) > 1 && any(abs(v) > 1e100 | (v != 0 & abs(v) < 1e-100))
-  }), "?")
+  code_if(
+    apply(m, 1, function(r) {
+      v <- r[!is.na(r)]
+      length(unique(v)) > 1 && any(abs(v) > 1e100 | (v != 0 & abs(v) < 1e-100))
+    }),
+    "?"
+  )
 }
 # the optional width and decimals of PUTC/PUTN/INPUTC/INPUTN: a missing or huge
 # value is ignored, an integer >= 1 is used, 0 or a fraction gives a blank result
@@ -463,15 +839,23 @@ mean_extreme <- function(a) {
 width_dom <- function(a, char, code = "err") {
   out <- rep("ok", max(lengths(a)))
   for (k in 3:4) {
-    if (k > length(a) || is.null(a[[k]])) next
+    if (k > length(a) || is.null(a[[k]])) {
+      next
+    }
     w <- dom_n(a, k)
     if (k == 4) {
       # decimals: truncated; negative values not supported
       out <- dom_or(out, ifelse(is.na(w) | w >= 0, "ok", "?"))
       next
     }
-    out <- dom_or(out, ifelse(is.na(w) | abs(w) >= 1e300 | (w >= 1 & w == trunc(w)), "ok",
-                              ifelse(w >= 0, code, ifelse(char | w == -1, "ok", "?"))))
+    out <- dom_or(
+      out,
+      ifelse(
+        is.na(w) | abs(w) >= 1e300 | (w >= 1 & w == trunc(w)),
+        "ok",
+        ifelse(w >= 0, code, ifelse(char | w == -1, "ok", "?"))
+      )
+    )
   }
   out
 }
@@ -524,13 +908,22 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
     if (is.numeric(a) && length(a)) miss <- miss | rep_len(is.na(a), n)
   }
   dom <- if (is.null(p$dom)) rep("ok", n) else rep_len(p$dom(args), n)
-  if (p$miss != "none") dom[miss] <- "ok"
-  if (any(dom == "exc")) sas_step_exception(.at)
+  if (p$miss != "none") {
+    dom[miss] <- "ok"
+  }
+  if (any(dom == "exc")) {
+    sas_step_exception(.at)
+  }
   if (any(dom == "?")) {
     # arguments outside the exact domain: the strict gate (?sasonr_strict).
     # Guarded vectorised code fails loud as unsupported so that the step is
     # re-run row by row, where only the rows that reach the call count.
-    if (!.exact) abort_unsupported(sprintf("%s with these arguments (not supported)", toupper(.name)), .at[1] %||% NULL)
+    if (!.exact) {
+      abort_unsupported(
+        sprintf("%s with these arguments (not supported)", toupper(.name)),
+        .at[1] %||% NULL
+      )
+    }
     feature_check("domain", .name, .at[1] %||% NULL)
   }
   approx <- dom == "?"
@@ -542,16 +935,28 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   # R warnings of the implementation (NaNs produced ...) are not log messages:
   # the NOTEs come from the policy above.  Only that warning class is
   # muffled; any other warning reaches the caller.
-  res <- if (all(miss & p$miss != "none" | dom != "ok")) rep(blank, n) else withCallingHandlers(
-    rlang::exec(.f, !!!fargs),
-    warning = function(w) if (grepl("NaNs produced|value out of range", conditionMessage(w))) invokeRestart("muffleWarning"),
-    # outside the exact domain (sasonr.strict = FALSE) the implementation
-    # may not handle the arguments at all: that is not implemented
-    error = function(e) if (any(approx) && !inherits(e, "sasonr_error")) unsupported_domain(.name, .at)
-  )
+  res <- if (all(miss & p$miss != "none" | dom != "ok")) {
+    rep(blank, n)
+  } else {
+    withCallingHandlers(
+      rlang::exec(.f, !!!fargs),
+      warning = function(w) {
+        if (grepl("NaNs produced|value out of range", conditionMessage(w))) {
+          invokeRestart("muffleWarning")
+        }
+      },
+      # outside the exact domain (sasonr.strict = FALSE) the implementation
+      # may not handle the arguments at all: that is not implemented
+      error = function(e) {
+        if (any(approx) && !inherits(e, "sasonr_error")) unsupported_domain(.name, .at)
+      }
+    )
+  }
   # an implementation that returns no value for these arguments (an omitted
   # argument it does not handle) is not implemented for them either
-  if (!length(res) && n > 0L) unsupported_domain(.name, .at)
+  if (!length(res) && n > 0L) {
+    unsupported_domain(.name, .at)
+  }
   # a missing or infinite result outside the exact domain would become a
   # data error (NOTE, _ERROR_) that the implementation made up
   if (any(approx)) {
@@ -564,10 +969,15 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   }
   note <- function(kind, rows) {
     k <- sum(rows)
-    if (k == 0) return()
-    switch(kind,
+    if (k == 0) {
+      return()
+    }
+    switch(
+      kind,
       mv = {
-        if (!.exact) rt$mv_rerun <- TRUE
+        if (!.exact) {
+          rt$mv_rerun <- TRUE
+        }
         log_place("mv.generated", at = .at, n = k)
       },
       math = note_math(.at, k),
@@ -576,19 +986,35 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
       NULL
     )
   }
-  if (p$miss != "none") note(p$miss, miss)
-  for (kind in c("inv", "math", "mv", "err")) note(kind, dom == kind)
+  if (p$miss != "none") {
+    note(p$miss, miss)
+  }
+  for (kind in c("inv", "math", "mv", "err")) {
+    note(kind, dom == kind)
+  }
   set_blank <- (miss & p$miss != "none") | dom != "ok"
-  if (any(set_blank)) res[set_blank] <- blank
-  if (num && .name %in% plain_missing_fns) res[is.na(res)] <- NA_real_
-  if (!num) res[is.na(res)] <- ""
+  if (any(set_blank)) {
+    res[set_blank] <- blank
+  }
+  if (num && .name %in% plain_missing_fns) {
+    res[is.na(res)] <- NA_real_
+  }
+  if (!num) {
+    res[is.na(res)] <- ""
+  }
   res
 }
 
 # Arguments outside the exact domain that the implementation cannot handle.
 unsupported_domain <- function(name, .at) {
-  abort_unsupported(sprintf("%s with these arguments (not implemented)", toupper(name)), .at[1] %||% NULL)
+  abort_unsupported(
+    sprintf("%s with these arguments (not implemented)", toupper(name)),
+    .at[1] %||% NULL
+  )
 }
 
 # functions whose missing results are always the ordinary missing value
-plain_missing_fns <- setdiff(names(fn_policy), c("choosen", "largest", "smallest", "ordinal", "pctl"))
+plain_missing_fns <- setdiff(
+  names(fn_policy),
+  c("choosen", "largest", "smallest", "ordinal", "pctl")
+)

@@ -22,6 +22,10 @@ arguments are those of \code{\link[=sas_proc_transpose]{sas_proc_transpose()}}, 
 of \code{data}. The step is built and computed as the step of a program.
 }
 \examples{
-df <- data.frame(subj = c("S01", "S01", "S02"), param = c("ALT", "AST", "ALT"), aval = c(25, 22, 31))
+df <- data.frame(
+  subj = c("S01", "S01", "S02"),
+  param = c("ALT", "AST", "ALT"),
+  aval = c(25, 22, 31)
+)
 sas_transpose_df(df, var = aval, by = subj, id = param)
 }

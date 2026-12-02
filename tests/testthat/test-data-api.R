@@ -19,7 +19,12 @@ test_that("BY groups give a list of tables", {
 })
 
 test_that("sas_proc_tabulate() and sas_transpose_df()", {
-  t <- sas_tables(sas_proc_tabulate(api_d, class = grp, var = x, table = sas_tabulate_table("grp all, x*(n sum)")))[[1]]
+  t <- sas_tables(sas_proc_tabulate(
+    api_d,
+    class = grp,
+    var = x,
+    table = sas_tabulate_table("grp all, x*(n sum)")
+  ))[[1]]
   r <- api_ref("proc tabulate data=data; class grp; var x; table grp all, x*(n sum); run;")
   expect_identical(as.data.frame(t), as.data.frame(r$ods[[1]]))
   tr <- sas_transpose_df(api_d, var = "x")
@@ -40,7 +45,10 @@ test_that("sas_log() and sas_html() take the result", {
 test_that("arguments are checked", {
   expect_error(sas_proc_means(api_d, var = "x; run; data y"), class = "sasonr_error")
   expect_error(sas_proc_means(list(x = 1), var = "x"), class = "sasonr_error")
-  expect_error(sas_proc_tabulate(api_d, table = sas_tabulate_table(c("a", "b"))), class = "sasonr_error")
+  expect_error(
+    sas_proc_tabulate(api_d, table = sas_tabulate_table(c("a", "b"))),
+    class = "sasonr_error"
+  )
 })
 
 # The ODS tables of a PROC FREQ procedure result: one table, or a list of them.
@@ -57,13 +65,18 @@ test_that("sas_proc_freq() gives the OneWayFreqs table of the program", {
   expect_identical(attr(tb, "path"), "Freq.Table1.OneWayFreqs")
   expect_equal(tb$Frequency, c(2, 1))
   expect_equal(tb$CumPercent, c(200 / 3, 100))
-  r <- sas_run("data d; input g $ w; datalines;\na 1\na 2\nb 3\n. 4\n;\nrun;\nproc freq data=d; tables g; run;")
+  r <- sas_run(
+    "data d; input g $ w; datalines;\na 1\na 2\nb 3\n. 4\n;\nrun;\nproc freq data=d; tables g; run;"
+  )
   expect_equal(as.data.frame(r$ods[[1]])[-1], as.data.frame(tb)[-1])
   tw <- api_freq(d, tables = sas_freq_tables("g"), weight = w)
   expect_equal(tw$Frequency, c(3, 3))
   two <- api_freq(d, tables = sas_freq_tables("g w"))
   expect_s3_class(two, "sasonr_ods_list")
-  expect_identical(vapply(two, attr, "", "path"), c("Freq.Table1.OneWayFreqs", "Freq.Table2.OneWayFreqs"))
+  expect_identical(
+    vapply(two, attr, "", "path"),
+    c("Freq.Table1.OneWayFreqs", "Freq.Table2.OneWayFreqs")
+  )
 })
 
 test_that("sas_proc_freq() gives the ODS tables; output without an ODS table yet fails loud", {
@@ -73,25 +86,59 @@ test_that("sas_proc_freq() gives the ODS tables; output without an ODS table yet
   expect_identical(ct[["_TYPE_"]], c("11", "11", "10", "11", "11", "10", "01", "01", "00"))
   expect_equal(ct$Frequency, c(1, 1, 2, 0, 1, 1, 1, 2, 3))
   # the statistics tables at full precision are outside the strict registry
-  expect_error(api_freq(d, tables = sas_freq_tables("g*h / chisq fisher")), class = "sasonr_strict_error")
+  expect_error(
+    api_freq(d, tables = sas_freq_tables("g*h / chisq fisher")),
+    class = "sasonr_strict_error"
+  )
   withr::local_options(sasonr.strict = FALSE)
   st <- api_freq(d, tables = sas_freq_tables("g*h / chisq fisher"))
   expect_identical(vapply(st, attr, "", "name"), c("CrossTabFreqs", "ChiSq", "FishersExact"))
   expect_identical(st[[2]]$Statistic[1], "Chi-Square")
   expect_identical(st[[3]]$Name, c("FISHER_F", "XPL_FISH", "XPR_FISH", "XPT_FISH", "XP2_FISH"))
-  expect_identical(vapply(api_freq(d, tables = sas_freq_tables("g*h*k")), attr, "", "name"), c("CrossTabFreqs", "CrossTabFreqs"))
+  expect_identical(
+    vapply(api_freq(d, tables = sas_freq_tables("g*h*k")), attr, "", "name"),
+    c("CrossTabFreqs", "CrossTabFreqs")
+  )
   expect_identical(attr(api_freq(d, tables = sas_freq_tables("g*h / list")), "name"), "List")
-  expect_identical(attr(api_freq(d, tables = sas_freq_tables("g*h / relrisk"))[[2]], "name"), "RelativeRisks")
-  expect_identical(vapply(api_freq(d, tables = sas_freq_tables("g / chisq")), attr, "", "name"), c("OneWayFreqs", "OneWayChiSq"))
-  expect_identical(vapply(api_freq(d, tables = sas_freq_tables("g / binomial")), attr, "", "name"),
-                   c("OneWayFreqs", "Binomial", "BinomialCLs", "BinomialTest"))
-  expect_identical(vapply(api_freq(d, tables = sas_freq_tables("g / binomial chisq")), attr, "", "name"),
-                   c("OneWayFreqs", "OneWayChiSq", "Binomial", "BinomialCLs", "BinomialTest"))
-  expect_identical(attr(api_freq(d, tables = sas_freq_tables("g"), options = sas_freq_options(nlevels = TRUE))[[1]], "name"), "NLevels")
-  expect_match(sas_html(sas_proc_freq(d, tables = sas_freq_tables("g*h"))), "Table\u00a0of\u00a0g\u00a0by\u00a0h", fixed = TRUE)
-  expect_match(sas_html(sas_proc_freq(d, tables = sas_freq_tables("g / binomial"))), "Test of H0: Proportion = 0.5", fixed = TRUE)
+  expect_identical(
+    attr(api_freq(d, tables = sas_freq_tables("g*h / relrisk"))[[2]], "name"),
+    "RelativeRisks"
+  )
+  expect_identical(
+    vapply(api_freq(d, tables = sas_freq_tables("g / chisq")), attr, "", "name"),
+    c("OneWayFreqs", "OneWayChiSq")
+  )
+  expect_identical(
+    vapply(api_freq(d, tables = sas_freq_tables("g / binomial")), attr, "", "name"),
+    c("OneWayFreqs", "Binomial", "BinomialCLs", "BinomialTest")
+  )
+  expect_identical(
+    vapply(api_freq(d, tables = sas_freq_tables("g / binomial chisq")), attr, "", "name"),
+    c("OneWayFreqs", "OneWayChiSq", "Binomial", "BinomialCLs", "BinomialTest")
+  )
+  expect_identical(
+    attr(
+      api_freq(d, tables = sas_freq_tables("g"), options = sas_freq_options(nlevels = TRUE))[[1]],
+      "name"
+    ),
+    "NLevels"
+  )
+  expect_match(
+    sas_html(sas_proc_freq(d, tables = sas_freq_tables("g*h"))),
+    "Table\u00a0of\u00a0g\u00a0by\u00a0h",
+    fixed = TRUE
+  )
+  expect_match(
+    sas_html(sas_proc_freq(d, tables = sas_freq_tables("g / binomial"))),
+    "Test of H0: Proportion = 0.5",
+    fixed = TRUE
+  )
   d2 <- data.frame(g = c("a", "a", "b", "b", "a", "b"), h = c("x", "y", "x", "y", "x", "y"))
-  expect_match(sas_html(sas_proc_freq(d2, tables = sas_freq_tables("g*h / relrisk(cl=wald)"))), "Relative Risk =", fixed = TRUE)
+  expect_match(
+    sas_html(sas_proc_freq(d2, tables = sas_freq_tables("g*h / relrisk(cl=wald)"))),
+    "Relative Risk =",
+    fixed = TRUE
+  )
   # the exact chi-square tests are listing lines only: the result has them in
   # its listing, and its tables fail loud instead of leaving them out
   exc <- sas_proc_freq(d2, tables = sas_freq_tables("g*h / chisq"), exact = sas_freq_exact(chisq))
@@ -104,26 +151,43 @@ test_that("sas_proc_freq() gives the ODS tables; output without an ODS table yet
 })
 
 test_that("sas_html() fails loud on PROC PRINT and PROC FREQ output instead of leaving it out", {
-  r <- sas_run("data a; input g $ x; datalines;\na 1\nb 2\n;\nrun;\nproc means data=a; var x; run;\nproc print data=a; run;")
-  expect_error(sas_html(r), "the HTML output of PROC PRINT \\(SAS line 7\\)", class = "sasonr_unsupported")
-  # FREQ tables without a measured HTML view
-  r3 <- sas_run("data a; input s $ g $ h $; datalines;\n1 a x\n1 b y\n2 a y\n;\nrun;\nproc freq data=a; tables s*g*h / chisq; run;")
+  r <- sas_run(
+    "data a; input g $ x; datalines;\na 1\nb 2\n;\nrun;\nproc means data=a; var x; run;\nproc print data=a; run;"
+  )
+  expect_error(
+    sas_html(r),
+    "the HTML output of PROC PRINT \\(SAS line 7\\)",
+    class = "sasonr_unsupported"
+  )
+  # FREQ tables without a supported HTML view
+  r3 <- sas_run(
+    "data a; input s $ g $ h $; datalines;\n1 a x\n1 b y\n2 a y\n;\nrun;\nproc freq data=a; tables s*g*h / chisq; run;"
+  )
   expect_match(sas_html(r3), "Controlling for s=1", fixed = TRUE)
-  r4 <- sas_run("data a; input g $ h $; datalines;\na x\nb y\na y\nb x\n;\nrun;\nproc freq data=a; tables g / binomial; exact binomial; run;")
+  r4 <- sas_run(
+    "data a; input g $ h $; datalines;\na x\nb y\na y\nb x\n;\nrun;\nproc freq data=a; tables g / binomial; exact binomial; run;"
+  )
   expect_error(sas_html(r4), "binomial test", class = "sasonr_unsupported")
-  r2 <- sas_run("data a; x = 1; run;\nods html close;\nproc print data=a; run;\nods html;\nproc means data=a; var x; run;")
+  r2 <- sas_run(
+    "data a; x = 1; run;\nods html close;\nproc print data=a; run;\nods html;\nproc means data=a; var x; run;"
+  )
   expect_match(sas_html(r2), "sas-table|<table", all = FALSE)
 })
 
 test_that("the multiway CMH summary is CMH, CommonRelRisks and BreslowDayTest tables", {
   # the statistic tables reach $ods at full precision only with strict mode off
   withr::local_options(sasonr.strict = FALSE)
-  r <- suppressWarnings(sas_run(paste0("data a; input s $ g $ h $ n; datalines;\n",
-                      "1 a x 3\n1 a y 5\n1 b x 7\n1 b y 2\n2 a x 4\n2 a y 4\n2 b x 6\n2 b y 1\n;\nrun;\n",
-                      "proc freq data=a; weight n; tables s*g*h / cmh; run;")))
+  r <- suppressWarnings(sas_run(paste0(
+    "data a; input s $ g $ h $ n; datalines;\n",
+    "1 a x 3\n1 a y 5\n1 b x 7\n1 b y 2\n2 a x 4\n2 a y 4\n2 b x 6\n2 b y 1\n;\nrun;\n",
+    "proc freq data=a; weight n; tables s*g*h / cmh; run;"
+  )))
   expect_true(any(grepl("Breslow-Day", r$listing, fixed = TRUE)))
   nm <- vapply(r$ods, attr, "", "name")
-  expect_identical(nm, c("CrossTabFreqs", "CrossTabFreqs", "CMH", "CommonRelRisks", "BreslowDayTest"))
+  expect_identical(
+    nm,
+    c("CrossTabFreqs", "CrossTabFreqs", "CMH", "CommonRelRisks", "BreslowDayTest")
+  )
   expect_identical(r$ods[[4]]$Method, rep(c("Mantel-Haenszel", "Logit"), 3L))
 })
 
@@ -134,21 +198,34 @@ test_that("TABLES / NOPRINT keeps the statistics and drops the frequency table",
   expect_identical(attr(r$ods, "sasonr_left_out"), c("ChiSq", "FishersExact"))
   r0 <- withr::with_options(list(sasonr.strict = FALSE), suppressWarnings(sas_run(prog)))
   expect_identical(vapply(r0$ods, attr, "", "name"), c("ChiSq", "FishersExact"))
-  expect_false(any(grepl("Table of g by h", r$listing, fixed = TRUE) & !grepl("Statistics", r$listing, fixed = TRUE)))
+  expect_false(any(
+    grepl("Table of g by h", r$listing, fixed = TRUE) &
+      !grepl("Statistics", r$listing, fixed = TRUE)
+  ))
   withr::local_options(sasonr.step_notes = TRUE)
   r2 <- sas_run(sub("chisq noprint", "noprint", prog, fixed = TRUE))
   expect_length(r2$listing, 0L)
-  expect_true(any(grepl("no valid requests for displayed output", as.character(sas_log(r2)), fixed = TRUE)))
+  expect_true(any(grepl(
+    "no valid requests for displayed output",
+    as.character(sas_log(r2)),
+    fixed = TRUE
+  )))
   expect_false(any(grepl("observations read", as.character(sas_log(r2)), fixed = TRUE)))
 })
 
 test_that("sas_proc_means() gives the program's table", {
   df <- data.frame(arm = c("A", "A", "B", "B"), aval = c(10.2, 11.8, 10.9, NA))
   m <- tibble::as_tibble(sas_proc_means(df, stats = c(n, mean, std), class = arm, var = aval))
-  r <- sas_run("data t; input arm $ aval; datalines;\nA 10.2\nA 11.8\nB 10.9\nB .\n;\nrun;\nods output Summary = s; proc means data=t n mean std; class arm; var aval; run;")
+  r <- sas_run(
+    "data t; input arm $ aval; datalines;\nA 10.2\nA 11.8\nB 10.9\nB .\n;\nrun;\nods output Summary = s; proc means data=t n mean std; class arm; var aval; run;"
+  )
   expect_identical(m$aval_Mean, r$work$s$aval_Mean)
   expect_identical(m$aval_StdDev, r$work$s$aval_StdDev)
-  s <- tibble::as_tibble(sas_proc_summary(df, options = sas_means_options(print = TRUE), var = aval))
+  s <- tibble::as_tibble(sas_proc_summary(
+    df,
+    options = sas_means_options(print = TRUE),
+    var = aval
+  ))
   expect_identical(s$aval_N, 3)
   expect_error(sas_proc_means(df, data = "t", var = aval), class = "sasonr_error")
 })
