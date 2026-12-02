@@ -5,6 +5,19 @@ the development version provides.
 
 ## Running SAS programs
 
+* Two RStudio addins, "Submit SAS file" and "Submit SAS selection", submit
+  the document in the source editor, or the selected code (the line of the
+  cursor when nothing is selected), to the session kept in the global
+  variable `sasonr_session` (made by the first submission) and print the
+  result. In Positron and VS Code the command "R: Launch RStudio Addin"
+  lists them (`?sasonr_addins`).
+
+* New `sas_run_job(file)`: a long program runs in another R process and its
+  result is saved to an RDS file. In RStudio it is a background job with a
+  line per step in the Background Jobs pane; elsewhere it is a background
+  process of the callr package (now in Suggests), with the log in a text
+  file.
+
 * New `sas_view(x, member)`: a data set in the data viewer of the IDE, each
   value written with the format of its variable (as `PUT()` writes it) and
   the variable labels as column labels. The viewer gets a copy; the data

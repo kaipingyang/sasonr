@@ -103,6 +103,8 @@ reference:
   - sas_markers
   - sas_connect
   - sas_view
+  - sasonr_addins
+  - sas_run_job
   - sas_export_work
   - sasonr_strict
 - title: The translation as an R script

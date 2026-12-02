@@ -102,3 +102,5 @@ data_api.R,api
 zzz_fn_layer.R,api
 library.R,engine
 attrs.R,values
+ide_addins.R,ide
+ide_jobs.R,ide

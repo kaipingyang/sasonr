@@ -23,6 +23,7 @@ Imports:
     vctrs
 Suggests:
     broom,
+    callr,
     generics,
     haven,
     hms,

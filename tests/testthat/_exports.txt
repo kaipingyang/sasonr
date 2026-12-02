@@ -208,6 +208,9 @@ public sas_f_yrdif
 public sas_connect
 public sas_disconnect
 public sas_view
+public sas_run_job
+internal sasonr_addin_run_file
+internal sasonr_addin_run_selection
 public sas_lex
 public sas_listing
 public sas_html

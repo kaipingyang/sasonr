@@ -1,0 +1,9 @@
+Name: Submit SAS file
+Description: Submit the SAS program in the editor to the session sasonr_session.
+Binding: sasonr_addin_run_file
+Interactive: false
+
+Name: Submit SAS selection
+Description: Submit the selected SAS code, or the line of the cursor, to the session sasonr_session.
+Binding: sasonr_addin_run_selection
+Interactive: false

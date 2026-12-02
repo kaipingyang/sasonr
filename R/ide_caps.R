@@ -100,6 +100,9 @@ ide_env$pages <- new.env(parent = emptyenv())
 # lines, and whether the Markers pane shows markers of sasonr.
 ide_env$programs <- list()
 ide_env$markers_shown <- FALSE
+# The background processes of sas_run_job() (ide_jobs.R): a callr process
+# whose object is collected is killed, so they are kept here.
+ide_env$jobs <- list()
 
 # The features: the capability each needs, the capability an explicit TRUE
 # accepts (`forced`, for Positron's legacy Connections pane) and the default
@@ -328,15 +331,21 @@ ide_warn_once <- function(feature, msg, key = feature) {
     return(invisible())
   }
   ide_env$warned <- c(ide_env$warned, key)
+  # only a feature with an option can be turned off (the addins cannot)
+  hint <- if (feature %in% names(ide_features)) {
+    paste0("; options(sasonr.", feature, " = FALSE) turns it off")
+  } else {
+    ""
+  }
   rlang::warn(
     paste0(
       "The IDE call for the ",
       feature,
       " feature failed: ",
       msg,
-      "\nsasonr goes on without it; options(sasonr.",
-      feature,
-      " = FALSE) turns it off."
+      "\nsasonr goes on without it",
+      hint,
+      "."
     ),
     class = "sasonr_ide_warning",
     feature = feature

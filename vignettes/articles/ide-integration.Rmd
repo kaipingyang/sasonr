@@ -33,8 +33,8 @@ work in each place where R runs.
 | ERROR and WARNING lines (`sas_markers()`) | Markers pane | links in the log | links in the log | links, where the terminal has them | no |
 | Libraries (`sas_connect()`) | Connections pane | only with the older Connections pane | no | no | no |
 | Table viewer (`sas_view()`) | `View()` with labels | Data Explorer, labels on hover | values only | no | no |
-| Run a SAS file or selection (planned) | addins | command palette | addins | no | no |
-| Long programs in the background (planned) | Jobs pane | background R process | background R process | background R process | no |
+| Submit a SAS file or selection (addins) | Addins menu | command palette | command palette | no | no |
+| Long programs in the background (`sas_run_job()`) | Background Jobs pane | background R process | background R process | background R process | background R process |
 
 "Viewer" needs R to run interactively and an IDE that has a viewer.
 In VS Code that is the R extension.
@@ -486,6 +486,110 @@ it stops a program.
 `options(sasonr.ide = FALSE)` also keeps the viewer closed: `sas_view()`
 then only returns the copy. If the call to the viewer fails, `sas_view()`
 gives a warning and returns the copy.
+
+
+## Running SAS code from the editor
+
+A SAS client submits the program in its editor, or the selected part of
+it. Two RStudio addins do the same from the source editor of the IDE.
+
+### The addins
+
+| Addin | What it submits |
+|---|---|
+| Submit SAS file | the whole document in the editor |
+| Submit SAS selection | the selected text, or the line of the cursor when nothing is selected |
+
+Open a `.sas` file, or a new document, and choose the addin from the
+**Addins** menu of RStudio. A document that has a file is saved first. A
+new document that was never saved is submitted as it is. A document whose
+file is not a `.sas` file is not submitted.
+
+To give an addin a keyboard shortcut, use
+**Tools > Modify Keyboard Shortcuts** and search for "Submit SAS".
+
+### The session
+
+The addins run the code with `sas_run()` in a session kept in the global
+variable `sasonr_session`. The first submission creates it with
+`sas_session()` and says so. Later submissions run in the same session, so
+the data sets, macro variables and formats of one submission are there for
+the next.
+
+The console can use the session too:
+
+```{r, eval = FALSE}
+sas_work(sasonr_session)$trial
+sas_view(sasonr_session, "trial")
+```
+
+A variable `sasonr_session` that holds something else is not replaced: the
+addin stops with an error.
+
+### What appears
+
+The addin prints the result, as if you had typed `sas_run()` in the
+console. The log and the listing appear in the console. The results page,
+the Markers pane and the Connections pane are updated as for any printed
+result.
+
+The ERROR and WARNING lines point to a temporary copy of the submitted
+code. For a whole document, its lines are the lines of the file.
+
+![The Addins menu of RStudio with the two sasonr addins](figures/ide/rstudio-addins.png)
+
+### Where it works
+
+| Where R runs | How to start an addin |
+|---|---|
+| RStudio | the Addins menu, or a keyboard shortcut |
+| Positron | the command "R: Launch RStudio Addin" |
+| VS Code | the command "R: Launch RStudio Addin" (R extension) |
+| terminal, knitr, `Rscript` | no editor; the addins stop with an error |
+
+## Long programs in the background
+
+A long program can run in another R process while you go on working in the
+console. `sas_run_job()` takes the program file:
+
+```{r, eval = FALSE}
+job <- sas_run_job("long_program.sas")
+```
+
+It returns at once and says where the result will be. When the program has
+ended, read the result back:
+
+```{r, eval = FALSE}
+res <- readRDS(job$result)
+res
+```
+
+### Where the program runs
+
+| Where R runs | The program runs as | Its log |
+|---|---|---|
+| RStudio | a background job in the Background Jobs pane | the job output: a line per step as it ends, then the log and the listing |
+| Positron, VS Code, terminal | a background R process (the callr package) | a text file next to the result |
+
+In a background R process, `job$process$is_alive()` tells whether the
+program still runs. `job$process$get_result()` returns the result once it
+has ended.
+
+![The Background Jobs pane of RStudio with a sasonr job](figures/ide/rstudio-job.png)
+
+### What to know
+
+* The program runs in a session of its own. The data sets of your console
+  session are not there; give data frames with `work =`.
+* The result is the one `sas_run()` returns in the console.
+* The result file is in the temporary folder of the R session and is
+  removed when R ends. Give `result = "prog.rds"` to keep it.
+* The result file is written only when the run ends without an R error. An
+  ERROR in the SAS log is not an R error.
+* Without RStudio and without the callr package, `sas_run_job()` stops with
+  an error.
+
+`options(sasonr.jobs = FALSE)` uses a background R process in RStudio too.
 
 ```{r, include = FALSE}
 sas_session_close(s)
