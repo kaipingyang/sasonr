@@ -1,0 +1,241 @@
+#' Printing a result
+#'
+#' Typing the name of a result at the console prints it: a result of
+#' [sas_run()] or of a procedure function such as [sas_proc_means()].
+#' Nothing is printed when the result is made, only when it is printed.
+#'
+#' By default a result shows everything at once:
+#'
+#' * the log: the counts of ERRORs and WARNINGs and the log lines (for a
+#'   procedure result, the WARNINGs and NOTEs of the computation);
+#' * the listing;
+#' * the data sets the step wrote (`WORK data sets` of a program, `Output data
+#'   sets` of a procedure), one line each with the numbers of observations and
+#'   variables;
+#' * the HTML document in the viewer, when R runs interactively and has a
+#'   viewer (RStudio, Positron, VS Code with the R extension).
+#'
+#' `options(sasonr.print = )` chooses the parts:
+#'
+#' * `"all"` (the default, also when the option is not set): the log, the
+#'   listing and the data sets in the console, and the HTML document in the
+#'   viewer.
+#' * `"html"`: the HTML document in the viewer only; the listing when there is
+#'   no viewer.
+#' * `"listing"`: the listing only.
+#' * `"both"`: the listing in the console and the HTML document in the viewer.
+#'
+#' The HTML document is never shown in a session that is not interactive
+#' (`Rscript`, knitr, tests). Output that has no HTML view yet (PROC PRINT,
+#' for example) prints a one-line note under the listing instead;
+#' [sas_html()] fails on it. In a knitr document a procedure result shows
+#' its HTML document, or its listing with `"listing"`.
+#'
+#' @param x A result of [sas_run()] or of a procedure function.
+#' @param ... Not used.
+#' @return `x`, invisibly.
+#' @examples
+#' res <- sas_run("data a;\n  x = 1;\nrun;\nproc means data=a n mean;\n  var x;\nrun;")
+#' res
+#' adlb <- data.frame(arm = c("A", "A", "B"), aval = c(10.2, 11.8, 10.9))
+#' m <- adlb |> sas_proc_means(stats = c(n, mean), class = arm, var = aval)
+#' m
+#' old <- options(sasonr.print = "listing")
+#' m
+#' options(old)
+#' @name sasonr_print
+NULL
+
+# The value of options(sasonr.print = ): "all" when it is not set.
+print_mode <- function() {
+  o <- getOption("sasonr.print")
+  if (is.null(o)) {
+    return("all")
+  }
+  if (!rlang::is_string(o) || !o %in% c("all", "html", "listing", "both")) {
+    rlang::abort(
+      "`options(sasonr.print = )` must be \"all\", \"html\", \"listing\" or \"both\".",
+      class = "sasonr_error"
+    )
+  }
+  o
+}
+
+# Whether R runs interactively (a function, so that tests can mock it).
+print_interactive <- function() interactive()
+
+# The viewer a printed result shows its HTML document in: the viewer function
+# of the IDE when R runs interactively, else NULL.
+print_viewer <- function() {
+  viewer <- getOption("viewer")
+  if (print_interactive() && is.function(viewer)) viewer else NULL
+}
+
+# A heading in the style of cli_h2() ("── Log ──" between blank lines), on
+# standard output (print() output).
+result_print_heading <- function(text) {
+  rule <- strrep(cli::symbol$line, 2L)
+  cat("", as.character(cli::style_bold(paste(rule, text, rule))), "", sep = "\n")
+}
+
+# Lines of inline cli text, on standard output.
+result_print_text <- function(...) {
+  cat(cli::cli_fmt(cli::cli_text(..., .envir = parent.frame())), sep = "\n")
+}
+
+# The note printed under the listing when the HTML document cannot be shown.
+result_print_html_note <- function(procs) {
+  result_print_text(
+    "HTML view not available for {paste('PROC', unique(procs), collapse = ', ')}"
+  )
+}
+
+# Write the HTML document of a result to a temporary file and show it.
+result_print_html <- function(x, viewer) {
+  f <- tempfile("sasonr", fileext = ".html")
+  sas_html(x, file = f)
+  viewer(f)
+  invisible(f)
+}
+
+# One line per data set: its name, observations and variables.
+result_print_data <- function(data, prefix = "") {
+  for (nm in names(data)) {
+    df <- data[[nm]]
+    result_print_text("{.strong {prefix}{toupper(nm)}}: {nrow(df)} obs, {ncol(df)} vars")
+  }
+}
+
+# Result of sas_run() -------------------------------------------------------------
+
+# The procedures of a result whose output has no HTML view.
+result_html_undrawn <- function(x) {
+  outs <- attr(x, "html_output", exact = TRUE) %||% list()
+  procs <- vapply(
+    outs,
+    function(o) {
+      tpl <- vapply(o$tables, function(tb) attr(tb, "template", exact = TRUE) %||% "", "")
+      if (any(tpl %in% html_undrawn)) toupper(o$proc %||% "") else NA_character_
+    },
+    ""
+  )
+  procs[!is.na(procs)]
+}
+
+#' @rdname sasonr_print
+#' @export
+print.sasonr_result <- function(x, ...) {
+  mode <- print_mode()
+  viewer <- if (mode != "listing") print_viewer()
+  has_html <- length(attr(x, "html_output", exact = TRUE)) > 0L
+  undrawn <- if (!is.null(viewer) && has_html) result_html_undrawn(x) else character()
+  show_html <- !is.null(viewer) && has_html && !length(undrawn)
+  if (mode == "all") {
+    result_print_heading("Log")
+    # the coloured log with the source echo in a terminal with colours
+    # (sas_log(format = "ansi")); options(sasonr.log_style = "plain") turns it off
+    if (
+      !identical(getOption("sasonr.log_style"), "plain") &&
+        cli::num_ansi_colors() > 1 &&
+        !is.null(x$log_events)
+    ) {
+      cat(sas_log(x, "ansi"), sep = "\n")
+    } else if (length(x$log) > 0) {
+      cat(x$log, sep = "\n")
+    } else {
+      cat("(empty)\n")
+    }
+  }
+  # "html" without an HTML document to show prints the listing
+  if (mode %in% c("all", "listing", "both") || !show_html) {
+    if (mode == "all") {
+      if (length(x$listing) > 0) {
+        result_print_heading("Listing")
+        cat(x$listing, sep = "\n")
+      }
+    } else if (length(x$listing) > 0) {
+      cat(x$listing, sep = "\n")
+    } else {
+      cat("(no listing)\n")
+    }
+    if (length(undrawn)) result_print_html_note(undrawn)
+  }
+  if (mode == "all") {
+    result_print_heading("WORK data sets")
+    if (length(x$work) == 0) {
+      cat("(none)\n")
+    }
+    result_print_data(x$work, "WORK.")
+    result_print_text("Levels: {vapply(x$translation$steps, `[[`, '', 'level')}")
+  }
+  if (show_html) {
+    result_print_html(x, viewer)
+  }
+  invisible(x)
+}
+
+# Result of a procedure function -------------------------------------------------
+
+# The name of the procedure of a result ("MEANS").
+proc_result_name <- function(x) {
+  p <- if (length(x$tables)) attr(x$tables[[1]], "proc", exact = TRUE)
+  if (is.null(p) && is.call(x$call)) {
+    p <- sub("^sas_proc_", "", rlang::as_string(rlang::call_name(x$call) %||% ""))
+  }
+  toupper(p %||% "")
+}
+
+# The log of a procedure result: the counts line and its messages, coloured as
+# the log of a program in a terminal with colours.
+proc_result_log_lines <- function(x) {
+  msg <- as.character(x$messages)
+  counts <- c(error = sum(startsWith(msg, "ERROR")), warning = sum(startsWith(msg, "WARNING")))
+  ansi <- !identical(getOption("sasonr.log_style"), "plain") && cli::num_ansi_colors() > 1
+  if (!ansi) {
+    return(c(log_summary_text(counts, function(k, x) x), msg))
+  }
+  kind <- ifelse(
+    startsWith(msg, "ERROR"),
+    "error",
+    ifelse(startsWith(msg, "WARNING"), "warning", ifelse(startsWith(msg, "NOTE"), "note", ""))
+  )
+  head <- cli::style_bold(log_summary_text(counts, log_ansi_style))
+  body <- vapply(seq_along(msg), function(i) as.character(log_ansi_style(kind[i], msg[i])), "")
+  c(as.character(head), body)
+}
+
+#' @rdname sasonr_print
+#' @export
+print.sasonr_proc_result <- function(x, ...) {
+  mode <- print_mode()
+  printed <- length(x$tables) > 0L || length(x$listing) > 0L
+  if (!printed && mode != "all") {
+    cat(proc_result_line(x), sep = "\n")
+    return(invisible(x))
+  }
+  viewer <- if (mode != "listing" && length(x$tables)) print_viewer()
+  html_ok <- !is.null(viewer) && proc_result_html_ok(x)
+  show_html <- html_ok
+  if (mode == "all") {
+    result_print_heading("Log")
+    cat(proc_result_log_lines(x), sep = "\n")
+  }
+  # "html" without an HTML document to show prints the listing
+  if (mode %in% c("all", "listing", "both") || !show_html) {
+    if (printed) {
+      if (mode == "all") {
+        result_print_heading("Listing")
+      }
+      cat(format(x), sep = "\n")
+    }
+    if (!is.null(viewer) && !html_ok) result_print_html_note(proc_result_name(x))
+  }
+  if (mode == "all" && length(x$out)) {
+    result_print_heading("Output data sets")
+    result_print_data(lapply(x$out, `[[`, "data"))
+  }
+  if (show_html) {
+    result_print_html(x, viewer)
+  }
+  invisible(x)
+}

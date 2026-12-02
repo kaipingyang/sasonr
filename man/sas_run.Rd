@@ -49,7 +49,10 @@ attribute \code{sasonr_left_out}), \verb{$work} (output data sets with trailing 
 (\code{"ok"} or \code{"error"}), \verb{$errors} (the ERROR messages) and \verb{$error_line}
 (SAS line of the first ERROR). With a \code{session}, \verb{$log}, \verb{$log_events}, \verb{$listing},
 \verb{$translation}, \verb{$status} and \verb{$errors} describe this submission, \verb{$work}
-and \verb{$macro_vars} the whole session.
+and \verb{$macro_vars} the whole session. Printing the result shows the log,
+the listing and the WORK data sets, and the HTML document in the viewer
+when R runs interactively with one; \code{options(sasonr.print = )} chooses
+the parts (\link{sasonr_print}).
 }
 \description{
 The macro processor hands complete steps to the executor one at a time

@@ -1866,7 +1866,10 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #'   (`"ok"` or `"error"`), `$errors` (the ERROR messages) and `$error_line`
 #'   (SAS line of the first ERROR). With a `session`, `$log`, `$log_events`, `$listing`,
 #'   `$translation`, `$status` and `$errors` describe this submission, `$work`
-#'   and `$macro_vars` the whole session.
+#'   and `$macro_vars` the whole session. Printing the result shows the log,
+#'   the listing and the WORK data sets, and the HTML document in the viewer
+#'   when R runs interactively with one; `options(sasonr.print = )` chooses
+#'   the parts ([sasonr_print]).
 #' @examples
 #' res <- sas_run(
 #'   "
@@ -2103,37 +2106,5 @@ print.sasonr_translation <- function(x, ...) {
   for (s in x$steps) {
     cat(s$code, "\n\n", sep = "")
   }
-  invisible(x)
-}
-
-#' @export
-print.sasonr_result <- function(x, ...) {
-  # the coloured log with the source echo in a terminal with colours
-  # (sas_log(format = "ansi")); options(sasonr.log_style = "plain") turns it off
-  if (
-    !identical(getOption("sasonr.log_style"), "plain") &&
-      cli::num_ansi_colors() > 1 &&
-      !is.null(x$log_events)
-  ) {
-    cli::cli_h2("Log")
-    cat(sas_log(x, "ansi"), sep = "\n")
-  } else {
-    cli::cli_h2("Log")
-    if (length(x$log) > 0) cat(x$log, sep = "\n") else cli::cli_text("{.emph (empty)}")
-  }
-  if (length(x$listing) > 0) {
-    cli::cli_h2("Listing")
-    cat(x$listing, sep = "\n")
-  }
-  cli::cli_h2("WORK data sets")
-  if (length(x$work) == 0) {
-    cli::cli_text("{.emph (none)}")
-  }
-  for (nm in names(x$work)) {
-    cli::cli_text(
-      "{.strong WORK.{toupper(nm)}}: {nrow(x$work[[nm]])} obs, {ncol(x$work[[nm]])} vars"
-    )
-  }
-  cli::cli_text("Levels: {vapply(x$translation$steps, `[[`, '', 'level')}")
   invisible(x)
 }

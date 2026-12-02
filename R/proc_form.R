@@ -760,11 +760,10 @@ proc_form_member <- function(s, member, meta, line) {
 #'   (`stats = c(n, mean, std)`); without them N, MEAN, STD, MIN and MAX.
 #' @param .settings The settings the procedure reads (LINESIZE, the user
 #'   formats, the TITLE lines that head the listing, ...): [sas_settings()].
-#' @return A `sasonr_proc_result`. Printing it shows the output: the HTML
-#'   document in the viewer when R runs interactively with one, the listing
-#'   otherwise, the HTML document in a knitr document;
-#'   `options(sasonr.print = "html")`, `"listing"` or `"both"` chooses. A
-#'   result without printed output prints one line. The parts:
+#' @return A `sasonr_proc_result`. Printing it shows the log, the listing and
+#'   the OUTPUT data sets, and the HTML document in the viewer when R runs
+#'   interactively with one; a knitr document shows the HTML document.
+#'   `options(sasonr.print = )` chooses the parts ([sasonr_print]). The parts:
 #'   `as_tibble()` and `tidy()` the main ODS table (the BY variables in front),
 #'   `glance()` one row of facts about the step, [sas_tables()] all ODS tables,
 #'   [sas_out()] an OUTPUT data set, [sas_listing()], [sas_log()] (the
@@ -1099,54 +1098,6 @@ format.sasonr_proc_result <- function(x, ...) {
   c(lst, proc_result_obs_line(x))
 }
 
-# Where a result prints: options(sasonr.print = "html" | "listing" | "both"),
-# else the HTML document in the viewer when R runs interactively with one, the
-# listing otherwise.
-proc_print_mode <- function() {
-  o <- getOption("sasonr.print")
-  if (!is.null(o)) {
-    if (!rlang::is_string(o) || !o %in% c("html", "listing", "both")) {
-      rlang::abort(
-        "`options(sasonr.print = )` must be \"html\", \"listing\" or \"both\".",
-        class = "sasonr_error"
-      )
-    }
-    return(o)
-  }
-  if (interactive() && is.function(getOption("viewer"))) "html" else "listing"
-}
-
-# Show the HTML document of a result in the viewer (or the browser).
-proc_result_view <- function(x) {
-  f <- tempfile("sasonr", fileext = ".html")
-  sas_html(x, file = f)
-  viewer <- getOption("viewer")
-  if (is.function(viewer)) {
-    viewer(f)
-  } else {
-    utils::browseURL(f)
-  }
-  invisible(f)
-}
-
-#' @export
-print.sasonr_proc_result <- function(x, ...) {
-  if (!length(x$tables) && !length(x$listing)) {
-    cat(proc_result_line(x), sep = "\n")
-    return(invisible(x))
-  }
-  mode <- proc_print_mode()
-  # output without an HTML view (sas_html() fails loud on it): the listing
-  html <- proc_result_html_ok(x)
-  if (mode %in% c("listing", "both") || !html) {
-    cat(format(x), sep = "\n")
-  }
-  if (mode %in% c("html", "both") && html) {
-    proc_result_view(x)
-  }
-  invisible(x)
-}
-
 # Whether the printed output of a result has an HTML view: every part is an
 # ODS table (proc_result_untabled()) whose template is drawn (html_undrawn).
 proc_result_html_ok <- function(x) {
@@ -1155,12 +1106,16 @@ proc_result_html_ok <- function(x) {
 }
 
 # knitr: the HTML document in an isolated frame (its style sheet does not mix
-# with the page); the listing with options(sasonr.print = "listing").
+# with the page) for "all" (the default) and "html", the listing above it for
+# "both"; the listing alone for "listing", for output without an HTML view and
+# for a result without printed output (its one line). A document shows the
+# log with sas_log() where it wants it.
 #' @exportS3Method knitr::knit_print
 knit_print.sasonr_proc_result <- function(x, ...) {
-  mode <- getOption("sasonr.print") %||% "html"
+  mode <- print_mode()
   if (!length(x$tables) || identical(mode, "listing") || !proc_result_html_ok(x)) {
-    return(knitr::normal_print(x))
+    cat(format(x), sep = "\n")
+    return(invisible(x))
   }
   doc <- sas_html(x)
   esc <- gsub("\"", "&quot;", gsub("&", "&amp;", doc, fixed = TRUE), fixed = TRUE)

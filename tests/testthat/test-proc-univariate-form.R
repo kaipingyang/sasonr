@@ -112,6 +112,8 @@ test_that("NOPRINT with OUTPUT OUT=: WORK, metadata, log and macro variables equ
   expect_named(st, c("nsbp", "msbp", "mdbp", "medsbp"))
   expect_identical(attr(st$msbp, "label"), "the mean, sbp")
   expect_length(sas_listing(res), 0L)
+  expect_output(print(res), "Output data sets.*STATS: 1 obs, 4 vars")
+  withr::local_options(sasonr.print = "listing")
   expect_output(
     print(res),
     "^<sasonr procedure result: 0 ODS tables, 1 output data set \\(STATS\\)"

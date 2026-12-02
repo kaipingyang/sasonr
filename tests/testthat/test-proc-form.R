@@ -261,10 +261,13 @@ test_that("printing: listing in a terminal, one line without printed output, nev
   expect_output(print(r2), "^<sasonr procedure result: 0 ODS tables, 1 output data set \\(M\\)")
   withr::local_options(sasonr.print = "nonsense")
   expect_error(print(r), "sasonr.print")
-  # html: the document goes to the viewer
+  # html: the document goes to the viewer when R runs interactively
   seen <- NULL
   withr::local_options(sasonr.print = "html", viewer = function(f) seen <<- f)
-  print(r)
+  expect_output(print(r), "The MEANS Procedure")
+  expect_null(seen)
+  local_mocked_bindings(print_interactive = function() TRUE)
+  expect_silent(print(r))
   expect_true(file.exists(seen))
   expect_match(paste(readLines(seen), collapse = "\n"), "<table", fixed = TRUE)
   skip_if_not_installed("knitr")
