@@ -12,23 +12,34 @@ sas_markers(x)
 \value{
 A data frame with one row per ERROR or WARNING message, invisibly:
 \code{file} (the program file), \code{line} and \code{column} (the place in the
-program; \code{column} is \code{NA} when the message gives none), \code{type}
-(\code{"ERROR"} or \code{"WARNING"}) and \code{message} (the text of the message, its
-lines joined).
+program; \code{NA} when the message gives none), \code{type} (\code{"ERROR"} or
+\code{"WARNING"}) and \code{message} (the text of the message, its lines joined).
 }
 \description{
 \code{sas_markers()} lists the ERROR and WARNING messages of the log of a
 result or a session, each with the program file and the line it belongs
 to, and shows them in the Markers pane of RStudio. A click on a marker
-opens the program at that line, as a click on an ERROR in the log window
-of a SAS client does.
+opens the program at that line, like a click on an ERROR in the log
+window of a SAS client.
 }
 \details{
 A program given to \code{\link[=sas_run]{sas_run()}} as a string has no file. sasonr writes a
 copy of it to the temporary directory of the R session
 (\verb{<tempdir>/sasonr/<session>-<n>.sas} for submission \code{n} of a session)
 and the markers point to that copy, so the line numbers are those of the
-log.
+log. \code{sas_markers()} writes the copy also in a session that is not
+interactive, so that the \code{file} column names a file that exists. Closing
+a session with \code{\link[=sas_session_close]{sas_session_close()}} deletes the copies of its programs;
+the copies of a program run without a session stay until R ends.
+
+The lines of a file read with \verb{\%INCLUDE} are part of the program in the
+log, so a message on such a line points into the temporary copy of the
+whole program, not into the included file.
+
+A message on a line with a macro reference or call has the line of the
+reference, and no column: its column would be one of the text the macro
+generated. A message whose place in the program is not known has no line
+(\code{NA}); it is listed, but not shown in the Markers pane and not linked.
 
 In an interactive R session in RStudio the markers are also shown by
 themselves at the end of each submission that has ERRORs or WARNINGs, and

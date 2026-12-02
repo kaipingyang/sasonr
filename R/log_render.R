@@ -107,7 +107,7 @@ log_events_table <- function(events, programs, sub = 1L) {
 # The events table of the submission of an engine (before log_flush()).
 log_result_events <- function(eng) {
   sub <- length(eng$session$log_programs) + 1L
-  log_events_table(eng$events, stats::setNames(list(eng$program), sub), sub)
+  log_events_table(eng$events, stats::setNames(list(log_program_record(eng, sub)), sub), sub)
 }
 
 # The events table of a session (every submission).

@@ -374,7 +374,7 @@ test_that("the IDE layer subscribes once and hooks do not leak", {
     step_finished = "results_page",
     program_finished = c("results_page", "markers"),
     result_print = "results_page",
-    session_closed = "results_page",
+    session_closed = c("results_page", "markers"),
     log_print = "hyperlinks"
   )
   for (ev in names(events)) {

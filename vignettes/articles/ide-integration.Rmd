@@ -217,6 +217,20 @@ and points to the copy. Its lines are numbered as in the log.
 basename(m$file)
 ```
 
+`sas_markers()` writes the copy also in `Rscript` and knitr, so the `file`
+column always names a file that exists.
+Closing a session deletes the copies of its programs.
+
+Some messages point less exactly:
+
+* A file read with `%INCLUDE` is part of the program in the log.
+  A message on one of its lines points into the temporary copy of the
+  whole program, not into the included file.
+* A message on a line with a macro reference or call has that line and no
+  column. The column would be one of the generated text.
+* A message whose place in the program is not known has no line (`NA`).
+  It is in the table, but it gets no marker and no link.
+
 ### What appears
 
 | Where R runs | What you get |

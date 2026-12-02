@@ -3,14 +3,26 @@
 #' `sas_markers()` lists the ERROR and WARNING messages of the log of a
 #' result or a session, each with the program file and the line it belongs
 #' to, and shows them in the Markers pane of RStudio. A click on a marker
-#' opens the program at that line, as a click on an ERROR in the log window
-#' of a SAS client does.
+#' opens the program at that line, like a click on an ERROR in the log
+#' window of a SAS client.
 #'
 #' A program given to [sas_run()] as a string has no file. sasonr writes a
 #' copy of it to the temporary directory of the R session
 #' (`<tempdir>/sasonr/<session>-<n>.sas` for submission `n` of a session)
 #' and the markers point to that copy, so the line numbers are those of the
-#' log.
+#' log. `sas_markers()` writes the copy also in a session that is not
+#' interactive, so that the `file` column names a file that exists. Closing
+#' a session with [sas_session_close()] deletes the copies of its programs;
+#' the copies of a program run without a session stay until R ends.
+#'
+#' The lines of a file read with `%INCLUDE` are part of the program in the
+#' log, so a message on such a line points into the temporary copy of the
+#' whole program, not into the included file.
+#'
+#' A message on a line with a macro reference or call has the line of the
+#' reference, and no column: its column would be one of the text the macro
+#' generated. A message whose place in the program is not known has no line
+#' (`NA`); it is listed, but not shown in the Markers pane and not linked.
 #'
 #' In an interactive R session in RStudio the markers are also shown by
 #' themselves at the end of each submission that has ERRORs or WARNINGs, and
@@ -33,9 +45,8 @@
 #' @param x A result of [sas_run()] or a session from [sas_session()].
 #' @return A data frame with one row per ERROR or WARNING message, invisibly:
 #'   `file` (the program file), `line` and `column` (the place in the
-#'   program; `column` is `NA` when the message gives none), `type`
-#'   (`"ERROR"` or `"WARNING"`) and `message` (the text of the message, its
-#'   lines joined).
+#'   program; `NA` when the message gives none), `type` (`"ERROR"` or
+#'   `"WARNING"`) and `message` (the text of the message, its lines joined).
 #' @examples
 #' res <- sas_run(
 #'   "
@@ -50,14 +61,11 @@
 #' @seealso [sas_log()] for the log, [sasonr_ide] for the options.
 #' @export
 sas_markers <- function(x) {
+  # an invalid setting stops here, before anything is written
+  off <- isFALSE(ide_setting("sasonr.ide", "SASONR_IDE"))
   diag <- ide_diagnostics(x)
   caps <- ide_caps()
-  if (
-    !isFALSE(ide_setting("sasonr.ide", "SASONR_IDE")) &&
-      isTRUE(caps$interactive) &&
-      !isTRUE(caps$knitr) &&
-      isTRUE(caps$markers)
-  ) {
+  if (!off && isTRUE(caps$interactive) && !isTRUE(caps$knitr) && isTRUE(caps$markers)) {
     ide_markers_show(diag, caps)
   }
   invisible(diag)
@@ -72,10 +80,13 @@ sas_markers <- function(x) {
 
 # The diagnostics of an events table (the `log_events` of a result, or
 # log_events_table()) without the files: one row per ERROR or WARNING
-# message, in the order of the log.  The line is the place of the message
-# (`at`, else its first place), else the program line read when it was
-# written; the column is that of the place, else NA.
+# message, in the order of the events, with its submission and the first
+# line of its text (`first`, to find its line in the printed log).  The line
+# is the place of the message (`at`, else its first place), else the program
+# line read when it was written, else NA; the column is that of the place,
+# NA on a line that the macro processor changed (it counts generated text).
 ide_diag_model <- function(ev) {
+  progs <- attr(ev, "programs") %||% list()
   keep <- ev$kind %in% c("error", "warning")
   ev <- ev[keep, , drop = FALSE]
   place <- function(i, k) {
@@ -92,18 +103,31 @@ ide_diag_model <- function(ev) {
   }
   n <- nrow(ev)
   line <- vapply(seq_len(n), place, integer(1), k = 1L)
+  column <- vapply(seq_len(n), place, integer(1), k = 2L)
   src <- ev$source_line
-  line[is.na(line)] <- pmax(src[is.na(line)], 1L)
+  from_src <- is.na(line) & !is.na(src) & src > 0L
+  line[from_src] <- src[from_src]
+  column[is.na(line)] <- NA_integer_
+  macro <- vapply(
+    seq_len(n),
+    function(i) {
+      ml <- progs[[as.character(ev$submission[[i]])]]$macro_lines
+      !is.na(line[[i]]) && line[[i]] %in% ml
+    },
+    logical(1)
+  )
+  column[macro] <- NA_integer_
   data.frame(
     submission = ev$submission,
     line = line,
-    column = vapply(seq_len(n), place, integer(1), k = 2L),
+    column = column,
     type = toupper(ev$kind),
     message = vapply(
       ev$text,
       function(l) paste(trimws(l[nzchar(trimws(l))]), collapse = " "),
       ""
     ),
+    first = vapply(ev$text, function(l) if (length(l)) l[[1]] else "", ""),
     stringsAsFactors = FALSE
   )
 }
@@ -113,61 +137,62 @@ ide_diag_model <- function(ev) {
 ide_diagnostics <- function(x) {
   if (inherits(x, "SasSession")) {
     ev <- log_session_events(x)
-    id <- x$id
-  } else if (inherits(x, "sasonr_result") && !is.null(x$log_events)) {
-    ev <- x$log_events
-    id <- NULL
+  } else if (inherits(x, "sasonr_result")) {
+    ev <- x$log_events %||%
+      rlang::abort(
+        "`x` has no log events, so its ERROR and WARNING lines are not known (a result of an older version of sasonr).",
+        class = "sasonr_error"
+      )
   } else {
     rlang::abort(
       "`x` must be a result of `sas_run()` or a session from `sas_session()`.",
       class = "sasonr_error"
     )
   }
-  ide_diag_files(ev, id)
+  ide_diag_files(ev)[, c("file", "line", "column", "type", "message")]
 }
 
-# The model of `ev` with its files (`id`: the session, or NULL for a result).
-ide_diag_files <- function(ev, id) {
+# The model of `ev` with the file of each row (all columns).
+ide_diag_files <- function(ev) {
   d <- ide_diag_model(ev)
   progs <- attr(ev, "programs") %||% list()
   subs <- unique(d$submission)
-  files <- vapply(
-    subs,
-    function(k) {
-      lines <- progs[[as.character(k)]]$lines %||% character()
-      ide_program_file(lines, id, k)
-    },
-    ""
-  )
+  files <- vapply(subs, function(k) ide_program_file(progs[[as.character(k)]], k), "")
   d$file <- unname(files[match(d$submission, subs)])
-  d[, c("file", "line", "column", "type", "message")]
+  d
 }
 
-# The temporary copy of a program (its lines as numbered in the log):
-# <tempdir>/sasonr/<session>-<n>.sas for submission `n` of session `id`.  A
-# program is written once and found again by its text, so that a result
-# (which does not know its session) points to the copy written at the end of
-# its submission; without one it gets <tempdir>/sasonr/program-<hash>.sas.
-ide_program_file <- function(lines, id = NULL, n = 1L) {
-  key <- rlang::hash(lines)
-  path <- ide_env$programs[[key]]
-  if (!is.null(path) && file.exists(path)) {
-    return(path)
+# The temporary copy of the program of submission `n` (its record,
+# log_program_record(): its lines as numbered in the log), written once:
+# <tempdir>/sasonr/<session>-<n>.sas.  A record without its session (a
+# result of an older version) gets <tempdir>/sasonr/program-<hash>.sas.  The
+# copies are listed by session in ide_env$programs (deleted when the session
+# is closed, ide_diag_on_close()).
+ide_program_file <- function(p, n) {
+  lines <- p$lines %||% character()
+  id <- p$session
+  name <- if (is.null(id)) {
+    paste0("program-", substr(rlang::hash(lines), 1L, 12L))
+  } else {
+    paste0(id, "-", p$submission %||% n)
   }
   dir <- file.path(tempdir(), "sasonr")
-  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
-  name <- if (is.null(id)) paste0("program-", substr(key, 1L, 12L)) else paste0(id, "-", n)
   path <- file.path(dir, paste0(name, ".sas"))
-  writeLines(lines, path, useBytes = TRUE)
-  ide_env$programs[[key]] <- path
+  if (!file.exists(path)) {
+    dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+    writeLines(lines, path, useBytes = TRUE)
+  }
+  key <- id %||% ""
+  ide_env$programs[[key]] <- union(ide_env$programs[[key]], path)
   path
 }
 
 # Adapter 1: the Markers pane ------------------------------------------------
 
 # The markers of a diagnostics table, as rstudioapi::sourceMarkers() takes
-# them.
+# them; a message without a line is left out.
 ide_markers_list <- function(diag) {
+  diag <- diag[!is.na(diag$line), , drop = FALSE]
   lapply(seq_len(nrow(diag)), function(i) {
     list(
       type = tolower(diag$type[[i]]),
@@ -184,10 +209,11 @@ ide_markers_api <- function(markers) {
   rstudioapi::sourceMarkers("sasonr", markers, autoSelect = "none")
 }
 
-# Show the diagnostics in the Markers pane; no diagnostics clear the markers
+# Show the diagnostics in the Markers pane; no markers clear the markers
 # shown before (and call nothing when none are shown).
 ide_markers_show <- function(diag, caps = ide_caps()) {
-  if (!nrow(diag) && !isTRUE(ide_env$markers_shown)) {
+  markers <- ide_markers_list(diag)
+  if (!length(markers) && !isTRUE(ide_env$markers_shown)) {
     return(invisible(FALSE))
   }
   ide_env$markers_shown <- FALSE
@@ -196,11 +222,11 @@ ide_markers_show <- function(diag, caps = ide_caps()) {
       ide_markers_api(m)
       TRUE
     },
-    ide_markers_list(diag),
+    markers,
     .feature = "markers",
     .caps = caps
   )
-  ide_env$markers_shown <- isTRUE(ok) && nrow(diag) > 0L
+  ide_env$markers_shown <- isTRUE(ok) && length(markers) > 0L
   invisible(isTRUE(ok))
 }
 
@@ -230,10 +256,47 @@ ide_link_ends <- function(file, line, column) {
   c(open, paste0("\033]8;;", st))
 }
 
+# The diagnostic of each ERROR and WARNING item of the log (`items`,
+# log_items(); `diag`, ide_diag_files()): the items need not come in the
+# order of the events (numbered ERRORs move to the end of their step,
+# log_step_end_at()), so each item is matched by its submission, type and
+# first line.  NULL when an item has no diagnostic, when the diagnostics with
+# its text have different places (which one it is would be a guess), or when
+# a diagnostic is left over.
+ide_links_match <- function(items, diag) {
+  used <- rep(FALSE, nrow(diag))
+  out <- integer()
+  for (it in items) {
+    if (!it$type %in% c("error", "warning")) {
+      next
+    }
+    cand <- which(
+      !used &
+        diag$submission == it$sub &
+        diag$type == toupper(it$type) &
+        diag$first == (it$lines[1] %||% "")
+    )
+    if (!length(cand)) {
+      return(NULL)
+    }
+    places <- unique(paste(diag$file[cand], diag$line[cand], diag$column[cand]))
+    if (length(places) != 1L) {
+      return(NULL)
+    }
+    used[cand[[1]]] <- TRUE
+    out <- c(out, cand[[1]])
+  }
+  if (!all(used)) {
+    return(NULL)
+  }
+  out
+}
+
 # The printed log lines of a result (`lines`: the plain or coloured log as
 # print() writes it, the trailing blank lines removed) with the first line of
-# each ERROR and WARNING message as a link to its program line.  The lines
-# are matched with the items of the log (log_items()); when they do not
+# each ERROR and WARNING message that has a line as a link to its program
+# line.  The lines are matched with the items of the log (log_items()) and
+# the items with the diagnostics (ide_links_match()); when anything does not
 # match, the lines are returned as they are.
 ide_links_add <- function(lines, x) {
   ev <- x$log_events
@@ -256,19 +319,21 @@ ide_links_add <- function(lines, x) {
   ) {
     return(lines)
   }
-  diag <- ide_diag_files(ev, NULL)
-  start <- cumsum(c(1L, lengths(lapply(items, `[[`, "lines"))))[seq_along(items)]
-  hit <- which(types %in% c("error", "warning"))
-  if (length(hit) != nrow(diag)) {
+  diag <- ide_diag_files(ev)
+  which_diag <- ide_links_match(items, diag)
+  if (is.null(which_diag)) {
     return(lines)
   }
+  start <- cumsum(c(1L, lengths(lapply(items, `[[`, "lines"))))[seq_along(items)]
+  hit <- which(types %in% c("error", "warning"))
   out <- as.character(lines)
   for (k in seq_along(hit)) {
+    d <- which_diag[[k]]
     pos <- off + start[[hit[[k]]]]
-    if (pos > length(out)) {
+    if (is.na(diag$line[[d]]) || pos > length(out)) {
       next
     }
-    ends <- ide_link_ends(diag$file[[k]], diag$line[[k]], diag$column[[k]])
+    ends <- ide_link_ends(diag$file[[d]], diag$line[[d]], diag$column[[d]])
     if (is.null(ends)) {
       return(lines)
     }
@@ -313,7 +378,7 @@ ide_diag_on_finish <- function(session) {
   evs <- Filter(function(e) identical(e$sub, n), session$events)
   ev <- log_events_table(evs, stats::setNames(session$log_programs[n], n), n)
   has <- any(ev$kind %in% c("error", "warning"))
-  diag <- if (has) ide_diag_files(ev, session$id) else ide_diag_model(ev)
+  diag <- if (has) ide_diag_files(ev) else ide_diag_model(ev)
   if (markers) {
     ide_markers_show(diag, caps)
   }
@@ -326,4 +391,14 @@ ide_diag_on_print <- function(lines, x) {
     return(lines)
   }
   ide_links_add(lines, x)
+}
+
+# "session_closed": delete the program copies of the session.
+ide_diag_on_close <- function(session) {
+  files <- ide_env$programs[[session$id]]
+  if (length(files)) {
+    unlink(files)
+    ide_env$programs[[session$id]] <- NULL
+  }
+  FALSE
 }

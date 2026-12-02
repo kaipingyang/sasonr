@@ -200,63 +200,187 @@ test_that("a failing link handler prints the log as it is", {
   expect_identical(suppressWarnings(dg_print(res)), ref)
 })
 
+
+# A result made of events `evs` (lists of kind, text, at, places, src) of one
+# submission of session "sessiondg", with `macro` the macro-affected lines.
+dg_result <- function(evs, macro = integer()) {
+  evs <- lapply(seq_along(evs), function(i) {
+    c(list(seq = i, step = 1L, phase = "run", id = "raw"), evs[[i]])
+  })
+  prog <- list(
+    lines = paste("line", 1:9),
+    session = "sessiondg",
+    submission = 1L,
+    macro_lines = macro
+  )
+  ev <- log_events_table(evs, list(`1` = prog), 1L)
+  structure(list(log_events = ev), class = "sasonr_result")
+}
+
 test_that("the place of a message gives the line and column", {
-  ev <- log_events_table(
+  x <- dg_result(
     list(
+      list(kind = "error", text = "ERROR 22-322: x", at = c(3L, 7L), src = 4L),
       list(
-        seq = 1L,
-        step = 1L,
-        phase = "run",
-        id = "raw",
-        kind = "error",
-        text = "ERROR 22-322: x",
-        at = c(3L, 7L),
-        src = 4L
-      ),
-      list(
-        seq = 2L,
-        step = 1L,
-        phase = "run",
-        id = "raw",
         kind = "warning",
         text = c("WARNING: y", "         z"),
         places = data.frame(line = 5L, col = 2L, count = 1L),
         src = 6L
       ),
-      list(
-        seq = 3L,
-        step = 1L,
-        phase = "run",
-        id = "raw",
-        kind = "note",
-        text = "NOTE: n",
-        src = 6L
-      ),
-      list(
-        seq = 4L,
-        step = 1L,
-        phase = "run",
-        id = "raw",
-        kind = "put",
-        text = "ERROR: put text",
-        src = 6L
-      ),
-      list(
-        seq = 5L,
-        step = 0L,
-        phase = "run",
-        id = "raw",
-        kind = "error",
-        text = "ERROR: e",
-        src = 0L
-      )
-    ),
-    list(`1` = list(lines = character())),
-    1L
+      list(kind = "note", text = "NOTE: n", src = 6L),
+      list(kind = "put", text = "ERROR: put text", src = 6L),
+      list(kind = "error", text = "ERROR: e", src = 8L)
+    )
   )
-  d <- ide_diag_model(ev)
-  expect_identical(d$line, c(3L, 5L, 1L))
+  d <- ide_diag_model(x$log_events)
+  expect_identical(d$line, c(3L, 5L, 8L))
   expect_identical(d$column, c(7L, 2L, NA_integer_))
   expect_identical(d$type, c("ERROR", "WARNING", "ERROR"))
   expect_identical(d$message[[2]], "WARNING: y z")
+})
+
+test_that("a message without a place has no line: no marker and no link", {
+  local_ide_clean()
+  x <- dg_result(list(
+    list(kind = "error", text = "ERROR: a", src = 0L),
+    list(kind = "error", text = "ERROR: b", src = NA_integer_),
+    list(kind = "warning", text = "WARNING: c", src = 4L)
+  ))
+  d <- sas_markers(x)
+  expect_identical(d$line, c(NA_integer_, NA_integer_, 4L))
+  expect_identical(d$column, rep(NA_integer_, 3L))
+  m <- ide_markers_list(d)
+  expect_length(m, 1L)
+  expect_identical(m[[1]]$line, 4L)
+  withr::local_options(cli.hyperlink = TRUE, cli.hyperlink_file = TRUE)
+  lines <- c("ERROR: a", "ERROR: b", "WARNING: c")
+  items <- lapply(seq_along(lines), function(i) {
+    list(type = c("error", "error", "warning")[[i]], step = 1L, sub = 1L, lines = lines[[i]])
+  })
+  local_mocked_bindings(log_items = function(ev, echo, compact = FALSE) items)
+  out <- ide_links_add(lines, x)
+  expect_identical(out[1:2], lines[1:2])
+  expect_match(out[[3]], "\033]8;", fixed = TRUE)
+  expect_false(grepl(":NA", out[[3]], fixed = TRUE))
+  expect_match(out[[3]], "line = 4", fixed = TRUE)
+})
+
+test_that("a message on a macro-affected line keeps its line and has no column", {
+  local_ide_clean()
+  x <- dg_result(
+    list(
+      list(kind = "error", text = "ERROR: m", at = c(3L, 7L), src = 3L),
+      list(kind = "error", text = "ERROR: p", at = c(4L, 2L), src = 4L)
+    ),
+    macro = 3L
+  )
+  d <- sas_markers(x)
+  expect_identical(d$line, c(3L, 4L))
+  expect_identical(d$column, c(NA_integer_, 2L))
+})
+
+test_that("the program record has the macro-affected lines of a run", {
+  local_ide_clean()
+  res <- sas_run(on_error = "sas", "%let v = 1 +;\ndata a;\n  x = &v;\nrun;\n")
+  p <- attr(res$log_events, "programs")[[1]]
+  expect_true(3L %in% p$macro_lines)
+  d <- sas_markers(res)
+  expect_identical(d$line[[1]], 3L)
+  expect_identical(d$column[[1]], NA_integer_)
+})
+
+test_that("links follow the message text when the log order differs from the events", {
+  local_ide_clean()
+  withr::local_options(cli.hyperlink = TRUE, cli.hyperlink_file = TRUE)
+  x <- dg_result(list(
+    list(kind = "error", text = "ERROR: first", at = c(3L, 1L), src = 3L),
+    list(kind = "error", text = "ERROR 22-322: second", at = c(5L, 2L), src = 5L),
+    list(kind = "warning", text = "WARNING: third", src = 6L)
+  ))
+  # the log shows the numbered ERROR last (as at the end of a step)
+  items <- list(
+    list(type = "src", step = 1L, sub = 1L, lines = "3          line 3"),
+    list(type = "error", step = 1L, sub = 1L, lines = "ERROR: first"),
+    list(type = "warning", step = 1L, sub = 1L, lines = "WARNING: third"),
+    list(type = "error", step = 1L, sub = 1L, lines = "ERROR 22-322: second")
+  )
+  local_mocked_bindings(log_items = function(ev, echo, compact = FALSE) items)
+  lines <- unlist(lapply(items, `[[`, "lines"))
+  out <- ide_links_add(lines, x)
+  expect_identical(out[[1]], lines[[1]])
+  expect_match(out[[2]], "line = 3", fixed = TRUE)
+  expect_match(out[[3]], "line = 6", fixed = TRUE)
+  expect_match(out[[4]], "line = 5:col = 2", fixed = TRUE)
+  expect_identical(cli::ansi_strip(out), lines)
+  # an item without its diagnostic: no links at all
+  items[[3]]$lines <- "WARNING: other"
+  lines <- unlist(lapply(items, `[[`, "lines"))
+  expect_identical(ide_links_add(lines, x), lines)
+})
+
+test_that("messages with the same text at different places get no links", {
+  local_ide_clean()
+  withr::local_options(cli.hyperlink = TRUE, cli.hyperlink_file = TRUE)
+  x <- dg_result(list(
+    list(kind = "error", text = "ERROR: same", at = c(3L, 1L), src = 3L),
+    list(kind = "error", text = "ERROR: same", at = c(5L, 1L), src = 5L)
+  ))
+  items <- list(
+    list(type = "error", step = 1L, sub = 1L, lines = "ERROR: same"),
+    list(type = "error", step = 1L, sub = 1L, lines = "ERROR: same")
+  )
+  local_mocked_bindings(log_items = function(ev, echo, compact = FALSE) items)
+  lines <- c("ERROR: same", "ERROR: same")
+  expect_identical(ide_links_add(lines, x), lines)
+})
+
+test_that("closing a session deletes the copies of its programs", {
+  dg_local_ide(interactive = FALSE)
+  s <- sas_session()
+  sas_run(on_error = "sas", dg_prog, session = s)
+  sas_run(on_error = "sas", dg_prog, session = s)
+  f <- unique(sas_markers(s)$file)
+  expect_identical(basename(f), paste0(s$id, "-", 1:2, ".sas"))
+  expect_true(all(file.exists(f)))
+  sas_session_close(s)
+  expect_false(any(file.exists(f)))
+  expect_null(ide_env$programs[[s$id]])
+  # two sessions with the same program have copies of their own
+  s1 <- sas_session()
+  s2 <- sas_session()
+  withr::defer({
+    sas_session_close(s1)
+    sas_session_close(s2)
+  })
+  f1 <- sas_markers(sas_run(on_error = "sas", dg_prog, session = s1))$file[[1]]
+  f2 <- sas_markers(sas_run(on_error = "sas", dg_prog, session = s2))$file[[1]]
+  expect_identical(basename(c(f1, f2)), paste0(c(s1$id, s2$id), "-1.sas"))
+})
+
+test_that("an invalid setting gives one warning for all features", {
+  dg_local_ide(markers = FALSE)
+  withr::local_options(cli.hyperlink = TRUE, cli.hyperlink_file = TRUE)
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  withr::local_options(sasonr.ide = "yes")
+  n <- 0L
+  withCallingHandlers(
+    {
+      res <- sas_run(on_error = "sas", dg_prog, session = s)
+      dg_print(res)
+      sas_run(on_error = "sas", dg_prog, session = s)
+    },
+    sasonr_ide_warning = function(w) {
+      n <<- n + 1L
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_identical(n, 1L)
+  # sas_markers() stops with the error of the setting
+  expect_error(sas_markers(res), "sasonr.ide", class = "sasonr_ide_option")
+})
+
+test_that("a result without log events gives an error that says so", {
+  x <- structure(list(log = "x"), class = "sasonr_result")
+  expect_error(sas_markers(x), "no log events", class = "sasonr_error")
 })

@@ -18,14 +18,14 @@ ide_hooks_subscribe <- function() {
   # the markers and the links to the program (ide_diagnostics.R)
   hooks <- list(
     program_started = ide_diag_on_start,
-    program_finished = ide_diag_on_finish
+    program_finished = ide_diag_on_finish,
+    session_closed = ide_diag_on_close
   )
   for (event in names(hooks)) {
     session_hook(event, "markers", ide_hooks_guard("markers", hooks[[event]]))
   }
-  # a filter: its handler returns the printed lines, so a failure is left to
-  # session_filter() (the lines are printed as they are)
-  session_hook("log_print", "hyperlinks", ide_diag_on_print)
+  # a filter: its handler returns the printed lines (unchanged on a failure)
+  session_hook("log_print", "hyperlinks", ide_hooks_filter_guard("hyperlinks", ide_diag_on_print))
   invisible()
 }
 
@@ -41,10 +41,28 @@ ide_hooks_guard <- function(feature, fun) {
         if (inherits(e, "sasonr_hook_stop")) {
           stop(e)
         }
-        key <- if (inherits(e, "sasonr_ide_option")) conditionMessage(e) else feature
-        ide_warn_once(feature, conditionMessage(e), key)
+        ide_hooks_warn(feature, e)
         FALSE
       }
     )
   }
+}
+
+# A filter subscriber of feature `feature` (session_filter()): an R error in
+# `fun` gives the warning of ide_hooks_guard() and the value unchanged.
+ide_hooks_filter_guard <- function(feature, fun) {
+  force(fun)
+  function(value, ...) {
+    tryCatch(fun(value, ...), error = function(e) {
+      ide_hooks_warn(feature, e)
+      value
+    })
+  }
+}
+
+# One warning per feature and R session; an invalid setting (class
+# "sasonr_ide_option") is warned about once, whichever feature reads it.
+ide_hooks_warn <- function(feature, e) {
+  key <- if (inherits(e, "sasonr_ide_option")) conditionMessage(e) else feature
+  ide_warn_once(feature, conditionMessage(e), key)
 }

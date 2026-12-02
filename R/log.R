@@ -431,12 +431,24 @@ log_text <- function(events) {
 # unless told otherwise.
 log_echo_default <- TRUE
 
+# The program of submission `sub` of an engine as the log views and the IDE
+# layer read it: the program (log_program()), the session and submission it
+# belongs to, and the program lines the macro processor changed in it (the
+# columns of messages on those lines refer to generated text).
+log_program_record <- function(eng, sub) {
+  p <- eng$program
+  p$session <- eng$session$id
+  p$submission <- sub
+  p$macro_lines <- sort(eng$session$macro$macro_lines %||% integer())
+  p
+}
+
 # End of a submission: its events go to the session (also after an R error).
 log_flush <- function(eng) {
   s <- eng$session
   sub <- length(s$log_programs) + 1L
   s$events <- c(s$events, lapply(eng$events, function(ev) c(ev, list(sub = sub))))
-  s$log_programs[[sub]] <- eng$program
+  s$log_programs[[sub]] <- log_program_record(eng, sub)
   invisible()
 }
 
