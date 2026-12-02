@@ -5,6 +5,12 @@ the development version provides.
 
 ## Running SAS programs
 
+* New `sas_log_tab(session)`: the log of every submission to a session, in
+  order, in a `.log` file opened in an editor tab of the IDE with the cursor
+  on its last line (the text the console prints, without colours).
+  `options(sasonr.log_tab = TRUE)` opens it after each submission; it is off
+  by default. The file is deleted when the session is closed.
+
 * Two RStudio addins, "Submit SAS file" and "Submit SAS selection", submit
   the document in the source editor, or the selected code (the line of the
   cursor when nothing is selected), to the session kept in the global

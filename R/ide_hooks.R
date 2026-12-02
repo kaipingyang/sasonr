@@ -34,6 +34,15 @@ ide_hooks_subscribe <- function() {
   for (event in names(hooks)) {
     session_hook(event, "connections", ide_hooks_guard("connections", hooks[[event]]))
   }
+  # the log tab (ide_logtab.R)
+  hooks <- list(
+    program_started = ide_logtab_on_start,
+    program_finished = ide_logtab_on_finish,
+    session_closed = ide_logtab_on_close
+  )
+  for (event in names(hooks)) {
+    session_hook(event, "log_tab", ide_hooks_guard("log_tab", hooks[[event]]))
+  }
   # a filter: its handler returns the printed lines (unchanged on a failure)
   session_hook("log_print", "hyperlinks", ide_hooks_filter_guard("hyperlinks", ide_diag_on_print))
   invisible()

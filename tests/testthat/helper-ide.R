@@ -43,7 +43,8 @@ local_ide_clean <- function(env = parent.frame()) {
     markers_shown = ide_env$markers_shown,
     connections = ide_env$connections,
     conn_refs = ide_env$conn_refs,
-    jobs = ide_env$jobs
+    jobs = ide_env$jobs,
+    logtabs = ide_env$logtabs
   )
   ide_env$warned <- character()
   ide_env$cache <- list()
@@ -53,6 +54,7 @@ local_ide_clean <- function(env = parent.frame()) {
   ide_env$connections <- list()
   ide_env$conn_refs <- list()
   ide_env$jobs <- list()
+  ide_env$logtabs <- list()
   withr::defer(
     {
       ide_env$warned <- old$warned
@@ -63,6 +65,7 @@ local_ide_clean <- function(env = parent.frame()) {
       ide_env$connections <- old$connections
       ide_env$conn_refs <- old$conn_refs
       ide_env$jobs <- old$jobs
+      ide_env$logtabs <- old$logtabs
     },
     envir = env
   )

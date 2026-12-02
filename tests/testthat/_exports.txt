@@ -215,6 +215,7 @@ public sas_lex
 public sas_listing
 public sas_html
 public sas_log
+public sas_log_tab
 public sas_macro_vars
 public sas_markers
 public sas_meta

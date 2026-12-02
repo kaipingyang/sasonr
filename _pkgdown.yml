@@ -100,6 +100,7 @@ reference:
   - sasonr_print
   - sasonr_ide
   - sas_results
+  - sas_log_tab
   - sas_markers
   - sas_connect
   - sas_view

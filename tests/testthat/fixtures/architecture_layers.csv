@@ -104,3 +104,4 @@ library.R,engine
 attrs.R,values
 ide_addins.R,ide
 ide_jobs.R,ide
+ide_logtab.R,ide

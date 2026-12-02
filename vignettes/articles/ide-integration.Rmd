@@ -29,7 +29,7 @@ work in each place where R runs.
 |---|---|---|---|---|---|
 | Results page (`sas_results()`) | Viewer | Viewer | Viewer | file only | no |
 | Log in the console | yes | yes | yes | yes | no |
-| Log tab (planned) | editor tab | editor tab | editor tab | no | no |
+| Log tab (`sas_log_tab()`) | editor tab | editor tab | editor tab | file only | file only |
 | ERROR and WARNING lines (`sas_markers()`) | Markers pane | links in the log | links in the log | links, where the terminal has them | no |
 | Libraries (`sas_connect()`) | Connections pane | only with the older Connections pane | no | no | no |
 | Table viewer (`sas_view()`) | `View()` with labels | Data Explorer, labels on hover | values only | no | no |
@@ -162,6 +162,68 @@ it.
 | `FALSE` | off |
 
 The page never changes a run. If the Viewer fails, sasonr gives one
+warning and the program runs on.
+
+## The log window
+
+The console shows the log of each result. A SAS client also has a log
+window: the log of every submission to the session, in order. sasonr can
+show that log in an editor tab.
+
+### The call
+
+```{r, eval = FALSE}
+sas_log_tab(s)
+```
+
+`sas_log_tab()` writes the log of the session to a `.log` file and opens
+it in the editor, with the cursor on the last line. Call it again to
+refresh the tab after more submissions.
+
+The text is the log that printing a result shows in the console, without
+colours. For the session above:
+
+```{r}
+log_file <- sas_log_tab(s)
+cat(readLines(log_file), sep = "\n")
+```
+
+The file is in the temporary directory of the R session. It is deleted
+when the session is closed.
+
+### After each submission
+
+The log tab is off by default, because the console already shows the log.
+To open it after each submission:
+
+```{r, eval = FALSE}
+options(
+  sasonr.log_tab = TRUE
+)
+```
+
+The environment variable `SASONR_LOG_TAB=true` does the same. Then the
+file is rewritten after each submission to a session from `sas_session()`,
+and the tab moves to its last line.
+
+![The log tab in the RStudio editor after two submissions](figures/ide/rstudio-log-tab.png)
+
+| Setting | Log tab after each submission |
+|---|---|
+| not set (the default) | off; `sas_log_tab(s)` opens it |
+| `TRUE` | on; where the IDE cannot open a file at a line, an error stops each submission before it runs |
+| `FALSE` | off |
+
+### Where it works
+
+| Where R runs | What you get |
+|---|---|
+| RStudio | an editor tab |
+| Positron | an editor tab; opening the log again reuses the tab |
+| VS Code | an editor tab (R extension) |
+| terminal, knitr, `Rscript` | no tab; `sas_log_tab()` writes the file and returns its path |
+
+The tab never changes a run. If opening the file fails, sasonr gives one
 warning and the program runs on.
 
 ## Errors and warnings

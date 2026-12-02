@@ -103,6 +103,8 @@ ide_env$markers_shown <- FALSE
 # The background processes of sas_run_job() (ide_jobs.R): a callr process
 # whose object is collected is killed, so they are kept here.
 ide_env$jobs <- list()
+# The sessions whose submission opens the log tab at its end (ide_logtab.R).
+ide_env$logtabs <- list()
 
 # The features: the capability each needs, the capability an explicit TRUE
 # accepts (`forced`, for Positron's legacy Connections pane) and the default
