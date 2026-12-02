@@ -225,10 +225,13 @@ attr(tabs$Summary1, "by")
 
 The data sets are available for the PROC MEANS Summary table and the PROC
 TABULATE Table table.
+With several tables, `match_all = TRUE` needs PROC MEANS with one BY
+variable, one analysis variable and the statistic MEAN alone.
 For other tables, and for layouts of these tables that sasonr does not
 support yet, `sas_tables()`, `as_tibble()` and `tidy()` stop with an
 "unsupported" error.
-The listing and `sas_html()` still show the tables.
+The listing and `sas_html()` still show the tables, and `x$tables` holds
+them as the listing shows them.
 
 ## Attributes and settings
 

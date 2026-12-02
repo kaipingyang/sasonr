@@ -42,7 +42,8 @@ interactively with one; a knitr document shows the HTML document.
 \code{options(sasonr.print = )} chooses the parts (\link{sasonr_print}). The parts:
 \code{as_tibble()} and \code{tidy()} the Summary table as its ODS OUTPUT data set
 (the BY variables in front), \code{glance()} one row of facts about the step,
-\code{\link[=sas_tables]{sas_tables()}} the ODS OUTPUT data sets of the tables,
+\code{\link[=sas_tables]{sas_tables()}} the ODS OUTPUT data sets of the tables, \code{res$tables} the
+tables as the listing shows them,
 \code{\link[=sas_out]{sas_out()}} an OUTPUT data set, \code{\link[=sas_listing]{sas_listing()}}, \code{\link[=sas_log]{sas_log()}} (the
 WARNINGs and NOTEs of the computation), \code{\link[=sas_html]{sas_html()}}; \code{res$call} the call.
 }

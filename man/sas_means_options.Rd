@@ -64,8 +64,13 @@ out.}
 
 \item{idmin}{The ID values of the minimum instead of the maximum.}
 
-\item{threads, nothreads, notrap, stackodsoutput}{Accepted; they do not
-change the results.}
+\item{threads, nothreads, notrap}{Accepted; they do not change the results.}
+
+\item{stackodsoutput}{The ODS OUTPUT Summary data set with one row per
+analysis variable (\code{stackods = TRUE} is the same option). The listing
+and the HTML view do not change; that data set is not supported, so
+\code{\link[=sas_tables]{sas_tables()}}, \code{as_tibble()} and an \verb{ODS OUTPUT Summary=} request stop
+with an "unsupported" error.}
 }
 \value{
 A \code{sasonr_proc_options} object: the options given, in the order

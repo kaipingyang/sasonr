@@ -728,6 +728,7 @@ means_step_spec <- function(step, meta, last) {
     exclnpwgt = isTRUE(o$exclnpwgt),
     nonobs = isTRUE(o$nonobs),
     idmin = isTRUE(o$idmin),
+    stackodsoutput = isTRUE(o$stackodsoutput),
     two_sided = isTRUE(o$clm) || (isTRUE(o$lclm_kw) && isTRUE(o$uclm_kw)),
     outputs = outputs
   )

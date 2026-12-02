@@ -177,6 +177,11 @@ means_ods_output <- function(tables, sp, line) {
   if (isTRUE(sp$nonobs)) {
     no("NONOBS")
   }
+  # STACKODSOUTPUT gives the data set another layout (one row per analysis
+  # variable); that layout is not built
+  if (isTRUE(sp$stackodsoutput)) {
+    no("STACKODSOUTPUT")
+  }
   if (!is.null(sp$freq) || !is.null(sp$weight) || length(sp$ids) > 0L) {
     no("FREQ, WEIGHT or ID")
   }
@@ -442,6 +447,23 @@ proc_ods_data <- function(x, match_all = FALSE, first = FALSE) {
   build <- function(tbs) {
     with_fmt_catalog(od$formats, out_data_tibble(e$ods_output(tbs, od$spec, line)))
   }
+  # an unsupported layout: the error says that the printed output is there
+  tryCatch(
+    proc_ods_data_build(tables, tnames, want, match_all, e, od, line, build),
+    sasonr_unsupported = function(cnd) {
+      rlang::abort(
+        c(
+          conditionMessage(cnd),
+          i = "The listing (`sas_listing()`) and the HTML view (`sas_html()`) still show the tables."
+        ),
+        class = setdiff(class(cnd), c("rlang_error", "error", "condition")),
+        sas_line = cnd$sas_line
+      )
+    }
+  )
+}
+
+proc_ods_data_build <- function(tables, tnames, want, match_all, e, od, line, build) {
   out <- list()
   for (nm in want) {
     hit <- tables[tnames == nm]
@@ -451,14 +473,14 @@ proc_ods_data <- function(x, match_all = FALSE, first = FALSE) {
     }
     if (length(hit) > 1L) {
       if (is.null(e$ods_match_all)) {
+        by <- any(vapply(hit, function(tb) !is.null(attr(tb, "by", exact = TRUE)), NA))
         abort_unsupported(
           paste0(
             "ODS OUTPUT ",
             nm,
-            "(MATCH_ALL) of ",
-            length(hit),
-            " tables of PROC ",
-            toupper(od$proc)
+            "(MATCH_ALL) of PROC ",
+            toupper(od$proc),
+            if (by) " with BY groups" else paste0(" with ", length(hit), " tables")
           ),
           line
         )
@@ -492,21 +514,23 @@ ods_match_all_names <- function(name, n) {
 }
 
 # MATCH_ALL of the Summary tables of several BY groups: one data set per BY
-# group, the BY variables and the statistic columns of one analysis
-# variable.  CLASS variables, counts (whose BEST<w>. width comes from the
-# counts of the data set) and several analysis variables fail loud.
+# group, holding the BY variable and the statistic columns.  Only one BY
+# variable, one analysis variable and the statistic MEAN are supported;
+# CLASS variables, counts (whose BEST<w>. width comes from the counts of the
+# data set), other statistics and several BY or analysis variables fail
+# loud.
 means_ods_match_all <- function(tables, sp, line) {
   no <- function(what) {
     abort_unsupported(paste("ODS OUTPUT Summary(MATCH_ALL) of PROC MEANS with", what), line)
   }
-  if (!length(sp$by)) {
-    no("several tables without BY groups")
+  if (length(sp$by) != 1L) {
+    no(if (length(sp$by)) "more than one BY variable" else "several tables without BY groups")
   }
   if (length(sp$class)) {
     no("CLASS variables")
   }
-  if ("n" %in% sp$stats) {
-    no("the statistic N")
+  if (!identical(sp$stats, "mean")) {
+    no("statistics other than MEAN alone")
   }
   if (length(sp$vars) != 1L) {
     no("more than one analysis variable")

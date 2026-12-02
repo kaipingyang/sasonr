@@ -809,7 +809,8 @@ sas_univariate_options <- function(noprint = FALSE, pctldef = NULL, vardef = NUL
 #'   shows the output; [sas_out()] gives an OUTPUT data set, [sas_listing()]
 #'   the listing and [sas_log()] the messages; `res$call` the call. The ODS
 #'   OUTPUT data sets of its tables are not available yet: [sas_tables()]
-#'   stops with an "unsupported" error.
+#'   stops with an "unsupported" error; `res$tables` holds the tables as the
+#'   listing shows them.
 #' @examples
 #' vitals <- data.frame(sbp = c(128, 124, 135, 131, 118, 121, 140, 126, 133, 119))
 #' res <- vitals |> sas_proc_univariate(var = sbp)

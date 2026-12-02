@@ -44,11 +44,15 @@ tibble has two attributes:
 groups).
 }
 
-The data sets are available for the PROC MEANS \code{Summary} table and the
+With several tables of one name, \code{match_all = TRUE} supports PROC MEANS
+with one BY variable, one analysis variable and the statistic MEAN alone.
+#' The data sets are available for the PROC MEANS \code{Summary} table and the
 PROC TABULATE \code{Table} table. Other tables, and layouts of these tables
 that ODS OUTPUT does not support in sasonr, stop with an "unsupported"
 error. The listing (\code{\link[=sas_listing]{sas_listing()}}) and the HTML view (\code{\link[=sas_html]{sas_html()}})
-still show them.
+still show them, and \code{x$tables} holds them as the listing shows them: a
+list with one ODS table per output object, a tibble whose \code{name}, \code{path}
+and \code{by} attributes give its table name, ODS path and BY group.
 }
 \examples{
 df <- data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))

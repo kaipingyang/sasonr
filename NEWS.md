@@ -20,8 +20,11 @@ the development version provides.
   available for the PROC MEANS Summary and PROC TABULATE Table tables.
   `sas_tables()`, `as_tibble()` and `tidy()` of PROC FREQ, PROC UNIVARIATE
   and PROC COMPARE results now stop with an "unsupported" error, as do PROC
-  TABULATE with BY groups and PROC MEANS with MAXDEC=; use the listing,
-  `sas_html()` or `res$tables` (the tables as the listing shows them).
+  TABULATE with BY groups and PROC MEANS with MAXDEC= or STACKODSOUTPUT;
+  use the listing, `sas_html()` or `res$tables` (the tables as the listing
+  shows them). `ODS OUTPUT Summary=` with STACKODSOUTPUT and PROC TABULATE
+  OUT= or `ODS OUTPUT Table=` with BY groups now stop with an "unsupported"
+  error in programs too.
 
 * New help page `?sasonr_ide` with the options for the IDE features that
   are coming: a results page in the Viewer, a log tab, the Markers pane, the

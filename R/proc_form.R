@@ -95,8 +95,12 @@ proc_option_types <- list(
 #'   out.
 #' @param nonobs No N Obs column in the printed table.
 #' @param idmin The ID values of the minimum instead of the maximum.
-#' @param threads,nothreads,notrap,stackodsoutput Accepted; they do not
-#'   change the results.
+#' @param threads,nothreads,notrap Accepted; they do not change the results.
+#' @param stackodsoutput The ODS OUTPUT Summary data set with one row per
+#'   analysis variable (`stackods = TRUE` is the same option). The listing
+#'   and the HTML view do not change; that data set is not supported, so
+#'   [sas_tables()], `as_tibble()` and an `ODS OUTPUT Summary=` request stop
+#'   with an "unsupported" error.
 #' @return A `sasonr_proc_options` object: the options given, in the order
 #'   given (switches that are `FALSE` and values that are `NULL` left out).
 #' @examples
@@ -841,7 +845,8 @@ proc_form_member <- function(s, member, meta, line) {
 #'   `options(sasonr.print = )` chooses the parts ([sasonr_print]). The parts:
 #'   `as_tibble()` and `tidy()` the Summary table as its ODS OUTPUT data set
 #'   (the BY variables in front), `glance()` one row of facts about the step,
-#'   [sas_tables()] the ODS OUTPUT data sets of the tables,
+#'   [sas_tables()] the ODS OUTPUT data sets of the tables, `res$tables` the
+#'   tables as the listing shows them,
 #'   [sas_out()] an OUTPUT data set, [sas_listing()], [sas_log()] (the
 #'   WARNINGs and NOTEs of the computation), [sas_html()]; `res$call` the call.
 #' @examples
@@ -928,7 +933,8 @@ sas_proc_summary <- function(data, ..., options = NULL, stats = NULL, .settings 
 #'   data set of the OUTPUT statement, [sas_listing()] the listing and
 #'   [sas_html()] the HTML view. The ODS OUTPUT data sets of the PROC FREQ
 #'   tables are not available yet: [sas_tables()], `as_tibble()` and `tidy()`
-#'   stop with an "unsupported" error. Some PROC FREQ output is in the
+#'   stop with an "unsupported" error; `res$tables` holds the tables as the
+#'   listing shows them. Some PROC FREQ output is in the
 #'   listing but not yet an ODS table; for such a result `sas_html()` fails
 #'   rather than leave it out, and printing shows the listing.
 #' @examples
@@ -1026,11 +1032,15 @@ check_proc_result_tables <- function(x) {
 #' * `by`: the values of its BY group as a named list (`NULL` without BY
 #'   groups).
 #'
-#' The data sets are available for the PROC MEANS `Summary` table and the
+#' With several tables of one name, `match_all = TRUE` supports PROC MEANS
+#' with one BY variable, one analysis variable and the statistic MEAN alone.
+#'#' The data sets are available for the PROC MEANS `Summary` table and the
 #' PROC TABULATE `Table` table. Other tables, and layouts of these tables
 #' that ODS OUTPUT does not support in sasonr, stop with an "unsupported"
 #' error. The listing ([sas_listing()]) and the HTML view ([sas_html()])
-#' still show them.
+#' still show them, and `x$tables` holds them as the listing shows them: a
+#' list with one ODS table per output object, a tibble whose `name`, `path`
+#' and `by` attributes give its table name, ODS path and BY group.
 #' @param x The result of a procedure ([sas_proc_means()]).
 #' @param name The name of the data set (`NULL`: the only one).
 #' @param match_all `FALSE` (the default): one data set per table name.
