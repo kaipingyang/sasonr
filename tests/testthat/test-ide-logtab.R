@@ -28,7 +28,7 @@ lt_local_ide <- function(api = NULL, env = parent.frame(), ...) {
   seen <- new.env()
   seen$calls <- list()
   api <- api %||%
-    function(file, line) {
+    function(file, line, ...) {
       seen$calls[[length(seen$calls) + 1L]] <- list(file = file, line = line)
       TRUE
     }
@@ -172,7 +172,7 @@ test_that("TRUE without the capability fails before the submission runs", {
 })
 
 test_that("a failing navigateToFile() gives one warning and leaves the results unchanged", {
-  lt_local_ide(api = function(file, line) stop("no editor"))
+  lt_local_ide(api = function(file, line, ...) stop("no editor"))
   withr::local_options(sasonr.log_tab = TRUE)
   s <- sas_session()
   withr::defer(sas_session_close(s))
@@ -185,36 +185,129 @@ test_that("a failing navigateToFile() gives one warning and leaves the results u
   expect_identical(readLines(lt_file(s)), c(r1$log, r2$log))
 })
 
-test_that("the adapter moves the cursor again once the editor has reloaded the file", {
-  skip_if_not_installed("rstudioapi")
-  f <- withr::local_tempfile(lines = paste("line", 1:11))
-  nav <- list()
-  polls <- 0L
-  local_mocked_bindings(ide_has_fun = function(name) TRUE)
+test_that("sas_log_tab() files are deleted on close with the option off", {
+  lt_local_ide()
+  s <- sas_session()
+  sas_run(lt_first, session = s)
+  f <- sas_log_tab(s)
+  expect_true(file.exists(f))
+  sas_session_close(s)
+  expect_false(file.exists(f))
+})
+
+test_that("an invalid SASONR_IDE stops sas_log_tab() before the file is written", {
+  seen <- lt_local_ide()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  withr::local_envvar(SASONR_IDE = "maybe")
+  expect_error(sas_log_tab(s), class = "sasonr_ide_option")
+  expect_false(file.exists(lt_file(s)))
+  expect_length(seen$calls, 0L)
+})
+
+test_that("the file is UTF-8, also for non-ASCII and latin1 text", {
+  seen <- lt_local_ide()
+  withr::local_options(sasonr.log_tab = TRUE)
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  r1 <- sas_run("data a;\n  x = 'café µg';\n  put x=;\nrun;", session = s)
+  lines <- readLines(lt_file(s), encoding = "UTF-8")
+  expect_identical(lines, enc2utf8(r1$log))
+  expect_true(any(grepl("café µg", lines, fixed = TRUE)))
+  # a latin1 string in the model is written as UTF-8
+  latin <- iconv("x=café", "UTF-8", "latin1")
+  Encoding(latin) <- "latin1"
+  local_mocked_bindings(ide_logtab_lines = function(session) c("NOTE: a", latin))
+  f <- ide_logtab_write(s)
+  raw <- readBin(f, "raw", file.size(f))
+  expect_identical(raw, charToRaw(enc2utf8(paste0("NOTE: a\n", "x=café\n"))))
+  expect_identical(attr(f, "lines"), 2L)
+})
+
+# A mocked RStudio editor for the adapter: `reload_after` polls of the
+# editor show the old text and the cursor where navigateToFile() left it
+# before the reload (the end of the old text, line `old`).
+lt_editor <- function(f, reload_after, old = 6L, path = f, env = parent.frame()) {
+  ed <- new.env()
+  ed$nav <- 0L
+  ed$polls <- 0L
+  ed$cursor <- 1L
   local_mocked_bindings(
     navigateToFile = function(file, line = -1L, column = -1L, ...) {
-      nav[[length(nav) + 1L]] <<- line
+      ed$nav <- ed$nav + 1L
+      ed$cursor <- if (ed$polls >= reload_after) line else old
       invisible()
     },
-    # the editor holds the old text (5 lines) for two polls
     getSourceEditorContext = function(...) {
-      polls <<- polls + 1L
-      list(path = f, contents = if (polls < 3L) paste("line", 1:5) else paste("line", 1:11))
+      ed$polls <- ed$polls + 1L
+      list(
+        path = path,
+        contents = character(),
+        selection = list(list(range = list(start = c(row = ed$cursor, column = 1))))
+      )
+    },
+    .package = "rstudioapi",
+    .env = env
+  )
+  ed
+}
+
+test_that("in RStudio the adapter moves the cursor again until it is on the line", {
+  skip_if_not_installed("rstudioapi")
+  f <- withr::local_tempfile(lines = paste("line", 1:11))
+  local_mocked_bindings(ide_has_fun = function(name) TRUE)
+  # the reload comes after two polls
+  ed <- lt_editor(f, reload_after = 2L)
+  expect_true(ide_logtab_api(f, 11L, "rstudio"))
+  expect_identical(ed$cursor, 11L)
+  expect_gt(ed$nav, 1L)
+  # the reload came before the first poll, the cursor is still at the old end
+  ed <- lt_editor(f, reload_after = 0L)
+  ed$polls <- 0L
+  local_mocked_bindings(
+    navigateToFile = function(file, line = -1L, column = -1L, ...) {
+      ed$nav <- ed$nav + 1L
+      # the first call lands before the reload, the later ones after it
+      ed$cursor <- if (ed$nav == 1L) 6L else line
+      invisible()
     },
     .package = "rstudioapi"
   )
-  expect_true(ide_logtab_api(f, 11L))
-  expect_identical(nav, list(11L, 11L))
-  # an editor that already holds the text: one call, no wait
-  nav <- list()
-  expect_true(ide_logtab_api(f, 11L))
-  expect_identical(nav, list(11L))
-  # an editor that never shows the file: give up after `wait`
+  expect_true(ide_logtab_api(f, 11L, "rstudio"))
+  expect_identical(ed$cursor, 11L)
+  expect_identical(ed$nav, 2L)
+  # the cursor already on the line: one call
+  ed <- lt_editor(f, reload_after = 0L)
+  expect_true(ide_logtab_api(f, 11L, "rstudio"))
+  expect_identical(ed$nav, 1L)
+})
+
+test_that("the adapter stops early and stays bounded", {
+  skip_if_not_installed("rstudioapi")
+  f <- withr::local_tempfile(lines = paste("line", 1:11))
+  local_mocked_bindings(ide_has_fun = function(name) TRUE)
+  # other IDEs: no polling at all
+  ed <- lt_editor(f, reload_after = 100L)
+  expect_false(ide_logtab_api(f, 11L, "positron"))
+  expect_identical(ed$polls, 0L)
+  expect_identical(ed$nav, 1L)
+  # another file in the editor: stop at the first poll
+  ed <- lt_editor(f, reload_after = 0L, path = "other.R")
+  expect_false(ide_logtab_api(f, 11L, "rstudio"))
+  expect_identical(ed$polls, 1L)
+  # no editor context: stop at the first poll
+  local_mocked_bindings(getSourceEditorContext = function(...) NULL, .package = "rstudioapi")
+  expect_false(ide_logtab_settle(f, 11L))
   local_mocked_bindings(
-    getSourceEditorContext = function(...) list(path = "other.R", contents = ""),
+    getSourceEditorContext = function(...) stop("no context"),
     .package = "rstudioapi"
   )
-  expect_false(ide_logtab_settle(f, 11L, wait = 0.1))
+  expect_false(ide_logtab_settle(f, 11L))
+  # a cursor that never arrives: give up after `wait`
+  ed <- lt_editor(f, reload_after = 1e6L)
+  t0 <- Sys.time()
+  expect_false(ide_logtab_settle(f, 11L, wait = 0.2))
+  expect_lt(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1)
   # without getSourceEditorContext(): no wait
   local_mocked_bindings(ide_has_fun = function(name) FALSE)
   expect_false(ide_logtab_settle(f, 11L))

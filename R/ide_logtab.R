@@ -44,18 +44,22 @@
 #' @export
 sas_log_tab <- function(session) {
   check_session(session)
+  # an invalid setting stops here, before the file is written
+  ide_setting("sasonr.ide", "SASONR_IDE")
   caps <- ide_caps()
   file <- ide_logtab_write(session)
   if (ide_logtab_can_open(caps)) {
     ide_logtab_open(file, caps)
   }
-  invisible(file)
+  invisible(as.character(file))
 }
 
 # The log tab (spec 13 section 8): the model is the plain log of the
 # session (sas_log(), the text a printed result shows without colours); the
 # adapter opens its file with rstudioapi::navigateToFile() through
 # ide_call().  The tab only reads the log: the session is not changed.
+# The file is rewritten whole after each submission (not appended to), so
+# that it is always the text of sas_log(session).
 
 # The file: <tempdir>/sasonr/<session id>.log.
 ide_logtab_file <- function(session) {
@@ -70,11 +74,13 @@ ide_logtab_lines <- function(session) {
   as.character(sas_log(session, "plain"))
 }
 
-# Write the log file of `session` (the whole log, each time).
+# Write the log file of `session` in UTF-8 (the whole log, each time); the
+# path, with the number of lines as attribute "lines".
 ide_logtab_write <- function(session) {
   file <- ide_logtab_file(session)
-  writeLines(ide_logtab_lines(session), file, useBytes = TRUE)
-  file
+  lines <- enc2utf8(ide_logtab_lines(session))
+  writeLines(lines, file, useBytes = TRUE)
+  structure(file, lines = length(lines))
 }
 
 # Whether the tab is opened: an interactive session that is not knitr, the
@@ -86,52 +92,56 @@ ide_logtab_can_open <- function(caps) {
     isTRUE(caps$navigate)
 }
 
-# The adapter: open `file` with the cursor on `line` (column 1).
-ide_logtab_api <- function(file, line) {
+# The adapter: open `file` with the cursor on `line` (column 1).  In
+# RStudio, wait until the cursor is there (ide_logtab_settle()).
+ide_logtab_api <- function(file, line, ide = "terminal") {
   rstudioapi::navigateToFile(file, line = line, column = 1L)
+  # The name of the IDE is used here only for a workaround of one IDE's
+  # behaviour, never to decide whether the feature is used.
+  if (!identical(ide, "rstudio")) {
+    return(invisible(FALSE))
+  }
   ide_logtab_settle(file, line)
 }
 
 # RStudio moves the cursor of a tab that is already open before it reloads
-# the rewritten file, so the cursor stays at the end of the old text.  When
-# the active editor holds the file but not yet `line` lines, wait (at most
-# `wait` seconds) until it does and move the cursor again.
+# the rewritten file, so the cursor can stay at the end of the old text.
+# Move the cursor again until the editor shows it on `line`, for at most
+# `wait` seconds.  Stops at once when the editor context cannot be read or
+# the active editor holds another file.
 ide_logtab_settle <- function(file, line, wait = 1) {
   if (!ide_has_fun("getSourceEditorContext")) {
     return(invisible(FALSE))
   }
   path <- normalizePath(file, mustWork = FALSE)
   deadline <- Sys.time() + wait
-  stale <- FALSE
   repeat {
     ctx <- tryCatch(rstudioapi::getSourceEditorContext(), error = function(e) NULL)
-    same <- !is.null(ctx) &&
-      identical(normalizePath(ctx$path %||% "", mustWork = FALSE), path)
-    if (same && length(ctx$contents) >= line) {
-      break
+    if (is.null(ctx) || !identical(normalizePath(ctx$path %||% "", mustWork = FALSE), path)) {
+      return(invisible(FALSE))
+    }
+    at <- tryCatch(ctx$selection[[1]]$range$start[[1]], error = function(e) NA)
+    if (identical(as.integer(at), as.integer(line))) {
+      return(invisible(TRUE))
     }
     if (Sys.time() > deadline) {
       return(invisible(FALSE))
     }
-    stale <- TRUE
-    Sys.sleep(0.05)
-  }
-  if (stale) {
+    Sys.sleep(0.1)
     rstudioapi::navigateToFile(file, line = line, column = 1L)
   }
-  invisible(TRUE)
 }
 
-# Open `file` at its last line: TRUE when the call did not fail; a failure
-# gives one warning (ide_call()).
+# Open `file` (from ide_logtab_write()) at its last line: TRUE when the call
+# did not fail; a failure gives one warning (ide_call()).
 ide_logtab_open <- function(file, caps = ide_caps()) {
-  n <- max(1L, length(readLines(file, warn = FALSE)))
+  n <- max(1L, attr(file, "lines", exact = TRUE) %||% 1L)
   ok <- ide_call(
     function(f, l) {
-      ide_logtab_api(f, l)
+      ide_logtab_api(f, l, caps$ide)
       TRUE
     },
-    normalizePath(file, mustWork = FALSE),
+    normalizePath(as.character(file), mustWork = FALSE),
     n,
     .feature = "log_tab",
     .caps = caps
