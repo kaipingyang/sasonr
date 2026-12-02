@@ -536,7 +536,11 @@ result.
 The ERROR and WARNING lines point to a temporary copy of the submitted
 code. For a whole document, its lines are the lines of the file.
 
-![The Addins menu of RStudio with the two sasonr addins](figures/ide/rstudio-addins.png)
+In RStudio, after "Submit SAS file" on `vitals.sas`: the result in the
+console, the session `sasonr_session` in the Environment pane, and the
+Addins menu open on the two addins.
+
+![The Addins menu of RStudio with Submit SAS file and Submit SAS selection, the printed result in the console](figures/ide/rstudio-addins.png)
 
 ### Where it works
 
@@ -575,7 +579,10 @@ In a background R process, `job$process$is_alive()` tells whether the
 program still runs. `job$process$get_result()` returns the result once it
 has ended.
 
-![The Background Jobs pane of RStudio with a sasonr job](figures/ide/rstudio-job.png)
+The job of `trial.sas` in the Background Jobs pane of RStudio, at its end:
+the log and the listing of the program.
+
+![The Background Jobs pane of RStudio: the job trial.sas has succeeded and shows its log and listing](figures/ide/rstudio-job.png)
 
 ### What to know
 
