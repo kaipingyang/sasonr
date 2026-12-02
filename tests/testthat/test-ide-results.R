@@ -370,11 +370,12 @@ test_that("closing a session drops the state of its page", {
 
 test_that("the IDE layer subscribes once and hooks do not leak", {
   events <- list(
-    program_started = c("results_page", "markers"),
+    program_started = c("results_page", "markers", "connections"),
     step_finished = "results_page",
-    program_finished = c("results_page", "markers"),
+    program_finished = c("results_page", "markers", "connections"),
     result_print = "results_page",
-    session_closed = c("results_page", "markers"),
+    session_closed = c("results_page", "markers", "connections"),
+    session_opened = "connections",
     log_print = "hyperlinks"
   )
   for (ev in names(events)) {

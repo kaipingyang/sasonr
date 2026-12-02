@@ -31,7 +31,7 @@ work in each place where R runs.
 | Log in the console | yes | yes | yes | yes | no |
 | Log tab (planned) | editor tab | editor tab | editor tab | no | no |
 | ERROR and WARNING lines (`sas_markers()`) | Markers pane | links in the log | links in the log | links, where the terminal has them | no |
-| Libraries (planned) | Connections pane | only with the older Connections pane | no | no | no |
+| Libraries (`sas_connect()`) | Connections pane | only with the older Connections pane | no | no | no |
 | Table viewer (planned) | `View()` with labels | Data Explorer | values only | no | no |
 | Run a SAS file or selection (planned) | addins | command palette | addins | no | no |
 | Long programs in the background (planned) | Jobs pane | background R process | background R process | background R process | no |
@@ -277,6 +277,112 @@ options(
 The environment variables `SASONR_MARKERS` and `SASONR_HYPERLINKS` do the
 same. If a call to the Markers pane fails, sasonr gives one warning and the
 program runs on.
+
+## Libraries and data sets (Connections pane)
+
+A SAS client lists the libraries of a session, the data sets in each
+library and the variables of each data set. In RStudio, sasonr shows the
+same list in the Connections pane.
+
+### The call
+
+In RStudio every session from `sas_session()` appears in the Connections
+pane by itself. `sas_connect()` adds a session by hand, and
+`sas_disconnect()` takes it out:
+
+```{r, eval = FALSE}
+sas_connect(s)
+
+sas_disconnect(s)
+```
+
+`sas_disconnect()` only takes the session out of the pane. The session
+stays open and keeps its data sets. The disconnect button of the pane does
+the same. `sas_session_close()` closes the session and takes it out of the
+pane as well.
+
+### What appears
+
+The pane lists three levels:
+
+| Level | What it shows |
+|---|---|
+| Library | `WORK`; `SASHELP`, when a SASHELP directory is set; each libref that a `LIBNAME` statement assigned |
+| Data set | the members of the library, in upper case |
+| Variable | the name, then the type and length (`Char 6`, `Num 8`), the format and the label in quotes |
+
+For example, after this program:
+
+```{r}
+sas_run(
+  "
+data trial;
+  length arm $ 6;
+  input id arm $ dose visit;
+  label dose = 'Dose (mg)';
+  format visit date9.;
+  datalines;
+1 A 10 22000
+2 B 20 22001
+;
+run;
+",
+  session = s
+)
+```
+
+the variables of `WORK.TRIAL` read:
+
+| Variable | Type text |
+|---|---|
+| `arm` | `Char 6` |
+| `id` | `Num 8` |
+| `dose` | `Num 8 "Dose (mg)"` |
+| `visit` | `Num 8 DATE9.` |
+
+![The Connections pane in RStudio: the session expanded to WORK, the data set TRIAL and its variables with type, length, format and label](figures/ide/rstudio-connections.png)
+
+The table icon next to a data set opens a preview. It shows the first rows
+as `sas_work()` gives them: trailing blanks of character values are
+removed, and the values are not formatted.
+
+![The preview of WORK.TRIAL in RStudio](figures/ide/rstudio-connections-preview.png)
+
+After each submission the pane is refreshed, so new WORK data sets appear.
+
+The pane only reads the session. Listing SASHELP reads the column
+attributes of its members, not their data, and a preview reads only the
+rows it shows.
+
+### Where it works
+
+| Where R runs | What you get |
+|---|---|
+| RStudio | the Connections pane |
+| Positron | nothing by default; the default Data Connections pane does not show the connections of R packages |
+| VS Code, terminal | nothing |
+| knitr, `Rscript` | nothing; `sas_connect()` does nothing |
+
+In Positron the older Connections pane shows the session. Set the Positron
+setting `dataConnections.enabled` to `false` and ask for the feature:
+
+```{r, eval = FALSE}
+options(
+  sasonr.connections = TRUE
+)
+```
+
+### Turning it off
+
+| Setting | Effect |
+|---|---|
+| `sasonr.connections` not set | each new session in the pane, where the IDE has a Connections pane |
+| `sasonr.connections = TRUE` | the same; where the IDE has no Connections pane, an error stops `sas_session()` and each submission before anything runs |
+| `sasonr.connections = FALSE` | no session in the pane by itself; `sas_connect()` still adds one |
+
+The environment variable `SASONR_CONNECTIONS` does the same. If a call to
+the Connections pane fails, sasonr gives one warning and the program runs
+on.
 
 ```{r, include = FALSE}
 sas_session_close(s)

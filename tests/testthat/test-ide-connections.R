@@ -1,0 +1,335 @@
+# The session in the Connections pane (spec 13, step 4): the model
+# (libraries, members, variables, preview), the connection observer adapter
+# and its wiring through the session events.  The observer is mocked: it
+# records its calls (helper-ide.R for the capabilities).
+
+cn_prog <- "
+data trial;
+  length arm $ 6;
+  input id arm $ dose visit;
+  label dose = 'Dose (mg)';
+  format visit date9.;
+  datalines;
+1 A 10 22000
+2 B 20 22001
+3 A 30 22002
+4 B 40 22003
+;
+run;
+"
+
+# A connection observer that records its calls (`obs$calls`: one entry per
+# call, list(fun, args)) and keeps the connection it was given (`obs$con`).
+cn_observer <- function(fail = NULL) {
+  obs <- new.env()
+  obs$calls <- list()
+  rec <- function(fun) {
+    function(...) {
+      if (identical(fail, fun)) {
+        stop("the pane is busy")
+      }
+      args <- list(...)
+      obs$calls[[length(obs$calls) + 1L]] <- list(fun = fun, args = args)
+      if (fun == "connectionOpened") {
+        obs$con <- args
+      }
+      invisible()
+    }
+  }
+  obs$observer <- list(
+    connectionOpened = rec("connectionOpened"),
+    connectionClosed = rec("connectionClosed"),
+    connectionUpdated = rec("connectionUpdated")
+  )
+  obs
+}
+
+cn_funs <- function(obs) vapply(obs$calls, `[[`, "", "fun")
+
+# An interactive session in an IDE with a Connections pane (the mocked
+# observer); `caps` overrides capabilities.
+cn_local_ide <- function(..., fail = NULL, env = parent.frame()) {
+  local_ide_clean(env)
+  obs <- cn_observer(fail)
+  local_mocked_bindings(
+    ide_interactive = function() TRUE,
+    ide_caps = function(refresh = FALSE) fake_caps(...),
+    .env = env
+  )
+  withr::local_options(
+    connectionObserver = obs$observer,
+    viewer = function(url, ...) invisible(),
+    knitr.in.progress = NULL,
+    sasonr.results_page = FALSE,
+    sasonr.markers = FALSE,
+    .local_envir = env
+  )
+  obs
+}
+
+test_that("a new session opens a connection and a submission updates it", {
+  obs <- cn_local_ide()
+  s <- sas_session()
+  expect_identical(cn_funs(obs), "connectionOpened")
+  expect_identical(obs$con$type, "sasonr")
+  expect_identical(obs$con$host, s$id)
+  expect_identical(obs$con$connectionObject, s)
+  sas_run(cn_prog, session = s)
+  expect_identical(cn_funs(obs), c("connectionOpened", "connectionUpdated"))
+  expect_identical(obs$calls[[2]]$args$host, s$id)
+  sas_session_close(s)
+  expect_identical(cn_funs(obs)[3], "connectionClosed")
+  expect_identical(obs$calls[[3]]$args$host, s$id)
+  expect_null(ide_env$connections[[s$id]])
+})
+
+test_that("listObjects gives the libraries and the members of a library", {
+  obs <- cn_local_ide()
+  withr::local_options(sasonr.sashelp_dir = "")
+  withr::local_envvar(SASONR_SASHELP_DIR = "")
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run(cn_prog, session = s)
+  sas_run("data b; x = 1; run;", session = s)
+  expect_identical(obs$con$listObjectTypes(), ide_conn_object_types())
+  libs <- obs$con$listObjects()
+  expect_identical(libs$name, "WORK")
+  expect_identical(libs$type, "schema")
+  mem <- obs$con$listObjects(schema = "WORK")
+  expect_identical(mem$name, c("B", "TRIAL"))
+  expect_identical(mem$type, c("table", "table"))
+})
+
+test_that("listColumns gives the type, length, format and label of each variable", {
+  obs <- cn_local_ide()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run(cn_prog, session = s)
+  cols <- obs$con$listColumns(schema = "WORK", table = "TRIAL")
+  expect_identical(cols$name, c("arm", "id", "dose", "visit"))
+  expect_identical(
+    cols$type,
+    c("Char 6", "Num 8", 'Num 8 "Dose (mg)"', "Num 8 DATE9.")
+  )
+})
+
+test_that("previewObject gives at most rowLimit rows as sas_work() gives them", {
+  obs <- cn_local_ide()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run(cn_prog, session = s)
+  p <- obs$con$previewObject(rowLimit = 2, schema = "WORK", table = "TRIAL")
+  expect_s3_class(p, "data.frame")
+  expect_identical(nrow(p), 2L)
+  w <- as.data.frame(utils::head(sas_work(s)$trial, 2))
+  w[] <- lapply(w, function(x) {
+    attributes(x) <- NULL
+    x
+  })
+  expect_identical(p, w)
+  expect_identical(p$arm, c("A", "B"))
+  expect_identical(
+    nrow(obs$con$previewObject(rowLimit = 100, schema = "WORK", table = "TRIAL")),
+    4L
+  )
+})
+
+test_that("the pane does not change the session", {
+  obs <- cn_local_ide()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run(cn_prog, session = s)
+  before <- list(work = sas_work(s, trim = FALSE), meta = sas_meta(s))
+  obs$con$listObjects()
+  obs$con$listObjects(schema = "WORK")
+  obs$con$listColumns(schema = "WORK", table = "TRIAL")
+  obs$con$previewObject(rowLimit = 2, schema = "WORK", table = "TRIAL")
+  expect_identical(list(work = sas_work(s, trim = FALSE), meta = sas_meta(s)), before)
+})
+
+test_that("SASHELP is listed from its column attributes, and its preview reads rowLimit rows", {
+  skip_if_not_installed("haven")
+  dir <- withr::local_tempdir()
+  df <- data.frame(Name = c("Alfred", "Alice", "Barbara"), Age = c(14, 13, 13))
+  haven::write_sas(df, file.path(dir, "kids.sas7bdat"))
+  utils::write.csv(
+    data.frame(
+      memname = "KIDS",
+      varnum = c(2, 1),
+      name = c("Age", "Name"),
+      type = c("num", "char"),
+      length = c(8, 8),
+      format = c("", ""),
+      informat = c("", ""),
+      label = c("Age in years", "")
+    ),
+    file.path(dir, "kids_meta.csv"),
+    row.names = FALSE
+  )
+  # a .sas7bdat member without its attribute file is not listed
+  file.copy(file.path(dir, "kids.sas7bdat"), file.path(dir, "nometa.sas7bdat"))
+  obs <- cn_local_ide()
+  withr::local_options(sasonr.sashelp_dir = dir)
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  expect_identical(obs$con$listObjects()$name, c("WORK", "SASHELP"))
+  expect_identical(obs$con$listObjects(schema = "SASHELP")$name, "KIDS")
+  reads <- list()
+  read_sas <- haven::read_sas
+  local_mocked_bindings(
+    read_sas = function(data_file, ..., n_max = Inf) {
+      reads[[length(reads) + 1L]] <<- n_max
+      read_sas(data_file, ..., n_max = n_max)
+    },
+    .package = "haven"
+  )
+  cols <- obs$con$listColumns(schema = "SASHELP", table = "KIDS")
+  expect_identical(cols$name, c("Name", "Age"))
+  expect_identical(cols$type, c("Char 8", 'Num 8 "Age in years"'))
+  # the variables come from the attribute file: the data set is not read
+  expect_length(reads, 0L)
+  p <- obs$con$previewObject(rowLimit = 2, schema = "SASHELP", table = "KIDS")
+  expect_identical(reads, list(2L))
+  expect_identical(nrow(p), 2L)
+  expect_identical(p$Name, c("Alfred", "Alice"))
+})
+
+test_that("a LIBNAME library lists its transport file member", {
+  skip_if_not_installed("haven")
+  dir <- withr::local_tempdir()
+  xpt <- file.path(dir, "dm.xpt")
+  df <- data.frame(USUBJID = c("01", "02", "03"), AGE = c(30, 41, 52))
+  attr(df$AGE, "label") <- "Age"
+  haven::write_xpt(df, xpt, version = 5, name = "DM")
+  obs <- cn_local_ide()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run(paste0("libname tr xport '", xpt, "';"), session = s)
+  expect_true("TR" %in% obs$con$listObjects()$name)
+  expect_identical(obs$con$listObjects(schema = "TR")$name, "DM")
+  cols <- obs$con$listColumns(schema = "TR", table = "DM")
+  expect_identical(cols$name, c("USUBJID", "AGE"))
+  expect_identical(cols$type, c("Char 2", 'Num 8 "Age"'))
+  p <- obs$con$previewObject(rowLimit = 1, schema = "TR", table = "DM")
+  expect_identical(p, data.frame(USUBJID = "01", AGE = 30))
+})
+
+test_that("sas_connect() and sas_disconnect() open and close the connection", {
+  obs <- cn_local_ide()
+  withr::local_options(sasonr.connections = FALSE)
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  expect_length(obs$calls, 0L)
+  expect_true(sas_connect(s))
+  expect_identical(cn_funs(obs), "connectionOpened")
+  sas_run("data a; x = 1; run;", session = s)
+  expect_identical(cn_funs(obs)[2], "connectionUpdated")
+  expect_true(sas_disconnect(s))
+  expect_identical(cn_funs(obs)[3], "connectionClosed")
+  expect_false(sas_disconnect(s))
+  # the disconnect button of the pane takes the session out of it
+  sas_connect(s)
+  obs$con$disconnect()
+  expect_identical(cn_funs(obs)[5], "connectionClosed")
+  expect_null(ide_env$connections[[s$id]])
+  expect_identical(names(sas_work(s)), "a")
+})
+
+test_that("the option FALSE and sasonr.ide = FALSE give no connection", {
+  obs <- cn_local_ide()
+  withr::local_options(sasonr.connections = FALSE)
+  s <- sas_session()
+  sas_run(cn_prog, session = s)
+  sas_session_close(s)
+  expect_length(obs$calls, 0L)
+  withr::local_options(sasonr.connections = NULL, sasonr.ide = FALSE)
+  s <- sas_session()
+  expect_false(sas_connect(s))
+  sas_run(cn_prog, session = s)
+  sas_session_close(s)
+  expect_length(obs$calls, 0L)
+})
+
+test_that("without a Connections pane nothing is called; TRUE stops before anything runs", {
+  obs <- cn_local_ide(connections = FALSE, connections_observer = FALSE)
+  withr::local_options(connectionObserver = NULL)
+  s <- sas_session()
+  sas_run(cn_prog, session = s)
+  expect_error(sas_connect(s), class = "sasonr_ide_unavailable")
+  sas_session_close(s)
+  withr::local_options(sasonr.connections = TRUE)
+  expect_error(sas_session(), class = "sasonr_ide_unavailable")
+  withr::local_options(sasonr.connections = NULL)
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  withr::local_options(sasonr.connections = TRUE)
+  expect_error(sas_run("data a; x = 1; run;", session = s), class = "sasonr_ide_unavailable")
+  expect_length(sas_work(s), 0L)
+  expect_length(obs$calls, 0L)
+})
+
+test_that("Positron: no automatic connection, sas_connect() and TRUE use the observer", {
+  obs <- cn_local_ide(ide = "positron", connections = FALSE)
+  s <- sas_session()
+  expect_length(obs$calls, 0L)
+  expect_true(sas_connect(s))
+  sas_session_close(s)
+  expect_identical(cn_funs(obs), c("connectionOpened", "connectionClosed"))
+  withr::local_options(sasonr.connections = TRUE)
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  expect_identical(cn_funs(obs)[3], "connectionOpened")
+})
+
+test_that("a failing observer gives one warning and the run goes on", {
+  obs <- cn_local_ide(fail = "connectionUpdated")
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  expect_warning(
+    res <- sas_run(cn_prog, session = s),
+    class = "sasonr_ide_warning"
+  )
+  expect_identical(nrow(res$work$trial), 4L)
+  expect_no_warning(sas_run("data b; x = 1; run;", session = s))
+  expect_identical(names(sas_work(s)), c("b", "trial"))
+})
+
+test_that("a failing callback of the pane gives one warning and an empty answer", {
+  obs <- cn_local_ide()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  expect_warning(
+    cols <- obs$con$listColumns(schema = "WORK", table = "NOPE"),
+    class = "sasonr_ide_warning"
+  )
+  expect_identical(nrow(cols), 0L)
+  expect_no_warning(obs$con$previewObject(rowLimit = 5, schema = "WORK", table = "NOPE"))
+})
+
+test_that("no IDE call outside an interactive session or in knitr", {
+  obs <- cn_local_ide(interactive = FALSE)
+  s <- sas_session()
+  expect_false(sas_connect(s))
+  sas_run(cn_prog, session = s)
+  expect_false(sas_disconnect(s))
+  sas_session_close(s)
+  expect_length(obs$calls, 0L)
+  obs <- cn_local_ide(knitr = TRUE)
+  s <- sas_session()
+  expect_false(sas_connect(s))
+  sas_run(cn_prog, session = s)
+  sas_session_close(s)
+  expect_length(obs$calls, 0L)
+})
+
+test_that("the type text has the length, format and label of a variable", {
+  expect_identical(
+    ide_conn_type_text(
+      c("char", "num", "num", "char"),
+      c(8L, 8L, NA, 200L),
+      c("", "DATE9.", "best12.", "$CHAR200."),
+      c("", "", "Visit", "Comment")
+    ),
+    c("Char 8", "Num 8 DATE9.", 'Num BEST12. "Visit"', 'Char 200 $CHAR200. "Comment"')
+  )
+})

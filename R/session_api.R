@@ -33,6 +33,8 @@ sas_session <- function(work = list()) {
   # a session of the user: it has a results page (sas_results())
   s$user <- TRUE
   session_add_work(s, work)
+  # the subscribers of the session events (the Connections pane, ide_hooks.R)
+  session_emit("session_opened", s)
   s
 }
 

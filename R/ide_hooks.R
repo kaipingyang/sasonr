@@ -24,6 +24,16 @@ ide_hooks_subscribe <- function() {
   for (event in names(hooks)) {
     session_hook(event, "markers", ide_hooks_guard("markers", hooks[[event]]))
   }
+  # the session in the Connections pane (ide_connections.R)
+  hooks <- list(
+    session_opened = ide_conn_on_open,
+    program_started = ide_conn_on_start,
+    program_finished = ide_conn_on_finish,
+    session_closed = ide_conn_on_close
+  )
+  for (event in names(hooks)) {
+    session_hook(event, "connections", ide_hooks_guard("connections", hooks[[event]]))
+  }
   # a filter: its handler returns the printed lines (unchanged on a failure)
   session_hook("log_print", "hyperlinks", ide_hooks_filter_guard("hyperlinks", ide_diag_on_print))
   invisible()
@@ -31,7 +41,8 @@ ide_hooks_subscribe <- function() {
 
 # A subscriber of feature `feature` that never breaks a run: an R error in
 # `fun` gives one warning per feature (ide_warn_once()) and the answer FALSE.
-# Only a stop of a submission before it runs ("sasonr_hook_stop") passes.
+# Only a stop of a submission before it runs, or of sas_session() before it
+# returns ("sasonr_hook_stop"), passes.
 ide_hooks_guard <- function(feature, fun) {
   force(fun)
   function(...) {

@@ -5,6 +5,14 @@ the development version provides.
 
 ## Running SAS programs
 
+* New `sas_connect(session)` and `sas_disconnect(session)`: the session in
+  the RStudio Connections pane, with its libraries (WORK, SASHELP when a
+  SASHELP directory is set, and the LIBNAME librefs), their data sets and
+  the variables of each data set with type and length (`Char 8`, `Num 8`),
+  format and label; a preview shows the first rows. In RStudio each new
+  session appears there by itself and the pane is refreshed after each
+  submission. `options(sasonr.connections = FALSE)` turns that off.
+
 * New `sas_markers(x)`: the ERROR and WARNING messages of a result or a
   session as a table of program file, line, column, type and message. In
   RStudio they are shown in the Markers pane after each submission; in

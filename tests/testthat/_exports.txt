@@ -205,6 +205,8 @@ public sas_f_whichc
 public sas_f_whichn
 public sas_f_year
 public sas_f_yrdif
+public sas_connect
+public sas_disconnect
 public sas_lex
 public sas_listing
 public sas_html

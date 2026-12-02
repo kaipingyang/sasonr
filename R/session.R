@@ -277,12 +277,18 @@ session_enter <- function(session) {
 # value of session_emit() is TRUE when a handler returned TRUE (for
 # "result_print": the HTML document is shown already).
 #
+# sas_session() emits "session_opened" with the new session.
+#
 # A handler never breaks or changes a run: an R error in it gives one warning
 # per handler and R session, and the run goes on.  The one exception is an
-# error of class "sasonr_hook_stop" from a "program_started" handler: it
-# stops the submission before anything runs.
+# error of class "sasonr_hook_stop" from a "program_started" or
+# "session_opened" handler: it stops the submission before anything runs, or
+# sas_session() before it returns the session.
 .hooks <- new.env(parent = emptyenv())
 .hooks_failed <- new.env(parent = emptyenv())
+
+# The events whose handlers may stop the caller ("sasonr_hook_stop").
+session_stop_events <- c("program_started", "session_opened")
 
 # Subscribe `fun` to `event` under the name `id`; `fun = NULL` removes it.
 session_hook <- function(event, id, fun) {
@@ -300,7 +306,7 @@ session_emit <- function(event, ...) {
     ok <- tryCatch(
       isTRUE(handlers[[id]](...)),
       error = function(e) {
-        if (event == "program_started" && inherits(e, "sasonr_hook_stop")) {
+        if (event %in% session_stop_events && inherits(e, "sasonr_hook_stop")) {
           stop(e)
         }
         session_hook_failed(event, id, e)
