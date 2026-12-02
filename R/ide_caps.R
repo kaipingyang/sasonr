@@ -227,7 +227,8 @@ ide_caps <- function(refresh = FALSE) {
     markers = ide_probe_cached("markers", function() ide_has_fun("sourceMarkers")),
     connections_observer = observer,
     connections = observer && ide_observer_shows(getOption("connectionObserver")),
-    jobs = ide_probe_cached("jobs", function() ide_has_fun("jobRunScript")),
+    # rstudioapi::jobRunScript() calls the IDE function runScriptJob
+    jobs = ide_probe_cached("jobs", function() ide_has_fun("runScriptJob")),
     hyperlinks = ide_probe(cli::ansi_has_hyperlink_support()),
     addins = ide_probe_cached("addins", ide_rstudioapi)
   )

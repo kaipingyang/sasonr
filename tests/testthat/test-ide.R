@@ -6,7 +6,7 @@ test_that("ide_caps() probes each capability and never fails", {
   local_ide_clean()
   local_mocked_bindings(
     ide_interactive = function() TRUE,
-    ide_has_fun = function(name) name %in% c("navigateToFile", "jobRunScript"),
+    ide_has_fun = function(name) name %in% c("navigateToFile", "runScriptJob"),
     ide_rstudioapi = function() stop("no IDE")
   )
   withr::local_options(
