@@ -16,7 +16,9 @@ the development version provides.
   result is saved to an RDS file. In RStudio it is a background job with a
   line per step in the Background Jobs pane; elsewhere it is a background
   process of the callr package (now in Suggests), with the log in a text
-  file.
+  file. The process takes the library paths, `sasonr.*` options and
+  `SASONR_*` variables of the console; the job files are kept in the user
+  cache directory of sasonr.
 
 * New `sas_view(x, member)`: a data set in the data viewer of the IDE, each
   value written with the format of its variable (as `PUT()` writes it) and

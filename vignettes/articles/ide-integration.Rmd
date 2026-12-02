@@ -575,9 +575,15 @@ res
 | RStudio | a background job in the Background Jobs pane | the job output: a line per step as it ends, then the log and the listing |
 | Positron, VS Code, terminal | a background R process (the callr package) | a text file next to the result |
 
+Print the job to see where it stands. Its status is `running`, `done`, or
+`failed:` with the R error:
+
+```{r, eval = FALSE}
+job
+```
+
 In a background R process, `job$process$is_alive()` tells whether the
-program still runs. `job$process$get_result()` returns the result once it
-has ended.
+program still runs.
 
 The job of `trial.sas` in the Background Jobs pane of RStudio, at its end:
 the log and the listing of the program.
@@ -588,9 +594,20 @@ the log and the listing of the program.
 
 * The program runs in a session of its own. The data sets of your console
   session are not there; give data frames with `work =`.
-* The result is the one `sas_run()` returns in the console.
-* The result file is in the temporary folder of the R session and is
-  removed when R ends. Give `result = "prog.rds"` to keep it.
+* The background process takes the library paths, the `sasonr.*` options
+  and the `SASONR_*` environment variables of the console, so the result
+  is the one `sas_run()` returns there. The options of the IDE features
+  are left out: those features are off in the background.
+* The background process starts like a new R session and reads your
+  `.Rprofile` first.
+* It loads the installed sasonr. When the console runs another copy (for
+  example one loaded with `pkgload::load_all()`), `sas_run_job()` warns.
+* The files of a job are kept in the folder `jobs` of the user cache
+  directory of sasonr (`tools::R_user_dir("sasonr", "cache")`). They stay
+  after R ends; remove them when you no longer need them. Give
+  `result = "prog.rds"` to put the result elsewhere.
+* A result or log file of an earlier run with the same name is removed
+  when the job starts.
 * The result file is written only when the run ends without an R error. An
   ERROR in the SAS log is not an R error.
 * Without RStudio and without the callr package, `sas_run_job()` stops with
