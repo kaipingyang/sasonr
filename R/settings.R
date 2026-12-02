@@ -26,9 +26,11 @@
 #'   number of at least 15.
 #' @param center CENTER (`TRUE`) or NOCENTER (`FALSE`). The default is the
 #'   CENTER setting of a new session (`options(sasonr.center)`).
-#' @param formats The user format catalog: a named list of format definitions,
-#'   keyed `"value:name"`, `"value:$name"` or `"invalue:name"`. Normally taken
-#'   from a session that ran PROC FORMAT, with `sas_settings(s)`.
+#' @param formats The user format catalog: a catalog from [sas_proc_format()]
+#'   (several combined with `c()`), or a named list of format definitions,
+#'   keyed `"value:name"`, `"value:$name"` or `"invalue:name"`. The snapshot
+#'   of a session that ran PROC FORMAT, `sas_settings(s)`, holds the
+#'   session's catalog.
 #' @param ods_output The pending ODS OUTPUT requests (a list), as a session
 #'   holds them after an ODS OUTPUT statement.
 #' @param ods_trace ODS TRACE ON (`TRUE`) or OFF (`FALSE`, the default).
@@ -95,6 +97,10 @@ sas_settings <- function(
       linesize == round(linesize)
   ) {
     linesize <- as.integer(linesize)
+  }
+  # a catalog of sas_proc_format() is the list of its definitions
+  if (inherits(formats, "sasonr_format_catalog")) {
+    formats <- unclass(formats)
   }
   validate_sas_settings(new_sas_settings(
     linesize = linesize,

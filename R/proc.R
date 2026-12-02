@@ -1041,7 +1041,9 @@ parse_format_def <- function(p, kind, line) {
       }
     }
     advance(p)
-    bad <- setdiff(names(opts), c("default", "min", "max", "fuzz", "upcase", "just", "notsorted"))
+    # only DEFAULT= is implemented; MIN=, MAX=, FUZZ=, JUST, UPCASE and
+    # NOTSORTED would change the width, the matching or the order
+    bad <- setdiff(names(opts), "default")
     if (length(bad) > 0) abort_unsupported(paste0("format option ", toupper(bad[1])), line)
   }
   entries <- list()

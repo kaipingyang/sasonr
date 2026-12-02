@@ -13,12 +13,19 @@ library(sasonr)
 PROC FORMAT defines user formats:
 
 * `VALUE` maps values or ranges to labels;
+* `INVALUE` maps text to values (an informat);
 * `PICTURE` writes numbers through a template of digit selectors.
 
-The formats go into the session's format catalogue.
-PUT, FORMAT statements and the procedures use them like the built-in formats.
+PUT, INPUT, FORMAT statements and the procedures use these formats like the
+built-in ones.
 
-## VALUE formats
+This guide shows PROC FORMAT three ways:
+
+1. as a SAS program run by `sas_run()`;
+2. as the R call `sas_proc_format()`, which returns a format catalog;
+3. with the catalog given to a procedure through `sas_settings()`.
+
+## 1. The SAS program
 
 ```{r}
 res <- sas_run(
@@ -44,39 +51,94 @@ proc print data=pts noobs; run;
 "
 )
 cat(res$listing, sep = "\n")
-res$work$pts
 ```
 
-### As an R call
+## 2. The R call: a format catalog
 
-The translation of a PROC FORMAT step is one call of `sas_proc_format()`, and
-`sas_run()` runs that same call.
-Each VALUE, INVALUE or PICTURE statement is an argument with its text.
+`sas_proc_format()` takes each statement as an argument:
 
-For the PROC FORMAT step above, the translation writes this call.
-Here it runs in a session of your own:
+* the argument name is the keyword: `value`, `invalue` or `picture`;
+* the argument value is the text of the statement after the keyword;
+* a keyword may be given several times, in the order of the step.
+
+The result is a format catalog. Printing it lists the formats.
+
+```{r}
+fmts <- sas_proc_format(
+  value = "agegrp low -< 18 = 'Child' 18 -< 65 = 'Adult' 65 - high = 'Senior'",
+  value = "$sexf 'F' = 'Female' 'M' = 'Male'"
+)
+fmts
+```
+
+Catalogs combine with `c()`.
+A format defined twice keeps its later definition.
+
+```{r}
+yn <- sas_proc_format(
+  value = "yn 1 = 'Yes' 0 = 'No'",
+  invalue = "ynin 'Y' = 1 'N' = 0"
+)
+all_fmts <- c(fmts, yn)
+all_fmts
+```
+
+### In a session
+
+Inside `sas_proc_step()` the same call is a step of a session.
+The formats go into the format catalog of the session, and the later steps
+use them.
+This is the call that `sas_script()` writes for the PROC FORMAT step above:
 
 ```{r}
 s <- sas_session()
 
 s |>
-  sas_proc_format(
-    value = "agegrp low -< 18 = 'Child' 18 -< 65 = 'Adult' 65 - high = 'Senior'",
-    value = "$sexf 'F' = 'Female' 'M' = 'Male'"
+  sas_proc_step(
+    sas_proc_format(
+      value = "agegrp low -< 18 = 'Child' 18 -< 65 = 'Adult' 65 - high = 'Senior'",
+      value = "$sexf 'F' = 'Female' 'M' = 'Male'"
+    )
   )
-```
-
-A format of your own, used by a later step of the session:
-
-```{r}
-s |> sas_proc_format(value = "yn 1 = 'Yes' 0 = 'No'")
 
 res <- sas_run(
-  "data a; x = 1; length t $ 3; t = put(x, yn.); run;",
+  "data a; length g $ 6; g = put(40, agegrp.); run;",
   session = s
 )
 sas_work(s)$a
 ```
+
+A short step on one line:
+
+```{r}
+s |> sas_proc_step(sas_proc_format(value = "yn 1 = 'Yes' 0 = 'No'"))
+```
+
+## 3. The catalog in a procedure
+
+A procedure called on a data frame reads its formats from its settings.
+Give the catalog as `sas_settings(formats = )`:
+
+```{r}
+pts <- data.frame(
+  id = 1:3,
+  sex = c("F", "M", "F"),
+  age = c(12, 40, 71)
+)
+
+pts |>
+  sas_proc_print(
+    options = sas_print_options(noobs = TRUE),
+    format = c(sex = "$sexf.", age = "agegrp."),
+    .settings = sas_settings(
+      formats = all_fmts,
+      center = FALSE
+    )
+  )
+```
+
+The same works for the other procedures, such as `sas_proc_freq()` and
+`sas_proc_means()`.
 
 ## PICTURE formats
 
@@ -104,5 +166,17 @@ cat(grep("^[ 0-9$]", sas_log(res, echo = FALSE), value = TRUE), sep = "\n")
 
 ## What fails loud
 
-Picture options sasonr does not implement yet (`FILL=`, `ROUND`, the
-date/time directives) stop with a `sasonr_unsupported` condition.
+These parts of PROC FORMAT are not implemented.
+They stop with a `sasonr_unsupported` condition, in a program and in
+`sas_proc_format()`:
+
+| Part | Example |
+|---|---|
+| The FMTLIB listing | `proc format fmtlib;` |
+| A library other than WORK | `library=mylib` |
+| Formats from or to a data set | `cntlin=`, `cntlout=` |
+| Format options other than `DEFAULT=` | `(multilabel)`, `(notsorted)`, `(min=4)` |
+| Picture options other than `PREFIX=`, `MULT=` and `NOEDIT` | `(fill='*')`, `(round)` |
+
+The SELECT and EXCLUDE statements are not arguments of `sas_proc_format()`:
+the call fails with an error.

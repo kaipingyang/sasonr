@@ -841,17 +841,24 @@ test_that("PROC FORMAT runs as its R call (VALUE, INVALUE and PICTURE as text)",
   )
   r <- sas_run(prog)
   txt <- paste(script_flat(sas_script(r)), collapse = "\n")
-  expect_match(txt, "sas_proc_format(value = \"$sexf 'M' = 'Male' 'F' = 'Female'\"", fixed = TRUE)
+  expect_match(
+    txt,
+    "s |> sas_proc_step(sas_proc_format(value = \"$sexf 'M' = 'Male' 'F' = 'Female'\"",
+    fixed = TRUE
+  )
   expect_identical(r$work$a$s, "Female")
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s)$a$g, "Adult")
   s <- sas_session()
-  s |> sas_proc_format(value = "yn 1 = 'Yes' 0 = 'No'")
+  s |> sas_proc_step(sas_proc_format(value = "yn 1 = 'Yes' 0 = 'No'"))
   r2 <- sas_run("data b; length t $ 3; t = put(1, yn.); run;", session = s)
   expect_identical(sas_work(s)$b$t, "Yes")
   # FMTLIB (the listing of the catalog) is not implemented
-  expect_error(s |> sas_proc_format(fmtlib = TRUE))
-  expect_error(s |> sas_proc_format(select = "yn"), class = "sasonr_error")
+  expect_error(
+    s |> sas_proc_step(sas_proc_format(options = list(fmtlib = TRUE))),
+    class = "sasonr_error"
+  )
+  expect_error(s |> sas_proc_step(sas_proc_format(select = "yn")), class = "sasonr_error")
 })
 
 # Run `prog`, check the verbs of its script, re-run the script (under

@@ -187,14 +187,16 @@ run;",
   value $sexf 'F' = 'Female' 'M' = 'Male';
 run;",
     's |>
-  sas_proc_format(
-    value = "agegrp low -< 18 = \'Child\' 18 -< 65 = \'Adult\' 65 - high = \'Senior\'",
-    value = "$sexf \'F\' = \'Female\' \'M\' = \'Male\'"
+  sas_proc_step(
+    sas_proc_format(
+      value = "agegrp low -< 18 = \'Child\' 18 -< 65 = \'Adult\' 65 - high = \'Senior\'",
+      value = "$sexf \'F\' = \'Female\' \'M\' = \'Male\'"
+    )
   )'
   ),
   format_yn = c(
     "proc format; value yn 1 = 'Yes' 0 = 'No'; run;",
-    's |> sas_proc_format(value = "yn 1 = \'Yes\' 0 = \'No\'")'
+    's |> sas_proc_step(sas_proc_format(value = "yn 1 = \'Yes\' 0 = \'No\'"))'
   ),
   contents = c(
     "proc contents data=adsl varnum out=meta noprint; run;",

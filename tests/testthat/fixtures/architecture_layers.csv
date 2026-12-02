@@ -71,6 +71,7 @@ proc_print_form.R,engine
 proc_registry.R,engine
 proc_result.R,engine
 proc_form.R,engine
+proc_format_form.R,engine
 proc_tabulate.R,engine
 proc_tabulate_compute.R,engine
 proc_tabulate_listing.R,engine

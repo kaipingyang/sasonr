@@ -22,8 +22,9 @@ The session, invisibly.
 Runs one PROC step in a session from the call of its procedure form: the
 log, the listing, WORK and the macro variables of the session change as
 with \code{\link[=sas_run]{sas_run()}}. This is the call \code{\link[=sas_script]{sas_script()}} writes for PROC MEANS,
-SUMMARY, UNIVARIATE, FREQ, TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT steps, and the call
-\code{\link[=sas_run]{sas_run()}} itself runs for them.
+SUMMARY, UNIVARIATE, FREQ, TABULATE, COMPARE, CONTENTS, TRANSPOSE, PRINT and FORMAT steps, and the call
+\code{\link[=sas_run]{sas_run()}} itself runs for them. For PROC FORMAT the step adds the
+formats of \code{\link[=sas_proc_format]{sas_proc_format()}} to the format catalog of the session.
 }
 \details{
 \code{call} is a call of a procedure form such as \code{\link[=sas_proc_means]{sas_proc_means()}}, written

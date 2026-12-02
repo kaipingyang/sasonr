@@ -51,6 +51,13 @@ proc_option_types <- list(
     stackodsoutput = "flag"
   ),
   freq = c(noprint = "flag", nlevels = "flag", order = "string", page = "flag", compress = "flag"),
+  format = c(
+    library = "string",
+    maxlablen = "number",
+    maxselen = "number",
+    nofmtlib = "flag",
+    fmtlib = "flag"
+  ),
   contents = c(
     noprint = "flag",
     varnum = "flag",

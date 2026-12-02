@@ -3,15 +3,12 @@
 \name{sas_proc_verbs}
 \alias{sas_proc_verbs}
 \alias{sas_proc_sort}
-\alias{sas_proc_format}
 \alias{sas_proc_datasets}
 \alias{sas_proc_append}
 \alias{sas_proc_delete}
 \title{PROC SORT, FORMAT, DATASETS and other procedures as R calls}
 \usage{
 sas_proc_sort(session, data = NULL, out = NULL, ..., .sas_src = NULL)
-
-sas_proc_format(session, ..., .sas_src = NULL)
 
 sas_proc_datasets(session, ..., .sas_src = NULL)
 
@@ -39,10 +36,8 @@ one data set or several (\code{data = c("a", "b")}). PROC DATASETS:
 \code{nowarn}, \code{force}; statements \code{delete}, \code{change}, \code{modify}, \code{format},
 \code{informat}, \code{label}, \code{rename}, \code{attrib}, \code{contents}, \code{append}, in the
 order of the step (\code{modify = "a"} before the statements that change
-data set \code{a}). PROC FORMAT: \code{library} (WORK), \code{maxlablen}, \code{maxselen};
-statements \code{value}, \code{invalue}, \code{picture} as their text
-(\code{value = "$sexf 'M' = 'Male' 'F' = 'Female'"}).
-FORMAT takes a named vector
+data set \code{a}). PROC FORMAT: see \code{\link[=sas_proc_format]{sas_proc_format()}} (the step is
+\code{sas_proc_step(s, sas_proc_format(...))}). The FORMAT statement takes a named vector
 (\code{format = c(aval = "8.2")}). A statement value held in a variable is
 injected with \verb{!!}. Any other argument fails.}
 
@@ -56,7 +51,7 @@ call from line 1.}
 The session, invisibly.
 }
 \description{
-Run a PROC SORT, FORMAT, DATASETS, APPEND or DELETE step in a session from R arguments; the log,
+Run a PROC SORT, DATASETS, APPEND or DELETE step in a session from R arguments; the log,
 the listing and WORK of the session change as with \code{\link[=sas_run]{sas_run()}}. These are
 the calls \code{\link[=sas_script]{sas_script()}} writes for these steps, and the calls
 \code{\link[=sas_run]{sas_run()}} itself runs for them.

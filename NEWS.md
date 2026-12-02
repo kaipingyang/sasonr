@@ -14,6 +14,20 @@ the development version provides.
   `options(sasonr.markers = FALSE)` and `options(sasonr.hyperlinks = FALSE)`
   turn them off.
 
+* Breaking: PROC FORMAT has the two forms of the other procedures.
+  `sas_proc_format(value = ..., invalue = ..., picture = ...)` takes no
+  session and returns a format catalog (class `sasonr_format_catalog`):
+  printing it lists the formats with their type and number of ranges, and
+  catalogs combine with `c()`. A procedure on a data frame uses the formats
+  through `.settings = sas_settings(formats = catalog)`. The session
+  argument moved to the step form: `s |> sas_proc_step(sas_proc_format(...))`
+  replaces `s |> sas_proc_format(...)`, and `sas_script()` writes that call.
+  The options of the PROC statement are `options = sas_format_options()`.
+  The format options MIN=, MAX=, FUZZ=, JUST, UPCASE and NOTSORTED of a
+  VALUE or INVALUE statement now stop with an "unsupported" error in
+  programs too; before they were accepted, and all of them but UPCASE were
+  ignored.
+
 * New `sas_results(s)`: the results page of a session, one HTML page with
   the procedure output of every submission and a contents panel of steps and
   tables. In an interactive session with a viewer it opens by itself and is

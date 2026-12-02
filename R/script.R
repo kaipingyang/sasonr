@@ -1453,7 +1453,7 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 
 #' PROC SORT, FORMAT, DATASETS and other procedures as R calls
 #'
-#' Run a PROC SORT, FORMAT, DATASETS, APPEND or DELETE step in a session from R arguments; the log,
+#' Run a PROC SORT, DATASETS, APPEND or DELETE step in a session from R arguments; the log,
 #' the listing and WORK of the session change as with [sas_run()]. These are
 #' the calls [sas_script()] writes for these steps, and the calls
 #' [sas_run()] itself runs for them.
@@ -1489,10 +1489,8 @@ sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
 #'   `nowarn`, `force`; statements `delete`, `change`, `modify`, `format`,
 #'   `informat`, `label`, `rename`, `attrib`, `contents`, `append`, in the
 #'   order of the step (`modify = "a"` before the statements that change
-#'   data set `a`). PROC FORMAT: `library` (WORK), `maxlablen`, `maxselen`;
-#'   statements `value`, `invalue`, `picture` as their text
-#'   (`value = "$sexf 'M' = 'Male' 'F' = 'Female'"`).
-#'   FORMAT takes a named vector
+#'   data set `a`). PROC FORMAT: see [sas_proc_format()] (the step is
+#'   `sas_proc_step(s, sas_proc_format(...))`). The FORMAT statement takes a named vector
 #'   (`format = c(aval = "8.2")`). A statement value held in a variable is
 #'   injected with `!!`. Any other argument fails.
 #' @param base The BASE= data set of PROC APPEND (a name).
@@ -1615,8 +1613,9 @@ proc_verb_args <- function(name, session, opts, dots, env, .sas_src) {
 #' Runs one PROC step in a session from the call of its procedure form: the
 #' log, the listing, WORK and the macro variables of the session change as
 #' with [sas_run()]. This is the call [sas_script()] writes for PROC MEANS,
-#' SUMMARY, UNIVARIATE, FREQ, TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT steps, and the call
-#' [sas_run()] itself runs for them.
+#' SUMMARY, UNIVARIATE, FREQ, TABULATE, COMPARE, CONTENTS, TRANSPOSE, PRINT and FORMAT steps, and the call
+#' [sas_run()] itself runs for them. For PROC FORMAT the step adds the
+#' formats of [sas_proc_format()] to the format catalog of the session.
 #'
 #' `call` is a call of a procedure form such as [sas_proc_means()], written
 #' as for a data frame except that `data` names a data set of the session
@@ -1670,6 +1669,15 @@ sas_proc_step <- function(session, call, .sas_src = NULL) {
     fn <- fn[[3]]
   }
   name <- if (is.symbol(fn)) sub("^sas_proc_", "", as.character(fn))
+  # PROC FORMAT: the step of the program in the session (proc_format_form.R)
+  if (identical(name, "format") && identical(as.character(fn), "sas_proc_format")) {
+    if (!is.null(.sas_src) && !inherits(.sas_src, "sas_src")) {
+      rlang::abort("`.sas_src` must come from `sas_src()`.", class = "sasonr_error")
+    }
+    line <- if (is.null(.sas_src)) 1L else .sas_src$lines[1]
+    step <- format_form_step_ir(expr, env, line)
+    return(invisible(proc_step_submit("format", session, step, .sas_src)))
+  }
   if (is.null(name) || !proc_has_form(name) || !startsWith(as.character(fn), "sas_proc_")) {
     rlang::abort(
       c(
@@ -1718,12 +1726,6 @@ sas_proc_step <- function(session, call, .sas_src = NULL) {
   line <- if (is.null(.sas_src)) 1L else .sas_src$lines[1]
   step <- proc_form_ir(name, ds, options, a$stats, a$stmts, line)
   proc_step_submit(name, session, step, .sas_src, form_call = expr)
-}
-
-#' @rdname sas_proc_verbs
-#' @export
-sas_proc_format <- function(session, ..., .sas_src = NULL) {
-  proc_verb_args("format", session, list(), rlang::enexprs(...), parent.frame(), .sas_src)
 }
 
 #' @rdname sas_proc_verbs

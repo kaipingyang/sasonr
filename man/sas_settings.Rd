@@ -27,9 +27,11 @@ number of at least 15.}
 \item{center}{CENTER (\code{TRUE}) or NOCENTER (\code{FALSE}). The default is the
 CENTER setting of a new session (\code{options(sasonr.center)}).}
 
-\item{formats}{The user format catalog: a named list of format definitions,
-keyed \code{"value:name"}, \code{"value:$name"} or \code{"invalue:name"}. Normally taken
-from a session that ran PROC FORMAT, with \code{sas_settings(s)}.}
+\item{formats}{The user format catalog: a catalog from \code{\link[=sas_proc_format]{sas_proc_format()}}
+(several combined with \code{c()}), or a named list of format definitions,
+keyed \code{"value:name"}, \code{"value:$name"} or \code{"invalue:name"}. The snapshot
+of a session that ran PROC FORMAT, \code{sas_settings(s)}, holds the
+session's catalog.}
 
 \item{ods_output}{The pending ODS OUTPUT requests (a list), as a session
 holds them after an ODS OUTPUT statement.}

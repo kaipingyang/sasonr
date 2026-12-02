@@ -211,6 +211,8 @@ proc_api_spec$format <- list(
   kind = "options",
   ds = character(),
   options = "parse_format_options",
+  options_fn = "sas_format_options",
+  options_of = "format",
   stmt = "parse_proc_format_stmt",
   build = "format_ir",
   nodes = "defs",
@@ -536,8 +538,9 @@ proc_call_of_ir <- function(step, src = NULL) {
       return(NULL)
     }
     # a procedure with its procedure form: `sas_proc_step(s, sas_proc_<name>(data
-    # = , <other data sets>, options = <constructor>(...), stats = , <statements>))`
-    form <- proc_has_form(name)
+    # = , <other data sets>, options = <constructor>(...), stats = , <statements>))`;
+    # PROC FORMAT (no data set, a format catalog) too
+    form <- proc_has_form(name) || identical(name, "format")
     if (form) {
       ds <- sp$ds %||% character()
       opt <- oa[setdiff(names(oa), c(ds, "stats"))]
@@ -621,6 +624,9 @@ proc_ir_of_call <- function(call, line) {
   if (identical(call[[1]], as.name("sas_proc_step"))) {
     inner <- rlang::call_args(call)[[2]]
     name <- sub("^sas_proc_", "", as.character(inner[[1]]))
+    if (identical(name, "format")) {
+      return(format_form_ir_of_call(inner, line))
+    }
     a <- proc_form_split(name, rlang::call_args(inner))
     ev <- function(e) if (proc_helper_call(e)) eval(e, asNamespace("sasonr")) else e
     return(proc_form_ir(

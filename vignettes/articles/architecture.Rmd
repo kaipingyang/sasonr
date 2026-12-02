@@ -207,7 +207,8 @@ s |> sas_proc_step(sas_proc_means(data = "adlb", class = arm, var = aval))
 | MEANS, SUMMARY, FREQ, UNIVARIATE, TABULATE, COMPARE, CONTENTS, TRANSPOSE | `sas_proc_<name>(df, ...)` | `sas_proc_step(s, sas_proc_<name>(data = "member", ...))` |
 | SORT, PRINT | (`sas_sort_df()` for SORT) | `sas_proc_sort(s, ...)`, `sas_proc_print(s, ...)` |
 | SQL | | `sas_proc_sql(s, sql)` |
-| FORMAT, DATASETS, APPEND, DELETE | | `sas_proc_format(s, ...)`, `sas_proc_datasets(s, ...)`, `sas_proc_append(s, ...)`, `sas_proc_delete(s, ...)` |
+| FORMAT | `sas_proc_format(...)` (a format catalog) | `sas_proc_step(s, sas_proc_format(...))` |
+| DATASETS, APPEND, DELETE | | `sas_proc_datasets(s, ...)`, `sas_proc_append(s, ...)`, `sas_proc_delete(s, ...)` |
 | any other step | | `sas_proc(s, .sas_src)` with the SAS text of the step |
 
 When `sas_run()` meets a step of a procedure with a procedure form, it runs

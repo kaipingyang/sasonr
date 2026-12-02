@@ -130,6 +130,8 @@ reference:
   - sas_transpose_options
   - sas_proc_print
   - sas_print_options
+  - sas_proc_format
+  - sas_format_options
   - sas_sort_df
 - title: Step verbs
   desc: One call per SAS step on a session; the calls a script is made of, and the calls sas_run() runs.
