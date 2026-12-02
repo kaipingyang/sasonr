@@ -15,6 +15,10 @@
 #' * the HTML document in the viewer, when R runs interactively and has a
 #'   viewer (RStudio, Positron, VS Code with the R extension).
 #'
+#' The parts are also there to take one by one: `x$log` or [sas_log()],
+#' `x$listing` or [sas_listing()], and `x$html` or [sas_html()] (the HTML
+#' document is built when it is asked for).
+#'
 #' `options(sasonr.print = )` chooses the parts:
 #'
 #' * `"all"` (the default, also when the option is not set): the log, the
@@ -78,6 +82,16 @@ result_print_heading <- function(text) {
   cat("", as.character(cli::style_bold(paste(rule, text, rule))), "", sep = "\n")
 }
 
+# Lines without the blank lines at their end: a heading brings its own blank
+# line, so a section that ends blank would leave two.
+result_trim_end <- function(lines) {
+  n <- length(lines)
+  while (n > 0L && !nzchar(trimws(lines[n]))) {
+    n <- n - 1L
+  }
+  lines[seq_len(n)]
+}
+
 # Lines of inline cli text, on standard output.
 result_print_text <- function(...) {
   cat(cli::cli_fmt(cli::cli_text(..., .envir = parent.frame())), sep = "\n")
@@ -139,9 +153,9 @@ print.sasonr_result <- function(x, ...) {
         cli::num_ansi_colors() > 1 &&
         !is.null(x$log_events)
     ) {
-      cat(sas_log(x, "ansi"), sep = "\n")
+      cat(result_trim_end(sas_log(x, "ansi")), sep = "\n")
     } else if (length(x$log) > 0) {
-      cat(x$log, sep = "\n")
+      cat(result_trim_end(x$log), sep = "\n")
     } else {
       cat("(empty)\n")
     }
@@ -151,7 +165,7 @@ print.sasonr_result <- function(x, ...) {
     if (mode == "all") {
       if (length(x$listing) > 0) {
         result_print_heading("Listing")
-        cat(x$listing, sep = "\n")
+        cat(result_trim_end(x$listing), sep = "\n")
       }
     } else if (length(x$listing) > 0) {
       cat(x$listing, sep = "\n")
@@ -218,7 +232,7 @@ print.sasonr_proc_result <- function(x, ...) {
   show_html <- html_ok
   if (mode == "all") {
     result_print_heading("Log")
-    cat(proc_result_log_lines(x), sep = "\n")
+    cat(result_trim_end(proc_result_log_lines(x)), sep = "\n")
   }
   # "html" without an HTML document to show prints the listing
   if (mode %in% c("all", "listing", "both") || !show_html) {
@@ -226,7 +240,8 @@ print.sasonr_proc_result <- function(x, ...) {
       if (mode == "all") {
         result_print_heading("Listing")
       }
-      cat(format(x), sep = "\n")
+      lst <- format(x)
+      cat(if (mode == "all") result_trim_end(lst) else lst, sep = "\n")
     }
     if (!is.null(viewer) && !html_ok) result_print_html_note(proc_result_name(x))
   }
@@ -238,4 +253,24 @@ print.sasonr_proc_result <- function(x, ...) {
     result_print_html(x, viewer)
   }
   invisible(x)
+}
+
+# `x$html`: the HTML document of a result, built when it is asked for (it is
+# not stored: building it costs time, and output without an HTML view makes
+# sas_html() stop); every other element as for a list.
+
+#' @export
+`$.sasonr_result` <- function(x, name) {
+  if (identical(name, "html")) {
+    return(sas_html(x))
+  }
+  NextMethod()
+}
+
+#' @export
+`$.sasonr_proc_result` <- function(x, name) {
+  if (identical(name, "html")) {
+    return(sas_html(x))
+  }
+  NextMethod()
 }

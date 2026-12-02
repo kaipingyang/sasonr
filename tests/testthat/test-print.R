@@ -147,3 +147,26 @@ test_that("knitr embeds the HTML document; the listing for \"listing\" and witho
   withr::local_options(sasonr.print = NULL)
   expect_identical(capture.output(knitr::knit_print(m2)), format(m2))
 })
+
+test_that("sas_listing() and $html work for program and procedure results", {
+  res <- sas_run(
+    "data t; input x; datalines;\n1\n2\n;\nrun;\nproc means data=t n; var x; run;",
+    on_error = "sas"
+  )
+  expect_identical(sas_listing(res), res$listing)
+  expect_identical(res$html, sas_html(res))
+  expect_identical(res$status, "ok")
+  m <- sas_proc_means(data.frame(x = 1:3), var = x)
+  expect_identical(m$html, sas_html(m))
+})
+
+test_that("sections are separated by exactly one blank line", {
+  withr::local_options(sasonr.print = "all", cli.num_colors = 1)
+  res <- sas_run(
+    "data t; input x; datalines;\n1\n2\n;\nrun;\nproc means data=t n; var x; run;",
+    on_error = "sas"
+  )
+  out <- capture.output(print(res))
+  blank <- !nzchar(trimws(out))
+  expect_false(any(blank[-1] & blank[-length(blank)]))
+})

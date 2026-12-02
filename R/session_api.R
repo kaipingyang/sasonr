@@ -138,6 +138,10 @@ sas_listing <- function(session) {
   if (inherits(session, "sasonr_proc_result")) {
     return(as.character(session$listing))
   }
+  # the listing of a program result (sas_run()): the same as `res$listing`
+  if (inherits(session, "sasonr_result")) {
+    return(session$listing)
+  }
   check_session(session)
   session$listing
 }

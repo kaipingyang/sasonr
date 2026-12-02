@@ -35,6 +35,10 @@ variables;
 viewer (RStudio, Positron, VS Code with the R extension).
 }
 
+The parts are also there to take one by one: \code{x$log} or \code{\link[=sas_log]{sas_log()}},
+\code{x$listing} or \code{\link[=sas_listing]{sas_listing()}}, and \code{x$html} or \code{\link[=sas_html]{sas_html()}} (the HTML
+document is built when it is asked for).
+
 \code{options(sasonr.print = )} chooses the parts:
 \itemize{
 \item \code{"all"} (the default, also when the option is not set): the log, the

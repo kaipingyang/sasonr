@@ -5,6 +5,9 @@ the development version provides.
 
 ## Running SAS programs
 
+* `sas_listing()` takes a `sas_run()` result too, and `res$html` gives the
+  HTML document of a result (built when it is asked for, as `sas_html(res)`).
+
 * Printing a result shows everything at once (`?sasonr_print`). A result of
   `sas_run()` and a procedure result such as `sas_proc_means()` print the log,
   the listing and the data sets the step wrote (WORK data sets, or the OUTPUT
