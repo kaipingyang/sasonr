@@ -384,3 +384,19 @@ test_that("a result without log events gives an error that says so", {
   x <- structure(list(log = "x"), class = "sasonr_result")
   expect_error(sas_markers(x), "no log events", class = "sasonr_error")
 })
+
+test_that("a message written for a step as a whole is at the step's first line", {
+  local_ide_clean()
+  prog <- paste0(
+    "data trial(rename=(weight=wt));\n  input arm $ age;\n  datalines;\n",
+    "A 34\nA 51\nB 47\nB 62\n;\nrun;\n\nproc print data=trial;\n  var arm weight;\nrun;\n"
+  )
+  d <- sas_markers(sas_run(on_error = "sas", prog))
+  expect_identical(d$type, c("WARNING", "ERROR"))
+  expect_match(d$message[[1]], "never been referenced", fixed = TRUE)
+  expect_identical(d$line, c(1L, 12L))
+  expect_identical(
+    readLines(d$file[[1]])[c(1, 12)],
+    c("data trial(rename=(weight=wt));", "  var arm weight;")
+  )
+})

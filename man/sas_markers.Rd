@@ -36,6 +36,10 @@ The lines of a file read with \verb{\%INCLUDE} are part of the program in the
 log, so a message on such a line points into the temporary copy of the
 whole program, not into the included file.
 
+A message written for a step as a whole, without a place of its own (a
+data set option that names a variable the step never made, a data set
+left incomplete), points to the first line of the step.
+
 A message on a line with a macro reference or call has the line of the
 reference, and no column: its column would be one of the text the macro
 generated. A message whose place in the program is not known has no line

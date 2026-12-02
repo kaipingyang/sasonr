@@ -434,7 +434,8 @@ log_echo_default <- TRUE
 # The program of submission `sub` of an engine as the log views and the IDE
 # layer read it: the program (log_program()), the session and submission it
 # belongs to, and the program lines the macro processor changed in it (the
-# columns of messages on those lines refer to generated text).
+# columns of messages on those lines refer to generated text); the events
+# written for a step as a whole (`step_end_seq`) come from log_step_close().
 log_program_record <- function(eng, sub) {
   p <- eng$program
   p$session <- eng$session$id
@@ -844,6 +845,7 @@ log_step_close <- function(eng, kind, tr = NULL, env = NULL, stopped = FALSE, no
       next
     }
     part <- ord$part[k]
+    n0 <- length(eng$events)
     switch(
       part,
       compile = log_emit_lines(eng, tr$compile_notes, phase = "compile", notes = notes),
@@ -876,6 +878,11 @@ log_step_close <- function(eng, kind, tr = NULL, env = NULL, stopped = FALSE, no
       datasets = log_emit_datasets(eng, tr$outputs, stopped, notes = notes),
       rlang::abort(paste0("log_step_close(): unknown part `", part, "`."), .internal = TRUE)
     )
+    # the messages written for the step as a whole, not while it ran (the IDE
+    # layer places those without a place of their own at the step's first line)
+    if (part != "run" && length(eng$events) > n0) {
+      eng$program$step_end_seq <- c(eng$program$step_end_seq, seq(n0 + 1L, length(eng$events)))
+    }
   }
   invisible()
 }

@@ -19,6 +19,10 @@
 #' log, so a message on such a line points into the temporary copy of the
 #' whole program, not into the included file.
 #'
+#' A message written for a step as a whole, without a place of its own (a
+#' data set option that names a variable the step never made, a data set
+#' left incomplete), points to the first line of the step.
+#'
 #' A message on a line with a macro reference or call has the line of the
 #' reference, and no column: its column would be one of the text the macro
 #' generated. A message whose place in the program is not known has no line
@@ -82,8 +86,9 @@ sas_markers <- function(x) {
 # log_events_table()) without the files: one row per ERROR or WARNING
 # message, in the order of the events, with its submission and the first
 # line of its text (`first`, to find its line in the printed log).  The line
-# is the place of the message (`at`, else its first place), else the program
-# line read when it was written, else NA; the column is that of the place,
+# is the place of the message (`at`, else its first place), else for a
+# message written for a step as a whole the first line of the step, else the
+# program line read when it was written, else NA; the column is that of the place,
 # NA on a line that the macro processor changed (it counts generated text).
 ide_diag_model <- function(ev) {
   progs <- attr(ev, "programs") %||% list()
@@ -104,6 +109,25 @@ ide_diag_model <- function(ev) {
   n <- nrow(ev)
   line <- vapply(seq_len(n), place, integer(1), k = 1L)
   column <- vapply(seq_len(n), place, integer(1), k = 2L)
+  # a message written for a step as a whole (at its end: a data set option
+  # naming a variable the step never made, a data set left incomplete) is at
+  # the first line of the step
+  step_line <- vapply(
+    seq_len(n),
+    function(i) {
+      p <- progs[[as.character(ev$submission[[i]])]]
+      st <- p$steps
+      if (!ev$seq[[i]] %in% p$step_end_seq || !is.data.frame(st)) {
+        return(NA_integer_)
+      }
+      hit <- st$line[st$step == ev$step[[i]]]
+      if (length(hit) && !is.na(hit[[1]])) vctrs::vec_cast(hit[[1]], integer()) else NA_integer_
+    },
+    integer(1)
+  )
+  from_step <- is.na(line) & !is.na(step_line)
+  line[from_step] <- step_line[from_step]
+  # else the program line read when it was written
   src <- ev$source_line
   from_src <- is.na(line) & !is.na(src) & src > 0L
   line[from_src] <- src[from_src]
