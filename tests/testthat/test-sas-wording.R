@@ -14,7 +14,11 @@ sas_wording_allowed <- data.frame(
     "# SAS character values",
     "The SAS text must be",
     "the SAS position of the statement",
-    "no SAS statements were generated"
+    "no SAS statements were generated",
+    "is not a SAS program",
+    "Submit SAS file submits",
+    "submit SAS code from the editor",
+    "an existing SAS program file"
   ),
   reason = c(
     "the line of the user's SAS program (messages, generated-code headers)",
@@ -28,7 +32,11 @@ sas_wording_allowed <- data.frame(
     "comment in a script: the data set keeps the attributes of character values in the program",
     "the SAS program text given to sas_script() (an argument error)",
     "the line and column of the statement in the user's SAS program",
-    "statements of the SAS language, which CALL EXECUTE generates (a NOTE of the program)"
+    "statements of the SAS language, which CALL EXECUTE generates (a NOTE of the program)",
+    "the user's SAS program in the editor (an addin argument error)",
+    "the name of the addin (an addin argument error)",
+    "the user's SAS code in the editor (an addin error)",
+    "the user's SAS program file (a sas_run_job() argument error)"
   )
 )
 
