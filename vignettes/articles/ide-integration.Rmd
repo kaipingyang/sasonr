@@ -134,7 +134,7 @@ the log, the listing and the data sets as usual.
 
 ![Printing a result in the RStudio Console; the Viewer keeps the results page](figures/ide/rstudio-results-console.png)
 
-A run of `sas_run()` without `session` has no results page.
+Without `session`, `sas_run()` has no results page.
 Printing its result shows its own HTML document.
 
 ### Turning it off
