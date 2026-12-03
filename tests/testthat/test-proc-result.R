@@ -9,6 +9,7 @@ test_that("the result object has the fields of spec 12 and validates them", {
       "tables",
       "out",
       "listing",
+      "lst",
       "messages",
       "status",
       "macro",

@@ -173,13 +173,15 @@ print.sasonr_result <- function(x, ...) {
   }
   # "html" without an HTML document to show prints the listing
   if (mode %in% c("all", "listing", "both") || !show_html) {
+    # the pages of the listing separated by a blank line
+    lst <- lst_console(attr(x, "listing_pages", exact = TRUE) %||% x$listing)
     if (mode == "all") {
-      if (length(x$listing) > 0) {
+      if (length(lst) > 0) {
         result_print_heading("Listing")
-        cat(result_trim_end(x$listing), sep = "\n")
+        cat(result_trim_end(lst), sep = "\n")
       }
-    } else if (length(x$listing) > 0) {
-      cat(x$listing, sep = "\n")
+    } else if (length(lst) > 0) {
+      cat(lst, sep = "\n")
     } else {
       cat("(no listing)\n")
     }

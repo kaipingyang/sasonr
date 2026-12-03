@@ -665,9 +665,12 @@ listing_base_print <- function(tb, ls) {
     f <- formatC(s, width = if (kind[j] == "c") -fws[j] else fws[j])
     formatC(paste0(strrep(" ", off[j]), f), width = -widths[j])
   }
-  # the cells of columns `js` joined by the gaps after each but the last
+  # the cells of columns `js` joined by the gaps after each but the last (a
+  # line of blank values stays a line of the page: its blanks are kept)
   line_of <- function(cells, gaps = rep(gap, length(cells) - 1L)) {
-    sas_rt_rtrim(paste0(cells, c(strrep(" ", gaps), ""), collapse = ""))
+    l <- paste0(cells, c(strrep(" ", gaps), ""), collapse = "")
+    t <- sas_rt_rtrim(l)
+    if (nzchar(t)) t else l
   }
   head_of <- function(js, gaps) {
     nl <- max(vapply(heads[js], length, 1L))

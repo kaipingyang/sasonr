@@ -720,13 +720,18 @@ univ_location_tests <- function(x, mu0 = 0) {
 }
 
 # The listing of PROC UNIVARIATE headed by the TITLE lines `titles` (those
-# of the settings; registry `titles`, proc_listing_titles()): the titles
-# above the page of each analysis variable (one table each).
+# of the settings; registry `titles`, proc_listing_titles()): the page of
+# each analysis variable (one table each), the titles at the top of every
+# page (lst_paginate()).
 univ_listing_titles <- function(titles, tables) {
-  do.call(
-    lst_c,
-    lapply(tables, function(t) sas_rt_titles_once(titles, attr(t, "lines", exact = TRUE)))
-  )
+  pages <- lapply(tables, function(t) attr(t, "lines", exact = TRUE))
+  pages <- pages[lengths(pages) > 0L]
+  if (!length(pages)) {
+    return(character())
+  }
+  # each analysis variable starts a page
+  parts <- unlist(lapply(pages, function(p) list(lst_page_break(), p)), recursive = FALSE)
+  do.call(lst_c, c(list(lst_title_mark(titles)), parts))
 }
 
 # The procedure form (spec 12) ------------------------------------------------

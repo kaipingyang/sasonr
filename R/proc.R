@@ -6,8 +6,8 @@
 # System options OPTIONS accepts.  LINESIZE, NOTES, SYNTAXCHECK and the
 # listing layout options (CENTER, DATE, NUMBER, PAGESIZE, FORMDLIM) are kept in
 # the session (engine_global()); procedure output written under CENTER, DATE
-# or NUMBER, under a FORMDLIM= other than a blank (from the second output on)
-# or longer than one page of a finite PAGESIZE= fails loud
+# or NUMBER, under a FORMDLIM= of more than one character or longer than one
+# page of a finite PAGESIZE= fails loud
 # (engine_add_listing(), run.R).
 # PAGENO= only changes the page numbers, which are written only under NUMBER.
 # SOURCE / NOSOURCE turn the source echo of the rich log views on and off

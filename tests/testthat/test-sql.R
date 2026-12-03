@@ -249,8 +249,7 @@ test_that("SELECT writes a SAS-style report to the listing", {
       "      id  g         X val",
       strrep("-", 25),
       "       1  A          10.0",
-      "       2  B             .",
-      ""
+      "       2  B             ."
     )
   )
 })

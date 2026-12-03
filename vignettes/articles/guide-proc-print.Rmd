@@ -71,7 +71,7 @@ Numbers without a format share the number of decimals of their column.
 Character values are on the left, numbers on the right.
 
 ```{r}
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ### The HTML document
@@ -102,7 +102,7 @@ res <- sas_run(paste(
   prog,
   "proc print data=vitals; id subj; var visit sbp dbp; run;"
 ))
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ```{r, echo = FALSE}
@@ -129,7 +129,7 @@ proc print data=v2 noobs split='/';
   var subj sbp dbp;
 run;"
 ))
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ```{r, echo = FALSE}
@@ -155,7 +155,7 @@ proc print data=vitals noobs;
   sum sbp;
 run;"
 ))
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ```{r, echo = FALSE}
@@ -174,7 +174,7 @@ proc print data=vitals noobs n;
   var subj sbp;
 run;"
 ))
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ```{r, echo = FALSE}
@@ -210,7 +210,7 @@ run;
 proc print data=w noobs;
 run;
 "
-cat(sas_run(wide)$listing, sep = "\n")
+cat(sas_listing(sas_run(wide)), sep = "\n")
 ```
 
 ## Run the step in a session

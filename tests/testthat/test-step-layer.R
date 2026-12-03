@@ -36,22 +36,30 @@ test_that("proc_input() reads the first registered input role: COMPARE's BASE=",
 })
 
 test_that("proc_listing_titles() heads a listing with the TITLE lines of the settings", {
+  # the listing file lines of a step listing (FORMDLIM='', the first output)
+  pg <- function(x) {
+    sasonr:::lst_text(sasonr:::lst_paginate(
+      x,
+      list(formdlim = "", linesize = 132L, center = FALSE),
+      TRUE
+    ))
+  }
   lst <- c("line 1", "line 2")
   expect_identical(
-    sasonr:::proc_listing_titles("means", c("T1", "T2"), lst),
+    pg(sasonr:::proc_listing_titles("means", c("T1", "T2"), lst)),
     c("T1", "T2", "", lst)
   )
-  expect_identical(sasonr:::proc_listing_titles("summary", character(), lst), lst)
+  expect_identical(pg(sasonr:::proc_listing_titles("summary", character(), lst)), lst)
   # no listing: no titles
   expect_length(sasonr:::proc_listing_titles("means", "T1", character()), 0L)
   # procedures outside the registry (CONTENTS) and without a placement of their own
-  expect_identical(sasonr:::proc_listing_titles("contents", "T1", lst), c("T1", "", lst))
+  expect_identical(pg(sasonr:::proc_listing_titles("contents", "T1", lst)), c("T1", "", lst))
   expect_identical(sasonr:::proc_listing_titles("freq", "T1", lst), sas_rt_titles_once("T1", lst))
-  # UNIVARIATE: above the page of each analysis variable
+  # UNIVARIATE: the page of each analysis variable, under the titles
   tabs <- list(structure(list(), lines = c("a1", "a2")), structure(list(), lines = "b1"))
   expect_identical(
-    as.character(sasonr:::proc_listing_titles("univariate", "T1", c("a1", "a2", "b1"), tabs)),
-    c("T1", "", "a1", "a2", "T1", "", "b1")
+    pg(sasonr:::proc_listing_titles("univariate", "T1", c("a1", "a2", "b1"), tabs)),
+    c("T1", "", "a1", "a2", "\fT1", "", "b1")
   )
   expect_identical(
     sasonr:::proc_listing_titles("univariate", "T1", c("a1", "a2", "b1"), tabs),

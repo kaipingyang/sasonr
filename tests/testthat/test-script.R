@@ -418,7 +418,7 @@ proc transpose data=a out=t; var x; run;"
     s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
   }
   r <- sas_run(code)
-  expect_identical(sas_listing(s), r$listing)
+  expect_identical(sas_listing(s), sas_listing(r))
   expect_identical(sas_work(s)$t, r$work$t)
 })
 
@@ -436,7 +436,7 @@ proc tabulate data=a; class g; class h; var x; table g all, x*(sum mean); table 
     s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
   }
   r <- sas_run(code)
-  expect_identical(sas_listing(s), r$listing)
+  expect_identical(sas_listing(s), sas_listing(r))
 })
 
 test_that("a script node's lang runs a step whose vectorised code falls back row by row", {
@@ -511,7 +511,7 @@ test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
   )))
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
-  expect_identical(sas_listing(env$s), r$listing)
+  expect_identical(sas_listing(env$s), sas_listing(r))
   # a source that is not the step of the arguments fails
   s <- sas_session(work = list(a = data.frame(id = c(2, 1))))
   expect_error(
@@ -555,7 +555,7 @@ test_that("PROC MEANS and SUMMARY steps are sas_proc_step() calls; options in `o
   )))
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
-  expect_identical(sas_listing(env$s), r$listing)
+  expect_identical(sas_listing(env$s), sas_listing(r))
   call <- proc_call_of_ir(sas_parse(prog)$steps[[3]])
   expect_identical(
     proc_ir_core(proc_ir_of_call(call, 1L)),
@@ -656,7 +656,7 @@ test_that("sas_expr(), sas_vars() and sas_dataset() mark SAS syntax; the trace u
   )
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
-  expect_identical(sas_listing(env$s), r$listing)
+  expect_identical(sas_listing(env$s), sas_listing(r))
 })
 
 test_that("PROC TRANSPOSE runs as its R call; the procedure form takes the same arguments", {
@@ -703,7 +703,7 @@ test_that("PROC TABULATE runs as its R call; the TABLE statement through sas_tab
     fixed = TRUE
   )
   env <- run_script(sas_script(r))
-  expect_identical(sas_listing(env$s), r$listing)
+  expect_identical(sas_listing(env$s), sas_listing(r))
   expect_error(sas_tabulate_table("sex all, ("), class = "sasonr_error")
   # a step with a feature outside the scope still fails loud as before
   expect_error(
@@ -725,7 +725,7 @@ test_that("an option named like a statement: TABULATE FORMAT= and TRANSPOSE LABE
     fixed = TRUE
   )
   env <- run_script(sas_script(r))
-  expect_identical(sas_listing(env$s), r$listing)
+  expect_identical(sas_listing(env$s), sas_listing(r))
   # TRANSPOSE: the LABEL= option and the LABEL statement in one step
   prog <- "data t;\n  input g $ v;\n  datalines;\na 1\nb 2\n;\nrun;\nproc transpose data=t out=w label=lab;\n  var v;\n  label v = 'Value';\nrun;\n"
   r <- sas_run(prog)

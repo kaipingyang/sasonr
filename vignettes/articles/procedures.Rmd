@@ -145,7 +145,8 @@ Each part of a result can also be taken on its own:
 | Function | Gives |
 |---|---|
 | `sas_log(x)` | the log; `echo = FALSE` keeps only the messages |
-| `sas_listing(x)`, `x$listing` | the listing as lines of text |
+| `sas_listing(x)` | the listing as lines of text, one blank line between pages |
+| `x$listing` | the lines of the listing file, with the page breaks of FORMDLIM= |
 | `sas_html(x)`, `x$html` | the HTML document as one string; `file =` writes it |
 | `tibble::as_tibble(x)`, `tidy(x)` | the main table as its ODS OUTPUT data set, with the BY variables in front |
 | `glance(x)` | one row of facts about the step |
@@ -164,8 +165,8 @@ generics::glance(m)
 m$call
 ```
 
-`sas_listing()` of a result on a data frame has no titles and page numbers:
-those belong to a session.
+`sas_listing()` of a result on a data frame has no page numbers; the TITLE
+lines of its settings head each page.
 
 The step above has MAXDEC=, an option of the printed output.
 The ODS OUTPUT data set of a Summary table with MAXDEC= is not supported

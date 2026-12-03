@@ -49,7 +49,7 @@ proc contents data=adsl varnum out=meta noprint;
 run;
 "
 res <- sas_run(prog)
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 res$work$meta[, c("NAME", "TYPE", "LENGTH", "VARNUM", "LABEL", "FORMAT")]
 ```
 

@@ -93,6 +93,7 @@ ods_output.R,engine
 ods_html.R,engine
 ods_rtf.R,engine
 listing_center.R,engine
+listing_pages.R,engine
 export.R,engine
 sashelp.R,engine
 run.R,engine

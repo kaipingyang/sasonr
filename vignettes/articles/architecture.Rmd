@@ -299,7 +299,12 @@ at the end.
   console, or as HTML.
 * **Listing.** Each procedure renders its ODS tables as text with the listing
   template of each table. The listing has the layout of
-  `NODATE NONUMBER FORMDLIM=' ' PAGESIZE=MAX`, with `CENTER` or `NOCENTER`.
+  `NODATE NONUMBER PAGESIZE=MAX`, with `CENTER` or `NOCENTER`.
+  Every procedure starts a new page. A page starts with the page break of
+  `FORMDLIM=`: a form feed at the start of its first line (`FORMDLIM=''`,
+  the default of a session, from the second page on), or a line of that
+  character between two lines holding one blank. Then come the TITLE lines and one
+  blank line, then the output.
   New sessions start at `NOCENTER`; `options(sasonr.center = TRUE)` starts
   them at `CENTER`.
 * **HTML.** `sas_html()` builds one document from the ODS tables of a result, with
@@ -313,7 +318,7 @@ at the end.
 A procedure that writes output fails loud in these cases:
 
 * while `DATE` or `NUMBER` is set;
-* while `FORMDLIM=` is not a blank (from the second page on);
+* while `FORMDLIM=` has more than one character;
 * with more lines than fit on one page of a finite `PAGESIZE=`;
 * under `CENTER`, for output whose centring is not implemented.
 

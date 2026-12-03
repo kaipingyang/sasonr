@@ -50,14 +50,14 @@ run;
 
 ```{r}
 res <- sas_run(paste(prog, "proc freq data=ae; tables sev; run;"))
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ### Two-way tables
 
 ```{r}
 res <- sas_run(paste(prog, "proc freq data=ae; tables arm*sev; run;"))
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ### The HTML document
@@ -185,8 +185,8 @@ f <- ae |> sas_proc_freq(tables = sas_freq_tables("sev"))
 f
 ```
 
-`sas_listing()` gives the listing of the same result, without titles and page
-numbers (they belong to a session):
+`sas_listing()` gives the listing of the same result, without page numbers
+(the TITLE lines of its settings, none here, would head each page):
 
 ```{r}
 cat(sas_listing(f), sep = "\n")

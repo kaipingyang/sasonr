@@ -60,7 +60,7 @@ proc tabulate data=trial;
   table sex all, arm*n;
 run;"
 ))
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ### Statistics of an analysis variable
@@ -75,7 +75,7 @@ proc tabulate data=trial;
   table arm all, age*(n mean min max);
 run;"
 ))
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ### The HTML document

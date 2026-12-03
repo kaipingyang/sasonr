@@ -9,6 +9,7 @@ sas_settings(
   linesize = 132L,
   pagesize = Inf,
   center = settings_default_center(),
+  formdlim = settings_default_formdlim(),
   formats = list(),
   ods_output = list(),
   ods_trace = FALSE,
@@ -27,6 +28,11 @@ number of at least 15.}
 \item{center}{CENTER (\code{TRUE}) or NOCENTER (\code{FALSE}). The default is the
 CENTER setting of a new session (\code{options(sasonr.center)}).}
 
+\item{formdlim}{FORMDLIM: \code{""} (a form feed starts each page after the
+first, the default) or one character, written over the line between two
+lines holding one blank at the start of each page. The default is the
+FORMDLIM= setting of a new session (\code{options(sasonr.formdlim)}).}
+
 \item{formats}{The user format catalog: a catalog from \code{\link[=sas_proc_format]{sas_proc_format()}}
 (several combined with \code{c()}), or a named list of format definitions,
 keyed \code{"value:name"}, \code{"value:$name"} or \code{"invalue:name"}. The snapshot
@@ -43,7 +49,7 @@ the printed output.}
 }
 \value{
 A \code{sasonr_settings} object (a list with the fields \code{linesize},
-\code{pagesize}, \code{center}, \code{formats}, \code{ods_output}, \code{ods_trace} and
+\code{pagesize}, \code{center}, \code{formdlim}, \code{formats}, \code{ods_output}, \code{ods_trace} and
 \code{titles}). Printing it shows a short summary.
 }
 \description{

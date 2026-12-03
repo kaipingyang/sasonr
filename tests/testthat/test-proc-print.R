@@ -111,7 +111,7 @@ test_that("a heading piece still longer than the column splits again at an under
   )
   lst <- r$listing
   expect_identical(
-    lst[2:4],
+    lst[1:3],
     c("       abcd_", "       efgh_    Var_Mean_", "Obs     ijkl     Std_Dev")
   )
 })

@@ -162,8 +162,10 @@ SasSession <- R6::R6Class(
 # The listing layout starts at NOCENTER (a listing read in the R console has
 # no use for the blank margin of centred output; the R option
 # sasonr.center = TRUE or the environment variable SASONR_CENTER=TRUE start at
-# CENTER, the SAS default) NODATE NONUMBER FORMDLIM=' '
-# PAGESIZE=MAX; DATE, NUMBER, another FORMDLIM= or PAGESIZE= fail loud when a
+# CENTER, the SAS default) NODATE NONUMBER FORMDLIM='' (the R option
+# sasonr.formdlim or the environment variable SASONR_FORMDLIM give another
+# start value) PAGESIZE=MAX; DATE, NUMBER, a FORMDLIM= of more than one character or
+# PAGESIZE= fail loud when a
 # procedure writes output under them, as does CENTER for output whose
 # centring is not implemented (engine_add_listing(), listing_center.R).  Options whose
 # only implemented value is the SAS default are not session fields: other
@@ -186,7 +188,7 @@ new_session_options <- function() {
   o$date <- FALSE
   o$number <- FALSE
   o$pagesize <- Inf
-  o$formdlim <- " "
+  o$formdlim <- settings_default_formdlim()
   o
 }
 

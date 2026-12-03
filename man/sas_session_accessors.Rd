@@ -24,8 +24,9 @@ sas_session_close(session)
 }
 \arguments{
 \item{session}{A session from \code{\link[=sas_session]{sas_session()}}; for \code{sas_listing()} also
-the result of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}: its listing, headed by
-the TITLE lines of its settings, without page numbers).}
+the result of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}: its listing, each page
+headed by the TITLE lines of its settings, without page numbers) or of
+\code{\link[=sas_run]{sas_run()}}.}
 
 \item{trim}{\code{TRUE} (trailing blanks of character values removed) or
 \code{FALSE} (the values as stored, padded to the variable length).}
@@ -46,7 +47,10 @@ mode.}
 \value{
 \code{sas_work()}: named list of tibbles. \code{sas_meta()}: named list of
 variable metadata. \code{sas_macro_vars()}: named list of character values.
-\code{sas_listing()}: character vector. \code{sas_session_add()}, \code{sas_session_close()}:
+\code{sas_listing()}: character vector, the listing as printed in the
+console: the pages one after the other, separated by one blank line
+(\code{res$listing} holds the lines of the listing file, with the page
+breaks of FORMDLIM=). \code{sas_session_add()}, \code{sas_session_close()}:
 the session, invisibly.
 }
 \description{

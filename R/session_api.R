@@ -65,8 +65,9 @@ check_session <- function(session) {
 #' as a rename (with a message); two or more such columns are an error.
 #'
 #' @param session A session from [sas_session()]; for `sas_listing()` also
-#'   the result of a procedure ([sas_proc_means()]: its listing, headed by
-#'   the TITLE lines of its settings, without page numbers).
+#'   the result of a procedure ([sas_proc_means()]: its listing, each page
+#'   headed by the TITLE lines of its settings, without page numbers) or of
+#'   [sas_run()].
 #' @param trim `TRUE` (trailing blanks of character values removed) or
 #'   `FALSE` (the values as stored, padded to the variable length).
 #' @param work Named list of data frames to add to (or replace in) `WORK`.
@@ -81,7 +82,10 @@ check_session <- function(session) {
 #'   `"automatic"` (automatic macro variables such as `SYSCC`).
 #' @return `sas_work()`: named list of tibbles. `sas_meta()`: named list of
 #'   variable metadata. `sas_macro_vars()`: named list of character values.
-#'   `sas_listing()`: character vector. `sas_session_add()`, `sas_session_close()`:
+#'   `sas_listing()`: character vector, the listing as printed in the
+#'   console: the pages one after the other, separated by one blank line
+#'   (`res$listing` holds the lines of the listing file, with the page
+#'   breaks of FORMDLIM=). `sas_session_add()`, `sas_session_close()`:
 #'   the session, invisibly.
 #' @examples
 #' s <- sas_session()
@@ -138,16 +142,14 @@ sas_macro_vars <- function(session, scope = c("global", "automatic")) {
 #' @rdname sas_session_accessors
 #' @export
 sas_listing <- function(session) {
-  # the listing of a procedure result: its table blocks, not paginated
-  if (inherits(session, "sasonr_proc_result")) {
-    return(as.character(session$listing))
-  }
-  # the listing of a program result (sas_run()): the same as `res$listing`
-  if (inherits(session, "sasonr_result")) {
-    return(session$listing)
+  # the listing as the console shows it: one blank line between pages, no
+  # form feeds or FORMDLIM= lines (`$listing` of a result: the lines of the
+  # listing file)
+  if (inherits(session, c("sasonr_proc_result", "sasonr_result"))) {
+    return(lst_console(attr(session, "listing_pages", exact = TRUE) %||% session$listing))
   }
   check_session(session)
-  session$listing
+  lst_console(session$listing)
 }
 
 #' @rdname sas_session_accessors

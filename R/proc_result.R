@@ -7,10 +7,13 @@
 # Fields:
 #   tables    the ODS tables (sasonr_ods_table), in order
 #   out       the OUT= (and ODS OUTPUT) data sets: named list of list(data, meta)
-#   listing   the listing lines of the step (lst object, listing_center.R),
-#             not paginated: no page numbers; a procedure with its procedure
-#             form starts it with the TITLE lines of its settings, the others
-#             have none
+#   listing   the lines of the listing file of the step, its pages written
+#             under the FORMDLIM= of its settings (listing_pages.R); no page
+#             numbers
+#   lst       the listing of the step with its marks (lst object,
+#             listing_center.R; the TITLE lines of the settings and the page
+#             breaks, listing_pages.R): what the session merge writes to the
+#             session listing
 #   messages  the WARNINGs and NOTEs of the computation, in order
 #   status    "ok" (a procedure that stops raises a condition today)
 #   macro     automatic macro variables the step sets: named list of
@@ -37,6 +40,7 @@ proc_result_fields <- c(
   "tables",
   "out",
   "listing",
+  "lst",
   "messages",
   "status",
   "macro",
@@ -66,6 +70,7 @@ new_sasonr_proc_result <- function(
   tables = list(),
   out = list(),
   listing = character(),
+  lst = character(),
   messages = character(),
   status = "ok",
   macro = list(),
@@ -81,6 +86,7 @@ new_sasonr_proc_result <- function(
       tables = tables,
       out = out,
       listing = listing,
+      lst = lst,
       messages = messages,
       status = status,
       macro = macro,
@@ -125,6 +131,9 @@ validate_sasonr_proc_result <- function(x) {
   }
   if (!is.character(x$listing) || anyNA(x$listing)) {
     bad("`listing` must be character lines")
+  }
+  if (!is.character(x$lst) || anyNA(x$lst)) {
+    bad("`lst` must be character lines")
   }
   if (!is.character(x$messages) || anyNA(x$messages)) {
     bad("`messages` must be a character vector")

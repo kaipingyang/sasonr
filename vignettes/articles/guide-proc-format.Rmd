@@ -50,7 +50,7 @@ run;
 proc print data=pts noobs; run;
 "
 )
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ## 2. The R call: a format catalog

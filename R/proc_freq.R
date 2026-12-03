@@ -1129,7 +1129,12 @@ freq_listing_tables <- function(tables, center) {
       lst <- lst_c(
         lst,
         if (!is.null(by)) {
-          lst_c(lst_by_block("", by$text), lst_lines(c("The FREQ Procedure", "")))
+          # each BY group starts a new page
+          lst_c(
+            lst_page_break(),
+            lst_by_block(character(), by$text),
+            lst_lines(c("The FREQ Procedure", ""))
+          )
         } else if (last == 0L) {
           lst_lines(c("The FREQ Procedure", ""))
         }
@@ -1137,31 +1142,34 @@ freq_listing_tables <- function(tables, center) {
       last <- k
     }
     tpl <- attr(tb, "template", exact = TRUE)
-    lst <- lst_c(
-      lst,
-      freq_center_units(
-        switch(
-          tpl,
-          base.freq.oneway = freq_oneway_listing(tb),
-          base.freq.crosstab = freq_crosstab_listing(tb),
-          base.freq.list = freq_list_listing(tb),
-          base.freq.chisq = freq_chisq_listing(tb),
-          base.freq.fisher = freq_fisher_listing(tb),
-          base.freq.cmh = freq_cmh_listing(tb),
-          base.freq.commonrr = freq_commonrr_listing(tb),
-          base.freq.breslow = freq_breslow_listing(tb),
-          base.freq.relrisk = ,
-          base.freq.relriskcl = freq_relrisk_listing(tb),
-          base.freq.riskdiff = ,
-          base.freq.riskdiffcl = freq_riskdiff_listing(tb),
-          base.freq.onewaychisq = freq_onewaychisq_listing(tb),
-          base.freq.nlevels = freq_nlevels_listing(tb),
-          attr(tb, "lines", exact = TRUE)
-        ),
+    part <- freq_center_units(
+      switch(
         tpl,
-        center
-      )
+        base.freq.oneway = freq_oneway_listing(tb),
+        base.freq.crosstab = freq_crosstab_listing(tb),
+        base.freq.list = freq_list_listing(tb),
+        base.freq.chisq = freq_chisq_listing(tb),
+        base.freq.fisher = freq_fisher_listing(tb),
+        base.freq.cmh = freq_cmh_listing(tb),
+        base.freq.commonrr = freq_commonrr_listing(tb),
+        base.freq.breslow = freq_breslow_listing(tb),
+        base.freq.relrisk = ,
+        base.freq.relriskcl = freq_relrisk_listing(tb),
+        base.freq.riskdiff = ,
+        base.freq.riskdiffcl = freq_riskdiff_listing(tb),
+        base.freq.onewaychisq = freq_onewaychisq_listing(tb),
+        base.freq.nlevels = freq_nlevels_listing(tb),
+        attr(tb, "lines", exact = TRUE)
+      ),
+      tpl,
+      center
     )
+    # output that repeats the procedure title starts a new page
+    p <- as.character(part)
+    if (length(lst) && identical(trimws(p[nzchar(trimws(p))][1]), "The FREQ Procedure")) {
+      part <- lst_c(lst_page_break(), part)
+    }
+    lst <- lst_c(lst, part)
   }
   lst
 }

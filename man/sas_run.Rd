@@ -40,7 +40,10 @@ afterwards.}
 \value{
 A \code{sasonr_result}: \verb{$log} (the log: the program lines with the
 NOTEs, WARNINGs, ERRORs and PUT output; see \code{\link[=sas_log]{sas_log()}}), \verb{$log_events}
-(a tibble of the log events), \verb{$listing} (procedure output), \verb{$ods} (the
+(a tibble of the log events), \verb{$listing} (procedure output: the lines of
+the listing file, each page headed by the page break of the FORMDLIM=
+option, a line of that character between two lines with one blank, or
+a form feed at the start of its first line under \code{FORMDLIM=''}), \verb{$ods} (the
 ODS tables of the procedure output in output order, each a
 \code{sasonr_ods_table}; in strict mode the PROC FREQ statistic tables whose
 full-precision values are not supported yet are left out, their names in the
@@ -75,5 +78,5 @@ proc print data=class; run;
 "
 )
 res$work$class
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 }

@@ -27,11 +27,9 @@
 #   - leaves flow over panels of at most LINESIZE characters; each panel
 #     repeats the row titles and the heading rows (cut to the panel's
 #     leaves); a non-last panel is followed by a blank line and
-#     `(Continued)`; each panel and each table starts a new page (three blank
-#     lines under FORMDLIM=' ')
+#     `(Continued)`; each panel and each table starts a new page (a
+#     page-break element, listing_pages.R)
 # Shapes outside these rules fail loud.
-
-tab_page_break <- c("", "", "")
 
 # The listing of the tables of one step.  Returns the lines with attribute
 # `pages` (the number of pages written).
@@ -62,7 +60,7 @@ tab_listing_tables <- function(tables, ls) {
     panels <- listing_base_tabulate(tb, ls)
     for (k in seq_along(panels)) {
       if (pages > 0L) {
-        add(tab_page_break, own = TRUE)
+        add(as.character(lst_page_break()), own = TRUE)
       }
       if (k == 1L && !is.null(by) && !identical(by$group, group)) {
         groups[[length(groups) + 1L]] <- list(
@@ -107,9 +105,10 @@ tab_byval_title <- function(titles, values, info) {
 
 # The listing of PROC TABULATE headed by the TITLE lines `titles` (those of
 # the settings; registry `titles`, proc_listing_titles()): `r` holds the
-# listing, its pages and its BY groups.  The titles and a blank line go above
-# the output of a step that prints one page, and above each BY group (with
-# #BYVAL); titles above a step or a BY group of several pages fail loud.
+# listing, its pages and its BY groups.  The titles head the pages (the
+# paging of the listing writes them, lst_paginate()) of a step that prints
+# one page, and each BY group (with #BYVAL); titles above a step or a BY
+# group of several pages fail loud.
 tab_listing_titles <- function(titles, r) {
   groups <- r$groups
   if (!is.null(groups)) {
@@ -120,19 +119,21 @@ tab_listing_titles <- function(titles, r) {
     if (any(vapply(groups, `[[`, 1L, "pages") > 1L)) {
       abort_unsupported("TITLE lines above a PROC TABULATE BY group of more than one page")
     }
-    lst <- as.character(r$listing)
-    out <- character()
+    lst <- r$listing
+    parts <- list()
     from <- 1L
     for (g in groups) {
-      out <- c(
-        out,
-        lst[seq_len(g$at - 1L)[seq_len(g$at - 1L) >= from]],
-        tab_byval_title(titles, g$values, g$info),
-        ""
+      before <- seq_len(g$at - 1L)
+      parts <- c(
+        parts,
+        list(
+          lst_sub(lst, before[before >= from]),
+          lst_title_mark(tab_byval_title(titles, g$values, g$info))
+        )
       )
       from <- g$at
     }
-    return(c(out, lst[from:length(lst)]))
+    return(do.call(lst_c, c(parts, list(lst_sub(lst, from:length(lst))))))
   }
   if (length(titles) > 0L && isTRUE(r$pages > 1L)) {
     abort_unsupported("TITLE lines above a PROC TABULATE output of more than one page")

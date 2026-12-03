@@ -84,7 +84,7 @@ proc print data=graded noobs; where LBSTRESN > 40; run;
 "
   res <- sas_run(code)
   expect_equal(
-    squish(res$listing),
+    squish(sas_listing(res)),
     c(
       "Obs USUBJID LBSTRESN ratio",
       "1 01-001 45 1.125",
@@ -113,7 +113,7 @@ proc print data=f; run;
 "
   res <- sas_run(code)
   expect_equal(
-    squish(res$listing),
+    squish(sas_listing(res)),
     c("Obs name age", "3 Cy 13", "4 Di 14", "Obs x y z", "1 0.3 0.33333 2.5")
   )
 })
@@ -180,10 +180,12 @@ test_that("listing layout options fail loud only when procedure output is writte
   # PAGESIZE: an output that fits on one page runs, a longer one fails loud
   expect_identical(sas_run(paste("options ps = 60;", prt))$status, "ok")
   expect_error(sas_run(paste("options ps = 20;", prt)), class = "sasonr_unsupported")
-  # FORMDLIM: the delimiter line is written from the second page on
-  expect_identical(sas_run(paste("options formdlim = '-';", prt))$status, "ok")
+  # FORMDLIM: a one-character delimiter heads every page, a longer one fails loud
+  two <- paste(prt, "proc print data = a; run;")
+  r <- sas_run(paste("options formdlim = '-';", two))
+  expect_identical(sum(r$listing == strrep("-", 132)), 2L)
   expect_error(
-    sas_run(paste("options formdlim = '-';", prt, "proc print data = a; run;")),
+    sas_run(paste("options formdlim = '-=';", prt)),
     class = "sasonr_unsupported"
   )
   # the settings persist in a session

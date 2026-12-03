@@ -26,6 +26,10 @@
 #'   number of at least 15.
 #' @param center CENTER (`TRUE`) or NOCENTER (`FALSE`). The default is the
 #'   CENTER setting of a new session (`options(sasonr.center)`).
+#' @param formdlim FORMDLIM: `""` (a form feed starts each page after the
+#'   first, the default) or one character, written over the line between two
+#'   lines holding one blank at the start of each page. The default is the
+#'   FORMDLIM= setting of a new session (`options(sasonr.formdlim)`).
 #' @param formats The user format catalog: a catalog from [sas_proc_format()]
 #'   (several combined with `c()`), or a named list of format definitions,
 #'   keyed `"value:name"`, `"value:$name"` or `"invalue:name"`. The snapshot
@@ -37,7 +41,7 @@
 #' @param titles The TITLE lines (a character vector, TITLE1 first) that head
 #'   the printed output.
 #' @return A `sasonr_settings` object (a list with the fields `linesize`,
-#'   `pagesize`, `center`, `formats`, `ods_output`, `ods_trace` and
+#'   `pagesize`, `center`, `formdlim`, `formats`, `ods_output`, `ods_trace` and
 #'   `titles`). Printing it shows a short summary.
 #' @seealso [sas_proc_means()], [sas_proc_step()].
 #' @examples
@@ -64,6 +68,7 @@ sas_settings <- function(
   linesize = 132L,
   pagesize = Inf,
   center = settings_default_center(),
+  formdlim = settings_default_formdlim(),
   formats = list(),
   ods_output = list(),
   ods_trace = FALSE,
@@ -77,6 +82,7 @@ sas_settings <- function(
       linesize = !missing(linesize),
       pagesize = !missing(pagesize),
       center = !missing(center),
+      formdlim = !missing(formdlim),
       formats = !missing(formats),
       ods_output = !missing(ods_output),
       ods_trace = !missing(ods_trace),
@@ -106,6 +112,7 @@ sas_settings <- function(
     linesize = linesize,
     pagesize = pagesize,
     center = center,
+    formdlim = formdlim,
     formats = formats,
     ods_output = ods_output,
     ods_trace = ods_trace,
@@ -118,10 +125,18 @@ settings_default_center <- function() {
   isTRUE(getOption("sasonr.center", identical(toupper(Sys.getenv("SASONR_CENTER")), "TRUE")))
 }
 
+# The FORMDLIM= default of a new session (new_session_options()): '', as in
+# SAS; the R option sasonr.formdlim or the environment variable
+# SASONR_FORMDLIM give another one.
+settings_default_formdlim <- function() {
+  as.character(getOption("sasonr.formdlim", Sys.getenv("SASONR_FORMDLIM", "")))
+}
+
 new_sas_settings <- function(
   linesize = 132L,
   pagesize = Inf,
   center = FALSE,
+  formdlim = "",
   formats = list(),
   ods_output = list(),
   ods_trace = FALSE,
@@ -132,6 +147,7 @@ new_sas_settings <- function(
       linesize = linesize,
       pagesize = pagesize,
       center = center,
+      formdlim = formdlim,
       formats = formats,
       ods_output = ods_output,
       ods_trace = ods_trace,
@@ -146,7 +162,16 @@ validate_sas_settings <- function(x) {
   if (!inherits(x, "sasonr_settings")) {
     bad("not a sasonr_settings object")
   }
-  need <- c("linesize", "pagesize", "center", "formats", "ods_output", "ods_trace", "titles")
+  need <- c(
+    "linesize",
+    "pagesize",
+    "center",
+    "formdlim",
+    "formats",
+    "ods_output",
+    "ods_trace",
+    "titles"
+  )
   if (!identical(names(unclass(x)), need)) {
     bad(paste0("the fields must be ", paste(need, collapse = ", ")))
   }
@@ -166,6 +191,9 @@ validate_sas_settings <- function(x) {
   }
   if (!rlang::is_bool(x$center)) {
     bad("`center` must be TRUE or FALSE")
+  }
+  if (!rlang::is_string(x$formdlim) || nchar(x$formdlim) > 1L) {
+    bad("`formdlim` must be \"\" or one character")
   }
   if (!rlang::is_bool(x$ods_trace)) {
     bad("`ods_trace` must be TRUE or FALSE")
@@ -205,6 +233,7 @@ settings_of_session <- function(s) {
     linesize = o$linesize %||% 132L,
     pagesize = o$pagesize %||% Inf,
     center = isTRUE(o$center),
+    formdlim = o$formdlim %||% "",
     formats = catalog,
     ods_output = s$ods_output %||% list(),
     ods_trace = isTRUE(s$ods_trace),

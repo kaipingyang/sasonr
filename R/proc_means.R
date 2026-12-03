@@ -800,9 +800,10 @@ means_stat_gate <- function(spec, line) {
 
 # Run time ------------------------------------------------------------------------
 
-# Titles go above the first page of a procedure's output.
-#' TITLE lines and a blank line before a procedure's listing (none when the
-#' procedure writes no listing)
+# The TITLE lines of a procedure's output: the paging of the listing writes
+# them and a blank line at the top of every page.
+#' TITLE lines of a procedure's listing (none when the procedure writes no
+#' listing)
 #' @param titles The TITLE lines.
 #' @param lst The listing lines of the procedure.
 #' @export
@@ -811,7 +812,8 @@ sas_rt_titles_once <- function(titles, lst) {
   if (length(lst) == 0) {
     return(character())
   }
-  lst_c(lst_lines(c(titles, if (length(titles) > 0) "")), lst)
+  # the TITLE lines head every page of the listing (lst_paginate())
+  lst_c(lst_title_mark(titles), lst)
 }
 
 # Quantile of sorted values `x` (frequencies already expanded) by QNTLDEF.

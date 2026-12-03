@@ -50,7 +50,7 @@ test_that("crosstabulation listing and OUTPCT", {
     freq_data,
     "proc freq data=d; tables trt*resp / outpct out=o; weight n; run;"
   ))
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_equal(
     l[2:8],
     c(
@@ -387,7 +387,7 @@ A Z 2
 run;
 proc freq data=d; weight cnt; tables trt*cat / chisq; run;"
   )
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_identical(utils::tail(l, 1), "30.77 53.85 15.38 100.00")
   expect_false(any(startsWith(l, "Statistics for Table")))
   # BY groups repeat the procedure title and print the statistics per group
@@ -406,7 +406,7 @@ run;
 proc sort data=d; by site; run;
 proc freq data=d; weight cnt; by site; tables trt*resp / chisq fisher; run;"
   )
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true(sum(l == "The FREQ Procedure") >= 2L)
   expect_true("site=S1" %in% l)
   expect_true("site=S2" %in% l)
@@ -423,7 +423,7 @@ B No 15
 run;
 proc freq data=d; weight cnt; tables trt*resp / chisq; exact chisq; run;"
   )
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true("Pearson Chi-Square Test" %in% l)
   expect_true("Likelihood Ratio Chi-Square Test" %in% l)
   expect_true("Mantel-Haenszel Chi-Square Test" %in% l)
@@ -439,7 +439,7 @@ C 35
 run;
 proc freq data=d; weight cnt; tables cat / chisq testp=(0.2 0.3 0.5); run;"
   )
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true("Test Cumulative Cumulative" %in% l)
   expect_true(any(grepl("^A 18 22\\.50 20\\.00 18 22\\.50$", l)))
   expect_true("for Specified Proportions" %in% l)
@@ -492,7 +492,7 @@ B Yes
 run;
 proc freq data=d; tables trt*resp / chisq missprint; run;"
   )
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true("Col Pct | |No |Yes | Total" %in% l)
   expect_true("| 1 | 1 | 1 | ." %in% l)
   expect_true(any(grepl("^A \\| 1 \\| 3 \\| 7 \\| 10$", l)))
@@ -521,7 +521,7 @@ S3 B No 6
 run;
 proc freq data=d; weight cnt; tables site*trt*resp / cmh; run;"
   res <- sas_run(code)
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true(sum(l == "The FREQ Procedure") >= 2L)
   expect_true("Summary Statistics for trt by resp" %in% l)
   expect_true("Controlling for site" %in% l)
@@ -541,7 +541,7 @@ proc freq data=d; weight cnt; tables site*trt*resp / cmh; run;"
   expect_identical(utils::tail(l, 1), "Total Sample Size = 89")
   # per-stratum CHISQ blocks
   res <- sas_run(sub("cmh", "cmh chisq", code))
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true("Statistics for Table 1 of trt by resp" %in% l)
   expect_true("Controlling for site=S1" %in% l)
   expect_true("Chi-Square 1 2.1429 0.1432" %in% l)
@@ -571,7 +571,7 @@ S2 3 3 7
 run;
 proc freq data=d; weight cnt; tables site*dose*sev / cmh scores=rank; run;"
   res <- sas_run(code2)
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true("Cochran-Mantel-Haenszel Statistics (Based on Rank Scores)" %in% l)
   expect_true("1 Nonzero Correlation 1 14.1941 0.0002" %in% l)
   expect_true("2 Row Mean Scores Differ 2 14.3188 0.0008" %in% l)
@@ -680,7 +680,7 @@ proc freq data=d; weight cnt; tables resp / binomial(p=0.3 level='Yes'); exact b
 
 test_that("listing of statistics and fail-loud surfaces", {
   res <- sas_run(paste(freq_data, "proc freq data=d; tables trt*resp / chisq; weight n; run;"))
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true("Statistics for Table of trt by resp" %in% l)
   expect_true(any(startsWith(l, "Two-sided Pr <= P")))
   # one-way tables accept and ignore the cell statistics options
@@ -723,7 +723,7 @@ test_that("PROC FREQ RISKDIFF / RELRISK print the risk estimates and the OR/RR t
     freq_data,
     "proc freq data=d; tables trt*resp / relrisk riskdiff; weight n; run;"
   ))
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   # table fixture: A 32 (13 N / 19 Y), B 29 (20 N / 9 Y), total 61
   expect_true("Column 1 Risk Estimates" %in% l)
   expect_true("Column 2 Risk Estimates" %in% l)
@@ -740,7 +740,7 @@ test_that("PROC FREQ RISKDIFF / RELRISK print the risk estimates and the OR/RR t
     freq_data,
     "proc freq data=d; tables trt*resp / riskdiff(cl=(wald ac ha newcombe)); weight n; run;"
   ))
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true("Confidence Limits for the Risk Difference" %in% l)
   expect_true(any(grepl("^Risk Difference = -0\\.283", l)))
   expect_true(any(grepl("^Agresti-Caffo ", l)))
@@ -757,7 +757,7 @@ B Y 7
 run;
 proc freq data=e; weight w; tables a*b / riskdiff(cl=(wald exact)); exact riskdiff; run;"
   )
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true(any(grepl(
     "^Exact confidence limits for the risk difference are based on a score statistic\\.$",
     l
@@ -835,7 +835,7 @@ test_that("PROC FREQ EXPECTED / DEVIATION / CELLCHI2 add the crosstab cell rows"
     freq_data,
     "proc freq data=d; tables trt*resp / chisq expected deviation cellchi2; weight n; run;"
   ))
-  l <- squish(res$listing)
+  l <- squish(sas_listing(res))
   expect_true(any(grepl("^Expected", l)))
   expect_true(any(grepl("^Deviation", l)))
   expect_true(any(grepl("^Cell Chi-Square", l)))

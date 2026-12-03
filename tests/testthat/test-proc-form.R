@@ -301,8 +301,10 @@ test_that("the step is the procedure on the snapshot merged into the session (pr
   expect_identical(sas_meta(s0)$stats, sas_meta(s1)$stats)
   expect_identical(m$meta, list(stats = sas_meta(s1)$stats))
   expect_identical(m$tables, res$tables)
-  # the listing of the step: the TITLE line heads the procedure's listing
-  expect_identical(as.character(m$listing), sas_listing(s1)[seq_along(m$listing)])
+  # the listing of the step: the procedure's listing with its marks (the
+  # TITLE line heads its pages)
+  expect_identical(m$listing, res$lst)
+  expect_identical(sas_listing(res), sas_listing(s1)[seq_along(sas_listing(res))])
   expect_identical(sas_listing(res)[1:2], c("Lab values", ""))
   expect_error(sasonr:::proc_merge_session(s0, list(), step), class = "sasonr_internal_error")
 })

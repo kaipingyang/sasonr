@@ -82,12 +82,13 @@ show_log_html(res)
 
 ### The listing
 
-`res$listing` holds the procedure output as text.
+`sas_listing(res)` gives the procedure output as text (`res$listing` holds the
+lines of the listing file, with its page breaks).
 It has the title, the procedure title, the CLASS columns and the statistic
 columns, laid out at `LINESIZE` (here with MAXDEC=2):
 
 ```{r}
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 ```
 
 ### The HTML document
@@ -139,7 +140,7 @@ proc means data=trial n mean maxdec=1;
 run;
 "
 )
-cat(res_by$listing, sep = "\n")
+cat(sas_listing(res_by), sep = "\n")
 ```
 
 ```{r, echo = FALSE}

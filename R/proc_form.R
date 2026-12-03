@@ -1230,7 +1230,8 @@ proc_result_obs_line <- function(x) {
 
 #' @export
 format.sasonr_proc_result <- function(x, ...) {
-  lst <- as.character(x$listing)
+  # the pages of the listing separated by a blank line
+  lst <- lst_console(attr(x, "listing_pages", exact = TRUE) %||% x$listing)
   if (!length(lst)) {
     return(proc_result_line(x))
   }

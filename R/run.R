@@ -1870,7 +1870,10 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #'   afterwards.
 #' @return A `sasonr_result`: `$log` (the log: the program lines with the
 #'   NOTEs, WARNINGs, ERRORs and PUT output; see [sas_log()]), `$log_events`
-#'   (a tibble of the log events), `$listing` (procedure output), `$ods` (the
+#'   (a tibble of the log events), `$listing` (procedure output: the lines of
+#'   the listing file, each page headed by the page break of the FORMDLIM=
+#'   option, a line of that character between two lines with one blank, or
+#'   a form feed at the start of its first line under `FORMDLIM=''`), `$ods` (the
 #'   ODS tables of the procedure output in output order, each a
 #'   `sasonr_ods_table`; in strict mode the PROC FREQ statistic tables whose
 #'   full-precision values are not supported yet are left out, their names in the
@@ -1899,7 +1902,7 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #' "
 #' )
 #' res$work$class
-#' cat(res$listing, sep = "\n")
+#' cat(sas_listing(res), sep = "\n")
 #' @export
 sas_run <- function(
   code,
@@ -1991,27 +1994,34 @@ engine_run_partial <- function(code) {
   list(result = res, error = err)
 }
 
-# Append procedure output to the listing of the submission.  sasonr writes
-# the listing in the layout of NOCENTER NODATE NONUMBER FORMDLIM=' '
-# PAGESIZE=MAX.  Other values centre the lines (CENTER), add a header line
-# with the date or page number (DATE, NUMBER), a delimiter line instead of
-# each new page after the first (FORMDLIM=), or break a long output into
-# pages with repeated headings (PAGESIZE=): output written under them fails
-# loud.  An output of at most PAGESIZE - 3 lines fits on one page (margin for
-# the title lines).
+# Append procedure output to the listing of the submission: each step starts
+# a new page, and a page-break element (lst_page_break) in `lst` starts
+# another one (listing_pages.R).  sasonr writes the listing pages under
+# NODATE NONUMBER PAGESIZE=MAX with FORMDLIM=' ', FORMDLIM='' or another
+# one-character FORMDLIM=.  Other values add a header line with the date or
+# page number (DATE, NUMBER), or break a long output into pages with
+# repeated headings (PAGESIZE=): output written under them fails loud.  An
+# output of at most PAGESIZE - 3 lines fits on one page (margin for the
+# title lines).  Under CENTER the lines are centred (listing_center.R).
 engine_add_listing <- function(eng, lst, line = NULL) {
   if (length(lst) == 0) {
     return(invisible())
   }
   o <- eng$session$options
+  first <- length(eng$session$listing) + length(eng$listing) == 0L
+  pages <- if (isTRUE(o$center) && !lst_marked(lst)) {
+    character()
+  } else {
+    lst_paginate(lst, o, first, line)
+  }
+  # the lines of the longest page (TITLE lines included)
+  longest <- max(c(0L, tabulate(cumsum(startsWith(pages, "\f")) + 1L)))
   bad <- c(
     if (isTRUE(o$center) && !lst_marked(lst)) "CENTER",
     if (isTRUE(o$date)) "DATE",
     if (isTRUE(o$number)) "NUMBER",
-    if (!identical(o$formdlim, " ") && length(eng$session$listing) + length(eng$listing) > 0) {
-      "FORMDLIM= other than ' '"
-    },
-    if (length(lst) + 3L > o$pagesize) {
+    if (nchar(o$formdlim) > 1L) "FORMDLIM= of more than one character",
+    if (longest + 3L > o$pagesize) {
       paste0("PAGESIZE=", o$pagesize, " (output longer than one page)")
     }
   )
@@ -2020,16 +2030,13 @@ engine_add_listing <- function(eng, lst, line = NULL) {
       paste0(
         "procedure output under OPTIONS ",
         paste(bad, collapse = ", "),
-        " (only the NODATE NONUMBER FORMDLIM=' ' PAGESIZE=MAX listing is supported, under CENTER for the",
+        " (only the NODATE NONUMBER PAGESIZE=MAX listing is supported, under CENTER for the",
         " outputs whose centring is implemented)"
       ),
       line
     )
   }
-  if (isTRUE(o$center)) {
-    lst <- lst_center(lst, o$linesize)
-  }
-  eng$listing <- c(eng$listing, as.character(lst))
+  eng$listing <- c(eng$listing, pages)
   invisible()
 }
 
@@ -2093,7 +2100,7 @@ engine_result <- function(eng) {
     list(
       log = log_view_plain(ev <- log_result_events(eng), log_echo_default),
       log_events = ev,
-      listing = eng$listing,
+      listing = lst_text(eng$listing),
       ods = freq_ods_strict(eng$ods),
       work = out[dsn],
       meta = eng$session$meta[intersect(dsn, names(eng$session$meta))],
@@ -2112,6 +2119,8 @@ engine_result <- function(eng) {
     ),
     # the procedure outputs of the HTML destination (sas_html())
     html_output = eng$html,
+    # the listing with its page marks (printed by lst_console())
+    listing_pages = eng$listing,
     # the user formats of the session (sas_view() of the result)
     formats = if (length(fmts <- as.list(eng$session$formats))) fmts,
     class = "sasonr_result"

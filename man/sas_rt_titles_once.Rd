@@ -2,8 +2,8 @@
 % Please edit documentation in R/proc_means.R
 \name{sas_rt_titles_once}
 \alias{sas_rt_titles_once}
-\title{TITLE lines and a blank line before a procedure's listing (none when the
-procedure writes no listing)}
+\title{TITLE lines of a procedure's listing (none when the procedure writes no
+listing)}
 \usage{
 sas_rt_titles_once(titles, lst)
 }
@@ -13,7 +13,7 @@ sas_rt_titles_once(titles, lst)
 \item{lst}{The listing lines of the procedure.}
 }
 \description{
-TITLE lines and a blank line before a procedure's listing (none when the
-procedure writes no listing)
+TITLE lines of a procedure's listing (none when the procedure writes no
+listing)
 }
 \keyword{internal}

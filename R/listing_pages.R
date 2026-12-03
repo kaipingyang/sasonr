@@ -1,0 +1,143 @@
+# Pages of the listing.
+#
+# Every procedure (and every DATA step that writes to the print file) starts
+# a new page of the listing; some procedures also start new pages within
+# their output.  A page holds the TITLE lines and a blank line (when there are
+# titles), then the output of the page; the output neither starts nor ends
+# with an empty line.  The TITLE lines are a page header: every page repeats
+# them.
+#
+# The listing of a step (what a procedure gives the session) carries two kinds
+# of mark elements, both starting with "\f\001", which no listing line can
+# start with (a line that starts with a form feed fails loud, lst_paginate()):
+#   - lst_title_mark(titles): the TITLE lines of the pages from here on (a
+#     mark before the first line of a page heads that page);
+#   - lst_page_break(): a new page (with the TITLE lines in force).
+#
+# lst_paginate() writes a step listing as pages of the session listing
+# (`eng$listing`, `session$listing`), which marks the start of each page with
+# one element that begins with a form feed:
+#   - under FORMDLIM='' (the default) a lone "\f": the form feed is the first
+#     character of the first line of the page; the first page of the listing
+#     has none (and no mark);
+#   - under a one-character FORMDLIM= "\f" followed by the delimiter line,
+#     the FORMDLIM= character repeated over the LINESIZE; the listing file
+#     holds a line with one blank, the delimiter line and a line with one
+#     blank, also above the first page.
+# lst_text() writes the lines of the listing file (`res$listing`);
+# lst_console() the lines shown in the R console and given by sas_listing(),
+# where one blank line separates the pages.
+
+lst_mark_prefix <- "\f\001"
+
+lst_title_mark <- function(titles) {
+  lst_lines(paste0(lst_mark_prefix, "t", paste(c("", titles), collapse = "\001")))
+}
+
+lst_page_break <- function() lst_lines(paste0(lst_mark_prefix, "p"))
+
+# Lines `i` of a listing, with their centring units and BY and centring marks.
+lst_sub <- function(lst, i) {
+  out <- as.character(lst)[i]
+  for (a in c("units", "by", "up")) {
+    v <- attr(lst, a, exact = TRUE)
+    if (!is.null(v)) attr(out, a) <- v[i]
+  }
+  out
+}
+
+# The step listing `lst` as pages of the session listing: `o` holds
+# formdlim, linesize and center; `first` is TRUE when the listing it goes to
+# is empty.  `line`: the SAS line for a failure.
+lst_paginate <- function(lst, o, first, line = NULL) {
+  x <- as.character(lst)
+  if (!length(x)) {
+    return(character())
+  }
+  mark <- startsWith(x, lst_mark_prefix)
+  if (any(startsWith(x[!mark], "\f"))) {
+    abort_unsupported("a listing line that starts with a form feed", line)
+  }
+  kind <- ifelse(mark, substr(x, 3L, 3L), "")
+  titles <- character()
+  out <- character()
+  page <- integer()
+  flush <- function() {
+    nz <- page[nzchar(x[page])]
+    if (!length(nz)) {
+      return()
+    }
+    body <- lst_sub(lst, page[page >= nz[1] & page <= nz[length(nz)]])
+    p <- if (length(titles)) lst_c(lst_lines(c(titles, "")), body) else body
+    if (isTRUE(o$center)) {
+      p <- lst_center(p, o$linesize)
+    }
+    out <<- c(
+      out,
+      lst_page_mark(o$formdlim, o$linesize, first && !length(out)),
+      as.character(p)
+    )
+  }
+  for (k in seq_along(x)) {
+    if (!mark[k]) {
+      page <- c(page, k)
+      next
+    }
+    v <- substring(x[k], 4L)
+    if (kind[k] == "p") {
+      flush()
+      page <- integer()
+    } else if (!any(nzchar(x[page]))) {
+      # TITLE lines before the first line of a page head it
+      titles <- strsplit(v, "\001", fixed = TRUE)[[1]][-1]
+    } else {
+      rlang::abort("TITLE lines after the first line of a page", class = "sasonr_internal_error")
+    }
+  }
+  flush()
+  out
+}
+
+# The page mark of a new page: `first` is TRUE for the first page of the
+# listing (NULL: no mark).
+lst_page_mark <- function(formdlim, linesize, first) {
+  if (nzchar(formdlim)) {
+    return(paste0("\f", strrep(formdlim, linesize)))
+  }
+  if (first) NULL else "\f"
+}
+
+# The lines of the listing file for the session listing `x` (its page marks
+# written as the listing file holds them).
+lst_text <- function(x) {
+  x <- as.character(x)
+  mark <- startsWith(x, "\f")
+  if (!any(mark)) {
+    return(x)
+  }
+  out <- vector("list", length(x))
+  ff <- FALSE
+  for (k in seq_along(x)) {
+    if (mark[k]) {
+      d <- substring(x[k], 2L)
+      if (nzchar(d)) {
+        out[[k]] <- c(" ", d, " ")
+      } else {
+        ff <- TRUE
+      }
+    } else {
+      out[[k]] <- if (ff) paste0("\f", x[k]) else x[k]
+      ff <- FALSE
+    }
+  }
+  unlist(out, use.names = FALSE) %||% character()
+}
+
+# The lines shown in the R console for the session listing `x`: one blank
+# line between two pages.
+lst_console <- function(x) {
+  x <- as.character(x)
+  mark <- startsWith(x, "\f")
+  x[mark] <- ""
+  x[!mark | cumsum(!mark) > 0L]
+}

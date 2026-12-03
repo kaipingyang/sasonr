@@ -61,7 +61,7 @@ run;
 %put SYSINFO=&sysinfo;
 "
 )
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 res$work$diffs
 grep("SYSINFO=", res$log, value = TRUE)
 ```

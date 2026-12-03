@@ -292,10 +292,13 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
     function(tb) !identical(attr(tb, "template", exact = TRUE), "base.freq.lines"),
     res$tables
   )
-  validate_sasonr_proc_result(new_sasonr_proc_result(
+  # the listing as pages under the settings (a step's own listing file)
+  marked <- proc_result_pages(listing, settings, spec$line)
+  out <- validate_sasonr_proc_result(new_sasonr_proc_result(
     tables = tables,
     out = res$data,
-    listing = listing,
+    listing = lst_text(marked),
+    lst = listing,
     messages = res$events %||% character(),
     macro = res$macro %||% list(),
     pages = pages,
@@ -306,6 +309,23 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
       list(proc = proc_registry_key(name), spec = spec, formats = settings$formats)
     }
   ))
+  # the pages with their marks (sas_listing(), lst_console())
+  attr(out, "listing_pages") <- marked
+  out
+}
+
+# The pages of the listing `lst` of a procedure result under its settings
+# (FORMDLIM=, LINESIZE, CENTER), as the first output of a listing.
+proc_result_pages <- function(lst, settings, line = NULL) {
+  if (isTRUE(settings$center) && length(lst) && !lst_marked(lst)) {
+    abort_unsupported("this procedure output under CENTER (its centring is not implemented)", line)
+  }
+  lst_paginate(
+    lst,
+    list(formdlim = settings$formdlim, linesize = settings$linesize, center = settings$center),
+    TRUE,
+    line
+  )
 }
 
 # The listing of procedure `name` headed by the TITLE lines `titles` (those
@@ -363,7 +383,7 @@ proc_merge_session <- function(s, res, step) {
   if (length(meta)) {
     s$meta[names(meta)] <- meta
   }
-  list(listing = res$listing, tables = res$tables, meta = meta)
+  list(listing = res$lst, tables = res$tables, meta = meta)
 }
 
 # The part of the merge that the translated code of a procedure without a

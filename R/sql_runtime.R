@@ -475,10 +475,19 @@ sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
       "a PROC SQL report wider than LINESIZE (the narrowing of its columns is not implemented)"
     )
   }
-  # centring units: each TITLE line, the table
-  top <- if (length(titles) > 0) lst_lines(c(titles, "")) else NULL
+  # the TITLE lines head the page (lst_paginate()); the table is one centring unit
+  top <- if (length(titles) > 0) lst_title_mark(titles) else NULL
   out <- c(
-    vapply(head, function(h) sas_rt_rtrim(paste(h, collapse = "  ")), ""),
+    # a heading line of blanks (columns without labels) stays a line of the
+    # page: blanks over the table width
+    vapply(
+      head,
+      function(h) {
+        l <- sas_rt_rtrim(paste(h, collapse = "  "))
+        if (nzchar(l)) l else paste(h, collapse = "  ")
+      },
+      ""
+    ),
     strrep("-", sum(widths) + 2L * (length(widths) - 1L))
   )
   if (nrow(d) > 0) {

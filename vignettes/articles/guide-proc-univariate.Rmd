@@ -53,7 +53,7 @@ proc univariate data=vitals noprint;
 run;
 "
 )
-cat(res$listing, sep = "\n")
+cat(sas_listing(res), sep = "\n")
 res$work$stats
 ```
 

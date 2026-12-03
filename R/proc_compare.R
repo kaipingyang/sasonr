@@ -1416,9 +1416,11 @@ compare_render <- function(tb, ls, ps = NULL) {
     if (length(rep$ids)) sprintf("Number of ID Variables: %d.", length(rep$ids)),
     ""
   )
+  # each BY group starts a new page
   for (g in rep$groups) {
     o <- c(
       o,
+      as.character(lst_page_break()),
       "The COMPARE Procedure",
       sprintf("Comparison of WORK.%s with WORK.%s", g$base, g$compare),
       sprintf("(Method=%s%s)", mtxt, crit),
@@ -1767,7 +1769,8 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
     }
     add("")
   }
-  add("", "Value Comparison Results for Variables", "")
+  # three blank lines above the value comparison (on the same page)
+  add("", "", "Value Comparison Results for Variables", "")
   line <- strrep("_", if (length(rep$ids)) 57L else 58L)
   obs_lab <- if (length(rep$ids)) rep$ids[1L] else "Obs"
   valtxt <- function(x) {

@@ -397,6 +397,21 @@ the development version provides.
   line size.
 * A small PAGESIZE= that would page the log fails loud (the log's page
   headers are not implemented).
+* The listing is written in pages. Every procedure starts a new page, and
+  some start further pages within their output (PROC TABULATE, PROC
+  UNIVARIATE, PROC FREQ, PROC COMPARE). A page begins with the page break of
+  FORMDLIM=: a form feed at the start of its first line (`FORMDLIM=''`, the
+  default, from the second page on), or a line of the FORMDLIM= character
+  between two lines holding one blank (a one-character FORMDLIM=, the first
+  page included). The TITLE lines and one blank line head every page, then
+  comes the output, with no blank lines at its start or end. TITLE lines
+  above the further pages of PROC FREQ and PROC COMPARE BY groups and of
+  the PROC COMPARE value comparison fail loud.
+  `res$listing` holds the lines of the listing file, for program and
+  procedure results; `sas_listing()` and printing show the pages separated
+  by one blank line. New sessions start at `FORMDLIM=''`
+  (`options(sasonr.formdlim = " ")` starts them at a blank);
+  `sas_settings(formdlim = )` sets it for a procedure on a data frame.
 * The listing starts at NOCENTER: printed output read in the R console is
   left-aligned, without the blank margin of centred output (the HTML output
   stays centred). `OPTIONS CENTER;` in the program centres both, `OPTIONS
