@@ -1395,6 +1395,24 @@ freq_one_request <- function(db, wt, rq, sp) {
   miss_opt <- isTRUE(o$missing)
   missprint <- isTRUE(o$missprint) && !miss_opt
   anymiss <- Reduce(`|`, lapply(vars, function(v) freq_is_missing(db[[v]])), rep(FALSE, nrow(db)))
+  # a formatted level that holds missing and nonmissing values is one level
+  # whose missing status follows its values as a group: not implemented
+  for (v in vars) {
+    if (is.numeric(db[[v]]) && !is.null(info[[v]]$fmt)) {
+      txt <- proc_value_text(db[[v]], info[[v]])
+      m <- is.na(db[[v]])
+      if (length(intersect(txt[m], txt[!m]))) {
+        abort_unsupported(
+          paste0(
+            "a formatted level of ",
+            toupper(v),
+            " that holds missing and nonmissing values in PROC FREQ"
+          ),
+          rq$line
+        )
+      }
+    }
+  }
   nmiss <- if (miss_opt) 0 else stats_seq_sum(wt[anymiss])
   # The TABLES statement options EXPECTED / DEVIATION / CELLCHI2 apply to
   # two-way and multiway tables in the default crosstabulation cell format; the

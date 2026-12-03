@@ -1170,6 +1170,15 @@ the development version provides.
 
 ## Functions, formats and rounding
 
+* PROC FORMAT accepts special missing values in VALUE ranges: one value
+  (`.A = 'Not done'`, `._ = 'Unknown'`) or a range of them (`.A-.C`). The
+  ordinary missing key `.` matches only the ordinary missing value. An
+  INVALUE label can be a special missing value (`'A' = .A`), and INPUT reads
+  it as that value (before: it read an ordinary missing value). A range
+  between a missing value and a number, a special missing key in an INVALUE
+  or a character format, and a PROC FREQ level of a format that holds both
+  missing and nonmissing values stop with an "unsupported" error.
+
 * `UPCASE`, `LOWCASE` and `PROPCASE` map letters outside ASCII with the case
   mapping of a UTF-8 session (before: they failed loud). They still
   fail loud in an R session that is not UTF-8, for invalid UTF-8 bytes and for

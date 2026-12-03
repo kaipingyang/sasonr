@@ -978,6 +978,18 @@ parse_fmt_point <- function(p, line) {
     advance(p)
     return(list(kind = "num", value = v))
   }
+  # after a name or a label the lexer gives `.A` and `._` as a dot and a
+  # one-character name written next to it
+  if (
+    t == "dot" &&
+      tk_type(p, 1L) == "name" &&
+      tk_adjacent(p, 0L, 1L) &&
+      grepl("^[A-Za-z_]$", tk_val(p, 1L))
+  ) {
+    code <- paste0(".", toupper(tk_val(p, 1L)))
+    advance(p, 2L)
+    return(list(kind = "miss", code = code))
+  }
   if (t %in% c("missing", "dot")) {
     code <- if (t == "dot") "." else tk_val(p)
     advance(p)
@@ -1189,6 +1201,28 @@ format_def_value <- function(d) {
     if (!out$other) {
       if (identical(e$lo$kind, "miss")) {
         out$miss <- sas_miss_code(if (e$lo$code == ".") NA_real_ else sas_missing(e$lo$code))
+        # a missing-value key is matched by its code: one code or a range of
+        # special missing values (.A-.C); the other forms are not established
+        if (d$kind != "value" || d$char) {
+          if (e$lo$code != "." || !is.null(e$hi)) {
+            abort_unsupported(
+              paste0("a missing-value range in the ", toupper(d$kind), " statement"),
+              d$line
+            )
+          }
+        } else if (!is.null(e$hi)) {
+          if (!identical(e$hi$kind, "miss") || e$lo_excl || e$hi_excl) {
+            abort_unsupported("a format range between a missing value and a number", d$line)
+          }
+          out$miss_hi <- sas_miss_code(
+            if (e$hi$code == ".") NA_real_ else sas_missing(e$hi$code)
+          )
+          if (out$miss_hi < out$miss) {
+            abort_unsupported("a missing-value range whose end is below its start", d$line)
+          }
+        }
+      } else if (identical(e$hi$kind, "miss")) {
+        abort_unsupported("a format range between a missing value and a number", d$line)
       }
       out$lo_low <- identical(e$lo$kind, "low")
       out$lo <- pt(e$lo)
@@ -1230,6 +1264,15 @@ format_def_value <- function(d) {
       } else {
         r <- read_std_num(e$label %||% "", NA_integer_)
         r$v
+      }
+      # a special missing value read by the informat is kept as its letter:
+      # the catalogue is written into the translated code, where a NaN
+      # loses the code it carries
+      if (!d$char) {
+        code <- sas_miss_code(out$value)
+        if (!is.na(code) && code != 1L) {
+          out$value_miss <- paste0(".", miss_label(code))
+        }
       }
     }
     out$label <- e$label %||% ""

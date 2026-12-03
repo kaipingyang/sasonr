@@ -1310,7 +1310,7 @@ match_user_entry <- function(v, uf) {
         next
       }
       if (!is.na(code)) {
-        if (!is.null(e$miss) && e$miss == code) {
+        if (!is.null(e$miss) && code >= e$miss && code <= (e$miss_hi %||% e$miss)) {
           return(e)
         }
         next
@@ -2011,6 +2011,9 @@ apply_user_invalue <- function(s, uf) {
   }
   if (identical(e$action, "_error_")) {
     return(list(v = if (uf$char) "" else NA_real_, ok = FALSE))
+  }
+  if (!is.null(e$value_miss)) {
+    return(list(v = sas_missing(e$value_miss), ok = TRUE))
   }
   list(v = e$value, ok = TRUE)
 }

@@ -136,6 +136,57 @@ test_that("PROC FORMAT VALUE and INVALUE", {
   expect_equal(trimws(r$listing[r$listing != ""]), c("x", "one", "two"))
 })
 
+test_that("PROC FORMAT ranges with special missing values", {
+  log <- run_log(
+    "proc format;
+      value rsn .A = 'Not done' .B = 'Refused' . = 'Missing' other = 'Value';
+      value rng .A-.C = 'A to C' .D = 'D' other = 'Other';
+      value und ._ = 'Underscore' . = 'Dot' other = 'Other';
+    run;
+    data _null_;
+      do x = .A, .B, ., .C, ._, 3;
+        a = put(x, rsn.); b = put(x, rng.); c = put(x, und.);
+        put a= b= c=;
+      end;
+    run;"
+  )
+  expect_equal(
+    log,
+    c(
+      "a=Not done b=A to C c=Other",
+      "a=Refused b=A to C c=Other",
+      "a=Missing b=Other c=Dot",
+      "a=Value b=A to C c=Other",
+      "a=Value b=Other c=Underscore",
+      "a=Value b=Other c=Other"
+    )
+  )
+  # an INVALUE label that is a special missing value keeps its letter
+  log <- run_log(
+    "proc format; invalue rd 'A' = .A 'B' = .B 'N' = . other = _same_; run;
+    data _null_; a = input('A', rd.); b = input('B', rd.); n = input('N', rd.);
+      s = input('7', rd.); put a= b= n= s=; run;"
+  )
+  expect_equal(log, "a=A b=B n=. s=7")
+  # the forms that are not established stop
+  expect_error(
+    sas_run("proc format; value m .A-5 = 'x'; run;"),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run("proc format; invalue m .A = 1; run;"),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(
+      "proc format; value m ., 1 = 'X' other = 'V'; run;
+      data a; x = .; output; x = 1; output; run;
+      proc freq data=a; tables x; format x m.; run;"
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
 test_that("INPUT pointer controls, column and formatted input", {
   log <- run_log(
     "data _null_;
