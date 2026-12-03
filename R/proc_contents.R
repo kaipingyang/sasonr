@@ -241,14 +241,16 @@ contents_var_table <- function(cv, idx, title, ls) {
     abort_unsupported("a PROC CONTENTS variable table wider than LINESIZE (long labels or formats)")
   }
   tb <- render_table(cols, gap = 4L, rule = FALSE)
+  # an empty line under the column headings; two empty lines end the table
+  tb <- c(tb[1L], "", tb[-1L], "", "")
   # the heading is centred over the table (rounding up), the table under a
   # wider heading starts in the first column; under CENTER a wider heading is
   # centred on its own (rounding up)
   w <- table_width(cols, 4L)
   if (nchar(title) > w) {
-    return(lst_c(lst_lines_up(c(title, "")), lst_unit(c(tb, ""))))
+    return(lst_c(lst_lines_up(c(title, "")), lst_unit(tb)))
   }
-  lst_unit(c(paste0(strrep(" ", ceiling((w - nchar(title)) / 2)), title), "", tb, ""))
+  lst_unit(c(paste0(strrep(" ", ceiling((w - nchar(title)) / 2)), title), "", tb))
 }
 
 
@@ -283,7 +285,11 @@ contents_output <- function(name, nobs, cm, sp, out = NULL, ls = 132L, proc = "C
     # table, each variable table and the sort information with their headings,
     # each line of the SHORT list
     lst <- lst_lines(c(paste0("The ", proc, " Procedure"), ""))
-    # SHORT writes no data set attributes
+    # SHORT writes no data set attributes.  Two empty lines end the attribute
+    # table.  The Engine/Host Dependent Information table that follows it in
+    # the documented output (page size, pages, file name, owner, file size of
+    # the member on disk) is not written: those values describe a file sasonr
+    # does not create.
     if (!isTRUE(sp$short)) {
       lst <- lst_c(
         lst,
@@ -298,6 +304,7 @@ contents_output <- function(name, nobs, cm, sp, out = NULL, ls = 132L, proc = "C
           two("Label", cm$memlabel, "", ""),
           "Data Representation  SOLARIS_X86_64, LINUX_X86_64, ALPHA_TRU64, LINUX_IA64",
           "Encoding             utf-8  Unicode (UTF-8)",
+          "",
           ""
         ))
       )

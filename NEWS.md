@@ -412,6 +412,12 @@ the development version provides.
   by one blank line. New sessions start at `FORMDLIM=''`
   (`options(sasonr.formdlim = " ")` starts them at a blank);
   `sas_settings(formdlim = )` sets it for a procedure on a data frame.
+* Empty lines within the listing pages: PROC CONTENTS writes an empty line
+  under the column headings of a variable table and two empty lines after
+  each table (the Engine/Host Dependent Information table, which describes
+  the member's file on disk, is not written). PROC MEANS separates the rows
+  of two class level combinations by an empty line and the tables of two
+  TYPES by two. PROC PRINT writes two empty lines between BY groups.
 * The listing starts at NOCENTER: printed output read in the R console is
   left-aligned, without the blank margin of centred output (the HTML output
   stays centred). `OPTIONS CENTER;` in the program centres both, `OPTIONS

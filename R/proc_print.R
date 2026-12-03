@@ -759,7 +759,8 @@ listing_base_print <- function(tb, ls) {
     if (a$last) out <- c(out, rule("=", FALSE), totals("grand", NULL))
   }
   by <- attr(tb, "by", exact = TRUE)
-  top <- if (is.null(by)) lst_lines("") else lst_by_block(c(if (!a$first) c("", ""), ""), by$text)
+  # two empty lines between BY groups
+  top <- if (is.null(by)) lst_lines("") else lst_by_block(c(if (!a$first) "", ""), by$text)
   # the N line is centred on its own under CENTER
   lst_c(
     top,

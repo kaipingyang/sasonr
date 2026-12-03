@@ -67,6 +67,9 @@ proc_registry <- list(
     templates = c(Summary = "base.summary"),
     ods_output = function(tables, spec, line) means_ods_output(tables, spec, line),
     ods_match_all = function(tables, spec, line) means_ods_match_all(tables, spec, line),
+    # two empty lines between the tables of two TYPES within a BY group (one
+    # ends each table)
+    table_gap = "",
     form = list(
       step_spec = function(step, meta, last) means_step_spec(step, meta, last),
       outputs = function(spec) means_form_outputs(spec)
@@ -273,7 +276,8 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
     render_listing_tables(
       res$tables,
       paste0("The ", toupper(name), " Procedure"),
-      settings$linesize
+      settings$linesize,
+      between = e[["table_gap"]] %||% character()
     )
   } else {
     e$listing(res$tables, settings)
@@ -448,8 +452,9 @@ render_listing <- function(table, ls, ps = NULL) {
 }
 
 # The listing of one step: the byline before the first table of each BY
-# group, the procedure title before the first table, then each table.
-render_listing_tables <- function(tables, title, ls, ps = NULL) {
+# group, the procedure title before the first table, then each table; the
+# lines `between` separate two tables of one BY group.
+render_listing_tables <- function(tables, title, ls, ps = NULL, between = character()) {
   out <- character()
   titled <- FALSE
   group <- NULL
@@ -458,6 +463,8 @@ render_listing_tables <- function(tables, title, ls, ps = NULL) {
     if (!is.null(by) && !identical(by$group, group)) {
       out <- lst_c(out, lst_by_block("", by$text))
       group <- by$group
+    } else if (titled && length(between)) {
+      out <- lst_c(out, lst_lines(between))
     }
     if (!titled) {
       out <- lst_c(out, lst_lines(c(title, "")))

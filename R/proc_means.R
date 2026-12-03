@@ -1664,8 +1664,10 @@ means_panel_layout <- function(widths, fixed_widths, ls, min_gap = 2L, max_gap =
 }
 
 # render_table() with one gap per column boundary: the fixed part keeps the gap
-# of panel 1, the statistics use each panel's own gap.
-means_render <- function(cols, gaps) {
+# of panel 1, the statistics use each panel's own gap.  With `cell_rows` > 0
+# the body rows come in cells of that many rows (one class level combination)
+# and an empty line separates two cells.
+means_render <- function(cols, gaps, cell_rows = 0L) {
   heads <- lapply(cols, function(c) heading_lines(c$parts, c$width))
   nh <- max(vapply(heads, length, 1L))
   heads <- lapply(heads, function(h) c(rep("", nh - length(h)), h))
@@ -1687,6 +1689,11 @@ means_render <- function(cols, gaps) {
     vapply(seq_len(n), function(i) sas_rt_rtrim(join(vapply(cols, function(c) c$cells[i], ""))), "")
   } else {
     character()
+  }
+  if (cell_rows > 0L && length(body) > cell_rows) {
+    cell <- (seq_along(body) - 1L) %/% cell_rows
+    body <- unlist(lapply(split(body, cell), c, ""), use.names = FALSE)
+    body <- body[-length(body)]
   }
   rule <- strrep("-", sum(widths) + sum(gaps))
   c(hl, rule, body, rule)
@@ -1971,7 +1978,8 @@ listing_base_summary <- function(tb, ls) {
   for (p in panels) {
     pcols <- c(fixed, scl[p$first:p$last])
     gaps <- c(rep.int(p$fixed_gap, length(fixed)), rep.int(p$gap, p$last - p$first))
-    tb_lines <- c(means_render(pcols, gaps), "")
+    # with CLASS columns an empty line separates two class level combinations
+    tb_lines <- c(means_render(pcols, gaps, if (nrow(ccols) > 0L) nrow_cell else 0L), "")
     if (!multi) {
       # the heading is centred over the table, rounding down (over the table
       # width less 1 when a class column is left-aligned), with the table one
