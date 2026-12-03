@@ -1,4 +1,4 @@
-# Direct calls of the function layer (R/zzz_fn_layer.R) pass the same gates as
+# Calls of the function layer (R/zzz_fn_layer.R), direct or inside a submission, pass the same gates as
 # the functions in a SAS program: the feature registry (strict mode), the
 # format registry for PUT()/INPUT(), the argument domain of the policy table,
 # and data errors as warnings of class sasonr_data_error.
@@ -193,7 +193,121 @@ test_that("calls inside a submission are not checked twice", {
   res <- sas_run("data a; y = sqrt(-1); z = put(3.14159, 8.2); w = round(2.5); run;")
   expect_true(is.na(res$work$a$y))
   expect_identical(res$work$a$z, "    3.14")
-  expect_true(any(grepl("Invalid argument to function SQRT", msgs(res))))
+  expect_identical(sum(grepl("Invalid argument to function SQRT", msgs(res))), 1L)
+  # options(sasonr.strict = FALSE): the analyzer and the run-time gate of the
+  # same call give one warning and one feature in the end-of-submission NOTE
+  withr::local_options(sasonr.strict = FALSE)
+  w <- character()
+  res <- withCallingHandlers(
+    sas_run("data a; do i = 1 to 3; y = exp(i); end; run;"),
+    sasonr_strict_warning = function(c) {
+      w <<- c(w, conditionMessage(c))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_length(w, 1L)
+  expect_identical(sum(grepl("function EXP", msgs(res))), 1L)
+})
+
+test_that("a sas_f_* call in an argument is checked as a call of its own", {
+  # strict mode: the inner approximate function fails loud
+  expect_error(sas_f_sqrt(sas_f_exp(1)), class = "sasonr_strict_error")
+  # plain R: the data error of the inner call is one warning
+  w <- character()
+  v <- withCallingHandlers(
+    sas_f_sqrt(sas_f_log(-1)),
+    sasonr_data_error = function(c) {
+      w <<- c(w, conditionMessage(c))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_true(is.na(v))
+  expect_identical(w, "NOTE: Invalid argument to function LOG(-1).")
+  # a hand-written step: the NOTE of the inner call in the log, once
+  s <- sas_session()
+  sas_data_step(
+    s,
+    "b",
+    \(work) {
+      work$b <- tibble::tibble(y = sas_f_sqrt(sas_f_log(c(1, -1))))
+    },
+    .sas_src = sas_src(1L, "data b; y = 1; run;"),
+    level = "L3"
+  )
+  expect_identical(sum(grepl("Invalid argument to function LOG", sas_log(s))), 1L)
+  # translated code: as before, one NOTE with its place
+  res <- sas_run("data a; y = sqrt(log(-1)); run;")
+  expect_identical(
+    sum(grepl("Invalid argument to function LOG(-1) at line 1 column 18", msgs(res), fixed = TRUE)),
+    1L
+  )
+})
+
+test_that("%SYSFUNC and PROC SQL calls write their NOTE once", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  res <- sas_run("%put %sysfunc(mdy(13, 1, 2020));")
+  expect_identical(sum(grepl("during %SYSFUNC function execution", msgs(res), fixed = TRUE)), 1L)
+  expect_false(any(grepl("Invalid argument to function MDY", msgs(res), fixed = TRUE)))
+  res <- sas_run(
+    "data a; x = -1; output; x = 4; output; run;
+     proc sql; create table b as select mdy(x, 1, 2020) as y, day(mdy(x, 1, 2020)) as z from a; quit;"
+  )
+  expect_identical(sum(grepl("Invalid argument to function MDY", msgs(res), fixed = TRUE)), 2L)
+  expect_identical(res$work$b$y, c(NA, 22006))
+})
+
+test_that("a function that calls another is checked once", {
+  n <- 0L
+  check <- sasonr:::fn_layer_check
+  local_mocked_bindings(fn_layer_check = function(...) {
+    n <<- n + 1L
+    check(...)
+  })
+  expect_identical(sas_f_putc("ab", "$5."), "ab   ")
+  expect_identical(n, 1L)
+})
+
+test_that("the cached registry decisions can be reset", {
+  sasonr:::fn_layer_reset()
+  expect_identical(sas_f_round(2.5), 3)
+  local_mocked_bindings(feature_status = function(kind, name) "approximate")
+  # remembered as passing
+  expect_identical(sas_f_round(2.5), 3)
+  sasonr:::fn_layer_reset()
+  expect_error(sas_f_round(2.5), class = "sasonr_strict_error")
+  sasonr:::fn_layer_reset()
+})
+
+test_that("calls of a hand-written step pass the checker; messages go to the log", {
+  s <- sas_session()
+  # strict mode: an approximate function fails loud in a step form too
+  expect_error(
+    sas_data_step(
+      s,
+      "b",
+      \(work) {
+        work$b <- tibble::tibble(y = sas_f_exp(1))
+      },
+      .sas_src = sas_src(1L, "data b; y = 1; run;"),
+      level = "L3"
+    ),
+    class = "sasonr_strict_error"
+  )
+  # a data error is a log event of the step, not an R warning
+  s <- sas_session()
+  expect_no_warning(
+    sas_data_step(
+      s,
+      "b",
+      \(work) {
+        work$b <- tibble::tibble(y = sas_f_sqrt(c(4, -1)))
+      },
+      .sas_src = sas_src(1L, "data b; y = 1; run;"),
+      level = "L3"
+    )
+  )
+  expect_identical(sas_work(s)$b$y, c(2, NA))
+  expect_identical(sum(grepl("Invalid argument to function SQRT", sas_log(s))), 1L)
 })
 
 test_that("a direct call passes the arguments as written to the implementation", {
@@ -210,6 +324,8 @@ test_that("a direct call passes the arguments as written to the implementation",
   # defaults of omitted arguments
   expect_identical(sas_f_round(2.5), impl("round")(2.5))
   expect_identical(sas_f_scan("a b c", 2), impl("scan")("a b c", 2))
+  # an omitted argument with a default is missing() in the implementation
+  expect_identical(sas_f_intck("weekday", 21931, 21934), 1)
   # `...`: given directly, forwarded by another function, and with an empty
   # element (an error, as for the implementation)
   expect_identical(sas_f_cats("a ", " b", "c"), impl("cats")("a ", " b", "c"))

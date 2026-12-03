@@ -899,6 +899,12 @@ choose_dom <- function(a) {
 sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   rt <- rt_diag()
   args <- list(...)
+  # `.f` the sas_f_* wrapper: the checker of the function layer on these
+  # values, then the implementation (zzz_fn_layer.R)
+  impl <- fn_layer_unwrap(.name, .f, args)
+  if (!is.null(impl)) {
+    .f <- impl
+  }
   p <- fn_policy[[.name]]
   n <- if (length(args)) max(lengths(args)) else 1L
   miss <- rep(FALSE, n)
@@ -939,7 +945,7 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
     rep(blank, n)
   } else {
     withCallingHandlers(
-      rlang::exec(.f, !!!fargs),
+      if (is.null(impl)) rlang::exec(.f, !!!fargs) else fcall_run(.f, fargs, nested = TRUE),
       warning = function(w) {
         if (grepl("NaNs produced|value out of range", conditionMessage(w))) {
           invokeRestart("muffleWarning")
@@ -1005,6 +1011,17 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   res
 }
 
+# The implementation of a sas_rt_fcall() call.  `nested`: `f` is the
+# implementation of a checked sas_f_* call, and the calls it makes to other
+# functions are not checked again (zzz_fn_layer.R).
+fcall_run <- function(f, fargs, nested = FALSE) {
+  if (nested && !isTRUE(.active$fn_layer)) {
+    .active$fn_layer <- TRUE
+    on.exit(.active$fn_layer <- NULL, add = TRUE)
+  }
+  rlang::exec(f, !!!fargs)
+}
+
 # Arguments outside the exact domain that the implementation cannot handle.
 unsupported_domain <- function(name, .at) {
   abort_unsupported(
@@ -1018,3 +1035,96 @@ plain_missing_fns <- setdiff(
   names(fn_policy),
   c("choosen", "largest", "smallest", "ordinal", "pctl")
 )
+
+# The checks of the function layer (zzz_fn_layer.R) ------------------------------
+#
+# Every sas_f_* call passes them: fn_layer_call() for a call of the wrapper,
+# sas_rt_fcall() (fn_layer_unwrap()) when translated code or %SYSFUNC passes
+# the wrapper to it.
+
+# Cached registry decisions: function names whose registry status needs no gate,
+# per kind of check (`sub`: inside a submission, the status only; `direct`:
+# status and DATA step context), and format registry names (`fmt`).
+fn_layer_ok <- list2env(list(
+  sub = new.env(parent = emptyenv()),
+  direct = new.env(parent = emptyenv()),
+  fmt = new.env(parent = emptyenv())
+))
+
+# Forget the cached registry decisions (tests that change the registry).
+fn_layer_reset <- function() {
+  for (k in c("sub", "direct", "fmt")) {
+    assign(k, new.env(parent = emptyenv()), envir = fn_layer_ok)
+  }
+  invisible()
+}
+
+# The checks that do not change the call: the registry and, when `chr`,
+# character arguments with bytes outside ASCII (sas_rt_chr_arg(); PUT and
+# INPUT check their values themselves).  `vals`: the argument values (`...`
+# as a list).
+fn_layer_check <- function(name, vals, in_sub, chr) {
+  if (is.null((if (in_sub) fn_layer_ok$sub else fn_layer_ok$direct)[[name]])) {
+    fn_layer_registry(name, in_sub)
+  }
+  if (!chr) {
+    return(invisible())
+  }
+  for (v in vals) {
+    if (is.character(v)) {
+      sas_rt_chr_arg(v, name)
+    } else if (is.list(v)) {
+      for (w in v) {
+        if (is.character(w)) sas_rt_chr_arg(w, name)
+      }
+    }
+  }
+  invisible()
+}
+
+# sas_rt_fcall() with the wrapper of `name` as its function (translated code,
+# %SYSFUNC): the checks on the argument values it holds, and the implementation
+# it calls instead (no second policy step).  NULL for any other function and
+# for a call that an implementation makes.  The wrapper is recognised by its
+# attribute `sasonr_fn` (fn_layer_wrap()), not as the object: the namespace
+# and the tables hold separate copies once the package is loaded.
+fn_layer_unwrap <- function(name, f, args) {
+  if (!identical(attr(f, "sasonr_fn", exact = TRUE), name) || identical(.active$fn_layer, TRUE)) {
+    return(NULL)
+  }
+  fn_layer_check(name, args, !is.null(.active$session), fn_layer_info[[name]]$chr)
+  fn_layer_impl[[name]]
+}
+
+# Functions whose character arguments are not checked for bytes outside ASCII.
+fn_layer_chr_skip <- c(chr_wide_ok_fns, "put", "input")
+
+# The registry gate of a call (feature_check()).  Inside a submission only the
+# status: the context of the call is the analyzer's check.  A name that passes
+# is remembered.  With options(sasonr.strict = FALSE) a gated function is let
+# through once per submission: once it is in the running submission's list of
+# approximate features (strict_gate(), also when the analyzer put it there),
+# later calls are not gated again.
+fn_layer_registry <- function(name, in_sub) {
+  ok <- if (in_sub) fn_layer_ok$sub else fn_layer_ok$direct
+  if (isTRUE(ok[[name]])) {
+    return(invisible())
+  }
+  if (in_sub && isFALSE(getOption("sasonr.strict", TRUE))) {
+    s <- .active$session
+    if (isTRUE(s$busy) && paste("function", toupper(name)) %in% s$rt$approx) {
+      return(invisible())
+    }
+  }
+  st <- feature_status("function", name)
+  if (in_sub && !feature_gated(st)) {
+    pass <- TRUE
+  } else {
+    feature_check("function", name, context = "data")
+    pass <- !feature_gated(st) && "data" %in% feature_contexts(name)
+  }
+  if (pass) {
+    ok[[name]] <- TRUE
+  }
+  invisible()
+}

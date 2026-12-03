@@ -532,6 +532,47 @@ run;"
   expect_identical(sas_work(s), sas_work(r$program))
 })
 
+test_that("a sas_f_* data error in a form step is logged once, placeless without .sas_src", {
+  pre <- "data dm;
+  input x;
+  datalines;
+4
+-1
+;
+run;"
+  body <- \(df) {
+    df |> dplyr::mutate(y = sas_f_sqrt(x)) |> sas_data_output("q") |> sas_step()
+  }
+  invalid <- "Invalid argument to function SQRT"
+  # without .sas_src: the NOTE without line and column, the merged NOTE
+  # without places, the values as an R warning
+  w <- 0L
+  s <- withCallingHandlers(
+    form_by_hand(pre, \(s) sas_data_step(s, data = "q", set = "dm", body)),
+    sasonr_data_error = function(c) {
+      w <<- w + 1L
+      invokeRestart("muffleWarning")
+    }
+  )
+  l <- sas_log(s, echo = FALSE)
+  expect_identical(w, 1L)
+  expect_identical(sas_work(s)$q$y, c(2, NA))
+  expect_identical(sum(grepl(invalid, l, fixed = TRUE)), 1L)
+  expect_false(any(grepl(" at [0-9]+ column|at 0:0|Each place is given by", l)))
+  # with .sas_src: the re-run from the SAS text writes the NOTE once, with its place
+  r <- form_vs_program(pre, "data q;\n  set dm;\n  y = sqrt(x);\nrun;", \(s, src) {
+    sas_data_step(s, data = "q", set = "dm", body, .sas_src = src)
+  })
+  l <- sas_log(r$form, echo = FALSE)
+  expect_identical(sum(grepl(invalid, l, fixed = TRUE)), 1L)
+  expect_true(any(grepl("SQRT(-1) at line 10 column 7", l, fixed = TRUE)))
+  expect_identical(sas_work(r$form), sas_work(r$program))
+  expect_identical(
+    as.character(sas_log(r$form, echo = FALSE)),
+    as.character(sas_log(r$program, echo = FALSE))
+  )
+})
+
 test_that("character values reach the function with their trailing blanks; sas_eq() ignores them", {
   seen <- NULL
   form_by_hand(pre_dm, function(s) {

@@ -1238,6 +1238,25 @@ the development version provides.
 
 ## Functions, formats and rounding
 
+* Every call of a `sas_f_*` function goes through the same checks, whoever
+  makes it: R code, a step written by hand for `sas_data_step()`, or a
+  translated program. Before, a call inside a running session was checked
+  only when it came from the SAS text. The checks are the feature registry
+  (`sasonr.strict`), the format of `PUT()` and `INPUT()`, character
+  arguments outside ASCII and the argument domain. Only the destination of
+  the messages depends on where the call runs:
+
+  | Where the call runs | Data error (invalid argument) | `sasonr.strict = FALSE` |
+  |---|---|---|
+  | a step of a session | NOTE in the log of the step | one NOTE at the end of the submission |
+  | a step written by hand without `.sas_src` | NOTE in the log (without line and column) and one warning of class `sasonr_data_error` | one NOTE at the end of the submission |
+  | plain R | warning of class `sasonr_data_error` | `sasonr_strict_warning` once per R session |
+
+  A `sas_f_*` call inside an argument of another is checked as a call of
+  its own. A message is written once per call: a check the analysis of the SAS text
+  has already made is not repeated in the log. `options(sasonr.strict =
+  FALSE)` remains the only switch.
+
 * PROC FORMAT accepts special missing values in VALUE ranges: one value
   (`.A = 'Not done'`, `._ = 'Unknown'`) or a range of them (`.A-.C`). The
   ordinary missing key `.` matches only the ordinary missing value. An

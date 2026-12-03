@@ -502,7 +502,7 @@ sas_rt_sum_acc <- function(x) {
   # "Missing values were generated" NOTE (a special missing result does not)
   miss <- 0L
   for (v in x) {
-    acc <- sas_f_sum(acc, v)
+    acc <- fn_layer_impl[["sum"]](acc, v)
     if (sas_miss_code(acc) %in% 1L) {
       miss <- miss + 1L
     }

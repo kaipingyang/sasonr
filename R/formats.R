@@ -1520,7 +1520,7 @@ valid_ymd <- function(y, m, d) {
     return(NA_real_)
   }
   out <- from_ymd(y, m, d)
-  if (is.na(out) || sas_f_day(out) != d) {
+  if (is.na(out) || fn_layer_impl[["day"]](out) != d) {
     return(NA_real_)
   }
   out
@@ -1869,7 +1869,11 @@ read_num_field <- function(s, fmt) {
         y <- expand_year(as.numeric(substr(t, 1, yd)), yd)
         dd <- as.numeric(substring(t, yd + 1L))
         st <- valid_ymd(y, 1, 1)
-        if (dd < 1 || dd > 366 || sas_f_year(st + dd - 1) != y) NA_real_ else st + dd - 1
+        if (dd < 1 || dd > 366 || fn_layer_impl[["year"]](st + dd - 1) != y) {
+          NA_real_
+        } else {
+          st + dd - 1
+        }
       } else {
         NA_real_
       }

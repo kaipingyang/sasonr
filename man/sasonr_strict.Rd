@@ -36,14 +36,16 @@ function's results are exact (for example very large arguments of some
 date functions) are gated in the same way. Features that are not
 implemented at all fail loud with \code{sasonr_unsupported} in both modes.
 
-The same rules apply when a function of the function layer (\verb{sas_f_*()}) is
-called directly from R code: the function is checked as in a DATA step,
-\code{sas_f_put()} and \code{sas_f_input()} check their format or informat (given as
-text such as \code{"8.2"}), and arguments outside the exact input domain go
-through the strict gate. Where the DATA step writes a data-error
-NOTE or set \verb{_ERROR_} (an invalid argument, invalid data), a direct call
-returns the result a DATA step gives and signals a warning of class \code{sasonr_data_error}
-that carries the NOTE text.
+The same rules apply to every call of a function of the function layer
+(\verb{sas_f_*()}), whoever makes it: R code, a step written by hand for
+\code{\link[=sas_data_step]{sas_data_step()}}, or a translated program. The function is checked as in a
+DATA step, \code{sas_f_put()} and \code{sas_f_input()} check their format or informat
+(given as text such as \code{"8.2"}), and arguments outside the exact input
+domain go through the strict gate. Where the DATA step writes a data-error
+NOTE or sets \verb{_ERROR_} (an invalid argument, invalid data), the call returns
+the result a DATA step gives. Inside a session's step the NOTE goes to the
+log of the step; a call from plain R signals a warning of class
+\code{sasonr_data_error} that carries the NOTE text.
 }
 \examples{
 # PROBT() is approximate: the last bits of some results may not be exact

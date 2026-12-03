@@ -1,24 +1,58 @@
-# The function layer called directly ------------------------------------------
+# The function layer: one checker for every call --------------------------------
 #
-# The exported sas_f_* functions are the SAS functions for ordinary R code.  A
-# call from R outside a submission passes the same gates as the function in a
-# SAS program:
+# Every exported sas_f_* function is a wrapper that passes its call to
+# fn_layer_call(), whoever calls it: ordinary R code, a hand-written step form,
+# or translated code inside a submission.  The checker:
 #   - the feature registry (strict mode, registry.R): an approximate,
 #     unsupported or unregistered function fails loud with
-#     `sasonr_strict_error` (with options(sasonr.strict = FALSE) a warning of
-#     class `sasonr_strict_warning`, once per function and R session);
+#     `sasonr_strict_error` (with options(sasonr.strict = FALSE) the strict
+#     warning, see strict_gate());
 #   - the format registry for PUT() and INPUT() (a format given as text such as
 #     "8.2" is parsed first) and, as before, for PUTN/PUTC/INPUTN/INPUTC;
+#     user formats of the session pass;
 #   - character arguments with bytes outside ASCII (sas_rt_chr_arg());
 #   - the argument domain of the policy table (fn_policy.R) through
-#     sas_rt_fcall(): arguments outside the exact domain go through the same
-#     strict gate, invalid arguments give SAS's missing result;
-#   - a data error (the invalid-argument NOTE, invalid data, a mathematical
-#     operation that could not be performed, `_ERROR_` set) is signalled as a
-#     warning of class `sasonr_data_error` that carries the NOTE text.
-# Inside a submission (translated code, %SYSFUNC, PROC code) and in calls that
-# one function makes to another, the functions run unwrapped: the analyzer,
-# sas_rt_fcall() and the %SYSFUNC gate check them there.
+#     sas_rt_fcall(): arguments outside the exact domain go through the strict
+#     gate, invalid arguments give SAS's missing result and a data error.
+# `options(sasonr.strict = FALSE)` is the one switch; there is no per-call
+# opt-out.
+#
+# The context decides only where the messages go:
+#   - inside a submission or a step form (a session is running): data errors
+#     are log events of the session (spec 06), with the place `.at` when
+#     translated code gives it (sas_rt_fcall()) and without a place otherwise;
+#     strict warnings are recorded for the one NOTE at the end of the
+#     submission;
+#   - plain R (no session running): a data error (the invalid-argument NOTE,
+#     invalid data, a mathematical operation that could not be performed,
+#     `_ERROR_` set) is a warning of class `sasonr_data_error` that carries the
+#     NOTE text; a strict warning is given once per feature and R session.
+#
+# No message is written twice.  The analyzer checks the functions, formats and
+# contexts of translated code before the step runs, and the run-time checker
+# checks the same call again:
+#   - strict mode: the analyzer fails first, so the step never reaches the
+#     run-time gate of that call;
+#   - options(sasonr.strict = FALSE): the first gate that sees a feature (the
+#     analyzer for translated code) writes the warning and records the feature
+#     for the end-of-submission NOTE; the run-time gate finds it recorded and
+#     writes nothing (log_approx_add(), once per feature and submission);
+#   - the context of a function (DATA step, WHERE, PROC SQL, %SYSFUNC) is
+#     checked by the analyzer only (only it knows the context); the run-time
+#     gate of a call inside a submission checks the registry status;
+#   - data errors are written by the policy step only (sas_rt_fcall()), once
+#     per call: translated code (and %SYSFUNC) calls
+#     sas_rt_fcall(name, sas_f_<name>, ...); sas_rt_fcall() recognises the
+#     wrapper, runs the checks of the layer on the values it holds
+#     (fn_layer_unwrap()) and calls the implementation itself, so the policy
+#     step runs once.
+# The checks that do not change the call (fn_layer_check(), the registry gate
+# and its cache) are in fn_policy.R, below the layer that calls them.
+# Calls that an implementation makes to another function run unchecked (the
+# outer call was checked).  Decisions that do not depend on the values (the
+# registry status of a function or format) are cached, so the checker costs a
+# fixed amount per call plus one pass over the values of each character
+# argument: a vectorised step checks each call once per vector, not per row.
 #
 # This file is collated last: every exported sas_f_* function, except the
 # helpers of translated PROC SQL code listed in `fn_layer_internal`, is
@@ -38,66 +72,76 @@ fn_layer_internal <- c(
 # Arguments that name a format (PUT) or an informat (INPUT).
 fn_layer_fmt_arg <- c(put = "format", input = "informat")
 
-fn_layer_call <- function(name, impl, call, env) {
-  if (!is.null(.active$session) || isTRUE(.active$fn_layer)) {
-    call[[1L]] <- impl
-    return(eval(call, env))
+# A call of the wrapper of `name` (fn_layer_wrap()).  `env`: the frame of the
+# wrapper, whose arguments are those of the implementation; `inner`: the call
+# of the implementation with these arguments; `vals`: the value of each
+# argument (NULL when omitted or empty; `...` as a list) and `given`: which
+# arguments are given, both evaluated in the wrapper on first use.  Each
+# argument is evaluated once: the checks force the promises of the wrapper,
+# which the implementation then receives.
+fn_layer_call <- function(name, env, inner, vals, given) {
+  act <- .active
+  info <- fn_layer_info[[name]]
+  # omitted arguments stay out of the call: passed on, an omitted argument with
+  # a default would not be missing() in the implementation
+  keep <- given | info$dots
+  if (!all(keep)) {
+    inner <- inner[c(TRUE, keep)]
   }
-  old_rt <- .active$rt
-  .active$fn_layer <- TRUE
-  .active$rt <- rt <- new_rt_state()
+  if (identical(act$fn_layer, TRUE)) {
+    return(eval(inner, env))
+  }
+  # the arguments first, before the flag of a checked call is set: a sas_f_*
+  # call in an argument is a call of its own and passes the checks itself
+  force(vals)
+  in_sub <- !is.null(act$session)
+  if (in_sub && !info$policy) {
+    # inside a step: the checks, then the implementation; its data errors go
+    # to the step
+    fn_layer_check(name, vals, TRUE, info$chr)
+    if (!is.null(info$fmt) && given[info$fmt_pos]) {
+      fn_layer_fmt_arg_set(vals[[info$fmt_pos]], info$fmt, env)
+    }
+    act$fn_layer <- TRUE
+    on.exit(act$fn_layer <- NULL, add = TRUE)
+    return(eval(inner, env))
+  }
+  old_rt <- act$rt
+  act$fn_layer <- TRUE
+  rt <- if (in_sub) rt_diag() else (act$rt <- new_rt_state())
   on.exit(
     {
-      .active$fn_layer <- NULL
-      .active$rt <- old_rt
+      act$fn_layer <- NULL
+      act$rt <- old_rt
     },
     add = TRUE
   )
-  # the call as written (match.call() names the matched arguments and expands
-  # `...`), every non-empty argument evaluated once; empty arguments stay empty
-  mc <- match.call(impl, call, expand.dots = TRUE, envir = env)
-  given <- as.list(mc)[-1L]
-  nms <- names(given) %||% rep("", length(given))
-  empty <- vapply(given, function(a) identical(a, quote(expr = )), TRUE)
-  vals <- vector("list", length(given))
-  for (i in which(!empty)) {
-    v <- eval(given[[i]], env)
-    if (!is.null(v)) vals[[i]] <- v
+  fn_layer_check(name, vals, in_sub, info$chr)
+  if (!is.null(info$fmt) && given[info$fmt_pos]) {
+    fn_layer_fmt_arg_set(vals[[info$fmt_pos]], info$fmt, env)
   }
-  feature_check("function", name, context = "data")
-  # character arguments with bytes outside ASCII (sas_rt_chr_arg(); PUT and INPUT
-  # check their values themselves)
-  if (!name %in% c(chr_wide_ok_fns, "put", "input")) {
-    for (v in vals) {
-      sas_rt_chr_arg(v, name)
-    }
+  if (!info$policy) {
+    return(fn_layer_direct(name, rt, eval(inner, env)))
   }
-  if (name %in% names(fn_layer_fmt_arg)) {
-    k <- match("fmt", nms)
-    if (!is.na(k) && !empty[k]) vals[[k]] <- fn_layer_fmt(vals[[k]], fn_layer_fmt_arg[[name]])
+  # the policy table reads the SAS arguments by position, as translated code
+  # passes them: formals in order, NULL for an empty or omitted one before a
+  # given one, `...` in place; the implementation gets the call as written
+  run <- function(...) eval(inner, env)
+  at <- info$at_pos
+  pos <- fn_layer_positional(info$fml, vals, given)
+  .at <- if (!is.na(at)) vals[[at]]
+  if (in_sub) {
+    # data errors and step exceptions belong to the running step
+    return(rlang::exec(sas_rt_fcall, name, run, !!!pos, .at = .at))
   }
-  exact <- mc
-  for (i in which(!empty)) {
-    exact[i + 1L] <- list(vals[[i]])
-  }
-  exact[[1L]] <- impl
-  run <- function(...) eval(exact, env)
+  fn_layer_direct(name, rt, rlang::exec(sas_rt_fcall, name, run, !!!pos, .at = .at))
+}
+
+# A call from plain R: `expr` (the call) with a step exception (there is no
+# step to stop) failing loud, and the data errors it recorded as warnings.
+fn_layer_direct <- function(name, rt, expr) {
   res <- tryCatch(
-    if (name %in% names(fn_policy)) {
-      # the policy table reads the SAS arguments by position, as translated
-      # code passes them: formals in order, NULL for an empty or omitted one
-      # before a given one, `...` in place; the implementation gets the call
-      # as written
-      rlang::exec(
-        sas_rt_fcall,
-        name,
-        run,
-        !!!fn_layer_positional(impl, nms, vals, empty),
-        !!!if (".at" %in% nms) list(.at = vals[[match(".at", nms)]])
-      )
-    } else {
-      eval(exact, env)
-    },
+    expr,
     sasonr_step_exception = function(e) {
       abort_unsupported(sprintf(
         "%s with these arguments outside a DATA step (a step exception, which stops the step)",
@@ -109,29 +153,36 @@ fn_layer_call <- function(name, impl, call, env) {
   res
 }
 
-# The SAS arguments of a call by position (see fn_layer_call()).
-fn_layer_positional <- function(impl, nms, vals, empty) {
+# The SAS arguments of a call by position (see fn_layer_call()): arguments
+# whose names start with a dot are not SAS arguments.
+fn_layer_positional <- function(fml, vals, given) {
   out <- list()
   last <- 0L
-  for (f in names(formals(impl))) {
-    if (f == "...") {
-      k <- which(!nms %in% names(formals(impl)))
-      for (i in k) {
-        out[length(out) + 1L] <- list(if (empty[i]) NULL else vals[[i]])
-      }
-      if (length(k)) {
+  for (i in seq_along(fml)) {
+    if (fml[i] == "...") {
+      out <- c(out, vals[[i]])
+      if (given[i]) {
         last <- length(out)
       }
       next
     }
-    if (startsWith(f, ".")) {
+    if (startsWith(fml[i], ".")) {
       next
     }
-    i <- match(f, nms)
-    out[length(out) + 1L] <- list(if (is.na(i) || empty[i]) NULL else vals[[i]])
-    if (!is.na(i) && !empty[i]) last <- length(out)
+    out[length(out) + 1L] <- list(vals[[i]])
+    if (given[i]) last <- length(out)
   }
   out[seq_len(last)]
+}
+
+# The format argument of PUT()/INPUT() checked; a format given as text is
+# replaced by its parsed specification in the frame of the wrapper.
+fn_layer_fmt_arg_set <- function(fmt, kind, env) {
+  spec <- fn_layer_fmt(fmt, kind)
+  if (is.character(fmt)) {
+    assign("fmt", spec, envir = env)
+  }
+  invisible()
 }
 
 # A format or informat of PUT()/INPUT() given as text ("8.2", "$char10.") or as
@@ -147,7 +198,15 @@ fn_layer_fmt <- function(fmt, kind) {
   if (!is.list(fmt) || is.null(fmt$name)) {
     abort_unsupported(sprintf("a %s that is neither text nor a parsed specification", kind))
   }
-  putn_check(fmt, kind)
+  # a registry name that passes is remembered (a user format of the session
+  # passes putn_check() too, but is not remembered)
+  key <- paste(kind, fmt_registry_name(fmt))
+  if (!isTRUE(fn_layer_ok$fmt[[key]])) {
+    putn_check(fmt, kind)
+    if (!feature_gated(feature_status(kind, fmt_registry_name(fmt)))) {
+      fn_layer_ok$fmt[[key]] <- TRUE
+    }
+  }
   fmt
 }
 
@@ -169,16 +228,45 @@ fn_layer_data_errors <- function(rt, name) {
   invisible()
 }
 
+
 fn_layer_wrap <- function(name, impl) {
+  fml <- names(formals(impl))
+  syms <- lapply(fml, as.name)
+  args <- syms
+  names(args) <- ifelse(fml == "...", "", fml)
+  inner <- as.call(c(list(call("[[", quote(fn_layer_impl), name)), args))
+  # per argument: its value (NULL when omitted or empty, `...` as a list) and
+  # whether it is given
+  vals <- as.call(c(
+    list(quote(list)),
+    lapply(seq_along(fml), function(i) {
+      if (fml[i] == "...") {
+        quote(list(...))
+      } else {
+        bquote(if (missing(.(syms[[i]]))) NULL else .(syms[[i]]))
+      }
+    })
+  ))
+  given <- as.call(c(
+    list(quote(c)),
+    lapply(seq_along(fml), function(i) {
+      if (fml[i] == "...") quote(...length() > 0L) else bquote(!missing(.(syms[[i]])))
+    })
+  ))
   f <- function() NULL
   formals(f) <- formals(impl)
-  body(f) <- bquote(fn_layer_call(.(name), fn_layer_impl[[.(name)]], sys.call(), parent.frame()))
+  body(f) <- bquote(fn_layer_call(.(name), environment(), quote(.(inner)), .(vals), .(given)))
   environment(f) <- environment(impl)
+  attr(f, "sasonr_fn") <- name
   f
 }
 
-# the implementations, one table (each wrapper looks its implementation up)
+# The implementations and, per function, what the checker needs: the argument
+# names (`fml`), whether the policy table lists it (`policy`), whether its
+# character arguments are checked (`chr`), the kind and position of its format
+# argument (`fmt`, `fmt_pos`) and the position of `.at` (`at_pos`).
 fn_layer_impl <- new.env(parent = emptyenv())
+fn_layer_info <- new.env(parent = emptyenv())
 
 local({
   ns <- topenv()
@@ -188,7 +276,18 @@ local({
       next
     }
     impl <- get(fn, envir = ns)
+    fml <- names(formals(impl))
     assign(name, impl, envir = fn_layer_impl)
+    fmt <- if (name %in% names(fn_layer_fmt_arg) && "fmt" %in% fml) fn_layer_fmt_arg[[name]]
+    fn_layer_info[[name]] <- list(
+      fml = fml,
+      dots = fml == "...",
+      policy = name %in% names(fn_policy),
+      chr = !name %in% fn_layer_chr_skip,
+      fmt = fmt,
+      fmt_pos = match("fmt", fml),
+      at_pos = match(".at", fml)
+    )
     assign(fn, fn_layer_wrap(name, impl), envir = ns)
   }
 })
