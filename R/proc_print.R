@@ -378,6 +378,13 @@ print_compute <- function(df, spec) {
   # set (not only those printed); with SUM and BY the BY label of the
   # subtotals widens it on every page
   nobs <- attr(df$.obs, "nobs", exact = TRUE)
+  if (obs && !is.null(nobs) && is.na(nobs)) {
+    # the width of the Obs column of a view is not implemented
+    abort_unsupported(
+      "the PROC PRINT Obs column of a data set whose number of observations is not known (a view)",
+      spec$line
+    )
+  }
   obs_w <- max(
     if (!is.null(nobs)) nchar(sprintf("%.0f", nobs)) else 0L,
     if (sub_rows && obs) nchar(spec$by_info[[spec$by]]$disp) else 0L

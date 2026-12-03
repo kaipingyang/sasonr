@@ -231,14 +231,15 @@ sas_rt_proc <- function(name, df, spec, settings, inputs = NULL) {
 }
 
 # The number of observations of the member `name` of the active session (a
-# WORK member or a member of a library), NULL when there is none.
+# WORK member or a member of a library), NA when it is not known (a view, a
+# member that is not found).
 rt_member_nobs <- function(name) {
   s <- sas_rt_active()
   d <- if (!is.null(s)) get0(name, envir = s$work, inherits = FALSE)
   if (is.null(d) && grepl(".", name, fixed = TRUE)) {
     d <- tryCatch(sas_rt_lib_member(name), error = function(e) NULL)
   }
-  if (is.data.frame(d)) nrow(d)
+  if (is.data.frame(d)) nrow(d) else NA_real_
 }
 
 # The procedure form of a registry procedure (pure): input data, the spec

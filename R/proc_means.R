@@ -1533,19 +1533,35 @@ means_stat_text <- function(s, v, sp) {
     return(if (is.na(v)) "." else display_fixed(v, 2L))
   }
   if (s == "prt") {
-    return(trimws(fmt_pvalue(v, 6L, 4L)))
+    return(if (is.na(v)) "." else trimws(fmt_pvalue(v, 6L, 4L)))
   }
   means_num_text(v, sp$fw, sp$maxdec)
 }
 
 # The text of a statistic in the listing: with MAXDEC=d a missing value
-# sits in the decimal point column, d positions left of the field's end.
+# sits in the decimal point column, d positions left of the field's end
+# (STD, STDERR, VAR); under MAXDEC=2 a missing T sits two positions and a
+# missing PRT four positions left of it.  Missing values of other
+# statistics, and of T and PRT under another MAXDEC=, fail loud.
 means_miss_cell <- function(s, v, sp) {
   x <- means_stat_text(s, v, sp)
-  if (identical(x, ".") && !is.null(sp$maxdec) && !s %in% c("n", "nmiss", "t", "prt")) {
-    x <- paste0(x, strrep(" ", sp$maxdec))
+  if (!identical(x, ".") || is.null(sp$maxdec) || s %in% c("n", "nmiss")) {
+    return(x)
   }
-  x
+  pad <- if (s %in% c("std", "stderr", "var")) {
+    sp$maxdec
+  } else if (s %in% c("t", "prt") && identical(as.integer(sp$maxdec), 2L)) {
+    if (s == "t") 2L else 4L
+  }
+  if (is.null(pad)) {
+    abort_unsupported(paste0(
+      "a missing ",
+      toupper(s),
+      " in the PROC MEANS listing with MAXDEC=",
+      sp$maxdec
+    ))
+  }
+  paste0(x, strrep(" ", pad))
 }
 
 means_stat_col <- function(s, cells, sp, by_nw = NULL) {

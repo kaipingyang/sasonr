@@ -424,3 +424,22 @@ test_that("with MAXDEC= a missing statistic sits in the decimal point column", {
   l <- sas_run(code)$listing
   expect_true(any(l == "B             1    1           3.000            ."))
 })
+
+test_that("with MAXDEC=2 missing STDERR, T and PRT sit in their decimal point columns", {
+  withr::local_options(sasonr.strict = FALSE)
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "data m; input g $ x; datalines;",
+    "A 1.5",
+    "A 2.25",
+    "B 3",
+    "; run;",
+    "proc means data=m n mean stderr t prt maxdec=2; class g; var x; run;"
+  )
+  l <- suppressWarnings(sas_run(code))$listing
+  expect_true(any(l == "B             1    1            3.00             .          .         ."))
+  # T and PRT under another MAXDEC= are not placed
+  code3 <- sub("maxdec=2", "maxdec=3", code)
+  expect_error(suppressWarnings(sas_run(code3)), class = "sasonr_unsupported")
+})
