@@ -291,6 +291,12 @@ internal sas_rt_chr_arg
 internal sas_rt_cmp_trunc
 internal sas_rt_concat
 internal sas_rt_cumsum
+internal sas_rt_runs
+internal sas_rt_snap
+internal sas_rt_snap_new
+internal sas_rt_snap_rows
+internal sas_rt_sum_incr
+internal sas_rt_sum_total
 internal sas_rt_define_format
 internal sas_rt_delete
 internal sas_rt_dif

@@ -731,6 +731,12 @@ script_why_data <- function(tr, level) {
   if (any(c(".symtab", ".titles", ".meta") %in% nm)) {
     return("the step uses macro variables, titles or run-time attributes")
   }
+  # a running sum of a sum statement adds in row order in double precision
+  # only with collapse::fcumsum() (dplyr's cumsum() accumulates in extended
+  # precision): the step keeps the code of the session
+  if ("fcumsum" %in% nm) {
+    return("a sum statement (a running sum exact only with collapse::fcumsum())")
+  }
   NULL
 }
 

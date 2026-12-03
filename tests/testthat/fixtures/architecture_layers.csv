@@ -47,6 +47,8 @@ analyze.R,analyze
 classify.R,analyze
 lower.R,analyze
 dsir_facts.R,analyze
+dow.R,analyze
+unroll.R,analyze
 ds_options.R,analyze
 where_types.R,analyze
 proc_stats_registry.R,analyze

@@ -44,36 +44,6 @@ var_lang <- function(name, cx) {
 
 negate_if <- function(x, negate) if (isTRUE(negate)) rlang::call2("sas_rt_not", x) else x
 
-# The value of a numeric constant operand: a literal, a signed literal or an
-# arithmetic operation on such operands (the operation itself valid); NULL
-# for anything else.
-const_num_value <- function(e) {
-  switch(
-    e$node,
-    num = if (identical(e$kind, "num")) e$value,
-    unary = if (e$op %in% c("-", "+")) {
-      v <- const_num_value(e$arg)
-      if (!is.null(v)) (if (e$op == "-") -v else v)
-    },
-    binary = if (e$op %in% c("+", "-", "*", "/", "**")) {
-      a <- const_num_value(e$lhs)
-      b <- const_num_value(e$rhs)
-      if (is.null(a) || is.null(b)) {
-        return(NULL)
-      }
-      if (e$op == "/" && b == 0) {
-        return(NULL)
-      }
-      if (e$op == "**" && ((a == 0 && b <= 0) || (a < 0 && b != trunc(b)))) {
-        return(NULL)
-      }
-      v <- switch(e$op, "+" = a + b, "-" = a - b, "*" = a * b, "/" = a / b, "**" = a^b)
-      if (is.finite(v)) v
-    },
-    NULL
-  )
-}
-
 # Expressions -------------------------------------------------------------
 
 # Operations whose missing result is a "generated" missing value for the
@@ -1117,6 +1087,12 @@ and_guard <- function(guard, cond) {
 gen_vec_step <- function(an) {
   cx <- new_cx("vec", an)
   add_input_stages(cx)
+  snap <- isTRUE(an$output_pattern$snap)
+  if (snap) {
+    # OUTPUT statements write the output columns where they stand: the
+    # row number orders the written rows (row, then statement order)
+    add_stage(cx, "mutate", list(.r = quote(dplyr::row_number())))
+  }
   # Variables created by the step start missing (or at their RETAIN value).
   inputs <- input_columns(an)
   init_vars <- Filter(
@@ -1141,7 +1117,20 @@ gen_vec_step <- function(an) {
   }
   cx$stages <- apply_codegen_passes(cx$stages, list(an = an, reads_after = vec_reads_after(cx)))
 
-  c(list(render_pipeline(".df", source_item(an), cx$stages)), vec_put_item(cx), vec_output_item(an))
+  c(
+    if (snap) list(snap_new_item(an)),
+    list(render_pipeline(".df", source_item(an), cx$stages)),
+    vec_put_item(cx),
+    vec_output_item(an)
+  )
+}
+
+# `.snap <- sas_rt_snap_new(<output columns>)`: the rows the OUTPUT
+# statements of a vectorised step write (sas_rt_snap()).
+snap_new_item <- function(an) {
+  outs <- an$dsir$slots$outputs
+  vars <- if (length(outs)) outs[[1]]$vars else character()
+  cgi_assign(rlang::sym(".snap"), cgi(rlang::call2("sas_rt_snap_new", cg_val(vars))))
 }
 
 # The names that the code after the pipeline of a vectorised step reads from
@@ -1276,6 +1265,9 @@ vec_output_item <- function(an) {
   }
   o <- an$dsir$slots$outputs[[1]]
   x <- cgi(rlang::sym(".df"))
+  if (isTRUE(an$output_pattern$snap)) {
+    x <- cgi(quote(sas_rt_snap_rows(.snap)))
+  }
   if (!is.null(an$output_pattern$cond)) {
     x <- cgi_pipe(
       x,
@@ -1299,6 +1291,19 @@ work_assign <- function(name, x) {
 gen_vec_block <- function(stmts, guard, cx, top = FALSE) {
   for (i in seq_along(stmts)) {
     if (top && i %in% cx$an$skip_top) {
+      op <- cx$an$output_pattern
+      # `if c then output;` at the end: the condition where it stands, the
+      # output keeps the rows where it is true (vec_output_item())
+      if (!is.null(op$expr) && identical(op$idx, i)) {
+        add_stage(
+          cx,
+          "mutate",
+          stats::setNames(
+            list(rlang::call2("sas_rt_true", gen_lang(sc_cond(op$expr), cx))),
+            op$cond
+          )
+        )
+      }
       next
     }
     if (top && gen_vec_carry(i, cx)) {
@@ -1357,6 +1362,43 @@ assign_item <- function(v, val, guard) {
   )
 }
 
+# A vectorised sum statement `v + e;` (see the plans of classify_step()): the
+# increment of each row in a column `.inc_v` and the running total as the
+# (grouped) cumulative sum of collapse, which adds in row order in double
+# precision as the sum statement does (R's cumsum() accumulates in extended
+# precision). The total starts at the RETAIN value, or at the reset value on
+# every row of the FIRST. flag of `if first.g then v = c;`. Under a `guard`
+# (the sum statement inside IF/SELECT) a row where it does not run adds
+# nothing (`run =`: a missing total stays missing there). `mv_at`: the place
+# of a SUM(v, e) call the statement replaces (a DOW loop, dow_flatten()),
+# whose missing results the log counts.
+sum_stmt_items <- function(v, plan, e, guard, mv_at = NULL) {
+  reset <- !is.null(plan$reset_var)
+  start <- as.numeric(if (reset) plan$reset_value else plan$init)
+  inc <- paste0(".inc_", v)
+  inc_args <- list(e, cg_num(start))
+  if (reset) {
+    inc_args$first <- rlang::sym(plan$reset_var)
+  } else {
+    inc_args$n <- quote(dplyr::n())
+  }
+  if (!is.null(guard)) {
+    inc_args$run <- rlang::sym(guard)
+  }
+  fc_args <- list(rlang::sym(inc))
+  if (reset) {
+    fc_args$g <- rlang::call2("sas_rt_runs", rlang::sym(plan$reset_var))
+  }
+  if (is.na(start)) {
+    fc_args$na.rm <- TRUE
+  }
+  total <- rlang::call2("sas_rt_sum_total", cg_call("collapse::fcumsum", fc_args))
+  if (!is.null(mv_at)) {
+    total <- cg_call("sas_rt_mv_res", list(total, rlang::call2("c", !!!as.integer(mv_at))))
+  }
+  stats::setNames(list(cg_call("sas_rt_sum_incr", inc_args), total), c(inc, v))
+}
+
 gen_vec_stmt <- function(s, guard, cx) {
   an <- cx$an
   old <- cx$inexact
@@ -1371,24 +1413,11 @@ gen_vec_stmt <- function(s, guard, cx) {
     sum = {
       v <- s$target$name
       plan <- an$sum_plan[[v]]
-      e <- gen_lang(s$value, cx)
-      cum <- function(init) {
-        stats::setNames(
-          list(rlang::call2("sas_rt_cumsum", e, cg_num(as.numeric(init)), quote(dplyr::n()))),
-          v
-        )
-      }
-      if (is.null(plan$reset_var)) {
-        add_stage(cx, "mutate", cum(plan$init))
-      } else {
-        add_stage(
-          cx,
-          "raw",
-          rlang::expr(dplyr::group_by(.grp = cumsum(!!rlang::sym(plan$reset_var))))
-        )
-        add_stage(cx, "mutate", cum(plan$reset_value))
-        add_stage(cx, "raw", quote(dplyr::ungroup()))
-      }
+      add_stage(
+        cx,
+        "mutate",
+        sum_stmt_items(v, plan, gen_lang(s$value, cx), guard, mv_at = s$mv_at)
+      )
     },
     substr_assign = {
       v <- s$var
@@ -1428,6 +1457,11 @@ gen_vec_stmt <- function(s, guard, cx) {
       if (is.null(guard)) FALSE else rlang::call2("!", rlang::sym(guard))
     ),
     do = gen_vec_block(s$body, guard, cx),
+    output = add_stage(
+      cx,
+      "raw",
+      cg_call("sas_rt_snap", c(list(quote(.snap)), if (!is.null(guard)) list(guard)))
+    ),
     select = gen_vec_select(s, guard, cx),
     put = {
       g <- if (is.null(guard)) {
@@ -1597,10 +1631,6 @@ gen_vec_select <- function(s, guard, cx) {
 }
 
 # L3: explicit PDV loop ---------------------------------------------------
-
-has_stmt <- function(stmts, kind) {
-  any(vapply(stmts, function(s) s$stmt %in% kind || has_stmt(stmt_children(s), kind), logical(1)))
-}
 
 # An iteration that executes no SET, MERGE or INPUT statement stops the step
 # (sas_rt_loop_unread()), whatever the condition that skipped the read; its

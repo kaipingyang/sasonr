@@ -5,6 +5,28 @@ the development version provides.
 
 ## Running SAS programs
 
+* More DATA steps run as vectorised code instead of a loop over the rows,
+  with the same results:
+  * a sum statement inside IF or SELECT whose condition reads only the
+    current row (`if y > 1 then total + x;`), and a sum reset to a missing
+    value at the start of each BY group;
+  * the DOW loop (`do until (last.g); set have; by g; ... end;`) with
+    `v = sum(v, x)` accumulations, sum statements and assignments;
+  * OUTPUT statements anywhere outside DO loops: `if c then output;` keeps
+    the rows where `c` is true, and several OUTPUT statements each write the
+    columns as they are where the statement stands;
+  * iterative DO loops with constant bounds and at most 100 iterations
+    (`do i = 1 to dim(a);`, `do v = 0, 1;`), unrolled, also when they
+    reference array elements.
+  Running sums use `collapse::fcumsum()`, which adds in row order in double
+  precision as the sum statement does; collapse is a new dependency. In
+  `sas_script(tidy = TRUE)` a step with a sum statement now runs in a session
+  block.
+
+* A sum statement whose variable has `RETAIN v .;` keeps the total missing
+  until the first value that is not missing; vectorised code started it at
+  0.
+
 * MERGE with BY matches the observations of all BY groups at once instead of
   one group at a time: a merge of two data sets of 100,000 observations each
   takes seconds instead of several minutes, with the same result.

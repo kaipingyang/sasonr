@@ -2075,6 +2075,43 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
     }
   }
   lv <- dsir_level(dsir_facts(dsir_lower(an), an), an)
+  # a DOW loop (do until (last.g); set; by; ...; end;) as the flat step of
+  # dow_flatten(), and small DO loops with constant bounds unrolled
+  # (unroll_loops()): each kept only when it makes the step L1/L2
+  try_form <- function(an3, why) {
+    an3$dsir <- dsir_slots(an3)
+    cls3 <- classify_step(an3)
+    an3$sum_plan <- cls3$sum_plan
+    an3$skip_top <- cls3$skip_top
+    an3$output_pattern <- cls3$output_pattern
+    an3$carry_plan <- cls3$carry_plan
+    lv3 <- dsir_level(dsir_facts(dsir_lower(an3), an3), an3)
+    if (!(cls3$level %in% c("L1", "L2") && lv3$level %in% c("L1", "L2"))) {
+      return(NULL)
+    }
+    cls3$reasons <- c(cls3$reasons, why)
+    lv3$reasons <- c(lv3$reasons, why)
+    list(an = an3, cls = cls3, lv = lv3)
+  }
+  if (identical(lv$level, "L3") || identical(cls$level, "L3")) {
+    alt <- NULL
+    fl <- dow_flatten(an)
+    if (!is.null(fl)) {
+      alt <- try_form(fl, "DOW loop as one row per BY group")
+    }
+    un <- if (is.null(alt)) unroll_loops(an)
+    if (!is.null(un)) {
+      an3 <- an
+      an3$stmts <- un
+      an3$unrolled <- TRUE
+      alt <- try_form(an3, "DO loops with constant bounds unrolled")
+    }
+    if (!is.null(alt)) {
+      an <- alt$an
+      cls <- alt$cls
+      lv <- alt$lv
+    }
+  }
   # where both give the same level the reasons of classify_step() stay (the
   # header of the generated code does not change)
   if (

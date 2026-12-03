@@ -111,7 +111,7 @@ test_that("a DO group adds no block", {
 })
 
 test_that("iterative DO: init, test, body, increment", {
-  x <- cfg_of("data c; do i = 1 to 3; x = i; end; y = 1; run;")
+  x <- cfg_of("data c; do i = 1 to n; x = i; end; y = 1; run;")
   lp <- x$loops[[1]]
   expect_equal(lp[c("kind", "var")], list(kind = "iter", var = "i"))
   # init in the entry block: start value, TO and BY evaluated once, then the index
@@ -222,7 +222,7 @@ test_that("DO UNTIL with LEAVE", {
 
 test_that("nested IF in a DO loop stays inside the loop", {
   x <- cfg_of(
-    "data c; do i = 1 to 3; if i > 1 then do; if i > 2 then x = 1; else x = 2; end; end; run;"
+    "data c; do i = 1 to n; if i > 1 then do; if i > 2 then x = 1; else x = 2; end; end; run;"
   )
   b_then <- block_assigning(x, "x")
   expect_equal(x$blocks[[b_then]]$loop, 1L)

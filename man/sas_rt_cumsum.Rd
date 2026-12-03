@@ -4,9 +4,15 @@
 \alias{sas_rt_cumsum}
 \title{Running total for a vectorised sum statement (\code{n + x;})}
 \usage{
-sas_rt_cumsum(x, init, n)
+sas_rt_cumsum(x, init, n, first = NULL)
 }
 \description{
-Running total for a vectorised sum statement (\code{n + x;})
+The accumulator after each row: the additions in row order in double
+precision (as SUM(acc, x): a missing value counts as +0, both missing stay
+missing); never cumsum(), which accumulates in extended precision.  With
+\code{first} (the FIRST. flag of a reset \verb{if first.g then n = init;}) the total
+starts again at \code{init} on every row where the flag is set.  The additions
+are those of \code{\link[collapse:fcumsum]{collapse::fcumsum()}} over \code{\link[=sas_rt_sum_incr]{sas_rt_sum_incr()}}.  An addition
+that overflows (a data error in a SAS program) fails loud.
 }
 \keyword{internal}

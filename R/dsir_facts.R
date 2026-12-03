@@ -479,7 +479,7 @@ dsir_level <- function(facts, an) {
   if (facts$array_refs) {
     l3 <- c(l3, "array references")
   }
-  if (any(vapply(ir$slots$attrs, function(a) a$kind == "array", NA))) {
+  if (!isTRUE(an$unrolled) && any(vapply(ir$slots$attrs, function(a) a$kind == "array", NA))) {
     l3 <- c(l3, "ARRAY statement")
   }
   if (length(ir$loops)) {
@@ -551,7 +551,8 @@ dsir_level <- function(facts, an) {
     l2 <- c(l2, "unconditional LAG/DIF")
   }
 
-  # a branch on FIRST./LAST. whose true successor is `id`
+  # a branch on FIRST./LAST. whose true successor is `id` (`prefix = ""`: a
+  # branch on any condition)
   flag_branch <- function(id, prefix = c("first.", "last.")) {
     for (p in names(blocks)) {
       t <- blocks[[p]]$term
@@ -559,8 +560,8 @@ dsir_level <- function(facts, an) {
         t$term == "branch" &&
           identical(t$true, id) &&
           !isTRUE(t$eof) &&
-          identical(t$cond$node, "var") &&
-          any(startsWith(t$cond$name, prefix))
+          (identical(prefix, "") ||
+            identical(t$cond$node, "var") && any(startsWith(t$cond$name, prefix)))
       ) {
         return(list(block = p, var = t$cond$name))
       }
@@ -581,14 +582,34 @@ dsir_level <- function(facts, an) {
         if (o$once) {
           ok <- TRUE
         } else {
-          fb <- flag_branch(o$block)
+          # `if c then output;` alone in its block, on every completed row
+          # (P1-13: the output is a filter on c)
+          fb <- flag_branch(o$block, prefix = "")
           ok <- !is.null(fb) &&
             fb$block %in% facts$pdom[[ir$entry]] &&
             length(blocks[[o$block]]$instrs) == 1
         }
       }
     }
-    if (ok) l2 <- c(l2, "OUTPUT at the end of the step") else l3 <- c(l3, "explicit OUTPUT")
+    if (ok) {
+      l2 <- c(l2, "OUTPUT at the end of the step")
+    } else if (
+      length(ir$slots$outputs) <= 1 &&
+        all(vapply(
+          outs,
+          function(k) {
+            b <- blocks[[sites$block[k]]]
+            length(b$instrs[[sites$pos[k]]]$targets) == 0 && is.null(b$loop)
+          },
+          NA
+        ))
+    ) {
+      # P1-13: OUTPUT statements outside loops, each writing the output
+      # columns where it stands
+      l2 <- c(l2, "OUTPUT statements (each writes the output columns where it stands)")
+    } else {
+      l3 <- c(l3, "explicit OUTPUT")
+    }
   }
 
   # the variables carried across rows
@@ -623,11 +644,39 @@ dsir_level <- function(facts, an) {
         next
       }
       sb <- blk(sum_defs)
+      exposed_ok <- identical(facts$exposed[[v]], sum_defs)
       if (v %in% facts$conditional$sum) {
-        l3 <- c(l3, "conditional or nested sum statement")
-        next
+        # under conditions on the current row only (outside loops): a row
+        # where the sum statement does not run adds 0. The carried value is
+        # read there only after the place of the sum statement (blocks
+        # reachable from it), where the running total is the column's value.
+        guards <- Filter(
+          function(p) {
+            identical(blocks[[p]]$term$term, "branch") && (p == sb || sb %in% reach(p))
+          },
+          names(blocks)
+        )
+        cond_ok <- is.null(blocks[[sb]]$loop) &&
+          !any(vapply(
+            guards,
+            function(p) {
+              evs <- facts$events[[p]]
+              uses <- evs[[length(evs)]]$uses
+              !isTRUE(blocks[[p]]$term$eof) &&
+                (p %in% facts$lags$block || any(uses %in% c(state, v)))
+            },
+            NA
+          ))
+        after <- reach(sb)
+        exposed_ok <- sum_defs %in%
+          facts$exposed[[v]] &&
+          all(vapply(setdiff(facts$exposed[[v]], sum_defs), function(k) blk(k) %in% after, NA))
+        if (!cond_ok) {
+          l3 <- c(l3, "conditional or nested sum statement")
+          next
+        }
       }
-      if (!identical(facts$exposed[[v]], sum_defs)) {
+      if (!exposed_ok) {
         l3 <- c(l3, paste0("sum variable ", v, " is used outside the accumulate pattern"))
         next
       }
@@ -655,8 +704,8 @@ dsir_level <- function(facts, an) {
           l3 <- c(l3, "sum reset not tied to a BY variable")
           next
         }
-        if (is.na(const_value(r$instr$expr))) {
-          l3 <- c(l3, "sum reset to missing")
+        if (is.na(const_value(r$instr$expr)) && !identical(r$instr$expr$code, ".")) {
+          l3 <- c(l3, "sum reset to a special missing value")
           next
         }
       }

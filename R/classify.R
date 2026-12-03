@@ -147,12 +147,17 @@ stmt_assigns <- function(s) {
 }
 
 is_flag_output <- function(s) {
+  is_cond_output(s) &&
+    s$cond$node == "var" &&
+    (startsWith(s$cond$name, "first.") || startsWith(s$cond$name, "last."))
+}
+
+# `if c then output;` (no ELSE, no data set names)
+is_cond_output <- function(s) {
   s$stmt == "if" &&
     is.null(s[["else"]]) &&
     s$then$stmt == "output" &&
-    length(s$then$targets) == 0 &&
-    s$cond$node == "var" &&
-    (startsWith(s$cond$name, "first.") || startsWith(s$cond$name, "last."))
+    length(s$then$targets) == 0
 }
 
 is_reset <- function(s, v) {
@@ -173,6 +178,10 @@ classify_step <- function(an) {
   sc$sums <- list()
   sc$outputs <- list()
   sc$filters <- integer()
+  # the conditions of the IF and SELECT statements around the statement
+  # being scanned (sum statements record them)
+  sc$conds <- list()
+  sc$in_loop <- FALSE
   add3 <- function(r) sc$l3 <- union(sc$l3, r)
   add2 <- function(r) sc$l2 <- union(sc$l2, r)
 
@@ -211,12 +220,18 @@ classify_step <- function(an) {
         check_expr(s$value, guarded)
       },
       sum = {
-        if (guarded || !direct) {
-          add3("conditional or nested sum statement")
-        }
         add2("sum statement (RETAIN + accumulate)")
         check_expr(s$value, guarded)
-        sc$sums <- c(sc$sums, list(list(var = s$target$name, idx = ti, stmt = s)))
+        sc$sums <- c(
+          sc$sums,
+          list(list(
+            var = s$target$name,
+            idx = ti,
+            stmt = s,
+            nested = guarded || !direct,
+            conds = sc$conds
+          ))
+        )
       },
       "if" = {
         if (is_flag_output(s)) {
@@ -226,9 +241,28 @@ classify_step <- function(an) {
           )
           return(invisible())
         }
+        # `if c then output;` at the end of the step: a filter on c (P1-13)
+        if (is_cond_output(s)) {
+          check_expr(s$cond, guarded)
+          sc$outputs <- c(
+            sc$outputs,
+            list(list(
+              idx = ti,
+              ok = direct && !guarded && tail_i,
+              cond = ".out",
+              expr = s$cond
+            ))
+          )
+          return(invisible())
+        }
         check_expr(s$cond, guarded)
+        old_conds <- sc$conds
+        sc$conds <- c(sc$conds, list(s$cond))
         scan_stmt(s$then, TRUE, ti, FALSE, tail_i)
-        if (!is.null(s[["else"]])) scan_stmt(s[["else"]], TRUE, ti, FALSE, tail_i)
+        if (!is.null(s[["else"]])) {
+          scan_stmt(s[["else"]], TRUE, ti, FALSE, tail_i)
+        }
+        sc$conds <- old_conds
       },
       subset_if = {
         check_expr(s$cond, guarded)
@@ -240,7 +274,10 @@ classify_step <- function(an) {
           scan_block(s$body, guarded, ti, tail_i)
         } else {
           add3("iterative DO loop")
+          old_loop <- sc$in_loop
+          sc$in_loop <- TRUE
           scan_block(s$body, TRUE, ti, FALSE)
+          sc$in_loop <- old_loop
         }
       },
       select = {
@@ -248,6 +285,17 @@ classify_step <- function(an) {
           add3("SELECT without OTHERWISE (runtime error semantics)")
         }
         check_expr(s$expr, guarded)
+        old_conds <- sc$conds
+        sc$conds <- c(
+          sc$conds,
+          list(s$expr),
+          vctrs::list_unchop(
+            lapply(s$whens, `[[`, "values"),
+            ptype = list(),
+            name_spec = rlang::zap()
+          )
+        )
+        on.exit(sc$conds <- old_conds, add = TRUE)
         for (w in s$whens) {
           for (v in w$values) {
             check_expr(v, TRUE)
@@ -260,13 +308,16 @@ classify_step <- function(an) {
       continue = add3("LEAVE/CONTINUE"),
       output = {
         ok <- direct && !guarded && tail_i && length(s$targets) == 0
-        sc$outputs <- c(sc$outputs, list(list(idx = ti, ok = ok, cond = NULL)))
+        sc$outputs <- c(
+          sc$outputs,
+          list(list(idx = ti, ok = ok, cond = NULL, targets = s$targets))
+        )
       },
       put = if (!tail_i) add3("PUT followed by other executable statements"),
       call = add3("CALL routine"),
       stop = add3("STOP statement"),
       "return" = add3("RETURN statement"),
-      array = add3("ARRAY statement"),
+      array = if (!isTRUE(an$unrolled)) add3("ARRAY statement"),
       NULL
     )
     invisible()
@@ -397,12 +448,21 @@ classify_step <- function(an) {
 
   skip_top <- integer()
   output_pattern <- NULL
+  snap_outputs <- FALSE
   if (length(sc$outputs) > 0) {
     o <- sc$outputs[[1]]
     if (length(sc$outputs) == 1 && o$ok && length(step$outputs) <= 1) {
       add2("OUTPUT at the end of the step")
       skip_top <- c(skip_top, o$idx)
-      output_pattern <- list(cond = o$cond)
+      output_pattern <- list(cond = o$cond, expr = o$expr, idx = o$idx)
+    } else if (
+      length(step$outputs) <= 1 &&
+        all(vapply(sc$outputs, function(x) length(x$targets) == 0, NA))
+    ) {
+      # several OUTPUT statements, or one that is not at the end: each writes
+      # the output columns as they are where it stands (P1-13); decided
+      # below, after the plans of the carried variables
+      snap_outputs <- TRUE
     } else {
       add3("explicit OUTPUT")
     }
@@ -446,13 +506,48 @@ classify_step <- function(an) {
       logical(1)
     ))
     filtered_before <- any(sc$filters < k)
+    # a sum statement inside IF/SELECT/DO blocks: the statement around it
+    # neither reads nor assigns the variable elsewhere
+    nested <- entries[[1]]$nested
+    if (nested) {
+      top <- stmts[[k]]
+      assigned_elsewhere <- assigned_elsewhere || sum(stmt_assigns(top) == v) > 1L
+      read_before <- read_before || sum(stmt_reads(top) == v) > 1L
+    }
     if (assigned_elsewhere || read_before || from_input || filtered_before) {
       add3(paste0("sum variable ", v, " is used outside the accumulate pattern"))
       next
     }
+    # under conditions: a row where the statement does not run adds 0, which
+    # needs conditions on values of the current row only (no LAG/DIF, no
+    # variable carried from the previous row)
+    if (nested) {
+      carried <- union(sum_vars, an$retain_stmt_vars)
+      cond_state <- any(vapply(
+        entries[[1]]$conds,
+        function(e) !is.null(e) && (has_lag_call(e) || any(expr_reads(e) %in% carried)),
+        NA
+      ))
+      if (cond_state) {
+        add3("conditional or nested sum statement")
+        next
+      }
+      add2("sum statement under conditions (a row where it does not run adds 0)")
+    }
+    # the total starts at 0 without a RETAIN value; RETAIN v . starts it
+    # missing (it stays missing while the values are missing); a special
+    # missing start is not supported here (row by row)
     init <- an$info[[v]]$init
-    if (is.null(init) || is.na(init)) {
+    if (is.null(init)) {
       init <- 0
+    }
+    if (is.na(init) && !identical(sas_miss_code(init), 1L)) {
+      add3("sum statement whose total starts at a special missing value")
+      next
+    }
+    if (isTRUE(init == 0 && 1 / init < 0)) {
+      add3("sum statement whose total starts at -0")
+      next
     }
     plan <- list(init = init, reset_var = NULL, reset_value = NULL)
     if (length(reset) == 1) {
@@ -463,8 +558,12 @@ classify_step <- function(an) {
       }
       plan$reset_var <- rs$cond$name
       plan$reset_value <- const_value(rs$then$value)
-      if (is.na(plan$reset_value)) {
-        add3("sum reset to missing")
+      if (is.na(plan$reset_value) && !identical(rs$then$value$code, ".")) {
+        add3("sum reset to a special missing value")
+        next
+      }
+      if (isTRUE(plan$reset_value == 0 && 1 / plan$reset_value < 0)) {
+        add3("sum statement whose total starts at -0")
         next
       }
       skip_top <- c(skip_top, reset)
@@ -491,6 +590,22 @@ classify_step <- function(an) {
     }
   }
 
+  if (snap_outputs) {
+    # the column of a sum or carried variable holds its value from the
+    # statement that completes it on: every OUTPUT comes after those
+    # statements (another top-level statement)
+    done_at <- c(
+      vapply(sc$sums[sum_vars %in% names(sum_plan)], `[[`, 0L, "idx"),
+      vapply(carry_plan, `[[`, 0L, "last")
+    )
+    out_at <- vapply(sc$outputs, `[[`, 0L, "idx")
+    if (length(done_at) && min(out_at) <= max(done_at)) {
+      add3("explicit OUTPUT")
+    } else {
+      add2("OUTPUT statements (each writes the output columns where it stands)")
+      output_pattern <- list(snap = TRUE)
+    }
+  }
   level <- if (length(sc$l3) > 0) {
     "L3"
   } else if (length(sc$l2) > 0) {
@@ -684,4 +799,39 @@ carry_plan_for <- function(v, idx, stmts, an, filters, state_vars) {
     return(NULL)
   }
   list(sets = sets, last = last)
+}
+
+# The value of a numeric constant operand: a literal, a signed literal or an
+# arithmetic operation on such operands (the operation itself valid); NULL
+# for anything else.
+const_num_value <- function(e) {
+  switch(
+    e$node,
+    num = if (identical(e$kind, "num")) e$value,
+    unary = if (e$op %in% c("-", "+")) {
+      v <- const_num_value(e$arg)
+      if (!is.null(v)) (if (e$op == "-") -v else v)
+    },
+    binary = if (e$op %in% c("+", "-", "*", "/", "**")) {
+      a <- const_num_value(e$lhs)
+      b <- const_num_value(e$rhs)
+      if (is.null(a) || is.null(b)) {
+        return(NULL)
+      }
+      if (e$op == "/" && b == 0) {
+        return(NULL)
+      }
+      if (e$op == "**" && ((a == 0 && b <= 0) || (a < 0 && b != trunc(b)))) {
+        return(NULL)
+      }
+      v <- switch(e$op, "+" = a + b, "-" = a - b, "*" = a * b, "/" = a / b, "**" = a^b)
+      if (is.finite(v)) v
+    },
+    NULL
+  )
+}
+
+# Does a statement of `stmts`, or of their blocks, have kind `kind`?
+has_stmt <- function(stmts, kind) {
+  any(vapply(stmts, function(s) s$stmt %in% kind || has_stmt(stmt_children(s), kind), logical(1)))
 }

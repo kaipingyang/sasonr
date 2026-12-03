@@ -32,12 +32,10 @@
         sas_rt_check_sorted("g", FALSE) |>
         dplyr::mutate(
           first.g = sas_rt_first(g),
-          p = NA_real_
-        ) |>
-        dplyr::group_by(.grp = cumsum(first.g)) |>
-        dplyr::mutate(t = sas_rt_cumsum(v, 0, dplyr::n())) |>
-        dplyr::ungroup() |>
-        dplyr::mutate(p = sas_rt_lag_vec(v, 1L))
+          .inc_t = sas_rt_sum_incr(v, 0, first = first.g),
+          t = sas_rt_sum_total(collapse::fcumsum(.inc_t, g = sas_rt_runs(first.g))),
+          p = sas_rt_lag_vec(v, 1L)
+        )
       work$b <- .df |> dplyr::select(g, v, t, p)
 
 ---
@@ -46,7 +44,7 @@
       cat(tr$steps[[length(tr$steps)]]$code, sep = "\n")
     Output
       # ---- DATA B (SAS line 1) -- level L3
-      # L3: iterative DO loop; LEAVE/CONTINUE; explicit OUTPUT
+      # L3: iterative DO loop; LEAVE/CONTINUE
       pdv <- list(i = NA_real_, x = NA_real_, `_error_` = 0, `_n_` = NA_real_)
       .st <- sas_rt_step_state(
         pdv,

@@ -2866,46 +2866,155 @@ sas_rt_do_test <- function(i, to, by) {
 }
 
 #' Running total for a vectorised sum statement (`n + x;`)
+#'
+#' The accumulator after each row: the additions in row order in double
+#' precision (as SUM(acc, x): a missing value counts as +0, both missing stay
+#' missing); never cumsum(), which accumulates in extended precision.  With
+#' `first` (the FIRST. flag of a reset `if first.g then n = init;`) the total
+#' starts again at `init` on every row where the flag is set.  The additions
+#' are those of [collapse::fcumsum()] over [sas_rt_sum_incr()].  An addition
+#' that overflows (a data error in a SAS program) fails loud.
 #' @export
 #' @keywords internal
-sas_rt_cumsum <- function(x, init, n) {
-  # the accumulator after each row: the additions in row order in double
-  # precision (as SUM(acc, x): a missing value counts as +0, both missing stay
-  # missing); never cumsum(), which accumulates in extended precision.  An
-  # addition that overflows (a data error in a SAS program) fails loud.
+sas_rt_cumsum <- function(x, init, n, first = NULL) {
+  inc <- sas_rt_sum_incr(x, init, first, n)
+  g <- if (!is.null(first)) sas_rt_runs(first)
+  sas_rt_sum_total(collapse::fcumsum(inc, g = g, na.rm = TRUE))
+}
+
+#' Increments of a sum statement for collapse::fcumsum()
+#'
+#' `collapse::fcumsum(sas_rt_sum_incr(x, start, first), g = sas_rt_runs(first))`
+#' is the running total of the sum statement `v + x;` whose accumulator is
+#' `start` on the first row and on every row where `first` is set: the
+#' (grouped) cumulative sum adds the increments in row order in double
+#' precision, one addition per row, as the sum statement does.  A missing `x`
+#' adds 0; the first row of each run carries `start + x` (the first addition
+#' of the sum statement).  A missing `start` (`.`, reset with `v = .`) stays
+#' missing while the values of the run are missing: those rows keep their
+#' missing value (fcumsum with `na.rm = TRUE` leaves them and skips them), the
+#' first value that is not missing starts the total at `0 + x`.  `start` must
+#' not be -0 (fcumsum begins at +0).
+#' @param x The values added (numeric, as long as the data).
+#' @param start The accumulator before the first addition of a run.
+#' @param first NULL or the FIRST. flag that starts a new run.
+#' @param n The number of rows (`x` is recycled to it).
+#' @param run NULL (the statement runs on every row) or a logical vector: the
+#'   rows where it runs (inside IF/SELECT); the other rows add nothing.
+#' @export
+#' @keywords internal
+sas_rt_sum_incr <- function(
+  x,
+  start,
+  first = NULL,
+  n = length(first %||% x),
+  run = NULL
+) {
   x <- rep_len(as.numeric(x), n)
-  out <- numeric(n)
-  acc <- as.numeric(init)
-  i0 <- 1L
-  # a missing total stays missing while the values are missing (SUM(., .) is
-  # .); the first value that is not missing starts it at 0 + value
-  while (is.na(acc) && i0 <= n) {
-    v <- x[i0]
-    if (is.na(v)) {
-      if (!identical(sas_miss_code(acc), sas_miss_code(v))) {
-        abort_unsupported(
-          "a sum statement adding a missing value of another kind to a missing total"
-        )
-      }
-    } else {
-      acc <- 0 + v
-    }
-    out[i0] <- acc
-    i0 <- i0 + 1L
+  start <- as.numeric(start)
+  if (n == 0L) {
+    return(x)
   }
-  # from here a missing value adds +0: a plain loop of double additions
-  if (i0 <= n) {
-    rest <- x[i0:n]
-    rest[is.na(rest)] <- 0
-    for (i in seq_along(rest)) {
-      acc <- acc + rest[i]
-      rest[i] <- acc
+  # rows where the sum statement does not run (`run` not TRUE) add nothing
+  skip <- if (is.null(run)) rep(FALSE, n) else !(rep_len(as.logical(run), n) %in% TRUE)
+  if (is.na(start)) {
+    # per run: the leading missing values keep the missing total (their kind
+    # must be the total's), the first value that is not missing starts it;
+    # a row where the statement does not run keeps the total as it is
+    miss <- is.na(x) | skip
+    g <- if (!is.null(first)) sas_rt_runs(first)
+    seen <- collapse::fcumsum(as.integer(!miss), g = g) > 0L
+    lead <- which(!seen & !skip)
+    if (length(lead) && any(sas_miss_code(x[lead]) != sas_miss_code(start))) {
+      abort_unsupported("a sum statement adding a missing value of another kind to a missing total")
     }
-    out[i0:n] <- rest
+    x[!seen & skip] <- start
+    prev <- c(FALSE, seen[-n])
+    if (!is.null(first)) {
+      prev[as.logical(first)] <- FALSE
+    }
+    x[seen & miss] <- 0
+    on <- which(seen & !prev)
+    x[on] <- 0 + x[on]
+    return(x)
   }
-  if (any(is.infinite(out))) {
+  if (start == 0 && 1 / start < 0) {
+    abort_unsupported("a sum statement whose total starts at -0")
+  }
+  x[is.na(x) | skip] <- 0
+  starts <- if (is.null(first)) 1L else union(1L, which(as.logical(first)))
+  x[starts] <- start + x[starts]
+  x
+}
+
+#' Run numbers of a FIRST. flag (the groups of collapse::fcumsum())
+#'
+#' 1 on the first row, one more on every row where `first` is set, as a
+#' collapse `qG` grouping vector.
+#' @param first A FIRST. flag (numeric 0/1 or logical).
+#' @export
+#' @keywords internal
+sas_rt_runs <- function(first) {
+  f <- as.logical(first)
+  if (length(f)) {
+    f[1L] <- TRUE
+  }
+  id <- cumsum(f)
+  structure(id, N.groups = if (length(id)) id[length(id)] else 0L, class = c("qG", "na.included"))
+}
+
+#' The running total of a vectorised sum statement, checked
+#'
+#' An addition that overflows (a data error in a SAS program: its NOTE,
+#' `_ERROR_`, a missing result) is not supported and fails loud.
+#' @param x The result of collapse::fcumsum() over [sas_rt_sum_incr()].
+#' @export
+#' @keywords internal
+sas_rt_sum_total <- function(x) {
+  if (any(is.infinite(x))) {
     abort_unsupported("a sum statement whose addition overflows")
   }
+  x
+}
+
+#' The rows written by the OUTPUT statements of a vectorised step
+#'
+#' `sas_rt_snap_new(vars)` holds them; `df |> sas_rt_snap(snap, guard)` (one
+#' per OUTPUT statement, where it stands in the pipeline) keeps the output
+#' columns `vars` and the row number `.r` of the rows where the guard column
+#' is TRUE (all rows without one) and returns `df` unchanged;
+#' `sas_rt_snap_rows(snap)` gives the written rows in the order the step
+#' writes them: by row, and within a row in statement order.
+#' @param vars The output columns.
+#' @export
+#' @keywords internal
+sas_rt_snap_new <- function(vars = character()) {
+  snap <- new.env(parent = emptyenv())
+  snap$vars <- c(vars, ".r")
+  snap$parts <- list()
+  snap
+}
+
+#' @rdname sas_rt_snap_new
+#' @param df The data of the step at the OUTPUT statement.
+#' @param snap The result of `sas_rt_snap_new()`.
+#' @param guard NULL or the name of the logical guard column.
+#' @export
+sas_rt_snap <- function(df, snap, guard = NULL) {
+  rows <- df[snap$vars]
+  if (!is.null(guard)) {
+    rows <- vctrs::vec_slice(rows, which(df[[guard]] %in% TRUE))
+  }
+  snap$parts[[length(snap$parts) + 1L]] <- rows
+  df
+}
+
+#' @rdname sas_rt_snap_new
+#' @export
+sas_rt_snap_rows <- function(snap) {
+  out <- vctrs::vec_rbind(!!!snap$parts)
+  out <- vctrs::vec_slice(out, order(out$.r, method = "radix"))
+  out$.r <- NULL
   out
 }
 

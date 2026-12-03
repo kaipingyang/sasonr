@@ -120,7 +120,7 @@ data m3; merge a b1 c; by id; run;
 data m4; merge a b1; by id; run;
 "
   )
-  res <- expect_merge_same(code, c("L1", "L1", "L1", "L3", "L2", "L2"))
+  res <- expect_merge_same(code, c("L1", "L1", "L1", "L2", "L2", "L2"))
   expect_equal(sum(as.character(res$log) == merge_note), 2L)
   quiet <- sas_run(paste0("options nonotes;", code))
   expect_equal(sum(as.character(quiet$log) == merge_note), 0L)

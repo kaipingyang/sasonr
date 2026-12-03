@@ -256,7 +256,7 @@ run;
 * between the steps;
 data c;
   set b;
-  do i = 1 to 2;
+  do i = 1 to x;
     /* scaled */
     k = i * x;
     output;
