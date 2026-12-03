@@ -1246,6 +1246,14 @@ the development version provides.
 
 ## Functions, formats and rounding
 
+* Faster function calls on single values, as row-by-row DATA steps make
+  them: `ROUND()`, `SUM()`, `N()`, `NMISS()`, `MEAN()`, `MIN()`, `MAX()`,
+  `SUBSTR()`, `LENGTH()`, array subscripts, comparisons, arithmetic and the
+  checks of the `sas_f_*` wrappers take shortcuts when no value is missing.
+  `SUM()`, `MEAN()`, `MIN()` and `MAX()` on columns no longer build a
+  matrix. Values, notes and warnings are unchanged. purrr is no longer
+  needed (moved to Suggests).
+
 * Every call of a `sas_f_*` function goes through the same checks, whoever
   makes it: R code, a step written by hand for `sas_data_step()`, or a
   translated program. Before, a call inside a running session was checked

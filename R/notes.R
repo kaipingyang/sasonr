@@ -57,6 +57,17 @@ mv_note_fns <- c(
 #' @keywords internal
 sas_rt_mv_args <- function(.at, ..., .exact = TRUE) {
   args <- list(...)
+  # no missing numeric argument: nothing to count
+  miss <- FALSE
+  for (a in args) {
+    if (is.numeric(a) && anyNA(a)) {
+      miss <- TRUE
+      break
+    }
+  }
+  if (!miss) {
+    return(args)
+  }
   num <- Filter(function(a) is.numeric(a) && length(a) > 0, args)
   if (length(num)) {
     rlang::exec(sas_mv_count, .at, !!!unname(num), .exact = .exact)
@@ -110,6 +121,10 @@ sas_mv_count <- function(.at, ..., .exact = TRUE) {
 #' @keywords internal
 sas_rt_arith <- function(a, b, op, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
   r <- switch(op, "+" = a + b, "-" = a - b, "*" = a * b)
+  # two numbers, neither missing, and a finite result (row-wise code)
+  if (is.double(r) && length(r) == 1L && !is.object(r) && is.finite(r) && !is.na(a) && !is.na(b)) {
+    return(r)
+  }
   if (anyNA(a) || anyNA(b)) {
     n <- max(length(a), length(b))
     ma <- rep_len(is.na(a), n)

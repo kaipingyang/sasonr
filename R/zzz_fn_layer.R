@@ -57,7 +57,8 @@
 # This file is collated last: every exported sas_f_* function, except the
 # helpers of translated PROC SQL code listed in `fn_layer_internal`, is
 # replaced here by a wrapper with the same arguments that calls the
-# implementation (kept in the table `fn_layer_impl`) through fn_layer_call().
+# implementation (kept in the table `fn_layer_impl`) through fn_layer_call(),
+# or, for the common call inside a step, directly after fn_layer_fast().
 
 fn_layer_internal <- c(
   "cvt_c2n",
@@ -79,6 +80,27 @@ fn_layer_fmt_arg <- c(put = "format", input = "informat")
 # arguments are given, both evaluated in the wrapper on first use.  Each
 # argument is evaluated once: the checks force the promises of the wrapper,
 # which the implementation then receives.
+# The common case of fn_layer_call(), decided before it: a call inside a step
+# (a session is running, no checked call around it) of a function that the
+# policy table does not list, without a format argument, with every argument
+# given.  Runs the checks and sets the flag of a checked call; the wrapper
+# then calls the implementation itself and clears the flag on exit (the same
+# steps as fn_layer_call(), without its evaluation of the call).  FALSE for
+# every other call (fn_layer_call()).
+fn_layer_fast <- function(name, vals, given) {
+  act <- .active
+  if (identical(act$fn_layer, TRUE) || is.null(act$session)) {
+    return(FALSE)
+  }
+  info <- fn_layer_info[[name]]
+  if (info$policy || !is.null(info$fmt) || !all(given | info$dots)) {
+    return(FALSE)
+  }
+  fn_layer_check(name, vals, TRUE, info$chr)
+  act$fn_layer <- TRUE
+  TRUE
+}
+
 fn_layer_call <- function(name, env, inner, vals, given) {
   act <- .active
   info <- fn_layer_info[[name]]
@@ -255,7 +277,15 @@ fn_layer_wrap <- function(name, impl) {
   ))
   f <- function() NULL
   formals(f) <- formals(impl)
-  body(f) <- bquote(fn_layer_call(.(name), environment(), quote(.(inner)), .(vals), .(given)))
+  # the common case first (fn_layer_fast()): the wrapper sets the flag of a
+  # checked call itself and calls the implementation directly
+  body(f) <- bquote({
+    if (fn_layer_fast(.(name), .(vals), .(given))) {
+      on.exit(.active$fn_layer <- NULL)
+      return(.(inner))
+    }
+    fn_layer_call(.(name), environment(), quote(.(inner)), .(vals), .(given))
+  })
   environment(f) <- environment(impl)
   attr(f, "sasonr_fn") <- name
   f

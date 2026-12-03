@@ -53,6 +53,23 @@ unit_decimal <- function(u) {
   NULL
 }
 
+# unit_decimal() of the last unit asked for (the rounding unit is usually the
+# same in every call of a step); the unit is compared bitwise.
+unit_decimal_last <- new.env(parent = emptyenv())
+unit_decimal_cached <- function(unit) {
+  # (an infinite unit: unit_decimal() warns on every call)
+  if (!is.finite(unit)) {
+    return(unit_decimal(unit))
+  }
+  if (identical(unit, unit_decimal_last$u, num.eq = FALSE)) {
+    return(unit_decimal_last$dec)
+  }
+  dec <- unit_decimal(unit)
+  unit_decimal_last$u <- unit
+  unit_decimal_last$dec <- dec
+  dec
+}
+
 # Decimal digits of a nonnegative integer-valued double below 2^53.
 int_digits <- function(k) sprintf("%.0f", k)
 
@@ -128,8 +145,11 @@ unit_multiple <- function(k, unit, dec) {
 # One rounding: mode "round" (half away from zero, fuzz), "even" (ROUNDE),
 # "zero" (ROUNDZ, no fuzz).
 round_one <- function(x, unit, mode, fname) {
-  x <- daz(x)
-  dec <- unit_decimal(unit)
+  # daz() of one value
+  if (abs(x) < sas_tiny) {
+    x <- x * 0
+  }
+  dec <- unit_decimal_cached(unit)
   p10 <- !is.null(dec) && dec$mant == "1"
   if (unit != floor(unit) && !p10 && abs(x) >= 1e15 && abs(x) < 2^53 && x != floor(x)) {
     abort_unsupported(paste0(
@@ -195,6 +215,18 @@ round_one <- function(x, unit, mode, fname) {
 }
 
 round_family <- function(x, unit, mode, fname, .at = NULL, note = TRUE) {
+  # one number and one valid unit, neither missing (row-wise code)
+  if (
+    length(x) == 1L &&
+      length(unit) == 1L &&
+      is.numeric(x) &&
+      is.numeric(unit) &&
+      !is.na(x) &&
+      !is.na(unit) &&
+      unit >= .Machine$double.xmin
+  ) {
+    return(round_one(as.numeric(x), as.numeric(unit), mode, fname))
+  }
   n <- max(length(x), length(unit))
   if (n == 0) {
     return(numeric())

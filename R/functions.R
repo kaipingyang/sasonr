@@ -29,12 +29,13 @@ rowwise <- function(f, ..., type = character(1)) {
   if (n == 0L) {
     return(ptype)
   }
-  # one row (every call of row-wise code): call f directly, without purrr's
-  # fixed cost per call
+  # one row (every call of row-wise code): call f directly
   if (n == 1L) {
     return(rowwise_value(f(...), ptype))
   }
-  out <- tryCatch(purrr::pmap(a, f), purrr_error_indexed = function(e) rlang::cnd_signal(e$parent))
+  # more rows: one call of f per row; a condition f raises reaches the caller
+  # unchanged
+  out <- .mapply(f, a, NULL)
   vctrs::list_unchop(lapply(out, rowwise_value, ptype = ptype), ptype = ptype)
 }
 

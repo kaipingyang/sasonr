@@ -11,7 +11,9 @@ fn_layer_exports <- function() {
 test_that("every exported SAS function goes through the direct-call gate", {
   for (fn in fn_layer_exports()) {
     f <- getExportedValue("sasonr", fn)
-    expect_identical(as.character(body(f)[[1]]), "fn_layer_call", info = fn)
+    b <- body(f)
+    expect_identical(as.character(b[[2]][[2]][[1]]), "fn_layer_fast", info = fn)
+    expect_identical(as.character(b[[3]][[1]]), "fn_layer_call", info = fn)
     expect_identical(
       formals(f),
       formals(sasonr:::fn_layer_impl[[sub("^sas_f_", "", fn)]]),

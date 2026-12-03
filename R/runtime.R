@@ -90,6 +90,22 @@ sas_rt_rtrim <- function(x) sub(" +$", "", x)
 #' @export
 #' @keywords internal
 sas_rt_char <- function(x, len) {
+  # one plain ASCII value and one whole length (row-wise code): cut or pad it
+  if (
+    is.numeric(len) &&
+      length(len) == 1L &&
+      !is.na(len) &&
+      len >= 0 &&
+      len == trunc(len) &&
+      chr_ascii1(x)
+  ) {
+    n <- nchar(x)
+    if (n > len) {
+      return(substr(x, 1L, len))
+    }
+    k <- len - n
+    return(paste0(x, if (k <= 256) chr_blanks[k + 1] else strrep(" ", k)))
+  }
   if (is.numeric(x)) {
     x <- sas_fmt_best(x, 12L)
   }
@@ -119,7 +135,38 @@ sas_rt_char <- function(x, len) {
 }
 
 # Values with a byte outside ASCII.
-chr_wide <- function(x) grepl("[^\\x01-\\x7f]", x, perl = TRUE, useBytes = TRUE)
+chr_wide <- function(x) {
+  # one value (row-wise code): its bytes, without compiling the pattern
+  if (length(x) == 1L && is.character(x) && !is.na(x)) {
+    return(any(charToRaw(x) > chr_ascii_max))
+  }
+  grepl("[^\\x01-\\x7f]", x, perl = TRUE, useBytes = TRUE)
+}
+chr_ascii_max <- as.raw(0x7f)
+
+# One plain ASCII value: a character value of length 1, not missing, without
+# attributes and without bytes outside ASCII (the single-value fast paths).
+chr_ascii1 <- function(x) {
+  is.character(x) &&
+    length(x) == 1L &&
+    !is.na(x) &&
+    is.null(attributes(x)) &&
+    !any(charToRaw(x) > chr_ascii_max)
+}
+
+# The number of characters of one plain ASCII value without its trailing
+# blanks (sas_rt_rtrim(), counted).
+chr_ascii1_rtrim_n <- function(x) {
+  r <- charToRaw(x)
+  k <- length(r)
+  while (k > 0L && r[k] == chr_blank_raw) {
+    k <- k - 1L
+  }
+  k
+}
+chr_blank_raw <- as.raw(0x20)
+# Blanks to pad with: element k + 1 has k blanks.
+chr_blanks <- strrep(" ", 0:256)
 
 # The UTF-8 text of values with bytes outside ASCII: not supported in an R
 # session that is not UTF-8, nor for bytes that are not valid UTF-8.
@@ -290,6 +337,19 @@ chr_cmp <- function(a, b) {
 #' Three-way SAS comparison (missing sorts lowest)
 #' @keywords internal
 sas_cmp <- function(a, b) {
+  # two numbers, neither missing (row-wise code)
+  if (
+    is.double(a) &&
+      is.double(b) &&
+      length(a) == 1L &&
+      length(b) == 1L &&
+      !is.object(a) &&
+      !is.object(b) &&
+      !is.na(a) &&
+      !is.na(b)
+  ) {
+    return(as.integer(sign(a - b)))
+  }
   if (is.character(a) || is.character(b)) {
     if (!(is.character(a) && is.character(b))) {
       abort_unsupported_construct("comparison between character and numeric values")
@@ -567,84 +627,185 @@ args_matrix <- function(args) {
   matrix(unlist(lapply(args, rep_len, n)), nrow = n)
 }
 
+# The numeric arguments of SUM, N, NMISS, MEAN, MIN and MAX as columns of one
+# length (the columns of args_matrix()): the functions work column by column,
+# in the order of the arguments, with the same operations per row as on the
+# rows of the matrix.  No arguments: args_matrix() (its warning and error).
+args_cols <- function(args) {
+  args <- lapply(args, as.numeric)
+  if (!length(args)) {
+    args_matrix(args)
+  }
+  n <- max(lengths(args))
+  lapply(args, rep_len, n)
+}
+
+# Arguments that are all single numbers that are not missing (row-wise code):
+# the fast paths of SUM, MIN and MAX.
+args_plain1 <- function(args) {
+  if (!length(args)) {
+    return(FALSE)
+  }
+  for (a in args) {
+    if (!is.double(a) || length(a) != 1L || is.object(a) || is.na(a)) return(FALSE)
+  }
+  TRUE
+}
+# Arguments that are all single numbers, missing or not (N, NMISS).
+args_num1 <- function(args) {
+  if (!length(args)) {
+    return(FALSE)
+  }
+  for (a in args) {
+    if (!is.double(a) || length(a) != 1L || !is.null(attributes(a))) return(FALSE)
+  }
+  TRUE
+}
+
 #' @export
 sas_f_sum <- function(...) {
-  m <- args_matrix(list(...))
+  args <- list(...)
+  # single numbers, none missing: the sum in argument order
+  if (args_plain1(args)) {
+    s <- args[[1L]]
+    for (a in args[-1L]) {
+      s <- s + a
+    }
+    if (is.finite(s)) {
+      return(as.numeric(s))
+    }
+  }
+  cols <- args_cols(args)
+  n <- length(cols[[1L]])
+  if (n == 0L) {
+    return(numeric())
+  }
   # sequential double sum in argument order; a missing argument counts as +0
   # for the sign of a zero result (SUM(., -0) is +0)
-  out <- as.numeric(apply(m, 1, function(r) {
-    if (all(is.na(r))) {
-      return(0)
-    }
-    r[is.na(r)] <- 0
-    Reduce(`+`, r)
-  }))
+  none <- rep(TRUE, n)
+  inf_arg <- rep(FALSE, n)
+  out <- NULL
+  for (v in cols) {
+    m <- is.na(v)
+    none <- none & m
+    inf_arg <- inf_arg | is.infinite(v)
+    v[m] <- 0
+    out <- if (is.null(out)) v else out + v
+  }
+  out[none] <- 0
   # an addition that overflows is a data error in a SAS program (its NOTE,
   # _ERROR_, a missing result): not supported
-  if (any(is.infinite(out) & rowSums(is.infinite(m)) == 0)) {
+  if (any(is.infinite(out) & !inf_arg)) {
     abort_unsupported("SUM or a sum statement whose addition overflows")
   }
-  none <- rowSums(!is.na(m)) == 0
   out[none] <- NA_real_
   # all arguments missing: SUM(.A) is .A; mixed missing kinds are not supported
   for (i in which(none)) {
-    codes <- unique(sas_miss_code(m[i, ]))
+    r <- vapply(cols, `[`, 0, i)
+    codes <- unique(sas_miss_code(r))
     if (length(codes) == 1L && codes != 1L) {
-      out[i] <- m[i, 1]
+      out[i] <- r[1]
     }
     if (length(codes) > 1L) abort_unsupported("SUM of different special missing values")
   }
   out
 }
 #' @export
-sas_f_n <- function(...) as.numeric(rowSums(!is.na(args_matrix(list(...)))))
+sas_f_n <- function(...) {
+  args <- list(...)
+  # single numbers (row-wise code)
+  if (args_num1(args)) {
+    out <- 0
+    for (a in args) {
+      out <- out + !is.na(a)
+    }
+    return(out)
+  }
+  cols <- args_cols(args)
+  out <- numeric(length(cols[[1L]]))
+  for (v in cols) {
+    out <- out + !is.na(v)
+  }
+  out
+}
 #' @export
-sas_f_nmiss <- function(...) as.numeric(rowSums(is.na(args_matrix(list(...)))))
+sas_f_nmiss <- function(...) {
+  args <- list(...)
+  if (args_num1(args)) {
+    out <- 0
+    for (a in args) {
+      out <- out + is.na(a)
+    }
+    return(out)
+  }
+  cols <- args_cols(args)
+  out <- numeric(length(cols[[1L]]))
+  for (v in cols) {
+    out <- out + is.na(v)
+  }
+  out
+}
 #' @export
 sas_f_mean <- function(...) {
-  m <- args_matrix(list(...))
-  # sequential double sum (rowMeans accumulates in long double; MEAN(-0) is -0)
-  out <- apply(m, 1, function(r) {
-    v <- r[!is.na(r)]
-    if (length(v) == 0) {
-      return(NA_real_)
+  args <- list(...)
+  # single numbers, none missing: the sum in argument order over their count
+  if (args_plain1(args)) {
+    s <- args[[1L]]
+    zero <- s == 0
+    for (a in args[-1L]) {
+      s <- s + a
+      zero <- zero && a == 0
     }
-    # all values are zero: the result has the first non-missing argument's sign
-    # (MEAN(-0, 0) is -0, MEAN(0, -0) is +0)
-    if (all(v == 0)) {
-      return(v[1])
+    return(as.numeric(if (zero) args[[1L]] else s / length(args)))
+  }
+  cols <- args_cols(args)
+  n <- length(cols[[1L]])
+  # sequential double sum of the non-missing arguments in argument order
+  # (rowMeans accumulates in long double; MEAN(-0) is -0)
+  s <- rep(NA_real_, n)
+  first <- rep(NA_real_, n)
+  cnt <- numeric(n)
+  zero <- rep(TRUE, n)
+  for (v in cols) {
+    ok <- !is.na(v)
+    one <- ok & cnt == 0
+    more <- ok & cnt > 0
+    first[one] <- v[one]
+    s[one] <- v[one]
+    s[more] <- s[more] + v[more]
+    cnt <- cnt + ok
+    zero <- zero & (!ok | v == 0)
+  }
+  out <- s / cnt
+  # all values are zero: the result has the first non-missing argument's sign
+  # (MEAN(-0, 0) is -0, MEAN(0, -0) is +0)
+  z <- cnt > 0 & zero
+  out[z] <- first[z]
+  out[cnt == 0] <- NA_real_
+  out
+}
+# MIN and MAX: ties keep the first non-missing argument (its zero sign).
+min_max <- function(args, max) {
+  if (args_plain1(args)) {
+    out <- args[[1L]]
+    for (a in args[-1L]) {
+      if (if (max) a > out else a < out) out <- a
     }
-    Reduce(`+`, v) / length(v)
-  })
-  as.numeric(out)
+    return(as.numeric(out))
+  }
+  cols <- args_cols(args)
+  out <- rep(NA_real_, length(cols[[1L]]))
+  for (v in cols) {
+    ok <- !is.na(v)
+    take <- ok & (is.na(out) | (if (max) v > out else v < out))
+    out[take] <- v[take]
+  }
+  out
 }
 #' @export
-sas_f_min <- function(...) {
-  m <- args_matrix(list(...))
-  # ties keep the first non-missing argument (its zero sign)
-  out <- apply(m, 1, function(r) {
-    v <- r[!is.na(r)]
-    if (length(v) == 0) {
-      return(NA_real_)
-    }
-    k <- min(v)
-    v[which(v == k)[1L]]
-  })
-  as.numeric(out)
-}
+sas_f_min <- function(...) min_max(list(...), FALSE)
 #' @export
-sas_f_max <- function(...) {
-  m <- args_matrix(list(...))
-  out <- apply(m, 1, function(r) {
-    v <- r[!is.na(r)]
-    if (length(v) == 0) {
-      return(NA_real_)
-    }
-    k <- max(v)
-    v[which(v == k)[1L]]
-  })
-  as.numeric(out)
-}
+sas_f_max <- function(...) min_max(list(...), TRUE)
 
 fuzz_int <- function(x) {
   r <- round(x)
@@ -1141,6 +1302,27 @@ sas_f_ksubstr <- function(x, pos, len = NULL, .at = NULL) {
 # SUBSTR counts positions and lengths in bytes (a UTF-8 session).  ASCII
 # values: one byte per character.
 substr_impl <- function(x, pos, len, .at, fname) {
+  # one plain ASCII value and valid whole-row arguments (row-wise code): the
+  # part of the value, without the checks of the general case below
+  if (
+    is.numeric(pos) &&
+      length(pos) == 1L &&
+      !is.na(pos) &&
+      (is.null(len) || (is.numeric(len) && length(len) == 1L && !is.na(len))) &&
+      chr_ascii1(x)
+  ) {
+    n <- nchar(x)
+    p <- trunc(pos)
+    if (p >= 1 && p <= n) {
+      if (is.null(len)) {
+        return(substr(x, p, n))
+      }
+      l <- trunc(len)
+      if (l > 0 && p + l - 1 <= n) {
+        return(substr(x, p, p + l - 1))
+      }
+    }
+  }
   x <- as_sas_chr(x)
   m <- max(length(x), length(pos), length(len))
   x <- rep_len(x, m)
@@ -1334,6 +1516,12 @@ sas_f_indexc <- function(x, ...) {
 }
 #' @export
 sas_f_length <- function(x) {
+  # one plain ASCII value (row-wise code): its characters without trailing
+  # blanks, at least 1
+  if (chr_ascii1(x)) {
+    n <- chr_ascii1_rtrim_n(x)
+    return(as.numeric(if (n < 1L) 1L else n))
+  }
   n <- chr_bytes(sas_rt_rtrim(as_sas_chr(x)))
   as.numeric(pmax(n, 1L))
 }
@@ -2623,6 +2811,10 @@ sas_rt_idx <- function(i, lo, dim) {
   if (length(k) != 1 || is.na(k) || k != trunc(k) || k < 1 || k > dim) {
     abort_runtime("array subscript out of range")
   }
+  # a plain double (the usual subscript): its integer
+  if (is.double(k) && is.null(attributes(k))) {
+    return(as.integer(k))
+  }
   vctrs::vec_cast(k, integer())
 }
 
@@ -2631,6 +2823,10 @@ sas_rt_idx <- function(i, lo, dim) {
 #' @export
 #' @keywords internal
 sas_rt_num <- function(x, .at = NULL) {
+  # one finite number (row-wise code): unchanged
+  if (is.double(x) && length(x) == 1L && !is.object(x) && is.finite(x)) {
+    return(x)
+  }
   inf <- is.infinite(x)
   if (any(inf)) {
     note_math(.at, sum(inf))
