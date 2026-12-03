@@ -2039,6 +2039,647 @@ sas_informat_read <- function(s, fmt, keep_lead = FALSE) {
   read_num_field(s, fmt)
 }
 
+# read_std_num() for many fields (none missing): list(v, ok) of vectors.
+read_std_num_vec <- function(s, d) {
+  t <- strip_both(s)
+  n <- length(t)
+  v <- rep(NA_real_, n)
+  ok <- rep(TRUE, n)
+  blank <- !nzchar(t) | t == "."
+  sm <- which(
+    !blank &
+      nchar(t) == 2L &
+      substr(t, 1L, 1L) == "." &
+      grepl("^[A-Za-z_]$", substr(t, 2L, 2L))
+  )
+  v[sm] <- sas_missing_vec(t[sm])
+  rest <- which(!blank)
+  rest <- rest[!rest %in% sm]
+  num <- grepl(std_num_re, t[rest])
+  ok[rest[!num]] <- FALSE
+  j <- rest[num]
+  x <- as.numeric(chartr("dD", "ee", t[j]))
+  # implied decimals also apply to E notation without a decimal point
+  if (!is.na(d) && d > 0) {
+    nodot <- !grepl(".", t[j], fixed = TRUE)
+    x[nodot] <- x[nodot] / 10^d
+  }
+  fin <- is.finite(x)
+  v[j[fin]] <- x[fin]
+  ok[j[!fin]] <- FALSE
+  list(v = v, ok = ok)
+}
+# INPUT() reading all fields at once --------------------------------------------
+#
+# The vectorised counterpart of sas_informat_read() for the INPUT function
+# (the INPUT statement keeps the field-by-field readers): every reader takes a
+# character vector and returns list(v, ok, cond) with `cond` a list holding,
+# per field, NULL or the condition the field-by-field reader signalled (fail
+# loud, or an R error for a missing value given in R); the caller signals the
+# condition of the first such field.
+
+# Captured groups of a regular expression for all values: a character matrix
+# (one column per group, "" for a group that did not take part, NA rows for
+# values that do not match).  `pat` is a POSIX pattern of the field-by-field
+# readers anchored with ^ and $; PCRE needs \z for its end and (?s) for '.'.
+re_caps <- function(x, pat) {
+  pcre <- paste0("(?s)", sub("\\$$", "\\\\z", pat))
+  m <- regexpr(pcre, x, perl = TRUE)
+  st <- attr(m, "capture.start")
+  ln <- attr(m, "capture.length")
+  out <- matrix(NA_character_, length(x), ncol(st))
+  hit <- which(m > 0L)
+  if (length(hit)) {
+    for (j in seq_len(ncol(st))) {
+      out[hit, j] <- ifelse(
+        st[hit, j] > 0L,
+        substring(x[hit], st[hit, j], st[hit, j] + ln[hit, j] - 1L),
+        ""
+      )
+    }
+  }
+  out
+}
+
+# expand_year() for vectors: one- and two-digit years use the YEARCUTOFF
+# window (1940-2039); `digits` is recycled to the years (one number of digits
+# for all of them is allowed).
+expand_year_vec <- function(y, digits) {
+  digits <- rep_len(digits, length(y))
+  ifelse(digits <= 2, ifelse(y < 40, 2000 + y, 1900 + y), y)
+}
+
+valid_ymd_vec <- function(y, m, d) {
+  out <- rep(NA_real_, max(length(y), length(m), length(d)))
+  y <- rep_len(y, length(out))
+  m <- rep_len(m, length(out))
+  d <- rep_len(d, length(out))
+  ok <- !is.na(y) & !is.na(m) & !is.na(d)
+  ok[ok] <- !(m[ok] < 1 | m[ok] > 12 | d[ok] < 1 | d[ok] > 31 | y[ok] < 1582 | y[ok] > 20000)
+  i <- which(ok)
+  v <- from_ymd(y[i], m[i], d[i])
+  good <- !is.na(v) & fn_layer_impl[["day"]](v) == d[i]
+  good[is.na(good)] <- FALSE
+  out[i[good]] <- v[good]
+  out
+}
+
+read_date9_vec <- function(t) {
+  m <- re_caps(t, "^([0-9]{1,2})[-/ .]?([A-Za-z]{3})[-/ .]?([0-9]{2}|[0-9]{4})$")
+  valid_ymd_vec(
+    expand_year_vec(as.numeric(m[, 3]), nchar(m[, 3])),
+    month_num(m[, 2]),
+    as.numeric(m[, 1])
+  )
+}
+
+read_date3_vec <- function(t, order) {
+  n <- length(t)
+  parts <- matrix(NA_character_, n, 3L)
+  dig <- grepl("^[0-9]+$", t)
+  len <- nchar(t)
+  p8 <- dig & len == 8L
+  p6 <- dig & len == 6L
+  if (order == "ymd") {
+    parts[p8, ] <- cbind(substr(t[p8], 1, 4), substr(t[p8], 5, 6), substr(t[p8], 7, 8))
+  } else {
+    parts[p8, ] <- cbind(substr(t[p8], 1, 2), substr(t[p8], 3, 4), substr(t[p8], 5, 8))
+  }
+  parts[p6, ] <- cbind(substr(t[p6], 1, 2), substr(t[p6], 3, 4), substr(t[p6], 5, 6))
+  oth <- which(!dig)
+  if (length(oth)) {
+    parts[oth, ] <- re_caps(
+      t[oth],
+      "^([0-9]{1,4})[^0-9A-Za-z]+([0-9]{1,2}|[A-Za-z]{3})[^0-9A-Za-z]+([0-9]{1,4})$"
+    )
+  }
+  num <- function(s) {
+    out <- suppressWarnings(as.numeric(s))
+    mon <- grepl("^[A-Za-z]{3}$", s)
+    out[mon] <- month_num(s[mon])
+    out
+  }
+  yi <- switch(order, ymd = 1L, 3L)
+  mi <- switch(order, ymd = 2L, mdy = 1L, dmy = 2L)
+  di <- switch(order, ymd = 3L, mdy = 2L, dmy = 1L)
+  py <- parts[, yi]
+  out <- valid_ymd_vec(
+    expand_year_vec(as.numeric(py), nchar(py)),
+    num(parts[, mi]),
+    num(parts[, di])
+  )
+  out[!nchar(py) %in% c(1L, 2L, 4L)] <- NA_real_
+  out
+}
+
+read_time_vec <- function(t) {
+  t <- toupper(t)
+  ampm <- ifelse(grepl("(AM|PM)$", t), substring(t, nchar(t) - 1L), "")
+  ap <- nzchar(ampm)
+  t[ap] <- trimws(substr(t[ap], 1L, nchar(t[ap]) - 2L))
+  m <- re_caps(t, "^([0-9]{1,2})[:.]([0-9]{1,2})([:.]([0-9]{1,2}(\\.[0-9]*)?))?$")
+  hh <- is.na(m[, 1]) & grepl("^[0-9]{1,2}$", t)
+  m[hh, ] <- cbind(t[hh], "0", "", "", "")
+  h <- as.numeric(m[, 1])
+  mi <- as.numeric(m[, 2])
+  s <- ifelse(!is.na(m[, 4]) & nzchar(m[, 4]), suppressWarnings(as.numeric(m[, 4])), 0)
+  out <- h * 3600 + mi * 60 + s
+  h <- ifelse(ampm == "PM" & h < 12, h + 12, ifelse(ampm == "AM" & h == 12, 0, h))
+  out <- h * 3600 + mi * 60 + s
+  out[is.na(m[, 1]) | mi > 59 | s >= 60] <- NA_real_
+  out
+}
+
+read_iso_dt_vec <- function(t) {
+  m <- re_caps(
+    t,
+    "^([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2})(:([0-9]{2}(\\.[0-9]*)?))?$"
+  )
+  dd <- valid_ymd_vec(as.numeric(m[, 1]), as.numeric(m[, 2]), as.numeric(m[, 3]))
+  s <- ifelse(!is.na(m[, 7]) & nzchar(m[, 7]), suppressWarnings(as.numeric(m[, 7])), 0)
+  h <- as.numeric(m[, 4])
+  mi <- as.numeric(m[, 5])
+  out <- dd * 86400 + h * 3600 + mi * 60 + s
+  out[is.na(m[, 1]) | h > 24 | mi > 59 | s >= 60] <- NA_real_
+  out
+}
+
+read_datetime_vec <- function(t) {
+  m <- re_caps(t, "^([0-9]{1,2}[-/ ]?[A-Za-z]{3}[-/ ]?([0-9]{4}|[0-9]{2}))(([: ]|:[ ]*)(.*))?$")
+  dd <- read_date9_vec(gsub("[-/ ]", "", m[, 1]))
+  tm <- rep(0, length(t))
+  has <- !is.na(m[, 5]) & nzchar(m[, 5])
+  tm[has] <- read_time_vec(trimws(m[has, 5]))
+  out <- dd * 86400 + tm
+  out[is.na(m[, 1])] <- NA_real_
+  out
+}
+
+read_anydate_vec <- function(t) {
+  out <- read_date9_vec(t)
+  try_next <- function(f) {
+    i <- which(is.na(out))
+    if (length(i)) out[i] <<- f(t[i])
+  }
+  try_next(function(s) {
+    v <- rep(NA_real_, length(s))
+    k <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", s)
+    v[k] <- read_date3_vec(s[k], "ymd")
+    v
+  })
+  try_next(function(s) floor(read_iso_dt_vec(s) / 86400))
+  try_next(function(s) {
+    v <- read_datetime_vec(s)
+    ifelse(is.na(v) | !grepl(":", s, fixed = TRUE), NA_real_, floor(v / 86400))
+  })
+  try_next(function(s) {
+    v <- rep(NA_real_, length(s))
+    k <- grepl("^[0-9]{8}$", s)
+    k[k] <- as.numeric(substr(s[k], 1, 4)) > 1581
+    v[k] <- read_date3_vec(s[k], "ymd")
+    v
+  })
+  try_next(function(s) {
+    # Julian yyyyddd (2012024 is 24 January 2012)
+    v <- rep(NA_real_, length(s))
+    k <- which(grepl("^[0-9]{7}$", s))
+    y <- as.numeric(substr(s[k], 1, 4))
+    dd <- as.numeric(substr(s[k], 5, 7))
+    leap <- y %% 4 == 0 & (y %% 100 != 0 | y %% 400 == 0)
+    ok <- !(y < 1582 | dd < 1 | dd > ifelse(leap, 366, 365))
+    v[k[ok]] <- valid_ymd_vec(y[ok], 1, 1) + dd[ok] - 1
+    v
+  })
+  try_next(function(s) {
+    v <- rep(NA_real_, length(s))
+    k <- grepl("^[0-9]{4}[^0-9][0-9]{1,2}[^0-9][0-9]{1,2}$", s)
+    v[k] <- read_date3_vec(s[k], "ymd")
+    v
+  })
+  try_next(function(s) read_date3_vec(s, "mdy"))
+  try_next(function(s) read_date3_vec(s, "dmy"))
+  try_next(function(s) {
+    m <- re_caps(s, "^([A-Za-z]{3})[-/ ]?([0-9]{4}|[0-9]{2})$")
+    valid_ymd_vec(expand_year_vec(as.numeric(m[, 2]), nchar(m[, 2])), month_num(m[, 1]), 1)
+  })
+  try_next(function(s) {
+    m <- re_caps(s, "^([0-9]{4})-([0-9]{2})$")
+    valid_ymd_vec(as.numeric(m[, 1]), as.numeric(m[, 2]), 1)
+  })
+  out
+}
+
+read_comma_num_vec <- function(s, d, swap = FALSE, pct_div = FALSE) {
+  t <- strip_both(s)
+  n <- length(t)
+  v <- rep(NA_real_, n)
+  ok <- rep(TRUE, n)
+  live <- which(!(!nzchar(t) | t == "."))
+  t <- t[live]
+  if (swap) {
+    t <- chartr(",.", ".,", t)
+  }
+  neg <- startsWith(t, "(") & endsWith(t, ")")
+  t[neg] <- substr(t[neg], 2L, nchar(t[neg]) - 1L)
+  # COMMA/DOLLAR ignore a percent sign (PERCENT divides by 100)
+  pct <- pct_div & grepl("%", t, fixed = TRUE)
+  t <- gsub("[,$% ]", "", t)
+  tm <- endsWith(t, "-") & !startsWith(t, "-")
+  t[tm] <- paste0("-", substr(t[tm], 1L, nchar(t[tm]) - 1L))
+  r <- read_std_num_vec(t, d)
+  x <- r$v
+  adj <- r$ok & !is.na(x)
+  x[adj & neg] <- -x[adj & neg]
+  x[adj & pct] <- x[adj & pct] / 100
+  v[live] <- x
+  ok[live] <- r$ok
+  list(v = v, ok = ok)
+}
+
+read_hex_num_vec <- function(t, w) {
+  n <- length(t)
+  v <- rep(NA_real_, n)
+  ok <- rep(FALSE, n)
+  cond <- vector("list", n)
+  hex <- grepl("^[0-9A-Fa-f]+$", t)
+  if (identical(as.integer(w), 16L)) {
+    short <- which(hex & nchar(t) != 16L)
+    cond[short] <- list(unsupported_cond("HEX16. informat with fewer than 16 hexadecimal digits"))
+    i <- which(hex & nchar(t) == 16L)
+    if (length(i)) {
+      st <- rep(seq(1L, 15L, 2L), length(i))
+      b <- as.raw(strtoi(substring(rep(t[i], each = 8L), st, st + 1L), 16L))
+      x <- readBin(b, "double", n = length(i), size = 8L, endian = "big")
+      # NaN / infinity bit patterns are not SAS values
+      fin <- is.finite(x)
+      v[i[fin]] <- x[fin]
+      ok[i[fin]] <- TRUE
+    }
+    return(list(v = v, ok = ok, cond = cond))
+  }
+  long <- which(hex & nchar(t) > 13L)
+  cond[long] <- list(unsupported_cond(paste0(
+    "HEX",
+    w,
+    ". informat with more than 13 hexadecimal digits"
+  )))
+  i <- which(hex & nchar(t) <= 13L)
+  x <- numeric(length(i))
+  len <- nchar(t[i])
+  for (j in seq_len(13L)) {
+    k <- len >= j
+    x[k] <- x[k] * 16 + strtoi(substr(t[i][k], j, j), 16L)
+  }
+  v[i] <- x
+  ok[i] <- TRUE
+  list(v = v, ok = ok, cond = cond)
+}
+
+read_num_field_vec <- function(s, fmt) {
+  n <- length(s)
+  cond <- vector("list", n)
+  nm <- if (fmt$name %in% c("", "f", "best", "bestd")) "w" else fmt$name
+  # NLNUM in the English locale: thousands separators are ignored
+  if (nm == "nlnum") {
+    nm <- "w"
+    s <- gsub(",", "", s, fixed = TRUE)
+  }
+  d <- fmt$d
+  t <- strip_both(s)
+  v <- rep(NA_real_, n)
+  ok <- rep(TRUE, n)
+  # a missing value (from R code): the field-by-field reader stopped on it
+  cond[is.na(t)] <- list(simpleError("missing value where TRUE/FALSE needed"))
+  bz0 <- nm == "bz" & !is.na(t) & nzchar(s) & !nzchar(t)
+  v[bz0] <- 0
+  live <- which(!is.na(t) & !bz0 & !(!nzchar(t) | t == "."))
+  if (!length(live)) {
+    return(list(v = v, ok = ok, cond = cond))
+  }
+  sl <- s[live]
+  tl <- t[live]
+  put <- function(r) {
+    v[live] <<- r$v
+    ok[live] <<- r$ok
+    if (!is.null(r$cond)) cond[live] <<- r$cond
+  }
+  if (nm %in% c("w", "e")) {
+    put(read_std_num_vec(sl, d))
+  } else if (nm == "bz") {
+    put(read_std_num_vec(gsub(" ", "0", sl), d))
+  } else if (nm == "hex") {
+    put(read_hex_num_vec(tl, fmt$w))
+  } else if (nm %in% c("comma", "dollar", "trailsgn", "commax", "dollarx", "percent")) {
+    if (nm == "trailsgn") {
+      plus <- grepl("\\+$", tl)
+      sl[plus] <- sub("\\+\\s*$", "", sl[plus])
+    }
+    put(read_comma_num_vec(
+      sl,
+      d,
+      swap = nm %in% c("commax", "dollarx"),
+      pct_div = nm == "percent"
+    ))
+  } else {
+    base <- nm
+    if (substr(nm, 1L, nchar(nm) - 1L) %in% c("yymmdd", "mmddyy", "ddmmyy")) {
+      base <- substr(nm, 1L, nchar(nm) - 1L)
+    }
+    x <- rep(NA_real_, length(tl))
+    xok <- NULL
+    xcond <- vector("list", length(tl))
+    switch(
+      base,
+      date = {
+        x <- read_date9_vec(tl)
+      },
+      yymmdd = {
+        x <- read_date3_vec(tl, "ymd")
+      },
+      mmddyy = {
+        x <- read_date3_vec(tl, "mdy")
+      },
+      ddmmyy = {
+        x <- read_date3_vec(tl, "dmy")
+      },
+      e8601da = ,
+      is8601da = {
+        k <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", tl)
+        x[k] <- read_date3_vec(tl[k], "ymd")
+      },
+      b8601da = {
+        k <- grepl("^[0-9]{8}$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", tl)
+        x[k] <- read_date3_vec(tl[k], "ymd")
+      },
+      e8601dt = ,
+      is8601dt = {
+        x <- read_iso_dt_vec(tl)
+      },
+      datetime = {
+        x <- read_datetime_vec(tl)
+      },
+      time = {
+        # a leading minus sign is allowed; digits alone (no separator) are invalid
+        neg <- startsWith(tl, "-")
+        tt <- ifelse(neg, substring(tl, 2L), tl)
+        x <- read_time_vec(tt)
+        x[neg] <- -x[neg]
+        x[grepl("^[0-9]+$", tt)] <- NA_real_
+      },
+      e8601tm = ,
+      is8601tm = {
+        x <- read_time_vec(tl)
+        hi <- which(!is.na(x) & x >= 86400)
+        xcond[hi] <- list(unsupported_cond("E8601TM informat with hours above 23"))
+      },
+      hhmmss = {
+        dg <- grepl("^[0-9]+$", tl)
+        t2 <- tl[dg]
+        t2 <- ifelse(nchar(t2) %% 2 == 1, paste0("0", t2), t2)
+        len <- nchar(t2)
+        p1 <- as.numeric(substr(t2, 1, 2))
+        p2 <- ifelse(len >= 4L, as.numeric(substr(t2, 3, 4)), 0)
+        p3 <- ifelse(len >= 6L, as.numeric(substr(t2, 5, 6)), 0)
+        x[dg] <- ifelse(len > 6L | p2 > 59 | p3 > 59, NA_real_, p1 * 3600 + p2 * 60 + p3)
+        x[!dg] <- floor(read_time_vec(tl[!dg]))
+      },
+      monyy = {
+        m <- re_caps(tl, "^([A-Za-z]{3})[-/ ]?([0-9]{4}|[0-9]{2})$")
+        x <- valid_ymd_vec(expand_year_vec(as.numeric(m[, 2]), nchar(m[, 2])), month_num(m[, 1]), 1)
+      },
+      yymmn = {
+        k6 <- grepl("^[0-9]{6}$", tl)
+        k4 <- grepl("^[0-9]{4}$", tl)
+        x[k6] <- valid_ymd_vec(
+          as.numeric(substr(tl[k6], 1, 4)),
+          as.numeric(substr(tl[k6], 5, 6)),
+          1
+        )
+        x[k4] <- valid_ymd_vec(
+          expand_year_vec(as.numeric(substr(tl[k4], 1, 2)), 2),
+          as.numeric(substr(tl[k4], 3, 4)),
+          1
+        )
+      },
+      yyq = {
+        m <- re_caps(tl, "^([0-9]{2}|[0-9]{4})[Qq]([1-4])$")
+        x <- valid_ymd_vec(
+          expand_year_vec(as.numeric(m[, 1]), nchar(m[, 1])),
+          (as.numeric(m[, 2]) - 1) * 3 + 1,
+          1
+        )
+      },
+      julian = {
+        k <- which(grepl("^[0-9]{5}$|^[0-9]{7}$", tl))
+        yd <- nchar(tl[k]) - 3L
+        y <- expand_year_vec(as.numeric(substr(tl[k], 1, yd)), yd)
+        dd <- as.numeric(substring(tl[k], yd + 1L))
+        st <- valid_ymd_vec(y, 1, 1)
+        good <- !(dd < 1 | dd > 366 | fn_layer_impl[["year"]](st + dd - 1) != y)
+        x[k[good %in% TRUE]] <- st[good %in% TRUE] + dd[good %in% TRUE] - 1
+        # a missing start year: the field-by-field reader stopped on it
+        xcond[k[is.na(good)]] <- list(simpleError("missing value where TRUE/FALSE needed"))
+      },
+      anydtdte = {
+        x <- read_anydate_vec(tl)
+      },
+      anydtdtm = {
+        # a time alone is a datetime on 1 January 1960
+        tonly <- grepl("^[0-9]{1,2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]*)?)?$", tl)
+        x[tonly] <- read_time_vec(tl[tonly])
+        r <- which(!tonly)
+        y <- read_iso_dt_vec(tl[r])
+        k <- is.na(y)
+        y[k] <- read_datetime_vec(tl[r][k])
+        k <- is.na(y)
+        dd <- read_anydate_vec(tl[r][k])
+        y[k] <- ifelse(is.na(dd), NA_real_, dd * 86400)
+        x[r] <- y
+        xok <- !is.na(x) | tonly
+      },
+      anydttme = {
+        x <- read_time_vec(tl)
+        k <- which(is.na(x))
+        dtv <- read_datetime_vec(tl[k])
+        x[k] <- ifelse(is.na(dtv), NA_real_, dtv - floor(dtv / 86400) * 86400)
+      },
+      {
+        xcond[] <- list(unsupported_cond(paste0("informat ", fmt$text)))
+      }
+    )
+    put(list(v = x, ok = xok %||% !is.na(x), cond = xcond))
+  }
+  list(v = v, ok = ok, cond = cond)
+}
+
+read_char_field_vec <- function(s, fmt, keep_lead = FALSE) {
+  n <- length(s)
+  cond <- vector("list", n)
+  out <- switch(
+    fmt$name,
+    char = s,
+    upcase = toupper(s),
+    quote = {
+      t <- strip_both(s)
+      q1 <- substr(t, 1L, 1L)
+      lit <- nchar(t) >= 2 & q1 %in% c("'", "\"") & substring(t, nchar(t)) == q1
+      lit <- lit %in% TRUE
+      body <- substr(t, 2L, nchar(t) - 1L)
+      sq <- lit & q1 == "'"
+      dq <- lit & q1 == "\""
+      # doubled quotation marks inside become single ones
+      t[sq] <- gsub("''", "'", body[sq], fixed = TRUE)
+      t[dq] <- gsub("\"\"", "\"", body[dq], fixed = TRUE)
+      t
+    },
+    {
+      t <- if (keep_lead) s else sub("^ +", "", s)
+      dot <- strip_both(t) == "."
+      cond[is.na(dot)] <- list(simpleError("missing value where TRUE/FALSE needed"))
+      t[dot %in% TRUE] <- ""
+      t
+    }
+  )
+  list(v = out, ok = rep(TRUE, n), cond = cond)
+}
+
+# $HEXw.: two hex digits per byte (hex_field()), for all fields at once.
+hex_field_vec <- function(s, fmt) {
+  n <- length(s)
+  cond <- vector("list", n)
+  w <- fmt$w
+  w <- if (is.na(w)) nchar(strip_both(s)) else rep(w, n)
+  t <- substr(sub("^ +", "", s), 1L, w)
+  odd <- nchar(t) %% 2L == 1L
+  cond[is.na(odd)] <- list(simpleError("missing value where TRUE/FALSE needed"))
+  odd <- odd %in% TRUE
+  t[odd] <- paste0(t[odd], "0")
+  v <- character(n)
+  ok <- grepl("^[0-9A-Fa-f]*$", t) & !is.na(t)
+  i <- which(ok & nzchar(t))
+  if (length(i)) {
+    np <- nchar(t[i]) %/% 2L
+    st <- sequence(np, from = 1L, by = 2L)
+    row <- rep.int(seq_along(i), np)
+    b <- as.raw(strtoi(substring(t[i][row], st, st + 1L), 16L))
+    nul <- unique(row[b == as.raw(0L)])
+    # rawToChar() accepts NUL bytes at the end only (dropped); elsewhere the
+    # field-by-field reader stopped with its error
+    nul_txt <- character(length(nul))
+    for (q in seq_along(nul)) {
+      x <- tryCatch(rawToChar(b[row == nul[q]]), error = function(e) e)
+      if (is.character(x)) nul_txt[q] <- x else cond[[i[nul[q]]]] <- x
+    }
+    v[i[nul]] <- nul_txt
+    all <- rawToChar(b[!row %in% nul])
+    Encoding(all) <- "bytes"
+    keep <- !seq_along(i) %in% nul
+    ends <- cumsum(np[keep])
+    txt <- substring(all, ends - np[keep] + 1L, ends)
+    Encoding(txt) <- "unknown"
+    v[i[keep]] <- txt
+  }
+  list(v = v, ok = ok, cond = cond)
+}
+
+# A user informat (apply_user_invalue()) for all fields: the entries in
+# order, each matching the fields that no earlier entry matched.
+apply_user_invalue_vec <- function(s, uf) {
+  t <- strip_both(s)
+  if (isTRUE(uf$upcase)) {
+    t <- toupper(t)
+  }
+  n <- length(t)
+  cond <- vector("list", n)
+  hit <- rep(NA_integer_, n)
+  open <- rep(TRUE, n)
+  for (k in seq_along(uf$entries)) {
+    en <- uf$entries[[k]]
+    if (isTRUE(en$other) || !any(open)) {
+      next
+    }
+    i <- which(open)
+    if (en$num_key) {
+      bad <- is.na(t[i])
+      cond[i[bad]] <- list(simpleError("missing value where TRUE/FALSE needed"))
+      open[i[bad]] <- FALSE
+      i <- i[!bad]
+      r <- read_std_num_vec(t[i], NA_integer_)
+      v <- r$v
+      use <- r$ok & !is.na(v)
+      lo_ok <- if (isTRUE(en$lo_low)) {
+        TRUE
+      } else if (en$lo_excl) {
+        v > en[["lo"]]
+      } else {
+        v >= en[["lo"]]
+      }
+      hi_ok <- if (isTRUE(en$hi_high)) {
+        TRUE
+      } else if (en$hi_excl) {
+        v < en[["hi"]]
+      } else {
+        v <= en[["hi"]]
+      }
+      m <- use & (lo_ok %in% TRUE) & (hi_ok %in% TRUE)
+    } else if (is.null(en[["hi"]])) {
+      m <- sas_rt_rtrim(en[["lo"]]) == t[i]
+      m <- m %in% TRUE
+    } else {
+      m <- chr_cmp(t[i], sas_rt_rtrim(en[["lo"]])) >= 0 &
+        chr_cmp(t[i], sas_rt_rtrim(en[["hi"]])) <= 0
+    }
+    hit[i[m]] <- k
+    open[i[m]] <- FALSE
+  }
+  other <- NULL
+  for (en in uf$entries) {
+    if (isTRUE(en$other)) other <- en
+  }
+  n_other <- which(is.na(hit))
+  v <- if (uf$char) t else rep(NA_real_, n)
+  ok <- rep(TRUE, n)
+  apply_entry <- function(rows, e) {
+    if (is.null(e) || identical(e$action, "_same_")) {
+      if (!uf$char) {
+        r <- read_std_num_vec(t[rows], NA_integer_)
+        v[rows] <<- r$v
+        ok[rows] <<- r$ok
+        na <- rows[is.na(t[rows])]
+        cond[na] <<- list(simpleError("missing value where TRUE/FALSE needed"))
+      }
+      return()
+    }
+    if (identical(e$action, "_error_")) {
+      v[rows] <<- if (uf$char) "" else NA_real_
+      ok[rows] <<- FALSE
+      return()
+    }
+    v[rows] <<- if (!is.null(e$value_miss)) sas_missing(e$value_miss) else e$value
+  }
+  for (k in unique(hit[!is.na(hit)])) {
+    apply_entry(which(hit %in% k), uf$entries[[k]])
+  }
+  if (length(n_other)) {
+    apply_entry(n_other, other)
+  }
+  list(v = v, ok = ok, cond = cond)
+}
+
+informat_read_vec <- function(s, fmt, keep_lead = FALSE) {
+  uf <- user_fmt(fmt$name, fmt$char, "invalue")
+  if (!is.null(uf)) {
+    return(apply_user_invalue_vec(s, uf))
+  }
+  if (fmt$char && fmt$name == "hex") {
+    return(hex_field_vec(s, fmt))
+  }
+  if (fmt$char) {
+    return(read_char_field_vec(s, fmt, keep_lead))
+  }
+  read_num_field_vec(s, fmt)
+}
+
 infmt_default_w <- function(fmt) {
   if (!is.na(fmt$w)) {
     return(fmt$w)
@@ -2124,16 +2765,34 @@ sas_f_input <- function(s, fmt, qq = "", .at = NULL) {
   }
   vals <- vector(if (is_char) "character" else "numeric", length(s))
   bad <- FALSE
-  for (i in seq_along(s)) {
-    t <- s[i]
-    if (!is.na(w) && nchar(t) > w) {
-      t <- substr(t, 1L, w)
+  if (length(s)) {
+    # every field cut to the informat width, then every distinct field read
+    # once (reading has no side effects), all at once (informat_read_vec())
+    t <- s
+    cut_err <- logical(length(t))
+    if (!is.na(w)) {
+      nc <- nchar(t)
+      cut_err <- is.na(nc)
+      long <- which(nc > w)
+      t[long] <- substr(t[long], 1L, w)
     }
-    r <- sas_informat_read(t, fmt)
-    if (!r$ok) {
-      bad <- TRUE
+    t <- as.character(t)
+    uf <- user_fmt(fmt$name, fmt$char, "invalue")
+    u <- if (is.null(uf)) unique(t) else t
+    r <- informat_read_vec(u, fmt)
+    idx <- match(t, u)
+    # the first field that failed loud (or, given in R, was missing) stops
+    # the call, as the field-by-field loop did
+    stop_at <- which(cut_err | lengths(r$cond)[idx] > 0L)
+    if (length(stop_at)) {
+      i <- stop_at[1L]
+      if (cut_err[i]) {
+        stop("missing value where TRUE/FALSE needed", call. = FALSE)
+      }
+      stop(r$cond[[idx[i]]])
     }
-    vals[i] <- if (is_char) as.character(r$v) else as.numeric(r$v)
+    vals <- if (is_char) as.character(r$v[idx]) else as.numeric(r$v[idx])
+    bad <- !all(r$ok[idx])
   }
   if (bad && qq != "??") {
     rt_error(
