@@ -80,6 +80,22 @@ test_that("the trace of a run runs to the same WORK and log", {
   )
 })
 
+test_that("the script of a program under FORMDLIM='-' writes the same listing", {
+  prog <- "options nocenter nodate nonumber formdlim='-' pagesize=max linesize=132;
+title 'Dash Title';
+data d; do i = 1 to 3; x = i * 1.5; output; end; run;
+proc print data=d; run;
+proc means data=d n mean; var x; run;
+"
+  ref <- sas_run(prog)
+  expect_true(strrep("-", 132) %in% ref$listing)
+  for (sc in list(sas_script(ref), sas_script(sas_translate(prog)))) {
+    env <- run_script(sc)
+    expect_identical(lst_text(env$s$listing), ref$listing)
+    expect_identical(sas_listing(env$s), sas_listing(ref))
+  }
+})
+
 test_that("PROC SORT is an R call; PROC MEANS shows only the options the program gave", {
   txt <- script_flat(sas_script(sas_translate(script_prog)))
   expect_true(any(grepl(
