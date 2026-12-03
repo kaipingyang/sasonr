@@ -16,7 +16,9 @@ the development version provides.
   * the loop of the step is compiled to byte code once.
   The code that `sas_script(tidy = FALSE)` shows for such a step calls
   `sas_rt_step_loop()`, `sas_rt_iter_begin()` and `sas_rt_iter_end()`; the
-  base package compiler is a new dependency.
+  base package compiler is a new dependency. A script that an earlier
+  version of `sas_script()` wrote for such a step stops with a message that
+  asks to write it again with `sas_script()`.
 
 * More DATA steps run as vectorised code instead of a loop over the rows,
   with the same results:

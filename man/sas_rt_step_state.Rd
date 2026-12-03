@@ -11,6 +11,8 @@ sas_rt_step_state(
   dump = NULL,
   readers = list(),
   inf = NULL,
+  drive = list(),
+  implicit = FALSE,
   why = NULL
 )
 }
@@ -21,7 +23,9 @@ variables set to their initial value at the start of each iteration;
 error dump spec (\code{\link[=sas_rt_dump_spec]{sas_rt_dump_spec()}}); \code{readers}: the reader objects of
 its SET, MERGE and INPUT statements; \code{inf}: the INFILE stream of its INPUT
 statements; \code{why}: the reason an iteration that ran no reader is not
-supported, if it is not. The state holds the PDV as an environment (\code{st$pdv}) and the
+supported, if it is not; \code{drive}: the readers whose observations drive the
+iterations; \code{implicit}: the step writes its data sets by the implicit
+OUTPUT. The state holds the PDV as an environment (\code{st$pdv}) and the
 frame of the step (its log buffer).
 }
 \keyword{internal}

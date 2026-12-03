@@ -298,6 +298,7 @@ internal sas_rt_snap_rows
 internal sas_rt_sum_incr
 internal sas_rt_sum_total
 internal sas_rt_define_format
+internal sas_rt_delete
 internal sas_rt_dif
 internal sas_rt_div
 internal sas_rt_do_test
@@ -325,7 +326,10 @@ internal sas_rt_input_iter_end
 internal sas_rt_input_stmt
 internal sas_rt_iter_begin
 internal sas_rt_iter_end
+internal sas_rt_iter_done
 internal sas_rt_iter_dump
+internal sas_rt_iter_read
+internal sas_rt_iter_run
 internal sas_rt_lag
 internal sas_rt_lag_vec
 internal sas_rt_last
@@ -339,6 +343,7 @@ internal sas_rt_max_op
 internal sas_rt_merge_input
 internal sas_rt_merge_next
 internal sas_rt_merge_plan
+internal sas_rt_merge_read
 internal sas_rt_merge_reader
 internal sas_rt_min_op
 internal sas_rt_mv_args
@@ -363,6 +368,9 @@ internal sas_rt_put_rows
 internal sas_rt_put_value
 internal sas_rt_read_file
 internal sas_rt_read_input
+internal sas_rt_read_row
+internal sas_rt_return
+internal sas_rt_rows
 internal sas_rt_rows_to_tibble
 internal sas_rt_rtrim
 internal sas_rt_select_error

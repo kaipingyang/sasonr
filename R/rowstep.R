@@ -44,7 +44,9 @@ pdv_set <- function(pdv, values) {
 #' error dump spec ([sas_rt_dump_spec()]); `readers`: the reader objects of
 #' its SET, MERGE and INPUT statements; `inf`: the INFILE stream of its INPUT
 #' statements; `why`: the reason an iteration that ran no reader is not
-#' supported, if it is not. The state holds the PDV as an environment (`st$pdv`) and the
+#' supported, if it is not; `drive`: the readers whose observations drive the
+#' iterations; `implicit`: the step writes its data sets by the implicit
+#' OUTPUT. The state holds the PDV as an environment (`st$pdv`) and the
 #' frame of the step (its log buffer).
 #' @export
 #' @keywords internal
@@ -55,6 +57,8 @@ sas_rt_step_state <- function(
   dump = NULL,
   readers = list(),
   inf = NULL,
+  drive = list(),
+  implicit = FALSE,
   why = NULL
 ) {
   st <- new.env(parent = emptyenv())
@@ -66,15 +70,18 @@ sas_rt_step_state <- function(
   st$pdv <- list2env(pdv, envir = new.env(parent = emptyenv(), size = max(29L, length(pdv))))
   st$reset <- pdv[reset]
   st$vars <- outputs
-  # room for as many observations as the readers have (at least 64); a
-  # buffer doubles when it is full
-  cap <- 64L
-  for (r in readers) {
-    if (is.environment(r) && !is.null(r$kind) && is.numeric(r$n)) cap <- cap + as.integer(r$n)
+  # the rows the driving readers hold (`drive`: not POINT= readers, not
+  # `if 0 then set`): the loop is compiled when they are many
+  # (sas_rt_step_loop()), and the data sets the implicit OUTPUT writes start
+  # with room for all of them; other output buffers start with 64 rows.
+  # A buffer doubles when it is full.
+  rows <- 0L
+  for (r in drive) {
+    rows <- rows + as.integer(r$n)
   }
+  cap <- if (implicit) 64L + rows else 64L
   st$bufs <- lapply(outputs, function(vars) out_buffer(pdv[vars], cap))
-  # the loop is compiled when it reads many observations (sas_rt_step_loop())
-  st$compile <- cap - 64L >= fast_rows
+  st$compile <- rows >= fast_rows
   st$n <- 0L
   st$dump <- dump
   st
@@ -181,10 +188,14 @@ sas_rt_step_loop <- function(st, loop) {
 #' Begin an iteration: reset values, `_N_` and `_ERROR_`
 #'
 #' Returns "ok", the status of the iteration until a DELETE, RETURN or
-#' subsetting IF changes it.
+#' subsetting IF changes it. A second argument (the PDV that the code of
+#' earlier versions passed) stops with a message: see [sas_rt_iter_run()].
 #' @export
 #' @keywords internal
-sas_rt_iter_begin <- function(st) {
+sas_rt_iter_begin <- function(st, ...) {
+  if (...length()) {
+    old_script()
+  }
   n <- st$n + 1L
   st$n <- n
   for (r in st$readers) {
@@ -606,3 +617,42 @@ sas_rt_update_reader <- function(dfs, by, descending, missing = FALSE, line = NU
 #' @export
 #' @keywords internal
 sas_rt_update_at_end <- function(r) as.numeric(r$p == r$n)
+
+# The helpers the row-by-row code of earlier sasonr versions called: a script
+# that sas_script() wrote then stops with a clear message.
+old_script <- function() {
+  abort_runtime(
+    "this script was written by an earlier sasonr version; write it again with sas_script()"
+  )
+}
+
+#' Run-time helpers of earlier versions
+#'
+#' The row-by-row code of earlier sasonr versions called these helpers; a
+#' script written then stops with a message that asks to write it again with
+#' [sas_script()].
+#' @param ... Ignored.
+#' @export
+#' @keywords internal
+sas_rt_iter_run <- function(...) old_script()
+#' @rdname sas_rt_iter_run
+#' @export
+sas_rt_iter_done <- function(...) old_script()
+#' @rdname sas_rt_iter_run
+#' @export
+sas_rt_iter_read <- function(...) old_script()
+#' @rdname sas_rt_iter_run
+#' @export
+sas_rt_rows <- function(...) old_script()
+#' @rdname sas_rt_iter_run
+#' @export
+sas_rt_read_row <- function(...) old_script()
+#' @rdname sas_rt_iter_run
+#' @export
+sas_rt_merge_read <- function(...) old_script()
+#' @rdname sas_rt_iter_run
+#' @export
+sas_rt_delete <- function(...) old_script()
+#' @rdname sas_rt_iter_run
+#' @export
+sas_rt_return <- function(...) old_script()

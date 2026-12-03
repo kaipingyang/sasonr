@@ -4,10 +4,11 @@
 \alias{sas_rt_iter_begin}
 \title{Begin an iteration: reset values, \verb{_N_} and \verb{_ERROR_}}
 \usage{
-sas_rt_iter_begin(st)
+sas_rt_iter_begin(st, ...)
 }
 \description{
 Returns "ok", the status of the iteration until a DELETE, RETURN or
-subsetting IF changes it.
+subsetting IF changes it. A second argument (the PDV that the code of
+earlier versions passed) stops with a message: see \code{\link[=sas_rt_iter_run]{sas_rt_iter_run()}}.
 }
 \keyword{internal}

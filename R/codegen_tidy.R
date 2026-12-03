@@ -1665,6 +1665,38 @@ loop_read_why <- function(stmts) {
   NULL
 }
 
+# The SET, MERGE and UPDATE readers of `readers` that drive the iterations of
+# the step: not a POINT= reader and not a reader that never runs, in the
+# THEN branch of an IF whose condition is a constant false value (`if 0 then
+# set have;`, which only defines the variables).
+driving_readers <- function(readers, stmts) {
+  dead <- list()
+  false_const <- function(e) {
+    identical(e$node, "missing") || (identical(e$node, "num") && identical(as.numeric(e$value), 0))
+  }
+  walk <- function(ss) {
+    for (s in ss) {
+      if (identical(s$stmt, "if") && false_const(s$cond)) {
+        dead <<- c(dead, list(s$then))
+        if (!is.null(s[["else"]])) walk(list(s[["else"]]))
+      } else {
+        walk(stmt_children(s))
+      }
+    }
+  }
+  walk(stmts)
+  in_dead <- function(r) has_stmt_node(dead, r)
+  Filter(function(r) is.null(r$point) && !in_dead(r), readers)
+}
+
+has_stmt_node <- function(stmts, node) {
+  any(vapply(
+    stmts,
+    function(s) identical(s, node) || has_stmt_node(stmt_children(s), node),
+    NA
+  ))
+}
+
 # The L3 step: a list of [cgi()] items.
 gen_row_step <- function(an) {
   cx <- new_cx("row", an)
@@ -1854,12 +1886,13 @@ gen_row_step <- function(an) {
   # the readers (an iteration that ran none of them ends the step); from here
   # on the PDV is the state's environment
   outputs <- lapply(an$dsir$slots$outputs, function(o) cg_val(o$vars))
-  rd_syms <- c(
-    lapply(ds_readers, function(r) {
-      rlang::sym(rd_name(switch(r$stmt, set = ".r", update = ".u", ".m"), r))
-    }),
-    if (has_input) list(quote(.inf))
-  )
+  rd_sym <- function(r) rlang::sym(rd_name(switch(r$stmt, set = ".r", update = ".u", ".m"), r))
+  rd_syms <- c(lapply(ds_readers, rd_sym), if (has_input) list(quote(.inf)))
+  # the readers whose observations drive the iterations (the rows the output
+  # buffers start with, whether the loop is compiled): not POINT= readers,
+  # not the reader of `if 0 then set`
+  drive <- lapply(driving_readers(ds_readers, an$stmts), rd_sym)
+  implicit_output <- length(an$dsir$slots$outputs) > 0 && !has_stmt(an$stmts, "output")
   add(rlang::call2(
     "<-",
     rlang::sym(".st"),
@@ -1872,6 +1905,8 @@ gen_row_step <- function(an) {
         list(dump = dump_spec),
         if (length(rd_syms)) list(readers = cg_call("list", rd_syms)),
         if (has_input) list(inf = quote(.inf)),
+        if (length(drive)) list(drive = cg_call("list", drive)),
+        if (implicit_output) list(implicit = TRUE),
         if (!is.null(why <- loop_read_why(an$stmts))) list(why = why)
       )
     )
@@ -1889,7 +1924,6 @@ gen_row_step <- function(an) {
   if (exits) {
     body <- list(rlang::call2("repeat", brace(c(body, list(quote(break))))))
   }
-  implicit_output <- length(an$dsir$slots$outputs) > 0 && !has_stmt(an$stmts, "output")
   # the loop: begin the iteration, run the step's statements, end the
   # iteration (sas_rt_iter_end(): the error dump, the implicit OUTPUT, the
   # end of the step)

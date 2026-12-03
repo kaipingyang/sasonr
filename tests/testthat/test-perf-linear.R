@@ -127,6 +127,72 @@ test_that("the output buffers grow by doubling, with the compiled writer", {
   expect_error(sas_rt_write_pdv(st, pdv), class = "sasonr_runtime_error")
 })
 
+test_that("both writers keep the type of each variable, as the slow path does", {
+  # a logical prototype (NA): the slow writer (few rows) and the compiled one
+  # (many rows) write the same column; a value of a higher type fails loud
+  for (n in c(10L, 3000L)) {
+    st <- sas_rt_step_state(list(a = NA, x = 0), outputs = list(c("a", "x")))
+    pdv <- st$pdv
+    for (i in seq_len(n)) {
+      pdv$x <- i
+      sas_rt_write_pdv(st, pdv)
+    }
+    expect_identical(is.null(st$bufs[[1]]$fast), n < 2048L)
+    out <- sas_rt_step_output(st, 1L)
+    expect_identical(out$a, rep(NA, n))
+    expect_identical(out$x, as.numeric(seq_len(n)))
+    pdv$a <- 1.5
+    sas_rt_write_pdv(st, pdv)
+    expect_error(sas_rt_step_output(st, 1L), class = "sasonr_runtime_error")
+  }
+})
+
+test_that("the output buffers start with the rows of the driving readers only for the implicit OUTPUT", {
+  df <- tibble::tibble(a = as.numeric(1:5000))
+  r <- sas_rt_set_reader(df)
+  st <- sas_rt_step_state(
+    list(a = NA_real_),
+    outputs = list("a"),
+    readers = list(r),
+    drive = list(r),
+    implicit = TRUE
+  )
+  expect_identical(st$bufs[[1]]$cap, 5064L)
+  expect_true(st$compile)
+  st <- sas_rt_step_state(
+    list(a = NA_real_),
+    outputs = list("a"),
+    readers = list(r),
+    drive = list(r)
+  )
+  expect_identical(st$bufs[[1]]$cap, 64L)
+  # a reader that does not drive the iterations (POINT=, if 0 then set)
+  st <- sas_rt_step_state(
+    list(a = NA_real_),
+    outputs = list("a"),
+    readers = list(r),
+    implicit = TRUE
+  )
+  expect_identical(st$bufs[[1]]$cap, 64L)
+  expect_false(st$compile)
+  x <- sas_translate(
+    "data b; if 0 then set a; set c point = k; k = 1; output; stop; run;",
+    work = list(a = df, c = df)
+  )
+  code <- paste(x$steps[[1]]$code, collapse = "\n")
+  expect_false(grepl("drive =", code, fixed = TRUE))
+  x <- sas_translate("data b; set a; if a > 2; run;", work = list(a = df), level = "L3")
+  code <- paste(x$steps[[1]]$code, collapse = "\n")
+  expect_match(code, "drive = list(.r)", fixed = TRUE)
+  expect_match(code, "implicit = TRUE", fixed = TRUE)
+})
+
+test_that("a script of an earlier version stops with a clear message", {
+  expect_error(sas_rt_iter_run(quote(x)), "earlier sasonr version", class = "sasonr_runtime_error")
+  st <- sas_rt_step_state(list(a = 1))
+  expect_error(sas_rt_iter_begin(st, list(a = 1)), "write it again with sas_script")
+})
+
 test_that("a reader copies observations into the PDV by position", {
   df <- tibble::tibble(a = as.numeric(1:3000), c = rep(c("x", "y"), 1500))
   for (d in list(df[1:5, ], df)) {
