@@ -621,8 +621,9 @@ sas_rt_update_at_end <- function(r) as.numeric(r$p == r$n)
 # The helpers the row-by-row code of earlier sasonr versions called: a script
 # that sas_script() wrote then stops with a clear message.
 old_script <- function() {
-  abort_runtime(
-    "this script was written by an earlier sasonr version; write it again with sas_script()"
+  sasonr_abort(
+    "This script was written by an earlier sasonr version; write it again with sas_script().",
+    "sasonr_old_script"
   )
 }
 

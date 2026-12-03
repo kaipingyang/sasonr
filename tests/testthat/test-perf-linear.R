@@ -188,7 +188,7 @@ test_that("the output buffers start with the rows of the driving readers only fo
 })
 
 test_that("a script of an earlier version stops with a clear message", {
-  expect_error(sas_rt_iter_run(quote(x)), "earlier sasonr version", class = "sasonr_runtime_error")
+  expect_error(sas_rt_iter_run(quote(x)), "earlier sasonr version", class = "sasonr_old_script")
   st <- sas_rt_step_state(list(a = 1))
   expect_error(sas_rt_iter_begin(st, list(a = 1)), "write it again with sas_script")
 })
