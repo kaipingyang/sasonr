@@ -606,6 +606,16 @@ log_buffer_add <- function(env, lines) {
   invisible()
 }
 
+# Lines generated code writes (the PDV dump of a row-by-row step,
+# sas_rt_iter_end()): appended as they are, with their names (a dump's
+# WARNING is named "msg", its other lines are not).
+log_buffer_lines <- function(env, lines) {
+  if (length(lines)) {
+    env$.log <- c(env$.log, lines)
+  }
+  invisible()
+}
+
 # The step buffer as events: its lines not named "msg" are PUT output (a
 # buffer without names holds PUT output only).
 log_emit_buffer <- function(eng, buf, phase = "run") {

@@ -52,9 +52,11 @@
         outputs = list(c("i", "x")),
         dump = sas_rt_dump_spec(c("i", "x"), c("i", "x"), list())
       )
-      repeat {
-        pdv <- sas_rt_iter_begin(.st, pdv)
-        .status <- sas_rt_iter_run({
+      pdv <- .st$pdv
+      sas_rt_step_loop(
+        .st,
+        repeat {
+          sas_rt_iter_begin(.st)
           pdv$i <- 1
           while (sas_rt_do_test(pdv$i, 3, 1)) {
             repeat {
@@ -68,10 +70,8 @@
             sas_rt_write_pdv(.st, pdv)
             pdv$i <- pdv$i + 1
           }
-        })
-        pdv <- sas_rt_err_sync(pdv)
-        .log <- c(.log, sas_rt_iter_dump(pdv, .st))
-        if (sas_rt_iter_done(.st, .status)) break
-      }
+          if (sas_rt_iter_end(.st)) break
+        }
+      )
       work$b <- sas_rt_step_output(.st, 1L)
 

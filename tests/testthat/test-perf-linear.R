@@ -105,8 +105,44 @@ test_that("sas_rt_write_pdv() appends to every output data set", {
     sas_rt_write_pdv(st, list(a = i, b = 10 * i))
   }
   sas_rt_write_pdv(st, list(a = 4, b = 40), k = 2L)
-  expect_identical(st$out1, lapply(1:3, function(i) list(a = i, b = 10 * i)))
-  expect_identical(st$out2, lapply(c(10, 20, 30, 40), function(v) list(b = v)))
+  expect_identical(sas_rt_step_output(st, 1L), tibble::tibble(a = c(1, 2, 3), b = c(10, 20, 30)))
+  expect_identical(sas_rt_step_output(st, 2L), tibble::tibble(b = c(10, 20, 30, 40)))
+})
+
+test_that("the output buffers grow by doubling, with the compiled writer", {
+  st <- sas_rt_step_state(list(a = 1, s = "  "), outputs = list(c("a", "s")))
+  pdv <- st$pdv
+  n <- 3000L
+  for (i in seq_len(n)) {
+    pdv$a <- i / 2
+    pdv$s <- if (i %% 2) "ab" else "cd"
+    sas_rt_write_pdv(st, pdv)
+  }
+  expect_false(is.null(st$bufs[[1]]$fast))
+  out <- sas_rt_step_output(st, 1L)
+  expect_identical(out$a, seq_len(n) / 2)
+  expect_identical(out$s, rep(c("ab", "cd"), length.out = n))
+  # a numeric value written to a character variable fails loud
+  pdv$s <- 1
+  expect_error(sas_rt_write_pdv(st, pdv), class = "sasonr_runtime_error")
+})
+
+test_that("a reader copies observations into the PDV by position", {
+  df <- tibble::tibble(a = as.numeric(1:3000), c = rep(c("x", "y"), 1500))
+  for (d in list(df[1:5, ], df)) {
+    r <- sas_rt_set_reader(d)
+    st <- sas_rt_step_state(
+      list(a = NA_real_, c = " "),
+      outputs = list(c("a", "c")),
+      readers = list(r)
+    )
+    pdv <- st$pdv
+    for (i in seq_len(nrow(d))) {
+      sas_rt_set_next(r, pdv)
+      sas_rt_write_pdv(st, pdv)
+    }
+    expect_identical(sas_rt_step_output(st, 1L), d)
+  }
 })
 
 test_that("a step of many statements is classified as before", {

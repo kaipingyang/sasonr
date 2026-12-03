@@ -1851,7 +1851,8 @@ gen_row_step <- function(an) {
   }
   # the step state (sas_rt_step_state()): the PDV prototype, the values each
   # iteration resets, the variables of each output data set, the error dump,
-  # the readers (an iteration that ran none of them ends the step)
+  # the readers (an iteration that ran none of them ends the step); from here
+  # on the PDV is the state's environment
   outputs <- lapply(an$dsir$slots$outputs, function(o) cg_val(o$vars))
   rd_syms <- c(
     lapply(ds_readers, function(r) {
@@ -1869,51 +1870,40 @@ gen_row_step <- function(an) {
         if (length(reset_vars)) list(reset = cg_val(reset_vars)),
         if (length(outputs)) list(outputs = cg_call("list", outputs)),
         list(dump = dump_spec),
-        if (length(rd_syms)) list(readers = cg_call("list", rd_syms))
+        if (length(rd_syms)) list(readers = cg_call("list", rd_syms)),
+        if (has_input) list(inf = quote(.inf)),
+        if (!is.null(why <- loop_read_why(an$stmts))) list(why = why)
       )
     )
   ))
+  add(quote(pdv <- .st$pdv))
   if (an$lag_sites > 0) {
     add(quote(.lags <- new.env()))
   }
 
   cx$sync_each <- "_error_" %in% an$uses || has_stmt(an$stmts, c("put", "call", "file", "input"))
   body <- gen_row_block(an$stmts, cx)
+  # DELETE, RETURN and the subsetting IF leave the iteration's statements:
+  # they run in a one-pass block whose `break` ends the iteration
+  exits <- has_stmt(an$stmts, row_exit_stmts)
+  if (exits) {
+    body <- list(rlang::call2("repeat", brace(c(body, list(quote(break))))))
+  }
   implicit_output <- length(an$dsir$slots$outputs) > 0 && !has_stmt(an$stmts, "output")
-  # the loop: begin the iteration, run the step's statements (how they ended:
-  # .status), the error dump, the implicit OUTPUT
-  status <- rlang::call2("<-", rlang::sym(".status"), rlang::call2("sas_rt_iter_run", brace(body)))
-  dump <- rlang::call2(
-    "sas_rt_iter_dump",
-    rlang::sym("pdv"),
-    rlang::sym(".st"),
-    !!!if (has_input) list(rlang::sym(".inf"))
+  # the loop: begin the iteration, run the step's statements, end the
+  # iteration (sas_rt_iter_end(): the error dump, the implicit OUTPUT, the
+  # end of the step)
+  end_args <- c(
+    list(quote(.st)),
+    if (exits) list(quote(.status)),
+    if (implicit_output) list(output = TRUE)
   )
-  out_if <- if (implicit_output) rlang::expr(if (.status == "ok") sas_rt_write_pdv(.st, pdv))
-  loop <- list(
-    quote(pdv <- sas_rt_iter_begin(.st, pdv)),
-    status,
-    if (has_input) {
-      quote(if (.status == "stop" && !is.null(.inf$pdv)) pdv[names(.inf$pdv)] <- .inf$pdv)
-    },
-    err_sync(),
-    rlang::expr(.log <- c(.log, !!dump)),
-    if (has_input) quote(sas_rt_input_iter_end(.inf)),
-    out_if,
-    # STOP, or an iteration that ran no reader (sas_rt_iter_done())
-    rlang::call2(
-      "if",
-      rlang::call2(
-        "sas_rt_iter_done",
-        quote(.st),
-        quote(.status),
-        !!!if (!is.null(why <- loop_read_why(an$stmts))) list(why)
-      ),
-      quote(break)
-    )
+  loop <- c(
+    list(if (exits) quote(.status <- sas_rt_iter_begin(.st)) else quote(sas_rt_iter_begin(.st))),
+    body,
+    list(rlang::call2("if", rlang::call2("sas_rt_iter_end", !!!end_args), quote(break)))
   )
-  loop <- Filter(Negate(is.null), loop)
-  add(cgi(rlang::call2("repeat", brace(loop))))
+  add(cgi(rlang::call2("sas_rt_step_loop", quote(.st), rlang::call2("repeat", brace(loop)))))
   if (length(ds_readers)) {
     add(quote(sas_rt_step_end(.st)))
   }
@@ -1943,7 +1933,7 @@ rd_name <- function(base, r) {
 pdv_ref <- function(v) rlang::call2("$", rlang::sym("pdv"), rlang::sym(v))
 assign_lang <- function(target, value) rlang::call2("<-", target, value)
 brace <- function(body) rlang::call2("{", !!!body)
-err_sync <- function() quote(pdv <- sas_rt_err_sync(pdv))
+err_sync <- function() quote(sas_rt_err_sync(pdv))
 
 coerce_lang <- function(x, type, len) {
   if (type == "char") rlang::call2("sas_rt_char", x, as.integer(len)) else x
@@ -1995,7 +1985,21 @@ row_cond <- function(e, cx, out_name) {
 
 gen_row_stmt <- function(s, cx) {
   pre <- hoist_methods(s, cx)
-  c(pre, gen_row_stmt1(s, cx))
+  code <- c(pre, gen_row_stmt1(s, cx))
+  # a loop (an iterative DO, a SELECT that holds LEAVE) left by DELETE or
+  # RETURN: the iteration's block is left too
+  loop <- (s$stmt == "do" && s$kind != "block") || (s$stmt == "select" && select_ctl(s, "leave"))
+  if (loop && has_stmt(list(s), row_exit_stmts)) {
+    code <- c(code, list(quote(if (.status != "ok") break)))
+  }
+  code
+}
+
+# The statements that end an iteration as control flow: `.status` says how,
+# `break` leaves the iteration's one-pass block (gen_row_step()).
+row_exit_stmts <- c("delete", "return", "subset_if")
+exit_lang <- function(status) {
+  list(rlang::call2("<-", quote(.status), status), quote(break))
 }
 
 # The character lengths of the data set of DATASET: (a quoted name of a WORK
@@ -2037,7 +2041,7 @@ method_call_lang <- function(e, cx, stmt = FALSE) {
   fails <- stmt &&
     e$method %in% c("add", "find", "check", "replace", "remove", "first", "last", "next", "prev")
   call_args <- c(list(obj_sym(e$obj), e$method, quote(pdv)), args, if (fails) list(.stmt = TRUE))
-  assign_lang(quote(pdv), rlang::call2("sas_rt_hash_call", !!!call_args))
+  rlang::call2("sas_rt_hash_call", !!!call_args)
 }
 
 # A method call in the value of an assignment or in the condition of IF runs
@@ -2140,42 +2144,37 @@ gen_row_stmt1 <- function(s, cx) {
       }
       c(rc$pre, list(out))
     },
-    subset_if = list(rlang::expr(if (!sas_rt_true(!!g(sc_cond(s$cond)))) sas_rt_delete())),
+    subset_if = list(rlang::call2(
+      "if",
+      rlang::call2("!", rlang::call2("sas_rt_true", g(sc_cond(s$cond)))),
+      brace(exit_lang("delete"))
+    )),
     stop = list(quote(sas_rt_stop_step(stmt = TRUE))),
-    "return" = list(quote(sas_rt_return())),
-    delete = list(quote(sas_rt_delete())),
+    "return" = exit_lang("return"),
+    delete = exit_lang("delete"),
     leave = list(quote(break)),
     continue = list(quote(next)),
     do = gen_row_do(s, cx),
     select = gen_row_select(s, cx),
+    # the readers change the PDV (an environment) in place
     set = if (!is.null(s$point)) {
       list(rlang::call2(
-        "<-",
+        "sas_rt_set_point",
+        rlang::sym(rd_name(".r", s)),
         quote(pdv),
-        rlang::call2("sas_rt_set_point", rlang::sym(rd_name(".r", s)), quote(pdv), pdv_ref(s$point))
+        pdv_ref(s$point)
       ))
     } else {
-      list(rlang::call2(
-        "<-",
-        quote(pdv),
-        rlang::call2("sas_rt_set_next", rlang::sym(rd_name(".r", s)), quote(pdv))
-      ))
+      list(rlang::call2("sas_rt_set_next", rlang::sym(rd_name(".r", s)), quote(pdv)))
     },
     input = c(
-      list(assign_lang(
-        rlang::sym("pdv"),
-        rlang::expr(sas_rt_input_stmt(.inf, pdv, !!input_spec_lang(s, an)))
-      )),
+      list(rlang::expr(sas_rt_input_stmt(.inf, pdv, !!input_spec_lang(s, an)))),
       if (!is.null(an$infile$opts$end)) {
         list(assign_lang(pdv_ref(an$infile$opts$end), quote(sas_rt_input_at_end(.inf))))
       }
     ),
     update = c(
-      list(rlang::call2(
-        "<-",
-        quote(pdv),
-        rlang::call2("sas_rt_set_next", rlang::sym(rd_name(".u", s)), quote(pdv))
-      )),
+      list(rlang::call2("sas_rt_set_next", rlang::sym(rd_name(".u", s)), quote(pdv))),
       if (!is.null(s$end)) {
         list(assign_lang(
           pdv_ref(s$end),
@@ -2184,14 +2183,10 @@ gen_row_stmt1 <- function(s, cx) {
       }
     ),
     merge = list(rlang::call2(
-      "<-",
+      "sas_rt_merge_next",
+      rlang::sym(rd_name(".m", s)),
       quote(pdv),
-      rlang::call2(
-        "sas_rt_merge_next",
-        rlang::sym(rd_name(".m", s)),
-        quote(pdv),
-        !!!if (!is.null(s$end)) list(end = s$end)
-      )
+      !!!if (!is.null(s$end)) list(end = s$end)
     )),
     output = {
       targets <- if (length(s$targets) == 0) {

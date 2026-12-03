@@ -1,0 +1,608 @@
+# Row-by-row (L3) DATA steps: the run-time frame of the generated loop.
+#
+# The generated code of an L3 step (gen_row_step()) shows the step's own
+# statements; the helpers below hold the rest:
+#
+#   * the step state (sas_rt_step_state()): the program data vector, the
+#     values each iteration resets, the output buffers, the error dump;
+#   * the PDV is an environment with one binding per variable (`pdv$x`), so
+#     a statement or a helper changes a value in place, without copying the
+#     other variables;
+#   * the readers of SET, MERGE and UPDATE hold the columns of their input and
+#     copy the values of one observation into the PDV by position;
+#   * OUTPUT writes the values into column buffers, one per variable of each
+#     output data set, that grow by doubling and become a tibble once, at the
+#     end of the step (sas_rt_step_output());
+#   * DELETE, RETURN and the subsetting IF end the iteration as control flow
+#     (`break` out of the iteration's block, `.status` says how it ended);
+#     the end of the input and STOP end the step through one condition
+#     handler per step (sas_rt_step_loop());
+#   * `_ERROR_`, the data-error NOTEs and the PDV dump are looked at only when
+#     a flag is set (sas_rt_iter_end()).
+#
+# The loop runs as byte code, compiled once per step.
+
+# The values of variables `vars` of a PDV (an environment, or a list) as a
+# named list, and the PDV after assigning the named list `values`.
+pdv_get <- function(pdv, vars) {
+  if (is.environment(pdv)) mget(vars, envir = pdv) else pdv[vars]
+}
+pdv_set <- function(pdv, values) {
+  if (is.environment(pdv)) {
+    if (length(values)) list2env(values, envir = pdv)
+  } else {
+    pdv[names(values)] <- values
+  }
+  pdv
+}
+
+#' Start the state of a row-by-row DATA step
+#'
+#' `pdv`: the initial program data vector (a named list); `reset`: the
+#' variables set to their initial value at the start of each iteration;
+#' `outputs`: the variables written to each output data set; `dump`: the
+#' error dump spec ([sas_rt_dump_spec()]); `readers`: the reader objects of
+#' its SET, MERGE and INPUT statements; `inf`: the INFILE stream of its INPUT
+#' statements; `why`: the reason an iteration that ran no reader is not
+#' supported, if it is not. The state holds the PDV as an environment (`st$pdv`) and the
+#' frame of the step (its log buffer).
+#' @export
+#' @keywords internal
+sas_rt_step_state <- function(
+  pdv,
+  reset = character(),
+  outputs = list(),
+  dump = NULL,
+  readers = list(),
+  inf = NULL,
+  why = NULL
+) {
+  st <- new.env(parent = emptyenv())
+  st$env <- parent.frame()
+  st$readers <- readers
+  st$inf <- inf
+  st$why <- why
+  st$proto <- pdv
+  st$pdv <- list2env(pdv, envir = new.env(parent = emptyenv(), size = max(29L, length(pdv))))
+  st$reset <- pdv[reset]
+  st$vars <- outputs
+  # room for as many observations as the readers have (at least 64); a
+  # buffer doubles when it is full
+  cap <- 64L
+  for (r in readers) {
+    if (is.environment(r) && !is.null(r$kind) && is.numeric(r$n)) cap <- cap + as.integer(r$n)
+  }
+  st$bufs <- lapply(outputs, function(vars) out_buffer(pdv[vars], cap))
+  # the loop is compiled when it reads many observations (sas_rt_step_loop())
+  st$compile <- cap - 64L >= fast_rows
+  st$n <- 0L
+  st$dump <- dump
+  st
+}
+
+# An output buffer: one column per variable, of the type of its initial
+# value, `n` observations written so far.
+out_buffer <- function(proto, cap) {
+  b <- new.env(parent = emptyenv())
+  b$vars <- names(proto)
+  b$types <- vapply(proto, typeof, "", USE.NAMES = FALSE)
+  b$chr <- b$types == "character"
+  b$cols <- lapply(b$types, vector, length = cap)
+  b$cap <- cap
+  b$n <- 0L
+  b$fast <- if (cap >= fast_rows) out_writer(b)
+  b
+}
+
+# Reading a value from the PDV by a computed name (`pdv[[v]]`) costs several
+# times what a name written in the code (`pdv$x`) costs.  A reader or buffer
+# with many observations gets a function written for its variables, one
+# statement per variable (compiled once): from `fast_rows` observations on,
+# where the time it saves exceeds the time it takes to compile.
+fast_rows <- 2048L
+
+# A function of the statements `body` with arguments `args`, compiled, whose
+# enclosure holds the values `vals`.
+fast_fn <- function(args, body, vals) {
+  env <- list2env(vals, envir = new.env(parent = asNamespace("sasonr")))
+  fn <- rlang::new_function(args, rlang::call2("{", !!!body, quote(invisible())), env = env)
+  compiler::cmpfun(fn)
+}
+
+pdv_sym <- function(v) rlang::call2("$", quote(pdv), as.name(v))
+
+# The writer of buffer `b`: `function(pdv, n)` writes observation `n`.
+out_writer <- function(b) {
+  body <- lapply(seq_along(b$vars), function(i) {
+    set <- rlang::call2(
+      "<-",
+      rlang::call2("[[", rlang::call2("[[", quote(cols), i), quote(n)),
+      quote(v)
+    )
+    get <- rlang::call2("<-", quote(v), pdv_sym(b$vars[[i]]))
+    if (b$chr[[i]]) {
+      check <- rlang::call2(
+        "if",
+        quote(!is.character(v)),
+        rlang::call2("out_type_error", quote(b), b$vars[[i]], quote(cols))
+      )
+      rlang::call2("{", get, check, set)
+    } else {
+      rlang::call2(
+        "<-",
+        rlang::call2("[[", rlang::call2("[[", quote(cols), i), quote(n)),
+        pdv_sym(b$vars[[i]])
+      )
+    }
+  })
+  fast_fn(
+    rlang::pairlist2(pdv = , n = ),
+    c(list(quote(cols <- b$cols), quote(b$cols <- NULL)), body, list(quote(b$cols <- cols))),
+    list(b = b)
+  )
+}
+
+out_type_error <- function(b, v, cols) {
+  b$cols <- cols
+  abort_runtime(paste0("a value of another type than the character variable ", v))
+}
+
+# The reader of columns `cols` named `vars`: `function(pdv, p)` copies
+# observation `p` into the PDV.
+obs_reader <- function(cols, vars) {
+  syms <- paste0(".c", seq_along(vars))
+  body <- lapply(seq_along(vars), function(j) {
+    rlang::call2("<-", pdv_sym(vars[[j]]), rlang::call2("[[", as.name(syms[[j]]), quote(p)))
+  })
+  fast_fn(rlang::pairlist2(pdv = , p = ), body, stats::setNames(cols, syms))
+}
+
+#' Run the loop of a row-by-row step
+#'
+#' `loop` (the generated `repeat` loop) runs in the frame of the step; when
+#' the readers of the step have many observations (`st$compile`) it is
+#' compiled to byte code first, once. The end of a reader's input and STOP
+#' end the step with a condition: its handler finishes the iteration that
+#' was running (sas_rt_iter_end() with status "stop").
+#' @export
+#' @keywords internal
+sas_rt_step_loop <- function(st, loop) {
+  env <- parent.frame()
+  run <- if (isTRUE(st$compile)) {
+    code <- compiler::compile(substitute(loop), env = env)
+    function() eval(code, env)
+  } else {
+    function() loop
+  }
+  tryCatch(run(), sasonr_stop = function(e) sas_rt_iter_end(st, "stop"))
+  invisible()
+}
+
+#' Begin an iteration: reset values, `_N_` and `_ERROR_`
+#'
+#' Returns "ok", the status of the iteration until a DELETE, RETURN or
+#' subsetting IF changes it.
+#' @export
+#' @keywords internal
+sas_rt_iter_begin <- function(st) {
+  n <- st$n + 1L
+  st$n <- n
+  for (r in st$readers) {
+    r$read <- FALSE
+  }
+  pdv <- st$pdv
+  if (length(st$reset)) {
+    list2env(st$reset, envir = pdv)
+  }
+  pdv$`_n_` <- n
+  pdv$`_error_` <- 0
+  "ok"
+}
+
+#' End an iteration
+#'
+#' `status`: how it ended ("ok", "return", "delete" or "stop"). The pending
+#' data errors go to `_ERROR_` and the log, the PDV dump is written when
+#' `_ERROR_` is set, a record held by a trailing `@` is released, and with
+#' `output` (the implicit OUTPUT of a step without OUTPUT statements) the
+#' observation is written unless the iteration was deleted or stopped.
+#' Returns whether the step ends here: after a STOP (or the end of a reader's
+#' input), after the one iteration of a step without readers, and after an
+#' iteration that ran no reader (the looping NOTE, sas_rt_loop_unread();
+#' the step state's `why`: the reason this case is not supported, if it is not).
+#' @export
+#' @keywords internal
+sas_rt_iter_end <- function(st, status = "ok", output = FALSE) {
+  pdv <- st$pdv
+  # the flags first: a data error or a NOTE pending, `_ERROR_` set
+  rt <- .active$rt
+  if (!is.null(rt) && (rt$err || length(rt$notes))) {
+    sas_rt_err_sync(pdv, st$env)
+  }
+  err <- pdv$`_error_`
+  if (is.null(err) || is.na(err) || err != 0) {
+    log_buffer_lines(st$env, sas_rt_iter_dump(pdv, st, st$inf))
+  }
+  if (!is.null(st$inf)) {
+    sas_rt_input_iter_end(st$inf)
+  }
+  if (output && (status == "ok" || status == "return")) {
+    for (b in st$bufs) {
+      out_write(b, pdv)
+    }
+  }
+  if (status == "stop") {
+    return(TRUE)
+  }
+  readers <- st$readers
+  if (!length(readers)) {
+    return(TRUE)
+  }
+  for (r in readers) {
+    if (r$read) {
+      return(FALSE)
+    }
+  }
+  sas_rt_loop_unread(st$why)
+  TRUE
+}
+
+#' Write the PDV to output data sets `k` (OUTPUT; all of them by default)
+#' @export
+#' @keywords internal
+sas_rt_write_pdv <- function(st, pdv, k = NULL) {
+  bufs <- st$bufs
+  if (is.null(k)) {
+    for (b in bufs) {
+      out_write(b, pdv)
+    }
+  } else {
+    for (j in k) {
+      out_write(bufs[[j]], pdv)
+    }
+  }
+  invisible()
+}
+
+out_write <- function(b, pdv) {
+  n <- b$n + 1L
+  if (n > b$cap) {
+    cols <- b$cols
+    b$cols <- NULL
+    b$cap <- 2L * b$cap
+    for (i in seq_along(cols)) {
+      length(cols[[i]]) <- b$cap
+    }
+    b$cols <- cols
+    if (is.null(b$fast) && b$cap >= fast_rows) {
+      b$fast <- out_writer(b)
+    }
+  }
+  fast <- b$fast
+  if (!is.null(fast)) {
+    fast(pdv, n)
+    b$n <- n
+    return(invisible())
+  }
+  # the columns leave the buffer while they are written, so that each one
+  # is changed in place
+  cols <- b$cols
+  b$cols <- NULL
+  vars <- b$vars
+  chr <- b$chr
+  for (i in seq_along(vars)) {
+    v <- pdv[[vars[[i]]]]
+    if (chr[[i]] && !is.character(v)) {
+      out_type_error(b, vars[[i]], cols)
+    }
+    cols[[i]][[n]] <- v
+  }
+  b$cols <- cols
+  b$n <- n
+  invisible()
+}
+
+#' The observations written to output data set `k`, as a tibble
+#' @export
+#' @keywords internal
+sas_rt_step_output <- function(st, k) {
+  b <- st$bufs[[k]]
+  n <- b$n
+  cols <- lapply(b$cols, function(x) {
+    length(x) <- n
+    x
+  })
+  bad <- vapply(cols, typeof, "", USE.NAMES = FALSE) != b$types
+  if (any(bad)) {
+    abort_runtime(paste0("a value of another type than the variable ", b$vars[bad][1]))
+  }
+  names(cols) <- b$vars
+  tibble::as_tibble(cols)
+}
+
+# Readers of a row-by-row step (spec 01 §4.3): one per SET, MERGE or UPDATE
+# statement, an environment with the columns of its input, the position and
+# whether the reader ran in the current iteration (`read`; the INFILE stream
+# of INPUT has the same flag).
+
+# Copy observation `p` of the columns `cols` (named `vars`) into the PDV.
+read_obs <- function(pdv, cols, vars, p) {
+  for (j in seq_along(vars)) {
+    pdv[[vars[[j]]]] <- cols[[j]][[p]]
+  }
+  invisible()
+}
+
+#' A SET statement's reader over the observations of `df`
+#'
+#' `notes`: the read NOTE entries of its data sets (all of them by default);
+#' `ahead`: the reader reads one observation ahead (SET with BY).
+#' @export
+#' @keywords internal
+sas_rt_set_reader <- function(df, notes = NULL, ahead = FALSE) {
+  r <- new.env(parent = emptyenv())
+  r$kind <- "set"
+  r$cols <- unname(as.list(df))
+  r$vars <- names(df)
+  r$n <- nrow(df)
+  r$p <- 0L
+  r$notes <- notes
+  r$ahead <- ahead
+  r$read <- FALSE
+  r$fast <- if (r$n >= fast_rows) obs_reader(r$cols, r$vars)
+  r
+}
+
+#' Execute a SET (or UPDATE) statement: the next observation into the PDV
+#' (the step stops after the last one)
+#' @export
+#' @keywords internal
+sas_rt_set_next <- function(r, pdv) {
+  p <- r$p + 1L
+  r$p <- p
+  if (p > r$n) {
+    sas_rt_stop_step()
+  }
+  if (is.null(r$rows)) {
+    if (is.null(r$fast)) read_obs(pdv, r$cols, r$vars, p) else r$fast(pdv, p)
+  } else {
+    pdv_set(pdv, r$rows[[p]])
+  }
+  r$read <- TRUE
+  invisible(pdv)
+}
+
+#' Execute a SET statement with POINT=: observation `k` into the PDV
+#'
+#' An invalid observation number (missing, not an integer, out of range)
+#' sets `_ERROR_` and leaves the PDV. A POINT= reader writes no
+#' NOTE about the observations it read.
+#' @export
+#' @keywords internal
+sas_rt_set_point <- function(r, pdv, k) {
+  r$point <- TRUE
+  r$read <- TRUE
+  if (length(k) != 1L || is.na(k) || k != trunc(k) || k < 1 || k > r$n) {
+    rt_error()
+    return(invisible(pdv))
+  }
+  if (is.null(r$fast)) {
+    read_obs(pdv, r$cols, r$vars, as.integer(k))
+  } else {
+    r$fast(pdv, as.integer(k))
+  }
+  invisible(pdv)
+}
+
+#' A MERGE statement's reader: the match-merge plan of the data sets `dfs`
+#'
+#' `reset`: the values its variables take at the start of a BY group;
+#' `check`: the line of a MERGE that may stop before its last observation
+#' (its read counts are known only when it read all of them).
+#' @export
+#' @keywords internal
+sas_rt_merge_reader <- function(
+  dfs,
+  by,
+  descending,
+  reset,
+  in_vars = rep(NA_character_, length(dfs)),
+  check = NULL,
+  notes = NULL
+) {
+  r <- new.env(parent = emptyenv())
+  r$kind <- "merge"
+  r$cols <- lapply(dfs, function(df) unname(as.list(df)))
+  r$names <- lapply(dfs, names)
+  # without BY: one-to-one, the n-th observation of each data set
+  r$noby <- !length(by)
+  r$vars <- lapply(dfs, function(df) setdiff(names(df), ".obs"))
+  r$notes <- notes
+  plan <- if (r$noby) merge_plan_noby(dfs) else sas_rt_merge_plan(dfs, by, descending)
+  r$n <- nrow(plan)
+  r$new <- plan$.new
+  r$obs <- lapply(seq_along(dfs), function(j) plan[[paste0(".r", j)]])
+  r$ins <- lapply(seq_along(dfs), function(j) plan[[paste0(".in", j)]])
+  r$flags <- lapply(
+    stats::setNames(nm = paste0(rep(c("first.", "last."), each = length(by)), by)),
+    function(f) plan[[f]]
+  )
+  r$p <- 0L
+  r$by <- by
+  r$reset <- reset
+  r$in_vars <- in_vars
+  r$check <- check
+  r$read <- FALSE
+  r$fast <- lapply(seq_along(dfs), function(j) {
+    if (nrow(dfs[[j]]) >= fast_rows) obs_reader(r$cols[[j]], r$names[[j]])
+  })
+  r
+}
+
+# The observation plan of a one-to-one MERGE (no BY): row p takes the p-th
+# observation of each data set that has one.
+merge_plan_noby <- function(dfs) {
+  n <- vapply(dfs, nrow, 1L)
+  m <- max(c(0L, n))
+  p <- seq_len(m)
+  plan <- list(.new = p == 1L)
+  for (j in seq_along(dfs)) {
+    plan[[paste0(".r", j)]] <- ifelse(p <= n[j], p, NA_integer_)
+    plan[[paste0(".in", j)]] <- as.numeric(p <= n[j])
+  }
+  tibble::as_tibble(plan)
+}
+
+#' Execute a MERGE statement (`end`: its END= variable)
+#' @export
+#' @keywords internal
+sas_rt_merge_next <- function(r, pdv, end = NULL) {
+  p <- r$p + 1L
+  r$p <- p
+  if (p > r$n) {
+    sas_rt_stop_step()
+  }
+  # at the start of a BY group its variables are missing; each data set that
+  # has an observation in this row writes its variables (a later one wins)
+  if (r$new[[p]]) {
+    pdv_set(pdv, r$reset)
+  }
+  in_vars <- r$in_vars
+  for (j in seq_along(r$cols)) {
+    i <- r$obs[[j]][[p]]
+    if (!is.na(i)) {
+      if (is.null(r$fast[[j]])) read_obs(pdv, r$cols[[j]], r$names[[j]], i) else r$fast[[j]](pdv, i)
+    }
+    if (!is.na(in_vars[j])) pdv[[in_vars[j]]] <- r$ins[[j]][[p]]
+  }
+  for (f in names(r$flags)) {
+    pdv[[f]] <- r$flags[[f]][[p]]
+  }
+  if (r$noby) {
+    # a data set whose observations are all read: its variables are missing
+    gone <- which(vapply(r$obs, function(x) is.na(x[[p]]), NA))
+    for (j in gone) {
+      shared <- intersect(r$vars[[j]], unlist(r$vars[-gone]))
+      if (length(shared)) {
+        abort_unsupported(
+          paste0(
+            "a MERGE without BY where the variable ",
+            toupper(shared[1]),
+            " of a data set whose observations are all read is also in another one"
+          ),
+          r$check
+        )
+      }
+      pdv_set(pdv, r$reset[r$vars[[j]]])
+    }
+  }
+  if (!is.null(end)) {
+    pdv[[end]] <- as.numeric(p == r$n)
+  }
+  r$read <- TRUE
+  invisible(pdv)
+}
+
+#' End a row-by-row step: the read NOTE counts of its readers
+#' @export
+#' @keywords internal
+sas_rt_step_end <- function(st) {
+  for (r in st$readers) {
+    if (identical(r$kind, "set")) {
+      sas_reads_consumed(if (isTRUE(r$point)) 0 else r$p, r$notes, r$ahead)
+    }
+    # an UPDATE reads all its observations when the step reaches its end
+    if (identical(r$kind, "update") && r$p < r$n) {
+      abort_unsupported(
+        "an UPDATE step that stops before its last observation (the counts of its read NOTEs)",
+        r$line
+      )
+    }
+    if (identical(r$kind, "merge") && !is.null(r$check)) {
+      # a one-to-one MERGE of one data set that stopped early has read one
+      # observation ahead
+      if (isTRUE(r$noby) && length(r$cols) == 1L && r$p < r$n) {
+        sas_reads_consumed(r$p, r$notes, ahead = TRUE)
+      } else {
+        sas_merge_consumed(r$p, r$n, r$check)
+      }
+    }
+  }
+  invisible()
+}
+
+# The observations of a data frame as a list of named lists.
+df_rows <- function(df) {
+  cols <- as.list(df)
+  lapply(seq_len(nrow(df)), function(i) lapply(cols, `[[`, i))
+}
+
+#' An UPDATE statement's reader: the observations of the step
+#'
+#' Per BY group, the first master observation with the transaction
+#' observations of the group applied in order, then the group's other master
+#' observations unchanged; a BY group only in the transaction data set starts
+#' from missing values. A missing value in a transaction does not
+#' replace a value (`missing = TRUE`: UPDATEMODE=NOMISSINGCHECK, it does);
+#' the special missing values .A-.Z do; `._` is not supported.
+#' @export
+#' @keywords internal
+sas_rt_update_reader <- function(dfs, by, descending, missing = FALSE, line = NULL) {
+  plan <- sas_rt_merge_plan(dfs, by, descending)
+  rows_m <- df_rows(dfs[[1]])
+  rows_t <- df_rows(dfs[[2]])
+  vars <- setdiff(union(names(dfs[[1]]), names(dfs[[2]])), ".obs")
+  proto <- lapply(stats::setNames(vars, vars), function(v) {
+    x <- if (v %in% names(dfs[[1]])) dfs[[1]][[v]] else dfs[[2]][[v]]
+    if (is.character(x)) strrep(" ", max(1L, nchar(x[1] %||% " ", "bytes"))) else NA_real_
+  })
+  apply_trans <- function(cur, t) {
+    for (v in names(t)) {
+      x <- t[[v]]
+      if (!missing) {
+        if (is.character(x) && !nzchar(trimws(x))) {
+          next
+        }
+        if (is.numeric(x) && is.na(x)) {
+          code <- sas_miss_code(x)
+          if (identical(code, 1L)) {
+            next
+          }
+          if (identical(code, 0L)) {
+            abort_unsupported("UPDATE with the special missing value ._ in a transaction", line)
+          }
+        }
+      }
+      cur[[v]] <- x
+    }
+    cur
+  }
+  grp <- cumsum(plan$.new)
+  out <- list()
+  for (g in unique(grp)) {
+    sub <- plan[grp == g, ]
+    mi <- stats::na.omit(sub$.r1)
+    ti <- stats::na.omit(sub$.r2)
+    first <- if (length(mi)) utils::modifyList(proto, rows_m[[mi[1]]]) else proto
+    for (j in ti) {
+      first <- apply_trans(first, rows_t[[j]])
+    }
+    out[[length(out) + 1L]] <- first
+    for (j in mi[-1]) {
+      out[[length(out) + 1L]] <- utils::modifyList(proto, rows_m[[j]])
+    }
+  }
+  r <- new.env(parent = emptyenv())
+  r$kind <- "update"
+  r$rows <- out
+  r$n <- length(out)
+  r$p <- 0L
+  r$read <- FALSE
+  r$line <- line
+  r
+}
+
+#' The END= value of an UPDATE reader: its last observation was read
+#' @export
+#' @keywords internal
+sas_rt_update_at_end <- function(r) as.numeric(r$p == r$n)

@@ -176,15 +176,17 @@ note_math <- function(.at = NULL, n = 1L) {
 
 #' Copy a pending data error into `_ERROR_` (and its NOTEs into the log)
 #'
-#' Called from generated L3 code after statements that can raise data errors.
+#' Called from generated L3 code after statements that can raise data errors
+#' (and at the end of each iteration, sas_rt_iter_end()). `pdv`: the program
+#' data vector (an environment, changed in place; a list is returned
+#' changed); `env`: the frame of the step (its log buffer and state).
 #' @export
 #' @keywords internal
-sas_rt_err_sync <- function(pdv) {
+sas_rt_err_sync <- function(pdv, env = parent.frame()) {
   rt <- rt_diag()
   if (!rt$err && length(rt$notes) == 0) {
-    return(pdv)
+    return(invisible(pdv))
   }
-  env <- parent.frame()
   if (length(rt$notes) > 0) {
     notes <- rt$notes
     rt$notes <- character()

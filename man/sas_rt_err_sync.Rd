@@ -4,9 +4,12 @@
 \alias{sas_rt_err_sync}
 \title{Copy a pending data error into \verb{_ERROR_} (and its NOTEs into the log)}
 \usage{
-sas_rt_err_sync(pdv)
+sas_rt_err_sync(pdv, env = parent.frame())
 }
 \description{
-Called from generated L3 code after statements that can raise data errors.
+Called from generated L3 code after statements that can raise data errors
+(and at the end of each iteration, sas_rt_iter_end()). \code{pdv}: the program
+data vector (an environment, changed in place; a list is returned
+changed); \code{env}: the frame of the step (its log buffer and state).
 }
 \keyword{internal}

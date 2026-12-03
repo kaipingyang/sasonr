@@ -4,7 +4,6 @@
 \alias{sasonr-runtime}
 \alias{sas_rt_and}
 \alias{sas_rt_concat}
-\alias{sas_rt_delete}
 \alias{sas_rt_div}
 \alias{sas_rt_eq}
 \alias{sas_rt_ge}
@@ -21,7 +20,6 @@
 \alias{sas_rt_or}
 \alias{sas_rt_pow}
 \alias{sas_rt_put_named}
-\alias{sas_rt_return}
 \alias{sas_rt_rtrim}
 \alias{sas_rt_select_error}
 \alias{sas_rt_stop_step}

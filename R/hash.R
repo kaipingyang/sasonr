@@ -145,7 +145,7 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
       }
       return(lapply(tagged, `[[`, "value"))
     }
-    pdv[h$keys]
+    pdv_get(pdv, h$keys)
   }
   switch(
     method,
@@ -186,8 +186,8 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
       defined()
       # KEY: and DATA: give the values in the order of DEFINEKEY and
       # DEFINEDATA instead of the PDV's (all of them)
-      kv <- pdv[h$keys]
-      dv <- pdv[h$data]
+      kv <- pdv_get(pdv, h$keys)
+      dv <- pdv_get(pdv, h$data)
       if (length(args)) {
         tags <- vapply(args, function(a) a$tag %||% "", "")
         if (
@@ -245,7 +245,7 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
       if (is.null(e)) {
         h$rc <- hash_rc_missing_key
       } else if (method == "find") {
-        pdv[h$data] <- e$data[h$data]
+        pdv <- pdv_set(pdv, e$data[h$data])
       }
     },
     output = {
@@ -271,7 +271,7 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
       } else {
         integer()
       }
-      h$written[[ds]] <- list(rows = lapply(ents[ord], `[[`, "data"), proto = pdv[h$data])
+      h$written[[ds]] <- list(rows = lapply(ents[ord], `[[`, "data"), proto = pdv_get(pdv, h$data))
     },
     remove = {
       defined()
@@ -426,7 +426,7 @@ hiter_call <- function(it, method, pdv, args) {
   }
   it$cur <- codes[pos]
   e <- h$entries[[it$cur]]
-  pdv[h$data] <- e$data[h$data]
+  pdv <- pdv_set(pdv, e$data[h$data])
   pdv
 }
 
