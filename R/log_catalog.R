@@ -178,6 +178,18 @@ log_catalog <- list(
     places = "counted",
     store = "run"
   ),
+  # the two messages above in a log without places (a DATA step of the
+  # procedure form written without its SAS text, log_emit_places())
+  mv.generated.placeless = log_msg(
+    "note",
+    "NOTE: Missing values were generated as a result of performing an operation on missing values.",
+    wrap = "linesize"
+  ),
+  math.failed.placeless = log_msg(
+    "note",
+    "NOTE: Mathematical operations could not be performed. The results of the operations have been set to missing values.",
+    wrap = "linesize"
+  ),
   conv.n2c = log_msg(
     "note",
     "NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).",

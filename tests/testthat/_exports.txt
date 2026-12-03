@@ -387,3 +387,15 @@ internal sas_rt_where_cond
 internal sas_rt_titles_once
 internal sas_rt_untranslated
 internal sas_rt_write_pdv
+# the DATA step's procedure form (spec 12 sections 9 and 15; data_step_form.R)
+public sas_data_output
+public sas_eq
+public sas_cumsum
+internal sas_step
+internal sas_symputx
+internal sas_symput
+internal sas_if
+internal sas_attrs
+internal sas_char
+internal sas_num
+internal sas_rt_sum_acc

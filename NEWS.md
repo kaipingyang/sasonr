@@ -1017,6 +1017,29 @@ the development version provides.
 
 ## DATA step
 
+* A DATA step can be written as R code: `sas_data_step()` with `set` or
+  `merge` (and `by`, `end`, `dow`) takes a function of one data frame that
+  ends with `sas_step()`. This form is still being designed; its pieces
+  other than those below are internal for now.
+  - New `sas_data_output()`: the OUTPUT statement (`keep`, `drop`, `attrs`,
+    `.when`), once per output data set.
+  - `.sas_src` is optional. Without it the log has the step's messages
+    without line, column and source echo, and a data error also gives an R
+    warning of class `sasonr_data_error`.
+  - Character values reach the function with their trailing blanks; new
+    `sas_eq()` compares values as the `=` operator does.
+  - The output columns are put in the order of the program data vector, and
+    `sas_attrs()` lists only the attributes that statements give.
+  - `dow = TRUE`: a DO UNTIL (LAST.x) loop; the function summarises each BY
+    group and the other variables take the values of its last row.
+
+* New `sas_cumsum()`: the running total of a sum statement (`total + x;`).
+
+* The sum statement adds in row order in double precision in vectorised
+  code too (it used extended precision, so a long sum could differ in the
+  last bit). A SUM function or sum statement whose addition overflows fails
+  loud.
+
 * A numeric arithmetic expression as an operand of `||` is converted to
   character text, the conversion NOTE giving the place of its operator (a
   prefix `-`, `+` or NOT at that operator). The places of one line are listed

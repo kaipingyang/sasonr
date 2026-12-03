@@ -579,6 +579,11 @@ sas_f_sum <- function(...) {
     r[is.na(r)] <- 0
     Reduce(`+`, r)
   }))
+  # an addition that overflows is a data error in a SAS program (its NOTE,
+  # _ERROR_, a missing result): not supported
+  if (any(is.infinite(out) & rowSums(is.infinite(m)) == 0)) {
+    abort_unsupported("SUM or a sum statement whose addition overflows")
+  }
   none <- rowSums(!is.na(m)) == 0
   out[none] <- NA_real_
   # all arguments missing: SUM(.A) is .A; mixed missing kinds are not supported
@@ -2498,8 +2503,44 @@ sas_rt_do_test <- function(i, to, by) {
 #' @export
 #' @keywords internal
 sas_rt_cumsum <- function(x, init, n) {
-  x <- rep_len(dplyr::coalesce(as.numeric(x), 0), n)
-  cumsum(c(init, x))[-1L]
+  # the accumulator after each row: the additions in row order in double
+  # precision (as SUM(acc, x): a missing value counts as +0, both missing stay
+  # missing); never cumsum(), which accumulates in extended precision.  An
+  # addition that overflows (a data error in a SAS program) fails loud.
+  x <- rep_len(as.numeric(x), n)
+  out <- numeric(n)
+  acc <- as.numeric(init)
+  i0 <- 1L
+  # a missing total stays missing while the values are missing (SUM(., .) is
+  # .); the first value that is not missing starts it at 0 + value
+  while (is.na(acc) && i0 <= n) {
+    v <- x[i0]
+    if (is.na(v)) {
+      if (!identical(sas_miss_code(acc), sas_miss_code(v))) {
+        abort_unsupported(
+          "a sum statement adding a missing value of another kind to a missing total"
+        )
+      }
+    } else {
+      acc <- 0 + v
+    }
+    out[i0] <- acc
+    i0 <- i0 + 1L
+  }
+  # from here a missing value adds +0: a plain loop of double additions
+  if (i0 <= n) {
+    rest <- x[i0:n]
+    rest[is.na(rest)] <- 0
+    for (i in seq_along(rest)) {
+      acc <- acc + rest[i]
+      rest[i] <- acc
+    }
+    out[i0:n] <- rest
+  }
+  if (any(is.infinite(out))) {
+    abort_unsupported("a sum statement whose addition overflows")
+  }
+  out
 }
 
 #' Forward fill for a retained variable (vectorised carry-forward)

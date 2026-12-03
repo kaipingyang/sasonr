@@ -881,6 +881,9 @@ engine_exec_steps <- function(eng, text, line) {
       # sas_data_step(): the step runs the code of the script
       if (!is.null(eng$override)) {
         tr$exprs <- eng$override
+        # the procedure form (data_step_form.R) is vectorised code whatever
+        # the level of the SAS text: a data error re-runs the text row by row
+        tr$form <- isTRUE(eng$override_form)
         eng$override <- NULL
       }
     }
@@ -894,7 +897,7 @@ engine_exec_steps <- function(eng, text, line) {
     if (!eng$execute) {
       next
     }
-    vec <- step$type == "data" && tr$level %in% c("L1", "L2")
+    vec <- step$type == "data" && (tr$level %in% c("L1", "L2") || isTRUE(tr$form))
     eng$phase <- if (step$type == "data") "execute_data" else "execute"
     # run-wide state the vectorised attempt may change before a re-run (PRXPARSE ids)
     prx0 <- rt$prx
@@ -946,6 +949,9 @@ engine_exec_steps <- function(eng, text, line) {
     # the end of the step (step_layer.R): the merge of a procedure result,
     # the end-of-step log, the listing, the destinations, SYSERR
     step_finish(eng, step, tr, env, sc_empty)
+    # the procedure form re-run from its SAS text: its function must have
+    # given the same values (options(sasonr.check_form = TRUE))
+    ds_form_check_rerun(eng$session)
     if (step$type == "data") engine_call_execute_drain(eng, step$line)
   }
   # what follows the chunk (%PUT, global statements) is open code

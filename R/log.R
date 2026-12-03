@@ -71,6 +71,16 @@ log_program <- function(eng, text) {
   invisible()
 }
 
+# A submission whose text is not the user's program (a DATA step of the
+# procedure form written without `.sas_src`, data_step_form.R): no program
+# lines to echo, and the merged messages are written without places (the
+# SAS text of the message only, log_emit_places()).
+log_program_placeless <- function(eng) {
+  eng$program$lines <- character()
+  eng$program$placeless <- TRUE
+  invisible()
+}
+
 # Internal check: SOURCE / LINESIZE settings are recorded in line order (text
 # that a macro generates takes effect at the line of the invocation, the
 # macro processor's sink counts no lines in it).
@@ -816,10 +826,15 @@ log_places_frame <- function(id, keys) {
   )
 }
 
-# One event for the merged message `id` with the places `keys`.
+# One event for the merged message `id` with the places `keys`.  In a
+# submission without places (log_program_placeless()) the event is the
+# message without its place list (`<id>.placeless` of the catalogue).
 log_emit_places <- function(eng, id, keys, phase = NULL) {
   if (!length(keys)) {
     return(invisible())
+  }
+  if (isTRUE(eng$program$placeless)) {
+    return(log_emit(eng, id = paste0(id, ".placeless"), phase = phase))
   }
   log_emit(
     eng,

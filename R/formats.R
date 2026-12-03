@@ -2100,6 +2100,10 @@ sas_f_put <- function(x, fmt, align = NULL) {
 
 #' @export
 sas_f_input <- function(s, fmt, qq = "", .at = NULL) {
+  # the informat as text ("date9."): its spec, as the translation writes it
+  if (rlang::is_string(fmt)) {
+    fmt <- sas_fmt_text(fmt)
+  }
   # a numeric source is converted with BEST12. (right-aligned, leading blanks kept)
   if (is.numeric(s)) {
     s <- sas_fmt_best(s, 12L)

@@ -1219,7 +1219,10 @@ as.character.sasonr_script <- function(x, ...) format(x)
 
 # Submit the program text to `session` as one submission: with `macro = FALSE` straight
 # to the executor (the text is already macro-expanded), else through the
-# macro processor.  `override`: the code a DATA step runs (sas_data_step()).
+# macro processor.  `override`: the code a DATA step runs (sas_data_step();
+# `form`: the procedure form of data_step_form.R, run as vectorised code;
+# `echo = FALSE`: the text is not the user's (a step of the form written
+# without `.sas_src`): no source echo, messages without places).
 # Syntax-check mode carries over from the verb before (session$check_mode).
 # `expect_error`: the text must stop with an ERROR that leaves these data sets
 # in WORK (sas_step_error()), under the batch error handling.
@@ -1233,7 +1236,9 @@ script_submit <- function(
   step = NULL,
   expect_error = NULL,
   sql = FALSE,
-  proc_form = NULL
+  proc_form = NULL,
+  form = FALSE,
+  echo = TRUE
 ) {
   check_session(session)
   if (!rlang::is_string(text)) {
@@ -1254,6 +1259,7 @@ script_submit <- function(
   }
   eng$status <- "ok"
   eng$override <- override
+  eng$override_form <- isTRUE(form)
   cm <- session$check_mode
   eng$syntax_check <- isTRUE(cm$on)
   eng$sc_pending <- isTRUE(cm$pending)
@@ -1269,6 +1275,9 @@ script_submit <- function(
   on.exit(engine_flush(eng), add = TRUE)
   full <- paste0(strrep("\n", line - 1L), text)
   log_program(eng, full)
+  if (!echo) {
+    log_program_placeless(eng)
+  }
   # the source echo starts at the step's first line
   if (line > 1L) {
     log_source_skip(eng, seq_len(line - 1L))
@@ -1396,11 +1405,37 @@ script_sql_chunks <- function(text, line) {
 #'   text names them).
 #' @param fn A function of `work` whose body is the code of the step.
 #' @param .sas_src The SAS source of the step or statement, [sas_src()]: its
-#'   program lines and text (required for `sas_data_step()`, `sas_proc()`,
+#'   program lines and text (required for `sas_data_step()` with a function
+#'   of `work`, for `sas_proc()`,
 #'   `sas_global()`, `sas_deferred()` and `sas_step_error()`; for the others
 #'   it gives the line numbers of the log).
 #' @param level `NULL` (the level of the translation) or `"L3"` (the step ran
 #'   row by row).
+#' @param set,merge,by,end,dow The procedure form of the DATA step (being
+#'   designed): the data sets of its SET or MERGE statement (names or
+#'   [sas_dataset()]), its BY variables, the END= variable of SET, and
+#'   `dow = TRUE` for a DO UNTIL (LAST.x) loop around SET and BY (one output
+#'   row per BY group). With them `fn` is a function of one data frame that
+#'   ends with `sas_step()` ([sas_step_stages], [sas_data_output()]). In the
+#'   form, `.sas_src` is optional: without it the step writes its log
+#'   messages without line, column and source echo, and a data error is
+#'   reported by its NOTE and an R warning (class `sasonr_data_error`)
+#'   instead of the values of the variables.
+#'
+#'   **Character values keep their trailing blanks** in the function (a
+#'   variable of length 8 holds `"AB      "`): compare them with [sas_eq()],
+#'   not `==`, which counts the blanks (a warning says so when the function
+#'   uses `==` or `!=` on a character column).
+#'
+#'   Without `.sas_src` the output columns are the input variables, then the
+#'   new ones in the order the function makes them; a LENGTH or other
+#'   statement placed before SET in the SAS program, which puts new variables
+#'   first, cannot be written that way.
+#'
+#'   With `dow = TRUE` the function computes the values of each BY group
+#'   (`dplyr::summarise(.by = )`); the other variables take the values of
+#'   the last row of the group. Written by hand outside a step, the same
+#'   result is `dplyr::mutate(.by = ) |> dplyr::slice_tail(n = 1, by = c(...))`.
 #' @param options Options of the PROC SQL (or OPTIONS) statement as SAS text.
 #' @param sql SQL statements, each ending with a semicolon.
 #' @param title The text of a TITLE statement (quoted SAS strings).
@@ -1431,12 +1466,47 @@ NULL
 
 #' @rdname sas_step_verbs
 #' @export
-sas_data_step <- function(session, data, fn, .sas_src, level = NULL) {
+sas_data_step <- function(
+  session,
+  data,
+  fn,
+  .sas_src = NULL,
+  level = NULL,
+  set = NULL,
+  merge = NULL,
+  by = NULL,
+  end = NULL,
+  dow = FALSE
+) {
+  # the procedure form (data_step_form.R): the inputs declared, the function
+  # computes the step on one data frame
+  if (!is.null(set) || !is.null(merge)) {
+    if (!is.null(level)) {
+      rlang::abort("`level` is not used with `set` or `merge`.", class = "sasonr_error")
+    }
+    if (!is.character(data)) {
+      rlang::abort("`data` must be a character vector.", class = "sasonr_error")
+    }
+    by <- ds_form_by(rlang::enexpr(by))
+    check_session(session)
+    p <- ds_form_plan(session, data, fn, .sas_src, set, merge, by, end, dow)
+    return(script_submit(
+      session,
+      p$text,
+      p$line,
+      override = p$code,
+      form = TRUE,
+      echo = p$echo
+    ))
+  }
+  if (!is.null(rlang::enexpr(by)) || !is.null(end) || !isFALSE(dow)) {
+    rlang::abort("`by`, `end` and `dow` go with `set` or `merge`.", class = "sasonr_error")
+  }
   if (!is.function(fn)) {
     rlang::abort("`fn` must be a function of `work`.", class = "sasonr_error")
   }
   # the SAS text gives the variable attributes of the outputs and the log
-  if (missing(.sas_src) || !inherits(.sas_src, "sas_src")) {
+  if (!inherits(.sas_src, "sas_src")) {
     rlang::abort(
       "`.sas_src` must come from `sas_src()` (the source of the DATA step).",
       class = "sasonr_error"

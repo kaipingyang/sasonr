@@ -145,6 +145,7 @@ reference:
   contents:
   - sas_proc_verbs
   - sas_step_verbs
+  - sas_data_output
 - title: Building the arguments of the step verbs
   desc: Data sets with data set options, SAS expressions and variable lists, the OUTPUT statement of PROC MEANS, the TABLE of PROC TABULATE, the TABLES and EXACT statements of PROC FREQ, the source of a step.
   contents:
@@ -164,6 +165,8 @@ reference:
 - title: SAS values
   contents:
   - sas_missing
+  - sas_eq
+  - sas_cumsum
 - title: SAS character functions
   desc: Implementations used by translated code; each page gives the SAS syntax and the differences from base R.
   contents:

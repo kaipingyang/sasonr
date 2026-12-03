@@ -16,3 +16,6 @@ withr::local_options(sasonr.center = FALSE, .local_envir = testthat::teardown_en
 # Every program the tests parse is checked for well-formed AST nodes
 # (validate_sas_node(), spec 09 L3d).
 withr::local_options(sasonr.validate_ast = TRUE, .local_envir = testthat::teardown_env())
+# A DATA step of the procedure form that is re-run from its SAS text must
+# leave the values its R function gave (ds_form_check_rerun()).
+withr::local_options(sasonr.check_form = TRUE, .local_envir = testthat::teardown_env())

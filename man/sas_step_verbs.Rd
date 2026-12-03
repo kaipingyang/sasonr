@@ -13,7 +13,18 @@
 \alias{sas_macro_put}
 \title{Run one SAS step in a session}
 \usage{
-sas_data_step(session, data, fn, .sas_src, level = NULL)
+sas_data_step(
+  session,
+  data,
+  fn,
+  .sas_src = NULL,
+  level = NULL,
+  set = NULL,
+  merge = NULL,
+  by = NULL,
+  end = NULL,
+  dow = FALSE
+)
 
 sas_proc_sql(session, sql, options = "", .sas_src = NULL)
 
@@ -40,12 +51,39 @@ text names them).}
 \item{fn}{A function of \code{work} whose body is the code of the step.}
 
 \item{.sas_src}{The SAS source of the step or statement, \code{\link[=sas_src]{sas_src()}}: its
-program lines and text (required for \code{sas_data_step()}, \code{sas_proc()},
+program lines and text (required for \code{sas_data_step()} with a function
+of \code{work}, for \code{sas_proc()},
 \code{sas_global()}, \code{sas_deferred()} and \code{sas_step_error()}; for the others
 it gives the line numbers of the log).}
 
 \item{level}{\code{NULL} (the level of the translation) or \code{"L3"} (the step ran
 row by row).}
+
+\item{set, merge, by, end, dow}{The procedure form of the DATA step (being
+designed): the data sets of its SET or MERGE statement (names or
+\code{\link[=sas_dataset]{sas_dataset()}}), its BY variables, the END= variable of SET, and
+\code{dow = TRUE} for a DO UNTIL (LAST.x) loop around SET and BY (one output
+row per BY group). With them \code{fn} is a function of one data frame that
+ends with \code{sas_step()} (\link{sas_step_stages}, \code{\link[=sas_data_output]{sas_data_output()}}). In the
+form, \code{.sas_src} is optional: without it the step writes its log
+messages without line, column and source echo, and a data error is
+reported by its NOTE and an R warning (class \code{sasonr_data_error})
+instead of the values of the variables.
+
+\strong{Character values keep their trailing blanks} in the function (a
+variable of length 8 holds \code{"AB      "}): compare them with \code{\link[=sas_eq]{sas_eq()}},
+not \code{==}, which counts the blanks (a warning says so when the function
+uses \code{==} or \code{!=} on a character column).
+
+Without \code{.sas_src} the output columns are the input variables, then the
+new ones in the order the function makes them; a LENGTH or other
+statement placed before SET in the SAS program, which puts new variables
+first, cannot be written that way.
+
+With \code{dow = TRUE} the function computes the values of each BY group
+(\code{dplyr::summarise(.by = )}); the other variables take the values of
+the last row of the group. Written by hand outside a step, the same
+result is \code{dplyr::mutate(.by = ) |> dplyr::slice_tail(n = 1, by = c(...))}.}
 
 \item{sql}{SQL statements, each ending with a semicolon.}
 
