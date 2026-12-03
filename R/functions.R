@@ -249,41 +249,6 @@ compress_rowwise <- function(x, chars, mods) {
   )
 }
 
-find_pos <- function(s, sub, mods, start) {
-  mods <- ascii_lower(mods)
-  if (grepl("t", mods, fixed = TRUE)) {
-    s <- sas_rt_rtrim(s)
-    sub <- sas_rt_rtrim(sub)
-  }
-  if (grepl("i", mods, fixed = TRUE)) {
-    s <- ascii_lower(s)
-    sub <- ascii_lower(sub)
-  }
-  if (!nzchar(sub)) {
-    return(0)
-  }
-  n <- nchar(s)
-  if (is.na(start)) {
-    start <- 1
-  }
-  start <- trunc(start)
-  if (start == 0) {
-    return(0)
-  }
-  if (start > 0) {
-    if (start > n) {
-      return(0)
-    }
-    k <- regexpr(sub, substring(s, start), fixed = TRUE)
-    return(if (k > 0) as.numeric(k + start - 1) else 0)
-  }
-  # negative start: search backward from position |start|
-  st <- min(-start, n)
-  pos <- gregexpr(sub, s, fixed = TRUE)[[1]]
-  pos <- pos[pos > 0 & pos <= st]
-  if (length(pos) == 0) 0 else as.numeric(max(pos))
-}
-
 #' @export
 sas_f_find <- function(x, sub, a3 = NULL, a4 = NULL) {
   if (chr_any_wide(x, sub, a3, a4)) {
@@ -303,7 +268,79 @@ sas_f_find <- function(x, sub, a3 = NULL, a4 = NULL) {
   } else {
     1
   }
-  rowwise(find_pos, as_sas_chr(x), as_sas_chr(sub), mods, start, type = numeric(1))
+  find_vec(as_sas_chr(x), as_sas_chr(sub), mods, start)
+}
+
+# FIND, all rows at once: the T and I modifiers per row, then one fixed search
+# from the start position (stringi), or for a negative start the last of the
+# non-overlapping matches that starts at or before position -start.  A missing
+# value (only from R code) behaves as in the row-wise code: a missing result
+# for a backward search, an error for a forward search; a missing substring
+# is an invalid pattern.
+find_vec <- function(s, sub, mods, start) {
+  a <- recycle_n(s, sub, mods, start)
+  s <- a[[1]]
+  sub <- a[[2]]
+  md <- ascii_lower(a[[3]])
+  st <- as.double(a[[4]])
+  out <- numeric(length(s))
+  if (length(s) == 0L) {
+    return(out)
+  }
+  tm <- grepl("t", md, fixed = TRUE)
+  if (any(tm)) {
+    s[tm] <- sas_rt_rtrim(s[tm])
+    sub[tm] <- sas_rt_rtrim(sub[tm])
+  }
+  im <- grepl("i", md, fixed = TRUE)
+  if (any(im)) {
+    s[im] <- ascii_lower(s[im])
+    sub[im] <- ascii_lower(sub[im])
+  }
+  st[is.na(st)] <- 1
+  st <- trunc(st)
+  n <- nchar(s)
+  live <- nzchar(sub) & st != 0
+  na <- is.na(s) | is.na(sub)
+  # (a missing value has no length: every forward search reaches it)
+  reach <- live & ((st > 0 & (is.na(n) | st <= n)) | st < 0)
+  ev <- which(reach & (is.na(sub) | (is.na(s) & st > 0)))
+  if (length(ev)) {
+    if (is.na(sub[ev[1]])) {
+      stop("invalid 'pattern' argument", call. = FALSE)
+    }
+    stop("missing value where TRUE/FALSE needed", call. = FALSE)
+  }
+  out[live & na & st < 0] <- NA_real_
+  live <- live & !na
+  fw <- which(live & st > 0 & st <= n)
+  if (length(fw)) {
+    k <- stringi::stri_locate_first_fixed(substring(s[fw], st[fw]), sub[fw])[, 1L]
+    out[fw] <- ifelse(is.na(k), 0, k + st[fw] - 1)
+  }
+  bw <- which(live & st < 0)
+  if (length(bw)) {
+    lim <- pmin(-st[bw], n[bw])
+    m <- stringi::stri_locate_all_fixed(s[bw], sub[bw])
+    hits <- chr_match_starts(m)
+    keep <- !is.na(hits$start) & hits$start <= lim[hits$row]
+    h <- hits$start[keep]
+    r <- hits$row[keep]
+    last <- !duplicated(r, fromLast = TRUE)
+    out[bw[r[last]]] <- h[last]
+  }
+  out
+}
+
+# The start positions of a list of match matrices (stringi's stri_locate_all_*):
+# list(row, start), in order; a value without a match gives one missing start.
+chr_match_starts <- function(m) {
+  len <- lengths(m) %/% 2L
+  v <- unlist(m, use.names = FALSE)
+  id <- rep.int(seq_along(m), 2L * len)
+  k <- sequence(2L * len)
+  first <- k <= len[id]
+  list(row = id[first], start = as.numeric(v[first]))
 }
 
 #' @export
@@ -325,41 +362,116 @@ sas_f_findc <- function(x, chars = "", a3 = NULL, a4 = NULL) {
   } else {
     NA_real_
   }
-  rowwise(
-    function(s, cs, md, st) {
-      md <- ascii_lower(md)
-      if (grepl("t", md, fixed = TRUE)) {
-        s <- sas_rt_rtrim(s)
-        cs <- sas_rt_rtrim(cs)
-      }
-      set <- c(chars_of(cs), class_chars(md))
-      if (grepl("i", md, fixed = TRUE)) {
-        set <- unique(c(ascii_upper(set), ascii_lower(set)))
-      }
-      ch <- chars_of(s)
-      hit <- ch %in% set
-      if (grepl("[kv]", md)) {
-        hit <- !hit
-      }
-      n <- length(ch)
-      if (is.na(st)) {
-        st <- if (grepl("b", md, fixed = TRUE)) -n else 1
-      }
-      if (st > 0) {
-        w <- which(hit & seq_len(n) >= st)
-        if (length(w) == 0) 0 else as.numeric(w[1])
-      } else {
-        w <- which(hit & seq_len(n) <= -st)
-        if (length(w) == 0) 0 else as.numeric(max(w))
-      }
-    },
-    as_sas_chr(x),
-    chars,
-    mods,
-    start,
-    type = numeric(1)
-  )
+  findc_vec(as_sas_chr(x), chars, mods, start)
 }
+
+# FINDC, all rows at once.  Every value and character list is split into its
+# characters (chr_chars()); a character is in the set of its row when it is
+# one of the characters of the list or of a class named by the modifiers (I:
+# either case).  K or V searches for the characters not in the set; B (with
+# no start) searches backward from the end.  A missing value is one character
+# that matches only a missing character list, as in the row-wise code.
+findc_vec <- function(s, cs, mods, start) {
+  a <- recycle_n(s, cs, mods, start)
+  n <- length(a[[1]])
+  out <- numeric(n)
+  if (n == 0L) {
+    return(out)
+  }
+  s <- a[[1]]
+  cs <- a[[2]]
+  md <- ascii_lower(a[[3]])
+  md[is.na(md)] <- ""
+  st <- as.double(a[[4]])
+  tm <- grepl("t", md, fixed = TRUE)
+  if (!is.character(cs)) {
+    # the row-wise code splits the list into characters: an error unless T
+    # (which trims it as text) comes first
+    if (!all(tm)) {
+      stop("non-character argument", call. = FALSE)
+    }
+    cs <- as.character(cs)
+  }
+  if (any(tm)) {
+    s[tm] <- sas_rt_rtrim(s[tm])
+    cs[tm] <- sas_rt_rtrim(cs[tm])
+  }
+  fold <- grepl("i", md, fixed = TRUE)
+  ch <- chr_chars(s)
+  set <- chr_chars(cs)
+  row <- ch$row
+  hit <- chr_in_set(ch, set, md, fold)
+  neg <- grepl("[kv]", md)
+  hit <- xor(hit, neg[row])
+  len <- tabulate(row, n)
+  miss <- is.na(st)
+  st[miss] <- ifelse(grepl("b", md[miss], fixed = TRUE), -len[miss], 1)
+  pos <- sequence(len)
+  srow <- st[row]
+  ok <- hit & ((srow > 0 & pos >= srow) | (srow <= 0 & pos <= -srow))
+  q <- which(ok)
+  fw <- q[srow[q] > 0]
+  fw <- fw[!duplicated(row[fw])]
+  bw <- q[srow[q] <= 0]
+  bw <- bw[!duplicated(row[bw], fromLast = TRUE)]
+  out[row[fw]] <- pos[fw]
+  out[row[bw]] <- pos[bw]
+  out
+}
+
+# Is each character (`ch`, chr_chars() of the values) in the set of its row:
+# one of the characters of the row's list (`set`, chr_chars() of the lists)
+# or of a class named by its modifiers `md` (lower case, no missing values);
+# `fold`: per row, case-insensitive (I).  Classes as class_chars().
+chr_in_set <- function(ch, set, md, fold) {
+  n <- length(md)
+  cp <- ch$cp
+  row <- ch$row
+  fold_cp <- function(v) ifelse(v >= 65L & v <= 90L, v + 32L, v)
+  key <- function(r, v) r * 2^22 + v + 1
+  set_cp <- ifelse(fold[set$row], fold_cp(set$cp), set$cp)
+  in_list <- !is.na(match(key(row, ifelse(fold[row], fold_cp(cp), cp)), key(set$row, set_cp)))
+  # the classes named by each distinct modifier string
+  um <- unique(md)
+  fl <- vapply(chr_class_names, function(l) grepl(l, um, fixed = TRUE), logical(length(um)))
+  fl <- matrix(fl, nrow = length(um))
+  if (!any(fl)) {
+    return(in_list)
+  }
+  tab <- chr_class_tab()
+  mrow <- match(md, um)[row]
+  in_class <- function(v) {
+    ok <- which(v >= 0L & v < 128L)
+    out <- logical(length(v))
+    if (length(ok)) {
+      out[ok] <- rowSums(tab[v[ok] + 1L, , drop = FALSE] & fl[mrow[ok], , drop = FALSE]) > 0
+    }
+    out
+  }
+  swap <- ifelse(cp >= 65L & cp <= 90L, cp + 32L, ifelse(cp >= 97L & cp <= 122L, cp - 32L, cp))
+  in_list | in_class(cp) | (fold[row] & in_class(swap))
+}
+
+# The class letters of the modifiers and, built once, the table of the ASCII
+# characters in each class (128 x 11, as class_chars()).
+chr_class_names <- c("a", "u", "l", "d", "s", "h", "p", "n", "f", "x", "c")
+chr_class_tab <- local({
+  tab <- NULL
+  function() {
+    if (is.null(tab)) {
+      tab <<- vapply(
+        chr_class_names,
+        function(l) {
+          v <- logical(128L)
+          v[utf8ToInt(paste(class_chars(l), collapse = "")) + 1L] <- TRUE
+          v
+        },
+        logical(128L)
+      )
+    }
+    tab
+  }
+})
 
 word_starts <- function(s, word, dlm) {
   ch <- chars_of(s)
@@ -573,42 +685,111 @@ sas_f_countc <- function(x, chars = "", mods = "") {
 
 scan_default_dlm <- " !$%&()*+,-./;<^|"
 
-scan_words <- function(s, dlm, mods = "") {
+# The words of SCAN and COUNTW for all values at once.  `s`, `dlm` and `mods`
+# have one element per row.  Every value is split into characters
+# (chr_chars()); a character is a delimiter when it is in the delimiter list or
+# a class of the modifiers (chr_in_set(); I: either case; K: the characters
+# not in the set); with Q, delimiters inside quoted substrings are not
+# delimiters; with M, trailing blanks are removed first and every delimiter
+# separates words (consecutive delimiters give empty words), otherwise a word
+# is a run of characters that are not delimiters.  A missing value is one
+# character written "NA", as in the row-wise code.
+# Returns list(count, word(j)): the number of words per row and a function
+# giving the text of word j[row] (j between 1 and count).
+scan_split <- function(s, dlm, mods) {
+  n <- length(s)
   md <- ascii_lower(mods)
-  ch <- chars_of(if (grepl("m", md, fixed = TRUE)) sas_rt_rtrim(s) else s)
-  if (length(ch) == 0) {
-    return(if (grepl("m", md, fixed = TRUE)) "" else character())
-  }
-  set <- c(chars_of(dlm), class_chars(gsub("[kmbqrot]", "", md)))
-  if (grepl("i", md, fixed = TRUE)) {
-    set <- unique(c(ascii_upper(set), ascii_lower(set)))
-  }
-  is_d <- ch %in% set
-  if (grepl("k", md, fixed = TRUE)) {
-    is_d <- !is_d
-  }
-  if (grepl("q", md, fixed = TRUE)) {
-    # delimiters inside quoted substrings do not separate words
-    q <- ""
-    for (i in seq_along(ch)) {
-      if (nzchar(q)) {
-        is_d[i] <- FALSE
-        if (ch[i] == q) q <- ""
-      } else if (ch[i] %in% c("'", "\"")) {
-        is_d[i] <- FALSE
-        q <- ch[i]
-      }
+  md[is.na(md)] <- ""
+  mm <- grepl("m", md, fixed = TRUE)
+  se <- s
+  se[mm] <- sas_rt_rtrim(s[mm])
+  ch <- chr_chars(se)
+  row <- ch$row
+  len <- tabulate(row, n)
+  if (!is.character(dlm)) {
+    # the row-wise code splits the list into characters for values that are
+    # not empty
+    if (any(len > 0L)) {
+      stop("non-character argument", call. = FALSE)
     }
+    dlm <- as.character(dlm)
   }
-  if (grepl("m", md, fixed = TRUE)) {
-    # every delimiter separates words: consecutive delimiters give empty words
-    grp <- cumsum(is_d)
-    return(vapply(0:sum(is_d), function(g) paste(ch[!is_d & grp == g], collapse = ""), ""))
+  cls_md <- gsub("[kmbqrot]", "", md)
+  fold <- grepl("i", md, fixed = TRUE)
+  is_d <- chr_in_set(ch, chr_chars(dlm), cls_md, fold)
+  is_d <- xor(is_d, grepl("k", md, fixed = TRUE)[row])
+  qm <- grepl("q", md, fixed = TRUE)
+  if (any(qm)) {
+    is_d[scan_quoted(ch, qm)] <- FALSE
   }
-  r <- rle(is_d)
-  ends <- cumsum(r$lengths)
-  starts <- ends - r$lengths + 1
-  vapply(which(!r$values), function(k) paste(ch[starts[k]:ends[k]], collapse = ""), "")
+  pos <- sequence(len)
+  first <- pos == 1L
+  prev_d <- c(TRUE, is_d[-length(is_d)]) | first
+  m_row <- mm[row]
+  # words that are runs of non-delimiters (no M)
+  run_start <- which(!is_d & prev_d & !m_row)
+  next_d <- c(is_d[-1L], TRUE) | c(pos[-1L] == 1L, TRUE)
+  run_end <- which(!is_d & next_d & !m_row)
+  # words between delimiters (M)
+  dl <- which(is_d & m_row)
+  count <- tabulate(row[run_start], n)
+  count[mm] <- tabulate(row[dl], n)[mm] + 1L
+  key <- function(r, j) r * 2^31 + j
+  run_j <- sequence(tabulate(row[run_start], n))
+  dl_j <- sequence(tabulate(row[dl], n))
+  word <- function(j) {
+    out <- character(n)
+    a <- b <- integer(n)
+    plain <- which(!mm & j >= 1L & j <= count)
+    k <- match(key(plain, j[plain]), key(row[run_start], run_j))
+    a[plain] <- pos[run_start[k]]
+    b[plain] <- pos[run_end[k]]
+    mw <- which(mm & j >= 1L & j <= count)
+    kd0 <- match(key(mw, j[mw] - 1L), key(row[dl], dl_j))
+    kd1 <- match(key(mw, j[mw]), key(row[dl], dl_j))
+    a[mw] <- ifelse(is.na(kd0), 1L, pos[dl[kd0]] + 1L)
+    b[mw] <- ifelse(is.na(kd1), len[mw], pos[dl[kd1]] - 1L)
+    i <- c(plain, mw)
+    i <- i[a[i] <= b[i]]
+    out[i] <- substring(se[i], a[i], b[i])
+    out[i[is.na(se[i])]] <- "NA"
+    out
+  }
+  list(count = count, word = word)
+}
+
+# The characters inside quoted substrings (Q), as flat indices of `ch`: in a
+# row with Q, a ' or " outside quotes opens a quoted substring that the next
+# same character closes (the quotes included; an unclosed one runs to the end).
+# Each round finds the next opening quote of every row at once.  The cost grows
+# with the square of the number of quotes in a value (each round scans the
+# remaining quotes); values have few quotes, so this is left as it is.
+scan_quoted <- function(ch, qm) {
+  row <- ch$row
+  qi <- which((ch$cp == 39L | ch$cp == 34L) & qm[row])
+  inside <- logical(length(row))
+  if (!length(qi)) {
+    return(inside)
+  }
+  row_last <- integer(max(row))
+  row_last[row] <- seq_along(row)
+  after <- integer(max(row))
+  repeat {
+    cand <- qi[qi > after[row[qi]]]
+    if (!length(cand)) {
+      break
+    }
+    open <- cand[!duplicated(row[cand])]
+    r <- row[open]
+    rest <- cand[ch$cp[cand] == ch$cp[open][match(row[cand], r)] & cand > open[match(row[cand], r)]]
+    close <- rest[!duplicated(row[rest])]
+    end <- row_last[r]
+    end[match(row[close], r)] <- close
+    span <- sequence(end - open + 1L, from = open)
+    inside[span] <- TRUE
+    after[r] <- end
+  }
+  inside
 }
 
 #' @export
@@ -621,13 +802,8 @@ sas_f_countw <- function(x, dlm = scan_default_dlm, mods = "") {
   if (chr_any_wide(x, dlm)) {
     return(chr_bytes_call("countw", sys.function(), list(x, dlm, mods)))
   }
-  rowwise(
-    function(s, d, md) as.numeric(length(scan_words(s, d, md))),
-    as_sas_chr(x),
-    dlm,
-    mods,
-    type = numeric(1)
-  )
+  a <- recycle_n(as_sas_chr(x), dlm, mods)
+  as.numeric(scan_split(a[[1]], a[[2]], a[[3]])$count)
 }
 
 #' @export
@@ -654,37 +830,29 @@ sas_f_scan <- function(x, n, dlm = scan_default_dlm, mods = "", .at = NULL) {
     chr_wide_gate("scan")
   }
   if (chr_any_wide(x, dlm)) {
-    return(chr_bytes_call(
-      "scan",
-      function(x, n, dlm, mods) scan_rows(x, n, dlm, mods),
-      list(x, n, dlm, mods),
-      chr = TRUE
-    ))
+    return(chr_bytes_call("scan", scan_all, list(x, n, dlm, mods), chr = TRUE))
   }
-  scan_rows(x, n, dlm, mods)
+  scan_all(x, n, dlm, mods)
 }
 
-scan_rows <- function(x, n, dlm, mods) {
-  rowwise(
-    function(s, k, d, md) {
-      if (is.na(k) || k == 0 || k != trunc(k)) {
-        return("")
-      }
-      w <- scan_words(s, d, md)
-      # B: count words from the end for a positive n (from the start for a negative n)
-      if (grepl("b", tolower(md), fixed = TRUE)) {
-        k <- -k
-      }
-      if (k < 0) {
-        k <- length(w) + k + 1
-      }
-      if (k < 1 || k > length(w)) "" else w[k]
-    },
-    as_sas_chr(x),
-    n,
-    dlm,
-    mods
-  )
+# SCAN for all rows: word n (from the end for a negative n; B counts from the
+# end for a positive n); an invalid n gives a blank.
+scan_all <- function(x, n, dlm, mods) {
+  a <- recycle_n(as_sas_chr(x), n, dlm, mods)
+  k <- a[[2]]
+  out <- character(length(a[[1]]))
+  ok <- which(!(is.na(k) | k == 0 | k != trunc(k)))
+  if (!length(ok)) {
+    return(out)
+  }
+  sp <- scan_split(a[[1]][ok], a[[3]][ok], a[[4]][ok])
+  k <- as.double(k[ok])
+  b <- grepl("b", tolower(a[[4]][ok]), fixed = TRUE)
+  k[b] <- -k[b]
+  k <- ifelse(k < 0, sp$count + k + 1, k)
+  j <- ifelse(k >= 1 & k <= sp$count, k, 0)
+  out[ok] <- sp$word(as.integer(j))
+  out
 }
 
 #' @export
@@ -834,42 +1002,122 @@ any_class_chars <- function(mods) {
 }
 
 class_pos <- function(x, mods, negate, start) {
-  if (chr_any_wide(x)) {
-    return(class_pos_wide(as_sas_chr(x), mods, negate, start))
-  }
+  # values with bytes outside ASCII (outside a byte-text call): each character
+  # has a class (class_table_wide) and positions count bytes
+  wide_mode <- chr_any_wide(x)
+  s <- as_sas_chr(x)
   set <- any_class_chars(mods)
-  rowwise(
-    function(s, st) {
-      if (!is.na(st) && abs(st) >= 2^31) {
-        return(NA_real_)
-      }
-      ch <- chars_of(s)
-      hit <- ch %in% set
-      if (negate) {
-        hit <- !hit
-      }
-      n <- length(ch)
-      if (is.na(st)) {
-        st <- 1
-      }
-      # a start position that truncates to 0 finds nothing
-      st <- trunc(st)
-      if (st == 0) {
-        return(0)
-      }
-      if (st >= 0) {
-        w <- which(hit & seq_len(n) >= max(st, 1))
-        if (length(w) == 0) 0 else as.numeric(w[1])
-      } else {
-        w <- which(hit & seq_len(n) <= -st)
-        if (length(w) == 0) 0 else as.numeric(max(w))
-      }
-    },
-    as_sas_chr(x),
-    start,
-    type = numeric(1)
+  n <- if (length(s) == 0L || length(start) == 0L) 0L else max(length(s), length(start))
+  if (is.character(start) && any(!is.na(rep_len(start, n)))) {
+    stop("non-numeric argument to mathematical function", call. = FALSE)
+  }
+  s <- rep_len(s, n)
+  st <- rep_len(as.double(start), n)
+  out <- numeric(n)
+  big <- !is.na(st) & abs(st) >= 2^31
+  st[is.na(st)] <- 1
+  st <- trunc(st)
+  rows <- which(!big)
+  if (wide_mode && length(rows)) {
+    s[rows] <- class_pos_wide_check(s[rows], rows, mods)
+  }
+  ch <- chr_chars(s[rows], wide_mode)
+  row <- rows[ch$row]
+  cp <- ch$cp
+  # a character of the class: ASCII by the set; outside ASCII by the table
+  # (values with bytes outside ASCII) or never (byte text); a missing value
+  # is one character of no class
+  ascii_tab <- logical(128L)
+  ascii_tab[utf8ToInt(paste(set, collapse = "")) + 1L] <- TRUE
+  hit <- logical(length(cp))
+  a <- cp >= 0L & cp < 128L
+  hit[a] <- ascii_tab[cp[a] + 1L]
+  if (wide_mode) {
+    w <- cp >= 128L
+    hit[w] <- class_of_wide(cp[w], mods)
+  }
+  if (negate) {
+    hit <- !hit
+  }
+  srow <- st[row]
+  ok <- hit & ((srow > 0 & ch$lead >= srow) | (srow < 0 & ch$lead <= -srow))
+  q <- which(ok)
+  fw <- q[srow[q] > 0]
+  fw <- fw[!duplicated(row[fw])]
+  bw <- q[srow[q] < 0]
+  bw <- bw[!duplicated(row[bw], fromLast = TRUE)]
+  out[row[fw]] <- ch$lead[fw]
+  out[row[bw]] <- ch$lead[bw]
+  out[big] <- NA_real_
+  out
+}
+
+# The characters of each value at once: list(row, cp, lead) with the value
+# index, the code point and the position of the character (its first byte
+# when `bytes`; a missing value is one character of code point -1).
+chr_chars <- function(s, bytes = FALSE) {
+  na <- is.na(s)
+  cps <- stringi::stri_enc_toutf32(s)
+  cps[na] <- list(-1L)
+  len <- lengths(cps)
+  row <- rep.int(seq_along(s), len)
+  cp <- as.integer(unlist(cps, use.names = FALSE))
+  nb <- if (bytes) {
+    1L + (cp >= 0x80L) + (cp >= 0x800L) + (cp >= 0x10000L)
+  } else {
+    rep.int(1L, length(cp))
+  }
+  excl <- cumsum(nb) - nb
+  first <- cumsum(len) - len + 1L
+  base <- excl[first[len > 0L]]
+  base_row <- integer(length(s))
+  base_row[len > 0L] <- base
+  list(row = row, cp = cp, lead = as.numeric(excl - base_row[row] + 1L))
+}
+
+# The checks of ANY* and NOT* on values with bytes outside ASCII, in the order
+# the values are read (`rows`: their row numbers): a value whose bytes are not
+# valid UTF-8 or a character outside ASCII whose class is not documented
+# fails loud, and a missing value is an error; the first such value decides.
+# Returns the UTF-8 text of the values.
+class_pos_wide_check <- function(s, rows, mods) {
+  chr_utf8(character())
+  u <- enc2utf8(s)
+  inval <- !is.na(u) & !validUTF8(u)
+  u[inval] <- NA_character_
+  ch <- chr_chars(u, TRUE)
+  w <- which(ch$cp >= 128L)
+  undoc <- ch$row[w[is.na(class_of_wide(ch$cp[w], mods))]]
+  ev <- c(which(inval), which(is.na(s)), undoc)
+  if (length(ev)) {
+    r <- min(ev)
+    if (inval[r]) {
+      abort_unsupported("a character value whose bytes are not valid UTF-8")
+    }
+    if (is.na(s[r])) {
+      stop("missing value where TRUE/FALSE needed", call. = FALSE)
+    }
+    abort_unsupported(
+      "a character class function with a character outside ASCII whose class is not documented"
+    )
+  }
+  u
+}
+
+# A PCRE character class of the single characters `set` (escaped by code
+# point), or of every other character when `negate`.
+regex_char_class <- function(set, negate = FALSE) {
+  paste0(
+    "[",
+    if (negate) "^",
+    paste0("\\x{", sprintf("%X", utf8ToInt(paste(set, collapse = ""))), "}", collapse = ""),
+    "]"
   )
 }
+
+# Character values that are all ASCII and none missing (the vectorised paths
+# of the character functions; anything else keeps its row-wise path).
+chr_ascii_all <- function(x) is.character(x) && !anyNA(x) && !any(chr_wide(x))
 
 # column of class_table_wide (R/any_classes.R) for each ANY*/NOT* class
 class_wide_col <- c(
@@ -893,61 +1141,6 @@ class_of_wide <- function(cp, mods) {
     out[cp == 0x1D11E] <- FALSE
   }
   out
-}
-
-# ANY* and NOT* for values with bytes outside ASCII: each character has a
-# class and the result is the position of its first byte.  The start position
-# counts bytes; a start on a later byte of a character starts at the next
-# character (backward: at the character that holds that byte).  The class of a
-# character outside ASCII comes from class_table_wide; a character whose class
-# is not documented is not supported.
-class_pos_wide <- function(x, mods, negate, start) {
-  set <- any_class_chars(mods)
-  rowwise(
-    function(s, st) {
-      if (!is.na(st) && abs(st) >= 2^31) {
-        return(NA_real_)
-      }
-      ch <- chars_of(chr_utf8(s))
-      if (length(ch) == 0) {
-        return(0)
-      }
-      nb <- nchar(ch, type = "bytes")
-      lead <- cumsum(c(1L, nb[-length(nb)]))
-      cp <- vapply(ch, utf8ToInt, 0L, USE.NAMES = FALSE)
-      wide <- cp >= 0x80
-      hit <- ch %in% set
-      if (any(wide)) {
-        cls <- class_of_wide(cp[wide], mods)
-        if (anyNA(cls)) {
-          abort_unsupported(
-            "a character class function with a character outside ASCII whose class is not documented"
-          )
-        }
-        hit[wide] <- cls
-      }
-      if (negate) {
-        hit <- !hit
-      }
-      if (is.na(st)) {
-        st <- 1
-      }
-      st <- trunc(st)
-      if (st == 0) {
-        return(0)
-      }
-      if (st > 0) {
-        w <- which(hit & lead >= st)
-        if (length(w) == 0) 0 else as.numeric(lead[w[1]])
-      } else {
-        w <- which(hit & lead <= -st)
-        if (length(w) == 0) 0 else as.numeric(lead[max(w)])
-      }
-    },
-    x,
-    start,
-    type = numeric(1)
-  )
 }
 
 #' @export
@@ -1107,48 +1300,74 @@ sas_f_whichn <- function(x, ...) {
 
 #' @export
 sas_f_compare <- function(a, b, mods = "") {
-  rowwise(
-    function(x, y, md) {
-      md <- tolower(md)
-      if (grepl("n", md, fixed = TRUE)) {
-        unname_lit <- function(z) {
-          t <- strip_both(z)
-          if (grepl("^([\"']).*\\1[nN]$", t)) substr(t, 2L, nchar(t) - 2L) else z
-        }
-        x <- unname_lit(x)
-        y <- unname_lit(y)
-        md <- paste0(md, "i")
-      }
-      if (grepl("i", md, fixed = TRUE)) {
-        x <- tolower(x)
-        y <- tolower(y)
-      }
-      if (grepl("l", md, fixed = TRUE)) {
-        x <- sub("^ +", "", x)
-        y <- sub("^ +", "", y)
-      }
-      if (grepl(":", md, fixed = TRUE)) {
-        m <- min(nchar(sas_rt_rtrim(x)), nchar(sas_rt_rtrim(y)))
-        x <- substr(x, 1L, m)
-        y <- substr(y, 1L, m)
-      }
-      n <- max(nchar(x), nchar(y))
-      x <- formatC(x, width = -n)
-      y <- formatC(y, width = -n)
-      if (x == y) {
-        return(0)
-      }
-      xc <- chars_of(x)
-      yc <- chars_of(y)
-      k <- which(xc != yc)[1]
-      if (chr_cmp(xc[k], yc[k]) < 0) -k else k
-    },
-    as_sas_chr(a),
-    as_sas_chr(b),
-    mods,
-    type = numeric(1)
-  )
+  # values with bytes outside ASCII: compared byte by byte (byte text)
+  if (chr_any_wide(a, b)) {
+    return(chr_bytes_call("compare", sys.function(), list(a, b, mods)))
+  }
+  ab <- recycle_n(as_sas_chr(a), as_sas_chr(b), mods)
+  x <- ab[[1]]
+  y <- ab[[2]]
+  md <- tolower(ab[[3]])
+  nrow <- length(x)
+  if (nrow == 0L) {
+    return(numeric())
+  }
+  # control characters: their padding and order are not established
+  if (any(grepl("[\\x01-\\x1f\\x7f]", c(x, y), perl = TRUE, useBytes = TRUE))) {
+    abort_unsupported("COMPARE of a value with a control character (not supported)")
+  }
+  # a missing value given in R: the previous row-wise code stopped on it
+  if (anyNA(x) || anyNA(y)) {
+    stop("missing value where TRUE/FALSE needed", call. = FALSE)
+  }
+  # N: a name literal ('...'n) compares as the name, case-insensitively
+  nm <- grepl("n", md, fixed = TRUE)
+  if (any(nm)) {
+    unname_lit <- function(z) {
+      t <- strip_both(z)
+      lit <- grepl("^([\"']).*\\1[nN]$", t)
+      z[lit] <- substr(t[lit], 2L, nchar(t[lit]) - 2L)
+      z
+    }
+    x[nm] <- unname_lit(x[nm])
+    y[nm] <- unname_lit(y[nm])
+    md[nm] <- paste0(md[nm], "i")
+  }
+  # I: ASCII letters only, in every locale
+  im <- grepl("i", md, fixed = TRUE)
+  x[im] <- ascii_lower(x[im])
+  y[im] <- ascii_lower(y[im])
+  lm <- grepl("l", md, fixed = TRUE)
+  x[lm] <- sub("^ +", "", x[lm])
+  y[lm] <- sub("^ +", "", y[lm])
+  cm <- grepl(":", md, fixed = TRUE)
+  if (any(cm)) {
+    m <- pmin(nchar(sas_rt_rtrim(x[cm])), nchar(sas_rt_rtrim(y[cm])))
+    x[cm] <- substr(x[cm], 1L, m)
+    y[cm] <- substr(y[cm], 1L, m)
+  }
+  # the shorter value is padded with blanks to the length of the longer one
+  n <- pmax(nchar(x), nchar(y))
+  xp <- paste0(x, strrep(" ", n - nchar(x)))
+  yp <- paste0(y, strrep(" ", n - nchar(y)))
+  out <- numeric(nrow)
+  open <- which(xp != yp)
+  if (!length(open)) {
+    return(out)
+  }
+  # the first differing position over the characters of all rows at once,
+  # signed by the order of the two characters there
+  xc <- chr_chars(xp[open])
+  yc <- chr_chars(yp[open])
+  d <- which(xc$cp != yc$cp)
+  d <- d[!duplicated(xc$row[d])]
+  k <- as.numeric(xc$lead[d])
+  a1 <- intToUtf8(xc$cp[d], multiple = TRUE)
+  b1 <- intToUtf8(yc$cp[d], multiple = TRUE)
+  out[open[xc$row[d]]] <- ifelse(chr_cmp(a1, b1) < 0, -k, k)
+  out
 }
+
 
 #' @export
 sas_f_symget <- function(symtab, name, .at = NULL) {

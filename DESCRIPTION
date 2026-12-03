@@ -17,6 +17,7 @@ Imports:
     duckdb,
     R6 (>= 2.4.0),
     rlang,
+    stringi,
     stringr,
     tibble,
     vctrs

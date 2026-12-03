@@ -31,6 +31,31 @@ sas_missing <- function(code = ".") {
   readBin(bytes, "double", n = 1L)
 }
 
+# sas_missing() for a vector of codes (".A", "._", "." ...), all at once.
+sas_missing_vec <- function(code) {
+  code <- toupper(sub(".", "", code, fixed = TRUE))
+  out <- rep(NA_real_, length(code))
+  sp <- which(nzchar(code))
+  if (length(sp)) {
+    idx <- ifelse(code[sp] == "_", 0L, utf8ToInt(paste(code[sp], collapse = "")) - 64L)
+    bytes <- rbind(
+      as.raw(idx),
+      as.raw(0x5A),
+      as.raw(0x5A),
+      as.raw(0),
+      as.raw(0),
+      as.raw(0),
+      as.raw(0xF8),
+      as.raw(0x7F)
+    )
+    if (.Platform$endian == "big") {
+      bytes <- bytes[8:1, , drop = FALSE]
+    }
+    out[sp] <- readBin(as.vector(bytes), "double", n = length(sp))
+  }
+  out
+}
+
 # The special missing values (.A-.Z, ._) that haven gives as tagged NA,
 # as sasonr's special missing values (sas_missing()); every other value and
 # the attributes of `x` unchanged.  Used wherever haven reads a member.
@@ -224,8 +249,9 @@ chr_to_bytes <- function(x) {
     return(x)
   }
   y <- chr_utf8(x[w])
-  # one code point per byte (raw values: no code page mapping of 0x80-0x9F)
-  x[w] <- vapply(y, function(v) intToUtf8(as.integer(charToRaw(v))), "", USE.NAMES = FALSE)
+  # one code point per byte (raw values: no code page mapping of 0x80-0x9F):
+  # the bytes read as ISO-8859-1, whose code points are the byte values
+  x[w] <- iconv(y, from = "ISO-8859-1", to = "UTF-8")
   x
 }
 
@@ -237,20 +263,9 @@ chr_from_bytes <- function(x, name) {
   if (!any(w)) {
     return(x)
   }
-  y <- vapply(
-    x[w],
-    function(v) {
-      cp <- utf8ToInt(v)
-      if (anyNA(cp) || any(cp > 255L)) {
-        return(NA_character_)
-      }
-      r <- rawToChar(as.raw(cp))
-      Encoding(r) <- "UTF-8"
-      r
-    },
-    "",
-    USE.NAMES = FALSE
-  )
+  # code points above 255 (or invalid text) have no byte: NA
+  y <- iconv(x[w], from = "UTF-8", to = "ISO-8859-1")
+  Encoding(y) <- "UTF-8"
   if (anyNA(y) || !all(validUTF8(y))) {
     abort_unsupported(sprintf("%s with a result that cuts a multi-byte character", toupper(name)))
   }
@@ -974,7 +989,80 @@ sas_f_lowcase <- function(x) tolower(as_sas_chr(x))
 cat_num_text <- function(a) {
   a[!is.na(a) & a == 0] <- 0
   whole <- !is.na(a) & a == trunc(a)
-  strip_both(ifelse(whole, sas_fmt_best(a, 32L), sas_fmt_best(a, 12L)))
+  code <- sas_miss_code(a)
+  miss <- !is.na(code)
+  num <- !miss
+  out <- character(length(a))
+  out[miss] <- miss_label(code[miss])
+  # BEST32. of whole numbers, BEST12. of values with decimals.  The previous
+  # code wrote every value in both formats and chose one: the values whose
+  # other text needs the E notation of the BEST engine (and may fail loud
+  # there) still go through the engine, in the same order (ifelse() wrote
+  # them in a format only when some value used it).
+  big <- num & abs(a) >= 1e32
+  tiny <- num & !whole & abs(a) < 1e-5
+  # BEST32.: exact digits of a whole number below 1E32; the engine for the rest
+  i32 <- which(whole & !big)
+  out[i32] <- sprintf("%.0f", a[i32])
+  via32 <- which((whole & big) | (tiny & any(whole)))
+  t32 <- sas_fmt_best(a[via32], 32L)
+  # BEST12.: fixed notation where it fits (best_fixed_vec()), else the engine
+  fi <- which(num & !whole & !tiny)
+  f <- best_fixed_vec(a[fi], 12L)
+  out[fi] <- f
+  long12 <- whole & !(abs(a) < 1e12 & nchar(sprintf("%.0f", a)) <= 12L)
+  via12 <- sort(c(which(tiny | (long12 & any(!whole))), fi[is.na(f)]))
+  t12 <- sas_fmt_best(a[via12], 12L)
+  k <- whole[via32]
+  out[via32[k]] <- strip_both(t32[k])
+  k <- !whole[via12]
+  out[via12[k]] <- strip_both(t12[k])
+  out
+}
+
+# BESTw. (w <= 15) in fixed notation of finite values with decimals of
+# magnitude 1E-5 or more, all at once: for each value the largest number of
+# decimals d (at most w - 1 and the 15 significant digits) whose text fits in
+# w columns once trailing zeros are dropped, as sas_fmt_best() chooses it
+# (one d at a time over all values).  NA where no fixed text fits or the text
+# rounds to 0 (sas_fmt_best() then writes the E form).
+best_fixed_vec <- function(v, w) {
+  n <- length(v)
+  s <- rep(NA_character_, n)
+  open <- rep(TRUE, n)
+  a <- abs(v)
+  intlen <- nchar(sprintf("%.0f", trunc(a)))
+  dmax <- pmax(0L, 15L - as.integer(floor(log10(a))) - 1L)
+  for (d in seq(w - 1L, 0L)) {
+    i <- which(open & d <= dmax & intlen + (d > 0L) + d + (v < 0) <= w)
+    if (!length(i)) {
+      next
+    }
+    cand <- strip_zeros(paste0(ifelse(v[i] < 0, "-", ""), display_text_vec(a[i], d)))
+    fit <- nchar(cand) <= w
+    zero <- fit & cand %in% c("0", "-0")
+    s[i[fit & !zero]] <- cand[fit & !zero]
+    open[i[fit]] <- FALSE
+  }
+  s
+}
+
+# display_round_text() of positive values with decimals (not whole numbers)
+# below 1E15 and d <= 14, all at once: t = fl(fl(a + h) * (1 + 2^-52)) with h
+# the double nearest 0.5 * 10^-d, its exact digits truncated to d decimals
+# and to 15 significant digits (14 - E decimals below 1, E the decimal
+# exponent of t).
+display_text_vec <- function(a, d) {
+  h <- as.numeric(paste0("5e-", d + 1L))
+  t <- (a + h) * (1 + .Machine$double.eps)
+  s <- sprintf("%.*f", d + 30L, t)
+  dot <- regexpr(".", s, fixed = TRUE)
+  ip <- substr(s, 1L, dot - 1L)
+  fr <- substr(s, dot + 1L, nchar(s))
+  lz <- attr(regexpr("^0*", fr), "match.length")
+  keep_dec <- ifelse(a >= 1 | t >= 1, pmax(0L, 15L - nchar(ip)), ifelse(lz == 0L, 14L, 15L + lz))
+  k <- pmin(d, keep_dec)
+  if (d > 0L) paste0(ip, ".", substr(fr, 1L, k), strrep("0", d - k)) else ip
 }
 cat_item <- function(a, trim) if (is.numeric(a)) cat_num_text(a) else trim(a)
 
@@ -1209,44 +1297,83 @@ sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L, .self = FALSE) {
   n <- max(lengths(parts), length(sep))
   parts <- lapply(parts, rep_len, n)
   sep <- rep_len(sep, n)
-  vapply(
-    seq_len(n),
-    function(i) {
-      v <- vapply(parts, `[`, character(1), i)
-      keep <- nzchar(v)
-      out <- paste(v[keep], collapse = sep[i])
-      if (nchar(out) > .len) {
-        if (isTRUE(.self)) {
-          abort_unsupported(
-            "CATX result longer than its target variable when the target is also an argument"
-          )
-        }
-        # the buffer is too short: blank result, WARNING, NOTE and _ERROR_
-        cum <- cumsum(
-          ifelse(keep, nchar(v), 0L) + ifelse(keep & cumsum(keep) > 1, nchar(sep[i]), 0L)
-        )
-        argn <- which(cum > .len)[1] + 1L
-        cat_overflow_log("catx", nchar(out), .len, .at)
-        note_invalid_arg(
-          "catx",
-          argn,
-          .at,
-          lapply(
-            c(list(sep[i]), lapply(args, function(a) a[min(i, length(a))])),
-            chr_from_bytes,
-            "catx"
-          ),
-          NULL,
-          numbered = TRUE,
-          math = FALSE,
-          trim = FALSE
-        )
-        return("")
-      }
-      out
-    },
-    character(1)
-  )
+  if (n == 0L) {
+    return(character())
+  }
+  # the checks of the previous row-wise code, row by row: an invalid
+  # separator stops at its row, an invalid buffer length at the first row
+  bad_sep <- if (is.character(sep)) which(is.na(sep)) else seq_len(n)
+  stop_at <- if (length(bad_sep)) bad_sep[1L] else n + 1L
+  if (stop_at == 1L) {
+    stop("invalid 'collapse' argument", call. = FALSE)
+  }
+  if (length(.len) == 0L) {
+    stop("argument is of length zero", call. = FALSE)
+  }
+  if (length(.len) > 1L) {
+    stop("the condition has length > 1", call. = FALSE)
+  }
+  if (is.na(.len)) {
+    stop("missing value where TRUE/FALSE needed", call. = FALSE)
+  }
+  rows <- seq_len(stop_at - 1L)
+  # the non-blank items joined by the separator, item by item over all rows
+  out <- character(n)
+  started <- logical(n)
+  for (p in parts) {
+    k <- nzchar(p)
+    both <- k & started
+    out[both] <- paste0(out[both], sep[both], p[both])
+    first <- k & !started
+    out[first] <- paste0(p[first]) # a missing item is written "NA"
+    started <- started | k
+  }
+  over <- rows[nchar(out[rows]) > .len]
+  if (length(over)) {
+    if (isTRUE(.self)) {
+      abort_unsupported(
+        "CATX result longer than its target variable when the target is also an argument"
+      )
+    }
+    # the buffer is too short: blank result, WARNING, NOTE and _ERROR_; the
+    # left-most argument that does not fit (the separator counts before every
+    # item but the first kept one)
+    cum <- numeric(length(over))
+    kept <- integer(length(over))
+    argn <- rep(NA_integer_, length(over))
+    for (j in seq_along(parts)) {
+      v <- parts[[j]][over]
+      k <- nzchar(v)
+      kept <- kept + k
+      cum <- cum + ifelse(k, nchar(v), 0L) + ifelse(k & kept > 1L, nchar(sep[over]), 0L)
+      argn[which(is.na(argn) & cum > .len)] <- j + 1L
+    }
+    lens <- nchar(out[over])
+    # one WARNING and NOTE per row, in row order (log lines)
+    for (r in seq_along(over)) {
+      i <- over[r]
+      cat_overflow_log("catx", lens[r], .len, .at)
+      note_invalid_arg(
+        "catx",
+        argn[r],
+        .at,
+        lapply(
+          c(list(sep[i]), lapply(args, function(a) a[min(i, length(a))])),
+          chr_from_bytes,
+          "catx"
+        ),
+        NULL,
+        numbered = TRUE,
+        math = FALSE,
+        trim = FALSE
+      )
+    }
+    out[over] <- ""
+  }
+  if (stop_at <= n) {
+    stop("invalid 'collapse' argument", call. = FALSE)
+  }
+  out
 }
 #' @export
 sas_f_substr <- function(x, pos, len = NULL, .at = NULL) substr_impl(x, pos, len, .at, "substr")
