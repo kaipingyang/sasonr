@@ -1256,6 +1256,20 @@ the development version provides.
   on whole columns too. Values and notes are unchanged. purrr is no longer
   needed (moved to Suggests).
 
+* Faster character and date functions on columns: `ANY*` and `NOT*`, `SCAN`,
+  `COUNTW`, `FIND`, `FINDC`, `COMPARE`, `CATX`, `INTNX`, `INTCK` and `INPUT`
+  (every informat) work on a whole vector at once instead of value by value,
+  for all arguments (modifiers per row, values outside ASCII, missing values);
+  numbers in `CAT`, `CATS`, `CATT` and `CATX` are written the same way. Up to
+  several hundred times faster on 100,000 values; values, NOTEs and errors are
+  unchanged. An infinite date or increment given to `INTNX` or `INTCK` from R
+  is now an invalid argument (missing result and NOTE) instead of an R error.
+  `COMPARE` pads the shorter value with blanks by its length (a backslash no
+  longer counts twice), compares values outside ASCII byte by byte, folds
+  only ASCII letters with the I modifier, and fails loud on values with
+  control characters.
+  stringi is now in Imports.
+
 * Every call of a `sas_f_*` function goes through the same checks, whoever
   makes it: R code, a step written by hand for `sas_data_step()`, or a
   translated program. Before, a call inside a running session was checked
