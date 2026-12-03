@@ -535,9 +535,13 @@ proc_form_run <- function(
     })
   }
   sas_rt_active(old)
+  read <- read %||% nrow(get(names(inputs)[1], envir = tmp$work))
+  # the observations of the input data set size PROC PRINT's Obs column
+  if (".obs" %in% names(d) && is.null(attr(d$.obs, "nobs"))) {
+    attr(d$.obs, "nobs") <- read
+  }
   res <- proc_compute(name, d, b$spec, settings, inputs_read)
   res$call <- call
-  read <- read %||% nrow(get(names(inputs)[1], envir = tmp$work))
   res$obs <- list(read = read, used = nrow(d), excluded = read - nrow(d))
   list(res = validate_sasonr_proc_result(res), spec = b$spec, warnings = b$warnings)
 }

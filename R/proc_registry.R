@@ -210,6 +210,10 @@ proc_form_entry <- function(name) {
 #' @export
 #' @keywords internal
 sas_rt_proc <- function(name, df, spec, settings, inputs = NULL) {
+  # the observations of the input data set size PROC PRINT's Obs column
+  if (".obs" %in% names(df) && is.null(attr(df$.obs, "nobs")) && is.character(spec$data)) {
+    attr(df$.obs, "nobs") <- rt_member_nobs(spec$data)
+  }
   if (proc_has_form(name)) {
     # a step of sas_proc_step(): the procedure form computes it (proc_form.R)
     pf <- rt_diag()$proc_form
@@ -224,6 +228,17 @@ sas_rt_proc <- function(name, df, spec, settings, inputs = NULL) {
   res <- proc_compute(name, df, spec, settings)
   proc_merge_diag(sas_rt_active(), res)
   res
+}
+
+# The number of observations of the member `name` of the active session (a
+# WORK member or a member of a library), NULL when there is none.
+rt_member_nobs <- function(name) {
+  s <- sas_rt_active()
+  d <- if (!is.null(s)) get0(name, envir = s$work, inherits = FALSE)
+  if (is.null(d) && grepl(".", name, fixed = TRUE)) {
+    d <- tryCatch(sas_rt_lib_member(name), error = function(e) NULL)
+  }
+  if (is.data.frame(d)) nrow(d)
 }
 
 # The procedure form of a registry procedure (pure): input data, the spec

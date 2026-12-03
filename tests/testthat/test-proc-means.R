@@ -409,3 +409,18 @@ test_that("character class values that differ in leading blanks print as two row
   rows <- l[startsWith(trimws(l), "a")]
   expect_equal(substr(rows, 1, 10), c(" a       2", "a        2"))
 })
+
+test_that("with MAXDEC= a missing statistic sits in the decimal point column", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "data m; input g $ x; datalines;",
+    "A 1.5",
+    "A 2.25",
+    "B 3",
+    "; run;",
+    "proc means data=m n mean std maxdec=3; class g; var x; run;"
+  )
+  l <- sas_run(code)$listing
+  expect_true(any(l == "B             1    1           3.000            ."))
+})

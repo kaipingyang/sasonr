@@ -7,7 +7,9 @@
 #   fw  widest entry of the column on the page (values, subtotal, grand total
 #       on the last page, the BY label of a subtotal in the first column);
 #   W   max(fw, widest heading line); columns are 4 blanks apart;
-#   a formatted number's field is at least the format width;
+#   a formatted number's field is at least the format width, a formatted
+#   character column's field too; the Obs field is at least as wide as the
+#   number of observations of the input data set;
 #   the field starts at floor((W - fw) / 2) for a character column and a
 #   formatted number, ceiling(...) for an unformatted number (and Obs) and
 #   when the heading has more than one line; numbers are right-aligned in the
@@ -335,8 +337,11 @@ print_compute <- function(df, spec) {
     extra <- c(sub, grand)
     x <- df[[s$name]][rows]
     all <- if (s$char) {
-      # character values are written left-justified (leading blanks dropped)
-      sub("^ +", "", if (is.null(s$fmt)) sas_rt_rtrim(x) else sas_rt_rtrim(sas_format(x, s$fmt)))
+      # character values lose the leading blanks they all share (blank
+      # values aside)
+      print_strip_common_lead(
+        if (is.null(s$fmt)) sas_rt_rtrim(x) else sas_rt_rtrim(sas_format(x, s$fmt))
+      )
     } else {
       y <- c(x, extra)
       # a formatted number keeps the blanks its format writes after the value
@@ -369,23 +374,28 @@ print_compute <- function(df, spec) {
     })
   }
   col_names <- vapply(cols, `[[`, "", "name")
+  # the Obs field is as wide as the number of observations of the input data
+  # set (not only those printed); with SUM and BY the BY label of the
+  # subtotals widens it on every page
+  nobs <- attr(df$.obs, "nobs", exact = TRUE)
+  obs_w <- max(
+    if (!is.null(nobs)) nchar(sprintf("%.0f", nobs)) else 0L,
+    if (sub_rows && obs) nchar(spec$by_info[[spec$by]]$disp) else 0L
+  )
   # the BY label of a subtotal widens the first column; for a group of one
-  # observation (no subtotal line) the width of that column is not covered
-  if (sub_rows) {
+  # observation (no subtotal line) the width of a first column other than
+  # Obs is not covered
+  if (sub_rows && !obs) {
     lab <- spec$by_info[[spec$by]]$disp
     c1 <- cols[[1]]
     for (k in seq_along(groups)) {
       if (has_sub(k)) {
         next
       }
-      w1 <- if (obs) {
-        max(nchar(spec$obs_label), nchar(as.character(df$.obs[groups[[k]]])))
-      } else {
-        max(
-          nchar(text_of(k)[[1]]$values),
-          if (is.null(c1$label)) nchar(c1$disp) else 0L
-        )
-      }
+      w1 <- max(
+        nchar(text_of(k)[[1]]$values),
+        if (is.null(c1$label)) nchar(c1$disp) else 0L
+      )
       if (nchar(lab) > w1) {
         abort_unsupported(
           "PROC PRINT SUM with BY: a BY group of one observation where the BY label is wider than the first column",
@@ -422,7 +432,9 @@ print_compute <- function(df, spec) {
     )
     attr(tb, "print") <- list(
       cols = c(
-        if (obs) list(list(name = "Obs", head = spec$obs_label, char = FALSE)),
+        if (obs) {
+          list(list(name = "Obs", head = spec$obs_label, char = FALSE, obs = TRUE, minw = obs_w))
+        },
         lapply(cols, function(s) {
           list(
             name = s$name,
@@ -431,7 +443,12 @@ print_compute <- function(df, spec) {
             char = s$char,
             fw = if (!s$char && !is.null(s$fmt)) fmt_width(s$fmt, FALSE),
             # a number under a user-defined format is laid out as text
-            label_fmt = !s$char && !is.null(s$fmt) && !is.null(user_fmt(s$fmt$name, FALSE))
+            label_fmt = !s$char && !is.null(s$fmt) && !is.null(user_fmt(s$fmt$name, FALSE)),
+            # a formatted character column is as wide as its format
+            minw = if (s$char && !is.null(s$fmt)) {
+              w <- fmt_width(s$fmt, TRUE)
+              if (!is.na(w)) w
+            }
           )
         })
       ),
@@ -462,6 +479,15 @@ print_compute <- function(df, spec) {
     tb
   })
   list(tables = tables, data = list(), events = character())
+}
+
+# The values of a character column without the leading blanks that all its
+# non-blank values share.
+print_strip_common_lead <- function(x) {
+  lead <- nchar(x) - nchar(sub("^ +", "", x))
+  nb <- !is.na(x) & nzchar(sub("^ +", "", x))
+  k <- if (any(nb)) min(lead[nb]) else 0L
+  if (k > 0L) substring(x, k + 1L) else x
 }
 
 # The heading lines of one column: a label split at the SPLIT= character, a
@@ -531,7 +557,7 @@ print_field_widths <- function(a) {
       } else {
         0L
       }
-      max(0L, nchar(e), a$cols[[j]]$fw, sw)
+      max(0L, nchar(e), a$cols[[j]]$fw, a$cols[[j]]$minw, sw)
     },
     1L
   )
@@ -594,7 +620,14 @@ listing_base_print <- function(tb, ls) {
       if (max(nchar(heads[[j]])) >= fws[j]) {
         return(FALSE)
       }
-      v <- nchar(a$text[[j]]$values)
+      # a character column that its format makes wider than its widest value
+      tv <- nchar(a$text[[j]]$values)
+      if (!is.null(a$cols[[j]]$minw) && a$cols[[j]]$minw > max(0L, tv)) {
+        return(TRUE)
+      }
+      # the values of a number under a user-defined format count without
+      # the blanks that pad them to the format width
+      v <- nchar(sas_rt_rtrim(a$text[[j]]$values))
       v <- v[v > 0]
       if (length(v) < 2L) {
         return(FALSE)
@@ -624,7 +657,9 @@ listing_base_print <- function(tb, ls) {
       return(NULL)
     }
     miss <- function(x) is.na(x) | grepl("^(\\.[A-Z_]?|[A-Z_])$", x)
-    v <- t$values[!miss(t$values)]
+    # a special missing value (one letter) counts as a value one position
+    # wide in the comparison of widths; the ordinary missing value does not
+    v <- t$values[!(is.na(t$values) | t$values == ".")]
     if (length(v) == 0L) {
       return(NULL)
     }
@@ -638,6 +673,10 @@ listing_base_print <- function(tb, ls) {
     )
   })
   hpos <- function(j, h, gap) {
+    # the Obs heading is right-aligned over a wider field
+    if (isTRUE(a$cols[[j]]$obs) && max(nchar(heads[[j]])) < fws[j]) {
+      return(gap)
+    }
     nh <- num_head[[j]]
     if (is.null(nh) || max(nchar(heads[[j]])) >= fws[j]) {
       return(ceiling(gap / 2))
@@ -687,9 +726,9 @@ listing_base_print <- function(tb, ls) {
               }
               gap <- widths[j] - nchar(h)
               # a formatted number: right-aligned, centred rounding down when its
-              # heading is wider than the field
+              # widest heading line is as wide as the field or wider
               pos <- if (kind[j] == "f") {
-                (if (max(nchar(heads[[j]])) > fws[j]) floor(gap / 2) else gap)
+                (if (max(nchar(heads[[j]])) >= fws[j]) floor(gap / 2) else gap)
               } else if (kind[j] == "n") {
                 hpos(j, h, gap)
               } else if (char_left[j]) {

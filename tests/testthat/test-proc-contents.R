@@ -101,3 +101,16 @@ test_that("Observation Length: padded to 8 only when there is an 8-byte numeric 
   ol <- grep("Observation Length", l, value = TRUE)
   expect_equal(sub(".*Observation Length ", "", ol), c("4", "16", "5"))
 })
+
+test_that("trailing blanks of a label do not widen the variable table", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "data d; x = 1; label x = 'Identification no. ab '; run;",
+    "proc contents data=d; run;"
+  )
+  l <- sas_run(code)$listing
+  h <- grep("Alphabetic List of Variables and Attributes", l, value = TRUE)
+  # centred over a table 53 wide (the label is 21 wide)
+  expect_identical(h, paste0(strrep(" ", 5), "Alphabetic List of Variables and Attributes"))
+})

@@ -418,6 +418,25 @@ the development version provides.
   the member's file on disk, is not written). PROC MEANS separates the rows
   of two class level combinations by an empty line and the tables of two
   TYPES by two. PROC PRINT writes two empty lines between BY groups.
+* Column positions in the listing:
+  - PROC PRINT: the Obs field is as wide as the number of observations of
+    the input data set, also when `OBS=` or `WHERE` print fewer; with BY and
+    SUM the BY label of the subtotals widens it on every page, and the Obs
+    heading is right-aligned over a wider field.
+  - PROC PRINT: a formatted character column is as wide as its format, and
+    its heading starts in the first position when the format is wider than
+    the values.
+  - PROC PRINT: character values lose only the leading blanks that all of
+    them share (before, every value lost its leading blanks).
+  - PROC PRINT: the heading of a number under a user-defined format is
+    placed by the widths of its labels, not of the field; special missing
+    values count as values one position wide when the heading of a numeric
+    column is placed; a heading of several lines as wide as a formatted
+    field is centred.
+  - PROC MEANS: with `MAXDEC=` a missing statistic sits in the decimal point
+    column.
+  - PROC CONTENTS: trailing blanks of a variable label no longer widen the
+    variable table (its heading was centred one position too far right).
 * The listing starts at NOCENTER: printed output read in the R console is
   left-aligned, without the blank margin of centred output (the HTML output
   stays centred). `OPTIONS CENTER;` in the program centres both, `OPTIONS

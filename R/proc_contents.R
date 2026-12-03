@@ -225,13 +225,15 @@ contents_var_table <- function(cv, idx, title, ls) {
     )
   }
   if (any(nzchar(cv$label))) {
+    # trailing blanks of a label do not widen the column
+    labs <- sas_rt_rtrim(cv$label[idx])
     cols <- c(
       cols,
       list(list(
         parts = "Label",
-        width = max(5L, nchar(cv$label[idx])),
+        width = max(5L, nchar(labs)),
         right = FALSE,
-        cells = cv$label[idx]
+        cells = labs
       ))
     )
   }

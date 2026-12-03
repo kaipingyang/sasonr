@@ -201,3 +201,108 @@ test_that("names wider than one-position values are written down the columns", {
   )
   expect_error(sas_run(code2), class = "sasonr_unsupported")
 })
+
+test_that("the Obs field is as wide as the observations of the input data set", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "data d; do i = 1 to 30; output; end; run;",
+    "proc print data=d(obs=2); run;"
+  )
+  l <- sas_run(code)$listing
+  l <- l[nzchar(trimws(l))]
+  expect_identical(l, c("Obs    i", "  1    1", "  2    2"))
+})
+
+test_that("special missing values count in the heading of a numeric column", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "data d; input a b; datalines;",
+    "100 100",
+    ".A 200",
+    ".Z .",
+    "; run;",
+    "proc print data=d noobs; run;"
+  )
+  l <- sas_run(code)$listing
+  l <- l[nzchar(trimws(l))]
+  expect_identical(l, c("  a     b", "100    100", "  A    200", "  Z      ."))
+})
+
+test_that("character values keep the leading blanks only some of them have", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "data d; length s $ 8 u $ 12;",
+    "s = '  ab'; u = put(42, best12.); output;",
+    "s = 'abcd'; u = put(3.14159, best12.); output;",
+    "run;",
+    "proc print data=d noobs; run;"
+  )
+  l <- sas_run(code)$listing
+  l <- l[nzchar(trimws(l))]
+  expect_identical(l, c(" s         u", "  ab         42", "abcd    3.14159"))
+})
+
+test_that("a formatted character column is as wide as its format", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "data d; length cf $ 6; input cf $ n; format cf $5.; datalines;",
+    "ab 1",
+    "abc 22",
+    "; run;",
+    "proc print data=d noobs; run;"
+  )
+  l <- sas_run(code)$listing
+  l <- l[nzchar(trimws(l))]
+  expect_identical(l, c("cf        n", "ab        1", "abc      22"))
+})
+
+test_that("headings over numbers under user-defined formats follow their labels", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "proc format; value rng .A-.C = 'A to C' .D = 'D' . = 'Dot' other = 'Other'; run;",
+    "data d; input x; datalines;",
+    ".A",
+    ".D",
+    "1",
+    "; run;",
+    "proc print data=d noobs; format x rng.; run;"
+  )
+  l <- sas_run(code)$listing
+  l <- l[nzchar(trimws(l))]
+  expect_identical(l, c("x", "A to C", "D", "Other"))
+})
+
+test_that("a two-line heading as wide as a formatted field is centred", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "data d; input v; label v = 'Analysis*Value'; format v 8.2; datalines;",
+    "10.5",
+    "; run;",
+    "proc print data=d noobs split='*'; run;"
+  )
+  l <- sas_run(code)$listing
+  l <- l[nzchar(trimws(l))]
+  expect_identical(l, c("Analysis", " Value", "   10.50"))
+})
+
+test_that("with BY and SUM the BY label widens the Obs field of every group", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "data d; input grp $ x; datalines;",
+    "A 1",
+    "A 2",
+    "B 3",
+    "; run;",
+    "proc print data=d; by grp; sum x; run;"
+  )
+  l <- sas_run(code)$listing
+  l <- l[nzchar(trimws(l))]
+  expect_identical(l[grep("^grp=B", l) + 2L], "  3    3")
+})

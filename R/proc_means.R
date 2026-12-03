@@ -1538,6 +1538,16 @@ means_stat_text <- function(s, v, sp) {
   means_num_text(v, sp$fw, sp$maxdec)
 }
 
+# The text of a statistic in the listing: with MAXDEC=d a missing value
+# sits in the decimal point column, d positions left of the field's end.
+means_miss_cell <- function(s, v, sp) {
+  x <- means_stat_text(s, v, sp)
+  if (identical(x, ".") && !is.null(sp$maxdec) && !s %in% c("n", "nmiss", "t", "prt")) {
+    x <- paste0(x, strrep(" ", sp$maxdec))
+  }
+  x
+}
+
 means_stat_col <- function(s, cells, sp, by_nw = NULL) {
   parts <- means_stat_heading(s, sp$alpha)
   minw <- max(nchar(parts))
@@ -1898,7 +1908,7 @@ listing_base_summary <- function(tb, ls) {
       lab_cells <- c(lab_cells, vinfo[[vi]]$label %||% "")
       for (si in seq_along(stats)) {
         nm <- scols$name[scols$var == vars[vi] & scols$stat == stats[si]]
-        stat_vals[[si]] <- c(stat_vals[[si]], means_stat_text(stats[si], tb[[nm]][i], sp))
+        stat_vals[[si]] <- c(stat_vals[[si]], means_miss_cell(stats[si], tb[[nm]][i], sp))
       }
       if (!multi) break
     }
