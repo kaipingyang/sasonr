@@ -5,6 +5,14 @@ the development version provides.
 
 ## Running SAS programs
 
+* MERGE with BY matches the observations of all BY groups at once instead of
+  one group at a time: a merge of two data sets of 100,000 observations each
+  takes seconds instead of several minutes, with the same result.
+
+* MERGE with BY of data sets that all have no observations no longer stops
+  with an R error: the step writes a data set without observations that has
+  the variables of all of them.
+
 * New `sas_log_tab(session)`: the log of every submission to a session, in
   order, in a `.log` file opened in an editor tab of the IDE with the cursor
   on its last line (the text the console prints, without colours).

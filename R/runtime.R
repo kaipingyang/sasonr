@@ -2129,38 +2129,69 @@ sas_rt_merge_plan <- function(dfs, by, descending = rep(FALSE, length(by)), in_v
   }))
   keys <- keys[sas_order(keys, c(by, ".src", ".row"), c(descending, FALSE, FALSE)), ]
   grp <- cumsum(rlang::exec(key_change, !!!unname(as.list(keys[by]))))
-  plan <- list()
-  rep_same_group <- FALSE
-  for (g in unique(grp)) {
-    sub <- keys[grp == g, ]
-    rows_by_src <- lapply(seq_along(dfs), function(j) sub$.row[sub$.src == j])
-    if (sum(lengths(rows_by_src) > 1L) > 1L) {
-      rep_same_group <- TRUE
-    }
-    m <- max(lengths(rows_by_src))
-    for (r in seq_len(m)) {
-      idx <- vapply(rows_by_src, function(x) if (r <= length(x)) x[r] else NA_integer_, integer(1))
-      plan[[length(plan) + 1L]] <- c(
-        list(.new = r == 1L),
-        stats::setNames(as.list(idx), paste0(".r", seq_along(dfs))),
-        stats::setNames(
-          lapply(rows_by_src, function(x) as.numeric(length(x) > 0)),
-          paste0(".in", seq_along(dfs))
-        ),
-        as.list(sub[1, by])
-      )
-    }
-  }
-  if (rep_same_group) {
+  plan <- merge_plan_rows(keys, grp, length(dfs), by)
+  if (isTRUE(attr(plan, "repeats"))) {
     rt <- rt_diag()
     rt$merge_repeats <- TRUE
   }
-  plan <- dplyr::bind_rows(plan)
+  attr(plan, "repeats") <- NULL
   for (k in seq_along(by)) {
     keyset <- unname(as.list(plan[by[seq_len(k)]]))
     plan[[paste0("first.", by[k])]] <- rlang::exec(sas_rt_first, !!!keyset)
     plan[[paste0("last.", by[k])]] <- rlang::exec(sas_rt_last, !!!keyset)
   }
+  plan
+}
+
+# The rows of a match-merge plan, computed for all BY groups at once.
+#
+# `keys`: the BY values of all data sets in BY order, with `.src` (the data
+# set) and `.row` (its row); `grp`: the BY group of each key row; `n_src`: the
+# number of data sets.  Within a BY group the n-th plan row takes the n-th row
+# of each data set that has one (in the order the rows appear in `keys`), and
+# there are as many plan rows as the data set with the most rows has.  The
+# BY values of a plan row are those of the group's first key row.  Attribute
+# "repeats": a BY group in which more than one data set has several rows.
+merge_plan_rows <- function(keys, grp, n_src, by) {
+  nk <- length(grp)
+  # no observations in any data set: a plan without rows
+  n_grp <- if (nk) grp[nk] else 0L
+  id <- (as.integer(grp) - 1L) * n_src + as.integer(keys$.src)
+  # rows of one data set within one group, in their order of appearance
+  o <- order(id, method = "radix")
+  ido <- id[o]
+  pos <- integer(nk)
+  pos[o] <- seq_len(nk) - match(ido, ido) + 1L
+  cnt <- matrix(
+    tabulate(id, n_grp * n_src),
+    nrow = n_grp,
+    ncol = n_src,
+    byrow = TRUE
+  )
+  m <- cnt[, 1L]
+  for (j in seq_len(n_src)[-1L]) {
+    m <- pmax(m, cnt[, j])
+  }
+  n_plan <- sum(m)
+  pstart <- c(0L, cumsum(m))[seq_len(n_grp)]
+  prow <- pstart[grp] + pos
+  pgrp <- rep.int(seq_len(n_grp), m)
+  plan <- list(.new = sequence(m) == 1L)
+  for (j in seq_len(n_src)) {
+    r <- rep(NA_integer_, n_plan)
+    hit <- keys$.src == j
+    r[prow[hit]] <- as.integer(keys$.row[hit])
+    plan[[paste0(".r", j)]] <- r
+  }
+  for (j in seq_len(n_src)) {
+    plan[[paste0(".in", j)]] <- as.numeric(cnt[pgrp, j] > 0L)
+  }
+  gfirst <- which(!duplicated(grp))[pgrp]
+  for (v in by) {
+    plan[[v]] <- keys[[v]][gfirst]
+  }
+  plan <- tibble::as_tibble(plan)
+  attr(plan, "repeats") <- any(rowSums(cnt > 1L) > 1L)
   plan
 }
 
