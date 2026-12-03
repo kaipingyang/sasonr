@@ -284,24 +284,39 @@ sas_char_bytes <- function(x, len, wide) {
     out[!wide] <- sas_rt_char(x[!wide], len[!wide])
   }
   w <- which(wide)
-  s <- chr_utf8(x[w])
-  for (k in seq_along(w)) {
-    r <- charToRaw(s[k])
-    n <- len[w[k]]
-    if (length(r) > n) {
-      r <- r[seq_len(n)]
-      t <- rawToChar(r)
-      if (!validUTF8(t)) {
-        abort_unsupported(sprintf(
-          "a character value cut to %d bytes inside a multi-byte character",
-          as.integer(n)
-        ))
-      }
-    }
-    v <- rawToChar(c(r, rep(as.raw(0x20), max(0L, n - length(r)))))
-    Encoding(v) <- "UTF-8"
-    out[w[k]] <- v
+  n <- len[w]
+  if (anyNA(n) || any(n < 0)) {
+    rlang::abort("sas_rt_char(): a length that is missing or negative.", .internal = TRUE)
   }
+  b <- chr_bytes_view(chr_utf8(x[w]))
+  nb <- nchar(b)
+  long <- nb > n
+  if (any(long)) {
+    t <- chr_bytes_back(substr(b[long], 1L, n[long]))
+    cut <- !validUTF8(t)
+    if (any(cut)) {
+      abort_unsupported(sprintf(
+        "a character value cut to %d bytes inside a multi-byte character",
+        as.integer(n[long][which(cut)[1L]])
+      ))
+    }
+    b[long] <- substr(b[long], 1L, n[long])
+  }
+  v <- chr_bytes_back(paste0(b, strrep(" ", pmax(0, n - nchar(b)))))
+  out[w] <- v
+  out
+}
+
+# Values (valid UTF-8) as byte text: one character U+0000 to U+00FF per byte.
+chr_bytes_view <- function(x) {
+  # (ISO-8859-1, not R's "latin1", which may stand for CP1252)
+  iconv(x, "ISO-8859-1", "UTF-8")
+}
+
+# Byte text back to the values whose bytes it holds (marked UTF-8).
+chr_bytes_back <- function(x) {
+  out <- iconv(x, "UTF-8", "ISO-8859-1")
+  Encoding(out) <- "UTF-8"
   out
 }
 
@@ -700,13 +715,17 @@ sas_f_sum <- function(...) {
   }
   out[none] <- NA_real_
   # all arguments missing: SUM(.A) is .A; mixed missing kinds are not supported
-  for (i in which(none)) {
-    r <- vapply(cols, `[`, 0, i)
-    codes <- unique(sas_miss_code(r))
-    if (length(codes) == 1L && codes != 1L) {
-      out[i] <- r[1]
+  idx <- which(none)
+  if (length(idx)) {
+    first <- cols[[1L]][idx]
+    code <- sas_miss_code(first)
+    for (v in cols[-1L]) {
+      if (any(sas_miss_code(v[idx]) != code)) {
+        abort_unsupported("SUM of different special missing values")
+      }
     }
-    if (length(codes) > 1L) abort_unsupported("SUM of different special missing values")
+    special <- code != 1L
+    out[idx[special]] <- first[special]
   }
   out
 }
@@ -1352,19 +1371,20 @@ substr_impl <- function(x, pos, len, .at, fname) {
   byte_cut <- fname == "substr" & wide & !bad_pos
   chr_cut <- !bad_pos & !byte_cut
   out[chr_cut] <- substr(x[chr_cut], pos[chr_cut], end[chr_cut])
-  for (i in which(byte_cut)) {
-    v <- rawToChar(charToRaw(x[i])[pos[i]:end[i]])
+  if (any(byte_cut)) {
+    v <- chr_bytes_back(substr(chr_bytes_view(x[byte_cut]), pos[byte_cut], end[byte_cut]))
     # a start or end inside a multi-byte character leaves bytes that are not a
     # character: not supported
-    if (!validUTF8(v)) {
+    cut <- !validUTF8(v)
+    if (any(cut)) {
+      i <- which(cut)[1L]
       abort_unsupported(sprintf(
         "SUBSTR from byte %d to byte %d inside a multi-byte character",
-        as.integer(pos[i]),
-        as.integer(end[i])
+        as.integer(pos[byte_cut][i]),
+        as.integer(end[byte_cut][i])
       ))
     }
-    Encoding(v) <- "UTF-8"
-    out[i] <- v
+    out[byte_cut] <- v
   }
   # an invalid position returns blank (a NOTE: invalid argument)
   out

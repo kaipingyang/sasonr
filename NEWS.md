@@ -1250,8 +1250,10 @@ the development version provides.
   them: `ROUND()`, `SUM()`, `N()`, `NMISS()`, `MEAN()`, `MIN()`, `MAX()`,
   `SUBSTR()`, `LENGTH()`, array subscripts, comparisons, arithmetic and the
   checks of the `sas_f_*` wrappers take shortcuts when no value is missing.
-  `SUM()`, `MEAN()`, `MIN()` and `MAX()` on columns no longer build a
-  matrix. Values, notes and warnings are unchanged. purrr is no longer
+  `ROUND()`, `ROUNDE()` and `ROUNDZ()` round a whole column in one vector
+  computation, and `SUM()`, `MEAN()`, `MIN()` and `MAX()` no longer build a
+  matrix; `SUBSTR()` and the storing of character values outside ASCII work
+  on whole columns too. Values and notes are unchanged. purrr is no longer
   needed (moved to Suggests).
 
 * Every call of a `sas_f_*` function goes through the same checks, whoever

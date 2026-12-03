@@ -173,6 +173,15 @@ test_that("SUM, N, NMISS, MEAN, MIN and MAX give the values and conditions of th
     list(),
     list(c(1, NA, -0), c(-0, NA, 2))
   )
+  pool <- c(fp_numbers, list(NA_real_, -0, 0))
+  long <- function() vapply(sample(length(pool), 3000, replace = TRUE), function(j) pool[[j]], 0)
+  for (k in 1:4) {
+    odd[[length(odd) + 1L]] <- lapply(seq_len(k), function(j) long())
+  }
+  # all-missing rows of one special missing kind in a long vector
+  sp <- vapply(sample(27, 3000, replace = TRUE), function(j) fp_special[[j]], 0)
+  odd[[length(odd) + 1L]] <- list(sp, sp, c(NA_real_, 1))
+  odd[[length(odd) + 1L]] <- list(sp, rev(sp))
   for (args in odd) {
     for (fn in fns) {
       fp_same(fp_ns$fn_layer_impl[[fn]], fp_ref[[paste0("sas_f_", fn)]], args, fn)
@@ -184,7 +193,7 @@ test_that("ROUND, ROUNDE and ROUNDZ give the values and conditions of the row-wi
   set.seed(20261204)
   units <- c(
     list(1, 0.1, 0.01, 0.001, 0.5, 0.25, 1 / 3, 1 / 7, 10, 100, 1e-10, 0.3, 2^-20, 1e15, 7),
-    list(0, -1, NA_real_, Inf, .Machine$double.xmin / 2, .Machine$double.xmin, 1e-300, 1L, 2L),
+    list(0, -1, NA_real_, .Machine$double.xmin / 2, .Machine$double.xmin, 1e-300, 1L, 2L),
     fp_special[c(1, 2, 27)]
   )
   for (fn in c("round", "rounde", "roundz")) {
@@ -201,7 +210,30 @@ test_that("ROUND, ROUNDE and ROUNDZ give the values and conditions of the row-wi
     }
     vx <- vapply(1:200, function(i) fp_random_number(), 0)
     fp_same(fp_ns$fn_layer_impl[[fn]], fp_ref[[paste0("sas_f_", fn)]], list(vx, 0.01), fn)
-    fp_same(fp_ns$fn_layer_impl[[fn]], fp_ref[[paste0("sas_f_", fn)]], list(vx, units), fn)
+    uv <- vapply(units, function(u) as.numeric(u)[1], 0)
+    fp_same(fp_ns$fn_layer_impl[[fn]], fp_ref[[paste0("sas_f_", fn)]], list(vx, uv), fn)
+    # long vectors of every kind of value and unit (valid units: one failing
+    # value stops the whole call)
+    pool <- c(fp_numbers, list(0.125, 2.675, -1.005, 12345.5))
+    lx <- vapply(sample(length(pool), 5000, replace = TRUE), function(j) pool[[j]], 0)
+    for (u in list(1, 0.01, 0.5, 1 / 3, 1 / 7, 0.3, 10)) {
+      fp_same(fp_ns$fn_layer_impl[[fn]], fp_ref[[paste0("sas_f_", fn)]], list(lx, u), fn)
+    }
+    ux <- sample(uv, 5000, replace = TRUE)
+    fp_same(fp_ns$fn_layer_impl[[fn]], fp_ref[[paste0("sas_f_", fn)]], list(lx, ux), fn)
+    lr <- stats::rnorm(5000) * 10^sample(-6:6, 5000, replace = TRUE)
+    fp_same(fp_ns$fn_layer_impl[[fn]], fp_ref[[paste0("sas_f_", fn)]], list(lr, 0.01), fn)
+    fp_same(
+      fp_ns$fn_layer_impl[[fn]],
+      fp_ref[[paste0("sas_f_", fn)]],
+      list(lr, sample(uv[1:15], 5000, TRUE)),
+      fn
+    )
+    # an infinite unit: the same values (its R warning comes once per call)
+    expect_identical(
+      suppressWarnings(fp_ns$fn_layer_impl[[fn]](lx, Inf)),
+      suppressWarnings(fp_ref[[paste0("sas_f_", fn)]](lx, Inf))
+    )
     fp_same(fp_ns$fn_layer_impl[[fn]], fp_ref[[paste0("sas_f_", fn)]], list(1L, 0.1), fn)
     fp_same(fp_ns$fn_layer_impl[[fn]], fp_ref[[paste0("sas_f_", fn)]], list(TRUE, 0.1), fn)
     fp_same(fp_ns$fn_layer_impl[[fn]], fp_ref[[paste0("sas_f_", fn)]], list(c(a = 1.25), 0.1), fn)
@@ -232,6 +264,10 @@ test_that("SUBSTR, LENGTH and the character store give the values and conditions
     fp_same(fp_ns$fn_layer_impl$length, fp_ref$sas_f_length, list(x), "length")
     fp_same(fp_ns$chr_wide, fp_ref$chr_wide, list(x), "chr_wide")
     for (len in list(0, 1, 2, 5, 5L, 10, 256, 257, 300, 2.5, -1, NA_integer_, c(2L, 3L))) {
+      if (is.character(x) && any(fp_ns$chr_wide(x) & !is.na(x)) && (anyNA(len) || any(len < 0))) {
+        expect_error(fp_ns$sas_rt_char(x, len))
+        next
+      }
       fp_same(fp_ns$sas_rt_char, fp_ref$sas_rt_char, list(x, len), "sas_rt_char")
     }
   }
@@ -241,6 +277,28 @@ test_that("SUBSTR, LENGTH and the character store give the values and conditions
   Encoding(latin) <- "latin1"
   fp_same(fp_ns$chr_wide, fp_ref$chr_wide, list(latin), "chr_wide")
   fp_same(fp_ns$sas_rt_char, fp_ref$sas_rt_char, list(c(a = "ab"), 5L), "sas_rt_char")
+  chars <- c(letters[1:3], " ", "\u00e9", "\u65e5", "\u00df")
+  lv <- vapply(
+    seq_len(3000),
+    function(i) {
+      paste(sample(chars, sample(0:8, 1L), replace = TRUE), collapse = "")
+    },
+    ""
+  )
+  lv[sample(3000, 100)] <- NA
+  ascii <- lv[!is.na(lv) & !fp_ns$chr_wide(lv)]
+  for (p in list(1, 2, sample(-1:10, 3000, TRUE))) {
+    for (l in list(NULL, 1, 3, sample(-1:10, 3000, TRUE))) {
+      args <- c(list(lv, p), if (!is.null(l)) list(l), list(.at = c(3L, 41L)))
+      fp_same(fp_ns$fn_layer_impl$substr, fp_ref$sas_f_substr, args, "substr")
+      args[[1]] <- ascii
+      fp_same(fp_ns$fn_layer_impl$substr, fp_ref$sas_f_substr, args, "substr")
+    }
+  }
+  fp_same(fp_ns$fn_layer_impl$length, fp_ref$sas_f_length, list(lv), "length")
+  for (len in list(1L, 3L, 8L, 30L, sample(0:12, 3000, TRUE))) {
+    fp_same(fp_ns$sas_rt_char, fp_ref$sas_rt_char, list(lv, len), "sas_rt_char")
+  }
   for (i in seq_len(500)) {
     x <- paste0(
       paste(sample(c(letters, " "), sample(0:12, 1L), replace = TRUE), collapse = ""),

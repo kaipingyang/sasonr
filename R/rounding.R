@@ -33,208 +33,269 @@ sas_tiny <- 2.2250738585072014e-308
 
 daz <- function(x) ifelse(!is.na(x) & abs(x) < sas_tiny, x * 0, x)
 
-# Shortest decimal form of a unit: list(digits, mant, exp) with
-# unit == mant * 10^exp (mant an integer below 1e15), or NULL when the unit
-# needs more than 15 significant digits.
+# Shortest decimal form of each unit (finite, positive): list(mant, exp) with
+# unit == mant * 10^exp (mant the digits of an integer below 1e15, exp an
+# integer), NA for a unit that needs more than 15 significant digits.
 unit_decimal <- function(u) {
+  m <- length(u)
+  mant <- rep(NA_character_, m)
+  ex <- rep(NA_integer_, m)
+  todo <- seq_len(m)
   for (p in 1:15) {
-    s <- sprintf("%.*e", p - 1L, u)
-    if (as.numeric(s) == u) {
-      m <- sub("e.*$", "", s)
+    if (!length(todo)) {
+      break
+    }
+    s <- sprintf("%.*e", p - 1L, u[todo])
+    hit <- as.numeric(s) == u[todo]
+    if (any(hit)) {
+      s <- s[hit]
       e <- as.integer(sub("^.*e", "", s))
-      digits <- gsub(".", "", m, fixed = TRUE)
-      digits <- sub("0+$", "", digits)
-      if (!nzchar(digits)) {
-        digits <- "0"
-      }
-      return(list(mant = digits, exp = e - (nchar(digits) - 1L)))
+      digits <- sub("0+$", "", gsub(".", "", sub("e.*$", "", s), fixed = TRUE))
+      digits[!nzchar(digits)] <- "0"
+      mant[todo[hit]] <- digits
+      ex[todo[hit]] <- e - (nchar(digits) - 1L)
+      todo <- todo[!hit]
     }
   }
-  NULL
+  list(mant = mant, exp = ex)
 }
 
-# unit_decimal() of the last unit asked for (the rounding unit is usually the
-# same in every call of a step); the unit is compared bitwise.
+# unit_decimal() of the units of the last call (the rounding unit is usually
+# one constant); compared bitwise.
 unit_decimal_last <- new.env(parent = emptyenv())
-unit_decimal_cached <- function(unit) {
-  # (an infinite unit: unit_decimal() warns on every call)
-  if (!is.finite(unit)) {
-    return(unit_decimal(unit))
+unit_decimal_of <- function(unit) {
+  uu <- if (length(unit) == 1L) unit else unique(unit)
+  if (identical(uu, unit_decimal_last$u, num.eq = FALSE)) {
+    dec <- unit_decimal_last$dec
+  } else {
+    dec <- unit_decimal(uu)
+    unit_decimal_last$u <- uu
+    unit_decimal_last$dec <- dec
   }
-  if (identical(unit, unit_decimal_last$u, num.eq = FALSE)) {
-    return(unit_decimal_last$dec)
+  if (length(uu) == 1L) {
+    return(list(mant = rep_len(dec$mant, length(unit)), exp = rep_len(dec$exp, length(unit))))
   }
-  dec <- unit_decimal(unit)
-  unit_decimal_last$u <- unit
-  unit_decimal_last$dec <- dec
-  dec
+  j <- match(unit, uu)
+  list(mant = dec$mant[j], exp = dec$exp[j])
 }
 
-# Decimal digits of a nonnegative integer-valued double below 2^53.
-int_digits <- function(k) sprintf("%.0f", k)
-
-# Product of two nonnegative decimal integer strings.
-mul_decimal <- function(a, b) {
-  x <- rev(as.integer(strsplit(a, "")[[1]]))
-  y <- rev(as.integer(strsplit(b, "")[[1]]))
-  out <- integer(length(x) + length(y))
-  for (i in seq_along(x)) {
-    carry <- 0L
-    for (j in seq_along(y)) {
-      t <- out[i + j - 1L] + x[i] * y[j] + carry
-      out[i + j - 1L] <- t %% 10L
-      carry <- t %/% 10L
-    }
-    k <- i + length(y)
-    while (carry > 0L) {
-      t <- out[k] + carry
-      out[k] <- t %% 10L
-      carry <- t %/% 10L
-      k <- k + 1L
-    }
+# Integer-valued doubles (0 <= v < 2^53) split into `n` limbs of base 1e7,
+# least significant first (every step exact in double precision).
+limbs7 <- function(v, n) {
+  out <- vector("list", n)
+  for (i in seq_len(n)) {
+    h <- floor(v / 1e7)
+    l <- v - h * 1e7
+    lo <- l < 0
+    h[lo] <- h[lo] - 1
+    l[lo] <- l[lo] + 1e7
+    hi <- l >= 1e7
+    h[hi] <- h[hi] + 1
+    l[hi] <- l[hi] - 1e7
+    out[[i]] <- l
+    v <- h
   }
-  s <- paste(rev(out), collapse = "")
-  s <- sub("^0+", "", s)
-  if (nzchar(s)) s else "0"
+  out
 }
 
-# The double nearest to k * unit for an integer-valued k >= 0.
-unit_multiple <- function(k, unit, dec) {
-  if (k == 0) {
-    return(0)
+# Decimal digits (no leading zeros) of k * m for integer-valued doubles
+# 0 < k < 2^53 and 0 < m < 1e15: the exact product in base-1e7 limbs.
+unit_mul_digits <- function(k, m) {
+  a <- limbs7(k, 3L)
+  b <- limbs7(m, 3L)
+  cols <- vector("list", 6L)
+  for (i in 1:6) {
+    cols[[i]] <- numeric(length(k))
   }
-  if (!is.null(dec)) {
-    digits <- if (dec$mant == "1") int_digits(k) else mul_decimal(int_digits(k), dec$mant)
-    return(as.numeric(paste0(digits, "e", dec$exp)))
-  }
-  r <- 1 / unit
-  n <- round(r)
-  if (n >= 2 && abs(r - n) <= 1e-9 * n) {
-    # 1/n only when 1/unit (in double) is close enough to n: within 14
-    # ulp(n) and 8 eps relative; from 15 ulp(n) and 60/7 eps relative on the
-    # result is the double nearest to k * unit.  The two measures coincide
-    # for n = 7; where they disagree, or in the band between, fail loud.
-    dist <- abs(r - n)
-    ulp_n <- 2^(floor(log2(n)) - 52)
-    rel <- dist / (n * .Machine$double.eps)
-    if (dist <= 14 * ulp_n && rel <= 8) {
-      return(k / n)
+  for (i in 1:3) {
+    for (j in 1:3) {
+      cols[[i + j - 1L]] <- cols[[i + j - 1L]] + a[[i]] * b[[j]]
     }
-    if (dist >= 15 * ulp_n && rel >= 60 / 7) {
-      return(k * unit)
-    }
-    abort_unsupported(paste0(
-      "ROUND with rounding unit ",
-      format(unit, digits = 17),
-      ": 1/unit is ",
-      format(dist / ulp_n, digits = 3),
-      " ulp from ",
-      format(n),
-      " (whether the unit counts as 1/",
-      format(n),
-      " is not supported)"
-    ))
   }
+  carry <- numeric(length(k))
+  txt <- character(length(k))
+  for (i in 1:6) {
+    c <- cols[[i]] + carry
+    l <- limbs7(c, 1L)[[1L]]
+    carry <- (c - l) / 1e7
+    txt <- paste0(sprintf("%07.0f", l), txt)
+  }
+  sub("^0+", "", txt)
+}
+
+rounding_abort <- function(fname, x, unit, what) {
   abort_unsupported(paste0(
-    "ROUND with rounding unit ",
+    toupper(fname),
+    "(",
+    format(x, digits = 17),
+    ", ",
     format(unit, digits = 17),
-    " (neither a short decimal nor 1/n): not supported"
+    "): ",
+    what
   ))
 }
 
-# One rounding: mode "round" (half away from zero, fuzz), "even" (ROUNDE),
-# "zero" (ROUNDZ, no fuzz).
-round_one <- function(x, unit, mode, fname) {
-  # daz() of one value
-  if (abs(x) < sas_tiny) {
-    x <- x * 0
+# The rounding of values `x` (not missing) to units `unit` (positive, normal
+# or infinite), element by element as one vector computation: mode "round"
+# (half away from zero, fuzz), "even" (ROUNDE), "zero" (ROUNDZ, no fuzz).
+# A value outside the supported domain fails loud with the message of the
+# first such value.
+round_values <- function(x, unit, mode, fname) {
+  n <- length(x)
+  # subnormal values count as zero
+  tiny <- which(abs(x) < sas_tiny)
+  x[tiny] <- x[tiny] * 0
+  fin <- is.finite(unit)
+  mant <- rep(NA_character_, n)
+  dexp <- rep(NA_integer_, n)
+  if (any(fin)) {
+    dec <- unit_decimal_of(unit[fin])
+    mant[fin] <- dec$mant
+    dexp[fin] <- dec$exp
   }
-  dec <- unit_decimal_cached(unit)
-  p10 <- !is.null(dec) && dec$mant == "1"
-  if (unit != floor(unit) && !p10 && abs(x) >= 1e15 && abs(x) < 2^53 && x != floor(x)) {
-    abort_unsupported(paste0(
-      toupper(fname),
-      "(",
-      format(x, digits = 17),
-      ", ",
-      format(unit, digits = 17),
-      "): a non-integer value of 1E15 or more with a fractional unit is not supported"
-    ))
+  if (!all(fin)) {
+    # the decimal form of an infinite unit: the warning of its exponent
+    as.integer(rep("Inf", sum(!fin)))
   }
+  has_dec <- !is.na(mant)
+  p10 <- has_dec & mant == "1"
+  frac <- unit != floor(unit)
+  ax <- abs(x)
+  big_x <- frac & !p10 & ax >= 1e15 & ax < 2^53 & x != floor(x)
   q <- x / unit
-  if (!is.finite(q) || abs(q) >= 2^52) {
-    return(x)
-  }
+  keep <- !is.finite(q) | abs(q) >= 2^52
   a <- abs(q)
   k <- floor(a)
   # From |q| = 2^49 on, a fractional unit is not supported: fail loud for
   # ROUND, ROUNDE and ROUNDZ, as for |x| >= 1E15 above, unless x/unit is an
   # integer (x is a multiple: ROUND(123456789012.5, 1E-4)).
-  if (unit != floor(unit) && a >= 2^49 && a != k) {
-    abort_unsupported(paste0(
-      toupper(fname),
-      "(",
-      format(x, digits = 17),
-      ", ",
-      format(unit, digits = 17),
-      "): x/unit of 2^49 or more with a fractional unit is not supported"
-    ))
-  }
+  big_q <- !keep & frac & a >= 2^49 & a != k
+  edge <- rep(FALSE, n)
   if (mode == "round") {
     # ROUND rounds up exactly when floor(fl(fl(|q| + 0.5) + W)) > floor(|q|),
     # W = min(1E-12 |q|, 1E-6) - the fuzz is added to |q| + 0.5 in double
     # precision.
-    if (floor((a + 0.5) + min(1e-12 * a, 1e-6)) > k) k <- k + 1
+    fz <- 1e-12 * a
+    fz[which(fz > 1e-6)] <- 1e-6
+    up <- !keep & floor((a + 0.5) + fz) > k
   } else {
     d <- (a - k) - 0.5
-    w <- if (mode == "zero") 0 else min(1.1e-12 * a, 2e-6)
+    w <- 1.1e-12 * a
+    w[which(w > 2e-6)] <- 2e-6
+    if (mode == "zero") {
+      w <- 0
+    }
     # ROUNDE: the window W = min(1.1E-12 |q|, 2E-6); its edges fail loud.  The
     # fuzz of ROUND is capped at 1E-6 (above); a cap for ROUNDE is not
     # implemented, so every value up to 2E-6 below a half point fails loud
     # once 1.1E-12 |q| > 1E-6
-    if (
-      w > 0 && ((d <= -0.8 * w && d >= -1.25 * w) || (1.1e-12 * a > 1e-6 && d >= -2e-6 && d < 0))
-    ) {
+    edge <- !keep &
+      w > 0 &
+      ((d <= -0.8 * w & d >= -1.25 * w) | (1.1e-12 * a > 1e-6 & d >= -2e-6 & d < 0))
+    tie <- abs(d) <= w
+    # (the parity of the values rounded: k %% 2 of a kept huge value warns)
+    odd <- rep(FALSE, n)
+    odd[!keep] <- k[!keep] %% 2 != 0
+    up <- !keep & ((tie & odd) | (!tie & d > 0))
+  }
+  k[up] <- k[up] + 1
+  # the multiple k * unit: the double nearest to k times the decimal value of
+  # the unit, k / n for a unit 1/n, else the double nearest to k * unit
+  v <- numeric(n)
+  mult <- !keep & k != 0
+  dm <- which(mult & has_dec)
+  if (length(dm)) {
+    one <- mant[dm] == "1"
+    digits <- character(length(dm))
+    digits[one] <- sprintf("%.0f", k[dm[one]])
+    if (!all(one)) {
+      digits[!one] <- unit_mul_digits(k[dm[!one]], as.numeric(mant[dm[!one]]))
+    }
+    v[dm] <- as.numeric(paste0(digits, "e", dexp[dm]))
+  }
+  nd <- which(mult & !has_dec)
+  band <- none <- rep(FALSE, n)
+  if (length(nd)) {
+    u <- unit[nd]
+    r <- 1 / u
+    nn <- round(r)
+    near <- nn >= 2 & abs(r - nn) <= 1e-9 * nn
+    # 1/n only when 1/unit (in double) is close enough to n: within 14
+    # ulp(n) and 8 eps relative; from 15 ulp(n) and 60/7 eps relative on the
+    # result is the double nearest to k * unit.  The two measures coincide
+    # for n = 7; where they disagree, or in the band between, fail loud.
+    dist <- abs(r - nn)
+    ulp_n <- 2^(floor(log2(nn)) - 52)
+    rel <- dist / (nn * .Machine$double.eps)
+    inv <- near & dist <= 14 * ulp_n & rel <= 8
+    lin <- near & !inv & dist >= 15 * ulp_n & rel >= 60 / 7
+    v[nd[inv]] <- k[nd[inv]] / nn[inv]
+    v[nd[lin]] <- k[nd[lin]] * u[lin]
+    band[nd] <- near & !inv & !lin
+    none[nd] <- !near
+  }
+  stop_at <- big_x | big_q | edge | band | none
+  if (any(stop_at)) {
+    i <- which(stop_at)[1L]
+    if (big_x[i]) {
+      rounding_abort(
+        fname,
+        x[i],
+        unit[i],
+        "a non-integer value of 1E15 or more with a fractional unit is not supported"
+      )
+    }
+    if (big_q[i]) {
+      rounding_abort(
+        fname,
+        x[i],
+        unit[i],
+        "x/unit of 2^49 or more with a fractional unit is not supported"
+      )
+    }
+    if (edge[i]) {
+      rounding_abort(
+        fname,
+        x[i],
+        unit[i],
+        "the value lies at the edge of the SAS fuzz window (not supported)"
+      )
+    }
+    r <- 1 / unit[i]
+    nn <- round(r)
+    if (band[i]) {
+      ulp_n <- 2^(floor(log2(nn)) - 52)
       abort_unsupported(paste0(
-        toupper(fname),
-        "(",
-        format(x, digits = 17),
-        ", ",
-        format(unit, digits = 17),
-        "): the value lies at the edge of the SAS fuzz window (not supported)"
+        "ROUND with rounding unit ",
+        format(unit[i], digits = 17),
+        ": 1/unit is ",
+        format(abs(r - nn) / ulp_n, digits = 3),
+        " ulp from ",
+        format(nn),
+        " (whether the unit counts as 1/",
+        format(nn),
+        " is not supported)"
       ))
     }
-    if (abs(d) <= w) {
-      if (k %% 2 != 0) k <- k + 1
-    } else if (d > 0) {
-      k <- k + 1
-    }
+    abort_unsupported(paste0(
+      "ROUND with rounding unit ",
+      format(unit[i], digits = 17),
+      " (neither a short decimal nor 1/n): not supported"
+    ))
   }
-  v <- unit_multiple(k, unit, dec)
-  if (x < 0) -v else v
+  neg <- x < 0
+  v[neg] <- -v[neg]
+  v[keep] <- x[keep]
+  v
 }
 
 round_family <- function(x, unit, mode, fname, .at = NULL, note = TRUE) {
-  # one number and one valid unit, neither missing (row-wise code)
-  if (
-    length(x) == 1L &&
-      length(unit) == 1L &&
-      is.numeric(x) &&
-      is.numeric(unit) &&
-      !is.na(x) &&
-      !is.na(unit) &&
-      unit >= .Machine$double.xmin
-  ) {
-    return(round_one(as.numeric(x), as.numeric(unit), mode, fname))
-  }
   n <- max(length(x), length(unit))
   if (n == 0) {
     return(numeric())
   }
   x <- rep_len(as.numeric(x), n)
   unit <- rep_len(as.numeric(unit), n)
-  # missing arguments (special missing values included) give an ordinary missing
-  out <- rep(NA_real_, n)
   # a unit that is not a normal double (a subnormal unit) is invalid too
   # (ROUND, ROUNDE and ROUNDZ).
   sub <- !is.na(unit) & unit > 0 & unit < .Machine$double.xmin
@@ -252,8 +313,15 @@ round_family <- function(x, unit, mode, fname, .at = NULL, note = TRUE) {
     }
   }
   ok <- !is.na(x) & !is.na(unit) & !bad
-  for (i in which(ok)) {
-    out[i] <- round_one(x[i], unit[i], mode, fname)
+  # every argument present and valid (row-wise code, most columns): no
+  # missing results to place
+  if (all(ok)) {
+    return(round_values(x, unit, mode, fname))
+  }
+  # missing arguments (special missing values included) give an ordinary missing
+  out <- rep(NA_real_, n)
+  if (any(ok)) {
+    out[ok] <- round_values(x[ok], unit[ok], mode, fname)
   }
   out
 }
