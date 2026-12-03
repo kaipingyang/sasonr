@@ -2982,7 +2982,7 @@ interval_start <- function(k, iv) {
     month = from_ymd(1960 + k %/% 12, k %% 12 + 1, 1),
     qtr = from_ymd(1960 + k %/% 4, (k %% 4) * 3 + 1, 1),
     semiyear = from_ymd(1960 + k %/% 2, (k %% 2) * 6 + 1, 1),
-    semimonth = from_ymd(1960 + k %/% 24, (k %% 24) %/% 2 + 1, if (k %% 2 == 0) 1 else 16),
+    semimonth = from_ymd(1960 + k %/% 24, (k %% 24) %/% 2 + 1, ifelse(k %% 2 == 0, 1, 16)),
     tenday = from_ymd(1960 + k %/% 36, (k %% 36) %/% 3 + 1, ((k %% 3) * 10) + 1),
     year = from_ymd(1960 + k, 1, 1)
   )
@@ -3001,242 +3001,372 @@ weekdays_inclusive <- function(from, to) {
   n <- to - from + 1
   cnt <- (n %/% 7) * 5
   rem <- n %% 7
-  if (rem > 0) {
-    wd <- date_dow(from + seq_len(rem) - 1L)
-    cnt <- cnt + sum(wd >= 1 & wd <= 5)
+  for (j in 1:6) {
+    wd <- date_dow(from + j - 1L)
+    cnt <- cnt + (j <= rem & wd >= 1 & wd <= 5)
   }
   cnt
 }
 
-# Number of weekdays in (a, b], negative when b < a.
+# Number of weekdays in (a, b], negative when b < a (vectors).
 weekday_intck <- function(a, b) {
-  if (a == b) {
-    return(0)
-  }
-  if (a < b) weekdays_inclusive(a + 1, b) else -weekdays_inclusive(b + 1, a)
+  ifelse(a == b, 0, ifelse(a < b, weekdays_inclusive(a + 1, b), -weekdays_inclusive(b + 1, a)))
 }
 
-# Move `n` weekdays from date d.  A weekend d steps to the next (n > 0) or
-# previous (n < 0) weekday on the first step.
+# Move `n` weekdays from date d (vectors).  A weekend d steps to the next
+# (n > 0) or previous (n < 0) weekday on the first step; n = 0 keeps a
+# weekday (on a weekend: not supported, NA here, see weekday_zero_weekend()).
 weekday_shift <- function(d, n) {
   wd <- date_dow(d) # 0 Sun ... 6 Sat
-  if (n > 0) {
-    first <- if (wd == 5L) {
-      d + 3
-    } else if (wd == 6L) {
-      d + 2
-    } else if (wd == 0L) {
-      d + 1
-    } else {
-      d + 1
-    }
-    r <- n - 1
-    if (r == 0) {
-      return(first)
-    }
-    dow <- date_dow(first) # 1..5
-    return(first + r + 2 * ((r + dow - 1) %/% 5))
+  up_first <- d + ifelse(wd == 5L, 3, ifelse(wd == 6L, 2, 1))
+  r <- n - 1
+  up <- ifelse(r == 0, up_first, up_first + r + 2 * ((r + date_dow(up_first) - 1) %/% 5))
+  down_first <- d - ifelse(wd == 1L, 3, ifelse(wd == 0L, 2, 1))
+  r2 <- -n - 1
+  down <- ifelse(
+    r2 == 0,
+    down_first,
+    down_first - (r2 + 2 * ((r2 + (5 - date_dow(down_first))) %/% 5))
+  )
+  ifelse(n > 0, up, ifelse(n == 0, ifelse(wd >= 1L & wd <= 5L, d, NA_real_), down))
+}
+
+weekday_zero_weekend <- function(d, n) {
+  wd <- date_dow(d)
+  n == 0 & !(wd >= 1L & wd <= 5L)
+}
+
+# SAS date values run from 1 January 1582 to 31 December 20000 (vectors; NA
+# for a missing value).
+date_in_range_vec <- function(v, iv) {
+  lo <- -138061
+  hi <- 6589335
+  if (iv$dt) v >= lo * 86400 & v < (hi + 1) * 86400 else v >= lo & v <= hi
+}
+
+# INTNX of a calendar interval (not WEEKDAY) for vectors of start values,
+# whole increments and alignments ("b", "m", "e", "s"): the block arithmetic.
+# list(value, first) with `first` the first value of the target block.
+intnx_core <- function(iv, s, k, al) {
+  blk <- block_index(interval_index(s, iv), iv) + k
+  first <- interval_start(block_first(blk, iv), iv)
+  last <- interval_start(block_first(blk + 1, iv), iv) - 1
+  out <- first
+  e <- al == "e"
+  out[e] <- last[e]
+  m <- al == "m"
+  out[m] <- floor((first[m] + last[m]) / 2)
+  sm <- al == "s"
+  if (any(sm)) {
+    out[sm] <- intnx_same_vec(s[sm], first[sm], iv)
   }
-  if (n == 0) {
-    if (wd >= 1L && wd <= 5L) {
-      return(d)
-    }
-    abort_unsupported(
-      "INTNX with the WEEKDAY interval and an increment of 0 on a weekend (not supported)"
+  list(value = out, first = first)
+}
+
+# Alignment S: the same position in the target interval.
+intnx_same_vec <- function(s, first, iv) {
+  if (iv$base %in% c("day", "hour", "minute", "second")) {
+    return(first + (s - interval_start(interval_index(s, iv), iv)))
+  }
+  if (iv$base == "week") {
+    st <- interval_start(interval_index(s, iv), iv)
+    return(
+      first +
+        (floor(if (iv$dt) s / 86400 else s) - floor(if (iv$dt) st / 86400 else st)) *
+          (if (iv$dt) 86400 else 1)
     )
   }
-  first <- if (wd == 1L) {
-    d - 3
-  } else if (wd == 0L) {
-    d - 2
-  } else if (wd == 6L) {
-    d - 1
-  } else {
-    d - 1
+  d0 <- if (iv$dt) floor(s / 86400) else floor(s)
+  p0 <- civil(d0)
+  f0 <- if (iv$dt) floor(first / 86400) else first
+  pf <- civil(f0)
+  startblk <- interval_start(block_first(block_index(interval_index(s, iv), iv), iv), iv)
+  ps <- civil(if (iv$dt) floor(startblk / 86400) else startblk)
+  mon_off <- (p0$y - ps$y) * 12 + (p0$m - ps$m)
+  ty <- pf$y + (pf$m - 1 + mon_off) %/% 12
+  tm <- (pf$m - 1 + mon_off) %% 12 + 1
+  dim <- days_in_month(ty, tm)
+  out <- from_ymd(ty, tm, pmin(p0$d, dim))
+  if (iv$dt) out * 86400 + (s - floor(s / 86400) * 86400) else out
+}
+
+# The interval of every row, read once per distinct interval name: list(iv,
+# cond) per row group, with `cond` the condition interval_or_fail() signals
+# (not supported, or an R error), to be signalled at the first row that reads
+# it.  `g`: the group of each row.
+interval_groups <- function(ivt, fname, .at) {
+  u <- unique(ivt)
+  ivs <- lapply(u, function(x) {
+    tryCatch(list(iv = interval_or_fail(x, fname, .at), cond = NULL), error = function(e) {
+      list(iv = NULL, cond = e)
+    })
+  })
+  list(ivs = ivs, g = match(ivt, u))
+}
+
+# The condition abort_unsupported(msg) signals, to be signalled later.
+unsupported_cond <- function(msg) tryCatch(abort_unsupported(msg), error = function(e) e)
+
+# Write the NOTEs of the invalid rows and stop at the first row that fails
+# loud, in row order (the order of the row-wise code): `note`: per row NA (no
+# NOTE) or the argument number of a numbered NOTE (0 for "Invalid argument");
+# `cond`: per row NULL, the condition, or a function that writes the NOTEs of
+# the row and stops; `args(i)`: the arguments of row i.
+# A value that is not finite (from R code) is shown as a missing value.
+interval_events <- function(fname, note, cond, args, .at) {
+  stops <- which(lengths(cond) > 0L)
+  first_stop <- if (length(stops)) stops[1L] else length(note) + 1L
+  for (i in which(!is.na(note) & seq_along(note) < first_stop)) {
+    a <- lapply(args(i), function(v) {
+      if (is.numeric(v) && !is.na(v) && !is.finite(v)) NA_real_ else v
+    })
+    if (note[i] == 0L) {
+      note_invalid_arg(fname, NULL, .at, a)
+    } else {
+      note_invalid_arg(fname, note[i], .at, a, numbered = TRUE)
+    }
   }
-  r <- -n - 1
-  if (r == 0) {
-    return(first)
+  if (length(stops)) {
+    cnd <- cond[[first_stop]]
+    if (is.function(cnd)) cnd() else stop(cnd)
   }
-  dow <- date_dow(first)
-  first - (r + 2 * ((r + (5 - dow)) %/% 5))
+  invisible()
 }
 
 #' @export
 sas_f_intck <- function(interval, from, to, method = "d", .at = NULL) {
   has_m <- !missing(method)
-  rowwise(
-    function(ivt, a, b, m) {
-      iv <- interval_or_fail(ivt, "intck", .at)
-      mm <- tolower(strip_both(m))
-      ok_m <- nzchar(mm) && (startsWith("continuous", mm) || startsWith("discrete", mm))
-      if (
-        is.null(iv) ||
-          !ok_m ||
-          (!is.na(a) && !date_in_range(a, iv)) ||
-          (!is.na(b) && !date_in_range(b, iv))
-      ) {
-        note_invalid_arg("intck", NULL, .at, c(list(ivt, a, b), if (has_m) list(m)))
-        return(NA_real_)
-      }
-      if (iv$base %in% interval_narrow && has_m) {
-        abort_unsupported(paste0(
-          "INTCK with the ",
-          toupper(iv$base),
-          " interval and an explicit method (only the default is supported)"
-        ))
-      }
-      if (is.na(a) || is.na(b)) {
-        return(NA_real_)
-      }
-      if (iv$base == "weekday") {
-        return(weekday_intck(a, b))
-      }
-      if (substr(mm, 1L, 1L) == "c") {
-        if (iv$base %in% c("day", "hour", "minute", "second", "week")) {
-          unit <- switch(
-            iv$base,
-            day = if (iv$dt) 86400 else 1,
-            week = if (iv$dt) 7 * 86400 else 7,
-            hour = 3600,
-            minute = 60,
-            second = 1
-          )
-          return(trunc((b - a) / (unit * iv$mult)))
-        }
-        # continuous: whole intervals from a's position, rounded toward minus infinity
-        n <- 0
-        if (b >= a) {
-          repeat {
-            nxt <- sas_f_intnx(ivt, a, n + 1, "s")
-            if (nxt > b || n > 1e6) {
-              break
-            }
-            n <- n + 1
+  r <- recycle_n(interval, from, to, method)
+  ivt <- r[[1]]
+  a <- r[[2]]
+  b <- r[[3]]
+  m <- r[[4]]
+  n <- length(ivt)
+  out <- rep(NA_real_, n)
+  if (n == 0L) {
+    return(out)
+  }
+  note <- rep(NA_integer_, n)
+  cond <- vector("list", n)
+  gr <- interval_groups(ivt, "intck", .at)
+  mm <- tolower(strip_both(m))
+  ok_raw <- nzchar(mm) & (startsWith("continuous", mm) | startsWith("discrete", mm))
+  ok_m <- ok_raw %in% TRUE
+  cont <- !is.na(mm) & nzchar(mm) & substr(mm, 1L, 1L) == "c"
+  for (j in seq_along(gr$ivs)) {
+    rows <- which(gr$g == j)
+    gi <- gr$ivs[[j]]
+    if (!is.null(gi$cond)) {
+      cond[rows] <- list(gi$cond)
+      next
+    }
+    iv <- gi$iv
+    if (is.null(iv)) {
+      note[rows] <- 0L
+      next
+    }
+    ra <- is.na(a[rows]) | (date_in_range_vec(a[rows], iv) %in% TRUE)
+    rb <- is.na(b[rows]) | (date_in_range_vec(b[rows], iv) %in% TRUE)
+    # a missing method (from R code) with dates in range: the row-wise code
+    # stopped on the missing condition
+    na_m <- is.na(ok_raw[rows]) & ra & rb
+    cond[rows[na_m]] <- list(simpleError("missing value where TRUE/FALSE needed"))
+    bad <- !ok_m[rows] | !ra | !rb
+    bad[na_m] <- FALSE
+    note[rows[bad]] <- 0L
+    rows <- rows[!bad & !na_m]
+    if (iv$base %in% interval_narrow && has_m && length(rows)) {
+      cond[rows] <- list(unsupported_cond(paste0(
+        "INTCK with the ",
+        toupper(iv$base),
+        " interval and an explicit method (only the default is supported)"
+      )))
+      next
+    }
+    rows <- rows[!is.na(a[rows]) & !is.na(b[rows])]
+    if (!length(rows)) {
+      next
+    }
+    if (iv$base == "weekday") {
+      out[rows] <- weekday_intck(a[rows], b[rows])
+      next
+    }
+    cr <- rows[cont[rows]]
+    dr <- rows[!cont[rows]]
+    if (length(dr)) {
+      out[dr] <- block_index(interval_index(b[dr], iv), iv) -
+        block_index(interval_index(a[dr], iv), iv)
+    }
+    if (length(cr)) {
+      res <- intck_continuous(iv, a[cr], b[cr])
+      out[cr] <- res$n
+      # a step outside the date range: INTNX's NOTE, then the row-wise code
+      # stopped on the missing value
+      for (q in which(!is.na(res$fail))) {
+        i <- cr[q]
+        cond[[i]] <- local({
+          args <- list(ivt[i], a[i], res$fail[q], "s")
+          function() {
+            note_invalid_arg("intnx", NULL, NULL, args)
+            stop("missing value where TRUE/FALSE needed", call. = FALSE)
           }
-        } else {
-          repeat {
-            n <- n - 1
-            nxt <- sas_f_intnx(ivt, a, n, "s")
-            if (nxt <= b || n < -1e6) break
-          }
-        }
-        return(n)
+        })
       }
-      ka <- block_index(interval_index(a, iv), iv)
-      kb <- block_index(interval_index(b, iv), iv)
-      kb - ka
-    },
-    interval,
-    from,
-    to,
-    method,
-    type = numeric(1)
+    }
+  }
+  interval_events(
+    "intck",
+    note,
+    cond,
+    function(i) c(list(ivt[i], a[i], b[i]), if (has_m) list(m[i])),
+    .at
   )
+  out
+}
+
+# The continuous method: whole intervals from a's position, rounded toward
+# minus infinity, i.e. the largest n with INTNX(interval, a, n, 'S') <= b.
+# DAY, WEEK, HOUR, MINUTE, SECOND: by division; other intervals: from the
+# number of interval boundaries crossed, adjusted until INTNX brackets b.
+intck_continuous <- function(iv, a, b) {
+  if (iv$base %in% c("day", "hour", "minute", "second", "week")) {
+    unit <- switch(
+      iv$base,
+      day = if (iv$dt) 86400 else 1,
+      week = if (iv$dt) 7 * 86400 else 7,
+      hour = 3600,
+      minute = 60,
+      second = 1
+    )
+    return(list(n = trunc((b - a) / (unit * iv$mult)), fail = rep(NA_real_, length(a))))
+  }
+  same <- function(k) intnx_core(iv, a, k, rep("s", length(a)))$value
+  n <- block_index(interval_index(b, iv), iv) - block_index(interval_index(a, iv), iv)
+  repeat {
+    hi <- which(same(n) > b)
+    if (!length(hi)) {
+      break
+    }
+    n[hi] <- n[hi] - 1
+  }
+  repeat {
+    lo <- which(same(n + 1) <= b)
+    if (!length(lo)) {
+      break
+    }
+    n[lo] <- n[lo] + 1
+  }
+  # the row-wise code stepped through INTNX(interval, a, j, 'S') for j = 1 ..
+  # n + 1 (b >= a) or -1 .. n (b < a); a step whose target block starts
+  # outside the SAS date range wrote INTNX's NOTE and stopped there
+  blk_a <- block_index(interval_index(a, iv), iv)
+  first_of <- function(j) interval_start(block_first(blk_a + j, iv), iv)
+  fail <- rep(NA_real_, length(a))
+  up <- which(b >= a & !(date_in_range_vec(first_of(n + 1), iv) %in% TRUE))
+  fail[up] <- n[up] + 1
+  dn <- which(b < a & !(date_in_range_vec(first_of(n), iv) %in% TRUE))
+  if (length(dn)) {
+    # the largest j <= -1 whose block starts before the range
+    lo_v <- if (iv$dt) -138061 * 86400 else -138061
+    blk_lo <- block_index(interval_index(lo_v, iv), iv)
+    before <- blk_lo - (interval_start(block_first(blk_lo, iv), iv) >= lo_v)
+    fail[dn] <- pmin(-1, before - blk_a[dn])
+  }
+  list(n = n, fail = fail)
 }
 
 #' @export
 sas_f_intnx <- function(interval, start, n, align = "b", .at = NULL) {
   has_al <- !missing(align)
-  rowwise(
-    function(ivt, s, k, al) {
-      iv <- interval_or_fail(ivt, "intnx", .at)
-      args <- c(list(ivt, s, k), if (has_al) list(al))
-      if (is.null(iv)) {
-        note_invalid_arg("intnx", 1L, .at, args, numbered = TRUE)
-        return(NA_real_)
-      }
-      # an explicit 'B' is the default
-      if (
-        iv$base %in% interval_narrow && has_al && !tolower(strip_both(al)) %in% c("b", "beginning")
-      ) {
-        abort_unsupported(paste0(
-          "INTNX with the ",
-          toupper(iv$base),
-          " interval and an alignment other than the default (not supported)"
-        ))
-      }
-      al <- tolower(strip_both(al))
-      al <- c(
-        b = "b",
-        beginning = "b",
-        m = "m",
-        middle = "m",
-        e = "e",
-        end = "e",
-        s = "s",
-        same = "s",
-        sameday = "s"
-      )[al]
-      if (is.na(al)) {
-        note_invalid_arg("intnx", 4L, .at, args, numbered = TRUE)
-        return(NA_real_)
-      }
-      if (is.na(s) || is.na(k)) {
-        return(NA_real_)
-      }
-      # a non-integer increment is rounded toward minus infinity
-      k <- floor(k)
-      if (!date_in_range(s, iv)) {
-        note_invalid_arg("intnx", NULL, .at, args)
-        return(NA_real_)
-      }
-      if (iv$base == "weekday") {
-        return(weekday_shift(s, k))
-      }
-      if (
-        abs(k) > 1e7 ||
-          !date_in_range(
-            interval_start(block_first(block_index(interval_index(s, iv), iv) + k, iv), iv),
-            iv
-          )
-      ) {
-        note_invalid_arg("intnx", NULL, .at, args)
-        return(NA_real_)
-      }
-      blk <- block_index(interval_index(s, iv), iv) + k
-      first <- interval_start(block_first(blk, iv), iv)
-      nxt <- interval_start(block_first(blk + 1, iv), iv)
-      unit <- if (iv$dt || iv$base %in% c("hour", "minute", "second")) 1 else 1
-      last <- nxt - unit
-      switch(al, b = first, e = last, m = floor((first + last) / 2), s = {
-        if (iv$base %in% c("day", "hour", "minute", "second")) {
-          return(first + (s - interval_start(interval_index(s, iv), iv)))
-        }
-        if (iv$base == "week") {
-          return(
-            first +
-              (floor(if (iv$dt) s / 86400 else s) -
-                floor(
-                  if (iv$dt) {
-                    interval_start(interval_index(s, iv), iv) / 86400
-                  } else {
-                    interval_start(interval_index(s, iv), iv)
-                  }
-                )) *
-                (if (iv$dt) 86400 else 1)
-          )
-        }
-        d0 <- if (iv$dt) floor(s / 86400) else floor(s)
-        p0 <- civil(d0)
-        f0 <- if (iv$dt) floor(first / 86400) else first
-        pf <- civil(f0)
-        startblk <- interval_start(block_first(block_index(interval_index(s, iv), iv), iv), iv)
-        ps <- civil(if (iv$dt) floor(startblk / 86400) else startblk)
-        mon_off <- (p0$y - ps$y) * 12 + (p0$m - ps$m)
-        ty <- pf$y + (pf$m - 1 + mon_off) %/% 12
-        tm <- (pf$m - 1 + mon_off) %% 12 + 1
-        dim <- days_in_month(ty, tm)
-        out <- from_ymd(ty, tm, min(p0$d, dim))
-        if (iv$dt) out * 86400 + (s - floor(s / 86400) * 86400) else out
-      })
-    },
-    interval,
-    start,
-    n,
-    align,
-    type = numeric(1)
+  r <- recycle_n(interval, start, n, align)
+  ivt <- r[[1]]
+  s <- r[[2]]
+  k <- r[[3]]
+  al_in <- r[[4]]
+  len <- length(ivt)
+  out <- rep(NA_real_, len)
+  if (len == 0L) {
+    return(out)
+  }
+  note <- rep(NA_integer_, len)
+  cond <- vector("list", len)
+  gr <- interval_groups(ivt, "intnx", .at)
+  al_txt <- tolower(strip_both(al_in))
+  al <- unname(c(
+    b = "b",
+    beginning = "b",
+    m = "m",
+    middle = "m",
+    e = "e",
+    end = "e",
+    s = "s",
+    same = "s",
+    sameday = "s"
+  )[al_txt])
+  for (j in seq_along(gr$ivs)) {
+    rows <- which(gr$g == j)
+    gi <- gr$ivs[[j]]
+    if (!is.null(gi$cond)) {
+      cond[rows] <- list(gi$cond)
+      next
+    }
+    iv <- gi$iv
+    if (is.null(iv)) {
+      note[rows] <- 1L
+      next
+    }
+    # an explicit 'B' is the default
+    if (iv$base %in% interval_narrow && has_al) {
+      ab <- rows[!al_txt[rows] %in% c("b", "beginning")]
+      cond[ab] <- list(unsupported_cond(paste0(
+        "INTNX with the ",
+        toupper(iv$base),
+        " interval and an alignment other than the default (not supported)"
+      )))
+      rows <- setdiff(rows, ab)
+    }
+    bad_al <- rows[is.na(al[rows])]
+    note[bad_al] <- 4L
+    rows <- setdiff(rows, bad_al)
+    rows <- rows[!is.na(s[rows]) & !is.na(k[rows])]
+    # a non-integer increment is rounded toward minus infinity
+    kf <- floor(k[rows])
+    inr <- date_in_range_vec(s[rows], iv)
+    note[rows[!inr]] <- 0L
+    kf <- kf[inr]
+    rows <- rows[inr]
+    if (!length(rows)) {
+      next
+    }
+    if (iv$base == "weekday") {
+      z <- weekday_zero_weekend(s[rows], kf)
+      cond[rows[z]] <- list(unsupported_cond(
+        "INTNX with the WEEKDAY interval and an increment of 0 on a weekend (not supported)"
+      ))
+      out[rows[!z]] <- weekday_shift(s[rows[!z]], kf[!z])
+      next
+    }
+    # increments beyond 1E7, or a target block outside the SAS date range
+    far <- abs(kf) > 1e7
+    note[rows[far]] <- 0L
+    rows <- rows[!far]
+    kf <- kf[!far]
+    if (!length(rows)) {
+      next
+    }
+    v <- intnx_core(iv, s[rows], kf, al[rows])
+    inr <- date_in_range_vec(v$first, iv) %in% TRUE
+    note[rows[!inr]] <- 0L
+    out[rows[inr]] <- v$value[inr]
+  }
+  interval_events(
+    "intnx",
+    note,
+    cond,
+    function(i) c(list(ivt[i], s[i], k[i]), if (has_al) list(al_in[i])),
+    .at
   )
+  out
 }
 
 # Variable information (compile-time values are generated directly) ---------------
