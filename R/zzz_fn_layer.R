@@ -130,7 +130,7 @@ fn_layer_call <- function(name, env, inner, vals, given) {
   }
   old_rt <- act$rt
   act$fn_layer <- TRUE
-  rt <- if (in_sub) rt_diag() else (act$rt <- new_rt_state())
+  rt <- if (in_sub) rt_diag() else (act$rt <- fn_layer_new_rt())
   on.exit(
     {
       act$fn_layer <- NULL
@@ -150,19 +150,32 @@ fn_layer_call <- function(name, env, inner, vals, given) {
   # given one, `...` in place; the implementation gets the call as written
   run <- function(...) eval(inner, env)
   at <- info$at_pos
-  pos <- fn_layer_positional(info$fml, vals, given)
-  .at <- if (!is.na(at)) vals[[at]]
+  fargs <- c(
+    list(name, run),
+    fn_layer_args(info, vals, given),
+    list(.at = if (!is.na(at)) vals[[at]])
+  )
   if (in_sub) {
     # data errors and step exceptions belong to the running step
-    return(rlang::exec(sas_rt_fcall, name, run, !!!pos, .at = .at))
+    return(do.call(sas_rt_fcall, fargs))
   }
-  fn_layer_direct(name, rt, rlang::exec(sas_rt_fcall, name, run, !!!pos, .at = .at))
+  fn_layer_direct(name, rt, do.call(sas_rt_fcall, fargs))
+}
+
+# A run-time state of its own for a call from plain R: new_rt_state() copied
+# from a template (one fresh state, kept as a list on first use).
+fn_layer_new_rt <- function() {
+  tmpl <- fn_layer_ok$rt_template
+  if (is.null(tmpl)) {
+    tmpl <- fn_layer_ok$rt_template <- as.list(new_rt_state(), all.names = TRUE)
+  }
+  list2env(tmpl, envir = new.env(parent = emptyenv()))
 }
 
 # A call from plain R: `expr` (the call) with a step exception (there is no
 # step to stop) failing loud, and the data errors it recorded as warnings.
 fn_layer_direct <- function(name, rt, expr) {
-  res <- tryCatch(
+  res <- withCallingHandlers(
     expr,
     sasonr_step_exception = function(e) {
       abort_unsupported(sprintf(
@@ -173,6 +186,16 @@ fn_layer_direct <- function(name, rt, expr) {
   )
   fn_layer_data_errors(rt, name)
   res
+}
+
+# fn_layer_positional() with the plan of the function: without `...` the
+# values of the SAS arguments up to the last one given.
+fn_layer_args <- function(info, vals, given) {
+  if (info$any_dots) {
+    return(fn_layer_positional(info$fml, vals, given))
+  }
+  g <- which(given[info$sas_pos])
+  vals[info$sas_pos[seq_len(if (length(g)) g[length(g)] else 0L)]]
 }
 
 # The SAS arguments of a call by position (see fn_layer_call()): arguments
@@ -215,7 +238,8 @@ fn_layer_fmt <- function(fmt, kind) {
     if (length(fmt) != 1L || is.na(fmt) || !nzchar(trimws(fmt))) {
       abort_unsupported(sprintf("a %s given as anything but one format name", kind))
     }
-    fmt <- sas_fmt_text(fmt)
+    # the parsed text is kept (the parse depends on the text only)
+    fmt <- fn_layer_ok$fmt_text[[fmt]] %||% fn_layer_fmt_parse(fmt)
   }
   if (!is.list(fmt) || is.null(fmt$name)) {
     abort_unsupported(sprintf("a %s that is neither text nor a parsed specification", kind))
@@ -232,9 +256,24 @@ fn_layer_fmt <- function(fmt, kind) {
   fmt
 }
 
+# sas_fmt_text() of a format given as text, kept for the next call (at most
+# 1000 texts).
+fn_layer_fmt_parse <- function(text) {
+  spec <- sas_fmt_text(text)
+  cache <- fn_layer_ok$fmt_text
+  if (length(cache) >= 1000L) {
+    cache <- fn_layer_ok$fmt_text <- new.env(parent = emptyenv())
+  }
+  cache[[text]] <- spec
+  spec
+}
+
 # The data errors a direct call recorded, as warnings of class sasonr_data_error.
 fn_layer_data_errors <- function(rt, name) {
   msgs <- rt$notes
+  if (!length(msgs) && !isTRUE(rt$err) && !length(log_places_get(rt, "math.failed"))) {
+    return(invisible())
+  }
   if (!length(msgs) && length(log_places_get(rt, "math.failed"))) {
     msgs <- c(
       msgs,
@@ -312,6 +351,9 @@ local({
     fn_layer_info[[name]] <- list(
       fml = fml,
       dots = fml == "...",
+      any_dots = "..." %in% fml,
+      # positions of the SAS arguments (names without a leading dot)
+      sas_pos = which(!startsWith(as.character(fml), ".")),
       policy = name %in% names(fn_policy),
       chr = !name %in% fn_layer_chr_skip,
       fmt = fmt,
@@ -396,7 +438,7 @@ fn_layer_value_call <- function(name, env, inner) {
   act <- .active
   old_rt <- act$rt
   act$fn_layer <- TRUE
-  rt <- (act$rt <- new_rt_state())
+  rt <- (act$rt <- fn_layer_new_rt())
   on.exit(
     {
       act$fn_layer <- NULL

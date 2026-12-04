@@ -678,9 +678,9 @@ fn_policy <- list(
 # (the stored length of a character value is counted in bytes).
 case_dom <- function(a) {
   x <- as_sas_chr(a[[1]])
-  wide <- grepl("[^\\x01-\\x7f]", x, perl = TRUE, useBytes = TRUE)
-  if (!any(wide, na.rm = TRUE)) {
-    return(code_if(wide, "?"))
+  wide <- chr_wide(x)
+  if (!any(wide)) {
+    return(rep("ok", length(x)))
   }
   if (!isTRUE(l10n_info()[["UTF-8"]])) {
     return(code_if(wide, "?"))
@@ -945,7 +945,6 @@ choose_dom <- function(a) {
 #' @keywords internal
 #' @export
 sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
-  rt <- rt_diag()
   args <- list(...)
   # `.f` the sas_f_* wrapper: the checker of the function layer on these
   # values, then the implementation (zzz_fn_layer.R)
@@ -953,7 +952,8 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   if (!is.null(impl)) {
     .f <- impl
   }
-  p <- fn_policy[[.name]]
+  pl <- fcall_plan[[.name]] %||% fcall_plan_make(.name)
+  p <- pl$p
   n <- if (length(args)) max(lengths(args)) else 1L
   miss <- rep(FALSE, n)
   pos <- p$pos %||% seq_along(args)
@@ -961,50 +961,83 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
     a <- args[[k]]
     if (is.numeric(a) && length(a)) miss <- miss | rep_len(is.na(a), n)
   }
-  dom <- if (is.null(p$dom)) rep("ok", n) else rep_len(p$dom(args), n)
-  if (p$miss != "none") {
-    dom[miss] <- "ok"
-  }
-  if (any(dom == "exc")) {
-    sas_step_exception(.at)
-  }
-  if (any(dom == "?")) {
-    # arguments outside the exact domain: the strict gate (?sasonr_strict).
-    # Guarded vectorised code fails loud as unsupported so that the step is
-    # re-run row by row, where only the rows that reach the call count.
-    if (!.exact) {
-      abort_unsupported(
-        sprintf("%s with these arguments (not supported)", toupper(.name)),
-        .at[1] %||% NULL
-      )
+  miss_note <- pl$miss_note
+  # the row codes of the domain; NULL when every row is "ok"
+  dom <- NULL
+  if (!is.null(p$dom)) {
+    d <- rep_len(p$dom(args), n)
+    if (miss_note) {
+      d[miss] <- "ok"
     }
-    feature_check("domain", .name, .at[1] %||% NULL)
+    if (!all(d == "ok")) dom <- d
   }
-  approx <- dom == "?"
-  dom[approx] <- "ok"
-  num <- !identical(fn_table[[.name]]$type, "char")
+  approx <- NULL
+  if (!is.null(dom)) {
+    if (any(dom == "exc")) {
+      sas_step_exception(.at)
+    }
+    ap <- dom == "?"
+    if (any(ap)) {
+      # arguments outside the exact domain: the strict gate (?sasonr_strict).
+      # Guarded vectorised code fails loud as unsupported so that the step is
+      # re-run row by row, where only the rows that reach the call count.
+      if (!.exact) {
+        abort_unsupported(
+          sprintf("%s with these arguments (not supported)", toupper(.name)),
+          .at[1] %||% NULL
+        )
+      }
+      feature_check("domain", .name, .at[1] %||% NULL)
+      dom[ap] <- "ok"
+      approx <- ap
+    }
+  }
+  num <- pl$num
   blank <- if (num) NA_real_ else ""
-  # no valid row: the implementation is not called (arguments may be of the wrong type)
-  fargs <- if (".at" %in% names(formals(.f))) c(args, list(.at = .at)) else args
-  # R warnings of the implementation (NaNs produced ...) are not log messages:
-  # the NOTEs come from the policy above.  Only that warning class is
-  # muffled; any other warning reaches the caller.
-  res <- if (all(miss & p$miss != "none" | dom != "ok")) {
+  # no valid row: the implementation is not called (arguments may be of the
+  # wrong type)
+  none <- if (is.null(dom)) {
+    n == 0L || (miss_note && all(miss))
+  } else {
+    all(miss & miss_note | dom != "ok")
+  }
+  res <- if (none) {
     rep(blank, n)
   } else {
-    withCallingHandlers(
-      if (is.null(impl)) rlang::exec(.f, !!!fargs) else fcall_run(.f, fargs, nested = TRUE),
-      warning = function(w) {
-        if (grepl("NaNs produced|value out of range", conditionMessage(w))) {
-          invokeRestart("muffleWarning")
+    # the implementation of a checked sas_f_* call: the calls it makes to
+    # other functions are not checked again (zzz_fn_layer.R)
+    nested <- !is.null(impl) && !isTRUE(.active$fn_layer)
+    if (nested) {
+      .active$fn_layer <- TRUE
+      on.exit(.active$fn_layer <- NULL, add = TRUE)
+    }
+    has_at <- if (is.null(impl)) {
+      ".at" %in% names(formals(.f))
+    } else {
+      !is.na(fn_layer_info[[.name]]$at_pos)
+    }
+    # R warnings of the implementation (NaNs produced ...) are not log
+    # messages: the NOTEs come from the policy above (fcall_muffle()).
+    r <- if (is.null(approx)) {
+      withCallingHandlers(
+        if (has_at) .f(..., .at = .at) else .f(...),
+        warning = fcall_muffle
+      )
+    } else {
+      withCallingHandlers(
+        if (has_at) .f(..., .at = .at) else .f(...),
+        warning = fcall_muffle,
+        # outside the exact domain (sasonr.strict = FALSE) the implementation
+        # may not handle the arguments at all: that is not implemented
+        error = function(e) {
+          if (!inherits(e, "sasonr_error")) unsupported_domain(.name, .at)
         }
-      },
-      # outside the exact domain (sasonr.strict = FALSE) the implementation
-      # may not handle the arguments at all: that is not implemented
-      error = function(e) {
-        if (any(approx) && !inherits(e, "sasonr_error")) unsupported_domain(.name, .at)
-      }
-    )
+      )
+    }
+    if (nested) {
+      .active$fn_layer <- NULL
+    }
+    r
   }
   # an implementation that returns no value for these arguments (an omitted
   # argument it does not handle) is not implemented for them either
@@ -1013,61 +1046,90 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   }
   # a missing or infinite result outside the exact domain would become a
   # data error (NOTE, _ERROR_) that the implementation made up
-  if (any(approx)) {
+  if (!is.null(approx)) {
     ra <- rep_len(res, n)[approx]
     if (anyNA(ra) || (num && any(is.infinite(ra)))) unsupported_domain(.name, .at)
   }
-  if (num && p$nan != "none") {
-    bad_res <- !miss & dom == "ok" & (is.infinite(res) | is.na(res))
-    dom[bad_res] <- p$nan
-  }
-  note <- function(kind, rows) {
-    k <- sum(rows)
-    if (k == 0) {
-      return()
+  if (pl$nan_note) {
+    bad_res <- is.infinite(res) | is.na(res)
+    if (any(bad_res)) {
+      if (is.null(dom)) {
+        dom <- rep("ok", n)
+      }
+      dom[!miss & dom == "ok" & bad_res] <- p$nan
     }
-    switch(
-      kind,
-      mv = {
-        if (!.exact) {
-          rt$mv_rerun <- TRUE
-        }
-        log_place("mv.generated", at = .at, n = k)
-      },
-      math = note_math(.at, k),
-      inv = note_invalid_arg(.name, NULL, .at, args, rows, math = p$math),
-      err = rt_error(),
-      NULL
-    )
   }
-  if (p$miss != "none") {
-    note(p$miss, miss)
+  # the NOTEs and missing results of the rows that have any
+  if (miss_note && any(miss)) {
+    fcall_note(p$miss, miss, .name, .at, .exact, args, p)
   }
-  for (kind in c("inv", "math", "mv", "err")) {
-    note(kind, dom == kind)
+  if (!is.null(dom)) {
+    bad <- dom != "ok"
+    for (kind in c("inv", "math", "mv", "err")) {
+      fcall_note(kind, dom == kind, .name, .at, .exact, args, p)
+    }
+    set_blank <- (miss & miss_note) | bad
+  } else {
+    set_blank <- miss & miss_note
   }
-  set_blank <- (miss & p$miss != "none") | dom != "ok"
   if (any(set_blank)) {
     res[set_blank] <- blank
   }
-  if (num && .name %in% plain_missing_fns) {
-    res[is.na(res)] <- NA_real_
-  }
-  if (!num) {
+  if (num) {
+    if (pl$plain) res[is.na(res)] <- NA_real_
+  } else {
     res[is.na(res)] <- ""
   }
   res
 }
 
-# The implementation of a sas_rt_fcall() call.  `nested`: `f` is the
-# implementation of a checked sas_f_* call, and the calls it makes to other
-# functions are not checked again (zzz_fn_layer.R).
-fcall_run <- function(f, fargs, nested = FALSE) {
-  if (nested && !isTRUE(.active$fn_layer)) {
-    .active$fn_layer <- TRUE
-    on.exit(.active$fn_layer <- NULL, add = TRUE)
+# The log NOTE of `kind` for the rows `rows` of a sas_rt_fcall() call.
+fcall_note <- function(kind, rows, name, .at, .exact, args, p) {
+  k <- sum(rows)
+  if (k == 0) {
+    return()
   }
-  rlang::exec(f, !!!fargs)
+  switch(
+    kind,
+    mv = {
+      if (!.exact) {
+        rt <- .active$rt
+        if (!is.null(rt)) rt$mv_rerun <- TRUE
+      }
+      log_place("mv.generated", at = .at, n = k)
+    },
+    math = note_math(.at, k),
+    inv = note_invalid_arg(name, NULL, .at, args, rows, math = p$math),
+    err = rt_error(),
+    NULL
+  )
+}
+
+# What sas_rt_fcall() needs of a function's policy, per name (built on first
+# use): the policy entry, whether a missing argument is noted, whether the
+# result is numeric, whether a non-finite result is noted and whether its
+# missing results are the ordinary missing value.
+fcall_plan <- new.env(parent = emptyenv())
+fcall_plan_make <- function(name) {
+  p <- fn_policy[[name]]
+  num <- !identical(fn_table[[name]]$type, "char")
+  pl <- list(
+    p = p,
+    miss_note = p$miss != "none",
+    num = num,
+    nan_note = num && p$nan != "none",
+    plain = name %in% plain_missing_fns
+  )
+  fcall_plan[[name]] <- pl
+  pl
+}
+
+# The R warnings of an implementation that are not log messages: only these
+# are muffled; any other warning reaches the caller.
+fcall_muffle <- function(w) {
+  if (grepl("NaNs produced|value out of range", conditionMessage(w))) {
+    invokeRestart("muffleWarning")
+  }
 }
 
 # Arguments outside the exact domain that the implementation cannot handle.
@@ -1092,16 +1154,18 @@ plain_missing_fns <- setdiff(
 
 # Cached registry decisions: function names whose registry status needs no gate,
 # per kind of check (`sub`: inside a submission, the status only; `direct`:
-# status and DATA step context), and format registry names (`fmt`).
+# status and DATA step context), format registry names (`fmt`) and the parsed
+# formats given as text (`fmt_text`).
 fn_layer_ok <- list2env(list(
   sub = new.env(parent = emptyenv()),
   direct = new.env(parent = emptyenv()),
-  fmt = new.env(parent = emptyenv())
+  fmt = new.env(parent = emptyenv()),
+  fmt_text = new.env(parent = emptyenv())
 ))
 
 # Forget the cached registry decisions (tests that change the registry).
 fn_layer_reset <- function() {
-  for (k in c("sub", "direct", "fmt")) {
+  for (k in c("sub", "direct", "fmt", "fmt_text")) {
     assign(k, new.env(parent = emptyenv()), envir = fn_layer_ok)
   }
   invisible()
