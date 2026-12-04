@@ -288,12 +288,15 @@ chr_bytes_back <- function(x) {
   out
 }
 
-# A value as SAS character text: a number written with BEST12., a character
-# NA as the blank value (a SAS character value is never missing).
-as_sas_chr <- function(x) {
-  if (is.numeric(x)) {
-    return(sas_fmt_best(x, 12L))
-  }
+# A value as SAS character text: a number written with BEST12.  (A character
+# NA passes through: the functions of the function layer keep their own
+# missing-value convention, NA in, NA out.)
+as_sas_chr <- function(x) if (is.numeric(x)) sas_fmt_best(x, 12L) else x
+
+# Character values of the value layer (comparisons, IN, BETWEEN, MIN/MAX,
+# FIRST./LAST.): NA is the blank value, as a SAS character value is never
+# missing.
+chr_blank_na <- function(x) {
   if (is.character(x) && anyNA(x)) {
     x[is.na(x)] <- ""
   }
@@ -309,7 +312,7 @@ recycle2 <- function(a, b) {
 
 chr_cmp <- function(a, b) {
   # NA is the blank value
-  ab <- recycle2(chr_rtrim(as_sas_chr(a)), chr_rtrim(as_sas_chr(b)))
+  ab <- recycle2(chr_rtrim(chr_blank_na(a)), chr_rtrim(chr_blank_na(b)))
   a <- ab[[1]]
   b <- ab[[2]]
   n <- length(a)

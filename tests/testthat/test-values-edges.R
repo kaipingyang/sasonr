@@ -91,7 +91,8 @@ test_that("NA in a character vector is the blank value", {
   expect_identical(sas_f_lag(c(NA, "b")), c("", ""))
   expect_identical(sas_eq(NA_character_, "a", colon = TRUE), 1)
   expect_identical(sas_concat(NA_character_, "a"), "a")
-  expect_identical(sas_f_trimn(NA_character_), "")
+  # (the sas_f_* functions keep their convention: NA in, NA out)
+  expect_identical(sas_f_trimn(NA_character_), NA_character_)
 })
 
 test_that("a logical NA is the numeric missing value; lengths recycle with the values", {

@@ -283,6 +283,17 @@ test_that("SUBSTR, LENGTH and the character store give the values and conditions
         }
         next
       }
+      # one value and one length per value: sas_as_char() recycles the value
+      # (the row-wise code cut it to the first length only)
+      if (length(x) == 1L && length(len) > 1L) {
+        fp_same(
+          function(x, len) fp_ns$sas_as_char(x[1L], len),
+          fp_ref$sas_rt_char,
+          list(rep_len(x, length(len)), len),
+          "sas_as_char (recycled)"
+        )
+        next
+      }
       fp_same(fp_ns$sas_as_char, fp_ref$sas_rt_char, list(x, len), "sas_as_char")
     }
   }

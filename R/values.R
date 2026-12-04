@@ -38,10 +38,7 @@ val_arg <- function(x, arg, fn) {
   }
   if (is.character(x)) {
     # a character value is never missing in SAS: NA is the blank value
-    if (anyNA(x)) {
-      x[is.na(x)] <- ""
-    }
-    return(x)
+    return(chr_blank_na(x))
   }
   if (is.logical(x) || is.integer(x)) {
     return(as.numeric(x))
