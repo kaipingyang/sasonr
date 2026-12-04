@@ -3071,7 +3071,7 @@ sas_f_input <- function(s, fmt, qq = "", .at = NULL) {
     # (not for a character informat such as $HEX)
     if (qq == "" && !is.null(.at) && !r$is_char) log_place("math.failed", at = .at)
   }
-  r$v
+  input_pad(r)
 }
 
 # The values of INPUT without its NOTEs: list(v = the values, nbad = the
@@ -3126,10 +3126,12 @@ input_read <- function(s, fmt, .at = NULL) {
     vals <- if (is_char) as.character(r$v[idx]) else as.numeric(r$v[idx])
     nbad <- sum(!r$ok[idx])
   }
-  if (is_char && !is.na(w)) {
-    vals <- sas_as_char(vals, w)
-  }
-  list(v = vals, nbad = nbad, is_char = is_char)
+  list(v = vals, nbad = nbad, is_char = is_char, w = w)
+}
+
+# The values of input_read() at the width of a character informat.
+input_pad <- function(r) {
+  if (r$is_char && !is.na(r$w)) sas_as_char(r$v, r$w) else r$v
 }
 
 # PUTN/PUTC/INPUTN/INPUTC name their format at run time: the analyzer cannot
@@ -3312,25 +3314,30 @@ sas_f_inputc <- function(s, fmt, w = NULL) {
   fmt <- rep_len(fmt, n)
   w <- fmt_arg_rep(w, n)
   out <- character(n)
-  nbad <- 0L
   rows_group_apply(loc, function(i) {
     f <- putn_spec(fmt[i[1L]], w[i[1L]], NULL)
     f$char <- TRUE
     r <- input_read(s[i], f)
-    out[i] <<- chr_rtrim(r$v)
-    nbad <<- nbad + r$nbad
+    input_notes(r$nbad)
+    out[i] <<- chr_rtrim(input_pad(r))
   })
-  if (nbad > 0L) {
-    note <- "NOTE: Invalid argument to function INPUT."
-    rt_error(note)
-    # one NOTE per invalid value (rt_error() keeps at most 1000)
-    rt <- rt_diag()
-    k <- min(nbad - 1L, max(0L, 1000L - length(rt$notes)))
-    if (k > 0L) {
-      rt$notes <- c(rt$notes, rep(note, k))
-    }
-  }
   out
+}
+
+# The invalid-argument NOTE of INPUTC once per invalid value (rt_error()
+# keeps at most 1000 NOTEs).
+input_notes <- function(nbad) {
+  if (nbad < 1L) {
+    return(invisible())
+  }
+  note <- "NOTE: Invalid argument to function INPUT."
+  rt_error(note)
+  rt <- rt_diag()
+  k <- min(nbad - 1L, max(0L, 1000L - length(rt$notes)))
+  if (k > 0L) {
+    rt$notes <- c(rt$notes, rep(note, k))
+  }
+  invisible()
 }
 
 # Dw.p over a table column: the values that are not written in the E form
