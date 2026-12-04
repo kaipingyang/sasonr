@@ -214,6 +214,8 @@ test_that("values outside ASCII still pass the byte checks", {
 })
 
 test_that("data errors of policy functions are written once in a submission", {
+  # the step NOTEs (the test run turns them off, setup-options.R)
+  withr::local_options(sasonr.step_notes = TRUE)
   res <- sas_run(
     "data a; x = mod(10, 0); y = sqrt(-1); z = upcase('ab'); w = substrn('abc', 2); run;"
   )
@@ -223,5 +225,8 @@ test_that("data errors of policy functions are written once in a submission", {
     1L
   )
   expect_true(any(grepl("x=. y=. z=AB w=bc _ERROR_=1 _N_=1", log, fixed = TRUE)))
-  expect_true(any(grepl("1 at 1:13 +1 at 1:29", log)))
+  # the places of the mathematical-operations NOTE (the line may wrap)
+  places <- paste(log, collapse = " ")
+  expect_true(grepl("1 at 1:13", places, fixed = TRUE))
+  expect_true(grepl("1 at 1:29", places, fixed = TRUE))
 })
