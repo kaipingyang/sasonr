@@ -960,9 +960,14 @@ translate_pair <- function(x, to, from) {
   t <- na_fix(a[[2]])
   f <- na_fix(a[[3]])
   out <- s
-  g <- vctrs::vec_group_loc(data.frame(t = t, f = f))
-  for (j in seq_len(nrow(g))) {
-    i <- g$loc[[j]]
+  # one pair of lists for all rows (constant to and from, the usual call):
+  # one group without grouping
+  loc <- if (length(to) == 1L && length(from) == 1L) {
+    list(seq_len(n))
+  } else {
+    vctrs::vec_group_loc(data.frame(t = t, f = f))$loc
+  }
+  for (i in loc) {
     fc <- strsplit(f[i[1L]], "", fixed = TRUE)[[1]]
     if (!length(fc)) {
       next
@@ -1644,23 +1649,26 @@ sas_f_prxparse <- function(re, .at = NULL, session = NULL) {
 sas_f_prxmatch <- function(re, x, .at = NULL, session = NULL) {
   rt <- prx_state(session)
   x <- as_sas_chr(x)
-  ab <- recycle_n(if (is.numeric(re)) re else re, x)
-  vapply(
-    seq_along(ab[[2]]),
-    function(i) {
-      if (is.na(ab[[1]][i])) {
-        return(NA_real_)
-      }
-      p <- prx_compile(ab[[1]][i], rt, "PRXMATCH")
-      if (is.null(p)) {
-        prx_invalid_note("prxmatch", list(ab[[1]][i], ab[[2]][i]), .at)
-        return(NA_real_)
-      }
-      k <- regexpr(p$pattern, ab[[2]][i], perl = TRUE, ignore.case = p$icase)
-      as.numeric(max(k, 0))
-    },
-    0
-  )
+  ab <- recycle_n(re, x)
+  n <- length(ab[[2]])
+  out <- rep(NA_real_, n)
+  # one compiled pattern per distinct pattern (or id), matched against all
+  # its rows at once; a missing pattern gives a missing result
+  loc <- if (length(re) == 1L) list(seq_len(n)) else vctrs::vec_group_loc(ab[[1]])$loc
+  for (i in loc) {
+    r <- ab[[1]][i[1L]]
+    if (!length(i) || is.na(r)) {
+      next
+    }
+    p <- prx_compile(r, rt, "PRXMATCH")
+    if (is.null(p)) {
+      prx_invalid_note("prxmatch", list(r, ab[[2]][i[1L]]), .at)
+      next
+    }
+    k <- regexpr(p$pattern, ab[[2]][i], perl = TRUE, ignore.case = p$icase)
+    out[i] <- as.numeric(pmax(as.vector(k), 0L))
+  }
+  out
 }
 
 #' @export
@@ -1668,63 +1676,90 @@ sas_f_prxchange <- function(re, times, x, .at = NULL, session = NULL) {
   rt <- prx_state(session)
   x <- as_sas_chr(x)
   ab <- recycle_n(re, times, x)
-  vapply(
-    seq_along(ab[[3]]),
-    function(i) {
-      p <- prx_compile(ab[[1]][i], rt, "PRXCHANGE")
-      if (is.null(p)) {
-        prx_invalid_note("prxchange", list(ab[[1]][i], ab[[2]][i], ab[[3]][i]), .at)
-        return("")
-      }
-      if (!p$sub) {
-        abort_runtime("PRXCHANGE needs a substitution (s/.../.../)")
-      }
-      n <- ab[[2]][i]
-      s <- ab[[3]][i]
-      if (is.na(n)) {
-        return("")
-      }
-      if (n == -1 || n >= 2^31) {
-        return(gsub(p$pattern, p$repl, s, perl = TRUE, ignore.case = p$icase))
-      }
-      if (n < 0) {
-        # an ERROR is written, the result is blank and the step continues
-        # (-1E300 and below: invalid argument, see fn_policy)
-        if (n > -1e300) {
-          rt_error(sprintf(
-            "ERROR: Argument 2 to the routine PRXCHANGE, the maximum number of replacements, must be nonnegative but the value is %s.",
-            trimws(sas_fmt_best(n, 12L))
-          ))
-        }
-        return("")
-      }
-      n <- trunc(n)
-      if (n == 0) {
-        return(s)
-      }
-      # replace the first n matches in one pass (later matches are searched in the original text)
-      m <- gregexpr(p$pattern, s, perl = TRUE, ignore.case = p$icase)[[1]]
-      if (m[1] < 0) {
-        return(s)
-      }
-      k <- min(n, length(m))
-      out <- ""
-      last <- 1L
-      for (j in seq_len(k)) {
-        st <- m[j]
-        len <- attr(m, "match.length")[j]
-        piece <- substr(s, st, st + len - 1L)
-        out <- paste0(
-          out,
-          substr(s, last, st - 1L),
-          sub(p$pattern, p$repl, piece, perl = TRUE, ignore.case = p$icase)
+  n <- length(ab[[3]])
+  out <- character(n)
+  # one compiled pattern per distinct pattern and number of replacements,
+  # applied to all its rows at once
+  loc <- if (length(re) == 1L && length(times) == 1L) {
+    list(seq_len(n))
+  } else {
+    vctrs::vec_group_loc(data.frame(r = ab[[1]], t = ab[[2]]))$loc
+  }
+  for (i in loc) {
+    if (!length(i)) {
+      next
+    }
+    i1 <- i[1L]
+    p <- prx_compile(ab[[1]][i1], rt, "PRXCHANGE")
+    if (is.null(p)) {
+      prx_invalid_note("prxchange", list(ab[[1]][i1], ab[[2]][i1], ab[[3]][i1]), .at)
+      next
+    }
+    if (!p$sub) {
+      abort_runtime("PRXCHANGE needs a substitution (s/.../.../)")
+    }
+    k <- ab[[2]][i1]
+    s <- ab[[3]][i]
+    if (is.na(k)) {
+      next
+    }
+    if (k == -1 || k >= 2^31) {
+      out[i] <- gsub(p$pattern, p$repl, s, perl = TRUE, ignore.case = p$icase)
+      next
+    }
+    if (k < 0) {
+      # an ERROR per value is written, the result is blank and the step
+      # continues (-1E300 and below: invalid argument, see fn_policy)
+      if (k > -1e300) {
+        msg <- sprintf(
+          "ERROR: Argument 2 to the routine PRXCHANGE, the maximum number of replacements, must be nonnegative but the value is %s.",
+          trimws(sas_fmt_best(k, 12L))
         )
-        last <- st + len
+        for (j in seq_along(i)) {
+          rt_error(msg)
+        }
       }
-      paste0(out, substring(s, last))
-    },
-    ""
-  )
+      next
+    }
+    k <- trunc(k)
+    out[i] <- if (k == 0) s else prx_replace_first(s, p, k)
+  }
+  out
+}
+
+# The first `k` matches of the pattern `p` in each value replaced, every
+# match found in the original text and replaced on its own text (sub() of the
+# matched piece), all values at once.
+prx_replace_first <- function(s, p, k) {
+  # a missing value (from R code): stops, as the value-by-value code did
+  if (anyNA(s)) {
+    stop("missing value where TRUE/FALSE needed", call. = FALSE)
+  }
+  m <- gregexpr(p$pattern, s, perl = TRUE, ignore.case = p$icase)
+  st <- unlist(m, use.names = FALSE)
+  len <- unlist(lapply(m, attr, "match.length"), use.names = FALSE)
+  row <- rep.int(seq_along(s), lengths(m))
+  keep <- !is.na(st) & st > 0L & sequence(lengths(m)) <= k
+  out <- s
+  if (!any(keep)) {
+    return(out)
+  }
+  st <- st[keep]
+  len <- len[keep]
+  row <- row[keep]
+  piece <- substr(s[row], st, st + len - 1L)
+  rep_txt <- sub(p$pattern, p$repl, piece, perl = TRUE, ignore.case = p$icase)
+  # the text before each match: from the end of the previous match of the
+  # same value (or the start)
+  first <- !duplicated(row)
+  from <- c(1L, (st + len)[-length(st)])
+  from[first] <- 1L
+  seg <- paste0(substr(s[row], from, st - 1L), rep_txt)
+  last <- !duplicated(row, fromLast = TRUE)
+  rows <- row[last]
+  body <- vapply(split(seg, factor(row, levels = rows)), paste, "", collapse = "")
+  out[rows] <- paste0(body, substring(s[rows], (st + len)[last]))
+  out
 }
 
 # Numeric functions ------------------------------------------------------------
