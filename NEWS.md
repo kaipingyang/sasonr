@@ -1441,6 +1441,18 @@ the development version provides.
   `TIME`, `TOD`, `HHMM`, `MMSS` or `TIMEAMPM` now fails loud instead of
   giving an R error or a wrong text.
 
+* `TRANWRD` with a target or replacement that changes from row to row
+  (`tranwrd(s, f, t)` with variables `f` and `t`) replaces each row's own
+  target in vectorised steps; before, every row used the target and
+  replacement of the first row.
+
+* `TRANWRD`, `INDEXC`, `PRXMATCH`, `PRXCHANGE`, `INPUTC` and `INPUTN` work
+  on a whole vector at once, and `PUTN`, `PUTC`, `INPUTC` and `INPUTN` with
+  a format that changes from row to row write or read the values of each
+  format together. On 100,000 values they are 20 to several hundred times
+  faster; values, NOTEs and errors are unchanged. `TRANSLATE` with one pair
+  of lists costs less per call.
+
 * The checks of every `sas_f_*` call cost less per call (a quarter to a
   half less for a single value): the argument positions of each function
   are worked out once, when the package is loaded, and a format given as
