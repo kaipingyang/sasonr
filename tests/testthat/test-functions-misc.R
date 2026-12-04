@@ -121,5 +121,6 @@ test_that("TRANWRD with one target: blanks, empty and missing values", {
   if (isTRUE(l10n_info()[["UTF-8"]])) {
     expect_identical(sas_f_tranwrd(c(n = "stra\u00dfe"), "\u00df", "ss"), "strasse")
   }
-  expect_identical(sas_f_tranwrd(c("ab", "b"), "b", ""), c("a", ""))
+  # a replacement of zero length is one blank
+  expect_identical(sas_f_tranwrd(c("ab", "b"), "b", ""), c("a ", " "))
 })

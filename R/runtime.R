@@ -1463,11 +1463,15 @@ sas_f_tranwrd <- function(x, from, to) {
   if (length(a[[1L]]) && any(!nzchar(a[[2L]]), na.rm = TRUE)) {
     stop("zero-length pattern", call. = FALSE)
   }
+  # a replacement of zero length (TRIMN of a blank value) is one blank
+  to <- a[[3L]]
+  empty <- !is.na(to) & !nzchar(to)
+  to[empty] <- " "
   # every row at once: each occurrence of the row's target, left to right and
   # without overlaps, becomes the row's replacement (blanks kept on both); a
   # missing argument gives a missing result where it matters, as gsub() did
   # (a missing replacement leaves a value without the target unchanged)
-  stringi::stri_replace_all_fixed(a[[1L]], a[[2L]], a[[3L]])
+  stringi::stri_replace_all_fixed(a[[1L]], a[[2L]], to)
 }
 #' @export
 sas_f_coalescec <- function(...) {
