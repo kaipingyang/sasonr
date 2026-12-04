@@ -206,7 +206,7 @@ test_that("options without an effect on batch output run; the others fail loud",
   r0 <- sas_run(prog)
   for (o in c(
     "options orientation=landscape topmargin=1in leftmargin=0.5in;",
-    "options mautosource mrecall sasautos=(sasautos) noquotelenmax msglevel=i mergenoby=nowarn;"
+    "options mautosource mrecall sasautos=(sasautos) noquotelenmax msglevel=n mergenoby=nowarn;"
   )) {
     r <- sas_run(paste0(o, "\n", prog))
     expect_identical(r$listing, r0$listing)
@@ -217,7 +217,11 @@ test_that("options without an effect on batch output run; the others fail loud",
     "options noxwait;",
     "options nofmterr;",
     "options missing='ab';",
-    "options orientation=sideways;"
+    "options orientation=sideways;",
+    "options msglevel=i;",
+    "options missing='0';",
+    "options mindelimiter='#';",
+    "title0 'x';"
   )) {
     expect_error(sas_run(o), class = "sasonr_unsupported")
   }
@@ -250,4 +254,53 @@ test_that("OPTIONS SYMBOLGEN writes each resolved macro variable reference", {
     sas_run("options symbolgen; %let a1 = 1; %let i = 1; %put &&a&i;"),
     class = "sasonr_unsupported"
   )
+})
+
+test_that("an ODS OUTPUT request is an open destination; ODS _ALL_ CLOSE ends it", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  means <- "proc means data=a n mean;\n  var x;\nrun;\n"
+  r <- sas_run(paste0(
+    env_data,
+    "ods _all_ close;\nods output Summary=s;\n",
+    means,
+    "%put syserr=&syserr syscc=&syscc;"
+  ))
+  expect_false("WARNING: No output destinations active." %in% env_lines(r))
+  expect_true("s" %in% names(r$work))
+  expect_true("syserr=0 syscc=0" %in% env_lines(r))
+  r <- sas_run(paste0(env_data, "ods output Summary=s;\nods _all_ close;\n", means))
+  expect_true("WARNING: No output destinations active." %in% env_lines(r))
+  expect_false("s" %in% names(r$work))
+})
+
+test_that("a quoted item of a macro IN list keeps its delimiters", {
+  l <- env_lines(sas_run(paste(
+    "options minoperator;",
+    "%put r1=%eval('a b' in 'a b' c);",
+    "%put r2=%eval(b in 'a b' c);",
+    sep = "\n"
+  )))
+  expect_true(all(c("r1=1", "r2=0") %in% l))
+})
+
+test_that("OPTIONS MISSING= reaches %SYSFUNC and the steps of a script", {
+  l <- env_lines(sas_run("options missing='*'; %put r=%sysfunc(sum(.));"))
+  expect_true("r=*" %in% l)
+  # (%SYSEVALF of an operation on missing values: its NOTE is not written)
+  expect_error(sas_run("%put %sysevalf(.+1);"), class = "sasonr_unsupported")
+  prog <- "options missing='*';\ndata a; x = .; c = put(x, 4.); d = cats(x); run;\n"
+  for (td in c(FALSE, TRUE)) {
+    txt <- paste(as.character(sas_script(sas_translate(prog), tidy = td)), collapse = "\n")
+    env <- new.env()
+    suppressMessages(eval(parse(text = txt), envir = env))
+    a <- if (exists(".s", env)) {
+      sas_work(env$.s)$a
+    } else if (exists("s", env)) {
+      sas_work(env$s)$a
+    } else {
+      env$a
+    }
+    expect_identical(a$c, "   *")
+    expect_identical(a$d, "*")
+  }
 })

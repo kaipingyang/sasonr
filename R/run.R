@@ -1717,9 +1717,8 @@ title_styled_set <- function(cur, g) {
 # FILE= or ODS RTF document is written.
 ods_close_all <- function(eng, line) {
   s <- eng$session
-  if (length(s$ods_output)) {
-    abort_unsupported("ODS _ALL_ CLOSE with an ODS OUTPUT request pending", line)
-  }
+  # the OUTPUT destination closes too: pending ODS OUTPUT requests end
+  s$ods_output <- NULL
   if (!is.null(s$ods_html_file)) {
     engine_global(eng, list(type = "global", kind = "ods_html", open = FALSE, line = line))
   }
@@ -1732,9 +1731,14 @@ ods_close_all <- function(eng, line) {
 }
 
 # No destination receives procedure output: ODS _ALL_ CLOSE (or ODS LISTING
-# CLOSE with ODS HTML CLOSE) and no ODS HTML FILE= or RTF document open.
+# CLOSE with ODS HTML CLOSE), no ODS HTML FILE= or RTF document open and no
+# ODS OUTPUT request pending (the OUTPUT destination is open then).
 ods_no_destination <- function(s) {
-  !isTRUE(s$ods_listing) && !isTRUE(s$ods_html) && is.null(s$ods_html_file) && is.null(s$ods_rtf)
+  !isTRUE(s$ods_listing) &&
+    !isTRUE(s$ods_html) &&
+    is.null(s$ods_html_file) &&
+    is.null(s$ods_rtf) &&
+    !length(s$ods_output)
 }
 
 # The quote character of the quoted string of global statement `g` (its

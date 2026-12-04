@@ -97,6 +97,9 @@ parse_global_stmt <- function(p, open_code = FALSE) {
   g_err <- function(msg, what = "syntax") abort_global(msg, line, what, open_code)
   sp <- split_trailing_digits(low)
   if (sp$base %in% c("title", "footnote") && (is.na(sp$width) || sp$width <= 10)) {
+    if (!is.na(sp$width) && sp$width < 1) {
+      abort_unsupported(paste0(toupper(low), " statement"), line)
+    }
     return(parse_title_stmt(p, sp$base, if (is.na(sp$width)) 1L else sp$width, line))
   }
   # DM statement: a batch session has no windowing environment; the program
@@ -299,7 +302,11 @@ parse_global_stmt <- function(p, open_code = FALSE) {
         }
         if (opt == "missing") {
           v <- tk_val(p)
-          if (!tk_type(p) %in% c("str", "str_macro") || nchar(v, "bytes") > 1L) {
+          if (
+            !tk_type(p) %in% c("str", "str_macro") ||
+              nchar(v, "bytes") > 1L ||
+              grepl("[A-Za-z0-9_]", v)
+          ) {
             abort_unsupported(
               "OPTIONS MISSING= other than one quoted character or ''",
               line
@@ -309,7 +316,11 @@ parse_global_stmt <- function(p, open_code = FALSE) {
         }
         if (opt == "mindelimiter") {
           v <- tk_val(p)
-          if (!tk_type(p) %in% c("str", "str_macro") || nchar(v, "bytes") != 1L) {
+          if (
+            !tk_type(p) %in% c("str", "str_macro") ||
+              nchar(v, "bytes") != 1L ||
+              grepl("[-#+*/<>=()^~|&]", v)
+          ) {
             abort_unsupported("OPTIONS MINDELIMITER= other than one quoted character", line)
           }
           vals$mindelimiter <- v
@@ -326,7 +337,7 @@ parse_global_stmt <- function(p, open_code = FALSE) {
             line
           )
         }
-        if (opt == "msglevel" && !tk_low(p) %in% c("i", "n")) {
+        if (opt == "msglevel" && !identical(tk_low(p), "n")) {
           abort_unsupported(paste0("OPTIONS MSGLEVEL=", toupper(tk_val(p))), line)
         }
         # a margin: a number and an optional unit (IN, CM)

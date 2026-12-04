@@ -10,7 +10,8 @@ the development version provides.
 
   * `DM` statements change nothing.
   * `ODS LISTING CLOSE;` keeps procedure output out of the listing;
-    `ODS _ALL_ CLOSE;` closes every destination, and a procedure then writes
+    `ODS _ALL_ CLOSE;` closes every destination (pending ODS OUTPUT requests
+    included); a procedure with no destination open then writes
     "WARNING: No output destinations active." to the log.
   * `FOOTNOTE` and `FOOTNOTE1`-`FOOTNOTE10` put their lines at the bottom of
     each listing page.
@@ -24,7 +25,8 @@ the development version provides.
   * `OPTIONS MISSING=` sets the character written for missing numeric values.
   * `ORIENTATION=`, the margin options, `MAUTOSOURCE`, `MRECALL`,
     `SASAUTOS=`, `NOQUOTELENMAX`, `MERGENOBY=NOWARN` and `BYLINE` are
-    accepted.
+    accepted. `MSGLEVEL=I` is not available yet (its INFO lines are not
+    written).
 
 * Breaking: quoted strings of a `TITLE` statement are joined without a blank
   (`title 'a' 'b';` is the title "ab").

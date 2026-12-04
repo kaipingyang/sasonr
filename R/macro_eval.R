@@ -257,11 +257,7 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL", ses = NULL) {
       abort_unsupported(paste0("the macro IN operator with this list: ", mq_unmask(text)))
     }
     txt <- mq_unmask(txt)
-    items <- if (inop$delim == " ") {
-      strsplit(txt, "[ \t\n]+")[[1]]
-    } else {
-      strsplit(txt, inop$delim, fixed = TRUE)[[1]]
-    }
+    items <- mac_in_split(txt, inop$delim)
     items <- items[nzchar(items)]
     if (inop$delim != " " && any(grepl("^[ \t]|[ \t]$", items))) {
       abort_unsupported(paste0("a macro IN list item with blanks around it: ", txt))
@@ -403,6 +399,10 @@ mac_sysevalf <- function(text, conv = NULL, ses = NULL) {
     )
   }
   x <- v$value
+  # an operation on missing values writes a NOTE that is not implemented
+  if (is.na(x) && !v$single) {
+    abort_unsupported(paste0("%SYSEVALF of an operation on missing values: ", mq_unmask(text)))
+  }
   if (is.null(conv)) {
     return(mac_float_text(x))
   }
@@ -439,7 +439,8 @@ num_exp_sign <- function(cp, i, j) {
 # %SYSEVALF results: integers in full, otherwise BEST16.-style text.
 mac_float_text <- function(x) {
   if (is.na(x)) {
-    return(".")
+    # (OPTIONS MISSING=: its character)
+    return(miss_text(1L))
   }
   if (x == trunc(x) && abs(x) < 1e15) {
     return(sprintf("%.0f", x))
@@ -457,4 +458,35 @@ mac_dt_literal <- function(s) {
   kind <- c(d = "date", t = "time", dt = "datetime")[[tolower(m[4])]]
   v <- sas_parse_dt_literal(m[3], kind)
   if (is.na(v)) NULL else v
+}
+
+# The items of a macro IN list: split at the delimiter (a blank: runs of
+# blanks) outside quoted text ('a b' is one item).
+mac_in_split <- function(txt, delim) {
+  cp <- utf8ToInt(txt)
+  sep <- if (delim == " ") c(32L, 9L, 10L, 13L) else utf8ToInt(delim)
+  items <- character()
+  cur <- integer()
+  q <- 0L
+  for (c in cp) {
+    if (q != 0L) {
+      cur <- c(cur, c)
+      if (c == q) {
+        q <- 0L
+      }
+      next
+    }
+    if (c %in% c(34L, 39L)) {
+      q <- c
+      cur <- c(cur, c)
+      next
+    }
+    if (c %in% sep) {
+      items <- c(items, intToUtf8(cur))
+      cur <- integer()
+      next
+    }
+    cur <- c(cur, c)
+  }
+  c(items, intToUtf8(cur))
 }

@@ -1222,15 +1222,15 @@ format.sasonr_script <- function(x, ...) {
   fmt <- FALSE
   while (k <= length(x)) {
     nd <- x[[k]]
-    # user formats live in the session: later DATA steps stay there
-    if (identical(nd$verb, "proc") && grepl("^proc[[:space:]]+format\\b", tolower(nd$sas))) {
+    # user formats and OPTIONS MISSING= live in the session: later steps stay there
+    if (script_session_from(nd)) {
       fmt <- TRUE
     }
     if (fmt) {
       x[[k]]$tidy <- NULL
     }
     if (fmt && is.null(nd$why)) {
-      x[[k]]$why <- "the step can use user formats of the session"
+      x[[k]]$why <- "the step can use user formats or OPTIONS MISSING= of the session"
     }
     nd <- x[[k]]
     if (!is.null(nd$tidy)) {
@@ -1242,13 +1242,11 @@ format.sasonr_script <- function(x, ...) {
     }
     block <- list()
     while (k <= length(x) && (is.null(x[[k]]$tidy) || fmt)) {
-      if (
-        identical(x[[k]]$verb, "proc") && grepl("^proc[[:space:]]+format\\b", tolower(x[[k]]$sas))
-      ) {
+      if (script_session_from(x[[k]])) {
         fmt <- TRUE
       }
       if (fmt && !is.null(x[[k]]$tidy)) {
-        x[[k]]$why <- "the step can use user formats of the session"
+        x[[k]]$why <- "the step can use user formats or OPTIONS MISSING= of the session"
       }
       block <- c(block, list(x[[k]]))
       k <- k + 1L
@@ -1276,6 +1274,15 @@ format.sasonr_script <- function(x, ...) {
     fresh <- character()
   }
   unlist(strsplit(paste(out, collapse = "\n"), "\n", fixed = TRUE))
+}
+
+# A node after which the steps of the tidy form stay in the session: PROC
+# FORMAT (user formats) and an OPTIONS statement with MISSING= (the text of
+# missing values, miss_text()).
+script_session_from <- function(nd) {
+  t <- tolower(nd$sas %||% "")
+  (identical(nd$verb, "proc") && grepl("^proc[[:space:]]+format\\b", t)) ||
+    grepl("^[[:space:]]*options?\\b[^;]*\\bmissing[[:space:]]*=", t)
 }
 
 script_tidy_title <- function(nd) {
