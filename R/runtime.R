@@ -1387,17 +1387,48 @@ sas_f_indexc <- function(x, ...) {
   if (chr_any_wide(x, ...)) {
     return(chr_bytes_call("indexc", sys.function(), list(x, ...)))
   }
-  # the characters of all excerpts form one set (INDEXC(source, excerpt-1, ..., excerpt-n))
+  # the characters of all excerpts form one set (INDEXC(source, excerpt-1,
+  # ..., excerpt-n)); the first character of the source in the set, 0 when
+  # none: one regular-expression character class (every character written
+  # as its code point) per distinct set of excerpts.  A missing value is one
+  # character of its own (a missing source is found only in a set with a
+  # missing excerpt).
   ab <- rlang::exec(recycle_n, as_sas_chr(x), !!!lapply(list(...), as_sas_chr))
-  vapply(
-    seq_along(ab[[1]]),
-    function(i) {
-      set <- unlist(lapply(ab[-1], function(e) strsplit(e[i], "")[[1]]))
-      w <- which(strsplit(ab[[1]][i], "")[[1]] %in% set)
-      if (length(w) == 0) 0 else as.numeric(w[1])
-    },
-    numeric(1)
-  )
+  n <- length(ab[[1L]])
+  out <- numeric(n)
+  if (n == 0L || length(ab) < 2L) {
+    return(out)
+  }
+  na_ch <- "\ufdd0"
+  if (anyNA(unlist(ab))) {
+    if (any(grepl(na_ch, unlist(ab), fixed = TRUE))) {
+      abort_unsupported("INDEXC of a missing value together with the character U+FDD0")
+    }
+    ab <- lapply(ab, function(v) {
+      v[is.na(v)] <- na_ch
+      v
+    })
+  }
+  ex <- ab[-1L]
+  loc <- if (all(lengths(list(...)) == 1L)) {
+    list(seq_len(n))
+  } else {
+    vctrs::vec_group_loc(vctrs::new_data_frame(
+      stats::setNames(ex, paste0("e", seq_along(ex))),
+      n = n
+    ))$loc
+  }
+  for (i in loc) {
+    cp <- unique(utf8ToInt(paste(vapply(ex, `[[`, "", i[1L]), collapse = "")))
+    if (!length(cp)) {
+      next
+    }
+    cls <- paste0("[", paste0("\\x{", sprintf("%x", cp), "}", collapse = ""), "]")
+    k <- stringi::stri_locate_first_regex(ab[[1L]][i], cls)[, 1L]
+    k[is.na(k)] <- 0L
+    out[i] <- k
+  }
+  out
 }
 #' @export
 sas_f_length <- function(x) {
@@ -1427,15 +1458,16 @@ sas_f_tranwrd <- function(x, from, to) {
   if (chr_any_wide(x, from, to)) {
     return(chr_bytes_call("tranwrd", sys.function(), list(x, from, to), chr = TRUE))
   }
-  x <- as_sas_chr(x)
-  # one target and one replacement: a single vectorised gsub(); its result
-  # carries no attributes, like the element-wise path
-  if (length(x) > 0L && length(from) == 1L && length(to) == 1L) {
-    out <- gsub(from, to, x, fixed = TRUE)
-    attributes(out) <- NULL
-    return(out)
+  a <- recycle_n(as_sas_chr(x), from, to)
+  # a target of zero length (not a SAS value) is an error, as before
+  if (length(a[[1L]]) && any(!nzchar(a[[2L]]), na.rm = TRUE)) {
+    stop("zero-length pattern", call. = FALSE)
   }
-  vapply(x, function(s) gsub(from, to, s, fixed = TRUE), character(1), USE.NAMES = FALSE)
+  # every row at once: each occurrence of the row's target, left to right and
+  # without overlaps, becomes the row's replacement (blanks kept on both); a
+  # missing argument gives a missing result where it matters, as gsub() did
+  # (a missing replacement leaves a value without the target unchanged)
+  stringi::stri_replace_all_fixed(a[[1L]], a[[2L]], a[[3L]])
 }
 #' @export
 sas_f_coalescec <- function(...) {
