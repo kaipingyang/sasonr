@@ -934,6 +934,36 @@ sas_f_translate <- function(x, ...) {
 # at the same position of the to list, or a blank beyond its end.  A missing
 # argument is one character written "NA".
 translate_pair <- function(x, to, from) {
+  if (
+    is.character(x) &&
+      length(x) > 0L &&
+      !anyNA(x) &&
+      is.character(to) &&
+      length(to) == 1L &&
+      !is.na(to) &&
+      is.character(from) &&
+      length(from) == 1L &&
+      !is.na(from) &&
+      all(stringi::stri_enc_isascii(c(to, from))) &&
+      all(stringi::stri_enc_isascii(x))
+  ) {
+    # one pair for all rows: the first occurrence of each from character
+    # with the to character at its position (a blank beyond the end of to)
+    fc <- strsplit(from, "", fixed = TRUE)[[1]]
+    if (!length(fc)) {
+      attributes(x) <- NULL
+      return(x)
+    }
+    tc <- c(strsplit(to, "", fixed = TRUE)[[1]], rep(" ", length(fc)))[seq_along(fc)]
+    keep <- !duplicated(fc)
+    out <- stringi::stri_trans_char(
+      x,
+      paste(fc[keep], collapse = ""),
+      paste(tc[keep], collapse = "")
+    )
+    attributes(out) <- NULL
+    return(out)
+  }
   a <- recycle_n(x, to, from)
   n <- length(a[[1]])
   if (n == 0L) {
@@ -1770,9 +1800,130 @@ mod_domain_check <- function(fname, a, b, exact_only, fuzz_zero = NULL) {
   invisible()
 }
 
+# Order statistics (MEDIAN, LARGEST, SMALLEST, PCTL) ---------------------------
+#
+# The non-missing values of every row of the argument matrix in ascending (or
+# descending) order, missing values last: one radix ordering of (row, value)
+# for the whole matrix; equal values keep their argument order.
+row_sorted <- function(m, decreasing = FALSE) {
+  nr <- nrow(m)
+  nc <- ncol(m)
+  if (!nr || !nc) {
+    return(m)
+  }
+  v <- as.vector(m)
+  o <- collapse::radixorder(rep.int(seq_len(nr), nc), if (decreasing) -v else v, na.last = TRUE)
+  matrix(v[o], nr, nc, byrow = TRUE)
+}
+
+# The value at position j of every sorted row (missing where j is NA).
+row_pick <- function(s, j) {
+  out <- rep(NA_real_, nrow(s))
+  ok <- which(!is.na(j))
+  out[ok] <- s[cbind(ok, j[ok])]
+  out
+}
+
+# Positions of the result among n sorted values: j1 alone, or the mean of j1
+# and j2.  MEDIAN: the middle value, or the mean of the two middle values.
+median_pos <- function(n) {
+  odd <- n %% 2 == 1
+  list(
+    j1 = ifelse(n == 0, NA_real_, ifelse(odd, (n + 1) / 2, n / 2)),
+    j2 = ifelse(n > 0 & !odd, n / 2 + 1, NA_real_)
+  )
+}
+
+# PCTL (definition 5): with np = n p / 100 and j its integer part, the value
+# j + 1 when np has a fraction (above 1E-12), else the mean of the values j
+# and j + 1 (the first value for j = 0, the last for j = n).
+pctl_pos <- function(p, n) {
+  q <- p / 100
+  j1 <- j2 <- rep(NA_real_, length(n))
+  ok <- !is.na(q) & n > 0 & q >= 0 & q <= 1
+  np <- n * q
+  j <- floor(np)
+  frac <- ok & np - j > 1e-12
+  j1[frac] <- pmin(n[frac], j[frac] + 1)
+  rest <- ok & !frac
+  lo <- rest & j == 0
+  j1[lo] <- 1
+  hi <- rest & j >= n
+  j1[hi] <- n[hi]
+  mid <- which(rest & j > 0 & j < n)
+  j1[mid] <- j[mid]
+  j2[mid] <- j[mid] + 1
+  list(j1 = j1, j2 = j2)
+}
+
+# Policy codes (fn_policy.R) of order statistics: "?" where the result is a
+# zero picked among zeros of both signs (which zero is returned is not
+# established; the mean of two zeros is -0 only when both are -0), "inv"
+# where the sum of the two values of a mean overflows (an invalid argument),
+# and, for MEDIAN (`median`), "?" where a value of the mean or the mean is a
+# subnormal number.  Only rows that can have such a result are sorted.
+os_dom <- function(m, pos, decreasing = FALSE, median = FALSE) {
+  nr <- nrow(m)
+  out <- rep("ok", nr)
+  if (!nr || !ncol(m)) {
+    return(out)
+  }
+  am <- abs(m)
+  # no zero, no huge value (and for MEDIAN no tiny value): nothing to check
+  sp <- if (median) am < 2^-1020 | am >= 2^1022 else am == 0 | am >= 2^1022
+  if (!any(sp, na.rm = TRUE)) {
+    return(out)
+  }
+  isz <- !is.na(m) & m == 0
+  neg <- isz & 1 / m < 0
+  nneg <- rowSums(neg)
+  npos <- rowSums(isz) - nneg
+  big <- rowSums(am >= 2^1022, na.rm = TRUE) > 0
+  tiny <- if (median) rowSums(m != 0 & am < 2^-1020, na.rm = TRUE) > 0 else FALSE
+  rows <- which((nneg > 0 & npos > 0) | big | tiny)
+  if (!length(rows)) {
+    return(out)
+  }
+  s <- row_sorted(m[rows, , drop = FALSE], decreasing)
+  a <- row_pick(s, pos$j1[rows])
+  b <- row_pick(s, pos$j2[rows])
+  pair <- !is.na(b)
+  nn <- nneg[rows]
+  np <- npos[rows]
+  sub <- function(x) !is.na(x) & x != 0 & abs(x) < 2^-1022
+  r <- (a + b) / 2
+  code <- rep("ok", length(rows))
+  code[pair & is.finite(a) & is.finite(b) & is.infinite(a + b)] <- "inv"
+  zero1 <- !pair & !is.na(a) & a == 0 & nn > 0 & np > 0
+  zero2 <- pair & a == 0 & b == 0 & nn >= 2 & np > 0
+  code[zero1 | zero2] <- "?"
+  if (median) {
+    code[pair & (sub(a) | sub(b) | sub(r))] <- "?"
+  }
+  out[rows] <- code
+  out
+}
+
+# The result at the positions `pos` of the sorted rows; a mean of two values
+# is their sum divided by 2 (one rounding).
+os_value <- function(m, pos, decreasing = FALSE) {
+  s <- row_sorted(m, decreasing)
+  out <- row_pick(s, pos$j1)
+  two <- which(!is.na(pos$j2))
+  if (length(two)) {
+    b <- s[cbind(two, pos$j2[two])]
+    out[two] <- (out[two] + b) / 2
+  }
+  out
+}
+
 #' @export
 sas_f_median <- function(...) {
-  row_stat(function(v) if (length(v) == 0) NA_real_ else stats::median(v), ...)
+  m <- num_args(...)
+  if (!nrow(m)) {
+    return(numeric())
+  }
+  os_value(m, median_pos(rowSums(!is.na(m))))
 }
 # DATA step moment functions: the moment kernel (stats_exact.R) with the
 # DATA step derivation.  CSS and what follows from it (VAR, STD, STDERR, CV,
@@ -1817,7 +1968,17 @@ sas_f_stderr <- function(...) ds_moments("stderr", num_args(...))$stderr
 sas_f_cv <- function(...) ds_moments("cv", num_args(...))$cv
 #' @export
 sas_f_range <- function(...) {
-  row_stat(function(v) if (length(v) == 0) NA_real_ else max(v) - min(v), ...)
+  m <- num_args(...)
+  if (!nrow(m)) {
+    return(numeric())
+  }
+  # the largest minus the smallest non-missing value (kit's parallel maximum
+  # and minimum keep the first of equal values); all missing: missing
+  cols <- lapply(seq_len(ncol(m)), function(j) m[, j])
+  out <- rlang::exec(kit::fpmax, !!!cols, na.rm = TRUE) -
+    rlang::exec(kit::fpmin, !!!cols, na.rm = TRUE)
+  out[rowSums(!is.na(m)) == 0] <- NA_real_
+  out
 }
 #' @export
 sas_f_css <- function(...) ds_moments("css", num_args(...))$css
@@ -1873,16 +2034,17 @@ sas_f_skewness <- function(...) {
 sas_f_kurtosis <- function(...) ds_moments("kurtosis", num_args(...))$kurt
 
 kth <- function(k, m, decreasing) {
-  kk <- rep_len(k, nrow(m))
-  vapply(
-    seq_len(nrow(m)),
-    function(i) {
-      v <- sort(m[i, !is.na(m[i, ])], decreasing = decreasing)
-      j <- trunc(kk[i])
-      if (is.na(j) || j < 1 || j > length(v)) NA_real_ else v[j]
-    },
-    0
-  )
+  if (!nrow(m)) {
+    return(numeric())
+  }
+  # the k-th value (k truncated) of the sorted non-missing values
+  os_value(m, kth_pos(k, m), decreasing)
+}
+kth_pos <- function(k, m) {
+  j <- trunc(rep_len(k, nrow(m)))
+  n <- rowSums(!is.na(m))
+  j[is.na(j) | j < 1 | j > n] <- NA_real_
+  list(j1 = j, j2 = rep(NA_real_, length(j)))
 }
 #' @export
 sas_f_largest <- function(k, ...) kth(k, num_args(...), TRUE)
@@ -3853,31 +4015,10 @@ sas_f_nvalid <- function(x, opt = "v7") {
 #' @export
 sas_f_pctl <- function(p, ...) {
   m <- num_args(...)
-  pp <- rep_len(p, nrow(m))
-  vapply(
-    seq_len(nrow(m)),
-    function(i) {
-      v <- sort(m[i, !is.na(m[i, ])])
-      n <- length(v)
-      q <- pp[i] / 100
-      if (n == 0 || is.na(q) || q < 0 || q > 1) {
-        return(NA_real_)
-      }
-      np <- n * q
-      j <- floor(np)
-      if (np - j > 1e-12) {
-        return(v[min(n, j + 1)])
-      }
-      if (j == 0) {
-        return(v[1])
-      }
-      if (j >= n) {
-        return(v[n])
-      }
-      (v[j] + v[j + 1]) / 2
-    },
-    0
-  )
+  if (!nrow(m)) {
+    return(numeric())
+  }
+  os_value(m, pctl_pos(rep_len(p, nrow(m)), rowSums(!is.na(m))))
 }
 
 fn_table <- utils::modifyList(

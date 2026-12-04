@@ -42,15 +42,26 @@ dom_n <- function(args, k) {
 dom_or <- function(...) {
   cs <- list(...)
   out <- cs[[1]]
+  attributes(out) <- NULL
   for (c in cs[-1]) {
-    out <- ifelse(out == "ok", c, out)
+    i <- which(out == "ok")
+    out[i] <- rep_len(c, length(out))[i]
   }
   out
 }
-code_if <- function(cond, code) ifelse(!is.na(cond) & cond, code, "ok")
+code_if <- function(cond, code) {
+  out <- rep("ok", length(cond))
+  out[which(cond)] <- code
+  out
+}
 # |x| <= ok: valid; |x| >= bad: `code`; in between: undetermined ("?")
 dom_huge <- function(x, ok, bad = 1e300, code = "inv") {
-  ifelse(is.na(x) | abs(x) <= ok, "ok", ifelse(abs(x) >= bad, code, "?"))
+  ax <- abs(x)
+  out <- rep("ok", length(x))
+  far <- which(!(is.na(x) | ax <= ok))
+  out[far] <- "?"
+  out[far[ax[far] >= bad]] <- code
+  out
 }
 dom_all_huge <- function(args, ok, bad = 1e300, code = "inv") {
   out <- rep("ok", max(lengths(args)))
@@ -65,15 +76,20 @@ sas_date_ok <- function(d) !is.na(d) & floor(d) >= -138061 & floor(d) <= 6589335
 # date and time parts: valid SAS dates (else invalid), huge values invalid
 dom_date <- function(args) {
   x <- dom_n(args, 1)
-  ifelse(
-    is.na(x) | sas_date_ok(x),
-    "ok",
-    ifelse(abs(x) >= 1e300 | floor(x) == -138062 | floor(x) == 6589336, "inv", "?")
-  )
+  out <- rep("ok", length(x))
+  far <- which(!(is.na(x) | sas_date_ok(x)))
+  y <- x[far]
+  out[far] <- "?"
+  out[far[abs(y) >= 1e300 | floor(y) == -138062 | floor(y) == 6589336]] <- "inv"
+  out
 }
 dom_date_huge <- function(args) {
   x <- dom_n(args, 1)
-  ifelse(is.na(x) | sas_date_ok(x), "ok", ifelse(abs(x) >= 1e300, "inv", "?"))
+  out <- rep("ok", length(x))
+  far <- which(!(is.na(x) | sas_date_ok(x)))
+  out[far] <- "?"
+  out[far[abs(x[far]) >= 1e300]] <- "inv"
+  out
 }
 dom_time <- function(args) dom_huge(dom_n(args, 1), 1e10)
 dom_datetime <- function(args) {
@@ -89,29 +105,28 @@ dom_stat <- function(need, zero_var = FALSE, zero_mean = FALSE) {
   force(need)
   function(args) {
     m <- args_matrix(lapply(args, as.numeric))
-    vapply(
-      seq_len(nrow(m)),
-      function(i) {
-        v <- m[i, !is.na(m[i, ])]
-        if (any(abs(v) >= 1e300)) {
-          return("inv")
-        }
-        if (any(abs(v) > 1e150)) {
-          return("?")
-        }
-        if (length(v) < need) {
-          return("mv")
-        }
-        if (zero_var && length(unique(v)) == 1L) {
-          return("inv")
-        }
-        if (zero_mean && mean(v) == 0) {
-          return("inv")
-        }
-        "ok"
-      },
-      ""
-    )
+    nr <- nrow(m)
+    if (!nr) {
+      return(character())
+    }
+    am <- abs(m)
+    n <- rowSums(!is.na(m))
+    out <- rep("ok", nr)
+    if (zero_mean) {
+      # the mean as R's mean() computes it (long double sum) is 0
+      out[n >= need & rowMeans(m, na.rm = TRUE) == 0] <- "inv"
+    }
+    if (zero_var) {
+      # one distinct value (0 and -0 are equal)
+      cols <- lapply(seq_len(ncol(m)), function(j) m[, j])
+      same <- rlang::exec(kit::fpmax, !!!cols, na.rm = TRUE) ==
+        rlang::exec(kit::fpmin, !!!cols, na.rm = TRUE)
+      out[n >= need & n >= 1 & same %in% TRUE] <- "inv"
+    }
+    out[n < need] <- "mv"
+    out[rowSums(am > 1e150, na.rm = TRUE) > 0] <- "?"
+    out[rowSums(am >= 1e300, na.rm = TRUE) > 0] <- "inv"
+    out
   }
 }
 
@@ -296,7 +311,12 @@ fn_policy <- list(
     nan = "none"
   ),
   # order statistics: the index must be an integer from 1 to the number of (non-missing) values
-  largest = fpol("math", pos = 1L, dom = function(a) kth_dom(a, FALSE), nan = "none"),
+  largest = fpol(
+    "math",
+    pos = 1L,
+    dom = function(a) kth_dom(a, FALSE, decreasing = TRUE),
+    nan = "none"
+  ),
   smallest = fpol("math", pos = 1L, dom = function(a) kth_dom(a, FALSE), nan = "none"),
   # dates: mdy, datdif, yrdif
   mdy = fpol("mv", dom = function(a) dom_all_huge(a, 1e15, 1e300, "inv"), nan = "inv"),
@@ -473,7 +493,25 @@ fn_policy <- list(
     pos = 1L,
     dom = function(a) {
       p <- dom_n(a, 1)
-      code_if(p < 0 | p > 100, "math")
+      out <- code_if(p < 0 | p > 100, "math")
+      # the sum of the two values of a mean overflows, a zero picked among
+      # zeros of both signs (os_dom())
+      m <- args_matrix(lapply(a[-1], as.numeric))
+      if (!nrow(m) || !length(out)) {
+        return(out)
+      }
+      pos <- pctl_pos(rep_len(p, nrow(m)), rowSums(!is.na(m)))
+      dom_or(out, rep_len(os_dom(m, pos), length(out)))
+    },
+    nan = "none"
+  ),
+  # MEDIAN: the sum of the two middle values overflows (an invalid argument);
+  # a zero picked among zeros of both signs and subnormal values of a mean are
+  # not supported (os_dom())
+  median = fpol(
+    dom = function(a) {
+      m <- args_matrix(lapply(a, as.numeric))
+      os_dom(m, median_pos(rowSums(!is.na(m))), median = TRUE)
     },
     nan = "none"
   ),
@@ -811,27 +849,34 @@ for (nm in c(
   fn_policy[[nm]] <- fpol(dom = function(a) dom_huge(dom_n(a, 2), 2^31 - 1), nan = "none")
 }
 
-kth_dom <- function(a, count_missing) {
+kth_dom <- function(a, count_missing, decreasing = FALSE) {
   k <- dom_n(a, 1)
   m <- args_matrix(lapply(a[-1], as.numeric))
   n <- if (count_missing) rep(ncol(m), nrow(m)) else rowSums(!is.na(m))
   n <- rep_len(n, length(k))
   # no non-missing value at all: missing result with the missing-values NOTE
-  dom_or(
+  out <- dom_or(
     code_if(!count_missing & n == 0 & int_ok(k) & k >= 1, "mv"),
     code_if(!int_ok(k) | k < 1 | k > n, "math")
   )
+  if (count_missing || !length(out)) {
+    return(out)
+  }
+  # LARGEST and SMALLEST: a zero picked among zeros of both signs (os_dom())
+  dom_or(out, rep_len(os_dom(m, kth_pos(k, m), decreasing), length(out)))
 }
 # values above 1e100 or below 1e-100 (other than 0) are not supported
 mean_extreme <- function(a) {
   m <- args_matrix(lapply(a, as.numeric))
-  code_if(
-    apply(m, 1, function(r) {
-      v <- r[!is.na(r)]
-      length(unique(v)) > 1 && any(abs(v) > 1e100 | (v != 0 & abs(v) < 1e-100))
-    }),
-    "?"
-  )
+  if (!nrow(m)) {
+    return(character())
+  }
+  # two or more distinct values (0 and -0 are equal)
+  cols <- lapply(seq_len(ncol(m)), function(j) m[, j])
+  differ <- rlang::exec(kit::fpmax, !!!cols, na.rm = TRUE) !=
+    rlang::exec(kit::fpmin, !!!cols, na.rm = TRUE)
+  ext <- rowSums(abs(m) > 1e100 | (m != 0 & abs(m) < 1e-100), na.rm = TRUE) > 0
+  code_if(differ %in% TRUE & ext, "?")
 }
 # the optional width and decimals of PUTC/PUTN/INPUTC/INPUTN: a missing or huge
 # value is ignored, an integer >= 1 is used, 0 or a fraction gives a blank result
@@ -866,7 +911,10 @@ all_missing_mv <- function(a) {
 }
 mean_neg <- function(a) {
   m <- args_matrix(lapply(a, as.numeric))
-  code_if(apply(m, 1, function(r) any(r < 0, na.rm = TRUE)), "math")
+  if (!nrow(m)) {
+    return(character())
+  }
+  code_if(rowSums(m < 0, na.rm = TRUE) > 0, "math")
 }
 bit_dom <- function(a) {
   out <- rep("ok", max(lengths(a)))

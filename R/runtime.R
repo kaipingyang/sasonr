@@ -536,11 +536,7 @@ sas_f_n <- function(...) {
     return(out)
   }
   cols <- args_cols(args)
-  out <- numeric(length(cols[[1L]]))
-  for (v in cols) {
-    out <- out + !is.na(v)
-  }
-  out
+  length(cols) - as.numeric(rlang::exec(kit::pcountNA, !!!cols))
 }
 #' @export
 sas_f_nmiss <- function(...) {
@@ -553,11 +549,7 @@ sas_f_nmiss <- function(...) {
     return(out)
   }
   cols <- args_cols(args)
-  out <- numeric(length(cols[[1L]]))
-  for (v in cols) {
-    out <- out + is.na(v)
-  }
-  out
+  as.numeric(rlang::exec(kit::pcountNA, !!!cols))
 }
 #' @export
 sas_f_mean <- function(...) {
@@ -608,12 +600,15 @@ min_max <- function(args, max) {
     return(as.numeric(out))
   }
   cols <- args_cols(args)
-  out <- rep(NA_real_, length(cols[[1L]]))
-  for (v in cols) {
-    ok <- !is.na(v)
-    take <- ok & (is.na(out) | (if (max) v > out else v < out))
-    out[take] <- v[take]
+  # kit's parallel minimum and maximum skip missing values (special missing
+  # values too) and keep the first of equal values (MIN(-0, 0) is -0); all
+  # missing: a plain missing value
+  out <- if (max) {
+    rlang::exec(kit::fpmax, !!!cols, na.rm = TRUE)
+  } else {
+    rlang::exec(kit::fpmin, !!!cols, na.rm = TRUE)
   }
+  out[is.na(out)] <- NA_real_
   out
 }
 #' @export
@@ -699,11 +694,12 @@ sas_f_mod <- function(a, b, .at = NULL) {
 sas_f_missing <- function(x) as.numeric(sas_is_missing(x))
 #' @export
 sas_f_coalesce <- function(...) {
-  m <- args_matrix(list(...))
-  apply(m, 1, function(r) {
-    v <- r[!is.na(r)]
-    if (length(v) == 0) NA_real_ else v[1]
-  })
+  # the first argument that is not missing (special missing values are
+  # missing); all missing: a plain missing value
+  cols <- args_cols(list(...))
+  out <- data.table::fcoalesce(cols)
+  out[is.na(out)] <- NA_real_
+  out
 }
 
 # Character functions -----------------------------------------------------
@@ -1376,8 +1372,15 @@ sas_f_index <- function(x, s) {
     return(chr_bytes_call("index", sys.function(), list(x, s)))
   }
   ab <- recycle2(as_sas_chr(x), s)
-  out <- mapply(function(a, b) regexpr(b, a, fixed = TRUE)[1], ab[[1]], ab[[2]], USE.NAMES = FALSE)
-  as.numeric(pmax(out, 0L))
+  # one fixed search per distinct excerpt
+  a <- ab[[1]]
+  out <- rep(NA_real_, length(a))
+  g <- vctrs::vec_group_loc(ab[[2]])
+  for (j in seq_along(g$loc)) {
+    i <- g$loc[[j]]
+    out[i] <- regexpr(g$key[j], a[i], fixed = TRUE)
+  }
+  as.numeric(pmax(out, 0))
 }
 #' @export
 sas_f_indexc <- function(x, ...) {
@@ -1439,15 +1442,30 @@ sas_f_coalescec <- function(...) {
   parts <- lapply(list(...), as_sas_chr)
   n <- max(lengths(parts))
   parts <- lapply(parts, rep_len, n)
-  vapply(
-    seq_len(n),
-    function(i) {
-      v <- vapply(parts, `[`, character(1), i)
-      v <- v[nzchar(chr_rtrim(v))]
-      if (length(v) == 0) "" else v[1]
-    },
-    character(1)
-  )
+  # every argument is text (as the element-wise code required)
+  bad <- which(!vapply(parts, is.character, TRUE))
+  if (length(bad) && n > 0L) {
+    stop(
+      sprintf(
+        "values must be type 'character',\n but FUN(X[[%d]]) result is type '%s'",
+        bad[1L],
+        typeof(parts[[bad[1L]]])
+      ),
+      call. = FALSE
+    )
+  }
+  # the first argument that is not blank, else ""
+  out <- character(n)
+  todo <- seq_len(n)
+  for (v in parts) {
+    if (!length(todo)) {
+      break
+    }
+    hit <- nzchar(chr_rtrim(v[todo]))
+    out[todo[hit]] <- v[todo[hit]]
+    todo <- todo[!hit]
+  }
+  out
 }
 #' @export
 sas_f_reverse <- function(x) {
@@ -1543,13 +1561,32 @@ greg_to_sas_day <- function(g) g - findInterval(g, skip4000_g)
 # One field of civil(); each computes only what it needs (the weekday needs
 # no calendar).
 date_part <- function(x, what) {
-  out <- if (what == "wday") {
-    (floor(as.numeric(x)) + 5) %% 7 + 1 # 1 = Sunday
-  } else {
-    civil_ymd(x)[[switch(what, year = "y", month = "m", day = "d")]]
+  if (what == "wday") {
+    out <- as.numeric((floor(as.numeric(x)) + 5) %% 7 + 1) # 1 = Sunday
+    out[is.na(x)] <- NA_real_
+    return(out)
   }
-  out <- as.numeric(out)
-  out[is.na(x)] <- NA_real_
+  # the Gregorian day of the SAS calendar (sas_day_to_greg()); from 32 values
+  # on as a data.table IDate (days from 1970-01-01, an integer), whose date
+  # parts are faster than the calendar arithmetic of greg_civil(); days
+  # beyond the integer range and infinite days take greg_civil()
+  g <- sas_day_to_greg(floor(as.numeric(x)))
+  out <- rep(NA_real_, length(g))
+  near <- !is.na(g) & abs(g) < 2e9 & length(g) >= 32L
+  ok <- which(near)
+  if (length(ok)) {
+    d <- structure(as.integer(g[ok] - 3653), class = c("IDate", "Date"))
+    out[ok] <- switch(
+      what,
+      year = data.table::year(d),
+      month = data.table::month(d),
+      day = data.table::mday(d)
+    )
+  }
+  far <- which(!is.na(g) & !near)
+  if (length(far)) {
+    out[far] <- greg_civil(g[far])[[switch(what, year = "y", month = "m", day = "d")]]
+  }
   out
 }
 from_ymd <- function(y, m, d) {
