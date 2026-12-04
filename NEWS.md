@@ -1411,6 +1411,42 @@ the development version provides.
   for central distributions. On 100,000 values they are 10 to 100 times
   faster; values, NOTEs and errors are unchanged.
 
+* `MEDIAN`, `LARGEST`, `SMALLEST`, `PCTL`, `RANGE`, `COALESCE`,
+  `COALESCEC`, `INDEX`, `MIN`, `MAX`, `N`, `NMISS`, `YEAR`, `MONTH` and
+  `DAY`, and `TRANSLATE` with one pair of lists, work on a whole vector at
+  once. `MEDIAN`, `LARGEST`, `SMALLEST` and `PCTL` are 25 to 40 times
+  faster on 100,000 rows, `COALESCE` several hundred times. data.table and
+  kit are now in Imports.
+
+* `MEDIAN` of an even number of values adds the two middle values and
+  divides by 2, with one rounding; before, the last bit could differ when
+  the two values were far apart. `MEDIAN(-0, -0)` is -0. When the sum of
+  the two middle values overflows, `MEDIAN` and `PCTL` write the "Invalid
+  argument" NOTE, set `_ERROR_` and return a missing value; before, `MEDIAN`
+  returned a number and `PCTL` an infinite value.
+
+* `MEDIAN`, `LARGEST`, `SMALLEST` and `PCTL` fail loud when the result is a
+  zero picked among zeros of both signs (`MEDIAN(0, -0, 0)`): which of
+  them the function returns is not documented. `MEDIAN` also fails loud
+  when a value of the two middle values, or their mean, is a subnormal
+  number.
+
+* `STD`, `VAR`, `KURTOSIS` and the other moment functions called on vectors
+  no longer stop when a row has fewer than four non-missing values.
+
+* The numeric formats (`w.d`, `Z`, `COMMA`, `COMMAX`, `DOLLAR`, `DOLLARX`,
+  `PERCENT`, `NEGPAREN`, `PVALUE`, `E`, `D`, `HEX16.`) and all date, time
+  and datetime formats write a whole vector at once. `PUT` and the listing
+  and HTML output of procedures are 20 to 70 times faster on 100,000
+  values; texts and errors are unchanged. An infinite value from R in `E`,
+  `TIME`, `TOD`, `HHMM`, `MMSS` or `TIMEAMPM` now fails loud instead of
+  giving an R error or a wrong text.
+
+* The checks of every `sas_f_*` call cost less per call (a quarter to a
+  half less for a single value): the argument positions of each function
+  are worked out once, when the package is loaded, and a format given as
+  text is read once.
+
 * Every call of a `sas_f_*` function goes through the same checks, whoever
   makes it: R code, a step written by hand for `sas_data_step()`, or a
   translated program. Before, a call inside a running session was checked
