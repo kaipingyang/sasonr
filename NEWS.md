@@ -1413,8 +1413,7 @@ the development version provides.
 
 * `MEDIAN`, `LARGEST`, `SMALLEST`, `PCTL`, `RANGE`, `COALESCE`,
   `COALESCEC`, `INDEX`, `MIN`, `MAX`, `N`, `NMISS`, `YEAR`, `MONTH` and
-  `DAY`, and `TRANSLATE` with one pair of lists, work on a whole vector at
-  once. `MEDIAN`, `LARGEST`, `SMALLEST` and `PCTL` are 25 to 40 times
+  `DAY` work on a whole vector at once. `MEDIAN`, `LARGEST`, `SMALLEST` and `PCTL` are 25 to 40 times
   faster on 100,000 rows, `COALESCE` several hundred times. data.table and
   kit are now in Imports.
 

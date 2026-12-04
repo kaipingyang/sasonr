@@ -24,7 +24,7 @@ test_that("COALESCE and COALESCEC match the previous implementation", {
   x[sample(400, 100)] <- "   "
   y[sample(400, 50)] <- ""
   expect_same_as_prev(impl3("coalescec")(x, y, "z"), prev_coalescec(x, y, "z"))
-  expect_same_as_prev(impl3("coalescec")(x, NA, y), prev_coalescec(x, NA, y))
+  expect_error(impl3("coalescec")(x, NA, y), class = "sasonr_argument_error")
   expect_same_as_prev(impl3("coalescec")(" ", ""), prev_coalescec(" ", ""))
   expect_same_as_prev(impl3("coalescec")(character(), "a"), prev_coalescec(character(), "a"))
   expect_same_as_prev(impl3("coalescec")(c(1, NA), "a"), prev_coalescec(c(1, NA), "a"))
@@ -209,8 +209,12 @@ test_that("YEAR, MONTH and DAY match the previous implementation", {
   for (w in c("year", "month", "day", "wday")) {
     expect_same_as_prev(date_part(d, w), prev_date_part(d, w), w)
     expect_same_as_prev(date_part(d[1], w), prev_date_part(d[1], w), w)
-    # short vectors (calendar arithmetic) with the edge values
-    expect_same_as_prev(date_part(d[3490:3520], w), prev_date_part(d[3490:3520], w), w)
+    # one kernel at every length: each value as in a long vector
+    for (len in c(1L, 31L, 32L, 1000L)) {
+      dd <- d[seq(3521L - len, length.out = len)]
+      expect_same_as_prev(date_part(dd, w), prev_date_part(dd, w), paste(w, len))
+      expect_identical(date_part(dd, w), date_part(d, w)[seq(3521L - len, length.out = len)])
+    }
     expect_same_as_prev(date_part(numeric(), w), prev_date_part(numeric(), w), w)
     expect_same_as_prev(date_part(c(a = 100), w), prev_date_part(c(a = 100), w), w)
   }
@@ -268,6 +272,47 @@ test_that("INDEX and TRANSLATE match the previous implementation", {
   expect_same_as_prev(impl3("translate")(xm, "X", "a"), prev_translate3(xm, "X", "a"))
   expect_same_as_prev(impl3("translate")(y, NA, "a"), prev_translate3(y, NA, "a"))
   expect_same_as_prev(impl3("translate")(12, "X", "1"), prev_translate3(12, "X", "1"))
+  # repeated from characters, short and empty lists, blanks, ranges
+  x6 <- c("abcabc", "  a b ", "", "AAA", "xyz   ", "a-b.c")
+  for (tf in list(
+    c("xy", "aa"),
+    c("XYZ", "aab"),
+    c("", "ab"),
+    c("1", "abc"),
+    c("12345", "ab"),
+    c(" ", " "),
+    c("Q", ""),
+    c("ab", "a a"),
+    c("-", "a-c")
+  )) {
+    expect_same_as_prev(
+      translate_pair(x6, tf[1], tf[2]),
+      prev_translate_pair(x6, tf[1], tf[2]),
+      paste(tf, collapse = " ")
+    )
+  }
+  # missing values in every argument, alone and per row
+  na3 <- c("aNA", NA, "", "N A")
+  for (tt in list("X", NA_character_, c("X", NA, "YZ", ""))) {
+    for (ff in list("a", NA_character_, "NA", c(NA, "a", "N", ""))) {
+      expect_same_as_prev(translate_pair(na3, tt, ff), prev_translate_pair(na3, tt, ff))
+    }
+  }
+  # values outside ASCII: from and to lists with characters outside ASCII
+  # (byte text) and per-row lists
+  wl <- c("é", "aé", "ßé", "Éb", "中")
+  for (f in wl) {
+    for (t in c("X", "èê", "")) {
+      expect_same_as_prev(impl3("translate")(xm, t, f), prev_translate3(xm, t, f), paste(t, f))
+    }
+  }
+  tw <- sample(c("X", "è"), 300, TRUE)
+  fw <- sample(wl, 300, TRUE)
+  expect_same_as_prev(impl3("translate")(xm, tw, fw), prev_translate3(xm, tw, fw))
+  expect_same_as_prev(
+    impl3("translate")(xm, "è", "é", "Y", "a"),
+    prev_translate3(xm, "è", "é", "Y", "a")
+  )
 })
 
 test_that("the policy domains of the statistics match the previous row-wise code", {

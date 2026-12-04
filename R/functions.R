@@ -931,39 +931,13 @@ sas_f_translate <- function(x, ...) {
 
 # One to/from pair of TRANSLATE, all rows at once: each character of a value
 # that is in the row's from list (its first occurrence) becomes the character
-# at the same position of the to list, or a blank beyond its end.  A missing
-# argument is one character written "NA".
+# at the same position of the to list, or a blank beyond its end.  One
+# stringi::stri_trans_char() call per distinct pair of lists, with the
+# repeated from characters dropped (the first occurrence decides) and the to
+# list padded with blanks; characters are code points, so byte text (values
+# outside ASCII, chr_bytes_call()) maps byte by byte.  A missing argument is
+# one character written "NA".
 translate_pair <- function(x, to, from) {
-  if (
-    is.character(x) &&
-      length(x) > 0L &&
-      !anyNA(x) &&
-      is.character(to) &&
-      length(to) == 1L &&
-      !is.na(to) &&
-      is.character(from) &&
-      length(from) == 1L &&
-      !is.na(from) &&
-      all(stringi::stri_enc_isascii(c(to, from))) &&
-      all(stringi::stri_enc_isascii(x))
-  ) {
-    # one pair for all rows: the first occurrence of each from character
-    # with the to character at its position (a blank beyond the end of to)
-    fc <- strsplit(from, "", fixed = TRUE)[[1]]
-    if (!length(fc)) {
-      attributes(x) <- NULL
-      return(x)
-    }
-    tc <- c(strsplit(to, "", fixed = TRUE)[[1]], rep(" ", length(fc)))[seq_along(fc)]
-    keep <- !duplicated(fc)
-    out <- stringi::stri_trans_char(
-      x,
-      paste(fc[keep], collapse = ""),
-      paste(tc[keep], collapse = "")
-    )
-    attributes(out) <- NULL
-    return(out)
-  }
   a <- recycle_n(x, to, from)
   n <- length(a[[1]])
   if (n == 0L) {
@@ -972,19 +946,40 @@ translate_pair <- function(x, to, from) {
   if (!is.character(a[[1]]) || !is.character(a[[2]]) || !is.character(a[[3]])) {
     stop("non-character argument", call. = FALSE)
   }
-  ch <- chr_chars(a[[1]])
-  tc <- chr_chars(a[[2]])
-  fc <- chr_chars(a[[3]])
-  key <- function(r, v) r * 2^22 + v + 1
-  idx <- match(key(ch$row, ch$cp), key(fc$row, fc$cp))
-  hit <- which(!is.na(idx))
-  k <- fc$lead[idx[hit]]
-  r <- ch$row[hit]
-  tl <- tabulate(tc$row, n)
-  tbase <- cumsum(tl) - tl
-  cp <- ch$cp
-  cp[hit] <- ifelse(k <= tl[r], tc$cp[tbase[r] + k], 32L)
-  chr_join(chr_text(cp), ch$row, n)
+  # a missing value: one character (a noncharacter code point) written "NA"
+  na_ch <- "﷐"
+  any_na <- anyNA(a[[1]]) || anyNA(a[[2]]) || anyNA(a[[3]])
+  if (any_na && any(grepl(na_ch, unlist(a), fixed = TRUE))) {
+    abort_unsupported("TRANSLATE of a missing value together with the character U+FDD0")
+  }
+  na_fix <- function(v) {
+    v[is.na(v)] <- na_ch
+    v
+  }
+  s <- na_fix(a[[1]])
+  t <- na_fix(a[[2]])
+  f <- na_fix(a[[3]])
+  out <- s
+  g <- vctrs::vec_group_loc(data.frame(t = t, f = f))
+  for (j in seq_len(nrow(g))) {
+    i <- g$loc[[j]]
+    fc <- strsplit(f[i[1L]], "", fixed = TRUE)[[1]]
+    if (!length(fc)) {
+      next
+    }
+    tc <- c(strsplit(t[i[1L]], "", fixed = TRUE)[[1]], rep(" ", length(fc)))[seq_along(fc)]
+    keep <- !duplicated(fc)
+    out[i] <- stringi::stri_trans_char(
+      s[i],
+      paste(fc[keep], collapse = ""),
+      paste(tc[keep], collapse = "")
+    )
+  }
+  if (any_na) {
+    out <- gsub(na_ch, "NA", out, fixed = TRUE)
+  }
+  attributes(out) <- NULL
+  out
 }
 
 #' @export

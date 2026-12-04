@@ -1442,16 +1442,12 @@ sas_f_coalescec <- function(...) {
   parts <- lapply(list(...), as_sas_chr)
   n <- max(lengths(parts))
   parts <- lapply(parts, rep_len, n)
-  # every argument is text (as the element-wise code required)
+  # every argument is text
   bad <- which(!vapply(parts, is.character, TRUE))
   if (length(bad) && n > 0L) {
-    stop(
-      sprintf(
-        "values must be type 'character',\n but FUN(X[[%d]]) result is type '%s'",
-        bad[1L],
-        typeof(parts[[bad[1L]]])
-      ),
-      call. = FALSE
+    rlang::abort(
+      sprintf("COALESCEC: argument %d is not text (%s).", bad[1L], typeof(parts[[bad[1L]]])),
+      class = c("sasonr_argument_error", "sasonr_error")
     )
   }
   # the first argument that is not blank, else ""
@@ -1566,13 +1562,13 @@ date_part <- function(x, what) {
     out[is.na(x)] <- NA_real_
     return(out)
   }
-  # the Gregorian day of the SAS calendar (sas_day_to_greg()); from 32 values
-  # on as a data.table IDate (days from 1970-01-01, an integer), whose date
-  # parts are faster than the calendar arithmetic of greg_civil(); days
-  # beyond the integer range and infinite days take greg_civil()
+  # the Gregorian day of the SAS calendar (sas_day_to_greg()) as a data.table
+  # IDate (days from 1970-01-01, an integer); days beyond the integer range
+  # and infinite days (where an IDate does not exist) take the calendar
+  # arithmetic of greg_civil()
   g <- sas_day_to_greg(floor(as.numeric(x)))
   out <- rep(NA_real_, length(g))
-  near <- !is.na(g) & abs(g) < 2e9 & length(g) >= 32L
+  near <- !is.na(g) & abs(g) < 2e9
   ok <- which(near)
   if (length(ok)) {
     d <- structure(as.integer(g[ok] - 3653), class = c("IDate", "Date"))
