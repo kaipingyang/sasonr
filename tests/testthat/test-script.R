@@ -292,14 +292,22 @@ test_that("SAS comments become R comment lines above the step or the statement",
   i <- match("# derive", txt)
   expect_equal(txt[i + 1:2], c("# the groups", "# one row per x"))
   expect_equal(txt[i + 3:4], c("s |>", "  sas_data_step("))
-  expect_equal(txt[i + 5], "    \"b\",")
+  expect_equal(txt[i + 5], "    data = \"b\",")
   # a statement comment next to an assignment, a trailing comment
   j <- grep("^ +# double it$", txt)
   expect_match(txt[j + 1L], "^ +y = sas_rt_arith[(]x, 2")
   expect_match(txt[grep("^ +# plus one$", txt) + 1L], "^ +z = sas_rt_arith[(]y, 1")
   # a comment between steps goes above the next step
   k <- match("# between the steps", txt)
-  expect_equal(txt[k + 1:3], c("s |>", "  sas_data_step(", "    \"c\","))
+  expect_equal(
+    txt[k + 1:4],
+    c(
+      "# a function of WORK, not of declared inputs: a row-by-row (L3) step",
+      "s |>",
+      "  sas_data_step(",
+      "    \"c\","
+    )
+  )
   # inside a row-by-row step
   expect_match(txt[grep("^ +# scaled$", txt) + 1L], "pdv\\$k <- ")
   expect_equal(cm_places(sc[[1]]), c("step", "step", "body", "body"))

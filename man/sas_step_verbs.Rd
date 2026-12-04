@@ -59,8 +59,8 @@ it gives the line numbers of the log).}
 \item{level}{\code{NULL} (the level of the translation) or \code{"L3"} (the step ran
 row by row).}
 
-\item{set, merge, by, end, dow}{The procedure form of the DATA step (being
-designed): the data sets of its SET or MERGE statement (names or
+\item{set, merge, by, end, dow}{The procedure form of the DATA step (its
+declared inputs): the data sets of its SET or MERGE statement (names or
 \code{\link[=sas_dataset]{sas_dataset()}}), its BY variables, the END= variable of SET, and
 \code{dow = TRUE} for a DO UNTIL (LAST.x) loop around SET and BY (one output
 row per BY group). With them \code{fn} is a function of one data frame that
@@ -83,7 +83,14 @@ first, cannot be written that way.
 With \code{dow = TRUE} the function computes the values of each BY group
 (\code{dplyr::summarise(.by = )}); the other variables take the values of
 the last row of the group. Written by hand outside a step, the same
-result is \code{dplyr::mutate(.by = ) |> dplyr::slice_tail(n = 1, by = c(...))}.}
+result is \code{dplyr::mutate(.by = ) |> dplyr::slice_tail(n = 1, by = c(...))}.
+
+\code{\link[=sas_script]{sas_script()}} writes a DATA step in this form when it reads one data
+set with SET, or several with MERGE and BY, in one statement at its top
+(or in a DOW loop), and runs as whole vectors; \code{\link[=sas_run]{sas_run()}} runs the same
+function. Such a function is the translation of \code{.sas_src}: it reads the
+variables by their lower-case names and its log messages carry their
+places. Edited, it runs as a function written by hand (display names).}
 
 \item{sql}{SQL statements, each ending with a semicolon.}
 

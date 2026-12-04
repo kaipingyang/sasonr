@@ -865,6 +865,7 @@ engine_exec_steps <- function(eng, text, line) {
       }
       next
     }
+    form_exprs <- NULL
     if (step$type == "proc") {
       for (t in step$titles) {
         engine_global(eng, t)
@@ -884,7 +885,21 @@ engine_exec_steps <- function(eng, text, line) {
         # the procedure form (data_step_form.R) is vectorised code whatever
         # the level of the SAS text: a data error re-runs the text row by row
         tr$form <- isTRUE(eng$override_form)
+        # its function is the translation of the SAS text: the shell runs it
+        # as sas_run() does (the stored names, the places of its NOTEs)
+        if (tr$form && !is.null(tr$dsform)) {
+          sp <- tr$exprs[[1]][[4]]
+          if (ds_form_same_fn(sp$fn, tr$dsform$fn)) {
+            sp$translated <- TRUE
+            tr$exprs[[1]][[4]] <- sp
+          }
+        }
         eng$override <- NULL
+      } else if (!is.null(tr$dsform) && eng$execute) {
+        # the declared-input form of the translation (codegen_form.R), the
+        # code its script runs; the inputs' attributes before the step
+        # replaces them
+        form_exprs <- ds_form_exprs(eng$session, step, tr$dsform)
       }
     }
     eng$session$meta[names(tr$meta)] <- tr$meta
@@ -896,6 +911,12 @@ engine_exec_steps <- function(eng, text, line) {
     node <- script_record(eng, step, text, line, tr)
     if (!eng$execute) {
       next
+    }
+    # the step runs its declared-input form, as its script does (the record
+    # keeps the translation's own code)
+    if (!is.null(form_exprs)) {
+      tr$exprs <- form_exprs
+      tr$form <- TRUE
     }
     vec <- step$type == "data" && (tr$level %in% c("L1", "L2") || isTRUE(tr$form))
     eng$phase <- if (step$type == "data") "execute_data" else "execute"

@@ -1,0 +1,128 @@
+# The translator writes the declared-input form of the DATA step (spec 12
+# section 9.1, section 13 step 6): sas_data_step(data =, set = / merge =, by =,
+# \(df) ..., .sas_src =). sas_run() runs the same function through the same
+# shell; other steps keep the function of `work` with a comment saying why.
+
+tr_prog <- paste(
+  "data a; input ID Xv C $; datalines;",
+  "1 2 a",
+  "1 . b",
+  "2 5 c",
+  ";",
+  "data b; set a; by id; y = xv + 1; if first.id then f = 1; length z $ 4; z = c; label y = 'Y';",
+  "  if xv > 1; run;",
+  "data t; do until (last.id); set a; by id; tot = sum(tot, xv); end; run;",
+  "data m; merge a(in = ina) t(in = inb); by id; if ina; run;",
+  "data e; set a end = eof; n + 1; if eof then output; run;",
+  "data w; set a; where xv > 1; run;",
+  sep = "\n"
+)
+
+tr_script_text <- function(r, tidy = FALSE) {
+  paste(as.character(sas_script(r, tidy = tidy)), collapse = "\n")
+}
+
+tr_run_script <- function(txt) {
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = txt, keep.source = FALSE), env))
+  env$s
+}
+
+test_that("SET, MERGE, END= and DOW steps are written in the declared-input form", {
+  r <- sas_run(tr_prog)
+  txt <- tr_script_text(r)
+  expect_match(txt, 'data = "b",\n    set = "a",\n    by = id,\n    \\(df) {', fixed = TRUE)
+  expect_match(txt, "dow = TRUE,", fixed = TRUE)
+  expect_match(txt, "merge = list(", fixed = TRUE)
+  expect_match(txt, 'sas_dataset("a", in_var = ina)', fixed = TRUE)
+  expect_match(txt, 'end = "eof",', fixed = TRUE)
+  expect_match(
+    txt,
+    'attrs = sas_attrs(y = sas_num(label = "Y"), z = sas_char(length = 4L))',
+    fixed = TRUE
+  )
+  expect_match(txt, ".when = sas_true(.out)", fixed = TRUE)
+  # every step of the form has its SAS text
+  expect_equal(lengths(regmatches(txt, gregexpr("\\(df) {", txt, fixed = TRUE))), 4L)
+  # the others keep the function of WORK, with the reason
+  expect_match(
+    txt,
+    "# a function of WORK, not of declared inputs: reading with INPUT",
+    fixed = TRUE
+  )
+  expect_match(txt, "# a function of WORK, not of declared inputs: a WHERE statement", fixed = TRUE)
+})
+
+test_that("the script of the form gives WORK, the log and the listing of sas_run()", {
+  r <- sas_run(tr_prog)
+  s <- tr_run_script(tr_script_text(r))
+  expect_identical(sas_work(s), r$work)
+  expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
+})
+
+test_that("the tidy script keeps the form in its session blocks and the values", {
+  skip_if_not_installed("tidylog")
+  r <- sas_run(tr_prog)
+  txt <- tr_script_text(r, tidy = TRUE)
+  expect_match(txt, "dow = TRUE,", fixed = TRUE)
+  env <- new.env(parent = globalenv())
+  sasonr_tidy_log(suppressMessages(eval(parse(text = txt, keep.source = FALSE), env)))
+  for (nm in names(r$work)) {
+    got <- dplyr::mutate(
+      tibble::as_tibble(env[[nm]]),
+      dplyr::across(dplyr::where(is.character), chr_rtrim)
+    )
+    want <- dplyr::mutate(r$work[[nm]], dplyr::across(dplyr::where(is.character), chr_rtrim))
+    names(want) <- tolower(names(want))
+    expect_identical(got, want)
+  }
+})
+
+test_that("sas_run() runs the declared-input form through the shell", {
+  n <- 0L
+  real <- ds_form_exec
+  local_mocked_bindings(ds_form_exec = function(work, symtab, spec) {
+    expect_true(spec$translated)
+    n <<- n + 1L
+    real(work, symtab, spec)
+  })
+  sas_run(tr_prog)
+  expect_equal(n, 4L)
+})
+
+test_that("a data error in the form re-runs the step row by row, as before", {
+  prog <- "data a; input x y; datalines;\n1 0\n2 1\n;\ndata b; set a; z = x / y; run;"
+  r <- sas_run(prog)
+  expect_match(
+    paste(sas_log(r), collapse = "\n"),
+    "Division by zero detected at line 5 column",
+    fixed = TRUE
+  )
+  expect_identical(r$work$b$z, c(NA, 2))
+  s <- tr_run_script(tr_script_text(r))
+  expect_identical(sas_work(s), r$work)
+  # the step that ran row by row is written as its row-by-row code
+  expect_match(tr_script_text(r), "the step ran row by row (a data error)", fixed = TRUE)
+  # translated without running, the same step is in the form
+  txt <- tr_script_text(sas_translate(prog))
+  expect_match(txt, 'data = "b",\n    set = "a",', fixed = TRUE)
+  s2 <- tr_run_script(txt)
+  expect_identical(sas_work(s2), r$work)
+  expect_identical(unclass(sas_log(s2)), unclass(sas_log(r)))
+})
+
+test_that("forced row-by-row runs keep the function of WORK", {
+  r <- sas_run(tr_prog, level = "L3")
+  txt <- tr_script_text(r)
+  expect_false(grepl("\\(df) {", txt, fixed = TRUE))
+  expect_identical(r$work, sas_run(tr_prog)$work)
+})
+
+test_that("an edited function is run as written by hand (display names)", {
+  r <- sas_run(tr_prog)
+  txt <- tr_script_text(r)
+  # the translation reads the stored names; edited, the function sees the
+  # display names and `xv` is not found
+  txt2 <- sub("y = sas_rt_arith(xv, 1", "y = sas_rt_arith(xv, 2", txt, fixed = TRUE)
+  expect_error(tr_run_script(txt2), "xv")
+})

@@ -245,9 +245,9 @@ script_comments_render <- function(nd) {
   body <- which(vapply(cms, function(c) identical(c$place, "body"), TRUE))
   if (length(body)) {
     tl <- strsplit(nd$text, "\n", fixed = TRUE)[[1]]
-    # the body of the step function: the lines between `\(work) {` and its `}`
+    # the body of the step function: the lines between `\(work) {` (`\(df) {`) and its `}`
     # (script_text(), script_layout.R)
-    open <- grep("^ *\\\\\\(work\\) \\{$", tl)[1]
+    open <- grep("^ *\\\\\\((work|df)\\) \\{$", tl)[1]
     ind <- if (is.na(open)) "" else sub("[^ ].*$", "", tl[open])
     close <- if (is.na(open)) NA_integer_ else which(tl == paste0(ind, "},"))
     close <- close[close > open][1]

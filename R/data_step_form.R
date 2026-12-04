@@ -1,5 +1,6 @@
 # The procedure form of the DATA step (spec 12 section 9, form B2; the
-# decisions of section 15), not yet the translator's output.
+# decisions of section 15); the translator writes it for the steps that
+# codegen_form.R takes (`translated`: the function is that translation).
 #
 #   s |> sas_data_step(
 #     data = "want",
@@ -63,10 +64,6 @@ ds_rec_peek <- function(what) {
     )
   }
   rec
-}
-
-ds_form_fail <- function(...) {
-  rlang::abort(paste0(...), class = c("sasonr_form_mismatch", "sasonr_error"))
 }
 
 #' Stages of a DATA step in its procedure form
@@ -496,7 +493,19 @@ ds_form_plan <- function(session, data, fn, .sas_src, set, merge, by, end, dow) 
 
 # The declarations of a step checked (against `.sas_src` when given): the
 # specification the shell runs (ds_form_exec()).
-ds_form_spec <- function(session, data, fn, .sas_src, set, merge, by, end, dow) {
+ds_form_spec <- function(
+  session,
+  data,
+  fn,
+  .sas_src,
+  set,
+  merge,
+  by,
+  end,
+  dow,
+  step = NULL,
+  translated = FALSE
+) {
   if (!is.function(fn) || length(formals(fn)) != 1L) {
     rlang::abort(
       "`fn` must be a function of one data frame (`\\(df) ...`).",
@@ -529,11 +538,17 @@ ds_form_spec <- function(session, data, fn, .sas_src, set, merge, by, end, dow) 
       class = "sasonr_error"
     )
   }
-  src <- !is.null(.sas_src)
-  step <- if (src) ds_form_check_src(.sas_src, data, kind, inputs, by, end, dow)
+  src <- !is.null(.sas_src) || !is.null(step)
+  step <- if (!is.null(step)) {
+    ds_form_check_step(step, data, kind, inputs, by, end, dow)
+  } else if (src) {
+    ds_form_check_src(.sas_src, data, kind, inputs, by, end, dow)
+  }
   names_in <- vapply(inputs, `[[`, "", "name")
   missing_in <- names_in[!names_in %in% ls(session$work)]
-  if (length(missing_in)) {
+  # with the SAS text the program path writes the ERROR of a data set that
+  # does not exist
+  if (length(missing_in) && !src) {
     abort_unsupported_construct(paste0(
       "the procedure form reading a data set that is not in WORK (",
       toupper(missing_in[1]),
@@ -549,6 +564,10 @@ ds_form_spec <- function(session, data, fn, .sas_src, set, merge, by, end, dow) 
     fn = fn,
     data = setdiff(tolower(data), "_null_"),
     src = src,
+    # the function is the translation of the SAS text (sas_script()): it
+    # works on the stored variable names, places its own log messages and
+    # leaves a data error to the row-by-row re-run, as the program path does
+    translated = isTRUE(translated),
     line = step$line,
     # the attributes the step's statements give (sas_attrs() lists them)
     stmt_attrs = if (src) ds_form_stmt_attrs(step$stmts),
@@ -627,187 +646,29 @@ ds_form_check_src <- function(src, data, kind, inputs, by, end, dow) {
   if (length(p$steps) != 1L || !identical(p$steps[[1]]$type, "data")) {
     abort_unsupported_construct("a `.sas_src` that is not one DATA step")
   }
-  step <- p$steps[[1]]
-  fail <- function(what) {
-    ds_form_fail("The arguments of `sas_data_step()` do not match `.sas_src`: ", what, ".")
-  }
-  outs <- if (isTRUE(step$null)) character() else tolower(vapply(step$outputs, `[[`, "", "name"))
-  if (any(vapply(step$outputs, function(o) length(o$options) > 0L, NA))) {
-    abort_unsupported_construct("data set options on the DATA statement in the procedure form")
-  }
-  if (!setequal(outs, setdiff(tolower(data), "_null_"))) {
-    fail(paste0(
-      "DATA names ",
-      if (length(outs)) toupper(paste(outs, collapse = " ")) else "_NULL_"
-    ))
-  }
-  # the reader statements, at the top or in the DO loop of a DOW
-  top <- step$stmts
-  readers <- Filter(function(s) s$stmt %in% c("set", "merge", "update", "modify"), top)
-  bys <- Filter(function(s) s$stmt == "by", top)
-  n_dow <- 0L
-  for (s in top) {
-    if (identical(s$stmt, "do") && ds_form_is_dow(s)) {
-      n_dow <- n_dow + 1L
-      readers <- c(readers, Filter(function(b) b$stmt %in% c("set", "merge"), s$body))
-      bys <- c(bys, Filter(function(b) b$stmt == "by", s$body))
-    }
-  }
-  nested <- ds_form_count_readers(top) - length(readers)
-  if (length(readers) != 1L || nested > 0L) {
-    abort_unsupported_construct(
-      "a DATA step with several reader statements, or reading inside conditions, in the procedure form",
-      step$line
-    )
-  }
-  if (!identical(n_dow > 0L, dow)) {
-    fail(
-      if (dow) {
-        "`dow = TRUE` but the step has no DO UNTIL (LAST.x) loop around SET and BY"
-      } else {
-        "the step reads in a DO UNTIL (LAST.x) loop (`dow = TRUE`)"
-      }
-    )
-  }
-  r <- readers[[1]]
-  if (r$stmt != kind) {
-    fail(paste0("the step has a ", toupper(r$stmt), " statement"))
-  }
-  if (!is.null(r$nobs) || !is.null(r$point) || !is.null(r$updatemode)) {
-    abort_unsupported_construct("NOBS=, POINT= or UPDATEMODE= in the procedure form", step$line)
-  }
-  got <- lapply(r$datasets, function(d) {
-    list(
-      name = sub("^work[.]", "", tolower(d$name)),
-      in_var = tolower(d$options$in_var %||% NA_character_)
-    )
-  })
-  if (!identical(got, inputs)) {
-    fail(paste0(
-      toupper(kind),
-      " reads ",
-      paste(vapply(r$datasets, `[[`, "", "name"), collapse = " "),
-      " with other data sets or IN= variables"
-    ))
-  }
-  if (!identical(tolower(r$end %||% NA_character_), tolower(end %||% NA_character_))) {
-    fail("END= differs")
-  }
-  sby <- if (length(bys)) bys[[1]] else NULL
-  if (length(bys) > 1L) {
-    abort_unsupported_construct("several BY statements in the procedure form", step$line)
-  }
-  if (!identical(tolower(sby$vars %||% character()), by)) {
-    fail("BY differs")
-  }
-  if (any(sby$descending %||% FALSE)) {
-    abort_unsupported_construct("BY DESCENDING in the procedure form", step$line)
-  }
-  step
+  ds_form_check_step(p$steps[[1]], data, kind, inputs, by, end, dow)
 }
 
-# DO UNTIL (LAST.x) whose body starts with SET and BY, x the last BY
-# variable: a DOW loop (the reading is the shell's, the group summary the
-# function's).  DO WHILE (NOT LAST.x) is not one: LAST.x starts at 1, so the
-# loop does not run in the first iteration (the step then loops), and it
-# fails loud as any other reading in a DO loop.
-ds_form_is_dow <- function(s) {
-  if (!identical(s$kind, "until") || length(s$body) < 2L) {
-    return(FALSE)
-  }
-  b1 <- s$body[[1]]
-  b2 <- s$body[[2]]
-  if (!identical(b1$stmt, "set") || !identical(b2$stmt, "by") || !length(b2$vars)) {
-    return(FALSE)
-  }
-  cond <- s$cond
-  identical(cond$node, "var") &&
-    identical(tolower(cond$name), paste0("last.", tolower(b2$vars[length(b2$vars)])))
-}
-
-# Call `f` on every statement of a statement list, nested ones too.
-ds_form_walk <- function(stmts, f) {
-  for (s in stmts) {
-    if (!is.list(s)) {
-      next
-    }
-    if (!is.null(s$stmt)) {
-      f(s)
-    }
-    for (k in c("body", "then", "else", "stmts", "whens", "otherwise")) {
-      sub <- s[[k]]
-      if (is.list(sub) && length(sub)) {
-        if (!is.null(sub$stmt)) {
-          sub <- list(sub)
-        }
-        ds_form_walk(sub, f)
-      }
-    }
-  }
-  invisible()
-}
-
-# All reader statements of a statement list (nested ones too).
-ds_form_count_readers <- function(stmts) {
-  n <- 0L
-  ds_form_walk(stmts, function(s) {
-    if (isTRUE(s$stmt %in% c("set", "merge", "update", "modify"))) {
-      n <<- n + 1L
-    }
-  })
-  n
-}
-
-# The attributes that statements give (LENGTH, FORMAT, INFORMAT, LABEL,
-# ATTRIB, anywhere in the step: they take effect at compile time): a list
-# variable -> fields ("len", "label", "format", "informat").  Variable lists
-# other than names and numbered ranges are left out (their attributes are
-# still checked against the analysis).
-ds_form_stmt_attrs <- function(stmts) {
-  out <- list()
-  add <- function(items, fields) {
-    for (it in items) {
-      vs <- switch(
-        it$kind %||% "",
-        name = tolower(it$name),
-        range = tolower(expand_numbered_range(it$from, it$to)),
-        character()
-      )
-      for (v in vs) {
-        out[[v]] <<- union(out[[v]], fields)
-      }
-    }
-  }
-  ds_form_walk(stmts, function(s) {
-    switch(
-      s$stmt,
-      length = for (sp in s$specs) {
-        add(sp$vars, "len")
-      },
-      format = for (sp in s$specs) {
-        if (!is.null(sp$fmt)) add(sp$vars, "format")
-      },
-      informat = for (sp in s$specs) {
-        if (!is.null(sp$fmt)) add(sp$vars, "informat")
-      },
-      label = for (v in names(s$labels)) {
-        add(list(list(kind = "name", name = v)), "label")
-      },
-      attrib = for (g in s$groups) {
-        add(
-          g$vars,
-          c(
-            if (!is.null(g$len)) "len",
-            if (!is.null(g$label)) "label",
-            if (!is.null(g$format)) "format",
-            if (!is.null(g$informat)) "informat"
-          )
-        )
-      },
-      NULL
-    )
-  })
-  out
+# The code of a translated step in its declared-input form (sas_run(): the
+# call its script makes, codegen_form.R): the shell with the function of the
+# translation.  The inputs' attributes are those before the step.
+ds_form_exprs <- function(session, step, form) {
+  fn <- eval(form$fn, asNamespace("sasonr"))
+  d <- ds_form_decl(form)
+  spec <- ds_form_spec(
+    session,
+    form$data,
+    fn,
+    NULL,
+    d$set,
+    d$merge,
+    form$by,
+    form$end,
+    form$dow,
+    step = step,
+    translated = TRUE
+  )
+  list(rlang::call2(ds_form_exec, quote(work), quote(.symtab), spec))
 }
 
 # The shell at run time (the code of the step in the program path): read the
@@ -816,7 +677,9 @@ ds_form_stmt_attrs <- function(stmts) {
 ds_form_exec <- function(work, symtab, spec) {
   ds_ctx_state$check <- NULL
   rd <- ds_form_read(work, spec)
-  ds_form_check_eq(spec$fn, rd$df)
+  if (!spec$translated) {
+    ds_form_check_eq(spec$fn, rd$df)
+  }
   old <- ds_ctx_state$cur
   ds_ctx_state$cur <- if (spec$dow) list(dow = ds_form_dow_rows(rd$df, spec$by))
   on.exit(ds_ctx_state$cur <- old, add = TRUE)
@@ -840,8 +703,15 @@ ds_form_exec <- function(work, symtab, spec) {
     outs[[nm]] <- ds_form_output(res$outputs[[nm]], ses$meta[[nm]], rd, spec, nm)
   }
   rt <- rt_diag()
+  # the translation places its NOTEs (`.at`), as the program path's
+  # vectorised code does: only a data error re-runs it row by row
+  rerun <- if (spec$translated) {
+    isTRUE(rt$err) || isTRUE(rt$mv_rerun)
+  } else {
+    isTRUE(rt$err) || isTRUE(rt$mv_rerun) || length(rt$places) || length(rt$notes)
+  }
   if (spec$src) {
-    if (isTRUE(rt$err) || isTRUE(rt$mv_rerun) || length(rt$places) || length(rt$notes)) {
+    if (rerun) {
       # a result the form cannot log with its places: the engine re-runs the
       # step row by row from its SAS text
       rt$mv_rerun <- TRUE
@@ -995,7 +865,7 @@ ds_form_read <- function(work, spec) {
   dfs <- lapply(spec$inputs, function(i) {
     d <- sas_rt_ds(work, i$name)
     m <- spec$in_meta[[i$name]]
-    if (!is.null(m) && !identical(names(d), m$vars)) {
+    if (!spec$translated && !is.null(m) && !identical(names(d), m$vars)) {
       abort_unsupported_construct(paste0(
         "the input ",
         toupper(i$name),
@@ -1027,6 +897,12 @@ ds_form_read <- function(work, spec) {
     auto <- c(auto, iv[!is.na(iv)], paste0(c("first.", "last."), rep(by, each = 2L)))
   }
   input_vars <- setdiff(names(df), auto)
+  # a translated function reads the variables as WORK stores them (lower-case
+  # names, no column attributes), as the program path's code does
+  if (spec$translated) {
+    disp <- stats::setNames(names(df), names(df))
+    return(list(df = tibble::as_tibble(df), auto = auto, input_vars = input_vars, disp = disp))
+  }
   # numeric BY variables: `.` in one form (NA), so that a grouping by them in
   # the function (`.by =`) keeps one group per BY value as SAS compares them;
   # dplyr treats every NaN alike, so two kinds of special missing values in a
@@ -1209,7 +1085,11 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     attributes(x) <- NULL
     type <- if (is.character(x)) {
       "char"
-    } else if (is.double(x) || (is.logical(x) && all(is.na(x)))) {
+    } else if (
+      is.double(x) ||
+        (is.logical(x) && all(is.na(x))) ||
+        (spec$translated && (is.numeric(x) || is.logical(x)))
+    ) {
       "num"
     }
     if (is.logical(x) && identical(type, "num")) {
@@ -1232,7 +1112,13 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     if (spec$src) {
       ds_form_attr_check(v, a, m, fail)
     }
-    if (type == "char") {
+    if (spec$translated) {
+      # the translation stores its values as the program path does
+      if (type == "num") {
+        ds_form_num_out(x, v, rd, spec)
+      }
+      x <- d[[v]]
+    } else if (type == "char") {
       if (any(chr_bytes(x) > a$len, na.rm = TRUE)) {
         # a value is truncated at the assignment, before later statements use it
         abort_unsupported_construct(
@@ -1380,10 +1266,17 @@ ds_form_attr_check <- function(v, a, m, fail) {
 ds_form_num_out <- function(x, v, rd, spec) {
   inf <- is.infinite(x)
   if (any(inf)) {
+    if (spec$translated) {
+      # the SAS text places the NOTE (re-run row by row)
+      ds_form_needs_rerun()
+      return(x)
+    }
     note_math(NULL, sum(inf))
     x[inf] <- NA_real_
   }
-  if (!anyNA(x)) {
+  # a translated function makes its special missing values and NOTEs as the
+  # program path does
+  if (!anyNA(x) || spec$translated) {
     return(x)
   }
   code <- sas_miss_code(x)

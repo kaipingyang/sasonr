@@ -5,6 +5,41 @@ the development version provides.
 
 ## Running SAS programs
 
+* `sas_script()` writes a DATA step that reads one data set with SET, or
+  several with MERGE and BY, as a function of the data it reads:
+
+  ```r
+  s |>
+    sas_data_step(
+      data = "b",
+      set = "a",
+      by = id,
+      \(df) {
+        df |>
+          dplyr::mutate(y = sas_rt_arith(x, 1, "+", .at = c(6L, 29L))) |>
+          sas_data_output("b", keep = c("id", "x", "y")) |>
+          sas_step()
+      },
+      .sas_src = sas_src(6L, r"(data b; set a; by id; y = x + 1; run;)")
+    )
+  ```
+
+  * The arguments declare what the step reads: `set` or `merge` (IN= as
+    `sas_dataset(in_var = )`), `by`, `end`, and `dow = TRUE` for a
+    DO UNTIL (LAST.x) loop around SET and BY.
+  * The function gets the rows as the step reads them, with the FIRST.,
+    LAST., IN= and END= variables.
+  * LENGTH, FORMAT, INFORMAT, LABEL and ATTRIB statements become `attrs` of
+    `sas_data_output()`.
+  * `sas_run()` runs the same function, so a script and its run take one
+    code path.
+  * Other DATA steps keep the function of `work`; a comment above the call
+    says why (for example a WHERE statement, PUT statements or a step that
+    runs row by row).
+  * The function reads the variables by the names the translation gives
+    them (lower case). Once edited, it runs as a function written by hand,
+    which gets the variables by their display names.
+
 * New: the SAS operators and value rules as R functions, for your own R
   code (reference section "SAS operators and values"). Translated code calls
   the same functions, so a translated script uses the names of the SAS operators:

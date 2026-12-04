@@ -113,3 +113,4 @@ ide_addins.R,ide
 ide_jobs.R,ide
 ide_logtab.R,ide
 data_step_form.R,engine
+codegen_form.R,codegen

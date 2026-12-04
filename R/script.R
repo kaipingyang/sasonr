@@ -617,30 +617,48 @@ script_node <- function(nd, mode) {
   outs <- tr$outputs %||% character()
   if (identical(nd$type, "data")) {
     level <- if (isTRUE(nd$rerun)) "L3" else NULL
-    # a `function` call has four elements (the last one the srcref); with three
-    # rlang fails to capture the call stack of a condition raised in the step
-    fn <- rlang::call2(
-      "function",
-      as.pairlist(alist(work = )),
-      rlang::call2("{", !!!as.list(cg_exec(tr$exprs))),
-      NULL
-    )
-    lang <- rlang::call2(
-      "sas_data_step",
-      quote(s),
-      outs,
-      fn,
-      .sas_src = rlang::call2("sas_src", lines, stext),
-      level = level
-    )
-    if (is.null(level)) {
-      lang$level <- NULL
+    form <- script_data_form(nd, tr, level, lines, stext)
+    if (!is.null(form$form)) {
+      f <- form$form
+      lang <- rlang::call2(
+        "sas_data_step",
+        quote(s),
+        !!!ds_form_decl_args(f),
+        f$fn,
+        .sas_src = rlang::call2("sas_src", lines, stext)
+      )
+      text <- script_text(lang, body = script_form_body_lines(f))
+    } else {
+      # a `function` call has four elements (the last one the srcref); with
+      # three rlang fails to capture the call stack of a condition raised in
+      # the step
+      fn <- rlang::call2(
+        "function",
+        as.pairlist(alist(work = )),
+        rlang::call2("{", !!!as.list(cg_exec(tr$exprs))),
+        NULL
+      )
+      lang <- rlang::call2(
+        "sas_data_step",
+        quote(s),
+        outs,
+        fn,
+        .sas_src = rlang::call2("sas_src", lines, stext),
+        level = level
+      )
+      if (is.null(level)) {
+        lang$level <- NULL
+      }
+      text <- script_text(
+        lang,
+        body = script_body_lines(tr),
+        lead = if (isTRUE(nd$check)) {
+          "# syntax-check mode: the step is checked, not run"
+        } else {
+          paste0("# a function of WORK, not of declared inputs: ", form$why)
+        }
+      )
     }
-    text <- script_text(
-      lang,
-      body = script_body_lines(tr),
-      lead = if (isTRUE(nd$check)) "# syntax-check mode: the step is checked, not run"
-    )
     why <- if (isTRUE(nd$check)) {
       "the step runs in syntax-check mode"
     } else {
@@ -713,6 +731,42 @@ script_node_sql <- function(stext, first, last, mode) {
     if (identical(mode, "trace")) "traced" else "static",
     why = "PROC SQL runs in the session"
   )
+}
+
+# The declared-input form of a DATA step node (codegen_form.R): list(form),
+# or list(why) for the function of WORK.  The SAS text of the node must
+# declare the same reading (sas_data_step() checks it again when it runs).
+script_data_form <- function(nd, tr, level, lines, stext) {
+  if (isTRUE(nd$check)) {
+    return(list(why = "the step runs in syntax-check mode"))
+  }
+  if (!is.null(level)) {
+    return(list(why = "the step ran row by row (a data error)"))
+  }
+  f <- tr$dsform
+  if (is.null(f)) {
+    return(list(why = tr$dsform_why %||% "the translation does not give the form"))
+  }
+  d <- ds_form_decl(f)
+  ok <- tryCatch(
+    {
+      ds_form_check_src(
+        sas_src(lines, stext),
+        f$data,
+        f$kind,
+        ds_form_inputs(f$kind, if (f$kind == "set") d$set else d$merge),
+        f$by,
+        f$end,
+        f$dow
+      )
+      TRUE
+    },
+    sasonr_error = function(e) FALSE
+  )
+  if (!ok) {
+    return(list(why = "the source text of the step is not one DATA step"))
+  }
+  list(form = f)
 }
 
 # Why a DATA step needs the session in the tidy form (NULL: it does not).
@@ -1445,8 +1499,8 @@ script_sql_chunks <- function(text, line) {
 #'   it gives the line numbers of the log).
 #' @param level `NULL` (the level of the translation) or `"L3"` (the step ran
 #'   row by row).
-#' @param set,merge,by,end,dow The procedure form of the DATA step (being
-#'   designed): the data sets of its SET or MERGE statement (names or
+#' @param set,merge,by,end,dow The procedure form of the DATA step (its
+#'   declared inputs): the data sets of its SET or MERGE statement (names or
 #'   [sas_dataset()]), its BY variables, the END= variable of SET, and
 #'   `dow = TRUE` for a DO UNTIL (LAST.x) loop around SET and BY (one output
 #'   row per BY group). With them `fn` is a function of one data frame that
@@ -1470,6 +1524,13 @@ script_sql_chunks <- function(text, line) {
 #'   (`dplyr::summarise(.by = )`); the other variables take the values of
 #'   the last row of the group. Written by hand outside a step, the same
 #'   result is `dplyr::mutate(.by = ) |> dplyr::slice_tail(n = 1, by = c(...))`.
+#'
+#'   [sas_script()] writes a DATA step in this form when it reads one data
+#'   set with SET, or several with MERGE and BY, in one statement at its top
+#'   (or in a DOW loop), and runs as whole vectors; [sas_run()] runs the same
+#'   function. Such a function is the translation of `.sas_src`: it reads the
+#'   variables by their lower-case names and its log messages carry their
+#'   places. Edited, it runs as a function written by hand (display names).
 #' @param options Options of the PROC SQL (or OPTIONS) statement as SAS text.
 #' @param sql SQL statements, each ending with a semicolon.
 #' @param title The text of a TITLE statement (quoted SAS strings).

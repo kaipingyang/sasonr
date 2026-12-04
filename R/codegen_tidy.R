@@ -1104,6 +1104,10 @@ and_guard <- function(guard, cond) {
 gen_vec_step <- function(an) {
   cx <- new_cx("vec", an)
   add_input_stages(cx)
+  # the stages of the reading (the declared-input form leaves them to its shell)
+  for (k in seq_along(cx$stages)) {
+    cx$stages[[k]]$input <- TRUE
+  }
   snap <- isTRUE(an$output_pattern$snap)
   if (snap) {
     # OUTPUT statements write the output columns where they stand: the
@@ -1139,7 +1143,8 @@ gen_vec_step <- function(an) {
     list(render_pipeline(".df", source_item(an), cx$stages)),
     vec_put_item(cx),
     vec_output_item(an)
-  )
+  ) |>
+    structure(cx = cx)
 }
 
 # `.snap <- sas_rt_snap_new(<output columns>)`: the rows the OUTPUT
@@ -2534,6 +2539,13 @@ translate_step <- function(step, meta, level = "auto") {
     paste0("# ", an$level, ": ", paste(an$reasons, collapse = "; "))
   )
   body <- if (an$level == "L3") gen_row_step(an) else gen_vec_step(an)
+  # the declared-input form of a vectorised step (codegen_form.R), or why not
+  form <- if (an$level == "L3") {
+    list(why = "a row-by-row (L3) step")
+  } else {
+    ds_form_translate(an, step, attr(body, "cx"), header)
+  }
+  attr(body, "cx") <- NULL
   if (!is.null(an$file)) {
     body <- c(
       list(cgi(quote(.fput <- character()))),
@@ -2572,7 +2584,9 @@ translate_step <- function(step, meta, level = "auto") {
     line = step$line,
     outputs = c(vapply(an$dsir$slots$outputs, `[[`, "", "name"), names(an$hash_outputs)),
     meta = out_meta(an),
-    compile_notes = notes
+    compile_notes = notes,
+    dsform = form$form,
+    dsform_why = form$why
   )
 }
 

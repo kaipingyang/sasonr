@@ -114,11 +114,11 @@ sl_piece_src <- function(lines, text) {
   )
 }
 
-sl_piece_fn <- function(body) {
+sl_piece_fn <- function(body, arg = "work") {
   list(
     flat = NA_character_,
     render = function(col, tail, base) {
-      sl_cat(sl_doc("\\(work) {"), sl_indent(sl_doc(body), 2L), sl_doc("}"))
+      sl_cat(sl_doc(paste0("\\(", arg, ") {")), sl_indent(sl_doc(body), 2L), sl_doc("}"))
     }
   )
 }
@@ -140,7 +140,7 @@ script_text <- function(lang, body = NULL, lead = NULL) {
     } else if (identical(verb, "sas_proc_sql") && k == 1L && rlang::is_string(v)) {
       sl_piece_raw(v)
     } else if (is.call(v) && identical(v[[1]], as.name("function")) && !is.null(body)) {
-      sl_piece_fn(body)
+      sl_piece_fn(body, names(v[[2]])[1])
     } else {
       sl_piece_lang(v)
     }
@@ -189,4 +189,9 @@ script_body_lines <- function(tr) {
     if (all(nchar(lines) <= width)) lines else cg_emit(be, tr$disp[[k]])
   })
   c(tr$header, unlist(code))
+}
+
+# The same for the function of the declared-input form (codegen_form.R).
+script_form_body_lines <- function(form) {
+  script_body_lines(list(header = form$header, items = form$items, disp = form$disp))
 }
