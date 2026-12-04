@@ -59,8 +59,8 @@ merge_plan_loop <- function(dfs, by, descending = rep(FALSE, length(by))) {
   }
   for (k in seq_along(by)) {
     keyset <- unname(as.list(plan[by[seq_len(k)]]))
-    plan[[paste0("first.", by[k])]] <- rlang::exec(sas_rt_first, !!!keyset)
-    plan[[paste0("last.", by[k])]] <- rlang::exec(sas_rt_last, !!!keyset)
+    plan[[paste0("first.", by[k])]] <- rlang::exec(sas_by_first, !!!keyset)
+    plan[[paste0("last.", by[k])]] <- rlang::exec(sas_by_last, !!!keyset)
   }
   list(plan = plan, repeats = rep_same_group)
 }

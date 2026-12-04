@@ -104,7 +104,7 @@ sas_work <- function(session, trim = TRUE) {
   out <- as.list(session$work)
   if (isTRUE(trim)) {
     out <- lapply(out, function(df) {
-      dplyr::mutate(df, dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
+      dplyr::mutate(df, dplyr::across(dplyr::where(is.character), chr_rtrim))
     })
   }
   for (nm in names(out)) {

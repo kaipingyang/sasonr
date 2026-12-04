@@ -196,12 +196,12 @@ ide_view_text <- function(x, type, fmt) {
     if (!is.null(fmt)) {
       x <- ide_view_put(x, x, fmt)
     }
-    return(sas_rt_rtrim(x))
+    return(chr_rtrim(x))
   }
   x <- as.double(x)
   code <- sas_miss_code(x)
   key <- ifelse(is.na(code), sprintf("%a", x), paste0("m", code))
-  sub("^ +", "", sas_rt_rtrim(ide_view_put(x, key, fmt)))
+  sub("^ +", "", chr_rtrim(ide_view_put(x, key, fmt)))
 }
 
 # sas_format() of the distinct values of `x` (by `key`), spread back.

@@ -149,7 +149,7 @@ lib_finish <- function(df, vars, type, len, fmt, informat, label, memlabel, ref,
       if (any(nchar(x[!is.na(x)], "bytes") > len[j])) {
         abort_unsupported(paste0("values of ", disp[j], " longer than its length"), line)
       }
-      df[[j]] <- sas_rt_char(ifelse(is.na(x), "", x), as.integer(len[j]))
+      df[[j]] <- sas_as_char(ifelse(is.na(x), "", x), as.integer(len[j]))
     } else if (len[j] != 8L) {
       # a shorter numeric length: the stored precision is not modelled here
       abort_unsupported(

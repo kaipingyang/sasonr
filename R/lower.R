@@ -226,7 +226,7 @@ slot_where_effective <- function(wheres) {
 #' }
 #'
 #' Terminators are `list(term, line, ...)`: `jump(to)`, `branch(cond,
-#' true, false)` (`cond` taken as `sas_rt_true()`), `return`, `delete`, `stop`,
+#' true, false)` (`cond` taken as `sas_true()`), `return`, `delete`, `stop`,
 #' `abort(kind, msg)` (only `kind = "select"`: no WHEN matched and no
 #' OTHERWISE) and `end_iteration` (the end of the body).
 #'

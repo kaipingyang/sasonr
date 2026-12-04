@@ -76,11 +76,11 @@ run;"
           df |>
             dplyr::mutate(
               agegr = sas_if(
-                sas_rt_lt(age, 18),
+                sas_lt(age, 18),
                 "CHILD",
-                sas_if(sas_rt_lt(age, 65), "ADULT", "OLD")
+                sas_if(sas_lt(age, 65), "ADULT", "OLD")
               ),
-              flag = sas_rt_eq(aval, sas_missing(".A"))
+              flag = sas_eq(aval, sas_missing(".A"))
             ) |>
             sas_data_output(
               "adsl",
@@ -134,7 +134,7 @@ run;"
               n = sas_rt_sum_acc(rep(1, dplyr::n())),
               .by = grp
             ) |>
-            dplyr::mutate(mean = sas_rt_div(total, n)) |>
+            dplyr::mutate(mean = sas_div(total, n)) |>
             sas_data_output("want") |>
             sas_step()
         },
@@ -211,8 +211,8 @@ run;"
         \(df) {
           df |>
             dplyr::mutate(
-              only_l = sas_rt_and(inl, sas_rt_not(inr)),
-              both = sas_rt_and(inl, inr),
+              only_l = sas_and(inl, sas_not(inr)),
+              both = sas_and(inl, inr),
               lastflag = sas_if(`last.id`, 1, NA)
             ) |>
             sas_data_output("out") |>
@@ -241,7 +241,7 @@ run;"
         end = "eof",
         \(df) {
           df |>
-            sas_symputx(lastpos = usubjid, .when = sas_rt_gt(aval, 0)) |>
+            sas_symputx(lastpos = usubjid, .when = sas_gt(aval, 0)) |>
             sas_symputx(n = as.numeric(dplyr::row_number()), .when = eof) |>
             sas_step()
         },
@@ -275,9 +275,9 @@ run;"
           df |>
             dplyr::mutate(
               y = sas_if(
-                sas_rt_eq(age, 45),
+                sas_eq(age, 45),
                 0,
-                sas_rt_div(100, sas_rt_arith(age, 45, "-"))
+                sas_div(100, sas_sub(age, 45))
               )
             ) |>
             sas_data_output("q") |>
@@ -313,9 +313,9 @@ run;"
           df |>
             dplyr::mutate(
               y = sas_if(
-                sas_rt_gt(age, 50),
+                sas_gt(age, 50),
                 1,
-                sas_rt_div(100, sas_rt_arith(age, 45, "-"))
+                sas_div(100, sas_sub(age, 45))
               )
             ) |>
             sas_data_output("q") |>
@@ -450,8 +450,8 @@ test_that("sas_data_output() routes rows to the output data sets; sas_out() keep
         set = "dm",
         \(df) {
           df |>
-            sas_data_output("pos", keep = "usubjid", .when = sas_rt_gt(aval, 0)) |>
-            sas_data_output("rest", .when = !sas_rt_gt(aval, 0)) |>
+            sas_data_output("pos", keep = "usubjid", .when = sas_gt(aval, 0)) |>
+            sas_data_output("rest", .when = !sas_gt(aval, 0)) |>
             sas_step()
         }
       )
@@ -478,7 +478,7 @@ test_that("a step without .sas_src writes its messages without places and source
 run;"
   body <- \(df) {
     df |>
-      dplyr::mutate(y = sas_rt_arith(aval, 1, "+")) |>
+      dplyr::mutate(y = sas_add(aval, 1)) |>
       sas_data_output("q") |>
       sas_step()
   }
@@ -517,7 +517,7 @@ test_that("a data error without .sas_src keeps its value, writes its NOTE and wa
 run;"
   body <- \(df) {
     df |>
-      dplyr::mutate(y = sas_rt_div(100, sas_rt_arith(age, 45, "-"))) |>
+      dplyr::mutate(y = sas_div(100, sas_sub(age, 45))) |>
       sas_data_output("q") |>
       sas_step()
   }
@@ -583,17 +583,17 @@ test_that("character values reach the function with their trailing blanks; sas_e
         \(df) {
           seen <<- df$usubjid
           df |>
-            dplyr::mutate(one = as.numeric(sas_eq(usubjid, "01-001"))) |>
+            dplyr::mutate(one = sas_eq(usubjid, "01-001")) |>
             sas_data_output("q") |>
             sas_step()
         }
       )
   })
   expect_identical(as.vector(seen), c("01-001  ", "01-002  ", "01-003  "))
-  expect_identical(sas_eq("AB  ", "AB"), TRUE)
-  expect_identical(sas_eq(c("a", "b "), "b"), c(FALSE, TRUE))
-  expect_identical(sas_eq(c(NA, 1, sas_missing(".A")), NA), c(TRUE, FALSE, FALSE))
-  expect_identical(sas_eq(sas_missing(".A"), sas_missing(".A")), TRUE)
+  expect_identical(sas_eq("AB  ", "AB"), 1)
+  expect_identical(sas_eq(c("a", "b "), "b"), c(0, 1))
+  expect_identical(sas_eq(c(NA, 1, sas_missing(".A")), NA), c(1, 0, 0))
+  expect_identical(sas_eq(sas_missing(".A"), sas_missing(".A")), 1)
   expect_error(sas_eq("1", 1), class = "sasonr_unsupported")
   expect_error(sas_eq(list(1), 1), class = "sasonr_error")
 })
@@ -874,7 +874,7 @@ test_that("with check_form, a function that disagrees with its SAS text fails", 
         data = "q",
         set = "dm",
         \(df) {
-          df |> dplyr::mutate(y = sas_rt_arith(aval, 2, "+")) |> sas_data_output("q") |> sas_step()
+          df |> dplyr::mutate(y = sas_add(aval, 2)) |> sas_data_output("q") |> sas_step()
         },
         .sas_src = src
       )

@@ -209,7 +209,7 @@ work_replace <- function(df, old, old_df, mode, member) {
       )
       next
     }
-    deflen <- if (identical(old$type[[v]], "char")) meta_default(sas_rt_rtrim(old_df[[v]])) else 8L
+    deflen <- if (identical(old$type[[v]], "char")) meta_default(chr_rtrim(old_df[[v]])) else 8L
     if (
       !is.null(old$formats[[v]]) ||
         !is.null(old$informats[[v]]) ||
@@ -261,7 +261,7 @@ work_store_values <- function(df, m, member) {
           len
         ))
       }
-      return(sas_rt_char(x, len))
+      return(sas_as_char(x, len))
     }
     if (len < 8L && !identical(sas_num_store(x, len), x)) {
       work_input_abort(paste0(
@@ -2092,7 +2092,7 @@ work_disp_names <- function(vars, m, member) {
 # The sasonr_result of an engine.
 engine_result <- function(eng) {
   out <- lapply(as.list(eng$session$work), function(df) {
-    dplyr::mutate(df, dplyr::across(dplyr::where(is.character), sas_rt_rtrim))
+    dplyr::mutate(df, dplyr::across(dplyr::where(is.character), chr_rtrim))
   })
   # column names in display case, as sas_work() gives them
   for (nm in names(out)) {

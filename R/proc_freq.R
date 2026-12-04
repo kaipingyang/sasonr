@@ -994,7 +994,7 @@ freq_levels <- function(x, wt, info, order) {
     formatted = if (is.numeric(x) && is.null(info$fmt)) io else order(txt, method = "radix"),
     freq = {
       cnt <- vapply(u, function(k) stats_seq_sum(wt[key == k]), 1)
-      miss <- if (is.numeric(x)) !is.na(sas_miss_code(rv)) else !nzchar(sas_rt_rtrim(rv))
+      miss <- if (is.numeric(x)) !is.na(sas_miss_code(rv)) else !nzchar(chr_rtrim(rv))
       order(!miss, -cnt, txt, method = "radix")
     }
   )
@@ -1022,7 +1022,7 @@ freq_exact_weights <- function(w) {
 }
 
 freq_is_missing <- function(x) {
-  if (is.character(x)) !nzchar(sas_rt_rtrim(x)) else is.na(x)
+  if (is.character(x)) !nzchar(chr_rtrim(x)) else is.na(x)
 }
 
 # subset the levels of a freq_levels() result (MISSPRINT statistics use the
@@ -1841,11 +1841,11 @@ freq_oneway_listing <- function(tb) {
         }
         if (show_pct) s <- paste0(s, formatC(if (mp) "." else freq_pct(cpct[j]), width = 12L), "  ")
       }
-      sas_rt_rtrim(s)
+      chr_rtrim(s)
     },
     ""
   )
-  lst <- c(if (show_cum) sas_rt_rtrim(top), head, strrep("-", width), body)
+  lst <- c(if (show_cum) chr_rtrim(top), head, strrep("-", width), body)
   # centred under the table, rounding up
   if (nmiss > 0) {
     lst <- c(lst, "", freq_center_up(paste0("Frequency Missing = ", freq_num(nmiss)), width))
@@ -1996,7 +1996,7 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
     !is.null(ci$fmt) &&
       !is.null(user_fmt(ci$fmt$name, is.character(lc$values) || isTRUE(ci$fmt$char)))
   ) {
-    chv <- substr(sas_rt_rtrim(sas_format(lc$values, ci$fmt)), 1L, C)
+    chv <- substr(chr_rtrim(sas_format(lc$values, ci$fmt)), 1L, C)
     chv[is.na(chv)] <- lc$text[is.na(chv)]
   }
   attr(tb, "freq") <- list(
@@ -2175,7 +2175,7 @@ freq_crosstab_listing <- function(tb) {
       totv <- if (s %in% c("freq", "pct")) txt(s, at(r, NA, s)) else ""
       lines <- c(
         lines,
-        sas_rt_rtrim(paste0(
+        chr_rtrim(paste0(
           if (k <= length(rv)) rv[k] else strrep(" ", R),
           "|",
           paste(vapply(vals, cell, ""), collapse = "|"),
@@ -2193,11 +2193,11 @@ freq_crosstab_listing <- function(tb) {
     " ",
     formatC(freq_num(at(NA, NA, "freq")), width = 7L)
   )
-  lst <- c(lst, sas_rt_rtrim(tl))
+  lst <- c(lst, chr_rtrim(tl))
   if ("pct" %in% names(labels)) {
     lst <- c(
       lst,
-      sas_rt_rtrim(paste0(
+      chr_rtrim(paste0(
         strrep(" ", R),
         " ",
         paste(
@@ -2436,11 +2436,11 @@ freq_list_listing <- function(tb) {
         s <- paste0(s, formatC(freq_num(tb$CumFrequency[r]), width = 13L), " ")
         if (show_pct) s <- paste0(s, formatC(freq_pct(tb$CumPercent[r]), width = 12L), "  ")
       }
-      sas_rt_rtrim(s)
+      chr_rtrim(s)
     },
     ""
   )
-  lst <- c(if (show_cum) sas_rt_rtrim(top), head, strrep("-", width), body)
+  lst <- c(if (show_cum) chr_rtrim(top), head, strrep("-", width), body)
   if (a$nmiss > 0) {
     lst <- c(lst, "", freq_center_up(paste0("Frequency Missing = ", freq_num(a$nmiss)), width))
   }
@@ -3442,8 +3442,8 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
       }
       sel <- bo$level_index
     } else if (!is.null(bo$level)) {
-      want_txt <- sas_rt_rtrim(as.character(bo$level))
-      hit <- which(sas_rt_rtrim(txt) == want_txt)
+      want_txt <- chr_rtrim(as.character(bo$level))
+      hit <- which(chr_rtrim(txt) == want_txt)
       if (length(hit) == 0) {
         abort_runtime(paste0(
           "The value ",
@@ -4685,7 +4685,7 @@ freq_riskdiff_listing <- function(tb) {
   out <- c(
     freq_head_over(paste0("Column ", a$column, " Risk Estimates"), 77L),
     "",
-    sas_rt_rtrim(paste0(
+    chr_rtrim(paste0(
       strrep(" ", 38L),
       head2(a$level),
       strrep(" ", 5L),

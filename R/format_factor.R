@@ -189,7 +189,7 @@ format_factor_freq_check <- function(x, info, order, missing, miss) {
   }
   user <- !is.null(info$fmt) && !is.null(user_fmt(info$fmt$name, TRUE))
   if (is.character(x) && !user) {
-    u <- unique(sas_rt_rtrim(x[!miss]))
+    u <- unique(chr_rtrim(x[!miss]))
     if (anyDuplicated(trimws(u, which = "left"))) {
       abort_unsupported(
         "PROC FREQ levels of character values that differ only in their leading blanks"
@@ -269,7 +269,7 @@ sas_format_labelled <- function(x, fmt, .settings = sas_settings()) {
     }
     vals <- format_labelled_values(uf, toupper(f$text))
     if (is.character(x)) {
-      x <- sas_rt_rtrim(x)
+      x <- chr_rtrim(x)
     } else if (any(sas_miss_code(x) != 1L, na.rm = TRUE)) {
       abort_unsupported("special missing values in a vector with value labels")
     }
@@ -313,7 +313,7 @@ format_labelled_values <- function(uf, name) {
     e[["lo"]]
   })
   if (uf$char) {
-    sas_rt_rtrim(as.character(unlist(vals)))
+    chr_rtrim(as.character(unlist(vals)))
   } else {
     as.double(unlist(vals))
   }

@@ -45,7 +45,7 @@ sas_rt_infile_open <- function(lines, line_no = seq_along(lines), opts = list(),
     lines <- paste0(lines, strrep(" ", pmax(0L, w - nchar(lines))))
   }
   inf$recs <- lines
-  inf$raw <- sas_rt_rtrim(lines)
+  inf$raw <- chr_rtrim(lines)
   inf$line_no <- line_no
   inf$nrec <- length(lines)
   inf$dsd <- isTRUE(opts$dsd)
@@ -286,7 +286,7 @@ store_value <- function(pdv, item, text, inf, c1, c2, mode) {
       if (!r$ok) {
         invalid_data(inf, item, c1, c2)
       }
-      pdv[[item$name]] <- sas_rt_char(r$v, item$len)
+      pdv[[item$name]] <- sas_as_char(r$v, item$len)
       return(pdv)
     }
     keep <- mode == "formatted" && !is.null(fmt) && fmt$name == "char"
@@ -299,7 +299,7 @@ store_value <- function(pdv, item, text, inf, c1, c2, mode) {
     } else {
       v <- read_char_field(text, fmt, keep)
     }
-    pdv[[item$name]] <- sas_rt_char(v, item$len)
+    pdv[[item$name]] <- sas_as_char(v, item$len)
     return(pdv)
   }
   f <- fmt %||% fmt_spec("", NA_integer_, item$cd %||% NA_integer_)
@@ -391,7 +391,7 @@ input_items <- function(inf, pdv, spec) {
         if (it$mode %in% c("list", "modified")) {
           f <- read_list_text(inf, it)
           if (is.null(f)) {
-            pdv[[it$name]] <- if (it$char) sas_rt_char("", it$len) else NA_real_
+            pdv[[it$name]] <- if (it$char) sas_as_char("", it$len) else NA_real_
             next
           }
           if (it$mode == "modified" && !is.null(it$fmt) && !it$char) {
@@ -403,7 +403,7 @@ input_items <- function(inf, pdv, spec) {
           f <- read_fixed_text(inf, it$from, it$to)
           inf$c <- (if (isTRUE(f$moved)) f$c2 else it$to) + 1L
           if (is.null(f)) {
-            pdv[[it$name]] <- if (it$char) sas_rt_char("", it$len) else NA_real_
+            pdv[[it$name]] <- if (it$char) sas_as_char("", it$len) else NA_real_
             next
           }
           pdv <- store_value(pdv, it, f$text, inf, f$c1, f$c2, "column")
@@ -415,7 +415,7 @@ input_items <- function(inf, pdv, spec) {
           f <- read_fixed_text(inf, inf$c, inf$c + w - 1L)
           if (is.null(f)) {
             inf$c <- inf$c + w
-            pdv[[it$name]] <- if (it$char) sas_rt_char("", it$len) else NA_real_
+            pdv[[it$name]] <- if (it$char) sas_as_char("", it$len) else NA_real_
             next
           }
           inf$c <- f$c1 + w
@@ -502,7 +502,7 @@ sas_rt_read_input <- function(inf, spec, end_var = NULL) {
   vars <- list()
   for (it in spec$items) {
     if (it$k == "var" && is.null(vars[[it$name]])) {
-      vars[[it$name]] <- if (it$char) sas_rt_char("", it$len) else NA_real_
+      vars[[it$name]] <- if (it$char) sas_as_char("", it$len) else NA_real_
     }
   }
   rows <- list()

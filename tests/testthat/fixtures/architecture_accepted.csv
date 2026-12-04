@@ -34,15 +34,14 @@ parse_datastep.R,parse_program,proc.R,parse_global_stmt,parse,engine
 sql_parse.R,parse_sql_stmts,proc.R,parse_global_stmt,parse,engine
 diag.R,dump_value,runtime.R,strip_both,state,values
 diag.R,dump_value,formats.R,sas_format,state,values
-diag.R,note_chr,runtime.R,sas_rt_rtrim,state,values
+diag.R,note_chr,runtime.R,chr_rtrim,state,values
 diag.R,note_invalid_arg,runtime.R,sas_fmt_best,state,values
-diag.R,sas_rt_iter_dump,runtime.R,sas_rt_true,state,values
+diag.R,sas_rt_iter_dump,values.R,sas_true,state,values
 diag.R,sas_rt_iter_dump,input.R,input_buffer_lines,state,values
 log_render.R,log_view_lines,ods_html.R,html_escape,state,engine
 log.R,log_bind_callbacks,script.R,script_record_put,state,api
 log.R,log_render,functions.R,log_wrap,state,values
 log.R,log_step_close,ods_output.R,ods_not_created_lines,state,engine
-notes.R,sas_rt_arith,runtime.R,sas_rt_num,state,values
 notes.R,sas_rt_mv_res,runtime.R,sas_miss_code,state,values
 notes.R,stmt_assigns_all,input.R,input_var_names,state,values
 notes.R,stmt_assigns_all,classify.R,stmt_children,state,analyze

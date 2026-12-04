@@ -321,3 +321,97 @@ local({
     assign(fn, fn_layer_wrap(name, impl), envir = ns)
   }
 })
+
+# The value layer (values.R) -----------------------------------------------------
+#
+# The public operators and value rules (sas_eq(), sas_add(), sas_as_char() ...)
+# pass the same checker.  They are not functions of the feature registry (a SAS
+# program reaches them as operators and statements, which the analyzer checks)
+# and their character arguments need no check, so the checker only decides
+# where their messages go:
+#   - inside a submission or a step form, or inside a checked call: the
+#     implementation runs as it is; its data errors go to the running step;
+#   - plain R: the call runs with a run-time state of its own and its data
+#     errors become warnings of class `sasonr_data_error` (fn_layer_direct()).
+# Translated code calls them inside the step, where the wrapper costs one test.
+
+fn_layer_values <- c(
+  "sas_eq",
+  "sas_ne",
+  "sas_lt",
+  "sas_le",
+  "sas_gt",
+  "sas_ge",
+  "sas_in",
+  "sas_between",
+  "sas_true",
+  "sas_not",
+  "sas_and",
+  "sas_or",
+  "sas_add",
+  "sas_sub",
+  "sas_mul",
+  "sas_div",
+  "sas_pow",
+  "sas_neg",
+  "sas_concat",
+  "sas_max_op",
+  "sas_min_op",
+  "sas_by_first",
+  "sas_by_last",
+  "sas_as_char",
+  "sas_cumsum"
+)
+
+fn_layer_value_impl <- new.env(parent = emptyenv())
+
+# The wrapper has the arguments and the body of the implementation, after one
+# test of the context (no second call frame: translated code calls these
+# functions per row in a row-by-row step).
+fn_layer_value_wrap <- function(name, impl) {
+  f <- function() NULL
+  formals(f) <- formals(impl)
+  body(f) <- bquote({
+    if (is.null(.active$session) && !identical(.active$fn_layer, TRUE)) {
+      return(fn_layer_value_call(.(name), environment(), quote(.(body(impl)))))
+    }
+    .(body(impl))
+  })
+  environment(f) <- environment(impl)
+  attr(f, "sasonr_value") <- name
+  f
+}
+
+# A call of a value function from plain R (fn_layer_value_wrap()): the
+# arguments are evaluated first (a call in an argument is checked on its own),
+# then the call runs with its own run-time state.
+fn_layer_value_call <- function(name, env, inner) {
+  for (a in names(formals(fn_layer_value_impl[[name]]))) {
+    if (a == "...") {
+      eval(quote(list(...)), env)
+    } else if (!eval(call("missing", as.name(a)), env)) {
+      get(a, envir = env)
+    }
+  }
+  act <- .active
+  old_rt <- act$rt
+  act$fn_layer <- TRUE
+  rt <- (act$rt <- new_rt_state())
+  on.exit(
+    {
+      act$fn_layer <- NULL
+      act$rt <- old_rt
+    },
+    add = TRUE
+  )
+  fn_layer_direct(name, rt, eval(inner, env))
+}
+
+local({
+  ns <- topenv()
+  for (fn in fn_layer_values) {
+    impl <- get(fn, envir = ns)
+    assign(fn, impl, envir = fn_layer_value_impl)
+    assign(fn, fn_layer_value_wrap(fn, impl), envir = ns)
+  }
+})

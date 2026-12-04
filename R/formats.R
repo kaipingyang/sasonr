@@ -1045,7 +1045,7 @@ sas_format <- function(x, fmt = NULL) {
       fmt$name,
       upcase = toupper(x),
       quote = {
-        inner <- gsub("\"", "\"\"", sas_rt_rtrim(x), fixed = TRUE)
+        inner <- gsub("\"", "\"\"", chr_rtrim(x), fixed = TRUE)
         # too long for the width: the text is cut so that the closing quote
         # fits; a cut through a doubled quote drops its first half; $QUOTE1.
         # writes a blank
@@ -1291,7 +1291,7 @@ sas_rt_define_format <- function(def) {
 match_user_entry <- function(v, uf) {
   ents <- uf$entries
   if (is.character(v)) {
-    s <- sas_rt_rtrim(v)
+    s <- chr_rtrim(v)
     if (isTRUE(uf$upcase)) {
       s <- toupper(s)
     }
@@ -1300,10 +1300,10 @@ match_user_entry <- function(v, uf) {
         next
       }
       if (is.null(e[["hi"]])) {
-        if (identical(sas_rt_rtrim(e[["lo"]]), s)) return(e)
+        if (identical(chr_rtrim(e[["lo"]]), s)) return(e)
       } else {
-        lo <- sas_rt_rtrim(e[["lo"]])
-        hi <- sas_rt_rtrim(e[["hi"]])
+        lo <- chr_rtrim(e[["lo"]])
+        hi <- chr_rtrim(e[["hi"]])
         lo_ok <- isTRUE(e$lo_low) || (if (e$lo_excl) chr_cmp(s, lo) > 0 else chr_cmp(s, lo) >= 0)
         hi_ok <- isTRUE(e$hi_high) || (if (e$hi_excl) chr_cmp(s, hi) < 0 else chr_cmp(s, hi) <= 0)
         if (lo_ok && hi_ok) return(e)
@@ -1403,7 +1403,7 @@ apply_user_fmt <- function(x, uf, fmt) {
       e <- match_user_entry(v, uf)
       if (is.null(e)) {
         if (is.character(v)) {
-          return(just_left(sas_rt_rtrim(v), w))
+          return(just_left(chr_rtrim(v), w))
         }
         code <- sas_miss_code(v)
         if (!is.na(code)) {
@@ -1997,13 +1997,11 @@ apply_user_invalue <- function(s, uf) {
         break
       }
     } else if (is.null(en[["hi"]])) {
-      if (identical(sas_rt_rtrim(en[["lo"]]), t)) {
+      if (identical(chr_rtrim(en[["lo"]]), t)) {
         e <- en
         break
       }
-    } else if (
-      chr_cmp(t, sas_rt_rtrim(en[["lo"]])) >= 0 && chr_cmp(t, sas_rt_rtrim(en[["hi"]])) <= 0
-    ) {
+    } else if (chr_cmp(t, chr_rtrim(en[["lo"]])) >= 0 && chr_cmp(t, chr_rtrim(en[["hi"]])) <= 0) {
       e <- en
       break
     }
@@ -2629,11 +2627,11 @@ apply_user_invalue_vec <- function(s, uf) {
       }
       m <- use & (lo_ok %in% TRUE) & (hi_ok %in% TRUE)
     } else if (is.null(en[["hi"]])) {
-      m <- sas_rt_rtrim(en[["lo"]]) == t[i]
+      m <- chr_rtrim(en[["lo"]]) == t[i]
       m <- m %in% TRUE
     } else {
-      m <- chr_cmp(t[i], sas_rt_rtrim(en[["lo"]])) >= 0 &
-        chr_cmp(t[i], sas_rt_rtrim(en[["hi"]])) <= 0
+      m <- chr_cmp(t[i], chr_rtrim(en[["lo"]])) >= 0 &
+        chr_cmp(t[i], chr_rtrim(en[["hi"]])) <= 0
     }
     hit[i[m]] <- k
     open[i[m]] <- FALSE
@@ -2809,7 +2807,7 @@ sas_f_input <- function(s, fmt, qq = "", .at = NULL) {
     if (qq == "" && !is.null(.at) && !is_char) log_place("math.failed", at = .at)
   }
   if (is_char && !is.na(w)) {
-    vals <- sas_rt_char(vals, w)
+    vals <- sas_as_char(vals, w)
   }
   vals
 }
@@ -2894,7 +2892,7 @@ sas_f_inputc <- function(s, fmt, w = NULL) {
     function(i) {
       f <- putn_spec(rep_len(fmt, length(s))[i], w, NULL)
       f$char <- TRUE
-      sas_rt_rtrim(sas_f_input(s[i], f))
+      chr_rtrim(sas_f_input(s[i], f))
     },
     ""
   )

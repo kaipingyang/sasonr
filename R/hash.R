@@ -229,10 +229,10 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
       } else {
         # character values take the length of their variable
         for (v in names(dv)) {
-          if (is.character(dv[[v]])) dv[[v]] <- sas_rt_char(dv[[v]], nchar(pdv[[v]], "bytes"))
+          if (is.character(dv[[v]])) dv[[v]] <- sas_as_char(dv[[v]], nchar(pdv[[v]], "bytes"))
         }
         for (v in names(kv)) {
-          if (is.character(kv[[v]])) kv[[v]] <- sas_rt_char(kv[[v]], nchar(pdv[[v]], "bytes"))
+          if (is.character(kv[[v]])) kv[[v]] <- sas_as_char(kv[[v]], nchar(pdv[[v]], "bytes"))
         }
         h$entries[[code]] <- list(key = kv, data = dv)
       }
@@ -326,7 +326,7 @@ hash_load <- function(h, pdv, line) {
     if (is.character(pv)) {
       lp <- nchar(pv, "bytes")
       ld <- h$lengths[[v]]
-      if (!identical(as.integer(ld), as.integer(lp))) cols[[v]] <- sas_rt_char(cols[[v]], lp)
+      if (!identical(as.integer(ld), as.integer(lp))) cols[[v]] <- sas_as_char(cols[[v]], lp)
     }
   }
   for (i in seq_len(nrow(d))) {

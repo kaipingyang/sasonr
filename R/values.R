@@ -1,0 +1,886 @@
+# The value layer: SAS operators and value rules as R functions --------------
+#
+# A pure vector function with SAS value semantics and no hidden state (no
+# session, log context, program data vector or loop state) is public: the
+# comparison, logical and arithmetic operators, concatenation, the MIN and MAX
+# operators, FIRST./LAST. flags, LAG/DIF over a whole vector, the assignment to
+# a character variable and the running total of a sum statement.  Translated
+# code calls the same functions.  Anything that touches engine, session, log or
+# PDV state stays a sas_rt_* helper.
+#
+# One kernel per operation.  The arithmetic operators of translated code also
+# record the place of their missing-value and math NOTEs in the log of the
+# step: that is log state, so translated code calls the place-recording forms
+# sas_rt_arith(), sas_rt_div(), sas_rt_pow() and sas_rt_neg().  Each of them is
+# the kernel itself (op_arith(), op_div(), op_pow(), op_neg()) under its
+# exported name, with the execution arguments `.at` (the place), `.exact` and
+# `.gen_*`; the public sas_add() ... sas_neg() call the same kernel without a
+# place.  A call that needs no place (a hand-written step, the tidy form of a
+# script) uses the public name.
+#
+# Every public function passes the checker of the function layer
+# (zzz_fn_layer.R, fn_layer_value_wrap()): inside a submission or a step form
+# its data errors go to the log of the step, in plain R they are warnings of
+# class `sasonr_data_error`.  Values never depend on the context.
+#
+# Results are SAS values: a comparison or a logical operator gives the number
+# 1 or 0 (never missing), as in a SAS program; sas_true() turns a SAS value
+# into R's TRUE/FALSE for filter() and if_else().
+
+# Arguments --------------------------------------------------------------------
+
+# A SAS value given to a public function: a numeric or a character vector; a
+# logical vector counts as numeric (NA is the missing value, TRUE/FALSE are 1
+# and 0).
+val_arg <- function(x, arg, fn) {
+  if (is.double(x) || is.character(x)) {
+    return(x)
+  }
+  if (is.logical(x) || is.integer(x)) {
+    return(as.numeric(x))
+  }
+  rlang::abort(
+    sprintf("`%s` of `%s()` must be a numeric or a character vector.", arg, fn),
+    class = "sasonr_error"
+  )
+}
+
+# A numeric value given to an arithmetic operator.
+num_arg <- function(x, arg, fn) {
+  if (is.double(x)) {
+    return(x)
+  }
+  if (is.logical(x) || is.integer(x)) {
+    return(as.numeric(x))
+  }
+  rlang::abort(
+    sprintf("`%s` of `%s()` must be a numeric vector.", arg, fn),
+    class = "sasonr_error"
+  )
+}
+
+# The flag `colon` of a comparison.
+colon_arg <- function(colon, fn) {
+  if (!isTRUE(colon) && !isFALSE(colon)) {
+    rlang::abort(sprintf("`colon` of `%s()` must be TRUE or FALSE.", fn), class = "sasonr_error")
+  }
+  colon
+}
+
+# Comparisons --------------------------------------------------------------------
+
+# The three-way comparison (sas_cmp(), runtime.R) of two SAS values, with the
+# colon modifier when `colon` is TRUE: -1, 0 or 1 per value.
+cmp3 <- function(x, y, colon, fn) {
+  if (!is.double(x) && !is.character(x)) {
+    x <- val_arg(x, "x", fn)
+  }
+  if (!is.double(y) && !is.character(y)) {
+    y <- val_arg(y, "y", fn)
+  }
+  if (identical(colon, FALSE)) {
+    return(sas_cmp(x, y))
+  }
+  if (!isTRUE(colon_arg(colon, fn))) {
+    return(sas_cmp(x, y))
+  }
+  ab <- colon_cut(x, y)
+  sas_cmp(ab[[1]], ab[[2]])
+}
+
+# The colon modifier (`s =: 'AB'`): both values cut to the shorter length,
+# counted in bytes (byte text: the cut may split a character).
+colon_cut <- function(x, y) {
+  if (!is.character(x) || !is.character(y)) {
+    abort_unsupported_construct("the colon modifier on a comparison of numeric values")
+  }
+  ab <- recycle2(x, y)
+  if (any(chr_wide(ab[[1]]) | chr_wide(ab[[2]]), na.rm = TRUE)) {
+    ab <- lapply(ab, chr_to_bytes)
+  }
+  len <- pmin(nchar(ab[[1]]), nchar(ab[[2]]))
+  list(substr(ab[[1]], 1L, len), substr(ab[[2]], 1L, len))
+}
+
+# The comparison operator `op` (sas_rt_chain()): 1 or 0.
+cmp_value <- function(op, x, y, colon, fn) {
+  r <- cmp3(x, y, colon, fn)
+  as.numeric(switch(
+    op,
+    "=" = r == 0L,
+    "^=" = r != 0L,
+    "<" = r < 0L,
+    "<=" = r <= 0L,
+    ">" = r > 0L,
+    ">=" = r >= 0L
+  ))
+}
+
+#' SAS comparison operators
+#'
+#' `sas_eq(x, y)` is the SAS comparison `x = y`; `sas_ne()`, `sas_lt()`,
+#' `sas_le()`, `sas_gt()` and `sas_ge()` are `^=`, `<`, `<=`, `>` and `>=`.
+#' They compare by the documented rules of the SAS language:
+#'
+#' * A missing value is smaller than every number. The special missing
+#'   values sort in their documented order: `._` first, then `.`, then `.A` to `.Z`.
+#' * A missing value equals a missing value of the same kind: `.` equals
+#'   `.`, `.A` equals `.A`, and `.A` does not equal `.`.
+#' * Character values are compared without their trailing blanks, so
+#'   `"AB  "` equals `"AB"`. A character variable holds its value padded
+#'   with blanks to its length. Characters are ordered by their bytes.
+#' * The result is the number 1 (true) or 0 (false), never missing, as in a
+#'   SAS program. Use [sas_true()] to get `TRUE`/`FALSE` for `filter()` or
+#'   `if_else()`.
+#'
+#' `colon = TRUE` is the colon modifier (`=:`, `<:` ...): both values are cut
+#' to the length of the shorter one before the comparison, so
+#' `sas_eq(x, "AB", colon = TRUE)` is true for every value that starts with
+#' `"AB"`. Lengths count bytes. It compares character values only.
+#'
+#' A character value compared with a numeric value fails (in a SAS program
+#' one of them is converted, with a NOTE; write the conversion in R).
+#'
+#' @param x,y Two character vectors or two numeric vectors; a value of
+#'   length 1 is recycled. A logical vector counts as numeric (`NA` is the
+#'   missing value).
+#' @param colon `TRUE` for the colon modifier.
+#' @return A numeric vector of 1 and 0.
+#' @family SAS operators and values
+#' @examples
+#' # trailing blanks do not count
+#' sas_eq("AB  ", "AB")
+#' # 1
+#' # a missing value is smaller than every number
+#' sas_lt(NA, -1e300)
+#' # 1
+#' # a missing value equals a missing value of the same kind
+#' sas_eq(c(NA, 1), NA)
+#' # 1 0
+#' sas_eq(sas_missing(".A"), NA)
+#' # 0
+#' # the colon modifier: compare the prefixes
+#' sas_eq(c("ABC", "AXC"), "AB", colon = TRUE)
+#' # 1 0
+#' # keep the rows where a padded value equals "AB"
+#' df <- data.frame(x = c("AB  ", "CD  "))
+#' dplyr::filter(df, sas_true(sas_eq(x, "AB")))
+#' @export
+sas_eq <- function(x, y, colon = FALSE) {
+  # two numbers (row-wise code): no argument checks
+  if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    return(as.numeric(sas_cmp(x, y) == 0L))
+  }
+  as.numeric(cmp3(x, y, colon, "sas_eq") == 0L)
+}
+
+#' @rdname sas_eq
+#' @export
+sas_ne <- function(x, y, colon = FALSE) {
+  # two numbers (row-wise code): no argument checks
+  if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    return(as.numeric(sas_cmp(x, y) != 0L))
+  }
+  as.numeric(cmp3(x, y, colon, "sas_ne") != 0L)
+}
+
+#' @rdname sas_eq
+#' @export
+sas_lt <- function(x, y, colon = FALSE) {
+  # two numbers (row-wise code): no argument checks
+  if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    return(as.numeric(sas_cmp(x, y) < 0L))
+  }
+  as.numeric(cmp3(x, y, colon, "sas_lt") < 0L)
+}
+
+#' @rdname sas_eq
+#' @export
+sas_le <- function(x, y, colon = FALSE) {
+  # two numbers (row-wise code): no argument checks
+  if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    return(as.numeric(sas_cmp(x, y) <= 0L))
+  }
+  as.numeric(cmp3(x, y, colon, "sas_le") <= 0L)
+}
+
+#' @rdname sas_eq
+#' @export
+sas_gt <- function(x, y, colon = FALSE) {
+  # two numbers (row-wise code): no argument checks
+  if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    return(as.numeric(sas_cmp(x, y) > 0L))
+  }
+  as.numeric(cmp3(x, y, colon, "sas_gt") > 0L)
+}
+
+#' @rdname sas_eq
+#' @export
+sas_ge <- function(x, y, colon = FALSE) {
+  # two numbers (row-wise code): no argument checks
+  if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    return(as.numeric(sas_cmp(x, y) >= 0L))
+  }
+  as.numeric(cmp3(x, y, colon, "sas_ge") >= 0L)
+}
+
+#' SAS IN and BETWEEN-AND operators
+#'
+#' `sas_in(x, set)` is the SAS operator `x in (...)`: 1 where `x` equals one
+#' of the values of `set`, 0 elsewhere. Values compare as [sas_eq()] compares
+#' them (trailing blanks do not count, missing values of the same kind are
+#' equal). `colon = TRUE` is `IN:`, which compares prefixes: `x in: ('A',
+#' 'B')` is `(x =: 'A') or (x =: 'B')`.
+#'
+#' `sas_between(x, lo, hi)` is `x between lo and hi`: 1 where `x` lies in the
+#' range from the smaller bound to the larger one, bounds included, so the
+#' bounds may come in either order. Missing values sort lowest, as in
+#' [sas_lt()].
+#'
+#' @param x A character or numeric vector.
+#' @param set The values of the list: a vector or a list of values of the
+#'   type of `x`.
+#' @param colon `TRUE` for `IN:` (character values only).
+#' @param lo,hi The bounds, of the type of `x`; recycled.
+#' @return A numeric vector of 1 and 0.
+#' @family SAS operators and values
+#' @examples
+#' sas_in(c("A  ", "C"), c("A", "B"))
+#' # 1 0
+#' # IN: compares prefixes
+#' sas_in(c("AB1", "C"), c("AB", "X"), colon = TRUE)
+#' # 1 0
+#' # missing values sort lowest; the bounds may come in either order
+#' sas_between(c(NA, 2, 5), 3, 1)
+#' # 0 1 0
+#' @export
+sas_in <- function(x, set, colon = FALSE) {
+  x <- val_arg(x, "x", "sas_in")
+  colon <- colon_arg(colon, "sas_in")
+  if (!is.atomic(set) && !is.list(set)) {
+    rlang::abort(
+      "`set` of `sas_in()` must be a vector or a list of values.",
+      class = "sasonr_error"
+    )
+  }
+  res <- rep(FALSE, length(x))
+  for (v in set) {
+    v <- val_arg(v, "set", "sas_in")
+    res <- res | cmp3(x, v, colon, "sas_in") == 0L
+  }
+  as.numeric(res)
+}
+
+#' @rdname sas_in
+#' @export
+sas_between <- function(x, lo, hi) {
+  x <- val_arg(x, "x", "sas_between")
+  lo <- val_arg(lo, "lo", "sas_between")
+  hi <- val_arg(hi, "hi", "sas_between")
+  n <- if (length(x) == 0 || length(lo) == 0 || length(hi) == 0) {
+    0L
+  } else {
+    max(length(x), length(lo), length(hi))
+  }
+  x <- rep_len(x, n)
+  lo <- rep_len(lo, n)
+  hi <- rep_len(hi, n)
+  sw <- sas_cmp(lo, hi) > 0L
+  l <- lo
+  h <- hi
+  l[sw] <- hi[sw]
+  h[sw] <- lo[sw]
+  as.numeric(sas_cmp(x, l) >= 0L & sas_cmp(x, h) <= 0L)
+}
+
+# Logic --------------------------------------------------------------------------
+
+#' SAS logical operators and truth values
+#'
+#' `sas_true(x)` is the truth value of a SAS expression, as an IF statement
+#' sees it: a missing value and 0 are false, every other number is true. It
+#' returns `TRUE`/`FALSE`, for `filter()`, `if_else()` or `if`.
+#'
+#' `sas_and(x, y)`, `sas_or(x, y)` and `sas_not(x)` are the operators `AND`
+#' (`&`), `OR` (`|`) and `NOT` (`^`). They take truth values as `sas_true()`
+#' does and give the number 1 or 0, never missing: `. and 1` is 0, `not .`
+#' is 1. Both operands are evaluated.
+#'
+#' A character value used as a condition fails (in a SAS program it is
+#' converted to a number, with a NOTE).
+#'
+#' @param x,y Numeric vectors (a logical vector is taken as it is: `NA` is
+#'   false); a value of length 1 is recycled.
+#' @return `sas_true()`: a logical vector without `NA`. The operators: a
+#'   numeric vector of 1 and 0.
+#' @family SAS operators and values
+#' @examples
+#' # a missing value and 0 are false
+#' sas_true(c(1, 0, NA, -2))
+#' # TRUE FALSE FALSE TRUE
+#' sas_and(c(1, NA), 1)
+#' # 1 0
+#' sas_or(NA, 0)
+#' # 0
+#' sas_not(c(0, NA, 3))
+#' # 1 1 0
+#' @export
+sas_true <- function(x) {
+  if (is.logical(x)) {
+    return(!is.na(x) & x)
+  }
+  if (is.character(x)) {
+    abort_unsupported_construct("character value used as a condition")
+  }
+  if (!is.double(x) && !is.integer(x)) {
+    rlang::abort("`x` of `sas_true()` must be a numeric or logical vector.", class = "sasonr_error")
+  }
+  !is.na(x) & x != 0
+}
+
+#' @rdname sas_true
+#' @export
+sas_not <- function(x) as.numeric(!sas_true(x))
+
+#' @rdname sas_true
+#' @export
+sas_and <- function(x, y) as.numeric(sas_true(x) & sas_true(y))
+
+#' @rdname sas_true
+#' @export
+sas_or <- function(x, y) as.numeric(sas_true(x) | sas_true(y))
+
+# Arithmetic ---------------------------------------------------------------------
+
+# The kernels.  `.at`: c(line, column) of the operator (the place of its
+# missing-value NOTE), NULL without a place; `.exact`: FALSE when vectorised
+# code may over-count (the step is re-run row by row); `.gen_a`, `.gen_b`: the
+# operand is the missing result of an earlier operation, whose place was
+# already recorded.
+
+# + - * (`op`): a missing operand gives a missing result (counted for the
+# NOTE); special missing values and overflow give `.`.
+op_arith <- function(a, b, op, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
+  r <- switch(op, "+" = a + b, "-" = a - b, "*" = a * b)
+  # two numbers, neither missing, and a finite result (row-wise code)
+  if (is.double(r) && length(r) == 1L && !is.object(r) && is.finite(r) && !is.na(a) && !is.na(b)) {
+    return(r)
+  }
+  if (anyNA(a) || anyNA(b)) {
+    n <- max(length(a), length(b))
+    ma <- rep_len(is.na(a), n)
+    mb <- rep_len(is.na(b), n)
+    # rows where a missing operand is the missing result of an earlier operation are not counted
+    cnt <- (ma | mb) & !(.gen_a & ma) & !(.gen_b & mb)
+    if (any(cnt)) sas_mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
+  }
+  sas_rt_num(r, .at)
+}
+
+# /: division by 0 is a data error (NOTE, _ERROR_) with a missing result.
+op_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
+  if (anyNA(a) || anyNA(b)) {
+    n <- max(length(a), length(b))
+    ma <- rep_len(is.na(a), n)
+    mb <- rep_len(is.na(b), n)
+    # rows where a missing operand is the missing result of an earlier operation
+    # are not counted (the place of that operation was already recorded)
+    cnt <- (ma | mb) & !(.gen_a & ma) & !(.gen_b & mb)
+    if (any(cnt)) sas_mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
+  }
+  zero <- !is.na(b) & b == 0
+  dz <- zero & !is.na(a)
+  if (any(dz)) {
+    rt_error(paste0("NOTE: Division by zero detected", at_text(.at), "."))
+    # the place is also listed in the step's "Mathematical operations could
+    # not be performed" NOTE
+    if (length(.at) >= 2L && !anyNA(.at)) log_place("math.failed", at = .at, n = sum(dz))
+  }
+  bb <- rep_len(b, max(length(a), length(b)))
+  bb[rep_len(zero, length(bb))] <- NA_real_
+  sas_rt_num(a / bb, .at)
+}
+
+# **: 0**0, 0**-n and a negative base with a non-integer exponent are invalid
+# (NOTE, _ERROR_, a missing result).
+op_pow <- function(a, b, .at = NULL, .exact = TRUE) {
+  # ** records its place also when an operand is a generated missing value
+  # ((a + b) ** 2)
+  if (anyNA(a) || anyNA(b)) {
+    sas_mv_count(.at, a, b, .exact = .exact)
+  }
+  # 0**0, 0**-n and a negative base with a non-integer exponent: an invalid
+  # argument (NOTE, _ERROR_) and a mathematical operation that could not be
+  # performed at the place of the operator
+  bad <- !is.na(a) & !is.na(b) & ((a == 0 & b <= 0) | (a < 0 & b != trunc(b)))
+  if (any(bad)) {
+    rt_error(paste0(
+      "NOTE: Invalid argument(s) to the exponential operator \"**\"",
+      at_text(.at),
+      "."
+    ))
+    note_math(.at, sum(bad))
+  }
+  x <- a^b
+  x[rep_len(bad, length(x))] <- NA_real_
+  out <- sas_rt_num(x, .at)
+  out[is.na(a) | is.na(b)] <- NA_real_
+  out
+}
+
+# Unary minus: SAS records the place at the operand's position, and only when
+# the operand is missing but not the missing result of an earlier operation
+# (-(a + b) records the "+", not the minus).
+op_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
+  if (anyNA(x)) {
+    cnt <- is.na(x) & !.gen_a
+    if (any(cnt)) sas_mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
+  }
+  sas_rt_num(-x, .at)
+}
+
+#' Arithmetic operators with their places (translated code)
+#'
+#' The kernels of [sas_add()], [sas_div()], [sas_pow()] and [sas_neg()] with
+#' the execution arguments of translated code: the place of the operator for
+#' the missing-value and math NOTEs of the step.
+#' @param a,b,x The operands.
+#' @param op `"+"`, `"-"` or `"*"`.
+#' @param .at `c(line, column)` of the operator (of the operand for the
+#'   unary minus).
+#' @param .exact `FALSE` when vectorised code may over-count.
+#' @param .gen_a,.gen_b The operand is the missing result of an earlier
+#'   operation.
+#' @return A numeric vector.
+#' @keywords internal
+#' @export
+sas_rt_arith <- op_arith
+
+#' @rdname sas_rt_arith
+#' @export
+sas_rt_div <- op_div
+
+#' @rdname sas_rt_arith
+#' @export
+sas_rt_pow <- op_pow
+
+#' @rdname sas_rt_arith
+#' @export
+sas_rt_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
+  # translated code: the place of a missing operand is the operand's position;
+  # without one the NOTE cannot be written
+  if (is.null(.at) && anyNA(x) && !all(.gen_a)) {
+    abort_unsupported(
+      "missing-value NOTE of a unary minus whose operand has no source position"
+    )
+  }
+  op_neg(x, .at, .exact, .gen_a)
+}
+
+#' SAS arithmetic operators
+#'
+#' `sas_add(x, y)`, `sas_sub()`, `sas_mul()`, `sas_div()` and `sas_pow()` are
+#' the SAS operators `+`, `-`, `*`, `/` and `**`; `sas_neg(x)` is the prefix
+#' minus `-x`. They differ from R's operators where SAS values differ:
+#'
+#' * A missing operand gives a missing result. A special missing value
+#'   (`.A`) gives the ordinary missing value `.`.
+#' * Division by 0 gives a missing value and is a data error ("Division by
+#'   zero detected").
+#' * `0 ** 0`, `0` to a negative power and a negative number to a
+#'   non-integer power give a missing value and are data errors.
+#' * A result too large for a number (overflow) gives a missing value
+#'   ("Mathematical operations could not be performed").
+#'
+#' A data error is a warning of class `sasonr_data_error` that carries the
+#' text of the NOTE; inside a submission or a DATA step function it is written to
+#' the log of the step instead.
+#'
+#' @param x,y Numeric vectors; a value of length 1 is recycled. A logical
+#'   vector counts as numeric (`NA` is the missing value).
+#' @return A numeric vector.
+#' @family SAS operators and values
+#' @examples
+#' sas_add(c(1, NA), 2)
+#' # 3 NA
+#' # a special missing value gives the ordinary missing value
+#' sas_mul(sas_missing(".A"), 2)
+#' # NA (.)
+#' # division by 0: a missing value and a data error
+#' tryCatch(sas_div(1, 0), sasonr_data_error = function(e) conditionMessage(e))
+#' # "NOTE: Division by zero detected."
+#' sas_pow(-8, 1 / 3) |> suppressWarnings()
+#' # NA
+#' sas_neg(c(2, NA))
+#' # -2 NA
+#' @export
+sas_add <- function(x, y) {
+  if (!is.double(x) || !is.double(y)) {
+    x <- num_arg(x, "x", "sas_add")
+    y <- num_arg(y, "y", "sas_add")
+  }
+  op_arith(x, y, "+")
+}
+
+#' @rdname sas_add
+#' @export
+sas_sub <- function(x, y) {
+  if (!is.double(x) || !is.double(y)) {
+    x <- num_arg(x, "x", "sas_sub")
+    y <- num_arg(y, "y", "sas_sub")
+  }
+  op_arith(x, y, "-")
+}
+
+#' @rdname sas_add
+#' @export
+sas_mul <- function(x, y) {
+  if (!is.double(x) || !is.double(y)) {
+    x <- num_arg(x, "x", "sas_mul")
+    y <- num_arg(y, "y", "sas_mul")
+  }
+  op_arith(x, y, "*")
+}
+
+#' @rdname sas_add
+#' @export
+sas_div <- function(x, y) {
+  if (!is.double(x) || !is.double(y)) {
+    x <- num_arg(x, "x", "sas_div")
+    y <- num_arg(y, "y", "sas_div")
+  }
+  op_div(x, y)
+}
+
+#' @rdname sas_add
+#' @export
+sas_pow <- function(x, y) {
+  if (!is.double(x) || !is.double(y)) {
+    x <- num_arg(x, "x", "sas_pow")
+    y <- num_arg(y, "y", "sas_pow")
+  }
+  op_pow(x, y)
+}
+
+#' @rdname sas_add
+#' @export
+sas_neg <- function(x) op_neg(num_arg(x, "x", "sas_neg"))
+
+# Concatenation, MIN and MAX operators ----------------------------------------------
+
+#' SAS concatenation, MIN and MAX operators
+#'
+#' `sas_concat(x, y)` is the SAS operator `x || y`: the values joined as they
+#' are, trailing blanks included. A number is first written with the format
+#' BEST12., right-aligned in 12 characters (the documented conversion).
+#'
+#' There is no infix form: SAS's `||` binds more loosely than arithmetic
+#' (`a || b + 1` is `a || (b + 1)`), while an R operator `%...%` binds more
+#' tightly than `+`, which would silently change results.
+#'
+#' `sas_max_op(x, y)` and `sas_min_op(x, y)` are the operators `<>` (MAX) and
+#' `><` (MIN). Unlike the functions MAX and MIN, they do not skip missing
+#' values: a missing value is smaller than every number, so `. >< 1` is `.`
+#' and `. <> 1` is 1. Character values compare as [sas_eq()] compares them.
+#'
+#' @param x,y Two character vectors or two numeric vectors (`sas_concat()`
+#'   also takes numbers); a value of length 1 is recycled.
+#' @return `sas_concat()`: a character vector. `sas_max_op()` and
+#'   `sas_min_op()`: a vector of the type of `x`.
+#' @family SAS operators and values
+#' @examples
+#' sas_concat("AB  ", "C")
+#' # "AB  C"
+#' sas_concat("n=", 5)
+#' # "n=           5"
+#' sas_min_op(c(NA, 3), 1)
+#' # NA 1
+#' sas_max_op(c(NA, 3), 1)
+#' # 1 3
+#' @export
+sas_concat <- function(x, y) {
+  x <- val_arg(x, "x", "sas_concat")
+  y <- val_arg(y, "y", "sas_concat")
+  if (!length(x) || !length(y)) {
+    return(character())
+  }
+  paste0(as_concat_chr(x), as_concat_chr(y))
+}
+
+# An operand of ||: a number written with BEST12., a missing character value
+# (NA from R) as the blank value.
+as_concat_chr <- function(x) {
+  if (is.numeric(x)) {
+    return(sas_fmt_best(x, 12L))
+  }
+  if (anyNA(x)) {
+    x[is.na(x)] <- ""
+  }
+  x
+}
+
+#' @rdname sas_concat
+#' @export
+sas_max_op <- function(x, y) {
+  ab <- recycle2(val_arg(x, "x", "sas_max_op"), val_arg(y, "y", "sas_max_op"))
+  ifelse(sas_cmp(ab[[1]], ab[[2]]) >= 0L, ab[[1]], ab[[2]])
+}
+
+#' @rdname sas_concat
+#' @export
+sas_min_op <- function(x, y) {
+  ab <- recycle2(val_arg(x, "x", "sas_min_op"), val_arg(y, "y", "sas_min_op"))
+  ifelse(sas_cmp(ab[[1]], ab[[2]]) <= 0L, ab[[1]], ab[[2]])
+}
+
+# BY groups ------------------------------------------------------------------------
+
+#' FIRST. and LAST. flags of BY groups
+#'
+#' `sas_by_first(a, b)` is the SAS variable `FIRST.b` of a step with
+#' `BY a b;`: 1 on the first row of each BY group of `b`, 0 elsewhere.
+#' `sas_by_last()` is `LAST.b`: 1 on the last row of each group. Pass the BY
+#' variables up to the one whose flag you want, in BY order: a group of `b`
+#' also starts where `a` changes.
+#'
+#' Values compare as [sas_eq()] compares them: trailing blanks do not count,
+#' special missing values form groups of their own. The rows are taken in
+#' the order given (BY groups are consecutive rows, as after PROC SORT or
+#' with `BY NOTSORTED`).
+#'
+#' @param ... The BY variables, numeric or character vectors of one length.
+#' @return A numeric vector of 1 and 0.
+#' @family SAS operators and values
+#' @examples
+#' g <- c("a", "a ", "b")
+#' sas_by_first(g)
+#' # 1 0 1
+#' sas_by_last(g)
+#' # 0 1 1
+#' # FIRST.v of BY g v
+#' sas_by_first(c(1, 1, 2), c(5, 6, 6))
+#' # 1 1 1
+#' @export
+sas_by_first <- function(...) as.numeric(by_keys_change(...))
+
+#' @rdname sas_by_first
+#' @export
+sas_by_last <- function(...) {
+  chg <- by_keys_change(...)
+  as.numeric(c(chg[-1L], length(chg) > 0))[seq_along(chg)]
+}
+
+by_keys_change <- function(...) {
+  keys <- list(...)
+  if (!length(keys)) {
+    rlang::abort("Give at least one BY variable.", class = "sasonr_error")
+  }
+  keys <- lapply(keys, val_arg, arg = "...", fn = "sas_by_first")
+  if (length(unique(lengths(keys))) != 1L) {
+    rlang::abort("The BY variables must have one length.", class = "sasonr_error")
+  }
+  rlang::exec(key_change, !!!unname(keys))
+}
+
+# LAG and DIF over a whole vector ------------------------------------------------------
+
+#' LAG and DIF over a whole vector
+#'
+#' `sas_f_lag(x, n)` is the SAS function LAGn called on every row: the value
+#' of `x` from `n` rows earlier, missing (blank for character values) on the
+#' first `n` rows. `sas_f_dif(x, n)` is DIFn, `x` minus its LAGn: missing
+#' where either is missing (a special missing value gives `.`).
+#'
+#' In a SAS program LAG keeps one queue per call, which moves only when the
+#' call runs: `if c then y = lag(x);` is not `lag()` of the rows where `c` is
+#' true. These functions are the unconditional calls, over all rows; the
+#' DATA steps of [sas_run()] keep the queue of each call themselves.
+#'
+#' @param x A numeric vector (`sas_f_lag()` also takes character vectors).
+#' @param n The lag: a whole number from 1 (LAG, LAG1) up.
+#' @return A vector of the type of `x`, as long as `x`.
+#' @family SAS operators and values
+#' @examples
+#' sas_f_lag(c(1, 2, 3))
+#' # NA 1 2
+#' sas_f_lag(c("a", "b"))
+#' # "" "a"
+#' sas_f_dif(c(1, 4, 9, NA, 25))
+#' # NA 3 5 NA NA
+#' @export
+sas_f_lag <- function(x, n = 1L) {
+  x <- val_arg(x, "x", "sas_f_lag")
+  n <- lag_n_arg(n, "sas_f_lag")
+  dplyr::lag(x, n, default = if (is.character(x)) "" else NA_real_)
+}
+
+#' @rdname sas_f_lag
+#' @export
+sas_f_dif <- function(x, n = 1L) {
+  x <- num_arg(x, "x", "sas_f_dif")
+  n <- lag_n_arg(n, "sas_f_dif")
+  dif_value(x, dplyr::lag(x, n, default = NA_real_))
+}
+
+lag_n_arg <- function(n, fn) {
+  if (!is.numeric(n) || length(n) != 1L || is.na(n) || n < 1 || n != trunc(n)) {
+    rlang::abort(
+      sprintf("`n` of `%s()` must be one whole number from 1.", fn),
+      class = "sasonr_error"
+    )
+  }
+  as.integer(n)
+}
+
+# DIF: the value minus its lagged value (row-wise code calls it with the value
+# of the queue): missing where either is missing (`.`, also for a special
+# missing value).
+dif_value <- function(x, lagged) {
+  r <- x - lagged
+  if (anyNA(r)) {
+    r[is.na(r)] <- NA_real_
+  }
+  if (any(is.infinite(r))) {
+    abort_unsupported("DIF whose subtraction overflows")
+  }
+  r
+}
+
+# Assignment to a character variable ---------------------------------------------------
+
+#' The value of a character variable of a given length
+#'
+#' `sas_as_char(x, length)` is the value a character variable of length
+#' `length` holds after the assignment `v = x;`:
+#'
+#' * A longer value is cut to `length` bytes; a shorter one is padded with
+#'   blanks. Lengths count bytes, so a character outside ASCII takes more
+#'   than one; a cut inside such a character is not supported and fails.
+#' * A number is first written with the format BEST12., right-aligned in 12
+#'   characters (the documented conversion).
+#' * A missing value (`NA`) is the blank value.
+#'
+#' @param x A character or numeric vector.
+#' @param length The length of the variable in bytes: a whole number (or one
+#'   per value).
+#' @return A character vector.
+#' @family SAS operators and values
+#' @examples
+#' sas_as_char("ABCDE", 3)
+#' # "ABC"
+#' sas_as_char("A", 3)
+#' # "A  "
+#' sas_as_char(3.5, 12)
+#' # "         3.5"
+#' @export
+sas_as_char <- function(x, length) char_value(x, length)
+
+# The kernel of sas_as_char().
+char_value <- function(x, len) {
+  # one plain ASCII value and one whole length (row-wise code): cut or pad it
+  if (
+    is.numeric(len) &&
+      length(len) == 1L &&
+      !is.na(len) &&
+      len >= 0 &&
+      len == trunc(len) &&
+      chr_ascii1(x)
+  ) {
+    n <- nchar(x)
+    if (n > len) {
+      return(substr(x, 1L, len))
+    }
+    k <- len - n
+    return(paste0(x, if (k <= 256) chr_blanks[k + 1] else strrep(" ", k)))
+  }
+  if (!is.numeric(len) || anyNA(len) || any(len < 0) || any(len != trunc(len))) {
+    rlang::abort(
+      "`length` of `sas_as_char()` must be whole numbers from 0.",
+      class = "sasonr_error"
+    )
+  }
+  if (is.logical(x) && all(is.na(x))) {
+    x <- rep("", length(x))
+  }
+  if (is.numeric(x)) {
+    x <- sas_fmt_best(x, 12L)
+  }
+  if (!is.character(x)) {
+    rlang::abort(
+      "`x` of `sas_as_char()` must be a character or numeric vector.",
+      class = "sasonr_error"
+    )
+  }
+  if (anyNA(x)) {
+    x[is.na(x)] <- ""
+  }
+  wide <- chr_wide(x)
+  if (any(wide)) {
+    return(sas_char_bytes(x, len, wide))
+  }
+  if (length(len) != 1L) {
+    x <- substr(x, 1L, len)
+    return(paste0(x, strrep(" ", pmax(0L, len - nchar(x)))))
+  }
+  # ASCII values: cut only when a value is longer than `len`
+  n <- nchar(x)
+  if (any(n > len)) {
+    x <- substr(x, 1L, len)
+    n <- pmin(n, len)
+  }
+  k <- pmax(0L, len - n)
+  # short lengths: the blanks are looked up (strrep() per value is slower)
+  if (len <= 256L) {
+    return(paste0(x, strrep(" ", seq.int(0L, max(0L, len)))[k + 1L]))
+  }
+  paste0(x, strrep(" ", k))
+}
+
+# Sum statement ------------------------------------------------------------------------
+
+#' Running total of a sum statement
+#'
+#' `sas_cumsum(x)` is the value of the accumulator of the SAS sum statement
+#' `total + x;` after each row:
+#'
+#' * The accumulator starts at `init` (0, its documented initial value,
+#'   unless a RETAIN statement gives another one) and keeps its value from
+#'   row to row.
+#' * A missing value of `x` adds 0, so the total is never missing.
+#' * The additions are made one row after the other in double precision, as
+#'   the sum statement makes them ([collapse::fcumsum()]); R's `cumsum()` adds in extended
+#'   precision and can differ in the last bits.
+#' * A total too large for a number (overflow) fails.
+#'
+#' For a total per BY group, as `if first.grp then total = 0;` before the
+#' sum statement, call it inside `dplyr::mutate(.by = grp)`.
+#'
+#' @param x A numeric vector: the values added, in row order.
+#' @param init The value of the accumulator before the first row (a number,
+#'   not missing).
+#' @return A numeric vector as long as `x`.
+#' @family SAS operators and values
+#' @examples
+#' # a missing value adds 0
+#' sas_cumsum(c(1, NA, 2))
+#' # 1 1 3
+#' # RETAIN total 10;
+#' sas_cumsum(c(1, 2), init = 10)
+#' # 11 13
+#' # one addition per row in double precision
+#' sas_cumsum(c(1e16, 1, -1e16))
+#' # 1e16 1e16 0
+#' @export
+sas_cumsum <- function(x, init = 0) {
+  if (!is.numeric(x) && !(is.logical(x) && all(is.na(x)))) {
+    rlang::abort("`x` of `sas_cumsum()` must be numeric.", class = "sasonr_error")
+  }
+  if (!is.numeric(init) || length(init) != 1L || is.na(init)) {
+    rlang::abort(
+      "`init` of `sas_cumsum()` must be one number that is not missing.",
+      class = "sasonr_error"
+    )
+  }
+  inc <- sas_rt_sum_incr(as.numeric(x), init, NULL, length(x))
+  sas_rt_sum_total(collapse::fcumsum(inc, na.rm = TRUE))
+}

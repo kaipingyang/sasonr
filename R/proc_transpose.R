@@ -204,7 +204,7 @@ transpose_compute <- function(df, sp, settings) {
       return(x)
     }
     if (info[[v]]$char) {
-      return(sas_rt_rtrim(x))
+      return(chr_rtrim(x))
     }
     sas_format(x, info[[v]]$fmt)
   }

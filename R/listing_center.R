@@ -78,7 +78,7 @@ lst_center <- function(lst, ls) {
     if (!length(i)) {
       next
     }
-    w <- max(nchar(sas_rt_rtrim(out[i])))
+    w <- max(nchar(chr_rtrim(out[i])))
     off <- max(
       0L,
       (ls - w + if (isTRUE((attr(lst, "up", exact = TRUE) %||% FALSE)[i[1]])) 1L else 0L) %/% 2L

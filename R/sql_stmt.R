@@ -191,7 +191,7 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
   d <- res$data[vapply(cols, `[[`, "", "id")]
   names(d) <- names
   for (k in seq_along(cols)) {
-    if (cols[[k]]$type == "char") d[[names[k]]] <- sas_rt_char(d[[names[k]]], cols[[k]]$len)
+    if (cols[[k]]$type == "char") d[[names[k]]] <- sas_as_char(d[[names[k]]], cols[[k]]$len)
   }
   meta <- list(
     vars = names,
@@ -357,7 +357,7 @@ sql_coerce_col <- function(v, type, len, name, line) {
     if (!is.character(v)) {
       abort_syntax(paste0("Value for column ", name, " is not character."), line)
     }
-    return(sas_rt_char(v, len))
+    return(sas_as_char(v, len))
   }
   if (is.character(v)) {
     abort_syntax(paste0("Value for column ", name, " is not numeric."), line)
@@ -523,7 +523,7 @@ sql_stmt_update <- function(eng, st) {
   tg <- sql_target(eng, st$table, st$line)
   rel <- sql_target_rel(eng, st)
   ctx <- sql_ctx(eng, rel)
-  hit <- if (is.null(st$where)) rep(TRUE, nrow(rel$data)) else sas_rt_true(sql_eval(st$where, ctx))
+  hit <- if (is.null(st$where)) rep(TRUE, nrow(rel$data)) else sas_true(sql_eval(st$where, ctx))
   idx <- which(hit)
   d <- tg$data
   if (length(idx) > 0) {
@@ -559,7 +559,7 @@ sql_stmt_delete <- function(eng, st) {
   hit <- if (is.null(st$where)) {
     rep(TRUE, nrow(rel$data))
   } else {
-    sas_rt_true(sql_eval(st$where, sql_ctx(eng, rel)))
+    sas_true(sql_eval(st$where, sql_ctx(eng, rel)))
   }
   d <- tg$data[!hit, , drop = FALSE]
   k <- sum(hit)
@@ -622,7 +622,7 @@ sql_stmt_alter <- function(eng, st) {
         abort_unsupported("changing the type of a column with ALTER TABLE MODIFY", st$line)
       }
       if (!is.null(c$len) && identical(m$type[[v]], "char")) {
-        d[[v]] <- sas_rt_char(d[[v]], c$len)
+        d[[v]] <- sas_as_char(d[[v]], c$len)
         m$len[[v]] <- sql_col_len(c$len)
       }
       if (!is.null(c$format)) {

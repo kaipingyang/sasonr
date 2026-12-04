@@ -2,25 +2,8 @@
 % Please edit documentation in R/doc_runtime.R
 \name{sasonr-runtime}
 \alias{sasonr-runtime}
-\alias{sas_rt_and}
-\alias{sas_rt_concat}
-\alias{sas_rt_div}
-\alias{sas_rt_eq}
-\alias{sas_rt_ge}
-\alias{sas_rt_gt}
-\alias{sas_rt_in}
-\alias{sas_rt_last}
-\alias{sas_rt_le}
 \alias{sas_rt_loop_unread}
-\alias{sas_rt_lt}
-\alias{sas_rt_max_op}
-\alias{sas_rt_ne}
-\alias{sas_rt_neg}
-\alias{sas_rt_not}
-\alias{sas_rt_or}
-\alias{sas_rt_pow}
 \alias{sas_rt_put_named}
-\alias{sas_rt_rtrim}
 \alias{sas_rt_select_error}
 \alias{sas_rt_stop_step}
 \alias{sas_rt_substr_assign}

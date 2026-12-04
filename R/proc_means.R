@@ -1709,10 +1709,10 @@ means_render <- function(cols, gaps, cell_rows = 0L) {
     pieces[seq.int(2L, 2L * length(cells) - 2L, 2L)] <- strrep(" ", gaps)
     paste(pieces, collapse = "")
   }
-  hl <- vapply(seq_len(nh), function(j) sas_rt_rtrim(join(vapply(heads, `[`, "", j))), "")
+  hl <- vapply(seq_len(nh), function(j) chr_rtrim(join(vapply(heads, `[`, "", j))), "")
   n <- length(cols[[1L]]$cells)
   body <- if (n > 0) {
-    vapply(seq_len(n), function(i) sas_rt_rtrim(join(vapply(cols, function(c) c$cells[i], ""))), "")
+    vapply(seq_len(n), function(i) chr_rtrim(join(vapply(cols, function(c) c$cells[i], ""))), "")
   } else {
     character()
   }
@@ -1870,7 +1870,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
 # leading blanks (" a" and "a" are two levels with two labels).
 means_class_text <- function(x, info) {
   if (is.character(x) && is.null(info$fmt)) {
-    return(sas_rt_rtrim(x))
+    return(chr_rtrim(x))
   }
   proc_value_text(x, info)
 }
@@ -2011,7 +2011,7 @@ listing_base_summary <- function(tb, ls) {
       # width less 1 when a class column is left-aligned), with the table one
       # centring unit; a heading wider than its
       # table and the table are units of their own (NOCENTER and CENTER)
-      av <- sas_rt_rtrim(paste0(
+      av <- chr_rtrim(paste0(
         "Analysis Variable : ",
         vinfo[[1]]$disp,
         " ",

@@ -48,14 +48,14 @@ work$lab <- dplyr::select(.df, usubjid, visit, aval)
   sas_rt_note_read("lab") |>
   sas_rt_check_sorted("usubjid", FALSE) |>
   dplyr::mutate(
-    first.usubjid = sas_rt_first(usubjid),
-    last.usubjid = sas_rt_last(usubjid),
+    first.usubjid = sas_by_first(usubjid),
+    last.usubjid = sas_by_last(usubjid),
     .cv_base_1 = aval,
-    .cs_base_1 = sas_rt_true(first.usubjid),
+    .cs_base_1 = sas_true(first.usubjid),
     base = sas_rt_carry(list(.cv_base_1), list(.cs_base_1), NA_real_),
     chg = sas_rt_arith(aval, base, "-", .at = c(17L, 14L))
   )
 work$chg <- .df |> dplyr::select(usubjid, visit, aval, base, chg)
 ## exprs
-.df <- dplyr::mutate(sas_rt_check_sorted(sas_rt_note_read(sas_rt_ds(work, "lab"), "lab"), "usubjid", FALSE), first.usubjid = sas_rt_first(usubjid), last.usubjid = sas_rt_last(usubjid), .cv_base_1 = aval, .cs_base_1 = sas_rt_true(first.usubjid), base = sas_rt_carry(list(.cv_base_1), list(.cs_base_1), NA_real_), chg = sas_rt_arith(aval, base, "-", .at = c(17L, 14L)))
+.df <- dplyr::mutate(sas_rt_check_sorted(sas_rt_note_read(sas_rt_ds(work, "lab"), "lab"), "usubjid", FALSE), first.usubjid = sas_by_first(usubjid), last.usubjid = sas_by_last(usubjid), .cv_base_1 = aval, .cs_base_1 = sas_true(first.usubjid), base = sas_rt_carry(list(.cv_base_1), list(.cs_base_1), NA_real_), chg = sas_rt_arith(aval, base, "-", .at = c(17L, 14L)))
 work$chg <- dplyr::select(.df, usubjid, visit, aval, base, chg)

@@ -856,6 +856,7 @@ tidy_rw <- function(e) {
   if (!is.null(names(args))) {
     args <- args[names(args) != ".at"]
   }
+  args <- tidy_public_op(args)
   f <- args[[1]]
   if (
     cg_is_ns(f) && identical(f[[2]], as.name("dplyr")) && as.character(f[[3]]) %in% tidy_dplyr_verbs
@@ -868,6 +869,33 @@ tidy_rw <- function(e) {
     }
   }
   as.call(args)
+}
+
+# The arguments of a call (`args`, the function first): an arithmetic operator
+# in its place-recording form (sas_rt_arith(a, b, "+", .gen_a = TRUE)) becomes
+# the public function (sas_add(a, b)): the tidy form keeps no log places.
+tidy_public_op <- function(args) {
+  f <- args[[1]]
+  if (!is.name(f)) {
+    return(args)
+  }
+  f <- as.character(f)
+  if (!f %in% c("sas_rt_arith", "sas_rt_div", "sas_rt_pow", "sas_rt_neg")) {
+    return(args)
+  }
+  nm <- names(args) %||% rep("", length(args))
+  ops <- args[-1][!startsWith(nm[-1], ".")]
+  if (f == "sas_rt_arith") {
+    op <- ops[[3]]
+    if (!is.character(op) || !op %in% c("+", "-", "*")) {
+      return(args)
+    }
+    return(c(
+      list(as.name(c("+" = "sas_add", "-" = "sas_sub", "*" = "sas_mul")[[op]])),
+      unname(ops[1:2])
+    ))
+  }
+  c(list(as.name(sub("^sas_rt_", "sas_", f))), unname(ops))
 }
 
 # `.df <- src |> stages` followed by `out <- .df |> more`: one pipeline, when

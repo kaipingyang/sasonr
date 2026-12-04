@@ -394,7 +394,7 @@ sas_proc_compare <- function(
 
 # ---- comparison kernel (pure) ------------------------------------------------
 
-cmp_char <- function(x) sas_rt_rtrim(as.character(x))
+cmp_char <- function(x) chr_rtrim(as.character(x))
 cmp_missing <- function(x) if (is.numeric(x)) is.na(x) else is.na(x) | cmp_char(x) == ""
 cmp_equal <- function(a, b, char, method, criterion) {
   # a missing character value is a blank: NA and "" are equal

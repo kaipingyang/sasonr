@@ -16,7 +16,7 @@
             .at = c(6L, 26L),
             .gen_a = TRUE
           ),
-          c = dplyr::if_else(sas_rt_true(sas_rt_gt(v, 1)), sas_rt_char("big", 3L), c)
+          c = dplyr::if_else(sas_true(sas_gt(v, 1)), sas_as_char("big", 3L), c)
         )
       work$b <- .df |> dplyr::select(g, v, w, c)
 
@@ -31,10 +31,10 @@
         sas_rt_note_read("a") |>
         sas_rt_check_sorted("g", FALSE) |>
         dplyr::mutate(
-          first.g = sas_rt_first(g),
+          first.g = sas_by_first(g),
           .inc_t = sas_rt_sum_incr(v, 0, first = first.g),
           t = sas_rt_sum_total(collapse::fcumsum(.inc_t, g = sas_rt_runs(first.g))),
-          p = sas_rt_lag_vec(v, 1L)
+          p = sas_f_lag(v, 1L)
         )
       work$b <- .df |> dplyr::select(g, v, t, p)
 
@@ -61,7 +61,7 @@
           while (sas_rt_do_test(pdv$i, 3, 1)) {
             repeat {
               .s1 <- pdv$i
-              if (sas_rt_true(sas_rt_in(.s1, list(2)))) {
+              if (sas_true(sas_in(.s1, list(2)))) {
                 break
               }
               break

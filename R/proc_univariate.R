@@ -625,7 +625,7 @@ univ_compute <- function(df, spec, ls) {
   }
   if (length(spec$class)) {
     cl <- df[[spec$class]]
-    keep <- !is.na(cl) & !(is.character(cl) & sas_rt_rtrim(cl) == "")
+    keep <- !is.na(cl) & !(is.character(cl) & chr_rtrim(cl) == "")
     lv <- if (is.character(cl)) sort(unique(cl[keep]), method = "radix") else sort(unique(cl[keep]))
     rows <- unlist(
       lapply(rows, function(ix) {

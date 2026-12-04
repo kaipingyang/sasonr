@@ -250,7 +250,7 @@ test_that("each distinct value is written once, with the values PUT() writes one
   x <- c(0, -0, 1.5, 1.5, NA, sas_missing(".A"), sas_missing(".B"), sas_missing("._"), 1e15, -2.25)
   for (f in list(NULL, sas_fmt_text("8.2"), sas_fmt_text("BEST12."), sas_fmt_text("DATE9."))) {
     one <- vapply(x, function(v) sas_format(v, f), "")
-    expect_identical(ide_view_text(x, "num", f), sub("^ +", "", sas_rt_rtrim(one)))
+    expect_identical(ide_view_text(x, "num", f), sub("^ +", "", sasonr:::chr_rtrim(one)))
   }
   expect_identical(ide_view_text(x, "num", NULL)[5:8], c(".", "A", "B", "_"))
 })

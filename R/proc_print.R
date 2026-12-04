@@ -340,7 +340,7 @@ print_compute <- function(df, spec) {
       # character values lose the leading blanks they all share (blank
       # values aside)
       print_strip_common_lead(
-        if (is.null(s$fmt)) sas_rt_rtrim(x) else sas_rt_rtrim(sas_format(x, s$fmt))
+        if (is.null(s$fmt)) chr_rtrim(x) else chr_rtrim(sas_format(x, s$fmt))
       )
     } else {
       y <- c(x, extra)
@@ -634,7 +634,7 @@ listing_base_print <- function(tb, ls) {
       }
       # the values of a number under a user-defined format count without
       # the blanks that pad them to the format width
-      v <- nchar(sas_rt_rtrim(a$text[[j]]$values))
+      v <- nchar(chr_rtrim(a$text[[j]]$values))
       v <- v[v > 0]
       if (length(v) < 2L) {
         return(FALSE)
@@ -715,7 +715,7 @@ listing_base_print <- function(tb, ls) {
   # line of blank values stays a line of the page: its blanks are kept)
   line_of <- function(cells, gaps = rep(gap, length(cells) - 1L)) {
     l <- paste0(cells, c(strrep(" ", gaps), ""), collapse = "")
-    t <- sas_rt_rtrim(l)
+    t <- chr_rtrim(l)
     if (nzchar(t)) t else l
   }
   head_of <- function(js, gaps) {

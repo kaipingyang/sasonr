@@ -264,11 +264,26 @@ test_that("SUBSTR, LENGTH and the character store give the values and conditions
     fp_same(fp_ns$fn_layer_impl$length, fp_ref$sas_f_length, list(x), "length")
     fp_same(fp_ns$chr_wide, fp_ref$chr_wide, list(x), "chr_wide")
     for (len in list(0, 1, 2, 5, 5L, 10, 256, 257, 300, 2.5, -1, NA_integer_, c(2L, 3L))) {
-      if (is.character(x) && any(fp_ns$chr_wide(x) & !is.na(x)) && (anyNA(len) || any(len < 0))) {
-        expect_error(fp_ns$sas_rt_char(x, len))
+      # sas_as_char() takes character or numeric values and whole lengths
+      # from 0 (the row-wise code went on with other arguments)
+      if (
+        anyNA(len) ||
+          any(len < 0) ||
+          any(len != trunc(len)) ||
+          !(is.character(x) || is.double(x))
+      ) {
+        if (
+          !(length(len) == 1L &&
+            !anyNA(len) &&
+            len >= 0 &&
+            len == trunc(len) &&
+            fp_ns$chr_ascii1(x))
+        ) {
+          expect_error(fp_ns$sas_as_char(x, len), class = "sasonr_error")
+        }
         next
       }
-      fp_same(fp_ns$sas_rt_char, fp_ref$sas_rt_char, list(x, len), "sas_rt_char")
+      fp_same(fp_ns$sas_as_char, fp_ref$sas_rt_char, list(x, len), "sas_as_char")
     }
   }
   wide <- c("café", "é", "x")
@@ -276,7 +291,7 @@ test_that("SUBSTR, LENGTH and the character store give the values and conditions
   latin <- "caf\xe9"
   Encoding(latin) <- "latin1"
   fp_same(fp_ns$chr_wide, fp_ref$chr_wide, list(latin), "chr_wide")
-  fp_same(fp_ns$sas_rt_char, fp_ref$sas_rt_char, list(c(a = "ab"), 5L), "sas_rt_char")
+  fp_same(fp_ns$sas_as_char, fp_ref$sas_rt_char, list(c(a = "ab"), 5L), "sas_rt_char")
   chars <- c(letters[1:3], " ", "\u00e9", "\u65e5", "\u00df")
   lv <- vapply(
     seq_len(3000),
@@ -297,7 +312,7 @@ test_that("SUBSTR, LENGTH and the character store give the values and conditions
   }
   fp_same(fp_ns$fn_layer_impl$length, fp_ref$sas_f_length, list(lv), "length")
   for (len in list(1L, 3L, 8L, 30L, sample(0:12, 3000, TRUE))) {
-    fp_same(fp_ns$sas_rt_char, fp_ref$sas_rt_char, list(lv, len), "sas_rt_char")
+    fp_same(fp_ns$sas_as_char, fp_ref$sas_rt_char, list(lv, len), "sas_rt_char")
   }
   for (i in seq_len(500)) {
     x <- paste0(
@@ -307,7 +322,7 @@ test_that("SUBSTR, LENGTH and the character store give the values and conditions
     args <- list(x, sample(-1:14, 1L), sample(-1:14, 1L), .at = c(3L, 41L))
     fp_same(fp_ns$fn_layer_impl$substr, fp_ref$sas_f_substr, args, "substr")
     fp_same(fp_ns$fn_layer_impl$length, fp_ref$sas_f_length, list(x), "length")
-    fp_same(fp_ns$sas_rt_char, fp_ref$sas_rt_char, list(x, sample(0:14, 1L)), "sas_rt_char")
+    fp_same(fp_ns$sas_as_char, fp_ref$sas_rt_char, list(x, sample(0:14, 1L)), "sas_rt_char")
   }
 })
 
@@ -318,13 +333,13 @@ test_that("subscripts, comparisons, arithmetic and argument counts give the resu
       fp_same(fp_ns$sas_rt_idx, fp_ref$sas_rt_idx, list(i, lo, 5L), "sas_rt_idx")
     }
   }
-  ops <- c("sas_rt_eq", "sas_rt_ne", "sas_rt_lt", "sas_rt_le", "sas_rt_gt", "sas_rt_ge")
+  ops <- c("eq", "ne", "lt", "le", "gt", "ge")
   vals <- c(fp_numbers, list(3L, TRUE, "a", "b ", c(1, NA), numeric(0), as.Date(3)))
   for (k in seq_len(3000)) {
     a <- vals[[sample(length(vals), 1L)]]
     b <- vals[[sample(length(vals), 1L)]]
     op <- sample(ops, 1L)
-    fp_same(fp_ns[[op]], fp_ref[[op]], list(a, b), op)
+    fp_same(fp_ns[[paste0("sas_", op)]], fp_ref[[paste0("sas_rt_", op)]], list(a, b), op)
     o <- sample(c("+", "-", "*"), 1L)
     if (!is.character(a) && !is.character(b)) {
       args <- list(a, b, o, .at = c(2L, 29L), .gen_a = stats::runif(1) < 0.3)

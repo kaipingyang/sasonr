@@ -26,7 +26,7 @@ test_that("approximate and unsupported functions fail loud in strict mode and ru
   reg <- sas_feature_registry("functions")
   for (fn in fn_layer_exports()) {
     st <- sasonr:::feature_status("function", sub("^sas_f_", "", fn))
-    if (!sasonr:::feature_gated(st)) {
+    if (!sasonr:::feature_gated(st) || sub("^sas_f_", "", fn) %in% sasonr:::fn_layer_queue_fns) {
       next
     }
     # the gate comes before the arguments are used

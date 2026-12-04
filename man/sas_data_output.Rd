@@ -53,7 +53,7 @@ s |>
     set = "lb",
     \(df) {
       df |>
-        dplyr::mutate(flag = sas_if(sas_rt_gt(aval, 7), 1, 0)) |>
+        dplyr::mutate(flag = sas_if(sas_gt(aval, 7), 1, 0)) |>
         sas_data_output("high", .when = flag == 1) |>
         sas_data_output("all", drop = "flag") |>
         sas_step()

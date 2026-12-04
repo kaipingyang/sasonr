@@ -226,7 +226,7 @@ contents_var_table <- function(cv, idx, title, ls) {
   }
   if (any(nzchar(cv$label))) {
     # trailing blanks of a label do not widen the column
-    labs <- sas_rt_rtrim(cv$label[idx])
+    labs <- chr_rtrim(cv$label[idx])
     cols <- c(
       cols,
       list(list(
@@ -1328,7 +1328,7 @@ datasets_append <- function(eng, s) {
   }
   add <- add[bm$vars]
   for (v in bm$vars) {
-    if (identical(bm$type[[v]], "char")) add[[v]] <- sas_rt_char(add[[v]], bm$len[[v]])
+    if (identical(bm$type[[v]], "char")) add[[v]] <- sas_as_char(add[[v]], bm$len[[v]])
   }
   out <- dplyr::bind_rows(bd, add)
   assign(bn, tibble::as_tibble(out), envir = eng$session$work)

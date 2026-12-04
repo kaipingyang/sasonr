@@ -125,7 +125,7 @@ ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL) {
   where_stage <- function(e) {
     wcx <- new_cx("vec", an)
     wcx$where <- TRUE
-    cg_call("dplyr::filter", list(rlang::expr(sas_rt_where_cond(sas_rt_true(!!gen_lang(e, wcx))))))
+    cg_call("dplyr::filter", list(rlang::expr(sas_rt_where_cond(sas_true(!!gen_lang(e, wcx))))))
   }
   if (!is.null(rec$where)) {
     x <- cgi_pipe(x, where_stage(rec$where))

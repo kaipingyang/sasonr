@@ -10,7 +10,8 @@ test_that("the feature registries give every feature a known status", {
   # every exported sas_f_* function except the runtime of language constructs has a registry entry
   ns <- getNamespaceExports("sasonr")
   f <- sub("^sas_f_", "", grep("^sas_f_", ns, value = TRUE))
-  f <- setdiff(f, c(sasonr:::construct_fns, "monotonic"))
+  # LAG and DIF keep a queue per call: the analyzer checks them as a construct
+  f <- setdiff(f, c(sasonr:::construct_fns, "monotonic", sasonr:::fn_layer_queue_fns))
   expect_setequal(toupper(f), fn$name)
 })
 

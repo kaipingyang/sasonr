@@ -58,7 +58,7 @@ test_that("DO loops with constant bounds and DO UNTIL without CONTINUE are plain
   expect_false(grepl(".from", x, fixed = TRUE))
   x <- l3_code("data a; do until (x > 2); x = sum(x, 1); output; end; run;")
   expect_false(grepl(".first", x, fixed = TRUE))
-  expect_match(x, "if (sas_rt_true(sas_rt_gt(pdv$x, 2))) break", fixed = TRUE)
+  expect_match(x, "if (sas_true(sas_gt(pdv$x, 2))) break", fixed = TRUE)
   # CONTINUE needs the general form (the test after the body)
   x <- l3_code("data a; do i = 1 to 3; if i = 2 then continue; output; end; run;")
   expect_match(x, ".first", fixed = TRUE)

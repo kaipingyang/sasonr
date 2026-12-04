@@ -407,7 +407,7 @@ fn_policy <- list(
   quote = fpol(
     dom = function(a) {
       x <- as_sas_chr(a[[1]])
-      x <- sas_rt_rtrim(x)
+      x <- chr_rtrim(x)
       code_if(nchar(x) + 2 + nchar(gsub("[^\"]", "", x)) > 200, "inv")
     },
     nan = "none",
@@ -1097,7 +1097,12 @@ fn_layer_unwrap <- function(name, f, args) {
 }
 
 # Functions whose character arguments are not checked for bytes outside ASCII.
-fn_layer_chr_skip <- c(chr_wide_ok_fns, "put", "input")
+# (LAG passes its values on unchanged.)
+fn_layer_chr_skip <- c(chr_wide_ok_fns, "put", "input", "lag")
+
+# LAG and DIF over a whole vector (sas_f_lag(), sas_f_dif()): not in the
+# function registry (fn_layer_registry()).
+fn_layer_queue_fns <- c("lag", "dif")
 
 # The registry gate of a call (feature_check()).  Inside a submission only the
 # status: the context of the call is the analyzer's check.  A name that passes
@@ -1108,6 +1113,12 @@ fn_layer_chr_skip <- c(chr_wide_ok_fns, "put", "input")
 fn_layer_registry <- function(name, in_sub) {
   ok <- if (in_sub) fn_layer_ok$sub else fn_layer_ok$direct
   if (isTRUE(ok[[name]])) {
+    return(invisible())
+  }
+  # LAG and DIF keep a queue per call: the analyzer checks them as a construct
+  # of the DATA step, not through the function registry
+  if (name %in% fn_layer_queue_fns) {
+    ok[[name]] <- TRUE
     return(invisible())
   }
   if (in_sub && isFALSE(getOption("sasonr.strict", TRUE))) {

@@ -179,7 +179,7 @@ compress_vec <- function(x, cs, md) {
   s <- x
   na <- is.na(s)
   if (grepl("t", md, fixed = TRUE)) {
-    s[!na] <- sas_rt_rtrim(s[!na])
+    s[!na] <- chr_rtrim(s[!na])
   }
   out <- s
   if (length(set) > 0L) {
@@ -228,7 +228,7 @@ compress_chars <- function(x, chars, mods) {
     }
     s <- as.character(s)
   }
-  s[tm] <- sas_rt_rtrim(s[tm])
+  s[tm] <- chr_rtrim(s[tm])
   ch <- chr_chars(s)
   hit <- chr_in_set(ch, chr_chars(cs), md, grepl("i", md, fixed = TRUE))
   keep <- xor(!hit, grepl("k", md, fixed = TRUE)[ch$row])
@@ -293,8 +293,8 @@ find_vec <- function(s, sub, mods, start) {
   }
   tm <- grepl("t", md, fixed = TRUE)
   if (any(tm)) {
-    s[tm] <- sas_rt_rtrim(s[tm])
-    sub[tm] <- sas_rt_rtrim(sub[tm])
+    s[tm] <- chr_rtrim(s[tm])
+    sub[tm] <- chr_rtrim(sub[tm])
   }
   im <- grepl("i", md, fixed = TRUE)
   if (any(im)) {
@@ -397,8 +397,8 @@ findc_vec <- function(s, cs, mods, start) {
     cs <- as.character(cs)
   }
   if (any(tm)) {
-    s[tm] <- sas_rt_rtrim(s[tm])
-    cs[tm] <- sas_rt_rtrim(cs[tm])
+    s[tm] <- chr_rtrim(s[tm])
+    cs[tm] <- chr_rtrim(cs[tm])
   }
   fold <- grepl("i", md, fixed = TRUE)
   ch <- chr_chars(s)
@@ -663,8 +663,8 @@ sas_f_count <- function(x, sub, mods = "") {
   md <- ascii_lower(a[[3]])
   tm <- grepl("t", md, fixed = TRUE)
   if (any(tm)) {
-    s[tm] <- sas_rt_rtrim(s[tm])
-    b[tm] <- sas_rt_rtrim(b[tm])
+    s[tm] <- chr_rtrim(s[tm])
+    b[tm] <- chr_rtrim(b[tm])
   }
   im <- grepl("i", md, fixed = TRUE)
   if (any(im)) {
@@ -711,8 +711,8 @@ sas_f_countc <- function(x, chars = "", mods = "") {
     s <- as.character(s)
     cs <- as.character(cs)
   }
-  s[tm] <- sas_rt_rtrim(s[tm])
-  cs[tm] <- sas_rt_rtrim(cs[tm])
+  s[tm] <- chr_rtrim(s[tm])
+  cs[tm] <- chr_rtrim(cs[tm])
   ch <- chr_chars(s)
   hit <- chr_in_set(ch, chr_chars(cs), md, grepl("i", md, fixed = TRUE))
   # K and V count the characters that are not in the list
@@ -739,7 +739,7 @@ scan_split <- function(s, dlm, mods) {
   md[is.na(md)] <- ""
   mm <- grepl("m", md, fixed = TRUE)
   se <- s
-  se[mm] <- sas_rt_rtrim(s[mm])
+  se[mm] <- chr_rtrim(s[mm])
   ch <- chr_chars(se)
   row <- ch$row
   len <- tabulate(row, n)
@@ -1261,7 +1261,7 @@ sas_f_rank <- function(x) {
 #' @export
 sas_f_ifc <- function(cond, a, b, m = NULL) {
   ab <- recycle_n(cond, as_sas_chr(a), as_sas_chr(b), if (is.null(m)) "" else as_sas_chr(m))
-  out <- ifelse(sas_rt_true(ab[[1]]), ab[[2]], ab[[3]])
+  out <- ifelse(sas_true(ab[[1]]), ab[[2]], ab[[3]])
   if (!is.null(m)) {
     out[is.na(ab[[1]])] <- ab[[4]][is.na(ab[[1]])]
   }
@@ -1270,7 +1270,7 @@ sas_f_ifc <- function(cond, a, b, m = NULL) {
 #' @export
 sas_f_ifn <- function(cond, a, b, m = NULL) {
   ab <- recycle_n(cond, as.numeric(a), as.numeric(b), if (is.null(m)) NA_real_ else as.numeric(m))
-  out <- ifelse(sas_rt_true(ab[[1]]), ab[[2]], ab[[3]])
+  out <- ifelse(sas_true(ab[[1]]), ab[[2]], ab[[3]])
   if (!is.null(m)) {
     out[is.na(ab[[1]])] <- ab[[4]][is.na(ab[[1]])]
   }
@@ -1325,7 +1325,7 @@ sas_f_whichc <- function(x, ...) {
     seq_along(ab[[1]]),
     function(i) {
       v <- vapply(ab[-1], `[`, "", i)
-      w <- which(sas_rt_rtrim(v) == sas_rt_rtrim(ab[[1]][i]))
+      w <- which(chr_rtrim(v) == chr_rtrim(ab[[1]][i]))
       if (length(w) == 0) 0 else as.numeric(w[1])
     },
     0
@@ -1392,7 +1392,7 @@ sas_f_compare <- function(a, b, mods = "") {
   y[lm] <- sub("^ +", "", y[lm])
   cm <- grepl(":", md, fixed = TRUE)
   if (any(cm)) {
-    m <- pmin(nchar(sas_rt_rtrim(x[cm])), nchar(sas_rt_rtrim(y[cm])))
+    m <- pmin(nchar(chr_rtrim(x[cm])), nchar(chr_rtrim(y[cm])))
     x[cm] <- substr(x[cm], 1L, m)
     y[cm] <- substr(y[cm], 1L, m)
   }
@@ -1427,7 +1427,7 @@ sas_f_symget <- function(symtab, name, .at = NULL) {
     function(nm0) {
       # trailing blanks are ignored; a leading blank makes the name invalid (blank result,
       # NOTE "Invalid argument to function SYMGET(' mv ')", _ERROR_)
-      nm <- sas_rt_rtrim(nm0)
+      nm <- chr_rtrim(nm0)
       if (!nzchar(nm)) {
         rt$stop_step <- TRUE
         rt_error("ERROR: The macro variable name is either all blank or missing.")
@@ -3709,7 +3709,7 @@ sas_rt_sort_values <- function(vals) {
     chr_wide_gate("sortc")
   }
   if (is.character(v)) {
-    return(as.list(v[order(sas_rt_rtrim(v), method = "radix")]))
+    return(as.list(v[order(chr_rtrim(v), method = "radix")]))
   }
   codes <- sas_miss_code(v)
   as.list(v[order(ifelse(is.na(codes), 99L, codes), ifelse(is.na(v), 0, v), method = "radix")])
@@ -3828,7 +3828,7 @@ collate_chars <- local({
 #' @export
 sas_f_nvalid <- function(x, opt = "v7") {
   a <- recycle_n(as_sas_chr(x), opt)
-  s <- sas_rt_rtrim(a[[1]])
+  s <- chr_rtrim(a[[1]])
   o <- tolower(strip_both(a[[2]]))
   out <- rep(NA_real_, length(s))
   if (!length(s)) {

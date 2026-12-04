@@ -86,8 +86,8 @@ test_that("the WHERE statement applies only without WHERE=", {
   ca <- cgi_text(ds_code(ds[[1]], an, where = w))
   cb <- cgi_text(ds_code(ds[[2]], an, where = w))
   expect_equal(lengths(regmatches(ca, gregexpr("dplyr::filter(", ca, fixed = TRUE))), 1L)
-  expect_match(ca, "sas_rt_gt(v, 1)", fixed = TRUE)
-  expect_match(cb, "sas_rt_eq(g, \"A\")", fixed = TRUE)
+  expect_match(ca, "sas_gt(v, 1)", fixed = TRUE)
+  expect_match(cb, "sas_eq(g, \"A\")", fixed = TRUE)
   # ds_code is the component applied to the record of the data set
   expect_identical(ca, cgi_text(ds_opts_apply(ds_opts_record(ds[[1]]), an, where = w)))
 })

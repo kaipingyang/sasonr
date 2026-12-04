@@ -62,7 +62,7 @@ arg_ord <- c("first", "second", "third", "fourth", "fifth")
 # A character argument in an invalid-argument NOTE: at most 12 characters are
 # shown ("'abababababab'[12 of 200 characters shown]").
 note_chr <- function(v, trim = TRUE) {
-  t <- if (trim) sas_rt_rtrim(v) else v
+  t <- if (trim) chr_rtrim(v) else v
   if (nchar(t) > 12) {
     return(sprintf("'%s'[12 of %d characters shown]", substr(t, 1L, 12L), nchar(v)))
   }
@@ -277,7 +277,7 @@ sas_rt_iter_dump <- function(pdv, spec, inf = NULL) {
     spec <- spec$dump
   }
   err <- pdv[["_error_"]]
-  if (is.null(err) || !sas_rt_true(err)) {
+  if (is.null(err) || !sas_true(err)) {
     return(character())
   }
   spec$count <- spec$count + 1L

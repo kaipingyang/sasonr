@@ -290,7 +290,7 @@ tab_compute_rows <- function(df, sp) {
     }
     if (!is.null(extra)) {
       if (is.character(extra)) {
-        extra <- sas_rt_rtrim(extra)
+        extra <- chr_rtrim(extra)
       }
       lv[[v]] <- proc_levels_extend(lv[[v]], extra, sp$info[[v]])
     }
@@ -477,7 +477,7 @@ tab_level_text <- function(v, level, lv, sp, line, row = FALSE) {
       line
     )
   }
-  if (is.character(val) && !nzchar(sas_rt_rtrim(val))) {
+  if (is.character(val) && !nzchar(chr_rtrim(val))) {
     return("")
   }
   proc_value_text(val, sp$info[[v]])

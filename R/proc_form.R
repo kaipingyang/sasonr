@@ -1106,7 +1106,7 @@ out_data_tibble <- function(o) {
   d <- tibble::as_tibble(o$data)
   m <- o$meta
   for (v in names(d)) {
-    if (is.character(d[[v]])) d[[v]] <- sas_rt_rtrim(sas_rt_char(d[[v]], m$len[[v]]))
+    if (is.character(d[[v]])) d[[v]] <- chr_rtrim(sas_as_char(d[[v]], m$len[[v]]))
   }
   meta_to_columns(d, m)
 }

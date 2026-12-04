@@ -147,7 +147,7 @@ ds_when_rows <- function(x, when) {
   if (is.logical(w)) {
     w <- w %in% TRUE
   } else if (is.numeric(w)) {
-    w <- sas_rt_true(w)
+    w <- sas_true(w)
   } else {
     rlang::abort(
       "`.when` must be a condition (logical, or a number: true when not missing and not 0).",
@@ -250,7 +250,7 @@ sas_symput <- function(x, ..., .when = NULL) {
 #'     set = "lb",
 #'     \(df) {
 #'       df |>
-#'         dplyr::mutate(flag = sas_if(sas_rt_gt(aval, 7), 1, 0)) |>
+#'         dplyr::mutate(flag = sas_if(sas_gt(aval, 7), 1, 0)) |>
 #'         sas_data_output("high", .when = flag == 1) |>
 #'         sas_data_output("all", drop = "flag") |>
 #'         sas_step()
@@ -308,7 +308,7 @@ sas_if_state$data <- NULL
 sas_if <- function(cond, then, `else` = NA) {
   c0 <- cond
   n <- length(c0)
-  yes <- if (is.logical(c0)) c0 %in% TRUE else sas_rt_true(c0)
+  yes <- if (is.logical(c0)) c0 %in% TRUE else sas_true(c0)
   q_then <- rlang::enquo(then)
   q_else <- rlang::enquo(`else`)
   # the current data of the verb (columns made earlier in the same call too);
@@ -410,87 +410,6 @@ new_ds_var_attr <- function(type, len, label, format, informat) {
     ),
     class = "sasonr_var_attr"
   )
-}
-
-#' Compare values as SAS compares them
-#'
-#' `sas_eq(x, y)` is the `=` comparison of SAS for use in R code, such as the
-#' function of a DATA step in its procedure form ([sas_data_output()]):
-#'
-#' * Character values are compared without their trailing blanks, so
-#'   `"AB  "` equals `"AB"`. A character variable holds its value padded
-#'   with blanks to its length.
-#' * A missing value equals a missing value of the same kind: `.` equals
-#'   `.`, `.A` equals `.A`, and `.A` does not equal `.`.
-#' * The result is never missing: `TRUE` or `FALSE` on each row.
-#'
-#' In the function of a DATA step, character values keep the blanks that pad
-#' them to their length, so `x == "AB"` is `FALSE` for the value `"AB  "`:
-#' use `sas_eq(x, "AB")`.
-#'
-#' A character value compared with a numeric value fails (in a SAS program
-#' one of them is converted, with a NOTE; write the conversion in R).
-#'
-#' @param x,y Two character vectors or two numeric vectors; a value of
-#'   length 1 is recycled.
-#' @return A logical vector.
-#' @examples
-#' # trailing blanks do not count
-#' sas_eq("AB  ", "AB")
-#' # TRUE
-#' # a missing value equals a missing value of the same kind
-#' sas_eq(c(NA, 1), NA)
-#' # TRUE FALSE
-#' sas_eq(sas_missing(".A"), NA)
-#' # FALSE
-#' @export
-sas_eq <- function(x, y) {
-  # NA (logical) is the missing value
-  na_num <- function(v) if (is.logical(v) && all(is.na(v))) as.numeric(v) else v
-  x <- na_num(x)
-  y <- na_num(y)
-  if (!(is.character(x) || is.numeric(x)) || !(is.character(y) || is.numeric(y))) {
-    rlang::abort("`sas_eq()` compares character or numeric vectors.", class = "sasonr_error")
-  }
-  sas_cmp(x, y) == 0L
-}
-
-#' Running total of a sum statement
-#'
-#' `sas_cumsum(x)` is the value of the accumulator of the SAS sum statement
-#' `total + x;` after each row:
-#'
-#' * The accumulator starts at `init` (0, its documented initial value,
-#'   unless a RETAIN statement gives another one) and keeps its value from
-#'   row to row.
-#' * A missing value of `x` adds 0, so the total is never missing.
-#'
-#' For a total per BY group, as `if first.grp then total = 0;` before the
-#' sum statement, call it inside `dplyr::mutate(.by = grp)`.
-#'
-#' @param x A numeric vector: the values added, in row order.
-#' @param init The value of the accumulator before the first row (a number,
-#'   not missing).
-#' @return A numeric vector as long as `x`.
-#' @examples
-#' # a missing value adds 0
-#' sas_cumsum(c(1, NA, 2))
-#' # 1 1 3
-#' # RETAIN total 10;
-#' sas_cumsum(c(1, 2), init = 10)
-#' # 11 13
-#' @export
-sas_cumsum <- function(x, init = 0) {
-  if (!is.numeric(x) && !(is.logical(x) && all(is.na(x)))) {
-    rlang::abort("`x` of `sas_cumsum()` must be numeric.", class = "sasonr_error")
-  }
-  if (!is.numeric(init) || length(init) != 1L || is.na(init)) {
-    rlang::abort(
-      "`init` of `sas_cumsum()` must be one number that is not missing.",
-      class = "sasonr_error"
-    )
-  }
-  sas_rt_cumsum(x, init, length(x))
 }
 
 #' @rdname sas_step_stages
@@ -1093,8 +1012,8 @@ ds_form_read <- function(work, spec) {
       df <- sas_rt_check_sorted(df, by)
       for (k in seq_along(by)) {
         keys <- unname(as.list(df[by[seq_len(k)]]))
-        df[[paste0("first.", by[k])]] <- rlang::exec(sas_rt_first, !!!keys)
-        df[[paste0("last.", by[k])]] <- rlang::exec(sas_rt_last, !!!keys)
+        df[[paste0("first.", by[k])]] <- rlang::exec(sas_by_first, !!!keys)
+        df[[paste0("last.", by[k])]] <- rlang::exec(sas_by_last, !!!keys)
       }
       auto <- c(auto, paste0(c("first.", "last."), rep(by, each = 2L)))
     }
@@ -1214,7 +1133,7 @@ ds_ctx_fill <- function(x) {
       next
     }
     # a BY variable the function kept must hold the values of the groups
-    if (lx[j] %in% tolower(ds_dow_by(base)) && !all(sas_eq(x[[j]], base[[k]]))) {
+    if (lx[j] %in% tolower(ds_dow_by(base)) && !all(sas_eq(x[[j]], base[[k]]) == 1)) {
       ds_form_fail(
         "The rows of the DOW function are not the BY groups of the input, in their order (",
         names(x)[j],
@@ -1321,7 +1240,7 @@ ds_form_output <- function(o, m, rd, spec, nm) {
           spec$line
         )
       }
-      x <- sas_rt_char(x, a$len)
+      x <- sas_as_char(x, a$len)
     } else {
       x <- ds_form_num_out(x, v, rd, spec)
     }

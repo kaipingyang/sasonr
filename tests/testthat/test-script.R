@@ -216,7 +216,7 @@ test_that("the tidy form writes WORK data sets as R variables with the same valu
     for (nm in names(ref$work)) {
       got <- dplyr::mutate(
         tibble::as_tibble(env[[nm]]),
-        dplyr::across(dplyr::where(is.character), sas_rt_rtrim)
+        dplyr::across(dplyr::where(is.character), sasonr:::chr_rtrim)
       )
       expect_identical(got, dplyr::rename_with(ref$work[[nm]], tolower))
     }
@@ -354,7 +354,7 @@ test_that("a tidy step reads earlier data sets as R variables in one pipeline", 
   txt <- as.character(sc)
   expect_false(any(grepl("sas_session|sas_data_step|^\\.df <- |sas_rt_note_read|\\.at = ", txt)))
   # (laid out as air does: a pipeline that fits stays on one line)
-  expect_true("out <- `in` |> mutate(y = sas_rt_arith(x, 2, \"*\")) |> select(g, x, y)" %in% txt)
+  expect_true("out <- `in` |> mutate(y = sas_mul(x, 2)) |> select(g, x, y)" %in% txt)
   expect_true(all(
     c("out2 <- out |>", "  sas_rt_ds(keep = c(\"g\", \"y\")) |>", "  select(g, y)") %in% txt
   ))
@@ -362,7 +362,7 @@ test_that("a tidy step reads earlier data sets as R variables in one pipeline", 
   for (nm in names(ref$work)) {
     got <- dplyr::mutate(
       tibble::as_tibble(env[[nm]]),
-      dplyr::across(dplyr::where(is.character), sas_rt_rtrim)
+      dplyr::across(dplyr::where(is.character), sasonr:::chr_rtrim)
     )
     expect_identical(got, ref$work[[nm]])
   }
