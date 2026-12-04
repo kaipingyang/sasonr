@@ -1444,7 +1444,8 @@ the development version provides.
 * `TRANWRD` with a target or replacement that changes from row to row
   (`tranwrd(s, f, t)` with variables `f` and `t`) replaces each row's own
   target in vectorised steps; before, every row used the target and
-  replacement of the first row.
+  replacement of the first row. A replacement of zero length
+  (`trimn(t)` of a blank `t`) is one blank; before, the target was removed.
 
 * `TRANWRD`, `INDEXC`, `PRXMATCH`, `PRXCHANGE`, `INPUTC` and `INPUTN` work
   on a whole vector at once, and `PUTN`, `PUTC`, `INPUTC` and `INPUTN` with
