@@ -162,10 +162,18 @@ reference:
   - sas_parse
   - sas_parse_expr
   - sas_analyze
-- title: SAS values
+- title: SAS operators and values
+  desc: The SAS operators and value rules as R functions, for your own R code; translated code calls the same functions. Each page gives the SAS operator and how its values differ from base R.
   contents:
   - sas_missing
   - sas_eq
+  - sas_in
+  - sas_true
+  - sas_add
+  - sas_concat
+  - sas_by_first
+  - sas_f_lag
+  - sas_as_char
   - sas_cumsum
 - title: SAS character functions
   desc: Implementations used by translated code; each page gives the SAS syntax and the differences from base R.

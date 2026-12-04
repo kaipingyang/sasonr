@@ -5,6 +5,47 @@ the development version provides.
 
 ## Running SAS programs
 
+* New: the SAS operators and value rules as R functions, for your own R
+  code (reference section "SAS operators and values"). Translated code calls
+  the same functions, so a script reads like the SAS program:
+  * comparisons `sas_eq()`, `sas_ne()`, `sas_lt()`, `sas_le()`, `sas_gt()`,
+    `sas_ge()` (`colon = TRUE` for `=:` and the other colon modifiers),
+    `sas_in()` (`colon = TRUE` for `IN:`) and `sas_between()`;
+  * logic `sas_and()`, `sas_or()`, `sas_not()` and the truth value
+    `sas_true()`;
+  * arithmetic `sas_add()`, `sas_sub()`, `sas_mul()`, `sas_div()`,
+    `sas_pow()`, `sas_neg()`;
+  * `sas_concat()` (`||`), `sas_max_op()` (`<>`), `sas_min_op()` (`><`);
+  * `sas_by_first()` and `sas_by_last()` (FIRST. and LAST.),
+    `sas_f_lag()` and `sas_f_dif()` (LAG and DIF over a whole vector),
+    `sas_as_char()` (the value of a character variable of a given length).
+
+  They follow the documented SAS rules: a missing value is smaller than every number,
+  trailing blanks do not count in comparisons, a special missing value gives
+  `.` in arithmetic, and a comparison or a logical operator gives 1 or 0.
+  Division by 0, overflow and invalid powers give a missing value and a
+  warning of class `sasonr_data_error` with the text of the NOTE (inside a DATA step
+  function, a NOTE in the log):
+
+  ```r
+  sas_eq("AB  ", "AB")
+  #> [1] 1
+  sas_lt(NA, -1e300)
+  #> [1] 1
+  sas_eq(c("ABC", "AXC"), "AB", colon = TRUE)
+  #> [1] 1 0
+  dplyr::filter(df, sas_true(sas_eq(x, "AB")))
+  sas_div(1, 0)
+  #> [1] NA
+  #> Warning: NOTE: Division by zero detected.
+  ```
+
+  `sas_eq()` now returns 1 or 0, the value of a SAS comparison, instead of `TRUE` or `FALSE`;
+  wrap it in `sas_true()` inside `filter()`. `sas_cumsum()` adds with
+  `collapse::fcumsum()`, one row after the other in double precision. Scripts
+  written by an earlier version keep working: the run-time helpers they call
+  (`sas_rt_eq()`, `sas_rt_char()` ...) forward to the new functions.
+
 * DATA steps that run row by row are faster, with the same results and log:
   * the program data vector is an environment, so a statement changes one
     variable without copying the others;

@@ -142,9 +142,27 @@ settings and returns a result object.
 
 ## Running a step
 
-The **engine** runs the code of one step. The code calls the SAS functions
-(`sas_f_*()`) and a set of run-time helpers for fixed-length character
-values, missing values, NOTEs and `_ERROR_`.
+The **engine** runs the code of one step. The code calls two kinds of
+functions:
+
+* **The value layer**: public functions with SAS value semantics and no
+  hidden state. They are the SAS functions (`sas_f_*()`) and the SAS
+  operators and value rules: comparisons (`sas_eq()`), logic (`sas_and()`,
+  `sas_true()`), arithmetic (`sas_add()`, `sas_div()`), concatenation
+  (`sas_concat()`), FIRST./LAST. (`sas_by_first()`), LAG/DIF over a whole
+  vector (`sas_f_lag()`) and the value of a character variable
+  (`sas_as_char()`). You can call them in your own R code; they give the same
+  values there.
+* **Run-time helpers** (`sas_rt_*()`, internal): everything that touches the
+  session, the log or the program data vector, such as readers, loops,
+  hash objects, the queue of each LAG call and the places of the NOTEs.
+  The arithmetic operators of translated code record the place of their
+  NOTEs, so it calls `sas_rt_arith()` and `sas_rt_div()`: the same
+  computation as `sas_add()` and `sas_div()`, with the place.
+
+Every call of the value layer passes one checker. Inside a step a data error
+(division by 0, an invalid argument) is a NOTE in the log; in plain R it is a
+warning of class `sasonr_data_error`.
 
 The **step layer** then finishes every DATA and PROC step in the same way.
 A step has four parts:
@@ -278,10 +296,11 @@ This state does not carry over from one submission to the next:
 
 ### Functions outside a run
 
-Function-layer calls made outside any run (`sas_f_round()` in your own code)
-have no hidden state: there is no default session.
+Function-layer calls made outside any run (`sas_f_round()` or `sas_div()` in
+your own code) have no hidden state: there is no default session.
 
-* Their data-error NOTEs are discarded.
+* Their data errors are warnings of class `sasonr_data_error` that carry
+  the NOTE.
 * They see no user formats and no filerefs.
 * They use `LINESIZE=132` (or their `.ls` argument).
 * PRXPARSE ids need an explicit session (`sas_f_prxparse(re, session = s)`).
