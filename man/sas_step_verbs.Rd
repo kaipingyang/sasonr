@@ -90,7 +90,8 @@ set with SET, or several with MERGE and BY, in one statement at its top
 (or in a DOW loop), and runs as whole vectors; \code{\link[=sas_run]{sas_run()}} runs the same
 function. Such a function is the translation of \code{.sas_src}: it reads the
 variables by their lower-case names and its log messages carry their
-places. Edited, it runs as a function written by hand (display names).}
+places. Edited, it runs as a function written by hand: display names,
+messages without places, never a re-run from \code{.sas_src}.}
 
 \item{sql}{SQL statements, each ending with a semicolon.}
 

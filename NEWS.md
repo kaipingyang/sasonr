@@ -38,7 +38,9 @@ the development version provides.
     runs row by row).
   * The function reads the variables by the names the translation gives
     them (lower case). Once edited, it runs as a function written by hand,
-    which gets the variables by their display names.
+    which gets the variables by their display names and runs as written:
+    its SAS text gives the source lines of the log, its messages have no
+    line and column, and a data error is a NOTE and an R warning.
 
 * New: the SAS operators and value rules as R functions, for your own R
   code (reference section "SAS operators and values"). Translated code calls

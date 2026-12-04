@@ -16,18 +16,22 @@
 # under a step recorder (sas_step()), derives and checks the attributes of
 # the outputs, puts their columns in PDV order and writes them to WORK.
 #
-# With `.sas_src` (translated code) the SAS text is parsed and analysed as in
-# sas_run(): the declarations, the variables and their attributes must equal
-# the analysis, and anything that needs a log place (a missing value
-# generated, a data error) re-runs the step row by row from its SAS text (the
-# engine's fallback, run.R), so the log follows the program path.
+# With `.sas_src` the SAS text is parsed and analysed as in sas_run(): the
+# declarations, the variables and their attributes must equal the analysis.
+# A function that is the translation of that text (`translated`, sas_script()
+# and sas_run()) places its NOTEs, and a data error re-runs the step row by
+# row from the SAS text (the engine's fallback, run.R), so the log follows
+# the program path.
 #
-# Without `.sas_src` (a step written by hand) the shell runs a SAS text made
-# of the declarations only (DATA, SET or MERGE, BY) with no source echo; the
-# merged messages are written without places (log_program_placeless()), the
+# A function written by hand, or a translated one edited, runs as written:
+# never a re-run from `.sas_src`, which only gives the source echo and the
+# declarations (without it the shell runs a SAS text made of the
+# declarations only, DATA, SET or MERGE, BY, with no echo). The merged
+# messages are written without places (log_program_placeless()), the
 # data-error NOTEs without line and column; the lines that follow a data
-# error, which only a row-by-row run gives (the values of the variables), are
-# replaced by an R warning of class `sasonr_data_error`.  Values never depend on the log.
+# error, which only a row-by-row run gives (the values of the variables),
+# are replaced by an R warning of class `sasonr_data_error`.  Values never
+# depend on the log.
 #
 # Supported: one SET or one MERGE statement (at the top of the step, or the
 # SET/BY of a DOW loop), data set options IN= only, BY without DESCENDING,
@@ -703,17 +707,11 @@ ds_form_exec <- function(work, symtab, spec) {
     outs[[nm]] <- ds_form_output(res$outputs[[nm]], ses$meta[[nm]], rd, spec, nm)
   }
   rt <- rt_diag()
-  # the translation places its NOTEs (`.at`), as the program path's
-  # vectorised code does: only a data error re-runs it row by row
-  rerun <- if (spec$translated) {
-    isTRUE(rt$err) || isTRUE(rt$mv_rerun)
-  } else {
-    isTRUE(rt$err) || isTRUE(rt$mv_rerun) || length(rt$places) || length(rt$notes)
-  }
-  if (spec$src) {
-    if (rerun) {
-      # a result the form cannot log with its places: the engine re-runs the
-      # step row by row from its SAS text
+  if (spec$translated) {
+    # the translation places its NOTEs (`.at`), as the program path's
+    # vectorised code does: only a data error re-runs it row by row from its
+    # SAS text
+    if (isTRUE(rt$err) || isTRUE(rt$mv_rerun)) {
       rt$mv_rerun <- TRUE
       if (isTRUE(getOption("sasonr.check_form", FALSE))) {
         ds_ctx_state$check <- list(session = ses, data = lapply(outs, `[[`, "data"))
@@ -721,6 +719,8 @@ ds_form_exec <- function(work, symtab, spec) {
       return(invisible())
     }
   } else {
+    # a function written (or edited) by hand runs as written, with or without
+    # `.sas_src`: its messages are placeless, never a re-run from the SAS text
     ds_form_placeless_errors(rt)
   }
   for (nm in names(outs)) {
@@ -745,7 +745,7 @@ ds_form_placeless_errors <- function(rt) {
     notes <- unique(rt$notes)
     rlang::warn(
       c(
-        "A data error in a DATA step without `.sas_src`.",
+        "A data error in a DATA step function written by hand.",
         i = paste(
           "The log has its NOTEs without line and column; the values of the",
           "variables that follow them in a row-by-row run are not written."
@@ -1289,22 +1289,18 @@ ds_form_num_out <- function(x, v, rd, spec) {
       NA
     )
     if (any(made)) {
-      if (!spec$src) {
-        abort_unsupported_construct(
-          paste0(
-            "a special missing value computed in ",
-            v,
-            " in a step without `.sas_src` (arithmetic on .A gives ., an assignment keeps .A;",
-            " only `.sas_src` tells which)"
-          ),
-          spec$line
-        )
-      }
-      ds_form_needs_rerun()
+      # a function written by hand runs as written (never re-run from its SAS
+      # text): whether its .A came from arithmetic (SAS makes it .) or from an
+      # assignment (kept) is not known
+      abort_unsupported_construct(
+        paste0(
+          "a special missing value computed in ",
+          v,
+          " in a step written by hand (arithmetic on .A gives ., an assignment keeps .A)"
+        ),
+        spec$line
+      )
     }
-  }
-  if (spec$src && !(v %in% rd$input_vars)) {
-    ds_form_needs_rerun()
   }
   x
 }

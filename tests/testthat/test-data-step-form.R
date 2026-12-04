@@ -291,7 +291,7 @@ run;"
   expect_identical(sas_work(r$form)$q$y, c(0, 4))
 })
 
-test_that("a data error in the form re-runs the SAS text row by row (its NOTEs)", {
+test_that("a data error in a function written by hand is a placeless NOTE, never a re-run", {
   text <- "data q;
   set dm;
   if age > 50 then y = 1;
@@ -304,29 +304,36 @@ run;"
 70
 ;
 run;"
-  r <- form_vs_program(pre, text, function(s, src) {
-    s |>
-      sas_data_step(
-        data = "q",
-        set = "dm",
-        \(df) {
-          df |>
-            dplyr::mutate(
-              y = sas_if(
-                sas_gt(age, 50),
-                1,
-                sas_div(100, sas_sub(age, 45))
-              )
-            ) |>
-            sas_data_output("q") |>
-            sas_step()
-        },
-        .sas_src = src
-      )
-  })
-  # row 1 divides by zero: the NOTE is written (the form re-runs the text)
-  expect_same_products(r)
-  expect_true(any(grepl("Division by zero", form_msgs(r$form))))
+  r <- NULL
+  expect_warning(
+    r <- form_vs_program(pre, text, function(s, src) {
+      s |>
+        sas_data_step(
+          data = "q",
+          set = "dm",
+          \(df) {
+            df |>
+              dplyr::mutate(
+                y = sas_if(
+                  sas_gt(age, 50),
+                  1,
+                  sas_div(100, sas_sub(age, 45))
+                )
+              ) |>
+              sas_data_output("q") |>
+              sas_step()
+          },
+          .sas_src = src
+        )
+    }),
+    class = "sasonr_data_error"
+  )
+  # row 1 divides by zero: the function's values, the NOTE without its place
+  # (the SAS text gives the echo and the declarations, it does not run)
+  expect_identical(sas_work(r$form), sas_work(r$program))
+  msgs <- form_msgs(r$form)
+  expect_true("NOTE: Division by zero detected." %in% msgs)
+  expect_false(any(grepl("_ERROR_=1", sas_log(r$form, echo = FALSE), fixed = TRUE)))
 })
 
 test_that("the attributes written in R must equal those of the SAS text", {
@@ -526,13 +533,18 @@ run;"
     class = "sasonr_data_error"
   )
   expect_true("NOTE: Division by zero detected." %in% sas_log(s, echo = FALSE))
-  r <- form_vs_program(pre, "data q;\n  set dm;\n  y = 100 / (age - 45);\nrun;", \(s, src) {
-    sas_data_step(s, data = "q", set = "dm", body, .sas_src = src)
-  })
+  # with .sas_src the same: the function runs as written
+  r <- NULL
+  expect_warning(
+    r <- form_vs_program(pre, "data q;\n  set dm;\n  y = 100 / (age - 45);\nrun;", \(s, src) {
+      sas_data_step(s, data = "q", set = "dm", body, .sas_src = src)
+    }),
+    class = "sasonr_data_error"
+  )
   expect_identical(sas_work(s), sas_work(r$program))
 })
 
-test_that("a sas_f_* data error in a form step is logged once, placeless without .sas_src", {
+test_that("a sas_f_* data error in a form step written by hand is logged once, placeless", {
   pre <- "data dm;
   input x;
   datalines;
@@ -559,18 +571,18 @@ run;"
   expect_identical(sas_work(s)$q$y, c(2, NA))
   expect_identical(sum(grepl(invalid, l, fixed = TRUE)), 1L)
   expect_false(any(grepl(" at [0-9]+ column|at 0:0|Each place is given by", l)))
-  # with .sas_src: the re-run from the SAS text writes the NOTE once, with its place
-  r <- form_vs_program(pre, "data q;\n  set dm;\n  y = sqrt(x);\nrun;", \(s, src) {
-    sas_data_step(s, data = "q", set = "dm", body, .sas_src = src)
-  })
+  # with .sas_src: the same (the SAS text gives the echo, it does not run)
+  r <- NULL
+  expect_warning(
+    r <- form_vs_program(pre, "data q;\n  set dm;\n  y = sqrt(x);\nrun;", \(s, src) {
+      sas_data_step(s, data = "q", set = "dm", body, .sas_src = src)
+    }),
+    class = "sasonr_data_error"
+  )
   l <- sas_log(r$form, echo = FALSE)
   expect_identical(sum(grepl(invalid, l, fixed = TRUE)), 1L)
-  expect_true(any(grepl("SQRT(-1) at line 10 column 7", l, fixed = TRUE)))
+  expect_false(any(grepl(" at line [0-9]+ column|Each place is given by", l)))
   expect_identical(sas_work(r$form), sas_work(r$program))
-  expect_identical(
-    as.character(sas_log(r$form, echo = FALSE)),
-    as.character(sas_log(r$program, echo = FALSE))
-  )
 })
 
 test_that("character values reach the function with their trailing blanks; sas_eq() ignores them", {
@@ -803,8 +815,10 @@ run;"
     ) %in%
       sas_log(s, echo = FALSE)
   )
-  # .A + 1 is . in a SAS program, and the re-run from the SAS text gives . (R arithmetic
-  # keeps .A, so the function disagrees: check_form catches that)
+  # .A + 1 is . in a SAS program; R arithmetic keeps .A. A function written by
+  # hand runs as written (its SAS text does not run), so whether the .A came
+  # from arithmetic or an assignment is not known: it fails loud, with or
+  # without .sas_src
   text <- "data q;\n  set dm;\n  y = aval + 1;\nrun;"
   plus1 <- \(s, src) {
     sas_data_step(
@@ -815,10 +829,7 @@ run;"
       .sas_src = src
     )
   }
-  expect_error(form_vs_program(pre, text, plus1), class = "sasonr_form_mismatch")
-  r <- withr::with_options(list(sasonr.check_form = FALSE), form_vs_program(pre, text, plus1))
-  expect_same_products(r)
-  expect_identical(sas_miss_code(sas_work(r$form)$q$y), c(NA, 1L))
+  expect_error(form_vs_program(pre, text, plus1), class = "sasonr_unsupported")
   # without it: a special missing value the step made fails loud
   expect_error(
     form_by_hand(pre, \(s) {
@@ -865,22 +876,23 @@ test_that("== on a character column in the step function warns once", {
   )
 })
 
-test_that("with check_form, a function that disagrees with its SAS text fails", {
+test_that("a function that differs from its SAS text runs as written", {
   text <- "data q;\n  set dm;\n  y = aval + 1;\nrun;"
-  expect_error(
-    form_vs_program(pre_dm, text, \(s, src) {
-      sas_data_step(
-        s,
-        data = "q",
-        set = "dm",
-        \(df) {
-          df |> dplyr::mutate(y = sas_add(aval, 2)) |> sas_data_output("q") |> sas_step()
-        },
-        .sas_src = src
-      )
-    }),
-    class = "sasonr_form_mismatch"
-  )
+  r <- form_vs_program(pre_dm, text, \(s, src) {
+    sas_data_step(
+      s,
+      data = "q",
+      set = "dm",
+      \(df) {
+        df |> dplyr::mutate(y = sas_add(aval, 2)) |> sas_data_output("q") |> sas_step()
+      },
+      .sas_src = src
+    )
+  })
+  # the function's values (AVAL + 2), not those of the SAS text (AVAL + 1)
+  expect_identical(sas_work(r$form)$q$y[1], 5)
+  expect_identical(sas_work(r$program)$q$y[1], 4)
+  expect_true(all(is.na(sas_work(r$form)$q$y[2:3])))
 })
 
 test_that("the function-of-work form names `by` and `end` as not its arguments", {

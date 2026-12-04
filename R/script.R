@@ -1530,7 +1530,8 @@ script_sql_chunks <- function(text, line) {
 #'   (or in a DOW loop), and runs as whole vectors; [sas_run()] runs the same
 #'   function. Such a function is the translation of `.sas_src`: it reads the
 #'   variables by their lower-case names and its log messages carry their
-#'   places. Edited, it runs as a function written by hand (display names).
+#'   places. Edited, it runs as a function written by hand: display names,
+#'   messages without places, never a re-run from `.sas_src`.
 #' @param options Options of the PROC SQL (or OPTIONS) statement as SAS text.
 #' @param sql SQL statements, each ending with a semicolon.
 #' @param title The text of a TITLE statement (quoted SAS strings).

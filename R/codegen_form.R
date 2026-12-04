@@ -146,12 +146,28 @@ ds_form_translate <- function(an, step, cx, header) {
   stages <- c(first, ds_form_body_stages(cx$stages, by, end))
   o <- if (length(outs)) outs[[1]]
   if (!is.null(o) && !identical(o$vars, o$out_names)) {
-    return(no("RENAME= on the DATA statement"))
+    return(no("RENAME (statement or data set option)"))
   }
   cond <- an$output_pattern$cond
   if (dow) {
     if (!identical(cond, paste0("last.", by[length(by)]))) {
       return(no("a DOW loop that does not write one row per BY group"))
+    }
+    # the shell takes one row per BY group from the function: no stage may
+    # remove rows before the last row of each group is taken
+    keeps_rows <- vapply(
+      stages,
+      function(s) {
+        s$kind == "mutate" ||
+          (s$kind == "raw" &&
+            is.call(s$code) &&
+            (identical(s$code[[1]], quote(dplyr::group_by)) ||
+              identical(s$code[[1]], quote(dplyr::ungroup))))
+      },
+      NA
+    )
+    if (!all(keeps_rows)) {
+      return(no("a DOW loop with a subsetting IF or DELETE"))
     }
     stages <- c(
       stages,
@@ -410,12 +426,8 @@ ds_form_decl_args <- function(form) {
 
 # The function of a script step is the translation of its SAS text.
 ds_form_same_fn <- function(fn, lang) {
-  b <- rlang::zap_srcref(body(fn))
-  ctl <- c("keepNA", "keepInteger", "niceNames", "showAttributes")
-  identical(
-    deparse(b, width.cutoff = 500L, control = ctl),
-    deparse(lang[[3]], width.cutoff = 500L, control = ctl)
-  )
+  # the language objects themselves: every constant to its last bit
+  identical(rlang::zap_srcref(body(fn)), rlang::zap_srcref(lang[[3]]))
 }
 
 # The same check on a parsed DATA step.

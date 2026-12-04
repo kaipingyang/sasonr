@@ -74,9 +74,13 @@ log_program <- function(eng, text) {
 # A submission whose text is not the user's program (a DATA step of the
 # procedure form written without `.sas_src`, data_step_form.R): no program
 # lines to echo, and the merged messages are written without places (the
-# SAS text of the message only, log_emit_places()).
-log_program_placeless <- function(eng) {
-  eng$program$lines <- character()
+# SAS text of the message only, log_emit_places()).  `echo = TRUE`: the
+# program lines stay (a function written by hand with `.sas_src`: its SAS
+# text is the echo, the messages of the function have no places).
+log_program_placeless <- function(eng, echo = FALSE) {
+  if (!echo) {
+    eng$program$lines <- character()
+  }
   eng$program$placeless <- TRUE
   invisible()
 }

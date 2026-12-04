@@ -126,3 +126,74 @@ test_that("an edited function is run as written by hand (display names)", {
   txt2 <- sub("y = sas_rt_arith(xv, 1", "y = sas_rt_arith(xv, 2", txt, fixed = TRUE)
   expect_error(tr_run_script(txt2), "xv")
 })
+
+# lower-case names: an edited function reads the same names as its translation
+tr_lc <- "data a; input id xv; datalines;\n1 2\n1 .\n2 5\n;\n"
+
+test_that("an edited function runs as written, never re-run from .sas_src", {
+  txt <- tr_script_text(sas_translate(paste0(tr_lc, "data b; set a; by id; y = xv + 1; run;")))
+  txt2 <- sub("sas_rt_arith(xv, 1,", "sas_rt_arith(xv, 100,", txt, fixed = TRUE)
+  expect_false(identical(txt, txt2))
+  s <- tr_run_script(txt2)
+  # the edited values, the missing value included (it made the SAS text run)
+  expect_identical(sas_work(s)$b$y, c(102, NA, 105))
+  txt <- tr_script_text(sas_translate(paste0(tr_lc, "data b; set a; y = xv * 0.1; run;")))
+  s <- tr_run_script(sub("sas_rt_arith(xv, 0.1,", "sas_rt_arith(xv, 0.25,", txt, fixed = TRUE))
+  expect_identical(sas_work(s)$b$y, c(2, NA, 5) * 0.25)
+})
+
+test_that("a data error in an edited function is a placeless NOTE and a warning", {
+  txt <- tr_script_text(sas_translate(paste0(tr_lc, "data b; set a; y = xv / 2; run;")))
+  expect_match(txt, "sas_rt_div(xv, 2", fixed = TRUE)
+  # the edit drops the place of the operator too: a function written by hand
+  txt2 <- sub("sas_rt_div\\(xv, 2, .at = [^)]*\\)\\)", "sas_div(xv, 0)", txt)
+  expect_false(identical(txt, txt2))
+  expect_warning(s <- tr_run_script(txt2), class = "sasonr_data_error")
+  expect_identical(sas_work(s)$b$y, c(NA_real_, NA_real_, NA_real_))
+  log <- paste(sas_log(s), collapse = "\n")
+  expect_match(log, "NOTE: Division by zero detected.", fixed = TRUE)
+  expect_false(grepl("Division by zero detected at line", log, fixed = TRUE))
+  # no values of the variables (only a row-by-row run writes them)
+  expect_false(grepl("_ERROR_=1", log, fixed = TRUE))
+})
+
+test_that("the translation check compares constants to the last bit", {
+  lang <- cg_fn(alist(df = ), rlang::call2("{", rlang::call2("sas_mul", quote(x), 0.1)))
+  same <- eval(parse(text = "function(df) { sas_mul(x, 0.1) }", keep.source = TRUE)[[1]])
+  near <- eval(parse(text = "function(df) { sas_mul(x, 0.10000000000000002) }")[[1]])
+  expect_true(ds_form_same_fn(same, lang))
+  expect_false(ds_form_same_fn(near, lang))
+})
+
+test_that("the comment above a function of WORK says why the form does not fit", {
+  pre <- paste0(tr_lc, "data a2; set a; run;\n")
+  why <- function(step) {
+    txt <- tr_script_text(sas_translate(paste0(pre, step)))
+    w <- regmatches(txt, gregexpr("# a function of WORK, not of declared inputs: [^\n]*", txt))[[1]]
+    sub("^# a function of WORK, not of declared inputs: ", "", w[length(w)])
+  }
+  expect_equal(why("data b; set a(keep = id xv); run;"), "data set options (KEEP=)")
+  expect_equal(why("data b; set a; where xv > 1; run;"), "a WHERE statement")
+  expect_equal(why("data b; merge a a2 end = e; by id; run;"), "END= on MERGE")
+  expect_equal(why("data b; set a; by descending id; run;"), "BY DESCENDING")
+  expect_equal(why("data b; set a; rename xv = w; run;"), "RENAME (statement or data set option)")
+  expect_equal(
+    why("data b(rename = (xv = w)); set a; run;"),
+    "data set options on the DATA statement"
+  )
+  expect_equal(
+    why("data b; set a; y = symget('m'); run;"),
+    "the step uses the session (macro variables, titles or attributes at run time)"
+  )
+  expect_equal(
+    why("data b; do until (last.id); set a; by id; output; end; run;"),
+    "a DOW loop that does not write one row per BY group"
+  )
+  expect_equal(
+    why("data b; do until (last.id); set a; by id; t = sum(t, xv); end; if t > 3; run;"),
+    "a DOW loop with a subsetting IF or DELETE"
+  )
+  expect_equal(why("data b; set a a2; run;"), "SET with several data sets")
+  # MERGE without BY runs row by row
+  expect_equal(why("data b; merge a a2; run;"), "a row-by-row (L3) step")
+})

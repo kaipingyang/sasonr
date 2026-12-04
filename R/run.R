@@ -883,7 +883,8 @@ engine_exec_steps <- function(eng, text, line) {
       if (!is.null(eng$override)) {
         tr$exprs <- eng$override
         # the procedure form (data_step_form.R) is vectorised code whatever
-        # the level of the SAS text: a data error re-runs the text row by row
+        # the level of the SAS text: a data error in a translated function
+        # re-runs the text row by row
         tr$form <- isTRUE(eng$override_form)
         # its function is the translation of the SAS text: the shell runs it
         # as sas_run() does (the stored names, the places of its NOTEs)
@@ -893,6 +894,13 @@ engine_exec_steps <- function(eng, text, line) {
             sp$translated <- TRUE
             tr$exprs[[1]][[4]] <- sp
           }
+        }
+        # a function written (or edited) by hand runs as written: its SAS text
+        # gives the echo and the declarations, never a row-by-row re-run
+        tr$form_hand <- tr$form && !isTRUE(tr$exprs[[1]][[4]]$translated)
+        # its merged messages without places (the SAS text is the echo only)
+        if (tr$form_hand) {
+          log_program_placeless(eng, echo = TRUE)
         }
         eng$override <- NULL
       } else if (!is.null(tr$dsform) && eng$execute) {
@@ -919,6 +927,8 @@ engine_exec_steps <- function(eng, text, line) {
       tr$form <- TRUE
     }
     vec <- step$type == "data" && (tr$level %in% c("L1", "L2") || isTRUE(tr$form))
+    # the vectorised code may be re-run row by row from its SAS text
+    rerun_ok <- vec && !isTRUE(tr$form_hand)
     eng$phase <- if (step$type == "data") "execute_data" else "execute"
     # run-wide state the vectorised attempt may change before a re-run (PRXPARSE ids)
     prx0 <- rt$prx
@@ -931,16 +941,18 @@ engine_exec_steps <- function(eng, text, line) {
     eng$sc_empty <- NULL
     env <- tryCatch(
       engine_eval(eng, tr, stage = vec, empty = sc_empty),
-      sasonr_step_exception = function(e) if (vec) e else engine_step_exception(eng, step, tr, e),
+      sasonr_step_exception = function(e) {
+        if (rerun_ok) e else engine_step_exception(eng, step, tr, e)
+      },
       sasonr_unsupported = function(e) {
-        if (vec && !inherits(e, "sasonr_unsupported_construct")) e else rlang::cnd_signal(e)
+        if (rerun_ok && !inherits(e, "sasonr_unsupported_construct")) e else rlang::cnd_signal(e)
       }
     )
     branch <- vec && inherits(env, c("sasonr_unsupported", "sasonr_step_exception"))
     if (!branch && !is.environment(env)) {
       next
     }
-    if (branch || (vec && (rt$err || isTRUE(rt$mv_rerun)))) {
+    if (branch || (rerun_ok && (rt$err || isTRUE(rt$mv_rerun)))) {
       # A data error in vectorised code: re-run the step row by row (L3) so
       # that _ERROR_, the NOTEs and the PDV dump follow the row-by-row execution.
       rt$prx <- prx0
