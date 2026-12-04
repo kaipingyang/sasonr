@@ -498,9 +498,27 @@ log_bind_callbacks <- function(eng, rt, ses) {
   # OPTIONS MLOGIC (mac_mlogic(), macro_stmt.R): wrapped at LINESIZE, the
   # continuation lines indented by 6
   ses$on_mlogic <- function(text) {
-    log_emit(eng, "put", text = log_wrap(text), src = src(), split = FALSE)
+    log_emit(eng, "put", text = log_trace_wrap(text, rt_linesize()), src = src(), split = FALSE)
   }
   invisible()
+}
+
+# A macro trace line (MLOGIC, SYMBOLGEN) broken at blanks into lines of at
+# most `ls` columns, the continuation lines indented by 6.
+log_trace_wrap <- function(text, ls) {
+  words <- strsplit(text, " ", fixed = TRUE)[[1]]
+  lines <- character()
+  cur <- ""
+  for (w in words) {
+    cand <- if (nzchar(cur)) paste(cur, w) else w
+    if (nchar(cand) > ls && nzchar(cur)) {
+      lines <- c(lines, cur)
+      cur <- paste0(strrep(" ", 6L), w)
+    } else {
+      cur <- cand
+    }
+  }
+  c(lines, cur)
 }
 
 # OPTIONS MPRINT: the text a macro call generates, up to each semicolon and
