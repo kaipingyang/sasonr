@@ -1448,10 +1448,16 @@ the development version provides.
 
 * `TRANWRD`, `INDEXC`, `PRXMATCH`, `PRXCHANGE`, `INPUTC` and `INPUTN` work
   on a whole vector at once, and `PUTN`, `PUTC`, `INPUTC` and `INPUTN` with
-  a format that changes from row to row write or read the values of each
-  format together. On 100,000 values they are 20 to several hundred times
-  faster; values, NOTEs and errors are unchanged. `TRANSLATE` with one pair
-  of lists costs less per call.
+  a format, width or decimals that change from row to row write or read the
+  values of each combination together. On 100,000 values they are 20 to
+  several hundred times faster. Values, NOTEs (one per invalid value, also
+  for a direct call of `sas_f_inputc()`) and errors are those of the
+  row-by-row code; when several rows fail, the error is that of the first
+  of them. `TRANSLATE` with one pair of lists costs less per call.
+
+* `PUTN`, `PUTC`, `INPUTN` and `INPUTC` with a width or decimals that change
+  from row to row (`putn(x, '8.3', w)` with a variable `w`) use each row's
+  width and decimals; before, such a call stopped with an R error.
 
 * The checks of every `sas_f_*` call cost less per call (a quarter to a
   half less for a single value): the argument positions of each function

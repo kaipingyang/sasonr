@@ -81,3 +81,62 @@ test_that("INPUTN and PUTN take a format per row", {
     c("3.14", "1,234,567", "-0001", "50%", "15MAR2024")
   )
 })
+
+test_that("TRANWRD keeps the blanks of variable targets and replacements", {
+  d <- sas_run(paste(
+    "data rows;",
+    "infile datalines dlm='|' dsd truncover;",
+    "length s $10 f $3 t $4;",
+    "input s f t;",
+    "length r6 $6;",
+    "pad = tranwrd(s, f, t);",
+    "tt = tranwrd(s, trim(f), trim(t));",
+    "tn = tranwrd(s, trim(f), trimn(t));",
+    "r6 = tranwrd(s, trim(f), trim(t));",
+    "ltt = lengthc(tranwrd(s, trim(f), trim(t)));",
+    "datalines;",
+    "banana|a|xyzw",
+    "a  b  c|b|",
+    "aaa|a|bbbb",
+    "ab ab|ab|",
+    ";",
+    sep = "\n"
+  ))$work$rows
+  expect_identical(chr_rtrim(d$pad), c("bananxyzw", "a      c", "aabbbb", ""))
+  expect_identical(chr_rtrim(d$tt), c("bxyzwnxyzwnxyzw", "a     c", "bbbbbbbbbbbb", ""))
+  # a replacement of zero length (TRIMN of a blank) is one blank
+  expect_identical(chr_rtrim(d$tn), c("bxyzwnxyzwnxyzw", "a     c", "bbbbbbbbbbbb", ""))
+  expect_identical(chr_rtrim(d$r6), c("bxyzwn", "a", "bbbbbb", ""))
+  expect_identical(d$ltt, c(19, 10, 19, 8))
+})
+
+test_that("PUTN and INPUTN take a width and decimals per row", {
+  x <- c(3.14159, 3.14159, 3.14159, -2.5, 0.125, 21000)
+  fmt <- c("8.3", "8.3", "8.3", "8.2", "8.4", "date9.")
+  w <- c(6, 8, 5, 4, 7, 7)
+  d <- c(2, 3, 1, 1, 3, 0)
+  expect_identical(
+    trimws(sas_f_putn(x, fmt, w, d)),
+    c("3.14", "3.142", "3.1", "-2.5", "0.125", "30JUN17")
+  )
+  expect_identical(
+    trimws(sas_f_putn(x, fmt, w)),
+    c("3.142", "3.142", "3.142", "-2.5", "0.1250", "30JUN17")
+  )
+  src <- c("12345", "12.5", "7.25", "123", "98765", "01JAN60")
+  infmt <- c("8.", "8.", "8.", "8.2", "4.", "date9.")
+  expect_identical(sas_f_inputn(src, infmt, w, d), c(123.45, 12.5, 7.25, 12.3, 98.765, 0))
+  expect_identical(sas_f_inputn(src, infmt, w), c(12345, 12.5, 7.25, 1.23, 98765, 0))
+})
+
+test_that("a call that fails in several rows reports the first of them", {
+  # rows 1 and 5 share a pattern (row 5 fails), row 3 fails first
+  expect_error(
+    sas_f_prxchange(
+      c("s/a/X/", "s/b/Y/", "/a/", "s/b/Y/", "s/a/X/"),
+      1,
+      c("ab", "ab", "ab", "ab", NA)
+    ),
+    "needs a substitution"
+  )
+})
