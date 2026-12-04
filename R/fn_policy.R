@@ -467,7 +467,10 @@ fn_policy <- list(
   putn = fpol(dom = function(a) width_dom(a, FALSE), nan = "none", math = FALSE),
   inputc = fpol(
     dom = function(a) {
-      f <- lapply(as_sas_chr(a[[2]]), sas_fmt_text)
+      # each distinct informat read once
+      fv <- as_sas_chr(a[[2]])
+      fu <- unique(fv)
+      f <- lapply(fu, sas_fmt_text)
       unknown <- !vapply(
         f,
         function(x) {
@@ -476,6 +479,7 @@ fn_policy <- list(
         },
         TRUE
       )
+      unknown <- unknown[match(fv, fu)]
       w <- dom_n(a, 3)
       dom_or(
         code_if(rep_len(unknown, max(lengths(a))), "err"),

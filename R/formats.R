@@ -3144,11 +3144,14 @@ sas_f_putn <- function(x, fmt, w = NULL, d = NULL) {
   if (length(specs) == 1) {
     return(sas_format(x, putn_spec(specs, w, d)))
   }
-  vapply(
-    seq_along(x),
-    function(i) sas_format(x[i], putn_spec(rep_len(fmt, length(x))[i], w, d)),
-    ""
-  )
+  # a format per row: the values of each distinct format written together
+  n <- length(x)
+  fmt <- rep_len(fmt, n)
+  out <- character(n)
+  for (i in vctrs::vec_group_loc(fmt)$loc) {
+    out[i] <- sas_format(x[i], putn_spec(fmt[i[1L]], w, d))
+  }
+  out
 }
 #' @export
 sas_f_putc <- function(x, fmt, w = NULL) sas_f_putn(x, fmt, w)
@@ -3175,22 +3178,27 @@ sas_f_inputn <- function(s, fmt, w = NULL, d = NULL, .at = NULL) {
     putn_check(putn_spec(sp, w, d), "informat")
   }
   # invalid data: missing result, only the mathematical-operations NOTE and _ERROR_
-  out <- vapply(
-    seq_along(s),
-    function(i) {
-      f <- putn_spec(rep_len(fmt, length(s))[i], w, d)
-      v <- as.numeric(sas_f_input(s[i], f, qq = "??"))
-      t <- if (is.numeric(s[i])) sas_fmt_best(s[i], 12L) else s[i]
-      if (!is.na(f$w) && nchar(t) > f$w) {
-        t <- substr(t, 1L, f$w)
-      }
-      if (!sas_informat_read(t, f)$ok) {
-        note_math(.at)
-      }
-      v
-    },
-    0
-  )
+  # (once per invalid value); the values of each distinct informat are read
+  # together, the groups in the order of their first rows
+  n <- length(s)
+  fmt <- rep_len(fmt, n)
+  out <- numeric(n)
+  nbad <- 0L
+  loc <- if (length(unique(fmt)) == 1L) list(seq_len(n)) else vctrs::vec_group_loc(fmt)$loc
+  for (i in loc) {
+    f <- putn_spec(fmt[i[1L]], w, d)
+    out[i] <- as.numeric(sas_f_input(s[i], f, qq = "??"))
+    t <- if (is.numeric(s)) sas_fmt_best(s[i], 12L) else s[i]
+    if (!is.na(f$w)) {
+      long <- which(nchar(t) > f$w)
+      t[long] <- substr(t[long], 1L, f$w)
+    }
+    u <- unique(t)
+    nbad <- nbad + sum(!informat_read_vec(u, f)$ok[match(t, u)])
+  }
+  if (nbad > 0L) {
+    note_math(.at, nbad)
+  }
   out
 }
 #' @export
@@ -3200,15 +3208,19 @@ sas_f_inputc <- function(s, fmt, w = NULL) {
     f$char <- TRUE
     putn_check(f, "informat")
   }
-  vapply(
-    seq_along(s),
-    function(i) {
-      f <- putn_spec(rep_len(fmt, length(s))[i], w, NULL)
-      f$char <- TRUE
-      chr_rtrim(sas_f_input(s[i], f))
-    },
-    ""
-  )
+  n <- length(s)
+  fmt <- rep_len(fmt, n)
+  # the values of each distinct informat read together (sas_f_input() reads
+  # a whole column), the groups in the order of their first rows; a reading
+  # that fails stops the call
+  out <- character(n)
+  loc <- if (length(unique(fmt)) == 1L) list(seq_len(n)) else vctrs::vec_group_loc(fmt)$loc
+  for (i in loc) {
+    f <- putn_spec(fmt[i[1L]], w, NULL)
+    f$char <- TRUE
+    out[i] <- chr_rtrim(sas_f_input(s[i], f))
+  }
+  out
 }
 
 # Dw.p over a table column: the values that are not written in the E form
