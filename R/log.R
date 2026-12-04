@@ -495,6 +495,11 @@ log_bind_callbacks <- function(eng, rt, ses) {
     script_record_put(eng, ses, line, src())
   }
   ses$on_mprint <- function(text, macro, line) log_mprint(eng, text, macro, line)
+  # OPTIONS MLOGIC (mac_mlogic(), macro_stmt.R): wrapped at LINESIZE, the
+  # continuation lines indented by 6
+  ses$on_mlogic <- function(text) {
+    log_emit(eng, "put", text = log_wrap(text), src = src(), split = FALSE)
+  }
   invisible()
 }
 

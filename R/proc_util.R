@@ -35,7 +35,7 @@ proc_parse_body <- function(p, pname, handler, run_ends = TRUE) {
       abort_syntax(paste("unexpected", tok_desc(p), "in PROC", toupper(pname)), sline)
     }
     low <- tk_low(p)
-    if (grepl("^title[0-9]*$", low)) {
+    if (grepl("^(title|footnote)[0-9]*$", low)) {
       titles <- c(titles, list(parse_global_stmt(p)))
       next
     }

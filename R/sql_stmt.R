@@ -115,7 +115,8 @@ sql_stmt_select <- function(eng, st) {
     engine_add_listing(
       eng,
       sas_sql_listing(res, eng$session$titles, number = isTRUE(eng$sql_opts$number)),
-      st$line
+      st$line,
+      proc = "sql"
     )
   }
   sql_set_status(eng, n)

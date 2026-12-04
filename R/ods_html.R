@@ -983,6 +983,13 @@ html_proctitle <- function(proc) {
 # destination writes align="center" / align="left").  `anchors`: NULL, or an
 # id per table, written as an empty anchor before it (the results page).
 render_html_output <- function(o, anchors = NULL) {
+  # the ODS format options of TITLE / FOOTNOTE (J=, H=, BOLD ...) are not drawn
+  if (isTRUE(o$styled)) {
+    abort_unsupported(
+      paste0("the HTML output of PROC ", toupper(o$proc), " under TITLE or FOOTNOTE options"),
+      o$line
+    )
+  }
   out <- c(
     paste0('<div class="sas-proc ', if (isFALSE(o$center)) "sas-left" else "sas-center", '">'),
     if (length(o$titles)) paste0('<div class="sas-title">', html_escape(o$titles), "</div>"),

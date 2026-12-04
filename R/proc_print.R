@@ -663,10 +663,12 @@ listing_base_print <- function(tb, ls) {
     if (is.null(t$sfw) || kind[j] != "n") {
       return(NULL)
     }
-    miss <- function(x) is.na(x) | grepl("^(\\.[A-Z_]?|[A-Z_])$", x)
+    # (the ordinary missing value: '.' or the MISSING= character)
+    ord <- unique(c(".", trimws(miss_text(1L))))
+    miss <- function(x) is.na(x) | grepl("^(\\.[A-Z_]?|[A-Z_])$", x) | trimws(x) %in% ord
     # a special missing value (one letter) counts as a value one position
     # wide in the comparison of widths; the ordinary missing value does not
-    v <- t$values[!(is.na(t$values) | t$values == ".")]
+    v <- t$values[!(is.na(t$values) | trimws(t$values) %in% ord)]
     if (length(v) == 0L) {
       return(NULL)
     }

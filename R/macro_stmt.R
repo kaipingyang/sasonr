@@ -3,6 +3,7 @@
 mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
   line <- src_line(src)
   if (nm %in% mac_builtin_functions) {
+    mac_autocall_check(ses, nm, line)
     res <- mp_function(nm, src, ses, mode)
     if (nm == "unquote" && grepl("[&%]", res)) {
       mp_scan(mp_src(res), ses, sink, mode = mode)
@@ -14,6 +15,33 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
   def <- ses$macros[[nm]]
   if (!is.null(def)) {
     return(mp_call(def, src, ses, sink))
+  }
+  # MLOGIC traces only the statements of mac_mlogic()
+  if (
+    mac_mlogic_on(ses) &&
+      nm %in%
+        c(
+          "symdel",
+          "macro",
+          "goto",
+          "return",
+          "abort",
+          "syscall",
+          "sysexec",
+          "include",
+          "input",
+          "window",
+          "display",
+          "copy",
+          "syslput",
+          "sysrput",
+          "sysmstoreclear"
+        )
+  ) {
+    abort_unsupported(paste0("OPTIONS MLOGIC with the macro statement %", toupper(nm)), line)
+  }
+  if (isTRUE(ses$mlogic) && length(ses$frames) == 0L && nm == "if") {
+    abort_unsupported("OPTIONS MLOGIC with an open-code %IF", line)
   }
   switch(
     nm,
@@ -48,6 +76,7 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
       if (nm %in% mac_reserved_unsupported) {
         abort_unsupported(paste0("macro statement %", toupper(nm)), line)
       }
+      mac_autocall_search(ses, nm, line)
       if (in_dq || mode != "code") {
         mac_warn(paste0("Apparent invocation of macro ", toupper(nm), " not resolved."))
         sink$add(paste0("%", raw))
@@ -86,6 +115,7 @@ mp_expect_semi <- function(src, what) {
 
 mp_let <- function(src, ses) {
   line <- src_line(src)
+  seq0 <- ses$call_seq
   r <- mp_scan_text(src, ses, stop = list(chars = c(61L, 59L), nodepth = TRUE))
   if (src_at(src) != 61L) {
     abort_syntax("expected '=' in %LET statement", line)
@@ -97,7 +127,25 @@ mp_let <- function(src, ses) {
   if (!mv_valid_name(tolower(name))) {
     abort_syntax(paste0("Invalid symbolic variable name ", toupper(name), " in %LET"), line)
   }
+  mac_mlogic_stmt(ses, seq0, paste0("%LET (variable name is ", toupper(name), ")"), line)
   mv_let(ses, name, mq_strip(v$text))
+}
+
+# The MLOGIC line of a traced statement; a macro call inside the statement
+# (its own trace lines and theirs in order) is not implemented.
+mac_mlogic_stmt <- function(ses, seq0, msg, line) {
+  if (!mac_mlogic_on(ses)) {
+    return(invisible())
+  }
+  if (!identical(ses$call_seq, seq0)) {
+    abort_unsupported(
+      "OPTIONS MLOGIC with a macro call inside a %LET, %PUT, %IF or %DO statement",
+      line
+    )
+  }
+  if (!is.null(msg)) {
+    mac_mlogic(ses, msg)
+  }
 }
 
 mp_put_stmt <- function(src, ses) {
@@ -107,7 +155,10 @@ mp_put_stmt <- function(src, ses) {
   if (src_at(src, k) == 95L && w %in% c("_user_", "_all_", "_global_", "_local_", "_automatic_")) {
     abort_unsupported(paste0("%PUT ", toupper(w)), line)
   }
+  a <- src$i
+  seq0 <- ses$call_seq
   r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE), put_eq = TRUE)
+  raw <- mac_raw(src, a, src$i - 1L)
   mp_expect_semi(src, "%PUT")
   txt <- mq_unmask(r$text)
   txt <- chartr("\n\t", "  ", txt)
@@ -117,13 +168,21 @@ mp_put_stmt <- function(src, ses) {
   if (!nzchar(txt)) {
     abort_unsupported("%PUT with no text", line)
   }
+  mac_mlogic_stmt(ses, seq0, paste("%PUT", raw), line)
   mac_put(ses, txt)
 }
 
 mp_scope_stmt <- function(nm, src, ses) {
   line <- src_line(src)
+  a <- src$i
+  seq0 <- ses$call_seq
   r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
+  raw <- mac_raw(src, a, src$i - 1L)
   mp_expect_semi(src, paste0("%", toupper(nm)))
+  if (mac_mlogic_on(ses) && grepl("[&%]", raw)) {
+    abort_unsupported(paste0("OPTIONS MLOGIC with a %", toupper(nm), " list holding & or %"), line)
+  }
+  mac_mlogic_stmt(ses, seq0, paste0("%", toupper(nm), "  ", toupper(raw)), line)
   txt <- trimws(mq_unmask(r$text))
   if (grepl("/", txt, fixed = TRUE)) {
     abort_unsupported(paste0("%", toupper(nm), " options"), line)
@@ -366,12 +425,21 @@ raw_find_then <- function(src, k) {
 
 mp_if <- function(src, ses, sink, mode) {
   line <- src_line(src)
+  a <- src$i
+  seq0 <- ses$call_seq
   r <- mp_scan_text(src, ses, stop = list(kw = "then"))
   if (r$reason != "kw") {
     abort_syntax("%IF without %THEN", line)
   }
+  raw <- mac_raw(src, a, src$i - 1L)
   src$i <- src$i + 5L
-  cond <- mac_eval_bool(r$text)
+  cond <- mac_eval_bool(r$text, ses = ses)
+  mac_mlogic_stmt(
+    ses,
+    seq0,
+    paste("%IF condition", raw, "is", if (cond) "TRUE" else "FALSE"),
+    line
+  )
   then_act <- mp_action(src)
   else_act <- NULL
   j <- src_skip_ws(src)
@@ -465,22 +533,54 @@ mp_do <- function(src, ses, sink, mode) {
       abort_syntax("%DO without a matching %END", line)
     }
     src$i <- e$after
+    raw <- mac_raw(src, k + 1L, rp - 1L)
+    head <- paste0("%DO %", toupper(w), "(", raw, ")")
     test <- function() {
-      mac_eval_bool(mp_scan_text(cond_src(), ses)$text, paste0("%", toupper(w), " condition"))
+      seq0 <- ses$call_seq
+      v <- mac_eval_bool(
+        mp_scan_text(cond_src(), ses)$text,
+        paste0("%", toupper(w), " condition"),
+        ses
+      )
+      mac_mlogic_stmt(ses, seq0, NULL, line)
+      v
+    }
+    lg <- function(msg) mac_mlogic(ses, msg)
+    if (w == "until") {
+      lg(paste0(head, " loop beginning."))
     }
     for (iter in seq_len(mac_max_iter + 1)) {
       if (iter > mac_max_iter) {
         abort_unsupported("a %DO loop of more than 10000 iterations", line)
       }
-      if (w == "while" && !test()) {
-        break
+      if (w == "while") {
+        ok <- test()
+        if (iter == 1L) {
+          lg(paste0(
+            head,
+            " loop beginning; condition is ",
+            if (ok) "TRUE." else "FALSE.  Loop will not be executed."
+          ))
+        } else if (ok) {
+          lg(paste0(head, " condition is TRUE; loop will iterate again."))
+        } else {
+          lg("%DO %WHILE() condition is FALSE; loop will not iterate again.")
+        }
+        if (!ok) break
       }
       mp_scan(mp_sub(src, body_a, e$end - 1L), ses, sink, mode = mode)
-      if (w == "until" && test()) break
+      if (w == "until") {
+        if (test()) {
+          lg("%DO %UNTIL() condition is TRUE; loop will not iterate again.")
+          break
+        }
+        lg(paste0(head, " condition is FALSE; loop will iterate again."))
+      }
     }
     return(invisible())
   }
   # %DO var = from %TO to [%BY by];
+  seq0 <- ses$call_seq
   r <- mp_scan_text(src, ses, stop = list(chars = c(61L, 59L), nodepth = TRUE))
   if (src_at(src) != 61L) {
     abort_syntax("invalid %DO statement", line)
@@ -494,15 +594,15 @@ mp_do <- function(src, ses, sink, mode) {
   if (r$reason != "kw") {
     abort_syntax("%DO without %TO", line)
   }
-  from <- mac_eval_int(r$text, "%DO start value")
+  from <- mac_eval_int(r$text, "%DO start value", ses)
   src$i <- src$i + 3L
   r <- mp_scan_text(src, ses, stop = list(kw = "by", chars = 59L, nodepth = TRUE))
-  to <- mac_eval_int(r$text, "%DO %TO value")
+  to <- mac_eval_int(r$text, "%DO %TO value", ses)
   by <- 1
   if (r$reason == "kw") {
     src$i <- src$i + 3L
     r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
-    by <- mac_eval_int(r$text, "%DO %BY value")
+    by <- mac_eval_int(r$text, "%DO %BY value", ses)
   }
   mp_expect_semi(src, "%DO")
   if (is.na(by) || by == 0) {
@@ -514,18 +614,44 @@ mp_do <- function(src, ses, sink, mode) {
     abort_syntax("%DO without a matching %END", line)
   }
   src$i <- e$after
+  mac_mlogic_stmt(ses, seq0, NULL, line)
   mv_let(ses, var, mac_num_text(from), how = "%DO")
+  past <- function(cur) (by > 0 && cur > to) || (by < 0 && cur < to)
+  mac_mlogic(
+    ses,
+    paste0(
+      "%DO loop beginning; index variable ",
+      toupper(var),
+      "; start value is ",
+      mac_num_text(from),
+      "; stop value is ",
+      mac_num_text(to),
+      "; by value is ",
+      mac_num_text(by),
+      if (past(from)) ".  Loop will not be executed." else "."
+    )
+  )
   for (iter in seq_len(mac_max_iter + 1)) {
     if (iter > mac_max_iter) {
       abort_unsupported("a %DO loop of more than 10000 iterations", line)
     }
     cur <- mac_eval_int(mv_get(ses, var) %||% "", "%DO index")
-    if ((by > 0 && cur > to) || (by < 0 && cur < to)) {
+    if (past(cur)) {
       break
     }
     mp_scan(mp_sub(src, body_a, e$end - 1L), ses, sink, mode = mode)
     cur <- mac_eval_int(mv_get(ses, var) %||% "", "%DO index")
     mv_let(ses, var, mac_num_text(cur + by), how = "%DO")
+    mac_mlogic(
+      ses,
+      paste0(
+        "%DO loop index variable ",
+        toupper(var),
+        " is now ",
+        mac_num_text(cur + by),
+        if (past(cur + by)) "; loop will not iterate again." else "; loop will iterate again."
+      )
+    )
   }
   invisible()
 }
@@ -571,6 +697,8 @@ mp_define <- function(src, ses) {
     k <- src_skip_ws(src, rp + 1L)
   }
   parmbuff <- FALSE
+  minop <- NULL
+  mindelim <- NULL
   if (src_at(src, k) == 47L) {
     e <- k + 1L
     while (e <= src$n && src$cp[e] != 59L) {
@@ -578,12 +706,22 @@ mp_define <- function(src, ses) {
       e <- if (is.na(nx)) e + 1L else nx
     }
     opts <- src_text(src, k + 1L, e - 1L)
+    # MINDELIMITER='c': the delimiter of the IN lists of this macro
+    md <- regmatches(opts, regexec("(?i)mindelimiter\\s*=\\s*(['\"])(.)\\1", opts, perl = TRUE))[[
+      1
+    ]]
+    if (length(md)) {
+      mindelim <- md[3]
+      opts <- sub(md[1], " ", opts, fixed = TRUE)
+    }
     words <- tolower(strsplit(trimws(gsub("=", " = ", opts, fixed = TRUE)), "[[:space:]]+")[[1]])
     w <- 1L
     while (w <= length(words)) {
       o <- words[w]
       if (o %in% c("parmbuff", "pbuff")) {
         parmbuff <- TRUE
+      } else if (o %in% c("minoperator", "nominoperator")) {
+        minop <- o == "minoperator"
       } else if (o == "des" && identical(words[w + 1L], "=")) {
         w <- w + 2L # quoted description, ignored
         while (w <= length(words) && !grepl("['\"]$", words[w])) {
@@ -609,6 +747,11 @@ mp_define <- function(src, ses) {
     name = name,
     params = params,
     parmbuff = parmbuff,
+    # MINOPERATOR of the %MACRO statement (NULL: the system option when the
+    # macro runs); the IN delimiter: its own MINDELIMITER= or the system
+    # option when the macro is compiled
+    minop = minop,
+    mindelim = mindelim %||% ses$mindelimiter %||% " ",
     # Line breaks are not part of generated text; leading/trailing blanks of the body are dropped.
     body = mq_strip(chartr("\n\t", "  ", src_text(src, body_a, e$end - 1L))),
     # (the dropped leading blanks still start the line of generated text a
@@ -711,7 +854,9 @@ mp_call <- function(def, src, ses, sink) {
     name = def$name,
     vars = new.env(parent = emptyenv()),
     call_id = ses$call_seq,
-    lead = def$lead %||% 0L
+    lead = def$lead %||% 0L,
+    minop = def$minop,
+    mindelim = def$mindelim %||% " "
   )
   for (nm in names(vals)) {
     assign(nm, vals[[nm]], envir = frame$vars)
@@ -733,10 +878,152 @@ mp_call <- function(def, src, ses, sink) {
     assign("sysmacroname", old_name, envir = ses$globals)
   })
   body <- mp_src(def$body)
+  if (mac_mlogic_on(ses)) {
+    if (def$parmbuff) {
+      abort_unsupported("OPTIONS MLOGIC with a PARMBUFF macro", line)
+    }
+    mac_mlogic(ses, "Beginning execution.")
+    for (p in def$params) {
+      pv <- vals[[p$name]]
+      # (the trace line of a quoted value holds its quoting delimiter bytes)
+      if (!identical(mq_unmask(pv), pv)) {
+        abort_unsupported(
+          "OPTIONS MLOGIC with a macro parameter value that holds macro quoting",
+          line
+        )
+      }
+      mac_mlogic(ses, chr_rtrim(paste("Parameter", toupper(p$name), "has value", pv)))
+    }
+  }
   mp_scan(body, ses, sink, mode = "code")
   # OPTIONS MPRINT: the text the macro generated after its last semicolon
   if (is.function(sink$mprint_end)) {
     sink$mprint_end(depth)
+  }
+  mac_mlogic(ses, "Ending execution.")
+  invisible()
+}
+
+# OPTIONS MLOGIC: the trace lines of a macro's execution, `MLOGIC(NAME):  text`
+# (MLOGICNEST: the names of the nested macros joined by dots), wrapped at
+# LINESIZE at blanks with continuation lines indented by 6.  Only inside a
+# macro; the statements traced are those of mp_call(), %LET, %PUT, %LOCAL,
+# %GLOBAL, %IF and %DO; any other macro statement under MLOGIC fails loud.
+mac_mlogic_on <- function(ses) isTRUE(ses$mlogic) && length(ses$frames) > 0L
+
+mac_mlogic <- function(ses, msg) {
+  if (!mac_mlogic_on(ses)) {
+    return(invisible())
+  }
+  names <- toupper(vapply(ses$frames, `[[`, "", "name"))
+  nm <- if (isTRUE(ses$mlogicnest)) paste(names, collapse = ".") else names[length(names)]
+  if (is.function(ses$on_mlogic)) {
+    ses$on_mlogic(paste0("MLOGIC(", nm, "):  ", msg))
+  }
+  invisible()
+}
+
+# The source text of a traced statement (blanks at its ends removed).
+mac_raw <- function(src, a, b) {
+  trimws(chartr("\n\t", "  ", if (b >= a) src_text(src, a, b) else ""))
+}
+
+# The macro options of OPTIONS statement `g` (engine_global(),
+# engine_step_options()).
+macro_apply_options <- function(ses, g) {
+  for (opt in g$opts) {
+    switch(
+      opt,
+      mlogic = ses$mlogic <- TRUE,
+      nomlogic = ses$mlogic <- FALSE,
+      mlogicnest = ses$mlogicnest <- TRUE,
+      nomlogicnest = ses$mlogicnest <- FALSE,
+      minoperator = ses$minoperator <- TRUE,
+      nominoperator = ses$minoperator <- FALSE,
+      mautosource = ses$mautosource <- TRUE,
+      nomautosource = ses$mautosource <- FALSE,
+      NULL
+    )
+  }
+  if (!is.null(g$vals$mindelimiter)) {
+    ses$mindelimiter <- g$vals$mindelimiter
+  }
+  if (!is.null(g$vals$sasautos)) {
+    ses$sasautos <- g$vals$sasautos
+  }
+  invisible()
+}
+
+# The IN operator of macro expressions (MINOPERATOR): NULL when it is off,
+# else list(delim).  Inside a macro its %MACRO option MINOPERATOR /
+# NOMINOPERATOR wins over the system option (read when the macro runs); the
+# delimiter of a macro is fixed when it is compiled (mp_define()).
+mac_in_opts <- function(ses) {
+  if (is.null(ses)) {
+    return(NULL)
+  }
+  k <- length(ses$frames)
+  fr <- if (k > 0L) ses$frames[[k]] else NULL
+  on <- if (!is.null(fr$minop)) fr$minop else isTRUE(ses$minoperator)
+  if (!on) {
+    return(NULL)
+  }
+  list(delim = if (k > 0L) fr$mindelim %||% " " else ses$mindelimiter %||% " ")
+}
+
+# The SAS autocall macros sasonr implements itself: under NOMAUTOSOURCE or a
+# SASAUTOS= without the SAS library (the fileref SASAUTOS) the autocall search
+# does not find them.
+mac_autocall_builtin <- c(
+  "left",
+  "qleft",
+  "trim",
+  "qtrim",
+  "lowcase",
+  "qlowcase",
+  "cmpres",
+  "datatyp"
+)
+
+mac_autocall_check <- function(ses, nm, line) {
+  if (!nm %in% mac_autocall_builtin) {
+    return(invisible())
+  }
+  sa <- ses$sasautos
+  if (identical(ses$mautosource, FALSE) || (!is.null(sa) && !"sasautos" %in% sa)) {
+    abort_unsupported(
+      paste0(
+        "the autocall macro %",
+        toupper(nm),
+        " under NOMAUTOSOURCE or SASAUTOS= without SASAUTOS"
+      ),
+      line
+    )
+  }
+  invisible()
+}
+
+# A call of a macro that is not defined, under a SASAUTOS= that names other
+# libraries: SAS searches them for the member <name>.sas.  A directory that
+# has no such file changes nothing; finding one (autocall compilation) or a
+# library named by a fileref is not implemented.
+mac_autocall_search <- function(ses, nm, line) {
+  sa <- ses$sasautos
+  if (identical(ses$mautosource, FALSE) || is.null(sa)) {
+    return(invisible())
+  }
+  other <- setdiff(sa, "sasautos")
+  paths <- substring(other[startsWith(other, "'")], 2L)
+  found <- file.exists(file.path(paths, paste0(nm, ".sas")))
+  if (length(paths) < length(other) || any(found)) {
+    abort_unsupported(
+      paste0(
+        "a call of the undefined macro %",
+        toupper(nm),
+        " under SASAUTOS= (autocall libraries)"
+      ),
+      line
+    )
   }
   invisible()
 }

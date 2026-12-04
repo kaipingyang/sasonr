@@ -211,7 +211,7 @@ test_that("ODS LISTING; without options changes nothing, its options fail loud",
     grep("^(NOTE|WARNING|ERROR)", as.character(sas_log(x, echo = FALSE)), value = TRUE)
   }
   expect_identical(msgs(r), msgs(r0))
-  for (s in c("ods listing close;", "ods listing file='x.lst';", "ods listing style=journal;")) {
+  for (s in c("ods listing file='x.lst';", "ods listing style=journal;")) {
     expect_error(sas_run(s), class = "sasonr_unsupported")
   }
 })

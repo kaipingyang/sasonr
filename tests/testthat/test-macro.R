@@ -253,15 +253,13 @@ test_that("global statements take effect before the macro code that follows them
   expect_identical(msgs(sas_run("%let d = %sysfunc(mdy(2, 30, 2024));", session = s)), note)
   # an unsupported option fails loud at its own statement, before the macro call after it runs
   expect_error(
-    sas_run("options minoperator; %macro m; %if a in a b %then %put yes; %mend; %m"),
+    sas_run("options symbolgen; %macro m; %put yes; %mend; %m"),
     class = "sasonr_unsupported",
-    regexp = "system option MINOPERATOR"
+    regexp = "system option SYMBOLGEN"
   )
-  expect_error(
-    sas_run("footnote 'f'; %put after;"),
-    class = "sasonr_unsupported",
-    regexp = "FOOTNOTE"
-  )
+  # an option takes effect at its own statement, before the macro call after it runs
+  r <- sas_run("options minoperator; %macro m; %if a in a b %then %put yes; %mend; %m")
+  expect_true("yes" %in% strsplit(paste(r$log, collapse = "\n"), "\n")[[1]])
   # the line of an error in an open-code statement after macro code
   e <- tryCatch(
     sas_run("data a; x = 1;\nrun;\n%put y;\n\noptions\n  linesize=abc;\n"),

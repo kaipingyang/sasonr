@@ -1410,7 +1410,7 @@ sas_format <- function(x, fmt = NULL) {
   out <- character(length(x))
   miss <- which(!is.na(code))
   if (length(miss)) {
-    out[miss] <- fmt_missing_v(miss_label(code[miss]), bn$base, w, d)
+    out[miss] <- fmt_missing_v(miss_text(code[miss]), bn$base, w, d)
   }
   i <- which(is.na(code))
   if (length(i)) {
@@ -1659,7 +1659,7 @@ match_user_entry <- function(v, uf) {
 picture_text <- function(v, tpl, po) {
   code <- sas_miss_code(v)
   if (!is.na(code)) {
-    return(miss_label(code))
+    return(miss_text(code))
   }
   if (isTRUE(po$noedit)) {
     return(tpl)
@@ -1720,7 +1720,7 @@ apply_user_fmt <- function(x, uf, fmt) {
         }
         code <- sas_miss_code(v)
         if (!is.na(code)) {
-          return(just_right(miss_label(code), w))
+          return(just_right(miss_text(code), w))
         }
         return(sas_fmt_best(v, w))
       }

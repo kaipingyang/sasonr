@@ -121,6 +121,7 @@ log_catalog <- list(
   ds.looping = log_msg("note", "NOTE: DATA STEP stopped due to looping."),
   ods.rtf_body = log_msg("note", "NOTE: Writing RTF Body file: <file>"),
   ods.html_body = log_msg("note", "NOTE: Writing HTML Body file: <file>"),
+  ods.no_destination = log_msg("warning", "WARNING: No output destinations active."),
   lib.assigned = log_msg("note", "NOTE: Libref <ref> was successfully assigned as follows:"),
   lib.engine = log_msg("note", "      Engine:        <engine>"),
   lib.path = log_msg("note", "      Physical Name: <path>"),

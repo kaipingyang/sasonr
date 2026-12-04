@@ -5,6 +5,33 @@ the development version provides.
 
 ## Running SAS programs
 
+* The statements that start many batch programs now run as in a batch
+  session:
+
+  * `DM` statements change nothing.
+  * `ODS LISTING CLOSE;` keeps procedure output out of the listing;
+    `ODS _ALL_ CLOSE;` closes every destination, and a procedure then writes
+    "WARNING: No output destinations active." to the log.
+  * `FOOTNOTE` and `FOOTNOTE1`-`FOOTNOTE10` put their lines at the bottom of
+    each listing page.
+  * `TITLE` and `FOOTNOTE` accept the ODS format options (`J=`, `H=`, `F=`,
+    `C=`, `BOLD`, `ITALIC` ...). They do not change the listing; HTML and RTF
+    output under them is not available yet.
+  * `OPTIONS MLOGIC` (and `MLOGICNEST`) writes the macro trace lines to the
+    log.
+  * `OPTIONS MINOPERATOR` and `MINDELIMITER=`, and the `%MACRO` options of
+    the same names, turn on the macro `IN` and `#` operators.
+  * `OPTIONS MISSING=` sets the character written for missing numeric values.
+  * `ORIENTATION=`, the margin options, `MAUTOSOURCE`, `MRECALL`,
+    `SASAUTOS=`, `NOQUOTELENMAX`, `MERGENOBY=NOWARN` and `BYLINE` are
+    accepted.
+
+* Breaking: quoted strings of a `TITLE` statement are joined without a blank
+  (`title 'a' 'b';` is the title "ab").
+
+* `VVALUE()` of a numeric variable keeps the blanks its format writes before
+  the value.
+
 * `sas_script()` writes a DATA step that reads one data set with SET, or
   several with MERGE and BY, as a function of the data it reads:
 

@@ -60,7 +60,7 @@ mp_function <- function(nm, src, ses, mode) {
   switch(
     nm,
     eval = {
-      v <- mac_eval(mp_paren_text(src, ses, nm), float = FALSE)
+      v <- mac_eval(mp_paren_text(src, ses, nm), float = FALSE, ses = ses)
       if (v$kind != "num") {
         abort_runtime(
           paste0(
@@ -74,7 +74,7 @@ mp_function <- function(nm, src, ses, mode) {
     },
     sysevalf = {
       a <- mp_args(src, ses, nm, 1, 2)
-      mac_sysevalf(a[1], if (length(a) == 2) trimws(mq_unmask(a[2])) else NULL)
+      mac_sysevalf(a[1], if (length(a) == 2) trimws(mq_unmask(a[2])) else NULL, ses)
     },
     str = ,
     nrstr = {
@@ -148,16 +148,16 @@ mp_function <- function(nm, src, ses, mode) {
     scan = ,
     qscan = {
       a <- mp_args(src, ses, nm, 2, 3)
-      n <- mac_eval_int(a[2], paste0("%", toupper(nm)))
+      n <- mac_eval_int(a[2], paste0("%", toupper(nm)), ses)
       requote(mac_scan_word(mq_unmask(a[1]), n, if (length(a) == 3) mq_unmask(a[3]) else NULL))
     },
     substr = ,
     qsubstr = {
       a <- mp_args(src, ses, nm, 2, 3)
       x <- mq_unmask(a[1])
-      pos <- mac_eval_int(a[2], paste0("%", toupper(nm)))
+      pos <- mac_eval_int(a[2], paste0("%", toupper(nm)), ses)
       len <- if (length(a) == 3) {
-        mac_eval_int(a[3], paste0("%", toupper(nm)))
+        mac_eval_int(a[3], paste0("%", toupper(nm)), ses)
       } else {
         nchar(x) - pos + 1
       }

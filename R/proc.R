@@ -45,8 +45,46 @@ options_ignorable <- c(
   "errors",
   # NOSYNTAXCHECK: after an ERROR the following steps still run (sas_run(on_error = "sas"))
   "nosyntaxcheck",
-  "syntaxcheck"
+  "syntaxcheck",
+  # MLOGIC traces macro execution in the log (mac_mlogic(), macro_stmt.R);
+  # MLOGICNEST names the nested macros in its lines
+  "mlogic",
+  "mlogicnest",
+  # MINOPERATOR and MINDELIMITER= turn on the macro IN operator (mac_eval())
+  "minoperator",
+  "nominoperator",
+  "mindelimiter",
+  # MISSING= is the character written for the ordinary missing value
+  # (miss_text(), runtime.R); procedures whose output under it is not
+  # implemented fail loud (engine_add_listing())
+  "missing",
+  # the page setup of printed destinations: no effect on the LISTING
+  # destination; an ODS RTF document written under it fails loud
+  "orientation",
+  "topmargin",
+  "bottommargin",
+  "leftmargin",
+  "rightmargin",
+  # autocall: MAUTOSOURCE and MRECALL are the defaults; under NOMAUTOSOURCE or
+  # a SASAUTOS= without the SAS library the SAS autocall macros fail loud, and a
+  # call of an undefined macro under SASAUTOS= with other libraries fails loud
+  # (the autocall search is not implemented)
+  "mautosource",
+  "nomautosource",
+  "mrecall",
+  "nomrecall",
+  "sasautos",
+  # NOQUOTELENMAX: no WARNING about a quoted string longer than 262
+  # characters (a WARNING sasonr does not write under QUOTELENMAX either)
+  "noquotelenmax",
+  # MERGENOBY=NOWARN is the default (other values fail loud)
+  "mergenoby",
+  # BYLINE is the default; NOBYLINE: BY-group procedure output fails loud
+  "byline",
+  "nobyline"
 )
+
+options_margins <- c("topmargin", "bottommargin", "leftmargin", "rightmargin")
 
 # `open_code`: the statement stands outside a step (sas_parse()); its SAS
 # ERRORs are raised with abort_global() for the error model (errors.R).
@@ -55,24 +93,22 @@ parse_global_stmt <- function(p, open_code = FALSE) {
   low <- tk_low(p)
   g_err <- function(msg, what = "syntax") abort_global(msg, line, what, open_code)
   sp <- split_trailing_digits(low)
-  if (sp$base == "title" && (is.na(sp$width) || sp$width <= 10)) {
+  if (sp$base %in% c("title", "footnote") && (is.na(sp$width) || sp$width <= 10)) {
+    return(parse_title_stmt(p, sp$base, if (is.na(sp$width)) 1L else sp$width, line))
+  }
+  # DM statement: a batch session has no windowing environment; the program
+  # runs as if the statement were not there (no log line, the log and
+  # the listing are not cleared)
+  if (low == "dm") {
     advance(p)
-    parts <- character()
-    while (tk_type(p) %in% c("str", "str_macro")) {
-      parts <- c(parts, tk_val(p))
+    while (tk_type(p) != "semi") {
+      if (at_eof(p) || !tk_type(p) %in% c("name", "str", "str_macro")) {
+        abort_unsupported("this form of the DM statement", line)
+      }
       advance(p)
     }
-    if (tk_type(p) != "semi") {
-      abort_unsupported("TITLE options", line)
-    }
     advance(p)
-    return(list(
-      type = "global",
-      kind = "title",
-      level = if (is.na(sp$width)) 1L else sp$width,
-      text = paste(parts, collapse = " "),
-      line = line
-    ))
+    return(list(type = "global", kind = "dm", line = line))
   }
   if (low == "ods") {
     # `ODS HTML;` and `ODS HTML CLOSE;` open and close the HTML destination of
@@ -138,11 +174,20 @@ parse_global_stmt <- function(p, open_code = FALSE) {
       advance(p, 4L)
       return(list(type = "global", kind = "ods_trace", on = on, line = line))
     }
-    # `ODS LISTING;` opens the LISTING destination, which a batch program
-    # already has open: nothing changes.  Its options fail loud below.
+    # `ODS LISTING;` opens the LISTING destination (a batch program starts
+    # with it open), `ODS LISTING CLOSE;` closes it; `ODS _ALL_ CLOSE;`
+    # closes every open destination.  Other options fail loud below.
     if (is_kw(p, "listing", 1L) && tk_type(p, 2L) == "semi") {
       advance(p, 3L)
-      return(list(type = "global", kind = "ods_listing", line = line))
+      return(list(type = "global", kind = "ods_listing", open = TRUE, line = line))
+    }
+    if (is_kw(p, "listing", 1L) && is_kw(p, "close", 2L) && tk_type(p, 3L) == "semi") {
+      advance(p, 4L)
+      return(list(type = "global", kind = "ods_listing", open = FALSE, line = line))
+    }
+    if (is_kw(p, "_all_", 1L) && is_kw(p, "close", 2L) && tk_type(p, 3L) == "semi") {
+      advance(p, 4L)
+      return(list(type = "global", kind = "ods_all_close", line = line))
     }
     abort_unsupported(paste0("ODS ", toupper(tk_val(p, 1L)), " statement"), line)
   }
@@ -193,6 +238,7 @@ parse_global_stmt <- function(p, open_code = FALSE) {
     ls <- NULL
     ps <- NULL
     formdlim <- NULL
+    vals <- list()
     while (tk_type(p) != "semi") {
       if (at_eof(p)) {
         g_err("missing semicolon after OPTIONS")
@@ -248,6 +294,75 @@ parse_global_stmt <- function(p, open_code = FALSE) {
             line
           )
         }
+        if (opt == "missing") {
+          v <- tk_val(p)
+          if (!tk_type(p) %in% c("str", "str_macro") || nchar(v, "bytes") > 1L) {
+            abort_unsupported(
+              "OPTIONS MISSING= other than one quoted character or ''",
+              line
+            )
+          }
+          vals$missing <- if (nzchar(v)) v else " "
+        }
+        if (opt == "mindelimiter") {
+          v <- tk_val(p)
+          if (!tk_type(p) %in% c("str", "str_macro") || nchar(v, "bytes") != 1L) {
+            abort_unsupported("OPTIONS MINDELIMITER= other than one quoted character", line)
+          }
+          vals$mindelimiter <- v
+        }
+        if (opt == "orientation") {
+          if (!tk_low(p) %in% c("portrait", "landscape", "reverseportrait", "reverselandscape")) {
+            abort_unsupported(paste0("OPTIONS ORIENTATION=", toupper(tk_val(p))), line)
+          }
+          vals$orientation <- tk_low(p)
+        }
+        if (opt == "mergenoby" && !identical(tk_low(p), "nowarn")) {
+          abort_unsupported(
+            paste0("OPTIONS MERGENOBY=", toupper(tk_val(p)), " (supported: the default NOWARN)"),
+            line
+          )
+        }
+        if (opt == "msglevel" && !tk_low(p) %in% c("i", "n")) {
+          abort_unsupported(paste0("OPTIONS MSGLEVEL=", toupper(tk_val(p))), line)
+        }
+        # a margin: a number and an optional unit (IN, CM)
+        if (opt %in% options_margins) {
+          if (!tk_type(p) %in% c("num", "str", "str_macro")) {
+            g_err("invalid OPTIONS value")
+          }
+          advance(p)
+          if (is_kw(p, c("in", "cm"))) {
+            advance(p)
+          }
+          vals$margins <- TRUE
+          next
+        }
+        # SASAUTOS=: a fileref or a quoted path, or a list of them in
+        # parentheses; `sasautos` names the library of the SAS autocall macros
+        if (opt == "sasautos") {
+          items <- character()
+          if (tk_type(p) == "lparen") {
+            advance(p)
+            while (tk_type(p) %in% c("name", "str", "str_macro") || is_op(p, ",")) {
+              if (!is_op(p, ",")) {
+                items <- c(items, if (tk_type(p) == "name") tk_low(p) else paste0("'", tk_val(p)))
+              }
+              advance(p)
+            }
+            if (tk_type(p) != "rparen") {
+              abort_unsupported("this form of OPTIONS SASAUTOS=", line)
+            }
+            advance(p)
+          } else if (tk_type(p) %in% c("name", "str", "str_macro")) {
+            items <- if (tk_type(p) == "name") tk_low(p) else paste0("'", tk_val(p))
+            advance(p)
+          } else {
+            abort_unsupported("this form of OPTIONS SASAUTOS=", line)
+          }
+          vals$sasautos <- items
+          next
+        }
         if (tk_type(p) %in% c("name", "num", "str", "str_macro")) {
           advance(p)
         } else {
@@ -265,6 +380,7 @@ parse_global_stmt <- function(p, open_code = FALSE) {
       ls = ls,
       ps = ps,
       formdlim = formdlim,
+      vals = vals,
       line = line,
       end_line = end_line
     ))
@@ -338,6 +454,69 @@ parse_global_stmt <- function(p, open_code = FALSE) {
   }
   abort_unsupported(paste0("global statement ", toupper(tk_val(p))), line)
 }
+
+# TITLE<n> / FOOTNOTE<n> with quoted text and the ODS format options.  The
+# quoted strings are joined without a blank (also around options).  In the
+# LISTING destination the options have no effect (J=L and J=R included, under
+# CENTER and NOCENTER); `styled` marks a statement with options, whose HTML
+# and RTF rendering is not implemented (render_html_output()).
+parse_title_stmt <- function(p, base, level, line) {
+  what <- toupper(base)
+  advance(p)
+  parts <- character()
+  styled <- FALSE
+  while (tk_type(p) != "semi") {
+    if (tk_type(p) %in% c("str", "str_macro")) {
+      parts <- c(parts, tk_val(p))
+      advance(p)
+      next
+    }
+    if (is_kw(p, title_flag_opts) && !is_op(p, "=", 1L)) {
+      styled <- TRUE
+      advance(p)
+      next
+    }
+    if (is_kw(p, title_value_opts) && is_op(p, "=", 1L)) {
+      o <- tk_low(p)
+      advance(p, 2L)
+      if (o %in% c("j", "justify")) {
+        if (!is_kw(p, c("l", "r", "c", "left", "right", "center"))) {
+          abort_unsupported(paste0(what, " option J=", toupper(tk_val(p))), line)
+        }
+        advance(p)
+      } else if (tk_type(p) == "num") {
+        advance(p)
+        if (is_kw(p, title_units)) advance(p)
+      } else if (tk_type(p) %in% c("name", "str", "str_macro")) {
+        advance(p)
+      } else {
+        abort_unsupported(paste0(what, " option ", toupper(o), "= with this value"), line)
+      }
+      styled <- TRUE
+      next
+    }
+    abort_unsupported(
+      paste0(what, " text without quotes or the ", what, " option ", toupper(tk_val(p))),
+      line
+    )
+  }
+  advance(p)
+  list(
+    type = "global",
+    kind = base,
+    level = level,
+    text = paste(parts, collapse = ""),
+    styled = styled,
+    line = line
+  )
+}
+
+title_flag_opts <- c("bold", "italic")
+# fmt: skip
+title_value_opts <- c(
+  "j", "justify", "h", "height", "f", "font", "c", "color", "bcolor", "u", "underlin", "link"
+)
+title_units <- c("pt", "in", "cm", "mm", "pct", "em", "ex", "px")
 
 # Global statements of SAS that sasonr does not implement (they fail loud;
 # any other word in open code is ERROR 180-322).
@@ -477,7 +656,7 @@ parse_proc_step <- function(p, dd_open = NULL) {
     if (tk_type(p) != "name") {
       abort_syntax(paste("unexpected", tok_desc(p), "in PROC", toupper(name)), sline)
     }
-    if (startsWith(low, "title")) {
+    if (startsWith(low, "title") || grepl("^footnote[0-9]*$", low)) {
       titles <- c(titles, list(parse_global_stmt(p)))
       next
     }
@@ -718,7 +897,7 @@ print_num_column <- function(x) {
   out <- character(length(x))
   code <- sas_miss_code(x)
   miss <- !is.na(code)
-  out[miss] <- miss_label(code[miss])
+  out[miss] <- miss_text(code[miss])
   v <- x[!miss]
   if (length(v) == 0) {
     return(out)

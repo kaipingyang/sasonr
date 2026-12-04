@@ -19,7 +19,7 @@ mac_ops_word <- c(
   ge = ">="
 )
 
-mac_tokenize <- function(text) {
+mac_tokenize <- function(text, inop = NULL) {
   cp <- utf8ToInt(text)
   n <- length(cp)
   toks <- list()
@@ -28,6 +28,10 @@ mac_tokenize <- function(text) {
   }
   is_ws <- function(c) c %in% c(32L, 9L, 10L, 13L)
   op_chars <- c(43L, 45L, 42L, 47L, 40L, 41L, 60L, 62L, 61L, 94L, 126L, 172L, 38L, 124L)
+  # under MINOPERATOR `#` is the IN operator
+  if (!is.null(inop)) {
+    op_chars <- c(op_chars, 35L)
+  }
   i <- 1L
   while (i <= n) {
     c <- cp[i]
@@ -47,6 +51,7 @@ mac_tokenize <- function(text) {
         "38" = "and",
         "124" = "or",
         "61" = "=",
+        "35" = "in",
         "42" = if (nx == 42L) "**" else "*",
         "60" = if (nx == 61L) "<=" else "<",
         "62" = if (nx == 61L) ">=" else ">",
@@ -74,6 +79,8 @@ mac_tokenize <- function(text) {
     low <- tolower(word)
     if (low %in% names(mac_ops_word)) {
       add("op", mac_ops_word[[low]], i, j - 1L)
+    } else if (!is.null(inop) && low == "in") {
+      add("op", "in", i, j - 1L)
     } else {
       k <- length(toks)
       if (k > 0 && toks[[k]]$type == "atom") {
@@ -93,10 +100,13 @@ mac_tokenize <- function(text) {
 #'
 #' @param text Resolved expression text.
 #' @param float `FALSE` for %EVAL (integer arithmetic), `TRUE` for %SYSEVALF.
+#' @param ses The macro session: under MINOPERATOR (mac_in_opts()) the IN and
+#'   `#` operators are recognised.
 #' @return A list with `kind` ("num" or "str") and `value`.
 #' @keywords internal
-mac_eval <- function(text, float = FALSE, what = "%EVAL") {
-  toks <- mac_tokenize(text)
+mac_eval <- function(text, float = FALSE, what = "%EVAL", ses = NULL) {
+  inop <- mac_in_opts(ses)
+  toks <- mac_tokenize(text, inop)
   pos <- 1L
   peek <- function() if (pos <= length(toks)) toks[[pos]] else list(type = "eof", value = "")
   is_op <- function(ops) {
@@ -205,17 +215,72 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL") {
     }
     l
   }
+  cmp_two <- function(l, r) {
+    if (l$kind == "num" && r$kind == "num") {
+      num_cmp(l$value, r$value)
+    } else {
+      text_cmp(val_text(l), val_text(r))
+    }
+  }
+  # IN / #: the left operand compared (as by =) with each item of the list
+  # that follows, split at MINDELIMITER=; the list is one operand of plain
+  # text, also in parentheses.  The operator has the precedence of the
+  # comparisons.
+  in_e <- function(l, start) {
+    if (float) {
+      bad("A character operand was found where a numeric operand is required (IN)")
+    }
+    if (pos == start) {
+      bad("Operand missing for IN operator")
+    }
+    pos <<- pos + 1L
+    t <- peek()
+    if (t$type == "atom") {
+      txt <- t$value
+      pos <<- pos + 1L
+    } else if (
+      t$type == "op" &&
+        t$value == "(" &&
+        pos + 2L <= length(toks) &&
+        toks[[pos + 1L]]$type == "atom" &&
+        toks[[pos + 2L]]$type == "op" &&
+        toks[[pos + 2L]]$value == ")"
+    ) {
+      txt <- toks[[pos + 1L]]$value
+      pos <<- pos + 3L
+    } else if (t$type == "eof" || !t$value %in% c("(", "+", "-", "not")) {
+      bad("Operand missing for IN operator")
+    } else {
+      abort_unsupported(paste0("the macro IN operator with this list: ", mq_unmask(text)))
+    }
+    if (is_op(c("**", "*", "/", "+", "-"))) {
+      abort_unsupported(paste0("the macro IN operator with this list: ", mq_unmask(text)))
+    }
+    txt <- mq_unmask(txt)
+    items <- if (inop$delim == " ") {
+      strsplit(txt, "[ \t\n]+")[[1]]
+    } else {
+      strsplit(txt, inop$delim, fixed = TRUE)[[1]]
+    }
+    items <- items[nzchar(items)]
+    if (inop$delim != " " && any(grepl("^[ \t]|[ \t]$", items))) {
+      abort_unsupported(paste0("a macro IN list item with blanks around it: ", txt))
+    }
+    hit <- any(vapply(items, function(it) cmp_two(l, atom_value(it)) == 0, NA))
+    num(as.numeric(hit))
+  }
   cmp_e <- function() {
+    start <- pos
     l <- add_e()
-    while (is_op(c("=", "^=", "<", "<=", ">", ">="))) {
+    while (is_op(c("=", "^=", "<", "<=", ">", ">=", "in"))) {
       op <- peek()$value
+      if (op == "in") {
+        l <- in_e(l, start)
+        next
+      }
       pos <<- pos + 1L
       r <- add_e()
-      o <- if (l$kind == "num" && r$kind == "num") {
-        num_cmp(l$value, r$value)
-      } else {
-        text_cmp(val_text(l), val_text(r))
-      }
+      o <- cmp_two(l, r)
       l <- num(as.numeric(switch(
         op,
         "=" = o == 0,
@@ -305,8 +370,8 @@ mac_num_text <- function(x) {
   ))
 }
 
-mac_eval_int <- function(text, what = "%EVAL") {
-  v <- mac_eval(text, float = FALSE, what = what)
+mac_eval_int <- function(text, what = "%EVAL", ses = NULL) {
+  v <- mac_eval(text, float = FALSE, what = what, ses = ses)
   if (v$kind != "num") {
     sasonr_abort(
       paste0(
@@ -321,13 +386,13 @@ mac_eval_int <- function(text, what = "%EVAL") {
   v$value
 }
 
-mac_eval_bool <- function(text, what = "%IF condition") {
-  x <- mac_eval_int(text, what)
+mac_eval_bool <- function(text, what = "%IF condition", ses = NULL) {
+  x <- mac_eval_int(text, what, ses)
   !is.na(x) && x != 0
 }
 
-mac_sysevalf <- function(text, conv = NULL) {
-  v <- mac_eval(text, float = TRUE, what = "%SYSEVALF")
+mac_sysevalf <- function(text, conv = NULL, ses = NULL) {
+  v <- mac_eval(text, float = TRUE, what = "%SYSEVALF", ses = ses)
   if (v$single && is.null(conv) && is.null(mac_dt_literal(trimws(mq_unmask(mq_strip(text)))))) {
     return(mq_unmask(mq_strip(text)))
   }

@@ -106,6 +106,18 @@ miss_label <- function(code) {
   ifelse(code == 0L, "_", ifelse(code == 1L, ".", LETTERS[pmax(code - 1L, 1L)]))
 }
 
+# The text a format writes for missing values: OPTIONS MISSING= replaces the
+# period of the ordinary missing value (not .A-.Z or ._) in the submission
+# being run (a blank for MISSING='').
+miss_text <- function(code) {
+  lab <- miss_label(code)
+  m <- .active$session$options$missing
+  if (!is.null(m) && !identical(m, ".")) {
+    lab[lab == "."] <- m
+  }
+  lab
+}
+
 # Character helpers -----------------------------------------------------
 
 # The value without its trailing blanks (the blanks that pad a character
@@ -761,7 +773,8 @@ sas_f_upcase <- function(x) toupper(as_sas_chr(x))
 #' @export
 sas_f_lowcase <- function(x) tolower(as_sas_chr(x))
 # CAT, CATS, CATT and CATX write a numeric item with BEST32. (whole numbers)
-# or BEST12. without blanks; missing values are written ('.', 'A').
+# or BEST12. without blanks; missing values are written ('.', 'A'; under
+# OPTIONS MISSING=' ' nothing).
 cat_num_text <- function(a) {
   a[!is.na(a) & a == 0] <- 0
   whole <- !is.na(a) & a == trunc(a)
@@ -769,7 +782,7 @@ cat_num_text <- function(a) {
   miss <- !is.na(code)
   num <- !miss
   out <- character(length(a))
-  out[miss] <- miss_label(code[miss])
+  out[miss] <- trimws(miss_text(code[miss]), "left")
   # BEST32. of whole numbers, BEST12. of values with decimals.  The previous
   # code wrote every value in both formats and chose one: the values whose
   # other text needs the E notation of the BEST engine (and may fail loud
@@ -1735,7 +1748,7 @@ sas_fmt_best <- function(x, w = 12L) {
   out <- character(length(x))
   err <- rep(NA_character_, length(x))
   miss <- which(!is.na(code))
-  out[miss] <- miss_label(code[miss])
+  out[miss] <- miss_text(code[miss])
   # -0 is written as 0
   zero <- which(is.na(code) & x == 0)
   out[zero] <- "0"

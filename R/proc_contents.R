@@ -1224,7 +1224,7 @@ engine_datasets <- function(eng, step) {
   if (rt_notes_on() && eng$step_notes) {
     log_emit_lines(eng, notes)
   }
-  engine_add_listing(eng, lst, step$line)
+  engine_add_listing(eng, lst, step$line, proc = "datasets")
   # (SYSINFO is known after the step only when every member was found)
   invisible(!missing)
 }

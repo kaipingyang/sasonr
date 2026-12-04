@@ -446,11 +446,16 @@ gen_var_info <- function(e, cx) {
       )),
       vformatd = cg_num(as.numeric(if (!is.null(fmt) && !is.na(fmt$d)) fmt$d else 0)),
       vinformat = if (char) paste0("$", len, ".") else "BEST32.",
+      # VVALUE: the formatted value; a numeric one keeps the blanks the
+      # format writes before it (BEST12. without a format)
       vvalue = rlang::call2(
         "sas_f_trimn",
         cg_call(
-          "sas_rt_put_value",
-          c(list(var_lang(v, cx)), if (!is.null(fmt)) list(fmt_lang(fmt)))
+          if (char) "sas_rt_put_value" else "sas_rt_put_fvalue",
+          c(
+            list(var_lang(v, cx)),
+            if (!is.null(fmt) || !char) list(if (!is.null(fmt)) fmt_lang(fmt))
+          )
         )
       )
     )
@@ -472,6 +477,10 @@ gen_var_info <- function(e, cx) {
     as.integer(arr$dim)
   )
   if (e$name == "vvalue") {
+    # (a numeric element: its blanks before the value are not implemented)
+    if (!all(vapply(arr$elems, function(v) identical(an$info[[v]]$type, "char"), NA))) {
+      abort_unsupported("VVALUE of an element of a numeric array", e$line)
+    }
     return(rlang::expr(sas_f_trimn(sas_rt_put_value(!!gen_array_lang(a, cx)))))
   }
   rlang::call2("[", cg_call("c", lapply(arr$elems, info_of)), idx)

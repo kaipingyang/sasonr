@@ -158,9 +158,7 @@ parse_sql_stmts <- function(p) {
       abort_syntax(paste("unexpected", tok_desc(p), "in PROC SQL"), line)
     }
     low <- tk_low(p)
-    if (
-      startsWith(low, "title") || low %in% c("footnote", "options", "option", "filename", "libname")
-    ) {
+    if (grepl("^(title|footnote)", low) || low %in% c("options", "option", "filename", "libname")) {
       steps <- c(steps, list(parse_global_stmt(p)))
       next
     }

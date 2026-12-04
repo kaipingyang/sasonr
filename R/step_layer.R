@@ -133,6 +133,24 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
   if (step$type == "proc" && step$name == "print" && length(eng$session$ods_output) > 0) {
     rt$ods_missing <- eng$session$ods_output[[1]]$object
   }
+  # procedure output with no ODS destination open: the WARNING comes before
+  # the step's NOTEs; a DATA step writing to the closed listing fails loud
+  if (
+    length(env$.lst) &&
+      step$type == "proc" &&
+      identical(eng$session$options$byline, FALSE) &&
+      any(vapply(step$stmts %||% list(), function(s) identical(s$stmt, "by"), NA))
+  ) {
+    abort_unsupported("BY-group procedure output under OPTIONS NOBYLINE", step$line)
+  }
+  if (length(env$.lst) && !isTRUE(eng$session$ods_listing)) {
+    if (step$type != "proc") {
+      abort_unsupported("FILE PRINT output with the LISTING destination closed", step$line)
+    }
+    if (ods_no_destination(eng$session)) {
+      log_emit(eng, id = "ods.no_destination")
+    }
+  }
   log_step_close(
     eng,
     if (step$type == "data") "data" else "proc",
@@ -141,7 +159,13 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
     stopped = stopped,
     notes = isTRUE(eng$session$options$notes) && eng$step_notes
   )
-  engine_add_listing(eng, env$.lst, step$line)
+  engine_add_listing(
+    eng,
+    env$.lst,
+    step$line,
+    warn = FALSE,
+    proc = if (step$type == "proc") step$name
+  )
   invisible()
 }
 
@@ -187,7 +211,8 @@ step_finish_destinations <- function(eng, step, tr, env) {
       titles = env$.titles,
       footnotes = eng$session$footnotes,
       tables = html_tables,
-      center = html_center(eng$session$options)
+      center = html_center(eng$session$options),
+      styled = any(eng$session$titles_styled) || any(eng$session$footnotes_styled)
     )
     eng$html <- c(eng$html, list(o))
     html_out <- list(o)
@@ -200,6 +225,16 @@ step_finish_destinations <- function(eng, step, tr, env) {
     }
   }
   if (length(env$.ods) > 0 && !is.null(eng$session$ods_rtf)) {
+    so <- eng$session$options
+    if (isTRUE(so$landscape) || isTRUE(so$margins_set)) {
+      abort_unsupported(
+        "ODS RTF output under OPTIONS ORIENTATION= or the margin options",
+        step$line
+      )
+    }
+    if (any(eng$session$titles_styled) || any(eng$session$footnotes_styled)) {
+      abort_unsupported("TITLE or FOOTNOTE options (J=, H=, BOLD ...) in ODS RTF output", step$line)
+    }
     eng$session$ods_rtf$outputs <- c(
       eng$session$ods_rtf$outputs,
       list(list(

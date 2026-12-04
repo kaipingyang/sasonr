@@ -4,12 +4,15 @@
 \alias{mac_eval}
 \title{Evaluate a macro expression}
 \usage{
-mac_eval(text, float = FALSE, what = "\%EVAL")
+mac_eval(text, float = FALSE, what = "\%EVAL", ses = NULL)
 }
 \arguments{
 \item{text}{Resolved expression text.}
 
 \item{float}{\code{FALSE} for \%EVAL (integer arithmetic), \code{TRUE} for \%SYSEVALF.}
+
+\item{ses}{The macro session: under MINOPERATOR (mac_in_opts()) the IN and
+\verb{#} operators are recognised.}
 }
 \value{
 A list with \code{kind} ("num" or "str") and \code{value}.

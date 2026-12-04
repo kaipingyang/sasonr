@@ -52,8 +52,15 @@ SasSession <- R6::R6Class(
     last_view = FALSE,
     # titles: TITLE1-TITLE10 text.
     titles = NULL,
-    # footnotes: FOOTNOTE1-FOOTNOTE10 text (FOOTNOTE statements still fail loud).
+    # footnotes: FOOTNOTE1-FOOTNOTE10 text.
     footnotes = NULL,
+    # titles_styled, footnotes_styled: the TITLE / FOOTNOTE lines 1-10 with
+    # ODS format options (J=, H=, BOLD ...; title_styled_set()).
+    titles_styled = NULL,
+    footnotes_styled = NULL,
+    # ods_listing: TRUE while the LISTING destination is open (ODS LISTING; /
+    # ODS LISTING CLOSE; / ODS _ALL_ CLOSE;).
+    ods_listing = TRUE,
     # ods_html: TRUE while the HTML destination of the results is open (ODS HTML; / ODS HTML CLOSE;).
     ods_html = TRUE,
     # ods_html_file: NULL, or list(file, outputs) while ODS HTML FILE= is open (written at ODS HTML CLOSE).
@@ -169,8 +176,9 @@ SasSession <- R6::R6Class(
 # procedure writes output under them, as does CENTER for output whose
 # centring is not implemented (engine_add_listing(), listing_center.R).  Options whose
 # only implemented value is the SAS default are not session fields: other
-# values fail loud in the OPTIONS statement (YEARCUTOFF=1940, ERRORS=20,
-# MISSING=.).  The session encoding is not implemented: fixed values are used
+# values fail loud in the OPTIONS statement (YEARCUTOFF=1940, ERRORS=20).  Set by
+# OPTIONS later: missing (MISSING=, miss_text()), byline, landscape and
+# margins_set.  The session encoding is not implemented: fixed values are used
 # where it matters (INFILE reads latin1 bytes, input.R; PROC CONTENTS reports
 # UTF-8, proc_contents.R).
 new_session_options <- function() {

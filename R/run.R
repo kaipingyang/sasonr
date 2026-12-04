@@ -1612,9 +1612,22 @@ engine_global <- function(eng, g) {
         number = o$number <- TRUE,
         nonumber = o$number <- FALSE,
         source = log_source_option(eng, g$end_line %||% g$line, TRUE),
-        nosource = log_source_option(eng, g$end_line %||% g$line, FALSE)
+        nosource = log_source_option(eng, g$end_line %||% g$line, FALSE),
+        byline = o$byline <- TRUE,
+        nobyline = o$byline <- FALSE
       )
     }
+    if (!is.null(g$vals$missing)) {
+      o$missing <- g$vals$missing
+    }
+    # the page setup of printed destinations (ODS RTF fails loud under it)
+    if (!is.null(g$vals$orientation)) {
+      o$landscape <- g$vals$orientation != "portrait"
+    }
+    if (isTRUE(g$vals$margins)) {
+      o$margins_set <- TRUE
+    }
+    macro_apply_options(eng$session$macro, g)
     if (!is.null(g$ps)) {
       o$pagesize <- g$ps
     }
@@ -1661,18 +1674,67 @@ engine_global <- function(eng, g) {
     eng$session$ods_output <- c(eng$session$ods_output, g$requests)
   }
   if (g$kind == "title") {
-    keep <- eng$session$titles[seq_len(min(length(eng$session$titles), g$level - 1L))]
-    if (length(keep) < g$level - 1L) {
-      keep <- c(keep, rep("", g$level - 1L - length(keep)))
-    }
-    eng$session$titles <- if (nzchar(g$text)) c(keep, g$text) else keep
-    while (
-      length(eng$session$titles) > 0 && !nzchar(eng$session$titles[length(eng$session$titles)])
-    ) {
-      eng$session$titles <- eng$session$titles[-length(eng$session$titles)]
-    }
+    eng$session$titles <- title_lines_set(eng$session$titles, g)
+    eng$session$titles_styled <- title_styled_set(eng$session$titles_styled, g)
+  }
+  if (g$kind == "footnote") {
+    eng$session$footnotes <- title_lines_set(eng$session$footnotes, g)
+    eng$session$footnotes_styled <- title_styled_set(eng$session$footnotes_styled, g)
+  }
+  if (g$kind == "ods_listing") {
+    eng$session$ods_listing <- g$open
+  }
+  if (g$kind == "ods_all_close") {
+    ods_close_all(eng, g$line)
   }
   invisible()
+}
+
+# TITLE<n> / FOOTNOTE<n> `g` on the lines `cur`: lines 1..n-1 are kept
+# (padded with blank lines), line n gets the text, the lines after it are
+# cancelled; a statement without text cancels line n and the lines after it.
+title_lines_set <- function(cur, g) {
+  keep <- cur[seq_len(min(length(cur), g$level - 1L))]
+  if (length(keep) < g$level - 1L) {
+    keep <- c(keep, rep("", g$level - 1L - length(keep)))
+  }
+  out <- if (nzchar(g$text)) c(keep, g$text) else keep
+  while (length(out) > 0 && !nzchar(out[length(out)])) {
+    out <- out[-length(out)]
+  }
+  out
+}
+
+# Which of the lines 1..10 carry ODS format options (J=, H=, BOLD ...).
+title_styled_set <- function(cur, g) {
+  cur <- c(cur %||% logical(), rep(FALSE, 10L))[1:10]
+  cur[g$level:10] <- FALSE
+  cur[g$level] <- isTRUE(g$styled) && nzchar(g$text)
+  cur
+}
+
+# ODS _ALL_ CLOSE: the LISTING and HTML destinations close, an open ODS HTML
+# FILE= or ODS RTF document is written.
+ods_close_all <- function(eng, line) {
+  s <- eng$session
+  if (length(s$ods_output)) {
+    abort_unsupported("ODS _ALL_ CLOSE with an ODS OUTPUT request pending", line)
+  }
+  if (!is.null(s$ods_html_file)) {
+    engine_global(eng, list(type = "global", kind = "ods_html", open = FALSE, line = line))
+  }
+  if (!is.null(s$ods_rtf)) {
+    engine_global(eng, list(type = "global", kind = "ods_rtf", open = FALSE, line = line))
+  }
+  s$ods_html <- FALSE
+  s$ods_listing <- FALSE
+  invisible()
+}
+
+# No destination receives procedure output: ODS _ALL_ CLOSE (or ODS LISTING
+# CLOSE with ODS HTML CLOSE) and no ODS HTML FILE= or RTF document open.
+ods_no_destination <- function(s) {
+  !isTRUE(s$ods_listing) && !isTRUE(s$ods_html) && is.null(s$ods_html_file) && is.null(s$ods_rtf)
 }
 
 # The quote character of the quoted string of global statement `g` (its
@@ -1704,14 +1766,19 @@ engine_quote_at <- function(text, line, g) {
 # error when it runs.
 engine_step_options <- function(eng, text, line) {
   ses <- eng$session$macro
-  if (isTRUE(ses$step_opts$unknown)) {
-    return(invisible())
-  }
   st <- tryCatch(
     sas_parse(paste0(strrep("\n", max(0L, line - 1L)), text), resolved = TRUE)$steps,
     error = function(e) NULL
   )
   g <- if (length(st) == 1L) st[[1]] else NULL
+  # the macro options (MINOPERATOR, MLOGIC ...) apply to the macro code after
+  # the statement at once
+  if (identical(g$kind, "options")) {
+    macro_apply_options(ses, g)
+  }
+  if (isTRUE(ses$step_opts$unknown)) {
+    return(invisible())
+  }
   if (
     is.null(g) ||
       !identical(g$type, "global") ||
@@ -2042,25 +2109,57 @@ engine_run_partial <- function(code) {
 # repeated headings (PAGESIZE=): output written under them fails loud.  An
 # output of at most PAGESIZE - 3 lines fits on one page (margin for the
 # title lines).  Under CENTER the lines are centred (listing_center.R).
-engine_add_listing <- function(eng, lst, line = NULL) {
+engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) {
   if (length(lst) == 0) {
     return(invisible())
   }
   o <- eng$session$options
+  # MISSING=: the output of the procedures whose missing values go through
+  # the format engine (miss_text()); PROC MEANS and FREQ write some missing
+  # statistics as '.' themselves: their output is accepted when it has no
+  # '.' standing alone
+  if (!identical(o$missing %||% ".", ".") && !is.null(proc) && !proc %in% missing_opt_procs) {
+    if (
+      !proc %in% c("means", "summary", "freq") ||
+        any(grepl("(^|\\s)\\.(\\s|$)", as.character(lst)))
+    ) {
+      abort_unsupported(
+        paste0("the output of PROC ", toupper(proc), " under OPTIONS MISSING="),
+        line
+      )
+    }
+  }
+  # a closed LISTING destination: no pages; with no destination open at all
+  # the WARNING (the step layer writes it before the step's NOTEs)
+  if (!isTRUE(eng$session$ods_listing)) {
+    if (warn && ods_no_destination(eng$session)) {
+      # (where PROC DATASETS writes it among its NOTEs is not implemented)
+      if (identical(proc, "datasets")) {
+        abort_unsupported("PROC DATASETS output with no ODS destination open", line)
+      }
+      log_emit(eng, id = "ods.no_destination")
+    }
+    return(invisible())
+  }
   first <- length(eng$session$listing) + length(eng$listing) == 0L
   pages <- if (isTRUE(o$center) && !lst_marked(lst)) {
     character()
   } else {
     lst_paginate(lst, o, first, line)
   }
+  # #BYVAL, #BYVAR and #BYLINE are replaced only in PROC TABULATE titles
+  if (any(grepl("#by(val|var|line)", pages, ignore.case = TRUE))) {
+    abort_unsupported("#BYVAL, #BYVAR or #BYLINE in a TITLE or FOOTNOTE of this output", line)
+  }
   # the lines of the longest page (TITLE lines included)
   longest <- max(c(0L, tabulate(cumsum(startsWith(pages, "\f")) + 1L)))
+  foot <- eng$session$footnotes
   bad <- c(
     if (isTRUE(o$center) && !lst_marked(lst)) "CENTER",
     if (isTRUE(o$date)) "DATE",
     if (isTRUE(o$number)) "NUMBER",
     if (nchar(o$formdlim) > 1L) "FORMDLIM= of more than one character",
-    if (longest + 3L > o$pagesize) {
+    if (longest + 3L + length(foot) > o$pagesize) {
       paste0("PAGESIZE=", o$pagesize, " (output longer than one page)")
     }
   )
@@ -2075,8 +2174,40 @@ engine_add_listing <- function(eng, lst, line = NULL) {
       line
     )
   }
+  if (length(foot)) {
+    pages <- lst_add_footnotes(pages, foot, o)
+  }
   eng$listing <- c(eng$listing, pages)
   invisible()
+}
+
+# The procedures whose listing under OPTIONS MISSING= is implemented: their
+# missing values are written by the format engine (miss_text()).
+missing_opt_procs <- c("print", "sql", "contents")
+
+# FOOTNOTE lines at the bottom of each page: the page (the lines after its
+# page mark) is filled with blank lines to PAGESIZE lines (MAX: 32767), the
+# last lines being the FOOTNOTE lines (blank for an undefined line below the
+# last one); under CENTER each line is centred on its own.
+lst_add_footnotes <- function(pages, foot, o) {
+  ps <- if (is.finite(o$pagesize)) as.integer(o$pagesize) else 32767L
+  if (isTRUE(o$center)) {
+    w <- nchar(foot)
+    foot <- ifelse(nzchar(foot), paste0(strrep(" ", (o$linesize - w) %/% 2L), foot), foot)
+  }
+  # a page mark (lst_page_mark(): the FORMDLIM= line or the form feed of
+  # FORMDLIM='') is not a line of the page
+  mark <- startsWith(pages, "\f")
+  grp <- cumsum(mark)
+  out <- list()
+  for (g in unique(grp)) {
+    pg <- pages[grp == g]
+    head <- if (mark[which(grp == g)[1]]) pg[1] else character()
+    body <- if (length(head)) pg[-1] else pg
+    pad <- ps - length(body) - length(foot)
+    out[[length(out) + 1L]] <- c(head, body, rep("", max(pad, 0L)), foot)
+  }
+  unlist(out)
 }
 
 # The log and listing of a submission are appended to the session's cumulative
