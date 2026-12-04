@@ -7,7 +7,7 @@ the development version provides.
 
 * New: the SAS operators and value rules as R functions, for your own R
   code (reference section "SAS operators and values"). Translated code calls
-  the same functions, so a script reads like the SAS program:
+  the same functions, so a translated script uses the names of the SAS operators:
   * comparisons `sas_eq()`, `sas_ne()`, `sas_lt()`, `sas_le()`, `sas_gt()`,
     `sas_ge()` (`colon = TRUE` for `=:` and the other colon modifiers),
     `sas_in()` (`colon = TRUE` for `IN:`) and `sas_between()`;
