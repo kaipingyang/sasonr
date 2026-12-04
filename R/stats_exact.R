@@ -373,15 +373,19 @@ stats_moments <- function(m, method = c("datastep", "sql", "means"), div = NULL,
     }
     nn <- n[ok]
     skew[ok] <- ifelse(nn > 2, nn * a3 / ((nn - 1) * (nn - 2)), NA_real_)
-    kurt[ok] <- ifelse(
-      nn > 3,
-      stats_fma(
-        nn * (nn + 1) / ((nn - 1) * (nn - 2) * (nn - 3)),
-        a4,
-        -3 * (nn - 1)^2 / ((nn - 2) * (nn - 3))
-      ),
-      NA_real_
-    )
+    # the kurtosis of the rows with 4 or more values only (its coefficients
+    # divide by N - 3)
+    k4 <- nn > 3
+    ku <- rep(NA_real_, length(nn))
+    if (any(k4)) {
+      n4 <- nn[k4]
+      ku[k4] <- stats_fma(
+        n4 * (n4 + 1) / ((n4 - 1) * (n4 - 2) * (n4 - 3)),
+        a4[k4],
+        -3 * (n4 - 1)^2 / ((n4 - 2) * (n4 - 3))
+      )
+    }
+    kurt[ok] <- ku
   }
   out <- list(
     n = n,
