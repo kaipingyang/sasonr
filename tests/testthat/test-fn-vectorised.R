@@ -1295,6 +1295,12 @@ test_that("INDEXW and FINDW match the row-wise implementation", {
   expect_same_as_prev(findw("a bc d", NA, " ", -2), prev_findw("a bc d", NA, " ", -2))
   expect_same_as_prev(findw(NA, "a", " ", "i"), prev_findw(NA, "a", " ", "i"))
   expect_same_as_prev(findw(character(), "a"), prev_findw(character(), "a"))
+  # delimiter lists that are not text
+  for (dn in list(123, NA_real_, 1.5)) {
+    expect_same_as_prev(findw("The Cat", "cat", dn, "i"), prev_findw("The Cat", "cat", dn, "i"))
+    expect_same_as_prev(indexw(c("a", "b a"), "a", dn), prev_indexw(c("a", "b a"), "a", dn))
+    expect_same_as_prev(indexw(c("a", "x"), "a", dn), prev_indexw(c("a", "x"), "a", dn))
+  }
   expect_same_as_prev(
     findw(c("one two three two", "a,b two"), "two", " ,", "e", c(6, -40)),
     prev_findw(c("one two three two", "a,b two"), "two", " ,", "e", c(6, -40))

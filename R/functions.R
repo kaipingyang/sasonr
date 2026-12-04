@@ -557,7 +557,19 @@ sas_f_indexw <- function(x, word, dlm = " ") {
   # a missing value against a one-character word, or a missing word against
   # any character
   err <- (is.na(s) & !is.na(w) & kw == 1L) | (is.na(w) & (is.na(s) | nchar(s) >= 1L))
-  word_find(s, w, as.character(a[[3]]), rep("", n), rep(1, n), logical(n), err)
+  d <- a[[3]]
+  if (!is.character(d)) {
+    # the delimiter list is split into characters only when a match needs
+    # it: the first match of a row that is not the whole value
+    ok <- which(!is.na(s) & !is.na(w) & kw > 0L)
+    first <- stringi::stri_locate_first_fixed(s[ok], w[ok])
+    need <- !is.na(first[, 1L]) & !(first[, 1L] == 1L & first[, 2L] == nchar(s[ok]))
+    if (any(need) && min(ok[need]) < min(which(err), n + 1L)) {
+      stop("non-character argument", call. = FALSE)
+    }
+    d <- as.character(d)
+  }
+  word_find(s, w, d, rep("", n), rep(1, n), logical(n), err)
 }
 
 #' @export
@@ -600,7 +612,11 @@ sas_f_findw <- function(x, word, dlm = " !$%&()*+,-./;<^|", a4 = "", a5 = 1) {
   st <- trunc(st)
   cls <- gsub("[eiktrb]", "", md)
   k <- nchar(w)
-  dlm <- as.character(a[[3]])
+  # the delimiter list is split into characters: text only
+  dlm <- a[[3]]
+  if (!is.character(dlm)) {
+    stop("non-character argument", call. = FALSE)
+  }
   # a missing value against a one-character word in the searched range, and
   # a missing word (it has no length) stop the call with R's error
   err <- (is.na(s) & !is.na(w) & k == 1L & ifelse(st < 0, -st >= 1, st <= 1)) | is.na(w)
