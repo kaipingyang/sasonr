@@ -6,31 +6,6 @@
 # other call the package.
 fp_ref <- new.env(parent = asNamespace("sasonr"))
 local(envir = fp_ref, {
-  rowwise <- function(f, ..., type = character(1)) {
-    a <- recycle_n(...)
-    want <- typeof(type)
-    if (!want %in% c("integer", "double", "logical", "character")) {
-      rlang::abort(
-        paste0("rowwise(): result type `", want, "` is not supported."),
-        .internal = TRUE
-      )
-    }
-    n <- length(a[[1]])
-    ptype <- vector(want, 0L)
-    if (n == 0L) {
-      return(ptype)
-    }
-    # one row (every call of row-wise code): call f directly, without purrr's
-    # fixed cost per call
-    if (n == 1L) {
-      return(rowwise_value(f(...), ptype))
-    }
-    out <- tryCatch(purrr::pmap(a, f), purrr_error_indexed = function(e) {
-      rlang::cnd_signal(e$parent)
-    })
-    vctrs::list_unchop(lapply(out, rowwise_value, ptype = ptype), ptype = ptype)
-  }
-
   sas_rt_mv_args <- function(.at, ..., .exact = TRUE) {
     args <- list(...)
     num <- Filter(function(a) is.numeric(a) && length(a) > 0, args)

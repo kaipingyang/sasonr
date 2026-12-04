@@ -337,30 +337,6 @@ test_that("subscripts, comparisons, arithmetic and argument counts give the resu
   fp_same(fp_ns$sas_rt_mv_args, fp_ref$sas_rt_mv_args, list(c(2L, 31L)), "sas_rt_mv_args")
 })
 
-test_that("rowwise() over several rows gives the results and conditions of the purrr form", {
-  skip_if_not_installed("purrr")
-  fns <- list(
-    function(x, y) paste0(x, y),
-    function(x, y) nchar(x) + y,
-    function(x, y) if (y > 1) rlang::abort("inner", class = "sasonr_error") else 1,
-    function(x, y) if (y > 1) stop("plain") else 1,
-    function(x, y) {
-      warning("w")
-      1
-    },
-    function(x, y) c(1, 2),
-    function(x, y) "a"
-  )
-  for (f in fns) {
-    for (ty in list(character(1), numeric(1), integer(1))) {
-      for (n in c(2L, 5L)) {
-        args <- list(f, rep(c("a", "bc"), length.out = n), seq_len(n), type = ty)
-        fp_same(fp_ns$rowwise, fp_ref$rowwise, args, "rowwise")
-      }
-    }
-  }
-})
-
 test_that("a wrapper call inside a step gives the results of the general wrapper path", {
   set.seed(20261207)
   # the wrapper without its fast path: the general call of fn_layer_call()

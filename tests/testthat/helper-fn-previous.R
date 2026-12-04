@@ -163,7 +163,7 @@ prev_class_pos <- function(x, mods, negate, start) {
     return(prev_class_pos_wide(as_sas_chr(x), mods, negate, start))
   }
   set <- any_class_chars(mods)
-  rowwise(
+  prev_rowwise(
     function(s, st) {
       if (!is.na(st) && abs(st) >= 2^31) {
         return(NA_real_)
@@ -198,7 +198,7 @@ prev_class_pos <- function(x, mods, negate, start) {
 
 prev_class_pos_wide <- function(x, mods, negate, start) {
   set <- any_class_chars(mods)
-  rowwise(
+  prev_rowwise(
     function(s, st) {
       if (!is.na(st) && abs(st) >= 2^31) {
         return(NA_real_)
@@ -350,7 +350,7 @@ prev_scan_words <- function(s, dlm, mods = "") {
 }
 
 prev_scan_rows <- function(x, n, dlm, mods) {
-  rowwise(
+  prev_rowwise(
     function(s, k, d, md) {
       if (is.na(k) || k == 0 || k != trunc(k)) {
         return("")
@@ -381,7 +381,7 @@ prev_countw <- function(x, dlm = scan_default_dlm, mods = "") {
   if (chr_any_wide(x, dlm)) {
     return(chr_bytes_call("countw", sys.function(), list(x, dlm, mods)))
   }
-  rowwise(
+  prev_rowwise(
     function(s, d, md) as.numeric(length(prev_scan_words(s, d, md))),
     as_sas_chr(x),
     dlm,
@@ -476,7 +476,7 @@ prev_find <- function(x, sub, a3 = NULL, a4 = NULL) {
   } else {
     1
   }
-  rowwise(prev_find_pos, as_sas_chr(x), as_sas_chr(sub), mods, start, type = numeric(1))
+  prev_rowwise(prev_find_pos, as_sas_chr(x), as_sas_chr(sub), mods, start, type = numeric(1))
 }
 
 # INTCK and INTNX
@@ -544,7 +544,7 @@ prev_weekday_shift <- function(d, n) {
 
 prev_intck <- function(interval, from, to, method = "d", .at = NULL) {
   has_m <- !missing(method)
-  rowwise(
+  prev_rowwise(
     function(ivt, a, b, m) {
       iv <- interval_or_fail(ivt, "intck", .at)
       mm <- tolower(strip_both(m))
@@ -615,7 +615,7 @@ prev_intck <- function(interval, from, to, method = "d", .at = NULL) {
 }
 prev_intnx <- function(interval, start, n, align = "b", .at = NULL) {
   has_al <- !missing(align)
-  rowwise(
+  prev_rowwise(
     function(ivt, s, k, al) {
       iv <- interval_or_fail(ivt, "intnx", .at)
       args <- c(list(ivt, s, k), if (has_al) list(al))
@@ -782,7 +782,7 @@ prev_findc <- function(x, chars = "", a3 = NULL, a4 = NULL) {
   } else {
     NA_real_
   }
-  rowwise(
+  prev_rowwise(
     function(s, cs, md, st) {
       md <- ascii_lower(md)
       if (grepl("t", md, fixed = TRUE)) {
@@ -820,7 +820,7 @@ prev_findc <- function(x, chars = "", a3 = NULL, a4 = NULL) {
 
 # COMPARE
 prev_compare <- function(a, b, mods = "") {
-  rowwise(
+  prev_rowwise(
     function(x, y, md) {
       md <- tolower(md)
       if (grepl("n", md, fixed = TRUE)) {
@@ -1511,4 +1511,703 @@ prev_e14_digits <- function(g, v, k = 14L) {
     }
   }
   list(keep = keep, ex = ex)
+}
+
+# The generic row-wise helper the functions below used (removed from the
+# package once no function needed it).
+
+prev_rowwise <- function(f, ..., type = character(1)) {
+  a <- recycle_n(...)
+  want <- typeof(type)
+  if (!want %in% c("integer", "double", "logical", "character")) {
+    rlang::abort(
+      paste0("prev_rowwise(): result type `", want, "` is not supported."),
+      .internal = TRUE
+    )
+  }
+  n <- length(a[[1]])
+  ptype <- vector(want, 0L)
+  if (n == 0L) {
+    return(ptype)
+  }
+  # one row (every call of row-wise code): call f directly
+  if (n == 1L) {
+    return(prev_rowwise_value(f(...), ptype))
+  }
+  # more rows: one call of f per row; a condition f raises reaches the caller
+  # unchanged
+  out <- .mapply(f, a, NULL)
+  vctrs::list_unchop(lapply(out, prev_rowwise_value, ptype = ptype), ptype = ptype)
+}
+
+prev_rowwise_value <- function(v, ptype) {
+  contract <- function(msg) {
+    rlang::abort(
+      paste0("prev_rowwise(): ", msg),
+      class = "sasonr_rowwise_contract",
+      .internal = TRUE
+    )
+  }
+  if (length(v) != 1L) {
+    contract(paste0("the result must have length 1, not ", length(v), "."))
+  }
+  attributes(v) <- NULL
+  tryCatch(vctrs::vec_cast(v, ptype), vctrs_error = function(e) contract(conditionMessage(e)))
+}
+
+# Character, date and distribution functions before they worked on whole
+# vectors (one value at a time).
+
+prev_substrn <- function(x, pos, len = NULL) {
+  if (chr_any_wide(x)) {
+    return(chr_bytes_call("substrn", sys.function(), list(x, pos, len), chr = TRUE))
+  }
+  x <- if (is.numeric(x)) strip_both(sas_fmt_best(x, 12L)) else x
+  prev_rowwise(
+    function(s, p, l) {
+      n <- nchar(s)
+      if (is.na(p)) {
+        return("")
+      }
+      if (!is.null(len) && is.na(l)) {
+        return("")
+      }
+      p <- trunc(p)
+      e <- if (is.null(len) || is.na(l)) n else p + trunc(l) - 1
+      if (!is.null(len) && !is.na(l) && l <= 0) {
+        return("")
+      }
+      a <- max(1, p)
+      e <- min(e, n)
+      if (e < a) "" else substr(s, a, e)
+    },
+    x,
+    pos,
+    if (is.null(len)) NA_real_ else len
+  )
+}
+
+prev_char <- function(x, pos) {
+  x <- as_sas_chr(x)
+  prev_rowwise(
+    function(s, p) {
+      if (is.na(p) || p < 1 || p > nchar(s)) " " else substr(s, p, p)
+    },
+    x,
+    trunc(pos)
+  )
+}
+
+prev_compress <- function(x, chars = NULL, mods = NULL) {
+  if (chr_any_wide(x, chars, mods)) {
+    return(chr_bytes_call("compress", sys.function(), list(x, chars, mods), chr = TRUE))
+  }
+  x <- as_sas_chr(x)
+  if (is.null(chars) && is.null(mods)) {
+    return(gsub(" ", "", x, fixed = TRUE))
+  }
+  one <- function(a) is.null(a) || (is.character(a) && length(a) == 1L && !is.na(a))
+  if (
+    length(x) > 1L &&
+      is.character(x) &&
+      one(chars) &&
+      one(mods) &&
+      all(validUTF8(c(x, chars, mods)))
+  ) {
+    return(prev_compress_vec(x, chars %||% "", mods %||% ""))
+  }
+  prev_compress_rowwise(x, chars, mods)
+}
+
+prev_compress_vec <- function(x, cs, md) {
+  md <- ascii_lower(md)
+  set <- c(chars_of(cs), class_chars(md))
+  if (grepl("i", md, fixed = TRUE)) {
+    set <- unique(c(set, ascii_upper(set), ascii_lower(set)))
+  }
+  set <- unique(set)
+  keep <- grepl("k", md, fixed = TRUE)
+  s <- x
+  na <- is.na(s)
+  if (grepl("t", md, fixed = TRUE)) {
+    s[!na] <- sas_rt_rtrim(s[!na])
+  }
+  out <- s
+  if (length(set) > 0L) {
+    cls <- paste0(
+      "[",
+      if (keep) "^",
+      paste0("\\x{", sprintf("%X", utf8ToInt(paste(set, collapse = ""))), "}", collapse = ""),
+      "]"
+    )
+    out[!na] <- stringr::str_remove_all(s[!na], cls)
+  } else if (keep) {
+    out[!na] <- ""
+  }
+  if (any(na)) {
+    out[na] <- prev_compress_rowwise(x[na], cs, md)
+  }
+  attributes(out) <- NULL
+  out
+}
+
+prev_compress_rowwise <- function(x, chars, mods) {
+  prev_rowwise(
+    function(s, cs, md) {
+      md <- ascii_lower(md)
+      set <- c(chars_of(cs), class_chars(md))
+      if (grepl("i", md, fixed = TRUE)) {
+        set <- unique(c(set, ascii_upper(set), ascii_lower(set)))
+      }
+      if (grepl("t", md, fixed = TRUE)) {
+        s <- sas_rt_rtrim(s)
+      }
+      ch <- chars_of(s)
+      keep <- if (grepl("k", md, fixed = TRUE)) ch %in% set else !ch %in% set
+      paste(ch[keep], collapse = "")
+    },
+    x,
+    chars %||% "",
+    mods %||% ""
+  )
+}
+
+prev_word_starts <- function(s, word, dlm) {
+  ch <- chars_of(s)
+  wd <- chars_of(word)
+  n <- length(ch)
+  k <- length(wd)
+  if (k == 0) {
+    return(0)
+  }
+  for (i in seq_len(max(0, n - k + 1))) {
+    if (all(ch[i:(i + k - 1)] == wd)) {
+      before <- i == 1 || ch[i - 1] %in% dlm
+      after <- i + k - 1 == n || ch[i + k] %in% dlm
+      if (before && after) return(i)
+    }
+  }
+  0
+}
+
+prev_indexw <- function(x, word, dlm = " ") {
+  # delimiters with bytes outside ASCII: not supported
+  if (chr_any_wide(dlm)) {
+    chr_wide_gate("indexw")
+  }
+  if (chr_any_wide(x, word)) {
+    return(chr_bytes_call("indexw", sys.function(), list(x, word, dlm)))
+  }
+  prev_rowwise(
+    function(s, w, d) as.numeric(prev_word_starts(s, strip_both(w), chars_of(d))),
+    as_sas_chr(x),
+    word,
+    dlm,
+    type = numeric(1)
+  )
+}
+
+prev_findw <- function(x, word, dlm = " !$%&()*+,-./;<^|", a4 = "", a5 = 1) {
+  # delimiters with bytes outside ASCII: not supported
+  if (chr_any_wide(dlm)) {
+    chr_wide_gate("findw")
+  }
+  # modifiers other than E with values outside ASCII: not supported
+  if (chr_any_wide(x, word) && is.character(a4) && any(grepl("[^eE ]", a4))) {
+    chr_wide_gate("findw")
+  }
+  if (chr_any_wide(x, word)) {
+    return(chr_bytes_call("findw", sys.function(), list(x, word, dlm, a4, a5)))
+  }
+  mods <- if (is.character(a4)) a4 else ""
+  start <- if (is.numeric(a4)) a4 else a5
+  prev_rowwise(
+    function(s, w, d, md, st) {
+      md <- ascii_lower(md)
+      if (grepl("i", md, fixed = TRUE)) {
+        s <- ascii_lower(s)
+        w <- ascii_lower(w)
+      }
+      w <- strip_both(w)
+      dl <- c(chars_of(d), class_chars(gsub("[eiktrb]", "", md)))
+      ch <- chars_of(s)
+      n <- length(ch)
+      k <- nchar(w)
+      if (k == 0) {
+        return(0)
+      }
+      wd <- chars_of(w)
+      st <- if (is.na(st)) 1 else trunc(st)
+      idx <- seq_len(max(0, n - k + 1))
+      if (st < 0) {
+        idx <- rev(idx[idx + k - 1 <= -st])
+      } else {
+        idx <- idx[idx >= max(1, st)]
+      }
+      for (i in idx) {
+        if (
+          all(ch[i:(i + k - 1)] == wd) &&
+            (i == 1 || ch[i - 1] %in% dl) &&
+            (i + k - 1 == n || ch[i + k] %in% dl)
+        ) {
+          if (grepl("e", md, fixed = TRUE)) {
+            before <- if (i > 1) ch[seq_len(i - 1)] else character()
+            isd <- before %in% dl
+            return(as.numeric(sum(!isd & c(TRUE, isd[-length(isd)])) + 1))
+          }
+          return(as.numeric(i))
+        }
+      }
+      0
+    },
+    as_sas_chr(x),
+    word,
+    dlm,
+    mods,
+    start,
+    type = numeric(1)
+  )
+}
+
+prev_verify <- function(x, ...) {
+  if (chr_any_wide(x, ...)) {
+    return(chr_bytes_call("verify", sys.function(), list(x, ...)))
+  }
+  set <- unique(unlist(lapply(list(...), function(a) chars_of(paste(a, collapse = "")))))
+  prev_rowwise(
+    function(s) {
+      w <- which(!chars_of(s) %in% set)
+      if (length(w) == 0) 0 else as.numeric(w[1])
+    },
+    as_sas_chr(x),
+    type = numeric(1)
+  )
+}
+
+prev_count <- function(x, sub, mods = "") {
+  if (chr_any_wide(x, sub)) {
+    return(chr_bytes_call("count", sys.function(), list(x, sub, mods)))
+  }
+  a <- recycle_n(as_sas_chr(x), sub, mods)
+  s <- a[[1]]
+  b <- a[[2]]
+  if (anyNA(b)) {
+    abort_unsupported("COUNT with a missing substring")
+  }
+  if (
+    !is.character(s) ||
+      !is.character(b) ||
+      !is.character(a[[3]]) ||
+      !all(validUTF8(s)) ||
+      !all(validUTF8(b))
+  ) {
+    return(prev_count_rowwise(s, b, a[[3]]))
+  }
+  md <- ascii_lower(a[[3]])
+  tm <- grepl("t", md, fixed = TRUE)
+  if (any(tm)) {
+    s[tm] <- sas_rt_rtrim(s[tm])
+    b[tm] <- sas_rt_rtrim(b[tm])
+  }
+  im <- grepl("i", md, fixed = TRUE)
+  if (any(im)) {
+    s[im] <- ascii_lower(s[im])
+    b[im] <- ascii_lower(b[im])
+  }
+  # an empty substring counts 0, also for a missing value
+  out <- numeric(length(s))
+  hit <- nzchar(b)
+  out[hit] <- as.numeric(stringr::str_count(s[hit], stringr::fixed(b[hit])))
+  out
+}
+
+prev_count_rowwise <- function(x, sub, mods) {
+  prev_rowwise(
+    function(s, b, md) {
+      md <- ascii_lower(md)
+      if (grepl("t", md, fixed = TRUE)) {
+        s <- sas_rt_rtrim(s)
+        b <- sas_rt_rtrim(b)
+      }
+      if (grepl("i", md, fixed = TRUE)) {
+        s <- ascii_lower(s)
+        b <- ascii_lower(b)
+      }
+      if (!nzchar(b)) {
+        return(0)
+      }
+      m <- gregexpr(b, s, fixed = TRUE)[[1]]
+      as.numeric(sum(m > 0))
+    },
+    as_sas_chr(x),
+    sub,
+    mods,
+    type = numeric(1)
+  )
+}
+
+prev_countc <- function(x, chars = "", mods = "") {
+  if (chr_any_wide(x, chars)) {
+    return(chr_bytes_call("countc", sys.function(), list(x, chars, mods)))
+  }
+  prev_rowwise(
+    function(s, cs, md) {
+      md <- ascii_lower(md)
+      if (grepl("t", md, fixed = TRUE)) {
+        s <- sas_rt_rtrim(s)
+        cs <- sas_rt_rtrim(cs)
+      }
+      set <- c(chars_of(cs), class_chars(md))
+      if (grepl("i", md, fixed = TRUE)) {
+        set <- unique(c(ascii_upper(set), ascii_lower(set)))
+      }
+      hit <- chars_of(s) %in% set
+      # K and V count the characters that are not in the list
+      if (grepl("[kv]", md)) {
+        hit <- !hit
+      }
+      as.numeric(sum(hit))
+    },
+    as_sas_chr(x),
+    chars %||% "",
+    mods,
+    type = numeric(1)
+  )
+}
+
+prev_transtrn <- function(x, from, to) {
+  if (chr_any_wide(x, from, to)) {
+    return(chr_bytes_call("transtrn", sys.function(), list(x, from, to), chr = TRUE))
+  }
+  prev_rowwise(
+    function(s, f, t) if (!nzchar(f)) s else gsub(f, t, s, fixed = TRUE),
+    as_sas_chr(x),
+    as_sas_chr(from),
+    as_sas_chr(to)
+  )
+}
+
+prev_translate <- function(x, ...) {
+  if (chr_any_wide(x, ...)) {
+    return(chr_bytes_call("translate", sys.function(), list(x, ...), chr = TRUE))
+  }
+  pairs <- list(...)
+  x <- as_sas_chr(x)
+  # an unpaired last to-argument is ignored
+  for (k in seq(1, length(pairs) - 1L, by = 2)) {
+    to <- pairs[[k]]
+    from <- pairs[[k + 1]]
+    x <- prev_rowwise(
+      function(s, t, f) {
+        fch <- chars_of(f)
+        tch <- chars_of(t)
+        if (length(tch) < length(fch)) {
+          tch <- c(tch, rep(" ", length(fch) - length(tch)))
+        }
+        ch <- chars_of(s)
+        idx <- match(ch, fch)
+        ch[!is.na(idx)] <- tch[idx[!is.na(idx)]]
+        paste(ch, collapse = "")
+      },
+      x,
+      to,
+      from
+    )
+  }
+  x
+}
+
+prev_propcase <- function(x, dlm = " /-(.\t") {
+  prev_rowwise(
+    function(s, d) {
+      ch <- chars_of(tolower(s))
+      if (length(ch) == 0) {
+        return(s)
+      }
+      dl <- chars_of(d)
+      up <- c(TRUE, ch[-length(ch)] %in% dl)
+      ch[up] <- toupper(ch[up])
+      paste(ch, collapse = "")
+    },
+    as_sas_chr(x),
+    dlm
+  )
+}
+
+prev_repeat <- function(x, n) {
+  if (chr_any_wide(x)) {
+    return(chr_bytes_call("repeat", sys.function(), list(x, n), chr = TRUE))
+  }
+  prev_rowwise(
+    function(s, k) {
+      if (is.na(k) || k < 0) {
+        return("")
+      }
+      if (!nzchar(s)) {
+        return("")
+      }
+      times <- min(trunc(k), ceiling(32767 / nchar(s))) + 1
+      substr(strrep(s, times), 1L, 32767L)
+    },
+    as_sas_chr(x),
+    n
+  )
+}
+
+prev_quote <- function(x, q = "\"") {
+  prev_rowwise(
+    function(s, qq) {
+      qq <- substr(qq, 1L, 1L)
+      if (!qq %in% c("'", "\"")) {
+        qq <- "\""
+      }
+      paste0(qq, gsub(qq, strrep(qq, 2), s, fixed = TRUE), qq)
+    },
+    as_sas_chr(x),
+    q
+  )
+}
+
+prev_dequote <- function(x) {
+  prev_rowwise(
+    function(s) {
+      t <- s
+      if (!nzchar(t)) {
+        return(s)
+      }
+      q <- substr(t, 1L, 1L)
+      if (!q %in% c("'", "\"")) {
+        return(s)
+      }
+      ch <- chars_of(t)
+      out <- character()
+      i <- 2L
+      while (i <= length(ch)) {
+        if (ch[i] == q) {
+          if (i < length(ch) && ch[i + 1L] == q) {
+            out <- c(out, q)
+            i <- i + 2L
+            next
+          }
+          break
+        }
+        out <- c(out, ch[i])
+        i <- i + 1L
+      }
+      paste(out, collapse = "")
+    },
+    as_sas_chr(x)
+  )
+}
+
+prev_probt <- function(x, df, nc = 0, .at = NULL) {
+  prev_rowwise(pnt_cdf, x, df, nc, type = numeric(1))
+}
+
+prev_probf <- function(x, n, d, nc = 0) {
+  prev_rowwise(
+    function(x, n, d, nc) {
+      if (!is.na(nc) && nc > 0) pnf_series(x, n, d, nc) else stats::pf(x, n, d, nc)
+    },
+    x,
+    n,
+    d,
+    nc,
+    type = numeric(1)
+  )
+}
+
+prev_finv <- function(p, n, d, nc = 0) {
+  prev_rowwise(
+    function(p, n, d, nc) {
+      if (anyNA(c(p, n, d, nc)) || n <= 0 || d <= 0 || nc < 0) {
+        return(NaN)
+      }
+      if (nc > 0) qnf_series(p, n, d, nc) else suppressWarnings(stats::qf(p, n, d, nc))
+    },
+    p,
+    n,
+    d,
+    nc,
+    type = numeric(1)
+  )
+}
+
+prev_week <- function(x, desc = "u") {
+  d <- tolower(substr(strip_both(desc), 1L, 1L))
+  prev_rowwise(
+    function(v, dd) {
+      if (is.na(v) || abs(v) > 7e6) {
+        return(NA_real_)
+      }
+      p <- civil(v)
+      jan1 <- from_ymd(p$y, 1, 1)
+      wd1 <- civil(jan1)$wday # 1 = Sunday
+      if (dd == "u") {
+        first_sun <- jan1 + (8 - wd1) %% 7
+        return(if (v < first_sun) 0 else floor((v - first_sun) / 7) + 1)
+      }
+      if (dd == "w") {
+        first_mon <- jan1 + (9 - wd1) %% 7
+        return(if (v < first_mon) 0 else floor((v - first_mon) / 7) + 1)
+      }
+      # ISO 8601 week number
+      wd <- (civil(v)$wday + 5) %% 7 + 1 # Monday = 1
+      thu <- v - wd + 4
+      y <- civil(thu)$y
+      floor((thu - from_ymd(y, 1, 1)) / 7) + 1
+    },
+    x,
+    d,
+    type = numeric(1)
+  )
+}
+
+prev_datdif <- function(start, end, basis = "ACT/ACT") {
+  prev_rowwise(
+    function(a, b, bs) {
+      if (is.na(a) || is.na(b)) {
+        return(NA_real_)
+      }
+      day_count(floor(a), floor(b), toupper(strip_both(bs)))
+    },
+    start,
+    end,
+    basis,
+    type = numeric(1)
+  )
+}
+
+prev_yrdif <- function(start, end, basis = "AGE") {
+  prev_rowwise(
+    function(a, b, bs) {
+      if (is.na(a) || is.na(b)) {
+        return(NA_real_)
+      }
+      a <- floor(a)
+      b <- floor(b)
+      bs <- toupper(strip_both(bs))
+      if (bs == "AGE") {
+        # whole years plus the remaining days in a 365-day year; the last bits
+        # of a fractional age are not exact, so only whole years are in the
+        # supported domain
+        sgn <- 1
+        if (b < a) {
+          t <- a
+          a <- b
+          b <- t
+          sgn <- -1
+        }
+        pa <- civil(a)
+        pb <- civil(b)
+        da <- doy365(pa)
+        db <- doy365(pb)
+        yrs <- pb$y - pa$y - as.numeric(db < da)
+        if ((db - da) %% 365 != 0) {
+          abort_unsupported(
+            "YRDIF with basis 'AGE' for dates that are not a whole number of years apart (the last bits of the fraction are not exact)"
+          )
+        }
+        return(sgn * (yrs + ((db - da) %% 365) / 365))
+      }
+      if (bs == "30/360" || bs == "360") {
+        return(day_count(a, b, "30/360") / 360)
+      }
+      if (bs == "ACT/360") {
+        return((b - a) / 360)
+      }
+      if (bs == "ACT/365") {
+        return((b - a) / 365)
+      }
+      if (bs != "ACT/ACT" && bs != "ACTUAL") {
+        return(NA_real_)
+      }
+      sgn <- 1
+      if (b < a) {
+        t <- a
+        a <- b
+        b <- t
+        sgn <- -1
+      }
+      ya <- civil(a)$y
+      yb <- civil(b)$y
+      ylen <- function(y) from_ymd(y + 1, 1, 1) - from_ymd(y, 1, 1)
+      if (ya == yb) {
+        return(sgn * (b - a) / ylen(ya))
+      }
+      if (a != from_ymd(ya, 1, 1) || b != from_ymd(yb, 1, 1)) {
+        abort_unsupported(
+          "YRDIF with basis 'ACT/ACT' for dates in different years that are not both 1 January (the last bits of the sum of the year fractions are not exact)"
+        )
+      }
+      sgn * (yb - ya)
+    },
+    start,
+    end,
+    basis,
+    type = numeric(1)
+  )
+}
+
+prev_collate <- function(start, end = NULL, len = NULL) {
+  has_end <- !is.null(end)
+  prev_rowwise(
+    function(s, e, l) {
+      # missing or invalid arguments: blank (and _ERROR_, see fn_policy)
+      if (is.na(s) || s < 0) {
+        return("")
+      }
+      if (has_end) {
+        if (is.na(e) || e < s) {
+          return("")
+        }
+        last <- e
+      } else if (!is.na(l)) {
+        if (l <= 0) {
+          return("")
+        }
+        last <- s + l - 1
+      } else {
+        last <- 255
+      }
+      codes <- seq(trunc(s), min(255, trunc(last)))
+      codes <- codes[codes > 0]
+      paste(
+        vapply(codes, function(k) iconv(rawToChar(as.raw(k)), "latin1", "UTF-8"), ""),
+        collapse = ""
+      )
+    },
+    start,
+    if (is.null(end)) NA_real_ else end,
+    if (is.null(len)) NA_real_ else len
+  )
+}
+
+prev_nvalid <- function(x, opt = "v7") {
+  prev_rowwise(
+    function(s, o) {
+      s <- sas_rt_rtrim(s)
+      o <- tolower(strip_both(o))
+      if (!nzchar(o)) {
+        o <- "v7"
+      }
+      if (o == "any") {
+        return(as.numeric(nchar(s) >= 1 && nchar(s) <= 32))
+      }
+      if (o == "nliteral" && grepl("^(['\"]).*\\1[nN]$", s)) {
+        return(1)
+      }
+      # UPCASE: a V7 name in upper case; other option values are invalid (fn_policy)
+      if (o == "upcase") {
+        return(as.numeric(grepl("^[A-Z_][A-Z0-9_]{0,31}$", s)))
+      }
+      if (!o %in% c("v7", "nliteral")) {
+        return(NA_real_)
+      }
+      as.numeric(grepl("^[A-Za-z_][A-Za-z0-9_]{0,31}$", s))
+    },
+    as_sas_chr(x),
+    opt,
+    type = numeric(1)
+  )
 }

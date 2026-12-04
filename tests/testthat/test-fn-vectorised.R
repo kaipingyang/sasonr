@@ -1138,3 +1138,337 @@ test_that("the display helpers match their value-by-value versions", {
   }
   expect_identical(incr_decimal(s), vapply(s, prev_incr_decimal, "", USE.NAMES = FALSE))
 })
+
+# Batch 2: the functions that used the generic row-wise helper ---------------
+
+# A random mix of short ASCII values, quotes, non-ASCII characters, missing
+# values and empty values.
+fn_rand_text <- function(n, maxlen = 10L) {
+  pool <- c(letters[1:4], "A", "B", " ", " ", "'", "\"", ",", "-", "/", "_", "1", "\t")
+  x <- fn_rand_ascii(n, maxlen, pool)
+  m <- fn_rand_mixed(n, maxlen)
+  w <- sample(n, n %/% 10)
+  x[w] <- m[w]
+  x[sample(n, n %/% 40)] <- NA
+  x[sample(n, n %/% 40)] <- ""
+  x
+}
+
+test_that("SUBSTRN, CHAR, REPEAT, QUOTE and DEQUOTE match the row-wise implementation", {
+  set.seed(201)
+  n <- 500
+  substrn <- fn_layer_impl[["substrn"]]
+  char <- fn_layer_impl[["char"]]
+  rep_ <- fn_layer_impl[["repeat"]]
+  quote <- fn_layer_impl[["quote"]]
+  dequote <- fn_layer_impl[["dequote"]]
+  x <- fn_rand_text(n, 12)
+  p <- c(fn_edge_num, sample(-5:15, n - length(fn_edge_num), replace = TRUE))
+  l <- sample(c(-2:8, NA, 0.5, 1e10), n, replace = TRUE)
+  expect_same_as_prev(substrn(x, p), prev_substrn(x, p))
+  expect_same_as_prev(substrn(x, p, l), prev_substrn(x, p, l))
+  expect_same_as_prev(substrn(x, 2, 3), prev_substrn(x, 2, 3))
+  expect_same_as_prev(substrn(x[3], p, l), prev_substrn(x[3], p, l))
+  expect_same_as_prev(substrn(c(1.5, -20, NA), 1, 2), prev_substrn(c(1.5, -20, NA), 1, 2))
+  expect_same_as_prev(substrn(character(), 1), prev_substrn(character(), 1))
+  expect_same_as_prev(char(x, p), prev_char(x, p))
+  expect_same_as_prev(char(x, 1), prev_char(x, 1))
+  expect_same_as_prev(char(12.5, 1:5), prev_char(12.5, 1:5))
+  expect_same_as_prev(char(NA, 1:3), prev_char(NA, 1:3))
+  k <- c(fn_edge_num, sample(c(-1:4, NA), n - length(fn_edge_num), replace = TRUE))
+  expect_same_as_prev(rep_(x, k), prev_repeat(x, k))
+  expect_same_as_prev(rep_(x, 2), prev_repeat(x, 2))
+  expect_same_as_prev(rep_(c("ab", NA, ""), 40000), prev_repeat(c("ab", NA, ""), 40000))
+  q <- sample(c("'", "\"", "x", "", NA, "'a", "\"b"), n, replace = TRUE)
+  expect_same_as_prev(quote(x, q), prev_quote(x, q))
+  expect_same_as_prev(quote(x), prev_quote(x))
+  expect_same_as_prev(quote(c(NA, 5), "'"), prev_quote(c(NA, 5), "'"))
+  dq <- c(
+    x,
+    paste0("'", x, "'"),
+    paste0("\"", x),
+    "\"a\"\"b\"c",
+    "'a''''",
+    "'a'''",
+    "\"\"",
+    "'",
+    "''x'",
+    strrep("\"ab\"\"", 3000)
+  )
+  expect_same_as_prev(dequote(dq), prev_dequote(dq))
+  expect_same_as_prev(dequote(dq[2]), prev_dequote(dq[2]))
+  expect_same_as_prev(dequote(c(a = "'x'", b = "y")), prev_dequote(c(a = "'x'", b = "y")))
+  expect_same_as_prev(dequote(NA), prev_dequote(NA))
+  expect_same_as_prev(dequote(character()), prev_dequote(character()))
+})
+
+test_that("COMPRESS, COUNT, COUNTC and VERIFY match the row-wise implementation", {
+  set.seed(202)
+  n <- 500
+  compress <- fn_layer_impl[["compress"]]
+  count <- fn_layer_impl[["count"]]
+  countc <- fn_layer_impl[["countc"]]
+  verify <- fn_layer_impl[["verify"]]
+  x <- fn_rand_text(n, 12)
+  cs <- fn_rand_ascii(n, 3, c("a", "b", "A", " ", ",", "'", "1"))
+  cs[sample(n, 10)] <- NA
+  md <- sample(
+    c("", "a", "d", "k", "i", "t", "s", "p", "kd", "ia", "ti", "kt", "u", "l", NA),
+    n,
+    replace = TRUE
+  )
+  for (m in list("", "a", "k", "ik", "t", "dsp", "x", "c", md)) {
+    info <- deparse(m)
+    expect_same_as_prev(compress(x, cs, m), prev_compress(x, cs, m), info)
+    expect_same_as_prev(compress(x, "ab", m), prev_compress(x, "ab", m), info)
+    expect_same_as_prev(compress(x, NULL, m), prev_compress(x, NULL, m), info)
+    expect_same_as_prev(countc(x, cs, m), prev_countc(x, cs, m), info)
+    expect_same_as_prev(countc(x, "a ", m), prev_countc(x, "a ", m), info)
+    expect_same_as_prev(count(x, "a", m), prev_count(x, "a", m), info)
+  }
+  expect_same_as_prev(compress(x), prev_compress(x))
+  expect_same_as_prev(compress(x, cs), prev_compress(x, cs))
+  expect_same_as_prev(compress(x[1], cs), prev_compress(x[1], cs))
+  expect_same_as_prev(compress(NA, "N"), prev_compress(NA, "N"))
+  expect_same_as_prev(compress(c("a1", NA), 1), prev_compress(c("a1", NA), 1))
+  expect_same_as_prev(compress(c("a1", "b"), 1, "t"), prev_compress(c("a1", "b"), 1, "t"))
+  expect_same_as_prev(countc(x), prev_countc(x))
+  expect_same_as_prev(countc(NA, NA), prev_countc(NA, NA))
+  expect_same_as_prev(countc(c("a1", "b"), 1, "t"), prev_countc(c("a1", "b"), 1, "t"))
+  expect_same_as_prev(countc(c("a1", "b"), 1), prev_countc(c("a1", "b"), 1))
+  sub <- sample(c("a", "ab", " ", "A", "", "'"), n, replace = TRUE)
+  expect_same_as_prev(count(x, sub, md), prev_count(x, sub, md))
+  expect_same_as_prev(count(c("a1a", NA, "11"), 1), prev_count(c("a1a", NA, "11"), 1))
+  expect_same_as_prev(count(NA, "a"), prev_count(NA, "a"))
+  expect_same_as_prev(count(x, "a", 1), prev_count(x, "a", 1))
+  expect_same_as_prev(count(x, c("a", NA)), prev_count(x, c("a", NA)))
+  expect_same_as_prev(verify(x, "abc "), prev_verify(x, "abc "))
+  expect_same_as_prev(verify(x, "a", c("b", " "), 1), prev_verify(x, "a", c("b", " "), 1))
+  expect_same_as_prev(verify(x), prev_verify(x))
+  expect_same_as_prev(verify(NA, "N"), prev_verify(NA, "N"))
+  expect_same_as_prev(verify(c(12, NA), "1"), prev_verify(c(12, NA), "1"))
+  expect_same_as_prev(verify(character(), "a"), prev_verify(character(), "a"))
+})
+
+test_that("INDEXW and FINDW match the row-wise implementation", {
+  set.seed(203)
+  n <- 600
+  indexw <- fn_layer_impl[["indexw"]]
+  findw <- fn_layer_impl[["findw"]]
+  pool <- c("a", "b", "A", " ", " ", ",", "-", "/", "é")
+  x <- fn_rand_ascii(n, 14, pool)
+  x[sample(n, 15)] <- NA
+  w <- fn_rand_ascii(n, 3, c("a", "b", "A", " ", "é"))
+  w[sample(n, 10)] <- NA
+  d <- sample(c(" ", ",", " ,", "-/", "", NA), n, replace = TRUE)
+  expect_same_as_prev(indexw(x, "a"), prev_indexw(x, "a"))
+  expect_same_as_prev(indexw(x, "ab", ","), prev_indexw(x, "ab", ","))
+  wn <- w
+  wn[is.na(wn)] <- "a"
+  xn <- x
+  xn[is.na(xn)] <- "b a"
+  expect_same_as_prev(indexw(xn, wn), prev_indexw(xn, wn))
+  expect_same_as_prev(indexw(xn, wn, d), prev_indexw(xn, wn, d))
+  # missing values compared with characters stop the call
+  expect_same_as_prev(indexw(x, w, d), prev_indexw(x, w, d))
+  expect_same_as_prev(indexw(c(NA, "a"), "ab"), prev_indexw(c(NA, "a"), "ab"))
+  expect_same_as_prev(indexw(c(NA, ""), c("ab", NA)), prev_indexw(c(NA, ""), c("ab", NA)))
+  expect_same_as_prev(indexw(c("x a", NA), "a"), prev_indexw(c("x a", NA), "a"))
+  expect_same_as_prev(indexw("a b", NA), prev_indexw("a b", NA))
+  expect_same_as_prev(indexw(NA, "a"), prev_indexw(NA, "a"))
+  st <- c(fn_edge_num, sample(-16:16, n - length(fn_edge_num), replace = TRUE))
+  md <- sample(c("", "i", "e", "ie", "s", "sp", "b", "it", "E", "I", NA), n, replace = TRUE)
+  for (m in list("", "i", "e", "ie", "a", "sd", md)) {
+    info <- deparse(m)
+    expect_same_as_prev(findw(xn, wn, d, m, st), prev_findw(xn, wn, d, m, st), info)
+    expect_same_as_prev(findw(xn, wn, " ", m), prev_findw(xn, wn, " ", m), info)
+    expect_same_as_prev(findw(xn, "a", " ,", m, -8), prev_findw(xn, "a", " ,", m, -8), info)
+  }
+  expect_same_as_prev(findw(xn, wn), prev_findw(xn, wn))
+  expect_same_as_prev(findw(xn, wn, d, st), prev_findw(xn, wn, d, st))
+  expect_same_as_prev(findw(x, w, d, md, st), prev_findw(x, w, d, md, st))
+  expect_same_as_prev(findw(NA, "a"), prev_findw(NA, "a"))
+  expect_same_as_prev(findw(NA, "a", " ", 3), prev_findw(NA, "a", " ", 3))
+  expect_same_as_prev(findw(NA, "ab"), prev_findw(NA, "ab"))
+  expect_same_as_prev(findw("a b", NA), prev_findw("a b", NA))
+  expect_same_as_prev(findw("abc", NA), prev_findw("abc", NA))
+  expect_same_as_prev(findw("a bc d", NA, " ", -2), prev_findw("a bc d", NA, " ", -2))
+  expect_same_as_prev(findw(NA, "a", " ", "i"), prev_findw(NA, "a", " ", "i"))
+  expect_same_as_prev(findw(character(), "a"), prev_findw(character(), "a"))
+  expect_same_as_prev(
+    findw(c("one two three two", "a,b two"), "two", " ,", "e", c(6, -40)),
+    prev_findw(c("one two three two", "a,b two"), "two", " ,", "e", c(6, -40))
+  )
+})
+
+test_that("TRANSTRN, TRANSLATE and PROPCASE match the row-wise implementation", {
+  set.seed(204)
+  n <- 500
+  transtrn <- fn_layer_impl[["transtrn"]]
+  translate <- fn_layer_impl[["translate"]]
+  propcase <- fn_layer_impl[["propcase"]]
+  x <- fn_rand_text(n, 12)
+  f <- sample(c("a", "ab", " ", "", "é", "'", NA), n, replace = TRUE)
+  t <- sample(c("x", "", "yy", "é", NA), n, replace = TRUE)
+  expect_same_as_prev(transtrn(x, f, t), prev_transtrn(x, f, t))
+  expect_same_as_prev(transtrn(x, "a", "XY"), prev_transtrn(x, "a", "XY"))
+  expect_same_as_prev(transtrn(x, "", "XY"), prev_transtrn(x, "", "XY"))
+  expect_same_as_prev(transtrn(12.5, "2", "_"), prev_transtrn(12.5, "2", "_"))
+  expect_same_as_prev(transtrn(c("abc", NA), "b", NA), prev_transtrn(c("abc", NA), "b", NA))
+  to <- fn_rand_ascii(n, 3, c("x", "y", "Z", " "))
+  from <- fn_rand_ascii(n, 4, c("a", "b", "a", " ", "'"))
+  to[sample(n, 8)] <- NA
+  from[sample(n, 8)] <- NA
+  expect_same_as_prev(translate(x, to, from), prev_translate(x, to, from))
+  expect_same_as_prev(translate(x, "xy", "ab", "Q", "x"), prev_translate(x, "xy", "ab", "Q", "x"))
+  expect_same_as_prev(translate(x, "", "ab", "Z"), prev_translate(x, "", "ab", "Z"))
+  expect_same_as_prev(translate(c("abc", NA), NA, "b"), prev_translate(c("abc", NA), NA, "b"))
+  expect_same_as_prev(translate(c("abc", NA), "b", NA), prev_translate(c("abc", NA), "b", NA))
+  expect_same_as_prev(translate(NA, "b", "a"), prev_translate(NA, "b", "a"))
+  expect_same_as_prev(translate(x, 1, "a"), prev_translate(x, 1, "a"))
+  expect_same_as_prev(translate(x, "a"), prev_translate(x, "a"))
+  d <- sample(c(" ", " -", "/", "", NA, "'"), n, replace = TRUE)
+  expect_same_as_prev(propcase(x), prev_propcase(x))
+  expect_same_as_prev(propcase(x, d), prev_propcase(x, d))
+  expect_same_as_prev(
+    propcase(c("ÉCOLE élan", "ßx"), " "),
+    prev_propcase(c("ÉCOLE élan", "ßx"), " ")
+  )
+  expect_same_as_prev(propcase(NA), prev_propcase(NA))
+  expect_same_as_prev(propcase(c("a b", ""), 1), prev_propcase(c("a b", ""), 1))
+  expect_same_as_prev(propcase("", 1), prev_propcase("", 1))
+  expect_same_as_prev(propcase(c(a = "x y")), prev_propcase(c(a = "x y")))
+})
+
+test_that("WEEK, DATDIF and YRDIF match the row-wise implementation", {
+  set.seed(205)
+  n <- 800
+  week <- fn_layer_impl[["week"]]
+  datdif <- fn_layer_impl[["datdif"]]
+  yrdif <- fn_layer_impl[["yrdif"]]
+  d1 <- c(fn_edge_num, sample(-30000:30000, n - length(fn_edge_num), replace = TRUE) + 0.25)
+  d2 <- sample(-30000:30000, n, replace = TRUE)
+  d2[sample(n, 20)] <- NA
+  for (desc in list(
+    "u",
+    "w",
+    "v",
+    "U",
+    " v",
+    "x",
+    "",
+    sample(c("u", "w", "v", "V"), n, replace = TRUE)
+  )) {
+    expect_same_as_prev(week(d1, desc), prev_week(d1, desc), deparse(desc[1]))
+  }
+  expect_same_as_prev(week(d1), prev_week(d1))
+  # DATDIF and YRDIF: dates in their domain (from 7E6 on the function layer
+  # gives the invalid-argument result before the function runs)
+  d1 <- d1[is.na(d1) | abs(d1) < 7e6]
+  d1 <- c(d1, sample(-30000:30000, n - length(d1), replace = TRUE))
+  expect_same_as_prev(week(c(100, NA), NA), prev_week(c(100, NA), NA))
+  expect_same_as_prev(week(NA, NA), prev_week(NA, NA))
+  expect_same_as_prev(week(sas_missing(".A")), prev_week(sas_missing(".A")))
+  for (b in list("ACT/ACT", "act/360", "ACT/365", "30/360", " 360", "ACTUAL", "XYZ", NA)) {
+    expect_same_as_prev(datdif(d1, d2, b), prev_datdif(d1, d2, b), deparse(b))
+  }
+  bases <- sample(
+    c("ACT/ACT", "ACT/360", "ACT/365", "30/360", "360", "AGE", "bad"),
+    n,
+    replace = TRUE
+  )
+  expect_same_as_prev(datdif(d1, d2, bases), prev_datdif(d1, d2, bases))
+  for (b in list("ACT/360", "ACT/365", "30/360", "360", "bad")) {
+    expect_same_as_prev(yrdif(d1, d2, b), prev_yrdif(d1, d2, b), b)
+  }
+  # AGE and ACT/ACT: whole years, and the first value outside fails loud
+  jan1 <- sas_f_mdy(1, 1, sample(1900:2100, n, replace = TRUE))
+  jan1b <- sas_f_mdy(1, 1, sample(1900:2100, n, replace = TRUE))
+  same <- jan1 + sample(0:364, n, replace = TRUE)
+  expect_same_as_prev(yrdif(jan1, jan1b, "ACT/ACT"), prev_yrdif(jan1, jan1b, "ACT/ACT"))
+  expect_same_as_prev(yrdif(jan1, same, "ACT/ACT"), prev_yrdif(jan1, same, "ACT/ACT"))
+  expect_same_as_prev(yrdif(same, jan1, "ACTUAL"), prev_yrdif(same, jan1, "ACTUAL"))
+  expect_same_as_prev(yrdif(d1, d2, "ACT/ACT"), prev_yrdif(d1, d2, "ACT/ACT"))
+  bd <- sas_f_mdy(sample(1:12, n, TRUE), sample(1:28, n, TRUE), sample(1950:2000, n, TRUE))
+  ad <- sas_f_mdy(sas_f_month(bd), sas_f_day(bd), sas_f_year(bd) + sample(-30:30, n, TRUE))
+  expect_same_as_prev(yrdif(bd, ad, "AGE"), prev_yrdif(bd, ad, "AGE"))
+  expect_same_as_prev(yrdif(bd, ad), prev_yrdif(bd, ad))
+  expect_same_as_prev(yrdif(d1, d2, "age"), prev_yrdif(d1, d2, "age"))
+  mixed <- sample(c("AGE", "ACT/ACT", "30/360", "ACT/365"), n, replace = TRUE)
+  expect_same_as_prev(yrdif(bd, ad, mixed), prev_yrdif(bd, ad, mixed))
+  expect_same_as_prev(yrdif(bd, ad, c("AGE", NA)), prev_yrdif(bd, ad, c("AGE", NA)))
+  expect_same_as_prev(yrdif(c(1, NA), c(400, 3), NA), prev_yrdif(c(1, NA), c(400, 3), NA))
+  expect_same_as_prev(yrdif(numeric(), 1), prev_yrdif(numeric(), 1))
+})
+
+test_that("COLLATE and NVALID match the row-wise implementation", {
+  set.seed(206)
+  n <- 400
+  collate <- fn_layer_impl[["collate"]]
+  nvalid <- fn_layer_impl[["nvalid"]]
+  s <- c(
+    fn_edge_num[is.finite(fn_edge_num) & fn_edge_num < 1e6],
+    sample(c(-3:300, NA), n, replace = TRUE)
+  )
+  e <- sample(c(-3:300, NA, 0.5), length(s), replace = TRUE)
+  l <- sample(c(-3:40, NA, 0.5, 1e9), length(s), replace = TRUE)
+  ok <- s <= 255 | is.na(s)
+  expect_same_as_prev(collate(s[ok]), prev_collate(s[ok]))
+  expect_same_as_prev(collate(s[ok], e[ok]), prev_collate(s[ok], e[ok]))
+  expect_same_as_prev(collate(s[ok], NULL, l[ok]), prev_collate(s[ok], NULL, l[ok]))
+  # starts above 255 write R's warning per code; an infinite start stops
+  expect_same_as_prev(collate(c(1, 260, 3)), prev_collate(c(1, 260, 3)))
+  expect_same_as_prev(collate(c(258, Inf, 300)), prev_collate(c(258, Inf, 300)))
+  expect_same_as_prev(collate(c(258, 300), c(400, 299)), prev_collate(c(258, 300), c(400, 299)))
+  expect_same_as_prev(collate(65, 70), prev_collate(65, 70))
+  expect_same_as_prev(collate(numeric()), prev_collate(numeric()))
+  x <- c(
+    fn_rand_ascii(n, 8, c("a", "B", "_", "1", " ", "'", "n", "N", "\"", "-")),
+    "'a b'n",
+    "\"x\"N",
+    strrep("a", 32),
+    strrep("a", 33),
+    "ABC_1",
+    NA
+  )
+  o <- sample(c("v7", "V7", " any", "nliteral", "upcase", "", "bad"), length(x), replace = TRUE)
+  for (oo in list("v7", "any", "nliteral", "upcase", "", "xx", o)) {
+    expect_same_as_prev(nvalid(x, oo), prev_nvalid(x, oo), deparse(oo[1]))
+  }
+  expect_same_as_prev(nvalid(x), prev_nvalid(x))
+  expect_same_as_prev(nvalid("a", NA), prev_nvalid("a", NA))
+  expect_same_as_prev(nvalid(character(), NA), prev_nvalid(character(), NA))
+  expect_same_as_prev(nvalid(12, "any"), prev_nvalid(12, "any"))
+})
+
+test_that("PROBT, PROBF and FINV match the row-wise implementation", {
+  set.seed(207)
+  n <- 300
+  probt <- fn_layer_impl[["probt"]]
+  probf <- fn_layer_impl[["probf"]]
+  finv <- fn_layer_impl[["finv"]]
+  x <- c(fn_edge_num, round(rnorm(n, 0, 4), 3))
+  df <- sample(c(0.5, 1, 3, 10, 100, 1e6, 0, -1, NA), length(x), replace = TRUE)
+  expect_same_as_prev(probt(x, df), prev_probt(x, df))
+  nc <- sample(c(0, 0, 0, 0.5, 2, -1, NA), length(x), replace = TRUE)
+  ok <- is.finite(x) & abs(x) < 40
+  expect_same_as_prev(probt(x[ok], df[ok], nc[ok]), prev_probt(x[ok], df[ok], nc[ok]))
+  f <- abs(x[ok])
+  n1 <- sample(c(1, 2, 5, 0, -1, NA), length(f), replace = TRUE)
+  n2 <- sample(c(1, 3, 20, 0, NA), length(f), replace = TRUE)
+  nc2 <- sample(c(0, 0, 1.5, NA), length(f), replace = TRUE)
+  expect_same_as_prev(probf(f, n1, n2), prev_probf(f, n1, n2))
+  expect_same_as_prev(probf(f, n1, n2, nc2), prev_probf(f, n1, n2, nc2))
+  expect_same_as_prev(
+    probf(c(1, 2), c(-1, 2), 3, c(0, 3e6)),
+    prev_probf(c(1, 2), c(-1, 2), 3, c(0, 3e6))
+  )
+  expect_same_as_prev(probf(numeric(), 1, 1), prev_probf(numeric(), 1, 1))
+  p <- sample(c(runif(20), 0, 1, -0.1, NA), length(f), replace = TRUE)
+  expect_same_as_prev(finv(p, n1, n2), prev_finv(p, n1, n2))
+  expect_same_as_prev(
+    finv(p[1:40], n1[1:40], n2[1:40], nc2[1:40]),
+    prev_finv(p[1:40], n1[1:40], n2[1:40], nc2[1:40])
+  )
+  expect_same_as_prev(finv(numeric(), 1, 1), prev_finv(numeric(), 1, 1))
+})

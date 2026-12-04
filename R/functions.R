@@ -12,44 +12,6 @@ recycle_n <- function(...) {
   lapply(args, rep_len, n)
 }
 
-# Apply a scalar function row-wise over recycled arguments. `type` gives the
-# result type. Each call must return one value of that type or of a type that
-# converts without loss (vctrs rules: a whole double for integer, 0/1 for
-# logical); anything else breaks the internal contract of the caller and is
-# an internal error of class sasonr_rowwise_contract, whatever the number of
-# rows. A condition raised by `f` itself reaches the caller unchanged.
-rowwise <- function(f, ..., type = character(1)) {
-  a <- recycle_n(...)
-  want <- typeof(type)
-  if (!want %in% c("integer", "double", "logical", "character")) {
-    rlang::abort(paste0("rowwise(): result type `", want, "` is not supported."), .internal = TRUE)
-  }
-  n <- length(a[[1]])
-  ptype <- vector(want, 0L)
-  if (n == 0L) {
-    return(ptype)
-  }
-  # one row (every call of row-wise code): call f directly
-  if (n == 1L) {
-    return(rowwise_value(f(...), ptype))
-  }
-  # more rows: one call of f per row; a condition f raises reaches the caller
-  # unchanged
-  out <- .mapply(f, a, NULL)
-  vctrs::list_unchop(lapply(out, rowwise_value, ptype = ptype), ptype = ptype)
-}
-
-rowwise_value <- function(v, ptype) {
-  contract <- function(msg) {
-    rlang::abort(paste0("rowwise(): ", msg), class = "sasonr_rowwise_contract", .internal = TRUE)
-  }
-  if (length(v) != 1L) {
-    contract(paste0("the result must have length 1, not ", length(v), "."))
-  }
-  attributes(v) <- NULL
-  tryCatch(vctrs::vec_cast(v, ptype), vctrs_error = function(e) contract(conditionMessage(e)))
-}
-
 chars_of <- function(s) strsplit(s, "")[[1]]
 
 num_args <- function(...) {
@@ -120,40 +82,50 @@ sas_f_substrn <- function(x, pos, len = NULL) {
     return(chr_bytes_call("substrn", sys.function(), list(x, pos, len), chr = TRUE))
   }
   x <- if (is.numeric(x)) strip_both(sas_fmt_best(x, 12L)) else x
-  rowwise(
-    function(s, p, l) {
-      n <- nchar(s)
-      if (is.na(p)) {
-        return("")
-      }
-      if (!is.null(len) && is.na(l)) {
-        return("")
-      }
-      p <- trunc(p)
-      e <- if (is.null(len) || is.na(l)) n else p + trunc(l) - 1
-      if (!is.null(len) && !is.na(l) && l <= 0) {
-        return("")
-      }
-      a <- max(1, p)
-      e <- min(e, n)
-      if (e < a) "" else substr(s, a, e)
-    },
-    x,
-    pos,
-    if (is.null(len)) NA_real_ else len
-  )
+  has_len <- !is.null(len)
+  a <- recycle_n(x, pos, if (has_len) len else NA_real_)
+  s <- a[[1]]
+  p <- a[[2]]
+  l <- a[[3]]
+  out <- character(length(s))
+  # a missing position or length gives an empty result, as does a length of 0
+  # or less; the result is the part of positions p .. p + l - 1 inside the value
+  ok <- !is.na(p)
+  if (has_len) {
+    ok <- ok & !is.na(l)
+  }
+  i <- which(ok)
+  p <- trunc(p[i])
+  n <- nchar(s[i])
+  e <- if (has_len) p + trunc(l[i]) - 1 else n
+  keep <- if (has_len) l[i] > 0 else rep(TRUE, length(i))
+  b <- pmax(1, p)
+  e <- pmin(e, n)
+  keep <- keep & e >= b
+  # a missing value has no length: R's error, as in the row-wise code
+  if (anyNA(keep)) {
+    stop("missing value where TRUE/FALSE needed", call. = FALSE)
+  }
+  i <- i[keep]
+  out[i] <- substr(s[i], b[keep], e[keep])
+  out
 }
 
 #' @export
 sas_f_char <- function(x, pos) {
-  x <- as_sas_chr(x)
-  rowwise(
-    function(s, p) {
-      if (is.na(p) || p < 1 || p > nchar(s)) " " else substr(s, p, p)
-    },
-    x,
-    trunc(pos)
-  )
+  a <- recycle_n(as_sas_chr(x), trunc(pos))
+  s <- a[[1]]
+  p <- a[[2]]
+  # the character at position p, a blank outside the value
+  out <- rep(" ", length(s))
+  inside <- !is.na(p) & p >= 1 & p <= nchar(s)
+  # a missing value has no length: R's error, as in the row-wise code
+  if (anyNA(inside)) {
+    stop("missing value where TRUE/FALSE needed", call. = FALSE)
+  }
+  i <- which(inside)
+  out[i] <- substr(s[i], p[i], p[i])
+  out
 }
 #' @export
 sas_f_first <- function(x) {
@@ -190,12 +162,12 @@ sas_f_compress <- function(x, chars = NULL, mods = NULL) {
   ) {
     return(compress_vec(x, chars %||% "", mods %||% ""))
   }
-  compress_rowwise(x, chars, mods)
+  compress_chars(x, chars, mods)
 }
 
 # COMPRESS with one character list and one modifier string for all values: the
-# set is built once (as in compress_rowwise()) and removed, or kept (K), with
-# one stringr call.  Missing values go through compress_rowwise().
+# set is built once (as in compress_chars()) and removed, or kept (K), with
+# one stringr call.  Missing values go through compress_chars().
 compress_vec <- function(x, cs, md) {
   md <- ascii_lower(md)
   set <- c(chars_of(cs), class_chars(md))
@@ -222,33 +194,65 @@ compress_vec <- function(x, cs, md) {
     out[!na] <- ""
   }
   if (any(na)) {
-    out[na] <- compress_rowwise(x[na], cs, md)
+    out[na] <- compress_chars(x[na], cs, md)
   }
   attributes(out) <- NULL
   out
 }
 
-compress_rowwise <- function(x, chars, mods) {
-  rowwise(
-    function(s, cs, md) {
-      md <- ascii_lower(md)
-      set <- c(chars_of(cs), class_chars(md))
-      if (grepl("i", md, fixed = TRUE)) {
-        set <- unique(c(set, ascii_upper(set), ascii_lower(set)))
-      }
-      if (grepl("t", md, fixed = TRUE)) {
-        s <- sas_rt_rtrim(s)
-      }
-      ch <- chars_of(s)
-      keep <- if (grepl("k", md, fixed = TRUE)) ch %in% set else !ch %in% set
-      paste(ch[keep], collapse = "")
-    },
-    x,
-    chars %||% "",
-    mods %||% ""
-  )
+# COMPRESS with a character list and modifiers per row: every value is split
+# into its characters (chr_chars()); a character is removed when it is in the
+# set of its row (chr_in_set(): the list and the classes of the modifiers, I:
+# either case), or kept when K; T removes trailing blanks first.  A missing
+# value is one character, written "NA", that is in the set only of a missing
+# list.
+compress_chars <- function(x, chars, mods) {
+  a <- recycle_n(x, chars %||% "", mods %||% "")
+  n <- length(a[[1]])
+  if (n == 0L) {
+    return(character())
+  }
+  s <- a[[1]]
+  cs <- a[[2]]
+  if (!is.character(cs)) {
+    stop("non-character argument", call. = FALSE)
+  }
+  md <- ascii_lower(a[[3]])
+  md[is.na(md)] <- ""
+  tm <- grepl("t", md, fixed = TRUE)
+  # the value is split into characters: text only, unless T trims (and so
+  # converts) it first
+  if (!is.character(s)) {
+    if (!all(tm)) {
+      stop("non-character argument", call. = FALSE)
+    }
+    s <- as.character(s)
+  }
+  s[tm] <- sas_rt_rtrim(s[tm])
+  ch <- chr_chars(s)
+  hit <- chr_in_set(ch, chr_chars(cs), md, grepl("i", md, fixed = TRUE))
+  keep <- xor(!hit, grepl("k", md, fixed = TRUE)[ch$row])
+  chr_join(chr_text(ch$cp[keep]), ch$row[keep], n)
 }
 
+# The text of code points (chr_chars()): one character each, "NA" for the
+# character of a missing value (as paste() writes it).
+chr_text <- function(cp) {
+  out <- rep("NA", length(cp))
+  ok <- which(cp >= 0L)
+  out[ok] <- intToUtf8(cp[ok], multiple = TRUE)
+  out
+}
+
+# Join the characters `chars` of rows `row` (non-decreasing) into one value
+# per row; rows without characters are empty.
+chr_join <- function(chars, row, n) {
+  out <- character(n)
+  if (length(chars)) {
+    out[unique(row)] <- stringi::stri_join_list(split(chars, row), sep = "")
+  }
+  out
+}
 #' @export
 sas_f_find <- function(x, sub, a3 = NULL, a4 = NULL) {
   if (chr_any_wide(x, sub, a3, a4)) {
@@ -473,22 +477,61 @@ chr_class_tab <- local({
   }
 })
 
-word_starts <- function(s, word, dlm) {
-  ch <- chars_of(s)
-  wd <- chars_of(word)
-  n <- length(ch)
-  k <- length(wd)
-  if (k == 0) {
-    return(0)
+# INDEXW and FINDW, all rows at once.  The occurrences of the word in each
+# value (overlapping, stringi) are the candidates; one is a word when the
+# characters before and after it are delimiters (chr_in_set() of the row's
+# delimiter list `dlm` and class modifiers `cls`) or the ends of the value.
+# `st` (per row) restricts the candidates as FINDW's start position does (a
+# negative start searches backward); `ecount`: the result is the number of
+# the word (E) instead of its position.  A missing value or word is compared
+# as the row-wise code did: where it is compared with a character, the
+# comparison is missing and the call stops with R's error.
+word_find <- function(s, w, dlm, cls, st, ecount, err) {
+  n <- length(s)
+  out <- numeric(n)
+  if (any(err)) {
+    stop("missing value where TRUE/FALSE needed", call. = FALSE)
   }
-  for (i in seq_len(max(0, n - k + 1))) {
-    if (all(ch[i:(i + k - 1)] == wd)) {
-      before <- i == 1 || ch[i - 1] %in% dlm
-      after <- i + k - 1 == n || ch[i + k] %in% dlm
-      if (before && after) return(i)
-    }
+  k <- nchar(w)
+  ch <- chr_chars(s)
+  len <- tabulate(ch$row, n)
+  base <- cumsum(len) - len
+  isd <- chr_in_set(ch, chr_chars(dlm), cls, logical(n))
+  ok <- which(!is.na(s) & !is.na(w) & k > 0L & k <= len)
+  if (!length(ok)) {
+    return(out)
   }
-  0
+  loc <- stringi::stri_locate_all_fixed(s[ok], w[ok], overlap = TRUE)
+  cnt <- lengths(loc) %/% 2L
+  # each matrix is stored by column: its starts, then its ends
+  flat <- unlist(loc, use.names = FALSE)
+  start <- flat[rep.int(cumsum(2L * cnt) - 2L * cnt, cnt) + sequence(cnt)]
+  crow <- rep.int(ok, cnt)
+  keep <- !is.na(start)
+  start <- start[keep]
+  crow <- crow[keep]
+  end <- start + k[crow] - 1L
+  stc <- st[crow]
+  inrange <- ifelse(stc < 0, end <= -stc, start >= pmax(1, stc))
+  nb <- length(isd)
+  before <- start == 1L | isd[pmax(base[crow] + start - 1L, 1L)]
+  after <- end == len[crow] | isd[pmin(base[crow] + end + 1L, nb)]
+  v <- which(inrange & before & after)
+  back <- stc[v] < 0
+  fw <- v[!back][!duplicated(crow[v[!back]])]
+  bw <- v[back][!duplicated(crow[v[back]], fromLast = TRUE)]
+  hit <- c(fw, bw)
+  out[crow[hit]] <- start[hit]
+  e <- hit[ecount[crow[hit]]]
+  if (length(e)) {
+    # E: the number of words that start before the match, plus one
+    pos <- sequence(len)
+    ws <- !isd & (pos == 1L | c(TRUE, isd[-nb]))
+    cw <- c(0, cumsum(ws))
+    g <- base[crow[e]]
+    out[crow[e]] <- cw[g + start[e]] - cw[g + 1L] + 1
+  }
+  out
 }
 
 #' @export
@@ -500,13 +543,21 @@ sas_f_indexw <- function(x, word, dlm = " ") {
   if (chr_any_wide(x, word)) {
     return(chr_bytes_call("indexw", sys.function(), list(x, word, dlm)))
   }
-  rowwise(
-    function(s, w, d) as.numeric(word_starts(s, strip_both(w), chars_of(d))),
-    as_sas_chr(x),
-    word,
-    dlm,
-    type = numeric(1)
-  )
+  a <- recycle_n(as_sas_chr(x), word, dlm)
+  s <- a[[1]]
+  n <- length(s)
+  if (n == 0L) {
+    return(numeric())
+  }
+  if (!is.character(s)) {
+    stop("non-character argument", call. = FALSE)
+  }
+  w <- strip_both(a[[2]])
+  kw <- nchar(w)
+  # a missing value against a one-character word, or a missing word against
+  # any character
+  err <- (is.na(s) & !is.na(w) & kw == 1L) | (is.na(w) & (is.na(s) | nchar(s) >= 1L))
+  word_find(s, w, as.character(a[[3]]), rep("", n), rep(1, n), logical(n), err)
 }
 
 #' @export
@@ -524,52 +575,36 @@ sas_f_findw <- function(x, word, dlm = " !$%&()*+,-./;<^|", a4 = "", a5 = 1) {
   }
   mods <- if (is.character(a4)) a4 else ""
   start <- if (is.numeric(a4)) a4 else a5
-  rowwise(
-    function(s, w, d, md, st) {
-      md <- ascii_lower(md)
-      if (grepl("i", md, fixed = TRUE)) {
-        s <- ascii_lower(s)
-        w <- ascii_lower(w)
-      }
-      w <- strip_both(w)
-      dl <- c(chars_of(d), class_chars(gsub("[eiktrb]", "", md)))
-      ch <- chars_of(s)
-      n <- length(ch)
-      k <- nchar(w)
-      if (k == 0) {
-        return(0)
-      }
-      wd <- chars_of(w)
-      st <- if (is.na(st)) 1 else trunc(st)
-      idx <- seq_len(max(0, n - k + 1))
-      if (st < 0) {
-        idx <- rev(idx[idx + k - 1 <= -st])
-      } else {
-        idx <- idx[idx >= max(1, st)]
-      }
-      for (i in idx) {
-        if (
-          all(ch[i:(i + k - 1)] == wd) &&
-            (i == 1 || ch[i - 1] %in% dl) &&
-            (i + k - 1 == n || ch[i + k] %in% dl)
-        ) {
-          if (grepl("e", md, fixed = TRUE)) {
-            before <- if (i > 1) ch[seq_len(i - 1)] else character()
-            isd <- before %in% dl
-            return(as.numeric(sum(!isd & c(TRUE, isd[-length(isd)])) + 1))
-          }
-          return(as.numeric(i))
-        }
-      }
-      0
-    },
-    as_sas_chr(x),
-    word,
-    dlm,
-    mods,
-    start,
-    type = numeric(1)
-  )
+  a <- recycle_n(as_sas_chr(x), word, dlm, mods, start)
+  s <- a[[1]]
+  n <- length(s)
+  if (n == 0L) {
+    return(numeric())
+  }
+  md <- ascii_lower(a[[4]])
+  md[is.na(md)] <- ""
+  fold <- grepl("i", md, fixed = TRUE)
+  w <- a[[2]]
+  if (!is.character(s)) {
+    # I folds (and so converts) the value; otherwise it is split as it is
+    if (!all(fold)) {
+      stop("non-character argument", call. = FALSE)
+    }
+    s <- as.character(s)
+  }
+  s[fold] <- ascii_lower(s[fold])
+  w <- ifelse(fold, ascii_lower(w), w)
+  w <- strip_both(w)
+  st <- as.double(a[[5]])
+  st[is.na(st)] <- 1
+  st <- trunc(st)
+  cls <- gsub("[eiktrb]", "", md)
+  k <- nchar(w)
+  dlm <- as.character(a[[3]])
+  # a missing value against a one-character word in the searched range, and
+  # a missing word (it has no length) stop the call with R's error
+  err <- (is.na(s) & !is.na(w) & k == 1L & ifelse(st < 0, -st >= 1, st <= 1)) | is.na(w)
+  word_find(s, w, dlm, cls, st, grepl("e", md, fixed = TRUE), err)
 }
 
 #' @export
@@ -578,14 +613,21 @@ sas_f_verify <- function(x, ...) {
     return(chr_bytes_call("verify", sys.function(), list(x, ...)))
   }
   set <- unique(unlist(lapply(list(...), function(a) chars_of(paste(a, collapse = "")))))
-  rowwise(
-    function(s) {
-      w <- which(!chars_of(s) %in% set)
-      if (length(w) == 0) 0 else as.numeric(w[1])
-    },
-    as_sas_chr(x),
-    type = numeric(1)
-  )
+  s <- as_sas_chr(x)
+  out <- numeric(length(s))
+  if (!length(s)) {
+    return(out)
+  }
+  if (!is.character(s)) {
+    stop("non-character argument", call. = FALSE)
+  }
+  # the position of the first character that is not in the set (a missing
+  # value is one character of no set)
+  ch <- chr_chars(s)
+  q <- which(!ch$cp %in% utf8ToInt(paste(set, collapse = "")))
+  q <- q[!duplicated(ch$row[q])]
+  out[ch$row[q]] <- ch$lead[q]
+  out
 }
 
 #' @export
@@ -599,15 +641,9 @@ sas_f_count <- function(x, sub, mods = "") {
   if (anyNA(b)) {
     abort_unsupported("COUNT with a missing substring")
   }
-  if (
-    !is.character(s) ||
-      !is.character(b) ||
-      !is.character(a[[3]]) ||
-      !all(validUTF8(s)) ||
-      !all(validUTF8(b))
-  ) {
-    return(count_rowwise(s, b, a[[3]]))
-  }
+  # arguments that are not character are used as their text
+  s <- as.character(s)
+  b <- as.character(b)
   md <- ascii_lower(a[[3]])
   tm <- grepl("t", md, fixed = TRUE)
   if (any(tm)) {
@@ -622,35 +658,17 @@ sas_f_count <- function(x, sub, mods = "") {
   # an empty substring counts 0, also for a missing value
   out <- numeric(length(s))
   hit <- nzchar(b)
-  out[hit] <- as.numeric(stringr::str_count(s[hit], stringr::fixed(b[hit])))
+  u <- hit & !(is.na(s) | validUTF8(s))
+  v <- which(hit & !u)
+  out[v] <- as.numeric(stringr::str_count(s[v], stringr::fixed(b[v])))
+  # values that are not valid UTF-8: base R's fixed search, one call per
+  # distinct substring
+  for (bb in unique(b[u])) {
+    i <- which(u & b == bb)
+    first <- regexpr(bb, s[i], fixed = TRUE)
+    out[i] <- ifelse(first > 0L, lengths(gregexpr(bb, s[i], fixed = TRUE)), 0)
+  }
   out
-}
-
-# COUNT one row at a time with base R (values that are not valid UTF-8,
-# arguments that are not character).
-count_rowwise <- function(x, sub, mods) {
-  rowwise(
-    function(s, b, md) {
-      md <- ascii_lower(md)
-      if (grepl("t", md, fixed = TRUE)) {
-        s <- sas_rt_rtrim(s)
-        b <- sas_rt_rtrim(b)
-      }
-      if (grepl("i", md, fixed = TRUE)) {
-        s <- ascii_lower(s)
-        b <- ascii_lower(b)
-      }
-      if (!nzchar(b)) {
-        return(0)
-      }
-      m <- gregexpr(b, s, fixed = TRUE)[[1]]
-      as.numeric(sum(m > 0))
-    },
-    as_sas_chr(x),
-    sub,
-    mods,
-    type = numeric(1)
-  )
 }
 
 #' @export
@@ -658,29 +676,32 @@ sas_f_countc <- function(x, chars = "", mods = "") {
   if (chr_any_wide(x, chars)) {
     return(chr_bytes_call("countc", sys.function(), list(x, chars, mods)))
   }
-  rowwise(
-    function(s, cs, md) {
-      md <- ascii_lower(md)
-      if (grepl("t", md, fixed = TRUE)) {
-        s <- sas_rt_rtrim(s)
-        cs <- sas_rt_rtrim(cs)
-      }
-      set <- c(chars_of(cs), class_chars(md))
-      if (grepl("i", md, fixed = TRUE)) {
-        set <- unique(c(ascii_upper(set), ascii_lower(set)))
-      }
-      hit <- chars_of(s) %in% set
-      # K and V count the characters that are not in the list
-      if (grepl("[kv]", md)) {
-        hit <- !hit
-      }
-      as.numeric(sum(hit))
-    },
-    as_sas_chr(x),
-    chars %||% "",
-    mods,
-    type = numeric(1)
-  )
+  a <- recycle_n(as_sas_chr(x), chars %||% "", mods)
+  n <- length(a[[1]])
+  if (n == 0L) {
+    return(numeric())
+  }
+  s <- a[[1]]
+  cs <- a[[2]]
+  md <- ascii_lower(a[[3]])
+  md[is.na(md)] <- ""
+  tm <- grepl("t", md, fixed = TRUE)
+  # the list and the value are split into characters: text only, unless T
+  # trims (and so converts) them first
+  if (!is.character(cs) || !is.character(s)) {
+    if (!all(tm)) {
+      stop("non-character argument", call. = FALSE)
+    }
+    s <- as.character(s)
+    cs <- as.character(cs)
+  }
+  s[tm] <- sas_rt_rtrim(s[tm])
+  cs[tm] <- sas_rt_rtrim(cs[tm])
+  ch <- chr_chars(s)
+  hit <- chr_in_set(ch, chr_chars(cs), md, grepl("i", md, fixed = TRUE))
+  # K and V count the characters that are not in the list
+  hit <- xor(hit, grepl("[kv]", md)[ch$row])
+  as.numeric(tabulate(ch$row[hit], n))
 }
 
 scan_default_dlm <- " !$%&()*+,-./;<^|"
@@ -860,12 +881,22 @@ sas_f_transtrn <- function(x, from, to) {
   if (chr_any_wide(x, from, to)) {
     return(chr_bytes_call("transtrn", sys.function(), list(x, from, to), chr = TRUE))
   }
-  rowwise(
-    function(s, f, t) if (!nzchar(f)) s else gsub(f, t, s, fixed = TRUE),
-    as_sas_chr(x),
-    as_sas_chr(from),
-    as_sas_chr(to)
-  )
+  a <- recycle_n(as_sas_chr(x), as_sas_chr(from), as_sas_chr(to))
+  s <- a[[1]]
+  f <- a[[2]]
+  t <- a[[3]]
+  out <- as.character(s)
+  # one fixed replacement per distinct pair of from and to; an empty from
+  # leaves the value unchanged
+  g <- vctrs::vec_group_loc(data.frame(f = f, t = t))
+  for (j in seq_len(nrow(g))) {
+    i <- g$loc[[j]]
+    ff <- f[i[1L]]
+    if (nzchar(ff)) {
+      out[i] <- gsub(ff, t[i[1L]], s[i], fixed = TRUE)
+    }
+  }
+  out
 }
 
 #' @export
@@ -877,44 +908,66 @@ sas_f_translate <- function(x, ...) {
   x <- as_sas_chr(x)
   # an unpaired last to-argument is ignored
   for (k in seq(1, length(pairs) - 1L, by = 2)) {
-    to <- pairs[[k]]
-    from <- pairs[[k + 1]]
-    x <- rowwise(
-      function(s, t, f) {
-        fch <- chars_of(f)
-        tch <- chars_of(t)
-        if (length(tch) < length(fch)) {
-          tch <- c(tch, rep(" ", length(fch) - length(tch)))
-        }
-        ch <- chars_of(s)
-        idx <- match(ch, fch)
-        ch[!is.na(idx)] <- tch[idx[!is.na(idx)]]
-        paste(ch, collapse = "")
-      },
-      x,
-      to,
-      from
-    )
+    x <- translate_pair(x, pairs[[k]], pairs[[k + 1]])
   }
   x
 }
 
+# One to/from pair of TRANSLATE, all rows at once: each character of a value
+# that is in the row's from list (its first occurrence) becomes the character
+# at the same position of the to list, or a blank beyond its end.  A missing
+# argument is one character written "NA".
+translate_pair <- function(x, to, from) {
+  a <- recycle_n(x, to, from)
+  n <- length(a[[1]])
+  if (n == 0L) {
+    return(character())
+  }
+  if (!is.character(a[[1]]) || !is.character(a[[2]]) || !is.character(a[[3]])) {
+    stop("non-character argument", call. = FALSE)
+  }
+  ch <- chr_chars(a[[1]])
+  tc <- chr_chars(a[[2]])
+  fc <- chr_chars(a[[3]])
+  key <- function(r, v) r * 2^22 + v + 1
+  idx <- match(key(ch$row, ch$cp), key(fc$row, fc$cp))
+  hit <- which(!is.na(idx))
+  k <- fc$lead[idx[hit]]
+  r <- ch$row[hit]
+  tl <- tabulate(tc$row, n)
+  tbase <- cumsum(tl) - tl
+  cp <- ch$cp
+  cp[hit] <- ifelse(k <= tl[r], tc$cp[tbase[r] + k], 32L)
+  chr_join(chr_text(cp), ch$row, n)
+}
+
 #' @export
 sas_f_propcase <- function(x, dlm = " /-(.\t") {
-  rowwise(
-    function(s, d) {
-      ch <- chars_of(tolower(s))
-      if (length(ch) == 0) {
-        return(s)
-      }
-      dl <- chars_of(d)
-      up <- c(TRUE, ch[-length(ch)] %in% dl)
-      ch[up] <- toupper(ch[up])
-      paste(ch, collapse = "")
-    },
-    as_sas_chr(x),
-    dlm
-  )
+  a <- recycle_n(as_sas_chr(x), dlm)
+  s <- a[[1]]
+  n <- length(s)
+  if (n == 0L) {
+    return(character())
+  }
+  low <- tolower(s)
+  ch <- chr_chars(low)
+  len <- tabulate(ch$row, n)
+  d <- a[[2]]
+  if (!is.character(d) && any(len > 0L)) {
+    stop("non-character argument", call. = FALSE)
+  }
+  # the first character and every character after a delimiter in upper case
+  dc <- chr_chars(as.character(d))
+  key <- function(r, v) r * 2^22 + v + 1
+  first <- ch$lead == 1
+  prev <- c(-2L, ch$cp[-length(ch$cp)])
+  up <- first | !is.na(match(key(ch$row, prev), key(dc$row, dc$cp)))
+  txt <- chr_text(ch$cp)
+  txt[up] <- toupper(txt[up])
+  out <- chr_join(txt, ch$row, n)
+  # a value without characters is returned as it is
+  out[len == 0L] <- low[len == 0L]
+  out
 }
 
 # a zero-length value (from TRIMN, STRIP, ...) has length 0; variables and literals are at least 1 long;
@@ -929,70 +982,51 @@ sas_f_repeat <- function(x, n) {
   if (chr_any_wide(x)) {
     return(chr_bytes_call("repeat", sys.function(), list(x, n), chr = TRUE))
   }
-  rowwise(
-    function(s, k) {
-      if (is.na(k) || k < 0) {
-        return("")
-      }
-      if (!nzchar(s)) {
-        return("")
-      }
-      times <- min(trunc(k), ceiling(32767 / nchar(s))) + 1
-      substr(strrep(s, times), 1L, 32767L)
-    },
-    as_sas_chr(x),
-    n
-  )
+  a <- recycle_n(as_sas_chr(x), n)
+  s <- a[[1]]
+  k <- a[[2]]
+  out <- character(length(s))
+  # the value and n more copies, at most 32767 characters; a missing or
+  # negative n or an empty value gives an empty result
+  i <- which(!is.na(k) & k >= 0 & nzchar(s))
+  times <- pmin(trunc(k[i]), ceiling(32767 / nchar(s[i]))) + 1
+  out[i] <- substr(strrep(s[i], times), 1L, 32767L)
+  out
 }
 
 #' @export
 sas_f_quote <- function(x, q = "\"") {
-  rowwise(
-    function(s, qq) {
-      qq <- substr(qq, 1L, 1L)
-      if (!qq %in% c("'", "\"")) {
-        qq <- "\""
-      }
-      paste0(qq, gsub(qq, strrep(qq, 2), s, fixed = TRUE), qq)
-    },
-    as_sas_chr(x),
-    q
-  )
+  a <- recycle_n(as_sas_chr(x), q)
+  s <- a[[1]]
+  qq <- substr(a[[2]], 1L, 1L)
+  qq[is.na(qq) | !qq %in% c("'", "\"")] <- "\""
+  out <- character(length(s))
+  for (g in c("'", "\"")) {
+    i <- which(qq == g)
+    out[i] <- paste0(g, gsub(g, strrep(g, 2), s[i], fixed = TRUE), g)
+  }
+  out
 }
 
 #' @export
 sas_f_dequote <- function(x) {
-  rowwise(
-    function(s) {
-      t <- s
-      if (!nzchar(t)) {
-        return(s)
-      }
-      q <- substr(t, 1L, 1L)
-      if (!q %in% c("'", "\"")) {
-        return(s)
-      }
-      ch <- chars_of(t)
-      out <- character()
-      i <- 2L
-      while (i <= length(ch)) {
-        if (ch[i] == q) {
-          if (i < length(ch) && ch[i + 1L] == q) {
-            out <- c(out, q)
-            i <- i + 2L
-            next
-          }
-          break
-        }
-        out <- c(out, ch[i])
-        i <- i + 1L
-      }
-      paste(out, collapse = "")
-    },
-    as_sas_chr(x)
-  )
+  s <- as_sas_chr(x)
+  out <- as.character(s)
+  attributes(out) <- NULL
+  q <- substr(out, 1L, 1L)
+  # a value that starts with a quote: the text up to the matching quote, with
+  # doubled quotes written once
+  for (g in c("'", "\"")) {
+    i <- which(q == g)
+    if (!length(i)) {
+      next
+    }
+    t <- substring(out[i], 2L)
+    m <- regexpr(paste0("^(?:[^", g, "]++|", g, g, ")*+"), t, perl = TRUE)
+    out[i] <- gsub(strrep(g, 2), g, substr(t, 1L, attr(m, "match.length")), fixed = TRUE)
+  }
+  out
 }
-
 # the characters of an ANY*/NOT* class; "w" is the printable class (blank to tilde)
 any_class_chars <- function(mods) {
   if (identical(mods, "w")) {
@@ -2063,7 +2097,22 @@ sas_f_probit <- function(p) {
 }
 #' @export
 sas_f_probt <- function(x, df, nc = 0, .at = NULL) {
-  rowwise(pnt_cdf, x, df, nc, type = numeric(1))
+  a <- recycle_n(x, df, nc)
+  t <- a[[1]]
+  v <- a[[2]]
+  d <- a[[3]]
+  out <- rep(NA_real_, length(t))
+  ok <- which(!is.na(t) & !is.na(v) & !is.na(d) & v > 0)
+  # central t through the incomplete beta, all values at once (pnt_cdf())
+  i <- ok[d[ok] == 0]
+  y <- v[i] / (v[i] + t[i] * t[i])
+  iy <- stats::pbeta(y, v[i] / 2, 0.5)
+  out[i] <- ifelse(t[i] < 0, 0.5 * iy, 1 - 0.5 * iy)
+  # noncentral t: a series or an integral per value
+  for (j in ok[d[ok] != 0]) {
+    out[j] <- pnt_cdf(t[j], v[j], d[j])
+  }
+  out
 }
 
 # Noncentral t distribution function.  R's pnt() stops at an absolute error of
@@ -2337,18 +2386,50 @@ pnt_tail <- function(t, v, d) {
 sas_f_probchi <- function(x, df, nc = 0) stats::pchisq(x, df, nc)
 #' @export
 sas_f_probf <- function(x, n, d, nc = 0) {
-  rowwise(
-    function(x, n, d, nc) {
-      if (!is.na(nc) && nc > 0) pnf_series(x, n, d, nc) else stats::pf(x, n, d, nc)
-    },
-    x,
-    n,
-    d,
-    nc,
-    type = numeric(1)
-  )
+  a <- recycle_n(x, n, d, nc)
+  len <- length(a[[1]])
+  out <- numeric(len)
+  if (!len) {
+    return(out)
+  }
+  ncv <- a[[4]]
+  non <- !is.na(ncv) & ncv > 0
+  # central (and missing) noncentrality: R's pf() on all values at once; its
+  # "NaNs produced" warning is given once per value, as for one call per value
+  i <- which(!non)
+  nan_rows <- integer()
+  if (length(i)) {
+    args <- lapply(a, `[`, i)
+    out[i] <- withCallingHandlers(
+      stats::pf(args[[1]], args[[2]], args[[3]], args[[4]]),
+      warning = function(w) {
+        if (identical(conditionMessage(w), "NaNs produced")) {
+          invokeRestart("muffleWarning")
+        }
+      }
+    )
+    nan_rows <- i[is.nan(out[i]) & !Reduce(`|`, lapply(args, is.na))]
+  }
+  # noncentral: the series per value; the first value that fails stops the call
+  cnd <- NULL
+  stop_at <- len + 1L
+  for (j in which(non)) {
+    r <- tryCatch(pnf_series(a[[1]][j], a[[2]][j], a[[3]][j], ncv[j]), error = function(e) e)
+    if (inherits(r, "error")) {
+      cnd <- r
+      stop_at <- j
+      break
+    }
+    out[j] <- r
+  }
+  for (j in nan_rows[nan_rows < stop_at]) {
+    warning("NaNs produced", call. = FALSE)
+  }
+  if (!is.null(cnd)) {
+    stop(cnd)
+  }
+  out
 }
-
 # Noncentral F distribution function as the Poisson mixture of regularized
 # incomplete beta functions, summed outwards from the largest Poisson weight
 # (R's pnbeta() stops at an absolute error of 1e-9).
@@ -2446,19 +2527,23 @@ sas_f_tinv <- function(p, df, nc = 0) stats::qt(p, df, nc)
 sas_f_cinv <- function(p, df, nc = 0) stats::qchisq(p, df, nc)
 #' @export
 sas_f_finv <- function(p, n, d, nc = 0) {
-  rowwise(
-    function(p, n, d, nc) {
-      if (anyNA(c(p, n, d, nc)) || n <= 0 || d <= 0 || nc < 0) {
-        return(NaN)
-      }
-      if (nc > 0) qnf_series(p, n, d, nc) else suppressWarnings(stats::qf(p, n, d, nc))
-    },
-    p,
-    n,
-    d,
-    nc,
-    type = numeric(1)
-  )
+  a <- recycle_n(p, n, d, nc)
+  out <- rep(NaN, length(a[[1]]))
+  if (!length(out)) {
+    return(numeric())
+  }
+  nn <- a[[2]]
+  dd <- a[[3]]
+  ncv <- a[[4]]
+  # missing or invalid arguments: NaN
+  ok <- !(Reduce(`|`, lapply(a, is.na)) | nn <= 0 | dd <= 0 | ncv < 0)
+  i <- which(ok & ncv == 0)
+  out[i] <- suppressWarnings(stats::qf(a[[1]][i], nn[i], dd[i], ncv[i]))
+  # noncentral: the quantile of the series per value
+  for (j in which(ok & ncv > 0)) {
+    out[j] <- qnf_series(a[[1]][j], nn[j], dd[j], ncv[j])
+  }
+  out
 }
 #' @export
 sas_f_probbnml <- function(p, n, m) stats::pbinom(m, n, p)
@@ -2681,32 +2766,34 @@ sas_f_datejul <- function(j) {
 #' @export
 sas_f_week <- function(x, desc = "u") {
   d <- tolower(substr(strip_both(desc), 1L, 1L))
-  rowwise(
-    function(v, dd) {
-      if (is.na(v) || abs(v) > 7e6) {
-        return(NA_real_)
-      }
-      p <- civil(v)
-      jan1 <- from_ymd(p$y, 1, 1)
-      wd1 <- civil(jan1)$wday # 1 = Sunday
-      if (dd == "u") {
-        first_sun <- jan1 + (8 - wd1) %% 7
-        return(if (v < first_sun) 0 else floor((v - first_sun) / 7) + 1)
-      }
-      if (dd == "w") {
-        first_mon <- jan1 + (9 - wd1) %% 7
-        return(if (v < first_mon) 0 else floor((v - first_mon) / 7) + 1)
-      }
-      # ISO 8601 week number
-      wd <- (civil(v)$wday + 5) %% 7 + 1 # Monday = 1
-      thu <- v - wd + 4
-      y <- civil(thu)$y
-      floor((thu - from_ymd(y, 1, 1)) / 7) + 1
-    },
-    x,
-    d,
-    type = numeric(1)
-  )
+  a <- recycle_n(x, d)
+  v <- a[[1]]
+  dd <- a[[2]]
+  out <- rep(NA_real_, length(v))
+  ok <- which(!is.na(v) & abs(v) <= 7e6)
+  if (!length(ok)) {
+    return(out)
+  }
+  v <- v[ok]
+  dd <- dd[ok]
+  if (anyNA(dd)) {
+    stop("missing value where TRUE/FALSE needed", call. = FALSE)
+  }
+  p <- civil(v)
+  jan1 <- from_ymd(p$y, 1, 1)
+  wd1 <- civil(jan1)$wday # 1 = Sunday
+  # U: weeks starting on Sunday, W: on Monday (week 0 before the first one)
+  first_sun <- jan1 + (8 - wd1) %% 7
+  first_mon <- jan1 + (9 - wd1) %% 7
+  wu <- ifelse(v < first_sun, 0, floor((v - first_sun) / 7) + 1)
+  ww <- ifelse(v < first_mon, 0, floor((v - first_mon) / 7) + 1)
+  # V: ISO 8601 week number
+  wd <- (p$wday + 5) %% 7 + 1 # Monday = 1
+  thu <- v - wd + 4
+  y <- civil(thu)$y
+  wv <- floor((thu - from_ymd(y, 1, 1)) / 7) + 1
+  out[ok] <- ifelse(dd == "u", wu, ifelse(dd == "w", ww, wv))
+  out
 }
 
 # Day-count bases of DATDIF and YRDIF (dates are truncated to integers).
@@ -2719,7 +2806,7 @@ day_count <- function(a, b, basis) {
   if (basis %in% c("30/360", "360")) {
     pa <- civil(a)
     pb <- civil(b)
-    last_feb <- pa$m == 2 & pa$d == days_in_month(pa$y, 2)
+    last_feb <- pa$m == 2 & pa$d == days_in_month(pa$y, rep_len(2, length(pa$y)))
     d1 <- ifelse(last_feb, 30, pmin(pa$d, 30))
     d2 <- ifelse(pb$d == 31 & d1 >= 30, 30, pb$d)
     return((pb$y - pa$y) * 360 + (pb$m - pa$m) * 30 + (d2 - d1))
@@ -2729,18 +2816,16 @@ day_count <- function(a, b, basis) {
 
 #' @export
 sas_f_datdif <- function(start, end, basis = "ACT/ACT") {
-  rowwise(
-    function(a, b, bs) {
-      if (is.na(a) || is.na(b)) {
-        return(NA_real_)
-      }
-      day_count(floor(a), floor(b), toupper(strip_both(bs)))
-    },
-    start,
-    end,
-    basis,
-    type = numeric(1)
-  )
+  a <- recycle_n(start, end, basis)
+  out <- rep(NA_real_, length(a[[1]]))
+  ok <- !is.na(a[[1]]) & !is.na(a[[2]])
+  bs <- toupper(strip_both(a[[3]]))
+  # one day count per distinct basis
+  for (b in unique(bs[ok])) {
+    i <- which(ok & bs %in% b)
+    out[i] <- rep_len(day_count(floor(a[[1]][i]), floor(a[[2]][i]), b), length(i))
+  }
+  out
 }
 
 # day of the year in a 365-day calendar (29 February counts as 28 February)
@@ -2751,74 +2836,67 @@ doy365 <- function(p) {
 
 #' @export
 sas_f_yrdif <- function(start, end, basis = "AGE") {
-  rowwise(
-    function(a, b, bs) {
-      if (is.na(a) || is.na(b)) {
-        return(NA_real_)
-      }
-      a <- floor(a)
-      b <- floor(b)
-      bs <- toupper(strip_both(bs))
-      if (bs == "AGE") {
-        # whole years plus the remaining days in a 365-day year; the last bits
-        # of a fractional age are not exact, so only whole years are in the
-        # supported domain
-        sgn <- 1
-        if (b < a) {
-          t <- a
-          a <- b
-          b <- t
-          sgn <- -1
-        }
-        pa <- civil(a)
-        pb <- civil(b)
-        da <- doy365(pa)
-        db <- doy365(pb)
-        yrs <- pb$y - pa$y - as.numeric(db < da)
-        if ((db - da) %% 365 != 0) {
-          abort_unsupported(
-            "YRDIF with basis 'AGE' for dates that are not a whole number of years apart (the last bits of the fraction are not exact)"
-          )
-        }
-        return(sgn * (yrs + ((db - da) %% 365) / 365))
-      }
-      if (bs == "30/360" || bs == "360") {
-        return(day_count(a, b, "30/360") / 360)
-      }
-      if (bs == "ACT/360") {
-        return((b - a) / 360)
-      }
-      if (bs == "ACT/365") {
-        return((b - a) / 365)
-      }
-      if (bs != "ACT/ACT" && bs != "ACTUAL") {
-        return(NA_real_)
-      }
-      sgn <- 1
-      if (b < a) {
-        t <- a
-        a <- b
-        b <- t
-        sgn <- -1
-      }
-      ya <- civil(a)$y
-      yb <- civil(b)$y
-      ylen <- function(y) from_ymd(y + 1, 1, 1) - from_ymd(y, 1, 1)
-      if (ya == yb) {
-        return(sgn * (b - a) / ylen(ya))
-      }
-      if (a != from_ymd(ya, 1, 1) || b != from_ymd(yb, 1, 1)) {
-        abort_unsupported(
-          "YRDIF with basis 'ACT/ACT' for dates in different years that are not both 1 January (the last bits of the sum of the year fractions are not exact)"
-        )
-      }
-      sgn * (yb - ya)
-    },
-    start,
-    end,
-    basis,
-    type = numeric(1)
-  )
+  a <- recycle_n(start, end, basis)
+  out <- rep(NA_real_, length(a[[1]]))
+  ok <- which(!is.na(a[[1]]) & !is.na(a[[2]]))
+  if (!length(ok)) {
+    return(out)
+  }
+  sa <- floor(a[[1]][ok])
+  sb <- floor(a[[2]][ok])
+  bs <- toupper(strip_both(a[[3]][ok]))
+  res <- rep(NA_real_, length(ok))
+  # the first row whose value is not supported stops the call: 1 a missing
+  # basis, 2 AGE, 3 ACT/ACT
+  err <- integer(length(ok))
+  err[is.na(bs)] <- 1L
+  sgn <- ifelse(sb < sa, -1, 1)
+  lo <- pmin(sa, sb)
+  hi <- pmax(sa, sb)
+  i <- which(bs %in% "AGE")
+  if (length(i)) {
+    # whole years plus the remaining days in a 365-day year; the last bits
+    # of a fractional age are not exact, so only whole years are in the
+    # supported domain
+    pa <- civil(lo[i])
+    pb <- civil(hi[i])
+    da <- doy365(pa)
+    db <- doy365(pb)
+    yrs <- pb$y - pa$y - as.numeric(db < da)
+    err[i[(db - da) %% 365 != 0]] <- 2L
+    res[i] <- sgn[i] * (yrs + ((db - da) %% 365) / 365)
+  }
+  i <- which(bs %in% c("30/360", "360"))
+  res[i] <- day_count(sa[i], sb[i], "30/360") / 360
+  i <- which(bs %in% "ACT/360")
+  res[i] <- (sb[i] - sa[i]) / 360
+  i <- which(bs %in% "ACT/365")
+  res[i] <- (sb[i] - sa[i]) / 365
+  i <- which(bs %in% c("ACT/ACT", "ACTUAL"))
+  if (length(i)) {
+    ya <- civil(lo[i])$y
+    yb <- civil(hi[i])$y
+    ylen <- from_ymd(ya + 1, 1, 1) - from_ymd(ya, 1, 1)
+    same <- ya == yb
+    res[i] <- ifelse(same, sgn[i] * (hi[i] - lo[i]) / ylen, sgn[i] * (yb - ya))
+    bad <- !same & (lo[i] != from_ymd(ya, 1, 1) | hi[i] != from_ymd(yb, 1, 1))
+    err[i[bad]] <- 3L
+  }
+  e <- which(err > 0L)
+  if (length(e)) {
+    switch(
+      err[e[1L]],
+      stop("missing value where TRUE/FALSE needed", call. = FALSE),
+      abort_unsupported(
+        "YRDIF with basis 'AGE' for dates that are not a whole number of years apart (the last bits of the fraction are not exact)"
+      ),
+      abort_unsupported(
+        "YRDIF with basis 'ACT/ACT' for dates in different years that are not both 1 January (the last bits of the sum of the year fractions are not exact)"
+      )
+    )
+  }
+  out[ok] <- res
+  out
 }
 
 # Intervals for INTCK / INTNX ----------------------------------------------------
@@ -3669,68 +3747,93 @@ sas_f_brshift <- function(a, n, .at = NULL) {
 #' @export
 sas_f_collate <- function(start, end = NULL, len = NULL) {
   has_end <- !is.null(end)
-  rowwise(
-    function(s, e, l) {
-      # missing or invalid arguments: blank (and _ERROR_, see fn_policy)
-      if (is.na(s) || s < 0) {
-        return("")
-      }
-      if (has_end) {
-        if (is.na(e) || e < s) {
-          return("")
-        }
-        last <- e
-      } else if (!is.na(l)) {
-        if (l <= 0) {
-          return("")
-        }
-        last <- s + l - 1
-      } else {
-        last <- 255
-      }
-      codes <- seq(trunc(s), min(255, trunc(last)))
-      codes <- codes[codes > 0]
-      paste(
-        vapply(codes, function(k) iconv(rawToChar(as.raw(k)), "latin1", "UTF-8"), ""),
-        collapse = ""
-      )
-    },
+  a <- recycle_n(
     start,
-    if (is.null(end)) NA_real_ else end,
+    if (has_end) end else NA_real_,
     if (is.null(len)) NA_real_ else len
   )
+  s <- a[[1]]
+  out <- character(length(s))
+  # missing or invalid arguments: blank (and _ERROR_, see fn_policy)
+  ok <- !is.na(s) & s >= 0
+  if (has_end) {
+    e <- a[[2]]
+    ok <- ok & !is.na(e) & e >= s
+    last <- e
+  } else {
+    l <- a[[3]]
+    hl <- !is.na(l)
+    ok <- ok & (!hl | l > 0)
+    last <- ifelse(hl, s + l - 1, 255)
+  }
+  i <- which(ok)
+  if (!length(i)) {
+    return(out)
+  }
+  from <- trunc(s[i])
+  to <- pmin(255, trunc(last[i]))
+  # the codes from `from` to `to` (descending when `to` is below `from`: a
+  # length below 1, or a start beyond 255); codes above 255 are written as
+  # nothing, with R's warning for each; an infinite start stops the call
+  bad <- which(!is.finite(from))
+  upto <- if (length(bad)) bad[1L] - 1L else length(i)
+  big <- pmax(0, from - pmax(to, 256) + 1)
+  for (j in which(seq_along(i) <= upto & is.finite(from) & big > 0)) {
+    for (k in seq_len(big[j])) {
+      warning("out-of-range values treated as 0 in coercion to raw", call. = FALSE)
+    }
+  }
+  if (length(bad)) {
+    stop("'from' must be a finite number", call. = FALSE)
+  }
+  lo <- pmax(1, pmin(from, to))
+  hi <- pmin(255, pmax(from, to))
+  txt <- substring(collate_chars(), lo, hi)
+  down <- to < from
+  txt[down] <- stringi::stri_reverse(txt[down])
+  out[i] <- txt
+  out
 }
+
+# The characters of the codes 1 to 255 (Latin-1) in one string, built once.
+collate_chars <- local({
+  tab <- NULL
+  function() {
+    if (is.null(tab)) {
+      tab <<- paste(
+        vapply(1:255, function(k) iconv(rawToChar(as.raw(k)), "latin1", "UTF-8"), ""),
+        collapse = ""
+      )
+    }
+    tab
+  }
+})
 
 #' @export
 sas_f_nvalid <- function(x, opt = "v7") {
-  rowwise(
-    function(s, o) {
-      s <- sas_rt_rtrim(s)
-      o <- tolower(strip_both(o))
-      if (!nzchar(o)) {
-        o <- "v7"
-      }
-      if (o == "any") {
-        return(as.numeric(nchar(s) >= 1 && nchar(s) <= 32))
-      }
-      if (o == "nliteral" && grepl("^(['\"]).*\\1[nN]$", s)) {
-        return(1)
-      }
-      # UPCASE: a V7 name in upper case; other option values are invalid (fn_policy)
-      if (o == "upcase") {
-        return(as.numeric(grepl("^[A-Z_][A-Z0-9_]{0,31}$", s)))
-      }
-      if (!o %in% c("v7", "nliteral")) {
-        return(NA_real_)
-      }
-      as.numeric(grepl("^[A-Za-z_][A-Za-z0-9_]{0,31}$", s))
-    },
-    as_sas_chr(x),
-    opt,
-    type = numeric(1)
-  )
+  a <- recycle_n(as_sas_chr(x), opt)
+  s <- sas_rt_rtrim(a[[1]])
+  o <- tolower(strip_both(a[[2]]))
+  out <- rep(NA_real_, length(s))
+  if (!length(s)) {
+    return(out)
+  }
+  if (anyNA(o)) {
+    stop("missing value where TRUE/FALSE needed", call. = FALSE)
+  }
+  o[!nzchar(o)] <- "v7"
+  v7 <- grepl("^[A-Za-z_][A-Za-z0-9_]{0,31}$", s)
+  i <- which(o == "any")
+  out[i] <- as.numeric(nchar(s[i]) >= 1 & nchar(s[i]) <= 32)
+  i <- which(o == "v7")
+  out[i] <- as.numeric(v7[i])
+  i <- which(o == "nliteral")
+  out[i] <- as.numeric(grepl("^(['\"]).*\\1[nN]$", s[i]) | v7[i])
+  # UPCASE: a V7 name in upper case; other option values are invalid (fn_policy)
+  i <- which(o == "upcase")
+  out[i] <- as.numeric(grepl("^[A-Z_][A-Z0-9_]{0,31}$", s[i]))
+  out
 }
-
 #' @export
 sas_f_pctl <- function(p, ...) {
   m <- num_args(...)
