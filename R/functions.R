@@ -947,7 +947,7 @@ translate_pair <- function(x, to, from) {
     stop("non-character argument", call. = FALSE)
   }
   # a missing value: one character (a noncharacter code point) written "NA"
-  na_ch <- "﷐"
+  na_ch <- "\ufdd0"
   any_na <- anyNA(a[[1]]) || anyNA(a[[2]]) || anyNA(a[[3]])
   if (any_na && any(grepl(na_ch, unlist(a), fixed = TRUE))) {
     abort_unsupported("TRANSLATE of a missing value together with the character U+FDD0")
