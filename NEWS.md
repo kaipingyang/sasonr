@@ -40,9 +40,14 @@ the development version provides.
   #> Warning: NOTE: Division by zero detected.
   ```
 
-  `sas_eq()` now returns 1 or 0, the value of a SAS comparison, instead of `TRUE` or `FALSE`;
-  wrap it in `sas_true()` inside `filter()`. `sas_cumsum()` adds with
-  `collapse::fcumsum()`, one row after the other in double precision. Scripts
+  `sas_eq()` now returns 1 or 0, the value of a SAS comparison, instead of
+  `TRUE` or `FALSE`; wrap it in `sas_true()` inside `filter()`. Do not
+  subset with the 1/0 result: `df[sas_eq(df$x, "A"), ]` takes row 1 for
+  every match instead of the matching rows; write
+  `df[sas_true(sas_eq(df$x, "A")), ]`. A character `NA` counts as the blank
+  value in all these functions. `sas_cumsum()` gives the running total of
+  the sum statement of translated code (`collapse::fcumsum()`, one row after
+  the other in double precision). Scripts
   written by an earlier version keep working: the run-time helpers they call
   (`sas_rt_eq()`, `sas_rt_char()` ...) forward to the new functions.
 
@@ -82,6 +87,12 @@ the development version provides.
 * A sum statement whose variable has `RETAIN v .;` keeps the total missing
   until the first value that is not missing; vectorised code started it at
   0.
+
+* DIF of a special missing value (`.A`) is the ordinary missing value `.`,
+  in vectorised and in row-by-row steps (vectorised steps kept `.A`). A
+  difference too large for a number gives a missing value and the data
+  error "A number has become too large" with its place, instead of an
+  infinite value.
 
 * MERGE with BY matches the observations of all BY groups at once instead of
   one group at a time: a merge of two data sets of 100,000 observations each

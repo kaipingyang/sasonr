@@ -532,8 +532,17 @@ gen_call <- function(e, cx) {
     x <- args[[1]]
     n <- as.integer(e$lag$n)
     if (cx$mode == "row") {
-      fun <- if (e$lag$kind == "lag") "sas_rt_lag" else "sas_rt_dif"
-      return(rlang::call2(fun, rlang::sym(".lags"), paste0("site", e$site), x, n))
+      if (e$lag$kind == "lag") {
+        return(rlang::call2("sas_rt_lag", rlang::sym(".lags"), paste0("site", e$site), x, n))
+      }
+      # the place of the call for the data error of a difference too large
+      return(cg_call(
+        "sas_rt_dif",
+        c(
+          list(rlang::sym(".lags"), paste0("site", e$site), x, n),
+          if (!is.null(e$col)) cg_at(e$line, e$col)
+        )
+      ))
     }
     if (e$lag$kind == "lag") {
       return(rlang::call2("sas_f_lag", x, n))

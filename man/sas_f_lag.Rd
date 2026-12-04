@@ -21,7 +21,9 @@ A vector of the type of \code{x}, as long as \code{x}.
 \code{sas_f_lag(x, n)} is the SAS function LAGn called on every row: the value
 of \code{x} from \code{n} rows earlier, missing (blank for character values) on the
 first \code{n} rows. \code{sas_f_dif(x, n)} is DIFn, \code{x} minus its LAGn: missing
-where either is missing (a special missing value gives \code{.}).
+where either is missing (a special missing value gives \code{.}). A difference
+too large for a number gives a missing value and is a data error ("A
+number has become too large").
 }
 \details{
 In a SAS program LAG keeps one queue per call, which moves only when the

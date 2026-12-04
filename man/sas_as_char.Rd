@@ -9,8 +9,9 @@ sas_as_char(x, length)
 \arguments{
 \item{x}{A character or numeric vector.}
 
-\item{length}{The length of the variable in bytes: a whole number (or one
-per value).}
+\item{length}{The length of the variable in bytes: a whole number from
+0, or one per value (\code{x} and \code{length} are then recycled to the longer of
+the two).}
 }
 \value{
 A character vector.
@@ -26,7 +27,8 @@ blanks. Lengths count bytes, so a character outside ASCII takes more
 than one; a cut inside such a character is not supported and fails.
 \item A number is first written with the format BEST12., right-aligned in 12
 characters (the documented conversion).
-\item A missing value (\code{NA}) is the blank value.
+\item A missing number (\code{NA_real_}, or a logical \code{NA}) is written with BEST12.,
+as \code{.} right-aligned; a character \code{NA} is the blank value.
 }
 }
 \examples{

@@ -288,7 +288,17 @@ chr_bytes_back <- function(x) {
   out
 }
 
-as_sas_chr <- function(x) if (is.numeric(x)) sas_fmt_best(x, 12L) else x
+# A value as SAS character text: a number written with BEST12., a character
+# NA as the blank value (a SAS character value is never missing).
+as_sas_chr <- function(x) {
+  if (is.numeric(x)) {
+    return(sas_fmt_best(x, 12L))
+  }
+  if (is.character(x) && anyNA(x)) {
+    x[is.na(x)] <- ""
+  }
+  x
+}
 
 # Comparisons -------------------------------------------------------------
 
@@ -298,7 +308,8 @@ recycle2 <- function(a, b) {
 }
 
 chr_cmp <- function(a, b) {
-  ab <- recycle2(chr_rtrim(a), chr_rtrim(b))
+  # NA is the blank value
+  ab <- recycle2(chr_rtrim(as_sas_chr(a)), chr_rtrim(as_sas_chr(b)))
   a <- ab[[1]]
   b <- ab[[2]]
   n <- length(a)
@@ -2810,7 +2821,9 @@ sas_rt_carry <- function(values, sets, init) {
 #' DIF for row-wise code
 #' @export
 #' @keywords internal
-sas_rt_dif <- function(state, key, value, n = 1L) value - sas_rt_lag(state, key, value, n)
+sas_rt_dif <- function(state, key, value, n = 1L, .at = NULL) {
+  dif_value(value, sas_rt_lag(state, key, value, n), .at)
+}
 
 #' The element of a multi-dimensional array: subscripts `i` of dimensions
 #' with lower bounds `lo` and sizes `dims` (row-major)

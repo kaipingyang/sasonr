@@ -33,6 +33,8 @@ returns \code{TRUE}/\code{FALSE}, for \code{filter()}, \code{if_else()} or \code
 (\code{&}), \code{OR} (\code{|}) and \code{NOT} (\code{^}). They take truth values as \code{sas_true()}
 does and give the number 1 or 0, never missing: \verb{. and 1} is 0, \verb{not .}
 is 1. Both operands are evaluated.
+Like the comparisons, they give numbers: subset rows with
+\code{sas_true(sas_and(x, y))}, not with the 1/0 result itself.
 
 A character value used as a condition fails (in a SAS program it is
 converted to a number, with a NOTE).

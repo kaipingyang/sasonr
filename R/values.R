@@ -33,7 +33,14 @@
 # logical vector counts as numeric (NA is the missing value, TRUE/FALSE are 1
 # and 0).
 val_arg <- function(x, arg, fn) {
-  if (is.double(x) || is.character(x)) {
+  if (is.double(x)) {
+    return(x)
+  }
+  if (is.character(x)) {
+    # a character value is never missing in SAS: NA is the blank value
+    if (anyNA(x)) {
+      x[is.na(x)] <- ""
+    }
     return(x)
   }
   if (is.logical(x) || is.integer(x)) {
@@ -72,10 +79,10 @@ colon_arg <- function(colon, fn) {
 # The three-way comparison (sas_cmp(), runtime.R) of two SAS values, with the
 # colon modifier when `colon` is TRUE: -1, 0 or 1 per value.
 cmp3 <- function(x, y, colon, fn) {
-  if (!is.double(x) && !is.character(x)) {
+  if (!is.double(x)) {
     x <- val_arg(x, "x", fn)
   }
-  if (!is.double(y) && !is.character(y)) {
+  if (!is.double(y)) {
     y <- val_arg(y, "y", fn)
   }
   if (identical(colon, FALSE)) {
@@ -132,6 +139,13 @@ cmp_value <- function(op, x, y, colon, fn) {
 #' * The result is the number 1 (true) or 0 (false), never missing, as in a
 #'   SAS program. Use [sas_true()] to get `TRUE`/`FALSE` for `filter()` or
 #'   `if_else()`.
+#' * A character `NA` is the blank value (a SAS character value is never
+#'   missing): `sas_eq(NA_character_, " ")` is 1.
+#'
+#' Do not subset with the result directly: `df[sas_eq(df$x, "A"), ]` indexes
+#' the rows by the numbers 1 and 0 (row 1 for every match, no row for the
+#' others), not by a condition. Write `df[sas_true(sas_eq(df$x, "A")), ]` or
+#' `dplyr::filter(df, sas_true(sas_eq(x, "A")))`.
 #'
 #' `colon = TRUE` is the colon modifier (`=:`, `<:` ...): both values are cut
 #' to the length of the shorter one before the comparison, so
@@ -305,6 +319,8 @@ sas_between <- function(x, lo, hi) {
 #' (`&`), `OR` (`|`) and `NOT` (`^`). They take truth values as `sas_true()`
 #' does and give the number 1 or 0, never missing: `. and 1` is 0, `not .`
 #' is 1. Both operands are evaluated.
+#' Like the comparisons, they give numbers: subset rows with
+#' `sas_true(sas_and(x, y))`, not with the 1/0 result itself.
 #'
 #' A character value used as a condition fails (in a SAS program it is
 #' converted to a number, with a NOTE).
@@ -689,7 +705,9 @@ by_keys_change <- function(...) {
 #' `sas_f_lag(x, n)` is the SAS function LAGn called on every row: the value
 #' of `x` from `n` rows earlier, missing (blank for character values) on the
 #' first `n` rows. `sas_f_dif(x, n)` is DIFn, `x` minus its LAGn: missing
-#' where either is missing (a special missing value gives `.`).
+#' where either is missing (a special missing value gives `.`). A difference
+#' too large for a number gives a missing value and is a data error ("A
+#' number has become too large").
 #'
 #' In a SAS program LAG keeps one queue per call, which moves only when the
 #' call runs: `if c then y = lag(x);` is not `lag()` of the rows where `c` is
@@ -732,16 +750,32 @@ lag_n_arg <- function(n, fn) {
   as.integer(n)
 }
 
-# DIF: the value minus its lagged value (row-wise code calls it with the value
-# of the queue): missing where either is missing (`.`, also for a special
-# missing value).
-dif_value <- function(x, lagged) {
+# DIF, the one kernel of sas_f_dif() and of the queue of a DIF call in
+# row-by-row code (sas_rt_dif()): the value minus its lagged value.
+#   - missing where either is missing, always the ordinary missing value `.`
+#     (also for a special missing value), without a missing-value NOTE;
+#   - a difference too large for a number is a data error: per value the
+#     NOTE "A number has become too large" (at the place `.at` of the call
+#     when translated code gives it), the place in the step's
+#     "Mathematical operations could not be performed" NOTE, `_ERROR_`, and
+#     a missing result.
+dif_value <- function(x, lagged, .at = NULL) {
   r <- x - lagged
   if (anyNA(r)) {
     r[is.na(r)] <- NA_real_
   }
-  if (any(is.infinite(r))) {
-    abort_unsupported("DIF whose subtraction overflows")
+  big <- is.infinite(r)
+  if (any(big)) {
+    note <- paste0(
+      "NOTE: A number has become too large",
+      at_text(.at),
+      ". The number is >1.80E+308 or <-1.80E+308."
+    )
+    for (k in seq_len(sum(big))) {
+      rt_error(note)
+    }
+    note_math(.at, sum(big))
+    r[big] <- NA_real_
   }
   r
 }
@@ -758,11 +792,13 @@ dif_value <- function(x, lagged) {
 #'   than one; a cut inside such a character is not supported and fails.
 #' * A number is first written with the format BEST12., right-aligned in 12
 #'   characters (the documented conversion).
-#' * A missing value (`NA`) is the blank value.
+#' * A missing number (`NA_real_`, or a logical `NA`) is written with BEST12.,
+#'   as `.` right-aligned; a character `NA` is the blank value.
 #'
 #' @param x A character or numeric vector.
-#' @param length The length of the variable in bytes: a whole number (or one
-#'   per value).
+#' @param length The length of the variable in bytes: a whole number from
+#'   0, or one per value (`x` and `length` are then recycled to the longer of
+#'   the two).
 #' @return A character vector.
 #' @family SAS operators and values
 #' @examples
@@ -800,7 +836,13 @@ char_value <- function(x, len) {
     )
   }
   if (is.logical(x) && all(is.na(x))) {
-    x <- rep("", length(x))
+    x <- as.numeric(x)
+  }
+  if (length(len) != 1L) {
+    # one length per value: both recycled to the longer one
+    n <- if (!length(x) || !length(len)) 0L else max(length(x), length(len))
+    x <- rep_len(x, n)
+    len <- rep_len(len, n)
   }
   if (is.numeric(x)) {
     x <- sas_fmt_best(x, 12L)
@@ -881,6 +923,6 @@ sas_cumsum <- function(x, init = 0) {
       class = "sasonr_error"
     )
   }
-  inc <- sas_rt_sum_incr(as.numeric(x), init, NULL, length(x))
-  sas_rt_sum_total(collapse::fcumsum(inc, na.rm = TRUE))
+  # the running total of the sum statement of translated code
+  sas_rt_cumsum(as.numeric(x), init, length(x))
 }

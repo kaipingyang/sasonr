@@ -4,7 +4,7 @@
 \alias{sas_rt_dif}
 \title{DIF for row-wise code}
 \usage{
-sas_rt_dif(state, key, value, n = 1L)
+sas_rt_dif(state, key, value, n = 1L, .at = NULL)
 }
 \description{
 DIF for row-wise code

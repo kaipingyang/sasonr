@@ -48,7 +48,14 @@ with blanks to its length. Characters are ordered by their bytes.
 \item The result is the number 1 (true) or 0 (false), never missing, as in a
 SAS program. Use \code{\link[=sas_true]{sas_true()}} to get \code{TRUE}/\code{FALSE} for \code{filter()} or
 \code{if_else()}.
+\item A character \code{NA} is the blank value (a SAS character value is never
+missing): \code{sas_eq(NA_character_, " ")} is 1.
 }
+
+Do not subset with the result directly: \code{df[sas_eq(df$x, "A"), ]} indexes
+the rows by the numbers 1 and 0 (row 1 for every match, no row for the
+others), not by a condition. Write \code{df[sas_true(sas_eq(df$x, "A")), ]} or
+\code{dplyr::filter(df, sas_true(sas_eq(x, "A")))}.
 
 \code{colon = TRUE} is the colon modifier (\verb{=:}, \verb{<:} ...): both values are cut
 to the length of the shorter one before the comparison, so
