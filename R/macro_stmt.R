@@ -928,12 +928,39 @@ mac_raw <- function(src, a, b) {
   trimws(chartr("\n\t", "  ", if (b >= a) src_text(src, a, b) else ""))
 }
 
+# OPTIONS SYMBOLGEN: `SYMBOLGEN:  Macro variable NAME resolves to value` for
+# each macro variable reference resolved (open code and macros).  An empty or
+# quoted value, a line longer than LINESIZE, && and &= references are not
+# implemented (they fail loud).
+mac_symbolgen <- function(ses, name, v) {
+  if (!isTRUE(ses$symbolgen)) {
+    return(invisible())
+  }
+  txt <- paste0("SYMBOLGEN:  Macro variable ", toupper(name), " resolves to ", v)
+  if (
+    !nzchar(trimws(v)) ||
+      !identical(mq_unmask(v), v) ||
+      grepl("[\n\t]", v) ||
+      nchar(txt) > rt_linesize()
+  ) {
+    abort_unsupported(
+      paste0("OPTIONS SYMBOLGEN for the value of ", toupper(name), " (empty, quoted or long)")
+    )
+  }
+  if (is.function(ses$on_mlogic)) {
+    ses$on_mlogic(chr_rtrim(txt))
+  }
+  invisible()
+}
+
 # The macro options of OPTIONS statement `g` (engine_global(),
 # engine_step_options()).
 macro_apply_options <- function(ses, g) {
   for (opt in g$opts) {
     switch(
       opt,
+      symbolgen = ses$symbolgen <- TRUE,
+      nosymbolgen = ses$symbolgen <- FALSE,
       mlogic = ses$mlogic <- TRUE,
       nomlogic = ses$mlogic <- FALSE,
       mlogicnest = ses$mlogicnest <- TRUE,

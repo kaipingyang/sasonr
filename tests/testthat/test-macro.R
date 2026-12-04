@@ -253,9 +253,9 @@ test_that("global statements take effect before the macro code that follows them
   expect_identical(msgs(sas_run("%let d = %sysfunc(mdy(2, 30, 2024));", session = s)), note)
   # an unsupported option fails loud at its own statement, before the macro call after it runs
   expect_error(
-    sas_run("options symbolgen; %macro m; %put yes; %mend; %m"),
+    sas_run("options nofmterr; %macro m; %put yes; %mend; %m"),
     class = "sasonr_unsupported",
-    regexp = "system option SYMBOLGEN"
+    regexp = "system option NOFMTERR"
   )
   # an option takes effect at its own statement, before the macro call after it runs
   r <- sas_run("options minoperator; %macro m; %if a in a b %then %put yes; %mend; %m")
@@ -329,7 +329,7 @@ test_that("the %SYSFUNC NOTE fails loud where the options in effect are not know
   }
   # an OPTIONS statement of the step that does not parse before the step runs
   expect_error(
-    sas_run(in_step("options minoperator;")),
+    sas_run(in_step("options nofmterr;")),
     class = "sasonr_unsupported",
     regexp = "whose effect before the step runs"
   )

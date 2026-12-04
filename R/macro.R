@@ -1096,6 +1096,9 @@ mp_amp <- function(src, ses, sink, mode, put_eq) {
   cp <- src$cp
   n <- src$n
   if (put_eq && src_at(src, i + 1L) == 61L) {
+    if (isTRUE(ses$symbolgen)) {
+      abort_unsupported("OPTIONS SYMBOLGEN with a &=name reference in %PUT")
+    }
     name <- src_word(src, i + 2L)
     src$i <- i + 2L + nchar(name)
     v <- mv_get(ses, name)
@@ -1155,6 +1158,9 @@ mp_resolve_amp_run <- function(text, ses) {
     while (k <= n) {
       c <- cp[k]
       if (c == 38L && k < n && cp[k + 1L] == 38L) {
+        if (isTRUE(ses$symbolgen)) {
+          abort_unsupported("OPTIONS SYMBOLGEN with a && reference")
+        }
         out[length(out) + 1L] <- "&"
         k <- k + 2L
         changed <- TRUE
@@ -1172,6 +1178,7 @@ mp_resolve_amp_run <- function(text, ses) {
           unresolved <- c(unresolved, name)
           out[length(out) + 1L] <- intToUtf8(cp[k:(j - 1L + dot)])
         } else {
+          mac_symbolgen(ses, name, v)
           out[length(out) + 1L] <- v
           changed <- TRUE
         }

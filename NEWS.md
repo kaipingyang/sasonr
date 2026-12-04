@@ -18,7 +18,7 @@ the development version provides.
     `C=`, `BOLD`, `ITALIC` ...). They do not change the listing; HTML and RTF
     output under them is not available yet.
   * `OPTIONS MLOGIC` (and `MLOGICNEST`) writes the macro trace lines to the
-    log.
+    log, `OPTIONS SYMBOLGEN` the values macro variable references resolve to.
   * `OPTIONS MINOPERATOR` and `MINDELIMITER=`, and the `%MACRO` options of
     the same names, turn on the macro `IN` and `#` operators.
   * `OPTIONS MISSING=` sets the character written for missing numeric values.

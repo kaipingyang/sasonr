@@ -50,6 +50,9 @@ options_ignorable <- c(
   # MLOGICNEST names the nested macros in its lines
   "mlogic",
   "mlogicnest",
+  # SYMBOLGEN writes the values macro variable references resolve to
+  # (mac_symbolgen(), macro_stmt.R)
+  "symbolgen",
   # MINOPERATOR and MINDELIMITER= turn on the macro IN operator (mac_eval())
   "minoperator",
   "nominoperator",

@@ -215,7 +215,7 @@ test_that("options without an effect on batch output run; the others fail loud",
   for (o in c(
     "options mergenoby=warn;",
     "options noxwait;",
-    "options symbolgen;",
+    "options nofmterr;",
     "options missing='ab';",
     "options orientation=sideways;"
   )) {
@@ -228,6 +228,26 @@ test_that("options without an effect on batch output run; the others fail loud",
   # the SAS autocall macros are not there without the SASAUTOS library
   expect_error(
     sas_run("options sasautos=('/no/such/dir'); %put %left(  a);"),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("OPTIONS SYMBOLGEN writes each resolved macro variable reference", {
+  r <- sas_run("options symbolgen;\n%let a = 1;\n%let b = &a&a;\n%put b=&b;")
+  expect_identical(
+    grep("^SYMBOLGEN", env_lines(r), value = TRUE),
+    c(
+      "SYMBOLGEN:  Macro variable A resolves to 1",
+      "SYMBOLGEN:  Macro variable A resolves to 1",
+      "SYMBOLGEN:  Macro variable B resolves to 11"
+    )
+  )
+  expect_error(
+    sas_run("options symbolgen; %let e = ; %put x&e.y;"),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run("options symbolgen; %let a1 = 1; %let i = 1; %put &&a&i;"),
     class = "sasonr_unsupported"
   )
 })
