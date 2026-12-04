@@ -1006,12 +1006,11 @@ cat_num_text <- function(a) {
   out[i32] <- sprintf("%.0f", a[i32])
   via32 <- which((whole & big) | (tiny & any(whole)))
   t32 <- sas_fmt_best(a[via32], 32L)
-  # BEST12.: fixed notation where it fits (best_fixed_vec()), else the engine
+  # BEST12. of the values with decimals (and of the whole numbers above 12
+  # digits when some value has decimals)
   fi <- which(num & !whole & !tiny)
-  f <- best_fixed_vec(a[fi], 12L)
-  out[fi] <- f
   long12 <- whole & !(abs(a) < 1e12 & nchar(sprintf("%.0f", a)) <= 12L)
-  via12 <- sort(c(which(tiny | (long12 & any(!whole))), fi[is.na(f)]))
+  via12 <- sort(c(which(tiny | (long12 & any(!whole))), fi))
   t12 <- sas_fmt_best(a[via12], 12L)
   k <- whole[via32]
   out[via32[k]] <- strip_both(t32[k])
@@ -1020,50 +1019,6 @@ cat_num_text <- function(a) {
   out
 }
 
-# BESTw. (w <= 15) in fixed notation of finite values with decimals of
-# magnitude 1E-5 or more, all at once: for each value the largest number of
-# decimals d (at most w - 1 and the 15 significant digits) whose text fits in
-# w columns once trailing zeros are dropped, as sas_fmt_best() chooses it
-# (one d at a time over all values).  NA where no fixed text fits or the text
-# rounds to 0 (sas_fmt_best() then writes the E form).
-best_fixed_vec <- function(v, w) {
-  n <- length(v)
-  s <- rep(NA_character_, n)
-  open <- rep(TRUE, n)
-  a <- abs(v)
-  intlen <- nchar(sprintf("%.0f", trunc(a)))
-  dmax <- pmax(0L, 15L - as.integer(floor(log10(a))) - 1L)
-  for (d in seq(w - 1L, 0L)) {
-    i <- which(open & d <= dmax & intlen + (d > 0L) + d + (v < 0) <= w)
-    if (!length(i)) {
-      next
-    }
-    cand <- strip_zeros(paste0(ifelse(v[i] < 0, "-", ""), display_text_vec(a[i], d)))
-    fit <- nchar(cand) <= w
-    zero <- fit & cand %in% c("0", "-0")
-    s[i[fit & !zero]] <- cand[fit & !zero]
-    open[i[fit]] <- FALSE
-  }
-  s
-}
-
-# display_round_text() of positive values with decimals (not whole numbers)
-# below 1E15 and d <= 14, all at once: t = fl(fl(a + h) * (1 + 2^-52)) with h
-# the double nearest 0.5 * 10^-d, its exact digits truncated to d decimals
-# and to 15 significant digits (14 - E decimals below 1, E the decimal
-# exponent of t).
-display_text_vec <- function(a, d) {
-  h <- as.numeric(paste0("5e-", d + 1L))
-  t <- (a + h) * (1 + .Machine$double.eps)
-  s <- sprintf("%.*f", d + 30L, t)
-  dot <- regexpr(".", s, fixed = TRUE)
-  ip <- substr(s, 1L, dot - 1L)
-  fr <- substr(s, dot + 1L, nchar(s))
-  lz <- attr(regexpr("^0*", fr), "match.length")
-  keep_dec <- ifelse(a >= 1 | t >= 1, pmax(0L, 15L - nchar(ip)), ifelse(lz == 0L, 14L, 15L + lz))
-  k <- pmin(d, keep_dec)
-  if (d > 0L) paste0(ip, ".", substr(fr, 1L, k), strrep("0", d - k)) else ip
-}
 cat_item <- function(a, trim) if (is.numeric(a)) cat_num_text(a) else trim(a)
 
 # The result buffer of CAT, CATS, CATT and CATX is as long as the target
@@ -1907,18 +1862,25 @@ strip_zeros <- function(s) ifelse(grepl(".", s, fixed = TRUE), sub("\\.?0+$", ""
 # 15-digit decimal, the digits round up exactly when the display value reaches
 # it).
 best_digits15 <- function(v, w) {
+  if (!length(v)) {
+    return(numeric())
+  }
   a <- abs(v)
-  intd <- if (a < 1) 1L else nchar(sprintf("%.0f", floor(a)))
-  dd <- max(15L - intd, 0L)
+  intd <- ifelse(a < 1, 1L, nchar(sprintf("%.0f", floor(a))))
+  dd <- pmax(15L - intd, 0L)
   s <- sprintf("%.*f", dd + 25L, display_value(a))
   dot <- regexpr(".", s, fixed = TRUE)
   keep <- paste0(substr(s, 1L, dot - 1L), substr(s, dot + 1L, dot + dd))
-  r <- as.numeric(paste0(
-    substr(keep, 1L, nchar(keep) - dd),
-    ".",
-    substring(keep, nchar(keep) - dd + 1L)
-  ))
-  if (v < 0) -r else r
+  nk <- nchar(keep)
+  r <- as.numeric(paste0(substr(keep, 1L, nk - dd), ".", substring(keep, nk - dd + 1L)))
+  ifelse(v < 0, -r, r)
+}
+
+# Significant digits shown by a BESTw. text (leading and trailing zeros and
+# the exponent not counted)
+best_sig <- function(s) {
+  d <- gsub("[^0-9]", "", sub("E.*$", "", s))
+  nchar(sub("0+$", "", sub("^0+", "", d)))
 }
 
 #' BESTw. format (right-aligned to width w)
@@ -1929,196 +1891,300 @@ sas_fmt_best <- function(x, w = 12L) {
   w <- vctrs::vec_cast(w %||% 12L, integer())
   code <- sas_miss_code(x)
   out <- character(length(x))
-  sig <- function(s) {
-    d <- gsub("[^0-9]", "", sub("E.*$", "", s))
-    nchar(sub("0+$", "", sub("^0+", "", d)))
+  err <- rep(NA_character_, length(x))
+  miss <- which(!is.na(code))
+  out[miss] <- miss_label(code[miss])
+  # -0 is written as 0
+  zero <- which(is.na(code) & x == 0)
+  out[zero] <- "0"
+  i <- which(is.na(code) & x != 0)
+  if (length(i)) {
+    r <- best_values(x[i], w)
+    out[i] <- r$text
+    err[i] <- r$err
   }
-  for (i in seq_along(x)) {
-    if (!is.na(code[i])) {
-      out[i] <- miss_label(code[i])
-      next
-    }
-    v <- x[i]
-    if (v == 0) {
-      # -0 is written as 0
-      out[i] <- "0"
-      next
-    }
-    if ((w <= 5L && abs(v) < 1) || (w <= 7L && abs(v) < 1e-3)) {
-      abort_unsupported(paste0(
+  # the first value (in order) whose text is not supported fails loud
+  raise_first(err)
+  # right-aligned in w columns (the texts are ASCII)
+  pad <- w - nchar(out)
+  pad[pad < 0L] <- 0L
+  paste0(strrep(" ", pad), out)
+}
+
+# BESTw. text of non-missing, non-zero values, all at once: list(text, err).
+# Each step works on the values without an error so far; err keeps the first
+# message of each value.
+best_values <- function(v, w) {
+  n <- length(v)
+  neg <- v < 0
+  err <- rep(NA_character_, n)
+  put_err <- function(i, msg) {
+    k <- is.na(err[i])
+    err[i[k]] <<- msg[k]
+  }
+  a <- abs(v)
+  nb <- which((w <= 5L & a < 1) | (w <= 7L & a < 1e-3))
+  if (length(nb)) {
+    put_err(
+      nb,
+      paste0(
         "BEST",
         w,
         ". for a value below 1 in magnitude (",
-        format(v, digits = 17),
+        fmt17(v[nb]),
         "): the narrow-width rules are not supported"
-      ))
-    }
-    if (w > 16 && v != trunc(v) && abs(v) >= 1e-5) {
-      # at most 15 digits are written (a leading 0 counts), truncating unless
-      # the value lies within the display fuzz below the next digit
-      v <- best_digits15(v, w)
-    }
-    s <- NA_character_
-    if (v == trunc(v) && abs(v) < 10^w) {
-      s <- sprintf("%.0f", v)
-      if (nchar(s) > w) s <- NA_character_
-    }
-    # at most 15 significant digits are shown
-    dmax <- if (v == 0) w - 1L else max(0L, 15L - as.integer(floor(log10(abs(v)))) - 1L)
-    if (is.na(s)) {
-      for (d in seq(min(w - 1L, dmax), 0L)) {
-        # skip widths that cannot fit before rounding (rounding adds at most one digit)
-        if (nchar(sprintf("%.0f", trunc(abs(v)))) + (d > 0) + d + (v < 0) > w) {
-          next
-        }
-        # above 15 columns a value below 1E-5 is written in E notation (below)
-        if (w > 15L && abs(v) < 1e-5) {
-          break
-        }
-        if (w > 16L) {
-          # above 16 columns v already holds the 15 digits (best_digits15):
-          # written as they are; dropping some of them is not supported
-          cand <- display_fixed(v, d, exact = TRUE)
-          if (as.numeric(cand) != v) {
-            abort_unsupported(paste0(
-              "BEST",
-              w,
-              ". of ",
-              format(v, digits = 17),
-              ": fewer than its 15 digits in fixed ",
-              "notation is not supported"
-            ))
-          }
-          cand <- strip_zeros(cand)
-        } else {
-          # the one display engine (half away from zero on the display value)
-          cand <- strip_zeros(display_fixed(v, d))
-        }
-        if (nchar(cand) <= w) {
-          if (cand %in% c("0", "-0") && v != 0) {
-            break
-          }
-          s <- cand
-          break
-        }
+      )
+    )
+  }
+  inf <- which(is.infinite(v))
+  if (length(inf)) {
+    put_err(inf, rep(paste0("BEST", w, ". of an infinite value: not supported"), length(inf)))
+  }
+  live <- function() is.na(err)
+  # above 16 columns at most 15 digits are written (a leading 0 counts),
+  # truncating unless the value lies within the display fuzz below the next
+  # digit
+  if (w > 16L) {
+    b <- which(live() & v != trunc(v) & a >= 1e-5)
+    v[b] <- best_digits15(v[b], w)
+    a <- abs(v)
+  }
+  s <- rep(NA_character_, n)
+  wh <- which(live() & v == trunc(v) & a < 10^w)
+  s[wh] <- sprintf("%.0f", v[wh])
+  s[wh[nchar(s[wh]) > w]] <- NA_character_
+  # fixed notation: the largest number of decimals d (at most 15 significant
+  # digits) whose text fits in w columns, one d at a time over all values;
+  # above 15 columns a value below 1E-5 is written in E notation (below)
+  f <- which(live() & is.na(s) & !(w > 15L & a < 1e-5))
+  if (length(f)) {
+    vf <- v[f]
+    af <- a[f]
+    ub <- 14L - as.integer(floor(log10(af)))
+    ub[ub < 0L] <- 0L
+    ub[ub > w - 1L] <- w - 1L
+    # widths that cannot fit before rounding are skipped (rounding adds at
+    # most one digit): a value takes part from its largest d that may fit
+    intlen <- nchar(sprintf("%.0f", trunc(af))) + neg[f]
+    top <- w - intlen - 1L
+    k <- top > ub
+    top[k] <- ub[k]
+    fopen <- rep(TRUE, length(f))
+    for (d in seq(max(top, 0L), 0L)) {
+      j <- which(fopen & (if (d > 0L) d <= top else intlen <= w))
+      if (!length(j)) {
+        next
       }
+      if (w > 16L) {
+        # above 16 columns v already holds the 15 digits (best_digits15):
+        # written as they are; dropping some of them is not supported
+        r <- display_fixed_v(vf[j], d, exact = TRUE)
+        ne <- which(is.na(r$err))
+        drop <- ne[as.numeric(r$text[ne]) != vf[j[ne]]]
+        if (length(drop)) {
+          r$err[drop] <- paste0(
+            "BEST",
+            w,
+            ". of ",
+            fmt17(vf[j[drop]]),
+            ": fewer than its 15 digits in fixed ",
+            "notation is not supported"
+          )
+        }
+      } else {
+        # the one display engine (half away from zero on the display value)
+        r <- display_fixed_v(vf[j], d)
+      }
+      e <- !is.na(r$err)
+      put_err(f[j[e]], r$err[e])
+      fopen[j[e]] <- FALSE
+      cand <- strip_zeros(r$text)
+      fit <- !e & nchar(cand) <= w
+      keep <- fit & !(cand %in% c("0", "-0"))
+      s[f[j[keep]]] <- cand[keep]
+      fopen[j[fit]] <- FALSE
     }
-    sci <- NA_character_
-    if (is.na(s) && abs(v) >= 1 && w <= 15L) {
-      # too large for fixed notation: the E form of w.d (integer mantissa allowed)
-      sci <- sci_fit(v, w)
+  }
+  sci <- rep(NA_character_, n)
+  tiny <- a < 1e-5
+  if (w <= 15L) {
+    # too large for fixed notation: the E form of w.d (integer mantissa
+    # allowed); else (values below 1 or below 1E-5) the E form of w.d too
+    g <- which(live() & (is.na(s) | tiny))
+    if (length(g)) {
+      r <- sci_fit_v(v[g], w)
+      put_err(g, r$err)
+      sci[g] <- r$text
+      big <- g[a[g] >= 1 & is.na(s[g])]
       # w.d writes an integer mantissa ("25E5"); for BEST6. of 2500000 the
       # choice between that and "2.5E6" is not supported
-      if (!is.na(sci) && grepl("^-?[0-9]{2,}E", sci)) {
-        abort_unsupported(paste0(
+      im <- big[!is.na(sci[big]) & grepl("^-?[0-9]{2,}E", sci[big])]
+      put_err(
+        im,
+        paste0(
           "BEST",
           w,
           ". of ",
-          format(v, digits = 17),
+          fmt17(v[im]),
           " in E notation with an integer mantissa (",
-          sci,
+          sci[im],
           "): not supported"
-        ))
-      }
-    } else if ((is.na(s) || abs(v) < 1e-5) && w > 15L) {
-      # wide widths: as many mantissa decimals k as fit in w (at most 14
-      # significant digits): k >= 13 the 14-digit rule (e14_digits, k passed
-      # on), k <= 12 sci_dec_text; a text that still does not fit fails loud
-      ex0 <- as.integer(sub("^.*e", "", sprintf("%.13e", abs(v))))
-      k <- w - (v < 0) - 3L - (ex0 < 0) - nchar(as.character(abs(ex0)))
-      # BEST16.-BEST19. and k = 13: the choice of k and the 14th-digit carry
-      # are not supported (fail loud), except for mantissas of at most 4
-      # significant digits (BEST16. of -1E15, 1E20, 1.234E-7, 1E-10), where
-      # every k >= 3 and every carry rule give the same text
-      if (
-        (w <= 19L || k == 13L) &&
-          nchar(sub("0+$", "", gsub("[^0-9]", "", sub("e.*$", "", sprintf("%.14e", abs(v)))))) > 4L
-      ) {
-        abort_unsupported(paste0(
-          "BEST",
-          w,
-          ". of ",
-          format(v, digits = 17),
-          " in E notation",
-          if (w <= 19L) " at widths 16-19" else " with 13 mantissa decimals",
-          ": not supported"
-        ))
-      }
-      if (k >= 13L) {
-        g <- e14_digits(NULL, v, k)
-        m <- g$keep
-        m <- sub("0+$", "", m)
-        m <- if (nchar(m) > 1L) paste0(substr(m, 1L, 1L), ".", substring(m, 2L)) else m
-        sci <- paste0(if (v < 0) "-", m, "E", if (g$ex < 0) "-", abs(g$ex))
-      } else {
-        sci <- sci_dec_text(v, k)$text
-      }
-      if (nchar(sci) > w) {
-        abort_unsupported(paste0(
-          "BEST",
-          w,
-          ". of ",
-          format(v, digits = 17),
-          ": the E form ",
-          sci,
-          " does not fit (not supported)"
-        ))
-      }
-    } else if (is.na(s) || (v != 0 && abs(v) < 1e-5)) {
-      # the E form of w.d (sci_fit): as many mantissa decimals as fit, or an
-      # integer mantissa when fewer than three digits fit and it shows more
-      sci <- sci_fit(v, w)
-      if (!is.na(sci) && abs(v) < 1) {
-        # below 1: when the decimal mantissa has room for fewer than three
-        # digits (trailing zeros counted), an integer mantissa with a negative
-        # exponent that shows more digits, or as many in fewer columns, is
-        # written instead (-102E-14, -16E-13); the rule holds for
-        # BEST8.-BEST12. and is applied at every width that reaches here
-        kfit <- -1L
-        for (k in seq(min(w - 2L, 12L), 0L)) {
-          e <- sci_dec_text(v, k)
-          if ((v < 0) + (k + 1L) + (k > 0) + 1L + nchar(as.character(e$ex)) <= w) {
-            kfit <- k
-            break
-          }
-        }
-        alt <- NA_character_
-        if (kfit >= 0L && kfit + 1L < 3L) {
-          for (nd in 2:min(13L, w)) {
-            e <- sci_dec_text(v, nd - 1L)
-            digits <- gsub(".", "", e$mant, fixed = TRUE)
-            d2 <- sub("0+$", "", digits)
-            t <- paste0(if (v < 0) "-", d2, "E", e$ex - (nchar(d2) - 1L))
-            if (nchar(t) > w || nchar(d2) < sig(sci)) {
-              next
-            }
-            if (nchar(d2) > sig(sci) || nchar(t) < nchar(sci)) {
-              if (
-                is.na(alt) || sig(t) > sig(alt) || (sig(t) == sig(alt) && nchar(t) < nchar(alt))
-              ) {
-                alt <- t
-              }
-            }
-          }
-        }
-        if (!is.na(alt)) sci <- alt
+        )
+      )
+      below1 <- setdiff(g, big)
+      below1 <- below1[live()[below1] & !is.na(sci[below1]) & a[below1] < 1]
+      if (length(below1)) {
+        sci[below1] <- best_below1(v[below1], w, sci[below1], put_err, below1)
       }
     }
-    # tiny values: E notation when it shows at least as many significant digits
-    # (BEST12. of 1E-6 is 1E-6; below 1E-5 the E form wins a tie at every
-    # width; at widths above 15 a value below 1E-5 is written in E notation)
-    if (
-      !is.na(sci) &&
-        (is.na(s) ||
-          sig(sci) > sig(s) ||
-          (abs(v) < 1e-5 && sig(sci) >= sig(s)) ||
-          (w > 15L && abs(v) < 1e-5))
-    ) {
-      s <- sci
+  } else {
+    g <- which(live() & (is.na(s) | tiny))
+    if (length(g)) {
+      sci[g] <- best_wide_e(v[g], w, put_err, g)
     }
-    out[i] <- if (is.na(s)) strrep("*", w) else s
   }
-  formatC(out, width = w)
+  # tiny values: E notation when it shows at least as many significant digits
+  # (BEST12. of 1E-6 is 1E-6; below 1E-5 the E form wins a tie at every
+  # width; at widths above 15 a value below 1E-5 is written in E notation)
+  ch <- which(live() & !is.na(sci))
+  if (length(ch)) {
+    ss <- s[ch]
+    sg_sci <- best_sig(sci[ch])
+    sg_s <- best_sig(ifelse(is.na(ss), "", ss))
+    use <- is.na(ss) | sg_sci > sg_s | (tiny[ch] & sg_sci >= sg_s) | (w > 15L & tiny[ch])
+    s[ch[use]] <- sci[ch[use]]
+  }
+  text <- s
+  text[is.na(s)] <- strrep("*", w)
+  text[!live()] <- NA_character_
+  list(text = text, err = err)
+}
+
+# Below 1 (BESTw., w <= 15): when the decimal mantissa has room for fewer
+# than three digits (trailing zeros counted), an integer mantissa with a
+# negative exponent that shows more digits, or as many in fewer columns, is
+# written instead (-102E-14, -16E-13); the rule holds for BEST8.-BEST12. and
+# is applied at every width that reaches here.  `idx` are the positions of v
+# for put_err().
+best_below1 <- function(v, w, sci, put_err, idx) {
+  n <- length(v)
+  ok <- rep(TRUE, n)
+  neg <- v < 0
+  pre <- sci_digits_v(v)
+  fail <- function(j, e) {
+    if (!length(j)) {
+      return()
+    }
+    b <- which(!is.na(e))
+    put_err(idx[j[b]], e[b])
+    ok[j[b]] <<- FALSE
+  }
+  # the largest k (mantissa decimals) whose E form fits
+  kfit <- rep(-1L, n)
+  open <- rep(TRUE, n)
+  for (k in seq(min(w - 2L, 12L), 0L)) {
+    j <- which(open & ok)
+    if (!length(j)) {
+      break
+    }
+    e <- sci_dec_v(v[j], k, pre = sci_digits_sub(pre, j))
+    fail(j, e$err)
+    fits <- is.na(e$err) & neg[j] + (k + 1L) + (k > 0L) + 1L + nchar(as.character(e$ex)) <= w
+    kfit[j[fits]] <- k
+    open[j[fits]] <- FALSE
+  }
+  alt <- rep(NA_character_, n)
+  sg <- best_sig(sci)
+  for (nd in 2:min(13L, w)) {
+    j <- which(ok & kfit >= 0L & kfit + 1L < 3L)
+    if (!length(j)) {
+      break
+    }
+    e <- sci_dec_v(v[j], nd - 1L, pre = sci_digits_sub(pre, j))
+    fail(j, e$err)
+    digits <- gsub(".", "", e$mant, fixed = TRUE)
+    d2 <- sub("0+$", "", digits)
+    t <- paste0(ifelse(neg[j], "-", ""), d2, "E", e$ex - (nchar(d2) - 1L))
+    better <- is.na(e$err) &
+      nchar(t) <= w &
+      nchar(d2) >= sg[j] &
+      (nchar(d2) > sg[j] | nchar(t) < nchar(sci[j]))
+    aj <- alt[j]
+    st <- best_sig(t)
+    sa <- best_sig(ifelse(is.na(aj), "", aj))
+    take <- better & (is.na(aj) | st > sa | (st == sa & nchar(t) < nchar(aj)))
+    alt[j[take]] <- t[take]
+  }
+  ifelse(is.na(alt), sci, alt)
+}
+
+# Wide widths (w > 15): as many mantissa decimals k as fit in w (at most 14
+# significant digits): k >= 13 the 14-digit rule (e14_digits, k passed on),
+# k <= 12 sci_dec_text; a text that still does not fit fails loud.  `idx`
+# are the positions of v for put_err().
+best_wide_e <- function(v, w, put_err, idx) {
+  n <- length(v)
+  a <- abs(v)
+  neg <- v < 0
+  sgn <- ifelse(neg, "-", "")
+  out <- rep(NA_character_, n)
+  ok <- rep(TRUE, n)
+  fail <- function(j, e) {
+    if (!length(j)) {
+      return()
+    }
+    b <- which(!is.na(e))
+    put_err(idx[j[b]], e[b])
+    ok[j[b]] <<- FALSE
+  }
+  ex0 <- as.integer(sub("^.*e", "", sprintf("%.13e", a)))
+  k <- w - neg - 3L - (ex0 < 0) - nchar(as.character(abs(ex0)))
+  # BEST16.-BEST19. and k = 13: the choice of k and the 14th-digit carry
+  # are not supported (fail loud), except for mantissas of at most 4
+  # significant digits (BEST16. of -1E15, 1E20, 1.234E-7, 1E-10), where
+  # every k >= 3 and every carry rule give the same text
+  nsig <- nchar(sub("0+$", "", gsub("[^0-9]", "", sub("e.*$", "", sprintf("%.14e", a)))))
+  j <- which((w <= 19L | k == 13L) & nsig > 4L)
+  fail(
+    j,
+    paste0(
+      "BEST",
+      w,
+      ". of ",
+      fmt17(v[j]),
+      " in E notation",
+      if (w <= 19L) " at widths 16-19" else " with 13 mantissa decimals",
+      ": not supported"
+    )
+  )
+  j <- which(ok & k >= 13L)
+  if (length(j)) {
+    g <- e14_digits_v(v[j], k[j])
+    fail(j, g$err)
+    m <- sub("0+$", "", g$keep)
+    m <- ifelse(nchar(m) > 1L, paste0(substr(m, 1L, 1L), ".", substring(m, 2L)), m)
+    out[j] <- paste0(sgn[j], m, "E", ifelse(g$ex < 0, "-", ""), abs(g$ex))
+  }
+  for (kk in sort(unique(k[ok & k < 13L]))) {
+    j <- which(ok & k == kk)
+    e <- sci_dec_v(v[j], kk)
+    fail(j, e$err)
+    out[j] <- e$text
+  }
+  j <- which(ok & nchar(out) > w)
+  fail(
+    j,
+    paste0(
+      "BEST",
+      w,
+      ". of ",
+      fmt17(v[j]),
+      ": the E form ",
+      out[j],
+      " does not fit (not supported)"
+    )
+  )
+  out
 }
 
 # PUT ---------------------------------------------------------------------

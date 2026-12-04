@@ -998,3 +998,143 @@ test_that("INPUT reads different values per row like the row-wise implementation
     prev_input(c("0002", "2402", "9912"), "yymmn4.")
   )
 })
+
+# BESTw. -------------------------------------------------------------------
+
+# Values for the BESTw. engine: every magnitude, few and many digits, whole
+# numbers around 2^53, halves, powers of ten and two, 14-digit mantissas.
+fn_best_values <- function(n) {
+  k <- sample(9, n, replace = TRUE)
+  sgn <- sample(c(-1, 1), n, replace = TRUE)
+  x <- sgn * 10^runif(n, -25, 35)
+  m <- function(j) sum(k == j)
+  x[k == 1] <- round(x[k == 1], sample(0:16, m(1), replace = TRUE))
+  x[k == 2] <- signif(x[k == 2], sample(1:17, m(2), replace = TRUE))
+  x[k == 3] <- sgn[k == 3] * round(runif(m(3), 0, 1e6))
+  x[k == 4] <- sgn[k == 4] * sample(2^(-30:70), m(4), replace = TRUE)
+  x[k == 5] <- sgn[k == 5] *
+    (sample(0:2000, m(5), replace = TRUE) +
+      sample(c(0.5, 0.25, 0.125, 0.05, 0.005), m(5), replace = TRUE)) *
+    10^sample(-8:12, m(5), replace = TRUE)
+  x[k == 6] <- sgn[k == 6] * 10^sample(-20:33, m(6), replace = TRUE)
+  x[k == 7] <- sgn[k == 7] * runif(m(7)) * 10^sample(-7:2, m(7), replace = TRUE)
+  x[k == 8] <- sgn[k == 8] * (2^53 + sample(-5:5, m(8), replace = TRUE) * 2)
+  x[k == 9] <- sgn[k == 9] *
+    as.numeric(sprintf("%.14e", runif(m(9)))) *
+    10^sample(-12:20, m(9), replace = TRUE)
+  x[sample(n, n %/% 20)] <- 0
+  x[sample(n, n %/% 40)] <- -0
+  x[sample(n, n %/% 40)] <- sas_missing(".A")
+  x[sample(n, n %/% 40)] <- NA
+  x
+}
+
+test_that("BESTw. matches the value-by-value engine", {
+  set.seed(2024)
+  one <- function(f, v, w) {
+    tryCatch(f(v, w), error = function(e) paste0("ERR:", conditionMessage(e)))
+  }
+  for (w in 1:32) {
+    x <- fn_best_values(240)
+    old <- vapply(x, function(v) one(prev_sas_fmt_best, v, w), "", USE.NAMES = FALSE)
+    expect_identical(
+      vapply(x, function(v) one(sas_fmt_best, v, w), "", USE.NAMES = FALSE),
+      old,
+      info = paste("w", w)
+    )
+    # whole vectors: the texts, or the error of the first value that fails
+    for (ch in split(seq_along(x), ceiling(seq_along(x) / 24))) {
+      e <- grep("^ERR:", old[ch])
+      want <- if (length(e)) old[ch][e[1]] else old[ch]
+      expect_identical(one(sas_fmt_best, x[ch], w), want, info = paste("w", w))
+    }
+    ok <- !grepl("^ERR:", old)
+    expect_same_as_prev(sas_fmt_best(x[ok], w), prev_sas_fmt_best(x[ok], w), paste("w", w))
+  }
+  # edge values, empty and integer input
+  edge <- c(
+    fn_edge_num,
+    2^-21,
+    -2^-21,
+    4.76837158203125e-7,
+    1e15 + 0.5,
+    99999999999.5,
+    0.999999999999999,
+    9.9999999999999e-6,
+    1e-5,
+    123456789012345678,
+    2^60,
+    .Machine$double.xmax,
+    .Machine$double.xmin,
+    5e-324
+  )
+  for (w in c(1L, 6L, 8L, 12L, 16L, 20L, 32L)) {
+    for (v in edge) {
+      expect_same_as_prev(sas_fmt_best(v, w), prev_sas_fmt_best(v, w), paste(w, v))
+    }
+    expect_same_as_prev(sas_fmt_best(edge, w), prev_sas_fmt_best(edge, w), w)
+  }
+  expect_identical(sas_fmt_best(numeric(), 12L), prev_sas_fmt_best(numeric(), 12L))
+  expect_identical(sas_fmt_best(c(1L, -20L, NA), 8L), prev_sas_fmt_best(c(1L, -20L, NA), 8L))
+  # an infinite value fails loud (the previous engine stopped with an R error)
+  expect_error(sas_fmt_best(c(1, Inf), 12L), "infinite value", class = "sasonr_unsupported")
+})
+
+test_that("the display helpers match their value-by-value versions", {
+  set.seed(77)
+  x <- fn_best_values(150)
+  x <- x[!is.na(x)]
+  one <- function(expr) {
+    tryCatch(expr, error = function(e) paste0("ERR:", conditionMessage(e)))
+  }
+  for (d in c(0L, 1L, 2L, 3L, 4L, 6L, 9L, 12L, 14L, 15L, 16L)) {
+    for (edge in c("abort", "up")) {
+      for (exact in c(FALSE, TRUE)) {
+        for (v in x) {
+          expect_identical(
+            one(display_round_text(v, d, edge, exact)),
+            one(prev_display_round_text(v, d, edge, exact)),
+            info = paste(v, d, edge, exact)
+          )
+        }
+      }
+    }
+    for (v in x) {
+      expect_identical(one(display_fixed(v, d)), one(prev_display_fixed(v, d)), info = v)
+    }
+  }
+  for (k in c(0L, 1L, 2L, 5L, 12L, 13L, 14L, 16L)) {
+    for (v in x[x != 0]) {
+      for (edge in c("abort", "up")) {
+        expect_identical(
+          one(sci_dec_text(v, k, edge)),
+          one(prev_sci_dec_text(v, k, edge)),
+          info = paste(v, k, edge)
+        )
+      }
+    }
+  }
+  for (w in c(1L, 3L, 5L, 7L, 9L, 12L, 15L, 20L)) {
+    for (v in x[x != 0]) {
+      expect_identical(one(sci_fit(v, w)), one(prev_sci_fit(v, w)), info = paste(v, w))
+    }
+  }
+  # exact ties at the 15th digit (exact decimal values ending in 5)
+  ties <- c(2^-21, 2^-22, 3 * 2^-25, 1.00000000000005, 123456789012345 * 2^-10, 2^49 + 0.5)
+  for (v in c(ties, -ties)) {
+    for (k in 0:12) {
+      for (edge in c("abort", "up")) {
+        expect_identical(
+          one(sci_dec_text(v, k, edge)),
+          one(prev_sci_dec_text(v, k, edge)),
+          info = paste(v, k)
+        )
+      }
+    }
+  }
+  s <- c("0", "9", "99", "1299", "999999999999999", "123", "")
+  for (v in s) {
+    expect_identical(incr_decimal(v), prev_incr_decimal(v), info = v)
+  }
+  expect_identical(incr_decimal(s), vapply(s, prev_incr_decimal, "", USE.NAMES = FALSE))
+})

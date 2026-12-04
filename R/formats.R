@@ -524,48 +524,50 @@ fmt_e <- function(v, w, d) {
 # with 14 or more, r below the per-digit limit in `lim` is truncated; the
 # bands in between fail loud.
 e14_digits <- function(g, v, k = 14L) {
+  r <- e14_digits_v(v, k)
+  raise_first(r$err)
+  r[c("keep", "ex")]
+}
+
+# e14_digits() of a whole vector: list(keep, ex, err)
+e14_digits_v <- function(v, k = 14L) {
+  n <- length(v)
+  if (n == 0L) {
+    return(list(keep = character(), ex = integer(), err = character()))
+  }
   a <- abs(v)
   s <- sprintf("%.*e", 40L, a)
   ex <- as.integer(sub("^.*e", "", s))
   dg <- gsub(".", "", sub("e.*$", "", s), fixed = TRUE)
   keep <- substr(dg, 1L, 14L)
   r <- as.numeric(paste0("0.", substring(dg, 15L)))
-  up <- if (k == 13L) {
-    if (r < 0.30) {
-      FALSE
-    } else if (r >= 0.55) {
-      TRUE
-    } else {
-      NA
-    }
-  } else {
-    # the smallest rest that carries, per leading digit (less 0.001): every
-    # rest below it is truncated
-    lim <- c(0.965, 0.954, 0.927, 0.920, 0.895, 0.880, 0.849, 0.846, 0.838)[as.integer(substr(
-      dg,
-      1L,
-      1L
-    ))]
-    if (r < lim) FALSE else NA
-  }
-  if (is.na(up)) {
-    abort_unsupported(paste0(
-      "E notation of ",
-      format(v, digits = 17),
-      " with 14 significant digits: the carry ",
-      "into the 14th digit (rest ",
-      format(r, digits = 3),
-      ") is not supported"
-    ))
-  }
-  if (up) {
-    keep <- incr_decimal(keep)
-    if (nchar(keep) > 14L) {
-      keep <- substr(keep, 1L, 14L)
-      ex <- ex + 1L
-    }
-  }
-  list(keep = keep, ex = ex)
+  k <- rep_len(k, n)
+  # the smallest rest that carries, per leading digit (less 0.001): every
+  # rest below it is truncated
+  lim <- c(0.965, 0.954, 0.927, 0.920, 0.895, 0.880, 0.849, 0.846, 0.838)
+  d1 <- as.integer(substr(dg, 1L, 1L))
+  lim <- lim[ifelse(d1 >= 1L, d1, NA_integer_)]
+  up <- ifelse(
+    k == 13L,
+    ifelse(r < 0.30, FALSE, ifelse(r >= 0.55, TRUE, NA)),
+    ifelse(r < lim, FALSE, NA)
+  )
+  err <- rep(NA_character_, n)
+  bad <- which(is.na(up))
+  err[bad] <- paste0(
+    "E notation of ",
+    fmt17(v[bad]),
+    " with 14 significant digits: the carry ",
+    "into the 14th digit (rest ",
+    vapply(r[bad], format, "", digits = 3),
+    ") is not supported"
+  )
+  u <- which(up %in% TRUE)
+  keep[u] <- incr_decimal(keep[u])
+  ov <- u[nchar(keep[u]) > 14L]
+  keep[ov] <- substr(keep[ov], 1L, 14L)
+  ex[ov] <- ex[ov] + 1L
+  list(keep = keep, ex = ex, err = err)
 }
 
 # PERCENTw.d: the number (x * 100, written as w.d would write it in w - 3
@@ -1095,6 +1097,10 @@ sas_format <- function(x, fmt = NULL) {
     fmt$d <- 4L
   }
   d <- if (is.na(fmt$d)) 0L else fmt$d
+  if (bn$base == "best") {
+    # BESTw. writes the whole vector at once (missing values included)
+    return(sas_fmt_best(x, w))
+  }
   code <- sas_miss_code(x)
   vapply(
     seq_along(x),

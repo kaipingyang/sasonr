@@ -1307,6 +1307,14 @@ the development version provides.
   control characters.
   stringi is now in Imports.
 
+* The BESTw. format writes a whole vector at once instead of value by value.
+  It is used by `PUT`, by numbers in `CAT*`, by numbers used as text (for
+  example in `SUBSTR` or `LENGTH`), by `INPUT` of a numeric value, and by
+  the listing and HTML output. Fixed and E notation, rounding, widths,
+  special missing values and -0 are unchanged, and so are the errors for
+  texts that are not supported. An infinite value from R now fails with an
+  "unsupported" error instead of an R error.
+
 * Every call of a `sas_f_*` function goes through the same checks, whoever
   makes it: R code, a step written by hand for `sas_data_step()`, or a
   translated program. Before, a call inside a running session was checked

@@ -407,109 +407,131 @@ sas_f_intz <- function(x) {
 # give a text of the same length.  `down_rel` is accepted for compatibility and
 # ignored (PERCENT follows the same rule on fl(100 |x|)).
 display_round_text <- function(v, d, edge = "abort", exact = FALSE, down_rel = 0) {
+  r <- display_round_v(v, d, edge = edge, exact = exact)
+  raise_first(r$err)
+  r$text
+}
+
+# Fail loud with the first message in `err` (NA: no error).  The vectorised
+# display helpers collect one message per value; the caller raises the one of
+# the first value, as a value-by-value loop would.
+raise_first <- function(err) {
+  i <- which(!is.na(err))
+  if (length(i)) {
+    abort_unsupported(err[i[1L]])
+  }
+  invisible()
+}
+
+# format(v, digits = 17) of each value on its own (format() of a vector uses
+# common digits)
+fmt17 <- function(v) vapply(v, format, "", digits = 17, USE.NAMES = FALSE)
+
+# Exact decimal digits of doubles (glibc prints the exact binary value):
+# integer part and the first `nd` fraction digits.
+digits_of_v <- function(x, nd) {
+  s <- sprintf("%.*f", nd, x)
+  dot <- regexpr(".", s, fixed = TRUE)
+  list(ip = substr(s, 1L, dot - 1L), fr = substring(s, dot + 1L))
+}
+
+# display_round_text() of a whole vector (d is one number):
+# list(text, err), err the message of a value whose rounding is not
+# supported (NA otherwise; only with edge = "abort").
+display_round_v <- function(v, d, edge = "abort", exact = FALSE) {
+  n <- length(v)
   a <- abs(v)
-  if (!is.finite(a)) {
-    return(NA_character_)
+  text <- rep(NA_character_, n)
+  err <- rep(NA_character_, n)
+  if (n == 0L) {
+    return(list(text = text, err = err))
   }
-  if (a == 0) {
-    return(paste0("0", if (d > 0L) paste0(".", strrep("0", d))))
-  }
-  not_supported <- function(why) {
-    if (!identical(edge, "abort")) {
-      return(TRUE)
-    }
-    abort_unsupported(paste0(
-      "format rounding of ",
-      format(v, digits = 17),
-      " to ",
-      d,
-      " decimals: ",
-      why
-    ))
-  }
+  abort <- identical(edge, "abort")
+  zeros <- if (d > 0L) paste0(".", strrep("0", d)) else ""
   fmt_d <- function(keep) {
-    if (d > 0) {
-      paste0(
-        substr(keep, 1L, nchar(keep) - d),
-        ".",
-        substr(keep, nchar(keep) - d + 1L, nchar(keep))
-      )
+    if (d > 0L) {
+      paste0(substr(keep, 1L, nchar(keep) - d), ".", substring(keep, nchar(keep) - d + 1L))
     } else {
       keep
     }
   }
-  # exact decimal digits of a double: integer part and fraction digits
-  digits_of <- function(x, nd) {
-    s <- sprintf("%.*f", nd, x) # glibc prints the exact binary value
-    dot <- regexpr(".", s, fixed = TRUE)
-    if (dot < 0) {
-      return(list(ip = s, fr = ""))
+  why <- function(i, msg) {
+    i <- i[is.na(err[i])]
+    if (abort && length(i)) {
+      err[i] <<- paste0("format rounding of ", fmt17(v[i]), " to ", d, " decimals: ", msg)
     }
-    list(ip = substr(s, 1L, dot - 1L), fr = substr(s, dot + 1L, nchar(s)))
   }
-  if (a == floor(a) && a >= 1 && !exact) {
+  open <- is.finite(a)
+  z <- which(open & a == 0)
+  text[z] <- paste0("0", zeros)
+  open[z] <- FALSE
+  if (!exact) {
     # integers are written with their exact digits (no decimals: supported
     # below 1E18; from 1E18 to 1E21 only at the listed point; elsewhere fail
     # loud, and callers that only need the width get the digits)
-    if (
-      (d == 0L && a < 1e18) ||
-        a < 1e15 ||
-        (d <= 3L && a < 2^53) ||
-        (d == 0L && a == 26745296926266265600)
-    ) {
-      return(paste0(sprintf("%.0f", a), if (d > 0L) paste0(".", strrep("0", d))))
-    }
-    if (d == 0L && a < 1e21) {
-      not_supported("an integer from 1E18 to 1E21 without decimals is not supported")
-      return(sprintf("%.0f", a))
-    }
-    if (a < 1e17) {
-      not_supported("an integer of 16 or more digits with more than 3 decimals is not supported")
-      return(paste0(sprintf("%.0f", a), ".", strrep("0", d)))
+    int <- open & a >= 1 & a == floor(a)
+    ok <- int &
+      ((d == 0L & a < 1e18) |
+        a < 1e15 |
+        (d <= 3L & a < 2^53) |
+        (d == 0L & a == 26745296926266265600))
+    i <- which(ok)
+    text[i] <- paste0(sprintf("%.0f", a[i]), zeros)
+    open[i] <- FALSE
+    if (any(int & !ok)) {
+      r1 <- which(int & !ok & d == 0L & a < 1e21)
+      why(r1, "an integer from 1E18 to 1E21 without decimals is not supported")
+      text[r1] <- sprintf("%.0f", a[r1])
+      r2 <- which(int & !ok & !(d == 0L & a < 1e21) & a < 1e17)
+      why(r2, "an integer of 16 or more digits with more than 3 decimals is not supported")
+      text[r2] <- paste0(sprintf("%.0f", a[r2]), ".", strrep("0", d))
+      open[c(r1, r2)] <- FALSE
     }
   }
-  if (a >= 1e17) {
-    return(NA_character_)
+  open <- open & a < 1e17
+  i <- which(open)
+  if (!length(i)) {
+    return(list(text = text, err = err))
   }
   if (exact) {
-    p <- digits_of(a, d + 30L)
+    p <- digits_of_v(a[i], d + 30L)
     keep <- paste0(p$ip, substr(p$fr, 1L, d))
-    f <- as.numeric(paste0("0.", substring(p$fr, d + 1L)))
-    return(fmt_d(if (f >= 0.5) incr_decimal(keep) else keep))
+    up <- as.numeric(paste0("0.", substring(p$fr, d + 1L))) >= 0.5
+    keep[up] <- incr_decimal(keep[up])
+    text[i] <- fmt_d(keep)
+    return(list(text = text, err = err))
   }
-  if (a >= 1e15 && d > 3L) {
-    not_supported("a non-integer of 1E15 or more with more than 3 decimals is not supported")
+  if (d > 3L) {
+    why(i[a[i] >= 1e15], "a non-integer of 1E15 or more with more than 3 decimals is not supported")
   }
-  if (a < 1) {
-    ea <- floor(log10(a))
-    if (10^(ea + 1) <= a) {
-      ea <- ea + 1
-    } # log10 rounding at a power of ten
-    if (d >= 15L && !(d <= 16L && ea <= -3L)) {
-      not_supported(
-        "15 or more decimals of a value below 0.01 in magnitude (16 or more below 1) are not supported"
-      )
-    }
+  if (d >= 15L) {
+    lo <- i[a[i] < 1]
+    ea <- floor(log10(a[lo]))
+    ea <- ifelse(10^(ea + 1) <= a[lo], ea + 1, ea) # log10 rounding at a power of ten
+    why(
+      lo[!(d <= 16L & ea <= -3L)],
+      "15 or more decimals of a value below 0.01 in magnitude (16 or more below 1) are not supported"
+    )
   }
+  ai <- a[i]
   h <- as.numeric(paste0("5e-", d + 1L))
-  t <- (a + h) * (1 + .Machine$double.eps)
-  if (!is.finite(t)) {
-    t <- a + h
-  } # the largest doubles (never with decimals)
-  p <- digits_of(t, d + 30L)
-  ip <- p$ip
-  if (a >= 1 || t >= 1) {
-    keep_dec <- max(0L, 15L - nchar(ip))
-  } else {
-    et <- -attr(regexpr("^0*", p$fr), "match.length") - 1L
-    keep_dec <- if (et == -1L) 14L else 14L - et
-    if (et <= -2L && d >= 15L && et > -3L) {
-      not_supported("the decimal exponent changes when the value is rounded")
-    }
+  t <- (ai + h) * (1 + .Machine$double.eps)
+  nf <- !is.finite(t)
+  t[nf] <- ai[nf] + h # the largest doubles (never with decimals)
+  p <- digits_of_v(t, d + 30L)
+  ge1 <- ai >= 1 | t >= 1
+  et <- -attr(regexpr("^0*", p$fr), "match.length") - 1L
+  keep_dec <- 14L - et
+  keep_dec[et == -1L] <- 14L
+  keep_dec[ge1] <- 15L - nchar(p$ip[ge1])
+  keep_dec[keep_dec < 0L] <- 0L
+  if (d >= 15L) {
+    why(i[!ge1 & et <= -2L & et > -3L], "the decimal exponent changes when the value is rounded")
   }
-  k <- min(d, keep_dec)
-  fr <- paste0(substr(p$fr, 1L, k), strrep("0", d - k))
-  fmt_d(paste0(ip, fr))
+  k <- keep_dec
+  k[k > d] <- d
+  text[i] <- fmt_d(paste0(p$ip, substr(p$fr, 1L, k), strrep("0", d - k)))
+  list(text = text, err = err)
 }
 
 # The value SAS 9.4 formats: |x| * (1 + 2^-52) rounded to a double (BEST32.
@@ -535,22 +557,18 @@ digits15 <- function(keep) {
 
 # Add one to a string of decimal digits (keeps at least d+1 digits).
 incr_decimal <- function(s) {
-  x <- as.integer(strsplit(s, "")[[1]])
-  i <- length(x)
-  repeat {
-    if (i == 0) {
-      x <- c(1L, x)
-      break
-    }
-    if (x[i] < 9L) {
-      x[i] <- x[i] + 1L
-      break
-    }
-    x[i] <- 0L
-    i <- i - 1L
+  if (!length(s)) {
+    return(character())
   }
-  s <- paste(x, collapse = "")
-  s
+  L <- nchar(s)
+  n9 <- attr(regexpr("9*$", s), "match.length")
+  z <- strrep("0", n9)
+  all9 <- n9 == L
+  out <- paste0("1", z)
+  j <- which(!all9)
+  last <- as.integer(substr(s[j], L[j] - n9[j], L[j] - n9[j]))
+  out[j] <- paste0(substr(s[j], 1L, L[j] - n9[j] - 1L), last + 1L, z[j])
+  out
 }
 
 # Exact significant decimal digits of a finite positive double, computed from
@@ -617,17 +635,26 @@ exact_significant_digits <- function(a) {
 # to zero ("-0.00").  Values of 1E17 or more have no
 # supported fixed-point text: fail loud.
 display_fixed <- function(v, d, edge = "abort", exact = FALSE) {
-  t <- display_round_text(v, d, edge = edge, exact = exact)
-  if (is.na(t)) {
-    abort_unsupported(paste0(
+  r <- display_fixed_v(v, d, edge = edge, exact = exact)
+  raise_first(r$err)
+  r$text
+}
+
+# display_fixed() of a whole vector: list(text, err)
+display_fixed_v <- function(v, d, edge = "abort", exact = FALSE) {
+  r <- display_round_v(v, d, edge = edge, exact = exact)
+  big <- which(is.na(r$text) & is.na(r$err))
+  if (length(big)) {
+    r$err[big] <- paste0(
       "fixed-point display of ",
-      format(v, digits = 17),
+      fmt17(v[big]),
       " with ",
       d,
       " decimals: values of 1E17 or more are not supported"
-    ))
+    )
   }
-  paste0(if (v < 0) "-", t)
+  r$text <- paste0(c("", "-")[(v < 0) + 1L], r$text)
+  r
 }
 
 # Scientific forms used when a number does not fit its width (w.d, Z,
@@ -635,74 +662,134 @@ display_fixed <- function(v, d, edge = "abort", exact = FALSE) {
 #   sci_dec_text(v, k)  "-1.23E6", "5E-4"   (k mantissa decimals: 14 significant
 #                                             digits, then half up to k decimals)
 sci_dec_text <- function(v, k, edge = "abort") {
+  r <- sci_dec_v(v, k, edge = edge)
+  raise_first(r$err)
+  r[c("text", "sig", "mant", "ex")]
+}
+
+# k + 1 digits of the digit strings `dg` (decimal exponents `ex`), half up
+round_k_v <- function(dg, ex, k) {
+  keep <- substr(dg, 1L, k + 1L)
+  up <- which(substr(dg, k + 2L, k + 2L) >= "5")
+  keep[up] <- incr_decimal(keep[up])
+  ov <- which(nchar(keep) > k + 1L)
+  keep[ov] <- substr(keep[ov], 1L, k + 1L)
+  ex[ov] <- ex[ov] + 1L
+  list(keep = keep, ex = ex)
+}
+
+# Whether the positive double `a` is exactly N * 10^e (N an integer below
+# 1E15, e an integer): N * 10^e = (N * 5^e) * 2^e for e >= 0, (N / 5^-e) *
+# 2^e for e < 0, exact in double arithmetic when N * 5^e is below 2^53 and
+# 5^-e divides N.
+exact_decimal <- function(a, N, e) {
+  out <- logical(length(a))
+  p <- which(e >= 0)
+  q <- N[p] * 5^e[p]
+  out[p] <- q < 2^53 & q * 2^e[p] == a[p]
+  m <- which(e < 0)
+  p5 <- 5^-e[m]
+  out[m] <- N[m] %% p5 == 0 & (N[m] / p5) * 2^e[m] == a[m]
+  out
+}
+
+# The k-independent part of sci_dec_v(): the sign, the 14 significant digits
+# (dg, exponent ex) and, for an exact tie at the 15th digit, its lower 14
+# digits (lo, exponent ex17; NA otherwise).  An exact tie at the 15th digit
+# (2^-21 = 4.76837158203125E-7): if the exact binary value ends at 15
+# significant digits with a trailing 5, the 14-digit rounding step is
+# ambiguous.  The 17-digit pre-check finds the candidates; exact_decimal()
+# decides with exact double arithmetic (sprintf beyond 17 significant digits
+# is exact only on glibc).
+sci_digits_v <- function(v) {
   a <- abs(v)
+  s <- sprintf("%.13e", a)
+  s17 <- sprintf("%.16e", a)
+  d17 <- gsub(".", "", sub("e.*$", "", s17), fixed = TRUE)
+  lo <- rep(NA_character_, length(v))
+  ex17 <- rep(NA_integer_, length(v))
+  c5 <- which(substr(d17, 15L, 15L) == "5" & substr(d17, 16L, 17L) == "00")
+  if (length(c5)) {
+    e <- as.integer(sub("^.*e", "", s17[c5]))
+    tie <- exact_decimal(a[c5], as.numeric(substr(d17[c5], 1L, 15L)), e - 14L)
+    lo[c5[tie]] <- substr(d17[c5[tie]], 1L, 14L)
+    ex17[c5[tie]] <- e[tie]
+  }
+  list(
+    sgn = c("", "-")[(v < 0) + 1L],
+    ex = as.integer(sub("^.*e", "", s)),
+    dg = gsub(".", "", sub("e.*$", "", s), fixed = TRUE),
+    lo = lo,
+    ex17 = ex17
+  )
+}
+
+# rows i of the result of sci_digits_v()
+sci_digits_sub <- function(pre, i) lapply(pre, `[`, i)
+
+# sci_dec_text() of a whole vector (k is one number): list(text, sig, mant,
+# ex, err); `pre` = sci_digits_v(v) when the caller already has it
+sci_dec_v <- function(v, k, edge = "abort", pre = NULL) {
+  n <- length(v)
+  if (n == 0L) {
+    return(list(
+      text = character(),
+      sig = integer(),
+      mant = character(),
+      ex = integer(),
+      err = character()
+    ))
+  }
   if (k >= 13L) {
     # at most 14 significant digits
-    g <- e14_digits(NULL, v, k)
-    ex <- g$ex
+    sgn <- c("", "-")[(v < 0) + 1L]
+    g <- e14_digits_v(v, k)
     keep <- paste0(g$keep, strrep("0", k - 13L))
     m <- paste0(substr(keep, 1L, 1L), ".", substring(keep, 2L))
     ms <- sub("\\.$", "", sub("0+$", "", m))
     return(list(
-      text = paste0(if (v < 0) "-", ms, "E", if (ex < 0) "-", abs(ex)),
+      text = paste0(sgn, ms, "E", c("", "-")[(g$ex < 0) + 1L], abs(g$ex)),
       sig = nchar(gsub(".", "", ms, fixed = TRUE)),
       mant = m,
-      ex = ex
+      ex = g$ex,
+      err = g$err
     ))
   }
+  pre <- pre %||% sci_digits_v(v)
+  err <- rep(NA_character_, n)
   # Ew. with w = 7..19 (values from 2^-61 to 2^60): sasonr rounds the value
   # to 14 significant digits (correctly, from its exact binary value), then
   # those digits half up to k mantissa decimals (a double rounding).
-  s <- sprintf("%.13e", a)
-  ex <- as.integer(sub("^.*e", "", s))
-  dg <- gsub(".", "", sub("e.*$", "", s), fixed = TRUE)
-  round_k <- function(dg, ex) {
-    keep <- substr(dg, 1L, k + 1L)
-    if (substr(dg, k + 2L, k + 2L) >= "5") {
-      keep <- incr_decimal(keep)
-    }
-    if (nchar(keep) > k + 1L) {
-      keep <- substr(keep, 1L, k + 1L)
-      ex <- ex + 1L
-    }
-    list(keep = keep, ex = ex)
-  }
-  r <- round_k(dg, ex)
-  # An exact tie at the 15th digit (2^-21 = 4.76837158203125E-7): if the exact
-  # binary value ends at 15 significant digits with a trailing 5, the 14-digit
-  # rounding step is ambiguous (no direction is implemented) - fail loud when
-  # the two directions give different digits.  Detect it from exact arithmetic:
-  # sprintf beyond 17 significant digits is exact only on glibc, the Windows
-  # UCRT prints the tail from a truncated approximation (a value ending in
-  # ...450000 then looks like ...4499999).  The 17-digit pre-check is cheap
-  # and only candidates reach the exact expansion.
-  d17 <- gsub(".", "", sub("e.*$", "", sprintf("%.16e", a)), fixed = TRUE)
-  if (substr(d17, 15L, 15L) == "5" && substr(d17, 16L, 17L) == "00") {
-    sig <- exact_significant_digits(a)
-    if (nchar(sig$digits) == 15L && substr(sig$digits, 15L, 15L) == "5") {
-      ex30 <- sig$ex
-      lo <- substr(sig$digits, 1L, 14L)
-      hi <- incr_decimal(lo)
-      ehi <- ex30
-      if (nchar(hi) > 14L) {
-        hi <- substr(hi, 1L, 14L)
-        ehi <- ehi + 1L
+  r <- round_k_v(pre$dg, pre$ex, k)
+  # an exact tie at the 15th digit: fail loud when the two directions give
+  # different digits
+  c5 <- which(!is.na(pre$lo))
+  if (length(c5)) {
+    lo <- pre$lo[c5]
+    ex17 <- pre$ex17[c5]
+    hi <- incr_decimal(lo)
+    ehi <- ex17
+    ov <- nchar(hi) > 14L
+    hi[ov] <- substr(hi[ov], 1L, 14L)
+    ehi[ov] <- ehi[ov] + 1L
+    r_lo <- round_k_v(lo, ex17, k)
+    r_hi <- round_k_v(hi, ehi, k)
+    two <- r_lo$keep != r_hi$keep | r_lo$ex != r_hi$ex
+    c5 <- c5[two]
+    if (identical(edge, "abort")) {
+      if (length(c5)) {
+        err[c5] <- paste0(
+          "E notation of ",
+          fmt17(v[c5]),
+          " with ",
+          k,
+          " mantissa decimals: an exact tie ",
+          "at the 15th significant digit is not supported"
+        )
       }
-      r_lo <- round_k(lo, ex30)
-      r_hi <- round_k(hi, ehi)
-      if (!identical(r_lo, r_hi)) {
-        if (identical(edge, "abort")) {
-          abort_unsupported(paste0(
-            "E notation of ",
-            format(v, digits = 17),
-            " with ",
-            k,
-            " mantissa decimals: an exact tie ",
-            "at the 15th significant digit is not supported"
-          ))
-        }
-        r <- r_hi
-      }
+    } else {
+      r$keep[c5] <- r_hi$keep[two]
+      r$ex[c5] <- r_hi$ex[two]
     }
   }
   keep <- r$keep
@@ -710,10 +797,11 @@ sci_dec_text <- function(v, k, edge = "abort") {
   m <- if (k > 0) paste0(substr(keep, 1L, 1L), ".", substring(keep, 2L)) else keep
   ms <- if (k > 0) sub("\\.$", "", sub("0+$", "", m)) else m
   list(
-    text = paste0(if (v < 0) "-", ms, "E", if (ex < 0) "-", abs(ex)),
+    text = paste0(pre$sgn, ms, "E", c("", "-")[(ex < 0) + 1L], abs(ex)),
     sig = nchar(gsub(".", "", ms, fixed = TRUE)),
     mant = m,
-    ex = ex
+    ex = ex,
+    err = err
   )
 }
 
@@ -722,70 +810,91 @@ sci_dec_text <- function(v, k, edge = "abort") {
 # shows fewer than three significant digits and an integer mantissa
 # ("123E9") shows more.  NA when nothing fits.
 sci_fit <- function(v, w) {
+  r <- sci_fit_v(v, w)
+  raise_first(r$err)
+  r$text
+}
+
+# sci_fit() of a whole vector (w is one number): list(text, err); one round
+# per number of mantissa decimals k, over the values not yet written
+sci_fit_v <- function(v, w) {
+  n <- length(v)
+  text <- rep(NA_character_, n)
+  err <- rep(NA_character_, n)
+  open <- rep(TRUE, n)
+  sgn <- c("", "-")[(v < 0) + 1L]
+  pre <- sci_digits_v(v)
+  at <- function(idx) sci_digits_sub(pre, idx)
   for (k in seq(max(w - 3L, 0L), 0L)) {
-    if (nchar(sci_dec_text(v, k, edge = "up")$text) > w) {
+    i <- which(open)
+    if (!length(i)) {
+      break
+    }
+    up <- sci_dec_v(v[i], k, edge = "up", pre = at(i))
+    e <- !is.na(up$err)
+    err[i[e]] <- up$err[e]
+    open[i[e]] <- FALSE
+    i <- i[!e & nchar(up$text) <= w]
+    if (!length(i)) {
       next
     }
-    dec <- sci_dec_text(v, k)
-    if (dec$sig >= 3L) {
-      return(dec$text)
+    open[i] <- FALSE
+    dec <- sci_dec_v(v[i], k, pre = at(i))
+    e <- !is.na(dec$err)
+    err[i[e]] <- dec$err[e]
+    ok <- !e & dec$sig >= 3L
+    text[i[ok]] <- dec$text[ok]
+    j <- which(!e & !ok)
+    if (!length(j)) {
+      next
     }
-    # an integer mantissa with more digits ("1.23E11" -> "123E9"); when two
-    # lengths fit, sasonr fails loud
-    fit_int <- character()
-    for (nd in seq(3L, dec$sig + 1L)) {
-      if (nd <= dec$sig) {
-        break
+    # fewer than three digits: an integer mantissa with more digits
+    # ("1.23E11" -> "123E9"), nd = 3 (and 2 for one digit); when two lengths
+    # fit, sasonr fails loud
+    ij <- i[j]
+    sig <- dec$sig[j]
+    dtext <- dec$text[j]
+    cand <- lapply(c(3L, 2L), function(nd) {
+      fit <- rep(FALSE, length(j))
+      t <- d2 <- rep(NA_character_, length(j))
+      s <- which(nd > sig)
+      if (length(s)) {
+        alt <- sci_dec_v(v[ij[s]], nd - 1L, edge = "up", pre = at(ij[s]))
+        digits <- gsub(".", "", alt$mant, fixed = TRUE)
+        d2[s] <- sub("0+$", "", digits)
+        ex2 <- alt$ex - (nchar(digits) - 1L) + (nchar(digits) - nchar(d2[s]))
+        t[s] <- paste0(sgn[ij[s]], d2[s], ifelse(ex2 > 0, paste0("E", ex2), ""))
+        fit[s] <- nzchar(d2[s]) &
+          ex2 >= 0L &
+          (nchar(d2[s]) > sig[s] | (nchar(d2[s]) == sig[s] & nchar(t[s]) < nchar(dtext[s]))) &
+          nchar(t[s]) <= w
       }
-      alt <- sci_dec_text(v, nd - 1L, edge = "up")
-      digits <- gsub(".", "", alt$mant, fixed = TRUE)
-      d2 <- sub("0+$", "", digits)
-      ex2 <- alt$ex - (nchar(digits) - 1L) + (nchar(digits) - nchar(d2))
-      t0 <- paste0(if (v < 0) "-", d2, if (ex2 > 0) paste0("E", ex2))
-      if (
-        nzchar(d2) &&
-          ex2 >= 0L &&
-          (nchar(d2) > dec$sig || (nchar(d2) == dec$sig && nchar(t0) < nchar(dec$text))) &&
-          nchar(t0) <= w
-      ) {
-        fit_int <- c(fit_int, d2)
-      }
-    }
-    if (length(unique(fit_int)) > 1L) {
-      abort_unsupported(paste0(
-        "E notation of ",
-        format(v, digits = 17),
-        " in ",
-        w,
-        " columns: the integer-mantissa length is not supported"
-      ))
-    }
-    for (nd in seq(3L, dec$sig + 1L)) {
-      if (nd <= dec$sig) {
-        break
-      }
-      alt <- sci_dec_text(v, nd - 1L, edge = "up")
-      digits <- gsub(".", "", alt$mant, fixed = TRUE)
-      d2 <- sub("0+$", "", digits)
-      ex2 <- alt$ex - (nchar(digits) - 1L) + (nchar(digits) - nchar(d2))
-      t <- paste0(if (v < 0) "-", d2, if (ex2 > 0) paste0("E", ex2))
-      # more digits, or as many in fewer columns ("75E4" rather than "7.5E5")
-      if (
-        !nzchar(d2) ||
-          ex2 < 0L ||
-          nchar(d2) < dec$sig ||
-          (nchar(d2) == dec$sig && nchar(t) >= nchar(dec$text))
-      ) {
-        next
-      }
-      if (nchar(t) <= w) {
-        sci_dec_text(v, nd - 1L) # fail loud at the fuzz edge
-        return(t)
+      list(fit = fit, d2 = d2, t = t)
+    })
+    two <- cand[[1]]$fit & cand[[2]]$fit & cand[[1]]$d2 != cand[[2]]$d2
+    err[ij[two]] <- paste0(
+      "E notation of ",
+      fmt17(v[ij[two]]),
+      " in ",
+      w,
+      " columns: the integer-mantissa length is not supported"
+    )
+    text[ij] <- dtext
+    done <- two
+    for (ci in 1:2) {
+      nd <- c(3L, 2L)[ci]
+      s <- which(!done & cand[[ci]]$fit)
+      done[s] <- TRUE
+      if (length(s)) {
+        # fail loud at the fuzz edge
+        e <- sci_dec_v(v[ij[s]], nd - 1L, pre = at(ij[s]))$err
+        err[ij[s]] <- e
+        text[ij[s]] <- cand[[ci]]$t[s]
       }
     }
-    return(dec$text)
   }
-  NA_character_
+  text[!is.na(err)] <- NA_character_
+  list(text = text, err = err)
 }
 
 # 15 significant digits of |v| as list(digits = "ddd...", ex = decimal
