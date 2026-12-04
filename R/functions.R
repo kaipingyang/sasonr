@@ -1654,20 +1654,26 @@ sas_f_prxmatch <- function(re, x, .at = NULL, session = NULL) {
   out <- rep(NA_real_, n)
   # one compiled pattern per distinct pattern (or id), matched against all
   # its rows at once; a missing pattern gives a missing result
-  loc <- if (length(re) == 1L) list(seq_len(n)) else vctrs::vec_group_loc(ab[[1]])$loc
-  for (i in loc) {
+  loc <- if (n == 0L) {
+    list()
+  } else if (length(re) == 1L) {
+    list(seq_len(n))
+  } else {
+    vctrs::vec_group_loc(ab[[1]])$loc
+  }
+  rows_group_apply(loc, function(i) {
     r <- ab[[1]][i[1L]]
-    if (!length(i) || is.na(r)) {
-      next
+    if (is.na(r)) {
+      return()
     }
     p <- prx_compile(r, rt, "PRXMATCH")
     if (is.null(p)) {
       prx_invalid_note("prxmatch", list(r, ab[[2]][i[1L]]), .at)
-      next
+      return()
     }
     k <- regexpr(p$pattern, ab[[2]][i], perl = TRUE, ignore.case = p$icase)
-    out[i] <- as.numeric(pmax(as.vector(k), 0L))
-  }
+    out[i] <<- as.numeric(pmax(as.vector(k), 0L))
+  })
   out
 }
 
@@ -1680,20 +1686,19 @@ sas_f_prxchange <- function(re, times, x, .at = NULL, session = NULL) {
   out <- character(n)
   # one compiled pattern per distinct pattern and number of replacements,
   # applied to all its rows at once
-  loc <- if (length(re) == 1L && length(times) == 1L) {
+  loc <- if (n == 0L) {
+    list()
+  } else if (length(re) == 1L && length(times) == 1L) {
     list(seq_len(n))
   } else {
     vctrs::vec_group_loc(data.frame(r = ab[[1]], t = ab[[2]]))$loc
   }
-  for (i in loc) {
-    if (!length(i)) {
-      next
-    }
+  rows_group_apply(loc, function(i) {
     i1 <- i[1L]
     p <- prx_compile(ab[[1]][i1], rt, "PRXCHANGE")
     if (is.null(p)) {
       prx_invalid_note("prxchange", list(ab[[1]][i1], ab[[2]][i1], ab[[3]][i1]), .at)
-      next
+      return()
     }
     if (!p$sub) {
       abort_runtime("PRXCHANGE needs a substitution (s/.../.../)")
@@ -1701,11 +1706,11 @@ sas_f_prxchange <- function(re, times, x, .at = NULL, session = NULL) {
     k <- ab[[2]][i1]
     s <- ab[[3]][i]
     if (is.na(k)) {
-      next
+      return()
     }
     if (k == -1 || k >= 2^31) {
-      out[i] <- gsub(p$pattern, p$repl, s, perl = TRUE, ignore.case = p$icase)
-      next
+      out[i] <<- gsub(p$pattern, p$repl, s, perl = TRUE, ignore.case = p$icase)
+      return()
     }
     if (k < 0) {
       # an ERROR per value is written, the result is blank and the step
@@ -1719,11 +1724,11 @@ sas_f_prxchange <- function(re, times, x, .at = NULL, session = NULL) {
           rt_error(msg)
         }
       }
-      next
+      return()
     }
     k <- trunc(k)
-    out[i] <- if (k == 0) s else prx_replace_first(s, p, k)
-  }
+    out[i] <<- if (k == 0) s else prx_replace_first(s, p, k)
+  })
   out
 }
 

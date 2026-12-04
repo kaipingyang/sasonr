@@ -3062,6 +3062,21 @@ sas_f_put <- function(x, fmt, align = NULL) {
 
 #' @export
 sas_f_input <- function(s, fmt, qq = "", .at = NULL) {
+  r <- input_read(s, fmt, .at)
+  if (r$nbad > 0L && qq != "??") {
+    rt_error(
+      if (qq == "?") NULL else paste0("NOTE: Invalid argument to function INPUT", at_text(.at), ".")
+    )
+    # the call is also listed in the "Mathematical operations could not be performed" NOTE
+    # (not for a character informat such as $HEX)
+    if (qq == "" && !is.null(.at) && !r$is_char) log_place("math.failed", at = .at)
+  }
+  r$v
+}
+
+# The values of INPUT without its NOTEs: list(v = the values, nbad = the
+# number of invalid fields, is_char).
+input_read <- function(s, fmt, .at = NULL) {
   # the informat as text ("date9."): its spec, as the translation writes it
   if (rlang::is_string(fmt)) {
     fmt <- sas_fmt_text(fmt)
@@ -3081,7 +3096,7 @@ sas_f_input <- function(s, fmt, qq = "", .at = NULL) {
     w <- registry_defw("informat", fmt)
   }
   vals <- vector(if (is_char) "character" else "numeric", length(s))
-  bad <- FALSE
+  nbad <- 0L
   if (length(s)) {
     # every field cut to the informat width, then every distinct field read
     # once (reading has no side effects), all at once (informat_read_vec())
@@ -3109,20 +3124,12 @@ sas_f_input <- function(s, fmt, qq = "", .at = NULL) {
       stop(r$cond[[idx[i]]])
     }
     vals <- if (is_char) as.character(r$v[idx]) else as.numeric(r$v[idx])
-    bad <- !all(r$ok[idx])
-  }
-  if (bad && qq != "??") {
-    rt_error(
-      if (qq == "?") NULL else paste0("NOTE: Invalid argument to function INPUT", at_text(.at), ".")
-    )
-    # the call is also listed in the "Mathematical operations could not be performed" NOTE
-    # (not for a character informat such as $HEX)
-    if (qq == "" && !is.null(.at) && !is_char) log_place("math.failed", at = .at)
+    nbad <- sum(!r$ok[idx])
   }
   if (is_char && !is.na(w)) {
     vals <- sas_as_char(vals, w)
   }
-  vals
+  list(v = vals, nbad = nbad, is_char = is_char)
 }
 
 # PUTN/PUTC/INPUTN/INPUTC name their format at run time: the analyzer cannot
@@ -3137,20 +3144,25 @@ putn_check <- function(f, kind) {
 
 #' @export
 sas_f_putn <- function(x, fmt, w = NULL, d = NULL) {
-  specs <- unique(fmt)
-  for (sp in specs[!is.na(specs) & nzchar(trimws(specs))]) {
-    putn_check(putn_spec(sp, w, d), "format")
+  fmt_arg_check(w, d)
+  for (sp in Filter(function(t) !is.na(t) && nzchar(trimws(t)), unique(fmt))) {
+    putn_check(putn_spec(sp, NULL, NULL), "format")
   }
-  if (length(specs) == 1) {
-    return(sas_format(x, putn_spec(specs, w, d)))
-  }
-  # a format per row: the values of each distinct format written together
   n <- length(x)
-  fmt <- rep_len(fmt, n)
-  out <- character(n)
-  for (i in vctrs::vec_group_loc(fmt)$loc) {
-    out[i] <- sas_format(x[i], putn_spec(fmt[i[1L]], w, d))
+  loc <- fmt_arg_groups(n, fmt, w, d)
+  # one format, width and decimals for all values (the usual call)
+  if (length(loc) == 1L) {
+    return(sas_format(x, putn_spec(fmt[1L], w[1L], d[1L])))
   }
+  # a format, width or decimals per row: the values of each distinct
+  # combination written together
+  fmt <- rep_len(fmt, n)
+  w <- fmt_arg_rep(w, n)
+  d <- fmt_arg_rep(d, n)
+  out <- character(n)
+  rows_group_apply(loc, function(i) {
+    out[i] <<- sas_format(x[i], putn_spec(fmt[i[1L]], w[i[1L]], d[i[1L]]))
+  })
   out
 }
 #' @export
@@ -3158,8 +3170,10 @@ sas_f_putc <- function(x, fmt, w = NULL) sas_f_putn(x, fmt, w)
 
 putn_spec <- function(text, w, d) {
   f <- sas_fmt_text(text)
-  # the optional width/decimals override the format's only when valid (else see fn_policy)
-  if (!is.null(w) && !is.na(w) && w >= 1 && w < 1e300) {
+  # the optional width/decimals override the format's only when valid (else
+  # see fn_policy: a width that is not a whole number is invalid, the row's
+  # result is replaced there)
+  if (!is.null(w) && !is.na(w) && w >= 1 && w < 1e300 && w == trunc(w)) {
     f$w <- as.integer(w)
   }
   if (!is.null(d) && !is.na(d) && d >= 0 && d < 1e300) {
@@ -3172,30 +3186,112 @@ putn_spec <- function(text, w, d) {
   f
 }
 
+# The width and decimals arguments of PUTN, PUTC, INPUTN and INPUTC: numbers
+# (one per row or one for all rows), or omitted.
+fmt_arg_check <- function(w, d) {
+  for (a in list(w, d)) {
+    if (!is.null(a) && !is.numeric(a) && !all(is.na(a))) {
+      abort_unsupported(
+        "PUTN, PUTC, INPUTN or INPUTC with a width or decimals that is not a number"
+      )
+    }
+  }
+  invisible()
+}
+fmt_arg_rep <- function(a, n) if (is.null(a)) NULL else rep_len(as.numeric(a), n)
+
+# The rows of each distinct combination of the per-row arguments (format,
+# width, decimals; NULL ones left out) of PUTN, PUTC, INPUTN and INPUTC, in
+# the order of their first rows: one group when every argument is a single
+# value.
+fmt_arg_groups <- function(n, ...) {
+  if (n == 0L) {
+    return(list())
+  }
+  a <- Filter(Negate(is.null), list(...))
+  if (all(lengths(a) == 1L)) {
+    return(list(seq_len(n)))
+  }
+  a <- lapply(a, rep_len, n)
+  names(a) <- paste0("a", seq_along(a))
+  vctrs::vec_group_loc(vctrs::new_data_frame(a, n = n))$loc
+}
+
+# Calls f(i) for each group of rows i (groups in the order of their first
+# rows).  When groups fail, the error of the earliest failing row is
+# signalled, as a loop over the rows would: a failing group is run again on
+# its leading rows to find its first failing row, and groups that start after
+# the earliest failure found so far are not run.
+rows_group_apply <- function(loc, f) {
+  fail <- NULL
+  fail_row <- Inf
+  for (i in loc) {
+    if (i[1L] >= fail_row) {
+      break
+    }
+    e <- rows_group_try(f, i)
+    if (is.null(e)) {
+      next
+    }
+    lo <- 1L
+    hi <- length(i)
+    while (lo < hi) {
+      mid <- (lo + hi) %/% 2L
+      e2 <- rows_group_try(f, i[seq_len(mid)])
+      if (is.null(e2)) {
+        lo <- mid + 1L
+      } else {
+        hi <- mid
+        e <- e2
+      }
+    }
+    if (i[hi] < fail_row) {
+      fail_row <- i[hi]
+      fail <- e
+    }
+  }
+  if (!is.null(fail)) {
+    stop(fail)
+  }
+  invisible()
+}
+rows_group_try <- function(f, i) {
+  tryCatch(
+    {
+      f(i)
+      NULL
+    },
+    error = function(e) e
+  )
+}
+
 #' @export
 sas_f_inputn <- function(s, fmt, w = NULL, d = NULL, .at = NULL) {
+  fmt_arg_check(w, d)
   for (sp in Filter(function(t) !is.na(t) && nzchar(trimws(t)), unique(fmt))) {
-    putn_check(putn_spec(sp, w, d), "informat")
+    putn_check(putn_spec(sp, NULL, NULL), "informat")
   }
-  # invalid data: missing result, only the mathematical-operations NOTE and _ERROR_
-  # (once per invalid value); the values of each distinct informat are read
-  # together, the groups in the order of their first rows
+  # invalid data: missing result, only the mathematical-operations NOTE and
+  # _ERROR_ (once per invalid value); the values of each distinct informat,
+  # width and decimals are read together
   n <- length(s)
+  loc <- fmt_arg_groups(n, fmt, w, d)
   fmt <- rep_len(fmt, n)
+  w <- fmt_arg_rep(w, n)
+  d <- fmt_arg_rep(d, n)
   out <- numeric(n)
   nbad <- 0L
-  loc <- if (length(unique(fmt)) == 1L) list(seq_len(n)) else vctrs::vec_group_loc(fmt)$loc
-  for (i in loc) {
-    f <- putn_spec(fmt[i[1L]], w, d)
-    out[i] <- as.numeric(sas_f_input(s[i], f, qq = "??"))
+  rows_group_apply(loc, function(i) {
+    f <- putn_spec(fmt[i[1L]], w[i[1L]], d[i[1L]])
+    out[i] <<- as.numeric(sas_f_input(s[i], f, qq = "??"))
     t <- if (is.numeric(s)) sas_fmt_best(s[i], 12L) else s[i]
     if (!is.na(f$w)) {
       long <- which(nchar(t) > f$w)
       t[long] <- substr(t[long], 1L, f$w)
     }
     u <- unique(t)
-    nbad <- nbad + sum(!informat_read_vec(u, f)$ok[match(t, u)])
-  }
+    nbad <<- nbad + sum(!informat_read_vec(u, f)$ok[match(t, u)])
+  })
   if (nbad > 0L) {
     note_math(.at, nbad)
   }
@@ -3203,22 +3299,36 @@ sas_f_inputn <- function(s, fmt, w = NULL, d = NULL, .at = NULL) {
 }
 #' @export
 sas_f_inputc <- function(s, fmt, w = NULL) {
+  fmt_arg_check(w, NULL)
   for (sp in Filter(function(t) !is.na(t) && nzchar(trimws(t)), unique(fmt))) {
-    f <- putn_spec(sp, w, NULL)
+    f <- putn_spec(sp, NULL, NULL)
     f$char <- TRUE
     putn_check(f, "informat")
   }
+  # the values of each distinct informat and width read together; the
+  # invalid-argument NOTE once per invalid value
   n <- length(s)
+  loc <- fmt_arg_groups(n, fmt, w)
   fmt <- rep_len(fmt, n)
-  # the values of each distinct informat read together (sas_f_input() reads
-  # a whole column), the groups in the order of their first rows; a reading
-  # that fails stops the call
+  w <- fmt_arg_rep(w, n)
   out <- character(n)
-  loc <- if (length(unique(fmt)) == 1L) list(seq_len(n)) else vctrs::vec_group_loc(fmt)$loc
-  for (i in loc) {
-    f <- putn_spec(fmt[i[1L]], w, NULL)
+  nbad <- 0L
+  rows_group_apply(loc, function(i) {
+    f <- putn_spec(fmt[i[1L]], w[i[1L]], NULL)
     f$char <- TRUE
-    out[i] <- chr_rtrim(sas_f_input(s[i], f))
+    r <- input_read(s[i], f)
+    out[i] <<- chr_rtrim(r$v)
+    nbad <<- nbad + r$nbad
+  })
+  if (nbad > 0L) {
+    note <- "NOTE: Invalid argument to function INPUT."
+    rt_error(note)
+    # one NOTE per invalid value (rt_error() keeps at most 1000)
+    rt <- rt_diag()
+    k <- min(nbad - 1L, max(0L, 1000L - length(rt$notes)))
+    if (k > 0L) {
+      rt$notes <- c(rt$notes, rep(note, k))
+    }
   }
   out
 }
