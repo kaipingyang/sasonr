@@ -2621,7 +2621,11 @@ read_hex_num_vec <- function(t, w) {
   hex <- grepl("^[0-9A-Fa-f]+$", t)
   if (identical(as.integer(w), 16L)) {
     short <- which(hex & nchar(t) != 16L)
-    cond[short] <- list(unsupported_cond("HEX16. informat with fewer than 16 hexadecimal digits"))
+    if (length(short)) {
+      cond[short] <- list(unsupported_cond(
+        "HEX16. informat with fewer than 16 hexadecimal digits"
+      ))
+    }
     i <- which(hex & nchar(t) == 16L)
     if (length(i)) {
       st <- rep(seq(1L, 15L, 2L), length(i))
@@ -2635,11 +2639,13 @@ read_hex_num_vec <- function(t, w) {
     return(list(v = v, ok = ok, cond = cond))
   }
   long <- which(hex & nchar(t) > 13L)
-  cond[long] <- list(unsupported_cond(paste0(
-    "HEX",
-    w,
-    ". informat with more than 13 hexadecimal digits"
-  )))
+  if (length(long)) {
+    cond[long] <- list(unsupported_cond(paste0(
+      "HEX",
+      w,
+      ". informat with more than 13 hexadecimal digits"
+    )))
+  }
   i <- which(hex & nchar(t) <= 13L)
   x <- numeric(length(i))
   len <- nchar(t[i])
@@ -2747,7 +2753,9 @@ read_num_field_vec <- function(s, fmt) {
       is8601tm = {
         x <- read_time_vec(tl)
         hi <- which(!is.na(x) & x >= 86400)
-        xcond[hi] <- list(unsupported_cond("E8601TM informat with hours above 23"))
+        if (length(hi)) {
+          xcond[hi] <- list(unsupported_cond("E8601TM informat with hours above 23"))
+        }
       },
       hhmmss = {
         dg <- grepl("^[0-9]+$", tl)

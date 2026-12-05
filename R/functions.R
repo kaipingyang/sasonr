@@ -3609,11 +3609,13 @@ sas_f_intnx <- function(interval, start, n, align = "b", .at = NULL) {
     # an explicit 'B' is the default
     if (iv$base %in% interval_narrow && has_al) {
       ab <- rows[!al_txt[rows] %in% c("b", "beginning")]
-      cond[ab] <- list(unsupported_cond(paste0(
-        "INTNX with the ",
-        toupper(iv$base),
-        " interval and an alignment other than the default (not supported)"
-      )))
+      if (length(ab)) {
+        cond[ab] <- list(unsupported_cond(paste0(
+          "INTNX with the ",
+          toupper(iv$base),
+          " interval and an alignment other than the default (not supported)"
+        )))
+      }
       rows <- setdiff(rows, ab)
     }
     bad_al <- rows[is.na(al[rows])]
@@ -3631,9 +3633,11 @@ sas_f_intnx <- function(interval, start, n, align = "b", .at = NULL) {
     }
     if (iv$base == "weekday") {
       z <- weekday_zero_weekend(s[rows], kf)
-      cond[rows[z]] <- list(unsupported_cond(
-        "INTNX with the WEEKDAY interval and an increment of 0 on a weekend (not supported)"
-      ))
+      if (any(z)) {
+        cond[rows[z]] <- list(unsupported_cond(
+          "INTNX with the WEEKDAY interval and an increment of 0 on a weekend (not supported)"
+        ))
+      }
       out[rows[!z]] <- weekday_shift(s[rows[!z]], kf[!z])
       next
     }

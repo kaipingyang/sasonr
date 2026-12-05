@@ -243,3 +243,28 @@ test_that("stats_seq_sum() gives the bits of the recursive filter", {
     expect_identical(bits(stats_seq_sum(x)), bits(ref(x)))
   }
 })
+
+test_that("a step's run time grows linearly with its OUTPUT statements", {
+  skip_on_cran()
+  # each block reads HEX16. values: a condition built on every call (even
+  # with no failing row) captured the backtrace of the nested pipeline, so a
+  # step of n blocks took time n^2
+  blk <- paste0(
+    "id = '%d'; x = input('430C6BF526340000', hex16.); ",
+    "u = input('3FE0000000000000', hex16.); output;"
+  )
+  step <- function(n) {
+    paste(
+      c("data p;", "length id $8;", sprintf(blk, seq_len(n)), "run;"),
+      collapse = "\n"
+    )
+  }
+  local_mocked_bindings(unsupported_cond = function(msg) stop("condition built"))
+  res <- sas_run(step(20L))
+  expect_identical(res$work$p$id, as.character(1:20))
+  expect_identical(res$work$p$u, rep(0.5, 20))
+  t20 <- system.time(sas_run(step(20L)))[["elapsed"]]
+  t80 <- system.time(sas_run(step(80L)))[["elapsed"]]
+  # linear: about 4; quadratic: about 16
+  expect_lt(t80 / max(t20, 0.05), 10)
+})
