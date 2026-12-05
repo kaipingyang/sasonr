@@ -442,3 +442,46 @@ test_that("a number under a user-defined format is as wide as its widest text", 
     )
   )
 })
+
+test_that("a user-defined format with a width given: the field is at least that wide", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "proc format;",
+    "  value yn 1 = 'Y' 0 = 'N';",
+    "  value n8a 1 = 'abcde' other = [best8.];",
+    "run;",
+    "data a; input longname x; datalines;",
+    "1 1",
+    "0 37",
+    "; run;",
+    "proc print data=a noobs; format longname yn3. x n8a10.; run;"
+  )
+  l <- sas_run(code)$listing
+  l <- l[nzchar(trimws(l))]
+  expect_identical(
+    l,
+    c(
+      "longname    x",
+      "  Y         abcde",
+      "  N               37"
+    )
+  )
+})
+
+test_that("uneven texts under a user-defined format whose widest text has no leading blank fail loud", {
+  code <- paste(
+    sep = "\n",
+    "proc format; value lb 1 = '  a' 2 = 'bbbbbb'; run;",
+    "data a; input x; datalines;",
+    "1",
+    "2",
+    "; run;",
+    "proc print data=a noobs; format x lb.; run;"
+  )
+  expect_error(
+    sas_run(code, on_error = "abort"),
+    "texts of uneven widths that start with blanks",
+    class = "sasonr_unsupported"
+  )
+})

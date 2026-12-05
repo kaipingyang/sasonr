@@ -11,7 +11,8 @@
 #   character column's field too; a number under a user-defined format is
 #   laid out as text: its texts keep their leading blanks (less those all
 #   values share) and lose the trailing ones, and the field is as wide as
-#   the widest text; the Obs field is at least as wide as the
+#   the widest text (and at least the width given in the FORMAT statement,
+#   over which a narrower heading starts in the first position); the Obs field is at least as wide as the
 #   number of observations of the input data set;
 #   the field starts at floor((W - fw) / 2) for a character column and a
 #   formatted number, ceiling(...) for an unformatted number (and Obs) and
@@ -462,10 +463,15 @@ print_compute <- function(df, spec) {
             fw = if (!s$char && !is.null(s$fmt) && !print_label_fmt(s)) fmt_width(s$fmt, FALSE),
             # a number under a user-defined format is laid out as text
             label_fmt = print_label_fmt(s),
-            # a formatted character column is as wide as its format
+            # ... with a width given in the FORMAT statement (yn5.)
+            label_fmt_w = print_label_fmt(s) && !is.na(s$fmt$w),
+            # a formatted character column is as wide as its format, and so
+            # is a number under a user-defined format with a width given
             minw = if (s$char && !is.null(s$fmt)) {
               w <- fmt_width(s$fmt, TRUE)
               if (!is.na(w)) w
+            } else if (print_label_fmt(s) && !is.na(s$fmt$w)) {
+              s$fmt$w
             }
           )
         })
@@ -640,6 +646,7 @@ listing_base_print <- function(tb, ls) {
       if (kind[j] != "c") {
         return(FALSE)
       }
+      lf <- isTRUE(a$cols[[j]]$label_fmt)
       if (max(nchar(heads[[j]])) >= fws[j]) {
         return(FALSE)
       }
@@ -650,8 +657,29 @@ listing_base_print <- function(tb, ls) {
       }
       # the values of a number under a user-defined format count without
       # the blanks that pad them to the format width
-      v <- nchar(chr_rtrim(a$text[[j]]$values))
-      v <- v[v > 0]
+      tx <- chr_rtrim(a$text[[j]]$values)
+      tx <- tx[nzchar(tx)]
+      v <- nchar(tx)
+      if (lf) {
+        # a number under a user-defined format, the heading narrower than the
+        # field: with a width given, the heading starts in the first position
+        if (isTRUE(a$cols[[j]]$label_fmt_w)) {
+          return(TRUE)
+        }
+        # texts that start with blanks (a nested numeric format, a picture,
+        # a label): centred when the widest text starts with blanks or all
+        # texts are as wide; otherwise not supported
+        blank <- startsWith(tx, " ")
+        if (any(blank) && length(v) >= 2L && min(v) < max(v)) {
+          if (any(blank[v == max(v)])) {
+            return(FALSE)
+          }
+          abort_unsupported(paste0(
+            "the PROC PRINT heading of a column under a user-defined format ",
+            "with texts of uneven widths that start with blanks"
+          ))
+        }
+      }
       if (length(v) < 2L) {
         return(FALSE)
       }
@@ -666,21 +694,7 @@ listing_base_print <- function(tb, ls) {
           " wide with values of several widths"
         ))
       }
-      left <- fws[j] - min(v) > d
-      # a number under a user-defined format whose texts have leading blanks
-      # (a nested numeric format, a picture): the heading is centred when the
-      # shortest text is 3 narrower than the field; wider gaps are not
-      # supported
-      if (left && isTRUE(a$cols[[j]]$label_fmt) && any(grepl("^ ", a$text[[j]]$values))) {
-        if (fws[j] - min(v) == 3L) {
-          return(FALSE)
-        }
-        abort_unsupported(paste0(
-          "the PROC PRINT heading of a column under a user-defined format with texts ",
-          "of uneven widths that start with blanks"
-        ))
-      }
-      left
+      fws[j] - min(v) > d
     },
     TRUE
   )

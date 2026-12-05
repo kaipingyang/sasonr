@@ -38,8 +38,14 @@
 
 * PROC PRINT: a numeric column under a user-defined format is as wide as
   its widest text (not the format's width, which `DEFAULT=` can make
-  wider), and texts of a nested numeric format or a picture keep their
-  places in the column.
+  wider; a width given in the FORMAT statement is the least width), and
+  texts of a nested numeric format or a picture keep their places in the
+  column. Texts of uneven widths where only shorter ones start with blanks
+  are not supported yet.
+
+* A user-defined format with a width wider than its nested numeric format
+  (`[best8.]` under a width of 10) writes the nested text on the left of
+  the width, as it does at the nested format's own width.
 
 * Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
   their lengths, formats, informats, labels and data set label, and DATA

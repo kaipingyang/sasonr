@@ -1951,7 +1951,16 @@ apply_user_fmt <- function(x, uf, fmt) {
         if (!is.character(v) && !is.null(user_fmt(e$nested$name, FALSE))) {
           return(just_left(trimws(out), w))
         }
-        return(if (is.character(v)) just_left(out, w) else just_right(trimws(out), w))
+        if (is.character(v)) {
+          return(just_left(out, w))
+        }
+        # a numeric text as wide as the width or narrower keeps its place in
+        # the nested format's own width (8 columns of BEST8. on the left of
+        # 10); a wider one is right-aligned in the width
+        if (nchar(out) <= w) {
+          return(just_left(out, w))
+        }
+        return(just_right(trimws(out), w))
       }
       if (!is.null(e$picture)) {
         return(just_right(picture_text(v, e$label, e$picture), w))
