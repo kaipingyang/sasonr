@@ -664,3 +664,19 @@ test_that("no function of the package calls rlang::is_installed()", {
   calls <- fns[vapply(fns, function(f) "is_installed" %in% all.names(body(get(f, ns))), TRUE)]
   expect_identical(calls, character())
 })
+
+test_that("a step's run time grows linearly with the columns it copies", {
+  skip_on_cran()
+  # importing the member and forming the output replaced one column at a time
+  # through a tibble's [[<-, which checks the whole data frame
+  wide <- function(n) as.data.frame(stats::setNames(rep(list(c(1, 2)), n), paste0("v", seq_len(n))))
+  code <- "data b; set a; y = 1; run;"
+  res <- sas_run(code, work = list(a = wide(3)))
+  expect_identical(names(res$work$b), c("v1", "v2", "v3", "y"))
+  t <- function(n) {
+    a <- wide(n)
+    min(replicate(2, system.time(sas_run(code, work = list(a = a)))[["elapsed"]]))
+  }
+  t(50)
+  expect_lt(t(800) / max(t(200), 0.05), 10)
+})
