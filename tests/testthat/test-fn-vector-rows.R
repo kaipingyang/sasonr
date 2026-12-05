@@ -1,0 +1,52 @@
+# Vector arguments: a call over several rows gives, row by row, what a call
+# per row gives (values, and whether the call fails).
+
+per_row <- function(f, ...) {
+  args <- list(...)
+  n <- max(lengths(args))
+  unlist(lapply(seq_len(n), function(i) {
+    suppressWarnings(do.call(f, lapply(args, function(a) if (length(a) == 1L) a else a[i])))
+  }))
+}
+
+test_that("NVALID: a missing option in one row leaves the other rows", {
+  x <- c("abc", "_a1", "1abc")
+  o <- c("v7", NA, "any")
+  r <- suppressWarnings(sas_f_nvalid(x, o))
+  expect_identical(r, per_row(sas_f_nvalid, x, o))
+  expect_identical(r, c(1, NA, 1))
+})
+
+test_that("WEEK: a missing descriptor in one row leaves the other rows", {
+  r <- suppressWarnings(sas_f_week(c(23450, 23450), c("v", NA)))
+  expect_identical(r, per_row(sas_f_week, c(23450, 23450), c("v", NA)))
+  expect_identical(r[2], NA_real_)
+})
+
+test_that("CDF, PDF, SDF and QUANTILE take the distribution of each row", {
+  withr::local_options(sasonr.strict = FALSE)
+  suppressWarnings({
+    d <- c("POISSON", "T", "NORMAL", NA)
+    x <- c(2, 2, 1.96, 1)
+    p <- c(1.5, 5, 0, 1)
+    for (f in list(sas_f_cdf, sas_f_sdf, sas_f_pdf, sas_f_logcdf, sas_f_logsdf, sas_f_logpdf)) {
+      expect_identical(f(d, x, p), per_row(f, d[-4], x[-4], p[-4]) |> c(NA_real_))
+    }
+    expect_identical(
+      sas_f_quantile(c("T", "CHISQ"), c(0.975, 0.95), c(10, 3)),
+      c(sas_f_quantile("T", 0.975, 10), sas_f_quantile("CHISQ", 0.95, 3))
+    )
+    # one distribution for every row: one call
+    expect_identical(sas_f_cdf("NORMAL", c(0, 1.96)), stats::pnorm(c(0, 1.96)))
+  })
+})
+
+test_that("VERIFY takes the characters of each row's set", {
+  x <- c("abc123", "aaa", "ab ")
+  s <- c("abc", "a", NA)
+  expect_identical(sas_f_verify(x, s), per_row(sas_f_verify, x, s))
+  expect_identical(sas_f_verify(x, s)[1:2], c(4, 0))
+  # one set for every row
+  expect_identical(sas_f_verify(x, "abc"), c(4, 0, 3))
+  expect_identical(sas_f_verify(c("abcd", "abcd"), c("ab", "abcd"), "c"), c(4, 0))
+})

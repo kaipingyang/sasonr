@@ -662,8 +662,17 @@ sas_f_verify <- function(x, ...) {
   if (chr_any_wide(x, ...)) {
     return(chr_bytes_call("verify", sys.function(), list(x, ...)))
   }
-  set <- unique(unlist(lapply(list(...), function(a) chars_of(paste(a, collapse = "")))))
+  dots <- list(...)
   s <- as_sas_chr(x)
+  # an argument of the set with different values in different rows: the set
+  # of each row is made of that row's values
+  by_row <- any(vapply(dots, function(a) length(a) > 1L && length(unique(a)) > 1L, TRUE))
+  if (by_row) {
+    n <- if (length(s)) max(length(s), lengths(dots)) else 0L
+    s <- rep_len(s, n)
+  } else {
+    set <- unique(unlist(lapply(dots, function(a) chars_of(paste(a, collapse = "")))))
+  }
   out <- numeric(length(s))
   if (!length(s)) {
     return(out)
@@ -674,7 +683,14 @@ sas_f_verify <- function(x, ...) {
   # the position of the first character that is not in the set (a missing
   # value is one character of no set)
   ch <- chr_chars(s)
-  q <- which(!ch$cp %in% utf8ToInt(paste(set, collapse = "")))
+  q <- if (by_row) {
+    # row and code point as one number (code points are below 2^21)
+    key <- do.call(paste0, lapply(dots, function(a) rep_len(if (length(a)) paste(a) else "", n)))
+    sc <- chr_chars(key)
+    which(!(ch$row * 2^21 + ch$cp) %in% (sc$row * 2^21 + sc$cp))
+  } else {
+    which(!ch$cp %in% utf8ToInt(paste(set, collapse = "")))
+  }
   q <- q[!duplicated(ch$row[q])]
   out[ch$row[q]] <- ch$lead[q]
   out
@@ -2964,20 +2980,42 @@ dist_fun <- function(kind, dist, x, args) {
   }
   out
 }
+
+# dist_fun() row by row of the distribution name: one call for each name the
+# rows hold (one call when every row names the same distribution); a missing
+# name gives a missing result.
+dist_rows <- function(kind, dist, x, args) {
+  if (length(dist) <= 1L || length(unique(dist)) == 1L) {
+    if (length(dist) && !is.na(dist[1])) {
+      return(dist_fun(kind, dist[1], x, args))
+    }
+  }
+  n <- if (length(dist) && length(x)) max(length(dist), length(x), lengths(args)) else 0L
+  out <- rep(NA_real_, n)
+  key <- rep_len(tolower(strip_both(dist)), n)
+  x <- rep_len(x, n)
+  args <- lapply(args, function(a) if (length(a) <= 1L) a else rep_len(a, n))
+  for (u in unique(key[!is.na(key)])) {
+    i <- which(key == u)
+    sub <- lapply(args, function(a) if (length(a) <= 1L) a else a[i])
+    out[i] <- dist_fun(kind, rep_len(dist, n)[i[1]], x[i], sub)
+  }
+  out
+}
 #' @export
-sas_f_cdf <- function(dist, x, ...) dist_fun("cdf", dist[1], x, list(...))
+sas_f_cdf <- function(dist, x, ...) dist_rows("cdf", dist, x, list(...))
 #' @export
-sas_f_sdf <- function(dist, x, ...) dist_fun("sdf", dist[1], x, list(...))
+sas_f_sdf <- function(dist, x, ...) dist_rows("sdf", dist, x, list(...))
 #' @export
-sas_f_pdf <- function(dist, x, ...) dist_fun("pdf", dist[1], x, list(...))
+sas_f_pdf <- function(dist, x, ...) dist_rows("pdf", dist, x, list(...))
 #' @export
-sas_f_quantile <- function(dist, x, ...) dist_fun("quantile", dist[1], x, list(...))
+sas_f_quantile <- function(dist, x, ...) dist_rows("quantile", dist, x, list(...))
 #' @export
-sas_f_logpdf <- function(dist, x, ...) dist_fun("logpdf", dist[1], x, list(...))
+sas_f_logpdf <- function(dist, x, ...) dist_rows("logpdf", dist, x, list(...))
 #' @export
-sas_f_logcdf <- function(dist, x, ...) dist_fun("logcdf", dist[1], x, list(...))
+sas_f_logcdf <- function(dist, x, ...) dist_rows("logcdf", dist, x, list(...))
 #' @export
-sas_f_logsdf <- function(dist, x, ...) dist_fun("logsdf", dist[1], x, list(...))
+sas_f_logsdf <- function(dist, x, ...) dist_rows("logsdf", dist, x, list(...))
 
 # Dates and times -----------------------------------------------------------------
 
@@ -3028,10 +3066,8 @@ sas_f_week <- function(x, desc = "u") {
     return(out)
   }
   v <- v[ok]
+  # a missing descriptor gives a missing result (fn_policy)
   dd <- dd[ok]
-  if (anyNA(dd)) {
-    stop("missing value where TRUE/FALSE needed", call. = FALSE)
-  }
   p <- civil(v)
   jan1 <- from_ymd(p$y, 1, 1)
   wd1 <- civil(jan1)$wday # 1 = Sunday
@@ -4083,9 +4119,7 @@ sas_f_nvalid <- function(x, opt = "v7") {
   if (!length(s)) {
     return(out)
   }
-  if (anyNA(o)) {
-    stop("missing value where TRUE/FALSE needed", call. = FALSE)
-  }
+  # a missing option is not a valid option: its rows stay missing (fn_policy)
   o[!nzchar(o)] <- "v7"
   v7 <- grepl("^[A-Za-z_][A-Za-z0-9_]{0,31}$", s)
   i <- which(o == "any")

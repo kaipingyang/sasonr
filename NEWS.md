@@ -16,6 +16,13 @@
     built, so a large self-join with an ambiguous column fails at once.
     Columns that are not found are reported after them.
 
+* Functions called with vectors give, row by row, what one call per row
+  gives: `NVALID` and `WEEK` with a missing option in one row no longer
+  stop with an R error; `CDF`, `SDF`, `PDF`, `QUANTILE`, `LOGCDF`,
+  `LOGSDF` and `LOGPDF` use the distribution named in each row (not the
+  first row's); `VERIFY` uses the characters of each row's set (not the
+  characters of every row's set).
+
 * Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
   their lengths, formats, informats, labels and data set label, and DATA
   steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to
