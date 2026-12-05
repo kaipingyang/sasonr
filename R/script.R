@@ -154,6 +154,9 @@ script_inner_macro <- function(eng, node) {
     return(node)
   }
   eng$script_upto <- max(eng$script_upto %||% 0L, last)
+  # the step runs through the macro processor again: so do the invocations on
+  # its lines, which write their %PUT and trace lines again
+  script_drop_puts(eng, node$line, last)
   list(
     type = "deferred",
     line = node$line,
@@ -162,7 +165,7 @@ script_inner_macro <- function(eng, node) {
     why = if (any(tok$type == "macro")) {
       "macro statements inside the step"
     } else {
-      "a macro WARNING inside the step"
+      "a macro WARNING or SYMBOLGEN line inside the step"
     },
     traced = TRUE
   )
@@ -524,7 +527,7 @@ script_node <- function(nd, mode) {
       "",
       line,
       kind,
-      why = "%PUT output of a macro invocation"
+      why = "%PUT output or macro trace lines of a macro invocation"
     ))
   }
   if (identical(nd$type, "macro")) {
@@ -1470,8 +1473,9 @@ script_sql_chunks <- function(text, line) {
 #'   [sas_proc_tabulate()], [sas_proc_compare()], [sas_proc_contents()],
 #'   [sas_proc_transpose()], [sas_proc_print()], [sas_proc_format()]).
 #' * `sas_proc_sql()`: the SQL statements of a PROC SQL step.
-#' * `sas_macro_put()`: in the trace of a run, the lines a macro invocation
-#'   wrote with %PUT while it was expanded (outside its steps).
+#' * `sas_macro_put()`: in the trace of a run, the log lines a macro invocation
+#'   wrote while it was expanded (outside its steps): %PUT output and the
+#'   MLOGIC, MPRINT and SYMBOLGEN lines.
 #' * `sas_proc()`: a PROC step whose R call the translation does not write,
 #'   as its source.
 #' * `sas_options()`, `sas_title()`, `sas_global()`: global statements

@@ -304,3 +304,26 @@ test_that("OPTIONS MISSING= reaches %SYSFUNC and the steps of a script", {
     expect_identical(a$d, "*")
   }
 })
+
+test_that("the script of a run writes the macro trace lines in their place", {
+  prog <- paste(
+    "options mprint mlogic;",
+    "%macro m(n);",
+    "  data d&n; x = &n; run;",
+    "%mend m;",
+    "%m(1)",
+    sep = "\n"
+  )
+  trace <- function(x) grep("^(MLOGIC|MPRINT)", env_lines(list(log = x)), value = TRUE)
+  s0 <- sas_session()
+  r <- sas_run(prog, session = s0)
+  ref <- trace(sas_log(s0, echo = FALSE))
+  expect_length(ref, 6L)
+  for (td in c(FALSE, TRUE)) {
+    txt <- paste(as.character(sas_script(r, tidy = td)), collapse = "\n")
+    env <- new.env()
+    suppressMessages(eval(parse(text = txt), envir = env))
+    ss <- if (exists(".s", env)) env$.s else env$s
+    expect_identical(trace(sas_log(ss, echo = FALSE)), ref)
+  }
+})

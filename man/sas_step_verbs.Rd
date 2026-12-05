@@ -132,8 +132,9 @@ TABULATE, COMPARE, CONTENTS, TRANSPOSE, PRINT and FORMAT steps are
 \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}}, \code{\link[=sas_proc_compare]{sas_proc_compare()}}, \code{\link[=sas_proc_contents]{sas_proc_contents()}},
 \code{\link[=sas_proc_transpose]{sas_proc_transpose()}}, \code{\link[=sas_proc_print]{sas_proc_print()}}, \code{\link[=sas_proc_format]{sas_proc_format()}}).
 \item \code{sas_proc_sql()}: the SQL statements of a PROC SQL step.
-\item \code{sas_macro_put()}: in the trace of a run, the lines a macro invocation
-wrote with \%PUT while it was expanded (outside its steps).
+\item \code{sas_macro_put()}: in the trace of a run, the log lines a macro invocation
+wrote while it was expanded (outside its steps): \%PUT output and the
+MLOGIC, MPRINT and SYMBOLGEN lines.
 \item \code{sas_proc()}: a PROC step whose R call the translation does not write,
 as its source.
 \item \code{sas_options()}, \code{sas_title()}, \code{sas_global()}: global statements

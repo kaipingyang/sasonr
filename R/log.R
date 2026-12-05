@@ -498,7 +498,17 @@ log_bind_callbacks <- function(eng, rt, ses) {
   # OPTIONS MLOGIC (mac_mlogic(), macro_stmt.R): wrapped at LINESIZE, the
   # continuation lines indented by 6
   ses$on_mlogic <- function(text) {
-    log_emit(eng, "put", text = log_trace_wrap(text, rt_linesize()), src = src(), split = FALSE)
+    lines <- log_trace_wrap(text, rt_linesize())
+    log_emit(eng, "put", text = lines, src = src(), split = FALSE)
+    # the script of the run (script.R): inside a macro the lines wait for the
+    # step the invocation generates, as %PUT lines do; in open code (SYMBOLGEN)
+    # a step on the line runs through the macro processor again, which writes
+    # them again
+    if (length(ses$frames)) {
+      script_record_put(eng, ses, lines, src())
+    } else {
+      eng$macro_warn_lines <- c(eng$macro_warn_lines, ses$line %||% NA_integer_)
+    }
   }
   invisible()
 }
@@ -561,6 +571,8 @@ log_mprint <- function(eng, text, macro, line) {
     cur <- w
   }
   log_emit(eng, "put", text = c(lines, cur), src = line, split = FALSE)
+  # the script of the run: the lines wait for the step, as %PUT lines do
+  script_record_put(eng, eng$session$macro, c(lines, cur), line)
   invisible()
 }
 
