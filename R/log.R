@@ -494,7 +494,11 @@ log_bind_callbacks <- function(eng, rt, ses) {
     log_emit(eng, "put", text = line, src = src())
     script_record_put(eng, ses, line, src())
   }
-  ses$on_mprint <- function(text, macro, line) log_mprint(eng, text, macro, line)
+  ses$on_mprint <- function(text, macro, line) {
+    lines <- log_mprint(eng, text, macro, line)
+    # the script of the run: the lines wait for the step, as %PUT lines do
+    if (length(lines)) script_record_put(eng, ses, lines, line)
+  }
   # OPTIONS MLOGIC (mac_mlogic(), macro_stmt.R): wrapped at LINESIZE, the
   # continuation lines indented by 6
   ses$on_mlogic <- function(text) {
@@ -571,9 +575,7 @@ log_mprint <- function(eng, text, macro, line) {
     cur <- w
   }
   log_emit(eng, "put", text = c(lines, cur), src = line, split = FALSE)
-  # the script of the run: the lines wait for the step, as %PUT lines do
-  script_record_put(eng, eng$session$macro, c(lines, cur), line)
-  invisible()
+  invisible(c(lines, cur))
 }
 
 # The approximate features used in a submission (strict_gate(), registry.R):

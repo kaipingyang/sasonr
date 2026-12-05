@@ -165,7 +165,7 @@ script_inner_macro <- function(eng, node) {
     why = if (any(tok$type == "macro")) {
       "macro statements inside the step"
     } else {
-      "a macro WARNING or SYMBOLGEN line inside the step"
+      "a macro WARNING inside the step"
     },
     traced = TRUE
   )
