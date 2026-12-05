@@ -1,3 +1,5 @@
+# sasonr (development version)
+
 # sasonr 0.1.0
 
 The first numbered version. sasonr is in early development and not on CRAN
