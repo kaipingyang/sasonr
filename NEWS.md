@@ -1,7 +1,7 @@
-# sasonr 0.0.0.9000
+# sasonr 0.1.0
 
-sasonr is in early development and not on CRAN yet. This section lists what
-the development version provides.
+The first numbered version. sasonr is in early development and not on CRAN
+yet. This section lists what version 0.1.0 provides.
 
 ## Running SAS programs
 
