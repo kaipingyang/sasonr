@@ -629,3 +629,29 @@ test_that("a PROC SQL SELECT's time grows linearly with its columns", {
   }
   expect_lt(t(400) / max(t(100), 0.05), 10)
 })
+
+test_that("classify_step() time grows linearly with sum and RETAIN statements", {
+  skip_on_cran()
+  # every sum and retained variable scanned every statement for its
+  # assignments and reads: 400 sum statements took 30 s to classify
+  meta <- list(a = meta_from_df(data.frame(x = c(1, 2))))
+  an_of <- function(n) {
+    code <- paste(
+      c(
+        "data b; set a;",
+        sprintf("s%d + x;", seq_len(n)),
+        sprintf("retain r%d 0;", seq_len(n)),
+        "run;"
+      ),
+      collapse = "\n"
+    )
+    sas_analyze(sas_parse(code)$steps[[1]], meta)
+  }
+  an <- an_of(3)
+  expect_named(classify_step(an)$sum_plan, c("s1", "s2", "s3"))
+  t <- function(n) {
+    an <- an_of(n)
+    min(replicate(2, system.time(classify_step(an))[["elapsed"]]))
+  }
+  expect_lt(t(400) / max(t(100), 0.05), 10)
+})

@@ -471,6 +471,24 @@ classify_step <- function(an) {
   # Sum statements: vectorisable as (grouped) cumulative sums only when the
   # accumulator is not otherwise touched.
   sum_plan <- list()
+  # the top-level statements that assign / read each variable, found once
+  # (a scan of every statement per sum or retained variable took time n^2)
+  var_index <- function(sets) {
+    v <- unlist(sets, use.names = FALSE)
+    if (!length(v)) {
+      return(list())
+    }
+    lapply(split(rep(seq_along(sets), lengths(sets)), as.character(v)), unique)
+  }
+  assigns_at <- var_index(lapply(stmts, stmt_assigns))
+  reads_at <- NULL
+  assigned_in <- function(v) assigns_at[[v]] %||% integer()
+  read_in <- function(v) {
+    if (is.null(reads_at)) {
+      reads_at <<- var_index(lapply(stmts, stmt_reads))
+    }
+    reads_at[[v]] %||% integer()
+  }
   sum_vars <- vapply(sc$sums, `[[`, character(1), "var")
   for (v in unique(sum_vars)) {
     entries <- sc$sums[sum_vars == v]
@@ -479,19 +497,17 @@ classify_step <- function(an) {
       next
     }
     k <- entries[[1]]$idx
-    reset <- which(vapply(stmts, is_reset, logical(1), v = v))
+    # (a reset assigns v)
+    cand <- assigned_in(v)
+    reset <- cand[vapply(stmts[cand], is_reset, logical(1), v = v)]
     reset <- reset[reset < k]
     if (length(reset) > 1) {
       add3("several resets of a sum variable")
       next
     }
     before <- setdiff(seq_len(k - 1L), reset)
-    assigned_elsewhere <- any(vapply(
-      stmts[-c(k, reset)],
-      function(s) v %in% stmt_assigns(s),
-      logical(1)
-    ))
-    read_before <- any(vapply(stmts[before], function(s) v %in% stmt_reads(s), logical(1))) ||
+    assigned_elsewhere <- any(!assigned_in(v) %in% c(k, reset))
+    read_before <- any(read_in(v) %in% before) ||
       v %in% expr_reads(entries[[1]]$stmt$value)
     from_input <- any(vapply(
       readers,
@@ -573,7 +589,7 @@ classify_step <- function(an) {
 
   # RETAIN on a variable that is assigned in the step carries state across rows.
   # The carry-forward (LOCF / baseline) shape is vectorisable; anything else is L3.
-  assigns_var <- function(v) vapply(stmts, function(s) v %in% stmt_assigns(s), logical(1))
+  assigns_var <- function(v) seq_along(stmts) %in% assigned_in(v)
   retained_assigned <- Filter(
     function(v) any(assigns_var(v)),
     setdiff(an$retain_stmt_vars, names(sum_plan))
