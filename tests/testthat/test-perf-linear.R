@@ -263,8 +263,12 @@ test_that("a step's run time grows linearly with its OUTPUT statements", {
   res <- sas_run(step(20L))
   expect_identical(res$work$p$id, as.character(1:20))
   expect_identical(res$work$p$u, rep(0.5, 20))
-  t20 <- system.time(sas_run(step(20L)))[["elapsed"]]
-  t80 <- system.time(sas_run(step(80L)))[["elapsed"]]
-  # linear: about 4; quadratic: about 16
+  # The mocked unsupported_cond() above is the gate for HEX16. reads (a
+  # condition built per call fails the test). The timing below guards other
+  # super-linear paths only: linear gives a ratio of about 4, quadratic about
+  # 16; the faster of two runs damps a loaded machine. Valid HEX16 values
+  # never reach the mock.
+  t20 <- min(replicate(2, system.time(sas_run(step(20L)))[["elapsed"]]))
+  t80 <- min(replicate(2, system.time(sas_run(step(80L)))[["elapsed"]]))
   expect_lt(t80 / max(t20, 0.05), 10)
 })
