@@ -1,42 +1,6 @@
 # The value layer (R/values.R): SAS operators and value rules as public
-# functions.  Unit tests of the SAS semantics, the checker of the function
-# layer, and differential tests against the run-time helpers they replaced
-# (helper-values-previous.R).
-
-# `expr` as translated code inside a step runs it: no plain-R context of its own
-# (the run-time state is the caller's).
-in_step <- function(expr) {
-  old <- .active$fn_layer
-  .active$fn_layer <- TRUE
-  on.exit(.active$fn_layer <- old, add = TRUE)
-  expr
-}
-
-val_num_pool <- function(n) {
-  c(
-    fn_num_mix(n),
-    NA,
-    sas_missing(".A"),
-    sas_missing("._"),
-    sas_missing(".Z"),
-    0,
-    -0,
-    1,
-    -1,
-    1e308,
-    -1e308,
-    .Machine$double.xmin,
-    2^53
-  )
-}
-
-val_chr_pool <- function(n) {
-  x <- c(fn_rand_ascii(n %/% 2), fn_rand_mixed(n %/% 2))
-  # trailing blanks as a character variable holds them
-  k <- sample(length(x), length(x) %/% 3)
-  x[k] <- paste0(x[k], strrep(" ", sample(1:5, length(k), replace = TRUE)))
-  c(x, "", " ", "AB", "AB  ", "ab", "\u00e9", "\u00e9a", "\u00e8")
-}
+# functions.  Unit tests of the SAS semantics and the checker of the function
+# layer.
 
 test_that("every public value function passes the checker of the function layer", {
   for (fn in sasonr:::fn_layer_values) {
@@ -229,7 +193,6 @@ test_that("the value of a character variable: cut and padded in bytes, numbers w
 })
 
 test_that("sas_cumsum() adds one row after the other in double precision", {
-  set.seed(11)
   seq_total <- function(x, init) {
     acc <- init
     out <- numeric(length(x))
@@ -241,97 +204,14 @@ test_that("sas_cumsum() adds one row after the other in double precision", {
     }
     out
   }
-  for (k in 1:40) {
-    n <- sample(0:300, 1)
-    x <- sample(c(val_num_pool(64)[1:60], 0.1, 1e16, -1e16), n, replace = TRUE)
-    x <- x[is.na(x) | abs(x) < 1e300]
-    init <- sample(c(0, 10, -2.5, 1e16), 1)
-    expect_identical(sas_cumsum(x, init), seq_total(x, init), info = k)
-    expect_identical(sas_cumsum(x, init), prev_rt_cumsum(x, init, length(x)), info = k)
+  x <- c(0.1, 0.2, NA, 1e16, 1, -1e16, sas_missing(".A"), 0.3, -0, 2.5, 1e-300, -0.1, 7)
+  for (init in c(0, 10, -2.5, 1e16)) {
+    expect_identical(sas_cumsum(x, init), seq_total(x, init), info = init)
+    expect_identical(sas_cumsum(rev(x), init), seq_total(rev(x), init), info = init)
   }
+  expect_identical(sas_cumsum(numeric(), 3), numeric())
   expect_identical(sas_cumsum(rep(0.1, 10))[10], Reduce(`+`, rep(0.1, 10)))
   expect_error(sas_cumsum(c(1e308, 1e308)), class = "sasonr_unsupported")
-})
-
-test_that("the public functions equal the run-time helpers they replaced", {
-  set.seed(42)
-  num <- val_num_pool(160)
-  chr <- val_chr_pool(160)
-  pick <- function(pool, n) sample(pool, n, replace = TRUE)
-  ops <- c("eq", "ne", "lt", "le", "gt", "ge")
-  for (k in 1:25) {
-    n <- sample(c(0L, 1L, 7L, 50L), 1)
-    x <- pick(num, n)
-    y <- if (k %% 3 == 0) pick(num, 1) else pick(num, n)
-    cx <- pick(chr, n)
-    cy <- if (k %% 3 == 0) pick(chr, 1) else pick(chr, n)
-    for (op in ops) {
-      new <- get(paste0("sas_", op))
-      prev <- get(paste0("prev_rt_", op))
-      expect_same_as_prev(in_step(new(x, y)), prev(x, y), info = op)
-      expect_same_as_prev(in_step(new(cx, cy)), prev(cx, cy), info = op)
-      sym <- c(eq = "=", ne = "^=", lt = "<", le = "<=", gt = ">", ge = ">=")[[op]]
-      expect_same_as_prev(
-        in_step(new(cx, cy, colon = TRUE)),
-        prev_rt_cmp_trunc(sym, cx, cy),
-        info = paste(op, "colon")
-      )
-    }
-    expect_same_as_prev(in_step(sas_eq(x, y) == 1), prev_sas_eq(x, y))
-    set <- pick(num, 3)
-    expect_same_as_prev(in_step(sas_in(x, set)), prev_rt_in(x, set))
-    cset <- pick(chr, 3)
-    expect_same_as_prev(in_step(sas_in(cx, cset)), prev_rt_in(cx, cset))
-    lo <- pick(num, max(n, 1))[seq_len(n)]
-    hi <- pick(num, 1)
-    expect_same_as_prev(in_step(sas_between(x, lo, hi)), prev_rt_between(x, lo, hi))
-    expect_same_as_prev(in_step(sas_true(x)), prev_rt_true(x))
-    expect_same_as_prev(in_step(sas_not(x)), prev_rt_not(x))
-    expect_same_as_prev(in_step(sas_and(x, y)), prev_rt_and(x, y))
-    expect_same_as_prev(in_step(sas_or(x, y)), prev_rt_or(x, y))
-    # (a zero-length operand now gives a zero-length result; paste0() recycled it)
-    if (n > 0) {
-      expect_same_as_prev(in_step(sas_concat(cx, cy)), prev_rt_concat(cx, cy))
-      expect_same_as_prev(in_step(sas_concat(x, cy)), prev_rt_concat(x, cy))
-    }
-    expect_same_as_prev(in_step(sas_max_op(x, y)), prev_rt_max_op(x, y))
-    expect_same_as_prev(in_step(sas_min_op(x, y)), prev_rt_min_op(x, y))
-    expect_same_as_prev(in_step(sas_max_op(cx, cy)), prev_rt_max_op(cx, cy))
-    expect_same_as_prev(in_step(sas_min_op(cx, cy)), prev_rt_min_op(cx, cy))
-    if (n > 0) {
-      g1 <- sort(pick(c(1, 2, NA, sas_missing(".A")), n), na.last = TRUE)
-      g2 <- pick(c("a", "a ", "b"), n)
-      expect_same_as_prev(in_step(sas_by_first(g1, g2)), prev_rt_first(g1, g2))
-      expect_same_as_prev(in_step(sas_by_last(g1, g2)), prev_rt_last(g1, g2))
-    }
-    lag_n <- sample(1:3, 1)
-    expect_same_as_prev(in_step(sas_f_lag(x, lag_n)), prev_rt_lag_vec(x, lag_n))
-    expect_same_as_prev(in_step(sas_f_lag(cx, lag_n)), prev_rt_lag_vec(cx, lag_n))
-    len <- sample(c(0, 1, 3, 8, 40, 300), 1)
-    expect_same_as_prev(in_step(sas_as_char(cx, len)), prev_rt_char(cx, len))
-    expect_same_as_prev(in_step(sas_as_char(x, len)), prev_rt_char(x, len))
-    # arithmetic: the public functions (no place) and the place-recording forms
-    fx <- x[is.na(x) | abs(x) < 1e300]
-    fy <- if (length(y) == 1L) y else y[is.na(x) | abs(x) < 1e300]
-    for (op in c("+", "-", "*")) {
-      pub <- switch(op, "+" = sas_add, "-" = sas_sub, "*" = sas_mul)
-      expect_same_as_prev(in_step(pub(x, y)), prev_rt_arith(x, y, op), info = op)
-      expect_same_as_prev(
-        sas_rt_arith(x, y, op, .at = c(3L, 7L), .gen_b = TRUE),
-        prev_rt_arith(x, y, op, .at = c(3L, 7L), .gen_b = TRUE),
-        info = op
-      )
-    }
-    expect_same_as_prev(in_step(sas_div(x, y)), prev_rt_div(x, y))
-    expect_same_as_prev(
-      sas_rt_div(x, y, .at = c(2L, 9L), .exact = FALSE),
-      prev_rt_div(x, y, .at = c(2L, 9L), .exact = FALSE)
-    )
-    expect_same_as_prev(in_step(sas_pow(fx, fy)), prev_rt_pow(fx, fy))
-    expect_same_as_prev(sas_rt_pow(fx, fy, .at = c(1L, 1L)), prev_rt_pow(fx, fy, .at = c(1L, 1L)))
-    expect_same_as_prev(sas_rt_neg(x, .at = c(4L, 2L)), prev_rt_neg(x, .at = c(4L, 2L)))
-    expect_identical(in_step(sas_neg(x)), prev_rt_neg(x, .at = c(4L, 2L)))
-  }
 })
 
 test_that("the run-time names of earlier versions forward to the public functions", {

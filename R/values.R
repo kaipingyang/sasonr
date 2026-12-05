@@ -348,6 +348,9 @@ sas_true <- function(x) {
   if (!is.double(x) && !is.integer(x)) {
     rlang::abort("`x` of `sas_true()` must be a numeric or logical vector.", class = "sasonr_error")
   }
+  if (has_subnormal(x)) {
+    abort_subnormal("a condition")
+  }
   !is.na(x) & x != 0
 }
 
@@ -375,8 +378,19 @@ sas_or <- function(x, y) as.numeric(sas_true(x) | sas_true(y))
 # NOTE); special missing values and overflow give `.`.
 op_arith <- function(a, b, op, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
   r <- switch(op, "+" = a + b, "-" = a - b, "*" = a * b)
-  # two numbers, neither missing, and a finite result (row-wise code)
-  if (is.double(r) && length(r) == 1L && !is.object(r) && is.finite(r) && !is.na(a) && !is.na(b)) {
+  # two numbers, neither missing, and a finite result that is 0 or normal
+  # (row-wise code)
+  if (
+    is.double(r) &&
+      length(r) == 1L &&
+      !is.object(r) &&
+      is.finite(r) &&
+      (r == 0 || abs(r) >= sas_double_min) &&
+      !is.na(a) &&
+      !is.na(b) &&
+      (a == 0 || abs(a) >= sas_double_min) &&
+      (b == 0 || abs(b) >= sas_double_min)
+  ) {
     return(r)
   }
   if (anyNA(a) || anyNA(b)) {
@@ -387,7 +401,38 @@ op_arith <- function(a, b, op, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b
     cnt <- (ma | mb) & !(.gen_a & ma) & !(.gen_b & mb)
     if (any(cnt)) sas_mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
   }
+  r <- subnormal_arith(a, b, r, op, .at)
   sas_rt_num(r, .at)
+}
+
+# Operands and results of + - * / ** below the smallest normal number
+# (has_subnormal(), runtime.R).  Supported: a positive subnormal number plus
+# +0 is +0 (HEX16. input + 0), and a result of * or / below it from normal
+# operands is a zero of its sign (CONSTANT('SMALL') * 0.25, / 4).  Any other
+# subnormal operand or result fails loud.  `r` is the raw result.
+subnormal_arith <- function(a, b, r, op, .at) {
+  sa <- has_subnormal(a)
+  sb <- has_subnormal(b)
+  if (sa || sb) {
+    n <- length(r)
+    aa <- rep_len(as.numeric(a), n)
+    bb <- rep_len(as.numeric(b), n)
+    sub_a <- !is.na(aa) & aa != 0 & abs(aa) < sas_double_min
+    sub_b <- !is.na(bb) & bb != 0 & abs(bb) < sas_double_min
+    pzero <- function(v) !is.na(v) & v == 0 & 1 / v > 0
+    plus0 <- op == "+" & ((sub_a & aa > 0 & pzero(bb)) | (sub_b & bb > 0 & pzero(aa)))
+    if (any((sub_a | sub_b) & !plus0)) {
+      abort_subnormal(paste("the operator", op), .at)
+    }
+    r[plus0] <- 0
+  }
+  if (has_subnormal(r)) {
+    if (!op %in% c("*", "/")) {
+      abort_subnormal(paste("a result of the operator", op), .at)
+    }
+    r <- flush_subnormal(r)
+  }
+  r
 }
 
 # /: division by 0 is a data error (NOTE, _ERROR_) with a missing result.
@@ -411,7 +456,7 @@ op_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FAL
   }
   bb <- rep_len(b, max(length(a), length(b)))
   bb[rep_len(zero, length(bb))] <- NA_real_
-  sas_rt_num(a / bb, .at)
+  sas_rt_num(subnormal_arith(a, bb, a / bb, "/", .at), .at)
 }
 
 # **: 0**0, 0**-n and a negative base with a non-integer exponent are invalid
@@ -436,7 +481,7 @@ op_pow <- function(a, b, .at = NULL, .exact = TRUE) {
   }
   x <- a^b
   x[rep_len(bad, length(x))] <- NA_real_
-  out <- sas_rt_num(x, .at)
+  out <- sas_rt_num(subnormal_arith(a, b, x, "**", .at), .at)
   out[is.na(a) | is.na(b)] <- NA_real_
   out
 }
@@ -448,6 +493,9 @@ op_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
   if (anyNA(x)) {
     cnt <- is.na(x) & !.gen_a
     if (any(cnt)) sas_mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
+  }
+  if (has_subnormal(x)) {
+    abort_subnormal("the unary minus", .at)
   }
   sas_rt_num(-x, .at)
 }

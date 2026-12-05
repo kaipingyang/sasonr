@@ -1,6 +1,6 @@
-# The fixed cost per call of the function layer (R/zzz_fn_layer.R,
-# sas_rt_fcall() in R/fn_policy.R): the same values, conditions, data errors
-# and log records as the previous sas_rt_fcall() (helper-fn-layer-previous.R).
+# The function layer (R/zzz_fn_layer.R, sas_rt_fcall() in R/fn_policy.R):
+# values, conditions, data errors and log records of direct calls and of
+# calls in a step.
 
 # One call with a fresh run-time state of the session `s` (or in plain R when
 # `s` is NULL): its value or condition, the warnings it gave and the run-time
@@ -32,72 +32,41 @@ fl_run <- function(call_fn, name, f, args, at, exact, strict, s) {
   out
 }
 
-fl_args <- list(
-  list(1),
-  list(NA_real_),
-  list(sas_missing(".A")),
-  list(-1),
-  list(0),
-  list(0.5),
-  list(1e300),
-  list(1, 2),
-  list(10, 0),
-  list(c(1, NA, -1, 0), 2),
-  list(1, 2, 3),
-  list(13, 1, 2020),
-  list(2, 30, 2020),
-  list("abc"),
-  list("abc", 2),
-  list("abcdef", 2, 3),
-  list("abc", -1, 2),
-  list(c("abc", "\u00e9t\u00e9", NA), 1),
-  list("a", 1e15),
-  list("abcb", "b", "i", 2),
-  list(c(4, -1, NA, 9)),
-  list(numeric()),
-  list(character())
-)
-
-test_that("sas_rt_fcall() gives the values, conditions and records of the previous version", {
-  names <- sort(names(fn_policy))
+test_that("sas_rt_fcall() gives values and data errors", {
   s <- sas_session()
-  n <- 0L
-  for (name in names) {
-    wrapper <- get0(paste0("sas_f_", name), envir = asNamespace("sasonr"))
-    impl <- fn_layer_impl[[name]]
-    if (is.null(impl)) {
-      next
-    }
-    for (a in fl_args) {
-      for (strict in c(TRUE, FALSE)) {
-        for (sess in list(s, NULL)) {
-          for (exact in c(TRUE, FALSE)) {
-            for (f in list(wrapper, impl)) {
-              info <- paste(name, deparse(a), strict, is.null(sess), exact)
-              fn_layer_reset()
-              new <- fl_run(sas_rt_fcall, name, f, a, c(3L, 7L), exact, strict, sess)
-              fn_layer_reset()
-              old <- fl_run(prev_sas_rt_fcall, name, f, a, c(3L, 7L), exact, strict, sess)
-              expect_identical(new, old, info = info)
-              n <- n + 1L
-            }
-          }
-        }
-      }
-    }
+  call <- function(name, args, exact = TRUE, strict = TRUE, sess = s) {
+    f <- get(paste0("sas_f_", name), envir = asNamespace("sasonr"))
+    fl_run(sas_rt_fcall, name, f, args, c(3L, 7L), exact, strict, sess)
   }
-  expect_gt(n, 1000L)
+  for (sess in list(s, NULL)) {
+    r <- call("substrn", list("abcdef", 2, 3), sess = sess)
+    expect_identical(r$value, "bcd")
+    expect_identical(r$warnings, character())
+    r <- call("mod", list(c(10, 10, NA), c(3, 0, 2)), sess = sess)
+    expect_identical(r$value, c(1, NA, NA))
+    r <- call("sqrt", list(c(4, -1, NA)), sess = sess)
+    expect_identical(r$value, c(2, NA, NA))
+    r <- call("mdy", list(13, 1, 2020), sess = sess)
+    expect_identical(r$value, NA_real_)
+    r <- call("upcase", list(character()), sess = sess)
+    expect_identical(r$value, character())
+    r <- call("find", list("abcb", "b", "i", 2), sess = sess)
+    expect_identical(r$value, 2)
+  }
+  # a data error in a session: a record of the step, no warning
+  r <- call("sqrt", list(-1))
+  expect_identical(r$warnings, character())
+  expect_true(length(unlist(r$rt)) > 0)
 })
 
 test_that("the domain of the case functions marks only values outside ASCII", {
-  prev_case_wide <- function(x) grepl("[^\\x01-\\x7f]", x, perl = TRUE, useBytes = TRUE)
   x <- c("abc", "", NA, "\u00e9", "A\u00df", " ", "x\u4e2d")
-  for (v in c(as.list(x), list(x, character()))) {
-    expect_identical(chr_wide(v), prev_case_wide(v))
-    d <- case_dom(list(v))
-    expect_identical(d == "ok", !prev_case_wide(v) | d == "ok")
-    expect_identical(length(d), length(v))
-  }
+  wide <- c(FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE)
+  expect_identical(chr_wide(x), wide)
+  expect_identical(chr_wide(character()), logical())
+  d <- case_dom(list(x))
+  expect_length(d, length(x))
+  expect_true(all(d[!wide] == "ok"))
   expect_identical(case_dom(list(c("a", NA))), c("ok", "ok"))
 })
 

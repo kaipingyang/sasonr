@@ -408,7 +408,13 @@ parse_prefix <- function(p, min_bp = 1L) {
         on.exit(p$prefix_sign <- NULL, add = TRUE)
         p$operand_of <- name
         arg <- parse_expr(p, o$bp)
-        return(list(node = "unary", op = if (v == "^") "not" else v, arg = arg, line = line))
+        return(list(
+          node = "unary",
+          op = if (v == "^") "not" else v,
+          arg = arg,
+          line = line,
+          col = col
+        ))
       }
     },
     name = return(parse_name_primary(p, min_bp, operand_of))

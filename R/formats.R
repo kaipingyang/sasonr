@@ -820,15 +820,26 @@ fmt_date_v <- function(v, base, w, sep = NULL, d = NA_integer_) {
   err <- rep(NA_character_, n)
   # datetime values are rounded to the decimals shown (86399.5 is 02JAN60:00:00:00 with DATETIME16.)
   if (base %in% c("datetime", "e8601dt", "is8601dt")) {
-    r <- round_half_away_v(v, if (is.na(d)) 0L else d)
+    nd <- if (is.na(d)) 0L else d
+    r <- round_half_away_v(v, nd)
+    # a negative value half way between two shown values goes up
+    # (-0.5 is 01JAN60:00:00:00)
+    m <- 10^nd
+    nh <- which(!is.na(v) & v < 0 & abs(v) * m - floor(abs(v) * m) == 0.5)
+    r$r[nh] <- -floor(abs(v[nh]) * m) / m
     v <- r$r
     err <- r$err
   }
   dd <- if (base %in% dt_fmt_bases) floor(v / 86400) else floor(v)
   open <- is.na(err)
-  st <- open & abs(dd) > 7e6
+  # before 1 January 1582 and from day 6999999 on: asterisks; the days after
+  # 31 December 9999 up to there are not supported
+  st <- open & (dd < -138061 | dd >= 6999999)
   text[st] <- stars(w)
   open[st] <- FALSE
+  far <- open & dd > 2936548
+  err[far] <- sprintf("format %s of a date after the year 9999 (not supported)", toupper(base))
+  open[far] <- FALSE
   i <- which(open)
   if (!length(i)) {
     return(list(text = text, err = err))
@@ -837,6 +848,13 @@ fmt_date_v <- function(v, base, w, sep = NULL, d = NA_integer_) {
   bad <- rep(NA_character_, length(i))
   if (base %in% y9999_fmt_bases) {
     bad[p$y > 9999] <- sprintf("format %s for a year beyond 9999 (not supported)", toupper(base))
+  }
+  # the day of the week of the dates in 1582
+  if (base %in% c("downame", "weekdate", "weekdatx", "weekday")) {
+    bad[is.na(bad) & dd[i] < -137696] <- sprintf(
+      "format %s of a date in 1582 (not supported)",
+      toupper(base)
+    )
   }
   if (base == "month" && w < 2) {
     bad[is.na(bad) & p$m >= 10] <- "MONTH1. for October to December"
@@ -1400,6 +1418,15 @@ sas_format <- function(x, fmt = NULL) {
     fmt$d <- 4L
   }
   d <- if (is.na(fmt$d)) 0L else fmt$d
+  # a number below the smallest normal number (only an informat such as
+  # HEX16. stores one): BESTw. and w.d write 0, HEX16. its bits; the other
+  # formats are not known
+  if (
+    !(bn$base %in% c("best", "w") || (bn$base == "hex" && w == 16L)) &&
+      has_subnormal(x)
+  ) {
+    abort_unsupported(paste0("format ", fmt$text, " of a number below the smallest normal number"))
+  }
   if (bn$base == "best") {
     # BESTw. writes the whole vector at once (missing values included)
     return(sas_fmt_best(x, w))
@@ -1801,430 +1828,67 @@ read_std_num <- function(s, d) {
   list(v = v, ok = TRUE)
 }
 
-read_comma_num <- function(s, d, swap = FALSE, pct_div = FALSE) {
-  t <- strip_both(s)
-  if (!nzchar(t) || t == ".") {
-    return(list(v = NA_real_, ok = TRUE))
+# The number in the fields of the COMMA family (`mode` "comma": COMMA,
+# DOLLAR, COMMAX, DOLLARX, PERCENT), of NLNUM and of TRAILSGN.  COMMA and
+# NLNUM: a left parenthesis first makes the value negative; commas, blanks,
+# dollar and percent signs, dashes after the first character and right
+# parentheses are removed; NLNUM reads a trailing minus sign as the sign.
+# TRAILSGN: a value in parentheses is negative, commas and blanks are
+# removed, a trailing minus sign is the sign.  PERCENT divides by 100 when
+# the field has a percent sign.
+comma_clean <- function(t, pct_div, mode) {
+  if (mode == "trailsgn") {
+    neg <- startsWith(t, "(") & endsWith(t, ")")
+    t[neg] <- substr(t[neg], 2L, nchar(t[neg]) - 1L)
+    t <- gsub("[, ]", "", t)
+    trail <- endsWith(t, "-") & !startsWith(t, "-")
+    t[trail] <- paste0("-", substr(t[trail], 1L, nchar(t[trail]) - 1L))
+    return(list(t = t, neg = neg, pct = rep(FALSE, length(t))))
   }
-  if (swap) {
-    t <- chartr(",.", ".,", t)
-  }
-  neg <- startsWith(t, "(") && endsWith(t, ")")
-  if (neg) {
-    t <- substr(t, 2L, nchar(t) - 1L)
-  }
-  # COMMA/DOLLAR ignore a percent sign (PERCENT divides by 100)
-  pct <- pct_div && grepl("%", t, fixed = TRUE)
-  t <- gsub("[,$% ]", "", t)
-  if (endsWith(t, "-") && !startsWith(t, "-")) {
-    t <- paste0("-", substr(t, 1L, nchar(t) - 1L))
-  }
-  r <- read_std_num(t, d)
-  if (r$ok && !is.na(r$v)) {
-    if (neg) {
-      r$v <- -r$v
-    }
-    if (pct) r$v <- r$v / 100
-  }
-  r
+  neg <- startsWith(t, "(")
+  t[neg] <- substr(t[neg], 2L, nchar(t[neg]))
+  pct <- pct_div & grepl("%", t, fixed = TRUE)
+  lead <- startsWith(t, "-")
+  trail <- mode == "nlnum" & !lead & grepl("-[,$%) ]*$", t)
+  body <- ifelse(lead, substr(t, 2L, nchar(t)), t)
+  # (a minus sign of an exponent stays: 1E-2 is 0.01)
+  body <- gsub("(?<![EeDd])-", "", body, perl = TRUE)
+  t <- paste0(ifelse(lead | trail, "-", ""), gsub("[,$%) ]", "", body))
+  list(t = t, neg = neg, pct = pct)
 }
 
 month_num <- function(s) match(toupper(s), month_abb)
 
-valid_ymd <- function(y, m, d) {
-  if (any(is.na(c(y, m, d)))) {
-    return(NA_real_)
-  }
-  if (m < 1 || m > 12 || d < 1 || d > 31 || y < 1582 || y > 20000) {
-    return(NA_real_)
-  }
-  out <- from_ymd(y, m, d)
-  if (is.na(out) || fn_layer_impl[["day"]](out) != d) {
-    return(NA_real_)
-  }
-  out
-}
-
-expand_year <- function(y, digits) if (digits <= 2) (if (y < 40) 2000 + y else 1900 + y) else y
-
-read_date9 <- function(t) {
-  m <- regmatches(t, regexec("^([0-9]{1,2})[-/ .]?([A-Za-z]{3})[-/ .]?([0-9]{2}|[0-9]{4})$", t))[[
-    1
-  ]]
-  if (length(m) == 0) {
-    return(NA_real_)
-  }
-  valid_ymd(expand_year(as.numeric(m[4]), nchar(m[4])), month_num(m[3]), as.numeric(m[2]))
-}
-
-# Three numeric date parts in a given order ("ymd", "mdy", "dmy").
-read_date3 <- function(t, order) {
-  if (grepl("^[0-9]+$", t)) {
-    n <- nchar(t)
-    pos <- switch(
-      order,
-      ymd = if (n == 8) {
-        list(c(1, 4), c(5, 6), c(7, 8))
-      } else if (n == 6) {
-        list(c(1, 2), c(3, 4), c(5, 6))
-      } else {
-        NULL
-      },
-      mdy = ,
-      dmy = if (n == 8) {
-        list(c(1, 2), c(3, 4), c(5, 8))
-      } else if (n == 6) {
-        list(c(1, 2), c(3, 4), c(5, 6))
-      } else {
-        NULL
-      }
-    )
-    if (is.null(pos)) {
-      return(NA_real_)
-    }
-    parts <- vapply(pos, function(p) substr(t, p[1], p[2]), "")
-  } else {
-    m <- regmatches(
-      t,
-      regexec("^([0-9]{1,4})[^0-9A-Za-z]+([0-9]{1,2}|[A-Za-z]{3})[^0-9A-Za-z]+([0-9]{1,4})$", t)
-    )[[1]]
-    if (length(m) == 0) {
-      return(NA_real_)
-    }
-    parts <- m[2:4]
-  }
-  num <- function(s) if (grepl("^[A-Za-z]{3}$", s)) month_num(s) else as.numeric(s)
-  yi <- switch(order, ymd = 1L, 3L)
-  mi <- switch(order, ymd = 2L, mdy = 1L, dmy = 2L)
-  di <- switch(order, ymd = 3L, mdy = 2L, dmy = 1L)
-  # one- and two-digit years use the YEARCUTOFF window ('3/15/2' read with MMDDYY6. is 2002)
-  if (!nchar(parts[yi]) %in% c(1L, 2L, 4L)) {
-    return(NA_real_)
-  }
-  valid_ymd(expand_year(as.numeric(parts[yi]), nchar(parts[yi])), num(parts[mi]), num(parts[di]))
-}
-
-read_time <- function(t) {
-  t <- toupper(t)
-  ampm <- ""
-  if (grepl("(AM|PM)$", t)) {
-    ampm <- substring(t, nchar(t) - 1L)
-    t <- trimws(substr(t, 1L, nchar(t) - 2L))
-  }
-  m <- regmatches(t, regexec("^([0-9]{1,2})[:.]([0-9]{1,2})([:.]([0-9]{1,2}(\\.[0-9]*)?))?$", t))[[
-    1
-  ]]
-  if (length(m) == 0) {
-    if (grepl("^[0-9]{1,2}$", t)) {
-      m <- c(t, t, "0", "", "")
-    } else {
-      return(NA_real_)
-    }
-  }
-  h <- as.numeric(m[2])
-  mi <- as.numeric(m[3])
-  s <- if (nzchar(m[5])) as.numeric(m[5]) else 0
-  if (mi > 59 || s >= 60) {
-    return(NA_real_)
-  }
-  if (ampm == "PM" && h < 12) {
-    h <- h + 12
-  }
-  if (ampm == "AM" && h == 12) {
-    h <- 0
-  }
-  h * 3600 + mi * 60 + s
-}
-
-read_iso_dt <- function(t) {
-  m <- regmatches(
-    t,
-    regexec(
-      "^([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2})(:([0-9]{2}(\\.[0-9]*)?))?$",
-      t
-    )
-  )[[1]]
-  if (length(m) == 0) {
-    return(NA_real_)
-  }
-  dd <- valid_ymd(as.numeric(m[2]), as.numeric(m[3]), as.numeric(m[4]))
-  s <- if (nzchar(m[8])) as.numeric(m[8]) else 0
-  h <- as.numeric(m[5])
-  mi <- as.numeric(m[6])
-  if (h > 24 || mi > 59 || s >= 60) {
-    return(NA_real_)
-  }
-  dd * 86400 + h * 3600 + mi * 60 + s
-}
-
-read_datetime <- function(t) {
-  m <- regmatches(
-    t,
-    regexec("^([0-9]{1,2}[-/ ]?[A-Za-z]{3}[-/ ]?([0-9]{4}|[0-9]{2}))(([: ]|:[ ]*)(.*))?$", t)
-  )[[1]]
-  if (length(m) == 0) {
-    return(NA_real_)
-  }
-  dd <- read_date9(gsub("[-/ ]", "", m[2]))
-  tm <- if (nzchar(m[6])) read_time(trimws(m[6])) else 0
-  dd * 86400 + tm
-}
-
-read_anydate <- function(t) {
-  for (f in list(
-    function(s) read_date9(s),
-    function(s) {
-      if (grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", s)) read_date3(s, "ymd") else NA_real_
-    },
-    function(s) {
-      v <- read_iso_dt(s)
-      if (is.na(v)) NA_real_ else floor(v / 86400)
-    },
-    function(s) {
-      v <- read_datetime(s)
-      if (is.na(v) || !grepl(":", s, fixed = TRUE)) NA_real_ else floor(v / 86400)
-    },
-    function(s) {
-      if (grepl("^[0-9]{8}$", s) && as.numeric(substr(s, 1, 4)) > 1581) {
-        read_date3(s, "ymd")
-      } else {
-        NA_real_
-      }
-    },
-    function(s) {
-      # Julian yyyyddd (2012024 is 24 January 2012)
-      if (!grepl("^[0-9]{7}$", s)) {
-        return(NA_real_)
-      }
-      y <- as.numeric(substr(s, 1, 4))
-      dd <- as.numeric(substr(s, 5, 7))
-      if (
-        y < 1582 ||
-          dd < 1 ||
-          dd > (if (y %% 4 == 0 && (y %% 100 != 0 || y %% 400 == 0)) 366 else 365)
-      ) {
-        return(NA_real_)
-      }
-      valid_ymd(y, 1, 1) + dd - 1
-    },
-    function(s) {
-      if (grepl("^[0-9]{4}[^0-9][0-9]{1,2}[^0-9][0-9]{1,2}$", s)) read_date3(s, "ymd") else NA_real_
-    },
-    function(s) read_date3(s, "mdy"),
-    function(s) read_date3(s, "dmy"),
-    function(s) {
-      m <- regmatches(s, regexec("^([A-Za-z]{3})[-/ ]?([0-9]{4}|[0-9]{2})$", s))[[1]]
-      if (length(m) == 0) {
-        NA_real_
-      } else {
-        valid_ymd(expand_year(as.numeric(m[3]), nchar(m[3])), month_num(m[2]), 1)
-      }
-    },
-    function(s) {
-      m <- regmatches(s, regexec("^([0-9]{4})-([0-9]{2})$", s))[[1]]
-      if (length(m) == 0) NA_real_ else valid_ymd(as.numeric(m[2]), as.numeric(m[3]), 1)
-    }
-  )) {
-    v <- f(t)
-    if (!is.na(v)) return(v)
-  }
-  NA_real_
-}
-
-# Read one field with a numeric informat; returns list(v, ok).
-# HEXw. informat: w = 16 reads the IEEE 754 bit pattern of a double (real
-# binary); w < 16 reads a positive integer (fixed-point binary).  Invalid
-# digits are invalid data (NOTE + _ERROR_), never a silent missing value.
-read_hex_num <- function(t, w) {
-  if (!grepl("^[0-9A-Fa-f]+$", t)) {
-    return(list(v = NA_real_, ok = FALSE))
-  }
-  if (identical(as.integer(w), 16L)) {
-    if (nchar(t) != 16L) {
-      abort_unsupported("HEX16. informat with fewer than 16 hexadecimal digits")
-    }
-    b <- as.raw(strtoi(substring(t, seq(1L, 15L, 2L), seq(2L, 16L, 2L)), 16L))
-    v <- readBin(b, "double", size = 8L, endian = "big")
-    # NaN / infinity bit patterns are not SAS values
-    if (!is.finite(v)) {
-      return(list(v = NA_real_, ok = FALSE))
-    }
-    return(list(v = v, ok = TRUE))
-  }
-  if (nchar(t) > 13L) {
-    abort_unsupported(paste0("HEX", w, ". informat with more than 13 hexadecimal digits"))
-  }
-  digits <- strtoi(strsplit(t, "")[[1]], 16L)
-  list(v = Reduce(function(a, b) a * 16 + b, digits, 0), ok = TRUE)
-}
-
 read_num_field <- function(s, fmt) {
-  nm <- if (fmt$name %in% c("", "f", "best", "bestd")) "w" else fmt$name
-  # NLNUM in the English locale: thousands separators are ignored
-  if (nm == "nlnum") {
-    nm <- "w"
-    s <- gsub(",", "", s, fixed = TRUE)
-  }
-  d <- fmt$d
-  t <- strip_both(s)
-  if (nm == "bz" && nzchar(s) && !nzchar(t)) {
-    return(list(v = 0, ok = TRUE))
-  }
-  if (!nzchar(t) || t == ".") {
-    return(list(v = NA_real_, ok = TRUE))
-  }
-  if (nm == "w") {
-    return(read_std_num(s, d))
-  }
-  if (nm == "bz") {
-    return(read_std_num(gsub(" ", "0", s), d))
-  }
-  if (nm == "hex") {
-    return(read_hex_num(t, fmt$w))
-  }
-  if (nm == "trailsgn" && grepl("\\+$", t)) {
-    return(read_comma_num(sub("\\+\\s*$", "", s), d))
-  }
-  if (nm %in% c("comma", "dollar", "trailsgn")) {
-    return(read_comma_num(s, d))
-  }
-  if (nm %in% c("commax", "dollarx")) {
-    return(read_comma_num(s, d, swap = TRUE))
-  }
-  if (nm == "percent") {
-    r <- read_comma_num(s, d, pct_div = TRUE)
-    if (r$ok && !is.na(r$v) && !grepl("%", t, fixed = TRUE)) {
-      r$v <- r$v
+  # the common fields of the INPUT statement first, as read_num_field_vec()
+  # reads them: a plain decimal number (w.d, BESTw.) and a DATE9. date
+  if (length(s) == 1L && !is.na(s)) {
+    nm <- fmt$name
+    if (nm %in% c("", "f", "best", "bestd")) {
+      t <- strip_both(s)
+      if (grepl("^-?[0-9]{1,15}(\\.[0-9]{0,15})?$", t)) {
+        x <- as.numeric(t)
+        d <- fmt$d
+        if (!is.na(d) && d > 0 && !grepl(".", t, fixed = TRUE)) {
+          x <- x / 10^d
+        }
+        return(list(v = x, ok = TRUE))
+      }
+    } else if (nm == "date") {
+      t <- strip_both(s)
+      if (grepl("^[0-9]{2}[A-Za-z]{3}[0-9]{4}$", t)) {
+        x <- read_date9_vec(t)
+        return(list(v = x, ok = !is.na(x)))
+      }
     }
-    return(r)
   }
-  if (nm == "e") {
-    return(read_std_num(s, d))
+  # any other field: the reading of all fields at once (read_num_field_vec());
+  # a condition of the field is signalled
+  r <- read_num_field_vec(s, fmt)
+  if (!is.null(r$cond[[1L]])) {
+    stop(r$cond[[1L]])
   }
-  base <- nm
-  if (substr(nm, 1L, nchar(nm) - 1L) %in% c("yymmdd", "mmddyy", "ddmmyy")) {
-    base <- substr(nm, 1L, nchar(nm) - 1L)
-  }
-  v <- switch(
-    base,
-    date = read_date9(t),
-    yymmdd = read_date3(t, "ymd"),
-    mmddyy = read_date3(t, "mdy"),
-    ddmmyy = read_date3(t, "dmy"),
-    e8601da = ,
-    is8601da = if (grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", t)) read_date3(t, "ymd") else NA_real_,
-    b8601da = if (grepl("^[0-9]{8}$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", t)) {
-      read_date3(t, "ymd")
-    } else {
-      NA_real_
-    },
-    e8601dt = ,
-    is8601dt = read_iso_dt(t),
-    datetime = read_datetime(t),
-    time = {
-      # a leading minus sign is allowed; digits alone (no separator) are invalid
-      neg <- startsWith(t, "-")
-      tt <- if (neg) substring(t, 2L) else t
-      if (grepl("^[0-9]+$", tt)) {
-        NA_real_
-      } else {
-        v <- read_time(tt)
-        if (neg) -v else v
-      }
-    },
-    e8601tm = ,
-    is8601tm = {
-      v <- read_time(t)
-      if (!is.na(v) && v >= 86400) {
-        abort_unsupported("E8601TM informat with hours above 23")
-      }
-      v
-    },
-    hhmmss = {
-      if (grepl("^[0-9]+$", t)) {
-        if (nchar(t) %% 2 == 1) {
-          t <- paste0("0", t)
-        }
-        parts <- as.numeric(substring(t, seq(1, nchar(t), 2), seq(2, nchar(t), 2)))
-        parts <- c(parts, 0, 0)[1:3]
-        if (nchar(t) > 6 || parts[2] > 59 || parts[3] > 59) {
-          NA_real_
-        } else {
-          sum(parts * c(3600, 60, 1))
-        }
-      } else {
-        v <- read_time(t)
-        if (is.na(v)) NA_real_ else floor(v)
-      }
-    },
-    monyy = {
-      m <- regmatches(t, regexec("^([A-Za-z]{3})[-/ ]?([0-9]{4}|[0-9]{2})$", t))[[1]]
-      if (length(m) == 0) {
-        NA_real_
-      } else {
-        valid_ymd(expand_year(as.numeric(m[3]), nchar(m[3])), month_num(m[2]), 1)
-      }
-    },
-    yymmn = {
-      if (grepl("^[0-9]{6}$", t)) {
-        valid_ymd(as.numeric(substr(t, 1, 4)), as.numeric(substr(t, 5, 6)), 1)
-      } else if (grepl("^[0-9]{4}$", t)) {
-        valid_ymd(expand_year(as.numeric(substr(t, 1, 2)), 2), as.numeric(substr(t, 3, 4)), 1)
-      } else {
-        NA_real_
-      }
-    },
-    yyq = {
-      m <- regmatches(t, regexec("^([0-9]{2}|[0-9]{4})[Qq]([1-4])$", t))[[1]]
-      if (length(m) == 0) {
-        NA_real_
-      } else {
-        valid_ymd(expand_year(as.numeric(m[2]), nchar(m[2])), (as.numeric(m[3]) - 1) * 3 + 1, 1)
-      }
-    },
-    julian = {
-      if (grepl("^[0-9]{5}$|^[0-9]{7}$", t)) {
-        yd <- nchar(t) - 3L
-        y <- expand_year(as.numeric(substr(t, 1, yd)), yd)
-        dd <- as.numeric(substring(t, yd + 1L))
-        st <- valid_ymd(y, 1, 1)
-        if (dd < 1 || dd > 366 || fn_layer_impl[["year"]](st + dd - 1) != y) {
-          NA_real_
-        } else {
-          st + dd - 1
-        }
-      } else {
-        NA_real_
-      }
-    },
-    anydtdte = read_anydate(t),
-    anydtdtm = {
-      # a time alone is a datetime on 1 January 1960
-      if (grepl("^[0-9]{1,2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]*)?)?$", t)) {
-        return(list(v = read_time(t), ok = TRUE))
-      }
-      v <- read_iso_dt(t)
-      if (is.na(v)) {
-        v <- read_datetime(t)
-      }
-      if (is.na(v)) {
-        dd <- read_anydate(t)
-        v <- if (is.na(dd)) NA_real_ else dd * 86400
-      }
-      v
-    },
-    anydttme = {
-      v <- read_time(t)
-      if (is.na(v)) {
-        # a datetime: its time part
-        dtv <- read_datetime(t)
-        if (!is.na(dtv)) v <- dtv - floor(dtv / 86400) * 86400
-      }
-      v
-    },
-    abort_unsupported(paste0("informat ", fmt$text))
-  )
-  list(v = v, ok = !is.na(v))
+  list(v = r$v, ok = r$ok)
 }
 
 read_char_field <- function(s, fmt, keep_lead = FALSE) {
@@ -2243,6 +1907,9 @@ read_char_field <- function(s, fmt, keep_lead = FALSE) {
         q <- substr(t, 1, 1)
         # doubled quotation marks inside become single ones
         t <- gsub(paste0(q, q), q, substr(t, 2L, nchar(t) - 1L), fixed = TRUE)
+      } else {
+        # a value that is not quoted keeps its leading blanks
+        t <- s
       }
       t
     },
@@ -2274,6 +1941,10 @@ hex_field <- function(s, fmt) {
     return(list(v = "", ok = TRUE))
   }
   hi <- strtoi(substring(t, seq(1L, nchar(t), by = 2L), seq(2L, nchar(t), by = 2L)), 16L)
+  # an R string cannot hold the byte 00
+  if (any(hi == 0L)) {
+    abort_unsupported("$HEX informat of the byte 00")
+  }
   list(v = rawToChar(as.raw(hi)), ok = TRUE)
 }
 
@@ -2381,7 +2052,8 @@ read_std_num_vec <- function(s, d) {
     nodot <- !grepl(".", t[j], fixed = TRUE)
     x[nodot] <- x[nodot] / 10^d
   }
-  fin <- is.finite(x)
+  # a number below the smallest normal number is invalid data (1e-310)
+  fin <- is.finite(x) & (x == 0 | abs(x) >= sas_double_min)
   v[j[fin]] <- x[fin]
   ok[j[!fin]] <- FALSE
   list(v = v, ok = ok)
@@ -2583,10 +2255,19 @@ read_anydate_vec <- function(t) {
     m <- re_caps(s, "^([0-9]{4})-([0-9]{2})$")
     valid_ymd_vec(as.numeric(m[, 1]), as.numeric(m[, 2]), 1)
   })
+  # a year and a quarter (20Q3 is 1 July 2020)
+  try_next(function(s) {
+    m <- re_caps(s, "^([0-9]{2}|[0-9]{4})[Qq]([1-4])$")
+    valid_ymd_vec(
+      expand_year_vec(as.numeric(m[, 1]), nchar(m[, 1])),
+      (as.numeric(m[, 2]) - 1) * 3 + 1,
+      1
+    )
+  })
   out
 }
 
-read_comma_num_vec <- function(s, d, swap = FALSE, pct_div = FALSE) {
+read_comma_num_vec <- function(s, d, swap = FALSE, pct_div = FALSE, mode = "comma") {
   t <- strip_both(s)
   n <- length(t)
   v <- rep(NA_real_, n)
@@ -2596,13 +2277,10 @@ read_comma_num_vec <- function(s, d, swap = FALSE, pct_div = FALSE) {
   if (swap) {
     t <- chartr(",.", ".,", t)
   }
-  neg <- startsWith(t, "(") & endsWith(t, ")")
-  t[neg] <- substr(t[neg], 2L, nchar(t[neg]) - 1L)
-  # COMMA/DOLLAR ignore a percent sign (PERCENT divides by 100)
-  pct <- pct_div & grepl("%", t, fixed = TRUE)
-  t <- gsub("[,$% ]", "", t)
-  tm <- endsWith(t, "-") & !startsWith(t, "-")
-  t[tm] <- paste0("-", substr(t[tm], 1L, nchar(t[tm]) - 1L))
+  cl <- comma_clean(t, pct_div, mode)
+  t <- cl$t
+  neg <- cl$neg
+  pct <- cl$pct
   r <- read_std_num_vec(t, d)
   x <- r$v
   adj <- r$ok & !is.na(x)
@@ -2631,10 +2309,13 @@ read_hex_num_vec <- function(t, w) {
       st <- rep(seq(1L, 15L, 2L), length(i))
       b <- as.raw(strtoi(substring(rep(t[i], each = 8L), st, st + 1L), 16L))
       x <- readBin(b, "double", n = length(i), size = 8L, endian = "big")
-      # NaN / infinity bit patterns are not SAS values
+      # NaN / infinity bit patterns are not supported
       fin <- is.finite(x)
       v[i[fin]] <- x[fin]
       ok[i[fin]] <- TRUE
+      if (!all(fin)) {
+        cond[i[!fin]] <- list(unsupported_cond("HEX16. informat of an infinity or NaN bit pattern"))
+      }
     }
     return(list(v = v, ok = ok, cond = cond))
   }
@@ -2662,11 +2343,6 @@ read_num_field_vec <- function(s, fmt) {
   n <- length(s)
   cond <- vector("list", n)
   nm <- if (fmt$name %in% c("", "f", "best", "bestd")) "w" else fmt$name
-  # NLNUM in the English locale: thousands separators are ignored
-  if (nm == "nlnum") {
-    nm <- "w"
-    s <- gsub(",", "", s, fixed = TRUE)
-  }
   d <- fmt$d
   t <- strip_both(s)
   v <- rep(NA_real_, n)
@@ -2692,7 +2368,7 @@ read_num_field_vec <- function(s, fmt) {
     put(read_std_num_vec(gsub(" ", "0", sl), d))
   } else if (nm == "hex") {
     put(read_hex_num_vec(tl, fmt$w))
-  } else if (nm %in% c("comma", "dollar", "trailsgn", "commax", "dollarx", "percent")) {
+  } else if (nm %in% c("comma", "dollar", "trailsgn", "commax", "dollarx", "percent", "nlnum")) {
     if (nm == "trailsgn") {
       plus <- grepl("\\+$", tl)
       sl[plus] <- sub("\\+\\s*$", "", sl[plus])
@@ -2701,7 +2377,8 @@ read_num_field_vec <- function(s, fmt) {
       sl,
       d,
       swap = nm %in% c("commax", "dollarx"),
-      pct_div = nm == "percent"
+      pct_div = nm == "percent",
+      mode = if (nm %in% c("trailsgn", "nlnum")) nm else "comma"
     ))
   } else {
     base <- nm
@@ -2715,6 +2392,15 @@ read_num_field_vec <- function(s, fmt) {
       base,
       date = {
         x <- read_date9_vec(tl)
+        # a date followed by a colon (a datetime cut by the width): not known
+        dc <- which(grepl("^[0-9]{1,2}[A-Za-z]{3}[0-9]{2,4}:", tl))
+        if (length(dc)) {
+          xcond[dc] <- list(unsupported_cond(paste0(
+            "informat ",
+            fmt$text,
+            " of a date and a time"
+          )))
+        }
       },
       yymmdd = {
         x <- read_date3_vec(tl, "ymd")
@@ -2748,10 +2434,14 @@ read_num_field_vec <- function(s, fmt) {
         x <- read_time_vec(tt)
         x[neg] <- -x[neg]
         x[grepl("^[0-9]+$", tt)] <- NA_real_
+        # a value that ends with a period (1:02:03.) is invalid
+        x[endsWith(tt, ".")] <- NA_real_
       },
       e8601tm = ,
       is8601tm = {
         x <- read_time_vec(tl)
+        # only hh:mm and hh:mm:ss[.fff] with two-digit parts
+        x[!grepl("^[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]*)?)?$", tl)] <- NA_real_
         hi <- which(!is.na(x) & x >= 86400)
         if (length(hi)) {
           xcond[hi] <- list(unsupported_cond("E8601TM informat with hours above 23"))
@@ -2766,7 +2456,16 @@ read_num_field_vec <- function(s, fmt) {
         p2 <- ifelse(len >= 4L, as.numeric(substr(t2, 3, 4)), 0)
         p3 <- ifelse(len >= 6L, as.numeric(substr(t2, 5, 6)), 0)
         x[dg] <- ifelse(len > 6L | p2 > 59 | p3 > 59, NA_real_, p1 * 3600 + p2 * 60 + p3)
-        x[!dg] <- floor(read_time_vec(tl[!dg]))
+        # other values: a leading minus sign, parts separated by colons, a
+        # fraction of the last part; AM/PM and periods as separators are
+        # invalid
+        nd <- which(!dg)
+        neg <- startsWith(tl[nd], "-")
+        tt <- ifelse(neg, substring(tl[nd], 2L), tl[nd])
+        y <- floor(read_time_vec(tt))
+        y[neg] <- -y[neg]
+        y[!grepl("^[0-9]+(:[0-9]+){1,2}(\\.[0-9]*)?$", tt)] <- NA_real_
+        x[nd] <- y
       },
       monyy = {
         m <- re_caps(tl, "^([A-Za-z]{3})[-/ ]?([0-9]{4}|[0-9]{2})$")
@@ -2812,21 +2511,33 @@ read_num_field_vec <- function(s, fmt) {
         # a time alone is a datetime on 1 January 1960
         tonly <- grepl("^[0-9]{1,2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]*)?)?$", tl)
         x[tonly] <- read_time_vec(tl[tonly])
+        # other times (a minus sign, AM/PM, one-digit minutes)
+        ot <- anydt_time_vec(tl)
+        tonly <- tonly | !is.na(ot)
+        x[tonly & is.na(x)] <- ot[tonly & is.na(x)]
         r <- which(!tonly)
         y <- read_iso_dt_vec(tl[r])
         k <- is.na(y)
         y[k] <- read_datetime_vec(tl[r][k])
         k <- is.na(y)
-        dd <- read_anydate_vec(tl[r][k])
+        dd <- anydt_date_alone(tl[r][k], xcond, r[k], fmt)
+        xcond <- attr(dd, "cond")
         y[k] <- ifelse(is.na(dd), NA_real_, dd * 86400)
         x[r] <- y
         xok <- !is.na(x) | tonly
       },
       anydttme = {
-        x <- read_time_vec(tl)
+        x <- anydt_time_vec(tl)
         k <- which(is.na(x))
-        dtv <- read_datetime_vec(tl[k])
+        dtv <- read_iso_dt_vec(tl[k])
+        j <- is.na(dtv)
+        dtv[j] <- read_datetime_vec(tl[k][j])
         x[k] <- ifelse(is.na(dtv), NA_real_, dtv - floor(dtv / 86400) * 86400)
+        # a date alone is the time 0
+        k <- which(is.na(x))
+        dd <- anydt_date_alone(tl[k], xcond, k, fmt)
+        xcond <- attr(dd, "cond")
+        x[k] <- ifelse(is.na(dd), NA_real_, 0)
       },
       {
         xcond[] <- list(unsupported_cond(paste0("informat ", fmt$text)))
@@ -2835,6 +2546,37 @@ read_num_field_vec <- function(s, fmt) {
     put(list(v = x, ok = xok %||% !is.na(x), cond = xcond))
   }
   list(v = v, ok = ok, cond = cond)
+}
+
+# A date alone read by ANYDTDTM or ANYDTTME (read_anydate_vec()): three
+# one-digit numbers separated by commas (1,2,3, the measured form) are
+# invalid; other values with a comma are not known (their condition in `cond`
+# at rows `rows`, returned as attribute "cond").
+anydt_date_alone <- function(t, cond, rows, fmt) {
+  dd <- read_anydate_vec(t)
+  comma <- grepl(",", t, fixed = TRUE)
+  dd[comma] <- NA_real_
+  odd <- which(comma & !grepl("^[0-9],[0-9],[0-9]$", t))
+  if (length(odd)) {
+    cond[rows[odd]] <- list(unsupported_cond(paste0(
+      "informat ",
+      fmt$text,
+      " of a value with a comma"
+    )))
+  }
+  attr(dd, "cond") <- cond
+  dd
+}
+
+# A time of the ANYDT informats: TIME's reading (a minus sign, AM/PM) of the
+# values with a colon; periods as separators (23.59.59) are invalid.
+anydt_time_vec <- function(t) {
+  neg <- startsWith(t, "-")
+  tt <- ifelse(neg, substring(t, 2L), t)
+  x <- read_time_vec(tt)
+  x[neg] <- -x[neg]
+  x[!grepl(":", tt, fixed = TRUE) | grepl("^[0-9]+\\.[0-9]+\\.", tt)] <- NA_real_
+  x
 }
 
 read_char_field_vec <- function(s, fmt, keep_lead = FALSE) {
@@ -2855,6 +2597,8 @@ read_char_field_vec <- function(s, fmt, keep_lead = FALSE) {
       # doubled quotation marks inside become single ones
       t[sq] <- gsub("''", "'", body[sq], fixed = TRUE)
       t[dq] <- gsub("\"\"", "\"", body[dq], fixed = TRUE)
+      # a value that is not quoted keeps its leading blanks
+      t[!lit] <- s[!lit]
       t
     },
     {
@@ -2888,21 +2632,19 @@ hex_field_vec <- function(s, fmt) {
     row <- rep.int(seq_along(i), np)
     b <- as.raw(strtoi(substring(t[i][row], st, st + 1L), 16L))
     nul <- unique(row[b == as.raw(0L)])
-    # rawToChar() accepts NUL bytes at the end only (dropped); elsewhere the
-    # field-by-field reader stopped with its error
-    nul_txt <- character(length(nul))
-    for (q in seq_along(nul)) {
-      x <- tryCatch(rawToChar(b[row == nul[q]]), error = function(e) e)
-      if (is.character(x)) nul_txt[q] <- x else cond[[i[nul[q]]]] <- x
+    # an R string cannot hold the byte 00
+    if (length(nul)) {
+      cond[i[nul]] <- list(unsupported_cond("$HEX informat of the byte 00"))
     }
-    v[i[nul]] <- nul_txt
-    all <- rawToChar(b[!row %in% nul])
-    Encoding(all) <- "bytes"
     keep <- !seq_along(i) %in% nul
-    ends <- cumsum(np[keep])
-    txt <- substring(all, ends - np[keep] + 1L, ends)
-    Encoding(txt) <- "unknown"
-    v[i[keep]] <- txt
+    if (any(keep)) {
+      all <- rawToChar(b[!row %in% nul])
+      Encoding(all) <- "bytes"
+      ends <- cumsum(np[keep])
+      txt <- substring(all, ends - np[keep] + 1L, ends)
+      Encoding(txt) <- "unknown"
+      v[i[keep]] <- txt
+    }
   }
   list(v = v, ok = ok, cond = cond)
 }

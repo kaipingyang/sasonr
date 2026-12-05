@@ -352,9 +352,14 @@ sas_cmp <- function(a, b) {
       !is.object(a) &&
       !is.object(b) &&
       !is.na(a) &&
-      !is.na(b)
+      !is.na(b) &&
+      (a == 0 || abs(a) >= sas_double_min) &&
+      (b == 0 || abs(b) >= sas_double_min)
   ) {
     return(as.integer(sign(a - b)))
+  }
+  if (has_subnormal(a) || has_subnormal(b)) {
+    abort_subnormal("a comparison")
   }
   if (is.character(a) || is.character(b)) {
     if (!(is.character(a) && is.character(b))) {
@@ -493,7 +498,7 @@ sas_f_sum <- function(...) {
     for (a in args[-1L]) {
       s <- s + a
     }
-    if (is.finite(s)) {
+    if (is.finite(s) && (s == 0 || abs(s) >= sas_double_min)) {
       return(as.numeric(s))
     }
   }
@@ -521,6 +526,8 @@ sas_f_sum <- function(...) {
     abort_unsupported("SUM or a sum statement whose addition overflows")
   }
   out[none] <- NA_real_
+  # a sum below the smallest normal number is a zero of its sign
+  out <- flush_subnormal(out)
   # all arguments missing: SUM(.A) is .A; mixed missing kinds are not supported
   idx <- which(none)
   if (length(idx)) {
@@ -564,7 +571,7 @@ sas_f_nmiss <- function(...) {
   as.numeric(rlang::exec(kit::pcountNA, !!!cols))
 }
 #' @export
-sas_f_mean <- function(...) {
+sas_f_mean <- function(..., .at = NULL) {
   args <- list(...)
   # single numbers, none missing: the sum in argument order over their count
   if (args_plain1(args)) {
@@ -574,7 +581,9 @@ sas_f_mean <- function(...) {
       s <- s + a
       zero <- zero && a == 0
     }
-    return(as.numeric(if (zero) args[[1L]] else s / length(args)))
+    if (is.finite(s)) {
+      return(as.numeric(if (zero) args[[1L]] else s / length(args)))
+    }
   }
   cols <- args_cols(args)
   n <- length(cols[[1L]])
@@ -600,6 +609,29 @@ sas_f_mean <- function(...) {
   z <- cnt > 0 & zero
   out[z] <- first[z]
   out[cnt == 0] <- NA_real_
+  if (any(is.infinite(out))) {
+    out <- mean_overflow(out, cols, args, .at)
+  }
+  out
+}
+
+# MEAN whose sum overflows: with two arguments an invalid argument (the NOTE,
+# _ERROR_, the mathematical-operations NOTE and a missing result that is not
+# counted as a generated missing value, sas_rt_mv_res()); with other numbers
+# of arguments, or without a source position, not supported.
+mean_overflow <- function(out, cols, args, .at) {
+  inf <- is.infinite(out)
+  if (!any(inf)) {
+    return(out)
+  }
+  if (
+    length(cols) != 2L || is.null(.at) || any(vapply(cols, function(v) any(is.infinite(v)), NA))
+  ) {
+    abort_unsupported("MEAN whose sum overflows", .at[1] %||% NULL)
+  }
+  note_invalid_arg("mean", NULL, .at, args, inf, math = TRUE)
+  out[inf] <- NA_real_
+  attr(out, "sasonr_inv") <- which(inf)
   out
 }
 # MIN and MAX: ties keep the first non-missing argument (its zero sign).
@@ -798,6 +830,25 @@ cat_num_text <- function(a) {
   # BEST12. of the values with decimals (and of the whole numbers above 12
   # digits when some value has decimals)
   fi <- which(num & !whole & !tiny)
+  # a value with decimals whose shortest exact text (at most 15 significant
+  # digits) is longer than 12 characters is not written with BEST12.
+  # (CATX('-', 123456789012.5) keeps every digit); the rule is not known
+  if (length(fi)) {
+    v <- a[fi]
+    short <- rep(NA_character_, length(v))
+    for (k in 1:15) {
+      todo <- is.na(short)
+      if (!any(todo)) {
+        break
+      }
+      t <- sprintf("%.*g", k, v[todo])
+      hit <- as.numeric(t) == v[todo]
+      short[which(todo)[hit]] <- t[hit]
+    }
+    if (any(!is.na(short) & nchar(sprintf("%.15g", v)) > 12L & nchar(short) > 12L)) {
+      abort_unsupported("CAT functions of a number with decimals and more than 12 digits")
+    }
+  }
   long12 <- whole & !(abs(a) < 1e12 & nchar(sprintf("%.0f", a)) <= 12L)
   via12 <- sort(c(which(tiny | (long12 & any(!whole))), fi))
   t12 <- sas_fmt_best(a[via12], 12L)
@@ -1222,6 +1273,12 @@ substr_impl <- function(x, pos, len, .at, fname) {
   }
   n <- nchar(x, type = if (fname == "substr") "bytes" else "chars")
   pos <- rep_len(trunc(pos), m)
+  # a position or length from 2^31 up to 1E300 stops SAS with an abnormal
+  # error: not supported
+  mid <- function(v) !is.na(v) & abs(v) >= 2^31 & abs(v) < 1e300
+  if (any(mid(pos)) || (!is.null(len) && any(mid(as.numeric(len))))) {
+    abort_unsupported(sprintf("%s with a position or length of 2^31 or more", toupper(fname)))
+  }
   bad_pos <- is.na(pos) | pos < 1 | pos > n
   bad_len <- rep(FALSE, m)
   if (is.null(len)) {
@@ -1749,10 +1806,11 @@ sas_fmt_best <- function(x, w = 12L) {
   err <- rep(NA_character_, length(x))
   miss <- which(!is.na(code))
   out[miss] <- miss_text(code[miss])
-  # -0 is written as 0
-  zero <- which(is.na(code) & x == 0)
+  # -0 is written as 0, and so is a number below the smallest normal number
+  # (only an informat such as HEX16. stores one)
+  zero <- which(is.na(code) & (x == 0 | abs(x) < sas_double_min))
   out[zero] <- "0"
-  i <- which(is.na(code) & x != 0)
+  i <- which(is.na(code) & abs(x) >= sas_double_min)
   if (length(i)) {
     r <- best_values(x[i], w)
     out[i] <- r$text
@@ -2777,6 +2835,9 @@ sas_rt_sum_incr <- function(
   if (n == 0L) {
     return(x)
   }
+  if (has_subnormal(x) || has_subnormal(start)) {
+    abort_subnormal("a sum statement")
+  }
   # rows where the sum statement does not run (`run` not TRUE) add nothing
   skip <- if (is.null(run)) rep(FALSE, n) else !(rep_len(as.logical(run), n) %in% TRUE)
   if (is.na(start)) {
@@ -2836,7 +2897,25 @@ sas_rt_sum_total <- function(x) {
   if (any(is.infinite(x))) {
     abort_unsupported("a sum statement whose addition overflows")
   }
+  # a running total below the smallest normal number: not known
+  if (has_subnormal(x)) {
+    abort_subnormal("a sum statement")
+  }
   x
+}
+
+#' The sum statement of row-wise code: SUM(total, value), checked
+#'
+#' A total that falls below the smallest normal number is not known for the
+#' sum statement and fails loud.
+#' @param total,x The running total and the value added.
+#' @export
+#' @keywords internal
+sas_rt_sum_stmt <- function(total, x) {
+  if (is.double(total) && is.double(x) && has_subnormal(total + x)) {
+    abort_subnormal("a sum statement")
+  }
+  sas_f_sum(total, x)
 }
 
 #' The rows written by the OUTPUT statements of a vectorised step
@@ -2943,8 +3022,14 @@ sas_rt_idx <- function(i, lo, dim) {
 #' @export
 #' @keywords internal
 sas_rt_num <- function(x, .at = NULL) {
-  # one finite number (row-wise code): unchanged
-  if (is.double(x) && length(x) == 1L && !is.object(x) && is.finite(x)) {
+  # one finite number that is 0 or normal (row-wise code): unchanged
+  if (
+    is.double(x) &&
+      length(x) == 1L &&
+      !is.object(x) &&
+      is.finite(x) &&
+      (x == 0 || abs(x) >= sas_double_min)
+  ) {
     return(x)
   }
   inf <- is.infinite(x)
@@ -2952,6 +3037,55 @@ sas_rt_num <- function(x, .at = NULL) {
     note_math(.at, sum(inf))
   }
   x[is.na(x) | inf] <- NA_real_
+  # a number below the smallest normal number: the operators flush the
+  # results that are known (op_arith(), op_div()) before they get here
+  if (has_subnormal(x)) {
+    abort_subnormal("an arithmetic result", .at)
+  }
+  x
+}
+
+# The smallest normal double (CONSTANT('SMALL')).
+sas_double_min <- 2.2250738585072014e-308
+
+# Numbers below the smallest normal number (subnormal numbers, 0 < |x| <
+# 2^-1022).  Only an informat that reads the bits (HEX16.) produces one.
+# Supported: the results of *, / and SUM that fall below it are a zero of
+# their sign, HEX16. keeps the bits, BESTw. and w.d write 0, and such a number
+# plus +0 is +0.  Everything else with a subnormal operand,
+# argument or result fails loud, at these choke points: the operators
+# (values.R), the comparisons (sas_cmp(), sas_true()), the function layer
+# (fn_layer_check(), fn_layer_result(), sas_rt_fcall()), the sum statement
+# (sas_rt_sum_incr(), sas_rt_sum_total()) and the PROC SQL summary functions.
+
+# Whether `x` holds a subnormal number.
+has_subnormal <- function(x) {
+  if (!is.double(x) || !length(x)) {
+    return(FALSE)
+  }
+  if (length(x) == 1L) {
+    return(!is.na(x) && x != 0 && abs(x) < sas_double_min)
+  }
+  a <- abs(x)
+  any(a < sas_double_min & a > 0, na.rm = TRUE)
+}
+
+# Fail loud for a subnormal number in `what`.
+abort_subnormal <- function(what, .at = NULL) {
+  abort_unsupported(
+    paste0(what, " of a number below the smallest normal number (not known)"),
+    .at[1] %||% NULL
+  )
+}
+
+# Numbers below the smallest normal number become a zero of their sign (the
+# results of *, / and SUM).
+flush_subnormal <- function(x) {
+  if (!has_subnormal(x)) {
+    return(x)
+  }
+  sub <- which(!is.na(x) & x != 0 & abs(x) < sas_double_min)
+  x[sub] <- x[sub] * 0
   x
 }
 

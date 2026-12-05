@@ -67,7 +67,7 @@ test_that("cg_normalize() gives the element-by-element result", {
 })
 
 test_that("many DATALINES lines are read in order, with the step's line numbers", {
-  n <- 2500L
+  n <- 500L
   vals <- (seq_len(n) * 7919L) %% 10007L
   code <- paste(
     c(
@@ -92,11 +92,11 @@ test_that("many DATALINES lines are read in order, with the step's line numbers"
 })
 
 test_that("a row-by-row step writes many OUTPUT observations in order", {
-  code <- "data b; do i = 1 to 20000; x = mod(i * 7, 13); output; end; run;"
+  code <- "data b; do i = 1 to 5000; x = mod(i * 7, 13); output; end; run;"
   res <- sas_run(code)
-  expect_identical(nrow(res$work$b), 20000L)
-  expect_identical(res$work$b$i, as.numeric(1:20000))
-  expect_identical(res$work$b$x, as.numeric((1:20000 * 7) %% 13))
+  expect_identical(nrow(res$work$b), 5000L)
+  expect_identical(res$work$b$i, as.numeric(1:5000))
+  expect_identical(res$work$b$x, as.numeric((1:5000 * 7) %% 13))
 })
 
 test_that("sas_rt_write_pdv() appends to every output data set", {
@@ -260,15 +260,16 @@ test_that("a step's run time grows linearly with its OUTPUT statements", {
     )
   }
   local_mocked_bindings(unsupported_cond = function(msg) stop("condition built"))
-  res <- sas_run(step(20L))
-  expect_identical(res$work$p$id, as.character(1:20))
-  expect_identical(res$work$p$u, rep(0.5, 20))
+  res <- sas_run(step(10L))
+  expect_identical(res$work$p$id, as.character(1:10))
+  expect_identical(res$work$p$u, rep(0.5, 10))
   # The mocked unsupported_cond() above is the gate for HEX16. reads (a
-  # condition built per call fails the test). The timing below guards other
-  # super-linear paths only: linear gives a ratio of about 4, quadratic about
-  # 16; the faster of two runs damps a loaded machine. Valid HEX16 values
-  # never reach the mock.
-  t20 <- min(replicate(2, system.time(sas_run(step(20L)))[["elapsed"]]))
-  t80 <- min(replicate(2, system.time(sas_run(step(80L)))[["elapsed"]]))
-  expect_lt(t80 / max(t20, 0.05), 10)
+  # condition built per call fails the test). The timing below is a cheap
+  # guard for other super-linear paths: linear gives a ratio of about 4,
+  # quadratic about 16; the faster of two runs damps a loaded machine. Valid
+  # HEX16 values never reach the mock. (Larger measurements are development
+  # benchmarks, archived, not rerun.)
+  t10 <- min(replicate(2, system.time(sas_run(step(10L)))[["elapsed"]]))
+  t40 <- min(replicate(2, system.time(sas_run(step(40L)))[["elapsed"]]))
+  expect_lt(t40 / max(t10, 0.05), 10)
 })

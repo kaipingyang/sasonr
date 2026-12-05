@@ -5,6 +5,8 @@
 \title{SAS \verb{MIN(argument-1 <, ..., argument-n>)}}
 \arguments{
 \item{...}{One or more numeric values (constants, variables or \code{OF} lists). Missing values, including special missing values, are ignored; if all are missing the result is missing.}
+
+\item{.at}{Internal: source position \code{c(line, column)} used in log NOTEs.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

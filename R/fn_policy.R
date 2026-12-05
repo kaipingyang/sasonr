@@ -442,7 +442,12 @@ fn_policy <- list(
         return(rep("math", n))
       }
       d <- if (length(a) >= 2) tolower(strip_both(as_sas_chr(a[[2]]))) else "u"
+      x <- dom_n(a, 1)
       dom_or(
+        # before the first date and huge values: a missing result as of a
+        # missing argument; the weeks of the dates in 1582: not known
+        code_if(x < -138061 | abs(x) >= 1e300, "mv"),
+        code_if(x < -137696, "?"),
         dom_date_huge(a[1]),
         code_if(rep_len(!substr(d, 1L, 1L) %in% c("u", "v", "w") | nchar(d) != 1L, n), "math")
       )
@@ -804,7 +809,19 @@ fn_policy$indexw <- fpol(
   },
   nan = "none"
 )
+# SCAN: a word number of 2^31 or more is an invalid argument
+fn_policy$scan <- fpol(
+  dom = function(a) {
+    k <- dom_n(a, 2)
+    dom_or(code_if(k >= 2^31, "inv"), code_if(k < -2^31, "?"))
+  },
+  nan = "none",
+  math = FALSE
+)
 fn_policy$findw <- fpol(
+  # a missing start position gives a missing result
+  "mv",
+  pos = 4:5,
   dom = function(a) {
     n <- max(lengths(a))
     if (length(a) >= 3 && is.numeric(a[[3]])) {
@@ -832,9 +849,11 @@ fn_policy$byte <- fpol(
   math = FALSE
 )
 for (nm in c("find", "findc")) {
+  # a missing start position (the third or the fourth argument) gives a
+  # missing result
   fn_policy[[nm]] <- fpol(
     "mv",
-    pos = 4L,
+    pos = 3:4,
     dom = function(a) {
       n <- max(lengths(a))
       if (length(a) >= 4 && is.character(a[[4]])) {
@@ -1079,6 +1098,15 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   if (any(set_blank)) {
     res[set_blank] <- blank
   }
+  # an infinite result that no NOTE accounts for would be stored as a value
+  # SAS cannot hold: not supported
+  if (num && any(is.infinite(res))) {
+    unsupported_domain(.name, .at)
+  }
+  # a result below the smallest normal number: not known
+  if (num && has_subnormal(res) && !.name %in% c("input", "inputn")) {
+    abort_subnormal(toupper(.name), .at)
+  }
   if (num) {
     if (pl$plain) res[is.na(res)] <- NA_real_
   } else {
@@ -1182,6 +1210,19 @@ fn_layer_reset <- function() {
 fn_layer_check <- function(name, vals, in_sub, chr) {
   if (is.null((if (in_sub) fn_layer_ok$sub else fn_layer_ok$direct)[[name]])) {
     fn_layer_registry(name, in_sub)
+  }
+  # an argument below the smallest normal number (has_subnormal()): not
+  # known; PUT and PUTN pass it on to the format, which decides
+  if (!name %in% c("put", "putn")) {
+    for (v in vals) {
+      if (is.list(v)) {
+        for (w in v) {
+          if (has_subnormal(w)) abort_subnormal(toupper(name))
+        }
+      } else if (has_subnormal(v)) {
+        abort_subnormal(toupper(name))
+      }
+    }
   }
   if (!chr) {
     return(invisible())

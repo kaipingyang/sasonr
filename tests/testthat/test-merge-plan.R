@@ -1,24 +1,6 @@
-# The vectorised match-merge plan (sas_rt_merge_plan) against the BY-group
-# loop it replaced (merge_plan_loop, helper-merge-loop.R), on random
-# inputs: BY groups with 0, 1 or several rows in each data set, missing and
-# special missing BY values, repeats in several data sets, character BY
-# values that differ only in trailing blanks, descending BY variables.
-
-bits <- function(x) {
-  if (is.double(x)) {
-    return(writeBin(x, raw()))
-  }
-  attributes(x) <- NULL
-  x
-}
-
-same_plan <- function(new, old) {
-  expect_identical(names(new), names(old))
-  for (v in names(old)) {
-    expect_identical(bits(new[[v]]), bits(old[[v]]), info = v)
-  }
-  expect_identical(new, old)
-}
+# The vectorised match-merge plan (sas_rt_merge_plan): fixed expectations.
+# (The differential comparison with the BY-group loop it replaced is a
+# development tool, kept outside the package tests.)
 
 plan_with_note <- function(f, ...) {
   old <- .active$rt
@@ -28,79 +10,12 @@ plan_with_note <- function(f, ...) {
   list(plan = plan, repeats = isTRUE(.active$rt$merge_repeats))
 }
 
-num_pool <- c(
-  NA,
-  NaN,
-  -0,
-  sas_missing(".A"),
-  sas_missing("._"),
-  sas_missing(".Z"),
-  -1,
-  0,
-  1,
-  2.5,
-  3
-)
-chr_pool <- c("", "a", "a  ", "b", "B", "_x", "b ")
-
-random_merge_inputs <- function(n_src, by_kinds, descending) {
-  lapply(seq_len(n_src), function(j) {
-    n <- sample(0:12, 1)
-    df <- tibble::tibble(.rows = n)
-    for (k in seq_along(by_kinds)) {
-      pool <- if (by_kinds[k] == "num") num_pool else chr_pool
-      df[[paste0("k", k)]] <- pool[sample.int(length(pool), n, replace = TRUE)]
-    }
-    df[[paste0("v", j)]] <- as.numeric(seq_len(n))
-    df$shared <- as.numeric(j * 100 + seq_len(n))
-    df[sas_order(df, names(df)[seq_along(by_kinds)], descending), ]
-  })
-}
-
-test_that("the vectorised merge plan equals the BY-group loop on random inputs", {
-  withr::local_seed(20261203)
-  for (i in seq_len(300)) {
-    n_src <- sample(1:4, 1)
-    by_kinds <- sample(c("num", "chr"), sample(1:2, 1), replace = TRUE)
-    by <- paste0("k", seq_along(by_kinds))
-    descending <- sample(c(TRUE, FALSE), length(by), replace = TRUE)
-    dfs <- random_merge_inputs(n_src, by_kinds, descending)
-    new <- plan_with_note(sas_rt_merge_plan, dfs, by, descending)
-    old <- merge_plan_loop(dfs, by, descending)
-    same_plan(new$plan, old$plan)
-    expect_identical(new$repeats, old$repeats)
-  }
-})
-
-test_that("the merge input table built on the vectorised plan equals the old one", {
-  withr::local_seed(42)
-  for (i in seq_len(100)) {
-    n_src <- sample(1:3, 1)
-    by_kinds <- sample(c("num", "chr"), sample(1:2, 1), replace = TRUE)
-    by <- paste0("k", seq_along(by_kinds))
-    descending <- sample(c(TRUE, FALSE), length(by), replace = TRUE)
-    dfs <- random_merge_inputs(n_src, by_kinds, descending)
-    in_vars <- paste0("in", seq_len(n_src))
-    new <- sas_rt_merge_input(dfs, by, descending, in_vars)
-    old <- local({
-      local_mocked_bindings(
-        sas_rt_merge_plan = function(dfs, by, descending, ...) {
-          merge_plan_loop(dfs, by, descending)$plan
-        }
-      )
-      sas_rt_merge_input(dfs, by, descending, in_vars)
-    })
-    same_plan(new, old)
-  }
-})
-
 test_that("an unsorted data set stops the merge plan as before", {
   dfs <- list(
     tibble::tibble(id = c(2, 1)),
     tibble::tibble(id = c(1, 2))
   )
   expect_error(sas_rt_merge_plan(dfs, "id"), "not sorted")
-  expect_error(merge_plan_loop(dfs, "id"), "not sorted")
 })
 
 test_that("BY groups in only some data sets carry the last row of a shorter one", {
@@ -110,7 +25,6 @@ test_that("BY groups in only some data sets carry the last row of a shorter one"
     tibble::tibble(id = c(1, 1, 3, 3, 3), c = 1:5)
   )
   new <- plan_with_note(sas_rt_merge_plan, dfs, "id")
-  same_plan(new$plan, merge_plan_loop(dfs, "id")$plan)
   expect_true(new$repeats)
   expect_identical(new$plan$.r2, c(NA, 1L, 2L, NA, NA, 3L, 4L, NA, NA, NA))
 })

@@ -1904,6 +1904,10 @@ hex_to_str <- function(h, line = NULL) {
     abort_syntax("invalid hexadecimal constant", line)
   }
   bytes <- strtoi(substring(h, seq(1, nchar(h), 2), seq(2, nchar(h), 2)), 16L)
+  # an R string cannot hold the byte 00
+  if (any(bytes == 0L)) {
+    abort_unsupported("a hexadecimal constant with the byte 00", line)
+  }
   rawToChar(as.raw(bytes))
 }
 

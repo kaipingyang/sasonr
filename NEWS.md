@@ -5,6 +5,49 @@
   checks no longer prepare an error for every call. A 432-line step with
   about 400 OUTPUT statements went from minutes to seconds.
 
+* Corrected results for edge arguments of functions, informats and formats:
+
+  * `CHAR(x, p)` is a blank when `p` itself is past the end (`CHAR('abc', 3.7)`).
+  * `COMPRESS` with the T modifier trims the character list too.
+  * `FIND`, `FINDC` and `FINDW` give a missing result for a missing start
+    position in any argument position; `FINDC` uses the whole part of the
+    start position; `FINDW` with E counts the words from the start position
+    in the direction of the search (not a word cut by the start position),
+    and with T trims the delimiter list.
+  * `SCAN` with a word number of 2^31 or more is an invalid argument.
+  * `WEEK` of a date before 1582 or of a huge value is a missing value.
+  * Results of arithmetic, `SUM` and `MEAN` below the smallest normal number
+    are 0 (of their sign), in every DATA step; a number below it read with
+    the w.d informat is invalid data. A number below it read with HEX16. is
+    kept, BESTw. writes it as 0, and adding 0 gives 0; other operations,
+    functions and formats on such a number fail loud.
+  * `MEAN` of two values whose sum overflows is an invalid argument (a
+    missing result, its NOTEs and `_ERROR_`); with more values it fails loud,
+    as does any function result that would be infinite without a NOTE.
+  * ANYDTTME and ANYDTDTM read numbers separated by commas (`1,2,3`) as
+    invalid data; other values with a comma fail loud.
+  * The NOTE about numeric values converted to character gives the column of
+    the sign of a negative constant (`COUNTW(-12.5, '.')`).
+  * The COMMA, DOLLAR, COMMAX, DOLLARX and PERCENT informats remove dashes and
+    right parentheses inside the field and read a left parenthesis as a minus
+    sign; NLNUM reads like COMMA and takes a trailing minus sign; TRAILSGN
+    does not remove dollar or percent signs.
+  * The E8601TM, HHMMSS, TIME, ANYDTTME, ANYDTDTM and ANYDTDTE informats
+    follow their documented field forms more closely (signs, AM/PM,
+    separators, a year and quarter such as `20Q3`); `$QUOTE` keeps the
+    leading blanks of a value that is not quoted.
+  * Date formats write asterisks for dates before 1 January 1582 and from day
+    6999999 on; a negative datetime half way between two shown values goes up.
+  * Fail loud instead of giving a value that may differ: numbers with
+    decimals and more than 12 digits in `CAT*` functions, `COUNTC` with K or V
+    and a list of a blank and other characters, `SUBSTR` positions from 2^31,
+    the byte 00 in a constant or a `$HEX` field, `HEX16.` infinity bit
+    patterns, `WEEK` and day names of dates in 1582, dates after the year
+    9999 in date formats, and `DATEw.` fields that continue with a time.
+
+  The INPUT statement now reads numeric fields with the same code as the
+  `INPUT` function.
+
 # sasonr 0.1.0
 
 The first numbered version. sasonr is in early development and not on CRAN

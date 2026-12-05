@@ -113,12 +113,13 @@ sas_f_substrn <- function(x, pos, len = NULL) {
 
 #' @export
 sas_f_char <- function(x, pos) {
-  a <- recycle_n(as_sas_chr(x), trunc(pos))
+  a <- recycle_n(as_sas_chr(x), pos)
   s <- a[[1]]
-  p <- a[[2]]
-  # the character at position p, a blank outside the value
+  # the character at the whole part of the position, a blank when the
+  # position itself is outside the value (CHAR('abc', 3.7) is a blank)
+  p <- trunc(a[[2]])
   out <- rep(" ", length(s))
-  inside <- !is.na(p) & p >= 1 & p <= nchar(s)
+  inside <- !is.na(p) & p >= 1 & a[[2]] <= nchar(s)
   # a missing value has no length: R's error, as in the row-wise code
   if (anyNA(inside)) {
     stop("missing value where TRUE/FALSE needed", call. = FALSE)
@@ -170,6 +171,10 @@ sas_f_compress <- function(x, chars = NULL, mods = NULL) {
 # one stringr call.  Missing values go through compress_chars().
 compress_vec <- function(x, cs, md) {
   md <- ascii_lower(md)
+  # T trims the trailing blanks of the character list too
+  if (grepl("t", md, fixed = TRUE)) {
+    cs <- chr_rtrim(cs)
+  }
   set <- c(chars_of(cs), class_chars(md))
   if (grepl("i", md, fixed = TRUE)) {
     set <- unique(c(set, ascii_upper(set), ascii_lower(set)))
@@ -229,6 +234,8 @@ compress_chars <- function(x, chars, mods) {
     s <- as.character(s)
   }
   s[tm] <- chr_rtrim(s[tm])
+  # T trims the trailing blanks of the character list too
+  cs[tm & !is.na(cs)] <- chr_rtrim(cs[tm & !is.na(cs)])
   ch <- chr_chars(s)
   hit <- chr_in_set(ch, chr_chars(cs), md, grepl("i", md, fixed = TRUE))
   keep <- xor(!hit, grepl("k", md, fixed = TRUE)[ch$row])
@@ -410,6 +417,8 @@ findc_vec <- function(s, cs, mods, start) {
   len <- tabulate(row, n)
   miss <- is.na(st)
   st[miss] <- ifelse(grepl("b", md[miss], fixed = TRUE), -len[miss], 1)
+  # the whole part of the start position (FINDC('abc', 'b', 2.5) is 2)
+  st <- trunc(st)
   pos <- sequence(len)
   srow <- st[row]
   ok <- hit & ((srow > 0 & pos >= srow) | (srow <= 0 & pos <= -srow))
@@ -524,12 +533,29 @@ word_find <- function(s, w, dlm, cls, st, ecount, err) {
   out[crow[hit]] <- start[hit]
   e <- hit[ecount[crow[hit]]]
   if (length(e)) {
-    # E: the number of words that start before the match, plus one
+    # E: the number of the word counted from the start position in the
+    # direction of the search.  Forward: the words that start between the
+    # start position and the match (not a word cut by the start position),
+    # plus one.  Backward: the words that start between the match and the
+    # start position (or the end of the value), not a word cut by it.
     pos <- sequence(len)
     ws <- !isd & (pos == 1L | c(TRUE, isd[-nb]))
     cw <- c(0, cumsum(ws))
     g <- base[crow[e]]
-    out[crow[e]] <- cw[g + start[e]] - cw[g + 1L] + 1
+    se <- st[crow[e]]
+    m <- start[e]
+    a <- pmax(se, 1)
+    fwd <- ifelse(
+      a >= m,
+      1,
+      cw[pmin(g + m, nb + 1L)] - cw[pmin(g + a, nb + 1L)] + 1
+    )
+    lim <- pmin(-se, len[crow[e]])
+    # (a word cut by the start position does not count)
+    li <- pmax(lim, 1)
+    cutw <- lim >= 1 & lim < len[crow[e]] & !isd[pmax(g + li, 1L)] & !isd[pmin(g + li + 1L, nb)]
+    bwd <- cw[pmax(pmin(g + lim + 1L, nb + 1L), 1L)] - cw[g + m] - cutw
+    out[crow[e]] <- ifelse(se < 0, bwd, fwd)
   }
   out
 }
@@ -607,6 +633,11 @@ sas_f_findw <- function(x, word, dlm = " !$%&()*+,-./;<^|", a4 = "", a5 = 1) {
   s[fold] <- ascii_lower(s[fold])
   w <- ifelse(fold, ascii_lower(w), w)
   w <- strip_both(w)
+  # T trims the trailing blanks of the value and of the delimiter list
+  tm <- grepl("t", md, fixed = TRUE)
+  if (any(tm)) {
+    s[tm & !is.na(s)] <- chr_rtrim(s[tm & !is.na(s)])
+  }
   st <- as.double(a[[5]])
   st[is.na(st)] <- 1
   st <- trunc(st)
@@ -616,6 +647,9 @@ sas_f_findw <- function(x, word, dlm = " !$%&()*+,-./;<^|", a4 = "", a5 = 1) {
   dlm <- a[[3]]
   if (!is.character(dlm)) {
     stop("non-character argument", call. = FALSE)
+  }
+  if (any(tm)) {
+    dlm[tm & !is.na(dlm)] <- chr_rtrim(dlm[tm & !is.na(dlm)])
   }
   # a missing value against a one-character word in the searched range, and
   # a missing word (it has no length) stop the call with R's error
@@ -713,6 +747,12 @@ sas_f_countc <- function(x, chars = "", mods = "") {
   }
   s[tm] <- chr_rtrim(s[tm])
   cs[tm] <- chr_rtrim(cs[tm])
+  # K or V with a blank and other characters in the list: what is counted is
+  # not known
+  # (COUNTC('abc', 'a ', 'k') is 1)
+  if (any(grepl("[kv]", md) & grepl(" ", cs, fixed = TRUE) & grepl("[^ ]", cs))) {
+    abort_unsupported("COUNTC with the K or V modifier and a blank in the character list")
+  }
   ch <- chr_chars(s)
   hit <- chr_in_set(ch, chr_chars(cs), md, grepl("i", md, fixed = TRUE))
   # K and V count the characters that are not in the list
@@ -3396,7 +3436,15 @@ interval_groups <- function(ivt, fname, .at) {
 }
 
 # The condition abort_unsupported(msg) signals, to be signalled later.
-unsupported_cond <- function(msg) tryCatch(abort_unsupported(msg), error = function(e) e)
+# The condition of abort_unsupported(msg), built without signalling it (no
+# backtrace: cheap enough to build for every call).
+unsupported_cond <- function(msg) {
+  rlang::error_cnd(
+    class = c("sasonr_unsupported", "sasonr_error"),
+    message = paste("Unsupported:", msg),
+    sas_line = NULL
+  )
+}
 
 # Write the NOTEs of the invalid rows and stop at the first row that fails
 # loud, in row order (the order of the row-wise code): `note`: per row NA (no
@@ -3884,7 +3932,7 @@ err_fns <- c(
   "substr", "ksubstr", "sqrt", "exp", "log", "log10", "log2", "mod", "modz", "mdy", "input",
   "inputn", "fact", "gamma", "arsin", "arcos", "intck", "intnx", "symget", "scan", "round",
   "rounde", "roundz", "catx", "cat", "cats", "catt", "cvt_c2n", "prxparse", "prxmatch", "prxchange",
-  "band", "bor", "bxor", "bnot", "blshift", "brshift"
+  "band", "bor", "bxor", "bnot", "blshift", "brshift", "mean"
 )
 
 # Functions that take a variable reference rather than a value.

@@ -84,9 +84,15 @@ mv_result_fns <- c("abs", "min", "max", "sum", "mean")
 #' @export
 #' @keywords internal
 sas_rt_mv_res <- function(res, .at, .exact = TRUE) {
-  # a special missing result (SUM(.A) is .A) is not counted
+  # a special missing result (SUM(.A) is .A) is not counted, nor the missing
+  # result of an invalid argument (MEAN, mean_overflow())
+  inv <- attr(res, "sasonr_inv", exact = TRUE)
+  if (!is.null(inv)) {
+    attr(res, "sasonr_inv") <- NULL
+  }
   if (anyNA(res)) {
     plain <- ifelse(sas_miss_code(res) %in% 1L, res, 0)
+    plain[inv] <- 0
     sas_mv_count(.at, plain, .exact = .exact)
   }
   res

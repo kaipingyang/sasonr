@@ -422,6 +422,9 @@ sas_rt_sum_acc <- function(x) {
   # "Missing values were generated" NOTE (a special missing result does not)
   miss <- 0L
   for (v in x) {
+    if (has_subnormal(acc + v)) {
+      abort_subnormal("a sum statement")
+    }
     acc <- fn_layer_impl[["sum"]](acc, v)
     if (sas_miss_code(acc) %in% 1L) {
       miss <- miss + 1L

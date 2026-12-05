@@ -126,7 +126,7 @@ fn_layer_call <- function(name, env, inner, vals, given) {
     }
     act$fn_layer <- TRUE
     on.exit(act$fn_layer <- NULL, add = TRUE)
-    return(eval(inner, env))
+    return(fn_layer_result(name, eval(inner, env)))
   }
   old_rt <- act$rt
   act$fn_layer <- TRUE
@@ -143,7 +143,7 @@ fn_layer_call <- function(name, env, inner, vals, given) {
     fn_layer_fmt_arg_set(vals[[info$fmt_pos]], info$fmt, env)
   }
   if (!info$policy) {
-    return(fn_layer_direct(name, rt, eval(inner, env)))
+    return(fn_layer_direct(name, rt, fn_layer_result(name, eval(inner, env))))
   }
   # the policy table reads the SAS arguments by position, as translated code
   # passes them: formals in order, NULL for an empty or omitted one before a
@@ -160,6 +160,22 @@ fn_layer_call <- function(name, env, inner, vals, given) {
     return(do.call(sas_rt_fcall, fargs))
   }
   fn_layer_direct(name, rt, do.call(sas_rt_fcall, fargs))
+}
+
+# The result of a function without a policy entry: an infinite value (an
+# overflow, which SAS cannot store and no NOTE accounts for) and a number below
+# the smallest normal number (has_subnormal(); INPUT and INPUTN store the bits
+# HEX16. reads) fail loud.
+fn_layer_result <- function(name, res) {
+  if (is.double(res)) {
+    if (any(is.infinite(res))) {
+      abort_unsupported(sprintf("%s with a result that overflows", toupper(name)))
+    }
+    if (has_subnormal(res) && !name %in% c("input", "inputn")) {
+      abort_subnormal(toupper(name))
+    }
+  }
+  res
 }
 
 # A run-time state of its own for a call from plain R: new_rt_state() copied
@@ -321,7 +337,7 @@ fn_layer_wrap <- function(name, impl) {
   body(f) <- bquote({
     if (fn_layer_fast(.(name), .(vals), .(given))) {
       on.exit(.active$fn_layer <- NULL)
-      return(.(inner))
+      return(fn_layer_result(.(name), .(inner)))
     }
     fn_layer_call(.(name), environment(), quote(.(inner)), .(vals), .(given))
   })

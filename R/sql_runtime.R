@@ -280,6 +280,9 @@ sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NUL
     if (!is.character(v)) {
       # an overflow is not supported in PROC SQL: fail loud, never a silent missing value
       v <- stats_finite_check(as.numeric(v), "a PROC SQL summary function result")
+      if (has_subnormal(v)) {
+        abort_subnormal(paste0("PROC SQL ", sql_stat_name(a$fn), "()"), line)
+      }
     }
     full[res$g] <- v
     if (aggs[[k]]$fn %in% c("count", "freq", "n", "nmiss")) {
@@ -342,10 +345,15 @@ sql_r_moment <- function(fn, v, gid, G, order_known = TRUE, distinct = FALSE, li
     }
     out[g] <- stats_sql_moment(fn, x)
   }
-  # an overflowed SUM is missing (the sum of 1e308 and 1e308); other
-  # overflows are not supported and fail loud
-  if (fn == "sum") {
-    out[is.infinite(out)] <- NA_real_
+  # an overflowed SUM of two values is missing (the sum of 1e308 and 1e308);
+  # other overflows are not supported and fail loud
+  if (fn == "sum" && !distinct) {
+    two <- tabulate(gid[!is.na(v)], nbins = G) == 2L
+    out[is.infinite(out) & two] <- NA_real_
+  }
+  # a result below the smallest normal number: not known
+  if (has_subnormal(out)) {
+    abort_subnormal(paste0("PROC SQL ", sql_stat_name(fn), "()"), line)
   }
   stats_finite_check(out, "a PROC SQL summary function result")
 }

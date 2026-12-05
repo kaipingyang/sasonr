@@ -19,10 +19,11 @@ test_that("ROUND fuzz: about 1e-12 relative below a half, capped at 2e-6 in unit
   expect_identical(sas_f_round(1000000000.5 - 2^-24), 1000000001) # 6e-8 below: inside
 })
 
-test_that("ROUND signs: a negative value rounding to zero gives -0, -0 and subnormals give +0", {
+test_that("ROUND signs: a negative value rounding to zero gives -0, -0 gives +0", {
   expect_identical(hex(sas_f_round(-0.05)), "8000000000000000")
   expect_identical(hex(sas_f_round(-0)), "0000000000000000")
-  expect_identical(hex(sas_f_round(-5e-324)), "0000000000000000")
+  # a number below the smallest normal number (only HEX16. stores one) fails loud
+  expect_error(sas_f_round(-5e-324), class = "sasonr_unsupported")
   expect_true(is.na(sas_f_round(sas_missing(".A"))))
 })
 
@@ -61,7 +62,7 @@ test_that("INT/FLOOR/CEIL: absolute fuzz 1.5e-12; signs of zero", {
   expect_identical(hex(sas_f_ceil(1e-13)), "8000000000000000")
   expect_identical(hex(sas_f_int(0)), "8000000000000000")
   expect_identical(hex(sas_f_floor(-0)), "0000000000000000")
-  expect_identical(hex(sas_f_floorz(-5e-324)), "8000000000000000")
+  expect_error(sas_f_floorz(-5e-324), class = "sasonr_unsupported")
   expect_identical(sas_f_floorz(1 - 1e-15), 0)
   expect_identical(sas_f_int(1e15), 1e15)
 })

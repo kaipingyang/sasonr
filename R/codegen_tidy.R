@@ -2184,7 +2184,7 @@ gen_row_stmt1 <- function(s, cx) {
       } else {
         var_lang(s$target$name, cx)
       }
-      list(assign_lang(ref, rlang::call2("sas_f_sum", ref, g(s$value))))
+      list(assign_lang(ref, rlang::call2("sas_rt_sum_stmt", ref, g(s$value))))
     },
     substr_assign = {
       ref <- var_lang(s$var, cx)
