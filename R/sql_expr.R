@@ -143,12 +143,24 @@ sql_ctx <- function(eng, rel, outer = NULL, items = NULL, allow_alias = FALSE) {
 
 sql_nrow <- function(rel) nrow(rel$data)
 
-sql_col_match <- function(cols, name, table = NULL) {
-  which(vapply(
-    cols,
-    function(c) c$name == name && (is.null(table) || table %in% c$quals),
-    logical(1)
-  ))
+sql_col_match <- function(cols, name, table = NULL, names = NULL) {
+  if (is.null(names)) {
+    names <- vapply(cols, function(c) c$name, "")
+  }
+  hit <- which(names == name)
+  if (!is.null(table)) {
+    hit <- hit[vapply(cols[hit], function(c) table %in% c$quals, logical(1))]
+  }
+  hit
+}
+
+# The column names of a context's relation, read once per context (a scan of
+# all columns per column reference took time n^2 in a wide SELECT).
+sql_ctx_col_names <- function(ctx) {
+  if (is.null(ctx$col_names)) {
+    ctx$col_names <- vapply(ctx$rel$cols, function(c) c$name, "")
+  }
+  ctx$col_names
 }
 
 # Bind a scalar (from an outer row) as a new variable of the context.
@@ -175,7 +187,7 @@ sql_resolve_col <- function(e, ctx) {
       if (identical(c$id, e$id)) return(list(node = "var", name = c$id, text = c$id))
     }
   }
-  hit <- sql_col_match(ctx$rel$cols, e$name, e$table)
+  hit <- sql_col_match(ctx$rel$cols, e$name, e$table, sql_ctx_col_names(ctx))
   if (length(hit) > 1) {
     abort_syntax(
       paste0("Ambiguous reference, column ", e$text %||% e$name, " is in more than one table."),
@@ -193,7 +205,7 @@ sql_resolve_col <- function(e, ctx) {
   o <- ctx$outer
   path <- list(ctx)
   while (!is.null(o)) {
-    hit <- sql_col_match(o$rel$cols, e$name, e$table)
+    hit <- sql_col_match(o$rel$cols, e$name, e$table, sql_ctx_col_names(o))
     if (length(hit) > 1) {
       abort_syntax(
         paste0("Ambiguous reference, column ", e$name, " is in more than one table."),
@@ -533,12 +545,13 @@ sql_eval_lowered <- function(low, ctx, rows = NULL) {
   lang <- gen_lang(low, cx)
   env <- new.env(parent = ctx$env)
   d <- ctx$rel$data
-  if (!is.null(rows)) {
-    d <- d[rows, , drop = FALSE]
-  }
-  n <- nrow(d)
-  for (id in names(d)) {
-    assign(id, d[[id]], envir = env)
+  # only the columns the expression names are bound (binding every column for
+  # every expression took time n^2 in the columns of a wide SELECT)
+  used <- intersect(names(d), pass_used_names(lang))
+  n <- if (is.null(rows)) nrow(d) else length(rows)
+  for (id in used) {
+    v <- d[[id]]
+    assign(id, if (is.null(rows)) v else vctrs::vec_slice(v, rows), envir = env)
   }
   assign(".sql_n", n, envir = env)
   saved <- list(err = rt$err, notes = rt$notes, places = log_places_save(rt))

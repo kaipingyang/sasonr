@@ -607,3 +607,25 @@ test_that("lst_paginate() time grows linearly with the lines and pages", {
   }
   expect_lt(tc(8000) / max(tc(2000), 0.01), 10)
 })
+
+test_that("a PROC SQL SELECT's time grows linearly with its columns", {
+  skip_on_cran()
+  # every expression bound every column of the table, and every column
+  # reference scanned all columns: 2,000 columns took about 3 minutes
+  wide <- function(n) {
+    df <- as.data.frame(stats::setNames(rep(list(c(1, 2, 3)), n), paste0("v", seq_len(n))))
+    sel <- paste(sprintf("v%d + 1 as w%d", seq_len(n), seq_len(n)), collapse = ", ")
+    list(
+      code = paste0("proc sql; create table s as select ", sel, " from a; quit;"),
+      work = list(a = df)
+    )
+  }
+  x <- wide(3)
+  res <- sas_run(x$code, work = x$work)
+  expect_identical(res$work$s$w3, c(2, 3, 4))
+  t <- function(n) {
+    x <- wide(n)
+    min(replicate(2, system.time(sas_run(x$code, work = x$work))[["elapsed"]]))
+  }
+  expect_lt(t(400) / max(t(100), 0.05), 10)
+})
