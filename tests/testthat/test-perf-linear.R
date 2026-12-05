@@ -505,3 +505,34 @@ test_that("a step's translation time grows linearly with its BY variables", {
   t(10)
   expect_lt(t(100) / max(t(25), 0.05), 10)
 })
+
+dl_parser <- function(n) {
+  new_parser(data.frame(
+    type = c("name", "semi", rep("datalines", n), "datalines_end"),
+    value = c("datalines", ";", sprintf("%d %d", seq_len(n), seq_len(n) %% 7L), ";"),
+    line = c(3L, 3L, 3L + seq_len(n), as.integer(n) + 4L),
+    col = 1L
+  ))
+}
+
+test_that("parse_datalines() takes the run of data lines in order", {
+  dl <- parse_datalines(dl_parser(3))
+  expect_identical(dl$lines, c("1 1", "2 2", "3 3"))
+  expect_identical(dl$line_no, 4:6)
+  expect_identical(dl$end_no, 7L)
+  dl <- parse_datalines(dl_parser(0))
+  expect_identical(dl$lines, character())
+  expect_identical(dl$end_no, 4L)
+})
+
+test_that("parse_datalines() time grows linearly with the data lines", {
+  skip_on_cran()
+  # a c() per line took time n^2: 100,000 lines took about 3 minutes
+  t <- function(n) {
+    min(replicate(2, {
+      p <- dl_parser(n)
+      system.time(parse_datalines(p))[["elapsed"]]
+    }))
+  }
+  expect_lt(t(80000) / max(t(20000), 0.01), 10)
+})

@@ -1916,13 +1916,18 @@ parse_datalines <- function(p) {
   four <- endsWith(tk_low(p), "4")
   advance(p)
   expect_semi(p, "DATALINES")
-  lines <- character()
-  line_no <- integer()
-  while (tk_type(p) == "datalines") {
-    lines <- c(lines, tk_val(p))
-    line_no <- c(line_no, tk_line(p))
-    advance(p)
+  # the run of data-line tokens taken at once (a c() per line took time n^2
+  # in the lines)
+  from <- p$pos
+  to <- from - 1L
+  if (from <= p$n) {
+    stop_at <- which(p$type[from:p$n] != "datalines")
+    to <- if (length(stop_at)) from + stop_at[1] - 2L else p$n
   }
+  idx <- seq.int(from, length.out = max(to - from + 1L, 0L))
+  lines <- p$value[idx]
+  line_no <- p$line[idx]
+  advance(p, length(idx))
   end_no <- tk_line(p)
   expect_type(p, "datalines_end", "end of DATALINES block")
   list(
