@@ -82,6 +82,7 @@ sas_rt_step_state <- function(
   cap <- if (implicit) 64L + rows else 64L
   st$bufs <- lapply(outputs, function(vars) out_buffer(pdv[vars], cap))
   st$compile <- rows >= fast_rows
+  st$rows <- rows
   st$n <- 0L
   st$dump <- dump
   st
@@ -157,7 +158,8 @@ out_type_error <- function(b, v, cols) {
 # The reader of columns `cols` named `vars`: `function(pdv, p)` copies
 # observation `p` into the PDV.
 obs_reader <- function(cols, vars) {
-  syms <- paste0(".c", seq_along(vars))
+  # (sprintf(): no names for no variables)
+  syms <- sprintf(".c%d", seq_along(vars))
   body <- lapply(seq_along(vars), function(j) {
     rlang::call2("<-", pdv_sym(vars[[j]]), rlang::call2("[[", as.name(syms[[j]]), quote(p)))
   })
@@ -175,9 +177,20 @@ obs_reader <- function(cols, vars) {
 #' @keywords internal
 sas_rt_step_loop <- function(st, loop) {
   env <- parent.frame()
+  code <- substitute(loop)
+  # the expressions that depend only on what the SET statement reads are
+  # computed over the input columns first, and the loop's own helpers are
+  # written for this step (rowstep_hoist.R)
+  hoisted <- if (st$rows >= hoist_min_rows()) {
+    frame_specialize(hoist_row_loop(code, env, st), env, st)
+  } else {
+    code
+  }
   run <- if (isTRUE(st$compile)) {
-    code <- compiler::compile(substitute(loop), env = env)
+    code <- compiler::compile(hoisted, env = env)
     function() eval(code, env)
+  } else if (!identical(hoisted, code)) {
+    function() eval(hoisted, env)
   } else {
     function() loop
   }
@@ -232,6 +245,9 @@ sas_rt_iter_end <- function(st, status = "ok", output = FALSE) {
   }
   err <- pdv$`_error_`
   if (is.null(err) || is.na(err) || err != 0) {
+    if (!is.null(st$lazy)) {
+      hoist_lazy_fill(st, pdv)
+    }
     log_buffer_lines(st$env, sas_rt_iter_dump(pdv, st, st$inf))
   }
   if (!is.null(st$inf)) {
@@ -323,11 +339,17 @@ sas_rt_step_output <- function(st, k) {
     length(x) <- n
     x
   })
-  bad <- vapply(cols, typeof, "", USE.NAMES = FALSE) != b$types
-  if (any(bad)) {
-    abort_runtime(paste0("a value of another type than the variable ", b$vars[bad][1]))
-  }
+  types <- b$types
   names(cols) <- b$vars
+  if (!is.null(b$gather)) {
+    # lazy variables (rowstep_hoist.R): their values from the input columns
+    cols <- hoist_gather(b, cols)
+    types <- b$gather$types
+  }
+  bad <- vapply(cols, typeof, "", USE.NAMES = FALSE) != types
+  if (any(bad)) {
+    abort_runtime(paste0("a value of another type than the variable ", names(cols)[bad][1]))
+  }
   # a data set without variables still has its observations (KEEP= of a
   # variable the step does not have)
   tibble::as_tibble(cols, .rows = n)

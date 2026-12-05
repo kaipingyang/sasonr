@@ -1,5 +1,18 @@
 # sasonr (development version)
 
+* Row-by-row DATA steps with many observations run faster. The printed
+  code of a step does not change.
+
+  * Expressions that depend only on the variables a SET statement reads
+    (and on variables assigned once from such expressions) are computed
+    once over the input columns, when that computation writes no NOTE and
+    sets no `_ERROR_`. Otherwise they run per observation as before.
+  * Input variables the loop no longer reads are not copied into the PDV
+    for each observation.
+  * Hash objects find and add entries in the same time however many
+    entries they hold; an iterator sorts the keys once until they change.
+  * The sum statement of two numbers is cheaper.
+
 * A row-by-row step whose output data set keeps no variable (`KEEP=` of a
   variable the step does not have) now writes its observations, as a
   vectorised step does.

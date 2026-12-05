@@ -28,6 +28,8 @@ runtime.R,values
 values.R,values
 values_old.R,values
 rowstep.R,values
+rowstep_hoist.R,values
+rowstep_frame.R,values
 formats.R,values
 functions.R,values
 rounding.R,values
