@@ -143,11 +143,20 @@ pass_unused_first_last <- function(stages, facts) {
       next
     }
     later <- c(unlist(lapply(stages[seq_along(stages) > k], stage_used_names)), facts$reads_after)
+    # read by a later column of the same mutate, or by any later stage: the
+    # last column that reads each name and the last column of each name, found
+    # once (the names read by the columns after each flagged one, gathered per
+    # column, took time n^3 for n BY variables)
+    used <- lapply(st$code, pass_used_names)
+    use_name <- unlist(used, use.names = FALSE)
+    use_col <- rep(seq_along(used), lengths(used))
+    last_read <- if (length(use_name)) vapply(split(use_col, use_name), max, 1L) else integer()
+    last_def <- length(nms) + 1L - match(nms, rev(nms))
     drop <- logical(length(nms))
     for (j in which(flag)) {
-      # read by a later column of the same mutate, or by any later stage
-      same <- unlist(lapply(st$code[seq_along(st$code) > j], pass_used_names))
-      drop[j] <- !nms[j] %in% c(same, later) && !nms[j] %in% nms[seq_along(nms) > j]
+      lr <- last_read[nms[j]]
+      read_later <- !is.na(lr) && lr > j
+      drop[j] <- !read_later && !nms[j] %in% later && last_def[j] <= j
     }
     if (!any(drop)) {
       next

@@ -478,3 +478,30 @@ test_that("sas_analyze() time grows linearly with the DO loops of a step", {
   }
   expect_lt(t(100) / max(t(25), 0.05), 10)
 })
+
+test_that("a step's translation time grows linearly with its BY variables", {
+  skip_on_cran()
+  # the unused FIRST./LAST. pass gathered, for each column, the names read by
+  # every later column: 25 -> 100 BY variables took 28 times as long
+  by_step <- function(n) {
+    v <- paste0("b", seq_len(n))
+    df <- as.data.frame(stats::setNames(rep(list(c(1, 1, 2)), n), v))
+    code <- paste(
+      c(
+        "data b;",
+        "  set a;",
+        paste0("  by ", paste(v, collapse = " "), ";"),
+        sprintf("  if first.%s then f = 1;", v[n]),
+        "run;"
+      ),
+      collapse = "\n"
+    )
+    list(code = code, work = list(a = df))
+  }
+  t <- function(n) {
+    x <- by_step(n)
+    min(replicate(2, system.time(sas_translate(x$code, work = x$work))[["elapsed"]]))
+  }
+  t(10)
+  expect_lt(t(100) / max(t(25), 0.05), 10)
+})
