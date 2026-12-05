@@ -1451,6 +1451,11 @@ yet. This section lists what version 0.1.0 provides.
 
 ## Functions, formats and rounding
 
+* `PVALUE5.` writes 3 decimals (`<.001`, `0.500`): without `d`, `PVALUEw.`
+  uses 4 decimals, 3 in five columns; below five columns the format is
+  rejected in every call (`PUT`, `PUTN`, formats in procedures). An explicit
+  `d` above `w - 2` fails loud.
+
 * `Ew.d` ignores `d` and writes `w - 7` decimals (`E12.0` of 1234.5 is
   `1.23450E+03`); `E7.` of -1E308 is `-1E308`. `E7.` of other negative values
   with a three-digit exponent fails loud.

@@ -1570,8 +1570,27 @@ sas_format <- function(x, fmt = NULL) {
   if (is.na(w)) {
     w <- vctrs::vec_cast(num_fmt_defaults[[bn$base]], integer())
   }
-  if (bn$base == "pvalue" && is.na(fmt$d)) {
-    fmt$d <- 4L
+  # PVALUEw. has 4 decimals, 3 in PVALUE5. (<.001 and 0.500); below 5
+  # columns the format is rejected (ERROR 156-185) in every call;
+  # more decimals than w - 2 given explicitly fail loud
+  if (bn$base == "pvalue") {
+    if (is.na(fmt$d) && w < 5L) {
+      abort_unsupported(sprintf(
+        "format PVALUE%d.: the decimal specification of 4 must be less than the width specification of %d (ERROR 156-185)",
+        w,
+        w
+      ))
+    }
+    if (is.na(fmt$d)) {
+      fmt$d <- as.integer(min(4L, w - 2L))
+    } else if (fmt$d > w - 2L) {
+      abort_unsupported(sprintf(
+        "format PVALUE%d.%d with more than %d decimals (not supported)",
+        w,
+        fmt$d,
+        w - 2L
+      ))
+    }
   }
   d <- if (is.na(fmt$d)) 0L else fmt$d
   # a number below the smallest normal number (only an informat such as
