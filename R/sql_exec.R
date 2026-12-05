@@ -30,7 +30,30 @@ sql_empty_rel <- function(n = 1L) {
 }
 
 # A WORK data set (or view) as a relation, with data set options applied.
+# While a subquery runs once per row (eng$sql_tab_cache, sql_lower_subquery()),
+# a relation built without writing to the log is kept and used again.
 sql_table_rel <- function(src, eng, outer) {
+  # (the relation of a table source depends on the source node alone: its
+  # WHERE= data set option and a view are evaluated without the enclosing
+  # queries, sql_table_rel_build(), so no outer value is part of the key)
+  cache <- eng$sql_tab_cache
+  if (is.null(cache)) {
+    return(sql_table_rel_build(src, eng, outer))
+  }
+  for (it in cache$items) {
+    if (identical(it$src, src)) {
+      return(it$rel)
+    }
+  }
+  n0 <- log_mark(eng)
+  rel <- sql_table_rel_build(src, eng, outer)
+  if (log_mark(eng) == n0) {
+    cache$items[[length(cache$items) + 1L]] <- list(src = src, rel = rel)
+  }
+  rel
+}
+
+sql_table_rel_build <- function(src, eng, outer) {
   name <- src$name
   # the correlation name; the member name also qualifies its columns when no
   # table of the scope has it as correlation name (sql_col_match())
@@ -530,20 +553,12 @@ sql_join_rels <- function(l, r, type, conds, eng, outer) {
   }
   nl <- nrow(l$data)
   nr <- nrow(r$data)
-  if (length(keys_l) > 0) {
-    pr <- sql_duck_pairs(eng, keys_l, keys_r)
-  } else {
+  # `pr`: the candidate pairs (NULL: every pair, left row by left row)
+  pr <- if (length(keys_l) > 0) sql_duck_pairs(eng, keys_l, keys_r)
+  if (length(residual) > 0) {
+    pr <- sql_join_filter(l, r, pr, sql_and_all(residual), eng, outer)
+  } else if (is.null(pr)) {
     pr <- list(l = rep(seq_len(nl), each = nr), r = rep(seq_len(nr), times = nl))
-  }
-  joined <- function(li, ri) {
-    a <- sql_rel_rows(l, li)
-    b <- sql_rel_rows(r, ri)
-    list(data = dplyr::bind_cols(a$data, b$data), cols = c(l$cols, r$cols), ordered = FALSE)
-  }
-  if (length(residual) > 0 && length(pr$l) > 0) {
-    cand <- joined(pr$l, pr$r)
-    keep <- sas_true(sql_eval(sql_and_all(residual), sql_ctx(eng, cand, outer)))
-    pr <- list(l = pr$l[keep], r = pr$r[keep])
   }
   li <- pr$l
   ri <- pr$r
@@ -565,19 +580,137 @@ sql_join_rels <- function(l, r, type, conds, eng, outer) {
       ri <- ri[o]
     }
   }
-  joined(li, ri)
+  sql_joined_rel(l, r, li, ri)
 }
 
-# FROM: the joined relation and the WHERE conjuncts not used as join keys.
-# The column references of the query are resolved, and the ambiguous ones
-# reported, before any join is built: the ON conditions first, then the
-# SELECT list, WHERE, GROUP BY, HAVING and ORDER BY.
-sql_from <- function(q, eng, outer) {
+sql_joined_rel <- function(l, r, li, ri) {
+  a <- sql_rel_rows(l, li)
+  b <- sql_rel_rows(r, ri)
+  list(data = dplyr::bind_cols(a$data, b$data), cols = c(l$cols, r$cols), ordered = FALSE)
+}
+
+# The candidate pairs `pr` of a join (NULL: all nl x nr pairs in left-row
+# order) that satisfy `cond`. The pairs are evaluated in blocks of at most
+# getOption("sasonr.sql_join_block") rows, so the product is never built as
+# a whole; a condition with subqueries or MONOTONIC(), or one whose
+# evaluation writes a NOTE, is evaluated over all pairs at once.
+sql_join_filter <- function(l, r, pr, cond, eng, outer) {
+  nl <- nrow(l$data)
+  nr <- nrow(r$data)
+  total <- if (is.null(pr)) nl * nr else length(pr$l)
+  all_pairs <- function() {
+    pr %||% list(l = rep(seq_len(nl), each = nr), r = rep(seq_len(nr), times = nl))
+  }
+  block <- getOption("sasonr.sql_join_block", 1048576)
+  if (total == 0 || total <= block || !sql_cond_blockable(cond)) {
+    return(sql_join_filter_all(l, r, all_pairs(), cond, eng, outer))
+  }
+  res <- sql_join_filter_blocks(l, r, pr, cond, eng, outer, block)
+  # the NOTEs are those of one evaluation over all pairs
+  res %||% sql_join_filter_all(l, r, all_pairs(), cond, eng, outer)
+}
+
+# Can a join condition be evaluated block by block (no subquery, no
+# MONOTONIC())?
+sql_cond_blockable <- function(cond) {
+  ok <- TRUE
+  sql_walk(cond, function(x) {
+    if (
+      x$node %in%
+        c("subq", "exists", "in_subq", "quant") ||
+        (x$node == "call" && x$name == "monotonic")
+    ) {
+      ok <<- FALSE
+    }
+    ok
+  })
+  ok
+}
+
+# The pairs `p` that satisfy `cond`, evaluated at once. Without pairs the
+# condition is not evaluated; its references to the columns of an enclosing
+# query are still resolved (sql_note_outer_refs()).
+sql_join_filter_all <- function(l, r, p, cond, eng, outer) {
+  if (!length(p$l)) {
+    sql_note_outer_refs(cond, sql_ctx(eng, sql_joined_rel(l, r, integer(), integer()), outer))
+    return(p)
+  }
+  cand <- sql_joined_rel(l, r, p$l, p$r)
+  keep <- sas_true(sql_eval(cond, sql_ctx(eng, cand, outer)))
+  list(l = p$l[keep], r = p$r[keep])
+}
+
+# The pairs that satisfy `cond`, block by block; NULL when an evaluation
+# writes a NOTE (the caller evaluates all pairs at once instead).
+sql_join_filter_blocks <- function(l, r, pr, cond, eng, outer, block) {
+  nl <- nrow(l$data)
+  nr <- nrow(r$data)
+  acc <- new.env(parent = emptyenv())
+  acc$notes <- character()
+  acc$math <- 0L
+  per <- max(1L, block %/% nr)
+  starts <- if (is.null(pr)) seq.int(1L, nl, by = per) else seq.int(1L, length(pr$l), by = block)
+  out_l <- vector("list", length(starts))
+  out_r <- vector("list", length(starts))
+  for (k in seq_along(starts)) {
+    if (is.null(pr)) {
+      rows <- seq.int(starts[k], min(nl, starts[k] + per - 1L))
+      li <- rep(rows, each = nr)
+      ri <- rep(seq_len(nr), times = length(rows))
+    } else {
+      idx <- seq.int(starts[k], min(length(pr$l), starts[k] + block - 1L))
+      li <- pr$l[idx]
+      ri <- pr$r[idx]
+    }
+    ctx <- sql_ctx(eng, sql_joined_rel(l, r, li, ri), outer)
+    keep <- sas_true(sql_eval_lowered(sql_lower(cond, ctx), ctx, acc = acc))
+    if (length(acc$notes) || acc$math > 0L) {
+      return(NULL)
+    }
+    out_l[[k]] <- li[keep]
+    out_r[[k]] <- ri[keep]
+  }
+  list(
+    l = vctrs::list_unchop(out_l, ptype = integer()),
+    r = vctrs::list_unchop(out_r, ptype = integer())
+  )
+}
+
+# A condition that is not evaluated (no rows): its references to the
+# columns of enclosing queries are resolved all the same, so that a subquery
+# knows it is correlated and which columns it reads (sql_corr_values()). A
+# subquery inside the condition is not run: whether it reads enclosing
+# columns is not known.
+sql_note_outer_refs <- function(cond, ctx) {
+  if (is.null(ctx$outer)) {
+    return(invisible())
+  }
+  sql_walk(cond, function(x) {
+    if (x$node %in% c("subq", "exists", "in_subq", "quant")) {
+      o <- ctx$outer
+      while (!is.null(o)) {
+        o$corr_unknown <- TRUE
+        o <- o$outer
+      }
+    }
+    if (x$node == "col") {
+      tryCatch(sql_resolve_col(x, ctx), error = function(e) NULL)
+    }
+    TRUE
+  })
+  invisible()
+}
+
+# FROM, in two parts (sql_from_where()): the FROM items and the WHERE
+# conjuncts; then the items joined. The column references of the query are
+# resolved, and the ambiguous ones reported, before any join is built: the ON
+# conditions first, then the SELECT list, WHERE, GROUP BY, HAVING and ORDER BY.
+
+# The FROM items of a query as relations (joins inside an item built) and the
+# WHERE conjuncts, after name resolution.
+sql_from_items <- function(q, eng, outer) {
   from <- q$from
   where <- q$where
-  if (length(from) == 0) {
-    return(list(rel = sql_empty_rel(1L), where = where))
-  }
   trees <- lapply(from, sql_source_tree, eng = eng, outer = outer)
   errs <- sql_new_errs()
   trees <- lapply(trees, sql_tree_bind, errs = errs)
@@ -594,12 +727,20 @@ sql_from <- function(q, eng, outer) {
   errs$msgs <- errs$msgs[order(rank, seq_along(clause))]
   sql_raise_errs(errs, q, outer)
   rels <- lapply(trees, sql_tree_rel, eng = eng, outer = outer)
+  list(rels = rels, rest = sql_conjuncts(where))
+}
+
+# The FROM items joined (equality conjuncts between them as join keys) and the
+# remaining WHERE conjuncts.
+# `move`: other WHERE conjuncts on the items joined so far are evaluated as
+# conditions of that join (sql_join_filter(), in blocks of row pairs); only
+# for conjuncts that cannot write a message (sql_push_down()).
+sql_from_join <- function(rels, rest, from, eng, outer, move = FALSE) {
   rel <- rels[[1]]
   if (length(from) > 1 || from[[1]]$kind == "join") {
     rel$ordered <- FALSE
     rel$src <- NULL
   }
-  rest <- sql_conjuncts(where)
   for (k in seq_along(rels)[-1]) {
     r <- rels[[k]]
     use <- vapply(
@@ -615,10 +756,157 @@ sql_from <- function(q, eng, outer) {
       },
       logical(1)
     )
+    if (move) {
+      ids <- c(vapply(rel$cols, `[[`, "", "id"), vapply(r$cols, `[[`, "", "id"))
+      use <- use | vapply(rest, sql_cond_within, logical(1), ids = ids)
+    }
     rel <- sql_join_rels(rel, r, "inner", rest[use], eng, outer)
     rest <- rest[!use]
   }
   list(rel = rel, where = sql_and_all(rest))
+}
+
+# Does a conjunct name columns of `ids` only (and at least one)?
+sql_cond_within <- function(cnd, ids) {
+  ok <- TRUE
+  any_col <- FALSE
+  sql_walk(cnd, function(x) {
+    if (x$node == "col") {
+      any_col <<- TRUE
+      if (is.null(x$id) || !x$id %in% ids) ok <<- FALSE
+    }
+    ok
+  })
+  ok && any_col
+}
+
+# WHERE conjuncts that name the columns of one FROM item only (no subquery,
+# CALCULATED, MONOTONIC() or column of an enclosing query) filter that item
+# before the join. All or nothing: every such conjunct must evaluate on its
+# item without a NOTE or an ERROR, and every other conjunct must be one that
+# cannot write a message on fewer rows (comparisons and logical operators on
+# columns and constants, no subnormal number in its columns); otherwise
+# nothing is pushed (`pushed` FALSE).
+sql_push_down <- function(rels, conds, eng, outer) {
+  none <- list(rels = rels, rest = conds, pushed = FALSE)
+  owner <- sql_col_owner(rels)
+  own <- integer(length(conds))
+  for (k in seq_along(conds)) {
+    o <- sql_cond_owner(conds[[k]], owner)
+    if (!is.na(o)) {
+      own[k] <- o
+    } else if (!sql_cond_quiet(conds[[k]], rels, owner)) {
+      return(none)
+    }
+  }
+  # (equality conjuncts between items are join keys in any case)
+  if (!any(own > 0L) && all(vapply(conds, sql_is_col_key, logical(1)))) {
+    return(none)
+  }
+  for (k in which(own > 0L)) {
+    j <- own[k]
+    hit <- sql_eval_quiet(conds[[k]], rels[[j]], eng, outer)
+    if (is.null(hit)) {
+      return(none)
+    }
+    rels[[j]] <- sql_rel_rows(rels[[j]], which(hit))
+  }
+  list(rels = rels, rest = conds[own == 0L], pushed = TRUE)
+}
+
+# The FROM item index of each column id.
+sql_col_owner <- function(rels) {
+  ids <- lapply(rels, function(r) vapply(r$cols, `[[`, "", "id"))
+  stats::setNames(
+    vctrs::list_unchop(
+      lapply(seq_along(rels), function(j) rep(j, length(ids[[j]]))),
+      ptype = integer()
+    ),
+    vctrs::list_unchop(ids, ptype = character())
+  )
+}
+
+# `column = column`
+sql_is_col_key <- function(cnd) {
+  cnd$node == "compare" &&
+    cnd$op == "=" &&
+    !isTRUE(cnd$colon) &&
+    identical(cnd$lhs$node, "col") &&
+    identical(cnd$rhs$node, "col")
+}
+
+# A condition evaluated on `rel` (TRUE / FALSE per row), or NULL when the
+# evaluation writes a NOTE or raises an ERROR.
+sql_eval_quiet <- function(cond, rel, eng, outer) {
+  acc <- new.env(parent = emptyenv())
+  acc$notes <- character()
+  acc$math <- 0L
+  ctx <- sql_ctx(eng, rel, outer)
+  hit <- tryCatch(
+    sas_true(sql_eval_lowered(sql_lower(cond, ctx), ctx, acc = acc)),
+    error = function(e) NULL
+  )
+  if (is.null(hit) || length(acc$notes) || acc$math > 0L) NULL else hit
+}
+
+# The FROM item (index) whose columns a conjunct names, NA when it names
+# none, several, or other things than columns of this query level, or has a
+# subquery, CALCULATED or MONOTONIC().
+sql_cond_owner <- function(cnd, owner) {
+  ok <- TRUE
+  own <- integer()
+  sql_walk(cnd, function(x) {
+    if (x$node %in% c("subq", "exists", "in_subq", "quant", "calc")) {
+      ok <<- FALSE
+    } else if (x$node == "call" && identical(x$name, "monotonic")) {
+      ok <<- FALSE
+    } else if (x$node == "col") {
+      if (is.null(x$id) || is.na(owner[x$id])) {
+        ok <<- FALSE
+      } else {
+        own <<- c(own, owner[[x$id]])
+      }
+    }
+    ok
+  })
+  own <- unique(own)
+  if (ok && length(own) == 1L) own else NA_integer_
+}
+
+# Can a conjunct write a message or raise an ERROR on some rows only? Not
+# when it compares columns of this query level and constants (with AND, OR,
+# NOT, IN lists, BETWEEN, IS MISSING) and no subnormal number is in those
+# columns.
+sql_cond_quiet <- function(cnd, rels, owner) {
+  ok <- TRUE
+  sql_walk(cnd, function(x) {
+    quiet <- switch(
+      x$node,
+      col = !is.null(x$id) &&
+        !is.na(owner[x$id]) &&
+        {
+          d <- rels[[owner[[x$id]]]]$data[[x$id]]
+          # (sums and differences of numbers below 1e300 cannot overflow)
+          !has_subnormal(d) && !(is.double(d) && any(abs(d) >= 1e300, na.rm = TRUE))
+        },
+      num = ,
+      str = ,
+      missing = ,
+      compare = ,
+      chain = ,
+      in_list = ,
+      between = ,
+      is_missing = TRUE,
+      binary = x$op %in% c("and", "or", "+", "-"),
+      unary = x$op %in% c("not", "-", "+"),
+      FALSE
+    )
+    if (!quiet) {
+      ok <<- FALSE
+    }
+    ok
+  })
+  ok
 }
 
 # Queries ---------------------------------------------------------------------------
@@ -818,20 +1106,51 @@ sql_resolve_item_ref <- function(e, items, rel) {
   e
 }
 
+# FROM and WHERE of a query: the rows and their context. WHERE conjuncts on
+# one FROM item filter that item before the join (sql_push_down()). When the
+# join and the rest of WHERE then write a log message or raise an ERROR, they
+# are evaluated again over the unfiltered items, so that the messages are
+# those of WHERE over the joined rows.
+sql_from_where <- function(q, eng, outer) {
+  finish <- function(fr) {
+    rel <- fr$rel
+    ctx <- sql_ctx(eng, rel, outer, items = q$items)
+    if (!is.null(fr$where)) {
+      keep <- sas_true(sql_eval(fr$where, ctx))
+      rel <- sql_rel_rows(rel, which(keep))
+      ctx <- sql_new_rows(ctx, rel)
+    }
+    list(rel = rel, ctx = ctx)
+  }
+  if (length(q$from) == 0) {
+    return(finish(list(rel = sql_empty_rel(1L), where = q$where)))
+  }
+  items <- sql_from_items(q, eng, outer)
+  pd <- if (length(items$rels) > 1) sql_push_down(items$rels, items$rest, eng, outer)
+  if (!isTRUE(pd$pushed)) {
+    return(finish(sql_from_join(items$rels, items$rest, q$from, eng, outer)))
+  }
+  n0 <- log_mark(eng)
+  res <- tryCatch(
+    finish(sql_from_join(pd$rels, pd$rest, q$from, eng, outer, move = TRUE)),
+    error = function(e) NULL
+  )
+  if (!is.null(res) && log_mark(eng) == n0) {
+    return(res)
+  }
+  log_rewind(eng, n0)
+  finish(sql_from_join(items$rels, items$rest, q$from, eng, outer))
+}
+
 sql_select <- function(q, eng, outer) {
   for (f in q$from) {
     k <- if (identical(f$kind, "table")) sql_dict_name(f$libref, f$name)
     if (!is.null(k)) sql_dict_check(q, k, f$line %||% q$line)
   }
-  fr <- sql_from(q, eng, outer)
-  rel <- fr$rel
-  ctx <- sql_ctx(eng, rel, outer, items = q$items)
+  fw <- sql_from_where(q, eng, outer)
+  rel <- fw$rel
+  ctx <- fw$ctx
   qt <- ctx$qt
-  if (!is.null(fr$where)) {
-    keep <- sas_true(sql_eval(fr$where, ctx))
-    rel <- sql_rel_rows(rel, which(keep))
-    ctx <- sql_new_rows(ctx, rel)
-  }
   items <- sql_expand_items(q$items, rel)
   ctx$items <- items
   group <- lapply(q$group, sql_resolve_item_ref, items = items, rel = rel)

@@ -309,6 +309,10 @@ sql_resolve_col <- function(e, ctx) {
       for (q in path) {
         q$qt$used_outer <- TRUE
       }
+      # (the columns of the enclosing row a subquery reads: sql_lower_subquery())
+      if (!c$id %in% o$corr_ids) {
+        o$corr_ids <- c(o$corr_ids, c$id)
+      }
       v <- if (is.na(o$row)) {
         (if (c$type == "char") strrep(" ", c$len) else NA_real_)
       } else {
@@ -557,28 +561,33 @@ sql_lower_call <- function(e, ctx) {
 # Subqueries ------------------------------------------------------------------
 
 # Evaluate a subquery for the current context. Uncorrelated subqueries run
-# once; correlated ones run once per row (cached by the outer values used).
+# once; correlated ones once per row, or once per distinct values of the
+# enclosing columns they read (sql_corr_values()).
 sql_lower_subquery <- function(e, ctx) {
   n <- sql_nrow(ctx$rel)
+  eng <- ctx$eng
+  # the tables the subquery reads are built once for all its runs
+  saved_cache <- eng$sql_tab_cache
+  eng$sql_tab_cache <- new.env(parent = emptyenv())
+  eng$sql_tab_cache$items <- list()
+  on.exit(eng$sql_tab_cache <- saved_cache, add = TRUE)
+  # a run, and whether it wrote to the log
   run <- function(row) {
     ctx$row <- row
     on.exit(ctx$row <- NA_integer_)
-    sql_query(e$query, ctx$eng, outer = ctx)
+    n0 <- log_mark(eng)
+    res <- sql_query(e$query, eng, outer = ctx)
+    list(res = res, quiet = log_mark(eng) == n0)
   }
+  ctx$corr_ids <- character()
+  ctx$corr_unknown <- FALSE
   first <- run(if (n > 0) 1L else NA_integer_)
-  correlated <- isTRUE(first$used_outer)
+  correlated <- isTRUE(first$res$used_outer)
   per_row <- correlated || e$node %in% c("in_subq", "quant")
-  if (!correlated || n == 0) {
-    v <- sql_subq_value(e, first, ctx, NULL)
+  v <- if (!correlated || n == 0) {
+    sql_subq_value(e, first$res, ctx, NULL)
   } else {
-    vals <- vector("list", n)
-    vals[[1]] <- sql_subq_value(e, first, ctx, 1L)
-    for (i in seq_len(n)[-1]) {
-      vals[[i]] <- sql_subq_value(e, run(i), ctx, i)
-    }
-    ty0 <- attr(vals[[1]], "sql_type")
-    v <- unlist(vals)
-    attr(v, "sql_type") <- ty0
+    sql_corr_values(e, ctx, n, first, run)
   }
   ty <- attr(v, "sql_type") %||%
     list(
@@ -590,6 +599,69 @@ sql_lower_subquery <- function(e, ctx) {
     v <- v[1]
   }
   sql_bind_vector(ctx, v, ty$type, ty$len)
+}
+
+# The values of a correlated subquery for the `n` rows of `ctx`. Rows with the
+# same values of the enclosing columns the subquery has read so far
+# (ctx$corr_ids) share one run; when a run reads a further column, the rows
+# are grouped again. A run that wrote to the log is not shared, nor any run
+# when the columns read are not known (ctx$corr_unknown).
+sql_corr_values <- function(e, ctx, n, first, run) {
+  # a scalar or EXISTS value depends on the run only; IN and ANY/ALL also on
+  # the row's operand
+  by_row <- e$node %in% c("in_subq", "quant")
+  read <- ctx$corr_ids
+  gid <- sql_corr_groups(ctx$rel$data, read, n)
+  done <- vector("list", max(gid))
+  keep <- function(i, r, val) {
+    if (!identical(ctx$corr_ids, read)) {
+      read <<- ctx$corr_ids
+      gid <<- sql_corr_groups(ctx$rel$data, read, n)
+      done <<- vector("list", max(gid))
+    }
+    if (r$quiet && !isTRUE(ctx$corr_unknown)) {
+      done[[gid[i]]] <<- if (by_row) r$res else val
+    }
+  }
+  vals <- vector("list", n)
+  vals[[1]] <- sql_subq_value(e, first$res, ctx, 1L)
+  keep(1L, first, vals[[1]])
+  for (i in seq_len(n)[-1]) {
+    hit <- done[[gid[i]]]
+    if (!is.null(hit)) {
+      vals[[i]] <- if (by_row) sql_subq_value(e, hit, ctx, i) else hit
+      next
+    }
+    r <- run(i)
+    vals[[i]] <- sql_subq_value(e, r$res, ctx, i)
+    keep(i, r, vals[[i]])
+  }
+  ty0 <- attr(vals[[1]], "sql_type")
+  v <- unlist(vals)
+  attr(v, "sql_type") <- ty0
+  v
+}
+
+# Group ids of the `n` rows by the exact values (bit patterns of numbers) of
+# the columns `ids` of `data`.
+sql_corr_groups <- function(data, ids, n) {
+  if (!length(ids)) {
+    return(rep(1L, n))
+  }
+  keys <- list()
+  for (id in ids) {
+    x <- data[[id]]
+    if (is.character(x)) {
+      keys[[length(keys) + 1L]] <- x
+    } else {
+      b <- matrix(writeBin(as.double(x), raw()), nrow = 8L)
+      for (k in 1:8) {
+        keys[[length(keys) + 1L]] <- b[k, ]
+      }
+    }
+  }
+  names(keys) <- paste0("k", seq_along(keys))
+  vctrs::vec_group_id(tibble::as_tibble(keys))
 }
 
 # The value of one subquery evaluation: a scalar, an EXISTS flag, or the
@@ -621,7 +693,7 @@ sql_subq_value <- function(e, res, ctx, row) {
     abort_syntax("The comparison has components that are of different data types.", e$line)
   }
   if (e$node == "in_subq") {
-    hit <- sas_true(sas_in(lhs, as.list(vals)))
+    hit <- sql_in_set(lhs, vals)
     return(as.numeric(if (isTRUE(e$negate)) !hit else hit))
   }
   sas_f_sqlquant(lhs, vals, e$op, e$quant)
@@ -629,7 +701,9 @@ sql_subq_value <- function(e, res, ctx, row) {
 
 # Evaluation ------------------------------------------------------------------
 
-sql_eval_lowered <- function(low, ctx, rows = NULL) {
+# `acc`: an environment that collects the NOTEs of the evaluation (fields
+# `notes`, `math`) instead of writing them (sql_join_filter()).
+sql_eval_lowered <- function(low, ctx, rows = NULL, acc = NULL) {
   rt <- rt_diag()
   low <- an_expr(low, ctx$st)
   cx <- new_cx("vec", as.list(ctx$st))
@@ -658,12 +732,17 @@ sql_eval_lowered <- function(low, ctx, rows = NULL) {
   rt$notes <- character()
   log_places_reset(rt)
   v <- eval(lang, env)
-  sql_function_notes(rt$notes, ctx)
-  sql_count_notes(
-    log_places_get(rt, "mv.generated"),
-    log_places_get(rt, "math.failed"),
-    function_note = length(rt$notes) > 0L
-  )
+  if (is.null(acc)) {
+    sql_function_notes(rt$notes, ctx)
+    sql_count_notes(
+      log_places_get(rt, "mv.generated"),
+      log_places_get(rt, "math.failed"),
+      function_note = length(rt$notes) > 0L
+    )
+  } else {
+    acc$notes <- c(acc$notes, rt$notes)
+    acc$math <- acc$math + length(log_places_get(rt, "math.failed"))
+  }
   if (length(v) == 1 && n != 1) {
     v <- rep(v, n)
   }

@@ -298,6 +298,17 @@ log_phase_of <- function(eng) {
   )
 }
 
+# The number of events recorded so far (a mark), and dropping the events
+# recorded after a mark: for a computation that is done again another way
+# when its first attempt wrote to the log (PROC SQL, sql_from_where()). The
+# events of a submission go to the session only when it ends.
+log_mark <- function(eng) length(eng$events)
+
+log_rewind <- function(eng, mark) {
+  eng$events <- eng$events[seq_len(mark)]
+  invisible()
+}
+
 # Record one event.  `text`: the plain lines (an element may hold several
 # lines separated by "\n"; `split = FALSE`: the lines as given, blank ones
 # included); a catalogued message (`id`, log_catalog.R) is rendered from its

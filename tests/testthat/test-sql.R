@@ -775,3 +775,209 @@ test_that("an ambiguous reference over large tables fails without a cartesian pr
   r <- sql("select c.id from a, a as c where a.id = c.id")
   expect_equal(nrow(r$work$t), n)
 })
+
+test_that("IN, ANY and ALL compare with the whole set of subquery values at once", {
+  q <- c(
+    "data a; input id x s $; datalines;",
+    "1 0 a",
+    "2 -0 b",
+    "3 . c",
+    "4 .A d",
+    "5 2 e",
+    ";",
+    "run;",
+    "data b; input y t $3.; datalines;",
+    "0 a",
+    ".A b  ",
+    "2 z",
+    ";",
+    "run;"
+  )
+  r <- run_sql(c(
+    q,
+    "proc sql;",
+    "create table i as select id from a where x in (select y from b);",
+    "create table c as select id from a where s in (select t from b);",
+    "create table lt as select id from a where x < all (select y from b);",
+    "create table ge as select id from a where x >= any (select y from b);",
+    "create table ne as select id from a where x ^= all (select y from b);",
+    "quit;"
+  ))
+  expect_equal(r$work$i$id, c(1, 2, 4, 5))
+  expect_equal(r$work$c$id, c(1, 2))
+  expect_equal(r$work$lt$id, 3)
+  expect_equal(r$work$ge$id, c(1, 2, 4, 5))
+  expect_equal(r$work$ne$id, 3)
+  # a set of 1e5 values against 1e5 rows: time linear in the rows
+  n <- 1e5
+  big <- list(
+    a = tibble::tibble(id = as.numeric(seq_len(n))),
+    b = tibble::tibble(y = as.numeric(seq_len(n) * 2))
+  )
+  r <- sas_run(
+    "proc sql; create table t as select id from a where id in (select y from b) and id < all (select y from b where y > 3); quit;",
+    work = big
+  )
+  expect_equal(r$work$t$id, 2)
+})
+
+test_that("join conditions are evaluated in blocks of pairs with the same result", {
+  prog <- c(
+    "data a; input id x m; datalines;",
+    "1 10 2",
+    "2 20 4",
+    "3 . 1",
+    "4 40 2",
+    ";",
+    "run;",
+    "data b; input k y; datalines;",
+    "1 15",
+    "2 35",
+    "3 .",
+    ";",
+    "run;",
+    "proc sql;",
+    "create table c as select a.id, b.k from a, b where a.x < b.y;",
+    "create table e as select a.id, b.k from a, b where a.id = b.k and a.x < b.y + 10;",
+    "create table l as select a.id, b.k from a left join b on a.x > b.y;",
+    "create table n as select a.id, b.k from a, b where mdy(a.m, 30, 2024) < b.y;",
+    "create table x as select a.id, b.k from a cross join b;",
+    "quit;"
+  )
+  whole <- run_sql(prog, notes = TRUE)
+  withr::local_options(sasonr.sql_join_block = 2)
+  blocks <- run_sql(prog, notes = TRUE)
+  for (t in c("c", "e", "l", "n", "x")) {
+    expect_identical(blocks$work[[t]], whole$work[[t]])
+  }
+  expect_identical(msgs(blocks), msgs(whole))
+  expect_equal(whole$work$c$id, c(1, 1, 2, 3, 3))
+  expect_equal(sum(grepl("Invalid argument to function MDY", msgs(whole))), 1L)
+})
+
+test_that("a join without equality keys does not build the whole product", {
+  n <- 1500
+  work <- list(
+    a = tibble::tibble(x = as.numeric(seq_len(n))),
+    b = tibble::tibble(y = as.numeric(seq_len(n)))
+  )
+  r <- sas_run(
+    "proc sql; create table t as select x, y from a, b where x - y = 1; quit;",
+    work = work
+  )
+  expect_equal(nrow(r$work$t), n - 1)
+  expect_equal(r$work$t$x[1:2], c(2, 3))
+})
+
+test_that("WHERE conditions on one table filter it before the join", {
+  prog <- function(where) {
+    c(
+      "data a; input id f m; datalines;",
+      "1 0 2",
+      "2 1 4",
+      "3 1 1",
+      ";",
+      "run;",
+      "data b; input k y m; datalines;",
+      "1 15 2",
+      "2 35 3",
+      "3 . 2",
+      ";",
+      "run;",
+      "proc sql;",
+      paste0("create table t as select a.id, b.k from a, b where ", where, ";"),
+      "quit;"
+    )
+  }
+  r <- run_sql(prog("a.f = 1 and b.y > 10 and a.id >= b.k"), notes = TRUE)
+  expect_equal(r$work$t$id, c(2, 2, 3, 3))
+  expect_equal(r$work$t$k, c(1, 2, 1, 2))
+  # a condition that writes a NOTE: the NOTE of WHERE over the joined rows
+  r <- run_sql(prog("a.f = 5 and mdy(b.m, 30, 2024) < 0"), notes = TRUE)
+  expect_equal(nrow(r$work$t), 0L)
+  expect_equal(sum(grepl("Invalid argument to function MDY", msgs(r))), 1L)
+  # 1e5 x 1e5 rows with selective conditions on each table
+  n <- 1e5
+  work <- list(
+    a = tibble::tibble(x = as.numeric(seq_len(n))),
+    b = tibble::tibble(y = as.numeric(seq_len(n)))
+  )
+  r <- sas_run(
+    "proc sql; create table t as select x, y from a, b where x < 3 and y > 99998; quit;",
+    work = work
+  )
+  expect_equal(r$work$t$x, c(1, 1, 2, 2))
+})
+
+test_that("a correlated subquery runs once per distinct value it reads", {
+  prog <- c(
+    "data a; input id g m; datalines;",
+    "1 1 2",
+    "2 2 4",
+    "3 1 2",
+    "4 . 1",
+    "5 -0 2",
+    "6 0 2",
+    ";",
+    "run;",
+    "data b; input g x; datalines;",
+    "1 10",
+    "1 30",
+    "2 20",
+    "0 5",
+    ";",
+    "run;",
+    "proc sql;",
+    "create table s as select id, (select max(x) from b where b.g = a.g) as mx from a;",
+    "create table e as select id from a where exists (select 1 from b where b.g = a.g and b.x > 15);",
+    "create table i as select id from a where 20 in (select x from b where b.g = a.g + 1);",
+    "create table n as select id, (select max(mdy(a.m, 30, 2024)) from b where b.g = a.g) as d from a;",
+    "quit;"
+  )
+  r <- run_sql(prog, notes = TRUE)
+  expect_equal(r$work$s$mx, c(30, 20, 30, NA, 5, 5))
+  expect_equal(r$work$e$id, c(1, 2, 3))
+  expect_equal(r$work$i$id, c(1, 3))
+  # a run that writes a NOTE is not shared: the NOTE of every row
+  n <- msgs(r)
+  expect_equal(sum(grepl("Invalid argument to function MDY", n)), 8L)
+  # 1e4 rows with 10 distinct values: 10 runs
+  k <- 1e4
+  work <- list(
+    a = tibble::tibble(id = as.numeric(seq_len(k)), g = as.numeric(seq_len(k) %% 10)),
+    b = tibble::tibble(g = as.numeric(rep(0:9, 100)), x = as.numeric(seq_len(1000)))
+  )
+  r <- sas_run(
+    "proc sql; create table t as select id, (select max(x) from b where b.g = a.g) as m from a; quit;",
+    work = work
+  )
+  expect_equal(r$work$t$m[1:3], c(992, 993, 994))
+})
+
+test_that("rows share a correlated run only on every enclosing column a run reads", {
+  # the first row's join has no candidate pairs, so its ON condition (with
+  # a.z) is not evaluated; a.z still separates the rows
+  r <- run_sql(c(
+    "data a; input id k z; datalines;",
+    "1 1 10",
+    "2 2 10",
+    "3 2 20",
+    ";",
+    "run;",
+    "data b; k = 0; run;",
+    "data c; k = 2; run;",
+    "data d; k = 2; v = 15; run;",
+    "proc sql;",
+    paste(
+      "create table r1 as select id, (select count(*) from b inner join c on c.k = b.k + a.k",
+      "inner join d on d.k = c.k and d.v < a.z where a.k > 0) as n from a;"
+    ),
+    paste(
+      "create table r2 as select id from a where exists (select * from b inner join c",
+      "on c.k = b.k + a.k inner join d on d.k = c.k and d.v < a.z where a.k > 0);"
+    ),
+    "quit;"
+  ))
+  expect_equal(r$work$r1$n, c(0, 0, 1))
+  expect_equal(r$work$r2$id, 3)
+})
