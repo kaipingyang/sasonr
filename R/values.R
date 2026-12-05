@@ -759,6 +759,9 @@ by_keys_change <- function(...) {
 #' true. These functions are the unconditional calls, over all rows; the
 #' DATA steps of [sas_run()] keep the queue of each call themselves.
 #'
+#' A character `NA` in `x` counts as the blank value `" "` (SAS has no
+#' character missing value apart from blank).
+#'
 #' @param x A numeric vector (`sas_f_lag()` also takes character vectors).
 #' @param n The lag: a whole number from 1 (LAG, LAG1) up.
 #' @return A vector of the type of `x`, as long as `x`.

@@ -17,6 +17,16 @@
   variable the step does not have) now writes its observations, as a
   vectorised step does.
 
+* Breaking: a character `NA` given to a `sas_f_*()` function counts as the
+  blank value `" "`, as SAS has no character missing value apart from blank.
+  The function gives the result of a blank argument, element by element,
+  instead of `NA` or an R error: `sas_f_upcase(NA_character_)` is `" "`,
+  `sas_f_length(NA_character_)` is 1, `sas_f_missing(NA_character_)` is 1,
+  `sas_f_index(NA_character_, "a")` is 0 and `sas_f_cats(c("a", NA), "b")` is
+  `c("ab", "b")`. The value functions (`sas_eq()`, `sas_concat()` ...) already
+  read a character `NA` as blank. A numeric `NA` stays the numeric missing
+  value, and the empty string `""` stays a value of length zero.
+
 * PROC SQL resolves qualified column names as documented for table aliases:
 
   * A qualifier names the table with that correlation name: its alias, or

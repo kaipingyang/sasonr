@@ -18,6 +18,10 @@ Week number of the year. See the \href{https://documentation.sas.com/doc/en/lefu
  SAS dates count days and SAS datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
 }
 
+\section{Character NA}{
+ A character \code{NA} counts as the blank value \code{" "}: SAS has no character missing value apart from blank, so \code{NA_character_} gives the result of a blank argument, element by element. A numeric \code{NA} is the numeric missing value.
+}
+
 \examples{
 # WEEK: each call is explained above it and followed by its result
 # (SAS dates are day counts from 1960-01-01; datetimes and times are seconds)

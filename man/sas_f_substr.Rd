@@ -22,6 +22,10 @@ Extracts a substring. See the \href{https://documentation.sas.com/doc/en/lefunct
  Invalid positions or lengths set \verb{_ERROR_} and write a NOTE; the result length is that of the source. \code{SUBSTR()} counts bytes, \code{substr()} counts characters (see \code{KSUBSTR()}). SUBSTR on the left of \code{=} with a value that has bytes outside ASCII, and \verb{\%SYSFUNC(SUBSTR())} or PROC SQL calls with such a value, are not supported.
 }
 
+\section{Character NA}{
+ A character \code{NA} counts as the blank value \code{" "}: SAS has no character missing value apart from blank, so \code{NA_character_} gives the result of a blank argument, element by element. A numeric \code{NA} is the numeric missing value.
+}
+
 \examples{
 # SUBSTR: each call is explained above it and followed by its result
 # (dates are SAS day counts from 1960-01-01)

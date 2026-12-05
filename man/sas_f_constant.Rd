@@ -18,6 +18,10 @@ Mathematical and machine constants. See the \href{https://documentation.sas.com/
  Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
 }
 
+\section{Character NA}{
+ A character \code{NA} counts as the blank value \code{" "}: SAS has no character missing value apart from blank, so \code{NA_character_} gives the result of a blank argument, element by element. A numeric \code{NA} is the numeric missing value.
+}
+
 \examples{
 # CONSTANT: each call is explained above it and followed by its result
 

@@ -20,6 +20,10 @@ Replaces substrings. See the \href{https://documentation.sas.com/doc/en/lefuncti
  SAS character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 }
 
+\section{Character NA}{
+ A character \code{NA} counts as the blank value \code{" "}: SAS has no character missing value apart from blank, so \code{NA_character_} gives the result of a blank argument, element by element. A numeric \code{NA} is the numeric missing value.
+}
+
 \examples{
 # TRANWRD: each call is explained above it and followed by its result
 

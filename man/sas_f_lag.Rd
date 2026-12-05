@@ -30,6 +30,9 @@ In a SAS program LAG keeps one queue per call, which moves only when the
 call runs: \verb{if c then y = lag(x);} is not \code{lag()} of the rows where \code{c} is
 true. These functions are the unconditional calls, over all rows; the
 DATA steps of \code{\link[=sas_run]{sas_run()}} keep the queue of each call themselves.
+
+A character \code{NA} in \code{x} counts as the blank value \code{" "} (SAS has no
+character missing value apart from blank).
 }
 \examples{
 sas_f_lag(c(1, 2, 3))

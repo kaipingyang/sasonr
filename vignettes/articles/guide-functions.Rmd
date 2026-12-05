@@ -49,6 +49,33 @@ sas_f_round(2.675, 0.01)
 sas_f_scan("a b c", 2)
 ```
 
+## Missing values from R
+
+SAS has two kinds of missing value:
+
+| R value | SAS value | in a `sas_f_*()` call |
+|---|---|---|
+| `NA` (numeric or logical) | the numeric missing value `.` | a missing argument |
+| `NA_character_` | the blank value `' '` | a blank argument |
+
+A character value is never missing in SAS: it is blank. So a character `NA`
+gives the same result as `" "`, element by element:
+
+```{r}
+sas_f_upcase(c("a", NA))
+sas_f_cats(c("a", NA), "b")
+sas_f_length(NA_character_)
+sas_f_missing(NA_character_)
+sas_f_index(NA_character_, "a")
+```
+
+The empty string `""` is not the same as `NA`. It is a value of length zero,
+the kind of value that `TRIMN` returns:
+
+```{r}
+sas_f_lengthc(c(NA, " ", ""))
+```
+
 ## Rounding
 
 The SAS rounding rules that sasonr implements differ from base R in ways that

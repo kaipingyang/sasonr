@@ -22,6 +22,10 @@ Extracts a substring, counting positions and the length in characters. See the \
  An invalid position or length gives a blank result, sets \verb{_ERROR_} and writes a NOTE (a nonpositive length also an ERROR); unlike \code{SUBSTR()}, a missing or nonpositive length does not return the rest, and a length past the end writes no NOTE. Arguments of magnitude between 32767 and 1E300, and lengths between 0 and 1, are not supported (fail loud). The result length is that of the source. \code{SUBSTR()} counts bytes, \code{KSUBSTR()} counts characters, as \code{substr()} does.
 }
 
+\section{Character NA}{
+ A character \code{NA} counts as the blank value \code{" "}: SAS has no character missing value apart from blank, so \code{NA_character_} gives the result of a blank argument, element by element. A numeric \code{NA} is the numeric missing value.
+}
+
 \examples{
 # KSUBSTR: each call is explained above it and followed by its result
 

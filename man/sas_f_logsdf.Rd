@@ -20,6 +20,10 @@ Logarithm of the survival function. See the \href{https://documentation.sas.com/
  Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
 }
 
+\section{Character NA}{
+ A character \code{NA} counts as the blank value \code{" "}: SAS has no character missing value apart from blank, so \code{NA_character_} gives the result of a blank argument, element by element. A numeric \code{NA} is the numeric missing value.
+}
+
 \examples{
 # LOGSDF: each call is explained above it and followed by its result
 

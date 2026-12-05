@@ -18,6 +18,10 @@ A vector with one result per element (arguments are recycled), as the SAS functi
  Implements the SAS DATA step semantics (log NOTEs, \verb{_ERROR_}), which base R has no counterpart for.
 }
 
+\section{Character NA}{
+ A character \code{NA} counts as the blank value \code{" "}: SAS has no character missing value apart from blank, so \code{NA_character_} gives the result of a blank argument, element by element. A numeric \code{NA} is the numeric missing value.
+}
+
 \examples{
 # NVALID: each call is explained above it and followed by its result
 

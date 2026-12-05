@@ -24,6 +24,10 @@ Date advanced by a number of intervals. See the \href{https://documentation.sas.
  SAS dates count days and SAS datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
 }
 
+\section{Character NA}{
+ A character \code{NA} counts as the blank value \code{" "}: SAS has no character missing value apart from blank, so \code{NA_character_} gives the result of a blank argument, element by element. A numeric \code{NA} is the numeric missing value.
+}
+
 \examples{
 # INTNX: each call is explained above it and followed by its result
 # (dates are SAS day counts from 1960-01-01)
