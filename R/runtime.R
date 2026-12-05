@@ -2908,6 +2908,32 @@ sas_rt_sum_total <- function(x) {
 #' @export
 #' @keywords internal
 sas_rt_sum_stmt <- function(total, x) {
+  # two numbers, neither missing, both and their sum finite and 0 or normal,
+  # inside a step once the registry gate of SUM has passed: the sum, which is
+  # what the checked call of SUM below gives for them
+  if (
+    is.double(total) &&
+      is.double(x) &&
+      length(total) == 1L &&
+      length(x) == 1L &&
+      !is.object(total) &&
+      !is.object(x) &&
+      !is.na(total) &&
+      !is.na(x)
+  ) {
+    s <- total + x
+    if (
+      is.finite(s) &&
+        (s == 0 || abs(s) >= sas_double_min) &&
+        (total == 0 || abs(total) >= sas_double_min) &&
+        (x == 0 || abs(x) >= sas_double_min) &&
+        is.null(.active$fn_layer) &&
+        !is.null(.active$session) &&
+        !is.null(fn_layer_ok$sub[["sum"]])
+    ) {
+      return(as.numeric(s))
+    }
+  }
   if (is.double(total) && is.double(x) && has_subnormal(total + x)) {
     abort_subnormal("a sum statement")
   }
