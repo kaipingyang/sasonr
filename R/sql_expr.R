@@ -116,7 +116,10 @@ sql_has_agg <- function(e) length(sql_find_aggs(e)) > 0
 
 # Context ---------------------------------------------------------------------
 
-sql_ctx <- function(eng, rel, outer = NULL, items = NULL, allow_alias = FALSE) {
+# `qt`: the query-level state shared by the contexts of one query (the ON
+# conditions of its joins included), so that a reference to an enclosing
+# column anywhere marks the query as correlated.
+sql_ctx <- function(eng, rel, outer = NULL, items = NULL, allow_alias = FALSE, qt = NULL) {
   ctx <- new.env(parent = emptyenv())
   ctx$eng <- eng
   ctx$rel <- rel
@@ -125,8 +128,7 @@ sql_ctx <- function(eng, rel, outer = NULL, items = NULL, allow_alias = FALSE) {
   ctx$allow_alias <- allow_alias
   ctx$aggs <- NULL
   ctx$row <- NA_integer_
-  ctx$qt <- new.env(parent = emptyenv()) # per query level: used_outer
-  ctx$qt$used_outer <- FALSE
+  ctx$qt <- qt %||% sql_new_qt()
   ctx$calc_stack <- character()
   ctx$env <- new.env(parent = asNamespace("sasonr"))
   # EXIST() looks up WORK members (codegen: sas_f_exist(..., work))
@@ -140,6 +142,13 @@ sql_ctx <- function(eng, rel, outer = NULL, items = NULL, allow_alias = FALSE) {
     if (!is.null(c$format)) ctx$st$formats[[c$id]] <- c$format
   }
   ctx
+}
+
+# per query level: used_outer
+sql_new_qt <- function() {
+  qt <- new.env(parent = emptyenv())
+  qt$used_outer <- FALSE
+  qt
 }
 
 sql_nrow <- function(rel) nrow(rel$data)

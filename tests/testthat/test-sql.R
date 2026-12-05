@@ -981,3 +981,22 @@ test_that("rows share a correlated run only on every enclosing column a run read
   expect_equal(r$work$r1$n, c(0, 0, 1))
   expect_equal(r$work$r2$id, 3)
 })
+
+test_that("a subquery that names an enclosing column only in an ON condition is correlated", {
+  r <- run_sql(c(
+    "data a; input id k z; datalines;",
+    "1 1 10",
+    "2 2 10",
+    "3 2 20",
+    ";",
+    "run;",
+    "data b; k = 0; run;",
+    "data c; k = 2; v = 15; run;",
+    "proc sql;",
+    "create table r1 as select id, (select count(*) from b inner join c on c.v < a.z) as n from a;",
+    "create table r4 as select id, (select count(c.k) from b left join c on b.k + a.k = c.k and c.v < a.z) as n from a;",
+    "quit;"
+  ))
+  expect_equal(r$work$r1$n, c(0, 0, 1))
+  expect_equal(r$work$r4$n, c(0, 0, 1))
+})

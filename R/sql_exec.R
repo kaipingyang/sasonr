@@ -224,13 +224,13 @@ sql_named_cols <- function(cols) {
   structure(cols, col_names = vapply(cols, function(c) c$name, ""))
 }
 
-sql_tree_rel <- function(t, eng, outer) {
+sql_tree_rel <- function(t, eng, outer, qt = NULL) {
   if (is.null(t$join)) {
     return(t$rel)
   }
-  l <- sql_tree_rel(t$lhs, eng, outer)
-  r <- sql_tree_rel(t$rhs, eng, outer)
-  sql_join_rels(l, r, t$join$type, sql_conjuncts(t$on), eng, outer)
+  l <- sql_tree_rel(t$lhs, eng, outer, qt)
+  r <- sql_tree_rel(t$rhs, eng, outer, qt)
+  sql_join_rels(l, r, t$join$type, sql_conjuncts(t$on), eng, outer, qt)
 }
 
 # Name resolution of one query level, before any join is built. Each column
@@ -518,12 +518,12 @@ sql_expr_side <- function(e, lcols, rcols) {
 
 # Join two relations. `conds` are the ON conjuncts (or pushed-down WHERE
 # conjuncts for inner/cross joins).
-sql_join_rels <- function(l, r, type, conds, eng, outer) {
+sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   keys_l <- list()
   keys_r <- list()
   residual <- list()
-  lctx <- sql_ctx(eng, l, outer)
-  rctx <- sql_ctx(eng, r, outer)
+  lctx <- sql_ctx(eng, l, outer, qt = qt)
+  rctx <- sql_ctx(eng, r, outer, qt = qt)
   for (cnd in conds) {
     if (cnd$node == "compare" && cnd$op == "=" && !isTRUE(cnd$colon)) {
       sl <- sql_expr_side(cnd$lhs, l$cols, r$cols)
@@ -556,7 +556,7 @@ sql_join_rels <- function(l, r, type, conds, eng, outer) {
   # `pr`: the candidate pairs (NULL: every pair, left row by left row)
   pr <- if (length(keys_l) > 0) sql_duck_pairs(eng, keys_l, keys_r)
   if (length(residual) > 0) {
-    pr <- sql_join_filter(l, r, pr, sql_and_all(residual), eng, outer)
+    pr <- sql_join_filter(l, r, pr, sql_and_all(residual), eng, outer, qt)
   } else if (is.null(pr)) {
     pr <- list(l = rep(seq_len(nl), each = nr), r = rep(seq_len(nr), times = nl))
   }
@@ -594,7 +594,7 @@ sql_joined_rel <- function(l, r, li, ri) {
 # getOption("sasonr.sql_join_block") rows, so the product is never built as
 # a whole; a condition with subqueries or MONOTONIC(), or one whose
 # evaluation writes a NOTE, is evaluated over all pairs at once.
-sql_join_filter <- function(l, r, pr, cond, eng, outer) {
+sql_join_filter <- function(l, r, pr, cond, eng, outer, qt = NULL) {
   nl <- nrow(l$data)
   nr <- nrow(r$data)
   total <- if (is.null(pr)) nl * nr else length(pr$l)
@@ -603,11 +603,11 @@ sql_join_filter <- function(l, r, pr, cond, eng, outer) {
   }
   block <- getOption("sasonr.sql_join_block", 1048576)
   if (total == 0 || total <= block || !sql_cond_blockable(cond)) {
-    return(sql_join_filter_all(l, r, all_pairs(), cond, eng, outer))
+    return(sql_join_filter_all(l, r, all_pairs(), cond, eng, outer, qt))
   }
-  res <- sql_join_filter_blocks(l, r, pr, cond, eng, outer, block)
+  res <- sql_join_filter_blocks(l, r, pr, cond, eng, outer, block, qt)
   # the NOTEs are those of one evaluation over all pairs
-  res %||% sql_join_filter_all(l, r, all_pairs(), cond, eng, outer)
+  res %||% sql_join_filter_all(l, r, all_pairs(), cond, eng, outer, qt)
 }
 
 # Can a join condition be evaluated block by block (no subquery, no
@@ -630,19 +630,22 @@ sql_cond_blockable <- function(cond) {
 # The pairs `p` that satisfy `cond`, evaluated at once. Without pairs the
 # condition is not evaluated; its references to the columns of an enclosing
 # query are still resolved (sql_note_outer_refs()).
-sql_join_filter_all <- function(l, r, p, cond, eng, outer) {
+sql_join_filter_all <- function(l, r, p, cond, eng, outer, qt = NULL) {
   if (!length(p$l)) {
-    sql_note_outer_refs(cond, sql_ctx(eng, sql_joined_rel(l, r, integer(), integer()), outer))
+    sql_note_outer_refs(
+      cond,
+      sql_ctx(eng, sql_joined_rel(l, r, integer(), integer()), outer, qt = qt)
+    )
     return(p)
   }
   cand <- sql_joined_rel(l, r, p$l, p$r)
-  keep <- sas_true(sql_eval(cond, sql_ctx(eng, cand, outer)))
+  keep <- sas_true(sql_eval(cond, sql_ctx(eng, cand, outer, qt = qt)))
   list(l = p$l[keep], r = p$r[keep])
 }
 
 # The pairs that satisfy `cond`, block by block; NULL when an evaluation
 # writes a NOTE (the caller evaluates all pairs at once instead).
-sql_join_filter_blocks <- function(l, r, pr, cond, eng, outer, block) {
+sql_join_filter_blocks <- function(l, r, pr, cond, eng, outer, block, qt = NULL) {
   nl <- nrow(l$data)
   nr <- nrow(r$data)
   acc <- new.env(parent = emptyenv())
@@ -662,7 +665,7 @@ sql_join_filter_blocks <- function(l, r, pr, cond, eng, outer, block) {
       li <- pr$l[idx]
       ri <- pr$r[idx]
     }
-    ctx <- sql_ctx(eng, sql_joined_rel(l, r, li, ri), outer)
+    ctx <- sql_ctx(eng, sql_joined_rel(l, r, li, ri), outer, qt = qt)
     keep <- sas_true(sql_eval_lowered(sql_lower(cond, ctx), ctx, acc = acc))
     if (length(acc$notes) || acc$math > 0L) {
       return(NULL)
@@ -694,6 +697,9 @@ sql_note_outer_refs <- function(cond, ctx) {
       }
     }
     if (x$node == "col") {
+      # (ambiguous names were reported before any join was built,
+      # sql_from_items(); a name found nowhere is only an ERROR when the
+      # condition is evaluated, which it is not here: such errors are dropped)
       tryCatch(sql_resolve_col(x, ctx), error = function(e) NULL)
     }
     TRUE
@@ -708,7 +714,7 @@ sql_note_outer_refs <- function(cond, ctx) {
 
 # The FROM items of a query as relations (joins inside an item built) and the
 # WHERE conjuncts, after name resolution.
-sql_from_items <- function(q, eng, outer) {
+sql_from_items <- function(q, eng, outer, qt = NULL) {
   from <- q$from
   where <- q$where
   trees <- lapply(from, sql_source_tree, eng = eng, outer = outer)
@@ -726,7 +732,7 @@ sql_from_items <- function(q, eng, outer) {
   rank <- match(clause, c("on", "select", "where", "group by", "having", "order by"))
   errs$msgs <- errs$msgs[order(rank, seq_along(clause))]
   sql_raise_errs(errs, q, outer)
-  rels <- lapply(trees, sql_tree_rel, eng = eng, outer = outer)
+  rels <- lapply(trees, sql_tree_rel, eng = eng, outer = outer, qt = qt)
   list(rels = rels, rest = sql_conjuncts(where))
 }
 
@@ -735,7 +741,7 @@ sql_from_items <- function(q, eng, outer) {
 # `move`: other WHERE conjuncts on the items joined so far are evaluated as
 # conditions of that join (sql_join_filter(), in blocks of row pairs); only
 # for conjuncts that cannot write a message (sql_push_down()).
-sql_from_join <- function(rels, rest, from, eng, outer, move = FALSE) {
+sql_from_join <- function(rels, rest, from, eng, outer, move = FALSE, qt = NULL) {
   rel <- rels[[1]]
   if (length(from) > 1 || from[[1]]$kind == "join") {
     rel$ordered <- FALSE
@@ -760,7 +766,7 @@ sql_from_join <- function(rels, rest, from, eng, outer, move = FALSE) {
       ids <- c(vapply(rel$cols, `[[`, "", "id"), vapply(r$cols, `[[`, "", "id"))
       use <- use | vapply(rest, sql_cond_within, logical(1), ids = ids)
     }
-    rel <- sql_join_rels(rel, r, "inner", rest[use], eng, outer)
+    rel <- sql_join_rels(rel, r, "inner", rest[use], eng, outer, qt)
     rest <- rest[!use]
   }
   list(rel = rel, where = sql_and_all(rest))
@@ -1112,9 +1118,11 @@ sql_resolve_item_ref <- function(e, items, rel) {
 # are evaluated again over the unfiltered items, so that the messages are
 # those of WHERE over the joined rows.
 sql_from_where <- function(q, eng, outer) {
+  # (one query-level state for WHERE, the joins and their ON conditions)
+  qt <- sql_new_qt()
   finish <- function(fr) {
     rel <- fr$rel
-    ctx <- sql_ctx(eng, rel, outer, items = q$items)
+    ctx <- sql_ctx(eng, rel, outer, items = q$items, qt = qt)
     if (!is.null(fr$where)) {
       keep <- sas_true(sql_eval(fr$where, ctx))
       rel <- sql_rel_rows(rel, which(keep))
@@ -1125,21 +1133,21 @@ sql_from_where <- function(q, eng, outer) {
   if (length(q$from) == 0) {
     return(finish(list(rel = sql_empty_rel(1L), where = q$where)))
   }
-  items <- sql_from_items(q, eng, outer)
+  items <- sql_from_items(q, eng, outer, qt)
   pd <- if (length(items$rels) > 1) sql_push_down(items$rels, items$rest, eng, outer)
   if (!isTRUE(pd$pushed)) {
-    return(finish(sql_from_join(items$rels, items$rest, q$from, eng, outer)))
+    return(finish(sql_from_join(items$rels, items$rest, q$from, eng, outer, qt = qt)))
   }
   n0 <- log_mark(eng)
   res <- tryCatch(
-    finish(sql_from_join(pd$rels, pd$rest, q$from, eng, outer, move = TRUE)),
+    finish(sql_from_join(pd$rels, pd$rest, q$from, eng, outer, move = TRUE, qt = qt)),
     error = function(e) NULL
   )
   if (!is.null(res) && log_mark(eng) == n0) {
     return(res)
   }
   log_rewind(eng, n0)
-  finish(sql_from_join(items$rels, items$rest, q$from, eng, outer))
+  finish(sql_from_join(items$rels, items$rest, q$from, eng, outer, qt = qt))
 }
 
 sql_select <- function(q, eng, outer) {
