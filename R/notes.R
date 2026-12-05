@@ -160,11 +160,15 @@ compile_notes <- function() {
 #' @keywords internal
 sas_rt_note_read <- function(df, name, where = NULL) {
   rt <- rt_diag()
-  rt$reads[[length(rt$reads) + 1L]] <- list(
-    name = name,
-    n = nrow(df),
-    where = where,
-    nvar = sum(names(df) != ".obs")
+  env_append(
+    rt,
+    "reads",
+    list(
+      name = name,
+      n = nrow(df),
+      where = where,
+      nvar = sum(names(df) != ".obs")
+    )
   )
   df
 }

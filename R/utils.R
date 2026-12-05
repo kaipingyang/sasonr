@@ -157,3 +157,15 @@ indent_lines <- function(x, n = 1L) {
 # requireNamespace() answers in microseconds once the namespace is loaded,
 # rlang::is_installed() took about 7 ms per call.
 pkg_installed <- function(pkg) requireNamespace(pkg, quietly = TRUE)
+
+# Appends `value` to the list `env[[name]]`.  `env$x[[n + 1]] <- value` from a
+# function copies the whole list every time (time n^2 in its length: the log
+# events of a submission, the reads of a step); taking the list out of the
+# environment first leaves it unshared, so it grows in place.
+env_append <- function(env, name, value) {
+  x <- env[[name]]
+  env[[name]] <- NULL
+  x[length(x) + 1L] <- list(value)
+  env[[name]] <- x
+  invisible()
+}

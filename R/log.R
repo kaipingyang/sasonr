@@ -351,7 +351,7 @@ log_emit <- function(
     text = lines,
     src = vctrs::vec_cast(src %||% eng$src_line %||% 0L, integer())
   )
-  eng$events[[ev$seq]] <- ev
+  env_append(eng, "events", ev)
   invisible()
 }
 

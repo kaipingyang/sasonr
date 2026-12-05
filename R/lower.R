@@ -324,9 +324,13 @@ dsir_lower <- function(an) {
   }
   lower_stmt <- function(s, ctx) {
     if (!s$stmt %in% c(decl_stmts, "datalines", "file", "infile", "null")) {
-      g$starts[[length(g$starts) + 1L]] <- c(
-        block = g$cur,
-        line = as.character(s$line %||% NA_integer_)
+      env_append(
+        g,
+        "starts",
+        c(
+          block = g$cur,
+          line = as.character(s$line %||% NA_integer_)
+        )
       )
     }
     switch(

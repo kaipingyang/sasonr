@@ -2946,7 +2946,7 @@ sas_rt_snap <- function(df, snap, guard = NULL) {
   if (!is.null(guard)) {
     rows <- vctrs::vec_slice(rows, which(df[[guard]] %in% TRUE))
   }
-  snap$parts[[length(snap$parts) + 1L]] <- rows
+  env_append(snap, "parts", rows)
   df
 }
 
