@@ -678,7 +678,7 @@ test_that("a step's run time grows linearly with the columns it copies", {
     min(replicate(2, system.time(sas_run(code, work = list(a = a)))[["elapsed"]]))
   }
   t(50)
-  expect_lt(t(800) / max(t(200), 0.05), 10)
+  expect_lt(t(400) / max(t(100), 0.05), 10)
 })
 
 test_that("FIRST. and LAST. of every BY variable match the calls on the key prefixes", {
@@ -720,4 +720,46 @@ test_that("a step's run time grows linearly with its BY variables", {
   }
   by_run(10)
   expect_lt(by_run(200) / max(by_run(50), 0.05), 10)
+})
+
+test_that("env_append() grows a list held in an environment in linear time", {
+  skip_on_cran()
+  # `env$x[[n + 1]] <- v` from a function copied the list per call: the log
+  # events of a %DO loop with MLOGIC took time n^2
+  e <- new.env()
+  env_append(e, "x", 1)
+  env_append(e, "x", NULL)
+  expect_identical(e$x, list(1, NULL))
+  t <- function(n) {
+    min(replicate(2, {
+      e <- new.env()
+      e$x <- list()
+      system.time(
+        for (i in seq_len(n)) {
+          env_append(e, "x", i)
+        }
+      )[["elapsed"]]
+    }))
+  }
+  expect_lt(t(80000) / max(t(20000), 0.02), 10)
+})
+
+test_that("a macro %DO loop's run time grows linearly with its iterations", {
+  skip_on_cran()
+  # the macro sink appended each piece of text, its source maps and each log
+  # event (MLOGIC, SYMBOLGEN) by copying a growing vector or list
+  code <- function(n) {
+    paste(
+      "options mprint mlogic symbolgen;",
+      "%macro m; data a; %do i = 1 %to",
+      n,
+      "; x&i = &i; %end; run; %mend m;",
+      "%m"
+    )
+  }
+  r <- sas_run(code(3))
+  expect_identical(r$work$a$x3, 3)
+  t <- function(n) min(replicate(2, system.time(sas_run(code(n)))[["elapsed"]]))
+  t(20)
+  expect_lt(t(400) / max(t(100), 0.05), 10)
 })

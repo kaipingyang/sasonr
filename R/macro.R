@@ -446,10 +446,10 @@ code_sink <- function(ses) {
   # each call's length in `ct_len`)
   pc_parts <- list()
   po_parts <- list()
-  s$ctext <- list()
+  ctext <- list()
   ct_parts <- list()
   ct_ids <- character()
-  s$ct_len <- list()
+  ct_len <- list()
   s$state <- "code"
   s$qchar <- 0L
   s$qret <- "code"
@@ -491,7 +491,7 @@ code_sink <- function(ses) {
     if (length(ct_ids)) {
       by_id <- split(ct_parts, factor(ct_ids, levels = unique(ct_ids)))
       for (id in names(by_id)) {
-        s$ctext[[id]]$cp <- c(s$ctext[[id]]$cp, ints(by_id[[id]]))
+        ctext[[id]]$cp <<- c(ctext[[id]]$cp, ints(by_id[[id]]))
       }
     }
     ct_parts <<- list()
@@ -509,7 +509,7 @@ code_sink <- function(ses) {
     poff <- ints(po_parts)
     keep <- seq_len(min(p, length(pcall)))
     ctext_sync()
-    prov <- list(call = pcall[keep], off = poff[keep], ctext = s$ctext)
+    prov <- list(call = pcall[keep], off = poff[keep], ctext = ctext)
     pc_parts <<- list(pcall[-keep])
     po_parts <<- list(poff[-keep])
     line <- s$acc_line
@@ -677,11 +677,11 @@ code_sink <- function(ses) {
     fr <- if (!mapped && length(ses$frames)) ses$frames[[length(ses$frames)]]
     if (!is.null(fr$call_id)) {
       id <- as.character(fr$call_id)
-      if (is.null(s$ctext[[id]])) {
-        s$ctext[[id]] <- list(name = fr$name, cp = rep(32L, max(0L, fr$lead %||% 0L)))
-        s$ct_len[[id]] <- length(s$ctext[[id]]$cp)
+      if (is.null(ctext[[id]])) {
+        ctext[[id]] <<- list(name = fr$name, cp = rep(32L, max(0L, fr$lead %||% 0L)))
+        ct_len[[id]] <<- length(ctext[[id]]$cp)
       }
-      off0 <- s$ct_len[[id]]
+      off0 <- ct_len[[id]]
       cpt <- utf8ToInt(text)
       cpt[cpt == 10L] <- 32L
       # (a flat list: appending to a list nested in another copied the
@@ -689,7 +689,7 @@ code_sink <- function(ses) {
       np <- length(ct_ids) + 1L
       ct_parts[[np]] <<- cpt
       ct_ids[np] <<- id
-      s$ct_len[[id]] <- off0 + length(cpt)
+      ct_len[[id]] <<- off0 + length(cpt)
       pc_parts[[length(pc_parts) + 1L]] <<- rep(fr$call_id, n_add)
       po_parts[[length(po_parts) + 1L]] <<- off0 + seq_len(n_add)
     } else {
