@@ -23,6 +23,10 @@
   first row's); `VERIFY` uses the characters of each row's set (not the
   characters of every row's set).
 
+* `CAT`, `CATS`, `CATT` and `CATX` write each number in its own format: a
+  number with decimals below 1E-5 no longer fails depending on the other
+  rows of the column.
+
 * Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
   their lengths, formats, informats, labels and data set label, and DATA
   steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to

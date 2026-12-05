@@ -815,17 +815,15 @@ cat_num_text <- function(a) {
   num <- !miss
   out <- character(length(a))
   out[miss] <- trimws(miss_text(code[miss]), "left")
-  # BEST32. of whole numbers, BEST12. of values with decimals.  The previous
-  # code wrote every value in both formats and chose one: the values whose
-  # other text needs the E notation of the BEST engine (and may fail loud
-  # there) still go through the engine, in the same order (ifelse() wrote
-  # them in a format only when some value used it).
+  # BEST32. of whole numbers, BEST12. of values with decimals, decided value
+  # by value: each value is written in its own format only, so whether a
+  # value fails loud does not depend on the other values of the vector.
   big <- num & abs(a) >= 1e32
   tiny <- num & !whole & abs(a) < 1e-5
   # BEST32.: exact digits of a whole number below 1E32; the engine for the rest
   i32 <- which(whole & !big)
   out[i32] <- sprintf("%.0f", a[i32])
-  via32 <- which((whole & big) | (tiny & any(whole)))
+  via32 <- which(whole & big)
   t32 <- sas_fmt_best(a[via32], 32L)
   # BEST12. of the values with decimals (and of the whole numbers above 12
   # digits when some value has decimals)
@@ -849,13 +847,10 @@ cat_num_text <- function(a) {
       abort_unsupported("CAT functions of a number with decimals and more than 12 digits")
     }
   }
-  long12 <- whole & !(abs(a) < 1e12 & nchar(sprintf("%.0f", a)) <= 12L)
-  via12 <- sort(c(which(tiny | (long12 & any(!whole))), fi))
+  via12 <- sort(c(which(tiny), fi))
   t12 <- sas_fmt_best(a[via12], 12L)
-  k <- whole[via32]
-  out[via32[k]] <- strip_both(t32[k])
-  k <- !whole[via12]
-  out[via12[k]] <- strip_both(t12[k])
+  out[via32] <- strip_both(t32)
+  out[via12] <- strip_both(t12)
   out
 }
 

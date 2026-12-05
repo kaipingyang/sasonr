@@ -50,3 +50,15 @@ test_that("VERIFY takes the characters of each row's set", {
   expect_identical(sas_f_verify(x, "abc"), c(4, 0, 3))
   expect_identical(sas_f_verify(c("abcd", "abcd"), c("ab", "abcd"), "c"), c(4, 0))
 })
+
+
+test_that("CATS decides the text of each number by itself", {
+  x <- c(1.5e-6, 1, 123456789012345)
+  expect_identical(cat_num_text(x), vapply(x, cat_num_text, ""))
+  # a whole number in another row does not send 2.5E-7 through BEST32.
+  expect_identical(cat_num_text(c(2.5e-7, 1)), c("2.5E-7", "1"))
+  expect_identical(
+    cat_num_text(c(1, 123456789012345, 0.5)),
+    vapply(c(1, 123456789012345, 0.5), cat_num_text, "")
+  )
+})
