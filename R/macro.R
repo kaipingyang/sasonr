@@ -429,13 +429,25 @@ datalines_stmt_words <- c("datalines", "cards", "lines", "datalines4", "cards4",
 code_sink <- function(ses) {
   s <- new.env(parent = emptyenv())
   s$compiler <- TRUE
-  s$acc <- ""
+  # the text not yet handed to the executor (`acc`), kept as pieces combined
+  # when it is read (acc_text()) and its length in characters (`acc_n`): an
+  # append to one growing string per piece of macro text took time n^2 in the
+  # text of a step
+  s$acc_parts <- list()
+  s$acc_n <- 0L
+  # the number of line breaks in `acc` (resync() reads it after every piece
+  # of consumed program text)
+  s$acc_nl <- 0L
   # the source of each character of `acc` (spec 09 contract 2): the macro call
   # that generated it (`pcall`, NA: the program) and its place in the text of
-  # that call (`poff`); `ctext`: the text of each call, line breaks as blanks
-  s$pcall <- integer()
-  s$poff <- integer()
+  # that call (`poff`), pieces as for `acc`; `ctext`: the text of each call,
+  # line breaks as blanks (its new code points in `ct_parts` until the next
+  # flush, its length in `ct_len`)
+  s$pc_parts <- list()
+  s$po_parts <- list()
   s$ctext <- list()
+  s$ct_parts <- list()
+  s$ct_len <- list()
   s$state <- "code"
   s$qchar <- 0L
   s$qret <- "code"
@@ -460,15 +472,42 @@ code_sink <- function(ses) {
   s$step <- FALSE
   ses$step_opts <- NULL
 
+  acc_text <- function() {
+    if (length(s$acc_parts) != 1L) {
+      s$acc_parts <- list(paste(unlist(s$acc_parts, use.names = FALSE), collapse = ""))
+    }
+    s$acc_parts[[1L]]
+  }
+  acc_push <- function(text) {
+    s$acc_parts[[length(s$acc_parts) + 1L]] <- text
+    s$acc_n <- s$acc_n + nchar(text)
+    s$acc_nl <- s$acc_nl + mp_count_nl(text)
+  }
+  ints <- function(parts) unlist(parts, use.names = FALSE) %||% integer()
+  # the code points of the calls added since the last flush joined to their text
+  ctext_sync <- function() {
+    for (id in names(s$ct_parts)) {
+      s$ctext[[id]]$cp <- c(s$ctext[[id]]$cp, ints(s$ct_parts[[id]]))
+    }
+    s$ct_parts <- list()
+  }
   flush_upto <- function(p) {
-    text <- substr(s$acc, 1L, p)
-    s$acc <- substr(s$acc, p + 1L, nchar(s$acc))
-    keep <- seq_len(min(p, length(s$pcall)))
-    prov <- list(call = s$pcall[keep], off = s$poff[keep], ctext = s$ctext)
-    s$pcall <- s$pcall[-keep]
-    s$poff <- s$poff[-keep]
+    acc <- acc_text()
+    text <- substr(acc, 1L, p)
+    rest <- substr(acc, p + 1L, s$acc_n)
+    s$acc_parts <- list(rest)
+    s$acc_n <- nchar(rest)
+    nl_text <- mp_count_nl(text)
+    s$acc_nl <- s$acc_nl - nl_text
+    pcall <- ints(s$pc_parts)
+    poff <- ints(s$po_parts)
+    keep <- seq_len(min(p, length(pcall)))
+    ctext_sync()
+    prov <- list(call = pcall[keep], off = poff[keep], ctext = s$ctext)
+    s$pc_parts <- list(pcall[-keep])
+    s$po_parts <- list(poff[-keep])
     line <- s$acc_line
-    s$acc_line <- if (nzchar(s$acc)) line + mp_count_nl(text) else NA_integer_
+    s$acc_line <- if (s$acc_n > 0L) line + nl_text else NA_integer_
     ses$exec_prov <- prov
     if (nzchar(trimws(text))) ses$exec(text, if (is.na(line)) 1L else line)
   }
@@ -588,7 +627,7 @@ code_sink <- function(ses) {
     ) {
       # not an assignment, sum statement or array element named OPTIONS
       # (the same distinction as parse_statement())
-      ses$on_step_options(substr(s$acc, begin, pos), s$stmt_line)
+      ses$on_step_options(substr(acc_text(), begin, pos), s$stmt_line)
     }
     0L
   }
@@ -622,26 +661,35 @@ code_sink <- function(ses) {
     if (!nzchar(text)) {
       return(invisible())
     }
-    if (!nzchar(s$acc)) {
+    if (s$acc_n == 0L) {
       s$acc_line <- ses$line
     }
-    base <- nchar(s$acc)
+    base <- s$acc_n
     nl <- !mapped && !s$dl && grepl("\n", text, fixed = TRUE)
-    s$acc <- paste0(s$acc, if (nl) gsub("\n", " ", text, fixed = TRUE) else text)
+    acc_push(if (nl) gsub("\n", " ", text, fixed = TRUE) else text)
     n_add <- nchar(text)
     fr <- if (!mapped && length(ses$frames)) ses$frames[[length(ses$frames)]]
     if (!is.null(fr$call_id)) {
       id <- as.character(fr$call_id)
-      ct <- s$ctext[[id]] %||% list(name = fr$name, cp = rep(32L, max(0L, fr$lead %||% 0L)))
-      off0 <- length(ct$cp)
+      if (is.null(s$ctext[[id]])) {
+        s$ctext[[id]] <- list(name = fr$name, cp = rep(32L, max(0L, fr$lead %||% 0L)))
+        s$ct_len[[id]] <- length(s$ctext[[id]]$cp)
+      }
+      off0 <- s$ct_len[[id]]
       cpt <- utf8ToInt(text)
-      ct$cp <- c(ct$cp, ifelse(cpt == 10L, 32L, cpt))
-      s$ctext[[id]] <- ct
-      s$pcall <- c(s$pcall, rep(fr$call_id, n_add))
-      s$poff <- c(s$poff, off0 + seq_len(n_add))
+      cpt[cpt == 10L] <- 32L
+      np <- length(s$ct_parts[[id]])
+      if (np == 0L) {
+        s$ct_parts[[id]] <- list(cpt)
+      } else {
+        s$ct_parts[[id]][[np + 1L]] <- cpt
+      }
+      s$ct_len[[id]] <- off0 + length(cpt)
+      s$pc_parts[[length(s$pc_parts) + 1L]] <- rep(fr$call_id, n_add)
+      s$po_parts[[length(s$po_parts) + 1L]] <- off0 + seq_len(n_add)
     } else {
-      s$pcall <- c(s$pcall, rep(NA_integer_, n_add))
-      s$poff <- c(s$poff, rep(NA_integer_, n_add))
+      s$pc_parts[[length(s$pc_parts) + 1L]] <- rep(NA_integer_, n_add)
+      s$po_parts[[length(s$po_parts) + 1L]] <- rep(NA_integer_, n_add)
     }
     if (s$dl) {
       return(invisible())
@@ -659,10 +707,11 @@ code_sink <- function(ses) {
       }
       s$mp[[depth]] <- b
     }
+    # the characters from `mp_from` on are added to the MPRINT text at the
+    # next semicolon or after the loop (one c() per statement, not per
+    # character)
+    mp_from <- 1L
     for (k in seq_along(cps)) {
-      if (mac) {
-        s$mp[[depth]]$cp <- c(s$mp[[depth]]$cp, cps[k])
-      }
       c <- cps[k]
       st <- s$state
       if (nl && c == 10L) {
@@ -682,6 +731,8 @@ code_sink <- function(ses) {
           if (length(s$stmt) > 0) s$stmt[length(s$stmt) + 1L] <- 32L
         } else if (c == 59L) {
           if (mac) {
+            s$mp[[depth]]$cp <- c(s$mp[[depth]]$cp, cps[mp_from:k])
+            mp_from <- k + 1L
             mprint_flush(depth)
           }
           base <- base - stmt_end(base + k)
@@ -708,6 +759,9 @@ code_sink <- function(ses) {
         if (c == 59L) s$state <- "code"
       }
     }
+    if (mac && mp_from <= length(cps)) {
+      s$mp[[depth]]$cp <- c(s$mp[[depth]]$cp, cps[mp_from:length(cps)])
+    }
     invisible()
   }
   # After program text that the macro processor consumed: the text that
@@ -716,10 +770,10 @@ code_sink <- function(ses) {
   # value, and `acc` ahead of the program means its lines are not known:
   # both fail loud.
   s$resync <- function(line, in_quote = FALSE) {
-    if (is.na(line) || !nzchar(s$acc)) {
+    if (is.na(line) || s$acc_n == 0L) {
       return(invisible())
     }
-    end <- s$acc_line + mp_count_nl(s$acc)
+    end <- s$acc_line + s$acc_nl
     if (end > line) {
       abort_unsupported_construct(
         "program text whose line numbers are not known after macro processing",
@@ -736,29 +790,29 @@ code_sink <- function(ses) {
   }
   s$at_stmt_start <- function() s$state == "code" && length(s$stmt) == 0 && !s$dl
   s$comment <- function(text) {
-    if (!nzchar(s$acc)) {
+    if (s$acc_n == 0L) {
       s$acc_line <- ses$line
     }
-    s$acc <- paste0(s$acc, text)
-    s$pcall <- c(s$pcall, rep(NA_integer_, nchar(text)))
-    s$poff <- c(s$poff, rep(NA_integer_, nchar(text)))
+    acc_push(text)
+    s$pc_parts[[length(s$pc_parts) + 1L]] <- rep(NA_integer_, nchar(text))
+    s$po_parts[[length(s$po_parts) + 1L]] <- rep(NA_integer_, nchar(text))
   }
   s$end_datalines <- function() {
     s$dl <- FALSE
     s$stmt <- integer()
     s$stmt_begin <- NA_integer_
-    flush_upto(nchar(s$acc))
+    flush_upto(s$acc_n)
     step_done()
   }
   s$finish <- function() {
-    if (s$dd_cont && nzchar(trimws(s$acc))) {
+    if (s$dd_cont && nzchar(trimws(acc_text()))) {
       abort_unsupported(
         "a PROC DATASETS RUN group at the end of the program (without RUN or QUIT)",
         s$stmt_line
       )
     }
-    if (nzchar(trimws(s$acc))) {
-      flush_upto(nchar(s$acc))
+    if (nzchar(trimws(acc_text()))) {
+      flush_upto(s$acc_n)
     }
     step_done()
   }
@@ -1000,7 +1054,7 @@ mp_copy_datalines <- function(src, i, ses, sink) {
     invisible()
   }
   add <- function(text) {
-    if (identical(sink$acc, "")) {
+    if (sink$acc_n == 0L) {
       flush()
       sink$add(text, mapped = mapped)
       return(invisible())
