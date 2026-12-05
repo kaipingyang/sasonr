@@ -34,7 +34,9 @@ test_that("approximate and unsupported functions fail loud in strict mode and ru
   }
   expect_error(sas_f_probt(1.5, 10), class = "sasonr_strict_error")
   expect_error(sas_f_exp(1), class = "sasonr_strict_error")
-  withr::local_options(sasonr.strict = FALSE)
+  # the direct-call warning comes once per session (rlang .frequency = "once");
+  # verbose shows it here whatever other test files ran first in this process
+  withr::local_options(sasonr.strict = FALSE, rlib_warning_verbosity = "verbose")
   expect_warning(v <- sas_f_probt(1.5, 10), class = "sasonr_strict_warning")
   expect_equal(v, 0.9177463367772799, tolerance = 1e-12)
   expect_warning(v <- sas_f_exp(0), class = "sasonr_strict_warning")
