@@ -221,14 +221,8 @@ parse_ds_ref <- function(p, context) {
     name <- tk_low(p, 1L)
     advance(p, 2L)
     if (lib != "work") {
-      # a member of a read-only library (LIBNAME): read as WORK-like data set
-      # `lib.member` (library.R); writing to it is not supported
-      if (context %in% c("data_output", "output")) {
-        abort_unsupported(
-          paste0("writing to library ", toupper(lib), " (only WORK is written)"),
-          line
-        )
-      }
+      # a member of a permanent library (LIBNAME): the data set `lib.member`
+      # of the session's store (library.R)
       if (lib %in% c("sashelp", "sasuser")) {
         abort_unsupported(paste0("library ", toupper(lib), " outside PROC SQL"), line)
       }
@@ -240,6 +234,7 @@ parse_ds_ref <- function(p, context) {
         name = paste0(lib, ".", name),
         libref = lib,
         member = name,
+        role = if (context %in% c("data_output", "output")) "output" else "input",
         options = opts,
         line = line
       ))

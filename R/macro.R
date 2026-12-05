@@ -218,6 +218,16 @@ mac_auto_write <- function(ses, name, how) {
 # `_NULL_` (SYSDSN: 8 blanks, _NULL_, 26 blanks) before a data set is created
 # (Macro Language: Reference).
 mac_set_last <- function(ses, name) {
+  # a member of a permanent library: the padding of its two-level name in
+  # SYSLAST and SYSDSN is not modelled (a reference fails loud)
+  if (!is.null(name) && grepl(".", name, fixed = TRUE)) {
+    mac_auto_unknown(
+      ses,
+      c("syslast", "sysdsn"),
+      "a step that created a member of a permanent library"
+    )
+    return(invisible())
+  }
   if (is.null(name)) {
     syslast <- "_NULL_"
     sysdsn <- paste0(strrep(" ", 8L), "_NULL_", strrep(" ", 26L))

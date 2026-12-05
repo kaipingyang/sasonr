@@ -153,7 +153,7 @@ ide_conn_sashelp_on <- function() {
 ide_conn_members <- function(session, lib) {
   key <- tolower(lib)
   mem <- if (key == "work") {
-    ls(session$work)
+    work_members(session)
   } else if (key == "sashelp") {
     ide_conn_sashelp_members()
   } else {

@@ -126,6 +126,15 @@ log_catalog <- list(
   lib.engine = log_msg("note", "      Engine:        <engine>"),
   lib.path = log_msg("note", "      Physical Name: <path>"),
   lib.deassigned = log_msg("note", "NOTE: Libref <ref> has been deassigned."),
+  lib.ceda = log_msg(
+    "note",
+    paste(
+      "NOTE: Data file <name>.DATA is in a format that is native to another host, or the file encoding",
+      "does not match the session encoding. Cross Environment Data Access will be used, which might",
+      "require additional CPU resources and might reduce performance."
+    ),
+    wrap = "linesize"
+  ),
   ds.read_lib = log_msg(
     "note",
     "NOTE: There were <nobs> observations read from the data set <name>."

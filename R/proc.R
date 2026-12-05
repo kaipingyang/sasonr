@@ -425,8 +425,10 @@ parse_global_stmt <- function(p, open_code = FALSE) {
     }
     path <- tk_val(p)
     advance(p)
+    readonly <- FALSE
     if (is_kw(p, "access") && is_op(p, "=", 1L) && is_kw(p, "readonly", 2L)) {
       advance(p, 3L)
+      readonly <- TRUE
     }
     if (tk_type(p) != "semi") {
       abort_unsupported("LIBNAME options other than ACCESS=READONLY", line)
@@ -448,6 +450,7 @@ parse_global_stmt <- function(p, open_code = FALSE) {
       ref = ref,
       engine = engine,
       path = path,
+      readonly = readonly,
       line = line
     ))
   }
@@ -584,6 +587,9 @@ parse_proc_step <- function(p, dd_open = NULL) {
   }
   if (name == "datasets") {
     return(parse_proc_datasets(p, line))
+  }
+  if (name == "copy") {
+    return(parse_proc_copy(p, line))
   }
   if (name == "append") {
     return(parse_proc_append(p, line))
@@ -803,6 +809,7 @@ translate_proc <- function(step, meta, last = NULL) {
     if (length(miss) > 0) {
       abort_runtime(paste0("Variable ", toupper(miss[1]), " not found."), by$line, syserr = 3000)
     }
+    proc_sort_check_lib_input(inp$ds$name, meta, by, step$line)
     out <- step$options$out %||% list(name = inp$ds$name, options = list())
     plan <- ds_out_plan(vars, out$options, out$name, step$line)
     out_vars <- plan$vars

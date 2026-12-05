@@ -195,7 +195,7 @@ parse_sql_statement <- function(p) {
 
 # Table names ---------------------------------------------------------------
 
-parse_sql_table_name <- function(p) {
+parse_sql_table_name <- function(p, lib = FALSE) {
   line <- tk_line(p)
   if (tk_type(p) != "name") {
     abort_syntax(paste("expected a table name but found", tok_desc(p)), line)
@@ -204,20 +204,26 @@ parse_sql_table_name <- function(p) {
   text <- tk_val(p)
   advance(p)
   libref <- NULL
+  member <- NULL
   if (tk_type(p) == "dot" && tk_type(p, 1L) == "name") {
-    if (name != "work" && name != "sashelp" && name != "dictionary") {
+    perm <- name != "work" && name != "sashelp" && name != "dictionary"
+    # a member of a permanent library (LIBNAME): the data set `lib.member`
+    # of the session's store (library.R), read by a query or written by
+    # CREATE TABLE ... AS
+    if (perm && !isTRUE(lib)) {
       abort_unsupported(
-        paste0("library ", toupper(name), " (only WORK and SASHELP are available)"),
+        paste0("library ", toupper(name), " in this PROC SQL statement"),
         line
       )
     }
     libref <- name
     advance(p)
-    name <- tk_low(p)
+    member <- tk_low(p)
+    name <- if (perm) paste0(libref, ".", member) else member
     text <- tk_val(p)
     advance(p)
   }
-  list(name = name, text = text, line = line, libref = libref)
+  list(name = name, text = text, line = line, libref = libref, member = member)
 }
 
 # Queries -------------------------------------------------------------------
@@ -556,7 +562,7 @@ parse_sql_source <- function(p) {
       return(src)
     }
   } else {
-    tn <- parse_sql_table_name(p)
+    tn <- parse_sql_table_name(p, lib = TRUE)
     src <- list(
       kind = "table",
       name = tn$name,
@@ -564,7 +570,9 @@ parse_sql_source <- function(p) {
       alias = NULL,
       options = list(),
       line = line,
-      libref = tn$libref
+      libref = tn$libref,
+      member = tn$member,
+      role = "input"
     )
     if (tk_type(p) == "lparen") src$options <- parse_ds_options(p, "input")
   }
@@ -612,7 +620,15 @@ parse_sql_create <- function(p) {
     abort_syntax(paste("expected TABLE or VIEW after CREATE but found", tok_desc(p)), line)
   }
   advance(p)
-  tn <- parse_sql_table_name(p)
+  tn <- parse_sql_table_name(p, lib = TRUE)
+  # a member of a permanent library is written by CREATE TABLE ... AS only
+  perm <- grepl(".", tn$name, fixed = TRUE)
+  if (perm && (what != "table" || !is_kw(p, "as"))) {
+    abort_unsupported(
+      paste0("library ", toupper(tn$libref), " in this CREATE ", toupper(what), " statement"),
+      line
+    )
+  }
   if (tk_type(p) == "lparen" && !is_kw(p, "select", 1L)) {
     if (tk_type(p, 1L) == "name" && is_op(p, "=", 2L)) {
       abort_unsupported("data set options on a CREATE TABLE target", line)
@@ -649,7 +665,10 @@ parse_sql_create <- function(p) {
     kind = if (what == "view") "create_view" else "create_table",
     table = tn$name,
     text = tn$text,
-    query = q
+    query = q,
+    target = if (perm) {
+      list(libref = tn$libref, member = tn$member, role = "output", line = tn$line)
+    }
   )
 }
 

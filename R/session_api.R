@@ -101,7 +101,7 @@ NULL
 #' @export
 sas_work <- function(session, trim = TRUE) {
   check_session(session)
-  out <- as.list(session$work)
+  out <- mget(work_members(session), envir = session$work)
   if (isTRUE(trim)) {
     out <- lapply(out, function(df) {
       dplyr::mutate(df, dplyr::across(dplyr::where(is.character), chr_rtrim))
@@ -125,7 +125,7 @@ sas_session_add <- function(session, work, attrs = c("error", "keep", "columns")
 #' @export
 sas_meta <- function(session) {
   check_session(session)
-  dsn <- sort(ls(session$work))
+  dsn <- work_members(session)
   session$meta[intersect(dsn, names(session$meta))]
 }
 

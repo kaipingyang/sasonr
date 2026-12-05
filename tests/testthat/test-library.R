@@ -1,4 +1,5 @@
-# Read-only libraries (LIBNAME): XPORT transport files.
+# Permanent libraries (LIBNAME): XPORT transport files and V9 directories of
+# .sas7bdat members.
 
 # A transport file written by haven (version 5): member MEMBER, x = 1:3,
 # s = "a", "b", "c" (a character variable of length 4).
@@ -13,6 +14,12 @@ xpt_file <- function() {
   f
 }
 
+skip_without_writer <- function() {
+  testthat::skip_if_not(haven_writes_sas(), "haven cannot write formats to .sas7bdat files")
+}
+
+notes_of <- function(r) as.character(sas_log(r, echo = FALSE))
+
 test_that("LIBNAME XPORT reads a member with its attributes; CLEAR deassigns", {
   f <- xpt_file()
   withr::local_options(sasonr.step_notes = TRUE)
@@ -22,22 +29,369 @@ test_that("LIBNAME XPORT reads a member with its attributes; CLEAR deassigns", {
     "';\ndata back; set xi.member; run;\nlibname xi clear;"
   ))
   expect_identical(nrow(r$work$back), 3L)
-  m <- as.character(sas_log(r, echo = FALSE))
+  m <- notes_of(r)
   expect_true("NOTE: Libref XI was successfully assigned as follows:" %in% m)
   expect_true("NOTE: There were 3 observations read from the data set XI.MEMBER." %in% m)
   expect_true("NOTE: Libref XI has been deassigned." %in% m)
 })
 
-test_that("writing to a library, unknown engines and missing paths fail loud", {
+test_that("unknown engines, missing paths and long librefs fail loud", {
   expect_error(sas_run("libname x 'nosuchdir_zz'; run;"), class = "sasonr_unsupported")
   expect_error(sas_run("libname x json 'a.json';"), class = "sasonr_unsupported")
+  expect_error(sas_run("libname trialdata 'x';"), class = "sasonr_unsupported")
+})
+
+test_that("a library assigned with ACCESS=READONLY is not written", {
   d <- withr::local_tempdir()
   expect_error(
-    sas_run(paste0("libname ro '", d, "'; data ro.new; x = 1; run;")),
+    sas_run(paste0("libname ro '", d, "' access=readonly; data ro.new; x = 1; run;")),
+    class = "sasonr_unsupported"
+  )
+  expect_length(list.files(d), 0L)
+})
+
+test_that("a DATA step writes a member that later steps and sessions read back", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- paste0(
+    "libname out '",
+    d,
+    "';\n",
+    "data out.attrs;\n",
+    "  length c $12;\n",
+    "  format n 8.2 dt date9.;\n",
+    "  informat dt date9.;\n",
+    "  label c = 'Char label' n = 'Num label';\n",
+    "  input c $ n dt : date9.;\n",
+    "  datalines;\n",
+    "abc 1.25 15MAR2021\n",
+    "xyz . 01JAN1960\n",
+    ";\n",
+    "data back; set out.attrs; run;\n"
+  )
+  r <- sas_run(code)
+  expect_true(file.exists(file.path(d, "attrs.sas7bdat")))
+  # the library member is not a WORK member
+  expect_identical(names(r$work), "back")
+  m <- notes_of(r)
+  expect_true("NOTE: The data set OUT.ATTRS has 2 observations and 3 variables." %in% m)
+  expect_true("NOTE: There were 2 observations read from the data set OUT.ATTRS." %in% m)
+  # a new session reads the file
+  r2 <- sas_run(paste0("libname in '", d, "';\ndata again; set in.attrs; run;"))
+  back <- r2$work$again
+  expect_identical(back$c, c("abc", "xyz"))
+  expect_identical(back$n, c(1.25, NA))
+  expect_identical(back$dt, c(22354, 0))
+})
+
+test_that("the attributes of a written member survive a new session", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  sas_run(paste0(
+    "libname out '",
+    d,
+    "';\n",
+    "data out.m; length c $12; format n 8.2 dt date9.; informat dt date9.;",
+    " label c = 'Char label'; c = 'a'; n = 1; dt = 0; x = .a; y = ._; run;"
+  ))
+  s <- sas_session()
+  sas_run(paste0("libname in '", d, "';\ndata again; set in.m; run;"), session = s)
+  m <- sas_meta(s)$again
+  expect_identical(m$len$c, 12L)
+  expect_identical(toupper(m$formats$n$text), "8.2")
+  expect_identical(toupper(m$formats$dt$text), "DATE9.")
+  expect_identical(toupper(m$informats$dt$text), "DATE9.")
+  expect_identical(m$labels$c, "Char label")
+  v <- sas_work(s)$again
+  expect_identical(sas_miss_code(v$x), 2L)
+  expect_identical(sas_miss_code(v$y), 0L)
+})
+
+test_that("PROC SQL reads and creates members of a permanent library", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  withr::local_options(sasonr.step_notes = TRUE)
+  r <- sas_run(paste0(
+    "libname out '",
+    d,
+    "';\n",
+    "data base; input g $ x; datalines;\na 1\na 2\nb 3\n;\n",
+    "proc sql;\n",
+    "  create table out.sq as select g, x as sx from base where x > 1;\n",
+    "  create table q as select sq.g, sx from out.sq where sx > 2;\n",
+    "quit;\n"
+  ))
+  expect_true(file.exists(file.path(d, "sq.sas7bdat")))
+  expect_identical(r$work$q$sx, 3)
+  expect_true("NOTE: Table OUT.SQ created, with 2 rows and 2 columns." %in% notes_of(r))
+})
+
+test_that("PROC COPY copies members between WORK and a library", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  withr::local_options(sasonr.step_notes = TRUE)
+  r <- sas_run(paste0(
+    "libname out '",
+    d,
+    "';\n",
+    "data one; a = 1; run;\n",
+    "data two; z = 5; run;\n",
+    "proc copy in=work out=out; select two one; run;\n",
+    "proc datasets library=work kill nolist; run; quit;\n",
+    "proc copy in=out out=work; run;\n"
+  ))
+  expect_setequal(list.files(d), c("one.sas7bdat", "two.sas7bdat"))
+  expect_setequal(names(r$work), c("one", "two"))
+  m <- notes_of(r)
+  at <- match(
+    c(
+      "NOTE: Copying WORK.TWO to OUT.TWO (memtype=DATA).",
+      "NOTE: Copying WORK.ONE to OUT.ONE (memtype=DATA).",
+      "NOTE: Copying OUT.ONE to WORK.ONE (memtype=DATA).",
+      "NOTE: Copying OUT.TWO to WORK.TWO (memtype=DATA)."
+    ),
+    m
+  )
+  expect_false(anyNA(at))
+  expect_false(is.unsorted(at))
+})
+
+test_that("attributes a .sas7bdat file cannot hold fail loud when written", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  lib <- paste0("libname out '", d, "';\n")
+  expect_error(
+    sas_run(paste0(lib, "data out.a(label='A label'); x = 1; run;")),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(paste0(lib, "data out.b; length x 4; x = 1; run;")),
     class = "sasonr_unsupported"
   )
 })
 
-test_that("a libref longer than 8 characters fails loud", {
-  expect_error(sas_run("libname trialdata 'x';"), class = "sasonr_unsupported")
+test_that("members of a library read from files fail loud where they need what is not read", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  sas_run(paste0("libname out '", d, "';\ndata out.a; x = 1; run;"))
+  lib <- paste0("libname in '", d, "';\n")
+  # a member that is not there
+  expect_error(sas_run(paste0(lib, "data b; set in.nosuch; run;")), class = "sasonr_unsupported")
+  # PROC CONTENTS (sort information, host fields)
+  expect_error(sas_run(paste0(lib, "proc contents data=in.a; run;")), class = "sasonr_unsupported")
+  # PROC DELETE and PROC DATASETS of a library member
+  expect_error(sas_run(paste0(lib, "proc delete data=in.a; run;")), class = "sasonr_unsupported")
+  expect_true(file.exists(file.path(d, "a.sas7bdat")))
+  # an index next to the member
+  file.create(file.path(d, "a.sas7bndx"))
+  expect_error(sas_run(paste0(lib, "data b; set in.a; run;")), class = "sasonr_unsupported")
+})
+
+test_that("the store re-reads a member whose file changed", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  s <- sas_session()
+  sas_run(paste0("libname out '", d, "';\ndata out.a; x = 1; run;"), session = s)
+  sas_run(paste0("libname o2 '", d, "';\ndata o2.a; x = 2; run;"))
+  sas_run("data b; set out.a; run;", session = s)
+  expect_identical(sas_work(s)$b$x, 2)
+})
+
+test_that("SQL queries keep library member names as qualifiers", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  r <- sas_run(paste0(
+    "libname out '",
+    d,
+    "';\ndata out.t; x = 1; run;\n",
+    "proc sql; create table q as select t.x from out.t; quit;"
+  ))
+  expect_identical(r$work$q$x, 1)
+})
+
+test_that("reading a library member through PROCs", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  r <- sas_run(paste0(
+    "libname out '",
+    d,
+    "';\ndata out.t; input x; datalines;\n3\n1\n2\n;\n",
+    "proc sort data=out.t out=s; by x; run;\n",
+    "proc means data=out.t noprint; var x; output out=m sum=sx; run;\n"
+  ))
+  expect_identical(r$work$s$x, c(1, 2, 3))
+  expect_identical(r$work$m$sx, 6)
+})
+
+test_that("an existing file that is not a SAS data set is not replaced", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  writeLines("not a data set", file.path(d, "a.sas7bdat"))
+  expect_error(
+    sas_run(paste0("libname out '", d, "';\ndata out.a; x = 1; run;")),
+    class = "sasonr_unsupported"
+  )
+  expect_identical(readLines(file.path(d, "a.sas7bdat")), "not a data set")
+})
+
+test_that("a step ended by an exception keeps an existing member", {
+  skip_without_writer()
+  withr::local_options(sasonr.on_error = "sas")
+  d <- withr::local_tempdir()
+  r <- sas_run(paste0(
+    "options nosyntaxcheck;\n",
+    "libname o '",
+    d,
+    "';\n",
+    "data o.e3; x = 1; output; output; run;\n",
+    "data o.e3; r = constant('EXACTINT', 1e300); run;\n",
+    "data e2; set o.e3; run;\n"
+  ))
+  expect_identical(names(r$work$e2), "x")
+  expect_identical(r$work$e2$x, c(1, 1))
+  back <- haven::read_sas(file.path(d, "e3.sas7bdat"))
+  expect_identical(names(back), "x")
+})
+
+test_that("a step ended by an exception writes a new member with 0 observations", {
+  skip_without_writer()
+  withr::local_options(sasonr.on_error = "sas")
+  d <- withr::local_tempdir()
+  r <- sas_run(paste0(
+    "options nosyntaxcheck;\n",
+    "libname o '",
+    d,
+    "';\n",
+    "data o.n1; x = 1; r = constant('EXACTINT', 1e300); run;\n",
+    "data rn; set o.n1; run;\n"
+  ))
+  expect_identical(nrow(r$work$rn), 0L)
+  expect_identical(names(r$work$rn), c("x", "r"))
+})
+
+test_that("sort information, index files and catalogs fail loud where they are not modelled", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  lib <- paste0("libname o '", d, "';\n")
+  # a sorted output data set: the file would lose its sort information
+  expect_error(
+    sas_run(paste0(
+      lib,
+      "data a; x = 2; output; x = 1; output; run;\nproc sort data=a out=o.s; by x; run;"
+    )),
+    class = "sasonr_unsupported"
+  )
+  # an index file next to the member written
+  file.create(file.path(d, "ix.sas7bndx"))
+  expect_error(sas_run(paste0(lib, "data o.ix; x = 1; run;")), class = "sasonr_unsupported")
+  # PROC COPY without MEMTYPE=DATA while WORK holds a format catalog
+  expect_error(
+    sas_run(paste0(
+      lib,
+      "proc format; value yn 1 = 'Yes'; run;\ndata one; x = 1; run;\n",
+      "proc copy in=work out=o; select one; run;"
+    )),
+    class = "sasonr_unsupported"
+  )
+  r <- sas_run(paste0(
+    lib,
+    "proc format; value yn 1 = 'Yes'; run;\ndata one; x = 1; run;\n",
+    "proc copy in=work out=o memtype=data; select one; run;"
+  ))
+  expect_true(file.exists(file.path(d, "one.sas7bdat")))
+})
+
+test_that("a member written by the session reads back as not sorted", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  sas_run(paste0("libname o '", d, "';\ndata o.t; input x; datalines;\n2\n1\n;\n"))
+  r <- sas_run(paste0("libname i '", d, "';\nproc sort data=i.t out=s; by x; run;"))
+  expect_identical(r$work$s$x, c(1, 2))
+})
+
+test_that("an exception keeps a member the session has not read", {
+  skip_without_writer()
+  withr::local_options(sasonr.on_error = "sas")
+  d <- withr::local_tempdir()
+  sas_run(paste0("libname o '", d, "';\ndata o.e3; x = 1; output; output; run;"))
+  stop_step <- "data o.e3; r = constant('EXACTINT', 1e300); run;\n"
+  # a new run
+  r <- sas_run(paste0(
+    "options nosyntaxcheck;\nlibname o '",
+    d,
+    "';\n",
+    stop_step,
+    "data e2; set o.e3; run;\n"
+  ))
+  expect_identical(r$work$e2$x, c(1, 1))
+  expect_true(
+    "WARNING: Data set O.E3 was not replaced because this step was stopped." %in% notes_of(r)
+  )
+  # the libref cleared and assigned again in one run
+  r <- sas_run(paste0(
+    "options nosyntaxcheck;\nlibname o '",
+    d,
+    "';\ndata z; set o.e3; run;\nlibname o clear;\nlibname o '",
+    d,
+    "';\n",
+    stop_step,
+    "data e2; set o.e3; run;\n"
+  ))
+  expect_identical(r$work$e2$x, c(1, 1))
+  expect_identical(nrow(haven::read_sas(file.path(d, "e3.sas7bdat"))), 2L)
+})
+
+test_that("a step stopped by an execution-time ERROR keeps existing data sets", {
+  skip_without_writer()
+  withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = TRUE)
+  d <- withr::local_tempdir()
+  r <- sas_run(paste0(
+    "options nosyntaxcheck;\nlibname o '",
+    d,
+    "';\n",
+    "data c; x = 1; z = 5; run;\n",
+    "data o.c; x = 1; z = 5; run;\n",
+    "data c; length y $8; y = symget(' '); run;\n",
+    "data o.c; length y $8; y = symget(' '); run;\n",
+    "data rw; set c; run;\ndata rc; set o.c; run;\n"
+  ))
+  expect_identical(names(r$work$rw), c("x", "z"))
+  expect_identical(names(r$work$rc), c("x", "z"))
+  m <- notes_of(r)
+  expect_true("WARNING: Data set WORK.C was not replaced because this step was stopped." %in% m)
+  expect_true("WARNING: Data set O.C was not replaced because this step was stopped." %in% m)
+})
+
+test_that("a stopped step with two outputs keeps the existing one and writes the new one", {
+  skip_without_writer()
+  withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = TRUE)
+  d <- withr::local_tempdir()
+  r <- sas_run(paste0(
+    "options nosyntaxcheck;\nlibname o '",
+    d,
+    "';\n",
+    "data a; x = 1; run;\ndata o.p; x = 1; run;\n",
+    "data a b; length y $8; y = symget(' '); run;\n",
+    "data o.p o.q; length y $8; y = symget(' '); run;\n",
+    "data ra; set a; run;\ndata rb; set b; run;\n",
+    "data rp; set o.p; run;\ndata rq; set o.q; run;\n"
+  ))
+  expect_identical(names(r$work$ra), "x")
+  expect_identical(names(r$work$rb), "y")
+  expect_identical(names(r$work$rp), "x")
+  expect_identical(names(r$work$rq), "y")
+  m <- notes_of(r)
+  w <- m[startsWith(m, "WARNING")]
+  expect_identical(
+    w,
+    c(
+      "WARNING: The data set WORK.A may be incomplete.  When this step was stopped there were 1 observations and 1 variables.",
+      "WARNING: Data set WORK.A was not replaced because this step was stopped.",
+      "WARNING: The data set WORK.B may be incomplete.  When this step was stopped there were 1 observations and 1 variables.",
+      "WARNING: The data set O.P may be incomplete.  When this step was stopped there were 1 observations and 1 variables.",
+      "WARNING: Data set O.P was not replaced because this step was stopped.",
+      "WARNING: The data set O.Q may be incomplete.  When this step was stopped there were 1 observations and 1 variables."
+    )
+  )
 })

@@ -70,7 +70,7 @@ engine_step_exception <- function(eng, step, tr, e) {
   }
   for (nm in tr$outputs) {
     m <- tr$meta[[nm]]
-    old <- get0(nm, envir = eng$session$work, inherits = FALSE)
+    old <- stopped_output_exists(eng, nm)
     log_emit(
       eng,
       id = "ds.incomplete",
@@ -78,12 +78,16 @@ engine_step_exception <- function(eng, step, tr, e) {
       nobs = 0L,
       nvar = length(m$vars %||% character())
     )
-    if (!is.null(old)) {
+    if (old) {
       log_emit(eng, id = "ds.not_replaced_stopped", name = toupper(nm))
+      meta_restore_kept(eng, nm)
     } else {
-      engine_empty_dataset(eng, nm, m)
+      engine_empty_dataset(eng, nm, m, lib_ok = TRUE)
     }
   }
+  # a new member of a permanent library is written with 0 observations
+  lib_flush(eng)
+  eng$meta_before <- NULL
   # Under SYNTAXCHECK (the batch default) a DATA step that creates a data set
   # and ends with an exception sets SYSERR and SYSCC to 20002, and
   # syntax-check mode starts at the next step: the "OBS=0" NOTE is written

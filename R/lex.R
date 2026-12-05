@@ -388,9 +388,16 @@ sas_lex <- function(text, lossless = FALSE) {
       i <- k
       next
     }
-    # `.`: missing value, special missing, or a dot (first.x, formats)
+    # `.`: missing value, special missing, or a dot (first.x, formats); after
+    # IN written next to it (`in.ae`) the dot of a two-level name with the
+    # libref IN (the IN operator takes a parenthesized list)
     if (c == 46L) {
-      if (value_position()) {
+      libref_in <- ntok > 0L &&
+        types[ntok] == "name" &&
+        tolower(values[ntok]) == "in" &&
+        i > 1L &&
+        is_name_char(cp[i - 1L])
+      if (value_position() && !libref_in) {
         if ((is_alpha(nx)) && !is_name_char(at(i + 2L))) {
           emit("missing", paste0(".", toupper(intToUtf8(nx))), i)
           i <- i + 2L

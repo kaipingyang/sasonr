@@ -1,20 +1,48 @@
-# Read-only libraries (LIBNAME, spec 01 P0-9). A member `ref.member` of a
-# library is read when a step names it: the values with haven (Suggests), the
-# attributes of its variables (type, length, format, informat, label) from the
-# file -- the NAMESTR records of a transport (XPORT) file (xpt_meta()); a
-# .sas7bdat member fails loud until its column attributes are read. The members stay in the
-# session (`lib_members`), not in WORK; a step's analysis sees their metadata
-# (lib_step_meta()) and its code reads them with sas_rt_ds() (sas_rt_lib_member()).
-# What the file does not give fails loud: a .sas7bdat member, a transport
-# file with several members, a member that is not there (an ERROR in the
-# documented behaviour), writing to a library.
+# Permanent libraries (LIBNAME). A member of a library that a step reads or
+# writes lives in the session's WORK environment and metadata under its
+# two-level key "ref.member" (lower case; a WORK key never contains a dot), so
+# every reader and writer of WORK works on it unchanged. What lists WORK
+# skips those keys (work_members()).
+#
+# Reading (lib_prepare(), before a step is analysed): a member is read from
+# its file unless the session holds it and the file still has the signature
+# (size, modification time) the session recorded when it last read or wrote
+# it. A .sas7bdat member: the values with haven::read_sas(), the attributes of
+# its variables (type, length, format, informat, label), their order and the
+# data set label from haven's meta(); the file header (layout, host, encoding)
+# from sas7bdat_header(); the stored numbers of date, datetime and time
+# variables from a copy of the file without formats (haven would convert
+# them, sas7bdat_unformatted_copy()). A member of a transport (XPORT) file:
+# the attributes from the NAMESTR records (xpt_meta()). A file that is not
+# native to the session (Linux x64, UTF-8) is read through Cross Environment
+# Data Access, with its NOTE at every step that reads it.
+#
+# Writing (lib_flush(), after each step): every member key the step created or
+# replaced is written to <directory>/<member>.sas7bdat with
+# haven::write_sas() (haven 2.6.0.9000 or later), which keeps the values, the variable names and order,
+# the types, character lengths, formats, informats and variable labels. A
+# member whose attributes the file cannot hold (a numeric length below 8, a
+# data set label, a special data set type) fails loud. The sort information of
+# a member is kept by the session only: a member read from a file has unknown
+# sort information (PROC CONTENTS of it fails loud).
+#
+# What the files do not give fails loud: an index or a view of the member, a
+# big-endian file, a non-ASCII name, label or value, a transport file with
+# several members, writing through XPORT or to a library assigned with
+# ACCESS=READONLY.
 
-# The data set references of a parsed step that name a library member.
-# A walk in preorder with an explicit stack: a recursion per level of a long
-# expression (a left-nested chain of 800 terms) exhausted the C stack, and a
-# unique() per level took time n^2.
+lib_is_key <- function(key) grepl(".", key, fixed = TRUE)
+
+lib_key_ref <- function(key) sub("[.].*$", "", key)
+lib_key_mem <- function(key) sub("^[^.]*[.]", "", key)
+
+# The library references of a parsed step: list(key, libref, member, role,
+# line), one per occurrence, in the order of the parse tree (preorder). `role`
+# is "input" unless the reference names an output data set. A walk with an
+# explicit stack: a recursion per level of a long expression (a left-nested
+# chain of 800 terms) exhausted the C stack.
 lib_step_refs <- function(x) {
-  out <- character()
+  out <- list()
   stack <- list(x)
   n <- 1L
   while (n > 0L) {
@@ -23,63 +51,166 @@ lib_step_refs <- function(x) {
     if (!is.list(node)) {
       next
     }
-    if (is.character(node$libref) && length(node$libref) == 1L && is.character(node$member)) {
-      out[length(out) + 1L] <- paste0(node$libref, ".", node$member)
+    if (
+      is.character(node$libref) &&
+        length(node$libref) == 1L &&
+        is.character(node$member) &&
+        length(node$member) == 1L &&
+        !node$libref %in% c("work", "sashelp", "dictionary")
+    ) {
+      out[[length(out) + 1L]] <- list(
+        key = paste0(node$libref, ".", node$member),
+        libref = node$libref,
+        member = node$member,
+        role = node$role %||% "input",
+        line = node$line
+      )
     }
     k <- length(node)
     if (k > 0L) {
-      stack[n + seq_len(k)] <- rev(unclass(node))
+      stack[n + seq_len(k)] <- rev(unname(unclass(node)))
       n <- n + k
     }
   }
-  unique(out)
+  out
 }
 
-# The metadata a step is analysed with: WORK's and that of the library members
-# it reads (read now if needed).
-lib_step_meta <- function(session, step) {
+# The metadata a step is analysed with (its library members were loaded by
+# lib_prepare()).
+lib_step_meta <- function(session, step) session$meta
+
+# Load the library members a step reads and check those it writes; the CEDA
+# NOTE for each member read from a file that is not native to the session.
+lib_prepare <- function(eng, step) {
   refs <- lib_step_refs(step)
   if (!length(refs)) {
-    return(session$meta)
-  }
-  meta <- session$meta
-  for (r in refs) {
-    meta[[r]] <- lib_member(session, r, step$line)$meta
-  }
-  meta
-}
-
-lib_drop_members <- function(session, ref) {
-  if (!length(session$lib_members)) {
     return(invisible())
   }
-  keep <- !startsWith(names(session$lib_members), paste0(ref, "."))
-  session$lib_members <- session$lib_members[keep]
+  if (identical(step$type, "proc") && identical(step$name, "datasets")) {
+    abort_unsupported(
+      paste0(
+        "PROC ",
+        toupper(step$origin %||% "datasets"),
+        " with a member of a permanent library"
+      ),
+      refs[[1]]$line
+    )
+  }
+  session <- eng$session
+  keys <- vapply(refs, `[[`, "", "key")
+  roles <- vapply(refs, `[[`, "", "role")
+  ceda <- character()
+  for (k in unique(keys)) {
+    r <- refs[[match(k, keys)]]
+    lib <- session$libs[[r$libref]]
+    if (is.null(lib)) {
+      abort_unsupported(paste0("library ", toupper(r$libref), " (no LIBNAME assigns it)"), r$line)
+    }
+    if (any(roles[keys == k] == "output")) {
+      lib_check_output(lib, k, r$line)
+    }
+    if (any(roles[keys == k] == "input")) {
+      got <- lib_load(session, k, r$line)
+      if (isTRUE(got$ceda)) ceda <- c(ceda, k)
+    }
+  }
+  if (length(ceda) && isTRUE(session$options$notes)) {
+    for (k in ceda) {
+      r <- refs[[match(k, keys)]]
+      log_emit(
+        eng,
+        id = "lib.ceda",
+        name = toupper(k),
+        phase = "compile",
+        src = r$line %||% step$line
+      )
+    }
+  }
   invisible()
 }
 
-# A library member: list(data, meta), read once per assignment of its libref.
-lib_member <- function(session, key, line = NULL) {
-  got <- session$lib_members[[key]]
-  if (!is.null(got)) {
-    return(got)
+lib_check_output <- function(lib, key, line) {
+  if (!identical(lib$engine, "V9")) {
+    abort_unsupported(
+      paste0("writing ", toupper(key), " through the ", lib$engine, " engine"),
+      line
+    )
   }
-  ref <- sub("[.].*$", "", key)
-  mem <- sub("^[^.]*[.]", "", key)
+  if (isTRUE(lib$readonly)) {
+    abort_unsupported(
+      paste0("writing ", toupper(key), " to a library assigned with ACCESS=READONLY"),
+      line
+    )
+  }
+  invisible()
+}
+
+# Drop the members of a libref from the session (LIBNAME reassignment, CLEAR).
+lib_drop_members <- function(session, ref) {
+  keys <- ls(session$work)
+  keys <- keys[startsWith(keys, paste0(ref, "."))]
+  if (length(keys)) {
+    rm(list = keys, envir = session$work)
+  }
+  session$meta[keys] <- NULL
+  if (length(session$lib_files)) {
+    session$lib_files <- session$lib_files[!startsWith(names(session$lib_files), paste0(ref, "."))]
+  }
+  invisible()
+}
+
+# The file of a member: <dir>/<member>.sas7bdat (V9), the transport file (XPORT).
+lib_member_file <- function(lib, mem) {
+  if (identical(lib$engine, "XPORT")) lib$path else file.path(lib$path, paste0(mem, ".sas7bdat"))
+}
+
+lib_file_sig <- function(f) {
+  i <- file.info(f, extra_cols = FALSE)
+  if (is.na(i$size)) NULL else c(size = i$size, mtime = as.numeric(i$mtime))
+}
+
+# A library member in the store: read when the session does not hold it or
+# its file changed since the session read or wrote it. Returns
+# list(ceda = TRUE) when the file is not native to the session.
+lib_load <- function(session, key, line = NULL) {
+  ref <- lib_key_ref(key)
+  mem <- lib_key_mem(key)
   lib <- session$libs[[ref]]
-  if (is.null(lib)) {
-    abort_unsupported(paste0("library ", toupper(ref), " (no LIBNAME assigns it)"), line)
+  f <- lib_member_file(lib, mem)
+  sig <- lib_file_sig(f)
+  st <- session$lib_files[[key]]
+  if (!is.null(st) && identical(st$sig, sig)) {
+    # the member as the session last read or wrote it (a step that failed
+    # may have left other values or metadata under its key)
+    cur <- get0(key, envir = session$work, inherits = FALSE)
+    if (!identical(cur, st$data) || !identical(session$meta[[key]], st$meta)) {
+      assign(key, st$data, envir = session$work)
+      session$meta[[key]] <- st$meta
+    }
+    return(st)
+  }
+  if (is.null(sig)) {
+    lib_missing_member(ref, mem, line)
   }
   if (!requireNamespace("haven", quietly = TRUE)) {
     abort_unsupported(paste0(toupper(key), " (reading a library needs the haven package)"), line)
   }
-  got <- if (lib$engine == "XPORT") {
+  got <- if (identical(lib$engine, "XPORT")) {
     lib_read_xpt(lib$path, ref, mem, line)
   } else {
-    lib_read_sas7bdat(lib$path, ref, mem, line)
+    lib_read_sas7bdat(f, ref, mem, line)
   }
-  session$lib_members[[key]] <- got
-  got
+  # the sort information of the file, as far as it is decoded
+  if (identical(got$sort$status, "sorted")) {
+    got$meta$sortedby <- got$sort$sortedby
+  } else if (!identical(got$sort$status, "unsorted")) {
+    got$meta$sortedby_unknown <- TRUE
+  }
+  assign(key, got$data, envir = session$work)
+  session$meta[[key]] <- got$meta
+  st <- list(path = f, sig = sig, ceda = isTRUE(got$ceda), data = got$data, meta = got$meta)
+  session$lib_files[[key]] <- st
+  st
 }
 
 lib_missing_member <- function(ref, mem, line) {
@@ -100,6 +231,21 @@ lib_read_xpt <- function(path, ref, mem, line) {
     abort_unsupported(paste0("a transport file with several members (", toupper(ref), ")"), line)
   }
   v <- m$members[[k]]$vars
+  # a numeric variable shorter than 8 bytes in a transport file: the
+  # conversion of its truncated IBM value is not modelled
+  short <- v$type == "num" & v$len != 8L
+  if (any(short)) {
+    abort_unsupported(
+      paste0(
+        "the numeric length ",
+        v$len[short][1],
+        " of ",
+        v$name[short][1],
+        " in a transport file"
+      ),
+      line
+    )
+  }
   d <- as.data.frame(haven::read_xpt(path))
   # special missing values (.A-.Z, ._) arrive as tagged NA
   d[] <- lapply(d, haven_tagged_missing)
@@ -118,27 +264,325 @@ lib_read_xpt <- function(path, ref, mem, line) {
   )
 }
 
-lib_read_sas7bdat <- function(path, ref, mem, line) {
-  f <- file.path(path, paste0(mem, ".sas7bdat"))
-  if (!file.exists(f)) {
-    lib_missing_member(ref, mem, line)
+# The fields of a .sas7bdat file header that haven does not report:
+# list(u64, little, os ("unix"/"windows"), encoding (code), release, host).
+sas7bdat_header <- function(f) {
+  con <- file(f, "rb")
+  on.exit(close(con))
+  b <- readBin(con, "raw", 1024L)
+  # bytes 85-92 hold the file signature (eight ASCII characters)
+  magic <- as.raw(c(0x53, 0x41, 0x53, 0x20, 0x46, 0x49, 0x4c, 0x45))
+  if (length(b) < 300L || !identical(b[85:92], magic)) {
+    return(NULL)
   }
-  # haven gives the values but not the declared character lengths or the
-  # numeric storage lengths, which the step's attributes depend on
-  abort_unsupported(
-    paste0(
-      toupper(ref),
-      ".",
-      toupper(mem),
-      " (the variable lengths of a .sas7bdat member are not read yet)"
-    ),
-    line
+  a1 <- if (b[36] == as.raw(0x33)) 4L else 0L
+  a2 <- if (b[33] == as.raw(0x33)) 4L else 0L
+  txt <- function(off, n) {
+    x <- b[off + seq_len(n)]
+    trimws(rawToChar(x[x != as.raw(0)]))
+  }
+  list(
+    u64 = a2 == 4L,
+    little = b[38] == as.raw(1),
+    os = switch(rawToChar(b[40]), "1" = "unix", "2" = "windows", "other"),
+    encoding = as.integer(b[71]),
+    release = txt(216L + a1 + a2, 8L),
+    host = txt(224L + a1 + a2, 16L)
   )
+}
+
+# Whether a file is native to the session: the data representation of
+# Linux x64 (64-bit, little-endian, Unix) and the UTF-8 encoding (code 20).
+sas7bdat_native <- function(h) {
+  isTRUE(h$u64) && isTRUE(h$little) && identical(h$os, "unix") && identical(h$encoding, 20L)
+}
+
+# A file read through Cross Environment Data Access with its NOTE: the
+# representation of 64-bit Windows files (32-bit layout, little-endian) in
+# the WLATIN1 encoding (code 62). Other foreign files fail loud.
+sas7bdat_ceda_known <- function(h) {
+  !isTRUE(h$u64) && isTRUE(h$little) && identical(h$os, "windows") && identical(h$encoding, 62L)
+}
+
+# A copy of a little-endian .sas7bdat file in which no variable has a format,
+# so that haven reads the stored numbers of date, datetime and time variables
+# as they are (it converts them by their format). The length of the format
+# name reference of each column format subheader is set to 0; NULL when not
+# every variable's subheader is found.
+sas7bdat_unformatted_copy <- function(f, ncol) {
+  tmp <- tempfile(fileext = ".sas7bdat")
+  if (!file.copy(f, tmp)) {
+    return(NULL)
+  }
+  got <- sas7bdat_scan(tmp, ncol, patch = TRUE)
+  if (is.null(got) || got$formats != ncol) {
+    unlink(tmp)
+    return(NULL)
+  }
+  tmp
+}
+
+# The sort information a 64-bit little-endian file records:
+# list(status = "unsorted" | "sorted" | "unknown", sortedby). Decoded: the
+# sort key position of each variable (bits 0-6 of the last two bytes of its
+# column name entry, bit 7 DESCENDING), the number of keys (bytes 760-761 of
+# the row size subheader) and a validated sort by PROC SORT or an ORDER BY
+# (bytes 756-759: 2, 2). Anything else (a SORTEDBY= indicator that is not
+# validated, NODUPKEY or NODUPREC flags, other layouts) is unknown.
+sas7bdat_sort_info <- function(f, vars) {
+  unknown <- list(status = "unknown")
+  got <- sas7bdat_scan(f, length(vars), patch = FALSE)
+  if (is.null(got) || length(got$rowsize) != 808L || length(got$extra) != length(vars)) {
+    return(unknown)
+  }
+  rs <- got$rowsize
+  u16 <- function(o) as.integer(rs[o + 1L]) + 256L * as.integer(rs[o + 2L])
+  nkeys <- u16(760L)
+  ex <- got$extra
+  if (nkeys == 0L && all(ex == 0L) && u16(756L) == 0L && u16(758L) == 0L) {
+    return(list(status = "unsorted"))
+  }
+  if (nkeys < 1L || u16(756L) != 2L || u16(758L) != 2L || any(ex > 255L)) {
+    return(unknown)
+  }
+  pos <- bitwAnd(ex, 0x7FL)
+  if (!identical(sort(pos[pos > 0L]), seq_len(nkeys))) {
+    return(unknown)
+  }
+  k <- match(seq_len(nkeys), pos)
+  list(
+    status = "sorted",
+    sortedby = list(
+      vars = tolower(vars[k]),
+      descending = bitwAnd(ex[k], 0x80L) > 0L,
+      nodupkey = FALSE,
+      noduprec = FALSE
+    )
+  )
+}
+
+# Walk the subheaders of the meta pages of a little-endian .sas7bdat file:
+# list(rowsize (the bytes of the row size subheader), extra (per variable the
+# last two bytes of its column name entry, as a number), formats (the column
+# format subheaders found)). With `patch`, the length of the format name
+# reference of each column format subheader is set to 0 in the file. NULL
+# for a file that is not read this way.
+sas7bdat_scan <- function(f, ncol, patch = FALSE) {
+  con <- file(f, if (patch) "r+b" else "rb")
+  on.exit(close(con))
+  h <- readBin(con, "raw", 1024L)
+  if (length(h) < 300L || h[38] != as.raw(1)) {
+    return(NULL)
+  }
+  a1 <- if (h[36] == as.raw(0x33)) 4L else 0L
+  u64 <- h[33] == as.raw(0x33)
+  le_int <- function(b) sum(as.numeric(b) * 256^(seq_along(b) - 1L))
+  hdr_len <- le_int(h[197:200 + a1])
+  page_size <- le_int(h[201:204 + a1])
+  page_count <- le_int(h[205:(if (u64) 212L else 208L) + a1])
+  phs <- if (u64) 40L else 24L
+  isz <- if (u64) 8L else 4L
+  psz <- if (u64) 24L else 12L
+  fref <- if (u64) 50L else 38L
+  # (the first four bytes of a subheader of a little-endian file)
+  is_sig <- function(page, off, sig) identical(page[off + 1:4], sig)
+  sig_fmt <- as.raw(c(0xFE, 0xFB, 0xFF, 0xFF))
+  sig_name <- as.raw(c(0xFF, 0xFF, 0xFF, 0xFF))
+  sig_row <- as.raw(c(0xF7, 0xF7, 0xF7, 0xF7))
+  formats <- 0L
+  extra <- integer()
+  rowsize <- NULL
+  for (pg in seq_len(page_count) - 1L) {
+    base <- hdr_len + pg * page_size
+    seek(con, base, "start", rw = "read")
+    page <- readBin(con, "raw", page_size)
+    type <- le_int(page[phs - 8L + 1:2])
+    if (bitwAnd(type, 0x0F00) == 0x0100) {
+      next
+    }
+    n <- le_int(page[phs - 4L + 1:2])
+    for (k in seq_len(n) - 1L) {
+      po <- phs + k * psz
+      off <- le_int(page[po + seq_len(isz)])
+      len <- le_int(page[po + isz + seq_len(isz)])
+      comp <- as.integer(page[po + 2L * isz + 1L])
+      if (len < 16L || comp %in% c(1L, 4L) || off + len > page_size) {
+        next
+      }
+      if (is_sig(page, off, sig_row)) {
+        rowsize <- page[off + seq_len(len)]
+      } else if (is_sig(page, off, sig_name)) {
+        # column name entries of 8 bytes after the signature, the remainder
+        # field and padding (16 bytes in a 64-bit file, 12 in a 32-bit one)
+        # and before 12 (8) bytes of padding
+        first <- if (u64) 16L else 12L
+        m <- (len - first - (if (u64) 12L else 8L)) %/% 8L
+        for (e in seq_len(max(0L, m)) - 1L) {
+          b <- page[off + first + e * 8L + 7:8]
+          extra <- c(extra, le_int(b))
+        }
+      } else if (is_sig(page, off, sig_fmt) && len >= fref + 2L) {
+        formats <- formats + 1L
+        if (patch) {
+          seek(con, base + off + fref, "start", rw = "write")
+          writeBin(as.raw(c(0, 0)), con)
+        }
+      }
+    }
+    if (formats >= ncol && length(extra) >= ncol && !is.null(rowsize)) {
+      break
+    }
+  }
+  list(rowsize = rowsize, extra = extra, formats = formats)
+}
+
+lib_read_sas7bdat <- function(f, ref, mem, line) {
+  key <- paste0(toupper(ref), ".", toupper(mem))
+  base <- file.path(dirname(f), mem)
+  if (file.exists(paste0(base, ".sas7bndx"))) {
+    abort_unsupported(paste0("the index of ", key, " (.sas7bndx)"), line)
+  }
+  if (file.exists(paste0(base, ".sas7bvew"))) {
+    abort_unsupported(paste0("a view ", key, " next to the data file"), line)
+  }
+  h <- sas7bdat_header(f)
+  if (is.null(h)) {
+    abort_unsupported(paste0(key, " (the file is not a .sas7bdat data file)"), line)
+  }
+  if (!isTRUE(h$little)) {
+    abort_unsupported(paste0(key, " (a big-endian data file)"), line)
+  }
+  if (!sas7bdat_native(h) && !sas7bdat_ceda_known(h)) {
+    abort_unsupported(
+      paste0(key, " (a data file of another host or encoding, code ", h$encoding, ")"),
+      line
+    )
+  }
+  if (haven_form() != "meta") {
+    abort_unsupported(paste0(key, " (reading a .sas7bdat member needs haven 2.6.0 or later)"), line)
+  }
+  rd <- function(path, n_max = Inf) {
+    tryCatch(haven::read_sas(path, n_max = n_max), error = function(e) {
+      abort_unsupported(paste0(key, " (the file cannot be read: ", conditionMessage(e), ")"), line)
+    })
+  }
+  # the attributes from the file; the values from a copy without formats when
+  # haven would convert dates, datetimes or times
+  d <- rd(f, 0)
+  conv <- vapply(d, function(x) inherits(x, c("Date", "POSIXct", "difftime")), NA)
+  src <- f
+  if (any(conv)) {
+    src <- sas7bdat_unformatted_copy(f, ncol(d))
+    if (is.null(src)) {
+      abort_unsupported(paste0(key, " (the stored values of its date and time variables)"), line)
+    }
+    on.exit(unlink(src), add = TRUE)
+  }
+  vals <- rd(src)
+  if (!identical(names(vals), names(d))) {
+    abort_unsupported(paste0(key, " (the variables of the file are not read consistently)"), line)
+  }
+  # deleted observations (a DELETE of PROC SQL marks them in the file): the
+  # observation numbers of the rows left (PROC PRINT, FIRSTOBS=, OBS=) are
+  # those of the file, which is not modelled
+  sc <- sas7bdat_scan(f, ncol(d))
+  rs <- sc$rowsize
+  if (is.null(rs)) {
+    abort_unsupported(paste0(key, " (its row size subheader is not found)"), line)
+  }
+  le <- function(o, n) sum(as.numeric(rs[o + seq_len(n)]) * 256^(seq_len(n) - 1L))
+  isz <- if (isTRUE(h$u64)) 8L else 4L
+  total <- le(if (isTRUE(h$u64)) 48L else 24L, isz)
+  deleted <- le(if (isTRUE(h$u64)) 56L else 28L, isz)
+  if (deleted > 0) {
+    abort_unsupported(paste0(key, " (a file with deleted observations)"), line)
+  }
+  if (nrow(vals) != total) {
+    abort_unsupported(paste0(key, " (the observations read do not match the file)"), line)
+  }
+  vars <- names(d)
+  hm <- lapply(d, function(x) attr(x, "haven_meta", exact = TRUE))
+  type <- vapply(d, function(x) if (is.character(x)) "char" else "num", "", USE.NAMES = FALSE)
+  len <- vapply(
+    hm,
+    function(m) as.integer(S7::prop(m, "width") %||% NA_integer_),
+    1L,
+    USE.NAMES = FALSE
+  )
+  fmt_text <- function(t) {
+    t <- t %||% ""
+    if (nzchar(t) && !grepl(".", t, fixed = TRUE)) paste0(t, ".") else t
+  }
+  fmt <- vapply(hm, function(m) fmt_text(S7::prop(m, "format")), "", USE.NAMES = FALSE)
+  inf <- vapply(hm, function(m) fmt_text(S7::prop(m, "informat")), "", USE.NAMES = FALSE)
+  lab <- vapply(d, function(x) attr(x, "label", exact = TRUE) %||% "", "", USE.NAMES = FALSE)
+  memlabel <- attr(d, "label", exact = TRUE) %||% ""
+  texts <- c(vars, lab, memlabel, fmt, inf)
+  if (anyNA(len) || any(!stringi_ascii(texts))) {
+    abort_unsupported(
+      paste0(key, " (a variable without a length or a non-ASCII name or label)"),
+      line
+    )
+  }
+  d <- as.data.frame(vals)
+  d[] <- lapply(seq_along(d), function(j) lib_value_numbers(d[[j]], vars[j], key, line))
+  got <- lib_finish(
+    d,
+    vars,
+    type,
+    len,
+    fmt,
+    inf,
+    lab,
+    memlabel,
+    ref,
+    mem,
+    line,
+    ceda = !sas7bdat_native(h)
+  )
+  got$sort <- sas7bdat_sort_info(f, vars)
+  got
+}
+
+stringi_ascii <- function(x) !grepl("[^\001-\177]", x, useBytes = TRUE)
+
+# A column as haven gives it (read without formats: no date conversion),
+# with special missing values as sasonr's.
+lib_value_numbers <- function(x, var, key, line) {
+  if (inherits(x, c("Date", "POSIXct", "difftime"))) {
+    abort_unsupported(paste0("the stored values of ", var, " in ", key), line)
+  }
+  if (is.character(x)) {
+    if (any(!stringi_ascii(x[!is.na(x)]))) {
+      abort_unsupported(paste0("a non-ASCII value of ", var, " in ", key), line)
+    }
+    return(x)
+  }
+  tags <- haven::na_tag(as.double(x))
+  x <- as.double(unclass(x))
+  if (any(!is.na(tags))) {
+    at <- which(!is.na(tags))
+    x[at] <- vapply(tags[at], function(t) sas_missing(paste0(".", t)), 1, USE.NAMES = FALSE)
+  }
+  x
 }
 
 # The data frame (lower-case names, character values padded to their length)
 # and its metadata in the form of WORK's (out_meta()).
-lib_finish <- function(df, vars, type, len, fmt, informat, label, memlabel, ref, mem, line) {
+lib_finish <- function(
+  df,
+  vars,
+  type,
+  len,
+  fmt,
+  informat,
+  label,
+  memlabel,
+  ref,
+  mem,
+  line,
+  ceda = FALSE
+) {
   df[] <- lapply(df, function(x) {
     attributes(x) <- NULL
     x
@@ -165,8 +609,7 @@ lib_finish <- function(df, vars, type, len, fmt, informat, label, memlabel, ref,
         abort_unsupported(paste0("values of ", disp[j], " longer than its length"), line)
       }
       df[[j]] <- sas_as_char(ifelse(is.na(x), "", x), as.integer(len[j]))
-    } else if (len[j] != 8L) {
-      # a shorter numeric length: the stored precision is not modelled here
+    } else if (len[j] < 3L || len[j] > 8L) {
       abort_unsupported(
         paste0(
           "the numeric length ",
@@ -195,7 +638,7 @@ lib_finish <- function(df, vars, type, len, fmt, informat, label, memlabel, ref,
   meta <- list(
     vars = vars,
     type = stats::setNames(as.list(type), vars),
-    len = stats::setNames(as.list(as.integer(ifelse(type == "char", len, 8L))), vars),
+    len = stats::setNames(as.list(as.integer(len)), vars),
     formats = Filter(Negate(is.null), fmts),
     disp = stats::setNames(as.list(disp), vars),
     labels = Filter(Negate(is.null), labs),
@@ -204,5 +647,199 @@ lib_finish <- function(df, vars, type, len, fmt, informat, label, memlabel, ref,
   if (nzchar(memlabel)) {
     meta$memlabel <- memlabel
   }
-  list(data = tibble::as_tibble(df), meta = meta)
+  list(data = tibble::as_tibble(df), meta = meta, ceda = ceda)
+}
+
+# Write the library members that changed since the session last read or
+# wrote them (after each step).
+lib_flush <- function(eng) {
+  session <- eng$session
+  keys <- ls(session$work)
+  keys <- keys[grepl(".", keys, fixed = TRUE)]
+  for (k in keys) {
+    d <- get(k, envir = session$work)
+    st <- session$lib_files[[k]]
+    m <- session$meta[[k]]
+    if (!is.null(st) && identical(st$data, d) && identical(st$meta, m)) {
+      next
+    }
+    if (isTRUE(eng$syntax_check)) {
+      # (the session keeps the member as it last read or wrote it)
+      meta_restore_kept(eng, k)
+      abort_unsupported(paste0("writing ", toupper(k), " in syntax-check mode"))
+    }
+    lib <- session$libs[[lib_key_ref(k)]]
+    if (is.null(lib)) {
+      abort_unsupported(paste0("library ", toupper(lib_key_ref(k)), " (no LIBNAME assigns it)"))
+    }
+    lib_check_output(lib, k, NULL)
+    f <- lib_member_file(lib, lib_key_mem(k))
+    base <- file.path(dirname(f), lib_key_mem(k))
+    for (ext in c(".sas7bndx", ".sas7bvew")) {
+      if (file.exists(paste0(base, ext))) {
+        abort_unsupported(paste0("writing ", toupper(k), " next to its ", ext, " file"))
+      }
+    }
+    # an existing file that is not a SAS data set is not replaced (an ERROR)
+    if (file.exists(f) && is.null(sas7bdat_header(f))) {
+      abort_unsupported(paste0(
+        "the ERROR of replacing ",
+        toupper(k),
+        " (the existing file is not a .sas7bdat data set)"
+      ))
+    }
+    lib_write_sas7bdat(d, m, f, k)
+    session$lib_files[[k]] <- list(
+      path = f,
+      sig = lib_file_sig(f),
+      ceda = FALSE,
+      data = d,
+      meta = m
+    )
+  }
+  invisible()
+}
+
+# haven's sas7bdat writer splits format text into name, width and decimals
+# and writes informats from version 2.6.0.9000 on.
+haven_writes_sas <- function() {
+  pkg_installed("haven") && utils::packageVersion("haven") >= "2.6.0.9000"
+}
+
+# Write a member (WORK form: lower-case names, padded values; its metadata)
+# to `f` through a temporary file in the same directory.
+lib_write_sas7bdat <- function(d, m, f, key) {
+  what <- toupper(key)
+  if (!haven_writes_sas()) {
+    abort_unsupported(paste0("writing ", what, " (needs haven 2.6.0.9000 or later)"))
+  }
+  if (!is.null(m$memlabel)) {
+    abort_unsupported(paste0("the data set label of ", what, " in a .sas7bdat file"))
+  }
+  if (!is.null(m[["sortedby", exact = TRUE]]) || isTRUE(m$sortedby_unknown)) {
+    abort_unsupported(paste0("the sort information of ", what, " in a .sas7bdat file"))
+  }
+  if (!is.null(m$typemem)) {
+    abort_unsupported(paste0("the data set type of ", what, " in a .sas7bdat file"))
+  }
+  short <- vapply(
+    m$vars,
+    function(v) m$type[[v]] == "num" && !identical(as.integer(m$len[[v]]), 8L),
+    NA
+  )
+  if (any(short)) {
+    abort_unsupported(paste0(
+      "the numeric length ",
+      m$len[[m$vars[short][1]]],
+      " of ",
+      toupper(m$vars[short][1]),
+      " in a .sas7bdat file (",
+      what,
+      ")"
+    ))
+  }
+  if (!ncol(d)) {
+    abort_unsupported(paste0(what, " without variables in a .sas7bdat file"))
+  }
+  texts <- c(unlist(m$disp), unlist(m$labels))
+  if (any(!stringi_ascii(texts))) {
+    abort_unsupported(paste0("a non-ASCII name or label in ", what))
+  }
+  cols <- lapply(m$vars, function(v) {
+    x <- d[[v]]
+    if (m$type[[v]] == "char") {
+      x <- sub(" +$", "", x)
+      if (any(!stringi_ascii(x))) {
+        abort_unsupported(paste0("a non-ASCII value of ", toupper(v), " in ", what))
+      }
+    } else {
+      code <- sas_miss_code(x)
+      x <- as.double(x)
+      sp <- which(!is.na(code) & code != 1L)
+      x[is.na(code) == FALSE & code == 1L] <- NA_real_
+      if (length(sp)) {
+        tag <- c("_", ".", LETTERS)[code[sp] + 1L]
+        x[sp] <- haven::tagged_na(tag)
+      }
+    }
+    fmt <- m$formats[[v]]
+    inf <- m$informats[[v]]
+    # the writer splits "NAMEw.d" into name, width and decimals; a format
+    # without decimals is given without its period ("DATE9", "$CHAR12")
+    ftext <- function(f) if (!is.null(f)) sub("[.]$", "", toupper(f$text))
+    attr(x, "haven_meta") <- haven::meta_var_sas(
+      format = ftext(fmt),
+      informat = ftext(inf),
+      width = as.integer(m$len[[v]])
+    )
+    lab <- m$labels[[v]]
+    if (!is.null(lab)) {
+      attr(x, "label") <- lab
+    }
+    x
+  })
+  names(cols) <- vapply(m$vars, function(v) m$disp[[v]] %||% v, "", USE.NAMES = FALSE)
+  df <- tibble::new_tibble(cols, nrow = nrow(d))
+  attr(df, "haven_meta") <- haven::meta_df_sas(table_name = toupper(lib_key_mem(key)))
+  tmp <- tempfile(tmpdir = dirname(f), fileext = ".sas7bdat.tmp")
+  on.exit(unlink(tmp))
+  tryCatch(haven::write_sas(df, tmp), error = function(e) {
+    abort_unsupported(paste0("writing ", what, ": ", conditionMessage(e)))
+  })
+  if (!file.rename(tmp, f)) {
+    abort_unsupported(paste0("writing ", what, " (the file cannot be replaced)"))
+  }
+  invisible()
+}
+
+# PROC SORT of a member of a permanent library: SAS checks the sort
+# information of its input ("Input data set is already sorted" NOTEs, no
+# sorting), which is not modelled for library members; the step fails loud
+# when that information is unknown or the BY variables begin with the key the
+# member is sorted by.
+proc_sort_check_lib_input <- function(name, meta, by, line) {
+  if (!is.character(name) || length(name) != 1L || !grepl(".", name, fixed = TRUE)) {
+    return(invisible())
+  }
+  m <- meta[[name]]
+  if (is.null(m)) {
+    return(invisible())
+  }
+  if (isTRUE(m$sortedby_unknown)) {
+    abort_unsupported(
+      paste0("PROC SORT of ", toupper(name), " (its sort information is not read)"),
+      line
+    )
+  }
+  sb <- m[["sortedby", exact = TRUE]]
+  if (!is.null(sb) && identical(tolower(by$vars[1]), tolower(sb$vars[1]))) {
+    abort_unsupported(paste0("PROC SORT of ", toupper(name), " by the key it is sorted by"), line)
+  }
+  invisible()
+}
+
+# Whether output data set `nm` of a step that an ERROR or exception stopped
+# existed: a WORK member, or a member of a permanent library that the session
+# holds or whose file is there (a file that is not a .sas7bdat data set
+# fails loud).
+stopped_output_exists <- function(eng, nm) {
+  if (!grepl(".", nm, fixed = TRUE)) {
+    return(!is.null(get0(nm, envir = eng$session$work, inherits = FALSE)))
+  }
+  lib <- eng$session$libs[[lib_key_ref(nm)]]
+  if (is.null(lib)) {
+    return(FALSE)
+  }
+  f <- lib_member_file(lib, lib_key_mem(nm))
+  if (!file.exists(f)) {
+    return(FALSE)
+  }
+  if (is.null(sas7bdat_header(f))) {
+    abort_unsupported(paste0(
+      "a stopped step and the file of ",
+      toupper(nm),
+      " that is not a .sas7bdat data set"
+    ))
+  }
+  TRUE
 }

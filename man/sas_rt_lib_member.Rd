@@ -2,11 +2,12 @@
 % Please edit documentation in R/runtime.R
 \name{sas_rt_lib_member}
 \alias{sas_rt_lib_member}
-\title{A member of a read-only library (LIBNAME) as a data frame}
+\title{A member of a permanent library (LIBNAME) as a data frame}
 \usage{
 sas_rt_lib_member(name)
 }
 \description{
-The member was read when the step was analysed (library.R).
+The member was loaded into the session's store when the step was analysed
+(library.R).
 }
 \keyword{internal}

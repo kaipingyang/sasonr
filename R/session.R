@@ -77,10 +77,12 @@ SasSession <- R6::R6Class(
     formats = NULL,
     # filerefs: FILENAME assignments: fileref -> path.
     filerefs = NULL,
-    # libs: the read-only libraries of LIBNAME by libref: list(engine, path);
-    # lib_members: their members read so far, by "ref.member": list(data, meta)
+    # libs: the libraries of LIBNAME by libref: list(engine, path, readonly).
+    # Their members that steps read or wrote live in `work` and `meta` under
+    # the two-level key "ref.member" (library.R); lib_files: per such key the
+    # file and its signature when the session last read or wrote it.
     libs = NULL,
-    lib_members = NULL,
+    lib_files = NULL,
     # macro: Macro symbol tables (global table, local frames) and macro definitions.
     macro = NULL,
     # options: System options (environment): linesize, notes, nosyntaxcheck, the listing
@@ -146,7 +148,7 @@ SasSession <- R6::R6Class(
     # Print a short summary.
     # @param ... Unused.
     print = function(...) {
-      mem <- sort(ls(self$work))
+      mem <- work_members(self)
       cat(
         "<SasSession> WORK: ",
         length(mem),
@@ -405,4 +407,11 @@ session_set_last <- function(session, name, view = FALSE) {
   session$last_ods <- FALSE
   mac_set_last(session$macro, name)
   invisible(session)
+}
+
+# The WORK members of a session, sorted: its WORK environment also holds the
+# members of permanent libraries under their two-level keys (library.R).
+work_members <- function(session) {
+  m <- ls(session$work)
+  sort(m[!grepl(".", m, fixed = TRUE)])
 }

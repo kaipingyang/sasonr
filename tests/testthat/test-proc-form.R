@@ -334,7 +334,7 @@ test_that("the procedure form's listing starts with the TITLE lines of its setti
   expect_identical(sas_listing(s)[1:2], c("Table 1", ""))
 })
 
-test_that("a library member as the data of a step fails loud in both forms", {
+test_that("a library member as the data of a step reads as a WORK copy in both forms", {
   skip_if_not_installed("haven")
   f <- withr::local_tempfile(fileext = ".xpt")
   haven::write_xpt(
@@ -343,29 +343,24 @@ test_that("a library member as the data of a step fails loud in both forms", {
     version = 5,
     name = "MEMBER"
   )
-  lib <- paste0("libname xi xport '", f, "';\n")
-  # (the batch error handling: an ERROR whose effects are not derived fails loud)
-  withr::local_options(sasonr.on_error = "sas")
-  s1 <- sas_session()
-  expect_error(
-    sas_run(paste0(lib, "proc means data=xi.member; var x; run;"), session = s1),
-    class = "sasonr_unsupported"
+  lib <- paste0(
+    "libname xi xport '",
+    f,
+    "';
+"
   )
+  a <- sas_run(paste0(lib, "proc means data=xi.member; var x; run;"))
+  b <- sas_run(paste0(lib, "data m; set xi.member; run; proc means data=m; var x; run;"))
+  expect_identical(a$listing, b$listing)
   s2 <- sas_session()
   invisible(sas_run(lib, session = s2))
-  expect_error(
-    s2 |> sas_proc_step(sas_proc_means(data = "xi.member", var = x)),
-    class = "sasonr_unsupported"
-  )
-  expect_error(
-    s2 |>
-      sas_proc_step(sas_proc_means(
-        data = sas_dataset("xi.member", where = sas_expr("x > 1")),
-        var = x
-      )),
-    class = "sasonr_unsupported"
-  )
-  expect_false(exists("xi.member", envir = s2$work, inherits = FALSE))
+  s2 |> sas_proc_step(sas_proc_means(data = "xi.member", var = x))
+  s3 <- sas_session()
+  invisible(sas_run(paste0(lib, "data m; set xi.member; run;"), session = s3))
+  s3 |> sas_proc_step(sas_proc_means(data = "m", var = x))
+  expect_identical(sas_listing(s2), sas_listing(s3))
+  # the member is in the session's store, not in WORK
+  expect_false("xi.member" %in% names(sas_work(s2)))
 })
 
 test_that("the registry entry of a procedure form and its data set arguments", {

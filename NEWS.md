@@ -1,5 +1,17 @@
 # sasonr (development version)
 
+* Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
+  their lengths, formats, informats, labels and data set label, and DATA
+  steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to
+  the directory. PROC COPY copies data sets between libraries. Writing needs
+  haven 2.6.0.9000 or later. Not supported yet: a data set label or a
+  numeric length below 8 in a written member, `COMPRESS=`, indexed members,
+  writing through the XPORT engine.
+
+* A DATA step stopped by an exception or by an execution-time ERROR keeps
+  an output data set that existed before it, with the WARNING that it was
+  not replaced.
+
 * Long DATA steps run in time proportional to their length again: reading
   HEX16., HEXw. and E8601TM. values and the INTNX alignment and WEEKDAY
   checks no longer prepare an error for every call. A 432-line step with

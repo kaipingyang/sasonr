@@ -784,16 +784,18 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
   err_step_stopped(eng, text, names(rec$outputs) %||% character())
   kept <- FALSE
   for (nm in names(rec$outputs)) {
-    old <- get0(nm, envir = eng$session$work, inherits = FALSE)
+    old <- stopped_output_exists(eng, nm)
     m <- rec$outputs[[nm]]
     log_emit(eng, id = "ds.incomplete", name = toupper(nm), nobs = 0L, nvar = length(m$vars))
-    if (!is.null(old)) {
+    if (old) {
       kept <- TRUE
       log_emit(eng, id = "ds.not_replaced_stopped", name = toupper(nm))
+      meta_restore_kept(eng, nm)
     } else {
       engine_empty_dataset(eng, nm, m)
     }
   }
+  eng$meta_before <- NULL
   # _LAST_: the new output of the stopped DATA step; after a data set that was
   # kept, the output of a stopped PROC or a stopped in-place PROC SORT: not
   # supported
@@ -855,10 +857,42 @@ err_wrap_items <- function(text, ls) {
   c(lines, cur)
 }
 
+# The metadata of output data set `nm` that a stopped step did not replace:
+# as it was before the step (the engine commits a step's metadata before the
+# step runs, run.R).
+meta_restore_kept <- function(eng, nm) {
+  # a member of a permanent library: as the session last read or wrote it,
+  # else not in the session (its file is read when a step reads it)
+  if (grepl(".", nm, fixed = TRUE)) {
+    st <- eng$session$lib_files[[nm]]
+    if (!is.null(st)) {
+      assign(nm, st$data, envir = eng$session$work)
+      eng$session$meta[[nm]] <- st$meta
+    } else {
+      if (exists(nm, envir = eng$session$work, inherits = FALSE)) {
+        rm(list = nm, envir = eng$session$work)
+      }
+      eng$session$meta[[nm]] <- NULL
+    }
+    return(invisible())
+  }
+  mb <- eng$meta_before
+  if (!is.null(mb) && nm %in% names(mb)) {
+    eng$session$meta[nm] <- list(mb[[nm]])
+    if (is.null(mb[[nm]])) eng$session$meta[[nm]] <- NULL
+  }
+  invisible()
+}
+
 # A data set with 0 observations and the variables (types, lengths, formats)
 # of the output metadata `m` (eng$session$meta form), which must give the
 # type, length and display name of every variable.
-engine_empty_dataset <- function(eng, nm, m) {
+engine_empty_dataset <- function(eng, nm, m, lib_ok = FALSE) {
+  # a new member of a permanent library left by a stopped step: created (and
+  # written by lib_flush()) only after an exception (`lib_ok`)
+  if (grepl(".", nm, fixed = TRUE) && !isTRUE(lib_ok)) {
+    abort_unsupported(paste0("a stopped step that creates the permanent member ", toupper(nm)))
+  }
   vars <- m$vars %||% character()
   for (v in vars) {
     if (

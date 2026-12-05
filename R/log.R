@@ -689,8 +689,12 @@ log_entry <- function(id) {
   m
 }
 
-# The template lines of a message with `<name>` replaced by `args$name`.
+# The template lines of a message with `<name>` replaced by `args$name`.  A
+# two-level name (a member of a permanent library) replaces "WORK.<name>".
 log_fill <- function(lines, args, id) {
+  if (length(args$name) == 1L && grepl(".", args$name, fixed = TRUE)) {
+    lines <- gsub("WORK.<name>", "<name>", lines, fixed = TRUE)
+  }
   m <- gregexpr("<[a-z_]+>", lines)
   regmatches(lines, m) <- lapply(regmatches(lines, m), function(keys) {
     vapply(
@@ -1035,6 +1039,10 @@ log_emit_datasets <- function(eng, outputs, stopped = FALSE, notes = TRUE) {
       nvar = ncol(d),
       phase = "step_close"
     )
+    # a data set that existed before the stopped step (step_finish_outputs())
+    if (stopped && nm %in% eng$stop_kept) {
+      log_emit(eng, id = "ds.not_replaced_stopped", name = toupper(nm), phase = "step_close")
+    }
   }
   invisible()
 }

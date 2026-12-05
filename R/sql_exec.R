@@ -32,7 +32,7 @@ sql_empty_rel <- function(n = 1L) {
 # A WORK data set (or view) as a relation, with data set options applied.
 sql_table_rel <- function(src, eng, outer) {
   name <- src$name
-  quals <- src$alias %||% name
+  quals <- src$alias %||% src$member %||% name
   dict <- sql_dict_name(src$libref, name)
   if (!is.null(dict)) {
     dd <- sql_dict_data(eng, dict, src$line)
@@ -106,7 +106,7 @@ sql_table_rel <- function(src, eng, outer) {
     ordered = TRUE,
     src = list(
       name = name,
-      sortedby = m$sortedby,
+      sortedby = m[["sortedby", exact = TRUE]],
       var_of = stats::setNames(vars, vapply(cols, `[[`, "", "id"))
     )
   )

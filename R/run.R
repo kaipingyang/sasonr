@@ -823,6 +823,11 @@ engine_exec_steps <- function(eng, text, line) {
       }
       next
     }
+    # the members of permanent libraries the step reads (library.R)
+    eng$meta_before <- NULL
+    if (step$type %in% c("data", "proc")) {
+      lib_prepare(eng, step)
+    }
     # syntax-check mode: PROC CONTENTS runs on (OUT= with 0 observations below)
     if (isTRUE(eng$syntax_check)) {
       eng$check_tr <- NULL
@@ -833,6 +838,29 @@ engine_exec_steps <- function(eng, text, line) {
         eng$script[[node]]$check <- TRUE
         next
       }
+    }
+    if (step$type == "proc" && step$name == "copy") {
+      for (t in step$titles) {
+        engine_global(eng, t)
+      }
+      eng$steps <- c(
+        eng$steps,
+        list(list(
+          code = untranslated_code("PROC COPY", step$line),
+          level = "PROC",
+          reasons = "PROC COPY",
+          line = step$line,
+          outputs = character(),
+          meta = list()
+        ))
+      )
+      script_record(eng, step, text, line)
+      if (eng$execute) {
+        rt_reset(rt)
+        log_boundary(eng)
+        engine_copy(eng, step)
+      }
+      next
     }
     if (step$type == "proc" && step$name == "datasets") {
       for (t in step$titles) {
@@ -915,6 +943,16 @@ engine_exec_steps <- function(eng, text, line) {
         form_exprs <- ds_form_exprs(eng$session, step, tr$dsform)
       }
     }
+    # the metadata the step replaces, restored for an output data set that a
+    # stopped step leaves as it was (meta_restore_kept())
+    eng$meta_before <- lapply(
+      stats::setNames(names(tr$meta), names(tr$meta)),
+      function(nm) eng$session$meta[[nm]]
+    )
+    eng$data_before <- lapply(
+      stats::setNames(tr$outputs, tr$outputs),
+      function(nm) get0(nm, envir = eng$session$work, inherits = FALSE)
+    )
     eng$session$meta[names(tr$meta)] <- tr$meta
     eng$session$unordered <- setdiff(eng$session$unordered, tr$outputs)
     if (length(tr$outputs) > 0) {
@@ -987,6 +1025,11 @@ engine_exec_steps <- function(eng, text, line) {
     # the end of the step (step_layer.R): the merge of a procedure result,
     # the end-of-step log, the listing, the destinations, SYSERR
     step_finish(eng, step, tr, env, sc_empty)
+    # the members of permanent libraries the step wrote (a member that
+    # existed before a stopped step is kept, step_finish_kept())
+    lib_flush(eng)
+    eng$meta_before <- NULL
+    eng$data_before <- NULL
     # the procedure form re-run from its SAS text: its function must have
     # given the same values (options(sasonr.check_form = TRUE))
     ds_form_check_rerun(eng$session)
@@ -1557,7 +1600,11 @@ engine_global <- function(eng, g) {
         g$line
       )
     }
-    eng$session$libs[[g$ref]] <- list(engine = g$engine, path = g$path)
+    eng$session$libs[[g$ref]] <- list(
+      engine = g$engine,
+      path = g$path,
+      readonly = isTRUE(g$readonly)
+    )
     lib_drop_members(eng$session, g$ref)
     log_emit(eng, id = "lib.assigned", ref = toupper(g$ref))
     log_emit(eng, id = "lib.engine", engine = g$engine)
@@ -2264,7 +2311,7 @@ work_disp_names <- function(vars, m, member) {
 
 # The sasonr_result of an engine.
 engine_result <- function(eng) {
-  out <- lapply(as.list(eng$session$work), function(df) {
+  out <- lapply(mget(work_members(eng$session), envir = eng$session$work), function(df) {
     dplyr::mutate(df, dplyr::across(dplyr::where(is.character), chr_rtrim))
   })
   # column names in display case, as sas_work() gives them

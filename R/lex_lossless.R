@@ -435,9 +435,15 @@ sas_tokens <- function(code) {
       i <- k
       next
     }
-    # `.`: missing value, special missing, or a dot
+    # `.`: missing value, special missing, or a dot; after IN written next to
+    # it (`in.ae`) the dot of a two-level name with the libref IN (lex.R)
     if (c == 46L) {
-      if (value_position()) {
+      libref_in <- !is.na(last_kind) &&
+        last_kind == "name" &&
+        tolower(last_value) == "in" &&
+        i > 1L &&
+        is_name_char(cp[i - 1L])
+      if (value_position() && !libref_in) {
         if ((is_alpha(nx)) && !is_name_char(at(i + 2L))) {
           emit("missing", paste0(".", toupper(intToUtf8(nx))), i, i, i + 1L)
           i <- i + 2L

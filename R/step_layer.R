@@ -33,10 +33,40 @@ step_finish <- function(eng, step, tr, env, sc_empty = character()) {
   }
   stopped <- step_finish_outputs(eng, step, tr, env, sc_empty)
   step_finish_log(eng, step, tr, env, stopped)
+  step_finish_kept(eng)
   html_out <- step_finish_destinations(eng, step, tr, env)
   step_finish_status(eng, env, stopped, null = isTRUE(step$null))
   # the subscribers of the session events (the results page, ide_hooks.R)
   session_emit("step_finished", eng$session, html_out)
+  invisible()
+}
+
+# The output data sets that existed before a stopped step (their WARNING
+# that they were not replaced follows their "may be incomplete" WARNING,
+# log_emit_datasets()): their data and metadata as before the step.
+step_finish_kept <- function(eng) {
+  step_restore_outputs(eng, eng$stop_kept %||% character())
+  eng$stop_kept <- NULL
+  invisible()
+}
+
+# Output data sets `outputs` as they were before the step: a member of a
+# permanent library as the session last read or wrote it (or not in the
+# session), a WORK member as before (or removed when it is new).
+step_restore_outputs <- function(eng, outputs) {
+  for (nm in outputs) {
+    if (grepl(".", nm, fixed = TRUE)) {
+      meta_restore_kept(eng, nm)
+    } else if (!is.null(eng$data_before[[nm]])) {
+      assign(nm, eng$data_before[[nm]], envir = eng$session$work)
+      eng$session$meta[[nm]] <- eng$meta_before[[nm]]
+    } else if (nm %in% names(eng$data_before)) {
+      if (exists(nm, envir = eng$session$work, inherits = FALSE)) {
+        rm(list = nm, envir = eng$session$work)
+      }
+      eng$session$meta[[nm]] <- NULL
+    }
+  }
   invisible()
 }
 
@@ -68,6 +98,20 @@ step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
     }
   }
   stopped <- step$type == "data" && isTRUE(rt$stop_step)
+  # an output data set that existed before the step is not replaced by a
+  # stopped step ("was not replaced because this step was stopped", after the
+  # "may be incomplete" WARNING; step_finish_kept())
+  eng$stop_kept <- character()
+  if (stopped) {
+    for (nm in tr$outputs) {
+      existed <- if (grepl(".", nm, fixed = TRUE)) {
+        stopped_output_exists(eng, nm)
+      } else {
+        !is.null(eng$data_before[[nm]])
+      }
+      if (existed) eng$stop_kept <- c(eng$stop_kept, nm)
+    }
+  }
   if (stopped) {
     # An execution-time ERROR that stops the step (SYMGET): the step ends
     # after the current observation and keeps what was written ("WARNING: The
@@ -79,6 +123,7 @@ step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
       logical(1)
     )
     if (any(big)) {
+      step_restore_outputs(eng, tr$outputs)
       abort_unsupported(
         "an execution-time ERROR that stops a DATA step with more than one observation",
         step$line
@@ -86,12 +131,14 @@ step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
     }
     if (isTRUE(step$null_mixed)) {
       # what a stopped `data a _null_;` step does is not implemented
+      step_restore_outputs(eng, tr$outputs)
       abort_unsupported(
         "an execution-time ERROR that stops a DATA step with _NULL_ among other output data sets",
         step$line
       )
     }
     if (!identical(eng$on_error, "sas")) {
+      step_restore_outputs(eng, tr$outputs)
       abort_runtime("an execution-time ERROR stopped the DATA step", step$line)
     }
     eng$status <- "error"

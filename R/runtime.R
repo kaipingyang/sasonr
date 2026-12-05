@@ -2237,13 +2237,14 @@ sas_rt_put_rows <- function(lines, guards, n = NULL) {
 
 # Data sets ---------------------------------------------------------------
 
-#' A member of a read-only library (LIBNAME) as a data frame
+#' A member of a permanent library (LIBNAME) as a data frame
 #'
-#' The member was read when the step was analysed (library.R).
+#' The member was loaded into the session's store when the step was analysed
+#' (library.R).
 #' @export
 #' @keywords internal
 sas_rt_lib_member <- function(name) {
-  d <- .active$session$lib_members[[name]]$data
+  d <- get0(name, envir = .active$session$work, inherits = FALSE)
   if (is.null(d)) {
     abort_runtime(paste0("data set ", toupper(name), " is not read"))
   }
@@ -2266,7 +2267,7 @@ sas_rt_ds <- function(
   obs = NULL
 ) {
   d <- if (is.data.frame(work)) work else work[[name]]
-  # a member of a read-only library (library.R)
+  # a member of a permanent library (library.R)
   if (is.null(d) && grepl(".", name, fixed = TRUE)) {
     d <- sas_rt_lib_member(name)
   }

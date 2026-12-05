@@ -30,6 +30,11 @@ engine_sql <- function(eng, st) {
     # PROC SQL writes no "Missing values were generated" NOTE (log_close_order)
     log_step_close(eng, "sql", notes = rt_notes_on() && isTRUE(eng$step_notes))
   })
+  # the members of permanent libraries the statement reads (library.R)
+  if (identical(st$kind, "create_view") && length(lib_step_refs(st$query))) {
+    abort_unsupported("a PROC SQL view of a member of a permanent library", st$line)
+  }
+  lib_prepare(eng, st)
   switch(
     st$kind,
     select = sql_stmt_select(eng, st),
@@ -88,6 +93,8 @@ engine_sql <- function(eng, st) {
     },
     abort_unsupported(paste0("PROC SQL ", toupper(st$kind)), st$line)
   )
+  # the members of permanent libraries the statement wrote
+  lib_flush(eng)
   invisible()
 }
 
@@ -306,7 +313,7 @@ sql_sort_info <- function(eng, q, out, remerge = FALSE) {
   if (
     length(q$from) == 1L &&
       identical(q$from[[1]]$kind, "table") &&
-      !is.null(eng$session$meta[[tolower(q$from[[1]]$name)]]$sortedby)
+      !is.null(eng$session$meta[[tolower(q$from[[1]]$name)]][["sortedby", exact = TRUE]])
   ) {
     return("unknown")
   }

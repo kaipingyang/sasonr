@@ -112,7 +112,7 @@ sql_dict_name <- function(libref, name) {
 sql_dict_members <- function(eng) {
   s <- eng$session
   out <- list()
-  for (nm in ls(s$work)) {
+  for (nm in work_members(s)) {
     d <- get(nm, envir = s$work)
     m <- s$meta[[nm]]
     if (is.null(m)) {
@@ -167,7 +167,7 @@ sql_dict_data <- function(eng, kind, line) {
       npos[num] <- c(0, cumsum(len[num]))[seq_len(sum(num))]
       off <- sum(len[num])
       npos[!num] <- off + c(0, cumsum(len[!num]))[seq_len(sum(!num))]
-      sb <- me$sortedby$vars
+      sb <- me[["sortedby", exact = TRUE]]$vars
       for (j in seq_along(vars)) {
         v <- vars[j]
         rows[[length(rows) + 1L]] <- list(

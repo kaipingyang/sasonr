@@ -33,6 +33,15 @@ parse_contents_opts <- function(p, line, what) {
         if (o == "data" && opts$data$name == "_all_") {
           abort_unsupported("CONTENTS DATA=_ALL_", oline)
         }
+        if (o == "data" && !is.null(opts$data$libref)) {
+          abort_unsupported(
+            paste0(
+              what,
+              " of a member of a permanent library (its sort information and host fields are not read)"
+            ),
+            oline
+          )
+        }
         next
       }
       v <- tolower(parse_opt_value(p, o, oline))
@@ -969,7 +978,7 @@ engine_datasets <- function(eng, step) {
     eng$session$meta[[nm]] <- NULL
   }
   if (isTRUE(step$options$kill)) {
-    for (nm in sort(ls(eng$session$work))) {
+    for (nm in work_members(eng$session)) {
       note(sprintf("NOTE: Deleting WORK.%s (memtype=DATA).", toupper(nm)))
       drop_ds(nm)
     }
@@ -1009,7 +1018,7 @@ engine_datasets <- function(eng, step) {
       s$stmt,
       run = NULL,
       delete = {
-        members <- ls(eng$session$work)
+        members <- work_members(eng$session)
         for (it in s$items) {
           nms <- switch(
             it$kind,
@@ -1079,7 +1088,7 @@ engine_datasets <- function(eng, step) {
         if (!is.null(s$label)) {
           eng$session$meta[[cur]]$memlabel <- s$label
         }
-        eng$session$meta[[cur]]$sortedby <- eng$session$meta[[cur]]$sortedby
+        eng$session$meta[[cur]]$sortedby <- eng$session$meta[[cur]][["sortedby", exact = TRUE]]
       },
       length_ignored = note(
         "NOTE: The LENGTH attribute cannot be changed and is therefore being ignored."
@@ -1443,6 +1452,9 @@ parse_delete_options <- function(p, line, pname) {
       advance(p, 2L)
       while (tk_type(p) == "name" && !is_op(p, "=", 1L)) {
         r <- parse_ds_ref(p, "input")
+        if (!is.null(r$libref)) {
+          abort_unsupported("PROC DELETE of a member of a permanent library", r$line)
+        }
         items <- c(items, list(list(kind = "name", name = r$name)))
       }
       next
