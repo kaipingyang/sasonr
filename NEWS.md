@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* Long DATA steps run in time proportional to their length again: reading
+  HEX16., HEXw. and E8601TM. values and the INTNX alignment and WEEKDAY
+  checks no longer prepare an error for every call. A 432-line step with
+  about 400 OUTPUT statements went from minutes to seconds.
+
 # sasonr 0.1.0
 
 The first numbered version. sasonr is in early development and not on CRAN
