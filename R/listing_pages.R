@@ -60,34 +60,41 @@ lst_paginate <- function(lst, o, first, line = NULL) {
   }
   kind <- ifelse(mark, substr(x, 3L, 3L), "")
   titles <- character()
-  out <- character()
-  page <- integer()
+  # pages collected as pieces and combined once, the lines of the current page
+  # in a buffer (a c() per line and per page took time n^2 in the lines)
+  out <- list()
+  n_out <- 0L
+  page <- integer(length(x))
+  np <- 0L
+  page_text <- FALSE
   flush <- function() {
-    nz <- page[nzchar(x[page])]
+    pg <- page[seq_len(np)]
+    nz <- pg[nzchar(x[pg])]
     if (!length(nz)) {
       return()
     }
-    body <- lst_sub(lst, page[page >= nz[1] & page <= nz[length(nz)]])
+    body <- lst_sub(lst, pg[pg >= nz[1] & pg <= nz[length(nz)]])
     p <- if (length(titles)) lst_c(lst_lines(c(titles, "")), body) else body
     if (isTRUE(o$center)) {
       p <- lst_center(p, o$linesize)
     }
-    out <<- c(
-      out,
-      lst_page_mark(o$formdlim, o$linesize, first && !length(out)),
-      as.character(p)
-    )
+    out[[n_out + 1L]] <<- lst_page_mark(o$formdlim, o$linesize, first && n_out == 0L)
+    out[[n_out + 2L]] <<- as.character(p)
+    n_out <<- n_out + 2L
   }
   for (k in seq_along(x)) {
     if (!mark[k]) {
-      page <- c(page, k)
+      np <- np + 1L
+      page[np] <- k
+      page_text <- page_text || nzchar(x[k])
       next
     }
     v <- substring(x[k], 4L)
     if (kind[k] == "p") {
       flush()
-      page <- integer()
-    } else if (!any(nzchar(x[page]))) {
+      np <- 0L
+      page_text <- FALSE
+    } else if (!page_text) {
       # TITLE lines before the first line of a page head it
       titles <- strsplit(v, "\001", fixed = TRUE)[[1]][-1]
     } else {
@@ -95,7 +102,7 @@ lst_paginate <- function(lst, o, first, line = NULL) {
     }
   }
   flush()
-  out
+  unlist(out, use.names = FALSE) %||% character()
 }
 
 # The page mark of a new page: `first` is TRUE for the first page of the

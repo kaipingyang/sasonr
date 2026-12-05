@@ -37,26 +37,27 @@ lst_lines_up <- function(lines) {
 
 lst_c <- function(...) {
   parts <- list(...)
-  out <- character()
-  units <- integer()
-  by <- logical()
-  up <- logical()
-  top <- 0L
-  for (p in parts) {
-    if (is.null(p) || !length(p)) {
-      next
-    }
-    u <- attr(p, "units", exact = TRUE)
-    if (is.null(u)) {
-      return(structure(unlist(lapply(parts, as.character)), units = NULL))
-    }
-    out <- c(out, as.character(p))
-    units <- c(units, u + top)
-    by <- c(by, attr(p, "by", exact = TRUE) %||% rep(FALSE, length(p)))
-    up <- c(up, attr(p, "up", exact = TRUE) %||% rep(FALSE, length(p)))
-    top <- top + max(c(0L, u))
+  parts <- parts[!vapply(parts, function(p) is.null(p) || !length(p), NA)]
+  if (any(vapply(parts, function(p) is.null(attr(p, "units", exact = TRUE)), NA))) {
+    return(structure(unlist(lapply(list(...), as.character)), units = NULL))
   }
-  structure(out, units = units, by = by, up = up)
+  # the pieces combined once (a c() per part took time n^2 in the parts)
+  units <- lapply(parts, function(p) attr(p, "units", exact = TRUE))
+  top <- c(0L, cumsum(unlist(lapply(units, function(u) max(c(0L, u))))))
+  structure(
+    unlist(lapply(parts, as.character), use.names = FALSE) %||% character(),
+    units = unlist(Map(`+`, units, top[seq_along(units)]), use.names = FALSE) %||% integer(),
+    by = unlist(
+      lapply(parts, function(p) attr(p, "by", exact = TRUE) %||% rep(FALSE, length(p))),
+      use.names = FALSE
+    ) %||%
+      logical(),
+    up = unlist(
+      lapply(parts, function(p) attr(p, "up", exact = TRUE) %||% rep(FALSE, length(p))),
+      use.names = FALSE
+    ) %||%
+      logical()
+  )
 }
 
 lst_marked <- function(lst) length(lst) == 0L || !is.null(attr(lst, "units", exact = TRUE))
@@ -73,16 +74,17 @@ lst_center <- function(lst, ls) {
     }
     out[i] <- paste0(strrep("-", a), " ", t, " ", strrep("-", ls - nchar(t) - 2L - a))
   }
-  for (k in unique(u)) {
-    i <- which(u == k & nzchar(trimws(out)))
-    if (!length(i)) {
-      next
-    }
-    w <- max(nchar(chr_rtrim(out[i])))
-    off <- max(
-      0L,
-      (ls - w + if (isTRUE((attr(lst, "up", exact = TRUE) %||% FALSE)[i[1]])) 1L else 0L) %/% 2L
-    )
+  if (is.null(u)) {
+    return(out)
+  }
+  # the lines of each unit found once (a which() over all lines per unit took
+  # time n^2 in the units)
+  nz <- which(nzchar(trimws(out)))
+  up <- attr(lst, "up", exact = TRUE) %||% FALSE
+  wid <- nchar(chr_rtrim(out))
+  for (i in split(nz, factor(u[nz], levels = unique(u[nz])))) {
+    w <- max(wid[i])
+    off <- max(0L, (ls - w + if (isTRUE(up[i[1]])) 1L else 0L) %/% 2L)
     if (off > 0L) out[i] <- paste0(strrep(" ", off), out[i])
   }
   out

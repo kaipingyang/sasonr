@@ -572,3 +572,38 @@ test_that("sas_rt_read_input() time grows linearly with the records", {
   expect_identical(out$e, c(0, 0, 1))
   expect_lt(t(120000) / max(t(30000), 0.05), 10)
 })
+
+test_that("lst_paginate() writes pages with titles, marks and breaks", {
+  o <- list(formdlim = "", linesize = 40L, center = FALSE)
+  lst <- lst_c(
+    lst_title_mark("T1"),
+    lst_lines(c("", "a", "b", "")),
+    lst_page_break(),
+    lst_lines(c("c")),
+    lst_page_break(),
+    lst_page_break()
+  )
+  expect_identical(lst_paginate(lst, o, TRUE), c("T1", "", "a", "b", "\f", "T1", "", "c"))
+  expect_identical(lst_paginate(lst, o, FALSE)[1], "\f")
+  expect_identical(lst_paginate(lst_lines(character()), o, TRUE), character())
+})
+
+test_that("lst_paginate() time grows linearly with the lines and pages", {
+  skip_on_cran()
+  # a c() per line and per page took time n^2 (PROC PRINT of 100,000 rows
+  # spent a third of its time there); so did lst_c() of many parts and the
+  # centring of many units
+  o <- list(formdlim = "", linesize = 80L, center = TRUE)
+  lst_of <- function(n) {
+    do.call(lst_c, rep(list(lst_lines(sprintf("row %d", 1:50)), lst_page_break()), n / 50))
+  }
+  t <- function(n) {
+    min(replicate(2, system.time(lst_paginate(lst_of(n), o, TRUE))[["elapsed"]]))
+  }
+  expect_lt(t(80000) / max(t(20000), 0.05), 10)
+  tc <- function(k) {
+    x <- lst_lines(sprintf("%*s", seq_len(k) %% 30L, "x"))
+    min(replicate(2, system.time(lst_center(x, 80L))[["elapsed"]]))
+  }
+  expect_lt(tc(8000) / max(tc(2000), 0.01), 10)
+})
