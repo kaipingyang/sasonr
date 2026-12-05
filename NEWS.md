@@ -23,8 +23,12 @@
   instead of `NA` or an R error: `sas_f_upcase(NA_character_)` is `" "`,
   `sas_f_length(NA_character_)` is 1, `sas_f_missing(NA_character_)` is 1,
   `sas_f_index(NA_character_, "a")` is 0 and `sas_f_cats(c("a", NA), "b")` is
-  `c("ab", "b")`. The value functions (`sas_eq()`, `sas_concat()` ...) already
-  read a character `NA` as blank. A numeric `NA` stays the numeric missing
+  `c("ab", "b")`. The value functions read it as the same blank value `" "`
+  (they read it as `""` before): `sas_concat(NA_character_, "a")` is `" a"`,
+  `sas_min_op(NA_character_, "a")` is `" "`; comparisons, `sas_in()` and
+  `sas_between()` ignore trailing blanks, so they give the same results as
+  before except colon comparisons (`sas_eq(NA_character_, "a", colon =
+  TRUE)` is 0). A numeric `NA` stays the numeric missing
   value, and the empty string `""` stays a value of length zero.
 
 * PROC SQL resolves qualified column names as documented for table aliases:

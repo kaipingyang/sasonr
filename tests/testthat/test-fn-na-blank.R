@@ -263,3 +263,41 @@ test_that("character NA through sas_rt_fcall() and inside a submission", {
   r <- sas_run("data a; length x $3; x = ''; r1 = lengthc(x); r2 = upcase(x); run;")
   expect_identical(r$work$a$r1, 3)
 })
+
+# The value layer (R/values.R): one call per character argument.
+na_blank_value_calls <- list(
+  list("sas_eq", list("a", "b"), 1L),
+  list("sas_eq", list("a", "b"), 2L),
+  list("sas_eq", list("ab", "a", colon = TRUE), 1L),
+  list("sas_eq", list("ab", "a", colon = TRUE), 2L),
+  list("sas_ne", list("a", "b"), 1L),
+  list("sas_lt", list("a", "b"), 1L),
+  list("sas_le", list("a", "b"), 2L),
+  list("sas_gt", list("a", "b"), 1L),
+  list("sas_ge", list("a", "b"), 2L),
+  list("sas_in", list("a", c("a", "b")), 1L),
+  list("sas_in", list("a", c("a", "b")), 2L),
+  list("sas_between", list("b", "a", "c"), 1L),
+  list("sas_between", list("b", "a", "c"), 2L),
+  list("sas_between", list("b", "a", "c"), 3L),
+  list("sas_concat", list("a", "b"), 1L),
+  list("sas_concat", list("a", "b"), 2L),
+  list("sas_max_op", list("a", "b"), 1L),
+  list("sas_min_op", list("a", "b"), 2L),
+  list("sas_by_first", list(c("a", "b", "b")), 1L),
+  list("sas_by_last", list(c("a", "b", "b")), 1L),
+  list("sas_as_char", list("ab", 3), 1L),
+  list("sas_as_char", list("ab", c(1, 3)), 1L)
+)
+
+test_that("the value layer reads a character NA as the blank value", {
+  for (cl in na_blank_value_calls) {
+    f <- getExportedValue("sasonr", cl[[1]])
+    k <- cl[[3]]
+    with_na <- cl[[2]]
+    with_na[[k]][length(with_na[[k]])] <- NA_character_
+    with_blank <- cl[[2]]
+    with_blank[[k]][length(with_blank[[k]])] <- " "
+    expect_identical(do.call(f, with_na), do.call(f, with_blank), info = paste(cl[[1]], k))
+  }
+})

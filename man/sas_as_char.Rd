@@ -28,7 +28,7 @@ than one; a cut inside such a character is not supported and fails.
 \item A number is first written with the format BEST12., right-aligned in 12
 characters (the documented conversion).
 \item A missing number (\code{NA_real_}, or a logical \code{NA}) is written with BEST12.,
-as \code{.} right-aligned; a character \code{NA} is the blank value.
+as \code{.} right-aligned; a character \code{NA} is the blank value \code{" "}.
 }
 }
 \examples{

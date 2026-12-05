@@ -23,7 +23,9 @@ also takes numbers); a value of length 1 is recycled.}
 \description{
 \code{sas_concat(x, y)} is the SAS operator \code{x || y}: the values joined as they
 are, trailing blanks included. A number is first written with the format
-BEST12., right-aligned in 12 characters (the documented conversion).
+BEST12., right-aligned in 12 characters (the documented conversion). A
+character \code{NA} is the blank value \code{" "}: \code{sas_concat(NA_character_, "a")}
+is \code{" a"}.
 }
 \details{
 There is no infix form: SAS's \code{||} binds more loosely than arithmetic

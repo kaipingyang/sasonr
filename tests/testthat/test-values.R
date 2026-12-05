@@ -137,7 +137,7 @@ test_that("concatenation, MIN and MAX operators", {
   expect_identical(sas_concat("AB  ", "C"), "AB  C")
   expect_identical(sas_concat("n=", 5), "n=           5")
   expect_identical(sas_concat(NA, "x"), "           .x")
-  expect_identical(sas_concat(NA_character_, "x"), "x")
+  expect_identical(sas_concat(NA_character_, "x"), " x")
   expect_identical(sas_concat(c("a", "b"), character()), character())
   expect_identical(sas_min_op(c(NA, 3, sas_missing(".A")), 1), c(NA, 1, sas_missing(".A")))
   expect_identical(sas_max_op(c(NA, 3), 1), c(1, 3))

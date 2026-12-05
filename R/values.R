@@ -136,7 +136,7 @@ cmp_value <- function(op, x, y, colon, fn) {
 #' * The result is the number 1 (true) or 0 (false), never missing, as in a
 #'   SAS program. Use [sas_true()] to get `TRUE`/`FALSE` for `filter()` or
 #'   `if_else()`.
-#' * A character `NA` is the blank value (a SAS character value is never
+#' * A character `NA` is the blank value `" "` (a SAS character value is never
 #'   missing): `sas_eq(NA_character_, " ")` is 1.
 #'
 #' Do not subset with the result directly: `df[sas_eq(df$x, "A"), ]` indexes
@@ -633,7 +633,9 @@ sas_neg <- function(x) op_neg(num_arg(x, "x", "sas_neg"))
 #'
 #' `sas_concat(x, y)` is the SAS operator `x || y`: the values joined as they
 #' are, trailing blanks included. A number is first written with the format
-#' BEST12., right-aligned in 12 characters (the documented conversion).
+#' BEST12., right-aligned in 12 characters (the documented conversion). A
+#' character `NA` is the blank value `" "`: `sas_concat(NA_character_, "a")`
+#' is `" a"`.
 #'
 #' There is no infix form: SAS's `||` binds more loosely than arithmetic
 #' (`a || b + 1` is `a || (b + 1)`), while an R operator `%...%` binds more
@@ -669,15 +671,12 @@ sas_concat <- function(x, y) {
 }
 
 # An operand of ||: a number written with BEST12., a missing character value
-# (NA from R) as the blank value.
+# (NA from R) as the blank value (chr_blank_na()).
 as_concat_chr <- function(x) {
   if (is.numeric(x)) {
     return(sas_fmt_best(x, 12L))
   }
-  if (anyNA(x)) {
-    x[is.na(x)] <- ""
-  }
-  x
+  chr_blank_na(x)
 }
 
 #' @rdname sas_concat
@@ -841,7 +840,7 @@ dif_value <- function(x, lagged, .at = NULL) {
 #' * A number is first written with the format BEST12., right-aligned in 12
 #'   characters (the documented conversion).
 #' * A missing number (`NA_real_`, or a logical `NA`) is written with BEST12.,
-#'   as `.` right-aligned; a character `NA` is the blank value.
+#'   as `.` right-aligned; a character `NA` is the blank value `" "`.
 #'
 #' @param x A character or numeric vector.
 #' @param length The length of the variable in bytes: a whole number from
@@ -901,9 +900,7 @@ char_value <- function(x, len) {
       class = "sasonr_error"
     )
   }
-  if (anyNA(x)) {
-    x[is.na(x)] <- ""
-  }
+  x <- chr_blank_na(x)
   wide <- chr_wide(x)
   if (any(wide)) {
     return(sas_char_bytes(x, len, wide))

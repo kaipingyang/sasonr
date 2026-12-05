@@ -48,7 +48,7 @@ with blanks to its length. Characters are ordered by their bytes.
 \item The result is the number 1 (true) or 0 (false), never missing, as in a
 SAS program. Use \code{\link[=sas_true]{sas_true()}} to get \code{TRUE}/\code{FALSE} for \code{filter()} or
 \code{if_else()}.
-\item A character \code{NA} is the blank value (a SAS character value is never
+\item A character \code{NA} is the blank value \code{" "} (a SAS character value is never
 missing): \code{sas_eq(NA_character_, " ")} is 1.
 }
 
