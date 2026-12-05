@@ -226,9 +226,9 @@ dsir_facts <- function(ir, an) {
   succ <- lapply(blocks, function(b) dsir_succ(b$term))
 
   # dominators (all paths, the end-of-input edges included)
-  preds <- lapply(stats::setNames(ids, ids), function(id) {
-    ids[vapply(succ, function(s) id %in% s, NA)]
-  })
+  # predecessors from one pass over the edges (a %in% per block pair took
+  # time n^2 in the blocks of a long IF/ELSE chain)
+  preds <- dsir_preds(ids, succ)
   dom <- lapply(stats::setNames(ids, ids), function(id) if (id == ir$entry) id else ids)
   repeat {
     changed <- FALSE
@@ -794,4 +794,14 @@ dsir_level <- function(facts, an) {
   } else {
     list(level = "L1", reasons = "no cross-row state")
   }
+}
+
+# The predecessors of each block (named by `ids`, in the order of `ids`) from
+# the successor lists `succ` (parallel to `ids`): one pass over the edges.
+dsir_preds <- function(ids, succ) {
+  from <- rep(seq_along(succ), lengths(succ))
+  to <- as.character(unlist(succ, use.names = FALSE))
+  keep <- to %in% ids
+  by_to <- split(from[keep], factor(to[keep], levels = ids))
+  lapply(by_to, function(f) ids[sort(unique(f))])
 }

@@ -355,3 +355,34 @@ test_that("tidy_anchor_lines() time grows linearly with the columns", {
   }
   expect_lt(t(20000) / max(t(5000), 0.01), 10)
 })
+
+test_that("dsir_preds() gives the predecessors a %in% per block pair gave", {
+  # an IF/ELSE chain: each test block branches to its THEN block and the next
+  # test; every THEN block jumps to the end; a duplicate edge and an exit
+  chain <- function(n) {
+    ids <- c(paste0("t", seq_len(n)), paste0("s", seq_len(n)), "end")
+    succ <- c(
+      lapply(seq_len(n), function(k) c(paste0("s", k), if (k < n) paste0("t", k + 1L) else "end")),
+      lapply(seq_len(n), function(k) "end"),
+      list(c("t1", "t1", "exit"))
+    )
+    list(ids = ids, succ = succ)
+  }
+  g <- chain(30)
+  ref <- lapply(stats::setNames(g$ids, g$ids), function(id) {
+    g$ids[vapply(g$succ, function(s) id %in% s, NA)]
+  })
+  expect_identical(dsir_preds(g$ids, g$succ), ref)
+  expect_identical(dsir_preds(character(), list()), stats::setNames(list(), character()))
+})
+
+test_that("dsir_preds() time grows linearly with the blocks", {
+  skip_on_cran()
+  # a %in% per block pair took time n^2 in a long IF/ELSE chain
+  t <- function(n) {
+    ids <- paste0("b", seq_len(n))
+    succ <- lapply(seq_len(n), function(k) ids[c(k %% n + 1L, (k + 1L) %% n + 1L)])
+    min(replicate(3, system.time(dsir_preds(ids, succ))[["elapsed"]]))
+  }
+  expect_lt(t(40000) / max(t(10000), 0.01), 10)
+})
