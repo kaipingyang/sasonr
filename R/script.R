@@ -848,22 +848,40 @@ script_tidy_code <- function(tr) {
   if (any(c("work", ".log", ".lst", ".meta", ".symtab", ".titles") %in% nm)) {
     return(NULL)
   }
-  lines <- character()
+  lines <- vector("list", length(items))
   anchors <- list()
-  for (it in items) {
+  at <- 0L
+  for (j in seq_along(items)) {
+    it <- items[[j]]
     txt <- cg_emit(cg_backend(), it)
-    for (a in tidy_mutate_at(it, tr$disp)) {
-      k <- grep(paste0("^ +", a$name, " = "), txt)
-      if (!length(k) && length(txt) == 1L) {
-        k <- 1L
-      }
-      if (length(k)) {
-        anchors[[length(anchors) + 1L]] <- c(line = a$line, col = a$col, at = length(lines) + k[1])
+    ats <- tidy_mutate_at(it, tr$disp)
+    ks <- tidy_anchor_lines(vapply(ats, function(a) a$name, ""), txt)
+    for (i in seq_along(ats)) {
+      a <- ats[[i]]
+      k <- ks[i]
+      if (!is.na(k)) {
+        anchors[[length(anchors) + 1L]] <- c(line = a$line, col = a$col, at = at + k)
       }
     }
-    lines <- c(lines, txt)
+    lines[[j]] <- txt
+    at <- at + length(txt)
   }
-  list(code = paste(lines, collapse = "\n"), anchors = anchors)
+  list(code = paste(unlist(lines, use.names = FALSE), collapse = "\n"), anchors = anchors)
+}
+
+# The line of `txt` (laid-out code) that assigns each column of `names`
+# (`  name = ...`, the first one), the only line of a one-line item, else NA.
+# The assigned names are read once: a grep() per column made a step of n
+# columns take time n^2.
+tidy_anchor_lines <- function(names, txt) {
+  lhs <- rep(NA_character_, length(txt))
+  hit <- grepl("^ +[^ ]+ = ", txt)
+  lhs[hit] <- sub("^ +([^ ]+) = .*$", "\\1", txt[hit])
+  k <- match(names, lhs)
+  if (length(txt) == 1L) {
+    k[is.na(k)] <- 1L
+  }
+  k
 }
 
 tidy_dplyr_verbs <- c(
