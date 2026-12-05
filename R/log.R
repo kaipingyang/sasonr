@@ -953,9 +953,19 @@ log_step_close <- function(eng, kind, tr = NULL, env = NULL, stopped = FALSE, no
     )
     # the messages written for the step as a whole, not while it ran (the IDE
     # layer places those without a place of their own at the step's first line)
-    if (part != "run" && length(eng$events) > n0) {
-      eng$program$step_end_seq <- c(eng$program$step_end_seq, seq(n0 + 1L, length(eng$events)))
+    if (part != "run") {
+      log_step_end_mark(eng, n0)
     }
+  }
+  invisible()
+}
+
+# The events written since there were `n0` are messages for the step as a
+# whole (`step_end_seq`, see ide_diag_model()).
+log_step_end_mark <- function(eng, n0) {
+  n <- length(eng$events)
+  if (n > n0) {
+    eng$program$step_end_seq <- c(eng$program$step_end_seq, seq(n0 + 1L, n))
   }
   invisible()
 }

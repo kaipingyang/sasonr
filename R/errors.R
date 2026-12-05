@@ -783,6 +783,8 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
   # the script runs the step again from its source (sas_step_error())
   err_step_stopped(eng, text, names(rec$outputs) %||% character())
   kept <- FALSE
+  # the output data sets: messages for the step as a whole
+  n0 <- length(eng$events)
   for (nm in names(rec$outputs)) {
     old <- stopped_output_exists(eng, nm)
     m <- rec$outputs[[nm]]
@@ -795,6 +797,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
       engine_empty_dataset(eng, nm, m)
     }
   }
+  log_step_end_mark(eng, n0)
   eng$meta_before <- NULL
   # _LAST_: the new output of the stopped DATA step; after a data set that was
   # kept, the output of a stopped PROC or a stopped in-place PROC SORT: not

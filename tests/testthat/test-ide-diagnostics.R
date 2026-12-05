@@ -400,3 +400,15 @@ test_that("a message written for a step as a whole is at the step's first line",
     c("data trial(rename=(weight=wt));", "  var arm weight;")
   )
 })
+
+test_that("the data set of a stopped step is at the step's first line", {
+  local_ide_clean()
+  prog <- paste0(
+    "data b;\n  x = 1;\nrun;\n",
+    "data a;\n  set b(keep=x zz);\n  input y;\n  datalines;\n1\n;\nrun;\n"
+  )
+  d <- sas_markers(sas_run(on_error = "sas", prog))
+  expect_identical(d$type, c("ERROR", "WARNING"))
+  expect_match(d$message[[2]], "may be incomplete", fixed = TRUE)
+  expect_identical(d$line, c(5L, 4L))
+})

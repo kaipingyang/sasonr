@@ -33,6 +33,9 @@
 * Writing one number with a fixed number of decimals (w.d and the PROC
   tables that write values one at a time) is about 2.5 times faster.
 
+* `sas_markers()`: the "may be incomplete" WARNING of a step stopped by an
+  ERROR points to the first line of the step, not to the last line read.
+
 * Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
   their lengths, formats, informats, labels and data set label, and DATA
   steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to

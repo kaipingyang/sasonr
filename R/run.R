@@ -1362,6 +1362,9 @@ engine_check_step <- function(eng, step) {
     # an output data set: a new one gets 0 observations and 0 variables and
     # becomes _LAST_, an existing one is kept; `stopped`: as in a stopped step
     out_ds <- function(nm, stopped = FALSE) {
+      # messages for the step as a whole
+      n0 <- length(eng$events)
+      on.exit(log_step_end_mark(eng, n0), add = TRUE)
       if (stopped) {
         log_emit(eng, id = "ds.incomplete", name = toupper(nm), nobs = 0L, nvar = 0L)
       } else if (notes_on) {
