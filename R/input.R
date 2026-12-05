@@ -519,7 +519,9 @@ sas_rt_read_input <- function(inf, spec, end_var = NULL) {
       break
     }
     rows[[length(rows) + 1L]] <- rec
-    ends <- c(ends, sas_rt_input_at_end(inf))
+    # assigned past the end (R grows the vector in place); a c() per record
+    # took time n^2 in the records
+    ends[[length(rows)]] <- sas_rt_input_at_end(inf)
     sas_rt_input_iter_end(inf)
   }
   cols <- lapply(names(vars), function(v) {

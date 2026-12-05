@@ -536,3 +536,39 @@ test_that("parse_datalines() time grows linearly with the data lines", {
   }
   expect_lt(t(80000) / max(t(20000), 0.01), 10)
 })
+
+test_that("sas_rt_read_input() time grows linearly with the records", {
+  skip_on_cran()
+  # END= values were appended with c() per record: time n^2 in the records
+  # (100,000 DATALINES records spent minutes there); the record reader is a
+  # stub here, so the loop itself is timed
+  local_mocked_bindings(
+    sas_rt_input_stmt = function(inf, vars, spec) {
+      if (inf$r >= inf$nrec) {
+        rlang::abort("end", class = "sasonr_stop")
+      }
+      inf$r <- inf$r + 1L
+      vars$x <- inf$r
+      vars
+    },
+    sas_rt_input_at_end = function(inf) as.numeric(inf$r >= inf$nrec)
+  )
+  spec <- list(items = list(list(k = "var", name = "x", char = FALSE)))
+  t <- function(n) {
+    min(replicate(2, {
+      inf <- new.env()
+      inf$r <- 0L
+      inf$nrec <- n
+      inf$hold <- ""
+      system.time(out <- sas_rt_read_input(inf, spec, end_var = "e"))[["elapsed"]]
+    }))
+  }
+  inf <- new.env()
+  inf$r <- 0L
+  inf$nrec <- 3L
+  inf$hold <- ""
+  out <- sas_rt_read_input(inf, spec, end_var = "e")
+  expect_identical(out$x, c(1, 2, 3))
+  expect_identical(out$e, c(0, 0, 1))
+  expect_lt(t(120000) / max(t(30000), 0.05), 10)
+})
