@@ -1205,11 +1205,20 @@ parse_sql_prefix <- function(p, min_bp = 1L) {
   }
   if (tk_type(p, 1L) == "dot" && tk_type(p, 2L) == "name" && tk_adjacent(p, 0L, 1L)) {
     tab <- low
+    tab_text <- tk_val(p)
     advance(p, 2L)
     nm <- tk_low(p)
     text <- tk_val(p)
     advance(p)
-    return(list(node = "col", table = tab, name = nm, text = text, line = line, col = col))
+    return(list(
+      node = "col",
+      table = tab,
+      name = nm,
+      text = text,
+      table_text = tab_text,
+      line = line,
+      col = col
+    ))
   }
   advance(p)
   list(node = "col", table = NULL, name = low, text = tk_val(p, -1L), line = line, col = col)

@@ -648,3 +648,130 @@ test_that("DICTIONARY.COLUMNS and TABLES describe the WORK members", {
     class = "sasonr_unsupported"
   )
 })
+
+test_that("a qualifier names the correlation name first, then the real table name", {
+  ab <- c(
+    "data a; input id x; datalines;",
+    "1 10",
+    "2 20",
+    "3 30",
+    "4 40",
+    ";",
+    "run;",
+    "data b; input id y; datalines;",
+    "2 200",
+    "3 300",
+    "5 500",
+    ";",
+    "run;"
+  )
+  q <- function(sql) run_sql(c(ab, "proc sql;", paste0("create table t as ", sql, ";"), "quit;"))
+  # `a` is the correlation name of the unaliased table, not the alias `c`
+  r <- q("select c.id, c.x from a, a as c where a.id = c.id")
+  expect_equal(r$work$t$x, c(10, 20, 30, 40))
+  r <- q("select a2.id, a2.x from a as a2, a where a.id = a2.id")
+  expect_equal(r$work$t$x, c(10, 20, 30, 40))
+  r <- q("select c.id, c.x from a inner join a as c on a.id = c.id")
+  expect_equal(r$work$t$x, c(10, 20, 30, 40))
+  # the real name qualifies an aliased table when no correlation name matches
+  r <- q("select x.id, x.x, y.y from a as x, b as y where a.id = b.id")
+  expect_equal(r$work$t$y, c(200, 300))
+  r <- q("select a.id, count(*) as n from a as x group by a.id order by a.id desc")
+  expect_equal(r$work$t$id, c(4, 3, 2, 1))
+  r <- q("select a.* from a as x")
+  expect_named(r$work$t, c("id", "x"))
+  # an alias equal to the other table's name wins over that real name
+  r <- q("select c.id, a.y from a as c, b as a where a.id = c.id")
+  expect_equal(r$work$t$y, c(200, 300))
+  # the innermost query that has a table named `a` (here by its real name)
+  r <- q("select a.id from a where exists (select 1 from a as z where z.id = a.id + 1)")
+  expect_equal(nrow(r$work$t), 0L)
+  r <- q("select o.id from a as o where exists (select 1 from b where b.id = a.id + 1)")
+  expect_equal(r$work$t$id, c(1, 2, 4))
+})
+
+test_that("every ambiguous column reference is an ERROR before any join is built", {
+  withr::local_options(sasonr.on_error = "sas")
+  ab <- c(
+    "data a; input id x; datalines;",
+    "1 10",
+    "2 20",
+    ";",
+    "run;"
+  )
+  err <- function(sql) {
+    r <- run_sql(c(ab, "proc sql;", paste0("create table t as ", sql, ";"), "quit;"))
+    expect_null(r$work$t)
+    grep("^ERROR", msgs(r), value = TRUE)
+  }
+  amb <- function(v) paste0("ERROR: Ambiguous reference, column ", v, " is in more than one table.")
+  expect_identical(
+    err("select x, x + 1 as y from a, a as c where id = 1 and id > 0"),
+    amb(c("x", "x", "id", "id"))
+  )
+  expect_identical(
+    err("select x from a inner join a as c on id = c.id where x > 0"),
+    amb(c("id", "x", "x"))
+  )
+  expect_identical(
+    err("select a.id from a as c, a as d where x = 1"),
+    c("ERROR: Column a.id was found in more than one table in the same scope.", amb("x"))
+  )
+  expect_identical(err("select c.id from a, a as c where c.id = a.id order by x"), amb("x"))
+  # a column found nowhere follows the ambiguous ones
+  expect_identical(
+    err("select nosuch, x from a, a as c"),
+    c(amb("x"), "ERROR: The following columns were not found in the contributing tables: nosuch.")
+  )
+})
+
+test_that("a correlation name without the column falls back to the real name of its query level only", {
+  withr::local_options(sasonr.on_error = "sas")
+  ab <- c(
+    "data a; input id x; datalines;",
+    "1 10",
+    "2 20",
+    ";",
+    "run;",
+    "data b; input id y; datalines;",
+    "2 200",
+    ";",
+    "run;"
+  )
+  q <- function(sql) run_sql(c(ab, "proc sql;", paste0("create table t as ", sql, ";"), "quit;"))
+  # `a` is the alias of b, which has no x: the table named a of the same level
+  r <- q("select a.x from a as x, b as a")
+  expect_equal(r$work$t$x, c(10, 20))
+  r <- q("select id from a as o where exists (select 1 from b as a, a as z where a.x = 20)")
+  expect_equal(r$work$t$id, c(1, 2))
+  # never a table of an enclosing query
+  r <- q("select id from a where exists (select 1 from b as a where a.x = 10)")
+  expect_null(r$work$t)
+  expect_identical(
+    grep("^ERROR", msgs(r), value = TRUE),
+    "ERROR: Column x could not be found in the table/view identified with the correlation name A."
+  )
+  # the same rule at the level of an enclosing query
+  r <- q(
+    "select o.id from a as o, b as a where exists (select 1 from b as c where c.id = a.x / 10)"
+  )
+  expect_equal(r$work$t$id, 2)
+  # the correlation name of an in-line view is written as it is
+  r <- q("select a.x from (select id from a) as a")
+  expect_identical(
+    grep("^ERROR", msgs(r), value = TRUE),
+    "ERROR: Column x could not be found in the table/view identified with the correlation name a."
+  )
+})
+
+test_that("an ambiguous reference over large tables fails without a cartesian product", {
+  withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = FALSE)
+  n <- 100000
+  a <- tibble::tibble(id = as.numeric(seq_len(n)), x = as.numeric(seq_len(n) %% 7))
+  sql <- function(q) sas_run(paste("proc sql; create table t as", q, "; quit;"), work = list(a = a))
+  r <- sql("select c.id from a, a as c where x = 3")
+  expect_true(any(grepl("^ERROR: Ambiguous reference, column x", msgs(r))))
+  # the qualifier names the unaliased table: an equijoin
+  r <- sql("select c.id from a, a as c where a.id = c.id")
+  expect_equal(nrow(r$work$t), n)
+})

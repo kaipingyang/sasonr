@@ -1,5 +1,21 @@
 # sasonr (development version)
 
+* PROC SQL resolves qualified column names as documented for table aliases:
+
+  * A qualifier names the table with that correlation name: its alias, or
+    the table name when the table has no alias. `from a, a as c where
+    a.id = c.id` is a join of the two copies, not an ambiguous reference.
+  * When no table has that correlation name, or that table lacks the
+    column, the qualifier names the table with that real name at the same
+    query level (`select a.x from a as t`). Two such tables give the ERROR
+    "Column a.x was found in more than one table in the same scope."
+  * A correlation name whose table lacks the column gives the ERROR "Column
+    x could not be found in the table/view identified with the correlation
+    name A." It no longer matches a column of an enclosing query.
+  * Every ambiguous reference of a statement is reported before any join is
+    built, so a large self-join with an ambiguous column fails at once.
+    Columns that are not found are reported after them.
+
 * Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
   their lengths, formats, informats, labels and data set label, and DATA
   steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to

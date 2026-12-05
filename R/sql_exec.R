@@ -32,6 +32,8 @@ sql_empty_rel <- function(n = 1L) {
 # A WORK data set (or view) as a relation, with data set options applied.
 sql_table_rel <- function(src, eng, outer) {
   name <- src$name
+  # the correlation name; the member name also qualifies its columns when no
+  # table of the scope has it as correlation name (sql_col_match())
   quals <- src$alias %||% src$member %||% name
   dict <- sql_dict_name(src$libref, name)
   if (!is.null(dict)) {
@@ -58,6 +60,7 @@ sql_table_rel <- function(src, eng, outer) {
       res <- sql_query(eng$session$views[[name]], eng)
       res$cols <- lapply(res$cols, function(c) {
         c$quals <- quals
+        c$tname <- name
         c
       })
       return(res)
@@ -87,7 +90,8 @@ sql_table_rel <- function(src, eng, outer) {
       id = id,
       name = out_names[j],
       disp = if (out_names[j] == v) (m$disp[[v]] %||% v) else out_names[j],
-      quals = unique(c(quals, name)),
+      quals = quals,
+      tname = src$member %||% name,
       type = if (char) "char" else "num",
       len = m$len[[v]] %||% meta_default(d[[v]]),
       format = m$formats[[v]],
@@ -152,12 +156,276 @@ sql_source_rel <- function(src, eng, outer) {
       quals <- src$alias %||% character()
       res$cols <- lapply(res$cols, function(c) {
         c$quals <- quals
-        c$id <- c$id
+        c$inline <- TRUE
         c
       })
       res
     },
-    join = sql_join(src, eng, outer)
+    join = sql_tree_rel(sql_source_tree(src, eng, outer), eng, outer)
+  )
+}
+
+# A FROM item before any join is built: a table or subquery as `rel`; a join
+# as its operands (`lhs`, `rhs`), the join (`join`) and its ON condition.
+sql_source_tree <- function(src, eng, outer) {
+  if (identical(src$kind, "join")) {
+    return(list(
+      join = src,
+      on = src$on,
+      lhs = sql_source_tree(src$lhs, eng, outer),
+      rhs = sql_source_tree(src$rhs, eng, outer)
+    ))
+  }
+  list(rel = sql_source_rel(src, eng, outer))
+}
+
+sql_tree_cols <- function(t) {
+  if (is.null(t$join)) t$rel$cols else c(sql_tree_cols(t$lhs), sql_tree_cols(t$rhs))
+}
+
+# Bind the column references of the ON conditions of a FROM item (operands
+# first: the order in which the conditions are written).
+sql_tree_bind <- function(t, errs) {
+  if (is.null(t$join)) {
+    return(t)
+  }
+  t$lhs <- sql_tree_bind(t$lhs, errs)
+  t$rhs <- sql_tree_bind(t$rhs, errs)
+  t$on <- sql_bind_cols(t$on, sql_named_cols(sql_tree_cols(t)), errs, "on")
+  t
+}
+
+# `cols` with their names read once (attribute `col_names`, passed to
+# sql_col_match() for every reference).
+sql_named_cols <- function(cols) {
+  structure(cols, col_names = vapply(cols, function(c) c$name, ""))
+}
+
+sql_tree_rel <- function(t, eng, outer) {
+  if (is.null(t$join)) {
+    return(t$rel)
+  }
+  l <- sql_tree_rel(t$lhs, eng, outer)
+  r <- sql_tree_rel(t$rhs, eng, outer)
+  sql_join_rels(l, r, t$join$type, sql_conjuncts(t$on), eng, outer)
+}
+
+# Name resolution of one query level, before any join is built. Each column
+# reference outside subqueries that names a column of `cols` gets that
+# column's id; a reference that names more than one column is an ERROR,
+# collected in `errs` (PROC SQL reports every such reference of the
+# statement). References that name no column here (columns of an enclosing
+# query, SELECT aliases) are left to sql_resolve_col().
+sql_bind_cols <- function(e, cols, errs, clause) {
+  if (!is.list(e)) {
+    return(e)
+  }
+  if (is.null(e$node)) {
+    for (k in seq_along(e)) {
+      if (is.list(e[[k]])) e[[k]] <- sql_bind_cols(e[[k]], cols, errs, clause)
+    }
+    return(e)
+  }
+  if (e$node == "col") {
+    if (!is.null(e$id)) {
+      return(e)
+    }
+    hit <- sql_col_match(cols, e$name, e$table, attr(cols, "col_names"))
+    miss <- sql_missing_msg(e, hit)
+    if (length(hit) > 1 || !is.null(miss)) {
+      errs$n <- errs$n + 1L
+      errs$msgs[[errs$n]] <- list(
+        msg = miss %||% sql_ambiguous_msg(e, hit),
+        line = e$line,
+        clause = clause,
+        kind = if (is.null(miss)) "ambiguous" else "missing"
+      )
+    } else if (length(hit) == 1) {
+      e$id <- cols[[hit]]$id
+    } else {
+      # not a column of this level: of an enclosing query, a SELECT alias, or
+      # not found (sql_raise_errs())
+      errs$unres[[length(errs$unres) + 1L]] <- list(e = e, clause = clause)
+    }
+    return(e)
+  }
+  if (e$node == "calc") {
+    return(e)
+  }
+  if (e$node %in% c("subq", "exists")) {
+    errs$subq <- TRUE
+    return(e)
+  }
+  if (e$node %in% c("in_subq", "quant")) {
+    errs$subq <- TRUE
+    e$lhs <- sql_bind_cols(e$lhs, cols, errs, clause)
+    return(e)
+  }
+  for (k in names(e)) {
+    if (is.list(e[[k]])) e[[k]] <- sql_bind_cols(e[[k]], cols, errs, clause)
+  }
+  e
+}
+
+sql_new_errs <- function() {
+  errs <- new.env(parent = emptyenv())
+  errs$n <- 0L
+  errs$msgs <- list()
+  errs$subq <- FALSE
+  errs$unres <- list()
+  errs
+}
+
+# The references of the SELECT list, GROUP BY, HAVING and ORDER BY of `q`
+# (checked only: they are resolved again when they are evaluated).
+sql_check_refs <- function(q, cols, errs) {
+  # a `t.*` that names no table is reported later, where it was before
+  items <- tryCatch(
+    sql_expand_items(q$items, list(cols = cols)),
+    sasonr_syntax_error = function(e) NULL
+  )
+  if (is.null(items)) {
+    return(invisible())
+  }
+  item_errs <- integer(length(items))
+  for (k in seq_along(items)) {
+    n0 <- errs$n
+    sql_bind_cols(items[[k]]$expr, cols, errs, "select")
+    item_errs[k] <- errs$n - n0
+  }
+  # the SELECT item a GROUP BY / ORDER BY item names (position, alias, or for
+  # ORDER BY the name of a result column); NA when it names none
+  named_item <- function(e, result_names) {
+    if (identical(e$node, "num")) {
+      k <- e$value
+      return(
+        if (is.numeric(k) && k == trunc(k) && k >= 1 && k <= length(items)) as.integer(k) else 0L
+      )
+    }
+    if (identical(e$node, "unary") && identical(e$arg$node, "num")) {
+      return(0L)
+    }
+    if (identical(e$node, "calc")) {
+      k <- which(vapply(items, function(it) identical(it$alias, e$name), logical(1)))
+      return(if (length(k)) k[1] else 0L)
+    }
+    if (identical(e$node, "col") && is.null(e$table)) {
+      if (!result_names && length(sql_col_match(cols, e$name)) > 0) {
+        return(NA_integer_)
+      }
+      k <- which(vapply(
+        items,
+        function(it) {
+          identical(it$alias, e$name) ||
+            (result_names &&
+              is.null(it$alias) &&
+              identical(it$expr$node, "col") &&
+              identical(it$expr$name, e$name))
+        },
+        logical(1)
+      ))
+      return(if (length(k)) k[1] else NA_integer_)
+    }
+    NA_integer_
+  }
+  check_item <- function(e, clause, result_names) {
+    k <- named_item(e, result_names)
+    if (is.na(k)) {
+      sql_bind_cols(e, cols, errs, clause)
+    } else if (k > 0 && item_errs[k] > 0) {
+      abort_unsupported(
+        paste0(
+          "a ",
+          toupper(clause),
+          " item naming a SELECT item with an ambiguous column reference"
+        ),
+        e$line
+      )
+    }
+  }
+  for (g in q$group) {
+    check_item(g, "group by", result_names = FALSE)
+  }
+  sql_bind_cols(q$having, cols, errs, "having")
+  for (o in q$order) {
+    check_item(o$expr, "order by", result_names = TRUE)
+  }
+  invisible()
+}
+
+# Raise the collected ERRORs of a query level: the first as the condition,
+# the others as further ERROR lines.
+sql_raise_errs <- function(errs, q, outer) {
+  if (errs$n == 0) {
+    return(invisible())
+  }
+  m <- errs$msgs
+  line <- m[[1]]$line
+  missing <- vapply(m, `[[`, "", "kind") == "missing"
+  if (any(missing & vapply(m, `[[`, "", "clause") %in% c("on", "group by", "having"))) {
+    abort_unsupported("a column missing from a correlation name in ON, GROUP BY or HAVING", line)
+  }
+  if (any(missing) && length(m) > 1) {
+    abort_unsupported("a column missing from a correlation name beside other column ERRORs", line)
+  }
+  # a reference found nowhere is reported after the ambiguous ones
+  notfound <- character()
+  aliases <- unlist(lapply(q$items, `[[`, "alias"))
+  for (u in errs$unres) {
+    e <- u$e
+    o <- outer
+    found <- FALSE
+    while (!is.null(o) && !found) {
+      hit <- sql_col_match(o$rel$cols, e$name, e$table)
+      if (!is.null(attr(hit, "missing"))) {
+        abort_unsupported(
+          "a column missing from a table of an enclosing query beside column ERRORs",
+          line
+        )
+      }
+      found <- length(hit) > 0
+      o <- o$outer
+    }
+    if (found) {
+      next
+    }
+    if (!is.null(e$table) || !u$clause %in% c("select", "where") || e$name %in% aliases) {
+      abort_unsupported("a column reference that is not found beside ambiguous references", line)
+    }
+    notfound <- union(notfound, e$text %||% e$name)
+  }
+  if (length(notfound) > 1) {
+    abort_unsupported("several columns that are not found beside ambiguous references", line)
+  }
+  # the ERRORs that subqueries of the statement would add, and the order of
+  # the ERRORs of different GROUP BY / HAVING / ORDER BY clauses, are not known
+  if (errs$subq) {
+    abort_unsupported("an ambiguous column reference in a query with subqueries", line)
+  }
+  late <- Filter(function(x) x$clause %in% c("group by", "having", "order by"), m)
+  if (
+    length(unique(vapply(late, `[[`, "", "clause"))) > 1 &&
+      length(unique(vapply(late, `[[`, "", "msg"))) > 1
+  ) {
+    abort_unsupported(
+      "ambiguous column references in more than one of GROUP BY, HAVING and ORDER BY",
+      line
+    )
+  }
+  sasonr_abort(
+    paste("Syntax error:", m[[1]]$msg),
+    "sasonr_syntax_error",
+    line,
+    sas_also = c(
+      if (length(m) > 1) paste0("ERROR: ", vapply(m[-1], `[[`, "", "msg")),
+      if (length(notfound)) {
+        paste0(
+          "ERROR: The following columns were not found in the contributing tables: ",
+          notfound,
+          "."
+        )
+      }
+    )
   )
 }
 
@@ -183,6 +451,8 @@ sql_and_all <- function(es) {
 
 # Which side (l / r / both / none) the columns of an expression come from.
 sql_expr_side <- function(e, lcols, rcols) {
+  lids <- vapply(lcols, `[[`, "", "id")
+  rids <- vapply(rcols, `[[`, "", "id")
   sides <- character()
   ok <- TRUE
   sql_walk(e, function(x) {
@@ -190,8 +460,13 @@ sql_expr_side <- function(e, lcols, rcols) {
       ok <<- FALSE
     }
     if (x$node == "col") {
-      hl <- length(sql_col_match(lcols, x$name, x$table)) > 0
-      hr <- length(sql_col_match(rcols, x$name, x$table)) > 0
+      if (!is.null(x$id)) {
+        hl <- x$id %in% lids
+        hr <- x$id %in% rids
+      } else {
+        hl <- length(sql_col_match(lcols, x$name, x$table)) > 0
+        hr <- length(sql_col_match(rcols, x$name, x$table)) > 0
+      }
       if (hl && hr) {
         ok <<- FALSE
       }
@@ -293,18 +568,32 @@ sql_join_rels <- function(l, r, type, conds, eng, outer) {
   joined(li, ri)
 }
 
-sql_join <- function(src, eng, outer) {
-  l <- sql_source_rel(src$lhs, eng, outer)
-  r <- sql_source_rel(src$rhs, eng, outer)
-  sql_join_rels(l, r, src$type, sql_conjuncts(src$on), eng, outer)
-}
-
 # FROM: the joined relation and the WHERE conjuncts not used as join keys.
-sql_from <- function(from, where, eng, outer) {
+# The column references of the query are resolved, and the ambiguous ones
+# reported, before any join is built: the ON conditions first, then the
+# SELECT list, WHERE, GROUP BY, HAVING and ORDER BY.
+sql_from <- function(q, eng, outer) {
+  from <- q$from
+  where <- q$where
   if (length(from) == 0) {
     return(list(rel = sql_empty_rel(1L), where = where))
   }
-  rels <- lapply(from, sql_source_rel, eng = eng, outer = outer)
+  trees <- lapply(from, sql_source_tree, eng = eng, outer = outer)
+  errs <- sql_new_errs()
+  trees <- lapply(trees, sql_tree_bind, errs = errs)
+  cols <- sql_named_cols(vctrs::list_unchop(
+    lapply(trees, sql_tree_cols),
+    ptype = list(),
+    name_spec = rlang::zap()
+  ))
+  sql_check_refs(q, cols, errs)
+  where <- sql_bind_cols(where, cols, errs, "where")
+  # WHERE is reported after the SELECT list, before GROUP BY
+  clause <- vapply(errs$msgs, `[[`, "", "clause")
+  rank <- match(clause, c("on", "select", "where", "group by", "having", "order by"))
+  errs$msgs <- errs$msgs[order(rank, seq_along(clause))]
+  sql_raise_errs(errs, q, outer)
+  rels <- lapply(trees, sql_tree_rel, eng = eng, outer = outer)
   rel <- rels[[1]]
   if (length(from) > 1 || from[[1]]$kind == "join") {
     rel$ordered <- FALSE
@@ -353,6 +642,20 @@ sql_item_name <- function(it) {
   list(name = "", disp = "")
 }
 
+# The columns of `t.*`: those of the table whose correlation name is `t`, else
+# those of the table whose real name is `t` (sql_col_match()).
+sql_star_cols <- function(cols, it) {
+  corr <- Filter(function(c) it$table %in% c$quals, cols)
+  if (length(corr) > 0) {
+    return(corr)
+  }
+  real <- Filter(function(c) identical(c$tname, it$table), cols)
+  if (length(unique(lapply(real, `[[`, "quals"))) > 1) {
+    abort_unsupported(paste0(it$table, ".* naming more than one table by its real name"), it$line)
+  }
+  real
+}
+
 sql_expand_items <- function(items, rel) {
   out <- list()
   for (it in items) {
@@ -360,7 +663,7 @@ sql_expand_items <- function(items, rel) {
       out <- c(out, list(it))
       next
     }
-    cols <- if (is.null(it$table)) rel$cols else Filter(function(c) it$table %in% c$quals, rel$cols)
+    cols <- if (is.null(it$table)) rel$cols else sql_star_cols(rel$cols, it)
     if (!is.null(it$table) && length(cols) == 0) {
       abort_syntax(
         paste0("Unresolved reference to table/correlation name ", it$table, "."),
@@ -520,7 +823,7 @@ sql_select <- function(q, eng, outer) {
     k <- if (identical(f$kind, "table")) sql_dict_name(f$libref, f$name)
     if (!is.null(k)) sql_dict_check(q, k, f$line %||% q$line)
   }
-  fr <- sql_from(q$from, q$where, eng, outer)
+  fr <- sql_from(q, eng, outer)
   rel <- fr$rel
   ctx <- sql_ctx(eng, rel, outer, items = q$items)
   qt <- ctx$qt

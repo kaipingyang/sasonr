@@ -55,6 +55,7 @@ sql_key <- function(e) {
     x$paren <- NULL
     if (!is.null(x$text) && !is.null(x$node) && x$node == "col") {
       x$text <- NULL
+      x$table_text <- NULL
     }
     lapply(x, strip)
   }
@@ -143,15 +144,41 @@ sql_ctx <- function(eng, rel, outer = NULL, items = NULL, allow_alias = FALSE) {
 
 sql_nrow <- function(rel) nrow(rel$data)
 
+# The columns of `cols` that a reference `table.name` (or `name`) names. A
+# qualifier names the table whose correlation name it is (the alias, or the
+# table name when the table has no alias); when that table has no such
+# column, or no table of `cols` has that correlation name, it names the
+# tables whose real name it is (attribute `by` = "name": more than one such
+# column is the ERROR "Column t.c was found in more than one table in the
+# same scope."). No column, while a table has that correlation name: the
+# ERROR "Column c could not be found in the table/view identified with the
+# correlation name T." (attribute `missing` = "corr"); while only a table of
+# that real name exists: not known (`missing` = "name").
 sql_col_match <- function(cols, name, table = NULL, names = NULL) {
   if (is.null(names)) {
     names <- vapply(cols, function(c) c$name, "")
   }
-  hit <- which(names == name)
-  if (!is.null(table)) {
-    hit <- hit[vapply(cols[hit], function(c) table %in% c$quals, logical(1))]
+  nm <- which(names == name)
+  if (is.null(table)) {
+    return(nm)
   }
-  hit
+  hit <- nm[vapply(cols[nm], function(c) table %in% c$quals, logical(1))]
+  if (length(hit) > 0) {
+    return(hit)
+  }
+  hit <- nm[vapply(cols[nm], function(c) identical(c$tname, table), logical(1))]
+  if (length(hit) > 0) {
+    return(structure(hit, by = "name"))
+  }
+  corr <- Filter(function(c) table %in% c$quals, cols)
+  if (length(corr) > 0) {
+    inline <- unique(vapply(corr, function(c) isTRUE(c$inline), logical(1)))
+    return(structure(integer(), missing = "corr", inline = inline))
+  }
+  if (any(vapply(cols, function(c) identical(c$tname, table), logical(1)))) {
+    return(structure(integer(), missing = "name"))
+  }
+  integer()
 }
 
 # The column names of a context's relation, read once per context (a scan of
@@ -161,6 +188,57 @@ sql_ctx_col_names <- function(ctx) {
     ctx$col_names <- vapply(ctx$rel$cols, function(c) c$name, "")
   }
   ctx$col_names
+}
+
+# The ERROR (or the fail-loud gate) of a qualified reference whose table has
+# no such column (sql_col_match() attribute `missing`).
+sql_missing_msg <- function(e, hit) {
+  miss <- attr(hit, "missing")
+  if (is.null(miss)) {
+    return(NULL)
+  }
+  if (miss == "name") {
+    abort_unsupported(
+      paste0("column ", e$name, " qualified by the real name ", e$table, " of a table without it"),
+      e$line
+    )
+  }
+  txt <- e$text %||% e$name
+  tab <- e$table_text %||% e$table
+  if (paste0(txt, tab) != tolower(paste0(txt, tab))) {
+    abort_unsupported(paste0("the missing column ", tab, ".", txt, " written in uppercase"), e$line)
+  }
+  # the correlation name of a table is written in uppercase, that of an
+  # in-line view as written
+  inline <- attr(hit, "inline")
+  if (length(inline) != 1) {
+    abort_unsupported(
+      paste0("the correlation name ", tab, " of a table and of an in-line view"),
+      e$line
+    )
+  }
+  paste0(
+    "Column ",
+    txt,
+    " could not be found in the table/view identified with the correlation name ",
+    if (inline) tab else toupper(tab),
+    "."
+  )
+}
+
+# The ERROR text of a reference that names more than one column (`hit`, from
+# sql_col_match()).
+sql_ambiguous_msg <- function(e, hit) {
+  if (identical(attr(hit, "by"), "name")) {
+    txt <- paste0(e$table_text %||% e$table, ".", e$text %||% e$name)
+    # the case of the qualified name in this message is known for lowercase
+    # spellings only
+    if (txt != tolower(txt)) {
+      abort_unsupported(paste0("the ambiguous reference ", txt, " written in uppercase"), e$line)
+    }
+    return(paste0("Column ", txt, " was found in more than one table in the same scope."))
+  }
+  paste0("Ambiguous reference, column ", e$text %||% e$name, " is in more than one table.")
 }
 
 # Bind a scalar (from an outer row) as a new variable of the context.
@@ -189,10 +267,11 @@ sql_resolve_col <- function(e, ctx) {
   }
   hit <- sql_col_match(ctx$rel$cols, e$name, e$table, sql_ctx_col_names(ctx))
   if (length(hit) > 1) {
-    abort_syntax(
-      paste0("Ambiguous reference, column ", e$text %||% e$name, " is in more than one table."),
-      e$line
-    )
+    abort_syntax(sql_ambiguous_msg(e, hit), e$line)
+  }
+  miss <- sql_missing_msg(e, hit)
+  if (!is.null(miss)) {
+    abort_syntax(miss, e$line)
   }
   if (length(hit) == 1) {
     c <- ctx$rel$cols[[hit]]
@@ -206,6 +285,18 @@ sql_resolve_col <- function(e, ctx) {
   path <- list(ctx)
   while (!is.null(o)) {
     hit <- sql_col_match(o$rel$cols, e$name, e$table, sql_ctx_col_names(o))
+    if (!is.null(attr(hit, "missing"))) {
+      abort_unsupported(
+        paste0("column ", e$name, " missing from the table ", e$table, " of an enclosing query"),
+        e$line
+      )
+    }
+    if (length(hit) > 1 && identical(attr(hit, "by"), "name")) {
+      abort_unsupported(
+        paste0("a real-name qualifier ", e$table, " of more than one table of an enclosing query"),
+        e$line
+      )
+    }
     if (length(hit) > 1) {
       abort_syntax(
         paste0("Ambiguous reference, column ", e$name, " is in more than one table."),
