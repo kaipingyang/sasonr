@@ -30,6 +30,9 @@
 * `SUBSTRN` with an infinite position or length (possible only from R)
   fails with a message that says so.
 
+* Writing one number with a fixed number of decimals (w.d and the PROC
+  tables that write values one at a time) is about 2.5 times faster.
+
 * Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
   their lengths, formats, informats, labels and data set label, and DATA
   steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to

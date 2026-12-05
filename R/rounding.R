@@ -440,6 +440,14 @@ digits_of_v <- function(x, nd) {
 # supported (NA otherwise; only with edge = "abort").
 display_round_v <- function(v, d, edge = "abort", exact = FALSE) {
   n <- length(v)
+  # one value below 1E15 with at most 14 decimals (the common case of a call
+  # per value): the same text without the vector steps
+  if (n == 1L && !exact && d >= 0L && d <= 14L) {
+    t1 <- display_round_1(v, d)
+    if (!is.null(t1)) {
+      return(list(text = t1, err = NA_character_))
+    }
+  }
   a <- abs(v)
   text <- rep(NA_character_, n)
   err <- rep(NA_character_, n)
@@ -532,6 +540,49 @@ display_round_v <- function(v, d, edge = "abort", exact = FALSE) {
   k[k > d] <- d
   text[i] <- fmt_d(paste0(p$ip, substr(p$fr, 1L, k), strrep("0", d - k)))
   list(text = text, err = err)
+}
+
+# The doubles nearest 0.5 * 10^-d for d = 0 .. 14 (h of display_round_v()).
+display_round_h <- as.numeric(paste0("5e-", 1:15))
+
+# display_round_v() of one value `v` with d <= 14 decimals (not `exact`): the
+# text, by the same steps, when |v| is below 1E15 (no case there fails loud);
+# NULL otherwise (the caller takes the vector path).
+display_round_1 <- function(v, d) {
+  a <- abs(v)
+  if (!is.finite(a) || a >= 1e15) {
+    return(NULL)
+  }
+  zeros <- if (d > 0L) paste0(".", strrep("0", d)) else ""
+  if (a == 0) {
+    return(paste0("0", zeros))
+  }
+  if (a >= 1 && a == floor(a)) {
+    return(paste0(sprintf("%.0f", a), zeros))
+  }
+  t <- (a + display_round_h[d + 1L]) * (1 + .Machine$double.eps)
+  s <- sprintf("%.*f", d + 30L, t)
+  dot <- regexpr(".", s, fixed = TRUE)
+  ip <- substr(s, 1L, dot - 1L)
+  fr <- substring(s, dot + 1L)
+  k <- if (a >= 1 || t >= 1) {
+    15L - nchar(ip)
+  } else {
+    et <- -attr(regexpr("^0*", fr), "match.length") - 1L
+    if (et == -1L) 14L else 14L - et
+  }
+  if (k < 0L) {
+    k <- 0L
+  }
+  if (k > d) {
+    k <- d
+  }
+  keep <- paste0(ip, substr(fr, 1L, k), strrep("0", d - k))
+  if (d > 0L) {
+    L <- nchar(keep)
+    keep <- paste0(substr(keep, 1L, L - d), ".", substring(keep, L - d + 1L))
+  }
+  keep
 }
 
 # The value SAS 9.4 formats: |x| * (1 + 2^-52) rounded to a double (BEST32.
@@ -635,6 +686,13 @@ exact_significant_digits <- function(a) {
 # to zero ("-0.00").  Values of 1E17 or more have no
 # supported fixed-point text: fail loud.
 display_fixed <- function(v, d, edge = "abort", exact = FALSE) {
+  # one value: display_round_1() when it takes the value
+  if (length(v) == 1L && !exact && d >= 0L && d <= 14L) {
+    t1 <- display_round_1(v, d)
+    if (!is.null(t1)) {
+      return(if (v < 0) paste0("-", t1) else t1)
+    }
+  }
   r <- display_fixed_v(v, d, edge = edge, exact = exact)
   raise_first(r$err)
   r$text
