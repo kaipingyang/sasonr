@@ -273,3 +273,54 @@ test_that("a step's run time grows linearly with its OUTPUT statements", {
   t40 <- min(replicate(2, system.time(sas_run(step(40L)))[["elapsed"]]))
   expect_lt(t40 / max(t10, 0.05), 10)
 })
+
+# a left-nested call chain as a long SAS sum translates to
+# (sas_rt_arith(sas_rt_arith(a, a, "+"), a, "+") ...)
+cg_nested_sum <- function(n) {
+  e <- quote(a)
+  for (k in seq_len(n)) {
+    e <- rlang::call2("sas_rt_arith", e, quote(a), "+", .at = c(3L, as.integer(k)))
+  }
+  rlang::call2("<-", quote(x), e)
+}
+
+test_that("cg_format() lays out a deep expression as without the width bound", {
+  # cg_too_wide() only skips cg_flat() calls whose text cannot fit: the lines
+  # are those of the layout that deparses every subtree
+  cases <- list(
+    cg_nested_sum(12),
+    quote(f(a, "é a long string value that is quite wide indeed", b = g(h(1), `odd name`))),
+    quote(if (x > 1) y <- sas_rt_arith(a, b, "+") else z <- c(1, 2, 3)),
+    quote({
+      a <- mutate(df, x = 1, y = 2)
+      b <- f(very_long_argument_name_one, very_long_argument_name_two, three)
+    }),
+    cg_pipe(quote(df), list(quote(mutate(x = 1)), quote(filter(a > 2))), target = "out")
+  )
+  unbounded <- function(e, limit) FALSE
+  for (e in cases) {
+    for (w in c(20L, 40L, 80L)) {
+      be <- cg_backend(width = w)
+      got <- cg_emit(be, e)
+      ref <- with_mocked_bindings(cg_emit(be, e), cg_too_wide = unbounded)
+      expect_identical(got, ref)
+    }
+  }
+})
+
+test_that("cg_format() work grows linearly with the depth of an expression", {
+  # every level deparsed its whole subtree before (cg_flat() of the subtree to
+  # see whether it fits): the nodes handed to cg_flat() grew with depth^2
+  flat <- cg_flat
+  nodes <- 0
+  local_mocked_bindings(cg_flat = function(e) {
+    nodes <<- nodes + length(all.names(cg_lang(e)))
+    flat(e)
+  })
+  work <- function(n) {
+    nodes <<- 0
+    cg_emit(cg_backend(), cg_nested_sum(n))
+    nodes
+  }
+  expect_lt(work(200) / work(50), 6)
+})

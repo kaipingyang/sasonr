@@ -65,6 +65,52 @@ cg_flat <- function(e) {
   if (length(txt) != 1L) NA_character_ else txt
 }
 
+# Whether the one-line text of `e` is certainly wider than `limit`: a lower
+# bound of its width (every function name, symbol and constant appears in it at
+# least once), taken in pre-order and stopped as soon as it passes `limit`. The
+# walk visits at most about `limit` nodes, so cg_format() of a deeply nested
+# expression no longer deparses every subtree (time depth^2).
+cg_too_wide <- function(e, limit) {
+  if (limit < 0) {
+    return(TRUE)
+  }
+  w <- 0
+  walk <- function(x) {
+    if (w > limit) {
+      return()
+    }
+    if (inherits(x, "cg_pipe")) {
+      walk(x$src)
+      for (s in x$stages) {
+        walk(s)
+      }
+      return()
+    }
+    if (is.call(x)) {
+      for (k in seq_along(x)) {
+        a <- x[[k]]
+        if (!missing(a)) {
+          walk(a)
+        }
+        if (w > limit) return()
+      }
+      return()
+    }
+    # (an invalid string has no width in characters: its escapes are wider
+    # than one character per byte, so 1 per string is a safe bound)
+    w <<- w +
+      if (is.symbol(x)) {
+        max(nchar(as.character(x), type = "chars", allowNA = TRUE), 0L, na.rm = TRUE)
+      } else if (is.character(x) && length(x) == 1L && !is.na(x)) {
+        max(nchar(x, type = "chars", allowNA = TRUE), 0L, na.rm = TRUE) + 2
+      } else {
+        1
+      }
+  }
+  walk(e)
+  w > limit
+}
+
 cg_has_forced <- function(e) {
   if (!is.call(e)) {
     return(FALSE)
@@ -129,7 +175,8 @@ cg_chain <- function(e, op) {
 #'   returned relative to it (the caller indents them).
 #' @noRd
 cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
-  flat <- if (cg_force_break(e)) NA_character_ else cg_flat(e)
+  room <- cg_state$width - col - tail
+  flat <- if (cg_force_break(e) || cg_too_wide(e, room)) NA_character_ else cg_flat(e)
   if (!is.na(flat) && col + nchar(flat) + tail <= cg_state$width) {
     return(flat)
   }
