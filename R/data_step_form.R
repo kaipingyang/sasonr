@@ -1083,8 +1083,14 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     labels = list(),
     informats = list()
   )
-  for (v in vars) {
-    x <- d[[v]]
+  # the columns are replaced in the bare list (a tibble's `[[<-` checks the
+  # whole data frame per column: time n^2 in the columns), the data frame's
+  # attributes restored after the loop
+  d_attrs <- attributes(d)
+  d <- unclass(d)
+  for (j in seq_along(vars)) {
+    v <- vars[j]
+    x <- d[[j]]
     attributes(x) <- NULL
     type <- if (is.character(x)) {
       "char"
@@ -1120,7 +1126,7 @@ ds_form_output <- function(o, m, rd, spec, nm) {
       if (type == "num") {
         ds_form_num_out(x, v, rd, spec)
       }
-      x <- d[[v]]
+      x <- d[[j]]
     } else if (type == "char") {
       if (any(chr_bytes(x) > a$len, na.rm = TRUE)) {
         # a value is truncated at the assignment, before later statements use it
@@ -1133,7 +1139,7 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     } else {
       x <- ds_form_num_out(x, v, rd, spec)
     }
-    d[[v]] <- x
+    d[[j]] <- x
     out_m$type[[v]] <- type
     out_m$len[[v]] <- a$len
     out_m$formats[v] <- list(a$format)
@@ -1144,6 +1150,7 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   out_m$formats <- Filter(Negate(is.null), out_m$formats)
   out_m$informats <- Filter(Negate(is.null), out_m$informats)
   out_m$labels <- Filter(Negate(is.null), out_m$labels)
+  attributes(d) <- d_attrs
   list(data = tibble::as_tibble(d), meta = out_m)
 }
 

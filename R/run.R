@@ -63,6 +63,10 @@ prepare_work <- function(work) {
     df <- tibble::as_tibble(work[[k]])
     check_work_names(names(df), nm)
     foreign <- character()
+    # the columns are replaced in the bare list (a tibble's `[[<-` checks the
+    # whole data frame per column: time n^2 in the columns)
+    df_at <- attributes(df)
+    df <- unclass(df)
     for (j in seq_along(df)) {
       raw <- df[[j]]
       # a plain `format` attribute (fmtr: an sprintf string, a function or an
@@ -77,6 +81,7 @@ prepare_work <- function(work) {
       a$type <- NULL
       df[[j]] <- col_attrs_set(imp$x, a)
     }
+    attributes(df) <- df_at
     if (length(foreign)) {
       rlang::inform(
         paste0(
