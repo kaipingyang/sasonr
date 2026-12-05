@@ -827,6 +827,10 @@ fmt_date_v <- function(v, base, w, sep = NULL, d = NA_integer_) {
     m <- 10^nd
     nh <- which(!is.na(v) & v < 0 & abs(v) * m - floor(abs(v) * m) == 0.5)
     r$r[nh] <- -floor(abs(v[nh]) * m) / m
+    # a fraction just below a half at the decimals shown (86399.95 with one
+    # decimal): not supported
+    amb <- which(near_half_below(v, nd) & is.na(r$err))
+    r$err[amb] <- sprintf("format %s of a value just below a half (not supported)", toupper(base))
     v <- r$r
     err <- r$err
   }
@@ -1055,6 +1059,19 @@ sec_text_v <- function(s, nd) {
 # checked against the one display engine (display_round_v): where the two
 # disagree (a value just below a half point) the rounding is not supported, so
 # it fails loud.
+# Values whose decimal expansion lies just below a half at `nd` decimals
+# (86399.95 is 86399.94999...): their rounding is not supported.
+near_half_below <- function(v, nd) {
+  out <- rep(FALSE, length(v))
+  k <- which(!is.na(v) & is.finite(v) & abs(v) < 1e15)
+  if (length(k)) {
+    t <- sprintf("%.30f", abs(v[k]))
+    dec <- sub("^[0-9]*\\.", "", t)
+    out[k] <- startsWith(substring(dec, nd + 1L), "4999999")
+  }
+  out
+}
+
 round_half_away_v <- function(v, nd) {
   m <- 10^nd
   r <- sign(v) * floor(abs(v) * m + 0.5 + 1e-9) / m
@@ -1125,6 +1142,25 @@ fmt_time_v <- function(v, base, w, d) {
   if (base == "hour") {
     fail(which(v < 0), "HOUR format of a negative time")
   }
+  # values of 1E15 seconds or more: asterisks; above 1E10: not supported
+  if (base %in% c("time", "tod", "hhmm", "hour", "mmss", "timeampm")) {
+    big <- open & is.finite(v) & abs(v) >= 1e15
+    done(which(big), stars(w))
+    fail(
+      which(open & is.finite(v) & abs(v) > 1e10),
+      sprintf("format %s of a value above 1E10 (not supported)", toupper(base))
+    )
+  }
+  # HHMM, MMSS and HOUR without room for the number: "**" in two columns,
+  # asterisks from 1E15 on; other widths are not supported
+  no_room <- function(k, vk) {
+    st <- w == 2L | abs(vk) >= 1e15
+    done(k[st], stars(w))
+    fail(
+      k[!st],
+      sprintf("format %s%d. of a value too wide for it (not supported)", toupper(base), w)
+    )
+  }
   if (base %in% c("time", "tod", "hhmm", "mmss", "timeampm")) {
     fail(
       which(open & is.infinite(v)),
@@ -1134,6 +1170,11 @@ fmt_time_v <- function(v, base, w, d) {
   if (base %in% c("time", "tod", "e8601tm", "is8601tm")) {
     i <- which(open)
     r <- round_half_away_v(v[i], nd)
+    # TOD of a value that the rounding moves to the next day: not supported
+    if (base == "tod") {
+      nx <- which(is.na(r$err) & floor(r$r / 86400) != floor(v[i] / 86400))
+      r$err[nx] <- "format TOD of a value rounded to the next day (not supported)"
+    }
     v[i] <- r$r
     e <- !is.na(r$err)
     fail(i[e], r$err[e])
@@ -1168,13 +1209,32 @@ fmt_time_v <- function(v, base, w, d) {
     }
     tot <- floor(av / 60 + 0.5)
     body <- paste0(sg, floor(tot / 60), ":", two(tot %% 60))
-    # too narrow for the minutes: the hours only
-    hb <- paste0(sg, floor(av / 3600))
+    # too narrow for the minutes: the hours of the rounded minutes
+    hb <- paste0(sg, floor(tot / 60))
     s <- ifelse(nchar(body) <= w, body, ifelse(nchar(hb) > w, NA_character_, hb))
-    done(i, ifelse(is.na(s), stars(w), pad_left(s, w)))
+    k <- !is.na(s)
+    done(i[k], pad_left(s[k], w))
+    no_room(i[!k], vi[!k])
     return(list(text = text, err = err))
   }
   if (base == "timeampm") {
+    # -0.5 is noon (TIMEAMPM. of -0.5 is 12:00:00 PM); other negative values
+    # above -0.5 and other negative halves are not supported
+    noon <- vi == -0.5
+    nh <- vi < 0 & !noon & (vi > -0.5 | abs(vi) - floor(abs(vi)) == 0.5)
+    fail(
+      i[nh],
+      "format TIMEAMPM of a negative value half way between two seconds or above -0.5 (not supported)"
+    )
+    # whole seconds (half up, values just below a half fail loud), then the
+    # fields that fit
+    r <- round_half_away_v(vi, 0L)
+    neg <- vi < 0 & !noon
+    r$r[neg] <- floor(vi[neg] + 0.5)
+    e <- !is.na(r$err) & !noon
+    fail(i[e], r$err[e])
+    vi <- r$r
+    vi[noon] <- 43200
     sec <- vi - floor(vi / 86400) * 86400
     h <- floor(sec / 3600)
     m <- floor((sec - h * 3600) / 60)
@@ -1183,19 +1243,20 @@ fmt_time_v <- function(v, base, w, d) {
     h12 <- h %% 12
     h12[h12 == 0] <- 12
     if (w == 2) {
-      done(i, ap)
+      k <- open[i]
+      done(i[k], ap[k])
       return(list(text = text, err = err))
     }
-    body <- if (w >= 11) {
-      paste0(h12, ":", two(m), ":", two(s), " ", ap)
-    } else if (w >= 8) {
-      paste0(h12, ":", two(m), " ", ap)
-    } else {
-      paste0(h12, " ", ap)
-    }
-    ok <- nchar(body) <= w
+    hms <- paste0(h12, ":", two(m), ":", two(s), " ", ap)
+    hm <- paste0(h12, ":", two(m), " ", ap)
+    body <- ifelse(
+      nchar(hms) <= w & w >= 11,
+      hms,
+      ifelse(nchar(hm) <= w, hm, paste0(h12, " ", ap))
+    )
+    ok <- nchar(body) <= w & open[i]
     done(i[ok], pad_left(body[ok], w))
-    fail(i[!ok], sprintf("TIMEAMPM%d.", w))
+    fail(i[!ok & open[i]], sprintf("TIMEAMPM%d.", w))
     return(list(text = text, err = err))
   }
   if (base == "hour") {
@@ -1203,11 +1264,32 @@ fmt_time_v <- function(v, base, w, d) {
     r <- display_fixed_v(av / 3600, nd)
     e <- !is.na(r$err)
     fail(i[e], r$err[e])
-    done(i[!e], pad_left(paste0(sg[!e], r$text[!e]), w))
+    txt <- paste0(sg, r$text)
+    # too wide: the whole hours when one decimal does not fit either
+    # (HOUR4.1 of 360000 is " 100"); fewer decimals are not supported
+    long <- which(!e & nchar(txt) > w)
+    if (nd > 0 && length(long)) {
+      r1 <- display_fixed_v(av[long] / 3600, 1L)
+      r0 <- display_fixed_v(av[long] / 3600, 0L)
+      t0 <- paste0(sg[long], r0$text)
+      ok0 <- is.na(r0$err) & is.na(r1$err) & nchar(paste0(sg[long], r1$text)) > w & nchar(t0) <= w
+      txt[long[ok0]] <- t0[ok0]
+    }
+    fit <- !e & nchar(txt) <= w
+    done(i[fit], pad_left(txt[fit], w))
+    k <- !e & !fit
+    no_room(i[k], vi[k])
     return(list(text = text, err = err))
   }
   if (base == "mmss") {
     r <- round_half_away_v(av, nd)
+    # the seconds at nd decimals close to a half but not exactly a half in
+    # binary (86399.95 in MMSS7.1) are not supported; exact halves round up
+    # (MMSS8.2 of 0.045 is 0:00.05)
+    p <- (av - floor(av / 60) * 60) * 10^nd
+    fr <- p - floor(p)
+    amb <- which(is.na(r$err) & abs(fr - 0.5) < 1e-6 & fr != 0.5)
+    r$err[amb] <- "format MMSS of a value just below a half (not supported)"
     sv <- r$r
     mm <- floor(sv / 60)
     ss <- sv - mm * 60
@@ -1215,12 +1297,19 @@ fmt_time_v <- function(v, base, w, d) {
     lo <- ss < 10
     stxt[lo] <- paste0("0", stxt[lo])
     body <- paste0(sg, mm, ":", stxt)
-    # too narrow for the seconds: the minutes only (truncated)
-    mb <- paste0(sg, floor(av / 60))
+    # too narrow for the decimals: the text cut to the width; too narrow for
+    # the seconds: the minutes of the rounded value
+    whole <- paste0(sg, mm, ":", two(floor(ss)))
+    cut <- nd > 0 & nchar(body) > w & nchar(whole) <= w
+    body[cut] <- substr(body[cut], 1L, w)
+    mb <- paste0(sg, mm)
     s <- ifelse(nchar(body) <= w, body, ifelse(nchar(mb) > w, NA_character_, mb))
     e <- !is.na(r$err)
     fail(i[e], r$err[e])
-    done(i[!e], ifelse(is.na(s[!e]), stars(w), pad_left(s[!e], w)))
+    nr <- !e & is.na(s)
+    no_room(i[nr], vi[nr])
+    k <- !e & !is.na(s)
+    done(i[k], pad_left(s[k], w))
     return(list(text = text, err = err))
   }
   # TIME, TOD, E8601TM, IS8601TM: hours (two digits where padded), minutes,

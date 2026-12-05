@@ -1451,6 +1451,16 @@ yet. This section lists what version 0.1.0 provides.
 
 ## Functions, formats and rounding
 
+* Time formats: `TIMEAMPMw.` rounds to whole seconds and shows the fields
+  that fit the width (`TIMEAMPM7.` of 3599.5 is `1:00 AM`); `HHMMw.` and
+  `MMSSw.` drop fields after rounding (`HHMM2.` of 86399.5 is `24`); `MMSSw.d`
+  cuts the decimals that do not fit; `HOURw.1` drops the decimal when it does
+  not fit. `TIMEAMPM.` of -0.5 is `12:00:00 PM`. Values of 1E15 seconds or
+  more are asterisks. Values above 1E10, values too wide for `HHMM`, `MMSS`
+  and `HOUR` in more than two columns, `TOD` values rounded to the next day,
+  other negative `TIMEAMPM` values above -0.5 or half way between two seconds
+  and values just below a half at the decimals shown fail loud.
+
 * Faster function calls on single values, as row-by-row DATA steps make
   them: `ROUND()`, `SUM()`, `N()`, `NMISS()`, `MEAN()`, `MIN()`, `MAX()`,
   `SUBSTR()`, `LENGTH()`, array subscripts, comparisons, arithmetic and the
