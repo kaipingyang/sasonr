@@ -30,6 +30,13 @@
   before except colon comparisons (`sas_eq(NA_character_, "a", colon =
   TRUE)` is 0). A numeric `NA` stays the numeric missing
   value, and the empty string `""` stays a value of length zero.
+  A logical `NA` (R's `NA`, an all-`NA` column read from a file) is read by
+  the type of the argument: the blank value in a character argument
+  (`sas_f_length(NA)` is 1, not `NA`), the numeric missing value in a
+  numeric one; in an argument that takes either type (`CATS`, `MISSING`,
+  `LAG`, the value of `PUT`) it fails loud instead of giving `"NA"` or `NA`.
+  A character `NA` where a function takes a number is an error. `sas_f_lag()`
+  of character values starts with the blank value `" "`, not `""`.
 
 * PROC SQL resolves qualified column names as documented for table aliases:
 

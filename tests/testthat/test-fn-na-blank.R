@@ -301,3 +301,39 @@ test_that("the value layer reads a character NA as the blank value", {
     expect_identical(do.call(f, with_na), do.call(f, with_blank), info = paste(cl[[1]], k))
   }
 })
+
+test_that("a logical NA is read by the type of its argument", {
+  withr::local_options(sasonr.strict = FALSE)
+  for (cl in na_blank_calls) {
+    info <- sprintf("%s argument %d", cl[[1]], cl[[3]])
+    ty <- sasonr:::fn_layer_arg_types[[cl[[1]]]] %||%
+      sasonr:::registry_arg_types(cl[[1]], length(cl[[2]]))
+    ty <- ty[min(cl[[3]], length(ty))]
+    got <- na_blank_run(cl[[1]], cl[[2]], cl[[3]], NA)
+    if (identical(ty, "char")) {
+      # a character argument: the blank value
+      expect_identical(got, na_blank_run(cl[[1]], cl[[2]], cl[[3]], " "), info = info)
+    } else if (identical(ty, "num")) {
+      expect_identical(got, na_blank_run(cl[[1]], cl[[2]], cl[[3]], NA_real_), info = info)
+    } else {
+      # either type: fails loud
+      expect_identical(
+        got$value,
+        structure("sasonr_unsupported", class = "na_blank_error"),
+        info = info
+      )
+    }
+  }
+  expect_identical(sas_f_length(NA), 1)
+  expect_identical(sas_f_index(NA, "a"), 0)
+  expect_identical(sas_f_upcase(c(NA, NA)), c(" ", " "))
+  expect_identical(sas_f_abs(NA), NA_real_)
+  expect_identical(sas_f_substr("abc", 2, NA), suppressWarnings(sas_f_substr("abc", 2, NA_real_)))
+  expect_error(sas_f_cats(NA, "b"), class = "sasonr_unsupported")
+  expect_error(sas_f_lag(c(NA, NA)), class = "sasonr_unsupported")
+  expect_identical(sas_f_dif(c(NA, NA)), c(NA_real_, NA_real_))
+  # a logical vector with values and NA in a character argument fails loud
+  expect_error(sas_f_upcase(c(TRUE, NA)), class = "sasonr_unsupported")
+  # a character NA in a numeric argument is an error, not a blank
+  expect_error(sas_f_substr("abc", NA_character_), class = "sasonr_error")
+})

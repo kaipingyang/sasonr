@@ -55,7 +55,8 @@ SAS has two kinds of missing value:
 
 | R value | SAS value | in a `sas_f_*()` call |
 |---|---|---|
-| `NA` (numeric or logical) | the numeric missing value `.` | a missing argument |
+| `NA_real_` | the numeric missing value `.` | a missing argument |
+| `NA` (logical) | depends on the argument | blank in a character argument, `.` in a numeric one; an error where either type fits |
 | `NA_character_` | the blank value `' '` | a blank argument |
 
 A character value is never missing in SAS: it is blank. So a character `NA`

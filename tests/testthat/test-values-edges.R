@@ -89,7 +89,7 @@ test_that("NA in a character vector is the blank value", {
   expect_identical(sas_max_op(NA_character_, "a"), "a")
   # the blank value " " (the missing value of a $1 variable)
   expect_identical(sas_min_op(NA_character_, "a"), " ")
-  expect_identical(sas_f_lag(c(NA, "b")), c("", " "))
+  expect_identical(sas_f_lag(c(NA, "b")), c(" ", " "))
   expect_identical(sas_eq(NA_character_, "a", colon = TRUE), sas_eq(" ", "a", colon = TRUE))
   expect_identical(sas_concat(NA_character_, "a"), " a")
   expect_identical(sas_as_char(NA_character_, 3), "   ")

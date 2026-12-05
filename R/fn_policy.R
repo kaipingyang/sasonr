@@ -977,8 +977,9 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   args <- list(...)
   # `.f` the sas_f_* wrapper: the checker of the function layer on these
   # values, then the implementation (zzz_fn_layer.R)
-  # the wrapper of a sas_f_* function: character NA is the blank value
-  # (fn_layer_na_any(), zzz_fn_layer.R), before the checks of the layer
+  # the wrapper of a sas_f_* function: character NA is the blank value, a
+  # logical NA is read by the type of its argument (fn_layer_na_blank()),
+  # before the checks of the layer
   if (
     fn_layer_na_any(args) &&
       identical(attr(.f, "sasonr_fn", exact = TRUE), .name) &&
@@ -986,7 +987,7 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   ) {
     return(do.call(
       sas_rt_fcall,
-      c(list(.name, .f), fn_layer_na_blank(args), list(.at = .at, .exact = .exact))
+      c(list(.name, .f), fn_layer_na_blank(args, .name), list(.at = .at, .exact = .exact))
     ))
   }
   impl <- fn_layer_unwrap(.name, .f, args)
@@ -1196,48 +1197,103 @@ plain_missing_fns <- setdiff(
   c("choosen", "largest", "smallest", "ordinal", "pctl")
 )
 
-# Character NA as the blank value (zzz_fn_layer.R) ------------------------------
+# Character and logical NA (zzz_fn_layer.R) ------------------------------------
 
 # TRUE when a value of `vals` (a list of argument values; a list element, the
-# values of `...` or an OF list, is looked into) is a character vector with NA.
-# `pos`: the positions of the SAS arguments (the wrapper: not the arguments
-# whose names start with a dot).
+# values of `...` or an OF list, is looked into) is a character or logical
+# vector with NA.  `pos`: the positions of the SAS arguments (the wrapper: not
+# the arguments whose names start with a dot).
 fn_layer_na_any <- function(vals, pos = seq_along(vals)) {
   for (v in vals[pos]) {
-    if (is.character(v)) {
+    if (is.character(v) || is.logical(v)) {
       if (anyNA(v)) return(TRUE)
     } else if (is.list(v)) {
       for (w in v) {
-        if (is.character(w) && anyNA(w)) return(TRUE)
+        if ((is.character(w) || is.logical(w)) && anyNA(w)) return(TRUE)
       }
     }
   }
   FALSE
 }
 
-# The values with character NA replaced by the blank value (one level of
-# lists, as fn_layer_na_any()).
-fn_layer_na_blank <- function(vals) {
-  for (i in seq_along(vals)) {
-    v <- vals[[i]]
+# The argument types of the functions whose R arguments the inventory does not
+# describe (registry_arg_types()): LAG and DIF take the value and then n (the
+# inventory lists the suffix n first), PUT and INPUT are not in it.  NA: either
+# type.
+fn_layer_arg_types <- list(
+  lag = c(NA_character_, "num"),
+  dif = c("num", "num"),
+  put = c(NA_character_, "char"),
+  input = c("char", "char")
+)
+
+# The values `vals` of the SAS arguments of `name` (one per SAS argument;
+# a list element, an OF list, holds values of that one argument) with
+# character NA replaced by the blank value " ", and a logical vector with NA
+# (an R NA, an all-NA column) read by the type of its argument (the SAS 9.4
+# inventory, registry_arg_types()): the blank value in a character argument
+# (only when every value is NA), the numeric missing value in a numeric one.
+# An argument of either type, or of no known type, fails loud: the value
+# cannot be told apart.  `first`: the SAS position of the first value.
+fn_layer_na_blank <- function(vals, name, first = 1L) {
+  types <- NULL
+  type_of <- function(k) {
+    if (is.null(types)) {
+      types <<- fn_layer_arg_types[[name]] %||%
+        registry_arg_types(name, first + length(vals) - 1L) %||%
+        NA_character_
+    }
+    types[min(k, length(types))]
+  }
+  one <- function(v, k) {
     if (is.character(v)) {
       if (anyNA(v)) {
-        v[is.na(v)] <- " "
-        vals[[i]] <- v
-      }
-    } else if (is.list(v)) {
-      for (j in seq_along(v)) {
-        w <- v[[j]]
-        if (is.character(w) && anyNA(w)) {
-          w[is.na(w)] <- " "
-          v[[j]] <- w
+        # a text in a numeric argument: no blank value to give
+        if (identical(type_of(k), "num")) {
+          rlang::abort(
+            sprintf(
+              "Argument %d of `sas_f_%s()` is a number; a character NA is not one (give NA_real_).",
+              k,
+              name
+            ),
+            class = "sasonr_error"
+          )
         }
+        v[is.na(v)] <- " "
       }
-      vals[[i]] <- v
+      return(v)
+    }
+    if (!is.logical(v) || !anyNA(v)) {
+      return(v)
+    }
+    ty <- type_of(k)
+    if (identical(ty, "num")) {
+      return(as.numeric(v))
+    }
+    if (identical(ty, "char") && all(is.na(v))) {
+      return(rep_len(" ", length(v)))
+    }
+    abort_unsupported(sprintf(
+      "%s with a logical NA in argument %d, which may be a number or a text (give NA_real_ or NA_character_)",
+      toupper(name),
+      k
+    ))
+  }
+  for (i in seq_along(vals)) {
+    v <- vals[[i]]
+    k <- first + i - 1L
+    if (is.list(v)) {
+      for (j in seq_along(v)) {
+        if (!is.null(v[[j]])) v[[j]] <- one(v[[j]], k)
+      }
+      vals[i] <- list(v)
+    } else if (!is.null(v)) {
+      vals[i] <- list(one(v, k))
     }
   }
   vals
 }
+
 
 # The checks of the function layer (zzz_fn_layer.R) ------------------------------
 #

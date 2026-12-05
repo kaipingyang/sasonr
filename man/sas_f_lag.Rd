@@ -19,7 +19,7 @@ A vector of the type of \code{x}, as long as \code{x}.
 }
 \description{
 \code{sas_f_lag(x, n)} is the SAS function LAGn called on every row: the value
-of \code{x} from \code{n} rows earlier, missing (blank for character values) on the
+of \code{x} from \code{n} rows earlier, missing (the blank value " " for character values) on the
 first \code{n} rows. \code{sas_f_dif(x, n)} is DIFn, \code{x} minus its LAGn: missing
 where either is missing (a special missing value gives \code{.}). A difference
 too large for a number gives a missing value and is a data error ("A
@@ -32,13 +32,15 @@ true. These functions are the unconditional calls, over all rows; the
 DATA steps of \code{\link[=sas_run]{sas_run()}} keep the queue of each call themselves.
 
 A character \code{NA} in \code{x} counts as the blank value \code{" "} (SAS has no
-character missing value apart from blank).
+character missing value apart from blank). A logical \code{NA} fails loud for
+\code{sas_f_lag()} (it may be a number or a text) and is the numeric missing
+value for \code{sas_f_dif()}.
 }
 \examples{
 sas_f_lag(c(1, 2, 3))
 # NA 1 2
 sas_f_lag(c("a", "b"))
-# "" "a"
+# " " "a"
 sas_f_dif(c(1, 4, 9, NA, 25))
 # NA 3 5 NA NA
 }

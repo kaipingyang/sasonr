@@ -314,7 +314,7 @@ fn_layer_data_errors <- function(rt, name) {
 }
 
 
-# Character NA as the blank value -----------------------------------------------
+# Character NA as the blank value (and logical NA) -------------------------------
 #
 # SAS has no character missing value distinct from blank: a missing character
 # value is blank.  The function layer therefore reads a character `NA` in a
@@ -322,7 +322,10 @@ fn_layer_data_errors <- function(rt, name) {
 # the value of the literal ''), so f(NA_character_) is f(" "): the result SAS
 # gives for a blank argument.  (The empty string "" stays as it is: it is the
 # zero-length value that TRIMN and similar functions return.)  Numeric NA is
-# the numeric missing value and is not touched.  This is the one place of the
+# the numeric missing value and is not touched.  A logical NA (R's bare NA,
+# an all-NA column) is read by the type of its SAS argument: blank in a
+# character argument, the numeric missing value in a numeric one, fail loud
+# where the argument takes either type.  This is the one place of the
 # rule: a call of the wrapper (fn_layer_call(); fn_layer_fast() leaves such a
 # call to it) and sas_rt_fcall() (translated code, %SYSFUNC) call
 # fn_layer_na_any() on the argument values and, when it is TRUE, call again
@@ -332,20 +335,27 @@ fn_layer_data_errors <- function(rt, name) {
 # uses them).
 
 # The wrapper `f` of `name` called again with the blank value in place of
-# character NA (fn_layer_wrap()): the given arguments by name, the values of
-# `...` in place; arguments whose names start with a dot are passed unchanged.
+# character NA and logical NA read by the type of its argument
+# (fn_layer_na_blank()): the given arguments by name, the values of `...` in
+# place; arguments whose names start with a dot are passed unchanged.  The
+# SAS position of an argument counts the arguments before it, each value of
+# `...` one.
 fn_layer_na_call <- function(name, f, vals, given) {
   fml <- fn_layer_info[[name]]$fml
   args <- list()
+  p <- 1L
   for (i in seq_along(fml)) {
     if (fml[i] == "...") {
-      args <- c(args, fn_layer_na_blank(vals[[i]]))
-    } else if (given[i]) {
-      v <- vals[i]
-      if (!startsWith(fml[i], ".")) {
-        v <- fn_layer_na_blank(v)
+      d <- vals[[i]]
+      args <- c(args, fn_layer_na_blank(d, name, p))
+      p <- p + length(d)
+    } else if (!startsWith(fml[i], ".")) {
+      if (given[i]) {
+        args[fml[i]] <- fn_layer_na_blank(vals[i], name, p)
       }
-      args[fml[i]] <- v
+      p <- p + 1L
+    } else if (given[i]) {
+      args[fml[i]] <- vals[i]
     }
   }
   do.call(f, args)

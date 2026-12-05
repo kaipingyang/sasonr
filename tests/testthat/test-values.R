@@ -162,7 +162,7 @@ test_that("FIRST. and LAST. flags", {
 test_that("LAG and DIF over a whole vector", {
   expect_identical(sas_f_lag(c(1, 2, 3)), c(NA, 1, 2))
   expect_identical(sas_f_lag(c(1, 2, 3), 2), c(NA, NA, 1))
-  expect_identical(sas_f_lag(c("a", "b")), c("", "a"))
+  expect_identical(sas_f_lag(c("a", "b")), c(" ", "a"))
   a <- sas_missing(".A")
   # LAG returns the value as stored, a special missing value included
   expect_identical(sasonr:::sas_miss_code(sas_f_lag(c(a, 1))[2]), sasonr:::sas_miss_code(a))
@@ -174,7 +174,7 @@ test_that("LAG and DIF over a whole vector", {
   expect_error(sas_f_lag(1, 1.5), class = "sasonr_error")
   expect_error(sas_f_dif("a"), class = "sasonr_error")
   # with characters outside ASCII
-  expect_identical(sas_f_lag(c("\u00e9", "b")), c("", "\u00e9"))
+  expect_identical(sas_f_lag(c("\u00e9", "b")), c(" ", "\u00e9"))
 })
 
 test_that("the value of a character variable: cut and padded in bytes, numbers with BEST12.", {
