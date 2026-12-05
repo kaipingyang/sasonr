@@ -441,12 +441,14 @@ code_sink <- function(ses) {
   # the source of each character of `acc` (spec 09 contract 2): the macro call
   # that generated it (`pcall`, NA: the program) and its place in the text of
   # that call (`poff`), pieces as for `acc`; `ctext`: the text of each call,
-  # line breaks as blanks (its new code points in `ct_parts` until the next
-  # flush, its length in `ct_len`)
+  # line breaks as blanks (the new code points of the calls in `ct_parts`, one
+  # flat list of pieces with their call ids in `ct_ids`, until the next flush;
+  # each call's length in `ct_len`)
   s$pc_parts <- list()
   s$po_parts <- list()
   s$ctext <- list()
   s$ct_parts <- list()
+  s$ct_ids <- character()
   s$ct_len <- list()
   s$state <- "code"
   s$qchar <- 0L
@@ -486,10 +488,14 @@ code_sink <- function(ses) {
   ints <- function(parts) unlist(parts, use.names = FALSE) %||% integer()
   # the code points of the calls added since the last flush joined to their text
   ctext_sync <- function() {
-    for (id in names(s$ct_parts)) {
-      s$ctext[[id]]$cp <- c(s$ctext[[id]]$cp, ints(s$ct_parts[[id]]))
+    if (length(s$ct_ids)) {
+      by_id <- split(s$ct_parts, factor(s$ct_ids, levels = unique(s$ct_ids)))
+      for (id in names(by_id)) {
+        s$ctext[[id]]$cp <- c(s$ctext[[id]]$cp, ints(by_id[[id]]))
+      }
     }
     s$ct_parts <- list()
+    s$ct_ids <- character()
   }
   flush_upto <- function(p) {
     acc <- acc_text()
@@ -678,12 +684,11 @@ code_sink <- function(ses) {
       off0 <- s$ct_len[[id]]
       cpt <- utf8ToInt(text)
       cpt[cpt == 10L] <- 32L
-      np <- length(s$ct_parts[[id]])
-      if (np == 0L) {
-        s$ct_parts[[id]] <- list(cpt)
-      } else {
-        s$ct_parts[[id]][[np + 1L]] <- cpt
-      }
+      # (a flat list: appending to a list nested in another copied the
+      # inner list per piece, time n^2 in the pieces of one call)
+      np <- length(s$ct_ids) + 1L
+      s$ct_parts[[np]] <- cpt
+      s$ct_ids[np] <- id
       s$ct_len[[id]] <- off0 + length(cpt)
       s$pc_parts[[length(s$pc_parts) + 1L]] <- rep(fr$call_id, n_add)
       s$po_parts[[length(s$po_parts) + 1L]] <- off0 + seq_len(n_add)
