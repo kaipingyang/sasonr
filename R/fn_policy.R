@@ -1196,6 +1196,49 @@ plain_missing_fns <- setdiff(
   c("choosen", "largest", "smallest", "ordinal", "pctl")
 )
 
+# Character NA as the blank value (zzz_fn_layer.R) ------------------------------
+
+# TRUE when a value of `vals` (a list of argument values; a list element, the
+# values of `...` or an OF list, is looked into) is a character vector with NA.
+# `pos`: the positions of the SAS arguments (the wrapper: not the arguments
+# whose names start with a dot).
+fn_layer_na_any <- function(vals, pos = seq_along(vals)) {
+  for (v in vals[pos]) {
+    if (is.character(v)) {
+      if (anyNA(v)) return(TRUE)
+    } else if (is.list(v)) {
+      for (w in v) {
+        if (is.character(w) && anyNA(w)) return(TRUE)
+      }
+    }
+  }
+  FALSE
+}
+
+# The values with character NA replaced by the blank value (one level of
+# lists, as fn_layer_na_any()).
+fn_layer_na_blank <- function(vals) {
+  for (i in seq_along(vals)) {
+    v <- vals[[i]]
+    if (is.character(v)) {
+      if (anyNA(v)) {
+        v[is.na(v)] <- " "
+        vals[[i]] <- v
+      }
+    } else if (is.list(v)) {
+      for (j in seq_along(v)) {
+        w <- v[[j]]
+        if (is.character(w) && anyNA(w)) {
+          w[is.na(w)] <- " "
+          v[[j]] <- w
+        }
+      }
+      vals[[i]] <- v
+    }
+  }
+  vals
+}
+
 # The checks of the function layer (zzz_fn_layer.R) ------------------------------
 #
 # Every sas_f_* call passes them: fn_layer_call() for a call of the wrapper,

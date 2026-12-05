@@ -9,12 +9,13 @@ per_row <- function(f, ...) {
   }))
 }
 
-test_that("NVALID: a missing option in one row leaves the other rows", {
+test_that("NVALID: a blank option (or NA) in one row leaves the other rows", {
   x <- c("abc", "_a1", "1abc")
   o <- c("v7", NA, "any")
   r <- suppressWarnings(sas_f_nvalid(x, o))
   expect_identical(r, per_row(sas_f_nvalid, x, o))
-  expect_identical(r, c(1, NA, 1))
+  # a character NA is the blank option: the default V7 rules
+  expect_identical(r, c(1, 1, 1))
 })
 
 test_that("WEEK: a missing descriptor in one row leaves the other rows", {
