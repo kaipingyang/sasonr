@@ -888,8 +888,20 @@ fmt_date_v <- function(v, base, w, sep = NULL, d = NA_integer_) {
   if (base == "month" && w < 2) {
     bad[is.na(bad) & p$m >= 10] <- "MONTH1. for October to December"
   }
-  if ((base %in% c("weekdate", "weekdatx") && w < 29) || (base == "worddatx" && w < 12)) {
+  if (
+    (base %in% c("weekdate", "weekdatx") && w < 29) || (base == "worddatx" && w < 12 && w != 3L)
+  ) {
     bad[is.na(bad)] <- sprintf("%s%d. (narrow widths not supported)", toupper(base), w)
+  }
+  # WORDDATE and WORDDATX: the month names in 3 (both), 5 and 10
+  # (WORDDATE) columns; the abbreviated date in 12 and 14 columns even
+  # when the full one fits (WORDDATX14. of 0 is 1 Jan 1960); the other
+  # widths below 18 fail loud
+  if (base == "worddate" && w %in% c(1:2, 4L, 6:9, 11L, 13L, 15:17)) {
+    bad[is.na(bad)] <- sprintf("WORDDATE%d. (this width is not supported)", w)
+  }
+  if (base == "worddatx" && w %in% c(13L, 15:17)) {
+    bad[is.na(bad)] <- sprintf("WORDDATX%d. (this width is not supported)", w)
   }
   e <- !is.na(bad)
   err[i[e]] <- bad[e]
@@ -995,15 +1007,21 @@ date_body_v <- function(base, p, v, w, sep, d) {
       full <- paste0(month_full[p$m], " ", p$d, ", ", p$y)
       alt <- if (w >= 12) {
         paste0(substr(month_full[p$m], 1L, 3L), " ", p$d, ", ", p$y)
+      } else if (w >= 10) {
+        month_full[p$m]
       } else {
-        substr(month_full[p$m], 1L, w)
+        substr(month_full[p$m], 1L, 3L)
       }
-      ifelse(w >= nchar(full), full, alt)
+      ifelse(w >= nchar(full) & w >= 18L, full, alt)
     },
     worddatx = {
       full <- paste0(p$d, " ", month_full[p$m], " ", p$y)
-      alt <- paste0(p$d, " ", substr(month_full[p$m], 1L, 3L), " ", p$y)
-      ifelse(w >= nchar(full), full, alt)
+      alt <- if (w >= 12) {
+        paste0(p$d, " ", substr(month_full[p$m], 1L, 3L), " ", p$y)
+      } else {
+        substr(month_full[p$m], 1L, 3L)
+      }
+      ifelse(w >= nchar(full) & w >= 18L, full, alt)
     },
     weekdate = {
       full <- paste0(day_full[p$wday], ", ", month_full[p$m], " ", p$d, ", ", p$y)

@@ -1451,6 +1451,12 @@ yet. This section lists what version 0.1.0 provides.
 
 ## Functions, formats and rounding
 
+* `WORDDATE5.` writes the abbreviated month name (`  Jan`); `WORDDATE` and
+  `WORDDATX` in 12 and 14 columns write the abbreviated date even when the
+  full one fits (`WORDDATX14.` of 0 is `1 Jan 1960`); `WORDDATX3.` writes the
+  abbreviated month name. The other widths below 18 (13, 15 to 17, and the
+  narrow widths not listed) fail loud.
+
 * `PVALUE5.` writes 3 decimals (`<.001`, `0.500`): without `d`, `PVALUEw.`
   uses 4 decimals, 3 in five columns; below five columns the format is
   rejected in every call (`PUT`, `PUTN`, formats in procedures). An explicit
