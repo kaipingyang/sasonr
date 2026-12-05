@@ -355,7 +355,7 @@ ide_job_start_rstudio <- function(spec, caps = ide_caps()) {
 
 # Adapter 2: a callr background process, kept in ide_env$jobs (a process
 # whose object is collected is killed).
-ide_job_has_callr <- function() rlang::is_installed("callr")
+ide_job_has_callr <- function() pkg_installed("callr")
 
 ide_job_start_callr <- function(spec) {
   if (!ide_job_has_callr()) {

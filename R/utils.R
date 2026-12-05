@@ -151,3 +151,9 @@ indent_lines <- function(x, n = 1L) {
 }
 
 `%|NA|%` <- function(x, y) if (length(x) == 0 || is.na(x)) y else unname(x)
+
+# Whether package `pkg` is installed (its namespace is then loaded, as
+# rlang::is_installed() loads it).  Called per column and per submission:
+# requireNamespace() answers in microseconds once the namespace is loaded,
+# rlang::is_installed() took about 7 ms per call.
+pkg_installed <- function(pkg) requireNamespace(pkg, quietly = TRUE)

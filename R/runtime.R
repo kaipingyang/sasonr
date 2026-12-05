@@ -60,7 +60,7 @@ sas_missing_vec <- function(code) {
 # as sasonr's special missing values (sas_missing()); every other value and
 # the attributes of `x` unchanged.  Used wherever haven reads a member.
 haven_tagged_missing <- function(x) {
-  if (!is.double(x) || !rlang::is_installed("haven")) {
+  if (!is.double(x) || !pkg_installed("haven")) {
     return(x)
   }
   tag <- haven::na_tag(x)

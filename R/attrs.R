@@ -41,7 +41,7 @@ df_attr_names <- c("label", "sasonr.sortedby", "sasonr.typemem", "sasonr.unorder
 # haven_meta attribute), else "legacy" (format.sas). Decided per call: haven
 # may be upgraded during an R session.
 haven_form <- function() {
-  if (rlang::is_installed("haven") && "meta_var_sas" %in% getNamespaceExports("haven")) {
+  if (pkg_installed("haven") && "meta_var_sas" %in% getNamespaceExports("haven")) {
     "meta"
   } else {
     "legacy"

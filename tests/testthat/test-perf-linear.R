@@ -655,3 +655,12 @@ test_that("classify_step() time grows linearly with sum and RETAIN statements", 
   }
   expect_lt(t(400) / max(t(100), 0.05), 10)
 })
+
+test_that("no function of the package calls rlang::is_installed()", {
+  # about 7 ms per call: the IDE probes of every submission and the import of
+  # every numeric column paid it (pkg_installed() takes microseconds)
+  ns <- asNamespace("sasonr")
+  fns <- Filter(function(f) is.function(get(f, ns)), ls(ns, all.names = TRUE))
+  calls <- fns[vapply(fns, function(f) "is_installed" %in% all.names(body(get(f, ns))), TRUE)]
+  expect_identical(calls, character())
+})

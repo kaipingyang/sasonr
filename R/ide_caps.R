@@ -150,11 +150,11 @@ ide_probe_cached <- function(key, probe) {
 ide_interactive <- function() rlang::is_interactive()
 
 ide_rstudioapi <- function() {
-  rlang::is_installed("rstudioapi") && rstudioapi::isAvailable()
+  pkg_installed("rstudioapi") && rstudioapi::isAvailable()
 }
 
 ide_has_fun <- function(name) {
-  rlang::is_installed("rstudioapi") && rstudioapi::hasFun(name)
+  pkg_installed("rstudioapi") && rstudioapi::hasFun(name)
 }
 
 ide_name <- function(knitr) {

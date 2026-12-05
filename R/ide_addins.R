@@ -109,7 +109,7 @@ ide_addin_save_api <- function(id) rstudioapi::documentSave(id)
 # none (no IDE, no open document, a failing call).
 ide_addin_editor <- function(caps = ide_caps()) {
   why <- NULL
-  ctx <- if (isTRUE(caps$interactive) && !isTRUE(caps$knitr) && rlang::is_installed("rstudioapi")) {
+  ctx <- if (isTRUE(caps$interactive) && !isTRUE(caps$knitr) && pkg_installed("rstudioapi")) {
     withCallingHandlers(
       ide_call(ide_addin_editor_api, .feature = "addins", .caps = caps),
       sasonr_ide_warning = function(w) {
