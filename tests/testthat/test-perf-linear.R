@@ -680,3 +680,44 @@ test_that("a step's run time grows linearly with the columns it copies", {
   t(50)
   expect_lt(t(800) / max(t(200), 0.05), 10)
 })
+
+test_that("FIRST. and LAST. of every BY variable match the calls on the key prefixes", {
+  a <- data.frame(
+    g = c(NA, NA, 1, 1, 1, 2, 2),
+    h = c("c", "c", "a", "a", "b", "b", "b"),
+    k = c(3, 4, 1, 2, 2, 2, 2)
+  )
+  code <- paste(
+    "data b; set a; by g h k;",
+    "fg = first.g; lg = last.g; fh = first.h; lh = last.h; fk = first.k; lk = last.k;",
+    "run;"
+  )
+  b <- sas_run(code, work = list(a = a))$work$b
+  expect_identical(b$fg, sas_by_first(a$g))
+  expect_identical(b$lg, sas_by_last(a$g))
+  expect_identical(b$fh, sas_by_first(a$g, a$h))
+  expect_identical(b$lh, sas_by_last(a$g, a$h))
+  expect_identical(b$fk, sas_by_first(a$g, a$h, a$k))
+  expect_identical(b$lk, sas_by_last(a$g, a$h, a$k))
+})
+
+test_that("a step's run time grows linearly with its BY variables", {
+  skip_on_cran()
+  # FIRST./LAST. of the k-th BY variable compared the first k keys again:
+  # time n^2 in the BY variables
+  by_run <- function(n) {
+    v <- paste0("b", seq_len(n))
+    df <- as.data.frame(stats::setNames(rep(list(rep(1, 300)), n), v))
+    df[[v[n]]] <- (1:300) %/% 10
+    code <- paste0(
+      "data b; set a; by ",
+      paste(v, collapse = " "),
+      "; if first.",
+      v[n],
+      " then f = 1; run;"
+    )
+    min(replicate(2, system.time(sas_run(code, work = list(a = df)))[["elapsed"]]))
+  }
+  by_run(10)
+  expect_lt(by_run(200) / max(by_run(50), 0.05), 10)
+})

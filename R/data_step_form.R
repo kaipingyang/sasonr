@@ -883,11 +883,19 @@ ds_form_read <- function(work, spec) {
     df <- dfs[[1]]
     if (length(by)) {
       df <- sas_rt_check_sorted(df, by)
+      # FIRST. and LAST. of the k-th BY variable from those of the one before
+      # (a change of any of the first k keys), all columns added at once:
+      # a call per prefix of the keys and a tibble [[<- per column took time
+      # n^2 in the BY variables
+      flags <- list()
+      chg <- NULL
       for (k in seq_along(by)) {
-        keys <- unname(as.list(df[by[seq_len(k)]]))
-        df[[paste0("first.", by[k])]] <- rlang::exec(sas_by_first, !!!keys)
-        df[[paste0("last.", by[k])]] <- rlang::exec(sas_by_last, !!!keys)
+        ck <- by_keys_change(df[[by[k]]])
+        chg <- if (is.null(chg)) ck else chg | ck
+        flags[[paste0("first.", by[k])]] <- as.numeric(chg)
+        flags[[paste0("last.", by[k])]] <- as.numeric(c(chg[-1L], length(chg) > 0))[seq_along(chg)]
       }
+      df[names(flags)] <- flags
       auto <- c(auto, paste0(c("first.", "last."), rep(by, each = 2L)))
     }
     if (!is.null(spec$end)) {
