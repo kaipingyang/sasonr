@@ -386,3 +386,95 @@ test_that("dsir_preds() time grows linearly with the blocks", {
   }
   expect_lt(t(40000) / max(t(10000), 0.01), 10)
 })
+
+# the dominator iteration dsir_facts() used before dsir_dom_fixpoint() (name
+# sets in block order), kept as the reference
+dom_sets_by_name <- function(ids, edges, fixed, none) {
+  edges <- stats::setNames(edges, ids)
+  d <- lapply(stats::setNames(ids, ids), function(id) if (fixed[[match(id, ids)]]) id else ids)
+  repeat {
+    changed <- FALSE
+    for (id in ids[!fixed]) {
+      p <- edges[[id]]
+      new <- if (length(p)) {
+        union(id, Reduce(intersect, d[p]))
+      } else if (none == "self") {
+        id
+      } else {
+        ids
+      }
+      if (!setequal(new, d[[id]])) {
+        d[[id]] <- new
+        changed <- TRUE
+      }
+    }
+    if (!changed) break
+  }
+  d
+}
+
+# a step's control flow: n DO loops one after the other (header -> body ->
+# header, header -> next), with forward jumps, an unreachable block and an
+# end block
+loops_cfg <- function(n, seed = 1) {
+  set.seed(seed)
+  ids <- c("entry", paste0(rep(c("h", "b"), n), rep(seq_len(n), each = 2)), "end", "dead")
+  succ <- list(entry = "h1", end = character(), dead = c("b1", "end"))
+  for (k in seq_len(n)) {
+    nxt <- if (k < n) paste0("h", k + 1L) else "end"
+    succ[[paste0("h", k)]] <- c(paste0("b", k), nxt)
+    jump <- if (k < n && runif(1) < 0.3) paste0("b", sample(k:n, 1)) else character()
+    succ[[paste0("b", k)]] <- unique(c(paste0("h", k), jump))
+  }
+  succ <- succ[ids]
+  list(ids = ids, succ = unname(succ), end = ids == "end")
+}
+
+test_that("dsir_dom_fixpoint() gives the sets of the name-set iteration", {
+  same_sets <- function(a, b) {
+    expect_identical(names(a), names(b))
+    for (k in names(a)) {
+      expect_setequal(a[[k]], b[[k]])
+    }
+  }
+  for (seed in 1:5) {
+    g <- loops_cfg(12, seed)
+    preds <- dsir_preds(g$ids, g$succ)
+    rpo <- dsir_rpo(g$ids, "entry", g$succ)
+    expect_setequal(rpo, seq_along(g$ids))
+    same_sets(
+      dsir_dom_fixpoint(g$ids, preds, fixed = g$ids == "entry", none = "self", order = rpo),
+      dom_sets_by_name(g$ids, unname(preds), g$ids == "entry", "self")
+    )
+    same_sets(
+      dsir_dom_fixpoint(g$ids, g$succ, fixed = g$end, none = "all", order = rev(rpo)),
+      dom_sets_by_name(g$ids, g$succ, g$end, "all")
+    )
+  }
+  # an edge to a name that is not a block empties the intersection
+  same_sets(
+    dsir_dom_fixpoint(c("a", "b"), list("zz", "a"), fixed = c(FALSE, TRUE), none = "all"),
+    list(a = "a", b = "b")
+  )
+})
+
+test_that("sas_analyze() time grows linearly with the DO loops of a step", {
+  skip_on_cran()
+  # the dominator sets of the loop form (before unrolling) took time n^3:
+  # 25 -> 100 loops took 18 times as long
+  step <- function(n) {
+    body <- unlist(lapply(seq_len(n), function(k) {
+      c(
+        sprintf("array a%d{3} a%d_1-a%d_3;", k, k, k),
+        sprintf("do i = 1 to 3; a%d{i} = i * x; end;", k)
+      )
+    }))
+    sas_parse(paste(c("data b; set a;", body, "run;"), collapse = "\n"))$steps[[1]]
+  }
+  meta <- list(a = meta_from_df(data.frame(x = c(1, 2))))
+  t <- function(n) {
+    st <- step(n)
+    min(replicate(2, system.time(sas_analyze(st, meta))[["elapsed"]]))
+  }
+  expect_lt(t(100) / max(t(25), 0.05), 10)
+})

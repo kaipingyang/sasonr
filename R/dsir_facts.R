@@ -229,38 +229,17 @@ dsir_facts <- function(ir, an) {
   # predecessors from one pass over the edges (a %in% per block pair took
   # time n^2 in the blocks of a long IF/ELSE chain)
   preds <- dsir_preds(ids, succ)
-  dom <- lapply(stats::setNames(ids, ids), function(id) if (id == ir$entry) id else ids)
-  repeat {
-    changed <- FALSE
-    for (id in setdiff(ids, ir$entry)) {
-      p <- preds[[id]]
-      new <- union(id, if (length(p)) Reduce(intersect, dom[p]) else character())
-      if (!setequal(new, dom[[id]])) {
-        dom[[id]] <- new
-        changed <- TRUE
-      }
-    }
-    if (!changed) break
-  }
+  # (the greatest fixpoint, iterated in reverse postorder over integer sets:
+  # the name sets in block order took time n^3 for a step of n DO loops)
+  rpo <- dsir_rpo(ids, ir$entry, succ)
+  dom <- dsir_dom_fixpoint(ids, preds, fixed = ids == ir$entry, none = "self", order = rpo)
   # post-dominators over the rows that complete the iteration
   is_end <- vapply(blocks, function(b) b$term$term %in% c("end_iteration", "return"), NA)
   rsucc <- lapply(blocks, function(b) {
     t <- b$term
     if (t$term == "branch" && isTRUE(t$eof)) t$false else dsir_succ(t)
   })
-  pdom <- lapply(stats::setNames(ids, ids), function(id) if (is_end[[id]]) id else ids)
-  repeat {
-    changed <- FALSE
-    for (id in ids[!is_end]) {
-      s <- rsucc[[id]]
-      new <- if (length(s)) union(id, Reduce(intersect, pdom[s])) else ids
-      if (!setequal(new, pdom[[id]])) {
-        pdom[[id]] <- new
-        changed <- TRUE
-      }
-    }
-    if (!changed) break
-  }
+  pdom <- dsir_dom_fixpoint(ids, rsucc, fixed = is_end, none = "all", order = rev(rpo))
   once <- function(id) id %in% pdom[[ir$entry]] && is.null(blocks[[id]]$loop)
 
   # variables read before they are set, carried from the previous row
@@ -804,4 +783,93 @@ dsir_preds <- function(ids, succ) {
   keep <- to %in% ids
   by_to <- split(from[keep], factor(to[keep], levels = ids))
   lapply(by_to, function(f) ids[sort(unique(f))])
+}
+
+# Blocks in reverse postorder from `entry` over `succ` (parallel to `ids`),
+# then the blocks not reached, in block order.
+dsir_rpo <- function(ids, entry, succ) {
+  n <- length(ids)
+  nxt <- lapply(succ, function(s) {
+    k <- match(s, ids)
+    k[!is.na(k)]
+  })
+  seen <- logical(n)
+  post <- integer(n)
+  np <- 0L
+  start <- match(entry, ids)
+  if (!is.na(start)) {
+    # iterative depth-first search (a step of thousands of blocks would
+    # overflow the C stack in a recursive one)
+    stack <- integer(n + 1L)
+    pos <- integer(n + 1L)
+    top <- 1L
+    stack[1] <- start
+    pos[1] <- 0L
+    seen[start] <- TRUE
+    while (top > 0L) {
+      v <- stack[top]
+      k <- pos[top] + 1L
+      ch <- nxt[[v]]
+      while (k <= length(ch) && seen[ch[k]]) {
+        k <- k + 1L
+      }
+      if (k <= length(ch)) {
+        pos[top] <- k
+        w <- ch[k]
+        seen[w] <- TRUE
+        top <- top + 1L
+        stack[top] <- w
+        pos[top] <- 0L
+      } else {
+        np <- np + 1L
+        post[np] <- v
+        top <- top - 1L
+      }
+    }
+  }
+  c(rev(post[seq_len(np)]), which(!seen))
+}
+
+# Dominator sets as the greatest fixpoint of
+#   D(b) = {b} union intersect(D(p) for p in edges[[b]])
+# over the blocks `ids`, starting from the set of all blocks: `edges` (parallel
+# to `ids`, block names) are the predecessors for dominators, the successors
+# for post-dominators; a block with `fixed` TRUE keeps {b}; a block without
+# edges gets {b} (`none = "self"`) or all blocks (`none = "all"`); an edge to a
+# name that is not a block makes the intersection empty.  The fixpoint does
+# not depend on the order of the updates; `order` (block indices, reverse
+# postorder) makes it converge in a few passes.  Returns the sets as block
+# names, a list named by `ids`.
+dsir_dom_fixpoint <- function(ids, edges, fixed, none = c("self", "all"), order = seq_along(ids)) {
+  none <- match.arg(none)
+  n <- length(ids)
+  all <- seq_len(n)
+  ed <- lapply(edges, function(s) match(s, ids))
+  d <- rep(list(all), n)
+  d[fixed] <- as.list(which(fixed))
+  order <- order[!fixed[order]]
+  repeat {
+    changed <- FALSE
+    for (b in order) {
+      p <- ed[[b]]
+      new <- if (!length(p)) {
+        if (none == "self") b else all
+      } else if (anyNA(p)) {
+        b
+      } else {
+        s <- d[[p[1]]]
+        for (q in p[-1]) {
+          s <- s[s %in% d[[q]]]
+        }
+        if (b %in% s) s else sort.int(c(b, s))
+      }
+      old <- d[[b]]
+      if (length(new) != length(old) || any(new != old)) {
+        d[[b]] <- new
+        changed <- TRUE
+      }
+    }
+    if (!changed) break
+  }
+  stats::setNames(lapply(d, function(x) ids[x]), ids)
 }
