@@ -328,7 +328,9 @@ sas_rt_step_output <- function(st, k) {
     abort_runtime(paste0("a value of another type than the variable ", b$vars[bad][1]))
   }
   names(cols) <- b$vars
-  tibble::as_tibble(cols)
+  # a data set without variables still has its observations (KEEP= of a
+  # variable the step does not have)
+  tibble::as_tibble(cols, .rows = n)
 }
 
 # Readers of a row-by-row step (spec 01 §4.3): one per SET, MERGE or UPDATE

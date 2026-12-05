@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* A row-by-row step whose output data set keeps no variable (`KEEP=` of a
+  variable the step does not have) now writes its observations, as a
+  vectorised step does.
+
 * PROC SQL resolves qualified column names as documented for table aliases:
 
   * A qualifier names the table with that correlation name: its alias, or

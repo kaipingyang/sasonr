@@ -124,3 +124,16 @@ test_that("the fallback to the level of classify_step() fails loud without a val
     expect_error(sas_translate(prog), "classify_step\\(\\) gave no valid level")
   }
 })
+
+test_that("an L3 data set without variables keeps its observations", {
+  prog <- "data b(keep=zz); x = 1; run;"
+  for (lv in c("auto", "L3")) {
+    b <- suppressWarnings(sas_run(prog, level = lv))$work$b
+    expect_equal(dim(b), c(1L, 0L))
+  }
+  prog <- "data b(keep=zz); do x = 1 to 3; output; end; run;"
+  for (lv in c("auto", "L3")) {
+    b <- suppressWarnings(sas_run(prog, level = lv))$work$b
+    expect_equal(dim(b), c(3L, 0L))
+  }
+})
