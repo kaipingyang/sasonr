@@ -10,14 +10,29 @@
 # documented behaviour), writing to a library.
 
 # The data set references of a parsed step that name a library member.
+# A walk in preorder with an explicit stack: a recursion per level of a long
+# expression (a left-nested chain of 800 terms) exhausted the C stack, and a
+# unique() per level took time n^2.
 lib_step_refs <- function(x) {
-  if (!is.list(x)) {
-    return(character())
+  out <- character()
+  stack <- list(x)
+  n <- 1L
+  while (n > 0L) {
+    node <- stack[[n]]
+    n <- n - 1L
+    if (!is.list(node)) {
+      next
+    }
+    if (is.character(node$libref) && length(node$libref) == 1L && is.character(node$member)) {
+      out[length(out) + 1L] <- paste0(node$libref, ".", node$member)
+    }
+    k <- length(node)
+    if (k > 0L) {
+      stack[n + seq_len(k)] <- rev(unclass(node))
+      n <- n + k
+    }
   }
-  out <- if (is.character(x$libref) && length(x$libref) == 1L && is.character(x$member)) {
-    paste0(x$libref, ".", x$member)
-  }
-  unique(c(out, unlist(lapply(x, lib_step_refs), use.names = FALSE)))
+  unique(out)
 }
 
 # The metadata a step is analysed with: WORK's and that of the library members
