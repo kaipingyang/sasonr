@@ -73,7 +73,8 @@ test_that("blank literals: QUOTE and TRANWRD", {
 
 test_that("STRIP and TRIM: blanks only, all-blank values, missing values, other characters kept", {
   x <- c("  ab  ", "", "   ", strrep(" ", 5000), NA, "\tx\t", "ab \n")
-  expect_identical(sas_f_strip(x), c("ab", "", "", "", NA, "\tx\t", "ab \n"))
+  # a character NA is the blank value
+  expect_identical(sas_f_strip(x), c("ab", "", "", "", "", "\tx\t", "ab \n"))
   # bytes outside ASCII (UTF-8 session): blanks are removed by bytes
   if (isTRUE(l10n_info()[["UTF-8"]])) {
     expect_identical(sas_f_strip("stra\u00dfe  "), "stra\u00dfe")
@@ -81,13 +82,13 @@ test_that("STRIP and TRIM: blanks only, all-blank values, missing values, other 
   }
   expect_identical(
     sas_f_trim(c("ab  ", "", "   ", strrep(" ", 5000), NA, " a\t ")),
-    c("ab", " ", " ", " ", NA, " a\t")
+    c("ab", " ", " ", " ", " ", " a\t")
   )
   expect_identical(sas_f_strip(c(a = " x ")), c(a = "x"))
 })
 
 test_that("COUNT: non-overlapping matches, empty and missing substrings, T and I modifiers", {
-  expect_identical(sas_f_count(c("aaa", "abab", NA, "", "AbA "), "a"), c(3, 2, NA, 0, 0))
+  expect_identical(sas_f_count(c("aaa", "abab", NA, "", "AbA "), "a"), c(3, 2, 0, 0, 0))
   expect_identical(sas_f_count("aaaa", "aa"), 2)
   expect_identical(sas_f_count(c(NA, "x", "   "), ""), c(0, 0, 0)) # empty substring before missing x
   expect_identical(sas_f_count("AbA ", "a ", "it"), 2)
@@ -97,7 +98,8 @@ test_that("COUNT: non-overlapping matches, empty and missing substrings, T and I
     expect_identical(sas_f_count("stra\u00dfe", "SS", "i"), 0)
   }
   expect_identical(sas_f_count(strrep(" ", 3000), "  "), 1500)
-  expect_error(sas_f_count("abc", NA_character_), class = "sasonr_unsupported")
+  # a character NA substring is the blank substring
+  expect_identical(sas_f_count("abc", NA_character_), sas_f_count("abc", " "))
 })
 
 test_that("COMPRESS with a character list and modifiers; LENGTHC counts bytes", {
@@ -110,13 +112,13 @@ test_that("COMPRESS with a character list and modifiers; LENGTHC counts bytes", 
   expect_identical(sas_f_compress(c("aAbB", "AA"), "a", "i"), c("bB", ""))
   expect_identical(sas_f_compress(c("a]b^c-d\\e", "x"), "]^-\\"), c("abcde", "x"))
   expect_identical(sas_f_compress(c("a\tb c", " "), "", "s"), c("abc", ""))
-  expect_identical(sas_f_lengthc(c("", "  ", "stra\u00dfe", "e\u0301", NA)), c(0, 2, 7, 3, NA))
+  expect_identical(sas_f_lengthc(c("", "  ", "stra\u00dfe", "e\u0301", NA)), c(0, 2, 7, 3, 1))
 })
 
 test_that("TRANWRD with one target: blanks, empty and missing values", {
   expect_identical(
     sas_f_tranwrd(c("a b a", "", NA, "aa  "), "a", "xy"),
-    c("xy b xy", "", NA, "xyxy  ")
+    c("xy b xy", "", " ", "xyxy  ")
   )
   if (isTRUE(l10n_info()[["UTF-8"]])) {
     expect_identical(sas_f_tranwrd(c(n = "stra\u00dfe"), "\u00df", "ss"), "strasse")

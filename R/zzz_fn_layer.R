@@ -96,6 +96,10 @@ fn_layer_fast <- function(name, vals, given) {
   if (info$policy || !is.null(info$fmt) || !all(given | info$dots)) {
     return(FALSE)
   }
+  # character NA: the general call (fn_layer_call())
+  if (fn_layer_na_any(vals, info$na_pos)) {
+    return(FALSE)
+  }
   fn_layer_check(name, vals, TRUE, info$chr)
   act$fn_layer <- TRUE
   TRUE
@@ -116,6 +120,10 @@ fn_layer_call <- function(name, env, inner, vals, given) {
   # the arguments first, before the flag of a checked call is set: a sas_f_*
   # call in an argument is a call of its own and passes the checks itself
   force(vals)
+  # character NA is the blank value: the wrapper again with " " in its place
+  if (fn_layer_na_any(vals, info$na_pos)) {
+    return(fn_layer_na_call(name, fn_layer_wrapper[[name]], vals, given))
+  }
   in_sub <- !is.null(act$session)
   if (in_sub && !info$policy) {
     # inside a step: the checks, then the implementation; its data errors go
@@ -306,6 +314,82 @@ fn_layer_data_errors <- function(rt, name) {
 }
 
 
+# Character NA as the blank value -----------------------------------------------
+#
+# SAS has no character missing value distinct from blank: a missing character
+# value is blank.  The function layer therefore reads a character `NA` in a
+# SAS argument as the blank value " " (the missing value of a $1 variable and
+# the value of the literal ''), so f(NA_character_) is f(" "): the result SAS
+# gives for a blank argument.  (The empty string "" stays as it is: it is the
+# zero-length value that TRIMN and similar functions return.)  Numeric NA is
+# the numeric missing value and is not touched.  This is the one place of the
+# rule: a call of the wrapper (fn_layer_call(); fn_layer_fast() leaves such a
+# call to it) and sas_rt_fcall() (translated code, %SYSFUNC) call
+# fn_layer_na_any() on the argument values and, when it is TRUE, call again
+# with fn_layer_na_blank() of the values.  A call that an implementation makes
+# (inside a checked call) is not looked at.
+
+# TRUE when a value of `vals` (a list of argument values; a list element, the
+# values of `...` or an OF list, is looked into) is a character vector with NA.
+# `pos`: the positions of the SAS arguments (the wrapper: not the arguments
+# whose names start with a dot).
+fn_layer_na_any <- function(vals, pos = seq_along(vals)) {
+  for (v in vals[pos]) {
+    if (is.character(v)) {
+      if (anyNA(v)) return(TRUE)
+    } else if (is.list(v)) {
+      for (w in v) {
+        if (is.character(w) && anyNA(w)) return(TRUE)
+      }
+    }
+  }
+  FALSE
+}
+
+# The values with character NA replaced by the blank value (one level of
+# lists, as fn_layer_na_any()).
+fn_layer_na_blank <- function(vals) {
+  for (i in seq_along(vals)) {
+    v <- vals[[i]]
+    if (is.character(v)) {
+      if (anyNA(v)) {
+        v[is.na(v)] <- " "
+        vals[[i]] <- v
+      }
+    } else if (is.list(v)) {
+      for (j in seq_along(v)) {
+        w <- v[[j]]
+        if (is.character(w) && anyNA(w)) {
+          w[is.na(w)] <- " "
+          v[[j]] <- w
+        }
+      }
+      vals[[i]] <- v
+    }
+  }
+  vals
+}
+
+# The wrapper `f` of `name` called again with the blank value in place of
+# character NA (fn_layer_wrap()): the given arguments by name, the values of
+# `...` in place; arguments whose names start with a dot are passed unchanged.
+fn_layer_na_call <- function(name, f, vals, given) {
+  fml <- fn_layer_info[[name]]$fml
+  args <- list()
+  for (i in seq_along(fml)) {
+    if (fml[i] == "...") {
+      args <- c(args, fn_layer_na_blank(vals[[i]]))
+    } else if (given[i]) {
+      v <- vals[i]
+      if (!startsWith(fml[i], ".")) {
+        v <- fn_layer_na_blank(v)
+      }
+      args[fml[i]] <- v
+    }
+  }
+  do.call(f, args)
+}
+
 fn_layer_wrap <- function(name, impl) {
   fml <- names(formals(impl))
   syms <- lapply(fml, as.name)
@@ -349,9 +433,12 @@ fn_layer_wrap <- function(name, impl) {
 # The implementations and, per function, what the checker needs: the argument
 # names (`fml`), whether the policy table lists it (`policy`), whether its
 # character arguments are checked (`chr`), the kind and position of its format
-# argument (`fmt`, `fmt_pos`) and the position of `.at` (`at_pos`).
+# argument (`fmt`, `fmt_pos`), the position of `.at` (`at_pos`) and the
+# positions of the SAS arguments and `...` (`na_pos`, fn_layer_na_any()).
+# `fn_layer_wrapper`: the wrappers (fn_layer_na_call()).
 fn_layer_impl <- new.env(parent = emptyenv())
 fn_layer_info <- new.env(parent = emptyenv())
+fn_layer_wrapper <- new.env(parent = emptyenv())
 
 local({
   ns <- topenv()
@@ -374,9 +461,12 @@ local({
       chr = !name %in% fn_layer_chr_skip,
       fmt = fmt,
       fmt_pos = match("fmt", fml),
-      at_pos = match(".at", fml)
+      at_pos = match(".at", fml),
+      na_pos = which(!startsWith(as.character(fml), ".") | fml == "...")
     )
-    assign(fn, fn_layer_wrap(name, impl), envir = ns)
+    w <- fn_layer_wrap(name, impl)
+    assign(name, w, envir = fn_layer_wrapper)
+    assign(fn, w, envir = ns)
   }
 })
 

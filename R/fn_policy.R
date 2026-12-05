@@ -977,6 +977,18 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   args <- list(...)
   # `.f` the sas_f_* wrapper: the checker of the function layer on these
   # values, then the implementation (zzz_fn_layer.R)
+  # the wrapper of a sas_f_* function: character NA is the blank value
+  # (fn_layer_na_any(), zzz_fn_layer.R), before the checks of the layer
+  if (
+    fn_layer_na_any(args) &&
+      identical(attr(.f, "sasonr_fn", exact = TRUE), .name) &&
+      !identical(.active$fn_layer, TRUE)
+  ) {
+    return(do.call(
+      sas_rt_fcall,
+      c(list(.name, .f), fn_layer_na_blank(args), list(.at = .at, .exact = .exact))
+    ))
+  }
   impl <- fn_layer_unwrap(.name, .f, args)
   if (!is.null(impl)) {
     .f <- impl
