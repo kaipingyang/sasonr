@@ -36,6 +36,11 @@
 * `sas_markers()`: the "may be incomplete" WARNING of a step stopped by an
   ERROR points to the first line of the step, not to the last line read.
 
+* PROC PRINT: a numeric column under a user-defined format is as wide as
+  its widest text (not the format's width, which `DEFAULT=` can make
+  wider), and texts of a nested numeric format or a picture keep their
+  places in the column.
+
 * Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
   their lengths, formats, informats, labels and data set label, and DATA
   steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to

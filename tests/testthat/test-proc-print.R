@@ -413,3 +413,32 @@ test_that("two-line headings over formatted fields", {
   l <- l[nzchar(trimws(l))]
   expect_identical(l, c("  Ab    Abcd    Abcdef", "  Cd     Ef       G", " 1.5     2.5      3.5"))
 })
+
+test_that("a number under a user-defined format is as wide as its widest text", {
+  code <- paste(
+    sep = "\n",
+    "options nocenter;",
+    "proc format;",
+    "  value wide (default=12) 1 = 'one' 2 = 'two';",
+    "  value nest 1 = 'one' other = [best6.];",
+    "  picture pp low-high = '0009.9';",
+    "run;",
+    "data a; input w z g; datalines;",
+    "1 1 1",
+    "2 37 12",
+    "1 2.5 12",
+    "; run;",
+    "proc print data=a noobs; format w wide. z nest. g pp.; run;"
+  )
+  l <- sas_run(code)$listing
+  l <- l[nzchar(trimws(l))]
+  expect_identical(
+    l,
+    c(
+      " w       z        g",
+      "one    one        1.0",
+      "two        37    12.0",
+      "one       2.5    12.0"
+    )
+  )
+})

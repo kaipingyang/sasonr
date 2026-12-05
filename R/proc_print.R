@@ -8,7 +8,10 @@
 #       on the last page, the BY label of a subtotal in the first column);
 #   W   max(fw, widest heading line); columns are 4 blanks apart;
 #   a formatted number's field is at least the format width, a formatted
-#   character column's field too; the Obs field is at least as wide as the
+#   character column's field too; a number under a user-defined format is
+#   laid out as text: its texts keep their leading blanks (less those all
+#   values share) and lose the trailing ones, and the field is as wide as
+#   the widest text; the Obs field is at least as wide as the
 #   number of observations of the input data set;
 #   the field starts at floor((W - fw) / 2) for a character column and a
 #   formatted number, ceiling(...) for an unformatted number (and Obs) and
@@ -344,8 +347,16 @@ print_compute <- function(df, spec) {
       )
     } else {
       y <- c(x, extra)
-      # a formatted number keeps the blanks its format writes after the value
-      if (is.null(s$fmt)) print_num_column(y) else sub("^ +", "", sas_format(y, s$fmt))
+      # a formatted number keeps the blanks its format writes after the value;
+      # under a user-defined format the text keeps its leading blanks and
+      # loses the trailing ones (the field is as wide as the widest text)
+      if (is.null(s$fmt)) {
+        print_num_column(y)
+      } else if (print_label_fmt(s)) {
+        print_strip_common_lead(chr_rtrim(sas_format(y, s$fmt)))
+      } else {
+        sub("^ +", "", sas_format(y, s$fmt))
+      }
     }
     m <- length(rows)
     list(
@@ -448,9 +459,9 @@ print_compute <- function(df, spec) {
             head = s$label %||% s$disp,
             label = !is.null(s$label),
             char = s$char,
-            fw = if (!s$char && !is.null(s$fmt)) fmt_width(s$fmt, FALSE),
+            fw = if (!s$char && !is.null(s$fmt) && !print_label_fmt(s)) fmt_width(s$fmt, FALSE),
             # a number under a user-defined format is laid out as text
-            label_fmt = !s$char && !is.null(s$fmt) && !is.null(user_fmt(s$fmt$name, FALSE)),
+            label_fmt = print_label_fmt(s),
             # a formatted character column is as wide as its format
             minw = if (s$char && !is.null(s$fmt)) {
               w <- fmt_width(s$fmt, TRUE)
@@ -570,6 +581,11 @@ print_field_widths <- function(a) {
   )
 }
 
+# Whether the printed column `s` is a number under a user-defined format.
+print_label_fmt <- function(s) {
+  !s$char && !is.null(s$fmt) && !is.null(user_fmt(s$fmt$name, FALSE))
+}
+
 listing_base_print <- function(tb, ls) {
   a <- attr(tb, "print", exact = TRUE)
   sums <- a$sums
@@ -650,7 +666,21 @@ listing_base_print <- function(tb, ls) {
           " wide with values of several widths"
         ))
       }
-      fws[j] - min(v) > d
+      left <- fws[j] - min(v) > d
+      # a number under a user-defined format whose texts have leading blanks
+      # (a nested numeric format, a picture): the heading is centred when the
+      # shortest text is 3 narrower than the field; wider gaps are not
+      # supported
+      if (left && isTRUE(a$cols[[j]]$label_fmt) && any(grepl("^ ", a$text[[j]]$values))) {
+        if (fws[j] - min(v) == 3L) {
+          return(FALSE)
+        }
+        abort_unsupported(paste0(
+          "the PROC PRINT heading of a column under a user-defined format with texts ",
+          "of uneven widths that start with blanks"
+        ))
+      }
+      left
     },
     TRUE
   )
