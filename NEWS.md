@@ -27,6 +27,9 @@
   number with decimals below 1E-5 no longer fails depending on the other
   rows of the column.
 
+* `SUBSTRN` with an infinite position or length (possible only from R)
+  fails with a message that says so.
+
 * Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
   their lengths, formats, informats, labels and data set label, and DATA
   steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to

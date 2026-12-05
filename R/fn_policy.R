@@ -398,6 +398,11 @@ fn_policy <- list(
     "err",
     pos = 2:3,
     dom = function(a) {
+      # an infinite position or length (only R values can be infinite): not
+      # supported
+      if (any(is.infinite(dom_n(a, 2))) || any(is.infinite(dom_n(a, 3)))) {
+        abort_unsupported("SUBSTRN with an infinite position or length (not supported)")
+      }
       dom_or(
         code_if(dom_n(a, 2) <= -1e300, "inv"),
         dom_huge(dom_n(a, 2), 2^31, 1e300, "ok"),

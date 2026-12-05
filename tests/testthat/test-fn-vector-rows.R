@@ -62,3 +62,15 @@ test_that("CATS decides the text of each number by itself", {
     vapply(c(1, 123456789012345, 0.5), cat_num_text, "")
   )
 })
+
+test_that("SUBSTRN with an infinite position or length fails loud with its own message", {
+  for (a in list(list(Inf, 1), list(-Inf, 1), list(1, Inf), list(1, -Inf))) {
+    expect_error(
+      sas_f_substrn("abc", a[[1]], a[[2]]),
+      "SUBSTRN with an infinite position or length",
+      class = "sasonr_unsupported"
+    )
+  }
+  expect_error(sas_f_substrn("abc", -Inf), "infinite position", class = "sasonr_unsupported")
+  expect_identical(sas_f_substrn("abc", 2, 5), "bc")
+})
