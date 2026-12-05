@@ -1,7 +1,7 @@
 # DATA step hash objects (spec 01 §4.4): DECLARE HASH and its methods in a
 # row-by-row step. A hash object is an environment: the key and data
-# variables, the entries (key code -> list of the key and data values, in
-# insertion order) and the return code of the last method call.
+# variables, the entries (key code -> the key and data values, see
+# hash_put()) and the return code of the last method call.
 #
 # Return codes: 0 success; 160038 a key that is not in the hash
 # object (FIND, CHECK); 160036 ADD of a key that is there already; 160032
@@ -34,7 +34,8 @@ sas_rt_hash_new <- function(..., .work = NULL, .lengths = NULL, .line = NULL) {
   h$keys <- character()
   h$data <- character()
   h$done <- FALSE
-  h$entries <- list()
+  h$entries <- new.env(hash = TRUE, parent = emptyenv())
+  h$n_seq <- 0
   h$rc <- 0
   h$line <- line
   ord <- tolower(trimws(args$ordered %||% "no"))
@@ -56,26 +57,90 @@ sas_rt_hash_new <- function(..., .work = NULL, .lengths = NULL, .line = NULL) {
   h
 }
 
+# The entries are a hashed environment (key code -> list of the key values,
+# the data values and the entry's place in the insertion order, `seq`): adding
+# and finding an entry take the same time however many entries there are.  A
+# key code longer than a name of an environment may be (`hash_code_max`
+# bytes: a long character key) is kept in the named list `h$long` instead.
+
+hash_code_max <- 9999L
+
+hash_long <- function(code) nchar(code, "bytes") > hash_code_max
+
+# The entry of key code `code`, NULL when there is none.
+hash_get <- function(h, code) {
+  if (hash_long(code)) h$long[[code]] else h$entries[[code]]
+}
+
+# Add the entry of key code `code` or replace its values (it keeps its place).
+hash_put <- function(h, code, kv, dv) {
+  old <- hash_get(h, code)
+  if (is.null(old)) {
+    seq <- h$n_seq <- h$n_seq + 1
+    # the order of the iterators changes with the set of keys
+    h$ord_codes <- NULL
+  } else {
+    seq <- old$seq
+  }
+  e <- list(key = kv, data = dv, seq = seq)
+  if (hash_long(code)) {
+    h$long[[code]] <- e
+  } else {
+    assign(code, e, envir = h$entries)
+  }
+  invisible()
+}
+
+# Remove the entry of key code `code`.
+hash_del <- function(h, code) {
+  if (hash_long(code)) {
+    h$long[[code]] <- NULL
+  } else {
+    rm(list = code, envir = h$entries)
+  }
+  h$ord_codes <- NULL
+  invisible()
+}
+
+# The number of entries.
+hash_size <- function(h) length(h$entries) + length(h$long)
+
+# The entries in insertion order, named by their key codes.
+hash_entries <- function(h) {
+  ents <- c(as.list(h$entries, all.names = TRUE), h$long)
+  ents[order(vapply(ents, function(e) e$seq, 0, USE.NAMES = FALSE))]
+}
+
+# The key values of the entries `ents` as a data frame, one row per entry
+# (column names made syntactic and unique, as as.data.frame() makes them).
+hash_key_frame <- function(ents) {
+  nms <- names(ents[[1]]$key)
+  cols <- lapply(seq_along(nms), function(j) {
+    unlist(lapply(ents, function(e) e$key[[j]]), use.names = FALSE)
+  })
+  names(cols) <- make.names(nms, unique = TRUE)
+  structure(cols, class = "data.frame", row.names = c(NA_integer_, -length(ents)))
+}
+
 hash_key_code <- function(vals) {
-  paste(
-    vapply(
-      vals,
-      function(v) {
-        if (is.character(v)) {
-          return(paste0("c", sub(" +$", "", v)))
-        }
-        if (is.na(v)) {
-          return(paste0("m", sas_miss_code(v)))
-        }
-        if (v == 0) {
-          v <- 0
-        }
-        paste0("n", sprintf("%a", v))
-      },
-      ""
-    ),
-    collapse = "\x1f"
-  )
+  if (length(vals) == 1L) {
+    return(hash_val_code(vals[[1L]]))
+  }
+  paste(vapply(vals, hash_val_code, "", USE.NAMES = FALSE), collapse = "\x1f")
+}
+
+# The code of one key value.
+hash_val_code <- function(v) {
+  if (is.character(v)) {
+    return(paste0("c", sub(" +$", "", v)))
+  }
+  if (is.na(v)) {
+    return(paste0("m", sas_miss_code(v)))
+  }
+  if (v == 0) {
+    v <- 0
+  }
+  paste0("n", sprintf("%a", v))
 }
 
 hash_names <- function(args, what, line) {
@@ -124,10 +189,12 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
     return(pdv)
   }
   # the arguments as `list(tag, value)`
-  tags <- names(args) %||% rep("", length(args))
-  args <- lapply(seq_along(args), function(k) {
-    list(tag = if (nzchar(tags[k])) tags[k], value = args[[k]])
-  })
+  if (length(args)) {
+    tags <- names(args) %||% rep("", length(args))
+    args <- lapply(seq_along(args), function(k) {
+      list(tag = if (nzchar(tags[k])) tags[k], value = args[[k]])
+    })
+  }
   h$rc <- 0
   defined <- function() {
     if (!h$done) {
@@ -135,6 +202,9 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
     }
   }
   key_vals <- function() {
+    if (!length(args)) {
+      return(pdv_get(pdv, h$keys))
+    }
     tagged <- Filter(function(a) identical(a$tag, "key"), args)
     if (length(args) && length(tagged) != length(args)) {
       abort_unsupported(paste0("arguments of the ", toupper(method), " method"), line)
@@ -223,7 +293,7 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
         }
       }
       code <- hash_key_code(kv)
-      have <- !is.null(h$entries[[code]])
+      have <- !is.null(hash_get(h, code))
       if (method == "add" && have) {
         h$rc <- hash_rc_duplicate
       } else {
@@ -234,14 +304,14 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
         for (v in names(kv)) {
           if (is.character(kv[[v]])) kv[[v]] <- sas_as_char(kv[[v]], nchar(pdv[[v]], "bytes"))
         }
-        h$entries[[code]] <- list(key = kv, data = dv)
+        hash_put(h, code, kv, dv)
       }
     },
     find = ,
     check = {
       defined()
       code <- hash_key_code(key_vals())
-      e <- h$entries[[code]]
+      e <- hash_get(h, code)
       if (is.null(e)) {
         h$rc <- hash_rc_missing_key
       } else if (method == "find") {
@@ -260,12 +330,8 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
           line
         )
       }
-      ents <- unname(h$entries)
-      keys <- if (length(ents)) {
-        do.call(rbind, lapply(ents, function(e) as.data.frame(e$key, stringsAsFactors = FALSE)))
-      } else {
-        NULL
-      }
+      ents <- unname(hash_entries(h))
+      keys <- if (length(ents)) hash_key_frame(ents)
       ord <- if (length(ents)) {
         sas_order(keys, names(keys), rep(h$ordered == "d", ncol(keys)))
       } else {
@@ -280,7 +346,7 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
       if (any(vapply(h$iters, function(it) !is.null(it$cur), NA))) {
         abort_unsupported("REMOVE from a hash object that an iterator has locked (an ERROR)", line)
       }
-      if (is.null(h$entries[[code]])) h$rc <- hash_rc_remove_missing else h$entries[[code]] <- NULL
+      if (is.null(hash_get(h, code))) h$rc <- hash_rc_remove_missing else hash_del(h, code)
     },
     abort_unsupported(paste0("the hash object method ", toupper(method)), line)
   )
@@ -333,12 +399,12 @@ hash_load <- function(h, pdv, line) {
     kv <- lapply(h$keys, function(v) cols[[v]][[i]])
     names(kv) <- h$keys
     code <- hash_key_code(kv)
-    if (!is.null(h$entries[[code]])) {
+    if (!is.null(hash_get(h, code))) {
       next
     }
     dv <- lapply(h$data, function(v) cols[[v]][[i]])
     names(dv) <- h$data
-    h$entries[[code]] <- list(key = kv, data = dv)
+    hash_put(h, code, kv, dv)
   }
   # its read NOTE comes before those of the step's SET and MERGE data sets
   # (the readers' counts skip it)
@@ -371,15 +437,18 @@ hash_ordered_codes <- function(h, line) {
       line
     )
   }
-  ents <- h$entries
+  # the order is kept until the set of keys changes (hash_put(), hash_del()):
+  # an iterator that walks the entries sorts them once
+  if (!is.null(h$ord_codes)) {
+    return(h$ord_codes)
+  }
+  ents <- hash_entries(h)
   if (!length(ents)) {
     return(character())
   }
-  keys <- do.call(
-    rbind,
-    lapply(unname(ents), function(e) as.data.frame(e$key, stringsAsFactors = FALSE))
-  )
-  names(ents)[sas_order(keys, names(keys), rep(h$ordered == "d", ncol(keys)))]
+  keys <- hash_key_frame(ents)
+  h$ord_codes <- names(ents)[sas_order(keys, names(keys), rep(h$ordered == "d", ncol(keys)))]
+  h$ord_codes
 }
 
 # FIRST, LAST, NEXT and PREV of a hash iterator: the data variables of the
@@ -425,7 +494,7 @@ hiter_call <- function(it, method, pdv, args) {
     return(pdv)
   }
   it$cur <- codes[pos]
-  e <- h$entries[[it$cur]]
+  e <- hash_get(h, it$cur)
   pdv <- pdv_set(pdv, e$data[h$data])
   pdv
 }
@@ -451,4 +520,4 @@ sas_rt_hash_rc <- function(h) h$rc
 #' The number of entries of a hash object (NUM_ITEMS)
 #' @export
 #' @keywords internal
-sas_rt_hash_num_items <- function(h) as.numeric(length(h$entries))
+sas_rt_hash_num_items <- function(h) as.numeric(hash_size(h))
