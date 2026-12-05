@@ -327,3 +327,66 @@ test_that("the script of a run writes the macro trace lines in their place", {
     expect_identical(trace(sas_log(ss, echo = FALSE)), ref)
   }
 })
+
+# Run `prog` and its script (tidy = FALSE): WORK and the whole log agree; with
+# tidy = TRUE the macro trace and %PUT lines agree.
+env_script_same <- function(prog) {
+  withr::local_options(sasonr.step_notes = TRUE)
+  s0 <- sas_session()
+  r <- sas_run(prog, session = s0)
+  run_script <- function(td) {
+    txt <- paste(as.character(sas_script(r, tidy = td)), collapse = "\n")
+    env <- new.env()
+    suppressMessages(eval(parse(text = txt), envir = env))
+    if (exists(".s", env)) env$.s else env$s
+  }
+  s1 <- run_script(FALSE)
+  expect_identical(sas_work(s1), sas_work(s0))
+  expect_identical(
+    as.character(sas_log(s1, echo = FALSE)),
+    as.character(sas_log(s0, echo = FALSE))
+  )
+  trace <- function(s) {
+    l <- env_lines(list(log = sas_log(s, echo = FALSE)))
+    grep("^(MLOGIC|MPRINT|SYMBOLGEN|p=|after)", l, value = TRUE)
+  }
+  expect_identical(trace(run_script(TRUE)), trace(s0))
+}
+
+test_that("the script repeats open-code SYMBOLGEN, toggled options and nested macros", {
+  env_script_same(paste(
+    "options symbolgen;",
+    "%let n = 3;",
+    "data a;",
+    "  x = &n;",
+    "run;",
+    "options nosymbolgen mlogic mprint;",
+    "%macro in(p);",
+    "  %put p=&p;",
+    "  data b&p; y = &p; run;",
+    "%mend in;",
+    "%macro out;",
+    "  %do i = 1 %to 2;",
+    "    %in(&i)",
+    "  %end;",
+    "%mend out;",
+    "%out",
+    "%put after;",
+    "options nomlogic nomprint symbolgen;",
+    "%out",
+    sep = "\n"
+  ))
+})
+
+test_that("a step with macro text that shares its lines with other code has no script", {
+  pre <- "options symbolgen;\n%let n = 3;\n%macro v; 5 %mend;\n"
+  for (p in c(
+    "data one; x = 1; run;\ndata acc; x = 0; run;\nproc append base=acc data=one; run; data q; y = &n; run;",
+    "data a; x = &n; run; data b; y = 1; run;",
+    "data a; x = 1; run; data b;\n y = &n; run;",
+    "data a; x = %v; run; data b; y = 1; run;"
+  )) {
+    r <- sas_run(paste0(pre, p))
+    expect_error(sas_script(r), class = "sasonr_unsupported")
+  }
+})

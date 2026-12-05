@@ -506,12 +506,12 @@ log_bind_callbacks <- function(eng, rt, ses) {
     log_emit(eng, "put", text = lines, src = src(), split = FALSE)
     # the script of the run (script.R): inside a macro the lines wait for the
     # step the invocation generates, as %PUT lines do; in open code (SYMBOLGEN)
-    # a step on the line runs through the macro processor again, which writes
-    # them again
+    # a step that holds its lines alone runs through the macro processor again,
+    # which writes them again (otherwise it has no script, script_inner_macro())
     if (length(ses$frames)) {
       script_record_put(eng, ses, lines, src())
     } else {
-      eng$macro_warn_lines <- c(eng$macro_warn_lines, ses$line %||% NA_integer_)
+      eng$macro_trace_lines <- c(eng$macro_trace_lines, ses$line %||% NA_integer_)
     }
   }
   invisible()

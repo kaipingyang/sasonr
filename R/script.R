@@ -107,7 +107,7 @@ script_record_error <- function(eng, text, outputs, sql = FALSE) {
     if (length(nd$macro_stack) || any(span %in% eng$session$rt$macro_lines)) {
       nd$type <- "unscriptable"
       nd$why <- "a step that stops with an ERROR in text a macro generated or changed"
-    } else if (any(span %in% eng$macro_warn_lines)) {
+    } else if (any(span %in% c(eng$macro_warn_lines, eng$macro_trace_lines))) {
       # a macro WARNING on its lines (an unresolved macro call): the lines,
       # when they hold the step alone, run through the macro processor again
       orig <- if (max(span) <= length(src)) trimws(paste(src[span], collapse = "\n")) else ""
@@ -146,12 +146,27 @@ script_inner_macro <- function(eng, node) {
   orig <- paste(src[node$line:last], collapse = "\n")
   tok <- tryCatch(sas_lex(orig), error = function(e) NULL)
   warned <- any(seq.int(node$line, last) %in% eng$macro_warn_lines)
-  if (is.null(tok) || (!any(tok$type == "macro") && !warned)) {
+  traced <- any(seq.int(node$line, last) %in% eng$macro_trace_lines)
+  if (is.null(tok) || (!any(tok$type == "macro") && !warned && !traced)) {
     return(node)
   }
-  # the step must start and end on its lines alone
-  if (!identical(tok$line[1], 1L) || !identical(tok$type[nrow(tok)], "semi")) {
-    return(node)
+  why <- if (any(tok$type == "macro")) {
+    "macro statements inside the step"
+  } else if (warned) {
+    "a macro WARNING inside the step"
+  } else {
+    "SYMBOLGEN lines of the step"
+  }
+  # the lines run through the macro processor again only when they hold this
+  # step alone (other steps on them would run twice); otherwise the step has
+  # no script
+  if (!script_lines_alone(tok, node$type)) {
+    return(list(
+      type = "unscriptable",
+      line = node$line,
+      macro_stack = list(),
+      why = paste0("a step that shares its lines with other code and has ", why)
+    ))
   }
   eng$script_upto <- max(eng$script_upto %||% 0L, last)
   # the step runs through the macro processor again: so do the invocations on
@@ -162,13 +177,31 @@ script_inner_macro <- function(eng, node) {
     line = node$line,
     sas = sub("[[:space:]]+$", "", orig),
     macro_stack = list(),
-    why = if (any(tok$type == "macro")) {
-      "macro statements inside the step"
-    } else {
-      "a macro WARNING inside the step"
-    },
+    why = why,
     traced = TRUE
   )
+}
+
+# Whether the tokens `tok` of the lines of a step (or global statement) hold
+# that step alone: a DATA or PROC step starts with the first token and ends at
+# the last one (its RUN or QUIT statement, or the end of the lines); another
+# node is one statement.
+script_lines_alone <- function(tok, type) {
+  n <- nrow(tok)
+  if (!n || !identical(tok$type[n], "semi")) {
+    return(FALSE)
+  }
+  low <- tolower(tok$value)
+  at_start <- c(TRUE, tok$type[-n] == "semi")
+  if (!type %in% c("data", "proc")) {
+    return(sum(tok$type == "semi") == 1L)
+  }
+  starts <- which(at_start & tok$type == "name" & low %in% c("data", "proc"))
+  if (!identical(starts, 1L)) {
+    return(FALSE)
+  }
+  ends <- which(at_start & tok$type == "name" & low %in% c("run", "quit"))
+  !length(ends) || ends[1] + 1L == n
 }
 
 # A trace: what a macro invocation writes with %PUT while the macro processor
@@ -2030,9 +2063,8 @@ sas_macro_put <- function(session, text, line = 1L) {
   on.exit(session_leave(session), add = TRUE)
   eng <- new_engine(session, "auto", execute = TRUE)
   on.exit(engine_flush(eng), add = TRUE)
-  for (t in text) {
-    log_emit(eng, "put", text = t, src = line)
-  }
+  # the lines as given, in one event (as the run wrote them, log_bind_callbacks())
+  log_emit(eng, "put", text = text, src = line, split = FALSE)
   invisible(session)
 }
 
