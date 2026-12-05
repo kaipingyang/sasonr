@@ -1451,6 +1451,16 @@ yet. This section lists what version 0.1.0 provides.
 
 ## Functions, formats and rounding
 
+* `NEGPARENw.d` keeps all the decimals of the format or writes `BESTw.`
+  (`NEGPAREN6.2` of 1234.5 is `1234.5`); very large values are written in E
+  notation; a negative value that rounds to 0 is `0` in one column.
+  `DOLLAR2.` of a negative value that rounds to 0 is `$0`. E notation keeps a
+  decimal mantissa when three digits fit before its trailing zeros are
+  dropped (`PERCENT10.2` of 939586291501115008 is `9.4E19%`). Whole numbers
+  of 20 or more digits whose digits fit the width in `COMMA`, `DOLLAR`, `Z`
+  and `PERCENT`, overflowing percentages and negative `DOLLAR` values that
+  round to 0 in other widths without room for `$-0` fail loud.
+
 * Time formats: `TIMEAMPMw.` rounds to whole seconds and shows the fields
   that fit the width (`TIMEAMPM7.` of 3599.5 is `1:00 AM`); `HHMMw.` and
   `MMSSw.` drop fields after rounding (`HHMM2.` of 86399.5 is `24`); `MMSSw.d`

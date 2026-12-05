@@ -715,37 +715,52 @@ fmt_negparen_v <- function(v, w, d) {
   text <- rep(NA_character_, n)
   err <- rep(NA_character_, n)
   open <- rep(TRUE, n)
+  best <- rep(FALSE, n)
   neg <- v < 0
-  for (dd in seq(d, 0L)) {
-    i <- which(open)
-    if (!length(i)) {
+  # all the decimals of the format or BESTw. (NEGPAREN6.2 of 1234.5 is
+  # 1234.5): the decimals are never reduced
+  i <- seq_len(n)
+  r <- display_round_v(v, d)
+  e <- !is.na(r$err)
+  err[i[e]] <- r$err[e]
+  na <- !e & is.na(r$text)
+  # no fixed text (huge values): BESTw. below
+  best[i[na]] <- TRUE
+  open[i[e | na]] <- FALSE
+  for (cm in c(TRUE, FALSE)) {
+    k <- which(open[i])
+    if (!length(k)) {
       break
     }
-    r <- display_round_v(v[i], dd)
-    e <- !is.na(r$err)
-    err[i[e]] <- r$err[e]
-    na <- !e & is.na(r$text)
-    text[i[na]] <- stars(w)
-    open[i[e | na]] <- FALSE
-    for (cm in c(TRUE, FALSE)) {
-      k <- which(open[i])
-      if (!length(k)) {
-        break
-      }
-      b <- if (cm) add_commas(r$text[k]) else r$text[k]
-      ng <- neg[i[k]]
-      # a positive value keeps a column for ")" only when the negative form would fit
-      s <- ifelse(ng, paste0("(", b, ")"), paste0(b, " "))
-      ok <- nchar(b) + 2L <= w
-      text[i[k[ok]]] <- pad_left(s[ok], w)
-      # no room for the parentheses (or the trailing column): a minus sign (NEGPAREN6. of -1234 is -1,234)
-      s2 <- ifelse(ng, paste0("-", b), b)
-      ok2 <- !ok & nchar(s2) <= w
-      text[i[k[ok2]]] <- pad_left(s2[ok2], w)
-      open[i[k[ok | ok2]]] <- FALSE
-    }
+    b <- if (cm) add_commas(r$text[k]) else r$text[k]
+    ng <- neg[i[k]]
+    # a positive value keeps a column for ")" only when the negative form would fit
+    s <- ifelse(ng, paste0("(", b, ")"), paste0(b, " "))
+    ok <- nchar(b) + 2L <= w
+    text[i[k[ok]]] <- pad_left(s[ok], w)
+    # no room for the parentheses (or the trailing column): a minus sign
+    # (NEGPAREN6. of -1234 is -1,234); a negative value that rounds to 0
+    # has no sign in one column (NEGPAREN1. of -0.004 is 0); wider columns
+    # without room for the parentheses fail loud
+    z <- ng & !grepl("[1-9]", b)
+    s2 <- ifelse(ng & !z, paste0("-", b), b)
+    ok2 <- !ok & nchar(s2) <= w
+    zl <- ok2 & z & w > 1L
+    err[i[k[zl]]] <- sprintf(
+      "format NEGPAREN%d.%d of a negative value that rounds to 0 (not supported)",
+      w,
+      d
+    )
+    ok2 <- ok2 & !zl
+    open[i[k[zl]]] <- FALSE
+    text[i[k[ok2]]] <- pad_left(s2[ok2], w)
+    open[i[k[ok | ok2]]] <- FALSE
   }
-  text[open] <- stars(w)
+  # a value that does not fit: BESTw. (a minus sign, no parentheses)
+  i <- which(open | best)
+  if (length(i)) {
+    text[i] <- sas_fmt_best(v[i], w)
+  }
   list(text = text, err = err)
 }
 
@@ -1379,6 +1394,47 @@ fmt_num_v <- function(v, bn, w, d, fd) {
   )
 }
 
+# Values of the numeric formats whose text is not supported: their error (the
+# value fails loud) is added to `r$err`.
+fmt_num_domain <- function(v, base, w, d, r) {
+  err <- r$err
+  bad <- function(cond, msg) {
+    k <- which(is.na(err) & cond)
+    err[k] <<- sprintf("format %s%d. %s (not supported)", toupper(base), w, msg)
+  }
+  # whole numbers of 20 or more digits whose digits (and decimals) fit the
+  # width (COMMA32.4 of 1E21) are not supported; E notation where the
+  # digits do not fit (COMMA10. of 1E308 is 1E308)
+  if (base %in% c("comma", "commax", "dollar", "dollarx", "z", "percent")) {
+    a <- abs(v) * (if (base == "percent") 100 else 1)
+    big <- is.finite(a) & a >= 1e19
+    nd <- rep(NA_integer_, length(v))
+    nd[big] <- floor(log10(a[big])) + 1L
+    need <- nd + (v < 0) + (if (d > 0) d + 1L else 0L)
+    bad(
+      big & need <= w & grepl("E", r$text, fixed = TRUE),
+      "of a number of 20 or more digits"
+    )
+  }
+  if (base == "percent") {
+    bad(abs(v) > 1e306, "of a value whose percentage overflows")
+  }
+  # a negative value that rounds to 0: $-0 where it fits, $0 in DOLLAR2.
+  # (DOLLAR2. of -0.004); other widths without room for $-0 are not supported
+  if (base %in% c("dollar", "dollarx")) {
+    z <- v < 0 & is.na(err) & !is.na(r$text) & !grepl("[1-9*]", r$text)
+    neg0 <- nchar(paste0("$-0", if (d > 0) paste0(".", strrep("0", d)) else "")) > w
+    if (neg0 && any(z)) {
+      if (w == 2L && d == 0L) {
+        r$text[z] <- "$0"
+      } else {
+        bad(z, "of a negative value that rounds to 0")
+      }
+    }
+  }
+  list(text = r$text, err = err)
+}
+
 # The text of missing values (labels "." "A" ... "_") in a numeric format.
 fmt_missing_v <- function(lab, base, w, d) {
   if (base %in% c("w", "z", "comma", "commax", "dollar", "dollarx") && d > 0 && d < w) {
@@ -1531,6 +1587,7 @@ sas_format <- function(x, fmt = NULL) {
   i <- which(is.na(code))
   if (length(i)) {
     r <- fmt_num_v(x[i], bn, w, d, fmt$d)
+    r[c("text", "err")] <- fmt_num_domain(x[i], bn$base, w, d, r)
     raise_first(r$err)
     out[i] <- r$text
   }

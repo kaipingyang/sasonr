@@ -842,7 +842,10 @@ sci_fit_v <- function(v, w) {
     dec <- sci_dec_v(v[i], k, pre = at(i))
     e <- !is.na(dec$err)
     err[i[e]] <- dec$err[e]
-    ok <- !e & dec$sig >= 3L
+    # three digits that fit before the trailing zeros are dropped: "9.40E19"
+    # in 7 columns is written 9.4E19 (in 6 columns, 94E18)
+    ulen <- nchar(sgn[i]) + 2L + k + nchar(sub("^[^E]*", "", dec$text))
+    ok <- !e & (dec$sig >= 3L | (k >= 2L & ulen <= w))
     text[i[ok]] <- dec$text[ok]
     j <- which(!e & !ok)
     if (!length(j)) {
