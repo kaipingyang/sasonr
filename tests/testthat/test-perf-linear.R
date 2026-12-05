@@ -342,6 +342,19 @@ test_that("tidy_anchor_lines() finds each column's line as a grep() per column",
   expect_identical(tidy_anchor_lines(character(), txt), integer())
 })
 
+test_that("tidy_anchor_lines() matches a column name exactly, not as a pattern", {
+  # the earlier grep() read the "." of first.g as any character, so first.g
+  # anchored to the line of firstag
+  txt <- c(
+    "  mutate(",
+    "    firstag = 1,",
+    "    first.g = 2,",
+    "    lastxg = 3",
+    "  )"
+  )
+  expect_identical(tidy_anchor_lines(c("first.g", "firstag", "last.g"), txt), c(3L, 2L, NA))
+})
+
 test_that("tidy_anchor_lines() time grows linearly with the columns", {
   skip_on_cran()
   # a grep() per column over the item's lines took time n^2

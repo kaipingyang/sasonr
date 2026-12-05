@@ -5,6 +5,16 @@
   checks no longer prepare an error for every call. A 432-line step with
   about 400 OUTPUT statements went from minutes to seconds.
 
+* Large programs run in time proportional to their size in more places:
+  steps with many BY variables, arrays, sum statements or IF/ELSE branches,
+  long DATALINES, PROC SQL queries with many columns, PROC PRINT of many
+  rows, macro `%DO` loops (also with MPRINT, MLOGIC and SYMBOLGEN) and many
+  macro calls, wide data sets, and printing the R script of a deeply nested
+  expression. A DATA step with 400 BY variables went from about five
+  minutes to two seconds, a PROC SQL query with 2,000 columns from three
+  minutes to six seconds. Each `sas_run()` also starts a few milliseconds
+  faster.
+
 * Corrected results for edge arguments of functions, informats and formats:
 
   * `CHAR(x, p)` is a blank when `p` itself is past the end (`CHAR('abc', 3.7)`).
