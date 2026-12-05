@@ -623,7 +623,17 @@ fmt_e_v <- function(v, w, d) {
       fit <- !bad & nchar(body) <= w
       text[i[fit]] <- pad_left(body[fit], w)
       last <- !bad & !fit & kv <= 0L
-      text[i[last]] <- stars(w)
+      # a negative value with a three-digit exponent in E7.: "-1E308"
+      # without the point and the exponent sign (E7. of -1E308); other
+      # values fail loud
+      e3 <- last & vi == -1e308
+      text[i[e3]] <- pad_left(paste0("-1E", ex[e3]), w)
+      e4 <- last & !e3
+      err[i[e4]] <- sprintf(
+        "format E%d. of %s (not supported)",
+        w,
+        format(vi[e4], digits = 17L)
+      )
       open[i[bad | fit | last]] <- FALSE
       k[i] <- kv - 1L
     }
@@ -1387,7 +1397,8 @@ fmt_num_v <- function(v, bn, w, d, fd) {
     dollarx = fit_number_v(v, w, d, commas = TRUE, dollar = TRUE, swap = TRUE),
     percent = fmt_percent_v(v, w, d),
     negparen = fmt_negparen_v(v, w, d),
-    e = fmt_e_v(v, w, fd),
+    # Ew.d ignores d: E12.0 and E24.15 write w - 7 decimals as E12. and E24.
+    e = fmt_e_v(v, w, NA_integer_),
     pvalue = fmt_pvalue_v(v, w, d),
     hex = fmt_hex_num_v(v, w),
     fmt_date_v(v, bn$base, w, bn$sep, fd)

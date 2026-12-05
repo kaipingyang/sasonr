@@ -1451,6 +1451,10 @@ yet. This section lists what version 0.1.0 provides.
 
 ## Functions, formats and rounding
 
+* `Ew.d` ignores `d` and writes `w - 7` decimals (`E12.0` of 1234.5 is
+  `1.23450E+03`); `E7.` of -1E308 is `-1E308`. `E7.` of other negative values
+  with a three-digit exponent fails loud.
+
 * `NEGPARENw.d` keeps all the decimals of the format or writes `BESTw.`
   (`NEGPAREN6.2` of 1234.5 is `1234.5`); very large values are written in E
   notation; a negative value that rounds to 0 is `0` in one column.
