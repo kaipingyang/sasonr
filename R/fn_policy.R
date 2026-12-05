@@ -145,10 +145,11 @@ dom_prob <- function(args) {
   out
 }
 dom_dist <- function(args) {
-  out <- dom_prob(args[-1])
+  n <- max(lengths(args))
+  out <- rep_len(dom_prob(args[-1]), n)
   d <- tolower(strip_both(as_sas_chr(args[[1]])))
   # an unknown distribution name: the implementation writes the ERROR, the place is counted
-  out[rep_len(!vapply(d, sas_dist_known, TRUE), length(out))] <- "ok"
+  out[rep_len(!vapply(d, sas_dist_known, TRUE, USE.NAMES = FALSE), n)] <- "ok"
   out
 }
 

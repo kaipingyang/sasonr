@@ -41,6 +41,13 @@ test_that("CDF, PDF, SDF and QUANTILE take the distribution of each row", {
   })
 })
 
+test_that("the argument domain of the distribution functions is decided per row", {
+  withr::local_options(sasonr.strict = TRUE)
+  # 1E16 is outside the exact domain for the row that names a distribution;
+  # the unknown name of the first row does not decide for the second
+  expect_error(sas_f_cdf(c("ZZZ", "NORMAL"), 1e16), class = "sasonr_strict_error")
+})
+
 test_that("VERIFY takes the characters of each row's set", {
   x <- c("abc123", "aaa", "ab ")
   s <- c("abc", "a", NA)
