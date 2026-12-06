@@ -490,7 +490,7 @@ log_bind_callbacks <- function(eng, rt, ses) {
     function(msg, before_line = FALSE) {
       # the program lines with a macro-time WARNING (a step on them is kept as
       # SAS text in the trace, script_inner_macro(), so it writes it again)
-      eng$macro_warn_lines <- c(eng$macro_warn_lines, ses$line %||% NA_integer_)
+      env_append_vec(eng, "macro_warn_lines", ses$line %||% NA_integer_)
       log_emit(
         eng,
         "warning",
@@ -522,7 +522,7 @@ log_bind_callbacks <- function(eng, rt, ses) {
     if (length(ses$frames)) {
       script_record_put(eng, ses, lines, src())
     } else {
-      eng$macro_trace_lines <- c(eng$macro_trace_lines, ses$line %||% NA_integer_)
+      env_append_vec(eng, "macro_trace_lines", ses$line %||% NA_integer_)
     }
   }
   invisible()

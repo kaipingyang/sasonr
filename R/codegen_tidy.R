@@ -62,7 +62,11 @@ gen_missing_node <- function(x, cx) {
 # Missing value literal: `.` or a special missing value.
 missing_lang <- function(code) if (code == ".") NA_real_ else rlang::call2("sas_missing", code)
 
-gen_lang <- function(e, cx) {
+gen_lang <- function(e, cx) ast_fold(e, function(x) gen_lang_step(x, cx))
+
+# One node of gen_lang() (ast_fold()): unary, binary and comparison operators
+# open their operands; other nodes generate their parts with gen_lang().
+gen_lang_step <- function(e, cx) {
   g <- function(x) gen_lang(x, cx)
   inexact <- function() if (isTRUE(cx$inexact)) list(.exact = FALSE)
   switch(
@@ -95,145 +99,21 @@ gen_lang <- function(e, cx) {
         }
         # translated code always records the place (sas_rt_neg() fails loud
         # without one)
-        cg_call("sas_rt_neg", c(list(g(e$arg)), at, inexact()))
+        ast_open(list(e$arg), function(v) cg_call("sas_rt_neg", c(list(v[[1L]]), at, inexact())))
       },
-      "+" = g(e$arg),
-      not = rlang::call2("sas_not", g(e$arg))
+      "+" = ast_open(list(e$arg), function(v) v[[1L]]),
+      not = ast_open(list(e$arg), function(v) rlang::call2("sas_not", v[[1L]]))
     ),
     binary = {
-      ct <- ct_diag()
-      # in a WHERE condition the compile-time NOTEs of constant operations
-      # below are not supported
-      where_ct <- function() {
-        if (isTRUE(cx$where)) {
-          abort_unsupported(
-            "a constant operation with a compile-time NOTE in a WHERE condition",
-            e$line
-          )
-        }
+      pre <- gen_binary_pre(e, cx)
+      if (!is.null(pre)) {
+        pre
+      } else {
+        gen_chain_open(e, cx) %||%
+          ast_open(list(e$lhs, e$rhs), function(v) gen_binary_call(e, v[[1L]], v[[2L]], cx))
       }
-      # constant division by zero is folded at compile time (no _ERROR_ at run time)
-      if (e$op == "/" && e$lhs$node == "num" && e$rhs$node == "num" && e$rhs$value == 0) {
-        where_ct()
-        log_place_check(c(e$line, e$col %||% NA))
-        ct$notes <- c(
-          ct$notes,
-          sprintf(
-            "NOTE: Division by zero detected during the compilation phase, detected at line %d column %d.",
-            as.integer(e$line),
-            as.integer(e$col %||% 0L)
-          )
-        )
-        return(NA_real_)
-      }
-      arith <- e$op %in% c("+", "-", "*", "/", "**")
-      # ** of two constant operands (literals, signed literals and operations
-      # on them) is folded at compile time when it is invalid: 0 ** n with
-      # n <= 0, a negative base with a non-integer exponent, or a result too
-      # large: the NOTE without a place, a missing value, no _ERROR_
-      if (identical(e$op, "**")) {
-        a0 <- const_num_value(e$lhs)
-        b0 <- const_num_value(e$rhs)
-        if (
-          !is.null(a0) &&
-            !is.null(b0) &&
-            ((a0 == 0 && b0 <= 0) || (a0 < 0 && b0 != trunc(b0)) || is.infinite(a0^b0))
-        ) {
-          where_ct()
-          ct$notes <- c(ct$notes, "NOTE: Invalid argument(s) to the exponential operator \"**\".")
-          return(NA_real_)
-        }
-      }
-      if (arith && e$op != "**" && e$lhs$node == "num" && e$rhs$node == "num") {
-        # compile-time diagnostics of constant operations
-        a0 <- e$lhs$value
-        b0 <- e$rhs$value
-        v0 <- switch(e$op, "+" = a0 + b0, "-" = a0 - b0, "*" = a0 * b0, "/" = a0 / b0)
-        if (is.infinite(v0)) {
-          where_ct()
-          log_place_check(c(e$line, e$col %||% NA))
-          ct$notes <- c(
-            ct$notes,
-            sprintf(
-              "NOTE: A number has become too large during the compilation phase, detected at line %d column %d. ",
-              as.integer(e$line),
-              as.integer(e$col %||% 0L)
-            )
-          )
-        }
-      }
-      # an operation on constants with a missing operand is folded as well
-      if (
-        arith &&
-          e$lhs$node %in% c("num", "missing") &&
-          e$rhs$node %in% c("num", "missing") &&
-          (e$lhs$node == "missing" || e$rhs$node == "missing")
-      ) {
-        where_ct()
-        log_place("mv.compile", at = c(e$line, e$col %||% NA_integer_))
-        return(NA_real_)
-      }
-      a <- g(e$lhs)
-      b <- g(e$rhs)
-      fun <- switch(
-        e$op,
-        "/" = "sas_div",
-        "**" = "sas_pow",
-        "||" = "sas_concat",
-        and = "sas_and",
-        or = "sas_or",
-        min = "sas_min_op",
-        max = "sas_max_op",
-        NA_character_
-      )
-      at <- if (arith && !is.null(e$col)) cg_at(e$line, e$col)
-      # vectorised code evaluates guarded expressions for every row, so the
-      # missing-value counts there are not exact (the engine re-runs as L3)
-      if (arith && isTRUE(cx$inexact)) {
-        at <- c(at, list(.exact = FALSE))
-      }
-      # an operand that is a generated missing value (gen_missing_node()): its place
-      # was already recorded and +, -, *, / do not record another one (a + b + c with
-      # b missing: 1 place; (a + b) / 3: 1 place).  ** always records its place,
-      # also for a generated operand ((a + b) ** 2: 2 places).
-      if ((is.na(fun) || fun == "sas_div") && length(at)) {
-        if (gen_missing_node(e$lhs, cx)) {
-          at <- c(at, list(.gen_a = TRUE))
-        }
-        if (gen_missing_node(e$rhs, cx)) at <- c(at, list(.gen_b = TRUE))
-      }
-      if (isTRUE(e$sc_cond)) {
-        return(gen_logic_lang(e$op, a, b, cx))
-      }
-      # with a place (or another execution argument): the place-recording
-      # form of the operator; without one the public function (values.R)
-      if (length(at) && (is.na(fun) || fun %in% c("sas_div", "sas_pow"))) {
-        if (is.na(fun)) {
-          return(cg_call("sas_rt_arith", c(list(a, b, e$op), at)))
-        }
-        return(cg_call(sub("^sas_", "sas_rt_", fun), c(list(a, b), at)))
-      }
-      if (is.na(fun)) {
-        fun <- c("+" = "sas_add", "-" = "sas_sub", "*" = "sas_mul")[[e$op]]
-      }
-      cg_call(fun, list(a, b))
     },
-    compare = if (!is.null(e$sql_trunc)) {
-      # PROC SQL EQT ...: a column without its trailing blanks (join criteria)
-      # or padded to its length (sql_runtime.R)
-      tr <- function(x, len) {
-        if (identical(x$node, "var")) {
-          rlang::call2("sql_trunc_operand", g(x), e$sql_trunc, len, e$line %||% NA)
-        } else {
-          g(x)
-        }
-      }
-      rlang::call2(cmp_helper[[e$op]], tr(e$lhs, e$lhs_len), tr(e$rhs, e$rhs_len), colon = TRUE)
-    } else if (isTRUE(e$colon)) {
-      rlang::call2(cmp_helper[[e$op]], g(e$lhs), g(e$rhs), colon = TRUE)
-    } else {
-      rlang::call2(cmp_helper[[e$op]], g(e$lhs), g(e$rhs))
-    },
+    compare = ast_open(list(e$lhs, e$rhs), function(v) gen_compare_call(e, v[[1L]], v[[2L]])),
     chain = rlang::call2("sas_rt_chain", cg_call("list", lapply(e$args, g)), cg_val(e$ops)),
     "in" = negate_if(rlang::call2("sas_in", g(e$lhs), gen_in_values(e)), e$negate),
     between = negate_if(rlang::call2("sas_between", g(e$lhs), g(e$lo), g(e$hi)), e$negate),
@@ -246,6 +126,262 @@ gen_lang <- function(e, cx) {
     omitted = quote(NULL),
     abort_unsupported(paste("expression node", e$node), e$line)
   )
+}
+
+# A binary operation folded at compile time (NA_real_, with its NOTE), before
+# its operands are generated; NULL when it is not folded.
+gen_binary_pre <- function(e, cx) {
+  ct <- ct_diag()
+  # in a WHERE condition the compile-time NOTEs of constant operations
+  # below are not supported
+  where_ct <- function() {
+    if (isTRUE(cx$where)) {
+      abort_unsupported(
+        "a constant operation with a compile-time NOTE in a WHERE condition",
+        e$line
+      )
+    }
+  }
+  # constant division by zero is folded at compile time (no _ERROR_ at run time)
+  if (e$op == "/" && e$lhs$node == "num" && e$rhs$node == "num" && e$rhs$value == 0) {
+    where_ct()
+    log_place_check(c(e$line, e$col %||% NA))
+    ct$notes <- c(
+      ct$notes,
+      sprintf(
+        "NOTE: Division by zero detected during the compilation phase, detected at line %d column %d.",
+        as.integer(e$line),
+        as.integer(e$col %||% 0L)
+      )
+    )
+    return(NA_real_)
+  }
+  arith <- e$op %in% c("+", "-", "*", "/", "**")
+  # ** of two constant operands (literals, signed literals and operations
+  # on them) is folded at compile time when it is invalid: 0 ** n with
+  # n <= 0, a negative base with a non-integer exponent, or a result too
+  # large: the NOTE without a place, a missing value, no _ERROR_
+  if (identical(e$op, "**")) {
+    a0 <- const_num_value(e$lhs)
+    b0 <- const_num_value(e$rhs)
+    if (
+      !is.null(a0) &&
+        !is.null(b0) &&
+        ((a0 == 0 && b0 <= 0) || (a0 < 0 && b0 != trunc(b0)) || is.infinite(a0^b0))
+    ) {
+      where_ct()
+      ct$notes <- c(ct$notes, "NOTE: Invalid argument(s) to the exponential operator \"**\".")
+      return(NA_real_)
+    }
+  }
+  if (arith && e$op != "**" && e$lhs$node == "num" && e$rhs$node == "num") {
+    # compile-time diagnostics of constant operations
+    a0 <- e$lhs$value
+    b0 <- e$rhs$value
+    v0 <- switch(e$op, "+" = a0 + b0, "-" = a0 - b0, "*" = a0 * b0, "/" = a0 / b0)
+    if (is.infinite(v0)) {
+      where_ct()
+      log_place_check(c(e$line, e$col %||% NA))
+      ct$notes <- c(
+        ct$notes,
+        sprintf(
+          "NOTE: A number has become too large during the compilation phase, detected at line %d column %d. ",
+          as.integer(e$line),
+          as.integer(e$col %||% 0L)
+        )
+      )
+    }
+  }
+  # an operation on constants with a missing operand is folded as well
+  if (
+    arith &&
+      e$lhs$node %in% c("num", "missing") &&
+      e$rhs$node %in% c("num", "missing") &&
+      (e$lhs$node == "missing" || e$rhs$node == "missing")
+  ) {
+    where_ct()
+    log_place("mv.compile", at = c(e$line, e$col %||% NA_integer_))
+    return(NA_real_)
+  }
+  NULL
+}
+
+# The call of a binary operation on the generated operands `a` and `b`.
+gen_binary_call <- function(e, a, b, cx) {
+  arith <- e$op %in% c("+", "-", "*", "/", "**")
+  fun <- switch(
+    e$op,
+    "/" = "sas_div",
+    "**" = "sas_pow",
+    "||" = "sas_concat",
+    and = "sas_and",
+    or = "sas_or",
+    min = "sas_min_op",
+    max = "sas_max_op",
+    NA_character_
+  )
+  at <- if (arith && !is.null(e$col)) cg_at(e$line, e$col)
+  # vectorised code evaluates guarded expressions for every row, so the
+  # missing-value counts there are not exact (the engine re-runs as L3)
+  if (arith && isTRUE(cx$inexact)) {
+    at <- c(at, list(.exact = FALSE))
+  }
+  # an operand that is a generated missing value (gen_missing_node()): its place
+  # was already recorded and +, -, *, / do not record another one (a + b + c with
+  # b missing: 1 place; (a + b) / 3: 1 place).  ** always records its place,
+  # also for a generated operand ((a + b) ** 2: 2 places).
+  if ((is.na(fun) || fun == "sas_div") && length(at)) {
+    if (gen_missing_node(e$lhs, cx)) {
+      at <- c(at, list(.gen_a = TRUE))
+    }
+    if (gen_missing_node(e$rhs, cx)) at <- c(at, list(.gen_b = TRUE))
+  }
+  if (isTRUE(e$sc_cond)) {
+    return(gen_logic_lang(e$op, a, b, cx))
+  }
+  # with a place (or another execution argument): the place-recording
+  # form of the operator; without one the public function (values.R)
+  if (length(at) && (is.na(fun) || fun %in% c("sas_div", "sas_pow"))) {
+    if (is.na(fun)) {
+      return(cg_call("sas_rt_arith", c(list(a, b, e$op), at)))
+    }
+    return(cg_call(sub("^sas_", "sas_rt_", fun), c(list(a, b), at)))
+  }
+  if (is.na(fun)) {
+    fun <- c("+" = "sas_add", "-" = "sas_sub", "*" = "sas_mul")[[e$op]]
+  }
+  cg_call(fun, list(a, b))
+}
+
+gen_compare_call <- function(e, a, b) {
+  if (!is.null(e$sql_trunc)) {
+    # PROC SQL EQT ...: a column without its trailing blanks (join criteria)
+    # or padded to its length (sql_runtime.R)
+    tr <- function(x, val, len) {
+      if (identical(x$node, "var")) {
+        rlang::call2("sql_trunc_operand", val, e$sql_trunc, len, e$line %||% NA)
+      } else {
+        val
+      }
+    }
+    return(rlang::call2(
+      cmp_helper[[e$op]],
+      tr(e$lhs, a, e$lhs_len),
+      tr(e$rhs, b, e$rhs_len),
+      colon = TRUE
+    ))
+  }
+  if (isTRUE(e$colon)) {
+    return(rlang::call2(cmp_helper[[e$op]], a, b, colon = TRUE))
+  }
+  rlang::call2(cmp_helper[[e$op]], a, b)
+}
+
+# Long chains of one operator family ----------------------------------------
+
+# A chain of at least gen_chain_min binary operations, each the left (or each
+# the right) operand of the next, is generated as one fold
+# (sas_rt_lfold() / sas_rt_rfold()) instead of thousands of nested calls,
+# which R evaluates recursively.  The fold evaluates the operands and applies
+# the operations in the order of the nested calls, each operation with the
+# call (and place) it would have had, its accumulated operand as `.sas_acc`.
+gen_chain_min <- 64L
+
+gen_chainable <- function(x) {
+  is.list(x) &&
+    identical(x$node, "binary") &&
+    x$op %in% c("+", "-", "*", "/", "||", "min", "max") &&
+    !isTRUE(x$sc_cond)
+}
+
+gen_chain_open <- function(e, cx) {
+  if (isTRUE(cx$where) || !gen_chainable(e)) {
+    return(NULL)
+  }
+  left <- gen_chainable(e$lhs)
+  if (!left && !gen_chainable(e$rhs)) {
+    return(NULL)
+  }
+  side <- if (left) "lhs" else "rhs"
+  # the operations whose `side` operand is the next one (that operand cannot
+  # be folded at compile time: it is an operation itself); the last one of
+  # the chain is generated as an operand
+  m <- 0L
+  x <- e
+  while (gen_chainable(x[[side]]) && m < gen_chain_min) {
+    m <- m + 1L
+    x <- x[[side]]
+  }
+  if (m < gen_chain_min) {
+    return(NULL)
+  }
+  nodes <- vector("list", 2L * gen_chain_min)
+  m <- 0L
+  x <- e
+  while (gen_chainable(x[[side]])) {
+    m <- m + 1L
+    if (m > length(nodes)) {
+      length(nodes) <- 2L * m
+    }
+    nodes[m] <- list(x)
+    x <- x[[side]]
+  }
+  nodes <- nodes[seq_len(m)]
+  other <- if (left) "rhs" else "lhs"
+  if (left) {
+    # operands: the innermost operation, then the right operands from the
+    # inside out
+    kids <- c(list(x), lapply(rev(nodes), `[[`, other))
+    return(ast_open(kids, function(v) {
+      ops <- rev(nodes)
+      steps <- vector("list", m)
+      for (k in seq_len(m)) {
+        steps[k] <- list(gen_binary_call(ops[[k]], quote(.sas_acc), v[[k + 1L]], cx))
+      }
+      gen_lfold_chunks(v[[1L]], steps)
+    }))
+  }
+  # operands: the left operands from the outside in, then the innermost
+  # operation
+  kids <- c(lapply(nodes, `[[`, other), list(x))
+  ast_open(kids, function(v) {
+    steps <- vector("list", m)
+    for (k in seq_len(m)) {
+      steps[k] <- list(gen_binary_call(nodes[[k]], quote(.sas_lhs), quote(.sas_acc), cx))
+    }
+    gen_rfold_chunks(v, steps)
+  })
+}
+
+# Folds of more than gen_chain_chunk operations hold them in groups of
+# gen_chain_chunk (`list(...)` calls that the fold splices): a call with
+# thousands of arguments is walked in quadratic time by some callers (e.g.
+# dplyr's expansion of pick()), and nested folds made the layout of the
+# script quadratic.  The operands of a right fold are grouped the same way
+# (c() of list() calls, evaluated in order).
+gen_chain_chunk <- 128L
+
+gen_chain_groups <- function(x) {
+  n <- length(x)
+  if (n <= gen_chain_chunk) {
+    return(x)
+  }
+  lapply(seq.int(1L, n, by = gen_chain_chunk), function(a) {
+    cg_call("list", x[a:min(n, a + gen_chain_chunk - 1L)])
+  })
+}
+
+gen_lfold_chunks <- function(init, steps) {
+  rlang::call2("sas_rt_lfold", init, !!!gen_chain_groups(steps))
+}
+
+gen_rfold_chunks <- function(ops, steps) {
+  ops <- if (length(ops) <= gen_chain_chunk) {
+    cg_call("list", ops)
+  } else {
+    cg_call("c", gen_chain_groups(ops))
+  }
+  rlang::call2("sas_rt_rfold", ops, !!!gen_chain_groups(steps))
 }
 
 gen_in_values <- function(e) {
@@ -1065,7 +1201,7 @@ add_input_stages <- function(
 # list of column values, `filter` a condition, `raw` a call without its first
 # argument.
 add_stage <- function(cx, kind, code) {
-  cx$stages <- c(cx$stages, list(list(kind = kind, code = code)))
+  env_append(cx, "stages", list(kind = kind, code = code))
 }
 
 # A mutate value on one line; a multi-line one (case_when) continues at the
@@ -1088,15 +1224,17 @@ mutate_value_text <- function(x) {
 # `target <- src |> stages`: a [cgi()] item; `src` is one too. A mutate stage
 # shows one column per line.
 render_pipeline <- function(target, src, stages) {
-  merged <- list()
-  for (s in stages) {
-    k <- length(merged)
-    if (s$kind == "mutate" && k > 0 && merged[[k]]$kind == "mutate") {
-      merged[[k]]$code <- c(merged[[k]]$code, s$code)
-    } else {
-      merged <- c(merged, list(s))
+  # runs of consecutive mutate stages become one mutate (their columns
+  # combined once per run, not appended stage by stage)
+  is_mut <- vapply(stages, function(s) identical(s$kind, "mutate"), NA)
+  run_id <- cumsum(!is_mut | c(TRUE, !is_mut[-length(is_mut)]))
+  merged <- lapply(split(seq_along(stages), run_id), function(ks) {
+    s <- stages[[ks[1L]]]
+    if (length(ks) > 1L) {
+      s$code <- do.call(c, unname(lapply(stages[ks], `[[`, "code")))
     }
-  }
+    s
+  })
   x <- src
   for (s in merged) {
     st <- switch(
@@ -1136,23 +1274,24 @@ gen_vec_step <- function(an) {
   }
   # Variables created by the step start missing (or at their RETAIN value).
   inputs <- input_columns(an)
-  init_vars <- Filter(
-    function(v) {
-      inf <- an$info[[v]]
-      inf$kind == "data" && !v %in% inputs && !v %in% names(an$sum_plan)
-    },
-    an$order
+  # looked up once for all variables (hashed matches, not a scan per variable)
+  infs <- list_lookup(an$info, an$order)
+  init_at <- which(
+    vapply(infs, function(inf) inf$kind == "data", NA) &
+      !an$order %in% inputs &
+      !an$order %in% names(an$sum_plan)
   )
+  init_vars <- an$order[init_at]
   k0 <- NA_integer_
   if (length(init_vars) > 0) {
     add_stage(
       cx,
       "mutate",
-      stats::setNames(lapply(init_vars, function(v) proto_lang(an$info[[v]])), init_vars)
+      stats::setNames(lapply(infs[init_at], proto_lang), init_vars)
     )
     k0 <- length(cx$stages)
   }
-  gen_vec_block(an$stmts, NULL, cx, top = TRUE)
+  gen_vec_run(an$stmts, NULL, cx, top = TRUE)
   if (!is.na(k0)) {
     cx$stages <- drop_dead_inits(cx$stages, k0)
   }
@@ -1192,8 +1331,6 @@ vec_reads_after <- function(cx) {
 # value that names a column by a string or a selection helper reads every
 # pending column (they keep their initial value).
 drop_dead_inits <- function(stages, k0) {
-  pending <- names(stages[[k0]]$code)
-  dead <- character()
   all_cols <- c(
     "pick",
     "across",
@@ -1222,24 +1359,49 @@ drop_dead_inits <- function(stages, k0) {
     }
     character()
   }
+  # the columns still pending: a flag per (unique) name, found through a
+  # hashed environment, so each column of the later stages costs its own
+  # names, not a pass over (or a hash of) all pending ones
+  pend <- unique(names(stages[[k0]]$code))
+  is_pend <- rep(TRUE, length(pend))
+  named <- !is.na(pend) & nzchar(pend)
+  ix <- list2env(as.list(stats::setNames(seq_along(pend), pend))[named], parent = emptyenv())
+  at_blank <- match("", pend)
+  pos <- function(x) {
+    out <- rep(NA_integer_, length(x))
+    ok <- !is.na(x) & nzchar(x)
+    if (any(ok)) {
+      out[ok] <- unlist(mget(x[ok], envir = ix, ifnotfound = list(NA_integer_)), use.names = FALSE)
+    }
+    out[!is.na(x) & !nzchar(x)] <- at_blank
+    out
+  }
+  n_pend <- length(pend)
+  dead <- list()
   k <- k0 + 1L
-  while (k <= length(stages) && stages[[k]]$kind == "mutate" && length(pending)) {
+  while (k <= length(stages) && stages[[k]]$kind == "mutate" && n_pend) {
     code <- stages[[k]]$code
     for (j in seq_along(code)) {
       e <- code[[j]]
       used <- c(all.names(e), strings(e))
       if (any(all_cols %in% used)) {
-        pending <- character()
+        is_pend[] <- FALSE
+        n_pend <- 0L
         break
       }
       v <- names(code)[j]
-      if (v %in% pending && !v %in% used) {
-        dead <- c(dead, v)
+      at <- pos(v)
+      if (!is.na(at) && is_pend[at] && !v %in% used) {
+        dead[[length(dead) + 1L]] <- v
       }
-      pending <- setdiff(pending, c(used, v))
+      hit <- pos(c(used, v))
+      hit <- hit[!is.na(hit)]
+      n_pend <- n_pend - sum(is_pend[unique(hit)])
+      is_pend[hit] <- FALSE
     }
     k <- k + 1L
   }
+  dead <- as.character(unlist(dead))
   if (!length(dead)) {
     return(stages)
   }
@@ -1330,29 +1492,65 @@ work_assign <- function(name, x) {
   cgi_assign(target, x)
 }
 
+# The vectorised statements run on ast_fold()'s explicit stack (deeply nested
+# blocks).  A task generates a statement ("stmt"), runs the generation steps
+# between the blocks of a compound statement ("act") or gives its task only
+# when it is reached ("defer": a guard made by an earlier step).
+gen_vec_run <- function(stmts, guard, cx, top = FALSE) {
+  old <- cx$inexact
+  on.exit(cx$inexact <- old)
+  ast_fold(gen_vec_block(stmts, guard, cx, top), gen_vec_task)
+  invisible()
+}
+
+gen_vec_task <- function(x) {
+  if (inherits(x, "sasonr_ast_open")) {
+    return(x)
+  }
+  switch(
+    x$t,
+    stmt = gen_vec_stmt(x$s, x$guard, x$cx),
+    act = {
+      x$f()
+      NULL
+    },
+    defer = {
+      y <- x$f()
+      if (!is.null(y)) gen_vec_task(y)
+    }
+  )
+}
+
+gv_stmt <- function(s, guard, cx) list(t = "stmt", s = s, guard = guard, cx = cx)
+gv_act <- function(f) list(t = "act", f = f)
+gv_defer <- function(f) list(t = "defer", f = f)
+
 gen_vec_block <- function(stmts, guard, cx, top = FALSE) {
-  for (i in seq_along(stmts)) {
+  kids <- lapply(seq_along(stmts), function(i) {
     if (top && i %in% cx$an$skip_top) {
       op <- cx$an$output_pattern
       # `if c then output;` at the end: the condition where it stands, the
       # output keeps the rows where it is true (vec_output_item())
       if (!is.null(op$expr) && identical(op$idx, i)) {
-        add_stage(
-          cx,
-          "mutate",
-          stats::setNames(
-            list(rlang::call2("sas_true", gen_lang(sc_cond(op$expr), cx))),
-            op$cond
+        return(gv_act(function() {
+          add_stage(
+            cx,
+            "mutate",
+            stats::setNames(
+              list(rlang::call2("sas_true", gen_lang(sc_cond(op$expr), cx))),
+              op$cond
+            )
           )
-        )
+        }))
       }
-      next
+      return(NULL)
     }
-    if (top && gen_vec_carry(i, cx)) {
-      next
+    if (top) {
+      return(gv_defer(function() if (!gen_vec_carry(i, cx)) gv_stmt(stmts[[i]], guard, cx)))
     }
-    gen_vec_stmt(stmts[[i]], guard, cx)
-  }
+    gv_stmt(stmts[[i]], guard, cx)
+  })
+  ast_open(Filter(Negate(is.null), kids), function(v) NULL)
 }
 
 # Carry-forward assignments (see carry_plan_for()): each assignment records its
@@ -1446,7 +1644,7 @@ gen_vec_stmt <- function(s, guard, cx) {
   old <- cx$inexact
   cx$inexact <- isTRUE(old) || !is.null(guard)
   on.exit(cx$inexact <- old)
-  switch(
+  r <- switch(
     s$stmt,
     assign = {
       v <- s$target$name
@@ -1518,6 +1716,17 @@ gen_vec_stmt <- function(s, guard, cx) {
     },
     NULL
   )
+  if (inherits(r, "sasonr_ast_open")) {
+    # a block: the setting holds while its statements are generated
+    on.exit()
+    done <- r$done
+    r$done <- function(v) {
+      done(v)
+      cx$inexact <- old
+      NULL
+    }
+    return(r)
+  }
   invisible()
 }
 
@@ -1604,16 +1813,25 @@ gen_vec_if <- function(s, guard, cx) {
       g
     )
   )
-  gen_vec_stmt(s$then, g, cx)
+  kids <- list(gv_stmt(s$then, g, cx))
   if (!is.null(s[["else"]])) {
-    g2 <- new_guard(cx)
-    add_stage(
-      cx,
-      "mutate",
-      stats::setNames(list(and_guard(guard, rlang::call2("!", rlang::sym(g)))), g2)
+    b <- new.env(parent = emptyenv())
+    kids <- c(
+      kids,
+      list(
+        gv_act(function() {
+          b$g2 <- new_guard(cx)
+          add_stage(
+            cx,
+            "mutate",
+            stats::setNames(list(and_guard(guard, rlang::call2("!", rlang::sym(g)))), b$g2)
+          )
+        }),
+        gv_defer(function() gv_stmt(s[["else"]], b$g2, cx))
+      )
     )
-    gen_vec_stmt(s[["else"]], g2, cx)
   }
+  ast_open(kids, function(v) NULL)
 }
 
 # The condition of a WHEN clause; `sel`: the SELECT expression (NULL when
@@ -1656,20 +1874,40 @@ gen_vec_select <- function(s, guard, cx) {
     add_stage(cx, "mutate", stats::setNames(list(sel), tmp))
     sel <- rlang::sym(tmp)
   }
-  rem <- guard
-  for (w in s$whens) {
-    g <- new_guard(cx)
-    add_stage(cx, "mutate", stats::setNames(list(and_guard(rem, when_cond_lang(w, sel, cx))), g))
-    gen_vec_stmt(w$body, g, cx)
-    r <- new_guard(cx)
-    add_stage(
-      cx,
-      "mutate",
-      stats::setNames(list(and_guard(rem, rlang::call2("!", rlang::sym(g)))), r)
-    )
-    rem <- r
-  }
-  gen_vec_stmt(s$otherwise, rem, cx)
+  # each WHEN clause: its guard, its statement, the guard of the rest; then
+  # OTHERWISE under the rest; the setting holds until then
+  b <- new.env(parent = emptyenv())
+  b$rem <- guard
+  kids <- unlist(
+    lapply(s$whens, function(w) {
+      list(
+        gv_act(function() {
+          b$g <- new_guard(cx)
+          add_stage(
+            cx,
+            "mutate",
+            stats::setNames(list(and_guard(b$rem, when_cond_lang(w, sel, cx))), b$g)
+          )
+        }),
+        gv_defer(function() gv_stmt(w$body, b$g, cx)),
+        gv_act(function() {
+          r <- new_guard(cx)
+          add_stage(
+            cx,
+            "mutate",
+            stats::setNames(list(and_guard(b$rem, rlang::call2("!", rlang::sym(b$g)))), r)
+          )
+          b$rem <- r
+        })
+      )
+    }),
+    recursive = FALSE
+  )
+  on.exit()
+  ast_open(c(kids, list(gv_defer(function() gv_stmt(s$otherwise, b$rem, cx)))), function(v) {
+    cx$inexact <- old
+    NULL
+  })
 }
 
 # L3: explicit PDV loop ---------------------------------------------------
@@ -1875,14 +2113,19 @@ gen_row_step <- function(an) {
     )
   ))
   dump_vars <- setdiff(an$order, c("_error_", "_n_"))
-  dump_names <- vapply(dump_vars, function(v) an$info[[v]]$disp %||% v, "", USE.NAMES = FALSE)
+  # looked up once for all variables (hashed matches, not a scan per variable)
+  disp_of <- function(vars) {
+    infs <- list_lookup(an$info, vars)
+    vapply(seq_along(vars), function(j) infs[[j]]$disp %||% vars[j], "")
+  }
+  dump_names <- disp_of(dump_vars)
   is_flag <- startsWith(dump_vars, "first.") | startsWith(dump_vars, "last.")
   if (any(is_flag)) {
     base <- sub("^[^.]*[.]", "", dump_vars[is_flag])
     dump_names[is_flag] <- paste0(
       toupper(sub("[.].*$", "", dump_vars[is_flag])),
       ".",
-      vapply(base, function(v) an$info[[v]]$disp %||% v, "", USE.NAMES = FALSE)
+      disp_of(base)
     )
   }
   dump_fmts <- Filter(
@@ -1911,10 +2154,11 @@ gen_row_step <- function(an) {
     )
     add(rlang::call2("<-", pdv_ref(r$nobs), nobs))
   }
-  reset_vars <- Filter(
-    function(v) an$info[[v]]$kind == "data" && !isTRUE(an$info[[v]]$retained),
-    an$order
-  )
+  reset_vars <- an$order[which(vapply(
+    list_lookup(an$info, an$order),
+    function(inf) inf$kind == "data" && !isTRUE(inf$retained),
+    NA
+  ))]
   for (x in rd_objs) {
     add(x)
   }

@@ -790,3 +790,287 @@ test_that("chr_order_key() is linear in the total length of the values", {
   t(1000)
   expect_lt(t(80000) / max(t(20000), 0.02), 10)
 })
+
+test_that("env_append_vec() appends as c() does", {
+  e <- new.env()
+  env_append_vec(e, "x", 3L)
+  env_append_vec(e, "x", c(4L, NA_integer_))
+  env_append_vec(e, "x", integer())
+  expect_identical(e$x, c(3L, 4L, NA_integer_))
+  env_append_vec(e, "x", 2.5)
+  expect_identical(e$x, c(3, 4, NA, 2.5))
+})
+
+test_that("macro trace lines wait for their step in order, in linear time", {
+  skip_on_cran()
+  # a c() per MPRINT, MLOGIC or SYMBOLGEN line copied the waiting lines: a
+  # %DO loop of 4,000 traced statements spent a sixth of its time there
+  fill <- function(n) {
+    eng <- new.env()
+    eng$execute <- TRUE
+    eng$program <- list(lines = "x")
+    ses <- new.env()
+    ses$frames <- list(list(name = "m"))
+    for (k in seq_len(n)) {
+      script_record_put(eng, ses, paste("MPRINT(M):  x", k), k)
+    }
+    eng
+  }
+  eng <- fill(3L)
+  expect_identical(
+    vapply(eng$script_puts, `[[`, "", "text"),
+    paste("MPRINT(M):  x", 1:3)
+  )
+  expect_identical(vapply(eng$script_puts, `[[`, 0L, "line"), 1:3)
+  t <- function(n) min(replicate(2, system.time(fill(n))[["elapsed"]]))
+  expect_lt(t(40000) / max(t(10000), 0.05), 10)
+})
+
+test_that("a step's translation time grows linearly with expression length and nesting", {
+  skip_on_cran()
+  # every analysis and generation level recursed (R's evaluation stacks ran
+  # out at a few hundred levels) and long expressions were copied per level;
+  # linear gives a ratio of about 4, quadratic about 16 (faster of two runs)
+  long <- function(n) {
+    paste(
+      c("data a;", "  a = 1;", paste0("  x = ", paste(rep("a", n), collapse = " + "), ";"), "run;"),
+      collapse = "\n"
+    )
+  }
+  deep <- function(n) {
+    paste(
+      c(
+        "data a;",
+        "  a = 1;",
+        paste0("  x = ", strrep("(a - ", n), "a", strrep(")", n), ";"),
+        "run;"
+      ),
+      collapse = "\n"
+    )
+  }
+  t <- function(code) min(replicate(2, system.time(sas_translate(code))[["elapsed"]]))
+  expect_lt(t(long(600L)) / max(t(long(150L)), 0.05), 10)
+  expect_lt(t(deep(600L)) / max(t(deep(150L)), 0.05), 10)
+})
+
+test_that("reg_var() keeps the order and values of the variables it registers", {
+  st <- new_state(list())
+  st$info <- info_store()
+  reg_var(st, "b", "num")
+  reg_var(st, "a", "char", 4L)
+  reg_var(st, "b", retained = TRUE)
+  reg_var(st, "c")
+  st$info[["c"]]$type <- "num"
+  info <- info_as_list(st$info, st$order)
+  expect_identical(st$order, c("b", "a", "c"))
+  expect_identical(names(info), c("b", "a", "c"))
+  expect_identical(info$a$len, 4L)
+  expect_true(info$b$retained)
+  expect_identical(info$c$type, "num")
+  # a named list (the state of other steps) stays a list
+  st2 <- new_state(list())
+  reg_var(st2, "x", "num")
+  reg_var(st2, "y", "char", 2L)
+  expect_identical(names(st2$info), c("x", "y"))
+  expect_identical(info_as_list(st2$info, st2$order), st2$info)
+})
+
+test_that("reg_var() time grows linearly with the variables of a step", {
+  skip_on_cran()
+  # a named list grown by name in the analysis state was copied per new
+  # variable: 5,000 -> 20,000 variables took 16 times as long
+  t <- function(n) {
+    nm <- paste0("v", seq_len(n))
+    min(replicate(2, {
+      st <- new_state(list())
+      st$info <- info_store()
+      system.time(
+        for (v in nm) {
+          reg_var(st, v, "num")
+        }
+      )[["elapsed"]]
+    }))
+  }
+  t(1000)
+  expect_lt(t(20000) / max(t(5000), 0.05), 8)
+})
+
+test_that("list_lookup() gives what [[ gives for each name", {
+  lst <- list(a = 1, b = NULL, c = "x", a = 2, 3)
+  keys <- c("a", "b", "c", "d", "", NA, "a")
+  expect_identical(
+    list_lookup(lst, keys),
+    lapply(keys, function(k) if (is.na(k) || !nzchar(k)) NULL else lst[[k]])
+  )
+  expect_identical(list_lookup(list(), c("a", "b")), list(NULL, NULL))
+  expect_identical(list_lookup(lst, character()), list())
+})
+
+# drop_dead_inits() before the pending names became flags
+drop_dead_inits_setdiff <- function(stages, k0) {
+  pending <- names(stages[[k0]]$code)
+  dead <- character()
+  strings <- function(e) {
+    if (is.character(e)) {
+      return(e)
+    }
+    if (is.call(e) || is.pairlist(e)) {
+      return(unlist(lapply(as.list(e), strings)))
+    }
+    character()
+  }
+  k <- k0 + 1L
+  while (k <= length(stages) && stages[[k]]$kind == "mutate" && length(pending)) {
+    code <- stages[[k]]$code
+    for (j in seq_along(code)) {
+      e <- code[[j]]
+      used <- c(all.names(e), strings(e))
+      if (any(c("pick", "across", "all_of", "get") %in% used)) {
+        pending <- character()
+        break
+      }
+      v <- names(code)[j]
+      if (v %in% pending && !v %in% used) {
+        dead <- c(dead, v)
+      }
+      pending <- setdiff(pending, c(used, v))
+    }
+    k <- k + 1L
+  }
+  if (!length(dead)) {
+    return(stages)
+  }
+  keep <- !names(stages[[k0]]$code) %in% dead
+  if (!any(keep)) {
+    return(stages[-k0])
+  }
+  stages[[k0]]$code <- stages[[k0]]$code[keep]
+  stages
+}
+
+test_that("drop_dead_inits() drops the initial values the setdiff() pass dropped", {
+  mut <- function(...) list(kind = "mutate", code = list(...))
+  # fmt: skip
+  cases <- list(
+    list(mut(a = NA, b = NA, c = ""), mut(a = 1, x = quote(b + 1)), mut(c = "z", b = 2)),
+    list(mut(a = NA, b = NA), mut(a = quote(a + 1), b = 3)),
+    list(mut(a = NA, b = NA), mut(z = quote(get("a")), a = 1, b = 2)),
+    list(mut(a = NA, a = 0, b = NA), mut(a = 1), list(kind = "filter", code = quote(b > 1)), mut(b = 1)),
+    list(mut(a = NA, b = NA), mut(a = 1, b = 2)),
+    list(mut(a = NA), mut(y = "a", a = 1))
+  )
+  for (s in cases) {
+    expect_identical(drop_dead_inits(s, 1L), drop_dead_inits_setdiff(s, 1L))
+  }
+})
+
+test_that("drop_dead_inits() time grows linearly with the columns", {
+  skip_on_cran()
+  stages_of <- function(n) {
+    v <- paste0("w", seq_len(n))
+    list(
+      list(kind = "mutate", code = stats::setNames(rep(list(NA_real_), n), v)),
+      list(
+        kind = "mutate",
+        code = stats::setNames(lapply(seq_len(n), function(k) call("+", quote(x), k)), v)
+      )
+    )
+  }
+  t <- function(n) {
+    s <- stages_of(n)
+    min(replicate(2, system.time(drop_dead_inits(s, 1L))[["elapsed"]]))
+  }
+  t(500)
+  expect_lt(t(16000) / max(t(4000), 0.05), 8)
+})
+
+# render_pipeline() before the runs of mutate stages were combined at once
+render_pipeline_append <- function(target, src, stages) {
+  merged <- list()
+  for (s in stages) {
+    k <- length(merged)
+    if (s$kind == "mutate" && k > 0 && merged[[k]]$kind == "mutate") {
+      merged[[k]]$code <- c(merged[[k]]$code, s$code)
+    } else {
+      merged <- c(merged, list(s))
+    }
+  }
+  x <- src
+  for (s in merged) {
+    st <- switch(
+      s$kind,
+      mutate = rlang::call2(quote(dplyr::mutate), !!!s$code),
+      filter = rlang::call2(quote(dplyr::filter), s$code),
+      raw = s$code
+    )
+    x <- cgi_pipe(x, st)
+  }
+  cgi_assign(target, x)
+}
+
+test_that("render_pipeline() combines each run of mutate stages as before", {
+  mut <- function(...) list(kind = "mutate", code = list(...))
+  stages <- list(
+    mut(a = 1),
+    mut(b = 2, c = 3),
+    list(kind = "filter", code = quote(a > 0)),
+    mut(d = 4),
+    list(kind = "raw", code = quote(dplyr::ungroup())),
+    mut(e = 5),
+    mut(f = 6)
+  )
+  for (s in list(stages, stages[1], stages[3], stages[c(3, 1, 2)], stages[c(1, 5)])) {
+    expect_identical(
+      render_pipeline(".df", cgi(quote(.in)), s),
+      render_pipeline_append(".df", cgi(quote(.in)), s)
+    )
+  }
+})
+
+test_that("frame_assigned() lists the assigned roots in order, in linear time", {
+  code <- quote({
+    a <- 1
+    pdv$b <- 2
+    if (x) {
+      c[[1]] <- f(d <- 3)
+    }
+    e <- 4
+  })
+  expect_identical(frame_assigned(code), c("a", "pdv", "c", "d", "e"))
+  skip_on_cran()
+  # the names were appended part by part: 5,000 -> 20,000 statements took
+  # 16 times as long
+  block <- function(n) {
+    rlang::call2("{", !!!lapply(seq_len(n), function(k) call("<-", as.name(paste0("v", k)), k)))
+  }
+  t <- function(n) {
+    b <- block(n)
+    min(replicate(2, system.time(frame_assigned(b))[["elapsed"]]))
+  }
+  t(1000)
+  expect_lt(t(20000) / max(t(5000), 0.05), 8)
+})
+
+test_that("functions written for many variables are compiled in pieces with the same effect", {
+  n <- 300L
+  vars <- paste0("v", seq_len(n))
+  proto <- stats::setNames(c(as.list(as.numeric(seq_len(n - 1L))), list("a")), vars)
+  b <- out_buffer(proto, 4L)
+  w <- out_writer(b)
+  pdv <- list2env(proto)
+  w(pdv, 2L)
+  expect_identical(b$cols[[1]][[2]], 1)
+  expect_identical(b$cols[[n]][[2]], "a")
+  expect_identical(b$cols[[200]][[2]], 200)
+  # a wrong type stops with the columns put back
+  pdv$v300 <- 1
+  expect_error(w(pdv, 3L), "another type")
+  expect_length(b$cols, n)
+  cols <- lapply(seq_len(n), function(j) as.numeric(j * 10 + 1:3))
+  rd <- obs_reader(cols, vars)
+  pdv2 <- new.env()
+  rd(pdv2, 2L)
+  expect_identical(pdv2$v1, 12)
+  expect_identical(pdv2$v300, 3002)
+  expect_identical(length(ls(pdv2)), n)
+})

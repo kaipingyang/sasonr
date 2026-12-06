@@ -169,3 +169,33 @@ env_append <- function(env, name, value) {
   env[[name]] <- x
   invisible()
 }
+
+# Appends the elements of the atomic vector `value` to `env[[name]]`, in
+# place as env_append() does (not `env$x <- c(env$x, value)`).
+env_append_vec <- function(env, name, value) {
+  x <- env[[name]]
+  env[[name]] <- NULL
+  n <- length(x)
+  if (is.null(x)) {
+    x <- value
+  } else {
+    x[n + seq_along(value)] <- value
+  }
+  env[[name]] <- x
+  invisible()
+}
+
+# `lst[[k]]` for every name `k` of `keys` (NULL where `lst` has no element of
+# that name): one hashed match() instead of a scan of the list per name, which
+# made per-variable lookups in step metadata quadratic in the number of
+# variables.
+list_lookup <- function(lst, keys) {
+  out <- vector("list", length(keys))
+  if (length(lst) && length(keys)) {
+    i <- match(keys, names(lst))
+    i[is.na(keys) | !nzchar(keys)] <- NA_integer_
+    ok <- !is.na(i)
+    out[ok] <- lst[i[ok]]
+  }
+  out
+}

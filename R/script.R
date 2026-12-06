@@ -42,7 +42,7 @@ script_record <- function(eng, step, text, line, tr = NULL) {
   }
   # the %PUT lines of the invocations before this step
   script_flush_puts(eng)
-  eng$script <- c(eng$script, list(node))
+  env_append(eng, "script", node)
   eng$cur_recorded <- TRUE
   if (step$type %in% c("sql", "proc")) {
     eng$sql_seen <- TRUE
@@ -214,9 +214,12 @@ script_record_put <- function(eng, ses, text, line) {
   if (!isTRUE(eng$execute) || !length(ses$frames) || is.null(eng$program)) {
     return(invisible())
   }
-  eng$script_puts <- c(
-    eng$script_puts,
-    list(list(type = "put", line = line, text = text, macro_stack = list()))
+  # (one put per MPRINT, MLOGIC or SYMBOLGEN line: c() copied the list per
+  # line, time n^2 in the traced statements of a step)
+  env_append(
+    eng,
+    "script_puts",
+    list(type = "put", line = line, text = text, macro_stack = list())
   )
   invisible()
 }

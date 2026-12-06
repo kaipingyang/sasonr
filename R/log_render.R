@@ -47,19 +47,12 @@ log_chunk_last <- function(text, line) {
 # The largest `line` field in a parsed step.
 log_max_line <- function(x) {
   m <- NA_integer_
-  walk <- function(y) {
-    if (!is.list(y)) {
-      return()
-    }
+  list_walk(x, function(y) {
     l <- y[["line"]]
     if (is.numeric(l) && length(l) == 1L && !is.na(l)) {
       m <<- max(m, vctrs::vec_cast(l, integer()), na.rm = TRUE)
     }
-    for (z in y) {
-      if (is.list(z)) walk(z)
-    }
-  }
-  walk(x)
+  })
   m
 }
 

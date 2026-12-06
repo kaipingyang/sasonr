@@ -110,11 +110,49 @@ out_buffer <- function(proto, cap) {
 fast_rows <- 2048L
 
 # A function of the statements `body` with arguments `args`, compiled, whose
-# enclosure holds the values `vals`.
-fast_fn <- function(args, body, vals) {
+# enclosure holds the values `vals`.  `body` is `pre`, then `items` (one
+# statement per variable) between `inner_pre` and `inner_post`, then `post`.
+fast_fn <- function(
+  args,
+  items,
+  vals,
+  pre = list(),
+  post = list(quote(invisible())),
+  inner_pre = list(),
+  inner_post = list(),
+  pass = names(args)
+) {
   env <- list2env(vals, envir = new.env(parent = asNamespace("sasonr")))
-  fn <- rlang::new_function(args, rlang::call2("{", !!!body, quote(invisible())), env = env)
-  compiler::cmpfun(fn)
+  cmp_items_fn(args, items, env, pre, post, inner_pre, inner_post, pass)
+}
+
+# The byte compiler's time grows with the square of the constants of the
+# function it compiles (each new constant is compared with all the earlier
+# ones), so the statements of a function written for thousands of variables
+# took minutes to compile.  Up to `cmp_chunk` items the function is compiled
+# as written; more items are split into compiled pieces of `cmp_chunk` items
+# (`inner_pre`, the items, `inner_post`), functions of the variables `pass`
+# that the outer function (`pre`, the calls of the pieces in order, `post`)
+# calls: time linear in the items.
+cmp_chunk <- 128L
+
+cmp_items_fn <- function(args, items, env, pre, post, inner_pre, inner_post, pass) {
+  if (length(items) <= cmp_chunk) {
+    body <- c(pre, inner_pre, items, inner_post, post)
+    return(compiler::cmpfun(rlang::new_function(args, rlang::call2("{", !!!body), env = env)))
+  }
+  pieces <- split(items, ceiling(seq_along(items) / cmp_chunk))
+  piece_args <- stats::setNames(rep(list(rlang::missing_arg()), length(pass)), pass)
+  calls <- vector("list", length(pieces))
+  for (k in seq_along(pieces)) {
+    nm <- paste0(".piece", k)
+    body <- c(inner_pre, unname(pieces[[k]]), inner_post, list(NULL))
+    fn <- rlang::new_function(piece_args, rlang::call2("{", !!!body), env = env)
+    assign(nm, compiler::cmpfun(fn), envir = env)
+    calls[[k]] <- rlang::call2(nm, !!!rlang::syms(pass))
+  }
+  body <- c(pre, calls, post)
+  compiler::cmpfun(rlang::new_function(args, rlang::call2("{", !!!body), env = env))
 }
 
 pdv_sym <- function(v) rlang::call2("$", quote(pdv), as.name(v))
@@ -145,8 +183,10 @@ out_writer <- function(b) {
   })
   fast_fn(
     rlang::pairlist2(pdv = , n = ),
-    c(list(quote(cols <- b$cols), quote(b$cols <- NULL)), body, list(quote(b$cols <- cols))),
-    list(b = b)
+    body,
+    list(b = b),
+    inner_pre = list(quote(cols <- b$cols), quote(b$cols <- NULL)),
+    inner_post = list(quote(b$cols <- cols))
   )
 }
 

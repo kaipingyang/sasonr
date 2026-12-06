@@ -538,6 +538,62 @@ sas_rt_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
   op_neg(x, .at, .exact, .gen_a)
 }
 
+#' Long chains of operations (translated code)
+#'
+#' Translated code writes a chain of many operations of one family (`a + b +
+#' c + ...`, or the nesting `a + (b + (c + ...))`) as one fold instead of
+#' nested calls.  `sas_rt_lfold(.init, ...)` evaluates `.init`, then each
+#' operation in `...` in turn with `.sas_acc` bound to the result so far.
+#' `sas_rt_rfold(.ops, ...)` takes the evaluated operands of a right-nested
+#' chain (the left operands from the outside in, then the innermost
+#' operation) and applies the operations in `...` from the inside out, each
+#' with `.sas_lhs` (its left operand) and `.sas_acc` (the result inside it).
+#' The operations are evaluated in the frame of the call.
+#' @param .init The innermost operand of a left-nested chain.
+#' @param .ops The operands of a right-nested chain.
+#' @param ... The operations, unevaluated (a long chain gives them in groups,
+#'   `list()` calls of up to 128 operations).
+#' @return The value of the chain.
+#' @keywords internal
+#' @export
+sas_rt_lfold <- function(.init, ...) {
+  steps <- fold_steps(eval(substitute(alist(...))))
+  env <- new.env(parent = parent.frame())
+  acc <- .init
+  for (s in steps) {
+    assign(".sas_acc", acc, envir = env)
+    acc <- eval(s, env)
+  }
+  acc
+}
+
+#' @rdname sas_rt_lfold
+#' @export
+sas_rt_rfold <- function(.ops, ...) {
+  steps <- fold_steps(eval(substitute(alist(...))))
+  env <- new.env(parent = parent.frame())
+  acc <- .ops[[length(.ops)]]
+  for (k in rev(seq_along(steps))) {
+    assign(".sas_lhs", .ops[[k]], envir = env)
+    assign(".sas_acc", acc, envir = env)
+    acc <- eval(steps[[k]], env)
+  }
+  acc
+}
+
+# The operations of a fold, with the groups (`list(...)` calls) of a long
+# chain spliced in.
+fold_steps <- function(steps) {
+  grp <- vapply(steps, function(s) is.call(s) && identical(s[[1L]], quote(list)), NA)
+  if (!any(grp)) {
+    return(steps)
+  }
+  unlist(
+    lapply(seq_along(steps), function(k) if (grp[k]) as.list(steps[[k]])[-1L] else steps[k]),
+    recursive = FALSE
+  )
+}
+
 #' SAS arithmetic operators
 #'
 #' `sas_add(x, y)`, `sas_sub()`, `sas_mul()`, `sas_div()` and `sas_pow()` are

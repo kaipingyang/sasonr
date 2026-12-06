@@ -1,5 +1,6 @@
 # Calls against the layer order that exist today (spec 09 section 1).
-# Only removals: a new call against the order fails test-architecture.R.
+# Only removals or renames of existing edges: a new call against the order
+# fails test-architecture.R.
 from_file,from_fn,to_file,to_fn,from_layer,to_layer
 ds_options.R,ds_opts_apply,codegen_lang.R,cg_val,analyze,codegen
 ds_options.R,ds_opts_apply,codegen_lang.R,cgi,analyze,codegen
@@ -43,8 +44,8 @@ log.R,log_bind_callbacks,script.R,script_record_put,state,api
 log.R,log_render,functions.R,log_wrap,state,values
 log.R,log_step_close,ods_output.R,ods_not_created_lines,state,engine
 notes.R,sas_rt_mv_res,runtime.R,sas_miss_code,state,values
-notes.R,stmt_assigns_all,input.R,input_var_names,state,values
-notes.R,stmt_assigns_all,classify.R,stmt_children,state,analyze
+notes.R,stmt_assigns_all_own,input.R,input_var_names,state,values
+notes.R,stmt_assigns_all,classify.R,stmt_collect,state,analyze
 notes.R,uninit_vars,input.R,input_var_names,state,values
 session.R,session_set_last,macro.R,mac_set_last,state,macro
 fn_policy.R,sas_rt_fcall,step_exception.R,sas_step_exception,values,engine

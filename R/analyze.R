@@ -128,6 +128,22 @@ an_where <- function(e, st) {
   an_expr(e, st)
 }
 
+# The variables of a DATA step being analysed: a hashed environment while the
+# statements are annotated (a named list would be searched and copied for every
+# new variable), the named list in the order of `st$order` afterwards. Other
+# analysis states (PROC steps) keep a named list; reg_var() takes both.
+info_store <- function() new.env(parent = emptyenv())
+
+info_as_list <- function(info, order) {
+  if (!is.environment(info)) {
+    return(info)
+  }
+  keys <- order[!duplicated(order)]
+  extra <- setdiff(sort(ls(info, all.names = TRUE)), keys)
+  out <- mget(c(keys, extra), envir = info, inherits = FALSE, ifnotfound = list(NULL))
+  out[!vapply(out, is.null, NA)]
+}
+
 reg_var <- function(
   st,
   name,
@@ -140,7 +156,11 @@ reg_var <- function(
 ) {
   inf <- st$info[[name]]
   if (is.null(inf)) {
-    st$order <- c(st$order, name)
+    # taken out of the state first: changed in place, not copied per variable
+    order <- st$order
+    st$order <- NULL
+    order[length(order) + 1L] <- name
+    st$order <- order
     inf <- list(type = type, len = len, kind = kind, disp = disp, retained = retained, init = init)
   } else {
     inf$label_only <- NULL
@@ -153,7 +173,10 @@ reg_var <- function(
     }
     if (!is.null(init)) inf$init <- init
   }
-  st$info[[name]] <- inf
+  info <- st$info
+  st$info <- NULL
+  info[[name]] <- inf
+  st$info <- info
   invisible(inf)
 }
 
@@ -259,12 +282,7 @@ expr_type <- function(e, st) {
     },
     binary = {
       if (e$op == "||") {
-        a <- expr_type(e$lhs, st)
-        b <- expr_type(e$rhs, st)
-        list(
-          type = "char",
-          len = (if (a$type == "char") a$len else 12L) + (if (b$type == "char") b$len else 12L)
-        )
+        list(type = "char", len = concat_len(e, st))
       } else {
         num
       }
@@ -332,7 +350,38 @@ expr_type <- function(e, st) {
 
 # Expression annotation ---------------------------------------------------
 
-an_expr <- function(e, st) {
+# The length of a concatenation `e` (a || b): the sum over its operands that
+# are not concatenations themselves (character: their length, numbers: 12),
+# on an explicit stack (long chains of ||).
+concat_len <- function(e, st) {
+  len <- 0L
+  stack <- list(e$rhs, e$lhs)
+  top <- 2L
+  while (top > 0L) {
+    x <- stack[[top]]
+    stack[top] <- list(NULL)
+    top <- top - 1L
+    if (identical(x$node, "binary") && identical(x$op, "||") && is.null(x$sql_type)) {
+      if (top + 2L > length(stack)) {
+        length(stack) <- 2L * (top + 2L)
+      }
+      stack[top + 1L] <- list(x$rhs)
+      stack[top + 2L] <- list(x$lhs)
+      top <- top + 2L
+      next
+    }
+    a <- expr_type(x, st)
+    len <- len + if (a$type == "char") a$len else 12L
+  }
+  len
+}
+
+# Annotates an expression tree (types, conversions, variable registration).
+# Runs on ast_fold()'s explicit stack: an_expr_step() handles a node before
+# its children, the ast_open() `done` functions after them.
+an_expr <- function(e, st) ast_fold(e, function(x) an_expr_step(x, st))
+
+an_expr_step <- function(e, st) {
   if (is.null(e)) {
     return(e)
   }
@@ -362,10 +411,13 @@ an_expr <- function(e, st) {
         for (k in seq_along(e$args)) {
           st$method_arg_vars <- c(st$method_arg_vars, expr_var_names(e$args[[k]]$value))
         }
-        for (k in seq_along(e$args)) {
-          e$args[[k]]$value <- an_expr(e$args[[k]]$value, st)
-        }
-        an_hash_method(e, st)
+        return(ast_open(lapply(e$args, `[[`, "value"), function(v) {
+          for (k in seq_along(e$args)) {
+            e$args[[k]] <- ast_set(e$args[[k]], "value", v[[k]])
+          }
+          an_hash_method(e, st)
+          e
+        }))
       }
     },
     var = {
@@ -413,55 +465,19 @@ an_expr <- function(e, st) {
           e$line
         )
       }
-      e$index <- lapply(e$index, an_expr, st = st)
+      return(ast_open(e$index, function(v) {
+        names(v) <- names(e$index)
+        e["index"] <- list(v)
+        e
+      }))
     },
-    unary = e$arg <- an_expr(e$arg, st),
-    binary = {
-      e$lhs <- an_expr(e$lhs, st)
-      e$rhs <- an_expr(e$rhs, st)
-      # a WHERE concatenation longer than 32767 characters selects no row
-      # where the DATA step value (truncated to 32767) is compared; not
-      # implemented
-      # WHERE and PROC SQL do not convert numbers for a concatenation
-      if (
-        e$op == "||" &&
-          st$context %in% c("where", "sql") &&
-          (expr_type(e$lhs, st)$type != "char" || expr_type(e$rhs, st)$type != "char")
-      ) {
-        abort_syntax(
-          if (identical(st$context, "sql")) {
-            "Concatenation (||) requires character operands."
-          } else {
-            "WHERE clause operator requires character variables."
-          },
-          e$line
-        )
-      }
-      if (e$op == "||" && identical(st$context, "where") && expr_type(e, st)$len > 32767L) {
-        abort_unsupported(
-          "a WHERE concatenation of more than 32767 characters (not supported)",
-          e$line
-        )
-      }
-      if (e$op == "||" && identical(st$context, "data")) {
-        an_concat_n2c(e, st)
-      }
-      if (e$op %in% c("+", "-", "*", "/", "**", "min", "max", "and", "or")) {
-        if (
-          !identical(st$context, "data") &&
-            (expr_type(e$lhs, st)$type == "char" || expr_type(e$rhs, st)$type == "char")
-        ) {
-          abort_unsupported("automatic character-to-numeric conversion", e$line)
-        }
-        if (expr_type(e$lhs, st)$type == "char") {
-          e$lhs <- an_convert(e$lhs, "num", st)
-        }
-        if (expr_type(e$rhs, st)$type == "char") e$rhs <- an_convert(e$rhs, "num", st)
-      }
-    },
-    compare = {
-      e$lhs <- an_expr(e$lhs, st)
-      e$rhs <- an_expr(e$rhs, st)
+    unary = return(ast_open(list(e$arg), function(v) ast_set(e, "arg", v[[1L]]))),
+    binary = return(ast_open(list(e$lhs, e$rhs), function(v) {
+      e <- ast_set(ast_set(e, "lhs", v[[1L]]), "rhs", v[[2L]])
+      an_binary_done(e, st)
+    })),
+    compare = return(ast_open(list(e$lhs, e$rhs), function(v) {
+      e <- ast_set(ast_set(e, "lhs", v[[1L]]), "rhs", v[[2L]])
       if (expr_type(e$lhs, st)$type != expr_type(e$rhs, st)$type) {
         if (!identical(st$context, "data")) {
           abort_unsupported("comparison between character and numeric values", e$line)
@@ -473,52 +489,105 @@ an_expr <- function(e, st) {
           e$rhs <- an_convert(e$rhs, "num", st)
         }
       }
-    },
-    chain = e$args <- lapply(e$args, an_expr, st = st),
-    "in" = e$lhs <- an_expr(e$lhs, st),
-    between = {
-      e$lhs <- an_expr(e$lhs, st)
-      e$lo <- an_expr(e$lo, st)
-      e$hi <- an_expr(e$hi, st)
-    },
+      e
+    })),
+    chain = return(ast_open(e$args, function(v) {
+      names(v) <- names(e$args)
+      e["args"] <- list(v)
+      e
+    })),
+    "in" = ,
+    is_missing = return(ast_open(list(e$lhs), function(v) ast_set(e, "lhs", v[[1L]]))),
+    between = return(ast_open(list(e$lhs, e$lo, e$hi), function(v) {
+      ast_set(ast_set(ast_set(e, "lhs", v[[1L]]), "lo", v[[2L]]), "hi", v[[3L]])
+    })),
     contains = ,
-    like = {
-      e$lhs <- an_expr(e$lhs, st)
-      e$rhs <- an_expr(e$rhs, st)
-      # LIKE and CONTAINS compare character operands only
-      if (expr_type(e$lhs, st)$type != "char" || expr_type(e$rhs, st)$type != "char") {
-        abort_syntax(
-          if (identical(st$context, "sql")) {
-            paste0(toupper(e$node), " operator requires character operands.")
-          } else {
-            "WHERE clause operator requires character variables."
-          },
-          e$line
-        )
-      }
-      if (e$node == "like") {
-        if (!is.null(e$escape)) {
-          abort_unsupported("LIKE ... ESCAPE in a WHERE statement", e$line)
-        }
-        call <- list(
-          node = "call",
-          name = "sqllike",
-          args = list(e$lhs, e$rhs),
-          line = e$line,
-          construct = TRUE
-        )
-        e <- if (isTRUE(e$negate)) {
-          list(node = "unary", op = "not", arg = call, line = e$line)
-        } else {
-          call
-        }
-      }
-    },
-    is_missing = e$lhs <- an_expr(e$lhs, st),
+    like = return(ast_open(list(e$lhs, e$rhs), function(v) {
+      e <- ast_set(ast_set(e, "lhs", v[[1L]]), "rhs", v[[2L]])
+      an_match_done(e, st)
+    })),
     call = e <- an_call(e, st),
     of = abort_syntax("OF variable list outside a function call", e$line),
     omitted = NULL
   )
+  e
+}
+
+# The checks and conversions of a binary operator after its operands.
+an_binary_done <- function(e, st) {
+  # a WHERE concatenation longer than 32767 characters selects no row
+  # where the DATA step value (truncated to 32767) is compared; not
+  # implemented
+  # WHERE and PROC SQL do not convert numbers for a concatenation
+  if (
+    e$op == "||" &&
+      st$context %in% c("where", "sql") &&
+      (expr_type(e$lhs, st)$type != "char" || expr_type(e$rhs, st)$type != "char")
+  ) {
+    abort_syntax(
+      if (identical(st$context, "sql")) {
+        "Concatenation (||) requires character operands."
+      } else {
+        "WHERE clause operator requires character variables."
+      },
+      e$line
+    )
+  }
+  if (e$op == "||" && identical(st$context, "where") && expr_type(e, st)$len > 32767L) {
+    abort_unsupported(
+      "a WHERE concatenation of more than 32767 characters (not supported)",
+      e$line
+    )
+  }
+  if (e$op == "||" && identical(st$context, "data")) {
+    an_concat_n2c(e, st)
+  }
+  if (e$op %in% c("+", "-", "*", "/", "**", "min", "max", "and", "or")) {
+    if (
+      !identical(st$context, "data") &&
+        (expr_type(e$lhs, st)$type == "char" || expr_type(e$rhs, st)$type == "char")
+    ) {
+      abort_unsupported("automatic character-to-numeric conversion", e$line)
+    }
+    if (expr_type(e$lhs, st)$type == "char") {
+      e$lhs <- an_convert(e$lhs, "num", st)
+    }
+    if (expr_type(e$rhs, st)$type == "char") e$rhs <- an_convert(e$rhs, "num", st)
+  }
+  e
+}
+
+# CONTAINS and LIKE after their operands: character operands only; LIKE
+# becomes a call of SQLLIKE.
+an_match_done <- function(e, st) {
+  # LIKE and CONTAINS compare character operands only
+  if (expr_type(e$lhs, st)$type != "char" || expr_type(e$rhs, st)$type != "char") {
+    abort_syntax(
+      if (identical(st$context, "sql")) {
+        paste0(toupper(e$node), " operator requires character operands.")
+      } else {
+        "WHERE clause operator requires character variables."
+      },
+      e$line
+    )
+  }
+  if (e$node == "like") {
+    if (!is.null(e$escape)) {
+      abort_unsupported("LIKE ... ESCAPE in a WHERE statement", e$line)
+    }
+    call <- list(
+      node = "call",
+      name = "sqllike",
+      args = list(e$lhs, e$rhs),
+      line = e$line,
+      construct = TRUE
+    )
+    e <- if (isTRUE(e$negate)) {
+      list(node = "unary", op = "not", arg = call, line = e$line)
+    } else {
+      call
+    }
+  }
   e
 }
 
@@ -1018,12 +1087,8 @@ an_stmts <- function(stmts, st) lapply(stmts, an_stmt, st = st)
 # same file, with no PUT executed before the first of them (so every PUT of
 # the step goes to that file).  Anything else fails loud.
 file_target <- function(stmts) {
-  nested <- function(ss) {
-    any(vapply(ss, function(s) s$stmt == "file" || nested(stmt_children(s)), logical(1)))
-  }
-  has_put <- function(ss) {
-    any(vapply(ss, function(s) s$stmt == "put" || has_put(stmt_children(s)), logical(1)))
-  }
+  nested <- function(ss) stmt_any(ss, function(s) s$stmt == "file")
+  has_put <- function(ss) stmt_any(ss, function(s) s$stmt == "put")
   if (any(vapply(stmts, function(s) nested(stmt_children(s)), logical(1)))) {
     f <- Find(function(s) nested(stmt_children(s)), stmts)
     abort_unsupported("FILE statement inside a conditional or DO block", f$line)
@@ -1062,7 +1127,17 @@ file_target <- function(stmts) {
   dests[[1]]
 }
 
-an_stmt <- function(s, st) {
+# Annotates a statement and the statements in its blocks, on ast_fold()'s
+# explicit stack (deeply nested IF, DO and SELECT blocks).
+an_stmt <- function(s, st) ast_fold(s, function(x) an_stmt_step(x, st))
+
+an_stmt_step <- function(s, st) {
+  if (inherits(s, "sasonr_an_when")) {
+    # a WHEN clause of a SELECT statement: its values, then its statement
+    w <- s$w
+    w$values <- lapply(w$values, an_expr, st = st)
+    return(ast_open(list(w$body), function(v) ast_set(w, "body", v[[1L]])))
+  }
   line <- s$line
   switch(
     s$stmt,
@@ -1203,8 +1278,14 @@ an_stmt <- function(s, st) {
     },
     "if" = {
       s$cond <- an_cond(s$cond, st, line)
-      s$then <- an_stmt(s$then, st)
-      if (!is.null(s[["else"]])) s[["else"]] <- an_stmt(s[["else"]], st)
+      has_else <- !is.null(s[["else"]])
+      return(ast_open(c(list(s$then), if (has_else) list(s[["else"]])), function(v) {
+        s <- ast_set(s, "then", v[[1L]])
+        if (has_else) {
+          s <- ast_set(s, "else", v[[2L]])
+        }
+        s
+      }))
     },
     # ref_only: errors.R's stand-in that only registers the variables a failed
     # statement references (not a condition that runs)
@@ -1266,17 +1347,28 @@ an_stmt <- function(s, st) {
         s$cond <- an_expr(s$cond, st)
       }
       st$loop_depth <- st$loop_depth + (s$kind != "block")
-      s$body <- an_stmts(s$body, st)
-      st$loop_depth <- st$loop_depth - (s$kind != "block")
+      return(ast_open(s$body, function(v) {
+        names(v) <- names(s$body)
+        s["body"] <- list(v)
+        st$loop_depth <- st$loop_depth - (s$kind != "block")
+        s
+      }))
     },
     select = {
       s$expr <- an_expr(s$expr, st)
-      s$whens <- lapply(s$whens, function(w) {
-        w$values <- lapply(w$values, an_expr, st = st)
-        w$body <- an_stmt(w$body, st)
-        w
-      })
-      if (!is.null(s$otherwise)) s$otherwise <- an_stmt(s$otherwise, st)
+      # the WHEN clauses in order (values, then statement), then OTHERWISE
+      nw <- length(s$whens)
+      has_other <- !is.null(s$otherwise)
+      kids <- lapply(s$whens, function(w) structure(list(w = w), class = "sasonr_an_when"))
+      return(ast_open(c(kids, if (has_other) list(s$otherwise)), function(v) {
+        whens <- v[seq_len(nw)]
+        names(whens) <- names(s$whens)
+        s["whens"] <- list(whens)
+        if (has_other) {
+          s <- ast_set(s, "otherwise", v[[nw + 1L]])
+        }
+        s
+      }))
     },
     leave = ,
     continue = if (st$loop_depth == 0) {
@@ -1865,31 +1957,51 @@ an_reader <- function(s, st) {
     plan <- ds_in_plan(m$vars, o, ds$name, line)
     vars <- plan$vars
     out_names <- plan$names
+    # the metadata of the variables looked up once (hashed matches, not a
+    # scan per variable); the lengths, informats, formats and labels that the
+    # step does not have yet are added at once (the first of a name wins, as
+    # assignments that skip a name already given)
+    m_type <- list_lookup(m$type, vars)
+    m_len <- list_lookup(m$len, vars)
+    m_inf <- list_lookup(m$informats, vars)
+    m_fmt <- list_lookup(m$formats, vars)
+    m_lab <- list_lookup(m$labels, vars)
+    m_disp <- list_lookup(m$disp, vars)
+    absent <- function(cur) vapply(list_lookup(cur, out_names), is.null, NA)
+    is_char <- vapply(m_type, identical, NA, "char")
+    has <- function(x) !vapply(x, is.null, NA)
+    num_ok <- !is_char &
+      has(m_len) &
+      vapply(m_len, function(l) is.null(l) || !is.na(l), NA) &
+      absent(st$numlen)
+    inf_ok <- has(m_inf) & absent(st$informats)
+    fmt_ok <- has(m_fmt) & absent(st$formats)
+    lab_ok <- has(m_lab) & !out_names %in% names(st$labels)
     for (j in seq_along(vars)) {
       v <- vars[j]
-      is_char <- identical(m$type[[v]], "char")
-      if (
-        !is_char && !is.null(m$len[[v]]) && !is.na(m$len[[v]]) && is.null(st$numlen[[out_names[j]]])
-      ) {
-        st$numlen[[out_names[j]]] <- m$len[[v]]
-      }
-      if (!is.null(m$informats[[v]]) && is.null(st$informats[[out_names[j]]])) {
-        st$informats[[out_names[j]]] <- m$informats[[v]]
-      }
       reg_var(
         st,
         out_names[j],
-        m$type[[v]],
-        if (is_char) m$len[[v]] else NA_integer_,
+        m_type[[j]],
+        if (is_char[j]) m_len[[j]] else NA_integer_,
         retained = TRUE,
-        disp = if (out_names[j] == v) m$disp[[v]] %||% v else out_names[j]
+        disp = if (out_names[j] == v) m_disp[[j]] %||% v else out_names[j]
       )
-      if (!is.null(m$formats[[v]]) && is.null(st$formats[[out_names[j]]])) {
-        st$formats[[out_names[j]]] <- m$formats[[v]]
+    }
+    add_new <- function(cur, vals, ok) {
+      at <- which(ok)
+      at <- at[!duplicated(out_names[at])]
+      if (!length(at)) {
+        return(cur)
       }
-      if (!is.null(m$labels[[v]]) && !out_names[j] %in% names(st$labels)) {
-        st$labels[out_names[j]] <- m$labels[[v]]
-      }
+      c(cur, stats::setNames(vals[at], out_names[at]))
+    }
+    st$numlen <- add_new(st$numlen, m_len, num_ok)
+    st$informats <- add_new(st$informats, m_inf, inf_ok)
+    st$formats <- add_new(st$formats, m_fmt, fmt_ok)
+    if (any(lab_ok)) {
+      lab_vals <- vapply(m_lab, function(x) if (is.null(x)) NA_character_ else x, "")
+      st$labels <- add_new(st$labels, lab_vals, lab_ok)
     }
     s$datasets[[k]]$vars <- vars
     s$datasets[[k]]$out_names <- out_names
@@ -1987,6 +2099,7 @@ resolve_ds_items <- function(items, vars, line) {
 #' @export
 sas_analyze <- function(step, meta = list(), level = "auto") {
   st <- new_state(meta)
+  st$info <- info_store()
   st$extra_args <- isTRUE(step$extra_args)
   # BY first: FIRST./LAST. variables may be referenced anywhere in the step.
   # Each BY statement belongs to the SET or MERGE statement before it (DO
@@ -2037,6 +2150,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
       )
     }
   }
+  st$info <- info_as_list(st$info, st$order)
   an <- as.list(st)
   an$stmts <- stmts
   an$step <- step
@@ -2158,29 +2272,42 @@ reader_by_specs <- function(stmts) {
   n <- 0L
   n_ds <- 0L
   early <- NULL
-  walk <- function(ss, cond = FALSE) {
-    for (s in ss) {
-      if (cond && identical(s$stmt, "by")) {
-        abort_unsupported("a BY statement inside a block of an IF or SELECT statement", s$line)
-      }
-      if (s$stmt %in% c("set", "merge", "update")) {
-        n <<- n + 1L
-        n_ds <<- n_ds + 1L
-      } else if (identical(s$stmt, "by")) {
-        all[[length(all) + 1L]] <<- s
-        if (n == 0L) {
-          early <<- s
-        } else {
-          if (length(of) >= n && !is.null(of[[n]])) {
-            abort_unsupported("more than one BY statement for one SET or MERGE statement", s$line)
-          }
-          of[n] <<- list(s)
+  # pre-order on an explicit stack; `cond`: inside a block of IF or SELECT
+  stack <- rev(lapply(stmts, function(s) list(s, FALSE)))
+  top <- length(stack)
+  while (top > 0L) {
+    s <- stack[[top]][[1L]]
+    cond <- stack[[top]][[2L]]
+    stack[top] <- list(NULL)
+    top <- top - 1L
+    if (cond && identical(s$stmt, "by")) {
+      abort_unsupported("a BY statement inside a block of an IF or SELECT statement", s$line)
+    }
+    if (s$stmt %in% c("set", "merge", "update")) {
+      n <- n + 1L
+      n_ds <- n_ds + 1L
+    } else if (identical(s$stmt, "by")) {
+      all[[length(all) + 1L]] <- s
+      if (n == 0L) {
+        early <- s
+      } else {
+        if (length(of) >= n && !is.null(of[[n]])) {
+          abort_unsupported("more than one BY statement for one SET or MERGE statement", s$line)
         }
+        of[n] <- list(s)
       }
-      walk(stmt_children(s), cond || s$stmt %in% c("if", "select"))
+    }
+    ch <- stmt_children(s)
+    k <- length(ch)
+    if (k) {
+      sub <- cond || s$stmt %in% c("if", "select")
+      if (top + k > length(stack)) {
+        length(stack) <- 2L * (top + k)
+      }
+      stack[top + seq_len(k)] <- rev(lapply(ch, function(x) list(x, sub)))
+      top <- top + k
     }
   }
-  walk(stmts)
   if (!is.null(early)) {
     if (n_ds == 0L) {
       abort_syntax("BY statement requires SET or MERGE", early$line)
@@ -2290,7 +2417,11 @@ output_specs <- function(an, sel) {
   if (an$step$null) {
     return(list())
   }
-  data_vars <- an$order[vapply(an$order, function(v) an$info[[v]]$kind == "data", logical(1))]
+  data_vars <- an$order[vapply(
+    list_lookup(an$info, an$order),
+    function(inf) inf$kind == "data",
+    logical(1)
+  )]
   # A variable that appears only in RETAIN, without an initial value, is not
   # written to the output data set.
   assigned <- unique(vctrs::list_unchop(
@@ -2351,25 +2482,34 @@ output_specs <- function(an, sel) {
 out_meta <- function(an) {
   res <- list()
   for (o in c(an$dsir$slots$outputs, unname(an$hash_outputs))) {
-    type <- lapply(o$vars, function(v) an$info[[v]]$type)
-    len <- lapply(o$vars, function(v) an$info[[v]]$len)
-    fmts <- lapply(o$vars, function(v) an$formats[[v]])
-    disp <- Map(function(v, on) if (on == v) an$info[[v]]$disp %||% v else on, o$vars, o$out_names)
+    infos <- list_lookup(an$info, o$vars)
+    type <- lapply(infos, `[[`, "type")
+    len <- lapply(infos, `[[`, "len")
+    fmts <- list_lookup(an$formats, o$vars)
+    disp <- Map(
+      function(inf, v, on) if (on == v) inf$disp %||% v else on,
+      infos,
+      o$vars,
+      o$out_names
+    )
     names(type) <- names(len) <- names(fmts) <- names(disp) <- o$out_names
+    numlen <- list_lookup(an$numlen, o$vars)
     len <- Map(
-      function(v, l) {
-        if (identical(an$info[[v]]$type, "char")) {
+      function(inf, nl, l) {
+        if (identical(inf$type, "char")) {
           l
         } else {
-          vctrs::vec_cast(an$numlen[[v]] %||% 8L, integer())
+          vctrs::vec_cast(nl %||% 8L, integer())
         }
       },
-      o$vars,
+      infos,
+      numlen,
       len
     )
-    infs <- lapply(o$vars, function(v) an$informats[[v]])
-    labs <- lapply(o$vars, function(v) {
-      if (v %in% names(an$labels)) substr(an$labels[[v]], 1L, 256L) else NULL
+    infs <- list_lookup(an$informats, o$vars)
+    lab_at <- match(o$vars, names(an$labels))
+    labs <- lapply(lab_at, function(k) {
+      if (!is.na(k)) substr(an$labels[[k]], 1L, 256L) else NULL
     })
     names(labs) <- names(infs) <- names(len) <- o$out_names
     res[[o$name]] <- list(

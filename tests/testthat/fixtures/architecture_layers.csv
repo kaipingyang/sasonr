@@ -6,6 +6,7 @@
 # architecture_accepted.csv and may only be removed.
 file,layer
 utils.R,base
+ast_walk.R,base
 errors.R,engine
 any_classes.R,base
 registry.R,base

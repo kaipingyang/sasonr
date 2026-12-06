@@ -319,37 +319,62 @@ ds_form_attrs_lang <- function(an, step, inputs, o) {
   m <- out_meta(an)[[o$name]]
   given <- ds_form_stmt_attrs(step$stmts)
   in_meta <- lapply(inputs, function(i) an$meta[[i$name]])
-  out <- list()
-  for (v in o$vars) {
-    mi <- NULL
-    for (im in in_meta) {
-      if (!is.null(im) && v %in% im$vars) {
-        mi <- im
-        break
-      }
+  vars <- o$vars
+  # the values of each variable looked up once for all variables (hashed
+  # matches, not a scan of each list per variable)
+  pick <- function(lst) list_lookup(lst, vars)
+  pick_text <- function(lst) lapply(pick(lst), function(x) x$text)
+  m_len <- pick(m$len)
+  m_type <- pick(m$type)
+  m_label <- pick(m$labels)
+  m_format <- pick_text(m$formats)
+  m_informat <- pick_text(m$informats)
+  g_all <- pick(given)
+  # the first input data set that has the variable
+  src <- rep(NA_integer_, length(vars))
+  for (k in seq_along(in_meta)) {
+    im <- in_meta[[k]]
+    if (!is.null(im)) {
+      src[is.na(src) & vars %in% im$vars] <- k
     }
-    want <- list(
-      len = m$len[[v]] %||% 8L,
-      label = m$labels[[v]],
-      format = m$formats[[v]]$text,
-      informat = m$informats[[v]]$text
+  }
+  in_vals <- lapply(seq_along(in_meta), function(k) {
+    im <- in_meta[[k]]
+    if (is.null(im) || !any(src == k, na.rm = TRUE)) {
+      return(NULL)
+    }
+    list(
+      len = pick(im$len),
+      label = pick(im$labels),
+      format = pick_text(im$formats),
+      informat = pick_text(im$informats)
     )
-    base <- if (!is.null(mi)) {
+  })
+  out <- vector("list", length(vars))
+  for (j in seq_along(vars)) {
+    want <- list(
+      len = m_len[[j]] %||% 8L,
+      label = m_label[[j]],
+      format = m_format[[j]],
+      informat = m_informat[[j]]
+    )
+    base <- if (!is.na(src[j])) {
+      iv <- in_vals[[src[j]]]
       list(
-        len = mi$len[[v]] %||% 8L,
-        label = mi$labels[[v]],
-        format = mi$formats[[v]]$text,
-        informat = mi$informats[[v]]$text
+        len = iv$len[[j]] %||% 8L,
+        label = iv$label[[j]],
+        format = iv$format[[j]],
+        informat = iv$informat[[j]]
       )
     } else {
       list(
-        len = if (identical(m$type[[v]], "char")) want$len else 8L,
+        len = if (identical(m_type[[j]], "char")) want$len else 8L,
         label = NULL,
         format = NULL,
         informat = NULL
       )
     }
-    g <- given[[v]] %||% character()
+    g <- g_all[[j]] %||% character()
     args <- list()
     for (f in names(want)) {
       if (f %in% g) {
@@ -372,13 +397,26 @@ ds_form_attrs_lang <- function(an, step, inputs, o) {
       if (!is.null(args$length)) {
         args$length <- as.integer(args$length)
       }
-      out[[v]] <- rlang::call2(
-        if (identical(m$type[[v]], "char")) "sas_char" else "sas_num",
+      out[[j]] <- rlang::call2(
+        if (identical(m_type[[j]], "char")) "sas_char" else "sas_num",
         !!!args
       )
     }
   }
-  if (length(out)) rlang::call2("sas_attrs", !!!out)
+  keep <- !vapply(out, is.null, NA)
+  if (!any(keep)) {
+    return(NULL)
+  }
+  out <- out[keep]
+  nm <- vars[keep]
+  if (anyDuplicated(nm)) {
+    # as assignments by name: the place of the first, the value of the last
+    u <- nm[!duplicated(nm)]
+    out <- rev(out)[match(u, rev(nm))]
+    nm <- u
+  }
+  names(out) <- nm
+  rlang::call2("sas_attrs", !!!out)
 }
 
 # The values of the declared inputs as sas_data_step() takes them: `set`, a
@@ -572,7 +610,10 @@ ds_form_count_readers <- function(stmts) {
 # other than names and numbered ranges are left out (their attributes are
 # still checked against the analysis).
 ds_form_stmt_attrs <- function(stmts) {
-  out <- list()
+  # fields by variable in a hashed environment (a named list grown by name is
+  # copied per variable), returned as a list in the order first named
+  store <- new.env(parent = emptyenv())
+  keys <- list()
   add <- function(items, fields) {
     for (it in items) {
       vs <- switch(
@@ -582,7 +623,11 @@ ds_form_stmt_attrs <- function(stmts) {
         character()
       )
       for (v in vs) {
-        out[[v]] <<- union(out[[v]], fields)
+        cur <- store[[v]]
+        if (is.null(cur)) {
+          keys[[length(keys) + 1L]] <<- v
+        }
+        store[[v]] <- union(cur, fields)
       }
     }
   }
@@ -615,5 +660,10 @@ ds_form_stmt_attrs <- function(stmts) {
       NULL
     )
   })
-  out
+  keys <- unique(as.character(unlist(keys)))
+  if (!length(keys)) {
+    return(list())
+  }
+  out <- mget(keys, envir = store, inherits = FALSE)
+  out[!vapply(out, is.null, NA)]
 }

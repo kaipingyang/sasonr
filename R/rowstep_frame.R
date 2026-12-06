@@ -10,18 +10,17 @@
 
 frame_specialize <- function(code, env, st) {
   assigned <- frame_assigned(code)
-  arrs <- unique(Filter(
-    function(nm) {
-      startsWith(nm, ".arr_") &&
-        !nm %in% assigned &&
-        is.character(get0(nm, envir = env, inherits = FALSE))
-    },
-    all.names(code)
-  ))
+  # one hashed %in% for all the names (not one per occurrence of a name)
+  nms <- unique(all.names(code))
+  nms <- nms[startsWith(nms, ".arr_")]
+  nms <- nms[!nms %in% assigned]
+  arrs <- nms[vapply(nms, function(nm) is.character(get0(nm, envir = env, inherits = FALSE)), NA)]
   fx <- new.env(parent = emptyenv())
   fx$env <- env
   fx$st <- st
   fx$arrs <- arrs
+  # a hashed set: a name is checked in constant time, not against every array
+  fx$arr_set <- list2env(stats::setNames(as.list(arrs), arrs), parent = emptyenv())
   fx$k <- 0L
   frame_subst(code, fx)
 }
@@ -40,16 +39,15 @@ frame_assigned <- function(e) {
     }
     if (is.name(root)) out <- as.character(root)
   }
-  for (a in as.list(e)) {
-    out <- c(out, frame_assigned(a))
-  }
-  out
+  # the names of the parts gathered and combined once (appending them part by
+  # part copied the names found so far: time n^2 in the statements)
+  c(out, unlist(lapply(as.list(e), frame_assigned), use.names = FALSE))
 }
 
 frame_subst <- function(e, fx) {
   if (is.name(e)) {
     nm <- as.character(e)
-    if (nzchar(nm) && nm %in% fx$arrs) {
+    if (nzchar(nm) && !is.null(fx$arr_set[[nm]])) {
       return(get(nm, envir = fx$env, inherits = FALSE))
     }
     return(e)
@@ -101,15 +99,15 @@ frame_subst <- function(e, fx) {
 # sas_rt_iter_begin() for the step state `st`.
 frame_begin <- function(st) {
   rd <- sprintf(".rd%d", seq_along(st$readers))
-  body <- c(
+  pre <- c(
     list(quote(n <- st$n + 1L), quote(st$n <- n)),
-    lapply(rd, function(s) rlang::call2("<-", rlang::call2("$", as.name(s), quote(read)), FALSE)),
-    lapply(names(st$reset), function(v) rlang::call2("<-", pdv_sym(v), st$reset[[v]])),
-    list(quote(pdv$`_n_` <- n), quote(pdv$`_error_` <- 0), "ok")
+    lapply(rd, function(s) rlang::call2("<-", rlang::call2("$", as.name(s), quote(read)), FALSE))
   )
+  resets <- Map(function(v, x) rlang::call2("<-", pdv_sym(v), x), names(st$reset), st$reset)
+  post <- list(quote(pdv$`_n_` <- n), quote(pdv$`_error_` <- 0), "ok")
   vals <- c(list(st = st, pdv = st$pdv), stats::setNames(st$readers, rd))
   env <- list2env(vals, envir = new.env(parent = asNamespace("sasonr")))
-  compiler::cmpfun(rlang::new_function(NULL, rlang::call2("{", !!!body), env = env))
+  cmp_items_fn(NULL, unname(resets), env, pre, post, list(), list(), character())
 }
 
 # sas_rt_set_next() for the SET reader `r` and the PDV `pdv`.
@@ -118,16 +116,13 @@ frame_reader <- function(r, pdv) {
   reads <- lapply(seq_along(r$vars), function(j) {
     rlang::call2("<-", pdv_sym(r$vars[[j]]), rlang::call2("[[", as.name(syms[[j]]), quote(p)))
   })
-  body <- c(
-    list(
-      quote(p <- r$p + 1L),
-      quote(r$p <- p),
-      rlang::call2("if", rlang::call2(">", quote(p), r$n), quote(sas_rt_stop_step()))
-    ),
-    reads,
-    list(quote(r$read <- TRUE), quote(invisible(pdv)))
+  pre <- list(
+    quote(p <- r$p + 1L),
+    quote(r$p <- p),
+    rlang::call2("if", rlang::call2(">", quote(p), r$n), quote(sas_rt_stop_step()))
   )
+  post <- list(quote(r$read <- TRUE), quote(invisible(pdv)))
   vals <- c(list(r = r, pdv = pdv), stats::setNames(r$cols, syms))
   env <- list2env(vals, envir = new.env(parent = asNamespace("sasonr")))
-  compiler::cmpfun(rlang::new_function(NULL, rlang::call2("{", !!!body), env = env))
+  cmp_items_fn(NULL, reads, env, pre, post, list(), list(), "p")
 }

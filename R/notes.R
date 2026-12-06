@@ -223,11 +223,8 @@ dataset_note <- function(name, df) {
 
 # Variables that are referenced but never given a value (compile-time NOTE).
 uninit_vars <- function(an) {
-  data_vars <- an$order[vapply(
-    an$order,
-    function(v) identical(an$info[[v]]$kind, "data"),
-    logical(1)
-  )]
+  infs <- list_lookup(an$info, an$order)
+  data_vars <- an$order[vapply(infs, function(inf) identical(inf$kind, "data"), logical(1))]
   assigned <- unique(vctrs::list_unchop(
     lapply(an$stmts, stmt_assigns_all),
     ptype = character(),
@@ -253,14 +250,16 @@ uninit_vars <- function(an) {
     ptype = character(),
     name_spec = rlang::zap()
   )
-  inits <- Filter(function(v) !is.null(an$info[[v]]$init), data_vars)
+  inits <- data_vars[!vapply(list_lookup(an$info, data_vars), function(inf) is.null(inf$init), NA)]
   setdiff(data_vars, c(assigned, inputs, in_arrays, inits, names(an$sum_plan), an$method_arg_vars))
 }
 
 # Like stmt_assigns(), but also counts CALL routine arguments and sum targets
 # inside nested blocks.
-stmt_assigns_all <- function(s) {
-  out <- switch(
+stmt_assigns_all <- function(s) stmt_collect(s, stmt_assigns_all_own)
+
+stmt_assigns_all_own <- function(s) {
+  switch(
     s$stmt,
     assign = if (s$target$node == "var") s$target$name,
     sum = s$target$name,
@@ -280,14 +279,6 @@ stmt_assigns_all <- function(s) {
     ),
     input = input_var_names(s),
     NULL
-  )
-  c(
-    out,
-    vctrs::list_unchop(
-      lapply(stmt_children(s), stmt_assigns_all),
-      ptype = character(),
-      name_spec = rlang::zap()
-    )
   )
 }
 

@@ -366,9 +366,9 @@ meta_to_columns <- function(df, m, unordered = FALSE) {
 meta_from_columns <- function(df) {
   disp <- names(df)
   vars <- tolower(disp)
-  type <- len <- formats <- informats <- labels <- list()
+  # preallocated and named once (a list grown by name is copied per column)
+  type <- len <- formats <- informats <- labels <- vector("list", length(vars))
   for (j in seq_along(vars)) {
-    v <- vars[j]
     x <- df[[j]]
     a <- col_attrs_get(x, disp[j])
     t <- col_storage_type(x) %||% a$type
@@ -378,12 +378,30 @@ meta_from_columns <- function(df) {
         class = "sasonr_internal_error"
       )
     }
-    type[[v]] <- t
-    len[[v]] <- a$length %||% (if (t == "char") meta_default(as.character(x)) else 8L)
-    formats[v] <- list(a$format)
-    informats[v] <- list(a$informat)
-    labels[v] <- list(a$label)
+    type[j] <- list(t)
+    len[j] <- list(a$length %||% (if (t == "char") meta_default(as.character(x)) else 8L))
+    formats[j] <- list(a$format)
+    informats[j] <- list(a$informat)
+    labels[j] <- list(a$label)
   }
+  by_name <- function(x) {
+    if (!length(x)) {
+      return(list())
+    }
+    names(x) <- vars
+    if (anyDuplicated(vars)) {
+      # as assignments by name: the place of the first, the value of the last
+      u <- vars[!duplicated(vars)]
+      x <- stats::setNames(rev(x)[match(u, rev(vars))], u)
+    }
+    x
+  }
+  # a NULL assigned with `[[<-` leaves the name out
+  type <- Filter(Negate(is.null), by_name(type))
+  len <- Filter(Negate(is.null), by_name(len))
+  formats <- by_name(formats)
+  informats <- by_name(informats)
+  labels <- by_name(labels)
   m <- list(
     vars = vars,
     type = type,

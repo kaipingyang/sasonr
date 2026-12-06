@@ -249,90 +249,223 @@ node_span <- function(p, node, start) {
   node
 }
 
-parse_expr <- function(p, min_bp = 1L) {
-  start <- p$pos
-  lhs <- node_span(p, parse_prefix(p, min_bp), start)
-  last_cmp <- FALSE
-  st <- list(cond_bp = NA_integer_, used = "")
-  repeat {
-    info <- peek_infix(p)
-    if (is.null(info) || info$bp < min_bp) {
-      break
-    }
-    sas_op_check(st, info, p)
-    line <- tk_line(p)
-    col <- tk_col(p)
-    advance(p, info$ntok)
+# The Pratt loop runs on an explicit stack of frames instead of recursing, so
+# that long or deeply nested expressions (thousands of terms or parentheses)
+# do not exhaust R's evaluation stacks.  Frames: "E" an expression level
+# (parse_expr(p, min_bp)), "P" an open parenthesis, "U" a prefix operator
+# waiting for its operand.  The order of the side effects on the parser state
+# (prefix_sign, operand_of, assign_value, paren_depth) is that of the
+# recursive descent.
+parse_expr <- function(p, min_bp = 1L) pratt_run(p, min_bp, prefix_only = FALSE)
 
-    if (info$kind == "cmp") {
-      rhs <- parse_expr(p, info$bp + 1L)
-      lhs <- node_span(
-        p,
-        sas_op_compare(
-          lhs,
-          sub(":", "", info$op, fixed = TRUE),
-          endsWith(info$op, ":"),
-          rhs,
-          line,
-          last_cmp,
-          expr_ctx(p)
-        ),
-        start
-      )
-      last_cmp <- TRUE
-      st <- sas_op_after(info)
-      next
-    }
-    last_cmp <- FALSE
+# One operand (prefix operators, parentheses, constants, names).
+parse_prefix <- function(p, min_bp = 1L) pratt_run(p, min_bp, prefix_only = TRUE)
 
-    lhs <- switch(
-      info$kind,
-      binary = {
-        p$operand_of <- info$op
-        rhs <- parse_expr(p, if (info$right) info$bp else info$bp + 1L)
-        list(node = "binary", op = info$op, lhs = lhs, rhs = rhs, line = line, col = col)
-      },
-      "in" = parse_in_list(p, lhs, info$negate, line),
-      between = {
-        lo <- parse_expr(p, info$bp + 1L)
-        expect_kw(p, "and")
-        hi <- parse_expr(p, info$bp + 1L)
-        list(node = "between", lhs = lhs, lo = lo, hi = hi, negate = info$negate, line = line)
-      },
-      contains = list(
-        node = "contains",
-        lhs = lhs,
-        rhs = parse_expr(p, info$bp + 1L),
-        negate = info$negate,
-        line = line
-      ),
-      like = list(
-        node = "like",
-        lhs = lhs,
-        rhs = parse_expr(p, info$bp + 1L),
-        negate = info$negate,
-        line = line
-      ),
-      is = {
-        negate <- FALSE
-        if (is_kw(p, "not")) {
-          negate <- TRUE
-          advance(p)
-        }
-        if (!is_kw(p, c("missing", "null"))) {
-          abort_syntax("expected MISSING or NULL after IS", line)
-        }
-        advance(p)
-        list(node = "is_missing", lhs = lhs, negate = negate, line = line)
-      }
-    )
-    lhs <- node_span(p, lhs, start)
-    st <- sas_op_after(info)
-  }
-  lhs
+# An expression level is an environment: its operand trees are stored by
+# reference (assigning a referenced tree into a list element walks the whole
+# tree in R, which made long expressions quadratic).
+pratt_frame_e <- function(p, min_bp) {
+  fr <- new.env(parent = emptyenv(), size = 16L)
+  fr$t <- "E"
+  fr$start <- p$pos
+  fr$min_bp <- min_bp
+  fr$lhs <- NULL
+  fr$have_lhs <- FALSE
+  fr$pend <- NULL
+  fr$last_cmp <- FALSE
+  fr$st <- list(cond_bp = NA_integer_, used = "")
+  fr
 }
 
-parse_prefix <- function(p, min_bp = 1L) {
+pratt_run <- function(p, min_bp, prefix_only) {
+  stk <- vector("list", 32L)
+  n <- 0L
+  n_paren <- 0L
+  n_unary <- 0L
+  done <- FALSE
+  on.exit(
+    if (!done) {
+      # an error: what the recursive form's exit handlers undid
+      if (n_paren > 0L) {
+        p$paren_depth <- p$paren_depth - n_paren
+      }
+      if (n_unary > 0L) p$prefix_sign <- NULL
+    }
+  )
+  if (!prefix_only) {
+    n <- 1L
+    stk[[1L]] <- pratt_frame_e(p, min_bp)
+  }
+  operand <- TRUE
+  val <- NULL
+  repeat {
+    if (operand) {
+      bp <- if (n > 0L) stk[[n]]$min_bp else min_bp
+      r <- parse_prefix_step(p, bp)
+      fr <- r[["pratt_frame"]]
+      if (is.null(fr)) {
+        val <- r
+        operand <- FALSE
+        next
+      }
+      if (fr == "P") {
+        n_paren <- n_paren + 1L
+      } else {
+        n_unary <- n_unary + 1L
+      }
+      if (n + 2L > length(stk)) {
+        length(stk) <- 2L * length(stk)
+      }
+      stk[[n + 1L]] <- r
+      stk[[n + 2L]] <- pratt_frame_e(p, r$bp)
+      n <- n + 2L
+      next
+    }
+    # a value for the frame on top
+    if (n == 0L) {
+      done <- TRUE
+      return(val)
+    }
+    top <- stk[[n]]
+    if (top$t == "P") {
+      expect_type(p, "rparen", "')'")
+      p$paren_depth <- p$paren_depth - 1L
+      n_paren <- n_paren - 1L
+      n <- n - 1L
+      next
+    }
+    if (top$t == "U") {
+      val <- list(node = "unary", op = top$op, arg = val, line = top$line, col = top$col)
+      p$prefix_sign <- NULL
+      n_unary <- n_unary - 1L
+      n <- n - 1L
+      next
+    }
+    # an expression level: its first operand or the right operand of `pend`
+    start <- top$start
+    if (!top$have_lhs) {
+      top$lhs <- node_span(p, val, start)
+      top$have_lhs <- TRUE
+    } else {
+      info <- top$pend$info
+      line <- top$pend$line
+      if (info$kind == "cmp") {
+        top$lhs <- node_span(
+          p,
+          sas_op_compare(
+            top$lhs,
+            sub(":", "", info$op, fixed = TRUE),
+            endsWith(info$op, ":"),
+            val,
+            line,
+            top$last_cmp,
+            expr_ctx(p)
+          ),
+          start
+        )
+        top$last_cmp <- TRUE
+      } else {
+        top$lhs <- node_span(
+          p,
+          list(
+            node = "binary",
+            op = info$op,
+            lhs = top$lhs,
+            rhs = val,
+            line = line,
+            col = top$pend$col
+          ),
+          start
+        )
+      }
+      top$st <- sas_op_after(info)
+      top$pend <- NULL
+    }
+    # the infix loop of this level, up to its next binary or comparison
+    repeat {
+      info <- peek_infix(p)
+      if (is.null(info) || info$bp < top$min_bp) {
+        break
+      }
+      sas_op_check(top$st, info, p)
+      line <- tk_line(p)
+      col <- tk_col(p)
+      advance(p, info$ntok)
+      if (info$kind == "cmp" || info$kind == "binary") {
+        if (info$kind == "binary") {
+          top$last_cmp <- FALSE
+          p$operand_of <- info$op
+        }
+        top$pend <- list(info = info, line = line, col = col)
+        break
+      }
+      top$last_cmp <- FALSE
+      top$lhs <- node_span(p, parse_expr_condition(p, info, top$lhs, line), start)
+      top$st <- sas_op_after(info)
+    }
+    if (!is.null(top$pend)) {
+      info <- top$pend$info
+      if (n + 1L > length(stk)) {
+        length(stk) <- 2L * length(stk)
+      }
+      n <- n + 1L
+      stk[[n]] <- pratt_frame_e(
+        p,
+        if (info$kind == "binary" && info$right) info$bp else info$bp + 1L
+      )
+      operand <- TRUE
+      next
+    }
+    val <- top$lhs
+    n <- n - 1L
+  }
+}
+
+# The conditions of an expression level (IN, BETWEEN, CONTAINS, LIKE, IS)
+# applied to `lhs`.
+parse_expr_condition <- function(p, info, lhs, line) {
+  switch(
+    info$kind,
+    "in" = parse_in_list(p, lhs, info$negate, line),
+    between = {
+      lo <- parse_expr(p, info$bp + 1L)
+      expect_kw(p, "and")
+      hi <- parse_expr(p, info$bp + 1L)
+      list(node = "between", lhs = lhs, lo = lo, hi = hi, negate = info$negate, line = line)
+    },
+    contains = list(
+      node = "contains",
+      lhs = lhs,
+      rhs = parse_expr(p, info$bp + 1L),
+      negate = info$negate,
+      line = line
+    ),
+    like = list(
+      node = "like",
+      lhs = lhs,
+      rhs = parse_expr(p, info$bp + 1L),
+      negate = info$negate,
+      line = line
+    ),
+    is = {
+      negate <- FALSE
+      if (is_kw(p, "not")) {
+        negate <- TRUE
+        advance(p)
+      }
+      if (!is_kw(p, c("missing", "null"))) {
+        abort_syntax("expected MISSING or NULL after IS", line)
+      }
+      advance(p)
+      list(node = "is_missing", lhs = lhs, negate = negate, line = line)
+    }
+  )
+}
+
+# One step of an operand: a finished node, or a frame (pratt_frame = "P" for
+# an opening parenthesis, "U" for a prefix sign or ^) whose operand the loop
+# parses next with binding power `bp`.
+parse_prefix_step <- function(p, min_bp = 1L) {
   # the prefix sign right before this operand (two signs in a row) and the
   # operator whose operand this is (set by the caller)
   sign <- p$prefix_sign
@@ -392,10 +525,7 @@ parse_prefix <- function(p, min_bp = 1L) {
     lparen = {
       advance(p)
       p$paren_depth <- (p$paren_depth %||% 0L) + 1L
-      on.exit(p$paren_depth <- p$paren_depth - 1L, add = TRUE)
-      e <- parse_expr(p)
-      expect_type(p, "rparen", "')'")
-      return(e)
+      return(list(pratt_frame = "P", t = "P", bp = 1L))
     },
     op = {
       if (v %in% c("-", "+", "^")) {
@@ -405,13 +535,12 @@ parse_prefix <- function(p, min_bp = 1L) {
         if (name != "not") {
           p$prefix_sign <- name
         }
-        on.exit(p$prefix_sign <- NULL, add = TRUE)
         p$operand_of <- name
-        arg <- parse_expr(p, o$bp)
         return(list(
-          node = "unary",
+          pratt_frame = "U",
+          t = "U",
+          bp = o$bp,
           op = if (v == "^") "not" else v,
-          arg = arg,
           line = line,
           col = col
         ))

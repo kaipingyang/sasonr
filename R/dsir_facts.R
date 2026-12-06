@@ -274,13 +274,17 @@ dsir_facts <- function(ir, an) {
     ptype = character(),
     name_spec = rlang::zap()
   ))
-  not_reset <- Filter(
-    function(v) {
-      inf <- an$info[[v]]
+  # looked up once for all variables (hashed matches, not a scan per variable)
+  order_infs <- list_lookup(an$info, an$order)
+  not_reset <- an$order[which(vapply(
+    seq_along(an$order),
+    function(j) {
+      v <- an$order[j]
+      inf <- order_infs[[j]]
       !v %in% c("_n_", "_error_") && !is.null(inf) && !(inf$kind == "data" && !isTRUE(inf$retained))
     },
-    an$order
-  )
+    NA
+  ))]
   cand <- intersect(union(not_reset, grep("^[.]ta_", set_somewhere, value = TRUE)), set_somewhere)
   exposed <- Filter(length, lapply(stats::setNames(cand, cand), exposed_of))
 

@@ -153,11 +153,15 @@ ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL) {
   m <- an$meta[[rec$name]]
   if (!is.null(an$info) && !is.null(m)) {
     tr <- list()
+    # looked up once for all variables (hashed matches, not a scan per variable)
+    infs <- list_lookup(an$info, rec$out_names[seq_along(rec$vars)])
+    mls <- list_lookup(m$len, rec$vars)
+    mts <- list_lookup(m$type, rec$vars)
     for (j in seq_along(rec$vars)) {
-      inf <- an$info[[rec$out_names[j]]]
-      ml <- m$len[[rec$vars[j]]]
+      inf <- infs[[j]]
+      ml <- mls[[j]]
       if (
-        identical(m$type[[rec$vars[j]]], "char") &&
+        identical(mts[[j]], "char") &&
           identical(inf$type, "char") &&
           !is.null(ml) &&
           ml > inf$len

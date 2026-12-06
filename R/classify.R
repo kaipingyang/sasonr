@@ -45,12 +45,27 @@ expr_children <- function(e) {
 }
 
 walk_expr <- function(e, f) {
-  if (is.null(e)) {
-    return(invisible())
-  }
-  f(e)
-  for (ch in expr_children(e)) {
-    walk_expr(ch, f)
+  # pre-order on an explicit stack (children pushed last to first), so that
+  # long and deeply nested expressions do not recurse once per level
+  stack <- list(e)
+  top <- 1L
+  while (top > 0L) {
+    x <- stack[[top]]
+    stack[top] <- list(NULL)
+    top <- top - 1L
+    if (is.null(x)) {
+      next
+    }
+    f(x)
+    ch <- expr_children(x)
+    k <- length(ch)
+    if (k) {
+      if (top + k > length(stack)) {
+        length(stack) <- 2L * (top + k)
+      }
+      stack[top + seq_len(k)] <- rev(ch)
+      top <- top + k
+    }
   }
   invisible()
 }
@@ -107,24 +122,70 @@ stmt_children <- function(s) {
   )
 }
 
+# Does a statement of `ss`, or of the blocks below them (stmt_children()),
+# satisfy `pred`?  On an explicit stack (deeply nested blocks).
+stmt_any <- function(ss, pred) {
+  stack <- rev(ss)
+  top <- length(stack)
+  while (top > 0L) {
+    s <- stack[[top]]
+    stack[top] <- list(NULL)
+    top <- top - 1L
+    if (pred(s)) {
+      return(TRUE)
+    }
+    ch <- stmt_children(s)
+    k <- length(ch)
+    if (k) {
+      if (top + k > length(stack)) {
+        length(stack) <- 2L * (top + k)
+      }
+      stack[top + seq_len(k)] <- rev(ch)
+      top <- top + k
+    }
+  }
+  FALSE
+}
+
+# The values of f(x) for statement `s` and the statements in its blocks, in
+# pre-order (a statement before those in its blocks), combined with
+# vctrs::list_unchop(); on an explicit stack.
+stmt_collect <- function(s, f, ptype = character()) {
+  out <- list()
+  stack <- list(s)
+  top <- 1L
+  while (top > 0L) {
+    x <- stack[[top]]
+    stack[top] <- list(NULL)
+    top <- top - 1L
+    out[length(out) + 1L] <- list(f(x))
+    ch <- stmt_children(x)
+    k <- length(ch)
+    if (k) {
+      if (top + k > length(stack)) {
+        length(stack) <- 2L * (top + k)
+      }
+      stack[top + seq_len(k)] <- rev(ch)
+      top <- top + k
+    }
+  }
+  vctrs::list_unchop(out, ptype = ptype, name_spec = rlang::zap())
+}
+
 stmt_reads <- function(s) {
-  out <- vctrs::list_unchop(
-    lapply(Filter(Negate(is.null), stmt_exprs(s)), expr_reads),
-    ptype = character(),
-    name_spec = rlang::zap()
-  )
-  c(
-    out,
+  stmt_collect(s, function(x) {
     vctrs::list_unchop(
-      lapply(stmt_children(s), stmt_reads),
+      lapply(Filter(Negate(is.null), stmt_exprs(x)), expr_reads),
       ptype = character(),
       name_spec = rlang::zap()
     )
-  )
+  })
 }
 
-stmt_assigns <- function(s) {
-  out <- switch(
+stmt_assigns <- function(s) stmt_collect(s, stmt_assigns_own)
+
+stmt_assigns_own <- function(s) {
+  switch(
     s$stmt,
     assign = if (s$target$node == "var") s$target$name,
     sum = s$target$name,
@@ -135,14 +196,6 @@ stmt_assigns <- function(s) {
       name_spec = rlang::zap()
     ),
     NULL
-  )
-  c(
-    out,
-    vctrs::list_unchop(
-      lapply(stmt_children(s), stmt_assigns),
-      ptype = character(),
-      name_spec = rlang::zap()
-    )
   )
 }
 
@@ -198,16 +251,39 @@ classify_step <- function(an) {
     })
   }
 
+  # The scan runs on ast_fold()'s explicit stack (deeply nested blocks): a
+  # task is a block (scan_block()), a statement (scan_stmt()) or a WHEN clause;
+  # the state a block changes (conditions, loop) is restored by `done`.
+  scan_task <- function(x) {
+    switch(
+      x$t,
+      block = scan_block(x$stmts, x$guarded, x$top, x$tail_ok),
+      stmt = scan_stmt(x$s, x$guarded, x$ti, x$direct, x$tail_i),
+      when = {
+        for (v in x$w$values) {
+          check_expr(v, TRUE)
+        }
+        ast_open(list(stmt_task(x$w$body, TRUE, x$ti, FALSE, x$tail_i)), function(v) NULL)
+      }
+    )
+  }
+  stmt_task <- function(s, guarded, ti, direct, tail_i) {
+    list(t = "stmt", s = s, guarded = guarded, ti = ti, direct = direct, tail_i = tail_i)
+  }
+  block_task <- function(stmts, guarded, top, tail_ok) {
+    list(t = "block", stmts = stmts, guarded = guarded, top = top, tail_ok = tail_ok)
+  }
+
   scan_block <- function(stmts, guarded, top, tail_ok) {
     n <- length(stmts)
     # rest_inert[i]: every statement after the i-th is inert (one pass from
     # the end instead of rescanning the rest for each statement)
     later <- vapply(stmts[-1L], is_inert, logical(1))
     rest_inert <- c(rev(cumsum(rev(!later)) == 0L), TRUE)
-    for (i in seq_len(n)) {
-      tail_i <- tail_ok && rest_inert[i]
-      scan_stmt(stmts[[i]], guarded, top %||% i, is.null(top), tail_i)
-    }
+    kids <- lapply(seq_len(n), function(i) {
+      stmt_task(stmts[[i]], guarded, top %||% i, is.null(top), tail_ok && rest_inert[i])
+    })
+    ast_open(kids, function(v) NULL)
   }
 
   scan_stmt <- function(s, guarded, ti, direct, tail_i) {
@@ -258,11 +334,14 @@ classify_step <- function(an) {
         check_expr(s$cond, guarded)
         old_conds <- sc$conds
         sc$conds <- c(sc$conds, list(s$cond))
-        scan_stmt(s$then, TRUE, ti, FALSE, tail_i)
+        kids <- list(stmt_task(s$then, TRUE, ti, FALSE, tail_i))
         if (!is.null(s[["else"]])) {
-          scan_stmt(s[["else"]], TRUE, ti, FALSE, tail_i)
+          kids <- c(kids, list(stmt_task(s[["else"]], TRUE, ti, FALSE, tail_i)))
         }
-        sc$conds <- old_conds
+        return(ast_open(kids, function(v) {
+          sc$conds <- old_conds
+          NULL
+        }))
       },
       subset_if = {
         check_expr(s$cond, guarded)
@@ -271,13 +350,15 @@ classify_step <- function(an) {
       delete = sc$filters <- c(sc$filters, ti),
       do = {
         if (s$kind == "block") {
-          scan_block(s$body, guarded, ti, tail_i)
+          return(scan_block(s$body, guarded, ti, tail_i))
         } else {
           add3("iterative DO loop")
           old_loop <- sc$in_loop
           sc$in_loop <- TRUE
-          scan_block(s$body, TRUE, ti, FALSE)
-          sc$in_loop <- old_loop
+          return(ast_open(list(block_task(s$body, TRUE, ti, FALSE)), function(v) {
+            sc$in_loop <- old_loop
+            NULL
+          }))
         }
       },
       select = {
@@ -295,14 +376,14 @@ classify_step <- function(an) {
             name_spec = rlang::zap()
           )
         )
-        on.exit(sc$conds <- old_conds, add = TRUE)
-        for (w in s$whens) {
-          for (v in w$values) {
-            check_expr(v, TRUE)
-          }
-          scan_stmt(w$body, TRUE, ti, FALSE, tail_i)
+        kids <- lapply(s$whens, function(w) list(t = "when", w = w, ti = ti, tail_i = tail_i))
+        if (!is.null(s$otherwise)) {
+          kids <- c(kids, list(stmt_task(s$otherwise, TRUE, ti, FALSE, tail_i)))
         }
-        if (!is.null(s$otherwise)) scan_stmt(s$otherwise, TRUE, ti, FALSE, tail_i)
+        return(ast_open(kids, function(v) {
+          sc$conds <- old_conds
+          NULL
+        }))
       },
       leave = ,
       continue = add3("LEAVE/CONTINUE"),
@@ -347,9 +428,7 @@ classify_step <- function(an) {
       function(r) r$stmt %in% c("set", "merge", "update", "input") && is.null(r$point),
       NA
     ))
-    has_stop <- function(ss) {
-      any(vapply(ss, function(x) identical(x$stmt, "stop") || has_stop(stmt_children(x)), NA))
-    }
+    has_stop <- function(ss) stmt_any(ss, function(x) identical(x$stmt, "stop"))
     if (!seq_read && !has_stop(an$stmts)) {
       abort_unsupported(
         "SET with POINT= in a step without a STOP statement (it would not end)",
@@ -444,7 +523,7 @@ classify_step <- function(an) {
     add2("BY-group processing (FIRST./LAST.)")
   }
 
-  scan_block(stmts, FALSE, NULL, TRUE)
+  ast_fold(block_task(stmts, FALSE, NULL, TRUE), scan_task)
 
   skip_top <- integer()
   output_pattern <- NULL
@@ -820,34 +899,38 @@ carry_plan_for <- function(v, idx, stmts, an, filters, state_vars) {
 # The value of a numeric constant operand: a literal, a signed literal or an
 # arithmetic operation on such operands (the operation itself valid); NULL
 # for anything else.
-const_num_value <- function(e) {
+const_num_value <- function(e) ast_fold(e, const_num_step)
+
+const_num_step <- function(e) {
   switch(
     e$node,
     num = if (identical(e$kind, "num")) e$value,
     unary = if (e$op %in% c("-", "+")) {
-      v <- const_num_value(e$arg)
-      if (!is.null(v)) (if (e$op == "-") -v else v)
+      ast_open(list(e$arg), function(v) {
+        v <- v[[1L]]
+        if (!is.null(v)) (if (e$op == "-") -v else v)
+      })
     },
     binary = if (e$op %in% c("+", "-", "*", "/", "**")) {
-      a <- const_num_value(e$lhs)
-      b <- const_num_value(e$rhs)
-      if (is.null(a) || is.null(b)) {
-        return(NULL)
-      }
-      if (e$op == "/" && b == 0) {
-        return(NULL)
-      }
-      if (e$op == "**" && ((a == 0 && b <= 0) || (a < 0 && b != trunc(b)))) {
-        return(NULL)
-      }
-      v <- switch(e$op, "+" = a + b, "-" = a - b, "*" = a * b, "/" = a / b, "**" = a^b)
-      if (is.finite(v)) v
+      ast_open(list(e$lhs, e$rhs), function(v) {
+        a <- v[[1L]]
+        b <- v[[2L]]
+        if (is.null(a) || is.null(b)) {
+          return(NULL)
+        }
+        if (e$op == "/" && b == 0) {
+          return(NULL)
+        }
+        if (e$op == "**" && ((a == 0 && b <= 0) || (a < 0 && b != trunc(b)))) {
+          return(NULL)
+        }
+        v <- switch(e$op, "+" = a + b, "-" = a - b, "*" = a * b, "/" = a / b, "**" = a^b)
+        if (is.finite(v)) v
+      })
     },
     NULL
   )
 }
 
 # Does a statement of `stmts`, or of their blocks, have kind `kind`?
-has_stmt <- function(stmts, kind) {
-  any(vapply(stmts, function(s) s$stmt %in% kind || has_stmt(stmt_children(s), kind), logical(1)))
-}
+has_stmt <- function(stmts, kind) stmt_any(stmts, function(s) s$stmt %in% kind)

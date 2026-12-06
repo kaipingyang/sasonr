@@ -1096,8 +1096,36 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   # attributes restored after the loop
   d_attrs <- attributes(d)
   d <- unclass(d)
+  # per-variable values gathered once for all variables (one hashed match per
+  # list, not a scan or a hash of it per variable), and the metadata of each
+  # variable built in preallocated lists (a list grown by name is copied per
+  # variable): time linear in the columns
+  n <- length(vars)
+  one <- function(v, x) if (is.null(x)) list() else stats::setNames(list(x), v)
+  m_fields <- c("type", "len", "labels", "formats", "informats")
+  m_at <- lapply(stats::setNames(m_fields, m_fields), function(f) list_lookup(m[[f]], vars))
+  attrs_at <- list_lookup(unclass(attrs), vars)
+  in_input <- vars %in% rd$input_vars
+  disp_in <- list_lookup(as.list(rd$disp), vars)
+  in_fields <- c("len", "labels", "formats", "informats")
+  src <- rep(NA_integer_, n)
+  in_at <- vector("list", length(spec$inputs))
+  for (k in seq_along(spec$inputs)) {
+    im <- spec$in_meta[[spec$inputs[[k]]$name]]
+    if (!is.null(im)) {
+      src[is.na(src) & in_input & vars %in% im$vars] <- k
+      if (any(src == k, na.rm = TRUE)) {
+        in_at[[k]] <- lapply(stats::setNames(in_fields, in_fields), function(f) {
+          list_lookup(im[[f]], vars)
+        })
+      }
+    }
+  }
+  type_l <- len_l <- fmt_l <- inf_l <- lab_l <- disp_l <- vector("list", n)
   for (j in seq_along(vars)) {
     v <- vars[j]
+    m_v <- lapply(m_at, function(x) one(v, x[[j]]))
+    mi_v <- if (!is.na(src[j])) lapply(in_at[[src[j]]], function(x) one(v, x[[j]]))
     x <- d[[j]]
     attributes(x) <- NULL
     type <- if (is.character(x)) {
@@ -1112,22 +1140,22 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     if (is.logical(x) && identical(type, "num")) {
       x <- as.numeric(x)
     }
-    if (spec$src && !identical(type, m$type[[v]])) {
+    if (spec$src && !identical(type, m_v$type[[v]])) {
       fail(paste0(
         "column ",
         v,
         " is ",
         class(x)[1],
         "; `.sas_src` makes it ",
-        if (m$type[[v]] == "char") "character" else "numeric (double)"
+        if (m_v$type[[v]] == "char") "character" else "numeric (double)"
       ))
     }
     if (is.null(type)) {
       fail(paste0("column ", v, " is ", class(x)[1], "; a variable is character or double"))
     }
-    a <- ds_form_attr_derive(v, type, attrs[[v]], rd, spec, m, fail)
+    a <- ds_form_attr_derive(v, type, attrs_at[[j]], rd, spec, m_v, fail, mi = mi_v)
     if (spec$src) {
-      ds_form_attr_check(v, a, m, fail)
+      ds_form_attr_check(v, a, m_v, fail)
     }
     if (spec$translated) {
       # the translation stores its values as the program path does
@@ -1148,16 +1176,23 @@ ds_form_output <- function(o, m, rd, spec, nm) {
       x <- ds_form_num_out(x, v, rd, spec)
     }
     d[[j]] <- x
-    out_m$type[[v]] <- type
-    out_m$len[[v]] <- a$len
-    out_m$formats[v] <- list(a$format)
-    out_m$informats[v] <- list(a$informat)
-    out_m$labels[v] <- list(a$label)
-    out_m$disp[[v]] <- if (v %in% rd$input_vars) rd$disp[[v]] else disp_new[[v]]
+    type_l[j] <- list(type)
+    len_l[j] <- list(a$len)
+    fmt_l[j] <- list(a$format)
+    inf_l[j] <- list(a$informat)
+    lab_l[j] <- list(a$label)
+    disp_l[j] <- list(if (in_input[j]) disp_in[[j]] else disp_new[[v]])
   }
-  out_m$formats <- Filter(Negate(is.null), out_m$formats)
-  out_m$informats <- Filter(Negate(is.null), out_m$informats)
-  out_m$labels <- Filter(Negate(is.null), out_m$labels)
+  # as assignments by name: an element set to NULL is left out
+  named <- function(x) {
+    if (!length(x)) list() else Filter(Negate(is.null), stats::setNames(x, vars))
+  }
+  out_m$type <- named(type_l)
+  out_m$len <- named(len_l)
+  out_m$formats <- named(fmt_l)
+  out_m$informats <- named(inf_l)
+  out_m$labels <- named(lab_l)
+  out_m$disp <- named(disp_l)
   attributes(d) <- d_attrs
   list(data = tibble::as_tibble(d), meta = out_m)
 }
@@ -1169,9 +1204,17 @@ ds_form_output <- function(o, m, rd, spec, nm) {
 # variable length 8 and no format or label, for a new character variable the
 # length of its first assignment (SAS's rule; the analysis of `.sas_src`
 # gives it, a step without `.sas_src` gives it in `sas_attrs()`).
-ds_form_attr_derive <- function(v, type, a, rd, spec, m, fail) {
+ds_form_attr_derive <- function(
+  v,
+  type,
+  a,
+  rd,
+  spec,
+  m,
+  fail,
+  mi = if (v %in% rd$input_vars) ds_form_in_meta(spec, v)
+) {
   given <- spec$stmt_attrs[[v]] %||% character()
-  mi <- if (v %in% rd$input_vars) ds_form_in_meta(spec, v)
   unset <- structure(list(), class = "ds_form_unset")
   base <- if (!is.null(mi)) {
     list(

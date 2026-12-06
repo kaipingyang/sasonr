@@ -512,7 +512,7 @@ engine_exec <- function(eng, text, line) {
     return(script_exec_after_sql(eng, text, line))
   }
   if (!identical(eng$on_error, "sas")) {
-    return(engine_exec_steps(eng, text, line))
+    return(engine_exec_steps_guarded(eng, text, line))
   }
   eng$phase <- "compile"
   eng$cur_step <- NULL
@@ -524,7 +524,7 @@ engine_exec <- function(eng, text, line) {
   eng$chunk_end <- log_chunk_last(text, line)
   n_err <- length(eng$step_errors)
   tryCatch(
-    engine_exec_steps(eng, text, line),
+    engine_exec_steps_guarded(eng, text, line),
     sasonr_syntax_error = function(e) engine_step_error(eng, e, text),
     sasonr_runtime_error = function(e) engine_step_error(eng, e, text)
   )
@@ -537,6 +537,18 @@ engine_exec <- function(eng, text, line) {
     log_open_code(eng)
   }
   invisible()
+}
+
+# engine_exec_steps() with a walk that still recurses once per level of the
+# program and runs out of R's evaluation stacks failing loud (the stack is
+# unwound before the condition is raised).
+engine_exec_steps_guarded <- function(eng, text, line) {
+  tryCatch(engine_exec_steps(eng, text, line), stackOverflowError = function(e) {
+    abort_unsupported(
+      "program nesting deeper than sasonr supports (R's evaluation stack ran out)",
+      eng$cur_step$line %||% line
+    )
+  })
 }
 
 engine_exec_steps <- function(eng, text, line) {

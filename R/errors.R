@@ -198,7 +198,7 @@ err_parse_recover <- function(text) {
     if (s$stmt == "end") {
       return(NULL)
     }
-    stmts <- c(stmts, list(s))
+    stmts[length(stmts) + 1L] <- list(s)
     if (s$stmt == "datalines") break
   }
   list(
@@ -222,7 +222,8 @@ err_recover_if <- function(p, start) {
       advance(p)
       cond <- parse_expr(p)
       expect_kw(p, "then")
-      then_s <- parse_branch(p)
+      then_s <- parse_statement(p)
+      stmt_branch_check(then_s)
       list(stmt = "if", cond = cond, then = then_s, "else" = NULL, line = line)
     },
     error = function(e) NULL
@@ -428,7 +429,7 @@ err_data_schema <- function(eng, step, ignored = FALSE) {
       }
       stmts <- c(stmts, r)
     } else {
-      stmts <- c(stmts, list(s))
+      stmts[length(stmts) + 1L] <- list(s)
     }
   }
   step$stmts <- stmts
@@ -1088,7 +1089,7 @@ err_macro_echo <- function(eng, line, col, token) {
   }
   ct <- prov$ctext[[as.character(ids[1])]]
   # (the whole text of the call, also several statements)
-  gtxt <- sub("[[:space:]]+$", "", intToUtf8(ct$cp))
+  gtxt <- sub("[[:space:]]+$", "", intToUtf8(unlist(ct$parts, use.names = FALSE)))
   # the leading blanks of the macro text are dropped and the line starts with
   # one blank, with three when the text had some, the call is inside a step
   # and it is alone on its program line, not followed by a semicolon

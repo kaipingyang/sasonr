@@ -79,41 +79,75 @@ ast_stmt_fields <- list(
 )
 
 # The problems of one node and of the nodes below it, as text ("" none).
+# Walks the tree in pre-order on an explicit stack (deep expressions); the
+# path of a node is built from its parent chain only when it has a problem.
 ast_problems <- function(x, path = "") {
   out <- character()
-  if (inherits(x, "sas_node") || inherits(x, "sas_stmt")) {
-    stmt <- inherits(x, "sas_stmt")
-    kind <- if (stmt) x$stmt else x$node
-    want <- if (stmt) paste0("sas_stmt_", kind) else paste0("sas_", kind)
-    here <- paste0(path, if (stmt) " stmt " else " ", kind)
-    if (!is.character(kind) || length(kind) != 1L) {
-      return(paste0(path, ": a node without its kind"))
+  seg <- character()
+  par <- integer()
+  full <- function(id) {
+    s <- character()
+    while (id > 0L) {
+      s <- c(seg[[id]], s)
+      id <- par[[id]]
     }
-    if (!identical(class(x), c(want, if (stmt) "sas_stmt" else "sas_node"))) {
-      out <- c(out, paste0(here, ": class ", paste(class(x), collapse = "/")))
-    }
-    sp <- x$span
-    if (
-      !is.integer(sp) ||
-        length(sp) != 6L ||
-        !identical(names(sp), c("tok", "tok_end", "line", "col", "end_line", "end_col")) ||
-        anyNA(sp) ||
-        sp[["tok"]] > sp[["tok_end"]]
-    ) {
-      out <- c(out, paste0(here, ": span"))
-    }
-    req <- (if (stmt) ast_stmt_fields else ast_expr_fields)[[kind]]
-    miss <- setdiff(req, names(x))
-    if (length(miss)) {
-      out <- c(out, paste0(here, ": no field ", paste(miss, collapse = ", ")))
-    }
-    path <- here
+    paste(s, collapse = "")
   }
-  if (is.list(x)) {
-    nm <- names(x) %||% rep("", length(x))
-    for (k in seq_along(x)) {
-      if (is.list(x[[k]])) {
-        out <- c(out, ast_problems(x[[k]], paste0(path, "$", if (nzchar(nm[k])) nm[k] else k)))
+  sv <- list(x)
+  sp_par <- 0L
+  sp_lab <- path
+  top <- 1L
+  id <- 0L
+  while (top > 0L) {
+    v <- sv[[top]]
+    p <- sp_par[[top]]
+    lab <- sp_lab[[top]]
+    sv[top] <- list(NULL)
+    top <- top - 1L
+    id <- id + 1L
+    par[id] <- p
+    seg[id] <- lab
+    if (inherits(v, "sas_node") || inherits(v, "sas_stmt")) {
+      stmt <- inherits(v, "sas_stmt")
+      kind <- if (stmt) v$stmt else v$node
+      if (!is.character(kind) || length(kind) != 1L) {
+        out <- c(out, paste0(full(id), ": a node without its kind"))
+        next
+      }
+      want <- if (stmt) paste0("sas_stmt_", kind) else paste0("sas_", kind)
+      seg[id] <- paste0(lab, if (stmt) " stmt " else " ", kind)
+      if (!identical(class(v), c(want, if (stmt) "sas_stmt" else "sas_node"))) {
+        out <- c(out, paste0(full(id), ": class ", paste(class(v), collapse = "/")))
+      }
+      sp <- v$span
+      if (
+        !is.integer(sp) ||
+          length(sp) != 6L ||
+          !identical(names(sp), c("tok", "tok_end", "line", "col", "end_line", "end_col")) ||
+          anyNA(sp) ||
+          sp[["tok"]] > sp[["tok_end"]]
+      ) {
+        out <- c(out, paste0(full(id), ": span"))
+      }
+      req <- (if (stmt) ast_stmt_fields else ast_expr_fields)[[kind]]
+      miss <- setdiff(req, names(v))
+      if (length(miss)) {
+        out <- c(out, paste0(full(id), ": no field ", paste(miss, collapse = ", ")))
+      }
+    }
+    if (is.list(v)) {
+      nm <- names(v) %||% rep("", length(v))
+      # pushed last to first: the first child is visited first
+      for (k in rev(seq_along(v))) {
+        if (is.list(v[[k]])) {
+          top <- top + 1L
+          if (top > length(sv)) {
+            length(sv) <- 2L * top
+          }
+          sv[top] <- list(v[[k]])
+          sp_par[top] <- id
+          sp_lab[top] <- paste0("$", if (nzchar(nm[k])) nm[k] else k)
+        }
       }
     }
   }

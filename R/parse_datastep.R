@@ -192,7 +192,7 @@ parse_data_step <- function(p) {
     if (s$stmt == "end") {
       abort_syntax("END without a matching DO or SELECT", s$line)
     }
-    stmts <- c(stmts, list(s))
+    stmts[length(stmts) + 1L] <- list(s)
     if (s$stmt == "datalines") break
   }
   list(
@@ -398,9 +398,52 @@ parse_format <- function(p) {
 
 # Every statement node gets its source span, up to its semicolon, and the class
 # c("sas_stmt_<stmt>", "sas_stmt") (spec 09 contract 3, L3b; node_span()).
+#
+# Compound statements (IF-THEN-ELSE, DO groups, SELECT) do not recurse: their
+# heads return a frame (an environment, see stmt_frame()) and this loop keeps
+# the open frames on an explicit stack, so that deeply nested blocks do not
+# exhaust R's evaluation stacks.  Each frame takes the statements parsed for
+# it (stmt_frame_take()) and says what comes next (stmt_frame_next()).
 parse_statement <- function(p) {
-  start <- p$pos
-  s <- parse_statement_body(p)
+  stk <- vector("list", 8L)
+  n <- 0L
+  repeat {
+    start <- p$pos
+    s <- parse_statement_body(p)
+    if (is.environment(s)) {
+      s$start <- start
+      if (n == length(stk)) {
+        length(stk) <- 2L * n
+      }
+      n <- n + 1L
+      stk[[n]] <- s
+      s <- NULL
+    } else {
+      s <- stmt_span(p, s, start)
+    }
+    repeat {
+      if (n == 0L) {
+        return(s)
+      }
+      fr <- stk[[n]]
+      if (!is.null(s)) {
+        stmt_frame_take(p, fr, s)
+        s <- NULL
+      }
+      if (!fr$done) {
+        stmt_frame_next(p, fr)
+      }
+      if (!fr$done) {
+        break
+      }
+      s <- stmt_span(p, stmt_frame_node(fr), fr$start)
+      stk[n] <- list(NULL)
+      n <- n - 1L
+    }
+  }
+}
+
+stmt_span <- function(p, s, start) {
   if (!is.list(s) || !is.character(s$stmt)) {
     return(s)
   }
@@ -666,13 +709,108 @@ parse_if <- function(p) {
     return(list(stmt = "subset_if", cond = cond, line = line))
   }
   expect_kw(p, "then")
-  then_s <- parse_branch(p)
-  else_s <- NULL
-  if (is_kw(p, "else") && !is_op(p, "=", 1L)) {
-    advance(p)
-    else_s <- parse_branch(p)
+  # the THEN statement, then an optional ELSE statement (parse_statement())
+  stmt_frame("if", phase = "then", cond = cond, then_s = NULL, else_s = NULL, line = line)
+}
+
+# The frame of an open compound statement: `kind` "if", "do" (`node` holds the
+# DO head, `body` collects the statements up to END) or "select".
+stmt_frame <- function(kind, ...) {
+  fr <- list2env(list(...), parent = emptyenv())
+  fr$kind <- kind
+  fr$done <- FALSE
+  fr
+}
+
+# A statement parsed for the open frame `fr`.
+stmt_frame_take <- function(p, fr, s) {
+  switch(
+    fr$kind,
+    "if" = {
+      stmt_branch_check(s)
+      if (fr$phase == "then") {
+        fr$then_s <- s
+        if (is_kw(p, "else") && !is_op(p, "=", 1L)) {
+          advance(p)
+          fr$phase <- "else"
+        } else {
+          fr$done <- TRUE
+        }
+      } else {
+        fr$else_s <- s
+        fr$done <- TRUE
+      }
+    },
+    do = {
+      if (s$stmt == "end") {
+        fr$done <- TRUE
+        return(invisible())
+      }
+      if (s$stmt %in% c("datalines")) {
+        abort_syntax(paste("DATALINES inside", fr$what), s$line)
+      }
+      env_append(fr, "body", s)
+    },
+    select = {
+      stmt_branch_check(s)
+      if (identical(fr$pending, "otherwise")) {
+        fr$otherwise <- s
+        fr$has_otherwise <- TRUE
+      } else {
+        env_append(fr, "whens", list(values = fr$pending$values, body = s, line = fr$pending$line))
+      }
+      fr$pending <- NULL
+    }
+  )
+  invisible()
+}
+
+# What the open frame `fr` needs next: sets fr$done when it is complete,
+# otherwise the next statement belongs to it.
+stmt_frame_next <- function(p, fr) {
+  switch(
+    fr$kind,
+    "if" = invisible(),
+    do = {
+      if (at_eof(p)) {
+        abort_syntax(paste("missing END for", fr$what), tk_line(p))
+      }
+      if (parse_unclosed_at_run(p, fr$what)) {
+        fr$done <- TRUE
+      }
+    },
+    select = parse_select_next(p, fr)
+  )
+  invisible()
+}
+
+# The node of a complete frame.
+stmt_frame_node <- function(fr) {
+  switch(
+    fr$kind,
+    "if" = list(stmt = "if", cond = fr$cond, then = fr$then_s, "else" = fr$else_s, line = fr$line),
+    do = {
+      node <- fr$node
+      node["body"] <- list(fr$body)
+      node
+    },
+    select = list(
+      stmt = "select",
+      expr = fr$sel,
+      whens = fr$whens,
+      otherwise = fr$otherwise,
+      has_otherwise = fr$has_otherwise,
+      line = fr$line
+    )
+  )
+}
+
+# THEN, ELSE, WHEN and OTHERWISE take one statement, never END.
+stmt_branch_check <- function(s) {
+  if (s$stmt == "end") {
+    abort_syntax("END without a matching DO", s$line)
   }
-  list(stmt = "if", cond = cond, then = then_s, "else" = else_s, line = line)
+  invisible()
 }
 
 # DECLARE HASH name<(arguments)>; / DECLARE HITER name(arguments); (DCL too)
@@ -694,35 +832,6 @@ parse_declare <- function(p) {
   list(stmt = "declare", class = cls, name = name, args = args, line = line)
 }
 
-parse_branch <- function(p) {
-  s <- parse_statement(p)
-  if (s$stmt == "end") {
-    abort_syntax("END without a matching DO", s$line)
-  }
-  s
-}
-
-parse_block <- function(p, what) {
-  body <- list()
-  repeat {
-    if (at_eof(p)) {
-      abort_syntax(paste("missing END for", what), tk_line(p))
-    }
-    if (parse_unclosed_at_run(p, what)) {
-      break
-    }
-    s <- parse_statement(p)
-    if (s$stmt == "end") {
-      break
-    }
-    if (s$stmt %in% c("datalines")) {
-      abort_syntax(paste("DATALINES inside", what), s$line)
-    }
-    body <- c(body, list(s))
-  }
-  body
-}
-
 parse_while_until <- function(p) {
   kind <- tk_low(p)
   advance(p)
@@ -737,24 +846,18 @@ parse_do <- function(p) {
   advance(p)
   if (tk_type(p) == "semi") {
     advance(p)
-    return(list(stmt = "do", kind = "block", body = parse_block(p, "DO"), line = line))
+    return(do_frame(list(stmt = "do", kind = "block", body = NULL, line = line)))
   }
   if (is_kw(p, c("while", "until")) && tk_type(p, 1L) == "lparen") {
     wu <- parse_while_until(p)
     expect_semi(p, "DO")
-    return(list(
-      stmt = "do",
-      kind = wu$kind,
-      cond = wu$cond,
-      body = parse_block(p, "DO"),
-      line = line
-    ))
+    return(do_frame(list(stmt = "do", kind = wu$kind, cond = wu$cond, body = NULL, line = line)))
   }
   # DO OVER array; (an implicitly subscripted array, index _I_)
   if (is_kw(p, "over") && tk_type(p, 1L) == "name" && tk_type(p, 2L) == "semi") {
     arr <- tk_low(p, 1L)
     advance(p, 3L)
-    return(list(stmt = "do", kind = "over", array = arr, body = parse_block(p, "DO"), line = line))
+    return(do_frame(list(stmt = "do", kind = "over", array = arr, body = NULL, line = line)))
   }
   if (!(tk_type(p) == "name" && is_op(p, "=", 1L))) {
     abort_syntax(paste("invalid DO statement near", tok_desc(p)), line)
@@ -779,7 +882,7 @@ parse_do <- function(p) {
       abort_unsupported("DO lists mixing TO ranges and values", line)
     }
     expect_semi(p, "DO")
-    return(list(
+    return(do_frame(list(
       stmt = "do",
       kind = "iter",
       var = var,
@@ -788,9 +891,9 @@ parse_do <- function(p) {
       to = to,
       by = by,
       while_until = wu,
-      body = parse_block(p, "DO"),
+      body = NULL,
       line = line
-    ))
+    )))
   }
   if (is_kw(p, "by")) {
     abort_unsupported("DO with BY but no TO", line)
@@ -805,16 +908,19 @@ parse_do <- function(p) {
     abort_unsupported("WHILE/UNTIL on a DO value list", line)
   }
   expect_semi(p, "DO")
-  list(
+  do_frame(list(
     stmt = "do",
     kind = "list",
     var = var,
     var_text = var_text,
     values = values,
-    body = parse_block(p, "DO"),
+    body = NULL,
     line = line
-  )
+  ))
 }
+
+# DO group heads: the body follows as a frame of parse_statement().
+do_frame <- function(node) stmt_frame("do", what = "DO", node = node, body = list())
 
 parse_select <- function(p) {
   line <- tk_line(p)
@@ -826,51 +932,53 @@ parse_select <- function(p) {
     expect_type(p, "rparen", "')'")
   }
   expect_semi(p, "SELECT")
-  whens <- list()
-  otherwise <- NULL
-  has_otherwise <- FALSE
-  repeat {
-    if (is_kw(p, "when") && tk_type(p, 1L) == "lparen") {
-      if (has_otherwise) {
-        abort_syntax("a WHEN clause cannot follow OTHERWISE in a SELECT group", tk_line(p))
-      }
-      wline <- tk_line(p)
-      advance(p, 2L)
-      vals <- list(parse_expr(p))
-      while (tk_type(p) == "comma") {
-        advance(p)
-        vals <- c(vals, list(parse_expr(p)))
-      }
-      expect_type(p, "rparen", "')'")
-      whens <- c(whens, list(list(values = vals, body = parse_branch(p), line = wline)))
-    } else if (is_kw(p, "otherwise") && !is_op(p, "=", 1L)) {
-      advance(p)
-      if (has_otherwise) {
-        abort_syntax("only one OTHERWISE clause is allowed in a SELECT group", tk_line(p))
-      }
-      otherwise <- parse_branch(p)
-      has_otherwise <- TRUE
-    } else if (is_kw(p, "end") && tk_type(p, 1L) == "semi") {
-      advance(p, 2L)
-      break
-    } else {
-      if (parse_unclosed_at_run(p, "SELECT")) {
-        break
-      }
-      abort_syntax(
-        paste("expected WHEN, OTHERWISE or END in SELECT but found", tok_desc(p)),
-        tk_line(p)
-      )
-    }
-  }
-  list(
-    stmt = "select",
-    expr = sel,
-    whens = whens,
-    otherwise = otherwise,
-    has_otherwise = has_otherwise,
+  stmt_frame(
+    "select",
+    sel = sel,
+    whens = list(),
+    otherwise = NULL,
+    has_otherwise = FALSE,
+    pending = NULL,
     line = line
   )
+}
+
+# The next clause of an open SELECT group: a WHEN or OTHERWISE head (its
+# statement follows) or the END of the group.
+parse_select_next <- function(p, fr) {
+  if (is_kw(p, "when") && tk_type(p, 1L) == "lparen") {
+    if (fr$has_otherwise) {
+      abort_syntax("a WHEN clause cannot follow OTHERWISE in a SELECT group", tk_line(p))
+    }
+    wline <- tk_line(p)
+    advance(p, 2L)
+    vals <- list(parse_expr(p))
+    while (tk_type(p) == "comma") {
+      advance(p)
+      vals <- c(vals, list(parse_expr(p)))
+    }
+    expect_type(p, "rparen", "')'")
+    fr$pending <- list(values = vals, line = wline)
+  } else if (is_kw(p, "otherwise") && !is_op(p, "=", 1L)) {
+    advance(p)
+    if (fr$has_otherwise) {
+      abort_syntax("only one OTHERWISE clause is allowed in a SELECT group", tk_line(p))
+    }
+    fr$pending <- "otherwise"
+  } else if (is_kw(p, "end") && tk_type(p, 1L) == "semi") {
+    advance(p, 2L)
+    fr$done <- TRUE
+  } else {
+    if (parse_unclosed_at_run(p, "SELECT")) {
+      fr$done <- TRUE
+      return(invisible())
+    }
+    abort_syntax(
+      paste("expected WHEN, OTHERWISE or END in SELECT but found", tok_desc(p)),
+      tk_line(p)
+    )
+  }
+  invisible()
 }
 
 parse_set <- function(p, kind) {

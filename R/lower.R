@@ -118,12 +118,25 @@ dsir_slots <- function(an) {
         list(list(kind = k, line = s$line, in_block = in_block, content = content))
       )
     }
-    for (ch in stmt_children(s)) {
-      visit(ch, TRUE)
-    }
   }
-  for (s in an$stmts) {
-    visit(s, FALSE)
+  # pre-order on an explicit stack (deeply nested blocks)
+  stack <- rev(lapply(an$stmts, function(s) list(s, FALSE)))
+  top <- length(stack)
+  while (top > 0L) {
+    s <- stack[[top]][[1L]]
+    in_block <- stack[[top]][[2L]]
+    stack[top] <- list(NULL)
+    top <- top - 1L
+    visit(s, in_block)
+    ch <- stmt_children(s)
+    k <- length(ch)
+    if (k) {
+      if (top + k > length(stack)) {
+        length(stack) <- 2L * (top + k)
+      }
+      stack[top + seq_len(k)] <- rev(lapply(ch, function(x) list(x, TRUE)))
+      top <- top + k
+    }
   }
 
   wheres <- acc$where
@@ -322,6 +335,23 @@ dsir_lower <- function(an) {
     term("stop", s, eof = TRUE)
     goto(next_b)
   }
+  # The lowering runs on ast_fold()'s explicit stack (deeply nested
+  # blocks): a task lowers a statement ("stmt") or runs the actions between
+  # the blocks of a compound statement ("act"), in their order.
+  act <- function(f) list(t = "act", f = f)
+  stask <- function(s, ctx) list(t = "stmt", s = s, ctx = ctx)
+  noop <- function(v) NULL
+  lower_task <- function(x) {
+    if (inherits(x, "sasonr_ast_open")) {
+      return(x)
+    }
+    if (x$t == "act") {
+      x$f()
+      return(NULL)
+    }
+    r <- lower_stmt(x$s, x$ctx)
+    if (inherits(r, "sasonr_ast_open")) r
+  }
   lower_stmt <- function(s, ctx) {
     if (!s$stmt %in% c(decl_stmts, "datalines", "file", "infile", "null")) {
       env_append(
@@ -382,14 +412,17 @@ dsir_lower <- function(an) {
         join <- new_block(loop)
         term("branch", s, cond = s$cond, true = then_b, false = else_b %||% join)
         goto(then_b)
-        lower_stmt(s$then, ctx)
-        term("jump", s, to = join)
+        kids <- list(
+          stask(s$then, ctx),
+          act(function() {
+            term("jump", s, to = join)
+            if (!is.null(else_b)) goto(else_b)
+          })
+        )
         if (!is.null(else_b)) {
-          goto(else_b)
-          lower_stmt(s[["else"]], ctx)
-          term("jump", s, to = join)
+          kids <- c(kids, list(stask(s[["else"]], ctx), act(function() term("jump", s, to = join))))
         }
-        goto(join)
+        return(ast_open(c(kids, list(act(function() goto(join)))), noop))
       },
       subset_if = {
         loop <- cur_loop(ctx)
@@ -411,8 +444,8 @@ dsir_lower <- function(an) {
         to = if (isTRUE(ctx$in_select)) ctx$select_join else ctx$loops[[length(ctx$loops)]]$exit
       ),
       continue = transfer("jump", s, ctx, to = ctx$loops[[length(ctx$loops)]]$latch),
-      do = lower_do(s, ctx),
-      select = lower_select(s, ctx),
+      do = return(lower_do(s, ctx)),
+      select = return(lower_select(s, ctx)),
       # declarative (slots) or step-wide (FILE, INFILE): no instruction
       where = ,
       by = ,
@@ -441,11 +474,7 @@ dsir_lower <- function(an) {
     )
     invisible()
   }
-  lower_body <- function(stmts, ctx) {
-    for (s in stmts) {
-      lower_stmt(s, ctx)
-    }
-  }
+  lower_body <- function(stmts, ctx) ast_open(lapply(stmts, stask, ctx = ctx), noop)
 
   lower_do <- function(s, ctx) {
     if (s$kind == "block") {
@@ -552,9 +581,16 @@ dsir_lower <- function(an) {
     inner <- ctx
     inner$loops <- c(ctx$loops, list(lp))
     inner$in_select <- FALSE
-    lower_body(s$body, inner)
-    term("jump", s, to = latch)
-    goto(exit)
+    ast_open(
+      c(
+        lapply(s$body, stask, ctx = inner),
+        list(act(function() {
+          term("jump", s, to = latch)
+          goto(exit)
+        }))
+      ),
+      noop
+    )
   }
 
   lower_select <- function(s, ctx) {
@@ -567,10 +603,42 @@ dsir_lower <- function(an) {
     if (!is.null(s$expr)) {
       emit("assign", s, target = list(node = "select_temp", select = k), expr = s$expr)
     }
-    no_match <- function() {
-      if (isTRUE(s$has_otherwise)) {
-        lower_stmt(s$otherwise, ctx)
-      } else {
+    # each WHEN clause: its test, its statement, the jump to the join; then
+    # OTHERWISE (or the abort without one)
+    kids <- unlist(
+      lapply(s$whens, function(w) {
+        b <- new.env(parent = emptyenv())
+        list(
+          act(function() {
+            b$body <- new_block(loop)
+            b$nxt <- new_block(loop)
+            term(
+              "branch",
+              w,
+              cond = list(
+                node = "when_test",
+                select = k,
+                has_expr = !is.null(s$expr),
+                values = w$values
+              ),
+              true = b$body,
+              false = b$nxt
+            )
+            goto(b$body)
+          }),
+          stask(w$body, ctx),
+          act(function() {
+            term("jump", w, to = join)
+            goto(b$nxt)
+          })
+        )
+      }),
+      recursive = FALSE
+    )
+    no_match <- if (isTRUE(s$has_otherwise)) {
+      stask(s$otherwise, ctx)
+    } else {
+      act(function() {
         transfer(
           "abort",
           s,
@@ -578,31 +646,26 @@ dsir_lower <- function(an) {
           kind = "select",
           msg = "no WHEN clause matched and there is no OTHERWISE clause"
         )
-      }
+      })
     }
-    for (w in s$whens) {
-      body <- new_block(loop)
-      nxt <- new_block(loop)
-      term(
-        "branch",
-        w,
-        cond = list(node = "when_test", select = k, has_expr = !is.null(s$expr), values = w$values),
-        true = body,
-        false = nxt
-      )
-      goto(body)
-      lower_stmt(w$body, ctx)
-      term("jump", w, to = join)
-      goto(nxt)
-    }
-    no_match()
-    term("jump", s, to = join)
-    goto(join)
+    ast_open(
+      c(
+        kids,
+        list(
+          no_match,
+          act(function() {
+            term("jump", s, to = join)
+            goto(join)
+          })
+        )
+      ),
+      noop
+    )
   }
 
   entry <- new_block()
   goto(entry)
-  lower_body(an$stmts, list(loops = list()))
+  ast_fold(lower_body(an$stmts, list(loops = list())), lower_task)
   term("end_iteration", list(line = NA_integer_))
   for (id in names(g$blocks)) {
     buf <- g$ins[[id]]
@@ -653,21 +716,17 @@ dsir_succ <- function(t) {
 dsir_lag_sites <- function(blocks) {
   acc <- list()
   walk <- function(x, b) {
-    if (!is.list(x)) {
-      return(invisible())
-    }
-    if (!is.null(x$site) && !is.null(x$lag)) {
-      acc[[length(acc) + 1L]] <<- data.frame(
-        id = vctrs::vec_cast(x$site, integer()),
-        fn = x$lag$kind,
-        n = vctrs::vec_cast(x$lag$n, integer()),
-        block = b,
-        stringsAsFactors = FALSE
-      )
-    }
-    for (y in x) {
-      walk(y, b)
-    }
+    list_walk(x, function(x) {
+      if (!is.null(x$site) && !is.null(x$lag)) {
+        acc[[length(acc) + 1L]] <<- data.frame(
+          id = vctrs::vec_cast(x$site, integer()),
+          fn = x$lag$kind,
+          n = vctrs::vec_cast(x$lag$n, integer()),
+          block = b,
+          stringsAsFactors = FALSE
+        )
+      }
+    })
   }
   for (b in blocks) {
     for (i in b$instrs) {
