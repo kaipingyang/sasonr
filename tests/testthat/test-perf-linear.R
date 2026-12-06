@@ -1096,3 +1096,41 @@ test_that("functions written for many variables are compiled in pieces with the 
   expect_identical(pdv2$v300, 3002)
   expect_identical(length(ls(pdv2)), n)
 })
+
+test_that("PROC SQL moments of all groups at once equal the one-group kernel", {
+  set.seed(11)
+  sz <- c(1L, 2L, 3L, 1L, 70L, 300L, 5L)
+  gid <- sample(rep.int(seq_along(sz), sz))
+  v <- round(rnorm(length(gid), 50, 20), 3)
+  v[gid == 1L] <- -0
+  v[which(gid == 7L)[2]] <- -0
+  v[3] <- NA
+  G <- length(sz) + 1L # the last group is empty
+  for (fn in sql_moment_fns) {
+    for (dist in c(FALSE, TRUE)) {
+      one <- vapply(
+        seq_len(G),
+        function(g) {
+          x <- v[gid == g & !is.na(v)]
+          if (dist) {
+            x <- sort(unique(x))
+          }
+          stats_sql_moment(fn, x)
+        },
+        1
+      )
+      expect_identical(sql_r_moment(fn, v, gid, G, distinct = dist), one)
+    }
+  }
+})
+
+test_that("PROC SQL grouped moments grow linearly with the number of groups", {
+  # (Once a loop over the groups at ~600 us each; the speed measurements are
+  # archived, not rerun.)
+  t <- function(G) {
+    gid <- rep(seq_len(G), each = 5L)
+    v <- (gid %% 97) + seq_along(gid) / 7
+    min(replicate(3, system.time(sql_r_moment("std", v, gid, G))[["elapsed"]]))
+  }
+  expect_lt(t(40000) / max(t(10000), 0.01), 10)
+})

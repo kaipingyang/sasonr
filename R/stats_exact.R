@@ -254,6 +254,150 @@ stats_order_free <- function(fn, x) {
   TRUE
 }
 
+# ---- grouped kernels (PROC SQL GROUP BY) ----------------------------------------
+#
+# The groups are stored one after the other: group k holds
+# y[st[k] + 0:(sz[k] - 1)] (sz >= 1), its values in the order of summation.
+# Every group gets exactly the double operations of the one-group kernels
+# above, one vectorised operation per position over all groups at once, so
+# the work is proportional to length(y) (plus the length of the longest
+# group).
+
+# Sequential sums of the groups: stats_seq_sum() of every group (finite
+# values; a group of one value keeps it, -0 included).  Position j adds the
+# j-th value of every group that is at least j values long (the groups
+# sorted by length, longest first); when only a few long groups are left,
+# each finishes its tail in one stats::filter() call (the same additions).
+stats_grouped_seq_sum <- function(y, st, sz) {
+  G <- length(sz)
+  out <- rep(0, G)
+  if (G == 0L) {
+    return(out)
+  }
+  o <- order(sz, decreasing = TRUE, method = "radix")
+  szo <- sz[o]
+  sto <- st[o]
+  m <- szo[1L]
+  # active[j]: the number of groups with at least j values
+  active <- rev(cumsum(rev(tabulate(szo, m))))
+  acc <- rep(0, G)
+  for (j in seq_len(m)) {
+    k <- active[j]
+    if (k <= 8L && m - j >= 64L) {
+      for (s in seq_len(k)) {
+        tail <- y[sto[s] + ((j - 1L):(szo[s] - 1L))]
+        acc[s] <- as.numeric(stats::filter(tail, 1, method = "recursive", init = acc[s]))[
+          length(tail)
+        ]
+      }
+      break
+    }
+    s <- seq_len(k)
+    acc[s] <- y[sto[s] + (j - 1L)] + acc[s]
+  }
+  out[o] <- acc
+  one <- sz == 1L
+  out[one] <- y[st[one]]
+  out
+}
+
+# Exactly rounded a * b + c without the range checks of stats_fma() (the
+# caller flags the elements outside the range with fma_bad()).
+fma_raw <- function(a, b, c) {
+  u <- eft_two_prod(a, b)
+  fma_add_split(u$p, u$e, c)
+}
+
+# Elements for which stats_fma(a, b, c) would fail loud (r = fma_raw(a, b, c)).
+fma_bad <- function(a, b, c, r) {
+  aa <- abs(a)
+  bb <- abs(b)
+  p <- aa * bb
+  rng <- a != 0 &
+    b != 0 &
+    (aa >= fma_max_factor | bb >= fma_max_factor | !is.finite(p) | p < fma_min_product)
+  !is.finite(a) | !is.finite(b) | !is.finite(c) | !is.finite(r) | (!is.na(rng) & rng)
+}
+
+# PROC SQL moment statistic `fn` of every group (stats_sql_moment() of each
+# group, for finite values in the exact range).  Returns the values and the
+# groups (`bad`) for which the one-group kernel could fail loud (or could
+# take a path not followed here): the caller computes those with
+# stats_sql_moment(), which gives their exact value or error.
+stats_sql_moment_grouped <- function(fn, y, st, sz) {
+  G <- length(sz)
+  gi <- rep.int(seq_len(G), sz)
+  bad_el <- !is.finite(y)
+  if (fn == "sum") {
+    return(list(value = stats_grouped_seq_sum(y, st, sz), bad = unique(gi[bad_el])))
+  }
+  n <- as.double(sz)
+  c0 <- y[st]
+  d <- y - c0[gi]
+  dd <- d * d
+  # stats_mul(d, d): overflow or underflow of a square
+  bad_el <- bad_el | !is.finite(d) | !is.finite(dd) | (d != 0 & abs(dd) < 2^-1022)
+  bad <- rep(FALSE, G)
+  bad[gi[bad_el]] <- TRUE
+  sd <- stats_grouped_seq_sum(d, st, sz)
+  sdd <- stats_grouped_seq_sum(dd, st, sz)
+  q <- sd / n
+  css <- fma_raw(-sd, q, sdd)
+  bad <- bad | fma_bad(-sd, q, sdd, css) | (!is.na(css) & css < 0)
+  nc <- fma_raw(n, c0, sd)
+  bad <- bad | fma_bad(n, c0, sd, nc)
+  mean <- nc / n
+  inner <- fma_raw(n, c0, 2 * sd)
+  bad <- bad | fma_bad(n, c0, 2 * sd, inner)
+  uss <- fma_raw(c0, inner, sdd)
+  bad <- bad | fma_bad(c0, inner, sdd, uss)
+  # the same derivation as stats_moments(method = "sql")
+  div <- n - 1
+  var <- ifelse(div > 0, css / div, NA_real_)
+  std <- sqrt(var)
+  stderr <- ifelse(n > 1, std / sqrt(n), NA_real_)
+  cv <- ifelse(!is.na(std) & mean != 0, 100 * std / mean, NA_real_)
+  bad <- bad |
+    is.infinite(mean) |
+    is.infinite(css) |
+    is.infinite(uss) |
+    is.infinite(var) |
+    is.infinite(std) |
+    is.infinite(stderr) |
+    is.infinite(cv)
+  value <- switch(
+    fn,
+    avg = ,
+    mean = mean,
+    css = css,
+    uss = uss,
+    var = var,
+    std = std,
+    stderr = stderr,
+    cv = cv,
+    abort_unsupported(paste0("summary function ", toupper(fn), "()"))
+  )
+  list(value = value, bad = which(bad))
+}
+
+# stats_order_free() of every group (the same verdict: the sums of absolute
+# values and of squares are compared with 2^53 and are exact below it in any
+# order of summation).
+stats_order_free_grouped <- function(fn, y, st, sz) {
+  G <- length(sz)
+  if (!fn %in% c("sum", "avg", "mean", "uss")) {
+    return(rep(FALSE, G))
+  }
+  gi <- rep.int(seq_len(G), sz)
+  free <- rep(TRUE, G)
+  free[gi[y != trunc(y)]] <- FALSE
+  free[rowsum(abs(y), gi, reorder = TRUE)[, 1L] >= 2^53] <- FALSE
+  if (fn == "uss") {
+    free[rowsum(y * y, gi, reorder = TRUE)[, 1L] >= 2^53] <- FALSE
+  }
+  free
+}
+
 # ---- the moment kernel -------------------------------------------------------------
 #
 # One kernel for N, SUM, MEAN, CSS, USS, VAR, STD, STDERR, CV, SKEWNESS and

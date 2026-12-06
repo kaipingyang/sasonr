@@ -500,55 +500,87 @@ sql_stat_name <- function(fn) switch(fn, avg = "MEAN", count = , freq = "N", tou
 
 sql_stat_gate <- function(fn, line) proc_stat_check("SQL", sql_stat_name(fn), line)
 
+# The moment statistic `fn` (sql_moment_fns) of the numbers `v` per group
+# (`gid` in 1..G; missing values are ignored; a group without a value gets
+# NA).  All groups at once (stats_sql_moment_grouped()); the groups that can
+# fail loud, and the first group whose result depends on an unknown order,
+# are taken one at a time in group order, so the errors and the strict gate
+# come exactly as from a loop over the groups.
 sql_r_moment <- function(fn, v, gid, G, order_known = TRUE, distinct = FALSE, line = NULL) {
   out <- rep(NA_real_, G)
-  gated <- FALSE
-  idx <- split(seq_along(v), factor(gid, levels = seq_len(G)))
-  for (g in seq_len(G)) {
-    x <- v[idx[[g]]]
-    x <- x[!is.na(x)]
-    if (distinct) {
-      x <- sort(unique(x))
+  keep <- which(!is.na(v) & !is.na(gid) & gid >= 1 & gid <= G)
+  if (distinct) {
+    # sort(unique(x)) per group: a stable order keeps the first of equal
+    # values (0 and -0 are equal)
+    o <- keep[order(gid[keep], v[keep], method = "radix")]
+    n <- length(o)
+    if (n > 1L) {
+      g <- gid[o]
+      y <- v[o]
+      o <- o[c(TRUE, g[-1L] != g[-n] | y[-1L] != y[-n])]
     }
-    if (length(x) == 0) {
-      next
+  } else {
+    o <- keep[order(gid[keep], method = "radix")]
+  }
+  if (length(o)) {
+    y <- v[o]
+    sz_all <- tabulate(gid[o], nbins = G)
+    grp <- which(sz_all > 0L)
+    sz <- sz_all[grp]
+    st <- cumsum(c(1L, sz))[seq_along(sz)]
+    res <- stats_sql_moment_grouped(fn, y, st, sz)
+    out[grp] <- res$value
+    # the groups taken one at a time (positions in grp)
+    range_bad <- integer()
+    if (fn != "sum") {
+      ax <- abs(y)
+      el <- !(ax == 0 | (ax >= 1e-140 & ax <= 1e140))
+      range_bad <- unique(rep.int(seq_along(sz), sz)[el])
     }
-    if (fn != "sum" && !stats_fma_range_ok(x)) {
-      abort_unsupported(
-        paste0(
-          "PROC SQL ",
-          sql_stat_name(fn),
-          "() of values beyond 1E140 or below 1E-140 in magnitude"
-        ),
-        line
-      )
+    gate <- integer()
+    if (!order_known) {
+      gate <- which(!stats_order_free_grouped(fn, y, st, sz))[1L]
+      gate <- gate[!is.na(gate)]
     }
-    if (!order_known && !gated && !stats_order_free(fn, x)) {
-      # PROC SQL's internal sort does not keep the order of equal keys, so
-      # the order of summation is not known: approximate, through the strict
-      # gate; without strict mode the values are summed in the order of the
-      # rows here
-      strict_gate(
-        paste0(
-          "PROC SQL ",
-          sql_stat_name(fn),
-          "() of rows without a defined order ",
-          "(GROUP BY on a data set not sorted by the group columns, a join, a view or DISTINCT) ",
-          "is approximate: the result depends on the summation order, and the rows are summed ",
-          "in the order in which sasonr holds them"
-        ),
-        line,
-        feature = paste0("PROC SQL ", sql_stat_name(fn), "() of rows without a defined order"),
-        fields = list(
-          kind = "order",
-          name = sql_stat_name(fn),
-          status = "approximate",
-          context = "sql"
+    for (k in sort(unique(c(range_bad, res$bad, gate)))) {
+      if (k %in% range_bad) {
+        abort_unsupported(
+          paste0(
+            "PROC SQL ",
+            sql_stat_name(fn),
+            "() of values beyond 1E140 or below 1E-140 in magnitude"
+          ),
+          line
         )
-      )
-      gated <- TRUE
+      }
+      if (k %in% gate) {
+        # PROC SQL's internal sort does not keep the order of equal keys, so
+        # the order of summation is not known: approximate, through the strict
+        # gate; without strict mode the values are summed in the order of the
+        # rows here
+        strict_gate(
+          paste0(
+            "PROC SQL ",
+            sql_stat_name(fn),
+            "() of rows without a defined order ",
+            "(GROUP BY on a data set not sorted by the group columns, a join, a view or DISTINCT) ",
+            "is approximate: the result depends on the summation order, and the rows are summed ",
+            "in the order in which sasonr holds them"
+          ),
+          line,
+          feature = paste0("PROC SQL ", sql_stat_name(fn), "() of rows without a defined order"),
+          fields = list(
+            kind = "order",
+            name = sql_stat_name(fn),
+            status = "approximate",
+            context = "sql"
+          )
+        )
+      }
+      if (k %in% res$bad) {
+        out[grp[k]] <- stats_sql_moment(fn, y[st[k] + seq_len(sz[k]) - 1L])
+      }
     }
-    out[g] <- stats_sql_moment(fn, x)
   }
   # an overflowed SUM of two values is missing (the sum of 1e308 and 1e308);
   # other overflows are not supported and fail loud
