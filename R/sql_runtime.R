@@ -505,7 +505,8 @@ sql_stat_gate <- function(fn, line) proc_stat_check("SQL", sql_stat_name(fn), li
 # NA).  All groups at once (stats_sql_moment_grouped()); the groups that can
 # fail loud, and the first group whose result depends on an unknown order,
 # are taken one at a time in group order, so the errors and the strict gate
-# come exactly as from a loop over the groups.
+# come exactly as from a loop over the groups.  A few groups (at most 64,
+# possibly long) are all taken one at a time.
 sql_r_moment <- function(fn, v, gid, G, order_known = TRUE, distinct = FALSE, line = NULL) {
   out <- rep(NA_real_, G)
   keep <- which(!is.na(v) & !is.na(gid) & gid >= 1 & gid <= G)
@@ -528,22 +529,31 @@ sql_r_moment <- function(fn, v, gid, G, order_known = TRUE, distinct = FALSE, li
     grp <- which(sz_all > 0L)
     sz <- sz_all[grp]
     st <- cumsum(c(1L, sz))[seq_along(sz)]
-    res <- stats_sql_moment_grouped(fn, y, st, sz)
-    out[grp] <- res$value
-    # the groups taken one at a time (positions in grp)
-    range_bad <- integer()
+    nk <- length(sz)
+    # the groups taken one at a time (by position in grp): those the grouped
+    # kernel flags, or every group when there are only a few (long) ones
+    one <- rep(TRUE, nk)
+    if (nk > 64L) {
+      res <- stats_sql_moment_grouped(fn, y, st, sz)
+      out[grp] <- res$value
+      one <- rep(FALSE, nk)
+      one[res$bad] <- TRUE
+    }
+    range_bad <- rep(FALSE, nk)
     if (fn != "sum") {
       ax <- abs(y)
       el <- !(ax == 0 | (ax >= 1e-140 & ax <= 1e140))
-      range_bad <- unique(rep.int(seq_along(sz), sz)[el])
+      range_bad[rep.int(seq_len(nk), sz)[el]] <- TRUE
     }
-    gate <- integer()
+    gate <- rep(FALSE, nk)
     if (!order_known) {
-      gate <- which(!stats_order_free_grouped(fn, y, st, sz))[1L]
-      gate <- gate[!is.na(gate)]
+      g1 <- which(!stats_order_free_grouped(fn, y, st, sz))[1L]
+      if (!is.na(g1)) {
+        gate[g1] <- TRUE
+      }
     }
-    for (k in sort(unique(c(range_bad, res$bad, gate)))) {
-      if (k %in% range_bad) {
+    for (k in which(one | range_bad | gate)) {
+      if (range_bad[k]) {
         abort_unsupported(
           paste0(
             "PROC SQL ",
@@ -553,7 +563,7 @@ sql_r_moment <- function(fn, v, gid, G, order_known = TRUE, distinct = FALSE, li
           line
         )
       }
-      if (k %in% gate) {
+      if (gate[k]) {
         # PROC SQL's internal sort does not keep the order of equal keys, so
         # the order of summation is not known: approximate, through the strict
         # gate; without strict mode the values are summed in the order of the
@@ -577,7 +587,7 @@ sql_r_moment <- function(fn, v, gid, G, order_known = TRUE, distinct = FALSE, li
           )
         )
       }
-      if (k %in% res$bad) {
+      if (one[k]) {
         out[grp[k]] <- stats_sql_moment(fn, y[st[k] + seq_len(sz[k]) - 1L])
       }
     }

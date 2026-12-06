@@ -1099,7 +1099,8 @@ test_that("functions written for many variables are compiled in pieces with the 
 
 test_that("PROC SQL moments of all groups at once equal the one-group kernel", {
   set.seed(11)
-  sz <- c(1L, 2L, 3L, 1L, 70L, 300L, 5L)
+  # many groups, so the grouped path runs
+  sz <- c(1L, 2L, 3L, 1L, 70L, 300L, 5L, rep(1:4, 20))
   gid <- sample(rep.int(seq_along(sz), sz))
   v <- round(rnorm(length(gid), 50, 20), 3)
   v[gid == 1L] <- -0
@@ -1133,4 +1134,11 @@ test_that("PROC SQL grouped moments grow linearly with the number of groups", {
     min(replicate(3, system.time(sql_r_moment("std", v, gid, G))[["elapsed"]]))
   }
   expect_lt(t(40000) / max(t(10000), 0.01), 10)
+  # every group taken one at a time (an infinite value in each)
+  t_inf <- function(G) {
+    gid <- rep(seq_len(G), each = 2L)
+    v <- rep(c(Inf, 1), G)
+    min(replicate(2, system.time(sql_r_moment("sum", v, gid, G))[["elapsed"]]))
+  }
+  expect_lt(t_inf(20000) / max(t_inf(5000), 0.01), 10)
 })
