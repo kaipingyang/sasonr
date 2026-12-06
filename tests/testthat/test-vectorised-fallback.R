@@ -24,8 +24,9 @@ ROUND 1 1
 ;
 "
   res <- sas_run(code)
-  # the row-by-row run alone: ids 1, 2 (the failed vectorised attempt used 1)
-  expect_identical(res$work$a$id, c(1, 2))
+  # the row-by-row run alone: the constant pattern keeps id 1 on every row
+  # (the failed vectorised attempt also used 1)
+  expect_identical(res$work$a$id, c(1, 1))
   expect_identical(res$work$a$r, c(99999.5, 1))
 })
 

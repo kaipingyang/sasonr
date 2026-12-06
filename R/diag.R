@@ -8,8 +8,8 @@
 # iteration (sas_rt_iter_dump). Vectorised (L1/L2) code only needs to know that
 # an error happened at all: the engine then re-runs the step as L3.
 #
-# Fields of the run-time state (`SasSession$rt`): per submission prx,
-# prx_cache (PRXPARSE ids) and on_warn, on_error, on_note (log callbacks of
+# Fields of the run-time state (`SasSession$rt`): prx (PRXPARSE ids, numbered per step) and
+# prx_cache, per submission: on_warn, on_error, on_note (log callbacks of
 # the engine); per step evaluation (rt_reset()): err, stop_step, notes,
 # places (mv.generated, math.failed: log_place()), mv_rerun, reads, proc_notes, flow_note.  The format catalog, filerefs
 # and the LINESIZE/NOTES options are separate session components.

@@ -985,8 +985,11 @@ engine_exec_steps <- function(eng, text, line) {
     # the vectorised code may be re-run row by row from its SAS text
     rerun_ok <- vec && !isTRUE(tr$form_hand)
     eng$phase <- if (step$type == "data") "execute_data" else "execute"
-    # run-wide state the vectorised attempt may change before a re-run (PRXPARSE ids)
-    prx0 <- rt$prx
+    # PRXPARSE ids are numbered from 1 in each step, and a constant pattern
+    # keeps the id of its call site (prx_site); the vectorised attempt may
+    # take ids before a re-run, which starts from the same state
+    rt$prx <- list()
+    rt$prx_site <- list()
     # Vectorised code evaluates every IF/SELECT branch on every row, so a branch
     # that never runs can fail loud or raise a step exception: the step is re-run
     # row by row (L3), where only the taken branches run; a genuine unsupported
@@ -1010,7 +1013,8 @@ engine_exec_steps <- function(eng, text, line) {
     if (branch || (rerun_ok && (rt$err || isTRUE(rt$mv_rerun)))) {
       # A data error in vectorised code: re-run the step row by row (L3) so
       # that _ERROR_, the NOTEs and the PDV dump follow the row-by-row execution.
-      rt$prx <- prx0
+      rt$prx <- list()
+      rt$prx_site <- list()
       tr <- translate_step(step, lib_step_meta(eng$session, step), "L3")
       tr$reasons <- c(
         if (branch) {

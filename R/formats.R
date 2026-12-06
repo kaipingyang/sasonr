@@ -883,7 +883,16 @@ fmt_date_v <- function(v, base, w, sep = NULL, d = NA_integer_) {
   st <- open & (dd < -138061 | dd >= 6999999)
   text[st] <- stars(w)
   open[st] <- FALSE
-  far <- open & dd > 2936548
+  # YYMM, MMYY and YYMMN: a year after 9999 is written (date_body_v()) up to
+  # day 3652059 (a year 11968); YYMM and MMYY write asterisks from day 6999998
+  # on; the days between are not supported
+  ym <- base %in% c("yymm", "mmyy", "yymmn")
+  if (base %in% c("yymm", "mmyy")) {
+    st <- open & dd >= 6999998
+    text[st] <- stars(w)
+    open[st] <- FALSE
+  }
+  far <- open & dd > (if (ym) 3652059 else 2936548)
   err[far] <- sprintf("format %s of a date after the year 9999 (not supported)", toupper(base))
   open[far] <- FALSE
   i <- which(open)
@@ -943,6 +952,10 @@ date_body_v <- function(base, p, v, w, sep, d) {
   y2 <- two(p$y %% 100)
   mon <- month_abb[p$m]
   fy <- function(cond) if (cond) four(p$y) else y2
+  # a four-digit year after 9999 as asterisks (YYMMD7. of 1 January 10000 is
+  # ****-01); a two-digit year is the last two digits (YYMMD5. of 1 January
+  # 10000 is 00-01)
+  fy_stars <- function(cond) if (cond) ifelse(p$y > 9999, "****", four(p$y)) else y2
   hms <- function() {
     sec <- v - floor(v / 86400) * 86400
     h <- floor(sec / 3600)
@@ -1076,22 +1089,41 @@ date_body_v <- function(base, p, v, w, sep, d) {
     month = as.character(p$m),
     day = as.character(p$d),
     weekday = as.character(p$wday),
-    yymm = paste0(
-      fy(w >= 7 || (!is.null(sep) && !nzchar(sep) && w >= 6)),
-      sep %||% "M",
-      two(p$m)
-    ),
-    yymmn = paste0(fy(w >= 6), two(p$m)),
-    mmyy = paste0(
-      two(p$m),
-      sep %||% "M",
-      fy(w >= 7 || (!is.null(sep) && !nzchar(sep) && w >= 6))
-    ),
+    yymm = {
+      four <- w >= 7 || (!is.null(sep) && !nzchar(sep) && w >= 6)
+      err[ym_beyond(p$y, v, four, four && w == 7L)] <- sprintf(
+        "YYMM%d. of a year after 9999 (not supported)",
+        w
+      )
+      paste0(fy_stars(four), sep %||% "M", two(p$m))
+    },
+    yymmn = {
+      # a year after 9999: asterisks in 6 columns, all its digits in 8
+      big <- p$y > 9999
+      err[big & !w %in% c(6L, 8L)] <- sprintf("YYMMN%d. of a year after 9999 (not supported)", w)
+      ifelse(big & w == 8L, paste0(p$y, two(p$m)), paste0(fy_stars(w >= 6), two(p$m)))
+    },
+    mmyy = {
+      four <- w >= 7 || (!is.null(sep) && !nzchar(sep) && w >= 6)
+      err[ym_beyond(p$y, v, four, four && w %in% c(7L, 10L))] <- sprintf(
+        "MMYY%d. of a year after 9999 (not supported)",
+        w
+      )
+      paste0(two(p$m), sep %||% "M", fy_stars(four))
+    },
     yyq = paste0(fy(w >= 6), "Q", floor((p$m - 1) / 3) + 1),
     julian = paste0(fy(w >= 7), zero_pad(p$yday, 3L)),
     abort_unsupported(paste0("format ", toupper(base)))
   )
   list(text = text, err = err)
+}
+
+# The YYMM and MMYY values of a year after 9999 that are not supported: a
+# four-digit year at widths other than the supported ones (`four_ok`), a
+# two-digit year after 1 January 10000.
+ym_beyond <- function(y, v, four, four_ok) {
+  big <- y > 9999
+  if (four) big & !four_ok else big & floor(v) > 2936548
 }
 
 # Seconds with nd decimals (nd one number or one per value): list(text, err).
@@ -1647,6 +1679,10 @@ sas_format <- function(x, fmt = NULL) {
   out <- character(length(x))
   miss <- which(!is.na(code))
   if (length(miss)) {
+    # E8601DN writes a special missing value as an ordinary one
+    if (bn$base == "e8601dn") {
+      code[miss] <- 1L
+    }
     out[miss] <- fmt_missing_v(miss_text(code[miss]), bn$base, w, d)
   }
   i <- which(is.na(code))
@@ -2058,8 +2094,8 @@ read_std_num <- function(s, d) {
 # the field has a percent sign.
 comma_clean <- function(t, pct_div, mode) {
   if (mode == "trailsgn") {
-    neg <- startsWith(t, "(") & endsWith(t, ")")
-    t[neg] <- substr(t[neg], 2L, nchar(t[neg]) - 1L)
+    # parentheses are not a sign: (12) is invalid
+    neg <- rep(FALSE, length(t))
     t <- gsub("[, ]", "", t)
     trail <- endsWith(t, "-") & !startsWith(t, "-")
     t[trail] <- paste0("-", substr(t[trail], 1L, nchar(t[trail]) - 1L))
@@ -2381,7 +2417,11 @@ read_date3_vec <- function(t, order) {
   out
 }
 
-read_time_vec <- function(t) {
+# `overflow = TRUE`: minutes above 59 and seconds of 60 or more add up
+# (10:61 is 11:01, as ANYDTTME and ANYDTDTM read them); otherwise invalid.
+# Attribute "carry": the values with AM or PM whose parts would add up (not
+# supported).
+read_time_vec <- function(t, overflow = FALSE) {
   t <- toupper(t)
   ampm <- ifelse(grepl("(AM|PM)$", t), substring(t, nchar(t) - 1L), "")
   ap <- nzchar(ampm)
@@ -2395,10 +2435,17 @@ read_time_vec <- function(t) {
   out <- h * 3600 + mi * 60 + s
   h <- ifelse(ampm == "PM" & h < 12, h + 12, ifelse(ampm == "AM" & h == 12, 0, h))
   out <- h * 3600 + mi * 60 + s
-  out[is.na(m[, 1]) | mi > 59 | s >= 60] <- NA_real_
+  out[is.na(m[, 1]) | (!overflow & (mi > 59 | s >= 60))] <- NA_real_
+  carry <- overflow & ap & !is.na(out) & (mi > 59 | s >= 60)
+  carry[is.na(carry)] <- FALSE
+  out[carry] <- NA_real_
+  attr(out, "carry") <- carry
   out
 }
 
+# An ISO 8601 date and time.  Attribute "range": the values written in the
+# form but with an hour above 23, minutes above 59 or seconds of 60 or more
+# (their value here is the sum of the parts, hour 24 the next day, or missing).
 read_iso_dt_vec <- function(t) {
   m <- re_caps(
     t,
@@ -2409,18 +2456,26 @@ read_iso_dt_vec <- function(t) {
   h <- as.numeric(m[, 4])
   mi <- as.numeric(m[, 5])
   out <- dd * 86400 + h * 3600 + mi * 60 + s
+  range <- !is.na(dd) & (h > 23 | mi > 59 | s >= 60)
+  range[is.na(range)] <- FALSE
   out[is.na(m[, 1]) | h > 24 | mi > 59 | s >= 60] <- NA_real_
+  attr(out, "range") <- range
   out
 }
 
-read_datetime_vec <- function(t) {
+read_datetime_vec <- function(t, overflow = FALSE) {
   m <- re_caps(t, "^([0-9]{1,2}[-/ ]?[A-Za-z]{3}[-/ ]?([0-9]{4}|[0-9]{2}))(([: ]|:[ ]*)(.*))?$")
   dd <- read_date9_vec(gsub("[-/ ]", "", m[, 1]))
   tm <- rep(0, length(t))
   has <- !is.na(m[, 5]) & nzchar(m[, 5])
-  tm[has] <- read_time_vec(trimws(m[has, 5]))
+  tv <- read_time_vec(trimws(m[has, 5]), overflow)
+  tm[has] <- tv
+  carry <- rep(FALSE, length(t))
+  carry[has] <- attr(tv, "carry")
   out <- dd * 86400 + tm
   out[is.na(m[, 1])] <- NA_real_
+  # values whose time would add up with AM or PM (read_time_vec())
+  attr(out, "carry") <- carry & !is.na(m[, 1])
   out
 }
 
@@ -2639,10 +2694,20 @@ read_num_field_vec <- function(s, fmt) {
       b8601da = {
         k <- grepl("^[0-9]{8}$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$", tl)
         x[k] <- read_date3_vec(tl[k], "ymd")
+        # a year and a month (202403, 2024-03): the first day of the month
+        ym <- re_caps(tl, "^([0-9]{4})-?([0-9]{2})$")
+        k <- which(!is.na(ym[, 1]))
+        x[k] <- valid_ymd_vec(as.numeric(ym[k, 1]), as.numeric(ym[k, 2]), 1)
       },
       e8601dt = ,
       is8601dt = {
         x <- read_iso_dt_vec(tl)
+        # an hour above 23, minutes above 59, seconds of 60 or more: missing
+        # without an error
+        rg <- attr(x, "range")
+        x <- as.vector(x)
+        x[rg] <- NA_real_
+        xok <- !is.na(x) | rg
       },
       datetime = {
         x <- read_datetime_vec(tl)
@@ -2659,13 +2724,18 @@ read_num_field_vec <- function(s, fmt) {
       },
       e8601tm = ,
       is8601tm = {
-        x <- read_time_vec(tl)
-        # only hh:mm and hh:mm:ss[.fff] with two-digit parts
-        x[!grepl("^[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]*)?)?$", tl)] <- NA_real_
-        hi <- which(!is.na(x) & x >= 86400)
-        if (length(hi)) {
-          xcond[hi] <- list(unsupported_cond("E8601TM informat with hours above 23"))
-        }
+        # only hh:mm and hh:mm:ss[.fff] with two-digit parts; an hour above
+        # 23, minutes above 59 or seconds of 60 or more: missing without an
+        # error
+        m <- re_caps(tl, "^([0-9]{2}):([0-9]{2})(:([0-9]{2})(\\.[0-9]*)?)?$")
+        form <- !is.na(m[, 1])
+        x <- read_time_vec(tl, overflow = TRUE)
+        x[!form] <- NA_real_
+        sec <- ifelse(!is.na(m[, 4]) & nzchar(m[, 4]), suppressWarnings(as.numeric(m[, 4])), 0)
+        rg <- form & (as.numeric(m[, 1]) > 23 | as.numeric(m[, 2]) > 59 | sec >= 60)
+        rg[is.na(rg)] <- FALSE
+        x[rg] <- NA_real_
+        xok <- !is.na(x) | rg
       },
       hhmmss = {
         dg <- grepl("^[0-9]+$", tl)
@@ -2730,26 +2800,47 @@ read_num_field_vec <- function(s, fmt) {
       anydtdtm = {
         # a time alone is a datetime on 1 January 1960
         tonly <- grepl("^[0-9]{1,2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]*)?)?$", tl)
-        x[tonly] <- read_time_vec(tl[tonly])
+        x[tonly] <- read_time_vec(tl[tonly], overflow = TRUE)
         # other times (a minus sign, AM/PM, one-digit minutes)
         ot <- anydt_time_vec(tl)
+        carry <- attr(ot, "carry")
         tonly <- tonly | !is.na(ot)
         x[tonly & is.na(x)] <- ot[tonly & is.na(x)]
         r <- which(!tonly)
         y <- read_iso_dt_vec(tl[r])
-        k <- is.na(y)
-        y[k] <- read_datetime_vec(tl[r][k])
-        k <- is.na(y)
+        # an ISO 8601 value with a part out of range: missing without an error
+        rg <- attr(y, "range")
+        y <- as.vector(y)
+        y[rg] <- NA_real_
+        k <- is.na(y) & !rg
+        dtv <- read_datetime_vec(tl[r][k], overflow = TRUE)
+        carry[r[k]] <- carry[r[k]] | attr(dtv, "carry")
+        y[k] <- dtv
+        k <- is.na(y) & !rg
         dd <- anydt_date_alone(tl[r][k], xcond, r[k], fmt)
         xcond <- attr(dd, "cond")
         y[k] <- ifelse(is.na(dd), NA_real_, dd * 86400)
         x[r] <- y
-        xok <- !is.na(x) | tonly
+        # a value that ends with a period (a fraction cut by the width) is invalid
+        x[endsWith(tl, ".")] <- NA_real_
+        xok <- (!is.na(x) | tonly | seq_along(tl) %in% r[rg]) & !endsWith(tl, ".")
+        xcond[which(carry)] <- list(anydt_carry_cond(fmt))
       },
       anydttme = {
         x <- anydt_time_vec(tl)
+        carry <- attr(x, "carry")
+        x <- as.vector(x)
         k <- which(is.na(x))
         dtv <- read_iso_dt_vec(tl[k])
+        rg <- which(attr(dtv, "range"))
+        if (length(rg)) {
+          xcond[k[rg]] <- list(unsupported_cond(paste0(
+            "informat ",
+            fmt$text,
+            " of an ISO 8601 datetime with a part out of range"
+          )))
+        }
+        dtv <- as.vector(dtv)
         j <- is.na(dtv)
         dtv[j] <- read_datetime_vec(tl[k][j])
         x[k] <- ifelse(is.na(dtv), NA_real_, dtv - floor(dtv / 86400) * 86400)
@@ -2758,6 +2849,7 @@ read_num_field_vec <- function(s, fmt) {
         dd <- anydt_date_alone(tl[k], xcond, k, fmt)
         xcond <- attr(dd, "cond")
         x[k] <- ifelse(is.na(dd), NA_real_, 0)
+        xcond[which(carry)] <- list(anydt_carry_cond(fmt))
       },
       {
         xcond[] <- list(unsupported_cond(paste0("informat ", fmt$text)))
@@ -2793,10 +2885,27 @@ anydt_date_alone <- function(t, cond, rows, fmt) {
 anydt_time_vec <- function(t) {
   neg <- startsWith(t, "-")
   tt <- ifelse(neg, substring(t, 2L), t)
-  x <- read_time_vec(tt)
+  x <- read_time_vec(tt, overflow = TRUE)
+  # parts that add up: only without a sign and without AM or PM (attribute
+  # "carry": the other values whose parts would add up, not supported)
+  carry <- attr(x, "carry") | (neg & !is.na(x) & is.na(read_time_vec(tt)))
+  x <- as.vector(x)
   x[neg] <- -x[neg]
-  x[!grepl(":", tt, fixed = TRUE) | grepl("^[0-9]+\\.[0-9]+\\.", tt)] <- NA_real_
+  x[carry] <- NA_real_
+  bad <- !grepl(":", tt, fixed = TRUE) | grepl("^[0-9]+\\.[0-9]+\\.", tt)
+  x[bad] <- NA_real_
+  attr(x, "carry") <- carry & !bad
   x
+}
+
+# The condition of the ANYDTTME / ANYDTDTM values whose parts would add up
+# with a sign or AM/PM (anydt_time_vec(), read_datetime_vec()).
+anydt_carry_cond <- function(fmt) {
+  unsupported_cond(paste0(
+    "informat ",
+    fmt$text,
+    " of a time with AM, PM or a sign whose minutes or seconds are out of range"
+  ))
 }
 
 read_char_field_vec <- function(s, fmt, keep_lead = FALSE) {

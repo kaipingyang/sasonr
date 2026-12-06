@@ -749,6 +749,18 @@ gen_call <- function(e, cx) {
     ))
   }
   at <- if (cx$mode == "row" && e$name %in% err_fns && !is.null(e$col)) cg_at(e$line, e$col)
+  if (!is.null(e$prx_site) && !is.null(e$col)) {
+    # PRXPARSE of a constant pattern: its call site (sas_f_prxparse()), in
+    # every mode (an unrolled loop repeats the call of one site)
+    at <- list(
+      .at = rlang::call2(
+        "c",
+        as.integer(e$line),
+        as.integer(e$col),
+        as.integer(e$prx_site)
+      )
+    )
+  }
   if (e$name %in% c("catx", "cat", "cats", "catt")) {
     at <- c(at, list(.len = as.integer(e$buf_len %||% 200L)))
     if (isTRUE(e$buf_self)) {

@@ -260,6 +260,48 @@ resolve_items <- function(items, st, line = NULL, register = TRUE) {
 
 # Expression typing -------------------------------------------------------
 
+# The working length of a character expression (the length of the result a
+# function returns before it is stored), as opposed to the length a new
+# variable gets (expr_type()), for `use` "lengthm" (LENGTHM) or "put" (PUT
+# with a format's default width): "max" for a result of 32767 bytes (REPEAT,
+# CATS, CATX, TRANWRD; QUOTE for LENGTHM; UPCASE of REPEAT; for LENGTHM a
+# REPEAT followed by a quoted string), "unknown" where the working length is
+# not known (other functions with a default length of 200, any other use of
+# such a result), "plain" otherwise (the length of expr_type()).
+chr_buf_kind <- function(e, use = c("lengthm", "put")) {
+  use <- match.arg(use)
+  if (!is.list(e) || is.null(e$node)) {
+    return("plain")
+  }
+  is_call <- function(x, nm) identical(x$node, "call") && x$name %in% nm
+  if (identical(e$node, "binary") && identical(e$op, "||")) {
+    if (use == "lengthm" && is_call(e$lhs, "repeat") && identical(e$rhs$node, "str")) {
+      return("max")
+    }
+    k <- c(chr_buf_kind(e$lhs, use), chr_buf_kind(e$rhs, use))
+    return(if (all(k == "plain")) "plain" else "unknown")
+  }
+  if (!identical(e$node, "call")) {
+    return("plain")
+  }
+  max_fns <- c("repeat", "cats", "catx", "tranwrd", if (use == "lengthm") "quote")
+  if (e$name %in% max_fns) {
+    return("max")
+  }
+  if (e$name == "upcase" && length(e$args) == 1L && is_call(e$args[[1]], "repeat")) {
+    return("max")
+  }
+  k <- vapply(e$args, chr_buf_kind, "", use = use)
+  if (any(k != "plain")) {
+    return("unknown")
+  }
+  spec <- fn_table[[e$name]]
+  if (!is.null(spec) && identical(spec$type, "char") && is.numeric(spec$len) && spec$len >= 200) {
+    return("unknown")
+  }
+  "plain"
+}
+
 expr_type <- function(e, st) {
   num <- list(type = "num", len = 8L)
   if (!is.null(e$sql_type)) {
@@ -299,7 +341,11 @@ expr_type <- function(e, st) {
         a <- expr_type(e$args[[1]], st)
         w <- fmt_width(e$fmt, a$type == "char")
         if (is.na(w)) {
-          w <- if (a$type == "char") a$len + if (identical(e$fmt$name, "quote")) 2L else 0L else 12L
+          w <- if (a$type == "char") {
+            (e$put_default_w %||% a$len) + if (identical(e$fmt$name, "quote")) 2L else 0L
+          } else {
+            12L
+          }
         }
         return(list(type = "char", len = vctrs::vec_cast(w, integer())))
       }
@@ -700,6 +746,20 @@ an_call <- function(e, st) {
     }
     e$args <- lapply(e$args, an_expr, st = st)
     a <- expr_type(e$args[[1]], st)
+    # PUT of a character expression with the format's default width: the
+    # width is the working length of the expression (chr_buf_kind())
+    if (e$name == "put" && a$type == "char" && is.na(fmt_width(f, TRUE))) {
+      kind <- chr_buf_kind(e$args[[1]], "put")
+      if (kind == "unknown" || (kind == "max" && identical(f$name, "quote"))) {
+        abort_unsupported(
+          paste0("PUT with the default width of ", f$text, " for this character expression"),
+          e$line
+        )
+      }
+      if (kind == "max") {
+        e$put_default_w <- 32767L
+      }
+    }
     if (e$name == "input" && a$type == "num") {
       log_place("conv.n2c", e$args[[1]]$line %||% e$line, e$args[[1]]$col %||% e$col)
     }
@@ -825,6 +885,30 @@ an_call <- function(e, st) {
   }
   if (is.null(lk)) {
     e$args <- convert_fn_args(e, st)
+  }
+  # PRXPARSE of a constant pattern: compiled once at its call site (the
+  # site's number, sas_f_prxparse())
+  if (e$name == "prxparse" && length(e$args) == 1L && identical(e$args[[1]]$node, "str")) {
+    st$prx_sites <- (st$prx_sites %||% 0L) + 1L
+    e$prx_site <- st$prx_sites
+  }
+  # LENGTHM: the working length of the argument (chr_buf_kind()); a
+  # function result of the largest working length is 32767 bytes long
+  if (e$name == "lengthm" && length(e$args) == 1L) {
+    a1 <- e$args[[1]]
+    kind <- chr_buf_kind(a1, "lengthm")
+    if (kind == "max") {
+      return(list(node = "num", value = 32767, text = "32767", line = e$line, col = e$col))
+    }
+    # (a number converted to text is a call that sasonr constructs)
+    if (
+      kind == "unknown" ||
+        (identical(a1$node, "call") &&
+          !isTRUE(a1$construct) &&
+          !(a1$name %in% c("put", "input") && !is.na(a1$fmt$w %||% NA)))
+    ) {
+      abort_unsupported("LENGTHM of a function result", e$line)
+    }
   }
   # DIF computes a difference: a character argument is converted to numeric
   # like any numeric operand (conversion NOTE, invalid data sets _ERROR_)

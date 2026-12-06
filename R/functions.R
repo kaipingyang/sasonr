@@ -1833,6 +1833,20 @@ sas_f_prxparse <- function(re, .at = NULL, session = NULL) {
   if (is.null(rt)) {
     prx_no_session("PRXPARSE")
   }
+  # a constant pattern is compiled once per call site: the third element of
+  # `.at` (from the translator) names the site, whose later calls return the
+  # id of the first one
+  site <- if (length(.at) >= 3L && !is.na(.at[3])) as.character(.at[3])
+  if (!is.null(site)) {
+    id <- rt$prx_site[[site]]
+    if (is.null(id)) {
+      id <- sas_f_prxparse(re[1], .at = .at[1:2], session = session)
+      if (!is.na(id)) {
+        rt$prx_site[[site]] <- id
+      }
+    }
+    return(rep(id, length(re)))
+  }
   vapply(
     re,
     function(r) {
@@ -2410,7 +2424,26 @@ sas_f_gamma <- function(x, .at = NULL) {
   out
 }
 #' @export
-sas_f_lgamma <- function(x) lgamma(x)
+sas_f_lgamma <- function(x) {
+  # The last digits of LGAMMA are supported for the integers up to 100, 0.5
+  # and the extremes (at most 1E-300, at least 1E300); other positive
+  # arguments fail loud
+  unk <- which(
+    !is.na(x) &
+      x > 0 &
+      !(x == trunc(x) & x <= 100) &
+      x != 0.5 &
+      x > 1e-300 &
+      x < 1e300
+  )
+  if (length(unk)) {
+    abort_unsupported(sprintf(
+      "LGAMMA(%s): the last digits of LGAMMA for this argument are not known",
+      format(x[unk[1]], digits = 17)
+    ))
+  }
+  lgamma(x)
+}
 #' @export
 sas_f_beta <- function(a, b) beta(a, b)
 #' @export

@@ -1,5 +1,28 @@
 # sasonr (development version)
 
+* Functions, formats and informats:
+
+  * `PRXPARSE()` numbers its pattern ids from 1 in each step; a constant
+    pattern is compiled once, so every call of the same `PRXPARSE()`
+    returns the same id (in a DO loop or on every observation).
+  * `LENGTHM()` of `REPEAT()`, `CATS()`, `CATX()`, `TRANWRD()`, `QUOTE()`
+    and `UPCASE(REPEAT())` is 32767; `PUT()` of `REPEAT()`, `CATS()`,
+    `CATX()`, `TRANWRD()` or `UPCASE(REPEAT())` with a character format's
+    default width uses that length. Other function results in these places
+    fail loud.
+  * `LGAMMA()` fails loud for arguments other than the integers up to 100,
+    0.5 and the extremes.
+  * E8601TM, IS8601TM, E8601DT and IS8601DT read a time with an hour above
+    23, minutes above 59 or seconds of 60 or more as missing without an
+    error. ANYDTTME and ANYDTDTM add such parts up (`10:61` is 11:01;
+    with AM, PM or a sign they fail loud);
+    ANYDTDTM rejects a value that ends with a period. B8601DA reads a year
+    and a month (`202403`, `2024-03`) as the first day of the month.
+    TRAILSGN rejects parentheses.
+  * YYMMD7., MMYYS7. and similar formats write a four-digit year after 9999
+    as asterisks (`****-01`); other widths fail loud for such years. E8601DN writes a special missing value as an
+    ordinary one.
+
 * PROC SQL ORDER BY (and GROUP BY without summary functions) no longer
   keeps the input order of rows with equal keys, which PROC SQL does not
   keep either. When such rows differ, the query fails loud, or with
