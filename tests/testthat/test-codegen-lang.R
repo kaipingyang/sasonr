@@ -167,3 +167,17 @@ test_that("a result lays out its translation once", {
   expect_identical(a, b)
   expect_identical(n, 1L)
 })
+
+test_that("the script nodes take the layout of their steps", {
+  r <- sas_run(cgl_two_steps)
+  n <- 0L
+  orig <- step_lay_out
+  local_mocked_bindings(step_lay_out = function(tr) {
+    n <<- n + 1L
+    orig(tr)
+  })
+  tr <- r$translation
+  expect_identical(n, length(tr$steps))
+  nodes <- Filter(function(nd) !is.null(nd$tr), tr$script$nodes)
+  expect_identical(lapply(nodes, `[[`, "tr"), tr$steps)
+})

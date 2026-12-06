@@ -2068,7 +2068,9 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #'   and `$macro_vars` the whole session. Printing the result shows the log,
 #'   the listing and the WORK data sets, and the HTML document in the viewer
 #'   when R runs interactively with one; `options(sasonr.print = )` chooses
-#'   the parts ([sasonr_print]).
+#'   the parts ([sasonr_print]). The result keeps its laid-out translation in an
+#'   environment, so `identical()` of two results is `FALSE`: compare their
+#'   `$work` and `$log` instead.
 #' @examples
 #' res <- sas_run(
 #'   "

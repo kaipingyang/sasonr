@@ -231,10 +231,24 @@ list_insert_after <- function(x, name, new) {
 # The translation of a run as its reader gets it: every step laid out
 # (step_lay_out()), in the list of steps and in the nodes of the script.
 translation_lay_out <- function(tr) {
-  tr$steps <- lapply(tr$steps, step_lay_out)
+  raw <- tr$steps
+  tr$steps <- lapply(raw, step_lay_out)
   if (!is.null(tr$script$nodes)) {
+    # a node holds the same step object as the list of steps (in the same
+    # order): it takes that step's layout instead of laying it out again
+    j <- 1L
     tr$script$nodes <- lapply(tr$script$nodes, function(nd) {
-      if (!is.null(nd$tr)) {
+      if (is.null(nd$tr)) {
+        return(nd)
+      }
+      k <- j
+      while (k <= length(raw) && !rlang::is_reference(raw[[k]], nd$tr)) {
+        k <- k + 1L
+      }
+      if (k <= length(raw)) {
+        nd$tr <- tr$steps[[k]]
+        j <<- k + 1L
+      } else {
         nd$tr <- step_lay_out(nd$tr)
       }
       nd

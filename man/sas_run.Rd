@@ -56,7 +56,9 @@ it is laid out the first time \verb{$translation} is read), \verb{$macro_vars} (
 and \verb{$macro_vars} the whole session. Printing the result shows the log,
 the listing and the WORK data sets, and the HTML document in the viewer
 when R runs interactively with one; \code{options(sasonr.print = )} chooses
-the parts (\link{sasonr_print}).
+the parts (\link{sasonr_print}). The result keeps its laid-out translation in an
+environment, so \code{identical()} of two results is \code{FALSE}: compare their
+\verb{$work} and \verb{$log} instead.
 }
 \description{
 The macro processor hands complete steps to the executor one at a time
