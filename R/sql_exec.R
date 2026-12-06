@@ -134,6 +134,8 @@ sql_table_rel_build <- function(src, eng, outer) {
     src = list(
       name = name,
       sortedby = m[["sortedby", exact = TRUE]],
+      # (sql_order_input_sorted())
+      sort_trusted = isTRUE(m$sort_trust) && is.null(dict) && length(o) == 0L,
       var_of = stats::setNames(vars, vapply(cols, `[[`, "", "id"))
     )
   )
@@ -1556,7 +1558,19 @@ sql_select <- function(q, eng, outer) {
       stringsAsFactors = FALSE
     )
     # DISTINCT with ascending keys: rows of equal keys by the selected columns
-    by_row <- isTRUE(q$distinct) && !any(desc) && ncol(out$data) > 0
+    # (the keys are selected columns, by position or name)
+    keys_selected <- all(vapply(
+      order,
+      function(o) {
+        e <- o$expr
+        !is.null(sql_item_position(e, "ORDER BY")) ||
+          (e$node == "col" &&
+            is.null(e$table) &&
+            any(vapply(out_cols, function(c) identical(c$name, e$name), logical(1))))
+      },
+      logical(1)
+    ))
+    by_row <- isTRUE(q$distinct) && !any(desc) && keys_selected && ncol(out$data) > 0
     if (by_row) {
       rows <- stats::setNames(as.list(out$data), paste0("c", seq_along(out$data)))
       kd <- vctrs::vec_cbind(kd, vctrs::new_data_frame(rows, n = nrow(out$data)))
@@ -1573,7 +1587,7 @@ sql_select <- function(q, eng, outer) {
       !group_order &&
       !grouped &&
       !sql_query_has_join(q, eng) &&
-      sql_order_input_sorted(rel, order, desc, ctx, q)
+      sql_order_input_sorted(rel, order, desc, ctx, q, o)
     if (!by_row && !stable) {
       out$order_ties_unknown <- sql_order_ties_differ(okeys, out$data, o)
     }
@@ -1586,11 +1600,22 @@ sql_select <- function(q, eng, outer) {
 }
 
 # Is the one table of a query read in an order sorted by the ORDER BY keys
-# (its sort information: the keys are its first sort columns, in the same
-# directions)?
-sql_order_input_sorted <- function(rel, order, desc, ctx, q) {
+# (sort information that PROC SORT or PROC SQL ORDER BY wrote and that no
+# change of the table has dropped, read without data set options, without
+# NODUPKEY or NODUPRECS; the keys are its first sort columns, in the same
+# directions; the rows are in that order: `o`, the sort permutation, is the
+# identity)?
+sql_order_input_sorted <- function(rel, order, desc, ctx, q, o) {
   sb <- rel$src$sortedby
-  if (length(q$from) != 1L || !identical(q$from[[1]]$kind, "table") || is.null(sb$vars)) {
+  if (
+    length(q$from) != 1L ||
+      !identical(q$from[[1]]$kind, "table") ||
+      !isTRUE(rel$src$sort_trusted) ||
+      is.null(sb$vars) ||
+      isTRUE(sb$nodupkey) ||
+      isTRUE(sb$noduprec) ||
+      is.unsorted(o, strictly = TRUE)
+  ) {
     return(FALSE)
   }
   if (length(order) > length(sb$vars) || any(desc != sb$descending[seq_along(order)])) {

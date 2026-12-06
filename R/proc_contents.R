@@ -1089,6 +1089,8 @@ engine_datasets <- function(eng, step) {
           eng$session$meta[[cur]]$memlabel <- s$label
         }
         eng$session$meta[[cur]]$sortedby <- eng$session$meta[[cur]][["sortedby", exact = TRUE]]
+        # (a changed table: sql_order_input_sorted())
+        eng$session$meta[[cur]]$sort_trust <- NULL
       },
       length_ignored = note(
         "NOTE: The LENGTH attribute cannot be changed and is therefore being ignored."

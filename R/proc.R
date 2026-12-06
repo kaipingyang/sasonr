@@ -840,6 +840,8 @@ translate_proc <- function(step, meta, last = NULL) {
           isTRUE(step$options[["noduprec"]]) ||
           isTRUE(step$options[["nodup"]])
       )
+      # sort information sasonr wrote itself (sql_order_input_sorted())
+      m$sort_trust <- TRUE
     }
     res_meta <- stats::setNames(list(m), out$name)
     return(list(

@@ -4,6 +4,8 @@
 # Metadata compared without the field order and without empty
 # formats/informats/labels lists (the writers of s$meta differ in both).
 meta_canon <- function(m) {
+  # (whether sasonr itself sorted the table stays in the session)
+  m$sort_trust <- NULL
   for (f in c("formats", "informats", "labels")) {
     x <- m[[f]]
     m[[f]] <- if (length(x)) x[order(names(x))]

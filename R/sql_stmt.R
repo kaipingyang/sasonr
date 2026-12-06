@@ -252,7 +252,11 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
 
 # `last`: the statement sets _LAST_ (CREATE TABLE, ALTER TABLE; not INSERT,
 # UPDATE or DELETE; session_set_last()).
-sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE) {
+# `sort_trust`: the sort information comes from this ORDER BY; any other
+# write of the table (INSERT, UPDATE, DELETE, ALTER) drops that trust
+# (sql_order_input_sorted()).
+sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_trust = FALSE) {
+  meta$sort_trust <- if (sort_trust && !is.null(meta[["sortedby", exact = TRUE]])) TRUE
   assign(name, tibble::as_tibble(df), envir = eng$session$work)
   eng$session$meta[[name]] <- meta
   if (last) {
@@ -278,7 +282,7 @@ sql_stmt_create <- function(eng, st) {
   } else {
     tb$meta$sortedby <- sb
   }
-  sql_store(eng, st$table, tb$data, tb$meta, ordered = isTRUE(res$ordered))
+  sql_store(eng, st$table, tb$data, tb$meta, ordered = isTRUE(res$ordered), sort_trust = TRUE)
   sql_msg(
     eng,
     "sql.table_created",

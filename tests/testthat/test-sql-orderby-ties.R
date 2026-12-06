@@ -67,3 +67,44 @@ test_that("without strict mode ORDER BY ties run with a warning", {
   )
   expect_identical(r$work$t$k, sort(r$work$a50$k))
 })
+
+test_that("a sorted table changed since its sort, read with data set options or sorted with NODUPKEY is sorted again", {
+  for (q in c(
+    "insert into p1 values(99, 1, 1); create table t as select * from p1 order by k;",
+    "update p1 set k2 = 9 where i = 1; create table t as select * from p1 order by k;",
+    "delete from p1 where i = 1; create table t as select * from p1 order by k;",
+    "create table t as select * from p1(where = (i > 1)) order by k;",
+    "create table t as select * from p1(keep = i k) order by k;",
+    "create table t as select * from p1(firstobs = 2) order by k;",
+    "create table t as select * from pn order by k;",
+    "create table t as select distinct i from a50 order by k;"
+  )) {
+    expect_error(
+      run_ob(
+        ob_data,
+        "proc sort data = a50 out = pn nodupkey; by k k2; run;",
+        "proc sql;",
+        q,
+        "quit;"
+      ),
+      class = "sasonr_unsupported"
+    )
+  }
+  expect_error(
+    run_ob(
+      ob_data,
+      "proc datasets library = work nolist; modify p1(label = 'x'); quit;",
+      "proc sql; create table t as select * from p1 order by k; quit;"
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("sort information of an R data frame does not keep the order of equal keys", {
+  df <- tibble::tibble(i = c(1, 2, 3, 4), k = c(1, 1, 2, 2))
+  attr(df, "sasonr.sortedby") <- list(vars = "k", descending = FALSE)
+  expect_error(
+    sas_run("proc sql; create table t as select * from df order by k; quit;", work = list(df = df)),
+    class = "sasonr_unsupported"
+  )
+})
