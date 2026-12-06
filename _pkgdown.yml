@@ -137,6 +137,8 @@ reference:
   - sas_print_options
   - sas_proc_format
   - sas_format_options
+  - sas_proc_sql
+  - sas_sql_options
   - sas_format_factor
   - sas_format_labelled
   - sas_sort_df

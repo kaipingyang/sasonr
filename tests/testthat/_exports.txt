@@ -271,6 +271,7 @@ public sas_transpose_options
 public sas_print_options
 public sas_univariate_options
 public sas_proc_sql
+public sas_sql_options
 public sas_proc
 public sas_options
 public sas_title

@@ -40,7 +40,7 @@ A procedure step runs in up to four forms:
 | FORMAT | `sas_proc_step(s, sas_proc_format(...))` | `sas_proc_format()` (a format catalog) | | [PROC FORMAT](guide-proc-format.html) |
 | CONTENTS | `sas_proc_step(s, sas_proc_contents(...))` | `sas_proc_contents()` | | [PROC CONTENTS](guide-proc-contents.html) |
 | DATASETS, APPEND, DELETE | `sas_proc_datasets(s, ...)`, `sas_proc_append(s, ...)`, `sas_proc_delete(s, ...)` | | | [PROC DATASETS, APPEND, DELETE](guide-proc-datasets.html) |
-| SQL | `sas_proc_sql(s, ...)` | | | [PROC SQL](guide-sql.html) |
+| SQL | `sas_proc_step(s, sas_proc_sql(...))` | `sas_proc_sql()` | | [PROC SQL](guide-sql.html) |
 
 Every procedure also runs as part of a program, so the program form is not a
 column of the table.

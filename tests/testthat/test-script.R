@@ -109,7 +109,7 @@ test_that("PROC SORT is an R call; PROC MEANS shows only the options the program
     fixed = TRUE
   )))
   expect_true(any(grepl(
-    "sas_proc_sql(r\"(create table c as select * from srt where age > 50;)\"",
+    "sas_proc_sql(r\"(create table c as select * from srt where age > 50;)\")",
     txt,
     fixed = TRUE
   )))

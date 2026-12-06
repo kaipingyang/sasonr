@@ -2,7 +2,7 @@
 # air formatter at line width 80 that cg_format() follows (codegen_format.R),
 # extended to the three kinds of argument that only a script has:
 # - the SAS text, `.sas_src = sas_src(lines, r"(...)")`;
-# - the SQL text of sas_proc_sql(), a raw string;
+# - the SQL text of sas_proc_sql() inside sas_proc_step(), a raw string;
 # - the function of sas_data_step(), `\(work) {` ... `}`, its body laid out by
 #   cg_format() for the column it starts in.
 # A call that fits on one line stays on it. Otherwise `s |>` ends the first
@@ -123,6 +123,46 @@ sl_piece_fn <- function(body, arg = "work") {
   )
 }
 
+# The call `sas_proc_sql(sql, options = ...)` inside sas_proc_step(): its SQL
+# text a raw string, its other arguments laid out as code.
+sl_piece_sql <- function(v) {
+  args <- as.list(v)[-1]
+  nm <- names(args) %||% rep("", length(args))
+  pieces <- lapply(seq_along(args), function(k) {
+    if (k == 1L && !nzchar(nm[k]) && rlang::is_string(args[[k]])) {
+      sl_piece_raw(args[[k]])
+    } else {
+      sl_piece_lang(args[[k]])
+    }
+  })
+  pre <- ifelse(nzchar(nm), paste0(vapply(nm, cg_name, ""), " = "), "")
+  flats <- vapply(pieces, `[[`, "", "flat")
+  flat <- if (anyNA(flats)) {
+    NA_character_
+  } else {
+    paste0("sas_proc_sql(", paste0(pre, flats, collapse = ", "), ")")
+  }
+  list(
+    flat = flat,
+    render = function(col, tail, base) {
+      if (!is.na(flat) && col + nchar(flat) + tail <= script_width) {
+        return(sl_doc(flat))
+      }
+      d <- sl_doc("sas_proc_sql(")
+      for (k in seq_along(pieces)) {
+        last <- k == length(pieces)
+        a <- pieces[[k]]$render(base + 2L + nchar(pre[k]), if (last) 0L else 1L, base + 2L)
+        a <- sl_prefix(pre[k], a)
+        if (!last) {
+          a <- sl_suffix(a, ",")
+        }
+        d <- sl_cat(d, sl_indent(a, 2L))
+      }
+      sl_cat(d, sl_doc(")"))
+    }
+  )
+}
+
 # The text of `s |> verb(...)` for the verb call `lang` (its first argument is
 # the session `s`). `body`: the lines of the function of sas_data_step(),
 # laid out for column script_body_col. `lead`: comment lines above the call.
@@ -137,8 +177,13 @@ script_text <- function(lang, body = NULL, lead = NULL) {
     v <- args[[k]]
     if (identical(nm[k], ".sas_src") && is.call(v) && identical(v[[1]], as.name("sas_src"))) {
       sl_piece_src(v[[2]], v[[3]])
-    } else if (identical(verb, "sas_proc_sql") && k == 1L && rlang::is_string(v)) {
-      sl_piece_raw(v)
+    } else if (
+      identical(verb, "sas_proc_step") &&
+        k == 1L &&
+        is.call(v) &&
+        identical(v[[1]], as.name("sas_proc_sql"))
+    ) {
+      sl_piece_sql(v)
     } else if (is.call(v) && identical(v[[1]], as.name("function")) && !is.null(body)) {
       sl_piece_fn(body, names(v[[2]])[1])
     } else {

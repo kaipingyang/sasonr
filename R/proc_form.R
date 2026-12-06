@@ -1052,7 +1052,8 @@ check_proc_result_tables <- function(x) {
 #' still show them, and `x$tables` holds them as the listing shows them: a
 #' list with one ODS table per output object, a tibble whose `name`, `path`
 #' and `by` attributes give its table name, ODS path and BY group.
-#' @param x The result of a procedure ([sas_proc_means()]).
+#' @param x The result of a procedure ([sas_proc_means()]); for `sas_out()`
+#'   also the result of [sas_proc_sql()], whose tables it gives.
 #' @param name The name of the data set (`NULL`: the only one).
 #' @param match_all `FALSE` (the default): one data set per table name.
 #'   `TRUE`: one data set per table.
@@ -1069,15 +1070,20 @@ check_proc_result_tables <- function(x) {
 #' names(sas_tables(by_arm, match_all = TRUE))
 #' @export
 sas_out <- function(x, name = NULL) {
-  check_proc_result(x)
-  outs <- names(x$out)
+  # the result of sas_proc_sql(): its tables (tibbles already)
+  sql <- inherits(x, "sasonr_sql_result")
+  if (!sql) {
+    check_proc_result(x)
+  }
+  outs <- names(if (sql) x$tables else x$out)
   if (is.null(name)) {
     if (length(outs) != 1L) {
       rlang::abort(
         paste0(
           "The result has ",
           length(outs),
-          " output data sets; give `name`",
+          if (sql) " tables" else " output data sets",
+          "; give `name`",
           if (length(outs)) paste0(" (", paste(toupper(outs), collapse = ", "), ")"),
           "."
         ),
@@ -1088,6 +1094,13 @@ sas_out <- function(x, name = NULL) {
   }
   if (!rlang::is_string(name)) {
     rlang::abort("`name` must be one data set name.", class = "sasonr_error")
+  }
+  if (sql) {
+    d <- x$tables[[tolower(sub("^work[.]", "", name, ignore.case = TRUE))]]
+    if (is.null(d)) {
+      rlang::abort(paste0("The result has no table ", toupper(name), "."), class = "sasonr_error")
+    }
+    return(d)
   }
   o <- x$out[[tolower(name)]]
   if (is.null(o)) {

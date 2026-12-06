@@ -3,7 +3,6 @@
 \name{sas_step_verbs}
 \alias{sas_step_verbs}
 \alias{sas_data_step}
-\alias{sas_proc_sql}
 \alias{sas_proc}
 \alias{sas_options}
 \alias{sas_title}
@@ -25,8 +24,6 @@ sas_data_step(
   end = NULL,
   dow = FALSE
 )
-
-sas_proc_sql(session, sql, options = "", .sas_src = NULL)
 
 sas_proc(session, .sas_src)
 
@@ -93,9 +90,7 @@ variables by their lower-case names and its log messages carry their
 places. Edited, it runs as a function written by hand: display names,
 messages without places, never a re-run from \code{.sas_src}.}
 
-\item{sql}{SQL statements, each ending with a semicolon.}
-
-\item{options}{Options of the PROC SQL (or OPTIONS) statement as SAS text.}
+\item{options}{Options of the OPTIONS statement as SAS text.}
 
 \item{title}{The text of a TITLE statement (quoted SAS strings).}
 
@@ -130,13 +125,14 @@ TABULATE, COMPARE, CONTENTS, TRANSPOSE, PRINT and FORMAT steps are
 \code{\link[=sas_proc_step]{sas_proc_step()}} with the call of the procedure form
 (\code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_univariate]{sas_proc_univariate()}}, \code{\link[=sas_proc_freq]{sas_proc_freq()}},
 \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}}, \code{\link[=sas_proc_compare]{sas_proc_compare()}}, \code{\link[=sas_proc_contents]{sas_proc_contents()}},
-\code{\link[=sas_proc_transpose]{sas_proc_transpose()}}, \code{\link[=sas_proc_print]{sas_proc_print()}}, \code{\link[=sas_proc_format]{sas_proc_format()}}).
-\item \code{sas_proc_sql()}: the SQL statements of a PROC SQL step.
+\code{\link[=sas_proc_transpose]{sas_proc_transpose()}}, \code{\link[=sas_proc_print]{sas_proc_print()}}, \code{\link[=sas_proc_format]{sas_proc_format()}}); a
+PROC SQL step is \code{sas_proc_step()} with \code{\link[=sas_proc_sql]{sas_proc_sql()}}.
 \item \code{sas_macro_put()}: in the trace of a run, the log lines a macro invocation
 wrote while it was expanded (outside its steps): \%PUT output and the
 MLOGIC, MPRINT and SYMBOLGEN lines.
 \item \code{sas_proc()}: a PROC step whose R call the translation does not write,
-as its source.
+as its source (a PROC SQL step runs each statement as soon as it is
+complete, as in a program).
 \item \code{sas_options()}, \code{sas_title()}, \code{sas_global()}: global statements
 (\code{sas_global()} from its source).
 \item \code{sas_deferred()}: source with macro code, run through the macro
@@ -150,7 +146,7 @@ that already exists as it was. It runs with the batch error handling
 whatever \code{options(sasonr.on_error)} says. The call fails when the source
 does not stop with an ERROR, or leaves other data sets; a PROC SQL step
 is not taken (an ERROR in one of its statements does not stop it; use
-\code{sas_proc_sql()}).
+\code{sas_proc_step(s, sas_proc_sql(sql))}).
 }
 
 A script is one program: syntax-check mode, once started, carries over

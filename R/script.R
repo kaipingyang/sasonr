@@ -753,13 +753,28 @@ script_node_sql <- function(stext, first, last, mode) {
   body <- st[if (length(st) && identical(st[[1]]$key, "proc")) -1L else seq_along(st)]
   body <- Filter(function(x) !identical(x$key, "quit"), body)
   sql <- paste(vapply(body, function(x) paste0(x$text, ";"), ""), collapse = "\n")
-  args <- list(quote(s), sql)
-  if (nzchar(opts)) {
-    args$options <- opts
-  }
   lines <- seq.int(first, max(first, last))
-  args$.sas_src <- rlang::call2("sas_src", lines, stext)
-  lang <- rlang::call2("sas_proc_sql", !!!args)
+  # `sas_proc_step(s, sas_proc_sql(sql, options = sas_sql_options(...)))`;
+  # options that sas_sql_options() does not take (or an ERROR in the PROC
+  # SQL statement): the step as SAS text, in sas_proc()
+  oc <- script_sql_options_call(opts)
+  lang <- if (!is.null(oc)) {
+    inner <- rlang::call2("sas_proc_sql", sql)
+    if (!is.null(oc$call)) {
+      inner$options <- oc$call
+    }
+    rlang::call2("sas_proc_step", quote(s), inner, .sas_src = rlang::call2("sas_src", lines, stext))
+  } else {
+    rlang::call2(
+      "sas_proc",
+      quote(s),
+      .sas_src = rlang::call2(
+        "sas_src",
+        lines,
+        paste0("proc sql", if (nzchar(opts)) " ", opts, ";\n", sql, "\nquit;")
+      )
+    )
+  }
   text <- script_text(lang)
   new_script_node(
     "sas_proc_sql",
@@ -1149,15 +1164,16 @@ r_raw <- function(x) {
 #' `sas_script()` turns the result of [sas_translate()] (the translation of
 #' the program, before it runs) or of [sas_run()] (the trace of that run: the
 #' code that ran) into a script: one call of a step verb per SAS step
-#' ([sas_data_step()], [sas_proc_sort()], [sas_proc_step()],
-#' [sas_proc_sql()], [sas_proc()], [sas_options()], [sas_title()],
+#' ([sas_data_step()], [sas_proc_sort()], [sas_proc_step()] (with
+#' [sas_proc_sql()] for PROC SQL), [sas_proc()], [sas_options()], [sas_title()],
 #' [sas_global()], [sas_deferred()]), each running its step in a session
 #' created by [sas_session()]. Printing the object writes the script;
 #' `as.character()` gives its lines.
 #'
 #' Each DATA step is written as the R code sasonr generated for it, unchanged,
 #' inside `sas_data_step()`. A PROC SORT or PROC MEANS step shows only the
-#' options and statements the program gave; other PROC steps and PROC SQL keep
+#' options and statements the program gave; a PROC SQL step shows its SQL text
+#' and its options; other PROC steps keep
 #' their SAS text. In a translation, macro code whose result depends on values
 #' known only at run time (CALL SYMPUT, PROC SQL INTO:, `%SYSFUNC`, automatic
 #' macro variables) is kept as SAS text in `sas_deferred()`, which runs it
@@ -1525,13 +1541,14 @@ script_sql_chunks <- function(text, line) {
 #'   [sas_proc_step()] with the call of the procedure form
 #'   ([sas_proc_means()], [sas_proc_univariate()], [sas_proc_freq()],
 #'   [sas_proc_tabulate()], [sas_proc_compare()], [sas_proc_contents()],
-#'   [sas_proc_transpose()], [sas_proc_print()], [sas_proc_format()]).
-#' * `sas_proc_sql()`: the SQL statements of a PROC SQL step.
+#'   [sas_proc_transpose()], [sas_proc_print()], [sas_proc_format()]); a
+#'   PROC SQL step is `sas_proc_step()` with [sas_proc_sql()].
 #' * `sas_macro_put()`: in the trace of a run, the log lines a macro invocation
 #'   wrote while it was expanded (outside its steps): %PUT output and the
 #'   MLOGIC, MPRINT and SYMBOLGEN lines.
 #' * `sas_proc()`: a PROC step whose R call the translation does not write,
-#'   as its source.
+#'   as its source (a PROC SQL step runs each statement as soon as it is
+#'   complete, as in a program).
 #' * `sas_options()`, `sas_title()`, `sas_global()`: global statements
 #'   (`sas_global()` from its source).
 #' * `sas_deferred()`: source with macro code, run through the macro
@@ -1545,7 +1562,7 @@ script_sql_chunks <- function(text, line) {
 #'   whatever `options(sasonr.on_error)` says. The call fails when the source
 #'   does not stop with an ERROR, or leaves other data sets; a PROC SQL step
 #'   is not taken (an ERROR in one of its statements does not stop it; use
-#'   `sas_proc_sql()`).
+#'   `sas_proc_step(s, sas_proc_sql(sql))`).
 #'
 #' A script is one program: syntax-check mode, once started, carries over
 #' from one verb to the next in the session, so the steps after an ERROR are
@@ -1597,8 +1614,7 @@ script_sql_chunks <- function(text, line) {
 #'   variables by their lower-case names and its log messages carry their
 #'   places. Edited, it runs as a function written by hand: display names,
 #'   messages without places, never a re-run from `.sas_src`.
-#' @param options Options of the PROC SQL (or OPTIONS) statement as SAS text.
-#' @param sql SQL statements, each ending with a semicolon.
+#' @param options Options of the OPTIONS statement as SAS text.
 #' @param title The text of a TITLE statement (quoted SAS strings).
 #' @param n The title line (`TITLEn`).
 #' @param text The lines a macro invocation wrote with %PUT.
@@ -1844,9 +1860,12 @@ proc_verb_args <- function(name, session, opts, dots, env, .sas_src) {
 #' Runs one PROC step in a session from the call of its procedure form: the
 #' log, the listing, WORK and the macro variables of the session change as
 #' with [sas_run()]. This is the call [sas_script()] writes for PROC MEANS,
-#' SUMMARY, UNIVARIATE, FREQ, TABULATE, COMPARE, CONTENTS, TRANSPOSE, PRINT and FORMAT steps, and the call
-#' [sas_run()] itself runs for them. For PROC FORMAT the step adds the
-#' formats of [sas_proc_format()] to the format catalog of the session.
+#' SUMMARY, UNIVARIATE, FREQ, TABULATE, COMPARE, CONTENTS, TRANSPOSE, PRINT, FORMAT and SQL steps; for
+#' all but SQL it is also the call [sas_run()] itself runs. For PROC FORMAT the step adds the
+#' formats of [sas_proc_format()] to the format catalog of the session. For
+#' PROC SQL ([sas_proc_sql()]) the statements read and write the WORK library
+#' of the session, `INTO :` sets macro variables of the session, and the log
+#' and the reports go to the session.
 #'
 #' `call` is a call of a procedure form such as [sas_proc_means()], written
 #' as for a data frame except that `data` names a data set of the session
@@ -1908,6 +1927,10 @@ sas_proc_step <- function(session, call, .sas_src = NULL) {
     line <- if (is.null(.sas_src)) 1L else .sas_src$lines[1]
     step <- format_form_step_ir(expr, env, line)
     return(invisible(proc_step_submit("format", session, step, .sas_src)))
+  }
+  # PROC SQL: the statements run in the session (proc_sql_form.R)
+  if (identical(name, "sql") && identical(as.character(fn), "sas_proc_sql")) {
+    return(invisible(sql_step_submit(session, expr, env, .sas_src)))
   }
   if (is.null(name) || !proc_has_form(name) || !startsWith(as.character(fn), "sas_proc_")) {
     rlang::abort(
@@ -1993,20 +2016,21 @@ sas_proc_delete <- function(session, data = NULL, ..., .sas_src = NULL) {
 
 #' @rdname sas_step_verbs
 #' @export
-sas_proc_sql <- function(session, sql, options = "", .sas_src = NULL) {
+sas_proc <- function(session, .sas_src) {
+  .sas_src <- script_src_checked(.sas_src)
+  # a PROC SQL step runs each statement as soon as it is complete
   script_submit(
     session,
-    paste0("proc sql", if (nzchar(options)) " ", options, ";\n", sql, "\nquit;"),
-    script_src_line(.sas_src),
-    sql = TRUE
+    .sas_src$text,
+    .sas_src$lines[1],
+    sql = script_is_proc_sql(.sas_src$text)
   )
 }
 
-#' @rdname sas_step_verbs
-#' @export
-sas_proc <- function(session, .sas_src) {
-  .sas_src <- script_src_checked(.sas_src)
-  script_submit(session, .sas_src$text, .sas_src$lines[1])
+# Whether a step source starts with a PROC SQL statement.
+script_is_proc_sql <- function(text) {
+  tok <- tryCatch(sas_lex(text), error = function(e) NULL)
+  !is.null(tok) && nrow(tok) >= 2L && identical(tolower(tok$value[1:2]), c("proc", "sql"))
 }
 
 #' @rdname sas_step_verbs
@@ -2054,7 +2078,10 @@ sas_step_error <- function(session, outputs = character(), .sas_src) {
   tok <- tryCatch(sas_lex(.sas_src$text), error = function(e) NULL)
   if (!is.null(tok) && nrow(tok) >= 2L && identical(tolower(tok$value[1:2]), c("proc", "sql"))) {
     rlang::abort(
-      c("`sas_step_error()` does not take a PROC SQL step.", i = "Use `sas_proc_sql()`."),
+      c(
+        "`sas_step_error()` does not take a PROC SQL step.",
+        i = "Use `sas_proc_step(s, sas_proc_sql(sql))`."
+      ),
       class = "sasonr_error"
     )
   }

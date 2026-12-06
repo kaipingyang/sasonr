@@ -224,7 +224,7 @@ s |> sas_proc_step(sas_proc_means(data = "adlb", class = arm, var = aval))
 |---|---|---|
 | MEANS, SUMMARY, FREQ, UNIVARIATE, TABULATE, COMPARE, CONTENTS, TRANSPOSE | `sas_proc_<name>(df, ...)` | `sas_proc_step(s, sas_proc_<name>(data = "member", ...))` |
 | SORT, PRINT | (`sas_sort_df()` for SORT) | `sas_proc_sort(s, ...)`, `sas_proc_print(s, ...)` |
-| SQL | | `sas_proc_sql(s, sql)` |
+| SQL | `sas_proc_sql(sql, tables = list(...))` | `sas_proc_step(s, sas_proc_sql(sql))` |
 | FORMAT | `sas_proc_format(...)` (a format catalog) | `sas_proc_step(s, sas_proc_format(...))` |
 | DATASETS, APPEND, DELETE | | `sas_proc_datasets(s, ...)`, `sas_proc_append(s, ...)`, `sas_proc_delete(s, ...)` |
 | any other step | | `sas_proc(s, .sas_src)` with the SAS text of the step |
@@ -349,7 +349,7 @@ readable forms:
 * `sas_translate()` returns the R code of every step without running it.
 * `sas_script()` turns a translation, or the trace of a `sas_run()`, into an
   R script: one call of a step verb per SAS step (`sas_data_step()`,
-  `sas_proc_step()`, `sas_proc_sort()`, `sas_proc_sql()`, ...), each with
+  `sas_proc_step()`, `sas_proc_sort()`, ...), each with
   the SAS source it came from. The script runs after `library(sasonr)` and
   writes the same log, listing and data sets as the program.
 

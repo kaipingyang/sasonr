@@ -25,7 +25,8 @@ sas_session_close(session)
 \arguments{
 \item{session}{A session from \code{\link[=sas_session]{sas_session()}}; for \code{sas_listing()} also
 the result of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}: its listing, each page
-headed by the TITLE lines of its settings, without page numbers) or of
+headed by the TITLE lines of its settings, without page numbers), of
+\code{\link[=sas_proc_sql]{sas_proc_sql()}} (the reports of its SELECT statements) or of
 \code{\link[=sas_run]{sas_run()}}.}
 
 \item{trim}{\code{TRUE} (trailing blanks of character values removed) or

@@ -66,7 +66,8 @@ check_session <- function(session) {
 #'
 #' @param session A session from [sas_session()]; for `sas_listing()` also
 #'   the result of a procedure ([sas_proc_means()]: its listing, each page
-#'   headed by the TITLE lines of its settings, without page numbers) or of
+#'   headed by the TITLE lines of its settings, without page numbers), of
+#'   [sas_proc_sql()] (the reports of its SELECT statements) or of
 #'   [sas_run()].
 #' @param trim `TRUE` (trailing blanks of character values removed) or
 #'   `FALSE` (the values as stored, padded to the variable length).
@@ -143,6 +144,9 @@ sas_listing <- function(session) {
   # the listing as the console shows it: one blank line between pages, no
   # form feeds or FORMDLIM= lines (`$listing` of a result: the lines of the
   # listing file)
+  if (inherits(session, "sasonr_sql_result")) {
+    return(session$report)
+  }
   if (inherits(session, c("sasonr_proc_result", "sasonr_result"))) {
     return(lst_console(attr(session, "listing_pages", exact = TRUE) %||% session$listing))
   }

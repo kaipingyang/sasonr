@@ -20,7 +20,13 @@ The SAS semantics are applied in R:
   remerge NOTE;
 * `CALCULATED` columns and `INTO :macro-variable` are supported.
 
-## Summaries, CALCULATED and CASE
+sasonr runs a PROC SQL step in three ways:
+
+* as part of a SAS program, with `sas_run()`;
+* as a procedure on data frames, with `sas_proc_sql()`;
+* as a step in a session, with `sas_proc_step(s, sas_proc_sql(...))`.
+
+## 1. The SAS program
 
 ```{r}
 res <- sas_run(
@@ -45,6 +51,90 @@ quit;
 )
 sas_log(res)
 res$work$s
+```
+
+## 2. The same step on data frames
+
+`sas_proc_sql()` takes the SQL statements of the step as one string, the
+statements between `PROC SQL;` and `QUIT;`.
+It needs no session:
+
+| argument | what it holds |
+|---|---|
+| `sql` | the SQL statements, each ending with a semicolon |
+| `tables` | the input tables, a named list of data frames: `list(a = a)` is table `a` (or `work.a`) |
+| `options` | the options of the PROC SQL statement, `sas_sql_options()` |
+| `.settings` | LINESIZE, CENTER, user formats and TITLE lines, `sas_settings()` |
+
+```{r}
+a <- data.frame(g = c("A", "B", "A"), v = c(1, 2, 3))
+res <- sas_proc_sql(
+  "
+  select distinct g into :glist separated by ',' from a;
+  create table s as
+    select g, sum(v) as tot, calculated tot * 2 as dbl,
+           case when calculated tot > 3 then 'H' else 'L' end as cls
+    from a group by g;
+  ",
+  tables = list(a = a),
+  options = sas_sql_options(noprint = TRUE)
+)
+```
+
+## 3. The result
+
+The result is a list:
+
+| element | content |
+|---|---|
+| `tables` | the tables the statements created or changed (a view as the table it gives) |
+| `report` | the reports of the SELECT statements, as listing lines |
+| `macros` | the macro variables set: `INTO :` targets, SQLOBS, SQLRC |
+| `log` | the NOTEs and WARNINGs |
+| `plan` | reserved, `NULL` |
+
+```{r}
+res
+res$tables$s
+res$macros[["glist"]]
+```
+
+A SELECT statement without `INTO` writes a report:
+
+```{r}
+res <- sas_proc_sql(
+  "select g, sum(v) as tot from a group by g;",
+  tables = list(a = a),
+  options = sas_sql_options(number = TRUE)
+)
+sas_listing(res)
+```
+
+An ERROR stops the call with an R error, as for the other procedures:
+
+```{r, error = TRUE}
+sas_proc_sql("select nosuch from a;", tables = list(a = a))
+```
+
+## In a session
+
+Inside `sas_proc_step()` the same call reads and writes the WORK library of
+the session.
+`INTO :` sets macro variables of the session, and the log and the report go
+to the session.
+This is the call `sas_script()` writes for a PROC SQL step.
+
+```{r}
+s <- sas_session(work = list(a = a))
+s |>
+  sas_proc_step(sas_proc_sql(
+    "create table s as select g, sum(v) as tot from a group by g;
+     select count(*) into :ng trimmed from s;",
+    options = sas_sql_options(noprint = TRUE)
+  ))
+sas_work(s)$s
+sas_macro_vars(s)$ng
+sas_session_close(s)
 ```
 
 ## Remerging summary statistics

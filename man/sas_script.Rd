@@ -27,8 +27,8 @@ comments of the step: \code{lines} (the R comment lines), \code{line}, \code{pos
 \code{sas_script()} turns the result of \code{\link[=sas_translate]{sas_translate()}} (the translation of
 the program, before it runs) or of \code{\link[=sas_run]{sas_run()}} (the trace of that run: the
 code that ran) into a script: one call of a step verb per SAS step
-(\code{\link[=sas_data_step]{sas_data_step()}}, \code{\link[=sas_proc_sort]{sas_proc_sort()}}, \code{\link[=sas_proc_step]{sas_proc_step()}},
-\code{\link[=sas_proc_sql]{sas_proc_sql()}}, \code{\link[=sas_proc]{sas_proc()}}, \code{\link[=sas_options]{sas_options()}}, \code{\link[=sas_title]{sas_title()}},
+(\code{\link[=sas_data_step]{sas_data_step()}}, \code{\link[=sas_proc_sort]{sas_proc_sort()}}, \code{\link[=sas_proc_step]{sas_proc_step()}} (with
+\code{\link[=sas_proc_sql]{sas_proc_sql()}} for PROC SQL), \code{\link[=sas_proc]{sas_proc()}}, \code{\link[=sas_options]{sas_options()}}, \code{\link[=sas_title]{sas_title()}},
 \code{\link[=sas_global]{sas_global()}}, \code{\link[=sas_deferred]{sas_deferred()}}), each running its step in a session
 created by \code{\link[=sas_session]{sas_session()}}. Printing the object writes the script;
 \code{as.character()} gives its lines.
@@ -36,7 +36,8 @@ created by \code{\link[=sas_session]{sas_session()}}. Printing the object writes
 \details{
 Each DATA step is written as the R code sasonr generated for it, unchanged,
 inside \code{sas_data_step()}. A PROC SORT or PROC MEANS step shows only the
-options and statements the program gave; other PROC steps and PROC SQL keep
+options and statements the program gave; a PROC SQL step shows its SQL text
+and its options; other PROC steps keep
 their SAS text. In a translation, macro code whose result depends on values
 known only at run time (CALL SYMPUT, PROC SQL INTO:, \verb{\%SYSFUNC}, automatic
 macro variables) is kept as SAS text in \code{sas_deferred()}, which runs it

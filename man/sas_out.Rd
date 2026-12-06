@@ -10,7 +10,8 @@ sas_out(x, name = NULL)
 sas_tables(x, match_all = FALSE)
 }
 \arguments{
-\item{x}{The result of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}).}
+\item{x}{The result of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}); for \code{sas_out()}
+also the result of \code{\link[=sas_proc_sql]{sas_proc_sql()}}, whose tables it gives.}
 
 \item{name}{The name of the data set (\code{NULL}: the only one).}
 
