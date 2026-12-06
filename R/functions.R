@@ -2144,17 +2144,25 @@ sas_f_smallest <- function(k, ...) kth(k, num_args(...), FALSE)
 #' @export
 sas_f_ordinal <- function(k, ...) {
   m <- num_args(...)
-  kk <- rep_len(k, nrow(m))
-  vapply(
-    seq_len(nrow(m)),
-    function(i) {
-      codes <- sas_miss_code(m[i, ])
-      o <- order(ifelse(is.na(codes), 99L, codes), ifelse(is.na(m[i, ]), 0, m[i, ]))
-      j <- trunc(kk[i])
-      if (is.na(j) || j < 1 || j > ncol(m)) NA_real_ else m[i, o[j]]
-    },
-    0
-  )
+  n <- nrow(m)
+  p <- ncol(m)
+  out <- rep(NA_real_, n)
+  j <- trunc(rep_len(k, n))
+  ok <- which(!is.na(j) & j >= 1 & j <= p)
+  if (!length(ok)) {
+    return(out)
+  }
+  # the values of the rows, row after row; one sort of all rows: missing
+  # values first in their order (._ . .A ... .Z), then the numbers; equal
+  # keys keep their argument order
+  v <- as.vector(t(m[ok, , drop = FALSE]))
+  code <- sas_miss_code(v)
+  code[is.na(code)] <- 99L
+  key <- v
+  key[is.na(key)] <- 0
+  o <- order(rep(seq_along(ok), each = p), code, key, method = "radix")
+  out[ok] <- v[o[(seq_along(ok) - 1L) * p + j[ok]]]
+  out
 }
 
 #' @export
