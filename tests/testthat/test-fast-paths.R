@@ -73,7 +73,8 @@ test_that("a wrapper call inside a step gives the results of the general wrapper
     w <- fp_ns[[paste0("sas_f_", name)]]
     g <- function() NULL
     formals(g) <- formals(w)
-    body(g) <- body(w)[[3]]
+    # the last statement of the body (fn_layer_wrap())
+    body(g) <- body(w)[[length(body(w))]]
     environment(g) <- environment(w)
     g
   }
