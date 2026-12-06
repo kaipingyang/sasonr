@@ -298,49 +298,6 @@ src_utf8 <- function(x) {
   enc2utf8(x)
 }
 
-# A program marked LATIN1 whose code (outside comments) holds a byte 0x80-0x9F
-# and changes case or tests character classes: whether such a byte is a
-# control character (LATIN1) or a letter (WLATIN1, the Windows code page) is
-# not known from the text, so the result is not known either.  Text in another
-# code page is to be passed in UTF-8.
-src_latin1_check <- function(code) {
-  if (!any(Encoding(code) == "latin1")) {
-    return(invisible())
-  }
-  text <- paste(src_utf8(code), collapse = "\n")
-  if (!grepl("[\u0080-\u009f]", text, perl = TRUE)) {
-    return(invisible())
-  }
-  tok <- sas_tokens(text)
-  # comments and the text of TITLE and FOOTNOTE statements do not count
-  keep <- tok$kind != "comment"
-  semi <- tok$kind == "semi"
-  stmt <- cumsum(c(TRUE, semi[-length(semi)]))
-  sig <- which(!tok$kind %in% c("ws", "newline", "comment"))
-  first <- tapply(sig, stmt[sig], min)
-  head_word <- tolower(tok$text[first])
-  titled <- names(first)[grepl("^(title|footnote)[0-9]*$", head_word)]
-  keep[as.character(stmt) %in% titled] <- FALSE
-  live <- paste(tok$text[keep], collapse = "")
-  fns <- paste0(
-    # case mapping (UPCASE, %QUPCASE, $UPCASE., INVALUE (UPCASE) ...) anywhere;
-    # character classes and the I modifier of the search functions
-    "\\b[kq]?(upcase|lowcase|propcase)\\b|",
-    "\\b(upper|lower|any(alnum|alpha|cntrl|graph|lower|print|punct|space|upper|first|name)|",
-    "not(alnum|alpha|cntrl|graph|lower|print|punct|space|upper|first|name)|k?compress|prx[a-z]+|",
-    "k?index[cw]?|find[cw]?|count[cw]?|k?compare|k?scan|k?verify)\\s*\\("
-  )
-  if (
-    grepl("[\u0080-\u009f]", live, perl = TRUE) && grepl(fns, live, ignore.case = TRUE, perl = TRUE)
-  ) {
-    abort_unsupported(paste0(
-      "a program in LATIN1 with bytes 0x80-0x9F in its code and case mapping or ",
-      "character classes (pass text of another code page in UTF-8)"
-    ))
-  }
-  invisible()
-}
-
 # Values (valid UTF-8) as byte text: one character U+0000 to U+00FF per byte.
 chr_bytes_view <- function(x) {
   # (ISO-8859-1, not R's "latin1", which may stand for CP1252)
