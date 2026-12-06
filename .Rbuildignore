@@ -9,3 +9,4 @@
 ^LICENSE\.md$
 ^air\.toml$
 ^examples$
+^cran-comments\.md$
