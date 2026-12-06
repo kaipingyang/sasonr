@@ -177,8 +177,8 @@ test_that("the SQL connection is opened on first use and closed with the session
   s <- sas_session()
   sas_run("data a; x = 1; output; x = 2; output; run;", session = s)
   expect_null(s$sql$con)
-  r <- sas_run("proc sql; create table b as select sum(x) as t from a; quit;", session = s)
-  expect_identical(r$work$b$t, 3)
+  r <- sas_run("proc sql; create table b as select count(x) as t from a; quit;", session = s)
+  expect_identical(r$work$b$t, 2)
   con <- s$sql$con
   expect_true(DBI::dbIsValid(con))
   # the connection persists across submissions
@@ -196,7 +196,7 @@ test_that("the SQL connection is opened on first use and closed with the session
     }
     orig(sql)
   })
-  sas_run("data a; x = 1; run; proc sql; create table b as select sum(x) as t from a; quit;")
+  sas_run("data a; x = 1; run; proc sql; create table b as select count(x) as t from a; quit;")
   expect_false(is.null(seen))
   expect_false(DBI::dbIsValid(seen))
 })
