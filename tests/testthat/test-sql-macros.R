@@ -37,7 +37,7 @@ test_that("sql_macro_registry() has expected columns and statuses", {
   expect_s3_class(reg, "data.frame")
   expect_identical(names(reg), c("fn", "macro", "arg_types", "status"))
   expect_true(all(reg$status %in% c("exact", "pending")))
-  expect_identical(nrow(reg), 128L)
+  expect_identical(nrow(reg), 134L)
   expect_true(all(startsWith(reg$macro, "sas_f_")))
   expect_true(all(nzchar(reg$fn)))
   expect_true(all(nzchar(reg$arg_types)))
@@ -718,4 +718,37 @@ test_that("VERIFY and INDEXC run in linear time and treat pattern characters lit
     max(min(t), 0.002)
   }
   expect_lt(lin_time(128000L) / lin_time(32000L), 10)
+})
+
+test_that("SUM, MIN and MAX of two or three arguments match their list forms", {
+  con <- local_duck_macros()
+  df <- data.frame(
+    a = c(1, NA, -0, 0, NA, 1e308, 2, NA),
+    b = c(2, 3, 0, -0, NA, 1e308, NA, NA),
+    c = c(-1, NA, NA, -0, 5, 1, 2, NA)
+  )
+  duckdb::duckdb_register(con, "t3", df)
+  for (f in c("sum", "min", "max")) {
+    q <- sprintf(
+      "SELECT %1$s([a, b]) AS l2, %1$s(a, b) AS s2, %1$s([a, b, c]) AS l3, %1$s(a, b, c) AS s3 FROM t3",
+      paste0("sas_f_", f)
+    )
+    r <- DBI::dbGetQuery(con, q)
+    expect_identical(r$s2, r$l2)
+    expect_identical(r$s3, r$l3)
+    # the sign of a zero is kept: the first of equal values wins
+    expect_identical(1 / r$s2$value[3:4], 1 / r$l2$value[3:4])
+  }
+})
+
+test_that("YEAR, MONTH and DAY of the first and last supported days and of 1 March 4000", {
+  con <- local_duck_macros()
+  r <- DBI::dbGetQuery(
+    con,
+    "SELECT sas_f_year(d) AS y, sas_f_month(d) AS m, sas_f_day(d) AS dd
+     FROM (VALUES (-138061.0), (0.0), (-0.5), (745154.0), (6589335.0)) v(d)"
+  )
+  expect_identical(r$y$value, c(1582, 1960, 1959, 4000, 20000))
+  expect_identical(r$m$value, c(1, 1, 12, 3, 12))
+  expect_identical(r$dd$value, c(1, 1, 31, 1, 31))
 })

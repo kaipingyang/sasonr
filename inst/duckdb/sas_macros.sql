@@ -129,6 +129,41 @@ CREATE OR REPLACE TEMP MACRO _sas_civil_ymd(g) AS (
   )[1]
 );
 
+-- SAS day `fd` (a whole number inside -138061 .. 6589335, as DOUBLE) to the
+-- DuckDB DATE of the same civil day: the Gregorian day count of
+-- _sas_day_to_greg() added to 1960-01-01 (DuckDB dates are proleptic
+-- Gregorian), without the LIST bindings of _sas_civil_ymd()
+CREATE OR REPLACE TEMP MACRO _sas_greg_date(fd) AS (
+  DATE '1960-01-01' + CAST(
+    CAST(fd AS BIGINT)
+    + CASE WHEN fd >= 745154.0 THEN 1 ELSE 0 END
+    + CASE WHEN fd >= 2206123.0 THEN 1 ELSE 0 END
+    + CASE WHEN fd >= 3667092.0 THEN 1 ELSE 0 END
+    + CASE WHEN fd >= 5128061.0 THEN 1 ELSE 0 END
+    + CASE WHEN fd >= 6589030.0 THEN 1 ELSE 0 END
+    AS INTEGER
+  )
+);
+
+-- The smaller (larger) of two numbers in the order of MIN (MAX): a missing
+-- value is skipped, the first value wins a tie; NULL when both are missing
+CREATE OR REPLACE TEMP MACRO _sas_min2(a, b) AS (
+  CASE
+    WHEN b IS NULL THEN CAST(a AS DOUBLE)
+    WHEN a IS NULL THEN CAST(b AS DOUBLE)
+    WHEN CAST(b AS DOUBLE) < CAST(a AS DOUBLE) THEN CAST(b AS DOUBLE)
+    ELSE CAST(a AS DOUBLE)
+  END
+);
+CREATE OR REPLACE TEMP MACRO _sas_max2(a, b) AS (
+  CASE
+    WHEN b IS NULL THEN CAST(a AS DOUBLE)
+    WHEN a IS NULL THEN CAST(b AS DOUBLE)
+    WHEN CAST(b AS DOUBLE) > CAST(a AS DOUBLE) THEN CAST(b AS DOUBLE)
+    ELSE CAST(a AS DOUBLE)
+  END
+);
+
 -- Civil (y, m, d) to Gregorian day since 1960-01-01
 CREATE OR REPLACE TEMP MACRO _sas_greg_days(y, m, d) AS (
   list_transform([CAST(y AS BIGINT) - CASE WHEN CAST(m AS BIGINT) <= 2 THEN 1 ELSE 0 END], lambda ya:
@@ -218,6 +253,53 @@ CREATE OR REPLACE TEMP MACRO sas_f_sum(xs) AS (
       END
     )[1]
   END
+), (a, b) AS (
+  -- two and three arguments without LIST values: the same operations, in the
+  -- same order, as the list form
+  CASE
+    WHEN _sas_num_bad(a) OR _sas_num_bad(b) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
+    WHEN a IS NULL AND b IS NULL THEN {'value': NULL::DOUBLE, 'invalid': FALSE}
+    WHEN (
+        isinf(coalesce(CAST(a AS DOUBLE), 0.0::DOUBLE) + coalesce(CAST(b AS DOUBLE), 0.0::DOUBLE))
+        AND NOT (
+          (a IS NOT NULL AND isinf(CAST(a AS DOUBLE)))
+          OR (b IS NOT NULL AND isinf(CAST(b AS DOUBLE)))
+        )
+      )
+      OR _sas_is_subnormal(coalesce(CAST(a AS DOUBLE), 0.0::DOUBLE) + coalesce(CAST(b AS DOUBLE), 0.0::DOUBLE))
+      THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
+    ELSE {
+      'value': coalesce(CAST(a AS DOUBLE), 0.0::DOUBLE) + coalesce(CAST(b AS DOUBLE), 0.0::DOUBLE),
+      'invalid': FALSE
+    }
+  END
+), (a, b, c) AS (
+  CASE
+    WHEN _sas_num_bad(a) OR _sas_num_bad(b) OR _sas_num_bad(c)
+      THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
+    WHEN a IS NULL AND b IS NULL AND c IS NULL THEN {'value': NULL::DOUBLE, 'invalid': FALSE}
+    WHEN (
+        isinf(
+          coalesce(CAST(a AS DOUBLE), 0.0::DOUBLE) + coalesce(CAST(b AS DOUBLE), 0.0::DOUBLE)
+          + coalesce(CAST(c AS DOUBLE), 0.0::DOUBLE)
+        )
+        AND NOT (
+          (a IS NOT NULL AND isinf(CAST(a AS DOUBLE)))
+          OR (b IS NOT NULL AND isinf(CAST(b AS DOUBLE)))
+          OR (c IS NOT NULL AND isinf(CAST(c AS DOUBLE)))
+        )
+      )
+      OR _sas_is_subnormal(
+        coalesce(CAST(a AS DOUBLE), 0.0::DOUBLE) + coalesce(CAST(b AS DOUBLE), 0.0::DOUBLE)
+        + coalesce(CAST(c AS DOUBLE), 0.0::DOUBLE)
+      )
+      THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
+    ELSE {
+      'value': coalesce(CAST(a AS DOUBLE), 0.0::DOUBLE) + coalesce(CAST(b AS DOUBLE), 0.0::DOUBLE)
+        + coalesce(CAST(c AS DOUBLE), 0.0::DOUBLE),
+      'invalid': FALSE
+    }
+  END
 );
 
 -- sas_f_min | DOUBLE[]
@@ -234,6 +316,27 @@ CREATE OR REPLACE TEMP MACRO sas_f_min(xs) AS (
       END
     )[1]
   END
+), (a, b) AS (
+  -- two and three arguments without LIST values: the non-missing values
+  -- compared in order, as the list form
+  CASE
+    WHEN _sas_num_bad(a) OR _sas_num_bad(b) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
+    ELSE {'value': _sas_min2(a, b), 'invalid': FALSE}
+  END
+), (a, b, c) AS (
+  CASE
+    WHEN _sas_num_bad(a) OR _sas_num_bad(b) OR _sas_num_bad(c)
+      THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
+    ELSE {
+      'value': CASE
+        WHEN c IS NULL THEN _sas_min2(a, b)
+        WHEN a IS NULL AND b IS NULL THEN CAST(c AS DOUBLE)
+        WHEN CAST(c AS DOUBLE) < _sas_min2(a, b) THEN CAST(c AS DOUBLE)
+        ELSE _sas_min2(a, b)
+      END,
+      'invalid': FALSE
+    }
+  END
 );
 
 -- sas_f_max | DOUBLE[]
@@ -249,6 +352,26 @@ CREATE OR REPLACE TEMP MACRO sas_f_max(xs) AS (
         }
       END
     )[1]
+  END
+), (a, b) AS (
+  -- two and three arguments without LIST values, as sas_f_min()
+  CASE
+    WHEN _sas_num_bad(a) OR _sas_num_bad(b) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
+    ELSE {'value': _sas_max2(a, b), 'invalid': FALSE}
+  END
+), (a, b, c) AS (
+  CASE
+    WHEN _sas_num_bad(a) OR _sas_num_bad(b) OR _sas_num_bad(c)
+      THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
+    ELSE {
+      'value': CASE
+        WHEN c IS NULL THEN _sas_max2(a, b)
+        WHEN a IS NULL AND b IS NULL THEN CAST(c AS DOUBLE)
+        WHEN CAST(c AS DOUBLE) > _sas_max2(a, b) THEN CAST(c AS DOUBLE)
+        ELSE _sas_max2(a, b)
+      END,
+      'invalid': FALSE
+    }
   END
 );
 
@@ -868,13 +991,13 @@ CREATE OR REPLACE TEMP MACRO sas_f_year(x) AS (
       OR floor(CAST(x AS DOUBLE)) < -138061.0 OR floor(CAST(x AS DOUBLE)) > 6589335.0
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {
-      'value': _sas_civil_ymd(_sas_day_to_greg(
+      'value': CAST(year(_sas_greg_date(
         CASE
           WHEN floor(CAST(x AS DOUBLE)) >= -138061.0 AND floor(CAST(x AS DOUBLE)) <= 6589335.0
             THEN floor(CAST(x AS DOUBLE))
           ELSE 0.0
         END
-      )).y,
+      )) AS DOUBLE),
       'invalid': FALSE
     }
   END
@@ -887,13 +1010,13 @@ CREATE OR REPLACE TEMP MACRO sas_f_month(x) AS (
       OR floor(CAST(x AS DOUBLE)) < -138061.0 OR floor(CAST(x AS DOUBLE)) > 6589335.0
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {
-      'value': _sas_civil_ymd(_sas_day_to_greg(
+      'value': CAST(month(_sas_greg_date(
         CASE
           WHEN floor(CAST(x AS DOUBLE)) >= -138061.0 AND floor(CAST(x AS DOUBLE)) <= 6589335.0
             THEN floor(CAST(x AS DOUBLE))
           ELSE 0.0
         END
-      )).m,
+      )) AS DOUBLE),
       'invalid': FALSE
     }
   END
@@ -906,13 +1029,13 @@ CREATE OR REPLACE TEMP MACRO sas_f_day(x) AS (
       OR floor(CAST(x AS DOUBLE)) < -138061.0 OR floor(CAST(x AS DOUBLE)) > 6589335.0
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {
-      'value': _sas_civil_ymd(_sas_day_to_greg(
+      'value': CAST(day(_sas_greg_date(
         CASE
           WHEN floor(CAST(x AS DOUBLE)) >= -138061.0 AND floor(CAST(x AS DOUBLE)) <= 6589335.0
             THEN floor(CAST(x AS DOUBLE))
           ELSE 0.0
         END
-      )).d,
+      )) AS DOUBLE),
       'invalid': FALSE
     }
   END
