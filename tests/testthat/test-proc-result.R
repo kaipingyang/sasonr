@@ -18,7 +18,9 @@ test_that("the result object has the fields of spec 12 and validates them", {
       "diag",
       "call",
       "obs",
-      "ods"
+      "ods",
+      "macros",
+      "plan"
     )
   )
   expect_identical(sasonr:::validate_sasonr_proc_result(r), r)
@@ -29,6 +31,9 @@ test_that("the result object has the fields of spec 12 and validates them", {
   bad(tables = list(data.frame(a = 1)))
   bad(out = list(data.frame(a = 1)))
   bad(out = list(a = data.frame(a = 1)))
+  bad(macros = "x")
+  bad(macros = c(a = NA_character_))
+  bad(plan = list())
   bad(listing = 1)
   bad(messages = NA_character_)
   bad(status = "done")
