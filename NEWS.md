@@ -35,8 +35,9 @@
   (`sas_f_length(NA)` is 1, not `NA`), the numeric missing value in a
   numeric one. In an argument that takes either type it gives the result
   both readings agree on (`sas_f_missing(NA)` is 1) and fails loud where
-  they differ (`CATS`, `LAG`, the value of `PUT`) instead of giving `"NA"` or
-  `NA`.
+  they differ (`CATS`, `LAG`) instead of giving `"NA"` or `NA`. The value of
+  `PUT` is read by the format: blank under a character format, the numeric
+  missing value otherwise.
   A character `NA` where a function takes a number is an error. `sas_f_lag()`
   of character values starts with the blank value `" "`, not `""`.
 

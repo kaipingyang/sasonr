@@ -338,6 +338,11 @@ test_that("a logical NA is read by the type of its argument", {
   expect_error(sas_f_cats(NA, "b"), class = "sasonr_unsupported")
   expect_error(sas_f_lag(c(NA, NA)), class = "sasonr_unsupported")
   expect_identical(sas_f_dif(c(NA, NA)), c(NA_real_, NA_real_))
+  expect_identical(sas_f_week(NA), sas_f_week(NA_real_))
+  # PUT: the format decides
+  expect_identical(sas_f_put(NA, "$3."), sas_f_put(" ", "$3."))
+  expect_identical(sas_f_put(NA, "8."), sas_f_put(NA_real_, "8."))
+  expect_identical(sas_f_put(c(NA, NA), sas_fmt_text("$char2.")), c("  ", "  "))
   # a logical vector with values and NA in a character argument fails loud
   expect_error(sas_f_upcase(c(TRUE, NA)), class = "sasonr_unsupported")
   # a character NA in a numeric argument is an error, not a blank

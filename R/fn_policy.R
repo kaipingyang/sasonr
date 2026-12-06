@@ -1218,13 +1218,15 @@ fn_layer_na_any <- function(vals, pos = seq_along(vals)) {
 
 # The argument types of the functions whose R arguments the inventory does not
 # describe (registry_arg_types()): LAG and DIF take the value and then n (the
-# inventory lists the suffix n first), PUT and INPUT are not in it.  NA: either
-# type.
+# inventory lists the suffix n first), PUT and INPUT are not in it (the value
+# of PUT is read by its format, fn_layer_na_call()), the date of WEEK is a
+# number.  NA: either type.
 fn_layer_arg_types <- list(
   lag = c(NA_character_, "num"),
   dif = c("num", "num"),
   put = c(NA_character_, "char"),
-  input = c("char", "char")
+  input = c("char", "char"),
+  week = c("num", "char")
 )
 
 # The values `vals` of the SAS arguments of `name` (one per SAS argument;

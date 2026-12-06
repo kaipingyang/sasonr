@@ -361,6 +361,16 @@ fn_layer_na_call <- function(name, f, vals, given) {
     }
     args
   }
+  # PUT: the format decides (a character format reads the blank value)
+  if (name == "put" && given[match("fmt", fml)]) {
+    fmt <- vals[[match("fmt", fml)]]
+    is_chr <- if (is.character(fmt)) {
+      startsWith(trimws(fmt[1]), "$")
+    } else {
+      isTRUE(fmt$char)
+    }
+    return(do.call(f, build(if (is_chr) "char" else "num")))
+  }
   args <- tryCatch(build(NULL), sasonr_na_either = function(e) e)
   if (!inherits(args, "sasonr_na_either")) {
     return(do.call(f, args))
