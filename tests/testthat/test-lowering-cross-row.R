@@ -99,3 +99,60 @@ test_that("sas_rt_recur_add() is linear in the number of rows", {
   t2 <- system.time(sas_rt_recur_add(rep(1, 8e5), 0, n = 8e5))[["elapsed"]]
   expect_lt(t2, 16 * max(t1, 0.01))
 })
+
+test_that("LAG of a character value starts with blanks of its length", {
+  code <- "
+data o;
+  length c1 $ 1 c3 $ 3;
+  input c1 $ c3 $ y;
+  j1 = '[' || lag(c1) || ']';
+  j3 = '[' || lag(c3) || ']';
+  j3b = '[' || lag2(c3) || ']';
+  if y > 1 then k3 = '[' || lag(c3) || ']';
+  datalines;
+a abc 1
+b de 2
+c f 3
+d ghi 2
+;
+run;
+data p; set o; m3 = '<' || lag(c3) || '>'; if y > 1 then q3 = '<' || lag(c3) || '>'; run;
+"
+  for (level in c("auto", "L3")) {
+    r <- sas_run(code, level = level)
+    expect_identical(r$work$o$j1, c("[ ]", "[a]", "[b]", "[c]"), info = level)
+    expect_identical(r$work$o$j3, c("[   ]", "[abc]", "[de ]", "[f  ]"), info = level)
+    expect_identical(r$work$o$j3b, c("[   ]", "[   ]", "[abc]", "[de ]"), info = level)
+    expect_identical(r$work$o$k3, c("", "[   ]", "[de ]", "[f  ]"), info = level)
+    expect_identical(r$work$p$m3, c("<   >", "<abc>", "<de >", "<f  >"), info = level)
+    expect_identical(r$work$p$q3, c("", "<   >", "<de >", "<f  >"), info = level)
+  }
+})
+
+test_that("LAG/DIF calls under IF are translated in time linear in the step", {
+  prog <- function(n) {
+    paste(
+      c(
+        "data o; set inp;",
+        sprintf(
+          "if y > %d then do; if x > 0 then l%d = lag(x); end; else m%d = dif(y);",
+          seq_len(n) %% 10,
+          seq_len(n),
+          seq_len(n)
+        ),
+        "run;"
+      ),
+      collapse = "\n"
+    )
+  }
+  inp <- tibble::tibble(x = c(1, -1, 2), y = c(1, 5, 9))
+  tr_time <- function(n) {
+    t <- system.time(tr <- sas_translate(prog(n), work = list(inp = inp)))[["elapsed"]]
+    expect_equal(tr$steps[[1]]$level, "L2")
+    t
+  }
+  tr_time(10)
+  t1 <- tr_time(25)
+  t2 <- tr_time(100)
+  expect_lt(t2, 16 * max(t1, 0.05))
+})

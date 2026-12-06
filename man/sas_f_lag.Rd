@@ -5,7 +5,7 @@
 \alias{sas_f_dif}
 \title{LAG and DIF over a whole vector}
 \usage{
-sas_f_lag(x, n = 1L)
+sas_f_lag(x, n = 1L, length = NULL)
 
 sas_f_dif(x, n = 1L)
 }
@@ -13,6 +13,9 @@ sas_f_dif(x, n = 1L)
 \item{x}{A numeric vector (\code{sas_f_lag()} also takes character vectors).}
 
 \item{n}{The lag: a whole number from 1 (LAG, LAG1) up.}
+
+\item{length}{For character values: their length in bytes. The first
+\code{n} results are blanks of this length (one blank when \code{NULL}).}
 }
 \value{
 A vector of the type of \code{x}, as long as \code{x}.
@@ -41,6 +44,8 @@ sas_f_lag(c(1, 2, 3))
 # NA 1 2
 sas_f_lag(c("a", "b"))
 # " " "a"
+sas_f_lag(c("abc", "de "), length = 3)
+# "   " "abc"
 sas_f_dif(c(1, 4, 9, NA, 25))
 # NA 3 5 NA NA
 }

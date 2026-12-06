@@ -914,6 +914,8 @@ by_keys_change <- function(...) {
 #'
 #' @param x A numeric vector (`sas_f_lag()` also takes character vectors).
 #' @param n The lag: a whole number from 1 (LAG, LAG1) up.
+#' @param length For character values: their length in bytes. The first
+#'   `n` results are blanks of this length (one blank when `NULL`).
 #' @return A vector of the type of `x`, as long as `x`.
 #' @family SAS operators and values
 #' @examples
@@ -921,13 +923,24 @@ by_keys_change <- function(...) {
 #' # NA 1 2
 #' sas_f_lag(c("a", "b"))
 #' # " " "a"
+#' sas_f_lag(c("abc", "de "), length = 3)
+#' # "   " "abc"
 #' sas_f_dif(c(1, 4, 9, NA, 25))
 #' # NA 3 5 NA NA
 #' @export
-sas_f_lag <- function(x, n = 1L) {
+sas_f_lag <- function(x, n = 1L, length = NULL) {
   x <- val_arg(x, "x", "sas_f_lag")
   n <- lag_n_arg(n, "sas_f_lag")
-  dplyr::lag(x, n, default = if (is.character(x)) " " else NA_real_)
+  dplyr::lag(x, n, default = lag_start(x, length))
+}
+
+# The values a LAG queue starts with: missing, or blanks of the length of
+# the character argument (one blank when it is not known).
+lag_start <- function(x, length = NULL) {
+  if (!is.character(x)) {
+    return(NA_real_)
+  }
+  strrep(" ", if (is.null(length)) 1L else length)
 }
 
 #' @rdname sas_f_lag
@@ -947,14 +960,16 @@ sas_f_dif <- function(x, n = 1L) {
 #' @param x The argument values, one per row.
 #' @param n The lag.
 #' @param run The rows where the call runs (logical, `TRUE` only counts).
+#' @param length For character values: their length (the queue starts with
+#'   blanks of this length).
 #' @export
 #' @keywords internal
-sas_rt_lag_on <- function(x, n, run) {
+sas_rt_lag_on <- function(x, n, run, length = NULL) {
   x <- val_arg(x, "x", "sas_f_lag")
   x <- on_rows(x, run)
   on <- which(rep_len(run %in% TRUE, length(x)))
   if (length(on)) {
-    x[on] <- dplyr::lag(x[on], n, default = if (is.character(x)) " " else NA_real_)
+    x[on] <- dplyr::lag(x[on], n, default = lag_start(x, length))
   }
   x
 }

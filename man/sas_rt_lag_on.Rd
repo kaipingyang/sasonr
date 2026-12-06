@@ -5,7 +5,7 @@
 \alias{sas_rt_dif_on}
 \title{LAG and DIF under a condition, for vectorised code}
 \usage{
-sas_rt_lag_on(x, n, run)
+sas_rt_lag_on(x, n, run, length = NULL)
 
 sas_rt_dif_on(x, n, run)
 }
@@ -15,6 +15,9 @@ sas_rt_dif_on(x, n, run)
 \item{n}{The lag.}
 
 \item{run}{The rows where the call runs (logical, \code{TRUE} only counts).}
+
+\item{length}{For character values: their length (the queue starts with
+blanks of this length).}
 }
 \description{
 A LAG or DIF call inside IF runs on the rows where its condition holds; its

@@ -694,9 +694,18 @@ gen_call <- function(e, cx) {
   if (!is.null(e$lag)) {
     x <- args[[1]]
     n <- as.integer(e$lag$n)
+    # LAG of a character value: the queue starts with blanks of the length of
+    # the argument
+    len <- if (e$lag$kind == "lag") {
+      ty <- tryCatch(expr_type(e$args[[1]], cx$an), error = function(err) NULL)
+      if (identical(ty$type, "char") && is.numeric(ty$len)) list(length = as.integer(ty$len))
+    }
     if (cx$mode == "row") {
       if (e$lag$kind == "lag") {
-        return(rlang::call2("sas_rt_lag", rlang::sym(".lags"), paste0("site", e$site), x, n))
+        return(cg_call(
+          "sas_rt_lag",
+          c(list(rlang::sym(".lags"), paste0("site", e$site), x, n), len)
+        ))
       }
       # the place of the call for the data error of a difference too large
       return(cg_call(
@@ -710,15 +719,13 @@ gen_call <- function(e, cx) {
     run <- cx$run_guard
     if (!is.null(run)) {
       # under IF: the queue holds the values of the rows where the call runs
-      return(rlang::call2(
-        if (e$lag$kind == "lag") "sas_rt_lag_on" else "sas_rt_dif_on",
-        x,
-        n,
-        rlang::sym(run)
-      ))
+      if (e$lag$kind == "lag") {
+        return(cg_call("sas_rt_lag_on", c(list(x, n, rlang::sym(run)), len)))
+      }
+      return(rlang::call2("sas_rt_dif_on", x, n, rlang::sym(run)))
     }
     if (e$lag$kind == "lag") {
-      return(rlang::call2("sas_f_lag", x, n))
+      return(cg_call("sas_f_lag", c(list(x, n), len)))
     }
     return(rlang::call2("sas_f_dif", x, n))
   }

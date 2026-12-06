@@ -4,7 +4,7 @@
 \alias{sas_rt_lag}
 \title{LAG queue for row-wise (L3) code; one queue per call site}
 \usage{
-sas_rt_lag(state, key, value, n = 1L)
+sas_rt_lag(state, key, value, n = 1L, length = NULL)
 }
 \description{
 LAG queue for row-wise (L3) code; one queue per call site

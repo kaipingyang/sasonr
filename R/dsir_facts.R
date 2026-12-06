@@ -531,31 +531,50 @@ dsir_level <- function(facts, an) {
   if (length(facts$conditional$lag)) {
     # under conditions on the current row only (outside loops): the queue
     # advances on the rows where the call runs (a lag over those rows);
-    # every branch that leads to the call tests values of the current row
+    # every branch that leads to the call tests values of the current row.
+    # The branches that do not ("bad") are found once, and the blocks they
+    # lead to in one walk from all of them (time linear in the graph).
     state <- facts$cross_row_live
+    ids <- names(blocks)
+    bad <- vapply(
+      ids,
+      function(p) {
+        t <- blocks[[p]]$term
+        if (!identical(t$term, "branch") || isTRUE(t$eof)) {
+          return(FALSE)
+        }
+        evs <- facts$events[[p]]
+        uses <- if (length(evs)) evs[[length(evs)]]$uses
+        has_lag_call(t$cond) || any(uses %in% state)
+      },
+      NA
+    )
+    tainted <- bad
+    if (any(bad)) {
+      # successors as block positions, matched once
+      sl <- facts$succ[ids]
+      to <- match(unlist(sl, use.names = FALSE), ids)
+      from <- rep(seq_along(ids), lengths(sl))
+      keep <- !is.na(to)
+      nxt <- split(to[keep], factor(from[keep], levels = seq_along(ids)))
+      seen <- logical(length(ids))
+      todo <- unlist(nxt[bad], use.names = FALSE)
+      while (length(todo)) {
+        b <- unique(todo[!seen[todo]])
+        if (!length(b)) {
+          break
+        }
+        seen[b] <- TRUE
+        todo <- unlist(nxt[b], use.names = FALSE)
+      }
+      tainted <- bad | seen
+    }
+    names(tainted) <- ids
     cond_ok <- all(vapply(
       facts$conditional$lag,
       function(id) {
         lb <- facts$lags$block[facts$lags$id == id][1]
-        if (is.na(lb) || !is.null(blocks[[lb]]$loop)) {
-          return(FALSE)
-        }
-        guards <- Filter(
-          function(p) {
-            identical(blocks[[p]]$term$term, "branch") && (p == lb || lb %in% reach(p))
-          },
-          names(blocks)
-        )
-        !any(vapply(
-          guards,
-          function(p) {
-            evs <- facts$events[[p]]
-            uses <- if (length(evs)) evs[[length(evs)]]$uses
-            !isTRUE(blocks[[p]]$term$eof) &&
-              (has_lag_call(blocks[[p]]$term$cond) || any(uses %in% state))
-          },
-          NA
-        ))
+        !is.na(lb) && is.null(blocks[[lb]]$loop) && !tainted[[lb]]
       },
       NA
     ))

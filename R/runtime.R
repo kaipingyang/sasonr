@@ -1791,10 +1791,11 @@ sas_f_hms <- function(h, m, s) h * 3600 + m * 60 + s
 #' LAG queue for row-wise (L3) code; one queue per call site
 #' @export
 #' @keywords internal
-sas_rt_lag <- function(state, key, value, n = 1L) {
+sas_rt_lag <- function(state, key, value, n = 1L, length = NULL) {
   q <- state[[key]]
   if (is.null(q)) {
-    q <- rep(list(if (is.character(value)) "" else NA_real_), n)
+    # character values: blanks of the length of the argument (`length`)
+    q <- rep(list(if (is.character(value)) strrep(" ", length %||% 0L) else NA_real_), n)
   }
   state[[key]] <- c(q[-1L], list(value))
   q[[1L]]

@@ -251,7 +251,7 @@ classify_step <- function(an) {
           add3("conditional LAG/DIF (queue updated only when executed)")
         } else {
           # decided after the scan, when the carried variables are known
-          sc$cond_lags <- c(sc$cond_lags, list(sc$conds))
+          env_append(sc, "cond_lags", sc$conds)
         }
       }
       if (x$node == "array_ref") add3("array references")
