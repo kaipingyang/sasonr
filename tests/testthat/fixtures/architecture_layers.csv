@@ -95,6 +95,7 @@ sql_dictionary.R,engine
 sql_exec.R,engine
 sql_join_order.R,engine
 sql_expr.R,engine
+sql_macros.R,engine
 sql_runtime.R,engine
 sql_stmt.R,engine
 ods_table.R,engine
