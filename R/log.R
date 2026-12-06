@@ -1002,7 +1002,7 @@ log_emit_reads <- function(eng, tr) {
   if (identical(tr$reasons, "PROC UNIVARIATE")) {
     rt$reads <- list()
   }
-  print <- identical(tr$reasons, "PROC PRINT")
+  print <- identical(tr$reasons, "PROC PRINT") || isTRUE(rt$no_obs_note)
   # the data sets a hash object loaded come first
   hash_first <- order(!vapply(rt$reads, function(r) isTRUE(r$hash), NA))
   for (r in rt$reads[hash_first]) {

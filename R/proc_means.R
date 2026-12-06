@@ -1146,6 +1146,19 @@ means_types_wanted <- function(sp, k, for_print) {
 # WHERE), `sp` the specification built by the translator.
 means_compute <- function(df, sp) {
   events <- character()
+  if (nrow(df) == 0L) {
+    # an empty data set: no printed output, the NOTE "No observations in data
+    # set"; with CLASS, BY, OUTPUT, WHERE or NOPRINT not known
+    rt <- rt_diag()
+    where <- any(vapply(rt$reads, function(r) !is.null(r$where), NA))
+    if (length(sp$class) || !is.null(sp$by) || length(sp$outputs) || !sp$print || where) {
+      abort_unsupported(
+        "PROC MEANS of a data set without observations with CLASS, BY, OUTPUT, WHERE or NOPRINT"
+      )
+    }
+    rt$no_obs_note <- TRUE
+    return(list(tables = list(), data = list(), events = events))
+  }
   cn <- vapply(sp$class, `[[`, "", "name")
   k <- length(cn)
   info <- sp$info
