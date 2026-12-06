@@ -323,9 +323,12 @@ src_latin1_check <- function(code) {
   keep[as.character(stmt) %in% titled] <- FALSE
   live <- paste(tok$text[keep], collapse = "")
   fns <- paste0(
-    "\\b(k?upcase|k?lowcase|k?propcase|upper|lower|any(alnum|alpha|cntrl|graph|lower|print|punct|space|upper|first|name)|",
-    "not(alnum|alpha|cntrl|graph|lower|print|punct|space|upper|first|name)|k?compress|prx[a-z]+)\\s*\\(|",
-    "\\$upcase"
+    # case mapping (UPCASE, %QUPCASE, $UPCASE., INVALUE (UPCASE) ...) anywhere;
+    # character classes and the I modifier of the search functions
+    "\\b[kq]?(upcase|lowcase|propcase)\\b|",
+    "\\b(upper|lower|any(alnum|alpha|cntrl|graph|lower|print|punct|space|upper|first|name)|",
+    "not(alnum|alpha|cntrl|graph|lower|print|punct|space|upper|first|name)|k?compress|prx[a-z]+|",
+    "k?index[cw]?|find[cw]?|count[cw]?|k?compare|k?scan|k?verify)\\s*\\("
   )
   if (
     grepl("[\u0080-\u009f]", live, perl = TRUE) && grepl(fns, live, ignore.case = TRUE, perl = TRUE)

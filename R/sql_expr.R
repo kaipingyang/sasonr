@@ -621,6 +621,10 @@ sql_lower_subquery <- function(e, ctx) {
     ctx$row <- row
     on.exit(ctx$row <- NA_integer_)
     n0 <- log_mark(eng)
+    # the row order of a subquery in an expression does not reach the rows
+    # of the enclosing query (sql_query_ordered())
+    order_flag <- eng$sql_join_order_unknown
+    on.exit(eng$sql_join_order_unknown <- order_flag, add = TRUE)
     res <- sql_query(e$query, eng, outer = ctx)
     list(res = res, quiet = log_mark(eng) == n0)
   }

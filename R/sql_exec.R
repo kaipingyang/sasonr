@@ -142,6 +142,16 @@ sql_table_rel_build <- function(src, eng, outer) {
     keep <- sas_true(sql_eval(sql_from_ds_expr(o$where, rel), ctx))
     rel <- sql_rel_rows(rel, which(keep))
   }
+  # a WORK data set read whole, without data set options: its number of
+  # observations and record length (sql_join_rels(); any later selection of
+  # rows by sql_rel_rows() drops `base`)
+  if (
+    is.null(dict) &&
+      (is.null(src$libref) || identical(tolower(src$libref), "work")) &&
+      length(o) == 0L
+  ) {
+    rel$base <- list(nobs = nrow(d), recl = sum(vapply(cols, function(c) as.integer(c$len), 1L)))
+  }
   # FIRSTOBS=/OBS= on the rows after WHERE=, then INOBS=
   if (!is.null(o$firstobs) || !is.null(o$obs)) {
     rel <- sql_rel_rows(rel, ds_obs_rows(nrow(rel$data), o$firstobs, o$obs))
@@ -563,10 +573,24 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   li <- pr$l
   ri <- pr$r
   # an inner join without equality keys (a nested loop): which table is
-  # the outer loop is chosen by a rule not implemented (the order of the rows
-  # of a join without ORDER BY is not defined); flag a result whose order
-  # depends on it (sql_stmt_select())
-  if (length(keys_l) == 0 && type %in% c("inner", "cross") && is.unsorted(ri[order(li, ri)])) {
+  # the outer loop follows a rule not implemented (the order of the rows of a
+  # join without ORDER BY is not defined); flag a result whose order depends
+  # on it (sql_stmt_select()).  Two WORK data sets read whole, with as many
+  # observations and the same record length, joined without a condition,
+  # loop over the left one.
+  same_shape <- length(residual) == 0L &&
+    !is.null(l$base) &&
+    !is.null(r$base) &&
+    l$base$nobs == r$base$nobs &&
+    l$base$recl == r$base$recl &&
+    nl == l$base$nobs &&
+    nr == r$base$nobs
+  if (
+    length(keys_l) == 0 &&
+      type %in% c("inner", "cross") &&
+      !same_shape &&
+      is.unsorted(ri[order(li, ri)])
+  ) {
     eng$sql_join_order_unknown <- TRUE
   }
   if (type %in% c("left", "full")) {
@@ -1267,6 +1291,7 @@ sql_select <- function(q, eng, outer) {
       if (length(group) > 0) {
         rel$ordered <- FALSE
         remerge_big <- any(tabulate(gid) >= 3L)
+        if (remerge_big) rel$data[[".sql_remerge_gid"]] <- gid
       }
     } else {
       rel <- sql_rel_rows(rel, first)
@@ -1386,6 +1411,19 @@ sql_select <- function(q, eng, outer) {
     cols = out_cols,
     ordered = isTRUE(rel$ordered) || (grouped && !remerge)
   )
+  # the order within a remerged group of three rows or more matters only when
+  # its output rows differ
+  if (remerge_big) {
+    g <- rel$data[[".sql_remerge_gid"]]
+    big <- g %in% which(tabulate(g) >= 3L)
+    remerge_big <- any(big) &&
+      vctrs::vec_unique_count(vctrs::vec_cbind(
+        .g = g[big],
+        vctrs::vec_slice(out$data, big),
+        .name_repair = "minimal"
+      )) >
+        length(unique(g[big]))
+  }
   # ORDER BY keys are computed on the pre-projection rows
   okeys <- NULL
   if (length(order) > 0) {

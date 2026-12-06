@@ -171,6 +171,49 @@ test_that("PROC SQL rows whose order is not known fail loud in reports and data 
   )
 })
 
+test_that("PROC SQL row order: what stays allowed", {
+  base <- "data a; do x = 1, 5, 9; output; end; run; data b; do y = 0, 4; output; end; run;"
+  # a right table of one row, a result of one row
+  expect_identical(
+    sas_run(paste(base, "data one; y = 7; run; proc sql; select x, y from a, one; quit;"))$status,
+    "ok"
+  )
+  expect_identical(
+    sas_run(paste(base, "proc sql; select x, y from a, b where x = 1 and y = 0; quit;"))$status,
+    "ok"
+  )
+  # a join inside an IN subquery does not reach the enclosing query
+  expect_identical(
+    sas_run(paste(
+      base,
+      "proc sql; select x from a where x in (select x from a, b where x > y); quit;"
+    ))$status,
+    "ok"
+  )
+  # two WORK data sets of as many rows and the same record length
+  expect_identical(
+    sas_run(paste(
+      base,
+      "data c; do z = 2, 3, 4; output; end; run;",
+      "proc sql; create table j as select x, z from a, c; quit;"
+    ))$status,
+    "ok"
+  )
+  # a remerged group of two rows, and groups whose output rows are the same
+  rem <- "data t; input g $ v; datalines;\nA 1\nA 2\nB 3\nB 3\nB 3\n;\nrun;"
+  expect_identical(
+    sas_run(paste(rem, "proc sql; select g, v, sum(v) as s from t group by g; quit;"))$status,
+    "ok"
+  )
+  expect_identical(
+    sas_run(paste(
+      rem,
+      "proc sql; select g, v, count(*) as n from t where g = 'A' group by g; quit;"
+    ))$status,
+    "ok"
+  )
+})
+
 test_that("a NOT NULL column constraint is not supported", {
   expect_error(
     sas_run("proc sql; create table t (a char(5) not null); quit;"),
@@ -194,6 +237,15 @@ test_that("source text marked LATIN1 keeps the bytes 0x80-0x9F as their own char
   code <- "data a; x = upcase('x\x9a'); run;"
   Encoding(code) <- "latin1"
   expect_error(sas_run(code), class = "sasonr_unsupported")
+  for (stmt in c(
+    "%let m = %qupcase(x\x9a);",
+    "data a; x = indexc('x\x9a', 'S'); run;",
+    "data a; x = find('x\x9a', 'S', 'i'); run;"
+  )) {
+    code <- stmt
+    Encoding(code) <- "latin1"
+    expect_error(sas_run(code), class = "sasonr_unsupported")
+  }
   # in a comment it does not matter
   code <- "/* a\x96b */ data a; x = upcase('x'); run;"
   Encoding(code) <- "latin1"
