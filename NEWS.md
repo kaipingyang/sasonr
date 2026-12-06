@@ -38,6 +38,20 @@
   the code (outside comments) of a program that changes case or tests
   character classes fails loud; pass text of another code page in UTF-8.
 
+* PROC SQL `UNION`, `EXCEPT`, `INTERSECT`, `DISTINCT`, `GROUP BY` and
+  equi-joins compare rows by their exact values. Two numbers that differ in
+  the last bits (`0.1 + 0.2` and `0.3`) are no longer one row, rows whose
+  character values contain the bytes 01x or 02x stay apart, and special
+  missing values never equal a number near -1.7E308. `EXCEPT ALL` and
+  `INTERSECT ALL` return their rows sorted.
+
+* PROC SQL moment statistics (`SUM()`, `MEAN()`, `STD()` and the others) of
+  groups whose rows have no defined order (`GROUP BY` on a data set not
+  sorted by the group columns, a join, a view) are approximate: strict mode
+  stops with `sasonr_strict_error` as before, and with
+  `options(sasonr.strict = FALSE)` they are computed in the order of the
+  rows.
+
 * Character values that go on with a byte below the blank (01x to 1Fx) sort
   and compare as if the shorter value were padded with blanks: `'a' || '02'x`
   is less than `'a'`. This applies to comparisons, sorting (BY groups,
