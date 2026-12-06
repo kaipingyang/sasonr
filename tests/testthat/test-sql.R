@@ -426,7 +426,7 @@ test_that("OUTOBS= limits the result; GROUP BY without summary functions orders"
     "create table o as select id from a;",
     "quit;",
     "proc sql;",
-    "create table g as select id, g from a group by g;",
+    "create table g as select g from a group by g;",
     "quit;"
   ))
   expect_equal(r$work$o$id, c(1, 2))
@@ -705,7 +705,14 @@ test_that("CREATE TABLE records the sort information of ORDER BY, one-column GRO
   )
   expect_identical(sb("select id, x*2 as y from a order by y")[["by"]], "y")
   expect_identical(sb("select * from a order by x*2")[["sorted"]], "NO")
-  expect_identical(sb("select x from a order by id")[["sorted"]], "NO")
+  # (rows of equal ORDER BY keys differ: their order through the strict gate)
+  expect_identical(
+    withr::with_options(
+      list(sasonr.strict = FALSE),
+      suppressWarnings(sb("select x from a order by id"))
+    )[["sorted"]],
+    "NO"
+  )
   expect_identical(
     sb("select id, sum(x) as s from a group by id"),
     c(sorted = "YES", by = "id", opt = "TRUE")
