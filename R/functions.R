@@ -400,11 +400,21 @@ findc_vec <- function(s, cs, mods, start) {
     cs[tm] <- chr_rtrim(cs[tm])
   }
   fold <- grepl("i", md, fixed = TRUE)
+  neg <- grepl("[kv]", md)
+  if (chr_one_set_ok(s, cs, md)) {
+    len <- nchar(s, "bytes")
+    miss <- is.na(st)
+    st[miss] <- if (grepl("b", md[1L], fixed = TRUE)) -len[miss] else 1
+    cls <- ascii_set_class(cs[1L], md[1L], neg[1L])
+    if (is.null(cls)) {
+      return(out)
+    }
+    return(class_pos_ascii(s, NULL, FALSE, trunc(st), cls = cls))
+  }
   ch <- chr_chars(s)
   set <- chr_chars(cs)
   row <- ch$row
   hit <- chr_in_set(ch, set, md, fold)
-  neg <- grepl("[kv]", md)
   hit <- xor(hit, neg[row])
   len <- tabulate(row, n)
   miss <- is.na(st)
@@ -761,11 +771,48 @@ sas_f_countc <- function(x, chars = "", mods = "") {
   if (any(grepl("[kv]", md) & grepl(" ", cs, fixed = TRUE) & grepl("[^ ]", cs))) {
     abort_unsupported("COUNTC with the K or V modifier and a blank in the character list")
   }
+  if (chr_one_set_ok(s, cs, md)) {
+    cls <- ascii_set_class(cs[1L], md[1L], grepl("[kv]", md[1L]))
+    if (is.null(cls)) {
+      return(numeric(n))
+    }
+    return(as.numeric(stringi::stri_count_regex(s, cls)))
+  }
   ch <- chr_chars(s)
   hit <- chr_in_set(ch, chr_chars(cs), md, grepl("i", md, fixed = TRUE))
   # K and V count the characters that are not in the list
   hit <- xor(hit, grepl("[kv]", md)[ch$row])
   as.numeric(tabulate(ch$row[hit], n))
+}
+
+# The ASCII characters (codes 1 to 127) that one character list `cs` and one
+# modifier string `md` (lower case) select, as chr_in_set() decides for the
+# characters of a value (I: either case; `negate`: the other characters), as
+# a regular-expression character class; NULL when there are none.  The fast
+# paths of COUNTC and FINDC on ASCII values with one list and one modifier
+# string use it.
+ascii_set_class <- function(cs, md, negate) {
+  ch <- chr_chars(intToUtf8(1:127))
+  hit <- chr_in_set(ch, chr_chars(cs), md, grepl("i", md, fixed = TRUE))
+  if (negate) {
+    hit <- !hit
+  }
+  if (!any(hit)) {
+    return(NULL)
+  }
+  regex_char_class(intToUtf8(ch$cp[hit], multiple = TRUE))
+}
+
+# One list and one modifier string for all values, all of them ASCII text
+# without missing values (the fast paths of COUNTC and FINDC).
+chr_one_set_ok <- function(s, cs, md) {
+  n <- length(s)
+  n > 0L &&
+    class_pos_ascii_ok(s) &&
+    is.character(cs) &&
+    class_pos_ascii_ok(cs[1L]) &&
+    all(cs == cs[1L]) &&
+    all(md == md[1L])
 }
 
 scan_default_dlm <- " !$%&()*+,-./;<^|"
@@ -1044,9 +1091,17 @@ sas_f_propcase <- function(x, dlm = " /-(.\t") {
     return(character())
   }
   low <- tolower(s)
+  d <- a[[2]]
+  # ASCII values and one ASCII delimiter list: the first character and every
+  # character after a delimiter in upper case, by one regular expression
+  if (chr_one_set_ok(s, d, "")) {
+    after <- if (nzchar(d[1L])) {
+      paste0("|(?<=", regex_char_class(chars_of(d[1L])), ")")
+    }
+    return(gsub(paste0("(?:^", after, ")([a-z])"), "\\U\\1", low, perl = TRUE))
+  }
   ch <- chr_chars(low)
   len <- tabulate(ch$row, n)
-  d <- a[[2]]
   if (!is.character(d) && any(len > 0L)) {
     stop("non-character argument", call. = FALSE)
   }
@@ -1149,6 +1204,12 @@ class_pos <- function(x, mods, negate, start) {
   if (wide_mode && length(rows)) {
     s[rows] <- class_pos_wide_check(s[rows], rows, mods)
   }
+  # ASCII values without missing ones: one regular-expression search per value
+  if (!wide_mode && length(rows) && class_pos_ascii_ok(s[rows])) {
+    out[rows] <- class_pos_ascii(s[rows], set, negate, st[rows])
+    out[big] <- NA_real_
+    return(out)
+  }
   ch <- chr_chars(s[rows], wide_mode)
   row <- rows[ch$row]
   cp <- ch$cp
@@ -1180,7 +1241,39 @@ class_pos <- function(x, mods, negate, start) {
   out
 }
 
-# The characters of each value at once: list(row, cp, lead) with the value
+# class_pos() for character values that are all ASCII and none missing.
+class_pos_ascii_ok <- function(s) {
+  is.character(s) && !anyNA(s) && !any(chr_wide(s))
+}
+
+# The position of the first character of the class (`set`; any other
+# character when `negate`) at or after position st (st > 0), or of the last
+# one at or before position -st (st < 0); 0 when there is none or st is 0.
+# `st` is whole and not missing; the values are ASCII, one byte a character.
+# `cls`: the class as a regular expression instead of `set` and `negate`.
+class_pos_ascii <- function(s, set, negate, st, cls = regex_char_class(set, negate)) {
+  out <- numeric(length(s))
+  len <- nchar(s, "bytes")
+  fw <- which(st > 0 & st <= len)
+  if (length(fw)) {
+    p <- st[fw]
+    one <- p == 1
+    sub <- s[fw]
+    sub[!one] <- substr(sub[!one], p[!one], len[fw][!one])
+    m <- stringi::stri_locate_first_regex(sub, cls)[, 1L]
+    hit <- !is.na(m)
+    out[fw[hit]] <- m[hit] + p[hit] - 1
+  }
+  bw <- which(st < 0 & len > 0)
+  if (length(bw)) {
+    q <- pmin(-st[bw], len[bw])
+    sub <- substr(s[bw], 1L, q)
+    m <- stringi::stri_locate_last_regex(sub, cls)[, 1L]
+    hit <- !is.na(m)
+    out[bw[hit]] <- m[hit]
+  }
+  out
+}
 # index, the code point and the position of the character (its first byte
 # when `bytes`; a missing value is one character of code point -1).
 chr_chars <- function(s, bytes = FALSE) {
