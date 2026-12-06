@@ -1106,6 +1106,15 @@ char_value <- function(x, len) {
     )
   }
   x <- chr_blank_na(x)
+  if (length(len) == 1L && !is.null(d <- chr_distinct(x))) {
+    # ASCII values: each distinct value once; values already at their
+    # length stay as they are
+    p <- char_pad_ascii(d$u, len)
+    if (is.null(p)) {
+      return(x)
+    }
+    return(chr_distinct_map(d, p))
+  }
   wide <- chr_wide(x)
   if (any(wide)) {
     return(sas_char_bytes(x, len, wide))
@@ -1114,11 +1123,19 @@ char_value <- function(x, len) {
     x <- substr(x, 1L, len)
     return(paste0(x, strrep(" ", pmax(0L, len - nchar(x)))))
   }
+  char_pad_ascii(x, len) %||% paste0(x)
+}
+
+# ASCII values (no NA) cut or padded to one length; NULL when every value
+# has that length already.
+char_pad_ascii <- function(x, len) {
   # ASCII values: cut only when a value is longer than `len`
   n <- nchar(x)
   if (any(n > len)) {
     x <- substr(x, 1L, len)
     n <- pmin(n, len)
+  } else if (all(n == len)) {
+    return(NULL)
   }
   k <- pmax(0L, len - n)
   # short lengths: the blanks are looked up (strrep() per value is slower)

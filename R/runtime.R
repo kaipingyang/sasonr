@@ -122,7 +122,36 @@ miss_text <- function(code) {
 
 # The value without its trailing blanks (the blanks that pad a character
 # variable to its length).
-chr_rtrim <- function(x) sub(" +$", "", x)
+chr_rtrim <- function(x) {
+  d <- chr_distinct(x)
+  if (is.null(d)) {
+    return(sub(" +$", "", x))
+  }
+  chr_distinct_map(d, sub(" +$", "", d$u, perl = TRUE))
+}
+
+# The distinct values of a plain character vector (no attributes) whose
+# values are all ASCII (NA allowed): `u`, the distinct values in order of
+# first appearance, and `i`, the position in `u` of each value (NULL when all
+# values are distinct: `u` is then the vector itself).  A per-value function
+# runs once per distinct value (a padded column repeats few values); without
+# a byte outside ASCII equal strings are the same string, so the result of
+# each value is the result of its distinct value.  NULL for short vectors,
+# vectors with attributes and vectors with a byte outside ASCII.
+chr_distinct <- function(x) {
+  if (!is.character(x) || length(x) < 32L || !is.null(attributes(x))) {
+    return(NULL)
+  }
+  u <- unique(x)
+  if (!all(stringi::stri_enc_isascii(u), na.rm = TRUE)) {
+    return(NULL)
+  }
+  list(u = u, i = if (length(u) < length(x)) match(x, u))
+}
+
+# The values of a per-distinct-value result `r` (one element per `d$u`)
+# spread to all values.
+chr_distinct_map <- function(d, r) if (is.null(d$i)) r else r[d$i]
 
 # The data set with chr_rtrim() applied to its character columns (what
 # dplyr::mutate(df, dplyr::across(dplyr::where(is.character), chr_rtrim))
@@ -166,6 +195,14 @@ chr_wide <- function(x) {
   # one value (row-wise code): its bytes, without compiling the pattern
   if (length(x) == 1L && is.character(x) && !is.na(x)) {
     return(any(charToRaw(x) > chr_ascii_max))
+  }
+  if (is.character(x)) {
+    # a byte test without a pattern (NA: no byte outside ASCII)
+    w <- !stringi::stri_enc_isascii(x)
+    if (anyNA(w)) {
+      w[is.na(w)] <- FALSE
+    }
+    return(w)
   }
   grepl("[^\\x01-\\x7f]", x, perl = TRUE, useBytes = TRUE)
 }
@@ -212,6 +249,10 @@ chr_utf8 <- function(x) {
 
 # Number of bytes of each value (the storage length of a character value).
 chr_bytes <- function(x) {
+  d <- chr_distinct(x)
+  if (!is.null(d)) {
+    return(chr_distinct_map(d, nchar(d$u)))
+  }
   wide <- chr_wide(x) & !is.na(x)
   if (!any(wide)) {
     return(nchar(x))
@@ -373,6 +414,40 @@ recycle2 <- function(a, b) {
 }
 
 chr_cmp <- function(a, b) {
+  # two plain ASCII values (row-wise code): the bytes, the shorter value
+  # padded with blanks
+  if (length(a) == 1L && length(b) == 1L && chr_ascii1(a) && chr_ascii1(b)) {
+    return(chr_cmp1(a, b))
+  }
+  # many values against one: once per distinct value
+  if (length(b) == 1L && !is.null(d <- chr_distinct(a)) && !is.null(d$i)) {
+    return(chr_distinct_map(d, chr_cmp_vec(d$u, b)))
+  }
+  if (length(a) == 1L && !is.null(d <- chr_distinct(b)) && !is.null(d$i)) {
+    return(chr_distinct_map(d, chr_cmp_vec(a, d$u)))
+  }
+  chr_cmp_vec(a, b)
+}
+
+chr_cmp1 <- function(a, b) {
+  ra <- charToRaw(a)
+  rb <- charToRaw(b)
+  na <- length(ra)
+  nb <- length(rb)
+  if (na < nb) {
+    ra <- c(ra, rep(chr_blank_raw, nb - na))
+  } else if (nb < na) {
+    rb <- c(rb, rep(chr_blank_raw, na - nb))
+  }
+  k <- which(ra != rb)
+  if (!length(k)) {
+    return(0L)
+  }
+  k <- k[1L]
+  if (ra[k] < rb[k]) -1L else 1L
+}
+
+chr_cmp_vec <- function(a, b) {
   # NA is the blank value
   ab <- recycle2(chr_rtrim(chr_blank_na(a)), chr_rtrim(chr_blank_na(b)))
   a <- ab[[1]]
