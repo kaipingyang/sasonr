@@ -8,7 +8,7 @@
 # kind, value, line and column; tokens_semantic() gives that stream back.
 #
 # Contract: paste0(tok$text, collapse = "") is the source exactly, where the
-# source is `paste(code, collapse = "\n")` converted with enc2utf8() (a latin1
+# source is `paste(code, collapse = "\n")` converted with src_utf8() (a latin1
 # string comes back as the same characters in UTF-8).
 #
 # Positions. `line` and `col` count characters with carriage returns removed,
@@ -33,7 +33,7 @@ trivia_kinds <- c("ws", "newline", "comment")
 
 sas_tokens <- function(code) {
   code <- paste(code, collapse = "\n")
-  orig <- utf8ToInt(enc2utf8(code))
+  orig <- utf8ToInt(src_utf8(code))
   keep <- orig != 13L
   cp <- orig[keep]
   opos <- which(keep) # original index of each stripped position

@@ -1895,8 +1895,9 @@ sas_rt_untranslated <- function(what, line) {
 }
 
 engine_program <- function(eng, code) {
+  src_latin1_check(code)
   # %INCLUDE files inlined; their lines are not echoed (source_map.R)
-  src <- src_include_expand(paste(code, collapse = "\n"))
+  src <- src_include_expand(paste(src_utf8(code), collapse = "\n"))
   text <- src$text
   log_program(eng, text)
   if (any(src$level > 0L)) {

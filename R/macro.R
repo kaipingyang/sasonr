@@ -359,7 +359,7 @@ is_ws_cp <- function(c) c %in% c(32L, 9L, 10L, 11L, 12L, 13L, 160L)
 # A source: code points plus a cursor (an environment, so it is shared).
 mp_src <- function(text, line_of = NULL) {
   src <- new.env(parent = emptyenv())
-  src$cp <- utf8ToInt(enc2utf8(text))
+  src$cp <- utf8ToInt(src_utf8(text))
   src$cp <- src$cp[src$cp != 13L]
   src$n <- length(src$cp)
   src$i <- 1L

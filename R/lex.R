@@ -80,7 +80,7 @@ sas_lex <- function(text, lossless = FALSE) {
     return(sas_tokens(text))
   }
   text <- paste(text, collapse = "\n")
-  cp <- utf8ToInt(enc2utf8(text))
+  cp <- utf8ToInt(src_utf8(text))
   cp <- cp[cp != 13L] # normalise CRLF
   n <- length(cp)
   # tibble::new_tibble(): the same object as tibble::tibble(), without its
