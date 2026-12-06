@@ -24,7 +24,15 @@ items <- c(
   lapply(pkg$vignettes$name, function(x) list(kind = "article", name = x)),
   lapply(pkg$topics$name, function(x) list(kind = "topic", name = x))
 )
-chunks <- split(items, (seq_along(items) - 1L) %% cores)
+# The articles share one source directory (pkgdown copies their images through
+# fixed temporary names there), so one process renders all of them; the home
+# page and the reference topics are dealt to the other processes.
+is_article <- vapply(items, function(x) x$kind == "article", TRUE)
+others <- items[!is_article]
+chunks <- c(
+  list(items[is_article]),
+  split(others, (seq_along(others) - 1L) %% max(cores - 1L, 1L))
+)
 
 worker <- function(src, ov, ch) {
   library(pkgdown)
