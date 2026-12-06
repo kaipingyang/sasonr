@@ -3994,7 +3994,7 @@ sas_rt_sort_values <- function(vals) {
     chr_wide_gate("sortc")
   }
   if (is.character(v)) {
-    return(as.list(v[order(chr_rtrim(v), method = "radix")]))
+    return(as.list(v[order(chr_order_key(v), method = "radix")]))
   }
   codes <- sas_miss_code(v)
   as.list(v[order(ifelse(is.na(codes), 99L, codes), ifelse(is.na(v), 0, v), method = "radix")])

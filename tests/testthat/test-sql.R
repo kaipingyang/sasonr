@@ -265,7 +265,33 @@ test_that("character values sort as if padded with blanks", {
   expect_identical(sub(" +$", "", r$work$o$c1), sub(" +$", "", want[c(2, 1, 3, 4)]))
   expect_identical(r$work$c$lt, 1)
   expect_identical(r$work$c$gt, 1)
-  expect_identical(chr_order_key(c("a", "a\002", NA)), c("a ", "a\002", NA))
+  k <- chr_order_key(c("a", "a\002", "a  b", "a \001", "", NA, "a"))
+  expect_identical(
+    order(k, method = "radix"),
+    c(5L, 2L, 4L, 1L, 7L, 3L, 6L)
+  )
+  expect_identical(k[1], k[7])
+})
+
+test_that("PROC SQL MIN and MAX of character values and CALL SORTC pad with blanks", {
+  r <- run_sql(c(
+    "data a; length g $1 c $4;",
+    "g = 'x'; c = 'a'; output; g = 'x'; c = 'a' || '02'x; output;",
+    "g = 'x'; c = ' '; output; g = 'y'; c = 'b'; output; g = 'z'; c = ' '; output;",
+    "run;",
+    "proc sql;",
+    "create table m as select g, min(c) as lo, max(c) as hi from a group by g;",
+    "create table m1 as select min(c) as lo, max(c) as hi from a;",
+    "quit;"
+  ))
+  expect_identical(sub(" +$", "", r$work$m$lo[1:2]), c("a\002", "b"))
+  expect_identical(sub(" +$", "", r$work$m$hi[1:2]), c("a", "b"))
+  expect_identical(sub(" +$", "", r$work$m1$lo), "a\002")
+  expect_identical(sub(" +$", "", r$work$m1$hi), "b")
+  expect_identical(
+    unlist(sas_rt_sort_values(list("a", "a\002", "b"))),
+    c("a\002", "a", "b")
+  )
 })
 
 test_that("special missing values never equal a number", {

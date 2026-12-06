@@ -55,8 +55,9 @@
 * Character values that go on with a byte below the blank (01x to 1Fx) sort
   and compare as if the shorter value were padded with blanks: `'a' || '02'x`
   is less than `'a'`. This applies to comparisons, sorting (BY groups,
-  `ORDER BY`, set operations, `DISTINCT`) and the PROC SQL comparisons with
-  `ANY` and `ALL`.
+  `ORDER BY`, set operations, `DISTINCT`), CALL SORTC, the PROC SQL
+  comparisons with `ANY` and `ALL` and the PROC SQL `MIN()` and `MAX()` of
+  character values.
 
 * Row-by-row DATA steps with many observations run faster. The printed
   code of a step does not change.

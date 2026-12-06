@@ -776,3 +776,17 @@ test_that("a macro %DO loop's run time grows linearly with its iterations", {
   t(20)
   expect_lt(t(400) / max(t(100), 0.05), 10)
 })
+
+test_that("chr_order_key() is linear in the total length of the values", {
+  skip_on_cran()
+  # one long value with a byte below the blank once padded every value to
+  # its width: time and memory n * width
+  vals <- function(n) c(rep("ab", n), strrep("x", 2000), "a\002")
+  expect_lt(sum(nchar(chr_order_key(vals(1000)), "bytes")), 12000)
+  t <- function(n) {
+    x <- vals(n)
+    min(replicate(2, system.time(chr_order_key(x))[["elapsed"]]))
+  }
+  t(1000)
+  expect_lt(t(80000) / max(t(20000), 0.02), 10)
+})

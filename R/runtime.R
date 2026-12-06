@@ -128,15 +128,37 @@ chr_rtrim <- function(x) sub(" +$", "", x)
 # character values as if the shorter one were padded with blanks, so a value
 # that goes on with a byte below the blank sorts before its prefix ('a' || '02'x
 # before 'a').  Without such bytes the values without trailing blanks are in
-# the same order; with them all values are padded to one width.  NA stays NA.
+# the same order.  With them every byte of a value becomes two: a byte that is
+# not blank is followed by 02x; a blank by 01x when the next byte that is not
+# blank is below the blank, else 03x; the value ends with blank 02x (the
+# blanks that pad it).  A key is twice as long as its value plus two bytes,
+# so the work is linear in the total length.  NA stays NA.
 chr_order_key <- function(x) {
   x <- chr_rtrim(x)
   if (!any(grepl("[\001-\037]", x, useBytes = TRUE))) {
     return(x)
   }
-  w <- nchar(x, "bytes")
-  ok <- !is.na(x)
-  x[ok] <- paste0(x[ok], strrep(" ", max(w[ok]) - w[ok]))
+  ok <- which(!is.na(x))
+  b <- lapply(x[ok], charToRaw)
+  len <- lengths(b)
+  v <- as.integer(unlist(b, use.names = FALSE))
+  flag <- rep(2L, length(v))
+  bl <- which(v == 32L)
+  if (length(bl)) {
+    # trailing blanks are gone: the next byte that is not blank is in the
+    # same value
+    nb <- which(v != 32L)
+    nxt <- nb[findInterval(bl, nb) + 1L]
+    flag[bl] <- ifelse(v[nxt] < 32L, 1L, 3L)
+  }
+  n <- length(ok)
+  # the tokens of each value followed by its end mark, in one vector
+  bytes <- c(as.vector(rbind(v, flag)), rep(c(32L, 2L), n))
+  owner <- c(rep(rep(seq_len(n), len), each = 2L), rep(seq_len(n), each = 2L))
+  last <- c(rep(0L, 2L * length(v)), rep(1L, 2L * n))
+  o <- order(owner, last, method = "radix")
+  keys <- split(as.raw(bytes[o]), factor(owner[o], levels = seq_len(n)))
+  x[ok] <- vapply(keys, rawToChar, "", USE.NAMES = FALSE)
   x
 }
 

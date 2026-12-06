@@ -387,7 +387,7 @@ sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NUL
   exprs <- character()
   for (k in seq_along(aggs)) {
     a <- aggs[[k]]
-    if (sql_agg_in_r(a)) {
+    if (sql_agg_in_r(a) || sql_agg_chr_extreme(a)) {
       next
     }
     cn <- NULL
@@ -435,6 +435,9 @@ sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NUL
         line
       ))
     }
+    if (sql_agg_chr_extreme(a)) {
+      return(sql_r_chr_extreme(a$fn, a$arg, gid, G))
+    }
     v <- res[[paste0("v", k)]]
     full <- if (is.character(v)) rep(NA_character_, G) else rep(NA_real_, G)
     if (!is.character(v)) {
@@ -467,6 +470,30 @@ sql_moment_fns <- c("sum", "avg", "mean", "std", "var", "css", "cv", "stderr", "
 # Is the summary function `a` computed in R by sql_r_moment()?  The moments of
 # numbers are (stats_exact.R; DuckDB accumulates differently).
 sql_agg_in_r <- function(a) a$fn %in% sql_moment_fns && is.numeric(a$arg)
+
+# Is `a` MIN() or MAX() of character values?  They are found in R: character
+# values compare as if padded with blanks (chr_order_key()).
+sql_agg_chr_extreme <- function(a) a$fn %in% c("min", "max") && is.character(a$arg)
+
+# MIN() / MAX() of the character values `v` per group (blank values are
+# missing and ignored; a group without a value gets NA).  One radix order.
+sql_r_chr_extreme <- function(fn, v, gid, G) {
+  out <- rep(NA_character_, G)
+  v <- chr_rtrim(v)
+  idx <- which(!is.na(v) & nzchar(v))
+  if (!length(idx)) {
+    return(out)
+  }
+  o <- idx[order(
+    gid[idx],
+    chr_order_key(v[idx]),
+    decreasing = c(FALSE, fn == "max"),
+    method = "radix"
+  )]
+  first <- o[!duplicated(gid[o])]
+  out[gid[first]] <- v[first]
+  out
+}
 
 # PROC statistics registry name of a summary function
 sql_stat_name <- function(fn) switch(fn, avg = "MEAN", count = , freq = "N", toupper(fn))
