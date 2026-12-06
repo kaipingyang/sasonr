@@ -112,7 +112,8 @@ sql_outobs <- function(eng, res) {
 # equality keys (which table is the outer loop follows a rule not
 # implemented), an equality join outside the forms of sql_join_order.R, or a
 # remerged group of three rows or more, without ORDER BY; with ORDER BY, for
-# such a join whose rows of equal ORDER BY keys differ.  Through the strict
+# rows of equal ORDER BY keys that differ (PROC SQL's sort does not keep their
+# order, except for one table sorted by the keys: sql_select()).  Through the strict
 # gate: with options(sasonr.strict = FALSE) the rows keep the order sasonr
 # gives them.
 sql_query_ordered <- function(eng, q, line, check = TRUE) {
@@ -129,7 +130,7 @@ sql_query_ordered <- function(eng, q, line, check = TRUE) {
   } else if (!isTRUE(res$ordered) && isTRUE(res$remerge_order_unknown)) {
     what <- "the rows of a remerged PROC SQL query with a group of three rows or more and no ORDER BY"
   } else if (isTRUE(res$order_ties_unknown)) {
-    what <- "the rows of a PROC SQL join (or a query over one) whose ORDER BY keys leave different rows equal"
+    what <- "the rows of a PROC SQL query whose ORDER BY (or GROUP BY without summary functions) keys leave different rows equal"
   }
   if (!is.null(what)) {
     strict_gate(

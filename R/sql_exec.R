@@ -1298,10 +1298,12 @@ sql_select <- function(q, eng, outer) {
     }
   }
   aggs <- aggs[!duplicated(names(aggs))]
+  group_order <- FALSE
   if (length(group) > 0 && length(aggs) == 0) {
     # GROUP BY without a summary function acts as ORDER BY
     order <- c(lapply(group, function(g) list(expr = g, desc = FALSE)), order)
     group <- list()
+    group_order <- TRUE
   }
   grouped <- length(aggs) > 0
   remerge <- FALSE
@@ -1548,16 +1550,31 @@ sql_select <- function(q, eng, outer) {
     out$ordered <- TRUE
   }
   if (!is.null(okeys)) {
+    desc <- vapply(order, function(x) isTRUE(x$desc), logical(1))
     kd <- as.data.frame(
       stats::setNames(okeys, paste0("k", seq_along(okeys))),
       stringsAsFactors = FALSE
     )
-    o <- sas_order(kd, names(kd), vapply(order, function(x) isTRUE(x$desc), logical(1)))
+    # DISTINCT with ascending keys: rows of equal keys by the selected columns
+    by_row <- isTRUE(q$distinct) && !any(desc) && ncol(out$data) > 0
+    if (by_row) {
+      rows <- stats::setNames(as.list(out$data), paste0("c", seq_along(out$data)))
+      kd <- vctrs::vec_cbind(kd, vctrs::new_data_frame(rows, n = nrow(out$data)))
+      o <- sas_order(kd, names(kd))
+    } else {
+      o <- sas_order(kd, names(kd), desc)
+    }
     out <- sql_rel_rows(out, o)
     out$ordered <- TRUE
-    # rows of equal keys keep the order of a join whose order is not known:
+    # PROC SQL's sort does not keep the order of rows of equal keys, except
+    # for one table sorted (its sort information) by the ORDER BY keys:
     # known only when such rows are equal (sql_query_ordered())
-    if (join_unknown || sql_query_has_join(q, eng)) {
+    stable <- !join_unknown &&
+      !group_order &&
+      !grouped &&
+      !sql_query_has_join(q, eng) &&
+      sql_order_input_sorted(rel, order, desc, ctx, q)
+    if (!by_row && !stable) {
       out$order_ties_unknown <- sql_order_ties_differ(okeys, out$data, o)
     }
   }
@@ -1566,6 +1583,28 @@ sql_select <- function(q, eng, outer) {
   out$remerge <- isTRUE(remerge)
   out$remerge_order_unknown <- remerge_big && !isTRUE(out$ordered)
   out
+}
+
+# Is the one table of a query read in an order sorted by the ORDER BY keys
+# (its sort information: the keys are its first sort columns, in the same
+# directions)?
+sql_order_input_sorted <- function(rel, order, desc, ctx, q) {
+  sb <- rel$src$sortedby
+  if (length(q$from) != 1L || !identical(q$from[[1]]$kind, "table") || is.null(sb$vars)) {
+    return(FALSE)
+  }
+  if (length(order) > length(sb$vars) || any(desc != sb$descending[seq_along(order)])) {
+    return(FALSE)
+  }
+  ids <- vapply(
+    order,
+    function(o) if (identical(o$expr$node, "col")) sql_col_id(o$expr, ctx) else NA_character_,
+    ""
+  )
+  if (anyNA(ids)) {
+    return(FALSE)
+  }
+  identical(tolower(unname(rel$src$var_of[ids])), tolower(sb$vars[seq_along(order)]))
 }
 
 # Do rows of equal ORDER BY keys (`okeys`, before the permutation `o` that
@@ -1632,13 +1671,11 @@ sql_order_result <- function(res, order, line, eng = NULL, joined = FALSE) {
   })
   kd <- as.data.frame(stats::setNames(keys, paste0("k", seq_along(keys))), stringsAsFactors = FALSE)
   o <- sas_order(kd, names(kd), vapply(order, function(x) isTRUE(x$desc), logical(1)))
-  known <- isTRUE(res$ordered) || !isTRUE(eng$sql_join_order_unknown)
   res <- sql_rel_rows(res, o)
   res$ordered <- TRUE
-  # rows of equal keys from a join (sql_select())
-  if (joined || !known) {
-    res$order_ties_unknown <- sql_order_ties_differ(keys, res$data, o)
-  }
+  # PROC SQL's sort does not keep the order of rows of equal keys
+  # (sql_select())
+  res$order_ties_unknown <- sql_order_ties_differ(keys, res$data, o)
   res
 }
 
