@@ -41,7 +41,9 @@
     smaller table, outer joins with rows of equal keys or on expressions,
     joins of three tables, views, subqueries or data set options, and
     tables whose size is unclear under conditions or expressions of one
-    table.
+    table. With ORDER BY such joins run when rows of equal ORDER BY keys are
+    equal rows. With `options(sasonr.strict = FALSE)` a join or remerge of
+    unknown row order runs with a warning that the row order may differ.
   * PROC MEANS of a data set without observations writes no table and the
     NOTE "No observations in data set"; with CLASS, BY, OUTPUT, WHERE or
     NOPRINT it fails loud.
