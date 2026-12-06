@@ -475,6 +475,7 @@ sql_stat_gate <- function(fn, line) proc_stat_check("SQL", sql_stat_name(fn), li
 
 sql_r_moment <- function(fn, v, gid, G, order_known = TRUE, distinct = FALSE, line = NULL) {
   out <- rep(NA_real_, G)
+  gated <- FALSE
   idx <- split(seq_along(v), factor(gid, levels = seq_len(G)))
   for (g in seq_len(G)) {
     x <- v[idx[[g]]]
@@ -495,17 +496,30 @@ sql_r_moment <- function(fn, v, gid, G, order_known = TRUE, distinct = FALSE, li
         line
       )
     }
-    if (!order_known && !stats_order_free(fn, x)) {
-      abort_unsupported(
+    if (!order_known && !gated && !stats_order_free(fn, x)) {
+      # PROC SQL's internal sort does not keep the order of equal keys, so
+      # the order of summation is not known: approximate, through the strict
+      # gate; without strict mode the values are summed in the order of the
+      # rows here
+      strict_gate(
         paste0(
           "PROC SQL ",
           sql_stat_name(fn),
           "() of rows without a defined order ",
-          "(GROUP BY on a data set not sorted by the group columns, a join, a view or DISTINCT): ",
-          "the result depends on the summation order"
+          "(GROUP BY on a data set not sorted by the group columns, a join, a view or DISTINCT) ",
+          "is approximate: the result depends on the summation order, and the rows are summed ",
+          "in the order in which sasonr holds them"
         ),
-        line
+        line,
+        feature = paste0("PROC SQL ", sql_stat_name(fn), "() of rows without a defined order"),
+        fields = list(
+          kind = "order",
+          name = sql_stat_name(fn),
+          status = "approximate",
+          context = "sql"
+        )
       )
+      gated <- TRUE
     }
     out[g] <- stats_sql_moment(fn, x)
   }

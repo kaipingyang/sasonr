@@ -50,11 +50,38 @@ test_that("order-free domain: integer values with exact sums", {
 test_that("PROC SQL GROUP BY on data not flagged as sorted fails loud for order-dependent statistics", {
   data <- "data a; input g x; datalines;\n1 0.1\n2 0.2\n1 0.7\n;\nrun;\n"
   q <- "proc sql; create table s as select g, sum(x) as s from a group by g; quit;"
-  expect_error(sas_run(paste0(data, q)), class = "sasonr_unsupported")
+  expect_error(sas_run(paste0(data, q)), class = "sasonr_strict_error")
+  expect_error(sas_run(paste0(data, q)), "sasonr.strict = FALSE")
   ints <- "data a; input g x; datalines;\n1 1\n2 2\n1 7\n;\nrun;\n"
   expect_identical(sas_run(paste0(ints, q))$work$s$s, c(8, 2))
   sorted <- sas_run(paste0(data, "proc sort data=a; by g; run;\n", q))
   expect_identical(sorted$work$s$s, c(0.1 + 0.7, 0.2))
+})
+
+test_that("without strict mode, GROUP BY moments of unsorted rows are summed in row order", {
+  data <- "data a; input g x; datalines;\n2 0.1\n1 0.2\n2 0.7\n1 0.3\n2 0.4\n;\nrun;\n"
+  q <- "proc sql; create table s as select g, sum(x) as s, std(x) as sd from a group by g; quit;"
+  warned <- character()
+  r <- withr::with_options(
+    list(sasonr.strict = FALSE),
+    withCallingHandlers(
+      sas_run(paste0(data, q)),
+      sasonr_strict_warning = function(w) {
+        warned <<- c(warned, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+  )
+  expect_identical(r$work$s$g, c(1, 2))
+  expect_identical(
+    r$work$s$s,
+    c(stats_sql_moment("sum", c(0.2, 0.3)), stats_sql_moment("sum", c(0.1, 0.7, 0.4)))
+  )
+  expect_identical(r$work$s$sd[1], stats_sql_moment("std", c(0.2, 0.3)))
+  expect_identical(r$work$s$sd[2], stats_sql_moment("std", c(0.1, 0.7, 0.4)))
+  # one warning per statistic, not one per group
+  expect_identical(sum(grepl("without a defined order", warned)), 2L)
+  expect_true(any(grepl("without a defined order", r$log)))
 })
 
 hexd <- function(h) {
