@@ -221,3 +221,86 @@ test_that("ordering an equality join does work linear in its rows", {
   big <- time_of(8000)
   expect_lt(big / max(small, 0.05), 16)
 })
+
+adsl_adlb <- c(
+  "data adsl; input usubjid $ trt $; datalines;",
+  "S02 B",
+  "S01 A",
+  "S03 A",
+  ";",
+  "run;",
+  "data adlb; input usubjid $ paramcd $ avisitn aval; datalines;",
+  "S01 ALT 2 12",
+  "S02 ALT 1 20",
+  "S01 ALT 1 11",
+  "S02 AST 1 30",
+  "S01 AST 1 15",
+  ";",
+  "run;"
+)
+
+test_that("a one-to-many join with ORDER BY keys that make the rows unique runs", {
+  r <- run_join(
+    adsl_adlb,
+    "proc sql;",
+    "create table l as select a.usubjid, a.trt, b.paramcd, b.avisitn, b.aval",
+    "  from adsl as a left join adlb as b on a.usubjid = b.usubjid",
+    "  order by usubjid, paramcd, avisitn;",
+    "create table i as select a.usubjid, a.trt, b.paramcd, b.avisitn, b.aval",
+    "  from adsl as a, adlb as b where a.usubjid = b.usubjid",
+    "  order by usubjid, paramcd, avisitn;",
+    "create table t as select distinct a.usubjid, a.trt",
+    "  from adsl as a left join adlb as b on a.usubjid = b.usubjid order by usubjid;",
+    "create table e as select a.usubjid, a.trt",
+    "  from adsl as a left join adlb as b on a.usubjid = b.usubjid order by usubjid;",
+    "quit;"
+  )
+  expect_identical(r$work$l$aval, c(11, 12, 15, 20, 30, NA))
+  expect_identical(r$work$i$aval, c(11, 12, 15, 20, 30))
+  expect_identical(trimws(r$work$t$usubjid), c("S01", "S02", "S03"))
+  # rows of equal ORDER BY keys that are equal rows
+  expect_identical(trimws(r$work$e$usubjid), c("S01", "S01", "S01", "S02", "S02", "S03"))
+})
+
+test_that("ORDER BY keys that leave different rows equal fail loud", {
+  expect_error(
+    run_join(
+      adsl_adlb,
+      "proc sql;",
+      "create table t as select a.usubjid, b.aval",
+      "  from adsl as a left join adlb as b on a.usubjid = b.usubjid order by usubjid;",
+      "quit;"
+    ),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    run_join(
+      adsl_adlb,
+      "proc sql;",
+      "create table t as select a.usubjid, b.aval from adsl as a left join adlb as b",
+      "  on a.usubjid = b.usubjid;",
+      "quit;"
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("without strict mode a join of unknown row order runs with a warning", {
+  withr::local_options(sasonr.strict = FALSE, sasonr.step_notes = FALSE)
+  code <- c(
+    adsl_adlb,
+    "proc sql;",
+    "create table t as select a.usubjid, b.aval from adsl as a left join adlb as b",
+    "  on a.usubjid = b.usubjid;",
+    "create table u as select a.usubjid, b.aval",
+    "  from adsl as a left join adlb as b on a.usubjid = b.usubjid order by usubjid;",
+    "quit;"
+  )
+  expect_warning(
+    r <- sas_run(paste(code, collapse = "\n")),
+    "row order may differ",
+    class = "sasonr_strict_warning"
+  )
+  expect_identical(nrow(r$work$t), 6L)
+  expect_identical(nrow(r$work$u), 6L)
+})

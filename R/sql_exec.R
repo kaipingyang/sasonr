@@ -1224,7 +1224,13 @@ sql_select <- function(q, eng, outer) {
     k <- if (identical(f$kind, "table")) sql_dict_name(f$libref, f$name)
     if (!is.null(k)) sql_dict_check(q, k, f$line %||% q$line)
   }
+  # whether the joins of this query leave their row order unknown
+  # (sql_eqjoin_apply(); ties of ORDER BY below)
+  order_flag <- isTRUE(eng$sql_join_order_unknown)
+  eng$sql_join_order_unknown <- FALSE
   fw <- sql_from_where(q, eng, outer)
+  join_unknown <- isTRUE(eng$sql_join_order_unknown)
+  eng$sql_join_order_unknown <- order_flag || join_unknown
   rel <- fw$rel
   ctx <- fw$ctx
   qt <- ctx$qt
@@ -1503,12 +1509,34 @@ sql_select <- function(q, eng, outer) {
     o <- sas_order(kd, names(kd), vapply(order, function(x) isTRUE(x$desc), logical(1)))
     out <- sql_rel_rows(out, o)
     out$ordered <- TRUE
+    # rows of equal keys keep the order of a join whose order is not known:
+    # known only when such rows are equal (sql_query_ordered())
+    if (join_unknown) {
+      out$order_ties_unknown <- sql_order_ties_differ(okeys, out$data, o)
+    }
   }
   out$used_outer <- isTRUE(qt$used_outer)
   # GROUP BY that remerges (sql_sort_info())
   out$remerge <- isTRUE(remerge)
   out$remerge_order_unknown <- remerge_big && !isTRUE(out$ordered)
   out
+}
+
+# Do rows of equal ORDER BY keys (`okeys`, before the permutation `o` that
+# sorted the rows `data`) differ?
+sql_order_ties_differ <- function(okeys, data, o) {
+  n <- nrow(data)
+  if (n <= 1L) {
+    return(FALSE)
+  }
+  ks <- vctrs::vec_slice(sql_key_cols(unname(okeys), n), o)
+  nk <- vctrs::vec_unique_count(ks)
+  if (nk == n) {
+    return(FALSE)
+  }
+  rows <- sql_key_cols(unname(as.list(data)), n)
+  names(rows) <- paste0("r", names(rows))
+  vctrs::vec_unique_count(vctrs::vec_cbind(ks, rows)) > nk
 }
 
 # Does PROC SQL read the rows of each group in the order of `rel`?  Without

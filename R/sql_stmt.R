@@ -111,25 +111,32 @@ sql_outobs <- function(eng, res) {
 # order must be known.  The order is not known for an inner join without
 # equality keys (which table is the outer loop follows a rule not
 # implemented), an equality join outside the forms of sql_join_order.R, or a
-# remerged group of three rows or more, without ORDER BY.
+# remerged group of three rows or more, without ORDER BY; with ORDER BY, for
+# such a join whose rows of equal ORDER BY keys differ.  Through the strict
+# gate: with options(sasonr.strict = FALSE) the rows keep the order sasonr
+# gives them.
 sql_query_ordered <- function(eng, q, line, check = TRUE) {
   eng$sql_join_order_unknown <- FALSE
   eng$sql_join_order_why <- NULL
   res <- sql_query(q, eng)
-  if (check && nrow(res$data) > 1L && !isTRUE(res$ordered)) {
-    if (isTRUE(eng$sql_join_order_unknown)) {
-      why <- eng$sql_join_order_why %||% "a PROC SQL inner join without equality keys"
-      abort_unsupported(
-        paste0("the rows of ", why, " without ORDER BY (their order)"),
-        line
-      )
-    }
-    if (isTRUE(res$remerge_order_unknown)) {
-      abort_unsupported(
-        "the rows of a remerged PROC SQL query with a group of three rows or more and no ORDER BY (their order)",
-        line
-      )
-    }
+  if (!check || nrow(res$data) <= 1L) {
+    return(res)
+  }
+  join_why <- eng$sql_join_order_why %||% "a PROC SQL inner join without equality keys"
+  what <- NULL
+  if (!isTRUE(res$ordered) && isTRUE(eng$sql_join_order_unknown)) {
+    what <- paste0("the rows of ", join_why, " without ORDER BY")
+  } else if (!isTRUE(res$ordered) && isTRUE(res$remerge_order_unknown)) {
+    what <- "the rows of a remerged PROC SQL query with a group of three rows or more and no ORDER BY"
+  } else if (isTRUE(res$order_ties_unknown)) {
+    what <- paste0("the rows of ", join_why, " whose ORDER BY keys leave different rows equal")
+  }
+  if (!is.null(what)) {
+    strict_gate(
+      paste0(what, " (their order; the row order may differ)"),
+      line,
+      feature = "PROC SQL row order of a join or a remerge"
+    )
   }
   res
 }
