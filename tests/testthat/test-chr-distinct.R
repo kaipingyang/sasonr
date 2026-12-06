@@ -86,3 +86,12 @@ test_that("chr_cmp() of two ASCII values compares the blank-padded bytes", {
     }
   }
 })
+
+test_that("chr_bytes_set() has the maximum and the values of chr_bytes()", {
+  for (x in chr_samples()) {
+    a <- sasonr:::chr_bytes_set(x)
+    b <- old_bytes(x)
+    expect_identical(max(1L, a, na.rm = TRUE), max(1L, b, na.rm = TRUE))
+    expect_setequal(a, b)
+  }
+})

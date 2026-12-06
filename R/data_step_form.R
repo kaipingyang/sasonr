@@ -1164,7 +1164,7 @@ ds_form_output <- function(o, m, rd, spec, nm) {
       }
       x <- d[[j]]
     } else if (type == "char") {
-      if (any(chr_bytes(x) > a$len, na.rm = TRUE)) {
+      if (any(chr_bytes_set(x) > a$len, na.rm = TRUE)) {
         # a value is truncated at the assignment, before later statements use it
         abort_unsupported_construct(
           paste0("a value of ", v, " longer than its length ", a$len, " in the procedure form"),

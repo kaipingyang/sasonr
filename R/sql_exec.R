@@ -1491,7 +1491,7 @@ sql_select <- function(q, eng, outer) {
         e$node == "call" &&
         identical(fn_table[[e$name]]$len, 200L)
     ) {
-      col$len <- max(1L, chr_bytes(chr_rtrim(v)))
+      col$len <- max(1L, chr_bytes_set(chr_rtrim(v)))
     }
     if (ty$type == "char") {
       v <- sas_as_char(v, col$len)

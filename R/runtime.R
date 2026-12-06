@@ -132,11 +132,11 @@ chr_rtrim <- function(x) {
 
 # The distinct values of a plain character vector (no attributes) whose
 # values are all ASCII (NA allowed): `u`, the distinct values in order of
-# first appearance, and `i`, the position in `u` of each value (NULL when all
-# values are distinct: `u` is then the vector itself).  A per-value function
-# runs once per distinct value (a padded column repeats few values); without
-# a byte outside ASCII equal strings are the same string, so the result of
-# each value is the result of its distinct value.  NULL for short vectors,
+# first appearance, `x`, the values, and `rep`, whether a value repeats
+# (else `u` is the vector itself).  A per-value function runs once per
+# distinct value (a padded column repeats few values); without a byte
+# outside ASCII equal strings are the same string, so the result of each
+# value is the result of its distinct value.  NULL for short vectors,
 # vectors with attributes and vectors with a byte outside ASCII.
 chr_distinct <- function(x) {
   if (!is.character(x) || length(x) < 32L || !is.null(attributes(x))) {
@@ -146,12 +146,13 @@ chr_distinct <- function(x) {
   if (!all(stringi::stri_enc_isascii(u), na.rm = TRUE)) {
     return(NULL)
   }
-  list(u = u, i = if (length(u) < length(x)) match(x, u))
+  list(u = u, x = x, rep = length(u) < length(x))
 }
 
 # The values of a per-distinct-value result `r` (one element per `d$u`)
-# spread to all values.
-chr_distinct_map <- function(d, r) if (is.null(d$i)) r else r[d$i]
+# spread to all values (the positions are looked up only here: callers
+# that need no spreading skip the lookup).
+chr_distinct_map <- function(d, r) if (d$rep) r[match(d$x, d$u)] else r
 
 # The data set with chr_rtrim() applied to its character columns (what
 # dplyr::mutate(df, dplyr::across(dplyr::where(is.character), chr_rtrim))
@@ -261,6 +262,16 @@ chr_bytes <- function(x) {
   n[is.na(x)] <- NA_integer_
   n[wide] <- nchar(chr_utf8(x[wide]), type = "bytes")
   n
+}
+
+# The byte counts of the values for max() and any(): those of the distinct
+# values when chr_distinct() applies (not one per value), else chr_bytes().
+chr_bytes_set <- function(x) {
+  d <- chr_distinct(x)
+  if (!is.null(d)) {
+    return(nchar(d$u))
+  }
+  chr_bytes(x)
 }
 
 # Byte semantics of the character functions (UTF-8 session) -----------------
@@ -420,10 +431,10 @@ chr_cmp <- function(a, b) {
     return(chr_cmp1(a, b))
   }
   # many values against one: once per distinct value
-  if (length(b) == 1L && !is.null(d <- chr_distinct(a)) && !is.null(d$i)) {
+  if (length(b) == 1L && !is.null(d <- chr_distinct(a)) && d$rep) {
     return(chr_distinct_map(d, chr_cmp_vec(d$u, b)))
   }
-  if (length(a) == 1L && !is.null(d <- chr_distinct(b)) && !is.null(d$i)) {
+  if (length(a) == 1L && !is.null(d <- chr_distinct(b)) && d$rep) {
     return(chr_distinct_map(d, chr_cmp_vec(a, d$u)))
   }
   chr_cmp_vec(a, b)

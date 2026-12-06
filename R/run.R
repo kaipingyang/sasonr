@@ -256,7 +256,7 @@ work_store_values <- function(df, m, member) {
     attributes(x) <- NULL
     len <- m$len[[v]]
     if (identical(m$type[[v]], "char")) {
-      if (any(chr_bytes(x) > len, na.rm = TRUE)) {
+      if (any(chr_bytes_set(x) > len, na.rm = TRUE)) {
         work_input_abort(paste0(
           "column ",
           names(df)[j],

@@ -299,7 +299,7 @@ df_attrs_set <- function(df, a) {
 #' column has no declared length.
 #' @noRd
 meta_default <- function(x) {
-  if (is.character(x)) max(1L, chr_bytes(x), na.rm = TRUE) else 8L
+  if (is.character(x)) max(1L, chr_bytes_set(x), na.rm = TRUE) else 8L
 }
 
 #' Write a member's metadata onto its columns and the data frame
