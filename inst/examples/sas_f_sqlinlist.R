@@ -8,4 +8,4 @@ sas_f_sqlinlist("b", "a", "c") # 'b' in ('a', 'c') = 0
 
 # In PROC SQL a missing value equals another missing value, so . IN (., 1) is
 # true.
-sas_f_sqlinlist(NA, NA, 1) # . in (., 1) = 1
+sas_f_sqlinlist(NA_real_, NA_real_, 1) # . in (., 1) = 1

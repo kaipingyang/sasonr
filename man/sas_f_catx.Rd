@@ -42,7 +42,7 @@ sas_f_catx("-", "  a ", "b  ", " c") # catx('-','  a ','b  ',' c') = "a-b-c"
 sas_f_catx("-", "a", " ", "c") # catx('-','a',' ','c') = "a-c"
 
 # A numeric missing item is not skipped: it is written as '.'.
-sas_f_catx("-", "a", NA, "c") # catx('-','a',.,'c') = "a-.-c"
+sas_f_catx("-", "a", NA_real_, "c") # catx('-','a',.,'c') = "a-.-c"
 }
 \seealso{
 Other character functions:
