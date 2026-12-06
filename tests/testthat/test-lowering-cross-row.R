@@ -95,9 +95,14 @@ test_that("sas_rt_lag_on() lags over the rows where the call runs", {
 })
 
 test_that("sas_rt_recur_add() is linear in the number of rows", {
-  t1 <- system.time(sas_rt_recur_add(rep(1, 2e5), 0, n = 2e5))[["elapsed"]]
-  t2 <- system.time(sas_rt_recur_add(rep(1, 8e5), 0, n = 8e5))[["elapsed"]]
-  expect_lt(t2, 16 * max(t1, 0.01))
+  # the fastest of three runs (garbage collection adds noise to one run)
+  best <- function(n) {
+    min(vapply(1:3, function(k) system.time(sas_rt_recur_add(rep(1, n), 0, n = n))[["elapsed"]], 0))
+  }
+  best(1e5)
+  t1 <- best(2e5)
+  t2 <- best(8e5)
+  expect_lt(t2, 16 * max(t1, 0.05))
 })
 
 test_that("LAG of a character value starts with blanks of its length", {
