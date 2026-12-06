@@ -13,7 +13,7 @@ data a;
   input id x name $;
   datalines;
 1 10 a
-1 20 b
+4 20 b
 2 30 c
 . 40 d
 3 50 e
