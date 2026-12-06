@@ -228,9 +228,14 @@ fn_dd_set <- list2env(
   parent = emptyenv()
 )
 
-# The thresholds: the number of rows from which a call is looked at, and the
-# largest share of distinct rows that is evaluated this way.
-fn_dd_cfg <- list2env(list(min_n = 2048L, max_share = 0.25), parent = emptyenv())
+# The thresholds: the number of rows from which a call is looked at, the
+# largest share of distinct rows that is evaluated this way, and the estimate
+# made first on `sample_n` evenly spaced rows (more than `sample_share` of
+# them distinct: the call runs as it is).
+fn_dd_cfg <- list2env(
+  list(min_n = 2048L, max_share = 0.25, sample_n = 1000L, sample_share = 0.5),
+  parent = emptyenv()
+)
 
 # TRUE when a call may be evaluated on its distinct rows: strict mode, not a
 # call that an implementation makes, not inside a distinct-row evaluation.
@@ -302,12 +307,22 @@ fn_dd_run <- function(args, fixed, run) {
   if (any(!fixed & len > 1L & len != n)) {
     return(NULL)
   }
-  key <- vctrs::new_data_frame(
-    unlist(lapply(args[rows], fn_dd_key), recursive = FALSE, use.names = FALSE),
-    n = n
-  )
-  names(key) <- paste0("k", seq_along(key))
-  id <- vctrs::vec_group_id(key)
+  keys <- lapply(args[rows], fn_dd_key)
+  if (any(vapply(keys, is.null, TRUE))) {
+    return(NULL)
+  }
+  cols <- unlist(keys, recursive = FALSE, use.names = FALSE)
+  # an estimate first: evenly spaced rows with many distinct tuples leave the
+  # call as it is without grouping the whole column
+  smp <- unique(as.integer(seq(1, n, length.out = fn_dd_cfg$sample_n)))
+  ks <- fn_dd_group(lapply(cols, `[`, smp), length(smp))
+  if (is.null(ks) || attr(ks, "n") > length(smp) * fn_dd_cfg$sample_share) {
+    return(NULL)
+  }
+  id <- fn_dd_group(cols, n)
+  if (is.null(id)) {
+    return(NULL)
+  }
   k <- attr(id, "n")
   if (k > n * fn_dd_cfg$max_share) {
     return(NULL)
@@ -328,9 +343,19 @@ fn_dd_run <- function(args, fixed, run) {
   list(v[id])
 }
 
+# The group of each row of the key columns `cols` (vctrs::vec_group_id(),
+# with the number of groups as attribute "n"), or NULL when they cannot be
+# grouped.
+fn_dd_group <- function(cols, n) {
+  key <- vctrs::new_data_frame(cols, n = n)
+  names(key) <- paste0("k", seq_along(key))
+  tryCatch(vctrs::vec_group_id(key), error = function(e) NULL)
+}
+
 # The key columns of one argument: a number by its two 32-bit halves, a
 # character value by its text and, when any value declares one, its encoding;
-# integer and logical values as they are.
+# integer and logical values as they are.  NULL for text with values marked
+# "bytes" (vctrs does not compare them with other encodings).
 fn_dd_key <- function(x) {
   if (is.double(x)) {
     b <- readBin(writeBin(x, raw()), "integer", n = 2L * length(x))
@@ -340,6 +365,9 @@ fn_dd_key <- function(x) {
     enc <- Encoding(x)
     if (all(enc == "unknown")) {
       return(list(x))
+    }
+    if (any(enc == "bytes")) {
+      return(NULL)
     }
     return(list(x, match(enc, c("unknown", "UTF-8", "latin1", "bytes"))))
   }
@@ -402,8 +430,11 @@ fn_dd_map <- function(x, f) {
   if (length(x) < 2L) {
     return(f(x))
   }
-  key <- vctrs::new_data_frame(fn_dd_key(x), n = length(x))
-  names(key) <- paste0("k", seq_along(key))
-  id <- as.vector(vctrs::vec_group_id(key))
+  cols <- fn_dd_key(x)
+  id <- if (!is.null(cols)) fn_dd_group(cols, length(x))
+  if (is.null(id)) {
+    return(f(x))
+  }
+  id <- as.vector(id)
   f(x[vctrs::vec_unique_loc(id)])[id]
 }

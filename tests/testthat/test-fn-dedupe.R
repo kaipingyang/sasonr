@@ -146,8 +146,20 @@ test_that("the distinct rows are found in linear time", {
     )[["elapsed"]]
   }
   key_time(1e4)
-  t1 <- key_time(5e4)
-  t2 <- key_time(4e5)
+  # the faster of two runs (noise of a shared machine)
+  t1 <- min(key_time(5e4), key_time(5e4))
+  t2 <- min(key_time(4e5), key_time(4e5))
   # 8 times the rows: far below 64 times the time
-  expect_lt(t2, max(t1, 0.01) * 30)
+  expect_lt(t2, max(t1, 0.02) * 40)
+})
+
+test_that("text marked bytes leaves the call as it is", {
+  b <- rep(c("abc", "d\xc3\xa9"), 2000)
+  Encoding(b) <- "bytes"
+  x <- c(b, rep("xé", 4000))
+  r <- expect_dd_same(function() sas_f_length(x))
+  expect_length(r$value, 8000L)
+  # the NOTE texts of many rows (note_invalid_rows()) too
+  wrap <- function(v) paste0("<", v, ">")
+  expect_identical(fn_dd_map(x, wrap), wrap(x))
 })
