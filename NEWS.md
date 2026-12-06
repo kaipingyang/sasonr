@@ -5,6 +5,10 @@
   once. Values, NOTEs and `_ERROR_` are those of the call on every row: a
   call that would write a NOTE runs on every row as before.
 
+* `ORDINAL()`, `INTNX()` and `INTCK()` on long vectors are faster: the
+  invalid-argument NOTEs of many rows are written at once, and the alignment
+  and method texts are read once per distinct value.
+
 * Listing layout:
 
   * PROC PRINT centres a one-character heading over character values of

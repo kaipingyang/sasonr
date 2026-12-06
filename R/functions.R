@@ -3494,20 +3494,22 @@ unsupported_cond <- function(msg) {
 # loud, in row order (the order of the row-wise code): `note`: per row NA (no
 # NOTE) or the argument number of a numbered NOTE (0 for "Invalid argument");
 # `cond`: per row NULL, the condition, or a function that writes the NOTEs of
-# the row and stops; `args(i)`: the arguments of row i.
+# the row and stops; `args(i)`: the arguments of the rows i (one vector per
+# argument).
 # A value that is not finite (from R code) is shown as a missing value.
 interval_events <- function(fname, note, cond, args, .at) {
   stops <- which(lengths(cond) > 0L)
   first_stop <- if (length(stops)) stops[1L] else length(note) + 1L
-  for (i in which(!is.na(note) & seq_along(note) < first_stop)) {
-    a <- lapply(args(i), function(v) {
-      if (is.numeric(v) && !is.na(v) && !is.finite(v)) NA_real_ else v
+  rows <- which(!is.na(note) & seq_along(note) < first_stop)
+  if (length(rows)) {
+    a <- lapply(args(rows), function(v) {
+      if (is.double(v)) {
+        bad <- which(!is.na(v) & !is.finite(v))
+        v[bad] <- NA_real_
+      }
+      v
     })
-    if (note[i] == 0L) {
-      note_invalid_arg(fname, NULL, .at, a)
-    } else {
-      note_invalid_arg(fname, note[i], .at, a, numbered = TRUE)
-    }
+    note_invalid_rows(fname, note[rows], .at, a)
   }
   if (length(stops)) {
     cnd <- cond[[first_stop]]
@@ -3532,7 +3534,9 @@ sas_f_intck <- function(interval, from, to, method = "d", .at = NULL) {
   note <- rep(NA_integer_, n)
   cond <- vector("list", n)
   gr <- interval_groups(ivt, "intck", .at)
-  mm <- tolower(strip_both(m))
+  # the text of each distinct method, read once
+  mu <- unique(m)
+  mm <- tolower(strip_both(mu))[match(m, mu)]
   ok_raw <- nzchar(mm) & (startsWith("continuous", mm) | startsWith("discrete", mm))
   ok_m <- ok_raw %in% TRUE
   cont <- !is.na(mm) & nzchar(mm) & substr(mm, 1L, 1L) == "c"
@@ -3674,7 +3678,9 @@ sas_f_intnx <- function(interval, start, n, align = "b", .at = NULL) {
   note <- rep(NA_integer_, len)
   cond <- vector("list", len)
   gr <- interval_groups(ivt, "intnx", .at)
-  al_txt <- tolower(strip_both(al_in))
+  # the text of each distinct alignment, read once
+  au <- unique(al_in)
+  al_txt <- tolower(strip_both(au))[match(al_in, au)]
   al <- unname(c(
     b = "b",
     beginning = "b",

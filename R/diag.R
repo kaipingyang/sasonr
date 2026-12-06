@@ -63,13 +63,59 @@ at_text <- function(.at) {
 arg_ord <- c("first", "second", "third", "fourth", "fifth")
 
 # A character argument in an invalid-argument NOTE: at most 12 characters are
-# shown ("'abababababab'[12 of 200 characters shown]").
+# shown ("'abababababab'[12 of 200 characters shown]").  Vectorised.
 note_chr <- function(v, trim = TRUE) {
   t <- if (trim) chr_rtrim(v) else v
-  if (nchar(t) > 12) {
-    return(sprintf("'%s'[12 of %d characters shown]", substr(t, 1L, 12L), nchar(v)))
+  out <- paste0("'", ifelse(nzchar(t), gsub("'", "''", t, fixed = TRUE), " "), "'")
+  long <- which(nchar(t) > 12)
+  if (length(long)) {
+    out[long] <- sprintf(
+      "'%s'[12 of %d characters shown]",
+      substr(t[long], 1L, 12L),
+      nchar(v[long])
+    )
   }
-  paste0("'", if (nzchar(t)) gsub("'", "''", t, fixed = TRUE) else " ", "'")
+  out
+}
+
+# The invalid-argument NOTEs of several calls at once, in row order, as
+# note_invalid_arg() writes them one call at a time: `argn` per call 0 (the
+# NOTE "Invalid argument to function F(...)") or the number of the invalid
+# argument (the numbered NOTE); `cols`: the argument values, one vector per
+# argument and one element per call.  Each call counts as a place where a
+# mathematical operation could not be performed and sets `_ERROR_`;
+# rt_error() keeps at most 1000 NOTEs.
+note_invalid_rows <- function(fname, argn, .at, cols) {
+  k <- length(argn)
+  if (!k) {
+    return(invisible())
+  }
+  vals <- lapply(cols, function(v) {
+    # each distinct value written once
+    if (is.character(v)) {
+      fn_dd_map(v, note_chr)
+    } else {
+      fn_dd_map(v, function(u) trimws(sas_fmt_best(u, 12L)))
+    }
+  })
+  at <- at_text(.at)
+  call <- paste0(toupper(fname), "(", do.call(paste, c(vals, sep = ",")), ")")
+  log_place("math.failed", at = .at, n = k)
+  rt <- rt_diag()
+  rt$err <- TRUE
+  room <- max(0L, 1000L - length(rt$notes))
+  if (room > 0L) {
+    s <- seq_len(min(k, room))
+    rt$notes <- c(
+      rt$notes,
+      ifelse(
+        argn[s] == 0L,
+        sprintf("NOTE: Invalid argument to function %s%s.", call[s], at),
+        sprintf("NOTE: Argument %d to function %s%s is invalid.", argn[s], call[s], at)
+      )
+    )
+  }
+  invisible()
 }
 
 # `args`/`bad`: the argument values and the failing elements; the NOTE shows
