@@ -1,5 +1,43 @@
 # sasonr (development version)
 
+* Listing layout:
+
+  * PROC PRINT centres a one-character heading over character values of
+    uneven widths when the shortest value is at most 3 (a column 9 wide) or
+    4 (12 wide) positions narrower than the widest.
+  * PROC PRINT places headings over unformatted decimals by the widths
+    of the values without the zero before the point (`0.10` counts 3
+    wide), right-aligns them over a field with a sign position beside its
+    widest values (`-1.50 0.25 12.00`), right-aligns a one-character heading
+    over a column with a value `-0.5`, and centres a heading over a column of
+    negative integers including the sign. Wider headings, more integer
+    digits or decimals where these rules would move a heading fail loud, as
+    do columns of values below 0.01 that need more decimals.
+  * PROC SQL widens a column of numbers without a format to its name. A name
+    longer than 12 with underscores is written on two lines; names where the
+    place of the split is not clear fail loud. A character column under a
+    label with blanks wraps the label one word a line.
+  * PROC SQL and PROC PRINT pad text with a character U+0080 to U+009F by
+    one column for it.
+  * PROC SQL queries whose row order depends on how a join or a remerge
+    loops (an inner join without equality keys, a remerged group of three
+    rows or more, both without ORDER BY) fail loud, in reports, in CREATE
+    TABLE and in INSERT.
+  * PROC MEANS of a data set without observations writes no table and the
+    NOTE "No observations in data set"; with CLASS, BY, OUTPUT, WHERE or
+    NOPRINT it fails loud.
+
+* PROC SQL `EQT`, `GTT` and the other truncated comparisons: in join criteria
+  (columns of two tables) the values count without their trailing blanks; in
+  a subsetting WHERE a column counts with its length and a literal as
+  written. Other operands fail loud. A `NOT NULL` column constraint now fails
+  loud like the other integrity constraints.
+
+* A program passed as text marked LATIN1 keeps its bytes 0x80 to 0x9F as
+  the characters U+0080 to U+009F (they were read as CP1252). Such a byte in
+  the code (outside comments) of a program that changes case or tests
+  character classes fails loud; pass text of another code page in UTF-8.
+
 * Row-by-row DATA steps with many observations run faster. The printed
   code of a step does not change.
 
