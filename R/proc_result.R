@@ -35,6 +35,9 @@
 #             list(proc, spec, formats) (the registry procedure whose
 #             `ods_output` writer builds them, the spec of the step and the
 #             user formats of its settings), or NULL (no such writer)
+#   macros    the macro variables the statements of a PROC SQL step set (INTO :,
+#             SQLOBS, SQLRC): a named character vector (empty for the others)
+#   plan      reserved for the DuckDB plan of a PROC SQL step; NULL
 
 proc_result_fields <- c(
   "tables",
@@ -49,7 +52,9 @@ proc_result_fields <- c(
   "diag",
   "call",
   "obs",
-  "ods"
+  "ods",
+  "macros",
+  "plan"
 )
 
 proc_result_diag <- function(
@@ -79,7 +84,9 @@ new_sasonr_proc_result <- function(
   diag = proc_result_diag(),
   call = NULL,
   obs = NULL,
-  ods = NULL
+  ods = NULL,
+  macros = stats::setNames(character(), character()),
+  plan = NULL
 ) {
   structure(
     list(
@@ -95,7 +102,9 @@ new_sasonr_proc_result <- function(
       diag = diag,
       call = call,
       obs = obs,
-      ods = ods
+      ods = ods,
+      macros = macros,
+      plan = plan
     ),
     class = c("sasonr_proc_result", "list")
   )
@@ -177,6 +186,17 @@ validate_sasonr_proc_result <- function(x) {
   od <- x$ods
   if (!is.null(od) && !(is.list(od) && identical(names(od), c("proc", "spec", "formats")))) {
     bad("`ods` must be list(proc, spec, formats) or NULL")
+  }
+  mv <- x$macros
+  if (
+    !is.character(mv) ||
+      anyNA(mv) ||
+      (length(mv) && (is.null(names(mv)) || any(!nzchar(names(mv)))))
+  ) {
+    bad("`macros` must be a named character vector")
+  }
+  if (!is.null(x$plan)) {
+    bad("`plan` is reserved and must be NULL")
   }
   x
 }

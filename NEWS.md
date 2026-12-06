@@ -26,17 +26,19 @@
 * Breaking: `sas_proc_sql()` is now the procedure form of PROC SQL and takes
   no session: `sas_proc_sql(sql, tables = list(adsl = adsl), options =
   sas_sql_options(...))` runs the statements on data frames and returns a
-  result with the tables the statements created or changed, the reports of
-  the SELECT statements, the macro variables they set (`INTO :`, SQLOBS,
-  SQLRC) and the log. An ERROR stops the call with an R error. In a session
+  procedure result (as `sas_proc_means()` does): `sas_out()` gives the tables
+  the statements created or changed, `sas_listing()` the reports of the
+  SELECT statements, `sas_log()` the log, and the new `$macros` element the
+  macro variables they set (`INTO :`, SQLOBS, SQLRC). An ERROR stops the call
+  with an R error. In a session
   the step is `sas_proc_step(s, sas_proc_sql(sql))`; the session-first call
   `sas_proc_sql(s, sql)` is removed. `sas_script()` writes PROC SQL steps in
   this form; a step with a PROC SQL option that `sas_sql_options()` does not
   take keeps its SAS text in `sas_proc()`.
 
 * New `sas_sql_options()`: the options of the PROC SQL statement (NOPRINT,
-  NUMBER, OUTOBS=, INOBS=, ...) as arguments. `sas_out()` gives a table of
-  the result of `sas_proc_sql()`, `sas_listing()` its report.
+  NUMBER, OUTOBS=, INOBS=, ...) as arguments. Procedure results have two new
+  elements, `macros` and `plan` (reserved, `NULL`).
 
 * PROC SQL ORDER BY (and GROUP BY without summary functions) no longer
   keeps the input order of rows with equal keys, which PROC SQL does not

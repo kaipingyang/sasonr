@@ -83,19 +83,19 @@ res <- sas_proc_sql(
 
 ## 3. The result
 
-The result is a list:
+The result is a procedure result, as for PROC MEANS or PROC FREQ:
 
-| element | content |
+| part | content |
 |---|---|
-| `tables` | the tables the statements created or changed (a view as the table it gives) |
-| `report` | the reports of the SELECT statements, as listing lines |
-| `macros` | the macro variables set: `INTO :` targets, SQLOBS, SQLRC |
-| `log` | the NOTEs and WARNINGs |
-| `plan` | reserved, `NULL` |
+| `sas_out(res, "s")` | a table the statements created or changed (a view as the table it gives) |
+| `sas_listing(res)` | the reports of the SELECT statements |
+| `res$macros` | the macro variables set: `INTO :` targets, SQLOBS, SQLRC |
+| `sas_log(res)` | the NOTEs and WARNINGs |
+| `res$plan` | reserved, `NULL` |
 
 ```{r}
 res
-res$tables$s
+sas_out(res, "s")
 res$macros[["glist"]]
 ```
 

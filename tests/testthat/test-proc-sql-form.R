@@ -28,7 +28,8 @@ test_that("sas_sql_options() builds the options and refuses others", {
   )
 })
 
-test_that("the procedure form returns created tables, report, macros and log", {
+
+test_that("the procedure form returns a procedure result: tables, listing, macros, log", {
   withr::local_options(sasonr.step_notes = TRUE)
   res <- sas_proc_sql(
     "create table old as select usubjid, age from adsl where age > 40;
@@ -37,30 +38,50 @@ test_that("the procedure form returns created tables, report, macros and log", {
      select * from adsl where arm = 'A';",
     tables = list(adsl = adsl_sql)
   )
-  expect_s3_class(res, "sasonr_sql_result")
-  expect_named(res, c("tables", "report", "macros", "log", "plan", "call"))
+  expect_s3_class(res, "sasonr_proc_result")
+  expect_identical(names(res), sasonr:::proc_result_fields)
   expect_null(res$plan)
-  expect_named(res$tables, "old")
-  expect_identical(res$tables$old$usubjid, c("02", "03"), ignore_attr = TRUE)
-  expect_identical(attr(res$tables$old$age, "sasonr.length"), 8L)
+  expect_identical(res$tables, list())
+  expect_named(res$out, "old")
+  old <- sas_out(res, "old")
+  expect_identical(old$usubjid, c("02", "03"), ignore_attr = TRUE)
+  expect_identical(attr(old$age, "sasonr.length"), 8L)
   expect_identical(res$macros[["arms"]], "A B")
   expect_identical(res$macros[["n1"]], "2")
   expect_identical(res$macros[["sqlobs"]], "2")
   expect_identical(res$macros[["sqlrc"]], "0")
   expect_true(any(grepl(
     "Table WORK.OLD created, with 2 rows and 2 columns",
-    res$log,
+    res$messages,
     fixed = TRUE
   )))
-  expect_identical(sas_listing(res), res$report)
-  expect_true(any(grepl("usubjid", res$report, fixed = TRUE)))
-  expect_identical(as.character(sas_log(res)), res$log)
-  expect_identical(sas_out(res), res$tables$old)
-  expect_identical(sas_out(res, "WORK.OLD"), res$tables$old)
-  expect_error(sas_out(res, "nosuch"), "no table", class = "sasonr_error")
+  expect_true(any(grepl("usubjid", sas_listing(res), fixed = TRUE)))
+  expect_identical(as.character(sas_log(res)), res$messages)
+  expect_identical(sas_out(res), old)
+  expect_identical(sas_out(res, "WORK.OLD"), old)
+  expect_error(sas_out(res, "nosuch"), "no output data set", class = "sasonr_error")
+  expect_error(tibble::as_tibble(res), "sas_out", class = "sasonr_error")
   expect_true(is.call(res$call))
-  expect_match(format(res)[1], "PROC SQL result", fixed = TRUE)
-  expect_output(print(res), "OLD: 2 rows, 2 columns", fixed = TRUE)
+  expect_output(print(res), "usubjid", fixed = TRUE)
+})
+
+test_that("upper-case column names and aliases (SDTM style) keep their case", {
+  dm <- data.frame(USUBJID = c("01", "02"), AGE = c(30, 41), ARMCD = c("A", "B"))
+  res <- sas_proc_sql(
+    "create table b as select * from dm;
+     create table c as select USUBJID, AGE * 2 as AGE2, armcd as Arm from dm where AGE > 35;",
+    tables = list(DM = dm)
+  )
+  expect_named(sas_out(res, "b"), c("USUBJID", "AGE", "ARMCD"))
+  expect_named(sas_out(res, "c"), c("USUBJID", "AGE2", "Arm"))
+  expect_identical(sas_out(res, "c")$AGE2, 82, ignore_attr = TRUE)
+  s <- sas_session(work = list(DM = dm))
+  on.exit(sas_session_close(s))
+  sas_run(
+    "proc sql; create table c as select USUBJID, AGE * 2 as AGE2, armcd as Arm from dm where AGE > 35; quit;",
+    session = s
+  )
+  expect_identical(sas_out(res, "c"), sas_work(s)$c, ignore_attr = TRUE)
 })
 
 test_that("the procedure form runs the same statements as a program", {
@@ -71,8 +92,8 @@ test_that("the procedure form runs the same statements as a program", {
   s <- sas_session(work = list(adsl = adsl_sql))
   on.exit(sas_session_close(s))
   sas_run(paste0("proc sql number;\n", sql, "\nquit;"), session = s)
-  expect_identical(res$tables$s, sas_work(s)$s, ignore_attr = TRUE)
-  expect_identical(res$report, sas_listing(s))
+  expect_identical(sas_out(res, "s"), sas_work(s)$s, ignore_attr = TRUE)
+  expect_identical(sas_listing(res), sas_listing(s))
 })
 
 test_that("tables are named as in the SQL text; views and changed inputs are returned", {
@@ -82,9 +103,18 @@ test_that("tables are named as in the SQL text; views and changed inputs are ret
     tables = list(WORK.ADSL = adsl_sql, adsl2 = adsl_sql),
     options = list(noprint = TRUE)
   )
-  expect_named(res$tables, c("adsl2", "v"))
-  expect_identical(nrow(res$tables$adsl2), 5L)
-  expect_identical(res$tables$v$usubjid, c("02", "04"), ignore_attr = TRUE)
+  expect_named(res$out, c("adsl2", "v"))
+  expect_identical(nrow(sas_out(res, "adsl2")), 5L)
+  expect_identical(sas_out(res, "v")$usubjid, c("02", "04"), ignore_attr = TRUE)
+  # a view whose table is gone when the statements end
+  expect_error(
+    sas_proc_sql(
+      "create table t as select * from adsl; create view w as select * from t; drop table t;",
+      tables = list(adsl = adsl_sql)
+    ),
+    "view WORK.W",
+    class = "sasonr_unsupported"
+  )
   expect_error(
     sas_proc_sql("select 1 from x;", tables = list(adsl_sql)),
     "named",
@@ -118,14 +148,14 @@ test_that("OUTOBS= and INOBS= limit the rows", {
     tables = list(adsl = adsl_sql),
     options = sas_sql_options(outobs = 3)
   )
-  expect_identical(nrow(res$tables$a), 3L)
-  expect_true(any(grepl("OUTOBS=3", res$log, fixed = TRUE)))
+  expect_identical(nrow(sas_out(res, "a")), 3L)
+  expect_true(any(grepl("OUTOBS=3", res$messages, fixed = TRUE)))
   res <- sas_proc_sql(
     "create table a as select * from adsl;",
     tables = list(adsl = adsl_sql),
     options = sas_sql_options(inobs = 2)
   )
-  expect_identical(nrow(res$tables$a), 2L)
+  expect_identical(nrow(sas_out(res, "a")), 2L)
 })
 
 test_that("an ERROR stops the procedure form with a condition", {
@@ -173,6 +203,13 @@ test_that("the step form runs in the session: WORK, macro variables, log", {
   # an ERROR goes to the log of the session (the batch error handling)
   s |> sas_proc_step(sas_proc_sql("create table c as select nosuch from adsl;"))
   expect_true(any(grepl("^ERROR", sas_log(s, echo = FALSE))))
+  # the SQL text is checked as in the procedure form
+  expect_error(
+    sas_proc_step(s, sas_proc_sql("select * from adsl; quit; data z; x = 1; run;")),
+    "QUIT statement",
+    class = "sasonr_error"
+  )
+  expect_null(sas_work(s)$z)
   expect_error(
     sas_proc_step(s, sas_proc_sql("select * from adsl;", tables = list(adsl = adsl_sql))),
     "not taken inside",

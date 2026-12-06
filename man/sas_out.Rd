@@ -10,10 +10,10 @@ sas_out(x, name = NULL)
 sas_tables(x, match_all = FALSE)
 }
 \arguments{
-\item{x}{The result of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}); for \code{sas_out()}
-also the result of \code{\link[=sas_proc_sql]{sas_proc_sql()}}, whose tables it gives.}
+\item{x}{The result of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_sql]{sas_proc_sql()}}).}
 
-\item{name}{The name of the data set (\code{NULL}: the only one).}
+\item{name}{The name of the data set (\code{NULL}: the only one; a \code{WORK.}
+prefix is allowed).}
 
 \item{match_all}{\code{FALSE} (the default): one data set per table name.
 \code{TRUE}: one data set per table.}

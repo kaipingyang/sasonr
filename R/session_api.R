@@ -144,9 +144,6 @@ sas_listing <- function(session) {
   # the listing as the console shows it: one blank line between pages, no
   # form feeds or FORMDLIM= lines (`$listing` of a result: the lines of the
   # listing file)
-  if (inherits(session, "sasonr_sql_result")) {
-    return(session$report)
-  }
   if (inherits(session, c("sasonr_proc_result", "sasonr_result"))) {
     return(lst_console(attr(session, "listing_pages", exact = TRUE) %||% session$listing))
   }

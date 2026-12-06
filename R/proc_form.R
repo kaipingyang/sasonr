@@ -1052,9 +1052,9 @@ check_proc_result_tables <- function(x) {
 #' still show them, and `x$tables` holds them as the listing shows them: a
 #' list with one ODS table per output object, a tibble whose `name`, `path`
 #' and `by` attributes give its table name, ODS path and BY group.
-#' @param x The result of a procedure ([sas_proc_means()]); for `sas_out()`
-#'   also the result of [sas_proc_sql()], whose tables it gives.
-#' @param name The name of the data set (`NULL`: the only one).
+#' @param x The result of a procedure ([sas_proc_means()], [sas_proc_sql()]).
+#' @param name The name of the data set (`NULL`: the only one; a `WORK.`
+#'   prefix is allowed).
 #' @param match_all `FALSE` (the default): one data set per table name.
 #'   `TRUE`: one data set per table.
 #' @return `sas_out()`: a tibble. `sas_tables()`: a named list of tibbles
@@ -1070,20 +1070,15 @@ check_proc_result_tables <- function(x) {
 #' names(sas_tables(by_arm, match_all = TRUE))
 #' @export
 sas_out <- function(x, name = NULL) {
-  # the result of sas_proc_sql(): its tables (tibbles already)
-  sql <- inherits(x, "sasonr_sql_result")
-  if (!sql) {
-    check_proc_result(x)
-  }
-  outs <- names(if (sql) x$tables else x$out)
+  check_proc_result(x)
+  outs <- names(x$out)
   if (is.null(name)) {
     if (length(outs) != 1L) {
       rlang::abort(
         paste0(
           "The result has ",
           length(outs),
-          if (sql) " tables" else " output data sets",
-          "; give `name`",
+          " output data sets; give `name`",
           if (length(outs)) paste0(" (", paste(toupper(outs), collapse = ", "), ")"),
           "."
         ),
@@ -1095,14 +1090,7 @@ sas_out <- function(x, name = NULL) {
   if (!rlang::is_string(name)) {
     rlang::abort("`name` must be one data set name.", class = "sasonr_error")
   }
-  if (sql) {
-    d <- x$tables[[tolower(sub("^work[.]", "", name, ignore.case = TRUE))]]
-    if (is.null(d)) {
-      rlang::abort(paste0("The result has no table ", toupper(name), "."), class = "sasonr_error")
-    }
-    return(d)
-  }
-  o <- x$out[[tolower(name)]]
+  o <- x$out[[tolower(sub("^work[.]", "", name, ignore.case = TRUE))]]
   if (is.null(o)) {
     rlang::abort(
       paste0("The result has no output data set ", toupper(name), "."),

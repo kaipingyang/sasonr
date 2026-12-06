@@ -171,9 +171,10 @@ sql_step_text <- function(sql, opts) {
 }
 
 # The `sql` argument: one string of SQL statements, without the statements
-# that end the step (QUIT, a PROC or DATA statement) and without macro code
-# (the procedure form has no macro processor).
-sql_form_check_text <- function(sql) {
+# that end the step (QUIT, a PROC or DATA statement) and, with `macro`,
+# without macro code (the procedure form has no macro processor; the step
+# form runs the text as given, a script gives it after the macro processor).
+sql_form_check_text <- function(sql, macro = TRUE) {
   if (!rlang::is_string(sql) || is.na(sql)) {
     rlang::abort("`sql` must be one string of SQL statements.", class = "sasonr_error")
   }
@@ -181,13 +182,13 @@ sql_form_check_text <- function(sql) {
   if (is.null(tok) || !nrow(tok)) {
     return(invisible())
   }
-  if (any(tok$type %in% c("str_macro", "macro_var", "macro"))) {
+  if (macro && any(tok$type %in% c("str_macro", "macro_var", "macro"))) {
     abort_unsupported("a macro reference (&name, %name) in the SQL text of sas_proc_sql()", 1L)
   }
   first <- c(1L, which(tok$type == "semi") + 1L)
   first <- first[first <= nrow(tok) & tok$type[first] != "semi"]
   word <- tolower(tok$value[first[tok$type[first] == "name"]])
-  bad <- intersect(word, c("quit", "proc", "data", "run", "endsas"))
+  bad <- intersect(word, c("quit", "proc", "data", "endsas"))
   if (length(bad)) {
     rlang::abort(
       c(
@@ -249,9 +250,10 @@ sql_form_tables <- function(tables) {
 #' PROC SQL
 #'
 #' The procedure form of PROC SQL: SQL statements run on data frames, without
-#' a session. The result is a value (a `sasonr_sql_result`) that holds the
-#' tables the statements created, the reports of the SELECT statements, the
-#' macro variables they set and the log messages.
+#' a session. The result is a value (a `sasonr_proc_result`, as for the
+#' other procedures) that holds the tables the statements created, the
+#' reports of the SELECT statements, the macro variables they set and the log
+#' messages.
 #'
 #' `sql` holds the statements of the step, each ending with a semicolon, as
 #' between `PROC SQL;` and `QUIT;` in a SAS program. `tables` gives the input
@@ -280,25 +282,27 @@ sql_form_tables <- function(tables) {
 #' @param .settings The settings the statements read (LINESIZE, CENTER, the
 #'   user formats, the TITLE lines that head the report, ...):
 #'   [sas_settings()].
-#' @return A `sasonr_sql_result`, a list:
+#' @return A `sasonr_proc_result`, the result of the other procedures:
 #'
-#'   | element | content |
+#'   | part | content |
 #'   |---|---|
-#'   | `tables` | the tables created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...): a named list of tibbles with column attributes |
-#'   | `report` | the reports of the SELECT statements, as listing lines |
-#'   | `macros` | the macro variables set (`INTO :`, SQLOBS, SQLRC, ...): a named character vector |
-#'   | `log` | the NOTEs and WARNINGs of the statements |
-#'   | `plan` | reserved; `NULL` |
-#'   | `call` | the call |
+#'   | [sas_out()] | a table the statements created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...), as a tibble with column attributes; `res$out` holds them all |
+#'   | [sas_listing()] | the reports of the SELECT statements |
+#'   | [sas_log()] | the NOTEs and WARNINGs of the statements (`res$messages`) |
+#'   | `res$macros` | the macro variables set (`INTO :`, SQLOBS, SQLRC, ...): a named character vector |
+#'   | `res$plan` | reserved; `NULL` |
+#'   | `res$call` | the call |
 #'
-#'   A view is returned as the table it gives when the statements end.
-#'   [sas_out()] gives one table, [sas_listing()] the report and [sas_log()]
-#'   the log.
+#'   A view is returned as the table it gives when the statements end; a view
+#'   that cannot be read then (a table it reads was dropped) stops with an
+#'   "unsupported" error. The reports are listing lines, not ODS tables:
+#'   [sas_tables()], `as_tibble()` and `tidy()` stop with an error and
+#'   point to [sas_out()].
 #' @examples
 #' adsl <- data.frame(
-#'   usubjid = c("01", "02", "03", "04"),
-#'   arm = c("A", "B", "A", "B"),
-#'   age = c(34, 51, 47, 29)
+#'   USUBJID = c("01", "02", "03", "04"),
+#'   ARM = c("A", "B", "A", "B"),
+#'   AGE = c(34, 51, 47, 29)
 #' )
 #' res <- sas_proc_sql(
 #'   "create table old as select usubjid, age from adsl where age > 40;
@@ -306,7 +310,7 @@ sql_form_tables <- function(tables) {
 #'      from adsl group by arm;",
 #'   tables = list(adsl = adsl)
 #' )
-#' res$tables$old
+#' sas_out(res, "old")
 #' res$macros
 #' # the report of a SELECT statement
 #' res <- sas_proc_sql("select arm, mean(age) as mage from adsl group by arm;", tables = list(adsl = adsl))
@@ -361,8 +365,8 @@ sql_form_run <- function(sql, inputs, opts, settings, call) {
   # the first line of `sql` is line 1 of the log messages
   text <- paste0("proc sql", if (nzchar(ot)) " ", ot, "; ", sql, "\nquit;")
   script_submit(tmp, text, 1L, sql = TRUE)
-  log <- as.character(sas_log(tmp, echo = FALSE))
-  report <- sas_listing(tmp)
+  messages <- as.character(sas_log(tmp, echo = FALSE))
+  lst <- as.character(tmp$listing)
   macro1 <- as.list(tmp$macro$globals)
   set <- names(macro1)[
     !vapply(
@@ -375,14 +379,14 @@ sql_form_run <- function(sql, inputs, opts, settings, call) {
   macros <- vapply(set, function(nm) as.character(macro1[[nm]]), "")
   names(macros) <- set
   # the tables made or changed by the statements
-  tables <- list()
+  out <- list()
   for (nm in work_members(tmp)) {
     d <- get(nm, envir = tmp$work)
     m <- tmp$meta[[nm]]
     if (identical(work0[[nm]], d) && identical(meta0[[nm]], m)) {
       next
     }
-    tables[[nm]] <- sql_form_table(d, m, nm)
+    out[[nm]] <- list(data = d, meta = m)
   }
   # a view: the table it gives when the statements end
   for (v in names(tmp$views)) {
@@ -394,113 +398,37 @@ sql_form_run <- function(sql, inputs, opts, settings, call) {
       }
       k <- k + 1L
     }
-    script_submit(
-      tmp,
-      paste0("proc sql noprint; create table ", tn, " as select * from ", v, "; quit;"),
-      1L,
-      sql = TRUE
+    tryCatch(
+      script_submit(
+        tmp,
+        paste0("proc sql noprint; create table ", tn, " as select * from ", v, "; quit;"),
+        1L,
+        sql = TRUE
+      ),
+      sasonr_unsupported = function(e) rlang::cnd_signal(e),
+      sasonr_error = function(e) {
+        abort_unsupported(
+          paste0(
+            "view WORK.",
+            toupper(v),
+            " as a table of the result: it cannot be read when the statements end (",
+            conditionMessage(e),
+            ")"
+          ),
+          1L
+        )
+      }
     )
-    tables[[v]] <- sql_form_table(get(tn, envir = tmp$work), tmp$meta[[tn]], v)
+    out[[v]] <- list(data = get(tn, envir = tmp$work), meta = tmp$meta[[tn]])
   }
-  new_sasonr_sql_result(
-    tables = tables,
-    report = report,
-    macros = macros,
-    log = log,
-    call = call
-  )
-}
-
-# A WORK member as a tibble: character values without trailing blanks, the
-# metadata as column attributes, the column names in their display case.
-sql_form_table <- function(d, m, member) {
-  out <- out_data_tibble(list(data = d, meta = m))
-  names(out) <- work_disp_names(names(out), m, member)
-  out
-}
-
-new_sasonr_sql_result <- function(
-  tables = list(),
-  report = character(),
-  macros = stats::setNames(character(), character()),
-  log = character(),
-  plan = NULL,
-  call = NULL
-) {
-  validate_sasonr_sql_result(structure(
-    list(tables = tables, report = report, macros = macros, log = log, plan = plan, call = call),
-    class = c("sasonr_sql_result", "list")
+  validate_sasonr_proc_result(new_sasonr_proc_result(
+    out = out,
+    listing = lst,
+    lst = lst,
+    messages = messages,
+    call = call,
+    macros = macros
   ))
-}
-
-validate_sasonr_sql_result <- function(x) {
-  bad <- function(msg) {
-    rlang::abort(paste0("Invalid sasonr_sql_result: ", msg), class = "sasonr_internal_error")
-  }
-  if (!identical(names(unclass(x)), c("tables", "report", "macros", "log", "plan", "call"))) {
-    bad("the fields must be tables, report, macros, log, plan, call")
-  }
-  t <- x$tables
-  if (
-    !is.list(t) ||
-      is.data.frame(t) ||
-      (length(t) && (is.null(names(t)) || any(!nzchar(names(t))))) ||
-      !all(vapply(t, is.data.frame, NA))
-  ) {
-    bad("`tables` must be a named list of data frames")
-  }
-  if (!is.character(x$report) || anyNA(x$report) || !is.character(x$log) || anyNA(x$log)) {
-    bad("`report` and `log` must be character lines")
-  }
-  if (!is.character(x$macros) || (length(x$macros) && is.null(names(x$macros)))) {
-    bad("`macros` must be a named character vector")
-  }
-  if (!is.null(x$call) && !is.call(x$call)) {
-    bad("`call` must be a call or NULL")
-  }
-  x
-}
-
-#' @export
-format.sasonr_sql_result <- function(x, ...) {
-  tabs <- vapply(
-    names(x$tables),
-    function(nm) {
-      d <- x$tables[[nm]]
-      paste0("  ", toupper(nm), ": ", nrow(d), " rows, ", ncol(d), " columns")
-    },
-    ""
-  )
-  c(
-    "<sasonr PROC SQL result>",
-    if (length(tabs)) c("Tables:", tabs) else "Tables: none",
-    if (length(x$macros)) {
-      c(
-        "Macro variables:",
-        paste0("  ", toupper(names(x$macros)), " = ", encodeString(x$macros, quote = "\""))
-      )
-    },
-    if (length(x$report)) paste0("Report: ", length(x$report), " lines (sas_listing())")
-  )
-}
-
-#' @export
-print.sasonr_sql_result <- function(x, ...) {
-  if (length(x$log)) {
-    cat(paste0(x$log, "\n"), sep = "")
-    cat("\n")
-  }
-  if (length(x$report)) {
-    cat(paste0(x$report, "\n"), sep = "")
-    cat("\n")
-  }
-  cat(paste0(format(x), "\n"), sep = "")
-  invisible(x)
-}
-
-#' @export
-sas_log_view.sasonr_sql_result <- function(x, format, echo, compact) {
-  log_view_lines(structure(list(), sasonr_log = x$log), format)
 }
 
 # The step of sas_proc_step(s, sas_proc_sql(...)): the statements run in the
@@ -540,9 +468,7 @@ sql_step_submit <- function(session, expr, env, .sas_src) {
     rlang::abort("`sql` of `sas_proc_sql()` is missing.", class = "sasonr_error")
   }
   sql <- rlang::eval_tidy(args$sql, env = env)
-  if (!rlang::is_string(sql) || is.na(sql)) {
-    rlang::abort("`sql` must be one string of SQL statements.", class = "sasonr_error")
-  }
+  sql_form_check_text(sql, macro = FALSE)
   opts <- sql_options_list(if (!is.null(args$options)) rlang::eval_tidy(args$options, env = env))
   script_submit(session, sql_step_text(sql, opts), script_src_line(.sas_src), sql = TRUE)
 }

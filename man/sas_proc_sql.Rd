@@ -19,26 +19,29 @@ user formats, the TITLE lines that head the report, ...):
 \code{\link[=sas_settings]{sas_settings()}}.}
 }
 \value{
-A \code{sasonr_sql_result}, a list:\tabular{ll}{
-   element \tab content \cr
-   \code{tables} \tab the tables created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...): a named list of tibbles with column attributes \cr
-   \code{report} \tab the reports of the SELECT statements, as listing lines \cr
-   \code{macros} \tab the macro variables set (\verb{INTO :}, SQLOBS, SQLRC, ...): a named character vector \cr
-   \code{log} \tab the NOTEs and WARNINGs of the statements \cr
-   \code{plan} \tab reserved; \code{NULL} \cr
-   \code{call} \tab the call \cr
+A \code{sasonr_proc_result}, the result of the other procedures:\tabular{ll}{
+   part \tab content \cr
+   \code{\link[=sas_out]{sas_out()}} \tab a table the statements created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...), as a tibble with column attributes; \code{res$out} holds them all \cr
+   \code{\link[=sas_listing]{sas_listing()}} \tab the reports of the SELECT statements \cr
+   \code{\link[=sas_log]{sas_log()}} \tab the NOTEs and WARNINGs of the statements (\code{res$messages}) \cr
+   \code{res$macros} \tab the macro variables set (\verb{INTO :}, SQLOBS, SQLRC, ...): a named character vector \cr
+   \code{res$plan} \tab reserved; \code{NULL} \cr
+   \code{res$call} \tab the call \cr
 }
 
 
-A view is returned as the table it gives when the statements end.
-\code{\link[=sas_out]{sas_out()}} gives one table, \code{\link[=sas_listing]{sas_listing()}} the report and \code{\link[=sas_log]{sas_log()}}
-the log.
+A view is returned as the table it gives when the statements end; a view
+that cannot be read then (a table it reads was dropped) stops with an
+"unsupported" error. The reports are listing lines, not ODS tables:
+\code{\link[=sas_tables]{sas_tables()}}, \code{as_tibble()} and \code{tidy()} stop with an error and
+point to \code{\link[=sas_out]{sas_out()}}.
 }
 \description{
 The procedure form of PROC SQL: SQL statements run on data frames, without
-a session. The result is a value (a \code{sasonr_sql_result}) that holds the
-tables the statements created, the reports of the SELECT statements, the
-macro variables they set and the log messages.
+a session. The result is a value (a \code{sasonr_proc_result}, as for the
+other procedures) that holds the tables the statements created, the
+reports of the SELECT statements, the macro variables they set and the log
+messages.
 }
 \details{
 \code{sql} holds the statements of the step, each ending with a semicolon, as
@@ -63,9 +66,9 @@ session. Inside \code{sas_proc_step()} the call takes no \code{tables} and no
 }
 \examples{
 adsl <- data.frame(
-  usubjid = c("01", "02", "03", "04"),
-  arm = c("A", "B", "A", "B"),
-  age = c(34, 51, 47, 29)
+  USUBJID = c("01", "02", "03", "04"),
+  ARM = c("A", "B", "A", "B"),
+  AGE = c(34, 51, 47, 29)
 )
 res <- sas_proc_sql(
   "create table old as select usubjid, age from adsl where age > 40;
@@ -73,7 +76,7 @@ res <- sas_proc_sql(
      from adsl group by arm;",
   tables = list(adsl = adsl)
 )
-res$tables$old
+sas_out(res, "old")
 res$macros
 # the report of a SELECT statement
 res <- sas_proc_sql("select arm, mean(age) as mage from adsl group by arm;", tables = list(adsl = adsl))
