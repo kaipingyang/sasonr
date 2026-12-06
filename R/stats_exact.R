@@ -39,18 +39,32 @@ dbl_words <- function(x) {
 }
 dbl_from_words <- function(w, n) readBin(writeBin(as.vector(w), raw()), "double", n = n)
 
+# 32-bit words as R integers: v + delta modulo 2^32.  The word 0x80000000
+# reads as NA_integer_ and is written from it.
+u32_add <- function(v, delta) {
+  u <- as.double(v)
+  u[is.na(v)] <- -2^31
+  u <- u + delta
+  u[u > 2^31 - 1] <- u[u > 2^31 - 1] - 2^32
+  u[u < -2^31] <- u[u < -2^31] + 2^32
+  out <- rep(NA_integer_, length(u))
+  ok <- u != -2^31
+  out[ok] <- as.integer(u[ok])
+  out
+}
+
 # next double away from zero / toward zero (finite, non-zero x)
 dbl_step <- function(x, away) {
   w <- dbl_words(x)
   lo <- w[1L, ]
   if (away) {
-    carry <- lo == -1L
-    w[1L, ] <- ifelse(carry, 0L, lo + 1L)
-    w[2L, ] <- w[2L, ] + carry
+    carry <- !is.na(lo) & lo == -1L
+    w[1L, ] <- u32_add(lo, 1)
+    w[2L, ] <- u32_add(w[2L, ], carry)
   } else {
-    borrow <- lo == 0L
-    w[1L, ] <- ifelse(borrow, -1L, lo - 1L)
-    w[2L, ] <- w[2L, ] - borrow
+    borrow <- !is.na(lo) & lo == 0L
+    w[1L, ] <- u32_add(lo, -1)
+    w[2L, ] <- u32_add(w[2L, ], -borrow)
   }
   dbl_from_words(w, length(x))
 }
@@ -61,7 +75,8 @@ ro_sum <- function(a, b) {
   s <- t$s
   fix <- which(!is.na(t$e) & t$e != 0 & is.finite(s))
   if (length(fix)) {
-    even <- bitwAnd(dbl_words(s[fix])[1L, ], 1L) == 0L
+    lo <- dbl_words(s[fix])[1L, ]
+    even <- is.na(lo) | bitwAnd(lo, 1L) == 0L
     idx <- fix[even]
     if (length(idx)) {
       away <- (t$e[idx] > 0) == (s[idx] > 0)

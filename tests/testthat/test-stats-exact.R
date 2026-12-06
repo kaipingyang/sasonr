@@ -334,3 +334,16 @@ test_that("PROC MEANS: CSS, VAR, STD, STDERR, CV and USS are exact", {
   expect_identical(o$cv, unhex(c("4048ffffffffffff", "4049d1e43e6cc1b5", "0000000000000000")))
   expect_identical(o$uss, unhex(c("3fc1eb851eb851ed", "403e000000000000", "4008000000000004")))
 })
+
+test_that("rounding to odd steps across the low words 0x7FFFFFFF and 0x80000000", {
+  # 1 + 2^-21: low word 0x80000000 (read as NA_integer_)
+  x <- 1 + 2^-21
+  expect_identical(dbl_step(x, TRUE), x + 2^-52)
+  expect_identical(dbl_step(x, FALSE), x - 2^-52)
+  expect_identical(dbl_step(x - 2^-52, TRUE), x)
+  expect_identical(dbl_step(-x, TRUE), -x - 2^-52)
+  expect_identical(dbl_step(1, FALSE), 1 - 2^-53)
+  expect_identical(dbl_step(1 - 2^-53, TRUE), 1)
+  expect_identical(ro_sum(x, 2^-60), x + 2^-52)
+  expect_identical(ro_sum(x, -2^-60), x - 2^-52)
+})
