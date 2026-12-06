@@ -6,11 +6,12 @@
 # session: its WORK, its macro variables and its log (sql_step_submit()).
 
 # The options of the PROC SQL statement that the procedure form takes: the
-# options the engine acts on (NOPRINT/PRINT, NUMBER/NONUMBER, OUTOBS=, INOBS=)
-# and those that leave the results alone (EXEC, ERRORSTOP, STIMER, THREADS).
-# The other options a program may give (DOUBLE, FLOW, FEEDBACK, NOERRORSTOP,
-# LOOPS=, UNDO_POLICY=, ...) are not arguments of sas_sql_options(): a step
-# with one keeps its SAS text in a script (sas_proc()).
+# options the engine accepts (sql_proc_options, sql_parse.R): those it acts
+# on (NOPRINT/PRINT, NUMBER/NONUMBER, OUTOBS=, INOBS=), the defaults of a
+# batch step (EXEC, ERRORSTOP, REMERGE, NODOUBLE, NOFLOW, NOFEEDBACK,
+# NOSORTMSG, WARNRECURS) and those that leave the output alone (STIMER,
+# THREADS).  The engine fails loud on every other option, so a program with
+# one has no script (sas_translate() stops with "unsupported").
 proc_option_types$sql <- c(
   noprint = "flag",
   print = "flag",
@@ -20,6 +21,12 @@ proc_option_types$sql <- c(
   inobs = "number",
   exec = "flag",
   errorstop = "flag",
+  remerge = "flag",
+  nodouble = "flag",
+  noflow = "flag",
+  nofeedback = "flag",
+  nosortmsg = "flag",
+  warnrecurs = "flag",
   stimer = "flag",
   nostimer = "flag",
   threads = "flag",
@@ -40,19 +47,24 @@ proc_option_types$sql <- c(
 #' | `number`, `nonumber` | NUMBER, NONUMBER | a ROW column in the report |
 #' | `outobs` | OUTOBS= | at most this many rows per result, with a WARNING |
 #' | `inobs` | INOBS= | at most this many rows read from each table |
-#' | `exec`, `errorstop` | EXEC, ERRORSTOP | the defaults of a batch step |
-#' | `stimer`, `nostimer`, `threads`, `nothreads` | STIMER, ... | accepted; no change |
+#' | `exec`, `errorstop`, `remerge` | EXEC, ERRORSTOP, REMERGE | the defaults of a batch step |
+#' | `nodouble`, `noflow`, `nofeedback`, `nosortmsg`, `warnrecurs` | NODOUBLE, ... | the defaults |
+#' | `stimer`, `nostimer`, `threads`, `nothreads` | STIMER, ... | accepted; no change to the output |
 #'
-#' Not implemented, so they stop with an error: NOEXEC, NOERRORSTOP, DOUBLE,
-#' FLOW, FEEDBACK, LOOPS=, UNDO_POLICY= and the others.
+#' Not implemented, so they stop with an error (in a SAS program too): NOEXEC,
+#' NOERRORSTOP, NOREMERGE, DOUBLE, FLOW, FEEDBACK, SORTMSG, NOWARNRECURS,
+#' LOOPS=, UNDO_POLICY= and the others.
 #'
 #' @param noprint,print No report for a SELECT statement, or the report.
 #'   Give one of the two.
 #' @param number,nonumber A ROW column in the report, or none (the default).
 #'   Give one of the two.
 #' @param outobs,inobs A whole number of rows (0 or more).
-#' @param exec,errorstop,stimer,nostimer,threads,nothreads Accepted; they do
-#'   not change the results.
+#' @param exec,errorstop,remerge,nodouble,noflow,nofeedback,nosortmsg,warnrecurs
+#'   The defaults of the statement; accepted.
+#' @param stimer,nostimer,threads,nothreads Accepted; they do not change the
+#'   output (STIMER adds timing statistics to the log, which sasonr does not
+#'   write for any step).
 #' @return A `sasonr_proc_options` object: the options given, in the order
 #'   given (switches that are `FALSE` and values that are `NULL` left out).
 #' @examples
@@ -73,6 +85,12 @@ sas_sql_options <- function(
   inobs = NULL,
   exec = FALSE,
   errorstop = FALSE,
+  remerge = FALSE,
+  nodouble = FALSE,
+  noflow = FALSE,
+  nofeedback = FALSE,
+  nosortmsg = FALSE,
+  warnrecurs = FALSE,
   stimer = FALSE,
   nostimer = FALSE,
   threads = FALSE,

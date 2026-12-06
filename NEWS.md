@@ -36,6 +36,12 @@
   this form; a step with a PROC SQL option that `sas_sql_options()` does not
   take keeps its SAS text in `sas_proc()`.
 
+* Breaking: the PROC SQL and RESET options that sasonr accepted without
+  their effect now fail loud: DOUBLE, FLOW, FEEDBACK, NOERRORSTOP, NOREMERGE,
+  SORTMSG, NOWARNRECURS, LOOPS= and UNDO_POLICY=. The defaults (NODOUBLE,
+  NOFLOW, NOFEEDBACK, ERRORSTOP, REMERGE, NOSORTMSG, WARNRECURS, EXEC) and
+  STIMER, NOSTIMER, THREADS and NOTHREADS stay accepted.
+
 * New `sas_sql_options()`: the options of the PROC SQL statement (NOPRINT,
   NUMBER, OUTOBS=, INOBS=, ...) as arguments. Procedure results have two new
   elements, `macros` and `plan` (reserved, `NULL`).

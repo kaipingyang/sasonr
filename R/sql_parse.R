@@ -18,32 +18,37 @@
 #   list(type = "sql", stmt, line)           one SQL statement
 #   list(type = "sql_end", line)             QUIT
 
+# The options of the PROC SQL and RESET statements that sasonr accepts.  Every
+# other option fails loud (sasonr_unsupported with the SAS line), also one the
+# documentation lists, because accepting it without its effect would change
+# the output silently.  Not accepted for that reason: DOUBLE (double-spaced
+# report), FLOW (wrapped report columns), FEEDBACK (the expanded statement in
+# the log), NOERRORSTOP (statements run on after an ERROR), NOREMERGE (no
+# remerging of summary statistics), SORTMSG (sort NOTEs), NOWARNRECURS, LOOPS=
+# and UNDO_POLICY=, NOEXEC.
 sql_proc_options <- c(
+  # implemented (sql_stmt.R)
   "noprint",
   "print",
   "number",
   "nonumber",
-  "double",
+  # the defaults of a batch step, which sasonr implements
   "nodouble",
-  "flow",
   "noflow",
-  "feedback",
   "nofeedback",
+  "errorstop",
+  "remerge",
+  "nosortmsg",
+  "warnrecurs",
+  "exec",
+  # STIMER and NOSTIMER only decide whether timing statistics of each
+  # statement go to the log; sasonr writes no timing statistics for any step
   "stimer",
   "nostimer",
-  "errorstop",
-  "noerrorstop",
-  "warnrecurs",
-  "nowarnrecurs",
+  # THREADS and NOTHREADS choose parallel or serial processing; the
+  # documented results are the same
   "threads",
-  "nothreads",
-  "exec",
-  "remerge",
-  "noremerge",
-  "sortmsg",
-  "nosortmsg",
-  "nowarn",
-  "warn"
+  "nothreads"
 )
 
 # The options of the PROC SQL statement or of RESET.  OUTOBS=, INOBS= and
@@ -73,7 +78,7 @@ parse_sql_options <- function(p, line) {
     opt <- tk_low(p)
     if (is_op(p, "=", 1L)) {
       advance(p, 2L)
-      if (!opt %in% c("outobs", "inobs", "loops", "undo_policy")) {
+      if (!opt %in% c("outobs", "inobs", "loops")) {
         abort_unsupported(paste0("PROC SQL option ", toupper(opt), "="), line)
       }
       if (opt %in% c("outobs", "inobs", "loops")) {
@@ -98,6 +103,11 @@ parse_sql_options <- function(p, line) {
           }
           advance(p)
           return(structure(opts, error = e))
+        }
+        # LOOPS= (a limit on the iterations of a query) is not implemented;
+        # an invalid value is the syntax ERROR above
+        if (opt == "loops") {
+          abort_unsupported("PROC SQL option LOOPS=", line)
         }
         opts[[opt]] <- as.numeric(tk_val(p))
       }

@@ -239,16 +239,11 @@ proc sql;
   create table c as select * from v;
   select * from c;
 quit;
-proc sql double;
-  select * from a;
-quit;
 "
   ref <- sas_run(prog)
   sc <- sas_script(sas_translate(prog))
   txt <- paste(as.character(sc), collapse = "\n")
   expect_match(txt, "options = sas_sql_options(outobs = 1, noprint = TRUE)", fixed = TRUE)
-  # an option sas_sql_options() does not take: the step keeps its SAS text
-  expect_match(txt, "sas_proc(\n    .sas_src = sas_src(", fixed = TRUE)
   env <- new.env(parent = globalenv())
   eval(parse(text = txt), envir = env)
   expect_identical(sas_work(env$s), ref$work)
@@ -259,6 +254,25 @@ quit;
   )
 })
 
+test_that("sas_proc() runs a PROC SQL step statement by statement", {
+  withr::local_options(sasonr.on_error = "sas")
+  s <- sas_session(work = list(a = data.frame(x = c(1, 2))))
+  withr::defer(sas_session_close(s))
+  s |>
+    sas_proc(
+      .sas_src = sas_src(
+        1:4,
+        "proc sql;\ncreate table e as select nosuch from a;\ncreate table b as select x from a;\nquit;"
+      )
+    )
+  # the ERROR of one statement leaves the next to run (as in a program)
+  r <- sas_run(
+    "proc sql;\ncreate table e as select nosuch from a;\ncreate table b as select x from a;\nquit;",
+    session = sas_session(work = list(a = data.frame(x = c(1, 2))))
+  )
+  expect_identical(sas_work(s)$b, r$work$b)
+})
+
 test_that("the options of a PROC SQL statement map to sas_sql_options()", {
   f <- sasonr:::script_sql_options_call
   expect_identical(f(""), list(call = NULL))
@@ -267,6 +281,57 @@ test_that("the options of a PROC SQL statement map to sas_sql_options()", {
     quote(sas_sql_options(outobs = 5, nonumber = TRUE))
   )
   expect_null(f("feedback"))
+  expect_null(f("double"))
   expect_null(f("outobs=abc"))
   expect_null(f("print noprint"))
+})
+
+test_that("PROC SQL options without their effect fail loud, in a program and in sas_sql_options()", {
+  d <- "data a; x = 1; run; "
+  for (o in c(
+    "double",
+    "flow",
+    "feedback",
+    "noerrorstop",
+    "noremerge",
+    "sortmsg",
+    "nowarnrecurs",
+    "warn",
+    "loops=5",
+    "undo_policy=none",
+    "noexec"
+  )) {
+    expect_error(
+      sas_run(paste0(d, "proc sql ", o, "; select * from a; quit;")),
+      class = "sasonr_unsupported"
+    )
+    expect_error(
+      sas_run(paste0(d, "proc sql; reset ", o, "; select * from a; quit;")),
+      class = "sasonr_unsupported"
+    )
+    nm <- sub("=.*", "", o)
+    expect_error(
+      sasonr:::sql_options_list(stats::setNames(list(TRUE), nm)),
+      class = "sasonr_error"
+    )
+  }
+  # the defaults and the options that leave the output alone are accepted
+  ok <- "nodouble noflow nofeedback errorstop remerge nosortmsg warnrecurs exec stimer threads"
+  r <- sas_run(paste0(d, "proc sql ", ok, "; create table b as select * from a; quit;"))
+  expect_identical(r$work$b$x, 1)
+  expect_identical(
+    sasonr:::script_sql_options_call(ok)$call,
+    quote(sas_sql_options(
+      nodouble = TRUE,
+      noflow = TRUE,
+      nofeedback = TRUE,
+      errorstop = TRUE,
+      remerge = TRUE,
+      nosortmsg = TRUE,
+      warnrecurs = TRUE,
+      exec = TRUE,
+      stimer = TRUE,
+      threads = TRUE
+    ))
+  )
 })

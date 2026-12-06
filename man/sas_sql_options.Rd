@@ -13,6 +13,12 @@ sas_sql_options(
   inobs = NULL,
   exec = FALSE,
   errorstop = FALSE,
+  remerge = FALSE,
+  nodouble = FALSE,
+  noflow = FALSE,
+  nofeedback = FALSE,
+  nosortmsg = FALSE,
+  warnrecurs = FALSE,
   stimer = FALSE,
   nostimer = FALSE,
   threads = FALSE,
@@ -28,8 +34,11 @@ Give one of the two.}
 
 \item{outobs, inobs}{A whole number of rows (0 or more).}
 
-\item{exec, errorstop, stimer, nostimer, threads, nothreads}{Accepted; they do
-not change the results.}
+\item{exec, errorstop, remerge, nodouble, noflow, nofeedback, nosortmsg, warnrecurs}{The defaults of the statement; accepted.}
+
+\item{stimer, nostimer, threads, nothreads}{Accepted; they do not change the
+output (STIMER adds timing statistics to the log, which sasonr does not
+write for any step).}
 }
 \value{
 A \code{sasonr_proc_options} object: the options given, in the order
@@ -49,13 +58,15 @@ the same rules.
    \code{number}, \code{nonumber} \tab NUMBER, NONUMBER \tab a ROW column in the report \cr
    \code{outobs} \tab OUTOBS= \tab at most this many rows per result, with a WARNING \cr
    \code{inobs} \tab INOBS= \tab at most this many rows read from each table \cr
-   \code{exec}, \code{errorstop} \tab EXEC, ERRORSTOP \tab the defaults of a batch step \cr
-   \code{stimer}, \code{nostimer}, \code{threads}, \code{nothreads} \tab STIMER, ... \tab accepted; no change \cr
+   \code{exec}, \code{errorstop}, \code{remerge} \tab EXEC, ERRORSTOP, REMERGE \tab the defaults of a batch step \cr
+   \code{nodouble}, \code{noflow}, \code{nofeedback}, \code{nosortmsg}, \code{warnrecurs} \tab NODOUBLE, ... \tab the defaults \cr
+   \code{stimer}, \code{nostimer}, \code{threads}, \code{nothreads} \tab STIMER, ... \tab accepted; no change to the output \cr
 }
 
 
-Not implemented, so they stop with an error: NOEXEC, NOERRORSTOP, DOUBLE,
-FLOW, FEEDBACK, LOOPS=, UNDO_POLICY= and the others.
+Not implemented, so they stop with an error (in a SAS program too): NOEXEC,
+NOERRORSTOP, NOREMERGE, DOUBLE, FLOW, FEEDBACK, SORTMSG, NOWARNRECURS,
+LOOPS=, UNDO_POLICY= and the others.
 }
 \examples{
 sas_sql_options(outobs = 2, number = TRUE)
