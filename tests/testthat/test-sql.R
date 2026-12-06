@@ -233,13 +233,39 @@ test_that("rows whose character values contain control bytes stay distinct", {
     "c1 = 'a'; c2 = 'b' || '02'x || 'c'; output;",
     "c1 = '01'x || 'NA'; c2 = 'x'; output;",
     "run;",
+    "data b; length c1 c2 $8; c1 = 'z'; c2 = 'z'; output; run;",
     "proc sql;",
     "create table u as select c1, c2 from a union select c1, c2 from a;",
     "create table d as select distinct c1, c2 from a;",
+    "create table ea as select c1, c2 from a except all select c1, c2 from b;",
     "quit;"
   ))
   expect_identical(nrow(r$work$u), 3L)
   expect_identical(nrow(r$work$d), 3L)
+  # EXCEPT ALL sorts its rows
+  expect_identical(sub(" +$", "", r$work$ea$c1), c("\001NA", "a\002b", "a"))
+})
+
+test_that("character values sort as if padded with blanks", {
+  r <- run_sql(c(
+    "data a; length c1 c2 $8;",
+    "c1 = 'a'; c2 = 'b'; output;",
+    "c1 = 'a' || '02'x || 'b'; c2 = 'c'; output;",
+    "c1 = ' '; c2 = 'x'; output;",
+    "c1 = '01'x || 'NA'; c2 = 'x'; output;",
+    "run;",
+    "proc sql;",
+    "create table u as select c1 from a union select c1 from a;",
+    "create table o as select c1 from a order by c1;",
+    "quit;",
+    "data c; length x y $4; x = 'a' || '02'x; y = 'a'; lt = x < y; gt = y > x; run;"
+  ))
+  want <- c(" ", "\001NA", "a\002b", "a")
+  expect_identical(sub(" +$", "", r$work$u$c1), sub(" +$", "", want[c(2, 1, 3, 4)]))
+  expect_identical(sub(" +$", "", r$work$o$c1), sub(" +$", "", want[c(2, 1, 3, 4)]))
+  expect_identical(r$work$c$lt, 1)
+  expect_identical(r$work$c$gt, 1)
+  expect_identical(chr_order_key(c("a", "a\002", NA)), c("a ", "a\002", NA))
 })
 
 test_that("special missing values never equal a number", {

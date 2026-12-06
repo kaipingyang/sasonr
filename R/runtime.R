@@ -124,6 +124,22 @@ miss_text <- function(code) {
 # variable to its length).
 chr_rtrim <- function(x) sub(" +$", "", x)
 
+# Character values as keys of a byte-wise order (radix order): SAS compares
+# character values as if the shorter one were padded with blanks, so a value
+# that goes on with a byte below the blank sorts before its prefix ('a' || '02'x
+# before 'a').  Without such bytes the values without trailing blanks are in
+# the same order; with them all values are padded to one width.  NA stays NA.
+chr_order_key <- function(x) {
+  x <- chr_rtrim(x)
+  if (!any(grepl("[\001-\037]", x, useBytes = TRUE))) {
+    return(x)
+  }
+  w <- nchar(x, "bytes")
+  ok <- !is.na(x)
+  x[ok] <- paste0(x[ok], strrep(" ", max(w[ok]) - w[ok]))
+  x
+}
+
 # Values with a byte outside ASCII.
 chr_wide <- function(x) {
   # one value (row-wise code): its bytes, without compiling the pattern
@@ -344,7 +360,7 @@ chr_cmp <- function(a, b) {
   out <- integer(n)
   neq <- which(a != b)
   if (length(neq) > 0) {
-    x <- c(a[neq], b[neq])
+    x <- chr_order_key(c(a[neq], b[neq]))
     r <- integer(length(x))
     r[order(x, method = "radix")] <- seq_along(x)
     k <- length(neq)
@@ -2304,7 +2320,7 @@ sort_keys <- function(df, by) {
   for (v in by) {
     x <- df[[v]]
     if (is.character(x)) {
-      keys <- c(keys, list(chr_rtrim(x)))
+      keys <- c(keys, list(chr_order_key(x)))
     } else {
       code <- sas_miss_code(x)
       keys <- c(keys, list(ifelse(is.na(code), 99L, code), ifelse(is.na(x), 0, x)))

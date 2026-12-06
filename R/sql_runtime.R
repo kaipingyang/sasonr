@@ -245,10 +245,10 @@ sql_n_distinct <- function(values) {
 
 # The positions of the smallest and the largest of `v` (not empty) in the
 # order of the comparison operators: missing values lowest, by their
-# missing-value codes; characters without trailing blanks, by byte.
+# missing-value codes; characters by byte as if padded with blanks.
 sql_extreme_pos <- function(v) {
   if (is.character(v)) {
-    o <- order(chr_rtrim(chr_blank_na(v)), method = "radix")
+    o <- order(chr_order_key(chr_blank_na(v)), method = "radix")
     return(c(o[1], o[length(o)]))
   }
   na <- is.na(v)
