@@ -103,9 +103,7 @@ sas_work <- function(session, trim = TRUE) {
   check_session(session)
   out <- mget(work_members(session), envir = session$work)
   if (isTRUE(trim)) {
-    out <- lapply(out, function(df) {
-      dplyr::mutate(df, dplyr::across(dplyr::where(is.character), chr_rtrim))
-    })
+    out <- lapply(out, chr_rtrim_cols)
   }
   for (nm in names(out)) {
     names(out[[nm]]) <- work_disp_names(names(out[[nm]]), session$meta[[nm]], nm)

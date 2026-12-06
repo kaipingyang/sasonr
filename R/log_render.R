@@ -72,26 +72,31 @@ log_step_label <- function(step) {
 # echo; `sub`: the submission of events that do not record one.
 log_events_table <- function(events, programs, sub = 1L) {
   col <- function(f, type) vapply(events, function(ev) ev[[f]] %||% NA, type)
-  out <- tibble::tibble(
-    seq = col("seq", integer(1)),
-    submission = vapply(
-      events,
-      function(ev) vctrs::vec_cast(ev$sub %||% sub, integer()),
-      integer(1)
+  # new_tibble(): the columns are built here, the checks of tibble() are not
+  # needed (they cost more than the rest of a small program's result)
+  out <- tibble::new_tibble(
+    list(
+      seq = col("seq", integer(1)),
+      submission = vapply(
+        events,
+        function(ev) vctrs::vec_cast(ev$sub %||% sub, integer()),
+        integer(1)
+      ),
+      step = col("step", integer(1)),
+      phase = col("phase", character(1)),
+      kind = col("kind", character(1)),
+      id = col("id", character(1)),
+      args = lapply(events, `[[`, "args"),
+      at = lapply(events, `[[`, "at"),
+      places = lapply(events, `[[`, "places"),
+      text = lapply(events, `[[`, "text"),
+      source_line = vapply(
+        events,
+        function(ev) vctrs::vec_cast(ev$src %||% 0L, integer()),
+        integer(1)
+      )
     ),
-    step = col("step", integer(1)),
-    phase = col("phase", character(1)),
-    kind = col("kind", character(1)),
-    id = col("id", character(1)),
-    args = lapply(events, `[[`, "args"),
-    at = lapply(events, `[[`, "at"),
-    places = lapply(events, `[[`, "places"),
-    text = lapply(events, `[[`, "text"),
-    source_line = vapply(
-      events,
-      function(ev) vctrs::vec_cast(ev$src %||% 0L, integer()),
-      integer(1)
-    )
+    nrow = length(events)
   )
   attr(out, "programs") <- programs
   out

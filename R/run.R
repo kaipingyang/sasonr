@@ -2331,9 +2331,7 @@ work_disp_names <- function(vars, m, member) {
 
 # The sasonr_result of an engine.
 engine_result <- function(eng) {
-  out <- lapply(mget(work_members(eng$session), envir = eng$session$work), function(df) {
-    dplyr::mutate(df, dplyr::across(dplyr::where(is.character), chr_rtrim))
-  })
+  out <- lapply(mget(work_members(eng$session), envir = eng$session$work), chr_rtrim_cols)
   # column names in display case, as sas_work() gives them
   for (nm in names(out)) {
     names(out[[nm]]) <- work_disp_names(names(out[[nm]]), eng$session$meta[[nm]], nm)

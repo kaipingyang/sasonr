@@ -124,6 +124,16 @@ miss_text <- function(code) {
 # variable to its length).
 chr_rtrim <- function(x) sub(" +$", "", x)
 
+# The data set with chr_rtrim() applied to its character columns (what
+# dplyr::mutate(df, dplyr::across(dplyr::where(is.character), chr_rtrim))
+# gives, without the cost of a mutate() for every data set of a result).
+chr_rtrim_cols <- function(df) {
+  for (j in which(vapply(df, is.character, NA, USE.NAMES = FALSE))) {
+    df[[j]] <- chr_rtrim(df[[j]])
+  }
+  df
+}
+
 # Character values as keys of a byte-wise order (radix order): SAS compares
 # character values as if the shorter one were padded with blanks, so a value
 # that goes on with a byte below the blank sorts before its prefix ('a' || '02'x
