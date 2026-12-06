@@ -686,7 +686,20 @@ listing_base_print <- function(tb, ls) {
       if (min(v) == fws[j]) {
         return(FALSE)
       }
+      # a one-character heading: D one more at fw = 9 and 12, the same at
+      # fw = 5 and 6; other widths where the two differ are not supported
       d <- c(2L, 2L, 2L, 2L, 2L, 3L, 3L, 3L, 4L, 4L, 4L, 5L)[fws[j] - 4L]
+      if (max(nchar(heads[[j]])) == 1L && fws[j] >= 5L && fws[j] <= 16L) {
+        if (fws[j] %in% c(9L, 12L)) {
+          d <- d + 1L
+        } else if (!fws[j] %in% c(5L, 6L) && fws[j] - min(v) == d + 1L) {
+          abort_unsupported(paste0(
+            "the PROC PRINT heading of one character over a character column ",
+            fws[j],
+            " wide with values of several widths"
+          ))
+        }
+      }
       if (fws[j] < 5L || fws[j] > 16L) {
         abort_unsupported(paste0(
           "the PROC PRINT heading of a character column ",
@@ -720,10 +733,50 @@ listing_base_print <- function(tb, ls) {
     w <- if (dec) nchar(v) else nchar(sub("^-", "", v))
     e <- c(t$values, t$sub, t$grand)
     e <- e[!miss(e)]
-    list(
+    uw_old <- if (dec) fws[j] else max(nchar(sub("^-", "", e)))
+    # the rule of the widths of the values, and the rules below; where the
+    # placements differ outside the values they were derived on, fail loud
+    nh <- list(
       right = max(w) - min(w) >= (if (dec) 3L else 2L),
-      uw = if (dec) fws[j] else max(nchar(sub("^-", "", e)))
+      minus0 = FALSE,
+      unsure = NULL,
+      uw = uw_old
     )
+    old <- nh
+    nv <- v[grepl("^-?[0-9]+\\.[0-9]+$", v)]
+    if (dec && length(nv) == length(v)) {
+      # decimals: the widths count without the zero before the point
+      # (0.10 is 3 wide); right-aligned also when a sign position, the
+      # widest integer part and the decimals make a field wider than the
+      # widest value (-1.50 0.25 12.00: 6 > 5) and the values are of several
+      # widths with two decimals, centred when they are as wide with one
+      # decimal (-1.5 12.0); other such fields are not supported.  A
+      # one-character heading is right-aligned over a column with a value
+      # -0.d.  Values: up to 3 integer digits and 3 decimals, with negative
+      # values up to 2 integer digits and 2 decimals; headings up to 4 wide.
+      u <- nchar(sub("^(-?)0\\.", "\\1.", nv))
+      d <- nchar(sub("^[^.]*\\.", "", nv[1L]))
+      neg <- any(startsWith(nv, "-"))
+      ip <- max(nchar(sub("\\..*$", "", sub("^-", "", nv))))
+      wide <- neg + ip + 1L + d
+      nh$right <- max(u) - min(u) >= 3L
+      if (!nh$right && wide > max(nchar(nv))) {
+        if (d >= 2L && max(u) > min(u)) {
+          nh$right <- TRUE
+        } else if (!(d == 1L && max(u) == min(u))) {
+          nh$unsure <- paste(nv, collapse = " ")
+        }
+      }
+      nh$minus0 <- d == 1L && any(grepl("^-0\\.[0-9]$", nv))
+      nh$domain <- if (neg) ip <= 2L && d <= 2L else ip <= 3L && d <= 3L
+    } else if (!dec && length(iv <- e[grepl("^-?[0-9]+$", e)]) && all(startsWith(iv, "-"))) {
+      # integers that are all negative: the sign is part of every value
+      # (up to 2 digits)
+      nh$uw <- max(nchar(iv))
+      nh$domain <- max(nchar(iv)) <= 3L
+    }
+    nh$old <- old
+    nh
   })
   hpos <- function(j, h, gap) {
     # the Obs heading is right-aligned over a wider field
@@ -734,13 +787,36 @@ listing_base_print <- function(tb, ls) {
     if (is.null(nh) || max(nchar(heads[[j]])) >= fws[j]) {
       return(ceiling(gap / 2))
     }
-    if (nh$right) {
-      return(gap)
+    hw <- max(nchar(heads[[j]]))
+    place <- function(r) {
+      if (r$right || (r$minus0 && hw == 1L)) {
+        return(gap)
+      }
+      # a field with a sign position beside its widest values (a placement not
+      # implemented for these values): only where centring and right-aligning agree
+      if (!is.null(r$unsure) && gap != ceiling(gap / 2)) {
+        abort_unsupported(paste0(
+          "the PROC PRINT heading of an unformatted numeric column with a sign position ",
+          "beside its widest values (",
+          r$unsure,
+          ")"
+        ))
+      }
+      if (nchar(h) > r$uw) {
+        return(ceiling(gap / 2))
+      }
+      (fws[j] - r$uw) + ceiling((r$uw - nchar(h)) / 2)
     }
-    if (nchar(h) > nh$uw) {
-      return(ceiling(gap / 2))
+    pos <- place(nh)
+    if (!is.null(nh$domain) && !(nh$domain && hw <= 4L) && pos != place(nh$old)) {
+      abort_unsupported(paste0(
+        "the PROC PRINT heading of an unformatted numeric column of these widths, ",
+        "decimals and signs under a heading ",
+        hw,
+        " wide"
+      ))
     }
-    (fws[j] - nh$uw) + ceiling((nh$uw - nchar(h)) / 2)
+    pos
   }
   # a missing value of an unformatted number sits in the decimal point column
   miss_pad <- vapply(a$text, function(t) as.integer(t$dec %||% 0L), 1L)
@@ -749,13 +825,13 @@ listing_base_print <- function(tb, ls) {
       return(strrep(" ", widths[j]))
     }
     if (!field) {
-      return(formatC(s, width = -widths[j]))
+      return(text_pad_right(s, widths[j]))
     }
     if (miss_pad[j] > 0L && grepl("^(\\.[A-Z_]?|[A-Z_])$", s)) {
       s <- paste0(s, strrep(" ", miss_pad[j]))
     }
-    f <- formatC(s, width = if (kind[j] == "c") -fws[j] else fws[j])
-    formatC(paste0(strrep(" ", off[j]), f), width = -widths[j])
+    f <- if (kind[j] == "c") text_pad_right(s, fws[j]) else text_pad_left(s, fws[j])
+    text_pad_right(paste0(strrep(" ", off[j]), f), widths[j])
   }
   # the cells of columns `js` joined by the gaps after each but the last (a
   # line of blank values stays a line of the page: its blanks are kept)
@@ -789,7 +865,7 @@ listing_base_print <- function(tb, ls) {
               } else {
                 floor(gap / 2)
               }
-              formatC(paste0(strrep(" ", pos), h), width = -widths[j])
+              text_pad_right(paste0(strrep(" ", pos), h), widths[j])
             },
             ""
           ),

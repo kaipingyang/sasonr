@@ -272,6 +272,23 @@ pad_left <- function(s, w) {
   paste0(strrep(" ", k), s)
 }
 
+# Listing texts padded to w columns of display width, as formatC() pads them,
+# but with a control character U+0080-U+009F one column wide (formatC() and
+# nchar(type = "width") give it none, and formatC() then pads nothing).
+text_width <- function(s) {
+  nchar(s, type = "width") + nchar(gsub("[^\u0080-\u009f]", "", s, perl = TRUE))
+}
+text_pad_left <- function(s, w) {
+  k <- w - text_width(s)
+  k[is.na(k) | k < 0L] <- 0L
+  paste0(strrep(" ", k), s)
+}
+text_pad_right <- function(s, w) {
+  k <- w - text_width(s)
+  k[is.na(k) | k < 0L] <- 0L
+  paste0(s, strrep(" ", k))
+}
+
 # Integers with decimal zeros beyond the supported domain whose text is
 # supported (exact value, width, decimals, form): the points listed below (as
 # many zeros as fit); elsewhere fail loud.

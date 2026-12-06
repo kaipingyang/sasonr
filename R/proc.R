@@ -964,6 +964,18 @@ print_num_column <- function(x) {
         ")"
       ))
     }
+    # a column whose values are all below 0.01 in magnitude and need more
+    # decimals is written with more significant digits (0.0092616967 as
+    # .009261697) by a rule not implemented
+    if (max(abs(v)) < 0.01 && any(abs(v - round(v, d)) > 1e-9 * pmax(1, abs(v)))) {
+      abort_unsupported(paste0(
+        "PROC PRINT of an unformatted numeric column of values below 0.01 that need more than ",
+        d,
+        " decimals (",
+        format(v[abs(v - round(v, d)) > 1e-9 * pmax(1, abs(v))][1L], digits = 17),
+        ")"
+      ))
+    }
     out[!miss] <- vapply(v, display_fixed, "", d = d)
     # the decimals held at 2 (more than 4 integer digits) and a value rounded
     # to them: the heading is laid out as over a formatted column
