@@ -647,7 +647,8 @@ sql_lower_subquery <- function(e, ctx) {
   v <- if (!correlated || n == 0) {
     sql_subq_value(e, first$res, ctx, NULL)
   } else {
-    sql_corr_values(e, ctx, n, first, run)
+    # (shapes evaluated once for all rows: sql_decorr_values())
+    sql_decorr_values(e, ctx, n, first) %||% sql_corr_values(e, ctx, n, first, run)
   }
   ty <- attr(v, "sql_type") %||%
     list(
