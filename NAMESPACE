@@ -2,8 +2,10 @@
 
 S3method("$",sasonr_proc_result)
 S3method("$",sasonr_result)
+S3method("$",sasonr_step_code)
 S3method("[",sasonr_log)
 S3method("[",sasonr_script)
+S3method("[[",sasonr_step_code)
 S3method(as.character,sasonr_script)
 S3method(as.data.frame,sasonr_ods_table)
 S3method(c,sasonr_format_catalog)

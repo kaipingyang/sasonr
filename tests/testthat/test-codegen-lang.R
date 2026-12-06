@@ -125,3 +125,31 @@ test_that("cg_trim() matches trimws() and stays linear on long blank runs", {
   expect_lt(system.time(r <- cg_trim(long))[["elapsed"]], 1)
   expect_identical(r, long)
 })
+
+test_that("the display text of a step is made only when it is read", {
+  prog <- "data a; do i = 1 to 3; x = i * 2; output; end; run;
+    data b; set a; y = x + 1; run;"
+  # running the program lays out no code
+  local_mocked_bindings(cg_emit = function(backend, x) stop("laid out"))
+  r <- sas_run(prog)
+  expect_equal(r$work$b$y, c(3, 5, 7))
+  st <- r$translation$steps[[2]]
+  expect_null(.subset2(st, "code"))
+  expect_null(.subset2(st, "items"))
+  expect_error(st$code, "laid out")
+})
+
+test_that("$code and [[\"code\"]] give the header and the laid-out items", {
+  r <- sas_run("data a; do i = 1 to 3; x = i * 2; output; end; run;")
+  st <- r$translation$steps[[1]]
+  expect_s3_class(st, "sasonr_step_code")
+  be <- cg_backend()
+  items <- vapply(st$disp, function(d) paste(cg_emit(be, d), collapse = "\n"), "")
+  expect_identical(st$items, items)
+  expect_identical(st$code, paste(c(st$header, items), collapse = "\n"))
+  expect_identical(st[["code"]], st$code)
+  expect_identical(st$level, .subset2(st, "level"))
+  # a stored field of that name is returned as it is
+  st$code <- "x"
+  expect_identical(st$code, "x")
+})

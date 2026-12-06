@@ -2924,17 +2924,15 @@ translate_step <- function(step, meta, level = "auto") {
       )
     }
   )
-  items <- vapply(body, cgi_text, "")
-  list(
-    # `exprs`: the language objects that run; `code`: their display
-    code = paste(c(header, items), collapse = "\n"),
+  step_code(list(
+    # `exprs`: the language objects that run; `$code`, their display, and
+    # `$items`, the text of each item (sas_script() lays the step out again
+    # for the column of its body), are made from `disp` when they are read
     exprs = lapply(body, cgi_run),
-    # the structures the display is rendered from (the tidy form of sas_script()),
-    # the comment lines above them and the text of each (sas_script() lays the
-    # step out again for the column of its body)
+    # the structures the display is rendered from (the tidy form of
+    # sas_script()) and the comment lines above them
     disp = lapply(body, cgi_disp),
     header = header,
-    items = items,
     level = an$level,
     reasons = an$reasons,
     line = step$line,
@@ -2943,7 +2941,7 @@ translate_step <- function(step, meta, level = "auto") {
     compile_notes = notes,
     dsform = form$form,
     dsform_why = form$why
-  )
+  ))
 }
 
 # Names that exist only in generated step code: the rlang::expr() templates

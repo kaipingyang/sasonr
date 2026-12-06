@@ -193,6 +193,32 @@ cgi_text <- function(x, backend = cg_backend()) {
 }
 cgi_run <- function(x) cg_lang(cgi_disp(x))
 
+# A translated step (or its declared-input form) whose display text is made
+# when it is read, never on the path that runs the code: laying out the
+# generated code took a third of the time of a small step. `$items` (the text
+# of each element of `disp`) and `$code` (`header` and the items) are
+# rendered from `disp` on each read; a stored field of that name is
+# returned as it is.
+step_code <- function(x) structure(x, class = "sasonr_step_code")
+
+step_code_field <- function(x, name) {
+  v <- .subset2(x, name)
+  if (!is.null(v) || !name %in% c("items", "code") || is.null(.subset2(x, "disp"))) {
+    return(v)
+  }
+  be <- cg_backend()
+  items <- vapply(.subset2(x, "disp"), function(d) paste(cg_emit(be, d), collapse = "\n"), "")
+  if (name == "items") items else paste(c(.subset2(x, "header"), items), collapse = "\n")
+}
+
+#' @export
+`$.sasonr_step_code` <- function(x, name) step_code_field(x, name)
+
+#' @export
+`[[.sasonr_step_code` <- function(x, i, ...) {
+  if (is.character(i) && length(i) == 1L) step_code_field(x, i) else NextMethod()
+}
+
 # `x |> stage`: the stage call gets `x` as its first argument.
 cgi_pipe <- function(x, stage, sep = NULL) {
   src <- x$disp %||% x$lang
