@@ -389,6 +389,42 @@ sql_lower <- function(e, ctx) {
       if (e$node == "compare" && isTRUE(e$colon) && sql_type_of(e$lhs, ctx)$type != "char") {
         abort_syntax("Arguments for truncated compares must be strings.", e$line)
       }
+      if (e$node == "compare" && isTRUE(e$colon)) {
+        # join criteria (columns of two different tables) compare the values
+        # without their trailing blanks; otherwise (a subsetting WHERE) a
+        # column counts with its length, a literal as written ('ABC' EQT
+        # 'AB  ' is false); other operands are not known
+        if (!all(c(e$lhs$node, e$rhs$node) %in% c("var", "str"))) {
+          abort_unsupported(
+            "a truncated comparison (EQT, GTT ...) in PROC SQL of an expression other than a column or a literal",
+            e$line
+          )
+        }
+        col_of <- function(x) {
+          if (!identical(x$node, "var")) {
+            return(NULL)
+          }
+          Find(function(c) identical(c$id, x$name), ctx$rel$cols)
+        }
+        lc <- col_of(e$lhs)
+        rc <- col_of(e$rhs)
+        join <- !is.null(lc) &&
+          !is.null(rc) &&
+          length(lc$quals) > 0L &&
+          length(rc$quals) > 0L &&
+          length(intersect(lc$quals, rc$quals)) == 0L
+        known <- (!identical(e$lhs$node, "var") || !is.null(lc$len)) &&
+          (!identical(e$rhs$node, "var") || !is.null(rc$len))
+        if (!known) {
+          abort_unsupported(
+            "a truncated comparison (EQT, GTT ...) in PROC SQL of this column",
+            e$line
+          )
+        }
+        e$sql_trunc <- if (join) "trim" else "pad"
+        e$lhs_len <- lc$len
+        e$rhs_len <- rc$len
+      }
       e
     },
     chain = {

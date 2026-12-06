@@ -50,6 +50,36 @@ sas_f_sqlinlist <- function(x, ...) {
   as.numeric(res)
 }
 
+# A column operand of a truncated comparison (EQT, GTT ...) in PROC SQL.  In
+# join criteria (`mode` "trim") the value counts without its trailing blanks,
+# so that the shorter value sets the length of the comparison ('PQR' EQT a $4
+# value 'PQ' is true; a blank value is not supported); otherwise ("pad") the
+# value counts with the length of the column (a $4 value 'AB' EQT 'ABC' is
+# false).
+sql_trunc_operand <- function(x, mode, len = NULL, line = NA) {
+  if (!is.character(x)) {
+    return(x)
+  }
+  t <- chr_rtrim(x)
+  t[is.na(t)] <- ""
+  if (identical(mode, "pad")) {
+    if (any(chr_wide(t))) {
+      abort_unsupported(
+        "a truncated comparison (EQT, GTT ...) in PROC SQL of a value with bytes outside ASCII",
+        line
+      )
+    }
+    return(paste0(t, strrep(" ", pmax(0L, as.integer(len) - nchar(t)))))
+  }
+  if (any(!nzchar(t))) {
+    abort_unsupported(
+      "a truncated comparison (EQT, GTT ...) in PROC SQL join criteria with a blank value",
+      line
+    )
+  }
+  t
+}
+
 #' @export
 sas_f_sqllike <- function(x, pattern, escape = NULL) {
   n <- max(length(x), length(pattern))
@@ -467,25 +497,7 @@ sql_header_lines <- function(h, width) {
   # its longest word ("Number of Physical Observations" over 12: three
   # lines)
   if (grepl(" ", h, fixed = TRUE) && !grepl("_", h, fixed = TRUE) && width > 0L) {
-    w <- strsplit(h, " ", fixed = TRUE)[[1]]
-    if (any(!nzchar(w))) {
-      abort_unsupported(paste0("the PROC SQL heading '", h, "' (several blanks in a row)"))
-    }
-    lim <- max(width, nchar(w))
-    lines <- character()
-    cur <- ""
-    for (x in w) {
-      if (!nzchar(cur)) {
-        cur <- x
-      } else if (nchar(cur) + 1L + nchar(x) <= lim) {
-        cur <- paste(cur, x)
-      } else {
-        lines <- c(lines, cur)
-        cur <- x
-      }
-    }
-    lines <- c(lines, cur)
-    return(list(lines = lines, width = lim))
+    return(sql_word_wrap(h, width))
   }
   ch <- strsplit(h, "")[[1]]
   best <- NULL
@@ -510,6 +522,69 @@ sql_header_lines <- function(h, width) {
   list(lines = h, width = n)
 }
 
+
+# A label with blanks wrapped word by word (at blanks only) at the width of
+# the column or of its longest word, whichever is wider.
+sql_word_wrap <- function(h, width) {
+  w <- strsplit(h, " ", fixed = TRUE)[[1]]
+  if (any(!nzchar(w))) {
+    abort_unsupported(paste0("the PROC SQL heading '", h, "' (several blanks in a row)"))
+  }
+  lim <- max(width, nchar(w))
+  lines <- character()
+  cur <- ""
+  for (x in w) {
+    if (!nzchar(cur)) {
+      cur <- x
+    } else if (nchar(cur) + 1L + nchar(x) <= lim) {
+      cur <- paste(cur, x)
+    } else {
+      lines <- c(lines, cur)
+      cur <- x
+    }
+  }
+  list(lines = c(lines, cur), width = lim)
+}
+
+# The heading of a column of numbers without a format (width `width`, 8)
+# under its name: a name without an underscore, or one of at most 12
+# characters, widens the column to its length.  A longer name with
+# underscores is written on two lines, split after an underscore (not after
+# a one-character first word, nor at the start or the end): with one such
+# place there, with none on one line as wide as the name; with several, where
+# the split with the shortest longer line and the split with the longest
+# first line of at most 12 agree (the second line at most 12).  The column
+# is at least 12 wide.  Other names are not supported.
+sql_name_lines <- function(h, width) {
+  n <- nchar(h)
+  if (n <= width) {
+    return(list(lines = h, width = width))
+  }
+  if (!grepl("_", h, fixed = TRUE) || n <= 12L) {
+    return(list(lines = h, width = n))
+  }
+  us <- which(strsplit(h, "")[[1]] == "_")
+  us <- us[us > 2L & us < n]
+  if (length(us) == 0L) {
+    return(list(lines = h, width = n))
+  }
+  longer <- pmax(us, n - us)
+  bal <- max(us[longer == min(longer)])
+  fit <- us[us <= 12L]
+  i <- if (length(us) == 1L) {
+    us
+  } else if (length(fit) && max(fit) == bal) {
+    bal
+  } else {
+    NA
+  }
+  if (is.na(i) || (length(us) > 1L && n - i > 12L)) {
+    abort_unsupported(paste0("the PROC SQL heading of the column ", h, " (where it is split)"))
+  }
+  list(lines = c(substr(h, 1L, i), substr(h, i + 1L, n)), width = max(12L, i, n - i))
+}
+
+
 #' PROC SQL report for a query result (as written to the listing)
 #' @keywords internal
 sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
@@ -518,14 +593,35 @@ sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
   hdrs <- vapply(cols, function(c) c$label %||% c$disp %||% "", "")
   widths <- vapply(cols, sql_col_width, 1L)
   is_num <- vapply(cols, function(c) c$type == "num", logical(1))
-  # numeric headers are split; character columns are widened to the header
+  # numeric headers are split; character columns are widened to the header,
+  # but a label with blanks wraps word by word (one word a line; words that
+  # would share a line are not supported); the name of a number without a
+  # format has its own rule (sql_name_lines())
+  plain <- vapply(cols, function(c) c$type == "num" && is.null(c$format) && is.null(c$label), NA)
   hl <- Map(
-    function(h, w, num) {
+    function(h, w, num, pl) {
+      if (pl && !grepl(" ", h, fixed = TRUE)) {
+        return(sql_name_lines(h, w))
+      }
+      if (!num && nchar(h) > w && grepl(" ", h, fixed = TRUE)) {
+        r <- sql_word_wrap(h, w)
+        if (any(grepl(" ", r$lines, fixed = TRUE))) {
+          abort_unsupported(paste0(
+            "the PROC SQL heading '",
+            h,
+            "' over a character column ",
+            w,
+            " wide"
+          ))
+        }
+        return(r)
+      }
       if (num) sql_header_lines(h, w) else list(lines = h, width = max(w, nchar(h)))
     },
     hdrs,
     widths,
-    is_num
+    is_num,
+    plain
   )
   widths <- vapply(hl, `[[`, 1L, "width")
   nlines <- max(c(1L, vapply(hl, function(x) length(x$lines), 1L)))
@@ -535,19 +631,19 @@ sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
     v <- d[[c$id]]
     if (c$type == "char") {
       s <- if (is.null(c$format)) v else sas_format(v, c$format)
-      return(formatC(chr_rtrim(s), width = -widths[k], flag = "-"))
+      return(text_pad_right(chr_rtrim(s), widths[k]))
     }
     s <- if (is.null(c$format)) sas_fmt_best(v, 8L) else sas_format(v, c$format)
     # the listing right-aligns missing values (w.d puts them in the units column)
     s[is.na(v)] <- trimws(s[is.na(v)])
-    formatC(s, width = widths[k])
+    text_pad_left(s, widths[k])
   })
   head <- lapply(seq_len(nlines), function(j) {
     vapply(
       seq_along(cols),
       function(k) {
         h <- hl[[k]][j]
-        if (is_num[k]) formatC(h, width = widths[k]) else formatC(h, width = -widths[k], flag = "-")
+        if (is_num[k]) text_pad_left(h, widths[k]) else text_pad_right(h, widths[k])
       },
       ""
     )

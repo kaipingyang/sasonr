@@ -720,11 +720,9 @@ parse_sql_coldef <- function(p) {
   } else {
     abort_unsupported(paste0("column type ", toupper(ty)), line)
   }
-  if (is_kw(p, "not") && is_kw(p, "null", 1L)) {
-    col$not_null <- TRUE
-    advance(p, 2L)
-  }
-  if (is_kw(p, c("primary", "unique", "check", "references"))) {
+  # NOT NULL is an integrity constraint (enforced by INSERT, listed by PROC
+  # CONTENTS) like the others: not implemented
+  if (is_kw(p, c("not", "primary", "unique", "check", "references"))) {
     abort_unsupported("column constraints", line)
   }
   col <- parse_sql_col_attrs(p, col, line)

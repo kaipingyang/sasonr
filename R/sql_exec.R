@@ -562,6 +562,13 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   }
   li <- pr$l
   ri <- pr$r
+  # an inner join without equality keys (a nested loop): which table is
+  # the outer loop is chosen by a rule not implemented (the order of the rows
+  # of a join without ORDER BY is not defined); flag a result whose order
+  # depends on it (sql_stmt_select())
+  if (length(keys_l) == 0 && type %in% c("inner", "cross") && is.unsorted(ri[order(li, ri)])) {
+    eng$sql_join_order_unknown <- TRUE
+  }
   if (type %in% c("left", "full")) {
     miss <- setdiff(seq_len(nl), li)
     li <- c(li, miss)
@@ -1184,6 +1191,10 @@ sql_select <- function(q, eng, outer) {
   }
   grouped <- length(aggs) > 0
   remerge <- FALSE
+  # a remerged GROUP BY with a group of three rows or more: the order of the
+  # rows within the group follows a rule not implemented (a group of two rows
+  # keeps the input order)
+  remerge_big <- FALSE
   if (grouped) {
     n <- nrow(rel$data)
     if (length(group) > 0) {
@@ -1253,7 +1264,10 @@ sql_select <- function(q, eng, outer) {
       rows_gid <- gid
       sql_msg(eng, "sql.remerge")
       # remerging does not keep the input order within a group
-      if (length(group) > 0) rel$ordered <- FALSE
+      if (length(group) > 0) {
+        rel$ordered <- FALSE
+        remerge_big <- any(tabulate(gid) >= 3L)
+      }
     } else {
       rel <- sql_rel_rows(rel, first)
       rows_gid <- seq_len(G)
@@ -1418,6 +1432,7 @@ sql_select <- function(q, eng, outer) {
   out$used_outer <- isTRUE(qt$used_outer)
   # GROUP BY that remerges (sql_sort_info())
   out$remerge <- isTRUE(remerge)
+  out$remerge_order_unknown <- remerge_big && !isTRUE(out$ordered)
   out
 }
 

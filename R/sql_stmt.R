@@ -107,9 +107,35 @@ sql_outobs <- function(eng, res) {
   res
 }
 
+# A query whose rows go to a report, a data set or macro variables: its row
+# order must be known.  The order is not known for an inner join without
+# equality keys (which table is the outer loop follows a rule not
+# implemented) or a remerged group of three rows or more, without ORDER BY.
+sql_query_ordered <- function(eng, q, line, check = TRUE) {
+  eng$sql_join_order_unknown <- FALSE
+  res <- sql_query(q, eng)
+  if (check && nrow(res$data) > 1L && !isTRUE(res$ordered)) {
+    if (isTRUE(eng$sql_join_order_unknown)) {
+      abort_unsupported(
+        "the rows of a PROC SQL inner join without equality keys and without ORDER BY (their order)",
+        line
+      )
+    }
+    if (isTRUE(res$remerge_order_unknown)) {
+      abort_unsupported(
+        "the rows of a remerged PROC SQL query with a group of three rows or more and no ORDER BY (their order)",
+        line
+      )
+    }
+  }
+  res
+}
+
 sql_stmt_select <- function(eng, st) {
   q <- st$query
-  res <- sql_outobs(eng, sql_query(q, eng))
+  into <- if (q$node == "select") q$into else NULL
+  res <- sql_query_ordered(eng, q, st$line, check = !isTRUE(eng$sql_opts$noprint) || !is.null(into))
+  res <- sql_outobs(eng, res)
   n <- nrow(res$data)
   into <- if (q$node == "select") q$into else NULL
   if (n == 0) {
@@ -230,7 +256,7 @@ sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE) {
 }
 
 sql_stmt_create <- function(eng, st) {
-  res <- sql_query(st$query, eng)
+  res <- sql_query_ordered(eng, st$query, st$line)
   remerge <- isTRUE(res$remerge)
   res <- sql_outobs(eng, res)
   tb <- sql_rel_to_table(eng, res, st$line)
@@ -415,7 +441,7 @@ sql_stmt_insert <- function(eng, st) {
   m <- tg$meta
   vars <- names(tg$data)
   if (st$kind == "insert_query") {
-    res <- sql_query(st$query, eng)
+    res <- sql_query_ordered(eng, st$query, st$line)
     cols <- st$cols %||% vars
     if (length(res$cols) != length(cols)) {
       abort_syntax(

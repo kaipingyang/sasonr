@@ -218,7 +218,18 @@ gen_lang <- function(e, cx) {
       }
       cg_call(fun, list(a, b))
     },
-    compare = if (isTRUE(e$colon)) {
+    compare = if (!is.null(e$sql_trunc)) {
+      # PROC SQL EQT ...: a column without its trailing blanks (join criteria)
+      # or padded to its length (sql_runtime.R)
+      tr <- function(x, len) {
+        if (identical(x$node, "var")) {
+          rlang::call2("sql_trunc_operand", g(x), e$sql_trunc, len, e$line %||% NA)
+        } else {
+          g(x)
+        }
+      }
+      rlang::call2(cmp_helper[[e$op]], tr(e$lhs, e$lhs_len), tr(e$rhs, e$rhs_len), colon = TRUE)
+    } else if (isTRUE(e$colon)) {
       rlang::call2(cmp_helper[[e$op]], g(e$lhs), g(e$rhs), colon = TRUE)
     } else {
       rlang::call2(cmp_helper[[e$op]], g(e$lhs), g(e$rhs))
