@@ -845,6 +845,45 @@ sas_f_dif <- function(x, n = 1L) {
   dif_value(x, dplyr::lag(x, n, default = NA_real_))
 }
 
+#' LAG and DIF under a condition, for vectorised code
+#'
+#' A LAG or DIF call inside IF runs on the rows where its condition holds; its
+#' queue takes the values of those rows only. The result on such a row is the
+#' value of the `n`-th earlier row where the call ran (or missing); on the
+#' other rows it is `x` itself, which the generated code does not use.
+#' @param x The argument values, one per row.
+#' @param n The lag.
+#' @param run The rows where the call runs (logical, `TRUE` only counts).
+#' @export
+#' @keywords internal
+sas_rt_lag_on <- function(x, n, run) {
+  x <- val_arg(x, "x", "sas_f_lag")
+  x <- on_rows(x, run)
+  on <- which(rep_len(run %in% TRUE, length(x)))
+  if (length(on)) {
+    x[on] <- dplyr::lag(x[on], n, default = if (is.character(x)) " " else NA_real_)
+  }
+  x
+}
+
+#' @rdname sas_rt_lag_on
+#' @export
+sas_rt_dif_on <- function(x, n, run) {
+  x <- num_arg(x, "x", "sas_f_dif")
+  x <- on_rows(x, run)
+  on <- which(rep_len(run %in% TRUE, length(x)))
+  if (length(on)) {
+    v <- x[on]
+    x[on] <- dif_value(v, dplyr::lag(v, n, default = NA_real_))
+  }
+  x
+}
+
+# A constant argument of a LAG/DIF call under IF: one value per row of `run`.
+on_rows <- function(x, run) {
+  if (length(x) == 1L && length(run) != 1L) rep(x, length(run)) else x
+}
+
 lag_n_arg <- function(n, fn) {
   if (!is.numeric(n) || length(n) != 1L || is.na(n) || n < 1 || n != trunc(n)) {
     rlang::abort(

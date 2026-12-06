@@ -297,6 +297,9 @@ internal sas_rt_snap_new
 internal sas_rt_snap_rows
 internal sas_rt_sum_incr
 internal sas_rt_sum_total
+internal sas_rt_recur_add
+internal sas_rt_lag_on
+internal sas_rt_dif_on
 internal sas_rt_sum_stmt
 internal sas_rt_define_format
 internal sas_rt_delete

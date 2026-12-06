@@ -495,7 +495,14 @@ sc_cond <- function(e) {
 }
 
 # LAG / DIF in generated code (row loop and vectorised).
-sc_lag_calls <- c("sas_rt_lag", "sas_rt_dif", "sas_f_lag", "sas_f_dif")
+sc_lag_calls <- c(
+  "sas_rt_lag",
+  "sas_rt_dif",
+  "sas_f_lag",
+  "sas_f_dif",
+  "sas_rt_lag_on",
+  "sas_rt_dif_on"
+)
 
 # Calls without a run-time effect (NOTE, _ERROR_, missing-value place): the
 # comparisons and logic, missing-value literals; LAG / DIF run anyway.
@@ -698,6 +705,16 @@ gen_call <- function(e, cx) {
           list(rlang::sym(".lags"), paste0("site", e$site), x, n),
           if (!is.null(e$col)) cg_at(e$line, e$col)
         )
+      ))
+    }
+    run <- cx$run_guard
+    if (!is.null(run)) {
+      # under IF: the queue holds the values of the rows where the call runs
+      return(rlang::call2(
+        if (e$lag$kind == "lag") "sas_rt_lag_on" else "sas_rt_dif_on",
+        x,
+        n,
+        rlang::sym(run)
       ))
     }
     if (e$lag$kind == "lag") {
@@ -1546,7 +1563,9 @@ gen_vec_block <- function(stmts, guard, cx, top = FALSE) {
       return(NULL)
     }
     if (top) {
-      return(gv_defer(function() if (!gen_vec_carry(i, cx)) gv_stmt(stmts[[i]], guard, cx)))
+      return(gv_defer(function() {
+        if (!gen_vec_carry(i, cx) && !gen_vec_recur(i, cx)) gv_stmt(stmts[[i]], guard, cx)
+      }))
     }
     gv_stmt(stmts[[i]], guard, cx)
   })
@@ -1588,6 +1607,47 @@ gen_vec_carry <- function(i, cx) {
     }
   }
   hit
+}
+
+# A retained running value `t = t + e;` (see recur_plan_for()): the values of
+# e in a column `.re_t`, then t over the rows (sas_rt_recur_add()), with the
+# place of the + operator for the missing-value NOTE.
+gen_vec_recur <- function(i, cx) {
+  an <- cx$an
+  for (v in names(an$recur_plan)) {
+    plan <- an$recur_plan[[v]]
+    if (!identical(plan$idx, i)) {
+      next
+    }
+    s <- an$stmts[[i]]
+    full <- gen_lang(s$value, cx)
+    head <- if (is.call(full)) full[[1]]
+    if (!(identical(head, quote(sas_rt_arith)) || identical(head, quote(sas_add)))) {
+      rlang::abort("gen_vec_recur(): unexpected form of `t + e`.", .internal = TRUE)
+    }
+    extra <- as.list(full)[-1]
+    extra <- extra[startsWith(names(extra) %||% rep("", length(extra)), ".")]
+    e <- if (plan$side == "lhs") s$value$rhs else s$value$lhs
+    re <- paste0(".re_", v)
+    reset <- !is.null(plan$reset_var)
+    args <- c(
+      list(
+        rlang::sym(re),
+        cg_num(as.numeric(if (reset) plan$reset_value else plan$init))
+      ),
+      if (reset) {
+        list(first = rlang::sym(plan$reset_var))
+      } else {
+        list(n = quote(dplyr::n()))
+      },
+      list(side = plan$side),
+      extra
+    )
+    add_stage(cx, "mutate", stats::setNames(list(gen_lang(e, cx)), re))
+    add_stage(cx, "mutate", stats::setNames(list(cg_call("sas_rt_recur_add", args)), v))
+    return(TRUE)
+  }
+  FALSE
 }
 
 # `v = val` (or `v = if_else(guard, val, v)`) as a one-item mutate list.
@@ -1643,7 +1703,14 @@ gen_vec_stmt <- function(s, guard, cx) {
   an <- cx$an
   old <- cx$inexact
   cx$inexact <- isTRUE(old) || !is.null(guard)
-  on.exit(cx$inexact <- old)
+  # the rows where the expressions of `s` run (a LAG/DIF call there advances
+  # its queue on those rows only)
+  old_run <- cx$run_guard
+  cx$run_guard <- guard
+  on.exit({
+    cx$inexact <- old
+    cx$run_guard <- old_run
+  })
   r <- switch(
     s$stmt,
     assign = {
@@ -1723,6 +1790,7 @@ gen_vec_stmt <- function(s, guard, cx) {
     r$done <- function(v) {
       done(v)
       cx$inexact <- old
+      cx$run_guard <- old_run
       NULL
     }
     return(r)
@@ -1780,7 +1848,8 @@ gen_vec_if <- function(s, guard, cx) {
     function(a) a$target$name,
     ""
   ))
-  if (!is.null(ch) && length(targets) == 1) {
+  # (a LAG/DIF call in the chain needs the guard of the rows where it runs)
+  if (!is.null(ch) && length(targets) == 1 && !stmt_has_lag(s)) {
     v <- targets
     old <- cx$inexact
     on.exit(cx$inexact <- old)
@@ -1860,7 +1929,11 @@ gen_vec_select <- function(s, guard, cx) {
   old <- cx$inexact
   on.exit(cx$inexact <- old)
   cx$inexact <- TRUE
-  if (all_assign && length(unique(vapply(bodies, function(b) b$target$name, ""))) == 1) {
+  if (
+    all_assign &&
+      length(unique(vapply(bodies, function(b) b$target$name, ""))) == 1 &&
+      !stmt_has_lag(s)
+  ) {
     v <- bodies[[1]]$target$name
     conds <- lapply(s$whens, when_cond_lang, sel = sel, cx = cx)
     vals <- lapply(s$whens, function(w) coerce_var_lang(gen_lang(w$body$value, cx), v, an))

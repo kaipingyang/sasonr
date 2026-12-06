@@ -18,7 +18,10 @@ test_that("recognised cross-row patterns are L2", {
 })
 
 test_that("anything else falls back to L3", {
-  expect_equal(level_of("data b; set a; if v > 1 then p = lag(v); run;", dat), "L3")
+  expect_equal(
+    level_of("data b; set a; retain m 0; if v > m then p = lag(v); m = v; run;", dat),
+    "L3"
+  )
   expect_equal(level_of("data b; set a; retain m; if v > m then m = v; run;", dat), "L3")
   expect_equal(level_of("data b; do i = 1 to n; output; end; run;"), "L3")
   expect_equal(level_of("data b c; set a; output b; run;", dat), "L3")

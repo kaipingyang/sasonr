@@ -529,7 +529,41 @@ dsir_level <- function(facts, an) {
 
   # LAG/DIF
   if (length(facts$conditional$lag)) {
-    l3 <- c(l3, "conditional LAG/DIF (queue updated only when executed)")
+    # under conditions on the current row only (outside loops): the queue
+    # advances on the rows where the call runs (a lag over those rows);
+    # every branch that leads to the call tests values of the current row
+    state <- facts$cross_row_live
+    cond_ok <- all(vapply(
+      facts$conditional$lag,
+      function(id) {
+        lb <- facts$lags$block[facts$lags$id == id][1]
+        if (is.na(lb) || !is.null(blocks[[lb]]$loop)) {
+          return(FALSE)
+        }
+        guards <- Filter(
+          function(p) {
+            identical(blocks[[p]]$term$term, "branch") && (p == lb || lb %in% reach(p))
+          },
+          names(blocks)
+        )
+        !any(vapply(
+          guards,
+          function(p) {
+            evs <- facts$events[[p]]
+            uses <- if (length(evs)) evs[[length(evs)]]$uses
+            !isTRUE(blocks[[p]]$term$eof) &&
+              (has_lag_call(blocks[[p]]$term$cond) || any(uses %in% state))
+          },
+          NA
+        ))
+      },
+      NA
+    ))
+    if (cond_ok) {
+      l2 <- c(l2, "LAG/DIF under conditions on the current row")
+    } else {
+      l3 <- c(l3, "conditional LAG/DIF (queue updated only when executed)")
+    }
   } else if (nrow(facts$lags)) {
     l2 <- c(l2, "unconditional LAG/DIF")
   }
@@ -693,6 +727,9 @@ dsir_level <- function(facts, an) {
         }
       }
       l2 <- c(l2, "sum statement (RETAIN + accumulate)")
+    } else if (v %in% names(an$recur_plan)) {
+      # `t = t + e;` on a retained t, checked by recur_plan_for()
+      l2 <- c(l2, "retained running value (v = v + e)")
     } else if (v %in% an$retain_stmt_vars) {
       # carried forward: no assignment follows a read of the carried value
       # (v is not read before its first or between its assignments), every

@@ -235,16 +235,23 @@ classify_step <- function(an) {
   # being scanned (sum statements record them)
   sc$conds <- list()
   sc$in_loop <- FALSE
+  # the conditions around each LAG/DIF call under IF
+  sc$cond_lags <- list()
   add3 <- function(r) sc$l3 <- union(sc$l3, r)
   add2 <- function(r) sc$l2 <- union(sc$l2, r)
 
-  check_expr <- function(e, guarded) {
+  # `when`: the SELECT expression or a WHEN value (evaluated in turn until
+  # one matches)
+  check_expr <- function(e, guarded, when = FALSE) {
     walk_expr(e, function(x) {
       if (x$node == "call" && !is.null(x$lag)) {
-        if (guarded) {
+        if (!guarded && !when) {
+          add2("unconditional LAG/DIF")
+        } else if (when || sc$in_loop) {
           add3("conditional LAG/DIF (queue updated only when executed)")
         } else {
-          add2("unconditional LAG/DIF")
+          # decided after the scan, when the carried variables are known
+          sc$cond_lags <- c(sc$cond_lags, list(sc$conds))
         }
       }
       if (x$node == "array_ref") add3("array references")
@@ -261,7 +268,7 @@ classify_step <- function(an) {
       stmt = scan_stmt(x$s, x$guarded, x$ti, x$direct, x$tail_i),
       when = {
         for (v in x$w$values) {
-          check_expr(v, TRUE)
+          check_expr(v, TRUE, when = TRUE)
         }
         ast_open(list(stmt_task(x$w$body, TRUE, x$ti, FALSE, x$tail_i)), function(v) NULL)
       }
@@ -365,7 +372,7 @@ classify_step <- function(an) {
         if (!s$has_otherwise) {
           add3("SELECT without OTHERWISE (runtime error semantics)")
         }
-        check_expr(s$expr, guarded)
+        check_expr(s$expr, guarded, when = guarded)
         old_conds <- sc$conds
         sc$conds <- c(
           sc$conds,
@@ -666,6 +673,29 @@ classify_step <- function(an) {
     sum_plan[[v]] <- plan
   }
 
+  # LAG/DIF under IF conditions on values of the current row: the queue
+  # advances on the rows where the call runs, a lag over those rows
+  # (sas_rt_lag_on())
+  if (length(sc$cond_lags)) {
+    carried <- union(sum_vars, an$retain_stmt_vars)
+    cond_state <- any(vapply(
+      sc$cond_lags,
+      function(conds) {
+        any(vapply(
+          conds,
+          function(e) !is.null(e) && (has_lag_call(e) || any(expr_reads(e) %in% carried)),
+          NA
+        ))
+      },
+      NA
+    ))
+    if (cond_state) {
+      add3("conditional LAG/DIF (queue updated only when executed)")
+    } else {
+      add2("LAG/DIF under conditions on the current row")
+    }
+  }
+
   # RETAIN on a variable that is assigned in the step carries state across rows.
   # The carry-forward (LOCF / baseline) shape is vectorisable; anything else is L3.
   assigns_var <- function(v) seq_along(stmts) %in% assigned_in(v)
@@ -675,13 +705,21 @@ classify_step <- function(an) {
   )
   state_vars <- union(names(sum_plan), retained_assigned)
   carry_plan <- list()
+  recur_plan <- list()
   for (v in retained_assigned) {
     plan <- carry_plan_for(v, which(assigns_var(v)), stmts, an, sc$filters, state_vars)
+    if (!is.null(plan)) {
+      carry_plan[[v]] <- plan
+      add2("retained value carried forward (baseline / LOCF)")
+      next
+    }
+    plan <- recur_plan_for(v, which(assigns_var(v)), stmts, an, sc$filters, state_vars)
     if (is.null(plan)) {
       add3(paste0("RETAIN of assigned variable ", v))
     } else {
-      carry_plan[[v]] <- plan
-      add2("retained value carried forward (baseline / LOCF)")
+      recur_plan[[v]] <- plan
+      skip_top <- c(skip_top, plan$reset)
+      add2("retained running value (v = v + e)")
     }
   }
 
@@ -691,7 +729,8 @@ classify_step <- function(an) {
     # statements (another top-level statement)
     done_at <- c(
       vapply(sc$sums[sum_vars %in% names(sum_plan)], `[[`, 0L, "idx"),
-      vapply(carry_plan, `[[`, 0L, "last")
+      vapply(carry_plan, `[[`, 0L, "last"),
+      vapply(recur_plan, `[[`, 0L, "idx")
     )
     out_at <- vapply(sc$outputs, `[[`, 0L, "idx")
     if (length(done_at) && min(out_at) <= max(done_at)) {
@@ -715,7 +754,8 @@ classify_step <- function(an) {
     sum_plan = sum_plan,
     skip_top = skip_top,
     output_pattern = output_pattern,
-    carry_plan = carry_plan
+    carry_plan = carry_plan,
+    recur_plan = recur_plan
   )
 }
 
@@ -820,6 +860,21 @@ has_lag_call <- function(e) {
   found
 }
 
+# Does statement `s`, or a statement of its blocks, call LAG or DIF?
+stmt_has_lag <- function(s) {
+  # an explicit stack (deeply nested blocks)
+  todo <- list(s)
+  while (length(todo)) {
+    x <- todo[[length(todo)]]
+    todo[[length(todo)]] <- NULL
+    if (any(vapply(stmt_exprs(x), function(e) !is.null(e) && has_lag_call(e), NA))) {
+      return(TRUE)
+    }
+    todo <- c(todo, stmt_children(x))
+  }
+  FALSE
+}
+
 # `v = e;` or `if c then v = e;` (top level, no ELSE) -> list(cond, value)
 carry_assign <- function(s, v) {
   if (s$stmt == "assign" && s$target$node == "var" && s$target$name == v) {
@@ -894,6 +949,110 @@ carry_plan_for <- function(v, idx, stmts, an, filters, state_vars) {
     return(NULL)
   }
   list(sets = sets, last = last)
+}
+
+# A retained running value (a recurrence on the value of the previous row):
+#   retain t 0; t = t + x;
+#   retain n; if first.id then n = 0; n = n + 1;
+# Row by row, t[r] = t[r - 1] + e[r] (the + operator: missing when either
+# operand is missing, and from then on until a reset), starting from the
+# RETAIN value, or from the reset value on the rows of the FIRST. flag. It is
+# computed over the column (sas_rt_recur_add()) when
+#   * t is numeric, not from the input data set, assigned only by one
+#     top-level `t = t + e;` (or `t = e + t;`) and at most one top-level
+#     `if first.b then t = c;` before it (b a BY variable, c a number or `.`);
+#   * e is numeric and depends on the current row only (it does not read t,
+#     a retained or sum variable, the LAG/DIF calls run on every row);
+#   * t is not read before that statement, no subsetting IF or DELETE comes
+#     before it, the RETAIN value is a number or `.`.
+# Returns NULL when the shape is not provably equivalent.
+recur_plan_for <- function(v, idx, stmts, an, filters, state_vars) {
+  inf <- an$info[[v]]
+  if (!identical(inf$type, "num") || v %in% reader_out_vars(an)) {
+    return(NULL)
+  }
+  is_rec <- function(s) {
+    s$stmt == "assign" &&
+      identical(s$target$node, "var") &&
+      identical(s$target$name, v) &&
+      identical(s$value$node, "binary") &&
+      identical(s$value$op, "+") &&
+      xor(
+        identical(s$value$lhs$node, "var") && identical(s$value$lhs$name, v),
+        identical(s$value$rhs$node, "var") && identical(s$value$rhs$name, v)
+      )
+  }
+  rec <- idx[vapply(stmts[idx], is_rec, NA)]
+  if (length(rec) != 1L) {
+    return(NULL)
+  }
+  k <- rec
+  s <- stmts[[k]]
+  side <- if (identical(s$value$lhs$node, "var") && identical(s$value$lhs$name, v)) "lhs" else "rhs"
+  e <- if (side == "lhs") s$value$rhs else s$value$lhs
+  if (
+    v %in%
+      expr_reads(e) ||
+      any(expr_reads(e) %in% state_vars) ||
+      !identical(tryCatch(expr_type(e, an)$type, error = function(err) NA), "num")
+  ) {
+    return(NULL)
+  }
+  reset <- setdiff(idx, k)
+  if (length(reset) > 1L) {
+    return(NULL)
+  }
+  plan <- list(idx = k, side = side, reset = reset, reset_var = NULL, reset_value = NULL)
+  if (length(reset) == 1L) {
+    rs <- stmts[[reset]]
+    if (reset > k || !is_reset(rs, v) || is.null(an$by)) {
+      return(NULL)
+    }
+    if (!sub("first.", "", rs$cond$name, fixed = TRUE) %in% an$by$vars) {
+      return(NULL)
+    }
+    rv <- const_value(rs$then$value)
+    if (is.na(rv) && !identical(rs$then$value$code, ".")) {
+      return(NULL)
+    }
+    plan$reset_var <- rs$cond$name
+    plan$reset_value <- rv
+  }
+  init <- inf$init
+  if (is.null(init)) {
+    init <- NA_real_
+  }
+  if (!is.numeric(init) || (is.na(init) && !identical(sas_miss_code(init), 1L))) {
+    return(NULL)
+  }
+  plan$init <- as.numeric(init)
+  before <- setdiff(seq_len(k - 1L), reset)
+  if (any(vapply(stmts[before], function(x) v %in% stmt_reads(x), NA))) {
+    return(NULL)
+  }
+  if (any(filters < k)) {
+    return(NULL)
+  }
+  plan
+}
+
+# The variables the SET, MERGE, UPDATE and INPUT statements of a step write.
+reader_out_vars <- function(an) {
+  vctrs::list_unchop(
+    lapply(an$readers, function(r) {
+      if (r$stmt == "input") {
+        input_var_names(r)
+      } else {
+        vctrs::list_unchop(
+          lapply(r$datasets, `[[`, "out_names"),
+          ptype = character(),
+          name_spec = rlang::zap()
+        )
+      }
+    }),
+    ptype = character(),
+    name_spec = rlang::zap()
+  )
 }
 
 # The value of a numeric constant operand: a literal, a signed literal or an

@@ -2940,6 +2940,85 @@ sas_rt_sum_total <- function(x) {
   x
 }
 
+#' A retained running value over the rows: `t = t + e;`
+#'
+#' Row by row `t[r] = t[r - 1] + e[r]` with the + operator of the step
+#' (missing when an operand is missing, its place counted for the NOTE),
+#' starting from `start` on the first row, or on every row of the FIRST. flag
+#' `first` (the reset `if first.g then t = c;`). The additions run in row order
+#' in double precision (collapse::fcumsum()); the result is checked against
+#' the operator applied to the previous values, and anything else (a total
+#' that overflows, a difference in the last bit) is not supported here (the
+#' step then runs row by row).
+#' @param e The values added (numeric, one per row).
+#' @param start The value before the first row (of each run of `first`).
+#' @param first NULL or the FIRST. flag of the reset.
+#' @param n The number of rows (`e` is recycled to it).
+#' @param side `"lhs"` for `t + e`, `"rhs"` for `e + t`.
+#' @param .at,.exact,.gen_a,.gen_b As for the + operator ([sas_rt_arith()]).
+#' @export
+#' @keywords internal
+sas_rt_recur_add <- function(
+  e,
+  start,
+  first = NULL,
+  n = length(first %||% e),
+  side = "lhs",
+  .at = NULL,
+  .exact = TRUE,
+  .gen_a = FALSE,
+  .gen_b = FALSE
+) {
+  if (!is.double(e) && !is.logical(e) && !is.integer(e) || is.object(e)) {
+    abort_unsupported("a running value of a value that is not a plain number")
+  }
+  e <- rep_len(as.numeric(e), n)
+  start <- as.numeric(start)
+  if (n == 0L) {
+    return(e)
+  }
+  if (is.null(first)) {
+    starts <- 1L
+    g <- NULL
+  } else {
+    f <- as.logical(first)
+    if (!isTRUE(f[1L])) {
+      abort_unsupported("a running value whose first row is not a FIRST. row")
+    }
+    starts <- which(f)
+    g <- sas_rt_runs(first)
+  }
+  x <- e
+  x[starts] <- start + e[starts]
+  miss <- is.na(x)
+  any_miss <- any(miss)
+  if (any_miss) {
+    # missing from the first missing value of a run on
+    after <- collapse::fcumsum(as.integer(miss), g = g) > 0L
+    x[miss] <- 0
+  }
+  tot <- collapse::fcumsum(x, g = g)
+  attributes(tot) <- NULL
+  if (any_miss) {
+    tot[after] <- NA_real_
+  }
+  if (any(is.infinite(tot))) {
+    abort_unsupported("a running value whose addition overflows")
+  }
+  prev <- c(start, tot[-n])
+  prev[starts] <- start
+  raw <- if (side == "lhs") prev + e else e + prev
+  raw[is.na(raw)] <- NA_real_
+  if (!identical(raw, tot, num.eq = FALSE)) {
+    abort_unsupported("a running value that differs from the addition row by row")
+  }
+  if (side == "lhs") {
+    op_arith(prev, e, "+", .at = .at, .exact = .exact, .gen_a = .gen_a, .gen_b = .gen_b)
+  } else {
+    op_arith(e, prev, "+", .at = .at, .exact = .exact, .gen_a = .gen_a, .gen_b = .gen_b)
+  }
+}
+
 #' The sum statement of row-wise code: SUM(total, value), checked
 #'
 #' A total that falls below the smallest normal number is not known for the

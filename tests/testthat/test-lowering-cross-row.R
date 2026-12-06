@@ -1,0 +1,101 @@
+# Cross-row patterns computed over the columns (L2) that a row-by-row run
+# (L3) computes one row at a time: LAG/DIF under IF conditions on the current
+# row, and a retained running value `t = t + e;`. Both levels must give the
+# same data sets and the same log.
+
+l2_data <- function(n = 60, miss = TRUE) {
+  set.seed(7)
+  x <- round(stats::rnorm(n), 2)
+  if (miss) {
+    x[c(5, 23, 40)] <- NA
+  }
+  tibble::tibble(
+    id = rep(seq_len(ceiling(n / 6)), each = 6)[seq_len(n)],
+    x = x,
+    y = round(stats::runif(n) * 10),
+    c = sample(c("A", "B", " "), n, TRUE)
+  )
+}
+
+expect_same_as_rows <- function(code, level, data = l2_data()) {
+  auto <- sas_run(code, work = list(inp = data))
+  rows <- sas_run(code, work = list(inp = data), level = "L3")
+  expect_equal(auto$translation$steps[[1]]$level, level, info = code)
+  expect_identical(auto$work$o, rows$work$o, info = code)
+  expect_identical(auto$log, rows$log, info = code)
+}
+
+test_that("LAG/DIF under conditions on the current row are vectorised", {
+  for (code in c(
+    "data o; set inp; if x > 0 then l = lag(x); d = dif(x); run;",
+    "data o; set inp; if c = 'A' then l = lag2(y); else l = -1; run;",
+    "data o; set inp; if x > 0 then do; l = lag(c); m = dif(y); end; run;",
+    "data o; set inp; by id; if first.id then l = .; else l = lag(x); run;",
+    "data o; set inp; if y > 8; if x > 0 then l = lag(x); run;",
+    "data o; set inp; if y > 2 then s + lag(x); run;",
+    "data o; set inp; if y > 4 then do; l = lag(x); output; end; run;"
+  )) {
+    expect_same_as_rows(code, "L2")
+  }
+})
+
+test_that("LAG/DIF under conditions on carried values stay row by row", {
+  expect_same_as_rows(
+    "data o; set inp; retain m 0; if y > m then l = lag(x); m = y; run;",
+    "L3"
+  )
+})
+
+test_that("a retained running value t = t + e is vectorised", {
+  for (code in c(
+    "data o; set inp; retain t 0; t = t + x; run;",
+    "data o; set inp; by id; retain n; if first.id then n = 0; n = n + 1; run;",
+    "data o; set inp; by id; retain tot 0; if first.id then tot = 0; tot = tot + x; if last.id then output; run;",
+    "data o; set inp; retain t; t = x * 2 + t; u = t; run;",
+    "data o; set inp; by id; retain t; if first.id then t = .; t = t + y; run;",
+    "data o; set inp; retain t 0; t = t + y; if t > 50 then delete; run;"
+  )) {
+    expect_same_as_rows(code, "L2")
+  }
+  for (miss in c(TRUE, FALSE)) {
+    expect_same_as_rows(
+      "data o; set inp; retain t 0; t = t + x; run;",
+      "L2",
+      l2_data(miss = miss)
+    )
+  }
+})
+
+test_that("other shapes of a retained running value stay row by row", {
+  for (code in c(
+    "data o; set inp; retain t 0; u = t; t = t + y; run;",
+    "data o; set inp; retain t 0; if y > 5 then t = 0; t = t + y; run;",
+    "data o; set inp; retain t .a; t = t + y; run;"
+  )) {
+    expect_same_as_rows(code, "L3")
+  }
+})
+
+test_that("a running value that overflows is re-run row by row", {
+  d <- tibble::tibble(z = c(1e308, 1e308, 1))
+  code <- "data o; set inp; retain t 0; t = t + z; run;"
+  auto <- sas_run(code, work = list(inp = d))
+  rows <- sas_run(code, work = list(inp = d), level = "L3")
+  expect_identical(auto$work$o, rows$work$o)
+  expect_identical(auto$log, rows$log)
+})
+
+test_that("sas_rt_lag_on() lags over the rows where the call runs", {
+  expect_identical(
+    sas_rt_lag_on(c(1, 2, 3, 4, 5), 1L, c(TRUE, FALSE, TRUE, FALSE, TRUE))[c(1, 3, 5)],
+    c(NA, 1, 3)
+  )
+  expect_identical(sas_rt_dif_on(c(1, 2, 4), 1L, c(TRUE, TRUE, TRUE)), c(NA, 1, 2))
+  expect_identical(sas_rt_lag_on(5, 1L, c(TRUE, TRUE)), c(NA, 5))
+})
+
+test_that("sas_rt_recur_add() is linear in the number of rows", {
+  t1 <- system.time(sas_rt_recur_add(rep(1, 2e5), 0, n = 2e5))[["elapsed"]]
+  t2 <- system.time(sas_rt_recur_add(rep(1, 8e5), 0, n = 8e5))[["elapsed"]]
+  expect_lt(t2, 16 * max(t1, 0.01))
+})

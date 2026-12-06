@@ -2165,6 +2165,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
   an$skip_top <- cls$skip_top
   an$output_pattern <- cls$output_pattern
   an$carry_plan <- cls$carry_plan
+  an$recur_plan <- cls$recur_plan
   if (level == "L3") {
     an$level <- "L3"
     an$reasons <- "forced L3"
@@ -2178,6 +2179,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
     an2$stmts <- mv
     an2$dsir <- dsir_slots(an2)
     cls2 <- classify_step(an2)
+    an2$recur_plan <- cls2$recur_plan
     lv2 <- dsir_level(dsir_facts(dsir_lower(an2), an2), an2)
     if (!identical(cls2$level, "L3") && !identical(lv2$level, "L3")) {
       an <- an2
@@ -2199,6 +2201,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
     an3$skip_top <- cls3$skip_top
     an3$output_pattern <- cls3$output_pattern
     an3$carry_plan <- cls3$carry_plan
+    an3$recur_plan <- cls3$recur_plan
     lv3 <- dsir_level(dsir_facts(dsir_lower(an3), an3), an3)
     if (!(cls3$level %in% c("L1", "L2") && lv3$level %in% c("L1", "L2"))) {
       return(NULL)
