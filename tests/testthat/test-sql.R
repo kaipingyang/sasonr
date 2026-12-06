@@ -271,6 +271,11 @@ test_that("character values sort as if padded with blanks", {
     c(5L, 2L, 4L, 1L, 7L, 3L, 6L)
   )
   expect_identical(k[1], k[7])
+  # non-ASCII values order by their bytes beside the keyed ones
+  expect_identical(
+    order(chr_order_key(c("é", "a\001", "a")), method = "radix"),
+    c(2L, 3L, 1L)
+  )
 })
 
 test_that("PROC SQL MIN and MAX of character values and CALL SORTC pad with blanks", {
