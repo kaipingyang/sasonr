@@ -1061,3 +1061,21 @@ test_that("a subquery that names an enclosing column only in an ON condition is 
   expect_equal(r$work$r1$n, c(0, 0, 1))
   expect_equal(r$work$r4$n, c(0, 0, 1))
 })
+
+test_that("moment summary functions are computed without a DuckDB query", {
+  local_mocked_bindings(sql_duck_query = function(...) stop("DuckDB query"))
+  r <- run_sql(c(
+    "data a; input g x; datalines;",
+    "1 0.1",
+    "1 0.2",
+    "2 0.7",
+    ";",
+    "run;",
+    "proc sort data=a; by g; run;",
+    "proc sql;",
+    "create table s as select g, sum(x) as s, std(x) as sd from a group by g;",
+    "quit;"
+  ))
+  expect_identical(r$work$s$s, c(stats_sql_moment("sum", c(0.1, 0.2)), 0.7))
+  expect_identical(r$work$s$sd[1], stats_sql_moment("std", c(0.1, 0.2)))
+})

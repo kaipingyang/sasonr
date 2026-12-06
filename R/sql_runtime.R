@@ -387,6 +387,9 @@ sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NUL
   exprs <- character()
   for (k in seq_along(aggs)) {
     a <- aggs[[k]]
+    if (sql_agg_in_r(a)) {
+      next
+    }
     cn <- NULL
     if (!is.null(a$arg)) {
       cn <- paste0("a", k)
@@ -408,17 +411,20 @@ sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NUL
     }
     exprs <- c(exprs, paste0(sql_agg_sql(a$fn, cn, isTRUE(a$distinct)), " AS v", k))
   }
-  frame <- as.data.frame(cols, stringsAsFactors = FALSE)
-  res <- sql_duck_query(
-    eng,
-    list(sasonr_g = frame),
-    paste0("SELECT g, ", paste(exprs, collapse = ", "), " FROM sasonr_g GROUP BY g")
-  )
+  # only the statistics that are not computed in R go to DuckDB
+  res <- NULL
+  if (length(exprs)) {
+    frame <- as.data.frame(cols, stringsAsFactors = FALSE)
+    res <- sql_duck_query(
+      eng,
+      list(sasonr_g = frame),
+      paste0("SELECT g, ", paste(exprs, collapse = ", "), " FROM sasonr_g GROUP BY g")
+    )
+  }
   out <- lapply(seq_along(aggs), function(k) {
     a <- aggs[[k]]
     sql_stat_gate(a$fn, line)
-    # moments in R (stats_exact.R; DuckDB accumulates differently)
-    if (a$fn %in% sql_moment_fns && is.numeric(a$arg)) {
+    if (sql_agg_in_r(a)) {
       return(sql_r_moment(
         a$fn,
         as.numeric(a$arg),
@@ -457,6 +463,10 @@ sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NUL
 }
 
 sql_moment_fns <- c("sum", "avg", "mean", "std", "var", "css", "cv", "stderr", "uss")
+
+# Is the summary function `a` computed in R by sql_r_moment()?  The moments of
+# numbers are (stats_exact.R; DuckDB accumulates differently).
+sql_agg_in_r <- function(a) a$fn %in% sql_moment_fns && is.numeric(a$arg)
 
 # PROC statistics registry name of a summary function
 sql_stat_name <- function(fn) switch(fn, avg = "MEAN", count = , freq = "N", toupper(fn))
