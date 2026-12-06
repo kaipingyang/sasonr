@@ -77,7 +77,7 @@ test_that("upper-case column names and aliases (SDTM style) keep their case", {
   expect_named(sas_out(res, "c"), c("USUBJID", "AGE2", "Arm"))
   expect_identical(sas_out(res, "c")$AGE2, 82, ignore_attr = TRUE)
   s <- sas_session(work = list(DM = dm))
-  on.exit(sas_session_close(s))
+  withr::defer(sas_session_close(s))
   sas_run(
     "proc sql; create table c as select USUBJID, AGE * 2 as AGE2, armcd as Arm from dm where AGE > 35; quit;",
     session = s
@@ -91,7 +91,7 @@ test_that("the procedure form runs the same statements as a program", {
   select * from s;"
   res <- sas_proc_sql(sql, tables = list(adsl = adsl_sql), options = sas_sql_options(number = TRUE))
   s <- sas_session(work = list(adsl = adsl_sql))
-  on.exit(sas_session_close(s))
+  withr::defer(sas_session_close(s))
   sas_run(paste0("proc sql number;\n", sql, "\nquit;"), session = s)
   expect_identical(sas_out(res, "s"), sas_work(s)$s, ignore_attr = TRUE)
   expect_identical(sas_listing(res), sas_listing(s))
@@ -178,14 +178,14 @@ test_that("an ERROR stops the procedure form with a condition", {
 
 test_that("the old session-first call is refused", {
   s <- sas_session(work = list(adsl = adsl_sql))
-  on.exit(sas_session_close(s))
+  withr::defer(sas_session_close(s))
   expect_error(sas_proc_sql(s, "select * from adsl;"), "takes no session", class = "sasonr_error")
 })
 
 test_that("the step form runs in the session: WORK, macro variables, log", {
   withr::local_options(sasonr.step_notes = TRUE, sasonr.on_error = "sas")
   s <- sas_session(work = list(adsl = adsl_sql))
-  on.exit(sas_session_close(s))
+  withr::defer(sas_session_close(s))
   s |>
     sas_proc_step(sas_proc_sql(
       "create table b as select * from adsl where arm = 'B';
