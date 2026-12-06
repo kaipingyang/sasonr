@@ -306,7 +306,7 @@ test_that("special missing values never equal a number", {
     "proc sql;",
     "create table u as select x from a union select x from a;",
     "create table g as select x, count(*) as n from a group by x;",
-    "create table j as select a.x from a, a as b where a.x = b.x;",
+    "create table j as select a.x from a, a as b where a.x = b.x order by 1;",
     "quit;"
   ))
   expect_identical(nrow(r$work$u), 4L)
@@ -890,7 +890,7 @@ test_that("an ambiguous reference over large tables fails without a cartesian pr
   r <- sql("select c.id from a, a as c where x = 3")
   expect_true(any(grepl("^ERROR: Ambiguous reference, column x", msgs(r))))
   # the qualifier names the unaliased table: an equijoin
-  r <- sql("select c.id from a, a as c where a.id = c.id")
+  r <- sql("select c.id from a, a as c where a.id = c.id order by 1")
   expect_equal(nrow(r$work$t), n)
 })
 
@@ -956,7 +956,7 @@ test_that("join conditions are evaluated in blocks of pairs with the same result
     "run;",
     "proc sql;",
     "create table c as select a.id, b.k from a, b where a.x < b.y order by a.id, b.k;",
-    "create table e as select a.id, b.k from a, b where a.id = b.k and a.x < b.y + 10;",
+    "create table e as select a.id, b.k from a, b where a.id = b.k and a.x < b.y + 10 order by a.id, b.k;",
     "create table l as select a.id, b.k from a left join b on a.x > b.y;",
     "create table n as select a.id, b.k from a, b where mdy(a.m, 30, 2024) < b.y order by a.id, b.k;",
     "create table x as select a.id, b.k from a cross join b order by a.id, b.k;",

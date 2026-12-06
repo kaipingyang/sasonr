@@ -32,6 +32,16 @@
     loops (an inner join without equality keys, a remerged group of three
     rows or more, both without ORDER BY) fail loud, in reports, in CREATE
     TABLE and in INSERT.
+  * PROC SQL equality joins without ORDER BY give their rows in a defined
+    order. An inner join of two WORK data sets reads the larger one (rows
+    times the width of the columns the query reads) row by row, each row with
+    its match in the smaller one; LEFT, RIGHT and FULL joins give their rows
+    by the key values, in the order of the ON conditions. Other equality
+    joins without ORDER BY fail loud: a row matching several rows of the
+    smaller table, outer joins with rows of equal keys or on expressions,
+    joins of three tables, views, subqueries or data set options, and
+    tables whose size is unclear under conditions or expressions of one
+    table.
   * PROC MEANS of a data set without observations writes no table and the
     NOTE "No observations in data set"; with CLASS, BY, OUTPUT, WHERE or
     NOPRINT it fails loud.

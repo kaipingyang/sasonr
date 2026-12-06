@@ -1,0 +1,223 @@
+run_join <- function(...) {
+  old <- options(sasonr.step_notes = FALSE)
+  on.exit(options(old))
+  suppressWarnings(sas_run(paste(c(...), collapse = "\n")))
+}
+
+join_data <- c(
+  "data l5; input k lt $; datalines;",
+  "3 L1",
+  "1 L2",
+  "3 L3",
+  "2 L4",
+  "5 L5",
+  ";",
+  "run;",
+  "data r3; input k rt $; datalines;",
+  "2 R1",
+  "3 R2",
+  "1 R3",
+  ";",
+  "run;",
+  "data r7; input k rt $ v; datalines;",
+  "3 R1 1",
+  "4 R2 2",
+  "1 R3 3",
+  "3 R4 4",
+  "2 R5 5",
+  "1 R6 6",
+  "6 R7 7",
+  ";",
+  "run;"
+)
+
+pairs_of <- function(df, a, b) paste(trimws(df[[a]]), trimws(df[[b]]))
+
+test_that("an inner equality join reads the larger table row by row", {
+  r <- run_join(
+    join_data,
+    "proc sql;",
+    "create table t1 as select l5.lt, r3.rt, l5.k from l5, r3 where l5.k = r3.k;",
+    "create table t2 as select l5.lt, r3.rt, l5.k from r3, l5 where l5.k = r3.k;",
+    "create table t3 as select l5.lt, r3.rt from l5 join r3 on l5.k = r3.k;",
+    "create table t4 as select l5.lt, r3.rt from r3 inner join l5 on r3.k = l5.k;",
+    "quit;"
+  )
+  want <- c("L1 R2", "L2 R3", "L3 R2", "L4 R1")
+  for (t in c("t1", "t2", "t3", "t4")) {
+    expect_identical(pairs_of(r$work[[t]], "lt", "rt"), want)
+  }
+  expect_false(any(c("t1", "t2", "t3", "t4") %in% r$unordered))
+})
+
+test_that("a table filtered by a condition of its own is the smaller one when its whole size is", {
+  r <- run_join(
+    join_data,
+    "proc sql;",
+    "create table t as select l5.lt, r7.rt, l5.k from l5, r7 where l5.k = r7.k and l5.lt > 'L1';",
+    "quit;"
+  )
+  expect_identical(pairs_of(r$work$t, "lt", "rt"), c("L3 R1", "L2 R3", "L3 R4", "L4 R5", "L2 R6"))
+})
+
+test_that("a larger table of many rows keeps its order", {
+  r <- run_join(
+    "data s300; do i = 1 to 300; k = mod(i * 37, 101); output; end; run;",
+    "data s50; do j = 1 to 50; k = mod(j * 13, 61); output; end; run;",
+    "proc sql;",
+    "create table z1 as select s300.i, s50.j from s300, s50 where s300.k = s50.k;",
+    "create table z2 as select s300.i, s50.j from s50, s300 where s300.k = s50.k;",
+    "quit;"
+  )
+  for (z in c("z1", "z2")) {
+    d <- r$work[[z]]
+    expect_identical(nrow(d), 149L)
+    expect_identical(d$i[1:6], c(1, 3, 4, 6, 9, 11))
+    expect_identical(d$j[1:6], c(31, 43, 13, 25, 7, 19))
+    expect_false(is.unsorted(d$i))
+  }
+})
+
+test_that("LEFT, RIGHT and FULL equality joins give their rows by key", {
+  r <- run_join(
+    "data u5; input k lt $; datalines;",
+    "4 U1",
+    "2 U2",
+    ". U3",
+    "7 U4",
+    "1 U5",
+    ";",
+    "run;",
+    "data v6; input k rt $ v; datalines;",
+    "7 V1 1",
+    "3 V2 2",
+    "1 V3 3",
+    ". V4 4",
+    "2 V5 5",
+    "9 V6 6",
+    ";",
+    "run;",
+    "proc sql;",
+    "create table a as select u5.lt, v6.rt, u5.k from u5 left join v6 on u5.k = v6.k;",
+    "create table b as select u5.lt, v6.rt, v6.k from v6 left join u5 on u5.k = v6.k;",
+    "create table c as select u5.lt, v6.rt, u5.k, v6.k as k2 from v6 full join u5 on u5.k = v6.k;",
+    "create table d as select u5.lt, v6.rt, u5.k from u5 left join v6 on u5.k = v6.k and v6.v > 2;",
+    "create table e as select u5.lt, v6.rt, v6.k from u5 right join v6 on u5.k = v6.k and v6.v ne 5;",
+    "quit;"
+  )
+  expect_identical(pairs_of(r$work$a, "lt", "rt"), c("U3 V4", "U5 V3", "U2 V5", "U1 ", "U4 V1"))
+  expect_identical(
+    pairs_of(r$work$b, "lt", "rt"),
+    c("U3 V4", "U5 V3", "U2 V5", " V2", "U4 V1", " V6")
+  )
+  expect_identical(
+    pairs_of(r$work$c, "lt", "rt"),
+    c("U3 V4", "U5 V3", "U2 V5", " V2", "U1 ", "U4 V1", " V6")
+  )
+  expect_identical(pairs_of(r$work$d, "lt", "rt"), c("U3 V4", "U5 V3", "U2 V5", "U1 ", "U4 "))
+  expect_identical(
+    pairs_of(r$work$e, "lt", "rt"),
+    c("U3 V4", "U5 V3", " V5", " V2", "U4 V1", " V6")
+  )
+  expect_false(any(c("a", "b", "c", "d", "e") %in% r$unordered))
+})
+
+test_that("outer joins on two keys order by the keys in the order of the ON conditions", {
+  r <- run_join(
+    "data p6; input s $ v lt $; datalines;",
+    "B 2 P1",
+    "A 1 P2",
+    "B 1 P3",
+    "A 2 P4",
+    "C 1 P5",
+    "C 2 P6",
+    ";",
+    "run;",
+    "data q5; input v s $ rt $; datalines;",
+    "2 A Q1",
+    "1 B Q2",
+    "1 A Q3",
+    "2 C Q4",
+    "3 A Q5",
+    ";",
+    "run;",
+    "data cu; input c $ lt $; datalines;",
+    "bb U1",
+    "a U2",
+    "c U3",
+    ";",
+    "run;",
+    "data cv; infile datalines dsd; input c :$4. rt $; datalines;",
+    "c,V1",
+    ",V2",
+    "bb,V3",
+    "a,V4",
+    ";",
+    "run;",
+    "proc sql;",
+    "create table sv as select p6.lt, q5.rt from p6 left join q5 on p6.s = q5.s and p6.v = q5.v;",
+    "create table vs as select p6.lt, q5.rt from p6 left join q5 on p6.v = q5.v and p6.s = q5.s;",
+    "create table fv as select p6.lt, q5.rt from p6 full join q5 on q5.v = p6.v and q5.s = p6.s;",
+    "create table ch as select cu.lt, cv.rt from cv full join cu on cu.c = cv.c;",
+    "quit;"
+  )
+  expect_identical(
+    pairs_of(r$work$sv, "lt", "rt"),
+    c("P2 Q3", "P4 Q1", "P3 Q2", "P1 ", "P5 ", "P6 Q4")
+  )
+  expect_identical(
+    pairs_of(r$work$vs, "lt", "rt"),
+    c("P2 Q3", "P3 Q2", "P5 ", "P4 Q1", "P1 ", "P6 Q4")
+  )
+  expect_identical(
+    pairs_of(r$work$fv, "lt", "rt"),
+    c("P2 Q3", "P3 Q2", "P5 ", "P4 Q1", "P1 ", "P6 Q4", " Q5")
+  )
+  expect_identical(pairs_of(r$work$ch, "lt", "rt"), c(" V2", "U2 V4", "U1 V3", "U3 V1"))
+})
+
+test_that("equality joins of an order not implemented fail loud", {
+  fails <- function(q) {
+    expect_error(
+      run_join(join_data, "proc sql;", q, "quit;"),
+      class = "sasonr_unsupported"
+    )
+  }
+  # a row of the larger table matching two rows of the smaller one
+  fails("create table t as select l5.lt, r7.rt from l5, r7 where l5.k = r7.k;")
+  # rows of equal keys in an outer join
+  fails("create table t as select l5.lt, r7.rt from l5 left join r7 on l5.k = r7.k;")
+  # a condition of one table making the sizes unclear
+  fails("create table t as select l5.lt, r3.rt from l5, r3 where l5.k = r3.k and l5.lt > 'L1';")
+  # an expression of one table
+  fails("select l5.lt, r3.k, repeat(r3.rt, 20) as p from l5, r3 where l5.k = r3.k;")
+  # three tables; a data set option
+  fails("select l5.lt, r3.rt from l5, r3, r3 as x where l5.k = r3.k and r3.k = x.k;")
+  fails("select l5.lt, r3.rt from l5(where = (k > 0)), r3 where l5.k = r3.k;")
+  # with ORDER BY the order is that of ORDER BY
+  r <- run_join(
+    join_data,
+    "proc sql;",
+    "create table t as select l5.lt, r7.rt from l5, r7 where l5.k = r7.k order by lt, rt;",
+    "quit;"
+  )
+  expect_identical(r$work$t$lt[1:3], c("L1", "L1", "L2"))
+})
+
+test_that("ordering an equality join does work linear in its rows", {
+  time_of <- function(n) {
+    code <- c(
+      sprintf("data a; do i = 1 to %d; k = i; output; end; run;", n),
+      sprintf("data b; do j = 1 to %d; k = %d - j; output; end; run;", 2L * n, 2L * n),
+      "proc sql noprint;",
+      "create table t as select a.i, b.j from a, b where a.k = b.k;",
+      "create table u as select a.i, b.j from a left join b on a.k = b.k;",
+      "quit;"
+    )
+    system.time(run_join(code))[["elapsed"]]
+  }
+  time_of(500)
+  small <- time_of(2000)
+  big <- time_of(8000)
+  expect_lt(big / max(small, 0.05), 16)
+})
