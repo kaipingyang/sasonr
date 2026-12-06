@@ -1,5 +1,15 @@
 # sasonr (development version)
 
+* PROC SQL ORDER BY (and GROUP BY without summary functions) no longer
+  keeps the input order of rows with equal keys, which PROC SQL does not
+  keep either. When such rows differ, the query fails loud, or with
+  `options(sasonr.strict = FALSE)` runs with a warning that the row order
+  may differ. Rows of equal keys that are equal rows, ORDER BY keys that
+  make every row unique, and a table sorted by the ORDER BY keys (PROC
+  SORT, or a PROC SQL table created with ORDER BY; same keys first, same
+  directions) run as before. SELECT DISTINCT with ascending ORDER BY keys
+  orders rows of equal keys by the selected columns.
+
 * A function called on a long column with few distinct values (dates, visit
   names, subject IDs) computes each distinct combination of its arguments
   once. Values, NOTEs and `_ERROR_` are those of the call on every row: a
