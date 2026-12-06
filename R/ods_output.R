@@ -428,8 +428,11 @@ proc_ods_data <- function(x, match_all = FALSE, first = FALSE) {
       paste0(
         "the ODS OUTPUT data sets of the PROC ",
         proc_result_name(x),
-        " tables ",
-        paste(want, collapse = ", "),
+        if (length(want) && any(nzchar(want))) {
+          paste0(" tables ", paste(want, collapse = ", "))
+        } else {
+          " result"
+        },
         " (the listing is `sas_listing()`, the HTML view `sas_html()`)"
       ),
       NULL

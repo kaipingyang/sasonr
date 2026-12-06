@@ -1002,6 +1002,17 @@ proc_result_untabled <- function(x) {
 
 check_proc_result_tables <- function(x) {
   check_proc_result(x)
+  # PROC SQL writes its SELECT reports as listing lines, not ODS tables
+  if (identical(proc_result_name(x), "SQL")) {
+    rlang::abort(
+      c(
+        "A PROC SQL result has no ODS tables.",
+        i = "The reports of its SELECT statements are in the listing: `sas_listing()`.",
+        i = "The tables its statements created are `sas_out()`."
+      ),
+      class = "sasonr_error"
+    )
+  }
   if (proc_result_untabled(x)) {
     abort_unsupported(paste0(
       "the ODS tables of a PROC ",

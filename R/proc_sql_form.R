@@ -287,7 +287,7 @@ sql_form_tables <- function(tables) {
 #'   | part | content |
 #'   |---|---|
 #'   | [sas_out()] | a table the statements created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...), as a tibble with column attributes; `res$out` holds them all |
-#'   | [sas_listing()] | the reports of the SELECT statements |
+#'   | [sas_listing()] | the reports of the SELECT statements (`res$listing`) |
 #'   | [sas_log()] | the NOTEs and WARNINGs of the statements (`res$messages`) |
 #'   | `res$macros` | the macro variables set (`INTO :`, SQLOBS, SQLRC, ...): a named character vector |
 #'   | `res$plan` | reserved; `NULL` |
@@ -295,9 +295,11 @@ sql_form_tables <- function(tables) {
 #'
 #'   A view is returned as the table it gives when the statements end; a view
 #'   that cannot be read then (a table it reads was dropped) stops with an
-#'   "unsupported" error. The reports are listing lines, not ODS tables:
-#'   [sas_tables()], `as_tibble()` and `tidy()` stop with an error and
-#'   point to [sas_out()].
+#'   "unsupported" error. The SELECT reports are listing lines in
+#'   `res$listing` ([sas_listing()]), not ODS tables: [sas_tables()],
+#'   `as_tibble()` and `tidy()` apply to ODS tables only, so for a PROC SQL
+#'   result they stop with an error that points to [sas_listing()] and
+#'   [sas_out()].
 #' @examples
 #' adsl <- data.frame(
 #'   USUBJID = c("01", "02", "03", "04"),
