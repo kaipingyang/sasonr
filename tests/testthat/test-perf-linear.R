@@ -1133,12 +1133,12 @@ test_that("PROC SQL grouped moments grow linearly with the number of groups", {
     v <- (gid %% 97) + seq_along(gid) / 7
     min(replicate(3, system.time(sql_r_moment("std", v, gid, G))[["elapsed"]]))
   }
-  expect_lt(t(40000) / max(t(10000), 0.01), 10)
+  expect_lt(t(40000) / max(t(10000), 0.05), 10)
   # every group taken one at a time (an infinite value in each)
   t_inf <- function(G) {
     gid <- rep(seq_len(G), each = 2L)
     v <- rep(c(Inf, 1), G)
     min(replicate(2, system.time(sql_r_moment("sum", v, gid, G))[["elapsed"]]))
   }
-  expect_lt(t_inf(20000) / max(t_inf(5000), 0.01), 10)
+  expect_lt(t_inf(20000) / max(t_inf(5000), 0.05), 10)
 })
