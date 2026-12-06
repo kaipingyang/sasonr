@@ -1233,9 +1233,12 @@ fn_layer_arg_types <- list(
 # (an R NA, an all-NA column) read by the type of its argument (the SAS 9.4
 # inventory, registry_arg_types()): the blank value in a character argument
 # (only when every value is NA), the numeric missing value in a numeric one.
-# An argument of either type, or of no known type, fails loud: the value
-# cannot be told apart.  `first`: the SAS position of the first value.
-fn_layer_na_blank <- function(vals, name, first = 1L) {
+# An argument of either type, or of no known type, fails loud (class
+# `sasonr_na_either` when every value is NA): the value cannot be told apart,
+# unless `either` ("char" or "num") says which reading to take
+# (fn_layer_na_call() tries both).  `first`: the SAS position of the first
+# value.
+fn_layer_na_blank <- function(vals, name, first = 1L, either = NULL) {
   types <- NULL
   type_of <- function(k) {
     if (is.null(types)) {
@@ -1273,11 +1276,18 @@ fn_layer_na_blank <- function(vals, name, first = 1L) {
     if (identical(ty, "char") && all(is.na(v))) {
       return(rep_len(" ", length(v)))
     }
-    abort_unsupported(sprintf(
-      "%s with a logical NA in argument %d, which may be a number or a text (give NA_real_ or NA_character_)",
-      toupper(name),
-      k
-    ))
+    # an argument of either type: the reading `either` asks for
+    if (is.na(ty) && all(is.na(v)) && !is.null(either)) {
+      return(if (either == "char") rep_len(" ", length(v)) else as.numeric(v))
+    }
+    sasonr_abort(
+      sprintf(
+        "Unsupported: %s with a logical NA in argument %d, which may be a number or a text (give NA_real_ or NA_character_)",
+        toupper(name),
+        k
+      ),
+      c(if (is.na(ty) && all(is.na(v))) "sasonr_na_either", "sasonr_unsupported")
+    )
   }
   for (i in seq_along(vals)) {
     v <- vals[[i]]

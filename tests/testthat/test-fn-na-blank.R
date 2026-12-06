@@ -316,14 +316,20 @@ test_that("a logical NA is read by the type of its argument", {
     } else if (identical(ty, "num")) {
       expect_identical(got, na_blank_run(cl[[1]], cl[[2]], cl[[3]], NA_real_), info = info)
     } else {
-      # either type: fails loud
-      expect_identical(
-        got$value,
-        structure("sasonr_unsupported", class = "na_blank_error"),
-        info = info
-      )
+      # either type: the result when both readings agree, else fails loud
+      as_blank <- na_blank_run(cl[[1]], cl[[2]], cl[[3]], " ")
+      as_missing <- na_blank_run(cl[[1]], cl[[2]], cl[[3]], NA_real_)
+      want <- if (identical(as_blank, as_missing) && !inherits(as_blank$value, "na_blank_error")) {
+        as_blank
+      } else {
+        # fails loud (class sasonr_na_either, a sasonr_unsupported error)
+        list(value = structure("sasonr_na_either", class = "na_blank_error"), notes = character())
+      }
+      expect_identical(got, want, info = info)
     }
   }
+  expect_identical(sas_f_missing(NA), 1)
+  expect_identical(sas_f_cmiss(NA, "a"), 1)
   expect_identical(sas_f_length(NA), 1)
   expect_identical(sas_f_index(NA, "a"), 0)
   expect_identical(sas_f_upcase(c(NA, NA)), c(" ", " "))

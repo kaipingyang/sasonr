@@ -21,7 +21,7 @@ Writes a character value with a format given at run time. See the \href{https://
 }
 
 \section{Character NA}{
- A character \code{NA} counts as the blank value \code{" "}: SAS has no character missing value apart from blank, so \code{NA_character_} gives the result of a blank argument, element by element. A numeric \code{NA} is the numeric missing value. A logical \code{NA} (R's \code{NA}, an all-\code{NA} column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it fails loud.
+ A character \code{NA} counts as the blank value \code{" "}: SAS has no character missing value apart from blank, so \code{NA_character_} gives the result of a blank argument, element by element. A numeric \code{NA} is the numeric missing value. A logical \code{NA} (R's \code{NA}, an all-\code{NA} column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
 }
 
 \examples{

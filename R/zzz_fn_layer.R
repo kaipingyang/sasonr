@@ -342,23 +342,63 @@ fn_layer_data_errors <- function(rt, name) {
 # `...` one.
 fn_layer_na_call <- function(name, f, vals, given) {
   fml <- fn_layer_info[[name]]$fml
-  args <- list()
-  p <- 1L
-  for (i in seq_along(fml)) {
-    if (fml[i] == "...") {
-      d <- vals[[i]]
-      args <- c(args, fn_layer_na_blank(d, name, p))
-      p <- p + length(d)
-    } else if (!startsWith(fml[i], ".")) {
-      if (given[i]) {
-        args[fml[i]] <- fn_layer_na_blank(vals[i], name, p)
+  build <- function(either) {
+    args <- list()
+    p <- 1L
+    for (i in seq_along(fml)) {
+      if (fml[i] == "...") {
+        d <- vals[[i]]
+        args <- c(args, fn_layer_na_blank(d, name, p, either))
+        p <- p + length(d)
+      } else if (!startsWith(fml[i], ".")) {
+        if (given[i]) {
+          args[fml[i]] <- fn_layer_na_blank(vals[i], name, p, either)
+        }
+        p <- p + 1L
+      } else if (given[i]) {
+        args[fml[i]] <- vals[i]
       }
-      p <- p + 1L
-    } else if (given[i]) {
-      args[fml[i]] <- vals[i]
     }
+    args
   }
-  do.call(f, args)
+  args <- tryCatch(build(NULL), sasonr_na_either = function(e) e)
+  if (!inherits(args, "sasonr_na_either")) {
+    return(do.call(f, args))
+  }
+  # inside a session the two calls would write their log messages twice
+  if (!is.null(.active$session)) {
+    rlang::cnd_signal(args)
+  }
+  # a logical NA in an argument of either type: both readings (the blank
+  # value, the numeric missing value); the result when they agree, value and
+  # data errors alike, else the error
+  run <- function(either) {
+    conds <- list()
+    value <- tryCatch(
+      withCallingHandlers(
+        do.call(f, build(either)),
+        warning = function(w) {
+          conds[[length(conds) + 1L]] <<- w
+          invokeRestart("muffleWarning")
+        }
+      ),
+      error = function(e) e
+    )
+    list(value = value, conds = vapply(conds, conditionMessage, ""), raw = conds)
+  }
+  a <- run("char")
+  b <- run("num")
+  if (
+    inherits(a$value, "error") ||
+      !identical(a$value, b$value) ||
+      !identical(a$conds, b$conds)
+  ) {
+    rlang::cnd_signal(args)
+  }
+  for (w in a$raw) {
+    warning(w)
+  }
+  a$value
 }
 
 fn_layer_wrap <- function(name, impl) {
