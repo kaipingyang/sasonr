@@ -204,22 +204,38 @@ test_that("equality joins of an order not implemented fail loud", {
   expect_identical(r$work$t$lt[1:3], c("L1", "L1", "L2"))
 })
 
-test_that("ordering an equality join does work linear in its rows", {
-  time_of <- function(n) {
-    code <- c(
-      sprintf("data a; do i = 1 to %d; k = i; output; end; run;", n),
-      sprintf("data b; do j = 1 to %d; k = %d - j; output; end; run;", 2L * n, 2L * n),
+test_that("ordering an equality join does work linear in its rows and in the query", {
+  withr::local_options(sasonr.step_notes = FALSE)
+  best_of_two <- function(f) min(f(), f())
+  time_rows <- function(n) {
+    work <- list(
+      a = tibble::tibble(i = as.numeric(seq_len(n)), k = as.numeric(seq_len(n))),
+      b = tibble::tibble(j = as.numeric(seq_len(2L * n)), k = as.numeric(2L * n - seq_len(2L * n)))
+    )
+    code <- paste(
       "proc sql noprint;",
       "create table t as select a.i, b.j from a, b where a.k = b.k;",
       "create table u as select a.i, b.j from a left join b on a.k = b.k;",
       "quit;"
     )
-    system.time(run_join(code))[["elapsed"]]
+    best_of_two(function() system.time(sas_run(code, work = work))[["elapsed"]])
   }
-  time_of(500)
-  small <- time_of(2000)
-  big <- time_of(8000)
-  expect_lt(big / max(small, 0.05), 16)
+  time_items <- function(m) {
+    work <- list(
+      a = tibble::tibble(i = as.numeric(1:20), k = as.numeric(1:20)),
+      b = tibble::tibble(j = as.numeric(1:40), k = as.numeric(40 - 1:40))
+    )
+    items <- paste0("a.i + b.j + ", seq_len(m), " as x", seq_len(m), collapse = ", ")
+    code <- paste0(
+      "proc sql noprint; create table t as select ",
+      items,
+      " from a, b where a.k = b.k; quit;"
+    )
+    best_of_two(function() system.time(sas_run(code, work = work))[["elapsed"]])
+  }
+  time_rows(500)
+  expect_lt(time_rows(8000) / max(time_rows(1000), 0.05), 20)
+  expect_lt(time_items(400) / max(time_items(50), 0.05), 20)
 })
 
 adsl_adlb <- c(
@@ -303,4 +319,87 @@ test_that("without strict mode a join of unknown row order runs with a warning",
   )
   expect_identical(nrow(r$work$t), 6L)
   expect_identical(nrow(r$work$u), 6L)
+})
+
+test_that("ORDER BY of a set operation over a join of unknown order checks its ties", {
+  expect_error(
+    run_join(
+      adsl_adlb,
+      "proc sql;",
+      "create table t as select a.usubjid, b.aval from adsl a left join adlb b",
+      "  on a.usubjid = b.usubjid union all select usubjid, 0 from adsl order by 1;",
+      "quit;"
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("a query in FROM keeps the unknown order of its ties", {
+  expect_error(
+    run_join(
+      adsl_adlb,
+      "proc sql;",
+      "create table t as select * from (select a.usubjid, b.aval from adsl a left join adlb b",
+      "  on a.usubjid = b.usubjid order by usubjid);",
+      "quit;"
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("ORDER BY ties of different rows fail loud also when the join order is known", {
+  expect_error(
+    run_join(
+      join_data,
+      "proc sql;",
+      "create table t as select l5.lt, r3.rt from l5, r3 where l5.k = r3.k order by rt;",
+      "quit;"
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("joins of data sets with sort information fail loud", {
+  expect_error(
+    run_join(
+      join_data,
+      "proc sort data = r3 out = r3s; by k; run;",
+      "proc sql;",
+      "create table t as select l5.lt, r3s.rt from l5, r3s where l5.k = r3s.k;",
+      "quit;"
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("numeric columns count with their stored length in the size of a table", {
+  code <- c(
+    "data a5; length k a1 a2 a3 4; input k a1 a2 a3; datalines;",
+    "3 31 32 33",
+    "1 11 12 13",
+    "5 51 52 53",
+    "2 21 22 23",
+    "4 41 42 43",
+    ";",
+    "run;",
+    "data b8; input k bt $; datalines;",
+    "4 B1",
+    "2 B2",
+    "7 B3",
+    "1 B4",
+    "8 B5",
+    "3 B6",
+    "6 B7",
+    "5 B8",
+    ";",
+    "run;",
+    "data a5f; length k a1 a2 a3 8; set a5; run;",
+    "proc sql;",
+    "create table s as select a5.a1, a5.a2, a5.a3, b8.bt from a5, b8 where a5.k = b8.k;",
+    "create table f as select a5f.a1, a5f.a2, a5f.a3, b8.bt from a5f, b8 where a5f.k = b8.k;",
+    "quit;"
+  )
+  r <- run_join(code)
+  expect_identical(r$work$s$a1, c(41, 21, 11, 31, 51))
+  expect_identical(r$work$f$a1, c(31, 11, 51, 21, 41))
 })

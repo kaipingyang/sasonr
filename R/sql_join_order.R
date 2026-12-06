@@ -3,7 +3,7 @@
 # An inner join of two tables on equality keys reads the larger table row by
 # row and gives each of its rows with the matching rows of the smaller one.
 # The size of a table is its number of observations times the width of the
-# columns the query reads from it (8 bytes for a number); with the same size
+# columns the query reads from it (a number by its stored length); with the same size
 # the first table (FROM order, or the left side of JOIN) is read row by row.
 # LEFT, RIGHT and FULL joins give their rows in the order of the key values
 # (the keys in the order of the ON conditions).
@@ -11,7 +11,7 @@
 # The order is known, and the joined rows are put in it, only in these forms
 # (otherwise the join flags its order as not known: sql_query_ordered()):
 # - both tables are WORK data sets read whole, or filtered by conditions of
-#   one table (WHERE, or ON of an inner join);
+#   one table (WHERE, or ON of an inner join), without sort information;
 # - an inner join: the sizes of the two tables compare the same however the
 #   query's expressions and conditions of one table count (a table filtered
 #   by a condition of its own counts as any size up to its whole size), every
@@ -44,30 +44,13 @@ sql_join_query_refs <- function(q, cols, where) {
   )
 }
 
-# The sides ("l", "r") whose columns an expression names (`ids`: an
-# environment from column id to side), and whether it holds a subquery.
-sql_join_sides <- function(e, ids) {
-  sides <- character()
-  subq <- FALSE
-  sql_walk(e, function(x) {
-    if (x$node %in% c("subq", "exists", "in_subq", "quant")) {
-      subq <<- TRUE
-    }
-    if (x$node == "col" && !is.null(x$id)) {
-      s <- ids[[x$id]]
-      if (!is.null(s) && !s %in% sides) sides <<- c(sides, s)
-    }
-    TRUE
-  })
-  list(sides = sides, subq = subq)
-}
-
-# How a query reads the columns of the two tables of a join: `bare` the ids
-# of the columns read as they are; `part` the ids of the columns read inside
-# an expression or condition of one table; `ex` those expressions by side;
+# How a query reads the columns of the two tables of a join (one pass over
+# each expression): `bare` the ids of the columns read as they are; `part`
+# the ids of the columns read inside an expression or condition of one table;
+# `extra` by side the widths of those expressions (NA: a width not known);
 # `filtered` the sides with a condition of their own; `ok` FALSE when an
 # expression holds a subquery.
-sql_join_reads <- function(exprs, conds, l, r) {
+sql_join_reads <- function(exprs, conds, l, r, lctx, rctx) {
   ids <- new.env(hash = TRUE, parent = emptyenv())
   for (c in l$cols) {
     ids[[c$id]] <- "l"
@@ -77,7 +60,7 @@ sql_join_reads <- function(exprs, conds, l, r) {
   }
   bare <- new.env(hash = TRUE, parent = emptyenv())
   part <- new.env(hash = TRUE, parent = emptyenv())
-  ex <- list(l = list(), r = list())
+  extra <- c(l = 0, r = 0)
   filtered <- c(l = FALSE, r = FALSE)
   ok <- TRUE
   mark_part <- function(e) {
@@ -88,77 +71,96 @@ sql_join_reads <- function(exprs, conds, l, r) {
       TRUE
     })
   }
-  visit <- function(e) {
-    sql_walk(e, function(x) {
-      if (!ok) {
-        return(FALSE)
+  # an operand read from one side: a column, or an expression of that side
+  take <- function(x, s) {
+    if (x$node == "col") {
+      bare[[x$id]] <- TRUE
+      return(invisible())
+    }
+    t <- tryCatch(
+      sql_expr_type(x, if (s == "l") lctx else rctx),
+      error = function(err) NULL
+    )
+    w <- if (is.null(t)) {
+      NA_real_
+    } else if (t$type == "char") {
+      if (is.numeric(t$len)) as.double(t$len) else NA_real_
+    } else {
+      8
+    }
+    extra[[s]] <<- extra[[s]] + w
+    mark_part(x)
+  }
+  # the sides an expression names; the operands of one side under a node of
+  # both sides are taken
+  walk <- function(e) {
+    if (!is.list(e) || is.null(e$node)) {
+      return(character())
+    }
+    if (e$node %in% c("subq", "exists", "in_subq", "quant")) {
+      ok <<- FALSE
+      return(character())
+    }
+    if (e$node == "col") {
+      return(if (is.null(e$id)) character() else ids[[e$id]] %||% character())
+    }
+    kids <- sql_node_kids(e)
+    ks <- lapply(kids, walk)
+    s <- unique(unlist(ks))
+    if (length(s) == 2L) {
+      for (i in seq_along(kids)) {
+        if (length(ks[[i]]) == 1L) take(kids[[i]], ks[[i]])
       }
-      if (x$node == "col") {
-        if (!is.null(x$id) && !is.null(ids[[x$id]])) {
-          bare[[x$id]] <- TRUE
-        }
-        return(FALSE)
-      }
-      sd <- sql_join_sides(x, ids)
-      if (sd$subq) {
-        ok <<- FALSE
-        return(FALSE)
-      }
-      if (length(sd$sides) == 1L) {
-        ex[[sd$sides]] <<- c(ex[[sd$sides]], list(x))
-        mark_part(x)
-        return(FALSE)
-      }
-      length(sd$sides) == 2L
-    })
+    }
+    s
   }
   for (e in exprs) {
-    visit(e)
+    s <- walk(e)
+    if (length(s) == 1L) take(e, s)
   }
   for (cnd in conds) {
-    sd <- sql_join_sides(cnd, ids)
-    if (sd$subq) {
-      ok <- FALSE
-    } else if (length(sd$sides) == 1L) {
-      filtered[[sd$sides]] <- TRUE
+    s <- walk(cnd)
+    if (length(s) == 1L) {
+      filtered[[s]] <- TRUE
       mark_part(cnd)
-    } else if (length(sd$sides) == 2L) {
-      visit(cnd)
     }
   }
   list(
     bare = names(bare),
     part = names(part),
-    ex = ex,
+    extra = extra,
     filtered = filtered,
     ok = ok
   )
 }
 
 # The smallest and largest size (bytes) a table of a join can count with
-# (sql_join_reads()); NULL when the type of one of its expressions is not
-# known.
-sql_join_side_size <- function(rel, side, rd, ctx) {
-  w <- vapply(
-    rel$cols,
-    function(c) if (c$type == "char") as.double(c$len) else 8,
-    1
-  )
+# (sql_join_reads()); a numeric column counts with its stored length (4 or
+# 8 bytes; NULL for other lengths, or when the width of one of its
+# expressions is not known).
+sql_join_side_size <- function(rel, side, rd) {
   id <- vapply(rel$cols, `[[`, "", "id")
   b <- id %in% rd$bare
   p <- id %in% rd$part
-  extra <- 0
-  for (e in rd$ex[[side]]) {
-    t <- tryCatch(sql_expr_type(e, ctx), error = function(err) NULL)
-    if (is.null(t) || (t$type == "char" && !is.numeric(t$len))) {
-      return(NULL)
-    }
-    extra <- extra + if (t$type == "char") as.double(t$len) else 8
+  w <- vapply(
+    rel$cols,
+    function(c) {
+      if (c$type == "char") {
+        as.double(c$len)
+      } else {
+        len <- as.integer(c$len %||% 8L)
+        if (len %in% c(4L, 8L)) as.double(len) else NA_real_
+      }
+    },
+    1
+  )
+  if (anyNA(w[b | p]) || is.na(rd$extra[[side]])) {
+    return(NULL)
   }
   n <- as.double(rel$base$nobs)
   c(
     lo = if (rd$filtered[[side]]) 0 else n * sum(w[b]),
-    hi = n * (sum(w[b | p]) + extra)
+    hi = n * (sum(w[b | p]) + rd$extra[[side]])
   )
 }
 
@@ -169,7 +171,10 @@ sql_eqjoin_inner_order <- function(l, r, li, ri, refs, conds, lctx, rctx) {
   if (is.null(l$base) || is.null(r$base) || is.null(refs) || !isTRUE(refs$ok)) {
     return(unknown("a PROC SQL equality join of a table that is not a WORK data set read whole"))
   }
-  rd <- sql_join_reads(refs$exprs, c(refs$where, conds), l, r)
+  if (sql_join_sorted(l) || sql_join_sorted(r)) {
+    return(unknown("a PROC SQL equality join of a data set with sort information"))
+  }
+  rd <- sql_join_reads(refs$exprs, c(refs$where, conds), l, r, lctx, rctx)
   if (!rd$ok) {
     return(unknown("a PROC SQL equality join in a query with subqueries"))
   }
@@ -179,10 +184,12 @@ sql_eqjoin_inner_order <- function(l, r, li, ri, refs, conds, lctx, rctx) {
   ) {
     return(unknown("a PROC SQL equality join of a table that is not a WORK data set read whole"))
   }
-  sl <- sql_join_side_size(l, "l", rd, lctx)
-  sr <- sql_join_side_size(r, "r", rd, rctx)
+  sl <- sql_join_side_size(l, "l", rd)
+  sr <- sql_join_side_size(r, "r", rd)
   if (is.null(sl) || is.null(sr)) {
-    return(unknown("a PROC SQL equality join with expressions of one table"))
+    return(unknown(
+      "a PROC SQL equality join with expressions of one table or numeric columns of a length other than 4 or 8"
+    ))
   }
   probe <- if (sl[["lo"]] > sr[["hi"]]) {
     "l"
@@ -220,6 +227,9 @@ sql_eqjoin_outer_order <- function(l, r, li, ri, keys_l, keys_r, key_cols) {
   if (!all(key_cols)) {
     return(unknown("a PROC SQL outer join on expressions"))
   }
+  if (sql_join_sorted(l) || sql_join_sorted(r)) {
+    return(unknown("a PROC SQL outer join of a data set with sort information"))
+  }
   n <- length(li)
   miss <- is.na(li)
   keys <- lapply(seq_along(keys_l), function(k) {
@@ -233,4 +243,10 @@ sql_eqjoin_outer_order <- function(l, r, li, ri, keys_l, keys_r, key_cols) {
   kn <- paste0("k", seq_along(keys))
   df <- vctrs::new_data_frame(stats::setNames(keys, kn), n = n)
   list(known = TRUE, o = sas_order(df, kn))
+}
+
+# Does a table of a join carry sort information (PROC SQL then merges it
+# without sorting, in an order not implemented here)?
+sql_join_sorted <- function(rel) {
+  !is.null(rel$src$sortedby)
 }

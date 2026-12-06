@@ -80,7 +80,7 @@ sql_table_rel_build <- function(src, eng, outer) {
     o <- src$options
   } else {
     if (!is.null(eng$session$views[[name]])) {
-      res <- sql_query(eng$session$views[[name]], eng)
+      res <- sql_inner_result(sql_query(eng$session$views[[name]], eng), eng)
       res$cols <- lapply(res$cols, function(c) {
         c$quals <- quals
         c$tname <- name
@@ -185,7 +185,7 @@ sql_source_rel <- function(src, eng, outer) {
     src$kind,
     table = sql_table_rel(src, eng, outer),
     subquery = {
-      res <- sql_query(src$query, eng)
+      res <- sql_inner_result(sql_query(src$query, eng), eng)
       quals <- src$alias %||% character()
       res$cols <- lapply(res$cols, function(c) {
         c$quals <- quals
@@ -990,7 +990,48 @@ sql_cond_quiet <- function(cnd, rels, owner) {
 sql_query <- function(q, eng, outer = NULL) {
   res <- if (q$node == "setop") sql_setop(q, eng, outer) else sql_select(q, eng, outer)
   if (q$node == "setop" && length(q$order) > 0) {
-    res <- sql_order_result(res, q$order, q$line)
+    res <- sql_order_result(res, q$order, q$line, eng, sql_query_has_join(q, eng))
+  }
+  res
+}
+
+# Does a query join tables (also in a FROM subquery, a view or a branch of a
+# set operation)?  The rows of equal ORDER BY keys of a join come in an order
+# not implemented (sql_order_ties_differ()).
+sql_query_has_join <- function(q, eng) {
+  if (identical(q$node, "setop")) {
+    return(sql_query_has_join(q$lhs, eng) || sql_query_has_join(q$rhs, eng))
+  }
+  from <- q$from
+  if (length(from) > 1L) {
+    return(TRUE)
+  }
+  for (f in from) {
+    if (identical(f$kind, "join")) {
+      return(TRUE)
+    }
+    if (identical(f$kind, "subquery") && sql_query_has_join(f$query, eng)) {
+      return(TRUE)
+    }
+    if (identical(f$kind, "table") && is.null(f$libref)) {
+      v <- eng$session$views[[f$name]]
+      if (!is.null(v) && sql_query_has_join(v, eng)) {
+        return(TRUE)
+      }
+    }
+  }
+  FALSE
+}
+
+# The result of a query in FROM (or of a view) read by an enclosing query:
+# rows whose order is not known (ORDER BY keys leaving different rows of a
+# join equal) are unordered there (sql_query_ordered()).
+sql_inner_result <- function(res, eng) {
+  if (isTRUE(res$order_ties_unknown)) {
+    res$ordered <- FALSE
+    res$order_ties_unknown <- NULL
+    eng$sql_join_order_unknown <- TRUE
+    eng$sql_join_order_why <- "a PROC SQL query in FROM or a view whose ORDER BY keys leave different rows of a join equal"
   }
   res
 }
@@ -1511,7 +1552,7 @@ sql_select <- function(q, eng, outer) {
     out$ordered <- TRUE
     # rows of equal keys keep the order of a join whose order is not known:
     # known only when such rows are equal (sql_query_ordered())
-    if (join_unknown) {
+    if (join_unknown || sql_query_has_join(q, eng)) {
       out$order_ties_unknown <- sql_order_ties_differ(okeys, out$data, o)
     }
   }
@@ -1572,7 +1613,7 @@ sql_new_rows <- function(ctx, rel) {
   c2
 }
 
-sql_order_result <- function(res, order, line) {
+sql_order_result <- function(res, order, line, eng = NULL, joined = FALSE) {
   keys <- lapply(order, function(o) {
     e <- o$expr
     k <- sql_item_position(e, "ORDER BY") %||% NA_integer_
@@ -1586,8 +1627,13 @@ sql_order_result <- function(res, order, line) {
   })
   kd <- as.data.frame(stats::setNames(keys, paste0("k", seq_along(keys))), stringsAsFactors = FALSE)
   o <- sas_order(kd, names(kd), vapply(order, function(x) isTRUE(x$desc), logical(1)))
+  known <- isTRUE(res$ordered) || !isTRUE(eng$sql_join_order_unknown)
   res <- sql_rel_rows(res, o)
   res$ordered <- TRUE
+  # rows of equal keys from a join (sql_select())
+  if (joined || !known) {
+    res$order_ties_unknown <- sql_order_ties_differ(keys, res$data, o)
+  }
   res
 }
 

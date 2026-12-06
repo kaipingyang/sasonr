@@ -129,7 +129,7 @@ sql_query_ordered <- function(eng, q, line, check = TRUE) {
   } else if (!isTRUE(res$ordered) && isTRUE(res$remerge_order_unknown)) {
     what <- "the rows of a remerged PROC SQL query with a group of three rows or more and no ORDER BY"
   } else if (isTRUE(res$order_ties_unknown)) {
-    what <- paste0("the rows of ", join_why, " whose ORDER BY keys leave different rows equal")
+    what <- "the rows of a PROC SQL join (or a query over one) whose ORDER BY keys leave different rows equal"
   }
   if (!is.null(what)) {
     strict_gate(

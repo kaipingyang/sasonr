@@ -70,7 +70,15 @@ sql_walk <- function(e, f) {
   if (isFALSE(f(e))) {
     return(invisible())
   }
-  kids <- switch(
+  for (k in sql_node_kids(e)) {
+    sql_walk(k, f)
+  }
+  invisible()
+}
+
+# The operands of an SQL expression node (not the query of a subquery).
+sql_node_kids <- function(e) {
+  switch(
     e$node,
     unary = list(e$arg),
     binary = ,
@@ -94,10 +102,6 @@ sql_walk <- function(e, f) {
     ),
     list()
   )
-  for (k in kids) {
-    sql_walk(k, f)
-  }
-  invisible()
 }
 
 sql_find_aggs <- function(e) {
