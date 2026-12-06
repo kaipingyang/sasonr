@@ -837,11 +837,11 @@ test_that("join conditions are evaluated in blocks of pairs with the same result
     ";",
     "run;",
     "proc sql;",
-    "create table c as select a.id, b.k from a, b where a.x < b.y;",
+    "create table c as select a.id, b.k from a, b where a.x < b.y order by a.id, b.k;",
     "create table e as select a.id, b.k from a, b where a.id = b.k and a.x < b.y + 10;",
     "create table l as select a.id, b.k from a left join b on a.x > b.y;",
-    "create table n as select a.id, b.k from a, b where mdy(a.m, 30, 2024) < b.y;",
-    "create table x as select a.id, b.k from a cross join b;",
+    "create table n as select a.id, b.k from a, b where mdy(a.m, 30, 2024) < b.y order by a.id, b.k;",
+    "create table x as select a.id, b.k from a cross join b order by a.id, b.k;",
     "quit;"
   )
   whole <- run_sql(prog, notes = TRUE)
@@ -885,7 +885,7 @@ test_that("WHERE conditions on one table filter it before the join", {
       ";",
       "run;",
       "proc sql;",
-      paste0("create table t as select a.id, b.k from a, b where ", where, ";"),
+      paste0("create table t as select a.id, b.k from a, b where ", where, " order by a.id, b.k;"),
       "quit;"
     )
   }
@@ -903,7 +903,7 @@ test_that("WHERE conditions on one table filter it before the join", {
     b = tibble::tibble(y = as.numeric(seq_len(n)))
   )
   r <- sas_run(
-    "proc sql; create table t as select x, y from a, b where x < 3 and y > 99998; quit;",
+    "proc sql; create table t as select x, y from a, b where x < 3 and y > 99998 order by x, y; quit;",
     work = work
   )
   expect_equal(r$work$t$x, c(1, 1, 2, 2))
