@@ -87,6 +87,21 @@ frame_subst <- function(e, fx) {
       return(rlang::call2(nm))
     }
   }
+  if (
+    identical(e[[1]], quote(sas_as_char)) &&
+      length(e) == 3L &&
+      is.character(e[[2]]) &&
+      length(e[[2]]) == 1L &&
+      is.numeric(e[[3]]) &&
+      length(e[[3]]) == 1L
+  ) {
+    # a character literal at the length of its variable: the same value on
+    # every row (sas_as_char() writes nothing), computed once
+    v <- tryCatch(sas_as_char(e[[2]], e[[3]]), error = function(err) NULL)
+    if (is.character(v) && length(v) == 1L) {
+      return(v)
+    }
+  }
   for (i in seq_along(e)) {
     a <- e[[i]]
     if (!is.null(a) && !identical(a, quote(expr = ))) {

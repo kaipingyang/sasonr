@@ -180,6 +180,20 @@ cmp_value <- function(op, x, y, colon, fn) {
 sas_eq <- function(x, y, colon = FALSE) {
   # two numbers (row-wise code): no argument checks
   if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    # one number each, neither missing, 0 or normal: the first branch of
+    # sas_cmp() written out (one call less per comparison in the row loop)
+    if (
+      length(x) == 1L &&
+        length(y) == 1L &&
+        !is.na(x) &&
+        !is.na(y) &&
+        !is.object(x) &&
+        !is.object(y) &&
+        (x == 0 || abs(x) >= sas_double_min) &&
+        (y == 0 || abs(y) >= sas_double_min)
+    ) {
+      return(as.numeric(as.integer(sign(x - y)) == 0L))
+    }
     return(as.numeric(sas_cmp(x, y) == 0L))
   }
   as.numeric(cmp3(x, y, colon, "sas_eq") == 0L)
@@ -190,6 +204,20 @@ sas_eq <- function(x, y, colon = FALSE) {
 sas_ne <- function(x, y, colon = FALSE) {
   # two numbers (row-wise code): no argument checks
   if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    # one number each, neither missing, 0 or normal: the first branch of
+    # sas_cmp() written out (one call less per comparison in the row loop)
+    if (
+      length(x) == 1L &&
+        length(y) == 1L &&
+        !is.na(x) &&
+        !is.na(y) &&
+        !is.object(x) &&
+        !is.object(y) &&
+        (x == 0 || abs(x) >= sas_double_min) &&
+        (y == 0 || abs(y) >= sas_double_min)
+    ) {
+      return(as.numeric(as.integer(sign(x - y)) != 0L))
+    }
     return(as.numeric(sas_cmp(x, y) != 0L))
   }
   as.numeric(cmp3(x, y, colon, "sas_ne") != 0L)
@@ -200,6 +228,20 @@ sas_ne <- function(x, y, colon = FALSE) {
 sas_lt <- function(x, y, colon = FALSE) {
   # two numbers (row-wise code): no argument checks
   if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    # one number each, neither missing, 0 or normal: the first branch of
+    # sas_cmp() written out (one call less per comparison in the row loop)
+    if (
+      length(x) == 1L &&
+        length(y) == 1L &&
+        !is.na(x) &&
+        !is.na(y) &&
+        !is.object(x) &&
+        !is.object(y) &&
+        (x == 0 || abs(x) >= sas_double_min) &&
+        (y == 0 || abs(y) >= sas_double_min)
+    ) {
+      return(as.numeric(as.integer(sign(x - y)) < 0L))
+    }
     return(as.numeric(sas_cmp(x, y) < 0L))
   }
   as.numeric(cmp3(x, y, colon, "sas_lt") < 0L)
@@ -210,6 +252,20 @@ sas_lt <- function(x, y, colon = FALSE) {
 sas_le <- function(x, y, colon = FALSE) {
   # two numbers (row-wise code): no argument checks
   if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    # one number each, neither missing, 0 or normal: the first branch of
+    # sas_cmp() written out (one call less per comparison in the row loop)
+    if (
+      length(x) == 1L &&
+        length(y) == 1L &&
+        !is.na(x) &&
+        !is.na(y) &&
+        !is.object(x) &&
+        !is.object(y) &&
+        (x == 0 || abs(x) >= sas_double_min) &&
+        (y == 0 || abs(y) >= sas_double_min)
+    ) {
+      return(as.numeric(as.integer(sign(x - y)) <= 0L))
+    }
     return(as.numeric(sas_cmp(x, y) <= 0L))
   }
   as.numeric(cmp3(x, y, colon, "sas_le") <= 0L)
@@ -220,6 +276,20 @@ sas_le <- function(x, y, colon = FALSE) {
 sas_gt <- function(x, y, colon = FALSE) {
   # two numbers (row-wise code): no argument checks
   if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    # one number each, neither missing, 0 or normal: the first branch of
+    # sas_cmp() written out (one call less per comparison in the row loop)
+    if (
+      length(x) == 1L &&
+        length(y) == 1L &&
+        !is.na(x) &&
+        !is.na(y) &&
+        !is.object(x) &&
+        !is.object(y) &&
+        (x == 0 || abs(x) >= sas_double_min) &&
+        (y == 0 || abs(y) >= sas_double_min)
+    ) {
+      return(as.numeric(as.integer(sign(x - y)) > 0L))
+    }
     return(as.numeric(sas_cmp(x, y) > 0L))
   }
   as.numeric(cmp3(x, y, colon, "sas_gt") > 0L)
@@ -230,6 +300,20 @@ sas_gt <- function(x, y, colon = FALSE) {
 sas_ge <- function(x, y, colon = FALSE) {
   # two numbers (row-wise code): no argument checks
   if (is.double(x) && is.double(y) && identical(colon, FALSE)) {
+    # one number each, neither missing, 0 or normal: the first branch of
+    # sas_cmp() written out (one call less per comparison in the row loop)
+    if (
+      length(x) == 1L &&
+        length(y) == 1L &&
+        !is.na(x) &&
+        !is.na(y) &&
+        !is.object(x) &&
+        !is.object(y) &&
+        (x == 0 || abs(x) >= sas_double_min) &&
+        (y == 0 || abs(y) >= sas_double_min)
+    ) {
+      return(as.numeric(as.integer(sign(x - y)) >= 0L))
+    }
     return(as.numeric(sas_cmp(x, y) >= 0L))
   }
   as.numeric(cmp3(x, y, colon, "sas_ge") >= 0L)
@@ -339,6 +423,15 @@ sas_between <- function(x, lo, hi) {
 #' # 1 1 0
 #' @export
 sas_true <- function(x) {
+  # one number without attributes, not missing, 0 or normal (row-wise code)
+  if (is.double(x) && length(x) == 1L && is.null(attributes(x)) && !is.na(x)) {
+    if (x == 0) {
+      return(FALSE)
+    }
+    if (abs(x) >= sas_double_min) {
+      return(TRUE)
+    }
+  }
   if (is.logical(x)) {
     return(!is.na(x) & x)
   }
