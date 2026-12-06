@@ -532,6 +532,6 @@ test_that("an undecided dsir_level() (NA) falls back to classify_step(); NA neve
   an <- sas_analyze(sas_parse(p)$steps[[1]], cfg_meta)
   expect_equal(an$level, r$cls$level)
   expect_equal(an$reasons, r$cls$reasons)
-  tr <- translate_step(sas_parse(p)$steps[[1]], cfg_meta)
+  tr <- step_lay_out(translate_step(sas_parse(p)$steps[[1]], cfg_meta))
   expect_false(grepl("\\bNA\\b", strsplit(tr$code, "\n")[[1]][2]))
 })
