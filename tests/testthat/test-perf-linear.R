@@ -274,6 +274,28 @@ test_that("a step's run time grows linearly with its OUTPUT statements", {
   expect_lt(t40 / max(t10, 0.05), 10)
 })
 
+test_that("sas_script() time grows linearly with the statements of a step", {
+  skip_on_cran()
+  # the text of each item of a step is laid out once, when the translation
+  # leaves the engine; a layout on every read of the items made the script of
+  # a step of n statements take time n^2
+  step <- function(n) {
+    paste(
+      c("data _null_;", sprintf("call symputx('m%d', %d);", seq_len(n), seq_len(n)), "run;"),
+      collapse = "\n"
+    )
+  }
+  render <- function(n) {
+    r <- sas_run(step(n))
+    system.time(format(sas_script(r)))[["elapsed"]]
+  }
+  render(10L)
+  t50 <- min(replicate(2, render(50L)))
+  t200 <- min(replicate(2, render(200L)))
+  # linear gives a ratio of about 4, quadratic about 16
+  expect_lt(t200 / max(t50, 0.05), 10)
+})
+
 # a left-nested call chain as a long SAS sum translates to
 # (sas_rt_arith(sas_rt_arith(a, a, "+"), a, "+") ...)
 cg_nested_sum <- function(n) {

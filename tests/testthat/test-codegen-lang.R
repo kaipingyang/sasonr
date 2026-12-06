@@ -126,30 +126,44 @@ test_that("cg_trim() matches trimws() and stays linear on long blank runs", {
   expect_identical(r, long)
 })
 
-test_that("the display text of a step is made only when it is read", {
-  prog <- "data a; do i = 1 to 3; x = i * 2; output; end; run;
-    data b; set a; y = x + 1; run;"
-  # running the program lays out no code
+cgl_two_steps <- "data a; do i = 1 to 3; x = i * 2; output; end; run;
+  data b; set a; y = x + 1; run;"
+
+test_that("running a program lays out no code", {
   local_mocked_bindings(cg_emit = function(backend, x) stop("laid out"))
-  r <- sas_run(prog)
+  r <- sas_run(cgl_two_steps)
   expect_equal(r$work$b$y, c(3, 5, 7))
-  st <- r$translation$steps[[2]]
-  expect_null(.subset2(st, "code"))
-  expect_null(.subset2(st, "items"))
-  expect_error(st$code, "laid out")
+  expect_null(.subset2(r, "translation")$steps[[2]]$code)
+  expect_error(r$translation, "laid out")
 })
 
-test_that("$code and [[\"code\"]] give the header and the laid-out items", {
-  r <- sas_run("data a; do i = 1 to 3; x = i * 2; output; end; run;")
-  st <- r$translation$steps[[1]]
-  expect_s3_class(st, "sasonr_step_code")
-  be <- cg_backend()
-  items <- vapply(st$disp, function(d) paste(cg_emit(be, d), collapse = "\n"), "")
-  expect_identical(st$items, items)
-  expect_identical(st$code, paste(c(st$header, items), collapse = "\n"))
-  expect_identical(st[["code"]], st$code)
-  expect_identical(st$level, .subset2(st, "level"))
-  # a stored field of that name is returned as it is
-  st$code <- "x"
-  expect_identical(st$code, "x")
+test_that("the steps of a result are plain lists with their code laid out", {
+  r <- sas_run(cgl_two_steps)
+  steps <- r$translation$steps
+  tr <- sas_translate(cgl_two_steps)
+  expect_identical(purrr::map_chr(steps, "code"), purrr::map_chr(tr$steps, "code"))
+  expect_identical(purrr::pluck(steps, 2, "items"), steps[[2]]$items)
+  expect_identical(r[["translation"]], r$translation)
+  st <- steps[[2]]
+  expect_identical(class(st), "list")
+  expect_identical(names(st)[1:5], c("code", "exprs", "disp", "header", "items"))
+  expect_identical(st$code, paste(c(st$header, st$items), collapse = "\n"))
+  expect_identical(st[c("level", "line")], list(level = st$level, line = st$line))
+  expect_identical(with(st, level), st$level)
+  expect_length(st$dsform$items, 1L)
+  expect_output(print(r$translation), "DATA B", fixed = TRUE)
+})
+
+test_that("a result lays out its translation once", {
+  r <- sas_run(cgl_two_steps)
+  n <- 0L
+  orig <- translation_lay_out
+  local_mocked_bindings(translation_lay_out = function(tr) {
+    n <<- n + 1L
+    orig(tr)
+  })
+  a <- r$translation
+  b <- r$translation
+  expect_identical(a, b)
+  expect_identical(n, 1L)
 })

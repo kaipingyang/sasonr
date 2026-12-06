@@ -2018,13 +2018,13 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
     sasonr_runtime_error = function(e) script_defer_rest(eng, e),
     sasonr_syntax_error = function(e) script_defer_rest(eng, e)
   )
-  structure(
+  translation_lay_out(structure(
     list(
       steps = eng$steps,
       script = script_raw(eng$script, "translation", tolower(names(work)), eng$program$lines)
     ),
     class = "sasonr_translation"
-  )
+  ))
 }
 
 #' Run a SAS program on the R engine
@@ -2367,6 +2367,9 @@ engine_result <- function(eng) {
     listing_pages = eng$listing,
     # the user formats of the session (sas_view() of the result)
     formats = if (length(fmts <- as.list(eng$session$formats))) fmts,
+    # the laid-out translation, made when `$translation` is first read
+    # (result_translation())
+    translation_cache = new.env(parent = emptyenv()),
     class = "sasonr_result"
   )
 }

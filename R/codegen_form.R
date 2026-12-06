@@ -211,8 +211,8 @@ ds_form_translate <- function(an, step, cx, header) {
     return(no("the step uses the session (macro variables, titles or attributes at run time)"))
   }
   list(
-    # `$items` is made from `disp` when it is read (step_code())
-    form = step_code(list(
+    # `items` is added by step_lay_out() when the step leaves the engine
+    form = list(
       data = data,
       kind = kind,
       inputs = inputs,
@@ -222,7 +222,7 @@ ds_form_translate <- function(an, step, cx, header) {
       fn = fn,
       header = header,
       disp = list(cgi_disp(x))
-    ))
+    )
   )
 }
 

@@ -277,7 +277,35 @@ print.sasonr_proc_result <- function(x, ...) {
   if (identical(name, "html")) {
     return(sas_html(x))
   }
+  if (identical(name, "translation")) {
+    return(result_translation(x))
+  }
   NextMethod()
+}
+
+#' @export
+`[[.sasonr_result` <- function(x, i, ...) {
+  if (identical(i, "translation")) {
+    return(result_translation(x))
+  }
+  NextMethod()
+}
+
+# `x$translation`: the translation of the run with its steps laid out
+# (translation_lay_out()), once: engine_result() stores the steps as the
+# engine left them (a run does not pay for the display of its code) and an
+# environment where the first read keeps the laid-out translation.
+result_translation <- function(x) {
+  tr <- .subset2(x, "translation")
+  cache <- attr(x, "translation_cache", exact = TRUE)
+  if (!is.environment(cache)) {
+    return(translation_lay_out(tr))
+  }
+  if (is.null(cache$out) || !identical(cache$src, tr)) {
+    cache$src <- tr
+    cache$out <- translation_lay_out(tr)
+  }
+  cache$out
 }
 
 #' @export

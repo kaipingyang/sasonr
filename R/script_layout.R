@@ -179,14 +179,16 @@ script_body_col <- 6L
 # wider line is laid out again. A translation without these parts keeps its
 # code text.
 script_body_lines <- function(tr) {
-  if (is.null(tr$disp) || is.null(tr$header) || length(tr$items) != length(tr$disp)) {
+  items <- tr$items
+  disp <- tr$disp
+  if (is.null(disp) || is.null(tr$header) || length(items) != length(disp)) {
     return(strsplit(paste(tr$code, collapse = "\n"), "\n", fixed = TRUE)[[1]])
   }
   width <- script_width - script_body_col
   be <- cg_backend(width = width)
-  code <- lapply(seq_along(tr$items), function(k) {
-    lines <- strsplit(tr$items[[k]], "\n", fixed = TRUE)[[1]]
-    if (all(nchar(lines) <= width)) lines else cg_emit(be, tr$disp[[k]])
+  code <- lapply(seq_along(items), function(k) {
+    lines <- strsplit(items[[k]], "\n", fixed = TRUE)[[1]]
+    if (all(nchar(lines) <= width)) lines else cg_emit(be, disp[[k]])
   })
   c(tr$header, unlist(code))
 }

@@ -193,30 +193,54 @@ cgi_text <- function(x, backend = cg_backend()) {
 }
 cgi_run <- function(x) cg_lang(cgi_disp(x))
 
-# A translated step (or its declared-input form) whose display text is made
-# when it is read, never on the path that runs the code: laying out the
-# generated code took a third of the time of a small step. `$items` (the text
-# of each element of `disp`) and `$code` (`header` and the items) are
-# rendered from `disp` on each read; a stored field of that name is
-# returned as it is.
-step_code <- function(x) structure(x, class = "sasonr_step_code")
-
-step_code_field <- function(x, name) {
-  v <- .subset2(x, name)
-  if (!is.null(v) || !name %in% c("items", "code") || is.null(.subset2(x, "disp"))) {
-    return(v)
+# The display text of a translated step is laid out when the step leaves the
+# engine for a reader (sas_translate(), the `translation` of a result: see
+# result_translation()), never on the path that runs the code: laying out the
+# generated code took a third of the time of a small step. Inside the engine a
+# step holds `disp` and `header` but no `code` and `items`; step_lay_out()
+# adds `code` (first, the header and the items) and `items` (after `header`,
+# the text of each element of `disp`), and the `items` of its declared-input
+# form: a plain list, as the translation always gave it.
+step_lay_out <- function(tr) {
+  if (!is.list(tr) || !is.null(tr$items) || is.null(tr$disp) || is.null(tr$header)) {
+    return(tr)
   }
-  be <- cg_backend()
-  items <- vapply(.subset2(x, "disp"), function(d) paste(cg_emit(be, d), collapse = "\n"), "")
-  if (name == "items") items else paste(c(.subset2(x, "header"), items), collapse = "\n")
+  items <- disp_items(tr$disp)
+  tr <- list_insert_after(tr, "header", list(items = items))
+  if (!is.null(tr$dsform) && is.null(tr$dsform$items)) {
+    tr$dsform <- list_insert_after(
+      tr$dsform,
+      "header",
+      list(items = as.list(disp_items(tr$dsform$disp)))
+    )
+  }
+  c(list(code = paste(c(tr$header, items), collapse = "\n")), tr)
 }
 
-#' @export
-`$.sasonr_step_code` <- function(x, name) step_code_field(x, name)
+# The text of each element of a step's `disp` (line width 80, from column 0).
+disp_items <- function(disp) {
+  be <- cg_backend()
+  vapply(disp, function(d) paste(cg_emit(be, d), collapse = "\n"), "")
+}
 
-#' @export
-`[[.sasonr_step_code` <- function(x, i, ...) {
-  if (is.character(i) && length(i) == 1L) step_code_field(x, i) else NextMethod()
+list_insert_after <- function(x, name, new) {
+  k <- match(name, names(x))
+  c(x[seq_len(k)], new, x[-seq_len(k)])
+}
+
+# The translation of a run as its reader gets it: every step laid out
+# (step_lay_out()), in the list of steps and in the nodes of the script.
+translation_lay_out <- function(tr) {
+  tr$steps <- lapply(tr$steps, step_lay_out)
+  if (!is.null(tr$script$nodes)) {
+    tr$script$nodes <- lapply(tr$script$nodes, function(nd) {
+      if (!is.null(nd$tr)) {
+        nd$tr <- step_lay_out(nd$tr)
+      }
+      nd
+    })
+  }
+  tr
 }
 
 # `x |> stage`: the stage call gets `x` as its first argument.
