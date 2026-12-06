@@ -15,6 +15,7 @@ log.R,state
 log_catalog.R,state
 log_render.R,state
 diag.R,state
+fn_dedupe.R,state
 notes.R,state
 ide_caps.R,ide
 ide_results.R,ide

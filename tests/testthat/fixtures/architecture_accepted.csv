@@ -59,3 +59,4 @@ runtime.R,sas_rt_call_execute,macro.R,mp_scan_text,values,macro
 runtime.R,sas_rt_call_execute,macro.R,mp_src,values,macro
 runtime.R,sas_exist_one,sashelp.R,sashelp_has,values,engine
 runtime.R,sas_rt_symput,macro.R,mv_symput,values,macro
+diag.R,note_invalid_rows,runtime.R,sas_fmt_best,state,values
