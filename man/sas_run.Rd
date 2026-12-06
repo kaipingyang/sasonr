@@ -48,7 +48,8 @@ ODS tables of the procedure output in output order, each a
 \code{sasonr_ods_table}; in strict mode the PROC FREQ statistic tables whose
 full-precision values are not supported yet are left out, their names in the
 attribute \code{sasonr_left_out}), \verb{$work} (output data sets with trailing blanks removed and column names in display case, as \code{\link[=sas_work]{sas_work()}} gives them),
-\verb{$translation}, \verb{$macro_vars} (global macro variables), \verb{$status}
+\verb{$translation} (the R code of each step, as \code{\link[=sas_translate]{sas_translate()}} gives it;
+it is laid out the first time \verb{$translation} is read), \verb{$macro_vars} (global macro variables), \verb{$status}
 (\code{"ok"} or \code{"error"}), \verb{$errors} (the ERROR messages) and \verb{$error_line}
 (SAS line of the first ERROR). With a \code{session}, \verb{$log}, \verb{$log_events}, \verb{$listing},
 \verb{$translation}, \verb{$status} and \verb{$errors} describe this submission, \verb{$work}

@@ -2060,7 +2060,8 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #'   `sasonr_ods_table`; in strict mode the PROC FREQ statistic tables whose
 #'   full-precision values are not supported yet are left out, their names in the
 #'   attribute `sasonr_left_out`), `$work` (output data sets with trailing blanks removed and column names in display case, as [sas_work()] gives them),
-#'   `$translation`, `$macro_vars` (global macro variables), `$status`
+#'   `$translation` (the R code of each step, as [sas_translate()] gives it;
+#'   it is laid out the first time `$translation` is read), `$macro_vars` (global macro variables), `$status`
 #'   (`"ok"` or `"error"`), `$errors` (the ERROR messages) and `$error_line`
 #'   (SAS line of the first ERROR). With a `session`, `$log`, `$log_events`, `$listing`,
 #'   `$translation`, `$status` and `$errors` describe this submission, `$work`
