@@ -1224,8 +1224,7 @@ sql_select <- function(q, eng, outer) {
     if (length(group) > 0) {
       raw <- lapply(group, function(g) sql_eval(g, ctx))
       kn <- paste0("k", seq_along(raw))
-      kdf <- as.data.frame(stats::setNames(lapply(raw, sql_norm_key), kn), stringsAsFactors = FALSE)
-      gid <- vctrs::vec_group_id(kdf)
+      gid <- vctrs::vec_group_id(sql_key_cols(raw, n))
       G <- attr(gid, "n")
       first <- match(seq_len(G), gid)
       rdf <- tibble::as_tibble(stats::setNames(lapply(raw, function(x) x[first]), kn))
@@ -1445,13 +1444,13 @@ sql_select <- function(q, eng, outer) {
     })
   }
   if (isTRUE(q$distinct)) {
-    keyd <- as.data.frame(lapply(out$data, sql_norm_key), stringsAsFactors = FALSE)
+    keyd <- sql_key_cols(unname(as.list(out$data)), nrow(out$data))
     if (is.null(okeys)) {
       o <- if (ncol(out$data) > 0) sas_order(out$data, names(out$data)) else seq_len(nrow(out$data))
       out <- sql_rel_rows(out, o)
-      keyd <- keyd[o, , drop = FALSE]
+      keyd <- vctrs::vec_slice(keyd, o)
     }
-    dup <- duplicated(keyd)
+    dup <- sql_key_dup(keyd)
     out <- sql_rel_rows(out, which(!dup))
     if (!is.null(okeys)) {
       okeys <- lapply(okeys, function(k) k[!dup])
@@ -1599,36 +1598,25 @@ sql_setop <- function(q, eng, outer) {
   }
   da <- norm(a)
   db <- norm(b)
-  keyof <- function(d) {
-    rlang::exec(
-      paste,
-      !!!unname(lapply(d, function(x) {
-        x <- sql_norm_key(x)
-        ifelse(is.na(x), "\001NA", as.character(x))
-      })),
-      sep = "\002"
-    )
-  }
-  ka <- if (ncol(da) > 0) keyof(da) else rep("", nrow(da))
-  kb <- if (ncol(db) > 0) keyof(db) else rep("", nrow(db))
+  keyof <- function(d) sql_key_cols(unname(as.list(d)), nrow(d))
+  # exact keys of the rows of both operands as group ids over both
+  ids <- sql_key_ids(vctrs::vec_rbind(keyof(da), keyof(db)))
+  na <- nrow(da)
+  ka <- ids[seq_len(na)]
+  kb <- ids[na + seq_len(nrow(db))]
+  G <- max(0L, ids)
   d <- switch(
     q$op,
     union = dplyr::bind_rows(da, db),
     except = if (q$all) {
-      cnt <- table(kb)
       occ <- stats::ave(seq_along(ka), ka, FUN = seq_along)
-      lim <- as.integer(cnt[ka])
-      lim[is.na(lim)] <- 0L
-      da[occ > lim, , drop = FALSE]
+      da[occ > tabulate(kb, nbins = G)[ka], , drop = FALSE]
     } else {
       da[!ka %in% kb, , drop = FALSE]
     },
     intersect = if (q$all) {
-      cnt <- table(kb)
       occ <- stats::ave(seq_along(ka), ka, FUN = seq_along)
-      lim <- as.integer(cnt[ka])
-      lim[is.na(lim)] <- 0L
-      da[occ <= lim, , drop = FALSE]
+      da[occ <= tabulate(kb, nbins = G)[ka], , drop = FALSE]
     } else {
       da[ka %in% kb, , drop = FALSE]
     }
@@ -1637,11 +1625,13 @@ sql_setop <- function(q, eng, outer) {
   if (!q$all) {
     if (ncol(d) > 0 && nrow(d) > 0) {
       res <- sql_rel_rows(res, sas_order(res$data, names(res$data)))
-      k <- if (ncol(res$data) > 0) keyof(res$data) else character()
-      res <- sql_rel_rows(res, which(!duplicated(k)))
+      res <- sql_rel_rows(res, which(!sql_key_dup(keyof(res$data))))
     }
   } else if (q$op != "union") {
-    res$ordered <- isTRUE(a$ordered)
+    # EXCEPT ALL and INTERSECT ALL give their rows sorted by every column
+    if (ncol(d) > 0 && nrow(d) > 1) {
+      res <- sql_rel_rows(res, sas_order(res$data, names(res$data)))
+    }
   } else {
     res$ordered <- isTRUE(a$ordered) && isTRUE(b$ordered)
   }

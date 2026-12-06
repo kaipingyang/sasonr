@@ -4,19 +4,58 @@
 
 # Expression helpers ------------------------------------------------------------
 
-# Equality key of a column: character values without trailing blanks;
-# special missing values (.A-.Z, ._) as distinct sentinels below every number.
-sql_norm_key <- function(x) {
-  if (is.character(x)) {
-    return(chr_rtrim(x))
+# Exact equality keys of the columns `cols` (a list of vectors of `n` values):
+# a data frame with one key column per character column (the values without
+# trailing blanks) and two per numeric column, the number (NA when missing; 0
+# and -0 are one value) and the missing-value code (-1 when not missing, else
+# the rank of sas_miss_code(), so that ., ._ and .A-.Z stay distinct).  Rows
+# are equal when all their key columns are equal value for value; compare
+# them with vctrs (vec_group_id(), vec_match(), vec_duplicate_id()) or with
+# IS NOT DISTINCT FROM in DuckDB, never through text.
+sql_key_cols <- function(cols, n = if (length(cols)) length(cols[[1]]) else 0L) {
+  out <- vector("list", 2L * length(cols))
+  nm <- character(length(out))
+  j <- 0L
+  for (k in seq_along(cols)) {
+    x <- cols[[k]]
+    if (is.character(x)) {
+      j <- j + 1L
+      out[[j]] <- chr_rtrim(x)
+      nm[j] <- paste0("k", k)
+      next
+    }
+    x <- as.double(x)
+    code <- sas_miss_code(x)
+    miss <- !is.na(code)
+    code[!miss] <- -1L
+    x <- x + 0
+    x[miss] <- NA_real_
+    out[[j + 1L]] <- x
+    out[[j + 2L]] <- code
+    nm[j + 1:2] <- paste0("k", k, c("", "m"))
+    j <- j + 2L
   }
-  code <- sas_miss_code(x)
-  sp <- !is.na(code) & code != 1L
-  x[is.na(x)] <- NA_real_
-  if (any(sp)) {
-    x[sp] <- -1.7e308 + (code[sp] + 1) * 1e300
+  out <- stats::setNames(out[seq_len(j)], nm[seq_len(j)])
+  vctrs::new_data_frame(out, n = as.integer(n))
+}
+
+# Group ids (1, 2, ... in order of first appearance) of the rows of a key
+# frame from sql_key_cols(); without key columns all rows are equal.
+sql_key_ids <- function(keys) {
+  n <- vctrs::vec_size(keys)
+  if (!length(keys)) {
+    return(rep(1L, n))
   }
-  x
+  as.vector(vctrs::vec_group_id(keys))
+}
+
+# TRUE for each row of a key frame equal to an earlier row.
+sql_key_dup <- function(keys) {
+  id <- sql_key_ids(keys)
+  first <- vctrs::vec_unique_loc(id)
+  dup <- rep(TRUE, length(id))
+  dup[first] <- FALSE
+  dup
 }
 
 #' @export
@@ -284,11 +323,12 @@ sql_duck_pairs <- function(eng, lkeys, rkeys) {
   if (nl == 0 || nr == 0) {
     return(list(l = integer(), r = integer()))
   }
-  kn <- paste0("k", seq_along(lkeys))
-  L <- stats::setNames(lapply(lkeys, sql_norm_key), kn)
-  R <- stats::setNames(lapply(rkeys, sql_norm_key), kn)
-  L <- data.frame(c(list(rid = seq_len(nl)), L), stringsAsFactors = FALSE)
-  R <- data.frame(c(list(rid = seq_len(nr)), R), stringsAsFactors = FALSE)
+  # the caller checked that each pair of keys has one type
+  L <- sql_key_cols(unname(lkeys), nl)
+  R <- sql_key_cols(unname(rkeys), nr)
+  kn <- names(L)
+  L <- vctrs::vec_cbind(data.frame(rid = seq_len(nl)), L)
+  R <- vctrs::vec_cbind(data.frame(rid = seq_len(nr)), R)
   on <- paste(sprintf("l.%s IS NOT DISTINCT FROM r.%s", kn, kn), collapse = " AND ")
   res <- sql_duck_query(
     eng,

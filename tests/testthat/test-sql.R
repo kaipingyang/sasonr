@@ -203,6 +203,67 @@ test_that("set operations", {
   expect_equal(nrow(r$work$oc), 7)
 })
 
+test_that("set operations, DISTINCT, GROUP BY and joins compare numbers exactly", {
+  r <- run_sql(c(
+    "data a; x = 0.1 + 0.2; output; x = 0.3; output; x = 0.3; output; run;",
+    "data b; x = 0.3; output; run;",
+    "proc sql;",
+    "create table u as select x from a union select x from a;",
+    "create table e as select x from a except select x from b;",
+    "create table ea as select x from a except all select x from b;",
+    "create table ia as select x from a intersect all select x from b;",
+    "create table d as select distinct x from a;",
+    "create table g as select x, count(*) as n from a group by x;",
+    "create table j as select a.x from a, b where a.x = b.x;",
+    "quit;"
+  ))
+  expect_identical(r$work$u$x, c(0.3, 0.1 + 0.2))
+  expect_identical(r$work$e$x, 0.1 + 0.2)
+  expect_identical(r$work$ea$x, c(0.3, 0.1 + 0.2))
+  expect_identical(r$work$ia$x, 0.3)
+  expect_identical(r$work$d$x, c(0.3, 0.1 + 0.2))
+  expect_identical(r$work$g$n, c(2, 1))
+  expect_identical(r$work$j$x, c(0.3, 0.3))
+})
+
+test_that("rows whose character values contain control bytes stay distinct", {
+  r <- run_sql(c(
+    "data a; length c1 c2 $8;",
+    "c1 = 'a' || '02'x || 'b'; c2 = 'c'; output;",
+    "c1 = 'a'; c2 = 'b' || '02'x || 'c'; output;",
+    "c1 = '01'x || 'NA'; c2 = 'x'; output;",
+    "run;",
+    "proc sql;",
+    "create table u as select c1, c2 from a union select c1, c2 from a;",
+    "create table d as select distinct c1, c2 from a;",
+    "quit;"
+  ))
+  expect_identical(nrow(r$work$u), 3L)
+  expect_identical(nrow(r$work$d), 3L)
+})
+
+test_that("special missing values never equal a number", {
+  r <- run_sql(c(
+    "data a; x = .A; output; x = -1.7e308 + 3e300; output; x = ._; output;",
+    "x = -1.7e308 + 1e300; output; x = .A; output; run;",
+    "proc sql;",
+    "create table u as select x from a union select x from a;",
+    "create table g as select x, count(*) as n from a group by x;",
+    "create table j as select a.x from a, a as b where a.x = b.x;",
+    "quit;"
+  ))
+  expect_identical(nrow(r$work$u), 4L)
+  expect_identical(sort(r$work$g$n), c(1, 1, 1, 2))
+  expect_identical(nrow(r$work$j), 7L)
+})
+
+test_that("exact row keys: 0 and -0 are one value, missing codes stay apart", {
+  k <- sql_key_cols(list(c(0, -0, NA, sas_missing(".A"), sas_missing(".A"), 1)))
+  expect_identical(sql_key_ids(k), c(1L, 1L, 2L, 3L, 3L, 4L))
+  expect_identical(sql_key_dup(k), c(FALSE, TRUE, FALSE, FALSE, TRUE, FALSE))
+  expect_identical(sql_key_ids(sql_key_cols(list(), 3L)), c(1L, 1L, 1L))
+})
+
 test_that("INTO: single value, TRIMMED, SEPARATED BY, ranges, SQLOBS", {
   r <- run_sql(c(
     base_data,
