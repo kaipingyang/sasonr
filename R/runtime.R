@@ -1125,14 +1125,17 @@ sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L, .self = FALSE) {
   # skipped: '.', 'A'); only blank character items are skipped
   parts <- lapply(args, cat_item, trim = strip_both)
   n <- max(lengths(parts), length(sep))
-  parts <- lapply(parts, rep_len, n)
-  sep <- rep_len(sep, n)
   if (n == 0L) {
     return(character())
   }
+  parts <- lapply(parts, function(p) if (length(p) == n) p else rep_len(p, n))
+  scalar_sep <- length(sep) == 1L
+  if (!scalar_sep && length(sep) != n) {
+    sep <- rep_len(sep, n)
+  }
   # the checks of the previous row-wise code, row by row: an invalid
   # separator stops at its row, an invalid buffer length at the first row
-  bad_sep <- if (is.character(sep)) which(is.na(sep)) else seq_len(n)
+  bad_sep <- if (is.character(sep)) which(is.na(sep)) else 1L
   stop_at <- if (length(bad_sep)) bad_sep[1L] else n + 1L
   if (stop_at == 1L) {
     stop("invalid 'collapse' argument", call. = FALSE)
@@ -1148,23 +1151,50 @@ sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L, .self = FALSE) {
   }
   rows <- seq_len(stop_at - 1L)
   # the non-blank items joined by the separator, item by item over all rows
-  out <- character(n)
-  started <- logical(n)
-  for (p in parts) {
-    k <- nzchar(p)
-    both <- k & started
-    out[both] <- paste0(out[both], sep[both], p[both])
-    first <- k & !started
-    out[first] <- paste0(p[first]) # a missing item is written "NA"
-    started <- started | k
+  if (length(parts) == 0L) {
+    out <- character(n)
+  } else if (all(vapply(parts, function(p) !anyNA(p) && all(nzchar(p)), TRUE))) {
+    if (length(parts) == 1L) {
+      out <- parts[[1L]]
+    } else if (scalar_sep) {
+      out <- rlang::exec(paste, !!!parts, sep = sep)
+    } else {
+      inter <- vector("list", 2L * length(parts) - 1L)
+      for (j in seq_along(parts)) {
+        inter[[2L * j - 1L]] <- parts[[j]]
+        if (j < length(parts)) inter[[2L * j]] <- sep
+      }
+      out <- rlang::exec(paste0, !!!inter)
+    }
+  } else {
+    out <- character(n)
+    started <- logical(n)
+    for (p in parts) {
+      k <- nzchar(p)
+      both <- k & started
+      if (any(both)) {
+        out[both] <- paste0(out[both], if (scalar_sep) sep else sep[both], p[both])
+      }
+      first <- k & !started
+      if (any(first)) {
+        out[first] <- paste0(p[first]) # a missing item is written "NA"
+      }
+      started <- started | k
+    }
   }
-  over <- rows[nchar(out[rows]) > .len]
+  nch_type <- if (isTRUE(.active$chr_bytes)) "chars" else "bytes"
+  over <- if (stop_at > n) {
+    which(nchar(out, type = nch_type) > .len)
+  } else {
+    rows[nchar(out[rows], type = nch_type) > .len]
+  }
   if (length(over)) {
     if (isTRUE(.self)) {
       abort_unsupported(
         "CATX result longer than its target variable when the target is also an argument"
       )
     }
+    sep_over <- if (scalar_sep) rep_len(sep, length(over)) else sep[over]
     # the buffer is too short: blank result, WARNING, NOTE and _ERROR_; the
     # left-most argument that does not fit (the separator counts before every
     # item but the first kept one)
@@ -1175,7 +1205,7 @@ sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L, .self = FALSE) {
       v <- parts[[j]][over]
       k <- nzchar(v)
       kept <- kept + k
-      cum <- cum + ifelse(k, nchar(v), 0L) + ifelse(k & kept > 1L, nchar(sep[over]), 0L)
+      cum <- cum + ifelse(k, nchar(v), 0L) + ifelse(k & kept > 1L, nchar(sep_over), 0L)
       argn[which(is.na(argn) & cum > .len)] <- j + 1L
     }
     lens <- nchar(out[over])
@@ -1188,7 +1218,7 @@ sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L, .self = FALSE) {
         argn[r],
         .at,
         lapply(
-          c(list(sep[i]), lapply(args, function(a) a[min(i, length(a))])),
+          c(list(sep_over[r]), lapply(args, function(a) a[min(i, length(a))])),
           chr_from_bytes,
           "catx"
         ),
@@ -1604,12 +1634,66 @@ sas_f_coalescec <- function(...) {
   }
   out
 }
+rev_bytes_vec <- function(s, lens) {
+  total <- sum(as.numeric(lens))
+  if (total <= 6.4e7) {
+    rev_big <- rawToChar(rev(charToRaw(paste0(s, collapse = ""))))
+    Encoding(rev_big) <- "bytes"
+    rlens <- rev(lens)
+    ends <- cumsum(rlens)
+    starts <- ends - rlens + 1L
+    return(rev(substring(rev_big, starts, ends)))
+  }
+  out <- character(length(s))
+  i <- 1L
+  n <- length(s)
+  while (i <= n) {
+    acc <- 0
+    j <- i
+    while (j <= n && (j == i || acc + lens[j] <= 6.4e7)) {
+      acc <- acc + lens[j]
+      j <- j + 1L
+    }
+    idx <- i:(j - 1L)
+    rev_big <- rawToChar(rev(charToRaw(paste0(s[idx], collapse = ""))))
+    Encoding(rev_big) <- "bytes"
+    rlens <- rev(lens[idx])
+    ends <- cumsum(rlens)
+    starts <- ends - rlens + 1L
+    out[idx] <- rev(substring(rev_big, starts, ends))
+    i <- j
+  }
+  out
+}
+
 #' @export
 sas_f_reverse <- function(x) {
   if (chr_any_wide(x)) {
     return(chr_bytes_call("reverse", sys.function(), list(x), chr = TRUE))
   }
-  vapply(as_sas_chr(x), function(s) intToUtf8(rev(utf8ToInt(s))), character(1), USE.NAMES = FALSE)
+  s <- as_sas_chr(x)
+  if (!length(s)) {
+    return(character())
+  }
+  out <- s
+  if (any(chr_wide(s))) {
+    raw_s <- iconv(s, from = "UTF-8", to = "ISO-8859-1")
+    Encoding(raw_s) <- "bytes"
+    lens <- nchar(raw_s, type = "bytes")
+    nz <- which(!is.na(raw_s) & lens > 1L)
+    if (length(nz)) {
+      rev_b <- rev_bytes_vec(raw_s[nz], lens[nz])
+      Encoding(rev_b) <- "latin1"
+      out[nz] <- iconv(rev_b, from = "ISO-8859-1", to = "UTF-8")
+    }
+    return(out)
+  }
+  lens <- nchar(s, type = "bytes")
+  nz <- which(!is.na(s) & lens > 1L)
+  if (length(nz)) {
+    out[nz] <- rev_bytes_vec(s[nz], lens[nz])
+  }
+  out
 }
 
 # Dates and times (SAS dates count days from 1960-01-01) ------------------

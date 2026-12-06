@@ -1,0 +1,190 @@
+# Vectorized semantics and linearity guard tests for GCD, LCM, REVERSE, RANK,
+# BYTE, WHICHN, WHICHC, CHOOSEN, CHOOSEC, GEOMEAN, HARMEAN and CATX.
+
+test_that("vectorized GCD and LCM match exact multi-row, missing and overflow semantics", {
+  expect_identical(sas_f_gcd(numeric(), numeric()), numeric())
+  expect_identical(sas_f_lcm(numeric(), numeric()), numeric())
+
+  a <- c(12, -18, 0, 0, NA_real_, sas_missing("A"), 2^41)
+  b <- c(18, 24, 5, 0, 6, 6, 4)
+  c_v <- c(30, 30, -15, 0, 9, 9, 8)
+  expect_identical(
+    suppressWarnings(sas_f_gcd(a, b, c_v)),
+    c(6, 6, 5, 0, NA_real_, NA_real_, NA_real_)
+  )
+  expect_error(
+    rlang::with_options(sasonr.strict = TRUE, sas_f_gcd(2^53, 4)),
+    class = "sasonr_strict_error"
+  )
+
+  la <- c(4, 6, 0, NA_real_, 99999989, 2^41)
+  lb <- c(6, 15, 5, 5, 99999971, 2)
+  expect_identical(
+    suppressWarnings(sas_f_lcm(la, lb)),
+    c(12, 30, NA_real_, NA_real_, NA_real_, 2^41)
+  )
+})
+
+test_that("vectorized REVERSE, RANK and BYTE handle empty, ASCII, multi-row and special cases", {
+  expect_identical(sas_f_reverse(character()), character())
+  expect_identical(
+    sas_f_reverse(c("", "a", "abc", "  xy ", "1234567890")),
+    c("", "a", "cba", " yx  ", "0987654321")
+  )
+  # Byte-reversed palindrome in UTF-8 passes chr_bytes_call; non-palindrome fails loud
+  expect_error(sas_f_reverse("\u00e9"), class = "sasonr_unsupported")
+
+  expect_identical(sas_f_rank(character()), numeric())
+  expect_identical(sas_f_rank(c("", " ", "A", "z0", "0")), c(32, 32, 65, 122, 48))
+  expect_error(
+    rlang::with_options(sasonr.strict = TRUE, sas_f_rank("\u00e9")),
+    class = "sasonr_strict_error"
+  )
+
+  expect_identical(sas_f_byte(numeric()), character())
+  expect_identical(
+    suppressWarnings(sas_f_byte(c(65, 97.9, 48, NA_real_, -1, 256))),
+    c("A", "a", "0", "", "", "")
+  )
+  expect_error(
+    rlang::with_options(sasonr.strict = TRUE, sas_f_byte(0)),
+    class = "sasonr_strict_error"
+  )
+})
+
+test_that("vectorized WHICHN, WHICHC, CHOOSEN and CHOOSEC preserve exact row semantics", {
+  expect_identical(sas_f_whichn(numeric(), numeric()), numeric())
+  expect_identical(sas_f_whichc(character(), character()), numeric())
+
+  x <- c(20, 99, NA_real_, sas_missing("A"), -0.0)
+  v1 <- c(10, 10, 10, 10, 0.0)
+  v2 <- c(20, 20, NA_real_, sas_missing("A"), 20)
+  v3 <- c(20, 30, 30, 30, 30)
+  expect_identical(sas_f_whichn(x, v1, v2, v3), c(2, 0, NA_real_, NA_real_, 1))
+
+  cx <- c("b", "z", "", "a  ")
+  c1 <- c("a ", "a", "   ", "a")
+  c2 <- c("b  ", "b", "x", "b")
+  expect_identical(sas_f_whichc(cx, c1, c2), c(2, 0, 1, 1))
+
+  k <- c(1, -1, 2.9, 0, 5, NA_real_)
+  expect_identical(
+    suppressWarnings(sas_f_choosen(k, c(10, 20, 30, 40, 50, 60), c(100, 200, 300, 400, 500, 600))),
+    c(10, 200, 300, NA_real_, NA_real_, NA_real_)
+  )
+  # CHOOSEN preserves special missing payloads
+  sp_out <- sas_f_choosen(c(1, 2), c(sas_missing("A"), 1), c(2, sas_missing("Z")))
+  expect_identical(sas_miss_code(sp_out), c(2L, 27L))
+
+  expect_identical(
+    suppressWarnings(sas_f_choosec(
+      k,
+      c("a1", "a2", "a3", "a4", "a5", "a6"),
+      c("b1", "b2", "b3", "b4", "b5", "b6")
+    )),
+    c("a1", "b2", "b3", "", "", "")
+  )
+})
+
+test_that("vectorized GEOMEAN, HARMEAN and CATX match exact multi-row and overflow semantics", {
+  x <- c(1, 0, -2, NA_real_, sas_missing("A"))
+  y <- c(4, 5, 3, NA_real_, 9)
+  z <- c(16, 9, 4, NA_real_, 9)
+  gm <- suppressWarnings(rlang::with_options(sasonr.strict = FALSE, sas_f_geomean(x, y, z)))
+  expect_equal(gm[1L], 4)
+  expect_identical(gm[2L], 0)
+  expect_true(is.na(gm[3L]) && is.na(gm[4L]))
+  expect_equal(gm[5L], 9)
+
+  hm <- suppressWarnings(sas_f_harmean(x, y, z))
+  expect_equal(hm[1L], 3 / (1 + 1 / 4 + 1 / 16))
+  expect_identical(hm[2L], 0)
+  expect_true(is.na(hm[3L]) && is.na(hm[4L]))
+  expect_equal(hm[5L], 9)
+
+  # CATX: scalar and varying separators, blank skipping, overflow logging
+  expect_identical(
+    sas_f_catx("-", c("  a ", " ", "x"), c(" b  ", " ", "  "), c("c", "d", "y")),
+    c("a-b-c", "d", "x-y")
+  )
+  expect_identical(
+    sas_f_catx(c("-", "|"), c("a", "b"), c("c", "d")),
+    c("a-c", "b|d")
+  )
+  expect_identical(
+    suppressWarnings(sas_f_catx("-", c("ab", "abcd"), c("cd", "efgh"), .len = 5L)),
+    c("ab-cd", "")
+  )
+})
+
+test_that("BYTE of a value between 0 and 1 is an empty string on its own row", {
+  expect_identical(
+    lenient(sas_f_byte(c(0.3, 65, 0.999, 66))),
+    c("", "A", "", "B")
+  )
+  expect_identical(lenient(sas_f_byte(0.5)), "")
+  expect_identical(
+    lenient(sas_f_byte(c(0, -0, 0.5, 255.5))),
+    c(" ", " ", "", " ")
+  )
+  prog <- "data a; input x @@; y = byte(x); datalines;\n0.3 65 66 0.7 67\n;\nrun;"
+  for (level in c("auto", "L3")) {
+    r <- suppressWarnings(lenient(sas_run(prog, level = level)))
+    expect_identical(r$work$a$y, c("", "A", "B", "", "C"))
+  }
+  r <- suppressWarnings(lenient(sas_run("data a; y = byte(0.5); z = byte(66); run;")))
+  expect_identical(c(r$work$a$y, r$work$a$z), c("", "B"))
+})
+
+test_that("GCD and LCM of a single argument keep its sign", {
+  expect_identical(sas_f_gcd(c(-6, 6, 0)), c(-6, 6, 0))
+  # a single 0 is a missing LCM, with a NOTE
+  expect_identical(suppressWarnings(lenient(sas_f_lcm(c(-6, 6, 0)))), c(-6, 6, NA))
+  expect_identical(suppressWarnings(lenient(sas_f_gcd(c(-6, 6.7, -0.5)))), c(-6, NA, NA))
+  expect_identical(sas_f_gcd(c(-6, -6), c(0, -4)), c(6, 2))
+  expect_identical(suppressWarnings(lenient(sas_f_lcm(c(-6, -6), c(4, 0)))), c(12, NA))
+})
+
+test_that("RANK reads each value on its own", {
+  l1 <- iconv(c("\u00e9a", "a\u00e9"), "UTF-8", "latin1")
+  b <- "\u00e9a"
+  Encoding(b) <- "bytes"
+  x <- c("A", l1, b, "\u00e9", "\u4e2d", NA, "", "z")
+  expect_identical(
+    lenient(sas_f_rank(x)),
+    c(65, NA, 97, NA, 233, 20013, 32, 32, 122)
+  )
+  # a value that is not valid UTF-8 stops the call
+  bad <- rawToChar(as.raw(c(0xe9, 0x61)))
+  expect_error(lenient(sas_f_rank(c("a", bad))), "invalid multibyte")
+})
+
+test_that("vectorized scalar functions scale linearly on all-varying rows", {
+  run <- function(n) {
+    a <- as.double(seq_len(n) + 100L)
+    b <- as.double((seq_len(n) * 3L) %% 9973L + 2L)
+    s1 <- sprintf("v%05d_%s", seq_len(n), LETTERS[(seq_len(n) %% 26L) + 1L])
+    s2 <- sprintf("w%05d", rev(seq_len(n)))
+    k <- as.double((seq_len(n) %% 2L) + 1L) + (seq_len(n) - 1) * (0.4 / n)
+    bn <- 1 + (seq_len(n) - 1) * (126 / n)
+    t0 <- proc.time()[["elapsed"]]
+    invisible(sas_f_gcd(a, b))
+    invisible(sas_f_lcm(b, b + 1))
+    invisible(sas_f_reverse(s1))
+    invisible(sas_f_rank(s1))
+    invisible(sas_f_byte(bn))
+    invisible(sas_f_whichn(b, a, b))
+    invisible(sas_f_whichc(s2, s1, s2))
+    invisible(sas_f_choosen(k, a, b))
+    invisible(sas_f_choosec(k, s1, s2))
+    invisible(lenient(sas_f_geomean(a, b)))
+    invisible(sas_f_harmean(a, b))
+    invisible(sas_f_catx("-", s1, s2))
+    proc.time()[["elapsed"]] - t0
+  }
+  run(1000L)
+  small <- run(5000L)
+  large <- run(20000L)
+  # four times the rows: far below the 16 times of quadratic work
+  expect_lt(large, 8 * max(small, 0.05))
+})

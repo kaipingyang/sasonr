@@ -22,14 +22,6 @@ num_args <- function(...) {
   args_matrix(args)
 }
 
-row_stat <- function(f, ...) {
-  m <- num_args(...)
-  apply(m, 1, function(r) {
-    v <- r[!is.na(r)]
-    f(v)
-  })
-}
-
 # Character classes used by ANY*/NOT*/COMPRESS/FINDC/COUNTC modifiers.
 class_chars <- function(mods) {
   m <- chars_of(tolower(mods))
@@ -1312,36 +1304,73 @@ sas_f_notprint <- function(x, start = 1) class_pos(x, "w", TRUE, start)
 #' @export
 sas_f_notpunct <- function(x, start = 1) class_pos(x, "p", TRUE, start)
 
-#' @export
-sas_f_byte <- function(n) {
+# element k + 1 is the character of code k; code 0 gives an empty string
+byte_lut <- c(
+  "",
   vapply(
-    n,
-    function(k) {
-      if (is.na(k) || k < 0 || k > 255) {
-        return(" ")
-      }
-      if (k == 0) {
-        return(" ")
-      }
-      iconv(rawToChar(as.raw(k)), "latin1", "UTF-8")
-    },
+    1:255,
+    function(k) iconv(rawToChar(as.raw(k)), "latin1", "UTF-8"),
     "",
     USE.NAMES = FALSE
   )
+)
+
+#' @export
+sas_f_byte <- function(n) {
+  out <- rep(" ", length(n))
+  if (!length(n)) {
+    return(out)
+  }
+  ok <- !is.na(n) & !(n < 0 | n > 255) & n != 0
+  if (any(ok)) {
+    # a value in (0, 1) truncates to byte 0, which gives an empty string
+    k <- as.integer(n[ok])
+    out[ok] <- byte_lut[k + 1L]
+  }
+  out
 }
 #' @export
 sas_f_rank <- function(x) {
-  vapply(
-    as_sas_chr(x),
-    function(s) {
-      if (!nzchar(s)) {
-        return(32)
-      }
-      as.numeric(utf8ToInt(substr(s, 1L, 1L))[1])
-    },
-    0,
-    USE.NAMES = FALSE
-  )
+  s <- as_sas_chr(x)
+  n <- length(s)
+  if (n == 0L) {
+    return(numeric())
+  }
+  out <- rep(32, n)
+  na <- is.na(s)
+  if (any(na)) {
+    out[na] <- NA_real_
+  }
+  nz <- which(!na & nzchar(s))
+  if (!length(nz)) {
+    return(out)
+  }
+  first <- substr(s[nz], 1L, 1L)
+  wide <- chr_wide(first)
+  if (!any(wide)) {
+    out[nz] <- as.numeric(charToRaw(paste0(first, collapse = "")))
+    return(out)
+  }
+  asc <- which(!wide)
+  if (length(asc)) {
+    out[nz[asc]] <- as.numeric(charToRaw(paste0(first[asc], collapse = "")))
+  }
+  # the first character is read as UTF-8 bytes: a single latin1 or bytes
+  # character above 127 is not a UTF-8 character and gives a missing value
+  wide <- which(wide)
+  one_byte <- Encoding(first[wide]) %in% c("latin1", "bytes")
+  if (any(one_byte)) {
+    out[nz[wide[one_byte]]] <- NA_real_
+  }
+  utf <- wide[!one_byte]
+  if (length(utf)) {
+    cp <- utf8ToInt(paste0(first[utf], collapse = ""))
+    if (length(cp) != length(utf) || anyNA(cp)) {
+      abort_unsupported("RANK of a value that is not valid UTF-8")
+    }
+    out[nz[utf]] <- as.numeric(cp)
+  }
+  out
 }
 
 #' @export
@@ -1367,71 +1396,101 @@ sas_f_ifn <- function(cond, a, b, m = NULL) {
 sas_f_choosec <- function(k, ...) {
   vals <- lapply(list(...), as_sas_chr)
   ab <- rlang::exec(recycle_n, k, !!!vals)
-  vapply(
-    seq_along(ab[[1]]),
-    function(i) {
-      j <- floor(ab[[1]][i])
-      m <- length(vals)
-      if (is.na(j) || j == 0 || abs(j) > m) {
-        return("")
-      }
-      if (j < 0) {
-        j <- m + j + 1
-      }
-      ab[[j + 1]][i]
-    },
-    ""
-  )
+  n <- length(ab[[1L]])
+  nc <- length(vals)
+  if (n == 0L) {
+    return(character())
+  }
+  j <- floor(ab[[1L]])
+  out <- rep("", n)
+  ok <- !is.na(j) & j != 0 & abs(j) <= nc
+  if (any(ok)) {
+    idx <- which(ok)
+    col <- as.integer(j[idx])
+    neg <- col < 0L
+    if (any(neg)) {
+      col[neg] <- nc + col[neg] + 1L
+    }
+    for (c_idx in unique(col)) {
+      rows <- idx[col == c_idx]
+      out[rows] <- ab[[c_idx + 1L]][rows]
+    }
+  }
+  out
 }
 #' @export
 sas_f_choosen <- function(k, ...) {
   m <- num_args(...)
-  kk <- rep_len(k, nrow(m))
-  vapply(
-    seq_len(nrow(m)),
-    function(i) {
-      j <- floor(kk[i])
-      if (is.na(j) || j == 0 || abs(j) > ncol(m)) {
-        return(NA_real_)
-      }
-      if (j < 0) {
-        j <- ncol(m) + j + 1
-      }
-      m[i, j]
-    },
-    0
-  )
+  nr <- nrow(m)
+  nc <- ncol(m)
+  if (nr == 0L) {
+    return(numeric())
+  }
+  j <- floor(rep_len(k, nr))
+  out <- rep(NA_real_, nr)
+  ok <- !is.na(j) & j != 0 & abs(j) <= nc
+  if (any(ok)) {
+    idx <- which(ok)
+    col <- as.integer(j[idx])
+    neg <- col < 0L
+    if (any(neg)) {
+      col[neg] <- nc + col[neg] + 1L
+    }
+    out[idx] <- m[idx + (col - 1L) * nr]
+  }
+  out
 }
 
 #' @export
 sas_f_whichc <- function(x, ...) {
   vals <- lapply(list(...), as_sas_chr)
   ab <- rlang::exec(recycle_n, as_sas_chr(x), !!!vals)
-  vapply(
-    seq_along(ab[[1]]),
-    function(i) {
-      v <- vapply(ab[-1], `[`, "", i)
-      w <- which(chr_rtrim(v) == chr_rtrim(ab[[1]][i]))
-      if (length(w) == 0) 0 else as.numeric(w[1])
-    },
-    0
-  )
+  n <- length(ab[[1L]])
+  if (n == 0L) {
+    return(numeric())
+  }
+  target <- chr_rtrim(ab[[1L]])
+  out <- rep(0, n)
+  todo <- seq_len(n)
+  for (j in seq_along(vals)) {
+    if (!length(todo)) {
+      break
+    }
+    hit <- chr_rtrim(ab[[j + 1L]][todo]) == target[todo]
+    hit[is.na(hit)] <- FALSE
+    if (any(hit)) {
+      out[todo[hit]] <- as.numeric(j)
+      todo <- todo[!hit]
+    }
+  }
+  out
 }
 #' @export
 sas_f_whichn <- function(x, ...) {
   m <- num_args(...)
-  xx <- rep_len(x, nrow(m))
-  vapply(
-    seq_len(nrow(m)),
-    function(i) {
-      if (is.na(xx[i])) {
-        return(NA_real_)
-      }
-      w <- which(m[i, ] == xx[i])
-      if (length(w) == 0) 0 else as.numeric(w[1])
-    },
-    0
-  )
+  nr <- nrow(m)
+  if (nr == 0L) {
+    return(numeric())
+  }
+  xx <- rep_len(x, nr)
+  out <- rep(0, nr)
+  na_x <- is.na(xx)
+  if (any(na_x)) {
+    out[na_x] <- NA_real_
+  }
+  todo <- which(!na_x)
+  for (j in seq_len(ncol(m))) {
+    if (!length(todo)) {
+      break
+    }
+    hit <- m[todo, j] == xx[todo]
+    hit[is.na(hit)] <- FALSE
+    if (any(hit)) {
+      out[todo[hit]] <- as.numeric(j)
+      todo <- todo[!hit]
+    }
+  }
+  out
 }
 
 #' @export
@@ -2077,35 +2136,85 @@ sas_f_css <- function(...) ds_moments("css", num_args(...))$css
 sas_f_uss <- function(...) ds_moments("uss", num_args(...), css_based = FALSE)$uss
 #' @export
 sas_f_geomean <- function(...) {
-  row_stat(
-    function(v) {
-      if (length(v) == 0 || any(v < 0)) {
-        return(NA_real_)
-      }
-      if (any(v == 0)) {
-        return(0)
-      }
-      # sequential double sum of the logarithms (closest form found; GEOMEAN is approximate)
-      exp(stats_seq_sum(log(v)) / length(v))
-    },
-    ...
-  )
+  m <- num_args(...)
+  nr <- nrow(m)
+  if (nr == 0L) {
+    return(numeric())
+  }
+  out <- rep(NA_real_, nr)
+  cnt <- integer(nr)
+  has_neg <- logical(nr)
+  has_zero <- logical(nr)
+  s <- numeric(nr)
+  for (j in seq_len(ncol(m))) {
+    v <- m[, j]
+    ok <- !is.na(v)
+    if (!any(ok)) {
+      next
+    }
+    neg <- ok & v < 0
+    if (any(neg)) {
+      has_neg <- has_neg | neg
+    }
+    z <- ok & v == 0
+    if (any(z)) {
+      has_zero <- has_zero | z
+    }
+    pos <- ok & v > 0 & !has_neg & !has_zero
+    if (any(pos)) {
+      # sequential double sum of log(v) matching stats_seq_sum(log(v))
+      s[pos] <- log(v[pos]) + s[pos]
+    }
+    cnt <- cnt + ok
+  }
+  valid <- cnt > 0L & !has_neg
+  out[valid & has_zero] <- 0
+  pos_out <- valid & !has_zero
+  if (any(pos_out)) {
+    out[pos_out] <- exp(s[pos_out] / cnt[pos_out])
+  }
+  out
 }
 #' @export
 sas_f_harmean <- function(...) {
-  row_stat(
-    function(v) {
-      if (length(v) == 0 || any(v < 0)) {
-        return(NA_real_)
-      }
-      if (any(v == 0)) {
-        return(0)
-      } # a zero value gives 0
-      # sequential double sum
-      length(v) / stats_seq_sum(1 / v)
-    },
-    ...
-  )
+  m <- num_args(...)
+  nr <- nrow(m)
+  if (nr == 0L) {
+    return(numeric())
+  }
+  out <- rep(NA_real_, nr)
+  cnt <- integer(nr)
+  has_neg <- logical(nr)
+  has_zero <- logical(nr)
+  s <- numeric(nr)
+  for (j in seq_len(ncol(m))) {
+    v <- m[, j]
+    ok <- !is.na(v)
+    if (!any(ok)) {
+      next
+    }
+    neg <- ok & v < 0
+    if (any(neg)) {
+      has_neg <- has_neg | neg
+    }
+    z <- ok & v == 0
+    if (any(z)) {
+      has_zero <- has_zero | z
+    }
+    pos <- ok & v > 0 & !has_neg & !has_zero
+    if (any(pos)) {
+      # sequential double sum of 1/v matching stats_seq_sum(1/v)
+      s[pos] <- (1 / v[pos]) + s[pos]
+    }
+    cnt <- cnt + ok
+  }
+  valid <- cnt > 0L & !has_neg
+  out[valid & has_zero] <- 0
+  pos_out <- valid & !has_zero
+  if (any(pos_out)) {
+    out[pos_out] <- cnt[pos_out] / s[pos_out]
+  }
+  out
 }
 #' @export
 sas_f_skewness <- function(...) {
@@ -2214,26 +2323,75 @@ sas_f_beta <- function(a, b) beta(a, b)
 #' @export
 sas_f_gcd <- function(...) {
   m <- num_args(...)
-  apply(m, 1, function(r) {
-    if (anyNA(r) || any(abs(r) >= 2^53)) {
-      return(NA_real_)
+  nr <- nrow(m)
+  if (nr == 0L) {
+    return(numeric())
+  }
+  out <- rep(NA_real_, nr)
+  ok <- which(rowSums(is.na(m) | abs(m) >= 2^53) == 0L)
+  if (!length(ok)) {
+    return(out)
+  }
+  # a single argument is returned truncated, with its sign
+  a <- trunc(m[ok, 1L])
+  if (ncol(m) > 1L) {
+    a <- abs(a)
+    for (j in 2L:ncol(m)) {
+      b <- abs(trunc(m[ok, j]))
+      nz <- which(b != 0)
+      while (length(nz)) {
+        aa <- a[nz]
+        bb <- b[nz]
+        a[nz] <- bb
+        b[nz] <- aa %% bb
+        nz <- nz[b[nz] != 0]
+      }
     }
-    g <- function(a, b) if (b == 0) abs(a) else g(b, a %% b)
-    Reduce(g, trunc(r))
-  })
+  }
+  out[ok] <- a
+  out
 }
 #' @export
 sas_f_lcm <- function(...) {
   m <- num_args(...)
-  apply(m, 1, function(r) {
-    if (anyNA(r) || any(abs(r) >= 2^53)) {
-      return(NA_real_)
+  nr <- nrow(m)
+  if (nr == 0L) {
+    return(numeric())
+  }
+  out <- rep(NA_real_, nr)
+  ok <- which(rowSums(is.na(m) | abs(m) >= 2^53) == 0L)
+  if (!length(ok)) {
+    return(out)
+  }
+  # a single argument is returned truncated, with its sign
+  acc <- trunc(m[ok, 1L])
+  if (ncol(m) > 1L) {
+    acc <- abs(acc)
+    for (j in 2L:ncol(m)) {
+      b <- abs(trunc(m[ok, j]))
+      z <- acc == 0 | b == 0
+      if (any(z)) {
+        acc[z] <- 0
+      }
+      pos <- which(!z & is.finite(acc))
+      if (length(pos)) {
+        ga <- acc[pos]
+        gb <- b[pos]
+        nz <- seq_along(pos)
+        while (length(nz)) {
+          aa <- ga[nz]
+          bb <- gb[nz]
+          ga[nz] <- bb
+          gb[nz] <- aa %% bb
+          nz <- nz[gb[nz] != 0]
+        }
+        acc[pos] <- (acc[pos] / ga) * b[pos]
+      }
     }
-    g <- function(a, b) if (b == 0) abs(a) else g(b, a %% b)
-    out <- Reduce(function(a, b) if (a == 0 || b == 0) 0 else abs(a) / g(a, b) * abs(b), trunc(r))
-    # a result beyond 2^53 is missing, without a NOTE
-    if (out > 2^53) NA_real_ else out
-  })
+  }
+  acc[!is.finite(acc) | acc > 2^53] <- NA_real_
+  out[ok] <- acc
+  out
 }
 #' @export
 sas_f_divide <- function(a, b) {
