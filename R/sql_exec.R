@@ -150,7 +150,12 @@ sql_table_rel_build <- function(src, eng, outer) {
       (is.null(src$libref) || identical(tolower(src$libref), "work")) &&
       length(o) == 0L
   ) {
-    rel$base <- list(nobs = nrow(d), recl = sum(vapply(cols, function(c) as.integer(c$len), 1L)))
+    rel$base <- list(
+      nobs = nrow(d),
+      recl = sum(vapply(cols, function(c) as.integer(c$len), 1L)),
+      # sort information (sql_join_sorted(); `src` is dropped before a join)
+      sorted = !is.null(m[["sortedby", exact = TRUE]])
+    )
   }
   # FIRSTOBS=/OBS= on the rows after WHERE=, then INOBS=
   if (!is.null(o$firstobs) || !is.null(o$obs)) {

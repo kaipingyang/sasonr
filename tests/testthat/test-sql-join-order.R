@@ -360,6 +360,17 @@ test_that("ORDER BY ties of different rows fail loud also when the join order is
 })
 
 test_that("joins of data sets with sort information fail loud", {
+  for (q in c(
+    "create table t as select l5s.lt, r3.rt from l5s, r3 where l5s.k = r3.k;",
+    "create table t as select l5s.lt, r3.rt from r3, l5s where l5s.k = r3.k;",
+    "create table t as select l5s.lt, r3.rt from l5s inner join r3 on l5s.k = r3.k;",
+    "create table t as select l5s.lt, r3.rt from l5s left join r3 on l5s.k = r3.k;"
+  )) {
+    expect_error(
+      run_join(join_data, "proc sort data = l5 out = l5s; by k; run;", "proc sql;", q, "quit;"),
+      class = "sasonr_unsupported"
+    )
+  }
   expect_error(
     run_join(
       join_data,

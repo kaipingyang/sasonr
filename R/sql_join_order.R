@@ -248,5 +248,5 @@ sql_eqjoin_outer_order <- function(l, r, li, ri, keys_l, keys_r, key_cols) {
 # Does a table of a join carry sort information (PROC SQL then merges it
 # without sorting, in an order not implemented here)?
 sql_join_sorted <- function(rel) {
-  !is.null(rel$src$sortedby)
+  !is.null(rel$src$sortedby) || isTRUE(rel$base$sorted)
 }
