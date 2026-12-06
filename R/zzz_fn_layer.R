@@ -446,6 +446,26 @@ fn_layer_wrap <- function(name, impl) {
     }
     fn_layer_call(.(name), environment(), quote(.(inner)), .(vals), .(given))
   })
+  # a pure function: a long call first on its distinct rows (fn_dedupe.R);
+  # the number of rows is the longest argument (each value of `...` counted).
+  # A call that an implementation makes is not looked at (its arguments stay
+  # unevaluated until the implementation reads them).
+  if (isTRUE(fn_dd_set[[name]])) {
+    len <- if ("..." %in% fml) {
+      bquote(max(0L, lengths(.(vals)), lengths(list(...))))
+    } else {
+      bquote(max(0L, lengths(.(vals))))
+    }
+    dd <- bquote(
+      if (!identical(.active$fn_layer, TRUE) && .(len) >= fn_dd_cfg$min_n && fn_dd_free()) {
+        r <- fn_dd_wrapper(.(name), .(vals), .(given))
+        if (!is.null(r)) {
+          return(r[[1L]])
+        }
+      }
+    )
+    body(f) <- as.call(c(list(as.name("{"), dd), as.list(body(f))[-1L]))
+  }
   environment(f) <- environment(impl)
   attr(f, "sasonr_fn") <- name
   f

@@ -990,6 +990,19 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
       c(list(.name, .f), fn_layer_na_blank(args, .name), list(.at = .at, .exact = .exact))
     ))
   }
+  # a pure function with a long call: first on its distinct rows (fn_dedupe.R)
+  if (
+    length(args) &&
+      max(lengths(args)) >= fn_dd_cfg$min_n &&
+      isTRUE(fn_dd_set[[.name]]) &&
+      identical(attr(.f, "sasonr_fn", exact = TRUE), .name) &&
+      fn_dd_free()
+  ) {
+    r <- fn_dd_fcall(.name, .f, args, .at, .exact)
+    if (!is.null(r)) {
+      return(r[[1L]])
+    }
+  }
   impl <- fn_layer_unwrap(.name, .f, args)
   if (!is.null(impl)) {
     .f <- impl

@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* A function called on a long column with few distinct values (dates, visit
+  names, subject IDs) computes each distinct combination of its arguments
+  once. Values, NOTEs and `_ERROR_` are those of the call on every row: a
+  call that would write a NOTE runs on every row as before.
+
 * Listing layout:
 
   * PROC PRINT centres a one-character heading over character values of
