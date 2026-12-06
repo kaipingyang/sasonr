@@ -110,14 +110,17 @@ sql_outobs <- function(eng, res) {
 # A query whose rows go to a report, a data set or macro variables: its row
 # order must be known.  The order is not known for an inner join without
 # equality keys (which table is the outer loop follows a rule not
-# implemented) or a remerged group of three rows or more, without ORDER BY.
+# implemented), an equality join outside the forms of sql_join_order.R, or a
+# remerged group of three rows or more, without ORDER BY.
 sql_query_ordered <- function(eng, q, line, check = TRUE) {
   eng$sql_join_order_unknown <- FALSE
+  eng$sql_join_order_why <- NULL
   res <- sql_query(q, eng)
   if (check && nrow(res$data) > 1L && !isTRUE(res$ordered)) {
     if (isTRUE(eng$sql_join_order_unknown)) {
+      why <- eng$sql_join_order_why %||% "a PROC SQL inner join without equality keys"
       abort_unsupported(
-        "the rows of a PROC SQL inner join without equality keys and without ORDER BY (their order)",
+        paste0("the rows of ", why, " without ORDER BY (their order)"),
         line
       )
     }

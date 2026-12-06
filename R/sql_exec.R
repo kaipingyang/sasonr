@@ -531,6 +531,7 @@ sql_expr_side <- function(e, lcols, rcols) {
 sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   keys_l <- list()
   keys_r <- list()
+  key_cols <- logical()
   residual <- list()
   lctx <- sql_ctx(eng, l, outer, qt = qt)
   rctx <- sql_ctx(eng, r, outer, qt = qt)
@@ -556,6 +557,7 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
         }
         keys_l <- c(keys_l, list(kl))
         keys_r <- c(keys_r, list(kr))
+        key_cols <- c(key_cols, pair[[1]]$node == "col" && pair[[2]]$node == "col")
         next
       }
     }
@@ -593,6 +595,15 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   ) {
     eng$sql_join_order_unknown <- TRUE
   }
+  known <- FALSE
+  if (length(keys_l) > 0 && type %in% c("inner", "cross")) {
+    ord <- sql_eqjoin_inner_order(l, r, li, ri, qt$join_refs, conds, lctx, rctx)
+    known <- sql_eqjoin_apply(eng, ord)
+    if (known) {
+      li <- li[ord$o]
+      ri <- ri[ord$o]
+    }
+  }
   if (type %in% c("left", "full")) {
     miss <- setdiff(seq_len(nl), li)
     li <- c(li, miss)
@@ -611,13 +622,31 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
       ri <- ri[o]
     }
   }
-  sql_joined_rel(l, r, li, ri)
+  if (length(keys_l) > 0 && type %in% c("left", "right", "full")) {
+    ord <- sql_eqjoin_outer_order(l, r, li, ri, keys_l, keys_r, key_cols)
+    known <- sql_eqjoin_apply(eng, ord)
+    if (known) {
+      li <- li[ord$o]
+      ri <- ri[ord$o]
+    }
+  }
+  sql_joined_rel(l, r, li, ri, ordered = known)
 }
 
-sql_joined_rel <- function(l, r, li, ri) {
+# Flag the order of an equality join as not known (sql_query_ordered()), or
+# TRUE when it is.
+sql_eqjoin_apply <- function(eng, ord) {
+  if (!ord$known) {
+    eng$sql_join_order_unknown <- TRUE
+    eng$sql_join_order_why <- ord$why
+  }
+  ord$known
+}
+
+sql_joined_rel <- function(l, r, li, ri, ordered = FALSE) {
   a <- sql_rel_rows(l, li)
   b <- sql_rel_rows(r, ri)
-  list(data = dplyr::bind_cols(a$data, b$data), cols = c(l$cols, r$cols), ordered = FALSE)
+  list(data = dplyr::bind_cols(a$data, b$data), cols = c(l$cols, r$cols), ordered = ordered)
 }
 
 # The candidate pairs `pr` of a join (NULL: all nl x nr pairs in left-row
@@ -763,6 +792,11 @@ sql_from_items <- function(q, eng, outer, qt = NULL) {
   rank <- match(clause, c("on", "select", "where", "group by", "having", "order by"))
   errs$msgs <- errs$msgs[order(rank, seq_along(clause))]
   sql_raise_errs(errs, q, outer)
+  # the columns the query reads from each table (the order of the rows of
+  # its equality joins, sql_eqjoin_inner_order())
+  if (!is.null(qt)) {
+    qt$join_refs <- sql_join_query_refs(q, cols, where)
+  }
   rels <- lapply(trees, sql_tree_rel, eng = eng, outer = outer, qt = qt)
   list(rels = rels, rest = sql_conjuncts(where))
 }
@@ -774,7 +808,8 @@ sql_from_items <- function(q, eng, outer, qt = NULL) {
 # for conjuncts that cannot write a message (sql_push_down()).
 sql_from_join <- function(rels, rest, from, eng, outer, move = FALSE, qt = NULL) {
   rel <- rels[[1]]
-  if (length(from) > 1 || from[[1]]$kind == "join") {
+  # (a JOIN item has the order its joins give it, sql_join_rels())
+  if (length(from) > 1) {
     rel$ordered <- FALSE
     rel$src <- NULL
   }
@@ -846,7 +881,10 @@ sql_push_down <- function(rels, conds, eng, outer) {
     if (is.null(hit)) {
       return(none)
     }
+    base <- rels[[j]]$base
     rels[[j]] <- sql_rel_rows(rels[[j]], which(hit))
+    # (the table filtered by conditions of its own: sql_eqjoin_inner_order())
+    rels[[j]]$base <- base
   }
   list(rels = rels, rest = conds[own == 0L], pushed = TRUE)
 }
