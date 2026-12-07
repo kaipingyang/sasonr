@@ -238,6 +238,7 @@ sql_duck_route_join <- function(eng, q) {
   e1 <- sql_duck_reg_entry(eng, names[1], unique(vapply(keys, `[`, "", 1L)))
   e2 <- sql_duck_reg_entry(eng, names[2], unique(vapply(keys, `[`, "", 2L)))
   on <- character(length(keys))
+  enc <- list()
   for (k in seq_along(keys)) {
     i1 <- e1$cols[[keys[[k]][1]]]
     i2 <- e2$cols[[keys[[k]][2]]]
@@ -245,22 +246,42 @@ sql_duck_route_join <- function(eng, q) {
       return(NULL)
     }
     on[k] <- sql_duck_key_sql(i1, i2)
+    enc <- c(enc, list(sql_duck_key_enc(i1, "l")))
   }
+  type <- if (length(from) == 1L) from[[1]]$type else "inner"
   list(
     kind = "join",
+    type = type,
     tables = names,
     n = c(nrow(ds[[1]]), nrow(ds[[2]])),
     nkeys = length(keys),
-    sql = paste0(
-      "SELECT l.r0 AS lr, r.r0 AS rr FROM ",
+    from = paste0(
       e1$phys,
-      " l JOIN ",
+      if (type == "left") " l LEFT JOIN " else " l JOIN ",
       e2$phys,
       " r ON ",
-      paste(on, collapse = " AND "),
-      " ORDER BY lr, rr"
-    )
+      paste(on, collapse = " AND ")
+    ),
+    # the left table's keys in the order of the conditions, encoded for
+    # equality and SAS order (sql_duck_key_enc())
+    keys = unlist(enc)
   )
+}
+
+# A key of the left table (`t`) as the expressions that sort and group it in
+# the SAS order: a number by the rank of its missing value (99 for a number, so
+# that missing values come first) and its value with -0 as 0; a character
+# value without trailing blanks (bytes 0x20-0x7F only: byte order).
+sql_duck_key_enc <- function(info, t) {
+  col <- sprintf("%s.c%d", t, info$j)
+  if (info$kind == "char") {
+    return(col)
+  }
+  if (!info$mc) {
+    return(c("99", sprintf("%s + 0", col)))
+  }
+  m <- sprintf("%s.m%d", t, info$j)
+  c(sprintf("coalesce(%s, 99)", m), sprintf("CASE WHEN %s IS NULL THEN %s + 0 ELSE 0 END", m, col))
 }
 
 # One equality of join keys (`i1` of the left table, `i2` of the right one).
@@ -424,9 +445,15 @@ sql_duck_rows <- function(eng, plan, rel) {
   vctrs::vec_cast(res$r0, integer())
 }
 
-# The candidate pairs of the join of the plan (sql_join_rels()): list(l, r),
-# the row numbers of the matching rows in left-row order.
-sql_duck_join_pairs <- function(eng, plan, l, r, nkeys, nresidual) {
+# The rows of the join of the plan in their final order (sql_join_rels()):
+# list(l, r, dup), the row numbers of the left and right table (NA: an
+# unmatched row of a LEFT JOIN).  `st`: the static part of the order rule
+# (sql_eqjoin_inner_static() / sql_eqjoin_outer_static()).  When it is known,
+# the rows come in the SAS order unless the data part of the rule fails
+# (`dup`: a probe row with several matches, an outer join with rows of equal
+# keys); otherwise, and then, in the order the R path gives them (left row,
+# then right row).
+sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
   tab <- function(rel) if (length(rel$cols)) rel$cols[[1]]$src_table else NA_character_
   if (
     nkeys != plan$nkeys ||
@@ -437,8 +464,45 @@ sql_duck_join_pairs <- function(eng, plan, l, r, nkeys, nresidual) {
   ) {
     rlang::abort("internal error: the PROC SQL DuckDB plan does not read the join it was made for")
   }
-  res <- DBI::dbGetQuery(sql_duck(eng), plan$sql)
-  list(l = vctrs::vec_cast(res$lr, integer()), r = vctrs::vec_cast(res$rr, integer()))
+  if (!isTRUE(st$known)) {
+    sql <- paste0("SELECT l.r0 AS lr, r.r0 AS rr FROM ", plan$from, " ORDER BY lr, rr")
+    res <- DBI::dbGetQuery(sql_duck(eng), sql)
+    res$d <- FALSE
+  } else {
+    # the SAS order (`k`) and the group of the data check (`c`)
+    if (plan$type == "inner") {
+      p <- if (identical(st$probe, "r")) "rr" else "lr"
+      o <- if (p == "rr") "rr, lr" else "lr, rr"
+      sel <- ""
+    } else {
+      sel <- paste0(
+        ", ",
+        paste(sprintf("%s AS k%d", plan$keys, seq_along(plan$keys)), collapse = ", ")
+      )
+      p <- paste(sprintf("k%d", seq_along(plan$keys)), collapse = ", ")
+      o <- paste0(p, ", lr, rr")
+    }
+    sql <- paste0(
+      "WITH p AS (SELECT l.r0 AS lr, r.r0 AS rr",
+      sel,
+      " FROM ",
+      plan$from,
+      "), q AS (SELECT lr, rr, row_number() OVER (ORDER BY ",
+      o,
+      ") AS k, count(*) OVER (PARTITION BY ",
+      p,
+      ") AS c FROM p), ",
+      "d AS (SELECT coalesce(max(c), 0) > 1 AS dup FROM q) ",
+      "SELECT lr, rr, (SELECT dup FROM d) AS d FROM q ",
+      "ORDER BY CASE WHEN (SELECT dup FROM d) THEN NULL ELSE k END, lr, rr"
+    )
+    res <- DBI::dbGetQuery(sql_duck(eng), sql)
+  }
+  list(
+    l = vctrs::vec_cast(res$lr, integer()),
+    r = vctrs::vec_cast(res$rr, integer()),
+    dup = nrow(res) > 0L && isTRUE(res$d[1])
+  )
 }
 
 # Registration of WORK data sets ----------------------------------------------

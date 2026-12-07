@@ -165,9 +165,31 @@ sql_join_side_size <- function(rel, side, rd) {
 }
 
 # The order of the rows (`li`, `ri`: the matching pairs, in left-row order)
-# of an inner equality join: list(known, o = the permutation, why).
+# of an inner equality join: list(known, o = the permutation, why).  The rule
+# has a static part (sql_eqjoin_inner_static(), no data) and a data part (each
+# row of the larger table matches at most one row), shared with the DuckDB
+# path (sql_duck_join_rows()).
 sql_eqjoin_inner_order <- function(l, r, li, ri, refs, conds, lctx, rctx) {
-  unknown <- function(why) list(known = FALSE, why = why)
+  st <- sql_eqjoin_inner_static(l, r, refs, conds, lctx, rctx)
+  if (!st$known) {
+    return(st)
+  }
+  pi <- if (st$probe == "l") li else ri
+  if (anyDuplicated(pi) > 0L) {
+    return(sql_eqjoin_unknown(sql_eqjoin_why_several))
+  }
+  list(known = TRUE, o = order(pi, method = "radix"))
+}
+
+sql_eqjoin_unknown <- function(why) list(known = FALSE, why = why)
+
+sql_eqjoin_why_several <- "a PROC SQL equality join in which a row matches several rows of the smaller table"
+sql_eqjoin_why_equal_keys <- "a PROC SQL outer join with rows of equal keys"
+
+# The static part of the inner join rule: list(known = TRUE, probe = "l" or
+# "r", the table read row by row), or list(known = FALSE, why).
+sql_eqjoin_inner_static <- function(l, r, refs, conds, lctx, rctx) {
+  unknown <- sql_eqjoin_unknown
   if (is.null(l$base) || is.null(r$base) || is.null(refs) || !isTRUE(refs$ok)) {
     return(unknown("a PROC SQL equality join of a table that is not a WORK data set read whole"))
   }
@@ -206,19 +228,36 @@ sql_eqjoin_inner_order <- function(l, r, li, ri, refs, conds, lctx, rctx) {
   if (build > sql_eqjoin_build_max) {
     return(unknown("a PROC SQL equality join whose smaller table is large"))
   }
-  pi <- if (probe == "l") li else ri
-  if (anyDuplicated(pi) > 0L) {
-    return(unknown(
-      "a PROC SQL equality join in which a row matches several rows of the smaller table"
-    ))
-  }
-  list(known = TRUE, o = order(pi, method = "radix"))
+  list(known = TRUE, probe = probe)
 }
 
 # The order of the rows of a LEFT, RIGHT or FULL equality join (`li`, `ri`
-# with the unmatched rows, NA on the other side): by the key values.
+# with the unmatched rows, NA on the other side): by the key values.  Static
+# part sql_eqjoin_outer_static(); data part: no two rows with equal keys.
 sql_eqjoin_outer_order <- function(l, r, li, ri, keys_l, keys_r, key_cols) {
-  unknown <- function(why) list(known = FALSE, why = why)
+  st <- sql_eqjoin_outer_static(l, r, key_cols)
+  if (!st$known) {
+    return(st)
+  }
+  n <- length(li)
+  miss <- is.na(li)
+  keys <- lapply(seq_along(keys_l), function(k) {
+    v <- keys_l[[k]][li]
+    v[miss] <- keys_r[[k]][ri[miss]]
+    v
+  })
+  if (any(sql_key_dup(sql_key_cols(keys, n)))) {
+    return(sql_eqjoin_unknown(sql_eqjoin_why_equal_keys))
+  }
+  kn <- paste0("k", seq_along(keys))
+  df <- vctrs::new_data_frame(stats::setNames(keys, kn), n = n)
+  list(known = TRUE, o = sas_order(df, kn))
+}
+
+# The static part of the outer join rule: list(known = TRUE), or
+# list(known = FALSE, why).
+sql_eqjoin_outer_static <- function(l, r, key_cols) {
+  unknown <- sql_eqjoin_unknown
   if (
     is.null(l$base) || is.null(r$base) || nrow(l$data) != l$base$nobs || nrow(r$data) != r$base$nobs
   ) {
@@ -230,19 +269,7 @@ sql_eqjoin_outer_order <- function(l, r, li, ri, keys_l, keys_r, key_cols) {
   if (sql_join_sorted(l) || sql_join_sorted(r)) {
     return(unknown("a PROC SQL outer join of a data set with sort information"))
   }
-  n <- length(li)
-  miss <- is.na(li)
-  keys <- lapply(seq_along(keys_l), function(k) {
-    v <- keys_l[[k]][li]
-    v[miss] <- keys_r[[k]][ri[miss]]
-    v
-  })
-  if (any(sql_key_dup(sql_key_cols(keys, n)))) {
-    return(unknown("a PROC SQL outer join with rows of equal keys"))
-  }
-  kn <- paste0("k", seq_along(keys))
-  df <- vctrs::new_data_frame(stats::setNames(keys, kn), n = n)
-  list(known = TRUE, o = sas_order(df, kn))
+  list(known = TRUE)
 }
 
 # Does a table of a join carry sort information (PROC SQL then merges it

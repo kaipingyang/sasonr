@@ -572,15 +572,23 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   }
   nl <- nrow(l$data)
   nr <- nrow(r$data)
-  # `pr`: the candidate pairs (NULL: every pair, left row by left row)
-  pr <- if (length(keys_l) > 0) {
-    # (a statement routed to DuckDB: its plan gives the pairs, sql_duck.R)
-    if (is.null(eng$sql_duck_join)) {
-      sql_duck_pairs(eng, keys_l, keys_r)
+  # a statement routed to DuckDB: one query gives the rows in their final
+  # order (sql_duck.R); the order rule is shared (sql_join_order.R)
+  if (!is.null(eng$sql_duck_join) && length(keys_l) > 0) {
+    inner <- type %in% c("inner", "cross")
+    st <- if (inner) {
+      sql_eqjoin_inner_static(l, r, qt$join_refs, conds, lctx, rctx)
     } else {
-      sql_duck_join_pairs(eng, eng$sql_duck_join, l, r, length(keys_l), length(residual))
+      sql_eqjoin_outer_static(l, r, key_cols)
     }
+    rows <- sql_duck_join_rows(eng, eng$sql_duck_join, l, r, length(keys_l), length(residual), st)
+    if (st$known && rows$dup) {
+      st <- sql_eqjoin_unknown(if (inner) sql_eqjoin_why_several else sql_eqjoin_why_equal_keys)
+    }
+    return(sql_joined_rel(l, r, rows$l, rows$r, ordered = sql_eqjoin_apply(eng, st)))
   }
+  # `pr`: the candidate pairs (NULL: every pair, left row by left row)
+  pr <- if (length(keys_l) > 0) sql_duck_pairs(eng, keys_l, keys_r)
   if (length(residual) > 0) {
     pr <- sql_join_filter(l, r, pr, sql_and_all(residual), eng, outer, qt)
   } else if (is.null(pr)) {

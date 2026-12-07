@@ -440,3 +440,32 @@ test_that("a join reads a table an earlier statement created", {
   )
   expect_same_paths(paste(code, collapse = "\n"), t)
 })
+
+test_that("joins in the SAS order of their rows match the R path", {
+  # the larger table is read row by row (here the right one), an outer join
+  # by its keys, each with and without the data part of the rule holding
+  a <- tibble::tibble(k = c(3, 1, NA, 2, sas_missing(".A")), c = c("b", "a ", "", "c", "d"))
+  b <- tibble::tibble(
+    k = c(2, 9, 1, sas_missing(".A"), 3, 7, -0, NA),
+    w = as.double(1:8),
+    x = c("p", "q", "r", "s", "t", "u", "v", "w")
+  )
+  forms <- c(
+    "select * from a x, b y where x.k = y.k",
+    "select * from a x join b y on x.k = y.k",
+    "select * from a x left join b y on x.k = y.k",
+    "select * from b y left join a x on y.k = x.k",
+    "select * from a x left join b y on x.c = y.x"
+  )
+  for (dup in c(FALSE, TRUE)) {
+    t <- list(a = a, b = if (dup) vctrs::vec_rbind(b, b[1:2, ]) else b)
+    code <- paste(
+      c("proc sql;", sprintf("create table j%d as %s;", seq_along(forms), forms), "quit;"),
+      collapse = "\n"
+    )
+    for (strict in c(TRUE, FALSE)) {
+      withr::local_options(sasonr.strict = strict)
+      expect_same_paths(code, t)
+    }
+  }
+})
