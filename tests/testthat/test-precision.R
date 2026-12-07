@@ -1,15 +1,19 @@
 # options(sasonr.precision): the accepted numeric precision level and the
-# strict gate (registry.R feature_gated(), precision_option()).
+# strict gate (registry.R feature_gated(), precision_option()).  Only E0 is
+# accepted for now; the gate's handling of the other levels is tested with a
+# mocked level (precision_level(), precision_option()).
 
-test_that("sasonr.precision defaults to E0 and accepts the four levels", {
+test_that("sasonr.precision defaults to E0 and accepts only E0", {
   withr::local_options(sasonr.precision = NULL)
   expect_identical(precision_option(), "E0")
-  for (p in c("E0", "E1", "E2", "E3")) {
+  withr::local_options(sasonr.precision = "e0")
+  expect_identical(precision_option(), "E0")
+  for (p in c("E1", "E2", "E3", "e1")) {
     withr::local_options(sasonr.precision = p)
-    expect_identical(precision_option(), p)
+    expect_error(precision_option(), "not available yet", class = "sasonr_error")
   }
-  withr::local_options(sasonr.precision = "e2")
-  expect_identical(precision_option(), "E2")
+  withr::local_options(sasonr.precision = "E1")
+  expect_error(sas_run("data a; x = 1; run;"), "not available yet")
 })
 
 test_that("an invalid sasonr.precision is a clear error", {
@@ -21,6 +25,15 @@ test_that("an invalid sasonr.precision is a clear error", {
   withr::local_options(sasonr.precision = c("E0", "E1"))
   expect_error(precision_option(), class = "sasonr_error")
   expect_error(sas_run("data a; x = 1; run;"), "sasonr.precision")
+})
+
+test_that("a function with a registered level is still gated at E0", {
+  withr::local_options(sasonr.strict = TRUE, sasonr.precision = "E0")
+  expect_false(is.na(feature_precision("function", "PROBT")))
+  expect_error(
+    sas_run("data a; y = probt(1.5, 10); run;"),
+    class = "sasonr_strict_error"
+  )
 })
 
 test_that("at E0 only the status decides, as before the option", {
@@ -36,11 +49,11 @@ test_that("at E0 only the status decides, as before the option", {
 })
 
 test_that("an approximate feature runs when its level is accepted", {
-  withr::local_options(sasonr.precision = "E2")
+  local_mocked_bindings(precision_level = function() "E2")
   expect_false(feature_gated("approximate", "E1"))
   expect_false(feature_gated("approximate", "E2"))
   expect_true(feature_gated("approximate", "E3"))
-  # no level: not measured, gated whatever the option
+  # no level: not measured, gated whatever the level
   expect_true(feature_gated("approximate", NA_character_))
   expect_true(feature_gated("approximate", ""))
   # other statuses are not opened by a level
@@ -49,27 +62,29 @@ test_that("an approximate feature runs when its level is accepted", {
 })
 
 test_that("a feature below the accepted level is gated", {
-  withr::local_options(sasonr.precision = "E1")
+  local_mocked_bindings(precision_level = function() "E1")
   expect_true(feature_gated("supported", "E2"))
   expect_false(feature_gated("supported", "E1"))
   expect_true(feature_gated("supported", "E9"))
 })
 
 test_that("the gate in a program follows the registered level", {
+  level <- "E0"
   local_mocked_bindings(
+    precision_option = function() level,
     feature_precision = function(kind, name) {
       if (kind == "function" && toupper(name) == "PROBT") "E1" else NA_character_
     },
     feature_contexts = function(name) c("data", "where", "sql", "sysfunc")
   )
   code <- "data a; y = probt(1.5, 10); run;"
-  withr::local_options(sasonr.strict = TRUE, sasonr.precision = "E0")
+  withr::local_options(sasonr.strict = TRUE)
   expect_error(sas_run(code), class = "sasonr_strict_error")
-  withr::local_options(sasonr.precision = "E1")
+  level <- "E1"
   res <- expect_no_warning(sas_run(code))
   expect_true(is.double(res$work$a$y))
-  # the decision is not remembered across a change of the option
-  withr::local_options(sasonr.precision = "E0")
+  # the decision is not remembered across a change of the level
+  level <- "E0"
   expect_error(sas_run(code), class = "sasonr_strict_error")
 })
 
@@ -92,13 +107,15 @@ test_that("the option is read once per submission", {
 })
 
 test_that("a PROC statistic follows its registered level", {
+  level <- "E1"
   local_mocked_bindings(
+    precision_level = function() level,
     proc_stat_status = function(proc, stat, condition = "default") "approximate",
     proc_stat_precision = function(proc, stat, condition = "default") "E2"
   )
-  withr::local_options(sasonr.strict = TRUE, sasonr.precision = "E1")
+  withr::local_options(sasonr.strict = TRUE)
   expect_error(proc_stat_check("MEANS", "SKEWNESS"), class = "sasonr_strict_error")
-  withr::local_options(sasonr.precision = "E2")
+  level <- "E2"
   expect_no_error(proc_stat_check("MEANS", "SKEWNESS"))
 })
 

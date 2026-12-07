@@ -116,7 +116,9 @@ fmt_registry_name <- function(fmt) {
 # "E3"; NA or "" when the registry has none).  An `approximate` feature whose
 # level the user accepts (options(sasonr.precision), precision_level()) runs;
 # a feature whose level is below the accepted one is gated.  With the default
-# level E0 only the status decides.
+# level E0 only the status decides.  precision_option() accepts only E0 until
+# inexact values are tracked into keys, comparisons, rounding and display
+# (the levels E1-E3 must never reach them), so today only the status decides.
 feature_gated <- function(status, precision = NA_character_) {
   if (is.na(status) || !status %in% c("supported", "partial", "not_comparable")) {
     return(!(identical(status, "approximate") && precision_accepted(precision)))
@@ -143,14 +145,26 @@ precision_option <- function() {
   if (!is.character(p) || length(p) != 1L || is.na(p) || !toupper(p) %in% precision_levels) {
     cli::cli_abort(
       c(
-        "{.code options(sasonr.precision)} must be one of {.val {precision_levels}}.",
+        "{.code options(sasonr.precision)} must be {.val E0}.",
         x = "It is {.obj_type_friendly {p}}{if (is.character(p) && length(p) == 1L) paste0(': \"', p, '\"')}."
       ),
       class = "sasonr_error",
       call = NULL
     )
   }
-  toupper(p)
+  # E1 to E3 are not available yet: an inexact value could reach a key, a
+  # comparison, a rounding or a formatted value, which must stay exact
+  if (!identical(toupper(p), "E0")) {
+    cli::cli_abort(
+      c(
+        "{.code options(sasonr.precision = \"{toupper(p)}\")} is not available yet.",
+        i = "Only {.val E0} (exact numeric results) is accepted."
+      ),
+      class = "sasonr_error",
+      call = NULL
+    )
+  }
+  "E0"
 }
 
 # Does a registered level depend on the accepted one?  FALSE for no level and
@@ -289,30 +303,20 @@ feature_status_text <- function(status, precision = NA_character_) {
 #'
 #' @section Accepted numeric precision:
 #' The option `sasonr.precision` sets the accepted numeric precision of
-#' results. It takes one of four levels:
+#' results. Only `"E0"` (the default) is accepted: numeric results must be
+#' the same double-precision value, and `approximate` features are gated as
+#' described above.
 #'
-#' | Level | Numeric results |
-#' |---|---|
-#' | `"E0"` (default) | exact: the same double-precision value |
-#' | `"E1"` | relative error at most 1 unit in the last place (about 2.2e-16) |
-#' | `"E2"` | relative error at most 1e-15 |
-#' | `"E3"` | relative error at most 1e-13 |
+#' The registries also list a precision level for each function, format and
+#' PROC statistic (column `precision`): `"E0"` for exact results, `"E1"`,
+#' `"E2"` or `"E3"` for an `approximate` feature whose relative error stays
+#' within 1 unit in the last place (about 2.2e-16), 1e-15 or 1e-13, and an
+#' empty value when no level is known. The levels are for information only.
+#' Accepting the levels `"E1"` to `"E3"` is not available yet: an inexact
+#' value could reach a key, a comparison, a rounding or a formatted value,
+#' which must stay exact. Any other value than `"E0"` is an error.
 #'
-#' Near zero the absolute error is used instead of the relative error.
-#'
-#' The registries give a level to functions and PROC statistics whose
-#' results are known to stay within one of these bounds. An `approximate`
-#' feature with a level runs when its level is accepted: with
-#' `options(sasonr.precision = "E2")`, a function at level `"E1"` or `"E2"`
-#' runs, and one at level `"E3"` fails loud as above. Features without a level
-#' are gated as before.
-#'
-#' The levels apply to final numeric values only. Keys (BY, GROUP BY,
-#' DISTINCT, join keys), comparisons, rounding, formatted output and character
-#' values are always exact.
-#'
-#' The option is read once when [sas_run()] starts. Any other value than the
-#' four levels is an error.
+#' The option is read once when [sas_run()] starts.
 #'
 #' @name sasonr_strict
 #' @aliases sasonr.strict sasonr.precision

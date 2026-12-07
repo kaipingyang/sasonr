@@ -51,30 +51,20 @@ log of the step; a call from plain R signals a warning of class
 \section{Accepted numeric precision}{
 
 The option \code{sasonr.precision} sets the accepted numeric precision of
-results. It takes one of four levels:\tabular{ll}{
-   Level \tab Numeric results \cr
-   \code{"E0"} (default) \tab exact: the same double-precision value \cr
-   \code{"E1"} \tab relative error at most 1 unit in the last place (about 2.2e-16) \cr
-   \code{"E2"} \tab relative error at most 1e-15 \cr
-   \code{"E3"} \tab relative error at most 1e-13 \cr
-}
+results. Only \code{"E0"} (the default) is accepted: numeric results must be
+the same double-precision value, and \code{approximate} features are gated as
+described above.
 
+The registries also list a precision level for each function, format and
+PROC statistic (column \code{precision}): \code{"E0"} for exact results, \code{"E1"},
+\code{"E2"} or \code{"E3"} for an \code{approximate} feature whose relative error stays
+within 1 unit in the last place (about 2.2e-16), 1e-15 or 1e-13, and an
+empty value when no level is known. The levels are for information only.
+Accepting the levels \code{"E1"} to \code{"E3"} is not available yet: an inexact
+value could reach a key, a comparison, a rounding or a formatted value,
+which must stay exact. Any other value than \code{"E0"} is an error.
 
-Near zero the absolute error is used instead of the relative error.
-
-The registries give a level to functions and PROC statistics whose
-results are known to stay within one of these bounds. An \code{approximate}
-feature with a level runs when its level is accepted: with
-\code{options(sasonr.precision = "E2")}, a function at level \code{"E1"} or \code{"E2"}
-runs, and one at level \code{"E3"} fails loud as above. Features without a level
-are gated as before.
-
-The levels apply to final numeric values only. Keys (BY, GROUP BY,
-DISTINCT, join keys), comparisons, rounding, formatted output and character
-values are always exact.
-
-The option is read once when \code{\link[=sas_run]{sas_run()}} starts. Any other value than the
-four levels is an error.
+The option is read once when \code{\link[=sas_run]{sas_run()}} starts.
 }
 
 \examples{
