@@ -33,6 +33,10 @@ dom_n <- function(args, k) {
     return(rep(NA_real_, n))
   }
   a <- args[[k]]
+  # one plain number: itself (what rep_len() below returns for it)
+  if (n == 1L && is.double(a) && length(a) == 1L && is.null(attributes(a))) {
+    return(a)
+  }
   if (!is.numeric(a)) {
     return(rep(NA_real_, n))
   }
@@ -43,6 +47,13 @@ dom_or <- function(...) {
   cs <- list(...)
   out <- cs[[1]]
   attributes(out) <- NULL
+  if (length(out) == 1L && all(vapply(cs, is.character, NA))) {
+    # one row: the same steps without index vectors
+    for (c in cs[-1]) {
+      if (!is.na(out) && out == "ok") out <- rep_len(c, 1L)
+    }
+    return(out)
+  }
   for (c in cs[-1]) {
     i <- which(out == "ok")
     out[i] <- rep_len(c, length(out))[i]
@@ -50,6 +61,9 @@ dom_or <- function(...) {
   out
 }
 code_if <- function(cond, code) {
+  if (is.logical(cond) && length(cond) == 1L && is.character(code) && length(code) == 1L) {
+    return(if (!is.na(cond) && cond) code[[1L]] else "ok")
+  }
   out <- rep("ok", length(cond))
   out[which(cond)] <- code
   out
@@ -57,6 +71,24 @@ code_if <- function(cond, code) {
 # |x| <= ok: valid; |x| >= bad: `code`; in between: undetermined ("?")
 dom_huge <- function(x, ok, bad = 1e300, code = "inv") {
   ax <- abs(x)
+  if (
+    is.double(x) &&
+      length(x) == 1L &&
+      length(ok) == 1L &&
+      length(bad) == 1L &&
+      is.character(code) &&
+      length(code) == 1L
+  ) {
+    return(
+      if (is.na(x) || ax <= ok) {
+        "ok"
+      } else if (ax >= bad) {
+        code[[1L]]
+      } else {
+        "?"
+      }
+    )
+  }
   out <- rep("ok", length(x))
   far <- which(!(is.na(x) | ax <= ok))
   out[far] <- "?"
@@ -1136,7 +1168,12 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
     unsupported_domain(.name, .at)
   }
   # a result below the smallest normal number: not known
-  if (num && has_subnormal(res) && !.name %in% c("input", "inputn")) {
+  sub <- if (is.double(res) && length(res) == 1L) {
+    !is.na(res) && res != 0 && abs(res) < sas_double_min
+  } else {
+    has_subnormal(res)
+  }
+  if (num && sub && !.name %in% c("input", "inputn")) {
     abort_subnormal(toupper(.name), .at)
   }
   if (num) {
@@ -1357,7 +1394,10 @@ fn_layer_check <- function(name, vals, in_sub, chr) {
   # known; PUT and PUTN pass it on to the format, which decides
   if (!name %in% c("put", "putn")) {
     for (v in vals) {
-      if (is.list(v)) {
+      if (is.double(v) && length(v) == 1L) {
+        # one number: has_subnormal() without the call
+        if (!is.na(v) && v != 0 && abs(v) < sas_double_min) abort_subnormal(toupper(name))
+      } else if (is.list(v)) {
         for (w in v) {
           if (has_subnormal(w)) abort_subnormal(toupper(name))
         }

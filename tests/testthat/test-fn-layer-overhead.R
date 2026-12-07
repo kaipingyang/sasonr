@@ -199,3 +199,35 @@ test_that("data errors of policy functions are written once in a submission", {
   expect_true(grepl("1 at 1:13", places, fixed = TRUE))
   expect_true(grepl("1 at 1:29", places, fixed = TRUE))
 })
+
+test_that("one-value calls skip has_subnormal() and keep the NOTEs and _ERROR_", {
+  n_sub <- 0L
+  local_mocked_bindings(has_subnormal = function(x) {
+    n_sub <<- n_sub + 1L
+    FALSE
+  })
+  expect_identical(sas_rt_fcall("mod", sas_f_mod, 10, 3, .at = c(1L, 1L)), 1)
+  expect_identical(n_sub, 0L)
+  withr::local_options(sasonr.step_notes = TRUE)
+  res <- sas_run(
+    "data a; r1 = mod(10, 0); e1 = _error_; _error_ = 0;
+  r2 = mod(1e300, 3); e2 = _error_; _error_ = 0;
+  r3 = mod(5, .); e3 = _error_; run;"
+  )
+  a <- res$work$a
+  expect_identical(c(a$r1, a$r2, a$r3), rep(NA_real_, 3))
+  expect_identical(c(a$e1, a$e2, a$e3), c(1, 1, 0))
+  log <- paste(res$log, collapse = " ")
+  expect_true(grepl(
+    "NOTE: Invalid argument to function MOD(1E300,3) at line 2 column",
+    log,
+    fixed = TRUE
+  ))
+  expect_true(grepl("Mathematical operations could not be performed", log, fixed = TRUE))
+  expect_true(grepl("Missing values were generated", log, fixed = TRUE))
+})
+
+test_that("a one-value argument below the smallest normal number still fails loud", {
+  expect_error(sas_f_mod(1e-310, 3), class = "sasonr_unsupported")
+  expect_error(sas_f_sqrt(1e-310), class = "sasonr_unsupported")
+})
