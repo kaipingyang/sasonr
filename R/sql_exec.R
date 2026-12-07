@@ -1034,6 +1034,16 @@ sql_cond_quiet <- function(cnd, rels, owner) {
 
 #' @noRd
 sql_query <- function(q, eng, outer = NULL) {
+  # the depth of the query (1: the query of the statement; deeper: a
+  # subquery, a view, a query in FROM, a branch of a set operation)
+  depth <- (eng$sql_query_depth %||% 0L) + 1L
+  eng$sql_query_depth <- depth
+  on.exit(eng$sql_query_depth <- depth - 1L, add = TRUE)
+  if (
+    q$node == "setop" && any(vapply(q$order, function(o) sql_has_monotonic(o$expr), logical(1)))
+  ) {
+    abort_unsupported("PROC SQL MONOTONIC() in HAVING, GROUP BY, ORDER BY or ON", q$line)
+  }
   res <- if (q$node == "setop") sql_setop(q, eng, outer) else sql_select(q, eng, outer)
   if (q$node == "setop" && length(q$order) > 0) {
     res <- sql_order_result(res, q$order, q$line, eng, sql_query_has_join(q, eng))
@@ -1286,10 +1296,10 @@ sql_from_where <- function(q, eng, outer) {
     ctx <- sql_ctx(eng, rel, outer, items = q$items, qt = qt)
     if (!is.null(fr$where)) {
       # (a statement routed to DuckDB: its plan chooses the rows, sql_duck.R)
-      keep <- if (!is.null(q$sql_duck)) {
-        sql_duck_rows(eng, q$sql_duck, rel)
-      } else if (sql_has_monotonic(fr$where)) {
+      keep <- if (sql_has_monotonic(fr$where)) {
         sql_where_in_turn(fr$where, rel, ctx)
+      } else if (!is.null(q$sql_duck)) {
+        sql_duck_rows(eng, q$sql_duck, rel)
       } else {
         which(sas_true(sql_eval(fr$where, ctx)))
       }
@@ -1333,32 +1343,14 @@ sql_has_monotonic <- function(e) {
 # The rows of `rel` (indices) that satisfy a WHERE condition that calls
 # MONOTONIC(): the AND conditions are evaluated in turn, each only for the
 # rows that satisfied the ones before it, so MONOTONIC() counts only those
-# rows.  After other conditions only the forms MONOTONIC() <= value,
-# MONOTONIC() > value and MONOTONIC() IN (values) are known (other forms,
-# such as >= and BETWEEN, do not follow this rule); they and MONOTONIC()
-# under OR, NOT or CASE fail loud.
+# rows.  MONOTONIC() under CASE, AND, OR, NOT or a conditional function inside
+# one condition fails loud (sql_mono_branch()).
 sql_where_in_turn <- function(where, rel, ctx) {
   keep <- seq_len(nrow(rel$data))
-  conds <- sql_conjuncts(where)
-  for (k in seq_along(conds)) {
-    cnd <- conds[[k]]
-    branch <- FALSE
-    sql_walk(cnd, function(x) {
-      if (
-        x$node == "case" ||
-          (x$node == "binary" && identical(x$op, "or")) ||
-          (x$node == "unary" && identical(x$op, "not"))
-      ) {
-        branch <<- sql_has_monotonic(x)
-      }
-      !branch
-    })
-    if (branch) {
-      abort_unsupported("PROC SQL MONOTONIC() under OR, NOT or CASE in a WHERE condition", cnd$line)
-    }
-    if (k > 1L && sql_has_monotonic(cnd) && !sql_mono_cond_known(cnd)) {
+  for (cnd in sql_conjuncts(where)) {
+    if (sql_mono_branch(cnd)) {
       abort_unsupported(
-        "PROC SQL MONOTONIC() after other WHERE conditions in a form other than MONOTONIC() <= value, MONOTONIC() > value or MONOTONIC() IN (values)",
+        "PROC SQL MONOTONIC() under CASE, AND, OR, NOT or a conditional function in a WHERE condition",
         cnd$line
       )
     }
@@ -1368,26 +1360,64 @@ sql_where_in_turn <- function(where, rel, ctx) {
   keep
 }
 
-# Is a WHERE condition MONOTONIC() <= value, MONOTONIC() > value or
-# MONOTONIC() IN (values), with values that do not call MONOTONIC()?
-sql_mono_cond_known <- function(cnd) {
-  is_mono <- function(e) identical(e$node, "call") && identical(e$name, "monotonic")
-  if (identical(cnd$node, "compare")) {
-    return(
-      !isTRUE(cnd$colon) &&
-        cnd$op %in% c("<=", ">") &&
-        is_mono(cnd$lhs) &&
-        !sql_has_monotonic(cnd$rhs)
+# Does an expression call MONOTONIC() inside a CASE expression, an AND / OR
+# / NOT operand or a function that may not evaluate every argument (whose
+# count of calls is then not known)?
+sql_mono_branch <- function(e) {
+  hit <- FALSE
+  sql_walk(e, function(x) {
+    if (
+      x$node == "case" ||
+        (x$node == "binary" && x$op %in% c("and", "or")) ||
+        (x$node == "unary" && identical(x$op, "not")) ||
+        (x$node == "call" &&
+          x$name %in% c("ifn", "ifc", "choosen", "choosec", "coalesce", "coalescec"))
+    ) {
+      hit <<- sql_has_monotonic(x)
+    }
+    !hit
+  })
+  hit
+}
+
+# The places of MONOTONIC() that are known: the SELECT list (also inside a
+# summary function) and the WHERE conditions of the query of a statement.
+# In HAVING, GROUP BY, ORDER BY or ON, in a subquery, a view, a query in FROM
+# or a branch of a set operation, and under CASE, AND, OR, NOT or a
+# conditional function in the SELECT list it fails loud.
+sql_mono_check <- function(q, items, eng, mono) {
+  on_conds <- list()
+  walk_from <- function(f) {
+    if (identical(f$kind, "join")) {
+      on_conds[[length(on_conds) + 1L]] <<- f$on
+      walk_from(f$lhs)
+      walk_from(f$rhs)
+    }
+  }
+  for (f in q$from) {
+    walk_from(f)
+  }
+  others <- c(list(q$having), q$group, lapply(q$order, `[[`, "expr"), on_conds)
+  if (any(vapply(others, sql_has_monotonic, logical(1)))) {
+    abort_unsupported("PROC SQL MONOTONIC() in HAVING, GROUP BY, ORDER BY or ON", q$line)
+  }
+  # (WHERE conditions of a join may be evaluated before the join)
+  if ((length(q$from) > 1L || length(on_conds) > 0L) && sql_has_monotonic(q$where)) {
+    abort_unsupported("PROC SQL MONOTONIC() in the WHERE clause of a join", q$line)
+  }
+  if (mono && (eng$sql_query_depth %||% 1L) > 1L) {
+    abort_unsupported(
+      "PROC SQL MONOTONIC() in a subquery, a view, a query in FROM or a branch of a set operation",
+      q$line
     )
   }
-  if (identical(cnd$node, "in_list")) {
-    return(
-      !isTRUE(cnd$negate) &&
-        is_mono(cnd$lhs) &&
-        !any(vapply(cnd$items, sql_has_monotonic, logical(1)))
+  if (any(vapply(items, function(it) sql_mono_branch(it$expr), logical(1)))) {
+    abort_unsupported(
+      "PROC SQL MONOTONIC() under CASE, AND, OR, NOT or a conditional function in the SELECT list",
+      q$line
     )
   }
-  FALSE
+  invisible()
 }
 
 sql_select <- function(q, eng, outer) {
@@ -1411,6 +1441,7 @@ sql_select <- function(q, eng, outer) {
   # values are not known when that order is not (a join, sql_eqjoin_apply())
   mono <- sql_has_monotonic(q$where) ||
     any(vapply(items, function(it) sql_has_monotonic(it$expr), logical(1)))
+  sql_mono_check(q, items, eng, mono)
   if (mono && join_unknown) {
     abort_unsupported(
       "PROC SQL MONOTONIC() over the rows of a join whose row order is not known",

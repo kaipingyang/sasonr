@@ -400,6 +400,14 @@ sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NUL
   if (length(aggs) == 0) {
     return(list())
   }
+  # DISTINCT is taken by COUNT / N / FREQ and SUM in DuckDB, by the moments
+  # in R (sql_r_moment()) and does not change MIN, MAX or RANGE; other
+  # summary functions with DISTINCT are not implemented
+  for (a in aggs) {
+    if (isTRUE(a$distinct) && a$fn %in% c("median", "nmiss", "sumwgt")) {
+      abort_unsupported(paste0("PROC SQL ", toupper(a$fn), "(DISTINCT ...)"), line)
+    }
+  }
   cols <- list(g = vctrs::vec_cast(gid, integer()))
   exprs <- character()
   for (k in seq_along(aggs)) {

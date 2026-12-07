@@ -140,12 +140,43 @@ test_that("MONOTONIC() <=, > and IN after other AND conditions", {
   expect_identical(tags("q07"), c("t1", "t6", "t10"))
 })
 
-test_that("MONOTONIC() >= or BETWEEN after other AND conditions fails loud", {
-  for (q in c(
+test_that("MONOTONIC() >= and BETWEEN after other AND conditions, alone in the step", {
+  r <- run_so(
+    so_mt10,
+    "proc sql;",
     "create table q04 as select tag from mt where x > 2 and g = 'B' and monotonic() >= 2;",
-    "create table q05 as select tag from mt where (x > 2 and monotonic() between 2 and 3);"
+    "quit;",
+    "proc sql;",
+    "create table q05 as select tag from mt where (x > 2 and monotonic() between 2 and 3);",
+    "quit;"
+  )
+  expect_identical(trimws(r$work$q04$tag), c("t3", "t9"))
+  expect_identical(trimws(r$work$q05$tag), c("t3", "t5"))
+})
+
+test_that("MONOTONIC() outside the SELECT list and the WHERE of one query fails loud", {
+  for (q in c(
+    "create table t as select g, x from mt group by g having x = max(x) and monotonic() <= 2;",
+    "create table t as select g, count(*) as n from mt group by g having monotonic() <= 2;",
+    "create table t as select tag from mt order by monotonic();",
+    "create table t as select tag from mt where x in (select x from mt where x > 2 and monotonic() <= 2);",
+    "create table t as select * from (select tag, monotonic() as m from mt);",
+    "create table t as select tag from mt union all select tag from mt where monotonic() <= 2;",
+    "create table t as select a.tag from mt as a inner join mt as b on a.tag = b.tag and monotonic() <= 3;",
+    "create table t as select a.tag from mt as a, mt as b where a.tag = b.tag and monotonic() <= 3;",
+    "create table t as select tag, case when x > 2 then monotonic() else 0 end as m from mt;",
+    "create table t as select tag, ifn(x > 2, monotonic(), 0) as m from mt;",
+    "create table t as select tag from mt where x > 2 and (g = 'A' or monotonic() < 3);",
+    "create table t as select tag from mt where x > 2 and ifn(monotonic() < 3, 1, 0) = 1;"
   )) {
     expect_error(run_so(so_mt10, "proc sql;", q, "quit;"), class = "sasonr_unsupported")
+  }
+})
+
+test_that("PROC SQL MEDIAN(DISTINCT), NMISS(DISTINCT) and SUMWGT(DISTINCT) fail loud", {
+  for (fn in c("median", "nmiss", "sumwgt")) {
+    q <- paste0("proc sql; create table t as select ", fn, "(distinct x) as m from mt; quit;")
+    expect_error(run_so(so_mt10, q), class = "sasonr_unsupported")
   }
 })
 
