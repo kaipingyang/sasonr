@@ -560,6 +560,8 @@ new_engine <- function(session, level, execute) {
   rt$prx_cache <- list()
   log_approx_reset(rt)
   rt_reset(rt)
+  # the accepted numeric precision, read once per submission (precision_level())
+  rt$precision <- precision_option()
   # step-level NOTEs (data set sizes, observations read, missing values...)
   # and macro WARNINGs in the log; options(sasonr.step_notes = FALSE) turns them off
   eng$step_notes <- isTRUE(getOption("sasonr.step_notes", TRUE))

@@ -52,11 +52,31 @@ proc_stat_status <- function(proc, stat, condition = "default") {
   if (length(hit)) hit[1] else NA_character_
 }
 
+# The numeric precision level of a statistic ("E0" to "E3"), NA when the
+# registry has none; looked up as proc_stat_status().
+proc_stat_precision <- function(proc, stat, condition = "default") {
+  reg <- sas_proc_stat_registry()
+  if (is.null(reg$precision)) {
+    return(NA_character_)
+  }
+  proc <- toupper(proc)
+  if (proc == "SUMMARY") {
+    proc <- "MEANS"
+  }
+  sel <- reg$proc == proc & reg$condition == condition
+  hit <- reg$precision[sel & reg$statistic == toupper(stat)]
+  if (!length(hit)) {
+    hit <- reg$precision[sel & reg$statistic == "*"]
+  }
+  if (length(hit)) hit[1] else NA_character_
+}
+
 # Gate one statistic of a procedure (`condition`: "default" or a registry
 # condition such as "weight").  Returns invisibly when it may run.
 proc_stat_check <- function(proc, stat, line = NULL, condition = "default") {
   st <- proc_stat_status(proc, stat, condition)
-  if (!feature_gated(st)) {
+  prec <- proc_stat_precision(proc, stat, condition)
+  if (!feature_gated(st, prec)) {
     return(invisible())
   }
   cond_txt <- if (identical(condition, "default")) "" else paste0(" (", condition, ")")
@@ -65,7 +85,7 @@ proc_stat_check <- function(proc, stat, line = NULL, condition = "default") {
     toupper(proc),
     toupper(stat),
     cond_txt,
-    feature_status_text(st)
+    feature_status_text(st, prec)
   )
   strict_gate(
     what,

@@ -273,7 +273,9 @@ fn_layer_fmt <- function(fmt, kind) {
   key <- paste(kind, fmt_registry_name(fmt))
   if (!isTRUE(fn_layer_ok$fmt[[key]])) {
     putn_check(fmt, kind)
-    if (!feature_gated(feature_status(kind, fmt_registry_name(fmt)))) {
+    nm <- fmt_registry_name(fmt)
+    prec <- feature_precision(kind, nm)
+    if (!feature_gated(feature_status(kind, nm), prec) && !precision_varies(prec)) {
       fn_layer_ok$fmt[[key]] <- TRUE
     }
   }

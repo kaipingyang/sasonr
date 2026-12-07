@@ -112,8 +112,88 @@ fmt_registry_name <- function(fmt) {
 }
 
 # Registry statuses that are gated by `sasonr.strict` (NA: not in the registry).
-feature_gated <- function(status) {
-  is.na(status) || !status %in% c("supported", "partial", "not_comparable")
+# `precision`: the feature's numeric precision level in the registry ("E0" to
+# "E3"; NA or "" when the registry has none).  An `approximate` feature whose
+# level the user accepts (options(sasonr.precision), precision_level()) runs;
+# a feature whose level is below the accepted one is gated.  With the default
+# level E0 only the status decides.
+feature_gated <- function(status, precision = NA_character_) {
+  if (is.na(status) || !status %in% c("supported", "partial", "not_comparable")) {
+    return(!(identical(status, "approximate") && precision_accepted(precision)))
+  }
+  precision_below(precision)
+}
+
+# The numeric precision levels, best first (?sasonr_strict).
+precision_levels <- c("E0", "E1", "E2", "E3")
+
+# The accepted level: options(sasonr.precision), "E0" by default.  Inside a
+# submission the level read when the submission started (precision_option()).
+precision_level <- function() {
+  s <- .active$session
+  if (!is.null(s) && isTRUE(s$busy) && !is.null(s$rt$precision)) {
+    return(s$rt$precision)
+  }
+  precision_option()
+}
+
+# options(sasonr.precision), validated: one of "E0", "E1", "E2", "E3".
+precision_option <- function() {
+  p <- getOption("sasonr.precision", "E0")
+  if (!is.character(p) || length(p) != 1L || is.na(p) || !toupper(p) %in% precision_levels) {
+    cli::cli_abort(
+      c(
+        "{.code options(sasonr.precision)} must be one of {.val {precision_levels}}.",
+        x = "It is {.obj_type_friendly {p}}{if (is.character(p) && length(p) == 1L) paste0(': \"', p, '\"')}."
+      ),
+      class = "sasonr_error",
+      call = NULL
+    )
+  }
+  toupper(p)
+}
+
+# Does a registered level depend on the accepted one?  FALSE for no level and
+# for E0 (callers may remember the decision).
+precision_varies <- function(precision) {
+  length(precision) == 1L &&
+    !is.na(precision) &&
+    nzchar(precision) &&
+    !identical(precision, "E0")
+}
+
+# A registered level (E1 to E3) that the accepted level includes.
+precision_accepted <- function(precision) {
+  if (!precision_varies(precision)) {
+    return(FALSE)
+  }
+  r <- match(precision, precision_levels)
+  !is.na(r) && r <= match(precision_level(), precision_levels)
+}
+
+# A registered level below the accepted one (or not a known level).
+precision_below <- function(precision) {
+  if (!precision_varies(precision)) {
+    return(FALSE)
+  }
+  r <- match(precision, precision_levels)
+  is.na(r) || r > match(precision_level(), precision_levels)
+}
+
+# The numeric precision level of a function, format or informat in the
+# registry: "E0" to "E3", or NA (no level, or no `precision` column).
+feature_precision <- function(kind, name) {
+  file <- if (kind == "function") "functions" else "formats"
+  reg <- sas_feature_registry(file)
+  if (is.null(reg$precision)) {
+    return(NA_character_)
+  }
+  i <- registry_row(file, kind, name)
+  if (is.null(i)) {
+    hit <- reg$precision[toupper(reg$name) == toupper(name) & reg$kind == kind]
+    return(if (length(hit)) hit[1] else NA_character_)
+  }
+  if (is.na(i)) NA_character_ else reg$precision[[i]]
 }
 
 # Contexts in which a function is supported ("data", "where", "sql", "sysfunc", "statement").
@@ -146,9 +226,16 @@ feature_context_label <- function(context) {
   )
 }
 
-feature_status_text <- function(status) {
+feature_status_text <- function(status, precision = NA_character_) {
   if (is.na(status)) {
     return("is not in the feature registry")
+  }
+  if (!identical(status, "approximate") && precision_below(precision)) {
+    return(sprintf(
+      "has numeric precision %s, below the accepted level %s (options(sasonr.precision))",
+      precision,
+      precision_level()
+    ))
   }
   switch(
     status,
@@ -200,8 +287,35 @@ feature_status_text <- function(status) {
 #' log of the step; a call from plain R signals a warning of class
 #' `sasonr_data_error` that carries the NOTE text.
 #'
+#' @section Accepted numeric precision:
+#' The option `sasonr.precision` sets the accepted numeric precision of
+#' results. It takes one of four levels:
+#'
+#' | Level | Numeric results |
+#' |---|---|
+#' | `"E0"` (default) | exact: the same double-precision value |
+#' | `"E1"` | relative error at most 1 unit in the last place (about 2.2e-16) |
+#' | `"E2"` | relative error at most 1e-15 |
+#' | `"E3"` | relative error at most 1e-13 |
+#'
+#' Near zero the absolute error is used instead of the relative error.
+#'
+#' The registries give a level to functions and PROC statistics whose
+#' results are known to stay within one of these bounds. An `approximate`
+#' feature with a level runs when its level is accepted: with
+#' `options(sasonr.precision = "E2")`, a function at level `"E1"` or `"E2"`
+#' runs, and one at level `"E3"` fails loud as above. Features without a level
+#' are gated as before.
+#'
+#' The levels apply to final numeric values only. Keys (BY, GROUP BY,
+#' DISTINCT, join keys), comparisons, rounding, formatted output and character
+#' values are always exact.
+#'
+#' The option is read once when [sas_run()] starts. Any other value than the
+#' four levels is an error.
+#'
 #' @name sasonr_strict
-#' @aliases sasonr.strict
+#' @aliases sasonr.strict sasonr.precision
 #' @examples
 #' # PROBT() is approximate: the last bits of some results may not be exact
 #' try(sas_run("data a; y = probt(1.5, 10); run;"))
@@ -235,9 +349,10 @@ feature_check <- function(kind, name, line = NULL, context = "data") {
     ))
   }
   st <- feature_status(kind, name)
+  prec <- feature_precision(kind, name)
   feature <- paste(kind, toupper(name))
-  if (feature_gated(st)) {
-    what <- sprintf("%s %s %s", kind, toupper(name), feature_status_text(st))
+  if (feature_gated(st, prec)) {
+    what <- sprintf("%s %s %s", kind, toupper(name), feature_status_text(st, prec))
   } else if (kind == "function" && !context %in% (ctx <- feature_contexts(name))) {
     what <- sprintf(
       "function %s is unsupported in %s (supported in: %s)",

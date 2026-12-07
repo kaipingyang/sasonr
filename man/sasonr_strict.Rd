@@ -3,6 +3,7 @@
 \name{sasonr_strict}
 \alias{sasonr_strict}
 \alias{sasonr.strict}
+\alias{sasonr.precision}
 \title{Strict mode: approximate and unsupported features fail loud}
 \description{
 Every function, format and informat that sasonr implements has a status
@@ -47,6 +48,35 @@ the result a DATA step gives. Inside a session's step the NOTE goes to the
 log of the step; a call from plain R signals a warning of class
 \code{sasonr_data_error} that carries the NOTE text.
 }
+\section{Accepted numeric precision}{
+
+The option \code{sasonr.precision} sets the accepted numeric precision of
+results. It takes one of four levels:\tabular{ll}{
+   Level \tab Numeric results \cr
+   \code{"E0"} (default) \tab exact: the same double-precision value \cr
+   \code{"E1"} \tab relative error at most 1 unit in the last place (about 2.2e-16) \cr
+   \code{"E2"} \tab relative error at most 1e-15 \cr
+   \code{"E3"} \tab relative error at most 1e-13 \cr
+}
+
+
+Near zero the absolute error is used instead of the relative error.
+
+The registries give a level to functions and PROC statistics whose
+results are known to stay within one of these bounds. An \code{approximate}
+feature with a level runs when its level is accepted: with
+\code{options(sasonr.precision = "E2")}, a function at level \code{"E1"} or \code{"E2"}
+runs, and one at level \code{"E3"} fails loud as above. Features without a level
+are gated as before.
+
+The levels apply to final numeric values only. Keys (BY, GROUP BY,
+DISTINCT, join keys), comparisons, rounding, formatted output and character
+values are always exact.
+
+The option is read once when \code{\link[=sas_run]{sas_run()}} starts. Any other value than the
+four levels is an error.
+}
+
 \examples{
 # PROBT() is approximate: the last bits of some results may not be exact
 try(sas_run("data a; y = probt(1.5, 10); run;"))

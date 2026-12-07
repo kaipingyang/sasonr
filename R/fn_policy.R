@@ -1427,13 +1427,15 @@ fn_layer_registry <- function(name, in_sub) {
     }
   }
   st <- feature_status("function", name)
-  if (in_sub && !feature_gated(st)) {
+  prec <- feature_precision("function", name)
+  if (in_sub && !feature_gated(st, prec)) {
     pass <- TRUE
   } else {
     feature_check("function", name, context = "data")
-    pass <- !feature_gated(st) && "data" %in% feature_contexts(name)
+    pass <- !feature_gated(st, prec) && "data" %in% feature_contexts(name)
   }
-  if (pass) {
+  # a decision that depends on options(sasonr.precision) is not remembered
+  if (pass && !precision_varies(prec)) {
     ok[[name]] <- TRUE
   }
   invisible()
