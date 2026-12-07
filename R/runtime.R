@@ -1576,7 +1576,7 @@ sas_exist_one <- function(nm, type, .work, .at) {
     if (is.null(.work)) {
       abort_unsupported("EXIST() outside a DATA step environment")
     }
-    return(as.numeric(mem %in% tolower(ls(.work, all.names = TRUE))))
+    return(as.numeric(mem %in% tolower(work_view_names(.work))))
   }
   if (lib == "sashelp") {
     # a member missing from the SASHELP directory may still be a SASHELP

@@ -133,7 +133,7 @@ test_that("a program's run time grows linearly with its steps", {
   expect_lt(t20 / max(t5, 0.05), 10)
 })
 
-test_that("work_stage() gives the bindings of a member-by-member copy", {
+test_that("a view of WORK reads as a member-by-member copy and keeps its writes", {
   w <- new.env(parent = emptyenv())
   assign("a", data.frame(x = 1:3), envir = w)
   assign("b", data.frame(y = c("u", "v")), envir = w)
@@ -148,30 +148,44 @@ test_that("work_stage() gives the bindings of a member-by-member copy", {
   }
   for (empty in list(character(), "b", c("a", "nosuch"), ".h")) {
     s <- work_stage(w, empty)
-    expect_identical(parent.env(s), emptyenv())
-    got <- as.list.environment(s, all.names = TRUE)
-    expect_identical(got[sort(names(got))], ref(w, empty))
+    r <- ref(w, empty)
+    for (nm in names(r)) {
+      expect_identical(s[[nm]], r[[nm]])
+      expect_identical(eval(call("$", s, as.name(nm))), r[[nm]])
+    }
+    expect_null(s[["nosuch"]])
+    expect_null(s$nosuch)
+    expect_identical(sort(work_view_names(s)), sort(names(r)))
   }
-  # the scratch copy takes the writes; WORK keeps its members
-  s <- work_stage(w)
-  assign("a", data.frame(x = 9), envir = s)
+  # writes stay in the view; WORK keeps its members
+  s <- work_stage(w, "b")
+  s$a <- data.frame(x = 9)
+  s[["c"]] <- data.frame(q = 2)
+  expect_identical(s$a, data.frame(x = 9))
+  expect_identical(s[["c"]], data.frame(q = 2))
   expect_identical(w$a, data.frame(x = 1:3))
-  expect_null(work_stage(new.env(parent = emptyenv()))[["a"]])
+  expect_false(exists("c", envir = w, inherits = FALSE))
+  expect_identical(sort(work_view_names(s)), c(".h", "a", "b", "c"))
+  expect_identical(work_view_names(w), ls(w, all.names = TRUE))
+  # EXIST() in a step that runs on a view sees the members of WORK and the
+  # step's own writes
+  expect_identical(sas_f_exist(c("a", "c", "d"), .work = s), c(1, 1, 0))
 })
 
-test_that("work_stage() does no R-level work per member of WORK", {
-  skip_on_cran()
-  # a step that may be re-run works on a scratch copy of WORK; copied member
-  # by member in R, it made each step of a program cost time proportional to
-  # the data sets of WORK (n steps that each write a data set: time n^2)
+test_that("a view of WORK holds no member of WORK", {
+  # a step that may be re-run works on a view of WORK; a copy of WORK, member
+  # by member in R or at once, made each step cost time proportional to the
+  # data sets of WORK (n steps that each write a data set: time n^2)
   w <- new.env(parent = emptyenv())
   df <- data.frame(x = 1)
   for (i in seq_len(20000L)) {
     assign(sprintf("d%d", i), df, envir = w)
   }
-  t <- min(replicate(3, system.time(work_stage(w, "d1"))[["elapsed"]]))
-  # member by member in R: about 0.3 s; at once: about 0.02 s
-  expect_lt(t, 0.12)
+  s <- work_stage(w, "d7")
+  expect_identical(ls(s, all.names = TRUE), "d7")
+  expect_identical(parent.env(s), w)
+  expect_identical(nrow(s$d7), 0L)
+  expect_identical(s$d19999, df)
 })
 
 test_that("script_slice() cuts the step as from the lines of the whole program", {
