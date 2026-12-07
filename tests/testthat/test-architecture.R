@@ -19,7 +19,8 @@ log_store_fields <- c(
   "src_line",
   "step_no",
   "step_count",
-  "approx"
+  "approx",
+  "log_rows"
 )
 log_files_re <- "^log(_[a-z]+)?\\.R$"
 

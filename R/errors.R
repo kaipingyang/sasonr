@@ -1019,7 +1019,7 @@ err_emit_error <- function(eng, e) {
       abort_unsupported("several numbered ERRORs at a token in macro-generated text", line)
     }
   }
-  if (!is.null(at) && !log_source_on_all(eng$program$source, line)) {
+  if (!is.null(at) && !log_source_on_all(log_source_table(eng), line)) {
     log_echo_omit(eng, "an ERROR on a line that OPTIONS NOSOURCE hides")
   }
   # an ERROR found when the whole step has been read follows its source and
@@ -1155,7 +1155,7 @@ engine_block_errors <- function(eng, step) {
 # The ERRORs of engine_block_errors() for blocks left open at RUN.
 err_emit_block_errors <- function(eng, e) {
   ln <- e$sas_reecho[1]
-  if (log_macro_line(ln, eng$session$rt) || !log_source_on_all(eng$program$source, ln)) {
+  if (log_macro_line(ln, eng$session$rt) || !log_source_on_all(log_source_table(eng), ln)) {
     abort_unsupported(
       "ERROR 117-185 at a RUN statement that a macro generated or NOSOURCE hides",
       ln

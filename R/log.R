@@ -42,29 +42,77 @@ log_engine_init <- function(eng) {
   eng$step_count <- 0L
   eng$step_no <- 0L
   eng$src_line <- 0L
-  eng$program <- list(
-    lines = character(),
-    steps = data.frame(
-      step = integer(),
-      label = character(),
-      line = integer(),
-      tail_from = integer(),
-      tail_to = integer()
-    ),
-    source = data.frame(line = integer(), on = logical()),
-    ls = data.frame(line = integer(), ls = integer()),
-    skip = integer()
-  )
+  eng$program <- list(lines = character(), skip = integer())
+  log_rows_init(eng)
   invisible(eng)
 }
+
+# The tables of the program that grow while it runs (its steps, the lines at
+# which OPTIONS SOURCE / NOSOURCE and LINESIZE= take effect) and the events
+# written for a step as a whole (`step_end_seq`): kept as rows appended in
+# place and made into data frames once when read (log_rows_frame()), not
+# bound to a data frame per step.
+log_row_ptypes <- list(
+  steps = data.frame(
+    step = integer(),
+    label = character(),
+    line = integer(),
+    tail_from = integer(),
+    tail_to = integer()
+  ),
+  source = data.frame(line = integer(), on = logical()),
+  ls = data.frame(line = integer(), ls = integer())
+)
+
+log_rows_init <- function(eng) {
+  r <- new.env(parent = emptyenv())
+  r$steps <- list()
+  r$source <- list()
+  r$ls <- list()
+  r$step_end_seq <- NULL
+  r$frames <- list()
+  eng$log_rows <- r
+  invisible()
+}
+
+# Append one row (a named list) to table `table`.
+log_rows_add <- function(eng, table, row) {
+  r <- eng$log_rows
+  env_append(r, table, row)
+  r$frames[[table]] <- NULL
+  invisible()
+}
+
+# Table `table` as a data frame (built once after each change).
+log_rows_frame <- function(eng, table) {
+  r <- eng$log_rows
+  hit <- r$frames[[table]]
+  if (!is.null(hit)) {
+    return(hit)
+  }
+  ptype <- log_row_ptypes[[table]]
+  rows <- r[[table]]
+  cols <- lapply(names(ptype), function(nm) {
+    vctrs::vec_c(!!!lapply(rows, `[[`, nm), .ptype = ptype[[nm]])
+  })
+  out <- vctrs::new_data_frame(stats::setNames(cols, names(ptype)), n = length(rows))
+  r$frames[[table]] <- out
+  out
+}
+
+# The lines at which OPTIONS SOURCE / NOSOURCE take effect: a data frame
+# (line, on) for log_source_on_all().
+log_source_table <- function(eng) log_rows_frame(eng, "source")
 
 # The program of a submission (its lines as written, numbered from 1) and
 # the LINESIZE and SOURCE / NOSOURCE in effect when it starts.
 log_program <- function(eng, text) {
   o <- eng$session$options
   eng$program$lines <- strsplit(text, "\n", fixed = TRUE)[[1]] %||% character()
-  eng$program$ls <- data.frame(line = 0L, ls = vctrs::vec_cast(o$linesize %||% 132L, integer()))
-  eng$program$source <- data.frame(line = 0L, on = !isFALSE(o$source))
+  r <- eng$log_rows
+  r$ls <- list(list(line = 0L, ls = vctrs::vec_cast(o$linesize %||% 132L, integer())))
+  r$source <- list(list(line = 0L, on = !isFALSE(o$source)))
+  r$frames <- list()
   eng$program$echo_omit <- NULL
   # the lines whose echo splits after a column (datasets_modify_split())
   eng$program$split <- integer()
@@ -96,6 +144,13 @@ log_setting_order_check <- function(lines, line) {
     )
   }
   invisible()
+}
+
+# The line of the last setting recorded in table `table` ("ls", "source"):
+# the settings are kept in line order, so it is the largest one.
+log_setting_last <- function(eng, table) {
+  rows <- eng$log_rows[[table]]
+  if (length(rows)) rows[[length(rows)]]$line
 }
 
 # Whether program line `line` is macro-affected: the macro processor
@@ -171,11 +226,8 @@ log_setting_line_check <- function(eng, line) {
 # OPTIONS LINESIZE= in the statement that ends at `line` (the echo of later
 # lines wraps at it).
 log_source_ls <- function(eng, line, ls) {
-  log_setting_order_check(eng$program$ls$line, line)
-  eng$program$ls <- vctrs::vec_rbind(
-    eng$program$ls,
-    data.frame(line = as.integer(line), ls = as.integer(ls))
-  )
+  log_setting_order_check(log_setting_last(eng, "ls"), line)
+  log_rows_add(eng, "ls", list(line = as.integer(line), ls = as.integer(ls)))
   invisible()
 }
 
@@ -204,11 +256,11 @@ log_boundary <- function(eng) {
 log_step_start <- function(eng, label, line, last, tail = NULL) {
   eng$step_count <- eng$step_count + 1L
   eng$step_no <- eng$step_count
-  st <- eng$program$steps
   tail <- vctrs::vec_cast(tail %||% c(NA, NA), integer())
-  eng$program$steps <- vctrs::vec_rbind(
-    st,
-    data.frame(
+  log_rows_add(
+    eng,
+    "steps",
+    list(
       step = eng$step_no,
       label = label,
       line = as.integer(line),
@@ -228,15 +280,16 @@ log_step_tail_extend <- function(eng, last, text) {
   if (!grepl("^(\\s*(run\\s*)?;)+\\s*$", bare, ignore.case = TRUE, perl = TRUE)) {
     return(FALSE)
   }
-  st <- eng$program$steps
-  k <- nrow(st)
+  r <- eng$log_rows
+  k <- length(r$steps)
+  st <- if (k) r$steps[[k]]
   if (
     !k ||
-      is.na(st$tail_from[k]) ||
-      st$step[k] != eng$step_count ||
+      is.na(st$tail_from) ||
+      st$step != eng$step_count ||
       length(last) != 1L ||
       is.na(last) ||
-      eng$src_line > st$tail_to[k]
+      eng$src_line > st$tail_to
   ) {
     return(FALSE)
   }
@@ -244,11 +297,16 @@ log_step_tail_extend <- function(eng, last, text) {
   # statement such as %PUT does not move src_line) hold only blanks and comments
   first <- vctrs::vec_cast(last, integer()) -
     lengths(regmatches(text, gregexpr("\n", text, fixed = TRUE)))
-  if (first - 1L > st$tail_to[k]) {
-    gap <- paste(eng$program$lines[(st$tail_to[k] + 1L):(first - 1L)], collapse = "\n")
+  if (first - 1L > st$tail_to) {
+    gap <- paste(eng$program$lines[(st$tail_to + 1L):(first - 1L)], collapse = "\n")
     if (grepl("\\S", gsub("(?s)/\\*.*?\\*/", " ", gap, perl = TRUE), perl = TRUE)) return(FALSE)
   }
-  eng$program$steps$tail_to[k] <- max(st$tail_to[k], vctrs::vec_cast(last, integer()))
+  # the last row changed in place (taken out of the environment first)
+  rows <- r$steps
+  r$steps <- NULL
+  rows[[k]]$tail_to <- max(st$tail_to, vctrs::vec_cast(last, integer()))
+  r$steps <- rows
+  r$frames$steps <- NULL
   TRUE
 }
 
@@ -270,11 +328,8 @@ log_open_code <- function(eng) {
 # after it are echoed or not (the setting is kept in the session options).
 log_source_option <- function(eng, line, on) {
   log_setting_line_check(eng, line)
-  log_setting_order_check(eng$program$source$line, line)
-  eng$program$source <- vctrs::vec_rbind(
-    eng$program$source,
-    data.frame(line = as.integer(line), on = on)
-  )
+  log_setting_order_check(log_setting_last(eng, "source"), line)
+  log_rows_add(eng, "source", list(line = as.integer(line), on = on))
   eng$session$options$source <- on
   invisible()
 }
@@ -371,24 +426,16 @@ log_emit <- function(
 # continues it; any other line is PUT output (PUT lines, the PDV dump).
 # `put`: lines known to be PUT output whatever they start with.
 log_line_kinds <- function(lines, put = rep(FALSE, length(lines))) {
-  kinds <- character(length(lines))
-  prev <- "put"
-  for (k in seq_along(lines)) {
-    l <- lines[k]
-    kinds[k] <- if (put[k]) {
-      "put"
-    } else if (startsWith(l, "NOTE")) {
-      "note"
-    } else if (startsWith(l, "WARNING")) {
-      "warning"
-    } else if (startsWith(l, "ERROR")) {
-      "error"
-    } else if (prev != "put" && startsWith(l, "      ")) {
-      prev
-    } else {
-      "put"
-    }
-    prev <- kinds[k]
+  kinds <- rep("put", length(lines))
+  kinds[!put & startsWith(lines, "NOTE")] <- "note"
+  kinds[!put & startsWith(lines, "WARNING")] <- "warning"
+  kinds[!put & startsWith(lines, "ERROR")] <- "error"
+  # an indented line continues the kind of the last line that is not one
+  # (PUT output when that is PUT output or there is none)
+  cont <- !put & kinds == "put" & startsWith(lines, "      ")
+  if (any(cont)) {
+    last <- cummax(ifelse(cont, 0L, seq_along(lines)))
+    kinds[cont] <- c("put", kinds)[last[cont] + 1L]
   }
   kinds
 }
@@ -409,7 +456,9 @@ log_split_lines <- function(x, put = rep(FALSE, length(x))) {
 }
 
 # Record lines of mixed kinds (the step buffer `.log`, the NOTEs of a PROC
-# DATASETS step): one event per message or PUT line, in order.  `put`: the
+# DATASETS step): one event per message and one per run of PUT lines that
+# follow each other, in order (a message between PUT lines ends the run; the
+# lines are grouped once, not searched per event).  `put`: the
 # elements known to be PUT output whatever they start with (only the step
 # buffer knows them, log_emit_buffer()); the kind of the other lines comes
 # from their text (log_line_kinds()).  `notes = FALSE` (NONOTES): only the
@@ -431,17 +480,19 @@ log_emit_lines <- function(
     return(invisible())
   }
   kinds <- log_line_kinds(lines, sp$put)
+  n <- length(lines)
+  # a new event where the kind changes, and at each message line that is not
+  # indented (a NOTE after a NOTE); PUT lines in a row stay together
   start <- c(
     TRUE,
-    kinds[-1] == "put" | kinds[-1] != kinds[-length(kinds)] | !startsWith(lines[-1], "      ")
+    kinds[-1] != kinds[-n] | (kinds[-1] != "put" & !startsWith(lines[-1], "      "))
   )
   grp <- cumsum(start)
-  for (g in unique(grp)) {
-    kind <- kinds[grp == g][1]
-    if (!notes && !kind %in% c("warning", "error")) {
-      next
-    }
-    log_emit(eng, kind, text = lines[grp == g], phase = phase, split = FALSE)
+  first <- kinds[start]
+  keep <- if (notes) rep(TRUE, length(first)) else first %in% c("warning", "error")
+  parts <- split(lines, grp)
+  for (g in which(keep)) {
+    log_emit(eng, first[g], text = parts[[g]], phase = phase, split = FALSE)
   }
   invisible()
 }
@@ -463,6 +514,10 @@ log_echo_default <- TRUE
 # written for a step as a whole (`step_end_seq`) come from log_step_close().
 log_program_record <- function(eng, sub) {
   p <- eng$program
+  p$steps <- log_rows_frame(eng, "steps")
+  p$source <- log_rows_frame(eng, "source")
+  p$ls <- log_rows_frame(eng, "ls")
+  p$step_end_seq <- eng$log_rows$step_end_seq
   # only a session of the user (sas_session()) owns the program copies of its
   # submissions; the session of a sas_run() without `session` is collected
   # and closed while its result is still in use
@@ -985,7 +1040,7 @@ log_step_close <- function(eng, kind, tr = NULL, env = NULL, stopped = FALSE, no
 log_step_end_mark <- function(eng, n0) {
   n <- length(eng$events)
   if (n > n0) {
-    eng$program$step_end_seq <- c(eng$program$step_end_seq, seq(n0 + 1L, n))
+    env_append_vec(eng$log_rows, "step_end_seq", seq(n0 + 1L, n))
   }
   invisible()
 }
