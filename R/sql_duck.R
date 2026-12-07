@@ -7,12 +7,17 @@
 # runs.  The whitelist grows piece by piece (filters, equality joins, grouping,
 # ORDER BY, DISTINCT and set operations, subqueries).
 #
-# Covered now:
-#   CREATE TABLE t AS SELECT <columns> | * FROM <WORK table>
-#     WHERE <column> <op> <constant> [AND ...]
-# with op < <= > >= = ^= (and their mnemonics).  DuckDB returns the row numbers
-# of the selected rows in the order of the data set (ORDER BY the row number);
-# the rows are taken in R from the member, and the columns, attributes and
+# Covered now (CREATE TABLE t AS SELECT <columns> ...):
+# - FROM <WORK table> WHERE <column> <op> <constant> [AND ...], op < <= > >=
+#   = ^= (and their mnemonics): DuckDB returns the row numbers of the selected
+#   rows in the order of the data set (ORDER BY the row number);
+# - FROM a, b WHERE a.k = b.k [AND ...], FROM a [INNER] JOIN b ON a.k = b.k
+#   [AND ...] and FROM a LEFT JOIN b ON ... of two WORK tables, with column
+#   keys: DuckDB returns the matching pairs of row numbers (ORDER BY the left,
+#   then the right row number); the unmatched rows of a LEFT JOIN, the order
+#   of the joined rows and its fail-loud gate are those of the R path
+#   (sql_join_rels(), sql_join_order.R).
+# The rows are taken in R from the members, and the columns, attributes and
 # NOTEs come from the same code as on the R path.
 #
 # SAS semantics in the generated SQL (spec 03 route B, encoding red lines):
@@ -24,7 +29,10 @@
 #   Without trailing blanks (removed once per column and version when it has
 #   values that end in one), values compare like that byte by byte as long as
 #   no byte is below the blank; a column or constant with such a byte, with
-#   bytes above 0x7F or with NA values is not covered (the R path runs).
+#   bytes above 0x7F or with NA values is not covered (the R path runs);
+# - join keys: equal values match, a missing value matches the same missing
+#   value (. with ., .A with .A), -0 matches 0; character keys without their
+#   trailing blanks.
 #
 # WORK data sets are registered once per version of the member
 # (sql_duck_reg_entry(); zero copy), and unregistered when the member is
@@ -36,16 +44,27 @@ sql_duck_flip <- c("<" = ">", "<=" = ">=", ">" = "<", ">=" = "<=", "=" = "=", "^
 # Routing ---------------------------------------------------------------------
 
 # The plan of statement `st` in DuckDB, or NULL (the R path).  A plan:
-# list(table, n, sql, params).
+# list(kind = "where", table, n, sql, params) or list(kind = "join", tables,
+# n, nkeys, sql).
 sql_duck_route <- function(eng, st) {
   if (!isTRUE(getOption("sasonr.sql_duck", TRUE)) || !identical(st$kind, "create_table")) {
     return(NULL)
   }
   q <- st$query
-  if (!sql_duck_shape(q) || !is.null(eng$sql_opts$inobs)) {
+  if (!is.null(eng$sql_opts$inobs)) {
     return(NULL)
   }
-  src <- q$from[[1]]
+  if (sql_duck_shape(q)) {
+    return(sql_duck_route_where(eng, q))
+  }
+  sql_duck_route_join(eng, q)
+}
+
+# A FROM item read as a WORK data set as it is: the data set, or NULL.
+sql_duck_work_src <- function(eng, src) {
+  if (!identical(src$kind, "table")) {
+    return(NULL)
+  }
   if (!is.null(src$libref) && !identical(tolower(src$libref), "work")) {
     return(NULL)
   }
@@ -53,7 +72,13 @@ sql_duck_route <- function(eng, st) {
     return(NULL)
   }
   d <- get0(src$name, envir = eng$session$work, inherits = FALSE)
-  if (is.null(d) || nrow(d) == 0L || nrow(d) < sql_duck_min_rows()) {
+  if (is.null(d) || nrow(d) == 0L) NULL else d
+}
+
+sql_duck_route_where <- function(eng, q) {
+  src <- q$from[[1]]
+  d <- sql_duck_work_src(eng, src)
+  if (is.null(d) || nrow(d) < sql_duck_min_rows()) {
     return(NULL)
   }
   quals <- src$alias %||% src$member %||% src$name
@@ -83,6 +108,7 @@ sql_duck_route <- function(eng, st) {
   params$v <- list()
   where <- vapply(conds, function(c) sql_duck_cond_sql(c, e$cols[[c$var]], params), "")
   list(
+    kind = "where",
     table = src$name,
     n = nrow(d),
     sql = paste0(
@@ -118,6 +144,148 @@ sql_duck_min_rows <- function() {
     ))
   }
   n
+}
+
+# Equality joins of two WORK tables (see the top of the file).
+sql_duck_route_join <- function(eng, q) {
+  if (
+    !identical(q$node, "select") ||
+      length(q$group) ||
+      !is.null(q$having) ||
+      length(q$order) ||
+      isTRUE(q$distinct) ||
+      !is.null(q$into)
+  ) {
+    return(NULL)
+  }
+  from <- q$from
+  if (length(from) == 2L && !is.null(q$where)) {
+    srcs <- from
+    conds <- sql_conjuncts(q$where)
+  } else if (
+    length(from) == 1L &&
+      identical(from[[1]]$kind, "join") &&
+      from[[1]]$type %in% c("inner", "left") &&
+      is.null(q$where) &&
+      !is.null(from[[1]]$on)
+  ) {
+    srcs <- list(from[[1]]$lhs, from[[1]]$rhs)
+    conds <- sql_conjuncts(from[[1]]$on)
+  } else {
+    return(NULL)
+  }
+  ds <- lapply(srcs, sql_duck_work_src, eng = eng)
+  if (any(vapply(ds, is.null, logical(1)))) {
+    return(NULL)
+  }
+  if (nrow(ds[[1]]) + nrow(ds[[2]]) < sql_duck_min_rows()) {
+    return(NULL)
+  }
+  quals <- vapply(srcs, function(s) s$alias %||% s$member %||% s$name, "")
+  if (quals[1] == quals[2]) {
+    return(NULL)
+  }
+  # the side (1, 2) and variable a column reference names, or NULL
+  side_var <- function(e) {
+    if (!identical(e$node, "col")) {
+      return(NULL)
+    }
+    hits <- lapply(ds, function(d) which(names(d) == e$name))
+    if (!is.null(e$table)) {
+      k <- match(e$table, quals)
+      if (is.na(k) || length(hits[[k]]) != 1L) {
+        return(NULL)
+      }
+      return(list(side = k, var = e$name))
+    }
+    n <- lengths(hits)
+    if (sum(n) != 1L) {
+      return(NULL)
+    }
+    list(side = which(n == 1L), var = e$name)
+  }
+  for (it in q$items) {
+    ok <- if (isTRUE(it$star)) {
+      is.null(it$table) || it$table %in% quals
+    } else {
+      is.null(it$alias) && !is.null(side_var(it$expr))
+    }
+    if (!ok) {
+      return(NULL)
+    }
+  }
+  keys <- list()
+  for (cnd in conds) {
+    if (!identical(cnd$node, "compare") || cnd$op != "=" || isTRUE(cnd$colon)) {
+      return(NULL)
+    }
+    a <- side_var(cnd$lhs)
+    b <- side_var(cnd$rhs)
+    if (is.null(a) || is.null(b) || a$side == b$side) {
+      return(NULL)
+    }
+    if (a$side == 2L) {
+      t <- a
+      a <- b
+      b <- t
+    }
+    keys[[length(keys) + 1L]] <- c(a$var, b$var)
+  }
+  if (length(keys) == 0L) {
+    return(NULL)
+  }
+  names <- vapply(srcs, `[[`, "", "name")
+  e1 <- sql_duck_reg_entry(eng, names[1], unique(vapply(keys, `[`, "", 1L)))
+  e2 <- sql_duck_reg_entry(eng, names[2], unique(vapply(keys, `[`, "", 2L)))
+  on <- character(length(keys))
+  for (k in seq_along(keys)) {
+    i1 <- e1$cols[[keys[[k]][1]]]
+    i2 <- e2$cols[[keys[[k]][2]]]
+    if (!isTRUE(i1$ok) || !isTRUE(i2$ok) || i1$kind != i2$kind) {
+      return(NULL)
+    }
+    on[k] <- sql_duck_key_sql(i1, i2)
+  }
+  list(
+    kind = "join",
+    tables = names,
+    n = c(nrow(ds[[1]]), nrow(ds[[2]])),
+    nkeys = length(keys),
+    sql = paste0(
+      "SELECT l.r0 AS lr, r.r0 AS rr FROM ",
+      e1$phys,
+      " l JOIN ",
+      e2$phys,
+      " r ON ",
+      paste(on, collapse = " AND "),
+      " ORDER BY lr, rr"
+    )
+  )
+}
+
+# One equality of join keys (`i1` of the left table, `i2` of the right one).
+sql_duck_key_sql <- function(i1, i2) {
+  l <- paste0("l.c", i1$j)
+  r <- paste0("r.c", i2$j)
+  if (i1$kind == "char") {
+    return(sprintf("%s = %s", l, r))
+  }
+  # numbers: -0 as 0 (x + 0); missing values by their rank, NULL as value
+  val <- function(col, info, t) {
+    if (info$mc) {
+      sprintf("(CASE WHEN %s.m%d IS NULL THEN %s + 0 END)", t, info$j, col)
+    } else {
+      sprintf("(%s + 0)", col)
+    }
+  }
+  rank <- function(info, t) if (info$mc) sprintf("coalesce(%s.m%d, -1)", t, info$j) else "-1"
+  sprintf(
+    "%s IS NOT DISTINCT FROM %s AND %s = %s",
+    val(l, i1, "l"),
+    val(r, i2, "r"),
+    rank(i1, "l"),
+    rank(i2, "r")
+  )
 }
 
 # The query shapes covered (see the top of the file).
@@ -254,6 +422,23 @@ sql_duck_rows <- function(eng, plan, rel) {
     DBI::dbGetQuery(con, plan$sql)
   }
   vctrs::vec_cast(res$r0, integer())
+}
+
+# The candidate pairs of the join of the plan (sql_join_rels()): list(l, r),
+# the row numbers of the matching rows in left-row order.
+sql_duck_join_pairs <- function(eng, plan, l, r, nkeys, nresidual) {
+  tab <- function(rel) if (length(rel$cols)) rel$cols[[1]]$src_table else NA_character_
+  if (
+    nkeys != plan$nkeys ||
+      nresidual != 0L ||
+      nrow(l$data) != plan$n[1] ||
+      nrow(r$data) != plan$n[2] ||
+      !identical(c(tab(l), tab(r)), plan$tables)
+  ) {
+    rlang::abort("internal error: the PROC SQL DuckDB plan does not read the join it was made for")
+  }
+  res <- DBI::dbGetQuery(sql_duck(eng), plan$sql)
+  list(l = vctrs::vec_cast(res$lr, integer()), r = vctrs::vec_cast(res$rr, integer()))
 }
 
 # Registration of WORK data sets ----------------------------------------------

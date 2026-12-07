@@ -344,3 +344,99 @@ test_that("the row threshold is read as a number and checked", {
   withr::local_envvar(SASONR_SQL_DUCK_MIN_ROWS = NA)
   expect_identical(sql_duck_min_rows(), 100000)
 })
+
+# Equality joins of two WORK tables ------------------------------------------
+
+join_tables <- function(n1, n2, seed = 1, uniq = FALSE) {
+  set.seed(seed)
+  knum <- c(0, -0, 1, 2, 3, NA, sas_missing(".A"), sas_missing("._"), 2.5)
+  kchr <- c("a", "a ", "b", "", " ", "ab", "c  ", "zz")
+  mk <- function(n) {
+    k <- if (uniq && n <= length(knum)) sample(knum, n) else sample(knum, n, TRUE)
+    tibble::tibble(k = k, c = sample(kchr, n, TRUE), v = as.double(seq_len(n)))
+  }
+  b <- mk(n2)
+  names(b)[3] <- "w"
+  list(a = mk(n1), b = b)
+}
+
+test_that("equality joins of two WORK tables are routed to DuckDB", {
+  t <- join_tables(5, 5)
+  routed <- function(sql) !is.null(duck_route_of(paste0("proc sql; ", sql, "; quit;"), t))
+  expect_true(routed("create table j as select * from a, b where a.k = b.k"))
+  expect_true(routed(
+    "create table j as select x.*, y.w from a x, b y where y.c = x.c and x.k = y.k"
+  ))
+  expect_true(routed("create table j as select * from a x inner join b y on x.k = y.k"))
+  expect_true(routed("create table j as select v, w from a join b on a.c = b.c"))
+  expect_true(routed("create table j as select * from a x left join b y on x.k = y.k"))
+  # not covered: other joins, conditions and shapes
+  expect_false(routed("create table j as select * from a x right join b y on x.k = y.k"))
+  expect_false(routed("create table j as select * from a x full join b y on x.k = y.k"))
+  expect_false(routed("create table j as select * from a, b where a.k = b.k and a.v > 1"))
+  expect_false(routed("create table j as select * from a x join b y on x.k = y.k where x.v > 1"))
+  expect_false(routed("create table j as select * from a x join b y on x.k + 1 = y.k"))
+  expect_false(routed("create table j as select * from a x join b y on x.k = y.c"))
+  expect_false(routed("create table j as select * from a x join b y on x.k < y.k"))
+  expect_false(routed("create table j as select * from a, b where k = k"))
+  expect_false(routed("create table j as select * from a, b"))
+  expect_false(routed("create table j as select * from a, b where a.k = b.k order by v"))
+  expect_false(routed("select * from a, b where a.k = b.k"))
+  expect_false(routed(
+    "create table j as select * from a x join b y on x.k = y.k join a z on z.k = y.k"
+  ))
+})
+
+test_that("equality joins match the R path: duplicate, missing and -0 keys, padded strings", {
+  forms <- c(
+    "from a x, b y where x.k = y.k",
+    "from a x inner join b y on x.c = y.c",
+    "from a x join b y on x.k = y.k and y.c = x.c",
+    "from a x left join b y on x.k = y.k",
+    "from a x left join b y on x.c = y.c and x.k = y.k"
+  )
+  for (seed in 1:3) {
+    for (uniq in c(TRUE, FALSE)) {
+      t <- join_tables(9, 7, seed, uniq)
+      code <- paste(
+        c(
+          "proc sql;",
+          sprintf("create table j%d as select * %s;", seq_along(forms), forms),
+          "quit;"
+        ),
+        collapse = "\n"
+      )
+      for (strict in c(TRUE, FALSE)) {
+        withr::local_options(sasonr.strict = strict)
+        expect_same_paths(code, t)
+      }
+    }
+  }
+})
+
+test_that("joins with an empty side, a type mismatch or a self-join match the R path", {
+  t <- join_tables(6, 0)
+  expect_same_paths(
+    "proc sql; create table j as select * from a x left join b y on x.k = y.k; quit;",
+    t
+  )
+  t <- join_tables(6, 4)
+  t$b$k <- as.character(t$b$k)
+  expect_same_paths("proc sql; create table j as select * from a x, b y where x.k = y.k; quit;", t)
+  t <- join_tables(6, 4, uniq = TRUE)
+  expect_same_paths(
+    "proc sql; create table j as select x.v, y.k from a x, a y where x.k = y.k; quit;",
+    t
+  )
+})
+
+test_that("a join reads a table an earlier statement created", {
+  t <- join_tables(40, 9, seed = 4, uniq = TRUE)
+  code <- c(
+    "proc sql;",
+    "create table a2 as select * from a where v > 10;",
+    "create table j as select * from a2 x left join b y on x.k = y.k;",
+    "quit;"
+  )
+  expect_same_paths(paste(code, collapse = "\n"), t)
+})

@@ -275,7 +275,13 @@ sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_tru
 sql_stmt_create <- function(eng, st) {
   q <- st$query
   # the one routing decision of the statement (sql_duck.R)
-  q$sql_duck <- sql_duck_route(eng, st)
+  plan <- sql_duck_route(eng, st)
+  if (identical(plan$kind, "where")) {
+    q$sql_duck <- plan
+  } else if (identical(plan$kind, "join")) {
+    eng$sql_duck_join <- plan
+    on.exit(eng$sql_duck_join <- NULL, add = TRUE)
+  }
   res <- sql_query_ordered(eng, q, st$line)
   remerge <- isTRUE(res$remerge)
   res <- sql_outobs(eng, res)

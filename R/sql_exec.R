@@ -573,7 +573,14 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   nl <- nrow(l$data)
   nr <- nrow(r$data)
   # `pr`: the candidate pairs (NULL: every pair, left row by left row)
-  pr <- if (length(keys_l) > 0) sql_duck_pairs(eng, keys_l, keys_r)
+  pr <- if (length(keys_l) > 0) {
+    # (a statement routed to DuckDB: its plan gives the pairs, sql_duck.R)
+    if (is.null(eng$sql_duck_join)) {
+      sql_duck_pairs(eng, keys_l, keys_r)
+    } else {
+      sql_duck_join_pairs(eng, eng$sql_duck_join, l, r, length(keys_l), length(residual))
+    }
+  }
   if (length(residual) > 0) {
     pr <- sql_join_filter(l, r, pr, sql_and_all(residual), eng, outer, qt)
   } else if (is.null(pr)) {
