@@ -1,0 +1,224 @@
+# PROC SQL statements routed to DuckDB (R/sql_duck.R) give the results of the
+# R path byte for byte: data, attributes, row order, log, macro variables.
+
+duck_run <- function(code, work, duck = TRUE, session = NULL) {
+  withr::local_options(sasonr.sql_duck = duck, sasonr.step_notes = TRUE)
+  r <- suppressWarnings(sas_run(code, work = work, session = session))
+  r$translation <- NULL
+  r
+}
+
+# the two paths, compared as serialized bytes (-0, NaN payloads, encodings)
+expect_same_paths <- function(code, work) {
+  r0 <- tryCatch(duck_run(code, work, duck = FALSE), error = conditionMessage)
+  r1 <- tryCatch(duck_run(code, work, duck = TRUE), error = conditionMessage)
+  expect_identical(serialize(unclass(r1), NULL), serialize(unclass(r0), NULL))
+}
+
+duck_route_of <- function(code, work = list()) {
+  s <- sas_session(work)
+  withr::defer(sas_session_close(s))
+  st <- sas_parse(code)$steps[[2]]$stmt
+  eng <- new_engine(s, "auto", execute = TRUE)
+  sql_duck_route(eng, st)
+}
+
+duck_table <- function(n, seed = 1) {
+  set.seed(seed)
+  nums <- c(
+    0,
+    -0,
+    1,
+    -1,
+    2.5,
+    1e3,
+    NA,
+    sas_missing(".A"),
+    sas_missing(".Z"),
+    sas_missing("._"),
+    NaN,
+    3
+  )
+  chrs <- c("", " ", "a", "a ", "ab", "ab  ", " a", "b", "A", "zz", "a b", "~")
+  tibble::tibble(
+    x = sample(nums, n, TRUE),
+    y = sample(c(-0, 0, 1, 2), n, TRUE),
+    c = sample(chrs, n, TRUE),
+    d = sample(c("u", "v ", "w"), n, TRUE)
+  )
+}
+
+test_that("the covered shape is routed to DuckDB, the others to the R path", {
+  a <- list(a = duck_table(10))
+  routed <- function(sql) !is.null(duck_route_of(paste0("proc sql; ", sql, "; quit;"), a))
+  expect_true(routed("create table b as select * from a where x > 1"))
+  expect_true(routed("create table b as select x, c from a where c ne 'a' and 1 <= x"))
+  expect_true(routed("create table b as select * from a where a.x = .A"))
+  # not covered: other statements, shapes, operators and operands
+  expect_false(routed("select * from a where x > 1"))
+  expect_false(routed("create table b as select * from a"))
+  expect_false(routed("create table b as select x as z from a where x > 1"))
+  expect_false(routed("create table b as select * from a where x > 1 order by x"))
+  expect_false(routed("create table b as select distinct x from a where x > 1"))
+  expect_false(routed("create table b as select * from a where x > 1 or y = 0"))
+  expect_false(routed("create table b as select * from a where x + 1 > 1"))
+  expect_false(routed("create table b as select * from a where c =: 'a'"))
+  expect_false(routed("create table b as select * from a where x > y"))
+  expect_false(routed("create table b as select * from a where x > '01jan2020'd"))
+  expect_false(routed("create table b as select * from a where c = 'a' || 'b'"))
+  expect_false(routed("create table b as select a.* from a where x > 1"))
+  expect_false(routed("create table b as select * from a(where=(x > 1)) where x > 1"))
+  expect_false(routed(paste0("create table b as select * from a where c = '", "\u00e9", "'")))
+  expect_false(routed("create table b as select * from a where c > 1"))
+  expect_false(routed("create table b as select * from nosuch where x > 1"))
+  expect_false(routed("create table b as select * from a where nosuch > 1"))
+  withr::local_options(sasonr.sql_duck = FALSE)
+  expect_false(routed("create table b as select * from a where x > 1"))
+})
+
+test_that("columns the encoding does not cover keep the R path", {
+  bad <- list(
+    tibble::tibble(c = c("a", "a\001", "b")),
+    tibble::tibble(c = c("a", "\u00e9", "b"))
+  )
+  for (t in bad) {
+    expect_null(duck_route_of(
+      "proc sql; create table b as select * from a where c > 'a'; quit;",
+      list(a = t)
+    ))
+  }
+  expect_false(sql_duck_col_info(c("a", NA))$ok)
+  expect_false(sql_duck_chr_ok("\xe9"))
+  expect_null(duck_route_of(
+    "proc sql; create table b as select * from a where x > 1; quit;",
+    list(a = tibble::tibble(x = c(1, 5e-324)))
+  ))
+  expect_same_paths(
+    "proc sql; create table b as select * from a where x > 1; quit;",
+    list(a = tibble::tibble(x = c(1, 5e-324)))
+  )
+  expect_false(sql_duck_col_info(1:3)$ok)
+  expect_false(sql_duck_col_info(as.Date("2020-01-01"))$ok)
+})
+
+test_that("comparisons with numbers, missing values, -0 and padded strings match the R path", {
+  a <- list(a = duck_table(400))
+  num_k <- c("0", "-0", "1", "-1", "2.5", ".", ".A", ".Z", "._", "+3")
+  chr_k <- c("''", "' '", "'a'", "'a '", "'ab'", "'b'", "'A'", "'a b'", "'zz'", "'~'")
+  ops <- c("<", "<=", ">", ">=", "=", "^=")
+  # one PROC SQL per operator, one statement per constant
+  for (op in ops) {
+    stmts <- c(
+      sprintf("create table n%d as select * from a where x %s %s;", seq_along(num_k), op, num_k),
+      # (a special missing value is not read on the left of an operator)
+      sprintf(
+        "create table l%d as select y from a where %s %s y;",
+        seq_len(5),
+        num_k[1:5],
+        op
+      ),
+      sprintf("create table c%d as select c, x from a where c %s %s;", seq_along(chr_k), op, chr_k)
+    )
+    expect_same_paths(paste(c("proc sql;", stmts, "quit;"), collapse = "\n"), a)
+  }
+  expect_same_paths(
+    "proc sql; create table b as select * from a where x >= -1 and c ^= 'a' and d < 'w' and y = -0; quit;",
+    a
+  )
+})
+
+test_that("special missing payloads, -0 and character bytes survive the selected rows", {
+  a <- duck_table(200, seed = 3)
+  r <- duck_run("proc sql; create table b as select * from a where x <= 1; quit;", list(a = a))
+  b <- r$work$b
+  keep <- which(sas_cmp(a$x, 1) <= 0)
+  expect_identical(writeBin(b$x, raw()), writeBin(a$x[keep], raw()))
+  expect_same_paths("proc sql; create table b as select * from a where x <= 1; quit;", list(a = a))
+})
+
+test_that("an empty table and a table with no selected row match the R path", {
+  e <- duck_table(0)
+  expect_same_paths("proc sql; create table b as select * from a where x > 1; quit;", list(a = e))
+  expect_same_paths(
+    "proc sql; create table b as select * from a where x > 1e300; quit;",
+    list(a = duck_table(50))
+  )
+})
+
+test_that("several statements of one PROC SQL register a table version once", {
+  s <- sas_session(list(a = duck_table(100)))
+  withr::defer(sas_session_close(s))
+  code <- c(
+    "proc sql;",
+    "create table b1 as select * from a where x > 0;",
+    "create table b2 as select * from a where c = 'a';",
+    "create table b3 as select * from a where x > 1 and c = 'b';",
+    "create table c1 as select * from b1 where y = 0;",
+    "quit;"
+  )
+  duck_run(paste(code, collapse = "\n"), list(), session = s)
+  # a (x, then c: registered again with the added column), b1
+  expect_identical(s$sql$reg_n, 3L)
+  expect_setequal(ls(s$sql$reg), c("a", "b1"))
+  duck_run(paste(code, collapse = "\n"), list(), session = s)
+  # b1 was replaced: registered again; a was not
+  expect_identical(s$sql$reg_n, 4L)
+})
+
+test_that("a dropped or replaced table is unregistered and read again", {
+  s <- sas_session(list(a = duck_table(100)))
+  withr::defer(sas_session_close(s))
+  duck_run("proc sql; create table b as select * from a where x > 0; quit;", list(), session = s)
+  expect_true("a" %in% ls(s$sql$reg))
+  phys <- s$sql$reg$a$phys
+  duck_run("proc sql; drop table a; quit;", list(), session = s)
+  expect_false("a" %in% ls(s$sql$reg))
+  expect_false(phys %in% DBI::dbListTables(s$sql$con))
+  # replaced by a DATA step: the next statement reads the new version
+  duck_run("data a; x = 5; c = 'q'; output; x = -1; output; run;", list(), session = s)
+  r <- duck_run(
+    "proc sql; create table b as select * from a where x > 0; quit;",
+    list(),
+    session = s
+  )
+  expect_identical(r$work$b$x, 5)
+  r0 <- duck_run(
+    "data a; x = 5; c = 'q'; output; x = -1; output; run; proc sql; create table b as select * from a where x > 0; quit;",
+    list(),
+    duck = FALSE
+  )
+  expect_identical(r$work$b, r0$work$b)
+})
+
+test_that("a statement whose values need R keeps its order of operations", {
+  a <- list(a = duck_table(60))
+  # a type mismatch is reported by the R path as before
+  expect_same_paths("proc sql; create table b as select * from a where c > 1; quit;", a)
+  expect_same_paths("proc sql; create table b as select * from a where nosuch > 1; quit;", a)
+  expect_same_paths("proc sql; create table b as select nosuch from a where x > 1; quit;", a)
+  expect_same_paths("proc sql outobs=3; create table b as select * from a where x > 0; quit;", a)
+  expect_same_paths("proc sql inobs=3; create table b as select * from a where x > 0; quit;", a)
+})
+
+test_that("registration and selection are linear in the rows and the statements", {
+  # one registration per version, whatever the number of statements
+  s <- sas_session(list(a = duck_table(1000)))
+  withr::defer(sas_session_close(s))
+  stmts <- sprintf("create table b%d as select * from a where x > %d;", 1:40, 1:40)
+  duck_run(paste(c("proc sql;", stmts, "quit;"), collapse = "\n"), list(), session = s)
+  expect_identical(s$sql$reg_n, 1L)
+  # rows: 4x the rows takes far less than 16x the time
+  time_of <- function(n) {
+    a <- list(a = duck_table(n))
+    system.time(duck_run(
+      "proc sql; create table b as select * from a where x > 0 and c ^= 'a'; quit;",
+      a
+    ))[[
+      "elapsed"
+    ]]
+  }
+  time_of(1e4)
+  t1 <- max(time_of(5e4), 0.05)
+  t4 <- time_of(2e5)
+  expect_lt(t4 / t1, 16)
+})

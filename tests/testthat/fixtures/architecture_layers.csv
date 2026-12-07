@@ -100,6 +100,7 @@ sql_expr.R,engine
 sql_decorr.R,engine
 sql_macros.R,engine
 sql_runtime.R,engine
+sql_duck.R,engine
 sql_stmt.R,engine
 ods_table.R,engine
 ods_output.R,engine

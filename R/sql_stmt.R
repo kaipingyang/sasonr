@@ -75,6 +75,7 @@ engine_sql <- function(eng, st) {
           next
         }
         rm(list = t, envir = eng$session$work)
+        sql_duck_forget(eng$session, t)
         eng$session$meta[[t]] <- NULL
         sql_msg(eng, "sql.table_dropped", name = toupper(t))
       }
@@ -258,6 +259,7 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
 sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_trust = FALSE) {
   meta$sort_trust <- if (sort_trust && !is.null(meta[["sortedby", exact = TRUE]])) TRUE
   assign(name, tibble::as_tibble(df), envir = eng$session$work)
+  sql_duck_forget(eng$session, name)
   eng$session$meta[[name]] <- meta
   if (last) {
     session_set_last(eng$session, name)
@@ -271,7 +273,10 @@ sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_tru
 }
 
 sql_stmt_create <- function(eng, st) {
-  res <- sql_query_ordered(eng, st$query, st$line)
+  q <- st$query
+  # the one routing decision of the statement (sql_duck.R)
+  q$sql_duck <- sql_duck_route(eng, st)
+  res <- sql_query_ordered(eng, q, st$line)
   remerge <- isTRUE(res$remerge)
   res <- sql_outobs(eng, res)
   tb <- sql_rel_to_table(eng, res, st$line)

@@ -1,0 +1,340 @@
+# PROC SQL in DuckDB: routing and SQL generation --------------------------------
+# DuckDB is the main path of PROC SQL; the relational work done in R
+# (sql_exec.R) is the fallback for the shapes not covered yet.  One routing
+# decision per statement, made before anything runs (sql_duck_route()): the
+# statement either gets a plan (generated DuckDB SQL over registered WORK
+# data sets) or runs on the R path as a whole; a plan never falls back once it
+# runs.  The whitelist grows piece by piece (filters, equality joins, grouping,
+# ORDER BY, DISTINCT and set operations, subqueries).
+#
+# Covered now:
+#   CREATE TABLE t AS SELECT <columns> | * FROM <WORK table>
+#     WHERE <column> <op> <constant> [AND ...]
+# with op < <= > >= = ^= (and their mnemonics).  DuckDB returns the row numbers
+# of the selected rows in the order of the data set (ORDER BY the row number);
+# the rows are taken in R from the member, and the columns, attributes and
+# NOTEs come from the same code as on the R path.
+#
+# SAS semantics in the generated SQL (spec 03 route B, encoding red lines):
+# - numbers: a missing value is lower than any number, the missing values in
+#   the order ._ < . < .A < ... < .Z: their rank from sas_miss_code() in a
+#   companion column (NULL for a number), computed once per column and version
+#   of the member; -0 equals 0;
+# - character values compare as if the shorter one were padded with blanks.
+#   Without trailing blanks, values compare like that byte by byte as long as
+#   no byte is below the blank; a column or constant with such a byte, with
+#   bytes above 0x7F or with NA values is not covered (the R path runs).
+#
+# WORK data sets are registered once per version of the member
+# (sql_duck_reg_entry(); zero copy), and unregistered when the member is
+# dropped or replaced.
+
+sql_duck_ops <- c("<" = "<", "<=" = "<=", ">" = ">", ">=" = ">=", "=" = "=", "^=" = "<>")
+sql_duck_flip <- c("<" = ">", "<=" = ">=", ">" = "<", ">=" = "<=", "=" = "=", "^=" = "^=")
+
+# Routing ---------------------------------------------------------------------
+
+# The plan of statement `st` in DuckDB, or NULL (the R path).  A plan:
+# list(table, n, sql, params).
+sql_duck_route <- function(eng, st) {
+  if (!isTRUE(getOption("sasonr.sql_duck", TRUE)) || !identical(st$kind, "create_table")) {
+    return(NULL)
+  }
+  q <- st$query
+  if (!sql_duck_shape(q) || !is.null(eng$sql_opts$inobs)) {
+    return(NULL)
+  }
+  src <- q$from[[1]]
+  if (!is.null(src$libref) && !identical(tolower(src$libref), "work")) {
+    return(NULL)
+  }
+  if (length(src$options) || !is.null(eng$session$views[[src$name]])) {
+    return(NULL)
+  }
+  d <- get0(src$name, envir = eng$session$work, inherits = FALSE)
+  if (is.null(d) || nrow(d) == 0L) {
+    return(NULL)
+  }
+  quals <- src$alias %||% src$member %||% src$name
+  var_of <- function(e) {
+    if (!identical(e$node, "col") || !(is.null(e$table) || identical(e$table, quals))) {
+      return(NULL)
+    }
+    hit <- which(names(d) == e$name)
+    if (length(hit) != 1L) NULL else names(d)[hit]
+  }
+  # the SELECT list names columns of the table (otherwise the R path reports it)
+  for (it in q$items) {
+    if (!isTRUE(it$star) && is.null(var_of(it$expr))) {
+      return(NULL)
+    }
+  }
+  conds <- sql_duck_conds(eng, q$where, var_of, d)
+  if (is.null(conds)) {
+    return(NULL)
+  }
+  vars <- unique(vapply(conds, `[[`, "", "var"))
+  e <- sql_duck_reg_entry(eng, src$name, vars)
+  if (!all(vapply(e$cols[vars], function(i) isTRUE(i$ok), logical(1)))) {
+    return(NULL)
+  }
+  params <- new.env(parent = emptyenv())
+  params$v <- list()
+  where <- vapply(conds, function(c) sql_duck_cond_sql(c, e$cols[[c$var]], params), "")
+  list(
+    table = src$name,
+    n = nrow(d),
+    sql = paste0(
+      "SELECT r0 FROM ",
+      e$phys,
+      " WHERE ",
+      paste(where, collapse = " AND "),
+      " ORDER BY r0"
+    ),
+    params = unname(params$v)
+  )
+}
+
+# The query shapes covered (see the top of the file).
+sql_duck_shape <- function(q) {
+  if (!identical(q$node, "select") || length(q$from) != 1L || is.null(q$where)) {
+    return(FALSE)
+  }
+  if (!identical(q$from[[1]]$kind, "table")) {
+    return(FALSE)
+  }
+  if (
+    length(q$group) ||
+      !is.null(q$having) ||
+      length(q$order) ||
+      isTRUE(q$distinct) ||
+      !is.null(q$into)
+  ) {
+    return(FALSE)
+  }
+  plain <- vapply(
+    q$items,
+    function(it) {
+      isTRUE(it$star) &&
+        is.null(it$table) ||
+        !isTRUE(it$star) && is.null(it$alias) && identical(it$expr$node, "col")
+    },
+    logical(1)
+  )
+  all(plain)
+}
+
+# A constant operand: a number, a missing value, a signed number or a string.
+sql_duck_const <- function(e) {
+  if (!is.list(e) || is.null(e$node)) {
+    return(FALSE)
+  }
+  switch(
+    e$node,
+    num = identical(e$kind, "num"),
+    missing = TRUE,
+    str = is.character(e$value) && length(e$value) == 1L,
+    unary = e$op %in% c("-", "+") && identical(e$arg$node, "num") && identical(e$arg$kind, "num"),
+    FALSE
+  )
+}
+
+# The conditions of `where` as list(var, op, value), or NULL when one is not
+# covered.  `var_of`: the member's variable a column reference names.
+sql_duck_conds <- function(eng, where, var_of, d) {
+  ctx <- NULL
+  out <- list()
+  for (cnd in sql_conjuncts(where)) {
+    if (
+      !identical(cnd$node, "compare") ||
+        isTRUE(cnd$colon) ||
+        !cnd$op %in% names(sql_duck_ops)
+    ) {
+      return(NULL)
+    }
+    op <- cnd$op
+    col <- cnd$lhs
+    k <- cnd$rhs
+    if (!identical(col$node, "col")) {
+      col <- cnd$rhs
+      k <- cnd$lhs
+      op <- sql_duck_flip[[op]]
+    }
+    var <- var_of(col)
+    if (is.null(var) || !sql_duck_const(k)) {
+      return(NULL)
+    }
+    # the constant as the R path evaluates it
+    ctx <- ctx %||% sql_ctx(eng, sql_empty_rel(1L))
+    v <- sql_eval(k, ctx)
+    if (length(v) != 1L || is.character(v) != is.character(d[[var]])) {
+      return(NULL)
+    }
+    if (if (is.character(v)) !sql_duck_chr_ok(v) else !is.double(v) || has_subnormal(v)) {
+      return(NULL)
+    }
+    out[[length(out) + 1L]] <- list(var = var, op = op, value = v)
+  }
+  out
+}
+
+# SQL generation --------------------------------------------------------------
+
+# One condition as DuckDB SQL; `params` collects the constants.
+sql_duck_cond_sql <- function(c, info, params) {
+  op <- sql_duck_ops[[c$op]]
+  col <- paste0("c", info$j)
+  mc <- paste0("m", info$j)
+  if (info$kind == "char") {
+    params$v <- c(params$v, list(chr_rtrim(c$value)))
+    return(sprintf("rtrim(%s, ' ') %s ?", col, op))
+  }
+  v <- as.double(c$value)
+  if (is.na(v)) {
+    rank <- sas_miss_code(v)
+    lhs <- if (info$mc) sprintf("coalesce(%s, 100)", mc) else "100"
+    return(sprintf("(%s %s %d)", lhs, op, rank))
+  }
+  params$v <- c(params$v, list(v))
+  if (!info$mc) {
+    return(sprintf("%s %s ?", col, op))
+  }
+  # a missing value is lower than any number
+  if (c$op %in% c("<", "<=", "^=")) {
+    sprintf("(%s IS NOT NULL OR %s %s ?)", mc, col, op)
+  } else {
+    sprintf("(%s IS NULL AND %s %s ?)", mc, col, op)
+  }
+}
+
+# Execution -------------------------------------------------------------------
+
+# The row numbers of the plan's rows (sql_from_where()).
+sql_duck_rows <- function(eng, plan, rel) {
+  if (nrow(rel$data) != plan$n) {
+    rlang::abort("internal error: the PROC SQL DuckDB plan does not read the table it was made for")
+  }
+  con <- sql_duck(eng)
+  res <- if (length(plan$params)) {
+    DBI::dbGetQuery(con, plan$sql, params = plan$params)
+  } else {
+    DBI::dbGetQuery(con, plan$sql)
+  }
+  vctrs::vec_cast(res$r0, integer())
+}
+
+# Registration of WORK data sets ----------------------------------------------
+
+# Plain printable ASCII values, no NA (the character encoding above).
+sql_duck_chr_ok <- function(x) {
+  if (!is.character(x) || is.object(x) || anyNA(x)) {
+    return(FALSE)
+  }
+  u <- unique(x)
+  if (any(Encoding(u) != "unknown")) {
+    return(FALSE)
+  }
+  b <- charToRaw(paste(u, collapse = ""))
+  !any(b < as.raw(0x20) | b > as.raw(0x7f))
+}
+
+# A column of a registered version: list(ok, kind, mc, rank).
+sql_duck_col_info <- function(x) {
+  if (is.character(x)) {
+    return(list(ok = sql_duck_chr_ok(x), kind = "char", mc = FALSE))
+  }
+  if (!is.double(x) || is.object(x) || has_subnormal(x)) {
+    return(list(ok = FALSE))
+  }
+  if (!anyNA(x)) {
+    return(list(ok = TRUE, kind = "num", mc = FALSE))
+  }
+  list(ok = TRUE, kind = "num", mc = TRUE, rank = sas_miss_code(x))
+}
+
+sql_duck_reg <- function(session) {
+  sql <- session$sql
+  if (is.null(sql$reg)) {
+    sql$reg <- new.env(parent = emptyenv())
+    sql$reg_n <- 0L
+  }
+  sql$reg
+}
+
+# Unregister the version of WORK member `name` (dropped or replaced).
+sql_duck_forget <- function(session, name) {
+  sql <- session$sql
+  reg <- sql$reg
+  if (is.null(reg) || is.null(e <- reg[[name]])) {
+    return(invisible())
+  }
+  if (!is.null(e$phys) && !is.null(sql$con)) {
+    try(duckdb::duckdb_unregister(sql$con, e$phys), silent = TRUE)
+  }
+  rm(list = name, envir = reg)
+  invisible()
+}
+
+# Forget every registered version that is no longer the member of WORK (a
+# DATA step or another procedure replaced or deleted it).
+sql_duck_sweep <- function(session) {
+  reg <- session$sql$reg
+  if (is.null(reg)) {
+    return(invisible())
+  }
+  for (name in ls(reg, all.names = TRUE)) {
+    d <- get0(name, envir = session$work, inherits = FALSE)
+    if (is.null(d) || !identical(rlang::obj_address(d), reg[[name]]$addr)) {
+      sql_duck_forget(session, name)
+    }
+  }
+  invisible()
+}
+
+# The registration of the current version of WORK member `name` with (at
+# least) the columns `vars`: an environment with `phys` (the DuckDB name) and
+# `cols` (variable -> list(ok, kind, mc, j)).  The registered frame holds the
+# member's own vectors (no copy) and the row number `r0`; it is registered
+# again (O(1)) only when a column is added.
+sql_duck_reg_entry <- function(eng, name, vars) {
+  session <- eng$session
+  reg <- sql_duck_reg(session)
+  sql_duck_sweep(session)
+  d <- get(name, envir = session$work, inherits = FALSE)
+  e <- reg[[name]]
+  if (is.null(e)) {
+    e <- new.env(parent = emptyenv())
+    e$addr <- rlang::obj_address(d)
+    # (keeps the version alive, so that its address names it)
+    e$df <- d
+    e$cols <- list()
+    e$vecs <- list(r0 = seq_len(nrow(d)))
+    e$phys <- NULL
+    assign(name, e, envir = reg)
+  }
+  new <- setdiff(vars, names(e$cols))
+  if (length(new) == 0L) {
+    return(e)
+  }
+  for (v in new) {
+    info <- sql_duck_col_info(d[[v]])
+    if (isTRUE(info$ok)) {
+      info$j <- length(e$cols) + 1L
+      e$vecs[[paste0("c", info$j)]] <- d[[v]]
+      if (info$mc) {
+        e$vecs[[paste0("m", info$j)]] <- info$rank
+      }
+      info$rank <- NULL
+    }
+    e$cols[[v]] <- info
+  }
+  con <- sql_duck(eng)
+  sql <- session$sql
+  if (!is.null(e$phys)) {
+    try(duckdb::duckdb_unregister(con, e$phys), silent = TRUE)
+  }
+  sql$reg_n <- sql$reg_n + 1L
+  e$phys <- paste0("sasonr_w", sql$reg_n)
+  duckdb::duckdb_register(con, e$phys, vctrs::new_data_frame(e$vecs, n = nrow(d)))
+  e
+}

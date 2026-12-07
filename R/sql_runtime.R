@@ -298,6 +298,7 @@ sql_duck_close <- function(sql) {
     try(duckdb::duckdb_shutdown(sql$drv), silent = TRUE)
     sql$con <- NULL
     sql$drv <- NULL
+    sql$reg <- NULL
   }
   invisible()
 }

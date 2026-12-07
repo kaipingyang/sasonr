@@ -1241,8 +1241,13 @@ sql_from_where <- function(q, eng, outer) {
     rel <- fr$rel
     ctx <- sql_ctx(eng, rel, outer, items = q$items, qt = qt)
     if (!is.null(fr$where)) {
-      keep <- sas_true(sql_eval(fr$where, ctx))
-      rel <- sql_rel_rows(rel, which(keep))
+      # (a statement routed to DuckDB: its plan chooses the rows, sql_duck.R)
+      keep <- if (is.null(q$sql_duck)) {
+        which(sas_true(sql_eval(fr$where, ctx)))
+      } else {
+        sql_duck_rows(eng, q$sql_duck, rel)
+      }
+      rel <- sql_rel_rows(rel, keep)
       ctx <- sql_new_rows(ctx, rel)
     }
     list(rel = rel, ctx = ctx)
