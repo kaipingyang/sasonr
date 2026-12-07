@@ -191,12 +191,20 @@ Internal changes only.
 
 * PROC SQL `MEDIAN()` as a summary function averages the two middle values
   of an even count as `lo + (hi - lo) / 2` (the DATA step `MEDIAN()`
-  function keeps `(lo + hi) / 2`).
+  function keeps `(lo + hi) / 2`). `MEDIAN()`, `NMISS()` and `SUMWGT()`
+  with DISTINCT fail loud (DISTINCT was ignored).
 
 * PROC SQL `MONOTONIC()` in a WHERE condition after other AND conditions
-  counts only the rows that satisfied them. `MONOTONIC()` under OR, NOT or
-  CASE in WHERE, over a join whose row order is not known, or in a remerged
-  query with a group of three rows or more fails loud.
+  counts only the rows that satisfied them. `MONOTONIC()` runs only in
+  these forms: in a SELECT or CREATE TABLE ... AS SELECT query that reads
+  one WORK table (no view, no data set options, no INOBS= or OUTOBS=, no
+  CALCULATED), as a SELECT item of its own or `MAX(MONOTONIC())`, and as
+  `MONOTONIC() <=`, `>`, `>=`, `IN` or `BETWEEN` values in a top-level AND
+  condition of WHERE. Every other use fails loud, among them DELETE, UPDATE,
+  INSERT, views, subqueries, set operations, joins, HAVING, GROUP BY, ORDER
+  BY and nested expressions; so do a remerged query with a group of three
+  rows or more, and a query without `MONOTONIC()` in its SELECT list after a
+  query of the same step that called it after other WHERE conditions.
 
 * PROC SQL fails loud (strict mode) for more results whose row order is not
   known: an outer join without equality keys, a remerged group of three rows

@@ -22,6 +22,116 @@ sql_set_status <- function(eng, sqlobs, sqlrc = 0) {
   eng$session$macro$auto_unknown$sqlrc <- NULL
 }
 
+# MONOTONIC() is taken only in these forms, checked before a statement runs:
+# a SELECT or CREATE TABLE ... AS SELECT whose query reads one WORK table
+# (not a view, without data set options, INOBS= or OUTOBS=), with
+# MONOTONIC() in its SELECT list as an item of its own or as the argument of
+# MAX(), or as the first operand of a top-level AND condition of WHERE:
+# MONOTONIC() <=, >, >= value, MONOTONIC() IN (values) or MONOTONIC()
+# BETWEEN value AND value (values without MONOTONIC(), CALCULATED or a
+# subquery).  Anywhere else (DELETE, UPDATE, INSERT, views, CALCULATED,
+# subqueries, set operations, joins, HAVING, GROUP BY, ORDER BY, nested
+# expressions) it fails loud.  Further conditions are checked while the
+# query runs (sql_select(): remerge, count carried over from an earlier
+# query).
+sql_mono_gate <- function(eng, st) {
+  # (one pass over the leaves first: most statements do not call it)
+  if (!any(unlist(st, use.names = FALSE) %in% "monotonic")) {
+    return(invisible())
+  }
+  if (!sql_tree_has(st, function(x) identical(x$node, "call") && identical(x$name, "monotonic"))) {
+    return(invisible())
+  }
+  fail <- function(why) {
+    abort_unsupported(paste0("PROC SQL MONOTONIC() ", why), st$line)
+  }
+  q <- st$query
+  if (!st$kind %in% c("select", "create_table") || is.null(q) || !identical(q$node, "select")) {
+    fail("outside a SELECT or CREATE TABLE ... AS SELECT query")
+  }
+  f <- q$from
+  if (
+    length(f) != 1L ||
+      !identical(f[[1]]$kind, "table") ||
+      !is.null(f[[1]]$libref) ||
+      length(f[[1]]$options) > 0L ||
+      !is.null(eng$session$views[[f[[1]]$name]])
+  ) {
+    fail("in a query that does not read one WORK table without data set options")
+  }
+  if (!is.null(eng$sql_opts$inobs) || !is.null(eng$sql_opts$outobs)) {
+    fail("with INOBS= or OUTOBS=")
+  }
+  if (sql_tree_has(q, function(x) identical(x$node, "calc"))) {
+    fail("in a query with CALCULATED")
+  }
+  is_mono <- function(e) identical(e$node, "call") && identical(e$name, "monotonic")
+  has <- function(e) {
+    sql_tree_has(e, function(x) {
+      is_mono(x) || x$node %in% c("calc", "subq", "exists", "in_subq", "quant")
+    })
+  }
+  for (it in q$items) {
+    e <- it$expr
+    if (is.null(e) || !sql_tree_has(e, is_mono)) {
+      next
+    }
+    ok <- is_mono(e) ||
+      (identical(e$node, "call") &&
+        identical(e$name, "max") &&
+        length(e$args) == 1L &&
+        is_mono(e$args[[1]]))
+    if (!ok) fail("in a SELECT item other than MONOTONIC() or MAX(MONOTONIC())")
+  }
+  for (cnd in sql_conjuncts(q$where)) {
+    if (!sql_tree_has(cnd, is_mono)) {
+      next
+    }
+    ok <- switch(
+      cnd$node,
+      compare = !isTRUE(cnd$colon) &&
+        cnd$op %in% c("<=", ">", ">=") &&
+        is_mono(cnd$lhs) &&
+        !has(cnd$rhs),
+      in_list = !isTRUE(cnd$negate) &&
+        is_mono(cnd$lhs) &&
+        !any(vapply(cnd$items, has, logical(1))),
+      between = !isTRUE(cnd$negate) &&
+        is_mono(cnd$lhs) &&
+        !has(cnd$lo) &&
+        !has(cnd$hi),
+      FALSE
+    )
+    if (!ok) {
+      fail("in a WHERE condition other than MONOTONIC() <=, >, >=, IN or BETWEEN values")
+    }
+  }
+  others <- c(list(q$having), q$group, lapply(q$order, `[[`, "expr"))
+  if (any(vapply(others, function(e) sql_tree_has(e, is_mono), logical(1)))) {
+    fail("in HAVING, GROUP BY or ORDER BY")
+  }
+  invisible()
+}
+
+# Does any node of an SQL syntax tree (including subqueries) satisfy `pred`?
+# An explicit stack, no recursion.
+sql_tree_has <- function(x, pred) {
+  stack <- list(x)
+  while (length(stack)) {
+    e <- stack[[length(stack)]]
+    stack[[length(stack)]] <- NULL
+    if (!is.list(e)) {
+      next
+    }
+    if (!is.null(e$node) && is.character(e$node) && isTRUE(pred(e))) {
+      return(TRUE)
+    }
+    kids <- Filter(is.list, unclass(e))
+    if (length(kids)) stack <- c(stack, unname(kids))
+  }
+  FALSE
+}
+
 # Execute one SQL statement.
 engine_sql <- function(eng, st) {
   rt <- rt_diag()
@@ -35,6 +145,7 @@ engine_sql <- function(eng, st) {
     abort_unsupported("a PROC SQL view of a member of a permanent library", st$line)
   }
   lib_prepare(eng, st)
+  sql_mono_gate(eng, st)
   switch(
     st$kind,
     select = sql_stmt_select(eng, st),

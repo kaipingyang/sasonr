@@ -154,6 +154,38 @@ test_that("MONOTONIC() >= and BETWEEN after other AND conditions, alone in the s
   expect_identical(trimws(r$work$q05$tag), c("t3", "t5"))
 })
 
+test_that("MONOTONIC() in statements and forms outside the known ones fails loud", {
+  for (q in c(
+    "delete from mt where x > 2 and monotonic() <= 2;",
+    "update mt set x = 0 where x > 2 and monotonic() <= 2;",
+    "update mt set x = monotonic() where x > 2;",
+    "insert into mt set g = 'Z', x = monotonic(), tag = 'n';",
+    "create table t as select * from mt; insert into t select * from mt where x > 1 and monotonic() <= 4;",
+    "create view v as select tag from mt where x > 1 and monotonic() <= 4;",
+    "create table t as select tag, monotonic() as m from mt where x > 2 and calculated m <= 2;",
+    "create table t as select tag from mt(where = (x > 1)) where monotonic() <= 2;",
+    "create table t as select tag from mt where x > 2 and monotonic() < 3;",
+    "create table t as select tag from mt where x > 2 and max(monotonic(), 0) <= 2;",
+    "create table t as select tag, sum(monotonic(), x) as s from mt where x > 2;",
+    "create table t as select tag, monotonic() + 1 as m from mt;",
+    "create table t as select tag from mt where x > 2 and monotonic() in (select x from mt);",
+    "create table t as select tag from mt a where exists (select 1 from mt b where b.x = a.x and monotonic() < 3);"
+  )) {
+    expect_error(run_so(so_mt10, "proc sql;", q, "quit;"), class = "sasonr_unsupported")
+  }
+  for (opt in c("inobs = 5", "outobs = 2")) {
+    expect_error(
+      run_so(
+        so_mt10,
+        paste0("proc sql ", opt, ";"),
+        "create table t as select monotonic() as m, tag from mt;",
+        "quit;"
+      ),
+      class = "sasonr_unsupported"
+    )
+  }
+})
+
 test_that("MONOTONIC() outside the SELECT list and the WHERE of one query fails loud", {
   for (q in c(
     "create table t as select g, x from mt group by g having x = max(x) and monotonic() <= 2;",
