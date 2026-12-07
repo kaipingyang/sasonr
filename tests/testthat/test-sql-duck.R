@@ -244,3 +244,13 @@ test_that("sessions share the DuckDB database, not their registrations", {
     duck_run(code, list(a = duck_table(30, seed = 2)), duck = FALSE)$work$b
   )
 })
+
+test_that("closing a session keeps the shared database open", {
+  code <- "proc sql; create table b as select * from a where x > 0; quit;"
+  duck_run(code, list(a = duck_table(10)))
+  drv <- sql_duck_db$drv
+  expect_true(DBI::dbIsValid(sql_duck_db$keep))
+  duck_run(code, list(a = duck_table(10)))
+  expect_identical(sql_duck_db$drv, drv)
+  expect_true(DBI::dbIsValid(sql_duck_db$keep))
+})

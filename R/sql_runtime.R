@@ -286,13 +286,15 @@ fn_table <- utils::modifyList(
 
 sql_duck_db <- new.env(parent = emptyenv())
 
+# (a connection of its own keeps the database open: closing the last
+# connection of a DuckDB database closes the database)
 sql_duck_driver <- function() {
-  drv <- sql_duck_db$drv
-  if (is.null(drv) || !DBI::dbIsValid(drv)) {
+  if (is.null(sql_duck_db$keep) || !DBI::dbIsValid(sql_duck_db$keep)) {
     drv <- suppressMessages(duckdb::duckdb(dbdir = ":memory:"))
+    sql_duck_db$keep <- DBI::dbConnect(drv)
     sql_duck_db$drv <- drv
   }
-  drv
+  sql_duck_db$drv
 }
 
 sql_duck <- function(eng) {
