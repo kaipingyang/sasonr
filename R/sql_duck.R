@@ -441,7 +441,9 @@ sql_duck_rows <- function(eng, plan, rel) {
     rlang::abort("internal error: the PROC SQL DuckDB plan does not read the table it was made for")
   }
   res <- sql_duck_get(eng, plan$sql, plan$params)
-  vctrs::vec_cast(res$r0, integer())
+  # (kept for the registration of the new table: sql_duck_reg_slice())
+  eng$sql_duck_keep <- vctrs::vec_cast(res$r0, integer())
+  eng$sql_duck_keep
 }
 
 # The rows of the join of the plan in their final order (sql_join_rels()):
@@ -571,7 +573,7 @@ sql_duck_forget <- function(session, name) {
   }
   if (!is.null(e$phys) && !is.null(sql$con)) {
     sql_duck_release_stmts(sql, e$phys)
-    try(duckdb::duckdb_unregister(sql$con, e$phys), silent = TRUE)
+    try(sql_duck_unregister(sql$con, e$phys), silent = TRUE)
   }
   rm(list = name, envir = reg)
   sql$reg_live <- sql$reg_live - 1L
@@ -649,7 +651,9 @@ sql_duck_reg_entry <- function(eng, name, vars) {
     env_append_vec(sql, "reg_queue", name)
   }
   new <- setdiff(vars, names(e$cols))
-  if (length(new) == 0L) {
+  # (columns taken over from the table it was selected from wait in the
+  # entry until it is first registered: sql_duck_reg_slice())
+  if (length(new) == 0L && !is.null(e$phys)) {
     return(e)
   }
   for (v in new) {
@@ -669,10 +673,65 @@ sql_duck_reg_entry <- function(eng, name, vars) {
   sql <- session$sql
   if (!is.null(e$phys)) {
     sql_duck_release_stmts(sql, e$phys)
-    try(duckdb::duckdb_unregister(con, e$phys), silent = TRUE)
+    try(sql_duck_unregister(con, e$phys), silent = TRUE)
   }
   sql$reg_n <- sql$reg_n + 1L
   e$phys <- paste0("sasonr_w", sql$reg_n)
-  duckdb::duckdb_register(con, e$phys, vctrs::new_data_frame(e$vecs, n = nrow(d)))
+  sql_duck_register(sql, con, e$phys, vctrs::new_data_frame(e$vecs, n = nrow(d)))
   e
+}
+
+# The registration of a table a WHERE statement selects from WORK member
+# `from` (rows `keep`, the new data frame `df`), from that member's
+# registration: each registered column the new table holds unchanged (the
+# values of those rows, as the R path stored them) takes the encoded values
+# of those rows; the encoding of a subset is the subset of the encoding
+# (trailing blanks removed per value, missing-value ranks per value, no new
+# byte, NA or subnormal).  Nothing is registered with DuckDB here: the
+# columns wait in the new member's entry until a statement reads it
+# (sql_duck_reg_entry()).  NULL when nothing can be taken over.
+sql_duck_reg_slice <- function(eng, from, keep, df) {
+  e <- eng$session$sql$reg[[from]]
+  if (is.null(e) || is.null(keep) || is.null(e$df) || nrow(df) != length(keep)) {
+    return(NULL)
+  }
+  src <- e$df
+  cols <- list()
+  vecs <- list(r0 = seq_len(length(keep)))
+  for (v in intersect(names(e$cols), names(df))) {
+    info <- e$cols[[v]]
+    if (!isTRUE(info$ok) || !identical(df[[v]], vctrs::vec_slice(src[[v]], keep))) {
+      next
+    }
+    j <- length(cols) + 1L
+    vecs[[paste0("c", j)]] <- vctrs::vec_slice(e$vecs[[paste0("c", info$j)]], keep)
+    if (info$mc) {
+      vecs[[paste0("m", j)]] <- vctrs::vec_slice(e$vecs[[paste0("m", info$j)]], keep)
+    }
+    info$j <- j
+    cols[[v]] <- info
+  }
+  if (!length(cols)) NULL else list(cols = cols, vecs = vecs)
+}
+
+# Give WORK member `name`, just stored, the registration columns of
+# sql_duck_reg_slice() (`slice`).
+sql_duck_reg_adopt <- function(eng, name, slice) {
+  session <- eng$session
+  d <- get0(name, envir = session$work, inherits = FALSE)
+  reg <- sql_duck_reg(session)
+  if (is.null(d) || !is.null(reg[[name]]) || grepl(".", name, fixed = TRUE)) {
+    return(invisible())
+  }
+  e <- new.env(parent = emptyenv())
+  e$addr <- rlang::obj_address(d)
+  e$df <- d
+  e$cols <- slice$cols
+  e$vecs <- slice$vecs
+  e$phys <- NULL
+  assign(name, e, envir = reg)
+  sql <- session$sql
+  sql$reg_live <- sql$reg_live + 1L
+  env_append_vec(sql, "reg_queue", name)
+  invisible()
 }

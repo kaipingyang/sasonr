@@ -373,10 +373,52 @@ sql_duck_api <- function() {
       for (k in names(fns)) {
         api[[k]] <- get(fns[[k]], envir = ns, inherits = FALSE)
       }
+      # registration of data frames (sql_duck_register())
+      reg <- c(register = "rapi_register_df", unregister = "rapi_unregister_df")
+      if (
+        all(vapply(reg, exists, logical(1), envir = ns, inherits = FALSE)) &&
+          identical(
+            names(formals(ns$rapi_register_df)),
+            c("conn", "name", "value", "convert_opts", "overwrite")
+          ) &&
+          identical(names(formals(ns$rapi_unregister_df)), c("conn", "name"))
+      ) {
+        for (k in names(reg)) {
+          api[[k]] <- get(reg[[k]], envir = ns, inherits = FALSE)
+        }
+      }
     }
     sql_duck_db$api <- api
   }
   if (isTRUE(api$ok)) api
+}
+
+# Register data frame `df` as `name` on the session's connection (`s`: its
+# SQL environment), and unregister it.  The frames registered here hold only
+# integer, double and ASCII character columns under ASCII names, for which
+# duckdb_register()'s conversions (UTF-8 names and strings, factors, POSIXlt)
+# change nothing: DuckDB's own call is made directly (its R wrapper costs
+# about as much as the registration).  Without that call (another version of
+# duckdb): duckdb_register().
+sql_duck_register <- function(s, con, name, df) {
+  api <- sql_duck_api()
+  if (is.null(api$register)) {
+    return(duckdb::duckdb_register(con, name, df))
+  }
+  if (is.null(s$reg_opts)) {
+    s$reg_opts <- api$convert(con@convert_opts, experimental = FALSE)
+  }
+  api$register(con@conn_ref, enc2utf8(name), df, s$reg_opts, FALSE)
+  invisible(TRUE)
+}
+
+sql_duck_unregister <- function(con, name) {
+  api <- sql_duck_api()
+  if (is.null(api$unregister)) {
+    return(duckdb::duckdb_unregister(con, name))
+  }
+  api$unregister(con@conn_ref, enc2utf8(name))
+  invisible(TRUE)
 }
 
 # Release the cached statements of a session (`s`: its SQL environment);
@@ -404,6 +446,7 @@ sql_duck_close <- function(sql) {
   sql_duck_release_stmts(sql)
   sql$stmts <- NULL
   sql$opts <- NULL
+  sql$reg_opts <- NULL
   if (!is.null(sql$con)) {
     # (a connection closed already, by garbage collection: no warning)
     if (DBI::dbIsValid(sql$con)) {

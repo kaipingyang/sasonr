@@ -454,6 +454,7 @@ sql_stmt_create <- function(eng, st) {
   plan <- sql_duck_route(eng, st)
   if (identical(plan$kind, "where")) {
     q$sql_duck <- plan
+    on.exit(eng$sql_duck_keep <- NULL, add = TRUE)
   } else if (identical(plan$kind, "join")) {
     eng$sql_duck_join <- plan
     on.exit(eng$sql_duck_join <- NULL, add = TRUE)
@@ -473,7 +474,15 @@ sql_stmt_create <- function(eng, st) {
   } else {
     tb$meta$sortedby <- sb
   }
+  # (the registered columns of the table read, cut to the rows selected: the
+  # new table's registration, sql_duck_reg_slice())
+  slice <- if (identical(plan$kind, "where")) {
+    sql_duck_reg_slice(eng, plan$table, eng$sql_duck_keep, tb$data)
+  }
   sql_store(eng, st$table, tb$data, tb$meta, ordered = known, sort_trust = TRUE)
+  if (!is.null(slice)) {
+    sql_duck_reg_adopt(eng, st$table, slice)
+  }
   sql_msg(
     eng,
     "sql.table_created",

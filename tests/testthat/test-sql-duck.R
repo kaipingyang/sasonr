@@ -163,9 +163,11 @@ test_that("several statements of one PROC SQL register a table version once", {
     "quit;"
   )
   duck_run(paste(code, collapse = "\n"), list(), session = s)
-  # a (x, then c: registered again with the added column), b1
+  # a (x, then c: registered again with the added column), b1; b2, b3 and c1
+  # hold the columns taken over from a and b1, not registered yet
   expect_identical(s$sql$reg_n, 3L)
-  expect_setequal(ls(s$sql$reg), c("a", "b1"))
+  expect_setequal(ls(s$sql$reg), c("a", "b1", "b2", "b3", "c1"))
+  expect_null(s$sql$reg$b2$phys)
   duck_run(paste(code, collapse = "\n"), list(), session = s)
   # b1 was replaced: registered again; a was not
   expect_identical(s$sql$reg_n, 4L)
@@ -552,7 +554,7 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
   n$reg <- 0L
   get_query <- DBI::dbGetQuery
   duck_get <- sql_duck_get
-  register <- duckdb::duckdb_register
+  register <- sql_duck_register
   local_mocked_bindings(
     dbGetQuery = function(conn, statement, ...) {
       n$query <- n$query + 1L
@@ -564,14 +566,11 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
     sql_duck_get = function(eng, sql, params = list()) {
       n$query <- n$query + 1L
       duck_get(eng, sql, params)
-    }
-  )
-  local_mocked_bindings(
-    duckdb_register = function(conn, name, df, ...) {
-      n$reg <- n$reg + 1L
-      register(conn, name, df, ...)
     },
-    .package = "duckdb"
+    sql_duck_register = function(s, con, name, df) {
+      n$reg <- n$reg + 1L
+      register(s, con, name, df)
+    }
   )
   a <- duck_table(40, seed = 5)
   b <- vctrs::vec_slice(duck_table(40, seed = 6), 1:20)
@@ -646,4 +645,31 @@ test_that("the row order of every DuckDB query is its ORDER BY, not the scan ord
   expect_same_paths(code, list(a = a, b = b, k = k))
   expect_length(sqls, length(stmts))
   expect_true(all(grepl("ORDER BY [^)]*$", sqls)))
+})
+
+test_that("a table selected by WHERE takes over the encoded columns of the table read", {
+  a <- duck_table(200, seed = 23)
+  code <- paste(
+    "proc sql;",
+    "create table t1 as select * from a where x >= 0;",
+    "create table t2 as select * from t1 where x > 0 and c ^= 'a';",
+    "create table t3 as select c, x from t2 where x > 1;",
+    "create table t3 as select * from t3 where c > ' ';",
+    "create table t4 as select * from t3 where x < 5;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_same_paths(code, list(a = a))
+  n <- 0L
+  info <- sql_duck_col_info
+  local_mocked_bindings(
+    sql_duck_col_info = function(x) {
+      n <<- n + 1L
+      info(x)
+    }
+  )
+  duck_run(code, list(a = a))
+  # x of a and c of t1 (the first two statements); the tables selected
+  # from them take those columns over
+  expect_identical(n, 2L)
 })
