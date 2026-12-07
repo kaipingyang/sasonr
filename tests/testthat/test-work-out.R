@@ -56,3 +56,34 @@ test_that("a session releases the kept values of a member replaced since", {
   sas_run("data a; set a; id = 0; run;", session = s)
   expect_false("a" %in% ls(s$work_out))
 })
+
+test_that("the kept values of a member replaced by a step go before the next step", {
+  s <- sas_session(list(a = work_out_df(), b = work_out_df()))
+  withr::defer(sas_session_close(s))
+  seen <- NULL
+  orig <- work_out_sweep
+  local_mocked_bindings(work_out_sweep = function(session, budget = 8L) {
+    orig(session, budget)
+    seen <<- c(seen, "a" %in% ls(session$work_out))
+  })
+  sas_run("data a; set a; id = 0; run; data c; set b; run; data d; set b; run;", session = s)
+  # before the first step A is kept; before the second it has been released
+  expect_identical(seen[1:2], c(TRUE, FALSE))
+  expect_true("b" %in% ls(s$work_out))
+})
+
+test_that("the release of kept values does constant work per step", {
+  s <- sas_session(stats::setNames(rep(list(work_out_df()), 40), paste0("m", 1:40)))
+  withr::defer(sas_session_close(s))
+  # one call looks at eight members, the next at the following eight
+  work_out_sweep(s)
+  expect_identical(s$work_out$.pos, 9L)
+  work_out_sweep(s)
+  expect_identical(s$work_out$.pos, 17L)
+  for (i in 1:3) {
+    work_out_sweep(s)
+  }
+  # a round is over: it starts again with the members still kept
+  expect_identical(s$work_out$.pos, 1L)
+  expect_length(s$work_out$.queue, 40L)
+})

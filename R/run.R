@@ -55,9 +55,43 @@ session_add_work <- function(session, work, attrs = "error") {
 work_out_set <- function(session, name, df, out) {
   if (length(out) && !all(vapply(out, is.null, logical(1)))) {
     session$work_out[[name]] <- list(df = df, cols = out)
+    env_append_vec(session$work_out, ".queue", name)
   } else if (!is.null(session$work_out[[name]])) {
     rm(list = name, envir = session$work_out)
   }
+  invisible()
+}
+
+# Release the kept values of members a step replaced or deleted (they hold
+# the values as they came in), before each step (engine_exec_steps(), with
+# sql_duck_sweep()).  Each call looks at `budget` kept members in turn: the
+# work per step is constant; the list of members is rebuilt once per round.
+work_out_sweep <- function(session, budget = 8L) {
+  wo <- session$work_out
+  q <- wo$.queue
+  if (is.null(wo) || !length(q)) {
+    return(invisible())
+  }
+  n <- length(q)
+  pos <- wo$.pos %||% 1L
+  for (i in seq_len(min(budget, n - pos + 1L))) {
+    name <- q[[pos]]
+    pos <- pos + 1L
+    w <- wo[[name]]
+    if (is.null(w)) {
+      next
+    }
+    d <- get0(name, envir = session$work, inherits = FALSE)
+    if (is.null(d) || !identical(rlang::obj_address(d), rlang::obj_address(w$df))) {
+      rm(list = name, envir = wo)
+    }
+  }
+  if (pos > n) {
+    # (a round is over: the members still kept, for the next one)
+    wo$.queue <- ls(wo)
+    pos <- 1L
+  }
+  wo$.pos <- pos
   invisible()
 }
 
@@ -660,6 +694,7 @@ engine_exec_steps <- function(eng, text, line) {
     # the DuckDB registrations of the WORK members the last step replaced or
     # deleted are released (sql_duck.R)
     sql_duck_sweep(eng$session)
+    work_out_sweep(eng$session)
     # a PROC SORT or PRINT step runs as its R call gives it (proc_api.R)
     if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) {
       step <- proc_ir_via_call(step)
