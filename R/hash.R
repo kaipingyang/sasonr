@@ -422,6 +422,7 @@ sas_rt_hiter_new <- function(h, .line = NULL) {
   it$kind <- "hiter"
   it$hash <- h
   it$cur <- NULL
+  it$pos <- NULL
   it$rc <- 0
   it$line <- .line
   h$iters <- c(h$iters, list(it))
@@ -483,7 +484,16 @@ hiter_call <- function(it, method, pdv, args) {
   if (is.null(it$cur) && method == "prev") {
     method <- "last"
   }
-  k <- if (is.null(it$cur)) NA_integer_ else match(it$cur, codes)
+  # the place of the current entry: the place kept from the last call while
+  # the entry is still there (key codes are unique, so codes[pos] == cur is
+  # the place match() finds); a search only after the set of keys changed
+  k <- if (is.null(it$cur)) {
+    NA_integer_
+  } else if (hiter_pos_valid(it, codes)) {
+    it$pos
+  } else {
+    hiter_search(it, codes)
+  }
   if (!is.null(it$cur) && is.na(k)) {
     abort_unsupported("a hash iterator whose current entry is no longer in its hash object", line)
   }
@@ -491,12 +501,24 @@ hiter_call <- function(it, method, pdv, args) {
   if (!length(codes) || pos < 1L || pos > length(codes)) {
     it$rc <- hash_rc_missing_key
     it$cur <- NULL
+    it$pos <- NULL
     return(pdv)
   }
   it$cur <- codes[pos]
+  it$pos <- pos
   e <- hash_get(h, it$cur)
   pdv <- pdv_set(pdv, e$data[h$data])
   pdv
+}
+
+# The place of the current entry of iterator `it` in `codes` (a search).
+hiter_search <- function(it, codes) match(it$cur, codes)
+
+# Whether the place kept in iterator `it` still holds its current entry in
+# `codes` (constant time).
+hiter_pos_valid <- function(it, codes) {
+  pos <- it$pos
+  !is.null(pos) && pos <= length(codes) && identical(codes[[pos]], it$cur)
 }
 
 #' The data set a hash object's OUTPUT method wrote (`name`), as a tibble

@@ -178,3 +178,55 @@ run;"
   m <- as.character(sas_log(r, echo = FALSE))
   expect_true(all(c("n1=0 v=1", "past=160038 v=3", "again=0 v=1", "p=160038 v=1") %in% m))
 })
+
+test_that("a full walk of a hash iterator keeps its place without searching", {
+  n_search <- 0L
+  local_mocked_bindings(hiter_search = function(it, codes) {
+    n_search <<- n_search + 1L
+    match(it$cur, codes)
+  })
+  walk <- function(n) {
+    sas_run(paste0(
+      "data _null_; length k 8 s 8; declare hash h(ordered: 'd'); ",
+      "h.definekey('k'); h.definedata('k'); h.definedone(); ",
+      "do k = 1 to ",
+      n,
+      "; h.add(); end; declare hiter hi('h'); s = 0; ",
+      "rc = hi.next(); do while (rc = 0); s + k; rc = hi.next(); end; ",
+      "rc = hi.last(); do while (rc = 0); s + k; rc = hi.prev(); end; put s=; run;"
+    ))
+  }
+  m <- as.character(sas_log(walk(200), echo = FALSE))
+  expect_true(paste0("s=", 2 * sum(1:200)) %in% m)
+  expect_identical(n_search, 0L)
+})
+
+test_that("a hash iterator finds its entry again after ADD and REPLACE during the walk", {
+  n_search <- 0L
+  local_mocked_bindings(hiter_search = function(it, codes) {
+    n_search <<- n_search + 1L
+    match(it$cur, codes)
+  })
+  r <- sas_run(
+    "data _null_; length k $4 v 8;
+  declare hash h(ordered: 'a'); h.definekey('k'); h.definedata('v'); h.definedone();
+  k = 'b'; v = 2; h.add(); k = 'd'; v = 4; h.add();
+  declare hiter hi('h');
+  rc = hi.next(); put 'n1=' v=;
+  k = 'a'; v = 1; h.add(); k = 'c'; v = 3; h.add();
+  rc = hi.next(); put 'n2=' v=;
+  k = 'c'; v = 30; h.replace();
+  rc = hi.next(); put 'n3=' v=;
+  rc = hi.prev(); put 'p1=' v=;
+  rc = hi.prev(); put 'p2=' v=;
+  rc = hi.prev(); put 'p3=' v=;
+  rc = hi.prev(); put 'p4=' rc v=;
+run;"
+  )
+  m <- as.character(sas_log(r, echo = FALSE))
+  expect_true(all(
+    c("n1=v=2", "n2=v=3", "n3=v=4", "p1=v=30", "p2=v=2", "p3=v=1", "p4=160038 v=1") %in% m
+  ))
+  # one search after the two ADDs; REPLACE of a key keeps the set of keys
+  expect_identical(n_search, 1L)
+})
