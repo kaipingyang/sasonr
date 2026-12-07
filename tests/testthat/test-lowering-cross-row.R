@@ -161,3 +161,43 @@ test_that("LAG/DIF calls under IF are translated in time linear in the step", {
   t2 <- tr_time(100)
   expect_lt(t2, 16 * max(t1, 0.05))
 })
+
+test_that("IF-THEN DO blocks of resets let baseline and LOCF carries vectorise", {
+  d <- l2_data()
+  d$x[c(8, 9)] <- c(sas_missing(".A"), sas_missing("._"))
+  d$fl <- ifelse(d$y > 6, "Y", "")
+  for (code in c(
+    "data o; set inp; by id; retain base locf; l = lag(x);
+       if first.id then do; base = .; locf = .; l = .; end;
+       if fl = 'Y' then base = x; if not missing(x) then locf = x;
+       chg = x - base; f = first.id; g = last.id; run;",
+    "data o; set inp; by id; retain base locf bc; length bc $ 3;
+       if first.id then do; base = x; bc = ''; end;
+       if fl = 'Y' then base = x; if not missing(x) then locf = x;
+       if fl = 'Y' then bc = c; chg = (x - base) * 100;
+       if x = .A then delete; run;",
+    "data o; set inp; by id; retain base;
+       if first.id and y > 2 then do; base = .; k = 1; end;
+       if fl = 'Y' then base = x; if last.id then output; run;"
+  )) {
+    expect_same_as_rows(code, "L2", d)
+  }
+})
+
+test_that("IF-THEN DO blocks and deletes that are not provably the same stay row by row", {
+  d <- l2_data()
+  d$fl <- ifelse(d$y > 6, "Y", "")
+  for (code in c(
+    # the condition reads a variable the block assigns
+    "data o; set inp; by id; retain base m 0;
+       if m = 0 then do; m = 1; base = .; end; if fl = 'Y' then base = x; run;",
+    # arithmetic in the condition (a missing-value NOTE on every evaluation)
+    "data o; set inp; by id; retain base;
+       if x + 1 > 0 then do; base = .; k = 1; end; if fl = 'Y' then base = x; run;",
+    # a DELETE between two assignments of the carried value
+    "data o; set inp; by id; retain base;
+       if first.id then base = .; if y = 3 then delete; if fl = 'Y' then base = x; run;"
+  )) {
+    expect_same_as_rows(code, "L3", d)
+  }
+})

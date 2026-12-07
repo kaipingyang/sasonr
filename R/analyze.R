@@ -2307,6 +2307,12 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
       an3$unrolled <- TRUE
       alt <- try_form(an3, "DO loops with constant bounds unrolled")
     }
+    sp <- if (is.null(alt)) split_if_do(an)
+    if (!is.null(sp)) {
+      an3 <- an
+      an3$stmts <- sp
+      alt <- try_form(an3, "IF-THEN DO blocks of assignments as one IF per assignment")
+    }
     if (!is.null(alt)) {
       an <- alt$an
       cls <- alt$cls

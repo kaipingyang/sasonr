@@ -86,7 +86,8 @@ test_that("baseline carry-forward (retain + first./condition) is L2 and equals L
        if first.usubjid then bvis = 'x'; if ablfl = 'Y' then bvis = 'B' || usubjid; run;",
     "data b; set adlb; by usubjid; retain base; if aval > 0; if first.usubjid then base = .;
        if ablfl = 'Y' then base = aval; chg = aval - base; if last.usubjid then output; run;",
-    "data b; set adlb; retain last_y; if ablfl = 'Y' then last_y = aval; run;"
+    "data b; set adlb; retain last_y; if ablfl = 'Y' then last_y = aval; run;",
+    "data b; set adlb; retain base; if ablfl = 'Y' then do; base = aval; end; run;"
   )
   for (code in codes) {
     auto <- sas_run(code, adlb)
@@ -106,8 +107,7 @@ test_that("carry-forward shapes that depend on state stay L3", {
     "data b; set adlb; by usubjid; retain base; x = base; if first.usubjid then base = aval; run;",
     "data b; set adlb; retain base; if ablfl = 'Y' then base = lag(aval); run;",
     "data b; set adlb; by usubjid; retain base; if first.usubjid then base = .; if aval > 6;
-       if ablfl = 'Y' then base = aval; run;",
-    "data b; set adlb; retain base; if ablfl = 'Y' then do; base = aval; end; run;"
+       if ablfl = 'Y' then base = aval; run;"
   )
   for (code in l3) {
     auto <- sas_run(code, adlb)

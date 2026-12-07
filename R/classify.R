@@ -854,6 +854,99 @@ before_read_move <- function(an) {
   list(stmts = stmts[c(rest[seq_len(at)], pre, rest[-seq_len(at)])], why = NULL)
 }
 
+# A top-level `if c then do; v1 = e1; ...; vk = ek; end;` (no ELSE, the block
+# only assignments to variables) as k statements `if c then vi = ei;`:
+#   if first.id then do; base = .; locf = .; end;
+#   -> if first.id then base = .; if first.id then locf = .;
+# Row by row both run the same assignments in the same order on the same rows
+# when evaluating c again gives the same value and has no effect of its own:
+# c reads none of v1..vk (cond_pure()). The assignments keep their nodes
+# (lines and columns of their NOTEs). Returns the statements, or NULL when no
+# statement is split.
+split_if_do <- function(an) {
+  stmts <- an$stmts
+  hit <- FALSE
+  out <- vector("list", length(stmts))
+  for (i in seq_along(stmts)) {
+    s <- stmts[[i]]
+    out[[i]] <- list(s)
+    if (
+      s$stmt != "if" ||
+        !is.null(s[["else"]]) ||
+        s$then$stmt != "do" ||
+        !identical(s$then$kind, "block") ||
+        length(s$then$body) == 0L
+    ) {
+      next
+    }
+    body <- s$then$body
+    if (
+      !all(vapply(
+        body,
+        function(b) identical(b$stmt, "assign") && identical(b$target$node, "var"),
+        NA
+      ))
+    ) {
+      next
+    }
+    targets <- vapply(body, function(b) b$target$name, "")
+    if (any(expr_reads(s$cond) %in% targets) || !cond_pure(s$cond, an)) {
+      next
+    }
+    hit <- TRUE
+    out[[i]] <- lapply(body, function(b) {
+      x <- s
+      x$then <- b
+      x
+    })
+  }
+  if (!hit) {
+    return(NULL)
+  }
+  vctrs::list_unchop(out, ptype = list(), name_spec = rlang::zap())
+}
+
+# Is evaluating condition `e` free of effects (no NOTE, no _ERROR_, no LAG/DIF
+# queue, no conversion)?  FIRST./LAST. and numeric variables, numeric or
+# character constants, comparisons of such operands of one type, MISSING() of
+# a variable, NOT, AND and OR of such conditions.
+cond_pure <- function(e, an) {
+  ty <- function(x) {
+    switch(
+      x$node,
+      num = ,
+      missing = "num",
+      str = "char",
+      var = {
+        if (startsWith(x$name, "first.") || startsWith(x$name, "last.")) {
+          "num"
+        } else {
+          t <- an$info[[x$name]]$type
+          if (is.character(t) && length(t) == 1L && t %in% c("num", "char")) t else NA_character_
+        }
+      },
+      NA_character_
+    )
+  }
+  switch(
+    e$node,
+    var = identical(ty(e), "num"),
+    unary = identical(e$op, "not") && cond_pure(e$arg, an),
+    binary = e$op %in% c("and", "or") && cond_pure(e$lhs, an) && cond_pure(e$rhs, an),
+    compare = !isTRUE(e$colon) &&
+      e$op %in% cmp_ops &&
+      !is.na(ty(e$lhs)) &&
+      identical(ty(e$lhs), ty(e$rhs)),
+    is_missing = !is.na(ty(e$lhs)),
+    call = identical(e$name, "missing") &&
+      is.null(e$lag) &&
+      length(e$args) == 1L &&
+      identical(e$args[[1]]$node, "var") &&
+      !is.na(ty(e$args[[1]])),
+    FALSE
+  )
+}
+
 has_lag_call <- function(e) {
   found <- FALSE
   walk_expr(e, function(x) if (x$node == "call" && !is.null(x$lag)) found <<- TRUE)

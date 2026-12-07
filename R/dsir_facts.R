@@ -802,13 +802,26 @@ dsir_level <- function(facts, an) {
         },
         ""
       )
+      # a DELETE (or subsetting IF) that can end the row after one
+      # assignment and before another: reachable from the first and not from
+      # the second (no back edges: assignments in loops are "no" above)
       dels <- names(blocks)[terms == "delete"]
       del_between <- length(defs) > 1 &&
+        length(dels) > 0 &&
         any(vapply(
           defs,
           function(k) {
             r <- reach(blk(k))
-            any(dels %in% r) && any(blk(setdiff(defs, k)) %in% r)
+            d_k <- dels[dels %in% r]
+            if (!length(d_k)) {
+              return(FALSE)
+            }
+            later <- setdiff(blk(setdiff(defs, k)), blk(k))
+            any(vapply(
+              later[later %in% r],
+              function(b2) !all(d_k %in% reach(b2)),
+              NA
+            ))
           },
           NA
         ))
