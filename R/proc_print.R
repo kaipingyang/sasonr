@@ -820,18 +820,21 @@ listing_base_print <- function(tb, ls) {
   }
   # a missing value of an unformatted number sits in the decimal point column
   miss_pad <- vapply(a$text, function(t) as.integer(t$dec %||% 0L), 1L)
-  cell <- function(j, s, field = TRUE) {
-    if (is.na(s) || !nzchar(s)) {
-      return(strrep(" ", widths[j]))
+  # the cells of column `j` for values `s` (a vector: a whole column at once)
+  cell <- function(j, s) {
+    out <- rep(strrep(" ", widths[j]), length(s))
+    ok <- which(!is.na(s) & nzchar(s))
+    if (!length(ok)) {
+      return(out)
     }
-    if (!field) {
-      return(text_pad_right(s, widths[j]))
+    v <- s[ok]
+    if (miss_pad[j] > 0L) {
+      m <- grepl("^(\\.[A-Z_]?|[A-Z_])$", v)
+      v[m] <- paste0(v[m], strrep(" ", miss_pad[j]))
     }
-    if (miss_pad[j] > 0L && grepl("^(\\.[A-Z_]?|[A-Z_])$", s)) {
-      s <- paste0(s, strrep(" ", miss_pad[j]))
-    }
-    f <- if (kind[j] == "c") text_pad_right(s, fws[j]) else text_pad_left(s, fws[j])
-    text_pad_right(paste0(strrep(" ", off[j]), f), widths[j])
+    f <- if (kind[j] == "c") text_pad_right(v, fws[j]) else text_pad_left(v, fws[j])
+    out[ok] <- text_pad_right(paste0(strrep(" ", off[j]), f), widths[j])
+    out
   }
   # the cells of columns `js` joined by the gaps after each but the last (a
   # line of blank values stays a line of the page: its blanks are kept)
@@ -876,12 +879,21 @@ listing_base_print <- function(tb, ls) {
     )
   }
   nr <- length(a$text[[1]]$values)
+  # the lines of the observations: each column padded once, one paste per line
   body_of <- function(js, gaps) {
-    vapply(
-      seq_len(nr),
-      function(i) line_of(vapply(js, function(j) cell(j, a$text[[j]]$values[i]), ""), gaps),
-      ""
-    )
+    if (nr == 0L) {
+      return(character())
+    }
+    pieces <- vector("list", 2L * length(js) - 1L)
+    pieces[seq(1L, by = 2L, length.out = length(js))] <- lapply(js, function(j) {
+      cell(j, a$text[[j]]$values)
+    })
+    if (length(js) > 1L) {
+      pieces[seq(2L, by = 2L, length.out = length(js) - 1L)] <- as.list(strrep(" ", gaps))
+    }
+    l <- do.call(paste0, pieces)
+    t <- chr_rtrim(l)
+    ifelse(nzchar(t), t, l)
   }
   if (!is.null(panels)) {
     # column panels, one after the other, a blank line between them
