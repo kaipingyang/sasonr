@@ -211,6 +211,7 @@ test_that("MONOTONIC() in statements and forms outside the known ones fails loud
     "create table t as select tag, monotonic() as m from mt where x > 2 and calculated m <= 2;",
     "create table t as select tag from mt(where = (x > 1)) where monotonic() <= 2;",
     "create table t as select tag from mt where x > 2 and monotonic() < 3;",
+    "create table t as select tag from mt where x > 2 and monotonic() <= x;",
     "create table t as select tag from mt where x > 2 and max(monotonic(), 0) <= 2;",
     "create table t as select tag, sum(monotonic(), x) as s from mt where x > 2;",
     "create table t as select tag, monotonic() + 1 as m from mt;",

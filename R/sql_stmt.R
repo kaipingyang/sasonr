@@ -29,8 +29,8 @@ sql_set_status <- function(eng, sqlobs, sqlrc = 0) {
 # as the argument of MAX() when the query has no WHERE), and at most once in
 # its WHERE clause, as the first operand of a top-level AND condition:
 # MONOTONIC() <=, >, >= value, MONOTONIC() IN (values) or MONOTONIC()
-# BETWEEN value AND value (values without MONOTONIC(), CALCULATED or a
-# subquery).  DISTINCT or GROUP BY together with WHERE, and ORDER BY of the
+# BETWEEN value AND value (values: numeric literals).  DISTINCT or GROUP BY
+# together with WHERE, and ORDER BY of the
 # MONOTONIC() item (by position or name), fail loud, as does any other use
 # (DELETE, UPDATE, INSERT, views, CALCULATED, subqueries, set operations,
 # joins, HAVING, GROUP BY, ORDER BY, nested expressions).  Further
@@ -68,10 +68,13 @@ sql_mono_gate <- function(eng, st) {
     fail("in a query with CALCULATED")
   }
   is_mono <- function(e) identical(e$node, "call") && identical(e$name, "monotonic")
-  # values compared with MONOTONIC(): no MONOTONIC(), CALCULATED or subquery
+  # values compared with MONOTONIC(): numeric literals (a node or a list of
+  # nodes)
   plain <- function(e) {
-    s <- sql_tree_scan(e)
-    s$mono == 0L && !s$calc && !s$subq
+    if (!is.null(e$node)) {
+      e <- list(e)
+    }
+    all(vapply(e, function(x) identical(x$node, "num"), logical(1)))
   }
   has_where <- !is.null(q$where)
   n_items <- 0L
