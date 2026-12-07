@@ -128,10 +128,15 @@ log_session_events <- function(s) {
 # `compact`: the echo in the compact layout (log_compact_items()).
 log_items <- function(ev, echo, compact = FALSE) {
   progs <- attr(ev, "programs") %||% list()
-  items <- list()
   subs <- unique(c(ev$submission, if (echo) as.integer(names(progs))))
-  for (sub in subs[!is.na(subs)]) {
-    e <- ev[ev$submission == sub, , drop = FALSE]
+  subs <- subs[!is.na(subs)]
+  # the rows of each submission, found once (not a scan of all events per
+  # submission)
+  rows <- split(seq_len(nrow(ev)), factor(ev$submission, levels = subs))
+  parts <- vector("list", length(subs))
+  for (j in seq_along(subs)) {
+    sub <- subs[j]
+    e <- vctrs::vec_slice(ev, rows[[j]])
     p <- progs[[as.character(sub)]]
     # an echo that is not implemented leaves the echo of the submission out
     # (the messages and PUT output stay, after a NOTE that says why)
@@ -155,8 +160,9 @@ log_items <- function(ev, echo, compact = FALSE) {
     } else if (!echo) {
       one <- log_sub_items(e, p, sub, FALSE)
     }
-    items <- c(items, one)
+    parts[[j]] <- one
   }
+  items <- unlist(parts, recursive = FALSE) %||% list()
   if (compact) log_compact_items(items) else items
 }
 
@@ -193,10 +199,18 @@ log_echo_unknown <- function(reason) {
 
 # The items of submission `sub` (its events `e`, its program `p`).
 log_sub_items <- function(e, p, sub, echo) {
-  items <- list()
+  # the items grow in place (env_append()); the columns of the events are
+  # read once (a column of a tibble per event and access costs a method call)
+  acc <- new.env(parent = emptyenv())
+  acc$items <- list()
   add <- function(type, step, sub, lines) {
-    items[[length(items) + 1L]] <<- list(type = type, step = step, sub = sub, lines = lines)
+    env_append(acc, "items", list(type = type, step = step, sub = sub, lines = lines))
   }
+  kind <- e$kind
+  estep <- e$step
+  esrc <- e$source_line
+  etext <- e$text
+  eargs <- e$args
   {
     lines <- if (echo && !is.null(p)) p$lines else character()
     marks <- if (length(lines)) log_markers(e, lines) else list()
@@ -232,8 +246,7 @@ log_sub_items <- function(e, p, sub, echo) {
       s <- line_steps(n, step)
       mk <- as.character(n) %in% names(marks)
       grp <- cumsum(c(TRUE, s[-1L] != s[-length(s)] | mk[-length(mk)]))
-      for (g in unique(grp)) {
-        w <- grp == g
+      for (w in split(seq_along(n), grp)) {
         idx <- n[w]
         cut <- unname(p$split[as.character(idx)])
         if (any(!is.na(cut) & as.character(idx) %in% names(marks))) {
@@ -244,46 +257,47 @@ log_sub_items <- function(e, p, sub, echo) {
         if (!is.null(m)) add("marker", s[w][1L], sub, m)
       }
     }
-    for (i in seq_len(nrow(e))) {
-      if (e$kind[i] == "echo" && !echo) {
+    for (i in seq_along(kind)) {
+      if (kind[i] == "echo" && !echo) {
         next
       }
-      n0 <- length(items)
-      echo_to(e$source_line[i], e$step[i])
+      n0 <- length(acc$items)
+      echo_to(esrc[i], estep[i])
       # the step ends on the line of its numbered messages (log_step_end_at())
-      k <- if (e$kind[i] == "echo" && length(items) == n0) log_step_end_at(items, e$step[i])
+      k <- if (kind[i] == "echo" && length(acc$items) == n0) log_step_end_at(acc$items, estep[i])
       if (!is.null(k)) {
-        blank <- list(type = "echo", step = e$step[i], sub = sub, lines = "")
+        items <- acc$items
+        blank <- list(type = "echo", step = estep[i], sub = sub, lines = "")
         for (m in rev(k)) {
           if (m == length(items) || items[[m + 1L]]$type != "echo") {
             items <- append(items, list(blank), after = m)
           }
         }
-        items <- append(items, list(blank), after = k[1L] - 1L)
+        acc$items <- append(items, list(blank), after = k[1L] - 1L)
         next
       }
-      if (echo && e$kind[i] == "warning" && log_warning_numbered(e$text[[i]])) {
+      if (echo && kind[i] == "warning" && log_warning_numbered(etext[[i]])) {
         log_echo_unknown("a numbered WARNING")
       }
       # an echoed line with an ERROR marker that is not a program line
       # (macro-generated text, a line of an included file; err_emit_error())
       # is a marker item; without the source echo it is left out
-      if (e$kind[i] == "put" && isTRUE(e$args[[i]]$gen_echo)) {
+      if (kind[i] == "put" && isTRUE(eargs[[i]]$gen_echo)) {
         if (echo) {
-          add("marker", e$step[i], sub, e$text[[i]])
+          add("marker", estep[i], sub, etext[[i]])
         }
         next
       }
-      add(e$kind[i], e$step[i], sub, e$text[[i]])
+      add(kind[i], estep[i], sub, etext[[i]])
       if (
-        echo && e$kind[i] == "error" && log_error_blank(e$text[[i]], st$label[st$step == e$step[i]])
+        echo && kind[i] == "error" && log_error_blank(etext[[i]], st$label[st$step == estep[i]])
       ) {
-        add("echo", e$step[i], sub, "")
+        add("echo", estep[i], sub, "")
       }
     }
-    echo_to(length(lines), if (nrow(e)) e$step[nrow(e)] else 0L)
+    echo_to(length(lines), if (length(kind)) estep[length(kind)] else 0L)
   }
-  items
+  acc$items
 }
 
 # The step's lines end on the line of its last numbered ERRORs (`items` so
@@ -608,8 +622,8 @@ log_view_html <- function(ev, echo, compact = FALSE) {
   )
   key <- vapply(items, function(it) paste(it$sub, it$step), "")
   grp <- cumsum(c(TRUE, key[-1] != key[-length(key)]))
-  for (g in unique(grp)) {
-    its <- items[grp == g]
+  for (w in split(seq_along(items), grp)) {
+    its <- items[w]
     sub <- its[[1]]$sub
     step <- its[[1]]$step
     st <- progs[[as.character(sub)]]$steps

@@ -237,3 +237,39 @@ test_that("the listing of a session is the listings of its submissions in order"
     c(as.character(attr(r1, "listing_pages")), as.character(attr(r2, "listing_pages")))
   )
 })
+
+test_that("a log view reads each event once, whatever the number of submissions", {
+  seen <- function(n) {
+    rows <- 0L
+    orig <- sasonr:::log_sub_items
+    testthat::local_mocked_bindings(
+      log_sub_items = function(e, p, sub, echo) {
+        rows <<- rows + nrow(e)
+        orig(e, p, sub, echo)
+      }
+    )
+    ss <- sas_session()
+    for (k in seq_len(n)) {
+      sas_run("data _null_; put 'x'; run;", session = ss)
+    }
+    ev <- sasonr:::log_session_events(ss)
+    # (each run built the log of its own result too)
+    rows <- 0L
+    sas_log(ss, echo = FALSE)
+    c(rows = rows, events = nrow(ev))
+  }
+  for (n in c(5L, 20L)) {
+    v <- seen(n)
+    expect_identical(v[["rows"]], v[["events"]])
+  }
+})
+
+test_that("the HTML view keeps one block per step in order", {
+  r <- run_notes(paste(rep("data a; x = 1; put x=; run;", 3), collapse = "\n"))
+  h <- sas_log(r, "html")
+  expect_identical(lengths(regmatches(h, gregexpr("<details", h, fixed = TRUE))), 3L)
+  expect_identical(
+    regmatches(h, gregexpr("DATA step \\(line [0-9]+\\)", h))[[1]],
+    c("DATA step (line 1)", "DATA step (line 2)", "DATA step (line 3)")
+  )
+})
