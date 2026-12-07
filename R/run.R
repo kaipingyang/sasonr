@@ -2393,14 +2393,16 @@ lst_add_footnotes <- function(pages, foot, o) {
   # a page mark (lst_page_mark(): the FORMDLIM= line or the form feed of
   # FORMDLIM='') is not a line of the page
   mark <- startsWith(pages, "\f")
-  grp <- cumsum(mark)
-  out <- list()
-  for (g in unique(grp)) {
-    pg <- pages[grp == g]
-    head <- if (mark[which(grp == g)[1]]) pg[1] else character()
+  # the pages split once (not a search of all lines per page)
+  by_page <- split(seq_along(pages), cumsum(mark))
+  out <- vector("list", length(by_page))
+  for (k in seq_along(by_page)) {
+    i <- by_page[[k]]
+    pg <- pages[i]
+    head <- if (mark[i[1]]) pg[1] else character()
     body <- if (length(head)) pg[-1] else pg
     pad <- ps - length(body) - length(foot)
-    out[[length(out) + 1L]] <- c(head, body, rep("", max(pad, 0L)), foot)
+    out[[k]] <- c(head, body, rep("", max(pad, 0L)), foot)
   }
   unlist(out)
 }

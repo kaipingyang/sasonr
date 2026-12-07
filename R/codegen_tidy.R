@@ -2344,6 +2344,32 @@ rd_name <- function(base, r) {
 
 pdv_ref <- function(v) rlang::call2("$", rlang::sym("pdv"), rlang::sym(v))
 assign_lang <- function(target, value) rlang::call2("<-", target, value)
+
+# The lines `value` appended to the sink `sink` (".log", ".fput") of a PUT
+# statement that runs once per row: unnamed lines grow the vector in place
+# (`x[length(x) + i] <- v`, the same result as `x <- c(x, v)`, which copied
+# the whole sink every row: time n^2 in the lines written); lines with names
+# (the messages of a PDV dump) are combined with c() as before.
+sink_append_langs <- function(sink, value) {
+  s <- rlang::sym(sink)
+  list(
+    assign_lang(quote(.sas_put), value),
+    rlang::call2(
+      "if",
+      quote(is.null(names(.sas_put))),
+      rlang::call2(
+        "<-",
+        rlang::call2(
+          "[",
+          s,
+          rlang::call2("+", rlang::call2("length", s), quote(seq_along(.sas_put)))
+        ),
+        quote(.sas_put)
+      ),
+      assign_lang(s, rlang::call2("c", s, quote(.sas_put)))
+    )
+  )
+}
 brace <- function(body) rlang::call2("{", !!!body)
 err_sync <- function() quote(sas_rt_err_sync(pdv))
 
@@ -2619,21 +2645,14 @@ gen_row_stmt1 <- function(s, cx) {
       }
       output_langs(targets)
     },
-    put = if (length(s$items) == 1L && identical(s$items[[1]]$kind, "all")) {
-      list(assign_lang(
-        rlang::sym(cx$sink),
-        rlang::call2(
-          "c",
-          rlang::sym(cx$sink),
-          rlang::call2("sas_rt_put_all", quote(pdv), quote(.st))
-        )
-      ))
-    } else {
-      list(assign_lang(
-        rlang::sym(cx$sink),
-        rlang::call2("c", rlang::sym(cx$sink), put_line_lang(s, cx))
-      ))
-    },
+    put = sink_append_langs(
+      cx$sink,
+      if (length(s$items) == 1L && identical(s$items[[1]]$kind, "all")) {
+        rlang::call2("sas_rt_put_all", quote(pdv), quote(.st))
+      } else {
+        put_line_lang(s, cx)
+      }
+    ),
     call = if (s$routine %in% c("missing", "sortn", "sortc")) {
       gen_row_call_vars(s, cx)
     } else if (s$routine == "execute") {

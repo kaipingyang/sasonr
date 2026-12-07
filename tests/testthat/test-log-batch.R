@@ -290,3 +290,55 @@ test_that("the HTML view keeps one block per step in order", {
     c("DATA step (line 1)", "DATA step (line 2)", "DATA step (line 3)")
   )
 })
+
+test_that("a PUT statement appends to the step's log lines as c() does", {
+  code <- sasonr:::sink_append_langs(".log", quote(value))
+  run <- function(log, value) {
+    env <- new.env()
+    env$.log <- log
+    env$value <- value
+    for (e in code) {
+      eval(e, env)
+    }
+    env$.log
+  }
+  cases <- list(
+    list(character(), "a"),
+    list(character(), c("a", "b")),
+    list(c("x", "y"), character()),
+    list(c(msg = "NOTE: m"), "a"),
+    list(c("x"), c(msg = "WARNING: w", "x=1")),
+    list(c(msg = "NOTE: m", "p"), c("a", "b"))
+  )
+  for (cs in cases) {
+    expect_identical(run(cs[[1]], cs[[2]]), c(cs[[1]], cs[[2]]))
+  }
+})
+
+test_that("PUT lines grow the step's log lines in place, not by a copy per row", {
+  code <- sasonr:::sink_append_langs(".log", quote("line"))
+  env <- new.env()
+  env$.log <- character()
+  n <- 2000L
+  addr <- character(n)
+  for (k in seq_len(n)) {
+    for (e in code) {
+      eval(e, env)
+    }
+    addr[k] <- rlang::obj_address(env$.log)
+  }
+  expect_identical(length(env$.log), n)
+  # a copy per line would give every line a new vector
+  expect_lt(length(unique(addr)), n %/% 4L)
+})
+
+test_that("FOOTNOTE lines fill each listing page, the pages found once", {
+  o <- list(pagesize = 6, center = FALSE, linesize = 20L)
+  pages <- c("\fp1", "a", "b", "\fp2", "c")
+  expect_identical(
+    sasonr:::lst_add_footnotes(pages, "F", o),
+    c("\fp1", "a", "b", "", "", "", "F", "\fp2", "c", "", "", "", "", "F")
+  )
+  expect_identical(sasonr:::lst_add_footnotes(c("a", "b"), "F", o), c("a", "b", "", "", "", "F"))
+  expect_null(sasonr:::lst_add_footnotes(character(), "F", o))
+})
