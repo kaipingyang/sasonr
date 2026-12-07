@@ -2005,6 +2005,9 @@ apply_user_fmt <- function(x, uf, fmt) {
     return(apply_user_fmt_each(x, uf, fmt))
   }
   id <- value_group_id(x)
+  if (is.null(id)) {
+    return(apply_user_fmt_each(x, uf, fmt))
+  }
   first <- which(!duplicated(id))
   if (length(first) == length(x)) {
     return(apply_user_fmt_each(x, uf, fmt))
@@ -2013,17 +2016,22 @@ apply_user_fmt <- function(x, uf, fmt) {
 }
 
 # Group ids (1, 2, ... in order of first appearance) of values that are the
-# same: character values compare as strings, numeric values by their bits (so
-# special missing values .A-.Z and ._ and negative zero stay apart).
+# same, keyed as fn_dd_key() keys them: numeric values by their bits (so
+# special missing values .A-.Z and ._ and negative zero stay apart),
+# character values by their text and their declared encoding (a latin1 and a
+# UTF-8 value of the same text stay apart, each written with its own bytes).
+# NULL for character values marked "bytes": they are written one by one.
 value_group_id <- function(x) {
-  if (is.character(x)) {
-    attributes(x) <- NULL
-    id <- vctrs::vec_group_id(x)
-  } else {
-    bits <- readBin(writeBin(as.double(x), raw()), "integer", n = 2L * length(x))
-    odd <- c(TRUE, FALSE)
-    id <- vctrs::vec_group_id(data.frame(a = bits[odd], b = bits[!odd]))
+  if (!is.character(x)) {
+    x <- as.double(x)
   }
+  attributes(x) <- NULL
+  key <- fn_dd_key(x)
+  if (is.null(key)) {
+    return(NULL)
+  }
+  names(key) <- paste0("k", seq_along(key))
+  id <- vctrs::vec_group_id(vctrs::new_data_frame(key, n = length(x)))
   attributes(id) <- NULL
   id
 }

@@ -52,3 +52,24 @@ test_that("each distinct value is matched against the entries once", {
     expect_identical(n, 3L)
   })
 })
+
+test_that("latin1 and UTF-8 values are grouped apart; values marked bytes are not grouped", {
+  l1 <- "\xe9"
+  Encoding(l1) <- "latin1"
+  u1 <- enc2utf8(l1)
+  b1 <- "\xe9"
+  Encoding(b1) <- "bytes"
+  expect_identical(value_group_id(c(u1, l1, u1, "a", l1)), c(1L, 2L, 1L, 3L, 2L))
+  expect_null(value_group_id(c(b1, "a", b1)))
+  old <- options(sasonr.strict = FALSE)
+  on.exit(options(old))
+  s <- sas_session()
+  on.exit(sas_session_close(s), add = TRUE)
+  invisible(sas_run("proc format; value $tf 'M' = 'Male'; run;", session = s))
+  with_fmt_catalog(sas_settings(s)$formats, {
+    # (text outside ASCII is outside the exact domain of PUT: a warning)
+    out <- suppressWarnings(sas_format(c(u1, l1, u1, l1, "M"), list(name = "tf", char = TRUE)))
+    e_txt <- as.raw(c(0xc3, 0xa9, 0x20, 0x20, 0x20))
+    expect_identical(lapply(out, charToRaw), list(e_txt, e_txt, e_txt, e_txt, charToRaw("Male")))
+  })
+})
