@@ -42,7 +42,11 @@ registry_cache <- new.env(parent = emptyenv())
 #'   types and default widths of the SAS 9.4 inventory.
 #' @keywords internal
 sas_feature_registry <- function(kind = c("functions", "formats")) {
-  kind <- rlang::arg_match(kind)
+  # (asked about every call of every step: no argument matching for the two
+  # names)
+  if (!(identical(kind, "functions") || identical(kind, "formats"))) {
+    kind <- rlang::arg_match(kind)
+  }
   if (is.null(registry_cache[[kind]])) {
     f <- system.file("registry", paste0(kind, ".csv"), package = "sasonr")
     registry_cache[[kind]] <- if (nzchar(f)) {
@@ -62,9 +66,40 @@ sas_feature_registry <- function(kind = c("functions", "formats")) {
 # Status of one feature: "supported", "partial", "approximate", "unsupported",
 # "not_comparable" or NA (not in the registry).
 feature_status <- function(kind, name) {
-  reg <- sas_feature_registry(if (kind == "function") "functions" else "formats")
+  file <- if (kind == "function") "functions" else "formats"
+  reg <- sas_feature_registry(file)
+  i <- registry_row(file, kind, name)
+  if (!is.null(i)) {
+    return(if (is.na(i)) NA_character_ else reg$status[[i]])
+  }
   hit <- reg$status[toupper(reg$name) == toupper(name) & reg$kind == kind]
   if (length(hit)) hit[1] else NA_character_
+}
+
+# The first row of registry `file` ("functions", "formats") of a feature: of
+# kind `kind` with the name `name` in any case, or (`kind` NULL) with the
+# name `toupper(name)` as written.  NA when there is none; NULL when the
+# lookup must scan the registry (a missing name or kind in the registry, or
+# `name` not one non-empty string).  The analyzer asks about every call of
+# every step: one hash lookup instead of a scan of the registry each time.
+registry_row <- function(file, kind, name) {
+  if (!is.character(name) || length(name) != 1L || is.na(name) || !nzchar(name)) {
+    return(NULL)
+  }
+  id <- paste0(file, if (is.null(kind)) ":name" else ":kind")
+  ix <- registry_cache[[id]]
+  if (is.null(ix)) {
+    reg <- sas_feature_registry(file)
+    if (anyNA(reg$name) || (!is.null(kind) && anyNA(reg$kind))) {
+      return(NULL)
+    }
+    key <- if (is.null(kind)) reg$name else paste(reg$kind, toupper(reg$name))
+    keep <- !duplicated(key) & nzchar(key)
+    ix <- list2env(as.list(stats::setNames(which(keep), key[keep])), parent = emptyenv())
+    registry_cache[[id]] <- ix
+  }
+  key <- if (is.null(kind)) toupper(name) else paste(kind, toupper(name))
+  ix[[key]] %||% NA_integer_
 }
 
 # Registry name of a format/informat specification: "w.d" (no name, numeric),
@@ -84,7 +119,14 @@ feature_gated <- function(status) {
 # Contexts in which a function is supported ("data", "where", "sql", "sysfunc", "statement").
 feature_contexts <- function(name) {
   reg <- sas_feature_registry("functions")
-  hit <- reg$contexts[toupper(reg$name) == toupper(name) & reg$kind == "function"]
+  i <- registry_row("functions", "function", name)
+  hit <- if (is.null(i)) {
+    reg$contexts[toupper(reg$name) == toupper(name) & reg$kind == "function"]
+  } else if (is.na(i)) {
+    character()
+  } else {
+    reg$contexts[[i]]
+  }
   if (!length(hit) || is.na(hit[1])) {
     return(character())
   }
@@ -267,7 +309,14 @@ strict_gate <- function(what, line = NULL, feature = what, fields = list()) {
 # listed type repeats.  NULL when the function is not in the registry.
 registry_arg_types <- function(name, n) {
   reg <- sas_feature_registry("functions")
-  ty <- reg$sas_arg_types[reg$name == toupper(name)]
+  i <- registry_row("functions", NULL, name)
+  ty <- if (is.null(i)) {
+    reg$sas_arg_types[reg$name == toupper(name)]
+  } else if (is.na(i)) {
+    character()
+  } else {
+    reg$sas_arg_types[[i]]
+  }
   if (!length(ty) || is.na(ty[1]) || !nzchar(ty[1])) {
     return(NULL)
   }
@@ -284,11 +333,14 @@ registry_arg_types <- function(name, n) {
 # unlimited), or NULL when the function is not in the registry.
 registry_arg_counts <- function(name) {
   reg <- sas_feature_registry("functions")
-  r <- reg[reg$name == toupper(name), , drop = FALSE]
-  if (!nrow(r) || is.na(r$sas_minarg[1]) || !nzchar(r$sas_minarg[1])) {
+  i <- registry_row("functions", NULL, name)
+  if (is.null(i)) {
+    i <- which(reg$name == toupper(name))[1]
+  }
+  if (is.na(i) || is.na(reg$sas_minarg[[i]]) || !nzchar(reg$sas_minarg[[i]])) {
     return(NULL)
   }
-  c(as.numeric(r$sas_minarg[1]), suppressWarnings(as.numeric(r$sas_maxarg[1])))
+  c(as.numeric(reg$sas_minarg[[i]]), suppressWarnings(as.numeric(reg$sas_maxarg[[i]])))
 }
 
 # Default width of a format or informat used without a width

@@ -79,6 +79,14 @@ sas_lex <- function(text, lossless = FALSE) {
   if (isTRUE(lossless)) {
     return(sas_tokens(text))
   }
+  lex_tokens(text)
+}
+
+# The tokens of `text` whose first line is program line `first_line`: the
+# tokens (and the line numbers of the messages) of `text` after
+# `first_line - 1` line feeds, without scanning those line feeds (a chunk late
+# in a long program would otherwise cost time proportional to its line).
+lex_tokens <- function(text, first_line = 1L) {
   text <- paste(text, collapse = "\n")
   cp <- utf8ToInt(src_utf8(text))
   cp <- cp[cp != 13L] # normalise CRLF
@@ -93,7 +101,7 @@ sas_lex <- function(text, lossless = FALSE) {
   }
 
   is_nl <- cp == 10L
-  line_of <- cumsum(c(1L, is_nl))[seq_len(n)]
+  line_of <- cumsum(c(as.integer(first_line), is_nl))[seq_len(n)]
   last_nl <- cummax(ifelse(is_nl, seq_len(n), 0L))
   col_of <- seq_len(n) - c(0L, last_nl)[seq_len(n)]
 

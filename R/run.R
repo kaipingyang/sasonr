@@ -562,7 +562,7 @@ engine_exec_steps <- function(eng, text, line) {
   # (its source, for the echo)
   prog <- eng$prog_override %||%
     parse_program(
-      paste0(strrep("\n", max(0L, line - 1L)), text),
+      chunk_tokens(eng, text, line),
       resolved = TRUE,
       sql_open = eng$sql_open,
       recover = identical(eng$on_error, "sas"),

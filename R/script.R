@@ -253,7 +253,7 @@ script_open_code <- function(eng, text, line, end = FALSE) {
   # that the macro processor consumed: it begins at its first token
   first <- line
   if (!end) {
-    ct <- tryCatch(sas_lex(text), error = function(e) NULL)
+    ct <- chunk_lex_first(eng, text)
     # a chunk of comments only covers no line
     if (!is.null(ct) && !nrow(ct)) {
       return(invisible())
@@ -288,6 +288,36 @@ script_open_code <- function(eng, text, line, end = FALSE) {
   last <- if (inside) line else line + mp_count_nl(text)
   eng$script_upto <- max(eng$script_upto %||% 0L, last)
   invisible()
+}
+
+# The tokens of chunk `text` (lines counted from 1), NULL when it does not
+# scan.  They are kept for the parse of the same chunk (chunk_tokens()) when
+# the scan raised no condition, so a chunk is scanned once.
+chunk_lex_first <- function(eng, text) {
+  eng$chunk_lex <- NULL
+  quiet <- TRUE
+  tok <- tryCatch(
+    withCallingHandlers(lex_tokens(text), condition = function(c) quiet <<- FALSE),
+    error = function(e) NULL
+  )
+  if (quiet && !is.null(tok)) {
+    eng$chunk_lex <- list(text = text, tok = tok)
+  }
+  tok
+}
+
+# The tokens of chunk `text` whose first line is program line `line`: those
+# chunk_lex_first() kept for the same text, its lines moved, or a new scan.
+chunk_tokens <- function(eng, text, line) {
+  first <- as.integer(max(0L, line - 1L)) + 1L
+  ck <- eng$chunk_lex
+  eng$chunk_lex <- NULL
+  if (!is.null(ck) && identical(ck$text, text)) {
+    tok <- ck$tok
+    tok$line <- tok$line + (first - 1L)
+    return(tok)
+  }
+  lex_tokens(text, first)
 }
 
 # The text of `lines` from (l1, c1) to (l2, c2), the end exclusive.

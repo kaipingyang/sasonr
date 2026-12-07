@@ -707,6 +707,16 @@ dsir_succ <- function(t) {
   switch(t$term, jump = t$to, branch = unique(c(t$true, t$false)), character())
 }
 
+# The sites of a step without LAG/DIF calls (most steps): built once, not a
+# new data frame for every step.
+dsir_lag_sites_none <- data.frame(
+  id = integer(),
+  fn = character(),
+  n = integer(),
+  block = character(),
+  stringsAsFactors = FALSE
+)
+
 #' LAG/DIF call sites of the blocks
 #'
 #' A site is a call the analyser numbered (`e$site`, `e$lag`), found in the
@@ -735,13 +745,7 @@ dsir_lag_sites <- function(blocks) {
     if (identical(b$term$term, "branch")) walk(b$term$cond, b$id)
   }
   if (!length(acc)) {
-    return(data.frame(
-      id = integer(),
-      fn = character(),
-      n = integer(),
-      block = character(),
-      stringsAsFactors = FALSE
-    ))
+    return(dsir_lag_sites_none)
   }
   out <- vctrs::vec_rbind(!!!acc)
   out <- out[!duplicated(out$id), ]
