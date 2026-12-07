@@ -158,16 +158,10 @@ transpose_step_spec <- function(step, meta, last) {
 # A SAS variable name from an ID value: invalid characters become `_`, a
 # leading digit gets a `_` in front, at most 32 characters.
 transpose_valid_name <- function(s) {
-  ch <- strsplit(s, "")[[1]]
-  ok <- grepl("[A-Za-z0-9_]", ch)
-  ch[!ok] <- "_"
-  s <- paste(ch, collapse = "")
-  if (!nzchar(s)) {
-    s <- "_"
-  }
-  if (grepl("^[0-9]", s)) {
-    s <- paste0("_", s)
-  }
+  s <- gsub("[^A-Za-z0-9_]", "_", s)
+  s[!nzchar(s)] <- "_"
+  lead <- grepl("^[0-9]", s)
+  s[lead] <- paste0("_", s[lead])
   substr(s, 1L, 32L)
 }
 
@@ -220,44 +214,57 @@ transpose_compute <- function(df, sp, settings) {
   } else {
     8L
   }
-  # new column names (in order of first appearance)
-  new_cols <- character()
-  new_disp <- character()
-  new_labels <- list()
-  rows_out <- list()
   has_label <- any(vapply(vars, function(v) !is.null(info[[v]]$label), TRUE))
-  for (g in groups) {
+  # the text of the ID variables: each formatted once over the values that
+  # are not missing
+  id_miss <- lapply(sp$id, function(v) sas_is_missing(df[[v]]))
+  id_bad <- lapply(sp$id, function(v) {
+    x <- df[[v]]
+    if (!info[[v]]$char && is.null(info[[v]]$fmt)) {
+      !is.na(x) & (x < 0 | x != trunc(x))
+    } else {
+      rep(FALSE, length(x))
+    }
+  })
+  id_txt <- lapply(seq_along(sp$id), function(k) {
+    v <- sp$id[k]
+    t <- character(nrow(df))
+    ok <- which(!id_miss[[k]])
+    t[ok] <- proc_value_text(df[[v]][ok], info[[v]])
+    t
+  })
+  pre <- sp$prefix %||% ""
+  suf <- sp$suffix %||% ""
+  dup_where <- if (length(sp$by) > 0) "same BY group." else "input data set."
+  n_rows_g <- integer(length(groups))
+  grp_nm <- vector("list", length(groups))
+  grp_disp <- vector("list", length(groups))
+  for (gi in seq_along(groups)) {
+    g <- groups[[gi]]
     n_g <- length(g)
     if (length(sp$id) > 0) {
-      ids <- vapply(
-        seq_len(n_g),
-        function(j) {
-          r <- g[j]
-          parts <- vapply(
-            sp$id,
-            function(v) {
-              x <- df[[v]][r]
-              if (sas_is_missing(x)) {
-                abort_unsupported("a missing value of an ID variable")
-              }
-              t <- proc_value_text(x, info[[v]])
-              if (!info[[v]]$char && is.null(info[[v]]$fmt) && (x < 0 || x != trunc(x))) {
-                abort_unsupported("a negative or non-integer numeric ID value without a format")
-              }
-              t
-            },
-            ""
-          )
-          paste(parts, collapse = sp$delimiter)
-        },
-        ""
-      )
-      nm_disp <- vapply(
-        ids,
-        function(s) transpose_valid_name(paste0(sp$prefix %||% "", s, sp$suffix %||% "")),
-        "",
-        USE.NAMES = FALSE
-      )
+      # the first ID value (row by row, ID variable by ID variable) that is
+      # missing or a negative or non-integer number without a format
+      if (n_g > 0) {
+        err <- matrix(0L, n_g, length(sp$id))
+        for (k in seq_along(sp$id)) {
+          err[, k] <- ifelse(id_miss[[k]][g], 1L, ifelse(id_bad[[k]][g], 2L, 0L))
+        }
+        e1 <- t(err)[t(err) > 0L]
+        if (length(e1)) {
+          if (e1[1] == 1L) {
+            abort_unsupported("a missing value of an ID variable")
+          }
+          abort_unsupported("a negative or non-integer numeric ID value without a format")
+        }
+      }
+      nm_disp <- if (n_g > 0) {
+        parts <- lapply(id_txt, function(t) t[g])
+        ids <- do.call(paste, c(parts, list(sep = sp$delimiter)))
+        transpose_valid_name(paste0(pre, ids, suf))
+      } else {
+        character()
+      }
     } else {
       nm_disp <- if (n_g > 0) {
         paste0(sp$prefix %||% "COL", seq_len(n_g), sp$suffix %||% "")
@@ -274,28 +281,16 @@ transpose_compute <- function(df, sp, settings) {
           "The ID value \"",
           nm_disp[dup][1],
           "\" occurs twice in the ",
-          if (length(sp$by) > 0) "same BY group." else "input data set."
+          dup_where
         ))
       }
       events <- c(
         events,
-        paste0(
-          "WARNING: The ID value \"",
-          nm_disp[dup][1],
-          "\" occurs twice in the ",
-          if (length(sp$by) > 0) "same BY group." else "input data set."
-        )
+        paste0("WARNING: The ID value \"", nm_disp[dup][1], "\" occurs twice in the ", dup_where)
       )
     }
-    for (j in seq_along(nm)) {
-      if (!nm[j] %in% new_cols) {
-        new_cols <- c(new_cols, nm[j])
-        new_disp <- c(new_disp, nm_disp[j])
-        if (length(sp$idlabel) > 0) {
-          new_labels[[nm[j]]] <- proc_value_text(df[[sp$idlabel]][g[j]], info[[sp$idlabel]])
-        }
-      }
-    }
+    grp_nm[[gi]] <- nm
+    grp_disp[[gi]] <- nm_disp
     n_rows <- max(
       length(vars),
       if (length(sp$copy) > 0) n_g else 0L,
@@ -304,32 +299,32 @@ transpose_compute <- function(df, sp, settings) {
     if (length(vars) == 0 && length(sp$copy) == 0) {
       n_rows <- 0L
     }
-    for (i in seq_len(n_rows)) {
-      r <- list()
-      for (v in sp$by) {
-        r[[v]] <- if (n_g > 0) df[[v]][g[1]] else NULL
-      }
-      for (v in sp$copy) {
-        r[[v]] <- if (i <= n_g) df[[v]][g[i]] else (if (info[[v]]$char) "" else NA_real_)
-      }
-      if (i <= length(vars)) {
-        v <- vars[i]
-        r$.name <- info[[v]]$disp
-        r$.label <- info[[v]]$label %||% ""
-        vals <- value_of(v, g)
-        cells <- list()
-        for (j in seq_len(n_g)) {
-          cells[[nm[j]]] <- vals[j]
-        }
-        r$.cells <- cells
-      } else {
-        r$.name <- ""
-        r$.label <- ""
-        r$.cells <- list()
-      }
-      rows_out[[length(rows_out) + 1L]] <- r
-    }
+    n_rows_g[gi] <- n_rows
   }
+  # new column names (in order of first appearance)
+  all_nm <- vctrs::list_unchop(grp_nm, ptype = character())
+  all_disp <- vctrs::list_unchop(grp_disp, ptype = character())
+  first <- which(!duplicated(all_nm))
+  new_cols <- all_nm[first]
+  new_disp <- all_disp[first]
+  new_labels <- list()
+  if (length(sp$idlabel) > 0 && length(first)) {
+    labs <- proc_value_text(
+      df[[sp$idlabel]][vctrs::list_unchop(groups, ptype = integer())[first]],
+      info[[sp$idlabel]]
+    )
+    new_labels <- stats::setNames(as.list(labs), new_cols)
+  }
+  # the output rows: group gi gives n_rows_g[gi] rows, row i of a group
+  # holds variable i (its values in the new columns) and observation i of the
+  # COPY variables
+  n_out <- sum(n_rows_g)
+  out_g <- rep(seq_along(groups), n_rows_g)
+  out_i <- sequence(n_rows_g)
+  g_first <- vapply(groups, function(g) if (length(g)) as.integer(g[1]) else NA_integer_, 1L)
+  g_len <- lengths(groups)
+  all_rows <- vctrs::list_unchop(groups, ptype = integer())
+  g_start <- cumsum(c(0L, g_len))[seq_along(groups)]
   # columns
   col_of <- function(v) {
     i <- info[[v]]
@@ -396,24 +391,69 @@ transpose_compute <- function(df, sp, settings) {
       ")"
     ))
   }
-  data <- lapply(cols, function(c) {
-    v <- lapply(rows_out, function(r) {
-      if (c$name %in% sp$by || c$name %in% sp$copy) {
-        return(r[[c$name]])
-      }
-      if (c$name == tolower(sp$name)) {
-        return(r$.name)
-      }
-      if (has_label && c$name == tolower(sp$label)) {
-        return(r$.label)
-      }
-      r$.cells[[c$name]]
-    })
-    if (c$char) {
-      vapply(v, function(x) if (is.null(x)) "" else as.character(x), "")
-    } else {
-      vapply(v, function(x) if (is.null(x)) NA_real_ else as.numeric(x), 1)
+  is_var_row <- out_i <= length(vars)
+  # the cells of the new columns: one assignment per value (a duplicate ID
+  # value under LET: the last one stays)
+  row_start <- cumsum(c(0L, n_rows_g))[seq_along(groups)]
+  gs <- which(n_rows_g > 0L & g_len > 0L)
+  n_vr <- pmin(length(vars), n_rows_g[gs])
+  cell_r <- vector("list", sum(n_vr))
+  cell_c <- cell_r
+  cell_v <- cell_r
+  p <- 0L
+  for (q in seq_along(gs)) {
+    gi <- gs[q]
+    g <- groups[[gi]]
+    ci <- match(grp_nm[[gi]], new_cols)
+    for (i in seq_len(n_vr[q])) {
+      p <- p + 1L
+      cell_r[[p]] <- rep(row_start[gi] + i, length(g))
+      cell_c[[p]] <- ci
+      cell_v[[p]] <- value_of(vars[i], g)
     }
+  }
+  cr <- vctrs::list_unchop(cell_r, ptype = integer())
+  cc <- vctrs::list_unchop(cell_c, ptype = integer())
+  new_val <- if (any_char) {
+    m <- matrix("", n_out, length(new_cols))
+    if (length(cr)) {
+      m[cbind(cr, cc)] <- as.character(vctrs::list_unchop(cell_v, ptype = character()))
+    }
+    m
+  } else {
+    m <- matrix(NA_real_, n_out, length(new_cols))
+    if (length(cr)) {
+      m[cbind(cr, cc)] <- as.numeric(vctrs::list_unchop(cell_v))
+    }
+    m
+  }
+  var_disp <- vapply(vars, function(v) info[[v]]$disp, "", USE.NAMES = FALSE)
+  var_lab <- vapply(vars, function(v) info[[v]]$label %||% "", "", USE.NAMES = FALSE)
+  col_values <- function(c) {
+    if (c$name %in% sp$copy) {
+      src <- rep(NA_integer_, n_out)
+      have <- out_i <= g_len[out_g]
+      src[have] <- all_rows[g_start[out_g[have]] + out_i[have]]
+      return(list(idx = src))
+    }
+    if (c$name %in% sp$by) {
+      return(list(idx = g_first[out_g]))
+    }
+    if (c$name == tolower(sp$name)) {
+      return(list(val = ifelse(is_var_row, var_disp[pmin(out_i, length(vars))], "")))
+    }
+    if (has_label && c$name == tolower(sp$label)) {
+      return(list(val = ifelse(is_var_row, var_lab[pmin(out_i, length(vars))], "")))
+    }
+    list(val = new_val[, match(c$name, new_cols)])
+  }
+  data <- lapply(cols, function(c) {
+    cv <- col_values(c)
+    if (!is.null(cv$idx)) {
+      x <- df[[c$name]][cv$idx]
+      return(if (c$char) ifelse(is.na(cv$idx), "", as.character(x)) else as.numeric(x))
+    }
+    if (c$char) as.character(cv$val) else as.numeric(cv$val)
   })
   names(data) <- nmc
   data <- tibble::as_tibble(data)
