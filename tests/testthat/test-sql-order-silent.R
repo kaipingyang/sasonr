@@ -154,6 +154,52 @@ test_that("MONOTONIC() >= and BETWEEN after other AND conditions, alone in the s
   expect_identical(trimws(r$work$q05$tag), c("t3", "t5"))
 })
 
+test_that("MONOTONIC() repeated, with WHERE and DISTINCT, GROUP BY or MAX(), or as an ORDER BY key fails loud", {
+  for (q in c(
+    "create table t as select max(monotonic()) as mm from mt where x > 2;",
+    "create table t as select g, max(monotonic()) as mm from mt where x > 2 group by g;",
+    "create table t as select distinct g, monotonic() as m from mt where x > 2;",
+    "create table t as select g, count(*) as n, monotonic() as m from mt where x > 1 group by g;",
+    "create table t as select monotonic() as m, monotonic() as m2, tag from mt;",
+    "create table t as select tag from mt where monotonic() >= 2 and monotonic() <= 4;",
+    "create table t as select monotonic() as m, tag, x from mt order by 1 desc;",
+    "create table t as select monotonic() as m, tag from mt order by m desc;"
+  )) {
+    expect_error(run_so(so_mt10, "proc sql;", q, "quit;"), class = "sasonr_unsupported")
+  }
+  r <- run_so(
+    so_mt10,
+    "proc sql;",
+    "create table a as select max(monotonic()) as mm from mt;",
+    "create table b as select distinct g, monotonic() as m from mt;",
+    "create table c as select monotonic() as m, tag, x from mt order by 2;",
+    "quit;"
+  )
+  expect_identical(r$work$a$mm, 10)
+  expect_identical(trimws(r$work$c$tag), sort(trimws(r$work$mt$tag), method = "radix"))
+})
+
+test_that("checking a statement for MONOTONIC() is linear in its size", {
+  tree <- function(n) {
+    list(
+      node = "in_list",
+      lhs = list(node = "call", name = "monotonic", args = list()),
+      items = lapply(seq_len(n), function(i) list(node = "num", value = i))
+    )
+  }
+  s1 <- tree(4000)
+  s2 <- tree(32000)
+  t1 <- system.time(
+    for (i in 1:5) {
+      sql_tree_scan(s1)
+    }
+  )[["elapsed"]]
+  t2 <- system.time(sql_tree_scan(s2))[["elapsed"]]
+  # 8 times the size: far below 64 times the time of one scan
+  expect_lt(t2, max(0.5, 30 * t1 / 5))
+  expect_identical(sql_tree_scan(s2)$mono, 1L)
+})
+
 test_that("MONOTONIC() in statements and forms outside the known ones fails loud", {
   for (q in c(
     "delete from mt where x > 2 and monotonic() <= 2;",

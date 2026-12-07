@@ -24,22 +24,24 @@ sql_set_status <- function(eng, sqlobs, sqlrc = 0) {
 
 # MONOTONIC() is taken only in these forms, checked before a statement runs:
 # a SELECT or CREATE TABLE ... AS SELECT whose query reads one WORK table
-# (not a view, without data set options, INOBS= or OUTOBS=), with
-# MONOTONIC() in its SELECT list as an item of its own or as the argument of
-# MAX(), or as the first operand of a top-level AND condition of WHERE:
+# (not a view, without data set options, INOBS=, OUTOBS= or CALCULATED),
+# with MONOTONIC() at most once in its SELECT list, as an item of its own (or
+# as the argument of MAX() when the query has no WHERE), and at most once in
+# its WHERE clause, as the first operand of a top-level AND condition:
 # MONOTONIC() <=, >, >= value, MONOTONIC() IN (values) or MONOTONIC()
 # BETWEEN value AND value (values without MONOTONIC(), CALCULATED or a
-# subquery).  Anywhere else (DELETE, UPDATE, INSERT, views, CALCULATED,
-# subqueries, set operations, joins, HAVING, GROUP BY, ORDER BY, nested
-# expressions) it fails loud.  Further conditions are checked while the
-# query runs (sql_select(): remerge, count carried over from an earlier
-# query).
+# subquery).  DISTINCT or GROUP BY together with WHERE, and ORDER BY of the
+# MONOTONIC() item (by position or name), fail loud, as does any other use
+# (DELETE, UPDATE, INSERT, views, CALCULATED, subqueries, set operations,
+# joins, HAVING, GROUP BY, ORDER BY, nested expressions).  Further
+# conditions are checked while the query runs (sql_select(): remerge, count
+# carried over from an earlier query).
 sql_mono_gate <- function(eng, st) {
   # (one pass over the leaves first: most statements do not call it)
   if (!any(unlist(st, use.names = FALSE) %in% "monotonic")) {
     return(invisible())
   }
-  if (!sql_tree_has(st, function(x) identical(x$node, "call") && identical(x$name, "monotonic"))) {
+  if (sql_tree_scan(st)$mono == 0L) {
     return(invisible())
   }
   fail <- function(why) {
@@ -62,74 +64,121 @@ sql_mono_gate <- function(eng, st) {
   if (!is.null(eng$sql_opts$inobs) || !is.null(eng$sql_opts$outobs)) {
     fail("with INOBS= or OUTOBS=")
   }
-  if (sql_tree_has(q, function(x) identical(x$node, "calc"))) {
+  if (sql_tree_scan(q)$calc) {
     fail("in a query with CALCULATED")
   }
   is_mono <- function(e) identical(e$node, "call") && identical(e$name, "monotonic")
-  has <- function(e) {
-    sql_tree_has(e, function(x) {
-      is_mono(x) || x$node %in% c("calc", "subq", "exists", "in_subq", "quant")
-    })
+  # values compared with MONOTONIC(): no MONOTONIC(), CALCULATED or subquery
+  plain <- function(e) {
+    s <- sql_tree_scan(e)
+    s$mono == 0L && !s$calc && !s$subq
   }
-  for (it in q$items) {
-    e <- it$expr
-    if (is.null(e) || !sql_tree_has(e, is_mono)) {
+  has_where <- !is.null(q$where)
+  n_items <- 0L
+  mono_items <- logical(length(q$items))
+  for (k in seq_along(q$items)) {
+    e <- q$items[[k]]$expr
+    m <- if (is.null(e)) 0L else sql_tree_scan(e)$mono
+    if (m == 0L) {
       next
     }
-    ok <- is_mono(e) ||
-      (identical(e$node, "call") &&
-        identical(e$name, "max") &&
-        length(e$args) == 1L &&
-        is_mono(e$args[[1]]))
-    if (!ok) fail("in a SELECT item other than MONOTONIC() or MAX(MONOTONIC())")
+    n_items <- n_items + m
+    mono_items[k] <- TRUE
+    is_max <- identical(e$node, "call") &&
+      identical(e$name, "max") &&
+      length(e$args) == 1L &&
+      is_mono(e$args[[1]])
+    if (!is_mono(e) && !(is_max && !has_where)) {
+      fail("in a SELECT item other than MONOTONIC() (or MAX(MONOTONIC()) without WHERE)")
+    }
   }
+  if (n_items > 1L) {
+    fail("more than once in the SELECT list")
+  }
+  n_where <- 0L
   for (cnd in sql_conjuncts(q$where)) {
-    if (!sql_tree_has(cnd, is_mono)) {
+    m <- sql_tree_scan(cnd)$mono
+    if (m == 0L) {
       next
     }
-    ok <- switch(
-      cnd$node,
-      compare = !isTRUE(cnd$colon) &&
-        cnd$op %in% c("<=", ">", ">=") &&
-        is_mono(cnd$lhs) &&
-        !has(cnd$rhs),
-      in_list = !isTRUE(cnd$negate) &&
-        is_mono(cnd$lhs) &&
-        !any(vapply(cnd$items, has, logical(1))),
-      between = !isTRUE(cnd$negate) &&
-        is_mono(cnd$lhs) &&
-        !has(cnd$lo) &&
-        !has(cnd$hi),
-      FALSE
-    )
+    n_where <- n_where + m
+    ok <- m == 1L &&
+      switch(
+        cnd$node,
+        compare = !isTRUE(cnd$colon) &&
+          cnd$op %in% c("<=", ">", ">=") &&
+          is_mono(cnd$lhs) &&
+          plain(cnd$rhs),
+        in_list = !isTRUE(cnd$negate) && is_mono(cnd$lhs) && plain(cnd$items),
+        between = !isTRUE(cnd$negate) && is_mono(cnd$lhs) && plain(cnd$lo) && plain(cnd$hi),
+        FALSE
+      )
     if (!ok) {
       fail("in a WHERE condition other than MONOTONIC() <=, >, >=, IN or BETWEEN values")
     }
   }
+  if (n_where > 1L) {
+    fail("more than once in the WHERE clause")
+  }
+  if (has_where && (isTRUE(q$distinct) || length(q$group) > 0L)) {
+    fail("in a query with WHERE and DISTINCT or GROUP BY")
+  }
   others <- c(list(q$having), q$group, lapply(q$order, `[[`, "expr"))
-  if (any(vapply(others, function(e) sql_tree_has(e, is_mono), logical(1)))) {
+  if (any(vapply(others, function(e) sql_tree_scan(e)$mono > 0L, logical(1)))) {
     fail("in HAVING, GROUP BY or ORDER BY")
+  }
+  # ORDER BY the MONOTONIC() item, by position or by its name
+  aliases <- vapply(q$items[mono_items], function(it) it$alias %||% "", "")
+  for (o in q$order) {
+    e <- o$expr
+    k <- tryCatch(sql_item_position(e, "ORDER BY"), error = function(err) NULL)
+    by_pos <- !is.null(k) && k >= 1L && k <= length(mono_items) && mono_items[k]
+    by_name <- identical(e$node, "col") && is.null(e$table) && tolower(e$name) %in% tolower(aliases)
+    if (by_pos || by_name) {
+      fail("as an ORDER BY key")
+    }
   }
   invisible()
 }
 
-# Does any node of an SQL syntax tree (including subqueries) satisfy `pred`?
-# An explicit stack, no recursion.
-sql_tree_has <- function(x, pred) {
-  stack <- list(x)
-  while (length(stack)) {
-    e <- stack[[length(stack)]]
-    stack[[length(stack)]] <- NULL
+# One pass over an SQL syntax tree (including subqueries): the number of
+# MONOTONIC() calls, and whether CALCULATED or a subquery occurs.  An
+# explicit stack, preallocated and doubled when full (linear in the size of
+# the tree, no recursion).
+sql_tree_scan <- function(x) {
+  out <- list(mono = 0L, calc = FALSE, subq = FALSE)
+  stack <- vector("list", 64L)
+  stack[[1L]] <- x
+  top <- 1L
+  while (top > 0L) {
+    e <- stack[[top]]
+    stack[top] <- list(NULL)
+    top <- top - 1L
     if (!is.list(e)) {
       next
     }
-    if (!is.null(e$node) && is.character(e$node) && isTRUE(pred(e))) {
-      return(TRUE)
+    nd <- e$node
+    if (is.character(nd) && length(nd) == 1L) {
+      if (nd == "call" && identical(e$name, "monotonic")) {
+        out$mono <- out$mono + 1L
+      } else if (nd == "calc") {
+        out$calc <- TRUE
+      } else if (nd %in% c("subq", "exists", "in_subq", "quant")) {
+        out$subq <- TRUE
+      }
     }
     kids <- Filter(is.list, unclass(e))
-    if (length(kids)) stack <- c(stack, unname(kids))
+    nk <- length(kids)
+    if (nk == 0L) {
+      next
+    }
+    if (top + nk > length(stack)) {
+      length(stack) <- max(2L * length(stack), top + nk)
+    }
+    stack[top + seq_len(nk)] <- unname(kids)
+    top <- top + nk
   }
-  FALSE
+  out
 }
 
 # Execute one SQL statement.
