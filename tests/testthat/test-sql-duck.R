@@ -222,3 +222,25 @@ test_that("registration and selection are linear in the rows and the statements"
   t4 <- time_of(2e5)
   expect_lt(t4 / t1, 16)
 })
+
+test_that("sessions share the DuckDB database, not their registrations", {
+  s1 <- sas_session(list(a = duck_table(20)))
+  s2 <- sas_session(list(a = duck_table(30, seed = 2)))
+  withr::defer(sas_session_close(s2))
+  code <- "proc sql; create table b as select * from a where x > 0; quit;"
+  r1 <- duck_run(code, list(), session = s1)
+  r2 <- duck_run(code, list(), session = s2)
+  expect_false(identical(s1$sql$con, s2$sql$con))
+  expect_identical(s1$sql$con@driver, s2$sql$con@driver)
+  phys1 <- s1$sql$reg$a$phys
+  expect_true(phys1 %in% DBI::dbListTables(s1$sql$con))
+  # closing one session leaves the other working
+  sas_session_close(s1)
+  r2b <- duck_run(code, list(), session = s2)
+  expect_true(s2$sql$reg$a$phys %in% DBI::dbListTables(s2$sql$con))
+  expect_identical(r2b$work$b, r2$work$b)
+  expect_identical(
+    r2$work$b,
+    duck_run(code, list(a = duck_table(30, seed = 2)), duck = FALSE)$work$b
+  )
+})

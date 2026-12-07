@@ -276,16 +276,29 @@ fn_table <- utils::modifyList(
 )
 
 # DuckDB back end ---------------------------------------------------------------
-# The connection belongs to the session (`SasSession$sql`): opened on first use,
-# closed by SasSession$close() (end of a throw-away sas_run() session,
-# sas_session_close() or garbage collection).
+# One in-memory DuckDB database per R process, opened on first use and shared
+# by the sessions (opening a database takes 130-250 ms, a connection a few ms).
+# Each session has its own connection (`SasSession$sql`), opened on first use
+# and closed by SasSession$close() (end of a throw-away sas_run() session,
+# sas_session_close() or garbage collection): the data frames a session
+# registers, its temporary tables and its macros belong to its connection
+# alone and go with it.
+
+sql_duck_db <- new.env(parent = emptyenv())
+
+sql_duck_driver <- function() {
+  drv <- sql_duck_db$drv
+  if (is.null(drv) || !DBI::dbIsValid(drv)) {
+    drv <- suppressMessages(duckdb::duckdb(dbdir = ":memory:"))
+    sql_duck_db$drv <- drv
+  }
+  drv
+}
 
 sql_duck <- function(eng) {
   sql <- eng$session$sql
   if (is.null(sql$con)) {
-    drv <- suppressMessages(duckdb::duckdb(dbdir = ":memory:"))
-    sql$drv <- drv
-    sql$con <- DBI::dbConnect(drv)
+    sql$con <- DBI::dbConnect(sql_duck_driver())
     DBI::dbExecute(sql$con, "SET threads = 1")
   }
   sql$con
@@ -295,9 +308,7 @@ sql_duck <- function(eng) {
 sql_duck_close <- function(sql) {
   if (!is.null(sql$con)) {
     try(DBI::dbDisconnect(sql$con), silent = TRUE)
-    try(duckdb::duckdb_shutdown(sql$drv), silent = TRUE)
     sql$con <- NULL
-    sql$drv <- NULL
     sql$reg <- NULL
   }
   invisible()
