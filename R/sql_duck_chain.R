@@ -1,0 +1,475 @@
+# Chains of equality joins and the WHERE after them ------------------------------
+# CREATE TABLE t AS SELECT <columns> FROM a {LEFT|INNER} JOIN b ON <keys>
+#   [{LEFT|INNER} JOIN c ON <keys of a and c>] [WHERE <condition>]
+# of WORK tables, with column keys (the keys of the second join from the first
+# table), and a WHERE of comparisons of a column with a constant, IN lists of
+# constants, AND, OR and NOT.  One query gives the row numbers of the three
+# tables in the order of the R path: the first join as sql_duck_join_rows()
+# orders it, the second join by the position in the first and its own row
+# (the order of a join whose left side is a join is not known), the WHERE
+# keeping that order.  The columns of an unmatched side read as missing values
+# (a blank, `.`), compared with the encodings of sql_duck_cond_sql().
+
+sql_duck_route_chain <- function(eng, q) {
+  if (
+    !identical(q$node, "select") ||
+      length(q$group) ||
+      !is.null(q$having) ||
+      length(q$order) ||
+      isTRUE(q$distinct) ||
+      !is.null(q$into) ||
+      length(q$from) != 1L
+  ) {
+    return(NULL)
+  }
+  t <- q$from[[1]]
+  if (!identical(t$kind, "join") || !t$type %in% c("inner", "left") || is.null(t$on)) {
+    return(NULL)
+  }
+  if (identical(t$lhs$kind, "join")) {
+    j1 <- t$lhs
+    if (!j1$type %in% c("inner", "left") || is.null(j1$on)) {
+      return(NULL)
+    }
+    srcs <- list(j1$lhs, j1$rhs, t$rhs)
+    types <- c(j1$type, t$type)
+    ons <- list(j1$on, t$on)
+  } else {
+    # one join: only with a WHERE (without one, sql_duck_route_join())
+    if (is.null(q$where)) {
+      return(NULL)
+    }
+    srcs <- list(t$lhs, t$rhs)
+    types <- t$type
+    ons <- list(t$on)
+  }
+  K <- length(srcs)
+  ds <- lapply(srcs, sql_duck_work_src, eng = eng)
+  if (any(vapply(ds, is.null, logical(1)))) {
+    return(NULL)
+  }
+  if (sum(vapply(ds, nrow, 1L)) < sql_duck_min_rows()) {
+    return(NULL)
+  }
+  quals <- vapply(srcs, function(s) s$alias %||% s$member %||% s$name, "")
+  if (anyDuplicated(quals)) {
+    return(NULL)
+  }
+  side_var <- function(e) {
+    if (!identical(e$node, "col")) {
+      return(NULL)
+    }
+    hits <- lapply(ds, function(d) which(names(d) == e$name))
+    if (!is.null(e$table)) {
+      k <- match(e$table, quals)
+      if (is.na(k) || length(hits[[k]]) != 1L) {
+        return(NULL)
+      }
+      return(list(side = k, var = e$name))
+    }
+    n <- lengths(hits)
+    if (sum(n) != 1L) {
+      return(NULL)
+    }
+    list(side = which(n == 1L), var = e$name)
+  }
+  for (it in q$items) {
+    ok <- if (isTRUE(it$star)) {
+      is.null(it$table) || it$table %in% quals
+    } else {
+      is.null(it$alias) && !is.null(side_var(it$expr))
+    }
+    if (!ok) {
+      return(NULL)
+    }
+  }
+  # join keys: (left side, var, right side, var); the left side of the
+  # second join is the first table
+  keys <- list()
+  for (k in seq_along(ons)) {
+    keys[[k]] <- list()
+    for (cnd in sql_conjuncts(ons[[k]])) {
+      if (!identical(cnd$node, "compare") || cnd$op != "=" || isTRUE(cnd$colon)) {
+        return(NULL)
+      }
+      a <- side_var(cnd$lhs)
+      b <- side_var(cnd$rhs)
+      if (is.null(a) || is.null(b) || a$side == b$side) {
+        return(NULL)
+      }
+      if (a$side > b$side) {
+        tmp <- a
+        a <- b
+        b <- tmp
+      }
+      if (b$side != k + 1L || a$side != 1L) {
+        return(NULL)
+      }
+      keys[[k]][[length(keys[[k]]) + 1L]] <- c(a$var, b$var)
+    }
+    if (!length(keys[[k]])) {
+      return(NULL)
+    }
+  }
+  # the columns the WHERE reads
+  wcols <- list()
+  if (!is.null(q$where)) {
+    walk_ok <- sql_duck_where_cols(q$where, side_var)
+    if (is.null(walk_ok)) {
+      return(NULL)
+    }
+    wcols <- walk_ok
+  }
+  names_ <- vapply(srcs, `[[`, "", "name")
+  vars <- vector("list", K)
+  vars[[1]] <- unlist(lapply(keys, function(kk) vapply(kk, `[`, "", 1L)))
+  for (k in seq_along(keys)) {
+    vars[[k + 1L]] <- c(vars[[k + 1L]], vapply(keys[[k]], `[`, "", 2L))
+  }
+  for (w in wcols) {
+    vars[[w$side]] <- c(vars[[w$side]], w$var)
+  }
+  e <- lapply(seq_len(K), function(k) sql_duck_reg_entry(eng, names_[k], unique(vars[[k]])))
+  for (k in seq_len(K)) {
+    if (!all(vapply(e[[k]]$cols[unique(vars[[k]])], function(i) isTRUE(i$ok), logical(1)))) {
+      return(NULL)
+    }
+  }
+  # the first join (as sql_duck_route_join() plans it)
+  on1 <- character()
+  enc <- list()
+  for (kk in keys[[1]]) {
+    i1 <- e[[1]]$cols[[kk[1]]]
+    i2 <- e[[2]]$cols[[kk[2]]]
+    if (i1$kind != i2$kind) {
+      return(NULL)
+    }
+    on1 <- c(on1, sql_duck_key_sql(i1, i2))
+    enc <- c(enc, list(sql_duck_key_enc(i1, "l")))
+  }
+  j1plan <- list(
+    type = types[1],
+    n = c(nrow(ds[[1]]), nrow(ds[[2]])),
+    lphys = e[[1]]$phys,
+    from = paste0(
+      e[[1]]$phys,
+      if (types[1] == "left") " l LEFT JOIN " else " l JOIN ",
+      e[[2]]$phys,
+      " r ON ",
+      paste(on1, collapse = " AND ")
+    ),
+    keys = unlist(enc)
+  )
+  # the second join, over the first table (t1) and the third (t3)
+  join2 <- ""
+  if (K == 3L) {
+    on2 <- character()
+    for (kk in keys[[2]]) {
+      i1 <- e[[1]]$cols[[kk[1]]]
+      i3 <- e[[3]]$cols[[kk[2]]]
+      if (i1$kind != i3$kind) {
+        return(NULL)
+      }
+      on2 <- c(on2, sql_duck_key_sql(i1, i3, "t1", "t3"))
+    }
+    join2 <- paste0(
+      if (types[2] == "left") " LEFT JOIN " else " JOIN ",
+      e[[3]]$phys,
+      " t3 ON ",
+      paste(on2, collapse = " AND ")
+    )
+  }
+  # the WHERE, with the encodings of each column
+  # (the condition under which a table's row is missing: NA, never)
+  nullcond <- c(
+    NA,
+    if (types[1] == "left") "j.rr IS NULL" else NA,
+    if (K == 3L && types[2] == "left") "t3.r0 IS NULL" else NA
+  )
+  ref <- function(side, var) {
+    info <- e[[side]]$cols[[var]]
+    col <- sprintf("t%d.c%d", side, info$j)
+    m <- if (info$mc) sprintf("t%d.m%d", side, info$j)
+    nc <- nullcond[side]
+    if (!is.na(nc)) {
+      if (info$kind == "char") {
+        col <- sprintf("coalesce(%s, '')", col)
+      } else {
+        m <- sprintf("CASE WHEN %s THEN 1%s END", nc, if (is.null(m)) "" else paste0(" ELSE ", m))
+      }
+    }
+    list(info = info, col = col, mc = if (info$kind == "char") NULL else m)
+  }
+  params <- new.env(parent = emptyenv())
+  params$v <- list()
+  where <- NULL
+  if (!is.null(q$where)) {
+    where <- sql_duck_where_sql(q$where, side_var, ref, params)
+    if (is.null(where)) {
+      return(NULL)
+    }
+  }
+  list(
+    kind = "chain",
+    K = K,
+    types = types,
+    tables = names_,
+    n = vapply(ds, nrow, 1L),
+    nkeys = vapply(keys, length, 1L),
+    j1 = j1plan,
+    # (the first join's SQL goes in place of {J1}: sql_duck_chain_rel())
+    body = paste0(
+      " FROM ({J1}) j JOIN ",
+      e[[1]]$phys,
+      " t1 ON t1.r0 = j.lr LEFT JOIN ",
+      e[[2]]$phys,
+      " t2 ON t2.r0 = j.rr",
+      join2,
+      if (!is.null(where)) paste0(" WHERE ", where) else ""
+    ),
+    params = unname(params$v),
+    where = !is.null(q$where)
+  )
+}
+
+# The columns a WHERE names (list of list(side, var)), or NULL when a part of
+# it is not covered (sql_duck_where_sql() decides the rest).
+sql_duck_where_cols <- function(e, side_var) {
+  out <- list()
+  ok <- TRUE
+  walk <- function(x) {
+    if (!ok || !is.list(x) || is.null(x$node)) {
+      return(invisible())
+    }
+    if (x$node == "col") {
+      sv <- side_var(x)
+      if (is.null(sv)) {
+        ok <<- FALSE
+      } else {
+        out[[length(out) + 1L]] <<- sv
+      }
+      return(invisible())
+    }
+    if (x$node %in% c("subq", "exists", "in_subq", "quant", "calc", "call")) {
+      ok <<- FALSE
+      return(invisible())
+    }
+    for (k in names(x)) {
+      if (is.list(x[[k]])) walk(x[[k]])
+    }
+  }
+  walk(e)
+  if (ok) out else NULL
+}
+
+# A WHERE as DuckDB SQL over the chain's tables, or NULL when it is not
+# covered: AND, OR, NOT, comparisons of a column with a constant, IN lists of
+# constants of the column's type (no missing value; strings of one length).
+sql_duck_where_sql <- function(e, side_var, ref, params) {
+  W <- function(x) sql_duck_where_sql(x, side_var, ref, params)
+  cond <- function(col, op, k) {
+    sv <- side_var(col)
+    if (is.null(sv) || !sql_duck_const(k)) {
+      return(NULL)
+    }
+    v <- sql_duck_const_value(k)
+    r <- ref(sv$side, sv$var)
+    if (length(v) != 1L || is.character(v) != (r$info$kind == "char")) {
+      return(NULL)
+    }
+    if (if (is.character(v)) !sql_duck_chr_ok(v) else !is.double(v) || has_subnormal(v)) {
+      return(NULL)
+    }
+    sql_duck_cond_sql(list(op = op, value = v), r$info, params, col = r$col, mc = r$mc)
+  }
+  switch(
+    e$node,
+    binary = {
+      if (!e$op %in% c("and", "or")) {
+        return(NULL)
+      }
+      a <- W(e$lhs)
+      b <- W(e$rhs)
+      if (is.null(a) || is.null(b)) NULL else sprintf("(%s %s %s)", a, toupper(e$op), b)
+    },
+    unary = {
+      if (!identical(e$op, "not")) {
+        return(NULL)
+      }
+      a <- W(e$arg)
+      if (is.null(a)) NULL else sprintf("(NOT %s)", a)
+    },
+    compare = {
+      if (isTRUE(e$colon) || !e$op %in% names(sql_duck_ops)) {
+        return(NULL)
+      }
+      if (identical(e$lhs$node, "col")) {
+        cond(e$lhs, e$op, e$rhs)
+      } else {
+        cond(e$rhs, sql_duck_flip[[e$op]], e$lhs)
+      }
+    },
+    in_list = {
+      if (!identical(e$lhs$node, "col") || !length(e$items)) {
+        return(NULL)
+      }
+      if (any(vapply(e$items, function(i) identical(i$node, "missing"), logical(1)))) {
+        return(NULL)
+      }
+      strs <- vapply(e$items, function(i) identical(i$node, "str"), logical(1))
+      if (
+        any(strs) && length(unique(nchar(vapply(e$items[strs], `[[`, "", "value"), "bytes"))) > 1L
+      ) {
+        return(NULL)
+      }
+      parts <- lapply(e$items, function(i) cond(e$lhs, "=", i))
+      if (any(vapply(parts, is.null, logical(1)))) {
+        return(NULL)
+      }
+      s <- sprintf("(%s)", paste(unlist(parts), collapse = " OR "))
+      if (isTRUE(e$negate)) sprintf("(NOT %s)", s) else s
+    },
+    NULL
+  )
+}
+
+# The ordered pairs of the first join of a chain: SQL giving lr, rr, the
+# position p in the order sql_duck_join_rows() gives, and d (the data part of
+# the order rule failed); `st` its static part.
+sql_duck_j1_sql <- function(eng, plan, st) {
+  dup <- FALSE
+  if (isTRUE(st$known) && plan$type != "inner") {
+    k <- paste(plan$keys, collapse = ", ")
+    nd <- DBI::dbGetQuery(
+      sql_duck(eng),
+      paste0("SELECT count(*) AS n FROM (SELECT DISTINCT ", k, " FROM ", plan$lphys, " l)")
+    )$n
+    dup <- nd < plan$n[1]
+  }
+  if (!isTRUE(st$known) || dup) {
+    return(paste0(
+      "SELECT l.r0 AS lr, r.r0 AS rr, row_number() OVER (ORDER BY l.r0, r.r0) AS p, ",
+      if (dup) "true" else "false",
+      " AS d FROM ",
+      plan$from
+    ))
+  }
+  if (plan$type == "inner") {
+    p <- if (identical(st$probe, "r")) "rr" else "lr"
+    o <- if (p == "rr") "rr, lr" else "lr, rr"
+    sel <- ""
+  } else {
+    sel <- paste0(
+      ", ",
+      paste(sprintf("%s AS k%d", plan$keys, seq_along(plan$keys)), collapse = ", ")
+    )
+    p <- "lr"
+    o <- paste0(paste(sprintf("k%d", seq_along(plan$keys)), collapse = ", "), ", lr, rr")
+  }
+  paste0(
+    "WITH p AS (SELECT l.r0 AS lr, r.r0 AS rr",
+    sel,
+    " FROM ",
+    plan$from,
+    "), q AS (SELECT lr, rr, row_number() OVER (ORDER BY ",
+    o,
+    ") AS k, count(*) OVER (PARTITION BY ",
+    p,
+    ") AS c FROM p), d AS (SELECT coalesce(max(c), 0) > 1 AS dup FROM q) ",
+    "SELECT lr, rr, row_number() OVER (ORDER BY CASE WHEN (SELECT dup FROM d) THEN NULL ELSE k END, lr, rr) AS p, ",
+    "(SELECT dup FROM d) AS d FROM q"
+  )
+}
+
+# The relation of a chain (sql_from_items()): `t` the bound FROM tree, `qt`
+# the query-level state (join_refs).  Raises the order flags of each join as
+# sql_join_rels() does, and applies the WHERE.
+sql_duck_chain_rel <- function(eng, plan, t, qt, outer) {
+  if (plan$K == 3L) {
+    l1 <- t$lhs$lhs$rel
+    l2 <- t$lhs$rhs$rel
+    l3 <- t$rhs$rel
+    on1 <- t$lhs$on
+  } else {
+    l1 <- t$lhs$rel
+    l2 <- t$rhs$rel
+    l3 <- NULL
+    on1 <- t$on
+  }
+  rels <- Filter(Negate(is.null), list(l1, l2, l3))
+  tab <- function(rel) if (length(rel$cols)) rel$cols[[1]]$src_table else NA_character_
+  if (
+    !identical(vapply(rels, tab, ""), plan$tables) ||
+      !identical(vapply(rels, function(r) nrow(r$data), 1L), plan$n)
+  ) {
+    rlang::abort("internal error: the PROC SQL DuckDB plan does not read the join it was made for")
+  }
+  conds1 <- sql_conjuncts(on1)
+  st1 <- if (plan$types[1] == "inner") {
+    sql_eqjoin_inner_static(
+      l1,
+      l2,
+      qt$join_refs,
+      conds1,
+      sql_ctx(eng, l1, outer, qt = qt),
+      sql_ctx(eng, l2, outer, qt = qt)
+    )
+  } else {
+    sql_eqjoin_outer_static(l1, l2, rep(TRUE, length(conds1)))
+  }
+  sql <- paste0(
+    "SELECT j.lr AS r1, j.rr AS r2",
+    if (plan$K == 3L) ", t3.r0 AS r3" else "",
+    ", j.d AS d",
+    sub("{J1}", sql_duck_j1_sql(eng, plan$j1, st1), plan$body, fixed = TRUE),
+    " ORDER BY j.p",
+    if (plan$K == 3L) ", r3" else ""
+  )
+  con <- sql_duck(eng)
+  res <- if (length(plan$params)) {
+    DBI::dbGetQuery(con, sql, params = plan$params)
+  } else {
+    DBI::dbGetQuery(con, sql)
+  }
+  # the first join's data check (its rows are those before the WHERE: the
+  # flag is the same on every row)
+  dup <- nrow(res) > 0L && isTRUE(res$d[1])
+  if (!nrow(res) && isTRUE(st1$known)) {
+    dup <- isTRUE(DBI::dbGetQuery(
+      con,
+      paste0("SELECT d FROM (", sql_duck_j1_sql(eng, plan$j1, st1), ") LIMIT 1")
+    )$d[1])
+  }
+  if (st1$known && dup) {
+    st1 <- sql_eqjoin_unknown(
+      if (plan$types[1] == "inner") sql_eqjoin_why_several else sql_eqjoin_why_equal_keys
+    )
+  }
+  ordered <- sql_eqjoin_apply(eng, st1)
+  cols <- c(l1$cols, l2$cols)
+  parts <- list(
+    sql_rel_rows(l1, vctrs::vec_cast(res$r1, integer())),
+    sql_rel_rows(l2, vctrs::vec_cast(res$r2, integer()))
+  )
+  if (plan$K == 3L) {
+    # the second join reads a join: its order is not known (the static rule)
+    jr <- list(cols = cols, data = tibble::tibble(.rows = 0L), ordered = ordered)
+    st2 <- if (plan$types[2] == "inner") {
+      sql_eqjoin_inner_static(jr, l3, qt$join_refs, sql_conjuncts(t$on), NULL, NULL)
+    } else {
+      sql_eqjoin_outer_static(jr, l3, rep(TRUE, plan$nkeys[2]))
+    }
+    ordered <- sql_eqjoin_apply(eng, st2)
+    cols <- c(cols, l3$cols)
+    parts[[3]] <- sql_rel_rows(l3, vctrs::vec_cast(res$r3, integer()))
+  }
+  data <- tibble::new_tibble(
+    unlist(lapply(parts, function(p) unclass(p$data)), recursive = FALSE),
+    nrow = nrow(res)
+  )
+  if (plan$where) {
+    list(data = data, cols = cols, ordered = ordered, src = NULL)
+  } else {
+    list(data = data, cols = cols, ordered = ordered)
+  }
+}

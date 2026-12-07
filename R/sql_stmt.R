@@ -281,6 +281,9 @@ sql_stmt_create <- function(eng, st) {
   } else if (identical(plan$kind, "join")) {
     eng$sql_duck_join <- plan
     on.exit(eng$sql_duck_join <- NULL, add = TRUE)
+  } else if (identical(plan$kind, "chain")) {
+    eng$sql_duck_chain <- plan
+    on.exit(eng$sql_duck_chain <- NULL, add = TRUE)
   }
   res <- sql_query_ordered(eng, q, st$line)
   remerge <- isTRUE(res$remerge)

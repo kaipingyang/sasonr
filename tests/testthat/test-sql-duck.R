@@ -374,7 +374,8 @@ test_that("equality joins of two WORK tables are routed to DuckDB", {
   expect_false(routed("create table j as select * from a x right join b y on x.k = y.k"))
   expect_false(routed("create table j as select * from a x full join b y on x.k = y.k"))
   expect_false(routed("create table j as select * from a, b where a.k = b.k and a.v > 1"))
-  expect_false(routed("create table j as select * from a x join b y on x.k = y.k where x.v > 1"))
+  # (a JOIN with a WHERE: a chain of one join, sql_duck_chain.R)
+  expect_true(routed("create table j as select * from a x join b y on x.k = y.k where x.v > 1"))
   expect_false(routed("create table j as select * from a x join b y on x.k + 1 = y.k"))
   expect_false(routed("create table j as select * from a x join b y on x.k = y.c"))
   expect_false(routed("create table j as select * from a x join b y on x.k < y.k"))
@@ -463,6 +464,79 @@ test_that("joins in the SAS order of their rows match the R path", {
       c("proc sql;", sprintf("create table j%d as %s;", seq_along(forms), forms), "quit;"),
       collapse = "\n"
     )
+    for (strict in c(TRUE, FALSE)) {
+      withr::local_options(sasonr.strict = strict)
+      expect_same_paths(code, t)
+    }
+  }
+})
+
+# Chains of joins and the WHERE after them (R/sql_duck_chain.R) ----------------
+
+chain_tables <- function(seed) {
+  set.seed(seed)
+  mk <- function(n) {
+    tibble::tibble(
+      k = sample(c(0, -0, 1, 2, NA, sas_missing(".A")), n, TRUE),
+      c = sample(c("a", "a ", "b", "", "zz"), n, TRUE),
+      v = sample(c(1, 5, 20, NA, sas_missing(".B")), n, TRUE),
+      s = sample(c("N", "Y", ""), n, TRUE)
+    )
+  }
+  list(a = mk(12), b = mk(7), c = mk(5))
+}
+
+test_that("chains of joins and their WHERE are routed to DuckDB", {
+  t <- chain_tables(1)
+  routed <- function(sql) !is.null(duck_route_of(paste0("proc sql; ", sql, "; quit;"), t))
+  three <- "create table j as select * from a x left join b y on x.k = y.k left join c z on x.c = z.c"
+  expect_true(routed(three))
+  expect_true(routed(paste(three, "where y.s ne 'N' and (x.v > 10 or x.c in ('a', 'b'))")))
+  expect_true(routed(
+    "create table j as select * from a x join b y on x.k = y.k where not (y.v = .)"
+  ))
+  # not covered: keys of the second join from the second table, IN lists with
+  # a missing value or strings of different lengths, a type mismatch, functions
+  expect_false(routed(
+    "create table j as select * from a x left join b y on x.k = y.k left join c z on y.c = z.c"
+  ))
+  expect_false(routed(paste(three, "where x.v in (1, .)")))
+  expect_false(routed(paste(three, "where x.c in ('a', 'abc')")))
+  expect_false(routed(paste(three, "where x.k > 'a'")))
+  expect_false(routed(paste(three, "where upcase(x.c) = 'A'")))
+  expect_false(routed(
+    "create table j as select * from a x right join b y on x.k = y.k where y.v > 1"
+  ))
+})
+
+test_that("chains of joins and their WHERE match the R path, unmatched rows included", {
+  wheres <- c(
+    "",
+    "where y.s ne 'N' and (x.v > 10 or x.c in ('a', 'b'))",
+    "where not (z.v = .) or y.k >= 2",
+    "where z.c in ('a ', 'zz') and x.v < .B"
+  )
+  types <- c("left join", "join")
+  for (seed in 1:2) {
+    t <- chain_tables(seed)
+    stmts <- character()
+    for (t1 in types) {
+      for (t2 in types) {
+        for (w in wheres) {
+          stmts <- c(
+            stmts,
+            sprintf(
+              "create table j%d as select * from a x %s b y on x.k = y.k %s c z on z.c = x.c %s;",
+              length(stmts) + 1L,
+              t1,
+              t2,
+              w
+            )
+          )
+        }
+      }
+    }
+    code <- paste(c("proc sql;", stmts, "quit;"), collapse = "\n")
     for (strict in c(TRUE, FALSE)) {
       withr::local_options(sasonr.strict = strict)
       expect_same_paths(code, t)

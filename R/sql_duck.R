@@ -57,7 +57,7 @@ sql_duck_route <- function(eng, st) {
   if (sql_duck_shape(q)) {
     return(sql_duck_route_where(eng, q))
   }
-  sql_duck_route_join(eng, q)
+  sql_duck_route_join(eng, q) %||% sql_duck_route_chain(eng, q)
 }
 
 # A FROM item read as a WORK data set as it is: the data set, or NULL.
@@ -286,9 +286,9 @@ sql_duck_key_enc <- function(info, t) {
 }
 
 # One equality of join keys (`i1` of the left table, `i2` of the right one).
-sql_duck_key_sql <- function(i1, i2) {
-  l <- paste0("l.c", i1$j)
-  r <- paste0("r.c", i2$j)
+sql_duck_key_sql <- function(i1, i2, a = "l", b = "r") {
+  l <- paste0(a, ".c", i1$j)
+  r <- paste0(b, ".c", i2$j)
   if (i1$kind == "char") {
     return(sprintf("%s = %s", l, r))
   }
@@ -303,10 +303,10 @@ sql_duck_key_sql <- function(i1, i2) {
   rank <- function(info, t) if (info$mc) sprintf("coalesce(%s.m%d, -1)", t, info$j) else "-1"
   sprintf(
     "%s IS NOT DISTINCT FROM %s AND %s = %s",
-    val(l, i1, "l"),
-    val(r, i2, "r"),
-    rank(i1, "l"),
-    rank(i2, "r")
+    val(l, i1, a),
+    val(r, i2, b),
+    rank(i1, a),
+    rank(i2, b)
   )
 }
 
@@ -404,10 +404,14 @@ sql_duck_conds <- function(where, var_of, d) {
 # SQL generation --------------------------------------------------------------
 
 # One condition as DuckDB SQL; `params` collects the constants.
-sql_duck_cond_sql <- function(c, info, params) {
+sql_duck_cond_sql <- function(
+  c,
+  info,
+  params,
+  col = paste0("c", info$j),
+  mc = if (info$mc) paste0("m", info$j)
+) {
   op <- sql_duck_ops[[c$op]]
-  col <- paste0("c", info$j)
-  mc <- paste0("m", info$j)
   if (info$kind == "char") {
     params$v <- c(params$v, list(chr_rtrim(c$value)))
     return(sprintf("%s %s ?", col, op))
@@ -415,11 +419,11 @@ sql_duck_cond_sql <- function(c, info, params) {
   v <- as.double(c$value)
   if (is.na(v)) {
     rank <- sas_miss_code(v)
-    lhs <- if (info$mc) sprintf("coalesce(%s, 100)", mc) else "100"
+    lhs <- if (!is.null(mc)) sprintf("coalesce(%s, 100)", mc) else "100"
     return(sprintf("(%s %s %d)", lhs, op, rank))
   }
   params$v <- c(params$v, list(v))
-  if (!info$mc) {
+  if (is.null(mc)) {
     return(sprintf("%s %s ?", col, op))
   }
   # a missing value is lower than any number

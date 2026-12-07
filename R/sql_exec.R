@@ -821,6 +821,17 @@ sql_from_items <- function(q, eng, outer, qt = NULL) {
   if (!is.null(qt)) {
     qt$join_refs <- sql_join_query_refs(q, cols, where)
   }
+  # a statement routed to DuckDB as a chain of joins (sql_duck_chain.R): one
+  # query gives its rows, the WHERE applied
+  if (
+    !is.null(eng$sql_duck_chain) &&
+      is.null(outer) &&
+      length(trees) == 1L &&
+      !is.null(trees[[1]]$join)
+  ) {
+    rel <- sql_duck_chain_rel(eng, eng$sql_duck_chain, trees[[1]], qt, outer)
+    return(list(rels = list(rel), rest = list()))
+  }
   rels <- lapply(trees, sql_tree_rel, eng = eng, outer = outer, qt = qt)
   list(rels = rels, rest = sql_conjuncts(where))
 }
