@@ -296,3 +296,51 @@ test_that("closing a session whose connection is closed already writes no warnin
   DBI::dbDisconnect(s$sql$con)
   expect_no_warning(sas_session_close(s))
 })
+
+test_that("the release of replaced registrations is linear in the steps", {
+  # n DATA steps, each followed by a PROC SQL that registers the new member:
+  # the members looked at by all sweeps grow linearly, not as n^2
+  checks <- function(n) {
+    s <- sas_session(list(a = duck_table(20)))
+    withr::defer(sas_session_close(s))
+    prog <- sprintf(
+      "data t%d; set a; run; proc sql; create table o%d as select * from t%d where x > 0; quit;",
+      seq_len(n),
+      seq_len(n),
+      seq_len(n)
+    )
+    duck_run(paste(prog, collapse = "\n"), list(), session = s)
+    s$sql$sweep_checks
+  }
+  c1 <- checks(25)
+  c4 <- checks(100)
+  expect_lt(c4 / c1, 8)
+  # (at most 8 members per step; a pair is four steps here)
+  expect_lte(c4, 8L * 4L * 100L)
+})
+
+test_that("a replaced registration is released by the sweeps", {
+  s <- sas_session(list(a = duck_table(20)))
+  withr::defer(sas_session_close(s))
+  duck_run("proc sql; create table b as select * from a where x > 0; quit;", list(), session = s)
+  expect_true("a" %in% ls(s$sql$reg))
+  steps <- paste(rep("data z; x = 1; run;", 3), collapse = " ")
+  duck_run(paste("data a; x = 2; run;", steps), list(), session = s)
+  expect_false("a" %in% ls(s$sql$reg))
+})
+
+test_that("the row threshold is read as a number and checked", {
+  withr::local_options(sasonr.sql_duck_min_rows = "250")
+  expect_identical(sql_duck_min_rows(), 250)
+  withr::local_options(sasonr.sql_duck_min_rows = "abc")
+  expect_error(sql_duck_min_rows(), "sasonr.sql_duck_min_rows")
+  withr::local_options(sasonr.sql_duck_min_rows = -1)
+  expect_error(sql_duck_min_rows(), "0 or more")
+  withr::local_options(sasonr.sql_duck_min_rows = NULL)
+  withr::local_envvar(SASONR_SQL_DUCK_MIN_ROWS = "abc")
+  expect_error(sql_duck_min_rows(), "SASONR_SQL_DUCK_MIN_ROWS")
+  withr::local_envvar(SASONR_SQL_DUCK_MIN_ROWS = "7")
+  expect_identical(sql_duck_min_rows(), 7)
+  withr::local_envvar(SASONR_SQL_DUCK_MIN_ROWS = NA)
+  expect_identical(sql_duck_min_rows(), 100000)
+})

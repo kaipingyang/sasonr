@@ -101,10 +101,23 @@ sql_duck_route <- function(eng, st) {
 # than the R path takes.  (Internal: the option sasonr.sql_duck_min_rows or
 # the environment variable SASONR_SQL_DUCK_MIN_ROWS.)
 sql_duck_min_rows <- function() {
-  getOption(
-    "sasonr.sql_duck_min_rows",
-    as.numeric(Sys.getenv("SASONR_SQL_DUCK_MIN_ROWS", "100000"))
-  )
+  v <- getOption("sasonr.sql_duck_min_rows")
+  what <- "The option {.code sasonr.sql_duck_min_rows}"
+  if (is.null(v)) {
+    v <- Sys.getenv("SASONR_SQL_DUCK_MIN_ROWS")
+    what <- "The environment variable {.envvar SASONR_SQL_DUCK_MIN_ROWS}"
+    if (!nzchar(v)) {
+      return(100000)
+    }
+  }
+  n <- if (is.numeric(v) || is.character(v)) suppressWarnings(as.numeric(v)) else NA_real_
+  if (length(n) != 1L || is.na(n) || n < 0) {
+    cli::cli_abort(c(
+      paste0(what, " must be one number of rows (0 or more)."),
+      x = "It is {.val {v}}."
+    ))
+  }
+  n
 }
 
 # The query shapes covered (see the top of the file).
@@ -284,6 +297,11 @@ sql_duck_reg <- function(session) {
   if (is.null(sql$reg)) {
     sql$reg <- new.env(parent = emptyenv())
     sql$reg_n <- 0L
+    # the registered members in the order sql_duck_sweep() visits them
+    sql$reg_queue <- character()
+    sql$reg_pos <- 1L
+    sql$reg_live <- 0L
+    sql$sweep_checks <- 0L
   }
   sql$reg
 }
@@ -299,23 +317,49 @@ sql_duck_forget <- function(session, name) {
     try(duckdb::duckdb_unregister(sql$con, e$phys), silent = TRUE)
   }
   rm(list = name, envir = reg)
+  sql$reg_live <- sql$reg_live - 1L
   invisible()
 }
 
-# Forget every registered version that is no longer the member of WORK (a
-# DATA step or another procedure replaced or deleted it): before each step
-# (engine_exec_steps()) and each registration.
-sql_duck_sweep <- function(session) {
-  reg <- session$sql$reg
-  if (is.null(reg)) {
+# Forget the registered versions that are no longer the member of WORK (a
+# DATA step or another procedure replaced or deleted it), before each step
+# (engine_exec_steps()).  Each call looks at `budget` registered members, in
+# turn, so the work per step stays constant however many members are
+# registered (§3: no super-linear work); a replaced version is released within
+# (registered members / budget) steps.  A registration is checked against its
+# member anyway when a statement uses it (sql_duck_reg_entry()).
+sql_duck_sweep <- function(session, budget = 8L) {
+  sql <- session$sql
+  reg <- sql$reg
+  if (is.null(reg) || !length(sql$reg_queue)) {
     return(invisible())
   }
-  for (name in ls(reg, all.names = TRUE)) {
+  # (names of forgotten or registered-again members pile up: compact the
+  # queue when it is twice the members registered, amortised O(1) per call)
+  if (length(sql$reg_queue) > 2L * max(sql$reg_live, 4L)) {
+    sql$reg_queue <- ls(reg, all.names = TRUE, sorted = FALSE)
+    sql$reg_pos <- 1L
+    if (!length(sql$reg_queue)) {
+      return(invisible())
+    }
+  }
+  q <- sql$reg_queue
+  n <- length(q)
+  pos <- sql$reg_pos
+  for (i in seq_len(min(budget, n))) {
+    name <- q[[pos]]
+    pos <- if (pos >= n) 1L else pos + 1L
+    e <- reg[[name]]
+    if (is.null(e)) {
+      next
+    }
+    sql$sweep_checks <- sql$sweep_checks + 1L
     d <- get0(name, envir = session$work, inherits = FALSE)
-    if (is.null(d) || !identical(rlang::obj_address(d), reg[[name]]$addr)) {
+    if (is.null(d) || !identical(rlang::obj_address(d), e$addr)) {
       sql_duck_forget(session, name)
     }
   }
+  sql$reg_pos <- pos
   invisible()
 }
 
@@ -327,9 +371,13 @@ sql_duck_sweep <- function(session) {
 sql_duck_reg_entry <- function(eng, name, vars) {
   session <- eng$session
   reg <- sql_duck_reg(session)
-  sql_duck_sweep(session)
   d <- get(name, envir = session$work, inherits = FALSE)
   e <- reg[[name]]
+  # (a version the member no longer is: replaced since it was registered)
+  if (!is.null(e) && !identical(e$addr, rlang::obj_address(d))) {
+    sql_duck_forget(session, name)
+    e <- NULL
+  }
   if (is.null(e)) {
     e <- new.env(parent = emptyenv())
     e$addr <- rlang::obj_address(d)
@@ -339,6 +387,9 @@ sql_duck_reg_entry <- function(eng, name, vars) {
     e$vecs <- list(r0 = seq_len(nrow(d)))
     e$phys <- NULL
     assign(name, e, envir = reg)
+    sql <- session$sql
+    sql$reg_live <- sql$reg_live + 1L
+    env_append_vec(sql, "reg_queue", name)
   }
   new <- setdiff(vars, names(e$cols))
   if (length(new) == 0L) {
