@@ -552,7 +552,18 @@ ds_form_spec <- function(
     ds_form_check_src(.sas_src, data, kind, inputs, by, end, dow)
   }
   names_in <- vapply(inputs, `[[`, "", "name")
-  missing_in <- names_in[!names_in %in% ls(session$work)]
+  # (a lookup per input, not a sorted list of all of WORK per step)
+  in_work <- vapply(
+    names_in,
+    function(nm) {
+      !is.na(nm) &&
+        nzchar(nm) &&
+        !startsWith(nm, ".") &&
+        exists(nm, envir = session$work, inherits = FALSE)
+    },
+    NA
+  )
+  missing_in <- names_in[!in_work]
   # with the SAS text the program path writes the ERROR of a data set that
   # does not exist
   if (length(missing_in) && !src) {

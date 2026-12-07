@@ -201,3 +201,17 @@ test_that("script_slice() cuts the step as from the lines of the whole program",
   sp <- c(line = 5L, col = 1L, end_line = NA, end_col = NA)
   expect_identical(script_slice("", 5L, sp), ref("", 5L, sp))
 })
+
+test_that("the library members are flushed in the order of a sorted ls()", {
+  # lib_flush() sorts the few library members (sort(method = "shell")), not
+  # all of WORK
+  w <- new.env(parent = emptyenv())
+  for (nm in c("b.x", "a.Y", "A.b", "work1", "a_b.c", "Z.z", "a.b2", "a.b10", ".h.x")) {
+    assign(nm, 1, envir = w)
+  }
+  keys <- ls(w, sorted = FALSE)
+  expect_identical(
+    sort(keys[grepl(".", keys, fixed = TRUE)], method = "shell"),
+    grep(".", ls(w), fixed = TRUE, value = TRUE)
+  )
+})

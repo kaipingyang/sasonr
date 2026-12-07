@@ -654,8 +654,11 @@ lib_finish <- function(
 # wrote them (after each step).
 lib_flush <- function(eng) {
   session <- eng$session
-  keys <- ls(session$work)
-  keys <- keys[grepl(".", keys, fixed = TRUE)]
+  # (the few library members sorted, not all of WORK: a sorted ls() of WORK
+  # after every step made a program's time grow as the square of its steps;
+  # method "shell" sorts as ls() does)
+  keys <- ls(session$work, sorted = FALSE)
+  keys <- sort(keys[grepl(".", keys, fixed = TRUE)], method = "shell")
   for (k in keys) {
     d <- get(k, envir = session$work)
     st <- session$lib_files[[k]]
