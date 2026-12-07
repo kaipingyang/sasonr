@@ -102,7 +102,14 @@
 
 ## sasonr 0.1.0.9011
 
-Internal changes only.
+### Performance
+
+* PROC SQL correlated `EXISTS`, `IN` and scalar subqueries on one table that
+  match enclosing rows by equal columns are computed once for all enclosing
+  rows instead of once per row.
+
+* Small programs run faster: the R code of a translated step is laid out
+  only when it is shown (`$code`, `$translation`, `sas_script()`).
 
 ## sasonr 0.1.0.9010
 
@@ -133,15 +140,42 @@ Internal changes only.
 
 ## sasonr 0.1.0.9009
 
-Internal changes only.
+### Performance
+
+* `GCD`, `LCM`, `REVERSE`, `RANK`, `BYTE`, `WHICHN`, `WHICHC`, `CHOOSEN`,
+  `CHOOSEC`, `GEOMEAN`, `HARMEAN` and `CATX` work on whole columns instead of
+  row by row.
+
+* `ANYALPHA()` and the other `ANY*` and `NOT*` functions, `COUNTC`, `FINDC`
+  and `PROPCASE` are faster on ASCII text without missing values.
 
 ## sasonr 0.1.0.9008
 
-Internal changes only.
+### Bug fixes
+
+* The `LAG` queue of a character argument starts with blanks of the
+  argument's length, in row-by-row and vectorised steps alike.
+
+### Performance
+
+* DATA steps with `LAG` or `DIF` under IF conditions, and with a retained
+  running total (`total = total + x;`, optionally reset at
+  `FIRST.`), now run over whole columns.
+
+* Comparisons and conditions in row-by-row steps are cheaper.
 
 ## sasonr 0.1.0.9007
 
-Internal changes only.
+### Bug fixes
+
+* Very long expressions and deeply nested IF, DO and SELECT blocks no longer
+  exhaust the R stack; nesting deeper than supported fails loud with an
+  unsupported-feature error instead of an R error.
+
+### Performance
+
+* Parsing, analysis and translation take time proportional to the size of
+  the program.
 
 ## sasonr 0.1.0.9006
 
