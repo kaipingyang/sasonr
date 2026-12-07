@@ -14,6 +14,6 @@ sql_macros_install(con)
 }
 \description{
 Executes the \verb{CREATE OR REPLACE TEMP MACRO} definitions from
-\code{inst/duckdb/sas_macros.sql} on \code{con}.
+\code{inst/duckdb/sas_macros.sql} on \code{con}, all in one submission.
 }
 \keyword{internal}

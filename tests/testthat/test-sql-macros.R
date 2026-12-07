@@ -52,6 +52,39 @@ test_that("sql_macros_install() installs macros idempotently on a connection", {
   expect_identical(res$l, 3)
 })
 
+test_that("sql_macros_install() defines every macro in one submission", {
+  drv <- suppressMessages(duckdb::duckdb(dbdir = ":memory:"))
+  con <- DBI::dbConnect(drv)
+  withr::defer({
+    try(DBI::dbDisconnect(con), silent = TRUE)
+    try(duckdb::duckdb_shutdown(drv), silent = TRUE)
+  })
+  n_exec <- 0L
+  exec <- DBI::dbExecute
+  local_mocked_bindings(
+    dbExecute = function(conn, statement, ...) {
+      n_exec <<- n_exec + 1L
+      exec(conn, statement, ...)
+    },
+    .package = "DBI"
+  )
+  sql_macros_install(con)
+  expect_identical(n_exec, 1L)
+  defined <- DBI::dbGetQuery(
+    con,
+    "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_type = 'macro'"
+  )$function_name
+  sql <- readLines(sql_macros_path(), warn = FALSE, encoding = "UTF-8")
+  made <- unique(tolower(sub(
+    "^.*?MACRO\\s+([A-Za-z0-9_]+).*$",
+    "\\1",
+    grep("CREATE OR REPLACE", sql, value = TRUE),
+    perl = TRUE
+  )))
+  expect_length(made, 123L)
+  expect_setequal(intersect(made, defined), made)
+})
+
 test_that("MISSING, N, NMISS, COALESCE and COALESCEC treat missing values as the R functions do", {
   con <- local_duck_macros()
   r <- DBI::dbGetQuery(

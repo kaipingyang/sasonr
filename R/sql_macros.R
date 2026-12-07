@@ -83,7 +83,7 @@ sql_macros_split <- function(text) {
 #' Install SAS scalar macros on a DuckDB connection
 #'
 #' Executes the `CREATE OR REPLACE TEMP MACRO` definitions from
-#' `inst/duckdb/sas_macros.sql` on `con`.
+#' `inst/duckdb/sas_macros.sql` on `con`, all in one submission.
 #'
 #' @param con A DBI DuckDB connection.
 #' @return `con`, invisibly.
@@ -91,8 +91,8 @@ sql_macros_split <- function(text) {
 sql_macros_install <- function(con) {
   sql <- readLines(sql_macros_path(), warn = FALSE, encoding = "UTF-8")
   stmts <- sql_macros_split(sql)
-  for (st in stmts) {
-    DBI::dbExecute(con, st)
+  if (length(stmts)) {
+    DBI::dbExecute(con, paste0(stmts, ";", collapse = "\n"))
   }
   invisible(con)
 }
