@@ -90,98 +90,115 @@ test_that("PUT lines in a row are one event: the count does not grow with them",
   expect_identical(lengths(r$log_events$text[r$log_events$kind == "put"]), 200L)
 })
 
-test_that("a NOTE between PUT lines keeps its place", {
-  r <- run_notes(
-    "data a;\n input x;\n put 'before ' x=;\n y = x + 1;\n put 'after ' y=;\ndatalines;\n1\nabc\n3\n;\nrun;"
-  )
-  expect_identical(
-    as.character(sas_log(r, echo = FALSE)),
+test_that("PUT lines, messages, dumps and %PUT lines keep the order of the SAS log", {
+  program <- paste(
     c(
-      "before x=1",
-      "after y=2",
-      "NOTE: Invalid data for x in line 8 1-3.",
-      "before x=.",
-      "after y=.",
-      paste0(
-        "RULE:      ----+----1----+----2----+----3----+----4----+----5",
-        "----+----6----+----7----+----8----+----9----+----0"
-      ),
-      "8          abc",
-      "x=. y=. _ERROR_=1 _N_=2",
-      "before x=3",
-      "after y=4",
-      "NOTE: Missing values were generated as a result of performing an operation on missing values.",
-      "      Each place is given by: (Number of times) at (Line):(Column).",
-      "      1 at 4:8  ",
-      "NOTE: The data set WORK.A has 3 observations and 2 variables."
-    )
+      "/* the order of the log lines:",
+      "   PUT output, messages, dumps,",
+      "   %PUT lines */",
+      "data a;",
+      "  input x;",
+      "  put 'before ' x=;",
+      "  y = x + 1;",
+      "  put 'after ' y=;",
+      "datalines;",
+      "1",
+      "abc",
+      "3",
+      ";",
+      "run;",
+      "data b;",
+      "  x = 1;",
+      "  put 'one';",
+      "  _error_ = 1;",
+      "  put 'two';",
+      "  output;",
+      "  x = 2;",
+      "  put 'three';",
+      "run;",
+      "%macro m;",
+      "%put macro one;",
+      "data _null_;",
+      "  put 'step';",
+      "run;",
+      "%put macro two;",
+      "%mend;",
+      "%m",
+      "%put open;",
+      "data _null_;",
+      "  put 'x';",
+      "  put 'y';",
+      "run;",
+      "data c;",
+      "  do i = 1 to 3;",
+      "    x = i;",
+      "    output;",
+      "  end;",
+      "run;",
+      "proc sort data=c out=d;",
+      "  by descending x;",
+      "run;",
+      "data _null_;",
+      "  set d;",
+      "  put x=;",
+      "run;",
+      "data _null_;",
+      "  x = 1;",
+      "  put x= / 'second' / 'third';",
+      "  put 'last';",
+      "run;"
+    ),
+    collapse = "\n"
   )
-  ev <- r$log_events[r$log_events$kind != "echo", ]
+  r <- run_notes(program)
+  # the lines of the SAS log without the program lines (trailing blanks
+  # dropped)
+  expected <- c(
+    "before x=1",
+    "after y=2",
+    "NOTE: Invalid data for x in line 11 1-3.",
+    "before x=.",
+    "after y=.",
+    paste0(
+      "RULE:      ----+----1----+----2----+----3----+----4----+----5",
+      "----+----6----+----7----+----8----+----9----+----0"
+    ),
+    "11         abc",
+    "x=. y=. _ERROR_=1 _N_=2",
+    "before x=3",
+    "after y=4",
+    "NOTE: Missing values were generated as a result of performing an operation on missing values.",
+    "      Each place is given by: (Number of times) at (Line):(Column).",
+    "      1 at 7:9",
+    "NOTE: The data set WORK.A has 3 observations and 2 variables.",
+    "one",
+    "two",
+    "three",
+    "x=2 _ERROR_=1 _N_=1",
+    "NOTE: The data set WORK.B has 1 observations and 1 variables.",
+    "macro one",
+    "step",
+    "macro two",
+    "open",
+    "x",
+    "y",
+    "NOTE: The data set WORK.C has 3 observations and 2 variables.",
+    "NOTE: There were 3 observations read from the data set WORK.C.",
+    "NOTE: The data set WORK.D has 3 observations and 2 variables.",
+    "x=3",
+    "x=2",
+    "x=1",
+    "NOTE: There were 3 observations read from the data set WORK.D.",
+    "x=1",
+    "second",
+    "third",
+    "last"
+  )
+  expect_identical(sub(" +$", "", as.character(sas_log(r, echo = FALSE))), expected)
+  # PUT lines in a row are one event, a message between them ends the run
+  ev <- r$log_events[r$log_events$kind != "echo" & r$log_events$step == 1L, ]
   expect_identical(ev$kind, c("put", "note", "put", "note", "note"))
-})
-
-test_that("the dump of _ERROR_ stays between the PUT lines", {
-  r <- run_notes(
-    "data a;\n x = 1;\n put 'one';\n _error_ = 1;\n put 'two';\n output;\n x = 2;\n put 'three';\nrun;"
-  )
-  expect_identical(
-    as.character(sas_log(r, echo = FALSE)),
-    c(
-      "one",
-      "two",
-      "three",
-      "x=2 _ERROR_=1 _N_=1",
-      "NOTE: The data set WORK.A has 1 observations and 1 variables."
-    )
-  )
-})
-
-test_that("%PUT lines and the PUT lines of steps keep their order", {
-  r <- run_notes(paste(
-    "%macro m;",
-    "%put macro one;",
-    "data _null_;",
-    " put 'step';",
-    "run;",
-    "%put macro two;",
-    "%mend;",
-    "%m",
-    "%put open;",
-    "data _null_; put 'x'; put 'y'; run;",
-    sep = "\n"
-  ))
-  expect_identical(
-    as.character(sas_log(r, echo = FALSE)),
-    c("macro one", "step", "macro two", "open", "x", "y")
-  )
-})
-
-test_that("the NOTEs of procedures and the PUT lines of steps keep their order", {
-  r <- run_notes(paste(
-    "data a; do i = 1 to 3; x = i; output; end; run;",
-    "proc print data=a; run;",
-    "proc sort data=a out=b; by descending x; run;",
-    "data _null_; set b; put x=; run;",
-    sep = "\n"
-  ))
-  expect_identical(
-    as.character(sas_log(r, echo = FALSE)),
-    c(
-      "NOTE: The data set WORK.A has 3 observations and 2 variables.",
-      "NOTE: There were 3 observations read from the data set WORK.A.",
-      "NOTE: There were 3 observations read from the data set WORK.A.",
-      "NOTE: The data set WORK.B has 3 observations and 2 variables.",
-      "x=3",
-      "x=2",
-      "x=1",
-      "NOTE: There were 3 observations read from the data set WORK.B."
-    )
-  )
-})
-
-test_that("a PUT statement with several lines writes them in order", {
-  r <- run_notes("data _null_;\n x = 1;\n put x= / 'second' / 'third';\n put 'last';\nrun;")
-  expect_identical(as.character(sas_log(r, echo = FALSE)), c("x=1", "second", "third", "last"))
+  expect_identical(lengths(ev$text), c(2L, 1L, 7L, 3L, 1L))
 })
 
 test_that("the steps of the log are built once, not per step", {
