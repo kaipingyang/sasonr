@@ -255,6 +255,7 @@ sql_duck_route_join <- function(eng, q) {
     tables = names,
     n = c(nrow(ds[[1]]), nrow(ds[[2]])),
     nkeys = length(keys),
+    lphys = e1$phys,
     from = paste0(
       e1$phys,
       if (type == "left") " l LEFT JOIN " else " l JOIN ",
@@ -464,10 +465,23 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
   ) {
     rlang::abort("internal error: the PROC SQL DuckDB plan does not read the join it was made for")
   }
-  if (!isTRUE(st$known)) {
+  con <- sql_duck(eng)
+  dup <- FALSE
+  if (isTRUE(st$known) && plan$type != "inner") {
+    # the keys of a LEFT JOIN's rows are those of its left table: rows with
+    # equal keys exist when two left rows have equal keys (checked here on
+    # the left table alone) or a left row matches several rows (below)
+    k <- paste(plan$keys, collapse = ", ")
+    nd <- DBI::dbGetQuery(
+      con,
+      paste0("SELECT count(*) AS n FROM (SELECT DISTINCT ", k, " FROM ", plan$lphys, " l)")
+    )$n
+    dup <- nd < plan$n[1]
+  }
+  if (!isTRUE(st$known) || dup) {
     sql <- paste0("SELECT l.r0 AS lr, r.r0 AS rr FROM ", plan$from, " ORDER BY lr, rr")
-    res <- DBI::dbGetQuery(sql_duck(eng), sql)
-    res$d <- FALSE
+    res <- DBI::dbGetQuery(con, sql)
+    res$d <- dup
   } else {
     # the SAS order (`k`) and the group of the data check (`c`)
     if (plan$type == "inner") {
@@ -479,8 +493,8 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
         ", ",
         paste(sprintf("%s AS k%d", plan$keys, seq_along(plan$keys)), collapse = ", ")
       )
-      p <- paste(sprintf("k%d", seq_along(plan$keys)), collapse = ", ")
-      o <- paste0(p, ", lr, rr")
+      p <- "lr"
+      o <- paste0(paste(sprintf("k%d", seq_along(plan$keys)), collapse = ", "), ", lr, rr")
     }
     sql <- paste0(
       "WITH p AS (SELECT l.r0 AS lr, r.r0 AS rr",
@@ -496,12 +510,12 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
       "SELECT lr, rr, (SELECT dup FROM d) AS d FROM q ",
       "ORDER BY CASE WHEN (SELECT dup FROM d) THEN NULL ELSE k END, lr, rr"
     )
-    res <- DBI::dbGetQuery(sql_duck(eng), sql)
+    res <- DBI::dbGetQuery(con, sql)
   }
   list(
     l = vctrs::vec_cast(res$lr, integer()),
     r = vctrs::vec_cast(res$rr, integer()),
-    dup = nrow(res) > 0L && isTRUE(res$d[1])
+    dup = dup || (nrow(res) > 0L && isTRUE(res$d[1]))
   )
 }
 
