@@ -1875,8 +1875,23 @@ sas_rt_define_format <- function(def) {
   invisible(NULL)
 }
 
-match_user_entry <- function(v, uf) {
-  ents <- uf$entries
+# The entries of a user format with the bounds of character ranges without
+# their trailing blanks (`lo_t`, `hi_t`), trimmed once per call of
+# apply_user_fmt() instead of once per value.
+user_fmt_trimmed <- function(ents) {
+  lapply(ents, function(e) {
+    if (!is.null(e[["lo"]])) {
+      e$lo_t <- chr_rtrim(e[["lo"]])
+    }
+    if (!is.null(e[["hi"]])) {
+      e$hi_t <- chr_rtrim(e[["hi"]])
+    }
+    e
+  })
+}
+
+# `ents`: the entries of `uf`, through user_fmt_trimmed() for character values.
+match_user_entry <- function(v, uf, ents) {
   if (is.character(v)) {
     s <- chr_rtrim(v)
     if (isTRUE(uf$upcase)) {
@@ -1887,10 +1902,10 @@ match_user_entry <- function(v, uf) {
         next
       }
       if (is.null(e[["hi"]])) {
-        if (identical(chr_rtrim(e[["lo"]]), s)) return(e)
+        if (identical(e[["lo_t"]], s)) return(e)
       } else {
-        lo <- chr_rtrim(e[["lo"]])
-        hi <- chr_rtrim(e[["hi"]])
+        lo <- e[["lo_t"]]
+        hi <- e[["hi_t"]]
         lo_ok <- isTRUE(e$lo_low) || (if (e$lo_excl) chr_cmp(s, lo) > 0 else chr_cmp(s, lo) >= 0)
         hi_ok <- isTRUE(e$hi_high) || (if (e$hi_excl) chr_cmp(s, hi) < 0 else chr_cmp(s, hi) <= 0)
         if (lo_ok && hi_ok) return(e)
@@ -1981,13 +1996,46 @@ picture_text <- function(v, tpl, po) {
   s
 }
 
+# The text of a value depends on the value alone, so each distinct value is
+# written once and the texts are spread back to all values: the work grows with
+# the number of values plus distinct values times entries, not values times
+# entries.
 apply_user_fmt <- function(x, uf, fmt) {
+  if (length(x) < 2L) {
+    return(apply_user_fmt_each(x, uf, fmt))
+  }
+  id <- value_group_id(x)
+  first <- which(!duplicated(id))
+  if (length(first) == length(x)) {
+    return(apply_user_fmt_each(x, uf, fmt))
+  }
+  apply_user_fmt_each(x[first], uf, fmt)[id]
+}
+
+# Group ids (1, 2, ... in order of first appearance) of values that are the
+# same: character values compare as strings, numeric values by their bits (so
+# special missing values .A-.Z and ._ and negative zero stay apart).
+value_group_id <- function(x) {
+  if (is.character(x)) {
+    attributes(x) <- NULL
+    id <- vctrs::vec_group_id(x)
+  } else {
+    bits <- readBin(writeBin(as.double(x), raw()), "integer", n = 2L * length(x))
+    odd <- c(TRUE, FALSE)
+    id <- vctrs::vec_group_id(data.frame(a = bits[odd], b = bits[!odd]))
+  }
+  attributes(id) <- NULL
+  id
+}
+
+apply_user_fmt_each <- function(x, uf, fmt) {
   w <- if (is.na(fmt$w)) uf$default_w else fmt$w
+  ents <- if (is.character(x)) user_fmt_trimmed(uf$entries) else uf$entries
   vapply(
     seq_along(x),
     function(i) {
       v <- x[i]
-      e <- match_user_entry(v, uf)
+      e <- match_user_entry(v, uf, ents)
       if (is.null(e)) {
         if (is.character(v)) {
           return(just_left(chr_rtrim(v), w))

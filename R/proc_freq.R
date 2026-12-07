@@ -959,8 +959,9 @@ freq_form_outputs <- function(spec) {
 
 # Levels of one variable: grouping by formatted value; representative value =
 # lowest internal value of the group.
-freq_levels <- function(x, wt, info, order) {
-  key <- proc_value_text(x, info)
+# `txt`: proc_value_text(x, info) when the caller has it already.
+freq_levels <- function(x, wt, info, order, txt = NULL) {
+  key <- txt %||% proc_value_text(x, info)
   if (is.numeric(x)) {
     code <- sas_miss_code(x)
     # all missing values of one kind form one level (shown as . / A ...)
@@ -970,15 +971,14 @@ freq_levels <- function(x, wt, info, order) {
   if (length(u) == 0) {
     return(list(keys = character(), values = x[0], text = character(), key = key))
   }
-  first <- match(u, key)
-  rep_idx <- vapply(
-    u,
-    function(k) {
-      idx <- which(key == k)
-      idx[proc_internal_order(x[idx])[1]]
-    },
-    1L
-  )
+  g <- match(key, u)
+  first <- match(seq_along(u), g)
+  # the representative of a level: its first value in the (stable) internal
+  # order of all values
+  io_all <- proc_internal_order(x)
+  head_io <- io_all[!duplicated(g[io_all])]
+  rep_idx <- integer(length(u))
+  rep_idx[g[head_io]] <- head_io
   rv <- x[rep_idx]
   txt <- proc_value_text(rv, info)
   io <- proc_internal_order(rv)
@@ -993,7 +993,12 @@ freq_levels <- function(x, wt, info, order) {
     data = order(first),
     formatted = if (is.numeric(x) && is.null(info$fmt)) io else order(txt, method = "radix"),
     freq = {
-      cnt <- vapply(u, function(k) stats_seq_sum(wt[key == k]), 1)
+      cnt <- vapply(
+        split(wt, factor(g, levels = seq_along(u))),
+        stats_seq_sum,
+        1,
+        USE.NAMES = FALSE
+      )
       miss <- if (is.numeric(x)) !is.na(sas_miss_code(rv)) else !nzchar(chr_rtrim(rv))
       order(!miss, -cnt, txt, method = "radix")
     }
@@ -1358,12 +1363,15 @@ freq_nlevels_table <- function(db, sp) {
     ptype = character(),
     name_spec = rlang::zap()
   ))
-  nl <- vapply(vars, function(v) length(unique(proc_value_text(db[[v]], sp$info[[v]]))), 1L)
+  # each variable formatted once
+  txt <- lapply(vars, function(v) proc_value_text(db[[v]], sp$info[[v]]))
+  nl <- vapply(txt, function(t) length(unique(t)), 1L)
   miss <- vapply(
-    vars,
-    function(v) length(unique(proc_value_text(db[[v]][freq_is_missing(db[[v]])], sp$info[[v]]))),
+    seq_along(vars),
+    function(j) length(unique(txt[[j]][freq_is_missing(db[[vars[j]]])])),
     1L
   )
+  names(nl) <- names(miss) <- vars
   if (any(miss > 0)) {
     abort_unsupported("NLEVELS with missing levels (Missing Levels columns)")
   }
@@ -1405,9 +1413,12 @@ freq_one_request <- function(db, wt, rq, sp) {
   anymiss <- Reduce(`|`, lapply(vars, function(v) freq_is_missing(db[[v]])), rep(FALSE, nrow(db)))
   # a formatted level that holds missing and nonmissing values is one level
   # whose missing status follows its values as a group: not implemented
+  # each variable formatted once for the checks and levels below
+  txt_all <- lapply(vars, function(v) proc_value_text(db[[v]], info[[v]]))
+  names(txt_all) <- vars
   for (v in vars) {
     if (is.numeric(db[[v]]) && !is.null(info[[v]]$fmt)) {
-      txt <- proc_value_text(db[[v]], info[[v]])
+      txt <- txt_all[[v]]
       m <- is.na(db[[v]])
       if (length(intersect(txt[m], txt[!m]))) {
         abort_unsupported(
@@ -1474,7 +1485,7 @@ freq_one_request <- function(db, wt, rq, sp) {
       rq$line
     )
   }
-  lv <- lapply(vars, function(v) freq_levels(dd[[v]], ww, info[[v]], sp$order))
+  lv <- lapply(vars, function(v) freq_levels(dd[[v]], ww, info[[v]], sp$order, txt_all[[v]][keep]))
   names(lv) <- vars
   idx <- lapply(vars, function(v) match(lv[[v]]$key, lv[[v]]$keys))
   k <- length(vars)
@@ -1518,8 +1529,19 @@ freq_one_request <- function(db, wt, rq, sp) {
     # count and a missing PERCENT
     if (!miss_opt && !missprint && nmiss > 0) {
       dm <- db[anymiss, , drop = FALSE]
-      ml <- freq_levels(dm[[vars[1]]], wt[anymiss], info[[vars[1]]], "internal")
-      mc <- vapply(ml$keys, function(kk) stats_seq_sum(wt[anymiss][ml$key == kk]), 1)
+      ml <- freq_levels(
+        dm[[vars[1]]],
+        wt[anymiss],
+        info[[vars[1]]],
+        "internal",
+        txt_all[[vars[1]]][anymiss]
+      )
+      mc <- vapply(
+        split(wt[anymiss], factor(match(ml$key, ml$keys), levels = seq_along(ml$keys))),
+        stats_seq_sum,
+        1
+      )
+      names(mc) <- ml$keys
       mo <- list()
       mo[[vars[1]]] <- ml$values
       mo$count <- unname(mc)
