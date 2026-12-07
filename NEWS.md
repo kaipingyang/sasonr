@@ -1,5 +1,70 @@
 # sasonr (development version)
 
+## sasonr 0.1.0.9019
+
+Internal changes only.
+
+## sasonr 0.1.0.9018
+
+Internal changes only.
+
+## sasonr 0.1.0.9017
+
+Internal changes only.
+
+## sasonr 0.1.0.9016
+
+Internal changes only.
+
+## sasonr 0.1.0.9015
+
+Internal changes only.
+
+## sasonr 0.1.0.9014
+
+Internal changes only.
+
+## sasonr 0.1.0.9013
+
+Internal changes only.
+
+## sasonr 0.1.0.9012
+
+### Breaking changes
+
+* Breaking: `sas_proc_sql()` is now the procedure form of PROC SQL and takes
+  no session: `sas_proc_sql(sql, tables = list(adsl = adsl), options =
+  sas_sql_options(...))` runs the statements on data frames and returns a
+  procedure result (as `sas_proc_means()` does): `sas_out()` gives the tables
+  the statements created or changed, `sas_listing()` the reports of the
+  SELECT statements, `sas_log()` the log, and the new `$macros` element the
+  macro variables they set (`INTO :`, SQLOBS, SQLRC). An ERROR stops the call
+  with an R error. In a session
+  the step is `sas_proc_step(s, sas_proc_sql(sql))`; the session-first call
+  `sas_proc_sql(s, sql)` is removed. `sas_script()` writes PROC SQL steps in
+  this form; a step with a PROC SQL option that `sas_sql_options()` does not
+  take keeps its SAS text in `sas_proc()`.
+
+* Breaking: the PROC SQL and RESET options that sasonr accepted without
+  their effect now fail loud: DOUBLE, FLOW, FEEDBACK, NOERRORSTOP, NOREMERGE,
+  SORTMSG, NOWARNRECURS, LOOPS= and UNDO_POLICY=. The defaults (NODOUBLE,
+  NOFLOW, NOFEEDBACK, ERRORSTOP, REMERGE, NOSORTMSG, WARNRECURS, EXEC) and
+  STIMER, NOSTIMER, THREADS and NOTHREADS stay accepted.
+
+### New features
+
+* New `sas_sql_options()`: the options of the PROC SQL statement (NOPRINT,
+  NUMBER, OUTOBS=, INOBS=, ...) as arguments. Procedure results have two new
+  elements, `macros` and `plan` (reserved, `NULL`).
+
+## sasonr 0.1.0.9011
+
+Internal changes only.
+
+## sasonr 0.1.0.9010
+
+### Bug fixes
+
 * Functions, formats and informats:
 
   * `PRXPARSE()` numbers its pattern ids from 1 in each step; a constant
@@ -23,28 +88,25 @@
     as asterisks (`****-01`); other widths fail loud for such years. E8601DN writes a special missing value as an
     ordinary one.
 
-* Breaking: `sas_proc_sql()` is now the procedure form of PROC SQL and takes
-  no session: `sas_proc_sql(sql, tables = list(adsl = adsl), options =
-  sas_sql_options(...))` runs the statements on data frames and returns a
-  procedure result (as `sas_proc_means()` does): `sas_out()` gives the tables
-  the statements created or changed, `sas_listing()` the reports of the
-  SELECT statements, `sas_log()` the log, and the new `$macros` element the
-  macro variables they set (`INTO :`, SQLOBS, SQLRC). An ERROR stops the call
-  with an R error. In a session
-  the step is `sas_proc_step(s, sas_proc_sql(sql))`; the session-first call
-  `sas_proc_sql(s, sql)` is removed. `sas_script()` writes PROC SQL steps in
-  this form; a step with a PROC SQL option that `sas_sql_options()` does not
-  take keeps its SAS text in `sas_proc()`.
+## sasonr 0.1.0.9009
 
-* Breaking: the PROC SQL and RESET options that sasonr accepted without
-  their effect now fail loud: DOUBLE, FLOW, FEEDBACK, NOERRORSTOP, NOREMERGE,
-  SORTMSG, NOWARNRECURS, LOOPS= and UNDO_POLICY=. The defaults (NODOUBLE,
-  NOFLOW, NOFEEDBACK, ERRORSTOP, REMERGE, NOSORTMSG, WARNRECURS, EXEC) and
-  STIMER, NOSTIMER, THREADS and NOTHREADS stay accepted.
+Internal changes only.
 
-* New `sas_sql_options()`: the options of the PROC SQL statement (NOPRINT,
-  NUMBER, OUTOBS=, INOBS=, ...) as arguments. Procedure results have two new
-  elements, `macros` and `plan` (reserved, `NULL`).
+## sasonr 0.1.0.9008
+
+Internal changes only.
+
+## sasonr 0.1.0.9007
+
+Internal changes only.
+
+## sasonr 0.1.0.9006
+
+Internal changes only.
+
+## sasonr 0.1.0.9005
+
+### Bug fixes
 
 * PROC SQL ORDER BY (and GROUP BY without summary functions) no longer
   keeps the input order of rows with equal keys, which PROC SQL does not
@@ -56,6 +118,35 @@
   directions) run as before. SELECT DISTINCT with ascending ORDER BY keys
   orders rows of equal keys by the selected columns.
 
+## sasonr 0.1.0.9004
+
+Internal changes only.
+
+## sasonr 0.1.0.9003
+
+### Bug fixes
+
+* Listing layout:
+
+  * PROC SQL equality joins without ORDER BY give their rows in a defined
+    order. An inner join of two WORK data sets reads the larger one (rows
+    times the width of the columns the query reads) row by row, each row with
+    its match in the smaller one; LEFT, RIGHT and FULL joins give their rows
+    by the key values, in the order of the ON conditions. Other equality
+    joins without ORDER BY fail loud: a row matching several rows of the
+    smaller table, outer joins with rows of equal keys or on expressions,
+    joins of three tables, views, subqueries or data set options, and
+    tables whose size is unclear under conditions or expressions of one
+    table, or data sets with sort information. A number counts with its
+    stored length. With ORDER BY a join runs when rows of equal ORDER BY
+    keys are equal rows (also under a set operation or through a query in
+    FROM). With `options(sasonr.strict = FALSE)` a join or remerge of
+    unknown row order runs with a warning that the row order may differ.
+
+## sasonr 0.1.0.9002
+
+### Performance
+
 * A function called on a long column with few distinct values (dates, visit
   names, subject IDs) computes each distinct combination of its arguments
   once. Values, NOTEs and `_ERROR_` are those of the call on every row: a
@@ -64,6 +155,46 @@
 * `ORDINAL()`, `INTNX()` and `INTCK()` on long vectors are faster: the
   invalid-argument NOTEs of many rows are written at once, and the alignment
   and method texts are read once per distinct value.
+
+## sasonr 0.1.0.9001
+
+### Breaking changes
+
+* Breaking: a character `NA` given to a `sas_f_*()` function counts as the
+  blank value `" "`, as SAS has no character missing value apart from blank.
+  The function gives the result of a blank argument, element by element,
+  instead of `NA` or an R error: `sas_f_upcase(NA_character_)` is `" "`,
+  `sas_f_length(NA_character_)` is 1, `sas_f_missing(NA_character_)` is 1,
+  `sas_f_index(NA_character_, "a")` is 0 and `sas_f_cats(c("a", NA), "b")` is
+  `c("ab", "b")`. The value functions read it as the same blank value `" "`
+  (they read it as `""` before): `sas_concat(NA_character_, "a")` is `" a"`,
+  `sas_min_op(NA_character_, "a")` is `" "`; comparisons, `sas_in()` and
+  `sas_between()` ignore trailing blanks, so they give the same results as
+  before except colon comparisons (`sas_eq(NA_character_, "a", colon =
+  TRUE)` is 0). A numeric `NA` stays the numeric missing
+  value, and the empty string `""` stays a value of length zero.
+  A logical `NA` (R's `NA`, an all-`NA` column read from a file) is read by
+  the type of the argument: the blank value in a character argument
+  (`sas_f_length(NA)` is 1, not `NA`), the numeric missing value in a
+  numeric one. In an argument that takes either type it gives the result
+  both readings agree on (`sas_f_missing(NA)` is 1) and fails loud where
+  they differ (`CATS`, `LAG`) instead of giving `"NA"` or `NA`. The value of
+  `PUT` is read by the format: blank under a character format, the numeric
+  missing value otherwise.
+  A character `NA` where a function takes a number is an error. `sas_f_lag()`
+  of character values starts with the blank value `" "`, not `""`.
+
+### New features
+
+* Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
+  their lengths, formats, informats, labels and data set label, and DATA
+  steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to
+  the directory. PROC COPY copies data sets between libraries. Writing needs
+  haven 2.6.0.9000 or later. Not supported yet: a data set label or a
+  numeric length below 8 in a written member, `COMPRESS=`, indexed members,
+  writing through the XPORT engine.
+
+### Bug fixes
 
 * Listing layout:
 
@@ -88,20 +219,6 @@
     loops (an inner join without equality keys, a remerged group of three
     rows or more, both without ORDER BY) fail loud, in reports, in CREATE
     TABLE and in INSERT.
-  * PROC SQL equality joins without ORDER BY give their rows in a defined
-    order. An inner join of two WORK data sets reads the larger one (rows
-    times the width of the columns the query reads) row by row, each row with
-    its match in the smaller one; LEFT, RIGHT and FULL joins give their rows
-    by the key values, in the order of the ON conditions. Other equality
-    joins without ORDER BY fail loud: a row matching several rows of the
-    smaller table, outer joins with rows of equal keys or on expressions,
-    joins of three tables, views, subqueries or data set options, and
-    tables whose size is unclear under conditions or expressions of one
-    table, or data sets with sort information. A number counts with its
-    stored length. With ORDER BY a join runs when rows of equal ORDER BY
-    keys are equal rows (also under a set operation or through a query in
-    FROM). With `options(sasonr.strict = FALSE)` a join or remerge of
-    unknown row order runs with a warning that the row order may differ.
   * PROC MEANS of a data set without observations writes no table and the
     NOTE "No observations in data set"; with CLASS, BY, OUTPUT, WHERE or
     NOPRINT it fails loud.
@@ -138,46 +255,9 @@
   comparisons with `ANY` and `ALL` and the PROC SQL `MIN()` and `MAX()` of
   character values.
 
-* Row-by-row DATA steps with many observations run faster. The printed
-  code of a step does not change.
-
-  * Expressions that depend only on the variables a SET statement reads
-    (and on variables assigned once from such expressions) are computed
-    once over the input columns, when that computation writes no NOTE and
-    sets no `_ERROR_`. Otherwise they run per observation as before.
-  * Input variables the loop no longer reads are not copied into the PDV
-    for each observation.
-  * Hash objects find and add entries in the same time however many
-    entries they hold; an iterator sorts the keys once until they change.
-  * The sum statement of two numbers is cheaper.
-
 * A row-by-row step whose output data set keeps no variable (`KEEP=` of a
   variable the step does not have) now writes its observations, as a
   vectorised step does.
-
-* Breaking: a character `NA` given to a `sas_f_*()` function counts as the
-  blank value `" "`, as SAS has no character missing value apart from blank.
-  The function gives the result of a blank argument, element by element,
-  instead of `NA` or an R error: `sas_f_upcase(NA_character_)` is `" "`,
-  `sas_f_length(NA_character_)` is 1, `sas_f_missing(NA_character_)` is 1,
-  `sas_f_index(NA_character_, "a")` is 0 and `sas_f_cats(c("a", NA), "b")` is
-  `c("ab", "b")`. The value functions read it as the same blank value `" "`
-  (they read it as `""` before): `sas_concat(NA_character_, "a")` is `" a"`,
-  `sas_min_op(NA_character_, "a")` is `" "`; comparisons, `sas_in()` and
-  `sas_between()` ignore trailing blanks, so they give the same results as
-  before except colon comparisons (`sas_eq(NA_character_, "a", colon =
-  TRUE)` is 0). A numeric `NA` stays the numeric missing
-  value, and the empty string `""` stays a value of length zero.
-  A logical `NA` (R's `NA`, an all-`NA` column read from a file) is read by
-  the type of the argument: the blank value in a character argument
-  (`sas_f_length(NA)` is 1, not `NA`), the numeric missing value in a
-  numeric one. In an argument that takes either type it gives the result
-  both readings agree on (`sas_f_missing(NA)` is 1) and fails loud where
-  they differ (`CATS`, `LAG`) instead of giving `"NA"` or `NA`. The value of
-  `PUT` is read by the format: blank under a character format, the numeric
-  missing value otherwise.
-  A character `NA` where a function takes a number is an error. `sas_f_lag()`
-  of character values starts with the blank value `" "`, not `""`.
 
 * PROC SQL resolves qualified column names as documented for table aliases:
 
@@ -209,9 +289,6 @@
 * `SUBSTRN` with an infinite position or length (possible only from R)
   fails with a message that says so.
 
-* Writing one number with a fixed number of decimals (w.d and the PROC
-  tables that write values one at a time) is about 2.5 times faster.
-
 * `sas_markers()`: the "may be incomplete" WARNING of a step stopped by an
   ERROR points to the first line of the step, not to the last line read.
 
@@ -226,32 +303,9 @@
   (`[best8.]` under a width of 10) writes the nested text on the left of
   the width, as it does at the nested format's own width.
 
-* Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
-  their lengths, formats, informats, labels and data set label, and DATA
-  steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to
-  the directory. PROC COPY copies data sets between libraries. Writing needs
-  haven 2.6.0.9000 or later. Not supported yet: a data set label or a
-  numeric length below 8 in a written member, `COMPRESS=`, indexed members,
-  writing through the XPORT engine.
-
 * A DATA step stopped by an exception or by an execution-time ERROR keeps
   an output data set that existed before it, with the WARNING that it was
   not replaced.
-
-* Long DATA steps run in time proportional to their length again: reading
-  HEX16., HEXw. and E8601TM. values and the INTNX alignment and WEEKDAY
-  checks no longer prepare an error for every call. A 432-line step with
-  about 400 OUTPUT statements went from minutes to seconds.
-
-* Large programs run in time proportional to their size in more places:
-  steps with many BY variables, arrays, sum statements or IF/ELSE branches,
-  long DATALINES, PROC SQL queries with many columns, PROC PRINT of many
-  rows, macro `%DO` loops (also with MPRINT, MLOGIC and SYMBOLGEN) and many
-  macro calls, wide data sets, and printing the R script of a deeply nested
-  expression. A DATA step with 400 BY variables went from about five
-  minutes to two seconds, a PROC SQL query with 2,000 columns from three
-  minutes to six seconds. Each `sas_run()` also starts a few milliseconds
-  faster.
 
 * Corrected results for edge arguments of functions, informats and formats:
 
@@ -295,6 +349,78 @@
 
   The INPUT statement now reads numeric fields with the same code as the
   `INPUT` function.
+
+* `WORDDATE5.` writes the abbreviated month name (`  Jan`); `WORDDATE` and
+  `WORDDATX` in 12 and 14 columns write the abbreviated date even when the
+  full one fits (`WORDDATX14.` of 0 is `1 Jan 1960`); `WORDDATX3.` writes the
+  abbreviated month name. The other widths below 18 (13, 15 to 17, and the
+  narrow widths not listed) fail loud.
+
+* `PVALUE5.` writes 3 decimals (`<.001`, `0.500`): without `d`, `PVALUEw.`
+  uses 4 decimals, 3 in five columns; below five columns the format is
+  rejected in every call (`PUT`, `PUTN`, formats in procedures). An explicit
+  `d` above `w - 2` fails loud.
+
+* `Ew.d` ignores `d` and writes `w - 7` decimals (`E12.0` of 1234.5 is
+  `1.23450E+03`); `E7.` of -1E308 is `-1E308`. `E7.` of other negative values
+  with a three-digit exponent fails loud.
+
+* `NEGPARENw.d` keeps all the decimals of the format or writes `BESTw.`
+  (`NEGPAREN6.2` of 1234.5 is `1234.5`); very large values are written in E
+  notation; a negative value that rounds to 0 is `0` in one column.
+  `DOLLAR2.` of a negative value that rounds to 0 is `$0`. E notation keeps a
+  decimal mantissa when three digits fit before its trailing zeros are
+  dropped (`PERCENT10.2` of 939586291501115008 is `9.4E19%`). Whole numbers
+  of 20 or more digits whose digits fit the width in `COMMA`, `DOLLAR`, `Z`
+  and `PERCENT`, overflowing percentages and negative `DOLLAR` values that
+  round to 0 in other widths without room for `$-0` fail loud.
+
+* Time formats: `TIMEAMPMw.` rounds to whole seconds and shows the fields
+  that fit the width (`TIMEAMPM7.` of 3599.5 is `1:00 AM`); `HHMMw.` and
+  `MMSSw.` drop fields after rounding (`HHMM2.` of 86399.5 is `24`); `MMSSw.d`
+  cuts the decimals that do not fit; `HOURw.1` drops the decimal when it does
+  not fit. `TIMEAMPM.` of -0.5 is `12:00:00 PM`. Values of 1E15 seconds or
+  more are asterisks. Values above 1E10, values too wide for `HHMM`, `MMSS`
+  and `HOUR` in more than two columns, `TOD` values rounded to the next day,
+  other negative `TIMEAMPM` values above -0.5 or half way between two seconds
+  and values just below a half at the decimals shown fail loud.
+
+### Performance
+
+* Row-by-row DATA steps with many observations run faster. The printed
+  code of a step does not change.
+
+  * Expressions that depend only on the variables a SET statement reads
+    (and on variables assigned once from such expressions) are computed
+    once over the input columns, when that computation writes no NOTE and
+    sets no `_ERROR_`. Otherwise they run per observation as before.
+  * Input variables the loop no longer reads are not copied into the PDV
+    for each observation.
+  * Hash objects find and add entries in the same time however many
+    entries they hold; an iterator sorts the keys once until they change.
+  * The sum statement of two numbers is cheaper.
+
+* Writing one number with a fixed number of decimals (w.d and the PROC
+  tables that write values one at a time) is about 2.5 times faster.
+
+* Long DATA steps run in time proportional to their length again: reading
+  HEX16., HEXw. and E8601TM. values and the INTNX alignment and WEEKDAY
+  checks no longer prepare an error for every call. A 432-line step with
+  about 400 OUTPUT statements went from minutes to seconds.
+
+* Large programs run in time proportional to their size in more places:
+  steps with many BY variables, arrays, sum statements or IF/ELSE branches,
+  long DATALINES, PROC SQL queries with many columns, PROC PRINT of many
+  rows, macro `%DO` loops (also with MPRINT, MLOGIC and SYMBOLGEN) and many
+  macro calls, wide data sets, and printing the R script of a deeply nested
+  expression. A DATA step with 400 BY variables went from about five
+  minutes to two seconds, a PROC SQL query with 2,000 columns from three
+  minutes to six seconds. Each `sas_run()` also starts a few milliseconds
+  faster.
+
+## sasonr 0.1.0.9000
+
+Internal changes only.
 
 # sasonr 0.1.0
 
@@ -1698,41 +1824,6 @@ yet. This section lists what version 0.1.0 provides.
   MISSPRINT and BY groups. Requests outside the supported layouts fail loud.
 
 ## Functions, formats and rounding
-
-* `WORDDATE5.` writes the abbreviated month name (`  Jan`); `WORDDATE` and
-  `WORDDATX` in 12 and 14 columns write the abbreviated date even when the
-  full one fits (`WORDDATX14.` of 0 is `1 Jan 1960`); `WORDDATX3.` writes the
-  abbreviated month name. The other widths below 18 (13, 15 to 17, and the
-  narrow widths not listed) fail loud.
-
-* `PVALUE5.` writes 3 decimals (`<.001`, `0.500`): without `d`, `PVALUEw.`
-  uses 4 decimals, 3 in five columns; below five columns the format is
-  rejected in every call (`PUT`, `PUTN`, formats in procedures). An explicit
-  `d` above `w - 2` fails loud.
-
-* `Ew.d` ignores `d` and writes `w - 7` decimals (`E12.0` of 1234.5 is
-  `1.23450E+03`); `E7.` of -1E308 is `-1E308`. `E7.` of other negative values
-  with a three-digit exponent fails loud.
-
-* `NEGPARENw.d` keeps all the decimals of the format or writes `BESTw.`
-  (`NEGPAREN6.2` of 1234.5 is `1234.5`); very large values are written in E
-  notation; a negative value that rounds to 0 is `0` in one column.
-  `DOLLAR2.` of a negative value that rounds to 0 is `$0`. E notation keeps a
-  decimal mantissa when three digits fit before its trailing zeros are
-  dropped (`PERCENT10.2` of 939586291501115008 is `9.4E19%`). Whole numbers
-  of 20 or more digits whose digits fit the width in `COMMA`, `DOLLAR`, `Z`
-  and `PERCENT`, overflowing percentages and negative `DOLLAR` values that
-  round to 0 in other widths without room for `$-0` fail loud.
-
-* Time formats: `TIMEAMPMw.` rounds to whole seconds and shows the fields
-  that fit the width (`TIMEAMPM7.` of 3599.5 is `1:00 AM`); `HHMMw.` and
-  `MMSSw.` drop fields after rounding (`HHMM2.` of 86399.5 is `24`); `MMSSw.d`
-  cuts the decimals that do not fit; `HOURw.1` drops the decimal when it does
-  not fit. `TIMEAMPM.` of -0.5 is `12:00:00 PM`. Values of 1E15 seconds or
-  more are asterisks. Values above 1E10, values too wide for `HHMM`, `MMSS`
-  and `HOUR` in more than two columns, `TOD` values rounded to the next day,
-  other negative `TIMEAMPM` values above -0.5 or half way between two seconds
-  and values just below a half at the decimals shown fail loud.
 
 * Faster function calls on single values, as row-by-row DATA steps make
   them: `ROUND()`, `SUM()`, `N()`, `NMISS()`, `MEAN()`, `MIN()`, `MAX()`,
