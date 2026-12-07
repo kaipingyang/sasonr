@@ -440,12 +440,7 @@ sql_duck_rows <- function(eng, plan, rel) {
   if (nrow(rel$data) != plan$n) {
     rlang::abort("internal error: the PROC SQL DuckDB plan does not read the table it was made for")
   }
-  con <- sql_duck(eng)
-  res <- if (length(plan$params)) {
-    DBI::dbGetQuery(con, plan$sql, params = plan$params)
-  } else {
-    DBI::dbGetQuery(con, plan$sql)
-  }
+  res <- sql_duck_get(eng, plan$sql, plan$params)
   vctrs::vec_cast(res$r0, integer())
 }
 
@@ -484,7 +479,7 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
     o <- paste0(paste(sprintf("k%d", seq_along(plan$keys)), collapse = ", "), ", lr, rr")
   }
   sql <- paste0("SELECT l.r0 AS lr, r.r0 AS rr", sel, " FROM ", plan$from, " ORDER BY ", o)
-  res <- DBI::dbGetQuery(sql_duck(eng), sql)
+  res <- sql_duck_get(eng, sql)
   lr <- vctrs::vec_cast(res$lr, integer())
   rr <- vctrs::vec_cast(res$rr, integer())
   dup <- isTRUE(st$known) && sql_duck_join_check(plan, st, res, lr, rr)
@@ -575,6 +570,7 @@ sql_duck_forget <- function(session, name) {
     return(invisible())
   }
   if (!is.null(e$phys) && !is.null(sql$con)) {
+    sql_duck_release_stmts(sql, e$phys)
     try(duckdb::duckdb_unregister(sql$con, e$phys), silent = TRUE)
   }
   rm(list = name, envir = reg)
@@ -672,6 +668,7 @@ sql_duck_reg_entry <- function(eng, name, vars) {
   con <- sql_duck(eng)
   sql <- session$sql
   if (!is.null(e$phys)) {
+    sql_duck_release_stmts(sql, e$phys)
     try(duckdb::duckdb_unregister(con, e$phys), silent = TRUE)
   }
   sql$reg_n <- sql$reg_n + 1L

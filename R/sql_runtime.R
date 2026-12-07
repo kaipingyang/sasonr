@@ -306,8 +306,104 @@ sql_duck <- function(eng) {
   sql$con
 }
 
+# The result of query `sql` (with the values `params` of its `?`) as a data
+# frame.  The statements of the routed shapes are prepared once per connection
+# and text and run again with new values: DBI's dbGetQuery() prepares the
+# statement and builds its result objects each time, which is most of the
+# cost of a query on a small table.  The calls are DuckDB's own (the R
+# package's internal interface, the one its DBI methods call); without them
+# (another version of duckdb) the query goes through DBI.  A cached statement
+# names the registrations it reads (sasonr_w<n>, never used again for
+# another version): sql_duck_forget() releases it with them.
+sql_duck_get <- function(eng, sql, params = list()) {
+  con <- sql_duck(eng)
+  api <- sql_duck_api()
+  if (is.null(api)) {
+    return(
+      if (length(params)) DBI::dbGetQuery(con, sql, params = params) else DBI::dbGetQuery(con, sql)
+    )
+  }
+  s <- eng$session$sql
+  cache <- s$stmts
+  if (is.null(cache)) {
+    cache <- new.env(parent = emptyenv())
+    s$stmts <- cache
+    s$stmt_n <- 0L
+  }
+  st <- cache[[sql]]
+  if (is.null(st)) {
+    # (bounded: past 256 statements the cache starts again)
+    if (s$stmt_n >= 256L) {
+      sql_duck_release_stmts(s)
+      cache <- s$stmts <- new.env(parent = emptyenv())
+    }
+    st <- api$prepare(con@conn_ref, enc2utf8(sql), emptyenv())
+    assign(sql, st, envir = cache)
+    s$stmt_n <- s$stmt_n + 1L
+  }
+  if (is.null(s$opts)) {
+    s$opts <- api$convert(con@convert_opts, arrow = FALSE)
+  }
+  if (st$n_param == 0L) {
+    return(api$execute(st$ref, s$opts))
+  }
+  params <- lapply(params, function(v) if (is.character(v)) enc2utf8(v) else v)
+  out <- api$bind(st$ref, params, s$opts)
+  out[[1]]
+}
+
+# DuckDB's internal calls (sql_duck_get()), or NULL.
+sql_duck_api <- function() {
+  api <- sql_duck_db$api
+  if (is.null(api)) {
+    ns <- asNamespace("duckdb")
+    fns <- c(
+      prepare = "rapi_prepare",
+      bind = "rapi_bind",
+      execute = "rapi_execute",
+      release = "rapi_release",
+      convert = "duckdb_convert_opts_impl"
+    )
+    api <- new.env(parent = emptyenv())
+    api$ok <- all(vapply(fns, exists, logical(1), envir = ns, inherits = FALSE)) &&
+      identical(names(formals(ns$rapi_prepare)), c("conn", "query", "env")) &&
+      identical(names(formals(ns$rapi_bind)), c("stmt", "params", "convert_opts")) &&
+      identical(names(formals(ns$rapi_execute)), c("stmt", "convert_opts"))
+    if (api$ok) {
+      for (k in names(fns)) {
+        api[[k]] <- get(fns[[k]], envir = ns, inherits = FALSE)
+      }
+    }
+    sql_duck_db$api <- api
+  }
+  if (isTRUE(api$ok)) api
+}
+
+# Release the cached statements of a session (`s`: its SQL environment);
+# with `phys`, only those that read the registration `phys`.
+sql_duck_release_stmts <- function(s, phys = NULL) {
+  cache <- s$stmts
+  api <- sql_duck_api()
+  if (is.null(cache) || is.null(api)) {
+    return(invisible())
+  }
+  keys <- ls(cache, all.names = TRUE, sorted = FALSE)
+  if (!is.null(phys)) {
+    keys <- keys[grepl(paste0("\\b", phys, "\\b"), keys)]
+  }
+  for (k in keys) {
+    try(api$release(cache[[k]]$ref), silent = TRUE)
+  }
+  rm(list = keys, envir = cache)
+  s$stmt_n <- length(cache)
+  invisible()
+}
+
 # `sql`: the SQL back-end environment of a session.
 sql_duck_close <- function(sql) {
+  sql_duck_release_stmts(sql)
+  sql$stmts <- NULL
+  sql$opts <- NULL
   if (!is.null(sql$con)) {
     # (a connection closed already, by garbage collection: no warning)
     if (DBI::dbIsValid(sql$con)) {

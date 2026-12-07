@@ -445,12 +445,7 @@ sql_duck_chain_rel <- function(eng, plan, t, qt, outer) {
     q1$order,
     r3
   )
-  con <- sql_duck(eng)
-  res <- if (length(plan$params)) {
-    DBI::dbGetQuery(con, sql, params = plan$params)
-  } else {
-    DBI::dbGetQuery(con, sql)
-  }
+  res <- sql_duck_get(eng, sql, plan$params)
   # the first join's data check (on its rows before the WHERE): the last row
   dup <- FALSE
   if (!is.null(q1$dup)) {

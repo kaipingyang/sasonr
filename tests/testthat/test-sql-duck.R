@@ -551,6 +551,7 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
   n$query <- 0L
   n$reg <- 0L
   get_query <- DBI::dbGetQuery
+  duck_get <- sql_duck_get
   register <- duckdb::duckdb_register
   local_mocked_bindings(
     dbGetQuery = function(conn, statement, ...) {
@@ -558,6 +559,12 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
       get_query(conn, statement, ...)
     },
     .package = "DBI"
+  )
+  local_mocked_bindings(
+    sql_duck_get = function(eng, sql, params = list()) {
+      n$query <- n$query + 1L
+      duck_get(eng, sql, params)
+    }
   )
   local_mocked_bindings(
     duckdb_register = function(conn, name, df, ...) {
@@ -586,4 +593,28 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
   # per table version read: a, w1 and b
   expect_identical(n$query, length(stmts))
   expect_identical(n$reg, 3L)
+})
+
+test_that("a prepared statement runs again with new values and goes with its registration", {
+  a <- list(a = duck_table(30, seed = 7))
+  code <- paste(
+    "proc sql;",
+    "create table w1 as select * from a where y > 0;",
+    "create table w2 as select * from a where y > 1;",
+    "create table w3 as select * from a where y > -1;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_same_paths(code, a)
+  s <- sas_session(a)
+  withr::defer(sas_session_close(s))
+  suppressWarnings(sas_run(code, session = s))
+  phys <- s$sql$reg$a$phys
+  expect_true(any(grepl(phys, ls(s$sql$stmts), fixed = TRUE)))
+  suppressWarnings(sas_run("data a; set a; run;", session = s))
+  suppressWarnings(sas_run(
+    "proc sql; create table w4 as select * from a where y > 0; quit;",
+    session = s
+  ))
+  expect_false(any(grepl(paste0("\\b", phys, "\\b"), ls(s$sql$stmts))))
 })
