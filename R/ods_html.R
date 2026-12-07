@@ -767,58 +767,90 @@ html_freq_nlevels <- function(tb) {
 # right, footers centred at the bottom).  Each cell is written in the row
 # where it starts, in column order, with rowspan/colspan.
 render_html_grid <- function(cells, nrow, nhead, summary) {
-  r0 <- vapply(cells, `[[`, 1L, "r0")
-  c0 <- vapply(cells, `[[`, 1L, "c0")
-  kinds <- vapply(cells, `[[`, "", "kind")
-  rows <- vapply(
-    seq_len(nrow),
-    function(r) {
-      own <- cells[which(r0 == r)[order(c0[r0 == r])]]
-      tds <- vapply(
-        own,
-        function(cl) {
-          rs <- cl$r1 - cl$r0 + 1L
-          cs <- cl$c1 - cl$c0 + 1L
-          head <- identical(cl$kind, "header")
-          scope <- if (head) {
-            (if (cs > 1L) "colgroup" else "col")
-          } else if (rs > 1L) {
-            "rowgroup"
-          } else {
-            "row"
-          }
-          attrs <- paste0(
-            if (cl$kind %in% c("header", "rowheader")) paste0(' scope="', scope, '"'),
-            if (rs > 1L) paste0(' rowspan="', rs, '"'),
-            if (cs > 1L) paste0(' colspan="', cs, '"'),
-            cl$attrs
-          )
-          align <- cl$align %||%
-            switch(
-              cl$kind,
-              header = if (cs > 1L) "c" else "l",
-              footer = "c b",
-              data = "r",
-              "l"
-            )
-          switch(
-            cl$kind,
-            header = html_cell(cl$text, "th", html_align("header", align), attrs),
-            rowheader = html_cell(cl$text, "th", html_align("rowheader", align), attrs),
-            rowdata = html_cell(cl$text, "th", html_align("data", align), attrs),
-            data = html_cell(cl$text, "td", html_align("data", align), attrs),
-            linecontent = html_cell(cl$text, "td", html_align("linecontent", align), attrs),
-            footer = html_cell(cl$text, "th", html_align("footer", align), attrs)
-          )
-        },
-        ""
-      )
-      paste0("<tr>", paste(tds, collapse = ""), "</tr>")
-    },
-    ""
+  g <- if (inherits(cells, "html_grid_cells")) cells else html_grid_cells_from_list(cells)
+  n <- length(g$r0)
+  r0 <- g$r0
+  kinds <- g$kind
+  rs <- g$r1 - g$r0 + 1L
+  cs <- g$c1 - g$c0 + 1L
+  head <- kinds == "header"
+  scope <- ifelse(head, ifelse(cs > 1L, "colgroup", "col"), ifelse(rs > 1L, "rowgroup", "row"))
+  attrs <- paste0(
+    ifelse(kinds %in% c("header", "rowheader"), paste0(' scope="', scope, '"'), ""),
+    ifelse(rs > 1L, paste0(' rowspan="', rs, '"'), ""),
+    ifelse(cs > 1L, paste0(' colspan="', cs, '"'), ""),
+    g$attrs
   )
+  # the classes of a cell: one html_align() per distinct kind, alignment and
+  # span (a few per table)
+  dflt <- ifelse(
+    kinds == "header",
+    ifelse(cs > 1L, "c", "l"),
+    ifelse(kinds == "footer", "c b", ifelse(kinds == "data", "r", "l"))
+  )
+  al <- if (is.list(g$align)) {
+    vapply(g$align, function(a) if (is.null(a)) NA_character_ else paste(a, collapse = "\001"), "")
+  } else {
+    g$align
+  }
+  al_null <- is.na(al)
+  al[al_null] <- dflt[al_null]
+  role <- c(
+    header = "header",
+    rowheader = "rowheader",
+    rowdata = "data",
+    data = "data",
+    linecontent = "linecontent",
+    footer = "footer"
+  )[kinds]
+  if (anyNA(role)) {
+    rlang::abort("Unknown grid cell kind", class = "sasonr_internal_error")
+  }
+  ckey <- paste(role, al, sep = "\002")
+  uk <- unique(ckey)
+  ucls <- vapply(
+    uk,
+    function(k) {
+      parts <- strsplit(k, "\002", fixed = TRUE)[[1]]
+      a <- strsplit(parts[2], "\001", fixed = TRUE)[[1]]
+      paste(html_align(parts[1], a), collapse = " ")
+    },
+    "",
+    USE.NAMES = FALSE
+  )
+  cls <- ucls[match(ckey, uk)]
+  tag <- ifelse(kinds %in% c("data", "linecontent"), "td", "th")
+  text <- g$text
+  tds <- character(n)
+  one <- if (is.list(text)) lengths(text) == 1L else rep(TRUE, n)
+  if (any(one)) {
+    t1 <- if (is.list(text)) vapply(text[one], `[[`, "", 1L) else text[one]
+    body <- ifelse(nzchar(t1), gsub("\n", "<br/>", html_escape(t1), fixed = TRUE), "&nbsp;")
+    tds[one] <- paste0(
+      "<",
+      tag[one],
+      ' class="',
+      cls[one],
+      '"',
+      attrs[one],
+      ">",
+      body,
+      "</",
+      tag[one],
+      ">"
+    )
+  }
+  for (i in which(!one)) {
+    tds[i] <- html_cell(text[[i]], tag[i], strsplit(cls[i], " ", fixed = TRUE)[[1]], attrs[i])
+  }
+  # each cell in the row where it starts, in column order
+  ord <- order(r0, g$c0, method = "radix")
+  by_row <- split(tds[ord], factor(r0[ord], levels = seq_len(nrow)))
+  rows <- paste0("<tr>", vapply(by_row, paste, "", collapse = "", USE.NAMES = FALSE), "</tr>")
   # rows of footers only go to <tfoot>, after the body
-  foot <- vapply(seq_len(nrow), function(r) any(r0 == r) && all(kinds[r0 == r] == "footer"), TRUE)
+  nf <- tabulate(r0[kinds != "footer"], nrow)
+  anyc <- tabulate(r0, nrow)
+  foot <- anyc > 0L & nf == 0L
   body <- setdiff(seq_len(nrow), c(seq_len(nhead), which(foot)))
   c(
     paste0('<table class="sas-table" summary="', html_escape(summary), '">'),
@@ -1138,4 +1170,51 @@ html_document <- function(body, log_html, file) {
   }
   writeLines(doc, file, useBytes = TRUE)
   invisible(doc)
+}
+
+# The cells of a grid as column vectors (one element per cell): what
+# render_html_grid() reads.  `text` is a character vector or a list (a cell
+# of several values is stacked); `align` a character vector (NA: the default
+# of the kind) or a list (NULL: the default).
+html_grid_cells <- function(
+  r0,
+  c0,
+  text,
+  kind,
+  align = NA_character_,
+  r1 = r0,
+  c1 = c0,
+  attrs = ""
+) {
+  n <- length(r0)
+  structure(
+    list(
+      r0 = as.integer(r0),
+      r1 = rep_len(as.integer(r1), n),
+      c0 = rep_len(as.integer(c0), n),
+      c1 = rep_len(as.integer(c1), n),
+      text = text,
+      kind = rep_len(kind, n),
+      align = if (is.list(align)) align else rep_len(align, n),
+      attrs = rep_len(attrs, n)
+    ),
+    class = "html_grid_cells"
+  )
+}
+
+# A list of cells, each list(r0, r1, c0, c1, text, kind, align, attrs), as
+# html_grid_cells().
+html_grid_cells_from_list <- function(cells) {
+  # (a cell without r1 / c1 ends where it starts)
+  int <- function(f, f0 = f) vapply(cells, function(cl) as.integer(cl[[f]] %||% cl[[f0]]), 1L)
+  html_grid_cells(
+    r0 = int("r0"),
+    r1 = int("r1", "r0"),
+    c0 = int("c0"),
+    c1 = int("c1", "c0"),
+    text = lapply(cells, `[[`, "text"),
+    kind = vapply(cells, `[[`, "", "kind"),
+    align = lapply(cells, `[[`, "align"),
+    attrs = vapply(cells, function(cl) cl$attrs %||% "", "")
+  )
 }

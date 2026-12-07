@@ -134,6 +134,36 @@ print_cell_text <- function(s) {
   if (!length(s) || is.na(s[1])) "" else trimws(s[1])
 }
 
+# The attributes of data cells: a data cell that starts with a minus sign is
+# not wrapped: a number (not under a user-defined format), or a character
+# value of a minus sign and digits; a character value of a minus sign and
+# letters is wrapped; other text that starts with a minus sign is not covered
+# (attribute "bad": the first such value).
+print_html_nowrap <- function(s, char) {
+  out <- character(length(s))
+  neg <- startsWith(s, "-")
+  if (!any(neg)) {
+    return(out)
+  }
+  if (!char) {
+    out[neg] <- " nowrap"
+    return(out)
+  }
+  dig <- neg & grepl("^-[0-9]+$", s)
+  out[dig] <- " nowrap"
+  bad <- which(neg & !dig & !grepl("^-[A-Za-z]+$", s))
+  if (length(bad)) {
+    attr(out, "bad") <- bad[1]
+  }
+  out
+}
+
+# The first of the cells that are not covered, row by row (`i`: row, `j`:
+# column; columns come in order).
+print_html_first_bad <- function(bad, i, j, what) {
+  if (is.null(bad) || i < bad$i) list(i = i, j = j, what = what) else bad
+}
+
 # The HTML table of one PROC PRINT table (template base.print; one table per
 # BY group, its BY line above it, render_html_output()).  The cells hold the
 # text of the listing without its padding: the heading row, then one row per
@@ -173,92 +203,123 @@ html_base_print <- function(tb) {
   if (a$row_header && a$id_n > 0L && right[1]) {
     abort_unsupported("the HTML output of PROC PRINT with a numeric ID variable")
   }
-  cells <- list()
-  add <- function(r, c, text, kind, align, c1 = c, attrs = "") {
-    cells[[length(cells) + 1L]] <<- list(
-      r0 = r,
-      r1 = r,
-      c0 = c,
-      c1 = c1,
-      text = text,
+  # the cells as column vectors: the heading row, the data cells column by
+  # column, then the rows of totals and the N line
+  nr <- length(a$text[[1]]$values)
+  pieces <- vector("list", nc + 4L)
+  pieces[[1L]] <- list(
+    r0 = rep(1L, nc),
+    c0 = seq_len(nc),
+    text = head,
+    kind = "header",
+    align = align,
+    attrs = ""
+  )
+  rows <- seq_len(nr) + 1L
+  # the first cell (row by row) that is not covered
+  bad <- NULL
+  for (j in seq_len(nc)) {
+    v <- a$text[[j]]$values
+    s <- if (nr) trimws(v) else character()
+    s[is.na(v)] <- ""
+    if (j == 1L && a$row_header) {
+      kind <- "rowheader"
+      attrs <- ""
+      b <- which(startsWith(s, "-"))
+      if (length(b)) {
+        bad <- print_html_first_bad(bad, b[1], j, "an ID value that starts with a minus sign")
+      }
+    } else {
+      kind <- "data"
+      attrs <- print_html_nowrap(s, isTRUE(a$cols[[j]]$char) || isTRUE(a$cols[[j]]$label_fmt))
+      b <- attr(attrs, "bad")
+      if (!is.null(b)) {
+        bad <- print_html_first_bad(
+          bad,
+          b,
+          j,
+          paste0("the value '", s[b], "' (it starts with a minus sign)")
+        )
+      }
+      attributes(attrs) <- NULL
+    }
+    pieces[[j + 1L]] <- list(
+      r0 = rows,
+      c0 = rep(j, nr),
+      text = s,
       kind = kind,
-      align = align,
+      align = align[j],
       attrs = attrs
     )
   }
-  for (j in seq_len(nc)) {
-    add(1L, j, head[j], "header", align[j])
-  }
-  # a data cell that starts with a minus sign is not wrapped: a number (not
-  # under a user-defined format), or a character value of a minus sign and
-  # digits; a character value of a minus sign and letters is wrapped; other
-  # text that starts with a minus sign is not covered
-  nowrap <- function(s, char) {
-    if (!startsWith(s, "-")) {
-      return("")
-    }
-    if (!char || grepl("^-[0-9]+$", s)) {
-      return(" nowrap")
-    }
-    if (grepl("^-[A-Za-z]+$", s)) {
-      return("")
-    }
-    abort_unsupported(paste0(
-      "the HTML output of PROC PRINT with the value '",
-      s,
-      "' (it starts with a minus sign)"
-    ))
-  }
-  nr <- length(a$text[[1]]$values)
-  for (i in seq_len(nr)) {
-    for (j in seq_len(nc)) {
-      s <- print_cell_text(a$text[[j]]$values[i])
-      if (j == 1L && a$row_header) {
-        if (startsWith(s, "-")) {
-          abort_unsupported(
-            "the HTML output of PROC PRINT with an ID value that starts with a minus sign"
-          )
-        }
-        add(i + 1L, j, s, "rowheader", align[j])
-      } else {
-        add(
-          i + 1L,
-          j,
-          s,
-          "data",
-          align[j],
-          attrs = nowrap(s, isTRUE(a$cols[[j]]$char) || isTRUE(a$cols[[j]]$label_fmt))
-        )
-      }
-    }
+  if (!is.null(bad)) {
+    abort_unsupported(paste0("the HTML output of PROC PRINT with ", bad$what))
   }
   r <- nr + 1L
   # the subtotal of a BY group (its first cell names the BY variable) and,
   # after the last group, the grand total (cells that are not data cells: a
   # negative sum is wrapped)
   total_row <- function(what, lab) {
-    r <<- r + 1L
-    for (j in seq_len(nc)) {
-      s <- if (j == 1L && !is.null(lab)) {
-        lab
-      } else if (a$cols[[j]]$name %in% a$sums) {
-        print_cell_text(a$text[[j]][[what]])
-      } else {
-        ""
-      }
-      add(r, j, s, "header", align[j])
-    }
+    s <- vapply(
+      seq_len(nc),
+      function(j) {
+        if (j == 1L && !is.null(lab)) {
+          lab
+        } else if (a$cols[[j]]$name %in% a$sums) {
+          print_cell_text(a$text[[j]][[what]])
+        } else {
+          ""
+        }
+      },
+      ""
+    )
+    list(r0 = rep(r, nc), c0 = seq_len(nc), text = s, kind = "header", align = align, attrs = "")
   }
   if (length(a$sums) > 0) {
     if (!is.null(a$sub_label)) {
-      total_row("sub", a$sub_label)
+      r <- r + 1L
+      pieces[[nc + 2L]] <- total_row("sub", a$sub_label)
     }
-    if (isTRUE(a$last)) total_row("grand", NULL)
+    if (isTRUE(a$last)) {
+      r <- r + 1L
+      pieces[[nc + 3L]] <- total_row("grand", NULL)
+    }
   }
+  c1 <- NULL
   if (!is.null(a$n)) {
     r <- r + 1L
-    add(r, 1L, paste0("N = ", a$n), "linecontent", "l", c1 = nc)
+    pieces[[nc + 4L]] <- list(
+      r0 = r,
+      c0 = 1L,
+      text = paste0("N = ", a$n),
+      kind = "linecontent",
+      align = "l",
+      attrs = ""
+    )
+    c1 <- nc
   }
+  pieces <- pieces[lengths(pieces) > 0L]
+  col <- function(f) {
+    vctrs::list_unchop(
+      lapply(pieces, function(p) rep_len(p[[f]], length(p$r0))),
+      name_spec = rlang::zap()
+    )
+  }
+  r0 <- col("r0")
+  c0 <- col("c0")
+  c1v <- c0
+  if (!is.null(c1)) {
+    c1v[length(c1v)] <- c1
+  }
+  cells <- html_grid_cells(
+    r0 = r0,
+    c0 = c0,
+    c1 = c1v,
+    text = col("text"),
+    kind = col("kind"),
+    align = col("align"),
+    attrs = col("attrs")
+  )
   render_html_grid(
     cells,
     r,
