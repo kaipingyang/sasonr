@@ -309,14 +309,24 @@ script_slice <- function(text, line, span) {
   if (is.null(span)) {
     return(NULL)
   }
-  lines <- strsplit(paste0(strrep("\n", max(0L, line - 1L)), text), "\n", fixed = TRUE)[[1]]
-  l2 <- span[["end_line"]]
+  # the lines of the chunk only, the span's lines moved by the lines before
+  # it (not the line feeds of all earlier lines: time proportional to the
+  # step's position in the program)
+  off <- max(0L, line - 1L)
+  l1 <- span[["line"]]
+  if (!nzchar(text) || l1 <= off) {
+    off <- 0L
+    lines <- strsplit(paste0(strrep("\n", max(0L, line - 1L)), text), "\n", fixed = TRUE)[[1]]
+  } else {
+    lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
+  }
+  l2 <- span[["end_line"]] - off
   c2 <- span[["end_col"]]
   if (is.na(l2)) {
     l2 <- length(lines)
     c2 <- nchar(lines[l2]) + 1L
   }
-  sub("[[:space:]]+$", "", script_cut(lines, span[["line"]], span[["col"]], l2, c2))
+  sub("[[:space:]]+$", "", script_cut(lines, l1 - off, span[["col"]], l2, c2))
 }
 
 # Whether the program can make later code depend on run-time values: CALL
@@ -1792,7 +1802,7 @@ proc_step_submit <- function(name, session, step, .sas_src, form_call = NULL) {
     dd_open <- if (identical(name, "datasets") && !script_starts_proc(text)) {
       list(options = step$options, opt_text = step$opt_text)
     }
-    prog <- parse_program(paste0(strrep("\n", line - 1L), text), resolved = TRUE, dd_open = dd_open)
+    prog <- parse_program(lex_tokens(text, line), resolved = TRUE, dd_open = dd_open)
     src <- if (length(prog$steps) == 1L) prog$steps[[1]]
     if (is.null(src) || !identical(proc_ir_core(src), proc_ir_core(step))) {
       rlang::abort(

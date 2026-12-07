@@ -132,3 +132,72 @@ test_that("a program's run time grows linearly with its steps", {
   t20 <- min(replicate(2, system.time(sas_run(prog(20L)))[["elapsed"]]))
   expect_lt(t20 / max(t5, 0.05), 10)
 })
+
+test_that("work_stage() gives the bindings of a member-by-member copy", {
+  w <- new.env(parent = emptyenv())
+  assign("a", data.frame(x = 1:3), envir = w)
+  assign("b", data.frame(y = c("u", "v")), envir = w)
+  assign(".h", data.frame(z = 1), envir = w)
+  ref <- function(work, empty) {
+    out <- list()
+    for (nm in ls(work, all.names = TRUE)) {
+      d <- get(nm, envir = work)
+      out[[nm]] <- if (nm %in% empty) d[0, , drop = FALSE] else d
+    }
+    out
+  }
+  for (empty in list(character(), "b", c("a", "nosuch"), ".h")) {
+    s <- work_stage(w, empty)
+    expect_identical(parent.env(s), emptyenv())
+    got <- as.list.environment(s, all.names = TRUE)
+    expect_identical(got[sort(names(got))], ref(w, empty))
+  }
+  # the scratch copy takes the writes; WORK keeps its members
+  s <- work_stage(w)
+  assign("a", data.frame(x = 9), envir = s)
+  expect_identical(w$a, data.frame(x = 1:3))
+  expect_null(work_stage(new.env(parent = emptyenv()))[["a"]])
+})
+
+test_that("work_stage() does no R-level work per member of WORK", {
+  skip_on_cran()
+  # a step that may be re-run works on a scratch copy of WORK; copied member
+  # by member in R, it made each step of a program cost time proportional to
+  # the data sets of WORK (n steps that each write a data set: time n^2)
+  w <- new.env(parent = emptyenv())
+  df <- data.frame(x = 1)
+  for (i in seq_len(20000L)) {
+    assign(sprintf("d%d", i), df, envir = w)
+  }
+  t <- min(replicate(3, system.time(work_stage(w, "d1"))[["elapsed"]]))
+  # member by member in R: about 0.3 s; at once: about 0.02 s
+  expect_lt(t, 0.12)
+})
+
+test_that("script_slice() cuts the step as from the lines of the whole program", {
+  ref <- function(text, line, span) {
+    lines <- strsplit(paste0(strrep("\n", max(0L, line - 1L)), text), "\n", fixed = TRUE)[[1]]
+    l2 <- span[["end_line"]]
+    c2 <- span[["end_col"]]
+    if (is.na(l2)) {
+      l2 <- length(lines)
+      c2 <- nchar(lines[l2]) + 1L
+    }
+    sub("[[:space:]]+$", "", script_cut(lines, span[["line"]], span[["col"]], l2, c2))
+  }
+  text <- "data a;\n  x = 1;\nrun;\nproc print data=a; run;  \n\n"
+  for (line in c(1L, 2L, 40L)) {
+    off <- line - 1L
+    spans <- list(
+      c(line = off + 1L, col = 1L, end_line = off + 3L, end_col = 5L),
+      c(line = off + 2L, col = 3L, end_line = off + 2L, end_col = 9L),
+      c(line = off + 4L, col = 1L, end_line = NA, end_col = NA),
+      c(line = off + 1L, col = 1L, end_line = NA, end_col = NA)
+    )
+    for (sp in spans) {
+      expect_identical(script_slice(text, line, sp), ref(text, line, sp))
+    }
+  }
+  sp <- c(line = 5L, col = 1L, end_line = NA, end_col = NA)
+  expect_identical(script_slice("", 5L, sp), ref("", 5L, sp))
+})

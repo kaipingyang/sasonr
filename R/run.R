@@ -1626,6 +1626,23 @@ sas_num_store <- function(x, len) {
   x
 }
 
+# A scratch copy of WORK `work` (an environment) for a step that may be run
+# again: the same bindings in a new environment (the data frames are shared,
+# not copied), the members named in `empty` with 0 observations.  The bindings
+# are copied at once: a copy member by member in R made every step cost time
+# proportional to the members of WORK (a program's time grew as the square of
+# its steps).
+work_stage <- function(work, empty = character()) {
+  out <- list2env(
+    as.list.environment(work, all.names = TRUE),
+    envir = new.env(parent = emptyenv())
+  )
+  for (nm in intersect(empty, names(out))) {
+    assign(nm, out[[nm]][0, , drop = FALSE], envir = out)
+  }
+  out
+}
+
 # Evaluate generated code; with `stage = TRUE` output data sets go to a scratch
 # copy of WORK (the caller commits them) and run-time NOTEs are discarded.
 engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
@@ -1635,11 +1652,7 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   env <- new.env(parent = asNamespace("sasonr"))
   # `empty`: data sets the step reads with 0 observations (a staged copy)
   if (stage || length(empty)) {
-    env$work <- new.env(parent = emptyenv())
-    for (nm in ls(eng$session$work, all.names = TRUE)) {
-      d <- get(nm, envir = eng$session$work)
-      assign(nm, if (nm %in% empty) d[0, , drop = FALSE] else d, envir = env$work)
-    }
+    env$work <- work_stage(eng$session$work, empty)
   } else {
     env$work <- eng$session$work
   }
@@ -1924,7 +1937,7 @@ engine_quote_at <- function(text, line, g) {
 engine_step_options <- function(eng, text, line) {
   ses <- eng$session$macro
   st <- tryCatch(
-    sas_parse(paste0(strrep("\n", max(0L, line - 1L)), text), resolved = TRUE)$steps,
+    parse_program(lex_tokens(text, max(0L, line - 1L) + 1L), resolved = TRUE)$steps,
     error = function(e) NULL
   )
   g <- if (length(st) == 1L) st[[1]] else NULL
