@@ -403,10 +403,12 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
   }
   cols <- cols[keep]
   names <- names[keep]
-  d <- res$data[vapply(cols, `[[`, "", "id")]
+  # (the columns as a list: `[[<-` on a tibble checks the whole tibble per
+  # column)
+  d <- unclass(res$data)[vapply(cols, `[[`, "", "id")]
   names(d) <- names
   for (k in seq_along(cols)) {
-    if (cols[[k]]$type == "char") d[[names[k]]] <- sas_as_char(d[[names[k]]], cols[[k]]$len)
+    if (cols[[k]]$type == "char") d[[k]] <- sas_as_char(d[[k]], cols[[k]]$len)
   }
   meta <- list(
     vars = names,
@@ -417,7 +419,7 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
     labels = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "label"), names)),
     disp = stats::setNames(lapply(cols, `[[`, "disp"), names)
   )
-  list(data = tibble::as_tibble(d), meta = meta)
+  list(data = sql_tibble(d, nrow(res$data)), meta = meta)
 }
 
 # `last`: the statement sets _LAST_ (CREATE TABLE, ALTER TABLE; not INSERT,
@@ -427,7 +429,12 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
 # (sql_order_input_sorted()).
 sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_trust = FALSE) {
   meta$sort_trust <- if (sort_trust && !is.null(meta[["sortedby", exact = TRUE]])) TRUE
-  assign(name, tibble::as_tibble(df), envir = eng$session$work)
+  # (a plain tibble is stored as it is: tibble::as_tibble() would give it back
+  # unchanged, after its checks)
+  plain <- identical(class(df), c("tbl_df", "tbl", "data.frame")) &&
+    identical(names(attributes(df)), c("row.names", "names", "class")) &&
+    identical(.row_names_info(df, 0L), .set_row_names(nrow(df)))
+  assign(name, if (plain) df else tibble::as_tibble(df), envir = eng$session$work)
   sql_duck_forget(eng$session, name)
   eng$session$meta[[name]] <- meta
   if (last) {

@@ -654,6 +654,11 @@ lib_finish <- function(
 # wrote them (after each step).
 lib_flush <- function(eng) {
   session <- eng$session
+  # (no library assigned: WORK holds no member of one, lib_prepare(); the
+  # members are not listed after every statement)
+  if (!length(session$libs)) {
+    return(invisible())
+  }
   # (the few library members sorted, not all of WORK: a sorted ls() of WORK
   # after every step made a program's time grow as the square of its steps;
   # method "shell" sorts as ls() does)

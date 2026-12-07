@@ -1143,3 +1143,31 @@ test_that("moment summary functions are computed without a DuckDB query", {
   expect_identical(r$work$s$s, c(stats_sql_moment("sum", c(0.1, 0.2)), 0.7))
   expect_identical(r$work$s$sd[1], stats_sql_moment("std", c(0.1, 0.2)))
 })
+
+test_that("the result tibbles of PROC SQL are those tibble::as_tibble() builds", {
+  same <- function(cols, n) {
+    expect_identical(
+      serialize(sql_tibble(cols, n), NULL),
+      serialize(tibble::as_tibble(cols, .rows = n), NULL)
+    )
+  }
+  # put together directly
+  same(list(a = c(1, NA, -0), b = c("x ", "", "y")), 3L)
+  same(list(a = structure(c(1, 2), format = "DATE9.")), 2L)
+  same(list(), 4L)
+  same(list(a = numeric(), b = character()), 0L)
+  # through tibble::as_tibble(): a value to recycle, names, a matrix
+  same(list(a = 1, b = c(1, 2)), 2L)
+  same(list(a = c(u = 1, v = 2)), 2L)
+  same(list(a = matrix(1:4, 2)), 2L)
+})
+
+test_that("a statement does not look at the WORK members when no library is assigned", {
+  s <- sas_session(list(a = tibble::tibble(x = 1:3 + 0)))
+  withr::defer(sas_session_close(s))
+  eng <- new_engine(s, "auto", execute = TRUE)
+  # (a member under a two-level key would be written to its library: with
+  # no library assigned there is none, and WORK is not listed)
+  makeActiveBinding("lib.m", function() stop("WORK was read"), s$work)
+  expect_null(lib_flush(eng))
+})

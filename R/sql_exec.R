@@ -13,6 +13,26 @@
 
 sql_blank <- function(c, n) if (c$type == "char") rep(strrep(" ", c$len), n) else rep(NA_real_, n)
 
+# The tibble of the columns `cols` (a named list) with `n` rows, as
+# tibble::as_tibble(cols, .rows = n) gives it.  Its checks (names, column
+# types, recycling) change nothing for vectors of `n` values without names
+# or dimensions under distinct names; those columns are put together
+# directly (the checks cost a statement more than its rows do).
+sql_tibble <- function(cols, n) {
+  nm <- names(cols)
+  plain <- !is.null(nm) &&
+    !anyNA(nm) &&
+    all(nzchar(nm)) &&
+    !anyDuplicated(nm) &&
+    all(vapply(
+      cols,
+      function(x) is.atomic(x) && length(x) == n && is.null(names(x)) && is.null(dim(x)),
+      logical(1),
+      USE.NAMES = FALSE
+    ))
+  if (plain) tibble::new_tibble(cols, nrow = n) else tibble::as_tibble(cols, .rows = n)
+}
+
 sql_rel_rows <- function(rel, idx) {
   # (one slice per column: `[` on a tibble checks the index per call)
   cols <- lapply(unclass(rel$data), vctrs::vec_slice, i = idx)
@@ -129,7 +149,7 @@ sql_table_rel_build <- function(src, eng, outer) {
   # (PROC SQL keeps that order within GROUP BY groups only when the data set
   # is flagged as sorted by the group columns)
   rel <- list(
-    data = tibble::as_tibble(data, .rows = nrow(d)),
+    data = sql_tibble(data, nrow(d)),
     cols = cols,
     ordered = TRUE,
     src = list(
@@ -1695,7 +1715,7 @@ sql_select <- function(q, eng, outer) {
     out_data[[id]] <- v
   }
   out <- list(
-    data = tibble::as_tibble(out_data, .rows = nrow(rel$data)),
+    data = sql_tibble(out_data, nrow(rel$data)),
     cols = out_cols,
     ordered = isTRUE(rel$ordered) || (grouped && !remerge)
   )
