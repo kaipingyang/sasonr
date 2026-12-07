@@ -573,7 +573,9 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
     "create table w2 as select * from w1 where x >= 0",
     "create table j1 as select * from a x, b y where x.y = y.y",
     "create table j2 as select * from a x left join b y on x.y = y.y",
-    "create table j3 as select * from b y left join a x on y.y = x.y"
+    "create table j3 as select * from b y left join a x on y.y = x.y",
+    "create table j4 as select * from a x left join b y on x.y = y.y where x.y > 0",
+    "create table j5 as select * from a x join b y on x.y = y.y join w1 z on x.y = z.x"
   )
   code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
   s <- sas_session(list(a = a, b = b))

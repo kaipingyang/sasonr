@@ -150,7 +150,6 @@ sql_duck_route_chain <- function(eng, q) {
   j1plan <- list(
     type = types[1],
     n = c(nrow(ds[[1]]), nrow(ds[[2]])),
-    lphys = e[[1]]$phys,
     from = paste0(
       e[[1]]$phys,
       if (types[1] == "left") " l LEFT JOIN " else " l JOIN ",
@@ -333,51 +332,54 @@ sql_duck_where_sql <- function(e, side_var, ref, params) {
   )
 }
 
-# The ordered pairs of the first join of a chain: SQL giving lr, rr, the
-# position p in the order sql_duck_join_rows() gives, and d (the data part of
-# the order rule failed); `st` its static part.
-sql_duck_j1_sql <- function(eng, plan, st) {
-  dup <- FALSE
-  if (isTRUE(st$known) && plan$type != "inner") {
-    k <- paste(plan$keys, collapse = ", ")
-    nd <- DBI::dbGetQuery(
-      sql_duck(eng),
-      paste0("SELECT count(*) AS n FROM (SELECT DISTINCT ", k, " FROM ", plan$lphys, " l)")
-    )$n
-    dup <- nd < plan$n[1]
-  }
-  if (!isTRUE(st$known) || dup) {
-    return(paste0(
-      "SELECT l.r0 AS lr, r.r0 AS rr, row_number() OVER (ORDER BY l.r0, r.r0) AS p, ",
-      if (dup) "true" else "false",
-      " AS d FROM ",
-      plan$from
+# The first join of a chain as one plain query (a window query costs more to
+# plan than the join itself): list(sql, sel, okeys, order, dup).  `sql` gives
+# lr, rr (and the left table's keys k1, ... for an outer join of known order);
+# `sel` and `order` select and sort the rows of the chain (r1, r2) in the
+# order sql_duck_join_rows() gives when the data part of the rule holds;
+# `dup` (NULL when the order is not known) is the query of that data part on
+# the first join's rows, j1: a probe row with several matches, or (outer join)
+# a left row with several matches or two left rows with equal keys (every left
+# row is in j1; when each is there once, the keys are those of the left
+# table).  `st`: the static part of the rule.
+sql_duck_j1_sql <- function(plan, st) {
+  base <- paste0("SELECT l.r0 AS lr, r.r0 AS rr")
+  if (!isTRUE(st$known)) {
+    return(list(
+      sql = paste0(base, " FROM ", plan$from),
+      sel = "",
+      okeys = character(),
+      order = "r1, r2",
+      dup = NULL
     ))
   }
   if (plan$type == "inner") {
     p <- if (identical(st$probe, "r")) "rr" else "lr"
-    o <- if (p == "rr") "rr, lr" else "lr, rr"
-    sel <- ""
-  } else {
-    sel <- paste0(
-      ", ",
-      paste(sprintf("%s AS k%d", plan$keys, seq_along(plan$keys)), collapse = ", ")
-    )
-    p <- "lr"
-    o <- paste0(paste(sprintf("k%d", seq_along(plan$keys)), collapse = ", "), ", lr, rr")
+    return(list(
+      sql = paste0(base, " FROM ", plan$from),
+      sel = "",
+      okeys = character(),
+      order = if (p == "rr") "r2, r1" else "r1, r2",
+      dup = sprintf("SELECT count(*) > count(DISTINCT %s) FROM j1", p)
+    ))
   }
-  paste0(
-    "WITH p AS (SELECT l.r0 AS lr, r.r0 AS rr",
-    sel,
-    " FROM ",
-    plan$from,
-    "), q AS (SELECT lr, rr, row_number() OVER (ORDER BY ",
-    o,
-    ") AS k, count(*) OVER (PARTITION BY ",
-    p,
-    ") AS c FROM p), d AS (SELECT coalesce(max(c), 0) > 1 AS dup FROM q) ",
-    "SELECT lr, rr, row_number() OVER (ORDER BY CASE WHEN (SELECT dup FROM d) THEN NULL ELSE k END, lr, rr) AS p, ",
-    "(SELECT dup FROM d) AS d FROM q"
+  k <- sprintf("k%d", seq_along(plan$keys))
+  list(
+    sql = paste0(
+      base,
+      ", ",
+      paste(sprintf("%s AS %s", plan$keys, k), collapse = ", "),
+      " FROM ",
+      plan$from
+    ),
+    sel = paste0(", ", paste(sprintf("j.%s AS %s", k, k), collapse = ", ")),
+    okeys = k,
+    order = paste0(paste(k, collapse = ", "), ", r1, r2"),
+    dup = paste0(
+      "SELECT count(*) > count(DISTINCT lr) OR count(*) > (SELECT count(*) FROM (SELECT DISTINCT ",
+      paste(k, collapse = ", "),
+      " FROM j1)) FROM j1"
+    )
   )
 }
 
@@ -417,13 +419,31 @@ sql_duck_chain_rel <- function(eng, plan, t, qt, outer) {
   } else {
     sql_eqjoin_outer_static(l1, l2, rep(TRUE, length(conds1)))
   }
+  q1 <- sql_duck_j1_sql(plan$j1, st1)
+  r3 <- if (plan$K == 3L) ", r3" else ""
   sql <- paste0(
-    "SELECT j.lr AS r1, j.rr AS r2",
+    "WITH j1 AS (",
+    q1$sql,
+    ") SELECT r1, r2",
+    r3,
+    ", d FROM (SELECT j.lr AS r1, j.rr AS r2",
     if (plan$K == 3L) ", t3.r0 AS r3" else "",
-    ", j.d AS d",
-    sub("{J1}", sql_duck_j1_sql(eng, plan$j1, st1), plan$body, fixed = TRUE),
-    " ORDER BY j.p",
-    if (plan$K == 3L) ", r3" else ""
+    q1$sel,
+    ", NULL::BOOLEAN AS d, 0 AS s",
+    sub("{J1}", "SELECT * FROM j1", plan$body, fixed = TRUE),
+    if (!is.null(q1$dup)) {
+      paste0(
+        " UNION ALL SELECT NULL, NULL",
+        if (plan$K == 3L) ", NULL" else "",
+        strrep(", NULL", length(q1$okeys)),
+        ", (",
+        q1$dup,
+        "), 1"
+      )
+    },
+    ") ORDER BY s, ",
+    q1$order,
+    r3
   )
   con <- sql_duck(eng)
   res <- if (length(plan$params)) {
@@ -431,14 +451,22 @@ sql_duck_chain_rel <- function(eng, plan, t, qt, outer) {
   } else {
     DBI::dbGetQuery(con, sql)
   }
-  # the first join's data check (its rows are those before the WHERE: the
-  # flag is the same on every row)
-  dup <- nrow(res) > 0L && isTRUE(res$d[1])
-  if (!nrow(res) && isTRUE(st1$known)) {
-    dup <- isTRUE(DBI::dbGetQuery(
-      con,
-      paste0("SELECT d FROM (", sql_duck_j1_sql(eng, plan$j1, st1), ") LIMIT 1")
-    )$d[1])
+  # the first join's data check (on its rows before the WHERE): the last row
+  dup <- FALSE
+  if (!is.null(q1$dup)) {
+    n <- nrow(res)
+    dup <- isTRUE(res$d[n])
+    res <- vctrs::vec_slice(res, -n)
+    if (dup) {
+      # the order of the first join's rows when the check fails: left row,
+      # then right row (then the third table's row)
+      i <- if (plan$K == 3L) {
+        order(res$r1, res$r2, res$r3, na.last = TRUE, method = "radix")
+      } else {
+        order(res$r1, res$r2, na.last = TRUE, method = "radix")
+      }
+      res <- vctrs::vec_slice(res, i)
+    }
   }
   if (st1$known && dup) {
     st1 <- sql_eqjoin_unknown(
