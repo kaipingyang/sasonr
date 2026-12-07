@@ -829,17 +829,26 @@ log_place <- function(id, line = NULL, col = NULL, n = 1L, at = c(line, col)) {
   invisible()
 }
 
-# The places of `id` kept in the state `st` (NULL: none).
-log_places_get <- function(st, id) st$places[[id]]
+# The places of `id` kept in the state `st` (NULL: none), the pending counts
+# of the row loop (mv_count1()) included.
+log_places_get <- function(st, id) {
+  mv_pend_flush(st)
+  st$places[[id]]
+}
 
 # Save, restore and reset the places of a state (an evaluation whose records
 # are dropped: a WHERE condition, %SYSFUNC, a PROC SQL expression).
-log_places_save <- function(st) st$places
+log_places_save <- function(st) {
+  mv_pend_flush(st)
+  st$places
+}
 log_places_restore <- function(st, saved) {
+  mv_pend_drop(st)
   st$places <- saved
   invisible()
 }
 log_places_reset <- function(st, init = list()) {
+  mv_pend_drop(st)
   st$places <- init
   invisible()
 }

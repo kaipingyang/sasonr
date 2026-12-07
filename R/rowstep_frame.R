@@ -102,6 +102,11 @@ frame_subst <- function(e, fx) {
       return(v)
     }
   }
+  if (identical(e[[1]], quote(sas_f_missing)) && length(e) == 2L && is.null(names(e))) {
+    # MISSING() of one value: one number without the function layer
+    # (frame_missing1())
+    return(as.call(list(frame_missing1, frame_subst(e[[2]], fx))))
+  }
   for (i in seq_along(e)) {
     a <- e[[i]]
     if (!is.null(a) && !identical(a, quote(expr = ))) {
@@ -109,6 +114,21 @@ frame_subst <- function(e, fx) {
     }
   }
   e
+}
+
+# sas_f_missing() in the rewritten loop: one number that is missing, 0 or
+# normal is answered here (the function layer's checks pass for it and MISSING
+# records nothing); any other value goes through sas_f_missing().
+frame_missing1 <- function(x) {
+  if (
+    is.double(x) &&
+      length(x) == 1L &&
+      !is.object(x) &&
+      (is.na(x) || x == 0 || abs(x) >= sas_double_min)
+  ) {
+    return(as.numeric(is.na(x)))
+  }
+  sas_f_missing(x)
 }
 
 # sas_rt_iter_begin() for the step state `st`.

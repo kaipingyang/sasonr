@@ -486,6 +486,32 @@ op_arith <- function(a, b, op, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b
   ) {
     return(r)
   }
+  # one number each, one or both missing, the other 0, normal or missing
+  # (row-wise code): a missing result, its place counted (mv_count1())
+  if (
+    length(r) == 1L &&
+      is.double(a) &&
+      is.double(b) &&
+      length(a) == 1L &&
+      length(b) == 1L &&
+      !is.object(a) &&
+      !is.object(b) &&
+      (is.na(a) || is.na(b)) &&
+      (is.na(a) || a == 0 || abs(a) >= sas_double_min) &&
+      (is.na(b) || b == 0 || abs(b) >= sas_double_min) &&
+      is.logical(.gen_a) &&
+      length(.gen_a) == 1L &&
+      is.logical(.gen_b) &&
+      length(.gen_b) == 1L &&
+      mv_at_ok(.at)
+  ) {
+    ma <- is.na(a)
+    mb <- is.na(b)
+    if (!(.gen_a && ma) && !(.gen_b && mb)) {
+      mv_count1(.at, .exact)
+    }
+    return(NA_real_)
+  }
   if (anyNA(a) || anyNA(b)) {
     n <- max(length(a), length(b))
     ma <- rep_len(is.na(a), n)
