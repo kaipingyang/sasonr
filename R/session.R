@@ -90,6 +90,9 @@ SasSession <- R6::R6Class(
     options = NULL,
     # sql: SQL back end: environment with the lazily opened DuckDB connection.
     sql = NULL,
+    # work_out: per member read in from R, its character columns as they came
+    #   in (the result form of a member no step changed, work_out_set()).
+    work_out = NULL,
     # events: The events of that log (log.R).
     events = NULL,
     # log_programs: The program of each submission (the source echo, log.R).
@@ -130,6 +133,7 @@ SasSession <- R6::R6Class(
       self$macro <- new_macro_session()
       self$options <- new_session_options()
       self$sql <- new.env(parent = emptyenv())
+      self$work_out <- new.env(parent = emptyenv())
       log_session_init(self)
       self$listing <- character()
       self$rt <- new_rt_state()

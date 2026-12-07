@@ -35,13 +35,44 @@ session_add_work <- function(session, work, attrs = "error") {
         "` (sort information on a data frame is not checked yet)"
       ))
     }
-    store[[nm]] <- list(df = work_store_values(df, m, nm), meta = m)
+    sv <- work_store_values(df, m, nm)
+    store[[nm]] <- list(df = sv$df, meta = m, out = sv$out)
   }
   for (nm in names(store)) {
     session$meta[[nm]] <- store[[nm]]$meta
     assign(nm, store[[nm]]$df, envir = session$work)
+    work_out_set(session, nm, store[[nm]]$df, store[[nm]]$out)
   }
   invisible(session)
+}
+
+# The result form of a member read in (engine_result()): the character
+# columns whose values had no trailing blanks and no NA are, without their
+# trailing blanks, the values as they came in; they are kept, with the stored
+# data frame they belong to, so that the result of a member no step changed
+# takes them instead of trimming the stored values again.  `out`: per column
+# the values, or NULL.
+work_out_set <- function(session, name, df, out) {
+  if (length(out) && !all(vapply(out, is.null, logical(1)))) {
+    session$work_out[[name]] <- list(df = df, cols = out)
+  } else if (!is.null(session$work_out[[name]])) {
+    rm(list = name, envir = session$work_out)
+  }
+  invisible()
+}
+
+# The member `d` (stored form) as the result gives it: character values
+# without their trailing blanks; those of a member read in and unchanged since
+# (the same data frame) are the values as they came in (work_out_set()).
+work_out_member <- function(session, name, d) {
+  w <- session$work_out[[name]]
+  if (is.null(w) || !identical(rlang::obj_address(w$df), rlang::obj_address(d))) {
+    return(chr_rtrim_cols(d))
+  }
+  for (j in which(vapply(d, is.character, NA, USE.NAMES = FALSE))) {
+    d[[j]] <- if (is.null(w$cols[[j]])) chr_rtrim(d[[j]]) else w$cols[[j]]
+  }
+  d
 }
 
 # The R data frames given as WORK members: column names checked, column types
@@ -250,21 +281,39 @@ work_replace <- function(df, old, old_df, mode, member) {
 # character values padded to their length (a longer value fails loud),
 # numbers with a length below 8 must be exact at that length.
 work_store_values <- function(df, m, member) {
+  out <- vector("list", length(df))
+  too_long <- function(j, len) {
+    work_input_abort(paste0(
+      "column ",
+      names(df)[j],
+      " of `",
+      member,
+      "` has a value longer than its length ",
+      len
+    ))
+  }
   cols <- lapply(seq_along(df), function(j) {
     v <- m$vars[j]
     x <- df[[j]]
     attributes(x) <- NULL
     len <- m$len[[v]]
+    # plain ASCII values without NA: one pass over the distinct values checks
+    # them, pads them and tells whether any has trailing blanks (as
+    # sas_as_char() would, which finds the same distinct values)
+    d <- if (identical(m$type[[v]], "char") && !anyNA(x)) chr_distinct(x)
+    if (!is.null(d)) {
+      if (any(nchar(d$u) > len)) {
+        too_long(j, len)
+      }
+      if (!any(endsWith(d$u, " "))) {
+        out[[j]] <<- x
+      }
+      p <- char_pad_ascii(d$u, len)
+      return(if (is.null(p)) x else chr_distinct_map(d, p))
+    }
     if (identical(m$type[[v]], "char")) {
       if (any(chr_bytes_set(x) > len, na.rm = TRUE)) {
-        work_input_abort(paste0(
-          "column ",
-          names(df)[j],
-          " of `",
-          member,
-          "` has a value longer than its length ",
-          len
-        ))
+        too_long(j, len)
       }
       return(sas_as_char(x, len))
     }
@@ -281,7 +330,7 @@ work_store_values <- function(df, m, member) {
     }
     x
   })
-  tibble::new_tibble(stats::setNames(cols, m$vars), nrow = nrow(df))
+  list(df = tibble::new_tibble(stats::setNames(cols, m$vars), nrow = nrow(df)), out = out)
 }
 
 work_input_abort <- function(msg) sasonr_abort(msg, "sasonr_input_error")
@@ -2367,7 +2416,20 @@ work_disp_names <- function(vars, m, member) {
 
 # The sasonr_result of an engine.
 engine_result <- function(eng) {
-  out <- lapply(mget(work_members(eng$session), envir = eng$session$work), chr_rtrim_cols)
+  members <- mget(work_members(eng$session), envir = eng$session$work)
+  out <- lapply(names(members), function(nm) work_out_member(eng$session, nm, members[[nm]]))
+  names(out) <- names(members)
+  # (the kept values of members replaced or deleted since are released)
+  for (nm in ls(eng$session$work_out)) {
+    if (
+      !identical(
+        rlang::obj_address(eng$session$work_out[[nm]]$df),
+        rlang::obj_address(members[[nm]])
+      )
+    ) {
+      rm(list = nm, envir = eng$session$work_out)
+    }
+  }
   # column names in display case, as sas_work() gives them
   for (nm in names(out)) {
     names(out[[nm]]) <- work_disp_names(names(out[[nm]]), eng$session$meta[[nm]], nm)
