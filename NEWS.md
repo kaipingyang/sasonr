@@ -2,31 +2,74 @@
 
 ## sasonr 0.1.0.9019
 
-Internal changes only.
+### New features
+
+* New option `sasonr.precision`: the numeric precision accepted for
+  results (see `?sasonr_strict`). For now only the default `"E0"`, exact
+  results, is accepted; other levels give an error.
 
 ## sasonr 0.1.0.9018
 
-Internal changes only.
+### Bug fixes
+
+* A data frame passed to a run and replaced by a step no longer stays in
+  memory until the run ends.
+
+### Performance
+
+* Programs with many steps run in time proportional to their number of
+  steps: a step no longer copies or lists all of WORK. A program of many
+  steps that each write a data set was slower with every step.
+
+* PROC SQL chains of two inner or left equality joins of large WORK tables,
+  and a WHERE clause after such a join (comparisons with constants, IN lists,
+  AND, OR, NOT), run in DuckDB. Results are unchanged.
 
 ## sasonr 0.1.0.9017
 
-Internal changes only.
+### Performance
+
+* PROC SQL joins and row selections build their result tables faster.
+
+* Large data frames with character columns are read into a run and returned
+  in its result faster.
 
 ## sasonr 0.1.0.9016
 
-Internal changes only.
+### Performance
+
+* PROC SQL inner and left equality joins of large WORK tables run in DuckDB
+  in more cases: the rows come out in their final order, the unmatched rows
+  of a LEFT JOIN included. A left join whose row order does not depend on its
+  keys no longer sorts its rows.
 
 ## sasonr 0.1.0.9015
 
-Internal changes only.
+### Performance
+
+* Each step is parsed without scanning the program text before it, so the
+  steps late in a long program start as fast as the early ones.
 
 ## sasonr 0.1.0.9014
 
-Internal changes only.
+### Performance
+
+* PROC SQL `CREATE TABLE ... AS SELECT` of large WORK tables runs in DuckDB
+  for a WHERE clause that compares columns of one table with constants and
+  for equality joins (inner and left) of two tables. Results are unchanged;
+  tables of fewer than 100,000 rows stay on the R path. Sessions share one
+  in-memory DuckDB database, so starting a session stays fast.
 
 ## sasonr 0.1.0.9013
 
-Internal changes only.
+### Performance
+
+* Row-by-row DATA steps that reset carried values in an IF-THEN DO block
+  (`if first.usubjid then do; base = .; locf = .; end;`, as in baseline and
+  LOCF derivations) now run over whole columns.
+
+* Steps whose arithmetic meets many missing values run faster; the
+  "Missing values were generated" NOTE is unchanged.
 
 ## sasonr 0.1.0.9012
 
