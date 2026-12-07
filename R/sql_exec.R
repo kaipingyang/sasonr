@@ -14,14 +14,15 @@
 sql_blank <- function(c, n) if (c$type == "char") rep(strrep(" ", c$len), n) else rep(NA_real_, n)
 
 sql_rel_rows <- function(rel, idx) {
-  d <- rel$data[idx, , drop = FALSE]
+  # (one slice per column: `[` on a tibble checks the index per call)
+  cols <- lapply(unclass(rel$data), vctrs::vec_slice, i = idx)
   if (anyNA(idx)) {
     miss <- is.na(idx)
     for (c in rel$cols) {
-      if (c$type == "char") d[[c$id]][miss] <- strrep(" ", c$len)
+      if (c$type == "char") cols[[c$id]][miss] <- strrep(" ", c$len)
     }
   }
-  rownames(d) <- NULL
+  d <- tibble::new_tibble(cols, nrow = length(idx))
   list(data = d, cols = rel$cols, ordered = rel$ordered, src = rel$src)
 }
 
@@ -668,7 +669,8 @@ sql_eqjoin_apply <- function(eng, ord) {
 sql_joined_rel <- function(l, r, li, ri, ordered = FALSE) {
   a <- sql_rel_rows(l, li)
   b <- sql_rel_rows(r, ri)
-  list(data = dplyr::bind_cols(a$data, b$data), cols = c(l$cols, r$cols), ordered = ordered)
+  data <- tibble::new_tibble(c(unclass(a$data), unclass(b$data)), nrow = length(li))
+  list(data = data, cols = c(l$cols, r$cols), ordered = ordered)
 }
 
 # The candidate pairs `pr` of a join (NULL: all nl x nr pairs in left-row

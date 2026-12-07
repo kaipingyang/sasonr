@@ -105,3 +105,18 @@ test_that("trailing blanks before a final line feed are kept on the distinct pat
   expect_identical(chr_rtrim(c(x, "a  ")), c(x, "a"))
   expect_true(all(chr_cmp(x, y) != 0L))
 })
+
+test_that("values padded to their length already are kept as they are", {
+  x <- rep(c("ab  ", "c   ", "    "), 20)
+  expect_identical(sas_as_char(x, 4), x)
+  expect_identical(sas_as_char(x[1:3], 4), x[1:3])
+  # the other forms take the general path: padding, cutting, NA, attributes
+  expect_identical(sas_as_char(c("ab", NA), 4), c("ab  ", "    "))
+  expect_identical(sas_as_char(rep("abcde", 40), 4), rep("abcd", 40))
+  y <- structure(x, label = "L")
+  expect_identical(sas_as_char(y, 4), x)
+  # byte counts for max() and any(): the same with or without the distinct values
+  v <- c(rep(c("a", "bcd", NA), 20), "été")
+  expect_identical(max(chr_bytes_set(v), na.rm = TRUE), 5L)
+  expect_identical(max(chr_bytes_set(v[1:60]), na.rm = TRUE), 3L)
+})
