@@ -18,6 +18,8 @@ rt_reset <- function(rt = rt_diag()) {
   rt$err <- FALSE
   rt$stop_step <- FALSE
   rt$notes <- character()
+  # the step wrote the last PDV dump allowed by ERRORS= (sas_rt_iter_dump())
+  rt$errors_full <- FALSE
   log_places_reset(rt)
   rt$mv_rerun <- FALSE
   rt$reads <- list()
@@ -130,6 +132,14 @@ note_invalid_arg <- function(
   math = TRUE,
   trim = TRUE
 ) {
+  if (isTRUE(rt_diag()$errors_full)) {
+    # the ERRORS= limit was reached: the NOTE would be discarded
+    # (sas_rt_err_sync()), so only the place is counted and the error flagged
+    if (math && (numbered || !is.null(args))) {
+      log_place("math.failed", at = .at, n = sum(bad %||% TRUE))
+    }
+    return(rt_error())
+  }
   if (numbered) {
     # "NOTE: Argument 2 to function SCAN('a b c',0) at line 3 column 7 is invalid."
     i <- if (is.null(bad)) 1L else which(bad)[1]
@@ -268,6 +278,8 @@ sas_rt_dump_spec <- function(vars, names, fmts = list()) {
   d$names <- names
   d$fmts <- fmts
   d$count <- 0L
+  rt <- rt_diag()
+  rt$errors_full <- FALSE
   d
 }
 
@@ -335,6 +347,10 @@ sas_rt_iter_dump <- function(pdv, spec, inf = NULL) {
   }
   out <- character()
   if (spec$count == errors_limit) {
+    # later invalid-argument NOTEs are discarded: note_invalid_arg() no
+    # longer builds them
+    rt <- rt_diag()
+    rt$errors_full <- TRUE
     # the last dump: the WARNING comes before the input buffer and the dump
     out <- c(
       msg = "WARNING: Limit set by ERRORS= option reached.  Further errors of this type will not be printed."
