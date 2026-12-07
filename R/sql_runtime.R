@@ -309,7 +309,10 @@ sql_duck <- function(eng) {
 # `sql`: the SQL back-end environment of a session.
 sql_duck_close <- function(sql) {
   if (!is.null(sql$con)) {
-    try(DBI::dbDisconnect(sql$con), silent = TRUE)
+    # (a connection closed already, by garbage collection: no warning)
+    if (DBI::dbIsValid(sql$con)) {
+      try(DBI::dbDisconnect(sql$con), silent = TRUE)
+    }
     sql$con <- NULL
     sql$reg <- NULL
   }

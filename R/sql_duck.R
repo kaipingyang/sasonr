@@ -53,7 +53,7 @@ sql_duck_route <- function(eng, st) {
     return(NULL)
   }
   d <- get0(src$name, envir = eng$session$work, inherits = FALSE)
-  if (is.null(d) || nrow(d) == 0L) {
+  if (is.null(d) || nrow(d) == 0L || nrow(d) < sql_duck_min_rows()) {
     return(NULL)
   }
   quals <- src$alias %||% src$member %||% src$name
@@ -93,6 +93,17 @@ sql_duck_route <- function(eng, st) {
       " ORDER BY r0"
     ),
     params = unname(params$v)
+  )
+}
+
+# Statements that read fewer rows run on the R path: below this the fixed cost
+# of a statement in DuckDB (registration and query, some 10-30 ms) is more
+# than the R path takes.  (Internal: the option sasonr.sql_duck_min_rows or
+# the environment variable SASONR_SQL_DUCK_MIN_ROWS.)
+sql_duck_min_rows <- function() {
+  getOption(
+    "sasonr.sql_duck_min_rows",
+    as.numeric(Sys.getenv("SASONR_SQL_DUCK_MIN_ROWS", "100000"))
   )
 }
 
@@ -292,7 +303,8 @@ sql_duck_forget <- function(session, name) {
 }
 
 # Forget every registered version that is no longer the member of WORK (a
-# DATA step or another procedure replaced or deleted it).
+# DATA step or another procedure replaced or deleted it): before each step
+# (engine_exec_steps()) and each registration.
 sql_duck_sweep <- function(session) {
   reg <- session$sql$reg
   if (is.null(reg)) {

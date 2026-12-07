@@ -1,6 +1,12 @@
 # PROC SQL statements routed to DuckDB (R/sql_duck.R) give the results of the
 # R path byte for byte: data, attributes, row order, log, macro variables.
 
+# (the tables of these tests are small: route them all to DuckDB)
+local({
+  old <- options(sasonr.sql_duck_min_rows = 0)
+  withr::defer(options(old), teardown_env())
+})
+
 duck_run <- function(code, work, duck = TRUE, session = NULL) {
   withr::local_options(sasonr.sql_duck = duck, sasonr.step_notes = TRUE)
   r <- suppressWarnings(sas_run(code, work = work, session = session))
@@ -253,4 +259,40 @@ test_that("closing a session keeps the shared database open", {
   duck_run(code, list(a = duck_table(10)))
   expect_identical(sql_duck_db$drv, drv)
   expect_true(DBI::dbIsValid(sql_duck_db$keep))
+})
+
+test_that("small tables stay on the R path", {
+  a <- list(a = duck_table(50))
+  code <- "proc sql; create table b as select * from a where x > 0; quit;"
+  withr::local_options(sasonr.sql_duck_min_rows = 100)
+  expect_null(duck_route_of(code, a))
+  expect_false(is.null(duck_route_of(code, list(a = duck_table(100)))))
+  # the default: a chain of statements over small tables opens no DuckDB
+  # connection (no fixed cost per statement)
+  withr::local_options(sasonr.sql_duck_min_rows = NULL)
+  withr::local_envvar(SASONR_SQL_DUCK_MIN_ROWS = NA)
+  s <- sas_session(list(t0 = duck_table(50)))
+  withr::defer(sas_session_close(s))
+  stmts <- sprintf("create table t%d as select * from t%d where y >= 0;", 1:30, 0:29)
+  duck_run(paste(c("proc sql;", stmts, "quit;"), collapse = "\n"), list(), session = s)
+  expect_null(s$sql$con)
+  expect_identical(nrow(get("t30", envir = s$work)), 50L)
+})
+
+test_that("a table a DATA step replaces is unregistered before the next step", {
+  s <- sas_session(list(a = duck_table(30)))
+  withr::defer(sas_session_close(s))
+  duck_run(
+    "proc sql; create table b as select * from a where x > 0; quit; data a; x = 1; run; data c; set a; run;",
+    list(),
+    session = s
+  )
+  expect_false("a" %in% ls(s$sql$reg))
+})
+
+test_that("closing a session whose connection is closed already writes no warning", {
+  s <- sas_session(list(a = duck_table(30)))
+  duck_run("proc sql; create table b as select * from a where x > 0; quit;", list(), session = s)
+  DBI::dbDisconnect(s$sql$con)
+  expect_no_warning(sas_session_close(s))
 })
