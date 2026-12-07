@@ -543,3 +543,45 @@ test_that("chains of joins and their WHERE match the R path, unmatched rows incl
     }
   }
 })
+
+test_that("a statement in DuckDB makes one query, a new table version one registration", {
+  # (the fixed cost of a statement is that of its DuckDB calls: a check in a
+  # query of its own or a registration per statement would double it)
+  n <- new.env()
+  n$query <- 0L
+  n$reg <- 0L
+  get_query <- DBI::dbGetQuery
+  register <- duckdb::duckdb_register
+  local_mocked_bindings(
+    dbGetQuery = function(conn, statement, ...) {
+      n$query <- n$query + 1L
+      get_query(conn, statement, ...)
+    },
+    .package = "DBI"
+  )
+  local_mocked_bindings(
+    duckdb_register = function(conn, name, df, ...) {
+      n$reg <- n$reg + 1L
+      register(conn, name, df, ...)
+    },
+    .package = "duckdb"
+  )
+  a <- duck_table(40, seed = 5)
+  b <- vctrs::vec_slice(duck_table(40, seed = 6), 1:20)
+  stmts <- c(
+    "create table w1 as select * from a where y > 0",
+    "create table w2 as select * from w1 where x >= 0",
+    "create table j1 as select * from a x, b y where x.y = y.y",
+    "create table j2 as select * from a x left join b y on x.y = y.y",
+    "create table j3 as select * from b y left join a x on y.y = x.y"
+  )
+  code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
+  s <- sas_session(list(a = a, b = b))
+  withr::defer(sas_session_close(s))
+  withr::local_options(sasonr.strict = FALSE)
+  suppressWarnings(sas_run(code, session = s))
+  # one query per statement (no check in a query of its own), one registration
+  # per table version read: a, w1 and b
+  expect_identical(n$query, length(stmts))
+  expect_identical(n$reg, 3L)
+})

@@ -255,7 +255,6 @@ sql_duck_route_join <- function(eng, q) {
     tables = names,
     n = c(nrow(ds[[1]]), nrow(ds[[2]])),
     nkeys = length(keys),
-    lphys = e1$phys,
     from = paste0(
       e1$phys,
       if (type == "left") " l LEFT JOIN " else " l JOIN ",
@@ -469,58 +468,53 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
   ) {
     rlang::abort("internal error: the PROC SQL DuckDB plan does not read the join it was made for")
   }
-  con <- sql_duck(eng)
-  dup <- FALSE
-  if (isTRUE(st$known) && plan$type != "inner") {
-    # the keys of a LEFT JOIN's rows are those of its left table: rows with
-    # equal keys exist when two left rows have equal keys (checked here on
-    # the left table alone) or a left row matches several rows (below)
-    k <- paste(plan$keys, collapse = ", ")
-    nd <- DBI::dbGetQuery(
-      con,
-      paste0("SELECT count(*) AS n FROM (SELECT DISTINCT ", k, " FROM ", plan$lphys, " l)")
-    )$n
-    dup <- nd < plan$n[1]
-  }
-  if (!isTRUE(st$known) || dup) {
-    sql <- paste0("SELECT l.r0 AS lr, r.r0 AS rr FROM ", plan$from, " ORDER BY lr, rr")
-    res <- DBI::dbGetQuery(con, sql)
-    res$d <- dup
+  # One query per join (a window query or a second query to check the data
+  # part of the rule cost more to plan than the join itself): the pairs in the
+  # SAS order, and the check on the pairs returned (sql_duck_join_check()).
+  sel <- ""
+  if (!isTRUE(st$known)) {
+    o <- "lr, rr"
+  } else if (plan$type == "inner") {
+    o <- if (identical(st$probe, "r")) "rr, lr" else "lr, rr"
   } else {
-    # the SAS order (`k`) and the group of the data check (`c`)
-    if (plan$type == "inner") {
-      p <- if (identical(st$probe, "r")) "rr" else "lr"
-      o <- if (p == "rr") "rr, lr" else "lr, rr"
-      sel <- ""
-    } else {
-      sel <- paste0(
-        ", ",
-        paste(sprintf("%s AS k%d", plan$keys, seq_along(plan$keys)), collapse = ", ")
-      )
-      p <- "lr"
-      o <- paste0(paste(sprintf("k%d", seq_along(plan$keys)), collapse = ", "), ", lr, rr")
-    }
-    sql <- paste0(
-      "WITH p AS (SELECT l.r0 AS lr, r.r0 AS rr",
-      sel,
-      " FROM ",
-      plan$from,
-      "), q AS (SELECT lr, rr, row_number() OVER (ORDER BY ",
-      o,
-      ") AS k, count(*) OVER (PARTITION BY ",
-      p,
-      ") AS c FROM p), ",
-      "d AS (SELECT coalesce(max(c), 0) > 1 AS dup FROM q) ",
-      "SELECT lr, rr, (SELECT dup FROM d) AS d FROM q ",
-      "ORDER BY CASE WHEN (SELECT dup FROM d) THEN NULL ELSE k END, lr, rr"
+    sel <- paste0(
+      ", ",
+      paste(sprintf("%s AS k%d", plan$keys, seq_along(plan$keys)), collapse = ", ")
     )
-    res <- DBI::dbGetQuery(con, sql)
+    o <- paste0(paste(sprintf("k%d", seq_along(plan$keys)), collapse = ", "), ", lr, rr")
   }
-  list(
-    l = vctrs::vec_cast(res$lr, integer()),
-    r = vctrs::vec_cast(res$rr, integer()),
-    dup = dup || (nrow(res) > 0L && isTRUE(res$d[1]))
-  )
+  sql <- paste0("SELECT l.r0 AS lr, r.r0 AS rr", sel, " FROM ", plan$from, " ORDER BY ", o)
+  res <- DBI::dbGetQuery(sql_duck(eng), sql)
+  lr <- vctrs::vec_cast(res$lr, integer())
+  rr <- vctrs::vec_cast(res$rr, integer())
+  dup <- isTRUE(st$known) && sql_duck_join_check(plan, st, res, lr, rr)
+  if (dup) {
+    # the order of the R path: left row, then right row (pairs are distinct)
+    i <- order(lr, rr, na.last = TRUE, method = "radix")
+    lr <- lr[i]
+    rr <- rr[i]
+  }
+  list(l = lr, r = rr, dup = dup)
+}
+
+# The data part of the order rule of a join (sql_join_order.R) on its pairs:
+# TRUE when it fails.  An inner join: a probe row with several matches.  A LEFT
+# JOIN: rows with equal keys, that is a left row with several matches or two
+# left rows with equal keys (every left row is in the result; when each is
+# there once, the keys returned are those of the left table).
+sql_duck_join_check <- function(plan, st, res, lr, rr) {
+  if (plan$type == "inner") {
+    p <- if (identical(st$probe, "r")) rr else lr
+    return(vctrs::vec_duplicate_any(p))
+  }
+  if (vctrs::vec_duplicate_any(lr)) {
+    return(TRUE)
+  }
+  if (length(lr) != plan$n[1]) {
+    rlang::abort("internal error: the PROC SQL DuckDB left join does not return each left row")
+  }
+  k <- res[sprintf("k%d", seq_along(plan$keys))]
+  vctrs::vec_duplicate_any(vctrs::new_data_frame(unclass(k), n = nrow(res)))
 }
 
 # Registration of WORK data sets ----------------------------------------------
