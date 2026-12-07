@@ -920,6 +920,10 @@ cond_pure <- function(e, an) {
       var = {
         if (startsWith(x$name, "first.") || startsWith(x$name, "last.")) {
           "num"
+        } else if (startsWith(x$name, "_") && endsWith(x$name, "_")) {
+          # automatic variables (_ERROR_, _N_, _IORC_ ...) change during the
+          # step: a condition reading them is not repeatable
+          NA_character_
         } else {
           t <- an$info[[x$name]]$type
           if (is.character(t) && length(t) == 1L && t %in% c("num", "char")) t else NA_character_
