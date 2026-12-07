@@ -127,7 +127,7 @@ chr_rtrim <- function(x) {
   if (is.null(d)) {
     return(sub(" +$", "", x))
   }
-  chr_distinct_map(d, sub(" +$", "", d$u, perl = TRUE))
+  chr_distinct_map(d, sub(" +$", "", d$u))
 }
 
 # The distinct values of a plain character vector (no attributes) whose

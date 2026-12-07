@@ -95,3 +95,13 @@ test_that("chr_bytes_set() has the maximum and the values of chr_bytes()", {
     expect_setequal(a, b)
   }
 })
+
+test_that("trailing blanks before a final line feed are kept on the distinct path", {
+  # 32 or more ASCII values take the distinct-value path; a value ending in
+  # blanks and a line feed is not trimmed (the blanks are not trailing)
+  x <- paste0("k", 1:40, "  \n")
+  y <- paste0("k", 1:40, "\n")
+  expect_identical(chr_rtrim(x), x)
+  expect_identical(chr_rtrim(c(x, "a  ")), c(x, "a"))
+  expect_true(all(chr_cmp(x, y) != 0L))
+})
