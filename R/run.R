@@ -858,6 +858,7 @@ engine_exec_steps <- function(eng, text, line) {
     }
     if (step$type == "sql_begin") {
       eng$sql_opts <- step$options
+      eng$sql_mono_carry <- FALSE
       if (!is.null(step$error)) {
         # a syntax ERROR in the PROC SQL statement: PROC SQL sets NOEXEC and
         # checks the statements that follow

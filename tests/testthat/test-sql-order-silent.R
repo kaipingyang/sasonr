@@ -54,6 +54,38 @@ test_that("PROC SQL MEDIAN() of an even count is lo + (hi - lo) / 2", {
   expect_identical(sprintf("%a", r$work$q05$md), "0x1.640306766bac8p+1023")
 })
 
+test_that("PROC SQL MEDIAN() of negative values, ties and six values", {
+  r <- run_so(
+    "data md; length g $1; input g $ x; datalines;",
+    "N -0.7",
+    "N -0.1",
+    "T 1",
+    "T 3",
+    "T 3",
+    "T 5",
+    "U 0.1",
+    "U 0.2",
+    "V 1.1",
+    "V 2.2",
+    "V 3.3",
+    "V 4.4",
+    "V 5.5",
+    "V 6.6",
+    ";",
+    "run;",
+    "data big; length g $1; g = 'D'; x = 1.7e308; output; x = 1.75e308; output; run;",
+    "proc sql;",
+    "create table q01 as select g, median(x) as md from md group by g;",
+    "create table q03 as select median(x) as md from big;",
+    "quit;"
+  )
+  expect_identical(
+    sprintf("%a", r$work$q01$md),
+    c("-0x1.9999999999999p-2", "0x1.8p+1", "0x1.3333333333334p-3", "0x1.ecccccccccccdp+1")
+  )
+  expect_identical(sprintf("%a", r$work$q03$md), "0x1.eb4bdad69ed47p+1023")
+})
+
 test_that("the DATA step MEDIAN() function keeps (lo + hi) / 2", {
   r <- run_so("data dsm; m1 = median(0.1, 0.7); run;")
   expect_identical(sprintf("%a", r$work$dsm$m1), "0x1.9999999999999p-2")
@@ -70,6 +102,75 @@ test_that("MONOTONIC() after another AND condition counts only the rows that pas
   expect_identical(r$work$q05$m, c(1, 2, 3, 4))
   expect_identical(trimws(r$work$q05$tag), c("t1", "t3", "t5", "t6"))
   expect_identical(trimws(r$work$q04$tag), c("t2", "t3", "t4", "t5"))
+})
+
+so_mt10 <- c(
+  "data mt; input g $ x tag $; datalines;",
+  "B 3 t1",
+  "A 1 t2",
+  "B 5 t3",
+  "C 2 t4",
+  "A 4 t5",
+  "C 6 t6",
+  "B 1 t7",
+  "A 2 t8",
+  "B 7 t9",
+  "C 8 t10",
+  ";",
+  "run;"
+)
+
+test_that("MONOTONIC() <=, > and IN after other AND conditions", {
+  r <- run_so(
+    so_mt10,
+    "proc sql;",
+    "create table q01 as select monotonic() as m, tag from mt where x > 2 and monotonic() <= 4;",
+    "create table q02 as select tag from mt where monotonic() <= 6 and x > 2;",
+    "create table q03 as select tag from mt where x > 1 and monotonic() <= 4 and g ne 'C';",
+    "create table q06 as select monotonic() as m, tag, x from mt where g ne 'A' and monotonic() > 2;",
+    "create table q07 as select tag from mt where x > 2 and tag ne 't5' and monotonic() in (1, 3, 5);",
+    "quit;"
+  )
+  tags <- function(t) trimws(r$work[[t]]$tag)
+  expect_identical(tags("q01"), c("t1", "t3", "t5", "t6"))
+  expect_identical(tags("q02"), c("t1", "t3", "t5", "t6"))
+  expect_identical(tags("q03"), c("t1", "t3", "t5"))
+  expect_identical(tags("q06"), c("t4", "t6", "t7", "t9", "t10"))
+  expect_identical(r$work$q06$m, c(1, 2, 3, 4, 5))
+  expect_identical(tags("q07"), c("t1", "t6", "t10"))
+})
+
+test_that("MONOTONIC() >= or BETWEEN after other AND conditions fails loud", {
+  for (q in c(
+    "create table q04 as select tag from mt where x > 2 and g = 'B' and monotonic() >= 2;",
+    "create table q05 as select tag from mt where (x > 2 and monotonic() between 2 and 3);"
+  )) {
+    expect_error(run_so(so_mt10, "proc sql;", q, "quit;"), class = "sasonr_unsupported")
+  }
+})
+
+test_that("MONOTONIC() after a query that called it after other WHERE conditions fails loud", {
+  expect_error(
+    run_so(
+      so_mt10,
+      "proc sql;",
+      "create table q03 as select tag from mt where x > 1 and monotonic() <= 4 and g ne 'C';",
+      "create table q04 as select tag from mt where x > 2 and g = 'B' and monotonic() <= 2;",
+      "quit;"
+    ),
+    class = "sasonr_unsupported"
+  )
+  # a new PROC SQL step starts again
+  r <- run_so(
+    so_mt10,
+    "proc sql;",
+    "create table q03 as select tag from mt where x > 1 and monotonic() <= 4 and g ne 'C';",
+    "quit;",
+    "proc sql;",
+    "create table q02 as select tag from mt where monotonic() <= 6 and x > 2;",
+    "quit;"
+  )
+  expect_identical(trimws(r$work$q02$tag), c("t1", "t3", "t5", "t6"))
 })
 
 test_that("MONOTONIC() under OR in WHERE fails loud", {
