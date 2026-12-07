@@ -23,6 +23,28 @@ test_that("SAS functions ignore missing values", {
   expect_equal(sas_f_cats(" a ", 1, "b "), "a1b")
 })
 
+test_that("MOD of one pair of integers takes the scalar path", {
+  local_mocked_bindings(stats_fma = function(...) stop("vector path"))
+  expect_identical(sas_f_mod(10, 3), 1)
+  expect_identical(sas_f_mod(-10, 3), -1)
+  expect_identical(sas_f_mod(10, -3), 1)
+  expect_identical(sas_f_mod(-10, -3), -1)
+  expect_identical(sas_f_mod(-1, 3), -1)
+  expect_identical(sas_f_mod(0, 5), 0)
+  # a zero remainder of a positive dividend is +0
+  expect_identical(1 / sas_f_mod(10, -1), Inf)
+  # and of a negative one -0
+  expect_identical(1 / sas_f_mod(-9, 3), -Inf)
+  expect_identical(1 / sas_f_mod(-1, 1), -Inf)
+  # other arguments take the vector path
+  expect_error(sas_f_mod(5.5, 2), "vector path")
+})
+
+test_that("MOD of other arguments gives the same values", {
+  expect_identical(sas_f_mod(5.5, 2), 1.5)
+  expect_identical(sas_f_mod(c(10, -10, 10), c(3, 3, -3)), c(1, -1, 1))
+})
+
 test_that("dates use the 1960 epoch and SAS formats", {
   d <- sas_parse_dt_literal("15MAR2026", "date")
   expect_equal(sas_format(d, list(name = "date", w = 9L, d = NA)), "15MAR2026")

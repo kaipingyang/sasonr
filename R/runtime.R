@@ -850,6 +850,10 @@ sas_f_log2 <- function(x, .at = NULL) {
 }
 #' @export
 sas_f_mod <- function(a, b, .at = NULL) {
+  r <- mod_int_scalar(a, b)
+  if (!is.null(r)) {
+    return(r)
+  }
   n <- max(length(a), length(b))
   a <- rep_len(as.numeric(a), n)
   b <- rep_len(as.numeric(b), n)
@@ -872,6 +876,52 @@ sas_f_mod <- function(a, b, .at = NULL) {
   z <- !is.na(out) & out == 0
   out[z] <- ifelse(a[z] < 0 & a[z] == trunc(a[z]) & b[z] == trunc(b[z]), -0, 0)
   out
+}
+
+# MOD of one pair of integers below 2^53 in magnitude whose product b * q
+# (q = trunc(a / b)) is below 2^53 as well: b * q and a - b * q are then exact,
+# so the plain arithmetic is the fused multiply-add of the vector path, and
+# the steps below are those of sas_f_mod() for one value.  NULL for any other
+# arguments and for a remainder outside the supported domain (the vector path
+# fails loud there).
+mod_int_scalar <- function(a, b) {
+  if (
+    length(a) != 1L ||
+      length(b) != 1L ||
+      !is.numeric(a) ||
+      !is.numeric(b) ||
+      is.na(a) ||
+      is.na(b) ||
+      b == 0 ||
+      a != trunc(a) ||
+      b != trunc(b) ||
+      abs(a) >= 2^53 ||
+      abs(b) >= 2^53
+  ) {
+    return(NULL)
+  }
+  a <- as.numeric(a)
+  b <- as.numeric(b)
+  qq <- a / b
+  q <- trunc(qq)
+  bq <- b * q
+  if (abs(bq) >= 2^53) {
+    return(NULL)
+  }
+  r <- a - bq
+  if (qq == q && r != 0) {
+    return(NULL)
+  }
+  tol <- 1e-12 * max(abs(a), abs(b), 1)
+  if (abs(r) < tol || abs(abs(r) - abs(b)) < tol) {
+    r <- 0
+  }
+  if (r == 0) {
+    # computed, not written as the constants -0 and 0: the byte compiler may
+    # keep one constant for both (identical(-0, 0) is TRUE)
+    return(if (a < 0) -abs(r) else abs(r))
+  }
+  r
 }
 #' @export
 sas_f_missing <- function(x) as.numeric(sas_is_missing(x))
