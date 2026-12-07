@@ -618,3 +618,32 @@ test_that("a prepared statement runs again with new values and goes with its reg
   ))
   expect_false(any(grepl(paste0("\\b", phys, "\\b"), ls(s$sql$stmts))))
 })
+
+test_that("the row order of every DuckDB query is its ORDER BY, not the scan order", {
+  # (DuckDB keeps the order of a scan of a registered data frame only as an
+  # implementation detail: each query whose rows R takes in order sorts them
+  # by row numbers; checked with several threads, which may reorder a scan)
+  a <- duck_table(400, seed = 21)
+  b <- vctrs::vec_slice(duck_table(400, seed = 22), 1:200)
+  k <- tibble::tibble(y = c(0, 1, 2), t = c("p", "q", "r"))
+  stmts <- c(
+    "create table w1 as select * from a where y > 0",
+    "create table j1 as select * from a x, b y where x.y = y.y and x.d = y.d",
+    "create table j2 as select * from a x left join b y on x.c = y.c",
+    "create table j3 as select * from a x join b y on x.c = y.c left join k z on x.y = z.y where y.d = 'u'"
+  )
+  code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
+  sqls <- character()
+  duck_get <- sql_duck_get
+  local_mocked_bindings(
+    sql_duck_get = function(eng, sql, params = list()) {
+      sqls <<- c(sqls, sql)
+      DBI::dbExecute(sql_duck(eng), "SET threads = 4")
+      duck_get(eng, sql, params)
+    }
+  )
+  withr::local_options(sasonr.strict = FALSE)
+  expect_same_paths(code, list(a = a, b = b, k = k))
+  expect_length(sqls, length(stmts))
+  expect_true(all(grepl("ORDER BY [^)]*$", sqls)))
+})
