@@ -21,7 +21,8 @@
 #   companion column (NULL for a number), computed once per column and version
 #   of the member; -0 equals 0;
 # - character values compare as if the shorter one were padded with blanks.
-#   Without trailing blanks, values compare like that byte by byte as long as
+#   Without trailing blanks (removed once per column and version when it has
+#   values that end in one), values compare like that byte by byte as long as
 #   no byte is below the blank; a column or constant with such a byte, with
 #   bytes above 0x7F or with NA values is not covered (the R path runs).
 #
@@ -69,7 +70,7 @@ sql_duck_route <- function(eng, st) {
       return(NULL)
     }
   }
-  conds <- sql_duck_conds(eng, q$where, var_of, d)
+  conds <- sql_duck_conds(q$where, var_of, d)
   if (is.null(conds)) {
     return(NULL)
   }
@@ -139,10 +140,20 @@ sql_duck_const <- function(e) {
   )
 }
 
+# The value of a constant operand (sql_duck_const()).
+sql_duck_const_value <- function(e) {
+  switch(
+    e$node,
+    num = e$value,
+    missing = sas_missing(e$code),
+    str = e$value,
+    unary = if (e$op == "-") -e$arg$value else e$arg$value
+  )
+}
+
 # The conditions of `where` as list(var, op, value), or NULL when one is not
 # covered.  `var_of`: the member's variable a column reference names.
-sql_duck_conds <- function(eng, where, var_of, d) {
-  ctx <- NULL
+sql_duck_conds <- function(where, var_of, d) {
   out <- list()
   for (cnd in sql_conjuncts(where)) {
     if (
@@ -164,9 +175,7 @@ sql_duck_conds <- function(eng, where, var_of, d) {
     if (is.null(var) || !sql_duck_const(k)) {
       return(NULL)
     }
-    # the constant as the R path evaluates it
-    ctx <- ctx %||% sql_ctx(eng, sql_empty_rel(1L))
-    v <- sql_eval(k, ctx)
+    v <- sql_duck_const_value(k)
     if (length(v) != 1L || is.character(v) != is.character(d[[var]])) {
       return(NULL)
     }
@@ -187,7 +196,7 @@ sql_duck_cond_sql <- function(c, info, params) {
   mc <- paste0("m", info$j)
   if (info$kind == "char") {
     params$v <- c(params$v, list(chr_rtrim(c$value)))
-    return(sprintf("rtrim(%s, ' ') %s ?", col, op))
+    return(sprintf("%s %s ?", col, op))
   }
   v <- as.double(c$value)
   if (is.na(v)) {
@@ -225,12 +234,12 @@ sql_duck_rows <- function(eng, plan, rel) {
 
 # Registration of WORK data sets ----------------------------------------------
 
-# Plain printable ASCII values, no NA (the character encoding above).
-sql_duck_chr_ok <- function(x) {
+# Plain printable ASCII values, no NA (the character encoding above); `u`:
+# the distinct values of `x`.
+sql_duck_chr_ok <- function(x, u = unique(x)) {
   if (!is.character(x) || is.object(x) || anyNA(x)) {
     return(FALSE)
   }
-  u <- unique(x)
   if (any(Encoding(u) != "unknown")) {
     return(FALSE)
   }
@@ -238,18 +247,25 @@ sql_duck_chr_ok <- function(x) {
   !any(b < as.raw(0x20) | b > as.raw(0x7f))
 }
 
-# A column of a registered version: list(ok, kind, mc, rank).
+# A column of a registered version: list(ok, kind, mc, vec, rank); `vec`: the
+# values registered (character values without their trailing blanks, once per
+# version).
 sql_duck_col_info <- function(x) {
   if (is.character(x)) {
-    return(list(ok = sql_duck_chr_ok(x), kind = "char", mc = FALSE))
+    u <- unique(x)
+    if (!sql_duck_chr_ok(x, u)) {
+      return(list(ok = FALSE))
+    }
+    vec <- if (any(endsWith(u, " "))) chr_rtrim(x) else x
+    return(list(ok = TRUE, kind = "char", mc = FALSE, vec = vec))
   }
   if (!is.double(x) || is.object(x) || has_subnormal(x)) {
     return(list(ok = FALSE))
   }
   if (!anyNA(x)) {
-    return(list(ok = TRUE, kind = "num", mc = FALSE))
+    return(list(ok = TRUE, kind = "num", mc = FALSE, vec = x))
   }
-  list(ok = TRUE, kind = "num", mc = TRUE, rank = sas_miss_code(x))
+  list(ok = TRUE, kind = "num", mc = TRUE, vec = x, rank = sas_miss_code(x))
 }
 
 sql_duck_reg <- function(session) {
@@ -320,11 +336,12 @@ sql_duck_reg_entry <- function(eng, name, vars) {
     info <- sql_duck_col_info(d[[v]])
     if (isTRUE(info$ok)) {
       info$j <- length(e$cols) + 1L
-      e$vecs[[paste0("c", info$j)]] <- d[[v]]
+      e$vecs[[paste0("c", info$j)]] <- info$vec
       if (info$mc) {
         e$vecs[[paste0("m", info$j)]] <- info$rank
       }
       info$rank <- NULL
+      info$vec <- NULL
     }
     e$cols[[v]] <- info
   }
