@@ -404,7 +404,7 @@ sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NUL
   exprs <- character()
   for (k in seq_along(aggs)) {
     a <- aggs[[k]]
-    if (sql_agg_in_r(a) || sql_agg_chr_extreme(a)) {
+    if (sql_agg_in_r(a) || sql_agg_chr_extreme(a) || sql_agg_median_in_r(a)) {
       next
     }
     cn <- NULL
@@ -455,7 +455,11 @@ sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NUL
     if (sql_agg_chr_extreme(a)) {
       return(sql_r_chr_extreme(a$fn, a$arg, gid, G))
     }
-    v <- res[[paste0("v", k)]]
+    v <- if (sql_agg_median_in_r(a)) {
+      sql_r_median(as.numeric(a$arg), gid, G)
+    } else {
+      res[[paste0("v", k)]]
+    }
     full <- if (is.character(v)) rep(NA_character_, G) else rep(NA_real_, G)
     if (!is.character(v)) {
       # an overflow is not supported in PROC SQL: fail loud, never a silent missing value
@@ -464,7 +468,11 @@ sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NUL
         abort_subnormal(paste0("PROC SQL ", sql_stat_name(a$fn), "()"), line)
       }
     }
-    full[res$g] <- v
+    if (sql_agg_median_in_r(a)) {
+      full <- v
+    } else {
+      full[res$g] <- v
+    }
     if (aggs[[k]]$fn %in% c("count", "freq", "n", "nmiss")) {
       full[is.na(full)] <- 0
     }
@@ -509,6 +517,32 @@ sql_r_chr_extreme <- function(fn, v, gid, G) {
   )]
   first <- o[!duplicated(gid[o])]
   out[gid[first]] <- v[first]
+  out
+}
+
+# Is `a` MEDIAN() of numbers?  It is found in R (sql_r_median()).
+sql_agg_median_in_r <- function(a) a$fn == "median" && is.numeric(a$arg)
+
+# The PROC SQL summary MEDIAN() of the numbers `v` per group (`gid` in 1..G;
+# missing values are ignored; a group without a value gets NA).  With an even
+# count the two middle values `lo` and `hi` give `lo + (hi - lo) / 2`, which
+# differs from `(lo + hi) / 2` (the DATA step MEDIAN() function) in the last
+# bit for some values and does not overflow for large ones.  One radix order.
+sql_r_median <- function(v, gid, G) {
+  out <- rep(NA_real_, G)
+  keep <- which(!is.na(v) & !is.na(gid))
+  if (!length(keep)) {
+    return(out)
+  }
+  o <- keep[order(gid[keep], v[keep], method = "radix")]
+  y <- v[o]
+  sz_all <- tabulate(gid[o], nbins = G)
+  grp <- which(sz_all > 0L)
+  sz <- sz_all[grp]
+  st <- cumsum(c(1L, sz))[seq_along(sz)]
+  lo <- y[st + (sz - 1L) %/% 2L]
+  hi <- y[st + sz %/% 2L]
+  out[grp] <- lo + (hi - lo) / 2
   out
 }
 

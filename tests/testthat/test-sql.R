@@ -964,7 +964,7 @@ test_that("join conditions are evaluated in blocks of pairs with the same result
     "proc sql;",
     "create table c as select a.id, b.k from a, b where a.x < b.y order by a.id, b.k;",
     "create table e as select a.id, b.k from a, b where a.id = b.k and a.x < b.y + 10 order by a.id, b.k;",
-    "create table l as select a.id, b.k from a left join b on a.x > b.y;",
+    "create table l as select a.id, b.k from a left join b on a.x > b.y order by a.id, b.k;",
     "create table n as select a.id, b.k from a, b where mdy(a.m, 30, 2024) < b.y order by a.id, b.k;",
     "create table x as select a.id, b.k from a cross join b order by a.id, b.k;",
     "quit;"

@@ -143,6 +143,12 @@ sql_query_ordered <- function(eng, q, line, check = TRUE) {
   res
 }
 
+# Is the row order of a query result (sql_query_ordered()) known?  Not for
+# rows without a defined order, nor for rows of equal ORDER BY keys whose
+# order PROC SQL's sort does not keep (with options(sasonr.strict = FALSE) the
+# member is then flagged as unordered).
+sql_res_order_known <- function(res) isTRUE(res$ordered) && !isTRUE(res$order_ties_unknown)
+
 sql_stmt_select <- function(eng, st) {
   q <- st$query
   into <- if (q$node == "select") q$into else NULL
@@ -287,6 +293,7 @@ sql_stmt_create <- function(eng, st) {
   }
   res <- sql_query_ordered(eng, q, st$line)
   remerge <- isTRUE(res$remerge)
+  known <- sql_res_order_known(res)
   res <- sql_outobs(eng, res)
   tb <- sql_rel_to_table(eng, res, st$line)
   tb$meta$sortedby <- NULL
@@ -296,7 +303,7 @@ sql_stmt_create <- function(eng, st) {
   } else {
     tb$meta$sortedby <- sb
   }
-  sql_store(eng, st$table, tb$data, tb$meta, ordered = isTRUE(res$ordered), sort_trust = TRUE)
+  sql_store(eng, st$table, tb$data, tb$meta, ordered = known, sort_trust = TRUE)
   sql_msg(
     eng,
     "sql.table_created",
@@ -471,6 +478,7 @@ sql_stmt_insert <- function(eng, st) {
   vars <- names(tg$data)
   if (st$kind == "insert_query") {
     res <- sql_query_ordered(eng, st$query, st$line)
+    known <- sql_res_order_known(res)
     cols <- st$cols %||% vars
     if (length(res$cols) != length(cols)) {
       abort_syntax(
@@ -572,7 +580,14 @@ sql_stmt_insert <- function(eng, st) {
     }
   }
   d <- dplyr::bind_rows(tg$data, tibble::as_tibble(add, .rows = nrows))
-  sql_store(eng, st$table, d, m, ordered = !st$table %in% eng$session$unordered, last = FALSE)
+  sql_store(
+    eng,
+    st$table,
+    d,
+    m,
+    ordered = !st$table %in% eng$session$unordered && (st$kind != "insert_query" || known),
+    last = FALSE
+  )
   sql_msg(eng, sql_rows_id("inserted", nrows), n = nrows, name = toupper(st$table))
   sql_set_status(eng, nrows)
 }

@@ -189,6 +189,22 @@ Internal changes only.
 
 ### Bug fixes
 
+* PROC SQL `MEDIAN()` as a summary function averages the two middle values
+  of an even count as `lo + (hi - lo) / 2` (the DATA step `MEDIAN()`
+  function keeps `(lo + hi) / 2`).
+
+* PROC SQL `MONOTONIC()` in a WHERE condition after other AND conditions
+  counts only the rows that satisfied them. `MONOTONIC()` under OR, NOT or
+  CASE in WHERE, over a join whose row order is not known, or in a remerged
+  query with a group of three rows or more fails loud.
+
+* PROC SQL fails loud (strict mode) for more results whose row order is not
+  known: an outer join without equality keys, a remerged group of three rows
+  or more of which HAVING keeps several rows, a query in FROM that remerges,
+  and OUTER UNION or UNION ALL CORR of such results. With
+  `options(sasonr.strict = FALSE)` a table whose ORDER BY keys leave
+  different rows equal is flagged as unordered.
+
 * PROC SQL ORDER BY (and GROUP BY without summary functions) no longer
   keeps the input order of rows with equal keys, which PROC SQL does not
   keep either. When such rows differ, the query fails loud, or with

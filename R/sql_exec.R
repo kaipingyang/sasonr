@@ -618,6 +618,17 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   ) {
     eng$sql_join_order_unknown <- TRUE
   }
+  # an outer join without equality keys: a nested loop too, and where the
+  # rows without a match go is not known; when every row matches, the rows
+  # are those of the inner join (the same rule)
+  if (length(keys_l) == 0 && type %in% c("left", "right", "full")) {
+    unmatched <- (type %in% c("left", "full") && !all(seq_len(nl) %in% li)) ||
+      (type %in% c("right", "full") && !all(seq_len(nr) %in% ri))
+    if (unmatched || is.unsorted(ri[order(li, ri)])) {
+      eng$sql_join_order_unknown <- TRUE
+      eng$sql_join_order_why <- "a PROC SQL outer join without equality keys"
+    }
+  }
   known <- FALSE
   if (length(keys_l) > 0 && type %in% c("inner", "cross")) {
     ord <- sql_eqjoin_inner_order(l, r, li, ri, qt$join_refs, conds, lctx, rctx)
@@ -1068,6 +1079,11 @@ sql_inner_result <- function(res, eng) {
     eng$sql_join_order_unknown <- TRUE
     eng$sql_join_order_why <- "a PROC SQL query in FROM or a view whose ORDER BY keys leave different rows of a join equal"
   }
+  if (!isTRUE(res$ordered) && isTRUE(res$remerge_order_unknown)) {
+    res$remerge_order_unknown <- NULL
+    eng$sql_join_order_unknown <- TRUE
+    eng$sql_join_order_why <- "a PROC SQL query in FROM or a view that remerges a group of three rows or more"
+  }
   res
 }
 
@@ -1270,10 +1286,12 @@ sql_from_where <- function(q, eng, outer) {
     ctx <- sql_ctx(eng, rel, outer, items = q$items, qt = qt)
     if (!is.null(fr$where)) {
       # (a statement routed to DuckDB: its plan chooses the rows, sql_duck.R)
-      keep <- if (is.null(q$sql_duck)) {
-        which(sas_true(sql_eval(fr$where, ctx)))
-      } else {
+      keep <- if (!is.null(q$sql_duck)) {
         sql_duck_rows(eng, q$sql_duck, rel)
+      } else if (sql_has_monotonic(fr$where)) {
+        sql_where_in_turn(fr$where, rel, ctx)
+      } else {
+        which(sas_true(sql_eval(fr$where, ctx)))
       }
       rel <- sql_rel_rows(rel, keep)
       ctx <- sql_new_rows(ctx, rel)
@@ -1300,6 +1318,45 @@ sql_from_where <- function(q, eng, outer) {
   finish(sql_from_join(items$rels, items$rest, q$from, eng, outer, qt = qt))
 }
 
+# Does an expression call MONOTONIC() (outside subqueries)?
+sql_has_monotonic <- function(e) {
+  hit <- FALSE
+  sql_walk(e, function(x) {
+    if (x$node == "call" && identical(x$name, "monotonic")) {
+      hit <<- TRUE
+    }
+    !hit
+  })
+  hit
+}
+
+# The rows of `rel` (indices) that satisfy a WHERE condition that calls
+# MONOTONIC(): the AND conditions are evaluated in turn, each only for the
+# rows that satisfied the ones before it, so MONOTONIC() counts only those
+# rows.  MONOTONIC() under OR, NOT or CASE fails loud.
+sql_where_in_turn <- function(where, rel, ctx) {
+  keep <- seq_len(nrow(rel$data))
+  for (cnd in sql_conjuncts(where)) {
+    branch <- FALSE
+    sql_walk(cnd, function(x) {
+      if (
+        x$node == "case" ||
+          (x$node == "binary" && identical(x$op, "or")) ||
+          (x$node == "unary" && identical(x$op, "not"))
+      ) {
+        branch <<- sql_has_monotonic(x)
+      }
+      !branch
+    })
+    if (branch) {
+      abort_unsupported("PROC SQL MONOTONIC() under OR, NOT or CASE in a WHERE condition", cnd$line)
+    }
+    sub_ctx <- sql_new_rows(ctx, sql_rel_rows(rel, keep))
+    keep <- keep[sas_true(sql_eval(cnd, sub_ctx))]
+  }
+  keep
+}
+
 sql_select <- function(q, eng, outer) {
   for (f in q$from) {
     k <- if (identical(f$kind, "table")) sql_dict_name(f$libref, f$name)
@@ -1317,6 +1374,16 @@ sql_select <- function(q, eng, outer) {
   qt <- ctx$qt
   items <- sql_expand_items(q$items, rel)
   ctx$items <- items
+  # MONOTONIC() numbers the rows in the order in which they are read: its
+  # values are not known when that order is not (a join, sql_eqjoin_apply())
+  mono <- sql_has_monotonic(q$where) ||
+    any(vapply(items, function(it) sql_has_monotonic(it$expr), logical(1)))
+  if (mono && join_unknown) {
+    abort_unsupported(
+      "PROC SQL MONOTONIC() over the rows of a join whose row order is not known",
+      q$line
+    )
+  }
   group <- lapply(q$group, sql_resolve_item_ref, items = items, rel = rel)
   order <- q$order
   agg_exprs <- c(lapply(items, `[[`, "expr"), list(q$having))
@@ -1417,7 +1484,18 @@ sql_select <- function(q, eng, outer) {
       if (length(group) > 0) {
         rel$ordered <- FALSE
         remerge_big <- any(tabulate(gid) >= 3L)
-        if (remerge_big) rel$data[[".sql_remerge_gid"]] <- gid
+        if (remerge_big && mono) {
+          abort_unsupported(
+            "PROC SQL MONOTONIC() in a remerged query with a group of three rows or more (the order of the rows within a group is not known)",
+            q$line
+          )
+        }
+        if (remerge_big) {
+          rel$data[[".sql_remerge_gid"]] <- gid
+          # the size of each row's group before HAVING: PROC SQL sorts the
+          # whole group, HAVING then keeps some of its rows
+          rel$data[[".sql_remerge_n"]] <- tabulate(gid)[gid]
+        }
       }
     } else {
       rel <- sql_rel_rows(rel, first)
@@ -1537,11 +1615,11 @@ sql_select <- function(q, eng, outer) {
     cols = out_cols,
     ordered = isTRUE(rel$ordered) || (grouped && !remerge)
   )
-  # the order within a remerged group of three rows or more matters only when
-  # its output rows differ
+  # the order within a remerged group of three rows or more (counted before
+  # HAVING) matters only when its output rows differ
   if (remerge_big) {
     g <- rel$data[[".sql_remerge_gid"]]
-    big <- g %in% which(tabulate(g) >= 3L)
+    big <- rel$data[[".sql_remerge_n"]] >= 3L
     remerge_big <- any(big) &&
       vctrs::vec_unique_count(vctrs::vec_cbind(
         .g = g[big],
@@ -1743,8 +1821,20 @@ sql_setop <- function(q, eng, outer) {
   a <- sql_query(q$lhs, eng, outer)
   b <- sql_query(q$rhs, eng, outer)
   used <- isTRUE(a$used_outer) || isTRUE(b$used_outer)
+  # UNION ALL and OUTER UNION concatenate their contributors: the rows have
+  # the order of each contributor, known or not (sql_query_ordered())
+  # (taken before CORR keeps only the common columns)
+  parts_ordered <- isTRUE(a$ordered) && isTRUE(b$ordered)
+  parts_remerge <- isTRUE(a$remerge_order_unknown) || isTRUE(b$remerge_order_unknown)
+  parts_ties <- isTRUE(a$order_ties_unknown) || isTRUE(b$order_ties_unknown)
+  keep_order <- function(res) {
+    res$ordered <- parts_ordered
+    res$remerge_order_unknown <- parts_remerge
+    res$order_ties_unknown <- parts_ties
+    res
+  }
   if (q$op == "outer union") {
-    res <- sql_outer_union(a, b, q, eng)
+    res <- keep_order(sql_outer_union(a, b, q, eng))
     res$used_outer <- used
     return(res)
   }
@@ -1845,7 +1935,7 @@ sql_setop <- function(q, eng, outer) {
       res <- sql_rel_rows(res, sas_order(res$data, names(res$data)))
     }
   } else {
-    res$ordered <- isTRUE(a$ordered) && isTRUE(b$ordered)
+    res <- keep_order(res)
   }
   res$used_outer <- used
   res

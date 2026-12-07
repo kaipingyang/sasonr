@@ -1,0 +1,174 @@
+run_so <- function(...) {
+  old <- options(sasonr.step_notes = FALSE)
+  on.exit(options(old))
+  sas_run(paste(c(...), collapse = "\n"))
+}
+
+so_mt <- c(
+  "data mt; input g $ x tag $; datalines;",
+  "B 3 t1",
+  "A 1 t2",
+  "B 5 t3",
+  "C 2 t4",
+  "A 4 t5",
+  "C 6 t6",
+  "B 1 t7",
+  "A 2 t8",
+  ";",
+  "run;"
+)
+
+test_that("PROC SQL MEDIAN() of an even count is lo + (hi - lo) / 2", {
+  r <- run_so(
+    "data md; input g $ x; datalines;",
+    "A 0.1",
+    "A 0.7",
+    "B 1",
+    "B 2",
+    "B 3",
+    "B .",
+    "F 0.3",
+    "F 0.6",
+    "F 0.2",
+    "F 0.1",
+    "I -1.1",
+    "I 0.7",
+    "I .",
+    "I -0.3",
+    "I 0.9",
+    ";",
+    "run;",
+    "data big; g = 'C'; x = 1e308; output; x = 1.5e308; output; run;",
+    "proc sql;",
+    "create table q01 as select g, median(x) as md, count(x) as n from md group by g;",
+    "create table q02 as select median(x) as md from md where g in ('A', 'F', 'I');",
+    "create table q05 as select median(x) as md from big;",
+    "quit;"
+  )
+  expect_identical(
+    sprintf("%a", r$work$q01$md),
+    c("0x1.999999999999ap-2", "0x1p+1", "0x1p-2", "0x1.999999999999ap-3")
+  )
+  expect_identical(r$work$q01$n, c(2, 3, 4, 4))
+  expect_identical(sprintf("%a", r$work$q02$md), "0x1p-2")
+  expect_identical(sprintf("%a", r$work$q05$md), "0x1.640306766bac8p+1023")
+})
+
+test_that("the DATA step MEDIAN() function keeps (lo + hi) / 2", {
+  r <- run_so("data dsm; m1 = median(0.1, 0.7); run;")
+  expect_identical(sprintf("%a", r$work$dsm$m1), "0x1.9999999999999p-2")
+})
+
+test_that("MONOTONIC() after another AND condition counts only the rows that pass it", {
+  r <- run_so(
+    so_mt,
+    "proc sql;",
+    "create table q05 as select monotonic() as m, tag from mt where x > 2 and monotonic() <= 4;",
+    "create table q04 as select monotonic() as m, tag from mt where monotonic() between 2 and 5;",
+    "quit;"
+  )
+  expect_identical(r$work$q05$m, c(1, 2, 3, 4))
+  expect_identical(trimws(r$work$q05$tag), c("t1", "t3", "t5", "t6"))
+  expect_identical(trimws(r$work$q04$tag), c("t2", "t3", "t4", "t5"))
+})
+
+test_that("MONOTONIC() under OR in WHERE fails loud", {
+  expect_error(
+    run_so(
+      so_mt,
+      "proc sql;",
+      "create table t as select tag from mt where x > 2 or monotonic() <= 4;",
+      "quit;"
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("MONOTONIC() in a remerge with groups of three rows fails loud in both modes", {
+  q <- "create table q02 as select g, tag, monotonic() as m, sum(x) as s from mt group by g;"
+  expect_error(run_so(so_mt, "proc sql;", q, "quit;"), class = "sasonr_unsupported")
+  withr::local_options(sasonr.strict = FALSE)
+  expect_error(
+    suppressWarnings(run_so(so_mt, "proc sql;", q, "quit;")),
+    class = "sasonr_unsupported"
+  )
+})
+
+so_n <- c(
+  "data na; input x ta $; datalines;",
+  "5 a1",
+  "2 a2",
+  "8 a3",
+  "2 a4",
+  ". a5",
+  "6 a6",
+  ";",
+  "run;",
+  "data nb; input y tb $; datalines;",
+  "3 b1",
+  "7 b2",
+  "1 b3",
+  "7 b4",
+  "10 b5",
+  ";",
+  "run;"
+)
+
+test_that("an outer join without equality keys fails loud under strict", {
+  expect_error(
+    run_so(
+      so_n,
+      "proc sql;",
+      "create table q04 as select na.ta, nb.tb from na left join nb on na.x < nb.y;",
+      "quit;"
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("HAVING that keeps two rows of a large remerged group fails loud under strict", {
+  r02 <- c(
+    "data t; do i = 1 to 300; g = mod(i * 7, 11); x = mod(i * 13, 17); tag = i; output; end; drop i; run;",
+    "proc sql;",
+    "create table q04 as select g, tag, x from t group by g having x = max(x);",
+    "quit;"
+  )
+  expect_error(run_so(r02), class = "sasonr_unsupported")
+})
+
+test_that("a query in FROM that remerges a group of three rows fails loud under strict", {
+  q <- "proc sql; create table v as select * from (select g, tag, sum(x) as s from mt group by g); quit;"
+  expect_error(run_so(so_mt, q), class = "sasonr_unsupported")
+})
+
+test_that("a set operator keeps the unknown order of its contributors", {
+  for (op in c("outer union corr", "union all corr", "union all")) {
+    q <- c(
+      "proc sql;",
+      "create table u as select na.ta, nb.tb from na left join nb on na.x < nb.y",
+      paste0("  ", op, " select ta, ta as tb from na;"),
+      "quit;"
+    )
+    expect_error(run_so(so_n, q), class = "sasonr_unsupported")
+  }
+  for (op in c("union all", "outer union corr")) {
+    q <- paste0(
+      "proc sql; create table u as select g, tag, sum(x) as s from mt group by g ",
+      op,
+      " select g, tag, x as s from mt; quit;"
+    )
+    expect_error(run_so(so_mt, q), class = "sasonr_unsupported")
+  }
+})
+
+test_that("without strict mode, ORDER BY ties of a remerge leave the member unordered", {
+  withr::local_options(sasonr.strict = FALSE)
+  r <- suppressWarnings(run_so(
+    so_mt,
+    "proc sql;",
+    "create table q02 as select g, tag, x, sum(x) as s from mt group by g order by g;",
+    "create table q03 as select g, tag from mt order by g;",
+    "quit;"
+  ))
+  expect_true(all(c("q02", "q03") %in% tolower(r$unordered)))
+})
