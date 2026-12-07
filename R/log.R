@@ -334,9 +334,12 @@ log_source_option <- function(eng, line, on) {
   invisible()
 }
 
-# A new session: no events.
+# A new session: no events.  `event_ends`: the number of events after each
+# submission (the events of submission k are a run of `events`,
+# log_submission_events()).
 log_session_init <- function(s) {
   s$events <- list()
+  s$event_ends <- integer()
   s$log_programs <- list()
   invisible(s)
 }
@@ -527,13 +530,25 @@ log_program_record <- function(eng, sub) {
   p
 }
 
-# End of a submission: its events go to the session (also after an R error).
+# End of a submission: its events go to the session (also after an R error),
+# appended in place (not a copy of the session's events per submission).
 log_flush <- function(eng) {
   s <- eng$session
   sub <- length(s$log_programs) + 1L
-  s$events <- c(s$events, lapply(eng$events, function(ev) c(ev, list(sub = sub))))
-  s$log_programs[[sub]] <- log_program_record(eng, sub)
+  env_append_vec(s, "events", lapply(eng$events, function(ev) c(ev, list(sub = sub))))
+  env_append_vec(s, "event_ends", length(s$events))
+  env_append(s, "log_programs", log_program_record(eng, sub))
   invisible()
+}
+
+# The events of submission `n` of session `s` (a list, as `s$events`).
+log_submission_events <- function(s, n) {
+  ends <- s$event_ends
+  if (n < 1L || n > length(ends)) {
+    return(list())
+  }
+  from <- if (n > 1L) ends[n - 1L] + 1L else 1L
+  if (ends[n] < from) list() else s$events[from:ends[n]]
 }
 
 # The log callbacks of a submission: macro-time WARNINGs (only with

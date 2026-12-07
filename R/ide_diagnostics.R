@@ -399,7 +399,7 @@ ide_diag_on_finish <- function(session) {
   if (n < 1L) {
     return(FALSE)
   }
-  evs <- Filter(function(e) identical(e$sub, n), session$events)
+  evs <- log_submission_events(session, n)
   ev <- log_events_table(evs, stats::setNames(session$log_programs[n], n), n)
   has <- any(ev$kind %in% c("error", "warning"))
   diag <- if (has) ide_diag_files(ev) else ide_diag_model(ev)

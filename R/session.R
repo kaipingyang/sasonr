@@ -95,6 +95,8 @@ SasSession <- R6::R6Class(
     work_out = NULL,
     # events: The events of that log (log.R).
     events = NULL,
+    # event_ends: The number of events after each submission (log.R).
+    event_ends = NULL,
     # log_programs: The program of each submission (the source echo, log.R).
     log_programs = NULL,
     # listing: Cumulative procedure output of all submissions.

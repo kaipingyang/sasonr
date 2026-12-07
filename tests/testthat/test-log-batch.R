@@ -202,3 +202,38 @@ test_that("the steps of the log are built once, not per step", {
   }
   expect_identical(built(50L), built(200L))
 })
+
+test_that("the events of a session are kept per submission in order", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  ss <- sas_session()
+  progs <- c(
+    "data a; x = 1; put 'first'; run;",
+    "%put between;",
+    "data b; set a; put 'third' x=; run;"
+  )
+  res <- lapply(progs, sas_run, session = ss)
+  expect_identical(length(ss$event_ends), 3L)
+  expect_identical(ss$event_ends[3], length(ss$events))
+  for (k in 1:3) {
+    evs <- sasonr:::log_submission_events(ss, k)
+    expect_identical(lapply(evs, `[[`, "text"), res[[k]]$log_events$text)
+    expect_true(all(vapply(evs, `[[`, 1L, "sub") == k))
+  }
+  expect_identical(sasonr:::log_submission_events(ss, 4L), list())
+  # the session log is the logs of the submissions one after the other
+  expect_identical(
+    as.character(sas_log(ss, echo = FALSE)),
+    unlist(lapply(res, function(r) as.character(sas_log(r, echo = FALSE))))
+  )
+})
+
+test_that("the listing of a session is the listings of its submissions in order", {
+  ss <- sas_session()
+  r1 <- sas_run("data a; x = 1; run; proc print data=a; run;", session = ss)
+  r2 <- sas_run("data b; y = 2; run; proc print data=b; run;", session = ss)
+  expect_gt(length(attr(r1, "listing_pages")), 0L)
+  expect_identical(
+    ss$listing,
+    c(as.character(attr(r1, "listing_pages")), as.character(attr(r2, "listing_pages")))
+  )
+})

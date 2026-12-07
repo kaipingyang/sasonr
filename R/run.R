@@ -2414,7 +2414,8 @@ engine_flush <- function(eng) {
   eng$flushed <- TRUE
   s <- eng$session
   log_flush(eng)
-  s$listing <- c(s$listing, eng$listing)
+  # appended in place (c() copied the whole listing per submission)
+  env_append_vec(s, "listing", as.character(eng$listing))
   # the subscribers of the session events (the results page, ide_hooks.R)
   session_emit("program_finished", s)
   invisible()
