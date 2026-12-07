@@ -132,27 +132,30 @@ chr_rtrim <- function(x) {
 
 # The distinct values of a plain character vector (no attributes) whose
 # values are all ASCII (NA allowed): `u`, the distinct values in order of
-# first appearance, `x`, the values, and `rep`, whether a value repeats
-# (else `u` is the vector itself).  A per-value function runs once per
-# distinct value (a padded column repeats few values); without a byte
-# outside ASCII equal strings are the same string, so the result of each
-# value is the result of its distinct value.  NULL for short vectors,
-# vectors with attributes and vectors with a byte outside ASCII.
+# first appearance, `g`, the position in `u` of each value, and `rep`,
+# whether a value repeats (else `u` is the vector itself).  A per-value
+# function runs once per distinct value (a padded column repeats few values);
+# without a byte outside ASCII equal strings are the same string, so the
+# result of each value is the result of its distinct value.  NULL for short
+# vectors, vectors with attributes and vectors with a byte outside ASCII.
+# (One hash pass gives both `u` and `g`: collapse::qG(); unique() and a
+# match() for the spreading took two.)
 chr_distinct <- function(x) {
   if (!is.character(x) || length(x) < 32L || !is.null(attributes(x))) {
     return(NULL)
   }
-  u <- unique(x)
+  g <- collapse::qG(x, sort = FALSE, na.exclude = FALSE, return.groups = TRUE)
+  u <- attr(g, "groups")
   if (!all(stringi::stri_enc_isascii(u), na.rm = TRUE)) {
     return(NULL)
   }
-  list(u = u, x = x, rep = length(u) < length(x))
+  attributes(g) <- NULL
+  list(u = u, g = g, rep = length(u) < length(x))
 }
 
 # The values of a per-distinct-value result `r` (one element per `d$u`)
-# spread to all values (the positions are looked up only here: callers
-# that need no spreading skip the lookup).
-chr_distinct_map <- function(d, r) if (d$rep) r[match(d$x, d$u)] else r
+# spread to all values.
+chr_distinct_map <- function(d, r) if (d$rep) r[d$g] else r
 
 # The data set with chr_rtrim() applied to its character columns (what
 # dplyr::mutate(df, dplyr::across(dplyr::where(is.character), chr_rtrim))
