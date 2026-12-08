@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.0.9021
+
 ### Performance
 
 * Consecutive `CREATE TABLE ... AS SELECT ... WHERE` statements in one
