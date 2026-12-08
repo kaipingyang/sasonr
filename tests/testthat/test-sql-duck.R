@@ -169,8 +169,10 @@ test_that("several statements of one PROC SQL register a table version once", {
   expect_setequal(ls(s$sql$reg), c("a", "b1", "b2", "b3", "c1"))
   expect_null(s$sql$reg$b2$phys)
   duck_run(paste(code, collapse = "\n"), list(), session = s)
-  # b1 was replaced: registered again; a was not
-  expect_identical(s$sql$reg_n, 4L)
+  # b1 was replaced, but c1 selects its rows from a (the lineage of b1,
+  # sql_duck_lineage()): nothing is registered again
+  expect_identical(s$sql$reg_n, 3L)
+  expect_null(s$sql$reg$b1$phys)
 })
 
 test_that("a dropped or replaced table is unregistered and read again", {
@@ -589,9 +591,10 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
   withr::local_options(sasonr.strict = FALSE)
   suppressWarnings(sas_run(code, session = s))
   # one query per statement (no check in a query of its own), one registration
-  # per table version read: a, w1 and b
+  # per table version read: a (y), a again with x (w2 selects its rows from
+  # a, the lineage of w1), b and w1 (joined)
   expect_identical(n$query, length(stmts))
-  expect_identical(n$reg, 3L)
+  expect_identical(n$reg, 4L)
 })
 
 test_that("a prepared statement runs again with new values and goes with its registration", {
@@ -620,8 +623,10 @@ test_that("a prepared statement runs again with new values and goes with its reg
 
 test_that("the row order of every DuckDB query is its ORDER BY, not the scan order", {
   # (DuckDB keeps the order of a scan of a registered data frame only as an
-  # implementation detail: each query whose rows R takes in order sorts them
-  # by row numbers; checked with several threads, which may reorder a scan)
+  # implementation detail: each join query whose rows R takes in order sorts
+  # them by row numbers; a filter of one table keeps the order of its rows
+  # (preserve_insertion_order) and R sorts the row numbers when they are
+  # not in order; checked with several threads, which may reorder a scan)
   a <- duck_table(400, seed = 21)
   b <- vctrs::vec_slice(duck_table(400, seed = 22), 1:200)
   k <- tibble::tibble(y = c(0, 1, 2), t = c("p", "q", "r"))
@@ -644,7 +649,8 @@ test_that("the row order of every DuckDB query is its ORDER BY, not the scan ord
   withr::local_options(sasonr.strict = FALSE)
   expect_same_paths(code, list(a = a, b = b, k = k))
   expect_length(sqls, length(stmts))
-  expect_true(all(grepl("ORDER BY [^)]*$", sqls)))
+  expect_false(grepl("ORDER BY", sqls[1]))
+  expect_true(all(grepl("ORDER BY [^)]*$", sqls[-1])))
 })
 
 test_that("a table selected by WHERE takes over the encoded columns of the table read", {
@@ -672,4 +678,91 @@ test_that("a table selected by WHERE takes over the encoded columns of the table
   # x of a and c of t1 (the first two statements); the tables selected
   # from them take those columns over
   expect_identical(n, 2L)
+})
+
+test_that("a chain of WHERE statements selects from the first table, no registration per table", {
+  a <- duck_table(300, seed = 31)
+  code <- paste(
+    "proc sql;",
+    "create table t1 as select * from a where x >= 0;",
+    "create table t2 as select * from t1 where y > 0;",
+    "create table t3 as select c, x, y from t2 where c ^= 'a';",
+    "create table t4 as select * from t3 where x < 5 and y > 0;",
+    "create table t2 as select * from t2 where x > 1;",
+    "create table t5 as select * from t2 where c > ' ';",
+    "quit;",
+    sep = "\n"
+  )
+  expect_same_paths(code, list(a = a))
+  s <- sas_session(list(a = a))
+  withr::defer(sas_session_close(s))
+  sqls <- character()
+  npar <- integer()
+  duck_get <- sql_duck_get
+  local_mocked_bindings(
+    sql_duck_get = function(eng, sql, params = list()) {
+      sqls <<- c(sqls, sql)
+      npar <<- c(npar, length(params))
+      duck_get(eng, sql, params)
+    }
+  )
+  duck_run(code, list(), session = s)
+  # every statement reads a: registered with x, y and c (three versions);
+  # the tables selected from it are not registered
+  expect_length(sqls, 6L)
+  expect_true(all(grepl("FROM sasonr_w[0-9]+ WHERE", sqls)))
+  expect_identical(s$sql$reg_n, 3L)
+  expect_false(any(grepl("ORDER BY", sqls)))
+  # (a condition is not repeated: t4 has the four distinct ones, one
+  # constant each)
+  expect_identical(npar, c(1L, 2L, 3L, 4L, 3L, 4L))
+})
+
+test_that("a lineage ends when its first table is replaced, or after its longest chain", {
+  a <- duck_table(200, seed = 32)
+  s <- sas_session(list(a = a))
+  withr::defer(sas_session_close(s))
+  first <- "proc sql; create table t1 as select * from a where x >= 0; quit;"
+  duck_run(first, list(), session = s)
+  expect_false(is.null(s$sql$reg$t1$lin))
+  # a replaced: t1 is selected from itself (registered)
+  code <- paste(
+    "data a; set a; y = y + 1; run;",
+    "proc sql; create table t2 as select * from t1 where y > 0; quit;"
+  )
+  r1 <- duck_run(code, list(), session = s)
+  r0 <- duck_run(paste(first, code), list(a = a), duck = FALSE)
+  expect_identical(serialize(r1$work$t2, NULL), serialize(r0$work$t2, NULL))
+  expect_null(s$sql$reg$t1$lin)
+  expect_false(is.null(s$sql$reg$t1$phys))
+  # more conditions than a lineage holds: the next table starts its own
+  stmts <- c(
+    "create table u0 as select * from a where x > -100",
+    sprintf("create table u%d as select * from u%d where x > %d", 1:9, 0:8, -(99:91))
+  )
+  code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
+  expect_same_paths(code, list(a = a))
+  s2 <- sas_session(list(a = a))
+  withr::defer(sas_session_close(s2))
+  duck_run(code, list(), session = s2)
+  expect_length(s2$sql$reg$u7$lin$conds, sql_duck_lineage_max)
+  expect_null(s2$sql$reg$u8$lin)
+})
+
+test_that("a chain of WHERE statements is linear in its length", {
+  # (each statement queries a bounded number of conditions over the first
+  # table: 4x the statements takes far less than 16x the time)
+  a <- list(a = duck_table(200, seed = 33))
+  time_of <- function(n) {
+    stmts <- c(
+      "create table t1 as select * from a where x >= 0",
+      sprintf("create table t%d as select * from t%d where y > -1", 2:n, 1:(n - 1))
+    )
+    code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
+    system.time(duck_run(code, a))[["elapsed"]]
+  }
+  time_of(20)
+  t1 <- max(time_of(50), 0.05)
+  t4 <- time_of(200)
+  expect_lt(t4 / t1, 16)
 })

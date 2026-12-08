@@ -454,7 +454,7 @@ sql_stmt_create <- function(eng, st) {
   plan <- sql_duck_route(eng, st)
   if (identical(plan$kind, "where")) {
     q$sql_duck <- plan
-    on.exit(eng$sql_duck_keep <- NULL, add = TRUE)
+    on.exit(eng$sql_duck_keep <- eng$sql_duck_pos <- NULL, add = TRUE)
   } else if (identical(plan$kind, "join")) {
     eng$sql_duck_join <- plan
     on.exit(eng$sql_duck_join <- NULL, add = TRUE)
@@ -480,8 +480,10 @@ sql_stmt_create <- function(eng, st) {
     sql_duck_reg_slice(eng, plan$table, eng$sql_duck_keep, tb$data)
   }
   sql_store(eng, st$table, tb$data, tb$meta, ordered = known, sort_trust = TRUE)
-  if (!is.null(slice)) {
-    sql_duck_reg_adopt(eng, st$table, slice)
+  if (identical(plan$kind, "where")) {
+    # (and the lineage of its rows: a WHERE statement reading it selects
+    # them from the plan's root, sql_duck_lineage())
+    sql_duck_reg_adopt(eng, st$table, slice, plan, eng$sql_duck_pos)
   }
   sql_msg(
     eng,

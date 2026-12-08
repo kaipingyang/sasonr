@@ -100,26 +100,75 @@ sql_duck_route_where <- function(eng, q) {
     return(NULL)
   }
   vars <- unique(vapply(conds, `[[`, "", "var"))
-  e <- sql_duck_reg_entry(eng, src$name, vars)
+  # a table an earlier WHERE statement selected: its conditions and these
+  # over the table it comes from (sql_duck_lineage()), no registration of its
+  # own; otherwise the table itself
+  lin <- sql_duck_lineage(eng, src$name, d, vars)
+  root <- if (is.null(lin)) src$name else lin$root_name
+  e <- sql_duck_reg_entry(eng, root, vars)
+  if (!is.null(lin) && !identical(e, lin$root)) {
+    rlang::abort("internal error: the PROC SQL DuckDB lineage does not read its table")
+  }
   if (!all(vapply(e$cols[vars], function(i) isTRUE(i$ok), logical(1)))) {
     return(NULL)
   }
-  params <- new.env(parent = emptyenv())
-  params$v <- list()
-  where <- vapply(conds, function(c) sql_duck_cond_sql(c, e$cols[[c$var]], params), "")
+  own <- lapply(conds, function(c) {
+    params <- new.env(parent = emptyenv())
+    params$v <- list()
+    list(sql = sql_duck_cond_sql(c, e$cols[[c$var]], params), params = unname(params$v))
+  })
+  all_conds <- vctrs::vec_unique(c(lin$conds, own))
   list(
     kind = "where",
     table = src$name,
     n = nrow(d),
+    # (a filter of one table keeps the order of its rows in DuckDB, its
+    # preserve_insertion_order; sql_duck_rows() sorts them when it did not)
     sql = paste0(
       "SELECT r0 FROM ",
       e$phys,
       " WHERE ",
-      paste(where, collapse = " AND "),
-      " ORDER BY r0"
+      paste(vapply(all_conds, `[[`, "", "sql"), collapse = " AND ")
     ),
-    params = unname(params$v)
+    params = unlist(lapply(all_conds, `[[`, "params"), recursive = FALSE) %||% list(),
+    # the lineage of the new table: the registration its rows are taken
+    # from, their positions there and the conditions that select them
+    root = e,
+    root_name = root,
+    pos = lin$pos,
+    conds = all_conds
   )
+}
+
+# At most this many conditions select a table from the table it comes from;
+# a table selected with more is the start of a new lineage (its own
+# registration), so the query of a statement stays bounded however long the
+# chain of statements is (§3: no super-linear work).
+sql_duck_lineage_max <- 8L
+
+# The lineage of WORK member `name` (data frame `d`) when a WHERE statement
+# selected it and the columns `vars` hold the values of the table it comes
+# from: list(root, root_name, pos, conds), or NULL.  `root`: the registration
+# entry of that table (still its current member), `pos`: the positions there
+# of the rows of `d`, `conds`: the conditions (list(sql, params)) that
+# selected them.
+sql_duck_lineage <- function(eng, name, d, vars) {
+  e <- eng$session$sql$reg[[name]]
+  lin <- e$lin
+  if (is.null(lin) || !identical(e$addr, rlang::obj_address(d))) {
+    return(NULL)
+  }
+  r <- lin$root
+  cur <- get0(lin$root_name, envir = eng$session$work, inherits = FALSE)
+  if (isTRUE(r$dead) || is.null(cur) || !identical(r$addr, rlang::obj_address(cur))) {
+    # (the table it came from was replaced: the lineage goes)
+    e$lin <- NULL
+    return(NULL)
+  }
+  if (!all(vars %in% lin$vars)) {
+    return(NULL)
+  }
+  lin
 }
 
 # Statements that read fewer rows run on the R path: below this the fixed cost
@@ -441,9 +490,23 @@ sql_duck_rows <- function(eng, plan, rel) {
     rlang::abort("internal error: the PROC SQL DuckDB plan does not read the table it was made for")
   }
   res <- sql_duck_get(eng, plan$sql, plan$params)
-  # (kept for the registration of the new table: sql_duck_reg_slice())
-  eng$sql_duck_keep <- vctrs::vec_cast(res$r0, integer())
-  eng$sql_duck_keep
+  r <- vctrs::vec_cast(res$r0, integer())
+  if (is.unsorted(r)) {
+    r <- sort(r, method = "radix")
+  }
+  # (positions in the table the lineage reads: the rows of the table read
+  # are those positions of its own rows)
+  keep <- if (is.null(plan$pos)) r else match(r, plan$pos)
+  if (anyNA(keep)) {
+    rlang::abort(
+      "internal error: the PROC SQL DuckDB lineage selects a row its table does not have"
+    )
+  }
+  # (kept for the registration of the new table: sql_duck_reg_slice(),
+  # sql_duck_reg_adopt())
+  eng$sql_duck_keep <- keep
+  eng$sql_duck_pos <- r
+  keep
 }
 
 # The rows of the join of the plan in their final order (sql_join_rels()):
@@ -575,6 +638,8 @@ sql_duck_forget <- function(session, name) {
     sql_duck_release_stmts(sql, e$phys)
     try(sql_duck_unregister(sql$con, e$phys), silent = TRUE)
   }
+  # (the lineages that read it end: sql_duck_lineage())
+  e$dead <- TRUE
   rm(list = name, envir = reg)
   sql$reg_live <- sql$reg_live - 1L
   invisible()
@@ -715,23 +780,58 @@ sql_duck_reg_slice <- function(eng, from, keep, df) {
 }
 
 # Give WORK member `name`, just stored, the registration columns of
-# sql_duck_reg_slice() (`slice`).
-sql_duck_reg_adopt <- function(eng, name, slice) {
+# sql_duck_reg_slice() (`slice`) and the lineage of the WHERE statement that
+# selected it (sql_duck_lineage(); `plan`: its plan, `pos`: the positions of
+# its rows in the plan's root).
+sql_duck_reg_adopt <- function(eng, name, slice, plan = NULL, pos = NULL) {
   session <- eng$session
   d <- get0(name, envir = session$work, inherits = FALSE)
   reg <- sql_duck_reg(session)
   if (is.null(d) || !is.null(reg[[name]]) || grepl(".", name, fixed = TRUE)) {
     return(invisible())
   }
+  lin <- sql_duck_lineage_new(plan, pos, d)
+  if (is.null(slice) && is.null(lin)) {
+    return(invisible())
+  }
   e <- new.env(parent = emptyenv())
   e$addr <- rlang::obj_address(d)
   e$df <- d
-  e$cols <- slice$cols
-  e$vecs <- slice$vecs
+  e$cols <- slice$cols %||% list()
+  e$vecs <- slice$vecs %||% list(r0 = seq_len(nrow(d)))
   e$phys <- NULL
+  e$lin <- lin
   assign(name, e, envir = reg)
   sql <- session$sql
   sql$reg_live <- sql$reg_live + 1L
   env_append_vec(sql, "reg_queue", name)
   invisible()
+}
+
+# The lineage of table `d` that a WHERE statement (`plan`) selected: the
+# columns of `d` that hold the values of the plan's root at the positions
+# `pos` (pass-through columns, attributes included), or NULL.
+sql_duck_lineage_new <- function(plan, pos, d) {
+  r <- plan$root
+  if (
+    is.null(r) ||
+      isTRUE(r$dead) ||
+      is.null(r$df) ||
+      !is.integer(pos) ||
+      length(pos) != nrow(d) ||
+      length(plan$conds) > sql_duck_lineage_max
+  ) {
+    return(NULL)
+  }
+  src <- r$df
+  vars <- intersect(names(d), names(src))
+  same <- vapply(
+    vars,
+    function(v) identical(d[[v]], vctrs::vec_slice(src[[v]], pos)),
+    logical(1)
+  )
+  if (!any(same)) {
+    return(NULL)
+  }
+  list(root = r, root_name = plan$root_name, pos = pos, conds = plan$conds, vars = vars[same])
 }
