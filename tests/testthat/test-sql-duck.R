@@ -593,7 +593,8 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
   # one query per statement (no check in a query of its own), one registration
   # per table version read: a (y), a again with x (w2 selects its rows from
   # a, the lineage of w1), b and w1 (joined)
-  expect_identical(n$query, length(stmts))
+  # (w1 and w2: one run, one query, sql_duck_batch.R)
+  expect_identical(n$query, length(stmts) - 1L)
   expect_identical(n$reg, 4L)
 })
 
@@ -709,13 +710,15 @@ test_that("a chain of WHERE statements selects from the first table, no registra
   duck_run(code, list(), session = s)
   # every statement reads a: registered with x, y and c (three versions);
   # the tables selected from it are not registered
-  expect_length(sqls, 6L)
+  # (one run: one query of the six, sql_duck_batch.R)
+  expect_length(sqls, 1L)
+  expect_identical(lengths(regmatches(sqls, gregexpr("UNION ALL", sqls, fixed = TRUE))), 5L)
   expect_true(all(grepl("FROM sasonr_w[0-9]+ WHERE", sqls)))
   expect_identical(s$sql$reg_n, 3L)
   expect_false(any(grepl("ORDER BY", sqls)))
   # (a condition is not repeated: t4 has the four distinct ones, one
   # constant each)
-  expect_identical(npar, c(1L, 2L, 3L, 4L, 3L, 4L))
+  expect_identical(npar, sum(c(1L, 2L, 3L, 4L, 3L, 4L)))
 })
 
 test_that("a lineage ends when its first table is replaced, or after its longest chain", {
@@ -786,6 +789,7 @@ test_that("a run of WHERE statements is one DuckDB query, cut where a dependency
   a <- duck_table(120, seed = 41)
   b <- vctrs::vec_slice(duck_table(120, seed = 42), 1:60)
   w <- list(a = a, b = b)
+  withr::local_options(sasonr.strict = FALSE)
   run <- function(n, from = "a") {
     sprintf(
       "create table %s%d as select * from %s where y > %d;",
