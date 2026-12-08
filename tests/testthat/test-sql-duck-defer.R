@@ -179,3 +179,39 @@ test_that("a statement with more conditions than one scan holds is not deferred"
   expect_length(sqls, 3L)
   expect_false(any(grepl("CASE WHEN", sqls, fixed = TRUE)))
 })
+
+test_that("a session never carries waiting statements from one sas_run() to the next", {
+  a <- defer_table(60, 54)
+  calls <- c(
+    # ends with deferred statements and no QUIT
+    "proc sql;\ncreate table p1 as select * from a where y > 0;\ncreate table p2 as select * from p1 where x >= 0;",
+    "%put &sqlobs;\nproc sql;\ncreate table p3 as select * from p2 where y > 1;\nquit;\ndata d; set p3; run;"
+  )
+  results <- function(duck) {
+    s <- sas_session(list(a = a))
+    withr::defer(sas_session_close(s))
+    out <- lapply(calls, function(code) {
+      r <- defer_run(code, list(), duck = duck, session = s)
+      # (nothing waits after a call)
+      expect_length(s$sql$pend, 0L)
+      expect_false(any(grepl("waiting for its run", r$log, fixed = TRUE)))
+      r
+    })
+    out
+  }
+  r1 <- results(TRUE)
+  r0 <- results(FALSE)
+  # (the two sessions have their own ids, in the log events)
+  no_id <- function(r) {
+    p <- attr(r$log_events, "programs")
+    attr(r$log_events, "programs") <- lapply(p, function(x) {
+      x$session <- NULL
+      x
+    })
+    unclass(r)
+  }
+  for (k in seq_along(calls)) {
+    expect_identical(serialize(no_id(r1[[k]]), NULL), serialize(no_id(r0[[k]]), NULL))
+  }
+  expect_identical(defer_puts(r1[[2]]), as.character(nrow(r1[[1]]$work$p2)))
+})
