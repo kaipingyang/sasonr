@@ -318,6 +318,9 @@ sql_duck <- function(eng) {
 # another version): sql_duck_forget() releases it with them.
 sql_duck_get <- function(eng, sql, params = list()) {
   con <- sql_duck(eng)
+  if (length(eng$session$sql$reg_wait)) {
+    sql_duck_reg_wait(eng)
+  }
   api <- sql_duck_api()
   if (is.null(api)) {
     return(
@@ -478,8 +481,10 @@ sql_duck_close <- function(sql) {
       try(DBI::dbDisconnect(sql$con), silent = TRUE)
     }
     sql$con <- NULL
-    sql$reg <- NULL
   }
+  # (also the entries named but not registered yet: sql_duck_reg_wait())
+  sql$reg <- NULL
+  sql$reg_wait <- NULL
   invisible()
 }
 

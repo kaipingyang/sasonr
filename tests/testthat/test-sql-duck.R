@@ -592,11 +592,12 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
   withr::local_options(sasonr.strict = FALSE, sasonr.step_notes = TRUE)
   suppressWarnings(sas_run(code, session = s))
   # one query per statement (no check in a query of its own), one registration
-  # per table version read: a (y), a again with x (w2 selects its rows from
-  # a, the lineage of w1), b and w1 (joined)
+  # per table version read: a (y and x: w2 selects its rows from a, the
+  # lineage of w1, in the same run, so a is registered once, by the query of
+  # the run), b and w1 (joined)
   # (w1 and w2: one run, one query, sql_duck_defer.R)
   expect_identical(n$query, length(stmts) - 1L)
-  expect_identical(n$reg, 4L)
+  expect_identical(n$reg, 3L)
 })
 
 test_that("a prepared statement runs again with new values and goes with its registration", {

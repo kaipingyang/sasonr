@@ -779,7 +779,7 @@ sql_duck_forget <- function(session, name) {
   if (is.null(reg) || is.null(e <- reg[[name]])) {
     return(invisible())
   }
-  if (!is.null(e$phys) && !is.null(sql$con)) {
+  if (isTRUE(e$on_duck) && !is.null(sql$con)) {
     sql_duck_release_stmts(sql, e$phys)
     try(sql_duck_unregister(sql$con, e$phys), silent = TRUE)
   }
@@ -895,22 +895,43 @@ sql_duck_reg_entry <- function(eng, name, vars) {
     }
     e$cols[[v]] <- info
   }
-  con <- sql_duck(eng)
   sql <- session$sql
-  if (!is.null(e$phys)) {
+  if (isTRUE(e$on_duck)) {
     if (length(sql$pend)) {
       # (the queries of statements waiting for their run name it: released
       # after the run, sql_duck_flush())
       env_append_vec(sql, "pend_release", e$phys)
     } else {
       sql_duck_release_stmts(sql, e$phys)
-      try(sql_duck_unregister(con, e$phys), silent = TRUE)
+      try(sql_duck_unregister(sql_duck(eng), e$phys), silent = TRUE)
     }
   }
+  # (registered with DuckDB by the next query, sql_duck_reg_wait(): the
+  # statements of a run that add columns to a table register it once)
   sql$reg_n <- sql$reg_n + 1L
   e$phys <- paste0("sasonr_w", sql$reg_n)
-  sql_duck_register(sql, con, e$phys, vctrs::new_data_frame(e$vecs, n = nrow(d)))
+  e$on_duck <- FALSE
+  env_append(sql, "reg_wait", e)
   e
+}
+
+# Register with DuckDB the registration entries that wait for it (named, not
+# registered yet, sql_duck_reg_entry()), before a query reads them; an entry
+# released in the meantime is not registered.
+sql_duck_reg_wait <- function(eng) {
+  sql <- eng$session$sql
+  wait <- sql$reg_wait
+  sql$reg_wait <- NULL
+  con <- NULL
+  for (e in wait) {
+    if (isTRUE(e$on_duck) || isTRUE(e$dead) || is.null(e$vecs) || is.null(e$phys)) {
+      next
+    }
+    con <- con %||% sql_duck(eng)
+    sql_duck_register(sql, con, e$phys, vctrs::new_data_frame(e$vecs, n = length(e$vecs$r0)))
+    e$on_duck <- TRUE
+  }
+  invisible()
 }
 
 # The table a WHERE statement (`plan`) selected, just stored as WORK member
