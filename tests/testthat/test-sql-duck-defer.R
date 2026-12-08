@@ -257,3 +257,34 @@ test_that("a column passed on unchanged by a chain is compared with its root onc
   )
   expect_defer_same(code, list(a = a))
 })
+
+test_that("runs of the same shape with other constants reuse one prepared scan", {
+  w <- list(a = defer_table(60, 56))
+  s <- sas_session(w)
+  withr::defer(sas_session_close(s))
+  run <- function(k) {
+    paste(
+      c(
+        "proc sql;",
+        sprintf("create table q%d as select * from a where y > %d;", 1:3, k + 0:2),
+        "quit;"
+      ),
+      collapse = "\n"
+    )
+  }
+  prep <- 0L
+  get <- sql_duck_get
+  local_mocked_bindings(
+    sql_duck_get = function(eng, sql, params = list()) {
+      if (is.null(eng$session$sql$stmts[[sql]])) {
+        prep <<- prep + 1L
+      }
+      get(eng, sql, params)
+    }
+  )
+  for (k in c(-1L, 0L, 1L)) {
+    defer_run(run(k), list(), session = s)
+  }
+  # (the constants are parameters: one text, prepared once)
+  expect_identical(prep, 1L)
+})
