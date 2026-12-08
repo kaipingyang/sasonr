@@ -1,0 +1,181 @@
+# PROC SQL WHERE statements deferred to one DuckDB query of their run
+# (R/sql_duck_defer.R): the results, the log and the macro variables are
+# those of the R path.
+
+local({
+  old <- options(sasonr.sql_duck_min_rows = 0)
+  withr::defer(options(old), teardown_env())
+})
+
+defer_run <- function(code, work, duck = TRUE, session = NULL) {
+  withr::local_options(sasonr.sql_duck = duck, sasonr.step_notes = TRUE)
+  r <- suppressWarnings(sas_run(code, work = work, session = session))
+  r$translation <- NULL
+  r
+}
+
+expect_defer_same <- function(code, work) {
+  r0 <- tryCatch(defer_run(code, work, duck = FALSE), error = conditionMessage)
+  r1 <- tryCatch(defer_run(code, work, duck = TRUE), error = conditionMessage)
+  expect_identical(serialize(unclass(r1), NULL), serialize(unclass(r0), NULL))
+}
+
+defer_table <- function(n, seed) {
+  set.seed(seed)
+  tibble::tibble(
+    x = sample(c(0, -0, 1, -1, 2.5, NA, sas_missing(".A"), 3), n, TRUE),
+    y = sample(c(-0, 0, 1, 2), n, TRUE),
+    c = sample(c("", "a", "a ", "b", "zz"), n, TRUE)
+  )
+}
+
+defer_stmts <- function(n, prefix = "p") {
+  sprintf("create table %s%d as select * from a where y > %d;", prefix, seq_len(n), seq_len(n) - 2L)
+}
+
+# the %PUT lines of a log
+defer_puts <- function(r) {
+  l <- r$log
+  l[!grepl("^(NOTE|WARNING|ERROR|[0-9]+ )", l) & nzchar(trimws(l))]
+}
+
+test_that("macro statements and functions see the values deferred statements set", {
+  w <- list(a = defer_table(60, 47))
+  run2 <- paste(defer_stmts(2), collapse = "\n")
+  cases <- list(
+    # a %LET of SQLOBS or SQLRC after a deferred statement is not overwritten
+    let = c(paste0("proc sql;\n", run2, "\n%let sqlobs=5;\n%put &sqlobs;\nquit;"), "5"),
+    letrc = c(paste0("proc sql;\n", run2, "\n%let sqlrc=7;\n%put &sqlrc;\nquit;"), "7"),
+    symexist = c(paste0("proc sql;\n", run2, "\n%put %symexist(sqlobs);\nquit;"), "1"),
+    symglobl = c(paste0("proc sql;\n", run2, "\n%put %symglobl(sqlobs);\nquit;"), "1"),
+    syslast = c(paste0("proc sql;\n", run2, "\n%put &syslast;\nquit;"), "WORK.P2")
+  )
+  for (k in names(cases)) {
+    code <- cases[[k]][1]
+    expect_defer_same(code, w)
+    expect_identical(defer_puts(defer_run(code, w)), cases[[k]][2], label = k)
+  }
+  # SYSDSN, set with SYSLAST
+  code <- paste0("proc sql;\n", run2, "\n%put [&sysdsn];\nquit;")
+  expect_defer_same(code, w)
+  expect_match(defer_puts(defer_run(code, w)), "^\\[WORK +P2 *\\]$")
+  # inside a macro with no global SQLOBS yet: %LET updates the global one
+  # the deferred statement created
+  code <- paste(
+    "%macro m;",
+    "proc sql;",
+    run2,
+    "%let sqlobs=9;",
+    "quit;",
+    "%mend;",
+    "%m",
+    "%put &sqlobs;",
+    sep = "\n"
+  )
+  expect_defer_same(code, w)
+  expect_identical(defer_puts(defer_run(code, w)), "9")
+})
+
+test_that("an ERROR of a deferred statement is handled as when it ran when it was read", {
+  withr::local_options(sasonr.on_error = "sas")
+  w <- list(a = defer_table(60, 48))
+  store <- sql_store
+  local_mocked_bindings(
+    sql_store = function(eng, name, ...) {
+      if (identical(name, "p2")) {
+        abort_runtime("a mocked failure of P2.", line = 3L)
+      }
+      store(eng, name, ...)
+    }
+  )
+  # the ERROR in its place, the NOEXEC NOTEs of the statements after it,
+  # the step after QUIT (flushed at QUIT, at a macro trigger and at the end)
+  ends <- c(
+    "quit;\ndata d; set p1; run;",
+    "%put &sqlobs;\nquit;",
+    "quit;"
+  )
+  for (end in ends) {
+    code <- paste(c("proc sql;", defer_stmts(4), end), collapse = "\n")
+    expect_defer_same(code, w)
+    r <- defer_run(code, w)
+    expect_true(any(grepl("mocked failure of P2", r$log)))
+    expect_identical(sum(grepl("Statement not executed due to NOEXEC", r$log)), 2L)
+    expect_false(any(grepl("waiting for its run", r$log, fixed = TRUE)))
+  }
+})
+
+test_that("a lineage lets its root go when the root is replaced", {
+  s <- sas_session(list(a = defer_table(80, 49)))
+  withr::defer(sas_session_close(s))
+  defer_run("proc sql; create table t1 as select * from a where y > 0; quit;", list(), session = s)
+  root <- s$sql$reg$t1$src$root
+  expect_false(is.null(root$df))
+  defer_run("data a; set a; y = 1; run;", list(), session = s)
+  # (replaced: released before the next step, or when t1 is read)
+  defer_run("proc sql; create table t2 as select * from t1 where y > 1; quit;", list(), session = s)
+  expect_true(isTRUE(root$dead))
+  expect_null(root$df)
+  expect_null(root$vecs)
+  expect_null(s$sql$reg$t1$src)
+  expect_null(s$sql$reg$t1$lin)
+})
+
+test_that("a statement after a run reads the tables the run replaced", {
+  withr::local_options(sasonr.strict = FALSE)
+  a <- defer_table(60, 52)
+  b <- vctrs::vec_slice(defer_table(60, 53), 1:30)
+  code <- paste(
+    "proc sql;",
+    "create table b as select * from b where y > 0;",
+    "create table a as select * from a where y < 2;",
+    "create table j as select * from a x, b z where x.y = z.y;",
+    "create table k as select * from a x left join b z on x.y = z.y;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code, list(a = a, b = b))
+})
+
+test_that("a statement is planned once when it is not deferred", {
+  w <- list(a = defer_table(40, 50))
+  n <- 0L
+  route <- sql_duck_route
+  local_mocked_bindings(
+    sql_duck_route = function(eng, st) {
+      n <<- n + 1L
+      route(eng, st)
+    }
+  )
+  # (a duplicate column: the statement runs now, with the plan it got)
+  code <- "proc sql; create table b as select y, y from a where y > 0; quit;"
+  expect_defer_same(code, w)
+  n <- 0L
+  defer_run(code, w)
+  expect_identical(n, 1L)
+})
+
+test_that("a statement with more conditions than one scan holds is not deferred", {
+  w <- list(a = defer_table(40, 51))
+  conds <- paste(sprintf("y > %d", -seq_len(sql_duck_scan_max + 6L)), collapse = " and ")
+  code <- paste(
+    "proc sql;",
+    "create table p1 as select * from a where y > 0;",
+    paste0("create table big as select * from a where ", conds, ";"),
+    "create table p2 as select * from a where y > 1;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code, w)
+  sqls <- character()
+  get <- sql_duck_get
+  local_mocked_bindings(
+    sql_duck_get = function(eng, sql, params = list()) {
+      sqls <<- c(sqls, sql)
+      get(eng, sql, params)
+    }
+  )
+  defer_run(code, w)
+  expect_length(sqls, 3L)
+  expect_false(any(grepl("CASE WHEN", sqls, fixed = TRUE)))
+})

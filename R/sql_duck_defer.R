@@ -20,8 +20,10 @@
 #   SELECT, INTO, INSERT, UPDATE, DELETE, ALTER, DROP, CREATE VIEW, DESCRIBE,
 #   RESET, a statement that fails), before it is routed;
 # - any other step or global statement, QUIT (engine_exec_steps());
-# - a macro reference to &SQLOBS, &SQLRC, &SQLOOPS or &SYSLAST, any %SYSFUNC
-#   (it may read WORK; ses$sql_flush: mv_get(), mac_sysfunc());
+# - any macro trigger (& or %: a macro variable reference, macro statement,
+#   macro call or macro function) and any access to a symbol table from any
+#   route (mac_sql_flush(): mp_trigger(), mv_find(), mv_symput()): a run
+#   spans only macro-free text;
 # - the end of the program, also after an error (engine_program());
 # - sql_duck_defer_max statements in the run (the next one flushes first).
 # A statement whose table read was pending and whose lineage turns out to be
@@ -63,8 +65,14 @@ sql_duck_defer <- function(eng, st) {
     plan <- sql_duck_route(eng, st)
     d <- sql_duck_work_src(eng, src)
   }
-  if (!identical(plan$kind, "where") || is.null(d)) {
-    return(FALSE)
+  # (the plan of a statement made while no statement waits is its plan: no
+  # flush comes in between; the caller uses it, sql_stmt_create().  With
+  # statements waiting, the flush may replace a table the plan reads: the
+  # statement is planned again after it)
+  planned <- if (!length(s$pend)) structure(FALSE, plan = list(plan)) else FALSE
+  # (a statement with more conditions than one scan holds runs alone)
+  if (!identical(plan$kind, "where") || is.null(d) || length(plan$conds) > sql_duck_scan_max) {
+    return(planned)
   }
   # the columns of the new table: names of the table read, no duplicate (a
   # WARNING), all of them its root's values (the lineage of the new table)
@@ -72,14 +80,18 @@ sql_duck_defer <- function(eng, st) {
   out <- unlist(lapply(q$items, function(it) if (isTRUE(it$star)) nm else nm[nm == it$expr$name]))
   r <- plan$root
   if (!length(out) || anyDuplicated(tolower(out)) || !all(out %in% names(r$df))) {
-    return(FALSE)
+    return(planned)
   }
-  notes <- rt_notes_on() && isTRUE(eng$step_notes)
-  slot <- NULL
-  if (notes) {
-    log_emit(eng, kind = "note", text = "NOTE: (PROC SQL table pending)", split = FALSE)
-    slot <- length(eng$events)
+  # (under NONOTES a statement writes no NOTE that could keep its place in
+  # the log: it is not deferred)
+  if (!(rt_notes_on() && isTRUE(eng$step_notes))) {
+    return(planned)
   }
+  # the place of the statement's log messages: an event replaced at the
+  # flush by what the statement writes (its NOTE; an ERROR, the NOTE of
+  # the NOEXEC option)
+  log_emit(eng, kind = "note", text = sql_duck_pending_text, split = FALSE)
+  slot <- length(eng$events)
   lin <- if (!isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max) {
     list(
       root = r,
@@ -97,9 +109,14 @@ sql_duck_defer <- function(eng, st) {
     st = st,
     plan = plan,
     slot = slot,
-    notes = notes,
     src = if (!is.null(pend)) src$name,
-    src_lin = pend$lin
+    src_lin = pend$lin,
+    # (what an ERROR of the statement reads when it is handled at the flush:
+    # the chunk and step it was read in, engine_step_error())
+    text = eng$chunk_text,
+    chunk_end = eng$chunk_end,
+    cur_step = eng$cur_step,
+    cur_recorded = eng$cur_recorded
   )
   env_append(s, "pend", rec)
   assign(
@@ -110,7 +127,16 @@ sql_duck_defer <- function(eng, st) {
   TRUE
 }
 
-# Run the statements waiting for the query of their run (see the top).
+# The text of the event that keeps the place of a deferred statement's log
+# messages until its run is flushed (never in a result: engine_program()).
+sql_duck_pending_text <- "NOTE: (PROC SQL statement waiting for its run)"
+
+# Run the statements waiting for the query of their run (see the top).  Each
+# statement runs in its turn as it would have run when it was read: an ERROR
+# of one is handled as then (engine_step_error(): its ERROR, the NOEXEC
+# NOTE, syntax-check mode), and the statements after it are not executed
+# (the NOTE of the NOEXEC option).  What each writes takes the place of its
+# event; the events from the first of them are rebuilt once.
 sql_duck_flush <- function(eng) {
   s <- eng$session$sql
   recs <- s$pend
@@ -129,8 +155,17 @@ sql_duck_flush <- function(eng) {
     add = TRUE
   )
   rows <- sql_duck_run_rows(eng, lapply(recs, `[[`, "plan"))
-  for (i in seq_along(recs)) {
+  L <- length(recs)
+  out <- vector("list", L)
+  err <- NULL
+  skipped <- FALSE
+  for (i in seq_len(L)) {
     rec <- recs[[i]]
+    if (!is.null(err) || isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {
+      out[[i]] <- sql_duck_capture(eng, function() sql_duck_not_executed(eng))$events
+      skipped <- TRUE
+      next
+    }
     plan <- rec$plan
     if (!is.null(rec$src)) {
       # the table read is now a member: its lineage as planned
@@ -149,58 +184,182 @@ sql_duck_flush <- function(eng) {
         plan <- NULL
       }
     }
-    sql_duck_flush_one(eng, rec, plan, if (!is.null(plan)) rows[[i]])
+    r <- sql_duck_flush_one(eng, rec, plan, if (!is.null(plan)) rows[[i]])
+    out[[i]] <- r$events
+    err <- r$error
+    skipped <- FALSE
+  }
+  sql_duck_fill_slots(eng, vapply(recs, `[[`, 1L, "slot"), out)
+  # (a last statement that was not executed left the engine where
+  # engine_exec_steps() leaves a skipped statement: before compiling)
+  # (one whose ERROR was handled: where the statement ran)
+  if (skipped) {
+    eng$phase <- "compile"
+  } else if (!is.null(err)) {
+    eng$phase <- "sql"
   }
   invisible()
 }
 
-# One statement of a run: as sql_stmt_create() runs it, its NOTE in its place.
-sql_duck_flush_one <- function(eng, rec, plan, rows) {
+# The statements after an ERROR: as engine_exec_steps() handles them.
+sql_duck_not_executed <- function(eng) {
+  if (isTRUE(eng$sql_noexec) && isTRUE(eng$session$options$notes)) {
+    # (as engine_exec_steps() writes it, before the statement compiles)
+    log_emit(eng, id = "sql.not_executed", phase = "compile")
+  }
+  if (isTRUE(eng$syntax_check)) {
+    sql_set_status(eng, 0, 0)
+  }
+}
+
+# The events `f()` writes, kept apart from the log: list(events, error).
+sql_duck_capture <- function(eng, f) {
   saved <- eng$events
   eng$events <- list()
-  rt_reset()
-  ok <- FALSE
   on.exit({
-    new <- eng$events
-    # (one reference to the events, so that the slot is filled in place: a
-    # copy of the log per statement would be work n^2 in its length)
-    eng$events <- NULL
-    events <- saved
-    saved <- NULL
-    if (ok) {
-      if (
-        length(new) != length(rec$slot) ||
-          (length(new) && !identical(new[[1]]$id, "sql.table_created"))
-      ) {
-        eng$events <- events
-        rlang::abort(
-          "internal error: a deferred PROC SQL statement wrote other log messages than its NOTE"
-        )
-      }
-      if (length(new)) {
-        old <- events[[rec$slot]]
-        ev <- new[[1]]
-        ev[c("seq", "step", "phase", "src")] <- old[c("seq", "step", "phase", "src")]
-        events[[rec$slot]] <- ev
-      }
-    }
-    eng$events <- events
+    eng$events <- saved
   })
-  if (is.null(plan)) {
-    # (planned again: the statement queries DuckDB itself)
-    plan <- sql_duck_route(eng, rec$st)
-    rows <- NULL
+  err <- f()
+  list(events = eng$events, error = err)
+}
+
+# One statement of a run, as sql_stmt_create() runs it when it is read:
+# list(events, error), its log messages and the ERROR it raised.
+sql_duck_flush_one <- function(eng, rec, plan, rows) {
+  rt_reset()
+  run <- function() {
+    if (is.null(plan)) {
+      # (planned again: the statement queries DuckDB itself)
+      plan <- sql_duck_route(eng, rec$st)
+      rows <- NULL
+    }
+    if (is.null(plan)) {
+      rlang::abort("internal error: a deferred PROC SQL statement has no plan when it runs")
+    }
+    sql_stmt_create(eng, rec$st, plan = plan, rows = rows)
+    NULL
   }
-  if (is.null(plan)) {
-    rlang::abort("internal error: a deferred PROC SQL statement has no plan when it runs")
+  if (!identical(eng$on_error, "sas")) {
+    r <- sql_duck_capture(eng, run)
+    sql_duck_check_note(r$events)
+    return(r)
   }
-  sql_stmt_create(eng, rec$st, plan = plan, rows = rows)
-  ok <- TRUE
+  handle <- function(e) {
+    # (the ERROR handled in the step and chunk the statement was read in)
+    keep <- list(eng$cur_step, eng$cur_recorded, eng$chunk_end, eng$phase)
+    on.exit({
+      eng$cur_step <- keep[[1]]
+      eng$cur_recorded <- keep[[2]]
+      eng$chunk_end <- keep[[3]]
+      eng$phase <- keep[[4]]
+    })
+    eng$cur_step <- rec$cur_step
+    eng$cur_recorded <- rec$cur_recorded
+    eng$chunk_end <- rec$chunk_end
+    eng$phase <- "sql"
+    engine_step_error(eng, e, rec$text, sql = TRUE)
+    e
+  }
+  r <- sql_duck_capture(eng, function() {
+    tryCatch(run(), sasonr_syntax_error = handle, sasonr_runtime_error = handle)
+  })
+  if (is.null(r$error)) {
+    sql_duck_check_note(r$events)
+  }
+  r
+}
+
+# A statement that ran writes its NOTE or nothing (NONOTES).
+sql_duck_check_note <- function(events) {
+  if (length(events) > 1L || (length(events) && !identical(events[[1]]$id, "sql.table_created"))) {
+    rlang::abort(
+      "internal error: a deferred PROC SQL statement wrote other log messages than its NOTE"
+    )
+  }
+  invisible()
+}
+
+# Put the events `out[[i]]` in the place of event `slots[i]` of the log: the
+# events from the first slot on are rebuilt once (their numbers, and the
+# numbers of the messages for the step as a whole, follow).
+sql_duck_fill_slots <- function(eng, slots, out) {
+  ev <- eng$events
+  # (one reference to the events, so that they are changed in place)
+  eng$events <- NULL
+  on.exit(eng$events <- ev)
+  for (k in seq_along(slots)) {
+    if (!identical(ev[[slots[k]]]$text, sql_duck_pending_text)) {
+      rlang::abort("internal error: the log place of a deferred PROC SQL statement moved")
+    }
+  }
+  if (all(lengths(out) == 1L)) {
+    # one event in each place (the common case): no event moves
+    for (k in seq_along(slots)) {
+      old <- ev[[slots[k]]]
+      e <- out[[k]][[1]]
+      keep <- if (identical(e$id, "sql.not_executed")) {
+        c("seq", "step", "src")
+      } else {
+        c("seq", "step", "phase", "src")
+      }
+      e[keep] <- old[keep]
+      ev[[slots[k]]] <- e
+    }
+    return(invisible())
+  }
+  # (an ERROR: the events from the first place on are numbered again)
+  first <- slots[1]
+  n <- length(ev)
+  tail <- ev[first:n]
+  ev <- ev[seq_len(first - 1L)]
+  is_slot <- (first:n) %in% slots
+  pieces <- vector("list", length(tail))
+  k <- 0L
+  for (j in seq_along(tail)) {
+    if (is_slot[j]) {
+      k <- k + 1L
+      old <- tail[[j]]
+      if (!identical(old$text, sql_duck_pending_text)) {
+        rlang::abort("internal error: the log place of a deferred PROC SQL statement moved")
+      }
+      pieces[[j]] <- lapply(out[[k]], function(e) {
+        # (written where the statement was read)
+        keep <- if (identical(e$id, "sql.not_executed")) {
+          c("step", "src")
+        } else {
+          c("step", "phase", "src")
+        }
+        e[keep] <- old[keep]
+        e
+      })
+    } else {
+      pieces[[j]] <- list(tail[[j]])
+    }
+  }
+  len <- lengths(pieces)
+  # the new number of each old event from the first slot on
+  newpos <- first - 1L + cumsum(len)
+  new <- unlist(pieces, recursive = FALSE)
+  for (j in seq_along(new)) {
+    new[[j]]$seq <- first - 1L + j
+  }
+  ses <- eng$program$step_end_seq
+  if (length(ses)) {
+    m <- ses >= first
+    if (any(m)) {
+      if (any(is_slot[ses[m] - first + 1L])) {
+        rlang::abort("internal error: a deferred PROC SQL statement's place is a step message")
+      }
+      ses[m] <- newpos[ses[m] - first + 1L]
+      eng$program$step_end_seq <- ses
+    }
+  }
+  ev <- c(ev, new)
   invisible()
 }
 
 # The rows (positions in each plan's root, in order) of WHERE plans `plans`:
-# one query.
+# one query per root.
 sql_duck_run_rows <- function(eng, plans) {
   L <- length(plans)
   if (L == 1L) {
@@ -260,14 +419,40 @@ sql_duck_scan <- function(eng, phys, plans) {
     keys <- c(keys, p$keys[new])
   }
   k <- length(conds)
-  b <- paste0("b", seq_len(k))
+  # the conditions as bits of integer columns, 31 a column (bit i of word w:
+  # condition 31 (w - 1) + i): the result holds 4 bytes per 31 conditions
+  # and row, not a column per condition
+  word <- (seq_len(k) - 1L) %/% 31L + 1L
+  bit <- (seq_len(k) - 1L) %% 31L
+  W <- max(word)
+  csql <- vapply(conds, `[[`, "", "sql")
+  wsql <- vapply(
+    seq_len(W),
+    function(w) {
+      i <- which(word == w)
+      paste0(
+        "(",
+        paste0(
+          "CASE WHEN coalesce(",
+          csql[i],
+          ", false) THEN ",
+          2^bit[i],
+          " ELSE 0 END",
+          collapse = " + "
+        ),
+        ")::INTEGER AS w",
+        w
+      )
+    },
+    ""
+  )
   sql <- paste0(
     "SELECT * FROM (SELECT r0, ",
-    paste0("coalesce(", vapply(conds, `[[`, "", "sql"), ", false) AS ", b, collapse = ", "),
+    paste(wsql, collapse = ", "),
     " FROM ",
     phys,
     ") WHERE ",
-    paste(b, collapse = " OR ")
+    paste0("w", seq_len(W), " <> 0", collapse = " OR ")
   )
   params <- unlist(lapply(conds, `[[`, "params"), recursive = FALSE) %||% list()
   res <- sql_duck_get(eng, sql, params)
@@ -280,9 +465,12 @@ sql_duck_scan <- function(eng, phys, plans) {
   }
   lapply(plans, function(p) {
     j <- match(p$keys, keys)
-    sel <- res[[b[j[1]]]]
-    for (jj in j[-1]) {
-      sel <- sel & res[[b[jj]]]
+    sel <- NULL
+    for (w in unique(word[j])) {
+      mask <- as.integer(sum(2^bit[j[word[j] == w]]))
+      v <- res[[paste0("w", w)]]
+      s <- bitwAnd(v, mask) == mask
+      sel <- if (is.null(sel)) s else sel & s
     }
     r0[sel]
   })
@@ -306,4 +494,37 @@ sql_duck_pos_match <- function(r, pos) {
   k[k == 0L] <- NA_integer_
   k[pos[k] != r] <- NA_integer_
   k
+}
+
+# After a program that stopped with an error: the statements still waiting
+# run (the tables they create are in the session as if they had run when
+# they were read); when that fails as well, they are dropped, so that the
+# session holds no waiting statement, and the program's own error stands.
+sql_duck_flush_on_error <- function(eng) {
+  s <- eng$session$sql
+  if (!length(s$pend)) {
+    return(invisible())
+  }
+  tryCatch(sql_duck_flush(eng), error = function(e) {
+    s$pend <- NULL
+    s$pend_tab <- NULL
+    s$pend_release <- NULL
+  })
+  invisible()
+}
+
+# No event of the log keeps the place of a deferred statement (its run was
+# flushed and every place filled).
+sql_duck_assert_no_pending <- function(eng) {
+  if (length(eng$session$sql$pend)) {
+    rlang::abort(
+      "internal error: PROC SQL statements still wait for their run at the end of the program"
+    )
+  }
+  for (ev in eng$events) {
+    if (identical(ev$text, sql_duck_pending_text)) {
+      rlang::abort("internal error: the log place of a deferred PROC SQL statement was not filled")
+    }
+  }
+  invisible()
 }

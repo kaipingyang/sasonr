@@ -2054,11 +2054,14 @@ engine_program <- function(eng, code) {
   eng$include_level <- src$level
   sink <- code_sink(eng$session$macro)
   # (PROC SQL statements waiting for the query of their run are run at the
-  # end of the program, also after an error: sql_duck_defer.R)
-  on.exit(if (length(eng$session$sql$pend)) try(sql_duck_flush(eng), silent = TRUE), add = TRUE)
+  # end of the program, below; a program that stops with an error first
+  # runs them as they would have run before it, and when that fails the
+  # program's error is the one reported: sql_duck_defer.R)
+  on.exit(sql_duck_flush_on_error(eng), add = TRUE)
   mp_scan(mp_src(src$run, line_of = TRUE), eng$session$macro, sink, mode = "code")
   sink$finish()
   sql_duck_flush(eng)
+  sql_duck_assert_no_pending(eng)
   if (!isTRUE(eng$deferred)) {
     script_open_code(eng, "", length(eng$program$lines) + 1L, end = TRUE)
   }

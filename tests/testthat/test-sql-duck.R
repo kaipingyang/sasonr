@@ -588,7 +588,8 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
   code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
   s <- sas_session(list(a = a, b = b))
   withr::defer(sas_session_close(s))
-  withr::local_options(sasonr.strict = FALSE)
+  # (step NOTEs on: a statement writes its NOTE, so it may wait for its run)
+  withr::local_options(sasonr.strict = FALSE, sasonr.step_notes = TRUE)
   suppressWarnings(sas_run(code, session = s))
   # one query per statement (no check in a query of its own), one registration
   # per table version read: a (y), a again with x (w2 selects its rows from
@@ -712,7 +713,7 @@ test_that("a chain of WHERE statements selects from the first table, no registra
   # the tables selected from it are not registered
   # (one run: one scan of a for the six, sql_duck_defer.R)
   expect_length(sqls, 1L)
-  expect_identical(lengths(regmatches(sqls, gregexpr(" AS b[0-9]+", sqls))), 6L)
+  expect_identical(lengths(regmatches(sqls, gregexpr("CASE WHEN", sqls, fixed = TRUE))), 6L)
   expect_true(all(grepl("FROM sasonr_w[0-9]+) WHERE", sqls)))
   expect_identical(s$sql$reg_n, 3L)
   expect_false(any(grepl("ORDER BY", sqls)))
@@ -906,7 +907,7 @@ test_that("WHERE statements wait for one query of their run, flushed at each flu
     code <- one(duck_where_run(2), flushes[[f]], duck_where_run(2, prefix = "q"))
     expect_same_paths(code, w)
     q <- duck_queries(code, w)
-    expect_identical(sum(grepl(" AS b2", q, fixed = TRUE)), 2L, label = f)
+    expect_identical(sum(grepl(" + CASE WHEN", q, fixed = TRUE)), 2L, label = f)
   }
   # QUIT and a DATA step reading a pending table
   code <- paste(
@@ -916,7 +917,7 @@ test_that("WHERE statements wait for one query of their run, flushed at each flu
     sep = "\n"
   )
   expect_same_paths(code, w)
-  expect_identical(sum(grepl(" AS b2", duck_queries(code, w), fixed = TRUE)), 2L)
+  expect_identical(sum(grepl(" + CASE WHEN", duck_queries(code, w), fixed = TRUE)), 2L)
   # a table replaced inside a run, read again; an ERROR in a run
   code <- one(
     "create table t1 as select * from a where y > 0;",
@@ -978,8 +979,8 @@ test_that("the conditions of one scan are two-valued, also on missing and specia
   )
   duck_run(code, list(a = a))
   expect_length(res, 1L)
-  b <- res[[1]][grepl("^b[0-9]+$", names(res[[1]]))]
-  expect_length(b, length(conds) + 1L)
+  b <- res[[1]][grepl("^w[0-9]+$", names(res[[1]]))]
+  expect_length(b, 1L)
   expect_false(any(vapply(b, anyNA, logical(1))))
 })
 
@@ -1004,7 +1005,7 @@ test_that("a run with more distinct conditions than one scan holds takes more sc
   q <- duck_queries(code, list(a = a))
   # 3 distinct conditions per statement, at most sql_duck_scan_max a scan
   expect_length(q, ceiling(3 * n / (sql_duck_scan_max %/% 3 * 3)))
-  nb <- lengths(regmatches(q, gregexpr(" AS b[0-9]+", q)))
+  nb <- lengths(regmatches(q, gregexpr("CASE WHEN", q, fixed = TRUE)))
   expect_true(all(nb <= sql_duck_scan_max))
   expect_identical(sum(nb), 3L * n)
 })

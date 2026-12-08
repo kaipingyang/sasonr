@@ -455,12 +455,15 @@ sql_stmt_create <- function(eng, st, plan = NULL, rows = NULL) {
   if (is.null(plan)) {
     # a WHERE statement in DuckDB waits for the query of its run
     # (sql_duck_defer.R); any other statement first runs those waiting
-    if (sql_duck_defer(eng, st)) {
+    deferred <- sql_duck_defer(eng, st)
+    if (isTRUE(deferred)) {
       return(invisible())
     }
     sql_duck_flush(eng)
-    # the one routing decision of the statement (sql_duck.R)
-    plan <- sql_duck_route(eng, st)
+    # the one routing decision of the statement (sql_duck.R), made while it
+    # was considered for deferral when it was
+    planned <- attr(deferred, "plan")
+    plan <- if (!is.null(planned)) planned[[1]] else sql_duck_route(eng, st)
   }
   if (identical(plan$kind, "where")) {
     eng$sql_duck_given <- rows
