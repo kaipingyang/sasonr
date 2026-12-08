@@ -31,10 +31,28 @@
 
 sql_duck_defer_max <- 32L
 
-# Whether statement `st` is deferred (TRUE) or must run now.
+# Whether statement `st` is deferred (TRUE) or must run now (FALSE, with
+# the plan it got as attribute `plan` when it may use it).  Its check
+# (sql_duck_defer_check()) may have been made by the step loop already, before
+# the loop decided whether the statement runs (engine_exec_steps(): a
+# statement that is not deferred first runs those waiting, whose ERROR may
+# stop it).
 sql_duck_defer <- function(eng, st) {
+  pre <- eng$sql_defer_pre
+  eng$sql_defer_pre <- NULL
+  chk <- if (!is.null(pre) && identical(pre$st, st)) pre$chk else sql_duck_defer_check(eng, st)
+  if (!isTRUE(chk$ok)) {
+    return(chk$planned %||% FALSE)
+  }
+  sql_duck_defer_commit(eng, st, chk)
+}
+
+# The check of sql_duck_defer(): list(ok = TRUE, plan, pend, d, out) for a
+# statement that is deferred, list(ok = FALSE, planned) otherwise.
+sql_duck_defer_check <- function(eng, st) {
   s <- eng$session$sql
   q <- st$query
+  no <- list(ok = FALSE, planned = FALSE)
   if (
     !isTRUE(getOption("sasonr.sql_duck", TRUE)) ||
       !identical(st$kind, "create_table") ||
@@ -43,7 +61,7 @@ sql_duck_defer <- function(eng, st) {
       !sql_duck_shape(q) ||
       grepl(".", st$table, fixed = TRUE)
   ) {
-    return(FALSE)
+    return(no)
   }
   if (length(s$pend) >= sql_duck_defer_max) {
     sql_duck_flush(eng)
@@ -57,7 +75,7 @@ sql_duck_defer <- function(eng, st) {
         length(src$options) ||
         !is.null(eng$session$views[[src$name]])
     ) {
-      return(FALSE)
+      return(no)
     }
     plan <- sql_duck_route_where(eng, q, pend)
     d <- pend$d
@@ -74,7 +92,7 @@ sql_duck_defer <- function(eng, st) {
   planned <- if (!length(s$pend)) structure(FALSE, plan = list(plan)) else FALSE
   # (a statement with more conditions than one scan holds runs alone)
   if (!identical(plan$kind, "where") || is.null(d) || length(plan$conds) > sql_duck_scan_max) {
-    return(planned)
+    return(list(ok = FALSE, planned = planned))
   }
   # the columns of the new table: names of the table read, no duplicate (a
   # WARNING), all of them its root's values (the lineage of the new table)
@@ -82,13 +100,24 @@ sql_duck_defer <- function(eng, st) {
   out <- unlist(lapply(q$items, function(it) if (isTRUE(it$star)) nm else nm[nm == it$expr$name]))
   r <- plan$root
   if (!length(out) || anyDuplicated(tolower(out)) || !all(out %in% names(r$df))) {
-    return(planned)
+    return(list(ok = FALSE, planned = planned))
   }
   # (under NONOTES a statement writes no NOTE that could keep its place in
   # the log: it is not deferred)
   if (!(rt_notes_on() && isTRUE(eng$step_notes))) {
-    return(planned)
+    return(list(ok = FALSE, planned = planned))
   }
+  list(ok = TRUE, plan = plan, pend = pend, d = d, out = out, src = src)
+}
+
+# Defer statement `st` (its check `chk`, sql_duck_defer_check()).
+sql_duck_defer_commit <- function(eng, st, chk) {
+  s <- eng$session$sql
+  plan <- chk$plan
+  pend <- chk$pend
+  out <- chk$out
+  src <- chk$src
+  r <- plan$root
   # the place of the statement's log messages: an event replaced at the
   # flush by what the statement writes (its NOTE; an ERROR, the NOTE of
   # the NOEXEC option)
@@ -556,17 +585,21 @@ sql_duck_pos_match <- function(r, pos) {
 
 # After a program that stopped with an error: the statements still waiting
 # run (the tables they create are in the session as if they had run when
-# they were read); when that fails as well, they are dropped, so that the
-# session holds no waiting statement, and the program's own error stands.
+# they were read); when that fails as well, they are dropped (the session
+# holds no waiting statement) and the failure is the error raised.
 sql_duck_flush_on_error <- function(eng) {
   s <- eng$session$sql
   if (!length(s$pend)) {
     return(invisible())
   }
+  # (when that fails, its ERROR is the one raised: the statements came
+  # before the error that stopped the program; the session keeps no waiting
+  # statement)
   tryCatch(sql_duck_flush(eng), error = function(e) {
     s$pend <- NULL
     s$pend_tab <- NULL
     s$pend_release <- NULL
+    stop(e)
   })
   invisible()
 }

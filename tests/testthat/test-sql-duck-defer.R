@@ -359,3 +359,54 @@ test_that("a deferred statement runs before an ERROR found later while the progr
     expect_identical(nrow(get("b", envir = s$work)), 35L)
   }
 })
+
+# p2 fails when it is stored (a mocked run-time ERROR at SAS line 3)
+defer_mock_p2 <- function(env = parent.frame()) {
+  store <- sql_store
+  local_mocked_bindings(
+    sql_store = function(eng, name, ...) {
+      if (identical(name, "p2")) {
+        abort_runtime("a mocked failure of P2.", line = 3L)
+      }
+      store(eng, name, ...)
+    },
+    .env = env
+  )
+}
+
+test_that("a statement that is not deferred after a run with an ERROR is not executed", {
+  withr::local_options(sasonr.on_error = "sas")
+  defer_mock_p2()
+  w <- list(a = defer_table(60, 59))
+  code <- paste(
+    c("proc sql;", defer_stmts(4), "create table c as select * from a where nosuch > 0;", "quit;"),
+    collapse = "\n"
+  )
+  expect_defer_same(code, w)
+  r <- defer_run(code, w)
+  expect_identical(
+    sum(grepl("Statement not executed due to NOEXEC option.", r$log, fixed = TRUE)),
+    3L
+  )
+  expect_false(any(grepl("nosuch", r$log[grepl("^ERROR", r$log)], ignore.case = TRUE)))
+})
+
+test_that("with on_error = 'abort' an ERROR of a deferred statement is the one raised", {
+  withr::local_options(sasonr.on_error = "abort")
+  defer_mock_p2()
+  w <- list(a = defer_table(60, 60))
+  ends <- c(
+    "create table c as selec * from a;\nquit;",
+    "data z; set p1; x = ; run;",
+    "quit;\noptions ls=abc;"
+  )
+  for (end in ends) {
+    code <- paste(c("proc sql;", defer_stmts(4), end), collapse = "\n")
+    e0 <- tryCatch(defer_run(code, w, duck = FALSE), error = identity)
+    e1 <- tryCatch(defer_run(code, w, duck = TRUE), error = identity)
+    expect_s3_class(e1, "sasonr_runtime_error")
+    expect_identical(class(e1), class(e0))
+    expect_identical(conditionMessage(e1), conditionMessage(e0))
+    expect_identical(e1$sas_line, 3L)
+  }
+})

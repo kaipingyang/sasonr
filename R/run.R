@@ -602,7 +602,15 @@ engine_exec <- function(eng, text, line) {
     return(script_exec_after_sql(eng, text, line))
   }
   if (!identical(eng$on_error, "sas")) {
-    return(engine_exec_steps_guarded(eng, text, line))
+    # (an ERROR stops the program; PROC SQL statements waiting for their
+    # DuckDB run came before it and run first: an ERROR of theirs is the one
+    # raised, sql_duck_defer.R)
+    return(tryCatch(engine_exec_steps_guarded(eng, text, line), error = function(e) {
+      if (length(eng$session$sql$pend)) {
+        sql_duck_flush(eng)
+      }
+      stop(e)
+    }))
   }
   eng$phase <- "compile"
   eng$cur_step <- NULL
@@ -944,6 +952,21 @@ engine_exec_steps <- function(eng, text, line) {
         }
         engine_step_error(eng, step$stmt$error, text, sql = TRUE)
         next
+      }
+      # a CREATE TABLE statement that is not deferred after statements that
+      # are: those run first (an ERROR of theirs may stop this one, NOEXEC);
+      # its check is kept for sql_duck_defer() (sql_duck_defer.R)
+      if (
+        length(eng$session$sql$pend) &&
+          identical(step$stmt$kind, "create_table") &&
+          !isTRUE(eng$sql_noexec) &&
+          !isTRUE(eng$syntax_check)
+      ) {
+        chk <- sql_duck_defer_check(eng, step$stmt)
+        eng$sql_defer_pre <- list(st = step$stmt, chk = chk)
+        if (!isTRUE(chk$ok)) {
+          sql_duck_flush(eng)
+        }
       }
       if (isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {
         if (isTRUE(eng$sql_noexec) && isTRUE(eng$session$options$notes)) {
