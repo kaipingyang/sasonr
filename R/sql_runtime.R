@@ -292,6 +292,8 @@ sql_duck_driver <- function() {
   if (is.null(sql_duck_db$keep) || !DBI::dbIsValid(sql_duck_db$keep)) {
     drv <- suppressMessages(duckdb::duckdb(dbdir = ":memory:"))
     sql_duck_db$keep <- DBI::dbConnect(drv)
+    # (one thread: a setting of the database, not of a connection, made once)
+    DBI::dbExecute(sql_duck_db$keep, "SET threads = 1")
     sql_duck_db$drv <- drv
   }
   sql_duck_db$drv
@@ -301,7 +303,6 @@ sql_duck <- function(eng) {
   sql <- eng$session$sql
   if (is.null(sql$con)) {
     sql$con <- DBI::dbConnect(sql_duck_driver())
-    DBI::dbExecute(sql$con, "SET threads = 1")
   }
   sql$con
 }
