@@ -408,8 +408,32 @@ sql_duck_register <- function(s, con, name, df) {
   if (is.null(s$reg_opts)) {
     s$reg_opts <- api$convert(con@convert_opts, experimental = FALSE)
   }
+  sql_duck_register_check(df)
   api$register(con@conn_ref, enc2utf8(name), df, s$reg_opts, FALSE)
   invisible(TRUE)
+}
+
+# The frames registered directly hold no conversion duckdb_register() would
+# make (sql_duck_register()): character columns of ASCII values without NA
+# (sql_duck_chr_ok() keeps any other column out of a registration), integer
+# and double columns.  Checked on each registration (once per distinct value
+# of a character column); anything else is an internal error, not a frame
+# DuckDB reads with other values.
+sql_duck_register_check <- function(df) {
+  for (x in df) {
+    ok <- if (is.character(x)) {
+      u <- vctrs::vec_unique(x)
+      !anyNA(u) && !any(charToRaw(paste(u, collapse = "")) > as.raw(0x7f))
+    } else {
+      is.integer(x) || is.double(x)
+    }
+    if (!ok || is.object(x)) {
+      rlang::abort(
+        "internal error: a PROC SQL frame registered with DuckDB has a column it cannot read as it is"
+      )
+    }
+  }
+  invisible()
 }
 
 sql_duck_unregister <- function(con, name) {

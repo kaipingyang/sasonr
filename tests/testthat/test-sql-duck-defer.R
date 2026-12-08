@@ -410,3 +410,29 @@ test_that("with on_error = 'abort' an ERROR of a deferred statement is the one r
     expect_identical(e1$sas_line, 3L)
   }
 })
+
+test_that("a frame with a column DuckDB would read otherwise is never registered directly", {
+  skip_if(is.null(sql_duck_api()$register))
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  eng <- new_engine(s, "auto", execute = TRUE)
+  con <- sql_duck(eng)
+  sq <- s$sql
+  ok <- vctrs::new_data_frame(list(r0 = 1:3, c1 = c("a", "b ", "~"), c2 = c(1, NA, 2)))
+  expect_no_error(sql_duck_register(sq, con, "sasonr_test_ok", ok))
+  sql_duck_unregister(con, "sasonr_test_ok")
+  bad <- list(
+    utf8 = vctrs::new_data_frame(list(r0 = 1:2, c1 = c("a", "é"))),
+    na = vctrs::new_data_frame(list(r0 = 1:2, c1 = c("a", NA))),
+    factor = vctrs::new_data_frame(list(r0 = 1:2, c1 = factor(c("a", "b")))),
+    logical = vctrs::new_data_frame(list(r0 = 1:2, c1 = c(TRUE, FALSE)))
+  )
+  for (k in names(bad)) {
+    expect_error(
+      sql_duck_register(sq, con, paste0("sasonr_test_", k), bad[[k]]),
+      "internal error",
+      label = k
+    )
+    expect_false(paste0("sasonr_test_", k) %in% DBI::dbListTables(con), label = k)
+  }
+})
