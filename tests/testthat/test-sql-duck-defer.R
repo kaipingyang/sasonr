@@ -289,7 +289,7 @@ test_that("runs of the same shape with other constants reuse one prepared scan",
   expect_identical(prep, 1L)
 })
 
-test_that("a chain in one scan takes its positions from the bits of the table it reads", {
+test_that("a chain runs in one scan that returns the rows of its first table", {
   a <- defer_table(120, 57)
   code <- paste(
     "proc sql;",
@@ -300,16 +300,23 @@ test_that("a chain in one scan takes its positions from the bits of the table it
     sep = "\n"
   )
   expect_defer_same(code, list(a = a))
-  n <- 0L
-  pm <- sql_duck_pos_match
+  sqls <- character()
+  nrows <- integer()
+  get <- sql_duck_get
   local_mocked_bindings(
-    sql_duck_pos_match = function(r, pos) {
-      n <<- n + 1L
-      pm(r, pos)
+    sql_duck_get = function(eng, sql, params = list()) {
+      res <- get(eng, sql, params)
+      sqls <<- c(sqls, sql)
+      nrows <<- c(nrows, nrow(res))
+      res
     }
   )
   defer_run(code, list(a = a))
-  expect_identical(n, 0L)
+  expect_length(sqls, 1L)
+  # (the sets of t2 and t3 are within the set of t1: the scan returns the
+  # rows of t1 only, with a bit for each of the two others)
+  expect_identical(nrows, sum(a$y > -1))
+  expect_identical(lengths(regmatches(sqls, gregexpr("CASE WHEN", sqls))), 2L)
   # a table read whose positions are not those of its lineage in the scan
   # (selected in an earlier run, then the run reads it again): the
   # positions are found from its own (the checked path)

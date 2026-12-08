@@ -10,8 +10,8 @@
 # sql_duck_lineage()), known exactly from its plan.
 #
 # The run is flushed (sql_duck_flush()): ONE scan per registered table the
-# run reads (sql_duck_scan(): each distinct condition once, as a boolean
-# column; at most sql_duck_scan_max per scan), then each
+# run reads (sql_duck_scan(): a bit per distinct set of conditions of a
+# statement; at most sql_duck_scan_max distinct conditions per scan), then each
 # statement runs in its turn as without deferral (sql_stmt_create() with its
 # plan and rows): its WORK member, metadata, _LAST_, &SQLOBS and &SQLRC,
 # and its NOTE in its place.  Flush points (everything that may read what the
@@ -360,56 +360,87 @@ sql_duck_run_rows <- function(eng, plans) {
 sql_duck_scan_max <- 64L
 
 # The rows of WHERE plans `plans`, all reading registration `phys`, in one
-# scan: SELECT r0, <condition 1> AS b1, ... FROM phys WHERE b1 OR ...; each
-# condition two-valued (coalesce(..., false): a NULL is not a selected row,
-# as in the query of one statement), each statement's rows the rows where
-# its conditions are all true.
+# scan.  Each statement's rows are the rows where all its conditions hold:
+# its set of conditions.  The scan returns the rows of at least one set,
+# with a bit per distinct set (computed in DuckDB, 31 to an integer column:
+# CASE WHEN <its conditions> THEN 2^bit, a NULL condition as false, as in
+# the query of one statement):
+#   SELECT r0, (CASE WHEN c1 AND c2 THEN 1 ELSE 0 END + ...)::INTEGER AS w1,
+#   ... FROM phys WHERE (c1 AND c2) OR ...
+# and the rows of a set are the row numbers with its bit, one pass per
+# distinct set; with one set, the rows returned.  The result: a list of row
+# numbers (in the order of the table) per plan; plans with the same set
+# share one vector.
 sql_duck_scan <- function(eng, phys, plans) {
-  conds <- list()
-  keys <- character()
-  for (p in plans) {
-    new <- !p$keys %in% keys
-    conds <- c(conds, p$conds[new])
-    keys <- c(keys, p$keys[new])
+  L <- length(plans)
+  # the distinct conditions (`keys`) and the distinct sets (`sets`: indices
+  # into them, in increasing order), and the set of each plan (`sid`)
+  conds <- vector("list", L)
+  kk <- vector("list", L)
+  for (i in seq_len(L)) {
+    conds[[i]] <- plans[[i]]$conds
+    kk[[i]] <- plans[[i]]$keys
   }
-  k <- length(conds)
-  # the conditions as bits of integer columns, 31 a column (bit i of word w:
-  # condition 31 (w - 1) + i): the result holds 4 bytes per 31 conditions
-  # and row, not a column per condition
-  word <- (seq_len(k) - 1L) %/% 31L + 1L
-  bit <- (seq_len(k) - 1L) %% 31L
-  W <- max(word)
+  keys <- unlist(kk)
+  conds <- unlist(conds, recursive = FALSE)
+  first <- !duplicated(keys)
+  conds <- conds[first]
+  keys <- keys[first]
+  sets <- lapply(kk, function(k) sort(match(k, keys)))
+  skey <- vapply(sets, paste, "", collapse = ",")
+  sid <- match(skey, unique(skey))
+  sets <- sets[!duplicated(skey)]
+  S <- length(sets)
   csql <- vapply(conds, `[[`, "", "sql")
+  cpar <- lapply(conds, function(c) c$params %||% list())
+  # (the text and the constants of each set, in the order of the query)
+  set_sql <- vapply(sets, function(j) paste0("(", csql[j], ")", collapse = " AND "), "")
+  set_par <- lapply(sets, function(j) unlist(cpar[j], recursive = FALSE) %||% list())
+  # (the WHERE clause names the sets no other set's conditions are part of:
+  # a row where the conditions of a set hold is a row of each set within it)
+  inner <- vapply(
+    seq_along(sets),
+    function(s) {
+      !any(vapply(
+        seq_along(sets),
+        function(t) t != s && all(sets[[t]] %in% sets[[s]]),
+        logical(1)
+      ))
+    },
+    logical(1)
+  )
+  where <- paste0("(", set_sql[inner], ")", collapse = " OR ")
+  # (with one set in the WHERE clause, every row returned is a row of it:
+  # that set needs no bit, and with no other set the scan is its query)
+  whole <- if (sum(inner) == 1L) which(inner) else 0L
+  bs <- setdiff(seq_len(S), whole)
+  if (!length(bs)) {
+    res <- sql_duck_get(eng, paste0("SELECT r0 FROM ", phys, " WHERE ", where), set_par[[1]])
+    return(rep(list(sql_duck_rows_sorted(res$r0)), L))
+  }
+  nb <- length(bs)
+  word <- (seq_len(nb) - 1L) %/% 31L + 1L
+  bit <- (seq_len(nb) - 1L) %% 31L
+  W <- max(word)
   wsql <- vapply(
     seq_len(W),
     function(w) {
       i <- which(word == w)
       paste0(
         "(",
-        paste0(
-          "CASE WHEN coalesce(",
-          csql[i],
-          ", false) THEN ",
-          2^bit[i],
-          " ELSE 0 END",
-          collapse = " + "
-        ),
+        paste0("CASE WHEN ", set_sql[bs[i]], " THEN ", 2^bit[i], " ELSE 0 END", collapse = " + "),
         ")::INTEGER AS w",
         w
       )
     },
     ""
   )
-  sql <- paste0(
-    "SELECT * FROM (SELECT r0, ",
-    paste(wsql, collapse = ", "),
-    " FROM ",
-    phys,
-    ") WHERE ",
-    paste0("w", seq_len(W), " <> 0", collapse = " OR ")
-  )
-  params <- unlist(lapply(conds, `[[`, "params"), recursive = FALSE) %||% list()
-  res <- sql_duck_get(eng, sql, params)
+  # (the constants in the order of their `?`: the sets with a bit in their
+  # order, then those of the WHERE clause)
+  p1 <- unlist(set_par[bs], recursive = FALSE) %||% list()
+  p2 <- unlist(set_par[inner], recursive = FALSE) %||% list()
+  sql <- paste0("SELECT r0, ", paste(wsql, collapse = ", "), " FROM ", phys, " WHERE ", where)
+  res <- sql_duck_get(eng, sql, c(p1, p2))
   r0 <- vctrs::vec_cast(res$r0, integer())
   # (a filter of one table keeps the order of its rows; sorted when not)
   if (is.unsorted(r0)) {
@@ -417,49 +448,15 @@ sql_duck_scan <- function(eng, phys, plans) {
     r0 <- r0[o]
     res <- vctrs::vec_slice(res, o)
   }
-  # the rows (of the scan) where all conditions `k` hold
-  # (once per set of conditions: a statement's set is the set of the table
-  # read by the next statement of a chain; the most recent ones are kept)
-  memo <- new.env(parent = emptyenv())
-  holds <- function(k) {
-    j <- sort(match(k, keys))
-    mk <- paste(j, collapse = ",")
-    hit <- memo[[mk]]
-    if (!is.null(hit)) {
-      return(hit)
-    }
-    sel <- NULL
-    for (w in unique(word[j])) {
-      mask <- as.integer(sum(2^bit[j[word[j] == w]]))
-      s <- bitwAnd(res[[paste0("w", w)]], mask) == mask
-      sel <- if (is.null(sel)) s else sel & s
-    }
-    # (bounded memory: the two sets made last, the oldest goes first)
-    if (length(recent) >= 2L) {
-      rm(list = recent[1L], envir = memo)
-      recent <<- recent[-1L]
-    }
-    assign(mk, sel, envir = memo)
-    recent <<- c(recent, mk)
-    sel
+  rows <- vector("list", S)
+  if (whole) {
+    rows[[whole]] <- r0
   }
-  recent <- character()
-  lapply(plans, function(p) {
-    # a statement selecting from a table of its lineage: the conditions of
-    # that table are among its own, so that table's rows are the scan's rows
-    # where they hold, and the statement's rows are its positions among them
-    # (one pass over the scan; sql_duck_rows() checks them against the
-    # table's own positions).  The table read first: in a chain its set of
-    # conditions is the one the statement before made (holds()).
-    pk <- p$parent_keys
-    psel <- if (length(pk)) holds(pk)
-    sel <- holds(p$keys)
-    r <- r0[sel]
-    if (is.null(psel)) {
-      return(r)
-    }
-    list(r = r, keep = cumsum(psel)[sel], np = sum(psel))
-  })
+  for (i in seq_len(nb)) {
+    m <- as.integer(2^bit[i])
+    rows[[bs[i]]] <- r0[bitwAnd(res[[paste0("w", word[i])]], m) != 0L]
+  }
+  rows[sid]
 }
 
 # Row numbers in the order of the table (a filter keeps it in DuckDB; sorted
@@ -469,16 +466,21 @@ sql_duck_rows_sorted <- function(r) {
   if (is.unsorted(r)) sort(r, method = "radix") else r
 }
 
-# The places of the row numbers `r` in the row numbers `pos`, both in
-# increasing order (the rows of a lineage, sql_duck_rows()): one pass over
-# both, NA where `r` has a number `pos` does not.
+# The places of the row numbers `r` in the row numbers `pos` (the rows of a
+# lineage, sql_duck_rows()), NA where `r` has a number `pos` does not.  With
+# `pos` in increasing order: through the place of each row number (an integer
+# vector up to the last row number of `pos`), one pass over each.
 sql_duck_pos_match <- function(r, pos) {
-  if (is.unsorted(pos, strictly = TRUE)) {
+  if (!length(pos) || is.unsorted(pos, strictly = TRUE)) {
     return(match(r, pos))
   }
-  k <- findInterval(r, pos)
+  at <- integer(pos[length(pos)])
+  at[pos] <- seq_along(pos)
+  k <- at[r]
+  if (length(k) != length(r)) {
+    rlang::abort("internal error: a PROC SQL DuckDB lineage has a row number below 1")
+  }
   k[k == 0L] <- NA_integer_
-  k[pos[k] != r] <- NA_integer_
   k
 }
 

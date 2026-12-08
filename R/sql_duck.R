@@ -150,8 +150,6 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     pos = lin$pos,
     conds = all_conds,
     keys = keys,
-    # (the conditions of the table read, when it comes through its lineage)
-    parent_keys = lin$keys,
     # (the columns of the table read its conditions name: their values must
     # be the root's, sql_duck_passthrough())
     vars = vars
@@ -579,27 +577,11 @@ sql_duck_rows <- function(eng, plan, rel) {
     rlang::abort("internal error: the PROC SQL DuckDB plan does not read the table it was made for")
   }
   # (the rows the query of its run selected: sql_duck_flush())
-  given <- eng$sql_duck_given
-  hint <- NULL
-  if (is.list(given)) {
-    # (the scan gave the positions in the table read too: sql_duck_scan())
-    hint <- given
-    given <- given$r
-  }
-  r <- given %||% sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params)$r0)
+  r <- eng$sql_duck_given %||%
+    sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params)$r0)
   # (positions in the table the lineage reads: the rows of the table read
   # are those positions of its own rows)
-  keep <- if (is.null(plan$pos)) {
-    r
-  } else if (
-    !is.null(hint) &&
-      length(plan$pos) == hint$np &&
-      identical(vctrs::vec_slice(plan$pos, hint$keep), r)
-  ) {
-    hint$keep
-  } else {
-    sql_duck_pos_match(r, plan$pos)
-  }
+  keep <- if (is.null(plan$pos)) r else sql_duck_pos_match(r, plan$pos)
   if (anyNA(keep)) {
     rlang::abort(
       "internal error: the PROC SQL DuckDB lineage selects a row its table does not have"
@@ -633,23 +615,38 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
   # One query per join (a window query or a second query to check the data
   # part of the rule cost more to plan than the join itself): the pairs in the
   # SAS order, and the check on the pairs returned (sql_duck_join_check()).
-  sel <- ""
-  if (!isTRUE(st$known)) {
-    o <- "lr, rr"
-  } else if (plan$type == "inner") {
-    o <- if (identical(st$probe, "r")) "rr, lr" else "lr, rr"
-  } else {
-    sel <- paste0(
-      ", ",
-      paste(sprintf("%s AS k%d", plan$keys, seq_along(plan$keys)), collapse = ", ")
-    )
-    o <- paste0(paste(sprintf("k%d", seq_along(plan$keys)), collapse = ", "), ", lr, rr")
+  if (plan$type == "inner" || !isTRUE(st$known)) {
+    # (the order of row numbers: the pairs as DuckDB makes them, put in
+    # order in R, sql_duck_pair_order(); DuckDB sorts on one thread, R places
+    # each pair by its row number in one pass when that row number is unique)
+    res <- sql_duck_get(eng, paste0("SELECT l.r0 AS lr, r.r0 AS rr FROM ", plan$from))
+    lr <- vctrs::vec_cast(res$lr, integer())
+    rr <- vctrs::vec_cast(res$rr, integer())
+    probe_r <- isTRUE(st$known) && identical(st$probe, "r")
+    po <- if (probe_r) {
+      sql_duck_pair_order(rr, lr, plan$n[2])
+    } else {
+      sql_duck_pair_order(lr, rr, plan$n[1])
+    }
+    # (the data part of the rule fails when the probe row number repeats; the
+    # order is then the R path's: left row, then right row)
+    dup <- isTRUE(st$known) && po$dup
+    if (dup && probe_r) {
+      po <- sql_duck_pair_order(lr, rr, plan$n[1])
+    }
+    return(list(l = lr[po$o], r = rr[po$o], dup = dup))
   }
+  # (a LEFT JOIN whose order is known: in the order of its keys)
+  sel <- paste0(
+    ", ",
+    paste(sprintf("%s AS k%d", plan$keys, seq_along(plan$keys)), collapse = ", ")
+  )
+  o <- paste0(paste(sprintf("k%d", seq_along(plan$keys)), collapse = ", "), ", lr, rr")
   sql <- paste0("SELECT l.r0 AS lr, r.r0 AS rr", sel, " FROM ", plan$from, " ORDER BY ", o)
   res <- sql_duck_get(eng, sql)
   lr <- vctrs::vec_cast(res$lr, integer())
   rr <- vctrs::vec_cast(res$rr, integer())
-  dup <- isTRUE(st$known) && sql_duck_join_check(plan, st, res, lr, rr)
+  dup <- sql_duck_join_check(plan, res, lr)
   if (dup) {
     # the order of the R path: left row, then right row (pairs are distinct)
     i <- order(lr, rr, na.last = TRUE, method = "radix")
@@ -659,16 +656,30 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
   list(l = lr, r = rr, dup = dup)
 }
 
-# The data part of the order rule of a join (sql_join_order.R) on its pairs:
-# TRUE when it fails.  An inner join: a probe row with several matches.  A LEFT
-# JOIN: rows with equal keys, that is a left row with several matches or two
-# left rows with equal keys (every left row is in the result; when each is
-# there once, the keys returned are those of the left table).
-sql_duck_join_check <- function(plan, st, res, lr, rr) {
-  if (plan$type == "inner") {
-    p <- if (identical(st$probe, "r")) rr else lr
-    return(vctrs::vec_duplicate_any(p))
+# The order of pairs (`a`, `b`: row numbers, `a` of a table of `n` rows, no
+# NA in `a`) by `a`, then `b`: list(o, dup), the permutation and whether `a`
+# repeats.  Each pair is placed by its `a` in one pass over the table's rows
+# when no `a` repeats (`b` then decides nothing); otherwise a radix sort.
+sql_duck_pair_order <- function(a, b, n) {
+  p <- integer(n)
+  p[a] <- seq_along(a)
+  if (length(p) != n) {
+    rlang::abort("internal error: a PROC SQL DuckDB join returned a row its table does not have")
   }
+  o <- p[p != 0L]
+  if (length(o) == length(a)) {
+    return(list(o = o, dup = FALSE))
+  }
+  list(o = order(a, b, na.last = TRUE, method = "radix"), dup = TRUE)
+}
+
+# The data part of the order rule of a LEFT JOIN (sql_join_order.R) on its
+# pairs: TRUE when it fails, that is rows with equal keys: a left row with
+# several matches or two left rows with equal keys (every left row is in the
+# result; when each is there once, the keys returned are those of the left
+# table).  (An inner join: a probe row with several matches,
+# sql_duck_pair_order().)
+sql_duck_join_check <- function(plan, res, lr) {
   if (vctrs::vec_duplicate_any(lr)) {
     return(TRUE)
   }

@@ -651,8 +651,10 @@ test_that("the row order of every DuckDB query is its ORDER BY, not the scan ord
   withr::local_options(sasonr.strict = FALSE)
   expect_same_paths(code, list(a = a, b = b, k = k))
   expect_length(sqls, length(stmts))
-  expect_false(grepl("ORDER BY", sqls[1]))
-  expect_true(all(grepl("ORDER BY [^)]*$", sqls[-1])))
+  # (the rows of the WHERE filter and the pairs of the inner join are put in
+  # order in R, sql_duck_rows_sorted() and sql_duck_pair_order())
+  expect_false(any(grepl("ORDER BY", sqls[1:2])))
+  expect_true(all(grepl("ORDER BY [^)]*$", sqls[4])))
 })
 
 test_that("a table selected by WHERE takes over the encoded columns of the table read", {
@@ -713,13 +715,15 @@ test_that("a chain of WHERE statements selects from the first table, no registra
   # the tables selected from it are not registered
   # (one run: one scan of a for the six, sql_duck_defer.R)
   expect_length(sqls, 1L)
-  expect_identical(lengths(regmatches(sqls, gregexpr("CASE WHEN", sqls, fixed = TRUE))), 6L)
-  expect_true(all(grepl("FROM sasonr_w[0-9]+) WHERE", sqls)))
+  # (six sets of conditions, each within the set of t1: the scan returns
+  # the rows of t1, with a bit for each of the five others)
+  expect_identical(lengths(regmatches(sqls, gregexpr("CASE WHEN", sqls, fixed = TRUE))), 5L)
+  expect_true(all(grepl("FROM sasonr_w[0-9]+ WHERE", sqls)))
   expect_identical(s$sql$reg_n, 3L)
   expect_false(any(grepl("ORDER BY", sqls)))
-  # (each distinct condition once, one constant each: x >= 0, y > 0,
-  # c ^= 'a', x < 5, x > 1, c > ' ')
-  expect_identical(npar, 6L)
+  # (the constants of the five sets with a bit, 2 + 3 + 4 + 3 + 4, and of
+  # the WHERE clause, x >= 0)
+  expect_identical(npar, 17L)
 })
 
 test_that("a lineage ends when its first table is replaced, or after its longest chain", {
@@ -804,6 +808,20 @@ test_that("the rows of a lineage are found in one pass over sorted row numbers",
   expect_identical(sql_duck_pos_match(c(1L, 5L, 6L, 12L), pos), c(NA, 2L, NA, NA))
   # (not in increasing order: match())
   expect_identical(sql_duck_pos_match(c(5L, 2L), c(5L, 2L)), c(1L, 2L))
+  expect_identical(sql_duck_pos_match(c(3L, 1L), integer()), c(NA_integer_, NA_integer_))
+  expect_error(sql_duck_pos_match(c(0L, 2L), pos), "internal error")
+})
+
+test_that("join pairs are put in the order of a row number, then the other", {
+  a <- c(4L, 1L, 3L)
+  b <- c(9L, 7L, 8L)
+  expect_identical(sql_duck_pair_order(a, b, 5L), list(o = c(2L, 3L, 1L), dup = FALSE))
+  # (a row number that repeats: by it, then by the other)
+  a <- c(3L, 1L, 3L, 2L)
+  b <- c(9L, 7L, 2L, NA)
+  expect_identical(sql_duck_pair_order(a, b, 3L), list(o = c(2L, 4L, 3L, 1L), dup = TRUE))
+  expect_identical(sql_duck_pair_order(integer(), integer(), 3L), list(o = integer(), dup = FALSE))
+  expect_error(sql_duck_pair_order(6L, 1L, 5L), "internal error")
 })
 
 test_that("the SQL of a condition is cached by column encoding, operator and constant", {
@@ -1005,9 +1023,10 @@ test_that("a run with more distinct conditions than one scan holds takes more sc
   q <- duck_queries(code, list(a = a))
   # 3 distinct conditions per statement, at most sql_duck_scan_max a scan
   expect_length(q, ceiling(3 * n / (sql_duck_scan_max %/% 3 * 3)))
+  # (a bit per statement: no set is within another)
   nb <- lengths(regmatches(q, gregexpr("CASE WHEN", q, fixed = TRUE)))
   expect_true(all(nb <= sql_duck_scan_max))
-  expect_identical(sum(nb), 3L * n)
+  expect_identical(sum(nb), n)
 })
 
 test_that("a run of WHERE statements is linear in its length", {
