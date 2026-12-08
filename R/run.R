@@ -706,6 +706,8 @@ engine_exec_steps <- function(eng, text, line) {
   }
   for (k in seq_along(prog$steps)) {
     step <- prog$steps[[k]]
+    # (the deferral check kept by the last step is not this one's)
+    eng$sql_defer_pre <- NULL
     # a step other than a CREATE TABLE statement of PROC SQL first runs the
     # PROC SQL statements waiting for the query of their run (sql_duck_defer.R)
     if (
@@ -962,10 +964,13 @@ engine_exec_steps <- function(eng, text, line) {
           !isTRUE(eng$sql_noexec) &&
           !isTRUE(eng$syntax_check)
       ) {
+        n0 <- length(eng$session$sql$pend)
         chk <- sql_duck_defer_check(eng, step$stmt)
-        eng$sql_defer_pre <- list(st = step$stmt, chk = chk)
         if (!isTRUE(chk$ok)) {
           sql_duck_flush(eng)
+        } else if (length(eng$session$sql$pend) == n0) {
+          # (kept for this step only, and only when the check flushed nothing)
+          eng$sql_defer_pre <- list(st = step$stmt, chk = chk)
         }
       }
       if (isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {

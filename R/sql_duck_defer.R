@@ -536,15 +536,15 @@ sql_duck_scan <- function(eng, phys, plans) {
       sel <- if (is.null(sel)) s else sel & s
     }
     # (bounded memory: the two sets made last, the oldest goes first)
-    if (length(order) >= 2L) {
-      rm(list = order[1L], envir = memo)
-      order <<- order[-1L]
+    if (length(recent) >= 2L) {
+      rm(list = recent[1L], envir = memo)
+      recent <<- recent[-1L]
     }
     assign(mk, sel, envir = memo)
-    order <<- c(order, mk)
+    recent <<- c(recent, mk)
     sel
   }
-  order <- character()
+  recent <- character()
   lapply(plans, function(p) {
     # a statement selecting from a table of its lineage: the conditions of
     # that table are among its own, so that table's rows are the scan's rows
