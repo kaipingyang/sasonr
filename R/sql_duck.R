@@ -721,8 +721,21 @@ sql_duck_forget <- function(session, name) {
     sql_duck_release_stmts(sql, e$phys)
     try(sql_duck_unregister(sql$con, e$phys), silent = TRUE)
   }
-  # (the lineages that read it end: sql_duck_lineage())
+  # (the lineages that read it end: sql_duck_lineage(); the tables selected
+  # from it let it go, so that its data frame and encoded columns are freed)
   e$dead <- TRUE
+  for (dep in e$deps) {
+    de <- reg[[dep]]
+    if (!is.null(de) && identical(de$src$root, e)) {
+      de$src <- NULL
+      de$take <- NULL
+      de$lin <- NULL
+      de$pt <- NULL
+    }
+  }
+  e$deps <- NULL
+  e$df <- NULL
+  e$vecs <- NULL
   rm(list = name, envir = reg)
   sql$reg_live <- sql$reg_live - 1L
   invisible()
@@ -892,6 +905,8 @@ sql_duck_reg_adopt <- function(eng, name, plan, pos) {
     )
   }
   assign(name, e, envir = reg)
+  # (the root releases it when it goes: sql_duck_forget())
+  env_append_vec(r, "deps", name)
   sql <- session$sql
   sql$reg_live <- sql$reg_live + 1L
   env_append_vec(sql, "reg_queue", name)
