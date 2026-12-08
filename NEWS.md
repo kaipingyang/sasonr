@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.0.9022
+
 ### Performance
 
 * PROC SQL `CREATE TABLE ... AS SELECT ... WHERE` statements run in one
