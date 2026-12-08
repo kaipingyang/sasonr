@@ -314,6 +314,20 @@ test_that("a scan with sets of conditions within others and beside them matches 
     sep = "\n"
   )
   expect_defer_same(code2, list(a = a))
+  # (one set reached from two tables, and from none: its bit is tested over
+  # the rows of the first; the others find their places from their rows)
+  code3 <- paste(
+    "proc sql;",
+    "create table s1 as select * from a where y > 0;",
+    "create table s2 as select * from s1 where x >= 0;",
+    "create table s3 as select * from a where y > 0 and x >= 0;",
+    "create table s4 as select * from s2 where c ^= 'a';",
+    "create table s5 as select * from s1 where x >= 0 and c ^= 'a';",
+    "create table s6 as select * from s3 where c ^= 'a';",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code3, list(a = a))
 })
 
 test_that("a chain runs in one scan that returns the rows of its first table", {

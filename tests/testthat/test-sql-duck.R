@@ -721,9 +721,10 @@ test_that("a chain of WHERE statements selects from the first table, no registra
   expect_true(all(grepl("FROM sasonr_w[0-9]+ WHERE", sqls)))
   expect_identical(s$sql$reg_n, 3L)
   expect_false(any(grepl("ORDER BY", sqls)))
-  # (each distinct condition once, one constant each: x >= 0, y > 0,
-  # c ^= 'a', x < 5, x > 1, c > ' ', then x >= 0 of the WHERE clause)
-  expect_identical(npar, 7L)
+  # (each bit tests the new condition of its statement over the rows of the
+  # table it reads, one constant each: y > 0, c ^= 'a', x < 5, x > 1,
+  # c > ' ', then x >= 0 of the WHERE clause)
+  expect_identical(npar, 6L)
 })
 
 test_that("a lineage ends when its first table is replaced, or after its longest chain", {
@@ -825,6 +826,9 @@ test_that("the rows of a few rows of a large table are found without a vector of
   expect_identical(sql_duck_pos_match(c(900000L, 2000000L), pos), c(2L, 3L))
   expect_identical(sql_duck_pos_match(c(1L, 3L, 1999999L), pos), c(NA, 1L, NA))
   expect_identical(n, 0L)
+  # (a row number below 1: the same error on both ways)
+  expect_error(sql_duck_pos_match(c(0L, 3L), pos), "below 1")
+  expect_error(sql_duck_pos_match(c(0L, 3L), 2:9), "below 1")
   # (rows close together: the place vector)
   expect_identical(sql_duck_pos_match(c(2L, 5L), 2:9), c(1L, 4L))
   expect_identical(n, 1L)
