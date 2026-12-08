@@ -710,15 +710,15 @@ test_that("a chain of WHERE statements selects from the first table, no registra
   duck_run(code, list(), session = s)
   # every statement reads a: registered with x, y and c (three versions);
   # the tables selected from it are not registered
-  # (one run: one query of the six, sql_duck_defer.R)
+  # (one run: one scan of a for the six, sql_duck_defer.R)
   expect_length(sqls, 1L)
-  expect_identical(lengths(regmatches(sqls, gregexpr("UNION ALL", sqls, fixed = TRUE))), 5L)
-  expect_true(all(grepl("FROM sasonr_w[0-9]+ WHERE", sqls)))
+  expect_identical(lengths(regmatches(sqls, gregexpr(" AS b[0-9]+", sqls))), 6L)
+  expect_true(all(grepl("FROM sasonr_w[0-9]+) WHERE", sqls)))
   expect_identical(s$sql$reg_n, 3L)
   expect_false(any(grepl("ORDER BY", sqls)))
-  # (a condition is not repeated: t4 has the four distinct ones, one
-  # constant each)
-  expect_identical(npar, sum(c(1L, 2L, 3L, 4L, 3L, 4L)))
+  # (each distinct condition once, one constant each: x >= 0, y > 0,
+  # c ^= 'a', x < 5, x > 1, c > ' ')
+  expect_identical(npar, 6L)
 })
 
 test_that("a lineage ends when its first table is replaced, or after its longest chain", {
@@ -871,7 +871,7 @@ test_that("WHERE statements wait for one query of their run, flushed at each flu
     code <- one(duck_where_run(2), flushes[[f]], duck_where_run(2, prefix = "q"))
     expect_same_paths(code, w)
     q <- duck_queries(code, w)
-    expect_identical(sum(grepl("UNION ALL", q, fixed = TRUE)), 2L, label = f)
+    expect_identical(sum(grepl(" AS b2", q, fixed = TRUE)), 2L, label = f)
   }
   # QUIT and a DATA step reading a pending table
   code <- paste(
@@ -881,7 +881,7 @@ test_that("WHERE statements wait for one query of their run, flushed at each flu
     sep = "\n"
   )
   expect_same_paths(code, w)
-  expect_identical(sum(grepl("UNION ALL", duck_queries(code, w), fixed = TRUE)), 2L)
+  expect_identical(sum(grepl(" AS b2", duck_queries(code, w), fixed = TRUE)), 2L)
   # a table replaced inside a run, read again; an ERROR in a run
   code <- one(
     "create table t1 as select * from a where y > 0;",
@@ -901,6 +901,77 @@ test_that("WHERE statements wait for one query of their run, flushed at each flu
   code <- one(duck_where_run(sql_duck_defer_max + 3L))
   expect_same_paths(code, w)
   expect_length(duck_queries(code, w), 2L)
+})
+
+test_that("the conditions of one scan are two-valued, also on missing and special missing values", {
+  # (x holds ., .A, .Z, ._, NaN, -0; c blanks and padded strings)
+  a <- duck_table(200, seed = 45)
+  conds <- c(
+    "x > 0",
+    "x < 1",
+    "x = .",
+    "x ^= .A",
+    "x <= .Z",
+    "x >= ._",
+    "x = 0",
+    "c = 'a'",
+    "c ^= ' '",
+    "c < 'b'"
+  )
+  code <- paste(
+    c(
+      "proc sql;",
+      sprintf("create table s%d as select * from a where %s;", seq_along(conds), conds),
+      sprintf(
+        "create table u%d as select * from s%d where y > 0;",
+        seq_along(conds),
+        seq_along(conds)
+      ),
+      "quit;"
+    ),
+    collapse = "\n"
+  )
+  expect_same_paths(code, list(a = a))
+  res <- list()
+  duck_get <- sql_duck_get
+  local_mocked_bindings(
+    sql_duck_get = function(eng, sql, params = list()) {
+      r <- duck_get(eng, sql, params)
+      res[[length(res) + 1L]] <<- r
+      r
+    }
+  )
+  duck_run(code, list(a = a))
+  expect_length(res, 1L)
+  b <- res[[1]][grepl("^b[0-9]+$", names(res[[1]]))]
+  expect_length(b, length(conds) + 1L)
+  expect_false(any(vapply(b, anyNA, logical(1))))
+})
+
+test_that("a run with more distinct conditions than one scan holds takes more scans", {
+  a <- duck_table(100, seed = 46)
+  n <- sql_duck_defer_max
+  code <- paste(
+    c(
+      "proc sql;",
+      sprintf(
+        "create table v%d as select * from a where x > %d and y < %d and x ^= %d.5;",
+        seq_len(n),
+        -seq_len(n),
+        seq_len(n) + 10L,
+        seq_len(n)
+      ),
+      "quit;"
+    ),
+    collapse = "\n"
+  )
+  expect_same_paths(code, list(a = a))
+  q <- duck_queries(code, list(a = a))
+  # 3 distinct conditions per statement, at most sql_duck_scan_max a scan
+  expect_length(q, ceiling(3 * n / (sql_duck_scan_max %/% 3 * 3)))
+  nb <- lengths(regmatches(q, gregexpr(" AS b[0-9]+", q)))
+  expect_true(all(nb <= sql_duck_scan_max))
+  expect_identical(sum(nb), 3L * n)
 })
 
 test_that("a run of WHERE statements is linear in its length", {

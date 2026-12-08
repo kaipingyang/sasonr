@@ -9,8 +9,9 @@
 # lineage (the table it is selected from and the conditions that select it,
 # sql_duck_lineage()), known exactly from its plan.
 #
-# The run is flushed (sql_duck_flush()): its queries go to DuckDB as ONE
-# query (UNION ALL, each tagged with its place in the run), then each
+# The run is flushed (sql_duck_flush()): ONE scan per registered table the
+# run reads (sql_duck_scan(): each distinct condition once, as a boolean
+# column; at most sql_duck_scan_max per scan), then each
 # statement runs in its turn as without deferral (sql_stmt_create() with its
 # plan and rows): its WORK member, metadata, _LAST_, &SQLOBS and &SQLRC,
 # and its NOTE in its place.  Flush points (everything that may read what the
@@ -206,21 +207,85 @@ sql_duck_run_rows <- function(eng, plans) {
     p <- plans[[1]]
     return(list(sql_duck_rows_sorted(sql_duck_get(eng, p$sql, p$params)$r0)))
   }
-  sqls <- vapply(plans, `[[`, "", "sql")
-  body <- paste0(
-    "SELECT ",
-    seq_len(L) - 1L,
-    " AS s,",
-    substring(sqls, nchar("SELECT") + 1L),
-    collapse = " UNION ALL "
+  # one scan per registered table read (and at most sql_duck_scan_max
+  # distinct conditions): each statement's rows are those where all its
+  # conditions hold
+  out <- vector("list", L)
+  # (by root: its current registration holds every column a statement of
+  # the run registered, under the same names, c<j> and m<j>)
+  roots <- vapply(plans, function(p) rlang::obj_address(p$root), "")
+  for (rt in unique(roots)) {
+    idx <- which(roots == rt)
+    ph <- plans[[idx[1]]]$root$phys
+    if (is.null(ph) || isTRUE(plans[[idx[1]]]$root$dead)) {
+      rlang::abort("internal error: a deferred PROC SQL statement reads a released registration")
+    }
+    # (statements in groups whose distinct conditions fit in one scan)
+    grp <- integer(length(idx))
+    g <- 1L
+    seen <- character()
+    for (k in seq_along(idx)) {
+      kk <- plans[[idx[k]]]$keys
+      if (length(union(seen, kk)) > sql_duck_scan_max && length(seen)) {
+        g <- g + 1L
+        seen <- character()
+      }
+      seen <- union(seen, kk)
+      grp[k] <- g
+    }
+    for (gi in unique(grp)) {
+      ii <- idx[grp == gi]
+      res <- sql_duck_scan(eng, ph, plans[ii])
+      out[ii] <- res
+    }
+  }
+  out
+}
+
+# At most this many distinct conditions in one scan (the size of a query
+# stays proportional to the statements of its run).
+sql_duck_scan_max <- 64L
+
+# The rows of WHERE plans `plans`, all reading registration `phys`, in one
+# scan: SELECT r0, <condition 1> AS b1, ... FROM phys WHERE b1 OR ...; each
+# condition two-valued (coalesce(..., false): a NULL is not a selected row,
+# as in the query of one statement), each statement's rows the rows where
+# its conditions are all true.
+sql_duck_scan <- function(eng, phys, plans) {
+  conds <- list()
+  keys <- character()
+  for (p in plans) {
+    new <- !p$keys %in% keys
+    conds <- c(conds, p$conds[new])
+    keys <- c(keys, p$keys[new])
+  }
+  k <- length(conds)
+  b <- paste0("b", seq_len(k))
+  sql <- paste0(
+    "SELECT * FROM (SELECT r0, ",
+    paste0("coalesce(", vapply(conds, `[[`, "", "sql"), ", false) AS ", b, collapse = ", "),
+    " FROM ",
+    phys,
+    ") WHERE ",
+    paste(b, collapse = " OR ")
   )
-  params <- unlist(lapply(plans, `[[`, "params"), recursive = FALSE) %||% list()
-  res <- sql_duck_get(eng, body, params)
-  rows <- split(
-    vctrs::vec_cast(res$r0, integer()),
-    factor(vctrs::vec_cast(res$s, integer()), levels = seq_len(L) - 1L)
-  )
-  lapply(unname(rows), sql_duck_rows_sorted)
+  params <- unlist(lapply(conds, `[[`, "params"), recursive = FALSE) %||% list()
+  res <- sql_duck_get(eng, sql, params)
+  r0 <- vctrs::vec_cast(res$r0, integer())
+  # (a filter of one table keeps the order of its rows; sorted when not)
+  if (is.unsorted(r0)) {
+    o <- order(r0, method = "radix")
+    r0 <- r0[o]
+    res <- vctrs::vec_slice(res, o)
+  }
+  lapply(plans, function(p) {
+    j <- match(p$keys, keys)
+    sel <- res[[b[j[1]]]]
+    for (jj in j[-1]) {
+      sel <- sel & res[[b[jj]]]
+    }
+    r0[sel]
+  })
 }
 
 # Row numbers in the order of the table (a filter keeps it in DuckDB; sorted
