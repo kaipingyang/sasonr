@@ -122,14 +122,11 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
   if (!all(vapply(e$cols[vars], function(i) isTRUE(i$ok), logical(1)))) {
     return(NULL)
   }
-  own <- lapply(conds, function(c) {
-    params <- new.env(parent = emptyenv())
-    params$v <- list()
-    list(sql = sql_duck_cond_sql(c, e$cols[[c$var]], params), params = unname(params$v))
-  })
+  cache <- sql_duck_cond_cache(eng$session$sql)
+  own <- lapply(conds, function(c) sql_duck_cond_cached(cache, c, e$cols[[c$var]]))
   # the conditions of the lineage and the new ones, each once (by its text
   # and constants: sql_duck_cond_key())
-  okeys <- vapply(own, sql_duck_cond_key, "")
+  okeys <- vapply(own, `[[`, "", "key")
   new <- !duplicated(okeys) & !okeys %in% lin$keys
   all_conds <- c(lin$conds, own[new])
   keys <- c(lin$keys, okeys[new])
@@ -164,6 +161,51 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
 sql_duck_cond_key <- function(c) {
   p <- vapply(c$params, function(v) if (is.character(v)) v else sprintf("%a", v), "")
   paste(c(c$sql, p), collapse = "\001")
+}
+
+# The cache of the SQL of WHERE conditions of a session (`sql`: its SQL
+# environment), made once per column encoding, operator and constant: the
+# SQL of a condition is a
+# function of the encoding of its column (kind, missing-value ranks or not,
+# its number j: the names c<j> and m<j>) and of its operator and constant
+# only (sql_duck_cond_sql()), so an entry is the same for every
+# registration with that encoding; a column registered with another
+# encoding (another kind, or ranks once it has missing values) has another
+# key.  Bounded: past 4096 conditions the cache starts again.
+sql_duck_cond_cache <- function(sql) {
+  cache <- sql$cond_cache
+  if (is.null(cache) || cache$.n >= 4096L) {
+    cache <- new.env(parent = emptyenv())
+    # (the number of conditions held)
+    cache$.n <- 0L
+    sql$cond_cache <- cache
+  }
+  cache
+}
+
+# A condition list(var, op, value) on a column with encoding `info`:
+# list(sql, params, key), from the cache when it was made before.
+sql_duck_cond_cached <- function(cache, c, info) {
+  v <- c$value
+  vk <- if (is.character(v)) {
+    paste0("s", v)
+  } else if (is.na(v)) {
+    paste0("m", sas_miss_code(v))
+  } else {
+    sprintf("n%a", v)
+  }
+  key <- paste(info$kind, info$mc, info$j, c$op, vk, sep = "\001")
+  hit <- cache[[key]]
+  if (!is.null(hit)) {
+    return(hit)
+  }
+  params <- new.env(parent = emptyenv())
+  params$v <- list()
+  out <- list(sql = sql_duck_cond_sql(c, info, params), params = unname(params$v))
+  out$key <- sql_duck_cond_key(out)
+  assign(key, out, envir = cache)
+  cache$.n <- cache$.n + 1L
+  out
 }
 
 # Whether the columns `vars` of the table of registration entry `e` hold the

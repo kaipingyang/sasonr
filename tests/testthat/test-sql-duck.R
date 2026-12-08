@@ -805,6 +805,41 @@ test_that("the rows of a lineage are found in one pass over sorted row numbers",
   expect_identical(sql_duck_pos_match(c(5L, 2L), c(5L, 2L)), c(1L, 2L))
 })
 
+test_that("the SQL of a condition is cached by column encoding, operator and constant", {
+  sql <- new.env(parent = emptyenv())
+  cache <- sql_duck_cond_cache(sql)
+  num <- list(ok = TRUE, kind = "num", mc = FALSE, j = 1L)
+  fresh <- function(c, info) {
+    p <- new.env(parent = emptyenv())
+    p$v <- list()
+    list(sql = sql_duck_cond_sql(c, info, p), params = unname(p$v))
+  }
+  cases <- list(
+    list(list(op = ">", value = 0), num),
+    list(list(op = ">", value = -0), num),
+    # the same column once it has missing values: ranks in m1
+    list(list(op = ">", value = 0), modifyList(num, list(mc = TRUE))),
+    list(list(op = "<", value = 0), modifyList(num, list(mc = TRUE))),
+    list(list(op = "=", value = sas_missing(".A")), modifyList(num, list(mc = TRUE))),
+    list(list(op = "=", value = NA_real_), modifyList(num, list(mc = TRUE))),
+    # another column number, a character column
+    list(list(op = ">", value = 0), modifyList(num, list(j = 2L))),
+    list(list(op = "=", value = "a "), list(ok = TRUE, kind = "char", mc = FALSE, j = 1L))
+  )
+  for (k in seq_along(cases)) {
+    for (pass in 1:2) {
+      got <- sql_duck_cond_cached(cache, cases[[k]][[1]], cases[[k]][[2]])
+      want <- fresh(cases[[k]][[1]], cases[[k]][[2]])
+      expect_identical(got[c("sql", "params")], want, label = paste("case", k, "pass", pass))
+    }
+  }
+  # one entry per case, none hit by another
+  expect_identical(cache$.n, length(cases))
+  # bounded
+  cache$.n <- 4096L
+  expect_false(identical(sql_duck_cond_cache(sql), cache))
+})
+
 test_that("a condition repeated over a lineage is kept once, constants compared exactly", {
   k <- function(sql, ...) sql_duck_cond_key(list(sql = sql, params = list(...)))
   expect_identical(k("c1 > ?", 1), k("c1 > ?", 1))
