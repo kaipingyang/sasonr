@@ -75,12 +75,9 @@ sql_duck_work_src <- function(eng, src) {
   if (is.null(d) || nrow(d) == 0L) NULL else d
 }
 
-# `pred`: the table read is one an earlier statement of a run will create
-# (sql_duck_batch.R): list(d, lin), its columns (a frame with its names and
-# column types) and its predicted lineage.
-sql_duck_route_where <- function(eng, q, pred = NULL) {
+sql_duck_route_where <- function(eng, q) {
   src <- q$from[[1]]
-  d <- if (is.null(pred)) sql_duck_work_src(eng, src) else pred$d
+  d <- sql_duck_work_src(eng, src)
   if (is.null(d) || nrow(d) < sql_duck_min_rows()) {
     return(NULL)
   }
@@ -106,14 +103,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
   # a table an earlier WHERE statement selected: its conditions and these
   # over the table it comes from (sql_duck_lineage()), no registration of its
   # own; otherwise the table itself
-  lin <- if (is.null(pred)) {
-    sql_duck_lineage(eng, src$name, d, vars)
-  } else if (all(vars %in% pred$lin$vars)) {
-    pred$lin
-  }
-  if (!is.null(pred) && is.null(lin)) {
-    return(NULL)
-  }
+  lin <- sql_duck_lineage(eng, src$name, d, vars)
   root <- if (is.null(lin)) src$name else lin$root_name
   e <- sql_duck_reg_entry(eng, root, vars)
   if (!is.null(lin) && !identical(e, lin$root)) {
@@ -499,9 +489,11 @@ sql_duck_rows <- function(eng, plan, rel) {
   if (nrow(rel$data) != plan$n) {
     rlang::abort("internal error: the PROC SQL DuckDB plan does not read the table it was made for")
   }
-  # (the rows a query of a run of statements selected already, or the query
-  # of the run that starts here: sql_duck_batch.R)
-  r <- sql_duck_batch_rows(eng, plan)
+  res <- sql_duck_get(eng, plan$sql, plan$params)
+  r <- vctrs::vec_cast(res$r0, integer())
+  if (is.unsorted(r)) {
+    r <- sort(r, method = "radix")
+  }
   # (positions in the table the lineage reads: the rows of the table read
   # are those positions of its own rows)
   keep <- if (is.null(plan$pos)) r else match(r, plan$pos)

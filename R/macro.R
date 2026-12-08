@@ -825,39 +825,6 @@ code_sink <- function(ses) {
     flush_upto(s$acc_n)
     step_done()
   }
-  # The program text after the PROC SQL statement being executed, for the
-  # engine to plan the statements that follow (sql_duck_batch.R): list(text,
-  # line) or NULL.  Only text the macro processor passes on as it is: the
-  # statement ended in the program's own text (`top`, the program scanned by
-  # engine_program(); no macro executing), and the text stops before the
-  # next `&` or `%` (also in quoted strings and comments) and after at most
-  # `max_semis` semicolons.  The positions of those characters are found
-  # once per program, each call is O(log n) plus the text returned.
-  s$top <- NULL
-  s$top_pos <- 0L
-  s$sql_ahead <- function(max_semis = 32L) {
-    src <- s$top
-    if (is.null(src) || length(ses$frames) || !isTRUE(s$sql)) {
-      return(NULL)
-    }
-    if (is.null(s$trig)) {
-      s$trig <- which(src$cp == 37L | src$cp == 38L)
-      s$semi <- which(src$cp == 59L)
-    }
-    p <- s$top_pos
-    a <- p + 1L
-    t <- s$trig[findInterval(p, s$trig) + 1L]
-    k <- findInterval(p, s$semi) + max_semis
-    b <- min(if (is.na(t)) src$n else t - 1L, if (k <= length(s$semi)) s$semi[k] else src$n)
-    # (whole statements: up to the last semicolon)
-    j <- findInterval(b, s$semi)
-    b <- if (j >= 1L) s$semi[j] else 0L
-    if (b < a) {
-      return(NULL)
-    }
-    list(text = intToUtf8(src$cp[a:b]), line = src$line_of[a])
-  }
-  ses$sql_ahead <- s$sql_ahead
   s$finish <- function() {
     if (s$dd_cont && nzchar(trimws(acc_text()))) {
       abort_unsupported(
@@ -913,10 +880,6 @@ mp_scan <- function(
       }
       if (!is.null(src$line_of)) {
         ses$line <- src$line_of[lit]
-      }
-      # (the end of the program's own text passed on: code_sink() sql_ahead)
-      if (isTRUE(src$top)) {
-        sink$top_pos <- to
       }
       sink$add(txt, mapped = !is.null(src$line_of))
     }

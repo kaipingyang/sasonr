@@ -2037,12 +2037,7 @@ engine_program <- function(eng, code) {
   }
   eng$include_level <- src$level
   sink <- code_sink(eng$session$macro)
-  top <- mp_src(src$run, line_of = TRUE)
-  # (the program's own text: the PROC SQL statements after the one that runs,
-  # code_sink() sql_ahead)
-  top$top <- TRUE
-  sink$top <- top
-  mp_scan(top, eng$session$macro, sink, mode = "code")
+  mp_scan(mp_src(src$run, line_of = TRUE), eng$session$macro, sink, mode = "code")
   sink$finish()
   if (!isTRUE(eng$deferred)) {
     script_open_code(eng, "", length(eng$program$lines) + 1L, end = TRUE)
