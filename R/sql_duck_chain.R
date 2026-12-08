@@ -219,7 +219,15 @@ sql_duck_route_chain <- function(eng, q) {
         function(x) {
           sv <- side_var(x)
           r <- ref(sv$side, sv$var)
-          if (r$info$kind == "char") sql_duck_ref_chr(r$col) else sql_duck_ref_num(r$col, r$mc)
+          if (r$info$kind == "char") {
+            sql_duck_ref_chr(r$col)
+          } else {
+            sql_duck_ref_num(
+              r$col,
+              r$mc,
+              sql_duck_col_bounds(e[[sv$side]], sv$var, ds[[sv$side]][[sv$var]])
+            )
+          }
         },
         q$items
       )

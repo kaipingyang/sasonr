@@ -154,11 +154,16 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
   g <- NULL
   if (is.null(conds)) {
     ref <- function(x) {
-      info <- e$cols[[var_of(x)]]
+      v <- var_of(x)
+      info <- e$cols[[v]]
       if (info$kind == "char") {
         sql_duck_ref_chr(paste0("c", info$j))
       } else {
-        sql_duck_ref_num(paste0("c", info$j), if (info$mc) paste0("m", info$j))
+        sql_duck_ref_num(
+          paste0("c", info$j),
+          if (info$mc) paste0("m", info$j),
+          sql_duck_col_bounds(e, v, d[[v]])
+        )
       }
     }
     g <- sql_duck_where_expr(q$where, ref, q$items)
@@ -180,9 +185,21 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
   csql <- vapply(all_conds, `[[`, "", "sql")
   # (a computed condition with rows its value may not be the R path's on:
   # those rows too, and whether there is one, sql_duck_rows())
+  # (each written once, in a query of the table, a computed condition being
+  # the only condition: no lineage)
   bad <- !is.null(g$bad) && any(new)
-  if (bad) {
-    csql[length(csql)] <- sprintf("(%s OR %s)", csql[length(csql)], g$bad)
+  sql <- if (bad) {
+    paste0(
+      "SELECT r0, b FROM (SELECT r0, (",
+      csql,
+      ") AS w, (",
+      g$bad,
+      ") AS b FROM ",
+      e$phys,
+      ") WHERE w OR b"
+    )
+  } else {
+    paste0("SELECT r0 FROM ", e$phys, " WHERE ", paste(csql, collapse = " AND "))
   }
   list(
     kind = "where",
@@ -190,14 +207,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     n = nrow(d),
     # (a filter of one table keeps the order of its rows in DuckDB, its
     # preserve_insertion_order; sql_duck_rows() sorts them when it did not)
-    sql = paste0(
-      "SELECT r0",
-      if (bad) paste0(", (", g$bad, ") AS b"),
-      " FROM ",
-      e$phys,
-      " WHERE ",
-      paste(csql, collapse = " AND ")
-    ),
+    sql = sql,
     # (a computed condition: the statement is not deferred; `bad`, the query
     # tells whether the R path decides, sql_duck_rows())
     general = !is.null(g),
@@ -761,6 +771,17 @@ sql_duck_join_check <- function(plan, res, lr) {
 }
 
 # Registration of WORK data sets ----------------------------------------------
+
+# The bounds of the numbers of column `v` (values `x`) of registration entry
+# `e` (sql_duck_bounds()), computed once per registered version.
+sql_duck_col_bounds <- function(e, v, x) {
+  bd <- e$bds[[v]]
+  if (is.null(bd)) {
+    bd <- sql_duck_bounds(x)
+    e$bds[[v]] <- bd
+  }
+  bd
+}
 
 # Plain printable ASCII values, no NA (the character encoding above); `u`:
 # the distinct values of `x`.

@@ -190,3 +190,27 @@ test_that("the SQL of a computed condition is linear in its parts", {
   # (past the size limit: the R path)
   expect_null(sql_duck_where_expr(mk(400), ref, list()))
 })
+
+test_that("operand bounds drop the row check only where results stay finite and normal", {
+  b <- sql_duck_bounds(c(0, -0, 2, -5, NA, sas_missing(".A"), 1e-3))
+  expect_identical(unname(b), c(5, 1e-3, 1))
+  expect_true(sql_duck_bd_ok(sql_duck_bd_op("*", b, b)))
+  expect_true(sql_duck_bd_ok(sql_duck_bd_op("+", b, b)))
+  # (a divisor of 0 is checked on its own: the bounds are those of the
+  # divisors that are not 0)
+  expect_true(sql_duck_bd_ok(sql_duck_bd_op("/", b, b)))
+  expect_false(sql_duck_bd_ok(sql_duck_bd_op("/", b, sql_duck_bounds(c(0, 1e-305)))))
+  big <- sql_duck_bounds(c(1e200, 1))
+  expect_false(sql_duck_bd_ok(sql_duck_bd_op("*", big, big)))
+  tiny <- sql_duck_bounds(c(1e-200, 1))
+  expect_false(sql_duck_bd_ok(sql_duck_bd_op("*", tiny, tiny)))
+  expect_false(sql_duck_bd_ok(sql_duck_bd_any))
+  # the two paths on overflow and underflow rows
+  w <- list(a = tibble::tibble(x = c(1e200, 1, 1e-200, 0, NA), y = c(1e200, 2, 1e-200, 1, 3)))
+  for (cond in c("x * y > 1", "x * y >= 0", "x / y > 0", "x - y < 1")) {
+    expect_expr_paths(
+      sprintf("proc sql; create table b as select * from a where %s; quit;", cond),
+      w
+    )
+  }
+})

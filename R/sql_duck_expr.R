@@ -101,8 +101,62 @@ sql_duck_param <- function(cx, v, type) {
 }
 
 # A number of a registered column: `col` its value, `m` its rank column
-# (NULL: never missing).
-sql_duck_ref_num <- function(col, m = NULL) list(t = "num", v = col, m = m, bad = NULL)
+# (NULL: never missing).  A number is list(t = "num", v, mc, m, bad): `mc`
+# the condition that it is missing (NULL: never), `m` the rank of its missing
+# value where `mc` holds.
+# `bd`: the bounds of its numbers (sql_duck_bounds()).
+sql_duck_ref_num <- function(col, m = NULL, bd = NULL) {
+  list(
+    t = "num",
+    v = col,
+    mc = if (!is.null(m)) paste0(m, " IS NOT NULL"),
+    m = m,
+    bad = NULL,
+    bd = bd %||% sql_duck_bd_any
+  )
+}
+
+# Bounds of the numbers of a value (its missing values aside): c(hi, lo, z),
+# `hi` an upper bound of their magnitude, `lo` a lower bound of the magnitude
+# of those that are not 0, `z` whether one may be 0.  With them a result of
+# + - * / is known to be 0 or a finite normal number, so its row needs no
+# check (sql_duck_arith()).
+sql_duck_bd_any <- c(hi = Inf, lo = 0, z = 1)
+
+# The bounds of the numbers of column `x`, from its values (once per
+# registered column).
+sql_duck_bounds <- function(x) {
+  a <- abs(x[is.finite(x)])
+  nz <- a[a != 0]
+  c(
+    hi = if (length(a)) max(a) else 0,
+    lo = if (length(nz)) min(nz) else Inf,
+    z = as.numeric(any(a == 0))
+  )
+}
+
+# The bounds of a result (`op` of operands with bounds `a`, `b`): for + and
+# -, a value that is not 0 is at least the unit in the last place of the
+# smaller lower bound; the bounds are loose, never tight.
+sql_duck_bd_op <- function(op, a, b) {
+  out <- switch(
+    op,
+    "+" = ,
+    "-" = c(a[["hi"]] + b[["hi"]], min(a[["lo"]], b[["lo"]]) * 2^-53, 1),
+    "*" = c(a[["hi"]] * b[["hi"]], a[["lo"]] * b[["lo"]], max(a[["z"]], b[["z"]])),
+    "/" = c(
+      if (b[["lo"]] > 0) a[["hi"]] / b[["lo"]] else Inf,
+      if (is.finite(b[["hi"]])) a[["lo"]] / b[["hi"]] else 0,
+      a[["z"]]
+    )
+  )
+  out[is.na(out)] <- c(Inf, 0, 1)[is.na(out)]
+  stats::setNames(out, c("hi", "lo", "z"))
+}
+
+# Whether every result with bounds `bd` is 0 or a finite normal number (with
+# a margin for the rounding of the bounds).
+sql_duck_bd_ok <- function(bd) bd[["hi"]] < 1e300 && bd[["lo"]] > 1e-300
 
 # A character value of a registered column (without trailing blanks).
 sql_duck_ref_chr <- function(col) list(t = "chr", s = col, bad = NULL)
@@ -115,7 +169,7 @@ sql_duck_uncov <- function() {
   ))
 }
 
-# The value of node `e`: list(t = "num", v, m, bad), list(t = "chr", s, bad)
+# The value of node `e`: list(t = "num", v, mc, m, bad), list(t = "chr", s, bad)
 # or list(t = "bool", b, bad); not covered: the condition sql_duck_uncovered.
 sql_duck_x <- function(e, cx) {
   X <- function(x) sql_duck_x(x, cx)
@@ -146,14 +200,28 @@ sql_duck_x <- function(e, cx) {
       ) {
         sql_duck_uncov()
       }
-      list(t = "num", v = sql_duck_param(cx, v, "DOUBLE"), m = NULL, bad = NULL)
+      list(
+        t = "num",
+        v = sql_duck_param(cx, v, "DOUBLE"),
+        mc = NULL,
+        m = NULL,
+        bad = NULL,
+        bd = c(hi = abs(v), lo = if (v != 0) abs(v) else Inf, z = as.numeric(v == 0))
+      )
     },
     missing = {
       code <- sas_miss_code(sas_missing(e$code))
       if (length(code) != 1L || is.na(code)) {
         sql_duck_uncov()
       }
-      list(t = "num", v = "0.0", m = as.character(code), bad = NULL)
+      list(
+        t = "num",
+        v = "0.0",
+        mc = "TRUE",
+        m = as.character(code),
+        bad = NULL,
+        bd = c(hi = 0, lo = Inf, z = 0)
+      )
     },
     str = {
       v <- e$value
@@ -171,10 +239,12 @@ sql_duck_x <- function(e, cx) {
           list(
             t = "num",
             v = sprintf("(-%s)", a$v),
-            m = if (!is.null(a$m)) sprintf("(CASE WHEN %s IS NOT NULL THEN 1 END)", a$m),
+            mc = a$mc,
+            m = if (!is.null(a$mc)) "1",
+            bd = a$bd,
             # (a missing operand: the R path's missing-value bookkeeping of
             # the unary minus decides, sas_rt_neg())
-            bad = sql_duck_or(a$bad, if (!is.null(a$m)) sprintf("(%s IS NOT NULL)", a$m))
+            bad = sql_duck_or(a$bad, a$mc)
           )
         },
         not = list(t = "bool", b = sprintf("(NOT %s)", sql_duck_bool_or_stop(a)), bad = a$bad),
@@ -215,7 +285,7 @@ sql_duck_x <- function(e, cx) {
         a$t,
         chr = sprintf("(%s = '')", a$s),
         bool = "FALSE",
-        num = if (is.null(a$m)) "FALSE" else sprintf("(%s IS NOT NULL)", a$m)
+        num = if (is.null(a$mc)) "FALSE" else sprintf("(%s)", a$mc)
       )
       list(t = "bool", b = if (isTRUE(e$negate)) sprintf("(NOT %s)", b) else b, bad = a$bad)
     },
@@ -303,34 +373,68 @@ sql_duck_case <- function(e, cx) {
     return(list(t = "chr", s = sel(s, if (is.null(els)) "''" else els$s), bad = bad))
   }
   vals <- lapply(vals, sql_duck_num)
-  els <- if (is.null(els)) list(v = "0.0", m = "1") else sql_duck_num(els)
-  v <- sel(vapply(vals, `[[`, "", "v"), els$v)
-  ms <- lapply(vals, `[[`, "m")
-  m <- if (all(vapply(ms, is.null, logical(1))) && is.null(els$m)) {
-    NULL
+  els <- if (is.null(els)) {
+    list(v = "0.0", mc = "TRUE", m = "1", bd = c(hi = 0, lo = Inf, z = 0))
   } else {
-    sel(vapply(ms, function(x) x %||% "NULL", ""), els$m %||% "NULL")
+    sql_duck_num(els)
   }
-  list(t = "num", v = v, m = m, bad = bad)
+  all_v <- c(vals, list(els))
+  v <- sel(vapply(vals, `[[`, "", "v"), els$v)
+  # (the hull of the bounds of the values)
+  bds <- vapply(all_v, function(x) x$bd, c(hi = 0, lo = 0, z = 0))
+  bd <- c(hi = max(bds["hi", ]), lo = min(bds["lo", ]), z = max(bds["z", ]))
+  if (all(vapply(all_v, function(x) is.null(x$mc), logical(1)))) {
+    return(list(t = "num", v = v, mc = NULL, m = NULL, bad = bad, bd = bd))
+  }
+  mcs <- vapply(all_v, function(x) x$mc %||% "FALSE", "")
+  ms <- vapply(all_v, function(x) x$m %||% "NULL", "")
+  n <- length(vals)
+  list(
+    t = "num",
+    v = v,
+    mc = sel(mcs[seq_len(n)], mcs[n + 1L]),
+    m = sel(ms[seq_len(n)], ms[n + 1L]),
+    bad = bad,
+    bd = bd
+  )
 }
 
 # + - * / of two numbers (op_arith(), op_div()).
 sql_duck_arith <- function(op, a, b) {
   v <- sprintf("(%s %s %s)", a$v, op, b$v)
-  ms <- c(a$m, b$m)
-  miss <- if (length(ms)) paste0(ms, " IS NOT NULL", collapse = " OR ")
+  mcs <- c(a$mc, b$mc)
+  miss <- if (length(mcs)) paste0("(", paste(mcs, collapse = " OR "), ")")
   # (both operands are numbers)
-  both <- if (length(ms)) paste0("(", paste0(ms, " IS NULL", collapse = " AND "), ") AND ")
-  odd <- sprintf("(NOT isfinite(%s) OR (%s <> 0 AND abs(%s) < 2.2250738585072014e-308))", v, v, v)
-  if (op == "/") {
-    zero <- sprintf("%s = 0", b$v)
-    m <- sprintf("(CASE WHEN %s THEN 1 END)", paste(c(miss, zero), collapse = " OR "))
-    own <- sprintf("coalesce(%s(%s OR %s), FALSE)", both %||% "", zero, odd)
-  } else {
-    m <- if (!is.null(miss)) sprintf("(CASE WHEN %s THEN 1 END)", miss)
-    own <- sprintf("coalesce(%s%s, FALSE)", both %||% "", odd)
+  both <- if (!is.null(miss)) paste0("NOT ", miss, " AND ")
+  bd <- sql_duck_bd_op(op, a$bd, b$bd)
+  # (a result that is not 0 or a finite normal number; NaN compares false;
+  # none when the bounds of the operands exclude it)
+  odd <- if (!sql_duck_bd_ok(bd)) {
+    sprintf(
+      "NOT (%s = 0 OR abs(%s) BETWEEN 2.2250738585072014e-308 AND 1.7976931348623157e308)",
+      v,
+      v
+    )
   }
-  list(t = "num", v = v, m = m, bad = sql_duck_or(a$bad, b$bad, own))
+  if (op == "/") {
+    zero <- if (b$bd[["z"]] > 0) sprintf("%s = 0", b$v)
+    mc <- if (length(c(mcs, zero))) paste0("(", paste(c(mcs, zero), collapse = " OR "), ")")
+  } else {
+    zero <- NULL
+    mc <- miss
+  }
+  chk <- c(zero, odd)
+  own <- if (length(chk)) {
+    sprintf("coalesce(%s(%s), FALSE)", both %||% "", paste(chk, collapse = " OR "))
+  }
+  list(
+    t = "num",
+    v = v,
+    mc = mc,
+    m = if (!is.null(mc)) "1",
+    bad = sql_duck_or(a$bad, b$bad, own),
+    bd = bd
+  )
 }
 
 # A comparison of two values of one type (sas_cmp()), as a boolean that is
@@ -345,17 +449,37 @@ sql_duck_cmp <- function(a, b, op) {
   }
   a <- sql_duck_num(a)
   b <- sql_duck_num(b)
-  if (is.null(a$m) && is.null(b$m)) {
+  if (is.null(a$mc) && is.null(b$mc)) {
     return(sprintf("(%s %s %s)", a$v, sop, b$v))
+  }
+  # one side never missing: a missing value is lower than any number
+  if (is.null(a$mc) || is.null(b$mc)) {
+    if (is.null(a$mc)) {
+      t <- a
+      a <- b
+      b <- t
+      op <- sql_duck_flip[[op]]
+      sop <- sql_duck_ops[[op]]
+    }
+    low <- op %in% c("<", "<=", "^=")
+    return(sprintf(
+      "(%s %s %s %s %s)",
+      if (low) a$mc else paste0("NOT ", a$mc),
+      if (low) "OR" else "AND",
+      a$v,
+      sop,
+      b$v
+    ))
   }
   # (the rank of the missing value, 100 for a number; then the number)
   key <- function(x) {
-    if (is.null(x$m)) {
-      return(c("100", x$v))
-    }
     c(
-      sprintf("coalesce(%s, 100)", x$m),
-      sprintf("(CASE WHEN %s IS NULL THEN %s ELSE 0.0 END)", x$m, x$v)
+      if (identical(x$mc, paste0(x$m, " IS NOT NULL"))) {
+        sprintf("coalesce(%s, 100)", x$m)
+      } else {
+        sprintf("(CASE WHEN %s THEN %s ELSE 100 END)", x$mc, x$m)
+      },
+      sprintf("(CASE WHEN %s THEN 0.0 ELSE %s END)", x$mc, x$v)
     )
   }
   ka <- key(a)
@@ -387,7 +511,9 @@ sql_duck_num <- function(x) {
     bool = list(
       t = "num",
       v = sprintf("(CASE WHEN %s THEN 1.0 ELSE 0.0 END)", x$b),
+      mc = NULL,
       m = NULL,
+      bd = c(hi = 1, lo = 1, z = 1),
       bad = x$bad
     ),
     sql_duck_uncov()
@@ -400,10 +526,10 @@ sql_duck_bool <- function(x) {
   switch(
     x$t,
     bool = x$b,
-    num = if (is.null(x$m)) {
+    num = if (is.null(x$mc)) {
       sprintf("coalesce(%s <> 0, FALSE)", x$v)
     } else {
-      sprintf("coalesce(%s IS NULL AND %s <> 0, FALSE)", x$m, x$v)
+      sprintf("(NOT %s AND coalesce(%s <> 0, FALSE))", x$mc, x$v)
     },
     NULL
   )
