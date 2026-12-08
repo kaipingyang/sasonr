@@ -673,6 +673,12 @@ err_step_stopped <- function(eng, text, outputs, sql = FALSE) {
 
 # Handle an ERROR of the program raised while compiling or running the step in `text`.
 engine_step_error <- function(eng, e, text, sql = FALSE) {
+  # (the PROC SQL statements waiting for their DuckDB run ran before this
+  # ERROR was found: they run now, before it changes the state of the engine;
+  # sql_duck_defer.R)
+  if (length(eng$session$sql$pend)) {
+    sql_duck_flush(eng)
+  }
   if (inherits(e, "sasonr_global_error")) {
     engine_global_error(eng, e)
     err_step_stopped(eng, text, character())

@@ -136,7 +136,10 @@ sql_duck_defer <- function(eng, st) {
     text = eng$chunk_text,
     chunk_end = eng$chunk_end,
     cur_step = eng$cur_step,
-    cur_recorded = eng$cur_recorded
+    cur_recorded = eng$cur_recorded,
+    # (NOEXEC or syntax-check mode when it was read: the statement would not
+    # have run; the step loop does not run such statements, so FALSE)
+    noexec = isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)
   )
   env_append(s, "pend", rec)
   assign(
@@ -181,7 +184,10 @@ sql_duck_flush <- function(eng) {
   skipped <- FALSE
   for (i in seq_len(L)) {
     rec <- recs[[i]]
-    if (!is.null(err) || isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {
+    # (whether the statement runs: as the engine stood when it was read, and
+    # an ERROR of a statement of the run before it; never the state the
+    # engine reached after it, sql_duck_defer())
+    if (!is.null(err) || isTRUE(rec$noexec)) {
       out[[i]] <- sql_duck_capture(eng, function() sql_duck_not_executed(eng))$events
       skipped <- TRUE
       next

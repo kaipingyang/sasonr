@@ -323,3 +323,39 @@ test_that("a chain in one scan takes its positions from the bits of the table it
   )
   expect_defer_same(code2, list(a = a))
 })
+
+test_that("a deferred statement runs before an ERROR found later while the program is read", {
+  withr::local_options(sasonr.on_error = "sas")
+  set.seed(58)
+  a <- tibble::tibble(y = rep(c(0, 1), c(15, 35)), x = seq_len(50))
+  w <- list(a = a)
+  first <- "proc sql;\ncreate table b as select * from a where y > 0;"
+  cases <- list(
+    # a syntax ERROR in the next PROC SQL statement
+    paste(first, "create table c as selec * from a;\nquit;\ndata z; set b; run;"),
+    paste(first, "create table c as select * from a where y > ;\nquit;\ndata z; set b; run;"),
+    # no QUIT: the next step, with a syntax ERROR
+    paste(first, "data z; set b; x = ; run;"),
+    # an ERROR in a PROC statement after the deferred one
+    paste(first, "quit;\nproc print data=b nosuchopt; run;\ndata z; set b; run;")
+  )
+  for (k in seq_along(cases)) {
+    code <- cases[[k]]
+    expect_defer_same(code, w)
+    r <- defer_run(code, w)
+    expect_identical(nrow(r$work$b), 35L, label = paste("case", k))
+    # (its NOTE, not the NOEXEC NOTE of a statement not executed)
+    expect_true(
+      any(grepl("Table WORK.B created, with 35 rows", r$log, fixed = TRUE)),
+      label = paste("case", k)
+    )
+  }
+  # with on_error = "abort": the ERROR is raised, and b was created before it
+  withr::local_options(sasonr.on_error = "abort")
+  for (duck in c(FALSE, TRUE)) {
+    s <- sas_session(w)
+    withr::defer(sas_session_close(s))
+    expect_error(defer_run(cases[[1]], list(), duck = duck, session = s))
+    expect_identical(nrow(get("b", envir = s$work)), 35L)
+  }
+})
