@@ -163,6 +163,10 @@ mac_auto_implemented <- c(
 # first PROC SQL statement they do not exist.
 mac_sql_unset <- c("sqloops", "sqlexitcode", "sqlxrc", "sqlxmsg")
 
+# Macro variables whose reference first runs the PROC SQL statements waiting
+# for the query of their run (sql_duck_defer.R).
+mac_sql_flush_vars <- c("sqlobs", "sqlrc", "sqloops", "syslast")
+
 # A reference to `name`, which is not in any symbol table (found = FALSE) or
 # found in table `e`.
 mac_auto_read <- function(ses, name, e = NULL) {
@@ -277,6 +281,10 @@ mv_find <- function(ses, name) {
 
 mv_get <- function(ses, name) {
   name <- tolower(name)
+  # (values PROC SQL statements waiting for their run set: sql_duck_defer.R)
+  if (name %in% mac_sql_flush_vars && is.function(ses$sql_flush)) {
+    ses$sql_flush()
+  }
   e <- mv_find(ses, name)
   mac_auto_read(ses, name, e)
   if (is.null(e)) NULL else get(name, envir = e, inherits = FALSE)

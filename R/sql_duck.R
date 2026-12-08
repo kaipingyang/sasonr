@@ -75,9 +75,12 @@ sql_duck_work_src <- function(eng, src) {
   if (is.null(d) || nrow(d) == 0L) NULL else d
 }
 
-sql_duck_route_where <- function(eng, q) {
+# `pred`: the table read is one a statement waiting for the query of its
+# run creates (sql_duck_defer.R): list(d, lin), its columns (the columns of
+# its root, by name and type) and its lineage.
+sql_duck_route_where <- function(eng, q, pred = NULL) {
   src <- q$from[[1]]
-  d <- sql_duck_work_src(eng, src)
+  d <- if (is.null(pred)) sql_duck_work_src(eng, src) else pred$d
   if (is.null(d) || nrow(d) < sql_duck_min_rows()) {
     return(NULL)
   }
@@ -103,7 +106,14 @@ sql_duck_route_where <- function(eng, q) {
   # a table an earlier WHERE statement selected: its conditions and these
   # over the table it comes from (sql_duck_lineage()), no registration of its
   # own; otherwise the table itself
-  lin <- sql_duck_lineage(eng, src$name, d, vars)
+  lin <- if (is.null(pred)) {
+    sql_duck_lineage(eng, src$name, d, vars)
+  } else if (all(vars %in% pred$lin$vars)) {
+    pred$lin
+  }
+  if (!is.null(pred) && is.null(lin)) {
+    return(NULL)
+  }
   root <- if (is.null(lin)) src$name else lin$root_name
   e <- sql_duck_reg_entry(eng, root, vars)
   if (!is.null(lin) && !identical(e, lin$root)) {
@@ -489,11 +499,8 @@ sql_duck_rows <- function(eng, plan, rel) {
   if (nrow(rel$data) != plan$n) {
     rlang::abort("internal error: the PROC SQL DuckDB plan does not read the table it was made for")
   }
-  res <- sql_duck_get(eng, plan$sql, plan$params)
-  r <- vctrs::vec_cast(res$r0, integer())
-  if (is.unsorted(r)) {
-    r <- sort(r, method = "radix")
-  }
+  # (the rows the query of its run selected: sql_duck_flush())
+  r <- eng$sql_duck_given %||% sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params)$r0)
   # (positions in the table the lineage reads: the rows of the table read
   # are those positions of its own rows)
   keep <- if (is.null(plan$pos)) r else match(r, plan$pos)
@@ -739,8 +746,14 @@ sql_duck_reg_entry <- function(eng, name, vars) {
   con <- sql_duck(eng)
   sql <- session$sql
   if (!is.null(e$phys)) {
-    sql_duck_release_stmts(sql, e$phys)
-    try(sql_duck_unregister(con, e$phys), silent = TRUE)
+    if (length(sql$pend)) {
+      # (the queries of statements waiting for their run name it: released
+      # after the run, sql_duck_flush())
+      env_append_vec(sql, "pend_release", e$phys)
+    } else {
+      sql_duck_release_stmts(sql, e$phys)
+      try(sql_duck_unregister(con, e$phys), silent = TRUE)
+    }
   }
   sql$reg_n <- sql$reg_n + 1L
   e$phys <- paste0("sasonr_w", sql$reg_n)

@@ -546,6 +546,11 @@ new_engine <- function(session, level, execute) {
     engine_exec(eng, text, line)
   }
   ses$on_step_options <- function(text, line) engine_step_options(eng, text, line)
+  # macro references that read what PROC SQL statements waiting for their run
+  # write (sql_duck_defer.R)
+  ses$sql_flush <- function() {
+    if (length(eng$session$sql$pend)) sql_duck_flush(eng)
+  }
   # whether the steps run (%SYSFUNC(EXIST) reads WORK)
   ses$executes <- execute
   ses$on_dd_end <- function(line) engine_datasets_end(eng, line)
@@ -693,6 +698,14 @@ engine_exec_steps <- function(eng, text, line) {
   }
   for (k in seq_along(prog$steps)) {
     step <- prog$steps[[k]]
+    # a step other than a CREATE TABLE statement of PROC SQL first runs the
+    # PROC SQL statements waiting for the query of their run (sql_duck_defer.R)
+    if (
+      length(eng$session$sql$pend) &&
+        !(identical(step$type, "sql") && identical(step$stmt$kind, "create_table"))
+    ) {
+      sql_duck_flush(eng)
+    }
     # the DuckDB registrations of the WORK members the last step replaced or
     # deleted are released (sql_duck.R)
     sql_duck_sweep(eng$session)
@@ -2037,8 +2050,12 @@ engine_program <- function(eng, code) {
   }
   eng$include_level <- src$level
   sink <- code_sink(eng$session$macro)
+  # (PROC SQL statements waiting for the query of their run are run at the
+  # end of the program, also after an error: sql_duck_defer.R)
+  on.exit(if (length(eng$session$sql$pend)) try(sql_duck_flush(eng), silent = TRUE), add = TRUE)
   mp_scan(mp_src(src$run, line_of = TRUE), eng$session$macro, sink, mode = "code")
   sink$finish()
+  sql_duck_flush(eng)
   if (!isTRUE(eng$deferred)) {
     script_open_code(eng, "", length(eng$program$lines) + 1L, end = TRUE)
   }

@@ -593,7 +593,8 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
   # one query per statement (no check in a query of its own), one registration
   # per table version read: a (y), a again with x (w2 selects its rows from
   # a, the lineage of w1), b and w1 (joined)
-  expect_identical(n$query, length(stmts))
+  # (w1 and w2: one run, one query, sql_duck_defer.R)
+  expect_identical(n$query, length(stmts) - 1L)
   expect_identical(n$reg, 4L)
 })
 
@@ -709,13 +710,15 @@ test_that("a chain of WHERE statements selects from the first table, no registra
   duck_run(code, list(), session = s)
   # every statement reads a: registered with x, y and c (three versions);
   # the tables selected from it are not registered
-  expect_length(sqls, 6L)
+  # (one run: one query of the six, sql_duck_defer.R)
+  expect_length(sqls, 1L)
+  expect_identical(lengths(regmatches(sqls, gregexpr("UNION ALL", sqls, fixed = TRUE))), 5L)
   expect_true(all(grepl("FROM sasonr_w[0-9]+ WHERE", sqls)))
   expect_identical(s$sql$reg_n, 3L)
   expect_false(any(grepl("ORDER BY", sqls)))
   # (a condition is not repeated: t4 has the four distinct ones, one
   # constant each)
-  expect_identical(npar, c(1L, 2L, 3L, 4L, 3L, 4L))
+  expect_identical(npar, sum(c(1L, 2L, 3L, 4L, 3L, 4L)))
 })
 
 test_that("a lineage ends when its first table is replaced, or after its longest chain", {
@@ -759,6 +762,108 @@ test_that("a chain of WHERE statements is linear in its length", {
       sprintf("create table t%d as select * from t%d where y > -1", 2:n, 1:(n - 1))
     )
     code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
+    system.time(duck_run(code, a))[["elapsed"]]
+  }
+  time_of(20)
+  t1 <- max(time_of(50), 0.05)
+  t4 <- time_of(200)
+  expect_lt(t4 / t1, 16)
+})
+
+# the DuckDB queries a program makes
+duck_queries <- function(code, work) {
+  sqls <- character()
+  duck_get <- sql_duck_get
+  local_mocked_bindings(
+    sql_duck_get = function(eng, sql, params = list()) {
+      sqls <<- c(sqls, sql)
+      duck_get(eng, sql, params)
+    },
+    .env = parent.frame()
+  )
+  duck_run(code, work)
+  sqls
+}
+
+# `n` WHERE statements creating p1..pn from table `from`
+duck_where_run <- function(n, from = "a", prefix = "p") {
+  sprintf(
+    "create table %s%d as select * from %s where y > %d;",
+    prefix,
+    seq_len(n),
+    from,
+    seq_len(n) - 2L
+  )
+}
+
+test_that("WHERE statements wait for one query of their run, flushed at each flush point", {
+  a <- duck_table(120, seed = 41)
+  b <- vctrs::vec_slice(duck_table(120, seed = 42), 1:60)
+  w <- list(a = a, b = b)
+  withr::local_options(sasonr.strict = FALSE)
+  one <- function(...) paste(c("proc sql;", ..., "quit;"), collapse = "\n")
+  # a run: one query; a chain over the pending tables too
+  code <- one(duck_where_run(5))
+  expect_same_paths(code, w)
+  expect_length(duck_queries(code, w), 1L)
+  chain <- c(
+    "create table t1 as select * from a where x >= 0;",
+    "create table t2 as select * from t1 where y > 0;",
+    "create table t3 as select c, x from t2 where c ^= 'a';"
+  )
+  expect_same_paths(one(chain), w)
+  expect_length(duck_queries(one(chain), w), 1L)
+  # flush points, each a run of its own after it
+  flushes <- list(
+    select = "select count(*) from p1;",
+    join = "create table j as select * from a x, b z where x.y = z.y;",
+    insert = "insert into p1 select * from a where y = 0;",
+    drop = "drop table p2;",
+    sqlobs = "%put &sqlobs;",
+    syslast = "%put &syslast;",
+    sysfunc = "%put %sysfunc(exist(p2));",
+    global = "title 'x';"
+  )
+  for (f in names(flushes)) {
+    code <- one(duck_where_run(2), flushes[[f]], duck_where_run(2, prefix = "q"))
+    expect_same_paths(code, w)
+    q <- duck_queries(code, w)
+    expect_identical(sum(grepl("UNION ALL", q, fixed = TRUE)), 2L, label = f)
+  }
+  # QUIT and a DATA step reading a pending table
+  code <- paste(
+    one(duck_where_run(2)),
+    "data d; set p2; z = 1; run;",
+    one(duck_where_run(2, prefix = "q")),
+    sep = "\n"
+  )
+  expect_same_paths(code, w)
+  expect_identical(sum(grepl("UNION ALL", duck_queries(code, w), fixed = TRUE)), 2L)
+  # a table replaced inside a run, read again; an ERROR in a run
+  code <- one(
+    "create table t1 as select * from a where y > 0;",
+    "create table t1 as select * from t1 where x > 0;",
+    "create table t2 as select * from t1 where c ^= 'a';",
+    "create table a as select * from a where y < 2;",
+    "create table t3 as select * from a where y > 0;"
+  )
+  expect_same_paths(code, w)
+  code <- one(
+    duck_where_run(2),
+    "create table e as select * from a where nosuch > 0;",
+    duck_where_run(2, prefix = "q")
+  )
+  expect_same_paths(code, w)
+  # more statements than a run holds: runs of sql_duck_defer_max
+  code <- one(duck_where_run(sql_duck_defer_max + 3L))
+  expect_same_paths(code, w)
+  expect_length(duck_queries(code, w), 2L)
+})
+
+test_that("a run of WHERE statements is linear in its length", {
+  a <- list(a = duck_table(200, seed = 43))
+  time_of <- function(n) {
+    code <- paste(c("proc sql;", duck_where_run(n), "quit;"), collapse = "\n")
     system.time(duck_run(code, a))[["elapsed"]]
   }
   time_of(20)

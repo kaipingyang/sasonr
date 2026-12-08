@@ -448,11 +448,23 @@ sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_tru
   invisible()
 }
 
-sql_stmt_create <- function(eng, st) {
+# `plan`, `rows`: a statement deferred to the query of its run
+# (sql_duck_defer.R): its plan and the rows that query selected.
+sql_stmt_create <- function(eng, st, plan = NULL, rows = NULL) {
   q <- st$query
-  # the one routing decision of the statement (sql_duck.R)
-  plan <- sql_duck_route(eng, st)
+  if (is.null(plan)) {
+    # a WHERE statement in DuckDB waits for the query of its run
+    # (sql_duck_defer.R); any other statement first runs those waiting
+    if (sql_duck_defer(eng, st)) {
+      return(invisible())
+    }
+    sql_duck_flush(eng)
+    # the one routing decision of the statement (sql_duck.R)
+    plan <- sql_duck_route(eng, st)
+  }
   if (identical(plan$kind, "where")) {
+    eng$sql_duck_given <- rows
+    on.exit(eng$sql_duck_given <- NULL, add = TRUE)
     q$sql_duck <- plan
     on.exit(eng$sql_duck_pos <- NULL, add = TRUE)
   } else if (identical(plan$kind, "join")) {

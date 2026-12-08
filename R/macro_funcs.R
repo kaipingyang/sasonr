@@ -301,6 +301,11 @@ mac_parse_format <- function(text, line = NULL) {
 }
 
 mac_sysfunc <- function(text, line = NULL, ses = NULL) {
+  # (a function may read WORK: the PROC SQL statements waiting for their run
+  # run first, sql_duck_defer.R)
+  if (is.function(ses$sql_flush)) {
+    ses$sql_flush()
+  }
   rt <- rt_diag()
   cp <- utf8ToInt(text)
   lp <- match(40L, cp)
