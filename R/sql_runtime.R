@@ -424,8 +424,10 @@ sql_duck_get_once <- function(eng, con, e, sql, params) {
       return(NULL)
     }
   }
-  text <- paste0(c(rbind(parts, c(lit, ""))), collapse = "")
-  text <- gsub(paste0("\\b", e$phys, "\\b"), "_", trimws(text, "right"), perl = TRUE)
+  # (the table's name is replaced before the constants go in, so a constant
+  # that contains it is left as it is)
+  parts <- gsub(paste0("\\b", e$phys, "\\b"), "_", parts, perl = TRUE)
+  text <- trimws(paste0(c(rbind(parts, c(lit, ""))), collapse = ""), "right")
   s <- eng$session$sql
   if (is.null(s$rel_opts)) {
     o <- con@convert_opts

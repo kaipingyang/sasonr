@@ -1188,3 +1188,36 @@ test_that("a run of WHERE statements is linear in its length", {
   t4 <- time_of(200)
   expect_lt(t4 / t1, 16)
 })
+
+test_that("a first query keeps constants that contain the table's DuckDB name", {
+  a <- tibble::tibble(
+    name = c("sasonr_w1", "x sasonr_w1", "SASONR_W1", "sasonr_w10", "b"),
+    k = c(1, 2, 3, 4, 5)
+  )
+  for (cond in c(
+    "name = 'sasonr_w1'",
+    "name = 'x sasonr_w1'",
+    "name ne 'sasonr_w1'",
+    "name = 'sasonr_w2'"
+  )) {
+    code <- paste0("proc sql; create table w as select * from a where ", cond, "; quit;")
+    expect_same_paths(code, list(a = a))
+  }
+  r <- duck_run(
+    "proc sql; create table w as select * from a where name = 'sasonr_w1'; quit;",
+    list(a = a)
+  )
+  expect_identical(r$work$w$k, 1)
+})
+
+test_that("a first query is registered when DuckDB's relation calls are missing", {
+  a <- tibble::tibble(name = c("a", "b", "c"), k = c(1, 2, 3))
+  api <- sql_duck_api()
+  local_mocked_bindings(sql_duck_api = function() {
+    api$rel_from_df <- NULL
+    api
+  })
+  code <- "proc sql; create table w as select * from a where k > 1; quit;"
+  expect_same_paths(code, list(a = a))
+  expect_identical(duck_run(code, list(a = a))$work$w$k, c(2, 3))
+})
