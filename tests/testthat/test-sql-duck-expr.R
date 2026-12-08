@@ -126,6 +126,35 @@ test_that("computed SELECT items match the R path: types, lengths, attributes, N
   expect_expr_paths(paste(c("proc sql;", stmts, "quit;"), collapse = "\n"), a)
 })
 
+test_that("computed SELECT items take their values from the DuckDB query, with or without WHERE", {
+  a <- list(a = expr_table(120, seed = 7))
+  plan <- function(sql) expr_route(sql, a)
+  p <- plan("create table b as select k, x * 2 + y as z, c is missing as m from a")
+  expect_identical(p$kind, "where")
+  expect_identical(vapply(p$proj, is.null, NA), c(TRUE, FALSE, FALSE))
+  # (a statement without WHERE and without computed items stays on the R path)
+  expect_null(plan("create table b as select k, x as y from a"))
+  # (a function call is evaluated in R (its DuckDB macro costs more than R
+  # at these sizes); the other items in DuckDB)
+  p <- plan("create table b as select abs(x) as p, -y as ny from a")
+  expect_identical(vapply(p$proj, is.null, NA), c(TRUE, FALSE))
+  items <- c(
+    "k, x * 2 + y as z",
+    "case when x > 1 then 'big' when x = . then '' else 'small' end as s length=3",
+    "case c when 'a' then .A when 'b' then ._ else x end as v format=8.2 label='V'",
+    "x ** 2 as p, y ** k as q, k ** -1 as r, 2 ** y as s",
+    "x + 1 as z1, calculated z1 * 2 as z2, x as w, calculated w - 1 as w1",
+    "-x as nx, x in (1, ., .Z) as f, x between y and 3 as g",
+    "k / y as d",
+    "(-.) as mm"
+  )
+  stmts <- c(
+    sprintf("create table t%d as select %s from a;", seq_along(items), items),
+    sprintf("create table u%d as select %s from a where k > 6;", seq_along(items), items)
+  )
+  expect_expr_paths(paste(c("proc sql;", stmts, "quit;"), collapse = "\n"), a)
+})
+
 test_that("rows the R path decides (division by zero, overflow) give its result", {
   a <- list(a = tibble::tibble(x = c(1, 2, 0, NA, 1e308, 3), y = c(1, 0, 0, 1, 10, 3)))
   for (cond in c("x / y > 1", "x * y > 1", "x - y > 0 and x / y < 5", "y > 0 and x * y < 4")) {

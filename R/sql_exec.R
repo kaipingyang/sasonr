@@ -1337,6 +1337,13 @@ sql_from_where <- function(q, eng, outer) {
       }
       rel <- sql_rel_rows(rel, keep)
       ctx <- sql_new_rows(ctx, rel)
+    } else if (!is.null(q$sql_duck$proj)) {
+      # (no WHERE: the query gives the values of the computed SELECT items
+      # over all rows, in their order)
+      k <- sql_duck_rows(eng, q$sql_duck, rel)
+      if (!identical(as.vector(k), seq_len(nrow(rel$data)))) {
+        rlang::abort("internal error: a PROC SQL DuckDB projection does not read every row")
+      }
     }
     list(rel = rel, ctx = ctx)
   }
@@ -1657,8 +1664,17 @@ sql_select <- function(q, eng, outer) {
   # SELECT list
   out_cols <- list()
   out_data <- list()
+  # (the values of computed items the DuckDB query gave, per item of the
+  # statement that is not a star: sql_duck_rows())
+  dvals <- if (!is.null(q$sql_duck)) eng$sql_duck_vals
+  ji <- 0L
   for (it in items) {
     e <- it$expr
+    dv <- NULL
+    if (!isTRUE(it$from_star)) {
+      ji <- ji + 1L
+      if (ji <= length(dvals)) dv <- dvals[[ji]]
+    }
     # a statement in DuckDB (sql_duck.R) selects columns of its one table
     # only (its route checked them): the column itself, with its type and
     # length, without lowering and evaluating the reference
@@ -1669,6 +1685,14 @@ sql_select <- function(q, eng, outer) {
     if (!is.null(dsrc)) {
       v <- ctx$rel$data[[dsrc$id]]
       ty <- list(type = dsrc$type, len = dsrc$len)
+    } else if (!is.null(dv)) {
+      # (its type and length as the R path gives them; a character value
+      # padded or cut to the length once per distinct value below)
+      v <- dv
+      ty <- sql_expr_type(e, ctx)
+      if (length(v) != nrow(ctx$rel$data) || ty$type == "char" && !is.character(v)) {
+        rlang::abort("internal error: a PROC SQL DuckDB item value does not fit its rows")
+      }
     } else {
       v <- sql_eval(e, ctx)
       ty <- sql_expr_type(e, ctx)
@@ -1733,7 +1757,12 @@ sql_select <- function(q, eng, outer) {
       col$len <- max(1L, chr_bytes_set(chr_rtrim(v)))
     }
     if (ty$type == "char") {
-      v <- sas_as_char(v, col$len)
+      if (!is.null(dv)) {
+        u <- unique(v)
+        v <- sas_as_char(u, col$len)[match(v, u)]
+      } else {
+        v <- sas_as_char(v, col$len)
+      }
     }
     out_cols <- c(out_cols, list(col))
     out_data[[id]] <- v

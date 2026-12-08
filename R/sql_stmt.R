@@ -470,6 +470,7 @@ sql_stmt_create <- function(eng, st, plan = NULL, rows = NULL) {
     on.exit(eng$sql_duck_given <- NULL, add = TRUE)
     q$sql_duck <- plan
     on.exit(eng$sql_duck_pos <- NULL, add = TRUE)
+    on.exit(eng$sql_duck_vals <- NULL, add = TRUE)
   } else if (identical(plan$kind, "join")) {
     eng$sql_duck_join <- plan
     on.exit(eng$sql_duck_join <- NULL, add = TRUE)

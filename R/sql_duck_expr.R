@@ -37,29 +37,49 @@
 # more than once); a longer one keeps the R path.
 sql_duck_expr_max <- 20000L
 
-# A computed condition `e` (a parsed WHERE expression) as list(sql, bad,
-# params), its constants the parameters $1, $2, ... (sql_duck_param()), or
-# NULL when it is not covered.  `ref(e)`: the value of a column
-# reference (sql_duck_ref_num() / sql_duck_ref_chr()) or NULL; `items`: the
-# SELECT items (CALCULATED references).
-sql_duck_where_expr <- function(e, ref, items) {
+# A computed condition `e` (a parsed WHERE expression, or NULL: none) as
+# list(sql, bad, params, items), its constants the parameters $1, $2, ...
+# (sql_duck_param()), or NULL when it is not covered.  `ref(e)`: the value of
+# a column reference (sql_duck_ref_num() / sql_duck_ref_chr()) or NULL;
+# `items`: the SELECT items (CALCULATED references).  With `proj`, the
+# computed SELECT items too: `items`, per item that is not a star, its
+# columns in the query (sql_duck_proj_item()) or NULL (a column, or an item
+# the R path evaluates).
+sql_duck_where_expr <- function(e, ref, items, proj = FALSE) {
   cx <- new.env(parent = emptyenv())
   cx$ref <- ref
   cx$items <- items
   cx$calc <- character()
   cx$params <- list()
   cx$pkeys <- character()
-  r <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
-  b <- if (!is.null(r)) sql_duck_bool(r)
-  if (is.null(b)) {
-    return(NULL)
+  cx$proj <- proj
+  b <- NULL
+  r <- NULL
+  if (!is.null(e)) {
+    r <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
+    b <- if (!is.null(r)) sql_duck_bool(r)
+    if (is.null(b)) {
+      return(NULL)
+    }
   }
-  if (nchar(b) + nchar(r$bad %||% "") > sql_duck_expr_max) {
+  pi <- list()
+  if (proj) {
+    plain <- Filter(function(it) !isTRUE(it$star), items)
+    pi <- vector("list", length(plain))
+    for (j in seq_along(plain)) {
+      if (!identical(plain[[j]]$expr$node, "col")) {
+        pi[j] <- list(sql_duck_proj_item(plain[[j]]$expr, cx, j))
+      }
+    }
+  }
+  sel <- unlist(lapply(pi, function(p) p$sql))
+  if (nchar(b %||% "") + nchar(r$bad %||% "") + sum(nchar(sel)) > sql_duck_expr_max) {
     return(NULL)
   }
   # (the parameters the text names, numbered again in order: a part of a
-  # value IS MISSING does not read is not in the text)
-  txt <- c(b, r$bad %||% "")
+  # value IS MISSING does not read, or an item not covered, is not in the
+  # text)
+  txt <- c(b %||% "", r$bad %||% "", sel)
   used <- unique(as.integer(unlist(regmatches(txt, gregexpr("(?<=\\$)[0-9]+", txt, perl = TRUE)))))
   used <- sort(used)
   if (!identical(used, seq_along(cx$params))) {
@@ -77,13 +97,104 @@ sql_duck_where_expr <- function(e, ref, items) {
       "",
       USE.NAMES = FALSE
     )
-    b <- txt[1]
+    if (!is.null(b)) {
+      b <- txt[1]
+    }
     if (!is.null(r$bad)) {
       r$bad <- txt[2]
     }
+    k <- 2L
+    for (j in seq_along(pi)) {
+      if (!is.null(pi[[j]])) {
+        nn <- length(pi[[j]]$sql)
+        pi[[j]]$sql[] <- txt[k + seq_len(nn)]
+        k <- k + nn
+      }
+    }
     cx$params <- cx$params[used]
   }
-  list(sql = b, bad = r$bad, params = cx$params)
+  list(sql = b, bad = r$bad, params = cx$params, items = pi)
+}
+
+# Text `sql` with the parameters $<k> of `params` it names only, numbered
+# again from 1: list(sql, params).
+sql_duck_renumber <- function(sql, params) {
+  m <- gregexpr("\\$[0-9]+", sql)
+  k <- as.integer(substring(regmatches(sql, m)[[1]], 2L))
+  used <- sort(unique(k))
+  regmatches(sql, m) <- list(paste0("$", match(k, used)))
+  list(sql = sql, params = params[used])
+}
+
+# The values of the computed SELECT items of a query (`proj`: per item that
+# is not a star its columns, sql_duck_proj_item(); `res`: the result, `o`:
+# the order of its rows or NULL): per item its values (numbers with their
+# missing values, character values without trailing blanks) or NULL, also
+# for an item with a row the R path decides (its `b<j>`): the R path
+# evaluates it.
+sql_duck_proj_vals <- function(proj, res, o) {
+  out <- vector("list", length(proj))
+  for (j in seq_along(proj)) {
+    p <- proj[[j]]
+    if (is.null(p)) {
+      next
+    }
+    b <- res[[paste0("b", j)]]
+    # (no row: the R path evaluates the constant parts of the item once, and
+    # may write a message or fail on them)
+    if (!is.null(b) && (any(b %in% TRUE) || !length(b))) {
+      next
+    }
+    if (p$t == "chr") {
+      v <- res[[paste0("s", j)]]
+    } else {
+      v <- as.double(res[[paste0("v", j)]])
+      m <- res[[paste0("m", j)]]
+      if (!is.null(m)) {
+        at <- which(!is.na(m))
+        v[at] <- NA_real_
+        sp <- at[m[at] != 1L]
+        if (length(sp)) {
+          # (rank 0 ._, 2..27 .A-.Z)
+          v[sp] <- sas_missing_vec(c("_", "", LETTERS)[m[sp] + 1L])
+        }
+      }
+    }
+    out[j] <- list(if (is.null(o)) v else v[o])
+  }
+  out
+}
+
+# The columns of computed SELECT item `e` (the `j`th item that is not a
+# star) in the query, or NULL when it is not covered (the R path evaluates
+# it): list(t, sql), `sql` the select expressions by their names: `v<j>` the
+# value (a number; not read where it is missing), `m<j>` the rank of its
+# missing value (NULL for a number; none when it is never missing), `s<j>` a
+# character value without its trailing blanks, `b<j>` whether the R path may
+# give another value or a message on the row (none when it may not on any).
+sql_duck_proj_item <- function(e, cx, j) {
+  cx$in_item <- TRUE
+  on.exit(cx$in_item <- FALSE)
+  x <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
+  if (is.null(x)) {
+    return(NULL)
+  }
+  if (x$t == "chr") {
+    out <- c(s = x$s)
+  } else {
+    x <- sql_duck_num(x)
+    out <- c(v = x$v)
+    if (!is.null(x$mc)) {
+      out <- c(out, m = sprintf("(CASE WHEN %s THEN %s END)", x$mc, x$m))
+    }
+  }
+  if (!is.null(x$bad)) {
+    out <- c(out, b = sprintf("coalesce(%s, FALSE)", x$bad))
+  }
+  list(
+    t = if (x$t == "chr") "chr" else "num",
+    sql = stats::setNames(unname(out), paste0(names(out), j))
+  )
 }
 
 # A constant as the parameter $<k> of the query (the same value once): the
@@ -295,6 +406,9 @@ sql_duck_x <- function(e, cx) {
           bad = sql_duck_or(a$bad, b$bad)
         ))
       }
+      if (e$op == "**" && isTRUE(cx$in_item)) {
+        return(sql_duck_pow(sql_duck_num(X(e$lhs)), sql_duck_num(X(e$rhs))))
+      }
       if (!e$op %in% c("+", "-", "*", "/")) {
         sql_duck_uncov()
       }
@@ -463,6 +577,36 @@ sql_duck_arith <- function(op, a, b) {
     m = if (!is.null(mc)) "1",
     bad = sql_duck_or(a$bad, b$bad, own),
     bd = bd
+  )
+}
+
+# ** of two numbers (op_pow()): the value of R's `^` (x * x for the power 2;
+# 1 for the base 1 or the power 0; 0 for the base 0), missing when an
+# operand is missing.  The rows where the R path writes a message or fails
+# (0 to a power that is not positive, a negative base to a power that is not
+# an integer, a result that is not 0 or a finite normal number) are `bad`.
+sql_duck_pow <- function(a, b) {
+  v <- sprintf(
+    "(CASE WHEN %2$s = 2.0 THEN %1$s * %1$s WHEN %1$s = 1.0 OR %2$s = 0.0 THEN 1.0 WHEN %1$s = 0.0 THEN 0.0 ELSE pow(%1$s, %2$s) END)",
+    a$v,
+    b$v
+  )
+  mcs <- c(a$mc, b$mc)
+  miss <- if (length(mcs)) paste0("(", paste(mcs, collapse = " OR "), ")")
+  both <- if (!is.null(miss)) paste0("NOT ", miss, " AND ")
+  chk <- sprintf(
+    "(%1$s = 0.0 AND %2$s <= 0.0) OR (%1$s < 0.0 AND %2$s <> trunc(%2$s)) OR NOT (%3$s = 0 OR abs(%3$s) BETWEEN 2.2250738585072014e-308 AND 1.7976931348623157e308)",
+    a$v,
+    b$v,
+    v
+  )
+  list(
+    t = "num",
+    v = v,
+    mc = miss,
+    m = if (!is.null(miss)) "1",
+    bad = sql_duck_or(a$bad, b$bad, sprintf("coalesce(%s(%s), FALSE)", both %||% "", chk)),
+    bd = sql_duck_bd_any
   )
 }
 

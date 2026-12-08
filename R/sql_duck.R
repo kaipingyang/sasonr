@@ -78,7 +78,7 @@ sql_duck_work_src <- function(eng, src) {
 # `pred`: the table read is one a statement waiting for the query of its
 # run creates (sql_duck_defer.R): list(d, lin), its columns (the columns of
 # its root, by name and type) and its lineage.
-sql_duck_route_where <- function(eng, q, pred = NULL) {
+sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE) {
   src <- q$from[[1]]
   d <- if (is.null(pred)) sql_duck_work_src(eng, src) else pred$d
   if (is.null(d)) {
@@ -98,7 +98,20 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
   if (is.null(icols) || !all(vapply(icols, function(x) !is.null(var_of(x)), logical(1)))) {
     return(NULL)
   }
-  conds <- sql_duck_conds(q$where, var_of, d)
+  # computed SELECT items: their values come from the query, written with the
+  # condition as a computed one (one numbering of the constants, no lineage)
+  proj <- proj &&
+    is.null(pred) &&
+    !length(eng$session$sql$pend) &&
+    any(vapply(
+      q$items,
+      function(it) !isTRUE(it$star) && !identical(it$expr$node, "col"),
+      logical(1)
+    ))
+  if (!proj && is.null(q$where)) {
+    return(NULL)
+  }
+  conds <- if (!proj) sql_duck_conds(q$where, var_of, d)
   if (is.null(conds)) {
     # a computed condition (sql_duck_expr.R), on a table that is a member
     # (a statement with one is not deferred); the columns it names first.
@@ -108,7 +121,21 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     if (!is.null(pred) || length(eng$session$sql$pend)) {
       return(NULL)
     }
-    cols <- sql_duck_expr_cols(q$where, q$items)
+    # (the columns the computed items name: the other items are taken from
+    # the table in R)
+    cols <- c(
+      if (!is.null(q$where)) sql_duck_expr_cols(q$where, q$items),
+      if (proj) {
+        unlist(
+          lapply(q$items, function(it) {
+            if (!isTRUE(it$star) && !identical(it$expr$node, "col")) {
+              sql_duck_expr_cols(it$expr, q$items)
+            }
+          }),
+          recursive = FALSE
+        )
+      }
+    )
     vars <- lapply(cols, var_of)
     if (any(vapply(vars, is.null, logical(1)))) {
       return(NULL)
@@ -138,13 +165,18 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     rlang::abort("internal error: the PROC SQL DuckDB lineage does not read its table")
   }
   if (!all(vapply(e$cols[vars], function(i) isTRUE(i$ok), logical(1)))) {
-    return(NULL)
+    # (a column an item names is not registered: the items in R)
+    return(if (proj && !is.null(q$where)) sql_duck_route_where(eng, q, pred, proj = FALSE))
   }
   g <- NULL
   if (is.null(conds)) {
     ref <- function(x) {
       v <- var_of(x)
-      info <- e$cols[[v]]
+      info <- if (!is.null(v)) e$cols[[v]]
+      if (!isTRUE(info$ok)) {
+        # (not registered: not covered)
+        return(NULL)
+      }
       if (info$kind == "char") {
         sql_duck_ref_chr(paste0("c", info$j))
       } else {
@@ -155,12 +187,22 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
         )
       }
     }
-    g <- sql_duck_where_expr(q$where, ref, q$items)
+    g <- sql_duck_where_expr(q$where, ref, q$items, proj = proj)
+    # (no item covered: the statement as one without computed items)
+    if (proj && (is.null(g) || all(vapply(g$items, is.null, logical(1))))) {
+      return(if (!is.null(q$where)) sql_duck_route_where(eng, q, pred, proj = FALSE))
+    }
     if (is.null(g)) {
       return(NULL)
     }
-    own <- list(list(sql = g$sql, params = g$params))
-    own[[1]]$key <- sql_duck_cond_key(own[[1]])
+    # (the condition with its own constants: those of the items are not
+    # part of it, in the lineage of the new table)
+    own <- if (!is.null(g$sql)) {
+      list(if (proj) sql_duck_renumber(g$sql, g$params) else list(sql = g$sql, params = g$params))
+    }
+    if (length(own)) {
+      own[[1]]$key <- sql_duck_cond_key(own[[1]])
+    }
   } else {
     cache <- sql_duck_cond_cache(eng$session$sql)
     own <- lapply(conds, function(c) sql_duck_cond_cached(cache, c, e$cols[[c$var]]))
@@ -177,18 +219,29 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
   # (each written once, in a query of the table, a computed condition being
   # the only condition: no lineage)
   bad <- !is.null(g$bad) && any(new)
+  # (the columns of the computed SELECT items, sql_duck_proj_item())
+  isql <- unlist(lapply(g$items, function(p) p$sql))
+  inames <- names(isql)
+  isel <- if (length(isql)) paste0(", ", paste0(isql, " AS ", inames, collapse = ", ")) else ""
+  osel <- if (length(isql)) paste0(", ", paste(inames, collapse = ", ")) else ""
   sql <- if (bad) {
     paste0(
-      "SELECT r0, b FROM (SELECT r0, (",
+      "SELECT r0, b",
+      osel,
+      " FROM (SELECT r0, (",
       csql,
       ") AS w, (",
       g$bad,
-      ") AS b FROM ",
+      ") AS b",
+      isel,
+      " FROM ",
       e$phys,
       ") WHERE w OR b"
     )
+  } else if (!length(csql)) {
+    paste0("SELECT r0", isel, " FROM ", e$phys)
   } else {
-    paste0("SELECT r0 FROM ", e$phys, " WHERE ", paste(csql, collapse = " AND "))
+    paste0("SELECT r0", isel, " FROM ", e$phys, " WHERE ", paste(csql, collapse = " AND "))
   }
   list(
     kind = "where",
@@ -203,7 +256,14 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     # (the SELECT items are columns of the table, sql_duck_reg_adopt())
     plain = sql_duck_items_plain(q$items),
     bad = bad,
-    params = unlist(lapply(all_conds, `[[`, "params"), recursive = FALSE) %||% list(),
+    params = if (proj) {
+      g$params
+    } else {
+      unlist(lapply(all_conds, `[[`, "params"), recursive = FALSE) %||% list()
+    },
+    # (the computed SELECT items the query gives: per item that is not a
+    # star, its columns or NULL; sql_duck_rows())
+    proj = if (proj) g$items,
     # the lineage of the new table: the registration its rows are taken
     # from, their positions there and the conditions that select them
     root = e,
@@ -479,7 +539,13 @@ sql_duck_key_sql <- function(i1, i2, a = "l", b = "r") {
 
 # The query shapes covered (see the top of the file).
 sql_duck_shape <- function(q) {
-  if (!identical(q$node, "select") || length(q$from) != 1L || is.null(q$where)) {
+  # (without WHERE: a statement with computed SELECT items, their values
+  # computed by the query, sql_duck_expr.R)
+  if (
+    !identical(q$node, "select") ||
+      length(q$from) != 1L ||
+      is.null(q$where) && sql_duck_items_plain(q$items)
+  ) {
     return(FALSE)
   }
   if (!identical(q$from[[1]]$kind, "table")) {
@@ -612,13 +678,21 @@ sql_duck_rows <- function(eng, plan, rel) {
     given <- given$r
   }
   recheck <- FALSE
+  eng$sql_duck_vals <- NULL
   if (is.null(given)) {
     sql_duck_check_phys(plan)
     res <- sql_duck_get(eng, plan$sql, plan$params, plan$root)
     # (a computed condition with a row its value may not be the R path's
     # on: the R path's WHERE decides over the rows returned, sql_from_where())
     recheck <- isTRUE(plan$bad) && any(res$b %in% TRUE)
-    given <- sql_duck_rows_sorted(res$r0)
+    r0 <- vctrs::vec_cast(res$r0, integer())
+    o <- if (is.unsorted(r0)) order(r0, method = "radix")
+    given <- if (is.null(o)) r0 else r0[o]
+    # the values of the computed SELECT items (sql_select()), in the order of
+    # the rows; none when the R path's WHERE decides over the rows
+    if (!is.null(plan$proj) && !recheck) {
+      eng$sql_duck_vals <- sql_duck_proj_vals(plan$proj, res, o)
+    }
     res <- NULL
   }
   r <- given
