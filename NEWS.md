@@ -1,5 +1,13 @@
 # sasonr (development version)
 
+### Performance
+
+* PROC SQL `CREATE TABLE ... AS SELECT ... WHERE` statements run in one
+  DuckDB query get back only the rows their conditions select, and a
+  table selected from another one finds its rows there in one pass.
+  Equality inner joins in DuckDB put their rows in order in R instead of
+  sorting them in DuckDB. Results and the log are unchanged.
+
 ## sasonr 0.1.0.9021
 
 ### Performance
