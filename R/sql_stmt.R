@@ -454,7 +454,8 @@ sql_stmt_create <- function(eng, st) {
   plan <- sql_duck_route(eng, st)
   if (identical(plan$kind, "where")) {
     q$sql_duck <- plan
-    on.exit(eng$sql_duck_pos <- NULL, add = TRUE)
+    eng$sql_duck_st <- st
+    on.exit(eng$sql_duck_pos <- eng$sql_duck_st <- NULL, add = TRUE)
   } else if (identical(plan$kind, "join")) {
     eng$sql_duck_join <- plan
     on.exit(eng$sql_duck_join <- NULL, add = TRUE)
