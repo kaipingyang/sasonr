@@ -413,17 +413,13 @@ sql_duck_scan <- function(eng, phys, plans) {
   set_par <- lapply(sets, function(j) unlist(cpar[j], recursive = FALSE) %||% list())
   # (the WHERE clause names the sets no other set's conditions are part of:
   # a row where the conditions of a set hold is a row of each set within it)
-  inner <- vapply(
-    seq_along(sets),
-    function(s) {
-      !any(vapply(
-        seq_along(sets),
-        function(t) t != s && all(sets[[t]] %in% sets[[s]]),
-        logical(1)
-      ))
-    },
-    logical(1)
-  )
+  # (`within[t, s]`: the conditions of set t are all conditions of set s,
+  # from the sets' incidence matrix in one product)
+  inc <- matrix(0, S, length(keys))
+  inc[cbind(rep(seq_len(S), lengths(sets)), unlist(sets))] <- 1
+  within <- tcrossprod(inc, 1 - inc) == 0
+  diag(within) <- FALSE
+  inner <- colSums(within) == 0
   where <- paste0("(", set_sql[inner], ")", collapse = " OR ")
   # (with one set in the WHERE clause, every row returned is a row of it:
   # that set needs no bit, and with no other set the scan is its query)
