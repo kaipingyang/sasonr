@@ -409,9 +409,24 @@ sql_duck_get_once <- function(eng, con, e, sql, params) {
   if (is.null(api$rel_from_df) || is.null(e$vecs) || is.null(e$phys) || isTRUE(e$dead)) {
     return(NULL)
   }
-  parts <- strsplit(paste0(sql, " "), "?", fixed = TRUE)[[1]]
-  if (length(parts) != length(params) + 1L) {
-    return(NULL)
+  # (numbered parameters $1, $2, ... of a computed condition,
+  # sql_duck_param(): the text between them and their numbers)
+  numbered <- grepl("$", sql, fixed = TRUE)
+  if (numbered) {
+    m <- gregexpr("\\$[0-9]+", sql)[[1]]
+    if (m[1] < 0L) {
+      return(NULL)
+    }
+    idx <- as.integer(substring(sql, m + 1L, m + attr(m, "match.length") - 1L))
+    parts <- substring(sql, c(1L, m + attr(m, "match.length")), c(m - 1L, nchar(sql)))
+    if (anyNA(idx) || max(idx) != length(params)) {
+      return(NULL)
+    }
+  } else {
+    parts <- strsplit(paste0(sql, " "), "?", fixed = TRUE)[[1]]
+    if (length(parts) != length(params) + 1L) {
+      return(NULL)
+    }
   }
   lit <- character(length(params))
   for (k in seq_along(params)) {
@@ -427,6 +442,9 @@ sql_duck_get_once <- function(eng, con, e, sql, params) {
   # (the table's name is replaced before the constants go in, so a constant
   # that contains it is left as it is)
   parts <- gsub(paste0("\\b", e$phys, "\\b"), "_", parts, perl = TRUE)
+  if (numbered) {
+    lit <- lit[idx]
+  }
   text <- trimws(paste0(c(rbind(parts, c(lit, ""))), collapse = ""), "right")
   s <- eng$session$sql
   if (is.null(s$rel_opts)) {

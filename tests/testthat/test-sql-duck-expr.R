@@ -98,6 +98,7 @@ test_that("computed conditions match the R path: special missings, -0, padded st
     "case when y = 0 then .B end = .B",
     "x > '01jan1960'd and x < '00:00:03't",
     "c = 'a  ' or c < ' a'",
+    "(case when 'a ' is not missing then x else 2.5 end) is null and y < 7",
     "y"
   )
   stmts <- sprintf("create table t%d as select * from a where %s;", seq_along(conds), conds)

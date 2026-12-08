@@ -38,7 +38,8 @@
 sql_duck_expr_max <- 20000L
 
 # A computed condition `e` (a parsed WHERE expression) as list(sql, bad,
-# vars), or NULL when it is not covered.  `ref(e)`: the value of a column
+# params), its constants the parameters $1, $2, ... (sql_duck_param()), or
+# NULL when it is not covered.  `ref(e)`: the value of a column
 # reference (sql_duck_ref_num() / sql_duck_ref_chr()) or NULL; `items`: the
 # SELECT items (CALCULATED references).
 sql_duck_where_expr <- function(e, ref, items) {
@@ -46,6 +47,8 @@ sql_duck_where_expr <- function(e, ref, items) {
   cx$ref <- ref
   cx$items <- items
   cx$calc <- character()
+  cx$params <- list()
+  cx$pkeys <- character()
   r <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
   b <- if (!is.null(r)) sql_duck_bool(r)
   if (is.null(b)) {
@@ -54,7 +57,47 @@ sql_duck_where_expr <- function(e, ref, items) {
   if (nchar(b) + nchar(r$bad %||% "") > sql_duck_expr_max) {
     return(NULL)
   }
-  list(sql = b, bad = r$bad)
+  # (the parameters the text names, numbered again in order: a part of a
+  # value IS MISSING does not read is not in the text)
+  txt <- c(b, r$bad %||% "")
+  used <- unique(as.integer(unlist(regmatches(txt, gregexpr("(?<=\\$)[0-9]+", txt, perl = TRUE)))))
+  used <- sort(used)
+  if (!identical(used, seq_along(cx$params))) {
+    map <- integer(length(cx$params))
+    map[used] <- seq_along(used)
+    txt <- vapply(
+      txt,
+      function(t) {
+        m <- gregexpr("\\$[0-9]+", t)
+        regmatches(t, m) <- lapply(regmatches(t, m), function(s) {
+          paste0("$", map[as.integer(substring(s, 2L))])
+        })
+        t
+      },
+      "",
+      USE.NAMES = FALSE
+    )
+    b <- txt[1]
+    if (!is.null(r$bad)) {
+      r$bad <- txt[2]
+    }
+    cx$params <- cx$params[used]
+  }
+  list(sql = b, bad = r$bad, params = cx$params)
+}
+
+# A constant as the parameter $<k> of the query (the same value once): the
+# text of a condition is the same for other constants, so its prepared
+# statement is made once (sql_duck_get()).
+sql_duck_param <- function(cx, v, type) {
+  key <- if (is.character(v)) paste0("s", v) else sprintf("n%a", v)
+  k <- match(key, cx$pkeys)
+  if (is.na(k)) {
+    cx$pkeys <- c(cx$pkeys, key)
+    cx$params <- c(cx$params, list(v))
+    k <- length(cx$params)
+  }
+  sprintf("CAST($%d AS %s)", k, type)
 }
 
 # A number of a registered column: `col` its value, `m` its rank column
@@ -103,7 +146,7 @@ sql_duck_x <- function(e, cx) {
       ) {
         sql_duck_uncov()
       }
-      list(t = "num", v = sql_duck_lit_num(v), m = NULL, bad = NULL)
+      list(t = "num", v = sql_duck_param(cx, v, "DOUBLE"), m = NULL, bad = NULL)
     },
     missing = {
       code <- sas_miss_code(sas_missing(e$code))
@@ -117,7 +160,7 @@ sql_duck_x <- function(e, cx) {
       if (!is.character(v) || length(v) != 1L || !sql_duck_chr_ok(v)) {
         sql_duck_uncov()
       }
-      list(t = "chr", s = sql_duck_lit_chr(chr_rtrim(v)), bad = NULL)
+      list(t = "chr", s = sql_duck_param(cx, chr_rtrim(v), "VARCHAR"), bad = NULL)
     },
     unary = {
       a <- X(e$arg)
@@ -377,12 +420,6 @@ sql_duck_or <- function(...) {
   if (length(b) == 1L) b else paste0("(", paste(b, collapse = " OR "), ")")
 }
 
-# A double as a literal that DuckDB reads back exactly (17 significant
-# digits; -0 as -0).
-sql_duck_lit_num <- function(v) sprintf("CAST('%.17g' AS DOUBLE)", v)
-
-# A printable ASCII string as a literal.
-sql_duck_lit_chr <- function(s) paste0("'", gsub("'", "''", s, fixed = TRUE), "'")
 
 # SELECT items computed in R --------------------------------------------------
 # The SELECT items of a statement in DuckDB are evaluated by the R path's

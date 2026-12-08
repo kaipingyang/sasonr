@@ -226,8 +226,9 @@ sql_duck_route_chain <- function(eng, q) {
       if (is.null(g)) {
         return(NULL)
       }
-      # (constants written in the text: none of the attempt above)
-      params$v <- list()
+      # (its constants are the parameters $1, $2, ...: none of the attempt
+      # above)
+      params$v <- g$params
       where <- g$sql
       bad <- g$bad
       if (!is.null(bad)) {

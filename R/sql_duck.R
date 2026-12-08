@@ -131,7 +131,11 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
   # a table an earlier WHERE statement selected: its conditions and these
   # over the table it comes from (sql_duck_lineage()), no registration of its
   # own; otherwise the table itself
-  lin <- if (is.null(pred)) {
+  # (a computed condition reads the table's own registration: its
+  # parameters $1, $2, ... are not those of the conditions of a lineage)
+  lin <- if (is.null(conds)) {
+    NULL
+  } else if (is.null(pred)) {
     sql_duck_lineage(eng, src$name, d, vars)
   } else if (all(vars %in% pred$lin$vars)) {
     pred$lin
@@ -161,7 +165,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     if (is.null(g)) {
       return(NULL)
     }
-    own <- list(list(sql = g$sql, params = list()))
+    own <- list(list(sql = g$sql, params = g$params))
     own[[1]]$key <- sql_duck_cond_key(own[[1]])
   } else {
     cache <- sql_duck_cond_cache(eng$session$sql)
