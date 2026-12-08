@@ -781,7 +781,7 @@ sql_duck_forget <- function(session, name) {
   }
   if (isTRUE(e$on_duck) && !is.null(sql$con)) {
     sql_duck_release_stmts(sql, e$phys)
-    try(sql_duck_unregister(sql$con, e$phys), silent = TRUE)
+    try(sql_duck_unregister(sql$con, e$phys, sql), silent = TRUE)
   }
   # (the lineages that read it end: sql_duck_lineage(); the tables selected
   # from it let it go, so that its data frame and encoded columns are freed)
@@ -903,7 +903,7 @@ sql_duck_reg_entry <- function(eng, name, vars) {
       env_append_vec(sql, "pend_release", e$phys)
     } else {
       sql_duck_release_stmts(sql, e$phys)
-      try(sql_duck_unregister(sql_duck(eng), e$phys), silent = TRUE)
+      try(sql_duck_unregister(sql_duck(eng), e$phys, sql), silent = TRUE)
     }
   }
   # (registered with DuckDB by the next query, sql_duck_reg_wait(): the

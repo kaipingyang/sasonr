@@ -302,9 +302,38 @@ sql_duck_driver <- function() {
 sql_duck <- function(eng) {
   sql <- eng$session$sql
   if (is.null(sql$con)) {
-    sql$con <- DBI::dbConnect(sql_duck_driver())
+    # (the connection a closed session left, sql_duck_close(), or a new one)
+    drv <- sql_duck_driver()
+    con <- sql_duck_db$idle
+    sql_duck_db$idle <- NULL
+    if (is.null(con) || !identical(sql_duck_db$idle_drv, drv) || !DBI::dbIsValid(con)) {
+      con <- DBI::dbConnect(drv)
+    }
+    sql$con <- con
   }
   sql$con
+}
+
+# Unregister every frame session SQL environment `sql` registered on `con`:
+# TRUE when none is left.
+sql_duck_unregister_all <- function(sql, con) {
+  live <- sql$live
+  if (is.null(live)) {
+    return(TRUE)
+  }
+  for (nm in ls(live, all.names = TRUE, sorted = FALSE)) {
+    ok <- tryCatch(
+      {
+        sql_duck_unregister(con, nm, sql)
+        TRUE
+      },
+      error = function(e) FALSE
+    )
+    if (!ok) {
+      return(FALSE)
+    }
+  }
+  length(ls(live, all.names = TRUE)) == 0L
 }
 
 # The result of query `sql` (with the values `params` of its `?`) as a data
@@ -405,15 +434,22 @@ sql_duck_api <- function() {
 # about as much as the registration).  Without that call (another version of
 # duckdb): duckdb_register().
 sql_duck_register <- function(s, con, name, df) {
+  # (the names registered and not unregistered yet: sql_duck_close())
+  if (is.null(s$live)) {
+    s$live <- new.env(parent = emptyenv())
+  }
   api <- sql_duck_api()
   if (is.null(api$register)) {
-    return(duckdb::duckdb_register(con, name, df))
+    duckdb::duckdb_register(con, name, df)
+    assign(name, TRUE, envir = s$live)
+    return(invisible(TRUE))
   }
   if (is.null(s$reg_opts)) {
     s$reg_opts <- api$convert(con@convert_opts, experimental = FALSE)
   }
   sql_duck_register_check(df)
   api$register(con@conn_ref, enc2utf8(name), df, s$reg_opts, FALSE)
+  assign(name, TRUE, envir = s$live)
   invisible(TRUE)
 }
 
@@ -440,12 +476,16 @@ sql_duck_register_check <- function(df) {
   invisible()
 }
 
-sql_duck_unregister <- function(con, name) {
+sql_duck_unregister <- function(con, name, s = NULL) {
   api <- sql_duck_api()
   if (is.null(api$unregister)) {
-    return(duckdb::duckdb_unregister(con, name))
+    duckdb::duckdb_unregister(con, name)
+  } else {
+    api$unregister(con@conn_ref, enc2utf8(name))
   }
-  api$unregister(con@conn_ref, enc2utf8(name))
+  if (!is.null(s$live) && exists(name, envir = s$live, inherits = FALSE)) {
+    rm(list = name, envir = s$live)
+  }
   invisible(TRUE)
 }
 
@@ -470,18 +510,31 @@ sql_duck_release_stmts <- function(s, phys = NULL) {
 }
 
 # `sql`: the SQL back-end environment of a session.
-sql_duck_close <- function(sql) {
+#
+# `reuse`: the connection, once every frame the session registered is
+# unregistered, is kept for the next session that opens one (at most one
+# kept; opening a connection costs a few ms, as much as the queries of a
+# short program).  Not from a finalizer (garbage collection may run inside a
+# DuckDB call).
+sql_duck_close <- function(sql, reuse = FALSE) {
   sql_duck_release_stmts(sql)
   sql$stmts <- NULL
   sql$opts <- NULL
   sql$reg_opts <- NULL
   if (!is.null(sql$con)) {
-    # (a connection closed already, by garbage collection: no warning)
-    if (DBI::dbIsValid(sql$con)) {
-      try(DBI::dbDisconnect(sql$con), silent = TRUE)
-    }
+    con <- sql$con
     sql$con <- NULL
+    # (a connection closed already, by garbage collection: no warning)
+    if (DBI::dbIsValid(con)) {
+      if (!(reuse && is.null(sql_duck_db$idle) && sql_duck_unregister_all(sql, con))) {
+        try(DBI::dbDisconnect(con), silent = TRUE)
+      } else {
+        sql_duck_db$idle <- con
+        sql_duck_db$idle_drv <- sql_duck_db$drv
+      }
+    }
   }
+  sql$live <- NULL
   # (also the entries named but not registered yet: sql_duck_reg_wait())
   sql$reg <- NULL
   sql$reg_wait <- NULL

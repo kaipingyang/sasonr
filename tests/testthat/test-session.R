@@ -187,18 +187,20 @@ test_that("the SQL connection is opened on first use and closed with the session
   sas_session_close(s)
   expect_null(s$sql$con)
   expect_false(DBI::dbIsValid(con))
-  # a throw-away session closes its connection when the run ends
+  # a throw-away session gives its connection up when the run ends: kept,
+  # without its frames, for the next session (sql_duck_close())
   seen <- NULL
   orig <- sasonr:::sql_duck_close
-  local_mocked_bindings(sql_duck_close = function(sql) {
+  local_mocked_bindings(sql_duck_close = function(sql, reuse = FALSE) {
     if (!is.null(sql$con)) {
       seen <<- sql$con
     }
-    orig(sql)
+    orig(sql, reuse = reuse)
   })
   sas_run("data a; x = 1; run; proc sql; create table b as select count(x) as t from a; quit;")
   expect_false(is.null(seen))
-  expect_false(DBI::dbIsValid(seen))
+  expect_identical(sasonr:::sql_duck_db$idle, seen)
+  expect_true(DBI::dbIsValid(seen))
 })
 
 test_that("function-layer calls outside a run have no hidden state", {

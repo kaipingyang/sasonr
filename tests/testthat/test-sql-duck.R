@@ -668,6 +668,43 @@ test_that("a session's DuckDB connection runs on one thread", {
   expect_equal(as.numeric(th), 1)
 })
 
+test_that("a throw-away session leaves its connection, without its frames, to the next", {
+  w <- list(a = duck_table(50, seed = 24))
+  code <- "proc sql; create table b as select * from a where y > 0; quit;"
+  duck_run(code, w)
+  con <- sql_duck_db$idle
+  expect_false(is.null(con))
+  # (every frame the session registered is unregistered)
+  v <- DBI::dbGetQuery(con, "SELECT view_name FROM duckdb_views() WHERE NOT internal")
+  expect_identical(nrow(v), 0L)
+  # the next session takes it, and leaves it again
+  n <- 0L
+  connect <- DBI::dbConnect
+  local_mocked_bindings(
+    dbConnect = function(drv, ...) {
+      n <<- n + 1L
+      connect(drv, ...)
+    },
+    .package = "DBI"
+  )
+  r1 <- duck_run(code, w)
+  expect_identical(n, 0L)
+  expect_identical(sql_duck_db$idle, con)
+  # (a session kept open has its own: the kept one, then a new one)
+  s1 <- sas_session(w)
+  s2 <- sas_session(w)
+  withr::defer({
+    sas_session_close(s1)
+    sas_session_close(s2)
+  })
+  duck_run(code, list(), session = s1)
+  duck_run(code, list(), session = s2)
+  expect_identical(s1$sql$con, con)
+  expect_identical(n, 1L)
+  expect_null(sql_duck_db$idle)
+  expect_same_paths(code, w)
+})
+
 test_that("a table selected by WHERE takes over the encoded columns of the table read", {
   a <- duck_table(200, seed = 23)
   code <- paste(

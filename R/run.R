@@ -2268,7 +2268,7 @@ sas_run <- function(
   if (is.null(session)) {
     # a throw-away session, closed (SQL connection) when the run ends
     session <- SasSession$new()
-    on.exit(session$close(), add = TRUE)
+    on.exit(session$close(reuse = TRUE), add = TRUE)
   } else {
     check_session(session)
   }

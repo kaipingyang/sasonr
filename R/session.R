@@ -144,8 +144,9 @@ SasSession <- R6::R6Class(
     },
 
     # Close the SQL back-end connection (it is reopened on demand).
-    close = function() {
-      sql_duck_close(self$sql)
+    # @param reuse Keep the connection for the next session (sql_duck_close()).
+    close = function(reuse = FALSE) {
+      sql_duck_close(self$sql, reuse = reuse)
       # the subscribers drop what they keep for the session (ide_hooks.R)
       session_emit("session_closed", self)
       invisible(self)

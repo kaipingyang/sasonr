@@ -183,7 +183,7 @@ sql_duck_flush <- function(eng) {
   on.exit(
     for (phys in rel) {
       sql_duck_release_stmts(s, phys)
-      try(sql_duck_unregister(s$con, phys), silent = TRUE)
+      try(sql_duck_unregister(s$con, phys, s), silent = TRUE)
     },
     add = TRUE
   )
