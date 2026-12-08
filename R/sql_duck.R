@@ -671,6 +671,9 @@ sql_duck_pair_order <- function(a, b, n) {
     }
     return(list(o = NULL, dup = FALSE))
   }
+  if (length(a) && min(a) < 1L) {
+    rlang::abort("internal error: a PROC SQL DuckDB join returned a row its table does not have")
+  }
   p <- integer(n)
   p[a] <- seq_along(a)
   if (length(p) != n) {

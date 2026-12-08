@@ -499,6 +499,9 @@ sql_duck_pos_match <- function(r, pos) {
   if (!length(pos) || is.unsorted(pos, strictly = TRUE)) {
     return(match(r, pos))
   }
+  if (pos[1L] < 1L) {
+    rlang::abort("internal error: a PROC SQL DuckDB lineage has a row number below 1")
+  }
   at <- integer(pos[length(pos)])
   at[pos] <- seq_along(pos)
   k <- at[r]

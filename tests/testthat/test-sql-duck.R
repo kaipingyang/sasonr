@@ -828,6 +828,7 @@ test_that("join pairs are put in the order of a row number, then the other", {
   expect_identical(sql_duck_pair_order(integer(), integer(), 3L), list(o = NULL, dup = FALSE))
   expect_error(sql_duck_pair_order(6L, 1L, 5L), "internal error")
   expect_error(sql_duck_pair_order(c(6L, 1L), c(1L, 1L), 5L), "internal error")
+  expect_error(sql_duck_pair_order(c(2L, 0L), c(1L, 1L), 5L), "internal error")
 })
 
 test_that("the SQL of a condition is cached by column encoding, operator and constant", {
