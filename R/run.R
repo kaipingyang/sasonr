@@ -707,8 +707,11 @@ engine_exec_steps <- function(eng, text, line) {
       sql_duck_flush(eng)
     }
     # the DuckDB registrations of the WORK members the last step replaced or
-    # deleted are released (sql_duck.R)
-    sql_duck_sweep(eng$session)
+    # deleted are released (sql_duck.R); a PROC SQL statement releases those
+    # of the members it replaces or drops itself (sql_store(), DROP)
+    if (!identical(step$type, "sql")) {
+      sql_duck_sweep(eng$session)
+    }
     work_out_sweep(eng$session)
     # a PROC SORT or PRINT step runs as its R call gives it (proc_api.R)
     if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) {

@@ -127,7 +127,12 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     params$v <- list()
     list(sql = sql_duck_cond_sql(c, e$cols[[c$var]], params), params = unname(params$v))
   })
-  all_conds <- vctrs::vec_unique(c(lin$conds, own))
+  # the conditions of the lineage and the new ones, each once (by its text
+  # and constants: sql_duck_cond_key())
+  okeys <- vapply(own, sql_duck_cond_key, "")
+  new <- !duplicated(okeys) & !okeys %in% lin$keys
+  all_conds <- c(lin$conds, own[new])
+  keys <- c(lin$keys, okeys[new])
   list(
     kind = "where",
     table = src$name,
@@ -146,8 +151,38 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     root = e,
     root_name = root,
     pos = lin$pos,
-    conds = all_conds
+    conds = all_conds,
+    keys = keys,
+    # (the columns of the table read its conditions name: their values must
+    # be the root's, sql_duck_passthrough())
+    vars = vars
   )
+}
+
+# A condition as one string: its SQL and its constants (doubles exactly, as
+# hexadecimal; character constants are printable ASCII, sql_duck_chr_ok()).
+sql_duck_cond_key <- function(c) {
+  p <- vapply(c$params, function(v) if (is.character(v)) v else sprintf("%a", v), "")
+  paste(c(c$sql, p), collapse = "\001")
+}
+
+# Whether the columns `vars` of the table of registration entry `e` hold the
+# values of its root at the rows of its lineage (the rows a condition on them
+# selects are then those of the same condition on the root).  Checked once
+# per column, when a statement first needs it: a table selected by WHERE
+# holds the values of the table read in its pass-through columns, but those
+# are compared, not assumed (sql_duck_reg_adopt()).
+sql_duck_passthrough <- function(e, vars) {
+  src <- e$src
+  if (is.null(src) || !all(vars %in% src$vars)) {
+    return(FALSE)
+  }
+  ok <- e$pt
+  for (v in setdiff(vars, names(ok))) {
+    ok[[v]] <- identical(e$df[[v]], vctrs::vec_slice(src$root$df[[v]], src$pos))
+  }
+  e$pt <- ok
+  all(unlist(ok[vars]))
 }
 
 # At most this many conditions select a table from the table it comes from;
@@ -175,7 +210,7 @@ sql_duck_lineage <- function(eng, name, d, vars) {
     e$lin <- NULL
     return(NULL)
   }
-  if (!all(vars %in% lin$vars)) {
+  if (!sql_duck_passthrough(e, vars)) {
     return(NULL)
   }
   lin
@@ -503,7 +538,7 @@ sql_duck_rows <- function(eng, plan, rel) {
   r <- eng$sql_duck_given %||% sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params)$r0)
   # (positions in the table the lineage reads: the rows of the table read
   # are those positions of its own rows)
-  keep <- if (is.null(plan$pos)) r else match(r, plan$pos)
+  keep <- if (is.null(plan$pos)) r else sql_duck_pos_match(r, plan$pos)
   if (anyNA(keep)) {
     rlang::abort(
       "internal error: the PROC SQL DuckDB lineage selects a row its table does not have"
@@ -790,14 +825,9 @@ sql_duck_reg_adopt <- function(eng, name, plan, pos) {
   ) {
     return(invisible())
   }
-  src <- r$df
-  vars <- intersect(names(d), names(src))
-  same <- vapply(
-    vars,
-    function(v) identical(d[[v]], vctrs::vec_slice(src[[v]], pos)),
-    logical(1)
-  )
-  vars <- vars[same]
+  # (the columns that may hold the root's values: compared when a statement
+  # needs them, sql_duck_passthrough())
+  vars <- intersect(names(d), names(r$df))
   if (!length(vars)) {
     return(invisible())
   }
@@ -807,9 +837,17 @@ sql_duck_reg_adopt <- function(eng, name, plan, pos) {
   e$cols <- list()
   e$vecs <- list(r0 = seq_len(nrow(d)))
   e$phys <- NULL
-  e$take <- list(root = r, pos = pos, vars = vars)
+  e$src <- list(root = r, pos = pos, vars = vars)
+  e$take <- TRUE
   e$lin <- if (!isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max) {
-    list(root = r, root_name = plan$root_name, pos = pos, conds = plan$conds, vars = vars)
+    list(
+      root = r,
+      root_name = plan$root_name,
+      pos = pos,
+      conds = plan$conds,
+      keys = plan$keys,
+      vars = vars
+    )
   }
   assign(name, e, envir = reg)
   sql <- session$sql
@@ -822,12 +860,12 @@ sql_duck_reg_adopt <- function(eng, name, plan, pos) {
 # of its pass-through columns that its root has registered
 # (sql_duck_reg_adopt()), once.
 sql_duck_reg_take <- function(e) {
-  tk <- e$take
   e$take <- NULL
+  tk <- e$src
   r <- tk$root
   for (v in intersect(tk$vars, names(r$cols))) {
     info <- r$cols[[v]]
-    if (!isTRUE(info$ok)) {
+    if (!isTRUE(info$ok) || !sql_duck_passthrough(e, v)) {
       next
     }
     j <- length(e$cols) + 1L

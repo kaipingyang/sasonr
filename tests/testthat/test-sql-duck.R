@@ -770,6 +770,49 @@ test_that("a chain of WHERE statements is linear in its length", {
   expect_lt(t4 / t1, 16)
 })
 
+test_that("a column of a selected table is used through its lineage only when it holds the root's values", {
+  root <- new.env(parent = emptyenv())
+  root$df <- tibble::tibble(x = c(1, 2, 3, 4), y = c(5, 6, 7, 8))
+  e <- new.env(parent = emptyenv())
+  # y was changed after the selection: not the root's values
+  e$df <- tibble::tibble(x = c(2, 4), y = c(0, 8))
+  e$src <- list(root = root, pos = c(2L, 4L), vars = c("x", "y"))
+  expect_true(sql_duck_passthrough(e, "x"))
+  expect_false(sql_duck_passthrough(e, "y"))
+  expect_false(sql_duck_passthrough(e, c("x", "y")))
+  # each column compared once
+  expect_identical(e$pt, list(x = TRUE, y = FALSE))
+  expect_false(sql_duck_passthrough(e, "z"))
+  # end to end: a table changed after its selection is read itself
+  a <- duck_table(100, seed = 44)
+  code <- paste(
+    "proc sql;",
+    "create table t1 as select * from a where x >= 0;",
+    "update t1 set y = y + 1;",
+    "create table t2 as select * from t1 where y > 1;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_same_paths(code, list(a = a))
+})
+
+test_that("the rows of a lineage are found in one pass over sorted row numbers", {
+  pos <- c(2L, 5L, 7L, 11L)
+  expect_identical(sql_duck_pos_match(c(2L, 7L, 11L), pos), c(1L, 3L, 4L))
+  expect_identical(sql_duck_pos_match(integer(), pos), integer())
+  expect_identical(sql_duck_pos_match(c(1L, 5L, 6L, 12L), pos), c(NA, 2L, NA, NA))
+  # (not in increasing order: match())
+  expect_identical(sql_duck_pos_match(c(5L, 2L), c(5L, 2L)), c(1L, 2L))
+})
+
+test_that("a condition repeated over a lineage is kept once, constants compared exactly", {
+  k <- function(sql, ...) sql_duck_cond_key(list(sql = sql, params = list(...)))
+  expect_identical(k("c1 > ?", 1), k("c1 > ?", 1))
+  expect_false(identical(k("c1 > ?", 0), k("c1 > ?", -0)))
+  expect_false(identical(k("c1 > ?", 0.3), k("c1 > ?", 0.1 + 0.2)))
+  expect_false(identical(k("c1 = ?", "a"), k("c1 = ?", "a ")))
+})
+
 # the DuckDB queries a program makes
 duck_queries <- function(code, work) {
   sqls <- character()

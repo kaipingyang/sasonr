@@ -80,7 +80,14 @@ sql_duck_defer <- function(eng, st) {
     slot <- length(eng$events)
   }
   lin <- if (!isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max) {
-    list(root = r, root_name = plan$root_name, pos = NULL, conds = plan$conds, vars = out)
+    list(
+      root = r,
+      root_name = plan$root_name,
+      pos = NULL,
+      conds = plan$conds,
+      keys = plan$keys,
+      vars = out
+    )
   }
   if (is.null(s$pend_tab)) {
     s$pend_tab <- new.env(parent = emptyenv())
@@ -132,8 +139,8 @@ sql_duck_flush <- function(eng) {
         !is.null(d) &&
         identical(e$addr, rlang::obj_address(d)) &&
         identical(e$lin$root, rec$src_lin$root) &&
-        identical(e$lin$conds, rec$src_lin$conds) &&
-        all(rec$src_lin$vars %in% e$lin$vars)
+        identical(e$lin$keys, rec$src_lin$keys) &&
+        sql_duck_passthrough(e, plan$vars)
       if (ok) {
         plan$pos <- e$lin$pos
         plan$n <- nrow(d)
@@ -221,4 +228,17 @@ sql_duck_run_rows <- function(eng, plans) {
 sql_duck_rows_sorted <- function(r) {
   r <- vctrs::vec_cast(r, integer())
   if (is.unsorted(r)) sort(r, method = "radix") else r
+}
+
+# The places of the row numbers `r` in the row numbers `pos`, both in
+# increasing order (the rows of a lineage, sql_duck_rows()): one pass over
+# both, NA where `r` has a number `pos` does not.
+sql_duck_pos_match <- function(r, pos) {
+  if (is.unsorted(pos, strictly = TRUE)) {
+    return(match(r, pos))
+  }
+  k <- findInterval(r, pos)
+  k[k == 0L] <- NA_integer_
+  k[pos[k] != r] <- NA_integer_
+  k
 }
