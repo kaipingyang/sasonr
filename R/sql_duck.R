@@ -502,9 +502,8 @@ sql_duck_rows <- function(eng, plan, rel) {
       "internal error: the PROC SQL DuckDB lineage selects a row its table does not have"
     )
   }
-  # (kept for the registration of the new table: sql_duck_reg_slice(),
+  # (the rows in the root, kept for the new table's entry:
   # sql_duck_reg_adopt())
-  eng$sql_duck_keep <- keep
   eng$sql_duck_pos <- r
   keep
 }
@@ -715,9 +714,12 @@ sql_duck_reg_entry <- function(eng, name, vars) {
     sql$reg_live <- sql$reg_live + 1L
     env_append_vec(sql, "reg_queue", name)
   }
+  # (the columns of a table selected by WHERE are taken over from the table
+  # it was selected from when it is first registered: sql_duck_reg_adopt())
+  if (is.null(e$phys) && !is.null(e$take)) {
+    sql_duck_reg_take(e)
+  }
   new <- setdiff(vars, names(e$cols))
-  # (columns taken over from the table it was selected from wait in the
-  # entry until it is first registered: sql_duck_reg_slice())
   if (length(new) == 0L && !is.null(e$phys)) {
     return(e)
   }
@@ -746,82 +748,34 @@ sql_duck_reg_entry <- function(eng, name, vars) {
   e
 }
 
-# The registration of a table a WHERE statement selects from WORK member
-# `from` (rows `keep`, the new data frame `df`), from that member's
-# registration: each registered column the new table holds unchanged (the
-# values of those rows, as the R path stored them) takes the encoded values
-# of those rows; the encoding of a subset is the subset of the encoding
-# (trailing blanks removed per value, missing-value ranks per value, no new
-# byte, NA or subnormal).  Nothing is registered with DuckDB here: the
-# columns wait in the new member's entry until a statement reads it
-# (sql_duck_reg_entry()).  NULL when nothing can be taken over.
-sql_duck_reg_slice <- function(eng, from, keep, df) {
-  e <- eng$session$sql$reg[[from]]
-  if (is.null(e) || is.null(keep) || is.null(e$df) || nrow(df) != length(keep)) {
-    return(NULL)
-  }
-  src <- e$df
-  cols <- list()
-  vecs <- list(r0 = seq_len(length(keep)))
-  for (v in intersect(names(e$cols), names(df))) {
-    info <- e$cols[[v]]
-    if (!isTRUE(info$ok) || !identical(df[[v]], vctrs::vec_slice(src[[v]], keep))) {
-      next
-    }
-    j <- length(cols) + 1L
-    vecs[[paste0("c", j)]] <- vctrs::vec_slice(e$vecs[[paste0("c", info$j)]], keep)
-    if (info$mc) {
-      vecs[[paste0("m", j)]] <- vctrs::vec_slice(e$vecs[[paste0("m", info$j)]], keep)
-    }
-    info$j <- j
-    cols[[v]] <- info
-  }
-  if (!length(cols)) NULL else list(cols = cols, vecs = vecs)
-}
-
-# Give WORK member `name`, just stored, the registration columns of
-# sql_duck_reg_slice() (`slice`) and the lineage of the WHERE statement that
-# selected it (sql_duck_lineage(); `plan`: its plan, `pos`: the positions of
-# its rows in the plan's root).
-sql_duck_reg_adopt <- function(eng, name, slice, plan = NULL, pos = NULL) {
+# The table a WHERE statement (`plan`) selected, just stored as WORK member
+# `name`: its rows are rows `pos` of the plan's root (the registered table
+# the query read).  Its entry records, in one check per column, the columns
+# that hold the root's values of those rows unchanged (pass-through columns,
+# attributes included):
+# - `take`: the root entry, the positions and those columns, from which the
+#   encoded columns of the new table are taken when a statement first
+#   registers it (sql_duck_reg_take(); the encoding of a subset is the subset
+#   of the encoding: trailing blanks removed per value, missing-value ranks
+#   per value, no new byte, NA or subnormal);
+# - `lin`: its lineage (sql_duck_lineage()), while the conditions that
+#   select it stay within sql_duck_lineage_max.
+# Nothing is registered with DuckDB here.
+sql_duck_reg_adopt <- function(eng, name, plan, pos) {
   session <- eng$session
   d <- get0(name, envir = session$work, inherits = FALSE)
   reg <- sql_duck_reg(session)
-  if (is.null(d) || !is.null(reg[[name]]) || grepl(".", name, fixed = TRUE)) {
-    return(invisible())
-  }
-  lin <- sql_duck_lineage_new(plan, pos, d)
-  if (is.null(slice) && is.null(lin)) {
-    return(invisible())
-  }
-  e <- new.env(parent = emptyenv())
-  e$addr <- rlang::obj_address(d)
-  e$df <- d
-  e$cols <- slice$cols %||% list()
-  e$vecs <- slice$vecs %||% list(r0 = seq_len(nrow(d)))
-  e$phys <- NULL
-  e$lin <- lin
-  assign(name, e, envir = reg)
-  sql <- session$sql
-  sql$reg_live <- sql$reg_live + 1L
-  env_append_vec(sql, "reg_queue", name)
-  invisible()
-}
-
-# The lineage of table `d` that a WHERE statement (`plan`) selected: the
-# columns of `d` that hold the values of the plan's root at the positions
-# `pos` (pass-through columns, attributes included), or NULL.
-sql_duck_lineage_new <- function(plan, pos, d) {
   r <- plan$root
   if (
-    is.null(r) ||
-      isTRUE(r$dead) ||
+    is.null(d) ||
+      !is.null(reg[[name]]) ||
+      grepl(".", name, fixed = TRUE) ||
+      is.null(r) ||
       is.null(r$df) ||
       !is.integer(pos) ||
-      length(pos) != nrow(d) ||
-      length(plan$conds) > sql_duck_lineage_max
+      length(pos) != nrow(d)
   ) {
-    return(NULL)
+    return(invisible())
   }
   src <- r$df
   vars <- intersect(names(d), names(src))
@@ -830,8 +784,46 @@ sql_duck_lineage_new <- function(plan, pos, d) {
     function(v) identical(d[[v]], vctrs::vec_slice(src[[v]], pos)),
     logical(1)
   )
-  if (!any(same)) {
-    return(NULL)
+  vars <- vars[same]
+  if (!length(vars)) {
+    return(invisible())
   }
-  list(root = r, root_name = plan$root_name, pos = pos, conds = plan$conds, vars = vars[same])
+  e <- new.env(parent = emptyenv())
+  e$addr <- rlang::obj_address(d)
+  e$df <- d
+  e$cols <- list()
+  e$vecs <- list(r0 = seq_len(nrow(d)))
+  e$phys <- NULL
+  e$take <- list(root = r, pos = pos, vars = vars)
+  e$lin <- if (!isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max) {
+    list(root = r, root_name = plan$root_name, pos = pos, conds = plan$conds, vars = vars)
+  }
+  assign(name, e, envir = reg)
+  sql <- session$sql
+  sql$reg_live <- sql$reg_live + 1L
+  env_append_vec(sql, "reg_queue", name)
+  invisible()
+}
+
+# Before the first registration of entry `e`: take over the encoded columns
+# of its pass-through columns that its root has registered
+# (sql_duck_reg_adopt()), once.
+sql_duck_reg_take <- function(e) {
+  tk <- e$take
+  e$take <- NULL
+  r <- tk$root
+  for (v in intersect(tk$vars, names(r$cols))) {
+    info <- r$cols[[v]]
+    if (!isTRUE(info$ok)) {
+      next
+    }
+    j <- length(e$cols) + 1L
+    e$vecs[[paste0("c", j)]] <- vctrs::vec_slice(r$vecs[[paste0("c", info$j)]], tk$pos)
+    if (info$mc) {
+      e$vecs[[paste0("m", j)]] <- vctrs::vec_slice(r$vecs[[paste0("m", info$j)]], tk$pos)
+    }
+    info$j <- j
+    e$cols[[v]] <- info
+  }
+  invisible()
 }
