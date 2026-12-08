@@ -616,12 +616,14 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
   # part of the rule cost more to plan than the join itself): the pairs in the
   # SAS order, and the check on the pairs returned (sql_duck_join_check()).
   if (plan$type == "inner" || !isTRUE(st$known)) {
-    # (the order of row numbers: the pairs as DuckDB makes them, put in
-    # order in R, sql_duck_pair_order(); DuckDB sorts on one thread, R places
-    # each pair by its row number in one pass when that row number is unique)
+    # (the order of row numbers: the pairs as DuckDB makes them, in any
+    # order, put in the total order of (row number, other row number) in R,
+    # sql_duck_pair_order(): a sort in DuckDB costs more than one pass that
+    # places each pair by its row number when that row number is unique)
     res <- sql_duck_get(eng, paste0("SELECT l.r0 AS lr, r.r0 AS rr FROM ", plan$from))
     lr <- vctrs::vec_cast(res$lr, integer())
     rr <- vctrs::vec_cast(res$rr, integer())
+    res <- NULL
     probe_r <- isTRUE(st$known) && identical(st$probe, "r")
     po <- if (probe_r) {
       sql_duck_pair_order(rr, lr, plan$n[2])
@@ -680,6 +682,7 @@ sql_duck_pair_order <- function(a, b, n) {
     rlang::abort("internal error: a PROC SQL DuckDB join returned a row its table does not have")
   }
   o <- p[p != 0L]
+  p <- NULL
   if (length(o) == length(a)) {
     return(list(o = o, dup = FALSE))
   }
