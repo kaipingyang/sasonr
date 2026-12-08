@@ -154,23 +154,29 @@ sql_duck_flush_one <- function(eng, rec, plan, rows) {
   ok <- FALSE
   on.exit({
     new <- eng$events
-    eng$events <- saved
+    # (one reference to the events, so that the slot is filled in place: a
+    # copy of the log per statement would be work n^2 in its length)
+    eng$events <- NULL
+    events <- saved
+    saved <- NULL
     if (ok) {
       if (
         length(new) != length(rec$slot) ||
           (length(new) && !identical(new[[1]]$id, "sql.table_created"))
       ) {
+        eng$events <- events
         rlang::abort(
           "internal error: a deferred PROC SQL statement wrote other log messages than its NOTE"
         )
       }
       if (length(new)) {
-        old <- eng$events[[rec$slot]]
+        old <- events[[rec$slot]]
         ev <- new[[1]]
         ev[c("seq", "step", "phase", "src")] <- old[c("seq", "step", "phase", "src")]
-        eng$events[[rec$slot]] <- ev
+        events[[rec$slot]] <- ev
       }
     }
+    eng$events <- events
   })
   if (is.null(plan)) {
     # (planned again: the statement queries DuckDB itself)
