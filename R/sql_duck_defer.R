@@ -121,26 +121,7 @@ sql_duck_defer_commit <- function(eng, st, chk) {
   # the place of the statement's log messages: an event replaced at the
   # flush by what the statement writes (its NOTE; an ERROR, the NOTE of
   # the NOEXEC option)
-  # (the event as log_emit() records it, without its rendering; made before
-  # env_append() takes the events)
-  slot <- length(eng$events) + 1L
-  env_append(
-    eng,
-    "events",
-    list(
-      seq = slot,
-      step = eng$step_no %||% 0L,
-      phase = log_phase_of(eng),
-      kind = "note",
-      id = "raw",
-      args = list(),
-      at = NULL,
-      places = NULL,
-      text = sql_duck_pending_text,
-      src = vctrs::vec_cast(eng$src_line %||% 0L, integer())
-    )
-  )
-  slot <- length(eng$events)
+  slot <- log_place_reserve(eng, sql_duck_pending_text)
   lin <- if (!isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max) {
     list(
       root = r,
@@ -217,7 +198,7 @@ sql_duck_flush <- function(eng) {
     # an ERROR of a statement of the run before it; never the state the
     # engine reached after it, sql_duck_defer())
     if (!is.null(err) || isTRUE(rec$noexec)) {
-      out[[i]] <- sql_duck_capture(eng, function() sql_duck_not_executed(eng))$events
+      out[[i]] <- log_capture(eng, function() sql_duck_not_executed(eng))$events
       skipped <- TRUE
       next
     }
@@ -244,7 +225,13 @@ sql_duck_flush <- function(eng) {
     err <- r$error
     skipped <- FALSE
   }
-  sql_duck_fill_slots(eng, vapply(recs, `[[`, 1L, "slot"), out)
+  log_places_fill(
+    eng,
+    vapply(recs, `[[`, 1L, "slot"),
+    out,
+    sql_duck_pending_text,
+    own_phase = "sql.not_executed"
+  )
   # (a last statement that was not executed left the engine where
   # engine_exec_steps() leaves a skipped statement: before compiling)
   # (one whose ERROR was handled: where the statement ran)
@@ -267,16 +254,6 @@ sql_duck_not_executed <- function(eng) {
   }
 }
 
-# The events `f()` writes, kept apart from the log: list(events, error).
-sql_duck_capture <- function(eng, f) {
-  saved <- eng$events
-  eng$events <- list()
-  on.exit({
-    eng$events <- saved
-  })
-  err <- f()
-  list(events = eng$events, error = err)
-}
 
 # One statement of a run, as sql_stmt_create() runs it when it is read:
 # list(events, error), its log messages and the ERROR it raised.
@@ -295,7 +272,7 @@ sql_duck_flush_one <- function(eng, rec, plan, rows) {
     NULL
   }
   if (!identical(eng$on_error, "sas")) {
-    r <- sql_duck_capture(eng, run)
+    r <- log_capture(eng, run)
     sql_duck_check_note(r$events)
     return(r)
   }
@@ -315,7 +292,7 @@ sql_duck_flush_one <- function(eng, rec, plan, rows) {
     engine_step_error(eng, e, rec$text, sql = TRUE)
     e
   }
-  r <- sql_duck_capture(eng, function() {
+  r <- log_capture(eng, function() {
     tryCatch(run(), sasonr_syntax_error = handle, sasonr_runtime_error = handle)
   })
   if (is.null(r$error)) {
@@ -334,84 +311,6 @@ sql_duck_check_note <- function(events) {
   invisible()
 }
 
-# Put the events `out[[i]]` in the place of event `slots[i]` of the log: the
-# events from the first slot on are rebuilt once (their numbers, and the
-# numbers of the messages for the step as a whole, follow).
-sql_duck_fill_slots <- function(eng, slots, out) {
-  ev <- eng$events
-  # (one reference to the events, so that they are changed in place)
-  eng$events <- NULL
-  on.exit(eng$events <- ev)
-  for (k in seq_along(slots)) {
-    if (!identical(ev[[slots[k]]]$text, sql_duck_pending_text)) {
-      rlang::abort("internal error: the log place of a deferred PROC SQL statement moved")
-    }
-  }
-  if (all(lengths(out) == 1L)) {
-    # one event in each place (the common case): no event moves
-    for (k in seq_along(slots)) {
-      old <- ev[[slots[k]]]
-      e <- out[[k]][[1]]
-      keep <- if (identical(e$id, "sql.not_executed")) {
-        c("seq", "step", "src")
-      } else {
-        c("seq", "step", "phase", "src")
-      }
-      e[keep] <- old[keep]
-      ev[[slots[k]]] <- e
-    }
-    return(invisible())
-  }
-  # (an ERROR: the events from the first place on are numbered again)
-  first <- slots[1]
-  n <- length(ev)
-  tail <- ev[first:n]
-  ev <- ev[seq_len(first - 1L)]
-  is_slot <- (first:n) %in% slots
-  pieces <- vector("list", length(tail))
-  k <- 0L
-  for (j in seq_along(tail)) {
-    if (is_slot[j]) {
-      k <- k + 1L
-      old <- tail[[j]]
-      if (!identical(old$text, sql_duck_pending_text)) {
-        rlang::abort("internal error: the log place of a deferred PROC SQL statement moved")
-      }
-      pieces[[j]] <- lapply(out[[k]], function(e) {
-        # (written where the statement was read)
-        keep <- if (identical(e$id, "sql.not_executed")) {
-          c("step", "src")
-        } else {
-          c("step", "phase", "src")
-        }
-        e[keep] <- old[keep]
-        e
-      })
-    } else {
-      pieces[[j]] <- list(tail[[j]])
-    }
-  }
-  len <- lengths(pieces)
-  # the new number of each old event from the first slot on
-  newpos <- first - 1L + cumsum(len)
-  new <- unlist(pieces, recursive = FALSE)
-  for (j in seq_along(new)) {
-    new[[j]]$seq <- first - 1L + j
-  }
-  ses <- eng$program$step_end_seq
-  if (length(ses)) {
-    m <- ses >= first
-    if (any(m)) {
-      if (any(is_slot[ses[m] - first + 1L])) {
-        rlang::abort("internal error: a deferred PROC SQL statement's place is a step message")
-      }
-      ses[m] <- newpos[ses[m] - first + 1L]
-      eng$program$step_end_seq <- ses
-    }
-  }
-  ev <- c(ev, new)
-  invisible()
-}
 
 # The rows (positions in each plan's root, in order) of WHERE plans `plans`:
 # one query per root.
@@ -612,10 +511,8 @@ sql_duck_assert_no_pending <- function(eng) {
       "internal error: PROC SQL statements still wait for their run at the end of the program"
     )
   }
-  for (ev in eng$events) {
-    if (identical(ev$text, sql_duck_pending_text)) {
-      rlang::abort("internal error: the log place of a deferred PROC SQL statement was not filled")
-    }
+  if (log_place_open(eng, sql_duck_pending_text)) {
+    rlang::abort("internal error: the log place of a deferred PROC SQL statement was not filled")
   }
   invisible()
 }

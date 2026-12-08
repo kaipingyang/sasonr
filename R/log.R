@@ -1146,3 +1146,125 @@ log_emit_datasets <- function(eng, outputs, stopped = FALSE, notes = TRUE) {
   }
   invisible()
 }
+
+# Reserve the place of events written later (a PROC SQL statement waiting for
+# its DuckDB run, sql_duck_defer.R): an event with `text`, as log_emit()
+# records it without its rendering; its number (filled by log_places_fill()).
+log_place_reserve <- function(eng, text) {
+  ev <- list(
+    seq = length(eng$events) + 1L,
+    step = eng$step_no %||% 0L,
+    phase = log_phase_of(eng),
+    kind = "note",
+    id = "raw",
+    args = list(),
+    at = NULL,
+    places = NULL,
+    text = text,
+    src = vctrs::vec_cast(eng$src_line %||% 0L, integer())
+  )
+  # (made before env_append() takes the events)
+  env_append(eng, "events", ev)
+  length(eng$events)
+}
+
+# The events `f()` writes, kept apart from the log: list(events, error), the
+# error being what `f()` returns.
+log_capture <- function(eng, f) {
+  saved <- eng$events
+  eng$events <- list()
+  on.exit(eng$events <- saved)
+  err <- f()
+  list(events = eng$events, error = err)
+}
+
+# Whether event `text` is still in the log (a reserved place not filled).
+log_place_open <- function(eng, text) {
+  for (ev in eng$events) {
+    if (identical(ev$text, text)) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
+# Put the events `out[[i]]` in the place of event `slots[i]` of the log
+# (log_place_reserve(); `text`: its text, `own_phase`: ids of events that keep
+# the phase they were written in): the
+# events from the first slot on are rebuilt once (their numbers, and the
+# numbers of the messages for the step as a whole, follow).
+log_places_fill <- function(eng, slots, out, text, own_phase = character()) {
+  ev <- eng$events
+  # (one reference to the events, so that they are changed in place)
+  eng$events <- NULL
+  on.exit(eng$events <- ev)
+  for (k in seq_along(slots)) {
+    if (!identical(ev[[slots[k]]]$text, text)) {
+      rlang::abort("internal error: a reserved place of the log moved")
+    }
+  }
+  if (all(lengths(out) == 1L)) {
+    # one event in each place (the common case): no event moves
+    for (k in seq_along(slots)) {
+      old <- ev[[slots[k]]]
+      e <- out[[k]][[1]]
+      keep <- if (e$id %in% own_phase) {
+        c("seq", "step", "src")
+      } else {
+        c("seq", "step", "phase", "src")
+      }
+      e[keep] <- old[keep]
+      ev[[slots[k]]] <- e
+    }
+    return(invisible())
+  }
+  # (an ERROR: the events from the first place on are numbered again)
+  first <- slots[1]
+  n <- length(ev)
+  tail <- ev[first:n]
+  ev <- ev[seq_len(first - 1L)]
+  is_slot <- (first:n) %in% slots
+  pieces <- vector("list", length(tail))
+  k <- 0L
+  for (j in seq_along(tail)) {
+    if (is_slot[j]) {
+      k <- k + 1L
+      old <- tail[[j]]
+      if (!identical(old$text, text)) {
+        rlang::abort("internal error: a reserved place of the log moved")
+      }
+      pieces[[j]] <- lapply(out[[k]], function(e) {
+        # (written where the statement was read)
+        keep <- if (e$id %in% own_phase) {
+          c("step", "src")
+        } else {
+          c("step", "phase", "src")
+        }
+        e[keep] <- old[keep]
+        e
+      })
+    } else {
+      pieces[[j]] <- list(tail[[j]])
+    }
+  }
+  len <- lengths(pieces)
+  # the new number of each old event from the first slot on
+  newpos <- first - 1L + cumsum(len)
+  new <- unlist(pieces, recursive = FALSE)
+  for (j in seq_along(new)) {
+    new[[j]]$seq <- first - 1L + j
+  }
+  ses <- eng$program$step_end_seq
+  if (length(ses)) {
+    m <- ses >= first
+    if (any(m)) {
+      if (any(is_slot[ses[m] - first + 1L])) {
+        rlang::abort("internal error: a reserved place of the log is a message for its step")
+      }
+      ses[m] <- newpos[ses[m] - first + 1L]
+      eng$program$step_end_seq <- ses
+    }
+  }
+  ev <- c(ev, new)
+  invisible()
+}
