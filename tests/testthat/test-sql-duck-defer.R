@@ -215,3 +215,45 @@ test_that("a session never carries waiting statements from one sas_run() to the 
   }
   expect_identical(defer_puts(r1[[2]]), as.character(nrow(r1[[1]]$work$p2)))
 })
+
+test_that("a column passed on unchanged by a chain is compared with its root once", {
+  a <- defer_table(80, 55)
+  code <- paste(
+    "proc sql;",
+    "create table t1 as select * from a where y > -1;",
+    "create table t2 as select * from t1 where x >= 0;",
+    "create table t3 as select * from t2 where x > -5;",
+    "create table t4 as select x, y from t3 where y > 0;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code, list(a = a))
+  s <- sas_session(list(a = a))
+  withr::defer(sas_session_close(s))
+  n <- 0L
+  pt <- sql_duck_passthrough
+  local_mocked_bindings(
+    sql_duck_passthrough = function(e, vars) {
+      n <<- n + length(setdiff(vars, names(e$pt)))
+      pt(e, vars)
+    }
+  )
+  defer_run(code, list(), session = s)
+  # x of t1 is compared (t2 reads it) and y of t3 (t4 reads it): two
+  # comparisons; t2 and t3 take x over, t4 both
+  expect_identical(n, 2L)
+  expect_identical(s$sql$reg$t2$pt, list(x = TRUE))
+  expect_identical(s$sql$reg$t4$pt, list(x = TRUE, y = TRUE))
+  # a column a statement changed is compared, and found changed: the next
+  # table reads its own rows (the checked path)
+  code <- paste(
+    "proc sql;",
+    "create table u1 as select * from a where y > -1;",
+    "create table u2 as select * from u1 where x >= 0;",
+    "update u2 set x = x + 1;",
+    "create table u3 as select * from u2 where x > 1;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code, list(a = a))
+})

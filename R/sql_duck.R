@@ -894,6 +894,12 @@ sql_duck_reg_adopt <- function(eng, name, plan, pos) {
   e$phys <- NULL
   e$src <- list(root = r, pos = pos, vars = vars)
   e$take <- TRUE
+  # (a column the table read held as the root's values and that this
+  # statement passed on with the same type and length holds them too: its
+  # values are those of the table read at the rows selected, made again by
+  # the same length (an idempotent cut and pad), so they are not compared
+  # again; sql_duck_passthrough())
+  e$pt <- sql_duck_pt_inherited(session, plan$table, name, r, vars)
   e$lin <- if (!isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max) {
     list(
       root = r,
@@ -911,6 +917,34 @@ sql_duck_reg_adopt <- function(eng, name, plan, pos) {
   sql$reg_live <- sql$reg_live + 1L
   env_append_vec(sql, "reg_queue", name)
   invisible()
+}
+
+# The pass-through columns (`vars`) table `name` takes over from the table
+# `from` it was selected from by WHERE, when `from` holds the values of root
+# `r` in them (checked: its `pt`): those of the same type and length in both.
+sql_duck_pt_inherited <- function(session, from, name, r, vars) {
+  p <- session$sql$reg[[from]]
+  if (is.null(p) || !identical(p$src$root, r) || !length(p$pt)) {
+    return(NULL)
+  }
+  d <- get0(from, envir = session$work, inherits = FALSE)
+  if (is.null(d) || !identical(p$addr, rlang::obj_address(d))) {
+    return(NULL)
+  }
+  mp <- session$meta[[from]]
+  mn <- session$meta[[name]]
+  out <- list()
+  for (v in vars) {
+    if (
+      isTRUE(p$pt[[v]]) &&
+        identical(mp$type[[v]], mn$type[[v]]) &&
+        identical(mp$len[[v]], mn$len[[v]]) &&
+        !is.null(mn$type[[v]])
+    ) {
+      out[[v]] <- TRUE
+    }
+  }
+  if (length(out)) out
 }
 
 # Before the first registration of entry `e`: take over the encoded columns

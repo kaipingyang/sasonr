@@ -90,7 +90,25 @@ sql_duck_defer <- function(eng, st) {
   # the place of the statement's log messages: an event replaced at the
   # flush by what the statement writes (its NOTE; an ERROR, the NOTE of
   # the NOEXEC option)
-  log_emit(eng, kind = "note", text = sql_duck_pending_text, split = FALSE)
+  # (the event as log_emit() records it, without its rendering; made before
+  # env_append() takes the events)
+  slot <- length(eng$events) + 1L
+  env_append(
+    eng,
+    "events",
+    list(
+      seq = slot,
+      step = eng$step_no %||% 0L,
+      phase = log_phase_of(eng),
+      kind = "note",
+      id = "raw",
+      args = list(),
+      at = NULL,
+      places = NULL,
+      text = sql_duck_pending_text,
+      src = vctrs::vec_cast(eng$src_line %||% 0L, integer())
+    )
+  )
   slot <- length(eng$events)
   lin <- if (!isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max) {
     list(
