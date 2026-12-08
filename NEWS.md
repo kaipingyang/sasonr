@@ -1,5 +1,15 @@
 # sasonr (development version)
 
+### Performance
+
+* Consecutive `CREATE TABLE ... AS SELECT ... WHERE` statements in one
+  PROC SQL step run as one DuckDB query per source table. A table selected
+  from another selected table is read from the original source with the
+  conditions combined, so it is not registered again. Results, NOTEs and
+  the log are unchanged; the statements run before anything that reads
+  their results (a later step, a macro reference, an error, the end of the
+  step).
+
 ## sasonr 0.1.0.9020
 
 Internal changes only.
