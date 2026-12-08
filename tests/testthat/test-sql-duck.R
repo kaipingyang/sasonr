@@ -649,12 +649,22 @@ test_that("the row order of every DuckDB query is its ORDER BY, not the scan ord
     }
   )
   withr::local_options(sasonr.strict = FALSE)
+  # (the number of threads is a setting of the database: one again after)
+  withr::defer(DBI::dbExecute(sql_duck_db$keep, "SET threads = 1"))
   expect_same_paths(code, list(a = a, b = b, k = k))
   expect_length(sqls, length(stmts))
   # (the rows of the WHERE filter and the pairs of the inner join are put in
   # order in R, sql_duck_rows_sorted() and sql_duck_pair_order())
   expect_false(any(grepl("ORDER BY", sqls[1:2])))
   expect_true(all(grepl("ORDER BY [^)]*$", sqls[4])))
+})
+
+test_that("a session's DuckDB connection runs on one thread", {
+  s <- sas_session(list(a = duck_table(50, seed = 20)))
+  withr::defer(sas_session_close(s))
+  duck_run("proc sql; create table b as select * from a where y > 0; quit;", list(), session = s)
+  th <- DBI::dbGetQuery(s$sql$con, "SELECT current_setting('threads') AS t")$t
+  expect_equal(as.numeric(th), 1)
 })
 
 test_that("a table selected by WHERE takes over the encoded columns of the table read", {
@@ -716,8 +726,9 @@ test_that("a chain of WHERE statements selects from the first table, no registra
   # (one run: one scan of a for the six, sql_duck_defer.R)
   expect_length(sqls, 1L)
   # (six sets of conditions, each within the set of t1: the scan returns
-  # the rows of t1, with a bit for each of the five others)
-  expect_identical(lengths(regmatches(sqls, gregexpr("CASE WHEN", sqls, fixed = TRUE))), 5L)
+  # the rows of t1, with a column for the new condition of each of the
+  # five others)
+  expect_identical(lengths(regmatches(sqls, gregexpr(") AS b[0-9]+", sqls))), 5L)
   expect_true(all(grepl("FROM sasonr_w[0-9]+ WHERE", sqls)))
   expect_identical(s$sql$reg_n, 3L)
   expect_false(any(grepl("ORDER BY", sqls)))
@@ -954,7 +965,7 @@ test_that("WHERE statements wait for one query of their run, flushed at each flu
     code <- one(duck_where_run(2), flushes[[f]], duck_where_run(2, prefix = "q"))
     expect_same_paths(code, w)
     q <- duck_queries(code, w)
-    expect_identical(sum(grepl(" + CASE WHEN", q, fixed = TRUE)), 2L, label = f)
+    expect_identical(sum(grepl(") AS b[0-9]+, ", q)), 2L, label = f)
   }
   # QUIT and a DATA step reading a pending table
   code <- paste(
@@ -964,7 +975,7 @@ test_that("WHERE statements wait for one query of their run, flushed at each flu
     sep = "\n"
   )
   expect_same_paths(code, w)
-  expect_identical(sum(grepl(" + CASE WHEN", duck_queries(code, w), fixed = TRUE)), 2L)
+  expect_identical(sum(grepl(") AS b[0-9]+, ", duck_queries(code, w))), 2L)
   # a table replaced inside a run, read again; an ERROR in a run
   code <- one(
     "create table t1 as select * from a where y > 0;",
@@ -986,7 +997,7 @@ test_that("WHERE statements wait for one query of their run, flushed at each flu
   expect_length(duck_queries(code, w), 2L)
 })
 
-test_that("the conditions of one scan are two-valued, also on missing and special missing values", {
+test_that("the conditions of one scan hold as in the query of one statement, also on missing values", {
   # (x holds ., .A, .Z, ._, NaN, -0; c blanks and padded strings)
   a <- duck_table(200, seed = 45)
   conds <- c(
@@ -1026,9 +1037,11 @@ test_that("the conditions of one scan are two-valued, also on missing and specia
   )
   duck_run(code, list(a = a))
   expect_length(res, 1L)
-  b <- res[[1]][grepl("^w[0-9]+$", names(res[[1]]))]
-  expect_length(b, 1L)
-  expect_false(any(vapply(b, anyNA, logical(1))))
+  # (a column per condition, NULL as not true in R: which() and &; the
+  # ten conditions and y > 0, tested over the rows of each s<i>)
+  b <- res[[1]][grepl("^b[0-9]+$", names(res[[1]]))]
+  expect_length(b, 11L)
+  expect_true(all(vapply(b, is.logical, logical(1))))
 })
 
 test_that("a run with more distinct conditions than one scan holds takes more scans", {
@@ -1052,10 +1065,10 @@ test_that("a run with more distinct conditions than one scan holds takes more sc
   q <- duck_queries(code, list(a = a))
   # 3 distinct conditions per statement, at most sql_duck_scan_max a scan
   expect_length(q, ceiling(3 * n / (sql_duck_scan_max %/% 3 * 3)))
-  # (a bit per statement: no set is within another)
-  nb <- lengths(regmatches(q, gregexpr("CASE WHEN", q, fixed = TRUE)))
+  # (a column per condition: no set is within another)
+  nb <- lengths(regmatches(q, gregexpr(") AS b[0-9]+", q)))
   expect_true(all(nb <= sql_duck_scan_max))
-  expect_identical(sum(nb), n)
+  expect_identical(sum(nb), 3L * n)
 })
 
 test_that("a run of WHERE statements is linear in its length", {

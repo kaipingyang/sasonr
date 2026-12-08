@@ -177,7 +177,7 @@ test_that("a statement with more conditions than one scan holds is not deferred"
   )
   defer_run(code, w)
   expect_length(sqls, 3L)
-  expect_false(any(grepl("CASE WHEN", sqls, fixed = TRUE)))
+  expect_false(any(grepl(") AS b[0-9]+", sqls)))
 })
 
 test_that("a session never carries waiting statements from one sas_run() to the next", {
@@ -355,9 +355,10 @@ test_that("a chain runs in one scan that returns the rows of its first table", {
   defer_run(code, list(a = a))
   expect_length(sqls, 1L)
   # (the sets of t2 and t3 are within the set of t1: the scan returns the
-  # rows of t1 only, with a bit for each of the two others)
+  # rows of t1 only, with a column for the new condition of each of the
+  # two others)
   expect_identical(nrows, sum(a$y > -1))
-  expect_identical(lengths(regmatches(sqls, gregexpr("CASE WHEN", sqls))), 2L)
+  expect_identical(lengths(regmatches(sqls, gregexpr(") AS b[0-9]+", sqls))), 2L)
   # (each table read is a set of the scan: the places among its rows come
   # from the scan, each bit tested over the rows of the set before)
   n <- 0L
