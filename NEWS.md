@@ -10,6 +10,11 @@
   Equality inner joins in DuckDB put their rows in order in R instead of
   sorting them in DuckDB. Results and the log are unchanged.
 
+* A chain of PROC SQL `CREATE TABLE ... AS SELECT ... WHERE` statements,
+  each selecting from the table before, tests each statement's own
+  conditions only over the rows of the table it reads. A `sas_run()` call
+  without a session reuses the DuckDB connection of the call before.
+
 ## sasonr 0.1.0.9021
 
 ### Performance
