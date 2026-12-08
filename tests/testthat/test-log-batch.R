@@ -90,7 +90,7 @@ test_that("PUT lines in a row are one event: the count does not grow with them",
   expect_identical(lengths(r$log_events$text[r$log_events$kind == "put"]), 200L)
 })
 
-test_that("PUT lines, messages, dumps and %PUT lines keep the order of the SAS log", {
+test_that("PUT lines, messages, dumps and %PUT lines keep the order of the log", {
   program <- paste(
     c(
       "/* the order of the log lines:",
@@ -151,7 +151,7 @@ test_that("PUT lines, messages, dumps and %PUT lines keep the order of the SAS l
     collapse = "\n"
   )
   r <- run_notes(program)
-  # the lines of the SAS log without the program lines (trailing blanks
+  # the lines of the log without the program lines (trailing blanks
   # dropped)
   expected <- c(
     "before x=1",
