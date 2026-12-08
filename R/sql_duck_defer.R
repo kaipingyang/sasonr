@@ -422,24 +422,49 @@ sql_duck_scan <- function(eng, phys, plans) {
   word <- (seq_len(nb) - 1L) %/% 31L + 1L
   bit <- (seq_len(nb) - 1L) %% 31L
   W <- max(word)
+  # (the conditions of the sets with a bit: when they share conditions, as
+  # the sets of a chain do, each condition is evaluated once, a boolean
+  # column of a subquery the bits read; otherwise in the bits themselves)
+  used <- sort(unique(unlist(sets[bs])))
+  once <- sum(lengths(sets[bs])) > length(used)
+  bit_sql <- if (once) {
+    vapply(sets[bs], function(j) paste0("b", j, collapse = " AND "), "")
+  } else {
+    set_sql[bs]
+  }
   wsql <- vapply(
     seq_len(W),
     function(w) {
       i <- which(word == w)
       paste0(
         "(",
-        paste0("CASE WHEN ", set_sql[bs[i]], " THEN ", 2^bit[i], " ELSE 0 END", collapse = " + "),
+        paste0("CASE WHEN ", bit_sql[i], " THEN ", 2^bit[i], " ELSE 0 END", collapse = " + "),
         ")::INTEGER AS w",
         w
       )
     },
     ""
   )
-  # (the constants in the order of their `?`: the sets with a bit in their
-  # order, then those of the WHERE clause)
-  p1 <- unlist(set_par[bs], recursive = FALSE) %||% list()
+  # (the constants in the order of their `?`: the conditions or the sets
+  # with a bit in their order, then those of the WHERE clause)
   p2 <- unlist(set_par[inner], recursive = FALSE) %||% list()
-  sql <- paste0("SELECT r0, ", paste(wsql, collapse = ", "), " FROM ", phys, " WHERE ", where)
+  if (once) {
+    p1 <- unlist(cpar[used], recursive = FALSE) %||% list()
+    sql <- paste0(
+      "SELECT r0, ",
+      paste(wsql, collapse = ", "),
+      " FROM (SELECT r0, ",
+      paste0("(", csql[used], ") AS b", used, collapse = ", "),
+      " FROM ",
+      phys,
+      " WHERE ",
+      where,
+      ")"
+    )
+  } else {
+    p1 <- unlist(set_par[bs], recursive = FALSE) %||% list()
+    sql <- paste0("SELECT r0, ", paste(wsql, collapse = ", "), " FROM ", phys, " WHERE ", where)
+  }
   res <- sql_duck_get(eng, sql, c(p1, p2))
   r0 <- vctrs::vec_cast(res$r0, integer())
   # (a filter of one table keeps the order of its rows; sorted when not)

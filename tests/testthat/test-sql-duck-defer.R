@@ -289,6 +289,33 @@ test_that("runs of the same shape with other constants reuse one prepared scan",
   expect_identical(prep, 1L)
 })
 
+test_that("a scan with sets of conditions within others and beside them matches the R path", {
+  a <- defer_table(150, 59)
+  code <- paste(
+    "proc sql;",
+    "create table s1 as select * from a where y > 0;",
+    "create table s2 as select * from a where x >= 0;",
+    "create table s3 as select * from s1 where x > 1;",
+    "create table s4 as select x, c from s2 where c ^= 'a' and x < 3;",
+    "create table s5 as select * from a where c > 'a' and y > 0;",
+    "create table s6 as select * from a where x = .A;",
+    "create table s7 as select * from s6 where y >= 0;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code, list(a = a))
+  # (the sets with a bit share no condition: evaluated in the bits)
+  code2 <- paste(
+    "proc sql;",
+    "create table s1 as select * from a where y > 0;",
+    "create table s2 as select * from a where x >= 0;",
+    "create table s3 as select * from a where c ^= 'b';",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code2, list(a = a))
+})
+
 test_that("a chain runs in one scan that returns the rows of its first table", {
   a <- defer_table(120, 57)
   code <- paste(

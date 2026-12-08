@@ -634,6 +634,9 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
     if (dup && probe_r) {
       po <- sql_duck_pair_order(lr, rr, plan$n[1])
     }
+    if (is.null(po$o)) {
+      return(list(l = lr, r = rr, dup = dup))
+    }
     return(list(l = lr[po$o], r = rr[po$o], dup = dup))
   }
   # (a LEFT JOIN whose order is known: in the order of its keys)
@@ -657,10 +660,17 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
 }
 
 # The order of pairs (`a`, `b`: row numbers, `a` of a table of `n` rows, no
-# NA in `a`) by `a`, then `b`: list(o, dup), the permutation and whether `a`
-# repeats.  Each pair is placed by its `a` in one pass over the table's rows
-# when no `a` repeats (`b` then decides nothing); otherwise a radix sort.
+# NA in `a`) by `a`, then `b`: list(o, dup), the permutation (NULL: the
+# pairs are in that order) and whether `a` repeats.  Each pair is placed by
+# its `a` in one pass over the table's rows when no `a` repeats (`b` then
+# decides nothing); otherwise a radix sort.
 sql_duck_pair_order <- function(a, b, n) {
+  if (identical(is.unsorted(a, strictly = TRUE), FALSE)) {
+    if (length(a) && (a[1L] < 1L || a[length(a)] > n)) {
+      rlang::abort("internal error: a PROC SQL DuckDB join returned a row its table does not have")
+    }
+    return(list(o = NULL, dup = FALSE))
+  }
   p <- integer(n)
   p[a] <- seq_along(a)
   if (length(p) != n) {

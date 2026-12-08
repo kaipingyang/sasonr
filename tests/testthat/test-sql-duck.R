@@ -721,9 +721,9 @@ test_that("a chain of WHERE statements selects from the first table, no registra
   expect_true(all(grepl("FROM sasonr_w[0-9]+ WHERE", sqls)))
   expect_identical(s$sql$reg_n, 3L)
   expect_false(any(grepl("ORDER BY", sqls)))
-  # (the constants of the five sets with a bit, 2 + 3 + 4 + 3 + 4, and of
-  # the WHERE clause, x >= 0)
-  expect_identical(npar, 17L)
+  # (each distinct condition once, one constant each: x >= 0, y > 0,
+  # c ^= 'a', x < 5, x > 1, c > ' ', then x >= 0 of the WHERE clause)
+  expect_identical(npar, 7L)
 })
 
 test_that("a lineage ends when its first table is replaced, or after its longest chain", {
@@ -820,8 +820,14 @@ test_that("join pairs are put in the order of a row number, then the other", {
   a <- c(3L, 1L, 3L, 2L)
   b <- c(9L, 7L, 2L, NA)
   expect_identical(sql_duck_pair_order(a, b, 3L), list(o = c(2L, 4L, 3L, 1L), dup = TRUE))
-  expect_identical(sql_duck_pair_order(integer(), integer(), 3L), list(o = integer(), dup = FALSE))
+  # (in order already: no permutation)
+  expect_identical(
+    sql_duck_pair_order(c(1L, 3L, 4L), c(2L, 1L, 3L), 4L),
+    list(o = NULL, dup = FALSE)
+  )
+  expect_identical(sql_duck_pair_order(integer(), integer(), 3L), list(o = NULL, dup = FALSE))
   expect_error(sql_duck_pair_order(6L, 1L, 5L), "internal error")
+  expect_error(sql_duck_pair_order(c(6L, 1L), c(1L, 1L), 5L), "internal error")
 })
 
 test_that("the SQL of a condition is cached by column encoding, operator and constant", {
