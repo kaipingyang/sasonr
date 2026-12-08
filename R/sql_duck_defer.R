@@ -494,7 +494,8 @@ sql_duck_rows_sorted <- function(r) {
 # The places of the row numbers `r` in the row numbers `pos` (the rows of a
 # lineage, sql_duck_rows()), NA where `r` has a number `pos` does not.  With
 # `pos` in increasing order: through the place of each row number (an integer
-# vector up to the last row number of `pos`), one pass over each.
+# vector up to the last row number of `pos`, one pass over each) when that
+# vector is not much longer than the input; otherwise by binary search.
 sql_duck_pos_match <- function(r, pos) {
   if (!length(pos) || is.unsorted(pos, strictly = TRUE)) {
     return(match(r, pos))
@@ -502,14 +503,32 @@ sql_duck_pos_match <- function(r, pos) {
   if (pos[1L] < 1L) {
     rlang::abort("internal error: a PROC SQL DuckDB lineage has a row number below 1")
   }
-  at <- integer(pos[length(pos)])
-  at[pos] <- seq_along(pos)
+  last <- pos[length(pos)]
+  if (last > sql_duck_place_max * (length(pos) + length(r))) {
+    k <- findInterval(r, pos)
+    k[k == 0L] <- NA_integer_
+    k[pos[k] != r] <- NA_integer_
+    return(k)
+  }
+  at <- sql_duck_place_vec(pos, last)
   k <- at[r]
   if (length(k) != length(r)) {
     rlang::abort("internal error: a PROC SQL DuckDB lineage has a row number below 1")
   }
+  at <- NULL
   k[k == 0L] <- NA_integer_
   k
+}
+
+# The place vector of sql_duck_pos_match() is at most this many times as
+# long as its input.
+sql_duck_place_max <- 4L
+
+# The place in `pos` of each row number up to `last` (0: not in `pos`).
+sql_duck_place_vec <- function(pos, last) {
+  at <- integer(last)
+  at[pos] <- seq_along(pos)
+  at
 }
 
 # After a program that stopped with an error: the statements still waiting

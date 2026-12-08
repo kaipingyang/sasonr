@@ -812,6 +812,24 @@ test_that("the rows of a lineage are found in one pass over sorted row numbers",
   expect_error(sql_duck_pos_match(c(0L, 2L), pos), "internal error")
 })
 
+test_that("the rows of a few rows of a large table are found without a vector of its size", {
+  n <- 0L
+  pv <- sql_duck_place_vec
+  local_mocked_bindings(
+    sql_duck_place_vec = function(pos, last) {
+      n <<- n + 1L
+      pv(pos, last)
+    }
+  )
+  pos <- c(3L, 900000L, 2000000L)
+  expect_identical(sql_duck_pos_match(c(900000L, 2000000L), pos), c(2L, 3L))
+  expect_identical(sql_duck_pos_match(c(1L, 3L, 1999999L), pos), c(NA, 1L, NA))
+  expect_identical(n, 0L)
+  # (rows close together: the place vector)
+  expect_identical(sql_duck_pos_match(c(2L, 5L), 2:9), c(1L, 4L))
+  expect_identical(n, 1L)
+})
+
 test_that("join pairs are put in the order of a row number, then the other", {
   a <- c(4L, 1L, 3L)
   b <- c(9L, 7L, 8L)
