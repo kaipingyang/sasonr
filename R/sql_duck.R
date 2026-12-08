@@ -150,6 +150,8 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     pos = lin$pos,
     conds = all_conds,
     keys = keys,
+    # (the conditions of the table read, when it comes through its lineage)
+    parent_keys = lin$keys,
     # (the columns of the table read its conditions name: their values must
     # be the root's, sql_duck_passthrough())
     vars = vars
@@ -577,10 +579,27 @@ sql_duck_rows <- function(eng, plan, rel) {
     rlang::abort("internal error: the PROC SQL DuckDB plan does not read the table it was made for")
   }
   # (the rows the query of its run selected: sql_duck_flush())
-  r <- eng$sql_duck_given %||% sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params)$r0)
+  given <- eng$sql_duck_given
+  hint <- NULL
+  if (is.list(given)) {
+    # (the scan gave the positions in the table read too: sql_duck_scan())
+    hint <- given
+    given <- given$r
+  }
+  r <- given %||% sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params)$r0)
   # (positions in the table the lineage reads: the rows of the table read
   # are those positions of its own rows)
-  keep <- if (is.null(plan$pos)) r else sql_duck_pos_match(r, plan$pos)
+  keep <- if (is.null(plan$pos)) {
+    r
+  } else if (
+    !is.null(hint) &&
+      length(plan$pos) == hint$np &&
+      identical(vctrs::vec_slice(plan$pos, hint$keep), r)
+  ) {
+    hint$keep
+  } else {
+    sql_duck_pos_match(r, plan$pos)
+  }
   if (anyNA(keep)) {
     rlang::abort(
       "internal error: the PROC SQL DuckDB lineage selects a row its table does not have"

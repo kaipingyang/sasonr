@@ -288,3 +288,38 @@ test_that("runs of the same shape with other constants reuse one prepared scan",
   # (the constants are parameters: one text, prepared once)
   expect_identical(prep, 1L)
 })
+
+test_that("a chain in one scan takes its positions from the bits of the table it reads", {
+  a <- defer_table(120, 57)
+  code <- paste(
+    "proc sql;",
+    "create table t1 as select * from a where y > -1;",
+    "create table t2 as select * from t1 where x >= 0;",
+    "create table t3 as select c, x, y from t2 where y > 0;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code, list(a = a))
+  n <- 0L
+  pm <- sql_duck_pos_match
+  local_mocked_bindings(
+    sql_duck_pos_match = function(r, pos) {
+      n <<- n + 1L
+      pm(r, pos)
+    }
+  )
+  defer_run(code, list(a = a))
+  expect_identical(n, 0L)
+  # a table read whose positions are not those of its lineage in the scan
+  # (selected in an earlier run, then the run reads it again): the
+  # positions are found from its own (the checked path)
+  code2 <- paste(
+    "proc sql;",
+    "create table t1 as select * from a where y > -1;",
+    "%put &sqlobs;",
+    "create table t2 as select * from t1 where x >= 0;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code2, list(a = a))
+})

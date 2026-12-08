@@ -483,16 +483,31 @@ sql_duck_scan <- function(eng, phys, plans) {
     r0 <- r0[o]
     res <- vctrs::vec_slice(res, o)
   }
-  lapply(plans, function(p) {
-    j <- match(p$keys, keys)
+  # the rows (of the scan) where all conditions `k` hold
+  holds <- function(k) {
+    j <- match(k, keys)
     sel <- NULL
     for (w in unique(word[j])) {
       mask <- as.integer(sum(2^bit[j[word[j] == w]]))
-      v <- res[[paste0("w", w)]]
-      s <- bitwAnd(v, mask) == mask
+      s <- bitwAnd(res[[paste0("w", w)]], mask) == mask
       sel <- if (is.null(sel)) s else sel & s
     }
-    r0[sel]
+    sel
+  }
+  lapply(plans, function(p) {
+    sel <- holds(p$keys)
+    r <- r0[sel]
+    # a statement selecting from a table of its lineage: the conditions of
+    # that table are among its own, so that table's rows are the scan's rows
+    # where they hold, and the statement's rows are its positions among them
+    # (one pass over the scan; sql_duck_rows() checks them against the
+    # table's own positions)
+    pk <- p$parent_keys
+    if (!length(pk)) {
+      return(r)
+    }
+    psel <- holds(pk)
+    list(r = r, keep = cumsum(psel)[sel], np = sum(psel))
   })
 }
 
