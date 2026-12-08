@@ -490,29 +490,46 @@ sql_duck_scan <- function(eng, phys, plans) {
     res <- vctrs::vec_slice(res, o)
   }
   # the rows (of the scan) where all conditions `k` hold
+  # (once per set of conditions: a statement's set is the set of the table
+  # read by the next statement of a chain; the most recent ones are kept)
+  memo <- new.env(parent = emptyenv())
   holds <- function(k) {
-    j <- match(k, keys)
+    j <- sort(match(k, keys))
+    mk <- paste(j, collapse = ",")
+    hit <- memo[[mk]]
+    if (!is.null(hit)) {
+      return(hit)
+    }
     sel <- NULL
     for (w in unique(word[j])) {
       mask <- as.integer(sum(2^bit[j[word[j] == w]]))
       s <- bitwAnd(res[[paste0("w", w)]], mask) == mask
       sel <- if (is.null(sel)) s else sel & s
     }
+    # (bounded memory: the two sets made last, the oldest goes first)
+    if (length(order) >= 2L) {
+      rm(list = order[1L], envir = memo)
+      order <<- order[-1L]
+    }
+    assign(mk, sel, envir = memo)
+    order <<- c(order, mk)
     sel
   }
+  order <- character()
   lapply(plans, function(p) {
-    sel <- holds(p$keys)
-    r <- r0[sel]
     # a statement selecting from a table of its lineage: the conditions of
     # that table are among its own, so that table's rows are the scan's rows
     # where they hold, and the statement's rows are its positions among them
     # (one pass over the scan; sql_duck_rows() checks them against the
-    # table's own positions)
+    # table's own positions).  The table read first: in a chain its set of
+    # conditions is the one the statement before made (holds()).
     pk <- p$parent_keys
-    if (!length(pk)) {
+    psel <- if (length(pk)) holds(pk)
+    sel <- holds(p$keys)
+    r <- r0[sel]
+    if (is.null(psel)) {
       return(r)
     }
-    psel <- holds(pk)
     list(r = r, keep = cumsum(psel)[sel], np = sum(psel))
   })
 }
