@@ -344,6 +344,18 @@ test_that("a chain runs in one scan that returns the rows of its first table", {
   # rows of t1 only, with a bit for each of the two others)
   expect_identical(nrows, sum(a$y > -1))
   expect_identical(lengths(regmatches(sqls, gregexpr("CASE WHEN", sqls))), 2L)
+  # (each table read is a set of the scan: the places among its rows come
+  # from the scan, each bit tested over the rows of the set before)
+  n <- 0L
+  pm <- sql_duck_pos_match
+  local_mocked_bindings(
+    sql_duck_pos_match = function(r, pos) {
+      n <<- n + 1L
+      pm(r, pos)
+    }
+  )
+  defer_run(code, list(a = a))
+  expect_identical(n, 0L)
   # a table read whose positions are not those of its lineage in the scan
   # (selected in an earlier run, then the run reads it again): the
   # positions are found from its own (the checked path)

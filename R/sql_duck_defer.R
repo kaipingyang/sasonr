@@ -368,9 +368,12 @@ sql_duck_scan_max <- 64L
 #   SELECT r0, (CASE WHEN c1 AND c2 THEN 1 ELSE 0 END + ...)::INTEGER AS w1,
 #   ... FROM phys WHERE (c1 AND c2) OR ...
 # and the rows of a set are the row numbers with its bit, one pass per
-# distinct set; with one set, the rows returned.  The result: a list of row
-# numbers (in the order of the table) per plan; plans with the same set
-# share one vector.
+# distinct set; with one set, the rows returned.  The result: per plan its
+# row numbers (in the order of the table; plans with the same set share one
+# vector) or, when the table it reads was selected by a set of the scan,
+# list(r, keep, pos): also its places among the rows `pos` of that set, the
+# bit tested over those rows only (a chain: each set over the rows of the
+# set before).
 sql_duck_scan <- function(eng, phys, plans) {
   L <- length(plans)
   # the distinct conditions (`keys`) and the distinct sets (`sets`: indices
@@ -389,6 +392,19 @@ sql_duck_scan <- function(eng, phys, plans) {
   sets <- lapply(kk, function(k) sort(match(k, keys)))
   skey <- vapply(sets, paste, "", collapse = ",")
   sid <- match(skey, unique(skey))
+  # (the set of the table a plan reads, when it comes through its lineage
+  # and that set is one of the scan's: NA otherwise)
+  psid <- vapply(
+    plans,
+    function(p) {
+      pk <- p$parent_keys
+      if (!length(pk) || !all(pk %in% keys)) {
+        return(NA_integer_)
+      }
+      match(paste(sort(match(pk, keys)), collapse = ","), unique(skey))
+    },
+    1L
+  )
   sets <- sets[!duplicated(skey)]
   S <- length(sets)
   csql <- vapply(conds, `[[`, "", "sql")
@@ -414,74 +430,121 @@ sql_duck_scan <- function(eng, phys, plans) {
   # that set needs no bit, and with no other set the scan is its query)
   whole <- if (sum(inner) == 1L) which(inner) else 0L
   bs <- setdiff(seq_len(S), whole)
-  if (!length(bs)) {
-    res <- sql_duck_get(eng, paste0("SELECT r0 FROM ", phys, " WHERE ", where), set_par[[1]])
-    return(rep(list(sql_duck_rows_sorted(res$r0)), L))
-  }
   nb <- length(bs)
-  word <- (seq_len(nb) - 1L) %/% 31L + 1L
-  bit <- (seq_len(nb) - 1L) %% 31L
-  W <- max(word)
-  # (the conditions of the sets with a bit: when they share conditions, as
-  # the sets of a chain do, each condition is evaluated once, a boolean
-  # column of a subquery the bits read; otherwise in the bits themselves)
-  used <- sort(unique(unlist(sets[bs])))
-  once <- sum(lengths(sets[bs])) > length(used)
-  bit_sql <- if (once) {
-    vapply(sets[bs], function(j) paste0("b", j, collapse = " AND "), "")
-  } else {
-    set_sql[bs]
-  }
-  wsql <- vapply(
-    seq_len(W),
-    function(w) {
-      i <- which(word == w)
-      paste0(
-        "(",
-        paste0("CASE WHEN ", bit_sql[i], " THEN ", 2^bit[i], " ELSE 0 END", collapse = " + "),
-        ")::INTEGER AS w",
-        w
-      )
-    },
-    ""
-  )
-  # (the constants in the order of their `?`: the conditions or the sets
-  # with a bit in their order, then those of the WHERE clause)
-  p2 <- unlist(set_par[inner], recursive = FALSE) %||% list()
-  if (once) {
-    p1 <- unlist(cpar[used], recursive = FALSE) %||% list()
-    sql <- paste0(
-      "SELECT r0, ",
-      paste(wsql, collapse = ", "),
-      " FROM (SELECT r0, ",
-      paste0("(", csql[used], ") AS b", used, collapse = ", "),
-      " FROM ",
-      phys,
-      " WHERE ",
-      where,
-      ")"
+  if (!nb) {
+    res <- NULL
+    r0 <- sql_duck_rows_sorted(
+      sql_duck_get(eng, paste0("SELECT r0 FROM ", phys, " WHERE ", where), set_par[[1]])$r0
     )
   } else {
-    p1 <- unlist(set_par[bs], recursive = FALSE) %||% list()
-    sql <- paste0("SELECT r0, ", paste(wsql, collapse = ", "), " FROM ", phys, " WHERE ", where)
+    word <- (seq_len(nb) - 1L) %/% 31L + 1L
+    bit <- (seq_len(nb) - 1L) %% 31L
+    W <- max(word)
+    # (the conditions of the sets with a bit: when they share conditions, as
+    # the sets of a chain do, each condition is evaluated once, a boolean
+    # column of a subquery the bits read; otherwise in the bits themselves)
+    used <- sort(unique(unlist(sets[bs])))
+    once <- sum(lengths(sets[bs])) > length(used)
+    bit_sql <- if (once) {
+      vapply(sets[bs], function(j) paste0("b", j, collapse = " AND "), "")
+    } else {
+      set_sql[bs]
+    }
+    wsql <- vapply(
+      seq_len(W),
+      function(w) {
+        i <- which(word == w)
+        paste0(
+          "(",
+          paste0("CASE WHEN ", bit_sql[i], " THEN ", 2^bit[i], " ELSE 0 END", collapse = " + "),
+          ")::INTEGER AS w",
+          w
+        )
+      },
+      ""
+    )
+    # (the constants in the order of their `?`: the conditions or the sets
+    # with a bit in their order, then those of the WHERE clause)
+    p2 <- unlist(set_par[inner], recursive = FALSE) %||% list()
+    if (once) {
+      p1 <- unlist(cpar[used], recursive = FALSE) %||% list()
+      sql <- paste0(
+        "SELECT r0, ",
+        paste(wsql, collapse = ", "),
+        " FROM (SELECT r0, ",
+        paste0("(", csql[used], ") AS b", used, collapse = ", "),
+        " FROM ",
+        phys,
+        " WHERE ",
+        where,
+        ")"
+      )
+    } else {
+      p1 <- unlist(set_par[bs], recursive = FALSE) %||% list()
+      sql <- paste0("SELECT r0, ", paste(wsql, collapse = ", "), " FROM ", phys, " WHERE ", where)
+    }
+    res <- sql_duck_get(eng, sql, c(p1, p2))
+    r0 <- vctrs::vec_cast(res$r0, integer())
+    # (a filter of one table keeps the order of its rows; sorted when not)
+    if (is.unsorted(r0)) {
+      o <- order(r0, method = "radix")
+      r0 <- r0[o]
+      res <- vctrs::vec_slice(res, o)
+    }
   }
-  res <- sql_duck_get(eng, sql, c(p1, p2))
-  r0 <- vctrs::vec_cast(res$r0, integer())
-  # (a filter of one table keeps the order of its rows; sorted when not)
-  if (is.unsorted(r0)) {
-    o <- order(r0, method = "radix")
-    r0 <- r0[o]
-    res <- vctrs::vec_slice(res, o)
-  }
+  # the rows of each set: `idx`, their places among the rows returned (NULL:
+  # all of them), and `rows`, their row numbers
+  idx <- vector("list", S)
   rows <- vector("list", S)
+  done <- logical(S)
   if (whole) {
     rows[[whole]] <- r0
+    done[whole] <- TRUE
   }
-  for (i in seq_len(nb)) {
-    m <- as.integer(2^bit[i])
-    rows[[bs[i]]] <- r0[bitwAnd(res[[paste0("w", word[i])]], m) != 0L]
+  # (the places of the rows of set `s`, which has a bit, among the rows `at`
+  # returned: NULL, all of them)
+  bit_rows <- function(s, at) {
+    i <- match(s, bs)
+    w <- res[[paste0("w", word[i])]]
+    if (!is.null(at)) {
+      w <- w[at]
+    }
+    which(bitwAnd(w, as.integer(2^bit[i])) != 0L)
   }
-  rows[sid]
+  set_rows <- function(s) {
+    if (!done[s]) {
+      k <- bit_rows(s, NULL)
+      idx[[s]] <<- k
+      rows[[s]] <<- r0[k]
+      done[s] <<- TRUE
+    }
+  }
+  # a plan whose table read was selected by a set of the scan (its parent,
+  # a set within its own): its places among that table's rows, in one pass
+  # over them (sql_duck_rows() takes them when that table's rows are the
+  # parent's, `pos`); otherwise its row numbers
+  out <- vector("list", L)
+  for (i in seq_len(L)) {
+    s <- sid[i]
+    p <- psid[i]
+    if (!is.na(p) && p == s) {
+      set_rows(s)
+      out[[i]] <- list(r = rows[[s]], keep = seq_along(rows[[s]]), pos = rows[[s]])
+    } else if (!is.na(p) && s %in% bs) {
+      set_rows(p)
+      k <- bit_rows(s, idx[[p]])
+      if (!done[s]) {
+        idx[[s]] <- if (is.null(idx[[p]])) k else idx[[p]][k]
+        rows[[s]] <- rows[[p]][k]
+        done[s] <- TRUE
+      }
+      out[[i]] <- list(r = rows[[s]], keep = k, pos = rows[[p]])
+    } else {
+      set_rows(s)
+      out[[i]] <- rows[[s]]
+    }
+  }
+  out
 }
 
 # Row numbers in the order of the table (a filter keeps it in DuckDB; sorted
