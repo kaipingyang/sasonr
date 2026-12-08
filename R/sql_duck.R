@@ -566,7 +566,7 @@ sql_duck_rows <- function(eng, plan, rel) {
   }
   if (is.null(given)) {
     sql_duck_check_phys(plan)
-    given <- sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params)$r0)
+    given <- sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params, plan$root)$r0)
   }
   r <- given
   # (positions in the table the lineage reads: the rows of the table read

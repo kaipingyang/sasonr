@@ -345,8 +345,18 @@ sql_duck_unregister_all <- function(sql, con) {
 # (another version of duckdb) the query goes through DBI.  A cached statement
 # names the registrations it reads (sasonr_w<n>, never used again for
 # another version): sql_duck_forget() releases it with them.
-sql_duck_get <- function(eng, sql, params = list()) {
+#
+# `entry`: the one registration entry `sql` reads (a WHERE over one table).
+# Its first query, while it is not registered with DuckDB, reads its frame
+# as a relation instead (sql_duck_get_once()); a second query registers it.
+sql_duck_get <- function(eng, sql, params = list(), entry = NULL) {
   con <- sql_duck(eng)
+  if (!is.null(entry) && !isTRUE(entry$on_duck) && !isTRUE(entry$queried)) {
+    res <- sql_duck_get_once(eng, con, entry, sql, params)
+    if (!is.null(res)) {
+      return(res)
+    }
+  }
   if (length(eng$session$sql$reg_wait)) {
     sql_duck_reg_wait(eng)
   }
@@ -385,6 +395,51 @@ sql_duck_get <- function(eng, sql, params = list()) {
   out[[1]]
 }
 
+# The first query of registration entry `e` (sql_duck_get()), or NULL when
+# it is not made this way.  A table queried once in a session (a statement,
+# or one run of statements, sql_duck_scan()) costs one registration, one
+# prepared statement and one unregistration; read as a relation it costs a
+# relation over its frame and one query, whose constants are written into
+# its text as literals (a double by its 17 significant digits, read back
+# exactly; character values are printable ASCII, sql_duck_chr_ok()).  The
+# temporary view the query leaves names the frame (DuckDB does not keep the
+# frame alive): it is dropped at once.
+sql_duck_get_once <- function(eng, con, e, sql, params) {
+  api <- sql_duck_api()
+  if (is.null(api$rel_from_df) || is.null(e$vecs) || is.null(e$phys) || isTRUE(e$dead)) {
+    return(NULL)
+  }
+  parts <- strsplit(paste0(sql, " "), "?", fixed = TRUE)[[1]]
+  if (length(parts) != length(params) + 1L) {
+    return(NULL)
+  }
+  lit <- character(length(params))
+  for (k in seq_along(params)) {
+    v <- params[[k]]
+    if (is.character(v) && length(v) == 1L && !is.na(v)) {
+      lit[k] <- paste0("'", gsub("'", "''", v, fixed = TRUE), "'")
+    } else if (is.double(v) && length(v) == 1L && is.finite(v)) {
+      lit[k] <- sprintf("CAST('%.17g' AS DOUBLE)", v)
+    } else {
+      return(NULL)
+    }
+  }
+  text <- paste0(c(rbind(parts, c(lit, ""))), collapse = "")
+  text <- gsub(paste0("\\b", e$phys, "\\b"), "_", trimws(text, "right"), perl = TRUE)
+  s <- eng$session$sql
+  if (is.null(s$rel_opts)) {
+    o <- con@convert_opts
+    o$experimental <- FALSE
+    s$rel_opts <- o
+  }
+  df <- vctrs::new_data_frame(e$vecs, n = length(e$vecs$r0))
+  sql_duck_register_check(df)
+  e$queried <- TRUE
+  rel <- api$rel_from_df(con@conn_ref, df, s$rel_opts)
+  on.exit(api$unregister(con@conn_ref, "_"))
+  api$rel_sql(rel, enc2utf8(text))
+}
+
 # DuckDB's internal calls (sql_duck_get()), or NULL.
 sql_duck_api <- function() {
   api <- sql_duck_db$api
@@ -418,6 +473,18 @@ sql_duck_api <- function() {
       ) {
         for (k in names(reg)) {
           api[[k]] <- get(reg[[k]], envir = ns, inherits = FALSE)
+        }
+        # a relation over a data frame and a query of it
+        # (sql_duck_get_once())
+        rel <- c(rel_from_df = "rapi_rel_from_df", rel_sql = "rapi_rel_sql")
+        if (
+          all(vapply(rel, exists, logical(1), envir = ns, inherits = FALSE)) &&
+            identical(names(formals(ns$rapi_rel_from_df)), c("con", "df", "convert_opts")) &&
+            identical(names(formals(ns$rapi_rel_sql)), c("rel", "sql"))
+        ) {
+          for (k in names(rel)) {
+            api[[k]] <- get(rel[[k]], envir = ns, inherits = FALSE)
+          }
         }
       }
     }

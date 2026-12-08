@@ -236,6 +236,13 @@ test_that("sessions share the DuckDB database, not their registrations", {
   r2 <- duck_run(code, list(), session = s2)
   expect_false(identical(s1$sql$con, s2$sql$con))
   expect_identical(s1$sql$con@driver, s2$sql$con@driver)
+  # (a table queried once is read as a relation, not registered; the view
+  # that query makes is dropped: sql_duck_get_once())
+  phys1 <- s1$sql$reg$a$phys
+  expect_false(phys1 %in% DBI::dbListTables(s1$sql$con))
+  expect_false("_" %in% DBI::dbListTables(s1$sql$con))
+  # (queried again: registered)
+  expect_identical(duck_run(code, list(), session = s1)$work$b, r1$work$b)
   phys1 <- s1$sql$reg$a$phys
   expect_true(phys1 %in% DBI::dbListTables(s1$sql$con))
   # closing one session leaves the other working
@@ -525,7 +532,7 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
     .package = "DBI"
   )
   local_mocked_bindings(
-    sql_duck_get = function(eng, sql, params = list()) {
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
       n$query <- n$query + 1L
       duck_get(eng, sql, params)
     },
@@ -603,7 +610,7 @@ test_that("the row order of every DuckDB query is its ORDER BY, not the scan ord
   sqls <- character()
   duck_get <- sql_duck_get
   local_mocked_bindings(
-    sql_duck_get = function(eng, sql, params = list()) {
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
       sqls <<- c(sqls, sql)
       DBI::dbExecute(sql_duck(eng), "SET threads = 4")
       duck_get(eng, sql, params)
@@ -618,6 +625,37 @@ test_that("the row order of every DuckDB query is its ORDER BY, not the scan ord
   # order in R, sql_duck_rows_sorted() and sql_duck_pair_order())
   expect_false(any(grepl("ORDER BY", sqls[1:2])))
   expect_true(all(grepl("ORDER BY [^)]*$", sqls[4])))
+})
+
+test_that("the first query of a table, read as a relation, gives the rows of a registered one", {
+  # constants of every kind the conditions bind: doubles that need 17
+  # digits, negative zero, a quote in a character constant
+  a <- tibble::tibble(
+    x = c(0.1, 1 / 3, -0, 0, 1e300, 2^-1000, NA, 5),
+    c = c("it's", "a", "b ", "it's", "", "c", "a", "z")
+  )
+  conds <- c(
+    "x = 0.1",
+    "x > 0.33333333333333331",
+    "x <= -0",
+    "x ^= 1e300",
+    "x < .",
+    "c = \"it's\"",
+    "c > 'a'",
+    "c <= 'b'",
+    "x >= 9.332636185032189e-302"
+  )
+  for (cnd in conds) {
+    code <- sprintf("proc sql; create table b as select * from a where %s; quit;", cnd)
+    s <- sas_session(list(a = a))
+    once <- duck_run(code, list(), session = s)
+    # (the second query of the same table in the session: registered)
+    again <- duck_run(code, list(), session = s)
+    expect_true(s$sql$reg$a$on_duck)
+    sas_session_close(s)
+    expect_identical(once$work$b, again$work$b, label = cnd)
+    expect_identical(once$work$b, duck_run(code, list(a = a), duck = FALSE)$work$b, label = cnd)
+  }
 })
 
 test_that("a session's DuckDB connection runs on one thread", {
@@ -712,7 +750,7 @@ test_that("a chain of WHERE statements selects from the first table, no registra
   npar <- integer()
   duck_get <- sql_duck_get
   local_mocked_bindings(
-    sql_duck_get = function(eng, sql, params = list()) {
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
       sqls <<- c(sqls, sql)
       npar <<- c(npar, length(params))
       duck_get(eng, sql, params)
@@ -980,7 +1018,7 @@ duck_queries <- function(code, work) {
   sqls <- character()
   duck_get <- sql_duck_get
   local_mocked_bindings(
-    sql_duck_get = function(eng, sql, params = list()) {
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
       sqls <<- c(sqls, sql)
       duck_get(eng, sql, params)
     },
@@ -1097,7 +1135,7 @@ test_that("the conditions of one scan hold as in the query of one statement, als
   res <- list()
   duck_get <- sql_duck_get
   local_mocked_bindings(
-    sql_duck_get = function(eng, sql, params = list()) {
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
       r <- duck_get(eng, sql, params)
       res[[length(res) + 1L]] <<- r
       r

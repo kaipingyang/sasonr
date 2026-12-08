@@ -319,7 +319,7 @@ sql_duck_run_rows <- function(eng, plans) {
   if (L == 1L) {
     p <- plans[[1]]
     sql_duck_check_phys(p)
-    return(list(sql_duck_rows_sorted(sql_duck_get(eng, p$sql, p$params)$r0)))
+    return(list(sql_duck_rows_sorted(sql_duck_get(eng, p$sql, p$params, p$root)$r0)))
   }
   # one scan per registered table read (and at most sql_duck_scan_max
   # distinct conditions): each statement's rows are those where all its
@@ -452,7 +452,12 @@ sql_duck_scan <- function(eng, phys, plans) {
   if (!length(used)) {
     res <- NULL
     r0 <- sql_duck_rows_sorted(
-      sql_duck_get(eng, paste0("SELECT r0 FROM ", phys, " WHERE ", where), set_par[[1]])$r0
+      sql_duck_get(
+        eng,
+        paste0("SELECT r0 FROM ", phys, " WHERE ", where),
+        set_par[[1]],
+        plans[[1]]$root
+      )$r0
     )
   } else {
     sql <- paste0(
@@ -472,7 +477,8 @@ sql_duck_scan <- function(eng, phys, plans) {
         unlist(cpar[used], recursive = FALSE),
         unlist(set_par[inner], recursive = FALSE)
       ) %||%
-        list()
+        list(),
+      plans[[1]]$root
     )
     r0 <- vctrs::vec_cast(res$r0, integer())
     # (a filter of one table keeps the order of its rows; sorted when not)

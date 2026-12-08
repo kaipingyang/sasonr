@@ -165,9 +165,9 @@ test_that("a statement with more conditions than one scan holds is not deferred"
   sqls <- character()
   get <- sql_duck_get
   local_mocked_bindings(
-    sql_duck_get = function(eng, sql, params = list()) {
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
       sqls <<- c(sqls, sql)
-      get(eng, sql, params)
+      get(eng, sql, params, entry)
     }
   )
   defer_run(code, w)
@@ -270,11 +270,14 @@ test_that("runs of the same shape with other constants reuse one prepared scan",
   prep <- 0L
   get <- sql_duck_get
   local_mocked_bindings(
-    sql_duck_get = function(eng, sql, params = list()) {
-      if (is.null(eng$session$sql$stmts[[sql]])) {
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
+      # (the first query of a table reads it as a relation, without a
+      # prepared statement: sql_duck_get_once())
+      once <- !is.null(entry) && !isTRUE(entry$on_duck) && !isTRUE(entry$queried)
+      if (!once && is.null(eng$session$sql$stmts[[sql]])) {
         prep <<- prep + 1L
       }
-      get(eng, sql, params)
+      get(eng, sql, params, entry)
     }
   )
   for (k in c(-1L, 0L, 1L)) {
@@ -340,8 +343,8 @@ test_that("a chain runs in one scan that returns the rows of its first table", {
   nrows <- integer()
   get <- sql_duck_get
   local_mocked_bindings(
-    sql_duck_get = function(eng, sql, params = list()) {
-      res <- get(eng, sql, params)
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
+      res <- get(eng, sql, params, entry)
       sqls <<- c(sqls, sql)
       nrows <<- c(nrows, nrow(res))
       res
