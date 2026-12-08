@@ -878,9 +878,79 @@ test_that("the rows of a few rows of a large table are found without a vector of
   # (a row number below 1: the same error on both ways)
   expect_error(sql_duck_pos_match(c(0L, 3L), pos), "below 1")
   expect_error(sql_duck_pos_match(c(0L, 3L), 2:9), "below 1")
+  # (a missing row number: an internal error, not an error of R)
+  expect_error(sql_duck_pos_match(c(NA, 3L), pos), "internal error: .* missing row number")
+  expect_error(sql_duck_pos_match(c(NA, 3L), 2:9), "internal error: .* missing row number")
   # (rows close together: the place vector)
   expect_identical(sql_duck_pos_match(c(2L, 5L), 2:9), c(1L, 4L))
   expect_identical(n, 1L)
+})
+
+test_that("the statistics of a grouped query are matched back by group, in any row order", {
+  set.seed(25)
+  a <- tibble::tibble(
+    g = sample(c("p", "q", "r", "s"), 200, TRUE),
+    x = sample(c(1, 2.5, NA, -3, 7), 200, TRUE)
+  )
+  code <- paste(
+    "proc sql;",
+    paste(
+      "create table s as select g, count(x) as n, min(x) as lo, max(x) as hi,",
+      "nmiss(x) as m, sum(x) as t from a group by g;"
+    ),
+    "quit;",
+    sep = "\n"
+  )
+  withr::local_options(sasonr.strict = FALSE)
+  r0 <- duck_run(code, list(a = a))
+  # (the groups as DuckDB returns them, on four threads and reversed)
+  query <- sql_duck_query
+  n <- 0L
+  local_mocked_bindings(
+    sql_duck_query = function(eng, frames, sql) {
+      n <<- n + 1L
+      DBI::dbExecute(sql_duck(eng), "SET threads = 4")
+      res <- query(eng, frames, sql)
+      res[rev(seq_len(nrow(res))), , drop = FALSE]
+    }
+  )
+  withr::defer(DBI::dbExecute(sql_duck_db$keep, "SET threads = 1"))
+  r1 <- duck_run(code, list(a = a))
+  expect_gt(n, 0L)
+  expect_identical(serialize(r1$work, NULL), serialize(r0$work, NULL))
+})
+
+test_that("a frame of a query of its own is unregistered when a registration fails", {
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  eng <- list(session = s)
+  register <- duckdb::duckdb_register
+  local_mocked_bindings(
+    duckdb_register = function(conn, name, df, ...) {
+      if (identical(name, "sasonr_f2")) {
+        stop("registration failed")
+      }
+      register(conn, name, df, ...)
+    },
+    .package = "duckdb"
+  )
+  f <- data.frame(x = 1:3)
+  expect_error(
+    sql_duck_query(eng, list(sasonr_f1 = f, sasonr_f2 = f), "SELECT * FROM sasonr_f1"),
+    "registration failed"
+  )
+  v <- DBI::dbGetQuery(s$sql$con, "SELECT view_name FROM duckdb_views() WHERE NOT internal")
+  expect_identical(nrow(v), 0L)
+})
+
+test_that("a WHERE plan whose own query runs reads its root's registration", {
+  root <- new.env(parent = emptyenv())
+  root$phys <- "sasonr_w2"
+  expect_invisible(sql_duck_check_phys(list(phys = "sasonr_w2", root = root)))
+  expect_error(
+    sql_duck_check_phys(list(phys = "sasonr_w1", root = root)),
+    "internal error: .* no longer has"
+  )
 })
 
 test_that("join pairs are put in the order of a row number, then the other", {

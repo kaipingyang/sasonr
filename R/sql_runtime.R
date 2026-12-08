@@ -543,14 +543,16 @@ sql_duck_close <- function(sql, reuse = FALSE) {
 
 sql_duck_query <- function(eng, frames, sql) {
   con <- sql_duck(eng)
-  for (nm in names(frames)) {
-    duckdb::duckdb_register(con, nm, frames[[nm]], overwrite = TRUE)
-  }
+  # (set before the first registration: a registration that fails leaves no
+  # frame on the connection, which the next session may take over)
   on.exit(
     for (nm in names(frames)) {
       try(duckdb::duckdb_unregister(con, nm), silent = TRUE)
     }
   )
+  for (nm in names(frames)) {
+    duckdb::duckdb_register(con, nm, frames[[nm]], overwrite = TRUE)
+  }
   DBI::dbGetQuery(con, sql)
 }
 

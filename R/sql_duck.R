@@ -152,6 +152,9 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     keys = keys,
     # (the conditions of the table read, when it comes through its lineage)
     parent_keys = lin$keys,
+    # (the registration name `sql` reads: still the root's when it runs,
+    # sql_duck_check_phys())
+    phys = e$phys,
     # (the columns of the table read its conditions name: their values must
     # be the root's, sql_duck_passthrough())
     vars = vars
@@ -588,7 +591,11 @@ sql_duck_rows <- function(eng, plan, rel) {
     hint <- given
     given <- given$r
   }
-  r <- given %||% sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params)$r0)
+  if (is.null(given)) {
+    sql_duck_check_phys(plan)
+    given <- sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params)$r0)
+  }
+  r <- given
   # (positions in the table the lineage reads: the rows of the table read
   # are those positions of its own rows)
   keep <- if (is.null(plan$pos)) {
@@ -913,6 +920,19 @@ sql_duck_reg_entry <- function(eng, name, vars) {
   e$on_duck <- FALSE
   env_append(sql, "reg_wait", e)
   e
+}
+
+# A WHERE plan whose own query runs reads the registration its root has now:
+# a root registered again since the plan was made (a column added by a later
+# statement of its run) has another name (sql_duck_reg_entry()), and the
+# query would read a name that is no longer registered.
+sql_duck_check_phys <- function(plan) {
+  if (!identical(plan$phys, plan$root$phys)) {
+    rlang::abort(
+      "internal error: a PROC SQL DuckDB plan reads a registration its table no longer has"
+    )
+  }
+  invisible()
 }
 
 # Register with DuckDB the registration entries that wait for it (named, not

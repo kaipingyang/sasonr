@@ -318,6 +318,7 @@ sql_duck_run_rows <- function(eng, plans) {
   L <- length(plans)
   if (L == 1L) {
     p <- plans[[1]]
+    sql_duck_check_phys(p)
     return(list(sql_duck_rows_sorted(sql_duck_get(eng, p$sql, p$params)$r0)))
   }
   # one scan per registered table read (and at most sql_duck_scan_max
@@ -565,6 +566,9 @@ sql_duck_rows_sorted <- function(r) {
 sql_duck_pos_match <- function(r, pos) {
   if (!length(pos) || is.unsorted(pos, strictly = TRUE)) {
     return(match(r, pos))
+  }
+  if (anyNA(r)) {
+    rlang::abort("internal error: a PROC SQL DuckDB lineage has a missing row number")
   }
   if (pos[1L] < 1L || (length(r) && min(r) < 1L)) {
     rlang::abort("internal error: a PROC SQL DuckDB lineage has a row number below 1")
