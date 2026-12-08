@@ -62,7 +62,9 @@ sql_duck_defer <- function(eng, st) {
     plan <- sql_duck_route_where(eng, q, pend)
     d <- pend$d
   } else {
-    plan <- sql_duck_route(eng, st)
+    # (the shape and options are checked above: the route of the shape,
+    # as sql_duck_route() takes it)
+    plan <- sql_duck_route_where(eng, q)
     d <- sql_duck_work_src(eng, src)
   }
   # (the plan of a statement made while no statement waits is its plan: no

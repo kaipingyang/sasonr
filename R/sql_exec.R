@@ -1647,8 +1647,20 @@ sql_select <- function(q, eng, outer) {
   out_data <- list()
   for (it in items) {
     e <- it$expr
-    v <- sql_eval(e, ctx)
-    ty <- sql_expr_type(e, ctx)
+    # a statement in DuckDB (sql_duck.R) selects columns of its one table
+    # only (its route checked them): the column itself, with its type and
+    # length, without lowering and evaluating the reference
+    dsrc <- if (!is.null(q$sql_duck) && identical(e$node, "col")) {
+      sid <- sql_col_id(e, ctx)
+      if (!is.na(sid)) Find(function(c) identical(c$id, sid), ctx$rel$cols)
+    }
+    if (!is.null(dsrc)) {
+      v <- ctx$rel$data[[dsrc$id]]
+      ty <- list(type = dsrc$type, len = dsrc$len)
+    } else {
+      v <- sql_eval(e, ctx)
+      ty <- sql_expr_type(e, ctx)
+    }
     id <- sql_new_id(eng)
     col <- list(id = id, name = "", disp = "", quals = character(), type = ty$type, len = ty$len)
     if (e$node == "col") {

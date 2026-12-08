@@ -140,11 +140,11 @@ test_that("a statement after a run reads the tables the run replaced", {
 test_that("a statement is planned once when it is not deferred", {
   w <- list(a = defer_table(40, 50))
   n <- 0L
-  route <- sql_duck_route
+  route <- sql_duck_route_where
   local_mocked_bindings(
-    sql_duck_route = function(eng, st) {
+    sql_duck_route_where = function(eng, q, pred = NULL) {
       n <<- n + 1L
-      route(eng, st)
+      route(eng, q, pred)
     }
   )
   # (a duplicate column: the statement runs now, with the plan it got)
