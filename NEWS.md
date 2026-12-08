@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.0.9024
+
 ### Performance
 
 * PROC SQL `CREATE TABLE ... AS SELECT` statements of the shapes that run
