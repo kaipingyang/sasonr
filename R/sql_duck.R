@@ -81,7 +81,7 @@ sql_duck_work_src <- function(eng, src) {
 sql_duck_route_where <- function(eng, q, pred = NULL) {
   src <- q$from[[1]]
   d <- if (is.null(pred)) sql_duck_work_src(eng, src) else pred$d
-  if (is.null(d) || nrow(d) < sql_duck_min_rows()) {
+  if (is.null(d)) {
     return(NULL)
   }
   quals <- src$alias %||% src$member %||% src$name
@@ -263,30 +263,6 @@ sql_duck_lineage <- function(eng, name, d, vars) {
   lin
 }
 
-# Statements that read fewer rows run on the R path: below this the fixed cost
-# of a statement in DuckDB (registration and query, some 10-30 ms) is more
-# than the R path takes.  (Internal: the option sasonr.sql_duck_min_rows or
-# the environment variable SASONR_SQL_DUCK_MIN_ROWS.)
-sql_duck_min_rows <- function() {
-  v <- getOption("sasonr.sql_duck_min_rows")
-  what <- "The option {.code sasonr.sql_duck_min_rows}"
-  if (is.null(v)) {
-    v <- Sys.getenv("SASONR_SQL_DUCK_MIN_ROWS")
-    what <- "The environment variable {.envvar SASONR_SQL_DUCK_MIN_ROWS}"
-    if (!nzchar(v)) {
-      return(100000)
-    }
-  }
-  n <- if (is.numeric(v) || is.character(v)) suppressWarnings(as.numeric(v)) else NA_real_
-  if (length(n) != 1L || is.na(n) || n < 0) {
-    cli::cli_abort(c(
-      paste0(what, " must be one number of rows (0 or more)."),
-      x = "It is {.val {v}}."
-    ))
-  }
-  n
-}
-
 # Equality joins of two WORK tables (see the top of the file).
 sql_duck_route_join <- function(eng, q) {
   if (
@@ -317,9 +293,6 @@ sql_duck_route_join <- function(eng, q) {
   }
   ds <- lapply(srcs, sql_duck_work_src, eng = eng)
   if (any(vapply(ds, is.null, logical(1)))) {
-    return(NULL)
-  }
-  if (nrow(ds[[1]]) + nrow(ds[[2]]) < sql_duck_min_rows()) {
     return(NULL)
   }
   quals <- vapply(srcs, function(s) s$alias %||% s$member %||% s$name, "")

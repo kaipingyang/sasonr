@@ -2,11 +2,6 @@
 # (R/sql_duck_defer.R): the results, the log and the macro variables are
 # those of the R path.
 
-local({
-  old <- options(sasonr.sql_duck_min_rows = 0)
-  withr::defer(options(old), teardown_env())
-})
-
 defer_run <- function(code, work, duck = TRUE, session = NULL) {
   withr::local_options(sasonr.sql_duck = duck, sasonr.step_notes = TRUE)
   r <- suppressWarnings(sas_run(code, work = work, session = session))

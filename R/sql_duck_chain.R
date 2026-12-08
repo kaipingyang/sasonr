@@ -48,9 +48,6 @@ sql_duck_route_chain <- function(eng, q) {
   if (any(vapply(ds, is.null, logical(1)))) {
     return(NULL)
   }
-  if (sum(vapply(ds, nrow, 1L)) < sql_duck_min_rows()) {
-    return(NULL)
-  }
   quals <- vapply(srcs, function(s) s$alias %||% s$member %||% s$name, "")
   if (anyDuplicated(quals)) {
     return(NULL)

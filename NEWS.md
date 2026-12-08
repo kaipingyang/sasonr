@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+### Performance
+
+* PROC SQL `CREATE TABLE ... AS SELECT` statements of the shapes that run
+  in DuckDB (a WHERE over one WORK table, equality joins of two tables,
+  chains of inner and left joins) run there at every table size; small
+  tables no longer take the R path. Results and the log are unchanged.
+
 ## sasonr 0.1.0.9023
 
 ### Performance
