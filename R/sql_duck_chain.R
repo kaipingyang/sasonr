@@ -107,21 +107,8 @@ sql_duck_route_chain <- function(eng, q) {
   if (!is.null(q$where)) {
     walk_ok <- sql_duck_where_cols(q$where, side_var)
     if (is.null(walk_ok)) {
-      probe <- function(x) {
-        sv <- side_var(x)
-        if (is.null(sv)) {
-          return(NULL)
-        }
-        walk_ok[[length(walk_ok) + 1L]] <<- sv
-        v <- ds[[sv$side]][[sv$var]]
-        if (is.character(v)) {
-          sql_duck_ref_chr("c")
-        } else if (is.double(v)) {
-          sql_duck_ref_num("c", "m")
-        }
-      }
-      walk_ok <- list()
-      if (is.null(sql_duck_where_expr(q$where, probe, q$items))) {
+      walk_ok <- lapply(sql_duck_expr_cols(q$where, q$items), side_var)
+      if (any(vapply(walk_ok, is.null, logical(1)))) {
         return(NULL)
       }
     }

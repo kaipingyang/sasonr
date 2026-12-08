@@ -108,23 +108,12 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     if (!is.null(pred) || length(eng$session$sql$pend)) {
       return(NULL)
     }
-    seen <- character()
-    probe <- function(x) {
-      v <- var_of(x)
-      if (is.null(v)) {
-        return(NULL)
-      }
-      seen <<- c(seen, v)
-      if (is.character(d[[v]])) {
-        sql_duck_ref_chr("c")
-      } else if (is.double(d[[v]])) {
-        sql_duck_ref_num("c", "m")
-      }
-    }
-    if (is.null(sql_duck_where_expr(q$where, probe, q$items))) {
+    cols <- sql_duck_expr_cols(q$where, q$items)
+    vars <- lapply(cols, var_of)
+    if (any(vapply(vars, is.null, logical(1)))) {
       return(NULL)
     }
-    vars <- unique(seen)
+    vars <- unique(as.character(unlist(vars)))
   } else {
     vars <- unique(vapply(conds, `[[`, "", "var"))
   }

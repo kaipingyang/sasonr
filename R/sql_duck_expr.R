@@ -100,6 +100,35 @@ sql_duck_param <- function(cx, v, type) {
   sprintf("CAST($%d AS %s)", k, type)
 }
 
+# The column references of expression `e` (list of col nodes), those of the
+# SELECT items its CALCULATED references name included (each item once).
+sql_duck_expr_cols <- function(e, items) {
+  out <- list()
+  done <- character()
+  stack <- list(e)
+  while (length(stack)) {
+    x <- stack[[length(stack)]]
+    stack[[length(stack)]] <- NULL
+    if (!is.list(x) || is.null(x$node)) {
+      next
+    }
+    if (x$node == "col") {
+      out[[length(out) + 1L]] <- x
+    } else if (x$node == "calc") {
+      if (!x$name %in% done) {
+        done <- c(done, x$name)
+        it <- Find(function(i) !isTRUE(i$star) && identical(i$alias, x$name), items)
+        if (!is.null(it)) stack[[length(stack) + 1L]] <- it$expr
+      }
+    } else {
+      for (k in sql_node_kids(x)) {
+        stack[[length(stack) + 1L]] <- k
+      }
+    }
+  }
+  out
+}
+
 # A number of a registered column: `col` its value, `m` its rank column
 # (NULL: never missing).  A number is list(t = "num", v, mc, m, bad): `mc`
 # the condition that it is missing (NULL: never), `m` the rank of its missing
