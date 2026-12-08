@@ -163,9 +163,17 @@ mac_auto_implemented <- c(
 # first PROC SQL statement they do not exist.
 mac_sql_unset <- c("sqloops", "sqlexitcode", "sqlxrc", "sqlxmsg")
 
-# Macro variables whose reference first runs the PROC SQL statements waiting
-# for the query of their run (sql_duck_defer.R).
-mac_sql_flush_vars <- c("sqlobs", "sqlrc", "sqloops", "syslast")
+# Run the PROC SQL statements waiting for the query of their run
+# (sql_duck_defer.R) before the macro processor does anything: a run spans
+# only text without macro triggers, and every access to a symbol table
+# (read, write, existence check, deletion, CALL SYMPUT / SYMGET) sees the
+# values its statements set.
+mac_sql_flush <- function(ses) {
+  if (is.function(ses$sql_flush)) {
+    ses$sql_flush()
+  }
+  invisible()
+}
 
 # A reference to `name`, which is not in any symbol table (found = FALSE) or
 # found in table `e`.
@@ -270,6 +278,7 @@ mv_valid_name <- function(name) {
 }
 
 mv_find <- function(ses, name) {
+  mac_sql_flush(ses)
   for (k in rev(seq_along(ses$frames))) {
     if (exists(name, envir = ses$frames[[k]]$vars, inherits = FALSE)) return(ses$frames[[k]]$vars)
   }
@@ -281,10 +290,6 @@ mv_find <- function(ses, name) {
 
 mv_get <- function(ses, name) {
   name <- tolower(name)
-  # (values PROC SQL statements waiting for their run set: sql_duck_defer.R)
-  if (name %in% mac_sql_flush_vars && is.function(ses$sql_flush)) {
-    ses$sql_flush()
-  }
   e <- mv_find(ses, name)
   mac_auto_read(ses, name, e)
   if (is.null(e)) NULL else get(name, envir = e, inherits = FALSE)
@@ -310,6 +315,7 @@ mv_let <- function(ses, name, value, how = "%LET") {
 # macro variables with CALL SYMPUT"): an existing variable is updated where it
 # lives; otherwise it is created in the most local nonempty symbol table.
 mv_symput <- function(ses, name, value, scope = NULL) {
+  mac_sql_flush(ses)
   name <- tolower(name)
   if (!mv_valid_name(name)) {
     abort_runtime(paste0("Symbolic variable name ", toupper(name), " is invalid"))
@@ -1151,6 +1157,7 @@ mp_resolve <- function(text, ses, mode = "macro") {
 # Triggers ----------------------------------------------------------------------
 
 mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
+  mac_sql_flush(ses)
   # the text a trigger in the program generates is at the trigger's line,
   # which is macro-affected from now on (the rest of the lines it spans:
   # mp_consumed())
