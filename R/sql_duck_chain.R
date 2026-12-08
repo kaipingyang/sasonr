@@ -70,15 +70,8 @@ sql_duck_route_chain <- function(eng, q) {
     }
     list(side = which(n == 1L), var = e$name)
   }
-  for (it in q$items) {
-    ok <- if (isTRUE(it$star)) {
-      is.null(it$table) || it$table %in% quals
-    } else {
-      is.null(it$alias) && !is.null(side_var(it$expr))
-    }
-    if (!ok) {
-      return(NULL)
-    }
+  if (!sql_duck_items_sides(q$items, quals, side_var)) {
+    return(NULL)
   }
   # join keys: (left side, var, right side, var); the left side of the
   # second join is the first table
@@ -108,12 +101,29 @@ sql_duck_route_chain <- function(eng, q) {
       return(NULL)
     }
   }
-  # the columns the WHERE reads
+  # the columns the WHERE reads (a computed WHERE, sql_duck_expr.R: those
+  # its parts name)
   wcols <- list()
   if (!is.null(q$where)) {
     walk_ok <- sql_duck_where_cols(q$where, side_var)
     if (is.null(walk_ok)) {
-      return(NULL)
+      probe <- function(x) {
+        sv <- side_var(x)
+        if (is.null(sv)) {
+          return(NULL)
+        }
+        walk_ok[[length(walk_ok) + 1L]] <<- sv
+        v <- ds[[sv$side]][[sv$var]]
+        if (is.character(v)) {
+          sql_duck_ref_chr("c")
+        } else if (is.double(v)) {
+          sql_duck_ref_num("c", "m")
+        }
+      }
+      walk_ok <- list()
+      if (is.null(sql_duck_where_expr(q$where, probe, q$items))) {
+        return(NULL)
+      }
     }
     wcols <- walk_ok
   }
@@ -199,10 +209,30 @@ sql_duck_route_chain <- function(eng, q) {
   params <- new.env(parent = emptyenv())
   params$v <- list()
   where <- NULL
+  bad <- NULL
   if (!is.null(q$where)) {
     where <- sql_duck_where_sql(q$where, side_var, ref, params)
     if (is.null(where)) {
-      return(NULL)
+      # a computed WHERE (sql_duck_expr.R)
+      g <- sql_duck_where_expr(
+        q$where,
+        function(x) {
+          sv <- side_var(x)
+          r <- ref(sv$side, sv$var)
+          if (r$info$kind == "char") sql_duck_ref_chr(r$col) else sql_duck_ref_num(r$col, r$mc)
+        },
+        q$items
+      )
+      if (is.null(g)) {
+        return(NULL)
+      }
+      # (constants written in the text: none of the attempt above)
+      params$v <- list()
+      where <- g$sql
+      bad <- g$bad
+      if (!is.null(bad)) {
+        where <- sprintf("(%s OR %s)", where, bad)
+      }
     }
   }
   list(
@@ -224,8 +254,23 @@ sql_duck_route_chain <- function(eng, q) {
       if (!is.null(where)) paste0(" WHERE ", where) else ""
     ),
     params = unname(params$v),
-    where = !is.null(q$where)
+    where = !is.null(q$where),
+    # (the rows on which a computed WHERE may not have the R path's value)
+    bad = bad
   )
+}
+
+# The SELECT items of a join: `*` (of a table of the join), its columns and
+# computed items naming its columns (sql_duck_expr.R).  `side_var`: the
+# table and variable a column reference names, or NULL.
+sql_duck_items_sides <- function(items, quals, side_var) {
+  for (it in items) {
+    if (isTRUE(it$star) && !(is.null(it$table) || it$table %in% quals)) {
+      return(FALSE)
+    }
+  }
+  cols <- sql_duck_item_cols(items)
+  !is.null(cols) && all(vapply(cols, function(x) !is.null(side_var(x)), logical(1)))
 }
 
 # The columns a WHERE names (list of list(side, var)), or NULL when a part of
@@ -250,8 +295,9 @@ sql_duck_where_cols <- function(e, side_var) {
       ok <<- FALSE
       return(invisible())
     }
-    for (k in names(x)) {
-      if (is.list(x[[k]])) walk(x[[k]])
+    # (the operands of every node, CASE included: sql_node_kids())
+    for (k in sql_node_kids(x)) {
+      walk(k)
     }
   }
   walk(e)
@@ -418,14 +464,19 @@ sql_duck_chain_rel <- function(eng, plan, t, qt, outer) {
   }
   q1 <- sql_duck_j1_sql(plan$j1, st1)
   r3 <- if (plan$K == 3L) ", r3" else ""
+  # (a computed WHERE: whether a row returned is one its value may not be
+  # the R path's on, `b`)
+  has_b <- !is.null(plan$bad)
   sql <- paste0(
     "WITH j1 AS (",
     q1$sql,
     ") SELECT r1, r2",
     r3,
+    if (has_b) ", b",
     ", d FROM (SELECT j.lr AS r1, j.rr AS r2",
     if (plan$K == 3L) ", t3.r0 AS r3" else "",
     q1$sel,
+    if (has_b) paste0(", (", plan$bad, ") AS b"),
     ", NULL::BOOLEAN AS d, 0 AS s",
     sub("{J1}", "SELECT * FROM j1", plan$body, fixed = TRUE),
     if (!is.null(q1$dup)) {
@@ -433,6 +484,7 @@ sql_duck_chain_rel <- function(eng, plan, t, qt, outer) {
         " UNION ALL SELECT NULL, NULL",
         if (plan$K == 3L) ", NULL" else "",
         strrep(", NULL", length(q1$okeys)),
+        if (has_b) ", NULL",
         ", (",
         q1$dup,
         "), 1"
@@ -488,7 +540,9 @@ sql_duck_chain_rel <- function(eng, plan, t, qt, outer) {
     nrow = nrow(res)
   )
   if (plan$where) {
-    list(data = data, cols = cols, ordered = ordered, src = NULL)
+    # (the R path's WHERE decides over these rows, sql_from_items())
+    recheck <- has_b && any(res$b %in% TRUE)
+    list(data = data, cols = cols, ordered = ordered, src = NULL, recheck = recheck)
   } else {
     list(data = data, cols = cols, ordered = ordered)
   }

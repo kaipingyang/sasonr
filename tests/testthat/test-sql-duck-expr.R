@@ -1,0 +1,191 @@
+# PROC SQL computed WHERE conditions and SELECT items in DuckDB
+# (R/sql_duck_expr.R) give the results of the R path byte for byte: data,
+# attributes, row order, log, conditions.
+
+expr_run <- function(code, work, duck = TRUE) {
+  withr::local_options(sasonr.sql_duck = duck, sasonr.step_notes = TRUE)
+  r <- suppressWarnings(sas_run(code, work = work))
+  r$translation <- NULL
+  r
+}
+
+# the two paths, compared as serialized bytes (-0, NaN payloads, encodings);
+# an error by its class and message
+expect_expr_paths <- function(code, work) {
+  run <- function(duck) {
+    tryCatch(expr_run(code, work, duck), error = function(e) c(class(e)[1], conditionMessage(e)))
+  }
+  for (strict in c(TRUE, FALSE)) {
+    withr::local_options(sasonr.strict = strict)
+    expect_identical(serialize(unclass(run(TRUE)), NULL), serialize(unclass(run(FALSE)), NULL))
+  }
+}
+
+expr_route <- function(sql, work) {
+  s <- sas_session(work)
+  withr::defer(sas_session_close(s))
+  st <- sas_parse(paste0("proc sql; ", sql, "; quit;"))$steps[[2]]$stmt
+  sql_duck_route(new_engine(s, "auto", execute = TRUE), st)
+}
+
+expr_table <- function(n, seed = 1) {
+  set.seed(seed)
+  nums <- c(0, -0, 1, -1, 2.5, 1e3, NA, sas_missing(".A"), sas_missing(".Z"), sas_missing("._"), 3)
+  tibble::tibble(
+    k = as.double(sample(1:6, n, TRUE)),
+    x = sample(nums, n, TRUE),
+    y = sample(c(-0, 0, 1, 2, NA), n, TRUE),
+    c = sample(c("", " ", "a", "a ", "ab", "ab  ", "b", "A", "a b", "~"), n, TRUE),
+    d = sample(c("u", "v ", "w"), n, TRUE)
+  )
+}
+
+test_that("computed conditions and SELECT items are routed to DuckDB", {
+  a <- list(a = expr_table(10))
+  routed <- function(sql) !is.null(expr_route(sql, a))
+  expect_true(routed("create table b as select x, x * 2 + y as z from a where x > 1"))
+  expect_true(routed("create table b as select * from a where x * y > 1 or c in ('a', 'b')"))
+  expect_true(routed(
+    "create table b as select case when x > 1 then 'big' else 'small' end as s from a where y = 0"
+  ))
+  expect_true(routed(
+    "create table b as select * from a where case c when 'a' then x else y end > 0"
+  ))
+  expect_true(routed(
+    "create table b as select * from a where x between y and 3 and c is not missing"
+  ))
+  expect_true(routed(
+    "create table b as select * from a where not (x is null) and x not in (1, .A)"
+  ))
+  expect_true(routed("create table b as select x + 1 as z from a where calculated z > 2"))
+  expect_true(routed("create table b as select abs(x) as z, upcase(c) as u from a where x / y > 0"))
+  expect_true(routed("create table b as select x ** 2 as p, c || d as cd from a where x > 1"))
+  # not covered: functions without a DuckDB macro, LIKE, CONTAINS, truncated
+  # comparisons, MONOTONIC, || and ** in a condition, a character condition,
+  # summary functions
+  expect_false(routed("create table b as select put(x, 8.2) as p from a where x > 1"))
+  expect_false(routed("create table b as select round(x, 1) as r from a where x > 1"))
+  expect_false(routed("create table b as select * from a where abs(x) > 1"))
+  expect_false(routed("create table b as select * from a where c like 'a%' or x > 1"))
+  expect_false(routed("create table b as select * from a where c contains 'a' or x > 1"))
+  expect_false(routed("create table b as select * from a where c eqt 'a' or x > 1"))
+  expect_false(routed("create table b as select monotonic() as m from a where x > 1"))
+  expect_false(routed("create table b as select * from a where c || d = 'au'"))
+  expect_false(routed("create table b as select * from a where x ** 2 > 1"))
+  expect_false(routed("create table b as select * from a where c"))
+  expect_false(routed("create table b as select * from a where x > 'a' or y = 1"))
+  expect_false(routed("create table b as select sum(x) as s from a where x > 1"))
+  expect_false(routed("create table b as select * from a where calculated z > 2"))
+})
+
+test_that("computed conditions match the R path: special missings, -0, padded strings", {
+  a <- list(a = expr_table(300))
+  conds <- c(
+    "x * 2 > y",
+    "x + y = 1 or x - y ^= .",
+    "-x < .A or x = ._",
+    "x / 2 >= 0.5 and not (y = -0)",
+    "x in (0, ., .Z, 2.5)",
+    "x not in (1, ._) and c in ('a', 'ab', ' ')",
+    "x between -1 and 3",
+    "x not between 3 and ._",
+    "c between 'a' and 'b '",
+    "c is missing or x is not null",
+    "d is not missing and (x > 1) + (y > 0) = 1",
+    "case when x > 1 then y else x end > 0",
+    "case when x > 1 then 'p' when c = 'a' then c else d end = 'a'",
+    "case c when 'a' then x when 'b' then .A end < 1",
+    "case when y = 0 then .B end = .B",
+    "x > '01jan1960'd and x < '00:00:03't",
+    "c = 'a  ' or c < ' a'",
+    "y"
+  )
+  stmts <- sprintf("create table t%d as select * from a where %s;", seq_along(conds), conds)
+  expect_expr_paths(paste(c("proc sql;", stmts, "quit;"), collapse = "\n"), a)
+})
+
+test_that("computed SELECT items match the R path: types, lengths, attributes, NOTEs", {
+  a <- list(a = expr_table(200, seed = 2))
+  items <- c(
+    "x * 2 + y as z",
+    "case when x > 1 then 'big' when x = . then '' else 'small' end as s",
+    "case c when 'a' then 1 else x end as v label='V' format=8.2",
+    "x in (1, 2) as f, x between 0 and y as g",
+    "c is missing as m",
+    "upcase(c) as u, abs(x) as ab, coalesce(x, y) as co",
+    "c || d as cd, x ** 2 as p",
+    "x + 1 as z1, calculated z1 * 2 as z2",
+    "mdy(y, 40, 2020) as bad"
+  )
+  stmts <- sprintf(
+    "create table t%d as select k, %s from a where x ^= . or c = 'a';",
+    seq_along(items),
+    items
+  )
+  expect_expr_paths(paste(c("proc sql;", stmts, "quit;"), collapse = "\n"), a)
+})
+
+test_that("rows the R path decides (division by zero, overflow) give its result", {
+  a <- list(a = tibble::tibble(x = c(1, 2, 0, NA, 1e308, 3), y = c(1, 0, 0, 1, 10, 3)))
+  for (cond in c("x / y > 1", "x * y > 1", "x - y > 0 and x / y < 5", "y > 0 and x * y < 4")) {
+    expect_expr_paths(
+      sprintf("proc sql; create table b as select * from a where %s; quit;", cond),
+      a
+    )
+  }
+  # (no row the R path decides: the query decides)
+  expect_expr_paths(
+    "proc sql; create table b as select * from a where x / y > 1 and y > 5; quit;",
+    a
+  )
+})
+
+test_that("joins with computed conditions and items match the R path, unmatched rows included", {
+  w <- list(
+    a = expr_table(30, seed = 3),
+    b = dplyr::distinct(expr_table(12, seed = 4), k, .keep_all = TRUE),
+    c = dplyr::distinct(expr_table(8, seed = 5), c, .keep_all = TRUE)
+  )
+  stmts <- c(
+    "create table j1 as select a.k, a.x * 2 as x2, b.c from a left join b on a.k = b.k where b.x * 2 > a.y or b.c is missing",
+    "create table j2 as select a.k, case when b.d = 'u' then a.x else b.x end as v from a left join b on a.k = b.k where b.y is null or a.x in (1, .)",
+    "create table j3 as select * from a join b on a.k = b.k where case when a.c = 'a' then b.x end > 0",
+    "create table j4 as select a.k, b.x + c.x as s from a left join b on a.k = b.k left join c on a.c = c.c where c.x between -1 and b.x",
+    "create table j5 as select a.k, a.x + b.x as s from a, b where a.k = b.k",
+    "create table j6 as select a.k, b.y - a.y as s from a left join b on a.k = b.k"
+  )
+  expect_expr_paths(paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n"), w)
+  expect_false(is.null(expr_route(stmts[1], w)))
+  expect_false(is.null(expr_route(stmts[4], w)))
+  expect_false(is.null(expr_route(stmts[6], w)))
+})
+
+test_that("tables a computed statement creates are read by later statements as the R path reads them", {
+  a <- list(a = expr_table(80, seed = 6))
+  stmts <- c(
+    "create table t1 as select * from a where x * 2 > y",
+    "create table t2 as select * from t1 where x > 0",
+    "create table t3 as select k, x + 1 as x from t2 where c ^= 'a'",
+    "create table t4 as select * from t3 where x > 2",
+    "create table t5 as select * from a where y / x > 0",
+    "create table t6 as select * from t5 where y > 0"
+  )
+  expect_expr_paths(paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n"), a)
+})
+
+test_that("the SQL of a computed condition is linear in its parts", {
+  ref <- function(e) sql_duck_ref_num("c1", "m1")
+  mk <- function(n) {
+    txt <- paste(sprintf("x > %d", seq_len(n)), collapse = " or ")
+    sas_parse(paste0("proc sql; create table b as select * from a where ", txt, "; quit;"))$steps[[
+      2
+    ]]$stmt$query$where
+  }
+  e1 <- mk(20)
+  e2 <- mk(80)
+  s1 <- sql_duck_where_expr(e1, ref, list())$sql
+  s2 <- sql_duck_where_expr(e2, ref, list())$sql
+  expect_lt(nchar(s2) / nchar(s1), 4 * 1.2)
+  # (past the size limit: the R path)
+  expect_null(sql_duck_where_expr(mk(400), ref, list()))
+})

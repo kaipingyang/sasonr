@@ -103,6 +103,7 @@ sql_runtime.R,engine
 sql_duck.R,engine
 sql_duck_chain.R,engine
 sql_duck_defer.R,engine
+sql_duck_expr.R,engine
 sql_stmt.R,engine
 ods_table.R,engine
 ods_output.R,engine

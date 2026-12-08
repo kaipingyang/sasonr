@@ -59,6 +59,7 @@ sql_duck_defer_check <- function(eng, st) {
       !is.null(eng$sql_opts$inobs) ||
       !is.null(eng$sql_opts$outobs) ||
       !sql_duck_shape(q) ||
+      !sql_duck_items_plain(q$items) ||
       grepl(".", st$table, fixed = TRUE)
   ) {
     return(no)
@@ -90,8 +91,16 @@ sql_duck_defer_check <- function(eng, st) {
   # statements waiting, the flush may replace a table the plan reads: the
   # statement is planned again after it)
   planned <- if (!length(s$pend)) structure(FALSE, plan = list(plan)) else FALSE
-  # (a statement with more conditions than one scan holds runs alone)
-  if (!identical(plan$kind, "where") || is.null(d) || length(plan$conds) > sql_duck_scan_max) {
+  # (a statement with more conditions than one scan holds runs alone; so
+  # does one with a computed condition or computed SELECT items, whose R
+  # evaluation may write a message or fail, sql_duck_expr.R)
+  if (
+    !identical(plan$kind, "where") ||
+      is.null(d) ||
+      length(plan$conds) > sql_duck_scan_max ||
+      isTRUE(plan$general) ||
+      !sql_duck_items_plain(q$items)
+  ) {
     return(list(ok = FALSE, planned = planned))
   }
   # the columns of the new table: names of the table read, no duplicate (a

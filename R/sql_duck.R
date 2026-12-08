@@ -92,17 +92,42 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     hit <- which(names(d) == e$name)
     if (length(hit) != 1L) NULL else names(d)[hit]
   }
-  # the SELECT list names columns of the table (otherwise the R path reports it)
-  for (it in q$items) {
-    if (!isTRUE(it$star) && is.null(var_of(it$expr))) {
-      return(NULL)
-    }
+  # the SELECT list names columns of the table (otherwise the R path reports
+  # it), also in its computed items (evaluated in R, sql_duck_expr.R)
+  icols <- sql_duck_item_cols(q$items)
+  if (is.null(icols) || !all(vapply(icols, function(x) !is.null(var_of(x)), logical(1)))) {
+    return(NULL)
   }
   conds <- sql_duck_conds(q$where, var_of, d)
   if (is.null(conds)) {
-    return(NULL)
+    # a computed condition (sql_duck_expr.R), on a table that is a member
+    # (a statement with one is not deferred); the columns it names first.
+    # Planned while no statement waits for its run: the registrations it
+    # adds columns to are not those the waiting statements read (the caller
+    # runs them first and plans again, sql_stmt_create())
+    if (!is.null(pred) || length(eng$session$sql$pend)) {
+      return(NULL)
+    }
+    seen <- character()
+    probe <- function(x) {
+      v <- var_of(x)
+      if (is.null(v)) {
+        return(NULL)
+      }
+      seen <<- c(seen, v)
+      if (is.character(d[[v]])) {
+        sql_duck_ref_chr("c")
+      } else if (is.double(d[[v]])) {
+        sql_duck_ref_num("c", "m")
+      }
+    }
+    if (is.null(sql_duck_where_expr(q$where, probe, q$items))) {
+      return(NULL)
+    }
+    vars <- unique(seen)
+  } else {
+    vars <- unique(vapply(conds, `[[`, "", "var"))
   }
-  vars <- unique(vapply(conds, `[[`, "", "var"))
   # a table an earlier WHERE statement selected: its conditions and these
   # over the table it comes from (sql_duck_lineage()), no registration of its
   # own; otherwise the table itself
@@ -122,14 +147,39 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
   if (!all(vapply(e$cols[vars], function(i) isTRUE(i$ok), logical(1)))) {
     return(NULL)
   }
-  cache <- sql_duck_cond_cache(eng$session$sql)
-  own <- lapply(conds, function(c) sql_duck_cond_cached(cache, c, e$cols[[c$var]]))
+  g <- NULL
+  if (is.null(conds)) {
+    ref <- function(x) {
+      info <- e$cols[[var_of(x)]]
+      if (info$kind == "char") {
+        sql_duck_ref_chr(paste0("c", info$j))
+      } else {
+        sql_duck_ref_num(paste0("c", info$j), if (info$mc) paste0("m", info$j))
+      }
+    }
+    g <- sql_duck_where_expr(q$where, ref, q$items)
+    if (is.null(g)) {
+      return(NULL)
+    }
+    own <- list(list(sql = g$sql, params = list()))
+    own[[1]]$key <- sql_duck_cond_key(own[[1]])
+  } else {
+    cache <- sql_duck_cond_cache(eng$session$sql)
+    own <- lapply(conds, function(c) sql_duck_cond_cached(cache, c, e$cols[[c$var]]))
+  }
   # the conditions of the lineage and the new ones, each once (by its text
   # and constants: sql_duck_cond_key())
   okeys <- vapply(own, `[[`, "", "key")
   new <- !duplicated(okeys) & !okeys %in% lin$keys
   all_conds <- c(lin$conds, own[new])
   keys <- c(lin$keys, okeys[new])
+  csql <- vapply(all_conds, `[[`, "", "sql")
+  # (a computed condition with rows its value may not be the R path's on:
+  # those rows too, and whether there is one, sql_duck_rows())
+  bad <- !is.null(g$bad) && any(new)
+  if (bad) {
+    csql[length(csql)] <- sprintf("(%s OR %s)", csql[length(csql)], g$bad)
+  }
   list(
     kind = "where",
     table = src$name,
@@ -137,11 +187,19 @@ sql_duck_route_where <- function(eng, q, pred = NULL) {
     # (a filter of one table keeps the order of its rows in DuckDB, its
     # preserve_insertion_order; sql_duck_rows() sorts them when it did not)
     sql = paste0(
-      "SELECT r0 FROM ",
+      "SELECT r0",
+      if (bad) paste0(", (", g$bad, ") AS b"),
+      " FROM ",
       e$phys,
       " WHERE ",
-      paste(vapply(all_conds, `[[`, "", "sql"), collapse = " AND ")
+      paste(csql, collapse = " AND ")
     ),
+    # (a computed condition: the statement is not deferred; `bad`, the query
+    # tells whether the R path decides, sql_duck_rows())
+    general = !is.null(g),
+    # (the SELECT items are columns of the table, sql_duck_reg_adopt())
+    plain = sql_duck_items_plain(q$items),
+    bad = bad,
     params = unlist(lapply(all_conds, `[[`, "params"), recursive = FALSE) %||% list(),
     # the lineage of the new table: the registration its rows are taken
     # from, their positions there and the conditions that select them
@@ -318,15 +376,8 @@ sql_duck_route_join <- function(eng, q) {
     }
     list(side = which(n == 1L), var = e$name)
   }
-  for (it in q$items) {
-    ok <- if (isTRUE(it$star)) {
-      is.null(it$table) || it$table %in% quals
-    } else {
-      is.null(it$alias) && !is.null(side_var(it$expr))
-    }
-    if (!ok) {
-      return(NULL)
-    }
+  if (!sql_duck_items_sides(q$items, quals, side_var)) {
+    return(NULL)
   }
   keys <- list()
   for (cnd in conds) {
@@ -440,16 +491,9 @@ sql_duck_shape <- function(q) {
   ) {
     return(FALSE)
   }
-  plain <- vapply(
-    q$items,
-    function(it) {
-      isTRUE(it$star) &&
-        is.null(it$table) ||
-        !isTRUE(it$star) && is.null(it$alias) && identical(it$expr$node, "col")
-    },
-    logical(1)
-  )
-  all(plain)
+  # `*` of the table, its columns and computed items (sql_duck_expr.R)
+  star_ok <- vapply(q$items, function(it) !isTRUE(it$star) || is.null(it$table), logical(1))
+  all(star_ok) && !is.null(sql_duck_item_cols(q$items))
 }
 
 # A constant operand: a number, a missing value, a signed number or a string.
@@ -564,9 +608,15 @@ sql_duck_rows <- function(eng, plan, rel) {
     hint <- given
     given <- given$r
   }
+  recheck <- FALSE
   if (is.null(given)) {
     sql_duck_check_phys(plan)
-    given <- sql_duck_rows_sorted(sql_duck_get(eng, plan$sql, plan$params, plan$root)$r0)
+    res <- sql_duck_get(eng, plan$sql, plan$params, plan$root)
+    # (a computed condition with a row its value may not be the R path's
+    # on: the R path's WHERE decides over the rows returned, sql_from_where())
+    recheck <- isTRUE(plan$bad) && any(res$b %in% TRUE)
+    given <- sql_duck_rows_sorted(res$r0)
+    res <- NULL
   }
   r <- given
   # (positions in the table the lineage reads: the rows of the table read
@@ -584,8 +634,12 @@ sql_duck_rows <- function(eng, plan, rel) {
     )
   }
   # (the rows in the root, kept for the new table's entry:
-  # sql_duck_reg_adopt())
-  eng$sql_duck_pos <- r
+  # sql_duck_reg_adopt(); none when the R path decides: the new table is
+  # registered as any table)
+  eng$sql_duck_pos <- if (!recheck) r
+  if (recheck) {
+    attr(keep, "recheck") <- TRUE
+  }
   keep
 }
 
@@ -975,7 +1029,8 @@ sql_duck_reg_adopt <- function(eng, name, plan, pos) {
   # values are those of the table read at the rows selected, made again by
   # the same length (an idempotent cut and pad), so they are not compared
   # again; sql_duck_passthrough())
-  e$pt <- sql_duck_pt_inherited(session, plan$table, name, r, vars)
+  # (computed SELECT items: every column is compared)
+  e$pt <- if (isTRUE(plan$plain)) sql_duck_pt_inherited(session, plan$table, name, r, vars)
   e$lin <- if (!isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max) {
     list(
       root = r,

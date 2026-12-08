@@ -57,14 +57,15 @@ test_that("the covered shape is routed to DuckDB, the others to the R path", {
   # not covered: other statements, shapes, operators and operands
   expect_false(routed("select * from a where x > 1"))
   expect_false(routed("create table b as select * from a"))
-  expect_false(routed("create table b as select x as z from a where x > 1"))
+  # computed conditions and SELECT items (sql_duck_expr.R)
+  expect_true(routed("create table b as select x as z from a where x > 1"))
+  expect_true(routed("create table b as select * from a where x > 1 or y = 0"))
+  expect_true(routed("create table b as select * from a where x + 1 > 1"))
+  expect_true(routed("create table b as select * from a where x > y"))
+  expect_true(routed("create table b as select * from a where x > '01jan2020'd"))
   expect_false(routed("create table b as select * from a where x > 1 order by x"))
   expect_false(routed("create table b as select distinct x from a where x > 1"))
-  expect_false(routed("create table b as select * from a where x > 1 or y = 0"))
-  expect_false(routed("create table b as select * from a where x + 1 > 1"))
   expect_false(routed("create table b as select * from a where c =: 'a'"))
-  expect_false(routed("create table b as select * from a where x > y"))
-  expect_false(routed("create table b as select * from a where x > '01jan2020'd"))
   expect_false(routed("create table b as select * from a where c = 'a' || 'b'"))
   expect_false(routed("create table b as select a.* from a where x > 1"))
   expect_false(routed("create table b as select * from a(where=(x > 1)) where x > 1"))
@@ -466,13 +467,15 @@ test_that("chains of joins and their WHERE are routed to DuckDB", {
   expect_true(routed(
     "create table j as select * from a x join b y on x.k = y.k where not (y.v = .)"
   ))
-  # not covered: keys of the second join from the second table, IN lists with
-  # a missing value or strings of different lengths, a type mismatch, functions
+  # IN lists with a missing value or strings of different lengths: computed
+  # conditions (sql_duck_expr.R)
+  expect_true(routed(paste(three, "where x.v in (1, .)")))
+  expect_true(routed(paste(three, "where x.c in ('a', 'abc')")))
+  # not covered: keys of the second join from the second table, a type
+  # mismatch, functions
   expect_false(routed(
     "create table j as select * from a x left join b y on x.k = y.k left join c z on y.c = z.c"
   ))
-  expect_false(routed(paste(three, "where x.v in (1, .)")))
-  expect_false(routed(paste(three, "where x.c in ('a', 'abc')")))
   expect_false(routed(paste(three, "where x.k > 'a'")))
   expect_false(routed(paste(three, "where upcase(x.c) = 'A'")))
   expect_false(routed(

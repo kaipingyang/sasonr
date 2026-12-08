@@ -861,7 +861,11 @@ sql_from_items <- function(q, eng, outer, qt = NULL) {
       !is.null(trees[[1]]$join)
   ) {
     rel <- sql_duck_chain_rel(eng, eng$sql_duck_chain, trees[[1]], qt, outer)
-    return(list(rels = list(rel), rest = list()))
+    # (a computed WHERE with rows its value may not be the R path's on: the
+    # WHERE over the rows returned, sql_duck_expr.R)
+    rest <- if (isTRUE(rel$recheck)) sql_conjuncts(where) else list()
+    rel$recheck <- NULL
+    return(list(rels = list(rel), rest = rest))
   }
   rels <- lapply(trees, sql_tree_rel, eng = eng, outer = outer, qt = qt)
   list(rels = rels, rest = sql_conjuncts(where))
@@ -1319,7 +1323,15 @@ sql_from_where <- function(q, eng, outer) {
       keep <- if (sql_has_monotonic(fr$where)) {
         sql_where_in_turn(fr$where, rel, ctx)
       } else if (!is.null(q$sql_duck)) {
-        sql_duck_rows(eng, q$sql_duck, rel)
+        k <- sql_duck_rows(eng, q$sql_duck, rel)
+        if (isTRUE(attr(k, "recheck"))) {
+          # (rows on which a computed condition may not have the R path's
+          # value: the WHERE over the rows returned, sql_duck_expr.R)
+          k <- as.vector(k)
+          k[sas_true(sql_eval(fr$where, sql_new_rows(ctx, sql_rel_rows(rel, k))))]
+        } else {
+          k
+        }
       } else {
         which(sas_true(sql_eval(fr$where, ctx)))
       }
