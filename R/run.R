@@ -708,11 +708,11 @@ engine_exec_steps <- function(eng, text, line) {
     step <- prog$steps[[k]]
     # (the deferral check kept by the last step is not this one's)
     eng$sql_defer_pre <- NULL
-    # a step other than a CREATE TABLE statement of PROC SQL first runs the
+    # a step other than a deferrable PROC SQL statement first runs the
     # PROC SQL statements waiting for the query of their run (sql_duck_defer.R)
     if (
       length(eng$session$sql$pend) &&
-        !(identical(step$type, "sql") && identical(step$stmt$kind, "create_table"))
+        !(identical(step$type, "sql") && step$stmt$kind %in% c("create_table", "select"))
     ) {
       sql_duck_flush(eng)
     }
@@ -955,12 +955,12 @@ engine_exec_steps <- function(eng, text, line) {
         engine_step_error(eng, step$stmt$error, text, sql = TRUE)
         next
       }
-      # a CREATE TABLE statement that is not deferred after statements that
-      # are: those run first (an ERROR of theirs may stop this one, NOEXEC);
-      # its check is kept for sql_duck_defer() (sql_duck_defer.R)
+      # a CREATE TABLE or SELECT statement that is not deferred after
+      # statements that are: those run first (an ERROR of theirs may stop this
+      # one, NOEXEC); its check is kept for sql_duck_defer() (sql_duck_defer.R)
       if (
         length(eng$session$sql$pend) &&
-          identical(step$stmt$kind, "create_table") &&
+          step$stmt$kind %in% c("create_table", "select") &&
           !isTRUE(eng$sql_noexec) &&
           !isTRUE(eng$syntax_check)
       ) {

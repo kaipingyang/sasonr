@@ -595,3 +595,66 @@ test_that("chained computed CREATE TABLE statements fuse into one DuckDB CTE que
   defer_run(code_calc, w)
   expect_identical(q_cnt, 1L)
 })
+
+test_that("an unrelated SELECT between independent CREATE TABLEs does not split their batch", {
+  w <- list(a = defer_table(50, 65), b = defer_table(40, 66))
+  code_same <- paste(
+    "proc sql;",
+    "create table t1 as select * from a where y > 0;",
+    "select x, y from a where y > 1;",
+    "create table t2 as select * from a where x > 0;",
+    "select * from a where y > 99;",
+    "create table t3 as select * from a where c = 'a';",
+    "quit;",
+    sep = "\n"
+  )
+  code_other <- paste(
+    "proc sql;",
+    "create table t1 as select * from a where y > 0;",
+    "select x, y from b where y > 1;",
+    "create table t2 as select * from a where x > 0;",
+    "quit;",
+    sep = "\n"
+  )
+  code_into <- paste(
+    "proc sql noprint;",
+    "create table t1 as select * from a where y > 0;",
+    "select y into :m1-:m3 from a where y > 1;",
+    "create table t2 as select * from a where x > 0;",
+    "quit;",
+    "%put &m1 &m2 &m3;",
+    sep = "\n"
+  )
+  code_chain_sel <- paste(
+    "proc sql;",
+    "create table w1 as select y, x, x * 2 + y as z from a where y >= 0;",
+    "select y, z from w1 where z > 1;",
+    "create table w2 as select y, x, z + 1 as z2 from w1;",
+    "quit;",
+    sep = "\n"
+  )
+  for (code in c(code_same, code_other, code_into, code_chain_sel)) {
+    expect_defer_same(code, w)
+  }
+  q_cnt <- 0L
+  g0 <- sql_duck_get
+  local_mocked_bindings(
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
+      q_cnt <<- q_cnt + 1L
+      g0(eng, sql, params, entry)
+    }
+  )
+  # all statements reading `a` share ONE DuckDB query
+  defer_run(code_same, w)
+  expect_identical(q_cnt, 1L)
+  q_cnt <- 0L
+  defer_run(code_into, w)
+  expect_identical(q_cnt, 1L)
+  q_cnt <- 0L
+  defer_run(code_chain_sel, w)
+  expect_identical(q_cnt, 1L)
+  # SELECT reading unrelated `b` does not split `t1` and `t2` on `a`: 1 query per root
+  q_cnt <- 0L
+  defer_run(code_other, w)
+  expect_identical(q_cnt, 2L)
+})

@@ -312,11 +312,22 @@ sql_query_ordered <- function(eng, q, line, check = TRUE) {
 # member is then flagged as unordered).
 sql_res_order_known <- function(res) isTRUE(res$ordered) && !isTRUE(res$order_ties_unknown)
 
-sql_stmt_select <- function(eng, st) {
-  sql_duck_flush(eng)
+sql_stmt_select <- function(eng, st, plan = NULL, rows = NULL) {
   q <- st$query
-  plan <- sql_duck_route(eng, st)
+  if (is.null(plan)) {
+    # a covered SELECT statement in DuckDB waits for the query of its run
+    # (sql_duck_defer.R) instead of flushing unrelated pending statements
+    deferred <- sql_duck_defer(eng, st)
+    if (isTRUE(deferred)) {
+      return(invisible())
+    }
+    sql_duck_flush(eng)
+    planned <- attr(deferred, "plan")
+    plan <- if (!is.null(planned)) planned[[1]] else sql_duck_route(eng, st)
+  }
   if (identical(plan$kind, "where")) {
+    eng$sql_duck_given <- rows
+    on.exit(eng$sql_duck_given <- NULL, add = TRUE)
     q$sql_duck <- plan
     on.exit(eng$sql_duck_pos <- NULL, add = TRUE)
     on.exit(eng$sql_duck_vals <- NULL, add = TRUE)

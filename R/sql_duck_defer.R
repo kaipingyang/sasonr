@@ -61,13 +61,14 @@ sql_duck_defer_check <- function(eng, st) {
   s <- eng$session$sql
   q <- st$query
   no <- list(ok = FALSE, planned = FALSE)
+  is_select <- identical(st$kind, "select")
   if (
     !isTRUE(getOption("sasonr.sql_duck", TRUE)) ||
-      !identical(st$kind, "create_table") ||
+      !st$kind %in% c("create_table", "select") ||
       !is.null(eng$sql_opts$inobs) ||
       !is.null(eng$sql_opts$outobs) ||
       !sql_duck_shape(q) ||
-      grepl(".", st$table, fixed = TRUE)
+      (!is_select && grepl(".", st$table, fixed = TRUE))
   ) {
     return(no)
   }
@@ -121,15 +122,29 @@ sql_duck_defer_check <- function(eng, st) {
   # a computed condition or computed SELECT items (sql_duck_expr.R): its
   # values come from the query of its run
   if (isTRUE(plan$general)) {
-    if (!sql_duck_defer_proj_ok(q, plan, d)) {
+    if (!sql_duck_defer_proj_ok(q, plan, d, is_select = is_select)) {
       return(list(ok = FALSE, planned = planned))
     }
     return(list(ok = TRUE, plan = plan, pend = pend, d = d, out = NULL, src = src))
   }
   # (a statement with more conditions than one scan holds runs alone; so
   # does one whose SELECT items are computed in R)
-  if (length(plan$conds) > sql_duck_scan_max || !plain) {
+  if (length(plan$conds) > sql_duck_scan_max || (!plain && !is_select)) {
     return(list(ok = FALSE, planned = planned))
+  }
+  if (is_select) {
+    # (SELECT creates no table; allow plain column/alias selections as long as
+    # no item is computed in R)
+    if (
+      any(vapply(
+        q$items,
+        function(it) !isTRUE(it$star) && !identical(it$expr$node, "col"),
+        logical(1)
+      ))
+    ) {
+      return(list(ok = FALSE, planned = planned))
+    }
+    return(list(ok = TRUE, plan = plan, pend = pend, d = d, out = NULL, src = src))
   }
   # the columns of the new table: names of the table read, no duplicate (a
   # WARNING), all of them its root's values (the lineage of the new table)
@@ -148,8 +163,8 @@ sql_duck_defer_check <- function(eng, st) {
 # nothing but its NOTE.  So: no row on which the R path might write a message,
 # fail or give another value (no `bad` condition, no flag column of an
 # item, sql_duck_proj_item()), every computed item computed by the query,
-# and no duplicate column name (a WARNING).
-sql_duck_defer_proj_ok <- function(q, plan, d) {
+# and (for CREATE TABLE) no duplicate column name (a WARNING).
+sql_duck_defer_proj_ok <- function(q, plan, d, is_select = FALSE) {
   if (isTRUE(plan$bad) || is.null(plan$root$phys)) {
     return(FALSE)
   }
@@ -181,6 +196,9 @@ sql_duck_defer_proj_ok <- function(q, plan, d) {
     } else {
       anon <- TRUE
     }
+  }
+  if (is_select) {
+    return(TRUE)
   }
   low <- tolower(out)
   !anyDuplicated(low) && !(anon && any(startsWith(low, "_tem")))
@@ -250,23 +268,29 @@ sql_duck_defer_commit <- function(eng, st, chk) {
   # the NOEXEC option)
   slot <- log_place_reserve(eng, sql_duck_pending_text)
   step <- length(s$pend) + 1L
+  is_select <- identical(st$kind, "select")
   cte <- NULL
   if (isTRUE(plan$general)) {
     plan$cte_step <- step
-    cc <- sql_duck_cte_cols(st$query, plan, step, chk$d, plan$cte_src_cols)
-    if (!is.null(cc) && !isTRUE(r$dead)) {
-      cte <- list(
-        step = step,
-        root = r,
-        root_name = plan$root_name,
-        cols = cc,
-        names = names(cc)
-      )
+    if (!is_select) {
+      cc <- sql_duck_cte_cols(st$query, plan, step, chk$d, plan$cte_src_cols)
+      if (!is.null(cc) && !isTRUE(r$dead)) {
+        cte <- list(
+          step = step,
+          root = r,
+          root_name = plan$root_name,
+          cols = cc,
+          names = names(cc)
+        )
+      }
     }
   }
   # (a computed statement: its table uses CTE chaining instead of plain lineage)
   lin <- if (
-    !isTRUE(plan$general) && !isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max
+    !is_select &&
+      !isTRUE(plan$general) &&
+      !isTRUE(r$dead) &&
+      length(plan$conds) <= sql_duck_lineage_max
   ) {
     list(
       root = r,
@@ -297,15 +321,17 @@ sql_duck_defer_commit <- function(eng, st, chk) {
     noexec = isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)
   )
   env_append(s, "pend", rec)
-  assign(
-    st$table,
-    list(
-      d = if (!is.null(lin)) vctrs::new_data_frame(unclass(r$df)[out], n = nrow(r$df)),
-      lin = lin,
-      cte = cte
-    ),
-    envir = s$pend_tab
-  )
+  if (!is_select) {
+    assign(
+      st$table,
+      list(
+        d = if (!is.null(lin)) vctrs::new_data_frame(unclass(r$df)[out], n = nrow(r$df)),
+        lin = lin,
+        cte = cte
+      ),
+      envir = s$pend_tab
+    )
+  }
   TRUE
 }
 
@@ -439,12 +465,16 @@ sql_duck_flush_one <- function(eng, rec, plan, rows) {
       plan <- sql_duck_route(eng, rec$st) %||% list(kind = "r")
       rows <- NULL
     }
-    sql_stmt_create(eng, rec$st, plan = plan, rows = rows)
+    if (identical(rec$st$kind, "select")) {
+      sql_stmt_select(eng, rec$st, plan = plan, rows = rows)
+    } else {
+      sql_stmt_create(eng, rec$st, plan = plan, rows = rows)
+    }
     NULL
   }
   if (!identical(eng$on_error, "sas")) {
     r <- log_capture(eng, run)
-    sql_duck_check_note(r$events)
+    sql_duck_check_note(r$events, rec$st$kind)
     return(r)
   }
   handle <- function(e) {
@@ -467,14 +497,15 @@ sql_duck_flush_one <- function(eng, rec, plan, rows) {
     tryCatch(run(), sasonr_syntax_error = handle, sasonr_runtime_error = handle)
   })
   if (is.null(r$error)) {
-    sql_duck_check_note(r$events)
+    sql_duck_check_note(r$events, rec$st$kind)
   }
   r
 }
 
-# A statement that ran writes its NOTE or nothing (NONOTES).
-sql_duck_check_note <- function(events) {
-  if (length(events) > 1L || (length(events) && !identical(events[[1]]$id, "sql.table_created"))) {
+# A statement that ran writes its NOTE or nothing (NONOTES / SELECT > 0 rows).
+sql_duck_check_note <- function(events, kind = "create_table") {
+  ok_id <- if (identical(kind, "select")) "sql.no_rows" else "sql.table_created"
+  if (length(events) > 1L || (length(events) && !identical(events[[1]]$id, ok_id))) {
     rlang::abort(
       "internal error: a deferred PROC SQL statement wrote other log messages than its NOTE"
     )
