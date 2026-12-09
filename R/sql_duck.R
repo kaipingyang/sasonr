@@ -300,7 +300,14 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       refs[[v]] <<- out
       out
     }
-    g <- sql_duck_where_expr(q$where, ref, q$items, proj = proj, single_table = TRUE)
+    g <- sql_duck_where_expr(
+      q$where,
+      ref,
+      q$items,
+      proj = proj,
+      single_table = TRUE,
+      yearcutoff = eng$session$options$yearcutoff %||% 1940L
+    )
     # (no item covered: the statement as one without computed items)
     if (proj && (is.null(g) || all(vapply(g$items, is.null, logical(1))))) {
       return(

@@ -215,7 +215,8 @@ sql_duck_route_chain <- function(eng, q) {
             )
           }
         },
-        q$items
+        q$items,
+        yearcutoff = eng$session$options$yearcutoff %||% 1940L
       )
       if (is.null(g)) {
         return(NULL)

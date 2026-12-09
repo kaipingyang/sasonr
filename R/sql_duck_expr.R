@@ -50,7 +50,14 @@ sql_duck_depth_max <- 100L
 # computed SELECT items too: `items`, per item that is not a star, its
 # columns in the query (sql_duck_proj_item()) or NULL (a column, or an item
 # the R path evaluates).
-sql_duck_where_expr <- function(e, ref, items, proj = FALSE, single_table = FALSE) {
+sql_duck_where_expr <- function(
+  e,
+  ref,
+  items,
+  proj = FALSE,
+  single_table = FALSE,
+  yearcutoff = 1940L
+) {
   cx <- new.env(parent = emptyenv())
   cx$ref <- ref
   cx$items <- items
@@ -59,6 +66,7 @@ sql_duck_where_expr <- function(e, ref, items, proj = FALSE, single_table = FALS
   cx$pidx <- new.env(parent = emptyenv())
   cx$proj <- proj
   cx$single_table <- single_table
+  cx$yearcutoff <- yearcutoff
   # (whether a part made constants its text does not name: IS MISSING of a
   # value never missing, an item not covered; then the constants are
   # numbered again below)
@@ -926,22 +934,18 @@ sql_duck_cmp_trunc <- function(e, cx) {
 # bad) model: no nested list_transform lambdas, no STRUCT boxing.  Rows where
 # the R path writes a data-error NOTE, fails loud, or hits a floating-point
 # fuzz or boundary condition set `bad = TRUE` and fall back to sql_eval().
+# Only functions whose registry contexts include `sql` are listed here;
+# `data where`-only functions (SIGN, INTZ, FLOORZ, CEILZ, SQRT, LOG, LOG2,
+# DIVIDE, TRIMN, LENGTHC, HOUR, MINUTE, SECOND, BOR, BXOR, BNOT, BLSHIFT,
+# BRSHIFT) stay on the R path so context gates and approximate NOTEs match.
 
 sql_duck_flat_fns <- c(
   "abs",
-  "sign",
   "int",
-  "intz",
   "floor",
-  "floorz",
   "ceil",
-  "ceilz",
-  "sqrt",
-  "log",
-  "log2",
   "missing",
   "mod",
-  "divide",
   "coalesce",
   "ifn",
   "min",
@@ -954,11 +958,9 @@ sql_duck_flat_fns <- c(
   "lowcase",
   "strip",
   "trim",
-  "trimn",
   "left",
   "length",
   "lengthn",
-  "lengthc",
   "index",
   "substr",
   "cats",
@@ -975,28 +977,21 @@ sql_duck_flat_fns <- c(
   "mdy",
   "datepart",
   "timepart",
-  "hour",
-  "minute",
-  "second",
   "hms",
   "dhms",
-  "band",
-  "bor",
-  "bxor",
-  "bnot",
-  "blshift",
-  "brshift"
+  "band"
 )
 
 # Whether SAS function `name` (lowercase) is allowed to run in DuckDB without
 # triggering a strict-mode gate, context gate, or approximate-feature NOTE.
 sql_duck_fn_allowed <- function(name) {
+  key <- paste0(name, "|", precision_level(), "|", isTRUE(getOption("sasonr.strict", TRUE)))
   cache <- sql_duck_db$fn_ok
   if (is.null(cache)) {
     cache <- new.env(parent = emptyenv())
     sql_duck_db$fn_ok <- cache
   }
-  hit <- cache[[name]]
+  hit <- cache[[key]]
   if (!is.null(hit)) {
     return(hit)
   }
@@ -1008,7 +1003,7 @@ sql_duck_fn_allowed <- function(name) {
   ctxs <- if (!is.na(i)) reg$contexts[[i]] else ""
   in_sql <- is.na(ctxs) || !nzchar(ctxs) || grepl("\\bsql\\b", ctxs)
   ok <- !is.na(i) && in_sql && !feature_gated(reg$status[[i]], reg$precision[[i]])
-  assign(name, ok, envir = cache)
+  assign(key, ok, envir = cache)
   ok
 }
 
@@ -1062,24 +1057,6 @@ sql_duck_call <- function(e, cx) {
       a <- need_num(args[[1]])
       num1(a, sprintf("abs(%s)", a$v), bd = a$bd)
     },
-    sign = {
-      if (na != 1L) {
-        sql_duck_uncov()
-      }
-      a <- need_num(args[[1]])
-      v <- sprintf("(CASE WHEN %1$s > 0.0 THEN 1.0 WHEN %1$s < 0.0 THEN -1.0 ELSE 0.0 END)", a$v)
-      num1(a, v, bd = c(hi = 1, lo = 1, z = 1))
-    },
-    intz = ,
-    floorz = ,
-    ceilz = {
-      if (na != 1L) {
-        sql_duck_uncov()
-      }
-      a <- need_num(args[[1]])
-      fn <- switch(name, intz = "trunc", floorz = "floor", ceilz = "ceil")
-      num1(a, sprintf("%s(%s)", fn, a$v), bd = c(hi = a$bd[["hi"]] + 1, lo = 1, z = 1))
-    },
     int = ,
     floor = ,
     ceil = {
@@ -1102,31 +1079,6 @@ sql_duck_call <- function(e, cx) {
         bd = c(hi = a$bd[["hi"]] + 1, lo = 1, z = 1),
         own_bad = fuzz
       )
-    },
-    sqrt = {
-      if (na != 1L) {
-        sql_duck_uncov()
-      }
-      a <- need_num(args[[1]])
-      not_m <- if (!is.null(a$mc)) paste0("NOT (", a$mc, ") AND ") else ""
-      v <- sprintf("sqrt(CASE WHEN %1$s >= 0.0 THEN %1$s ELSE NULL END)", a$v)
-      own <- sprintf("coalesce(%s(%s < 0.0), FALSE)", not_m, a$v)
-      num1(a, v, own_bad = own)
-    },
-    log = ,
-    log2 = {
-      if (na != 1L) {
-        sql_duck_uncov()
-      }
-      a <- need_num(args[[1]])
-      fn <- if (name == "log") "ln" else "log2"
-      not_m <- if (!is.null(a$mc)) paste0("NOT (", a$mc, ") AND ") else ""
-      v <- sprintf("%s(CASE WHEN %2$s > 0.0 THEN %2$s ELSE NULL END)", fn, a$v)
-      own <- sql_duck_or(
-        sprintf("coalesce(%s(%s <= 0.0), FALSE)", not_m, a$v),
-        sql_duck_num_finite_bad(v, not_m)
-      )
-      num1(a, v, own_bad = own)
     },
     missing = {
       if (na != 1L) {
@@ -1179,45 +1131,6 @@ sql_duck_call <- function(e, cx) {
         m = if (!is.null(miss)) "1",
         bd = sql_duck_bd_any,
         bad = sql_duck_or(a$bad, b$bad, own)
-      )
-    },
-    divide = {
-      if (na != 2L) {
-        sql_duck_uncov()
-      }
-      a <- need_num(args[[1]])
-      b <- need_num(args[[2]])
-      mcs <- c(a$mc, b$mc)
-      miss <- if (length(mcs)) paste0("(", paste(mcs, collapse = " OR "), ")")
-      both <- if (!is.null(miss)) paste0("NOT ", miss, " AND ") else ""
-      v <- sprintf("(%s / CASE WHEN %s <> 0.0 THEN %s ELSE NULL END)", a$v, b$v, b$v)
-      bd <- sql_duck_bd_op("/", a$bd, b$bd)
-      # DIVIDE(a, 0) yields special missing .I/.M/. and propagates special missings:
-      # flag divisor == 0, any special missing, or non-finite/subnormal results
-      own_parts <- c(
-        if (b$bd[["z"]] > 0) sprintf("(%s = 0.0)", b$v),
-        if (!sql_duck_bd_ok(bd)) {
-          sprintf(
-            "NOT (%1$s = 0 OR abs(%1$s) BETWEEN 2.2250738585072014e-308 AND 1.7976931348623157e308)",
-            v
-          )
-        }
-      )
-      own <- if (length(own_parts)) {
-        sprintf("coalesce(%s(%s), FALSE)", both, paste(own_parts, collapse = " OR "))
-      }
-      # special missing propagation (e.g. divide(1, .A) -> .A): flag if mc present
-      sp <- sql_duck_or(
-        if (!is.null(a$mc)) sprintf("(%s AND %s <> 1)", a$mc, a$m),
-        if (!is.null(b$mc)) sprintf("(%s AND %s <> 1)", b$mc, b$m)
-      )
-      list(
-        t = "num",
-        v = v,
-        mc = miss,
-        m = if (!is.null(miss)) "1",
-        bd = bd,
-        bad = sql_duck_or(a$bad, b$bad, own, sp)
       )
     },
     coalesce = {
@@ -1398,13 +1311,6 @@ sql_duck_call <- function(e, cx) {
       s <- sprintf("ltrim(%s, ' ')", a$s)
       list(t = "chr", s = s, raw = s, bad = a$bad)
     },
-    trimn = {
-      if (na != 1L) {
-        sql_duck_uncov()
-      }
-      a <- need_chr(args[[1]])
-      list(t = "chr", s = a$s, raw = a$s, bad = a$bad)
-    },
     trim = {
       if (na != 1L) {
         sql_duck_uncov()
@@ -1449,27 +1355,6 @@ sql_duck_call <- function(e, cx) {
         mc = NULL,
         m = NULL,
         bd = c(hi = 32767, lo = 1, z = 1),
-        bad = a$bad
-      )
-    },
-    lengthc = {
-      if (na != 1L) {
-        sql_duck_uncov()
-      }
-      a <- need_chr(args[[1]])
-      raw <- sql_duck_chr_raw(a, cx)
-      if (is.null(raw)) {
-        sql_duck_uncov()
-      }
-      list(
-        t = "num",
-        v = sprintf(
-          "(CASE WHEN length(%1$s) = 0 THEN 1.0 ELSE CAST(length(%1$s) AS DOUBLE) END)",
-          raw
-        ),
-        mc = NULL,
-        m = NULL,
-        bd = c(hi = 32767, lo = 1, z = 0),
         bad = a$bad
       )
     },
@@ -1622,19 +1507,23 @@ sql_duck_call <- function(e, cx) {
       if (na != 3L) {
         sql_duck_uncov()
       }
+      if (!identical(as.integer(cx$yearcutoff %||% 1940L), 1940L)) {
+        sql_duck_uncov()
+      }
       m <- need_num(args[[1]])
       d <- need_num(args[[2]])
       y <- need_num(args[[3]])
       mcs <- c(m$mc, d$mc, y$mc)
       miss <- if (length(mcs)) paste0("(", paste(mcs, collapse = " OR "), ")")
       both <- if (!is.null(miss)) paste0("NOT ", miss, " AND ") else ""
+      # every CAST(... AS INTEGER) is guarded to bounded ranges so values >= 2^31
+      # or <= -2^31-1 never abort in DuckDB and instead set `own = TRUE`
       yr <- sprintf(
-        "(CASE WHEN floor(%1$s) >= 0 AND floor(%1$s) < 100 THEN CASE WHEN floor(%1$s) < 40 THEN 2000 + CAST(floor(%1$s) AS INTEGER) ELSE 1900 + CAST(floor(%1$s) AS INTEGER) END ELSE CAST(floor(%1$s) AS INTEGER) END)",
+        "(CASE WHEN floor(%1$s) >= 0.0 AND floor(%1$s) < 100.0 THEN CASE WHEN floor(%1$s) < 40.0 THEN 2000 + CAST(floor(%1$s) AS INTEGER) ELSE 1900 + CAST(floor(%1$s) AS INTEGER) END WHEN floor(%1$s) >= 1582.0 AND floor(%1$s) <= 20000.0 THEN CAST(floor(%1$s) AS INTEGER) ELSE 0 END)",
         y$v
       )
       dt <- sprintf(
-        "try(make_date(CASE WHEN abs(%1$s) < 1e9 THEN %2$s ELSE 0 END, CASE WHEN abs(%3$s) < 1e9 THEN CAST(floor(%3$s) AS INTEGER) ELSE 0 END, CASE WHEN abs(%4$s) < 1e9 THEN CAST(floor(%4$s) AS INTEGER) ELSE 0 END))",
-        y$v,
+        "try(make_date(%1$s, CASE WHEN floor(%2$s) >= 1.0 AND floor(%2$s) <= 12.0 THEN CAST(floor(%2$s) AS INTEGER) ELSE 0 END, CASE WHEN floor(%3$s) >= 1.0 AND floor(%3$s) <= 31.0 THEN CAST(floor(%3$s) AS INTEGER) ELSE 0 END))",
         yr,
         m$v,
         d$v
@@ -1642,14 +1531,15 @@ sql_duck_call <- function(e, cx) {
       v <- sprintf("CAST(datediff('day', DATE '1960-01-01', %s) AS DOUBLE)", dt)
       # invalid date or out of SAS year range [1582, 20000] -> bad
       own <- sprintf(
-        "coalesce(%s(%s IS NULL OR abs(%s) >= 1e15 OR abs(%s) >= 1e15 OR abs(%s) >= 1e15 OR %s < 1582 OR %s > 20000), FALSE)",
+        "coalesce(%s(%s IS NULL OR %s < 1582 OR %s > 20000 OR floor(%s) < 1.0 OR floor(%s) > 12.0 OR floor(%s) < 1.0 OR floor(%s) > 31.0), FALSE)",
         both,
         dt,
+        yr,
+        yr,
+        m$v,
         m$v,
         d$v,
-        y$v,
-        yr,
-        yr
+        d$v
       )
       list(
         t = "num",
@@ -1679,30 +1569,6 @@ sql_duck_call <- function(e, cx) {
         )
         num1(a, tp, bd = c(hi = 86400, lo = 0, z = 1), own_bad = bad_t)
       }
-    },
-    hour = ,
-    minute = ,
-    second = {
-      if (na != 1L) {
-        sql_duck_uncov()
-      }
-      a <- need_num(args[[1]])
-      not_m <- if (!is.null(a$mc)) paste0("NOT (", a$mc, ") AND ") else ""
-      tp <- sprintf("(%1$s - floor(%1$s / 86400.0) * 86400.0)", a$v)
-      bad_t <- sprintf(
-        "coalesce(%s(abs(%s) >= 1e10 OR %s >= 86400.0 OR %s < 0.0), FALSE)",
-        not_m,
-        a$v,
-        tp,
-        tp
-      )
-      v <- switch(
-        name,
-        hour = sprintf("floor(%s / 3600.0)", tp),
-        minute = sprintf("(floor(%1$s / 60.0) - floor(%1$s / 3600.0) * 60.0)", tp),
-        second = sprintf("(%1$s - floor(%1$s / 60.0) * 60.0)", tp)
-      )
-      num1(a, v, bd = c(hi = 60, lo = 0, z = 1), own_bad = bad_t)
     },
     hms = {
       if (na != 3L) {
@@ -1761,11 +1627,7 @@ sql_duck_call <- function(e, cx) {
         bad = sql_duck_or(all_bad, own)
       )
     },
-    band = ,
-    bor = ,
-    bxor = ,
-    blshift = ,
-    brshift = {
+    band = {
       if (na != 2L) {
         sql_duck_uncov()
       }
@@ -1778,37 +1640,17 @@ sql_duck_call <- function(e, cx) {
         "CASE WHEN %1$s >= 0.0 AND %1$s < 4294967296.0 AND %1$s = trunc(%1$s) THEN CAST(%1$s AS UINTEGER) ELSE 0::UINTEGER END",
         a$v
       )
-      if (name %in% c("blshift", "brshift")) {
-        sb <- sprintf(
-          "CASE WHEN %1$s >= 0.0 AND %1$s <= 31.0 AND %1$s = trunc(%1$s) THEN CAST(%1$s AS INTEGER) ELSE 0 END",
-          b$v
-        )
-        op <- if (name == "blshift") "<<" else ">>"
-        v <- sprintf("CAST((%s %s %s) AS DOUBLE)", sa, op, sb)
-        own <- sprintf(
-          "coalesce(%s(%2$s < 0.0 OR %2$s >= 4294967296.0 OR %2$s <> trunc(%2$s) OR %3$s < 0.0 OR %3$s > 31.0 OR %3$s <> trunc(%3$s)), FALSE)",
-          both,
-          a$v,
-          b$v
-        )
-      } else {
-        sb <- sprintf(
-          "CASE WHEN %1$s >= 0.0 AND %1$s < 4294967296.0 AND %1$s = trunc(%1$s) THEN CAST(%1$s AS UINTEGER) ELSE 0::UINTEGER END",
-          b$v
-        )
-        op <- switch(name, band = "&", bor = "|", bxor = "xor")
-        v <- if (op == "xor") {
-          sprintf("CAST(xor(%s, %s) AS DOUBLE)", sa, sb)
-        } else {
-          sprintf("CAST((%s %s %s) AS DOUBLE)", sa, op, sb)
-        }
-        own <- sprintf(
-          "coalesce(%s(%2$s < 0.0 OR %2$s >= 4294967296.0 OR %2$s <> trunc(%2$s) OR %3$s < 0.0 OR %3$s >= 4294967296.0 OR %3$s <> trunc(%3$s)), FALSE)",
-          both,
-          a$v,
-          b$v
-        )
-      }
+      sb <- sprintf(
+        "CASE WHEN %1$s >= 0.0 AND %1$s < 4294967296.0 AND %1$s = trunc(%1$s) THEN CAST(%1$s AS UINTEGER) ELSE 0::UINTEGER END",
+        b$v
+      )
+      v <- sprintf("CAST((%s & %s) AS DOUBLE)", sa, sb)
+      own <- sprintf(
+        "coalesce(%s(%2$s < 0.0 OR %2$s >= 4294967296.0 OR %2$s <> trunc(%2$s) OR %3$s < 0.0 OR %3$s >= 4294967296.0 OR %3$s <> trunc(%3$s)), FALSE)",
+        both,
+        a$v,
+        b$v
+      )
       list(
         t = "num",
         v = v,
@@ -1817,24 +1659,6 @@ sql_duck_call <- function(e, cx) {
         bd = c(hi = 4294967295, lo = 1, z = 1),
         bad = sql_duck_or(all_bad, own)
       )
-    },
-    bnot = {
-      if (na != 1L) {
-        sql_duck_uncov()
-      }
-      a <- need_num(args[[1]])
-      not_m <- if (!is.null(a$mc)) paste0("NOT (", a$mc, ") AND ") else ""
-      sa <- sprintf(
-        "CASE WHEN %1$s >= 0.0 AND %1$s < 4294967296.0 AND %1$s = trunc(%1$s) THEN CAST(%1$s AS UINTEGER) ELSE 0::UINTEGER END",
-        a$v
-      )
-      v <- sprintf("CAST((~(%s)) AS DOUBLE)", sa)
-      own <- sprintf(
-        "coalesce(%s(%2$s < 0.0 OR %2$s >= 4294967296.0 OR %2$s <> trunc(%2$s)), FALSE)",
-        not_m,
-        a$v
-      )
-      num1(a, v, bd = c(hi = 4294967295, lo = 1, z = 1), own_bad = own)
     },
     sql_duck_uncov()
   )

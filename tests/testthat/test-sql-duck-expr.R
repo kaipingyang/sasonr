@@ -360,6 +360,101 @@ test_that("flat native DuckDB SAS functions match the R path including edge rows
   for (q in qs) {
     expect_expr_paths(paste("proc sql;", q, "quit;"), w)
   }
+  # Assert that every function in sql_duck_flat_fns actually routes to DuckDB
+  # as a computed projection item, while data/where-only functions stay in R.
+  routed_items <- c(
+    "abs(z)",
+    "int(x)",
+    "floor(x)",
+    "ceil(z)",
+    "missing(x)",
+    "mod(z, y)",
+    "coalesce(x, y)",
+    "ifn(x, y, z)",
+    "min(x, y)",
+    "max(x, y)",
+    "sum(x, y)",
+    "mean(x, y)",
+    "n(x, y)",
+    "nmiss(x, y)",
+    "upcase(s)",
+    "lowcase(s)",
+    "strip(s)",
+    "trim(t)",
+    "left(s)",
+    "length(s)",
+    "lengthn(s)",
+    "index(s, 'b')",
+    "substr(s, 2, 2)",
+    "cats(s, t)",
+    "catt(s, t)",
+    "catx('-', s, t)",
+    "coalescec(s, t)",
+    "ifc(x, s, t)",
+    "reverse(s)",
+    "year(dt)",
+    "month(dt)",
+    "day(dt)",
+    "weekday(dt)",
+    "qtr(dt)",
+    "mdy(1, 15, 2024)",
+    "datepart(dtm)",
+    "timepart(dtm)",
+    "hms(1, 2, 3)",
+    "dhms(dt, 1, 2, 3)",
+    "band(15, 6)"
+  )
+  p_all <- expr_route(
+    paste0(
+      "create table out as select ",
+      paste0(routed_items, " as v", seq_along(routed_items), collapse = ", "),
+      " from a"
+    ),
+    w
+  )
+  expect_identical(p_all$kind, "where")
+  expect_true(all(!vapply(p_all$proj, is.null, logical(1))))
+  # data/where-only functions intentionally stay on the R path in PROC SQL
+  for (r_only in c("sign(x)", "sqrt(y)", "log(y)", "hour(dtm)", "divide(x, y)", "bor(8, 3)")) {
+    expect_null(expr_route(paste0("create table out as select ", r_only, " as v from a"), w))
+  }
+})
+
+test_that("out-of-range arguments in native DuckDB functions match the R path without aborting", {
+  w <- sas_run(
+    paste(
+      "data a;",
+      "  length s $4;",
+      "  s = 'abcd';",
+      "  do z = 2000, 2147483648, -2147483649, 3e9, 1e10, 1e15, -1e15, 1e300, -1e300;",
+      "    output;",
+      "  end;",
+      "run;"
+    )
+  )$work
+  qs <- c(
+    "create table out as select mdy(1, 1, z) as v from a;",
+    "create table out as select mdy(z, 1, 2020) as v from a;",
+    "create table out as select mdy(1, z, 2020) as v from a;",
+    "create table out as select z from a where mdy(1, 1, z) > 0;",
+    "create table out as select year(z) as y, month(z) as m, day(z) as d, qtr(z) as q from a;",
+    "create table out as select weekday(z) as w from a;",
+    "create table out as select datepart(z) as dp, timepart(z) as tp from a;",
+    "create table out as select hms(z, 1, 1) as h, dhms(z, 1, 1, 1) as dh from a;",
+    "create table out as select substr(s, z, 2) as sb1, substr(s, 1, z) as sb2 from a;",
+    "create table out as select band(z, 3) as b1, mod(z, 3) as m1 from a;"
+  )
+  for (q in qs) {
+    expect_expr_paths(paste("proc sql;", q, "quit;"), w)
+  }
+  # non-default session YEARCUTOFF keeps MDY on the R path
+  s <- sas_session(w)
+  withr::defer(sas_session_close(s))
+  s$options$yearcutoff <- 1950L
+  st <- sas_parse("proc sql; create table out as select mdy(1, 1, 25) as v from a; quit;")$steps[[
+    2
+  ]]$stmt
+  expect_null(sql_duck_route(new_engine(s, "auto", execute = TRUE), st))
 })
 
 test_that("SELECT listing, INTO and hybrid non-SQL SELECT items route to DuckDB", {
