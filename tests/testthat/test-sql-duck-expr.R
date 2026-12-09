@@ -282,7 +282,9 @@ test_that("nested BETWEEN and ** stop at the size limit at once", {
   )
   t1 <- Sys.time()
   expect_null(expr_route(paste0("create table b as select k from a where ", e), a))
-  expect_lt(as.numeric(Sys.time() - t1, units = "secs"), 2)
+  # (writing the whole tree at depth 12 takes about 25 s; the margin leaves
+  # room for a loaded machine)
+  expect_lt(as.numeric(Sys.time() - t1, units = "secs"), 10)
 })
 
 test_that("an item with a missing value on a macro line fails loud on both paths", {
