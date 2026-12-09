@@ -854,7 +854,7 @@ sas_f_mod <- function(a, b, .at = NULL) {
   if (!is.null(r)) {
     return(r)
   }
-  n <- max(length(a), length(b))
+  n <- recycled_n(a, b)
   a <- rep_len(as.numeric(a), n)
   b <- rep_len(as.numeric(b), n)
   out <- mod_exact(a, b)

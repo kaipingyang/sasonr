@@ -1993,7 +1993,7 @@ prx_replace_first <- function(s, p, k) {
 
 #' @export
 sas_f_modz <- function(a, b, .at = NULL) {
-  n <- max(length(a), length(b))
+  n <- recycled_n(a, b)
   a <- rep_len(as.numeric(a), n)
   b <- rep_len(as.numeric(b), n)
   zero <- !is.na(b) & b == 0

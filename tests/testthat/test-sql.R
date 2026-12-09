@@ -1171,3 +1171,17 @@ test_that("a statement does not look at the WORK members when no library is assi
   makeActiveBinding("lib.m", function() stop("WORK was read"), s$work)
   expect_null(lib_flush(eng))
 })
+
+test_that("a missing constant and a zero-length operand give zero rows, not an NA condition", {
+  withr::local_options(sasonr.sql_duck = FALSE, sasonr.strict = FALSE)
+  w <- list(a = tibble::tibble(x = c(1, 2), k = c(1, 2)))
+  for (item in c(".A - (k / 1)", ".A + k", ".A * k", ".A / k", "mod(.A, k)")) {
+    r <- sas_run(
+      paste0("proc sql; create table t as select x, ", item, " as v from a where 1 = 0; quit;"),
+      work = w
+    )
+    expect_equal(nrow(r$work$t), 0L, info = item)
+  }
+  expect_identical(op_arith(numeric(0), sas_missing(".A"), "-"), numeric(0))
+  expect_identical(op_div(sas_missing(".A"), numeric(0)), numeric(0))
+})
