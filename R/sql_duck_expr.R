@@ -37,6 +37,11 @@
 # more than once); a longer one keeps the R path.
 sql_duck_expr_max <- 20000L
 
+# The deepest nesting of a computed condition written as SQL; a deeper one
+# keeps the R path (the writing recurses once per level, and R's limit on
+# nested evaluation is reached far earlier without the byte compiler).
+sql_duck_depth_max <- 100L
+
 # A computed condition `e` (a parsed WHERE expression, or NULL: none) as
 # list(sql, bad, params, items), its constants the parameters $1, $2, ...
 # (sql_duck_param()), or NULL when it is not covered.  `ref(e)`: the value of
@@ -57,6 +62,7 @@ sql_duck_where_expr <- function(e, ref, items, proj = FALSE) {
   # value never missing, an item not covered; then the constants are
   # numbered again below)
   cx$dropped <- FALSE
+  cx$depth <- 0L
   b <- NULL
   r <- NULL
   if (!is.null(e)) {
@@ -187,7 +193,11 @@ sql_duck_proj_vals <- function(proj, res, o) {
 # give another value or a message on the row (none when it may not on any).
 sql_duck_proj_item <- function(e, cx, j) {
   cx$in_item <- TRUE
-  on.exit(cx$in_item <- FALSE)
+  d0 <- cx$depth
+  on.exit({
+    cx$in_item <- FALSE
+    cx$depth <- d0
+  })
   x <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
   if (is.null(x)) {
     return(NULL)
@@ -326,7 +336,12 @@ sql_duck_uncov <- function() {
 # The value of node `e`: list(t = "num", v, mc, m, bad), list(t = "chr", s, bad)
 # or list(t = "bool", b, bad); not covered: the condition sql_duck_uncovered.
 sql_duck_x <- function(e, cx) {
+  cx$depth <- cx$depth + 1L
+  if (cx$depth > sql_duck_depth_max) {
+    sql_duck_uncov()
+  }
   r <- sql_duck_x1(e, cx)
+  cx$depth <- cx$depth - 1L
   # (the text of a part is part of its parent's, repeated in some operators:
   # a part over the limit stops the writing at once, not after the whole
   # tree is written)
