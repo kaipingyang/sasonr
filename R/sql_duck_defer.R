@@ -28,6 +28,14 @@
 # - sql_duck_defer_max statements in the run (the next one flushes first).
 # A statement whose table read was pending and whose lineage turns out to be
 # another than the one planned queries DuckDB itself (planned again).
+#
+# A statement with a computed condition or computed SELECT items
+# (sql_duck_expr.R) over a member of WORK waits too when its query decides
+# every row and item by itself (sql_duck_defer_proj_ok()): the statements of
+# a run that read one table share one query (sql_duck_run_proj()), which
+# gives each its rows and item values.  A statement that reads its table
+# is a dependency: when that table is still to be made, the run is flushed
+# first.
 
 sql_duck_defer_max <- 32L
 
@@ -59,7 +67,6 @@ sql_duck_defer_check <- function(eng, st) {
       !is.null(eng$sql_opts$inobs) ||
       !is.null(eng$sql_opts$outobs) ||
       !sql_duck_shape(q) ||
-      !sql_duck_items_plain(q$items) ||
       grepl(".", st$table, fixed = TRUE)
   ) {
     return(no)
@@ -69,9 +76,13 @@ sql_duck_defer_check <- function(eng, st) {
   }
   src <- q$from[[1]]
   pend <- s$pend_tab[[src$name]]
+  plain <- sql_duck_items_plain(q$items)
   if (!is.null(pend)) {
+    # (a table a waiting statement creates is read through its lineage, by
+    # a statement that selects its columns)
     if (
-      is.null(pend$lin) ||
+      !plain ||
+        is.null(pend$lin) ||
         !is.null(src$libref) && !identical(tolower(src$libref), "work") ||
         length(src$options) ||
         !is.null(eng$session$views[[src$name]])
@@ -83,7 +94,7 @@ sql_duck_defer_check <- function(eng, st) {
   } else {
     # (the shape and options are checked above: the route of the shape,
     # as sql_duck_route() takes it)
-    plan <- sql_duck_route_where(eng, q)
+    plan <- sql_duck_route_where(eng, q, defer = TRUE)
     d <- sql_duck_work_src(eng, src)
   }
   # (the plan of a statement made while no statement waits is its plan: no
@@ -91,16 +102,25 @@ sql_duck_defer_check <- function(eng, st) {
   # statements waiting, the flush may replace a table the plan reads: the
   # statement is planned again after it)
   planned <- if (!length(s$pend)) structure(FALSE, plan = list(plan)) else FALSE
+  if (!identical(plan$kind, "where") || is.null(d)) {
+    return(list(ok = FALSE, planned = planned))
+  }
+  # (under NONOTES a statement writes no NOTE that could keep its place in
+  # the log: it is not deferred)
+  if (!(rt_notes_on() && isTRUE(eng$step_notes))) {
+    return(list(ok = FALSE, planned = planned))
+  }
+  # a computed condition or computed SELECT items (sql_duck_expr.R): its
+  # values come from the query of its run
+  if (isTRUE(plan$general)) {
+    if (!sql_duck_defer_proj_ok(q, plan, d)) {
+      return(list(ok = FALSE, planned = planned))
+    }
+    return(list(ok = TRUE, plan = plan, pend = NULL, d = d, out = NULL, src = src))
+  }
   # (a statement with more conditions than one scan holds runs alone; so
-  # does one with a computed condition or computed SELECT items, whose R
-  # evaluation may write a message or fail, sql_duck_expr.R)
-  if (
-    !identical(plan$kind, "where") ||
-      is.null(d) ||
-      length(plan$conds) > sql_duck_scan_max ||
-      isTRUE(plan$general) ||
-      !sql_duck_items_plain(q$items)
-  ) {
+  # does one whose SELECT items are computed in R)
+  if (length(plan$conds) > sql_duck_scan_max || !plain) {
     return(list(ok = FALSE, planned = planned))
   }
   # the columns of the new table: names of the table read, no duplicate (a
@@ -111,12 +131,51 @@ sql_duck_defer_check <- function(eng, st) {
   if (!length(out) || anyDuplicated(tolower(out)) || !all(out %in% names(r$df))) {
     return(list(ok = FALSE, planned = planned))
   }
-  # (under NONOTES a statement writes no NOTE that could keep its place in
-  # the log: it is not deferred)
-  if (!(rt_notes_on() && isTRUE(eng$step_notes))) {
-    return(list(ok = FALSE, planned = planned))
-  }
   list(ok = TRUE, plan = plan, pend = pend, d = d, out = out, src = src)
+}
+
+# Whether a statement with a computed condition or computed SELECT items
+# (`plan`, of query `q` over table `d`) may wait for the query of its run:
+# its run gives its rows and the values of its computed items, and it writes
+# nothing but its NOTE.  So: no row on which the R path might write a message,
+# fail or give another value (no `bad` condition, no flag column of an
+# item, sql_duck_proj_item()), every computed item computed by the query,
+# and no duplicate column name (a WARNING).
+sql_duck_defer_proj_ok <- function(q, plan, d) {
+  if (isTRUE(plan$bad) || is.null(plan$root$phys)) {
+    return(FALSE)
+  }
+  nm <- names(d)
+  out <- character()
+  anon <- FALSE
+  j <- 0L
+  for (it in q$items) {
+    if (isTRUE(it$star)) {
+      out <- c(out, nm)
+      next
+    }
+    j <- j + 1L
+    col <- identical(it$expr$node, "col")
+    if (!col) {
+      p <- plan$proj[[j]]
+      if (is.null(p) || any(startsWith(names(p$sql), "b"))) {
+        return(FALSE)
+      }
+    }
+    if (!is.null(it$alias)) {
+      out <- c(out, it$alias)
+    } else if (col) {
+      hit <- nm[nm == it$expr$name]
+      if (length(hit) != 1L) {
+        return(FALSE)
+      }
+      out <- c(out, hit)
+    } else {
+      anon <- TRUE
+    }
+  }
+  low <- tolower(out)
+  !anyDuplicated(low) && !(anon && any(startsWith(low, "_tem")))
 }
 
 # Defer statement `st` (its check `chk`, sql_duck_defer_check()).
@@ -131,7 +190,11 @@ sql_duck_defer_commit <- function(eng, st, chk) {
   # flush by what the statement writes (its NOTE; an ERROR, the NOTE of
   # the NOEXEC option)
   slot <- log_place_reserve(eng, sql_duck_pending_text)
-  lin <- if (!isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max) {
+  # (a computed statement: its table has no lineage, a statement that
+  # reads it is not deferred)
+  lin <- if (
+    !isTRUE(plan$general) && !isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max
+  ) {
     list(
       root = r,
       root_name = plan$root_name,
@@ -163,7 +226,10 @@ sql_duck_defer_commit <- function(eng, st, chk) {
   env_append(s, "pend", rec)
   assign(
     st$table,
-    list(d = vctrs::new_data_frame(unclass(r$df)[out], n = nrow(r$df)), lin = lin),
+    list(
+      d = if (!is.null(lin)) vctrs::new_data_frame(unclass(r$df)[out], n = nrow(r$df)),
+      lin = lin
+    ),
     envir = s$pend_tab
   )
   TRUE
@@ -196,7 +262,18 @@ sql_duck_flush <- function(eng) {
     },
     add = TRUE
   )
-  rows <- sql_duck_run_rows(eng, lapply(recs, `[[`, "plan"))
+  plans <- lapply(recs, `[[`, "plan")
+  # (the statements with a computed condition or computed items: one query
+  # per table read, sql_duck_run_proj(); the others: their scans)
+  comp <- vapply(plans, function(p) isTRUE(p$general), logical(1))
+  rows <- vector("list", length(plans))
+  if (any(comp)) {
+    rows[comp] <- sql_duck_run_proj(eng, plans[comp])
+  }
+  if (!all(comp)) {
+    rows[!comp] <- sql_duck_run_rows(eng, plans[!comp])
+  }
+  plans <- NULL
   L <- length(recs)
   out <- vector("list", L)
   err <- NULL
@@ -325,9 +402,11 @@ sql_duck_check_note <- function(events) {
 # one query per root.
 sql_duck_run_rows <- function(eng, plans) {
   L <- length(plans)
-  if (L == 1L) {
+  # (one plan whose root was registered again after it was made, a column
+  # added by a computed statement of the run: the scan, written over the
+  # registration its root has now)
+  if (L == 1L && identical(plans[[1]]$phys, plans[[1]]$root$phys)) {
     p <- plans[[1]]
-    sql_duck_check_phys(p)
     return(list(sql_duck_rows_sorted(sql_duck_get(eng, p$sql, p$params, p$root)$r0)))
   }
   # one scan per registered table read (and at most sql_duck_scan_max
@@ -363,6 +442,85 @@ sql_duck_run_rows <- function(eng, plans) {
     }
   }
   out
+}
+
+# The rows and computed item values of plans `plans` with a computed
+# condition or computed SELECT items (sql_duck_route_where()): one query per
+# registered table read,
+#   SELECT * FROM (SELECT r0, (w_1) AS w_1, <items of 1>, (w_2) AS w_2, ...
+#     FROM phys) WHERE w_1 OR w_2 ...
+# (no WHERE clause when a statement has no condition), the constants of
+# each statement numbered after those of the statements before it.  Each
+# statement's rows are those where its condition holds (all rows without
+# one), in the order of the table; its item values are those at its rows.
+# The result: per plan list(proj = TRUE, r, vals) (sql_duck_rows()).
+sql_duck_run_proj <- function(eng, plans) {
+  L <- length(plans)
+  out <- vector("list", L)
+  roots <- vapply(plans, function(p) rlang::obj_address(p$root), "")
+  for (rt in unique(roots)) {
+    idx <- which(roots == rt)
+    e <- plans[[idx[1]]]$root
+    if (is.null(e$phys) || isTRUE(e$dead)) {
+      rlang::abort("internal error: a deferred PROC SQL statement reads a released registration")
+    }
+    sel <- vector("list", length(idx))
+    par <- vector("list", length(idx))
+    off <- 0L
+    all_rows <- FALSE
+    for (k in seq_along(idx)) {
+      p <- plans[[idx[k]]]
+      txt <- c(p$wsql, p$isql)
+      np <- length(p$params)
+      if (off > 0L && np) {
+        txt <- sql_duck_shift_params(txt, off)
+      }
+      nm <- c(if (!is.null(p$wsql)) "w", names(p$isql))
+      sel[[k]] <- paste0(txt, " AS ", nm, "_", k)
+      if (is.null(p$wsql)) {
+        all_rows <- TRUE
+      }
+      par[[k]] <- p$params
+      off <- off + np
+    }
+    inner <- paste0("SELECT r0, ", paste(unlist(sel), collapse = ", "), " FROM ", e$phys)
+    wk <- which(vapply(idx, function(i) !is.null(plans[[i]]$wsql), logical(1)))
+    sql <- if (all_rows) {
+      inner
+    } else {
+      paste0("SELECT * FROM (", inner, ") WHERE ", paste0("w_", wk, collapse = " OR "))
+    }
+    res <- sql_duck_get(eng, sql, unlist(par, recursive = FALSE) %||% list(), e)
+    r0 <- vctrs::vec_cast(res$r0, integer())
+    # (the rows of the result in the order of the table)
+    at <- if (is.unsorted(r0)) order(r0, method = "radix") else seq_along(r0)
+    for (k in seq_along(idx)) {
+      p <- plans[[idx[k]]]
+      ii <- at
+      if (!is.null(p$wsql)) {
+        ii <- ii[res[[paste0("w_", k)]][ii] %in% TRUE]
+      }
+      cols <- list()
+      for (nm in names(p$isql)) {
+        cols[[nm]] <- res[[paste0(nm, "_", k)]]
+      }
+      out[[idx[k]]] <- list(
+        proj = TRUE,
+        r = r0[ii],
+        vals = if (!is.null(p$proj)) sql_duck_proj_vals(p$proj, cols, ii)
+      )
+    }
+  }
+  out
+}
+
+# The parameters $<k> of SQL texts `txt` numbered `off` higher.
+sql_duck_shift_params <- function(txt, off) {
+  m <- gregexpr("\\$[0-9]+", txt)
+  regmatches(txt, m) <- lapply(regmatches(txt, m), function(x) {
+    paste0("$", as.integer(substring(x, 2L)) + off)
+  })
+  txt
 }
 
 # At most this many distinct conditions in one scan (the size of a query

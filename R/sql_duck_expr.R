@@ -51,8 +51,12 @@ sql_duck_where_expr <- function(e, ref, items, proj = FALSE) {
   cx$items <- items
   cx$calc <- character()
   cx$params <- list()
-  cx$pkeys <- character()
+  cx$pidx <- new.env(parent = emptyenv())
   cx$proj <- proj
+  # (whether a part made constants its text does not name: IS MISSING of a
+  # value never missing, an item not covered; then the constants are
+  # numbered again below)
+  cx$dropped <- FALSE
   b <- NULL
   r <- NULL
   if (!is.null(e)) {
@@ -62,6 +66,8 @@ sql_duck_where_expr <- function(e, ref, items, proj = FALSE) {
       return(NULL)
     }
   }
+  # (the constants of the condition: the first ones)
+  nw <- length(cx$params)
   pi <- list()
   if (proj) {
     plain <- Filter(function(it) !isTRUE(it$star), items)
@@ -69,12 +75,19 @@ sql_duck_where_expr <- function(e, ref, items, proj = FALSE) {
     for (j in seq_along(plain)) {
       if (!identical(plain[[j]]$expr$node, "col")) {
         pi[j] <- list(sql_duck_proj_item(plain[[j]]$expr, cx, j))
+        if (is.null(pi[[j]])) {
+          cx$dropped <- TRUE
+        }
       }
     }
   }
   sel <- unlist(lapply(pi, function(p) p$sql))
   if (nchar(b %||% "") + nchar(r$bad %||% "") + sum(nchar(sel)) > sql_duck_expr_max) {
     return(NULL)
+  }
+  if (!cx$dropped) {
+    # (every constant is named, those of the condition first)
+    return(list(sql = b, bad = r$bad, params = cx$params, items = pi, nw = nw))
   }
   # (the parameters the text names, numbered again in order: a part of a
   # value IS MISSING does not read, or an item not covered, is not in the
@@ -113,7 +126,7 @@ sql_duck_where_expr <- function(e, ref, items, proj = FALSE) {
     }
     cx$params <- cx$params[used]
   }
-  list(sql = b, bad = r$bad, params = cx$params, items = pi)
+  list(sql = b, bad = r$bad, params = cx$params, items = pi, nw = NULL)
 }
 
 # Text `sql` with the parameters $<k> of `params` it names only, numbered
@@ -202,21 +215,22 @@ sql_duck_proj_item <- function(e, cx, j) {
 # statement is made once (sql_duck_get()).
 sql_duck_param <- function(cx, v, type) {
   key <- if (is.character(v)) paste0("s", v) else sprintf("n%a", v)
-  k <- match(key, cx$pkeys)
-  if (is.na(k)) {
-    cx$pkeys <- c(cx$pkeys, key)
-    cx$params <- c(cx$params, list(v))
-    k <- length(cx$params)
+  k <- cx$pidx[[key]]
+  if (is.null(k)) {
+    k <- length(cx$params) + 1L
+    env_append(cx, "params", v)
+    assign(key, k, envir = cx$pidx)
   }
-  sprintf("CAST($%d AS %s)", k, type)
+  paste0("CAST($", k, " AS ", type, ")")
 }
 
 # The column references of expression `e` (list of col nodes), those of the
 # SELECT items its CALCULATED references name included (each item once).
+# `e` may be a list of expressions (one walk over all of them).
 sql_duck_expr_cols <- function(e, items) {
   out <- list()
   done <- character()
-  stack <- list(e)
+  stack <- if (is.list(e) && is.null(e$node)) e else list(e)
   while (length(stack)) {
     x <- stack[[length(stack)]]
     stack[[length(stack)]] <- NULL
@@ -424,6 +438,10 @@ sql_duck_x <- function(e, cx) {
     },
     is_missing = {
       a <- X(e$lhs)
+      if (a$t != "chr") {
+        # (the value's text is not all named)
+        cx$dropped <- TRUE
+      }
       b <- switch(
         a$t,
         chr = sprintf("(%s = '')", a$s),

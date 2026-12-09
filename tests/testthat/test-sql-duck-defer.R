@@ -137,9 +137,9 @@ test_that("a statement is planned once when it is not deferred", {
   n <- 0L
   route <- sql_duck_route_where
   local_mocked_bindings(
-    sql_duck_route_where = function(eng, q, pred = NULL) {
+    sql_duck_route_where = function(eng, q, pred = NULL, ...) {
       n <<- n + 1L
-      route(eng, q, pred)
+      route(eng, q, pred, ...)
     }
   )
   # (a duplicate column: the statement runs now, with the plan it got)
@@ -494,4 +494,44 @@ test_that("a frame with a column DuckDB would read otherwise is never registered
     )
     expect_false(paste0("sasonr_test_", k) %in% DBI::dbListTables(con), label = k)
   }
+})
+
+test_that("computed statements of a run share one DuckDB query", {
+  w <- list(a = defer_table(60, 61))
+  stm <- c(
+    "create table c1 as select x, y * 2 + 1 as z from a;",
+    "create table c2 as select x, c, case when y > 0 then 'p' else 'n' end as s from a where y * 2 > 1;",
+    "create table p1 as select * from a where y > 0;",
+    "create table c3 as select *, y - 1 as d from a where y + 1 > 1 and c ^= 'a';",
+    "create table c4 as select x, y from a where y * 3 > 2;"
+  )
+  code <- paste0("proc sql;\n", paste(stm, collapse = "\n"), "\nquit;")
+  expect_defer_same(code, w)
+  n <- 0L
+  m <- 0L
+  run_proj <- sql_duck_run_proj
+  local_mocked_bindings(
+    sql_duck_run_proj = function(eng, plans) {
+      n <<- n + 1L
+      m <<- m + length(plans)
+      run_proj(eng, plans)
+    }
+  )
+  r <- defer_run(code, w)
+  expect_identical(c(n, m), c(1L, 4L))
+  expect_identical(nrow(r$work$c1), 60L)
+})
+
+test_that("a plain statement still waiting reads the registration a computed statement added to", {
+  w <- list(a = defer_table(40, 62))
+  # (the computed statement may write a message: it runs alone, after the
+  # plain one, whose query is written over the new registration)
+  code <- paste(
+    "proc sql;",
+    "create table t1 as select x, c, y from a where x > 1;",
+    "create table t2 as select *, ((case 1 when -0 then y end) * (. + .A)) as v from a where c between 'b' and 'a';",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code, w)
 })

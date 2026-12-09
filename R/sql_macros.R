@@ -136,7 +136,8 @@ sql_macro_finalize <- function(
     mc <- res$miss_code
     sp <- which(!is.na(mc) & mc != 1L)
     if (length(sp)) {
-      codes <- ifelse(mc[sp] == 0L, "_", LETTERS[mc[sp] - 1L])
+      # (rank 0 ._, 2..27 .A-.Z; one subscript for both kinds)
+      codes <- c("_", "", LETTERS)[mc[sp] + 1L]
       val[sp] <- sas_missing_vec(codes)
     }
   }

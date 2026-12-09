@@ -785,3 +785,13 @@ test_that("YEAR, MONTH and DAY of the first and last supported days and of 1 Mar
   expect_identical(r$m$value, c(1, 1, 12, 3, 12))
   expect_identical(r$dd$value, c(1, 1, 31, 1, 31))
 })
+
+test_that("sql_macro_finalize() decodes ._ and .A-.Z mixed in one column", {
+  res <- data.frame(
+    value = c(1, NA, NA, NA, NA, NA),
+    miss_code = c(NA, 0L, 2L, 1L, 27L, 0L)
+  )
+  out <- sql_macro_finalize("DIVIDE", res)
+  expect_identical(out[1L], 1)
+  expect_identical(sas_miss_code(out), c(NA, 0L, 2L, 1L, 27L, 0L))
+})
