@@ -1066,18 +1066,21 @@ sql_duck_call <- function(e, cx) {
       a <- need_num(args[[1]])
       fn <- switch(name, int = "trunc", floor = "floor", ceil = "ceil")
       # SAS INT/FLOOR/CEIL apply 1e-12 fuzz near integers; rows within a safe
-      # margin of an integer (when not already exact integers) fall back to R
+      # margin of an integer (when not already exact integers) fall back to R.
+      # In SELECT projections, missing rows also defer to R so missing NaN bit
+      # patterns match sas_f_int()/sas_f_floor()/sas_f_ceil() unchanged.
       not_m <- if (!is.null(a$mc)) paste0("NOT (", a$mc, ") AND ") else ""
       fuzz <- sprintf(
         "coalesce(%1$s((%2$s <> trunc(%2$s) AND abs(%2$s - round(%2$s)) < 1e-11 * greatest(1.0, abs(%2$s))) OR abs(%2$s) >= 4503599627370496.0), FALSE)",
         not_m,
         a$v
       )
+      own <- if (isTRUE(cx$in_item)) sql_duck_or(fuzz, a$mc) else fuzz
       num1(
         a,
         sprintf("%s(%s)", fn, a$v),
         bd = c(hi = a$bd[["hi"]] + 1, lo = 1, z = 1),
-        own_bad = fuzz
+        own_bad = own
       )
     },
     missing = {
