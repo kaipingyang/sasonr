@@ -180,13 +180,10 @@ compress_vec <- function(x, cs, md) {
   }
   out <- s
   if (length(set) > 0L) {
-    cls <- paste0(
-      "[",
-      if (keep) "^",
-      paste0("\\x{", sprintf("%X", utf8ToInt(paste(set, collapse = ""))), "}", collapse = ""),
-      "]"
-    )
-    out[!na] <- stringr::str_remove_all(s[!na], cls)
+    cp <- utf8ToInt(paste(set, collapse = ""))
+    esc <- ifelse(cp <= 0xFFFFL, sprintf("\\u%04X", cp), sprintf("\\U%08X", cp))
+    cls <- paste0("[", if (keep) "^", paste0(esc, collapse = ""), "]")
+    out[!na] <- stringi::stri_replace_all_charclass(s[!na], cls, "")
   } else if (keep) {
     out[!na] <- ""
   }
@@ -970,6 +967,22 @@ sas_f_scan <- function(x, n, dlm = scan_default_dlm, mods = "", .at = NULL) {
 # SCAN for all rows: word n (from the end for a negative n; B counts from the
 # end for a positive n); an invalid n gives a blank.
 scan_all <- function(x, n, dlm, mods) {
+  # Fast C++ stringi path for scalar delimiter & modifiers without Q or K
+  if (
+    is.character(dlm) &&
+      length(dlm) == 1L &&
+      !is.na(dlm) &&
+      is.character(mods) &&
+      length(mods) == 1L
+  ) {
+    md <- ascii_lower(if (is.na(mods)) "" else mods)
+    if (!grepl("q", md, fixed = TRUE) && !grepl("k", md, fixed = TRUE)) {
+      sx <- as_sas_chr(x)
+      if (!anyNA(sx) && all(validUTF8(sx))) {
+        return(scan_fast_ascii(sx, n, dlm, md))
+      }
+    }
+  }
   a <- recycle_n(as_sas_chr(x), n, dlm, mods)
   k <- a[[2]]
   out <- character(length(a[[1]]))
@@ -984,6 +997,111 @@ scan_all <- function(x, n, dlm, mods) {
   k <- ifelse(k < 0, sp$count + k + 1, k)
   j <- ifelse(k >= 1 & k <= sp$count, k, 0)
   out[ok] <- sp$word(as.integer(j))
+  out
+}
+
+# Vectorized C++ SCAN for pure-ASCII non-NA inputs with scalar delimiter and
+# scalar modifiers (no Q or K).
+scan_fast_ascii <- function(sx, n, dlm, md) {
+  len <- max(length(sx), length(n))
+  if (len == 0L || length(sx) == 0L || length(n) == 0L) {
+    return(character())
+  }
+  if (length(sx) != len) {
+    sx <- rep_len(sx, len)
+  }
+  scalar_k <- length(n) == 1L
+  kv <- as.double(n)
+  if (scalar_k) {
+    if (is.na(kv) || kv == 0 || kv != trunc(kv)) {
+      return(character(len))
+    }
+    ok <- NULL
+    s <- sx
+  } else {
+    if (length(kv) != len) {
+      kv <- rep_len(kv, len)
+    }
+    ok <- which(!(is.na(kv) | kv == 0 | kv != trunc(kv)))
+    if (!length(ok)) {
+      return(character(len))
+    }
+    if (length(ok) == len) {
+      ok <- NULL
+      s <- sx
+    } else {
+      s <- sx[ok]
+      kv <- kv[ok]
+    }
+  }
+  has_m <- grepl("m", md, fixed = TRUE)
+  has_b <- grepl("b", md, fixed = TRUE)
+  if (has_m) {
+    s <- chr_rtrim(s)
+  }
+  if (has_b) {
+    kv <- -kv
+  }
+  cls_md <- gsub("[kmbqrot]", "", md)
+  dset <- unique(c(chars_of(dlm), class_chars(cls_md)))
+  if (grepl("i", md, fixed = TRUE)) {
+    dset <- unique(c(dset, ascii_upper(dset), ascii_lower(dset)))
+  }
+  dset <- unique(dset)
+  m_len <- length(s)
+  if (!length(dset)) {
+    w <- if (scalar_k) {
+      if (kv == 1 || kv == -1) s else character(m_len)
+    } else {
+      ifelse(kv == 1 | kv == -1, s, "")
+    }
+  } else {
+    one_d <- length(dset) == 1L
+    cls <- if (!one_d) {
+      cp <- utf8ToInt(paste(dset, collapse = ""))
+      paste0("[", paste0(sprintf("\\u%04X", cp), collapse = ""), "]")
+    }
+    if (scalar_k && kv > 0 && kv < 10000) {
+      ki <- as.integer(kv)
+      mat <- if (one_d) {
+        stringi::stri_split_fixed(s, dset, n = ki + 1L, omit_empty = !has_m, simplify = TRUE)
+      } else {
+        stringi::stri_split_charclass(s, cls, n = ki + 1L, omit_empty = !has_m, simplify = TRUE)
+      }
+      if (ncol(mat) >= ki) {
+        w <- mat[, ki]
+        w[is.na(w)] <- ""
+      } else {
+        w <- character(m_len)
+      }
+    } else {
+      sp <- if (one_d) {
+        stringi::stri_split_fixed(s, dset, omit_empty = !has_m)
+      } else {
+        stringi::stri_split_charclass(s, cls, omit_empty = !has_m)
+      }
+      cnt <- lengths(sp)
+      if (scalar_k) {
+        kv <- rep(kv, m_len)
+      }
+      neg <- kv < 0
+      if (any(neg)) {
+        kv[neg] <- cnt[neg] + kv[neg] + 1
+      }
+      hit <- which(kv >= 1 & kv <= cnt)
+      w <- character(m_len)
+      if (length(hit)) {
+        flat <- unlist(sp, use.names = FALSE)
+        off <- cumsum(cnt) - cnt
+        w[hit] <- flat[off[hit] + as.integer(kv[hit])]
+      }
+    }
+  }
+  if (is.null(ok)) {
+    return(w)
+  }
+  out <- character(len)
+  out[ok] <- w
   out
 }
 
@@ -1635,24 +1753,33 @@ sas_f_compare <- function(a, b, mods = "") {
     y[cm] <- substr(y[cm], 1L, m)
   }
   # the shorter value is padded with blanks to the length of the longer one
-  n <- pmax(nchar(x), nchar(y))
-  xp <- paste0(x, strrep(" ", n - nchar(x)))
-  yp <- paste0(y, strrep(" ", n - nchar(y)))
+  nx <- nchar(x)
+  ny <- nchar(y)
+  n <- pmax(nx, ny)
+  xp <- if (any(nx < n)) paste0(x, strrep(" ", n - nx)) else x
+  yp <- if (any(ny < n)) paste0(y, strrep(" ", n - ny)) else y
   out <- numeric(nrow)
   open <- which(xp != yp)
   if (!length(open)) {
     return(out)
   }
-  # the first differing position over the characters of all rows at once,
-  # signed by the order of the two characters there
-  xc <- chr_chars(xp[open])
-  yc <- chr_chars(yp[open])
-  d <- which(xc$cp != yc$cp)
-  d <- d[!duplicated(xc$row[d])]
-  k <- as.numeric(xc$lead[d])
-  a1 <- intToUtf8(xc$cp[d], multiple = TRUE)
-  b1 <- intToUtf8(yc$cp[d], multiple = TRUE)
-  out[open[xc$row[d]]] <- ifelse(chr_cmp(a1, b1) < 0, -k, k)
+  # binary search over prefixes finds the first differing position of all open
+  # rows in ceil(log2(max_len)) C calls; each character is one byte (ASCII or
+  # U+0000..U+00FF byte text from chr_bytes_call())
+  xo <- xp[open]
+  yo <- yp[open]
+  lo <- rep(1L, length(open))
+  hi <- n[open]
+  while (any(lo < hi)) {
+    mid <- (lo + hi) %/% 2L
+    same <- substr(xo, lo, mid) == substr(yo, lo, mid)
+    lo[same] <- mid[same] + 1L
+    hi[!same] <- mid[!same]
+  }
+  a1 <- utf8ToInt(paste0(substr(xo, lo, lo), collapse = ""))
+  b1 <- utf8ToInt(paste0(substr(yo, lo, lo), collapse = ""))
+  k <- as.numeric(lo)
+  out[open] <- ifelse(a1 < b1, -k, k)
   out
 }
 

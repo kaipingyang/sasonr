@@ -857,6 +857,72 @@ sas_f_mod <- function(a, b, .at = NULL) {
   n <- recycled_n(a, b)
   a <- rep_len(as.numeric(a), n)
   b <- rep_len(as.numeric(b), n)
+  if (n == 0L) {
+    return(numeric())
+  }
+  # Vectorized integer fast path: for finite integer pairs below 2^53 whose
+  # product b * trunc(a / b) is also below 2^53, plain arithmetic equals the
+  # fused multiply-add and needs no Dekker splitting or domain check.
+  fast <- !is.na(a) &
+    !is.na(b) &
+    b != 0 &
+    a == trunc(a) &
+    b == trunc(b) &
+    abs(a) < 2^53 &
+    abs(b) < 2^53
+  if (any(fast)) {
+    af <- a[fast]
+    bf <- b[fast]
+    qq <- af / bf
+    q <- trunc(qq)
+    bq <- bf * q
+    rf <- af - bq
+    ok2 <- abs(bq) < 2^53 & !(qq == q & rf != 0)
+    if (all(ok2)) {
+      tol <- 1e-12 * pmax(abs(af), abs(bf), 1)
+      near <- abs(rf) < tol | abs(abs(rf) - abs(bf)) < tol
+      if (any(near)) {
+        rf[near] <- 0
+      }
+      z <- which(rf == 0)
+      if (length(z)) {
+        rf[z] <- ifelse(af[z] < 0, -0, 0)
+      }
+      if (all(fast)) {
+        return(rf)
+      }
+      out <- numeric(n)
+      out[fast] <- rf
+      slow <- which(!fast)
+      out[slow] <- mod_vec_slow(a[slow], b[slow], .at)
+      return(out)
+    }
+    fi <- which(fast)
+    fast[fi[!ok2]] <- FALSE
+    if (any(fast)) {
+      rf <- rf[ok2]
+      af <- af[ok2]
+      bf <- bf[ok2]
+      tol <- 1e-12 * pmax(abs(af), abs(bf), 1)
+      near <- abs(rf) < tol | abs(abs(rf) - abs(bf)) < tol
+      if (any(near)) {
+        rf[near] <- 0
+      }
+      z <- which(rf == 0)
+      if (length(z)) {
+        rf[z] <- ifelse(af[z] < 0, -0, 0)
+      }
+      out <- numeric(n)
+      out[fast] <- rf
+      slow <- which(!fast)
+      out[slow] <- mod_vec_slow(a[slow], b[slow], .at)
+      return(out)
+    }
+  }
+  mod_vec_slow(a, b, .at)
+}
+
+mod_vec_slow <- function(a, b, .at) {
   out <- mod_exact(a, b)
   zero <- !is.na(b) & b == 0
   if (any(zero & !is.na(a))) {
@@ -937,10 +1003,16 @@ sas_f_coalesce <- function(...) {
 
 # Character functions -----------------------------------------------------
 
-strip_both <- function(x) sub("^ +", "", chr_rtrim(x))
+strip_both <- function(x) {
+  if (is.character(x) && all(validUTF8(x))) {
+    out <- stringi::stri_trim_both(x, "[^\\u0020]")
+    attributes(out) <- attributes(x)
+    return(out)
+  }
+  sub("^ +", "", chr_rtrim(x))
+}
 
-# STRIP: remove the blanks matched by `pattern` with stringr (ICU regex; `\z` is the
-# absolute end, since ICU's `$` also matches before a final line feed).  The
+# STRIP: remove the blanks matched by `pattern` with stringi/stringr.  The
 # result keeps the attributes of `x`, as sub() does.  A value that is not
 # valid UTF-8 (a latin1 value, or invalid bytes, which must stay an error)
 # takes the base function `base`.
@@ -948,7 +1020,11 @@ remove_blanks <- function(x, pattern, base) {
   if (!is.character(x) || !all(validUTF8(x))) {
     return(base(x))
   }
-  out <- stringr::str_remove_all(x, pattern)
+  out <- if (identical(pattern, "\\A +| +\\z")) {
+    stringi::stri_trim_both(x, "[^\\u0020]")
+  } else {
+    stringr::str_remove_all(x, pattern)
+  }
   attributes(out) <- attributes(x)
   out
 }
@@ -1925,8 +2001,12 @@ greg_civil <- function(g) {
 }
 skip4000_g <- greg_days(c(4000, 8000, 12000, 16000, 20000), 3, 1)
 skip4000_sas <- skip4000_g - seq_along(skip4000_g)
-sas_day_to_greg <- function(d) d + findInterval(d, skip4000_sas)
-greg_to_sas_day <- function(g) g - findInterval(g, skip4000_g)
+sas_day_to_greg <- function(d) {
+  if (!any(d >= skip4000_sas[1L], na.rm = TRUE)) d else d + findInterval(d, skip4000_sas)
+}
+greg_to_sas_day <- function(g) {
+  if (!any(g >= skip4000_g[1L], na.rm = TRUE)) g else g - findInterval(g, skip4000_g)
+}
 
 # One field of civil(); each computes only what it needs (the weekday needs
 # no calendar).
@@ -1961,10 +2041,33 @@ date_part <- function(x, what) {
 }
 from_ymd <- function(y, m, d) {
   n <- max(length(y), length(m), length(d))
-  y <- rep_len(as.numeric(y), n)
-  m <- rep_len(as.numeric(m), n)
-  d <- rep_len(as.numeric(d), n)
+  if (length(y) != n || !is.double(y)) {
+    y <- rep_len(as.numeric(y), n)
+  }
+  if (length(m) != n || !is.double(m)) {
+    m <- rep_len(as.numeric(m), n)
+  }
+  if (length(d) != n || !is.double(d)) {
+    d <- rep_len(as.numeric(d), n)
+  }
   ok <- !is.na(y) & !is.na(m) & !is.na(d) & abs(y) < 1e6 & m >= 1 & m <= 12 & d >= 1
+  if (!any(ok)) {
+    return(rep(NA_real_, n))
+  }
+  if (all(ok)) {
+    ok <- y == trunc(y) & m == trunc(m) & d == trunc(d)
+    leap <- (y %% 4 == 0 & y %% 100 != 0) | (y %% 400 == 0 & y %% 4000 != 0)
+    dim <- c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[m] + (m == 2 & leap)
+    ok <- ok & d <= dim
+    if (all(ok)) {
+      return(greg_to_sas_day(greg_days(y, m, d)))
+    }
+    out <- rep(NA_real_, n)
+    if (any(ok)) {
+      out[ok] <- greg_to_sas_day(greg_days(y[ok], m[ok], d[ok]))
+    }
+    return(out)
+  }
   ok[ok] <- y[ok] == trunc(y[ok]) & m[ok] == trunc(m[ok]) & d[ok] == trunc(d[ok])
   out <- rep(NA_real_, n)
   if (!any(ok)) {
@@ -1973,13 +2076,14 @@ from_ymd <- function(y, m, d) {
   leap <- (y %% 4 == 0 & y %% 100 != 0) | (y %% 400 == 0 & y %% 4000 != 0)
   dim <- c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[pmin(pmax(m, 1), 12)] + (m == 2 & leap)
   ok <- ok & d <= dim
-  out[ok] <- greg_to_sas_day(greg_days(y[ok], m[ok], d[ok]))
+  if (any(ok)) {
+    out[ok] <- greg_to_sas_day(greg_days(y[ok], m[ok], d[ok]))
+  }
   out
 }
 days_in_month <- function(y, m) {
-  nm <- ifelse(m == 12, 1, m + 1)
-  ny <- ifelse(m == 12, y + 1, y)
-  from_ymd(ny, nm, 1) - from_ymd(y, m, 1)
+  leap <- (y %% 4 == 0 & y %% 100 != 0) | (y %% 400 == 0 & y %% 4000 != 0)
+  c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[m] + (m == 2 & leap)
 }
 
 #' @export
@@ -1987,9 +2091,16 @@ sas_f_mdy <- function(m, d, y, .at = NULL) {
   # arguments are truncated to integers; years 0-99 use the YEARCUTOFF window
   # (1940-2039); valid years 1582-20000 (invalid arguments: fn_policy)
   y <- floor(y)
-  y <- ifelse(!is.na(y) & y >= 0 & y < 100, ifelse(y < 40, 2000 + y, 1900 + y), y)
+  i2 <- which(!is.na(y) & y >= 0 & y < 100)
+  if (length(i2)) {
+    yi <- y[i2]
+    y[i2] <- ifelse(yi < 40, 2000 + yi, 1900 + yi)
+  }
   out <- from_ymd(y, floor(m), floor(d))
-  out[!is.na(y) & (y < 1582 | y > 20000)] <- NA_real_
+  bad_y <- !is.na(y) & (y < 1582 | y > 20000)
+  if (any(bad_y)) {
+    out[bad_y] <- NA_real_
+  }
   out
 }
 #' @export

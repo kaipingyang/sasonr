@@ -188,3 +188,114 @@ test_that("vectorized scalar functions scale linearly on all-varying rows", {
   # four times the rows: far below the 16 times of quadratic work
   expect_lt(large, 8 * max(small, 0.05))
 })
+
+test_that("vectorized MOD, MDY, SCAN, COMPARE, COMPRESS and STRIP keep edge semantics", {
+  # MOD: signed zero on negative integer dividend, mixed integer/fractional/zero/missing
+  r_mod <- suppressWarnings(sas_f_mod(
+    c(-6, 6, -7, 7, 0, -0.0, 5, 1.5, NA, sas_missing(".A")),
+    c(3, -3, 3, -3, 5, 5, 0, 0.5, 3, 3)
+  ))
+  expect_identical(r_mod, c(-0.0, 0.0, -1.0, 1.0, 0.0, 0.0, NA_real_, 0.0, NA_real_, NA_real_))
+  expect_true(identical(1 / r_mod[1], -Inf))
+  expect_true(identical(1 / r_mod[2], Inf))
+  expect_identical(sas_f_mod(numeric(), numeric()), numeric())
+
+  # MDY & date boundaries (year 4000 skip, 2-digit cutoff, invalid dates)
+  r_mdy <- suppressWarnings(sas_f_mdy(
+    c(1, 2, 2, 1, 1, 2, 13, 1),
+    c(1, 29, 29, 1, 1, 29, 1, 1),
+    c(1960, 2024, 2023, 25, 40, 4000, 2020, 1581)
+  ))
+  expect_identical(r_mdy, c(0, 23435, NA_real_, 23742, -7305, NA_real_, NA_real_, NA_real_))
+  expect_identical(
+    sas_f_intnx("month", c(0, 22000, 22005, NA), c(0, 1, -1, 3), "e"),
+    c(30, 22035, 21974, NA_real_)
+  )
+
+  # STRIP preserves tabs/newlines and removes only ASCII space
+  ss <- c("  abc  ", "\t a \t", " a\n ", "   ", "")
+  expect_identical(sas_f_strip(ss), c("abc", "\t a \t", "a\n", "", ""))
+
+  # COMPRESS with regex/ICU metacharacters and modifiers
+  expect_identical(
+    sas_f_compress(c("a]b-c^d\\e[f g", "12a34"), "]-^\\[", ""),
+    c("abcdef g", "12a34")
+  )
+  expect_identical(sas_f_compress(c("Subj-00123", "abc"), "", "kd"), c("00123", ""))
+
+  # SCAN with positive, negative, M, B, I, empty and metachar delimiters
+  sc <- c("--a--b--c--", "a-b-c", "-a-", "---", "", "abc", "a--b")
+  expect_identical(sas_f_scan(sc, 2, "-"), c("b", "b", "", "", "", "", "b"))
+  expect_identical(sas_f_scan(sc, -1, "-"), c("c", "c", "a", "", "", "abc", "b"))
+  expect_identical(sas_f_scan(sc, 2, "-", "m"), c("", "b", "a", "", "", "", ""))
+  expect_identical(sas_f_scan(sc, 2, "-", "b"), c("b", "b", "", "", "", "", "a"))
+  expect_identical(
+    sas_f_scan(sc, 1, ""),
+    c("--a--b--c--", "a-b-c", "-a-", "---", "", "abc", "a--b")
+  )
+
+  # COMPARE with equal/unequal widths and modifiers
+  ca <- c("abc", "abc  ", "Abc", "  abc", "xyz", "", "abc123")
+  cb <- c("abc", "abc", "abc", "abc", "xyZ", " ", "abc124")
+  expect_identical(sas_f_compare(ca, cb), c(0, 0, -1, -1, 3, 0, -6))
+  expect_identical(sas_f_compare(ca, cb, "i"), c(0, 0, 0, -1, 0, 0, -6))
+  expect_identical(sas_f_compare(ca, cb, "l"), c(0, 0, -1, 0, 3, 0, -6))
+  expect_identical(sas_f_compare(ca, cb, ":"), c(0, 0, -1, -1, 3, 0, -6))
+
+  # COMPARE with non-ASCII bytes on both sides of 0x80 (UTF-8 and latin1),
+  # mixed ASCII/non-ASCII vectors, and both strict = TRUE / FALSE
+  compare <- fn_layer_impl[["compare"]]
+  l1_ea <- iconv("\u00c9x", "UTF-8", "latin1")
+  l1_eb <- iconv("\u00e9x", "UTF-8", "latin1")
+  for (strict in c(TRUE, FALSE)) {
+    rlang::with_options(sasonr.strict = strict, {
+      expect_identical(
+        compare(
+          c("\u00c9x", "\u00e9X", "a\u00e9", "\u00e9", "e", "~", "\u0080", "abc", l1_ea),
+          c("\u00e9x", "\u00e9x", "a\u00e8", "e", "\u00e9", "\u0080", "~", "abd", l1_eb),
+          "i"
+        ),
+        c(-2, 0, 3, 1, -1, -1, 1, -3, -2)
+      )
+      expect_identical(
+        compare(c("\u00c9x", "abc"), c("\u00e9x", "abc  ")),
+        c(-2, 0)
+      )
+    })
+  }
+  expect_error(
+    rlang::with_options(sasonr.strict = TRUE, sas_f_compare("\u00c9x", "\u00e9x")),
+    class = "sasonr_strict_error"
+  )
+  expect_identical(
+    suppressWarnings(lenient(sas_f_compare("\u00c9x", "\u00e9x"))),
+    -2
+  )
+
+  # Non-ASCII UTF-8 and latin1 on SCAN, COMPRESS, STRIP
+  l1_s <- iconv("  \u00e9-\u00e8  ", "UTF-8", "latin1")
+  expect_identical(sas_f_strip(c("  \u00e9  ", l1_s)), c("\u00e9", "\u00e9-\u00e8"))
+  expect_identical(sas_f_scan(c("a\u00e9b", l1_s), 1, "-"), c("a\u00e9b", "  \u00e9"))
+  expect_identical(
+    sas_f_compress(c("a\u00e9b", "\u00e9-\u00e8"), "-"),
+    c("a\u00e9b", "\u00e9\u00e8")
+  )
+
+  # Scalar "ok" from code_if() must not truncate os_dom() in multi-row PCTL/LARGEST/SMALLEST
+  r_pctl <- suppressWarnings(sas_f_pctl(c(50, 50), c(1, 1e308), c(3, 1e308)))
+  expect_identical(r_pctl, c(2, NA_real_))
+  expect_error(
+    rlang::with_options(
+      sasonr.strict = TRUE,
+      sas_f_largest(c(1, 1), c(1, 0.0), c(2, -0.0))
+    ),
+    class = "sasonr_strict_error"
+  )
+  expect_error(
+    rlang::with_options(
+      sasonr.strict = TRUE,
+      sas_f_smallest(c(1, 1), c(1, 0.0), c(2, -0.0))
+    ),
+    class = "sasonr_strict_error"
+  )
+})
