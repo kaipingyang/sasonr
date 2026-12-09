@@ -1,0 +1,74 @@
+# Single-table GROUP BY and exact summary functions in DuckDB (R/sql_duck_group.R)
+
+group_run <- function(code, work, duck = TRUE, strict = TRUE) {
+  withr::local_options(sasonr.sql_duck = duck, sasonr.strict = strict, sasonr.step_notes = TRUE)
+  r <- suppressWarnings(sas_run(code, work = work))
+  r$translation <- NULL
+  r
+}
+
+expect_group_same <- function(code, work) {
+  for (strict in c(TRUE, FALSE)) {
+    r0 <- tryCatch(group_run(code, work, FALSE, strict), error = conditionMessage)
+    r1 <- tryCatch(group_run(code, work, TRUE, strict), error = conditionMessage)
+    expect_identical(serialize(r1, NULL), serialize(r0, NULL))
+  }
+}
+
+group_route <- function(sql, work) {
+  s <- sas_session(work)
+  withr::defer(sas_session_close(s))
+  st <- sas_parse(paste0("proc sql; ", sql, "; quit;"))$steps[[2]]$stmt
+  sql_duck_route(new_engine(s, "auto", execute = TRUE), st)
+}
+
+test_that("single-table GROUP BY and exact summary functions route to DuckDB and match R", {
+  w <- list(
+    a = tibble::tibble(
+      g = c(
+        1,
+        1,
+        2,
+        2,
+        NA,
+        sas_missing(".A"),
+        sas_missing(".A"),
+        sas_missing("._"),
+        -0.0,
+        0.0,
+        2,
+        1
+      ),
+      c = c("a", "a ", "b", "b ", "c", "d", "d ", "e", "z", "z ", "", "a"),
+      x = c(10, 20, -5, NA, 7, sas_missing(".A"), 3, 4, -0.0, 0.0, 10, 10),
+      s = c("foo", "bar ", "baz", "", "  ", "AB", "AA", "xy", "m", "M", "baz", "foo")
+    )
+  )
+  routed <- c(
+    "create table o as select g, count(*) as n, count(x) as nx, count(distinct x) as ndx, nmiss(x) as nm, min(x) as mn, max(x) as mx from a group by g",
+    "create table o as select c, count(*) as n, count(s) as ns, count(distinct s) as nds, nmiss(s) as nms, min(s) as mns, max(s) as mxs from a group by c",
+    "create table o as select g, c, count(*) as n, min(x) as mn from a where x > 0 group by g, c having count(*) >= 1 order by n desc, g",
+    "create table o as select count(*) as n, count(distinct x) as ndx, min(x) as mn, max(s) as mxs from a",
+    "create table o as select count(*) as n, count(distinct x) as ndx, min(x) as mn, max(s) as mxs from a where x > 999",
+    "create table o as select g, count(*) as n from a where x > 999 group by g",
+    "create table o as select upcase(c) as uc, count(*) as n, max(x) as mx from a group by uc",
+    "create table o as select g, count(*) as n from a group by 1 having n >= 2",
+    "select g, count(*) as n, min(x) as mn from a group by g having min(x) > 0"
+  )
+  for (q in routed) {
+    p <- group_route(q, w)
+    expect_identical(p$kind, "group")
+    expect_group_same(paste0("proc sql; ", q, "; quit;"), w)
+  }
+  expect_group_same(
+    "proc sql noprint; select count(distinct c) into :nc from a where g is not missing; quit; %put &nc;",
+    w
+  )
+  # remerge and floating-point moment summaries stay on the R path
+  expect_null(group_route("create table o as select g, x, max(x) as mx from a group by g", w))
+  expect_null(group_route("create table o as select g, sum(x) as sx from a group by g", w))
+  expect_group_same(
+    "proc sql; create table o as select g, x, max(x) as mx from a group by g; quit;",
+    w
+  )
+})

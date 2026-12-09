@@ -332,6 +332,8 @@ sql_stmt_select <- function(eng, st, plan = NULL, rows = NULL) {
     on.exit(eng$sql_duck_pos <- NULL, add = TRUE)
     on.exit(eng$sql_duck_vals <- NULL, add = TRUE)
     on.exit(eng$sql_duck_ordered <- NULL, add = TRUE)
+  } else if (identical(plan$kind, "group")) {
+    q$sql_duck <- plan
   } else if (identical(plan$kind, "join")) {
     eng$sql_duck_join <- plan
     on.exit(eng$sql_duck_join <- NULL, add = TRUE)
@@ -497,6 +499,8 @@ sql_stmt_create <- function(eng, st, plan = NULL, rows = NULL) {
     on.exit(eng$sql_duck_pos <- NULL, add = TRUE)
     on.exit(eng$sql_duck_vals <- NULL, add = TRUE)
     on.exit(eng$sql_duck_ordered <- NULL, add = TRUE)
+  } else if (identical(plan$kind, "group")) {
+    q$sql_duck <- plan
   } else if (identical(plan$kind, "join")) {
     eng$sql_duck_join <- plan
     on.exit(eng$sql_duck_join <- NULL, add = TRUE)

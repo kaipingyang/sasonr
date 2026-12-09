@@ -57,6 +57,10 @@ sql_duck_route <- function(eng, st) {
   if (sql_duck_shape(q, eng)) {
     return(sql_duck_route_where(eng, q))
   }
+  gplan <- sql_duck_route_group(eng, q)
+  if (!is.null(gplan)) {
+    return(gplan)
+  }
   if (!is.null(eng$sql_opts$inobs)) {
     return(NULL)
   }

@@ -1323,6 +1323,10 @@ sql_from_where <- function(q, eng, outer) {
     rel <- fr$rel
     ctx <- sql_ctx(eng, rel, outer, items = q$items, qt = qt)
     if (!is.null(fr$where)) {
+      if (identical(q$sql_duck$kind, "group")) {
+        # (WHERE and GROUP BY are evaluated together by DuckDB in sql_select())
+        return(list(rel = rel, ctx = ctx))
+      }
       # (a statement routed to DuckDB: its plan chooses the rows, sql_duck.R)
       keep <- if (sql_has_monotonic(fr$where)) {
         sql_where_in_turn(fr$where, rel, ctx)
@@ -1560,92 +1564,111 @@ sql_select <- function(q, eng, outer) {
   # keeps the input order)
   remerge_big <- FALSE
   if (grouped) {
-    n <- nrow(rel$data)
-    if (length(group) > 0) {
-      raw <- lapply(group, function(g) sql_eval(g, ctx))
-      kn <- paste0("k", seq_along(raw))
-      gid <- vctrs::vec_group_id(sql_key_cols(raw, n))
-      G <- attr(gid, "n")
-      first <- match(seq_len(G), gid)
-      rdf <- tibble::as_tibble(stats::setNames(lapply(raw, function(x) x[first]), kn))
-      gorder <- sas_order(rdf, kn)
-      rank <- integer(G)
-      rank[gorder] <- seq_len(G)
-      gid <- rank[gid]
-      first <- first[gorder]
-    } else {
-      gid <- rep(1L, n)
-      G <- 1L
-      first <- if (n > 0) 1L else NA_integer_
-    }
-    specs <- lapply(aggs, function(a) {
-      star <- identical(a$args[[1]]$node, "star")
-      if (star && !a$name %in% c("count", "freq", "n")) {
-        abort_syntax(paste0("'*' is not valid in ", toupper(a$name), "()"), a$line)
-      }
-      arg <- if (star) NULL else sql_eval(a$args[[1]], ctx)
-      # MIN/MAX keep the type of their argument; the other statistics are numeric
-      char <- !is.null(arg) && is.character(arg) && a$name %in% c("min", "max")
-      list(
-        fn = if (a$name == "mean") "avg" else a$name,
-        arg = arg,
-        distinct = isTRUE(a$distinct),
-        type = if (char) "char" else "num",
-        len = if (char) sql_expr_type(a$args[[1]], ctx)$len else 8L
-      )
-    })
-    if (n == 0 && length(group) == 0) {
-      vals <- lapply(specs, function(s) {
-        if (s$fn %in% c("count", "freq", "n", "nmiss")) {
-          0
-        } else if (s$type == "char") {
-          NA_character_
-        } else {
-          NA_real_
-        }
+    if (!is.null(q$sql_duck) && identical(q$sql_duck$kind, "group")) {
+      gd <- sql_duck_group_run(eng, q$sql_duck, aggs, line = q$line)
+      G <- gd$G
+      first <- gd$first
+      vals <- gd$vals
+      specs <- lapply(seq_along(aggs), function(k) {
+        a <- aggs[[k]]
+        char <- identical(q$sql_duck$agg_types[k], "chr")
+        list(
+          fn = a$name,
+          distinct = isTRUE(a$distinct),
+          type = if (char) "char" else "num",
+          len = if (char) sql_expr_type(a$args[[1]], ctx)$len else 8L
+        )
       })
-    } else {
-      vals <- sql_duck_aggregate(
-        eng,
-        gid,
-        G,
-        specs,
-        order_known = sql_group_order_known(rel, group, ctx),
-        line = q$line
-      )
-    }
-    for (k in seq_along(items)) {
-      if (sql_needs_remerge(items[[k]]$expr, group, ctx, item_k = k)) remerge <- TRUE
-    }
-    if (sql_needs_remerge(q$having, group, ctx)) {
-      remerge <- TRUE
-    }
-    if (remerge) {
-      ord <- if (length(group) > 0) order(gid, seq_len(n), method = "radix") else seq_len(n)
-      rel <- sql_rel_rows(rel, ord)
-      gid <- gid[ord]
-      rows_gid <- gid
-      sql_msg(eng, "sql.remerge")
-      # remerging does not keep the input order within a group
-      if (length(group) > 0) {
-        rel$ordered <- FALSE
-        remerge_big <- any(tabulate(gid) >= 3L)
-        if (remerge_big && mono) {
-          abort_unsupported(
-            "PROC SQL MONOTONIC() in a remerged query with a group of three rows or more (the order of the rows within a group is not known)",
-            q$line
-          )
-        }
-        if (remerge_big) {
-          rel$data[[".sql_remerge_gid"]] <- gid
-          # the size of each row's group before HAVING: PROC SQL sorts the
-          # whole group, HAVING then keeps some of its rows
-          rel$data[[".sql_remerge_n"]] <- tabulate(gid)[gid]
-        }
-      }
-    } else {
-      rel <- sql_rel_rows(rel, first)
+      rel <- if (G == 0L) sql_rel_rows(rel, integer()) else sql_rel_rows(rel, first)
       rows_gid <- seq_len(G)
+    } else {
+      n <- nrow(rel$data)
+      if (length(group) > 0) {
+        raw <- lapply(group, function(g) sql_eval(g, ctx))
+        kn <- paste0("k", seq_along(raw))
+        gid <- vctrs::vec_group_id(sql_key_cols(raw, n))
+        G <- attr(gid, "n")
+        first <- match(seq_len(G), gid)
+        rdf <- tibble::as_tibble(stats::setNames(lapply(raw, function(x) x[first]), kn))
+        gorder <- sas_order(rdf, kn)
+        rank <- integer(G)
+        rank[gorder] <- seq_len(G)
+        gid <- rank[gid]
+        first <- first[gorder]
+      } else {
+        gid <- rep(1L, n)
+        G <- 1L
+        first <- if (n > 0) 1L else NA_integer_
+      }
+      specs <- lapply(aggs, function(a) {
+        star <- identical(a$args[[1]]$node, "star")
+        if (star && !a$name %in% c("count", "freq", "n")) {
+          abort_syntax(paste0("'*' is not valid in ", toupper(a$name), "()"), a$line)
+        }
+        arg <- if (star) NULL else sql_eval(a$args[[1]], ctx)
+        # MIN/MAX keep the type of their argument; the other statistics are numeric
+        char <- !is.null(arg) && is.character(arg) && a$name %in% c("min", "max")
+        list(
+          fn = if (a$name == "mean") "avg" else a$name,
+          arg = arg,
+          distinct = isTRUE(a$distinct),
+          type = if (char) "char" else "num",
+          len = if (char) sql_expr_type(a$args[[1]], ctx)$len else 8L
+        )
+      })
+      if (n == 0 && length(group) == 0) {
+        vals <- lapply(specs, function(s) {
+          if (s$fn %in% c("count", "freq", "n", "nmiss")) {
+            0
+          } else if (s$type == "char") {
+            NA_character_
+          } else {
+            NA_real_
+          }
+        })
+      } else {
+        vals <- sql_duck_aggregate(
+          eng,
+          gid,
+          G,
+          specs,
+          order_known = sql_group_order_known(rel, group, ctx),
+          line = q$line
+        )
+      }
+      for (k in seq_along(items)) {
+        if (sql_needs_remerge(items[[k]]$expr, group, ctx, item_k = k)) remerge <- TRUE
+      }
+      if (sql_needs_remerge(q$having, group, ctx)) {
+        remerge <- TRUE
+      }
+      if (remerge) {
+        ord <- if (length(group) > 0) order(gid, seq_len(n), method = "radix") else seq_len(n)
+        rel <- sql_rel_rows(rel, ord)
+        gid <- gid[ord]
+        rows_gid <- gid
+        sql_msg(eng, "sql.remerge")
+        # remerging does not keep the input order within a group
+        if (length(group) > 0) {
+          rel$ordered <- FALSE
+          remerge_big <- any(tabulate(gid) >= 3L)
+          if (remerge_big && mono) {
+            abort_unsupported(
+              "PROC SQL MONOTONIC() in a remerged query with a group of three rows or more (the order of the rows within a group is not known)",
+              q$line
+            )
+          }
+          if (remerge_big) {
+            rel$data[[".sql_remerge_gid"]] <- gid
+            # the size of each row's group before HAVING: PROC SQL sorts the
+            # whole group, HAVING then keeps some of its rows
+            rel$data[[".sql_remerge_n"]] <- tabulate(gid)[gid]
+          }
+        }
+      } else {
+        rel <- sql_rel_rows(rel, first)
+        rows_gid <- seq_len(G)
+      }
     }
     agg_map <- list()
     for (k in seq_along(aggs)) {
