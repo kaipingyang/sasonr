@@ -469,6 +469,12 @@ sas_or <- function(x, y) as.numeric(sas_true(x) | sas_true(y))
 
 # + - * (`op`): a missing operand gives a missing result (counted for the
 # NOTE); special missing values and overflow give `.`.
+# Length of the result of a vectorised binary operation: a zero-length operand
+# gives zero rows (rep_len(x, 1) on a zero-length x would give NA).
+recycled_n <- function(a, b) {
+  if (length(a) == 0L || length(b) == 0L) 0L else max(length(a), length(b))
+}
+
 op_arith <- function(a, b, op, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
   r <- switch(op, "+" = a + b, "-" = a - b, "*" = a * b)
   # two numbers, neither missing, and a finite result that is 0 or normal
@@ -513,7 +519,7 @@ op_arith <- function(a, b, op, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b
     return(NA_real_)
   }
   if (anyNA(a) || anyNA(b)) {
-    n <- max(length(a), length(b))
+    n <- recycled_n(a, b)
     ma <- rep_len(is.na(a), n)
     mb <- rep_len(is.na(b), n)
     # rows where a missing operand is the missing result of an earlier operation are not counted
@@ -557,7 +563,7 @@ subnormal_arith <- function(a, b, r, op, .at) {
 # /: division by 0 is a data error (NOTE, _ERROR_) with a missing result.
 op_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
   if (anyNA(a) || anyNA(b)) {
-    n <- max(length(a), length(b))
+    n <- recycled_n(a, b)
     ma <- rep_len(is.na(a), n)
     mb <- rep_len(is.na(b), n)
     # rows where a missing operand is the missing result of an earlier operation
@@ -573,7 +579,7 @@ op_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FAL
     # not be performed" NOTE
     if (length(.at) >= 2L && !anyNA(.at)) log_place("math.failed", at = .at, n = sum(dz))
   }
-  bb <- rep_len(b, max(length(a), length(b)))
+  bb <- rep_len(b, recycled_n(a, b))
   bb[rep_len(zero, length(bb))] <- NA_real_
   sas_rt_num(subnormal_arith(a, bb, a / bb, "/", .at), .at)
 }
