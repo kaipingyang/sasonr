@@ -17,7 +17,6 @@ sql_duck_route_chain <- function(eng, q) {
       !is.null(q$having) ||
       length(q$order) ||
       isTRUE(q$distinct) ||
-      !is.null(q$into) ||
       length(q$from) != 1L
   ) {
     return(NULL)

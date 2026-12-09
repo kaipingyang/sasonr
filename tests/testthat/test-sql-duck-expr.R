@@ -60,18 +60,19 @@ test_that("computed conditions and SELECT items are routed to DuckDB", {
   expect_true(routed("create table b as select x + 1 as z from a where calculated z > 2"))
   expect_true(routed("create table b as select abs(x) as z, upcase(c) as u from a where x / y > 0"))
   expect_true(routed("create table b as select x ** 2 as p, c || d as cd from a where x > 1"))
-  # not covered: functions without a DuckDB macro, LIKE, CONTAINS, truncated
-  # comparisons, MONOTONIC, || and ** in a condition, a character condition,
-  # summary functions
-  expect_false(routed("create table b as select put(x, 8.2) as p from a where x > 1"))
-  expect_false(routed("create table b as select round(x, 1) as r from a where x > 1"))
-  expect_false(routed("create table b as select * from a where abs(x) > 1"))
-  expect_false(routed("create table b as select * from a where c like 'a%' or x > 1"))
-  expect_false(routed("create table b as select * from a where c contains 'a' or x > 1"))
-  expect_false(routed("create table b as select * from a where c eqt 'a' or x > 1"))
+  # covered: flat native functions, LIKE, CONTAINS, truncated comparisons, **,
+  # hybrid non-SQL SELECT items with WHERE
+  expect_true(routed("create table b as select put(x, 8.2) as p from a where x > 1"))
+  expect_true(routed("create table b as select round(x, 1) as r from a where x > 1"))
+  expect_true(routed("create table b as select * from a where abs(x) > 1"))
+  expect_true(routed("create table b as select * from a where c like 'a%' or x > 1"))
+  expect_true(routed("create table b as select * from a where c contains 'a' or x > 1"))
+  expect_true(routed("create table b as select * from a where c eqt 'a' or x > 1"))
+  expect_true(routed("create table b as select * from a where x ** 2 > 1"))
+  # not covered: MONOTONIC, character condition, type mismatch, summary
+  # functions, unresolved CALCULATED, uncovered WHERE function
   expect_false(routed("create table b as select monotonic() as m from a where x > 1"))
-  expect_false(routed("create table b as select * from a where c || d = 'au'"))
-  expect_false(routed("create table b as select * from a where x ** 2 > 1"))
+  expect_false(routed("create table b as select * from a where put(x, 8.2) = '1'"))
   expect_false(routed("create table b as select * from a where c"))
   expect_false(routed("create table b as select * from a where x > 'a' or y = 1"))
   expect_false(routed("create table b as select sum(x) as s from a where x > 1"))
@@ -134,10 +135,12 @@ test_that("computed SELECT items take their values from the DuckDB query, with o
   expect_identical(vapply(p$proj, is.null, NA), c(TRUE, FALSE, FALSE))
   # (a statement without WHERE and without computed items stays on the R path)
   expect_null(plan("create table b as select k, x as y from a"))
-  # (a function call is evaluated in R (its DuckDB macro costs more than R
-  # at these sizes); the other items in DuckDB)
+  # (a flat native SAS function computes in DuckDB; an uncovered function like
+  # PUT stays in R while covered items compute in DuckDB)
   p <- plan("create table b as select abs(x) as p, -y as ny from a")
-  expect_identical(vapply(p$proj, is.null, NA), c(TRUE, FALSE))
+  expect_identical(vapply(p$proj, is.null, NA), c(FALSE, FALSE))
+  p2 <- plan("create table b as select put(x, 8.2) as p, -y as ny from a")
+  expect_identical(vapply(p2$proj, is.null, NA), c(TRUE, FALSE))
   items <- c(
     "k, x * 2 + y as z",
     "case when x > 1 then 'big' when x = . then '' else 'small' end as s length=3",
@@ -297,5 +300,86 @@ test_that("an item with a missing value on a macro line fails loud on both paths
   )
   for (duck in c(TRUE, FALSE)) {
     expect_error(expr_run(code, a, duck), class = "sasonr_unsupported")
+  }
+})
+
+test_that("||, LIKE, CONTAINS and truncated comparisons match the R path", {
+  w <- sas_run(
+    paste(
+      "data a;",
+      "  length s $6 t $4;",
+      "  s = '  AbC '; t = 'xy  '; x = 12; output;",
+      "  s = 'a%b_c';  t = '';     x = -0; output;",
+      "  s = '';       t = '  ';   x = .;  output;",
+      "  s = 'ABC';    t = 'AB  '; x = 5;  output;",
+      "run;"
+    )
+  )$work
+  qs <- c(
+    "create table out as select s || t as v1, '' || 'x' as v2, (s || t) || 'z' as v3 from a;",
+    "create table out as select s from a where s contains 'bC' or s contains ' ';",
+    "create table out as select s from a where s like '%b%' and s not like '  %';",
+    "create table out as select s from a where s like 'a/%b/_c' escape '/';",
+    "create table out as select s from a where s eqt 'AB' or s eqt 'AB  ' or s eqt '';",
+    "create table out as select s from a where s ltt 'B' and 'ABC' eqt 'AB  ';",
+    "create table out as select x from a where +x > 0 and x ** 2 > 10;"
+  )
+  for (q in qs) {
+    expect_expr_paths(paste("proc sql;", q, "quit;"), w)
+    expect_false(is.null(expr_route(sub(";$", "", q), w)))
+  }
+})
+
+test_that("flat native DuckDB SAS functions match the R path including edge rows", {
+  w <- sas_run(
+    paste(
+      "data a;",
+      "  length s $6 t $4;",
+      "  x = 12; y = 3; z = -6; dt = 22000; dtm = 22000*86400 + 3661.5; s = '  AbC '; t = 'xy  '; output;",
+      "  x = -0; y = 0; z = 2.5; dt = -0.5; dtm = -1; s = 'hello'; t = ''; output;",
+      "  x = .; y = .A; z = .B; dt = .A; dtm = .; s = ''; t = '  '; output;",
+      "  x = 1 - 1e-13; y = 4; z = -0.5; dt = -138061; dtm = 86400; s = 'ABC'; t = 'AB'; output;",
+      "run;"
+    )
+  )$work
+  qs <- c(
+    "create table out as select abs(z) as a1, int(x) as i1, intz(z) as i2, floor(x) as f1, ceil(z) as c1 from a;",
+    "create table out as select sqrt(y) as s1, log(y) as l1, log2(y) as l2, missing(x) as m1, missing(s) as m2 from a;",
+    "create table out as select mod(z, y) as m1, divide(x, y) as d1 from a;",
+    "create table out as select coalesce(x, y, z, 99) as c1, coalescec(t, s, 'Z') as c2, ifn(x, y, z, 42) as i1, ifc(x, s, t, 'M') as i2 from a;",
+    "create table out as select min(x, y) as mn, max(x, y, z) as mx, sum(x, y) as sm, mean(x, y, z) as av, n(x, y) as n2, nmiss(x, y) as nm2 from a;",
+    "create table out as select upcase(s) as u1, lowcase(s) as l1, strip(s) as st1, trim(t) || 'X' as tr1, trimn(t) || 'X' as tn1, left(s) as lf1 from a;",
+    "create table out as select length(s) as ln1, lengthn(s) as ln2, index(s, 'b') as ix1, substr(s, 2, 2) as sb1, reverse(s) as rv1 from a;",
+    "create table out as select cats(s, t) as c1, catt(s, t) as c2, catx('-', s, t) as c3, catx('', s, t) as c4 from a;",
+    "create table out as select year(dt) as y1, month(dt) as m1, day(dt) as d1, weekday(dt) as w1, qtr(dt) as q1 from a;",
+    "create table out as select mdy(1, 15, 2024) as d1, mdy(1, 1, 25) as d2, mdy(1, 1, 40) as d3, mdy(2, 30, 2024) as bad_d from a;",
+    "create table out as select datepart(dtm) as dp, timepart(dtm) as tp, hour(dtm) as hr, minute(dtm) as mn, second(dtm) as sc from a;",
+    "create table out as select hms(1, 2, 3) as h1, dhms(dt, 1, 2, 3) as dh1, band(15, 6) as b1, bor(8, 3) as b2, bxor(15, 6) as b3, blshift(1, 4) as b4 from a;",
+    "create table out as select s, x from a where upcase(strip(s)) = 'ABC' or year(dt) = 2020;"
+  )
+  for (q in qs) {
+    expect_expr_paths(paste("proc sql;", q, "quit;"), w)
+  }
+})
+
+test_that("SELECT listing, INTO and hybrid non-SQL SELECT items route to DuckDB", {
+  w <- sas_run(
+    paste(
+      "data a;",
+      "  length s $8;",
+      "  id = 1; x = 10.5; y = 2; s = 'a b-c'; output;",
+      "  id = 2; x = -3.25; y = 0; s = 'x y-z'; output;",
+      "  id = 3; x = .; y = 5; s = 'foo'; output;",
+      "run;"
+    )
+  )$work
+  progs <- c(
+    "proc sql; select id, x * 2 + y as z, upcase(s) as u from a where y > 0; quit;",
+    "proc sql noprint; select id, upcase(s) into :id1-:id3, :s1-:s3 from a where y > 0; quit; %put &id1 &s1 &id2 &s2;",
+    "proc sql noprint; select s into :all separated by ',' from a where y > 0; quit; %put &all;",
+    "proc sql; create table out as select id, put(x, 8.2) as px, x * 2 as x2, compress(s, ' -') as cs from a where y > 0; quit;"
+  )
+  for (p in progs) {
+    expect_expr_paths(p, w)
   }
 })

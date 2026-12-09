@@ -47,7 +47,10 @@ sql_duck_flip <- c("<" = ">", "<=" = ">=", ">" = "<", ">=" = "<=", "=" = "=", "^
 # list(kind = "where", table, n, sql, params) or list(kind = "join", tables,
 # n, nkeys, sql).
 sql_duck_route <- function(eng, st) {
-  if (!isTRUE(getOption("sasonr.sql_duck", TRUE)) || !identical(st$kind, "create_table")) {
+  if (
+    !isTRUE(getOption("sasonr.sql_duck", TRUE)) ||
+      !st$kind %in% c("create_table", "select")
+  ) {
     return(NULL)
   }
   q <- st$query
@@ -106,12 +109,17 @@ sql_duck_items_macro_line <- function(items, eng) {
 # keep their names, sql_duck_reg_entry()).
 sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE) {
   src <- q$from[[1]]
-  d <- if (is.null(pred)) sql_duck_work_src(eng, src) else pred$d
-  if (is.null(d)) {
+  cte <- if (!is.null(pred)) pred$cte
+  d <- if (is.null(pred)) {
+    sql_duck_work_src(eng, src)
+  } else if (is.null(cte)) {
+    pred$d
+  }
+  if (is.null(cte) && is.null(d)) {
     return(NULL)
   }
   quals <- src$alias %||% src$member %||% src$name
-  dn <- names(d)
+  dn <- if (is.null(cte)) names(d) else names(cte$cols)
   var_of <- function(e) {
     if (!identical(e$node, "col") || !(is.null(e$table) || identical(e$table, quals))) {
       return(NULL)
@@ -131,7 +139,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   # (an item on a line with macro references: the R path fails loud where
   # it writes a NOTE place there, log_place_check(); it keeps those items)
   proj <- proj &&
-    is.null(pred) &&
+    (is.null(pred) || !is.null(cte)) &&
     !waiting &&
     !sql_duck_items_macro_line(q$items, eng) &&
     any(vapply(
@@ -142,15 +150,12 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   if (!proj && is.null(q$where)) {
     return(NULL)
   }
-  conds <- if (!proj) sql_duck_conds(q$where, var_of, d)
+  conds <- if (!proj && is.null(cte)) sql_duck_conds(q$where, var_of, d)
   if (is.null(conds)) {
     # a computed condition (sql_duck_expr.R), on a table that is a member
-    # (not one a waiting statement creates); the columns it names first.
-    # Planned while statements wait only for a run (`defer`): its query and
-    # theirs are written at the flush over the registrations then
-    # (sql_duck_run_proj(), sql_duck_scan()); otherwise the caller runs
-    # them first and plans again (sql_stmt_create())
-    if (!is.null(pred) || waiting) {
+    # (or a pending computed table in the same run, via CTE); the columns it
+    # names first.
+    if ((!is.null(pred) && is.null(cte)) || waiting) {
       return(NULL)
     }
     # (the columns the computed items name: the other items are taken from
@@ -179,8 +184,6 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   # a table an earlier WHERE statement selected: its conditions and these
   # over the table it comes from (sql_duck_lineage()), no registration of its
   # own; otherwise the table itself
-  # (a computed condition reads the table's own registration: its
-  # parameters $1, $2, ... are not those of the conditions of a lineage)
   lin <- if (is.null(conds)) {
     NULL
   } else if (is.null(pred)) {
@@ -188,19 +191,42 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   } else if (all(vars %in% pred$lin$vars)) {
     pred$lin
   }
-  if (!is.null(pred) && is.null(lin)) {
+  if (!is.null(pred) && is.null(cte) && is.null(lin)) {
     return(NULL)
   }
-  root <- if (is.null(lin)) src$name else lin$root_name
-  e <- sql_duck_reg_entry(eng, root, vars)
-  if (!is.null(lin) && !identical(e, lin$root)) {
-    rlang::abort("internal error: the PROC SQL DuckDB lineage does not read its table")
-  }
-  if (!all(vapply(e$cols[vars], function(i) isTRUE(i$ok), logical(1)))) {
-    # (a column an item names is not registered: the items in R)
-    return(
-      if (proj && !is.null(q$where)) sql_duck_route_where(eng, q, pred, proj = FALSE, defer = defer)
-    )
+  if (!is.null(cte)) {
+    root <- cte$root_name
+    pass_vars <- unique(unlist(lapply(vars, function(v) {
+      cc <- cte$cols[[v]]
+      if (isTRUE(cc$pass)) cc$root_var
+    })))
+    e <- if (length(pass_vars)) {
+      sql_duck_reg_entry(eng, root, pass_vars)
+    } else {
+      cte$root
+    }
+    if (!identical(e, cte$root) || isTRUE(e$dead) || is.null(e$phys)) {
+      return(NULL)
+    }
+    if (
+      length(pass_vars) && !all(vapply(e$cols[pass_vars], function(i) isTRUE(i$ok), logical(1)))
+    ) {
+      return(NULL)
+    }
+  } else {
+    root <- if (is.null(lin)) src$name else lin$root_name
+    e <- sql_duck_reg_entry(eng, root, vars)
+    if (!is.null(lin) && !identical(e, lin$root)) {
+      rlang::abort("internal error: the PROC SQL DuckDB lineage does not read its table")
+    }
+    if (!all(vapply(e$cols[vars], function(i) isTRUE(i$ok), logical(1)))) {
+      # (a column an item names is not registered: the items in R)
+      return(
+        if (proj && !is.null(q$where)) {
+          sql_duck_route_where(eng, q, pred, proj = FALSE, defer = defer)
+        }
+      )
+    }
   }
   g <- NULL
   if (is.null(conds)) {
@@ -215,13 +241,55 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       if (!is.null(hit)) {
         return(hit)
       }
+      if (!is.null(cte)) {
+        cc <- cte$cols[[v]]
+        if (!isTRUE(cc$pass)) {
+          out <- if (cc$kind == "char") {
+            sql_duck_ref_chr(cc$s, raw = NULL, pad_len = NULL)
+          } else {
+            sql_duck_ref_num(cc$v, cc$m, cc$bd)
+          }
+          refs[[v]] <<- out
+          return(out)
+        }
+        rv <- cc$root_var
+        info <- e$cols[[rv]]
+        if (!isTRUE(info$ok)) {
+          return(NULL)
+        }
+        out <- if (info$kind == "char") {
+          meta <- eng$session$meta[[root]]
+          mlen <- (if (!is.null(meta)) meta$len[[rv]]) %||% meta_default(e$df[[rv]])
+          raw <- if (isFALSE(info$has_trail)) {
+            paste0("c", info$j)
+          } else if (!is.na(info$uniform_len %||% NA_integer_)) {
+            sprintf("rpad(c%d, %d, ' ')", info$j, info$uniform_len)
+          }
+          sql_duck_ref_chr(paste0("c", info$j), raw = raw, pad_len = mlen)
+        } else {
+          sql_duck_ref_num(
+            paste0("c", info$j),
+            if (info$mc) paste0("m", info$j),
+            sql_duck_col_bounds(e, rv, e$df[[rv]])
+          )
+        }
+        refs[[v]] <<- out
+        return(out)
+      }
       info <- e$cols[[v]]
       if (!isTRUE(info$ok)) {
         # (not registered: not covered)
         return(NULL)
       }
       out <- if (info$kind == "char") {
-        sql_duck_ref_chr(paste0("c", info$j))
+        meta <- eng$session$meta[[src$name]]
+        mlen <- (if (!is.null(meta)) meta$len[[v]]) %||% meta_default(d[[v]])
+        raw <- if (isFALSE(info$has_trail)) {
+          paste0("c", info$j)
+        } else if (!is.na(info$uniform_len %||% NA_integer_)) {
+          sprintf("rpad(c%d, %d, ' ')", info$j, info$uniform_len)
+        }
+        sql_duck_ref_chr(paste0("c", info$j), raw = raw, pad_len = mlen)
       } else {
         sql_duck_ref_num(
           paste0("c", info$j),
@@ -232,7 +300,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       refs[[v]] <<- out
       out
     }
-    g <- sql_duck_where_expr(q$where, ref, q$items, proj = proj)
+    g <- sql_duck_where_expr(q$where, ref, q$items, proj = proj, single_table = TRUE)
     # (no item covered: the statement as one without computed items)
     if (proj && (is.null(g) || all(vapply(g$items, is.null, logical(1))))) {
       return(
@@ -307,7 +375,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   list(
     kind = "where",
     table = src$name,
-    n = nrow(d),
+    n = if (is.null(cte)) nrow(d) else NA_integer_,
     # (a filter of one table keeps the order of its rows in DuckDB, its
     # preserve_insertion_order; sql_duck_rows() sorts them when it did not)
     sql = sql,
@@ -330,6 +398,9 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
     # sql_duck_run_proj())
     wsql = g$sql,
     isql = if (!is.null(g)) isql,
+    # (CTE parent step when reading a pending computed table in the same run)
+    cte_parent = if (!is.null(cte)) cte$step,
+    cte_src_cols = if (!is.null(cte)) cte$cols,
     # the lineage of the new table: the registration its rows are taken
     # from, their positions there and the conditions that select them
     root = e,
@@ -457,8 +528,7 @@ sql_duck_route_join <- function(eng, q) {
       length(q$group) ||
       !is.null(q$having) ||
       length(q$order) ||
-      isTRUE(q$distinct) ||
-      !is.null(q$into)
+      isTRUE(q$distinct)
   ) {
     return(NULL)
   }
@@ -621,8 +691,7 @@ sql_duck_shape <- function(q) {
     length(q$group) ||
       !is.null(q$having) ||
       length(q$order) ||
-      isTRUE(q$distinct) ||
-      !is.null(q$into)
+      isTRUE(q$distinct)
   ) {
     return(FALSE)
   }
@@ -736,11 +805,13 @@ sql_duck_rows <- function(eng, plan, rel) {
   # (the rows the query of its run selected: sql_duck_flush())
   given <- eng$sql_duck_given
   hint <- NULL
+  pos_root <- NULL
   eng$sql_duck_vals <- NULL
   if (is.list(given) && isTRUE(given$proj)) {
     # (a computed statement: its rows and the values of its computed items,
     # sql_duck_run_proj())
     eng$sql_duck_vals <- given$vals
+    pos_root <- given$pos_root
     given <- given$r
   } else if (is.list(given)) {
     # (the scan gave the places among the rows of the set of the table read
@@ -784,7 +855,7 @@ sql_duck_rows <- function(eng, plan, rel) {
   # (the rows in the root, kept for the new table's entry:
   # sql_duck_reg_adopt(); none when the R path decides: the new table is
   # registered as any table)
-  eng$sql_duck_pos <- if (!recheck) r
+  eng$sql_duck_pos <- if (!recheck) (pos_root %||% r)
   if (recheck) {
     attr(keep, "recheck") <- TRUE
   }
@@ -939,8 +1010,18 @@ sql_duck_col_info <- function(x) {
     if (!sql_duck_chr_ok(x, u)) {
       return(list(ok = FALSE))
     }
-    vec <- if (any(endsWith(u, " "))) chr_rtrim(x) else x
-    return(list(ok = TRUE, kind = "char", mc = FALSE, vec = vec))
+    has_trail <- any(endsWith(u, " "))
+    vec <- if (has_trail) chr_rtrim(x) else x
+    nc <- if (length(u)) nchar(u) else integer()
+    uniform_len <- if (length(nc) && min(nc) == max(nc)) nc[1L] else NA_integer_
+    return(list(
+      ok = TRUE,
+      kind = "char",
+      mc = FALSE,
+      vec = vec,
+      has_trail = has_trail,
+      uniform_len = uniform_len
+    ))
   }
   if (!is.double(x) || is.object(x) || has_subnormal(x)) {
     return(list(ok = FALSE))

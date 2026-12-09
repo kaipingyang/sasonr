@@ -550,3 +550,48 @@ test_that("a waiting statement over a table its run left empty runs on the R pat
   expect_defer_same(code, w)
   expect_identical(nrow(defer_run(code, w)$work$t2), 0L)
 })
+
+test_that("chained computed CREATE TABLE statements fuse into one DuckDB CTE query", {
+  w <- list(a = defer_table(50, 64))
+  code_items <- paste(
+    "proc sql;",
+    "create table w1 as select y, x, case when x > 0 then 'hi' else 'lo' end as s, x * 2 + y as z from a;",
+    "create table w2 as select y, x, s, z * 2 + 1 as z from w1;",
+    "create table w3 as select y, x, s, z * 2 + 2 as z from w2;",
+    "create table w4 as select y, x, upcase(s) as su, z + 10 as z from w3;",
+    "quit;",
+    sep = "\n"
+  )
+  code_calc <- paste(
+    "proc sql;",
+    "create table w1 as select y, x, case when x > 0 then 'hi' else 'lo' end as s, x * 2 + y as z from a where y >= 0;",
+    "create table w2 as select y, x, s, z * 2 + 1 as z from w1 where z > 0;",
+    "create table w3 as select y, x, s, z * 2 + 2 as z from w2 where z > 2;",
+    "create table indep as select y, x, x + y as z from a where y > 0;",
+    "quit;",
+    sep = "\n"
+  )
+  code_empty_mid <- paste(
+    "proc sql;",
+    "create table w1 as select y, x, x + 1 as z from a where y > 99;",
+    "create table w2 as select y, x, z * 2 as z2 from w1;",
+    "quit;",
+    sep = "\n"
+  )
+  for (code in c(code_items, code_calc, code_empty_mid)) {
+    expect_defer_same(code, w)
+  }
+  q_cnt <- 0L
+  g0 <- sql_duck_get
+  local_mocked_bindings(
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
+      q_cnt <<- q_cnt + 1L
+      g0(eng, sql, params, entry)
+    }
+  )
+  defer_run(code_items, w)
+  expect_identical(q_cnt, 1L)
+  q_cnt <- 0L
+  defer_run(code_calc, w)
+  expect_identical(q_cnt, 1L)
+})

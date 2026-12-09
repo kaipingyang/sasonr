@@ -78,19 +78,27 @@ sql_duck_defer_check <- function(eng, st) {
   pend <- s$pend_tab[[src$name]]
   plain <- sql_duck_items_plain(q$items)
   if (!is.null(pend)) {
-    # (a table a waiting statement creates is read through its lineage, by
-    # a statement that selects its columns)
     if (
-      !plain ||
-        is.null(pend$lin) ||
-        !is.null(src$libref) && !identical(tolower(src$libref), "work") ||
+      !is.null(src$libref) &&
+        !identical(tolower(src$libref), "work") ||
         length(src$options) ||
         !is.null(eng$session$views[[src$name]])
     ) {
       return(no)
     }
-    plan <- sql_duck_route_where(eng, q, pend)
-    d <- pend$d
+    if (!is.null(pend$cte)) {
+      # (a pending computed table in this run: plan on its CTE columns)
+      plan <- sql_duck_route_where(eng, q, pend, defer = TRUE)
+      d <- pend$cte$names
+    } else {
+      # (a table a waiting plain WHERE statement creates is read through its
+      # lineage, by a statement that selects its columns)
+      if (!plain || is.null(pend$lin)) {
+        return(no)
+      }
+      plan <- sql_duck_route_where(eng, q, pend)
+      d <- pend$d
+    }
   } else {
     # (the shape and options are checked above: the route of the shape,
     # as sql_duck_route() takes it)
@@ -116,7 +124,7 @@ sql_duck_defer_check <- function(eng, st) {
     if (!sql_duck_defer_proj_ok(q, plan, d)) {
       return(list(ok = FALSE, planned = planned))
     }
-    return(list(ok = TRUE, plan = plan, pend = NULL, d = d, out = NULL, src = src))
+    return(list(ok = TRUE, plan = plan, pend = pend, d = d, out = NULL, src = src))
   }
   # (a statement with more conditions than one scan holds runs alone; so
   # does one whose SELECT items are computed in R)
@@ -145,7 +153,7 @@ sql_duck_defer_proj_ok <- function(q, plan, d) {
   if (isTRUE(plan$bad) || is.null(plan$root$phys)) {
     return(FALSE)
   }
-  nm <- names(d)
+  nm <- if (is.character(d)) d else names(d)
   out <- character()
   anon <- FALSE
   j <- 0L
@@ -178,6 +186,57 @@ sql_duck_defer_proj_ok <- function(q, plan, d) {
   !anyDuplicated(low) && !(anon && any(startsWith(low, "_tem")))
 }
 
+# Build the CTE column map of a deferred computed statement at `step` so later
+# statements in the same run reading `st$table` can chain in one CTE query.
+sql_duck_cte_cols <- function(q, plan, step, d, src_cols = NULL) {
+  nm <- if (is.character(d)) d else names(d)
+  src_entry <- function(v) {
+    if (!is.null(src_cols)) {
+      src_cols[[v]]
+    } else {
+      list(pass = TRUE, root_var = v)
+    }
+  }
+  cols <- list()
+  j <- 0L
+  for (it in q$items) {
+    if (isTRUE(it$star)) {
+      for (v in nm) {
+        cols[[v]] <- src_entry(v)
+      }
+      next
+    }
+    j <- j + 1L
+    col <- identical(it$expr$node, "col")
+    if (col) {
+      v <- nm[nm == it$expr$name][1L]
+      out_nm <- it$alias %||% v
+      cols[[out_nm]] <- src_entry(v)
+    } else if (!is.null(it$alias)) {
+      p <- plan$proj[[j]]
+      if (p$t == "chr") {
+        cols[[it$alias]] <- list(
+          pass = FALSE,
+          kind = "char",
+          s = paste0("_", step, "_s", j)
+        )
+      } else {
+        cols[[it$alias]] <- list(
+          pass = FALSE,
+          kind = "num",
+          v = paste0("_", step, "_v", j),
+          m = if (isTRUE(p$has_m)) paste0("_", step, "_m", j),
+          bd = p$bd %||% sql_duck_bd_any
+        )
+      }
+    } else {
+      # anonymous computed item: cannot be referenced by name, stop CTE export
+      return(NULL)
+    }
+  }
+  cols
+}
+
 # Defer statement `st` (its check `chk`, sql_duck_defer_check()).
 sql_duck_defer_commit <- function(eng, st, chk) {
   s <- eng$session$sql
@@ -190,8 +249,22 @@ sql_duck_defer_commit <- function(eng, st, chk) {
   # flush by what the statement writes (its NOTE; an ERROR, the NOTE of
   # the NOEXEC option)
   slot <- log_place_reserve(eng, sql_duck_pending_text)
-  # (a computed statement: its table has no lineage, a statement that
-  # reads it is not deferred)
+  step <- length(s$pend) + 1L
+  cte <- NULL
+  if (isTRUE(plan$general)) {
+    plan$cte_step <- step
+    cc <- sql_duck_cte_cols(st$query, plan, step, chk$d, plan$cte_src_cols)
+    if (!is.null(cc) && !isTRUE(r$dead)) {
+      cte <- list(
+        step = step,
+        root = r,
+        root_name = plan$root_name,
+        cols = cc,
+        names = names(cc)
+      )
+    }
+  }
+  # (a computed statement: its table uses CTE chaining instead of plain lineage)
   lin <- if (
     !isTRUE(plan$general) && !isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max
   ) {
@@ -228,7 +301,8 @@ sql_duck_defer_commit <- function(eng, st, chk) {
     st$table,
     list(
       d = if (!is.null(lin)) vctrs::new_data_frame(unclass(r$df)[out], n = nrow(r$df)),
-      lin = lin
+      lin = lin,
+      cte = cte
     ),
     envir = s$pend_tab
   )
@@ -290,20 +364,32 @@ sql_duck_flush <- function(eng) {
     }
     plan <- rec$plan
     if (!is.null(rec$src)) {
-      # the table read is now a member: its lineage as planned
-      e <- s$reg[[rec$src]]
-      d <- get0(rec$src, envir = eng$session$work, inherits = FALSE)
-      ok <- !is.null(e$lin) &&
-        !is.null(d) &&
-        identical(e$addr, rlang::obj_address(d)) &&
-        identical(e$lin$root, rec$src_lin$root) &&
-        identical(e$lin$keys, rec$src_lin$keys) &&
-        sql_duck_passthrough(e, plan$vars)
-      if (ok) {
-        plan$pos <- e$lin$pos
-        plan$n <- nrow(d)
+      if (!is.null(plan$cte_parent)) {
+        # parent computed table was just stored by an earlier statement of this
+        # run; rows[[i]]$r already holds 1-based positions within it
+        d <- get0(rec$src, envir = eng$session$work, inherits = FALSE)
+        if (!is.null(d) && nrow(d) > 0L) {
+          plan$n <- nrow(d)
+          plan$pos <- NULL
+        } else {
+          plan <- NULL
+        }
       } else {
-        plan <- NULL
+        # the table read is now a member: its lineage as planned
+        e <- s$reg[[rec$src]]
+        d <- get0(rec$src, envir = eng$session$work, inherits = FALSE)
+        ok <- !is.null(e$lin) &&
+          !is.null(d) &&
+          identical(e$addr, rlang::obj_address(d)) &&
+          identical(e$lin$root, rec$src_lin$root) &&
+          identical(e$lin$keys, rec$src_lin$keys) &&
+          sql_duck_passthrough(e, plan$vars)
+        if (ok) {
+          plan$pos <- e$lin$pos
+          plan$n <- nrow(d)
+        } else {
+          plan <- NULL
+        }
       }
     }
     r <- sql_duck_flush_one(eng, rec, plan, if (!is.null(plan)) rows[[i]])
@@ -463,6 +549,10 @@ sql_duck_run_proj <- function(eng, plans) {
     if (is.null(e$phys) || isTRUE(e$dead)) {
       rlang::abort("internal error: a deferred PROC SQL statement reads a released registration")
     }
+    if (any(vapply(plans[idx], function(p) !is.null(p$cte_parent), logical(1)))) {
+      out[idx] <- sql_duck_run_proj_cte(eng, e, plans[idx])
+      next
+    }
     sel <- vector("list", length(idx))
     par <- vector("list", length(idx))
     off <- 0L
@@ -509,6 +599,116 @@ sql_duck_run_proj <- function(eng, plans) {
         vals = if (!is.null(p$proj)) sql_duck_proj_vals(p$proj, cols, ii)
       )
     }
+  }
+  out
+}
+
+# One stacked-CTE DuckDB query for a group of deferred computed plans sharing
+# root `e` where one or more statements chain onto an earlier pending table
+# of the same run (`p$cte_parent`):
+#   WITH _c1 AS (SELECT *, <items_1> FROM phys [WHERE w_1]),
+#        _c2 AS (SELECT *, <items_2> FROM _c1), ...
+#   SELECT r0, <masks and items> FROM _cM [WHERE ...]
+sql_duck_run_proj_cte <- function(eng, e, grp) {
+  M <- length(grp)
+  steps <- vapply(grp, function(p) p$cte_step, 1L)
+  p_local <- vapply(
+    grp,
+    function(p) if (is.null(p$cte_parent)) NA_integer_ else match(p$cte_parent, steps),
+    1L
+  )
+  root_filter <- !is.null(grp[[1]]$wsql) && all(!is.na(p_local[-1]))
+  ctes <- character(M)
+  mask_col <- rep(NA_character_, M)
+  out_items <- character()
+  par <- vector("list", M)
+  off <- 0L
+  for (k in seq_len(M)) {
+    p <- grp[[k]]
+    st <- steps[k]
+    wsql <- p$wsql
+    isql <- p$isql
+    np <- length(p$params)
+    if (off > 0L && np) {
+      if (!is.null(wsql)) {
+        wsql <- sql_duck_shift_params(wsql, off)
+      }
+      if (length(isql)) {
+        nm_i <- names(isql)
+        isql <- sql_duck_shift_params(isql, off)
+        names(isql) <- nm_i
+      }
+    }
+    par[[k]] <- p$params
+    off <- off + np
+    exprs <- character()
+    where_k <- ""
+    if (k == 1L && root_filter) {
+      where_k <- paste0(" WHERE ", wsql)
+    } else {
+      pm <- if (!is.na(p_local[k])) mask_col[p_local[k]] else NA_character_
+      if (!is.na(pm) && !is.null(wsql)) {
+        mc <- paste0("_", st, "_w")
+        exprs <- c(exprs, sprintf("(%s AND (%s)) AS %s", pm, wsql, mc))
+        mask_col[k] <- mc
+      } else if (!is.na(pm)) {
+        mask_col[k] <- pm
+      } else if (!is.null(wsql)) {
+        mc <- paste0("_", st, "_w")
+        exprs <- c(exprs, sprintf("(%s) AS %s", wsql, mc))
+        mask_col[k] <- mc
+      }
+    }
+    if (length(isql)) {
+      cn <- paste0("_", st, "_", names(isql))
+      exprs <- c(exprs, paste0(isql, " AS ", cn))
+      out_items <- c(out_items, cn)
+    }
+    src_tbl <- if (k == 1L) e$phys else paste0("_c", k - 1L)
+    sel_k <- if (length(exprs)) {
+      paste0("SELECT *, ", paste(exprs, collapse = ", "), " FROM ", src_tbl, where_k)
+    } else {
+      paste0("SELECT * FROM ", src_tbl, where_k)
+    }
+    ctes[k] <- paste0("_c", k, " AS (", sel_k, ")")
+  }
+  masks <- unique(mask_col[!is.na(mask_col)])
+  out_cols <- c("r0", masks, out_items)
+  where_tail <- if (!root_filter && !anyNA(mask_col)) {
+    paste0(" WHERE ", paste(masks, collapse = " OR "))
+  } else {
+    ""
+  }
+  sql <- paste0(
+    "WITH ",
+    paste(ctes, collapse = ", "),
+    " SELECT ",
+    paste(out_cols, collapse = ", "),
+    " FROM _c",
+    M,
+    where_tail
+  )
+  res <- sql_duck_get(eng, sql, unlist(par, recursive = FALSE) %||% list(), e)
+  r0 <- vctrs::vec_cast(res$r0, integer())
+  at <- if (is.unsorted(r0)) order(r0, method = "radix") else seq_along(r0)
+  out <- vector("list", M)
+  keep_idx <- vector("list", M)
+  for (k in seq_len(M)) {
+    p <- grp[[k]]
+    st <- steps[k]
+    ii <- if (is.na(mask_col[k])) at else at[res[[mask_col[k]]][at] %in% TRUE]
+    keep_idx[[k]] <- ii
+    r_out <- if (is.na(p_local[k])) r0[ii] else match(ii, keep_idx[[p_local[k]]])
+    cols <- list()
+    for (nm in names(p$isql)) {
+      cols[[nm]] <- res[[paste0("_", st, "_", nm)]]
+    }
+    out[[k]] <- list(
+      proj = TRUE,
+      r = r_out,
+      pos_root = r0[ii],
+      vals = if (!is.null(p$proj)) sql_duck_proj_vals(p$proj, cols, ii)
+    )
   }
   out
 }

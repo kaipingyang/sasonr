@@ -313,7 +313,20 @@ sql_query_ordered <- function(eng, q, line, check = TRUE) {
 sql_res_order_known <- function(res) isTRUE(res$ordered) && !isTRUE(res$order_ties_unknown)
 
 sql_stmt_select <- function(eng, st) {
+  sql_duck_flush(eng)
   q <- st$query
+  plan <- sql_duck_route(eng, st)
+  if (identical(plan$kind, "where")) {
+    q$sql_duck <- plan
+    on.exit(eng$sql_duck_pos <- NULL, add = TRUE)
+    on.exit(eng$sql_duck_vals <- NULL, add = TRUE)
+  } else if (identical(plan$kind, "join")) {
+    eng$sql_duck_join <- plan
+    on.exit(eng$sql_duck_join <- NULL, add = TRUE)
+  } else if (identical(plan$kind, "chain")) {
+    eng$sql_duck_chain <- plan
+    on.exit(eng$sql_duck_chain <- NULL, add = TRUE)
+  }
   into <- if (q$node == "select") q$into else NULL
   res <- sql_query_ordered(eng, q, st$line, check = !isTRUE(eng$sql_opts$noprint) || !is.null(into))
   res <- sql_outobs(eng, res)

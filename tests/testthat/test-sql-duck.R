@@ -54,8 +54,8 @@ test_that("the covered shape is routed to DuckDB, the others to the R path", {
   expect_true(routed("create table b as select * from a where x > 1"))
   expect_true(routed("create table b as select x, c from a where c ne 'a' and 1 <= x"))
   expect_true(routed("create table b as select * from a where a.x = .A"))
-  # not covered: other statements, shapes, operators and operands
-  expect_false(routed("select * from a where x > 1"))
+  # covered: SELECT listing, computed conditions/items, ||, truncated comparisons
+  expect_true(routed("select * from a where x > 1"))
   expect_false(routed("create table b as select * from a"))
   # computed conditions and SELECT items (sql_duck_expr.R)
   expect_true(routed("create table b as select x as z from a where x > 1"))
@@ -63,10 +63,10 @@ test_that("the covered shape is routed to DuckDB, the others to the R path", {
   expect_true(routed("create table b as select * from a where x + 1 > 1"))
   expect_true(routed("create table b as select * from a where x > y"))
   expect_true(routed("create table b as select * from a where x > '01jan2020'd"))
+  expect_true(routed("create table b as select * from a where c =: 'a'"))
+  expect_true(routed("create table b as select * from a where c = 'a' || 'b'"))
   expect_false(routed("create table b as select * from a where x > 1 order by x"))
   expect_false(routed("create table b as select distinct x from a where x > 1"))
-  expect_false(routed("create table b as select * from a where c =: 'a'"))
-  expect_false(routed("create table b as select * from a where c = 'a' || 'b'"))
   expect_false(routed("create table b as select a.* from a where x > 1"))
   expect_false(routed("create table b as select * from a(where=(x > 1)) where x > 1"))
   expect_false(routed(paste0("create table b as select * from a where c = '", "\u00e9", "'")))
@@ -354,7 +354,7 @@ test_that("equality joins of two WORK tables are routed to DuckDB", {
   expect_false(routed("create table j as select * from a, b where k = k"))
   expect_false(routed("create table j as select * from a, b"))
   expect_false(routed("create table j as select * from a, b where a.k = b.k order by v"))
-  expect_false(routed("select * from a, b where a.k = b.k"))
+  expect_true(routed("select * from a, b where a.k = b.k"))
   expect_false(routed(
     "create table j as select * from a x join b y on x.k = y.k join a z on z.k = y.k"
   ))
@@ -477,7 +477,8 @@ test_that("chains of joins and their WHERE are routed to DuckDB", {
     "create table j as select * from a x left join b y on x.k = y.k left join c z on y.c = z.c"
   ))
   expect_false(routed(paste(three, "where x.k > 'a'")))
-  expect_false(routed(paste(three, "where upcase(x.c) = 'A'")))
+  expect_true(routed(paste(three, "where upcase(x.c) = 'A'")))
+  expect_false(routed(paste(three, "where put(x.k, 8.) = '1'")))
   expect_false(routed(
     "create table j as select * from a x right join b y on x.k = y.k where y.v > 1"
   ))
@@ -1215,11 +1216,9 @@ test_that("a first query keeps constants that contain the table's DuckDB name", 
 
 test_that("a first query is registered when DuckDB's relation calls are missing", {
   a <- tibble::tibble(name = c("a", "b", "c"), k = c(1, 2, 3))
-  api <- sql_duck_api()
-  local_mocked_bindings(sql_duck_api = function() {
-    api$rel_from_df <- NULL
-    api
-  })
+  api <- as.list(sql_duck_api(), all.names = TRUE)
+  api$rel_from_df <- NULL
+  local_mocked_bindings(sql_duck_api = function() api)
   code <- "proc sql; create table w as select * from a where k > 1; quit;"
   expect_same_paths(code, list(a = a))
   expect_identical(duck_run(code, list(a = a))$work$w$k, c(2, 3))

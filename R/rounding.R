@@ -348,13 +348,19 @@ floor_fuzz <- function(x) {
 sas_f_floor <- function(x) floor_fuzz(as.numeric(x))
 
 #' @export
-sas_f_ceil <- function(x) -floor_fuzz(-as.numeric(x))
+sas_f_ceil <- function(x) {
+  out <- -floor_fuzz(-as.numeric(x))
+  out[is.na(out)] <- NA_real_
+  out
+}
 
 #' @export
 sas_f_int <- function(x) {
   x <- as.numeric(x)
   y <- daz(x)
-  ifelse(!is.na(y) & y > 0, floor_fuzz(x), -floor_fuzz(-x))
+  out <- ifelse(!is.na(y) & y > 0, floor_fuzz(x), -floor_fuzz(-x))
+  out[is.na(out)] <- NA_real_
+  out
 }
 
 #' @export
