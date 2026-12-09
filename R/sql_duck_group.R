@@ -129,7 +129,8 @@ sql_duck_route_group <- function(eng, q) {
   }
   # Static non-remerge check: every non-aggregated expression in SELECT/HAVING
   # must reference only GROUP BY expressions/columns (no subqueries either).
-  gb_keys <- vapply(grp_exprs, sql_key, "")
+  non_col_gb <- Filter(function(g0) !identical(g0$node, "col"), grp_exprs)
+  gb_keys <- if (length(non_col_gb)) vapply(non_col_gb, sql_key, "") else character()
   gb_vars <- unique(unlist(lapply(grp_exprs, function(g0) {
     if (identical(g0$node, "col")) var_of(g0)
   })))
@@ -179,12 +180,17 @@ sql_duck_route_group <- function(eng, q) {
       } else if (!is.na(info$uniform_len %||% NA_integer_)) {
         sprintf("rpad(c%d, %d, ' ')", info$j, info$uniform_len)
       }
-      sql_duck_ref_chr(paste0("c", info$j), raw = raw, pad_len = mlen)
+      sql_duck_ref_chr(
+        paste0("c", info$j),
+        raw = raw,
+        pad_len = mlen,
+        has_blank = !isFALSE(info$has_blank)
+      )
     } else {
       sql_duck_ref_num(
         paste0("c", info$j),
         if (info$mc) paste0("m", info$j),
-        sql_duck_col_bounds(e, v, d[[v]])
+        function() sql_duck_col_bounds(e, v, d[[v]])
       )
     }
     refs[[v]] <<- out
@@ -251,18 +257,29 @@ sql_duck_route_group <- function(eng, q) {
       return(NULL)
     }
     if (ax$t == "chr") {
+      no_blank <- isFALSE(ax$has_blank)
       agg_sql[k] <- switch(
         fn,
         count = ,
         freq = ,
         n = if (dist_flag) {
-          sprintf("CAST(count(DISTINCT NULLIF(%s, '')) AS DOUBLE)", ax$s)
+          if (no_blank) {
+            sprintf("CAST(count(DISTINCT %s) AS DOUBLE)", ax$s)
+          } else {
+            sprintf("CAST(count(DISTINCT NULLIF(%s, '')) AS DOUBLE)", ax$s)
+          }
+        } else if (no_blank) {
+          "CAST(count(*) AS DOUBLE)"
         } else {
           sprintf("CAST(count(*) FILTER (WHERE (%s) <> '') AS DOUBLE)", ax$s)
         },
-        nmiss = sprintf("CAST(count(*) FILTER (WHERE (%s) = '') AS DOUBLE)", ax$s),
-        min = sprintf("min(NULLIF(%s, ''))", ax$s),
-        max = sprintf("max(NULLIF(%s, ''))", ax$s)
+        nmiss = if (no_blank) {
+          "0.0::DOUBLE"
+        } else {
+          sprintf("CAST(count(*) FILTER (WHERE (%s) = '') AS DOUBLE)", ax$s)
+        },
+        min = if (no_blank) sprintf("min(%s)", ax$s) else sprintf("min(NULLIF(%s, ''))", ax$s),
+        max = if (no_blank) sprintf("max(%s)", ax$s) else sprintf("max(NULLIF(%s, ''))", ax$s)
       )
       agg_types[k] <- if (fn %in% c("min", "max")) "chr" else "num"
     } else {
@@ -349,20 +366,17 @@ sql_duck_route_group <- function(eng, q) {
   sql <- if (is.null(gkeys)) {
     paste0("SELECT min(r0) AS _r0, ", asel, " FROM ", src_from, wh_clause)
   } else {
-    gdefs <- paste0(gkeys$defs, " AS ", names(gkeys$defs), collapse = ", ")
-    gnames <- paste(names(gkeys$defs), collapse = ", ")
+    gexprs <- paste(unname(gkeys$defs), collapse = ", ")
     paste0(
-      "WITH _b AS (SELECT *, ",
-      gdefs,
+      "SELECT min(r0) AS _r0, ",
+      asel,
       " FROM ",
       src_from,
       wh_clause,
-      ") SELECT min(r0) AS _r0, ",
-      asel,
-      " FROM _b GROUP BY ",
-      gnames,
+      " GROUP BY ",
+      gexprs,
       " ORDER BY ",
-      gnames
+      gexprs
     )
   }
   if (nchar(sql) > sql_duck_expr_max) {

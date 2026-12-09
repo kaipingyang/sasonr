@@ -212,12 +212,11 @@ sql_duck_where_expr <- function(
   )
 }
 
-# Build SAS-ordered DuckDB sort-key definitions, ORDER BY clause, and adjacent-
-# row tie equality predicate for `order_items` (list of list(expr, desc)).
+# Build SAS-ordered DuckDB sort-key definitions and ORDER BY clause for
+# `order_items` (list of list(expr, desc)).
 sql_duck_order_keys <- function(order_items, cx, prefix = "_o") {
   defs <- character()
   spec <- character()
-  eqs <- character()
   for (k in seq_along(order_items)) {
     oi <- order_items[[k]]
     x <- tryCatch(sql_duck_x(oi$expr, cx), sql_duck_uncovered = function(c) NULL)
@@ -229,14 +228,12 @@ sql_duck_order_keys <- function(order_items, cx, prefix = "_o") {
       nm <- paste0(prefix, "k", k)
       defs <- c(defs, stats::setNames(x$s, nm))
       spec <- c(spec, paste0(nm, dir))
-      eqs <- c(eqs, sprintf("(%1$s = lag(%1$s) OVER _w)", nm))
     } else {
       x <- sql_duck_num(x)
       if (is.null(x$mc)) {
         nm <- paste0(prefix, "k", k)
         defs <- c(defs, stats::setNames(sprintf("((%s) + 0.0)", x$v), nm))
         spec <- c(spec, paste0(nm, dir))
-        eqs <- c(eqs, sprintf("(%1$s = lag(%1$s) OVER _w)", nm))
       } else {
         mnm <- paste0(prefix, "m", k)
         vnm <- paste0(prefix, "k", k)
@@ -248,19 +245,13 @@ sql_duck_order_keys <- function(order_items, cx, prefix = "_o") {
         vexpr <- sprintf("(CASE WHEN %s THEN 0.0 ELSE (%s) + 0.0 END)", x$mc, x$v)
         defs <- c(defs, stats::setNames(c(mexpr, vexpr), c(mnm, vnm)))
         spec <- c(spec, paste0(mnm, dir), paste0(vnm, dir))
-        eqs <- c(
-          eqs,
-          sprintf("(%1$s = lag(%1$s) OVER _w)", mnm),
-          sprintf("(%1$s = lag(%1$s) OVER _w)", vnm)
-        )
       }
     }
   }
   list(
     defs = defs,
     spec_bare = paste(spec, collapse = ", "),
-    spec = paste(c(spec, "r0"), collapse = ", "),
-    tie = sprintf("coalesce((%s), FALSE)", paste(eqs, collapse = " AND "))
+    spec = paste(c(spec, "r0"), collapse = ", ")
   )
 }
 
@@ -411,6 +402,13 @@ sql_duck_ref_num <- function(col, m = NULL, bd = NULL) {
   )
 }
 
+# Resolve bounds of value `x` (supporting lazy thunk functions so comparisons
+# and sort/group keys never scan numeric columns for arithmetic bounds).
+sql_duck_get_bd <- function(x) {
+  bd <- x$bd
+  if (is.function(bd)) bd() else (bd %||% sql_duck_bd_any)
+}
+
 # Bounds of the numbers of a value (its missing values aside): c(hi, lo, z),
 # `hi` an upper bound of their magnitude, `lo` a lower bound of the magnitude
 # of those that are not 0, `z` whether one may be 0.  With them a result of
@@ -457,8 +455,8 @@ sql_duck_bd_ok <- function(bd) bd[["hi"]] < 1e300 && bd[["lo"]] > 1e-300
 # `raw`: SQL expression yielding the column's exact untrimmed text (when known:
 # either the column itself if it has no trailing blanks, or rpad to its uniform
 # length); `pad_len`: declared SAS length for padded truncated comparisons.
-sql_duck_ref_chr <- function(col, raw = NULL, pad_len = NULL) {
-  list(t = "chr", s = col, raw = raw, pad_len = pad_len, bad = NULL)
+sql_duck_ref_chr <- function(col, raw = NULL, pad_len = NULL, has_blank = TRUE) {
+  list(t = "chr", s = col, raw = raw, pad_len = pad_len, has_blank = has_blank, bad = NULL)
 }
 
 # Exact untrimmed SQL text of a character value `x`, or NULL when unknown.
@@ -765,7 +763,7 @@ sql_duck_case <- function(e, cx) {
   all_v <- c(vals, list(els))
   v <- sel(vapply(vals, `[[`, "", "v"), els$v)
   # (the hull of the bounds of the values)
-  bds <- vapply(all_v, function(x) x$bd, c(hi = 0, lo = 0, z = 0))
+  bds <- vapply(all_v, sql_duck_get_bd, c(hi = 0, lo = 0, z = 0))
   bd <- c(hi = max(bds["hi", ]), lo = min(bds["lo", ]), z = max(bds["z", ]))
   if (all(vapply(all_v, function(x) is.null(x$mc), logical(1)))) {
     return(list(t = "num", v = v, mc = NULL, m = NULL, bad = bad, bd = bd))
@@ -790,7 +788,7 @@ sql_duck_arith <- function(op, a, b) {
   miss <- if (length(mcs)) paste0("(", paste(mcs, collapse = " OR "), ")")
   # (both operands are numbers)
   both <- if (!is.null(miss)) paste0("NOT ", miss, " AND ")
-  bd <- sql_duck_bd_op(op, a$bd, b$bd)
+  bd <- sql_duck_bd_op(op, sql_duck_get_bd(a), sql_duck_get_bd(b))
   # (a result that is not 0 or a finite normal number; NaN compares false;
   # none when the bounds of the operands exclude it)
   odd <- if (!sql_duck_bd_ok(bd)) {
@@ -801,7 +799,7 @@ sql_duck_arith <- function(op, a, b) {
     )
   }
   if (op == "/") {
-    zero <- if (b$bd[["z"]] > 0) sprintf("%s = 0", b$v)
+    zero <- if (sql_duck_get_bd(b)[["z"]] > 0) sprintf("%s = 0", b$v)
     mc <- if (length(c(mcs, zero))) paste0("(", paste(c(mcs, zero), collapse = " OR "), ")")
   } else {
     zero <- NULL
@@ -1199,7 +1197,7 @@ sql_duck_call <- function(e, cx) {
       num1(
         a,
         sprintf("%s(%s)", fn, a$v),
-        bd = c(hi = a$bd[["hi"]] + 1, lo = 1, z = 1),
+        bd = c(hi = sql_duck_get_bd(a)[["hi"]] + 1, lo = 1, z = 1),
         own_bad = own
       )
     },
@@ -1286,7 +1284,7 @@ sql_duck_call <- function(e, cx) {
       mc <- if (all(!vapply(mcs, is.null, logical(1)))) {
         paste0("(", paste(unlist(mcs), collapse = " AND "), ")")
       }
-      bds <- vapply(na_args, function(x) x$bd, c(hi = 0, lo = 0, z = 0))
+      bds <- vapply(na_args, sql_duck_get_bd, c(hi = 0, lo = 0, z = 0))
       bd <- c(hi = max(bds["hi", ]), lo = min(bds["lo", ]), z = max(bds["z", ]))
       list(t = "num", v = v, mc = mc, m = if (!is.null(mc)) "1", bd = bd, bad = all_bad)
     },
@@ -1322,7 +1320,7 @@ sql_duck_call <- function(e, cx) {
       }
       v <- pick(tv$v, fv$v, mv$v)
       all_v <- list(tv, fv, mv)
-      bds <- vapply(all_v, function(x) x$bd, c(hi = 0, lo = 0, z = 0))
+      bds <- vapply(all_v, sql_duck_get_bd, c(hi = 0, lo = 0, z = 0))
       bd <- c(hi = max(bds["hi", ]), lo = min(bds["lo", ]), z = max(bds["z", ]))
       if (all(vapply(all_v, function(x) is.null(x$mc), logical(1)))) {
         list(t = "num", v = v, mc = NULL, m = NULL, bd = bd, bad = all_bad)
@@ -1793,7 +1791,7 @@ sql_duck_call_stats <- function(name, na_args, all_bad) {
   all_miss <- if (all(!vapply(mcs, is.null, logical(1)))) {
     paste0("(", paste(unlist(mcs), collapse = " AND "), ")")
   }
-  bds <- vapply(na_args, function(x) x$bd, c(hi = 0, lo = 0, z = 0))
+  bds <- vapply(na_args, sql_duck_get_bd, c(hi = 0, lo = 0, z = 0))
   if (name %in% c("min", "max")) {
     op <- if (name == "min") "least" else "greatest"
     # DuckDB least()/greatest() ignore NULL arguments, skipping missing values

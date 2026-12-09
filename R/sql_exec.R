@@ -1884,8 +1884,49 @@ sql_select <- function(q, eng, outer) {
       !sql_query_has_join(q, eng) &&
       sql_order_input_sorted(rel, order, desc, ctx, q, duck_ord$r0)
     if (!isTRUE(duck_ord$by_row) && !stable && nrow(out$data) > 1L) {
-      tie <- duck_ord$tie
-      if (any(tie)) {
+      # Detect adjacent equal-key rows directly on the already-sorted relation
+      # (avoids a second DuckDB WINDOW sort and avoids sql_key_cols when unique).
+      ctx$allow_alias <- TRUE
+      n_ord <- nrow(out$data)
+      same <- rep(TRUE, n_ord - 1L)
+      for (o_it in order) {
+        if (!any(same)) {
+          break
+        }
+        e <- o_it$expr
+        k <- sql_item_position(e, "ORDER BY")
+        kv <- if (!is.null(k)) {
+          out$data[[out_cols[[k]]$id]]
+        } else if (e$node == "col" && is.null(e$table)) {
+          hit <- which(vapply(out_cols, function(c) identical(c$name, e$name), logical(1)))
+          if (length(hit) > 0L) out$data[[out_cols[[hit[1L]]]$id]] else sql_eval(e, ctx)
+        } else {
+          sql_eval(e, ctx)
+        }
+        if (is.character(kv)) {
+          # (trimmed ASCII comparison: equal strings have equal bytes; trim only
+          # where trailing blanks differ)
+          eq <- kv[-1L] == kv[-n_ord]
+          if (!all(eq)) {
+            kv_t <- chr_rtrim(kv)
+            eq <- kv_t[-1L] == kv_t[-n_ord]
+          }
+          same <- same & eq
+        } else {
+          a <- kv[-1L]
+          b <- kv[-n_ord]
+          na_a <- is.na(a)
+          na_b <- is.na(b)
+          eq <- !na_a & !na_b & (a == b)
+          both_na <- which(na_a & na_b)
+          if (length(both_na)) {
+            eq[both_na] <- sas_miss_code(a[both_na]) == sas_miss_code(b[both_na])
+          }
+          same <- same & eq
+        }
+      }
+      if (any(same)) {
+        tie <- c(FALSE, same)
         tmask <- tie | c(tie[-1L], FALSE)
         gid <- cumsum(!tie)[tmask]
         nk <- length(unique(gid))

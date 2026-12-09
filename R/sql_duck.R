@@ -472,7 +472,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
         sql_duck_ref_num(
           paste0("c", info$j),
           if (info$mc) paste0("m", info$j),
-          sql_duck_col_bounds(e, v, d[[v]])
+          function() sql_duck_col_bounds(e, v, d[[v]])
         )
       }
       refs[[v]] <<- out
@@ -661,90 +661,48 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       } else {
         g$ord$spec
       }
-      if (by_row) {
-        paste0(
-          "WITH _d AS (SELECT r0",
-          isel,
-          ", ",
-          ddefs,
-          ", ",
-          odefs,
-          " FROM ",
-          src_from,
-          wh,
-          "), _u AS (SELECT r0",
-          osel,
-          ", ",
-          dnames,
-          ", ",
-          onames,
-          ", row_number() OVER (PARTITION BY ",
-          dnames,
-          " ORDER BY r0) AS _rn FROM _d) SELECT r0",
-          osel,
-          ", FALSE AS _tie FROM _u WHERE _rn = 1 ORDER BY ",
-          fspec
-        )
-      } else {
-        paste0(
-          "WITH _d AS (SELECT r0",
-          isel,
-          ", ",
-          ddefs,
-          ", ",
-          odefs,
-          " FROM ",
-          src_from,
-          wh,
-          "), _u AS (SELECT r0",
-          osel,
-          ", ",
-          onames,
-          ", row_number() OVER (PARTITION BY ",
-          dnames,
-          " ORDER BY r0) AS _rn FROM _d), _f AS (SELECT r0",
-          osel,
-          ", ",
-          onames,
-          " FROM _u WHERE _rn = 1) SELECT r0",
-          osel,
-          ", ",
-          g$ord$tie,
-          " AS _tie FROM _f WINDOW _w AS (ORDER BY ",
-          fspec,
-          ") ORDER BY ",
-          fspec
-        )
-      }
+      paste0(
+        "WITH _d AS (SELECT r0",
+        isel,
+        ", ",
+        ddefs,
+        ", ",
+        odefs,
+        " FROM ",
+        src_from,
+        wh,
+        "), _u AS (SELECT r0",
+        osel,
+        ", ",
+        dnames,
+        ", ",
+        onames,
+        ", row_number() OVER (PARTITION BY ",
+        dnames,
+        " ORDER BY r0) AS _rn FROM _d) SELECT r0",
+        osel,
+        " FROM _u WHERE _rn = 1 ORDER BY ",
+        fspec
+      )
     }
   } else if (ordered) {
     kdefs <- paste0(g$ord$defs, " AS ", names(g$ord$defs), collapse = ", ")
     wh <- if (length(csql)) paste0(" WHERE ", paste(csql, collapse = " AND ")) else ""
     paste0(
-      "WITH _s AS (SELECT r0",
+      "SELECT r0",
+      osel,
+      " FROM (SELECT r0",
       isel,
       ", ",
       kdefs,
       " FROM ",
       src_from,
       wh,
-      ") SELECT r0",
-      osel,
-      ", ",
-      g$ord$tie,
-      " AS _tie FROM _s WINDOW _w AS (ORDER BY ",
-      g$ord$spec,
       ") ORDER BY ",
       g$ord$spec
     )
   } else if (!length(csql)) {
-    paste0(
-      "SELECT r0",
-      isel,
-      " FROM ",
-      src_from,
-      if (nzchar(lim)) paste0(" ORDER BY r0", lim) else ""
-    )
+    paste0("SELECT r0", isel, " FROM ", src_from, lim)
   } else {
     paste0(
       "SELECT r0",
@@ -753,7 +711,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       src_from,
       " WHERE ",
       paste(csql, collapse = " AND "),
-      if (nzchar(lim)) paste0(" ORDER BY r0", lim) else ""
+      lim
     )
   }
   list(
@@ -1228,7 +1186,6 @@ sql_duck_rows <- function(eng, plan, rel) {
       if (isTRUE(plan$ordered)) {
         eng$sql_duck_ordered <- list(
           r0 = r0,
-          tie = res[["_tie"]] %in% TRUE,
           by_row = isTRUE(plan$by_row)
         )
       }
@@ -1404,8 +1361,8 @@ sql_duck_col_bounds <- function(e, v, x) {
 
 # Plain printable ASCII values, no NA (the character encoding above); `u`:
 # the distinct values of `x`.
-sql_duck_chr_ok <- function(x, u = unique(x)) {
-  if (!is.character(x) || is.object(x) || anyNA(x)) {
+sql_duck_chr_ok <- function(x, u = kit::funique(x)) {
+  if (!is.character(x) || is.object(x) || anyNA(u)) {
     return(FALSE)
   }
   if (any(Encoding(u) != "unknown")) {
@@ -1420,12 +1377,13 @@ sql_duck_chr_ok <- function(x, u = unique(x)) {
 # version).
 sql_duck_col_info <- function(x) {
   if (is.character(x)) {
-    u <- unique(x)
+    u <- kit::funique(x)
     if (!sql_duck_chr_ok(x, u)) {
       return(list(ok = FALSE))
     }
     has_trail <- any(endsWith(u, " "))
     vec <- if (has_trail) chr_rtrim(x) else x
+    has_blank <- if (has_trail) any(!nzchar(chr_rtrim(u))) else any(!nzchar(u))
     nc <- if (length(u)) nchar(u) else integer()
     uniform_len <- if (length(nc) && min(nc) == max(nc)) nc[1L] else NA_integer_
     return(list(
@@ -1434,6 +1392,7 @@ sql_duck_col_info <- function(x) {
       mc = FALSE,
       vec = vec,
       has_trail = has_trail,
+      has_blank = has_blank,
       uniform_len = uniform_len
     ))
   }
