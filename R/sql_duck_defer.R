@@ -68,6 +68,7 @@ sql_duck_defer_check <- function(eng, st) {
       !is.null(eng$sql_opts$inobs) ||
       !is.null(eng$sql_opts$outobs) ||
       length(q$order) > 0L ||
+      isTRUE(q$distinct) ||
       !sql_duck_shape(q) ||
       (!is_select && grepl(".", st$table, fixed = TRUE))
   ) {

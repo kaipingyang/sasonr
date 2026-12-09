@@ -1337,11 +1337,13 @@ sql_from_where <- function(q, eng, outer) {
       }
       rel <- sql_rel_rows(rel, keep)
       ctx <- sql_new_rows(ctx, rel)
-    } else if (!is.null(q$sql_duck$proj) || isTRUE(q$sql_duck$ordered)) {
-      # (no WHERE: the query gives the ordered rows and/or values of computed
-      # SELECT items)
+    } else if (
+      !is.null(q$sql_duck$proj) || isTRUE(q$sql_duck$ordered) || isTRUE(q$sql_duck$distinct)
+    ) {
+      # (no WHERE: the query gives the deduplicated/ordered rows and/or values
+      # of computed SELECT items)
       k <- sql_duck_rows(eng, q$sql_duck, rel)
-      if (isTRUE(q$sql_duck$ordered)) {
+      if (isTRUE(q$sql_duck$ordered) || isTRUE(q$sql_duck$distinct)) {
         rel <- sql_rel_rows(rel, k)
         ctx <- sql_new_rows(ctx, rel)
       } else if (!identical(as.vector(k), seq_len(nrow(rel$data)))) {
@@ -1811,18 +1813,26 @@ sql_select <- function(q, eng, outer) {
     })
   }
   if (isTRUE(q$distinct)) {
-    keyd <- sql_key_cols(unname(as.list(out$data)), nrow(out$data))
-    if (is.null(okeys)) {
-      o <- if (ncol(out$data) > 0) sas_order(out$data, names(out$data)) else seq_len(nrow(out$data))
-      out <- sql_rel_rows(out, o)
-      keyd <- vctrs::vec_slice(keyd, o)
+    if (!is.null(q$sql_duck) && isTRUE(q$sql_duck$distinct)) {
+      out$ordered <- TRUE
+    } else {
+      keyd <- sql_key_cols(unname(as.list(out$data)), nrow(out$data))
+      if (is.null(okeys)) {
+        o <- if (ncol(out$data) > 0) {
+          sas_order(out$data, names(out$data))
+        } else {
+          seq_len(nrow(out$data))
+        }
+        out <- sql_rel_rows(out, o)
+        keyd <- vctrs::vec_slice(keyd, o)
+      }
+      dup <- sql_key_dup(keyd)
+      out <- sql_rel_rows(out, which(!dup))
+      if (!is.null(okeys)) {
+        okeys <- lapply(okeys, function(k) k[!dup])
+      }
+      out$ordered <- TRUE
     }
-    dup <- sql_key_dup(keyd)
-    out <- sql_rel_rows(out, which(!dup))
-    if (!is.null(okeys)) {
-      okeys <- lapply(okeys, function(k) k[!dup])
-    }
-    out$ordered <- TRUE
   }
   if (!is.null(duck_ord)) {
     desc <- vapply(order, function(x) isTRUE(x$desc), logical(1))
@@ -1832,7 +1842,7 @@ sql_select <- function(q, eng, outer) {
       !grouped &&
       !sql_query_has_join(q, eng) &&
       sql_order_input_sorted(rel, order, desc, ctx, q, duck_ord$r0)
-    if (!stable && nrow(out$data) > 1L) {
+    if (!isTRUE(duck_ord$by_row) && !stable && nrow(out$data) > 1L) {
       tie <- duck_ord$tie
       if (any(tie)) {
         tmask <- tie | c(tie[-1L], FALSE)

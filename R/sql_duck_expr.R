@@ -57,7 +57,8 @@ sql_duck_where_expr <- function(
   proj = FALSE,
   single_table = FALSE,
   yearcutoff = 1940L,
-  order_items = NULL
+  order_items = NULL,
+  distinct_items = NULL
 ) {
   cx <- new.env(parent = emptyenv())
   cx$ref <- ref
@@ -97,20 +98,30 @@ sql_duck_where_expr <- function(
       }
     }
   }
+  # DISTINCT key encodings (optional): every output item must be covered without `bad`
+  dist <- NULL
+  if (length(distinct_items)) {
+    dist <- sql_duck_order_keys(distinct_items, cx, prefix = "_d")
+    if (is.null(dist)) {
+      return(NULL)
+    }
+  }
   # ORDER BY key encodings (optional): each key must be covered without `bad`
   ord <- NULL
   if (length(order_items)) {
-    ord <- sql_duck_order_keys(order_items, cx)
+    ord <- sql_duck_order_keys(order_items, cx, prefix = "_o")
     if (is.null(ord)) {
       return(NULL)
     }
   }
   sel <- unlist(lapply(pi, function(p) p$sql))
+  dsql <- if (!is.null(dist)) dist$defs else character()
   osql <- if (!is.null(ord)) ord$defs else character()
   if (
     nchar(b %||% "") +
       nchar(r$bad %||% "") +
       sum(nchar(sel)) +
+      sum(nchar(dsql)) +
       sum(nchar(osql)) >
       sql_duck_expr_max
   ) {
@@ -118,12 +129,20 @@ sql_duck_where_expr <- function(
   }
   if (!cx$dropped) {
     # (every constant is named, those of the condition first)
-    return(list(sql = b, bad = r$bad, params = cx$params, items = pi, nw = nw, ord = ord))
+    return(list(
+      sql = b,
+      bad = r$bad,
+      params = cx$params,
+      items = pi,
+      nw = nw,
+      ord = ord,
+      dist = dist
+    ))
   }
   # (the parameters the text names, numbered again in order: a part of a
   # value IS MISSING does not read, or an item not covered, is not in the
   # text)
-  txt <- c(b %||% "", r$bad %||% "", sel, osql)
+  txt <- c(b %||% "", r$bad %||% "", sel, dsql, osql)
   used <- unique(as.integer(unlist(regmatches(txt, gregexpr("(?<=\\$)[0-9]+", txt, perl = TRUE)))))
   used <- sort(used)
   if (!identical(used, seq_along(cx$params))) {
@@ -155,17 +174,21 @@ sql_duck_where_expr <- function(
         k <- k + nn
       }
     }
+    if (!is.null(dist) && length(dsql)) {
+      dist$defs[] <- txt[k + seq_len(length(dsql))]
+      k <- k + length(dsql)
+    }
     if (!is.null(ord) && length(osql)) {
       ord$defs[] <- txt[k + seq_len(length(osql))]
     }
     cx$params <- cx$params[used]
   }
-  list(sql = b, bad = r$bad, params = cx$params, items = pi, nw = NULL, ord = ord)
+  list(sql = b, bad = r$bad, params = cx$params, items = pi, nw = NULL, ord = ord, dist = dist)
 }
 
 # Build SAS-ordered DuckDB sort-key definitions, ORDER BY clause, and adjacent-
 # row tie equality predicate for `order_items` (list of list(expr, desc)).
-sql_duck_order_keys <- function(order_items, cx) {
+sql_duck_order_keys <- function(order_items, cx, prefix = "_o") {
   defs <- character()
   spec <- character()
   eqs <- character()
@@ -177,20 +200,20 @@ sql_duck_order_keys <- function(order_items, cx) {
     }
     dir <- if (isTRUE(oi$desc)) " DESC" else ""
     if (x$t == "chr") {
-      nm <- paste0("_ok", k)
+      nm <- paste0(prefix, "k", k)
       defs <- c(defs, stats::setNames(x$s, nm))
       spec <- c(spec, paste0(nm, dir))
       eqs <- c(eqs, sprintf("(%1$s = lag(%1$s) OVER _w)", nm))
     } else {
       x <- sql_duck_num(x)
       if (is.null(x$mc)) {
-        nm <- paste0("_ok", k)
+        nm <- paste0(prefix, "k", k)
         defs <- c(defs, stats::setNames(sprintf("((%s) + 0.0)", x$v), nm))
         spec <- c(spec, paste0(nm, dir))
         eqs <- c(eqs, sprintf("(%1$s = lag(%1$s) OVER _w)", nm))
       } else {
-        mnm <- paste0("_om", k)
-        vnm <- paste0("_ok", k)
+        mnm <- paste0(prefix, "m", k)
+        vnm <- paste0(prefix, "k", k)
         mexpr <- if (identical(x$mc, paste0(x$m, " IS NOT NULL"))) {
           sprintf("coalesce(%s, 100)", x$m)
         } else {
@@ -209,6 +232,7 @@ sql_duck_order_keys <- function(order_items, cx) {
   }
   list(
     defs = defs,
+    spec_bare = paste(spec, collapse = ", "),
     spec = paste(c(spec, "r0"), collapse = ", "),
     tie = sprintf("coalesce((%s), FALSE)", paste(eqs, collapse = " AND "))
   )

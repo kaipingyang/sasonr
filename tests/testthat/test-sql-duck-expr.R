@@ -516,3 +516,30 @@ test_that("single-table ORDER BY routes to DuckDB with exact missing order and t
     w
   )
 })
+
+test_that("single-table SELECT DISTINCT routes to DuckDB with exact -0, blank, and missing parity", {
+  w <- list(
+    a = tibble::tibble(
+      x = c(-0.0, 0.0, NA, sas_missing(".A"), sas_missing("._"), NA, 1, 1, 2, -0.0),
+      c = c("a ", "a", "b", "b ", "b", "b", "x", "x ", "y", "a"),
+      k = c(10, 20, 30, 40, 50, 60, 70, 80, 90, 100)
+    )
+  )
+  qs <- c(
+    "create table o as select distinct x from a;",
+    "create table o as select distinct c from a;",
+    "create table o as select distinct x, c from a;",
+    "create table o as select distinct x, c from a where k >= 20;",
+    "create table o as select distinct x, c from a order by c;",
+    "create table o as select distinct x, c from a order by c desc;",
+    "create table o as select distinct x, c from a order by 2, 1 desc;",
+    "create table o as select distinct x, upcase(c) as u from a;",
+    "create table o as select distinct c from a order by k;",
+    "select distinct x, c from a order by c;"
+  )
+  for (q in qs) {
+    p <- expr_route(sub(";$", "", q), w)
+    expect_true(isTRUE(p$distinct))
+    expect_expr_paths(paste("proc sql;", q, "quit;"), w)
+  }
+})
