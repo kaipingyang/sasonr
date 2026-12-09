@@ -543,3 +543,39 @@ test_that("single-table SELECT DISTINCT routes to DuckDB with exact -0, blank, a
     expect_expr_paths(paste("proc sql;", q, "quit;"), w)
   }
 })
+
+test_that("FROM dataset options, INOBS and OUTOBS route to DuckDB and match the R path", {
+  w <- sas_run(
+    paste(
+      "data a;",
+      "  length c $4;",
+      "  do i = 1 to 10;",
+      "    x = i * 2; y = mod(i, 3); c = ifc(mod(i, 2) = 0, 'even', 'odd ');",
+      "    output;",
+      "  end;",
+      "run;"
+    )
+  )$work
+  progs <- c(
+    "proc sql; create table o as select * from a(obs=3); quit;",
+    "proc sql; create table o as select * from a(firstobs=3 obs=6); quit;",
+    "proc sql; create table o as select * from a(keep=i x rename=(x=x2)) where x2 > 6; quit;",
+    "proc sql; create table o as select * from a(drop=y) where i >= 5 order by x desc; quit;",
+    "proc sql; create table o as select * from a(where=(x > 4)) where y > 0; quit;",
+    "proc sql; create table o as select * from a(where=(x > 4) firstobs=2 obs=4); quit;",
+    "proc sql; create table o as select * from a(where=(v > 4) keep=i x rename=(x=v)) where v < 16; quit;",
+    "proc sql inobs=4; create table o as select * from a where x > 2; quit;",
+    "proc sql outobs=3; create table o as select * from a where x > 2; quit;",
+    "proc sql outobs=0; create table o as select * from a where x > 2; quit;",
+    "proc sql outobs=20; create table o as select * from a where x > 2; quit;",
+    "proc sql outobs=3; create table o as select distinct y from a; quit;",
+    "proc sql outobs=3; create table o as select i, x from a order by x desc; quit;",
+    "proc sql inobs=5 outobs=2; create table o as select * from a(where=(i >= 2)) where y > 0; quit;"
+  )
+  for (p in progs) {
+    expect_expr_paths(p, w)
+  }
+  expect_true(isTRUE(
+    expr_route("create table o as select * from a(where=(x > 4) obs=5)", w)$skip_ds_opts
+  ))
+})

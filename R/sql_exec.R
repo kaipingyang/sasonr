@@ -160,10 +160,12 @@ sql_table_rel_build <- function(src, eng, outer) {
       var_of = stats::setNames(vars, vapply(cols, `[[`, "", "id"))
     )
   )
-  if (!is.null(o$where)) {
-    ctx <- sql_ctx(eng, rel)
-    keep <- sas_true(sql_eval(sql_from_ds_expr(o$where, rel), ctx))
-    rel <- sql_rel_rows(rel, which(keep))
+  if (!isTRUE(eng$sql_duck_skip_ds_opts)) {
+    if (!is.null(o$where)) {
+      ctx <- sql_ctx(eng, rel)
+      keep <- sas_true(sql_eval(sql_from_ds_expr(o$where, rel), ctx))
+      rel <- sql_rel_rows(rel, which(keep))
+    }
   }
   # a WORK data set read whole, without data set options: its number of
   # observations and record length (sql_join_rels(); any later selection of
@@ -180,12 +182,14 @@ sql_table_rel_build <- function(src, eng, outer) {
       sorted = !is.null(m[["sortedby", exact = TRUE]])
     )
   }
-  # FIRSTOBS=/OBS= on the rows after WHERE=, then INOBS=
-  if (!is.null(o$firstobs) || !is.null(o$obs)) {
-    rel <- sql_rel_rows(rel, ds_obs_rows(nrow(rel$data), o$firstobs, o$obs))
-  }
-  if (!is.null(inobs) && nrow(rel$data) > inobs) {
-    rel <- sql_rel_rows(rel, seq_len(inobs))
+  if (!isTRUE(eng$sql_duck_skip_ds_opts)) {
+    # FIRSTOBS=/OBS= on the rows after WHERE=, then INOBS=
+    if (!is.null(o$firstobs) || !is.null(o$obs)) {
+      rel <- sql_rel_rows(rel, ds_obs_rows(nrow(rel$data), o$firstobs, o$obs))
+    }
+    if (!is.null(inobs) && nrow(rel$data) > inobs) {
+      rel <- sql_rel_rows(rel, seq_len(inobs))
+    }
   }
   rel
 }
@@ -1338,12 +1342,21 @@ sql_from_where <- function(q, eng, outer) {
       rel <- sql_rel_rows(rel, keep)
       ctx <- sql_new_rows(ctx, rel)
     } else if (
-      !is.null(q$sql_duck$proj) || isTRUE(q$sql_duck$ordered) || isTRUE(q$sql_duck$distinct)
+      !is.null(q$sql_duck$proj) ||
+        isTRUE(q$sql_duck$ordered) ||
+        isTRUE(q$sql_duck$distinct) ||
+        isTRUE(q$sql_duck$skip_ds_opts) ||
+        isTRUE(q$sql_duck$has_limit)
     ) {
-      # (no WHERE: the query gives the deduplicated/ordered rows and/or values
-      # of computed SELECT items)
+      # (no WHERE: the query gives the filtered/deduplicated/ordered rows
+      # and/or values of computed SELECT items)
       k <- sql_duck_rows(eng, q$sql_duck, rel)
-      if (isTRUE(q$sql_duck$ordered) || isTRUE(q$sql_duck$distinct)) {
+      if (
+        isTRUE(q$sql_duck$ordered) ||
+          isTRUE(q$sql_duck$distinct) ||
+          isTRUE(q$sql_duck$skip_ds_opts) ||
+          isTRUE(q$sql_duck$has_limit)
+      ) {
         rel <- sql_rel_rows(rel, k)
         ctx <- sql_new_rows(ctx, rel)
       } else if (!identical(as.vector(k), seq_len(nrow(rel$data)))) {
@@ -1355,7 +1368,12 @@ sql_from_where <- function(q, eng, outer) {
   if (length(q$from) == 0) {
     return(finish(list(rel = sql_empty_rel(1L), where = q$where)))
   }
+  if (isTRUE(q$sql_duck$skip_ds_opts)) {
+    eng$sql_duck_skip_ds_opts <- TRUE
+    on.exit(eng$sql_duck_skip_ds_opts <- NULL, add = TRUE)
+  }
   items <- sql_from_items(q, eng, outer, qt)
+  eng$sql_duck_skip_ds_opts <- NULL
   pd <- if (length(items$rels) > 1) sql_push_down(items$rels, items$rest, eng, outer)
   if (!isTRUE(pd$pushed)) {
     return(finish(sql_from_join(items$rels, items$rest, q$from, eng, outer, qt = qt)))

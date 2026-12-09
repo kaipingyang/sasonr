@@ -58,7 +58,8 @@ sql_duck_where_expr <- function(
   single_table = FALSE,
   yearcutoff = 1940L,
   order_items = NULL,
-  distinct_items = NULL
+  distinct_items = NULL,
+  ds_where = NULL
 ) {
   cx <- new.env(parent = emptyenv())
   cx$ref <- ref
@@ -80,6 +81,17 @@ sql_duck_where_expr <- function(
     r <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
     b <- if (!is.null(r)) sql_duck_bool(r)
     if (is.null(b)) {
+      return(NULL)
+    }
+  }
+  ds_b <- NULL
+  if (!is.null(ds_where)) {
+    dr <- tryCatch(sql_duck_x(ds_where, cx), sql_duck_uncovered = function(c) NULL)
+    if (is.null(dr) || !is.null(dr$bad)) {
+      return(NULL)
+    }
+    ds_b <- sql_duck_bool(dr)
+    if (is.null(ds_b)) {
       return(NULL)
     }
   }
@@ -120,6 +132,7 @@ sql_duck_where_expr <- function(
   if (
     nchar(b %||% "") +
       nchar(r$bad %||% "") +
+      nchar(ds_b %||% "") +
       sum(nchar(sel)) +
       sum(nchar(dsql)) +
       sum(nchar(osql)) >
@@ -132,6 +145,7 @@ sql_duck_where_expr <- function(
     return(list(
       sql = b,
       bad = r$bad,
+      ds_where = ds_b,
       params = cx$params,
       items = pi,
       nw = nw,
@@ -142,7 +156,7 @@ sql_duck_where_expr <- function(
   # (the parameters the text names, numbered again in order: a part of a
   # value IS MISSING does not read, or an item not covered, is not in the
   # text)
-  txt <- c(b %||% "", r$bad %||% "", sel, dsql, osql)
+  txt <- c(b %||% "", r$bad %||% "", ds_b %||% "", sel, dsql, osql)
   used <- unique(as.integer(unlist(regmatches(txt, gregexpr("(?<=\\$)[0-9]+", txt, perl = TRUE)))))
   used <- sort(used)
   if (!identical(used, seq_along(cx$params))) {
@@ -166,7 +180,10 @@ sql_duck_where_expr <- function(
     if (!is.null(r$bad)) {
       r$bad <- txt[2]
     }
-    k <- 2L
+    if (!is.null(ds_b)) {
+      ds_b <- txt[3]
+    }
+    k <- 3L
     for (j in seq_along(pi)) {
       if (!is.null(pi[[j]])) {
         nn <- length(pi[[j]]$sql)
@@ -183,7 +200,16 @@ sql_duck_where_expr <- function(
     }
     cx$params <- cx$params[used]
   }
-  list(sql = b, bad = r$bad, params = cx$params, items = pi, nw = NULL, ord = ord, dist = dist)
+  list(
+    sql = b,
+    bad = r$bad,
+    ds_where = ds_b,
+    params = cx$params,
+    items = pi,
+    nw = NULL,
+    ord = ord,
+    dist = dist
+  )
 }
 
 # Build SAS-ordered DuckDB sort-key definitions, ORDER BY clause, and adjacent-

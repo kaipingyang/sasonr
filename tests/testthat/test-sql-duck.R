@@ -68,7 +68,7 @@ test_that("the covered shape is routed to DuckDB, the others to the R path", {
   expect_true(routed("create table b as select * from a where x > 1 order by x"))
   expect_true(routed("create table b as select distinct x from a where x > 1"))
   expect_false(routed("create table b as select a.* from a where x > 1"))
-  expect_false(routed("create table b as select * from a(where=(x > 1)) where x > 1"))
+  expect_true(routed("create table b as select * from a(where=(x > 1)) where x > 1"))
   expect_false(routed(paste0("create table b as select * from a where c = '", "\u00e9", "'")))
   expect_false(routed("create table b as select * from a where c > 1"))
   expect_false(routed("create table b as select * from nosuch where x > 1"))

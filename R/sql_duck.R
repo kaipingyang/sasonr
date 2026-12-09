@@ -54,11 +54,11 @@ sql_duck_route <- function(eng, st) {
     return(NULL)
   }
   q <- st$query
+  if (sql_duck_shape(q, eng)) {
+    return(sql_duck_route_where(eng, q))
+  }
   if (!is.null(eng$sql_opts$inobs)) {
     return(NULL)
-  }
-  if (sql_duck_shape(q)) {
-    return(sql_duck_route_where(eng, q))
   }
   sql_duck_route_join(eng, q) %||% sql_duck_route_chain(eng, q)
 }
@@ -76,6 +76,77 @@ sql_duck_work_src <- function(eng, src) {
   }
   d <- get0(src$name, envir = eng$session$work, inherits = FALSE)
   if (is.null(d) || nrow(d) == 0L) NULL else d
+}
+
+# Resolve a single-table FROM source (WORK or SASHELP, with optional KEEP=,
+# DROP=, RENAME=, FIRSTOBS=, OBS=, WHERE= data set options and INOBS=):
+# list(d, reg_key, external, col_map, meta_len, opts, has_opts, has_obs,
+# has_ds_where) or NULL.
+sql_duck_src_info <- function(eng, src) {
+  if (!identical(src$kind, "table")) {
+    return(NULL)
+  }
+  lib <- if (is.null(src$libref)) "work" else tolower(src$libref)
+  if (!lib %in% c("work", "sashelp")) {
+    return(NULL)
+  }
+  if (lib == "work" && !is.null(eng$session$views[[src$name]])) {
+    return(NULL)
+  }
+  o <- src$options %||% list()
+  if (!is.null(o$in_var)) {
+    return(NULL)
+  }
+  allowed <- c("keep", "drop", "rename", "firstobs", "obs", "where")
+  if (length(o) && !all(names(o) %in% allowed)) {
+    return(NULL)
+  }
+  if (lib == "sashelp") {
+    d <- tryCatch(sashelp_member(src$name, src$line), error = function(e) NULL)
+    if (is.null(d) || nrow(d) == 0L) {
+      return(NULL)
+    }
+    mlen <- list()
+    sm <- attr(d, "sashelp_meta")
+    if (!is.null(sm)) {
+      for (i in seq_len(nrow(sm))) {
+        mlen[[tolower(sm$name[i])]] <- vctrs::vec_cast(sm$length[i], integer())
+      }
+    }
+    reg_key <- paste0("sashelp.", src$name)
+  } else {
+    d <- get0(src$name, envir = eng$session$work, inherits = FALSE)
+    if (is.null(d) || nrow(d) == 0L) {
+      return(NULL)
+    }
+    m <- eng$session$meta[[src$name]]
+    mlen <- if (!is.null(m)) m$len else list()
+    reg_key <- src$name
+  }
+  if (length(o$keep) || length(o$drop) || length(o$rename)) {
+    dp <- tryCatch(ds_in_plan(names(d), o, src$name, src$line, sql = TRUE), error = function(e) {
+      NULL
+    })
+    if (is.null(dp)) {
+      return(NULL)
+    }
+    col_map <- stats::setNames(dp$vars, dp$names)
+  } else {
+    col_map <- stats::setNames(names(d), names(d))
+  }
+  has_obs <- !is.null(o$firstobs) || !is.null(o$obs) || !is.null(eng$sql_opts$inobs)
+  has_ds_where <- !is.null(o$where)
+  list(
+    d = d,
+    reg_key = reg_key,
+    external = (lib == "sashelp"),
+    col_map = col_map,
+    meta_len = mlen,
+    opts = o,
+    has_opts = length(o) > 0L || !is.null(eng$sql_opts$inobs),
+    has_obs = has_obs,
+    has_ds_where = has_ds_where
+  )
 }
 
 # Whether a computed SELECT item of `items` is written on a line with macro
@@ -110,22 +181,39 @@ sql_duck_items_macro_line <- function(items, eng) {
 sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE) {
   src <- q$from[[1]]
   cte <- if (!is.null(pred)) pred$cte
-  d <- if (is.null(pred)) {
-    sql_duck_work_src(eng, src)
-  } else if (is.null(cte)) {
+  sinfo <- if (is.null(pred)) sql_duck_src_info(eng, src)
+  d <- if (!is.null(sinfo)) {
+    sinfo$d
+  } else if (!is.null(pred) && is.null(cte)) {
     pred$d
   }
   if (is.null(cte) && is.null(d)) {
     return(NULL)
   }
+  has_opts <- isTRUE(sinfo$has_opts)
+  is_ext <- isTRUE(sinfo$external)
+  has_obs <- isTRUE(sinfo$has_obs)
+  has_ds_where <- isTRUE(sinfo$has_ds_where)
+  has_outobs <- !is.null(eng$sql_opts$outobs)
+  col_map <- if (!is.null(sinfo)) sinfo$col_map else NULL
   quals <- src$alias %||% src$member %||% src$name
-  dn <- if (is.null(cte)) names(d) else names(cte$cols)
+  dn <- if (!is.null(col_map)) {
+    names(col_map)
+  } else if (is.null(cte)) {
+    names(d)
+  } else {
+    names(cte$cols)
+  }
   var_of <- function(e) {
     if (!identical(e$node, "col") || !(is.null(e$table) || identical(e$table, quals))) {
       return(NULL)
     }
     hit <- which(dn == e$name)
-    if (length(hit) != 1L) NULL else dn[hit]
+    if (length(hit) != 1L) {
+      return(NULL)
+    }
+    nm <- dn[hit]
+    if (!is.null(col_map)) unname(col_map[[nm]]) else nm
   }
   # the SELECT list names columns of the table (otherwise the R path reports
   # it), also in its computed items (evaluated in R, sql_duck_expr.R)
@@ -225,10 +313,17 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       by_row <- has_dist && !any_desc && keys_selected && length(exp_items) > 0L
     }
   }
-  if (!proj && is.null(q$where) && !has_ord && !has_dist) {
+  ds_where_ast <- if (has_ds_where) sql_from_ds_expr(sinfo$opts$where, NULL)
+  if (
+    !proj && is.null(q$where) && !has_ord && !has_dist && !has_obs && !has_ds_where && !has_outobs
+  ) {
     return(NULL)
   }
-  conds <- if (!proj && is.null(cte) && !has_ord && !has_dist) sql_duck_conds(q$where, var_of, d)
+  conds <- if (
+    !proj && is.null(cte) && !has_ord && !has_dist && !has_opts && !is_ext && !has_outobs
+  ) {
+    sql_duck_conds(q$where, var_of, d)
+  }
   if (is.null(conds)) {
     # a computed condition (sql_duck_expr.R), on a table that is a member
     # (or a pending computed table in the same run, via CTE); the columns it
@@ -236,10 +331,11 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
     if ((!is.null(pred) && is.null(cte)) || waiting) {
       return(NULL)
     }
-    # (the columns the computed items, DISTINCT outputs, and ORDER BY keys name)
+    # (the columns the computed items, WHERE=, DISTINCT, and ORDER BY name)
     cols <- sql_duck_expr_cols(
       c(
         if (!is.null(q$where)) list(q$where),
+        if (has_ds_where) list(ds_where_ast),
         if (proj) {
           lapply(
             Filter(function(it) !isTRUE(it$star) && !identical(it$expr$node, "col"), q$items),
@@ -263,7 +359,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   # a table an earlier WHERE statement selected: its conditions and these
   # over the table it comes from (sql_duck_lineage()), no registration of its
   # own; otherwise the table itself
-  lin <- if (is.null(conds)) {
+  lin <- if (is.null(conds) || has_opts || is_ext) {
     NULL
   } else if (is.null(pred)) {
     sql_duck_lineage(eng, src$name, d, vars)
@@ -293,15 +389,15 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       return(NULL)
     }
   } else {
-    root <- if (is.null(lin)) src$name else lin$root_name
-    e <- sql_duck_reg_entry(eng, root, vars)
+    root <- if (is.null(lin)) (if (!is.null(sinfo)) sinfo$reg_key else src$name) else lin$root_name
+    e <- sql_duck_reg_entry(eng, root, vars, df = if (is_ext) d)
     if (!is.null(lin) && !identical(e, lin$root)) {
       rlang::abort("internal error: the PROC SQL DuckDB lineage does not read its table")
     }
-    if (!all(vapply(e$cols[vars], function(i) isTRUE(i$ok), logical(1)))) {
+    if (length(vars) && !all(vapply(e$cols[vars], function(i) isTRUE(i$ok), logical(1)))) {
       # (a column an item names is not registered: the items in R)
       return(
-        if (proj && !is.null(q$where)) {
+        if (proj && !is.null(q$where) && !has_opts && !is_ext) {
           sql_duck_route_where(eng, q, pred, proj = FALSE, defer = defer)
         }
       )
@@ -361,8 +457,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
         return(NULL)
       }
       out <- if (info$kind == "char") {
-        meta <- eng$session$meta[[src$name]]
-        mlen <- (if (!is.null(meta)) meta$len[[v]]) %||% meta_default(d[[v]])
+        mlen <- (if (!is.null(sinfo)) sinfo$meta_len[[v]]) %||% meta_default(d[[v]])
         raw <- if (isFALSE(info$has_trail)) {
           paste0("c", info$j)
         } else if (!is.na(info$uniform_len %||% NA_integer_)) {
@@ -387,13 +482,17 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       single_table = TRUE,
       yearcutoff = eng$session$options$yearcutoff %||% 1940L,
       order_items = ord_items,
-      distinct_items = dist_items
+      distinct_items = dist_items,
+      ds_where = ds_where_ast
     )
     # (no item covered: the statement as one without computed items)
     if (
       proj &&
         !has_ord &&
         !has_dist &&
+        !has_opts &&
+        !is_ext &&
+        !has_outobs &&
         (is.null(g) || all(vapply(g$items, is.null, logical(1))))
     ) {
       return(
@@ -446,7 +545,11 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   csql <- vapply(all_conds, `[[`, "", "sql")
   # (computed items or ORDER BY: the query is numbered as `g$params`, the
   # parameters it binds; the condition's renumbered text is the lineage key only)
-  if ((proj || has_ord || has_dist) && !is.null(g$sql) && length(csql) == 1L) {
+  if (
+    (proj || has_ord || has_dist || has_opts || is_ext || has_outobs) &&
+      !is.null(g$sql) &&
+      length(csql) == 1L
+  ) {
     csql <- g$sql
   }
   # (a computed condition with rows its value may not be the R path's on:
@@ -454,16 +557,59 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   # (each written once, in a query of the table, a computed condition being
   # the only condition: no lineage)
   bad <- !is.null(g$bad) && any(new)
-  if (has_dist && bad) {
+  if ((has_dist || has_obs || has_ds_where) && bad) {
     return(NULL)
   }
   distinct <- has_dist && !is.null(g$dist)
   ordered <- has_ord && !is.null(g$ord) && !bad
+  skip_ds_opts <- has_obs || has_ds_where
+  # Build the source FROM expression applying WHERE=, FIRSTOBS=, OBS=, INOBS=
+  src_from <- e$phys
+  if (has_ds_where && !has_obs) {
+    src_from <- sprintf("(SELECT * FROM %s WHERE %s)", e$phys, g$ds_where)
+  } else if (!has_ds_where && has_obs) {
+    obs_rows <- ds_obs_rows(nrow(d), sinfo$opts$firstobs, sinfo$opts$obs)
+    inobs <- eng$sql_opts$inobs
+    if (!is.null(inobs) && length(obs_rows) > inobs) {
+      obs_rows <- obs_rows[seq_len(inobs)]
+    }
+    if (!length(obs_rows)) {
+      return(NULL)
+    }
+    src_from <- sprintf(
+      "(SELECT * FROM %s WHERE r0 BETWEEN %d AND %d)",
+      e$phys,
+      as.integer(obs_rows[1L]),
+      as.integer(obs_rows[length(obs_rows)])
+    )
+  } else if (has_ds_where && has_obs) {
+    lo <- as.integer(sinfo$opts$firstobs %||% 1L)
+    hi <- if (is.null(sinfo$opts$obs)) nrow(d) else as.integer(min(sinfo$opts$obs, nrow(d)))
+    inobs <- eng$sql_opts$inobs
+    if (!is.null(inobs)) {
+      hi <- min(hi, lo + as.integer(inobs) - 1L)
+    }
+    if (hi < lo) {
+      return(NULL)
+    }
+    src_from <- sprintf(
+      "(SELECT * FROM (SELECT *, row_number() OVER (ORDER BY r0) AS _dr FROM %s WHERE %s) WHERE _dr BETWEEN %d AND %d)",
+      e$phys,
+      g$ds_where,
+      lo,
+      hi
+    )
+  }
   # (the columns of the computed SELECT items, sql_duck_proj_item())
   isql <- unlist(lapply(g$items, function(p) p$sql))
   inames <- names(isql)
   isel <- if (length(isql)) paste0(", ", paste0(isql, " AS ", inames, collapse = ", ")) else ""
   osel <- if (length(isql)) paste0(", ", paste(inames, collapse = ", ")) else ""
+  lim <- if (has_outobs && !ordered && !bad) {
+    sprintf(" LIMIT %d", as.integer(eng$sql_opts$outobs) + 1L)
+  } else {
+    ""
+  }
   sql <- if (bad) {
     paste0(
       "SELECT r0, b",
@@ -475,7 +621,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       ") AS b",
       isel,
       " FROM ",
-      e$phys,
+      src_from,
       ") WHERE w OR b"
     )
   } else if (distinct) {
@@ -489,7 +635,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
         ", ",
         ddefs,
         " FROM ",
-        e$phys,
+        src_from,
         wh,
         "), _u AS (SELECT r0",
         osel,
@@ -500,7 +646,8 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
         " ORDER BY r0) AS _rn FROM _d) SELECT r0",
         osel,
         " FROM _u WHERE _rn = 1 ORDER BY ",
-        g$dist$spec
+        g$dist$spec,
+        lim
       )
     } else {
       odefs <- paste0(g$ord$defs, " AS ", names(g$ord$defs), collapse = ", ")
@@ -519,7 +666,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
           ", ",
           odefs,
           " FROM ",
-          e$phys,
+          src_from,
           wh,
           "), _u AS (SELECT r0",
           osel,
@@ -543,7 +690,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
           ", ",
           odefs,
           " FROM ",
-          e$phys,
+          src_from,
           wh,
           "), _u AS (SELECT r0",
           osel,
@@ -575,7 +722,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       ", ",
       kdefs,
       " FROM ",
-      e$phys,
+      src_from,
       wh,
       ") SELECT r0",
       osel,
@@ -587,9 +734,23 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       g$ord$spec
     )
   } else if (!length(csql)) {
-    paste0("SELECT r0", isel, " FROM ", e$phys)
+    paste0(
+      "SELECT r0",
+      isel,
+      " FROM ",
+      src_from,
+      if (nzchar(lim)) paste0(" ORDER BY r0", lim) else ""
+    )
   } else {
-    paste0("SELECT r0", isel, " FROM ", e$phys, " WHERE ", paste(csql, collapse = " AND "))
+    paste0(
+      "SELECT r0",
+      isel,
+      " FROM ",
+      src_from,
+      " WHERE ",
+      paste(csql, collapse = " AND "),
+      if (nzchar(lim)) paste0(" ORDER BY r0", lim) else ""
+    )
   }
   list(
     kind = "where",
@@ -607,7 +768,9 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
     ordered = ordered,
     distinct = distinct,
     by_row = by_row,
-    params = if (proj || has_ord || has_dist) {
+    skip_ds_opts = skip_ds_opts,
+    has_limit = nzchar(lim),
+    params = if (proj || has_ord || has_dist || has_opts || is_ext || has_outobs) {
       g$params
     } else {
       unlist(lapply(all_conds, `[[`, "params"), recursive = FALSE) %||% list()
@@ -896,16 +1059,25 @@ sql_duck_key_sql <- function(i1, i2, a = "l", b = "r") {
 }
 
 # The query shapes covered (see the top of the file).
-sql_duck_shape <- function(q) {
-  # (without WHERE: a statement with computed SELECT items, ORDER BY, or DISTINCT)
-  if (
-    !identical(q$node, "select") ||
-      length(q$from) != 1L ||
-      is.null(q$where) && sql_duck_items_plain(q$items) && !length(q$order) && !isTRUE(q$distinct)
-  ) {
+sql_duck_shape <- function(q, eng = NULL) {
+  # (without WHERE: a statement with computed SELECT items, ORDER BY,
+  # DISTINCT, FROM options, or INOBS/OUTOBS)
+  if (!identical(q$node, "select") || length(q$from) != 1L) {
     return(FALSE)
   }
-  if (!identical(q$from[[1]]$kind, "table")) {
+  src <- q$from[[1]]
+  if (!identical(src$kind, "table")) {
+    return(FALSE)
+  }
+  has_extra <- length(src$options) > 0L ||
+    (!is.null(eng) && (!is.null(eng$sql_opts$inobs) || !is.null(eng$sql_opts$outobs)))
+  if (
+    is.null(q$where) &&
+      sql_duck_items_plain(q$items) &&
+      !length(q$order) &&
+      !isTRUE(q$distinct) &&
+      !has_extra
+  ) {
     return(FALSE)
   }
   if (length(q$group) || !is.null(q$having)) {
@@ -1084,7 +1256,14 @@ sql_duck_rows <- function(eng, plan, rel) {
   }
   # (the rows in the root, kept for the new table's entry:
   # sql_duck_reg_adopt(); none when the R path decides or rows were reordered)
-  eng$sql_duck_pos <- if (!recheck && !isTRUE(plan$ordered) && !isTRUE(plan$distinct)) {
+  eng$sql_duck_pos <- if (
+    !recheck &&
+      !isTRUE(plan$ordered) &&
+      !isTRUE(plan$distinct) &&
+      !isTRUE(plan$skip_ds_opts) &&
+      !isTRUE(plan$has_limit) &&
+      !isTRUE(plan$root$external)
+  ) {
     pos_root %||% r
   }
   if (recheck) {
@@ -1337,7 +1516,7 @@ sql_duck_sweep <- function(session, budget = 8L) {
     name <- q[[pos]]
     pos <- if (pos >= n) 1L else pos + 1L
     e <- reg[[name]]
-    if (is.null(e)) {
+    if (is.null(e) || isTRUE(e$external)) {
       next
     }
     sql$sweep_checks <- sql$sweep_checks + 1L
@@ -1350,15 +1529,16 @@ sql_duck_sweep <- function(session, budget = 8L) {
   invisible()
 }
 
-# The registration of the current version of WORK member `name` with (at
-# least) the columns `vars`: an environment with `phys` (the DuckDB name) and
-# `cols` (variable -> list(ok, kind, mc, j)).  The registered frame holds the
-# member's own vectors (no copy) and the row number `r0`; it is registered
-# again (O(1)) only when a column is added.
-sql_duck_reg_entry <- function(eng, name, vars) {
+# The registration of the current version of WORK member `name` (or external
+# read-only frame `df`, e.g. SASHELP) with (at least) the columns `vars`: an
+# environment with `phys` (the DuckDB name) and `cols` (variable -> list(ok,
+# kind, mc, j)).  The registered frame holds the member's own vectors (no copy)
+# and the row number `r0`; it is registered again (O(1)) only when a column is
+# added.
+sql_duck_reg_entry <- function(eng, name, vars, df = NULL) {
   session <- eng$session
   reg <- sql_duck_reg(session)
-  d <- get(name, envir = session$work, inherits = FALSE)
+  d <- if (is.null(df)) get(name, envir = session$work, inherits = FALSE) else df
   e <- reg[[name]]
   # (a version the member no longer is: replaced since it was registered)
   if (!is.null(e) && !identical(e$addr, rlang::obj_address(d))) {
@@ -1368,6 +1548,7 @@ sql_duck_reg_entry <- function(eng, name, vars) {
   if (is.null(e)) {
     e <- new.env(parent = emptyenv())
     e$addr <- rlang::obj_address(d)
+    e$external <- !is.null(df)
     # (keeps the version alive, so that its address names it)
     e$df <- d
     e$cols <- list()

@@ -70,6 +70,8 @@ sql_duck_defer_check <- function(eng, st) {
       length(q$order) > 0L ||
       isTRUE(q$distinct) ||
       !sql_duck_shape(q) ||
+      length(q$from[[1]]$options) > 0L ||
+      (!is.null(q$from[[1]]$libref) && !identical(tolower(q$from[[1]]$libref), "work")) ||
       (!is_select && grepl(".", st$table, fixed = TRUE))
   ) {
     return(no)
