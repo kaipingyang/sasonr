@@ -347,12 +347,11 @@ sql_duck_flush_one <- function(eng, rec, plan, rows) {
   rt_reset()
   run <- function() {
     if (is.null(plan)) {
-      # (planned again: the statement queries DuckDB itself)
-      plan <- sql_duck_route(eng, rec$st)
+      # (planned again: the statement queries DuckDB itself; a table read
+      # that is no longer one DuckDB reads, an empty one, is read by the R
+      # path, the plan of no kind)
+      plan <- sql_duck_route(eng, rec$st) %||% list(kind = "r")
       rows <- NULL
-    }
-    if (is.null(plan)) {
-      rlang::abort("internal error: a deferred PROC SQL statement has no plan when it runs")
     }
     sql_stmt_create(eng, rec$st, plan = plan, rows = rows)
     NULL

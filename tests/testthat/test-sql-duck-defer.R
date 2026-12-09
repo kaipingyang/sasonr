@@ -535,3 +535,18 @@ test_that("a plain statement still waiting reads the registration a computed sta
   )
   expect_defer_same(code, w)
 })
+
+test_that("a waiting statement over a table its run left empty runs on the R path", {
+  w <- list(a = defer_table(40, 63))
+  code <- paste(
+    "proc sql;",
+    "create table a as select * from a where y > 5;",
+    "create table t2 as select x, c, y from a where x > 0;",
+    "create table t3 as select x, c from a where 'a ' between ' ' and 'a ';",
+    "create table t4 as select x, c, y * 2 as v from a;",
+    "quit;",
+    sep = "\n"
+  )
+  expect_defer_same(code, w)
+  expect_identical(nrow(defer_run(code, w)$work$t2), 0L)
+})
