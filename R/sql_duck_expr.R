@@ -326,6 +326,17 @@ sql_duck_uncov <- function() {
 # The value of node `e`: list(t = "num", v, mc, m, bad), list(t = "chr", s, bad)
 # or list(t = "bool", b, bad); not covered: the condition sql_duck_uncovered.
 sql_duck_x <- function(e, cx) {
+  r <- sql_duck_x1(e, cx)
+  # (the text of a part is part of its parent's, repeated in some operators:
+  # a part over the limit stops the writing at once, not after the whole
+  # tree is written)
+  if (is.list(r) && sum(nchar(unlist(r[names(r) != "t"]), keepNA = FALSE)) > sql_duck_expr_max) {
+    sql_duck_uncov()
+  }
+  r
+}
+
+sql_duck_x1 <- function(e, cx) {
   X <- function(x) sql_duck_x(x, cx)
   if (!is.list(e) || is.null(e$node)) {
     sql_duck_uncov()

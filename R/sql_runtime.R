@@ -419,7 +419,7 @@ sql_duck_get_once <- function(eng, con, e, sql, params) {
     }
     idx <- as.integer(substring(sql, m + 1L, m + attr(m, "match.length") - 1L))
     parts <- substring(sql, c(1L, m + attr(m, "match.length")), c(m - 1L, nchar(sql)))
-    if (anyNA(idx) || max(idx) != length(params)) {
+    if (anyNA(idx) || !identical(sort(unique(idx)), seq_along(params))) {
       return(NULL)
     }
   } else {

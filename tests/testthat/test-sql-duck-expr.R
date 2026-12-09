@@ -243,3 +243,57 @@ test_that("operand bounds drop the row check only where results stay finite and 
     )
   }
 })
+
+test_that("IS MISSING of a value never missing keeps the numbering of the items' query", {
+  a <- list(
+    a = tibble::tibble(
+      k = c(1, 5, 5, 2),
+      y = c(1e305, 2, 1e305, 3),
+      x = c(1, 2, 3, 4)
+    )
+  )
+  code <- paste(
+    "proc sql;",
+    "create table b as select k, x + 2 as z from a where (1 / y) is not missing and k = 5;",
+    "quit;"
+  )
+  expect_expr_paths(code, a)
+  r <- expr_run(code, a, TRUE)
+  expect_equal(nrow(r$work$b), 2L)
+})
+
+test_that("nested BETWEEN and ** stop at the size limit at once", {
+  a <- list(a = tibble::tibble(k = c(1, 2, 3), x = c(1, 2, 3)))
+  e <- "x"
+  for (i in 1:12) {
+    e <- paste0("(", e, " between ", i, " and x + 1)")
+  }
+  code <- paste0("proc sql; create table b as select k from a where ", e, "; quit;")
+  t0 <- Sys.time()
+  expect_expr_paths(code, a)
+  expect_lt(as.numeric(Sys.time() - t0, units = "secs"), 15)
+  p <- "x"
+  for (i in 1:12) {
+    p <- paste0("(", p, " ** 2)")
+  }
+  expect_expr_paths(
+    paste0("proc sql; create table b as select k from a where ", p, " > 1; quit;"),
+    a
+  )
+  t1 <- Sys.time()
+  expect_null(expr_route(paste0("create table b as select k from a where ", e), a))
+  expect_lt(as.numeric(Sys.time() - t1, units = "secs"), 2)
+})
+
+test_that("an item with a missing value on a macro line fails loud on both paths", {
+  a <- list(a = tibble::tibble(k = c(1, 2, 2), y = c(1, NA, 3)))
+  code <- paste(
+    "%let n = 2;",
+    "proc sql;",
+    "create table b as select y*&n as z from a where k=2;",
+    "quit;"
+  )
+  for (duck in c(TRUE, FALSE)) {
+    expect_error(expr_run(code, a, duck), class = "sasonr_unsupported")
+  }
+})

@@ -75,6 +75,28 @@ sql_duck_work_src <- function(eng, src) {
   if (is.null(d) || nrow(d) == 0L) NULL else d
 }
 
+# Whether a computed SELECT item of `items` is written on a line with macro
+# references (the lines of its parts).
+sql_duck_items_macro_line <- function(items, eng) {
+  ml <- eng$session$rt$macro_lines
+  if (!length(ml)) {
+    return(FALSE)
+  }
+  lines <- function(x) {
+    if (!is.list(x)) {
+      return(integer())
+    }
+    own <- if (is.numeric(x$line) && length(x$line) == 1L) x$line
+    c(own, unlist(lapply(x, lines), use.names = FALSE))
+  }
+  for (it in items) {
+    if (!isTRUE(it$star) && !identical(it$expr$node, "col") && any(lines(it$expr) %in% ml)) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
 # `pred`: the table read is one a statement waiting for the query of its
 # run creates (sql_duck_defer.R): list(d, lin), its columns (the columns of
 # its root, by name and type) and its lineage.  `defer`: planned for a run
@@ -106,9 +128,12 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   # computed SELECT items: their values come from the query, written with the
   # condition as a computed one (one numbering of the constants, no lineage)
   waiting <- !defer && length(eng$session$sql$pend)
+  # (an item on a line with macro references: the R path fails loud where
+  # it writes a NOTE place there, log_place_check(); it keeps those items)
   proj <- proj &&
     is.null(pred) &&
     !waiting &&
+    !sql_duck_items_macro_line(q$items, eng) &&
     any(vapply(
       q$items,
       function(it) !isTRUE(it$star) && !identical(it$expr$node, "col"),
@@ -245,6 +270,11 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   all_conds <- c(lin$conds, own[new])
   keys <- c(lin$keys, okeys[new])
   csql <- vapply(all_conds, `[[`, "", "sql")
+  # (computed items: the query is numbered as `g$params`, the parameters it
+  # binds; the condition's renumbered text is the lineage key only)
+  if (proj && !is.null(g$sql) && length(csql) == 1L) {
+    csql <- g$sql
+  }
   # (a computed condition with rows its value may not be the R path's on:
   # those rows too, and whether there is one, sql_duck_rows())
   # (each written once, in a query of the table, a computed condition being
