@@ -478,3 +478,41 @@ test_that("SELECT listing, INTO and hybrid non-SQL SELECT items route to DuckDB"
     expect_expr_paths(p, w)
   }
 })
+
+test_that("single-table ORDER BY routes to DuckDB with exact missing order and ties check", {
+  w <- sas_run(
+    paste(
+      "data a;",
+      "  length c $5;",
+      "  id = 3; x = -0;  c = 'b ';  y = 1; output;",
+      "  id = 1; x = .;   c = 'a';   y = 2; output;",
+      "  id = 2; x = .A;  c = 'b';   y = 3; output;",
+      "  id = 2; x = ._;  c = 'a  '; y = 4; output;",
+      "  id = 1; x = 0;   c = 'A';   y = 2; output;",
+      "  id = 4; x = .Z;  c = '';    y = 5; output;",
+      "  id = 5; x = 10;  c = 'ab';  y = 1; output;",
+      "  id = 5; x = 10;  c = 'ab '; y = 1; output;",
+      "run;"
+    )
+  )$work
+  qs <- c(
+    "create table o as select * from a order by x;",
+    "create table o as select * from a order by x desc;",
+    "create table o as select * from a order by c, x desc;",
+    "create table o as select id, x * 2 as z from a order by 2 desc, 1;",
+    "create table o as select id, x * 2 as z from a order by z, id desc;",
+    "create table o as select c, y from a order by id;",
+    "create table o as select * from a where id >= 2 order by c desc, x;",
+    "create table o as select id, x from a where id = 5 order by id;",
+    "create table o as select * from a order by upcase(c), x + y desc;"
+  )
+  for (q in qs) {
+    p <- expr_route(sub(";$", "", q), w)
+    expect_true(isTRUE(p$ordered))
+    expect_expr_paths(paste("proc sql;", q, "quit;"), w)
+  }
+  expect_expr_paths(
+    "proc sort data=a out=as; by id; run; proc sql; create table o as select * from as order by id; quit;",
+    w
+  )
+})

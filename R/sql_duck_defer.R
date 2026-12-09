@@ -67,6 +67,7 @@ sql_duck_defer_check <- function(eng, st) {
       !st$kind %in% c("create_table", "select") ||
       !is.null(eng$sql_opts$inobs) ||
       !is.null(eng$sql_opts$outobs) ||
+      length(q$order) > 0L ||
       !sql_duck_shape(q) ||
       (!is_select && grepl(".", st$table, fixed = TRUE))
   ) {

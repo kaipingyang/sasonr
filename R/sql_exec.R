@@ -1337,11 +1337,14 @@ sql_from_where <- function(q, eng, outer) {
       }
       rel <- sql_rel_rows(rel, keep)
       ctx <- sql_new_rows(ctx, rel)
-    } else if (!is.null(q$sql_duck$proj)) {
-      # (no WHERE: the query gives the values of the computed SELECT items
-      # over all rows, in their order)
+    } else if (!is.null(q$sql_duck$proj) || isTRUE(q$sql_duck$ordered)) {
+      # (no WHERE: the query gives the ordered rows and/or values of computed
+      # SELECT items)
       k <- sql_duck_rows(eng, q$sql_duck, rel)
-      if (!identical(as.vector(k), seq_len(nrow(rel$data)))) {
+      if (isTRUE(q$sql_duck$ordered)) {
+        rel <- sql_rel_rows(rel, k)
+        ctx <- sql_new_rows(ctx, rel)
+      } else if (!identical(as.vector(k), seq_len(nrow(rel$data)))) {
         rlang::abort("internal error: a PROC SQL DuckDB projection does not read every row")
       }
     }
@@ -1785,9 +1788,11 @@ sql_select <- function(q, eng, outer) {
       )) >
         length(unique(g[big]))
   }
-  # ORDER BY keys are computed on the pre-projection rows
+  # ORDER BY keys are computed on the pre-projection rows (unless DuckDB
+  # already returned the rows in exact ORDER BY order)
+  duck_ord <- if (!is.null(q$sql_duck) && isTRUE(q$sql_duck$ordered)) eng$sql_duck_ordered
   okeys <- NULL
-  if (length(order) > 0) {
+  if (length(order) > 0 && is.null(duck_ord)) {
     ctx$allow_alias <- TRUE
     okeys <- lapply(order, function(o) {
       e <- o$expr
@@ -1819,7 +1824,27 @@ sql_select <- function(q, eng, outer) {
     }
     out$ordered <- TRUE
   }
-  if (!is.null(okeys)) {
+  if (!is.null(duck_ord)) {
+    desc <- vapply(order, function(x) isTRUE(x$desc), logical(1))
+    out$ordered <- TRUE
+    stable <- !join_unknown &&
+      !group_order &&
+      !grouped &&
+      !sql_query_has_join(q, eng) &&
+      sql_order_input_sorted(rel, order, desc, ctx, q, duck_ord$r0)
+    if (!stable && nrow(out$data) > 1L) {
+      tie <- duck_ord$tie
+      if (any(tie)) {
+        tmask <- tie | c(tie[-1L], FALSE)
+        gid <- cumsum(!tie)[tmask]
+        nk <- length(unique(gid))
+        rows_t <- sql_key_cols(unname(as.list(vctrs::vec_slice(out$data, tmask))), sum(tmask))
+        out$order_ties_unknown <- vctrs::vec_unique_count(vctrs::vec_cbind(.g = gid, rows_t)) > nk
+      } else {
+        out$order_ties_unknown <- FALSE
+      }
+    }
+  } else if (!is.null(okeys)) {
     desc <- vapply(order, function(x) isTRUE(x$desc), logical(1))
     kd <- as.data.frame(
       stats::setNames(okeys, paste0("k", seq_along(okeys))),

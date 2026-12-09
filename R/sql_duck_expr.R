@@ -56,7 +56,8 @@ sql_duck_where_expr <- function(
   items,
   proj = FALSE,
   single_table = FALSE,
-  yearcutoff = 1940L
+  yearcutoff = 1940L,
+  order_items = NULL
 ) {
   cx <- new.env(parent = emptyenv())
   cx$ref <- ref
@@ -96,18 +97,33 @@ sql_duck_where_expr <- function(
       }
     }
   }
+  # ORDER BY key encodings (optional): each key must be covered without `bad`
+  ord <- NULL
+  if (length(order_items)) {
+    ord <- sql_duck_order_keys(order_items, cx)
+    if (is.null(ord)) {
+      return(NULL)
+    }
+  }
   sel <- unlist(lapply(pi, function(p) p$sql))
-  if (nchar(b %||% "") + nchar(r$bad %||% "") + sum(nchar(sel)) > sql_duck_expr_max) {
+  osql <- if (!is.null(ord)) ord$defs else character()
+  if (
+    nchar(b %||% "") +
+      nchar(r$bad %||% "") +
+      sum(nchar(sel)) +
+      sum(nchar(osql)) >
+      sql_duck_expr_max
+  ) {
     return(NULL)
   }
   if (!cx$dropped) {
     # (every constant is named, those of the condition first)
-    return(list(sql = b, bad = r$bad, params = cx$params, items = pi, nw = nw))
+    return(list(sql = b, bad = r$bad, params = cx$params, items = pi, nw = nw, ord = ord))
   }
   # (the parameters the text names, numbered again in order: a part of a
   # value IS MISSING does not read, or an item not covered, is not in the
   # text)
-  txt <- c(b %||% "", r$bad %||% "", sel)
+  txt <- c(b %||% "", r$bad %||% "", sel, osql)
   used <- unique(as.integer(unlist(regmatches(txt, gregexpr("(?<=\\$)[0-9]+", txt, perl = TRUE)))))
   used <- sort(used)
   if (!identical(used, seq_along(cx$params))) {
@@ -139,9 +155,63 @@ sql_duck_where_expr <- function(
         k <- k + nn
       }
     }
+    if (!is.null(ord) && length(osql)) {
+      ord$defs[] <- txt[k + seq_len(length(osql))]
+    }
     cx$params <- cx$params[used]
   }
-  list(sql = b, bad = r$bad, params = cx$params, items = pi, nw = NULL)
+  list(sql = b, bad = r$bad, params = cx$params, items = pi, nw = NULL, ord = ord)
+}
+
+# Build SAS-ordered DuckDB sort-key definitions, ORDER BY clause, and adjacent-
+# row tie equality predicate for `order_items` (list of list(expr, desc)).
+sql_duck_order_keys <- function(order_items, cx) {
+  defs <- character()
+  spec <- character()
+  eqs <- character()
+  for (k in seq_along(order_items)) {
+    oi <- order_items[[k]]
+    x <- tryCatch(sql_duck_x(oi$expr, cx), sql_duck_uncovered = function(c) NULL)
+    if (is.null(x) || !is.null(x$bad)) {
+      return(NULL)
+    }
+    dir <- if (isTRUE(oi$desc)) " DESC" else ""
+    if (x$t == "chr") {
+      nm <- paste0("_ok", k)
+      defs <- c(defs, stats::setNames(x$s, nm))
+      spec <- c(spec, paste0(nm, dir))
+      eqs <- c(eqs, sprintf("(%1$s = lag(%1$s) OVER _w)", nm))
+    } else {
+      x <- sql_duck_num(x)
+      if (is.null(x$mc)) {
+        nm <- paste0("_ok", k)
+        defs <- c(defs, stats::setNames(sprintf("((%s) + 0.0)", x$v), nm))
+        spec <- c(spec, paste0(nm, dir))
+        eqs <- c(eqs, sprintf("(%1$s = lag(%1$s) OVER _w)", nm))
+      } else {
+        mnm <- paste0("_om", k)
+        vnm <- paste0("_ok", k)
+        mexpr <- if (identical(x$mc, paste0(x$m, " IS NOT NULL"))) {
+          sprintf("coalesce(%s, 100)", x$m)
+        } else {
+          sprintf("(CASE WHEN %s THEN %s ELSE 100 END)", x$mc, x$m)
+        }
+        vexpr <- sprintf("(CASE WHEN %s THEN 0.0 ELSE (%s) + 0.0 END)", x$mc, x$v)
+        defs <- c(defs, stats::setNames(c(mexpr, vexpr), c(mnm, vnm)))
+        spec <- c(spec, paste0(mnm, dir), paste0(vnm, dir))
+        eqs <- c(
+          eqs,
+          sprintf("(%1$s = lag(%1$s) OVER _w)", mnm),
+          sprintf("(%1$s = lag(%1$s) OVER _w)", vnm)
+        )
+      }
+    }
+  }
+  list(
+    defs = defs,
+    spec = paste(c(spec, "r0"), collapse = ", "),
+    tie = sprintf("coalesce((%s), FALSE)", paste(eqs, collapse = " AND "))
+  )
 }
 
 # Text `sql` with the parameters $<k> of `params` it names only, numbered
