@@ -1,11 +1,5 @@
 # sasonr (development version)
 
-## sasonr 0.1.0.9027
-
-Internal changes only.
-
-## sasonr (development version)
-
 ### Breaking changes
 
 * PROC SQL queries without ORDER BY whose row order is not known now fail
@@ -21,6 +15,10 @@ Internal changes only.
   SELECT alias groups by the column in every query. A grouped query with a
   WHERE clause, data set options or `COUNT(DISTINCT ...)` grouped by the
   aliased item before.
+
+## sasonr 0.1.0.9027
+
+Internal changes only.
 
 ## sasonr 0.1.0.9026
 
