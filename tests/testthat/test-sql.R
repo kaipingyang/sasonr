@@ -1173,7 +1173,7 @@ test_that("a statement does not look at the WORK members when no library is assi
 })
 
 test_that("a missing constant and a zero-length operand give zero rows, not an NA condition", {
-  withr::local_options(sasonr.sql_duck = FALSE, sasonr.strict = FALSE)
+  withr::local_options(sasonr.strict = FALSE)
   w <- list(a = tibble::tibble(x = c(1, 2), k = c(1, 2)))
   for (item in c(".A - (k / 1)", ".A + k", ".A * k", ".A / k", "mod(.A, k)")) {
     r <- sas_run(

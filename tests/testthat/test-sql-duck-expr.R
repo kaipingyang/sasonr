@@ -1,23 +1,23 @@
 # PROC SQL computed WHERE conditions and SELECT items in DuckDB
-# (R/sql_duck_expr.R) give the results of the R path byte for byte: data,
-# attributes, row order, log, conditions.
+# (R/sql_duck_expr.R) give the expected results byte for byte: data,
+# attributes, row order, log, conditions (helper-sql-expected.R).
 
-expr_run <- function(code, work, duck = TRUE) {
-  withr::local_options(sasonr.sql_duck = duck, sasonr.step_notes = TRUE)
+expr_run <- function(code, work) {
+  withr::local_options(sasonr.step_notes = TRUE)
   r <- suppressWarnings(sas_run(code, work = work))
   r$translation <- NULL
   r
 }
 
-# the two paths, compared as serialized bytes (-0, NaN payloads, encodings);
-# an error by its class and message
+# the result and the expected one, compared as serialized bytes (-0, NaN
+# payloads, encodings); an error by its class and message
 expect_expr_paths <- function(code, work) {
-  run <- function(duck) {
-    tryCatch(expr_run(code, work, duck), error = function(e) c(class(e)[1], conditionMessage(e)))
-  }
   for (strict in c(TRUE, FALSE)) {
     withr::local_options(sasonr.strict = strict)
-    expect_identical(serialize(unclass(run(TRUE)), NULL), serialize(unclass(run(FALSE)), NULL))
+    cnd <- function(e) c(class(e)[1], conditionMessage(e))
+    r0 <- tryCatch(sql_expected("sql-duck-expr", list(code, work, strict)), error = cnd)
+    r1 <- tryCatch(expr_run(code, work), error = cnd)
+    expect_identical(serialize(unclass(r1), NULL), serialize(unclass(r0), NULL))
   }
 }
 
@@ -30,11 +30,23 @@ expr_route <- function(sql, work) {
 
 expr_table <- function(n, seed = 1) {
   set.seed(seed)
-  nums <- c(0, -0, 1, -1, 2.5, 1e3, NA, sas_missing(".A"), sas_missing(".Z"), sas_missing("._"), 3)
+  nums <- c(
+    0,
+    sql_neg0,
+    1,
+    -1,
+    2.5,
+    1e3,
+    NA,
+    sas_missing(".A"),
+    sas_missing(".Z"),
+    sas_missing("._"),
+    3
+  )
   tibble::tibble(
     k = as.double(sample(1:6, n, TRUE)),
     x = sample(nums, n, TRUE),
-    y = sample(c(-0, 0, 1, 2, NA), n, TRUE),
+    y = sample(c(sql_neg0, 0, 1, 2, NA), n, TRUE),
     c = sample(c("", " ", "a", "a ", "ab", "ab  ", "b", "A", "a b", "~"), n, TRUE),
     d = sample(c("u", "v ", "w"), n, TRUE)
   )
@@ -70,9 +82,10 @@ test_that("computed conditions and SELECT items are routed to DuckDB", {
   expect_true(routed("create table b as select * from a where c eqt 'a' or x > 1"))
   expect_true(routed("create table b as select * from a where x ** 2 > 1"))
   # not covered: MONOTONIC, character condition, type mismatch, summary
-  # functions, unresolved CALCULATED, uncovered WHERE function
+  # functions, unresolved CALCULATED (a WHERE function without a DuckDB form
+  # is evaluated in R, sql_duck_rcol())
   expect_false(routed("create table b as select monotonic() as m from a where x > 1"))
-  expect_false(routed("create table b as select * from a where put(x, 8.2) = '1'"))
+  expect_true(routed("create table b as select * from a where put(x, 8.2) = '1'"))
   expect_false(routed("create table b as select * from a where c"))
   expect_false(routed("create table b as select * from a where x > 'a' or y = 1"))
   expect_false(routed("create table b as select sum(x) as s from a where x > 1"))
@@ -224,7 +237,7 @@ test_that("the SQL of a computed condition is linear in its parts", {
 })
 
 test_that("operand bounds drop the row check only where results stay finite and normal", {
-  b <- sql_duck_bounds(c(0, -0, 2, -5, NA, sas_missing(".A"), 1e-3))
+  b <- sql_duck_bounds(c(0, sql_neg0, 2, -5, NA, sas_missing(".A"), 1e-3))
   expect_identical(unname(b), c(5, 1e-3, 1))
   expect_true(sql_duck_bd_ok(sql_duck_bd_op("*", b, b)))
   expect_true(sql_duck_bd_ok(sql_duck_bd_op("+", b, b)))
@@ -261,7 +274,7 @@ test_that("IS MISSING of a value never missing keeps the numbering of the items'
     "quit;"
   )
   expect_expr_paths(code, a)
-  r <- expr_run(code, a, TRUE)
+  r <- expr_run(code, a)
   expect_equal(nrow(r$work$b), 2L)
 })
 
@@ -284,7 +297,10 @@ test_that("nested BETWEEN and ** stop at the size limit at once", {
     a
   )
   t1 <- Sys.time()
-  expect_null(expr_route(paste0("create table b as select k from a where ", e), a))
+  # (the part beyond the limit is evaluated in R, sql_duck_rcol())
+  expect_true(
+    length(expr_route(paste0("create table b as select k from a where ", e), a)$rcols) > 0L
+  )
   # (writing the whole tree at depth 12 takes about 25 s; the margin leaves
   # room for a loaded machine)
   expect_lt(as.numeric(Sys.time() - t1, units = "secs"), 10)
@@ -298,9 +314,7 @@ test_that("an item with a missing value on a macro line fails loud on both paths
     "create table b as select y*&n as z from a where k=2;",
     "quit;"
   )
-  for (duck in c(TRUE, FALSE)) {
-    expect_error(expr_run(code, a, duck), class = "sasonr_unsupported")
-  }
+  expect_error(expr_run(code, a), class = "sasonr_unsupported")
 })
 
 test_that("||, LIKE, CONTAINS and truncated comparisons match the R path", {
@@ -479,7 +493,7 @@ test_that("SELECT listing, INTO and hybrid non-SQL SELECT items route to DuckDB"
   }
 })
 
-test_that("single-table ORDER BY without DISTINCT stays on R while matching semantics", {
+test_that("single-table ORDER BY without DISTINCT runs in DuckDB with SAS order semantics", {
   w <- sas_run(
     paste(
       "data a;",
@@ -507,7 +521,7 @@ test_that("single-table ORDER BY without DISTINCT stays on R while matching sema
     "create table o as select * from a order by upcase(c), x + y desc;"
   )
   for (q in qs) {
-    expect_null(expr_route(sub(";$", "", q), w))
+    expect_true(isTRUE(expr_route(sub(";$", "", q), w)$ordered), label = q)
     expect_expr_paths(paste("proc sql;", q, "quit;"), w)
   }
   expect_expr_paths(
@@ -519,7 +533,7 @@ test_that("single-table ORDER BY without DISTINCT stays on R while matching sema
 test_that("single-table SELECT DISTINCT routes to DuckDB with exact -0, blank, and missing parity", {
   w <- list(
     a = tibble::tibble(
-      x = c(-0.0, 0.0, NA, sas_missing(".A"), sas_missing("._"), NA, 1, 1, 2, -0.0),
+      x = c(sql_neg0, 0.0, NA, sas_missing(".A"), sas_missing("._"), NA, 1, 1, 2, sql_neg0),
       c = c("a ", "a", "b", "b ", "b", "b", "x", "x ", "y", "a"),
       k = c(10, 20, 30, 40, 50, 60, 70, 80, 90, 100)
     )

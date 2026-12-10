@@ -1,17 +1,24 @@
-# PROC SQL statements routed to DuckDB (R/sql_duck.R) give the results of the
-# R path byte for byte: data, attributes, row order, log, macro variables.
+# PROC SQL statements routed to DuckDB (R/sql_duck.R) give the expected
+# results byte for byte: data, attributes, row order, log, macro variables
+# (fixtures/sql_expected/, helper-sql-expected.R).
 
-duck_run <- function(code, work, duck = TRUE, session = NULL) {
-  withr::local_options(sasonr.sql_duck = duck, sasonr.step_notes = TRUE)
+duck_run <- function(code, work, session = NULL) {
+  withr::local_options(sasonr.step_notes = TRUE)
   r <- suppressWarnings(sas_run(code, work = work, session = session))
   r$translation <- NULL
   r
 }
 
-# the two paths, compared as serialized bytes (-0, NaN payloads, encodings)
+# the expected result of a program
+duck_expected <- function(code, work) {
+  sql_expected("sql-duck", list(code, work, getOption("sasonr.strict")))
+}
+
+# the result and the expected one, compared as serialized bytes (-0, NaN
+# payloads, encodings)
 expect_same_paths <- function(code, work) {
-  r0 <- tryCatch(duck_run(code, work, duck = FALSE), error = conditionMessage)
-  r1 <- tryCatch(duck_run(code, work, duck = TRUE), error = conditionMessage)
+  r0 <- tryCatch(duck_expected(code, work), error = conditionMessage)
+  r1 <- tryCatch(duck_run(code, work), error = conditionMessage)
   expect_identical(serialize(unclass(r1), NULL), serialize(unclass(r0), NULL))
 }
 
@@ -27,7 +34,7 @@ duck_table <- function(n, seed = 1) {
   set.seed(seed)
   nums <- c(
     0,
-    -0,
+    sql_neg0,
     1,
     -1,
     2.5,
@@ -42,7 +49,7 @@ duck_table <- function(n, seed = 1) {
   chrs <- c("", " ", "a", "a ", "ab", "ab  ", " a", "b", "A", "zz", "a b", "~")
   tibble::tibble(
     x = sample(nums, n, TRUE),
-    y = sample(c(-0, 0, 1, 2), n, TRUE),
+    y = sample(c(sql_neg0, 0, 1, 2), n, TRUE),
     c = sample(chrs, n, TRUE),
     d = sample(c("u", "v ", "w"), n, TRUE)
   )
@@ -65,30 +72,123 @@ test_that("the covered shape is routed to DuckDB, the others to the R path", {
   expect_true(routed("create table b as select * from a where x > '01jan2020'd"))
   expect_true(routed("create table b as select * from a where c =: 'a'"))
   expect_true(routed("create table b as select * from a where c = 'a' || 'b'"))
-  expect_false(routed("create table b as select * from a where x > 1 order by x"))
+  expect_true(routed("create table b as select * from a where x > 1 order by x"))
   expect_true(routed("create table b as select distinct x from a where x > 1"))
   expect_false(routed("create table b as select a.* from a where x > 1"))
   expect_true(routed("create table b as select * from a(where=(x > 1)) where x > 1"))
-  expect_false(routed(paste0("create table b as select * from a where c = '", "\u00e9", "'")))
+  expect_true(routed(paste0("create table b as select * from a where c = '", "\u00e9", "'")))
   expect_false(routed("create table b as select * from a where c > 1"))
   expect_false(routed("create table b as select * from nosuch where x > 1"))
   expect_false(routed("create table b as select * from a where nosuch > 1"))
+})
+
+test_that("a character NA is the blank value in DuckDB", {
+  info <- sql_duck_col_info(c("a", NA, " ", "b "))
+  expect_true(info$ok)
+  expect_identical(info$vec, c("a", "", "", "b"))
+  expect_true(info$has_blank)
+  a <- list(a = tibble::tibble(k = 1:5 + 0, c = c("b", NA, "", "a", NA)))
+  run <- function(where) {
+    code <- sprintf("proc sql; create table b as select k from a where %s; quit;", where)
+    expect_identical(duck_route_of(code, a)$kind, "where")
+    duck_run(code, a)$work$b$k
+  }
+  expect_identical(run("c = ''"), c(2, 3, 5))
+  expect_identical(run("c is missing"), c(2, 3, 5))
+  expect_identical(run("c < 'a'"), c(2, 3, 5))
+  expect_identical(run("c >= 'a'"), c(1, 4))
+  code <- "proc sql; create table b as select k from a order by c, k; quit;"
+  expect_identical(duck_run(code, a)$work$b$k, c(2, 3, 5, 4, 1))
+})
+
+test_that("UTF-8 values are compared and ordered by their bytes in DuckDB", {
+  e <- "\u00e9"
+  info <- sql_duck_col_info(c("a", e, "z"))
+  expect_true(info$ok)
+  expect_true(info$wide)
+  expect_false(sql_duck_col_info(c("a", "z"))$wide)
+  a <- list(a = tibble::tibble(k = 1:4 + 0, c = c("z", e, "a", paste0(e, "t"))))
+  run <- function(sql, routed = TRUE) {
+    code <- paste0("proc sql; ", sql, "; quit;")
+    expect_identical(!is.null(duck_route_of(code, a)), routed, label = sql)
+    duck_run(code, a)$work$b
+  }
+  # (the first byte of U+00E9 in UTF-8, 0xC3, is above every ASCII byte)
+  expect_identical(run("create table b as select k from a where c > 'z'")$k, c(2, 4))
+  expect_identical(run(paste0("create table b as select k from a where c = '", e, "'"))$k, 2)
+  expect_identical(
+    run("create table b as select k from a where k > 0 order by c")$k,
+    c(3, 1, 2, 4)
+  )
+  expect_identical(
+    run(paste0("create table b as select k from a where c contains '", e, "'"))$k,
+    c(2, 4)
+  )
+  # (an item that counts characters is evaluated in R)
+  b <- run("create table b as select k, upcase(c) as u from a where k > 1")
+  expect_identical(b$u, c("\u00c9", "A", "\u00c9T"))
+  # (a part of a condition that counts characters is evaluated in R)
+  sel <- function(w) {
+    p <- duck_route_of(sprintf("proc sql; create table b as select k from a where %s; quit;", w), a)
+    expect_length(p$rcols, 1L)
+    run(sprintf("create table b as select k from a where %s", w))$k
+  }
+  expect_identical(sel("length(c) = 2"), 2)
+  expect_identical(sel("upcase(c) = 'A'"), 3)
+  # (C is padded to its length, 3, before the concatenation)
+  expect_identical(sel("c || 'x' = 'ax'"), numeric())
+  # (in R, LIKE and truncated comparisons of UTF-8 text fail loud)
+  for (w in c("c like 'a%'", "c eqt 'a'")) {
+    code <- sprintf("proc sql; create table b as select k from a where %s; quit;", w)
+    expect_error(duck_run(code, a), class = "sasonr_unsupported", label = w)
+  }
+})
+
+test_that("parts of a WHERE condition without a DuckDB form are evaluated in R", {
+  a <- list(
+    a = tibble::tibble(k = 1:5 + 0, x = c(1, 22, NA, 4, 15), c = c("a1", "b2", "x", "", "zz"))
+  )
+  run <- function(w, n = 1L) {
+    code <- sprintf("proc sql; create table b as select k from a where %s; quit;", w)
+    p <- duck_route_of(code, a)
+    expect_identical(p$kind, "where", label = w)
+    expect_length(p$rcols, n)
+    duck_run(code, a)$work$b$k
+  }
+  expect_identical(run("put(x, 3.) = '  1'"), 1)
+  # (a missing value is lower than any number)
+  expect_identical(run("put(x, 2.) = '22' or x < 2"), c(1, 2, 3))
+  expect_identical(run("put(x, 2.) = '22' or put(k, 1.) = '5'", 2L), c(2, 5))
+  # (the frame of the values is released after the statement)
+  s <- sas_session(a)
+  withr::defer(sas_session_close(s))
+  suppressWarnings(sas_run(
+    "proc sql; create table b as select k from a where put(x, 3.) = '  1'; quit;",
+    session = s
+  ))
+  expect_false(any(startsWith(DBI::dbListTables(s$sql$con), "sasonr_rx_")))
+  # (subqueries keep the R path)
+  expect_null(duck_route_of(
+    "proc sql; create table b as select k from a where k in (select k from a where x > 5); quit;",
+    a
+  ))
+})
+
+test_that("the removed option sasonr.sql_duck does not change the route", {
+  a <- list(a = tibble::tibble(x = c(1, 2, 3)))
+  code <- "proc sql; create table b as select * from a where x > 1; quit;"
   withr::local_options(sasonr.sql_duck = FALSE)
-  expect_false(routed("create table b as select * from a where x > 1"))
+  expect_identical(duck_route_of(code, a)$kind, "where")
 })
 
 test_that("columns the encoding does not cover keep the R path", {
-  bad <- list(
-    tibble::tibble(c = c("a", "a\001", "b")),
-    tibble::tibble(c = c("a", "\u00e9", "b"))
-  )
-  for (t in bad) {
-    expect_null(duck_route_of(
-      "proc sql; create table b as select * from a where c > 'a'; quit;",
-      list(a = t)
-    ))
-  }
-  expect_false(sql_duck_col_info(c("a", NA))$ok)
+  expect_null(duck_route_of(
+    "proc sql; create table b as select * from a where c > 'a'; quit;",
+    list(a = tibble::tibble(c = c("a", "a\001", "b")))
+  ))
+  latin <- "\xe9"
+  Encoding(latin) <- "latin1"
+  expect_false(sql_duck_col_info(c("a", latin))$ok)
   expect_false(sql_duck_chr_ok("\xe9"))
   expect_null(duck_route_of(
     "proc sql; create table b as select * from a where x > 1; quit;",
@@ -187,10 +287,9 @@ test_that("a dropped or replaced table is unregistered and read again", {
     session = s
   )
   expect_identical(r$work$b$x, 5)
-  r0 <- duck_run(
+  r0 <- duck_expected(
     "data a; x = 5; c = 'q'; output; x = -1; output; run; proc sql; create table b as select * from a where x > 0; quit;",
-    list(),
-    duck = FALSE
+    list()
   )
   expect_identical(r$work$b, r0$work$b)
 })
@@ -253,7 +352,7 @@ test_that("sessions share the DuckDB database, not their registrations", {
   expect_identical(r2b$work$b, r2$work$b)
   expect_identical(
     r2$work$b,
-    duck_run(code, list(a = duck_table(30, seed = 2)), duck = FALSE)$work$b
+    duck_expected(code, list(a = duck_table(30, seed = 2)))$work$b
   )
 })
 
@@ -321,7 +420,7 @@ test_that("a replaced registration is released by the sweeps", {
 
 join_tables <- function(n1, n2, seed = 1, uniq = FALSE) {
   set.seed(seed)
-  knum <- c(0, -0, 1, 2, 3, NA, sas_missing(".A"), sas_missing("._"), 2.5)
+  knum <- c(0, sql_neg0, 1, 2, 3, NA, sas_missing(".A"), sas_missing("._"), 2.5)
   kchr <- c("a", "a ", "b", "", " ", "ab", "c  ", "zz")
   mk <- function(n) {
     k <- if (uniq && n <= length(knum)) sample(knum, n) else sample(knum, n, TRUE)
@@ -419,7 +518,7 @@ test_that("joins in the SAS order of their rows match the R path", {
   # by its keys, each with and without the data part of the rule holding
   a <- tibble::tibble(k = c(3, 1, NA, 2, sas_missing(".A")), c = c("b", "a ", "", "c", "d"))
   b <- tibble::tibble(
-    k = c(2, 9, 1, sas_missing(".A"), 3, 7, -0, NA),
+    k = c(2, 9, 1, sas_missing(".A"), 3, 7, sql_neg0, NA),
     w = as.double(1:8),
     x = c("p", "q", "r", "s", "t", "u", "v", "w")
   )
@@ -449,7 +548,7 @@ chain_tables <- function(seed) {
   set.seed(seed)
   mk <- function(n) {
     tibble::tibble(
-      k = sample(c(0, -0, 1, 2, NA, sas_missing(".A")), n, TRUE),
+      k = sample(c(0, sql_neg0, 1, 2, NA, sas_missing(".A")), n, TRUE),
       c = sample(c("a", "a ", "b", "", "zz"), n, TRUE),
       v = sample(c(1, 5, 20, NA, sas_missing(".B")), n, TRUE),
       s = sample(c("N", "Y", ""), n, TRUE)
@@ -673,7 +772,7 @@ test_that("the first query of a table, read as a relation, gives the rows of a r
   # constants of every kind the conditions bind: doubles that need 17
   # digits, negative zero, a quote in a character constant
   a <- tibble::tibble(
-    x = c(0.1, 1 / 3, -0, 0, 1e300, 2^-1000, NA, 5),
+    x = c(0.1, 1 / 3, sql_neg0, 0, 1e300, 2^-1000, NA, 5),
     c = c("it's", "a", "b ", "it's", "", "c", "a", "z")
   )
   conds <- c(
@@ -696,7 +795,7 @@ test_that("the first query of a table, read as a relation, gives the rows of a r
     expect_true(s$sql$reg$a$on_duck)
     sas_session_close(s)
     expect_identical(once$work$b, again$work$b, label = cnd)
-    expect_identical(once$work$b, duck_run(code, list(a = a), duck = FALSE)$work$b, label = cnd)
+    expect_identical(once$work$b, duck_expected(code, list(a = a))$work$b, label = cnd)
   }
 })
 
@@ -829,7 +928,7 @@ test_that("a lineage ends when its first table is replaced, or after its longest
     "proc sql; create table t2 as select * from t1 where y > 0; quit;"
   )
   r1 <- duck_run(code, list(), session = s)
-  r0 <- duck_run(paste(first, code), list(a = a), duck = FALSE)
+  r0 <- duck_expected(paste(first, code), list(a = a))
   expect_identical(serialize(r1$work$t2, NULL), serialize(r0$work$t2, NULL))
   expect_null(s$sql$reg$t1$lin)
   expect_false(is.null(s$sql$reg$t1$phys))
@@ -1023,7 +1122,7 @@ test_that("the SQL of a condition is cached by column encoding, operator and con
   }
   cases <- list(
     list(list(op = ">", value = 0), num),
-    list(list(op = ">", value = -0), num),
+    list(list(op = ">", value = sql_neg0), num),
     # the same column once it has missing values: ranks in m1
     list(list(op = ">", value = 0), modifyList(num, list(mc = TRUE))),
     list(list(op = "<", value = 0), modifyList(num, list(mc = TRUE))),
@@ -1050,7 +1149,7 @@ test_that("the SQL of a condition is cached by column encoding, operator and con
 test_that("a condition repeated over a lineage is kept once, constants compared exactly", {
   k <- function(sql, ...) sql_duck_cond_key(list(sql = sql, params = list(...)))
   expect_identical(k("c1 > ?", 1), k("c1 > ?", 1))
-  expect_false(identical(k("c1 > ?", 0), k("c1 > ?", -0)))
+  expect_false(identical(k("c1 > ?", 0), k("c1 > ?", sql_neg0)))
   expect_false(identical(k("c1 > ?", 0.3), k("c1 > ?", 0.1 + 0.2)))
   expect_false(identical(k("c1 = ?", "a"), k("c1 = ?", "a ")))
 })

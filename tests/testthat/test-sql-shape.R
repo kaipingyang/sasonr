@@ -226,20 +226,13 @@ test_that("statements routed to DuckDB finish without the R relational code", {
     kinds <- character()
     rm(list = ls(calls), envir = calls)
     r <- withr::with_options(
-      list(sasonr.sql_duck = TRUE, sasonr.strict = FALSE),
+      list(sasonr.strict = FALSE),
       suppressWarnings(sas_run(paste0("proc sql noprint; ", p, "; quit;"), work = shape_work()))
     )
     expect_false(identical(kinds, "R"), label = p)
     expect_identical(as.list(calls), list(), label = p)
     expect_true(startsWith(p, "select") || is.data.frame(r$work$o), label = p)
   }
-  # the R path, for comparison, does use it
-  rm(list = ls(calls), envir = calls)
-  withr::with_options(
-    list(sasonr.sql_duck = FALSE),
-    sas_run("proc sql; create table o as select distinct k, c from a; quit;", work = shape_work())
-  )
-  expect_identical(calls$sql_select_distinct_r, 1L)
 })
 
 test_that("a GROUP BY column named like an alias groups by the column on both paths", {
@@ -253,15 +246,12 @@ test_that("a GROUP BY column named like an alias groups by the column on both pa
   )
   for (p in progs) {
     code <- paste0("proc sql; ", p, "; quit;")
-    run <- function(duck) {
-      withr::with_options(list(sasonr.sql_duck = duck, sasonr.strict = FALSE), {
-        r <- suppressWarnings(sas_run(code, work = w))
-        r$translation <- NULL
-        r
-      })
-    }
-    r0 <- run(FALSE)
-    r1 <- run(TRUE)
+    r0 <- sql_expected("sql-shape", list(code, w))
+    r1 <- withr::with_options(list(sasonr.strict = FALSE), {
+      r <- suppressWarnings(sas_run(code, work = w))
+      r$translation <- NULL
+      r
+    })
     expect_identical(serialize(r1, NULL), serialize(r0, NULL), label = p)
     # the query remerges: one row per input row
     expect_identical(nrow(r1$work$o), 5L)

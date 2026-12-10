@@ -206,7 +206,7 @@ sql_duck_route_chain <- function(eng, q) {
           sv <- side_var(x)
           r <- ref(sv$side, sv$var)
           if (r$info$kind == "char") {
-            sql_duck_ref_chr(r$col)
+            sql_duck_ref_chr(r$col, wide = isTRUE(r$info$wide))
           } else {
             sql_duck_ref_num(
               r$col,
@@ -315,7 +315,9 @@ sql_duck_where_sql <- function(e, side_var, ref, params) {
     if (length(v) != 1L || is.character(v) != (r$info$kind == "char")) {
       return(NULL)
     }
-    if (if (is.character(v)) !sql_duck_chr_ok(v) else !is.double(v) || has_subnormal(v)) {
+    if (
+      if (is.character(v)) !sql_duck_chr_ok(v, wide = TRUE) else !is.double(v) || has_subnormal(v)
+    ) {
       return(NULL)
     }
     sql_duck_cond_sql(list(op = op, value = v), r$info, params, col = r$col, mc = r$mc)

@@ -1,7 +1,7 @@
 # Single-table GROUP BY and exact summary functions in DuckDB (R/sql_duck_group.R)
 
-group_run <- function(code, work, duck = TRUE, strict = TRUE) {
-  withr::local_options(sasonr.sql_duck = duck, sasonr.strict = strict, sasonr.step_notes = TRUE)
+group_run <- function(code, work, strict = TRUE) {
+  withr::local_options(sasonr.strict = strict, sasonr.step_notes = TRUE)
   r <- suppressWarnings(sas_run(code, work = work))
   r$translation <- NULL
   r
@@ -9,8 +9,11 @@ group_run <- function(code, work, duck = TRUE, strict = TRUE) {
 
 expect_group_same <- function(code, work) {
   for (strict in c(TRUE, FALSE)) {
-    r0 <- tryCatch(group_run(code, work, FALSE, strict), error = conditionMessage)
-    r1 <- tryCatch(group_run(code, work, TRUE, strict), error = conditionMessage)
+    r0 <- tryCatch(
+      sql_expected("sql-duck-group", list(code, work, strict)),
+      error = conditionMessage
+    )
+    r1 <- tryCatch(group_run(code, work, strict), error = conditionMessage)
     expect_identical(serialize(r1, NULL), serialize(r0, NULL))
   }
 }
@@ -34,13 +37,13 @@ test_that("single-table GROUP BY and exact summary functions route to DuckDB and
         sas_missing(".A"),
         sas_missing(".A"),
         sas_missing("._"),
-        -0.0,
+        sql_neg0,
         0.0,
         2,
         1
       ),
       c = c("a", "a ", "b", "b ", "c", "d", "d ", "e", "z", "z ", "", "a"),
-      x = c(10, 20, -5, NA, 7, sas_missing(".A"), 3, 4, -0.0, 0.0, 10, 10),
+      x = c(10, 20, -5, NA, 7, sas_missing(".A"), 3, 4, sql_neg0, 0.0, 10, 10),
       s = c("foo", "bar ", "baz", "", "  ", "AB", "AA", "xy", "m", "M", "baz", "foo")
     )
   )
@@ -64,12 +67,16 @@ test_that("single-table GROUP BY and exact summary functions route to DuckDB and
     "proc sql noprint; select count(distinct c) into :nc from a where g is not missing; quit; %put &nc;",
     w
   )
-  # unfiltered GROUP BY without COUNT(DISTINCT), remerge, and floating-point
-  # moment summaries stay on the R path
-  expect_null(group_route(
-    "create table o as select g, count(*) as n, min(x) as mn from a group by g",
-    w
-  ))
+  # an unfiltered GROUP BY routes too; remerge and floating-point moment
+  # summaries stay on the R path
+  q <- "create table o as select g, count(*) as n, min(x) as mn from a group by g"
+  expect_identical(group_route(q, w)$kind, "group")
+  o <- group_run(paste0("proc sql; ", q, "; quit;"), w)$work$o
+  # (groups ._ . .A 0 1 2)
+  expect_identical(sas_miss_code(o$g[1:3]), c(0L, 1L, 2L))
+  expect_identical(o$g[4:6], c(0, 1, 2))
+  expect_identical(o$n, c(1, 1, 2, 2, 3, 3))
+  expect_equal(o$mn, c(4, 7, 3, 0, 10, -5))
   expect_null(group_route("create table o as select g, x, max(x) as mx from a group by g", w))
   expect_null(group_route("create table o as select g, sum(x) as sx from a group by g", w))
   expect_group_same(
@@ -94,16 +101,29 @@ test_that("GROUP BY on an expression with CASE or non-key column remerges on the
     expect_null(group_route(q, w))
     expect_group_same(paste0("proc sql; ", q, "; quit;"), w)
   }
-  r <- group_run(paste0("proc sql; ", q1, "; quit;"), w, duck = TRUE, strict = TRUE)
+  r <- group_run(paste0("proc sql; ", q1, "; quit;"), w, strict = TRUE)
   expect_identical(nrow(r$work$g), 5L)
 })
 
 test_that("GROUP BY and whole-table summaries with FROM options or INOBS match R without WHERE", {
   w <- list(
     a = tibble::tibble(
-      g = c(1, 1, 2, 2, NA, sas_missing(".A"), sas_missing(".A"), sas_missing("._"), -0, 0, 2, 1),
+      g = c(
+        1,
+        1,
+        2,
+        2,
+        NA,
+        sas_missing(".A"),
+        sas_missing(".A"),
+        sas_missing("._"),
+        sql_neg0,
+        0,
+        2,
+        1
+      ),
       c = c("a", "a ", "b", "b ", "c", "d", "d ", "e", "z", "z ", "", "a"),
-      x = c(10, 20, -5, NA, 7, sas_missing(".A"), 3, 4, -0, 0, 10, 10),
+      x = c(10, 20, -5, NA, 7, sas_missing(".A"), 3, 4, sql_neg0, 0, 10, 10),
       s = c("foo", "bar ", "baz", "", " ", "AB", "AA", "xy", "m", "M", "baz", "foo")
     )
   )
@@ -131,4 +151,71 @@ test_that("GROUP BY and whole-table summaries with FROM options or INOBS match R
     )$kind,
     "group"
   )
+})
+
+test_that("HAVING and ORDER BY of a grouped query run in its DuckDB query", {
+  w <- list(
+    a = tibble::tibble(
+      g = c(1, 1, 2, 2, NA, 3, 3, 3, sql_neg0),
+      c = c("a", "b", "a", "c", "d", "", "x", "y", "q"),
+      x = c(1, 2, 3, NA, 5, 6, 7, 8, 1)
+    )
+  )
+  run <- function(q, having = FALSE, ordered = FALSE) {
+    p <- group_route(q, w)
+    expect_identical(p$kind, "group", label = q)
+    expect_identical(isTRUE(p$having), having, label = q)
+    expect_identical(isTRUE(p$ordered), ordered, label = q)
+    as.list(group_run(paste0("proc sql; ", q, "; quit;"), w, strict = TRUE)$work$o)
+  }
+  o <- run("create table o as select g, count(*) as n from a group by g having count(*) >= 2", TRUE)
+  expect_identical(o, list(g = c(1, 2, 3), n = c(2, 2, 3)))
+  o <- run("create table o as select g, count(*) as n from a group by g having n >= 2", TRUE)
+  expect_identical(o$g, c(1, 2, 3))
+  o <- run(
+    "create table o as select g, count(*) as n from a group by g having calculated n > 2",
+    TRUE
+  )
+  expect_identical(o$g, 3)
+  o <- run("create table o as select g, max(c) as mc from a group by g having max(c) > 'b'", TRUE)
+  expect_identical(o$mc, c("d", "q", "c", "y"))
+  o <- run(
+    "create table o as select g, min(x) as mn from a group by g having mn > 1 or g is missing",
+    TRUE
+  )
+  expect_identical(o$mn, c(5, 3, 6))
+  o <- run("create table o as select g, count(*) as n from a group by g having g > 1", TRUE)
+  expect_identical(o$g, c(2, 3))
+  o <- run("create table o as select count(*) as n from a having n > 100", TRUE)
+  expect_identical(o$n, numeric())
+  o <- run("create table o as select count(*) as n from a where x > 100 having n = 0", TRUE)
+  expect_identical(o$n, 0)
+  o <- run(
+    "create table o as select g, count(*) as n from a group by g order by 2, 1 desc",
+    ordered = TRUE
+  )
+  expect_identical(o$n, c(1, 1, 2, 2, 3))
+  expect_identical(o$g[3:5], c(2, 1, 3))
+  expect_identical(sas_miss_code(o$g[1:2]), c(NA, 1L))
+  o <- run("create table o as select g, max(c) as mc from a group by g order by mc", ordered = TRUE)
+  expect_identical(o$mc, c("b", "c", "d", "q", "y"))
+  # (groups of equal ORDER BY keys: their order is not known)
+  expect_error(
+    run(
+      "create table o as select g, count(*) as n from a group by g having n >= 1 order by n",
+      TRUE,
+      TRUE
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("parts of the WHERE condition of a grouped query are evaluated in R", {
+  w <- list(a = tibble::tibble(g = c(1, 1, 2, 2, 3), x = c(1, 22, NA, 4, 15)))
+  q <- "create table o as select g, count(*) as n from a where put(x, 2.) ne '22' group by g"
+  p <- group_route(q, w)
+  expect_identical(p$kind, "group")
+  expect_length(p$rcols, 1L)
+  o <- group_run(paste0("proc sql; ", q, "; quit;"), w)$work$o
+  expect_identical(as.list(o), list(g = c(1, 2, 3), n = c(1, 2, 1)))
 })

@@ -515,7 +515,8 @@ sql_duck_api <- function() {
 
 # Register data frame `df` as `name` on the session's connection (`s`: its
 # SQL environment), and unregister it.  The frames registered here hold only
-# integer, double and ASCII character columns under ASCII names, for which
+# integer, double and character columns (ASCII or UTF-8 text, no NA) under
+# ASCII names, for which
 # duckdb_register()'s conversions (UTF-8 names and strings, factors, POSIXlt)
 # change nothing: DuckDB's own call is made directly (its R wrapper costs
 # about as much as the registration).  Without that call (another version of
@@ -541,8 +542,9 @@ sql_duck_register <- function(s, con, name, df) {
 }
 
 # The frames registered directly hold no conversion duckdb_register() would
-# make (sql_duck_register()): character columns of ASCII values without NA
-# (sql_duck_chr_ok() keeps any other column out of a registration), integer
+# make (sql_duck_register()): character columns of ASCII or UTF-8 values
+# without NA (sql_duck_col_info() keeps any other column out of a
+# registration), integer
 # and double columns.  Checked on each registration (once per distinct value
 # of a character column); anything else is an internal error, not a frame
 # DuckDB reads with other values.
@@ -550,7 +552,8 @@ sql_duck_register_check <- function(df) {
   for (x in df) {
     ok <- if (is.character(x)) {
       u <- vctrs::vec_unique(x)
-      !anyNA(u) && !any(charToRaw(paste(u, collapse = "")) > as.raw(0x7f))
+      enc <- Encoding(u)
+      !anyNA(u) && all(enc == "unknown" | enc == "UTF-8") && all(validUTF8(u))
     } else {
       is.integer(x) || is.double(x)
     }

@@ -63,8 +63,7 @@ sql_duck_defer_check <- function(eng, st) {
   no <- list(ok = FALSE, planned = FALSE)
   is_select <- identical(st$kind, "select")
   if (
-    !isTRUE(getOption("sasonr.sql_duck", TRUE)) ||
-      !st$kind %in% c("create_table", "select") ||
+    !st$kind %in% c("create_table", "select") ||
       !is.null(eng$sql_opts$inobs) ||
       !is.null(eng$sql_opts$outobs) ||
       length(q$order) > 0L ||
@@ -121,6 +120,10 @@ sql_duck_defer_check <- function(eng, st) {
   # (under NONOTES a statement writes no NOTE that could keep its place in
   # the log: it is not deferred)
   if (!(rt_notes_on() && isTRUE(eng$step_notes))) {
+    return(list(ok = FALSE, planned = planned))
+  }
+  # (parts of the condition evaluated in R before its query: it runs alone)
+  if (length(plan$rcols)) {
     return(list(ok = FALSE, planned = planned))
   }
   # a computed condition or computed SELECT items (sql_duck_expr.R): its
@@ -240,7 +243,8 @@ sql_duck_cte_cols <- function(q, plan, step, d, src_cols = NULL) {
         cols[[it$alias]] <- list(
           pass = FALSE,
           kind = "char",
-          s = paste0("_", step, "_s", j)
+          s = paste0("_", step, "_s", j),
+          wide = isTRUE(p$wide)
         )
       } else {
         cols[[it$alias]] <- list(

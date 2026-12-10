@@ -1,25 +1,29 @@
 # PROC SQL WHERE statements deferred to one DuckDB query of their run
 # (R/sql_duck_defer.R): the results, the log and the macro variables are
-# those of the R path.
+# the expected ones (helper-sql-expected.R).
 
-defer_run <- function(code, work, duck = TRUE, session = NULL) {
-  withr::local_options(sasonr.sql_duck = duck, sasonr.step_notes = TRUE)
+defer_run <- function(code, work, session = NULL) {
+  withr::local_options(sasonr.step_notes = TRUE)
   r <- suppressWarnings(sas_run(code, work = work, session = session))
   r$translation <- NULL
   r
 }
 
+defer_expected <- function(code, work) {
+  sql_expected("sql-duck-defer", list(code, work, getOption("sasonr.strict")))
+}
+
 expect_defer_same <- function(code, work) {
-  r0 <- tryCatch(defer_run(code, work, duck = FALSE), error = conditionMessage)
-  r1 <- tryCatch(defer_run(code, work, duck = TRUE), error = conditionMessage)
+  r0 <- tryCatch(defer_expected(code, work), error = conditionMessage)
+  r1 <- tryCatch(defer_run(code, work), error = conditionMessage)
   expect_identical(serialize(unclass(r1), NULL), serialize(unclass(r0), NULL))
 }
 
 defer_table <- function(n, seed) {
   set.seed(seed)
   tibble::tibble(
-    x = sample(c(0, -0, 1, -1, 2.5, NA, sas_missing(".A"), 3), n, TRUE),
-    y = sample(c(-0, 0, 1, 2), n, TRUE),
+    x = sample(c(0, sql_neg0, 1, -1, 2.5, NA, sas_missing(".A"), 3), n, TRUE),
+    y = sample(c(sql_neg0, 0, 1, 2), n, TRUE),
     c = sample(c("", "a", "a ", "b", "zz"), n, TRUE)
   )
 }
@@ -182,11 +186,11 @@ test_that("a session never carries waiting statements from one sas_run() to the 
     "proc sql;\ncreate table p1 as select * from a where y > 0;\ncreate table p2 as select * from p1 where x >= 0;",
     "%put &sqlobs;\nproc sql;\ncreate table p3 as select * from p2 where y > 1;\nquit;\ndata d; set p3; run;"
   )
-  results <- function(duck) {
+  results <- function() {
     s <- sas_session(list(a = a))
     withr::defer(sas_session_close(s))
     out <- lapply(calls, function(code) {
-      r <- defer_run(code, list(), duck = duck, session = s)
+      r <- defer_run(code, list(), session = s)
       # (nothing waits after a call)
       expect_length(s$sql$pend, 0L)
       expect_false(any(grepl("waiting for its run", r$log, fixed = TRUE)))
@@ -194,8 +198,8 @@ test_that("a session never carries waiting statements from one sas_run() to the 
     })
     out
   }
-  r1 <- results(TRUE)
-  r0 <- results(FALSE)
+  r1 <- results()
+  r0 <- sql_expected("sql-duck-defer", list("session", calls, a))
   # (the two sessions have their own ids, in the log events)
   no_id <- function(r) {
     p <- attr(r$log_events, "programs")
@@ -411,12 +415,10 @@ test_that("a deferred statement runs before an ERROR found later while the progr
   }
   # with on_error = "abort": the ERROR is raised, and b was created before it
   withr::local_options(sasonr.on_error = "abort")
-  for (duck in c(FALSE, TRUE)) {
-    s <- sas_session(w)
-    withr::defer(sas_session_close(s))
-    expect_error(defer_run(cases[[1]], list(), duck = duck, session = s))
-    expect_identical(nrow(get("b", envir = s$work)), 35L)
-  }
+  s <- sas_session(w)
+  withr::defer(sas_session_close(s))
+  expect_error(defer_run(cases[[1]], list(), session = s))
+  expect_identical(nrow(get("b", envir = s$work)), 35L)
 })
 
 # p2 fails when it is stored (a mocked run-time ERROR at SAS line 3)
@@ -461,8 +463,8 @@ test_that("with on_error = 'abort' an ERROR of a deferred statement is the one r
   )
   for (end in ends) {
     code <- paste(c("proc sql;", defer_stmts(4), end), collapse = "\n")
-    e0 <- tryCatch(defer_run(code, w, duck = FALSE), error = identity)
-    e1 <- tryCatch(defer_run(code, w, duck = TRUE), error = identity)
+    e0 <- tryCatch(defer_expected(code, w), error = identity)
+    e1 <- tryCatch(defer_run(code, w), error = identity)
     expect_s3_class(e1, "sasonr_runtime_error")
     expect_identical(class(e1), class(e0))
     expect_identical(conditionMessage(e1), conditionMessage(e0))
@@ -480,8 +482,20 @@ test_that("a frame with a column DuckDB would read otherwise is never registered
   ok <- vctrs::new_data_frame(list(r0 = 1:3, c1 = c("a", "b ", "~"), c2 = c(1, NA, 2)))
   expect_no_error(sql_duck_register(sq, con, "sasonr_test_ok", ok))
   sql_duck_unregister(con, "sasonr_test_ok")
+  # (UTF-8 text is read as its bytes)
+  utf8 <- vctrs::new_data_frame(list(r0 = 1:2, c1 = c("a", "\u00e9")))
+  expect_no_error(sql_duck_register(sq, con, "sasonr_test_utf8", utf8))
+  back <- DBI::dbGetQuery(
+    con,
+    "SELECT c1, octet_length(encode(c1)) AS n FROM sasonr_test_utf8 ORDER BY r0"
+  )
+  expect_identical(back$c1, utf8$c1)
+  expect_identical(back$n, c(1, 2))
+  sql_duck_unregister(con, "sasonr_test_utf8")
+  latin <- "\xe9"
+  Encoding(latin) <- "latin1"
   bad <- list(
-    utf8 = vctrs::new_data_frame(list(r0 = 1:2, c1 = c("a", "é"))),
+    latin1 = vctrs::new_data_frame(list(r0 = 1:2, c1 = c("a", latin))),
     na = vctrs::new_data_frame(list(r0 = 1:2, c1 = c("a", NA))),
     factor = vctrs::new_data_frame(list(r0 = 1:2, c1 = factor(c("a", "b")))),
     logical = vctrs::new_data_frame(list(r0 = 1:2, c1 = c(TRUE, FALSE)))

@@ -1351,6 +1351,11 @@ sql_from_where <- function(q, eng, outer) {
       keep <- if (sql_has_monotonic(fr$where)) {
         sql_where_in_turn(fr$where, rel, ctx)
       } else if (!is.null(q$sql_duck)) {
+        if (length(q$sql_duck$rcols)) {
+          # (the parts of the condition evaluated in R, over every row)
+          on.exit(sql_duck_rcols_drop(eng, q$sql_duck), add = TRUE)
+          sql_duck_rcols_put(eng, q$sql_duck, ctx, nrow(rel$data), q$line)
+        }
         k <- sql_duck_rows(eng, q$sql_duck, rel)
         if (isTRUE(attr(k, "recheck"))) {
           # (rows on which a computed condition may not have the R path's
@@ -1536,7 +1541,8 @@ sql_select <- function(q, eng, outer) {
     ctx <- sql_ctx(eng, rel, outer, items = items, allow_alias = TRUE)
     ctx$qt <- qt
     ctx$aggs <- agg_map
-    if (!is.null(q$having)) {
+    # (a DuckDB group plan may have applied HAVING already, sql_duck_group.R)
+    if (!is.null(q$having) && !isTRUE(q$sql_duck$having)) {
       keep <- sas_true(sql_eval(q$having, ctx))
       rel <- sql_rel_rows(rel, which(keep))
       ctx <- sql_new_rows(ctx, rel)
@@ -1609,13 +1615,21 @@ sql_select <- function(q, eng, outer) {
 
 # The summary functions of a grouped query the DuckDB group plan computed
 # (sql_duck_group.R): one row per group, the first row of each group, and the
-# values; the plan covers queries that do not remerge.
+# values; the plan covers queries that do not remerge.  The plan may have
+# applied HAVING and ORDER BY to the groups.
 sql_select_group_duck <- function(q, eng, rel, ctx, shape) {
   aggs <- shape$aggs
   if (shape$remerge) {
     rlang::abort("internal error: a PROC SQL DuckDB group plan for a query that remerges")
   }
+  if (length(q$sql_duck$rcols)) {
+    # (the parts of WHERE evaluated in R, over every row of the table)
+    on.exit(sql_duck_rcols_drop(eng, q$sql_duck), add = TRUE)
+    sql_duck_rcols_put(eng, q$sql_duck, ctx, nrow(rel$data), q$line)
+  }
   gd <- sql_duck_group_run(eng, q$sql_duck, aggs, line = q$line)
+  # (groups DuckDB returned in their ORDER BY order: sql_select_ties_duck())
+  eng$sql_duck_ordered <- if (isTRUE(q$sql_duck$ordered)) list(r0 = gd$first, by_row = FALSE)
   specs <- lapply(seq_along(aggs), function(k) {
     a <- aggs[[k]]
     char <- identical(q$sql_duck$agg_types[k], "chr")

@@ -59,9 +59,13 @@ sql_duck_where_expr <- function(
   yearcutoff = 1940L,
   order_items = NULL,
   distinct_items = NULL,
-  ds_where = NULL
+  ds_where = NULL,
+  rcols = NULL
 ) {
   cx <- new.env(parent = emptyenv())
+  # (parts of the condition evaluated in R: sql_duck_rcol())
+  cx$rcol <- rcols
+  cx$rcol_list <- list()
   cx$ref <- ref
   cx$items <- items
   cx$calc <- character()
@@ -78,7 +82,9 @@ sql_duck_where_expr <- function(
   b <- NULL
   r <- NULL
   if (!is.null(e)) {
+    cx$rcol_ok <- !is.null(rcols)
     r <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
+    cx$rcol_ok <- FALSE
     b <- if (!is.null(r)) sql_duck_bool(r)
     if (is.null(b)) {
       return(NULL)
@@ -150,7 +156,8 @@ sql_duck_where_expr <- function(
       items = pi,
       nw = nw,
       ord = ord,
-      dist = dist
+      dist = dist,
+      rcols = cx$rcol_list
     ))
   }
   # (the parameters the text names, numbered again in order: a part of a
@@ -210,7 +217,8 @@ sql_duck_where_expr <- function(
     items = pi,
     nw = NULL,
     ord = ord,
-    dist = dist
+    dist = dist,
+    rcols = cx$rcol_list
   )
 }
 
@@ -259,7 +267,8 @@ sql_duck_order_keys <- function(order_items, cx, prefix = "_o") {
     defs = defs,
     spec_bare = paste(spec, collapse = ", "),
     spec = paste(c(spec, "r0"), collapse = ", "),
-    direct = paste(c(direct, "r0"), collapse = ", ")
+    direct = paste(c(direct, "r0"), collapse = ", "),
+    direct_bare = paste(direct, collapse = ", ")
   )
 }
 
@@ -346,7 +355,8 @@ sql_duck_proj_item <- function(e, cx, j) {
     t = if (x$t == "chr") "chr" else "num",
     sql = stats::setNames(unname(out), paste0(names(out), j)),
     bd = if (x$t != "chr") x$bd,
-    has_m = if (x$t != "chr") !is.null(x$mc) else FALSE
+    has_m = if (x$t != "chr") !is.null(x$mc) else FALSE,
+    wide = isTRUE(x$wide)
   )
 }
 
@@ -462,13 +472,15 @@ sql_duck_bd_ok <- function(bd) bd[["hi"]] < 1e300 && bd[["lo"]] > 1e-300
 # A character value of a registered column (without trailing blanks).
 # `raw`: SQL expression yielding the column's exact untrimmed text (when known:
 # either the column itself if it has no trailing blanks, or rpad to its uniform
-# length); `pad_len`: declared SAS length for padded truncated comparisons.
+# length); `pad_len`: declared SAS length for padded truncated comparisons;
+# `wide`: values with bytes above 0x7F (sql_duck_wide()).
 sql_duck_ref_chr <- function(
   col,
   raw = NULL,
   pad_len = NULL,
   has_blank = TRUE,
-  min_len = NA_integer_
+  min_len = NA_integer_,
+  wide = FALSE
 ) {
   list(
     t = "chr",
@@ -477,6 +489,7 @@ sql_duck_ref_chr <- function(
     pad_len = pad_len,
     has_blank = has_blank,
     min_len = min_len,
+    wide = wide,
     bad = NULL
   )
 }
@@ -498,6 +511,60 @@ sql_duck_chr_raw <- function(x, cx) {
   NULL
 }
 
+# Values with bytes above 0x7F (UTF-8 text) are compared, ordered, grouped
+# and tested for blanks, CONTAINS and IN in DuckDB by their bytes, as SAS
+# does in a UTF-8 session.  Operations that count characters or bytes (the
+# character functions, ||, LIKE, truncated comparisons) are not written for
+# them: in a SELECT item the item, in a WHERE condition of one table the
+# operation is evaluated in R (the function layer, sql_duck_rcol());
+# anywhere else the statement fails loud.  `what`: the operation; `...`: its
+# operands.
+sql_duck_wide <- function(cx, what, ...) {
+  if (!any(vapply(list(...), function(a) isTRUE(a$wide), logical(1)))) {
+    return(invisible())
+  }
+  if (isTRUE(cx$in_item) || isTRUE(cx$rcol_ok)) {
+    sql_duck_uncov()
+  }
+  abort_unsupported(paste0(
+    what,
+    " of a character value with bytes above 0x7F in a PROC SQL query"
+  ))
+}
+
+# A part `e` of the WHERE condition of one table that has no DuckDB form
+# (a function without an exact DuckDB form, PUT and INPUT, an
+# operation on UTF-8 text ...) as a column evaluated in R: the function layer
+# gives its values over every row of the table before the query, in the order
+# of the parts in the condition (as the R evaluation of the whole condition
+# would), and they are registered with the row numbers (sql_duck_rcols_put()).
+# `cx$rcol`: list(name, type_of): the name of the registered frame, and the
+# type of a part (list(type, len) or NULL: not known, not covered).  A part
+# with a subquery, a summary function, MONOTONIC() or CALCULATED is not
+# covered; nor is one whose type is not known without rows.
+sql_duck_rcol <- function(e, cx) {
+  rc <- cx$rcol
+  if (is.null(rc) || !is.list(e) || identical(e$node, "col")) {
+    sql_duck_uncov()
+  }
+  sc <- sql_tree_scan(e)
+  if (sc$subq || sc$calc || sc$mono > 0L || sql_has_agg(e)) {
+    sql_duck_uncov()
+  }
+  ty <- rc$type_of(e)
+  if (is.null(ty) || !ty$type %in% c("num", "char")) {
+    sql_duck_uncov()
+  }
+  k <- length(cx$rcol_list) + 1L
+  cx$rcol_list[[k]] <- list(expr = e, type = ty$type)
+  if (ty$type == "char") {
+    # (its values may have bytes above 0x7F)
+    sql_duck_ref_chr(paste0("_rx", k), wide = TRUE)
+  } else {
+    sql_duck_ref_num(paste0("_rx", k), paste0("_rxm", k))
+  }
+}
+
 # (a plain condition object: no call stack is captured)
 sql_duck_uncov <- function() {
   stop(structure(
@@ -513,8 +580,30 @@ sql_duck_x <- function(e, cx) {
   if (cx$depth > sql_duck_depth_max) {
     sql_duck_uncov()
   }
-  r <- sql_duck_x1(e, cx)
+  w0 <- cx$nwide %||% 0L
+  r <- if (isTRUE(cx$rcol_ok)) {
+    d0 <- cx$depth
+    n0 <- length(cx$rcol_list)
+    tryCatch(sql_duck_x1(e, cx), sql_duck_uncovered = function(c) {
+      cx$depth <- d0
+      # (the parts of `e` evaluated in R are part of it)
+      cx$rcol_list <- cx$rcol_list[seq_len(n0)]
+      # (the constants the part wrote are not in the text)
+      cx$dropped <- TRUE
+      sql_duck_rcol(e, cx)
+    })
+  } else {
+    sql_duck_x1(e, cx)
+  }
   cx$depth <- cx$depth - 1L
+  # (a character value made from a value with bytes above 0x7F is one too)
+  if (is.list(r)) {
+    if (isTRUE(r$wide)) {
+      cx$nwide <- (cx$nwide %||% 0L) + 1L
+    } else if (identical(r$t, "chr") && (cx$nwide %||% 0L) > w0) {
+      r$wide <- TRUE
+    }
+  }
   # (the text of a part is part of its parent's, repeated in some operators:
   # a part over the limit stops the writing at once, not after the whole
   # tree is written)
@@ -579,13 +668,14 @@ sql_duck_x1 <- function(e, cx) {
     },
     str = {
       v <- e$value
-      if (!is.character(v) || length(v) != 1L || !sql_duck_chr_ok(v)) {
+      if (!is.character(v) || length(v) != 1L || !sql_duck_chr_ok(v, wide = TRUE)) {
         sql_duck_uncov()
       }
       list(
         t = "chr",
         s = sql_duck_param(cx, chr_rtrim(v), "VARCHAR"),
         lit_raw = if (nzchar(v)) v else " ",
+        wide = !sql_duck_chr_ok(v),
         bad = NULL
       )
     },
@@ -632,6 +722,7 @@ sql_duck_x1 <- function(e, cx) {
         if (a$t != "chr" || b$t != "chr") {
           sql_duck_uncov()
         }
+        sql_duck_wide(cx, "the concatenation operator ||", a, b)
         raw_l <- sql_duck_chr_raw(a, cx)
         if (is.null(raw_l)) {
           sql_duck_uncov()
@@ -989,6 +1080,7 @@ sql_duck_like <- function(e, cx) {
   if (a$t != "chr" || b$t != "chr") {
     sql_duck_uncov()
   }
+  sql_duck_wide(cx, "LIKE", a, b)
   esc <- NULL
   if (!is.null(e$escape)) {
     if (!identical(e$escape$node, "str") || !sql_duck_chr_ok(e$escape$value)) {
@@ -1047,6 +1139,7 @@ sql_duck_cmp_trunc <- function(e, cx) {
   if (a$t != "chr" || b$t != "chr") {
     sql_duck_uncov()
   }
+  sql_duck_wide(cx, "a truncated comparison", a, b)
   side <- function(node, val) {
     if (identical(node$node, "col")) {
       if (is.null(val$pad_len) || is.na(val$pad_len)) {
@@ -1159,6 +1252,10 @@ sql_duck_num_finite_bad <- function(v, both = NULL) {
 }
 
 sql_duck_call <- function(e, cx) {
+  if (is_sql_agg(e) && !is.null(cx$agg_ref)) {
+    # (a summary function in HAVING or ORDER BY: sql_duck_group_post())
+    return(cx$agg_ref(e))
+  }
   if (is_sql_agg(e) || isTRUE(e$distinct) || !length(e$args)) {
     sql_duck_uncov()
   }
@@ -1172,6 +1269,9 @@ sql_duck_call <- function(e, cx) {
     sql_duck_uncov()
   }
   args <- lapply(e$args, sql_duck_x, cx = cx)
+  if (name != "missing") {
+    do.call(sql_duck_wide, c(list(cx, toupper(name)), args))
+  }
   na <- length(args)
   all_bad <- do.call(sql_duck_or, lapply(args, `[[`, "bad"))
   need_num <- function(x) sql_duck_num(x)

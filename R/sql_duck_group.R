@@ -1,15 +1,20 @@
 # Single-table GROUP BY and exact DuckDB summary functions --------------------
 # Routes non-remerge single-table grouped queries (and whole-table aggregate
 # queries without GROUP BY) whose summary functions are exact in DuckDB
-# (COUNT, COUNT(DISTINCT), N, FREQ, NMISS, numeric and ASCII character MIN/MAX)
+# (COUNT, COUNT(DISTINCT), N, FREQ, NMISS, numeric and character MIN/MAX)
 # directly over the already-registered table:
 #   SELECT min(r0) AS _r0, <agg_1> AS _a1, ...
 #   FROM <src_from> [WHERE <where>]
 #   [GROUP BY <group_keys> ORDER BY <group_keys>]
-# DuckDB returns G rows (one per group in the documented group order) with the
-# first row id `_r0` and aggregate values; sql_select() then gathers only those
-# and runs HAVING, SELECT expressions, DISTINCT, ORDER BY, INTO, and listing
-# on the G-row frame.
+# With a HAVING condition or ORDER BY keys it covers, the groups are joined
+# with their first rows, filtered and ordered (sql_duck_group_post()):
+#   SELECT _g.* FROM (<the query above>) AS _g LEFT JOIN <table>
+#   ON <table>.r0 = _g._r0 [WHERE <having>] ORDER BY [<order keys>,] <group keys>
+# DuckDB returns G rows (one per group in the documented group order, or in
+# the ORDER BY order) with the first row id `_r0` and aggregate values;
+# sql_select() then gathers only those and runs SELECT expressions, DISTINCT,
+# the HAVING and ORDER BY the query did not cover, INTO, and listing on the
+# G-row frame.
 
 sql_duck_group_fns <- c("count", "freq", "n", "nmiss", "min", "max")
 
@@ -103,21 +108,6 @@ sql_duck_route_group <- function(eng, q) {
   if (sql_duck_group_subq(c(lapply(shape$items, `[[`, "expr"), list(q$having)))) {
     return(NULL)
   }
-  # Route by shape: unfiltered GROUP BY without COUNT(DISTINCT) already runs
-  # via vctrs::vec_group_id() + sql_duck_aggregate() on the R path and avoids
-  # registering group-key columns in DuckDB; route to DuckDB when filtering
-  # (WHERE / WHERE= / FIRSTOBS= / OBS= / INOBS=), COUNT(DISTINCT), or
-  # whole-table summary without GROUP BY.
-  any_distinct <- any(vapply(aggs, function(a) isTRUE(a$distinct), logical(1)))
-  if (
-    length(grp_exprs) > 0L &&
-      is.null(q$where) &&
-      !isTRUE(sinfo$has_ds_where) &&
-      !isTRUE(sinfo$has_obs) &&
-      !any_distinct
-  ) {
-    return(NULL)
-  }
   # Collect all source columns referenced by WHERE, WHERE=, GROUP BY, and agg args
   ds_where_ast <- if (isTRUE(sinfo$has_ds_where)) sql_from_ds_expr(sinfo$opts$where, NULL)
   agg_args <- lapply(aggs, function(a) {
@@ -165,7 +155,8 @@ sql_duck_route_group <- function(eng, q) {
         paste0("c", info$j),
         raw = raw,
         pad_len = mlen,
-        has_blank = !isFALSE(info$has_blank)
+        has_blank = !isFALSE(info$has_blank),
+        wide = isTRUE(info$wide)
       )
     } else {
       sql_duck_ref_num(
@@ -191,7 +182,15 @@ sql_duck_route_group <- function(eng, q) {
   cx$depth <- 0L
   wh_sql <- NULL
   if (!is.null(q$where)) {
+    # (parts without a DuckDB form: evaluated in R on a member read as it is,
+    # sql_duck_rcol())
+    if (!isTRUE(sinfo$has_obs) && !isTRUE(sinfo$has_ds_where)) {
+      cx$rcol <- sql_duck_rcol_spec(eng, src, d, col_map, sinfo$meta_len, q$items)
+      cx$rcol_list <- list()
+      cx$rcol_ok <- TRUE
+    }
     wr <- tryCatch(sql_duck_x(q$where, cx), sql_duck_uncovered = function(c) NULL)
+    cx$rcol_ok <- FALSE
     if (is.null(wr) || !is.null(wr$bad)) {
       return(NULL)
     }
@@ -224,6 +223,7 @@ sql_duck_route_group <- function(eng, q) {
   }
   agg_sql <- character(length(aggs))
   agg_types <- character(length(aggs))
+  ax_wide <- logical(length(aggs))
   for (k in seq_along(aggs)) {
     a <- aggs[[k]]
     fn <- a$name
@@ -238,6 +238,7 @@ sql_duck_route_group <- function(eng, q) {
       return(NULL)
     }
     if (ax$t == "chr") {
+      ax_wide[k] <- isTRUE(ax$wide)
       no_blank <- isFALSE(ax$has_blank)
       agg_sql[k] <- switch(
         fn,
@@ -307,6 +308,10 @@ sql_duck_route_group <- function(eng, q) {
   has_obs <- isTRUE(sinfo$has_obs)
   has_ds_where <- isTRUE(sinfo$has_ds_where)
   src_from <- e$phys
+  rcols <- cx$rcol_list
+  if (length(rcols)) {
+    src_from <- sprintf("(SELECT * FROM %s JOIN %s USING (r0))", src_from, cx$rcol$name)
+  }
   if (has_ds_where && !has_obs) {
     src_from <- sprintf("(SELECT * FROM %s WHERE %s)", e$phys, ds_wh_sql)
   } else if (!has_ds_where && has_obs) {
@@ -342,12 +347,19 @@ sql_duck_route_group <- function(eng, q) {
       hi
     )
   }
+  # HAVING and ORDER BY over the groups (sql_duck_group_post()); what is not
+  # covered sql_select() does over the rows of the groups
+  post <- if (!is.null(q$having) || length(q$order)) {
+    sql_duck_group_post(q, cx, ref, aggs, agg_types, ax_wide)
+  }
+  having_sql <- post$having
+  okeys <- post$order
   asel <- paste0(agg_sql, " AS _a", seq_along(agg_sql), collapse = ", ")
   wh_clause <- if (!is.null(wh_sql)) paste0(" WHERE ", wh_sql) else ""
+  gexprs <- if (!is.null(gkeys)) paste(unname(gkeys$defs), collapse = ", ")
   sql <- if (is.null(gkeys)) {
     paste0("SELECT min(r0) AS _r0, ", asel, " FROM ", src_from, wh_clause)
   } else {
-    gexprs <- paste(unname(gkeys$defs), collapse = ", ")
     paste0(
       "SELECT min(r0) AS _r0, ",
       asel,
@@ -356,8 +368,25 @@ sql_duck_route_group <- function(eng, q) {
       wh_clause,
       " GROUP BY ",
       gexprs,
-      " ORDER BY ",
-      gexprs
+      if (is.null(having_sql) && is.null(okeys)) paste0(" ORDER BY ", gexprs)
+    )
+  }
+  if (!is.null(having_sql) || !is.null(okeys)) {
+    # (the columns of a group are those of its first row: the groups joined
+    # with their first rows, whose columns the condition and the keys name
+    # unqualified; the ORDER BY keys, then the group keys order the groups:
+    # R's sort of the groups kept their order for equal keys)
+    by <- c(okeys$direct_bare, gexprs)
+    sql <- paste0(
+      "SELECT _g.* FROM (",
+      sql,
+      ") AS _g LEFT JOIN ",
+      e$phys,
+      " ON ",
+      e$phys,
+      ".r0 = _g._r0",
+      if (!is.null(having_sql)) paste0(" WHERE ", having_sql),
+      if (length(by)) paste0(" ORDER BY ", paste(by, collapse = ", "))
     )
   }
   if (nchar(sql) > sql_duck_expr_max) {
@@ -378,11 +407,111 @@ sql_duck_route_group <- function(eng, q) {
     root = e,
     phys = e$phys,
     skip_ds_opts = has_obs || has_ds_where,
+    # (parts of WHERE evaluated in R, sql_duck_rcols_put())
+    rcols = if (length(rcols)) rcols,
+    rx_name = if (length(rcols)) cx$rcol$name,
     agg_keys = names(aggs),
     agg_fns = vapply(aggs, `[[`, "", "name"),
     agg_types = agg_types,
-    has_group = length(grp_exprs) > 0L
+    has_group = length(grp_exprs) > 0L,
+    having = !is.null(having_sql),
+    ordered = !is.null(okeys)
   )
+}
+
+# HAVING and ORDER BY of a grouped query over the groups of its DuckDB query
+# (sql_duck_route_group()): list(having, order).  `having`: the condition
+# (NULL: none, not covered, or a row on which the R path may give another
+# value or a message: sql_select() evaluates it); `order`: the ORDER BY keys
+# (sql_duck_order_keys(); NULL: none or not covered, sql_select() sorts the
+# groups).  A summary function is its column `_a<k>` (a MIN or MAX without
+# values is missing, or blank); a column of the table is the column of the
+# group's first row; a name that is no column is the SELECT item of that alias
+# (as in sql_lower()); an ORDER BY position or output name is its SELECT item
+# (as in sql_select_order_value()).  `cx`, `ref`: those of the plan's other
+# parts; `wide`: per summary function, whether its character values may have
+# bytes above 0x7F.
+sql_duck_group_post <- function(q, cx, ref, aggs, agg_types, wide) {
+  keys <- names(aggs)
+  cx$agg_ref <- function(e) {
+    k <- match(sql_key(e), keys)
+    if (is.na(k)) {
+      sql_duck_uncov()
+    }
+    a <- paste0("_g._a", k)
+    if (agg_types[k] == "chr") {
+      return(sql_duck_ref_chr(sprintf("coalesce(%s, '')", a), wide = wide[k]))
+    }
+    if (aggs[[k]]$name %in% c("min", "max")) {
+      list(
+        t = "num",
+        v = sprintf("coalesce(%s, 0.0)", a),
+        mc = sprintf("(%s IS NULL)", a),
+        m = "1",
+        bad = NULL,
+        bd = sql_duck_bd_any
+      )
+    } else {
+      sql_duck_ref_num(a)
+    }
+  }
+  ref0 <- cx$ref
+  cx$ref <- function(x) {
+    r <- ref(x)
+    if (!is.null(r) || !is.null(x$table)) {
+      return(r)
+    }
+    it <- sql_find_item(list(items = q$items), x$name)
+    if (is.null(it)) NULL else sql_duck_x(it$expr, cx)
+  }
+  on.exit({
+    cx$ref <- ref0
+    cx$agg_ref <- NULL
+  })
+  having <- NULL
+  if (!is.null(q$having)) {
+    r <- tryCatch(sql_duck_x(q$having, cx), sql_duck_uncovered = function(c) NULL)
+    if (!is.null(r) && is.null(r$bad)) {
+      having <- sql_duck_bool(r)
+    }
+  }
+  order <- NULL
+  if (length(q$order) && !isTRUE(q$distinct)) {
+    order <- sql_duck_group_order(q, cx)
+  }
+  list(having = having, order = order)
+}
+
+# The ORDER BY keys of a grouped query (sql_duck_group_post()), or NULL.
+sql_duck_group_order <- function(q, cx) {
+  items <- q$items
+  if (any(vapply(items, function(it) isTRUE(it$star) || !is.null(it$length), logical(1)))) {
+    return(NULL)
+  }
+  names_out <- vapply(
+    items,
+    function(it) it$alias %||% (if (identical(it$expr$node, "col")) it$expr$name else ""),
+    ""
+  )
+  ord <- vector("list", length(q$order))
+  for (k in seq_along(q$order)) {
+    o <- q$order[[k]]
+    e0 <- o$expr
+    pos <- sql_item_position(e0, "ORDER BY")
+    if (!is.null(pos)) {
+      if (pos < 1L || pos > length(items)) {
+        return(NULL)
+      }
+      e0 <- items[[pos]]$expr
+    } else if (identical(e0$node, "col") && is.null(e0$table)) {
+      hit <- which(names_out == e0$name)
+      if (length(hit)) {
+        e0 <- items[[hit[1L]]]$expr
+      }
+    }
+    ord[[k]] <- list(expr = e0, desc = isTRUE(o$desc))
+  }
+  sql_duck_order_keys(ord, cx, prefix = "_o")
 }
 
 # Does an expression of `es` have an EXISTS, IN or ANY/ALL subquery outside

@@ -28,8 +28,11 @@
 # - character values compare as if the shorter one were padded with blanks.
 #   Without trailing blanks (removed once per column and version when it has
 #   values that end in one), values compare like that byte by byte as long as
-#   no byte is below the blank; a column or constant with such a byte, with
-#   bytes above 0x7F or with NA values is not covered (the R path runs);
+#   no byte is below the blank; a column or constant with such a byte, or in
+#   another encoding than UTF-8, is not covered (the R path runs).  A
+#   character NA is the blank value.  Values with bytes above 0x7F (UTF-8)
+#   are compared by their bytes; operations that count characters or bytes
+#   are not written for them (sql_duck_wide());
 # - join keys: equal values match, a missing value matches the same missing
 #   value (. with ., .A with .A), -0 matches 0; character keys without their
 #   trailing blanks.
@@ -47,10 +50,7 @@ sql_duck_flip <- c("<" = ">", "<=" = ">=", ">" = "<", ">=" = "<=", "=" = "=", "^
 # list(kind = "where", table, n, sql, params) or list(kind = "join", tables,
 # n, nkeys, sql).
 sql_duck_route <- function(eng, st) {
-  if (
-    !isTRUE(getOption("sasonr.sql_duck", TRUE)) ||
-      !st$kind %in% c("create_table", "select")
-  ) {
+  if (!st$kind %in% c("create_table", "select")) {
     return(NULL)
   }
   q <- st$query
@@ -424,7 +424,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
         cc <- cte$cols[[v]]
         if (!isTRUE(cc$pass)) {
           out <- if (cc$kind == "char") {
-            sql_duck_ref_chr(cc$s, raw = NULL, pad_len = NULL)
+            sql_duck_ref_chr(cc$s, raw = NULL, pad_len = NULL, wide = isTRUE(cc$wide))
           } else {
             sql_duck_ref_num(cc$v, cc$m, cc$bd)
           }
@@ -448,7 +448,8 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
             paste0("c", info$j),
             raw = raw,
             pad_len = mlen,
-            min_len = info$min_len %||% NA_integer_
+            min_len = info$min_len %||% NA_integer_,
+            wide = isTRUE(info$wide)
           )
         } else {
           sql_duck_ref_num(
@@ -476,7 +477,8 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
           paste0("c", info$j),
           raw = raw,
           pad_len = mlen,
-          min_len = info$min_len %||% NA_integer_
+          min_len = info$min_len %||% NA_integer_,
+          wide = isTRUE(info$wide)
         )
       } else {
         sql_duck_ref_num(
@@ -488,6 +490,11 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       refs[[v]] <<- out
       out
     }
+    # (parts of the condition without a DuckDB form: evaluated in R, on a
+    # member read as it is, sql_duck_rcol())
+    rcols <- if (is.null(pred) && !has_obs && !has_ds_where && !is.null(q$where)) {
+      sql_duck_rcol_spec(eng, src, d, col_map, sinfo$meta_len, q$items)
+    }
     g <- sql_duck_where_expr(
       q$where,
       ref,
@@ -497,7 +504,8 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       yearcutoff = eng$session$options$yearcutoff %||% 1940L,
       order_items = ord_items,
       distinct_items = dist_items,
-      ds_where = ds_where_ast
+      ds_where = ds_where_ast,
+      rcols = rcols
     )
     # (no item covered: the statement as one without computed items)
     if (
@@ -574,6 +582,11 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   if ((has_dist || has_obs || has_ds_where) && bad) {
     return(NULL)
   }
+  # (parts evaluated in R: the R path's evaluation of the condition over the
+  # flagged rows would evaluate them again)
+  if (length(g$rcols) && bad) {
+    return(NULL)
+  }
   distinct <- has_dist && !is.null(g$dist)
   ordered <- has_ord && !is.null(g$ord) && !bad
   skip_ds_opts <- has_obs || has_ds_where
@@ -614,6 +627,9 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       lo,
       hi
     )
+  }
+  if (length(g$rcols)) {
+    src_from <- sprintf("(SELECT * FROM %s JOIN %s USING (r0))", src_from, rcols$name)
   }
   # (the columns of the computed SELECT items, sql_duck_proj_item())
   isql <- unlist(lapply(g$items, function(p) p$sql))
@@ -804,12 +820,96 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
     phys = e$phys,
     # (the columns of the table read its conditions name: their values must
     # be the root's, sql_duck_passthrough())
-    vars = vars
+    vars = vars,
+    # (the parts of the condition evaluated in R and the name of their frame,
+    # sql_duck_rcols_put())
+    rcols = if (length(g$rcols)) g$rcols,
+    rx_name = if (length(g$rcols)) rcols$name
   )
 }
 
+# The parts of a WHERE condition of one table evaluated in R
+# (sql_duck_rcol()): list(name, type_of), the name of the frame of their
+# values for this statement and the type of a part from the metadata of the
+# columns (sql_select_shape()'s typing).
+sql_duck_rcol_spec <- function(eng, src, d, col_map, meta_len, items) {
+  s <- eng$session$sql
+  s$rx_n <- (s$rx_n %||% 0L) + 1L
+  quals <- src$alias %||% src$member %||% src$name
+  tname <- src$member %||% src$name
+  dn <- if (!is.null(col_map)) names(col_map) else names(d)
+  tctx <- NULL
+  type_of <- function(e) {
+    if (is.null(tctx)) {
+      mcols <- vector("list", length(dn))
+      for (j in seq_along(dn)) {
+        v <- if (!is.null(col_map)) unname(col_map[[dn[j]]]) else dn[j]
+        mcols[[j]] <- list(
+          id = paste0(".m", j),
+          name = dn[j],
+          disp = dn[j],
+          quals = quals,
+          tname = tname,
+          type = if (is.character(d[[v]])) "char" else "num",
+          len = meta_len[[v]] %||% meta_default(d[[v]])
+        )
+      }
+      tctx <<- sql_shape_ctx(mcols, items, allow_alias = FALSE)
+    }
+    sql_shape_type(e, tctx)
+  }
+  list(name = paste0("sasonr_rx_", s$rx_n), type_of = type_of)
+}
+
+# Evaluate the parts of a plan's WHERE condition that run in R over the rows
+# of `ctx` (every row of the table, in order) and register their values with
+# the row numbers as the frame the plan's query joins (sql_duck_rcol()); a
+# value DuckDB cannot read as it is fails loud.
+sql_duck_rcols_put <- function(eng, plan, ctx, n, line = NULL) {
+  cols <- list(r0 = seq_len(n))
+  for (k in seq_along(plan$rcols)) {
+    rc <- plan$rcols[[k]]
+    v <- sql_eval(rc$expr, ctx)
+    if (length(v) == 1L && n != 1L) {
+      v <- rep_len(v, n)
+    }
+    if (length(v) != n || (rc$type == "char") != is.character(v)) {
+      rlang::abort(
+        "internal error: a part of a PROC SQL WHERE condition evaluated in R has another shape"
+      )
+    }
+    info <- sql_duck_col_info(v)
+    if (!isTRUE(info$ok)) {
+      abort_unsupported(
+        paste0(
+          "a value of a part of a PROC SQL WHERE condition with a byte below the blank ",
+          "or a number below the smallest normal number"
+        ),
+        line
+      )
+    }
+    cols[[paste0("_rx", k)]] <- info$vec
+    if (rc$type == "num") {
+      cols[[paste0("_rxm", k)]] <- if (isTRUE(info$mc)) info$rank else rep(NA_integer_, n)
+    }
+  }
+  s <- eng$session$sql
+  sql_duck_register(s, sql_duck(eng), plan$rx_name, vctrs::new_data_frame(cols, n = n))
+  invisible()
+}
+
+# Release the frame of sql_duck_rcols_put() and the statements that read it.
+sql_duck_rcols_drop <- function(eng, plan) {
+  s <- eng$session$sql
+  sql_duck_release_stmts(s, plan$rx_name)
+  if (!is.null(s$con)) {
+    try(sql_duck_unregister(s$con, plan$rx_name, s), silent = TRUE)
+  }
+  invisible()
+}
+
 # A condition as one string: its SQL and its constants (doubles exactly, as
-# hexadecimal; character constants are printable ASCII, sql_duck_chr_ok()).
+# hexadecimal; character constants are ASCII or UTF-8 text, sql_duck_chr_ok()).
 sql_duck_cond_key <- function(c) {
   p <- vapply(c$params, function(v) if (is.character(v)) v else sprintf("%a", v), "")
   paste(c(c$sql, p), collapse = "\001")
@@ -1084,7 +1184,7 @@ sql_duck_shape <- function(q, eng = NULL) {
   ) {
     return(FALSE)
   }
-  if (length(q$group) || !is.null(q$having) || (length(q$order) && !isTRUE(q$distinct))) {
+  if (length(q$group) || !is.null(q$having)) {
     return(FALSE)
   }
   # `*` of the table, its columns and computed items (sql_duck_expr.R)
@@ -1146,7 +1246,9 @@ sql_duck_conds <- function(where, var_of, d) {
     if (length(v) != 1L || is.character(v) != is.character(d[[var]])) {
       return(NULL)
     }
-    if (if (is.character(v)) !sql_duck_chr_ok(v) else !is.double(v) || has_subnormal(v)) {
+    if (
+      if (is.character(v)) !sql_duck_chr_ok(v, wide = TRUE) else !is.double(v) || has_subnormal(v)
+    ) {
       return(NULL)
     }
     out[[length(out) + 1L]] <- list(var = var, op = op, value = v)
@@ -1392,26 +1494,59 @@ sql_duck_col_bounds <- function(e, v, x) {
   bd
 }
 
-# Plain printable ASCII values, no NA (the character encoding above); `u`:
-# the distinct values of `x`.
-sql_duck_chr_ok <- function(x, u = kit::funique(x)) {
+# The class of character values `u` (distinct, without NA) in DuckDB:
+# "ascii" (printable ASCII), "utf8" (valid UTF-8 with bytes above 0x7F; the
+# session encoding is UTF-8, and character values compare by their bytes,
+# which is DuckDB's order) or "" (not covered: a byte below the blank, whose order against
+# the blank padding the byte order of values without their trailing blanks
+# does not give, or values in another encoding).
+sql_duck_chr_class <- function(u) {
+  if (!length(u)) {
+    return("ascii")
+  }
+  enc <- Encoding(u)
+  if (any(enc != "unknown" & enc != "UTF-8")) {
+    return("")
+  }
+  b <- charToRaw(paste(u, collapse = ""))
+  if (any(b < as.raw(0x20))) {
+    return("")
+  }
+  if (!any(b > as.raw(0x7f))) {
+    return("ascii")
+  }
+  if (!all(validUTF8(u)) || any(enc == "unknown" & !isTRUE(l10n_info()$`UTF-8`))) {
+    return("")
+  }
+  "utf8"
+}
+
+# Character values DuckDB reads as they are, no NA: printable ASCII, or with
+# `wide`, also UTF-8 text (sql_duck_chr_class()); `u`: the distinct values of
+# `x`.
+sql_duck_chr_ok <- function(x, u = kit::funique(x), wide = FALSE) {
   if (!is.character(x) || is.object(x) || anyNA(u)) {
     return(FALSE)
   }
-  if (any(Encoding(u) != "unknown")) {
-    return(FALSE)
-  }
-  b <- charToRaw(paste(u, collapse = ""))
-  !any(b < as.raw(0x20) | b > as.raw(0x7f))
+  cl <- sql_duck_chr_class(u)
+  identical(cl, "ascii") || (wide && identical(cl, "utf8"))
 }
 
 # A column of a registered version: list(ok, kind, mc, vec, rank); `vec`: the
 # values registered (character values without their trailing blanks, once per
-# version).
+# version).  A character NA is the blank value (SAS character values are never
+# missing, chr_blank_na()); `wide`: values with bytes above 0x7F.
 sql_duck_col_info <- function(x) {
   if (is.character(x)) {
+    if (is.object(x)) {
+      return(list(ok = FALSE))
+    }
+    if (anyNA(x)) {
+      x[is.na(x)] <- ""
+    }
     u <- kit::funique(x)
-    if (!sql_duck_chr_ok(x, u)) {
+    cl <- sql_duck_chr_class(u)
+    if (!nzchar(cl)) {
       return(list(ok = FALSE))
     }
     has_trail <- any(endsWith(u, " "))
@@ -1428,7 +1563,8 @@ sql_duck_col_info <- function(x) {
       has_trail = has_trail,
       has_blank = has_blank,
       min_len = min_len,
-      uniform_len = uniform_len
+      uniform_len = uniform_len,
+      wide = identical(cl, "utf8")
     ))
   }
   if (!is.double(x) || is.object(x) || has_subnormal(x)) {
@@ -1681,7 +1817,9 @@ sql_duck_reg_adopt <- function(eng, name, plan, pos) {
   # again; sql_duck_passthrough())
   # (computed SELECT items: every column is compared)
   e$pt <- if (isTRUE(plan$plain)) sql_duck_pt_inherited(session, plan$table, name, r, vars)
-  e$lin <- if (!isTRUE(r$dead) && length(plan$conds) <= sql_duck_lineage_max) {
+  e$lin <- if (
+    !isTRUE(r$dead) && !length(plan$rcols) && length(plan$conds) <= sql_duck_lineage_max
+  ) {
     list(
       root = r,
       root_name = plan$root_name,

@@ -9,6 +9,28 @@
   rows or more. Add ORDER BY to give the rows a defined order. Rows of equal
   ORDER BY keys still go through the strict gate.
 
+* The option `sasonr.sql_duck` is removed. PROC SQL always runs its queries
+  in DuckDB where it can; setting the option has no effect.
+
+### New features
+
+* PROC SQL runs queries over character columns with missing (`NA`) values or
+  with UTF-8 text in DuckDB. `NA` is the blank value. UTF-8 values are
+  compared, ordered and grouped by their bytes. Outside the WHERE clause of a
+  single-table query, a character function, `||`, LIKE or a truncated
+  comparison applied to UTF-8 text fails loud.
+
+* PROC SQL runs the HAVING condition and the ORDER BY of a single-table
+  grouped query in DuckDB when its summary functions are COUNT, N, FREQ,
+  NMISS, MIN or MAX.
+
+* In the WHERE clause of a single-table PROC SQL query, a part without a
+  DuckDB form (PUT, INPUT, SCAN and other functions, and operations on UTF-8
+  text) is evaluated in R over the rows of the table. DuckDB then filters
+  the rows with it.
+
+* PROC SQL sorts the rows of a single-table query with ORDER BY in DuckDB.
+
 ### Bug fixes
 
 * PROC SQL `GROUP BY` of a name that is both a column of the table and a
