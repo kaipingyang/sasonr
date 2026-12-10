@@ -2746,10 +2746,35 @@ key_change <- function(...) {
   chg
 }
 
+# A step whose inputs hold one variable as numeric in one data set
+# and as character in another ("Variable x has been defined as both character
+# and numeric", a compile-time ERROR).  Found here, at run time, it fails loud
+# instead of letting vctrs raise its own error.
+check_input_types <- function(dfs) {
+  seen <- list()
+  for (df in dfs) {
+    for (v in names(df)) {
+      if (v == ".src") {
+        next
+      }
+      is_chr <- is.character(df[[v]])
+      if (is.null(seen[[v]])) {
+        seen[[v]] <- is_chr
+      } else if (!identical(seen[[v]], is_chr)) {
+        abort_unsupported_construct(
+          paste0("Variable ", v, " has been defined as both character and numeric.")
+        )
+      }
+    }
+  }
+  invisible()
+}
+
 #' Combine the data sets of a SET statement (concatenate, or interleave with BY)
 #' @export
 #' @keywords internal
 sas_rt_set_input <- function(dfs, in_vars = NULL, by = NULL, descending = NULL) {
+  check_input_types(dfs)
   for (j in seq_along(dfs)) {
     dfs[[j]][[".src"]] <- rep(j, nrow(dfs[[j]]))
   }
@@ -2876,6 +2901,7 @@ merge_plan_rows <- function(keys, grp, n_src, by) {
 #' @export
 #' @keywords internal
 sas_rt_merge_input <- function(dfs, by, descending = rep(FALSE, length(by)), in_vars = NULL) {
+  check_input_types(dfs)
   plan <- sas_rt_merge_plan(dfs, by, descending)
   vars <- unique(vctrs::list_unchop(
     lapply(dfs, names),
