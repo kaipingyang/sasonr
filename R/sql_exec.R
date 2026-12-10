@@ -564,6 +564,7 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   keys_l <- list()
   keys_r <- list()
   key_cols <- logical()
+  key_ids <- character()
   residual <- list()
   lctx <- sql_ctx(eng, l, outer, qt = qt)
   rctx <- sql_ctx(eng, r, outer, qt = qt)
@@ -590,6 +591,10 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
         keys_l <- c(keys_l, list(kl))
         keys_r <- c(keys_r, list(kr))
         key_cols <- c(key_cols, pair[[1]]$node == "col" && pair[[2]]$node == "col")
+        key_ids <- c(
+          key_ids,
+          if (pair[[1]]$node == "col") pair[[1]]$id %||% NA_character_ else NA_character_
+        )
         next
       }
     }
@@ -597,23 +602,47 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   }
   nl <- nrow(l$data)
   nr <- nrow(r$data)
-  # a statement routed to DuckDB: one query gives the rows in their final
-  # order (sql_duck.R); the order rule is shared (sql_join_order.R)
+  # the columns a LEFT JOIN (a merge join) leaves its rows sorted by: the
+  # left table's keys (sql_order_presorted())
+  merge_ids <- function(known) {
+    if (known && type == "left" && length(key_ids) && !anyNA(key_ids)) key_ids
+  }
+  # the SAS order of the rows of an equality join (sql_join_order.R)
+  sas_order_of <- function(li, ri, li0 = li, ri0 = ri) {
+    sql_eqjoin_sas_order(
+      l,
+      r,
+      li,
+      ri,
+      type,
+      keys_l,
+      keys_r,
+      key_cols,
+      qt$join_refs,
+      conds,
+      lctx,
+      rctx,
+      li0,
+      ri0
+    )
+  }
+  # a statement routed to DuckDB: one query gives the pairs (sql_duck.R),
+  # put in the SAS order here
   if (!is.null(eng$sql_duck_join) && length(keys_l) > 0) {
-    inner <- type %in% c("inner", "cross")
-    st <- if (inner) {
-      sql_eqjoin_inner_static(l, r, qt$join_refs, conds, lctx, rctx)
-    } else {
-      sql_eqjoin_outer_static(l, r, key_cols)
+    rows <- sql_duck_join_rows(eng, eng$sql_duck_join, l, r, length(keys_l), length(residual))
+    ord <- sas_order_of(rows$l, rows$r)
+    known <- sql_eqjoin_apply(eng, ord)
+    li <- rows$l
+    ri <- rows$r
+    if (known) {
+      li <- li[ord$o]
+      ri <- ri[ord$o]
     }
-    rows <- sql_duck_join_rows(eng, eng$sql_duck_join, l, r, length(keys_l), length(residual), st)
-    if (st$known && rows$dup) {
-      st <- sql_eqjoin_unknown(if (inner) sql_eqjoin_why_several else sql_eqjoin_why_equal_keys)
-    }
-    return(sql_joined_rel(l, r, rows$l, rows$r, ordered = sql_eqjoin_apply(eng, st)))
+    return(sql_joined_rel(l, r, li, ri, ordered = known, sorted_ids = merge_ids(known)))
   }
   # `pr`: the candidate pairs (NULL: every pair, left row by left row)
   pr <- if (length(keys_l) > 0) sql_duck_pairs(eng, keys_l, keys_r)
+  pr0 <- pr
   if (length(residual) > 0) {
     pr <- sql_join_filter(l, r, pr, sql_and_all(residual), eng, outer, qt)
   } else if (is.null(pr)) {
@@ -621,74 +650,29 @@ sql_join_rels <- function(l, r, type, conds, eng, outer, qt = NULL) {
   }
   li <- pr$l
   ri <- pr$r
-  # an inner join without equality keys (a nested loop): which table is
-  # the outer loop follows a rule not implemented (the order of the rows of a
-  # join without ORDER BY is not defined); flag a result whose order depends
-  # on it (sql_stmt_select()).  Two WORK data sets read whole, with as many
-  # observations and the same record length, joined without a condition,
-  # loop over the left one.
-  same_shape <- length(residual) == 0L &&
-    !is.null(l$base) &&
-    !is.null(r$base) &&
-    l$base$nobs == r$base$nobs &&
-    l$base$recl == r$base$recl &&
-    nl == l$base$nobs &&
-    nr == r$base$nobs
-  if (
-    length(keys_l) == 0 &&
-      type %in% c("inner", "cross") &&
-      !same_shape &&
-      is.unsorted(ri[order(li, ri)])
-  ) {
-    eng$sql_join_order_unknown <- TRUE
-  }
-  # an outer join without equality keys: a nested loop too, and where the
-  # rows without a match go is not known; when every row matches, the rows
-  # are those of the inner join (the same rule)
-  if (length(keys_l) == 0 && type %in% c("left", "right", "full")) {
-    unmatched <- (type %in% c("left", "full") && !all(seq_len(nl) %in% li)) ||
-      (type %in% c("right", "full") && !all(seq_len(nr) %in% ri))
-    if (unmatched || is.unsorted(ri[order(li, ri)])) {
-      eng$sql_join_order_unknown <- TRUE
-      eng$sql_join_order_why <- "a PROC SQL outer join without equality keys"
-    }
-  }
-  known <- FALSE
-  if (length(keys_l) > 0 && type %in% c("inner", "cross")) {
-    ord <- sql_eqjoin_inner_order(l, r, li, ri, qt$join_refs, conds, lctx, rctx)
-    known <- sql_eqjoin_apply(eng, ord)
-    if (known) {
-      li <- li[ord$o]
-      ri <- ri[ord$o]
-    }
-  }
   if (type %in% c("left", "full")) {
     miss <- setdiff(seq_len(nl), li)
     li <- c(li, miss)
     ri <- c(ri, rep(NA_integer_, length(miss)))
-    o <- order(li, method = "radix")
-    li <- li[o]
-    ri <- ri[o]
   }
   if (type %in% c("right", "full")) {
     miss <- setdiff(seq_len(nr), ri)
     li <- c(li, rep(NA_integer_, length(miss)))
     ri <- c(ri, miss)
-    if (type == "right") {
-      o <- order(ri, method = "radix")
-      li <- li[o]
-      ri <- ri[o]
-    }
   }
-  if (length(keys_l) > 0 && type %in% c("left", "right", "full")) {
-    ord <- sql_eqjoin_outer_order(l, r, li, ri, keys_l, keys_r, key_cols)
-    known <- sql_eqjoin_apply(eng, ord)
-    if (known) {
-      li <- li[ord$o]
-      ri <- ri[ord$o]
-    }
+  # the SAS order: an equality join (sql_eqjoin_sas_order()), or a nested
+  # loop (sql_nested_order())
+  ord <- if (length(keys_l) > 0) {
+    sas_order_of(li, ri, pr0$l, pr0$r)
+  } else {
+    sql_nested_order(l, r, li, ri, type, qt$join_refs, conds, lctx, rctx)
   }
-  sql_joined_rel(l, r, li, ri, ordered = known)
+  known <- sql_eqjoin_apply(eng, ord)
+  if (known) {
+    li <- li[ord$o]
+    ri <- ri[ord$o]
+  }
+  sql_joined_rel(l, r, li, ri, ordered = known, sorted_ids = merge_ids(known))
 }
 
 # Flag the order of an equality join as not known (sql_query_ordered()), or
@@ -701,11 +685,11 @@ sql_eqjoin_apply <- function(eng, ord) {
   ord$known
 }
 
-sql_joined_rel <- function(l, r, li, ri, ordered = FALSE) {
+sql_joined_rel <- function(l, r, li, ri, ordered = FALSE, sorted_ids = NULL) {
   a <- sql_rel_rows(l, li)
   b <- sql_rel_rows(r, ri)
   data <- tibble::new_tibble(c(unclass(a$data), unclass(b$data)), nrow = length(li))
-  list(data = data, cols = c(l$cols, r$cols), ordered = ordered)
+  list(data = data, cols = c(l$cols, r$cols), ordered = ordered, sas_sorted_ids = sorted_ids)
 }
 
 # The candidate pairs `pr` of a join (NULL: all nl x nr pairs in left-row
@@ -852,7 +836,7 @@ sql_from_items <- function(q, eng, outer, qt = NULL) {
   errs$msgs <- errs$msgs[order(rank, seq_along(clause))]
   sql_raise_errs(errs, q, outer)
   # the columns the query reads from each table (the order of the rows of
-  # its equality joins, sql_eqjoin_inner_order())
+  # its equality joins, sql_eqjoin_sas_order())
   if (!is.null(qt)) {
     qt$join_refs <- sql_join_query_refs(q, cols, where)
   }
@@ -957,7 +941,7 @@ sql_push_down <- function(rels, conds, eng, outer) {
     }
     base <- rels[[j]]$base
     rels[[j]] <- sql_rel_rows(rels[[j]], which(hit))
-    # (the table filtered by conditions of its own: sql_eqjoin_inner_order())
+    # (the table filtered by conditions of its own: sql_eqjoin_sas_order())
     rels[[j]]$base <- base
   }
   list(rels = rels, rest = conds[own == 0L], pushed = TRUE)
@@ -1522,6 +1506,7 @@ sql_select <- function(q, eng, outer) {
   # rows within the group follows a rule not implemented (a group of two rows
   # keeps the input order)
   remerge_big <- FALSE
+  sorted_ids <- fw$rel$sas_sorted_ids
   if (grouped) {
     g <- if (duck && identical(q$sql_duck$kind, "group")) {
       sql_select_group_duck(q, eng, rel, ctx, shape)
@@ -1531,6 +1516,7 @@ sql_select <- function(q, eng, outer) {
     rel <- g$rel
     remerge <- g$remerge
     remerge_big <- g$remerge_big
+    sorted_ids <- g$sorted_ids
     aggs <- shape$aggs
     agg_map <- list()
     for (k in seq_along(aggs)) {
@@ -1598,7 +1584,7 @@ sql_select <- function(q, eng, outer) {
   ord <- list(
     q = q,
     eng = eng,
-    rel = rel,
+    rel = c(rel, list(sas_sorted_ids = sorted_ids)),
     ctx = ctx,
     order = shape$order,
     out_cols = out_cols,
@@ -1646,7 +1632,9 @@ sql_select_group_duck <- function(q, eng, rel, ctx, shape) {
   }
   gd <- sql_duck_group_run(eng, q$sql_duck, aggs, line = q$line)
   # (groups DuckDB returned in their ORDER BY order: sql_select_ties_duck())
-  eng$sql_duck_ordered <- if (isTRUE(q$sql_duck$ordered)) list(r0 = gd$first, by_row = FALSE)
+  eng$sql_duck_ordered <- if (isTRUE(q$sql_duck$ordered)) {
+    list(r0 = gd$first, by_row = FALSE, group = TRUE)
+  }
   specs <- lapply(seq_along(aggs), function(k) {
     a <- aggs[[k]]
     char <- identical(q$sql_duck$agg_types[k], "chr")
@@ -1711,8 +1699,11 @@ sql_select_group_r <- function(q, eng, rel, ctx, shape, mono) {
     )
   })
   if (n == 0 && length(group) == 0) {
+    # (no rows and no GROUP BY: one row; the counts are 0, and MEDIAN in a
+    # query that is not a subquery)
+    zero <- c("count", "freq", "n", "nmiss", if (is.null(ctx$outer)) "median")
     vals <- lapply(specs, function(s) {
-      if (s$fn %in% c("count", "freq", "n", "nmiss")) {
+      if (s$fn %in% zero) {
         0
       } else if (s$type == "char") {
         NA_character_
@@ -1731,22 +1722,50 @@ sql_select_group_r <- function(q, eng, rel, ctx, shape, mono) {
     )
   }
   remerge <- shape$remerge
+  sorted_ids <- NULL
   if (remerge) {
     ord <- if (length(group) > 0) order(gid, seq_len(n), method = "radix") else seq_len(n)
+    # GROUP BY sorts the rows by the group keys (rows of equal keys in the
+    # order of that sort, sort_heap.R), unless the table is sorted by them
+    sorted_in <- length(group) > 0 && sql_group_order_known(rel, group, ctx)
+    heap <- length(group) > 0 &&
+      !sorted_in &&
+      sort_heap_exact(n * sql_shape_row_width(shape))
+    if (heap) {
+      ord <- sort_heap_perm(ord, sql_key_cols(raw, n))
+    }
+    # (no rows and no GROUP BY: the one row of the statistics, its other
+    # columns missing)
+    if (n == 0 && length(group) == 0) {
+      ord <- NA_integer_
+      gid <- 1L
+    } else {
+      gid <- gid[ord]
+    }
     rel <- sql_rel_rows(rel, ord)
-    gid <- gid[ord]
     rows_gid <- gid
     sql_msg(eng, "sql.remerge")
-    # remerging does not keep the input order within a group
     if (length(group) > 0) {
+      gids <- vapply(
+        group,
+        function(g) if (identical(g$node, "col")) sql_col_id(g, ctx) else NA_character_,
+        ""
+      )
+      if (!anyNA(gids)) sorted_ids <- unname(gids)
+    }
+    # MONOTONIC() in a remerge with a group of three rows or more: which rows
+    # it numbers in which order is not known (also when the order of the
+    # sorted rows is)
+    if (length(group) > 0 && mono && any(tabulate(gid) >= 3L)) {
+      abort_unsupported(
+        "PROC SQL MONOTONIC() in a remerged query with a group of three rows or more (the order of the rows within a group is not known)",
+        q$line
+      )
+    }
+    # remerging does not keep the input order within a group
+    if (length(group) > 0 && !heap && !sorted_in) {
       rel$ordered <- FALSE
       remerge_big <- any(tabulate(gid) >= 3L)
-      if (remerge_big && mono) {
-        abort_unsupported(
-          "PROC SQL MONOTONIC() in a remerged query with a group of three rows or more (the order of the rows within a group is not known)",
-          q$line
-        )
-      }
       if (remerge_big) {
         rel$data[[".sql_remerge_gid"]] <- gid
         # the size of each row's group before HAVING: PROC SQL sorts the
@@ -1764,7 +1783,8 @@ sql_select_group_r <- function(q, eng, rel, ctx, shape, mono) {
     specs = specs,
     rows_gid = rows_gid,
     remerge = remerge,
-    remerge_big = remerge_big
+    remerge_big = remerge_big,
+    sorted_ids = sorted_ids
   )
 }
 
@@ -1948,8 +1968,53 @@ sql_select_ties_duck <- function(ord, out, duck_ord) {
     } else {
       out$order_ties_unknown <- FALSE
     }
+    # rows of a table (not groups) sorted by DuckDB with equal keys in the
+    # order they were read: the rows of equal keys in the order of PROC
+    # SQL's sort of the rows in that order (sort_heap.R)
+    if (out$order_ties_unknown && !isTRUE(duck_ord$group)) {
+      kv <- lapply(order, function(o_it) sql_select_order_value(o_it$expr, ord, out))
+      inpos <- order(order(duck_ord$r0, method = "radix"), method = "radix")
+      kc <- sql_key_cols(kv, n_ord)
+      heap <- sql_order_heap(ord, inpos, vctrs::vec_slice(kc, order(inpos, method = "radix")))
+      if (!is.null(heap)) {
+        out <- sql_rel_rows(out, match(heap, inpos))
+        out$ordered <- TRUE
+        out$order_ties_unknown <- FALSE
+      }
+    }
   }
   out
+}
+
+# The order of the rows of an ORDER BY sort (sort_heap.R): `o` the stable
+# sort by the keys of the positions of the rows in the order they reach the
+# sort, `kc` the keys (sql_key_cols()) in that order; NULL when the order of
+# rows of equal keys is not known for the size of the sorted rows (the
+# selected columns and the keys that are not selected).
+sql_order_heap <- function(ord, o, kc) {
+  # (DISTINCT sorts the rows before ORDER BY: not known)
+  if (isTRUE(ord$q$distinct)) {
+    return(NULL)
+  }
+  n <- length(o)
+  w <- 0
+  for (c in ord$out_cols) {
+    w <- w + if (identical(c$type, "char")) as.double(c$len %||% NA) else 8
+  }
+  for (it in ord$order) {
+    e <- it$expr
+    sel <- !is.null(sql_item_position(e, "ORDER BY")) ||
+      (identical(e$node, "col") &&
+        is.null(e$table) &&
+        any(vapply(ord$out_cols, function(c) identical(c$name, e$name), logical(1))))
+    if (!sel) {
+      w <- w + 8
+    }
+  }
+  if (!sort_heap_exact(n * w)) {
+    return(NULL)
+  }
+  sort_heap_perm(o, kc)
 }
 
 # ORDER BY in R: the rows sorted by the keys `okeys`, and the check of rows of
@@ -1983,16 +2048,59 @@ sql_select_sort_r <- function(ord, out, okeys) {
   } else {
     o <- sas_order(kd, names(kd), desc)
   }
+  pre <- out
   out <- sql_rel_rows(out, o)
   out$ordered <- TRUE
   # PROC SQL's sort does not keep the order of rows of equal keys, except
-  # for one table sorted (its sort information) by the ORDER BY keys:
-  # known only when such rows are equal (sql_query_ordered())
-  stable <- sql_select_stable(ord, desc, o)
-  if (!by_row && !stable) {
-    out$order_ties_unknown <- sql_order_ties_differ(okeys, out$data, o)
+  # for one table sorted (its sort information) by the ORDER BY keys, or rows
+  # that its GROUP BY or merge join already sorted by them: they take the
+  # order of that sort (sort_heap.R), known for some sizes of the sorted rows
+  # only (sql_query_ordered())
+  stable <- sql_select_stable(ord, desc, o) || sql_order_presorted(ord, desc)
+  if (!by_row && !stable && sql_order_ties_differ(okeys, out$data, o)) {
+    heap <- sql_order_heap(ord, o, sql_key_cols(unname(okeys), nrow(pre$data)))
+    if (is.null(heap)) {
+      out$order_ties_unknown <- TRUE
+    } else {
+      out <- sql_rel_rows(pre, heap)
+      out$ordered <- TRUE
+    }
   }
   out
+}
+
+# Are the rows already in the order of the ORDER BY keys from a sort of
+# PROC SQL itself (a remerging GROUP BY or a merge join by those keys, the
+# column ids `rel$sas_sorted_ids`)?  PROC SQL then does not sort them again.
+sql_order_presorted <- function(ord, desc) {
+  ids <- ord$rel$sas_sorted_ids
+  if (is.null(ids) || any(desc) || length(ord$order) > length(ids)) {
+    return(FALSE)
+  }
+  items <- ord$ctx$items
+  got <- vapply(
+    ord$order,
+    function(o) {
+      e <- o$expr
+      # (a column position or a name of the SELECT list: its item)
+      k <- sql_item_position(e, "ORDER BY")
+      if (is.null(k) && identical(e$node, "col") && is.null(e$table)) {
+        k <- which(vapply(ord$out_cols, function(c) identical(c$name, e$name), logical(1)))[1]
+      }
+      if (!is.null(k) && !is.na(k)) {
+        if (k < 1L || k > length(items) || isTRUE(items[[k]]$star)) {
+          return(NA_character_)
+        }
+        e <- items[[k]]$expr
+      }
+      if (!identical(e$node, "col")) {
+        return(NA_character_)
+      }
+      tryCatch(sql_col_id(e, ord$ctx), error = function(err) NULL) %||% NA_character_
+    },
+    ""
+  )
+  !anyNA(got) && identical(unname(got), ids[seq_along(got)])
 }
 
 # Is the one table of a query read in an order sorted by the ORDER BY keys

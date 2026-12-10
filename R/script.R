@@ -1733,7 +1733,7 @@ sas_data_step <- function(
 #' @param data,out The input and output data sets (`out` for PROC SORT only;
 #'   without it PROC SORT sorts `data` in place).
 #' @param ... Switches and valued options of the PROC statement, and the
-#'   statements. PROC SORT: `nodupkey`, `noduprecs`, `equals`, `force`,
+#'   statements. PROC SORT: `nodupkey`, `noduprecs`, `equals`, `noequals`, `force`,
 #'   `tagsort`, `threads`, `nothreads`, `overwrite`; statements `by`
 #'   (required) and `where`. PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
 #'   TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT: see

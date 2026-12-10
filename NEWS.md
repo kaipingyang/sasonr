@@ -1,5 +1,37 @@
 # sasonr (development version)
 
+### New features
+
+* PROC SQL gives rows of equal sort keys the order of its own sort (an
+  in-place heapsort) for small and for large sorted data: ORDER BY, the
+  rows of a remerged GROUP BY, and the tables of a LEFT JOIN. Between about
+  100 KB and 400 KB of sorted rows that order is not known and the query
+  fails loud as before. A remerged GROUP BY of a table sorted by the group
+  columns keeps the order of the rows within a group, and an ORDER BY by the
+  columns a remerged GROUP BY or a LEFT JOIN already sorted the rows by
+  keeps their order.
+
+* PROC SQL equality joins with duplicate keys have a known row order: an
+  inner join reads the larger table row by row (for one of its rows, the
+  first matching row comes first, the others in reverse order); a LEFT JOIN
+  gives the rows by key, the rows of the right table as the outer loop. Two
+  tables without equality keys join in a nested loop: an inner join loops
+  over the table that reads fewer bytes, a LEFT or RIGHT JOIN over the table
+  whose unmatched rows are dropped, with those rows appended after the loop.
+  FULL joins without equality keys, joins without equality keys of a table
+  the query reads no column from, chains of three tables or more and
+  MONOTONIC() in a remerged group of three rows or more still fail loud.
+
+* A summary query of no rows without GROUP BY gives MEDIAN 0, also when it
+  remerges (one row, the other columns missing).
+
+* PROC SORT accepts NOEQUALS for data of at most 100 KB: observations of
+  equal BY values take the order of the sort. Larger data, and NOEQUALS
+  with NODUPKEY, NODUPRECS, WHERE or data set options, fail loud.
+
+* The PROC SQL option `_METHOD` is accepted. It does not change the results;
+  the execution plan lines it adds to the log are not written.
+
 ## sasonr 0.1.0.9028
 
 ### Breaking changes

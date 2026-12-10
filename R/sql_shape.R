@@ -303,3 +303,15 @@ sql_shape_agg_len <- function(shape, k) {
   t <- shape$agg_types[[k]]
   if (identical(t$type, "char")) t$len
 }
+
+# The width in bytes of an output row of a query shape (8 for a number or a
+# column whose length is not known without rows, the length of a character
+# column): the record PROC SQL sorts (sort_heap.R).
+sql_shape_row_width <- function(shape) {
+  w <- 0
+  for (c in shape$cols) {
+    len <- if (identical(c$type, "char")) c$len else NULL
+    w <- w + if (is.numeric(len)) as.double(len) else 8
+  }
+  w
+}

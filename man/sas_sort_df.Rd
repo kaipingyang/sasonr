@@ -9,7 +9,8 @@ sas_sort_df(
   by,
   descending = rep(FALSE, length(by)),
   nodupkey = FALSE,
-  noduprecs = FALSE
+  noduprecs = FALSE,
+  noequals = NULL
 )
 }
 \arguments{
@@ -23,6 +24,11 @@ order.}
 \item{nodupkey}{Keep the first observation of each BY group.}
 
 \item{noduprecs}{Delete an observation identical to the one before.}
+
+\item{noequals}{\code{NULL} (the default: observations of equal BY values keep
+their order, as with the EQUALS option), or the record width in bytes of
+the data set (the NOEQUALS option): observations of equal BY values are
+then ordered as the sort leaves them.}
 }
 \value{
 The sorted data frame (a tibble).

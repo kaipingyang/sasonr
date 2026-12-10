@@ -36,6 +36,7 @@ formats.R,values
 functions.R,values
 rounding.R,values
 stats_exact.R,values
+sort_heap.R,values
 operators.R,values
 fn_policy.R,values
 lex.R,lex

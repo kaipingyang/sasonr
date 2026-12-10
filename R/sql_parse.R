@@ -48,7 +48,12 @@ sql_proc_options <- c(
   # THREADS and NOTHREADS choose parallel or serial processing; the
   # documented results are the same
   "threads",
-  "nothreads"
+  "nothreads",
+  # _METHOD writes the execution plan of each query to the log (lines of
+  # SAS-internal module names after "NOTE: SQL execution methods chosen
+  # are:"); it does not change the results.  sasonr does not write the plan
+  # lines; the log comparison of the key messages leaves that NOTE out
+  "_method"
 )
 
 # The options of the PROC SQL statement or of RESET.  OUTOBS=, INOBS= and

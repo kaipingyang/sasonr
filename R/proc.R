@@ -645,6 +645,7 @@ parse_proc_step <- function(p, dd_open = NULL) {
         "threads",
         "nothreads",
         "equals",
+        "noequals",
         "overwrite"
       )
     if (!ok) {
@@ -815,18 +816,35 @@ translate_proc <- function(step, meta, last = NULL) {
     out_vars <- plan$vars
     out_names <- plan$names
     sel <- select_code(list(vars = out_vars, out_names = out_names))
+    nodupkey <- isTRUE(step$options[["nodupkey"]]) || isTRUE(step$options[["nodupkeys"]])
+    noduprecs <- isTRUE(step$options[["noduprecs"]]) ||
+      isTRUE(step$options[["noduprec"]]) ||
+      isTRUE(step$options[["nodup"]])
+    # NOEQUALS: the order of observations of equal BY values is that of the
+    # sort (sort_heap.R), for one record width: the stored lengths of the
+    # variables read
+    noeq <- ""
+    if (isTRUE(step$options[["noequals"]]) && !isTRUE(step$options[["equals"]])) {
+      if (nodupkey || noduprecs || length(inp$where) || length(inp$ds$options)) {
+        abort_unsupported(
+          "PROC SORT NOEQUALS with NODUPKEY, NODUPRECS, WHERE or data set options",
+          step$line
+        )
+      }
+      lens <- proc_meta(inp$st, vars)$len
+      noeq <- sprintf(", noequals = %s", r_lit(sum(vapply(lens, as.double, 1))))
+    }
     code <- c(
       header,
       paste0(".df <- ", proc_source_code(inp)),
       sprintf(
-        "work$%s <- sas_sort_df(.df, %s, %s, nodupkey = %s, noduprecs = %s) |>\n  %s",
+        "work$%s <- sas_sort_df(.df, %s, %s, nodupkey = %s, noduprecs = %s%s) |>\n  %s",
         r_name(out$name),
         r_chr_vec(by$vars),
         r_lit(by$descending),
-        isTRUE(step$options[["nodupkey"]]) || isTRUE(step$options[["nodupkeys"]]),
-        isTRUE(step$options[["noduprecs"]]) ||
-          isTRUE(step$options[["noduprec"]]) ||
-          isTRUE(step$options[["nodup"]]),
+        nodupkey,
+        noduprecs,
+        noeq,
         sel
       )
     )
@@ -870,6 +888,10 @@ translate_proc <- function(step, meta, last = NULL) {
 #'   order.
 #' @param nodupkey Keep the first observation of each BY group.
 #' @param noduprecs Delete an observation identical to the one before.
+#' @param noequals `NULL` (the default: observations of equal BY values keep
+#'   their order, as with the EQUALS option), or the record width in bytes of
+#'   the data set (the NOEQUALS option): observations of equal BY values are
+#'   then ordered as the sort leaves them.
 #' @return The sorted data frame (a tibble).
 #' @examples
 #' sas_sort_df(data.frame(id = c(2, NA, 1), x = 1:3), by = "id")
@@ -880,10 +902,24 @@ sas_sort_df <- function(
   by,
   descending = rep(FALSE, length(by)),
   nodupkey = FALSE,
-  noduprecs = FALSE
+  noduprecs = FALSE,
+  noequals = NULL
 ) {
   rt <- rt_diag()
-  df <- df[sas_order(df, by, descending), , drop = FALSE]
+  o <- sas_order(df, by, descending)
+  if (!is.null(noequals) && length(o) > 1L) {
+    kc <- sql_key_cols(unname(as.list(df[by])), nrow(df))
+    if (sort_has_ties(kc)) {
+      # the order of equal BY values follows the sort for small data only
+      if (as.double(noequals) * nrow(df) > sort_heap_small_max) {
+        abort_unsupported(
+          "PROC SORT NOEQUALS of observations of equal BY values in data of more than 100000 bytes"
+        )
+      }
+      o <- sort_heap_perm(o, kc)
+    }
+  }
+  df <- df[o, , drop = FALSE]
   if (nodupkey && nrow(df) > 0) {
     n0 <- nrow(df)
     df <- df[rlang::exec(key_change, !!!unname(as.list(df[by]))), , drop = FALSE]

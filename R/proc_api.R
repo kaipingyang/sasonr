@@ -78,6 +78,7 @@ proc_api_spec <- list(
       "nodupkey",
       "noduprecs",
       "equals",
+      "noequals",
       "force",
       "tagsort",
       "threads",

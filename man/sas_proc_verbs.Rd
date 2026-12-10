@@ -23,7 +23,7 @@ sas_proc_delete(session, data = NULL, ..., .sas_src = NULL)
 without it PROC SORT sorts \code{data} in place).}
 
 \item{...}{Switches and valued options of the PROC statement, and the
-statements. PROC SORT: \code{nodupkey}, \code{noduprecs}, \code{equals}, \code{force},
+statements. PROC SORT: \code{nodupkey}, \code{noduprecs}, \code{equals}, \code{noequals}, \code{force},
 \code{tagsort}, \code{threads}, \code{nothreads}, \code{overwrite}; statements \code{by}
 (required) and \code{where}. PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
 TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT: see
