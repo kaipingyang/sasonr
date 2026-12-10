@@ -130,6 +130,29 @@ test_that("sql_select_shape() is linear in the number of items", {
   expect_lt(t200, max(16 * t50, 0.05) / 2)
 })
 
+test_that("sql_select_shape() is linear in the number of columns", {
+  time_of <- function(n) {
+    cols <- lapply(seq_len(n), function(i) {
+      list(
+        id = paste0(".s", i),
+        name = paste0("v", i),
+        disp = paste0("v", i),
+        quals = "t",
+        tname = "t",
+        type = "num",
+        len = 8L
+      )
+    })
+    q <- sas_parse("proc sql; select * from t where v1 > 1; quit;")$steps[[2]]$stmt$query
+    sql_select_shape(q, cols)
+    min(vapply(1:3, function(i) system.time(sql_select_shape(q, cols))[["elapsed"]], 1))
+  }
+  t200 <- time_of(200L)
+  t800 <- time_of(800L)
+  # (4 times the columns: 4 times the time when linear, 16 when quadratic)
+  expect_lt(t800, max(10 * t200, 0.05))
+})
+
 shape_work <- function() {
   list(
     a = tibble::tibble(

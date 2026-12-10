@@ -36,10 +36,8 @@ sql_select_shape <- function(
   group <- lapply(q$group, sql_resolve_item_ref, items = items, rel = rel0)
   order <- q$order
   agg_exprs <- c(lapply(items, `[[`, "expr"), list(q$having))
-  aggs <- list()
-  for (e in agg_exprs) {
-    if (!is.null(e)) aggs <- c(aggs, sql_find_aggs(e))
-  }
+  agg_parts <- lapply(agg_exprs[!vapply(agg_exprs, is.null, NA)], sql_find_aggs)
+  aggs <- do.call(c, c(list(list()), agg_parts))
   for (o in order) {
     if (sql_has_agg(o$expr)) {
       abort_syntax(
@@ -166,6 +164,21 @@ sql_shape_agg_type <- function(a, ctx, cols, items) {
   }
 }
 
+# The column of `ctx` with identifier `sid` (the first one), or NULL: one index
+# per context, built on the first lookup, so a lookup costs O(1).
+sql_shape_col_of <- function(ctx, sid) {
+  if (is.null(ctx$col_by_id)) {
+    cols <- ctx$rel$cols
+    ids <- vapply(cols, function(c) c$id %||% NA_character_, "")
+    rev_k <- rev(seq_along(cols))
+    ctx$col_by_id <- list2env(
+      stats::setNames(cols[rev_k], ids[rev_k]),
+      parent = emptyenv()
+    )
+  }
+  get0(sid, envir = ctx$col_by_id, inherits = FALSE)
+}
+
 # The type of a column reference of `ctx` as lowering gives it (a number:
 # length 8), or NULL when it is not a column of `ctx`.
 sql_shape_col_type <- function(e, ctx) {
@@ -173,7 +186,7 @@ sql_shape_col_type <- function(e, ctx) {
     return(NULL)
   }
   sid <- sql_col_id(e, ctx)
-  src <- if (!is.na(sid)) Find(function(c) identical(c$id, sid), ctx$rel$cols)
+  src <- if (!is.na(sid)) sql_shape_col_of(ctx, sid)
   if (is.null(src)) {
     return(NULL)
   }
@@ -207,7 +220,7 @@ sql_shape_item <- function(it, ctx0, tctx, any_subq, scan = NULL) {
   src <- NULL
   if (e$node == "col") {
     sid <- sql_col_id(e, ctx0)
-    src <- if (is.na(sid)) NULL else Find(function(c) identical(c$id, sid), ctx0$rel$cols)
+    src <- if (is.na(sid)) NULL else sql_shape_col_of(ctx0, sid)
     if (!is.null(src)) {
       col$src_id <- src$id
       col$name <- src$name
