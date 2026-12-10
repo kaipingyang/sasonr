@@ -721,13 +721,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       )
     }
   } else if (!length(csql)) {
-    paste0(
-      "SELECT r0",
-      isel,
-      " FROM ",
-      src_from,
-      if (nzchar(lim)) paste0(" ORDER BY r0", lim) else ""
-    )
+    paste0("SELECT r0", isel, " FROM ", src_from, lim)
   } else {
     paste0(
       "SELECT r0",
@@ -736,8 +730,17 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       src_from,
       " WHERE ",
       paste(csql, collapse = " AND "),
-      if (nzchar(lim)) paste0(" ORDER BY r0", lim) else ""
+      lim
     )
+  }
+  has_star <- any(vapply(q$items, function(it) isTRUE(it$star), logical(1)))
+  need_cols <- if (!has_star) {
+    unique(c(
+      vapply(icols, `[[`, "", "name"),
+      if (has_ord) {
+        vapply(sql_duck_expr_cols(lapply(ord_items, `[[`, "expr"), q$items), `[[`, "", "name")
+      }
+    ))
   }
   list(
     kind = "where",
@@ -757,6 +760,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
     by_row = by_row,
     skip_ds_opts = skip_ds_opts,
     has_limit = nzchar(lim),
+    need_cols = if (!is.null(need_cols) && length(need_cols) < length(dn)) need_cols,
     params = if (!is.null(g)) {
       g$params
     } else {

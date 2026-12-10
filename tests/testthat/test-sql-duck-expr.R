@@ -578,8 +578,8 @@ test_that("FROM dataset options, INOBS and OUTOBS route to DuckDB and match the 
   expect_true(isTRUE(
     expr_route("create table o as select * from a(where=(x > 4) obs=5)", w)$skip_ds_opts
   ))
-  # OUTOBS= without ORDER BY explicitly emits ORDER BY r0 before LIMIT so row
-  # order never depends on DuckDB's internal thread scheduling
+  # OUTOBS= without ORDER BY relies on DuckDB's single-threaded connection and
+  # preserve_insertion_order so LIMIT stops early without sorting all rows
   s_out <- sas_session(w)
   withr::defer(sas_session_close(s_out))
   eng_out <- new_engine(s_out, "auto", execute = TRUE)
@@ -589,5 +589,23 @@ test_that("FROM dataset options, INOBS and OUTOBS route to DuckDB and match the 
   ]]$stmt
   p_out <- sql_duck_route(eng_out, st_out)
   expect_true(isTRUE(p_out$has_limit))
-  expect_match(p_out$sql, "ORDER BY r0 LIMIT 4$")
+  expect_match(p_out$sql, "LIMIT 4$")
+  con_out <- sql_duck(eng_out)
+  expect_identical(
+    as.integer(DBI::dbGetQuery(con_out, "SELECT current_setting('threads')")[[1]]),
+    1L
+  )
+  expect_true(isTRUE(
+    DBI::dbGetQuery(con_out, "SELECT current_setting('preserve_insertion_order')")[[1]]
+  ))
+  w_sp <- list(
+    a = tibble::tibble(
+      id = as.double(seq_len(1000L)),
+      flag = as.double((seq_len(1000L) %% 17L) == 0L)
+    )
+  )
+  expect_expr_paths(
+    "proc sql outobs=15; create table o as select id from a where flag = 1; quit;",
+    w_sp
+  )
 })

@@ -1319,6 +1319,23 @@ sql_resolve_item_ref <- function(e, items, rel) {
 sql_from_where <- function(q, eng, outer) {
   # (one query-level state for WHERE, the joins and their ON conditions)
   qt <- sql_new_qt()
+  prune_rel <- function(rel, need) {
+    if (is.null(need) || length(rel$cols) <= length(need)) {
+      return(rel)
+    }
+    keep_c <- vapply(rel$cols, function(c) c$name %in% need, logical(1))
+    if (all(keep_c)) {
+      return(rel)
+    }
+    cols <- rel$cols[keep_c]
+    ids <- vapply(cols, `[[`, "", "id")
+    list(
+      data = tibble::new_tibble(unclass(rel$data)[ids], nrow = nrow(rel$data)),
+      cols = cols,
+      ordered = rel$ordered,
+      src = rel$src
+    )
+  }
   finish <- function(fr) {
     rel <- fr$rel
     ctx <- sql_ctx(eng, rel, outer, items = q$items, qt = qt)
@@ -1329,6 +1346,7 @@ sql_from_where <- function(q, eng, outer) {
     }
     if (!is.null(fr$where)) {
       # (a statement routed to DuckDB: its plan chooses the rows, sql_duck.R)
+      rechecked <- FALSE
       keep <- if (sql_has_monotonic(fr$where)) {
         sql_where_in_turn(fr$where, rel, ctx)
       } else if (!is.null(q$sql_duck)) {
@@ -1336,6 +1354,7 @@ sql_from_where <- function(q, eng, outer) {
         if (isTRUE(attr(k, "recheck"))) {
           # (rows on which a computed condition may not have the R path's
           # value: the WHERE over the rows returned, sql_duck_expr.R)
+          rechecked <- TRUE
           k <- as.vector(k)
           k[sas_true(sql_eval(fr$where, sql_new_rows(ctx, sql_rel_rows(rel, k))))]
         } else {
@@ -1343,6 +1362,9 @@ sql_from_where <- function(q, eng, outer) {
         }
       } else {
         which(sas_true(sql_eval(fr$where, ctx)))
+      }
+      if (!is.null(q$sql_duck$need_cols) && !rechecked) {
+        rel <- prune_rel(rel, q$sql_duck$need_cols)
       }
       rel <- sql_rel_rows(rel, keep)
       ctx <- sql_new_rows(ctx, rel)
@@ -1362,6 +1384,9 @@ sql_from_where <- function(q, eng, outer) {
           isTRUE(q$sql_duck$skip_ds_opts) ||
           isTRUE(q$sql_duck$has_limit)
       ) {
+        if (!is.null(q$sql_duck$need_cols)) {
+          rel <- prune_rel(rel, q$sql_duck$need_cols)
+        }
         rel <- sql_rel_rows(rel, k)
         ctx <- sql_new_rows(ctx, rel)
       } else if (!identical(as.vector(k), seq_len(nrow(rel$data)))) {
