@@ -51,9 +51,9 @@ test_that("single-table GROUP BY and exact summary functions route to DuckDB and
     "create table o as select count(*) as n, count(distinct x) as ndx, min(x) as mn, max(s) as mxs from a",
     "create table o as select count(*) as n, count(distinct x) as ndx, min(x) as mn, max(s) as mxs from a where x > 999",
     "create table o as select g, count(*) as n from a where x > 999 group by g",
-    "create table o as select upcase(c) as uc, count(*) as n, max(x) as mx from a group by uc",
-    "create table o as select g, count(*) as n from a group by 1 having n >= 2",
-    "select g, count(*) as n, min(x) as mn from a group by g having min(x) > 0"
+    "create table o as select upcase(c) as uc, count(*) as n, max(x) as mx from a where g is not missing group by uc",
+    "create table o as select g, count(*) as n from a where x > 0 group by 1 having n >= 2",
+    "select g, count(*) as n, min(x) as mn from a where g is not missing group by g having min(x) > 0"
   )
   for (q in routed) {
     p <- group_route(q, w)
@@ -64,13 +64,38 @@ test_that("single-table GROUP BY and exact summary functions route to DuckDB and
     "proc sql noprint; select count(distinct c) into :nc from a where g is not missing; quit; %put &nc;",
     w
   )
-  # remerge and floating-point moment summaries stay on the R path
+  # unfiltered GROUP BY without COUNT(DISTINCT), remerge, and floating-point
+  # moment summaries stay on the R path
+  expect_null(group_route(
+    "create table o as select g, count(*) as n, min(x) as mn from a group by g",
+    w
+  ))
   expect_null(group_route("create table o as select g, x, max(x) as mx from a group by g", w))
   expect_null(group_route("create table o as select g, sum(x) as sx from a group by g", w))
   expect_group_same(
     "proc sql; create table o as select g, x, max(x) as mx from a group by g; quit;",
     w
   )
+})
+
+test_that("GROUP BY on an expression with CASE or non-key column remerges on the R path", {
+  w <- list(
+    d = tibble::tibble(v = c(5, 15, 25, 8, 30), k = c(1, 2, 3, 4, 5)),
+    dm = tibble::tibble(
+      usubjid = c("01-001", "01-002", "01-003", "01-004"),
+      age = c(25, 45, 30, 70)
+    )
+  )
+  q1 <- "create table g as select case when v > 10 then 'hi' else 'lo' end as b, count(*) as n from d group by (v > 10)"
+  q2 <- "select case when age < 40 then 'YOUNG' else 'OLD' end as band, count(*) as n from dm group by (age < 40) order by band"
+  q3 <- "create table g as select k, count(*) as n from d where k > 0 group by (v > 10)"
+  q4 <- "create table g as select case when v > 10 then 'hi' else 'lo' end as b, count(distinct k) as nk from d where k > 0 group by (v > 10)"
+  for (q in c(q1, q2, q3, q4)) {
+    expect_null(group_route(q, w))
+    expect_group_same(paste0("proc sql; ", q, "; quit;"), w)
+  }
+  r <- group_run(paste0("proc sql; ", q1, "; quit;"), w, duck = TRUE, strict = TRUE)
+  expect_identical(nrow(r$work$g), 5L)
 })
 
 test_that("GROUP BY and whole-table summaries with FROM options or INOBS match R without WHERE", {
