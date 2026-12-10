@@ -176,6 +176,27 @@ test_that("outer joins on two keys order by the keys in the order of the ON cond
   expect_identical(pairs_of(r$work$ch, "lt", "rt"), c(" V2", "U2 V4", "U1 V3", "U3 V1"))
 })
 
+test_that("equality joins with duplicate keys follow the hash and merge join orders", {
+  r <- run_join(
+    join_data,
+    "proc sql;",
+    "create table h as select l5.lt, r7.rt from l5, r7 where l5.k = r7.k;",
+    "create table m as select l5.lt, r7.rt from l5 left join r7 on l5.k = r7.k;",
+    "quit;"
+  )
+  # (r7 read row by row; for one of its rows the first match first, the
+  # others in reverse order)
+  expect_identical(
+    pairs_of(r$work$h, "lt", "rt"),
+    c("L1 R1", "L3 R1", "L2 R3", "L1 R4", "L3 R4", "L4 R5", "L2 R6")
+  )
+  # (both tables sorted by the key; within a key the right rows outer)
+  expect_identical(
+    pairs_of(r$work$m, "lt", "rt"),
+    c("L2 R6", "L2 R3", "L4 R5", "L3 R1", "L1 R1", "L3 R4", "L1 R4", "L5 ")
+  )
+})
+
 test_that("equality joins of an order not implemented fail loud", {
   fails <- function(q) {
     expect_error(
@@ -183,10 +204,6 @@ test_that("equality joins of an order not implemented fail loud", {
       class = "sasonr_unsupported"
     )
   }
-  # a row of the larger table matching two rows of the smaller one
-  fails("create table t as select l5.lt, r7.rt from l5, r7 where l5.k = r7.k;")
-  # rows of equal keys in an outer join
-  fails("create table t as select l5.lt, r7.rt from l5 left join r7 on l5.k = r7.k;")
   # a condition of one table making the sizes unclear
   fails("create table t as select l5.lt, r3.rt from l5, r3 where l5.k = r3.k and l5.lt > 'L1';")
   # an expression of one table
@@ -278,39 +295,32 @@ test_that("a one-to-many join with ORDER BY keys that make the rows unique runs"
   expect_identical(trimws(r$work$e$usubjid), c("S01", "S01", "S01", "S02", "S02", "S03"))
 })
 
-test_that("ORDER BY keys that leave different rows equal fail loud", {
-  expect_error(
-    run_join(
-      adsl_adlb,
-      "proc sql;",
-      "create table t as select a.usubjid, b.aval",
-      "  from adsl as a left join adlb as b on a.usubjid = b.usubjid order by usubjid;",
-      "quit;"
-    ),
-    class = "sasonr_unsupported"
+test_that("ORDER BY the key of a LEFT JOIN keeps the order of the merge join", {
+  r <- run_join(
+    adsl_adlb,
+    "proc sql;",
+    "create table o as select a.usubjid, b.aval",
+    "  from adsl as a left join adlb as b on a.usubjid = b.usubjid order by usubjid;",
+    "create table j as select a.usubjid, b.aval from adsl as a left join adlb as b",
+    "  on a.usubjid = b.usubjid;",
+    "create table f as select * from (select a.usubjid, b.aval from adsl a left join adlb b",
+    "  on a.usubjid = b.usubjid order by usubjid);",
+    "quit;"
   )
-  expect_error(
-    run_join(
-      adsl_adlb,
-      "proc sql;",
-      "create table t as select a.usubjid, b.aval from adsl as a left join adlb as b",
-      "  on a.usubjid = b.usubjid;",
-      "quit;"
-    ),
-    class = "sasonr_unsupported"
-  )
+  expect_identical(r$work$j$aval, c(11, 15, 12, 20, 30, NA))
+  expect_identical(r$work$o$aval, r$work$j$aval)
+  expect_identical(r$work$f$aval, r$work$j$aval)
 })
 
 test_that("a join of unknown row order fails loud in every mode (a deferred shape)", {
   withr::local_options(sasonr.strict = FALSE, sasonr.step_notes = FALSE)
   join <- c(
     "proc sql;",
-    "create table t as select a.usubjid, b.aval from adsl as a left join adlb as b",
-    "  on a.usubjid = b.usubjid;",
+    "create table t as select l5.lt, r3.rt from l5, r3 where l5.k = r3.k and l5.lt > 'L1';",
     "quit;"
   )
   expect_error(
-    sas_run(paste(c(adsl_adlb, join), collapse = "\n"), on_error = "abort"),
+    sas_run(paste(c(join_data, join), collapse = "\n"), on_error = "abort"),
     "row order is not known",
     class = "sasonr_unsupported"
   )
@@ -318,8 +328,8 @@ test_that("a join of unknown row order fails loud in every mode (a deferred shap
   code <- c(
     adsl_adlb,
     "proc sql;",
-    "create table u as select a.usubjid, b.aval",
-    "  from adsl as a left join adlb as b on a.usubjid = b.usubjid order by usubjid;",
+    "create table u as select a.usubjid, b.aval from adsl a left join adlb b",
+    "  on a.usubjid = b.usubjid union all select usubjid, 0 from adsl order by 1;",
     "quit;"
   )
   expect_warning(
@@ -327,7 +337,7 @@ test_that("a join of unknown row order fails loud in every mode (a deferred shap
     "row order may differ",
     class = "sasonr_strict_warning"
   )
-  expect_identical(nrow(r$work$u), 6L)
+  expect_identical(nrow(r$work$u), 9L)
 })
 
 test_that("ORDER BY of a set operation over a join of unknown order checks its ties", {
@@ -343,37 +353,30 @@ test_that("ORDER BY of a set operation over a join of unknown order checks its t
   )
 })
 
-test_that("a query in FROM keeps the unknown order of its ties", {
-  expect_error(
-    run_join(
-      adsl_adlb,
-      "proc sql;",
-      "create table t as select * from (select a.usubjid, b.aval from adsl a left join adlb b",
-      "  on a.usubjid = b.usubjid order by usubjid);",
-      "quit;"
-    ),
-    class = "sasonr_unsupported"
+test_that("ORDER BY ties of different rows of a hash join take the order of the sort", {
+  r <- run_join(
+    join_data,
+    "proc sql;",
+    "create table t as select l5.lt, r3.rt from l5, r3 where l5.k = r3.k order by rt;",
+    "quit;"
   )
+  expect_identical(pairs_of(r$work$t, "lt", "rt"), c("L4 R1", "L3 R2", "L1 R2", "L2 R3"))
 })
 
-test_that("ORDER BY ties of different rows fail loud also when the join order is known", {
-  expect_error(
-    run_join(
-      join_data,
-      "proc sql;",
-      "create table t as select l5.lt, r3.rt from l5, r3 where l5.k = r3.k order by rt;",
-      "quit;"
-    ),
-    class = "sasonr_unsupported"
+test_that("inner joins of data sets with sort information fail loud", {
+  r <- run_join(
+    join_data,
+    "proc sort data = l5 out = l5s; by k; run;",
+    "proc sql;",
+    "create table t as select l5s.lt, r3.rt from l5s left join r3 on l5s.k = r3.k;",
+    "quit;"
   )
-})
-
-test_that("joins of data sets with sort information fail loud", {
+  # (a LEFT JOIN: a merge join that does not sort the sorted table again)
+  expect_identical(pairs_of(r$work$t, "lt", "rt"), c("L2 R3", "L4 R1", "L1 R2", "L3 R2", "L5 "))
   for (q in c(
     "create table t as select l5s.lt, r3.rt from l5s, r3 where l5s.k = r3.k;",
     "create table t as select l5s.lt, r3.rt from r3, l5s where l5s.k = r3.k;",
-    "create table t as select l5s.lt, r3.rt from l5s inner join r3 on l5s.k = r3.k;",
-    "create table t as select l5s.lt, r3.rt from l5s left join r3 on l5s.k = r3.k;"
+    "create table t as select l5s.lt, r3.rt from l5s inner join r3 on l5s.k = r3.k;"
   )) {
     expect_error(
       run_join(join_data, "proc sort data = l5 out = l5s; by k; run;", "proc sql;", q, "quit;"),

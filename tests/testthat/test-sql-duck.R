@@ -11,7 +11,9 @@ duck_run <- function(code, work, session = NULL) {
 
 # the expected result of a program
 duck_expected <- function(code, work) {
-  sql_expected("sql-duck", list(code, work, getOption("sasonr.strict")))
+  sql_expected("sql-duck", list(code, work, getOption("sasonr.strict")), function() {
+    duck_run(code, work)
+  })
 }
 
 # the result and the expected one, compared as serialized bytes (-0, NaN
@@ -1133,25 +1135,6 @@ test_that("a WHERE plan whose own query runs reads its root's registration", {
     sql_duck_check_phys(list(phys = "sasonr_w1", root = root)),
     "internal error: .* no longer has"
   )
-})
-
-test_that("join pairs are put in the order of a row number, then the other", {
-  a <- c(4L, 1L, 3L)
-  b <- c(9L, 7L, 8L)
-  expect_identical(sql_duck_pair_order(a, b, 5L), list(o = c(2L, 3L, 1L), dup = FALSE))
-  # (a row number that repeats: by it, then by the other)
-  a <- c(3L, 1L, 3L, 2L)
-  b <- c(9L, 7L, 2L, NA)
-  expect_identical(sql_duck_pair_order(a, b, 3L), list(o = c(2L, 4L, 3L, 1L), dup = TRUE))
-  # (in order already: no permutation)
-  expect_identical(
-    sql_duck_pair_order(c(1L, 3L, 4L), c(2L, 1L, 3L), 4L),
-    list(o = NULL, dup = FALSE)
-  )
-  expect_identical(sql_duck_pair_order(integer(), integer(), 3L), list(o = NULL, dup = FALSE))
-  expect_error(sql_duck_pair_order(6L, 1L, 5L), "internal error")
-  expect_error(sql_duck_pair_order(c(6L, 1L), c(1L, 1L), 5L), "internal error")
-  expect_error(sql_duck_pair_order(c(2L, 0L), c(1L, 1L), 5L), "internal error")
 })
 
 test_that("the SQL of a condition is cached by column encoding, operator and constant", {

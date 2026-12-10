@@ -325,34 +325,64 @@ so_n <- c(
   "run;"
 )
 
-test_that("an outer join without equality keys fails loud under strict", {
-  expect_error(
-    run_so(
-      so_n,
-      "proc sql;",
-      "create table q04 as select na.ta, nb.tb from na left join nb on na.x < nb.y;",
-      "quit;"
-    ),
-    class = "sasonr_unsupported"
+# the rows of `df` as "a/b" pairs of its two columns
+so_pairs <- function(df) paste(trimws(df[[1]]), trimws(df[[2]]), sep = "/")
+
+so_left_nested <- c(
+  "a2/b1",
+  "a4/b1",
+  "a5/b1",
+  "a1/b2",
+  "a2/b2",
+  "a4/b2",
+  "a5/b2",
+  "a6/b2",
+  "a5/b3",
+  "a1/b4",
+  "a2/b4",
+  "a4/b4",
+  "a5/b4",
+  "a6/b4",
+  "a1/b5",
+  "a2/b5",
+  "a3/b5",
+  "a4/b5",
+  "a5/b5",
+  "a6/b5"
+)
+
+test_that("an outer join without equality keys loops over the table whose rows are not all kept", {
+  r <- run_so(
+    so_n,
+    "proc sql;",
+    "create table q04 as select na.ta, nb.tb from na left join nb on na.x < nb.y;",
+    "quit;"
   )
+  expect_identical(so_pairs(r$work$q04), so_left_nested)
 })
 
-test_that("HAVING that keeps two rows of a large remerged group fails loud under strict", {
+test_that("HAVING keeps the rows of a large remerged group in the order of the sort", {
   r02 <- c(
     "data t; do i = 1 to 300; g = mod(i * 7, 11); x = mod(i * 13, 17); tag = i; output; end; drop i; run;",
     "proc sql;",
     "create table q04 as select g, tag, x from t group by g having x = max(x);",
     "quit;"
   )
-  expect_error(run_so(r02), class = "sasonr_unsupported")
+  r <- run_so(r02)
+  expect_identical(
+    paste(r$work$q04$tag, collapse = " "),
+    "132 30 217 115 200 13 285 98 183 81 268 166 251 64 149 234 47"
+  )
 })
 
-test_that("a query in FROM that remerges a group of three rows fails loud under strict", {
+so_remerged <- c("t5", "t2", "t8", "t3", "t7", "t1", "t6", "t4")
+
+test_that("a query in FROM that remerges groups of three rows keeps the order of the sort", {
   q <- "proc sql; create table v as select * from (select g, tag, sum(x) as s from mt group by g); quit;"
-  expect_error(run_so(so_mt, q), class = "sasonr_unsupported")
+  expect_identical(trimws(run_so(so_mt, q)$work$v$tag), so_remerged)
 })
 
-test_that("a set operator keeps the unknown order of its contributors", {
+test_that("a set operator keeps the order of its contributors", {
   for (op in c("outer union corr", "union all corr", "union all")) {
     q <- c(
       "proc sql;",
@@ -360,7 +390,8 @@ test_that("a set operator keeps the unknown order of its contributors", {
       paste0("  ", op, " select ta, ta as tb from na;"),
       "quit;"
     )
-    expect_error(run_so(so_n, q), class = "sasonr_unsupported")
+    u <- run_so(so_n, q)$work$u
+    expect_identical(so_pairs(u), c(so_left_nested, paste0("a", 1:6, "/a", 1:6)), label = op)
   }
   for (op in c("union all", "outer union corr")) {
     q <- paste0(
@@ -368,18 +399,20 @@ test_that("a set operator keeps the unknown order of its contributors", {
       op,
       " select g, tag, x as s from mt; quit;"
     )
-    expect_error(run_so(so_mt, q), class = "sasonr_unsupported")
+    u <- run_so(so_mt, q)$work$u
+    expect_identical(trimws(u$tag), c(so_remerged, paste0("t", 1:8)), label = op)
   }
 })
 
-test_that("without strict mode, ORDER BY ties of a remerge leave the member unordered", {
-  withr::local_options(sasonr.strict = FALSE)
-  r <- suppressWarnings(run_so(
+test_that("ORDER BY the group key of a remerge keeps the order of the sort", {
+  r <- run_so(
     so_mt,
     "proc sql;",
     "create table q02 as select g, tag, x, sum(x) as s from mt group by g order by g;",
     "create table q03 as select g, tag from mt order by g;",
     "quit;"
-  ))
-  expect_true(all(c("q02", "q03") %in% tolower(r$unordered)))
+  )
+  expect_length(r$unordered, 0L)
+  expect_identical(trimws(r$work$q02$tag), so_remerged)
+  expect_identical(trimws(r$work$q03$tag), so_remerged)
 })

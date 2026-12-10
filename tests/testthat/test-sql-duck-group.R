@@ -10,7 +10,9 @@ group_run <- function(code, work, strict = TRUE) {
 expect_group_same <- function(code, work) {
   for (strict in c(TRUE, FALSE)) {
     r0 <- tryCatch(
-      sql_expected("sql-duck-group", list(code, work, strict)),
+      sql_expected("sql-duck-group", list(code, work, strict), function() {
+        group_run(code, work, strict)
+      }),
       error = conditionMessage
     )
     r1 <- tryCatch(group_run(code, work, strict), error = conditionMessage)

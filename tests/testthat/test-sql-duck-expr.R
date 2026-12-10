@@ -15,7 +15,10 @@ expect_expr_paths <- function(code, work) {
   for (strict in c(TRUE, FALSE)) {
     withr::local_options(sasonr.strict = strict)
     cnd <- function(e) c(class(e)[1], conditionMessage(e))
-    r0 <- tryCatch(sql_expected("sql-duck-expr", list(code, work, strict)), error = cnd)
+    r0 <- tryCatch(
+      sql_expected("sql-duck-expr", list(code, work, strict), function() expr_run(code, work)),
+      error = cnd
+    )
     r1 <- tryCatch(expr_run(code, work), error = cnd)
     expect_identical(serialize(unclass(r1), NULL), serialize(unclass(r0), NULL))
   }

@@ -10,7 +10,9 @@ defer_run <- function(code, work, session = NULL) {
 }
 
 defer_expected <- function(code, work) {
-  sql_expected("sql-duck-defer", list(code, work, getOption("sasonr.strict")))
+  sql_expected("sql-duck-defer", list(code, work, getOption("sasonr.strict")), function() {
+    defer_run(code, work)
+  })
 }
 
 expect_defer_same <- function(code, work) {
@@ -199,7 +201,7 @@ test_that("a session never carries waiting statements from one sas_run() to the 
     out
   }
   r1 <- results()
-  r0 <- sql_expected("sql-duck-defer", list("session", calls, a))
+  r0 <- sql_expected("sql-duck-defer", list("session", calls, a), function() r1)
   # (the two sessions have their own ids, in the log events)
   no_id <- function(r) {
     p <- attr(r$log_events, "programs")

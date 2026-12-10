@@ -175,8 +175,6 @@ test_that("statements routed to DuckDB finish without the R relational code", {
     "sql_duck_aggregate",
     "sql_join_filter",
     "sql_duck_pairs",
-    "sql_eqjoin_inner_order",
-    "sql_eqjoin_outer_order",
     "sql_push_down",
     "sql_where_in_turn"
   )
@@ -198,8 +196,6 @@ test_that("statements routed to DuckDB finish without the R relational code", {
     sql_duck_aggregate = wrap("sql_duck_aggregate"),
     sql_join_filter = wrap("sql_join_filter"),
     sql_duck_pairs = wrap("sql_duck_pairs"),
-    sql_eqjoin_inner_order = wrap("sql_eqjoin_inner_order"),
-    sql_eqjoin_outer_order = wrap("sql_eqjoin_outer_order"),
     sql_push_down = wrap("sql_push_down"),
     sql_where_in_turn = wrap("sql_where_in_turn"),
     sql_duck_route = function(eng, st) {
@@ -246,12 +242,12 @@ test_that("a GROUP BY column named like an alias groups by the column on both pa
   )
   for (p in progs) {
     code <- paste0("proc sql; ", p, "; quit;")
-    r0 <- sql_expected("sql-shape", list(code, w))
     r1 <- withr::with_options(list(sasonr.strict = FALSE), {
       r <- suppressWarnings(sas_run(code, work = w))
       r$translation <- NULL
       r
     })
+    r0 <- sql_expected("sql-shape", list(code, w), function() r1)
     expect_identical(serialize(r1, NULL), serialize(r0, NULL), label = p)
     # the query remerges: one row per input row
     expect_identical(nrow(r1$work$o), 5L)
@@ -261,16 +257,22 @@ test_that("a GROUP BY column named like an alias groups by the column on both pa
 test_that("deferred PROC SQL shapes fail loud in every mode", {
   expect_setequal(names(sql_deferred_shapes), c("join_order", "remerge_order", "monotonic"))
   w <- list(a = tibble::tibble(k = c(1, 1, 1, 2), x = c(3, 1, 2, 5)))
-  code <- "proc sql; create table o as select k, x, sum(x) as s from a group by k; quit;"
+  code <- "proc sql; create table o as select k, x, monotonic() as m, sum(x) as s from a group by k; quit;"
   for (strict in c(TRUE, FALSE)) {
     withr::with_options(list(sasonr.strict = strict, sasonr.step_notes = FALSE), {
       expect_error(
         suppressWarnings(sas_run(code, work = w)),
-        "remerged PROC SQL query with a group of three rows or more",
+        "MONOTONIC\\(\\) in a remerged query with a group of three rows or more",
         class = "sasonr_unsupported"
       )
     })
   }
+  # (a remerge: the rows of a group in the order of the sort)
+  r <- sas_run(
+    "proc sql; create table o as select k, x, sum(x) as s from a group by k; quit;",
+    work = w
+  )
+  expect_identical(r$work$o$x, c(2, 3, 1, 5))
   # with ORDER BY the order is that of the keys
   r <- suppressWarnings(sas_run(
     "proc sql; create table o as select k, x, sum(x) as s from a group by k order by k, x; quit;",
