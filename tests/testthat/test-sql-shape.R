@@ -216,3 +216,29 @@ test_that("statements routed to DuckDB finish without the R relational code", {
   )
   expect_identical(calls$sql_select_distinct_r, 1L)
 })
+
+test_that("a GROUP BY column named like an alias groups by the column on both paths", {
+  w <- list(
+    t = tibble::tibble(a = c(1, 1, 2, 2, 3), b = c(5, 6, 5, 6, 7), c = c("x", "y", "x", "y", "z"))
+  )
+  progs <- c(
+    "create table o as select b as a, count(*) as n from t where b > 0 group by a",
+    "create table o as select b as a, count(distinct c) as n from t group by a",
+    "create table o as select c as a, count(*) as n from t(where=(b > 0)) group by a"
+  )
+  for (p in progs) {
+    code <- paste0("proc sql; ", p, "; quit;")
+    run <- function(duck) {
+      withr::with_options(list(sasonr.sql_duck = duck, sasonr.strict = FALSE), {
+        r <- suppressWarnings(sas_run(code, work = w))
+        r$translation <- NULL
+        r
+      })
+    }
+    r0 <- run(FALSE)
+    r1 <- run(TRUE)
+    expect_identical(serialize(r1, NULL), serialize(r0, NULL), label = p)
+    # the query remerges: one row per input row
+    expect_identical(nrow(r1$work$o), 5L)
+  }
+})
