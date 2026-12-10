@@ -298,6 +298,7 @@ test_that("vectorized MOD, MDY, SCAN, COMPARE, COMPRESS and STRIP keep edge sema
     ),
     class = "sasonr_strict_error"
   )
+})
 
 test_that("vectorized COUNTW, FINDW, INDEXW, VERIFY, PRXCHANGE, QUOTE and stats_moments keep edge parity", {
   # COUNTW: M, I, D, empty delimiter, metacharacters
