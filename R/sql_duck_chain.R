@@ -496,17 +496,8 @@ sql_duck_chain_rel <- function(eng, plan, t, qt, outer) {
   if (!is.null(q1$dup)) {
     n <- nrow(res)
     dup <- isTRUE(res$d[n])
+    # (when the check fails the order is not known: sql_query_ordered())
     res <- vctrs::vec_slice(res, -n)
-    if (dup) {
-      # the order of the first join's rows when the check fails: left row,
-      # then right row (then the third table's row)
-      i <- if (plan$K == 3L) {
-        order(res$r1, res$r2, res$r3, na.last = TRUE, method = "radix")
-      } else {
-        order(res$r1, res$r2, na.last = TRUE, method = "radix")
-      }
-      res <- vctrs::vec_slice(res, i)
-    }
   }
   if (st1$known && dup) {
     st1 <- sql_eqjoin_unknown(

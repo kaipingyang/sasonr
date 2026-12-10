@@ -1062,16 +1062,6 @@ sql_cond_quiet <- function(cnd, rels, owner) {
 
 #' @noRd
 sql_query <- function(q, eng, outer = NULL) {
-  # the depth of the query (1: the query of the statement; deeper: a
-  # subquery, a view, a query in FROM, a branch of a set operation)
-  depth <- (eng$sql_query_depth %||% 0L) + 1L
-  eng$sql_query_depth <- depth
-  on.exit(eng$sql_query_depth <- depth - 1L, add = TRUE)
-  if (
-    q$node == "setop" && any(vapply(q$order, function(o) sql_has_monotonic(o$expr), logical(1)))
-  ) {
-    abort_unsupported("PROC SQL MONOTONIC() in HAVING, GROUP BY, ORDER BY or ON", q$line)
-  }
   res <- if (q$node == "setop") sql_setop(q, eng, outer) else sql_select(q, eng, outer)
   if (q$node == "setop" && length(q$order) > 0) {
     res <- sql_order_result(res, q$order, q$line, eng, sql_query_has_join(q, eng))
@@ -1439,81 +1429,14 @@ sql_has_monotonic <- function(e) {
 # The rows of `rel` (indices) that satisfy a WHERE condition that calls
 # MONOTONIC(): the AND conditions are evaluated in turn, each only for the
 # rows that satisfied the ones before it, so MONOTONIC() counts only those
-# rows.  MONOTONIC() under CASE, AND, OR, NOT or a conditional function inside
-# one condition fails loud (sql_mono_branch()).
+# rows (the form of the condition with MONOTONIC(): sql_mono_gate()).
 sql_where_in_turn <- function(where, rel, ctx) {
   keep <- seq_len(nrow(rel$data))
   for (cnd in sql_conjuncts(where)) {
-    if (sql_mono_branch(cnd)) {
-      abort_unsupported(
-        "PROC SQL MONOTONIC() under CASE, AND, OR, NOT or a conditional function in a WHERE condition",
-        cnd$line
-      )
-    }
     sub_ctx <- sql_new_rows(ctx, sql_rel_rows(rel, keep))
     keep <- keep[sas_true(sql_eval(cnd, sub_ctx))]
   }
   keep
-}
-
-# Does an expression call MONOTONIC() inside a CASE expression, an AND / OR
-# / NOT operand or a function that may not evaluate every argument (whose
-# count of calls is then not known)?
-sql_mono_branch <- function(e) {
-  hit <- FALSE
-  sql_walk(e, function(x) {
-    if (
-      x$node == "case" ||
-        (x$node == "binary" && x$op %in% c("and", "or")) ||
-        (x$node == "unary" && identical(x$op, "not")) ||
-        (x$node == "call" &&
-          x$name %in% c("ifn", "ifc", "choosen", "choosec", "coalesce", "coalescec"))
-    ) {
-      hit <<- sql_has_monotonic(x)
-    }
-    !hit
-  })
-  hit
-}
-
-# The places of MONOTONIC() that are known: the SELECT list (also inside a
-# summary function) and the WHERE conditions of the query of a statement.
-# In HAVING, GROUP BY, ORDER BY or ON, in a subquery, a view, a query in FROM
-# or a branch of a set operation, and under CASE, AND, OR, NOT or a
-# conditional function in the SELECT list it fails loud.
-sql_mono_check <- function(q, items, eng, mono) {
-  on_conds <- list()
-  walk_from <- function(f) {
-    if (identical(f$kind, "join")) {
-      on_conds[[length(on_conds) + 1L]] <<- f$on
-      walk_from(f$lhs)
-      walk_from(f$rhs)
-    }
-  }
-  for (f in q$from) {
-    walk_from(f)
-  }
-  others <- c(list(q$having), q$group, lapply(q$order, `[[`, "expr"), on_conds)
-  if (any(vapply(others, sql_has_monotonic, logical(1)))) {
-    abort_unsupported("PROC SQL MONOTONIC() in HAVING, GROUP BY, ORDER BY or ON", q$line)
-  }
-  # (WHERE conditions of a join may be evaluated before the join)
-  if ((length(q$from) > 1L || length(on_conds) > 0L) && sql_has_monotonic(q$where)) {
-    abort_unsupported("PROC SQL MONOTONIC() in the WHERE clause of a join", q$line)
-  }
-  if (mono && (eng$sql_query_depth %||% 1L) > 1L) {
-    abort_unsupported(
-      "PROC SQL MONOTONIC() in a subquery, a view, a query in FROM or a branch of a set operation",
-      q$line
-    )
-  }
-  if (any(vapply(items, function(it) sql_mono_branch(it$expr), logical(1)))) {
-    abort_unsupported(
-      "PROC SQL MONOTONIC() under CASE, AND, OR, NOT or a conditional function in the SELECT list",
-      q$line
-    )
-  }
-  invisible()
 }
 
 sql_select <- function(q, eng, outer) {
@@ -1533,17 +1456,10 @@ sql_select <- function(q, eng, outer) {
   qt <- ctx$qt
   items <- sql_expand_items(q$items, rel)
   ctx$items <- items
-  # MONOTONIC() numbers the rows in the order in which they are read: its
-  # values are not known when that order is not (a join, sql_eqjoin_apply())
+  # MONOTONIC() numbers the rows in the order in which they are read (only in
+  # the query of a statement that reads one WORK table: sql_mono_gate())
   mono <- sql_has_monotonic(q$where) ||
     any(vapply(items, function(it) sql_has_monotonic(it$expr), logical(1)))
-  sql_mono_check(q, items, eng, mono)
-  if (mono && join_unknown) {
-    abort_unsupported(
-      "PROC SQL MONOTONIC() over the rows of a join whose row order is not known",
-      q$line
-    )
-  }
   # MONOTONIC() after other WHERE conditions, in a query without MONOTONIC()
   # in its SELECT list, does not start again at 1 in a later query of the
   # PROC SQL step without MONOTONIC() in its SELECT list: the values there are
