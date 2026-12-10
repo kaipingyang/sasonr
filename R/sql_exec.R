@@ -1322,11 +1322,12 @@ sql_from_where <- function(q, eng, outer) {
   finish <- function(fr) {
     rel <- fr$rel
     ctx <- sql_ctx(eng, rel, outer, items = q$items, qt = qt)
+    if (identical(q$sql_duck$kind, "group")) {
+      # (WHERE, FROM options, INOBS, and GROUP BY are evaluated together by
+      # DuckDB in sql_select())
+      return(list(rel = rel, ctx = ctx))
+    }
     if (!is.null(fr$where)) {
-      if (identical(q$sql_duck$kind, "group")) {
-        # (WHERE and GROUP BY are evaluated together by DuckDB in sql_select())
-        return(list(rel = rel, ctx = ctx))
-      }
       # (a statement routed to DuckDB: its plan chooses the rows, sql_duck.R)
       keep <- if (sql_has_monotonic(fr$where)) {
         sql_where_in_turn(fr$where, rel, ctx)

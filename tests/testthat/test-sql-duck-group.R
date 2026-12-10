@@ -72,3 +72,38 @@ test_that("single-table GROUP BY and exact summary functions route to DuckDB and
     w
   )
 })
+
+test_that("GROUP BY and whole-table summaries with FROM options or INOBS match R without WHERE", {
+  w <- list(
+    a = tibble::tibble(
+      g = c(1, 1, 2, 2, NA, sas_missing(".A"), sas_missing(".A"), sas_missing("._"), -0, 0, 2, 1),
+      c = c("a", "a ", "b", "b ", "c", "d", "d ", "e", "z", "z ", "", "a"),
+      x = c(10, 20, -5, NA, 7, sas_missing(".A"), 3, 4, -0, 0, 10, 10),
+      s = c("foo", "bar ", "baz", "", " ", "AB", "AA", "xy", "m", "M", "baz", "foo")
+    )
+  )
+  progs <- c(
+    "proc sql; create table o as select g, count(*) as n, min(x) as mn from a(where=(x > 0)) group by g; quit;",
+    "proc sql; create table o as select g, count(*) as n from a(firstobs=3 obs=9) group by g; quit;",
+    "proc sql; create table o as select count(*) as n, min(s) as ms from a(where=(g ne 1)); quit;",
+    "proc sql inobs=5; create table o as select g, count(*) as n from a group by g; quit;",
+    "proc sql inobs=7; create table o as select g, count(*) as n from a(where=(x > 0) firstobs=2 obs=6) group by g; quit;"
+  )
+  for (p in progs) {
+    expect_group_same(p, w)
+  }
+  expect_identical(
+    group_route(
+      "create table o as select g, count(*) as n from a(where=(x > 0)) group by g",
+      w
+    )$kind,
+    "group"
+  )
+  expect_identical(
+    group_route(
+      "create table o as select count(*) as n, min(s) as ms from a(where=(g ne 1))",
+      w
+    )$kind,
+    "group"
+  )
+})
