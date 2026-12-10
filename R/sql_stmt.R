@@ -271,15 +271,33 @@ sql_outobs <- function(eng, res) {
   res
 }
 
+# PROC SQL shapes deferred: they fail loud in every mode (sasonr_unsupported
+# with the SAS line, whatever options(sasonr.strict =)) until their SAS rule
+# is implemented.  `id` -> what fails loud.
+sql_deferred_shapes <- c(
+  join_order = "the order of the rows of a join that is not known (an inner or outer join without equality keys, a chain of three tables or more, an equality join outside the forms of the row order rules) without ORDER BY",
+  remerge_order = "the order of the rows of a remerged group of three rows or more without ORDER BY",
+  monotonic = "MONOTONIC() outside the SELECT list or WHERE clause of a query that reads one WORK table, or in a remerged group of three rows or more"
+)
+
+# Fail loud on a deferred shape (sql_deferred_shapes): `what` describes the
+# statement's case.
+sql_abort_deferred <- function(id, what, line) {
+  if (!id %in% names(sql_deferred_shapes)) {
+    rlang::abort("internal error: an unknown deferred PROC SQL shape")
+  }
+  abort_unsupported(paste0(what, " (the row order is not known)"), line)
+}
+
 # A query whose rows go to a report, a data set or macro variables: its row
 # order must be known.  The order is not known for an inner join without
 # equality keys (which table is the outer loop follows a rule not
 # implemented), an equality join outside the forms of sql_join_order.R, or a
-# remerged group of three rows or more, without ORDER BY; with ORDER BY, for
-# rows of equal ORDER BY keys that differ (PROC SQL's sort does not keep their
-# order, except for one table sorted by the keys: sql_select()).  Through the strict
-# gate: with options(sasonr.strict = FALSE) the rows keep the order sasonr
-# gives them.
+# remerged group of three rows or more, without ORDER BY: these shapes are
+# deferred and fail loud in every mode.  With ORDER BY, rows of equal ORDER BY
+# keys that differ (PROC SQL's sort does not keep their order, except for one
+# table sorted by the keys: sql_select()) go through the strict gate: with
+# options(sasonr.strict = FALSE) they keep the order sasonr gives them.
 sql_query_ordered <- function(eng, q, line, check = TRUE) {
   eng$sql_join_order_unknown <- FALSE
   eng$sql_join_order_why <- NULL
@@ -287,18 +305,20 @@ sql_query_ordered <- function(eng, q, line, check = TRUE) {
   if (!check || nrow(res$data) <= 1L) {
     return(res)
   }
-  join_why <- eng$sql_join_order_why %||% "a PROC SQL inner join without equality keys"
-  what <- NULL
   if (!isTRUE(res$ordered) && isTRUE(eng$sql_join_order_unknown)) {
-    what <- paste0("the rows of ", join_why, " without ORDER BY")
-  } else if (!isTRUE(res$ordered) && isTRUE(res$remerge_order_unknown)) {
-    what <- "the rows of a remerged PROC SQL query with a group of three rows or more and no ORDER BY"
-  } else if (isTRUE(res$order_ties_unknown)) {
-    what <- "the rows of a PROC SQL query whose ORDER BY (or GROUP BY without summary functions) keys leave different rows equal"
+    join_why <- eng$sql_join_order_why %||% "a PROC SQL inner join without equality keys"
+    sql_abort_deferred("join_order", paste0("the rows of ", join_why, " without ORDER BY"), line)
   }
-  if (!is.null(what)) {
+  if (!isTRUE(res$ordered) && isTRUE(res$remerge_order_unknown)) {
+    sql_abort_deferred(
+      "remerge_order",
+      "the rows of a remerged PROC SQL query with a group of three rows or more and no ORDER BY",
+      line
+    )
+  }
+  if (isTRUE(res$order_ties_unknown)) {
     strict_gate(
-      paste0(what, " (their order; the row order may differ)"),
+      "the rows of a PROC SQL query whose ORDER BY (or GROUP BY without summary functions) keys leave different rows equal (their order; the row order may differ)",
       line,
       feature = "PROC SQL row order of a join or a remerge"
     )

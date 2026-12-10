@@ -57,38 +57,30 @@ sql_duck_route_group <- function(eng, q) {
     }
     unname(col_map[[dn[hit]]])
   }
-  # Expand `*` so positions and column checks match sql_select()
-  exp_items <- list()
-  exp_names <- character()
-  for (it in q$items) {
-    if (isTRUE(it$star)) {
-      if (!is.null(it$table) && !identical(it$table, quals)) {
-        return(NULL)
-      }
-      for (nm in dn) {
-        exp_items[[length(exp_items) + 1L]] <- list(
-          expr = list(node = "col", table = NULL, name = nm),
-          alias = NULL
-        )
-        exp_names <- c(exp_names, nm)
-      }
-    } else {
-      exp_items[[length(exp_items) + 1L]] <- it
-      onm <- it$alias %||% (if (identical(it$expr$node, "col")) it$expr$name else "")
-      exp_names <- c(exp_names, onm)
-    }
+  # The SELECT items, GROUP BY items, summary functions and remerge decision
+  # as sql_select() makes them: the shared shape over the columns of the
+  # table (metadata only, sql_shape.R).  A query the shape reports an ERROR
+  # for runs on the R path, which reports it.
+  tname <- src$member %||% src$name
+  mcols <- vector("list", length(dn))
+  for (j in seq_along(dn)) {
+    v <- unname(col_map[[dn[j]]])
+    char <- is.character(d[[v]])
+    mcols[[j]] <- list(
+      id = paste0(".m", j),
+      name = dn[j],
+      disp = dn[j],
+      quals = quals,
+      tname = tname,
+      type = if (char) "char" else "num",
+      len = sinfo$meta_len[[v]] %||% meta_default(d[[v]])
+    )
   }
-  # Collect summary functions in SELECT and HAVING (same order/keys as sql_select())
-  aggs <- list()
-  for (e in c(lapply(exp_items, `[[`, "expr"), list(q$having))) {
-    if (!is.null(e)) {
-      aggs <- c(aggs, sql_find_aggs(e))
-    }
-  }
-  aggs <- aggs[!duplicated(names(aggs))]
-  if (!length(aggs)) {
+  shape <- tryCatch(sql_select_shape(q, mcols, types = FALSE), error = function(e) NULL)
+  if (is.null(shape) || !shape$grouped || shape$remerge) {
     return(NULL)
   }
+  aggs <- shape$aggs
   # Every summary function must be in the DuckDB-exact set
   for (a in aggs) {
     fn <- a$name
@@ -103,48 +95,12 @@ sql_duck_route_group <- function(eng, q) {
       return(NULL)
     }
   }
-  # Resolve GROUP BY expressions (integer positions and SELECT aliases),
-  # tracking `gitems` (indices of SELECT items matched directly by position or
-  # alias) identically to sql_resolve_item_ref() + sql_needs_remerge().
-  grp_exprs <- list()
-  gitems <- integer()
-  if (length(q$group)) {
-    grp_exprs <- vector("list", length(q$group))
-    for (k in seq_along(q$group)) {
-      g0 <- q$group[[k]]
-      pos <- sql_item_position(g0, "GROUP BY")
-      if (!is.null(pos)) {
-        if (pos < 1L || pos > length(exp_items)) {
-          return(NULL)
-        }
-        g0 <- exp_items[[pos]]$expr
-        gitems <- c(gitems, pos)
-      } else if (identical(g0$node, "col") && is.null(g0$table)) {
-        hit <- which(exp_names == g0$name)
-        if (length(hit) == 1L) {
-          gitems <- c(gitems, hit)
-          if (!identical(exp_items[[hit]]$expr$node, "col")) {
-            g0 <- exp_items[[hit]]$expr
-          }
-        }
-      }
-      if (sql_has_agg(g0)) {
-        return(NULL)
-      }
-      grp_exprs[[k]] <- g0
-    }
+  grp_exprs <- shape$group
+  if (any(vapply(grp_exprs, sql_has_agg, logical(1)))) {
+    return(NULL)
   }
-  # Static non-remerge check mirroring sql_needs_remerge() exactly: every
-  # non-aggregated expression in SELECT/HAVING must either be a whole SELECT
-  # item matched by GROUP BY (`item_k %in% gitems`), a CALCULATED reference to
-  # such an item, or reference only plain GROUP BY columns (`gb_vars`).
-  # Sub-expressions inside CASE/etc. over a non-key column remerge in SAS and
-  # must stay on the R path (e.g. `SELECT CASE WHEN v>10 ... GROUP BY (v>10)`).
-  galias <- unique(unlist(lapply(exp_items[gitems], `[[`, "alias")))
-  gb_vars <- unique(unlist(lapply(grp_exprs, function(g0) {
-    if (identical(g0$node, "col")) var_of(g0)
-  })))
-  if (!sql_duck_group_non_remerge(exp_items, q$having, gitems, galias, gb_vars, var_of)) {
+  # (EXISTS, IN and ANY/ALL subqueries outside summary functions: R path)
+  if (sql_duck_group_subq(c(lapply(shape$items, `[[`, "expr"), list(q$having)))) {
     return(NULL)
   }
   # Route by shape: unfiltered GROUP BY without COUNT(DISTINCT) already runs
@@ -429,76 +385,25 @@ sql_duck_route_group <- function(eng, q) {
   )
 }
 
-# Static check mirroring sql_needs_remerge(): no SELECT item or HAVING
-# expression may require remerge or contain a subquery outside aggregate calls.
-sql_duck_group_non_remerge <- function(exp_items, having, gitems, galias, gb_vars, var_of) {
-  ok <- TRUE
-  walk <- function(e, allow_alias_ref = FALSE) {
-    if (!ok || !is.list(e) || is.null(e$node)) {
-      return(invisible())
-    }
-    if (e$node == "call" && is_sql_agg(e)) {
-      return(invisible())
-    }
-    if (e$node %in% c("subquery", "exists", "in_subq", "quant")) {
-      ok <<- FALSE
-      return(invisible())
-    }
-    if (e$node == "col") {
-      if (allow_alias_ref && is.null(e$table)) {
-        if (length(galias) && e$name %in% galias) {
-          return(invisible())
-        }
-        ah <- Find(function(it) identical(it$alias, e$name), exp_items)
-        if (!is.null(ah)) {
-          walk(ah$expr, allow_alias_ref = FALSE)
-          return(invisible())
-        }
-      }
-      v <- var_of(e)
-      if (is.null(v) || !v %in% gb_vars) {
-        ok <<- FALSE
-      }
-      return(invisible())
-    }
-    if (e$node == "calc") {
-      if (length(galias) && e$name %in% galias) {
-        return(invisible())
-      }
-      hit <- Find(function(it) identical(it$alias, e$name), exp_items)
-      if (is.null(hit)) {
-        ok <<- FALSE
-      } else {
-        walk(hit$expr, allow_alias_ref = FALSE)
-      }
-      return(invisible())
-    }
-    for (k in sql_node_kids(e)) {
-      walk(k, allow_alias_ref = allow_alias_ref)
-    }
-    invisible()
-  }
-  for (k in seq_along(exp_items)) {
-    if (k %in% gitems) {
-      # whole SELECT item is a GROUP BY key: still reject subqueries inside it
-      has_subq <- FALSE
-      sql_walk(exp_items[[k]]$expr, function(x) {
-        if (x$node %in% c("subquery", "exists", "in_subq", "quant")) {
-          has_subq <<- TRUE
-        }
-        !has_subq
-      })
-      if (has_subq) {
+# Does an expression of `es` have an EXISTS, IN or ANY/ALL subquery outside
+# summary functions?
+sql_duck_group_subq <- function(es) {
+  hit <- FALSE
+  for (e in es) {
+    sql_walk(e, function(x) {
+      if (hit || (x$node == "call" && is_sql_agg(x))) {
         return(FALSE)
       }
-      next
+      if (x$node %in% c("exists", "in_subq", "quant")) {
+        hit <<- TRUE
+      }
+      !hit
+    })
+    if (hit) {
+      return(TRUE)
     }
-    walk(exp_items[[k]]$expr, allow_alias_ref = FALSE)
   }
-  if (!is.null(having)) {
-    walk(having, allow_alias_ref = TRUE)
-  }
-  ok
+  FALSE
 }
 
 # Execute a DuckDB GROUP BY plan and return list(G, first, vals) matching

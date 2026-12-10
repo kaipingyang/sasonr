@@ -1312,12 +1312,9 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
     } else {
       sql_duck_pair_order(lr, rr, plan$n[1])
     }
-    # (the data part of the rule fails when the probe row number repeats; the
-    # order is then the R path's: left row, then right row)
+    # (the data part of the rule fails when the probe row number repeats:
+    # the order is then not known, a deferred shape, sql_query_ordered())
     dup <- isTRUE(st$known) && po$dup
-    if (dup && probe_r) {
-      po <- sql_duck_pair_order(lr, rr, plan$n[1])
-    }
     if (is.null(po$o)) {
       return(list(l = lr, r = rr, dup = dup))
     }
@@ -1333,14 +1330,8 @@ sql_duck_join_rows <- function(eng, plan, l, r, nkeys, nresidual, st) {
   res <- sql_duck_get(eng, sql)
   lr <- vctrs::vec_cast(res$lr, integer())
   rr <- vctrs::vec_cast(res$rr, integer())
-  dup <- sql_duck_join_check(plan, res, lr)
-  if (dup) {
-    # the order of the R path: left row, then right row (pairs are distinct)
-    i <- order(lr, rr, na.last = TRUE, method = "radix")
-    lr <- lr[i]
-    rr <- rr[i]
-  }
-  list(l = lr, r = rr, dup = dup)
+  # (when the check fails the order is not known: sql_query_ordered())
+  list(l = lr, r = rr, dup = sql_duck_join_check(plan, res, lr))
 }
 
 # The order of pairs (`a`, `b`: row numbers, `a` of a table of `n` rows, no

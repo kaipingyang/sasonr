@@ -1062,16 +1062,6 @@ sql_cond_quiet <- function(cnd, rels, owner) {
 
 #' @noRd
 sql_query <- function(q, eng, outer = NULL) {
-  # the depth of the query (1: the query of the statement; deeper: a
-  # subquery, a view, a query in FROM, a branch of a set operation)
-  depth <- (eng$sql_query_depth %||% 0L) + 1L
-  eng$sql_query_depth <- depth
-  on.exit(eng$sql_query_depth <- depth - 1L, add = TRUE)
-  if (
-    q$node == "setop" && any(vapply(q$order, function(o) sql_has_monotonic(o$expr), logical(1)))
-  ) {
-    abort_unsupported("PROC SQL MONOTONIC() in HAVING, GROUP BY, ORDER BY or ON", q$line)
-  }
   res <- if (q$node == "setop") sql_setop(q, eng, outer) else sql_select(q, eng, outer)
   if (q$node == "setop" && length(q$order) > 0) {
     res <- sql_order_result(res, q$order, q$line, eng, sql_query_has_join(q, eng))
@@ -1192,35 +1182,23 @@ sql_col_id <- function(x, ctx) {
   if (!is.null(x$id)) {
     return(x$id)
   }
-  m <- sql_col_match(ctx$rel$cols, x$name, x$table)
+  m <- sql_col_match(ctx$rel$cols, x$name, x$table, sql_ctx_col_names(ctx))
   if (length(m) == 1) ctx$rel$cols[[m]]$id else NA_character_
 }
 
 # SAS decides by column: an item is a group key only when it is a GROUP BY
 # column, or the GROUP BY names it (alias, CALCULATED or position); a GROUP BY
 # expression does not make an identical SELECT expression a group key.
-sql_needs_remerge <- function(e, group, ctx, item_k = NULL) {
+# `g`: the GROUP BY references (sql_group_refs()), made once per query.
+sql_needs_remerge <- function(e, group, ctx, item_k = NULL, g = sql_group_refs(group, ctx)) {
   if (is.null(e)) {
     return(FALSE)
   }
-  gitems <- vctrs::list_unchop(
-    lapply(group, attr, "item"),
-    ptype = integer(),
-    name_spec = rlang::zap()
-  )
-  if (!is.null(item_k) && item_k %in% gitems) {
+  if (!is.null(item_k) && item_k %in% g$items) {
     return(FALSE)
   }
-  galias <- vctrs::list_unchop(
-    lapply(ctx$items[gitems], `[[`, "alias"),
-    ptype = character(),
-    name_spec = rlang::zap()
-  )
-  gids <- vctrs::list_unchop(
-    lapply(group, function(g) if (g$node == "col") sql_col_id(g, ctx)),
-    ptype = character(),
-    name_spec = rlang::zap()
-  )
+  galias <- g$alias
+  gids <- g$ids
   hit <- FALSE
   sql_walk(e, function(x) {
     if (hit) {
@@ -1238,7 +1216,7 @@ sql_needs_remerge <- function(e, group, ctx, item_k = NULL) {
         return(FALSE)
       }
       it <- sql_find_item(ctx, x$name)
-      if (!is.null(it) && sql_needs_remerge(it$expr, group, ctx)) {
+      if (!is.null(it) && sql_needs_remerge(it$expr, group, ctx, g = g)) {
         hit <<- TRUE
       }
       return(FALSE)
@@ -1246,6 +1224,29 @@ sql_needs_remerge <- function(e, group, ctx, item_k = NULL) {
     TRUE
   })
   hit
+}
+
+# The SELECT items GROUP BY names (position, alias), their aliases, and the
+# ids of the columns GROUP BY names (sql_needs_remerge()).
+sql_group_refs <- function(group, ctx) {
+  items <- vctrs::list_unchop(
+    lapply(group, attr, "item"),
+    ptype = integer(),
+    name_spec = rlang::zap()
+  )
+  list(
+    items = items,
+    alias = vctrs::list_unchop(
+      lapply(ctx$items[items], `[[`, "alias"),
+      ptype = character(),
+      name_spec = rlang::zap()
+    ),
+    ids = vctrs::list_unchop(
+      lapply(group, function(g) if (g$node == "col") sql_col_id(g, ctx)),
+      ptype = character(),
+      name_spec = rlang::zap()
+    )
+  )
 }
 
 # A GROUP BY / ORDER BY item that is a number: its column position, or NULL
@@ -1404,7 +1405,11 @@ sql_from_where <- function(q, eng, outer) {
   }
   items <- sql_from_items(q, eng, outer, qt)
   eng$sql_duck_skip_ds_opts <- NULL
-  pd <- if (length(items$rels) > 1) sql_push_down(items$rels, items$rest, eng, outer)
+  # (a join in DuckDB: its WHERE conjuncts are its equality keys, which are
+  # never evaluated before the join, sql_duck_route_join())
+  pd <- if (length(items$rels) > 1 && is.null(eng$sql_duck_join)) {
+    sql_push_down(items$rels, items$rest, eng, outer)
+  }
   if (!isTRUE(pd$pushed)) {
     return(finish(sql_from_join(items$rels, items$rest, q$from, eng, outer, qt = qt)))
   }
@@ -1435,81 +1440,14 @@ sql_has_monotonic <- function(e) {
 # The rows of `rel` (indices) that satisfy a WHERE condition that calls
 # MONOTONIC(): the AND conditions are evaluated in turn, each only for the
 # rows that satisfied the ones before it, so MONOTONIC() counts only those
-# rows.  MONOTONIC() under CASE, AND, OR, NOT or a conditional function inside
-# one condition fails loud (sql_mono_branch()).
+# rows (the form of the condition with MONOTONIC(): sql_mono_gate()).
 sql_where_in_turn <- function(where, rel, ctx) {
   keep <- seq_len(nrow(rel$data))
   for (cnd in sql_conjuncts(where)) {
-    if (sql_mono_branch(cnd)) {
-      abort_unsupported(
-        "PROC SQL MONOTONIC() under CASE, AND, OR, NOT or a conditional function in a WHERE condition",
-        cnd$line
-      )
-    }
     sub_ctx <- sql_new_rows(ctx, sql_rel_rows(rel, keep))
     keep <- keep[sas_true(sql_eval(cnd, sub_ctx))]
   }
   keep
-}
-
-# Does an expression call MONOTONIC() inside a CASE expression, an AND / OR
-# / NOT operand or a function that may not evaluate every argument (whose
-# count of calls is then not known)?
-sql_mono_branch <- function(e) {
-  hit <- FALSE
-  sql_walk(e, function(x) {
-    if (
-      x$node == "case" ||
-        (x$node == "binary" && x$op %in% c("and", "or")) ||
-        (x$node == "unary" && identical(x$op, "not")) ||
-        (x$node == "call" &&
-          x$name %in% c("ifn", "ifc", "choosen", "choosec", "coalesce", "coalescec"))
-    ) {
-      hit <<- sql_has_monotonic(x)
-    }
-    !hit
-  })
-  hit
-}
-
-# The places of MONOTONIC() that are known: the SELECT list (also inside a
-# summary function) and the WHERE conditions of the query of a statement.
-# In HAVING, GROUP BY, ORDER BY or ON, in a subquery, a view, a query in FROM
-# or a branch of a set operation, and under CASE, AND, OR, NOT or a
-# conditional function in the SELECT list it fails loud.
-sql_mono_check <- function(q, items, eng, mono) {
-  on_conds <- list()
-  walk_from <- function(f) {
-    if (identical(f$kind, "join")) {
-      on_conds[[length(on_conds) + 1L]] <<- f$on
-      walk_from(f$lhs)
-      walk_from(f$rhs)
-    }
-  }
-  for (f in q$from) {
-    walk_from(f)
-  }
-  others <- c(list(q$having), q$group, lapply(q$order, `[[`, "expr"), on_conds)
-  if (any(vapply(others, sql_has_monotonic, logical(1)))) {
-    abort_unsupported("PROC SQL MONOTONIC() in HAVING, GROUP BY, ORDER BY or ON", q$line)
-  }
-  # (WHERE conditions of a join may be evaluated before the join)
-  if ((length(q$from) > 1L || length(on_conds) > 0L) && sql_has_monotonic(q$where)) {
-    abort_unsupported("PROC SQL MONOTONIC() in the WHERE clause of a join", q$line)
-  }
-  if (mono && (eng$sql_query_depth %||% 1L) > 1L) {
-    abort_unsupported(
-      "PROC SQL MONOTONIC() in a subquery, a view, a query in FROM or a branch of a set operation",
-      q$line
-    )
-  }
-  if (any(vapply(items, function(it) sql_mono_branch(it$expr), logical(1)))) {
-    abort_unsupported(
-      "PROC SQL MONOTONIC() under CASE, AND, OR, NOT or a conditional function in the SELECT list",
-      q$line
-    )
-  }
-  invisible()
 }
 
 sql_select <- function(q, eng, outer) {
@@ -1529,17 +1467,10 @@ sql_select <- function(q, eng, outer) {
   qt <- ctx$qt
   items <- sql_expand_items(q$items, rel)
   ctx$items <- items
-  # MONOTONIC() numbers the rows in the order in which they are read: its
-  # values are not known when that order is not (a join, sql_eqjoin_apply())
+  # MONOTONIC() numbers the rows in the order in which they are read (only in
+  # the query of a statement that reads one WORK table: sql_mono_gate())
   mono <- sql_has_monotonic(q$where) ||
     any(vapply(items, function(it) sql_has_monotonic(it$expr), logical(1)))
-  sql_mono_check(q, items, eng, mono)
-  if (mono && join_unknown) {
-    abort_unsupported(
-      "PROC SQL MONOTONIC() over the rows of a join whose row order is not known",
-      q$line
-    )
-  }
   # MONOTONIC() after other WHERE conditions, in a query without MONOTONIC()
   # in its SELECT list, does not start again at 1 in a later query of the
   # PROC SQL step without MONOTONIC() in its SELECT list: the values there are
@@ -1560,147 +1491,30 @@ sql_select <- function(q, eng, outer) {
   ) {
     eng$sql_mono_carry <- TRUE
   }
-  group <- lapply(q$group, sql_resolve_item_ref, items = items, rel = rel)
-  order <- q$order
-  agg_exprs <- c(lapply(items, `[[`, "expr"), list(q$having))
-  aggs <- list()
-  for (e in agg_exprs) {
-    if (!is.null(e)) aggs <- c(aggs, sql_find_aggs(e))
-  }
-  for (o in order) {
-    if (sql_has_agg(o$expr)) {
-      abort_syntax(
-        "Summary functions are restricted to the SELECT and HAVING clauses only.",
-        o$expr$line
-      )
-    }
-  }
-  aggs <- aggs[!duplicated(names(aggs))]
-  group_order <- FALSE
-  if (length(group) > 0 && length(aggs) == 0) {
-    # GROUP BY without a summary function acts as ORDER BY
-    order <- c(lapply(group, function(g) list(expr = g, desc = FALSE)), order)
-    group <- list()
-    group_order <- TRUE
-  }
-  grouped <- length(aggs) > 0
+  # the output columns and the plan of the query, from metadata (sql_shape.R)
+  shape <- sql_select_shape(q, rel$cols, items = items, correlated = !is.null(outer), ctx = ctx)
+  duck <- !is.null(q$sql_duck)
+  grouped <- shape$grouped
   remerge <- FALSE
   # a remerged GROUP BY with a group of three rows or more: the order of the
   # rows within the group follows a rule not implemented (a group of two rows
   # keeps the input order)
   remerge_big <- FALSE
   if (grouped) {
-    if (!is.null(q$sql_duck) && identical(q$sql_duck$kind, "group")) {
-      gd <- sql_duck_group_run(eng, q$sql_duck, aggs, line = q$line)
-      G <- gd$G
-      first <- gd$first
-      vals <- gd$vals
-      specs <- lapply(seq_along(aggs), function(k) {
-        a <- aggs[[k]]
-        char <- identical(q$sql_duck$agg_types[k], "chr")
-        list(
-          fn = a$name,
-          distinct = isTRUE(a$distinct),
-          type = if (char) "char" else "num",
-          len = if (char) sql_expr_type(a$args[[1]], ctx)$len else 8L
-        )
-      })
-      rel <- if (G == 0L) sql_rel_rows(rel, integer()) else sql_rel_rows(rel, first)
-      rows_gid <- seq_len(G)
+    g <- if (duck && identical(q$sql_duck$kind, "group")) {
+      sql_select_group_duck(q, eng, rel, ctx, shape)
     } else {
-      n <- nrow(rel$data)
-      if (length(group) > 0) {
-        raw <- lapply(group, function(g) sql_eval(g, ctx))
-        kn <- paste0("k", seq_along(raw))
-        gid <- vctrs::vec_group_id(sql_key_cols(raw, n))
-        G <- attr(gid, "n")
-        first <- match(seq_len(G), gid)
-        rdf <- tibble::as_tibble(stats::setNames(lapply(raw, function(x) x[first]), kn))
-        gorder <- sas_order(rdf, kn)
-        rank <- integer(G)
-        rank[gorder] <- seq_len(G)
-        gid <- rank[gid]
-        first <- first[gorder]
-      } else {
-        gid <- rep(1L, n)
-        G <- 1L
-        first <- if (n > 0) 1L else NA_integer_
-      }
-      specs <- lapply(aggs, function(a) {
-        star <- identical(a$args[[1]]$node, "star")
-        if (star && !a$name %in% c("count", "freq", "n")) {
-          abort_syntax(paste0("'*' is not valid in ", toupper(a$name), "()"), a$line)
-        }
-        arg <- if (star) NULL else sql_eval(a$args[[1]], ctx)
-        # MIN/MAX keep the type of their argument; the other statistics are numeric
-        char <- !is.null(arg) && is.character(arg) && a$name %in% c("min", "max")
-        list(
-          fn = if (a$name == "mean") "avg" else a$name,
-          arg = arg,
-          distinct = isTRUE(a$distinct),
-          type = if (char) "char" else "num",
-          len = if (char) sql_expr_type(a$args[[1]], ctx)$len else 8L
-        )
-      })
-      if (n == 0 && length(group) == 0) {
-        vals <- lapply(specs, function(s) {
-          if (s$fn %in% c("count", "freq", "n", "nmiss")) {
-            0
-          } else if (s$type == "char") {
-            NA_character_
-          } else {
-            NA_real_
-          }
-        })
-      } else {
-        vals <- sql_duck_aggregate(
-          eng,
-          gid,
-          G,
-          specs,
-          order_known = sql_group_order_known(rel, group, ctx),
-          line = q$line
-        )
-      }
-      for (k in seq_along(items)) {
-        if (sql_needs_remerge(items[[k]]$expr, group, ctx, item_k = k)) remerge <- TRUE
-      }
-      if (sql_needs_remerge(q$having, group, ctx)) {
-        remerge <- TRUE
-      }
-      if (remerge) {
-        ord <- if (length(group) > 0) order(gid, seq_len(n), method = "radix") else seq_len(n)
-        rel <- sql_rel_rows(rel, ord)
-        gid <- gid[ord]
-        rows_gid <- gid
-        sql_msg(eng, "sql.remerge")
-        # remerging does not keep the input order within a group
-        if (length(group) > 0) {
-          rel$ordered <- FALSE
-          remerge_big <- any(tabulate(gid) >= 3L)
-          if (remerge_big && mono) {
-            abort_unsupported(
-              "PROC SQL MONOTONIC() in a remerged query with a group of three rows or more (the order of the rows within a group is not known)",
-              q$line
-            )
-          }
-          if (remerge_big) {
-            rel$data[[".sql_remerge_gid"]] <- gid
-            # the size of each row's group before HAVING: PROC SQL sorts the
-            # whole group, HAVING then keeps some of its rows
-            rel$data[[".sql_remerge_n"]] <- tabulate(gid)[gid]
-          }
-        }
-      } else {
-        rel <- sql_rel_rows(rel, first)
-        rows_gid <- seq_len(G)
-      }
+      sql_select_group_r(q, eng, rel, ctx, shape, mono)
     }
+    rel <- g$rel
+    remerge <- g$remerge
+    remerge_big <- g$remerge_big
+    aggs <- shape$aggs
     agg_map <- list()
     for (k in seq_along(aggs)) {
       id <- sql_new_id(eng, ".a")
-      v <- vals[[k]][rows_gid]
-      s <- specs[[k]]
+      v <- g$vals[[k]][g$rows_gid]
+      s <- g$specs[[k]]
       if (s$type == "char") {
         v <- sas_as_char(ifelse(is.na(v), "", v), s$len)
       }
@@ -1733,114 +1547,12 @@ sql_select <- function(q, eng, outer) {
     rel <- sql_rel_rows(rel, which(keep))
     ctx <- sql_new_rows(ctx, rel)
   }
-  # SELECT list
-  out_cols <- list()
-  out_data <- list()
-  # (the values of computed items the DuckDB query gave, per item of the
-  # statement that is not a star: sql_duck_rows())
-  dvals <- if (!is.null(q$sql_duck)) eng$sql_duck_vals
-  ji <- 0L
-  for (it in items) {
-    e <- it$expr
-    dv <- NULL
-    if (!isTRUE(it$from_star)) {
-      ji <- ji + 1L
-      if (ji <= length(dvals)) dv <- dvals[[ji]]
-    }
-    # a statement in DuckDB (sql_duck.R) selects columns of its one table
-    # only (its route checked them): the column itself, with its type and
-    # length, without lowering and evaluating the reference
-    dsrc <- if (!is.null(q$sql_duck) && identical(e$node, "col")) {
-      sid <- sql_col_id(e, ctx)
-      if (!is.na(sid)) Find(function(c) identical(c$id, sid), ctx$rel$cols)
-    }
-    if (!is.null(dsrc)) {
-      v <- ctx$rel$data[[dsrc$id]]
-      ty <- list(type = dsrc$type, len = dsrc$len)
-    } else if (!is.null(dv)) {
-      # (its type and length as the R path gives them; a character value
-      # padded or cut to the length once per distinct value below)
-      v <- dv
-      ty <- sql_expr_type(e, ctx)
-      if (length(v) != nrow(ctx$rel$data) || ty$type == "char" && !is.character(v)) {
-        rlang::abort("internal error: a PROC SQL DuckDB item value does not fit its rows")
-      }
-    } else {
-      v <- sql_eval(e, ctx)
-      ty <- sql_expr_type(e, ctx)
-    }
-    id <- sql_new_id(eng)
-    col <- list(id = id, name = "", disp = "", quals = character(), type = ty$type, len = ty$len)
-    if (e$node == "col") {
-      sid <- sql_col_id(e, ctx)
-      src <- if (is.na(sid)) NULL else Find(function(c) identical(c$id, sid), ctx$rel$cols)
-      if (!is.null(src)) {
-        col$name <- src$name
-        col$disp <- src$disp
-        col$format <- src$format
-        col$informat <- src$informat
-        col$label <- src$label
-        col$len <- src$len
-      }
-    }
-    nm <- sql_item_name(it)
-    if (!is.null(nm)) {
-      col$name <- nm$name
-      col$disp <- nm$disp
-    }
-    for (a in c("format", "informat", "label")) {
-      if (!is.null(it[[a]])) col[[a]] <- it[[a]]
-    }
-    if (!is.null(it$length)) {
-      col$len <- it$length
-    }
-    # a computed character column whose DATA step length is the 200 default
-    # takes the width of its longest value
-    const_args <- e$node == "call" &&
-      length(e$args) > 0 &&
-      all(vapply(e$args, function(a) a$node %in% c("num", "str", "missing"), logical(1)))
-    if (ty$type == "char" && is.null(it$length) && const_args && e$name %in% sql_fold_fns) {
-      # constant arguments: the call is evaluated once; the column has the length of the value
-      col$len <- max(1L, chr_bytes(v[1] %||% ""))
-    } else if (
-      ty$type == "char" &&
-        is.null(it$length) &&
-        const_args &&
-        identical(fn_table[[e$name]]$len, 200L) &&
-        e$name %in% sql_200_fns
-    ) {
-      col$len <- 200L
-    } else if (
-      ty$type == "char" &&
-        is.null(it$length) &&
-        !const_args &&
-        e$node == "call" &&
-        e$name %in% sql_200_fixed
-    ) {
-      # the CAT family keeps its DATA step 200 length in SQL even though the
-      # value is built from column arguments
-      col$len <- 200L
-    } else if (
-      ty$type == "char" &&
-        is.null(it$length) &&
-        e$node == "call" &&
-        identical(fn_table[[e$name]]$len, 200L)
-    ) {
-      col$len <- max(1L, chr_bytes_set(chr_rtrim(v)))
-    }
-    if (ty$type == "char") {
-      if (!is.null(dv)) {
-        u <- kit::funique(v)
-        v <- sas_as_char(u, col$len)[data.table::chmatch(v, u)]
-      } else {
-        v <- sas_as_char(v, col$len)
-      }
-    }
-    out_cols <- c(out_cols, list(col))
-    out_data[[id]] <- v
-  }
+  # SELECT list (the values of computed items the DuckDB query gave, per item
+  # of the statement that is not a star: sql_duck_rows())
+  pr <- sql_select_project(shape, ctx, eng, duck, if (duck) eng$sql_duck_vals)
+  out_cols <- pr$cols
   out <- list(
-    data = sql_tibble(out_data, nrow(rel$data)),
+    data = sql_tibble(pr$data, nrow(rel$data)),
     cols = out_cols,
     ordered = isTRUE(rel$ordered) || (grouped && !remerge)
   )
@@ -1857,156 +1569,398 @@ sql_select <- function(q, eng, outer) {
       )) >
         length(unique(g[big]))
   }
-  # ORDER BY keys are computed on the pre-projection rows (unless DuckDB
-  # already returned the rows in exact ORDER BY order)
-  duck_ord <- if (!is.null(q$sql_duck) && isTRUE(q$sql_duck$ordered)) eng$sql_duck_ordered
+  # DISTINCT and ORDER BY: the rows DuckDB returned deduplicated and in their
+  # exact order are finished as they are (the ties of the ORDER BY keys
+  # checked); otherwise the R path deduplicates and sorts
+  ord <- list(
+    q = q,
+    eng = eng,
+    rel = rel,
+    ctx = ctx,
+    order = shape$order,
+    out_cols = out_cols,
+    stable_ok = !join_unknown && !shape$group_order && !grouped
+  )
+  duck_ord <- if (duck && isTRUE(q$sql_duck$ordered)) eng$sql_duck_ordered
   okeys <- NULL
-  if (length(order) > 0 && is.null(duck_ord)) {
-    ctx$allow_alias <- TRUE
-    okeys <- lapply(order, function(o) {
-      e <- o$expr
-      k <- sql_item_position(e, "ORDER BY")
-      if (!is.null(k)) {
-        if (k < 1 || k > length(out_cols)) {
-          abort_syntax(paste0("ORDER BY item ", k, " is out of range."), e$line)
-        }
-        return(out$data[[out_cols[[k]]$id]])
-      }
-      if (e$node == "col" && is.null(e$table)) {
-        hit <- which(vapply(out_cols, function(c) identical(c$name, e$name), logical(1)))
-        if (length(hit) > 0) return(out$data[[out_cols[[hit[1]]]$id]])
-      }
-      sql_eval(e, ctx)
-    })
+  if (length(ord$order) > 0 && is.null(duck_ord)) {
+    okeys <- sql_select_order_keys(ord, out)
   }
   if (isTRUE(q$distinct)) {
-    if (!is.null(q$sql_duck) && isTRUE(q$sql_duck$distinct)) {
+    if (duck && isTRUE(q$sql_duck$distinct)) {
       out$ordered <- TRUE
     } else {
-      keyd <- sql_key_cols(unname(as.list(out$data)), nrow(out$data))
-      if (is.null(okeys)) {
-        o <- if (ncol(out$data) > 0) {
-          sas_order(out$data, names(out$data))
-        } else {
-          seq_len(nrow(out$data))
-        }
-        out <- sql_rel_rows(out, o)
-        keyd <- vctrs::vec_slice(keyd, o)
-      }
-      dup <- sql_key_dup(keyd)
-      out <- sql_rel_rows(out, which(!dup))
-      if (!is.null(okeys)) {
-        okeys <- lapply(okeys, function(k) k[!dup])
-      }
-      out$ordered <- TRUE
+      d <- sql_select_distinct_r(out, okeys)
+      out <- d$out
+      okeys <- d$okeys
     }
   }
   if (!is.null(duck_ord)) {
-    desc <- vapply(order, function(x) isTRUE(x$desc), logical(1))
-    out$ordered <- TRUE
-    stable <- !join_unknown &&
-      !group_order &&
-      !grouped &&
-      !sql_query_has_join(q, eng) &&
-      sql_order_input_sorted(rel, order, desc, ctx, q, duck_ord$r0)
-    if (!isTRUE(duck_ord$by_row) && !stable && nrow(out$data) > 1L) {
-      # Detect adjacent equal-key rows directly on the already-sorted relation
-      # (avoids a second DuckDB WINDOW sort and avoids sql_key_cols when unique).
-      ctx$allow_alias <- TRUE
-      n_ord <- nrow(out$data)
-      same <- rep(TRUE, n_ord - 1L)
-      for (o_it in order) {
-        if (!any(same)) {
-          break
-        }
-        e <- o_it$expr
-        k <- sql_item_position(e, "ORDER BY")
-        kv <- if (!is.null(k)) {
-          out$data[[out_cols[[k]]$id]]
-        } else if (e$node == "col" && is.null(e$table)) {
-          hit <- which(vapply(out_cols, function(c) identical(c$name, e$name), logical(1)))
-          if (length(hit) > 0L) out$data[[out_cols[[hit[1L]]]$id]] else sql_eval(e, ctx)
-        } else {
-          sql_eval(e, ctx)
-        }
-        if (is.character(kv)) {
-          # (trimmed ASCII comparison: only trim the sparse adjacent rows where
-          # raw values differ while prior keys still tie)
-          eq <- kv[-1L] == kv[-n_ord]
-          chk <- which(same & !eq)
-          if (length(chk)) {
-            eq[chk] <- chr_rtrim(kv[chk]) == chr_rtrim(kv[chk + 1L])
-          }
-          same <- same & eq
-        } else {
-          a <- kv[-1L]
-          b <- kv[-n_ord]
-          na_a <- is.na(a)
-          na_b <- is.na(b)
-          eq <- !na_a & !na_b & (a == b)
-          both_na <- which(na_a & na_b)
-          if (length(both_na)) {
-            eq[both_na] <- sas_miss_code(a[both_na]) == sas_miss_code(b[both_na])
-          }
-          same <- same & eq
-        }
-      }
-      if (any(same)) {
-        tie <- c(FALSE, same)
-        tmask <- tie | c(tie[-1L], FALSE)
-        gid <- cumsum(!tie)[tmask]
-        nk <- length(unique(gid))
-        rows_t <- sql_key_cols(unname(as.list(vctrs::vec_slice(out$data, tmask))), sum(tmask))
-        out$order_ties_unknown <- vctrs::vec_unique_count(vctrs::vec_cbind(.g = gid, rows_t)) > nk
-      } else {
-        out$order_ties_unknown <- FALSE
-      }
-    }
+    out <- sql_select_ties_duck(ord, out, duck_ord)
   } else if (!is.null(okeys)) {
-    desc <- vapply(order, function(x) isTRUE(x$desc), logical(1))
-    kd <- as.data.frame(
-      stats::setNames(okeys, paste0("k", seq_along(okeys))),
-      stringsAsFactors = FALSE
-    )
-    # DISTINCT with ascending keys: rows of equal keys by the selected columns
-    # (the keys are selected columns, by position or name)
-    keys_selected <- all(vapply(
-      order,
-      function(o) {
-        e <- o$expr
-        !is.null(sql_item_position(e, "ORDER BY")) ||
-          (e$node == "col" &&
-            is.null(e$table) &&
-            any(vapply(out_cols, function(c) identical(c$name, e$name), logical(1))))
-      },
-      logical(1)
-    ))
-    by_row <- isTRUE(q$distinct) && !any(desc) && keys_selected && ncol(out$data) > 0
-    if (by_row) {
-      rows <- stats::setNames(as.list(out$data), paste0("c", seq_along(out$data)))
-      kd <- vctrs::vec_cbind(kd, vctrs::new_data_frame(rows, n = nrow(out$data)))
-      o <- sas_order(kd, names(kd))
-    } else {
-      o <- sas_order(kd, names(kd), desc)
-    }
-    out <- sql_rel_rows(out, o)
-    out$ordered <- TRUE
-    # PROC SQL's sort does not keep the order of rows of equal keys, except
-    # for one table sorted (its sort information) by the ORDER BY keys:
-    # known only when such rows are equal (sql_query_ordered())
-    stable <- !join_unknown &&
-      !group_order &&
-      !grouped &&
-      !sql_query_has_join(q, eng) &&
-      sql_order_input_sorted(rel, order, desc, ctx, q, o)
-    if (!by_row && !stable) {
-      out$order_ties_unknown <- sql_order_ties_differ(okeys, out$data, o)
-    }
+    out <- sql_select_sort_r(ord, out, okeys)
   }
   out$used_outer <- isTRUE(qt$used_outer)
   # GROUP BY that remerges (sql_sort_info())
   out$remerge <- isTRUE(remerge)
   out$remerge_order_unknown <- remerge_big && !isTRUE(out$ordered)
+  out
+}
+
+# The summary functions of a grouped query the DuckDB group plan computed
+# (sql_duck_group.R): one row per group, the first row of each group, and the
+# values; the plan covers queries that do not remerge.
+sql_select_group_duck <- function(q, eng, rel, ctx, shape) {
+  aggs <- shape$aggs
+  if (shape$remerge) {
+    rlang::abort("internal error: a PROC SQL DuckDB group plan for a query that remerges")
+  }
+  gd <- sql_duck_group_run(eng, q$sql_duck, aggs, line = q$line)
+  specs <- lapply(seq_along(aggs), function(k) {
+    a <- aggs[[k]]
+    char <- identical(q$sql_duck$agg_types[k], "chr")
+    list(
+      fn = a$name,
+      distinct = isTRUE(a$distinct),
+      type = if (char) "char" else "num",
+      len = if (char) sql_shape_agg_len(shape, k) %||% sql_expr_type(a$args[[1]], ctx)$len else 8L
+    )
+  })
+  G <- gd$G
+  list(
+    rel = if (G == 0L) sql_rel_rows(rel, integer()) else sql_rel_rows(rel, gd$first),
+    vals = gd$vals,
+    specs = specs,
+    rows_gid = seq_len(G),
+    remerge = FALSE,
+    remerge_big = FALSE
+  )
+}
+
+# The groups and summary functions of a grouped query in R: group ids in the
+# order of the group keys, the statistics (sql_duck_aggregate()), and the
+# rows of the result (one per group, or every row when the query remerges).
+sql_select_group_r <- function(q, eng, rel, ctx, shape, mono) {
+  group <- shape$group
+  aggs <- shape$aggs
+  remerge_big <- FALSE
+  n <- nrow(rel$data)
+  if (length(group) > 0) {
+    raw <- lapply(group, function(g) sql_eval(g, ctx))
+    kn <- paste0("k", seq_along(raw))
+    gid <- vctrs::vec_group_id(sql_key_cols(raw, n))
+    G <- attr(gid, "n")
+    first <- match(seq_len(G), gid)
+    rdf <- tibble::as_tibble(stats::setNames(lapply(raw, function(x) x[first]), kn))
+    gorder <- sas_order(rdf, kn)
+    rank <- integer(G)
+    rank[gorder] <- seq_len(G)
+    gid <- rank[gid]
+    first <- first[gorder]
+  } else {
+    gid <- rep(1L, n)
+    G <- 1L
+    first <- if (n > 0) 1L else NA_integer_
+  }
+  specs <- lapply(seq_along(aggs), function(k) {
+    a <- aggs[[k]]
+    star <- identical(a$args[[1]]$node, "star")
+    if (star && !a$name %in% c("count", "freq", "n")) {
+      abort_syntax(paste0("'*' is not valid in ", toupper(a$name), "()"), a$line)
+    }
+    arg <- if (star) NULL else sql_eval(a$args[[1]], ctx)
+    # MIN/MAX keep the type of their argument; the other statistics are numeric
+    char <- !is.null(arg) && is.character(arg) && a$name %in% c("min", "max")
+    list(
+      fn = if (a$name == "mean") "avg" else a$name,
+      arg = arg,
+      distinct = isTRUE(a$distinct),
+      type = if (char) "char" else "num",
+      len = if (char) sql_shape_agg_len(shape, k) %||% sql_expr_type(a$args[[1]], ctx)$len else 8L
+    )
+  })
+  if (n == 0 && length(group) == 0) {
+    vals <- lapply(specs, function(s) {
+      if (s$fn %in% c("count", "freq", "n", "nmiss")) {
+        0
+      } else if (s$type == "char") {
+        NA_character_
+      } else {
+        NA_real_
+      }
+    })
+  } else {
+    vals <- sql_duck_aggregate(
+      eng,
+      gid,
+      G,
+      specs,
+      order_known = sql_group_order_known(rel, group, ctx),
+      line = q$line
+    )
+  }
+  remerge <- shape$remerge
+  if (remerge) {
+    ord <- if (length(group) > 0) order(gid, seq_len(n), method = "radix") else seq_len(n)
+    rel <- sql_rel_rows(rel, ord)
+    gid <- gid[ord]
+    rows_gid <- gid
+    sql_msg(eng, "sql.remerge")
+    # remerging does not keep the input order within a group
+    if (length(group) > 0) {
+      rel$ordered <- FALSE
+      remerge_big <- any(tabulate(gid) >= 3L)
+      if (remerge_big && mono) {
+        abort_unsupported(
+          "PROC SQL MONOTONIC() in a remerged query with a group of three rows or more (the order of the rows within a group is not known)",
+          q$line
+        )
+      }
+      if (remerge_big) {
+        rel$data[[".sql_remerge_gid"]] <- gid
+        # the size of each row's group before HAVING: PROC SQL sorts the
+        # whole group, HAVING then keeps some of its rows
+        rel$data[[".sql_remerge_n"]] <- tabulate(gid)[gid]
+      }
+    }
+  } else {
+    rel <- sql_rel_rows(rel, first)
+    rows_gid <- seq_len(G)
+  }
+  list(
+    rel = rel,
+    vals = vals,
+    specs = specs,
+    rows_gid = rows_gid,
+    remerge = remerge,
+    remerge_big = remerge_big
+  )
+}
+
+# The output columns of the SELECT list (`shape`, sql_select_shape()) over the
+# rows of `ctx`: list(cols, data).  `duck`: the statement runs in DuckDB (a
+# column item takes its source column as it is); `dvals`: the values of its
+# computed items DuckDB gave, per item that is not from a star.
+sql_select_project <- function(shape, ctx, eng, duck, dvals = NULL) {
+  items <- shape$items
+  n_items <- length(items)
+  n_rows <- nrow(ctx$rel$data)
+  out_cols <- vector("list", n_items)
+  out_data <- vector("list", n_items)
+  ids <- character(n_items)
+  ji <- 0L
+  for (k in seq_len(n_items)) {
+    it <- items[[k]]
+    sc <- shape$cols[[k]]
+    e <- it$expr
+    dv <- NULL
+    if (!isTRUE(it$from_star)) {
+      ji <- ji + 1L
+      if (ji <= length(dvals)) dv <- dvals[[ji]]
+    }
+    # a statement in DuckDB (sql_duck.R) selects columns of its one table
+    # only (its route checked them): the column itself, with its type and
+    # length, without lowering and evaluating the reference
+    if (duck && !is.null(sc$src_id)) {
+      v <- ctx$rel$data[[sc$src_id]]
+    } else if (!is.null(dv)) {
+      # (a character value padded or cut to the length once per distinct
+      # value below)
+      v <- dv
+    } else {
+      v <- sql_eval(e, ctx)
+    }
+    type <- sc$type
+    len <- sc$len
+    rule <- sc$len_rule
+    if (is.null(type)) {
+      ty <- sql_expr_type(e, ctx)
+      type <- ty$type
+      r <- sql_item_len_rule(e, it, type)
+      rule <- r$rule
+      len <- it$length %||% r$len %||% ty$len
+    }
+    if (!is.null(dv) && (length(v) != n_rows || type == "char" && !is.character(v))) {
+      rlang::abort("internal error: a PROC SQL DuckDB item value does not fit its rows")
+    }
+    id <- sql_new_id(eng)
+    col <- list(
+      id = id,
+      name = sc$name,
+      disp = sc$disp,
+      quals = character(),
+      type = type,
+      len = len
+    )
+    for (a in c("format", "informat", "label")) {
+      if (!is.null(sc[[a]])) col[[a]] <- sc[[a]]
+    }
+    if (type == "char") {
+      col$len <- sql_item_len_from_values(rule, v, col$len)
+      if (!is.null(dv)) {
+        u <- kit::funique(v)
+        v <- sas_as_char(u, col$len)[data.table::chmatch(v, u)]
+      } else {
+        v <- sas_as_char(v, col$len)
+      }
+    }
+    out_cols[[k]] <- col
+    out_data[[k]] <- v
+    ids[k] <- id
+  }
+  names(out_data) <- ids
+  list(cols = out_cols, data = out_data)
+}
+
+# The values of an ORDER BY item `e` over the output rows: a column position,
+# an output column named by an unqualified column reference, or the
+# expression evaluated over the rows before the projection.
+sql_select_order_value <- function(e, ord, out) {
+  out_cols <- ord$out_cols
+  k <- sql_item_position(e, "ORDER BY")
+  if (!is.null(k)) {
+    if (k < 1 || k > length(out_cols)) {
+      abort_syntax(paste0("ORDER BY item ", k, " is out of range."), e$line)
+    }
+    return(out$data[[out_cols[[k]]$id]])
+  }
+  if (e$node == "col" && is.null(e$table)) {
+    hit <- which(vapply(out_cols, function(c) identical(c$name, e$name), logical(1)))
+    if (length(hit) > 0) return(out$data[[out_cols[[hit[1]]]$id]])
+  }
+  sql_eval(e, ord$ctx)
+}
+
+# The ORDER BY keys over the rows before DISTINCT (R path).
+sql_select_order_keys <- function(ord, out) {
+  ord$ctx$allow_alias <- TRUE
+  lapply(ord$order, function(o) sql_select_order_value(o$expr, ord, out))
+}
+
+# SELECT DISTINCT in R: the rows sorted by every column (unless ORDER BY sorts
+# them), one row per set of equal values.
+sql_select_distinct_r <- function(out, okeys) {
+  keyd <- sql_key_cols(unname(as.list(out$data)), nrow(out$data))
+  if (is.null(okeys)) {
+    o <- if (ncol(out$data) > 0) {
+      sas_order(out$data, names(out$data))
+    } else {
+      seq_len(nrow(out$data))
+    }
+    out <- sql_rel_rows(out, o)
+    keyd <- vctrs::vec_slice(keyd, o)
+  }
+  dup <- sql_key_dup(keyd)
+  out <- sql_rel_rows(out, which(!dup))
+  if (!is.null(okeys)) {
+    okeys <- lapply(okeys, function(k) k[!dup])
+  }
+  out$ordered <- TRUE
+  list(out = out, okeys = okeys)
+}
+
+# Is the order of rows of equal ORDER BY keys known: one table sorted by the
+# keys (sql_order_input_sorted()), read without a join?
+sql_select_stable <- function(ord, desc, o) {
+  ord$stable_ok &&
+    !sql_query_has_join(ord$q, ord$eng) &&
+    sql_order_input_sorted(ord$rel, ord$order, desc, ord$ctx, ord$q, o)
+}
+
+# ORDER BY of rows DuckDB returned in their exact order: only the check of
+# rows of equal keys that differ (their order is not known).
+sql_select_ties_duck <- function(ord, out, duck_ord) {
+  order <- ord$order
+  desc <- vapply(order, function(x) isTRUE(x$desc), logical(1))
+  out$ordered <- TRUE
+  stable <- sql_select_stable(ord, desc, duck_ord$r0)
+  if (!isTRUE(duck_ord$by_row) && !stable && nrow(out$data) > 1L) {
+    # Detect adjacent equal-key rows directly on the already-sorted relation
+    # (avoids a second DuckDB WINDOW sort and avoids sql_key_cols when unique).
+    ord$ctx$allow_alias <- TRUE
+    n_ord <- nrow(out$data)
+    same <- rep(TRUE, n_ord - 1L)
+    for (o_it in order) {
+      if (!any(same)) {
+        break
+      }
+      kv <- sql_select_order_value(o_it$expr, ord, out)
+      if (is.character(kv)) {
+        # (trimmed ASCII comparison: only trim the sparse adjacent rows where
+        # raw values differ while prior keys still tie)
+        eq <- kv[-1L] == kv[-n_ord]
+        chk <- which(same & !eq)
+        if (length(chk)) {
+          eq[chk] <- chr_rtrim(kv[chk]) == chr_rtrim(kv[chk + 1L])
+        }
+        same <- same & eq
+      } else {
+        a <- kv[-1L]
+        b <- kv[-n_ord]
+        na_a <- is.na(a)
+        na_b <- is.na(b)
+        eq <- !na_a & !na_b & (a == b)
+        both_na <- which(na_a & na_b)
+        if (length(both_na)) {
+          eq[both_na] <- sas_miss_code(a[both_na]) == sas_miss_code(b[both_na])
+        }
+        same <- same & eq
+      }
+    }
+    if (any(same)) {
+      tie <- c(FALSE, same)
+      tmask <- tie | c(tie[-1L], FALSE)
+      gid <- cumsum(!tie)[tmask]
+      nk <- length(unique(gid))
+      rows_t <- sql_key_cols(unname(as.list(vctrs::vec_slice(out$data, tmask))), sum(tmask))
+      out$order_ties_unknown <- vctrs::vec_unique_count(vctrs::vec_cbind(.g = gid, rows_t)) > nk
+    } else {
+      out$order_ties_unknown <- FALSE
+    }
+  }
+  out
+}
+
+# ORDER BY in R: the rows sorted by the keys `okeys`, and the check of rows of
+# equal keys that differ.
+sql_select_sort_r <- function(ord, out, okeys) {
+  order <- ord$order
+  out_cols <- ord$out_cols
+  desc <- vapply(order, function(x) isTRUE(x$desc), logical(1))
+  kd <- as.data.frame(
+    stats::setNames(okeys, paste0("k", seq_along(okeys))),
+    stringsAsFactors = FALSE
+  )
+  # DISTINCT with ascending keys: rows of equal keys by the selected columns
+  # (the keys are selected columns, by position or name)
+  keys_selected <- all(vapply(
+    order,
+    function(o) {
+      e <- o$expr
+      !is.null(sql_item_position(e, "ORDER BY")) ||
+        (e$node == "col" &&
+          is.null(e$table) &&
+          any(vapply(out_cols, function(c) identical(c$name, e$name), logical(1))))
+    },
+    logical(1)
+  ))
+  by_row <- isTRUE(ord$q$distinct) && !any(desc) && keys_selected && ncol(out$data) > 0
+  if (by_row) {
+    rows <- stats::setNames(as.list(out$data), paste0("c", seq_along(out$data)))
+    kd <- vctrs::vec_cbind(kd, vctrs::new_data_frame(rows, n = nrow(out$data)))
+    o <- sas_order(kd, names(kd))
+  } else {
+    o <- sas_order(kd, names(kd), desc)
+  }
+  out <- sql_rel_rows(out, o)
+  out$ordered <- TRUE
+  # PROC SQL's sort does not keep the order of rows of equal keys, except
+  # for one table sorted (its sort information) by the ORDER BY keys:
+  # known only when such rows are equal (sql_query_ordered())
+  stable <- sql_select_stable(ord, desc, o)
+  if (!by_row && !stable) {
+    out$order_ties_unknown <- sql_order_ties_differ(okeys, out$data, o)
+  }
   out
 }
 

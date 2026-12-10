@@ -550,13 +550,14 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
   stmts <- c(
     "create table w1 as select * from a where y > 0",
     "create table w2 as select * from w1 where x >= 0",
-    "create table j1 as select * from a x, b y where x.y = y.y",
-    "create table j2 as select * from a x left join b y on x.y = y.y",
-    "create table j3 as select * from b y left join a x on y.y = x.y",
-    "create table j4 as select * from a x left join b y on x.y = y.y where x.y > 0",
-    "create table j5 as select * from a x join b y on x.y = y.y join w1 z on x.y = z.x"
+    # (joins whose row order is not known: rows counted, NOPRINT)
+    "select * from a x, b y where x.y = y.y",
+    "select * from a x left join b y on x.y = y.y",
+    "select * from b y left join a x on y.y = x.y",
+    "select * from a x left join b y on x.y = y.y where x.y > 0",
+    "select * from a x join b y on x.y = y.y join w1 z on x.y = z.x"
   )
-  code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
+  code <- paste(c("proc sql noprint;", paste0(stmts, ";"), "quit;"), collapse = "\n")
   s <- sas_session(list(a = a, b = b))
   withr::defer(sas_session_close(s))
   # (step NOTEs on: a statement writes its NOTE, so it may wait for its run)
@@ -606,11 +607,12 @@ test_that("the row order of every DuckDB query is its ORDER BY, not the scan ord
   k <- tibble::tibble(y = c(0, 1, 2), t = c("p", "q", "r"))
   stmts <- c(
     "create table w1 as select * from a where y > 0",
-    "create table j1 as select * from a x, b y where x.y = y.y and x.d = y.d",
-    "create table j2 as select * from a x left join b y on x.c = y.c",
-    "create table j3 as select * from a x join b y on x.c = y.c left join k z on x.y = z.y where y.d = 'u'"
+    # (joins whose row order is not known: rows counted, NOPRINT)
+    "select * from a x, b y where x.y = y.y and x.d = y.d",
+    "select * from a x left join b y on x.c = y.c",
+    "select * from a x join b y on x.c = y.c left join k z on x.y = z.y where y.d = 'u'"
   )
-  code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
+  code <- paste(c("proc sql noprint;", paste0(stmts, ";"), "quit;"), collapse = "\n")
   sqls <- character()
   duck_get <- sql_duck_get
   local_mocked_bindings(
@@ -629,6 +631,42 @@ test_that("the row order of every DuckDB query is its ORDER BY, not the scan ord
   # order in R, sql_duck_rows_sorted() and sql_duck_pair_order())
   expect_false(any(grepl("ORDER BY", sqls[1:2])))
   expect_true(all(grepl("ORDER BY [^)]*$", sqls[4])))
+})
+
+test_that("joins with unique keys keep their known row order with several DuckDB threads", {
+  # (an inner join keeps the order of its left table, a left join gives the
+  # rows by key; the expected rows are written out, not taken from the R path)
+  a <- tibble::tibble(k = as.numeric(2000:1), u = as.character(2000:1))
+  b <- tibble::tibble(k = seq(2, 2000, by = 2), v = paste0("b", seq(2, 2000, by = 2)))
+  code <- paste(
+    "proc sql;",
+    "create table j1 as select x.k, u, v from a x join b y on x.k = y.k;",
+    "create table j2 as select x.k, u, v from a x left join b y on x.k = y.k;",
+    "quit;"
+  )
+  duck_get <- sql_duck_get
+  threads <- character()
+  local_mocked_bindings(
+    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
+      DBI::dbExecute(sql_duck(eng), "SET threads = 4")
+      threads <<- c(
+        threads,
+        DBI::dbGetQuery(sql_duck(eng), "select current_setting('threads') as t")$t
+      )
+      duck_get(eng, sql, params)
+    }
+  )
+  withr::local_options(sasonr.strict = FALSE)
+  withr::defer(DBI::dbExecute(sql_duck_db$keep, "SET threads = 1"))
+  r <- duck_run(code, list(a = a, b = b))
+  expect_true(length(threads) > 0 && all(threads == "4"))
+  even <- seq(2000, 2, by = -2)
+  expect_identical(r$work$j1$k, even)
+  expect_identical(r$work$j1$u, as.character(even))
+  expect_identical(r$work$j1$v, paste0("b", even))
+  expect_identical(r$work$j2$k, as.numeric(1:2000))
+  expect_identical(r$work$j2$u, as.character(1:2000))
+  expect_identical(r$work$j2$v, ifelse(1:2000 %% 2 == 0, paste0("b", 1:2000), ""))
 })
 
 test_that("the first query of a table, read as a relation, gives the rows of a registered one", {
@@ -1063,7 +1101,7 @@ test_that("WHERE statements wait for one query of their run, flushed at each flu
   # flush points, each a run of its own after it
   flushes <- list(
     select = "select count(*) from p1;",
-    join = "create table j as select * from a x, b z where x.y = z.y;",
+    join = "create table j as select * from a x, b z where x.y = z.y order by 1, 2, 3;",
     insert = "insert into p1 select * from a where y = 0;",
     drop = "drop table p2;",
     sqlobs = "%put &sqlobs;",

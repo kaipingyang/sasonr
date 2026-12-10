@@ -96,6 +96,7 @@ proc_util.R,engine
 sql_dictionary.R,engine
 sql_exec.R,engine
 sql_join_order.R,engine
+sql_shape.R,engine
 sql_expr.R,engine
 sql_decorr.R,engine
 sql_macros.R,engine

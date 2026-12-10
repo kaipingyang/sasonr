@@ -301,13 +301,23 @@ test_that("ORDER BY keys that leave different rows equal fail loud", {
   )
 })
 
-test_that("without strict mode a join of unknown row order runs with a warning", {
+test_that("a join of unknown row order fails loud in every mode (a deferred shape)", {
   withr::local_options(sasonr.strict = FALSE, sasonr.step_notes = FALSE)
-  code <- c(
-    adsl_adlb,
+  join <- c(
     "proc sql;",
     "create table t as select a.usubjid, b.aval from adsl as a left join adlb as b",
     "  on a.usubjid = b.usubjid;",
+    "quit;"
+  )
+  expect_error(
+    sas_run(paste(c(adsl_adlb, join), collapse = "\n"), on_error = "abort"),
+    "row order is not known",
+    class = "sasonr_unsupported"
+  )
+  # with ORDER BY its rows of equal keys go through the strict gate
+  code <- c(
+    adsl_adlb,
+    "proc sql;",
     "create table u as select a.usubjid, b.aval",
     "  from adsl as a left join adlb as b on a.usubjid = b.usubjid order by usubjid;",
     "quit;"
@@ -317,7 +327,6 @@ test_that("without strict mode a join of unknown row order runs with a warning",
     "row order may differ",
     class = "sasonr_strict_warning"
   )
-  expect_identical(nrow(r$work$t), 6L)
   expect_identical(nrow(r$work$u), 6L)
 })
 
