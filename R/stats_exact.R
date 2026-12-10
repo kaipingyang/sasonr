@@ -436,15 +436,28 @@ stats_order_free_grouped <- function(fn, y, st, sz) {
 
 # Sequential double sum of the non-missing values of every row (NA: none).
 stats_row_seq_sum <- function(m) {
-  if (nrow(m) == 1L) {
+  nr <- nrow(m)
+  if (nr == 1L) {
     v <- m[1L, !is.na(m[1L, ])]
     return(if (length(v)) stats_seq_sum(v) else NA_real_)
   }
-  s <- rep(NA_real_, nrow(m))
+  s <- rep(NA_real_, nr)
+  has <- logical(nr)
   for (j in seq_len(ncol(m))) {
     x <- m[, j]
     ok <- !is.na(x)
-    s[ok] <- ifelse(is.na(s[ok]), x[ok], s[ok] + x[ok])
+    if (!any(ok)) {
+      next
+    }
+    first <- ok & !has
+    if (any(first)) {
+      s[first] <- x[first]
+      has[first] <- TRUE
+    }
+    add <- ok & !first
+    if (any(add)) {
+      s[add] <- s[add] + x[add]
+    }
   }
   s
 }
@@ -460,26 +473,54 @@ stats_row_fma_sq <- function(d) {
   acc
 }
 
-stats_moments <- function(m, method = c("datastep", "sql", "means"), div = NULL, ...) {
+stats_moments <- function(m, method = c("datastep", "sql", "means"), div = NULL, need = NULL, ...) {
   method <- rlang::arg_match(method)
   if (method == "means") {
-    return(stats_means_moments(m, ...))
+    return(
+      if (is.null(need)) stats_means_moments(m, ...) else stats_means_moments(m, need = need, ...)
+    )
   }
   if (!is.matrix(m)) {
     m <- matrix(as.numeric(m), nrow = 1L)
   }
   stats_finite_check(m, "an argument")
+  nr <- nrow(m)
   n <- rowSums(!is.na(m))
   none <- n == 0
+  # Single-statistic fast path for DATA step USS (plain sequential sum of
+  # squares) when all non-zero values lie well inside the exact FMA range so
+  # skipping CSS/FMA cannot change any fail-loud condition or error message.
+  if (
+    identical(method, "datastep") &&
+      identical(need, "uss") &&
+      !any(!is.na(m) & m != 0 & (abs(m) < 1e-100 | abs(m) > 1e100))
+  ) {
+    uss <- stats_row_seq_sum(m * m)
+    uss[none] <- NA_real_
+    stats_finite_check(uss, "USS")
+    return(list(uss = uss))
+  }
+  want_all <- is.null(need)
+  want_uss <- want_all || "uss" %in% need
+  want_var <- want_all || any(c("var", "std", "stderr", "cv", "skew", "kurt") %in% need)
+  want_std <- want_all || any(c("std", "stderr", "cv", "skew", "kurt") %in% need)
+  want_stderr <- want_all || "stderr" %in% need
+  want_cv <- want_all || "cv" %in% need
+  want_higher <- identical(method, "datastep") && (want_all || any(c("skew", "kurt") %in% need))
   sum <- stats_row_seq_sum(m)
   if (method == "datastep") {
     mean <- sum / n
     d <- m - mean
     css <- stats_row_fma_sq(d)
     # plain squares: an underflowed square adds 0 (USS(1E-300, 2, 3))
-    uss <- stats_row_seq_sum(m * m)
+    uss <- if (want_uss) stats_row_seq_sum(m * m)
   } else {
-    c0 <- apply(m, 1L, function(r) r[!is.na(r)][1L])
+    c0 <- rep(NA_real_, nr)
+    for (j in seq_len(ncol(m))) {
+      x <- m[, j]
+      fill <- is.na(c0) & !is.na(x)
+      if (any(fill)) c0[fill] <- x[fill]
+    }
     d <- m - c0
     sd <- stats_row_seq_sum(d)
     sdd <- stats_row_seq_sum(stats_mul(d, d))
@@ -489,24 +530,45 @@ stats_moments <- function(m, method = c("datastep", "sql", "means"), div = NULL,
       stats_range_fail("PROC SQL CSS of nearly constant values came out negative")
     }
     mean <- stats_fma(n, c0, sd) / n
-    uss <- stats_fma(c0, stats_fma(n, c0, 2 * sd), sdd)
+    uss <- if (want_uss) stats_fma(c0, stats_fma(n, c0, 2 * sd), sdd)
   }
-  div <- div %||% (n - 1)
-  var <- ifelse(div > 0, css / div, NA_real_)
-  std <- sqrt(var)
-  stderr <- if (method == "datastep") {
-    ifelse(n > 1, sqrt(css / (n * (n - 1))), NA_real_)
-  } else {
-    ifelse(n > 1, std / sqrt(n), NA_real_)
+  var <- if (want_var) {
+    div <- div %||% (n - 1)
+    v <- rep(NA_real_, nr)
+    pos <- div > 0
+    if (any(pos)) {
+      v[pos] <- css[pos] / div[pos]
+    }
+    v
   }
-  cv <- ifelse(
-    !is.na(std) & mean != 0,
-    if (method == "datastep") std / mean * 100 else 100 * std / mean,
-    NA_real_
-  )
-  # a zero CV of negative values is +0 in the DATA step
-  if (method == "datastep") {
-    cv[!is.na(cv) & cv == 0] <- 0
+  std <- if (want_std) sqrt(var)
+  stderr <- if (want_stderr) {
+    se <- rep(NA_real_, nr)
+    gt1 <- n > 1
+    if (any(gt1)) {
+      se[gt1] <- if (method == "datastep") {
+        sqrt(css[gt1] / (n[gt1] * (n[gt1] - 1)))
+      } else {
+        std[gt1] / sqrt(n[gt1])
+      }
+    }
+    se
+  }
+  cv <- if (want_cv) {
+    cv_v <- rep(NA_real_, nr)
+    ok_cv <- !is.na(std) & mean != 0
+    if (any(ok_cv)) {
+      cv_v[ok_cv] <- if (method == "datastep") {
+        std[ok_cv] / mean[ok_cv] * 100
+      } else {
+        100 * std[ok_cv] / mean[ok_cv]
+      }
+    }
+    # a zero CV of negative values is +0 in the DATA step
+    if (method == "datastep") {
+      cv_v[!is.na(cv_v) & cv_v == 0] <- 0
+    }
+    cv_v
   }
   # skewness and kurtosis (VARDEF=DF), DATA step (at most 9 arguments):
   # r = (N - 1) / CSS; SKEWNESS = N A3 / ((N - 1)(N - 2)) with A3 the sum of
@@ -514,37 +576,51 @@ stats_moments <- function(m, method = c("datastep", "sql", "means"), div = NULL,
   # KURTOSIS = fma(N (N + 1) / ((N - 1)(N - 2)(N - 3)), A4, -3 (N - 1)**2 /
   # ((N - 2)(N - 3))) with A4 the sum of fma(t, t, .) over t = d (d r)
   # (approximate).  Only the DATA step functions use them.
-  skew <- kurt <- rep(NA_real_, nrow(m))
-  ok <- method == "datastep" & !is.na(std) & std > 0
-  if (any(ok)) {
-    r <- (n[ok] - 1) / css[ok]
-    dd <- d[ok, , drop = FALSE]
-    z <- dd * sqrt(r)
-    a3 <- a4 <- rep(0, sum(ok))
-    for (j in seq_len(ncol(m))) {
-      zj <- z[, j]
-      use <- !is.na(zj)
-      if (any(use)) {
-        tj <- stats_mul(dd[use, j], stats_mul(dd[use, j], r[use]))
-        a3[use] <- stats_fma(stats_mul(zj[use], zj[use]), zj[use], a3[use])
-        a4[use] <- stats_fma(tj, tj, a4[use])
+  skew <- kurt <- if (want_higher || want_all) rep(NA_real_, nr)
+  if (want_higher) {
+    ok <- !is.na(std) & std > 0
+    if (any(ok)) {
+      r <- (n[ok] - 1) / css[ok]
+      dd <- d[ok, , drop = FALSE]
+      need_skew <- want_all || "skew" %in% need
+      need_kurt <- want_all || "kurt" %in% need
+      z <- if (need_skew) dd * sqrt(r)
+      a3 <- if (need_skew) rep(0, sum(ok))
+      a4 <- if (need_kurt) rep(0, sum(ok))
+      for (j in seq_len(ncol(m))) {
+        dj <- dd[, j]
+        use <- !is.na(dj)
+        if (any(use)) {
+          if (need_skew) {
+            zj <- z[use, j]
+            a3[use] <- stats_fma(stats_mul(zj, zj), zj, a3[use])
+          }
+          if (need_kurt) {
+            tj <- stats_mul(dj[use], stats_mul(dj[use], r[use]))
+            a4[use] <- stats_fma(tj, tj, a4[use])
+          }
+        }
+      }
+      nn <- n[ok]
+      if (need_skew) {
+        skew[ok] <- ifelse(nn > 2, nn * a3 / ((nn - 1) * (nn - 2)), NA_real_)
+      }
+      if (need_kurt) {
+        # the kurtosis of the rows with 4 or more values only (its coefficients
+        # divide by N - 3)
+        k4 <- nn > 3
+        ku <- rep(NA_real_, length(nn))
+        if (any(k4)) {
+          n4 <- nn[k4]
+          ku[k4] <- stats_fma(
+            n4 * (n4 + 1) / ((n4 - 1) * (n4 - 2) * (n4 - 3)),
+            a4[k4],
+            -3 * (n4 - 1)^2 / ((n4 - 2) * (n4 - 3))
+          )
+        }
+        kurt[ok] <- ku
       }
     }
-    nn <- n[ok]
-    skew[ok] <- ifelse(nn > 2, nn * a3 / ((nn - 1) * (nn - 2)), NA_real_)
-    # the kurtosis of the rows with 4 or more values only (its coefficients
-    # divide by N - 3)
-    k4 <- nn > 3
-    ku <- rep(NA_real_, length(nn))
-    if (any(k4)) {
-      n4 <- nn[k4]
-      ku[k4] <- stats_fma(
-        n4 * (n4 + 1) / ((n4 - 1) * (n4 - 2) * (n4 - 3)),
-        a4[k4],
-        -3 * (n4 - 1)^2 / ((n4 - 2) * (n4 - 3))
-      )
-    }
-    kurt[ok] <- ku
   }
   out <- list(
     n = n,
@@ -559,6 +635,7 @@ stats_moments <- function(m, method = c("datastep", "sql", "means"), div = NULL,
     skew = skew,
     kurt = kurt
   )
+  out <- out[!vapply(out, is.null, logical(1))]
   for (k in setdiff(names(out), "n")) {
     out[[k]][none] <- NA_real_
   }

@@ -188,3 +188,88 @@ test_that("vectorized scalar functions scale linearly on all-varying rows", {
   # four times the rows: far below the 16 times of quadratic work
   expect_lt(large, 8 * max(small, 0.05))
 })
+
+test_that("vectorized COUNTW, FINDW, INDEXW, VERIFY, PRXCHANGE, QUOTE and stats_moments keep edge parity", {
+  # COUNTW: M, I, D, empty delimiter, metacharacters
+  sc <- c("--a--b--c--", "a-b-c", "-a-", "---", "", "   ", "abc", "a--b")
+  expect_identical(sas_f_countw(sc, "-"), c(3, 3, 1, 0, 0, 1, 1, 2))
+  expect_identical(sas_f_countw(sc, "-", "m"), c(9, 3, 3, 4, 1, 1, 1, 3))
+  expect_identical(sas_f_countw(sc, ""), c(1, 1, 1, 1, 0, 1, 1, 1))
+  expect_identical(sas_f_countw(sc, "", "m"), rep(1, length(sc)))
+
+  # FINDW & INDEXW: forward, backward, case-insensitive, E modifier, boundaries
+  fw <- c(
+    "alpha beta gamma",
+    "alpha-beta",
+    "xalpha beta",
+    "beta alpha beta",
+    "",
+    "alpha",
+    "ALPHA beta"
+  )
+  expect_identical(sas_f_findw(fw, "alpha", " -"), c(1, 1, 0, 6, 0, 1, 0))
+  expect_identical(sas_f_findw(fw, "alpha", " -", "i"), c(1, 1, 0, 6, 0, 1, 1))
+  expect_identical(sas_f_findw(fw, "beta", " -", "", 7), c(7, 7, 8, 12, 0, 0, 7))
+  expect_identical(sas_f_findw(fw, "beta", " -", "", -10), c(7, 7, 0, 1, 0, 0, 7))
+  expect_identical(sas_f_indexw(fw, "alpha"), c(1, 0, 0, 6, 0, 1, 0))
+  expect_identical(sas_f_indexw(fw, "alpha", " -"), c(1, 1, 0, 6, 0, 1, 0))
+
+  # VERIFY: constant set, ICU metacharacters, empty set
+  vs <- c("12345", "123a5", "", "   ", "a]b-c^d\\e[f")
+  expect_identical(sas_f_verify(vs, "0123456789"), c(0, 4, 0, 1, 1))
+  expect_identical(sas_f_verify(vs, "a]-^\\[bcdef"), c(1, 1, 0, 1, 0))
+  expect_identical(sas_f_verify(vs, ""), c(1, 1, 0, 1, 1))
+
+  # PRXCHANGE times = 1 fast path + QUOTE scalar fast path
+  ps <- c("alpha beta alpha", "no match", "foo123bar456")
+  expect_identical(
+    sas_f_prxchange("s/alpha/gamma/", 1, ps),
+    c("gamma beta alpha", "no match", "foo123bar456")
+  )
+  expect_identical(
+    sas_f_prxchange("s/([a-z]+)([0-9]+)/$2-$1/", 1, ps),
+    c("alpha beta alpha", "no match", "123-foobar456")
+  )
+  # PRXCHANGE times = 1 and times = 2 stay consistent on lookarounds
+  expect_identical(
+    sas_f_prxchange("s/(?<=a)b/X/", 1, c("ab", "abc")),
+    sas_f_prxchange("s/(?<=a)b/X/", 2, c("ab", "abc"))
+  )
+  expect_identical(sas_f_quote(c("a\"b", "plain", "")), c("\"a\"\"b\"", "\"plain\"", "\"\""))
+  expect_identical(sas_f_quote(c("a'b", "plain"), "'"), c("'a''b'", "'plain'"))
+
+  # FINDW / INDEXW with non-ASCII before/after/inside words, backward search, custom delimiters
+  expect_identical(sas_f_indexw("\u00e9b b", "b"), 5)
+  expect_identical(sas_f_findw("\u00e9b b", "b"), 5)
+  expect_identical(sas_f_findw("b \u00e9b", "b"), 1)
+  expect_identical(sas_f_findw("\u00e9\u00e9 b", "b", " ", "", -10), 6)
+  expect_identical(sas_f_findw("\u00e9xab", "ab", "x"), 4)
+  expect_identical(sas_f_findw("a \u00e9b c", "\u00e9b", " "), 3)
+  expect_identical(sas_f_findw(iconv("\u00e9b b", "UTF-8", "latin1"), "b"), 5)
+
+  # USS preserves fail-loud behavior outside the safe FMA range
+  expect_error(
+    sas_f_uss(1e-140, 1e-140 * (1 + 2^-52), 1e-140),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_f_uss(0, 1e-155, 2e-155),
+    "fused multiply-add"
+  )
+
+  # Moments (on-demand stats_moments + sql method without apply())
+  a <- c(1, -2, NA, sas_missing(".A"), 100)
+  b <- c(2, -2, 5, NA, 102)
+  c1 <- c(3, -2, 7, NA, 105)
+  d1 <- c(9, -2, 20, NA, 101)
+  full <- stats_moments(cbind(a, b, c1, d1), method = "datastep")
+  expect_identical(sas_f_uss(a, b, c1, d1), full$uss)
+  expect_identical(sas_f_var(a, b, c1, d1), full$var)
+  expect_identical(sas_f_std(a, b, c1, d1), full$std)
+  expect_identical(sas_f_css(a, b, c1, d1), full$css)
+  expect_identical(sas_f_stderr(a, b, c1, d1), full$stderr)
+  expect_identical(sas_f_cv(a, b, c1, d1), full$cv)
+  m_sql <- stats_moments(cbind(a, b, c1, d1), method = "sql")
+  expect_identical(m_sql$n, c(4, 4, 3, 0, 4))
+  expect_true(is.na(m_sql$mean[4]))
+})
