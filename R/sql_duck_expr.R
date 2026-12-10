@@ -156,7 +156,7 @@ sql_duck_where_expr <- function(
   # (the parameters the text names, numbered again in order: a part of a
   # value IS MISSING does not read, or an item not covered, is not in the
   # text)
-  txt <- c(b %||% "", r$bad %||% "", ds_b %||% "", sel, dsql, osql)
+  txt <- c(b %||% "", r$bad %||% "", ds_b %||% "", sel, dsql, osql, if (!is.null(ord)) ord$direct)
   used <- unique(as.integer(unlist(regmatches(txt, gregexpr("(?<=\\$)[0-9]+", txt, perl = TRUE)))))
   used <- sort(used)
   if (!identical(used, seq_along(cx$params))) {
@@ -197,6 +197,8 @@ sql_duck_where_expr <- function(
     }
     if (!is.null(ord) && length(osql)) {
       ord$defs[] <- txt[k + seq_len(length(osql))]
+      k <- k + length(osql)
+      ord$direct <- txt[k + 1L]
     }
     cx$params <- cx$params[used]
   }
@@ -217,6 +219,7 @@ sql_duck_where_expr <- function(
 sql_duck_order_keys <- function(order_items, cx, prefix = "_o") {
   defs <- character()
   spec <- character()
+  direct <- character()
   for (k in seq_along(order_items)) {
     oi <- order_items[[k]]
     x <- tryCatch(sql_duck_x(oi$expr, cx), sql_duck_uncovered = function(c) NULL)
@@ -228,12 +231,15 @@ sql_duck_order_keys <- function(order_items, cx, prefix = "_o") {
       nm <- paste0(prefix, "k", k)
       defs <- c(defs, stats::setNames(x$s, nm))
       spec <- c(spec, paste0(nm, dir))
+      direct <- c(direct, paste0(x$s, dir))
     } else {
       x <- sql_duck_num(x)
       if (is.null(x$mc)) {
         nm <- paste0(prefix, "k", k)
-        defs <- c(defs, stats::setNames(sprintf("((%s) + 0.0)", x$v), nm))
+        ex <- sprintf("((%s) + 0.0)", x$v)
+        defs <- c(defs, stats::setNames(ex, nm))
         spec <- c(spec, paste0(nm, dir))
+        direct <- c(direct, paste0(ex, dir))
       } else {
         mnm <- paste0(prefix, "m", k)
         vnm <- paste0(prefix, "k", k)
@@ -245,13 +251,15 @@ sql_duck_order_keys <- function(order_items, cx, prefix = "_o") {
         vexpr <- sprintf("(CASE WHEN %s THEN 0.0 ELSE (%s) + 0.0 END)", x$mc, x$v)
         defs <- c(defs, stats::setNames(c(mexpr, vexpr), c(mnm, vnm)))
         spec <- c(spec, paste0(mnm, dir), paste0(vnm, dir))
+        direct <- c(direct, paste0(mexpr, dir), paste0(vexpr, dir))
       }
     }
   }
   list(
     defs = defs,
     spec_bare = paste(spec, collapse = ", "),
-    spec = paste(c(spec, "r0"), collapse = ", ")
+    spec = paste(c(spec, "r0"), collapse = ", "),
+    direct = paste(c(direct, "r0"), collapse = ", ")
   )
 }
 

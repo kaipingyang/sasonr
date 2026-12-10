@@ -1805,8 +1805,8 @@ sql_select <- function(q, eng, outer) {
     }
     if (ty$type == "char") {
       if (!is.null(dv)) {
-        u <- unique(v)
-        v <- sas_as_char(u, col$len)[match(v, u)]
+        u <- kit::funique(v)
+        v <- sas_as_char(u, col$len)[data.table::chmatch(v, u)]
       } else {
         v <- sas_as_char(v, col$len)
       }
@@ -1905,12 +1905,12 @@ sql_select <- function(q, eng, outer) {
           sql_eval(e, ctx)
         }
         if (is.character(kv)) {
-          # (trimmed ASCII comparison: equal strings have equal bytes; trim only
-          # where trailing blanks differ)
+          # (trimmed ASCII comparison: only trim the sparse adjacent rows where
+          # raw values differ while prior keys still tie)
           eq <- kv[-1L] == kv[-n_ord]
-          if (!all(eq)) {
-            kv_t <- chr_rtrim(kv)
-            eq <- kv_t[-1L] == kv_t[-n_ord]
+          chk <- which(same & !eq)
+          if (length(chk)) {
+            eq[chk] <- chr_rtrim(kv[chk]) == chr_rtrim(kv[chk + 1L])
           }
           same <- same & eq
         } else {

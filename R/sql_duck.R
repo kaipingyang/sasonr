@@ -324,7 +324,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
     return(NULL)
   }
   conds <- if (
-    !proj && is.null(cte) && !has_ord && !has_dist && !has_opts && !is_ext && !has_outobs
+    !proj && is.null(cte) && !has_ord && !has_dist && !has_opts && !is_ext && !is.null(q$where)
   ) {
     sql_duck_conds(q$where, var_of, d)
   }
@@ -570,7 +570,8 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   # Build the source FROM expression applying WHERE=, FIRSTOBS=, OBS=, INOBS=
   src_from <- e$phys
   if (has_ds_where && !has_obs) {
-    src_from <- sprintf("(SELECT * FROM %s WHERE %s)", e$phys, g$ds_where)
+    # Merge WHERE= directly into WHERE when no FIRSTOBS=/OBS=/INOBS= precedes it
+    csql <- c(g$ds_where, csql)
   } else if (!has_ds_where && has_obs) {
     obs_rows <- ds_obs_rows(nrow(d), sinfo$opts$firstobs, sinfo$opts$obs)
     inobs <- eng$sql_opts$inobs
@@ -633,26 +634,40 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
     dnames <- paste(names(g$dist$defs), collapse = ", ")
     wh <- if (length(csql)) paste0(" WHERE ", paste(csql, collapse = " AND ")) else ""
     if (!ordered) {
-      paste0(
-        "WITH _d AS (SELECT r0",
-        isel,
-        ", ",
-        ddefs,
-        " FROM ",
-        src_from,
-        wh,
-        "), _u AS (SELECT r0",
-        osel,
-        ", ",
-        dnames,
-        ", row_number() OVER (PARTITION BY ",
-        dnames,
-        " ORDER BY r0) AS _rn FROM _d) SELECT r0",
-        osel,
-        " FROM _u WHERE _rn = 1 ORDER BY ",
-        g$dist$spec,
-        lim
-      )
+      if (!length(isql)) {
+        dexprs <- paste(unname(g$dist$defs), collapse = ", ")
+        paste0(
+          "SELECT min(r0) AS r0 FROM ",
+          src_from,
+          wh,
+          " GROUP BY ",
+          dexprs,
+          " ORDER BY ",
+          dexprs,
+          lim
+        )
+      } else {
+        paste0(
+          "WITH _d AS (SELECT r0",
+          isel,
+          ", ",
+          ddefs,
+          " FROM ",
+          src_from,
+          wh,
+          "), _u AS (SELECT r0",
+          osel,
+          ", ",
+          dnames,
+          ", row_number() OVER (PARTITION BY ",
+          dnames,
+          " ORDER BY r0) AS _rn FROM _d) SELECT r0",
+          osel,
+          " FROM _u WHERE _rn = 1 ORDER BY ",
+          g$dist$spec,
+          lim
+        )
+      }
     } else {
       odefs <- paste0(g$ord$defs, " AS ", names(g$ord$defs), collapse = ", ")
       onames <- paste(names(g$ord$defs), collapse = ", ")
@@ -686,23 +701,33 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       )
     }
   } else if (ordered) {
-    kdefs <- paste0(g$ord$defs, " AS ", names(g$ord$defs), collapse = ", ")
     wh <- if (length(csql)) paste0(" WHERE ", paste(csql, collapse = " AND ")) else ""
+    if (!length(isql)) {
+      paste0("SELECT r0 FROM ", src_from, wh, " ORDER BY ", g$ord$direct)
+    } else {
+      kdefs <- paste0(g$ord$defs, " AS ", names(g$ord$defs), collapse = ", ")
+      paste0(
+        "SELECT r0",
+        osel,
+        " FROM (SELECT r0",
+        isel,
+        ", ",
+        kdefs,
+        " FROM ",
+        src_from,
+        wh,
+        ") ORDER BY ",
+        g$ord$spec
+      )
+    }
+  } else if (!length(csql)) {
     paste0(
       "SELECT r0",
-      osel,
-      " FROM (SELECT r0",
       isel,
-      ", ",
-      kdefs,
       " FROM ",
       src_from,
-      wh,
-      ") ORDER BY ",
-      g$ord$spec
+      if (nzchar(lim)) paste0(" ORDER BY r0", lim) else ""
     )
-  } else if (!length(csql)) {
-    paste0("SELECT r0", isel, " FROM ", src_from, lim)
   } else {
     paste0(
       "SELECT r0",
@@ -711,7 +736,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
       src_from,
       " WHERE ",
       paste(csql, collapse = " AND "),
-      lim
+      if (nzchar(lim)) paste0(" ORDER BY r0", lim) else ""
     )
   }
   list(
@@ -732,7 +757,7 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
     by_row = by_row,
     skip_ds_opts = skip_ds_opts,
     has_limit = nzchar(lim),
-    params = if (proj || has_ord || has_dist || has_opts || is_ext || has_outobs) {
+    params = if (!is.null(g)) {
       g$params
     } else {
       unlist(lapply(all_conds, `[[`, "params"), recursive = FALSE) %||% list()

@@ -578,4 +578,16 @@ test_that("FROM dataset options, INOBS and OUTOBS route to DuckDB and match the 
   expect_true(isTRUE(
     expr_route("create table o as select * from a(where=(x > 4) obs=5)", w)$skip_ds_opts
   ))
+  # OUTOBS= without ORDER BY explicitly emits ORDER BY r0 before LIMIT so row
+  # order never depends on DuckDB's internal thread scheduling
+  s_out <- sas_session(w)
+  withr::defer(sas_session_close(s_out))
+  eng_out <- new_engine(s_out, "auto", execute = TRUE)
+  eng_out$sql_opts <- list(outobs = 3L)
+  st_out <- sas_parse("proc sql; create table o as select * from a where x > 2; quit;")$steps[[
+    2
+  ]]$stmt
+  p_out <- sql_duck_route(eng_out, st_out)
+  expect_true(isTRUE(p_out$has_limit))
+  expect_match(p_out$sql, "ORDER BY r0 LIMIT 4$")
 })
