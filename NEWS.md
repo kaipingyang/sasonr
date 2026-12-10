@@ -1,5 +1,21 @@
 # sasonr (development version)
 
+### Breaking changes
+
+* PROC SQL queries without ORDER BY whose row order is not known now fail
+  loud in every mode, also with `options(sasonr.strict = FALSE)`: a join
+  without equality keys, a chain of three tables or more, an equality join
+  outside the forms whose order sasonr knows, and a remerged group of three
+  rows or more. Add ORDER BY to give the rows a defined order. Rows of equal
+  ORDER BY keys still go through the strict gate.
+
+### Bug fixes
+
+* PROC SQL `GROUP BY` of a name that is both a column of the table and a
+  SELECT alias groups by the column in every query. A grouped query with a
+  WHERE clause, data set options or `COUNT(DISTINCT ...)` grouped by the
+  aliased item before.
+
 ## sasonr 0.1.0.9026
 
 Internal changes only.

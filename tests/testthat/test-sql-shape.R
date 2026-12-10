@@ -138,7 +138,8 @@ shape_work <- function() {
       c = c("p", "q", "p", "r", "s", "q")
     ),
     b = tibble::tibble(k = c(1, 2, 4), y = c(10, 20, 40), d = c("u", "v", "w")),
-    e = tibble::tibble(k = c(1, 3), z = c(100, 300))
+    e = tibble::tibble(k = c(1, 3), z = c(100, 300)),
+    u = tibble::tibble(k = c(1, 2, 3, 5), x = c(5, -1, 2, 7))
   )
 }
 
@@ -192,21 +193,22 @@ test_that("statements routed to DuckDB finish without the R relational code", {
     "create table o as select k, x from a(where=(x > 0) firstobs=2)",
     "create table o as select k, count(*) as n, min(c) as mc from a where x > 0 group by k",
     "create table o as select count(distinct c) as n from a",
-    "create table o as select a.x, b.y from a, b where a.k = b.k",
-    "create table o as select a.x, b.d from a left join b on a.k = b.k",
-    "create table o as select a.x, b.d from a left join b on a.k = b.k where a.x > 0",
-    "create table o as select a.x, b.d, e.z from a left join b on a.k = b.k left join e on a.k = e.k"
+    "create table o as select u.x, b.y from u, b where u.k = b.k",
+    "create table o as select u.x, b.d from u left join b on u.k = b.k",
+    "create table o as select u.x, b.d from u left join b on u.k = b.k where u.x > 0",
+    # (a chain of three tables has no known row order: its rows are counted)
+    "select u.x, b.d, e.z from u left join b on u.k = b.k left join e on u.k = e.k"
   )
   for (p in progs) {
     kinds <- character()
     rm(list = ls(calls), envir = calls)
     r <- withr::with_options(
       list(sasonr.sql_duck = TRUE, sasonr.strict = FALSE),
-      suppressWarnings(sas_run(paste0("proc sql; ", p, "; quit;"), work = shape_work()))
+      suppressWarnings(sas_run(paste0("proc sql noprint; ", p, "; quit;"), work = shape_work()))
     )
     expect_false(identical(kinds, "R"), label = p)
     expect_identical(as.list(calls), list(), label = p)
-    expect_true(is.data.frame(r$work$o), label = p)
+    expect_true(startsWith(p, "select") || is.data.frame(r$work$o), label = p)
   }
   # the R path, for comparison, does use it
   rm(list = ls(calls), envir = calls)
@@ -241,4 +243,25 @@ test_that("a GROUP BY column named like an alias groups by the column on both pa
     # the query remerges: one row per input row
     expect_identical(nrow(r1$work$o), 5L)
   }
+})
+
+test_that("deferred PROC SQL shapes fail loud in every mode", {
+  expect_setequal(names(sql_deferred_shapes), c("join_order", "remerge_order", "monotonic"))
+  w <- list(a = tibble::tibble(k = c(1, 1, 1, 2), x = c(3, 1, 2, 5)))
+  code <- "proc sql; create table o as select k, x, sum(x) as s from a group by k; quit;"
+  for (strict in c(TRUE, FALSE)) {
+    withr::with_options(list(sasonr.strict = strict, sasonr.step_notes = FALSE), {
+      expect_error(
+        suppressWarnings(sas_run(code, work = w)),
+        "remerged PROC SQL query with a group of three rows or more",
+        class = "sasonr_unsupported"
+      )
+    })
+  }
+  # with ORDER BY the order is that of the keys
+  r <- suppressWarnings(sas_run(
+    "proc sql; create table o as select k, x, sum(x) as s from a group by k order by k, x; quit;",
+    work = w
+  ))
+  expect_identical(r$work$o$x, c(1, 2, 3, 5))
 })

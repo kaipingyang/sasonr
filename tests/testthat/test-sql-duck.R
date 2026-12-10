@@ -550,13 +550,14 @@ test_that("a statement in DuckDB makes one query, a new table version one regist
   stmts <- c(
     "create table w1 as select * from a where y > 0",
     "create table w2 as select * from w1 where x >= 0",
-    "create table j1 as select * from a x, b y where x.y = y.y",
-    "create table j2 as select * from a x left join b y on x.y = y.y",
-    "create table j3 as select * from b y left join a x on y.y = x.y",
-    "create table j4 as select * from a x left join b y on x.y = y.y where x.y > 0",
-    "create table j5 as select * from a x join b y on x.y = y.y join w1 z on x.y = z.x"
+    # (joins whose row order is not known: rows counted, NOPRINT)
+    "select * from a x, b y where x.y = y.y",
+    "select * from a x left join b y on x.y = y.y",
+    "select * from b y left join a x on y.y = x.y",
+    "select * from a x left join b y on x.y = y.y where x.y > 0",
+    "select * from a x join b y on x.y = y.y join w1 z on x.y = z.x"
   )
-  code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
+  code <- paste(c("proc sql noprint;", paste0(stmts, ";"), "quit;"), collapse = "\n")
   s <- sas_session(list(a = a, b = b))
   withr::defer(sas_session_close(s))
   # (step NOTEs on: a statement writes its NOTE, so it may wait for its run)
@@ -606,11 +607,12 @@ test_that("the row order of every DuckDB query is its ORDER BY, not the scan ord
   k <- tibble::tibble(y = c(0, 1, 2), t = c("p", "q", "r"))
   stmts <- c(
     "create table w1 as select * from a where y > 0",
-    "create table j1 as select * from a x, b y where x.y = y.y and x.d = y.d",
-    "create table j2 as select * from a x left join b y on x.c = y.c",
-    "create table j3 as select * from a x join b y on x.c = y.c left join k z on x.y = z.y where y.d = 'u'"
+    # (joins whose row order is not known: rows counted, NOPRINT)
+    "select * from a x, b y where x.y = y.y and x.d = y.d",
+    "select * from a x left join b y on x.c = y.c",
+    "select * from a x join b y on x.c = y.c left join k z on x.y = z.y where y.d = 'u'"
   )
-  code <- paste(c("proc sql;", paste0(stmts, ";"), "quit;"), collapse = "\n")
+  code <- paste(c("proc sql noprint;", paste0(stmts, ";"), "quit;"), collapse = "\n")
   sqls <- character()
   duck_get <- sql_duck_get
   local_mocked_bindings(
@@ -1063,7 +1065,7 @@ test_that("WHERE statements wait for one query of their run, flushed at each flu
   # flush points, each a run of its own after it
   flushes <- list(
     select = "select count(*) from p1;",
-    join = "create table j as select * from a x, b z where x.y = z.y;",
+    join = "create table j as select * from a x, b z where x.y = z.y order by 1, 2, 3;",
     insert = "insert into p1 select * from a where y = 0;",
     drop = "drop table p2;",
     sqlobs = "%put &sqlobs;",
