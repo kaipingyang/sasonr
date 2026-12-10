@@ -501,6 +501,84 @@ word_find <- function(s, w, dlm, cls, st, ecount, err) {
     stop("missing value where TRUE/FALSE needed", call. = FALSE)
   }
   k <- nchar(w)
+  # Fast path when E (word-count output) is not used and delimiter/class are
+  # uniform ASCII across rows: locate candidate word occurrences first and
+  # check only the single byte immediately before and after each candidate
+  # against a 128-entry ASCII lookup table (avoiding chr_chars() on all rows).
+  if (
+    !any(ecount) &&
+      !anyNA(s) &&
+      !anyNA(w) &&
+      !anyNA(dlm) &&
+      length(kit::funique(dlm)) == 1L &&
+      length(kit::funique(cls)) == 1L &&
+      all(stringi::stri_enc_isascii(s)) &&
+      all(stringi::stri_enc_isascii(w)) &&
+      stringi::stri_enc_isascii(dlm[1L])
+  ) {
+    len <- nchar(s, type = "bytes")
+    ok <- which(k > 0L & k <= len)
+    if (!length(ok)) {
+      return(out)
+    }
+    dset <- unique(c(chars_of(dlm[1L]), class_chars(cls[1L])))
+    dtab <- logical(128L)
+    if (length(dset)) {
+      cp <- utf8ToInt(paste(dset, collapse = ""))
+      cp <- cp[cp >= 0L & cp < 128L]
+      dtab[cp + 1L] <- TRUE
+    }
+    loc <- stringi::stri_locate_all_fixed(s[ok], w[ok], overlap = TRUE)
+    cnt <- lengths(loc) %/% 2L
+    flat <- unlist(loc, use.names = FALSE)
+    start <- flat[rep.int(cumsum(2L * cnt) - 2L * cnt, cnt) + sequence(cnt)]
+    crow <- rep.int(ok, cnt)
+    keep <- !is.na(start)
+    if (!any(keep)) {
+      return(out)
+    }
+    start <- start[keep]
+    crow <- crow[keep]
+    end <- start + k[crow] - 1L
+    stc <- st[crow]
+    inrange <- ifelse(stc < 0, end <= -stc, start >= pmax(1, stc))
+    if (!any(inrange)) {
+      return(out)
+    }
+    start <- start[inrange]
+    end <- end[inrange]
+    crow <- crow[inrange]
+    stc <- stc[inrange]
+    sc <- s[crow]
+    before <- start == 1L
+    need_b <- which(!before)
+    if (length(need_b)) {
+      bb <- as.integer(charToRaw(paste0(
+        substr(sc[need_b], start[need_b] - 1L, start[need_b] - 1L),
+        collapse = ""
+      )))
+      before[need_b] <- dtab[bb + 1L]
+    }
+    after <- end == len[crow]
+    need_a <- which(before & !after)
+    if (length(need_a)) {
+      ba <- as.integer(charToRaw(paste0(
+        substr(sc[need_a], end[need_a] + 1L, end[need_a] + 1L),
+        collapse = ""
+      )))
+      after[need_a] <- dtab[ba + 1L]
+    }
+    v <- which(before & after)
+    if (!length(v)) {
+      return(out)
+    }
+    back <- stc[v] < 0
+    fw <- v[!back][!duplicated(crow[v[!back]])]
+    bw <- v[back][!duplicated(crow[v[back]], fromLast = TRUE)]
+    hit <- c(fw, bw)
+    out[crow[hit]] <- start[hit]
+    return(out)
+  }
   ch <- chr_chars(s)
   len <- tabulate(ch$row, n)
   base <- cumsum(len) - len
@@ -678,6 +756,18 @@ sas_f_verify <- function(x, ...) {
   }
   if (!is.character(s)) {
     stop("non-character argument", call. = FALSE)
+  }
+  # Fast C++ stringi charclass scan for a constant character set on non-NA text
+  if (!by_row && !anyNA(s) && all(validUTF8(s))) {
+    if (!length(set)) {
+      return(as.numeric(nzchar(s)))
+    }
+    cp <- utf8ToInt(paste(set, collapse = ""))
+    esc <- ifelse(cp <= 0xFFFFL, sprintf("\\u%04X", cp), sprintf("\\U%08X", cp))
+    neg_cls <- paste0("[^", paste0(esc, collapse = ""), "]")
+    pos <- stringi::stri_locate_first_charclass(s, neg_cls)[, 1L]
+    pos[is.na(pos)] <- 0L
+    return(as.numeric(pos))
   }
   # the position of the first character that is not in the set (a missing
   # value is one character of no set)
@@ -931,8 +1021,58 @@ sas_f_countw <- function(x, dlm = scan_default_dlm, mods = "") {
   if (chr_any_wide(x, dlm)) {
     return(chr_bytes_call("countw", sys.function(), list(x, dlm, mods)))
   }
+  # Fast C++ stringi path for scalar delimiter & modifiers without Q or K
+  if (
+    is.character(dlm) &&
+      length(dlm) == 1L &&
+      !is.na(dlm) &&
+      is.character(mods) &&
+      length(mods) == 1L
+  ) {
+    md <- ascii_lower(if (is.na(mods)) "" else mods)
+    if (!grepl("q", md, fixed = TRUE) && !grepl("k", md, fixed = TRUE)) {
+      sx <- as_sas_chr(x)
+      if (!anyNA(sx) && all(validUTF8(sx))) {
+        return(countw_fast_ascii(sx, dlm, md))
+      }
+    }
+  }
   a <- recycle_n(as_sas_chr(x), dlm, mods)
   as.numeric(scan_split(a[[1]], a[[2]], a[[3]])$count)
+}
+
+# Vectorized C++ COUNTW for pure-ASCII non-NA inputs with scalar delimiter and
+# scalar modifiers (no Q or K).
+countw_fast_ascii <- function(s, dlm, md) {
+  n <- length(s)
+  if (n == 0L) {
+    return(numeric())
+  }
+  has_m <- grepl("m", md, fixed = TRUE)
+  if (has_m) {
+    s <- chr_rtrim(s)
+  }
+  cls_md <- gsub("[kmbqrot]", "", md)
+  dset <- unique(c(chars_of(dlm), class_chars(cls_md)))
+  if (grepl("i", md, fixed = TRUE)) {
+    dset <- unique(c(dset, ascii_upper(dset), ascii_lower(dset)))
+  }
+  dset <- unique(dset)
+  if (!length(dset)) {
+    return(if (has_m) rep(1, n) else as.numeric(nzchar(s)))
+  }
+  one_d <- length(dset) == 1L
+  if (has_m) {
+    if (one_d) {
+      return(as.numeric(stringi::stri_count_fixed(s, dset) + 1L))
+    }
+    cp <- utf8ToInt(paste(dset, collapse = ""))
+    cls <- paste0("[", paste0(sprintf("\\u%04X", cp), collapse = ""), "]")
+    return(as.numeric(stringi::stri_count_charclass(s, cls) + 1L))
+  }
+  cp <- utf8ToInt(paste(dset, collapse = ""))
+  rx <- paste0("[^", paste0(sprintf("\\u%04X", cp), collapse = ""), "]+")
+  as.numeric(stringi::stri_count_regex(s, rx))
 }
 
 #' @export
@@ -1263,7 +1403,18 @@ sas_f_repeat <- function(x, n) {
 
 #' @export
 sas_f_quote <- function(x, q = "\"") {
-  a <- recycle_n(as_sas_chr(x), q)
+  sx <- as_sas_chr(x)
+  if (length(q) == 1L && is.character(sx) && all(validUTF8(sx))) {
+    if (!length(sx)) {
+      return(character())
+    }
+    g <- substr(q, 1L, 1L)
+    if (is.na(g) || !g %in% c("'", "\"")) {
+      g <- "\""
+    }
+    return(paste0(g, stringi::stri_replace_all_fixed(sx, g, strrep(g, 2L)), g))
+  }
+  a <- recycle_n(sx, q)
   s <- a[[1]]
   qq <- substr(a[[2]], 1L, 1L)
   qq[is.na(qq) | !qq %in% c("'", "\"")] <- "\""
@@ -2339,7 +2490,8 @@ ds_moments <- function(fname, m, css_based = TRUE) {
       ))
     }
   }
-  stats_moments(m, "datastep")
+  stat <- switch(fname, skewness = "skew", kurtosis = "kurt", fname)
+  stats_moments(m, "datastep", need = stat)
 }
 
 #' @export
