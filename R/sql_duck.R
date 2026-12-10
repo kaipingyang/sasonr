@@ -444,7 +444,12 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
           } else if (!is.na(info$uniform_len %||% NA_integer_)) {
             sprintf("rpad(c%d, %d, ' ')", info$j, info$uniform_len)
           }
-          sql_duck_ref_chr(paste0("c", info$j), raw = raw, pad_len = mlen)
+          sql_duck_ref_chr(
+            paste0("c", info$j),
+            raw = raw,
+            pad_len = mlen,
+            min_len = info$min_len %||% NA_integer_
+          )
         } else {
           sql_duck_ref_num(
             paste0("c", info$j),
@@ -467,7 +472,12 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
         } else if (!is.na(info$uniform_len %||% NA_integer_)) {
           sprintf("rpad(c%d, %d, ' ')", info$j, info$uniform_len)
         }
-        sql_duck_ref_chr(paste0("c", info$j), raw = raw, pad_len = mlen)
+        sql_duck_ref_chr(
+          paste0("c", info$j),
+          raw = raw,
+          pad_len = mlen,
+          min_len = info$min_len %||% NA_integer_
+        )
       } else {
         sql_duck_ref_num(
           paste0("c", info$j),
@@ -610,6 +620,9 @@ sql_duck_route_where <- function(eng, q, pred = NULL, proj = TRUE, defer = FALSE
   inames <- names(isql)
   isel <- if (length(isql)) paste0(", ", paste0(isql, " AS ", inames, collapse = ", ")) else ""
   osel <- if (length(isql)) paste0(", ", paste(inames, collapse = ", ")) else ""
+  # Early-stop LIMIT for unordered OUTOBS= relies on the session connection's
+  # SET threads = 1 (sql_duck_driver()) and preserve_insertion_order = true
+  # (guarded by unit test in test-sql-duck-expr.R).
   lim <- if (has_outobs && !ordered && !bad) {
     sprintf(" LIMIT %d", as.integer(eng$sql_opts$outobs) + 1L)
   } else {
@@ -1071,7 +1084,7 @@ sql_duck_shape <- function(q, eng = NULL) {
   ) {
     return(FALSE)
   }
-  if (length(q$group) || !is.null(q$having)) {
+  if (length(q$group) || !is.null(q$having) || (length(q$order) && !isTRUE(q$distinct))) {
     return(FALSE)
   }
   # `*` of the table, its columns and computed items (sql_duck_expr.R)
@@ -1414,7 +1427,8 @@ sql_duck_col_info <- function(x) {
     vec <- if (has_trail) chr_rtrim(x) else x
     has_blank <- if (has_trail) any(!nzchar(chr_rtrim(u))) else any(!nzchar(u))
     nc <- if (length(u)) nchar(u) else integer()
-    uniform_len <- if (length(nc) && min(nc) == max(nc)) nc[1L] else NA_integer_
+    min_len <- if (length(nc)) min(nc) else NA_integer_
+    uniform_len <- if (length(nc) && min_len == max(nc)) min_len else NA_integer_
     return(list(
       ok = TRUE,
       kind = "char",
@@ -1422,6 +1436,7 @@ sql_duck_col_info <- function(x) {
       vec = vec,
       has_trail = has_trail,
       has_blank = has_blank,
+      min_len = min_len,
       uniform_len = uniform_len
     ))
   }

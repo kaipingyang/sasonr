@@ -479,7 +479,7 @@ test_that("SELECT listing, INTO and hybrid non-SQL SELECT items route to DuckDB"
   }
 })
 
-test_that("single-table ORDER BY routes to DuckDB with exact missing order and ties check", {
+test_that("single-table ORDER BY without DISTINCT stays on R while matching semantics", {
   w <- sas_run(
     paste(
       "data a;",
@@ -507,8 +507,7 @@ test_that("single-table ORDER BY routes to DuckDB with exact missing order and t
     "create table o as select * from a order by upcase(c), x + y desc;"
   )
   for (q in qs) {
-    p <- expr_route(sub(";$", "", q), w)
-    expect_true(isTRUE(p$ordered))
+    expect_null(expr_route(sub(";$", "", q), w))
     expect_expr_paths(paste("proc sql;", q, "quit;"), w)
   }
   expect_expr_paths(

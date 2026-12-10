@@ -463,8 +463,22 @@ sql_duck_bd_ok <- function(bd) bd[["hi"]] < 1e300 && bd[["lo"]] > 1e-300
 # `raw`: SQL expression yielding the column's exact untrimmed text (when known:
 # either the column itself if it has no trailing blanks, or rpad to its uniform
 # length); `pad_len`: declared SAS length for padded truncated comparisons.
-sql_duck_ref_chr <- function(col, raw = NULL, pad_len = NULL, has_blank = TRUE) {
-  list(t = "chr", s = col, raw = raw, pad_len = pad_len, has_blank = has_blank, bad = NULL)
+sql_duck_ref_chr <- function(
+  col,
+  raw = NULL,
+  pad_len = NULL,
+  has_blank = TRUE,
+  min_len = NA_integer_
+) {
+  list(
+    t = "chr",
+    s = col,
+    raw = raw,
+    pad_len = pad_len,
+    has_blank = has_blank,
+    min_len = min_len,
+    bad = NULL
+  )
 }
 
 # Exact untrimmed SQL text of a character value `x`, or NULL when unknown.
@@ -542,6 +556,7 @@ sql_duck_x1 <- function(e, cx) {
       list(
         t = "num",
         v = sql_duck_param(cx, v, "DOUBLE"),
+        const = v,
         mc = NULL,
         m = NULL,
         bad = NULL,
@@ -1236,29 +1251,42 @@ sql_duck_call <- function(e, cx) {
       both <- if (!is.null(miss)) paste0("NOT ", miss, " AND ") else ""
       # exact integer fast path (with -0 preserved when dividend < 0 and rem == 0);
       # non-integer / huge / zero-divisor rows fall back to R's sas_f_mod()
-      raw_r <- sprintf(
-        "(%1$s - %2$s * trunc(%1$s / CASE WHEN %2$s <> 0.0 THEN %2$s ELSE NULL END))",
-        a$v,
-        b$v
-      )
+      bc <- b[["const"]]
+      const_b <- !is.null(bc) && bc != 0 && bc == trunc(bc) && abs(bc) <= 1e15
+      if (const_b) {
+        cx$dropped <- TRUE
+        bv <- sprintf("%.17g::DOUBLE", bc)
+        raw_r <- sprintf("(%1$s - %2$s * trunc(%1$s / %2$s))", a$v, bv)
+        own <- sprintf(
+          "coalesce(%1$s(%2$s <> trunc(%2$s) OR abs(%2$s) > 1e15), FALSE)",
+          both,
+          a$v
+        )
+      } else {
+        raw_r <- sprintf(
+          "(%1$s - %2$s * trunc(%1$s / CASE WHEN %2$s <> 0.0 THEN %2$s ELSE NULL END))",
+          a$v,
+          b$v
+        )
+        own <- sprintf(
+          "coalesce(%1$s(%3$s = 0.0 OR %2$s <> trunc(%2$s) OR %3$s <> trunc(%3$s) OR abs(%2$s) > 1e15 OR abs(%3$s) > 1e15), FALSE)",
+          both,
+          a$v,
+          b$v
+        )
+      }
       v <- sprintf(
         "(CASE WHEN %s = 0.0 AND %s < 0.0 THEN -0.0::DOUBLE ELSE %s END)",
         raw_r,
         a$v,
         raw_r
       )
-      own <- sprintf(
-        "coalesce(%1$s(%3$s = 0.0 OR %2$s <> trunc(%2$s) OR %3$s <> trunc(%3$s) OR abs(%2$s) > 1e15 OR abs(%3$s) > 1e15), FALSE)",
-        both,
-        a$v,
-        b$v
-      )
       list(
         t = "num",
         v = v,
         mc = miss,
         m = if (!is.null(miss)) "1",
-        bd = sql_duck_bd_any,
+        bd = if (const_b) c(hi = abs(bc), lo = 1, z = 1) else sql_duck_bd_any,
         bad = sql_duck_or(a$bad, b$bad, own)
       )
     },
@@ -1517,43 +1545,81 @@ sql_duck_call <- function(e, cx) {
         sql_duck_uncov()
       }
       p <- need_num(args[[2]])
-      p_bad <- sql_duck_or(
-        p$mc,
-        sprintf(
-          "coalesce((trunc(%1$s) < 1.0 OR trunc(%1$s) > length(%2$s) OR abs(%1$s) > 32767.0), TRUE)",
-          p$v,
-          ra
-        )
-      )
+      pc <- p[["const"]]
+      const_p <- !is.null(pc) && is.null(p$mc) && trunc(pc) >= 1 && abs(pc) <= 32767
       if (na == 2L) {
-        s <- sprintf(
-          "rtrim(substring(%s, CASE WHEN %s THEN 1 ELSE CAST(trunc(%s) AS INTEGER) END), ' ')",
-          ra,
-          p_bad,
-          p$v
-        )
-        list(t = "chr", s = s, bad = sql_duck_or(all_bad, p_bad))
+        if (const_p) {
+          cx$dropped <- TRUE
+          pi <- as.integer(trunc(pc))
+          p_bad <- if (!is.na(a$min_len %||% NA_integer_) && a$min_len >= pi) {
+            NULL
+          } else {
+            sprintf("(length(%s) < %d)", ra, pi)
+          }
+          s <- sprintf("rtrim(substring(%s, %d), ' ')", ra, pi)
+          list(t = "chr", s = s, bad = sql_duck_or(all_bad, p_bad))
+        } else {
+          p_bad <- sql_duck_or(
+            p$mc,
+            sprintf(
+              "coalesce((trunc(%1$s) < 1.0 OR trunc(%1$s) > length(%2$s) OR abs(%1$s) > 32767.0), TRUE)",
+              p$v,
+              ra
+            )
+          )
+          s <- sprintf(
+            "rtrim(substring(%s, CASE WHEN %s THEN 1 ELSE CAST(trunc(%s) AS INTEGER) END), ' ')",
+            ra,
+            p_bad,
+            p$v
+          )
+          list(t = "chr", s = s, bad = sql_duck_or(all_bad, p_bad))
+        }
       } else {
         l <- need_num(args[[3]])
-        l_bad <- sql_duck_or(
-          l$mc,
-          sprintf(
-            "coalesce((trunc(%1$s) < 1.0 OR (trunc(%2$s) + trunc(%1$s) - 1.0) > length(%3$s) OR abs(%1$s) > 32767.0), TRUE)",
-            l$v,
-            p$v,
-            ra
+        lc <- l[["const"]]
+        const_l <- !is.null(lc) && is.null(l$mc) && trunc(lc) >= 1 && abs(lc) <= 32767
+        if (const_p && const_l) {
+          cx$dropped <- TRUE
+          pi <- as.integer(trunc(pc))
+          li <- as.integer(trunc(lc))
+          need_n <- pi + li - 1L
+          both_bad <- if (!is.na(a$min_len %||% NA_integer_) && a$min_len >= need_n) {
+            NULL
+          } else {
+            sprintf("(length(%s) < %d)", ra, need_n)
+          }
+          s <- sprintf("rtrim(substring(%s, %d, %d), ' ')", ra, pi, li)
+          list(t = "chr", s = s, bad = sql_duck_or(all_bad, both_bad))
+        } else {
+          p_bad <- sql_duck_or(
+            p$mc,
+            sprintf(
+              "coalesce((trunc(%1$s) < 1.0 OR trunc(%1$s) > length(%2$s) OR abs(%1$s) > 32767.0), TRUE)",
+              p$v,
+              ra
+            )
           )
-        )
-        both_bad <- sql_duck_or(p_bad, l_bad)
-        s <- sprintf(
-          "rtrim(substring(%s, CASE WHEN %s THEN 1 ELSE CAST(trunc(%s) AS INTEGER) END, CASE WHEN %s THEN 0 ELSE CAST(trunc(%s) AS INTEGER) END), ' ')",
-          ra,
-          both_bad,
-          p$v,
-          both_bad,
-          l$v
-        )
-        list(t = "chr", s = s, bad = sql_duck_or(all_bad, both_bad))
+          l_bad <- sql_duck_or(
+            l$mc,
+            sprintf(
+              "coalesce((trunc(%1$s) < 1.0 OR (trunc(%2$s) + trunc(%1$s) - 1.0) > length(%3$s) OR abs(%1$s) > 32767.0), TRUE)",
+              l$v,
+              p$v,
+              ra
+            )
+          )
+          both_bad <- sql_duck_or(p_bad, l_bad)
+          s <- sprintf(
+            "rtrim(substring(%s, CASE WHEN %s THEN 1 ELSE CAST(trunc(%s) AS INTEGER) END, CASE WHEN %s THEN 0 ELSE CAST(trunc(%s) AS INTEGER) END), ' ')",
+            ra,
+            both_bad,
+            p$v,
+            both_bad,
+            l$v
+          )
+          list(t = "chr", s = s, bad = sql_duck_or(all_bad, both_bad))
+        }
       }
     },
     cats = {
@@ -1645,31 +1711,51 @@ sql_duck_call <- function(e, cx) {
       mcs <- c(m$mc, d$mc, y$mc)
       miss <- if (length(mcs)) paste0("(", paste(mcs, collapse = " OR "), ")")
       both <- if (!is.null(miss)) paste0("NOT ", miss, " AND ") else ""
-      # every CAST(... AS INTEGER) is guarded to bounded ranges so values >= 2^31
-      # or <= -2^31-1 never abort in DuckDB and instead set `own = TRUE`
-      yr <- sprintf(
-        "(CASE WHEN floor(%1$s) >= 0.0 AND floor(%1$s) < 100.0 THEN CASE WHEN floor(%1$s) < 40.0 THEN 2000 + CAST(floor(%1$s) AS INTEGER) ELSE 1900 + CAST(floor(%1$s) AS INTEGER) END WHEN floor(%1$s) >= 1582.0 AND floor(%1$s) <= 20000.0 THEN CAST(floor(%1$s) AS INTEGER) ELSE 0 END)",
-        y$v
-      )
-      dt <- sprintf(
-        "try(make_date(%1$s, CASE WHEN floor(%2$s) >= 1.0 AND floor(%2$s) <= 12.0 THEN CAST(floor(%2$s) AS INTEGER) ELSE 0 END, CASE WHEN floor(%3$s) >= 1.0 AND floor(%3$s) <= 31.0 THEN CAST(floor(%3$s) AS INTEGER) ELSE 0 END))",
-        yr,
-        m$v,
-        d$v
-      )
+      # Constant-fold literal m/d/y and use try_cast(floor(...) AS INTEGER)
+      # inside try(make_date(...)) so out-of-range values >= 2^31 never abort
+      # and compound expressions are not duplicated exponentially.
+      yc <- y[["const"]]
+      yr_range_bad <- NULL
+      if (!is.null(yc) && is.null(y$mc)) {
+        cx$dropped <- TRUE
+        yi <- floor(yc)
+        if (yi >= 0 && yi < 100) {
+          yi <- if (yi < 40) 2000 + yi else 1900 + yi
+        }
+        if (yi < 1582 || yi > 3999) {
+          # constant out-of-range or >=4000 (SAS skips year-4000 leap day) -> R
+          yr <- "0"
+          yr_range_bad <- "TRUE"
+        } else {
+          yr <- as.character(as.integer(yi))
+        }
+      } else {
+        yr <- sprintf(
+          "(CASE WHEN floor(%1$s) >= 0.0 AND floor(%1$s) < 100.0 THEN CASE WHEN floor(%1$s) < 40.0 THEN 2000 + CAST(floor(%1$s) AS INTEGER) ELSE 1900 + CAST(floor(%1$s) AS INTEGER) END WHEN floor(%1$s) >= 1582.0 AND floor(%1$s) <= 3999.0 THEN CAST(floor(%1$s) AS INTEGER) ELSE NULL END)",
+          y$v
+        )
+      }
+      mc_v <- m[["const"]]
+      if (!is.null(mc_v) && is.null(m$mc) && floor(mc_v) >= 1 && floor(mc_v) <= 12) {
+        cx$dropped <- TRUE
+        mi <- as.character(as.integer(floor(mc_v)))
+      } else {
+        mi <- sprintf("try_cast(floor(%s) AS INTEGER)", m$v)
+      }
+      dc_v <- d[["const"]]
+      if (!is.null(dc_v) && is.null(d$mc) && floor(dc_v) >= 1 && floor(dc_v) <= 31) {
+        cx$dropped <- TRUE
+        di <- as.character(as.integer(floor(dc_v)))
+      } else {
+        di <- sprintf("try_cast(floor(%s) AS INTEGER)", d$v)
+      }
+      dt <- sprintf("try(make_date(%s, %s, %s))", yr, mi, di)
       v <- sprintf("CAST(datediff('day', DATE '1960-01-01', %s) AS DOUBLE)", dt)
-      # invalid date or out of SAS year range [1582, 20000] -> bad
-      own <- sprintf(
-        "coalesce(%s(%s IS NULL OR %s < 1582 OR %s > 20000 OR floor(%s) < 1.0 OR floor(%s) > 12.0 OR floor(%s) < 1.0 OR floor(%s) > 31.0), FALSE)",
-        both,
-        dt,
-        yr,
-        yr,
-        m$v,
-        m$v,
-        d$v,
-        d$v
-      )
+      # try(make_date(...)) returns NULL for any invalid month/day/year or
+      # non-leap Feb 29 or try_cast overflow; yr_range_bad catches constant
+      # out-of-range years directly.
+      chk <- if (!is.null(yr_range_bad)) yr_range_bad else sprintf("(%s IS NULL)", dt)
+      own <- sprintf("coalesce(%s%s, FALSE)", both, chk)
       list(
         t = "num",
         v = v,
