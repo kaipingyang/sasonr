@@ -45,24 +45,38 @@ dom_n <- function(args, k) {
 # combine row codes: the first non-"ok" code wins
 dom_or <- function(...) {
   cs <- list(...)
+  keep <- !vapply(cs, function(c) length(c) == 1L && identical(c, "ok"), logical(1))
+  cs <- cs[keep]
+  if (!length(cs)) {
+    return("ok")
+  }
   out <- cs[[1]]
   attributes(out) <- NULL
-  if (length(out) == 1L && all(vapply(cs, is.character, NA))) {
-    # one row: the same steps without index vectors
-    for (c in cs[-1]) {
-      if (!is.na(out) && out == "ok") out <- rep_len(c, 1L)
-    }
+  if (length(cs) == 1L) {
     return(out)
+  }
+  n <- max(lengths(cs))
+  if (length(out) != n) {
+    out <- rep_len(out, n)
   }
   for (c in cs[-1]) {
     i <- which(out == "ok")
-    out[i] <- rep_len(c, length(out))[i]
+    if (!length(i)) {
+      break
+    }
+    out[i] <- if (length(c) == 1L) c else rep_len(c, n)[i]
   }
   out
 }
 code_if <- function(cond, code) {
   if (is.logical(cond) && length(cond) == 1L && is.character(code) && length(code) == 1L) {
     return(if (!is.na(cond) && cond) code[[1L]] else "ok")
+  }
+  if (!length(cond)) {
+    return(character())
+  }
+  if (!any(cond, na.rm = TRUE)) {
+    return("ok")
   }
   out <- rep("ok", length(cond))
   out[which(cond)] <- code
@@ -89,6 +103,12 @@ dom_huge <- function(x, ok, bad = 1e300, code = "inv") {
       }
     )
   }
+  if (!length(x)) {
+    return(character())
+  }
+  if (length(ok) == 1L && !any(ax > ok, na.rm = TRUE)) {
+    return("ok")
+  }
   out <- rep("ok", length(x))
   far <- which(!(is.na(x) | ax <= ok))
   out[far] <- "?"
@@ -96,9 +116,23 @@ dom_huge <- function(x, ok, bad = 1e300, code = "inv") {
   out
 }
 dom_all_huge <- function(args, ok, bad = 1e300, code = "inv") {
-  out <- rep("ok", max(lengths(args)))
+  if (length(args) && max(lengths(args)) == 0L) {
+    return(character())
+  }
+  out <- "ok"
   for (k in seq_along(args)) {
-    if (is.numeric(args[[k]])) out <- dom_or(out, dom_huge(dom_n(args, k), ok, bad, code))
+    ak <- args[[k]]
+    if (is.numeric(ak)) {
+      if (length(ok) == 1L && !any(abs(ak) > ok, na.rm = TRUE)) {
+        next
+      }
+      d <- dom_huge(dom_n(args, k), ok, bad, code)
+      if (identical(out, "ok")) {
+        out <- d
+      } else {
+        out <- dom_or(out, d)
+      }
+    }
   }
   out
 }
@@ -108,17 +142,31 @@ sas_date_ok <- function(d) !is.na(d) & floor(d) >= -138061 & floor(d) <= 6589335
 # date and time parts: valid SAS dates (else invalid), huge values invalid
 dom_date <- function(args) {
   x <- dom_n(args, 1)
+  if (!length(x)) {
+    return(character())
+  }
+  fx <- floor(x)
+  if (!any(fx < -138061 | fx > 6589335, na.rm = TRUE)) {
+    return("ok")
+  }
   out <- rep("ok", length(x))
-  far <- which(!(is.na(x) | sas_date_ok(x)))
+  far <- which(!is.na(fx) & (fx < -138061 | fx > 6589335))
   y <- x[far]
   out[far] <- "?"
-  out[far[abs(y) >= 1e300 | floor(y) == -138062 | floor(y) == 6589336]] <- "inv"
+  out[far[abs(y) >= 1e300 | fx[far] == -138062 | fx[far] == 6589336]] <- "inv"
   out
 }
 dom_date_huge <- function(args) {
   x <- dom_n(args, 1)
+  if (!length(x)) {
+    return(character())
+  }
+  fx <- floor(x)
+  if (!any(fx < -138061 | fx > 6589335, na.rm = TRUE)) {
+    return("ok")
+  }
   out <- rep("ok", length(x))
-  far <- which(!(is.na(x) | sas_date_ok(x)))
+  far <- which(!is.na(fx) & (fx < -138061 | fx > 6589335))
   out[far] <- "?"
   out[far[abs(x[far]) >= 1e300]] <- "inv"
   out
@@ -126,7 +174,17 @@ dom_date_huge <- function(args) {
 dom_time <- function(args) dom_huge(dom_n(args, 1), 1e10)
 dom_datetime <- function(args) {
   x <- dom_n(args, 1)
-  ifelse(is.na(x) | sas_date_ok(x / 86400), "ok", ifelse(abs(x) >= 1e15, "inv", "?"))
+  if (!length(x)) {
+    return(character())
+  }
+  fx <- floor(x / 86400)
+  if (!any(fx < -138061 | fx > 6589335, na.rm = TRUE)) {
+    return("ok")
+  }
+  out <- rep("ok", length(x))
+  far <- which(!is.na(fx) & (fx < -138061 | fx > 6589335))
+  out[far] <- ifelse(abs(x[far]) >= 1e15, "inv", "?")
+  out
 }
 
 # descriptive statistics: an argument of magnitude 1E300 is an invalid argument;
@@ -544,11 +602,11 @@ fn_policy <- list(
       # the sum of the two values of a mean overflows, a zero picked among
       # zeros of both signs (os_dom())
       m <- args_matrix(lapply(a[-1], as.numeric))
-      if (!nrow(m) || !length(out)) {
+      if (!nrow(m) || !length(p)) {
         return(out)
       }
       pos <- pctl_pos(rep_len(p, nrow(m)), rowSums(!is.na(m)))
-      dom_or(out, rep_len(os_dom(m, pos), length(out)))
+      dom_or(out, rep_len(os_dom(m, pos), length(p)))
     },
     nan = "none"
   ),
@@ -735,13 +793,14 @@ case_dom <- function(a) {
   bad <- wide & !validUTF8(x)
   y <- ifelse(bad, "", x)
   n <- nchar(y, type = "bytes")
-  code_if(
+  out <- rep("ok", length(x))
+  out[which(
     bad |
       (wide &
         (nchar(toupper(y), type = "bytes") != n |
-          nchar(tolower(y), type = "bytes") != n)),
-    "?"
-  )
+          nchar(tolower(y), type = "bytes") != n))
+  )] <- "?"
+  out
 }
 for (nm in c("upcase", "lowcase", "propcase")) {
   fn_policy[[nm]] <- fpol(dom = case_dom, nan = "none", math = FALSE)
@@ -920,11 +979,11 @@ kth_dom <- function(a, count_missing, decreasing = FALSE) {
     code_if(!count_missing & n == 0 & int_ok(k) & k >= 1, "mv"),
     code_if(!int_ok(k) | k < 1 | k > n, "math")
   )
-  if (count_missing || !length(out)) {
+  if (count_missing || !length(k)) {
     return(out)
   }
   # LARGEST and SMALLEST: a zero picked among zeros of both signs (os_dom())
-  dom_or(out, rep_len(os_dom(m, kth_pos(k, m), decreasing), length(out)))
+  dom_or(out, rep_len(os_dom(m, kth_pos(k, m), decreasing), length(k)))
 }
 # values above 1e100 or below 1e-100 (other than 0) are not supported
 mean_extreme <- function(a) {
@@ -1052,11 +1111,14 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   # the row codes of the domain; NULL when every row is "ok"
   dom <- NULL
   if (!is.null(p$dom)) {
-    d <- rep_len(p$dom(args), n)
-    if (miss_note) {
-      d[miss] <- "ok"
+    d0 <- p$dom(args)
+    if (!(length(d0) == 1L && identical(d0, "ok"))) {
+      d <- rep_len(d0, n)
+      if (miss_note) {
+        d[miss] <- "ok"
+      }
+      if (!all(d == "ok")) dom <- d
     }
-    if (!all(d == "ok")) dom <- d
   }
   approx <- NULL
   if (!is.null(dom)) {
