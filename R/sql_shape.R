@@ -13,13 +13,22 @@
 # Its input is the query, the columns of its FROM items (names, types,
 # lengths, formats, informats, labels: `rel$cols`) and whether the query reads
 # an enclosing query; `types = FALSE` leaves every item's type to the
-# projection and the output columns empty (a route that needs the plan only).  It reads no row and writes nothing (no log, no session
+# projection and the output columns empty (a route that needs the plan only).
+# `ctx`: a context over the same columns without aliases (sql_select()'s own,
+# whose rows are not read) used for typing instead of a new one.  It reads no row and writes nothing (no log, no session
 # state, no identifiers).  The type of an item whose lowering reads rows (a
 # subquery, or CALCULATED in a query with subqueries) or an enclosing query (a
 # correlated query), or fails, is left to the projection (`type` NULL, with
 # `len_rule` "type").
 
-sql_select_shape <- function(q, cols, items = NULL, correlated = FALSE, types = TRUE) {
+sql_select_shape <- function(
+  q,
+  cols,
+  items = NULL,
+  correlated = FALSE,
+  types = TRUE,
+  ctx = NULL
+) {
   rel0 <- list(cols = cols)
   if (is.null(items)) {
     items <- sql_expand_items(q$items, rel0)
@@ -48,7 +57,11 @@ sql_select_shape <- function(q, cols, items = NULL, correlated = FALSE, types = 
     group_order <- TRUE
   }
   grouped <- length(aggs) > 0
-  ctx0 <- sql_shape_ctx(cols, items, allow_alias = FALSE)
+  # (the columns and items, for column lookups; a context for lowering is
+  # made only for typing)
+  ctx0 <- new.env(parent = emptyenv())
+  ctx0$rel <- rel0
+  ctx0$items <- items
   remerge <- FALSE
   if (grouped) {
     g <- sql_group_refs(group, ctx0)
@@ -70,7 +83,7 @@ sql_select_shape <- function(q, cols, items = NULL, correlated = FALSE, types = 
     hidden <- vector("list", length(aggs))
     amap <- list()
     for (k in seq_along(aggs)) {
-      ty <- sql_shape_agg_type(aggs[[k]], ctx0)
+      ty <- sql_shape_agg_type(aggs[[k]], ctx0, cols, items)
       if (is.null(ty)) {
         typed <- FALSE
         break
@@ -94,11 +107,20 @@ sql_select_shape <- function(q, cols, items = NULL, correlated = FALSE, types = 
       tctx$agg_ty <- stats::setNames(agg_types, names(aggs))
     }
   } else if (typed) {
-    tctx <- sql_shape_ctx(cols, items, allow_alias = !is.null(q$having))
+    tctx <- if (!is.null(ctx) && is.null(q$having)) {
+      ctx
+    } else {
+      sql_shape_ctx(cols, items, allow_alias = !is.null(q$having))
+    }
   }
-  # (a query with a subquery: CALCULATED may reach it)
-  scans <- if (typed) lapply(items, function(it) sql_tree_scan(it$expr))
-  any_subq <- typed && any(vapply(scans, `[[`, NA, "subq"))
+  # (a query with a subquery: CALCULATED may reach it; one scan of the items
+  # first, one per item only when there is one)
+  any_subq <- typed && sql_tree_scan(lapply(items, `[[`, "expr"))$subq
+  scans <- if (any_subq) {
+    lapply(items, function(it) sql_tree_scan(it$expr))
+  } else {
+    rep(list(list(subq = FALSE, calc = FALSE)), length(items))
+  }
   out <- vector("list", length(items))
   for (k in seq_along(items)[types]) {
     out[[k]] <- sql_shape_item(items[[k]], ctx0, if (typed) tctx, any_subq, scans[[k]])
@@ -128,11 +150,12 @@ sql_shape_ctx <- function(cols, items, allow_alias) {
 # The type and length of a summary function's result: MIN/MAX keep the type of
 # their argument; the other statistics are numeric.  NULL when the type of the
 # argument is not known without rows.
-sql_shape_agg_type <- function(a, ctx) {
+sql_shape_agg_type <- function(a, ctx, cols, items) {
   if (identical(a$args[[1]]$node, "star") || !a$name %in% c("min", "max")) {
     return(list(type = "num", len = 8L))
   }
-  ty <- sql_shape_col_type(a$args[[1]], ctx) %||% sql_shape_type(a$args[[1]], ctx)
+  ty <- sql_shape_col_type(a$args[[1]], ctx) %||%
+    sql_shape_type(a$args[[1]], sql_shape_ctx(cols, items, allow_alias = FALSE))
   if (is.null(ty)) {
     return(NULL)
   }

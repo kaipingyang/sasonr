@@ -1492,7 +1492,7 @@ sql_select <- function(q, eng, outer) {
     eng$sql_mono_carry <- TRUE
   }
   # the output columns and the plan of the query, from metadata (sql_shape.R)
-  shape <- sql_select_shape(q, rel$cols, items = items, correlated = !is.null(outer))
+  shape <- sql_select_shape(q, rel$cols, items = items, correlated = !is.null(outer), ctx = ctx)
   duck <- !is.null(q$sql_duck)
   grouped <- shape$grouped
   remerge <- FALSE
