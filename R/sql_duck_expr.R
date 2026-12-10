@@ -523,13 +523,9 @@ sql_duck_wide <- function(cx, what, ...) {
   if (!any(vapply(list(...), function(a) isTRUE(a$wide), logical(1)))) {
     return(invisible())
   }
-  if (isTRUE(cx$in_item) || isTRUE(cx$rcol_ok)) {
-    sql_duck_uncov()
-  }
-  abort_unsupported(paste0(
-    what,
-    " of a character value with bytes above 0x7F in a PROC SQL query"
-  ))
+  # (not covered: the statement is not routed, the R evaluation (the function
+  # layer) decides)
+  sql_duck_uncov()
 }
 
 # A part `e` of the WHERE condition of one table that has no DuckDB form
@@ -762,6 +758,7 @@ sql_duck_x1 <- function(e, cx) {
       }
       # (CONTAINS trims trailing blanks of rhs, then tests INDEX > 0;
       # both operands are already rtrimmed printable ASCII)
+      sql_duck_wide(cx, "CONTAINS", a, b)
       b_sql <- sprintf("(strpos(%s, %s) > 0)", a$s, b$s)
       list(
         t = "bool",
@@ -835,16 +832,20 @@ sql_duck_case <- function(e, cx) {
   }
   bad <- op$bad
   conds <- character(length(e$whens))
+  conds_x <- vector("list", length(e$whens))
   vals <- vector("list", length(e$whens))
   for (k in seq_along(e$whens)) {
     w <- e$whens[[k]]
     c <- X(w$cond)
+    conds_x[[k]] <- c
     conds[k] <- if (is.null(op)) sql_duck_bool_or_stop(c) else sql_duck_cmp(op, c, "=")
     vals[[k]] <- X(w$value)
     bad <- sql_duck_or(bad, c$bad, vals[[k]]$bad)
   }
   els <- if (!is.null(e$else_)) X(e$else_)
   bad <- sql_duck_or(bad, els$bad)
+  # (the function layer does not cover CASE on UTF-8 text)
+  do.call(sql_duck_wide, c(list(cx, "CASE", op), conds_x, vals, list(els)))
   types <- vapply(
     c(vals, if (!is.null(els)) list(els)),
     function(v) {

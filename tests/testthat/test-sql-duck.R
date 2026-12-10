@@ -120,10 +120,25 @@ test_that("UTF-8 values are compared and ordered by their bytes in DuckDB", {
     run("create table b as select k from a where k > 0 order by c")$k,
     c(3, 1, 2, 4)
   )
-  expect_identical(
-    run(paste0("create table b as select k from a where c contains '", e, "'"))$k,
-    c(2, 4)
-  )
+  # (CONTAINS and CASE on UTF-8 text are outside the exact domain, as in R:
+  # fail loud under strict, run in R otherwise)
+  for (w in c(
+    paste0("c contains '", e, "'"),
+    "(case when k > 2 then c else 'q' end) > 'f'"
+  )) {
+    code <- sprintf("proc sql; create table b as select k from a where %s; quit;", w)
+    withr::with_options(list(sasonr.strict = TRUE), {
+      expect_error(duck_run(code, a), class = "sasonr_unsupported", label = w)
+    })
+    withr::with_options(list(sasonr.strict = FALSE), {
+      expect_length(duck_route_of(code, a)$rcols, 1L)
+      expect_identical(
+        duck_run(code, a)$work$b$k,
+        if (grepl("contains", w)) c(2, 4) else c(1, 2, 4),
+        label = w
+      )
+    })
+  }
   # (an item that counts characters is evaluated in R)
   b <- run("create table b as select k, upcase(c) as u from a where k > 1")
   expect_identical(b$u, c("\u00c9", "A", "\u00c9T"))
@@ -142,6 +157,34 @@ test_that("UTF-8 values are compared and ordered by their bytes in DuckDB", {
     code <- sprintf("proc sql; create table b as select k from a where %s; quit;", w)
     expect_error(duck_run(code, a), class = "sasonr_unsupported", label = w)
   }
+})
+
+test_that("UTF-8 shapes that count characters run in R as before", {
+  e <- "\u00e9"
+  a <- list(
+    a = tibble::tibble(
+      k = 1:4 + 0,
+      c = c("z", paste0(e, e), "abc", paste0(e, "t")),
+      d = c("a1", "b", "x5", "a")
+    )
+  )
+  run <- function(sql) {
+    for (strict in c(TRUE, FALSE)) {
+      withr::local_options(sasonr.strict = strict)
+      b <- duck_run(paste0("proc sql; create table b as ", sql, "; quit;"), a)$work$b
+    }
+    b
+  }
+  # (LENGTH counts bytes: 1, 4, 3, 3; k breaks the tie)
+  expect_identical(run("select k from a where k > 0 order by length(c), k")$k, c(1, 3, 4, 2))
+  expect_identical(run("select k from a(obs = 3) where length(c) > 1")$k, c(2, 3))
+  expect_identical(run("select k from a(firstobs = 2) where length(c) > 1")$k, c(2, 3, 4))
+  expect_identical(
+    run("select k, max(c) as m from a group by k having length(max(c)) > 1")$k,
+    c(2, 3, 4)
+  )
+  # (a value with a byte below the blank: the condition is evaluated in R)
+  expect_identical(run("select k from a where tranwrd(d, '5', '09'x) ne 'a'")$k, c(1, 2, 3))
 })
 
 test_that("parts of a WHERE condition without a DuckDB form are evaluated in R", {

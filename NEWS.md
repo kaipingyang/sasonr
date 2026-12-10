@@ -16,9 +16,13 @@
 
 * PROC SQL runs queries over character columns with missing (`NA`) values or
   with UTF-8 text in DuckDB. `NA` is the blank value. UTF-8 values are
-  compared, ordered and grouped by their bytes. Outside the WHERE clause of a
-  single-table query, a character function, `||`, LIKE or a truncated
-  comparison applied to UTF-8 text fails loud.
+  compared, ordered and grouped by their bytes. A query with a character
+  function, `||`, LIKE, a truncated comparison, CASE or CONTAINS applied to
+  UTF-8 text is not run in DuckDB; it is evaluated in R as before, so the
+  same checks apply. A WHERE part that gives a value with a byte below the
+  blank (for example `'09'x`) is evaluated in R as before when the query only
+  chooses rows; in a query that also sorts, removes duplicates, limits or
+  computes items in DuckDB it still fails loud.
 
 * PROC SQL runs the HAVING condition and the ORDER BY of a single-table
   grouped query in DuckDB when its summary functions are COUNT, N, FREQ,

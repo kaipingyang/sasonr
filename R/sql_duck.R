@@ -864,8 +864,9 @@ sql_duck_rcol_spec <- function(eng, src, d, col_map, meta_len, items) {
 # Evaluate the parts of a plan's WHERE condition that run in R over the rows
 # of `ctx` (every row of the table, in order) and register their values with
 # the row numbers as the frame the plan's query joins (sql_duck_rcol()); a
-# value DuckDB cannot read as it is fails loud.
-sql_duck_rcols_put <- function(eng, plan, ctx, n, line = NULL) {
+# value DuckDB cannot read as it is fails loud, or with `soft` gives FALSE
+# (nothing is registered: the caller evaluates the condition in R).
+sql_duck_rcols_put <- function(eng, plan, ctx, n, line = NULL, soft = FALSE) {
   cols <- list(r0 = seq_len(n))
   for (k in seq_along(plan$rcols)) {
     rc <- plan$rcols[[k]]
@@ -880,6 +881,9 @@ sql_duck_rcols_put <- function(eng, plan, ctx, n, line = NULL) {
     }
     info <- sql_duck_col_info(v)
     if (!isTRUE(info$ok)) {
+      if (soft) {
+        return(FALSE)
+      }
       abort_unsupported(
         paste0(
           "a value of a part of a PROC SQL WHERE condition with a byte below the blank ",
@@ -895,7 +899,7 @@ sql_duck_rcols_put <- function(eng, plan, ctx, n, line = NULL) {
   }
   s <- eng$session$sql
   sql_duck_register(s, sql_duck(eng), plan$rx_name, vctrs::new_data_frame(cols, n = n))
-  invisible()
+  invisible(TRUE)
 }
 
 # Release the frame of sql_duck_rcols_put() and the statements that read it.

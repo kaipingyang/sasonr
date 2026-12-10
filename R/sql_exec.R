@@ -1351,13 +1351,30 @@ sql_from_where <- function(q, eng, outer) {
       keep <- if (sql_has_monotonic(fr$where)) {
         sql_where_in_turn(fr$where, rel, ctx)
       } else if (!is.null(q$sql_duck)) {
+        rcols_ok <- TRUE
         if (length(q$sql_duck$rcols)) {
-          # (the parts of the condition evaluated in R, over every row)
+          # (the parts of the condition evaluated in R, over every row; a
+          # plan that only chooses rows gives the condition to R when a value
+          # of a part is one DuckDB cannot read as it is)
           on.exit(sql_duck_rcols_drop(eng, q$sql_duck), add = TRUE)
-          sql_duck_rcols_put(eng, q$sql_duck, ctx, nrow(rel$data), q$line)
+          rows_only <- !any(vapply(
+            c("proj", "ordered", "distinct", "skip_ds_opts", "has_limit"),
+            function(f) !is.null(q$sql_duck[[f]]) && !isFALSE(q$sql_duck[[f]]),
+            NA
+          ))
+          rcols_ok <- sql_duck_rcols_put(
+            eng,
+            q$sql_duck,
+            ctx,
+            nrow(rel$data),
+            q$line,
+            soft = rows_only
+          )
         }
-        k <- sql_duck_rows(eng, q$sql_duck, rel)
-        if (isTRUE(attr(k, "recheck"))) {
+        k <- if (rcols_ok) sql_duck_rows(eng, q$sql_duck, rel)
+        if (!rcols_ok) {
+          which(sas_true(sql_eval(fr$where, ctx)))
+        } else if (isTRUE(attr(k, "recheck"))) {
           # (rows on which a computed condition may not have the R path's
           # value: the WHERE over the rows returned, sql_duck_expr.R)
           rechecked <- TRUE
