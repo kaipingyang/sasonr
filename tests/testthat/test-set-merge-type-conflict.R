@@ -1,7 +1,7 @@
 # SET / MERGE of data sets that hold one variable as numeric in one and as
 # character in another: the step is an error ("Variable x has been defined as
 # both character and numeric"); sasonr stops with sasonr_unsupported and the
-# SAS message, never with a raw vctrs error.
+# documented message, never with a raw vctrs error.
 
 type_inputs <- "
 data a; x = 1; k = 1; run;
