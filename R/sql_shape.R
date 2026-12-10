@@ -6,13 +6,14 @@
 #   length of a computed character column from its values, the rule that
 #   finishes it (`len_rule`);
 # - the source column a plain column item takes (`src_id`);
-# - the GROUP BY items resolved (positions, aliases), the summary functions,
-#   whether the query is grouped and whether it remerges, and the ORDER BY
+# - the GROUP BY items resolved (positions, aliases), the summary functions
+#   and their result types (`agg_types`), whether the query is grouped and
+#   whether it remerges, and the ORDER BY
 #   items (a GROUP BY without summary functions acts as ORDER BY).
 # Its input is the query, the columns of its FROM items (names, types,
 # lengths, formats, informats, labels: `rel$cols`) and whether the query reads
 # an enclosing query; `types = FALSE` leaves every item's type to the
-# projection (a route that needs the plan only).  It reads no row and writes nothing (no log, no session
+# projection and the output columns empty (a route that needs the plan only).  It reads no row and writes nothing (no log, no session
 # state, no identifiers).  The type of an item whose lowering reads rows (a
 # subquery, or CALCULATED in a query with subqueries) or an enclosing query (a
 # correlated query), or fails, is left to the projection (`type` NULL, with
@@ -26,10 +27,10 @@ sql_select_shape <- function(q, cols, items = NULL, correlated = FALSE, types = 
   group <- lapply(q$group, sql_resolve_item_ref, items = items, rel = rel0)
   order <- q$order
   agg_exprs <- c(lapply(items, `[[`, "expr"), list(q$having))
-  aggs <- vctrs::list_unchop(
-    lapply(agg_exprs, function(e) if (!is.null(e)) sql_find_aggs(e)),
-    ptype = list()
-  )
+  aggs <- list()
+  for (e in agg_exprs) {
+    if (!is.null(e)) aggs <- c(aggs, sql_find_aggs(e))
+  }
   for (o in order) {
     if (sql_has_agg(o$expr)) {
       abort_syntax(
@@ -50,19 +51,21 @@ sql_select_shape <- function(q, cols, items = NULL, correlated = FALSE, types = 
   ctx0 <- sql_shape_ctx(cols, items, allow_alias = FALSE)
   remerge <- FALSE
   if (grouped) {
+    g <- sql_group_refs(group, ctx0)
     for (k in seq_along(items)) {
-      if (sql_needs_remerge(items[[k]]$expr, group, ctx0, item_k = k)) {
+      if (sql_needs_remerge(items[[k]]$expr, group, ctx0, item_k = k, g = g)) {
         remerge <- TRUE
         break
       }
     }
-    remerge <- remerge || sql_needs_remerge(q$having, group, ctx0)
+    remerge <- remerge || sql_needs_remerge(q$having, group, ctx0, g = g)
   }
   # the items are typed in the context of the projection: the columns of the
   # FROM items and the results of the summary functions (hidden columns), with
   # SELECT aliases allowed after GROUP BY or with HAVING
   typed <- types && !correlated
   tctx <- NULL
+  agg_types <- NULL
   if (typed && grouped) {
     hidden <- vector("list", length(aggs))
     amap <- list()
@@ -87,15 +90,18 @@ sql_select_shape <- function(q, cols, items = NULL, correlated = FALSE, types = 
     if (typed) {
       tctx <- sql_shape_ctx(c(cols, hidden), items, allow_alias = TRUE)
       tctx$aggs <- amap
+      agg_types <- lapply(hidden, `[`, c("type", "len"))
+      tctx$agg_ty <- stats::setNames(agg_types, names(aggs))
     }
   } else if (typed) {
     tctx <- sql_shape_ctx(cols, items, allow_alias = !is.null(q$having))
   }
   # (a query with a subquery: CALCULATED may reach it)
-  any_subq <- typed && any(vapply(items, function(it) sql_tree_scan(it$expr)$subq, logical(1)))
+  scans <- if (typed) lapply(items, function(it) sql_tree_scan(it$expr))
+  any_subq <- typed && any(vapply(scans, `[[`, NA, "subq"))
   out <- vector("list", length(items))
-  for (k in seq_along(items)) {
-    out[[k]] <- sql_shape_item(items[[k]], ctx0, if (typed) tctx, any_subq)
+  for (k in seq_along(items)[types]) {
+    out[[k]] <- sql_shape_item(items[[k]], ctx0, if (typed) tctx, any_subq, scans[[k]])
   }
   structure(
     list(
@@ -105,6 +111,7 @@ sql_select_shape <- function(q, cols, items = NULL, correlated = FALSE, types = 
       order = order,
       group_order = group_order,
       aggs = aggs,
+      agg_types = agg_types,
       grouped = grouped,
       remerge = remerge
     ),
@@ -122,10 +129,10 @@ sql_shape_ctx <- function(cols, items, allow_alias) {
 # their argument; the other statistics are numeric.  NULL when the type of the
 # argument is not known without rows.
 sql_shape_agg_type <- function(a, ctx) {
-  if (identical(a$args[[1]]$node, "star")) {
+  if (identical(a$args[[1]]$node, "star") || !a$name %in% c("min", "max")) {
     return(list(type = "num", len = 8L))
   }
-  ty <- sql_shape_type(a$args[[1]], ctx)
+  ty <- sql_shape_col_type(a$args[[1]], ctx) %||% sql_shape_type(a$args[[1]], ctx)
   if (is.null(ty)) {
     return(NULL)
   }
@@ -136,10 +143,23 @@ sql_shape_agg_type <- function(a, ctx) {
   }
 }
 
+# The type of a column reference of `ctx` as lowering gives it (a number:
+# length 8), or NULL when it is not a column of `ctx`.
+sql_shape_col_type <- function(e, ctx) {
+  if (!identical(e$node, "col")) {
+    return(NULL)
+  }
+  sid <- sql_col_id(e, ctx)
+  src <- if (!is.na(sid)) Find(function(c) identical(c$id, sid), ctx$rel$cols)
+  if (is.null(src)) {
+    return(NULL)
+  }
+  list(type = src$type, len = if (src$type == "char") src$len else 8L)
+}
+
 # The type of an expression from metadata, or NULL when lowering it reads rows
 # (a subquery) or fails (the projection raises that error in its turn).
-sql_shape_type <- function(e, ctx, any_subq = FALSE) {
-  scan <- sql_tree_scan(e)
+sql_shape_type <- function(e, ctx, any_subq = FALSE, scan = sql_tree_scan(e)) {
   if (scan$subq || (any_subq && scan$calc)) {
     return(NULL)
   }
@@ -148,7 +168,7 @@ sql_shape_type <- function(e, ctx, any_subq = FALSE) {
 
 # The output column of one SELECT item.  `tctx`: the typing context (NULL: the
 # type is left to the projection).
-sql_shape_item <- function(it, ctx0, tctx, any_subq) {
+sql_shape_item <- function(it, ctx0, tctx, any_subq, scan = NULL) {
   e <- it$expr
   col <- list(
     name = "",
@@ -184,8 +204,11 @@ sql_shape_item <- function(it, ctx0, tctx, any_subq) {
   }
   ty <- if (!is.null(src)) {
     list(type = src$type, len = src$len)
+  } else if (!is.null(tctx$agg_ty) && e$node == "call" && is_sql_agg(e)) {
+    # (a summary function: the type of its result, as lowering it gives)
+    tctx$agg_ty[[sql_key(e)]] %||% sql_shape_type(e, tctx, any_subq, scan %||% sql_tree_scan(e))
   } else if (!is.null(tctx)) {
-    sql_shape_type(e, tctx, any_subq)
+    sql_shape_type(e, tctx, any_subq, scan %||% sql_tree_scan(e))
   }
   if (is.null(ty)) {
     return(col)
@@ -236,4 +259,11 @@ sql_item_len_from_values <- function(rule, v, len) {
     max = max(1L, chr_bytes_set(chr_rtrim(v))),
     len
   )
+}
+
+# The length of the character result of summary function `k` of a shape, or
+# NULL when the shape did not type it.
+sql_shape_agg_len <- function(shape, k) {
+  t <- shape$agg_types[[k]]
+  if (identical(t$type, "char")) t$len
 }

@@ -1182,35 +1182,23 @@ sql_col_id <- function(x, ctx) {
   if (!is.null(x$id)) {
     return(x$id)
   }
-  m <- sql_col_match(ctx$rel$cols, x$name, x$table)
+  m <- sql_col_match(ctx$rel$cols, x$name, x$table, sql_ctx_col_names(ctx))
   if (length(m) == 1) ctx$rel$cols[[m]]$id else NA_character_
 }
 
 # SAS decides by column: an item is a group key only when it is a GROUP BY
 # column, or the GROUP BY names it (alias, CALCULATED or position); a GROUP BY
 # expression does not make an identical SELECT expression a group key.
-sql_needs_remerge <- function(e, group, ctx, item_k = NULL) {
+# `g`: the GROUP BY references (sql_group_refs()), made once per query.
+sql_needs_remerge <- function(e, group, ctx, item_k = NULL, g = sql_group_refs(group, ctx)) {
   if (is.null(e)) {
     return(FALSE)
   }
-  gitems <- vctrs::list_unchop(
-    lapply(group, attr, "item"),
-    ptype = integer(),
-    name_spec = rlang::zap()
-  )
-  if (!is.null(item_k) && item_k %in% gitems) {
+  if (!is.null(item_k) && item_k %in% g$items) {
     return(FALSE)
   }
-  galias <- vctrs::list_unchop(
-    lapply(ctx$items[gitems], `[[`, "alias"),
-    ptype = character(),
-    name_spec = rlang::zap()
-  )
-  gids <- vctrs::list_unchop(
-    lapply(group, function(g) if (g$node == "col") sql_col_id(g, ctx)),
-    ptype = character(),
-    name_spec = rlang::zap()
-  )
+  galias <- g$alias
+  gids <- g$ids
   hit <- FALSE
   sql_walk(e, function(x) {
     if (hit) {
@@ -1228,7 +1216,7 @@ sql_needs_remerge <- function(e, group, ctx, item_k = NULL) {
         return(FALSE)
       }
       it <- sql_find_item(ctx, x$name)
-      if (!is.null(it) && sql_needs_remerge(it$expr, group, ctx)) {
+      if (!is.null(it) && sql_needs_remerge(it$expr, group, ctx, g = g)) {
         hit <<- TRUE
       }
       return(FALSE)
@@ -1236,6 +1224,29 @@ sql_needs_remerge <- function(e, group, ctx, item_k = NULL) {
     TRUE
   })
   hit
+}
+
+# The SELECT items GROUP BY names (position, alias), their aliases, and the
+# ids of the columns GROUP BY names (sql_needs_remerge()).
+sql_group_refs <- function(group, ctx) {
+  items <- vctrs::list_unchop(
+    lapply(group, attr, "item"),
+    ptype = integer(),
+    name_spec = rlang::zap()
+  )
+  list(
+    items = items,
+    alias = vctrs::list_unchop(
+      lapply(ctx$items[items], `[[`, "alias"),
+      ptype = character(),
+      name_spec = rlang::zap()
+    ),
+    ids = vctrs::list_unchop(
+      lapply(group, function(g) if (g$node == "col") sql_col_id(g, ctx)),
+      ptype = character(),
+      name_spec = rlang::zap()
+    )
+  )
 }
 
 # A GROUP BY / ORDER BY item that is a number: its column position, or NULL
@@ -1612,7 +1623,7 @@ sql_select_group_duck <- function(q, eng, rel, ctx, shape) {
       fn = a$name,
       distinct = isTRUE(a$distinct),
       type = if (char) "char" else "num",
-      len = if (char) sql_expr_type(a$args[[1]], ctx)$len else 8L
+      len = if (char) sql_shape_agg_len(shape, k) %||% sql_expr_type(a$args[[1]], ctx)$len else 8L
     )
   })
   G <- gd$G
@@ -1651,7 +1662,8 @@ sql_select_group_r <- function(q, eng, rel, ctx, shape, mono) {
     G <- 1L
     first <- if (n > 0) 1L else NA_integer_
   }
-  specs <- lapply(aggs, function(a) {
+  specs <- lapply(seq_along(aggs), function(k) {
+    a <- aggs[[k]]
     star <- identical(a$args[[1]]$node, "star")
     if (star && !a$name %in% c("count", "freq", "n")) {
       abort_syntax(paste0("'*' is not valid in ", toupper(a$name), "()"), a$line)
@@ -1664,7 +1676,7 @@ sql_select_group_r <- function(q, eng, rel, ctx, shape, mono) {
       arg = arg,
       distinct = isTRUE(a$distinct),
       type = if (char) "char" else "num",
-      len = if (char) sql_expr_type(a$args[[1]], ctx)$len else 8L
+      len = if (char) sql_shape_agg_len(shape, k) %||% sql_expr_type(a$args[[1]], ctx)$len else 8L
     )
   })
   if (n == 0 && length(group) == 0) {
