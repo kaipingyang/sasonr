@@ -24,8 +24,22 @@ new_cx <- function(mode, an) {
   cx$n_tmp <- 0L
   cx$stages <- list()
   cx$puts <- list()
+  # the generated code of each statement and its SAS line (cx_note_stmt())
+  cx$stmt_code <- list()
   cx$sink <- if (is.null(an$file)) ".log" else ".fput"
   cx
+}
+
+# Records the generated code of statement `s` (a list of language objects)
+# with its SAS line: a condition raised at run time without a line gets the
+# line of the statement whose code made the failing call
+# (stmt_line_of_calls(), run.R).  Nothing of it runs.
+cx_note_stmt <- function(cx, s, code) {
+  line <- s$line
+  if (length(code) && is.numeric(line) && length(line) == 1L && !is.na(line)) {
+    env_append(cx, "stmt_code", list(line = as.integer(line), code = code))
+  }
+  invisible()
 }
 
 with_mode <- function(cx, mode) {
@@ -1545,7 +1559,15 @@ gen_vec_task <- function(x) {
   }
   switch(
     x$t,
-    stmt = gen_vec_stmt(x$s, x$guard, x$cx),
+    stmt = {
+      n0 <- length(x$cx$stages)
+      r <- gen_vec_stmt(x$s, x$guard, x$cx)
+      n1 <- length(x$cx$stages)
+      if (n1 > n0) {
+        cx_note_stmt(x$cx, x$s, lapply(x$cx$stages[seq.int(n0 + 1L, n1)], `[[`, "code"))
+      }
+      r
+    },
     act = {
       x$f()
       NULL
@@ -2331,7 +2353,7 @@ gen_row_step <- function(an) {
     }
     add(work_assign(o$name, x))
   }
-  L
+  structure(L, stmt_code = cx$stmt_code)
 }
 
 # The L3 statement emitters return lists of language objects.
@@ -2389,6 +2411,7 @@ gen_row_block <- function(stmts, cx) {
   unlist(
     lapply(stmts, function(s) {
       code <- gen_row_stmt(s, cx)
+      cx_note_stmt(cx, s, code)
       if (
         sync_each && length(code) > 0 && !s$stmt %in% c("if", "do", "select") && stmt_may_error(s)
       ) {
@@ -2914,6 +2937,8 @@ translate_step <- function(step, meta, level = "auto") {
     paste0("# ", an$level, ": ", paste(an$reasons, collapse = "; "))
   )
   body <- if (an$level == "L3") gen_row_step(an) else gen_vec_step(an)
+  stmt_code <- attr(body, "stmt_code") %||% attr(body, "cx")$stmt_code
+  attr(body, "stmt_code") <- NULL
   # the declared-input form of a vectorised step (codegen_form.R), or why not
   form <- if (an$level == "L3") {
     list(why = "a row-by-row (L3) step")
@@ -2960,7 +2985,9 @@ translate_step <- function(step, meta, level = "auto") {
     meta = out_meta(an),
     compile_notes = notes,
     dsform = form$form,
-    dsform_why = form$why
+    dsform_why = form$why,
+    # the code and SAS line of each statement (cx_note_stmt())
+    stmt_code = stmt_code
   )
 }
 
