@@ -89,25 +89,15 @@ test_that("special missing values are distinct values ordered before numbers", {
   expect_identical(sas_miss_code(r$work$i$x), c(2L, NA))
 })
 
-test_that("character values with control bytes sort as padded with blanks", {
-  c1 <- c("a\002b", "a", "\001NA", " ", "a")
-  c2 <- c("c", "b\002c", "x", "x", "b\002c")
+test_that("character values with control bytes fail loud", {
   w <- list(
-    a = tibble::tibble(c1 = c1, c2 = c2),
+    a = tibble::tibble(c1 = c("a\002b", "a"), c2 = c("c", "x")),
     b = tibble::tibble(c1 = c("a", " "), c2 = c("b\002c", "x"))
   )
-  r <- setop_run(
-    paste(
-      "create table u as select c1, c2 from a union select c1, c2 from b;",
-      "create table e as select c1, c2 from a except select c1, c2 from b;",
-      "create table i as select c1, c2 from a intersect select c1, c2 from b;"
-    ),
-    w
+  expect_error(
+    setop_run("create table u as select c1, c2 from a union select c1, c2 from b;", w),
+    class = "sasonr_unsupported"
   )
-  expect_identical(trimws(r$work$u$c1, "right"), c("\001NA", "", "a\002b", "a"))
-  expect_identical(trimws(r$work$u$c2, "right"), c("x", "x", "c", "b\002c"))
-  expect_identical(trimws(r$work$e$c1, "right"), c("\001NA", "a\002b"))
-  expect_identical(trimws(r$work$i$c1, "right"), c("", "a"))
 })
 
 test_that("the first of 0 and -0 is kept; EXCEPT ALL over a mix fails loud", {

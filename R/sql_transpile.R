@@ -601,7 +601,7 @@ sqt_balance <- function(e) {
   e
 }
 
-sqt_x <- function(eng, e, sc, line, from = NULL, hoist = FALSE) {
+sqt_x <- function(eng, e, sc, line, from = NULL, hoist = FALSE, defer = FALSE) {
   e <- sqt_balance(e)
   cx <- sqt_cx(eng, sc, line)
   if (hoist && !is.null(from)) {
@@ -610,6 +610,7 @@ sqt_x <- function(eng, e, sc, line, from = NULL, hoist = FALSE) {
   }
   cx$from <- from
   cx$mono_ok <- isTRUE(sc$mono_ok)
+  cx$mono_col <- sc$mono_col
   r <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
   if (is.null(r)) {
     abort_unsupported(
@@ -617,7 +618,7 @@ sqt_x <- function(eng, e, sc, line, from = NULL, hoist = FALSE) {
       e$line %||% line
     )
   }
-  sqt_finish_x(eng, r, cx, from, line)
+  sqt_finish_x(eng, r, cx, from, line, defer)
 }
 
 # Bind a long written value `r` once, as a column of a layer over the rows
@@ -679,7 +680,7 @@ sqt_layers <- function(from, cx) {
   from
 }
 
-sqt_finish_x <- function(eng, r, cx, from, line) {
+sqt_finish_x <- function(eng, r, cx, from, line, defer = FALSE) {
   if (length(cx$hoists)) {
     from <- sqt_layers(from, cx)
     r$from <- from
@@ -689,7 +690,7 @@ sqt_finish_x <- function(eng, r, cx, from, line) {
       r[[k]] <- sqt_inline(r[[k]], cx$params)
     }
   }
-  if (!is.null(r$bad)) {
+  if (!is.null(r$bad) && !defer) {
     if (is.null(from)) {
       abort_unsupported(
         "a PROC SQL expression that may write a message on a row, in a subquery or a join condition",
@@ -885,6 +886,16 @@ sqt_hook <- function(e, cx, eng, sc) {
 # (sqt_r_call()).
 sqt_call_hook <- function(e, cx, eng, sc) {
   if (identical(e$name, "monotonic")) {
+    if (!is.null(cx$mono_col) && !length(e$args)) {
+      return(list(
+        t = "num",
+        v = sprintf("(%s)::DOUBLE", cx$mono_col),
+        mc = NULL,
+        m = NULL,
+        bad = NULL,
+        bd = sql_duck_bd_any
+      ))
+    }
     if (!isTRUE(cx$mono_ok) || length(e$args)) {
       abort_unsupported(
         "MONOTONIC() in PROC SQL outside the SELECT list of a query of one table",
@@ -900,7 +911,7 @@ sqt_call_hook <- function(e, cx, eng, sc) {
       bd = sql_duck_bd_any
     ))
   }
-  if (e$name %in% c("put", "input")) {
+  if (e$name %in% c("put", "input", "putn", "putc", "inputn", "inputc")) {
     return(sqt_r_call(e, cx, eng, sc))
   }
   NULL
@@ -1670,13 +1681,51 @@ sqt_select <- function(q, eng, outer, in_expr = FALSE) {
   F <- fw$rel
   items <- sql_expand_items(q$items, list(cols = F$cols))
   sc <- sqt_scope(F$cols, outer, items)
-  scan_w <- sql_tree_scan(list(fw$where, q$having))
-  if (scan_w$mono > 0L) {
-    abort_unsupported("MONOTONIC() in a PROC SQL WHERE or HAVING clause", line)
+  one_table <- length(q$from) == 1L && identical(q$from[[1]]$kind, "table")
+  if (!is.null(q$having) && sql_tree_scan(q$having)$mono > 0L) {
+    abort_unsupported("MONOTONIC() in a PROC SQL HAVING clause", line)
+  }
+  where_conds <- sql_conjuncts(fw$where)
+  cond_mono <- vapply(where_conds, function(cnd) sql_tree_scan(cnd)$mono > 0L, NA)
+  sel_mono <- any(vapply(items, function(it) sql_tree_scan(it$expr)$mono > 0L, NA))
+  if (any(cond_mono)) {
+    if (!one_table || length(q$group) || !is.null(outer)) {
+      abort_unsupported(
+        "MONOTONIC() in the WHERE clause of a PROC SQL query that is not of one table",
+        line
+      )
+    }
+    # MONOTONIC() after other WHERE conditions, in a query without MONOTONIC()
+    # in its SELECT list, does not start again at 1 in a later such query of
+    # the step: not known
+    if (!sel_mono && isTRUE(eng$sql_mono_carry)) {
+      abort_unsupported(
+        "PROC SQL MONOTONIC() in a query after one in the same step that called MONOTONIC() after other WHERE conditions",
+        line
+      )
+    }
+  }
+  if (sel_mono) {
+    eng$sql_mono_carry <- FALSE
+  } else if (length(where_conds) > 1L && any(cond_mono[-1L])) {
+    eng$sql_mono_carry <- TRUE
   }
   shape <- sql_select_shape(q, F$cols, items = items, correlated = !is.null(outer))
   W <- F
-  if (!is.null(fw$where)) {
+  if (any(cond_mono)) {
+    # the conditions in turn, each over the rows that passed the ones before
+    # it: MONOTONIC() numbers those rows
+    for (k in seq_along(where_conds)) {
+      if (cond_mono[k]) {
+        mn <- sqt_nm(eng, "mono")
+        W$sql <- sprintf("SELECT *, row_number() OVER (ORDER BY _r) AS %s FROM (%s) _mo", mn, W$sql)
+        sc$mono_col <- mn
+      }
+      W <- sqt_filter(eng, W, where_conds[[k]], sc, line)
+      sc$mono_col <- NULL
+    }
+    W$filtered <- TRUE
+  } else if (!is.null(fw$where)) {
     W <- sqt_filter(eng, F, fw$where, sc, line)
     W$filtered <- TRUE
   }
@@ -2039,6 +2088,7 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
   items <- shape$items
   cols <- vector("list", length(items))
   sel <- character()
+  bads <- character()
   for (k in seq_along(items)) {
     it <- items[[k]]
     s <- shape$cols[[k]]
@@ -2058,9 +2108,13 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
       if (is.null(s$type)) {
         sqt_type(it$expr, jsc)
       }
-      x <- sqt_x(eng, it$expr, jsc, line, from = J, hoist = TRUE)
+      x <- sqt_x(eng, it$expr, jsc, line, from = J, hoist = TRUE, defer = TRUE)
       if (!is.null(x$from)) {
         J$sql <- x$from$sql
+      }
+      if (!is.null(x$bad)) {
+        bads <- c(bads, x$bad)
+        x$bad <- NULL
       }
       type <- s$type %||% if (x$t == "chr") "char" else "num"
       if ((type == "char") != (x$t == "chr")) {
@@ -2077,6 +2131,13 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
           "fixed"
         } else {
           "inner"
+        }
+        if (identical(rule, "first")) {
+          # (a call with constant arguments: the length of its value,
+          # trailing blanks included, from the function layer)
+          v1 <- sql_eval(it$expr, sql_ctx(eng, sql_empty_rel(1L)))
+          len <- max(1L, chr_bytes(v1[1]))
+          rule <- "fixed"
         }
       } else {
         n <- sqt_num_cols(x)
@@ -2105,6 +2166,15 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
       if (!is.null(s[[a]])) col[[a]] <- s[[a]]
     }
     cols[[k]] <- col
+  }
+  if (length(bads)) {
+    # (the checks of every item on the rows of the projection, in one scan)
+    st <- sqt_state(eng)
+    st$checks[[length(st$checks) + 1L]] <- list(
+      from = J$sql,
+      bad = paste0("(", paste(sprintf("coalesce(%s, FALSE)", bads), collapse = " OR "), ")"),
+      line = line
+    )
   }
   keep <- sqt_sel(J$cols)
   list(
@@ -2391,6 +2461,34 @@ sqt_setop <- function(q, eng, outer, in_expr = FALSE) {
     # (left contributor first), its values kept as they are (-0)
     enc <- sqt_out_enc(out)
     part <- paste(enc, collapse = ", ")
+    nums <- Filter(function(c) c$type != "char", out)
+    if (isTRUE(q$all) && length(nums) && !in_expr) {
+      # (which of 0 and -0 EXCEPT ALL and INTERSECT ALL keep is not known)
+      chk <- paste(
+        vapply(
+          nums,
+          function(c) {
+            sprintf(
+              "(bool_or(%1$s = 0 AND signbit(%1$s)) AND bool_or(%1$s = 0 AND NOT signbit(%1$s)))",
+              c$v
+            )
+          },
+          ""
+        ),
+        collapse = " OR "
+      )
+      mix <- sqt_get(
+        eng,
+        sprintf("SELECT coalesce(%s, FALSE) AS b FROM (%s UNION ALL %s) _z", chk, sa, sb),
+        line
+      )
+      if (isTRUE(mix$b[1])) {
+        abort_unsupported(
+          paste0("PROC SQL ", toupper(q$op), " ALL of rows that are equal but for 0 and -0"),
+          line
+        )
+      }
+    }
     keep <- switch(
       paste(q$op, isTRUE(q$all)),
       "union FALSE" = "_rf = 1",
@@ -2498,7 +2596,10 @@ sqt_fetch <- function(eng, rel, line, check = TRUE) {
       s[is.na(s)] <- ""
       len <- c$len
       rule <- c$len_rule %||% "fixed"
-      if (rule %in% c("first", "max")) {
+      if (identical(rule, "first") && !is.null(c$m) && length(res[[c$m]])) {
+        # (the length of the value with its trailing blanks)
+        len <- max(1L, as.integer(res[[c$m]][1]))
+      } else if (rule %in% c("first", "max")) {
         len <- sql_item_len_from_values(rule, s, len)
       } else if (is.null(len) || is.na(len)) {
         abort_unsupported(

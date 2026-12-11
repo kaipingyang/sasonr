@@ -8,6 +8,33 @@
   are `sas_proc_rank()` and `sas_rank_options()`, with the guide "PROC RANK".
   NORMAL= fails loud.
 
+* PROC SQL runs every query as DuckDB SQL written from the parsed statement
+  (`sql_to_duck()`): FROM with data set options, joins, WHERE, GROUP BY and
+  HAVING, summary functions and remerging, SELECT DISTINCT, ORDER BY, set
+  operators and subqueries (scalar, IN, EXISTS, ANY and ALL, correlated or
+  not). The relational code of PROC SQL in R is gone; there is no second
+  path.
+  - Rows come in the order of the PROC SQL plan: equality joins, merge
+    joins, nested loops, and sorts whose rows of equal keys keep the order
+    of PROC SQL's sort.
+  - MEAN, STD, VAR, CSS, CV, STDERR, USS and MEDIAN are computed with the
+    exact kernels of sasonr over the rows of each group in the order they
+    are read; SUM in a correlated subquery is summed in that order in
+    DuckDB.
+  - PUT, INPUT, PUTN, PUTC, INPUTN and INPUTC apply their formats in R over
+    the whole column at once; more SAS functions have exact DuckDB forms
+    (ROUND, SCAN, COMPRESS, FIND, PROPCASE, COUNTW, TRANWRD, CAT and
+    others).
+  - Long expressions are written once as columns of their own, and AND/OR
+    chains are balanced, so the SQL text grows linearly with the
+    expression.
+  - What has no DuckDB form fails loud with the SAS line: MONOTONIC() in
+    WHERE or HAVING, a join whose right operand is a join, the row order of
+    an inner join of three tables or more without an ORDER BY that decides
+    it, functions without an exact form (PROBIT, YRDIF, INTCK, INTNX,
+    EXIST), and a value that would write a message on a row (division by
+    zero, an invalid argument).
+
 ## sasonr 0.1.0.9031
 
 * PROC SQL set operators (UNION, EXCEPT and INTERSECT, with and without ALL

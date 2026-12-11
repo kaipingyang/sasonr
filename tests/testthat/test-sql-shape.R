@@ -166,71 +166,6 @@ shape_work <- function() {
   )
 }
 
-test_that("statements routed to DuckDB finish without the R relational code", {
-  calls <- new.env()
-  counted <- c(
-    "sql_select_group_r",
-    "sql_select_distinct_r",
-    "sql_select_sort_r",
-    "sql_duck_aggregate",
-    "sql_join_filter",
-    "sql_duck_pairs",
-    "sql_push_down",
-    "sql_where_in_turn"
-  )
-  ns <- asNamespace("sasonr")
-  wrap <- function(nm) {
-    f <- get(nm, envir = ns)
-    force(f)
-    function(...) {
-      calls[[nm]] <- (calls[[nm]] %||% 0L) + 1L
-      f(...)
-    }
-  }
-  route <- get("sql_duck_route", envir = ns)
-  kinds <- character()
-  local_mocked_bindings(
-    sql_select_group_r = wrap("sql_select_group_r"),
-    sql_select_distinct_r = wrap("sql_select_distinct_r"),
-    sql_select_sort_r = wrap("sql_select_sort_r"),
-    sql_duck_aggregate = wrap("sql_duck_aggregate"),
-    sql_join_filter = wrap("sql_join_filter"),
-    sql_duck_pairs = wrap("sql_duck_pairs"),
-    sql_push_down = wrap("sql_push_down"),
-    sql_where_in_turn = wrap("sql_where_in_turn"),
-    sql_duck_route = function(eng, st) {
-      p <- route(eng, st)
-      kinds <<- c(kinds, if (is.null(p)) "R" else p$kind)
-      p
-    }
-  )
-  progs <- c(
-    "create table o as select x, c, x * 2 as v from a where x > 0",
-    "create table o as select k, upcase(c) as u from a",
-    "create table o as select distinct k, c from a",
-    "create table o as select distinct k, c from a order by k",
-    "create table o as select k, x from a(where=(x > 0) firstobs=2)",
-    "create table o as select k, count(*) as n, min(c) as mc from a where x > 0 group by k",
-    "create table o as select count(distinct c) as n from a",
-    "create table o as select u.x, b.y from u, b where u.k = b.k",
-    "create table o as select u.x, b.d from u left join b on u.k = b.k",
-    "create table o as select u.x, b.d from u left join b on u.k = b.k where u.x > 0",
-    # (a chain of three tables has no known row order: its rows are counted)
-    "select u.x, b.d, e.z from u left join b on u.k = b.k left join e on u.k = e.k"
-  )
-  for (p in progs) {
-    kinds <- character()
-    rm(list = ls(calls), envir = calls)
-    r <- withr::with_options(
-      list(sasonr.strict = FALSE),
-      suppressWarnings(sas_run(paste0("proc sql noprint; ", p, "; quit;"), work = shape_work()))
-    )
-    expect_false(identical(kinds, "R"), label = p)
-    expect_identical(as.list(calls), list(), label = p)
-    expect_true(startsWith(p, "select") || is.data.frame(r$work$o), label = p)
-  }
-})
-
 test_that("a GROUP BY column named like an alias groups by the column on both paths", {
   w <- list(
     t = tibble::tibble(a = c(1, 1, 2, 2, 3), b = c(5, 6, 5, 6, 7), c = c("x", "y", "x", "y", "z"))
@@ -262,7 +197,7 @@ test_that("deferred PROC SQL shapes fail loud in every mode", {
     withr::with_options(list(sasonr.strict = strict, sasonr.step_notes = FALSE), {
       expect_error(
         suppressWarnings(sas_run(code, work = w)),
-        "MONOTONIC\\(\\) in a remerged query with a group of three rows or more",
+        "MONOTONIC\\(\\) in PROC SQL outside the SELECT list",
         class = "sasonr_unsupported"
       )
     })
