@@ -441,6 +441,10 @@ parse_sql_select_item <- function(p) {
   }
   e <- parse_sql_expr(p)
   item <- list(star = FALSE, expr = e, alias = NULL, line = line)
+  # column modifiers may also come before AS alias (`x format=8.2 as y`)
+  if (is_kw(p, c("format", "informat", "label", "length")) && is_op(p, "=", 1L)) {
+    item <- parse_sql_col_attrs(p, item, line)
+  }
   if (is_kw(p, "as")) {
     advance(p)
     if (tk_type(p) != "name") {
