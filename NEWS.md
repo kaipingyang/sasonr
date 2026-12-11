@@ -8,32 +8,52 @@
   are `sas_proc_rank()` and `sas_rank_options()`, with the guide "PROC RANK".
   NORMAL= fails loud.
 
-* PROC SQL runs every query as DuckDB SQL written from the parsed statement
-  (`sql_to_duck()`): FROM with data set options, joins, WHERE, GROUP BY and
-  HAVING, summary functions and remerging, SELECT DISTINCT, ORDER BY, set
-  operators and subqueries (scalar, IN, EXISTS, ANY and ALL, correlated or
-  not). The relational code of PROC SQL in R is gone; there is no second
-  path.
+* Breaking: PROC SQL runs every query as DuckDB SQL written from the parsed
+  statement (`sql_to_duck()`): FROM with data set options, joins, WHERE,
+  GROUP BY and HAVING, summary functions and remerging, SELECT DISTINCT,
+  ORDER BY, set operators and subqueries (scalar, IN, EXISTS, ANY and ALL,
+  correlated or not). The relational code of PROC SQL in R is gone; there
+  is no second path, so some queries that ran before now fail loud.
   - Rows come in the order of the PROC SQL plan: equality joins, merge
     joins, nested loops, and sorts whose rows of equal keys keep the order
     of PROC SQL's sort.
+  - Chains of LEFT JOINs are merge joins, left deep in FROM order; an
+    intermediate result is sorted again when the next key is another
+    column. Inner joins of tables sorted by the key are merge joins in a
+    chain too.
   - MEAN, STD, VAR, CSS, CV, STDERR, USS and MEDIAN are computed with the
     exact kernels of sasonr over the rows of each group in the order they
     are read; SUM in a correlated subquery is summed in that order in
     DuckDB.
   - PUT, INPUT, PUTN, PUTC, INPUTN and INPUTC apply their formats in R over
-    the whole column at once; more SAS functions have exact DuckDB forms
+    the whole column at once; a function call whose arguments are all
+    constants is evaluated once; more SAS functions have exact DuckDB forms
     (ROUND, SCAN, COMPRESS, FIND, PROPCASE, COUNTW, TRANWRD, CAT and
     others).
+  - Truncated comparisons (EQT, GTT ...) pad a column to its length, and in
+    join criteria compare the values without their trailing blanks.
+  - MONOTONIC() works in the WHERE clause of a query of one table.
+  - ANY and ALL with `<`, `<=`, `>` or `>=` compare with the lowest or
+    highest value of the subquery, and the WHERE conditions of one table
+    filter it before a join without keys, so neither builds a product of
+    the tables.
   - Long expressions are written once as columns of their own, and AND/OR
     chains are balanced, so the SQL text grows linearly with the
     expression.
-  - What has no DuckDB form fails loud with the SAS line: MONOTONIC() in
-    WHERE or HAVING, a join whose right operand is a join, the row order of
-    an inner join of three tables or more without an ORDER BY that decides
-    it, functions without an exact form (PROBIT, YRDIF, INTCK, INTNX,
-    EXIST), and a value that would write a message on a row (division by
-    zero, an invalid argument).
+  - What has no DuckDB form fails loud with the SAS line:
+    - MONOTONIC() in HAVING or in a query of more than one table;
+    - a join whose right operand is a join;
+    - the row order of an inner join of three tables or more, or of a
+      comma join of three tables or more, without an ORDER BY that decides
+      it (unless every input is sorted by the key);
+    - AVG(), MEAN() and the other moments in a correlated subquery (SUM,
+      COUNT, MIN and MAX work);
+    - functions without an exact form over columns (PROBIT, YRDIF, INTCK,
+      INTNX, EXIST, CAT functions with numeric column arguments);
+    - a value that would write a message on a row (division by zero, an
+      invalid argument);
+    - a column whose length comes from the values of a query in FROM or of
+      a subquery.
 
 ## sasonr 0.1.0.9031
 
