@@ -202,3 +202,8 @@ test_that("dates after the year 4000, DATEPART of -0 and BAND", {
   expect_fn_num("band(x, 1)", "3FF0000000000000", cols = list(x = 1.5))
   expect_fn_bad("band(x, 1)", cols = list(x = NA_real_))
 })
+
+test_that("TIMEPART of -0 is +0", {
+  skip_if_not_installed("duckdb")
+  expect_fn_num("timepart(x)", "0000000000000000", cols = list(x = -0))
+})

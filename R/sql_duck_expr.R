@@ -1944,7 +1944,7 @@ sql_duck_call <- function(e, cx) {
       if (name == "datepart") {
         num1(a, dp, bd = c(hi = 6589335, lo = 1, z = 1), own_bad = bad_d)
       } else {
-        tp <- sprintf("(%s - %s * 86400.0)", a$v, dp)
+        tp <- sprintf("((%s - %s * 86400.0) + 0.0)", a$v, dp)
         bad_t <- sql_duck_or(
           bad_d,
           sprintf("coalesce(%s(%s >= 86400.0 OR %s < 0.0), FALSE)", not_m, tp, tp)
