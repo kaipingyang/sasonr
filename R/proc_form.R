@@ -6,7 +6,7 @@
 # to the procedure form (proc_form_of_step(), called by sas_rt_proc()), and
 # merges the result into the session.  So far PROC MEANS, PROC SUMMARY,
 # PROC UNIVARIATE, PROC FREQ, PROC TABULATE, PROC COMPARE, PROC CONTENTS,
-# PROC TRANSPOSE and PROC PRINT (`form` in their PROC registry entry,
+# PROC TRANSPOSE, PROC RANK and PROC PRINT (`form` in their PROC registry entry,
 # proc_registry.R).
 
 # The options of the PROC statement of each procedure form: the formal

@@ -26,10 +26,11 @@ without it PROC SORT sorts \code{data} in place).}
 statements. PROC SORT: \code{nodupkey}, \code{noduprecs}, \code{equals}, \code{noequals}, \code{force},
 \code{tagsort}, \code{threads}, \code{nothreads}, \code{overwrite}; statements \code{by}
 (required) and \code{where}. PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
-TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT: see
+TABULATE, COMPARE, CONTENTS, TRANSPOSE, RANK and PRINT: see
 \code{\link[=sas_proc_step]{sas_proc_step()}}, \code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_univariate]{sas_proc_univariate()}},
 \code{\link[=sas_proc_freq]{sas_proc_freq()}}, \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}}, \code{\link[=sas_proc_compare]{sas_proc_compare()}},
-\code{\link[=sas_proc_contents]{sas_proc_contents()}}, \code{\link[=sas_proc_transpose]{sas_proc_transpose()}} and \code{\link[=sas_proc_print]{sas_proc_print()}}.
+\code{\link[=sas_proc_contents]{sas_proc_contents()}}, \code{\link[=sas_proc_transpose]{sas_proc_transpose()}}, \code{\link[=sas_proc_rank]{sas_proc_rank()}} and
+\code{\link[=sas_proc_print]{sas_proc_print()}}.
 PROC APPEND: \code{base}, \code{data}, \code{force}, \code{nowarn}. PROC DELETE: \code{data},
 one data set or several (\code{data = c("a", "b")}). PROC DATASETS:
 \code{library} (WORK), \code{nolist}, \code{nodetails}, \code{details}, \code{kill}, \code{noprint},

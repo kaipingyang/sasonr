@@ -121,11 +121,12 @@ vectorised code meets a data error the step is run again row by row from
 its SAS text, as in \code{\link[=sas_run]{sas_run()}}.
 \item The PROC verbs (\code{\link[=sas_proc_sort]{sas_proc_sort()}} and the others) take R arguments
 (their own page, \link{sas_proc_verbs}); PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
-TABULATE, COMPARE, CONTENTS, TRANSPOSE, PRINT and FORMAT steps are
+TABULATE, COMPARE, CONTENTS, TRANSPOSE, RANK, PRINT and FORMAT steps are
 \code{\link[=sas_proc_step]{sas_proc_step()}} with the call of the procedure form
 (\code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_univariate]{sas_proc_univariate()}}, \code{\link[=sas_proc_freq]{sas_proc_freq()}},
 \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}}, \code{\link[=sas_proc_compare]{sas_proc_compare()}}, \code{\link[=sas_proc_contents]{sas_proc_contents()}},
-\code{\link[=sas_proc_transpose]{sas_proc_transpose()}}, \code{\link[=sas_proc_print]{sas_proc_print()}}, \code{\link[=sas_proc_format]{sas_proc_format()}}); a
+\code{\link[=sas_proc_transpose]{sas_proc_transpose()}}, \code{\link[=sas_proc_rank]{sas_proc_rank()}}, \code{\link[=sas_proc_print]{sas_proc_print()}},
+\code{\link[=sas_proc_format]{sas_proc_format()}}); a
 PROC SQL step is \code{sas_proc_step()} with \code{\link[=sas_proc_sql]{sas_proc_sql()}}.
 \item \code{sas_macro_put()}: in the trace of a run, the log lines a macro invocation
 wrote while it was expanded (outside its steps): \%PUT output and the

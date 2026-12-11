@@ -1448,7 +1448,7 @@ engine_check_last_view <- function(eng, step) {
   if (
     isTRUE(eng$session$last_ods) &&
       is.null(step$options$data) &&
-      step$name %in% c("sort", "print", "means", "summary", "freq", "transpose", "contents")
+      step$name %in% c("sort", "print", "means", "summary", "freq", "transpose", "rank", "contents")
   ) {
     abort_unsupported(
       paste0(
@@ -1462,7 +1462,7 @@ engine_check_last_view <- function(eng, step) {
   if (
     isTRUE(eng$session$last_view) &&
       is.null(step$options$data) &&
-      step$name %in% c("sort", "print", "means", "summary", "freq", "transpose", "contents")
+      step$name %in% c("sort", "print", "means", "summary", "freq", "transpose", "rank", "contents")
   ) {
     abort_unsupported(
       paste0(

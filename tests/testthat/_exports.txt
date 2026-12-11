@@ -244,6 +244,7 @@ public sas_proc_means
 public sas_proc_summary
 public sas_proc_freq
 public sas_proc_transpose
+public sas_proc_rank
 public sas_proc_univariate
 public sas_proc_print
 public sas_proc_tabulate
@@ -268,6 +269,7 @@ public sas_format_labelled
 public sas_freq_exact
 public sas_freq_tables
 public sas_transpose_options
+public sas_rank_options
 public sas_print_options
 public sas_univariate_options
 public sas_proc_sql

@@ -1,5 +1,13 @@
 # sasonr (development version)
 
+### New features
+
+* PROC RANK: `TIES=MEAN`, `LOW`, `HIGH` and `DENSE`, `DESCENDING`, `GROUPS=`,
+  `FRACTION`, `PERCENT`, `NPLUS1` and `SAVAGE`, with the VAR, RANKS, BY,
+  WHERE and LABEL statements. Missing values stay as they are. The R forms
+  are `sas_proc_rank()` and `sas_rank_options()`, with the guide "PROC RANK".
+  NORMAL= fails loud.
+
 ## sasonr 0.1.0.9030
 
 Internal changes only.
