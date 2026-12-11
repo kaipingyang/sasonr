@@ -34,20 +34,20 @@ test_that("special missing values and negative zero are distinct values", {
   expect_identical(value_group_id(c("a", "a ", "a", NA, NA)), c(1L, 2L, 1L, 3L, 3L))
 })
 
-test_that("each distinct value is matched against the entries once", {
+test_that("the distinct values are matched against the entries in one call", {
   s <- sas_session()
   on.exit(sas_session_close(s))
   invisible(sas_run(ufd_prog(1L), session = s))
-  n <- 0L
-  orig <- match_user_entry
-  local_mocked_bindings(match_user_entry = function(...) {
-    n <<- n + 1L
-    orig(...)
+  n <- integer()
+  orig <- user_fmt_match
+  local_mocked_bindings(user_fmt_match = function(x, ...) {
+    n <<- c(n, length(x))
+    orig(x, ...)
   })
   with_fmt_catalog(sas_settings(s)$formats, {
     invisible(sas_format(rep(c(1, 20, 70, NA), 5000L), list(name = "agegrp", char = FALSE)))
     expect_identical(n, 4L)
-    n <- 0L
+    n <- integer()
     invisible(sas_format(rep(c("M", "F", "Q"), 5000L), list(name = "sexf", char = TRUE)))
     expect_identical(n, 3L)
   })
