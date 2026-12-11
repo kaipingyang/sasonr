@@ -563,8 +563,51 @@ sqt_what <- function(e) {
 # its constants written as literals.  `from`: the relation whose rows it is
 # evaluated on (its `bad` rows are checked there); NULL inside a subquery,
 # where a value with `bad` rows fails loud.
-sqt_x <- function(eng, e, sc, line, from = NULL) {
+# AND / OR chains of an expression as balanced trees (the writer recurses
+# once per level; a chain of n conditions is then log2(n) levels deep).  Both
+# operands of AND and OR are always evaluated, so the grouping changes no
+# value.
+sqt_balance <- function(e) {
+  if (!is.list(e) || is.null(e$node) || e$node %in% c("subq", "exists", "in_subq", "quant")) {
+    return(e)
+  }
+  if (identical(e$node, "binary") && e$op %in% c("and", "or")) {
+    op <- e$op
+    ops <- list()
+    x <- e
+    while (identical(x$node, "binary") && identical(x$op, op)) {
+      ops[[length(ops) + 1L]] <- x$rhs
+      x <- x$lhs
+    }
+    ops[[length(ops) + 1L]] <- x
+    ops <- lapply(rev(ops), sqt_balance)
+    while (length(ops) > 1L) {
+      k <- seq(1L, length(ops) - 1L, by = 2L)
+      nxt <- lapply(k, function(i) {
+        list(node = "binary", op = op, lhs = ops[[i]], rhs = ops[[i + 1L]], line = e$line)
+      })
+      if (length(ops) %% 2L == 1L) {
+        nxt[[length(nxt) + 1L]] <- ops[[length(ops)]]
+      }
+      ops <- nxt
+    }
+    return(ops[[1]])
+  }
+  for (k in names(e)) {
+    if (is.list(e[[k]]) && !k %in% c("query")) {
+      e[[k]] <- if (is.null(e[[k]]$node)) lapply(e[[k]], sqt_balance) else sqt_balance(e[[k]])
+    }
+  }
+  e
+}
+
+sqt_x <- function(eng, e, sc, line, from = NULL, hoist = FALSE) {
+  e <- sqt_balance(e)
   cx <- sqt_cx(eng, sc, line)
+  if (hoist && !is.null(from)) {
+    cx$hoists <- list()
+    cx$hoist <- function(r) sqt_hoist(eng, r, cx)
+  }
   cx$from <- from
   cx$mono_ok <- isTRUE(sc$mono_ok)
   r <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
@@ -577,7 +620,70 @@ sqt_x <- function(eng, e, sc, line, from = NULL) {
   sqt_finish_x(eng, r, cx, from, line)
 }
 
+# Bind a long written value `r` once, as a column of a layer over the rows
+# the expression is evaluated on (sqt_layers()): the text of an expression
+# stays linear in its size however its parts are repeated by its operators.
+sqt_hoist_min <- 300L
+
+sqt_hoist <- function(eng, r, cx) {
+  if (!r$t %in% c("num", "chr", "bool")) {
+    return(r)
+  }
+  parts <- r[intersect(names(r), c("v", "mc", "m", "s", "b", "bad", "raw"))]
+  if (sum(nchar(unlist(parts), keepNA = FALSE)) < sqt_hoist_min) {
+    return(r)
+  }
+  nm <- sqt_nm(eng, "h")
+  defs <- character()
+  bad <- NULL
+  if (!is.null(r$bad)) {
+    defs <- c(defs, sprintf("coalesce(%s, FALSE) AS %sb", r$bad, nm))
+    bad <- paste0(nm, "b")
+  }
+  out <- if (r$t == "num") {
+    n <- sqt_num_cols(r)
+    defs <- c(defs, paste0(n$v, " AS ", nm))
+    if (!is.null(n$m)) {
+      defs <- c(defs, paste0(n$m, " AS ", nm, "m"))
+    }
+    x <- sql_duck_ref_num(nm, if (!is.null(n$m)) paste0(nm, "m"), bd = r$bd)
+    x
+  } else if (r$t == "chr") {
+    defs <- c(defs, paste0(r$s, " AS ", nm))
+    if (!is.null(r$raw)) {
+      defs <- c(defs, paste0(r$raw, " AS ", nm, "raw"))
+    }
+    x <- sql_duck_ref_chr(nm, raw = if (!is.null(r$raw)) paste0(nm, "raw"), wide = isTRUE(r$wide))
+    x$len <- r$len
+    x
+  } else {
+    defs <- c(defs, paste0(r$b, " AS ", nm))
+    list(t = "bool", b = nm, bad = NULL)
+  }
+  out$bad <- bad
+  cx$hoists[[length(cx$hoists) + 1L]] <- defs
+  out
+}
+
+# The relation `from` with the layers of the values a written expression
+# bound (sqt_hoist()), its constants as literals.
+sqt_layers <- function(from, cx) {
+  for (defs in cx$hoists) {
+    from$sql <- sprintf(
+      "SELECT *, %s FROM (%s) _h",
+      paste(sqt_inline(defs, cx$params), collapse = ", "),
+      from$sql
+    )
+  }
+  cx$hoists <- list()
+  from
+}
+
 sqt_finish_x <- function(eng, r, cx, from, line) {
+  if (length(cx$hoists)) {
+    from <- sqt_layers(from, cx)
+    r$from <- from
+  }
   for (k in intersect(names(r), c("v", "mc", "m", "s", "b", "bad", "raw"))) {
     if (is.character(r[[k]])) {
       r[[k]] <- sqt_inline(r[[k]], cx$params)
@@ -661,7 +767,10 @@ sqt_col_enc <- function(c) sqt_key_enc(sqt_col_val(c))
 # Filter relation `rel` by condition `e` (scope `sc`).
 sqt_filter <- function(eng, rel, e, sc, line) {
   sqt_type(e, sc)
-  x <- sqt_x(eng, e, sc, line, from = rel)
+  x <- sqt_x(eng, e, sc, line, from = rel, hoist = TRUE)
+  if (!is.null(x$from)) {
+    rel$sql <- x$from$sql
+  }
   b <- sql_duck_bool(x)
   if (is.null(b)) {
     abort_unsupported("a PROC SQL condition of this type", line)
@@ -1949,7 +2058,10 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
       if (is.null(s$type)) {
         sqt_type(it$expr, jsc)
       }
-      x <- sqt_x(eng, it$expr, jsc, line, from = J)
+      x <- sqt_x(eng, it$expr, jsc, line, from = J, hoist = TRUE)
+      if (!is.null(x$from)) {
+        J$sql <- x$from$sql
+      }
       type <- s$type %||% if (x$t == "chr") "char" else "num"
       if ((type == "char") != (x$t == "chr")) {
         abort_unsupported("a PROC SQL SELECT item whose type differs from its value", line)

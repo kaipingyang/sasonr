@@ -600,6 +600,11 @@ sql_duck_x <- function(e, cx) {
       r$wide <- TRUE
     }
   }
+  # (a long part is bound once as a column of its own where the writer's
+  # caller can add one: sql_to_duck(), sqt_hoist())
+  if (is.list(r) && !is.null(cx$hoist)) {
+    r <- cx$hoist(r)
+  }
   # (the text of a part is part of its parent's, repeated in some operators:
   # a part over the limit stops the writing at once, not after the whole
   # tree is written)
