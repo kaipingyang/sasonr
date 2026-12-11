@@ -864,17 +864,27 @@ test_that("IN, ANY and ALL compare with the whole set of subquery values at once
   expect_equal(r$work$lt$id, 3)
   expect_equal(r$work$ge$id, c(1, 2, 4, 5))
   expect_equal(r$work$ne$id, 3)
-  # a set of 1e5 values against 1e5 rows: time linear in the rows
-  n <- 1e5
-  big <- list(
-    a = tibble::tibble(id = as.numeric(seq_len(n))),
-    b = tibble::tibble(y = as.numeric(seq_len(n) * 2))
-  )
-  r <- sas_run(
-    "proc sql; create table t as select id from a where id in (select y from b) and id < all (select y from b where y > 3); quit;",
-    work = big
-  )
-  expect_equal(r$work$t$id, 2)
+  # the set is built once: four times the rows on both sides takes far less
+  # than sixteen times as long (small tables, no product of large ones)
+  skip_on_cran()
+  set_time <- function(n) {
+    big <- list(
+      a = tibble::tibble(id = as.numeric(seq_len(n))),
+      b = tibble::tibble(y = as.numeric(seq_len(n) * 2))
+    )
+    run <- function() {
+      sas_run(
+        "proc sql; create table t as select id from a where id in (select y from b) and id < all (select y from b where y > 3); quit;",
+        work = big
+      )
+    }
+    r <- run()
+    expect_equal(r$work$t$id, 2)
+    min(replicate(2, system.time(run())[["elapsed"]]))
+  }
+  t200 <- set_time(200)
+  t800 <- set_time(800)
+  expect_lt(t800 / max(t200, 0.05), 8)
 })
 
 test_that("join conditions select the pairs of rows", {
@@ -955,17 +965,33 @@ test_that("WHERE conditions on one table filter it before the join", {
     run_sql(prog("a.f = 5 and mdy(b.m, 30, 2024) < 0"), notes = TRUE),
     class = "sasonr_unsupported"
   )
-  # 1e5 x 1e5 rows with selective conditions on each table
-  n <- 1e5
-  work <- list(
-    a = tibble::tibble(x = as.numeric(seq_len(n))),
-    b = tibble::tibble(y = as.numeric(seq_len(n)))
-  )
+  # one table of 1e6 rows with a selective condition
+  n <- 1e6
   r <- sas_run(
-    "proc sql; create table t as select x, y from a, b where x < 3 and y > 99998 order by x, y; quit;",
-    work = work
+    "proc sql; create table t as select x from a where x < 3 or x > 999998 order by x; quit;",
+    work = list(a = tibble::tibble(x = as.numeric(seq_len(n))))
   )
-  expect_equal(r$work$t$x, c(1, 1, 2, 2))
+  expect_equal(r$work$t$x, c(1, 2, 999999, 1e6))
+  # a join with selective conditions on each table: four times the rows on
+  # both sides takes far less than sixteen times as long
+  skip_on_cran()
+  join_time <- function(n) {
+    work <- list(
+      a = tibble::tibble(x = as.numeric(seq_len(n))),
+      b = tibble::tibble(y = as.numeric(seq_len(n)))
+    )
+    sql <- sprintf(
+      "proc sql; create table t as select x, y from a, b where x < 3 and y > %d order by x, y; quit;",
+      n - 2
+    )
+    r <- sas_run(sql, work = work)
+    expect_equal(r$work$t$x, c(1, 1, 2, 2))
+    expect_equal(r$work$t$y, c(n - 1, n, n - 1, n))
+    min(replicate(2, system.time(sas_run(sql, work = work))[["elapsed"]]))
+  }
+  t200 <- join_time(200)
+  t800 <- join_time(800)
+  expect_lt(t800 / max(t200, 0.05), 8)
 })
 
 test_that("correlated subqueries read their enclosing row", {
