@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9002
+
 * `FINV()` returns a missing value with an "Invalid argument" note for
   probabilities from 0.999999 on, and stops with an error for arguments
   outside the range it supports (also with `sasonr.strict = FALSE`).
