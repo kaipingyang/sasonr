@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* `FINV()` returns a missing value with an "Invalid argument" note for
+  probabilities from 0.999999 on, and stops with an error for arguments
+  outside the range it supports (also with `sasonr.strict = FALSE`).
+
 ## sasonr 0.1.1.9001
 
 * PROC SQL query results now appear in the HTML output: the results page,
