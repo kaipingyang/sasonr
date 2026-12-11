@@ -1189,6 +1189,10 @@ sql_duck_cmp_trunc <- function(e, cx) {
 # DIVIDE, TRIMN, LENGTHC, HOUR, MINUTE, SECOND, BOR, BXOR, BNOT, BLSHIFT,
 # BRSHIFT) stay on the R path so context gates and approximate NOTEs match.
 
+# The SAS day numbers of 1 March of the years 4000, 8000, 12000, 16000 and
+# 20000 (SAS has no 29 February in them).
+sql_duck_y4000 <- c(745154L, 2206123L, 3667092L, 5128061L, 6589030L)
+
 sql_duck_flat_fns <- c(
   "abs",
   "int",
@@ -1325,6 +1329,8 @@ sql_duck_call <- function(e, cx) {
     sql_duck_uncov()
   }
   args <- lapply(e$args, sql_duck_x, cx = cx)
+  # (a form may write a constant argument into its text, or not read it)
+  cx$dropped <- TRUE
   if (name != "missing") {
     do.call(sql_duck_wide, c(list(cx, toupper(name)), args))
   }
@@ -1842,13 +1848,20 @@ sql_duck_call <- function(e, cx) {
         lo_d,
         hi_d
       )
+      # (SAS has no 29 February in the years 4000, 8000, ...: the calendar
+      # date of a later day is that many days on)
+      cal_d <- sprintf(
+        "(%s + %s)",
+        safe_d,
+        paste(sprintf("CAST(floor(%s) >= %d AS INTEGER)", a$v, sql_duck_y4000), collapse = " + ")
+      )
       v <- switch(
         name,
-        year = sprintf("CAST(year(%s) AS DOUBLE)", safe_d),
-        month = sprintf("CAST(month(%s) AS DOUBLE)", safe_d),
-        day = sprintf("CAST(day(%s) AS DOUBLE)", safe_d),
+        year = sprintf("CAST(year(%s) AS DOUBLE)", cal_d),
+        month = sprintf("CAST(month(%s) AS DOUBLE)", cal_d),
+        day = sprintf("CAST(day(%s) AS DOUBLE)", cal_d),
         weekday = sprintf("CAST(dayofweek(%s) + 1 AS DOUBLE)", safe_d),
-        qtr = sprintf("CAST(quarter(%s) AS DOUBLE)", safe_d)
+        qtr = sprintf("CAST(quarter(%s) AS DOUBLE)", cal_d)
       )
       num1(a, v, bd = c(hi = 20000, lo = 1, z = 0), own_bad = bad_d)
     },
@@ -1926,7 +1939,7 @@ sql_duck_call <- function(e, cx) {
       }
       a <- need_num(args[[1]])
       not_m <- if (!is.null(a$mc)) paste0("NOT (", a$mc, ") AND ") else ""
-      dp <- sprintf("floor(%s / 86400.0)", a$v)
+      dp <- sprintf("(floor(%s / 86400.0) + 0.0)", a$v)
       bad_d <- sprintf("coalesce(%s(%2$s < -138061.0 OR %2$s > 6589335.0), FALSE)", not_m, dp)
       if (name == "datepart") {
         num1(a, dp, bd = c(hi = 6589335, lo = 1, z = 1), own_bad = bad_d)
@@ -2002,21 +2015,19 @@ sql_duck_call <- function(e, cx) {
       }
       a <- need_num(args[[1]])
       b <- need_num(args[[2]])
-      mcs <- c(a$mc, b$mc)
-      miss <- if (length(mcs)) paste0("(", paste(mcs, collapse = " OR "), ")")
-      both <- if (!is.null(miss)) paste0("NOT ", miss, " AND ") else ""
-      sa <- sprintf(
-        "CASE WHEN %1$s >= 0.0 AND %1$s < 4294967296.0 AND %1$s = trunc(%1$s) THEN CAST(%1$s AS UINTEGER) ELSE 0::UINTEGER END",
-        a$v
-      )
-      sb <- sprintf(
-        "CASE WHEN %1$s >= 0.0 AND %1$s < 4294967296.0 AND %1$s = trunc(%1$s) THEN CAST(%1$s AS UINTEGER) ELSE 0::UINTEGER END",
-        b$v
-      )
-      v <- sprintf("CAST((%s & %s) AS DOUBLE)", sa, sb)
+      # (bit32_op(): the whole parts; fn_policy$band: a missing argument, a
+      # negative one or one of 2^32 or more is a mathematical operation that
+      # could not be performed)
+      miss <- sql_duck_any_mc(list(a, b))
+      u32 <- function(x) {
+        sprintf(
+          "CASE WHEN %1$s >= 0.0 AND %1$s < 4294967296.0 THEN CAST(trunc(%1$s) AS UINTEGER) ELSE 0::UINTEGER END",
+          x
+        )
+      }
+      v <- sprintf("CAST((%s & %s) AS DOUBLE)", u32(a$v), u32(b$v))
       own <- sprintf(
-        "coalesce(%s(%2$s < 0.0 OR %2$s >= 4294967296.0 OR %2$s <> trunc(%2$s) OR %3$s < 0.0 OR %3$s >= 4294967296.0 OR %3$s <> trunc(%3$s)), FALSE)",
-        both,
+        "coalesce(%1$s < 0.0 OR %1$s >= 4294967296.0 OR %2$s < 0.0 OR %2$s >= 4294967296.0, FALSE)",
         a$v,
         b$v
       )
@@ -2026,7 +2037,7 @@ sql_duck_call <- function(e, cx) {
         mc = miss,
         m = if (!is.null(miss)) "1",
         bd = c(hi = 4294967295, lo = 1, z = 1),
-        bad = sql_duck_or(all_bad, own)
+        bad = sql_duck_or(all_bad, miss, own)
       )
     },
     # (the functions below: sql_duck_fns2())
@@ -2304,7 +2315,7 @@ sql_duck_fns2 <- function(name, args, e, cx, all_bad) {
       if (is.null(u)) {
         sql_duck_uncov()
       }
-      sql_duck_round(a, u, all_bad)
+      sql_duck_f_round(a, u, all_bad)
     },
     constant = {
       nm <- tolower(trimws(sql_duck_arg_str(e, 1L) %||% sql_duck_uncov()))
@@ -2352,7 +2363,7 @@ sql_duck_fns2 <- function(name, args, e, cx, all_bad) {
         sql_duck_uncov()
       }
       a <- need_num(args[[1]])
-      sql_duck_num_res(sql_duck_pnorm(a$v), list(a), all_bad, c(hi = 1, lo = 0, z = 1))
+      sql_duck_num_res(sql_duck_f_pnorm(a$v), list(a), all_bad, c(hi = 1, lo = 0, z = 1))
     },
     compbl = {
       if (na != 1L) {
@@ -2367,7 +2378,7 @@ sql_duck_fns2 <- function(name, args, e, cx, all_bad) {
         bad = all_bad
       )
     },
-    compress = sql_duck_compress(args, e, cx, all_bad),
+    compress = sql_duck_f_compress(args, e, cx, all_bad),
     right = {
       if (na != 1L) {
         sql_duck_uncov()
@@ -2463,7 +2474,7 @@ sql_duck_fns2 <- function(name, args, e, cx, all_bad) {
         bad = sql_duck_or(all_bad, sprintf("(%s = '')", f))
       )
     },
-    find = sql_duck_find(args, e, cx, all_bad),
+    find = sql_duck_f_find(args, e, cx, all_bad),
     indexc = {
       if (na < 2L) {
         sql_duck_uncov()
@@ -2557,7 +2568,7 @@ sql_duck_fns2 <- function(name, args, e, cx, all_bad) {
       )
     },
     scan = ,
-    countw = sql_duck_scan(name, args, e, cx, all_bad),
+    countw = sql_duck_f_scan(name, args, e, cx, all_bad),
     count = {
       if (!na %in% c(2L, 3L)) {
         sql_duck_uncov()
@@ -2658,7 +2669,7 @@ sql_duck_fns2 <- function(name, args, e, cx, all_bad) {
 # result of a negative x is -0); x itself when |q| >= 2^52.  A unit of 0 or
 # less is an invalid argument (a message on every row); the rows the
 # function layer does not support fail loud.
-sql_duck_round <- function(a, u, bad) {
+sql_duck_f_round <- function(a, u, bad) {
   if (!is.finite(u) || (u > 0 && u < 2.2250738585072014e-308)) {
     sql_duck_uncov()
   }
@@ -2745,7 +2756,7 @@ sql_duck_round <- function(a, u, bad) {
 # PROBNORM(x): the standard normal distribution function as computed by
 # pnorm() (Cody's rational approximations, W. J. Cody 1993, as in R's
 # pnorm_both() for the lower tail), written out for number expression `x`.
-sql_duck_pnorm <- function(x) {
+sql_duck_f_pnorm <- function(x) {
   d <- sql_duck_dbl
   ac <- c(
     2.2352520354606839287,
@@ -2856,7 +2867,7 @@ sql_duck_pnorm <- function(x) {
 # constant list and of the classes of constant modifiers are removed (K: kept;
 # I: either case; T: trailing blanks of the list removed first); a list that
 # is a column without modifiers is removed by translate().
-sql_duck_compress <- function(args, e, cx, all_bad) {
+sql_duck_f_compress <- function(args, e, cx, all_bad) {
   na <- length(args)
   if (na > 3L) {
     sql_duck_uncov()
@@ -2896,7 +2907,7 @@ sql_duck_compress <- function(args, e, cx, all_bad) {
 
 # FIND(x, sub[, modifiers][, start]) (find_vec()) with constant modifiers (I,
 # T) and a constant start that is not negative.
-sql_duck_find <- function(args, e, cx, all_bad) {
+sql_duck_f_find <- function(args, e, cx, all_bad) {
   na <- length(args)
   if (!na %in% 2:4) {
     sql_duck_uncov()
@@ -2953,7 +2964,7 @@ sql_duck_find <- function(args, e, cx, all_bad) {
 # delimiters and modifiers (character classes, B, I): the words are the runs
 # of characters that are not delimiters.  An n that is missing, 0 or not an
 # integer gives a blank value (no message).
-sql_duck_scan <- function(name, args, e, cx, all_bad) {
+sql_duck_f_scan <- function(name, args, e, cx, all_bad) {
   na <- length(args)
   k0 <- if (name == "scan") 2L else 1L
   if (na < k0 || na > k0 + 2L) {
