@@ -1728,22 +1728,6 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   env
 }
 
-has_sas_line <- function(e) {
-  ln <- e$sas_line
-  length(ln) == 1L && !is.na(ln)
-}
-
-# `e` with the SAS line `line` (its message ends in "(SAS line N)", as
-# sasonr_abort() writes it); `e` itself when `line` is NULL.
-cnd_at_line <- function(e, line) {
-  if (is.null(line)) {
-    return(e)
-  }
-  e$sas_line <- line
-  e$message <- paste0(e$message, " (SAS line ", line, ")")
-  e
-}
-
 # The SAS line of the statement whose generated code made one of `calls`
 # (sys.calls() when a condition was signalled), innermost call first.
 # `stmts`: list(line, code) per statement (translate_step()).  A call found in
