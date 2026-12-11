@@ -1,0 +1,2173 @@
+# PROC SQL as one transpiler to DuckDB: sql_to_duck() -------------------------
+# A parsed PROC SQL query (R/sql_parse.R) is written as one DuckDB query.  The
+# relations of the query are SELECT texts (`rel$sql`) whose columns are:
+# - `_r`, the order of the rows (a number; the rows of the relation in
+#   ascending `_r`, unique within the relation);
+# - per column `c` of `rel$cols`: `c$v`, its value (a number, NULL when
+#   missing; a character value without trailing blanks) and `c$m`, the rank
+#   of a missing number (._ 0, . 1, .A-.Z 2-27; NULL for a number; no rank
+#   column when the column has no missing values).
+# The SQL names of the columns are unique within the statement (`q<n>`), so a
+# correlated subquery names the columns of its enclosing query directly.
+# Expressions are written by the expression writer of sql_duck_expr.R; a node
+# it does not cover, and any shape below without a SAS rule, fails loud
+# (`sasonr_unsupported` with the SAS line) before anything runs.  A row on
+# which an expression would write a log message (its `bad` condition) fails
+# loud when the statement runs.  The row order follows the rules of the
+# PROC SQL plan (joins, sorts with the heapsort order of equal keys,
+# sort_heap.R); the query ends with an explicit ORDER BY `_r`.
+
+# The transpiler state of a statement: the SQL name counter, the temporary
+# tables and registered frames it made (dropped at its end), the checks of
+# `bad` rows.
+sqt_state <- function(eng) {
+  s <- eng$sqt
+  if (is.null(s)) {
+    s <- new.env(parent = emptyenv())
+    s$n <- 0L
+    s$temps <- character()
+    s$regs <- character()
+    s$checks <- list()
+    eng$sqt <- s
+  }
+  s
+}
+
+# A new SQL name of the statement.
+sqt_nm <- function(eng, prefix = "q") {
+  s <- sqt_state(eng)
+  s$n <- s$n + 1L
+  paste0(prefix, s$n)
+}
+
+# Drop what the statement left in DuckDB.
+sqt_end <- function(eng) {
+  s <- eng$sqt
+  if (is.null(s)) {
+    return(invisible())
+  }
+  eng$sqt <- NULL
+  con <- eng$session$sql$con
+  if (is.null(con) || !DBI::dbIsValid(con)) {
+    return(invisible())
+  }
+  for (t in s$temps) {
+    try(DBI::dbExecute(con, paste0("DROP TABLE IF EXISTS ", t)), silent = TRUE)
+  }
+  for (r in s$regs) {
+    try(sql_duck_unregister(con, r, eng$session$sql), silent = TRUE)
+  }
+  invisible()
+}
+
+# Run `sql` (no parameters) and return its rows.  DuckDB's errors are SAS
+# errors where PROC SQL has one (a scalar subquery of more than one row),
+# else the statement fails loud.
+sqt_get <- function(eng, sql, line = NULL) {
+  tryCatch(
+    sql_duck_get(eng, sql),
+    error = function(e) {
+      msg <- conditionMessage(e)
+      if (grepl("More than one row returned by a subquery", msg, fixed = TRUE)) {
+        abort_runtime("Subquery evaluated to more than one row.", line)
+      }
+      if (grepl("sasonr_bad", msg, fixed = TRUE)) {
+        sqt_abort_bad(line)
+      }
+      if (inherits(e, "sasonr_error") || inherits(e, "sasonr_unsupported")) {
+        stop(e)
+      }
+      abort_unsupported(
+        paste0("a PROC SQL query DuckDB does not run (", sub("\n.*", "", msg), ")"),
+        line
+      )
+    }
+  )
+}
+
+sqt_exec <- function(eng, sql, line = NULL) {
+  con <- sql_duck(eng)
+  if (length(eng$session$sql$reg_wait)) {
+    sql_duck_reg_wait(eng)
+  }
+  tryCatch(
+    DBI::dbExecute(con, sql),
+    error = function(e) {
+      msg <- conditionMessage(e)
+      if (grepl("More than one row returned by a subquery", msg, fixed = TRUE)) {
+        abort_runtime("Subquery evaluated to more than one row.", line)
+      }
+      if (grepl("sasonr_bad", msg, fixed = TRUE)) {
+        sqt_abort_bad(line)
+      }
+      abort_unsupported(
+        paste0("a PROC SQL query DuckDB does not run (", sub("\n.*", "", msg), ")"),
+        line
+      )
+    }
+  )
+}
+
+sqt_abort_bad <- function(line) {
+  abort_unsupported(
+    "a PROC SQL expression whose value writes a message on a row (a division by zero, an invalid argument, an overflow)",
+    line
+  )
+}
+
+# Materialise relation `rel` as a temporary table (its rows counted): the
+# same relation over the table.
+sqt_materialise <- function(eng, rel, line = NULL) {
+  t <- sqt_nm(eng, "sqt_t")
+  sqt_exec(eng, paste0("CREATE TEMP TABLE ", t, " AS ", rel$sql), line)
+  s <- sqt_state(eng)
+  s$temps <- c(s$temps, t)
+  rel$sql <- paste0("SELECT * FROM ", t)
+  rel$table <- t
+  rel$n <- as.double(sqt_get(eng, paste0("SELECT count(*) AS n FROM ", t), line)$n)
+  rel
+}
+
+# The number of rows of `rel` (a count query when it is not known).
+sqt_nrow <- function(eng, rel, line = NULL) {
+  if (!is.null(rel$n) && !is.na(rel$n)) {
+    return(rel$n)
+  }
+  as.double(sqt_get(eng, paste0("SELECT count(*) AS n FROM (", rel$sql, ") _c"), line)$n)
+}
+
+# Register data frame `df` for the statement; its DuckDB name.
+sqt_register <- function(eng, df) {
+  nm <- sqt_nm(eng, "sqt_f")
+  s <- eng$session$sql
+  sql_duck_register(s, sql_duck(eng), nm, df)
+  st <- sqt_state(eng)
+  st$regs <- c(st$regs, nm)
+  nm
+}
+
+# Literal text of the constants of a written expression (its parameters $k,
+# sql_duck_param()): numbers by their 17 significant digits (read back
+# exactly), character values quoted.
+sqt_inline <- function(txt, params) {
+  if (!length(params) || !any(grepl("$", txt, fixed = TRUE))) {
+    return(txt)
+  }
+  lit <- vapply(
+    params,
+    function(v) {
+      if (is.character(v)) {
+        paste0("'", gsub("'", "''", v, fixed = TRUE), "'")
+      } else if (identical(v, 0) && 1 / v < 0) {
+        "(-0.0)"
+      } else {
+        sprintf("'%.17g'", v)
+      }
+    },
+    ""
+  )
+  vapply(
+    txt,
+    function(t) {
+      if (is.na(t) || !grepl("$", t, fixed = TRUE)) {
+        return(t)
+      }
+      m <- gregexpr("\\$[0-9]+", t)
+      regmatches(t, m) <- lapply(regmatches(t, m), function(s) lit[as.integer(substring(s, 2L))])
+      t
+    },
+    "",
+    USE.NAMES = FALSE
+  )
+}
+
+# Sources ------------------------------------------------------------------------
+
+# A table of FROM (a WORK member, a SASHELP member, a DICTIONARY table or a
+# view) as a relation, with its data set options.
+sqt_table <- function(src, eng, line) {
+  name <- src$name
+  quals <- src$alias %||% src$member %||% name
+  line <- src$line %||% line
+  dict <- sql_dict_name(src$libref, name)
+  df <- NULL
+  if (!is.null(dict)) {
+    dd <- sql_dict_data(eng, dict, line)
+    d <- dd$data
+    m <- dd$meta
+    key <- paste0(".dict.", dict)
+    df <- d
+  } else if (identical(src$libref, "sashelp")) {
+    d <- sashelp_member(name, line)
+    m <- meta_from_df(d)
+    sm <- attr(d, "sashelp_meta")
+    if (!is.null(sm)) {
+      for (i in seq_len(nrow(sm))) {
+        m$len[[tolower(sm$name[i])]] <- vctrs::vec_cast(sm$length[i], integer())
+      }
+    }
+    key <- paste0(".sashelp.", name)
+    df <- d
+  } else {
+    v <- eng$session$views[[name]]
+    if (!is.null(v)) {
+      if (length(src$options)) {
+        abort_unsupported("data set options on a PROC SQL view", line)
+      }
+      rel <- sqt_query(v, eng, NULL)
+      rel$cols <- lapply(rel$cols, function(c) {
+        c$quals <- quals
+        c$tname <- name
+        c
+      })
+      rel$base <- NULL
+      rel$src <- NULL
+      rel$view <- TRUE
+      return(rel)
+    }
+    d <- get0(name, envir = eng$session$work, inherits = FALSE)
+    if (is.null(d)) {
+      abort_runtime(paste0("File WORK.", toupper(name), ".DATA does not exist."), line)
+    }
+    m <- eng$session$meta[[name]] %||% meta_from_df(d)
+    key <- name
+  }
+  o <- src$options
+  if (!is.null(o$in_var)) {
+    abort_unsupported("IN= in PROC SQL", line)
+  }
+  plan <- ds_in_plan(names(d), o, name, line, sql = TRUE)
+  vars <- plan$vars
+  out_names <- plan$names
+  e <- sql_duck_reg_entry(eng, key, unique(vars), df)
+  cols <- vector("list", length(vars))
+  sel <- "r0 AS _r"
+  for (j in seq_along(vars)) {
+    v <- vars[j]
+    info <- e$cols[[v]]
+    if (!isTRUE(info$ok)) {
+      abort_unsupported(
+        paste0(
+          "PROC SQL reading column ",
+          toupper(v),
+          " (values DuckDB does not hold as they are: control or non-UTF-8 bytes, subnormal numbers)"
+        ),
+        line
+      )
+    }
+    nm <- sqt_nm(eng)
+    char <- info$kind == "char"
+    cols[[j]] <- list(
+      id = sql_new_id(eng),
+      name = out_names[j],
+      disp = if (out_names[j] == v) (m$disp[[v]] %||% v) else out_names[j],
+      quals = quals,
+      tname = src$member %||% name,
+      type = if (char) "char" else "num",
+      len = m$len[[v]] %||% meta_default(d[[v]]),
+      format = m$formats[[v]],
+      informat = m$informats[[v]],
+      label = m$labels[[v]],
+      src_table = name,
+      v = nm,
+      m = if (!char && isTRUE(info$mc)) paste0(nm, "m"),
+      wide = char && isTRUE(info$wide)
+    )
+    sel <- c(sel, paste0("c", info$j, " AS ", nm))
+    if (!is.null(cols[[j]]$m)) {
+      sel <- c(sel, paste0("m", info$j, " AS ", nm, "m"))
+    }
+  }
+  rel <- list(
+    sql = paste0("SELECT ", paste(sel, collapse = ", "), " FROM ", e$phys),
+    cols = cols,
+    n = as.double(nrow(d)),
+    src = list(
+      name = name,
+      sortedby = m[["sortedby", exact = TRUE]],
+      sort_trusted = isTRUE(m$sort_trust) && is.null(dict) && length(o) == 0L,
+      var_of = stats::setNames(vars, vapply(cols, `[[`, "", "id"))
+    )
+  )
+  if (
+    is.null(dict) &&
+      (is.null(src$libref) || identical(tolower(src$libref), "work")) &&
+      length(o) == 0L
+  ) {
+    rel$base <- list(
+      nobs = nrow(d),
+      recl = sum(vapply(cols, function(c) as.integer(c$len), 1L)),
+      sorted = !is.null(m[["sortedby", exact = TRUE]])
+    )
+  }
+  if (!is.null(o$where)) {
+    w <- sql_from_ds_expr(o$where, rel)
+    rel <- sqt_filter(eng, rel, w, sqt_scope(rel$cols, NULL), line)
+  }
+  inobs <- eng$sql_opts$inobs
+  if (!is.null(o$firstobs) || !is.null(o$obs) || !is.null(inobs)) {
+    from <- o$firstobs %||% 1
+    to <- o$obs %||% Inf
+    cond <- c(
+      if (from > 1) sprintf("_p >= %.0f", from),
+      if (is.finite(to)) sprintf("_p <= %.0f", to)
+    )
+    inner <- paste0("SELECT *, row_number() OVER (ORDER BY _r) AS _p FROM (", rel$sql, ") _s")
+    if (length(cond)) {
+      inner <- paste0(
+        "SELECT *, row_number() OVER (ORDER BY _r) AS _p2 FROM (",
+        "SELECT * EXCLUDE (_p) FROM (",
+        inner,
+        ") _s2 WHERE ",
+        paste(cond, collapse = " AND "),
+        ") _s3"
+      )
+      pcol <- "_p2"
+    } else {
+      pcol <- "_p"
+    }
+    lim <- if (!is.null(inobs)) sprintf(" WHERE %s <= %.0f", pcol, inobs) else ""
+    rel$sql <- paste0(
+      "SELECT * EXCLUDE (",
+      if (pcol == "_p2") "_p2" else "_p",
+      ") FROM (",
+      inner,
+      ") _s4",
+      lim
+    )
+    rel$n <- NA_real_
+  }
+  rel
+}
+
+# A FROM item: a table, a query in FROM or a join.
+sqt_source <- function(src, eng, outer, line) {
+  switch(
+    src$kind,
+    table = sqt_table(src, eng, line),
+    subquery = {
+      rel <- sqt_query(src$query, eng, outer)
+      quals <- src$alias %||% character()
+      rel$cols <- lapply(rel$cols, function(c) {
+        c$quals <- quals
+        c$inline <- TRUE
+        c
+      })
+      rel$base <- NULL
+      rel$src <- NULL
+      rel
+    },
+    abort_unsupported(paste0("a PROC SQL FROM item of kind ", src$kind), line)
+  )
+}
+
+# Scopes and expressions ------------------------------------------------------------
+
+# A query level for name resolution: its columns, the SELECT items (aliases,
+# CALCULATED), whether SELECT aliases name values here (after GROUP BY, in
+# HAVING and ORDER BY) and the enclosing level.  `aggs`: the columns of the
+# summary functions of a grouped level (by sql_key()).
+sqt_scope <- function(cols, outer, items = NULL, allow_alias = FALSE) {
+  sc <- new.env(parent = emptyenv())
+  sc$cols <- cols
+  sc$names <- vapply(cols, function(c) c$name, "")
+  sc$by_id <- list2env(
+    stats::setNames(rev(cols), vapply(rev(cols), function(c) c$id, "")),
+    parent = emptyenv()
+  )
+  sc$outer <- outer
+  sc$items <- items
+  sc$allow_alias <- allow_alias
+  sc$aggs <- NULL
+  sc$used_outer <- FALSE
+  sc
+}
+
+# An R lowering context over the columns of scope `sc` (no rows): typing and
+# the SAS errors of an expression (sql_expr_type()).
+sqt_rctx <- function(sc) {
+  if (is.null(sc)) {
+    return(NULL)
+  }
+  if (!is.null(sc$rctx)) {
+    return(sc$rctx)
+  }
+  rel <- list(cols = sc$cols, data = tibble::tibble(.rows = 0L))
+  ctx <- sql_ctx(NULL, rel, sqt_rctx(sc$outer), items = sc$items, allow_alias = sc$allow_alias)
+  if (!is.null(sc$agg_cols)) {
+    ctx$aggs <- sc$agg_cols
+  }
+  sc$rctx <- ctx
+  ctx
+}
+
+# The type of `e` in scope `sc` (list(type, len)), with the SAS errors of the
+# expression; NULL when it has a subquery (typed when it is written).
+sqt_type <- function(e, sc) {
+  if (is.null(e)) {
+    return(NULL)
+  }
+  if (sql_tree_scan(e)$subq) {
+    return(NULL)
+  }
+  sql_expr_type(e, sqt_rctx(sc))
+}
+
+# The column (or SELECT item) a column reference names in scope `sc`:
+# list(col) or list(item); an enclosing query's column marks the levels
+# between as correlated.
+sqt_resolve <- function(e, sc) {
+  if (!is.null(e$id)) {
+    c <- get0(e$id, envir = sc$by_id, inherits = FALSE)
+    if (!is.null(c)) {
+      return(list(col = c))
+    }
+  }
+  hit <- sql_col_match(sc$cols, e$name, e$table, sc$names)
+  if (length(hit) > 1) {
+    abort_syntax(sql_ambiguous_msg(e, hit), e$line)
+  }
+  miss <- sql_missing_msg(e, hit)
+  if (!is.null(miss)) {
+    abort_syntax(miss, e$line)
+  }
+  if (length(hit) == 1) {
+    return(list(col = sc$cols[[hit]]))
+  }
+  if (isTRUE(sc$allow_alias) && is.null(e$table)) {
+    it <- Find(function(i) !isTRUE(i$star) && identical(i$alias, e$name), sc$items)
+    if (!is.null(it)) {
+      return(list(item = it))
+    }
+  }
+  o <- sc$outer
+  path <- list(sc)
+  while (!is.null(o)) {
+    hit <- sql_col_match(o$cols, e$name, e$table, o$names)
+    if (!is.null(attr(hit, "missing"))) {
+      abort_unsupported(
+        paste0("column ", e$name, " missing from the table ", e$table, " of an enclosing query"),
+        e$line
+      )
+    }
+    if (length(hit) > 1 && identical(attr(hit, "by"), "name")) {
+      abort_unsupported(
+        paste0("a real-name qualifier ", e$table, " of more than one table of an enclosing query"),
+        e$line
+      )
+    }
+    if (length(hit) > 1) {
+      abort_syntax(
+        paste0("Ambiguous reference, column ", e$name, " is in more than one table."),
+        e$line
+      )
+    }
+    if (length(hit) == 1) {
+      for (p in path) {
+        p$used_outer <- TRUE
+      }
+      return(list(col = o$cols[[hit]], outer = TRUE))
+    }
+    path <- c(path, list(o))
+    o <- o$outer
+  }
+  abort_syntax(
+    paste0(
+      "The following columns were not found in the contributing tables: ",
+      e$text %||% e$name,
+      "."
+    ),
+    e$line
+  )
+}
+
+# The value of column `c` for the expression writer.
+sqt_col_val <- function(c) {
+  if (identical(c$type, "char")) {
+    len <- c$len
+    known <- is.numeric(len) && length(len) == 1L && !is.na(len) && !isTRUE(c$wide)
+    x <- sql_duck_ref_chr(
+      c$v,
+      raw = if (known) sprintf("rpad(%s, %d, ' ')", c$v, as.integer(len)),
+      pad_len = if (known) as.integer(len),
+      has_blank = TRUE,
+      wide = isTRUE(c$wide)
+    )
+    x$len <- len
+    return(x)
+  }
+  sql_duck_ref_num(c$v, c$m)
+}
+
+# A writing context for the expressions of scope `sc`.
+sqt_cx <- function(eng, sc, line) {
+  cx <- new.env(parent = emptyenv())
+  cx$rcol <- NULL
+  cx$rcol_ok <- FALSE
+  cx$rcol_list <- list()
+  cx$items <- sc$items
+  cx$calc <- character()
+  cx$params <- list()
+  cx$pidx <- new.env(parent = emptyenv())
+  cx$proj <- FALSE
+  cx$single_table <- FALSE
+  cx$yearcutoff <- eng$session$options$yearcutoff %||% 1940L
+  cx$dropped <- FALSE
+  cx$depth <- 0L
+  cx$line <- line
+  cx$ref <- function(e) {
+    r <- sqt_resolve(e, sc)
+    if (!is.null(r$item)) {
+      return(sql_duck_x(r$item$expr, cx))
+    }
+    sqt_col_val(r$col)
+  }
+  cx$agg_ref <- if (!is.null(sc$aggs)) {
+    function(e) {
+      c <- sc$aggs[[sql_key(e)]]
+      if (is.null(c)) {
+        sql_duck_uncov()
+      }
+      sqt_col_val(c)
+    }
+  }
+  cx$hook <- function(e, cx) sqt_hook(e, cx, eng, sc)
+  cx$call_hook <- function(e, cx) sqt_call_hook(e, cx, eng, sc)
+  cx
+}
+
+# What an expression the writer does not cover is (the fail-loud message).
+sqt_what <- function(e) {
+  bad <- NULL
+  sql_walk(e, function(x) {
+    if (is.null(bad) && identical(x$node, "call")) {
+      bad <<- paste0(toupper(x$name), "()")
+    }
+    TRUE
+  })
+  bad %||% (e$node %||% "expression")
+}
+
+# Write expression `e` of scope `sc`: the writer's value (sql_duck_x()),
+# its constants written as literals.  `from`: the relation whose rows it is
+# evaluated on (its `bad` rows are checked there); NULL inside a subquery,
+# where a value with `bad` rows fails loud.
+sqt_x <- function(eng, e, sc, line, from = NULL) {
+  cx <- sqt_cx(eng, sc, line)
+  r <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
+  if (is.null(r)) {
+    abort_unsupported(
+      paste0("this PROC SQL expression in DuckDB (", sqt_what(e), ")"),
+      e$line %||% line
+    )
+  }
+  sqt_finish_x(eng, r, cx, from, line)
+}
+
+sqt_finish_x <- function(eng, r, cx, from, line) {
+  for (k in intersect(names(r), c("v", "mc", "m", "s", "b", "bad", "raw"))) {
+    if (is.character(r[[k]])) {
+      r[[k]] <- sqt_inline(r[[k]], cx$params)
+    }
+  }
+  if (!is.null(r$bad)) {
+    if (is.null(from)) {
+      abort_unsupported(
+        "a PROC SQL expression that may write a message on a row, in a subquery or a join condition",
+        line
+      )
+    }
+    s <- sqt_state(eng)
+    s$checks[[length(s$checks) + 1L]] <- list(from = from$sql, bad = r$bad, line = line)
+    r$bad <- NULL
+  }
+  r
+}
+
+# Run the checks of `bad` rows of the statement (one query): fail loud when a
+# row has one.
+sqt_run_checks <- function(eng, line) {
+  s <- sqt_state(eng)
+  ch <- s$checks
+  if (!length(ch)) {
+    return(invisible())
+  }
+  s$checks <- list()
+  parts <- vapply(
+    seq_along(ch),
+    function(k) {
+      sprintf(
+        "(SELECT coalesce(bool_or(%s), FALSE) FROM (%s) _k%d) AS b%d",
+        ch[[k]]$bad,
+        ch[[k]]$from,
+        k,
+        k
+      )
+    },
+    ""
+  )
+  res <- sqt_get(eng, paste0("SELECT ", paste(parts, collapse = ", ")), line)
+  hit <- which(vapply(res, function(v) isTRUE(v[1]), logical(1)))
+  if (length(hit)) {
+    sqt_abort_bad(ch[[hit[1]]]$line)
+  }
+  invisible()
+}
+
+# A number written as two columns: the value (NULL when missing) and the
+# rank of a missing value (NULL for a number; none when never missing).
+sqt_num_cols <- function(x) {
+  x <- sql_duck_num(x)
+  if (is.null(x$mc)) {
+    return(list(v = sprintf("((%s) + 0.0)", x$v), m = NULL))
+  }
+  list(
+    v = sprintf("(CASE WHEN %s THEN NULL ELSE (%s) + 0.0 END)", x$mc, x$v),
+    m = sprintf("(CASE WHEN %s THEN %s END)", x$mc, x$m)
+  )
+}
+
+# The key encoding of a value (ORDER BY, GROUP BY, DISTINCT): character
+# values by their bytes, numbers by (rank of a missing value, value) with
+# missing values first, ._ < . < .A ... < .Z, -0 = 0.
+sqt_key_enc <- function(x) {
+  if (x$t == "chr") {
+    return(x$s)
+  }
+  n <- sqt_num_cols(x)
+  if (is.null(n$m)) {
+    return(c("100", n$v))
+  }
+  c(sprintf("coalesce(%s, 100)", n$m), sprintf("coalesce(%s, 0.0)", n$v))
+}
+
+# The key encoding of column `c`.
+sqt_col_enc <- function(c) sqt_key_enc(sqt_col_val(c))
+
+# Filter relation `rel` by condition `e` (scope `sc`).
+sqt_filter <- function(eng, rel, e, sc, line) {
+  sqt_type(e, sc)
+  x <- sqt_x(eng, e, sc, line, from = rel)
+  b <- sql_duck_bool(x)
+  if (is.null(b)) {
+    abort_unsupported("a PROC SQL condition of this type", line)
+  }
+  rel$sql <- paste0("SELECT * FROM (", rel$sql, ") _w WHERE ", b)
+  rel$n <- NA_real_
+  rel
+}
+
+# Subqueries in expressions -------------------------------------------------------
+
+# The nodes the expression writer leaves to the transpiler: subqueries
+# (scalar, IN, EXISTS, ANY/ALL).  Their order of rows does not matter.
+sqt_hook <- function(e, cx, eng, sc) {
+  sub_rel <- function() {
+    sq <- e$query
+    if (identical(sq$node, "select")) {
+      sq$order <- list()
+    }
+    sqt_query(sq, eng, sc, in_expr = TRUE)
+  }
+  one_col <- function(rel) {
+    if (length(rel$cols) != 1L) {
+      abort_syntax("A subquery used as an expression must return a single column.", e$line)
+    }
+    rel$cols[[1]]
+  }
+  switch(
+    e$node,
+    subq = {
+      rel <- sub_rel()
+      c <- one_col(rel)
+      if (c$type == "char") {
+        x <- list(
+          t = "chr",
+          s = sprintf("coalesce((SELECT %s FROM (%s) _sq), '')", c$v, rel$sql),
+          wide = isTRUE(c$wide),
+          bad = NULL
+        )
+        x$len <- c$len
+        return(x)
+      }
+      vq <- sprintf("(SELECT %s FROM (%s) _sq)", c$v, rel$sql)
+      list(
+        t = "num",
+        v = sprintf("coalesce(%s, 0.0)", vq),
+        mc = sprintf("(%s IS NULL)", vq),
+        m = if (!is.null(c$m)) {
+          sprintf("coalesce((SELECT %s FROM (%s) _sq), 1)", c$m, rel$sql)
+        } else {
+          "1"
+        },
+        bad = NULL,
+        bd = sql_duck_bd_any
+      )
+    },
+    exists = {
+      rel <- sub_rel()
+      b <- sprintf("EXISTS (%s)", rel$sql)
+      list(t = "bool", b = if (isTRUE(e$negate)) sprintf("(NOT %s)", b) else b, bad = NULL)
+    },
+    in_subq = ,
+    quant = {
+      a <- sql_duck_x(e$lhs, cx)
+      rel <- sub_rel()
+      c <- one_col(rel)
+      if ((a$t == "chr") != (c$type == "char")) {
+        abort_syntax("The comparison has components that are of different data types.", e$line)
+      }
+      v <- sqt_col_val(c)
+      if (e$node == "in_subq") {
+        b <- sprintf("EXISTS (SELECT 1 FROM (%s) _si WHERE %s)", rel$sql, sql_duck_cmp(a, v, "="))
+        neg <- isTRUE(e$negate)
+      } else {
+        cmp <- sql_duck_cmp(a, v, e$op)
+        if (e$quant == "all") {
+          b <- sprintf("EXISTS (SELECT 1 FROM (%s) _si WHERE NOT %s)", rel$sql, cmp)
+          neg <- TRUE
+        } else {
+          b <- sprintf("EXISTS (SELECT 1 FROM (%s) _si WHERE %s)", rel$sql, cmp)
+          neg <- FALSE
+        }
+      }
+      list(t = "bool", b = if (neg) sprintf("(NOT %s)", b) else b, bad = a$bad)
+    },
+    sql_duck_uncov()
+  )
+}
+
+# Calls the transpiler writes itself (none yet: MONOTONIC() and PUT/INPUT
+# with formats fail loud through the writer).
+sqt_call_hook <- function(e, cx, eng, sc) {
+  if (identical(e$name, "monotonic")) {
+    abort_unsupported("MONOTONIC() in PROC SQL", e$line %||% cx$line)
+  }
+  NULL
+}
+
+# FROM and joins ------------------------------------------------------------------
+
+# The relation of the FROM clause of `q` (its column references bound, the
+# SAS ERRORs of the references raised) and the WHERE condition bound.
+sqt_from <- function(q, eng, outer, line) {
+  from <- q$from
+  if (length(from) == 0L) {
+    return(list(
+      rel = list(sql = "SELECT 1 AS _r", cols = list(), n = 1),
+      where = q$where
+    ))
+  }
+  # (the tables of each FROM item, and the ON conditions of its joins)
+  leaf <- function(src) {
+    if (identical(src$kind, "join")) {
+      return(list(join = src, lhs = leaf(src$lhs), rhs = leaf(src$rhs)))
+    }
+    list(rel = sqt_source(src, eng, outer, line))
+  }
+  trees <- lapply(from, leaf)
+  tcols <- function(t) if (is.null(t$join)) t$rel$cols else c(tcols(t$lhs), tcols(t$rhs))
+  errs <- sql_new_errs()
+  bind_tree <- function(t) {
+    if (is.null(t$join)) {
+      return(t)
+    }
+    t$lhs <- bind_tree(t$lhs)
+    t$rhs <- bind_tree(t$rhs)
+    t$on <- sql_bind_cols(t$join$on, sql_named_cols(tcols(t)), errs, "on")
+    t
+  }
+  trees <- lapply(trees, bind_tree)
+  cols <- sql_named_cols(vctrs::list_unchop(
+    lapply(trees, tcols),
+    ptype = list(),
+    name_spec = rlang::zap()
+  ))
+  sql_check_refs(q, cols, errs)
+  where <- sql_bind_cols(q$where, cols, errs, "where")
+  clause <- vapply(errs$msgs, `[[`, "", "clause")
+  rank <- match(clause, c("on", "select", "where", "group by", "having", "order by"))
+  errs$msgs <- errs$msgs[order(rank, seq_along(clause))]
+  sql_raise_errs(errs, q, sqt_rctx(outer))
+  refs <- sql_join_query_refs(q, cols, where)
+  if (length(trees) == 1L && is.null(trees[[1]]$join)) {
+    return(list(rel = trees[[1]]$rel, where = where))
+  }
+  if (length(trees) == 1L) {
+    t <- trees[[1]]
+    if (!is.null(t$lhs$join) || !is.null(t$rhs$join)) {
+      abort_unsupported("a PROC SQL join of three tables or more", line)
+    }
+    rel <- sqt_join(eng, t$lhs$rel, t$rhs$rel, t$join$type, sql_conjuncts(t$on), refs, outer, line)
+    rel$unknown <- rel$unknown %||% t$lhs$rel$unknown %||% t$rhs$rel$unknown
+    return(list(rel = rel, where = where))
+  }
+  if (length(trees) == 2L && is.null(trees[[1]]$join) && is.null(trees[[2]]$join)) {
+    # a comma join: the equality conjuncts of WHERE between the two tables
+    # are its keys
+    rel <- sqt_join(
+      eng,
+      trees[[1]]$rel,
+      trees[[2]]$rel,
+      "comma",
+      sql_conjuncts(where),
+      refs,
+      outer,
+      line
+    )
+    rel$unknown <- rel$unknown %||% trees[[1]]$rel$unknown %||% trees[[2]]$rel$unknown
+    return(list(rel = rel, where = where))
+  }
+  abort_unsupported("a PROC SQL join of three tables or more", line)
+}
+
+# Which side's columns an expression reads: "l", "r", "lr", "" (constants),
+# or NA (a subquery or an enclosing query's column).
+sqt_side <- function(e, lids, rids) {
+  s <- character()
+  ok <- TRUE
+  sql_walk(e, function(x) {
+    if (x$node %in% c("subq", "exists", "in_subq", "quant", "calc")) {
+      ok <<- FALSE
+      return(FALSE)
+    }
+    if (x$node == "col") {
+      if (!is.null(x$id) && x$id %in% lids) {
+        s <<- union(s, "l")
+      } else if (!is.null(x$id) && x$id %in% rids) {
+        s <<- union(s, "r")
+      } else {
+        ok <<- FALSE
+      }
+    }
+    TRUE
+  })
+  if (!ok) {
+    return(NA_character_)
+  }
+  paste(sort(s), collapse = "")
+}
+
+# A relation-like list for the static join order rules of sql_join_order.R:
+# its columns, base table, sort information and number of rows.
+sqt_rule_rel <- function(eng, rel, line) {
+  n <- if (!is.null(rel$base) && is.null(rel$filtered)) rel$base$nobs else sqt_nrow(eng, rel, line)
+  list(
+    cols = rel$cols,
+    base = rel$base,
+    src = rel$src,
+    data = tibble::tibble(.rows = as.integer(n))
+  )
+}
+
+# Join relations `l` and `r` (`type`: inner, left, right, full, cross, or
+# "comma": a comma join whose WHERE conjuncts are `conds`).  The rows get the
+# order of PROC SQL's plan: a hash join (inner equality join; the larger
+# table probes), a merge join (LEFT JOIN, or an inner join of two tables
+# sorted by the keys), a nested loop (no equality keys); an order the rules do
+# not decide is `unknown` (the statement fails loud unless ORDER BY decides
+# every row).
+sqt_join <- function(eng, l, r, type, conds, refs, outer, line) {
+  lids <- vapply(l$cols, `[[`, "", "id")
+  rids <- vapply(r$cols, `[[`, "", "id")
+  cols <- c(l$cols, r$cols)
+  sc <- sqt_scope(cols, outer)
+  lsc <- sqt_scope(l$cols, outer)
+  rsc <- sqt_scope(r$cols, outer)
+  for (cnd in conds) {
+    if (type != "comma") sqt_type(cnd, sc)
+  }
+  # equality keys: `a = b`, a of one table, b of the other
+  keys <- list()
+  rest <- list()
+  for (cnd in conds) {
+    if (identical(cnd$node, "compare") && identical(cnd$op, "=") && !isTRUE(cnd$colon)) {
+      sl <- sqt_side(cnd$lhs, lids, rids)
+      sr <- sqt_side(cnd$rhs, lids, rids)
+      if (identical(sl, "l") && identical(sr, "r")) {
+        keys[[length(keys) + 1L]] <- list(l = cnd$lhs, r = cnd$rhs)
+        next
+      }
+      if (identical(sl, "r") && identical(sr, "l")) {
+        keys[[length(keys) + 1L]] <- list(l = cnd$rhs, r = cnd$lhs)
+        next
+      }
+    }
+    rest[[length(rest) + 1L]] <- cnd
+  }
+  jt <- if (type %in% c("comma", "cross")) "inner" else type
+  if (type == "cross" && length(conds)) {
+    abort_unsupported("a PROC SQL CROSS JOIN with a condition", line)
+  }
+  lsel <- unlist(lapply(l$cols, function(c) {
+    c(paste0("_l.", c$v), if (!is.null(c$m)) paste0("_l.", c$m))
+  }))
+  rsel <- unlist(lapply(r$cols, function(c) {
+    c(paste0("_rr.", c$v), if (!is.null(c$m)) paste0("_rr.", c$m))
+  }))
+  sel <- paste(c(lsel, rsel), collapse = ", ")
+  if (!nzchar(sel)) {
+    sel <- "1 AS _one"
+  }
+  key_eq <- character()
+  for (i in seq_along(keys)) {
+    kl <- sqt_x(eng, keys[[i]]$l, lsc, line, from = l)
+    kr <- sqt_x(eng, keys[[i]]$r, rsc, line, from = r)
+    if ((kl$t == "chr") != (kr$t == "chr")) {
+      abort_syntax(
+        "Expression using equals (=) has components that are of different data types.",
+        line
+      )
+    }
+    keys[[i]]$xl <- kl
+    keys[[i]]$xr <- kr
+    key_eq <- c(key_eq, sql_duck_cmp(kl, kr, "="))
+  }
+  # (the ON conditions that are not keys: part of an outer join's condition;
+  # of an inner join, a filter after the join, which keeps its order)
+  on_rest <- if (type == "comma") {
+    character()
+  } else {
+    vapply(
+      rest,
+      function(cnd) {
+        x <- sqt_x(eng, cnd, sc, line)
+        sql_duck_bool(x) %||% abort_unsupported("a PROC SQL ON condition of this type", line)
+      },
+      ""
+    )
+  }
+  ltxt <- paste0("(", l$sql, ") _l")
+  rtxt <- paste0("(", r$sql, ") _rr")
+  lr <- sqt_rule_rel(eng, l, line)
+  rr <- sqt_rule_rel(eng, r, line)
+  lctx <- sqt_rctx(lsc)
+  rctx <- sqt_rctx(rsc)
+  key_cols <- vapply(keys, function(k) identical(k$l$node, "col") && identical(k$r$node, "col"), NA)
+  unknown <- NULL
+  if (length(keys)) {
+    if (jt == "inner") {
+      sorted_by <- function(rel, rrel, side) {
+        if (!all(key_cols) || !sql_join_sorted(rrel)) {
+          return(FALSE)
+        }
+        sb <- rrel$src$sortedby
+        if (
+          is.null(sb$vars) || length(keys) > length(sb$vars) || any(sb$descending[seq_along(keys)])
+        ) {
+          return(FALSE)
+        }
+        nm <- vapply(
+          keys,
+          function(k) {
+            id <- k[[side]]$id %||% ""
+            v <- rrel$src$var_of[[id]] %||% NA_character_
+            tolower(v)
+          },
+          ""
+        )
+        identical(nm, tolower(sb$vars[seq_along(keys)]))
+      }
+      if (sorted_by(l, lr, "l") && sorted_by(r, rr, "r")) {
+        return(sqt_merge_join(
+          eng,
+          l,
+          r,
+          keys,
+          on_rest,
+          "inner",
+          lr,
+          rr,
+          refs,
+          conds,
+          lctx,
+          rctx,
+          sel,
+          line
+        ))
+      }
+      st <- sql_eqjoin_inner_static(
+        lr,
+        rr,
+        refs,
+        if (type == "comma") list() else conds,
+        lctx,
+        rctx
+      )
+      if (!isTRUE(st$known)) {
+        unknown <- st$why
+        st$probe <- "l"
+      }
+      p <- if (st$probe == "l") "_l" else "_rr"
+      h <- if (st$probe == "l") "_rr" else "_l"
+      inner <- sprintf(
+        "SELECT %s, %s._r AS _pr, %s._r AS _hr, min(%s._r) OVER (PARTITION BY %s._r) AS _hf FROM %s JOIN %s ON %s",
+        sel,
+        p,
+        h,
+        h,
+        p,
+        ltxt,
+        rtxt,
+        paste(key_eq, collapse = " AND ")
+      )
+      w <- if (length(on_rest)) paste0(" WHERE ", paste(on_rest, collapse = " AND ")) else ""
+      sql <- sprintf(
+        "SELECT * EXCLUDE (_pr, _hr, _hf), row_number() OVER (ORDER BY _pr, (_hr <> _hf), _hr DESC) AS _r FROM (%s) _j%s",
+        inner,
+        w
+      )
+      return(list(sql = sql, cols = cols, n = NA_real_, unknown = unknown))
+    }
+    if (jt == "left") {
+      return(sqt_merge_join(
+        eng,
+        l,
+        r,
+        keys,
+        on_rest,
+        "left",
+        lr,
+        rr,
+        refs,
+        conds,
+        lctx,
+        rctx,
+        sel,
+        line
+      ))
+    }
+    # RIGHT / FULL: by the key when no two rows of the result have equal
+    # keys (sql_eqjoin_outer_order())
+    st <- sql_eqjoin_outer_static(lr, rr, key_cols)
+    on <- paste(c(key_eq, on_rest), collapse = " AND ")
+    jk <- if (jt == "right") "RIGHT JOIN" else "FULL JOIN"
+    enc <- unlist(lapply(keys, function(k) {
+      el <- sqt_key_enc(k$xl)
+      er <- sqt_key_enc(k$xr)
+      sprintf("(CASE WHEN _l._r IS NULL THEN %s ELSE %s END)", er, el)
+    }))
+    inner <- sprintf(
+      "SELECT %s, %s FROM %s %s %s ON %s",
+      sel,
+      paste(sprintf("%s AS _k%d", enc, seq_along(enc)), collapse = ", "),
+      ltxt,
+      jk,
+      rtxt,
+      on
+    )
+    kn <- paste0("_k", seq_along(enc))
+    if (!isTRUE(st$known)) {
+      unknown <- st$why
+    } else {
+      dup <- sqt_get(
+        eng,
+        sprintf(
+          "SELECT count(*) AS n, count(DISTINCT (%s)) AS d FROM (%s) _d",
+          paste(kn, collapse = ", "),
+          inner
+        ),
+        line
+      )
+      if (dup$n[1] != dup$d[1]) {
+        unknown <- sql_eqjoin_why_equal_keys
+      }
+    }
+    sql <- sprintf(
+      "SELECT * EXCLUDE (%s), row_number() OVER (ORDER BY %s) AS _r FROM (%s) _j",
+      paste(kn, collapse = ", "),
+      paste(kn, collapse = ", "),
+      inner
+    )
+    return(list(sql = sql, cols = cols, n = NA_real_, unknown = unknown))
+  }
+  # no equality keys: a nested loop
+  on <- if (length(on_rest)) paste(on_rest, collapse = " AND ") else "TRUE"
+  if (jt == "left") {
+    sql <- sprintf(
+      "SELECT %s, row_number() OVER (ORDER BY (_rr._r IS NULL), _rr._r, _l._r) AS _r FROM %s LEFT JOIN %s ON %s",
+      sel,
+      ltxt,
+      rtxt,
+      on
+    )
+    return(list(sql = sql, cols = cols, n = NA_real_))
+  }
+  if (jt == "right") {
+    sql <- sprintf(
+      "SELECT %s, row_number() OVER (ORDER BY (_l._r IS NULL), _l._r, _rr._r) AS _r FROM %s RIGHT JOIN %s ON %s",
+      sel,
+      ltxt,
+      rtxt,
+      on
+    )
+    return(list(sql = sql, cols = cols, n = NA_real_))
+  }
+  if (jt == "full") {
+    abort_unsupported("a PROC SQL FULL JOIN without equality keys", line)
+  }
+  nl <- nrow(lr$data)
+  nr <- nrow(rr$data)
+  outer_l <- TRUE
+  if (nl > 1 && nr > 1) {
+    # (sql_nested_order() decides by the sizes; two pairs that order
+    # differently by each side: o = 1:2 when the left table is the outer loop)
+    st <- sql_nested_order(
+      lr,
+      rr,
+      c(1L, 2L),
+      c(2L, 1L),
+      "inner",
+      refs,
+      if (type == "comma") list() else conds,
+      lctx,
+      rctx
+    )
+    if (!isTRUE(st$known)) {
+      unknown <- st$why
+    } else {
+      outer_l <- identical(as.integer(st$o), c(1L, 2L))
+    }
+  }
+  ord <- if (outer_l) "_l._r, _rr._r" else "_rr._r, _l._r"
+  w <- if (length(on_rest)) paste0(" WHERE ", on) else ""
+  sql <- sprintf(
+    "SELECT %s, row_number() OVER (ORDER BY %s) AS _r FROM %s CROSS JOIN %s%s",
+    sel,
+    ord,
+    ltxt,
+    rtxt,
+    w
+  )
+  list(sql = sql, cols = cols, n = NA_real_, unknown = unknown)
+}
+
+# The ranks of the key `enc` (encodings, sqt_key_enc()) of the rows of `rel`
+# in their order: data frame (r = `_r`, k = dense rank of the key).
+sqt_key_ranks <- function(eng, rel, enc, line, desc = NULL) {
+  dir <- if (is.null(desc)) rep("", length(enc)) else ifelse(desc, " DESC", "")
+  sql <- sprintf(
+    "SELECT _r AS r, dense_rank() OVER (ORDER BY %s) AS k FROM (%s) _s ORDER BY _r",
+    paste0(enc, dir, collapse = ", "),
+    rel$sql
+  )
+  res <- sqt_get(eng, sql, line)
+  data.frame(r = as.double(res$r), k = as.integer(res$k))
+}
+
+# The positions of rows after PROC SQL's sort by ranks `k` (in input order):
+# rows of equal keys in heapsort order (sort_heap.R), or in input order when
+# `sorted` (the input is flagged sorted by the key); NULL when the heapsort
+# order is not known for `bytes` of sorted rows.
+sqt_sort_pos <- function(k, sorted, bytes) {
+  n <- length(k)
+  o <- order(k, method = "radix")
+  if (!sorted && n > 1L && anyDuplicated(k)) {
+    if (anyNA(bytes) || !all(vapply(bytes, sort_heap_exact, logical(1)))) {
+      return(NULL)
+    }
+    o <- sort_heap_perm_ranks(k)
+  }
+  pos <- integer(n)
+  pos[o] <- seq_len(n)
+  pos
+}
+
+# A merge join (sql_merge_left_order()): both inputs sorted by the key
+# (heapsort ties, none for an input flagged sorted by it), the rows by key,
+# within a key the right rows the outer loop, the left rows the inner one;
+# unmatched left rows at their key's place.
+sqt_merge_join <- function(
+  eng,
+  l,
+  r,
+  keys,
+  on_rest,
+  jt,
+  lr,
+  rr,
+  refs,
+  conds,
+  lctx,
+  rctx,
+  sel,
+  line
+) {
+  why <- NULL
+  key_cols <- vapply(keys, function(k) identical(k$l$node, "col") && identical(k$r$node, "col"), NA)
+  if (is.null(lr$base) || is.null(rr$base) || is.null(refs) || !isTRUE(refs$ok)) {
+    why <- "a PROC SQL outer join of a table that is not a WORK data set"
+  } else if (nrow(rr$data) != rr$base$nobs) {
+    why <- "a PROC SQL outer join of a right table that is not read whole"
+  } else if (!all(key_cols)) {
+    why <- "a PROC SQL outer join on expressions"
+  }
+  rd <- if (is.null(why)) sql_join_reads(refs$exprs, c(refs$where, conds), lr, rr, lctx, rctx)
+  if (is.null(why) && !rd$ok) {
+    why <- "a PROC SQL equality join in a query with subqueries"
+  }
+  side_bytes <- function(rel, side) {
+    sz <- sql_join_side_size(rel, side, rd)
+    if (is.null(sz) || rel$base$nobs == 0) {
+      return(NA_real_)
+    }
+    per_row <- c(sz[["hi"]], if (!rd$filtered[[side]]) sz[["lo"]]) / rel$base$nobs
+    nrow(rel$data) * per_row
+  }
+  sorted_by <- function(rrel, side) {
+    if (!all(key_cols) || !sql_join_sorted(rrel)) {
+      return(FALSE)
+    }
+    sb <- rrel$src$sortedby
+    if (is.null(sb$vars) || length(keys) > length(sb$vars) || any(sb$descending[seq_along(keys)])) {
+      return(FALSE)
+    }
+    nm <- vapply(
+      keys,
+      function(k) tolower(rrel$src$var_of[[k[[side]]$id %||% ""]] %||% NA_character_),
+      ""
+    )
+    identical(nm, tolower(sb$vars[seq_along(keys)]))
+  }
+  pl <- pr <- NULL
+  if (is.null(why)) {
+    lk <- sqt_key_ranks(eng, l, unlist(lapply(keys, function(k) sqt_key_enc(k$xl))), line)
+    rk <- sqt_key_ranks(eng, r, unlist(lapply(keys, function(k) sqt_key_enc(k$xr))), line)
+    pl <- sqt_sort_pos(lk$k, sorted_by(lr, "l"), side_bytes(lr, "l"))
+    pr <- sqt_sort_pos(rk$k, sorted_by(rr, "r"), side_bytes(rr, "r"))
+    if (is.null(pl) || is.null(pr)) {
+      why <- "a PROC SQL outer join that sorts rows of equal keys whose order is not known for their size"
+    }
+  }
+  key_eq <- vapply(keys, function(k) sql_duck_cmp(k$xl, k$xr, "="), "")
+  on <- paste(c(key_eq, if (jt == "left") on_rest), collapse = " AND ")
+  jk <- if (jt == "left") "LEFT JOIN" else "JOIN"
+  w <- if (jt != "left" && length(on_rest)) {
+    paste0(" WHERE ", paste(on_rest, collapse = " AND "))
+  } else {
+    ""
+  }
+  if (!is.null(why)) {
+    sql <- sprintf(
+      "SELECT %s, row_number() OVER (ORDER BY _l._r, _rr._r) AS _r FROM (%s) _l %s (%s) _rr ON %s%s",
+      sel,
+      l$sql,
+      jk,
+      r$sql,
+      on,
+      w
+    )
+    return(list(sql = sql, cols = c(l$cols, r$cols), n = NA_real_, unknown = why))
+  }
+  fl <- sqt_register(eng, data.frame(r = lk$r, k = lk$k, p = pl))
+  fr <- sqt_register(eng, data.frame(r = rk$r, p = pr))
+  sql <- sprintf(
+    paste0(
+      "SELECT %s, row_number() OVER (ORDER BY _lk.k, coalesce(_rk.p, 2147483647), _lk.p) AS _r ",
+      "FROM (%s) _l %s (%s) _rr ON %s JOIN %s _lk ON _l._r = _lk.r LEFT JOIN %s _rk ON _rr._r = _rk.r%s"
+    ),
+    sel,
+    l$sql,
+    jk,
+    r$sql,
+    on,
+    fl,
+    fr,
+    w
+  )
+  list(
+    sql = sql,
+    cols = c(l$cols, r$cols),
+    n = NA_real_,
+    sorted_ids = vapply(keys, function(k) k$l$id, "")
+  )
+}
+
+# Queries ----------------------------------------------------------------------------
+
+# A query (SELECT or set operation) as a relation.  `outer`: the scope of
+# the enclosing query (a subquery); `in_expr`: a subquery in an expression,
+# whose row order does not matter.
+sqt_query <- function(q, eng, outer = NULL, in_expr = FALSE) {
+  if (identical(q$node, "setop")) {
+    return(sqt_setop(q, eng, outer, in_expr))
+  }
+  sqt_select(q, eng, outer, in_expr)
+}
+
+# Columns of `rel` as a SELECT list.
+sqt_sel <- function(cols, prefix = "") {
+  unlist(lapply(cols, function(c) c(paste0(prefix, c$v), if (!is.null(c$m)) paste0(prefix, c$m))))
+}
+
+sqt_select <- function(q, eng, outer, in_expr = FALSE) {
+  line <- q$line
+  for (f in q$from) {
+    k <- if (identical(f$kind, "table")) sql_dict_name(f$libref, f$name)
+    if (!is.null(k)) sql_dict_check(q, k, f$line %||% line)
+  }
+  fw <- sqt_from(q, eng, outer, line)
+  F <- fw$rel
+  items <- sql_expand_items(q$items, list(cols = F$cols))
+  sc <- sqt_scope(F$cols, outer, items)
+  scan_all <- sql_tree_scan(c(lapply(items, `[[`, "expr"), list(fw$where, q$having)))
+  if (scan_all$mono > 0L) {
+    abort_unsupported("MONOTONIC() in PROC SQL", line)
+  }
+  shape <- sql_select_shape(q, F$cols, items = items, correlated = !is.null(outer))
+  W <- F
+  if (!is.null(fw$where)) {
+    W <- sqt_filter(eng, F, fw$where, sc, line)
+    W$filtered <- TRUE
+  }
+  J <- W
+  jsc <- sc
+  remerge <- FALSE
+  sorted_ids <- W$sorted_ids
+  if (shape$grouped) {
+    g <- sqt_group(eng, W, shape, sc, q, outer, line)
+    J <- g$rel
+    jsc <- g$sc
+    remerge <- g$remerge
+    sorted_ids <- g$sorted_ids
+  } else if (!is.null(q$having)) {
+    jsc <- sqt_scope(W$cols, outer, items, allow_alias = TRUE)
+  }
+  if (!is.null(q$having)) {
+    J <- sqt_filter(eng, J, q$having, jsc, line)
+  }
+  P <- sqt_project(eng, J, shape, jsc, q, line)
+  P$unknown <- J$unknown
+  P$remerge <- remerge
+  P$sorted_ids <- if (!is.null(sorted_ids)) sorted_ids
+  if (in_expr) {
+    if (isTRUE(q$distinct)) {
+      P <- sqt_distinct(eng, P, keep_input = TRUE)
+    }
+    return(P)
+  }
+  order <- shape$order
+  if (isTRUE(q$distinct)) {
+    P <- sqt_distinct(eng, P, keep_input = length(order) > 0L)
+    P$unknown <- NULL
+  }
+  if (length(order)) {
+    P <- sqt_order(eng, P, order, J, jsc, shape, q, W, line)
+  } else if (shape$grouped && !remerge) {
+    P$unknown <- NULL
+  }
+  P$cols <- lapply(P$cols, function(c) {
+    c$quals <- character()
+    c
+  })
+  P
+}
+
+# The summary functions of a grouped query (shape$aggs) and its groups: the
+# relation of the rows after grouping (one per group, or every row when the
+# query remerges) with the summary functions as hidden columns.
+sqt_group <- function(eng, W, shape, sc, q, outer, line) {
+  group <- shape$group
+  aggs <- shape$aggs
+  # group keys and group ids in key order
+  enc <- character()
+  for (g in group) {
+    sqt_type(g, sc)
+    enc <- c(enc, sqt_key_enc(sqt_x(eng, g, sc, line, from = W)))
+  }
+  wsel <- paste(c("_r", sqt_sel(W$cols)), collapse = ", ")
+  gid <- if (length(enc)) {
+    sprintf("dense_rank() OVER (ORDER BY %s)", paste(enc, collapse = ", "))
+  } else {
+    "1"
+  }
+  Wg <- list(sql = sprintf("SELECT %s, %s AS _g FROM (%s) _w", wsel, gid, W$sql), cols = W$cols)
+  Wg <- sqt_materialise(eng, Wg, line)
+  n <- Wg$n
+  G <- if (length(enc)) {
+    as.integer(sqt_get(eng, paste0("SELECT coalesce(max(_g), 0) AS g FROM ", Wg$table), line)$g)
+  } else {
+    1L
+  }
+  order_known <- sqt_group_order_known(W, group, sc)
+  duck <- character()
+  kern <- list()
+  agg_cols <- list()
+  for (k in seq_along(aggs)) {
+    a <- aggs[[k]]
+    fn <- if (a$name == "mean") "avg" else a$name
+    star <- identical(a$args[[1]]$node, "star")
+    if (star && !fn %in% c("count", "freq", "n")) {
+      abort_syntax(paste0("'*' is not valid in ", toupper(a$name), "()"), a$line)
+    }
+    sql_stat_gate(fn, line)
+    if (isTRUE(a$distinct) && fn %in% c("median", "nmiss", "sumwgt")) {
+      abort_unsupported(paste0("PROC SQL ", toupper(fn), "(DISTINCT ...)"), line)
+    }
+    x <- if (!star) sqt_x(eng, a$args[[1]], sc, line, from = W)
+    chr <- !is.null(x) && x$t == "chr"
+    if (chr && !fn %in% c("count", "freq", "n", "nmiss", "min", "max")) {
+      abort_syntax(
+        paste0("The ", toupper(fn), " summary function requires a numeric argument."),
+        a$line
+      )
+    }
+    nm <- sqt_nm(eng)
+    d <- if (isTRUE(a$distinct)) "DISTINCT " else ""
+    xv <- if (!star && !chr) sqt_num_cols(x)$v
+    xs <- if (chr) sprintf("(CASE WHEN %s <> '' THEN %s END)", x$s, x$s)
+    arg <- xs %||% xv
+    type <- if (chr && fn %in% c("min", "max")) "char" else "num"
+    col <- list(
+      id = sql_new_id(eng, ".a"),
+      name = nm,
+      disp = nm,
+      quals = character(),
+      type = type,
+      len = if (type == "char") (sql_shape_agg_len(shape, k) %||% x$len %||% NA_integer_) else 8L,
+      hidden = TRUE,
+      v = nm,
+      m = if (type == "num") paste0(nm, "m"),
+      wide = chr && isTRUE(x$wide)
+    )
+    zero_one <- n == 0 && !length(group)
+    if (fn %in% c("count", "freq", "n")) {
+      duck <- c(
+        duck,
+        paste0(if (star) "count(*)" else sprintf("count(%s%s)", d, arg), "::DOUBLE AS ", nm)
+      )
+    } else if (fn == "nmiss") {
+      duck <- c(duck, sprintf("(count(*) - count(%s))::DOUBLE AS %s", arg, nm))
+    } else if (fn %in% c("min", "max")) {
+      duck <- c(duck, sprintf("%s(%s) AS %s", fn, arg, nm))
+    } else if (fn == "range") {
+      duck <- c(duck, sprintf("(max(%s) - min(%s)) AS %s", arg, arg, nm))
+    } else if (fn == "sumwgt") {
+      duck <- c(
+        duck,
+        sprintf(
+          "(CASE WHEN count(%s) = 0 THEN NULL ELSE count(%s) END)::DOUBLE AS %s",
+          arg,
+          arg,
+          nm
+        )
+      )
+    } else if (fn %in% c(sql_moment_fns, "median")) {
+      kern[[length(kern) + 1L]] <- list(
+        fn = fn,
+        arg = arg,
+        nm = nm,
+        distinct = isTRUE(a$distinct),
+        zero = zero_one && fn == "median" && is.null(outer)
+      )
+    } else {
+      abort_unsupported(paste0("PROC SQL summary function ", toupper(fn), "()"), line)
+    }
+    agg_cols[[names(aggs)[k]]] <- col
+  }
+  A <- sprintf(
+    "SELECT %s AS _g%s FROM %s%s",
+    if (length(enc)) "_g" else "1",
+    if (length(duck)) paste0(", ", paste(duck, collapse = ", ")) else "",
+    Wg$table,
+    if (length(enc)) " GROUP BY _g" else ""
+  )
+  kcols <- character()
+  if (length(kern)) {
+    # the moments and MEDIAN: the exact kernels (stats_exact.R) over the
+    # values of each group in the order the rows are read
+    vals <- sqt_get(
+      eng,
+      sprintf(
+        "SELECT _g, %s FROM %s ORDER BY _g, _r",
+        paste(
+          sprintf("(%s)::DOUBLE AS a%d", vapply(kern, `[[`, "", "arg"), seq_along(kern)),
+          collapse = ", "
+        ),
+        Wg$table
+      ),
+      line
+    )
+    gidv <- as.integer(vals[["_g"]])
+    out <- list(g = seq_len(G))
+    for (j in seq_along(kern)) {
+      kk <- kern[[j]]
+      v <- as.double(vals[[paste0("a", j)]])
+      r <- if (kk$fn == "median") {
+        if (any(v %in% 0 & 1 / v < 0) && any(v %in% 0 & 1 / v > 0)) {
+          abort_unsupported(
+            "PROC SQL MEDIAN() of 0 for data that contain both 0 and -0 (sign of the result not determined)",
+            line
+          )
+        }
+        sql_r_median(v, gidv, G)
+      } else {
+        sql_r_moment(kk$fn, v, gidv, G, order_known && !kk$distinct, kk$distinct, line)
+      }
+      if (isTRUE(kk$zero)) {
+        r <- 0
+      }
+      out[[kk$nm]] <- if (length(r) == G) r else rep(r, G)
+    }
+    fr <- sqt_register(eng, vctrs::new_data_frame(out, n = G))
+    A <- sprintf(
+      "SELECT _a.*, %s FROM (%s) _a LEFT JOIN %s _kf ON _a._g = _kf.g",
+      paste(paste0("_kf.", vapply(kern, `[[`, "", "nm")), collapse = ", "),
+      A,
+      fr
+    )
+  }
+  # the summary columns: numbers with the rank of a missing value
+  asel <- unlist(lapply(agg_cols, function(c) {
+    if (c$type == "char") {
+      sprintf("coalesce(_A.%s, '') AS %s", c$v, c$v)
+    } else {
+      c(sprintf("_A.%s", c$v), sprintf("(CASE WHEN _A.%s IS NULL THEN 1 END) AS %s", c$v, c$m))
+    }
+  }))
+  # the detail columns (missing values where a query of no rows gives its
+  # one row)
+  dsel <- unlist(lapply(W$cols, function(c) {
+    if (c$type == "char") {
+      sprintf("coalesce(_W.%s, '') AS %s", c$v, c$v)
+    } else {
+      c(
+        sprintf("_W.%s", c$v),
+        sprintf(
+          "(CASE WHEN _W._r IS NULL THEN 1 ELSE %s END) AS %s",
+          if (is.null(c$m)) "NULL" else paste0("_W.", c$m),
+          paste0(c$v, "m")
+        )
+      )
+    }
+  }))
+  dcols <- lapply(W$cols, function(c) {
+    if (c$type != "char") {
+      c$m <- paste0(c$v, "m")
+    }
+    c
+  })
+  remerge <- shape$remerge
+  sorted_ids <- NULL
+  unknown <- W$unknown
+  if (!remerge) {
+    sql <- sprintf(
+      "SELECT %s, _A._g AS _r FROM (%s) _A LEFT JOIN (SELECT * FROM %s QUALIFY row_number() OVER (PARTITION BY _g ORDER BY _r) = 1) _W ON _A._g = _W._g",
+      paste(c(dsel, asel), collapse = ", "),
+      A,
+      Wg$table
+    )
+    unknown <- NULL
+  } else {
+    sql_msg(eng, "sql.remerge")
+    if (!length(enc)) {
+      ord <- "_W._r"
+    } else {
+      sorted_in <- order_known
+      if (sorted_in) {
+        ord <- "_W._g, _W._r"
+      } else {
+        # the rows sorted by the group keys: heapsort ties (sort_heap.R)
+        ks <- sqt_get(eng, paste0("SELECT _r, _g FROM ", Wg$table, " ORDER BY _r"), line)
+        bytes <- n * sql_shape_row_width(shape)
+        if (sort_heap_exact(bytes) || !anyDuplicated(ks[["_g"]])) {
+          o <- sort_heap_perm_ranks(as.integer(ks[["_g"]]))
+          pos <- integer(length(o))
+          pos[o] <- seq_along(o)
+          fp <- sqt_register(eng, data.frame(r = as.double(ks[["_r"]]), p = pos))
+          Wg$sql <- sprintf(
+            "SELECT _x.*, _p.p AS _hp FROM %s _x JOIN %s _p ON _x._r = _p.r",
+            Wg$table,
+            fp
+          )
+          ord <- "_W._hp"
+        } else {
+          ord <- "_W._g, _W._r"
+          tab <- tabulate(as.integer(ks[["_g"]]))
+          if (any(tab >= 3L)) {
+            unknown <- "a PROC SQL query that remerges a group of three rows or more"
+            # (the rows of such a group may all be equal: sqt_fetch())
+            unknown_remerge <- TRUE
+          }
+        }
+      }
+      gids <- vapply(group, sqt_col_id, "", sc = sc)
+      if (!anyNA(gids)) {
+        sorted_ids <- unname(gids)
+      }
+    }
+    wsrc <- if (is.null(Wg$sql) || identical(Wg$sql, paste0("SELECT * FROM ", Wg$table))) {
+      Wg$table
+    } else {
+      paste0("(", Wg$sql, ")")
+    }
+    sql <- sprintf(
+      "SELECT %s, row_number() OVER (ORDER BY %s) AS _r FROM (%s) _A %s %s _W ON %s",
+      paste(c(dsel, asel), collapse = ", "),
+      if (!length(enc)) "_W._r NULLS FIRST" else ord,
+      A,
+      if (!length(enc)) "LEFT JOIN" else "JOIN",
+      wsrc,
+      if (!length(enc)) "TRUE" else "_A._g = _W._g"
+    )
+  }
+  cols <- c(dcols, unname(agg_cols))
+  gsc <- sqt_scope(cols, outer, shape$items, allow_alias = TRUE)
+  gsc$aggs <- agg_cols
+  gsc$agg_cols <- lapply(agg_cols, function(c) list(id = c$id))
+  list(
+    rel = list(sql = sql, cols = cols, n = NA_real_, unknown = unknown),
+    sc = gsc,
+    remerge = remerge,
+    sorted_ids = sorted_ids
+  )
+}
+
+# Does PROC SQL read the rows of each group in the order of `W`?  Without
+# GROUP BY: one table read in its order; with GROUP BY: the input flagged
+# sorted by the group columns (sql_group_order_known()).
+sqt_group_order_known <- function(W, group, sc) {
+  if (!is.null(W$unknown)) {
+    return(FALSE)
+  }
+  if (length(group) == 0L) {
+    return(TRUE)
+  }
+  sb <- W$src$sortedby
+  if (is.null(sb) || length(group) > length(sb$vars) || any(sb$descending[seq_along(group)])) {
+    return(FALSE)
+  }
+  ids <- vapply(group, sqt_col_id, "", sc = sc)
+  if (anyNA(ids)) {
+    return(FALSE)
+  }
+  identical(tolower(unname(W$src$var_of[ids])), tolower(sb$vars[seq_along(group)]))
+}
+
+# The id of the column a column reference names in scope `sc`, or NA.
+sqt_col_id <- function(e, sc) {
+  if (!identical(e$node, "col")) {
+    return(NA_character_)
+  }
+  r <- tryCatch(sqt_resolve(e, sc), error = function(err) NULL)
+  if (is.null(r$col) || isTRUE(r$outer)) NA_character_ else r$col$id
+}
+
+# The SELECT list of a query over relation `J` (scope `jsc`): the output
+# columns, and the columns of `J` kept for ORDER BY.
+sqt_project <- function(eng, J, shape, jsc, q, line) {
+  items <- shape$items
+  cols <- vector("list", length(items))
+  sel <- character()
+  for (k in seq_along(items)) {
+    it <- items[[k]]
+    s <- shape$cols[[k]]
+    nm <- sqt_nm(eng)
+    src <- if (!is.null(s$src_id)) get0(s$src_id, envir = jsc$by_id, inherits = FALSE)
+    if (!is.null(src)) {
+      type <- src$type
+      len <- s$len %||% src$len
+      sel <- c(sel, paste0(src$v, " AS ", nm))
+      m <- if (!is.null(src$m)) paste0(nm, "m")
+      if (!is.null(m)) {
+        sel <- c(sel, paste0(src$m, " AS ", m))
+      }
+      wide <- isTRUE(src$wide)
+      rule <- if (is.na(len %||% NA)) src$len_rule %||% "inner" else "fixed"
+    } else {
+      if (is.null(s$type)) {
+        sqt_type(it$expr, jsc)
+      }
+      x <- sqt_x(eng, it$expr, jsc, line, from = J)
+      type <- s$type %||% if (x$t == "chr") "char" else "num"
+      if ((type == "char") != (x$t == "chr")) {
+        abort_unsupported("a PROC SQL SELECT item whose type differs from its value", line)
+      }
+      wide <- isTRUE(x$wide)
+      m <- NULL
+      if (type == "char") {
+        sel <- c(sel, paste0(x$s, " AS ", nm))
+        len <- s$len %||% it$length %||% x$len %||% NA_integer_
+        rule <- if (!is.null(s$type)) {
+          s$len_rule
+        } else if (!is.null(x$len)) {
+          "fixed"
+        } else {
+          "inner"
+        }
+      } else {
+        n <- sqt_num_cols(x)
+        sel <- c(sel, paste0(n$v, " AS ", nm))
+        if (!is.null(n$m)) {
+          m <- paste0(nm, "m")
+          sel <- c(sel, paste0(n$m, " AS ", m))
+        }
+        len <- s$len %||% 8L
+        rule <- "fixed"
+      }
+    }
+    col <- list(
+      id = sql_new_id(eng),
+      name = s$name,
+      disp = s$disp,
+      quals = character(),
+      type = type,
+      len = len,
+      len_rule = rule,
+      v = nm,
+      m = m,
+      wide = wide
+    )
+    for (a in c("format", "informat", "label")) {
+      if (!is.null(s[[a]])) col[[a]] <- s[[a]]
+    }
+    cols[[k]] <- col
+  }
+  keep <- sqt_sel(J$cols)
+  list(
+    sql = sprintf(
+      "SELECT _r%s%s FROM (%s) _p",
+      if (length(sel)) paste0(", ", paste(sel, collapse = ", ")) else "",
+      if (length(keep)) paste0(", ", paste(keep, collapse = ", ")) else "",
+      J$sql
+    ),
+    cols = cols,
+    n = NA_real_,
+    jcols = J$cols
+  )
+}
+
+# The key encodings of the output columns of `P`.
+sqt_out_enc <- function(cols) unlist(lapply(cols, sqt_col_enc))
+
+# DISTINCT: one row of each set of equal rows; `keep_input`: the first of
+# them in input order (ORDER BY sorts later), else the rows sorted by all
+# their columns.
+sqt_distinct <- function(eng, P, keep_input) {
+  enc <- sqt_out_enc(P$cols)
+  if (!length(enc)) {
+    enc <- "1"
+  }
+  part <- paste(enc, collapse = ", ")
+  P$sql <- if (keep_input) {
+    sprintf(
+      "SELECT * FROM (%s) _d QUALIFY row_number() OVER (PARTITION BY %s ORDER BY _r) = 1",
+      P$sql,
+      part
+    )
+  } else {
+    sprintf(
+      "SELECT * EXCLUDE (_r), row_number() OVER (ORDER BY %s) AS _r FROM (SELECT * FROM (%s) _d0 QUALIFY row_number() OVER (PARTITION BY %s ORDER BY _r) = 1) _d",
+      part,
+      P$sql,
+      part
+    )
+  }
+  P$distinct <- TRUE
+  P
+}
+
+# ORDER BY: the rows of `P` sorted by the keys; rows of equal keys in the
+# order of PROC SQL's sort (heapsort ties, sort_heap.R), kept as they are
+# when the input is already sorted by the keys (a table flagged sorted by
+# them, a remerge or merge join by them).
+sqt_order <- function(eng, P, order, J, jsc, shape, q, W, line, setop = FALSE) {
+  osc <- if (!is.null(jsc)) sqt_scope(c(P$cols, jsc$cols), jsc$outer, jsc$items, allow_alias = TRUE)
+  if (!is.null(osc)) {
+    osc$aggs <- jsc$aggs
+    osc$agg_cols <- jsc$agg_cols
+    # (the output columns come first, but are not names here)
+    osc$cols <- jsc$cols
+    osc$names <- vapply(jsc$cols, function(c) c$name, "")
+  }
+  enc <- character()
+  desc <- logical()
+  hidden_w <- 0
+  key_ids <- character()
+  selected <- logical()
+  for (o in order) {
+    e <- o$expr
+    k <- sql_item_position(e, "ORDER BY")
+    if (!is.null(k) && (k < 1 || k > length(P$cols))) {
+      abort_syntax(paste0("ORDER BY item ", k, " is out of range."), e$line)
+    }
+    if (is.null(k) && identical(e$node, "col") && is.null(e$table)) {
+      hit <- which(vapply(P$cols, function(c) identical(c$name, e$name), logical(1)))
+      if (length(hit)) k <- hit[1]
+    }
+    ke <- if (!is.null(k)) {
+      key_ids <- c(
+        key_ids,
+        if (k <= length(shape$items %||% list()) && identical(shape$items[[k]]$expr$node, "col")) {
+          sqt_col_id(shape$items[[k]]$expr, jsc)
+        } else {
+          NA_character_
+        }
+      )
+      selected <- c(selected, TRUE)
+      sqt_col_enc(P$cols[[k]])
+    } else {
+      if (setop) {
+        abort_syntax("ORDER BY items of a set operation must be result columns or positions.", line)
+      }
+      sqt_type(e, osc)
+      key_ids <- c(key_ids, sqt_col_id(e, osc))
+      selected <- c(selected, FALSE)
+      hidden_w <- hidden_w + 8
+      sqt_key_enc(sqt_x(eng, e, osc, line, from = P))
+    }
+    d <- isTRUE(o$desc)
+    enc <- c(enc, ke)
+    desc <- c(desc, rep(d, length(ke)))
+  }
+  dir <- ifelse(desc, " DESC", "")
+  okey <- paste0(enc, dir, collapse = ", ")
+  finish <- function(ord_sql, P) {
+    P$sql <- sprintf(
+      "SELECT * EXCLUDE (_r), row_number() OVER (ORDER BY %s) AS _r FROM (%s) _o",
+      ord_sql,
+      P$sql
+    )
+    P
+  }
+  # already in the order of the keys (a remerge or a merge join by them)
+  ids <- P$sorted_ids
+  if (
+    !setop &&
+      !is.null(ids) &&
+      !any(desc) &&
+      length(key_ids) <= length(ids) &&
+      !anyNA(key_ids) &&
+      identical(unname(key_ids), ids[seq_along(key_ids)])
+  ) {
+    P$unknown <- NULL
+    return(P)
+  }
+  # one table flagged sorted by the keys: its order
+  if (!setop && sqt_input_sorted(W, q, order, desc, key_ids, shape)) {
+    P$unknown <- NULL
+    return(finish(paste0(okey, ", _r"), P))
+  }
+  all_enc <- sqt_out_enc(P$cols)
+  by_row <- isTRUE(P$distinct) && !any(desc) && all(selected)
+  if (by_row) {
+    P$unknown <- NULL
+    return(finish(paste(c(paste0(enc, dir), all_enc), collapse = ", "), P))
+  }
+  rk <- sqt_get(
+    eng,
+    sprintf(
+      "SELECT _r, dense_rank() OVER (ORDER BY %s) AS k, dense_rank() OVER (ORDER BY %s) AS k2 FROM (%s) _s ORDER BY _r",
+      okey,
+      paste(c(paste0(enc, dir), all_enc), collapse = ", "),
+      P$sql
+    ),
+    line
+  )
+  k <- as.integer(rk$k)
+  ties_differ <- anyDuplicated(k) > 0L && max(c(0L, rk$k2)) > max(c(0L, k))
+  if (!ties_differ) {
+    P$unknown <- NULL
+    return(finish(paste0(okey, ", _r"), P))
+  }
+  if (!is.null(P$unknown)) {
+    sql_abort_deferred(
+      "join_order",
+      paste0("the rows of ", P$unknown, " whose ORDER BY keys leave different rows equal"),
+      line
+    )
+  }
+  w <- hidden_w
+  for (c in P$cols) {
+    w <- w + if (identical(c$type, "char")) as.double(c$len %||% NA) else 8
+  }
+  if (setop || isTRUE(P$distinct) || !sort_heap_exact(length(k) * w)) {
+    strict_gate(
+      "the rows of a PROC SQL query whose ORDER BY (or GROUP BY without summary functions) keys leave different rows equal (their order; the row order may differ)",
+      line,
+      feature = "PROC SQL row order of a join or a remerge"
+    )
+    return(finish(paste0(okey, ", _r"), P))
+  }
+  o <- sort_heap_perm_ranks(k)
+  pos <- integer(length(o))
+  pos[o] <- seq_along(o)
+  fp <- sqt_register(eng, data.frame(r = as.double(rk[["_r"]]), p = pos))
+  P$sql <- sprintf(
+    "SELECT _o.* EXCLUDE (_r), _hp.p AS _r FROM (%s) _o JOIN %s _hp ON _o._r = _hp.r",
+    P$sql,
+    fp
+  )
+  P
+}
+
+# Is the one table of a query read in an order sorted by the ORDER BY keys
+# (sql_order_input_sorted())?
+sqt_input_sorted <- function(W, q, order, desc, key_ids, shape) {
+  sb <- W$src$sortedby
+  if (
+    shape$grouped ||
+      isTRUE(shape$group_order) ||
+      length(q$from) != 1L ||
+      !identical(q$from[[1]]$kind, "table") ||
+      !isTRUE(W$src$sort_trusted) ||
+      is.null(sb$vars) ||
+      isTRUE(sb$nodupkey) ||
+      isTRUE(sb$noduprec)
+  ) {
+    return(FALSE)
+  }
+  if (
+    length(order) > length(sb$vars) ||
+      any(vapply(order, function(o) isTRUE(o$desc), NA) != sb$descending[seq_along(order)])
+  ) {
+    return(FALSE)
+  }
+  if (anyNA(key_ids) || length(key_ids) != length(order)) {
+    return(FALSE)
+  }
+  identical(tolower(unname(W$src$var_of[key_ids])), tolower(sb$vars[seq_along(order)]))
+}
+
+# Set operations -------------------------------------------------------------------
+
+# A set operation: columns from sql_setop_shape(); UNION ALL and OUTER UNION
+# concatenate (left rows, then right rows); UNION, EXCEPT, INTERSECT [ALL]
+# compare rows by the SAS equality of every column (the key encoding) and
+# give them sorted by all columns.
+sqt_setop <- function(q, eng, outer, in_expr = FALSE) {
+  line <- q$line
+  a <- sqt_query(q$lhs, eng, outer)
+  b <- sqt_query(q$rhs, eng, outer)
+  shape <- sql_setop_shape(a$cols, b$cols, q)
+  if (shape$widened) {
+    sql_msg(eng, "sql.null_columns", op = toupper(q$op))
+  }
+  cols <- shape$cols
+  out <- vector("list", length(cols))
+  for (k in seq_along(cols)) {
+    c <- cols[[k]]
+    c$id <- sql_new_id(eng)
+    c$v <- sqt_nm(eng)
+    c$m <- if (c$type != "char") paste0(c$v, "m")
+    c$wide <- FALSE
+    out[[k]] <- c
+  }
+  # one branch's columns in the result's names (values, or missing values
+  # where the branch has no such column)
+  branch <- function(r, map, br) {
+    sel <- character()
+    for (k in seq_along(out)) {
+      c <- out[[k]]
+      j <- map[[k]]
+      src <- if (!is.na(j)) r$cols[[j]]
+      if (isTRUE(src$wide)) {
+        out[[k]]$wide <<- TRUE
+      }
+      if (c$type == "char") {
+        sel <- c(sel, paste0(if (is.null(src)) "''" else src$v, " AS ", c$v))
+      } else {
+        sel <- c(sel, paste0(if (is.null(src)) "CAST(NULL AS DOUBLE)" else src$v, " AS ", c$v))
+        sel <- c(
+          sel,
+          paste0(
+            if (is.null(src)) {
+              "1"
+            } else if (is.null(src$m)) {
+              "CAST(NULL AS INTEGER)"
+            } else {
+              src$m
+            },
+            " AS ",
+            c$m
+          )
+        )
+      }
+    }
+    sprintf(
+      "SELECT %s, %d AS _b, _r AS _br FROM (%s) _s%d",
+      paste(sel, collapse = ", "),
+      br,
+      r$sql,
+      br
+    )
+  }
+  sa <- branch(a, shape$amap, 1L)
+  sb <- branch(b, shape$bmap, 2L)
+  concat <- q$op == "outer union" || (q$op == "union" && isTRUE(q$all))
+  if (concat) {
+    sql <- sprintf(
+      "SELECT * EXCLUDE (_b, _br), row_number() OVER (ORDER BY _b, _br) AS _r FROM (%s UNION ALL %s) _u",
+      sa,
+      sb
+    )
+    unknown <- a$unknown %||% b$unknown
+  } else {
+    # the rows compared by their key encodings (numbers: rank of a missing
+    # value, value + 0)
+    enc_sel <- function(src_sql) {
+      parts <- unlist(lapply(seq_along(out), function(k) {
+        c <- out[[k]]
+        if (c$type == "char") {
+          sprintf("%s AS _e%d", c$v, k)
+        } else {
+          c(
+            sprintf("coalesce(%s, 100) AS _e%dm", c$m, k),
+            sprintf("coalesce(%s + 0.0, 0.0) AS _e%d", c$v, k)
+          )
+        }
+      }))
+      sprintf("SELECT %s FROM (%s) _x", paste(parts, collapse = ", "), src_sql)
+    }
+    op <- switch(q$op, union = "UNION", except = "EXCEPT", intersect = "INTERSECT")
+    all <- if (isTRUE(q$all)) " ALL" else ""
+    ecols <- unlist(lapply(seq_along(out), function(k) {
+      if (out[[k]]$type == "char") {
+        sprintf("_e%d", k)
+      } else {
+        c(sprintf("_e%dm", k), sprintf("_e%d", k))
+      }
+    }))
+    dec <- unlist(lapply(seq_along(out), function(k) {
+      c <- out[[k]]
+      if (c$type == "char") {
+        sprintf("_e%d AS %s", k, c$v)
+      } else {
+        c(
+          sprintf("(CASE WHEN _e%dm = 100 THEN _e%d END) AS %s", k, k, c$v),
+          sprintf("(CASE WHEN _e%dm < 100 THEN _e%dm END)::INTEGER AS %s", k, k, c$m)
+        )
+      }
+    }))
+    sql <- sprintf(
+      "SELECT %s, row_number() OVER (ORDER BY %s) AS _r FROM ((%s) %s%s (%s)) _u",
+      paste(dec, collapse = ", "),
+      paste(ecols, collapse = ", "),
+      enc_sel(sa),
+      op,
+      all,
+      enc_sel(sb)
+    )
+    unknown <- NULL
+  }
+  rel <- list(sql = sql, cols = out, n = NA_real_, unknown = unknown)
+  if (length(q$order) && !in_expr) {
+    rel <- sqt_order(
+      eng,
+      rel,
+      q$order,
+      NULL,
+      NULL,
+      list(items = list()),
+      q,
+      NULL,
+      line,
+      setop = TRUE
+    )
+  }
+  rel
+}
+
+# Running a query -------------------------------------------------------------------
+
+# Keep only the output columns of `rel` (and its row order).
+sqt_trim <- function(rel) {
+  sel <- sqt_sel(rel$cols)
+  rel$sql <- sprintf(
+    "SELECT _r%s FROM (%s) _t",
+    if (length(sel)) paste0(", ", paste(sel, collapse = ", ")) else "",
+    rel$sql
+  )
+  rel
+}
+
+# The rows of relation `rel` in R (the result of a query: data, columns),
+# the checks of `bad` rows run first.  A relation whose row order the rules
+# do not decide fails loud when it has rows that differ.
+sqt_fetch <- function(eng, rel, line, check = TRUE) {
+  sqt_run_checks(eng, line)
+  sel <- sqt_sel(rel$cols)
+  res <- sqt_get(
+    eng,
+    sprintf(
+      "SELECT %s FROM (%s) _f ORDER BY _r",
+      if (length(sel)) paste(sel, collapse = ", ") else "_r",
+      rel$sql
+    ),
+    line
+  )
+  n <- nrow(res)
+  if (check && !is.null(rel$unknown) && n > 1L) {
+    enc <- sqt_out_enc(rel$cols)
+    nd <- if (length(enc)) {
+      sqt_get(
+        eng,
+        sprintf(
+          "SELECT count(*) AS n FROM (SELECT DISTINCT %s FROM (%s) _u) _d",
+          paste(enc, collapse = ", "),
+          rel$sql
+        ),
+        line
+      )$n
+    } else {
+      1
+    }
+    if (nd > 1) {
+      sql_abort_deferred(
+        "join_order",
+        paste0("the rows of ", rel$unknown, " without ORDER BY"),
+        line
+      )
+    }
+  }
+  cols <- rel$cols
+  data <- vector("list", length(cols))
+  for (k in seq_along(cols)) {
+    c <- cols[[k]]
+    if (c$type == "char") {
+      s <- res[[c$v]]
+      s[is.na(s)] <- ""
+      len <- c$len
+      rule <- c$len_rule %||% "fixed"
+      if (rule %in% c("first", "max")) {
+        len <- sql_item_len_from_values(rule, s, len)
+      } else if (is.null(len) || is.na(len)) {
+        abort_unsupported(
+          "the length of a PROC SQL character column taken from the values of a query in FROM or a subquery",
+          line
+        )
+      }
+      cols[[k]]$len <- len
+      data[[k]] <- sas_as_char(s, len)
+    } else {
+      v <- as.double(res[[c$v]])
+      if (!is.null(c$m)) {
+        m <- res[[c$m]]
+        at <- which(!is.na(m))
+        if (length(at)) {
+          v[at] <- NA_real_
+          sp <- at[m[at] != 1L]
+          if (length(sp)) {
+            v[sp] <- sas_missing_vec(c("_", "", LETTERS)[m[sp] + 1L])
+          }
+        }
+      }
+      data[[k]] <- v
+    }
+  }
+  names(data) <- vapply(cols, `[[`, "", "id")
+  list(
+    data = sql_tibble(data, n),
+    cols = cols,
+    ordered = TRUE,
+    remerge = isTRUE(rel$remerge)
+  )
+}
+
+# The result of query `q` of a statement (sql_to_duck()).
+sql_to_duck <- function(eng, q, line, check = TRUE) {
+  sqt_end(eng)
+  on.exit(sqt_end(eng), add = TRUE)
+  rel <- sqt_trim(sqt_query(q, eng, NULL))
+  sqt_fetch(eng, rel, line, check = check)
+}

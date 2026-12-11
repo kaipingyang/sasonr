@@ -332,38 +332,10 @@ sql_query_ordered <- function(eng, q, line, check = TRUE) {
 # member is then flagged as unordered).
 sql_res_order_known <- function(res) isTRUE(res$ordered) && !isTRUE(res$order_ties_unknown)
 
-sql_stmt_select <- function(eng, st, plan = NULL, rows = NULL) {
+sql_stmt_select <- function(eng, st) {
   q <- st$query
-  if (is.null(plan)) {
-    # a covered SELECT statement in DuckDB waits for the query of its run
-    # (sql_duck_defer.R) instead of flushing unrelated pending statements
-    deferred <- sql_duck_defer(eng, st)
-    if (isTRUE(deferred)) {
-      return(invisible())
-    }
-    sql_duck_flush(eng)
-    planned <- attr(deferred, "plan")
-    plan <- if (!is.null(planned)) planned[[1]] else sql_duck_route(eng, st)
-  }
-  if (identical(plan$kind, "where")) {
-    eng$sql_duck_given <- rows
-    on.exit(eng$sql_duck_given <- NULL, add = TRUE)
-    q$sql_duck <- plan
-    on.exit(eng$sql_duck_pos <- NULL, add = TRUE)
-    on.exit(eng$sql_duck_vals <- NULL, add = TRUE)
-    on.exit(eng$sql_duck_ordered <- NULL, add = TRUE)
-  } else if (identical(plan$kind, "group")) {
-    q$sql_duck <- plan
-    on.exit(eng$sql_duck_ordered <- NULL, add = TRUE)
-  } else if (identical(plan$kind, "join")) {
-    eng$sql_duck_join <- plan
-    on.exit(eng$sql_duck_join <- NULL, add = TRUE)
-  } else if (identical(plan$kind, "chain")) {
-    eng$sql_duck_chain <- plan
-    on.exit(eng$sql_duck_chain <- NULL, add = TRUE)
-  }
   into <- if (q$node == "select") q$into else NULL
-  res <- sql_query_ordered(eng, q, st$line, check = !isTRUE(eng$sql_opts$noprint) || !is.null(into))
+  res <- sql_to_duck(eng, q, st$line, check = !isTRUE(eng$sql_opts$noprint) || !is.null(into))
   res <- sql_outobs(eng, res)
   n <- nrow(res$data)
   into <- if (q$node == "select") q$into else NULL
@@ -498,41 +470,11 @@ sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_tru
 
 # `plan`, `rows`: a statement deferred to the query of its run
 # (sql_duck_defer.R): its plan and the rows that query selected.
-sql_stmt_create <- function(eng, st, plan = NULL, rows = NULL) {
+sql_stmt_create <- function(eng, st) {
   q <- st$query
-  if (is.null(plan)) {
-    # a WHERE statement in DuckDB waits for the query of its run
-    # (sql_duck_defer.R); any other statement first runs those waiting
-    deferred <- sql_duck_defer(eng, st)
-    if (isTRUE(deferred)) {
-      return(invisible())
-    }
-    sql_duck_flush(eng)
-    # the one routing decision of the statement (sql_duck.R), made while it
-    # was considered for deferral when it was
-    planned <- attr(deferred, "plan")
-    plan <- if (!is.null(planned)) planned[[1]] else sql_duck_route(eng, st)
-  }
-  if (identical(plan$kind, "where")) {
-    eng$sql_duck_given <- rows
-    on.exit(eng$sql_duck_given <- NULL, add = TRUE)
-    q$sql_duck <- plan
-    on.exit(eng$sql_duck_pos <- NULL, add = TRUE)
-    on.exit(eng$sql_duck_vals <- NULL, add = TRUE)
-    on.exit(eng$sql_duck_ordered <- NULL, add = TRUE)
-  } else if (identical(plan$kind, "group")) {
-    q$sql_duck <- plan
-    on.exit(eng$sql_duck_ordered <- NULL, add = TRUE)
-  } else if (identical(plan$kind, "join")) {
-    eng$sql_duck_join <- plan
-    on.exit(eng$sql_duck_join <- NULL, add = TRUE)
-  } else if (identical(plan$kind, "chain")) {
-    eng$sql_duck_chain <- plan
-    on.exit(eng$sql_duck_chain <- NULL, add = TRUE)
-  }
-  res <- sql_query_ordered(eng, q, st$line)
+  res <- sql_to_duck(eng, q, st$line)
   remerge <- isTRUE(res$remerge)
-  known <- sql_res_order_known(res)
+  known <- TRUE
   res <- sql_outobs(eng, res)
   tb <- sql_rel_to_table(eng, res, st$line)
   tb$meta$sortedby <- NULL
@@ -543,11 +485,6 @@ sql_stmt_create <- function(eng, st, plan = NULL, rows = NULL) {
     tb$meta$sortedby <- sb
   }
   sql_store(eng, st$table, tb$data, tb$meta, ordered = known, sort_trust = TRUE)
-  if (identical(plan$kind, "where")) {
-    # (the new table's entry: its rows in the plan's root, the encoded
-    # columns it takes over from there and its lineage, sql_duck_reg_adopt())
-    sql_duck_reg_adopt(eng, st$table, plan, eng$sql_duck_pos)
-  }
   sql_msg(
     eng,
     "sql.table_created",
