@@ -1,731 +1,157 @@
-# sasonr (development version)
+# sasonr 0.1.1
 
-### New features
+This version replaces the PROC SQL engine, adds PROC RANK and makes many
+functions, formats and DATA steps faster. It contains breaking changes; read
+that section first.
 
-* PROC RANK: `TIES=MEAN`, `LOW`, `HIGH` and `DENSE`, `DESCENDING`, `GROUPS=`,
-  `FRACTION`, `PERCENT`, `NPLUS1` and `SAVAGE`, with the VAR, RANKS, BY,
-  WHERE and LABEL statements. Missing values stay as they are. The R forms
-  are `sas_proc_rank()` and `sas_rank_options()`, with the guide "PROC RANK".
-  NORMAL= fails loud.
+## Breaking changes
 
-* Breaking: PROC SQL runs every query as DuckDB SQL written from the parsed
-  statement (`sql_to_duck()`): FROM with data set options, joins, WHERE,
-  GROUP BY and HAVING, summary functions and remerging, SELECT DISTINCT,
-  ORDER BY, set operators and subqueries (scalar, IN, EXISTS, ANY and ALL,
-  correlated or not). The relational code of PROC SQL in R is gone; there
-  is no second path, so some queries that ran before now fail loud.
-  - Rows come in the order of the PROC SQL plan: equality joins, merge
-    joins, nested loops, and sorts whose rows of equal keys keep the order
-    of PROC SQL's sort.
-  - Chains of LEFT JOINs are merge joins, left deep in FROM order; an
-    intermediate result is sorted again when the next key is another
-    column. Inner joins of tables sorted by the key are merge joins in a
-    chain too.
-  - MEAN, STD, VAR, CSS, CV, STDERR, USS and MEDIAN are computed with the
-    exact kernels of sasonr over the rows of each group in the order they
-    are read; SUM in a correlated subquery is summed in that order in
-    DuckDB.
-  - PUT, INPUT, PUTN, PUTC, INPUTN and INPUTC apply their formats in R over
-    the whole column at once; a function call whose arguments are all
-    constants is evaluated once; more SAS functions have exact DuckDB forms
-    (ROUND, SCAN, COMPRESS, FIND, PROPCASE, COUNTW, TRANWRD, CAT and
-    others).
-  - Truncated comparisons (EQT, GTT ...) pad a column to its length, and in
-    join criteria compare the values without their trailing blanks.
-  - MONOTONIC() works in the WHERE clause of a query of one table.
-  - ANY and ALL with `<`, `<=`, `>` or `>=` compare with the lowest or
-    highest value of the subquery, and the WHERE conditions of one table
-    filter it before a join without keys, so neither builds a product of
-    the tables.
-  - Long expressions are written once as columns of their own, and AND/OR
-    chains are balanced, so the SQL text grows linearly with the
-    expression.
-  - What has no DuckDB form fails loud with the SAS line:
-    - MONOTONIC() in HAVING or in a query of more than one table;
-    - a join whose right operand is a join;
-    - the row order of an inner join of three tables or more, or of a
-      comma join of three tables or more, without an ORDER BY that decides
-      it (unless every input is sorted by the key);
-    - AVG(), MEAN() and the other moments in a correlated subquery (SUM,
-      COUNT, MIN and MAX work);
-    - functions without an exact form over columns (PROBIT, YRDIF, INTCK,
-      INTNX, EXIST, CAT functions with numeric column arguments);
-    - a value that would write a message on a row (division by zero, an
-      invalid argument);
-    - a column whose length comes from the values of a query in FROM or of
-      a subquery.
+* PROC SQL runs every query as DuckDB SQL written from the parsed statement.
+  The relational code of PROC SQL in R is gone and there is no second path, so
+  some queries that ran before now fail loud (see "PROC SQL" below).
+* The option `sasonr.sql_duck` is removed. Setting it has no effect.
+* PROC SQL queries without ORDER BY whose row order is not known fail loud in
+  every mode, also with `options(sasonr.strict = FALSE)`. Add ORDER BY to give
+  the rows a defined order.
+* `sas_proc_sql()` is now the procedure form of PROC SQL and takes no session:
+  `sas_proc_sql(sql, tables = list(adsl = adsl), options = sas_sql_options())`
+  returns a procedure result like `sas_proc_means()`. In a session use
+  `sas_proc_step(s, sas_proc_sql(sql))`; `sas_proc_sql(s, sql)` is removed.
+* The PROC SQL and RESET options that were accepted without effect now fail
+  loud: DOUBLE, FLOW, FEEDBACK, NOERRORSTOP, NOREMERGE, SORTMSG, NOWARNRECURS,
+  LOOPS= and UNDO_POLICY=. The default settings stay accepted.
+* A character `NA` given to a `sas_f_*()` function counts as the blank value
+  `" "`: `sas_f_upcase(NA_character_)` is `" "` and `sas_f_length(NA_character_)`
+  is 1. The value functions (`sas_concat()`, `sas_min_op()`) read it as `" "`
+  instead of `""`. A numeric `NA` stays the numeric missing value.
+* A logical `NA` is read by the type of the argument; where the two readings
+  differ (`CATS`, `LAG`) the call fails loud.
+* `sas_f_lag()` of character values starts with `" "` instead of `""`.
+* PROC SQL `ORDER BY` and `GROUP BY` no longer keep the input order of rows
+  with equal keys. Where such rows differ the query fails loud.
+* PROC SQL `UNION`, `EXCEPT`, `INTERSECT`, `DISTINCT`, `GROUP BY` and equality
+  joins compare rows by their exact values: `0.1 + 0.2` and `0.3` are no
+  longer one row.
 
-## sasonr 0.1.0.9031
+## New features
 
-* PROC SQL set operators (UNION, EXCEPT and INTERSECT, with and without ALL
-  and CORR) and SELECT DISTINCT over a join decide their rows in DuckDB.
-  A row that occurs c1 times in the first query and c2 times in the second
-  occurs max(c1 - c2, 0) times in EXCEPT ALL and min(c1, c2) times in
-  INTERSECT ALL; both give their rows sorted by every column. The output columns of every
-  set operator, OUTER UNION [CORR] included, come from the columns of the
-  two queries. EXCEPT ALL and INTERSECT ALL of rows that are equal but for
-  0 and -0 now stop with an error saying this is not supported.
+* New PROC RANK with `TIES=MEAN`, `LOW`, `HIGH` and `DENSE`, `DESCENDING`,
+  `GROUPS=`, `FRACTION`, `PERCENT`, `NPLUS1` and `SAVAGE`, and the VAR, RANKS,
+  BY, WHERE and LABEL statements. The R forms are `sas_proc_rank()` and
+  `sas_rank_options()`. `NORMAL=` fails loud.
+* Permanent libraries: `LIBNAME ref 'dir';` reads and writes `.sas7bdat`
+  members (DATA steps, PROC output data sets, PROC SQL `CREATE TABLE`), and
+  PROC COPY copies data sets between libraries. Writing needs haven 2.6.0.9000
+  or later.
+* `sas_sql_options()` gives the options of the PROC SQL statement (NOPRINT,
+  NUMBER, OUTOBS=, INOBS=, ...) as arguments.
+* The option `sasonr.precision` sets the numeric precision accepted for
+  results. For now only the default `"E0"` (exact results) is accepted.
+* The option `sasonr.duckdb_memory_limit` sets the memory limit of the DuckDB
+  database used by PROC SQL, as a number of bytes or a size such as `"2GB"`.
+  The default is the smaller of 4 GB and a quarter of the available memory.
+* PROC SORT accepts NOEQUALS for data of at most 100 KB.
+* The PROC SQL option `_METHOD` is accepted. It does not change the results.
 
-## sasonr 0.1.0.9030
+## PROC SQL
 
-Internal changes only.
+* Queries are translated to DuckDB SQL: joins, WHERE, GROUP BY and HAVING,
+  summary functions with remerging, SELECT DISTINCT, ORDER BY, set operators
+  and subqueries (scalar, IN, EXISTS, ANY and ALL, correlated or not).
+* Rows come in the order of the PROC SQL plan: equality joins, merge joins,
+  nested loops and sorts, including the order of rows with equal keys.
+* MEAN, STD, VAR, CSS, CV, STDERR, USS and MEDIAN are computed over the rows of
+  each group in the order they are read.
+* PUT, INPUT, PUTN, PUTC, INPUTN and INPUTC apply their formats over the whole
+  column at once. More SAS functions have exact forms in DuckDB (ROUND, SCAN,
+  COMPRESS, FIND, PROPCASE, COUNTW, TRANWRD, CAT and others).
+* Character columns with missing values or UTF-8 text are supported; `NA` is
+  the blank value.
+* Long expressions and long SELECT lists produce SQL that grows linearly with
+  their size.
+* What has no DuckDB form fails loud with the SAS line:
+  * MONOTONIC() in HAVING or in a query of more than one table;
+  * a join whose right operand is a join;
+  * the row order of an inner or comma join of three tables or more without an
+    ORDER BY that decides it;
+  * AVG(), MEAN() and the other moments in a correlated subquery;
+  * PROBIT, YRDIF, INTCK, INTNX, EXIST, and CAT functions with numeric column
+    arguments;
+  * a value that would write a message on a row, such as division by zero;
+  * a column whose length comes from the values of a subquery.
 
-## sasonr 0.1.0.9029
+## Improvements
 
-### New features
+* PROC SQL resolves qualified column names as documented for table aliases and
+  reports every ambiguous reference before any join is built.
+* PROC SQL `EQT`, `GTT` and the other truncated comparisons work in join
+  criteria and in WHERE.
+* Moment statistics of groups with no defined row order are approximate: strict
+  mode stops, and `options(sasonr.strict = FALSE)` computes them in row order.
+* A DATA step stopped by an error keeps an output data set that existed before
+  it, with a WARNING that it was not replaced.
+* A program passed as LATIN1 text keeps the bytes 0x80 to 0x9F as U+0080 to
+  U+009F.
+* PROC PRINT and PROC SQL listings follow the documented heading and column
+  layout in more cases; layouts that are not supported yet fail loud.
+* PROC MEANS of a data set without observations writes the NOTE "No
+  observations in data set".
+* More arguments, informats and formats of functions follow the documentation
+  at the edges (missing and extreme values, widths, date and time formats);
+  where a value is not certain the call fails loud.
 
-* PROC SQL gives rows of equal sort keys the order of its own sort (an
-  in-place heapsort) for small and for large sorted data: ORDER BY, the
-  rows of a remerged GROUP BY, and the tables of a LEFT JOIN. Between about
-  100 KB and 400 KB of sorted rows that order is not known and the query
-  fails loud as before. A remerged GROUP BY of a table sorted by the group
-  columns keeps the order of the rows within a group, and an ORDER BY by the
-  columns a remerged GROUP BY or a LEFT JOIN already sorted the rows by
-  keeps their order.
+## Performance
 
-* PROC SQL equality joins with duplicate keys have a known row order: an
-  inner join reads the larger table row by row (for one of its rows, the
-  first matching row comes first, the others in reverse order); a LEFT JOIN
-  gives the rows by key, the rows of the right table as the outer loop. Two
-  tables without equality keys join in a nested loop: an inner join loops
-  over the table that reads fewer bytes, a LEFT or RIGHT JOIN over the table
-  whose unmatched rows are dropped, with those rows appended after the loop.
-  FULL joins without equality keys, joins without equality keys of a table
-  the query reads no column from, chains of three tables or more and
-  MONOTONIC() in a remerged group of three rows or more still fail loud.
-
-* A summary query of no rows without GROUP BY gives MEDIAN 0, also when it
-  remerges (one row, the other columns missing).
-
-* PROC SORT accepts NOEQUALS for data of at most 100 KB: observations of
-  equal BY values take the order of the sort. Larger data, and NOEQUALS
-  with NODUPKEY, NODUPRECS, WHERE or data set options, fail loud.
-
-* The PROC SQL option `_METHOD` is accepted. It does not change the results;
-  the execution plan lines it adds to the log are not written.
-
-## sasonr 0.1.0.9028
-
-### Breaking changes
-
-* PROC SQL queries without ORDER BY whose row order is not known now fail
-  loud in every mode, also with `options(sasonr.strict = FALSE)`: a join
-  without equality keys, a chain of three tables or more, an equality join
-  outside the forms whose order sasonr knows, and a remerged group of three
-  rows or more. Add ORDER BY to give the rows a defined order. Rows of equal
-  ORDER BY keys still go through the strict gate.
-
-* The option `sasonr.sql_duck` is removed. PROC SQL always runs its queries
-  in DuckDB where it can; setting the option has no effect.
-
-### New features
-
-* PROC SQL runs queries over character columns with missing (`NA`) values or
-  with UTF-8 text in DuckDB. `NA` is the blank value. UTF-8 values are
-  compared, ordered and grouped by their bytes. A query with a character
-  function, `||`, LIKE, a truncated comparison, CASE or CONTAINS applied to
-  UTF-8 text is not run in DuckDB; it is evaluated in R as before, so the
-  same checks apply. A WHERE part that gives a value with a byte below the
-  blank (for example `'09'x`) is evaluated in R as before when the query only
-  chooses rows; in a query that also sorts, removes duplicates, limits or
-  computes items in DuckDB it still fails loud.
-
-* PROC SQL runs the HAVING condition and the ORDER BY of a single-table
-  grouped query in DuckDB when its summary functions are COUNT, N, FREQ,
-  NMISS, MIN or MAX.
-
-* In the WHERE clause of a single-table PROC SQL query, a part without a
-  DuckDB form (PUT, INPUT, SCAN and other functions, and operations on UTF-8
-  text) is evaluated in R over the rows of the table. DuckDB then filters
-  the rows with it.
-
-* PROC SQL sorts the rows of a single-table query with ORDER BY in DuckDB.
-
-### Bug fixes
-
-* PROC SQL `GROUP BY` of a name that is both a column of the table and a
-  SELECT alias groups by the column in every query. A grouped query with a
-  WHERE clause, data set options or `COUNT(DISTINCT ...)` grouped by the
-  aliased item before.
-
-## sasonr 0.1.0.9027
-
-Internal changes only.
-
-## sasonr 0.1.0.9026
-
-Internal changes only.
-
-## sasonr 0.1.0.9025
-
-Internal changes only.
-
-## sasonr 0.1.0.9024
-
-### Performance
-
-* PROC SQL `CREATE TABLE ... AS SELECT` statements of the shapes that run
-  in DuckDB (a WHERE over one WORK table, equality joins of two tables,
-  chains of inner and left joins) run there at every table size; small
-  tables no longer take the R path. Results and the log are unchanged.
-
-## sasonr 0.1.0.9023
-
-### Performance
-
-* A chain of PROC SQL `CREATE TABLE ... AS SELECT ... WHERE` statements,
-  each selecting from the table before, tests each statement's own
-  conditions only over the rows of the table it reads. A `sas_run()` call
-  without a session reuses the DuckDB connection of the call before.
-
-## sasonr 0.1.0.9022
-
-### Performance
-
-* PROC SQL `CREATE TABLE ... AS SELECT ... WHERE` statements run in one
-  DuckDB query get back only the rows their conditions select, and a
-  table selected from another one finds its rows there in one pass.
-  Equality inner joins in DuckDB put their rows in order in R instead of
-  sorting them in DuckDB. Results and the log are unchanged.
-
-## sasonr 0.1.0.9021
-
-### Performance
-
-* Consecutive `CREATE TABLE ... AS SELECT ... WHERE` statements in one
-  PROC SQL step run as one DuckDB query per source table. A table selected
-  from another selected table is read from the original source with the
-  conditions combined, so it is not registered again. Results, NOTEs and
-  the log are unchanged; the statements run before anything that reads
-  their results (a later step, a macro reference, an error, the end of the
-  step).
-
-## sasonr 0.1.0.9020
-
-Internal changes only.
-
-## sasonr 0.1.0.9019
-
-### New features
-
-* New option `sasonr.precision`: the numeric precision accepted for
-  results (see `?sasonr_strict`). For now only the default `"E0"`, exact
-  results, is accepted; other levels give an error.
-
-## sasonr 0.1.0.9018
-
-### Bug fixes
-
-* A data frame passed to a run and replaced by a step no longer stays in
-  memory until the run ends.
-
-### Performance
-
-* Programs with many steps run in time proportional to their number of
-  steps: a step no longer copies or lists all of WORK. A program of many
-  steps that each write a data set was slower with every step.
-
-* PROC SQL chains of two inner or left equality joins of large WORK tables,
-  and a WHERE clause after such a join (comparisons with constants, IN lists,
-  AND, OR, NOT), run in DuckDB. Results are unchanged.
-
-## sasonr 0.1.0.9017
-
-### Performance
-
-* PROC SQL joins and row selections build their result tables faster.
-
+* Many functions work on whole columns instead of row by row, among them GCD,
+  LCM, REVERSE, RANK, BYTE, WHICHN, WHICHC, CHOOSEN, CHOOSEC, GEOMEAN, HARMEAN
+  and CATX; ANY*, NOT*, COUNTC, FINDC and PROPCASE are faster on ASCII text.
+* A function called on a long column with few distinct values computes each
+  distinct combination of arguments once.
+* ORDINAL, INTNX and INTCK are faster on long vectors.
+* DATA steps with LAG or DIF under IF conditions, with a retained running
+  total, or that reset carried values in an IF-THEN DO block run over whole
+  columns.
+* Row-by-row DATA steps with many observations are faster: constant
+  expressions are computed once over the input columns, unused input variables
+  are not copied, and hash objects keep a constant lookup time.
+* Writing numbers with a fixed number of decimals is about 2.5 times faster.
+* Parsing, analysis, translation and execution take time proportional to the
+  size of the program: long DATA steps, many BY variables, arrays, long
+  DATALINES, wide data sets, many macro calls and `%DO` loops. A 432-line step
+  with about 400 OUTPUT statements went from minutes to seconds.
+* Programs with many steps no longer copy or list all of WORK for each step.
+* Each `sas_run()` starts a few milliseconds faster; sessions share one DuckDB
+  database.
 * Large data frames with character columns are read into a run and returned
-  in its result faster.
+  faster, and a data frame replaced by a step no longer stays in memory.
 
-## sasonr 0.1.0.9016
+## Bug fixes
 
-### Performance
-
-* PROC SQL inner and left equality joins of large WORK tables run in DuckDB
-  in more cases: the rows come out in their final order, the unmatched rows
-  of a LEFT JOIN included. A left join whose row order does not depend on its
-  keys no longer sorts its rows.
-
-## sasonr 0.1.0.9015
-
-### Performance
-
-* Each step is parsed without scanning the program text before it, so the
-  steps late in a long program start as fast as the early ones.
-
-## sasonr 0.1.0.9014
-
-### Performance
-
-* PROC SQL `CREATE TABLE ... AS SELECT` of large WORK tables runs in DuckDB
-  for a WHERE clause that compares columns of one table with constants and
-  for equality joins (inner and left) of two tables. Results are unchanged;
-  tables of fewer than 100,000 rows stay on the R path. Sessions share one
-  in-memory DuckDB database, so starting a session stays fast.
-
-## sasonr 0.1.0.9013
-
-### Performance
-
-* Row-by-row DATA steps that reset carried values in an IF-THEN DO block
-  (`if first.usubjid then do; base = .; locf = .; end;`, as in baseline and
-  LOCF derivations) now run over whole columns.
-
-* Steps whose arithmetic meets many missing values run faster; the
-  "Missing values were generated" NOTE is unchanged.
-
-## sasonr 0.1.0.9012
-
-### Breaking changes
-
-* Breaking: `sas_proc_sql()` is now the procedure form of PROC SQL and takes
-  no session: `sas_proc_sql(sql, tables = list(adsl = adsl), options =
-  sas_sql_options(...))` runs the statements on data frames and returns a
-  procedure result (as `sas_proc_means()` does): `sas_out()` gives the tables
-  the statements created or changed, `sas_listing()` the reports of the
-  SELECT statements, `sas_log()` the log, and the new `$macros` element the
-  macro variables they set (`INTO :`, SQLOBS, SQLRC). An ERROR stops the call
-  with an R error. In a session
-  the step is `sas_proc_step(s, sas_proc_sql(sql))`; the session-first call
-  `sas_proc_sql(s, sql)` is removed. `sas_script()` writes PROC SQL steps in
-  this form; a step with a PROC SQL option that `sas_sql_options()` does not
-  take keeps its SAS text in `sas_proc()`.
-
-* Breaking: the PROC SQL and RESET options that sasonr accepted without
-  their effect now fail loud: DOUBLE, FLOW, FEEDBACK, NOERRORSTOP, NOREMERGE,
-  SORTMSG, NOWARNRECURS, LOOPS= and UNDO_POLICY=. The defaults (NODOUBLE,
-  NOFLOW, NOFEEDBACK, ERRORSTOP, REMERGE, NOSORTMSG, WARNRECURS, EXEC) and
-  STIMER, NOSTIMER, THREADS and NOTHREADS stay accepted.
-
-### New features
-
-* New `sas_sql_options()`: the options of the PROC SQL statement (NOPRINT,
-  NUMBER, OUTOBS=, INOBS=, ...) as arguments. Procedure results have two new
-  elements, `macros` and `plan` (reserved, `NULL`).
-
-## sasonr 0.1.0.9011
-
-### Performance
-
-* PROC SQL correlated `EXISTS`, `IN` and scalar subqueries on one table that
-  match enclosing rows by equal columns are computed once for all enclosing
-  rows instead of once per row.
-
-* Small programs run faster: the R code of a translated step is laid out
-  only when it is shown (`$code`, `$translation`, `sas_script()`).
-
-## sasonr 0.1.0.9010
-
-### Bug fixes
-
-* Functions, formats and informats:
-
-  * `PRXPARSE()` numbers its pattern ids from 1 in each step; a constant
-    pattern is compiled once, so every call of the same `PRXPARSE()`
-    returns the same id (in a DO loop or on every observation).
-  * `LENGTHM()` of `REPEAT()`, `CATS()`, `CATX()`, `TRANWRD()`, `QUOTE()`
-    and `UPCASE(REPEAT())` is 32767; `PUT()` of `REPEAT()`, `CATS()`,
-    `CATX()`, `TRANWRD()` or `UPCASE(REPEAT())` with a character format's
-    default width uses that length. Other function results in these places
-    fail loud.
-  * `LGAMMA()` fails loud for arguments other than the integers up to 100,
-    0.5 and the extremes.
-  * E8601TM, IS8601TM, E8601DT and IS8601DT read a time with an hour above
-    23, minutes above 59 or seconds of 60 or more as missing without an
-    error. ANYDTTME and ANYDTDTM add such parts up (`10:61` is 11:01;
-    with AM, PM or a sign they fail loud);
-    ANYDTDTM rejects a value that ends with a period. B8601DA reads a year
-    and a month (`202403`, `2024-03`) as the first day of the month.
-    TRAILSGN rejects parentheses.
-  * YYMMD7., MMYYS7. and similar formats write a four-digit year after 9999
-    as asterisks (`****-01`); other widths fail loud for such years. E8601DN writes a special missing value as an
-    ordinary one.
-
-## sasonr 0.1.0.9009
-
-### Performance
-
-* `GCD`, `LCM`, `REVERSE`, `RANK`, `BYTE`, `WHICHN`, `WHICHC`, `CHOOSEN`,
-  `CHOOSEC`, `GEOMEAN`, `HARMEAN` and `CATX` work on whole columns instead of
-  row by row.
-
-* `ANYALPHA()` and the other `ANY*` and `NOT*` functions, `COUNTC`, `FINDC`
-  and `PROPCASE` are faster on ASCII text without missing values.
-
-## sasonr 0.1.0.9008
-
-### Bug fixes
-
-* The `LAG` queue of a character argument starts with blanks of the
-  argument's length, in row-by-row and vectorised steps alike.
-
-### Performance
-
-* DATA steps with `LAG` or `DIF` under IF conditions, and with a retained
-  running total (`total = total + x;`, optionally reset at
-  `FIRST.`), now run over whole columns.
-
-* Comparisons and conditions in row-by-row steps are cheaper.
-
-## sasonr 0.1.0.9007
-
-### Bug fixes
-
+* `PRXPARSE()` numbers its pattern ids from 1 in each step and gives the same
+  id for the same constant pattern.
+* `LENGTHM()` of `REPEAT()`, `CATS()`, `CATX()`, `TRANWRD()` and `QUOTE()` is
+  32767.
+* `CHAR`, `COMPRESS`, `FIND`, `FINDC`, `FINDW`, `SCAN`, `WEEK`, `MEAN` and
+  `SUBSTRN` give the documented results for edge arguments.
+* Vectorised calls give, row by row, what one call per row gives: `NVALID`,
+  `WEEK`, `CDF`, `PDF`, `QUANTILE`, `VERIFY` and the CAT functions.
+* The `LAG` queue of a character argument starts with blanks of the argument's
+  length.
 * Very long expressions and deeply nested IF, DO and SELECT blocks no longer
-  exhaust the R stack; nesting deeper than supported fails loud with an
-  unsupported-feature error instead of an R error.
-
-### Performance
-
-* Parsing, analysis and translation take time proportional to the size of
-  the program.
-
-## sasonr 0.1.0.9006
-
-Internal changes only.
-
-## sasonr 0.1.0.9005
-
-### Bug fixes
-
-* PROC SQL `MEDIAN()` as a summary function averages the two middle values
-  of an even count as `lo + (hi - lo) / 2` (the DATA step `MEDIAN()`
-  function keeps `(lo + hi) / 2`). `MEDIAN()`, `NMISS()` and `SUMWGT()`
-  with DISTINCT fail loud (DISTINCT was ignored).
-
-* PROC SQL `MONOTONIC()` in a WHERE condition after other AND conditions
-  counts only the rows that satisfied them. `MONOTONIC()` runs only in
-  these forms: in a SELECT or CREATE TABLE ... AS SELECT query that reads
-  one WORK table (no view, no data set options, no INOBS= or OUTOBS=, no
-  CALCULATED), as a SELECT item of its own or `MAX(MONOTONIC())`, and as
-  `MONOTONIC() <=`, `>`, `>=`, `IN` or `BETWEEN` values in a top-level AND
-  condition of WHERE. Every other use fails loud, among them DELETE, UPDATE,
-  INSERT, views, subqueries, set operations, joins, HAVING, GROUP BY, ORDER
-  BY and nested expressions; so do a remerged query with a group of three
-  rows or more, and a query without `MONOTONIC()` in its SELECT list after a
-  query of the same step that called it after other WHERE conditions.
-
-* PROC SQL fails loud (strict mode) for more results whose row order is not
-  known: an outer join without equality keys, a remerged group of three rows
-  or more of which HAVING keeps several rows, a query in FROM that remerges,
-  and OUTER UNION or UNION ALL CORR of such results. With
-  `options(sasonr.strict = FALSE)` a table whose ORDER BY keys leave
-  different rows equal is flagged as unordered.
-
-* PROC SQL ORDER BY (and GROUP BY without summary functions) no longer
-  keeps the input order of rows with equal keys, which PROC SQL does not
-  keep either. When such rows differ, the query fails loud, or with
-  `options(sasonr.strict = FALSE)` runs with a warning that the row order
-  may differ. Rows of equal keys that are equal rows, ORDER BY keys that
-  make every row unique, and a table sorted by the ORDER BY keys (PROC
-  SORT, or a PROC SQL table created with ORDER BY; same keys first, same
-  directions) run as before. SELECT DISTINCT with ascending ORDER BY keys
-  orders rows of equal keys by the selected columns.
-
-## sasonr 0.1.0.9004
-
-Internal changes only.
-
-## sasonr 0.1.0.9003
-
-### Bug fixes
-
-* Listing layout:
-
-  * PROC SQL equality joins without ORDER BY give their rows in a defined
-    order. An inner join of two WORK data sets reads the larger one (rows
-    times the width of the columns the query reads) row by row, each row with
-    its match in the smaller one; LEFT, RIGHT and FULL joins give their rows
-    by the key values, in the order of the ON conditions. Other equality
-    joins without ORDER BY fail loud: a row matching several rows of the
-    smaller table, outer joins with rows of equal keys or on expressions,
-    joins of three tables, views, subqueries or data set options, and
-    tables whose size is unclear under conditions or expressions of one
-    table, or data sets with sort information. A number counts with its
-    stored length. With ORDER BY a join runs when rows of equal ORDER BY
-    keys are equal rows (also under a set operation or through a query in
-    FROM). With `options(sasonr.strict = FALSE)` a join or remerge of
-    unknown row order runs with a warning that the row order may differ.
-
-## sasonr 0.1.0.9002
-
-### Performance
-
-* A function called on a long column with few distinct values (dates, visit
-  names, subject IDs) computes each distinct combination of its arguments
-  once. Values, NOTEs and `_ERROR_` are those of the call on every row: a
-  call that would write a NOTE runs on every row as before.
-
-* `ORDINAL()`, `INTNX()` and `INTCK()` on long vectors are faster: the
-  invalid-argument NOTEs of many rows are written at once, and the alignment
-  and method texts are read once per distinct value.
-
-## sasonr 0.1.0.9001
-
-### Breaking changes
-
-* Breaking: a character `NA` given to a `sas_f_*()` function counts as the
-  blank value `" "`, as SAS has no character missing value apart from blank.
-  The function gives the result of a blank argument, element by element,
-  instead of `NA` or an R error: `sas_f_upcase(NA_character_)` is `" "`,
-  `sas_f_length(NA_character_)` is 1, `sas_f_missing(NA_character_)` is 1,
-  `sas_f_index(NA_character_, "a")` is 0 and `sas_f_cats(c("a", NA), "b")` is
-  `c("ab", "b")`. The value functions read it as the same blank value `" "`
-  (they read it as `""` before): `sas_concat(NA_character_, "a")` is `" a"`,
-  `sas_min_op(NA_character_, "a")` is `" "`; comparisons, `sas_in()` and
-  `sas_between()` ignore trailing blanks, so they give the same results as
-  before except colon comparisons (`sas_eq(NA_character_, "a", colon =
-  TRUE)` is 0). A numeric `NA` stays the numeric missing
-  value, and the empty string `""` stays a value of length zero.
-  A logical `NA` (R's `NA`, an all-`NA` column read from a file) is read by
-  the type of the argument: the blank value in a character argument
-  (`sas_f_length(NA)` is 1, not `NA`), the numeric missing value in a
-  numeric one. In an argument that takes either type it gives the result
-  both readings agree on (`sas_f_missing(NA)` is 1) and fails loud where
-  they differ (`CATS`, `LAG`) instead of giving `"NA"` or `NA`. The value of
-  `PUT` is read by the format: blank under a character format, the numeric
-  missing value otherwise.
-  A character `NA` where a function takes a number is an error. `sas_f_lag()`
-  of character values starts with the blank value `" "`, not `""`.
-
-### New features
-
-* Permanent libraries: `LIBNAME ref 'dir';` reads `.sas7bdat` members with
-  their lengths, formats, informats, labels and data set label, and DATA
-  steps, PROC output data sets and PROC SQL `CREATE TABLE` write members to
-  the directory. PROC COPY copies data sets between libraries. Writing needs
-  haven 2.6.0.9000 or later. Not supported yet: a data set label or a
-  numeric length below 8 in a written member, `COMPRESS=`, indexed members,
-  writing through the XPORT engine.
-
-### Bug fixes
-
-* Listing layout:
-
-  * PROC PRINT centres a one-character heading over character values of
-    uneven widths when the shortest value is at most 3 (a column 9 wide) or
-    4 (12 wide) positions narrower than the widest.
-  * PROC PRINT places headings over unformatted decimals by the widths
-    of the values without the zero before the point (`0.10` counts 3
-    wide), right-aligns them over a field with a sign position beside its
-    widest values (`-1.50 0.25 12.00`), right-aligns a one-character heading
-    over a column with a value `-0.5`, and centres a heading over a column of
-    negative integers including the sign. Wider headings, more integer
-    digits or decimals where these rules would move a heading fail loud, as
-    do columns of values below 0.01 that need more decimals.
-  * PROC SQL widens a column of numbers without a format to its name. A name
-    longer than 12 with underscores is written on two lines; names where the
-    place of the split is not clear fail loud. A character column under a
-    label with blanks wraps the label one word a line.
-  * PROC SQL and PROC PRINT pad text with a character U+0080 to U+009F by
-    one column for it.
-  * PROC SQL queries whose row order depends on how a join or a remerge
-    loops (an inner join without equality keys, a remerged group of three
-    rows or more, both without ORDER BY) fail loud, in reports, in CREATE
-    TABLE and in INSERT.
-  * PROC MEANS of a data set without observations writes no table and the
-    NOTE "No observations in data set"; with CLASS, BY, OUTPUT, WHERE or
-    NOPRINT it fails loud.
-
-* PROC SQL `EQT`, `GTT` and the other truncated comparisons: in join criteria
-  (columns of two tables) the values count without their trailing blanks; in
-  a subsetting WHERE a column counts with its length and a literal as
-  written. Other operands fail loud. A `NOT NULL` column constraint now fails
-  loud like the other integrity constraints.
-
-* A program passed as text marked LATIN1 keeps its bytes 0x80 to 0x9F as
-  the characters U+0080 to U+009F (they were read as CP1252). Such a byte in
-  the code (outside comments) of a program that changes case or tests
-  character classes fails loud; pass text of another code page in UTF-8.
-
-* PROC SQL `UNION`, `EXCEPT`, `INTERSECT`, `DISTINCT`, `GROUP BY` and
-  equi-joins compare rows by their exact values. Two numbers that differ in
-  the last bits (`0.1 + 0.2` and `0.3`) are no longer one row, rows whose
-  character values contain the bytes 01x or 02x stay apart, and special
-  missing values never equal a number near -1.7E308. `EXCEPT ALL` and
-  `INTERSECT ALL` return their rows sorted.
-
-* PROC SQL moment statistics (`SUM()`, `MEAN()`, `STD()` and the others) of
-  groups whose rows have no defined order (`GROUP BY` on a data set not
-  sorted by the group columns, a join, a view) are approximate: strict mode
-  stops with `sasonr_strict_error` as before, and with
-  `options(sasonr.strict = FALSE)` they are computed in the order of the
-  rows.
-
-* Character values that go on with a byte below the blank (01x to 1Fx) sort
-  and compare as if the shorter value were padded with blanks: `'a' || '02'x`
-  is less than `'a'`. This applies to comparisons, sorting (BY groups,
-  `ORDER BY`, set operations, `DISTINCT`), CALL SORTC, the PROC SQL
-  comparisons with `ANY` and `ALL` and the PROC SQL `MIN()` and `MAX()` of
-  character values.
-
-* A row-by-row step whose output data set keeps no variable (`KEEP=` of a
-  variable the step does not have) now writes its observations, as a
-  vectorised step does.
-
-* PROC SQL resolves qualified column names as documented for table aliases:
-
-  * A qualifier names the table with that correlation name: its alias, or
-    the table name when the table has no alias. `from a, a as c where
-    a.id = c.id` is a join of the two copies, not an ambiguous reference.
-  * When no table has that correlation name, or that table lacks the
-    column, the qualifier names the table with that real name at the same
-    query level (`select a.x from a as t`). Two such tables give the ERROR
-    "Column a.x was found in more than one table in the same scope."
-  * A correlation name whose table lacks the column gives the ERROR "Column
-    x could not be found in the table/view identified with the correlation
-    name A." It no longer matches a column of an enclosing query.
-  * Every ambiguous reference of a statement is reported before any join is
-    built, so a large self-join with an ambiguous column fails at once.
-    Columns that are not found are reported after them.
-
-* Functions called with vectors give, row by row, what one call per row
-  gives: `NVALID` and `WEEK` with a missing option in one row no longer
-  stop with an R error; `CDF`, `SDF`, `PDF`, `QUANTILE`, `LOGCDF`,
-  `LOGSDF` and `LOGPDF` use the distribution named in each row (not the
-  first row's); `VERIFY` uses the characters of each row's set (not the
-  characters of every row's set).
-
-* `CAT`, `CATS`, `CATT` and `CATX` write each number in its own format: a
-  number with decimals below 1E-5 no longer fails depending on the other
-  rows of the column.
-
-* `SUBSTRN` with an infinite position or length (possible only from R)
-  fails with a message that says so.
-
-* `sas_markers()`: the "may be incomplete" WARNING of a step stopped by an
-  ERROR points to the first line of the step, not to the last line read.
-
-* PROC PRINT: a numeric column under a user-defined format is as wide as
-  its widest text (not the format's width, which `DEFAULT=` can make
-  wider; a width given in the FORMAT statement is the least width), and
-  texts of a nested numeric format or a picture keep their places in the
-  column. Texts of uneven widths where only shorter ones start with blanks
-  are not supported yet.
-
-* A user-defined format with a width wider than its nested numeric format
-  (`[best8.]` under a width of 10) writes the nested text on the left of
-  the width, as it does at the nested format's own width.
-
-* A DATA step stopped by an exception or by an execution-time ERROR keeps
-  an output data set that existed before it, with the WARNING that it was
-  not replaced.
-
-* Corrected results for edge arguments of functions, informats and formats:
-
-  * `CHAR(x, p)` is a blank when `p` itself is past the end (`CHAR('abc', 3.7)`).
-  * `COMPRESS` with the T modifier trims the character list too.
-  * `FIND`, `FINDC` and `FINDW` give a missing result for a missing start
-    position in any argument position; `FINDC` uses the whole part of the
-    start position; `FINDW` with E counts the words from the start position
-    in the direction of the search (not a word cut by the start position),
-    and with T trims the delimiter list.
-  * `SCAN` with a word number of 2^31 or more is an invalid argument.
-  * `WEEK` of a date before 1582 or of a huge value is a missing value.
-  * Results of arithmetic, `SUM` and `MEAN` below the smallest normal number
-    are 0 (of their sign), in every DATA step; a number below it read with
-    the w.d informat is invalid data. A number below it read with HEX16. is
-    kept, BESTw. writes it as 0, and adding 0 gives 0; other operations,
-    functions and formats on such a number fail loud.
-  * `MEAN` of two values whose sum overflows is an invalid argument (a
-    missing result, its NOTEs and `_ERROR_`); with more values it fails loud,
-    as does any function result that would be infinite without a NOTE.
-  * ANYDTTME and ANYDTDTM read numbers separated by commas (`1,2,3`) as
-    invalid data; other values with a comma fail loud.
-  * The NOTE about numeric values converted to character gives the column of
-    the sign of a negative constant (`COUNTW(-12.5, '.')`).
-  * The COMMA, DOLLAR, COMMAX, DOLLARX and PERCENT informats remove dashes and
-    right parentheses inside the field and read a left parenthesis as a minus
-    sign; NLNUM reads like COMMA and takes a trailing minus sign; TRAILSGN
-    does not remove dollar or percent signs.
-  * The E8601TM, HHMMSS, TIME, ANYDTTME, ANYDTDTM and ANYDTDTE informats
-    follow their documented field forms more closely (signs, AM/PM,
-    separators, a year and quarter such as `20Q3`); `$QUOTE` keeps the
-    leading blanks of a value that is not quoted.
-  * Date formats write asterisks for dates before 1 January 1582 and from day
-    6999999 on; a negative datetime half way between two shown values goes up.
-  * Fail loud instead of giving a value that may differ: numbers with
-    decimals and more than 12 digits in `CAT*` functions, `COUNTC` with K or V
-    and a list of a blank and other characters, `SUBSTR` positions from 2^31,
-    the byte 00 in a constant or a `$HEX` field, `HEX16.` infinity bit
-    patterns, `WEEK` and day names of dates in 1582, dates after the year
-    9999 in date formats, and `DATEw.` fields that continue with a time.
-
-  The INPUT statement now reads numeric fields with the same code as the
-  `INPUT` function.
-
-* `WORDDATE5.` writes the abbreviated month name (`  Jan`); `WORDDATE` and
-  `WORDDATX` in 12 and 14 columns write the abbreviated date even when the
-  full one fits (`WORDDATX14.` of 0 is `1 Jan 1960`); `WORDDATX3.` writes the
-  abbreviated month name. The other widths below 18 (13, 15 to 17, and the
-  narrow widths not listed) fail loud.
-
-* `PVALUE5.` writes 3 decimals (`<.001`, `0.500`): without `d`, `PVALUEw.`
-  uses 4 decimals, 3 in five columns; below five columns the format is
-  rejected in every call (`PUT`, `PUTN`, formats in procedures). An explicit
-  `d` above `w - 2` fails loud.
-
-* `Ew.d` ignores `d` and writes `w - 7` decimals (`E12.0` of 1234.5 is
-  `1.23450E+03`); `E7.` of -1E308 is `-1E308`. `E7.` of other negative values
-  with a three-digit exponent fails loud.
-
-* `NEGPARENw.d` keeps all the decimals of the format or writes `BESTw.`
-  (`NEGPAREN6.2` of 1234.5 is `1234.5`); very large values are written in E
-  notation; a negative value that rounds to 0 is `0` in one column.
-  `DOLLAR2.` of a negative value that rounds to 0 is `$0`. E notation keeps a
-  decimal mantissa when three digits fit before its trailing zeros are
-  dropped (`PERCENT10.2` of 939586291501115008 is `9.4E19%`). Whole numbers
-  of 20 or more digits whose digits fit the width in `COMMA`, `DOLLAR`, `Z`
-  and `PERCENT`, overflowing percentages and negative `DOLLAR` values that
-  round to 0 in other widths without room for `$-0` fail loud.
-
-* Time formats: `TIMEAMPMw.` rounds to whole seconds and shows the fields
-  that fit the width (`TIMEAMPM7.` of 3599.5 is `1:00 AM`); `HHMMw.` and
-  `MMSSw.` drop fields after rounding (`HHMM2.` of 86399.5 is `24`); `MMSSw.d`
-  cuts the decimals that do not fit; `HOURw.1` drops the decimal when it does
-  not fit. `TIMEAMPM.` of -0.5 is `12:00:00 PM`. Values of 1E15 seconds or
-  more are asterisks. Values above 1E10, values too wide for `HHMM`, `MMSS`
-  and `HOUR` in more than two columns, `TOD` values rounded to the next day,
-  other negative `TIMEAMPM` values above -0.5 or half way between two seconds
-  and values just below a half at the decimals shown fail loud.
-
-### Performance
-
-* Row-by-row DATA steps with many observations run faster. The printed
-  code of a step does not change.
-
-  * Expressions that depend only on the variables a SET statement reads
-    (and on variables assigned once from such expressions) are computed
-    once over the input columns, when that computation writes no NOTE and
-    sets no `_ERROR_`. Otherwise they run per observation as before.
-  * Input variables the loop no longer reads are not copied into the PDV
-    for each observation.
-  * Hash objects find and add entries in the same time however many
-    entries they hold; an iterator sorts the keys once until they change.
-  * The sum statement of two numbers is cheaper.
-
-* Writing one number with a fixed number of decimals (w.d and the PROC
-  tables that write values one at a time) is about 2.5 times faster.
-
-* Long DATA steps run in time proportional to their length again: reading
-  HEX16., HEXw. and E8601TM. values and the INTNX alignment and WEEKDAY
-  checks no longer prepare an error for every call. A 432-line step with
-  about 400 OUTPUT statements went from minutes to seconds.
-
-* Large programs run in time proportional to their size in more places:
-  steps with many BY variables, arrays, sum statements or IF/ELSE branches,
-  long DATALINES, PROC SQL queries with many columns, PROC PRINT of many
-  rows, macro `%DO` loops (also with MPRINT, MLOGIC and SYMBOLGEN) and many
-  macro calls, wide data sets, and printing the R script of a deeply nested
-  expression. A DATA step with 400 BY variables went from about five
-  minutes to two seconds, a PROC SQL query with 2,000 columns from three
-  minutes to six seconds. Each `sas_run()` also starts a few milliseconds
-  faster.
-
-## sasonr 0.1.0.9000
-
-Internal changes only.
+  exhaust the R stack; too deep nesting fails loud.
+* PROC SQL `MEDIAN()` averages the two middle values of an even count as
+  documented; `MEDIAN()`, `NMISS()` and `SUMWGT()` with DISTINCT fail loud.
+* PROC SQL `GROUP BY` of a name that is both a column and a SELECT alias
+  groups by the column.
+* Character values with a byte below the blank sort and compare as if the
+  shorter value were padded with blanks.
+* A row-by-row step whose output keeps no variable writes its observations.
+* Formats and informats: WORDDATE, WORDDATX, PVALUE, E, NEGPAREN, DOLLAR, time
+  and ISO 8601 formats, and the COMMA, DOLLAR, NLNUM, TRAILSGN and date-time
+  informats follow their documented forms at the edges.
+* `CAT`, `CATS`, `CATT` and `CATX` write each number in its own format.
+* The "may be incomplete" WARNING of `sas_markers()` points to the first line
+  of the step.
 
 # sasonr 0.1.0
 

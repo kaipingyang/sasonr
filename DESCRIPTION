@@ -1,6 +1,6 @@
 Package: sasonr
 Title: Independent Implementation of 'SAS' 9.4 Program Semantics in R
-Version: 0.1.0.9031
+Version: 0.1.1
 Authors@R: person("Kaiping", "Yang", role = c("aut", "cre"), email = "1260146556@qq.com")
 Description: sasonr is an independent implementation of 'SAS' 9.4 program
     semantics in R, written with reference to the publicly available SAS 9.4
