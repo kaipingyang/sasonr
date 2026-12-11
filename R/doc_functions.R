@@ -2328,22 +2328,6 @@ NULL
 #' @name sas_f_sqlmonotonic
 NULL
 
-#' Runtime helper: PROC SQL quantified comparison.
-#'
-#' PROC SQL quantified comparison.
-#'
-#' @param x Left-hand value of the comparison.
-#' @param values Values returned by the subquery.
-#' @param op Comparison operator as a string: '=', '^=', '<', '<=', '>' or '>='.
-#' @param quant Quantifier: 'any' is true if the comparison holds for at least one value; 'all' if it holds for every value.
-#' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
-#' @section Differences from R: Used by translated code; not a SAS function.
-#' @example examples/sas_f_sqlquant.R
-#' @family internal functions
-#' @keywords internal
-#' @name sas_f_sqlquant
-NULL
-
 #' SAS `SQRT(argument)`
 #'
 #' Square root. See the [SAS documentation](https://documentation.sas.com/doc/en/lefunctionsref/9.4/titlepage.htm) (Functions and CALL Routines).

@@ -175,7 +175,6 @@ internal sas_f_sqlcase
 internal sas_f_sqlinlist
 internal sas_f_sqllike
 internal sas_f_sqlmonotonic
-internal sas_f_sqlquant
 public sas_f_sqrt
 public sas_f_std
 public sas_f_stderr

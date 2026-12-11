@@ -315,7 +315,7 @@ sql_resolve_col <- function(e, ctx) {
       for (q in path) {
         q$qt$used_outer <- TRUE
       }
-      # (the columns of the enclosing row a subquery reads: sql_lower_subquery())
+      # (the columns of the enclosing row a subquery reads)
       if (!c$id %in% o$corr_ids) {
         o$corr_ids <- c(o$corr_ids, c$id)
       }
@@ -480,10 +480,12 @@ sql_lower <- function(e, ctx) {
     },
     case = sql_lower_case(e, ctx),
     call = sql_lower_call(e, ctx),
+    # (a subquery is written as DuckDB SQL by the transpiler, sql_to_duck();
+    # the R evaluation never runs one)
     subq = ,
     exists = ,
     in_subq = ,
-    quant = sql_lower_subquery(e, ctx),
+    quant = abort_unsupported("a PROC SQL subquery evaluated in R", e$line),
     star = abort_syntax("'*' is only valid in COUNT(*)", e$line),
     e
   )
@@ -598,17 +600,6 @@ sql_lower_call <- function(e, ctx) {
     }
   }
   out
-}
-
-# Subqueries ------------------------------------------------------------------
-
-# Evaluate a subquery for the current context. Uncorrelated subqueries run
-# once; correlated ones once per row, or once per distinct values of the
-# enclosing columns they read (sql_corr_values()).
-sql_lower_subquery <- function(e, ctx) {
-  # (a subquery is written as DuckDB SQL by the transpiler, sql_to_duck();
-  # the R evaluation never reaches one)
-  abort_unsupported("a PROC SQL subquery evaluated in R", e$line)
 }
 
 # Evaluation ------------------------------------------------------------------

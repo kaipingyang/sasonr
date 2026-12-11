@@ -106,97 +106,6 @@ sas_f_sqllike <- function(x, pattern, escape = NULL) {
 sql_rx_quote <- function(ch) if (grepl("[][{}()*+?.\\\\^$|]", ch)) paste0("\\", ch) else ch
 
 #' @export
-sas_f_sqlquant <- function(x, values, op, quant) {
-  f <- switch(
-    op,
-    "=" = sas_eq,
-    "^=" = sas_ne,
-    "<" = sas_lt,
-    "<=" = sas_le,
-    ">" = sas_gt,
-    ">=" = sas_ge
-  )
-  n <- length(x)
-  if (!length(values)) {
-    return(rep(if (quant == "all") 1 else 0, n))
-  }
-  sql_set_check(x, values)
-  # x compared with every value: = and ^= through the set of distinct values,
-  # the order comparisons through the smallest or the largest value
-  res <- if (op %in% c("=", "^=")) {
-    hit <- sql_in_set(x, values)
-    one <- sql_n_distinct(values) == 1L
-    switch(
-      paste(op, quant),
-      "= any" = hit,
-      "^= all" = !hit,
-      "= all" = if (one) hit else rep(FALSE, n),
-      "^= any" = if (one) !hit else rep(TRUE, n)
-    )
-  } else {
-    p <- sql_extreme_pos(values)
-    ext <- values[if (xor(op %in% c("<", "<="), quant == "all")) p[2] else p[1]]
-    sas_true(f(x, ext))
-  }
-  as.numeric(res)
-}
-
-# The ERRORs of comparing `x` with each of `values` (the type of the values,
-# subnormal numbers), raised once for the whole set.
-sql_set_check <- function(x, values) {
-  if (is.character(x) != is.character(values)) {
-    abort_unsupported_construct("comparison between character and numeric values")
-  }
-  if (is.double(values) && (has_subnormal(x) || has_subnormal(values))) {
-    abort_subnormal("a comparison")
-  }
-  invisible()
-}
-
-# Is each `x` equal (as `=` compares) to one of `values`? (logical)
-sql_in_set <- function(x, values) {
-  n <- length(x)
-  if (!length(values)) {
-    return(rep(FALSE, n))
-  }
-  sql_set_check(x, values)
-  kx <- sql_eq_keys(x)
-  kv <- sql_eq_keys(values)
-  if (is.character(x)) {
-    return(match(kx$val, kv$val, 0L) > 0L)
-  }
-  hit <- logical(n)
-  # (match() finds 0 for -0, as the comparison does)
-  hit[!kx$na] <- match(kx$val, kv$val, 0L) > 0L
-  hit[kx$na] <- match(kx$miss, kv$miss, 0L) > 0L
-  hit
-}
-
-sql_n_distinct <- function(values) {
-  k <- sql_eq_keys(values)
-  length(unique(k$val)) + length(unique(k$miss))
-}
-
-# The positions of the smallest and the largest of `v` (not empty) in the
-# order of the comparison operators: missing values lowest, by their
-# missing-value codes; characters by byte as if padded with blanks.
-sql_extreme_pos <- function(v) {
-  if (is.character(v)) {
-    o <- order(chr_order_key(chr_blank_na(v)), method = "radix")
-    return(c(o[1], o[length(o)]))
-  }
-  na <- is.na(v)
-  if (!any(na)) {
-    return(c(which.min(v), which.max(v)))
-  }
-  code <- rep(NA_integer_, length(v))
-  code[na] <- sas_miss_code(v[na])
-  lo <- which.min(code)
-  hi <- if (all(na)) which.max(code) else which.max(v)
-  c(lo, hi)
-}
-
-#' @export
 sas_f_sqlmonotonic <- function() as.numeric(seq_len(get(".sql_n", envir = parent.frame())))
 
 fn_table <- utils::modifyList(
@@ -1057,16 +966,4 @@ sql_key_cols <- function(cols, n = if (length(cols)) length(cols[[1]]) else 0L) 
   }
   out <- stats::setNames(out[seq_len(j)], nm[seq_len(j)])
   vctrs::new_data_frame(out, n = as.integer(n))
-}
-
-# Comparison keys under SAS equality: characters without trailing blanks
-# (a missing character value is a blank); numbers as they are, missing
-# values apart (`miss`: their missing-value codes).
-sql_eq_keys <- function(v) {
-  if (is.character(v)) {
-    return(list(val = chr_rtrim(chr_blank_na(v)), miss = NULL))
-  }
-  v <- as.numeric(v)
-  na <- is.na(v)
-  list(val = v[!na], miss = sas_miss_code(v[na]), na = na)
 }

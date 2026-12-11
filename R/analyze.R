@@ -644,7 +644,6 @@ construct_fns <- c(
   "sqlinlist",
   "sqlcase",
   "sqlmonotonic",
-  "sqlquant",
   "cvt_n2c",
   "cvt_c2n"
 )

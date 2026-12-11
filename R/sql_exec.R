@@ -502,19 +502,6 @@ sql_200_fns <- c("tranwrd")
 # functions whose DATA step length is the fixed 200, also in SQL
 sql_200_fixed <- c("cat", "cats", "catt", "catx")
 
-sql_rel_rows <- function(rel, idx) {
-  # (one slice per column: `[` on a tibble checks the index per call)
-  cols <- lapply(unclass(rel$data), vctrs::vec_slice, i = idx)
-  if (anyNA(idx)) {
-    miss <- is.na(idx)
-    for (c in rel$cols) {
-      if (c$type == "char") cols[[c$id]][miss] <- strrep(" ", c$len)
-    }
-  }
-  d <- tibble::new_tibble(cols, nrow = length(idx))
-  list(data = d, cols = rel$cols, ordered = rel$ordered, src = rel$src)
-}
-
 sql_empty_rel <- function(n = 1L) {
   list(data = tibble::tibble(.rows = n), cols = list(), ordered = TRUE)
 }
