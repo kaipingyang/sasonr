@@ -120,7 +120,7 @@ show_html(paste(
 
 In RStudio the page is in the Viewer pane, next to the Console:
 
-![The results page in the RStudio Viewer](figures/ide/rstudio-results-page.png)
+![The results page in the RStudio Viewer](figures/ide/rstudio-results-page.png){width=1200}
 
 Output that has no HTML view yet, such as PROC COMPARE, gets a one-line
 note on the page. `sas_listing()` gives its listing.
@@ -132,7 +132,7 @@ Printing a result shows its HTML document in the Viewer
 Viewer shows the results page again, at that output. The console shows
 the log, the listing and the data sets as usual.
 
-![Printing a result in the RStudio Console; the Viewer keeps the results page](figures/ide/rstudio-results-console.png)
+![Printing a result in the RStudio Console; the Viewer keeps the results page](figures/ide/rstudio-results-console.png){width=1200}
 
 Without `session`, `sas_run()` has no results page.
 Printing its result shows its own HTML document.
@@ -206,7 +206,7 @@ The environment variable `SASONR_LOG_TAB=true` does the same. Then the
 file is rewritten after each submission to a session from `sas_session()`,
 and the tab moves to its last line.
 
-![The log tab in the RStudio editor after two submissions](figures/ide/rstudio-log-tab.png)
+![The log tab in the RStudio editor after two submissions](figures/ide/rstudio-log-tab.png){width=1200}
 
 | Setting | Log tab after each submission |
 |---|---|
@@ -306,11 +306,11 @@ Some messages point less exactly:
 In RStudio the markers appear by themselves after each submission that has
 ERRORs or WARNINGs. A later submission without any clears them.
 
-![The Markers pane in RStudio with a WARNING at line 1 and an ERROR at line 12 of the program copy](figures/ide/rstudio-markers.png)
+![The Markers pane in RStudio with a WARNING at line 1 and an ERROR at line 12 of the program copy](figures/ide/rstudio-markers.png){width=1200}
 
 A click on the ERROR marker opens the program at that line.
 
-![The program copy open in the RStudio editor at line 12, below it the Markers pane with the ERROR selected](figures/ide/rstudio-markers-jump.png)
+![The program copy open in the RStudio editor at line 12, below it the Markers pane with the ERROR selected](figures/ide/rstudio-markers-jump.png){width=1200}
 
 The links do not change the printed text. Only the first line of each
 message becomes a link. Where the console has no links, the log prints as
@@ -402,13 +402,13 @@ the variables of `WORK.TRIAL` read:
 | `dose` | `Num 8 "Dose (mg)"` |
 | `visit` | `Num 8 DATE9.` |
 
-![The Connections pane in RStudio: the session expanded to WORK, the data set TRIAL and its variables with type, length, format and label](figures/ide/rstudio-connections.png)
+![The Connections pane in RStudio: the session expanded to WORK, the data set TRIAL and its variables with type, length, format and label](figures/ide/rstudio-connections.png){width=1200}
 
 The table icon next to a data set opens a preview. It shows the first rows
 as `sas_view()` shows them (see [Viewing a data set](#viewing-a-data-set)):
 each value is written with the format of its variable.
 
-![The preview of WORK.TRIAL in RStudio](figures/ide/rstudio-connections-preview.png)
+![The preview of WORK.TRIAL in RStudio](figures/ide/rstudio-connections-preview.png){width=1200}
 
 After each submission the pane is refreshed, so new WORK data sets appear.
 
@@ -531,7 +531,7 @@ attr(shown$visit, "label")
 In RStudio the viewer tab is named `WORK.TRIAL`. The dates show as
 `26MAR2020`, and each label shows under its column name:
 
-![The data viewer in RStudio: WORK.TRIAL with the visit dates in DATE9. form and the labels under the column names](figures/ide/rstudio-view.png)
+![The data viewer in RStudio: WORK.TRIAL with the visit dates in DATE9. form and the labels under the column names](figures/ide/rstudio-view.png){width=1200}
 
 A format that sasonr does not support stops `sas_view()` with an error, as
 it stops a program.
@@ -602,7 +602,7 @@ In RStudio, after "Submit SAS file" on `vitals.sas`: the result in the
 console, the session `sasonr_session` in the Environment pane, and the
 Addins menu open on the two addins.
 
-![The Addins menu of RStudio with Submit SAS file and Submit SAS selection, the printed result in the console](figures/ide/rstudio-addins.png)
+![The Addins menu of RStudio with Submit SAS file and Submit SAS selection, the printed result in the console](figures/ide/rstudio-addins.png){width=1200}
 
 ### Where it works
 
@@ -650,7 +650,7 @@ program still runs.
 The job of `trial.sas` in the Background Jobs pane of RStudio, at its end:
 the log and the listing of the program.
 
-![The Background Jobs pane of RStudio: the job trial.sas has succeeded and shows its log and listing](figures/ide/rstudio-job.png)
+![The Background Jobs pane of RStudio: the job trial.sas has succeeded and shows its log and listing](figures/ide/rstudio-job.png){width=1200}
 
 ### What to know
 
