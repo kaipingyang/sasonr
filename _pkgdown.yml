@@ -31,6 +31,8 @@ navbar:
         href: articles/guide-proc-sort.html
       - text: "PROC TRANSPOSE"
         href: articles/guide-proc-transpose.html
+      - text: "PROC RANK"
+        href: articles/guide-proc-rank.html
       - text: "PROC FREQ"
         href: articles/guide-proc-freq.html
       - text: "PROC TABULATE"
@@ -72,6 +74,7 @@ articles:
   - articles/guide-proc-print
   - articles/guide-proc-sort
   - articles/guide-proc-transpose
+  - articles/guide-proc-rank
   - articles/guide-proc-freq
   - articles/guide-proc-tabulate
   - articles/guide-proc-univariate
@@ -133,6 +136,8 @@ reference:
   - sas_contents_options
   - sas_proc_transpose
   - sas_transpose_options
+  - sas_proc_rank
+  - sas_rank_options
   - sas_proc_print
   - sas_print_options
   - sas_proc_format
