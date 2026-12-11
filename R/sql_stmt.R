@@ -265,7 +265,7 @@ engine_sql <- function(eng, st) {
 sql_outobs <- function(eng, res) {
   n <- eng$sql_opts$outobs
   if (!is.null(n) && nrow(res$data) > n) {
-    res <- sql_rel_rows(res, seq_len(n))
+    res$data <- vctrs::vec_slice(res$data, seq_len(n))
     sql_msg(eng, "sql.outobs", n = as.integer(n))
   }
   res

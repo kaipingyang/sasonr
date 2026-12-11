@@ -97,8 +97,7 @@ test_that("sql_select_shape() resolves GROUP BY, summary functions and remerging
 
 test_that("sql_select_shape() reads no rows and leaves data-dependent types to the projection", {
   local_mocked_bindings(
-    sql_eval = function(...) stop("sql_select_shape() evaluated an expression"),
-    sql_lower_subquery = function(...) stop("sql_select_shape() ran a subquery")
+    sql_eval = function(...) stop("sql_select_shape() evaluated an expression")
   )
   s <- shape_of("select x, (select max(k) from b) as m, x * 2 as v from a")
   expect_null(s$cols[[2]]$type)

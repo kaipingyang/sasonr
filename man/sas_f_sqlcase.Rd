@@ -35,8 +35,7 @@ Other internal functions:
 \code{\link[=sas_f_cvt_n2c]{sas_f_cvt_n2c()}},
 \code{\link[=sas_f_sqlinlist]{sas_f_sqlinlist()}},
 \code{\link[=sas_f_sqllike]{sas_f_sqllike()}},
-\code{\link[=sas_f_sqlmonotonic]{sas_f_sqlmonotonic()}},
-\code{\link[=sas_f_sqlquant]{sas_f_sqlquant()}}
+\code{\link[=sas_f_sqlmonotonic]{sas_f_sqlmonotonic()}}
 }
 \concept{internal functions}
 \keyword{internal}

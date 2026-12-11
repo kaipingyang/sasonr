@@ -66,8 +66,7 @@ fn_layer_internal <- c(
   "sqlcase",
   "sqlinlist",
   "sqllike",
-  "sqlmonotonic",
-  "sqlquant"
+  "sqlmonotonic"
 )
 
 # Arguments that name a format (PUT) or an informat (INPUT).
