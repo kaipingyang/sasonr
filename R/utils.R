@@ -2,11 +2,19 @@
 
 # `col`, `token`: the column and text of the token the condition is about
 # (fields `sas_col`, `sas_token`; the ERROR marker of the source echo).
+# Fail-loud conditions are signalled without a backtrace: rlang::abort() walks
+# and stores the whole call stack for every condition, which costs about
+# 25 ms per call and grows with the depth of a generated pipeline.  The
+# condition keeps the classes and fields of an rlang error ("rlang_error").
+signal_error <- function(msg, class, ...) {
+  stop(rlang::error_cnd(class, ..., message = msg, call = NULL, use_cli_format = FALSE))
+}
+
 sasonr_abort <- function(msg, class, line = NULL, col = NULL, token = NULL, ...) {
   if (!is.null(line) && length(line) == 1 && !is.na(line)) {
     msg <- paste0(msg, " (SAS line ", line, ")")
   }
-  rlang::abort(
+  signal_error(
     msg,
     class = c(class, "sasonr_error"),
     sas_line = line,

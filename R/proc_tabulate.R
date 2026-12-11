@@ -887,7 +887,7 @@ tab_fail_all <- function(found) {
     tryCatch(abort_unsupported(f$msg, f$line), sasonr_unsupported = identity)
   })
   first <- conds[[1]]
-  rlang::abort(
+  signal_error(
     conditionMessage(first),
     class = c("sasonr_unsupported", "sasonr_error"),
     sas_line = first$sas_line,
