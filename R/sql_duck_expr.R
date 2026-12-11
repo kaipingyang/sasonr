@@ -817,7 +817,8 @@ sql_duck_x1 <- function(e, cx) {
     },
     case = sql_duck_case(e, cx),
     call = sql_duck_call(e, cx),
-    sql_duck_uncov()
+    # (subqueries, MONOTONIC() ...: the transpiler's own nodes, sql_to_duck())
+    if (!is.null(cx$hook)) cx$hook(e, cx) else sql_duck_uncov()
   )
 }
 
@@ -1256,6 +1257,13 @@ sql_duck_call <- function(e, cx) {
   if (is_sql_agg(e) && !is.null(cx$agg_ref)) {
     # (a summary function in HAVING or ORDER BY: sql_duck_group_post())
     return(cx$agg_ref(e))
+  }
+  if (!is.null(cx$call_hook)) {
+    # (PUT/INPUT with a format, MONOTONIC(): the transpiler, sql_to_duck())
+    r <- cx$call_hook(e, cx)
+    if (!is.null(r)) {
+      return(r)
+    }
   }
   if (is_sql_agg(e) || isTRUE(e$distinct) || !length(e$args)) {
     sql_duck_uncov()
