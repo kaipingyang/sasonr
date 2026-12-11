@@ -119,9 +119,10 @@ sqt_exec <- function(eng, sql, line = NULL) {
   )
 }
 
-sqt_abort_bad <- function(line) {
+sqt_abort_bad <- function(line, msg = NULL) {
   abort_unsupported(
-    "a PROC SQL expression whose value writes a message on a row (a division by zero, an invalid argument, an overflow)",
+    msg %||%
+      "a PROC SQL expression whose value writes a message on a row (a division by zero, an invalid argument, an overflow)",
     line
   )
 }
@@ -542,6 +543,36 @@ sqt_cx <- function(eng, sc, line) {
       sqt_col_val(c)
     }
   }
+  # (a truncated comparison of two columns of different tables is join
+  # criteria: the columns count without their trailing blanks)
+  cx$trunc_mode <- function(e) {
+    col_of <- function(x) {
+      if (identical(x$node, "col")) sqt_resolve(x, sc)$col
+    }
+    lc <- col_of(e$lhs)
+    rc <- col_of(e$rhs)
+    join <- !is.null(lc) &&
+      !is.null(rc) &&
+      length(lc$quals) > 0L &&
+      length(rc$quals) > 0L &&
+      length(intersect(lc$quals, rc$quals)) == 0L
+    if (join) "trim" else "pad"
+  }
+  cx$trunc_blank <- function(x) {
+    c <- sqt_resolve(x, sc)$col
+    rs <- if (!is.null(c) && is.environment(sc$col_rel)) sc$col_rel[[c$id]]
+    if (is.null(rs)) {
+      return(FALSE)
+    }
+    s <- sqt_state(eng)
+    s$checks[[length(s$checks) + 1L]] <- list(
+      from = rs,
+      bad = sprintf("(rtrim(coalesce(%s, ''), ' ') = '')", c$v),
+      line = line,
+      msg = "a truncated comparison (EQT, GTT ...) in PROC SQL join criteria with a blank value"
+    )
+    TRUE
+  }
   cx$hook <- function(e, cx) sqt_hook(e, cx, eng, sc)
   cx$call_hook <- function(e, cx) sqt_call_hook(e, cx, eng, sc)
   cx
@@ -730,7 +761,8 @@ sqt_run_checks <- function(eng, line) {
   res <- sqt_get(eng, paste0("SELECT * FROM ", paste(parts, collapse = ", ")), line)
   hit <- which(vapply(res, function(v) isTRUE(v[1]), logical(1)))
   if (length(hit)) {
-    sqt_abort_bad(ch[[which(froms == uf[hit[1]])[1]]]$line)
+    k <- which(froms == uf[hit[1]])[1]
+    sqt_abort_bad(ch[[k]]$line, ch[[k]]$msg)
   }
   invisible()
 }
@@ -911,10 +943,48 @@ sqt_call_hook <- function(e, cx, eng, sc) {
       bd = sql_duck_bd_any
     ))
   }
+  folded <- sqt_fold_call(e, cx, eng)
+  if (!is.null(folded)) {
+    return(folded)
+  }
   if (e$name %in% c("put", "input", "putn", "putc", "inputn", "inputc")) {
     return(sqt_r_call(e, cx, eng, sc))
   }
   NULL
+}
+
+# A call whose arguments are all constants (not a random-number function):
+# evaluated once by the function layer and written as a constant.  NULL
+# when the value is missing (the call may write a message: the writer
+# decides) or not a single value DuckDB holds as it is.
+sqt_fold_call <- function(e, cx, eng) {
+  if (
+    !length(e$args) ||
+      grepl("^ran|^rand$|^normal$|^uniform$", e$name) ||
+      !all(vapply(e$args, function(a) is.list(a) && isTRUE(a$node %in% c("num", "str")), NA))
+  ) {
+    return(NULL)
+  }
+  v <- tryCatch(
+    sql_eval(e, sql_ctx(eng, sql_empty_rel(1L))),
+    error = function(c) NULL,
+    warning = function(c) NULL
+  )
+  if (length(v) != 1L || is.na(v)) {
+    return(NULL)
+  }
+  if (is.character(v)) {
+    if (!sql_duck_chr_ok(v, wide = FALSE)) {
+      return(NULL)
+    }
+    r <- sql_duck_x(list(node = "str", value = v, line = e$line), cx)
+    r$len <- max(1L, chr_bytes(v))
+    return(r)
+  }
+  if (!is.double(v) || !is.finite(v) || (v != 0 && abs(v) < .Machine$double.xmin)) {
+    return(NULL)
+  }
+  sql_duck_x(list(node = "num", kind = "num", value = v, line = e$line), cx)
 }
 
 # A call evaluated by the function layer in R (PUT, INPUT): the values of
@@ -1111,6 +1181,7 @@ sqt_from <- function(q, eng, outer, line) {
     }
     rel <- sqt_join(eng, l, r, t$join$type, sql_conjuncts(t$on), refs, outer, line)
     rel$unknown <- rel$unknown %||% l$unknown %||% r$unknown
+    rel$is_join <- TRUE
     rel
   }
   if (length(trees) == 1L) {
@@ -1203,6 +1274,14 @@ sqt_join <- function(eng, l, r, type, conds, refs, outer, line) {
   sc <- sqt_scope(cols, outer)
   lsc <- sqt_scope(l$cols, outer)
   rsc <- sqt_scope(r$cols, outer)
+  # (the relation of each column: checks of its values on its own table)
+  sc$col_rel <- list2env(
+    stats::setNames(
+      c(rep(list(l$sql), length(lids)), rep(list(r$sql), length(rids))),
+      c(lids, rids)
+    ),
+    parent = emptyenv()
+  )
   for (cnd in conds) {
     if (type != "comma") sqt_type(cnd, sc)
   }
@@ -1321,7 +1400,10 @@ sqt_join <- function(eng, l, r, type, conds, refs, outer, line) {
         )
         identical(nm, tolower(sb$vars[seq_along(keys)]))
       }
-      if (sorted_by(l, lr, "l") && sorted_by(r, rr, "r")) {
+      # (in a chain: the result of a merge join and a table flagged sorted
+      # by the key are merged too)
+      l_merged <- is.null(lr$base) && isTRUE(l$is_join) && !is.null(l$sorted_ids)
+      if ((l_merged || sorted_by(l, lr, "l")) && sorted_by(r, rr, "r")) {
         return(sqt_merge_join(
           eng,
           l,
@@ -1559,8 +1641,11 @@ sqt_merge_join <- function(
     !anyNA(lkey_ids) &&
     length(lkey_ids) <= length(l$sorted_ids) &&
     identical(unname(lkey_ids), l$sorted_ids[seq_along(lkey_ids)])
-  if (l_chain && !is.null(rr$base)) {
-    lr$base <- list(nobs = nrow(lr$data), recl = NA_real_, sorted = TRUE, chain = TRUE)
+  # (a left operand that is the result of an earlier join of the chain by
+  # another key: sorted again, known when its keys are distinct)
+  l_resort <- !l_chain && is.null(lr$base) && isTRUE(l$is_join)
+  if ((l_chain || l_resort) && !is.null(rr$base)) {
+    lr$base <- list(nobs = nrow(lr$data), recl = NA_real_, sorted = l_chain, chain = TRUE)
   }
   if (is.null(lr$base) || is.null(rr$base) || is.null(refs) || !isTRUE(refs$ok)) {
     why <- "a PROC SQL outer join of a table that is not a WORK data set"
@@ -1602,6 +1687,8 @@ sqt_merge_join <- function(
     rk <- sqt_key_ranks(eng, r, unlist(lapply(keys, function(k) sqt_key_enc(k$xr))), line)
     pl <- if (l_chain) {
       sqt_sort_pos(lk$k, TRUE, NA_real_)
+    } else if (l_resort) {
+      sqt_sort_pos(lk$k, FALSE, NA_real_)
     } else {
       sqt_sort_pos(lk$k, sorted_by(lr, "l"), side_bytes(lr, "l"))
     }

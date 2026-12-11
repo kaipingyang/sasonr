@@ -1145,11 +1145,18 @@ sql_duck_like <- function(e, cx) {
   )
 }
 
-# Truncated comparison (EQT, NET, LTT, LET, GTT, GET) on a single table:
-# columns count with their declared length, literals as written; both are cut
-# to the shorter length and compared ignoring trailing blanks (sql_trunc_operand()).
+# Truncated comparison (EQT, NET, LTT, LET, GTT, GET): columns count with
+# their declared length ("pad"), literals as written; in join criteria (two
+# columns of different tables, `cx$trunc_mode()`) a column counts without its
+# trailing blanks ("trim"; a blank value fails loud).  Both operands are cut
+# to the shorter length and compared ignoring trailing blanks.
 sql_duck_cmp_trunc <- function(e, cx) {
-  if (!isTRUE(cx$single_table)) {
+  mode <- if (is.function(cx$trunc_mode)) {
+    cx$trunc_mode(e)
+  } else if (isTRUE(cx$single_table)) {
+    "pad"
+  }
+  if (is.null(mode)) {
     sql_duck_uncov()
   }
   if (!all(c(e$lhs$node, e$rhs$node) %in% c("col", "str"))) {
@@ -1161,12 +1168,22 @@ sql_duck_cmp_trunc <- function(e, cx) {
     sql_duck_uncov()
   }
   sql_duck_wide(cx, "a truncated comparison", a, b)
+  blank <- NULL
   side <- function(node, val) {
     if (identical(node$node, "col")) {
       if (is.null(val$pad_len) || is.na(val$pad_len)) {
         sql_duck_uncov()
       }
-      sprintf("rpad(%s, %d, ' ')", val$s, as.integer(val$pad_len))
+      if (identical(mode, "trim")) {
+        t <- sprintf("rtrim(coalesce(%s, ''), ' ')", val$s)
+        # (a blank value fails loud: checked on its table when the context
+        # can, else on the rows)
+        if (!(is.function(cx$trunc_blank) && isTRUE(cx$trunc_blank(node)))) {
+          blank <<- sql_duck_or(blank, sprintf("(%s = '')", t))
+        }
+        return(t)
+      }
+      sprintf("rpad(coalesce(%s, ''), %d, ' ')", val$s, as.integer(val$pad_len))
     } else {
       raw <- sql_duck_chr_raw(val, cx)
       if (is.null(raw)) sql_duck_uncov() else raw
@@ -1180,7 +1197,7 @@ sql_duck_cmp_trunc <- function(e, cx) {
   list(
     t = "bool",
     b = sprintf("(rtrim(left(%s, %s), ' ') %s rtrim(left(%s, %s), ' '))", sa, klen, sop, sb, klen),
-    bad = sql_duck_or(a$bad, b$bad)
+    bad = sql_duck_or(a$bad, b$bad, blank)
   )
 }
 
