@@ -1249,7 +1249,10 @@ sql_duck_flat_fns <- c(
   "scan",
   "countw",
   "count",
-  "rank"
+  "rank",
+  "propcase",
+  "putn",
+  "putc"
 )
 
 # Whether SAS function `name` (lowercase) is allowed to run in DuckDB without
@@ -2586,6 +2589,49 @@ sql_duck_fns2 <- function(name, args, e, cx, all_bad) {
         bad = all_bad,
         bd = c(hi = 32767, lo = 1, z = 1)
       )
+    },
+    propcase = {
+      if (!na %in% c(1L, 2L)) {
+        sql_duck_uncov()
+      }
+      a <- need_chr(args[[1]])
+      dlm <- if (na == 2L) sql_duck_arg_str(e, 2L) %||% sql_duck_uncov() else " /-(.\t"
+      # (sas_f_propcase(): the value in lower case, its first character and
+      # every character after a delimiter in upper case; a letter after a
+      # letter delimiter is not written here)
+      if (grepl("[A-Za-z]", dlm)) {
+        sql_duck_uncov()
+      }
+      s <- sprintf("lower(%s)", a$s)
+      cls <- sql_duck_re_class(chars_of(dlm))
+      for (ch in letters) {
+        s <- sprintf("regexp_replace(%s, '(^|%s)%s', '\\1%s', 'g')", s, cls, ch, toupper(ch))
+      }
+      list(t = "chr", s = s, bad = all_bad)
+    },
+    putn = ,
+    putc = {
+      # (a constant format: the PUT function of the transpiler,
+      # sql_to_duck())
+      f <- sql_duck_arg_str(e, 2L)
+      if (na != 2L || is.null(f) || is.null(cx$call_hook)) {
+        sql_duck_uncov()
+      }
+      fmt <- tryCatch(sas_fmt_text(trimws(f)), error = function(c) NULL)
+      if (is.null(fmt) || !identical(fmt$char, name == "putc")) {
+        sql_duck_uncov()
+      }
+      put <- list(
+        node = "call",
+        name = "put",
+        args = e$args[1],
+        fmt = fmt,
+        qq = "",
+        align = NULL,
+        line = e$line,
+        col = e$col
+      )
+      cx$call_hook(put, cx) %||% sql_duck_uncov()
     },
     rank = {
       if (na != 1L) {
