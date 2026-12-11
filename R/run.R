@@ -1696,23 +1696,112 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   } else {
     as.expression(rlang::parse_exprs(paste(tr$code, collapse = "\n")))
   }
-  tryCatch(eval(run, envir = env), error = function(e) {
-    # surface a sasonr condition wrapped by dplyr (e.g. raised inside mutate())
-    p <- e
-    while (!is.null(p) && !inherits(p, "sasonr_error")) {
-      p <- p$parent
+  # a fail-loud condition raised without a SAS line (by a function or format
+  # that the generated code calls) and the calls on the stack when it was
+  # signalled: the error path maps them to the statement (nothing runs while
+  # no condition is signalled)
+  unlined <- NULL
+  tryCatch(
+    withCallingHandlers(eval(run, envir = env), sasonr_unsupported = function(e) {
+      if (!has_sas_line(e)) unlined <<- list(cnd = e, calls = sys.calls())
+    }),
+    error = function(e) {
+      # surface a sasonr condition wrapped by dplyr (e.g. raised inside mutate())
+      p <- e
+      while (!is.null(p) && !inherits(p, "sasonr_error")) {
+        p <- p$parent
+      }
+      if (!is.null(p)) {
+        if (!is.null(unlined) && !has_sas_line(p) && identical(p, unlined$cnd)) {
+          p <- cnd_at_line(p, stmt_line_of_calls(unlined$calls, tr$stmt_code))
+        }
+        resignal(p)
+      }
+      resignal(e)
     }
-    if (!is.null(p)) {
-      resignal(p)
-    }
-    resignal(e)
-  })
+  )
   if (!stage && length(rt$notes) > 0) {
     # NONOTES leaves out the NOTEs, not the ERRORs and WARNINGs (sas_rt_err_sync())
     log_buffer_add(env, if (rt_notes_on()) rt$notes else rt$notes[!startsWith(rt$notes, "NOTE")])
     rt$notes <- character()
   }
   env
+}
+
+has_sas_line <- function(e) {
+  ln <- e$sas_line
+  length(ln) == 1L && !is.na(ln)
+}
+
+# `e` with the SAS line `line` (its message ends in "(SAS line N)", as
+# sasonr_abort() writes it); `e` itself when `line` is NULL.
+cnd_at_line <- function(e, line) {
+  if (is.null(line)) {
+    return(e)
+  }
+  e$sas_line <- line
+  e$message <- paste0(e$message, " (SAS line ", line, ")")
+  e
+}
+
+# The SAS line of the statement whose generated code made one of `calls`
+# (sys.calls() when a condition was signalled), innermost call first.
+# `stmts`: list(line, code) per statement (translate_step()).  A call found in
+# the code of several statements counts only where no other of them nests in
+# it, and gives a line only when those statements share one; else the next
+# call out is tried.  NULL when no call gives a line.  Error path only.
+stmt_line_of_calls <- function(calls, stmts) {
+  if (!length(stmts)) {
+    return(NULL)
+  }
+  heads <- lapply(stmts, function(st) st$code[[1]])
+  for (k in rev(seq_along(calls))) {
+    cl <- calls[[k]]
+    attr(cl, "srcref") <- NULL
+    hit <- which(vapply(stmts, function(st) lang_contains(st$code, cl), NA))
+    if (length(hit) > 1L) {
+      # drop a statement that holds the code of another hit (a DO or IF block)
+      outer <- vapply(
+        hit,
+        function(i) {
+          any(vapply(setdiff(hit, i), function(j) lang_contains(stmts[[i]]$code, heads[[j]]), NA))
+        },
+        NA
+      )
+      hit <- hit[!outer]
+    }
+    lines <- unique(vapply(stmts[hit], `[[`, 0L, "line"))
+    if (length(lines) == 1L) {
+      return(lines)
+    }
+  }
+  NULL
+}
+
+# Does the language object `x` occur in `code` (a list of language objects or
+# values)?  Walked with an explicit stack.
+lang_contains <- function(code, x) {
+  stack <- as.list(code)
+  n <- length(stack)
+  while (n > 0L) {
+    y <- stack[[n]]
+    n <- n - 1L
+    if (identical(y, x)) {
+      return(TRUE)
+    }
+    if (is.call(y) || (is.list(y) && !is.object(y))) {
+      kids <- as.list(y)
+      m <- length(kids)
+      if (m) {
+        if (n + m > length(stack)) {
+          length(stack) <- 2L * (n + m)
+        }
+        stack[n + seq_len(m)] <- kids
+        n <- n + m
+      }
+    }
+  }
+  FALSE
 }
 
 # The HTML output is centred unless the program set NOCENTER (the listing's
