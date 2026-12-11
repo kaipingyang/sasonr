@@ -658,8 +658,8 @@ sql_stmt_insert <- function(eng, st) {
   m <- tg$meta
   vars <- names(tg$data)
   if (st$kind == "insert_query") {
-    res <- sql_query_ordered(eng, st$query, st$line)
-    known <- sql_res_order_known(res)
+    res <- sql_to_duck(eng, st$query, st$line)
+    known <- TRUE
     cols <- st$cols %||% vars
     if (length(res$cols) != length(cols)) {
       abort_syntax(
@@ -773,38 +773,30 @@ sql_stmt_insert <- function(eng, st) {
   sql_set_status(eng, nrows)
 }
 
-sql_target_rel <- function(eng, st) {
-  src <- list(kind = "table", name = st$table, alias = st$alias, options = list(), line = st$line)
-  sql_table_rel(src, eng, NULL)
-}
-
 sql_stmt_update <- function(eng, st) {
   tg <- sql_target(eng, st$table, st$line)
-  rel <- sql_target_rel(eng, st)
-  ctx <- sql_ctx(eng, rel)
-  hit <- if (is.null(st$where)) rep(TRUE, nrow(rel$data)) else sas_true(sql_eval(st$where, ctx))
-  idx <- which(hit)
   d <- tg$data
+  for (s in st$sets) {
+    if (!s$name %in% names(d)) {
+      abort_syntax(
+        paste0(
+          "Column ",
+          s$name,
+          " could not be found in the table/view identified with the correlation name ",
+          toupper(st$table),
+          "."
+        ),
+        st$line
+      )
+    }
+  }
+  r <- sql_to_duck_rows(eng, st$table, st$alias, st$where, lapply(st$sets, `[[`, "expr"), st$line)
+  idx <- r$idx
   if (length(idx) > 0) {
-    sub <- sql_rel_rows(rel, idx)
-    sctx <- sql_ctx(eng, sub)
-    vals <- lapply(st$sets, function(s) sql_eval(s$expr, sctx))
     for (k in seq_along(st$sets)) {
       v <- st$sets[[k]]$name
-      if (!v %in% names(d)) {
-        abort_syntax(
-          paste0(
-            "Column ",
-            v,
-            " could not be found in the table/view identified with the correlation name ",
-            toupper(st$table),
-            "."
-          ),
-          st$line
-        )
-      }
       type <- tg$meta$type[[v]] %||% (if (is.character(d[[v]])) "char" else "num")
-      d[[v]][idx] <- sql_coerce_col(vals[[k]], type, tg$meta$len[[v]] %||% 8L, v, st$line)
+      d[[v]][idx] <- sql_coerce_col(r$vals[[k]], type, tg$meta$len[[v]] %||% 8L, v, st$line)
     }
   }
   sql_store(eng, st$table, d, tg$meta, ordered = !st$table %in% eng$session$unordered, last = FALSE)
@@ -814,12 +806,9 @@ sql_stmt_update <- function(eng, st) {
 
 sql_stmt_delete <- function(eng, st) {
   tg <- sql_target(eng, st$table, st$line)
-  rel <- sql_target_rel(eng, st)
-  hit <- if (is.null(st$where)) {
-    rep(TRUE, nrow(rel$data))
-  } else {
-    sas_true(sql_eval(st$where, sql_ctx(eng, rel)))
-  }
+  idx <- sql_to_duck_rows(eng, st$table, st$alias, st$where, list(), st$line)$idx
+  hit <- rep(FALSE, nrow(tg$data))
+  hit[idx] <- TRUE
   d <- tg$data[!hit, , drop = FALSE]
   k <- sum(hit)
   sql_store(eng, st$table, d, tg$meta, ordered = !st$table %in% eng$session$unordered, last = FALSE)

@@ -33,8 +33,15 @@ sqt_state <- function(eng) {
   s
 }
 
-# A new SQL name of the statement.
+# A new SQL name of the statement; temporary tables and frames
+# (`prefix` other than "q") are numbered in the session (a statement may run
+# another one inside it: DICTIONARY views).
 sqt_nm <- function(eng, prefix = "q") {
+  if (prefix != "q") {
+    s <- eng$session$sql
+    s$sqt_n <- (s$sqt_n %||% 0L) + 1L
+    return(paste0(prefix, s$sqt_n))
+  }
   s <- sqt_state(eng)
   s$n <- s$n + 1L
   paste0(prefix, s$n)
@@ -554,6 +561,8 @@ sqt_what <- function(e) {
 # where a value with `bad` rows fails loud.
 sqt_x <- function(eng, e, sc, line, from = NULL) {
   cx <- sqt_cx(eng, sc, line)
+  cx$from <- from
+  cx$mono_ok <- isTRUE(sc$mono_ok)
   r <- tryCatch(sql_duck_x(e, cx), sql_duck_uncovered = function(c) NULL)
   if (is.null(r)) {
     abort_unsupported(
@@ -737,13 +746,166 @@ sqt_hook <- function(e, cx, eng, sc) {
   )
 }
 
-# Calls the transpiler writes itself (none yet: MONOTONIC() and PUT/INPUT
-# with formats fail loud through the writer).
+# Calls the transpiler writes itself: MONOTONIC() in the SELECT list of a
+# query of one table (the row number in the order the rows are read), and
+# PUT/INPUT, whose formats and informats the function layer applies in R
+# (sqt_r_call()).
 sqt_call_hook <- function(e, cx, eng, sc) {
   if (identical(e$name, "monotonic")) {
-    abort_unsupported("MONOTONIC() in PROC SQL", e$line %||% cx$line)
+    if (!isTRUE(cx$mono_ok) || length(e$args)) {
+      abort_unsupported(
+        "MONOTONIC() in PROC SQL outside the SELECT list of a query of one table",
+        e$line %||% cx$line
+      )
+    }
+    return(list(
+      t = "num",
+      v = "(row_number() OVER (ORDER BY _r))::DOUBLE",
+      mc = NULL,
+      m = NULL,
+      bad = NULL,
+      bd = sql_duck_bd_any
+    ))
+  }
+  if (e$name %in% c("put", "input")) {
+    return(sqt_r_call(e, cx, eng, sc))
   }
   NULL
+}
+
+# A call evaluated by the function layer in R (PUT, INPUT): the values of
+# its arguments over the rows the expression is evaluated on (`cx$from`) are
+# read in one query, the call is evaluated once over all of them
+# (vectorised), and its values are registered by row and read back by the
+# row's `_r`.
+sqt_r_call <- function(e, cx, eng, sc) {
+  from <- cx$from
+  if (is.null(from)) {
+    abort_unsupported(
+      paste0(toupper(e$name), "() in PROC SQL in a subquery or a join condition"),
+      e$line %||% cx$line
+    )
+  }
+  args <- e$args
+  sel <- character()
+  rcols <- list()
+  new_args <- args
+  for (k in seq_along(args)) {
+    a <- args[[k]]
+    if (!is.list(a) || is.null(a$node) || a$node %in% c("num", "str", "missing", "omitted")) {
+      next
+    }
+    x <- tryCatch(sql_duck_x(a, cx), sql_duck_uncovered = function(c) NULL)
+    if (is.null(x)) {
+      next
+    }
+    nm <- paste0("a", k)
+    if (x$t == "chr") {
+      sel <- c(sel, paste0(sqt_inline(x$s, cx$params), " AS ", nm))
+      rcols[[nm]] <- list(type = "char")
+    } else {
+      n <- sqt_num_cols(x)
+      sel <- c(sel, paste0(sqt_inline(n$v, cx$params), " AS ", nm))
+      if (!is.null(n$m)) {
+        sel <- c(sel, paste0(sqt_inline(n$m, cx$params), " AS ", nm, "m"))
+      }
+      rcols[[nm]] <- list(type = "num", m = !is.null(n$m))
+    }
+    new_args[[k]] <- list(
+      node = "col",
+      table = NULL,
+      name = nm,
+      text = nm,
+      line = a$line,
+      id = paste0(".sqt_", nm)
+    )
+  }
+  res <- sqt_get(
+    eng,
+    sprintf(
+      "SELECT _r%s FROM (%s) _rc ORDER BY _r",
+      if (length(sel)) paste0(", ", paste(sel, collapse = ", ")) else "",
+      from$sql
+    ),
+    cx$line
+  )
+  n <- nrow(res)
+  cols <- list()
+  data <- list()
+  for (nm in names(rcols)) {
+    id <- paste0(".sqt_", nm)
+    if (rcols[[nm]]$type == "char") {
+      v <- res[[nm]]
+      v[is.na(v)] <- ""
+      len <- max(1L, chr_bytes_set(v))
+      data[[id]] <- sas_as_char(v, len)
+      cols[[length(cols) + 1L]] <- list(
+        id = id,
+        name = nm,
+        disp = nm,
+        quals = character(),
+        type = "char",
+        len = len
+      )
+    } else {
+      v <- as.double(res[[nm]])
+      if (isTRUE(rcols[[nm]]$m)) {
+        m <- res[[paste0(nm, "m")]]
+        at <- which(!is.na(m))
+        v[at] <- NA_real_
+        sp <- at[m[at] != 1L]
+        if (length(sp)) {
+          v[sp] <- sas_missing_vec(c("_", "", LETTERS)[m[sp] + 1L])
+        }
+      }
+      data[[id]] <- v
+      cols[[length(cols) + 1L]] <- list(
+        id = id,
+        name = nm,
+        disp = nm,
+        quals = character(),
+        type = "num",
+        len = 8L
+      )
+    }
+  }
+  rel <- list(cols = cols, data = sql_tibble(data, n))
+  ctx <- sql_ctx(eng, rel)
+  e2 <- e
+  e2$args <- new_args
+  v <- sql_eval(e2, ctx)
+  if (length(v) != n) {
+    v <- rep_len(v, n)
+  }
+  r <- as.double(res[["_r"]])
+  if (is.character(v)) {
+    v <- chr_rtrim(v)
+    if (!all(sql_duck_chr_ok(v, wide = TRUE))) {
+      abort_unsupported(
+        paste0(toupper(e$name), "() values DuckDB does not hold as they are"),
+        cx$line
+      )
+    }
+    f <- sqt_register(eng, data.frame(r = r, v = v))
+    x <- list(
+      t = "chr",
+      s = sprintf("coalesce((SELECT _pf.v FROM %s _pf WHERE _pf.r = _r), '')", f),
+      wide = !all(sql_duck_chr_ok(v)),
+      bad = NULL
+    )
+    x$len <- sql_expr_type(e2, ctx)$len
+    return(x)
+  }
+  code <- sas_miss_code(v)
+  f <- sqt_register(eng, data.frame(r = r, v = ifelse(is.na(v), 0, v), m = code))
+  list(
+    t = "num",
+    v = sprintf("(SELECT _pf.v FROM %s _pf WHERE _pf.r = _r)", f),
+    mc = sprintf("((SELECT _pf.m FROM %s _pf WHERE _pf.r = _r) IS NOT NULL)", f),
+    m = sprintf("(SELECT _pf.m FROM %s _pf WHERE _pf.r = _r)", f),
+    bad = NULL,
+    bd = sql_duck_bd_any
+  )
 }
 
 # FROM and joins ------------------------------------------------------------------
@@ -1310,9 +1472,9 @@ sqt_select <- function(q, eng, outer, in_expr = FALSE) {
   F <- fw$rel
   items <- sql_expand_items(q$items, list(cols = F$cols))
   sc <- sqt_scope(F$cols, outer, items)
-  scan_all <- sql_tree_scan(c(lapply(items, `[[`, "expr"), list(fw$where, q$having)))
-  if (scan_all$mono > 0L) {
-    abort_unsupported("MONOTONIC() in PROC SQL", line)
+  scan_w <- sql_tree_scan(list(fw$where, q$having))
+  if (scan_w$mono > 0L) {
+    abort_unsupported("MONOTONIC() in a PROC SQL WHERE or HAVING clause", line)
   }
   shape <- sql_select_shape(q, F$cols, items = items, correlated = !is.null(outer))
   W <- F
@@ -1336,6 +1498,8 @@ sqt_select <- function(q, eng, outer, in_expr = FALSE) {
   if (!is.null(q$having)) {
     J <- sqt_filter(eng, J, q$having, jsc, line)
   }
+  # (MONOTONIC(): the rows of one table in the order they are read)
+  jsc$mono_ok <- !shape$grouped && length(q$from) == 1L && identical(q$from[[1]]$kind, "table")
   P <- sqt_project(eng, J, shape, jsc, q, line)
   P$unknown <- J$unknown
   P$remerge <- remerge
@@ -2166,8 +2330,74 @@ sqt_fetch <- function(eng, rel, line, check = TRUE) {
 
 # The result of query `q` of a statement (sql_to_duck()).
 sql_to_duck <- function(eng, q, line, check = TRUE) {
-  sqt_end(eng)
-  on.exit(sqt_end(eng), add = TRUE)
+  saved <- eng$sqt
+  eng$sqt <- NULL
+  on.exit(
+    {
+      sqt_end(eng)
+      eng$sqt <- saved
+    },
+    add = TRUE
+  )
   rel <- sqt_trim(sqt_query(q, eng, NULL))
   sqt_fetch(eng, rel, line, check = check)
+}
+
+# The rows of WORK table `table` (UPDATE, DELETE) that condition `where`
+# selects (all when NULL), and the values of `exprs` on them:
+# list(idx, vals).
+sql_to_duck_rows <- function(eng, table, alias, where, exprs, line) {
+  saved <- eng$sqt
+  eng$sqt <- NULL
+  on.exit(
+    {
+      sqt_end(eng)
+      eng$sqt <- saved
+    },
+    add = TRUE
+  )
+  src <- list(kind = "table", name = table, alias = alias, options = list(), line = line)
+  rel <- sqt_table(src, eng, line)
+  sc <- sqt_scope(rel$cols, NULL)
+  if (!is.null(where)) {
+    errs <- sql_new_errs()
+    where <- sql_bind_cols(where, sql_named_cols(rel$cols), errs, "where")
+    sql_raise_errs(errs, list(items = list()), NULL)
+    rel <- sqt_filter(eng, rel, where, sc, line)
+  }
+  cols <- list(list(id = ".row", type = "num", v = "_r", m = NULL, len = 8L))
+  sel <- character()
+  for (k in seq_along(exprs)) {
+    sqt_type(exprs[[k]], sc)
+    x <- sqt_x(eng, exprs[[k]], sc, line, from = rel)
+    nm <- sqt_nm(eng)
+    if (x$t == "chr") {
+      sel <- c(sel, paste0(x$s, " AS ", nm))
+      cols[[k + 1L]] <- list(id = nm, type = "char", v = nm, len = NA_integer_, len_rule = "max")
+    } else {
+      n <- sqt_num_cols(x)
+      sel <- c(sel, paste0(n$v, " AS ", nm), if (!is.null(n$m)) paste0(n$m, " AS ", nm, "m"))
+      cols[[k + 1L]] <- list(
+        id = nm,
+        type = "num",
+        v = nm,
+        m = if (!is.null(n$m)) paste0(nm, "m"),
+        len = 8L
+      )
+    }
+  }
+  q <- list(
+    sql = sprintf(
+      "SELECT _r%s FROM (%s) _u",
+      if (length(sel)) paste0(", ", paste(sel, collapse = ", ")) else "",
+      rel$sql
+    ),
+    cols = cols
+  )
+  res <- sqt_fetch(eng, q, line)
+  vals <- lapply(cols[-1L], function(c) {
+    v <- res$data[[c$id]]
+    if (c$type == "char") chr_rtrim(v) else v
+  })
+  list(idx = as.integer(res$data[[".row"]]), vals = vals)
 }

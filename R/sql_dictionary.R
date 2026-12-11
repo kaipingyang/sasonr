@@ -124,7 +124,7 @@ sql_dict_members <- function(eng) {
     out[[nm]] <- list(name = nm, type = "DATA", meta = m, nobs = nrow(d))
   }
   for (nm in names(s$views)) {
-    res <- sql_query(s$views[[nm]], eng)
+    res <- sql_to_duck(eng, s$views[[nm]], NA_integer_)
     tb <- sql_rel_to_table(eng, res, NA_integer_)
     out[[nm]] <- list(name = nm, type = "VIEW", meta = tb$meta, nobs = NA_real_)
   }
