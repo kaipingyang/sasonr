@@ -1212,7 +1212,22 @@ file_target <- function(stmts) {
 
 # Annotates a statement and the statements in its blocks, on ast_fold()'s
 # explicit stack (deeply nested IF, DO and SELECT blocks).
-an_stmt <- function(s, st) ast_fold(s, function(x) an_stmt_step(x, st))
+an_stmt <- function(s, st) ast_fold(s, function(x) an_stmt_step_at(x, st))
+
+# an_stmt_step() with the statement's SAS line given to a fail-loud condition
+# raised without one (a function or format the analysis calls on a constant).
+# The handler runs only when a condition is signalled.
+an_stmt_step_at <- function(x, st) {
+  tryCatch(an_stmt_step(x, st), sasonr_unsupported = function(e) {
+    if (!has_sas_line(e)) {
+      ln <- x$line %||% x$w$line
+      if (is.numeric(ln) && length(ln) == 1L && !is.na(ln)) {
+        e <- cnd_at_line(e, as.integer(ln))
+      }
+    }
+    stop(e)
+  })
+}
 
 an_stmt_step <- function(s, st) {
   if (inherits(s, "sasonr_an_when")) {

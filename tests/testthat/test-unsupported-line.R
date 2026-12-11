@@ -86,3 +86,9 @@ test_that("cnd_at_line() adds the line to the message; NULL keeps the condition"
   expect_identical(e2$sas_line, 7L)
   expect_identical(conditionMessage(e2), "Unsupported: x (SAS line 7)")
 })
+
+test_that("a condition raised while the step is analysed gets the statement's line", {
+  e <- unsupported_of("data a;\n  x = 1;\n  r = coalescec('E9'x, 'b');\nrun;")
+  expect_s3_class(e, "sasonr_unsupported")
+  expect_identical(e$sas_line, 3L)
+})
