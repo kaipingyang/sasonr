@@ -228,9 +228,77 @@ sql_duck_driver <- function() {
     sql_duck_db$keep <- DBI::dbConnect(drv)
     # (one thread: a setting of the database, not of a connection, made once)
     DBI::dbExecute(sql_duck_db$keep, "SET threads = 1")
+    # (a bounded memory limit and a spill directory: DuckDB's own default is
+    # 80 % of the machine or container, per database)
+    sql_duck_set_memory(sql_duck_db$keep)
     sql_duck_db$drv <- drv
   }
   sql_duck_db$drv
+}
+
+# The memory limit of the DuckDB database in bytes: option
+# `sasonr.duckdb_memory_limit` (bytes, or a DuckDB size such as "2GB"), else
+# the smaller of 4 GB and a quarter of the memory of the container (cgroup
+# limit) or of the machine.
+sql_duck_memory_limit <- function(
+  opt = getOption("sasonr.duckdb_memory_limit"),
+  avail = sql_duck_avail_memory()
+) {
+  if (!is.null(opt)) {
+    if (is.numeric(opt) && length(opt) == 1L && !is.na(opt) && opt > 0) {
+      return(paste0(format(floor(opt), scientific = FALSE), "B"))
+    }
+    if (is.character(opt) && length(opt) == 1L && grepl("^[0-9.]+ *[A-Za-z]*$", opt)) {
+      return(opt)
+    }
+    cli::cli_abort(
+      "{.code options(sasonr.duckdb_memory_limit)} must be a number of bytes or a size such as {.val 2GB}."
+    )
+  }
+  lim <- 4e9
+  if (is.finite(avail) && avail > 0) {
+    lim <- min(lim, avail / 4)
+  }
+  paste0(format(floor(lim), scientific = FALSE), "B")
+}
+
+# The memory available to this process in bytes: the cgroup limit (v2, then
+# v1) when there is one, else the physical memory; Inf when unknown.
+sql_duck_avail_memory <- function() {
+  read1 <- function(f) {
+    if (!file.exists(f)) {
+      return(NA_real_)
+    }
+    v <- suppressWarnings(as.numeric(readLines(f, n = 1L, warn = FALSE)))
+    if (length(v) != 1L || is.na(v) || v <= 0 || v >= 2^60) NA_real_ else v
+  }
+  cg <- read1("/sys/fs/cgroup/memory.max")
+  if (is.na(cg)) {
+    cg <- read1("/sys/fs/cgroup/memory/memory.limit_in_bytes")
+  }
+  phys <- NA_real_
+  if (file.exists(file.path("/proc", "meminfo"))) {
+    l <- grep("^MemTotal:", readLines(file.path("/proc", "meminfo"), warn = FALSE), value = TRUE)
+    if (length(l)) {
+      phys <- suppressWarnings(as.numeric(gsub("[^0-9]", "", l[1L]))) * 1024
+    }
+  }
+  v <- suppressWarnings(min(cg, phys, na.rm = TRUE))
+  if (is.finite(v)) v else Inf
+}
+
+sql_duck_set_memory <- function(con) {
+  DBI::dbExecute(
+    con,
+    paste0("SET memory_limit = '", sql_duck_memory_limit(), "'")
+  )
+  tmp <- file.path(tempdir(), "sasonr_duckdb")
+  dir.create(tmp, showWarnings = FALSE, recursive = TRUE)
+  DBI::dbExecute(
+    con,
+    paste0("SET temp_directory = '", gsub("'", "''", tmp, fixed = TRUE), "'")
+  )
+  invisible(con)
 }
 
 sql_duck <- function(eng) {
