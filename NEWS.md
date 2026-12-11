@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.0.9031
+
 * PROC SQL set operators (UNION, EXCEPT and INTERSECT, with and without ALL
   and CORR) and SELECT DISTINCT over a join decide their rows in DuckDB.
   A row that occurs c1 times in the first query and c2 times in the second
