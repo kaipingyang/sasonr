@@ -413,11 +413,11 @@ script_defer_rest <- function(eng, e) {
     return(invisible())
   }
   if (!isTRUE(eng$dynamic)) {
-    rlang::cnd_signal(e)
+    resignal(e)
   }
   line <- if (!is.null(eng$script_inv)) eng$script_inv else (eng$script_upto %||% 0L) + 1L
   if (line > length(eng$program$lines)) {
-    rlang::cnd_signal(e)
+    resignal(e)
   }
   script_defer(
     eng,
@@ -439,7 +439,7 @@ script_exec_after_sql <- function(eng, text, line) {
       engine_exec_steps(eng, text, line)
       TRUE
     },
-    sasonr_unsupported = function(e) rlang::cnd_signal(e),
+    sasonr_unsupported = function(e) resignal(e),
     sasonr_error = function(e) FALSE
   )
   if (!ok) {

@@ -111,6 +111,14 @@ lex_tokens <- function(text, first_line = 1L) {
   is_name_char <- function(c) is_alpha(c) | is_digit(c)
   is_space <- function(c) c %in% c(32L, 9L, 10L, 11L, 12L, 160L)
   substr_cp <- function(a, b) if (b < a) "" else intToUtf8(cp[a:b])
+  # the end of the run of name characters / digits that starts at k: the
+  # first position from k on that is not one (n + 1 at the end of the text),
+  # found once for the whole text instead of one character at a time
+  run_end <- function(ok) rev(cummin(rev(ifelse(ok, n + 1L, seq_len(n)))))
+  name_end <- run_end(is_name_char(cp))
+  digit_end <- run_end(is_digit(cp))
+  skip_name <- function(k) if (k <= n) name_end[k] else k
+  skip_digits <- function(k) if (k <= n) digit_end[k] else k
 
   cap <- 256L
   types <- character(cap)
@@ -291,9 +299,7 @@ lex_tokens <- function(text, first_line = 1L) {
       body <- substr_cp(i + 1L, k - 1L)
       body <- gsub(strrep(q, 2), q, body, fixed = TRUE)
       s <- k + 1L
-      while (s <= n && is_name_char(cp[s])) {
-        s <- s + 1L
-      }
+      s <- skip_name(s)
       suffix <- tolower(substr_cp(k + 1L, s - 1L))
       type <- switch(
         suffix,
@@ -324,9 +330,7 @@ lex_tokens <- function(text, first_line = 1L) {
     if (is_alpha(c)) {
       was_stmt_start <- stmt_start
       k <- i
-      while (k <= n && is_name_char(cp[k])) {
-        k <- k + 1L
-      }
+      k <- skip_name(k)
       word <- substr_cp(i, k - 1L)
       emit("name", word, i)
       i <- k
@@ -367,14 +371,10 @@ lex_tokens <- function(text, first_line = 1L) {
     # Numbers: 12, 1.5, .5, 1e3, 10.
     if (is_digit(c) || (c == 46L && is_digit(nx))) {
       k <- i
-      while (k <= n && is_digit(cp[k])) {
-        k <- k + 1L
-      }
+      k <- skip_digits(k)
       if (at(k) == 46L) {
         k <- k + 1L
-        while (k <= n && is_digit(cp[k])) {
-          k <- k + 1L
-        }
+        k <- skip_digits(k)
       }
       if (at(k) %in% c(69L, 101L)) {
         e1 <- at(k + 1L)
@@ -387,9 +387,7 @@ lex_tokens <- function(text, first_line = 1L) {
         }
         if (skip > 0L) {
           k <- k + skip
-          while (k <= n && is_digit(cp[k])) {
-            k <- k + 1L
-          }
+          k <- skip_digits(k)
         }
       }
       emit("num", substr_cp(i, k - 1L), i)
@@ -425,18 +423,14 @@ lex_tokens <- function(text, first_line = 1L) {
       while (k <= n && cp[k] == 38L) {
         k <- k + 1L
       }
-      while (k <= n && is_name_char(cp[k])) {
-        k <- k + 1L
-      }
+      k <- skip_name(k)
       emit("macro_var", substr_cp(i, k - 1L), i)
       i <- k
       next
     }
     if (c == 37L && is_alpha(nx)) {
       k <- i + 1L
-      while (k <= n && is_name_char(cp[k])) {
-        k <- k + 1L
-      }
+      k <- skip_name(k)
       emit("macro", substr_cp(i, k - 1L), i)
       i <- k
       next

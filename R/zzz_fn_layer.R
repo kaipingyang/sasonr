@@ -378,7 +378,7 @@ fn_layer_na_call <- function(name, f, vals, given) {
   }
   # inside a session the two calls would write their log messages twice
   if (!is.null(.active$session)) {
-    rlang::cnd_signal(args)
+    resignal(args)
   }
   # a logical NA in an argument of either type: both readings (the blank
   # value, the numeric missing value); the result when they agree, value and
@@ -404,7 +404,7 @@ fn_layer_na_call <- function(name, f, vals, given) {
       !identical(a$value, b$value) ||
       !identical(a$conds, b$conds)
   ) {
-    rlang::cnd_signal(args)
+    resignal(args)
   }
   for (w in a$raw) {
     warning(w)

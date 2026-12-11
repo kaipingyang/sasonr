@@ -866,7 +866,7 @@ engine_exec_steps <- function(eng, text, line) {
         # a syntax ERROR in the PROC SQL statement: PROC SQL sets NOEXEC and
         # checks the statements that follow
         if (!identical(eng$on_error, "sas")) {
-          rlang::cnd_signal(step$error)
+          resignal(step$error)
         }
         engine_step_error(eng, step$error, text, sql = TRUE)
         next
@@ -927,7 +927,7 @@ engine_exec_steps <- function(eng, text, line) {
           abort_unsupported("a RESET option ERROR in syntax-check mode", step$line)
         }
         if (!identical(eng$on_error, "sas")) {
-          rlang::cnd_signal(step$stmt$error)
+          resignal(step$stmt$error)
         }
         engine_step_error(eng, step$stmt$error, text, sql = TRUE)
         next
@@ -1126,7 +1126,7 @@ engine_exec_steps <- function(eng, text, line) {
         if (rerun_ok) e else engine_step_exception(eng, step, tr, e)
       },
       sasonr_unsupported = function(e) {
-        if (rerun_ok && !inherits(e, "sasonr_unsupported_construct")) e else rlang::cnd_signal(e)
+        if (rerun_ok && !inherits(e, "sasonr_unsupported_construct")) e else resignal(e)
       }
     )
     branch <- vec && inherits(env, c("sasonr_unsupported", "sasonr_step_exception"))
@@ -1703,9 +1703,9 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
       p <- p$parent
     }
     if (!is.null(p)) {
-      rlang::cnd_signal(p)
+      resignal(p)
     }
-    rlang::cnd_signal(e)
+    resignal(e)
   })
   if (!stage && length(rt$notes) > 0) {
     # NONOTES leaves out the NOTEs, not the ERRORs and WARNINGs (sas_rt_err_sync())

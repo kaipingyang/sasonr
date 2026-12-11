@@ -425,7 +425,7 @@ sql_form_run <- function(sql, inputs, opts, settings, call) {
         1L,
         sql = TRUE
       ),
-      sasonr_unsupported = function(e) rlang::cnd_signal(e),
+      sasonr_unsupported = function(e) resignal(e),
       sasonr_error = function(e) {
         abort_unsupported(
           paste0(

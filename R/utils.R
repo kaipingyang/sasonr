@@ -10,6 +10,18 @@ signal_error <- function(msg, class, ...) {
   stop(rlang::error_cnd(class, ..., message = msg, call = NULL, use_cli_format = FALSE))
 }
 
+# Signal a caught condition again.  A sasonr condition without a backtrace
+# (signal_error()) goes through stop() as when it was first signalled:
+# rlang::cnd_signal() would walk the call stack to record the backtrace
+# that signal_error() leaves out (about 5 ms per fail-loud run, more in a
+# deep pipeline).  Any other condition goes through rlang::cnd_signal().
+resignal <- function(cnd) {
+  if (inherits(cnd, "sasonr_error") && is.null(cnd$trace)) {
+    stop(cnd)
+  }
+  rlang::cnd_signal(cnd)
+}
+
 sasonr_abort <- function(msg, class, line = NULL, col = NULL, token = NULL, ...) {
   if (!is.null(line) && length(line) == 1 && !is.na(line)) {
     msg <- paste0(msg, " (SAS line ", line, ")")

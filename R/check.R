@@ -259,7 +259,7 @@ check_program_error <- function(eng, e) {
       paste("Checked when the program runs:", conditionMessage(e))
     )
   } else if (!inherits(e, c("sasonr_syntax_error", "sasonr_runtime_error"))) {
-    rlang::cnd_signal(e)
+    resignal(e)
   }
   invisible()
 }

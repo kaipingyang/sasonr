@@ -1142,3 +1142,14 @@ test_that("PROC SQL grouped moments grow linearly with the number of groups", {
   }
   expect_lt(t_inf(20000) / max(t_inf(5000), 0.05), 10)
 })
+
+test_that("a fail-loud condition is signalled again without a backtrace", {
+  # rlang::cnd_signal() records a backtrace (a walk of the whole call stack)
+  # for a condition without one; signal_error() leaves it out on purpose
+  e <- tryCatch(
+    sas_run("data a; r = put(1/3, best4.); run;"),
+    sasonr_unsupported = function(e) e
+  )
+  expect_s3_class(e, "sasonr_unsupported")
+  expect_null(e$trace)
+})

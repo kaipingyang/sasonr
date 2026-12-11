@@ -212,3 +212,16 @@ test_that("inputs sas_lex() rejects still round-trip and fail in tokens_semantic
   )
   expect_equal(tok$kind, "comment")
 })
+
+test_that("names and numbers end where their characters end", {
+  tok <- sas_lex("abc_1 'x'dt &&m_v1 %mac_2 12.5e-3 1. .5 10e x9")
+  expect_identical(
+    tok$value,
+    c("abc_1", "x", "&&m_v1", "%mac_2", "12.5e-3", "1.", ".5", "10", "e", "x9")
+  )
+  expect_identical(tok$type[2], "datetime")
+  tok <- sas_lex("x = y1")
+  expect_identical(tok$value, c("x", "=", "y1"))
+  tok <- sas_lex("n = 42")
+  expect_identical(tok$value, c("n", "=", "42"))
+})
