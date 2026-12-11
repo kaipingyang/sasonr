@@ -215,6 +215,28 @@ just_left <- function(s, w) {
   s <- substr(s, 1L, w)
   paste0(s, strrep(" ", pmax(0L, w - nchar(s))))
 }
+# just_right() of each value on its own (formatC() of a vector pads every
+# value to the longest one when that is wider than w)
+just_right_each <- function(s, w) {
+  if (is.na(w)) {
+    return(s)
+  }
+  k <- w - nchar(s)
+  k[is.na(s)] <- w - 2L
+  paste0(strrep(" ", pmax(0L, k)), s)
+}
+# just_left() with a width per value (NA: the value as it is)
+just_left_each <- function(s, w) {
+  ok <- !is.na(w)
+  if (any(ok)) {
+    if (!isTRUE(.active$chr_bytes) && any(chr_wide(s[ok]), na.rm = TRUE)) {
+      chr_wide_gate("put")
+    }
+    t <- substr(s[ok], 1L, w[ok])
+    s[ok] <- paste0(t, strrep(" ", pmax(0L, w[ok] - nchar(t))))
+  }
+  s
+}
 stars <- function(w) strrep("*", w)
 
 month_full <- c(
@@ -1594,22 +1616,14 @@ sas_format <- function(x, fmt = NULL) {
         # fits; a cut through a doubled quote drops its first half; $QUOTE1.
         # writes a blank
         if (!is.na(w)) {
-          inner <- vapply(
-            inner,
-            function(s) {
-              if (nchar(s) <= w - 2L) {
-                return(s)
-              }
-              r <- substr(s, 1L, max(w - 2L, 0L))
-              m <- regmatches(r, regexpr("\"+$", r))
-              if (length(m) && nchar(m) %% 2L == 1L) {
-                r <- substr(r, 1L, nchar(r) - 1L)
-              }
-              r
-            },
-            "",
-            USE.NAMES = FALSE
-          )
+          long <- which((nchar(inner) > w - 2L) %in% TRUE)
+          if (length(long)) {
+            r <- substr(inner[long], 1L, max(w - 2L, 0L))
+            m <- regexpr("\"+$", r)
+            odd <- m > 0L & attr(m, "match.length") %% 2L == 1L
+            r[odd] <- substr(r[odd], 1L, nchar(r[odd]) - 1L)
+            inner[long] <- r
+          }
         }
         out_q <- paste0("\"", inner, "\"")
         if (!is.na(w) && w < 2L) {
@@ -1724,7 +1738,7 @@ fmt_d <- function(v, w, p, best = sas_fmt_best) {
 }
 
 # Dw.p of values that are not missing, all at once: list(text, err).  `best`:
-# NULL for BESTw. (whole vectors), or a function(v, w) for one value.
+# NULL for BESTw., or a function(v, w) that writes a vector of values.
 fmt_d_v <- function(v, w, p, best = NULL) {
   if (is.na(p)) {
     p <- 3L
@@ -1770,7 +1784,7 @@ fmt_d_v <- function(v, w, p, best = NULL) {
       err[i[ef[bad]]] <- r$err[bad]
       e[!bad] <- pad_left(e[!bad], w)
     } else {
-      e <- vapply(vi[ef], best, "", w = w, USE.NAMES = FALSE)
+      e <- best(vi[ef], w)
       bad <- rep(FALSE, length(ef))
     }
     noe <- !bad & !grepl("E", e, fixed = TRUE)
@@ -1796,17 +1810,21 @@ fmt_d_v <- function(v, w, p, best = NULL) {
 
 # $HEXw.: two hex digits per byte of the value padded with blanks to w/2 bytes
 fmt_hex_char <- function(x, w) {
+  if (!length(x)) {
+    return(character())
+  }
   n <- (w + 1L) %/% 2L
-  vapply(
-    x,
-    function(s) {
-      b <- charToRaw(enc2native(s))
-      # a width beyond the value: only the bytes of the value are written (blank-padded text)
-      substr(toupper(paste(as.character(b[seq_len(min(n, length(b)))]), collapse = "")), 1L, w)
-    },
-    "",
-    USE.NAMES = FALSE
-  )
+  # the bytes of all values at once (writeBin() ends each value with a nul
+  # byte); a width beyond the value: only the bytes of the value are written
+  # (blank-padded text)
+  b <- writeBin(enc2native(x), raw())
+  z <- which(b == as.raw(0L))
+  len <- diff(c(0L, z)) - 1L
+  keep <- sequence(len) <= n
+  hex <- toupper(as.character(b[-z][keep]))
+  nk <- 2L * pmin(len, n)
+  end <- cumsum(nk)
+  substr(substring(paste(hex, collapse = ""), end - nk + 1L, end), 1L, w)
 }
 
 # HEX16.: the IEEE 754 bytes of the value (big-endian); other widths write the
@@ -1890,68 +1908,106 @@ user_fmt_trimmed <- function(ents) {
   })
 }
 
+# The entry of `uf` each value matches (its position in `ents`, NA when none
+# does), for all values at once: the entries in order, each taking the values
+# that no earlier entry took (the first matching entry wins), then OTHER.
 # `ents`: the entries of `uf`, through user_fmt_trimmed() for character values.
-match_user_entry <- function(v, uf, ents) {
-  if (is.character(v)) {
-    s <- chr_rtrim(v)
+user_fmt_match <- function(x, uf, ents) {
+  n <- length(x)
+  hit <- rep(NA_integer_, n)
+  chr <- is.character(x)
+  if (chr) {
+    s <- chr_rtrim(x)
     if (isTRUE(uf$upcase)) {
       s <- toupper(s)
     }
-    for (e in ents) {
-      if (isTRUE(e$other)) {
-        next
-      }
-      if (is.null(e[["hi"]])) {
-        if (identical(e[["lo_t"]], s)) return(e)
-      } else {
-        lo <- e[["lo_t"]]
-        hi <- e[["hi_t"]]
-        lo_ok <- isTRUE(e$lo_low) || (if (e$lo_excl) chr_cmp(s, lo) > 0 else chr_cmp(s, lo) >= 0)
-        hi_ok <- isTRUE(e$hi_high) || (if (e$hi_excl) chr_cmp(s, hi) < 0 else chr_cmp(s, hi) <= 0)
-        if (lo_ok && hi_ok) return(e)
-      }
-    }
   } else {
-    code <- sas_miss_code(v)
-    for (e in ents) {
-      if (isTRUE(e$other)) {
-        next
-      }
-      if (!is.na(code)) {
-        if (!is.null(e$miss) && code >= e$miss && code <= (e$miss_hi %||% e$miss)) {
-          return(e)
-        }
-        next
-      }
-      if (!is.null(e$miss)) {
-        next
-      }
-      fz <- 1e-12 * max(1, abs(v))
-      lo_ok <- isTRUE(e$lo_low) || (if (e$lo_excl) v > e[["lo"]] + fz else v >= e[["lo"]] - fz)
-      hi_ok <- isTRUE(e$hi_high) || (if (e$hi_excl) v < e[["hi"]] - fz else v <= e[["hi"]] + fz)
-      if (lo_ok && hi_ok) return(e)
+    code <- sas_miss_code(x)
+    miss <- !is.na(code)
+    fz <- 1e-12 * pmax(1, abs(x))
+  }
+  open <- rep(TRUE, n)
+  for (k in seq_along(ents)) {
+    e <- ents[[k]]
+    if (isTRUE(e$other) || !any(open)) {
+      next
     }
+    i <- which(open)
+    if (chr) {
+      si <- s[i]
+      if (is.null(e[["hi"]])) {
+        lo <- e[["lo_t"]]
+        m <- if (is.null(lo)) rep(FALSE, length(i)) else (si == lo) %in% TRUE
+      } else {
+        lo_ok <- if (isTRUE(e$lo_low)) {
+          TRUE
+        } else if (e$lo_excl) {
+          chr_cmp(si, e[["lo_t"]]) > 0
+        } else {
+          chr_cmp(si, e[["lo_t"]]) >= 0
+        }
+        hi_ok <- if (isTRUE(e$hi_high)) {
+          TRUE
+        } else if (e$hi_excl) {
+          chr_cmp(si, e[["hi_t"]]) < 0
+        } else {
+          chr_cmp(si, e[["hi_t"]]) <= 0
+        }
+        m <- (lo_ok & hi_ok) %in% TRUE
+      }
+    } else if (!is.null(e$miss)) {
+      ci <- code[i]
+      m <- (ci >= e$miss & ci <= (e$miss_hi %||% e$miss)) %in% TRUE
+    } else {
+      v <- x[i]
+      f <- fz[i]
+      lo_ok <- if (isTRUE(e$lo_low)) {
+        TRUE
+      } else if (e$lo_excl) {
+        v > e[["lo"]] + f
+      } else {
+        v >= e[["lo"]] - f
+      }
+      hi_ok <- if (isTRUE(e$hi_high)) {
+        TRUE
+      } else if (e$hi_excl) {
+        v < e[["hi"]] - f
+      } else {
+        v <= e[["hi"]] + f
+      }
+      m <- !miss[i] & (lo_ok & hi_ok) %in% TRUE
+    }
+    hit[i[m]] <- k
+    open[i[m]] <- FALSE
   }
-  for (e in ents) {
-    if (isTRUE(e$other)) return(e)
+  other <- which(vapply(ents, function(e) isTRUE(e$other), NA))
+  if (length(other)) {
+    hit[open] <- other[1L]
   }
-  NULL
+  hit
 }
 
-# A value through a PICTURE template: |x| times the multiplier (by
-# default 10 to the number of digit selectors after the decimal point),
-# truncated; its last n digits fill the n digit selectors from the right;
-# everything before the first significant position (a nonzero digit or a
-# selector 1-9) is dropped; message characters stay in place; the sign is not
-# written (a range of negative values carries it in its PREFIX=). Missing
-# values are written as their code. NOEDIT writes the template as it is.
+# Values through a PICTURE template: |x| times the multiplier (by default 10
+# to the number of digit selectors after the decimal point), truncated; its
+# last n digits fill the n digit selectors from the right; everything before
+# the first significant position (a nonzero digit or a selector 1-9) is
+# dropped; message characters stay in place; the sign is not written (a range
+# of negative values carries it in its PREFIX=). Missing values are written as
+# their code. NOEDIT writes the template as it is.  A value that cannot be
+# written fails loud, the first such value in order.
 picture_text <- function(v, tpl, po) {
+  n <- length(v)
+  out <- character(n)
   code <- sas_miss_code(v)
-  if (!is.na(code)) {
-    return(miss_text(code))
+  mi <- !is.na(code)
+  out[mi] <- miss_text(code[mi])
+  i <- which(!mi)
+  if (!length(i)) {
+    return(out)
   }
   if (isTRUE(po$noedit)) {
-    return(tpl)
+    out[i] <- tpl
+    return(out)
   }
   ch <- strsplit(tpl, "", fixed = TRUE)[[1]]
   sel <- ch %in% as.character(0:9)
@@ -1964,36 +2020,42 @@ picture_text <- function(v, tpl, po) {
     abort_unsupported(paste0("a PICTURE template with several decimal points ('", tpl, "')"))
   }
   mult <- po$mult %||% 10^ndec
-  y <- abs(v) * mult
+  y <- abs(v[i]) * mult
   k <- floor(y)
-  # (a product just below an integer: the truncation depends on fuzz rules not supported)
-  if (y - k > 1 - 1e-9) {
-    abort_unsupported(paste0(
-      "a PICTURE value whose scaled product ",
-      format(y, digits = 17),
-      " is just below an integer"
-    ))
-  }
-  n <- sum(sel)
-  if (n > 15L) {
-    abort_unsupported("a PICTURE template with more than 15 digit selectors")
-  }
-  digits <- strsplit(
-    formatC(k %% 10^n, width = n, format = "f", digits = 0, flag = "0"),
-    "",
-    fixed = TRUE
-  )[[1]]
-  out <- ch
-  out[sel] <- digits
-  sig <- which(sel & (ch %in% as.character(1:9) | out != "0"))
-  s <- if (length(sig)) paste(out[sig[1]:length(out)], collapse = "") else ""
-  if (!is.null(po$prefix)) {
-    s <- paste0(po$prefix, s)
-    if (nchar(s) > length(ch)) {
-      abort_unsupported("a PICTURE prefix and value longer than the template")
+  ns <- sum(sel)
+  # one message per value, the checks in the order a value meets them: a
+  # product just below an integer (its truncation depends on fuzz rules not
+  # supported), too many digit selectors, a prefix that does not fit
+  err <- rep(NA_character_, length(i))
+  near <- !((y - k > 1 - 1e-9) %in% FALSE)
+  ok <- !near & ns <= 15L
+  s <- character(length(i))
+  if (any(ok)) {
+    dg <- formatC(k[ok] %% 10^ns, width = ns, format = "f", digits = 0, flag = "0")
+    tm <- matrix(ch, nrow = length(ch), ncol = sum(ok))
+    tm[sel, ] <- matrix(unlist(strsplit(dg, "", fixed = TRUE)), nrow = ns)
+    # the first significant position of each value
+    sig <- which(sel & (ch %in% as.character(1:9) | tm != "0"), arr.ind = TRUE)
+    sig <- sig[!duplicated(sig[, 2L]), , drop = FALSE]
+    first <- rep(NA_integer_, sum(ok))
+    first[sig[, 2L]] <- sig[, 1L]
+    full <- do.call(paste0, lapply(seq_along(ch), function(r) tm[r, ]))
+    so <- ifelse(is.na(first), "", substring(full, first))
+    if (!is.null(po$prefix)) {
+      so <- paste0(po$prefix, so)
+      err[ok][nchar(so) > length(ch)] <- "a PICTURE prefix and value longer than the template"
     }
+    s[ok] <- so
   }
-  s
+  err[!near & ns > 15L] <- "a PICTURE template with more than 15 digit selectors"
+  err[near] <- paste0(
+    "a PICTURE value whose scaled product ",
+    fmt17(y[near]),
+    " is just below an integer"
+  )
+  raise_first(err)
+  out[i] <- s
+  out
 }
 
 # The text of a value depends on the value alone, so each distinct value is
@@ -2039,46 +2101,78 @@ value_group_id <- function(x) {
 apply_user_fmt_each <- function(x, uf, fmt) {
   w <- if (is.na(fmt$w)) uf$default_w else fmt$w
   ents <- if (is.character(x)) user_fmt_trimmed(uf$entries) else uf$entries
-  vapply(
-    seq_along(x),
-    function(i) {
-      v <- x[i]
-      e <- match_user_entry(v, uf, ents)
-      if (is.null(e)) {
-        if (is.character(v)) {
-          return(just_left(chr_rtrim(v), w))
-        }
-        code <- sas_miss_code(v)
-        if (!is.na(code)) {
-          return(just_right(miss_text(code), w))
-        }
-        return(sas_fmt_best(v, w))
+  hit <- user_fmt_match(x, uf, ents)
+  out <- character(length(x))
+  # the values of each entry (and those of no entry) written together; when
+  # one fails, the first failing value in order is the one reported
+  rows_group_apply(vctrs::vec_group_loc(hit)$loc, function(i) {
+    k <- hit[i[1L]]
+    out[i] <<- if (is.na(k)) {
+      user_fmt_none_text(x[i], w)
+    } else {
+      user_fmt_entry_text(x[i], ents[[k]], w)
+    }
+  })
+  out
+}
+
+# The text of values that no entry matches: character values as they are,
+# missing values as their code, numbers in BESTw.
+user_fmt_none_text <- function(v, w) {
+  if (is.character(v)) {
+    return(just_left(chr_rtrim(v), w))
+  }
+  out <- character(length(v))
+  code <- sas_miss_code(v)
+  mi <- !is.na(code)
+  if (any(mi)) {
+    out[mi] <- just_right_each(miss_text(code[mi]), w)
+  }
+  if (!all(mi)) {
+    out[!mi] <- sas_fmt_best(v[!mi], w)
+  }
+  out
+}
+
+# The text of values that entry `e` matches.
+user_fmt_entry_text <- function(v, e, w) {
+  if (!is.null(e$nested)) {
+    nf <- e$nested
+    if (is.character(v) && isTRUE(nf$char) && identical(nf$name, "quote") && is.na(nf$w)) {
+      # $QUOTE. without a width takes its width from the value
+      out <- character(length(v))
+      nb <- nchar(v, type = "bytes")
+      for (b in unique(nb)) {
+        j <- nb == b
+        nf$w <- b + 2L
+        out[j] <- sas_format(v[j], nf)
       }
-      if (!is.null(e$nested)) {
-        out <- sas_format(v, e$nested)
-        # a nested user format writes its label on the left
-        if (!is.character(v) && !is.null(user_fmt(e$nested$name, FALSE))) {
-          return(just_left(trimws(out), w))
-        }
-        if (is.character(v)) {
-          return(just_left(out, w))
-        }
-        # a numeric text as wide as the width or narrower keeps its place in
-        # the nested format's own width (8 columns of BEST8. on the left of
-        # 10); a wider one is right-aligned in the width
-        if (nchar(out) <= w) {
-          return(just_left(out, w))
-        }
-        return(just_right(trimws(out), w))
-      }
-      if (!is.null(e$picture)) {
-        return(just_right(picture_text(v, e$label, e$picture), w))
-      }
-      just_left(e$label, w)
-    },
-    character(1),
-    USE.NAMES = FALSE
-  )
+    } else {
+      out <- sas_format(v, nf)
+    }
+    # a nested user format writes its label on the left
+    if (!is.character(v) && !is.null(user_fmt(nf$name, FALSE))) {
+      return(just_left(trimws(out), w))
+    }
+    if (is.character(v)) {
+      return(just_left(out, w))
+    }
+    # a numeric text as wide as the width or narrower keeps its place in the
+    # nested format's own width (8 columns of BEST8. on the left of 10); a
+    # wider one is right-aligned in the width
+    wide <- nchar(out) > w
+    if (any(wide)) {
+      out[wide] <- just_right_each(trimws(out[wide]), w)
+    }
+    if (!all(wide)) {
+      out[!wide] <- just_left(out[!wide], w)
+    }
+    return(out)
+  }
+  if (!is.null(e$picture)) {
+    return(just_right_each(picture_text(v, e$label, e$picture), w))
+  }
+  rep(just_left(e$label, w), length(v))
 }
 
 # Informats ----------------------------------------------------------------------
@@ -3182,14 +3276,10 @@ sas_f_put <- function(x, fmt, align = NULL) {
       align,
       l = just_left(s, w[1]),
       r = formatC(s, width = w[1]),
-      c = vapply(
-        seq_along(s),
-        function(i) {
-          lp <- (w[i] - nchar(s[i])) %/% 2
-          just_left(paste0(strrep(" ", lp), s[i]), w[i])
-        },
-        ""
-      )
+      c = {
+        lp <- (w - nchar(s)) %/% 2
+        just_left_each(paste0(strrep(" ", lp), s), w)
+      }
     )
   }
   out
@@ -3486,35 +3576,40 @@ fmt_d_column <- function(v, w, p) {
   if (!any(ok)) {
     return(out)
   }
-  each <- vapply(which(ok), function(i) fmt_d(v[i], w, p), "")
+  vo <- v[ok]
+  each <- fmt_d(vo, w, p)
   e_form <- grepl("E", each, fixed = TRUE)
-  nz <- v[ok] != 0 & !e_form
-  dec <- function(s) {
-    s <- trimws(s)
-    if (grepl(".", s, fixed = TRUE)) nchar(sub("^[^.]*\\.", "", s)) else 0L
+  nz <- vo != 0 & !e_form
+  d <- 0L
+  if (any(nz)) {
+    s <- trimws(each[nz])
+    dot <- grepl(".", s, fixed = TRUE)
+    d <- min(ifelse(dot, nchar(sub("^[^.]*\\.", "", s)), 0L))
   }
-  d <- if (any(nz)) min(vapply(each[nz], dec, 1L)) else 0L
   txt <- each
-  fix <- !e_form & (v[ok] != 0 | any(nz))
-  txt[fix] <- vapply(
-    v[ok][fix],
-    function(x) {
-      b <- fixed_body(x, d)
-      if (identical(b, NA_character_)) {
-        abort_unsupported(paste0(
-          "format D",
-          w,
-          ".",
-          p,
-          " of ",
-          format(x, digits = 17),
-          " in a column"
-        ))
+  fix <- which(!e_form & (vo != 0 | any(nz)))
+  if (length(fix)) {
+    x <- vo[fix]
+    r <- display_round_v(x, d)
+    # the first value in order that cannot be written fails loud
+    bad <- which(!is.na(r$err) | is.na(r$text))
+    if (length(bad)) {
+      b <- bad[1L]
+      if (!is.na(r$err[b])) {
+        abort_unsupported(r$err[b])
       }
-      just_right(paste0(if (b$neg) "-", b$s), w)
-    },
-    ""
-  )
+      abort_unsupported(paste0(
+        "format D",
+        w,
+        ".",
+        p,
+        " of ",
+        format(x[b], digits = 17),
+        " in a column"
+      ))
+    }
+    txt[fix] <- just_right_each(paste0(ifelse(x < 0, "-", ""), r$text), w)
+  }
   out[ok] <- txt
   if (d > 0L) {
     out[!ok] <- just_right(paste0(".", strrep(" ", d)), w)

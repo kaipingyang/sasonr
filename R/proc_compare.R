@@ -2010,19 +2010,33 @@ compare_d <- function(x, w, p) {
     if (w >= 8L) {
       return(sas_fmt_best(v, w))
     }
-    t <- trimws(sas_fmt_best(v, 8L))
-    if (!grepl("^-?[1-9]E-?[0-9]+$", t) || nchar(t) > w) {
-      abort_unsupported(paste0(
-        "format D",
-        w,
-        ".",
-        p,
-        " of ",
-        format(v, digits = 17),
-        " in PROC COMPARE (E form)"
-      ))
+    # the BEST8. text of each value (an error of one is raised in order with
+    # the values whose text does not fit)
+    t <- character(length(v))
+    err <- rep(NA_character_, length(v))
+    code <- sas_miss_code(v)
+    mi <- !is.na(code)
+    t[mi] <- miss_text(code[mi])
+    tiny <- !mi & (v == 0 | abs(v) < sas_double_min)
+    t[tiny] <- "0"
+    i <- which(!mi & !tiny)
+    if (length(i)) {
+      r <- best_values(v[i], 8L)
+      t[i] <- trimws(r$text)
+      err[i] <- r$err
     }
-    just_right(t, w)
+    bad <- is.na(err) & (!grepl("^-?[1-9]E-?[0-9]+$", t) | nchar(t) > w)
+    err[bad] <- paste0(
+      "format D",
+      w,
+      ".",
+      p,
+      " of ",
+      fmt17(v[bad]),
+      " in PROC COMPARE (E form)"
+    )
+    raise_first(err)
+    just_right_each(t, w)
   }
   fmt_d(x, w, p, best = best)
 }
