@@ -271,3 +271,27 @@ B 3 4
   expect_identical(w$z09$x, NA_real_)
   expect_identical(w$z09$med, 0)
 })
+
+test_that("a comma join reading no column of one table fails loud, a self-join with a key does not", {
+  dat <- "data a; input id x; datalines;
+1 10
+2 20
+3 30
+4 40
+;
+     data b; input id y; datalines;
+2 200
+3 300
+5 500
+;"
+  expect_error(
+    sql_rows(paste(dat, "proc sql; create table t as select a.x from a as x, b as a; quit;")),
+    class = "sasonr_unsupported"
+  )
+  w <- sql_rows(paste(
+    dat,
+    "proc sql; create table t as select c.id, c.x from a, a as c where c.id = 2; quit;"
+  ))
+  expect_identical(w$t$id, c(2, 2, 2, 2))
+  expect_identical(w$t$x, c(20, 20, 20, 20))
+})
