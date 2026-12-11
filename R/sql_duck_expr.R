@@ -1181,13 +1181,13 @@ sql_duck_cmp_trunc <- function(e, cx) {
 
 # Flat native DuckDB SAS scalar functions -------------------------------------
 # Functions emitted directly as flat DuckDB SQL expressions in the (v, m, s,
-# bad) model: no nested list_transform lambdas, no STRUCT boxing.  Rows where
-# the R path writes a data-error NOTE, fails loud, or hits a floating-point
-# fuzz or boundary condition set `bad = TRUE` and fall back to sql_eval().
-# Only functions whose registry contexts include `sql` are listed here;
-# `data where`-only functions (SIGN, INTZ, FLOORZ, CEILZ, SQRT, LOG, LOG2,
-# DIVIDE, TRIMN, LENGTHC, HOUR, MINUTE, SECOND, BOR, BXOR, BNOT, BLSHIFT,
-# BRSHIFT) stay on the R path so context gates and approximate NOTEs match.
+# bad) model: no nested list_transform lambdas, no STRUCT boxing.  Each form
+# gives the function layer's value on every row; `bad` holds only on rows
+# where a message is written (an invalid argument, a mathematical operation
+# that could not be performed) or where the function layer itself fails loud
+# (a value it does not support): such a row makes the statement fail loud.
+# A function is written only when the registry lists it for PROC SQL at the
+# chosen precision (sql_duck_fn_allowed()).
 
 # The SAS day numbers of 1 March of the years 4000, 8000, 12000, 16000 and
 # 20000 (SAS has no 29 February in them).
