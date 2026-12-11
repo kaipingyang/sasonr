@@ -123,6 +123,10 @@ test_that("IN, ANY and ALL and WHERE conditions of one table build no product of
   plans <- character()
   get <- sqt_get
   local_mocked_bindings(sqt_get = function(eng, sql, line = NULL) {
+    # (tables are registered on the first query; register them before EXPLAIN)
+    if (length(eng$session$sql$reg_wait)) {
+      sql_duck_reg_wait(eng)
+    }
     plans <<- c(
       plans,
       paste(DBI::dbGetQuery(sql_duck(eng), paste("EXPLAIN", sql))[[2]], collapse = "\n")
