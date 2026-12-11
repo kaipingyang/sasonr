@@ -143,32 +143,24 @@ test_that("PROC SQL EQT: join criteria compare values without trailing blanks, a
   )
 })
 
-test_that("PROC SQL rows whose order is not known fail loud in reports and data sets", {
+test_that("PROC SQL row order of nested loops and remerged groups", {
   base <- "data a; do x = 1, 5, 9; output; end; run; data b; do y = 0, 4; output; end; run;"
-  expect_error(
-    sas_run(paste(base, "proc sql; select x, y from a, b; quit;")),
-    class = "sasonr_unsupported"
-  )
-  expect_error(
-    sas_run(paste(base, "proc sql; create table c as select x, y from a, b; quit;")),
-    class = "sasonr_unsupported"
-  )
+  # a comma join without keys: the smaller table b is the outer loop
+  c_tab <- sas_run(paste(base, "proc sql; create table c as select x, y from a, b; quit;"))$work$c
+  expect_identical(c_tab$x, c(1, 5, 9, 1, 5, 9))
+  expect_identical(c_tab$y, c(0, 0, 0, 4, 4, 4))
   expect_identical(
     ll_lst(paste(base, "proc sql; select x, y from a, b order by y, x; quit;"))[3:4],
     c("       1         0", "       5         0")
   )
   rem <- "data t; input g $ v; datalines;\nA 1\nA 2\nA 3\n;\nrun;"
-  expect_error(
-    sas_run(paste(rem, "proc sql; select g, v, sum(v) as s from t group by g; quit;")),
-    class = "sasonr_unsupported"
-  )
-  expect_error(
-    sas_run(paste(
-      rem,
-      "proc sql; create table u as select g, v, sum(v) as s from t group by g; quit;"
-    )),
-    class = "sasonr_unsupported"
-  )
+  # a remerged group is in the order of the sort by the group key (equal keys)
+  u <- sas_run(paste(
+    rem,
+    "proc sql; create table u as select g, v, sum(v) as s from t group by g; quit;"
+  ))$work$u
+  expect_identical(u$v, c(3, 1, 2))
+  expect_identical(u$s, c(6, 6, 6))
 })
 
 test_that("PROC SQL row order: what stays allowed", {
