@@ -1599,7 +1599,7 @@ sql_select <- function(q, eng, outer) {
     if (duck && isTRUE(q$sql_duck$distinct)) {
       out$ordered <- TRUE
     } else {
-      d <- sql_select_distinct_r(out, okeys)
+      d <- sql_select_distinct_r(out, okeys, eng, q$line)
       out <- d$out
       okeys <- d$okeys
     }
@@ -1888,23 +1888,29 @@ sql_select_order_keys <- function(ord, out) {
   lapply(ord$order, function(o) sql_select_order_value(o$expr, ord, out))
 }
 
-# SELECT DISTINCT in R: the rows sorted by every column (unless ORDER BY sorts
-# them), one row per set of equal values.
-sql_select_distinct_r <- function(out, okeys) {
-  keyd <- sql_key_cols(unname(as.list(out$data)), nrow(out$data))
-  if (is.null(okeys)) {
-    o <- if (ncol(out$data) > 0) {
-      sas_order(out$data, names(out$data))
-    } else {
-      seq_len(nrow(out$data))
-    }
-    out <- sql_rel_rows(out, o)
-    keyd <- vctrs::vec_slice(keyd, o)
-  }
-  dup <- sql_key_dup(keyd)
-  out <- sql_rel_rows(out, which(!dup))
+# SELECT DISTINCT of rows built in R (a join, a query DuckDB does not plan):
+# one row per set of equal values, decided in DuckDB (sql_duck_setop_rows()),
+# sorted by every column unless ORDER BY sorts them.
+sql_select_distinct_r <- function(out, okeys, eng, line = NULL) {
+  n <- nrow(out$data)
+  vals <- unname(as.list(out$data))
+  types <- vapply(vals, function(v) if (is.character(v)) "char" else "num", "")
+  rows <- sql_duck_setop_rows(
+    eng,
+    "distinct",
+    FALSE,
+    vals,
+    vector("list", length(vals)),
+    n,
+    0L,
+    types,
+    line,
+    order = if (is.null(okeys)) "keys" else "input"
+  )
+  keep <- rows$row
+  out <- sql_rel_rows(out, keep)
   if (!is.null(okeys)) {
-    okeys <- lapply(okeys, function(k) k[!dup])
+    okeys <- lapply(okeys, function(k) k[keep])
   }
   out$ordered <- TRUE
   list(out = out, okeys = okeys)
@@ -2210,178 +2216,67 @@ sql_order_result <- function(res, order, line, eng = NULL, joined = FALSE) {
 
 # Set operations ----------------------------------------------------------------------
 
+# A set operation of two query results: its columns from the shape
+# (sql_setop_shape()), its rows decided in DuckDB (sql_duck_setop_rows())
+# or, for UNION ALL and OUTER UNION, the rows of the first contributor, then
+# those of the second.
 sql_setop <- function(q, eng, outer) {
   a <- sql_query(q$lhs, eng, outer)
   b <- sql_query(q$rhs, eng, outer)
   used <- isTRUE(a$used_outer) || isTRUE(b$used_outer)
-  # UNION ALL and OUTER UNION concatenate their contributors: the rows have
-  # the order of each contributor, known or not (sql_query_ordered())
-  # (taken before CORR keeps only the common columns)
-  parts_ordered <- isTRUE(a$ordered) && isTRUE(b$ordered)
-  parts_remerge <- isTRUE(a$remerge_order_unknown) || isTRUE(b$remerge_order_unknown)
-  parts_ties <- isTRUE(a$order_ties_unknown) || isTRUE(b$order_ties_unknown)
-  keep_order <- function(res) {
-    res$ordered <- parts_ordered
-    res$remerge_order_unknown <- parts_remerge
-    res$order_ties_unknown <- parts_ties
-    res
-  }
-  if (q$op == "outer union") {
-    res <- keep_order(sql_outer_union(a, b, q, eng))
-    res$used_outer <- used
-    return(res)
-  }
-  if (q$corr) {
-    common <- intersect(vapply(a$cols, `[[`, "", "name"), vapply(b$cols, `[[`, "", "name"))
-    pick <- function(r) {
-      k <- match(common, vapply(r$cols, `[[`, "", "name"))
-      list(data = r$data[vapply(r$cols[k], `[[`, "", "id")], cols = r$cols[k])
-    }
-    a <- c(pick(a), ordered = TRUE)
-    b <- c(pick(b), ordered = TRUE)
-  }
-  if (length(a$cols) != length(b$cols)) {
-    # the narrower contributor is extended with missing columns
-    widen <- function(r, other) {
-      for (k in seq(length(r$cols) + 1L, length(other$cols))) {
-        c <- other$cols[[k]]
-        c$id <- sql_new_id(eng)
-        r$data[[c$id]] <- sql_blank(c, nrow(r$data))
-        r$cols <- c(r$cols, list(c))
-      }
-      r
-    }
-    if (length(a$cols) < length(b$cols)) {
-      a <- widen(a, b)
-    } else {
-      b <- widen(b, a)
-    }
+  shape <- sql_setop_shape(a$cols, b$cols, q)
+  if (shape$widened) {
     sql_msg(eng, "sql.null_columns", op = toupper(q$op))
   }
-  cols <- a$cols
-  for (k in seq_along(cols)) {
-    if (a$cols[[k]]$type != b$cols[[k]]$type) {
-      abort_syntax(
-        paste0(
-          "Column ",
-          k,
-          " from the first contributor of ",
-          toupper(q$op),
-          " is not the same type as its counterpart from the second."
-        ),
-        q$line
-      )
-    }
-    if (cols[[k]]$type == "char") {
-      cols[[k]]$len <- max(a$cols[[k]]$len, b$cols[[k]]$len)
-    }
-    if (!nzchar(cols[[k]]$name)) {
-      cols[[k]]$name <- b$cols[[k]]$name
-      cols[[k]]$disp <- b$cols[[k]]$disp
-    }
+  na <- nrow(a$data)
+  nb <- nrow(b$data)
+  vals <- function(r, map) {
+    lapply(map, function(j) if (!is.na(j)) r$data[[r$cols[[j]]$id]])
   }
-  ids <- vapply(cols, `[[`, "", "id")
-  norm <- function(r) {
-    d <- r$data
-    names(d) <- ids
-    for (k in seq_along(cols)) {
-      if (cols[[k]]$type == "char") {
-        d[[ids[k]]] <- sas_as_char(chr_rtrim(d[[ids[k]]]), cols[[k]]$len)
-      }
-    }
-    d
-  }
-  da <- norm(a)
-  db <- norm(b)
-  keyof <- function(d) sql_key_cols(unname(as.list(d)), nrow(d))
-  # exact keys of the rows of both operands as group ids over both
-  ids <- sql_key_ids(vctrs::vec_rbind(keyof(da), keyof(db)))
-  na <- nrow(da)
-  ka <- ids[seq_len(na)]
-  kb <- ids[na + seq_len(nrow(db))]
-  G <- max(0L, ids)
-  d <- switch(
-    q$op,
-    union = dplyr::bind_rows(da, db),
-    except = if (q$all) {
-      occ <- stats::ave(seq_along(ka), ka, FUN = seq_along)
-      da[occ > tabulate(kb, nbins = G)[ka], , drop = FALSE]
-    } else {
-      da[!ka %in% kb, , drop = FALSE]
-    },
-    intersect = if (q$all) {
-      occ <- stats::ave(seq_along(ka), ka, FUN = seq_along)
-      da[occ <= tabulate(kb, nbins = G)[ka], , drop = FALSE]
-    } else {
-      da[ka %in% kb, , drop = FALSE]
-    }
-  )
-  res <- list(data = tibble::as_tibble(d), cols = cols, ordered = TRUE)
-  if (!q$all) {
-    if (ncol(d) > 0 && nrow(d) > 0) {
-      res <- sql_rel_rows(res, sas_order(res$data, names(res$data)))
-      res <- sql_rel_rows(res, which(!sql_key_dup(keyof(res$data))))
-    }
-  } else if (q$op != "union") {
-    # EXCEPT ALL and INTERSECT ALL give their rows sorted by every column
-    if (ncol(d) > 0 && nrow(d) > 1) {
-      res <- sql_rel_rows(res, sas_order(res$data, names(res$data)))
-    }
+  ca <- vals(a, shape$amap)
+  cb <- vals(b, shape$bmap)
+  concat <- q$op == "outer union" || (q$op == "union" && q$all)
+  rows <- if (concat) {
+    list(side = rep(1:2, c(na, nb)), row = c(seq_len(na), seq_len(nb)))
   } else {
-    res <- keep_order(res)
+    types <- vapply(shape$cols, `[[`, "", "type")
+    sql_duck_setop_rows(eng, q$op, q$all, ca, cb, na, nb, types, q$line)
+  }
+  ia <- rows$row[rows$side == 1L]
+  ib <- rows$row[rows$side == 2L]
+  pos <- order(rows$side, method = "radix")
+  n <- length(rows$row)
+  cols <- shape$cols
+  data <- vector("list", length(cols))
+  for (k in seq_along(cols)) {
+    c <- cols[[k]]
+    c$id <- sql_new_id(eng)
+    cols[[k]] <- c
+    part <- function(v, i) if (is.null(v)) sql_blank(c, length(i)) else vctrs::vec_slice(v, i)
+    x <- c(part(ca[[k]], ia), part(cb[[k]], ib))
+    # (the rows of each contributor in output order: put back in place)
+    x[pos] <- x
+    if (c$type == "char") {
+      x <- sas_as_char(chr_rtrim(x), c$len)
+    }
+    data[[k]] <- x
+  }
+  names(data) <- vapply(cols, `[[`, "", "id")
+  res <- list(
+    data = tibble::new_tibble(data, nrow = n),
+    cols = cols,
+    ordered = TRUE,
+    remerge = FALSE
+  )
+  if (concat) {
+    # UNION ALL and OUTER UNION keep the order of each contributor, known or
+    # not (sql_query_ordered())
+    res$ordered <- isTRUE(a$ordered) && isTRUE(b$ordered)
+    res$remerge_order_unknown <- isTRUE(a$remerge_order_unknown) || isTRUE(b$remerge_order_unknown)
+    res$order_ties_unknown <- isTRUE(a$order_ties_unknown) || isTRUE(b$order_ties_unknown)
   }
   res$used_outer <- used
   res
-}
-
-sql_outer_union <- function(a, b, q, eng) {
-  if (!q$corr) {
-    cols <- c(a$cols, b$cols)
-    n1 <- nrow(a$data)
-    n2 <- nrow(b$data)
-    d1 <- a$data
-    d2 <- b$data
-    for (c in b$cols) {
-      d1[[c$id]] <- sql_blank(c, n1)
-    }
-    for (c in a$cols) {
-      d2[[c$id]] <- sql_blank(c, n2)
-    }
-    return(list(data = dplyr::bind_rows(d1, d2[names(d1)]), cols = cols, ordered = TRUE))
-  }
-  an <- vapply(a$cols, `[[`, "", "name")
-  bn <- vapply(b$cols, `[[`, "", "name")
-  cols <- a$cols
-  for (k in seq_along(b$cols)) {
-    if (!bn[k] %in% an) cols <- c(cols, list(b$cols[[k]]))
-  }
-  ids <- vapply(cols, `[[`, "", "id")
-  part <- function(r, rn) {
-    d <- list()
-    for (c in cols) {
-      j <- match(c$name, rn)
-      if (is.na(j)) {
-        d[[c$id]] <- sql_blank(c, nrow(r$data))
-      } else {
-        if (r$cols[[j]]$type != c$type) {
-          abort_syntax("OUTER UNION CORR columns of the same name must have the same type.", q$line)
-        }
-        d[[c$id]] <- r$data[[r$cols[[j]]$id]]
-      }
-    }
-    tibble::as_tibble(d, .rows = nrow(r$data))
-  }
-  for (k in seq_along(cols)) {
-    if (cols[[k]]$type == "char") {
-      j <- match(cols[[k]]$name, bn)
-      if (!is.na(j)) cols[[k]]$len <- max(cols[[k]]$len, b$cols[[j]]$len)
-    }
-  }
-  d <- dplyr::bind_rows(part(a, an), part(b, bn))
-  for (c in cols) {
-    if (c$type == "char") d[[c$id]] <- sas_as_char(chr_rtrim(d[[c$id]]), c$len)
-  }
-  list(data = d, cols = cols, ordered = TRUE)
 }
 
 # PROC SQL lengths of calls with constant arguments: the value's length, or

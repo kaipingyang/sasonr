@@ -1,5 +1,14 @@
 # sasonr (development version)
 
+* PROC SQL set operators (UNION, EXCEPT and INTERSECT, with and without ALL
+  and CORR) and SELECT DISTINCT over a join decide their rows in DuckDB.
+  A row that occurs c1 times in the first query and c2 times in the second
+  occurs max(c1 - c2, 0) times in EXCEPT ALL and min(c1, c2) times in
+  INTERSECT ALL; both give their rows sorted by every column. The output columns of every
+  set operator, OUTER UNION [CORR] included, come from the columns of the
+  two queries. EXCEPT ALL and INTERSECT ALL of rows that are equal but for
+  0 and -0 now stop with an error saying this is not supported.
+
 ## sasonr 0.1.0.9030
 
 Internal changes only.

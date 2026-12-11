@@ -315,3 +315,96 @@ sql_shape_row_width <- function(shape) {
   }
   w
 }
+
+# The output shape of a set operation ------------------------------------------
+# sql_setop_shape() computes from the columns of the two contributors (`a`,
+# `b`: lists of column metadata, as a query result has them) and the
+# operation `q` (op, all, corr, line) the output columns and, per output
+# column, the column of each contributor it takes (`amap`, `bmap`: positions,
+# NA for a column of missing values).  It reads no row.
+# - OUTER UNION: the columns of both, not overlaid (a name in both stays
+#   twice; the table keeps the first, with a WARNING, when it is created);
+# - OUTER UNION CORR: the names of both in order of first appearance, matched
+#   by name (a character column as long as its longest counterpart);
+# - UNION, EXCEPT, INTERSECT: matched by position; with CORR only the names
+#   in both, in the order of the first contributor.  The narrower contributor
+#   is extended with columns of missing values (`widened`: the WARNING), whose
+#   names, as those of unnamed columns of the first contributor, come from the
+#   second; a column of another type than its counterpart is an ERROR; a
+#   character column is as long as the longer of the two.
+sql_setop_shape <- function(a, b, q) {
+  an <- vapply(a, `[[`, "", "name")
+  bn <- vapply(b, `[[`, "", "name")
+  if (q$op == "outer union") {
+    if (!q$corr) {
+      return(list(
+        cols = c(a, b),
+        amap = c(seq_along(a), rep(NA_integer_, length(b))),
+        bmap = c(rep(NA_integer_, length(a)), seq_along(b)),
+        widened = FALSE
+      ))
+    }
+    cols <- c(a, b[!bn %in% an])
+    nm <- vapply(cols, `[[`, "", "name")
+    amap <- match(nm, an)
+    bmap <- match(nm, bn)
+    for (k in seq_along(cols)) {
+      for (src in list(list(a, amap[k]), list(b, bmap[k]))) {
+        j <- src[[2]]
+        if (!is.na(j) && src[[1]][[j]]$type != cols[[k]]$type) {
+          abort_syntax("OUTER UNION CORR columns of the same name must have the same type.", q$line)
+        }
+      }
+      if (cols[[k]]$type == "char" && !is.na(bmap[k])) {
+        cols[[k]]$len <- max(cols[[k]]$len, b[[bmap[k]]]$len)
+      }
+    }
+    return(list(cols = cols, amap = amap, bmap = bmap, widened = FALSE))
+  }
+  if (q$corr) {
+    common <- intersect(an, bn)
+    a <- a[match(common, an)]
+    b <- b[match(common, bn)]
+    amap <- match(common, an)
+    bmap <- match(common, bn)
+  } else {
+    amap <- seq_along(a)
+    bmap <- seq_along(b)
+  }
+  n <- max(length(a), length(b))
+  widened <- length(a) != length(b)
+  cols <- vector("list", n)
+  for (k in seq_len(n)) {
+    ca <- if (k <= length(a)) a[[k]]
+    cb <- if (k <= length(b)) b[[k]]
+    if (!is.null(ca) && !is.null(cb) && ca$type != cb$type) {
+      abort_syntax(
+        paste0(
+          "Column ",
+          k,
+          " from the first contributor of ",
+          toupper(q$op),
+          " is not the same type as its counterpart from the second."
+        ),
+        q$line
+      )
+    }
+    c <- ca %||% cb
+    if (!is.null(ca) && !is.null(cb)) {
+      if (c$type == "char") {
+        c$len <- max(ca$len, cb$len)
+      }
+      if (!nzchar(c$name)) {
+        c$name <- cb$name
+        c$disp <- cb$disp
+      }
+    }
+    cols[[k]] <- c
+  }
+  list(
+    cols = cols,
+    amap = c(amap, rep(NA_integer_, n - length(amap)))[seq_len(n)],
+    bmap = c(bmap, rep(NA_integer_, n - length(bmap)))[seq_len(n)],
+    widened = widened
+  )
+}
