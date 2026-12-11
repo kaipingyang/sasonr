@@ -193,3 +193,12 @@ test_that("numbers from character values", {
   expect_fn_num("count(x, 'an')", "4000000000000000", cols = list(x = "banana"))
   expect_fn_num("rank(x)", "4050400000000000", cols = list(x = "A"))
 })
+
+test_that("dates after the year 4000, DATEPART of -0 and BAND", {
+  skip_if_not_installed("duckdb")
+  expect_fn_num("day(x)", "4000000000000000", cols = list(x = 2936549))
+  expect_fn_num("day(x)", "403F000000000000", cols = list(x = 6589335))
+  expect_fn_num("datepart(x)", "0000000000000000", cols = list(x = -0))
+  expect_fn_num("band(x, 1)", "3FF0000000000000", cols = list(x = 1.5))
+  expect_fn_bad("band(x, 1)", cols = list(x = NA_real_))
+})
