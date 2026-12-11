@@ -77,6 +77,7 @@ html_align <- function(role, align = character()) {
 html_templates <- list(
   base.tabulate = function(tb) html_base_tabulate(tb),
   base.print = function(tb) html_base_print(tb),
+  base.sql = function(tb) html_base_sql(tb),
   base.freq.oneway = function(tb) html_freq_oneway(tb),
   base.freq.crosstab = function(tb) html_freq_crosstab(tb),
   base.freq.list = function(tb) html_freq_list(tb),
@@ -1025,7 +1026,7 @@ render_html_output <- function(o, anchors = NULL) {
   out <- c(
     paste0('<div class="sas-proc ', if (isFALSE(o$center)) "sas-left" else "sas-center", '">'),
     if (length(o$titles)) paste0('<div class="sas-title">', html_escape(o$titles), "</div>"),
-    if (html_proctitle(o$proc)) {
+    if (!isFALSE(o$proctitle) && html_proctitle(o$proc)) {
       paste0('<div class="sas-proctitle">The ', html_escape(toupper(o$proc)), " Procedure</div>")
     }
   )

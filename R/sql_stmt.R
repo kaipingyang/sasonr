@@ -310,6 +310,9 @@ sql_stmt_select <- function(eng, st) {
       proc = "sql"
     )
   }
+  if (!isTRUE(eng$sql_opts$noprint)) {
+    sql_html_output(eng, if (n > 0) res, st$line)
+  }
   sql_set_status(eng, n)
 }
 

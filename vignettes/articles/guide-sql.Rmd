@@ -137,6 +137,44 @@ sas_macro_vars(s)$ng
 sas_session_close(s)
 ```
 
+## HTML output
+
+A SELECT statement that prints a report also sends it to the HTML
+destination, as the other procedures do.
+Each query is one table, "Query Results":
+
+* the column labels (or names) head the columns;
+* numbers are on the right, character values on the left;
+* with the NUMBER option the row numbers come first, in a "Row" column;
+* the TITLE and FOOTNOTE lines in effect when the query runs head and end it;
+* a query that selects no rows writes its titles and no table.
+
+`sas_html()` gives the document, the results page shows it, and
+`ODS HTML FILE=` writes it to a file.
+A column without a name or label (`select x + 1 from a`) has no HTML view
+yet: `sas_html()` stops with an "unsupported" error.
+
+```{r}
+res <- sas_run(
+  "
+data a;
+  input g $ v;
+  datalines;
+A 1
+B 2
+A 3
+;
+run;
+title 'Totals by group';
+proc sql;
+  select g label='Group', sum(v) as tot from a group by g;
+quit;
+"
+)
+doc <- sas_html(res)
+grepl("Procedure SQL: Query Results", doc, fixed = TRUE)
+```
+
 ## Remerging summary statistics
 
 ```{r}

@@ -125,7 +125,7 @@ ide_results_model <- function(session) {
       output = o,
       tables = data.frame(
         label = labels,
-        id = paste0(id, "-", seq_along(labels)),
+        id = sprintf("%s-%d", id, seq_along(labels)),
         stringsAsFactors = FALSE
       )
     )
