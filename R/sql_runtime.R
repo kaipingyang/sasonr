@@ -228,6 +228,10 @@ sql_duck_driver <- function() {
     sql_duck_db$keep <- DBI::dbConnect(drv)
     # (one thread: a setting of the database, not of a connection, made once)
     DBI::dbExecute(sql_duck_db$keep, "SET threads = 1")
+    # (no common subexpression pass: its time grows with the square of the
+    # number of expressions of a projection, and the SQL written from PROC
+    # SQL binds repeated parts as columns itself)
+    DBI::dbExecute(sql_duck_db$keep, "SET disabled_optimizers = 'common_subexpressions'")
     # (a bounded memory limit and a spill directory: DuckDB's own default is
     # 80 % of the machine or container, per database)
     sql_duck_set_memory(sql_duck_db$keep)

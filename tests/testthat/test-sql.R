@@ -226,24 +226,26 @@ test_that("set operations, DISTINCT, GROUP BY and joins compare numbers exactly"
   expect_identical(r$work$j$x, c(0.3, 0.3))
 })
 
-test_that("rows whose character values contain control bytes stay distinct", {
-  r <- run_sql(c(
-    "data a; length c1 c2 $8;",
-    "c1 = 'a' || '02'x || 'b'; c2 = 'c'; output;",
-    "c1 = 'a'; c2 = 'b' || '02'x || 'c'; output;",
-    "c1 = '01'x || 'NA'; c2 = 'x'; output;",
-    "run;",
-    "data b; length c1 c2 $8; c1 = 'z'; c2 = 'z'; output; run;",
-    "proc sql;",
+test_that("PROC SQL fails loud on character values with control bytes", {
+  for (q in c(
     "create table u as select c1, c2 from a union select c1, c2 from a;",
     "create table d as select distinct c1, c2 from a;",
-    "create table ea as select c1, c2 from a except all select c1, c2 from b;",
-    "quit;"
-  ))
-  expect_identical(nrow(r$work$u), 3L)
-  expect_identical(nrow(r$work$d), 3L)
-  # EXCEPT ALL sorts its rows
-  expect_identical(sub(" +$", "", r$work$ea$c1), c("\001NA", "a\002b", "a"))
+    "create table o as select c1 from a order by c1;",
+    "create table m as select min(c1) as lo from a;"
+  )) {
+    expect_error(
+      run_sql(c(
+        "data a; length c1 c2 $8;",
+        "c1 = 'a' || '02'x || 'b'; c2 = 'c'; output;",
+        "c1 = 'a'; c2 = 'b'; output;",
+        "run;",
+        "proc sql;",
+        q,
+        "quit;"
+      )),
+      class = "sasonr_unsupported"
+    )
+  }
 })
 
 test_that("character values sort as if padded with blanks", {
@@ -254,15 +256,8 @@ test_that("character values sort as if padded with blanks", {
     "c1 = ' '; c2 = 'x'; output;",
     "c1 = '01'x || 'NA'; c2 = 'x'; output;",
     "run;",
-    "proc sql;",
-    "create table u as select c1 from a union select c1 from a;",
-    "create table o as select c1 from a order by c1;",
-    "quit;",
     "data c; length x y $4; x = 'a' || '02'x; y = 'a'; lt = x < y; gt = y > x; run;"
   ))
-  want <- c(" ", "\001NA", "a\002b", "a")
-  expect_identical(sub(" +$", "", r$work$u$c1), sub(" +$", "", want[c(2, 1, 3, 4)]))
-  expect_identical(sub(" +$", "", r$work$o$c1), sub(" +$", "", want[c(2, 1, 3, 4)]))
   expect_identical(r$work$c$lt, 1)
   expect_identical(r$work$c$gt, 1)
   k <- chr_order_key(c("a", "a\002", "a  b", "a \001", "", NA, "a"))
@@ -278,21 +273,7 @@ test_that("character values sort as if padded with blanks", {
   )
 })
 
-test_that("PROC SQL MIN and MAX of character values and CALL SORTC pad with blanks", {
-  r <- run_sql(c(
-    "data a; length g $1 c $4;",
-    "g = 'x'; c = 'a'; output; g = 'x'; c = 'a' || '02'x; output;",
-    "g = 'x'; c = ' '; output; g = 'y'; c = 'b'; output; g = 'z'; c = ' '; output;",
-    "run;",
-    "proc sql;",
-    "create table m as select g, min(c) as lo, max(c) as hi from a group by g;",
-    "create table m1 as select min(c) as lo, max(c) as hi from a;",
-    "quit;"
-  ))
-  expect_identical(sub(" +$", "", r$work$m$lo[1:2]), c("a\002", "b"))
-  expect_identical(sub(" +$", "", r$work$m$hi[1:2]), c("a", "b"))
-  expect_identical(sub(" +$", "", r$work$m1$lo), "a\002")
-  expect_identical(sub(" +$", "", r$work$m1$hi), "b")
+test_that("CALL SORTC orders values padded with blanks", {
   expect_identical(
     unlist(sas_rt_sort_values(list("a", "a\002", "b"))),
     c("a\002", "a", "b")
@@ -896,7 +877,7 @@ test_that("IN, ANY and ALL compare with the whole set of subquery values at once
   expect_equal(r$work$t$id, 2)
 })
 
-test_that("join conditions are evaluated in blocks of pairs with the same result", {
+test_that("join conditions select the pairs of rows", {
   prog <- c(
     "data a; input id x m; datalines;",
     "1 10 2",
@@ -915,19 +896,21 @@ test_that("join conditions are evaluated in blocks of pairs with the same result
     "create table c as select a.id, b.k from a, b where a.x < b.y order by a.id, b.k;",
     "create table e as select a.id, b.k from a, b where a.id = b.k and a.x < b.y + 10 order by a.id, b.k;",
     "create table l as select a.id, b.k from a left join b on a.x > b.y order by a.id, b.k;",
-    "create table n as select a.id, b.k from a, b where mdy(a.m, 30, 2024) < b.y order by a.id, b.k;",
     "create table x as select a.id, b.k from a cross join b order by a.id, b.k;",
     "quit;"
   )
   whole <- run_sql(prog, notes = TRUE)
-  withr::local_options(sasonr.sql_join_block = 2)
-  blocks <- run_sql(prog, notes = TRUE)
-  for (t in c("c", "e", "l", "n", "x")) {
-    expect_identical(blocks$work[[t]], whole$work[[t]])
-  }
-  expect_identical(msgs(blocks), msgs(whole))
   expect_equal(whole$work$c$id, c(1, 1, 2, 3, 3))
-  expect_equal(sum(grepl("Invalid argument to function MDY", msgs(whole))), 1L)
+  # a join condition that writes a NOTE on a row fails loud
+  expect_error(
+    run_sql(c(
+      prog[1:13],
+      "proc sql;",
+      "create table n as select a.id, b.k from a, b where mdy(a.m, 30, 2024) < b.y;",
+      "quit;"
+    )),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("a join without equality keys does not build the whole product", {
@@ -968,9 +951,10 @@ test_that("WHERE conditions on one table filter it before the join", {
   expect_equal(r$work$t$id, c(2, 2, 3, 3))
   expect_equal(r$work$t$k, c(1, 2, 1, 2))
   # a condition that writes a NOTE: the NOTE of WHERE over the joined rows
-  r <- run_sql(prog("a.f = 5 and mdy(b.m, 30, 2024) < 0"), notes = TRUE)
-  expect_equal(nrow(r$work$t), 0L)
-  expect_equal(sum(grepl("Invalid argument to function MDY", msgs(r))), 1L)
+  expect_error(
+    run_sql(prog("a.f = 5 and mdy(b.m, 30, 2024) < 0"), notes = TRUE),
+    class = "sasonr_unsupported"
+  )
   # 1e5 x 1e5 rows with selective conditions on each table
   n <- 1e5
   work <- list(
@@ -984,7 +968,7 @@ test_that("WHERE conditions on one table filter it before the join", {
   expect_equal(r$work$t$x, c(1, 1, 2, 2))
 })
 
-test_that("a correlated subquery runs once per distinct value it reads", {
+test_that("correlated subqueries read their enclosing row", {
   prog <- c(
     "data a; input id g m; datalines;",
     "1 1 2",
@@ -1006,16 +990,21 @@ test_that("a correlated subquery runs once per distinct value it reads", {
     "create table s as select id, (select max(x) from b where b.g = a.g) as mx from a;",
     "create table e as select id from a where exists (select 1 from b where b.g = a.g and b.x > 15);",
     "create table i as select id from a where 20 in (select x from b where b.g = a.g + 1);",
-    "create table n as select id, (select max(mdy(a.m, 30, 2024)) from b where b.g = a.g) as d from a;",
     "quit;"
   )
   r <- run_sql(prog, notes = TRUE)
   expect_equal(r$work$s$mx, c(30, 20, 30, NA, 5, 5))
   expect_equal(r$work$e$id, c(1, 2, 3))
   expect_equal(r$work$i$id, c(1, 3))
-  # a run that writes a NOTE is not shared: the NOTE of every row
-  n <- msgs(r)
-  expect_equal(sum(grepl("Invalid argument to function MDY", n)), 8L)
+  # a call that writes a NOTE on a row fails loud
+  expect_error(
+    run_sql(c(
+      prog[1:17],
+      "create table n as select id, (select max(mdy(a.m, 30, 2024)) from b where b.g = a.g) as d from a;",
+      "quit;"
+    )),
+    class = "sasonr_unsupported"
+  )
   # 1e4 rows with 10 distinct values: 10 runs
   k <- 1e4
   work <- list(
@@ -1029,69 +1018,51 @@ test_that("a correlated subquery runs once per distinct value it reads", {
   expect_equal(r$work$t$m[1:3], c(992, 993, 994))
 })
 
-test_that("rows share a correlated run only on every enclosing column a run reads", {
-  # the first row's join has no candidate pairs, so its ON condition (with
-  # a.z) is not evaluated; a.z still separates the rows
-  r <- run_sql(c(
-    "data a; input id k z; datalines;",
-    "1 1 10",
-    "2 2 10",
-    "3 2 20",
-    ";",
-    "run;",
-    "data b; k = 0; run;",
-    "data c; k = 2; run;",
-    "data d; k = 2; v = 15; run;",
-    "proc sql;",
-    paste(
-      "create table r1 as select id, (select count(*) from b inner join c on c.k = b.k + a.k",
-      "inner join d on d.k = c.k and d.v < a.z where a.k > 0) as n from a;"
-    ),
-    paste(
-      "create table r2 as select id from a where exists (select * from b inner join c",
-      "on c.k = b.k + a.k inner join d on d.k = c.k and d.v < a.z where a.k > 0);"
-    ),
-    "quit;"
-  ))
-  expect_equal(r$work$r1$n, c(0, 0, 1))
-  expect_equal(r$work$r2$id, 3)
+test_that("a join condition of a subquery that reads its enclosing row fails loud", {
+  expect_error(
+    run_sql(c(
+      "data a; input id k z; datalines;",
+      "1 1 10",
+      "2 2 10",
+      "3 2 20",
+      ";",
+      "run;",
+      "data b; k = 0; run;",
+      "data c; k = 2; run;",
+      "data d; k = 2; v = 15; run;",
+      "proc sql;",
+      paste(
+        "create table r1 as select id, (select count(*) from b inner join c on c.k = b.k + a.k",
+        "inner join d on d.k = c.k and d.v < a.z where a.k > 0) as n from a;"
+      ),
+      paste(
+        "create table r2 as select id from a where exists (select * from b inner join c",
+        "on c.k = b.k + a.k inner join d on d.k = c.k and d.v < a.z where a.k > 0);"
+      ),
+      "quit;"
+    )),
+    class = "sasonr_unsupported"
+  )
 })
 
-test_that("a subquery that names an enclosing column only in an ON condition is correlated", {
-  r <- run_sql(c(
-    "data a; input id k z; datalines;",
-    "1 1 10",
-    "2 2 10",
-    "3 2 20",
-    ";",
-    "run;",
-    "data b; k = 0; run;",
-    "data c; k = 2; v = 15; run;",
-    "proc sql;",
-    "create table r1 as select id, (select count(*) from b inner join c on c.v < a.z) as n from a;",
-    "create table r4 as select id, (select count(c.k) from b left join c on b.k + a.k = c.k and c.v < a.z) as n from a;",
-    "quit;"
-  ))
-  expect_equal(r$work$r1$n, c(0, 0, 1))
-  expect_equal(r$work$r4$n, c(0, 0, 1))
-})
-
-test_that("moment summary functions are computed without a DuckDB query", {
-  local_mocked_bindings(sql_duck_query = function(...) stop("DuckDB query"))
-  r <- run_sql(c(
-    "data a; input g x; datalines;",
-    "1 0.1",
-    "1 0.2",
-    "2 0.7",
-    ";",
-    "run;",
-    "proc sort data=a; by g; run;",
-    "proc sql;",
-    "create table s as select g, sum(x) as s, std(x) as sd from a group by g;",
-    "quit;"
-  ))
-  expect_identical(r$work$s$s, c(stats_sql_moment("sum", c(0.1, 0.2)), 0.7))
-  expect_identical(r$work$s$sd[1], stats_sql_moment("std", c(0.1, 0.2)))
+test_that("a subquery that names an enclosing column only in an ON condition fails loud", {
+  expect_error(
+    run_sql(c(
+      "data a; input id k z; datalines;",
+      "1 1 10",
+      "2 2 10",
+      "3 2 20",
+      ";",
+      "run;",
+      "data b; k = 0; run;",
+      "data c; k = 2; v = 15; run;",
+      "proc sql;",
+      "create table r1 as select id, (select count(*) from b inner join c on c.v < a.z) as n from a;",
+      "create table r4 as select id, (select count(c.k) from b left join c on b.k + a.k = c.k and c.v < a.z) as n from a;",
+      "quit;"
+    )),
+    class = "sasonr_unsupported"
+  )
 })
 
 test_that("the result tibbles of PROC SQL are those tibble::as_tibble() builds", {

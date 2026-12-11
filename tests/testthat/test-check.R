@@ -2,7 +2,7 @@ test_that("sas_check() lists every unsupported feature with its step and line", 
   chk <- sas_check(
     "
 data a; x = 1; output; x = 2; output; run;
-proc rank data=a out=b; var x; run;
+proc gchart data=a; vbar x; run;
 data c; set a; link sub; return; sub: y = 1; return; run;
 data d; set c; z = 2; run;
 proc gplot data=a; plot x*x; run;
@@ -14,10 +14,10 @@ proc gplot data=a; plot x*x; run;
   expect_equal(chk$step, c(2L, 3L, 5L))
   expect_equal(chk$line, c(3L, 4L, 6L))
   expect_equal(chk$severity, rep("error", 3))
-  expect_equal(chk$feature[c(1, 3)], c("PROC RANK", "PROC GPLOT"))
+  expect_equal(chk$feature[c(1, 3)], c("PROC GCHART", "PROC GPLOT"))
   expect_match(chk$feature[2], "LINK")
   expect_output(print(chk), "This program uses 3 unsupported features:")
-  expect_output(print(chk), "- PROC RANK (line 3)", fixed = TRUE)
+  expect_output(print(chk), "- PROC GCHART (line 3)", fixed = TRUE)
 })
 
 test_that("sas_check() finds nothing in a supported program", {

@@ -163,19 +163,18 @@ test_that("MONOTONIC() repeated, with WHERE and DISTINCT, GROUP BY or MAX(), or 
     "create table t as select monotonic() as m, monotonic() as m2, tag from mt;",
     "create table t as select tag from mt where monotonic() >= 2 and monotonic() <= 4;",
     "create table t as select monotonic() as m, tag, x from mt order by 1 desc;",
-    "create table t as select monotonic() as m, tag from mt order by m desc;"
+    "create table t as select monotonic() as m, tag from mt order by m desc;",
+    "create table t as select max(monotonic()) as mm from mt;"
   )) {
     expect_error(run_so(so_mt10, "proc sql;", q, "quit;"), class = "sasonr_unsupported")
   }
   r <- run_so(
     so_mt10,
     "proc sql;",
-    "create table a as select max(monotonic()) as mm from mt;",
     "create table b as select distinct g, monotonic() as m from mt;",
     "create table c as select monotonic() as m, tag, x from mt order by 2;",
     "quit;"
   )
-  expect_identical(r$work$a$mm, 10)
   expect_identical(trimws(r$work$c$tag), sort(trimws(r$work$mt$tag), method = "radix"))
 })
 

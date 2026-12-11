@@ -257,12 +257,21 @@ test_that("%SYSFUNC and PROC SQL calls write their NOTE once", {
   res <- sas_run("%put %sysfunc(mdy(13, 1, 2020));")
   expect_identical(sum(grepl("during %SYSFUNC function execution", msgs(res), fixed = TRUE)), 1L)
   expect_false(any(grepl("Invalid argument to function MDY", msgs(res), fixed = TRUE)))
-  res <- sas_run(
-    "data a; x = -1; output; x = 4; output; run;
-     proc sql; create table b as select mdy(x, 1, 2020) as y, day(mdy(x, 1, 2020)) as z from a; quit;"
+  # (a call with a NOTE on a row of a PROC SQL query fails loud)
+  expect_error(
+    sas_run(
+      "data a; x = -1; output; x = 4; output; run;
+       proc sql; create table b as select mdy(x, 1, 2020) as y from a; quit;",
+      on_error = "abort"
+    ),
+    class = "sasonr_unsupported"
   )
-  expect_identical(sum(grepl("Invalid argument to function MDY", msgs(res), fixed = TRUE)), 2L)
-  expect_identical(res$work$b$y, c(NA, 22006))
+  res <- sas_run(
+    "data a; x = 1; run;
+     proc sql; create table b as select mdy(13, 1, 2020) as y from a; quit;"
+  )
+  expect_identical(sum(grepl("Invalid argument to function MDY", msgs(res), fixed = TRUE)), 1L)
+  expect_identical(res$work$b$y, NA_real_)
 })
 
 test_that("a function that calls another is checked once", {

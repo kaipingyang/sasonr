@@ -34,6 +34,128 @@ test_that("a remerge, a left join and a union keep their rows", {
   expect_equal(trimws(r$work$u$x), c("a", "b", "c"))
 })
 
+sqt_chain_data <- paste0(
+  "data ta; input k ida; datalines;\n5 1\n2 2\n9 3\n7 4\n1 5\n8 6\n3 7\n6 8\n;\nrun;\n",
+  "data tb; input k idb; datalines;\n7 1\n3 2\n6 3\n1 4\n9 5\n4 6\n;\nrun;\n",
+  "data tc; input k idc; datalines;\n9 1\n1 2\n6 3\n12 4\n;\nrun;\n"
+)
+
+test_that("a chain of left joins is merged left deep", {
+  r <- sas_run(paste0(
+    sqt_chain_data,
+    "proc sql;\n",
+    "create table l3 as select ta.k, ta.ida, tb.idb, tc.idc from ta left join tb on ta.k = tb.k ",
+    "left join tc on ta.k = tc.k;\n",
+    "create table m3 as select tc.k, tc.idc, tb.idb, ta.ida from tc join tb on tc.k = tb.k ",
+    "left join ta on tb.k = ta.k;\n",
+    "quit;\n"
+  ))
+  expect_length(r$errors, 0)
+  expect_equal(r$work$l3$k, c(1, 2, 3, 5, 6, 7, 8, 9))
+  expect_equal(r$work$l3$ida, c(5, 2, 7, 1, 8, 4, 6, 3))
+  expect_equal(r$work$l3$idb, c(4, NA, 2, NA, 3, 1, NA, 5))
+  expect_equal(r$work$l3$idc, c(2, NA, NA, NA, 3, NA, NA, 1))
+  expect_equal(r$work$m3$idc, c(2, 3, 1))
+  expect_equal(r$work$m3$ida, c(5, 8, 3))
+})
+
+test_that("an inner join of three unsorted tables without ORDER BY fails loud", {
+  expect_error(
+    sas_run(
+      paste0(
+        sqt_chain_data,
+        "proc sql; create table i3 as select ta.k from ta join tb on ta.k = tb.k ",
+        "join tc on tb.k = tc.k; quit;\n"
+      ),
+      on_error = "abort"
+    ),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("a truncated comparison in join criteria compares values without trailing blanks", {
+  r <- sas_run(paste0(
+    "data s2; length s $ 4; s = 'AB'; output; s = 'ABCD'; output; run;\n",
+    "data s3; length k $ 6; k = 'ABCD'; output; k = 'ABX'; output; run;\n",
+    "proc sql; create table j as select s2.s, s3.k from s2, s3 where s2.s eqt s3.k ",
+    "order by s2.s, s3.k; quit;\n"
+  ))
+  expect_length(r$errors, 0)
+  expect_equal(trimws(r$work$j$s), c("AB", "AB", "ABCD"))
+  expect_equal(trimws(r$work$j$k), c("ABCD", "ABX", "ABCD"))
+})
+
+test_that("an ORDER BY key with a subquery sorts the rows", {
+  r <- sas_run(paste0(
+    "data part; length pid $3; input pid $ qty; datalines;\nP01 10\nP02 20\nP03 30\n;\nrun;\n",
+    "proc sql; create table o as select pid, qty from part ",
+    "order by case when qty > (select avg(qty) from part) then 1 else 2 end, qty; quit;\n"
+  ))
+  expect_length(r$errors, 0)
+  expect_equal(trimws(r$work$o$pid), c("P03", "P01", "P02"))
+})
+
+test_that("ANY and ALL with an order comparison read the lowest or highest value", {
+  r <- sas_run(paste0(
+    "data a; input id x; datalines;\n1 1\n2 5\n3 .\n4 .A\n5 9\n;\nrun;\n",
+    "data b; input y; datalines;\n4\n.\n6\n;\nrun;\n",
+    "data e; y = 1; stop; run;\n",
+    "proc sql;\n",
+    "create table lt as select id from a where x < all (select y from b);\n",
+    "create table gt as select id from a where x > any (select y from b);\n",
+    "create table le as select id from a where x <= any (select y from b where y > 0);\n",
+    "create table ea as select id from a where x > all (select y from e);\n",
+    "create table en as select id from a where x > any (select y from e);\n",
+    "quit;\n"
+  ))
+  expect_length(r$errors, 0)
+  # (a missing value is lower than any number: . < .A < 1; nothing is
+  # lower than .)
+  expect_equal(nrow(r$work$lt), 0L)
+  expect_equal(r$work$gt$id, c(1, 2, 4, 5))
+  expect_equal(r$work$le$id, c(1, 2, 3, 4))
+  expect_equal(r$work$ea$id, c(1, 2, 3, 4, 5))
+  expect_equal(nrow(r$work$en), 0L)
+})
+
+test_that("IN, ANY and ALL and WHERE conditions of one table build no product of the tables", {
+  skip_on_cran()
+  plans <- character()
+  get <- sqt_get
+  local_mocked_bindings(sqt_get = function(eng, sql, line = NULL) {
+    plans <<- c(
+      plans,
+      paste(DBI::dbGetQuery(sql_duck(eng), paste("EXPLAIN", sql))[[2]], collapse = "\n")
+    )
+    get(eng, sql, line)
+  })
+  n <- 1e4
+  work <- list(
+    a = tibble::tibble(id = as.numeric(seq_len(n))),
+    b = tibble::tibble(y = as.numeric(seq_len(n) * 2))
+  )
+  r <- sas_run(
+    paste(
+      "proc sql;",
+      "create table t as select id from a where id in (select y from b)",
+      "and id < all (select y from b where y > 3) and id >= any (select y from b);",
+      "quit;"
+    ),
+    work = work
+  )
+  expect_equal(r$work$t$id, 2)
+  expect_false(any(grepl("NESTED_LOOP|BLOCKWISE_NL|PIECEWISE_MERGE", plans)))
+  plans <- character()
+  r <- sas_run(
+    "proc sql; create table t as select id, y from a, b where id < 3 and y > 19996 order by id, y; quit;",
+    work = work
+  )
+  expect_equal(r$work$t$id, c(1, 1, 2, 2))
+  # (the product has the rows of the filtered tables only)
+  expect_true(any(grepl("CROSS_PRODUCT", plans)))
+  expect_false(any(grepl("NESTED_LOOP|BLOCKWISE_NL|PIECEWISE_MERGE", plans)))
+})
+
 test_that("statements, items, nesting, conjuncts, IN lists and columns cost linear time", {
   skip_on_cran()
   stm <- function(n) {
