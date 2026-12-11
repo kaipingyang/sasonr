@@ -120,6 +120,8 @@ test_that("ANY and ALL with an order comparison read the lowest or highest value
 
 test_that("IN, ANY and ALL and WHERE conditions of one table build no product of the tables", {
   skip_on_cran()
+  # (EXPLAIN names operators in upper snake case or in title case by version)
+  no_product <- "nested[_ ]loop|blockwise[_ ]nl|piecewise[_ ]merge"
   plans <- character()
   get <- sqt_get
   local_mocked_bindings(sqt_get = function(eng, sql, line = NULL) {
@@ -148,7 +150,13 @@ test_that("IN, ANY and ALL and WHERE conditions of one table build no product of
     work = work
   )
   expect_equal(r$work$t$id, 2)
-  expect_false(any(grepl("NESTED_LOOP|BLOCKWISE_NL|PIECEWISE_MERGE", plans)))
+  # (ANY and ALL compare with the one-row MIN/MAX of the subquery: DuckDB may
+  # join that one row blockwise, which is linear; a two-table loop is not)
+  expect_false(any(grepl(
+    "nested[_ ]loop|piecewise[_ ]merge",
+    plans,
+    ignore.case = TRUE
+  )))
   plans <- character()
   r <- sas_run(
     "proc sql; create table t as select id, y from a, b where id < 3 and y > 19996 order by id, y; quit;",
@@ -156,8 +164,8 @@ test_that("IN, ANY and ALL and WHERE conditions of one table build no product of
   )
   expect_equal(r$work$t$id, c(1, 1, 2, 2))
   # (the product has the rows of the filtered tables only)
-  expect_true(any(grepl("CROSS_PRODUCT", plans)))
-  expect_false(any(grepl("NESTED_LOOP|BLOCKWISE_NL|PIECEWISE_MERGE", plans)))
+  expect_true(any(grepl("cross[_ ]product", plans, ignore.case = TRUE)))
+  expect_false(any(grepl(no_product, plans, ignore.case = TRUE)))
 })
 
 test_that("statements, items, nesting, conjuncts, IN lists and columns cost linear time", {
