@@ -135,6 +135,15 @@ proc_registry <- list(
       outputs = function(spec) transpose_form_outputs(spec)
     )
   ),
+  # no ODS table and no listing: the OUT= data set is the product
+  rank = list(
+    compute = function(d, spec, settings) rank_compute(d, spec, settings),
+    templates = character(),
+    form = list(
+      step_spec = function(step, meta, last) rank_step_spec(step, meta, last),
+      outputs = function(spec) rank_form_outputs(spec)
+    )
+  ),
   # one table per page (BY group); no procedure title
   print = list(
     compute = function(d, spec, settings) print_compute(d, spec),

@@ -37,6 +37,7 @@ A procedure step runs in up to four forms:
 | PRINT | `sas_proc_step(s, sas_proc_print(...))` | `sas_proc_print()` | | [PROC PRINT](guide-proc-print.html) |
 | SORT | `sas_proc_sort(s, ...)` | | `sas_sort_df()` | [PROC SORT](guide-proc-sort.html) |
 | TRANSPOSE | `sas_proc_step(s, sas_proc_transpose(...))` | `sas_proc_transpose()` | | [PROC TRANSPOSE](guide-proc-transpose.html) |
+| RANK | `sas_proc_step(s, sas_proc_rank(...))` | `sas_proc_rank()` | | [PROC RANK](guide-proc-rank.html) |
 | FORMAT | `sas_proc_step(s, sas_proc_format(...))` | `sas_proc_format()` (a format catalog) | | [PROC FORMAT](guide-proc-format.html) |
 | CONTENTS | `sas_proc_step(s, sas_proc_contents(...))` | `sas_proc_contents()` | | [PROC CONTENTS](guide-proc-contents.html) |
 | DATASETS, APPEND, DELETE | `sas_proc_datasets(s, ...)`, `sas_proc_append(s, ...)`, `sas_proc_delete(s, ...)` | | | [PROC DATASETS, APPEND, DELETE](guide-proc-datasets.html) |

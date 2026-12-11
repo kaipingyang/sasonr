@@ -579,6 +579,9 @@ parse_proc_step <- function(p, dd_open = NULL) {
   if (name == "transpose") {
     return(parse_proc_transpose(p, line))
   }
+  if (name == "rank") {
+    return(parse_proc_rank(p, line))
+  }
   if (name == "print") {
     return(parse_proc_print(p, line))
   }

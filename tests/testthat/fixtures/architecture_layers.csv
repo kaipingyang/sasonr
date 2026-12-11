@@ -91,6 +91,7 @@ proc_tabulate_compute.R,engine
 proc_tabulate_listing.R,engine
 proc_tabulate_output.R,engine
 proc_transpose.R,engine
+proc_rank.R,engine
 proc_univariate.R,engine
 proc_univariate_print.R,engine
 proc_util.R,engine

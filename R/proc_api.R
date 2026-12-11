@@ -253,6 +253,17 @@ proc_api_spec$transpose <- list(
   options_of = "transpose",
   stmts = c("var", "id", "idlabel", "copy", "by", "where", "format", "label", "attrib")
 )
+proc_api_spec$rank <- list(
+  kind = "options",
+  ds = c("data", "out"),
+  ds_in = "data",
+  options = "parse_rank_options",
+  stmt = "parse_rank_stmt",
+  stat = NULL,
+  options_fn = "sas_rank_options",
+  options_of = "rank",
+  stmts = c("var", "ranks", "by", "where", "label")
+)
 
 # PROC COMPARE: BASE= and COMPARE= are the two data set references; OUT= and
 # OUTSTATS= name output data sets.  OUTNOEQUAL, OUTBASE, OUTCOMP,
@@ -383,7 +394,7 @@ proc_stmt_value <- function(s, proc = NULL) {
     return(if (length(items) == 1L) items[[1]] else rlang::call2("c", !!!unname(items)))
   }
   plain <- (s$stmt %in%
-    c("var", "id", "sum", "sumby", "copy", "idlabel", "delete") ||
+    c("var", "id", "sum", "sumby", "copy", "idlabel", "delete", "ranks") ||
     (identical(s$stmt, "class") && !length(s$opts))) &&
     length(s$items) &&
     all(vapply(s$items, function(it) identical(it$kind, "name") && is.null(it$to), NA))
@@ -415,7 +426,7 @@ proc_stmt_value <- function(s, proc = NULL) {
   }
   if (
     s$stmt %in%
-      c("var", "id", "sum", "sumby", "copy", "idlabel", "delete") ||
+      c("var", "id", "sum", "sumby", "copy", "idlabel", "delete", "ranks") ||
       (identical(s$stmt, "class") && !length(s$opts))
   ) {
     return(rlang::call2("sas_vars", text))

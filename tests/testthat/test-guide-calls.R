@@ -163,6 +163,38 @@ run;",
     )
   )'
   ),
+  rank = c(
+    "proc rank data=adlb out=ranked groups=2;
+  by arm;
+  var chg;
+  ranks chg_grp;
+run;",
+    's |>
+  sas_proc_step(
+    sas_proc_rank(
+      data = "adlb",
+      out = "ranked",
+      options = sas_rank_options(groups = 2),
+      by = arm,
+      var = chg,
+      ranks = chg_grp
+    )
+  )'
+  ),
+  rank_replace = c(
+    "proc rank data=adlb out=ranked descending ties=dense;
+  var chg;
+run;",
+    's |>
+  sas_proc_step(
+    sas_proc_rank(
+      data = "adlb",
+      out = "ranked",
+      options = sas_rank_options(descending = TRUE, ties = "dense"),
+      var = chg
+    )
+  )'
+  ),
   transpose_prefix = c(
     "proc transpose data=labs out=wide prefix=v_;
   by subj visit;
@@ -249,6 +281,7 @@ test_that("the calls the PROC guides show are the calls of the translation", {
     qc = ids,
     qcs = ids,
     labs = data.frame(subj = "S01", visit = 1, param = "ALT", aval = 31),
+    adlb = data.frame(arm = "A", subj = "S01", chg = 4.5),
     adsl = data.frame(subj = "S01", age = 34),
     bytrt = data.frame(subj = "S01", age = 34),
     extra = data.frame(subj = "S03", age = 29)

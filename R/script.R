@@ -1547,11 +1547,12 @@ script_sql_chunks <- function(text, line) {
 #'   its SAS text, as in [sas_run()].
 #' * The PROC verbs ([sas_proc_sort()] and the others) take R arguments
 #'   (their own page, [sas_proc_verbs]); PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
-#'   TABULATE, COMPARE, CONTENTS, TRANSPOSE, PRINT and FORMAT steps are
+#'   TABULATE, COMPARE, CONTENTS, TRANSPOSE, RANK, PRINT and FORMAT steps are
 #'   [sas_proc_step()] with the call of the procedure form
 #'   ([sas_proc_means()], [sas_proc_univariate()], [sas_proc_freq()],
 #'   [sas_proc_tabulate()], [sas_proc_compare()], [sas_proc_contents()],
-#'   [sas_proc_transpose()], [sas_proc_print()], [sas_proc_format()]); a
+#'   [sas_proc_transpose()], [sas_proc_rank()], [sas_proc_print()],
+#'   [sas_proc_format()]); a
 #'   PROC SQL step is `sas_proc_step()` with [sas_proc_sql()].
 #' * `sas_macro_put()`: in the trace of a run, the log lines a macro invocation
 #'   wrote while it was expanded (outside its steps): %PUT output and the
@@ -1736,10 +1737,11 @@ sas_data_step <- function(
 #'   statements. PROC SORT: `nodupkey`, `noduprecs`, `equals`, `noequals`, `force`,
 #'   `tagsort`, `threads`, `nothreads`, `overwrite`; statements `by`
 #'   (required) and `where`. PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
-#'   TABULATE, COMPARE, CONTENTS, TRANSPOSE and PRINT: see
+#'   TABULATE, COMPARE, CONTENTS, TRANSPOSE, RANK and PRINT: see
 #'   [sas_proc_step()], [sas_proc_means()], [sas_proc_univariate()],
 #'   [sas_proc_freq()], [sas_proc_tabulate()], [sas_proc_compare()],
-#'   [sas_proc_contents()], [sas_proc_transpose()] and [sas_proc_print()].
+#'   [sas_proc_contents()], [sas_proc_transpose()], [sas_proc_rank()] and
+#'   [sas_proc_print()].
 #'   PROC APPEND: `base`, `data`, `force`, `nowarn`. PROC DELETE: `data`,
 #'   one data set or several (`data = c("a", "b")`). PROC DATASETS:
 #'   `library` (WORK), `nolist`, `nodetails`, `details`, `kill`, `noprint`,
@@ -1870,7 +1872,7 @@ proc_verb_args <- function(name, session, opts, dots, env, .sas_src) {
 #' Runs one PROC step in a session from the call of its procedure form: the
 #' log, the listing, WORK and the macro variables of the session change as
 #' with [sas_run()]. This is the call [sas_script()] writes for PROC MEANS,
-#' SUMMARY, UNIVARIATE, FREQ, TABULATE, COMPARE, CONTENTS, TRANSPOSE, PRINT, FORMAT and SQL steps; for
+#' SUMMARY, UNIVARIATE, FREQ, TABULATE, COMPARE, CONTENTS, TRANSPOSE, RANK, PRINT, FORMAT and SQL steps; for
 #' all but SQL it is also the call [sas_run()] itself runs. For PROC FORMAT the step adds the
 #' formats of [sas_proc_format()] to the format catalog of the session. For
 #' PROC SQL ([sas_proc_sql()]) the statements read and write the WORK library
