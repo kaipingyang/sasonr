@@ -396,7 +396,7 @@ sqt_scope <- function(cols, outer, items = NULL, allow_alias = FALSE) {
 }
 
 # An R lowering context over the columns of scope `sc` (no rows): typing and
-# the SAS errors of an expression (sql_expr_type()).
+# the PROC SQL errors of an expression (sql_expr_type()).
 sqt_rctx <- function(sc) {
   if (is.null(sc)) {
     return(NULL)
@@ -413,7 +413,7 @@ sqt_rctx <- function(sc) {
   ctx
 }
 
-# The type of `e` in scope `sc` (list(type, len)), with the SAS errors of the
+# The type of `e` in scope `sc` (list(type, len)), with the PROC SQL errors of the
 # expression; NULL when it has a subquery (typed when it is written).
 sqt_type <- function(e, sc) {
   if (is.null(e)) {
@@ -1300,7 +1300,7 @@ sqt_r_call <- function(e, cx, eng, sc) {
 # FROM and joins ------------------------------------------------------------------
 
 # The relation of the FROM clause of `q` (its column references bound, the
-# SAS ERRORs of the references raised) and the WHERE condition bound.
+# PROC SQL ERRORs of the references raised) and the WHERE condition bound.
 sqt_from <- function(q, eng, outer, line) {
   from <- q$from
   if (length(from) == 0L) {
