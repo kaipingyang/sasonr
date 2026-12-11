@@ -686,6 +686,25 @@ sqt_hook <- function(e, cx, eng, sc) {
   }
   switch(
     e$node,
+    chain = {
+      # a < b < c: (a < b) AND (b < c)
+      parts <- lapply(seq_along(e$ops), function(i) {
+        op <- e$ops[[i]]
+        list(
+          node = "compare",
+          op = sub(":$", "", op),
+          colon = endsWith(op, ":"),
+          lhs = e$args[[i]],
+          rhs = e$args[[i + 1L]],
+          line = e$line
+        )
+      })
+      x <- parts[[1]]
+      for (p in parts[-1]) {
+        x <- list(node = "binary", op = "and", lhs = x, rhs = p, line = e$line)
+      }
+      sql_duck_x(x, cx)
+    },
     subq = {
       rel <- sub_rel()
       c <- one_col(rel)
@@ -1084,13 +1103,37 @@ sqt_join <- function(eng, l, r, type, conds, refs, outer, line) {
   if (type == "cross" && length(conds)) {
     abort_unsupported("a PROC SQL CROSS JOIN with a condition", line)
   }
-  lsel <- unlist(lapply(l$cols, function(c) {
-    c(paste0("_l.", c$v), if (!is.null(c$m)) paste0("_l.", c$m))
-  }))
-  rsel <- unlist(lapply(r$cols, function(c) {
-    c(paste0("_rr.", c$v), if (!is.null(c$m)) paste0("_rr.", c$m))
-  }))
-  sel <- paste(c(lsel, rsel), collapse = ", ")
+  # (the columns of the side an outer join may leave without a row: missing
+  # values there)
+  side_sel <- function(cs, a, nullable) {
+    sel <- character()
+    for (k in seq_along(cs)) {
+      c <- cs[[k]]
+      if (!nullable) {
+        sel <- c(sel, paste0(a, ".", c$v), if (!is.null(c$m)) paste0(a, ".", c$m))
+      } else if (c$type == "char") {
+        sel <- c(sel, sprintf("coalesce(%s.%s, '') AS %s", a, c$v, c$v))
+      } else {
+        m <- paste0(c$v, "m")
+        sel <- c(
+          sel,
+          paste0(a, ".", c$v),
+          sprintf(
+            "(CASE WHEN %s._r IS NULL THEN 1 ELSE %s END) AS %s",
+            a,
+            if (is.null(c$m)) "NULL" else paste0(a, ".", c$m),
+            m
+          )
+        )
+        cs[[k]]$m <- m
+      }
+    }
+    list(sel = sel, cols = cs)
+  }
+  ls <- side_sel(l$cols, "_l", jt %in% c("right", "full"))
+  rs <- side_sel(r$cols, "_rr", jt %in% c("left", "full"))
+  cols <- c(ls$cols, rs$cols)
+  sel <- paste(c(ls$sel, rs$sel), collapse = ", ")
   if (!nzchar(sel)) {
     sel <- "1 AS _one"
   }
@@ -1168,7 +1211,8 @@ sqt_join <- function(eng, l, r, type, conds, refs, outer, line) {
           lctx,
           rctx,
           sel,
-          line
+          line,
+          jcols = cols
         ))
       }
       st <- sql_eqjoin_inner_static(
@@ -1219,7 +1263,8 @@ sqt_join <- function(eng, l, r, type, conds, refs, outer, line) {
         lctx,
         rctx,
         sel,
-        line
+        line,
+        jcols = cols
       ))
     }
     # RIGHT / FULL: by the key when no two rows of the result have equal
@@ -1376,7 +1421,8 @@ sqt_merge_join <- function(
   lctx,
   rctx,
   sel,
-  line
+  line,
+  jcols = NULL
 ) {
   why <- NULL
   key_cols <- vapply(keys, function(k) identical(k$l$node, "col") && identical(k$r$node, "col"), NA)
@@ -1457,7 +1503,7 @@ sqt_merge_join <- function(
       on,
       w
     )
-    return(list(sql = sql, cols = c(l$cols, r$cols), n = NA_real_, unknown = why))
+    return(list(sql = sql, cols = jcols %||% c(l$cols, r$cols), n = NA_real_, unknown = why))
   }
   fl <- sqt_register(eng, data.frame(r = lk$r, k = lk$k, p = pl))
   fr <- sqt_register(eng, data.frame(r = rk$r, p = pr))
@@ -1477,7 +1523,7 @@ sqt_merge_join <- function(
   )
   list(
     sql = sql,
-    cols = c(l$cols, r$cols),
+    cols = jcols %||% c(l$cols, r$cols),
     n = NA_real_,
     sorted_ids = vapply(keys, function(k) k$l$id, "")
   )
@@ -1584,9 +1630,22 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
     "1"
   }
   Wg <- list(sql = sprintf("SELECT %s, %s AS _g FROM (%s) _w", wsel, gid, W$sql), cols = W$cols)
-  Wg <- sqt_materialise(eng, Wg, line)
-  n <- Wg$n
-  G <- if (length(enc)) {
+  # (a correlated subquery reads its enclosing row: its groups are written as
+  # SQL only, no step reads them in R)
+  correlated <- !is.null(outer) && isTRUE(sc$used_outer)
+  if (correlated) {
+    if (shape$remerge) {
+      abort_unsupported("a correlated PROC SQL subquery that remerges summary statistics", line)
+    }
+    Wg$table <- paste0("(", Wg$sql, ")")
+    n <- NA_real_
+  } else {
+    Wg <- sqt_materialise(eng, Wg, line)
+    n <- Wg$n
+  }
+  G <- if (correlated) {
+    NA_integer_
+  } else if (length(enc)) {
     as.integer(sqt_get(eng, paste0("SELECT coalesce(max(_g), 0) AS g FROM ", Wg$table), line)$g)
   } else {
     1L
@@ -1632,7 +1691,7 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
       m = if (type == "num") paste0(nm, "m"),
       wide = chr && isTRUE(x$wide)
     )
-    zero_one <- n == 0 && !length(group)
+    zero_one <- isTRUE(n == 0) && !length(group)
     if (fn %in% c("count", "freq", "n")) {
       duck <- c(
         duck,
@@ -1654,6 +1713,11 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
           nm
         )
       )
+    } else if (correlated && fn == "sum" && !nzchar(d)) {
+      # (the sum of the values in the order the rows are read)
+      duck <- c(duck, sprintf("sum(%s ORDER BY _r) AS %s", arg, nm))
+    } else if (correlated) {
+      abort_unsupported(paste0("PROC SQL ", toupper(fn), "() in a correlated subquery"), line)
     } else if (fn %in% c(sql_moment_fns, "median")) {
       kern[[length(kern) + 1L]] <- list(
         fn = fn,
@@ -1702,7 +1766,7 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
             line
           )
         }
-        sql_r_median(v, gidv, G)
+        stats_finite_check(sql_r_median(v, gidv, G), "a PROC SQL summary function result")
       } else {
         sql_r_moment(kk$fn, v, gidv, G, order_known && !kk$distinct, kk$distinct, line)
       }
