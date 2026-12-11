@@ -71,8 +71,12 @@ sqt_end <- function(eng) {
 # errors where PROC SQL has one (a scalar subquery of more than one row),
 # else the statement fails loud.
 sqt_get <- function(eng, sql, line = NULL) {
+  con <- sql_duck(eng)
+  if (length(eng$session$sql$reg_wait)) {
+    sql_duck_reg_wait(eng)
+  }
   tryCatch(
-    sql_duck_get(eng, sql),
+    DBI::dbGetQuery(con, sql),
     error = function(e) {
       msg <- conditionMessage(e)
       if (grepl("More than one row returned by a subquery", msg, fixed = TRUE)) {
@@ -602,23 +606,24 @@ sqt_run_checks <- function(eng, line) {
     return(invisible())
   }
   s$checks <- list()
-  parts <- vapply(
-    seq_along(ch),
-    function(k) {
-      sprintf(
-        "(SELECT coalesce(bool_or(%s), FALSE) FROM (%s) _k%d) AS b%d",
-        ch[[k]]$bad,
-        ch[[k]]$from,
-        k,
-        k
-      )
-    },
-    ""
-  )
-  res <- sqt_get(eng, paste0("SELECT ", paste(parts, collapse = ", ")), line)
+  # (the checks of one relation in one scan)
+  froms <- vapply(ch, `[[`, "", "from")
+  uf <- unique(froms)
+  parts <- character(length(uf))
+  for (k in seq_along(uf)) {
+    b <- vapply(ch[froms == uf[k]], function(x) sprintf("coalesce(%s, FALSE)", x$bad), "")
+    parts[k] <- sprintf(
+      "(SELECT coalesce(bool_or(%s), FALSE) AS b%d FROM (%s) _k) _k%d",
+      paste(b, collapse = " OR "),
+      k,
+      uf[k],
+      k
+    )
+  }
+  res <- sqt_get(eng, paste0("SELECT * FROM ", paste(parts, collapse = ", ")), line)
   hit <- which(vapply(res, function(v) isTRUE(v[1]), logical(1)))
   if (length(hit)) {
-    sqt_abort_bad(ch[[hit[1]]]$line)
+    sqt_abort_bad(ch[[which(froms == uf[hit[1]])[1]]]$line)
   }
   invisible()
 }
