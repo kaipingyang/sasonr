@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* PROC SQL query results now appear in the HTML output: the results page,
+  `sas_html()` and `ODS HTML FILE=`. Each query is its own table with the
+  titles and footnotes in effect.
+* PROC SQL accepts column modifiers before `AS` (`x format=8.2 as y`), and a
+  long numeric column heading wraps onto two lines at the right place.
+* The screenshots in the IDE article are sharper.
+
 ## sasonr 0.1.1.9000
 
 Internal changes only.
