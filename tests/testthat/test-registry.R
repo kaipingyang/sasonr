@@ -119,5 +119,7 @@ test_that("fail-loud conditions carry their classes and fields but no backtrace"
       tryCatch(deep(20), sasonr_unsupported = function(e) NULL)
     }
   )[["elapsed"]]
-  expect_lt(t, 2)
+  # (with a captured backtrace the loop takes about a minute; the margin
+  # leaves room for a loaded machine)
+  expect_lt(t, 15)
 })
