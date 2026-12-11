@@ -628,10 +628,10 @@ sqt_run_checks <- function(eng, line) {
 sqt_num_cols <- function(x) {
   x <- sql_duck_num(x)
   if (is.null(x$mc)) {
-    return(list(v = sprintf("((%s) + 0.0)", x$v), m = NULL))
+    return(list(v = sprintf("CAST(%s AS DOUBLE)", x$v), m = NULL))
   }
   list(
-    v = sprintf("(CASE WHEN %s THEN NULL ELSE (%s) + 0.0 END)", x$mc, x$v),
+    v = sprintf("(CASE WHEN %s THEN NULL ELSE CAST(%s AS DOUBLE) END)", x$mc, x$v),
     m = sprintf("(CASE WHEN %s THEN %s END)", x$mc, x$m)
   )
 }
@@ -645,9 +645,9 @@ sqt_key_enc <- function(x) {
   }
   n <- sqt_num_cols(x)
   if (is.null(n$m)) {
-    return(c("100", n$v))
+    return(c("100", sprintf("(%s + 0.0)", n$v)))
   }
-  c(sprintf("coalesce(%s, 100)", n$m), sprintf("coalesce(%s, 0.0)", n$v))
+  c(sprintf("coalesce(%s, 100)", n$m), sprintf("coalesce(%s + 0.0, 0.0)", n$v))
 }
 
 # The key encoding of column `c`.
@@ -955,32 +955,55 @@ sqt_from <- function(q, eng, outer, line) {
   if (length(trees) == 1L && is.null(trees[[1]]$join)) {
     return(list(rel = trees[[1]]$rel, where = where))
   }
-  if (length(trees) == 1L) {
-    t <- trees[[1]]
-    if (!is.null(t$lhs$join) || !is.null(t$rhs$join)) {
-      abort_unsupported("a PROC SQL join of three tables or more", line)
+  # a JOIN item: its joins in turn (a chain left deep)
+  tree_rel <- function(t) {
+    if (is.null(t$join)) {
+      return(t$rel)
     }
-    rel <- sqt_join(eng, t$lhs$rel, t$rhs$rel, t$join$type, sql_conjuncts(t$on), refs, outer, line)
-    rel$unknown <- rel$unknown %||% t$lhs$rel$unknown %||% t$rhs$rel$unknown
-    return(list(rel = rel, where = where))
+    l <- tree_rel(t$lhs)
+    r <- tree_rel(t$rhs)
+    if (!is.null(t$rhs$join)) {
+      abort_unsupported("a PROC SQL join whose right operand is a join", line)
+    }
+    rel <- sqt_join(eng, l, r, t$join$type, sql_conjuncts(t$on), refs, outer, line)
+    rel$unknown <- rel$unknown %||% l$unknown %||% r$unknown
+    rel
   }
-  if (length(trees) == 2L && is.null(trees[[1]]$join) && is.null(trees[[2]]$join)) {
+  if (length(trees) == 1L) {
+    return(list(rel = tree_rel(trees[[1]]), where = where))
+  }
+  rels <- lapply(trees, tree_rel)
+  if (length(rels) == 2L && is.null(trees[[1]]$join) && is.null(trees[[2]]$join)) {
     # a comma join: the equality conjuncts of WHERE between the two tables
     # are its keys
-    rel <- sqt_join(
-      eng,
-      trees[[1]]$rel,
-      trees[[2]]$rel,
-      "comma",
-      sql_conjuncts(where),
-      refs,
-      outer,
-      line
-    )
-    rel$unknown <- rel$unknown %||% trees[[1]]$rel$unknown %||% trees[[2]]$rel$unknown
+    rel <- sqt_join(eng, rels[[1]], rels[[2]], "comma", sql_conjuncts(where), refs, outer, line)
+    rel$unknown <- rel$unknown %||% rels[[1]]$unknown %||% rels[[2]]$unknown
     return(list(rel = rel, where = where))
   }
-  abort_unsupported("a PROC SQL join of three tables or more", line)
+  # three FROM items or more (or a JOIN item beside another): every
+  # combination of their rows, WHERE applied later; the order of the rows is
+  # not known (ORDER BY must decide it)
+  parts <- character()
+  sel <- character()
+  ord <- character()
+  for (k in seq_along(rels)) {
+    a <- paste0("_c", k)
+    parts <- c(parts, sprintf("(%s) %s", rels[[k]]$sql, a))
+    sel <- c(sel, sqt_sel(rels[[k]]$cols, paste0(a, ".")))
+    ord <- c(ord, paste0(a, "._r"))
+  }
+  rel <- list(
+    sql = sprintf(
+      "SELECT %s, row_number() OVER (ORDER BY %s) AS _r FROM %s",
+      paste(if (length(sel)) sel else "1 AS _one", collapse = ", "),
+      paste(ord, collapse = ", "),
+      paste(parts, collapse = " CROSS JOIN ")
+    ),
+    cols = cols,
+    n = NA_real_,
+    unknown = "a PROC SQL join of three tables or more"
+  )
+  list(rel = rel, where = where)
 }
 
 # Which side's columns an expression reads: "l", "r", "lr", "" (constants),
@@ -1357,6 +1380,17 @@ sqt_merge_join <- function(
 ) {
   why <- NULL
   key_cols <- vapply(keys, function(k) identical(k$l$node, "col") && identical(k$r$node, "col"), NA)
+  # (a left operand that is the result of a merge join by the same key, in a
+  # chain of joins: its rows are in key order, not sorted again)
+  lkey_ids <- vapply(keys, function(k) k$l$id %||% NA_character_, "")
+  l_chain <- is.null(lr$base) &&
+    !is.null(l$sorted_ids) &&
+    !anyNA(lkey_ids) &&
+    length(lkey_ids) <= length(l$sorted_ids) &&
+    identical(unname(lkey_ids), l$sorted_ids[seq_along(lkey_ids)])
+  if (l_chain && !is.null(rr$base)) {
+    lr$base <- list(nobs = nrow(lr$data), recl = NA_real_, sorted = TRUE, chain = TRUE)
+  }
   if (is.null(lr$base) || is.null(rr$base) || is.null(refs) || !isTRUE(refs$ok)) {
     why <- "a PROC SQL outer join of a table that is not a WORK data set"
   } else if (nrow(rr$data) != rr$base$nobs) {
@@ -1395,7 +1429,11 @@ sqt_merge_join <- function(
   if (is.null(why)) {
     lk <- sqt_key_ranks(eng, l, unlist(lapply(keys, function(k) sqt_key_enc(k$xl))), line)
     rk <- sqt_key_ranks(eng, r, unlist(lapply(keys, function(k) sqt_key_enc(k$xr))), line)
-    pl <- sqt_sort_pos(lk$k, sorted_by(lr, "l"), side_bytes(lr, "l"))
+    pl <- if (l_chain) {
+      sqt_sort_pos(lk$k, TRUE, NA_real_)
+    } else {
+      sqt_sort_pos(lk$k, sorted_by(lr, "l"), side_bytes(lr, "l"))
+    }
     pr <- sqt_sort_pos(rk$k, sorted_by(rr, "r"), side_bytes(rr, "r"))
     if (is.null(pl) || is.null(pr)) {
       why <- "a PROC SQL outer join that sorts rows of equal keys whose order is not known for their size"
@@ -1630,7 +1668,7 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
     agg_cols[[names(aggs)[k]]] <- col
   }
   A <- sprintf(
-    "SELECT %s AS _g%s FROM %s%s",
+    "SELECT %s AS _g, count(*) AS _gn%s FROM %s%s",
     if (length(enc)) "_g" else "1",
     if (length(duck)) paste0(", ", paste(duck, collapse = ", ")) else "",
     Wg$table,
@@ -2168,49 +2206,35 @@ sqt_setop <- function(q, eng, outer, in_expr = FALSE) {
     unknown <- a$unknown %||% b$unknown
   } else {
     # the rows compared by their key encodings (numbers: rank of a missing
-    # value, value + 0)
-    enc_sel <- function(src_sql) {
-      parts <- unlist(lapply(seq_along(out), function(k) {
-        c <- out[[k]]
-        if (c$type == "char") {
-          sprintf("%s AS _e%d", c$v, k)
-        } else {
-          c(
-            sprintf("coalesce(%s, 100) AS _e%dm", c$m, k),
-            sprintf("coalesce(%s + 0.0, 0.0) AS _e%d", c$v, k)
-          )
-        }
-      }))
-      sprintf("SELECT %s FROM (%s) _x", paste(parts, collapse = ", "), src_sql)
-    }
-    op <- switch(q$op, union = "UNION", except = "EXCEPT", intersect = "INTERSECT")
-    all <- if (isTRUE(q$all)) " ALL" else ""
-    ecols <- unlist(lapply(seq_along(out), function(k) {
-      if (out[[k]]$type == "char") {
-        sprintf("_e%d", k)
-      } else {
-        c(sprintf("_e%dm", k), sprintf("_e%d", k))
-      }
-    }))
-    dec <- unlist(lapply(seq_along(out), function(k) {
-      c <- out[[k]]
-      if (c$type == "char") {
-        sprintf("_e%d AS %s", k, c$v)
-      } else {
-        c(
-          sprintf("(CASE WHEN _e%dm = 100 THEN _e%d END) AS %s", k, k, c$v),
-          sprintf("(CASE WHEN _e%dm < 100 THEN _e%dm END)::INTEGER AS %s", k, k, c$m)
-        )
-      }
-    }))
+    # value, value + 0); each result row is the first of its equal rows
+    # (left contributor first), its values kept as they are (-0)
+    enc <- sqt_out_enc(out)
+    part <- paste(enc, collapse = ", ")
+    keep <- switch(
+      paste(q$op, isTRUE(q$all)),
+      "union FALSE" = "_rf = 1",
+      "except FALSE" = "_b = 1 AND _c2 = 0 AND _rn = 1",
+      "except TRUE" = "_b = 1 AND _rn <= _c1 - _c2",
+      "intersect FALSE" = "_b = 1 AND _c2 > 0 AND _rn = 1",
+      "intersect TRUE" = "_b = 1 AND _rn <= least(_c1, _c2)"
+    )
     sql <- sprintf(
-      "SELECT %s, row_number() OVER (ORDER BY %s) AS _r FROM ((%s) %s%s (%s)) _u",
-      paste(dec, collapse = ", "),
-      paste(ecols, collapse = ", "),
-      enc_sel(sa),
-      op,
-      all,
-      enc_sel(sb)
+      paste0(
+        "SELECT * EXCLUDE (_b, _br, _c1, _c2, _rn, _rf), row_number() OVER (ORDER BY %s) AS _r FROM (",
+        "SELECT *, count(*) FILTER (WHERE _b = 1) OVER (PARTITION BY %s) AS _c1, ",
+        "count(*) FILTER (WHERE _b = 2) OVER (PARTITION BY %s) AS _c2, ",
+        "row_number() OVER (PARTITION BY %s, _b ORDER BY _br) AS _rn, ",
+        "row_number() OVER (PARTITION BY %s ORDER BY _b, _br) AS _rf ",
+        "FROM (%s UNION ALL %s) _u0) _u WHERE %s"
+      ),
+      part,
+      part,
+      part,
+      part,
+      part,
+      sa,
+      sb,
+      keep
     )
     unknown <- NULL
   }

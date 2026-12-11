@@ -314,12 +314,6 @@ test_that("special missing values never equal a number", {
   expect_identical(nrow(r$work$j), 7L)
 })
 
-test_that("exact row keys: 0 and -0 are one value, missing codes stay apart", {
-  k <- sql_key_cols(list(c(0, -0, NA, sas_missing(".A"), sas_missing(".A"), 1)))
-  expect_identical(sql_key_ids(k), c(1L, 1L, 2L, 3L, 3L, 4L))
-  expect_identical(sql_key_dup(k), c(FALSE, TRUE, FALSE, FALSE, TRUE, FALSE))
-  expect_identical(sql_key_ids(sql_key_cols(list(), 3L)), c(1L, 1L, 1L))
-})
 
 test_that("INTO: single value, TRIMMED, SEPARATED BY, ranges, SQLOBS", {
   r <- run_sql(c(
@@ -638,50 +632,6 @@ test_that("RESET OUTOBS=, INOBS= and LOOPS= take an integer constant", {
   )
 })
 
-# The PROC SQL step with an ERROR, then a DATA step and PROC PRINT (default
-# options, so syntax-check mode can start at QUIT).
-sql_error_then_data <- function(stmt) {
-  sas_run(paste0(
-    "data have; input g $ x; datalines;\nb 3\na 1\nc 5\n;\nproc sql; ",
-    stmt,
-    " create table after_sql as select * from have; quit; %put e2 syserr=&syserr;",
-    " data after; set have; y = x + 1; run; proc print data=after; run; %put end syserr=&syserr;"
-  ))
-}
-
-test_that("after a GROUP BY, ORDER BY or RESET ERROR in PROC SQL the next steps run", {
-  withr::local_options(sasonr.on_error = "sas")
-  for (stmt in c(
-    "create table s as select g, sum(x) as t from have group by 1.5;",
-    "create table s as select g, sum(x) as t from have group by -1;",
-    "create table s as select g, x from have order by -1;",
-    "create table s as select g, x from have union select g, x from have order by 1.5;",
-    "reset outobs=2.5;"
-  )) {
-    r <- sql_error_then_data(stmt)
-    expect_false(any(grepl("enabling syntax check mode", r$log)))
-    expect_null(r$work$after_sql)
-    expect_identical(r$work$after$y, c(4, 2, 6))
-    expect_true(any(r$log == "e2 syserr=1012"))
-    expect_true(any(r$log == "end syserr=0"))
-  }
-})
-
-test_that("after an INSERT SET type ERROR syntax-check mode starts at QUIT", {
-  withr::local_options(sasonr.on_error = "sas")
-  r <- sql_error_then_data(
-    "create table v (a num, c char(4)); insert into v set a=1, c='x' set a=2, c=5;"
-  )
-  expect_true(any(
-    r$log ==
-      "ERROR: It is invalid to assign a numeric expression to a character value using the SET clause."
-  ))
-  expect_true(any(grepl("set option OBS=0, enabling syntax check mode", r$log)))
-  expect_identical(nrow(r$work$v), 0L)
-  expect_identical(nrow(r$work$after), 0L)
-  expect_true(any(r$log == "e2 syserr=1012"))
-  expect_true(any(r$log == "end syserr=3"))
-})
 
 test_that("CREATE TABLE records the sort information of ORDER BY, one-column GROUP BY and DISTINCT", {
   base <- "data a; input id x; datalines;\n2 5\n1 3\n2 4\n;\nrun;\n"

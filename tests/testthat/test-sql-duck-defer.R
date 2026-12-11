@@ -138,48 +138,6 @@ test_that("a statement after a run reads the tables the run replaced", {
   expect_defer_same(code, list(a = a, b = b))
 })
 
-test_that("a statement is planned once when it is not deferred", {
-  w <- list(a = defer_table(40, 50))
-  n <- 0L
-  route <- sql_duck_route_where
-  local_mocked_bindings(
-    sql_duck_route_where = function(eng, q, pred = NULL, ...) {
-      n <<- n + 1L
-      route(eng, q, pred, ...)
-    }
-  )
-  # (a duplicate column: the statement runs now, with the plan it got)
-  code <- "proc sql; create table b as select y, y from a where y > 0; quit;"
-  expect_defer_same(code, w)
-  n <- 0L
-  defer_run(code, w)
-  expect_identical(n, 1L)
-})
-
-test_that("a statement with more conditions than one scan holds is not deferred", {
-  w <- list(a = defer_table(40, 51))
-  conds <- paste(sprintf("y > %d", -seq_len(sql_duck_scan_max + 6L)), collapse = " and ")
-  code <- paste(
-    "proc sql;",
-    "create table p1 as select * from a where y > 0;",
-    paste0("create table big as select * from a where ", conds, ";"),
-    "create table p2 as select * from a where y > 1;",
-    "quit;",
-    sep = "\n"
-  )
-  expect_defer_same(code, w)
-  sqls <- character()
-  get <- sql_duck_get
-  local_mocked_bindings(
-    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
-      sqls <<- c(sqls, sql)
-      get(eng, sql, params, entry)
-    }
-  )
-  defer_run(code, w)
-  expect_length(sqls, 3L)
-  expect_false(any(grepl(") AS b[0-9]+", sqls)))
-})
 
 test_that("a session never carries waiting statements from one sas_run() to the next", {
   a <- defer_table(60, 54)
@@ -217,47 +175,6 @@ test_that("a session never carries waiting statements from one sas_run() to the 
   expect_identical(defer_puts(r1[[2]]), as.character(nrow(r1[[1]]$work$p2)))
 })
 
-test_that("a column passed on unchanged by a chain is compared with its root once", {
-  a <- defer_table(80, 55)
-  code <- paste(
-    "proc sql;",
-    "create table t1 as select * from a where y > -1;",
-    "create table t2 as select * from t1 where x >= 0;",
-    "create table t3 as select * from t2 where x > -5;",
-    "create table t4 as select x, y from t3 where y > 0;",
-    "quit;",
-    sep = "\n"
-  )
-  expect_defer_same(code, list(a = a))
-  s <- sas_session(list(a = a))
-  withr::defer(sas_session_close(s))
-  n <- 0L
-  pt <- sql_duck_passthrough
-  local_mocked_bindings(
-    sql_duck_passthrough = function(e, vars) {
-      n <<- n + length(setdiff(vars, names(e$pt)))
-      pt(e, vars)
-    }
-  )
-  defer_run(code, list(), session = s)
-  # x of t1 is compared (t2 reads it) and y of t3 (t4 reads it): two
-  # comparisons; t2 and t3 take x over, t4 both
-  expect_identical(n, 2L)
-  expect_identical(s$sql$reg$t2$pt, list(x = TRUE))
-  expect_identical(s$sql$reg$t4$pt, list(x = TRUE, y = TRUE))
-  # a column a statement changed is compared, and found changed: the next
-  # table reads its own rows (the checked path)
-  code <- paste(
-    "proc sql;",
-    "create table u1 as select * from a where y > -1;",
-    "create table u2 as select * from u1 where x >= 0;",
-    "update u2 set x = x + 1;",
-    "create table u3 as select * from u2 where x > 1;",
-    "quit;",
-    sep = "\n"
-  )
-  expect_defer_same(code, list(a = a))
-})
 
 test_that("runs of the same shape with other constants reuse one prepared scan", {
   w <- list(a = defer_table(60, 56))
@@ -334,60 +251,6 @@ test_that("a scan with sets of conditions within others and beside them matches 
   expect_defer_same(code3, list(a = a))
 })
 
-test_that("a chain runs in one scan that returns the rows of its first table", {
-  a <- defer_table(120, 57)
-  code <- paste(
-    "proc sql;",
-    "create table t1 as select * from a where y > -1;",
-    "create table t2 as select * from t1 where x >= 0;",
-    "create table t3 as select c, x, y from t2 where y > 0;",
-    "quit;",
-    sep = "\n"
-  )
-  expect_defer_same(code, list(a = a))
-  sqls <- character()
-  nrows <- integer()
-  get <- sql_duck_get
-  local_mocked_bindings(
-    sql_duck_get = function(eng, sql, params = list(), entry = NULL) {
-      res <- get(eng, sql, params, entry)
-      sqls <<- c(sqls, sql)
-      nrows <<- c(nrows, nrow(res))
-      res
-    }
-  )
-  defer_run(code, list(a = a))
-  expect_length(sqls, 1L)
-  # (the sets of t2 and t3 are within the set of t1: the scan returns the
-  # rows of t1 only, with a column for the new condition of each of the
-  # two others)
-  expect_identical(nrows, sum(a$y > -1))
-  expect_identical(lengths(regmatches(sqls, gregexpr(") AS b[0-9]+", sqls))), 2L)
-  # (each table read is a set of the scan: the places among its rows come
-  # from the scan, each bit tested over the rows of the set before)
-  n <- 0L
-  pm <- sql_duck_pos_match
-  local_mocked_bindings(
-    sql_duck_pos_match = function(r, pos) {
-      n <<- n + 1L
-      pm(r, pos)
-    }
-  )
-  defer_run(code, list(a = a))
-  expect_identical(n, 0L)
-  # a table read whose positions are not those of its lineage in the scan
-  # (selected in an earlier run, then the run reads it again): the
-  # positions are found from its own (the checked path)
-  code2 <- paste(
-    "proc sql;",
-    "create table t1 as select * from a where y > -1;",
-    "%put &sqlobs;",
-    "create table t2 as select * from t1 where x >= 0;",
-    "quit;",
-    sep = "\n"
-  )
-  expect_defer_same(code2, list(a = a))
-})
 
 test_that("a deferred statement runs before an ERROR found later while the program is read", {
   withr::local_options(sasonr.on_error = "sas")
@@ -512,31 +375,6 @@ test_that("a frame with a column DuckDB would read otherwise is never registered
   }
 })
 
-test_that("computed statements of a run share one DuckDB query", {
-  w <- list(a = defer_table(60, 61))
-  stm <- c(
-    "create table c1 as select x, y * 2 + 1 as z from a;",
-    "create table c2 as select x, c, case when y > 0 then 'p' else 'n' end as s from a where y * 2 > 1;",
-    "create table p1 as select * from a where y > 0;",
-    "create table c3 as select *, y - 1 as d from a where y + 1 > 1 and c ^= 'a';",
-    "create table c4 as select x, y from a where y * 3 > 2;"
-  )
-  code <- paste0("proc sql;\n", paste(stm, collapse = "\n"), "\nquit;")
-  expect_defer_same(code, w)
-  n <- 0L
-  m <- 0L
-  run_proj <- sql_duck_run_proj
-  local_mocked_bindings(
-    sql_duck_run_proj = function(eng, plans) {
-      n <<- n + 1L
-      m <<- m + length(plans)
-      run_proj(eng, plans)
-    }
-  )
-  r <- defer_run(code, w)
-  expect_identical(c(n, m), c(1L, 4L))
-  expect_identical(nrow(r$work$c1), 60L)
-})
 
 test_that("a plain statement still waiting reads the registration a computed statement added to", {
   w <- list(a = defer_table(40, 62))

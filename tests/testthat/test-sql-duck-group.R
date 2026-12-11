@@ -20,12 +20,6 @@ expect_group_same <- function(code, work) {
   }
 }
 
-group_route <- function(sql, work) {
-  s <- sas_session(work)
-  withr::defer(sas_session_close(s))
-  st <- sas_parse(paste0("proc sql; ", sql, "; quit;"))$steps[[2]]$stmt
-  sql_duck_route(new_engine(s, "auto", execute = TRUE), st)
-}
 
 test_that("single-table GROUP BY and exact summary functions route to DuckDB and match R", {
   w <- list(

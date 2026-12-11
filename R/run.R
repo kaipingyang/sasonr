@@ -546,11 +546,6 @@ new_engine <- function(session, level, execute) {
     engine_exec(eng, text, line)
   }
   ses$on_step_options <- function(text, line) engine_step_options(eng, text, line)
-  # macro references that read what PROC SQL statements waiting for their run
-  # write (sql_duck_defer.R)
-  ses$sql_flush <- function() {
-    if (length(eng$session$sql$pend)) sql_duck_flush(eng)
-  }
   # whether the steps run (%SYSFUNC(EXIST) reads WORK)
   ses$executes <- execute
   ses$on_dd_end <- function(line) engine_datasets_end(eng, line)
@@ -602,15 +597,7 @@ engine_exec <- function(eng, text, line) {
     return(script_exec_after_sql(eng, text, line))
   }
   if (!identical(eng$on_error, "sas")) {
-    # (an ERROR stops the program; PROC SQL statements waiting for their
-    # DuckDB run came before it and run first: an ERROR of theirs is the one
-    # raised, sql_duck_defer.R)
-    return(tryCatch(engine_exec_steps_guarded(eng, text, line), error = function(e) {
-      if (length(eng$session$sql$pend)) {
-        sql_duck_flush(eng)
-      }
-      stop(e)
-    }))
+    return(engine_exec_steps_guarded(eng, text, line))
   }
   eng$phase <- "compile"
   eng$cur_step <- NULL
@@ -706,16 +693,6 @@ engine_exec_steps <- function(eng, text, line) {
   }
   for (k in seq_along(prog$steps)) {
     step <- prog$steps[[k]]
-    # (the deferral check kept by the last step is not this one's)
-    eng$sql_defer_pre <- NULL
-    # a step other than a deferrable PROC SQL statement first runs the
-    # PROC SQL statements waiting for the query of their run (sql_duck_defer.R)
-    if (
-      length(eng$session$sql$pend) &&
-        !(identical(step$type, "sql") && step$stmt$kind %in% c("create_table", "select"))
-    ) {
-      sql_duck_flush(eng)
-    }
     # the DuckDB registrations of the WORK members the last step replaced or
     # deleted are released (sql_duck.R); a PROC SQL statement releases those
     # of the members it replaces or drops itself (sql_store(), DROP)
@@ -954,24 +931,6 @@ engine_exec_steps <- function(eng, text, line) {
         }
         engine_step_error(eng, step$stmt$error, text, sql = TRUE)
         next
-      }
-      # a CREATE TABLE or SELECT statement that is not deferred after
-      # statements that are: those run first (an ERROR of theirs may stop this
-      # one, NOEXEC); its check is kept for sql_duck_defer() (sql_duck_defer.R)
-      if (
-        length(eng$session$sql$pend) &&
-          step$stmt$kind %in% c("create_table", "select") &&
-          !isTRUE(eng$sql_noexec) &&
-          !isTRUE(eng$syntax_check)
-      ) {
-        n0 <- length(eng$session$sql$pend)
-        chk <- sql_duck_defer_check(eng, step$stmt)
-        if (!isTRUE(chk$ok)) {
-          sql_duck_flush(eng)
-        } else if (length(eng$session$sql$pend) == n0) {
-          # (kept for this step only, and only when the check flushed nothing)
-          eng$sql_defer_pre <- list(st = step$stmt, chk = chk)
-        }
       }
       if (isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {
         if (isTRUE(eng$sql_noexec) && isTRUE(eng$session$options$notes)) {
@@ -2081,15 +2040,8 @@ engine_program <- function(eng, code) {
   }
   eng$include_level <- src$level
   sink <- code_sink(eng$session$macro)
-  # (PROC SQL statements waiting for the query of their run are run at the
-  # end of the program, below; a program that stops with an error first
-  # runs them as they would have run before it, and when that fails the
-  # program's error is the one reported: sql_duck_defer.R)
-  on.exit(sql_duck_flush_on_error(eng), add = TRUE)
   mp_scan(mp_src(src$run, line_of = TRUE), eng$session$macro, sink, mode = "code")
   sink$finish()
-  sql_duck_flush(eng)
-  sql_duck_assert_no_pending(eng)
   if (!isTRUE(eng$deferred)) {
     script_open_code(eng, "", length(eng$program$lines) + 1L, end = TRUE)
   }

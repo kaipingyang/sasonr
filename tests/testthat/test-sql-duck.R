@@ -24,13 +24,6 @@ expect_same_paths <- function(code, work) {
   expect_identical(serialize(unclass(r1), NULL), serialize(unclass(r0), NULL))
 }
 
-duck_route_of <- function(code, work = list()) {
-  s <- sas_session(work)
-  withr::defer(sas_session_close(s))
-  st <- sas_parse(code)$steps[[2]]$stmt
-  eng <- new_engine(s, "auto", execute = TRUE)
-  sql_duck_route(eng, st)
-}
 
 duck_table <- function(n, seed = 1) {
   set.seed(seed)
@@ -1009,123 +1002,6 @@ test_that("a chain of WHERE statements is linear in its length", {
   expect_lt(t4 / t1, 16)
 })
 
-test_that("a column of a selected table is used through its lineage only when it holds the root's values", {
-  root <- new.env(parent = emptyenv())
-  root$df <- tibble::tibble(x = c(1, 2, 3, 4), y = c(5, 6, 7, 8))
-  e <- new.env(parent = emptyenv())
-  # y was changed after the selection: not the root's values
-  e$df <- tibble::tibble(x = c(2, 4), y = c(0, 8))
-  e$src <- list(root = root, pos = c(2L, 4L), vars = c("x", "y"))
-  expect_true(sql_duck_passthrough(e, "x"))
-  expect_false(sql_duck_passthrough(e, "y"))
-  expect_false(sql_duck_passthrough(e, c("x", "y")))
-  # each column compared once
-  expect_identical(e$pt, list(x = TRUE, y = FALSE))
-  expect_false(sql_duck_passthrough(e, "z"))
-  # end to end: a table changed after its selection is read itself
-  a <- duck_table(100, seed = 44)
-  code <- paste(
-    "proc sql;",
-    "create table t1 as select * from a where x >= 0;",
-    "update t1 set y = y + 1;",
-    "create table t2 as select * from t1 where y > 1;",
-    "quit;",
-    sep = "\n"
-  )
-  expect_same_paths(code, list(a = a))
-})
-
-test_that("the rows of a lineage are found in one pass over sorted row numbers", {
-  pos <- c(2L, 5L, 7L, 11L)
-  expect_identical(sql_duck_pos_match(c(2L, 7L, 11L), pos), c(1L, 3L, 4L))
-  expect_identical(sql_duck_pos_match(integer(), pos), integer())
-  expect_identical(sql_duck_pos_match(c(1L, 5L, 6L, 12L), pos), c(NA, 2L, NA, NA))
-  # (not in increasing order: match())
-  expect_identical(sql_duck_pos_match(c(5L, 2L), c(5L, 2L)), c(1L, 2L))
-  expect_identical(sql_duck_pos_match(c(3L, 1L), integer()), c(NA_integer_, NA_integer_))
-  expect_error(sql_duck_pos_match(c(0L, 2L), pos), "internal error")
-})
-
-test_that("the rows of a few rows of a large table are found without a vector of its size", {
-  n <- 0L
-  pv <- sql_duck_place_vec
-  local_mocked_bindings(
-    sql_duck_place_vec = function(pos, last) {
-      n <<- n + 1L
-      pv(pos, last)
-    }
-  )
-  pos <- c(3L, 900000L, 2000000L)
-  expect_identical(sql_duck_pos_match(c(900000L, 2000000L), pos), c(2L, 3L))
-  expect_identical(sql_duck_pos_match(c(1L, 3L, 1999999L), pos), c(NA, 1L, NA))
-  expect_identical(n, 0L)
-  # (a row number below 1: the same error on both ways)
-  expect_error(sql_duck_pos_match(c(0L, 3L), pos), "below 1")
-  expect_error(sql_duck_pos_match(c(0L, 3L), 2:9), "below 1")
-  # (a missing row number: an internal error, not an error of R)
-  expect_error(sql_duck_pos_match(c(NA, 3L), pos), "internal error: .* missing row number")
-  expect_error(sql_duck_pos_match(c(NA, 3L), 2:9), "internal error: .* missing row number")
-  # (rows close together: the place vector)
-  expect_identical(sql_duck_pos_match(c(2L, 5L), 2:9), c(1L, 4L))
-  expect_identical(n, 1L)
-})
-
-test_that("the statistics of a grouped query are matched back by group, in any row order", {
-  set.seed(25)
-  a <- tibble::tibble(
-    g = sample(c("p", "q", "r", "s"), 200, TRUE),
-    x = sample(c(1, 2.5, NA, -3, 7), 200, TRUE)
-  )
-  code <- paste(
-    "proc sql;",
-    paste(
-      "create table s as select g, count(x) as n, min(x) as lo, max(x) as hi,",
-      "nmiss(x) as m, sum(x) as t from a group by g;"
-    ),
-    "quit;",
-    sep = "\n"
-  )
-  withr::local_options(sasonr.strict = FALSE)
-  r0 <- duck_run(code, list(a = a))
-  # (the groups as DuckDB returns them, on four threads and reversed)
-  query <- sql_duck_query
-  n <- 0L
-  local_mocked_bindings(
-    sql_duck_query = function(eng, frames, sql) {
-      n <<- n + 1L
-      DBI::dbExecute(sql_duck(eng), "SET threads = 4")
-      res <- query(eng, frames, sql)
-      res[rev(seq_len(nrow(res))), , drop = FALSE]
-    }
-  )
-  withr::defer(DBI::dbExecute(sql_duck_db$keep, "SET threads = 1"))
-  r1 <- duck_run(code, list(a = a))
-  expect_gt(n, 0L)
-  expect_identical(serialize(r1$work, NULL), serialize(r0$work, NULL))
-})
-
-test_that("a frame of a query of its own is unregistered when a registration fails", {
-  s <- sas_session()
-  withr::defer(sas_session_close(s))
-  eng <- list(session = s)
-  register <- duckdb::duckdb_register
-  local_mocked_bindings(
-    duckdb_register = function(conn, name, df, ...) {
-      if (identical(name, "sasonr_f2")) {
-        stop("registration failed")
-      }
-      register(conn, name, df, ...)
-    },
-    .package = "duckdb"
-  )
-  f <- data.frame(x = 1:3)
-  expect_error(
-    sql_duck_query(eng, list(sasonr_f1 = f, sasonr_f2 = f), "SELECT * FROM sasonr_f1"),
-    "registration failed"
-  )
-  v <- DBI::dbGetQuery(s$sql$con, "SELECT view_name FROM duckdb_views() WHERE NOT internal")
-  expect_identical(nrow(v), 0L)
-})
 
 test_that("a WHERE plan whose own query runs reads its root's registration", {
   root <- new.env(parent = emptyenv())
@@ -1137,48 +1013,6 @@ test_that("a WHERE plan whose own query runs reads its root's registration", {
   )
 })
 
-test_that("the SQL of a condition is cached by column encoding, operator and constant", {
-  sql <- new.env(parent = emptyenv())
-  cache <- sql_duck_cond_cache(sql)
-  num <- list(ok = TRUE, kind = "num", mc = FALSE, j = 1L)
-  fresh <- function(c, info) {
-    p <- new.env(parent = emptyenv())
-    p$v <- list()
-    list(sql = sql_duck_cond_sql(c, info, p), params = unname(p$v))
-  }
-  cases <- list(
-    list(list(op = ">", value = 0), num),
-    list(list(op = ">", value = sql_neg0), num),
-    # the same column once it has missing values: ranks in m1
-    list(list(op = ">", value = 0), modifyList(num, list(mc = TRUE))),
-    list(list(op = "<", value = 0), modifyList(num, list(mc = TRUE))),
-    list(list(op = "=", value = sas_missing(".A")), modifyList(num, list(mc = TRUE))),
-    list(list(op = "=", value = NA_real_), modifyList(num, list(mc = TRUE))),
-    # another column number, a character column
-    list(list(op = ">", value = 0), modifyList(num, list(j = 2L))),
-    list(list(op = "=", value = "a "), list(ok = TRUE, kind = "char", mc = FALSE, j = 1L))
-  )
-  for (k in seq_along(cases)) {
-    for (pass in 1:2) {
-      got <- sql_duck_cond_cached(cache, cases[[k]][[1]], cases[[k]][[2]])
-      want <- fresh(cases[[k]][[1]], cases[[k]][[2]])
-      expect_identical(got[c("sql", "params")], want, label = paste("case", k, "pass", pass))
-    }
-  }
-  # one entry per case, none hit by another
-  expect_identical(cache$.n, length(cases))
-  # bounded
-  cache$.n <- 4096L
-  expect_false(identical(sql_duck_cond_cache(sql), cache))
-})
-
-test_that("a condition repeated over a lineage is kept once, constants compared exactly", {
-  k <- function(sql, ...) sql_duck_cond_key(list(sql = sql, params = list(...)))
-  expect_identical(k("c1 > ?", 1), k("c1 > ?", 1))
-  expect_false(identical(k("c1 > ?", 0), k("c1 > ?", sql_neg0)))
-  expect_false(identical(k("c1 > ?", 0.3), k("c1 > ?", 0.1 + 0.2)))
-  expect_false(identical(k("c1 = ?", "a"), k("c1 = ?", "a ")))
-})
 
 # the DuckDB queries a program makes
 duck_queries <- function(code, work) {
@@ -1206,69 +1040,6 @@ duck_where_run <- function(n, from = "a", prefix = "p") {
   )
 }
 
-test_that("WHERE statements wait for one query of their run, flushed at each flush point", {
-  a <- duck_table(120, seed = 41)
-  b <- vctrs::vec_slice(duck_table(120, seed = 42), 1:60)
-  w <- list(a = a, b = b)
-  withr::local_options(sasonr.strict = FALSE)
-  one <- function(...) paste(c("proc sql;", ..., "quit;"), collapse = "\n")
-  # a run: one query; a chain over the pending tables too
-  code <- one(duck_where_run(5))
-  expect_same_paths(code, w)
-  expect_length(duck_queries(code, w), 1L)
-  chain <- c(
-    "create table t1 as select * from a where x >= 0;",
-    "create table t2 as select * from t1 where y > 0;",
-    "create table t3 as select c, x from t2 where c ^= 'a';"
-  )
-  expect_same_paths(one(chain), w)
-  expect_length(duck_queries(one(chain), w), 1L)
-  # flush points, each a run of its own after it
-  flushes <- list(
-    select = "select count(*) from p1;",
-    join = "create table j as select * from a x, b z where x.y = z.y order by 1, 2, 3;",
-    insert = "insert into p1 select * from a where y = 0;",
-    drop = "drop table p2;",
-    sqlobs = "%put &sqlobs;",
-    syslast = "%put &syslast;",
-    sysfunc = "%put %sysfunc(exist(p2));",
-    global = "title 'x';"
-  )
-  for (f in names(flushes)) {
-    code <- one(duck_where_run(2), flushes[[f]], duck_where_run(2, prefix = "q"))
-    expect_same_paths(code, w)
-    q <- duck_queries(code, w)
-    expect_identical(sum(grepl(") AS b[0-9]+, ", q)), 2L, label = f)
-  }
-  # QUIT and a DATA step reading a pending table
-  code <- paste(
-    one(duck_where_run(2)),
-    "data d; set p2; z = 1; run;",
-    one(duck_where_run(2, prefix = "q")),
-    sep = "\n"
-  )
-  expect_same_paths(code, w)
-  expect_identical(sum(grepl(") AS b[0-9]+, ", duck_queries(code, w))), 2L)
-  # a table replaced inside a run, read again; an ERROR in a run
-  code <- one(
-    "create table t1 as select * from a where y > 0;",
-    "create table t1 as select * from t1 where x > 0;",
-    "create table t2 as select * from t1 where c ^= 'a';",
-    "create table a as select * from a where y < 2;",
-    "create table t3 as select * from a where y > 0;"
-  )
-  expect_same_paths(code, w)
-  code <- one(
-    duck_where_run(2),
-    "create table e as select * from a where nosuch > 0;",
-    duck_where_run(2, prefix = "q")
-  )
-  expect_same_paths(code, w)
-  # more statements than a run holds: runs of sql_duck_defer_max
-  code <- one(duck_where_run(sql_duck_defer_max + 3L))
-  expect_same_paths(code, w)
-  expect_length(duck_queries(code, w), 2L)
-})
 
 test_that("the conditions of one scan hold as in the query of one statement, also on missing values", {
   # (x holds ., .A, .Z, ._, NaN, -0; c blanks and padded strings)
@@ -1317,32 +1088,6 @@ test_that("the conditions of one scan hold as in the query of one statement, als
   expect_true(all(vapply(b, is.logical, logical(1))))
 })
 
-test_that("a run with more distinct conditions than one scan holds takes more scans", {
-  a <- duck_table(100, seed = 46)
-  n <- sql_duck_defer_max
-  code <- paste(
-    c(
-      "proc sql;",
-      sprintf(
-        "create table v%d as select * from a where x > %d and y < %d and x ^= %d.5;",
-        seq_len(n),
-        -seq_len(n),
-        seq_len(n) + 10L,
-        seq_len(n)
-      ),
-      "quit;"
-    ),
-    collapse = "\n"
-  )
-  expect_same_paths(code, list(a = a))
-  q <- duck_queries(code, list(a = a))
-  # 3 distinct conditions per statement, at most sql_duck_scan_max a scan
-  expect_length(q, ceiling(3 * n / (sql_duck_scan_max %/% 3 * 3)))
-  # (a column per condition: no set is within another)
-  nb <- lengths(regmatches(q, gregexpr(") AS b[0-9]+", q)))
-  expect_true(all(nb <= sql_duck_scan_max))
-  expect_identical(sum(nb), 3L * n)
-})
 
 test_that("a run of WHERE statements is linear in its length", {
   a <- list(a = duck_table(200, seed = 43))

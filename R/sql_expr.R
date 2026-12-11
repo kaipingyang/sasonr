@@ -262,13 +262,6 @@ sql_bind_scalar <- function(ctx, value, type, len) {
   list(node = "var", name = id, text = id)
 }
 
-sql_bind_vector <- function(ctx, value, type, len) {
-  id <- sql_new_id(ctx$eng, ".q")
-  assign(id, value, envir = ctx$env)
-  reg_var(ctx$st, id, type, if (type == "char") len else NA_integer_)
-  list(node = "var", name = id, text = id)
-}
-
 # Resolve a column reference: this query's FROM, then enclosing queries
 # (correlated reference), then (where allowed) a SELECT alias.
 sql_resolve_col <- function(e, ctx) {
@@ -613,151 +606,9 @@ sql_lower_call <- function(e, ctx) {
 # once; correlated ones once per row, or once per distinct values of the
 # enclosing columns they read (sql_corr_values()).
 sql_lower_subquery <- function(e, ctx) {
-  n <- sql_nrow(ctx$rel)
-  eng <- ctx$eng
-  # the tables the subquery reads are built once for all its runs
-  saved_cache <- eng$sql_tab_cache
-  eng$sql_tab_cache <- new.env(parent = emptyenv())
-  eng$sql_tab_cache$items <- list()
-  on.exit(eng$sql_tab_cache <- saved_cache, add = TRUE)
-  # a run, and whether it wrote to the log
-  run <- function(row) {
-    ctx$row <- row
-    on.exit(ctx$row <- NA_integer_)
-    n0 <- log_mark(eng)
-    # the row order of a subquery in an expression does not reach the rows
-    # of the enclosing query (sql_query_ordered())
-    order_flag <- eng$sql_join_order_unknown
-    order_why <- eng$sql_join_order_why
-    on.exit(
-      {
-        eng$sql_join_order_unknown <- order_flag
-        eng$sql_join_order_why <- order_why
-      },
-      add = TRUE
-    )
-    res <- sql_query(e$query, eng, outer = ctx)
-    list(res = res, quiet = log_mark(eng) == n0)
-  }
-  ctx$corr_ids <- character()
-  ctx$corr_unknown <- FALSE
-  first <- run(if (n > 0) 1L else NA_integer_)
-  correlated <- isTRUE(first$res$used_outer)
-  per_row <- correlated || e$node %in% c("in_subq", "quant")
-  v <- if (!correlated || n == 0) {
-    sql_subq_value(e, first$res, ctx, NULL)
-  } else {
-    # (shapes evaluated once for all rows: sql_decorr_values())
-    sql_decorr_values(e, ctx, n, first) %||% sql_corr_values(e, ctx, n, first, run)
-  }
-  ty <- attr(v, "sql_type") %||%
-    list(
-      type = if (is.character(v)) "char" else "num",
-      len = if (is.character(v)) max(1L, chr_bytes(v)) else 8L
-    )
-  v <- as.vector(v)
-  if (!per_row) {
-    v <- v[1]
-  }
-  sql_bind_vector(ctx, v, ty$type, ty$len)
-}
-
-# The values of a correlated subquery for the `n` rows of `ctx`. Rows with the
-# same values of the enclosing columns the subquery has read so far
-# (ctx$corr_ids) share one run; when a run reads a further column, the rows
-# are grouped again. A run that wrote to the log is not shared, nor any run
-# when the columns read are not known (ctx$corr_unknown).
-sql_corr_values <- function(e, ctx, n, first, run) {
-  # a scalar or EXISTS value depends on the run only; IN and ANY/ALL also on
-  # the row's operand
-  by_row <- e$node %in% c("in_subq", "quant")
-  read <- ctx$corr_ids
-  gid <- sql_corr_groups(ctx$rel$data, read, n)
-  done <- vector("list", max(gid))
-  keep <- function(i, r, val) {
-    if (!identical(ctx$corr_ids, read)) {
-      read <<- ctx$corr_ids
-      gid <<- sql_corr_groups(ctx$rel$data, read, n)
-      done <<- vector("list", max(gid))
-    }
-    if (r$quiet && !isTRUE(ctx$corr_unknown)) {
-      done[[gid[i]]] <<- if (by_row) r$res else val
-    }
-  }
-  vals <- vector("list", n)
-  vals[[1]] <- sql_subq_value(e, first$res, ctx, 1L)
-  keep(1L, first, vals[[1]])
-  for (i in seq_len(n)[-1]) {
-    hit <- done[[gid[i]]]
-    if (!is.null(hit)) {
-      vals[[i]] <- if (by_row) sql_subq_value(e, hit, ctx, i) else hit
-      next
-    }
-    r <- run(i)
-    vals[[i]] <- sql_subq_value(e, r$res, ctx, i)
-    keep(i, r, vals[[i]])
-  }
-  ty0 <- attr(vals[[1]], "sql_type")
-  v <- unlist(vals)
-  attr(v, "sql_type") <- ty0
-  v
-}
-
-# Group ids of the `n` rows by the exact values (bit patterns of numbers) of
-# the columns `ids` of `data`.
-sql_corr_groups <- function(data, ids, n) {
-  if (!length(ids)) {
-    return(rep(1L, n))
-  }
-  keys <- list()
-  for (id in ids) {
-    x <- data[[id]]
-    if (is.character(x)) {
-      keys[[length(keys) + 1L]] <- x
-    } else {
-      b <- matrix(writeBin(as.double(x), raw()), nrow = 8L)
-      for (k in 1:8) {
-        keys[[length(keys) + 1L]] <- b[k, ]
-      }
-    }
-  }
-  names(keys) <- paste0("k", seq_along(keys))
-  vctrs::vec_group_id(tibble::as_tibble(keys))
-}
-
-# The value of one subquery evaluation: a scalar, an EXISTS flag, or the
-# result of IN / a quantified comparison for the (current) row.
-sql_subq_value <- function(e, res, ctx, row) {
-  d <- res$data
-  if (e$node == "exists") {
-    return(as.numeric(nrow(d) > 0))
-  }
-  if (length(res$cols) != 1 && e$node != "exists") {
-    abort_syntax("A subquery used as an expression must return a single column.", e$line)
-  }
-  col <- res$cols[[1]]
-  vals <- d[[col$id]]
-  if (e$node == "subq") {
-    if (length(vals) > 1) {
-      abort_runtime("Subquery evaluated to more than one row.", e$line)
-    }
-    v <- if (length(vals) == 0) {
-      (if (col$type == "char") strrep(" ", col$len) else NA_real_)
-    } else {
-      vals[1]
-    }
-    return(structure(v, sql_type = list(type = col$type, len = col$len)))
-  }
-  lhs <- sql_eval_lowered(sql_lower(e$lhs, ctx), ctx, rows = row)
-  lt <- if (is.character(lhs)) "char" else "num"
-  if (lt != col$type) {
-    abort_syntax("The comparison has components that are of different data types.", e$line)
-  }
-  if (e$node == "in_subq") {
-    hit <- sql_in_set(lhs, vals)
-    return(as.numeric(if (isTRUE(e$negate)) !hit else hit))
-  }
-  sas_f_sqlquant(lhs, vals, e$op, e$quant)
+  # (a subquery is written as DuckDB SQL by the transpiler, sql_to_duck();
+  # the R evaluation never reaches one)
+  abort_unsupported("a PROC SQL subquery evaluated in R", e$line)
 }
 
 # Evaluation ------------------------------------------------------------------

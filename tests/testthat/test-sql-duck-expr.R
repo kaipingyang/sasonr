@@ -24,12 +24,6 @@ expect_expr_paths <- function(code, work) {
   }
 }
 
-expr_route <- function(sql, work) {
-  s <- sas_session(work)
-  withr::defer(sas_session_close(s))
-  st <- sas_parse(paste0("proc sql; ", sql, "; quit;"))$steps[[2]]$stmt
-  sql_duck_route(new_engine(s, "auto", execute = TRUE), st)
-}
 
 expr_table <- function(n, seed = 1) {
   set.seed(seed)
@@ -437,42 +431,6 @@ test_that("flat native DuckDB SAS functions match the R path including edge rows
   }
 })
 
-test_that("out-of-range arguments in native DuckDB functions match the R path without aborting", {
-  w <- sas_run(
-    paste(
-      "data a;",
-      "  length s $4;",
-      "  s = 'abcd';",
-      "  do z = 2000, 2147483648, -2147483649, 3e9, 1e10, 1e15, -1e15, 1e300, -1e300;",
-      "    output;",
-      "  end;",
-      "run;"
-    )
-  )$work
-  qs <- c(
-    "create table out as select mdy(1, 1, z) as v from a;",
-    "create table out as select mdy(z, 1, 2020) as v from a;",
-    "create table out as select mdy(1, z, 2020) as v from a;",
-    "create table out as select z from a where mdy(1, 1, z) > 0;",
-    "create table out as select year(z) as y, month(z) as m, day(z) as d, qtr(z) as q from a;",
-    "create table out as select weekday(z) as w from a;",
-    "create table out as select datepart(z) as dp, timepart(z) as tp from a;",
-    "create table out as select hms(z, 1, 1) as h, dhms(z, 1, 1, 1) as dh from a;",
-    "create table out as select substr(s, z, 2) as sb1, substr(s, 1, z) as sb2 from a;",
-    "create table out as select band(z, 3) as b1, mod(z, 3) as m1 from a;"
-  )
-  for (q in qs) {
-    expect_expr_paths(paste("proc sql;", q, "quit;"), w)
-  }
-  # non-default session YEARCUTOFF keeps MDY on the R path
-  s <- sas_session(w)
-  withr::defer(sas_session_close(s))
-  s$options$yearcutoff <- 1950L
-  st <- sas_parse("proc sql; create table out as select mdy(1, 1, 25) as v from a; quit;")$steps[[
-    2
-  ]]$stmt
-  expect_null(sql_duck_route(new_engine(s, "auto", execute = TRUE), st))
-})
 
 test_that("SELECT listing, INTO and hybrid non-SQL SELECT items route to DuckDB", {
   w <- sas_run(
@@ -558,70 +516,4 @@ test_that("single-table SELECT DISTINCT routes to DuckDB with exact -0, blank, a
     expect_true(isTRUE(p$distinct))
     expect_expr_paths(paste("proc sql;", q, "quit;"), w)
   }
-})
-
-test_that("FROM dataset options, INOBS and OUTOBS route to DuckDB and match the R path", {
-  w <- sas_run(
-    paste(
-      "data a;",
-      "  length c $4;",
-      "  do i = 1 to 10;",
-      "    x = i * 2; y = mod(i, 3); c = ifc(mod(i, 2) = 0, 'even', 'odd ');",
-      "    output;",
-      "  end;",
-      "run;"
-    )
-  )$work
-  progs <- c(
-    "proc sql; create table o as select * from a(obs=3); quit;",
-    "proc sql; create table o as select * from a(firstobs=3 obs=6); quit;",
-    "proc sql; create table o as select * from a(keep=i x rename=(x=x2)) where x2 > 6; quit;",
-    "proc sql; create table o as select * from a(drop=y) where i >= 5 order by x desc; quit;",
-    "proc sql; create table o as select * from a(where=(x > 4)) where y > 0; quit;",
-    "proc sql; create table o as select * from a(where=(x > 4) firstobs=2 obs=4); quit;",
-    "proc sql; create table o as select * from a(where=(v > 4) keep=i x rename=(x=v)) where v < 16; quit;",
-    "proc sql inobs=4; create table o as select * from a where x > 2; quit;",
-    "proc sql outobs=3; create table o as select * from a where x > 2; quit;",
-    "proc sql outobs=0; create table o as select * from a where x > 2; quit;",
-    "proc sql outobs=20; create table o as select * from a where x > 2; quit;",
-    "proc sql outobs=3; create table o as select distinct y from a; quit;",
-    "proc sql outobs=3; create table o as select i, x from a order by x desc; quit;",
-    "proc sql inobs=5 outobs=2; create table o as select * from a(where=(i >= 2)) where y > 0; quit;"
-  )
-  for (p in progs) {
-    expect_expr_paths(p, w)
-  }
-  expect_true(isTRUE(
-    expr_route("create table o as select * from a(where=(x > 4) obs=5)", w)$skip_ds_opts
-  ))
-  # OUTOBS= without ORDER BY relies on DuckDB's single-threaded connection and
-  # preserve_insertion_order so LIMIT stops early without sorting all rows
-  s_out <- sas_session(w)
-  withr::defer(sas_session_close(s_out))
-  eng_out <- new_engine(s_out, "auto", execute = TRUE)
-  eng_out$sql_opts <- list(outobs = 3L)
-  st_out <- sas_parse("proc sql; create table o as select * from a where x > 2; quit;")$steps[[
-    2
-  ]]$stmt
-  p_out <- sql_duck_route(eng_out, st_out)
-  expect_true(isTRUE(p_out$has_limit))
-  expect_match(p_out$sql, "LIMIT 4$")
-  con_out <- sql_duck(eng_out)
-  expect_identical(
-    as.integer(DBI::dbGetQuery(con_out, "SELECT current_setting('threads')")[[1]]),
-    1L
-  )
-  expect_true(isTRUE(
-    DBI::dbGetQuery(con_out, "SELECT current_setting('preserve_insertion_order')")[[1]]
-  ))
-  w_sp <- list(
-    a = tibble::tibble(
-      id = as.double(seq_len(1000L)),
-      flag = as.double((seq_len(1000L) %% 17L) == 0L)
-    )
-  )
-  expect_expr_paths(
-    "proc sql outobs=15; create table o as select id from a where flag = 1; quit;",
-    w_sp
-  )
 })

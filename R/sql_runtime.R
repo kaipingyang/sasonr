@@ -4,60 +4,6 @@
 
 # Expression helpers ------------------------------------------------------------
 
-# Exact equality keys of the columns `cols` (a list of vectors of `n` values):
-# a data frame with one key column per character column (the values without
-# trailing blanks) and two per numeric column, the number (NA when missing; 0
-# and -0 are one value) and the missing-value code (-1 when not missing, else
-# the rank of sas_miss_code(), so that ., ._ and .A-.Z stay distinct).  Rows
-# are equal when all their key columns are equal value for value; compare
-# them with vctrs (vec_group_id(), vec_match(), vec_duplicate_id()) or with
-# IS NOT DISTINCT FROM in DuckDB, never through text.
-sql_key_cols <- function(cols, n = if (length(cols)) length(cols[[1]]) else 0L) {
-  out <- vector("list", 2L * length(cols))
-  nm <- character(length(out))
-  j <- 0L
-  for (k in seq_along(cols)) {
-    x <- cols[[k]]
-    if (is.character(x)) {
-      j <- j + 1L
-      out[[j]] <- chr_rtrim(x)
-      nm[j] <- paste0("k", k)
-      next
-    }
-    x <- as.double(x)
-    code <- sas_miss_code(x)
-    miss <- !is.na(code)
-    code[!miss] <- -1L
-    x <- x + 0
-    x[miss] <- NA_real_
-    out[[j + 1L]] <- x
-    out[[j + 2L]] <- code
-    nm[j + 1:2] <- paste0("k", k, c("", "m"))
-    j <- j + 2L
-  }
-  out <- stats::setNames(out[seq_len(j)], nm[seq_len(j)])
-  vctrs::new_data_frame(out, n = as.integer(n))
-}
-
-# Group ids (1, 2, ... in order of first appearance) of the rows of a key
-# frame from sql_key_cols(); without key columns all rows are equal.
-sql_key_ids <- function(keys) {
-  n <- vctrs::vec_size(keys)
-  if (!length(keys)) {
-    return(rep(1L, n))
-  }
-  as.vector(vctrs::vec_group_id(keys))
-}
-
-# TRUE for each row of a key frame equal to an earlier row.
-sql_key_dup <- function(keys) {
-  id <- sql_key_ids(keys)
-  first <- vctrs::vec_unique_loc(id)
-  dup <- rep(TRUE, length(id))
-  dup[first] <- FALSE
-  dup
-}
-
 #' @export
 sas_f_sqlcase <- function(...) {
   a <- list(...)
@@ -205,18 +151,6 @@ sql_set_check <- function(x, values) {
     abort_subnormal("a comparison")
   }
   invisible()
-}
-
-# Comparison keys under SAS equality: characters without trailing blanks
-# (a missing character value is a blank); numbers as they are, missing
-# values apart (`miss`: their missing-value codes).
-sql_eq_keys <- function(v) {
-  if (is.character(v)) {
-    return(list(val = chr_rtrim(chr_blank_na(v)), miss = NULL))
-  }
-  v <- as.numeric(v)
-  na <- is.na(v)
-  list(val = v[!na], miss = sas_miss_code(v[na]), na = na)
 }
 
 # Is each `x` equal (as `=` compares) to one of `values`? (logical)
@@ -631,219 +565,7 @@ sql_duck_close <- function(sql, reuse = FALSE) {
   invisible()
 }
 
-sql_duck_query <- function(eng, frames, sql) {
-  con <- sql_duck(eng)
-  # (set before the first registration: a registration that fails leaves no
-  # frame on the connection, which the next session may take over)
-  on.exit(
-    for (nm in names(frames)) {
-      try(duckdb::duckdb_unregister(con, nm), silent = TRUE)
-    }
-  )
-  for (nm in names(frames)) {
-    duckdb::duckdb_register(con, nm, frames[[nm]], overwrite = TRUE)
-  }
-  DBI::dbGetQuery(con, sql)
-}
-
-# Candidate row pairs of an equi-join: missing values match missing values,
-# character keys compare without trailing blanks.
-sql_duck_pairs <- function(eng, lkeys, rkeys) {
-  nl <- if (length(lkeys)) length(lkeys[[1]]) else 0L
-  nr <- if (length(rkeys)) length(rkeys[[1]]) else 0L
-  if (nl == 0 || nr == 0) {
-    return(list(l = integer(), r = integer()))
-  }
-  # the caller checked that each pair of keys has one type
-  L <- sql_key_cols(unname(lkeys), nl)
-  R <- sql_key_cols(unname(rkeys), nr)
-  kn <- names(L)
-  L <- vctrs::vec_cbind(data.frame(rid = seq_len(nl)), L)
-  R <- vctrs::vec_cbind(data.frame(rid = seq_len(nr)), R)
-  on <- paste(sprintf("l.%s IS NOT DISTINCT FROM r.%s", kn, kn), collapse = " AND ")
-  res <- sql_duck_query(
-    eng,
-    list(sasonr_l = L, sasonr_r = R),
-    paste0(
-      "SELECT l.rid AS lr, r.rid AS rr FROM sasonr_l l JOIN sasonr_r r ON ",
-      on,
-      " ORDER BY lr, rr"
-    )
-  )
-  list(l = vctrs::vec_cast(res$lr, integer()), r = vctrs::vec_cast(res$rr, integer()))
-}
-
-sql_agg_sql <- function(fn, col, distinct) {
-  d <- if (distinct) "DISTINCT " else ""
-  switch(
-    fn,
-    count = ,
-    freq = ,
-    n = if (is.null(col)) "count(*)" else sprintf("count(%s%s)", d, col),
-    sum = sprintf("sum(%s%s)", d, col),
-    avg = ,
-    mean = sprintf("avg(%s%s)", d, col),
-    min = sprintf("min(%s)", col),
-    max = sprintf("max(%s)", col),
-    nmiss = sprintf("count(*) - count(%s)", col),
-    std = sprintf("stddev_samp(%s%s)", d, col),
-    var = sprintf("var_samp(%s%s)", d, col),
-    range = sprintf("max(%s) - min(%s)", col, col),
-    uss = sprintf("sum(%s * %s)", col, col),
-    css = sprintf(
-      "CASE WHEN count(%s) = 0 THEN NULL WHEN count(%s) = 1 THEN 0 ELSE var_samp(%s) * (count(%s) - 1) END",
-      col,
-      col,
-      col,
-      col
-    ),
-    cv = sprintf("100 * stddev_samp(%s) / avg(%s)", col, col),
-    stderr = sprintf("stddev_samp(%s) / sqrt(count(%s))", col, col),
-    sumwgt = sprintf("CASE WHEN count(%s) = 0 THEN NULL ELSE count(%s) END", col, col),
-    median = sprintf("median(%s)", col),
-    abort_unsupported(paste0("summary function ", toupper(fn), "()"))
-  )
-}
-
-# Grouped aggregation: `gid` group of each row (1..G), `aggs` list of
-# list(fn, arg (vector or NULL for *), distinct). Returns a list of vectors of
-# length G.  `order_known`: the rows are in the order in which they are read
-# (see sql_select()); otherwise order-dependent statistics fail loud unless
-# their value does not depend on the order.
-sql_duck_aggregate <- function(eng, gid, G, aggs, order_known = TRUE, line = NULL) {
-  if (length(aggs) == 0) {
-    return(list())
-  }
-  # DISTINCT is taken by COUNT / N / FREQ and SUM in DuckDB, by the moments
-  # in R (sql_r_moment()) and does not change MIN, MAX or RANGE; other
-  # summary functions with DISTINCT are not implemented
-  for (a in aggs) {
-    if (isTRUE(a$distinct) && a$fn %in% c("median", "nmiss", "sumwgt")) {
-      abort_unsupported(paste0("PROC SQL ", toupper(a$fn), "(DISTINCT ...)"), line)
-    }
-  }
-  cols <- list(g = vctrs::vec_cast(gid, integer()))
-  exprs <- character()
-  for (k in seq_along(aggs)) {
-    a <- aggs[[k]]
-    if (sql_agg_in_r(a) || sql_agg_chr_extreme(a) || sql_agg_median_in_r(a)) {
-      next
-    }
-    cn <- NULL
-    if (!is.null(a$arg)) {
-      cn <- paste0("a", k)
-      v <- a$arg
-      if (is.character(v)) {
-        v <- chr_rtrim(v)
-        v[v == ""] <- NA_character_
-        if (!a$fn %in% c("count", "freq", "n", "nmiss", "min", "max")) {
-          abort_syntax(paste0(
-            "The ",
-            toupper(a$fn),
-            " summary function requires a numeric argument."
-          ))
-        }
-      } else {
-        v[is.na(v)] <- NA_real_
-      }
-      cols[[cn]] <- v
-    }
-    exprs <- c(exprs, paste0(sql_agg_sql(a$fn, cn, isTRUE(a$distinct)), " AS v", k))
-  }
-  # only the statistics that are not computed in R go to DuckDB
-  res <- NULL
-  if (length(exprs)) {
-    frame <- as.data.frame(cols, stringsAsFactors = FALSE)
-    res <- sql_duck_query(
-      eng,
-      list(sasonr_g = frame),
-      paste0("SELECT g, ", paste(exprs, collapse = ", "), " FROM sasonr_g GROUP BY g")
-    )
-  }
-  out <- lapply(seq_along(aggs), function(k) {
-    a <- aggs[[k]]
-    sql_stat_gate(a$fn, line)
-    if (sql_agg_in_r(a)) {
-      return(sql_r_moment(
-        a$fn,
-        as.numeric(a$arg),
-        gid,
-        G,
-        order_known && !isTRUE(a$distinct),
-        isTRUE(a$distinct),
-        line
-      ))
-    }
-    if (sql_agg_chr_extreme(a)) {
-      return(sql_r_chr_extreme(a$fn, a$arg, gid, G))
-    }
-    v <- if (sql_agg_median_in_r(a)) {
-      sql_r_median(as.numeric(a$arg), gid, G)
-    } else {
-      res[[paste0("v", k)]]
-    }
-    full <- if (is.character(v)) rep(NA_character_, G) else rep(NA_real_, G)
-    if (!is.character(v)) {
-      # an overflow is not supported in PROC SQL: fail loud, never a silent missing value
-      v <- stats_finite_check(as.numeric(v), "a PROC SQL summary function result")
-      if (has_subnormal(v)) {
-        abort_subnormal(paste0("PROC SQL ", sql_stat_name(a$fn), "()"), line)
-      }
-    }
-    if (sql_agg_median_in_r(a)) {
-      full <- v
-    } else {
-      full[res$g] <- v
-    }
-    if (aggs[[k]]$fn %in% c("count", "freq", "n", "nmiss")) {
-      full[is.na(full)] <- 0
-    }
-    if (a$fn == "median" && is.numeric(a$arg) && any(full %in% 0)) {
-      negz <- tapply(a$arg %in% 0 & 1 / a$arg < 0, factor(gid, levels = seq_len(G)), any)
-      if (any(negz & full %in% 0)) {
-        abort_unsupported(
-          "PROC SQL MEDIAN() of 0 for data that contain both 0 and -0 (sign of the result not determined)",
-          line
-        )
-      }
-    }
-    full
-  })
-  out
-}
-
 sql_moment_fns <- c("sum", "avg", "mean", "std", "var", "css", "cv", "stderr", "uss")
-
-# Is the summary function `a` computed in R by sql_r_moment()?  The moments of
-# numbers are (stats_exact.R; DuckDB accumulates differently).
-sql_agg_in_r <- function(a) a$fn %in% sql_moment_fns && is.numeric(a$arg)
-
-# Is `a` MIN() or MAX() of character values?  They are found in R: character
-# values compare as if padded with blanks (chr_order_key()).
-sql_agg_chr_extreme <- function(a) a$fn %in% c("min", "max") && is.character(a$arg)
-
-# MIN() / MAX() of the character values `v` per group (blank values are
-# missing and ignored; a group without a value gets NA).  One radix order.
-sql_r_chr_extreme <- function(fn, v, gid, G) {
-  out <- rep(NA_character_, G)
-  v <- chr_rtrim(v)
-  idx <- which(!is.na(v) & nzchar(v))
-  if (!length(idx)) {
-    return(out)
-  }
-  o <- idx[order(
-    gid[idx],
-    chr_order_key(v[idx]),
-    decreasing = c(FALSE, fn == "max"),
-    method = "radix"
-  )]
-  first <- o[!duplicated(gid[o])]
-  out[gid[first]] <- v[first]
-  out
-}
-
-# Is `a` MEDIAN() of numbers?  It is found in R (sql_r_median()).
-sql_agg_median_in_r <- function(a) a$fn == "median" && is.numeric(a$arg)
 
 # The PROC SQL summary MEDIAN() of the numbers `v` per group (`gid` in 1..G;
 # missing values are ignored; a group without a value gets NA).  With an even
@@ -1228,4 +950,51 @@ sas_sql_listing <- function(rel, titles = character(), number = FALSE) {
     out <- c(out, chr_rtrim(rlang::exec(paste, !!!unname(cells), sep = "  ")))
   }
   lst_c(top, lst_unit(c(out, "")))
+}
+
+# Exact equality keys of the columns `cols` (a list of vectors of `n` values):
+# a data frame with one key column per character column (the values without
+# trailing blanks) and two per numeric column, the number (NA when missing; 0
+# and -0 are one value) and the missing-value code (-1 when not missing, else
+# the rank of sas_miss_code(), so that ., ._ and .A-.Z stay distinct).  Rows
+# are equal when all their key columns are equal value for value; compare
+# them with vctrs (vec_group_id(), vec_match(), vec_duplicate_id()) or with
+# IS NOT DISTINCT FROM in DuckDB, never through text.
+sql_key_cols <- function(cols, n = if (length(cols)) length(cols[[1]]) else 0L) {
+  out <- vector("list", 2L * length(cols))
+  nm <- character(length(out))
+  j <- 0L
+  for (k in seq_along(cols)) {
+    x <- cols[[k]]
+    if (is.character(x)) {
+      j <- j + 1L
+      out[[j]] <- chr_rtrim(x)
+      nm[j] <- paste0("k", k)
+      next
+    }
+    x <- as.double(x)
+    code <- sas_miss_code(x)
+    miss <- !is.na(code)
+    code[!miss] <- -1L
+    x <- x + 0
+    x[miss] <- NA_real_
+    out[[j + 1L]] <- x
+    out[[j + 2L]] <- code
+    nm[j + 1:2] <- paste0("k", k, c("", "m"))
+    j <- j + 2L
+  }
+  out <- stats::setNames(out[seq_len(j)], nm[seq_len(j)])
+  vctrs::new_data_frame(out, n = as.integer(n))
+}
+
+# Comparison keys under SAS equality: characters without trailing blanks
+# (a missing character value is a blank); numbers as they are, missing
+# values apart (`miss`: their missing-value codes).
+sql_eq_keys <- function(v) {
+  if (is.character(v)) {
+    return(list(val = chr_rtrim(chr_blank_na(v)), miss = NULL))
+  }
+  v <- as.numeric(v)
+  na <- is.na(v)
+  list(val = v[!na], miss = sas_miss_code(v[na]), na = na)
 }

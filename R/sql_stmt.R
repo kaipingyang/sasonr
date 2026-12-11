@@ -289,49 +289,6 @@ sql_abort_deferred <- function(id, what, line) {
   abort_unsupported(paste0(what, " (the row order is not known)"), line)
 }
 
-# A query whose rows go to a report, a data set or macro variables: its row
-# order must be known.  The order is not known for an inner join without
-# equality keys (which table is the outer loop follows a rule not
-# implemented), an equality join outside the forms of sql_join_order.R, or a
-# remerged group of three rows or more, without ORDER BY: these shapes are
-# deferred and fail loud in every mode.  With ORDER BY, rows of equal ORDER BY
-# keys that differ (PROC SQL's sort does not keep their order, except for one
-# table sorted by the keys: sql_select()) go through the strict gate: with
-# options(sasonr.strict = FALSE) they keep the order sasonr gives them.
-sql_query_ordered <- function(eng, q, line, check = TRUE) {
-  eng$sql_join_order_unknown <- FALSE
-  eng$sql_join_order_why <- NULL
-  res <- sql_query(q, eng)
-  if (!check || nrow(res$data) <= 1L) {
-    return(res)
-  }
-  if (!isTRUE(res$ordered) && isTRUE(eng$sql_join_order_unknown)) {
-    join_why <- eng$sql_join_order_why %||% "a PROC SQL inner join without equality keys"
-    sql_abort_deferred("join_order", paste0("the rows of ", join_why, " without ORDER BY"), line)
-  }
-  if (!isTRUE(res$ordered) && isTRUE(res$remerge_order_unknown)) {
-    sql_abort_deferred(
-      "remerge_order",
-      "the rows of a remerged PROC SQL query with a group of three rows or more and no ORDER BY",
-      line
-    )
-  }
-  if (isTRUE(res$order_ties_unknown)) {
-    strict_gate(
-      "the rows of a PROC SQL query whose ORDER BY (or GROUP BY without summary functions) keys leave different rows equal (their order; the row order may differ)",
-      line,
-      feature = "PROC SQL row order of a join or a remerge"
-    )
-  }
-  res
-}
-
-# Is the row order of a query result (sql_query_ordered()) known?  Not for
-# rows without a defined order, nor for rows of equal ORDER BY keys whose
-# order PROC SQL's sort does not keep (with options(sasonr.strict = FALSE) the
-# member is then flagged as unordered).
-sql_res_order_known <- function(res) isTRUE(res$ordered) && !isTRUE(res$order_ties_unknown)
-
 sql_stmt_select <- function(eng, st) {
   q <- st$query
   into <- if (q$node == "select") q$into else NULL
