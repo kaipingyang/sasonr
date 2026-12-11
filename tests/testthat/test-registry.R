@@ -99,3 +99,25 @@ test_that("an execution-time ERROR that stops a one-observation step keeps the d
     class = "sasonr_unsupported"
   )
 })
+
+test_that("fail-loud conditions carry their classes and fields but no backtrace", {
+  deep <- function(n) if (n > 0) deep(n - 1) else abort_unsupported("x", 3)
+  e <- tryCatch(deep(30), error = identity)
+  expect_s3_class(e, "sasonr_unsupported")
+  expect_s3_class(e, "sasonr_error")
+  expect_identical(conditionMessage(e), "Unsupported: x (SAS line 3)")
+  expect_identical(e$sas_line, 3)
+  expect_null(e$trace)
+  expect_null(conditionCall(e))
+  g <- tryCatch(strict_gate("feat why", 4, fields = list(a = 1)), error = identity)
+  expect_s3_class(g, "sasonr_strict_error")
+  expect_identical(g$a, 1)
+  expect_null(g$trace)
+  skip_on_cran()
+  t <- system.time(
+    for (i in 1:10000) {
+      tryCatch(deep(20), sasonr_unsupported = function(e) NULL)
+    }
+  )[["elapsed"]]
+  expect_lt(t, 2)
+})

@@ -2310,7 +2310,7 @@ sas_run <- function(
 
 macro_error_unsupported <- function(e) {
   msg <- sub("^(Syntax error|Runtime error): ", "", conditionMessage(e))
-  rlang::abort(
+  signal_error(
     paste0("Unsupported: macro-time error handling (", msg, ")"),
     class = c("sasonr_unsupported", "sasonr_error"),
     sas_line = e$sas_line

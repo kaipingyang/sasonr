@@ -395,7 +395,7 @@ strict_gate <- function(what, line = NULL, feature = what, fields = list()) {
       if (has_line) paste0(" (SAS line ", line, ")")
     )
     rlang::exec(
-      rlang::abort,
+      signal_error,
       msg,
       class = c("sasonr_strict_error", "sasonr_unsupported", "sasonr_error"),
       sas_line = line,
