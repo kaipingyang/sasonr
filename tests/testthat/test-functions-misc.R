@@ -37,6 +37,20 @@ test_that("noncentral F: accurate distribution function and quantile", {
   expect_equal(lenient(sas_f_finv(0.95, 2, 10, 1)), 5.9925880338395423, tolerance = 1e-12)
 })
 
+test_that("FINV: missing from p = 0.999999 on, fail loud where the result is not known", {
+  expect_equal(lenient(sas_f_finv(0.9999989999999, 2, 10)), 74.244658039, tolerance = 1e-10)
+  expect_warning(v <- lenient(sas_f_finv(0.999999, 2, 10)), class = "sasonr_data_error")
+  expect_true(is.na(v))
+  d <- lenient(run1("r = finv(0.999999, 30, 100, 5);"))
+  expect_true(is.na(d$r))
+  expect_identical(d$e, 1)
+  # far lower tail, small or huge degrees of freedom: not determined, also
+  # with sasonr.strict = FALSE
+  expect_error(lenient(sas_f_finv(1e-300, 2, 10, 1)), class = "sasonr_unsupported")
+  expect_error(lenient(sas_f_finv(0.5, 0.1, 10)), class = "sasonr_unsupported")
+  expect_error(lenient(run1("r = finv(1e-300, 2, 10, 1);")), class = "sasonr_unsupported")
+})
+
 test_that("PROBT: noncentral t beyond the range of R's pnt (1e-13)", {
   # probt(2,10,1) = 0.80761156253037503
   expect_equal(lenient(sas_f_probt(2, 10, 1)), 0.80761156253037503, tolerance = 1e-12)

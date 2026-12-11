@@ -711,16 +711,21 @@ fn_policy <- list(
   finv = fpol(
     "mv",
     dom = function(a) {
+      p <- dom_n(a, 1)
       dom_or(
         dom_prob(a),
         code_if(
-          dom_n(a, 1) < 0 |
-            dom_n(a, 1) >= 1 |
+          p < 0 |
+            p >= 1 |
             dom_n(a, 2) <= 0 |
             dom_n(a, 3) <= 0 |
             dom_n(a, 4) < 0,
           "math"
-        )
+        ),
+        # p from 0.999999 on: a missing value with "Invalid argument"
+        code_if(p >= 0.999999, "inv"),
+        # outside the arguments of finv_known(): not determined ("?")
+        code_if(!finv_known(p, dom_n(a, 2), dom_n(a, 3), dom_n(a, 4)), "?")
       )
     },
     nan = "math"

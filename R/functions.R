@@ -3365,6 +3365,19 @@ qnf_series <- function(p, n, d, nc) {
 sas_f_tinv <- function(p, df, nc = 0) stats::qt(p, df, nc)
 #' @export
 sas_f_cinv <- function(p, df, nc = 0) stats::qchisq(p, df, nc)
+# The arguments for which the FINV quantile is known to be a value: FINV
+# gives a missing value ("Invalid argument") in parts of the far lower tail,
+# for small degrees of freedom and for p from 0.999999 on; the lower-tail
+# limit depends on all arguments. Outside these bounds the result
+# is not determined; finv_impl() gives NaN there, so that the call fails loud
+# also with sasonr.strict = FALSE.
+finv_known <- function(p, n, d, nc) {
+  nc[is.na(nc)] <- 0
+  is.na(p) |
+    is.na(n) |
+    is.na(d) |
+    (p >= 1e-9 & p < 0.999999 & n >= 0.5 & n <= 1e5 & d >= 1 & d <= 1e6 & nc <= 500)
+}
 #' @export
 sas_f_finv <- function(p, n, d, nc = 0) {
   a <- recycle_n(p, n, d, nc)
@@ -3377,6 +3390,8 @@ sas_f_finv <- function(p, n, d, nc = 0) {
   ncv <- a[[4]]
   # missing or invalid arguments: NaN
   ok <- !(Reduce(`|`, lapply(a, is.na)) | nn <= 0 | dd <= 0 | ncv < 0)
+  # arguments where the result is not known: NaN (see finv_known())
+  ok <- ok & finv_known(a[[1]], nn, dd, ncv)
   i <- which(ok & ncv == 0)
   out[i] <- suppressWarnings(stats::qf(a[[1]][i], nn[i], dd[i], ncv[i]))
   # noncentral: the quantile of the series per value
