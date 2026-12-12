@@ -344,3 +344,43 @@ test_that("ROUND of one number agrees with the general branch", {
   expect_identical(sas_f_round(2.345, 0.01), 2.35)
 })
 
+test_that("the standard numeric read of one field agrees with the general branch", {
+  rd <- sasonr:::read_std_num_vec
+  fields <- c(
+    "12345",
+    "  12.5 ",
+    "-1e5",
+    "1d3",
+    "1D-2",
+    ".5",
+    "5.",
+    "+.5e-3",
+    "-0",
+    "0",
+    "1e-310",
+    "1e400",
+    "123",
+    "abc",
+    ".",
+    "",
+    "   ",
+    ".A",
+    "._",
+    ".a",
+    "1 2",
+    "1e",
+    "--1",
+    NA
+  )
+  for (d in c(NA, 0L, 2L)) {
+    for (s in fields) {
+      one <- rd(s, d)
+      gen <- rd(c(s, s), d)
+      info <- paste(s, d)
+      expect_true(identical(one$v, gen$v[1], num.eq = FALSE), info = info)
+      expect_identical(one$ok, gen$ok[1], info = info)
+    }
+  }
+  expect_identical(sas_f_input("  12.5", "8."), 12.5)
+  expect_identical(sas_f_input("125", "8.2"), 1.25)
+})
