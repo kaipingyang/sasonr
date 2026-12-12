@@ -190,6 +190,7 @@ test_that("one function builds the columns of the TABULATE output data set", {
 
 arch_layer_order <- c(
   "base",
+  "fn",
   "state",
   "values",
   "lex",
@@ -279,11 +280,123 @@ test_that("every file of R/ has a layer, and calls run from higher layers to low
   rank <- stats::setNames(match(layers$layer, arch_layer_order), layers$file)
   e <- arch_call_edges(rdir)
   up <- e[rank[e$to_file] > rank[e$from_file], , drop = FALSE]
+  # calls out of the function layer are checked, more strictly, by the
+  # function-layer test below
+  up <- up[layers$layer[match(up$from_file, layers$file)] != "fn", , drop = FALSE]
   found <- unique(paste(up$from_file, up$from_fn, "->", up$to_file, up$to_fn))
   acc <- arch_read_csv("architecture_accepted.csv")
   accepted <- paste(acc$from_file, acc$from_fn, "->", acc$to_file, acc$to_fn)
   # a new call against the order fails; an accepted call that is gone must be
   # removed from the list
+  expect_identical(setdiff(found, accepted), character())
+  expect_identical(setdiff(accepted, found), character())
+})
+
+# The function layer (spec 04 section 4.7) ------------------------------------
+
+# The files of the function layer (layer `fn`) are meant to become a package
+# of their own, usable without the parser and the engine: they may use only
+# their own layer and `base`.  For every top-level expression of an fn file
+# (a function definition, or a top-level assignment such as a table), the
+# package functions it calls and the package-level variables it reads that are
+# defined only in other layers.  As in arch_call_edges(), calls through
+# do.call(), match.fun() or a function held in a variable are not seen.
+arch_fn_crossings <- function(rdir, layers) {
+  files <- list.files(rdir, pattern = "[.]R$", full.names = TRUE)
+  files <- files[!grepl("^doc_", basename(files))]
+  own <- layers$file[layers$layer %in% c("fn", "base")]
+  fn_files <- layers$file[layers$layer == "fn"]
+  is_assign <- function(e) {
+    is.call(e) &&
+      (identical(e[[1]], as.name("<-")) || identical(e[[1]], as.name("="))) &&
+      is.name(e[[2]])
+  }
+  is_fun <- function(e) is.call(e[[3]]) && identical(e[[3]][[1]], as.name("function"))
+  fun_out <- character()
+  var_out <- character()
+  fun_own <- character()
+  var_own <- character()
+  exprs <- list()
+  for (f in files) {
+    ex <- parse(f, keep.source = FALSE)
+    b <- basename(f)
+    if (b %in% fn_files) {
+      exprs[[b]] <- ex
+    }
+    for (e in ex) {
+      if (!is_assign(e)) {
+        next
+      }
+      nm <- as.character(e[[2]])
+      if (is_fun(e)) {
+        if (b %in% own) fun_own <- c(fun_own, nm) else fun_out[nm] <- b
+      } else {
+        if (b %in% own) var_own <- c(var_own, nm) else var_out[nm] <- b
+      }
+    }
+  }
+  fun_out <- fun_out[!names(fun_out) %in% fun_own]
+  # a variable defined at top level outside the layer is a crossing even when
+  # an fn file extends it (fn_table <- modifyList(fn_table, ...))
+  var_out <- var_out[!names(var_out) %in% fun_own]
+  rows <- list()
+  for (b in names(exprs)) {
+    for (e in exprs[[b]]) {
+      from <- if (is_assign(e)) as.character(e[[2]]) else "<top level>"
+      body <- if (is_assign(e)) e[[3]] else e
+      hits <- character()
+      walk <- function(x) {
+        if (is.name(x)) {
+          v <- as.character(x)
+          if (v %in% names(var_out)) {
+            hits <<- c(hits, v)
+          }
+          return()
+        }
+        if (!is.call(x)) {
+          return()
+        }
+        if (is.name(x[[1]])) {
+          v <- as.character(x[[1]])
+          if (v %in% names(fun_out)) hits <<- c(hits, v)
+        } else {
+          walk(x[[1]])
+        }
+        a <- as.list(x)[-1]
+        if (identical(x[[1]], as.name("$")) || identical(x[[1]], as.name("@"))) {
+          a <- a[1]
+        }
+        for (y in a) {
+          if (!missing(y)) walk(y)
+        }
+      }
+      walk(body)
+      hits <- unique(hits)
+      if (length(hits)) {
+        to_file <- ifelse(hits %in% names(fun_out), fun_out[hits], var_out[hits])
+        rows[[length(rows) + 1L]] <- data.frame(
+          from_file = b,
+          from_fn = from,
+          to_file = unname(to_file),
+          to_fn = hits,
+          stringsAsFactors = FALSE
+        )
+      }
+    }
+  }
+  unique(do.call(rbind, rows))
+}
+
+test_that("the function layer uses only itself and base (allow-list can only shrink)", {
+  rdir <- pkg_r_dir()
+  layers <- arch_read_csv("architecture_layers.csv")
+  expect_true(any(layers$layer == "fn"))
+  e <- arch_fn_crossings(rdir, layers)
+  found <- unique(paste(e$from_file, e$from_fn, "->", e$to_file, e$to_fn))
+  acc <- arch_read_csv("architecture_fn_crossings.csv")
+  expect_true(all(nzchar(acc$reason)))
+  accepted <- paste(acc$from_file, acc$from_fn, "->", acc$to_file, acc$to_fn)
+  # a new crossing fails; a crossing that is gone must be removed from the list
   expect_identical(setdiff(found, accepted), character())
   expect_identical(setdiff(accepted, found), character())
 })

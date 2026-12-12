@@ -1,0 +1,110 @@
+# Calls and package-level reads from the function layer (layer fn) into
+# other layers (spec 04 section 4.7). Only removals: a new crossing fails
+# test-architecture.R.
+from_file,from_fn,to_file,to_fn,reason
+fn_policy.R,sas_rt_fcall,session.R,.active,reads the active session for settings; settings become arguments with defaults
+fn_policy.R,sas_rt_fcall,fn_dedupe.R,fn_dd_cfg,engine call-dedupe cache; move into the fn layer or inject it
+fn_policy.R,sas_rt_fcall,fn_dedupe.R,fn_dd_set,engine call-dedupe cache; move into the fn layer or inject it
+fn_policy.R,sas_rt_fcall,fn_dedupe.R,fn_dd_free,engine call-dedupe cache; move into the fn layer or inject it
+fn_policy.R,sas_rt_fcall,fn_dedupe.R,fn_dd_fcall,engine call-dedupe cache; move into the fn layer or inject it
+fn_policy.R,sas_rt_fcall,step_exception.R,sas_step_exception,step-stopping condition of the engine; becomes a condition class owned by the fn layer
+fn_policy.R,fcall_note,session.R,.active,reads the active session for settings; settings become arguments with defaults
+fn_policy.R,fcall_note,log.R,log_place,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+fn_policy.R,fcall_note,diag.R,note_math,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+fn_policy.R,fcall_note,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+fn_policy.R,fcall_note,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+fn_policy.R,fcall_plan_make,sql_runtime.R,fn_table,function signature table defined in analyze.R and sql_runtime.R; move fn_spec and fn_table to the fn layer
+fn_policy.R,fn_layer_unwrap,session.R,.active,reads the active session for settings; settings become arguments with defaults
+fn_policy.R,fn_layer_registry,session.R,.active,reads the active session for settings; settings become arguments with defaults
+formats.R,fmt_catalog,session.R,.active,reads the active session for settings; settings become arguments with defaults
+formats.R,just_left,session.R,.active,reads the active session for settings; settings become arguments with defaults
+formats.R,just_left_each,session.R,.active,reads the active session for settings; settings become arguments with defaults
+formats.R,sas_rt_define_format,session.R,sas_rt_active,DATA step run-time helper kept in an fn file; move it to an engine file
+formats.R,value_group_id,fn_dedupe.R,fn_dd_key,engine call-dedupe cache; move into the fn layer or inject it
+formats.R,sas_f_input,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+formats.R,sas_f_input,diag.R,at_text,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+formats.R,sas_f_input,log.R,log_place,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+formats.R,sas_f_inputn,diag.R,note_math,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+formats.R,input_notes,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+formats.R,input_notes,session.R,rt_diag,engine diagnostic state of the running step; becomes a diagnostics sink the engine passes
+functions.R,sas_f_scan,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,sas_f_symget,session.R,rt_diag,engine diagnostic state of the running step; becomes a diagnostics sink the engine passes
+functions.R,sas_f_symget,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,sas_f_symget,macro.R,mv_get,SYMGET reads the macro symbol table; becomes a lookup the engine passes in
+functions.R,sas_f_symget,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,sas_f_symget,macro_quote.R,mq_unmask,SYMGET reads the macro symbol table; becomes a lookup the engine passes in
+functions.R,prx_state,session_api.R,check_session,PRX pattern ids live in a session; becomes the session= argument only
+functions.R,prx_state,session.R,.active,PRX pattern ids live in a session; becomes the session= argument only
+functions.R,sas_f_prxchange,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,sas_f_modz,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,sas_f_constant,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,dist_fun,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,interval_events,diag.R,note_invalid_rows,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,sas_f_intck,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,fn_table,sql_runtime.R,fn_table,function signature table defined in analyze.R and sql_runtime.R; move fn_spec and fn_table to the fn layer
+functions.R,fn_table,analyze.R,fn_spec,function signature table defined in analyze.R and sql_runtime.R; move fn_spec and fn_table to the fn layer
+functions.R,sas_f_cvt_c2n,log.R,log_place_check,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,sas_f_cvt_c2n,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+registry.R,precision_level,session.R,.active,reads the active session for settings; settings become arguments with defaults
+registry.R,strict_gate,session.R,.active,reads the active session for settings; settings become arguments with defaults
+registry.R,strict_gate,log.R,log_approx_add,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+rounding.R,round_family,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+rounding.R,round_family,diag.R,note_math,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,miss_text,session.R,.active,reads the active session for settings; settings become arguments with defaults
+runtime.R,chr_any_wide,session.R,.active,reads the active session for settings; settings become arguments with defaults
+runtime.R,chr_bytes_call,session.R,.active,reads the active session for settings; settings become arguments with defaults
+runtime.R,mean_overflow,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,mod_vec_slow,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,cat_fit,session.R,.active,reads the active session for settings; settings become arguments with defaults
+runtime.R,cat_fit,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,cat_fit,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,cat_overflow_log,session.R,rt_diag,engine diagnostic state of the running step; becomes a diagnostics sink the engine passes
+runtime.R,cat_fit_bytes,session.R,rt_diag,engine diagnostic state of the running step; becomes a diagnostics sink the engine passes
+runtime.R,cat_fit_bytes,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,sas_f_catx,session.R,.active,reads the active session for settings; settings become arguments with defaults
+runtime.R,sas_f_catx,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,sas_f_ksubstr,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,sas_f_ksubstr,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,substr_impl,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,sas_rt_substr_assign,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+runtime.R,sas_exist_one,sashelp.R,sashelp_has,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_file_write,log.R,log_split_lines,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_lib_member,session.R,.active,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,pad_char_columns,attrs.R,meta_default,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_merge_plan,session.R,rt_diag,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_symput,macro.R,mv_symput,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_call_execute,session.R,rt_diag,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_call_execute,macro.R,mp_scan_text,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_call_execute,macro.R,mp_src,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_loop_unread,session.R,rt_diag,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_stop_step,session.R,rt_diag,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_sum_stmt,session.R,.active,DATA step run-time helper kept in an fn file; move it to an engine file
+runtime.R,sas_rt_num,diag.R,note_math,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_arith,notes.R,mv_at_ok,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_arith,notes.R,mv_count1,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_arith,notes.R,sas_mv_count,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_div,notes.R,sas_mv_count,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_div,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_div,diag.R,at_text,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_div,log.R,log_place,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_pow,notes.R,sas_mv_count,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_pow,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_pow,diag.R,at_text,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_pow,diag.R,note_math,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,op_neg,notes.R,sas_mv_count,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,dif_value,diag.R,at_text,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,dif_value,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+values.R,dif_value,diag.R,note_math,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+zzz_fn_layer.R,fn_layer_fast,session.R,.active,reads the active session for settings; settings become arguments with defaults
+zzz_fn_layer.R,fn_layer_call,session.R,.active,reads the active session for settings; settings become arguments with defaults
+zzz_fn_layer.R,fn_layer_call,session.R,rt_diag,engine diagnostic state of the running step; becomes a diagnostics sink the engine passes
+zzz_fn_layer.R,fn_layer_new_rt,session.R,new_rt_state,engine diagnostic state of the running step; becomes a diagnostics sink the engine passes
+zzz_fn_layer.R,fn_layer_data_errors,log.R,log_places_get,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+zzz_fn_layer.R,fn_layer_na_call,session.R,.active,reads the active session for settings; settings become arguments with defaults
+zzz_fn_layer.R,fn_layer_wrap,session.R,.active,reads the active session for settings; settings become arguments with defaults
+zzz_fn_layer.R,fn_layer_wrap,fn_dedupe.R,fn_dd_set,engine call-dedupe cache; move into the fn layer or inject it
+zzz_fn_layer.R,fn_layer_wrap,fn_dedupe.R,fn_dd_cfg,engine call-dedupe cache; move into the fn layer or inject it
+zzz_fn_layer.R,fn_layer_wrap,fn_dedupe.R,fn_dd_free,engine call-dedupe cache; move into the fn layer or inject it
+zzz_fn_layer.R,fn_layer_wrap,fn_dedupe.R,fn_dd_wrapper,engine call-dedupe cache; move into the fn layer or inject it
+zzz_fn_layer.R,fn_layer_value_wrap,session.R,.active,reads the active session for settings; settings become arguments with defaults
+zzz_fn_layer.R,fn_layer_value_call,session.R,.active,reads the active session for settings; settings become arguments with defaults

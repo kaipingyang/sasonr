@@ -1,5 +1,7 @@
 # The layer of each R/ file (spec 09 section 1), lowest first:
-# base, state, values, lex, macro, parse, analyze, codegen, engine, api, ide
+# base, fn, state, values, lex, macro, parse, analyze, codegen, engine, api, ide
+# (fn: the function layer of spec 04 section 4.7, to become a package of
+# its own; it may use only fn and base, see architecture_fn_crossings.csv)
 # (ide: the IDE integration of spec 13; nothing below it may call it).
 # A function may call functions of its own layer and of lower layers;
 # the calls against the order that exist today are listed in
@@ -9,7 +11,7 @@ utils.R,base
 ast_walk.R,base
 errors.R,engine
 any_classes.R,base
-registry.R,base
+registry.R,fn
 session.R,state
 settings.R,state
 log.R,state
@@ -26,19 +28,19 @@ ide_connections.R,ide
 ide_view.R,ide
 zzz.R,ide
 step_exception.R,engine
-runtime.R,values
-values.R,values
-values_old.R,values
+runtime.R,fn
+values.R,fn
+values_old.R,fn
 rowstep.R,values
 rowstep_hoist.R,values
 rowstep_frame.R,values
-formats.R,values
-functions.R,values
-rounding.R,values
-stats_exact.R,values
+formats.R,fn
+functions.R,fn
+rounding.R,fn
+stats_exact.R,fn
 sort_heap.R,values
 operators.R,values
-fn_policy.R,values
+fn_policy.R,fn
 lex.R,lex
 lex_lossless.R,lex
 source_map.R,lex
@@ -121,7 +123,7 @@ print.R,engine
 step_layer.R,engine
 session_api.R,api
 data_api.R,api
-zzz_fn_layer.R,api
+zzz_fn_layer.R,fn
 library.R,engine
 attrs.R,values
 ide_addins.R,ide
