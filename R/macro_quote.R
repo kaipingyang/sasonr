@@ -56,7 +56,20 @@ mq_mask <- function(x, triggers = TRUE) {
   mq_map(x, mq_plain_cp[seq_len(k)], mq_masked_cp[seq_len(k)])
 }
 
-mq_unmask <- function(x) mq_map(x, mq_masked_cp, mq_plain_cp)
+mq_unmask <- function(x) {
+  # text without a masked character is returned as it is: the masked code
+  # points (U+E000...) start with the byte 0xEE in UTF-8, so text without
+  # that byte has none (most of the text passed to the compiler)
+  if (
+    is.character(x) &&
+      is.null(attributes(x)) &&
+      !anyNA(x) &&
+      !any(grepl("\xee", x, fixed = TRUE, useBytes = TRUE))
+  ) {
+    return(x)
+  }
+  mq_map(x, mq_masked_cp, mq_plain_cp)
+}
 
 mq_is_masked_cp <- function(c) c >= 0xE000 & c < 0xE000 + length(mq_plain)
 

@@ -476,3 +476,24 @@ test_that("%SYSFUNC(GETOPTION(ENCODING)) is the session encoding; other options 
   expect_true("E=UTF-8" %in% as.character(sas_log(r, echo = FALSE)))
   expect_error(sas_run("%put %sysfunc(getoption(linesize));"), class = "sasonr_unsupported")
 })
+
+test_that("mq_unmask() restores masked characters and passes other text through", {
+  plain <- "x = 'a;b' & %c éî;"
+  expect_identical(sasonr:::mq_unmask(plain), plain)
+  expect_identical(sasonr:::mq_unmask(sasonr:::mq_mask(plain)), plain)
+  expect_identical(sasonr:::mq_unmask(c(a = "x")), "x")
+  expect_identical(sasonr:::mq_unmask(NA_character_), NA_character_)
+  expect_identical(sasonr:::mq_unmask(character()), character())
+})
+
+test_that("the code sink scans statements, quotes and comments of long text", {
+  stmts <- vapply(
+    seq_len(60),
+    function(i) sprintf("x%d = 'a;%d' || \"b'%d\"; * c '%d ;", i, i, i, i),
+    ""
+  )
+  code <- paste0("data a; ", paste(stmts, collapse = "\n"), "\nrun;")
+  r <- sasonr::sas_run(code)
+  expect_identical(r$work$a$x60, "a;60b'60")
+  expect_identical(ncol(r$work$a), 60L)
+})

@@ -369,6 +369,12 @@ mac_warn <- function(msg, class = "sasonr_macro_warning", before_line = FALSE) {
 is_alpha_cp <- function(c) (c >= 65L & c <= 90L) | (c >= 97L & c <= 122L) | c == 95L
 is_name_cp <- function(c) is_alpha_cp(c) | (c >= 48L & c <= 57L)
 is_ws_cp <- function(c) c %in% c(32L, 9L, 10L, 11L, 12L, 13L, 160L)
+# `cp` without leading and trailing blanks, tabs, carriage returns and line
+# feeds (what trimws() removes from the text)
+cp_trim <- function(cp) {
+  keep <- which(!cp %in% c(32L, 9L, 13L, 10L))
+  if (length(keep)) cp[keep[[1L]]:keep[[length(keep)]]] else integer()
+}
 
 # A source: code points plus a cursor (an environment, so it is shared).
 mp_src <- function(text, line_of = NULL) {
@@ -550,14 +556,15 @@ code_sink <- function(ses) {
   }
 
   stmt_end <- function(pos) {
-    txt <- tolower(trimws(intToUtf8(stmt)))
-    cp <- utf8ToInt(txt)
+    # trimws() on the code points (its regular expressions cost more than the
+    # rest of the statement bookkeeping)
+    cp <- utf8ToInt(tolower(intToUtf8(cp_trim(stmt))))
     k <- 1L
     while (k <= length(cp) && is_name_cp(cp[k])) {
       k <- k + 1L
     }
-    first <- substr(txt, 1L, k - 1L)
-    rest <- trimws(substr(txt, k, nchar(txt)))
+    first <- intToUtf8(cp[seq_len(k - 1L)])
+    rest <- intToUtf8(cp_trim(cp[seq_len(length(cp) - k + 1L) + k - 1L]))
     begin <- s$stmt_begin
     stmt <<- integer()
     s$stmt_begin <- NA_integer_
@@ -746,25 +753,61 @@ code_sink <- function(ses) {
     # next semicolon or after the loop (one c() per statement, not per
     # character)
     mp_from <- 1L
-    for (k in seq_along(cps)) {
-      c <- cps[k]
+    # The text is scanned run by run, not character by character: the
+    # positions of the characters that change the state (blanks, semicolons,
+    # quotes) are found once for the whole text, and the cursors into them
+    # only move forward (the per-character loop was most of the time of the
+    # macro processor).
+    n_cp <- length(cps)
+    is_nl <- cps == 10L
+    # the program line of each character (mapped text)
+    line_at <- if (mapped) cur_line + c(0L, cumsum(is_nl))[seq_len(n_cp)]
+    ws <- is_ws_cp(cps)
+    pos_nonws <- which(!ws)
+    pos_stop <- which(cps == 59L | cps == 34L | cps == 39L)
+    pos_semi <- which(cps == 59L)
+    pos_dq <- which(cps == 34L)
+    pos_sq <- which(cps == 39L)
+    pos_nl <- if (nl) which(is_nl) else integer()
+    cur <- c(nonws = 1L, stop = 1L, semi = 1L, dq = 1L, sq = 1L, nl = 1L)
+    # the first position >= k in `pos` (n_cp + 1 when none)
+    nxt <- function(pos, key, k) {
+      p <- cur[[key]]
+      while (p <= length(pos) && pos[[p]] < k) {
+        p <- p + 1L
+      }
+      cur[[key]] <<- p
+      if (p <= length(pos)) pos[[p]] else n_cp + 1L
+    }
+    push <- function(x) {
+      stmt[length(stmt) + seq_along(x)] <<- x
+    }
+    k <- 1L
+    while (k <= n_cp) {
       st <- s$state
-      if (nl && c == 10L) {
-        if (st == "q") {
-          abort_unsupported_construct(
-            "a line break inside a quoted string in macro-generated text",
-            ses$line
-          )
-        }
-        c <- 32L
-      }
-      if (mapped && k > 1L && cps[k - 1L] == 10L) {
-        cur_line <- cur_line + 1L
-      }
       if (st == "code") {
-        if (is_ws_cp(c)) {
-          if (length(stmt) > 0) stmt[length(stmt) + 1L] <<- 32L
-        } else if (c == 59L) {
+        if (length(stmt) == 0) {
+          # blanks before a statement are dropped
+          k <- nxt(pos_nonws, "nonws", k)
+          if (k > n_cp) {
+            break
+          }
+        } else {
+          # a run of the statement up to the next semicolon or quote, its
+          # blanks (line breaks included) as single blanks
+          j <- nxt(pos_stop, "stop", k)
+          if (j > k) {
+            run <- cps[k:(j - 1L)]
+            run[ws[k:(j - 1L)]] <- 32L
+            push(run)
+          }
+          k <- j
+          if (k > n_cp) {
+            break
+          }
+        }
+        c <- cps[[k]]
+        if (c == 59L) {
           if (mac) {
             s$mp[[depth]]$cp <- c(s$mp[[depth]]$cp, cps[mp_from:k])
             mp_from <- k + 1L
@@ -776,22 +819,48 @@ code_sink <- function(ses) {
         } else {
           if (length(stmt) == 0) {
             s$stmt_begin <- base + k
-            s$stmt_line <- cur_line
+            s$stmt_line <- if (mapped) line_at[[k]] else cur_line
           }
-          stmt[length(stmt) + 1L] <<- c
+          push(c)
           if (c == 34L || c == 39L) {
             s$state <- "q"
             s$qchar <- c
             s$qret <- "code"
           }
         }
+        k <- k + 1L
       } else if (st == "q") {
-        if (s$qret == "code") {
-          stmt[length(stmt) + 1L] <<- c
+        q <- s$qchar
+        j <- if (q == 34L) {
+          nxt(pos_dq, "dq", k)
+        } else if (q == 39L) {
+          nxt(pos_sq, "sq", k)
+        } else {
+          m <- match(q, cps[k:n_cp])
+          if (is.na(m)) n_cp + 1L else k - 1L + m
         }
-        if (c == s$qchar) s$state <- s$qret
+        last <- min(j, n_cp)
+        if (nl && nxt(pos_nl, "nl", k) <= last) {
+          abort_unsupported_construct(
+            "a line break inside a quoted string in macro-generated text",
+            ses$line
+          )
+        }
+        if (s$qret == "code") {
+          push(cps[k:last])
+        }
+        if (j <= n_cp) {
+          s$state <- s$qret
+        }
+        k <- j + 1L
       } else if (st == "star") {
-        if (c == 59L) s$state <- "code"
+        j <- nxt(pos_semi, "semi", k)
+        if (j <= n_cp) {
+          s$state <- "code"
+        }
+        k <- j + 1L
+      } else {
+        k <- k + 1L
       }
     }
     if (mac && mp_from <= length(cps)) {
