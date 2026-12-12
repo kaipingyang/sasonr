@@ -1,5 +1,8 @@
 # sasonr (development version)
 
+* PUT and INPUT in DATA steps that run row by row are faster (about a third
+  less time per row for programs dominated by these calls).
+
 ## sasonr 0.1.1.9005
 
 * PROC COMPARE gains options and tables: `NOVALUES`, `BRIEFSUMMARY`,
