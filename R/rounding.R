@@ -289,7 +289,64 @@ round_values <- function(x, unit, mode, fname) {
   v
 }
 
+# round_values() of mode "round" for one value `x` (not missing) and one
+# finite unit whose shortest decimal form is a power of ten (1, 0.01, 100):
+# the same steps on one number.  NULL for any other unit and for a value that
+# fails loud (round_values() then gives the result or the error).
+round_value1 <- function(x, unit) {
+  if (!is.finite(unit)) {
+    return(NULL)
+  }
+  # a subnormal value counts as zero
+  if (abs(x) < sas_tiny) {
+    x <- x * 0
+  }
+  dec <- unit_decimal_of(unit)
+  if (is.na(dec$mant) || dec$mant != "1") {
+    return(NULL)
+  }
+  q <- x / unit
+  if (!is.finite(q) || abs(q) >= 2^52) {
+    return(x)
+  }
+  a <- abs(q)
+  k <- floor(a)
+  # |x/unit| of 2^49 or more with a fractional unit fails loud
+  if (unit != floor(unit) && a >= 2^49 && a != k) {
+    return(NULL)
+  }
+  fz <- 1e-12 * a
+  if (fz > 1e-6) {
+    fz <- 1e-6
+  }
+  if (floor((a + 0.5) + fz) > k) {
+    k <- k + 1
+  }
+  v <- if (k != 0) as.numeric(paste0(sprintf("%.0f", k), "e", dec$exp)) else 0
+  if (x < 0) {
+    v <- -v
+  }
+  v
+}
+
 round_family <- function(x, unit, mode, fname, .at = NULL, note = TRUE) {
+  # ROUND of one number to one unit, neither missing, the unit positive and
+  # normal (row-wise code): round_value1() where it applies
+  if (
+    mode == "round" &&
+      is.double(x) &&
+      is.double(unit) &&
+      length(x) == 1L &&
+      length(unit) == 1L &&
+      !is.na(x) &&
+      !is.na(unit) &&
+      unit >= .Machine$double.xmin
+  ) {
+    v <- round_value1(as.numeric(x), as.numeric(unit))
+    if (!is.null(v)) {
+      return(v)
+    }
+  }
   n <- max(length(x), length(unit))
   if (n == 0) {
     return(numeric())

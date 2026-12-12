@@ -45,6 +45,15 @@ dom_n <- function(args, k) {
 # combine row codes: the first non-"ok" code wins
 dom_or <- function(...) {
   cs <- list(...)
+  # one plain code each (row-wise code): the first one that is not "ok"
+  if (dom_or_scalar(cs)) {
+    for (c in cs) {
+      if (!identical(c, "ok")) {
+        return(c)
+      }
+    }
+    return("ok")
+  }
   keep <- !vapply(cs, function(c) length(c) == 1L && identical(c, "ok"), logical(1))
   cs <- cs[keep]
   if (!length(cs)) {
@@ -67,6 +76,14 @@ dom_or <- function(...) {
     out[i] <- if (length(c) == 1L) c else rep_len(c, n)[i]
   }
   out
+}
+dom_or_scalar <- function(cs) {
+  for (c in cs) {
+    if (!is.character(c) || length(c) != 1L || !is.null(attributes(c))) {
+      return(FALSE)
+    }
+  }
+  TRUE
 }
 code_if <- function(cond, code) {
   if (is.logical(cond) && length(cond) == 1L && is.character(code) && length(code) == 1L) {
@@ -1071,13 +1088,18 @@ choose_dom <- function(a) {
 #' @export
 sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   args <- list(...)
+  # one value per argument, none missing (row-wise code): no NA to rewrite,
+  # no call long enough for its distinct rows, no missing argument to note
+  # (fcall_scalar())
+  one <- fcall_scalar(args)
   # `.f` the sas_f_* wrapper: the checker of the function layer on these
   # values, then the implementation (zzz_fn_layer.R)
   # the wrapper of a sas_f_* function: character NA is the blank value, a
   # logical NA is read by the type of its argument (fn_layer_na_blank()),
   # before the checks of the layer
   if (
-    fn_layer_na_any(args) &&
+    !one &&
+      fn_layer_na_any(args) &&
       identical(attr(.f, "sasonr_fn", exact = TRUE), .name) &&
       !identical(.active$fn_layer, TRUE)
   ) {
@@ -1089,7 +1111,7 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   # a pure function with a long call: first on its distinct rows (fn_dedupe.R)
   if (
     length(args) &&
-      max(lengths(args)) >= fn_dd_cfg$min_n &&
+      (if (one) 1L else max(lengths(args))) >= fn_dd_cfg$min_n &&
       isTRUE(fn_dd_set[[.name]]) &&
       identical(attr(.f, "sasonr_fn", exact = TRUE), .name) &&
       fn_dd_free()
@@ -1105,12 +1127,17 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   }
   pl <- fcall_plan[[.name]] %||% fcall_plan_make(.name)
   p <- pl$p
-  n <- if (length(args)) max(lengths(args)) else 1L
-  miss <- rep(FALSE, n)
-  pos <- p$pos %||% seq_along(args)
-  for (k in pos[pos <= length(args)]) {
-    a <- args[[k]]
-    if (is.numeric(a) && length(a)) miss <- miss | rep_len(is.na(a), n)
+  if (one) {
+    n <- 1L
+    miss <- FALSE
+  } else {
+    n <- if (length(args)) max(lengths(args)) else 1L
+    miss <- rep(FALSE, n)
+    pos <- p$pos %||% seq_along(args)
+    for (k in pos[pos <= length(args)]) {
+      a <- args[[k]]
+      if (is.numeric(a) && length(a)) miss <- miss | rep_len(is.na(a), n)
+    }
   }
   miss_note <- pl$miss_note
   # the row codes of the domain; NULL when every row is "ok"
@@ -1193,6 +1220,11 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
     }
     r
   }
+  # one plain value from one value per argument, nothing noted: the value
+  # (what the steps below leave of it)
+  if (one && is.null(dom) && fcall_plain1(res, num)) {
+    return(res)
+  }
   # an implementation that returns no value for these arguments (an omitted
   # argument it does not handle) is not implemented for them either
   if (!length(res) && n > 0L) {
@@ -1249,6 +1281,35 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
     res[is.na(res)] <- ""
   }
   res
+}
+
+# TRUE when every argument of a sas_rt_fcall() call is one atomic value that
+# is not missing (NA): the call is one row, with no missing argument and no
+# character or logical NA.  At least one argument.
+fcall_scalar <- function(args) {
+  if (!length(args)) {
+    return(FALSE)
+  }
+  for (a in args) {
+    if (!is.atomic(a) || length(a) != 1L || is.na(a)) {
+      return(FALSE)
+    }
+  }
+  TRUE
+}
+
+# TRUE when `res` is one value that the end of sas_rt_fcall() returns as it
+# is: for a numeric function one finite double, 0 or normal; otherwise one
+# character value that is not NA.
+fcall_plain1 <- function(res, num) {
+  if (num) {
+    is.double(res) &&
+      length(res) == 1L &&
+      is.finite(res) &&
+      (res == 0 || abs(res) >= sas_double_min)
+  } else {
+    is.character(res) && length(res) == 1L && !is.na(res)
+  }
 }
 
 # The log NOTE of `kind` for the rows `rows` of a sas_rt_fcall() call.

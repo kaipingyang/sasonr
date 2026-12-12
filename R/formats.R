@@ -2436,6 +2436,17 @@ sas_informat_read <- function(s, fmt, keep_lead = FALSE) {
 # read_std_num() for many fields (none missing): list(v, ok) of vectors.
 read_std_num_vec <- function(s, d) {
   t <- strip_both(s)
+  # one field that is a number (row-wise code): the steps below for it
+  if (length(t) == 1L && !is.na(t) && grepl(std_num_re, t)) {
+    x <- as.numeric(chartr("dD", "ee", t))
+    if (!is.na(d) && d > 0 && !grepl(".", t, fixed = TRUE)) {
+      x <- x / 10^d
+    }
+    if (is.finite(x) && (x == 0 || abs(x) >= sas_double_min)) {
+      return(list(v = x, ok = TRUE))
+    }
+    return(list(v = NA_real_, ok = FALSE))
+  }
   n <- length(t)
   v <- rep(NA_real_, n)
   ok <- rep(TRUE, n)
@@ -2446,7 +2457,9 @@ read_std_num_vec <- function(s, d) {
       substr(t, 1L, 1L) == "." &
       grepl("^[A-Za-z_]$", substr(t, 2L, 2L))
   )
-  v[sm] <- sas_missing_vec(t[sm])
+  if (length(sm)) {
+    v[sm] <- sas_missing_vec(t[sm])
+  }
   rest <- which(!blank)
   rest <- rest[!rest %in% sm]
   num <- grepl(std_num_re, t[rest])
@@ -2773,7 +2786,9 @@ read_num_field_vec <- function(s, fmt) {
   v <- rep(NA_real_, n)
   ok <- rep(TRUE, n)
   # a missing value (from R code): the field-by-field reader stopped on it
-  cond[is.na(t)] <- list(simpleError("missing value where TRUE/FALSE needed"))
+  if (anyNA(t)) {
+    cond[is.na(t)] <- list(simpleError("missing value where TRUE/FALSE needed"))
+  }
   bz0 <- nm == "bz" & !is.na(t) & nzchar(s) & !nzchar(t)
   v[bz0] <- 0
   live <- which(!is.na(t) & !bz0 & !(!nzchar(t) | t == "."))
