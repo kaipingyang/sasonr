@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* PROC COMPARE without `MAXPRINT=` printed every unequal value. It now stops
+  with an error when a variable has more than 50 unequal values or the
+  comparison more than 500 (the documented default limits), until the output
+  at those limits is supported.
+
 * PROC MEANS builds its tables faster (about a third less time for typical
   programs), and the macro processor scans code by segments.
 

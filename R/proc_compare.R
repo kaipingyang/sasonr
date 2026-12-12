@@ -1805,6 +1805,25 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
     sprintf("%8s", sprintf("%.0f", x))
   }
   mp <- spec[["maxprint"]]
+  # without MAXPRINT= the documented limits are 50 values per variable and
+  # 500 in total; the output when they are reached is not implemented, and
+  # character values are printed without a limit
+  dvars <- vapply(rep$diffs, function(x) as.character(x$var), "")
+  per_var <- if (length(dvars)) max(tabulate(match(dvars, unique(dvars)))) else 0L
+  if (is.null(mp) && (per_var > 50L || length(dvars) > 500L)) {
+    abort_unsupported(
+      "PROC COMPARE value table with more than 50 differences for a variable or 500 in total without MAXPRINT="
+    )
+  }
+  if (!is.null(mp)) {
+    chr_vars <- unequal_vars[vapply(unequal_vars, function(vi) isTRUE(rep$vinfo[[vi]]$char), TRUE)]
+    chr_n <- sum(dvars %in% as.character(chr_vars))
+    if (chr_n > 0L && (per_var > mp$per || length(dvars) > mp$total)) {
+      abort_unsupported(
+        "PROC COMPARE value table of a character variable when MAXPRINT= limits are reached"
+      )
+    }
+  }
   printed <- 0L
   stopped <- FALSE
   for (vi in unequal_vars) {

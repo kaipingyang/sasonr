@@ -477,3 +477,22 @@ test_that("WORK variable names must be lower case with the display case in the m
     class = "sasonr_internal_error"
   )
 })
+
+test_that("more differences than the default MAXPRINT limits fail loud", {
+  work <- list(
+    a = tibble::tibble(id = as.numeric(1:60), x = as.numeric(1:60)),
+    b = tibble::tibble(id = as.numeric(1:60), x = as.numeric(1:60) + 1)
+  )
+  expect_error(
+    sas_run(
+      "proc compare base=a compare=b; id id; run;",
+      work = work,
+      on_error = "abort"
+    ),
+    class = "sasonr_unsupported"
+  )
+  # within the limits the values are printed
+  work$b$x[11:60] <- work$a$x[11:60]
+  r <- sas_run("proc compare base=a compare=b; id id; run;", work = work)
+  expect_true(any(grepl("Base Value|Base", r$listing)))
+})
