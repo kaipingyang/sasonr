@@ -2185,6 +2185,17 @@ best_sig <- function(s) {
 #' @keywords internal
 sas_fmt_best <- function(x, w = 12L) {
   w <- vctrs::vec_cast(w %||% 12L, integer())
+  # one whole number whose digits fit (row-wise code): the steps below for it
+  # (best_values() writes its digits, 0 for zero)
+  if (
+    is.double(x) && length(x) == 1L && length(w) == 1L && !is.na(w) && is.finite(x) && x == trunc(x)
+  ) {
+    s <- if (x == 0) "0" else sprintf("%.0f", x)
+    k <- w - nchar(s)
+    if (k >= 0L) {
+      return(paste0(strrep(" ", k), s))
+    }
+  }
   code <- sas_miss_code(x)
   out <- character(length(x))
   err <- rep(NA_character_, length(x))

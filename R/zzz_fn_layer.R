@@ -104,6 +104,75 @@ fn_layer_fast <- function(name, vals, given) {
   TRUE
 }
 
+# PUT() and INPUT() inside a step (a session is running, no checked call
+# around it) of one value `x` that is not missing, with a format given as a
+# parsed specification (translated code) and the optional arguments omitted,
+# except the place `at` of INPUT: the checks of fn_layer_call() on these
+# values (the registry gate of the function, a subnormal argument of INPUT,
+# the format registry), then the flag of a checked call.  TRUE when the
+# wrapper calls the implementation itself; FALSE for every other call, which
+# goes the general way (fn_layer_call()).  PUT and INPUT have no policy entry
+# and their character arguments are not checked (fn_layer_chr_skip).
+fn_layer_fast_fmt <- function(name, x, fmt, at = NULL) {
+  act <- .active
+  if (identical(act$fn_layer, TRUE) || is.null(act$session)) {
+    return(FALSE)
+  }
+  if (
+    !(is.character(x) || is.double(x)) ||
+      length(x) != 1L ||
+      is.na(x) ||
+      !is.list(fmt) ||
+      !is.character(fmt$name) ||
+      !(is.null(at) || is.integer(at))
+  ) {
+    return(FALSE)
+  }
+  # character or logical NA in the format (fn_layer_na_any()) or, for INPUT,
+  # a subnormal number in it (fn_layer_check()): the general call
+  for (v in fmt) {
+    if (
+      ((is.character(v) || is.logical(v)) && anyNA(v)) ||
+        is.list(v) ||
+        (name == "input" && has_subnormal(v))
+    ) {
+      return(FALSE)
+    }
+  }
+  if (is.null(fn_layer_ok$sub[[name]])) {
+    fn_layer_registry(name, TRUE)
+  }
+  if (name == "input" && is.double(x) && x != 0 && abs(x) < sas_double_min) {
+    abort_subnormal("INPUT")
+  }
+  fn_layer_fmt(fmt, fn_layer_fmt_arg[[name]])
+  act$fn_layer <- TRUE
+  TRUE
+}
+
+# The branches of the wrappers of PUT and INPUT for fn_layer_fast_fmt().
+fn_layer_fmt_fast_branch <- list(
+  put = quote(
+    if (missing(align) && fn_layer_fast_fmt("put", x, fmt)) {
+      on.exit(.active$fn_layer <- NULL)
+      return(fn_layer_result("put", fn_layer_impl[["put"]](x, fmt)))
+    }
+  ),
+  input = quote(
+    if (missing(qq) && fn_layer_fast_fmt("input", s, fmt, if (!missing(.at)) .at)) {
+      on.exit(.active$fn_layer <- NULL)
+      return(fn_layer_result(
+        "input",
+        if (missing(.at)) {
+          fn_layer_impl[["input"]](s, fmt)
+        } else {
+          fn_layer_impl[["input"]](s, fmt, .at = .at)
+        }
+      ))
+    }
+  )
+)
+
 fn_layer_call <- function(name, env, inner, vals, given) {
   act <- .active
   info <- fn_layer_info[[name]]
@@ -157,16 +226,16 @@ fn_layer_call <- function(name, env, inner, vals, given) {
   # given one, `...` in place; the implementation gets the call as written
   run <- function(...) eval(inner, env)
   at <- info$at_pos
-  fargs <- c(
-    list(name, run),
-    fn_layer_args(info, vals, given),
-    list(.at = if (!is.na(at)) vals[[at]])
-  )
+  args <- fn_layer_args(info, vals, given)
+  .at <- if (!is.na(at)) vals[[at]]
+  # sas_rt_fcall() on these values without do.call(): `run` takes no arguments
+  # of its own
+  invoke <- function(f, has_at) f()
   if (in_sub) {
     # data errors and step exceptions belong to the running step
-    return(do.call(sas_rt_fcall, fargs))
+    return(fcall_args(name, run, args, .at, TRUE, invoke))
   }
-  fn_layer_direct(name, rt, do.call(sas_rt_fcall, fargs))
+  fn_layer_direct(name, rt, fcall_args(name, run, args, .at, TRUE, invoke))
 }
 
 # The result of a function without a policy entry: an infinite value (an
@@ -466,6 +535,14 @@ fn_layer_wrap <- function(name, impl) {
       }
     )
     body(f) <- as.call(c(list(as.name("{"), dd), as.list(body(f))[-1L]))
+  }
+  # PUT() and INPUT() of one value with a parsed format: the branch of
+  # fn_layer_fmt_fast_branch, before the common case (fn_layer_fast())
+  one <- fn_layer_fmt_fast_branch[[name]]
+  if (!is.null(one)) {
+    b <- as.list(body(f))
+    k <- length(b)
+    body(f) <- as.call(c(b[seq_len(k - 2L)], list(one), b[c(k - 1L, k)]))
   }
   environment(f) <- environment(impl)
   attr(f, "sasonr_fn") <- name

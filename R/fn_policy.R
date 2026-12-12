@@ -1087,7 +1087,20 @@ choose_dom <- function(a) {
 #' @keywords internal
 #' @export
 sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
-  args <- list(...)
+  fcall_args(
+    .name,
+    .f,
+    list(...),
+    .at,
+    .exact,
+    function(f, has_at) if (has_at) f(..., .at = .at) else f(...)
+  )
+}
+
+# sas_rt_fcall() with the arguments as a list `args`; `invoke(f, has_at)`
+# calls the implementation `f` with the arguments (and `.at` when `has_at`).
+# The function layer calls it without do.call() (fn_layer_call()).
+fcall_args <- function(.name, .f, args, .at, .exact, invoke) {
   # one value per argument, none missing (row-wise code): no NA to rewrite,
   # no call long enough for its distinct rows, no missing argument to note
   # (fcall_scalar())
@@ -1201,12 +1214,12 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
     # messages: the NOTEs come from the policy above (fcall_muffle()).
     r <- if (is.null(approx)) {
       withCallingHandlers(
-        if (has_at) .f(..., .at = .at) else .f(...),
+        invoke(.f, has_at),
         warning = fcall_muffle
       )
     } else {
       withCallingHandlers(
-        if (has_at) .f(..., .at = .at) else .f(...),
+        invoke(.f, has_at),
         warning = fcall_muffle,
         # outside the exact domain (sasonr.strict = FALSE) the implementation
         # may not handle the arguments at all: that is not implemented

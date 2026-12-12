@@ -3280,6 +3280,13 @@ infmt_default_w <- function(fmt) {
 
 #' @export
 sas_f_put <- function(x, fmt, align = NULL) {
+  # one value (row-wise code): put_value1() where it applies
+  if (is.null(align)) {
+    one <- put_value1(x, fmt)
+    if (!is.null(one)) {
+      return(one)
+    }
+  }
   out <- sas_format(x, fmt)
   if (is.character(x) && !fmt$char && is.null(user_fmt(fmt$name, TRUE))) {
     abort_runtime(paste0("numeric format ", fmt$text, " applied to a character value in PUT()"))
@@ -3298,6 +3305,129 @@ sas_f_put <- function(x, fmt, align = NULL) {
     )
   }
   out
+}
+
+# PUT() of one value with a parsed format of a given width: the text
+# sas_format() writes, by the same steps without the vector bookkeeping, for
+#   - a character value of ASCII bytes with $w. or $CHARw.;
+#   - a number (not missing, finite, 0 or normal) with
+#       BESTw. (sas_fmt_best()),
+#       w.d, Fw.d, Zw.d and COMMAw.d when the full text with d decimals
+#       (at most 14) of a value below 1E15 fits (the first step of the fit
+#       ladder, fit_number_v()),
+#       the date formats DATE, YYMMDD, MMDDYY, DDMMYY (with separator
+#       variants), E8601DA, IS8601DA and the datetime formats DATETIME,
+#       E8601DT, IS8601DT for dates from 1582 to 9999 (fmt_date_v()).
+# NULL for every other call (sas_format() then gives the text or the error);
+# user formats of the session are left to sas_format().
+put_value1 <- function(x, fmt) {
+  if (length(x) != 1L || !is.list(fmt) || !(is.character(x) || is.double(x)) || is.na(x)) {
+    return(NULL)
+  }
+  name <- fmt$name
+  w <- fmt$w
+  if (!is.character(name) || length(name) != 1L || is.na(name) || length(w) != 1L || is.na(w)) {
+    return(NULL)
+  }
+  if (!is.numeric(w) || w < 1 || w > 32767 || w != trunc(w)) {
+    return(NULL)
+  }
+  w <- as.integer(w)
+  char <- isTRUE(fmt$char)
+  if (is.character(x)) {
+    if (!char || !name %in% c("", "char") || !is.null(user_fmt(name, TRUE)) || chr_any_wide(x)) {
+      return(NULL)
+    }
+    n <- nchar(x)
+    return(if (n >= w) substr(x, 1L, w) else paste0(x, strrep(" ", w - n)))
+  }
+  if (
+    char || !is.finite(x) || (x != 0 && abs(x) < sas_double_min) || !is.null(user_fmt(name, FALSE))
+  ) {
+    return(NULL)
+  }
+  if (name == "best") {
+    return(sas_fmt_best(x, w))
+  }
+  fd <- fmt$d
+  if (length(fd) != 1L) {
+    return(NULL)
+  }
+  if (!is.na(fd) && (!is.numeric(fd) || fd != trunc(fd))) {
+    return(NULL)
+  }
+  d <- if (is.na(fd)) 0L else as.integer(fd)
+  if (name %in% c("", "f", "z", "comma")) {
+    a <- abs(x)
+    if (d < 0L || d > 14L || a >= 1e15 || (d > 0L && x == trunc(x) && a * 10^d >= 2^53)) {
+      return(NULL)
+    }
+    t <- display_round_1(x, d)
+    if (is.null(t)) {
+      return(NULL)
+    }
+    if (name == "comma") {
+      t <- add_commas(t)
+    }
+    neg <- x < 0
+    k <- w - nchar(t) - neg
+    if (k < 0L) {
+      return(NULL)
+    }
+    if (name == "z") {
+      return(paste0(if (neg) "-", strrep("0", k), t))
+    }
+    return(paste0(strrep(" ", k), if (neg) "-", t))
+  }
+  bn <- fmt_base_name(name)
+  if (is.null(bn) || !bn$base %in% put1_date_bases) {
+    return(NULL)
+  }
+  put_date1(x, bn$base, w, bn$sep, fd)
+}
+
+put1_date_bases <- c(
+  "date",
+  "yymmdd",
+  "mmddyy",
+  "ddmmyy",
+  "e8601da",
+  "is8601da",
+  "datetime",
+  "e8601dt",
+  "is8601dt"
+)
+
+# fmt_date_v() of one value `v` (finite) for the bases of put1_date_bases:
+# the text, or NULL where fmt_date_v() writes asterisks for the range or
+# fails loud.
+put_date1 <- function(v, base, w, sep, d) {
+  if (base %in% c("datetime", "e8601dt", "is8601dt")) {
+    nd <- if (is.na(d)) 0L else d
+    r <- round_half_away_v(v, nd)
+    m <- 10^nd
+    if (v < 0 && abs(v) * m - floor(abs(v) * m) == 0.5) {
+      r$r <- -floor(abs(v) * m) / m
+    }
+    if (!is.na(r$err) || near_half_below(v, nd)) {
+      return(NULL)
+    }
+    v <- r$r
+  }
+  dd <- if (base %in% dt_fmt_bases) floor(v / 86400) else floor(v)
+  if (dd < -138061 || dd > 2936548) {
+    return(NULL)
+  }
+  p <- civil(dd)
+  if (base %in% y9999_fmt_bases && p$y > 9999) {
+    return(NULL)
+  }
+  b <- date_body_v(base, p, v, w, sep, d)
+  if (!is.na(b$err)) {
+    return(NULL)
+  }
+  s <- b$text
+  if (nchar(s) > w) stars(w) else pad_left(s, w)
 }
 
 #' @export
@@ -3337,6 +3467,25 @@ input_read <- function(s, fmt, .at = NULL) {
   }
   vals <- vector(if (is_char) "character" else "numeric", length(s))
   nbad <- 0L
+  # one field that is not missing, no user informat (row-wise code): the
+  # steps below for it
+  if (
+    length(s) == 1L &&
+      is.character(s) &&
+      !is.na(s) &&
+      is.null(user_fmt(fmt$name, fmt$char, "invalue"))
+  ) {
+    t <- s
+    if (!is.na(w) && nchar(t) > w) {
+      t <- substr(t, 1L, w)
+    }
+    r <- informat_read_vec(t, fmt)
+    if (length(r$cond[[1L]])) {
+      stop(r$cond[[1L]])
+    }
+    vals <- if (is_char) as.character(r$v) else as.numeric(r$v)
+    return(list(v = vals, nbad = sum(!r$ok), is_char = is_char, w = w))
+  }
   if (length(s)) {
     # every field cut to the informat width, then every distinct field read
     # once (reading has no side effects), all at once (informat_read_vec())
