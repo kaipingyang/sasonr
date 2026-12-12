@@ -106,14 +106,14 @@ fn_layer_fast <- function(name, vals, given) {
 
 # PUT() and INPUT() inside a step (a session is running, no checked call
 # around it) of one value `x` that is not missing, with a format given as a
-# parsed specification (translated code) and the optional arguments omitted,
-# except the place `at` of INPUT: the checks of fn_layer_call() on these
+# parsed specification (translated code), PUT without `align`, INPUT with its
+# `qq` and its place `at` or without them: the checks of fn_layer_call() on these
 # values (the registry gate of the function, a subnormal argument of INPUT,
 # the format registry), then the flag of a checked call.  TRUE when the
 # wrapper calls the implementation itself; FALSE for every other call, which
 # goes the general way (fn_layer_call()).  PUT and INPUT have no policy entry
 # and their character arguments are not checked (fn_layer_chr_skip).
-fn_layer_fast_fmt <- function(name, x, fmt, at = NULL) {
+fn_layer_fast_fmt <- function(name, x, fmt, at = NULL, qq = "") {
   act <- .active
   if (identical(act$fn_layer, TRUE) || is.null(act$session)) {
     return(FALSE)
@@ -124,7 +124,8 @@ fn_layer_fast_fmt <- function(name, x, fmt, at = NULL) {
       is.na(x) ||
       !is.list(fmt) ||
       !is.character(fmt$name) ||
-      !(is.null(at) || is.integer(at))
+      !(is.null(at) || is.integer(at)) ||
+      !(is.character(qq) && length(qq) == 1L && !is.na(qq))
   ) {
     return(FALSE)
   }
@@ -159,15 +160,16 @@ fn_layer_fmt_fast_branch <- list(
     }
   ),
   input = quote(
-    if (missing(qq) && fn_layer_fast_fmt("input", s, fmt, if (!missing(.at)) .at)) {
+    if (fn_layer_fast_fmt("input", s, fmt, if (!missing(.at)) .at, if (missing(qq)) "" else qq)) {
       on.exit(.active$fn_layer <- NULL)
       return(fn_layer_result(
         "input",
-        if (missing(.at)) {
-          fn_layer_impl[["input"]](s, fmt)
-        } else {
-          fn_layer_impl[["input"]](s, fmt, .at = .at)
-        }
+        fn_layer_impl[["input"]](
+          s,
+          fmt,
+          if (missing(qq)) "" else qq,
+          if (missing(.at)) NULL else .at
+        )
       ))
     }
   )

@@ -289,7 +289,7 @@ run;
   }
   fast <- steps()
   taken <- 0L
-  local_mocked_bindings(fn_layer_fast_fmt = function(name, x, fmt, at = NULL) {
+  local_mocked_bindings(fn_layer_fast_fmt = function(name, x, fmt, at = NULL, qq = "") {
     taken <<- taken + 1L
     FALSE
   })
