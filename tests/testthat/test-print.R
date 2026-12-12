@@ -111,7 +111,9 @@ test_that("a result of sas_run() prints the log, the listing and the WORK data s
   expect_snapshot(print(r))
   seen <- pr_local_viewer()
   out <- capture.output(print(r))
-  expect_true(all(c("WORK.A: 1 obs, 1 vars", "DATA step (line 1): L1 vectorised", "PROC MEANS (line 4)") %in% out))
+  expect_true(all(
+    c("WORK.A: 1 obs, 1 vars", "DATA step (line 1): L1 vectorised", "PROC MEANS (line 4)") %in% out
+  ))
   expect_length(seen$files, 1L)
 })
 
