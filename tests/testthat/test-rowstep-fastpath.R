@@ -384,3 +384,13 @@ test_that("the standard numeric read of one field agrees with the general branch
   expect_identical(sas_f_input("  12.5", "8."), 12.5)
   expect_identical(sas_f_input("125", "8.2"), 1.25)
 })
+
+test_that("do_iterations() counts from a constant start", {
+  di <- sasonr:::do_iterations
+  cond <- quote(sas_rt_do_test(pdv$i, 10, 2))
+  expect_identical(di(cond), 5)
+  expect_identical(di(cond, quote(pdv$i <- 1)), 5)
+  expect_identical(di(cond, quote(pdv$i <- 11)), 0)
+  expect_identical(di(cond, quote(pdv$k <- 11)), 5)
+  expect_identical(di(quote(sas_rt_do_test(pdv$i, 4, 2)), quote(pdv$i <- 1)), 2)
+})

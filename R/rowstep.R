@@ -248,24 +248,28 @@ sas_rt_step_loop <- function(st, loop) {
 loop_work <- function(code, rows) {
   rows * loop_work_of(code)
 }
-loop_work_of <- function(e) {
+loop_work_of <- function(e, prev = NULL) {
   if (!is.call(e)) {
     return(1)
   }
   if (identical(e[[1]], quote(`while`)) && length(e) == 3L) {
-    return(do_iterations(e[[2]]) * loop_work_of(e[[3]]))
+    return(do_iterations(e[[2]], prev) * loop_work_of(e[[3]]))
   }
   m <- 1
+  before <- NULL
   for (a in as.list(e)[-1L]) {
     if (is.call(a)) {
-      m <- max(m, loop_work_of(a))
+      m <- max(m, loop_work_of(a, before))
     }
+    before <- a
   }
   m
 }
 # The iterations of a DO loop whose test is `cond`
-# (sas_rt_do_test(i, to, by) with constant TO and BY): |TO / BY|; 1 otherwise.
-do_iterations <- function(cond) {
+# (sas_rt_do_test(i, to, by) with constant TO and BY): |TO / BY|, or with a
+# constant start (`prev`, the statement just before the loop assigns it to the
+# index) (TO - FROM) / BY + 1, 0 when the loop runs zero times; 1 otherwise.
+do_iterations <- function(cond, prev = NULL) {
   if (
     is.call(cond) &&
       identical(cond[[1]], quote(sas_rt_do_test)) &&
@@ -282,6 +286,18 @@ do_iterations <- function(cond) {
         is.finite(by) &&
         by != 0
     ) {
+      if (
+        is.call(prev) &&
+          (identical(prev[[1]], quote(`<-`)) || identical(prev[[1]], quote(`=`))) &&
+          length(prev) == 3L &&
+          identical(prev[[2]], cond[[2]]) &&
+          is.numeric(prev[[3]]) &&
+          length(prev[[3]]) == 1L &&
+          is.finite(prev[[3]])
+      ) {
+        k <- (to - prev[[3]]) / by
+        return(if (k < 0) 0 else floor(k) + 1)
+      }
       return(max(1, abs(to / by)))
     }
   }

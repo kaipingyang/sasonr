@@ -570,7 +570,8 @@ op_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FAL
       length(a) == 1L &&
       length(b) == 1L &&
       !is.na(a) &&
-      !is.na(b) &&
+      is.finite(a) &&
+      is.finite(b) &&
       b != 0 &&
       (a == 0 || abs(a) >= sas_double_min) &&
       abs(b) >= sas_double_min
