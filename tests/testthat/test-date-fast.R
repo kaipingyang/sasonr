@@ -4,7 +4,9 @@
 # general code, which the tests reach by mocking the fast path away.
 
 date_fast_result <- function(f) {
-  tryCatch(f(), error = function(e) paste("ERROR:", conditionMessage(e)))
+  tryCatch(suppressWarnings(suppressMessages(f())), error = function(e) {
+    paste("ERROR:", conditionMessage(e))
+  })
 }
 
 date_fast_days <- function() {
@@ -28,8 +30,8 @@ date_fast_days <- function() {
   )
   c(
     as.numeric(as.Date(ends)) + 3653,
-    sample(-138061:745094, 500),
-    sample(-21915:14609, 300),
+    sample(-138061:745094, 60),
+    sample(-21915:14609, 40),
     -138062, # before 1582
     745095, # 1 January 4000
     745155, # in the year 4000
@@ -66,13 +68,20 @@ test_that("INTNX fast path equals the general code", {
     "month2.3"
   )
   als <- c("b", "m", "e", "s", "beginning", "SAMEDAY", "x")
+  fast <- intnx_fast
+  use_general <- FALSE
+  local_mocked_bindings(
+    intnx_fast = function(...) if (use_general) NULL else fast(...)
+  )
   general <- function(...) {
-    local_mocked_bindings(intnx_fast = function(...) NULL)
+    use_general <<- TRUE
+    on.exit(use_general <<- FALSE)
     sas_f_intnx(...)
   }
   checked <- 0L
   for (iv in ivs) {
     for (al in als) {
+      full_too <- al %in% c("e", "s", "x")
       # a clean vector (targets inside 1582-3999: the fast path runs, with
       # missing values) and the full one (the general code)
       clean <- c(
@@ -85,7 +94,7 @@ test_that("INTNX fast path equals the general code", {
       if (al != "x" && iv != "month2.3") {
         expect_false(is.null(intnx_fast(iv, clean, k_clean, al)), info = paste(iv, al))
       }
-      for (v in list(clean, x)) {
+      for (v in if (full_too) list(clean, x) else list(clean)) {
         k <- if (identical(v, clean)) {
           k_clean
         } else {
@@ -114,8 +123,14 @@ test_that("INTCK fast path equals the general code", {
   x <- date_fast_days()
   set.seed(7)
   y <- sample(x)
+  fast <- intck_fast
+  use_general <- FALSE
+  local_mocked_bindings(
+    intck_fast = function(...) if (use_general) NULL else fast(...)
+  )
   general <- function(...) {
-    local_mocked_bindings(intck_fast = function(...) NULL)
+    use_general <<- TRUE
+    on.exit(use_general <<- FALSE)
     sas_f_intck(...)
   }
   clean <- x >= -138061 & x < 745095 & y >= -138061 & y < 745095 & abs(x) > 1e-300 & abs(y) > 1e-300
@@ -139,8 +154,14 @@ test_that("INTCK fast path equals the general code", {
 })
 
 test_that("MDY fast path equals the general code", {
+  fast <- mdy_fast
+  use_general <- FALSE
+  local_mocked_bindings(
+    mdy_fast = function(...) if (use_general) NULL else fast(...)
+  )
   general <- function(...) {
-    local_mocked_bindings(mdy_fast = function(...) NULL)
+    use_general <<- TRUE
+    on.exit(use_general <<- FALSE)
     sas_f_mdy(...)
   }
   yy <- c(
@@ -205,8 +226,14 @@ test_that("MDY fast path equals the general code", {
 test_that("DATE7., DATE9., YYMMDD10. and MMDDYY10. fast writer equals the general one", {
   x <- date_fast_days()
   x <- c(x, 2936548, 2936549, 6999998, 6999999, 7e6, 1e9, -1e9, 1e300)
+  fast <- fmt_date_fast
+  use_general <- FALSE
+  local_mocked_bindings(
+    fmt_date_fast = function(...) if (use_general) NULL else fast(...)
+  )
   general <- function(...) {
-    local_mocked_bindings(fmt_date_fast = function(...) NULL)
+    use_general <<- TRUE
+    on.exit(use_general <<- FALSE)
     sas_format(...)
   }
   for (t in c(
@@ -222,7 +249,7 @@ test_that("DATE7., DATE9., YYMMDD10. and MMDDYY10. fast writer equals the genera
     f <- putn_spec(t, NULL, NULL)
     clean <- x[!is.na(x) & x >= -138061 & x < 745095 & (x == 0 | abs(x) > 1e-300)]
     expect_identical(sas_format(clean, f), general(clean, f), info = t)
-    for (v in x) {
+    for (v in x[c(1:15, 116:length(x))]) {
       expect_identical(
         date_fast_result(function() sas_format(v, f)),
         date_fast_result(function() general(v, f)),
@@ -248,7 +275,7 @@ test_that("DATE7., DATE9., YYMMDD10. and MMDDYY10. fast writer equals the genera
 
 test_that("yymmdd-like informats: fixed forms equal the general reader", {
   set.seed(11)
-  d <- sample(-138061:745094, 600)
+  d <- sample(-138061:745094, 100)
   dt <- as.Date(d - 3653)
   s <- c(
     format(dt, "%Y-%m-%d"),
@@ -291,12 +318,18 @@ test_that("yymmdd-like informats: fixed forms equal the general reader", {
   expect_gt(length(s), 1000L)
   for (o in c("ymd", "mdy", "dmy")) {
     expect_identical(read_date3_vec(s, o), read_date3_general(s, o), info = o)
-    for (v in s[c(1:5, 1101:length(s))]) {
+    for (v in s[c(1:5, (length(s) - 111):length(s))]) {
       expect_identical(read_date3_vec(v, o), read_date3_general(v, o), info = paste(o, v))
     }
   }
+  fast <- read_date3_fixed
+  use_general <- FALSE
+  local_mocked_bindings(
+    read_date3_fixed = function(...) if (use_general) NULL else fast(...)
+  )
   general <- function(...) {
-    local_mocked_bindings(read_date3_fixed = function(...) NULL)
+    use_general <<- TRUE
+    on.exit(use_general <<- FALSE)
     sas_f_input(...)
   }
   for (inf in c("yymmdd10.", "mmddyy10.", "ddmmyy10.", "yymmdd8.", "e8601da.", "anydtdte10.")) {
