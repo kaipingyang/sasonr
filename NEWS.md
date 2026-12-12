@@ -1,5 +1,17 @@
 # sasonr (development version)
 
+* PROC COMPARE gains options and tables: `NOVALUES`, `BRIEFSUMMARY`,
+  `LISTEQUALVAR`, `TRANSPOSE`, `OUTSTATS=`, `BY` with `OUT=`, several `ID`
+  variables, data set options on `COMPARE=`, and `VAR`/`WITH` variables that
+  only one data set has (warning, note or error as documented). Its listing
+  sizes columns for long and negative values and for formatted values.
+
+* PROC COMPARE is much faster on large data: it compares column by column and
+  formats the value cells of all variables at once.
+
+* PROC COMPARE with `MAXPRINT=` or the default print limits under `BY` fails
+  loud, because how the limits count across `BY` groups is not documented.
+
 * PROC MEANS and PROC SUMMARY compute all cells of a CLASS analysis at once:
   several times faster with many CLASS levels (for example 10 000 levels of
   100 000 rows in about a sixth of the time before).
