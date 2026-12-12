@@ -193,7 +193,11 @@ print.sasonr_result <- function(x, ...) {
       cat("(none)\n")
     }
     result_print_data(x$work, "WORK.")
-    result_print_text("Levels: {vapply(x$translation$steps, `[[`, '', 'level')}")
+    tr <- result_translation_lines(x$translation$steps)
+    if (length(tr)) {
+      result_print_heading("Translation")
+      cat(tr, sep = "\n")
+    }
   }
   if (show_html && !on_page) {
     result_print_html(x, viewer)
@@ -314,4 +318,27 @@ result_translation <- function(x) {
     return(sas_html(x))
   }
   NextMethod()
+}
+
+# One line per step: how the step runs.  DATA steps: the translation level
+# (L1 vectorised, L2 vectorised with cross-row logic such as BY groups
+# and sums, L3 one row at a time); other steps: the procedure.
+result_translation_lines <- function(steps) {
+  desc <- c(
+    L1 = "L1 vectorised",
+    L2 = "L2 vectorised, with cross-row logic",
+    L3 = "L3 row by row"
+  )
+  vapply(
+    steps,
+    function(s) {
+      at <- if (length(s$line) == 1L && !is.na(s$line)) paste0(" (line ", s$line, ")") else ""
+      if (s$level %in% names(desc)) {
+        paste0("DATA step", at, ": ", desc[[s$level]])
+      } else {
+        paste0(s$reasons[1] %||% s$level, at)
+      }
+    },
+    ""
+  )
 }

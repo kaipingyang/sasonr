@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* Printing a result of `sas_run()` lists under "Translation" how each step
+  runs, for example `DATA step (line 3): L1 vectorised` or
+  `DATA step (line 9): L3 row by row`, in place of the former "Levels:" line.
+
 ## sasonr 0.1.1.9003
 
 * Errors for unsupported features raised by a function or format now name the

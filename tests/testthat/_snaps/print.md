@@ -56,5 +56,9 @@
       -- WORK data sets --
       
       WORK.A: 1 obs, 1 vars
-      Levels: L1 and PROC
+      
+      -- Translation --
+      
+      DATA step (line 1): L1 vectorised
+      PROC MEANS (line 4)
 
