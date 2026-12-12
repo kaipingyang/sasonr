@@ -562,6 +562,24 @@ subnormal_arith <- function(a, b, r, op, .at) {
 
 # /: division by 0 is a data error (NOTE, _ERROR_) with a missing result.
 op_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
+  # two numbers, neither missing, operands 0 or normal, a divisor other than
+  # 0 and a finite result that is 0 or normal (row-wise code): the quotient
+  if (
+    is.double(a) &&
+      is.double(b) &&
+      length(a) == 1L &&
+      length(b) == 1L &&
+      !is.na(a) &&
+      !is.na(b) &&
+      b != 0 &&
+      (a == 0 || abs(a) >= sas_double_min) &&
+      abs(b) >= sas_double_min
+  ) {
+    r <- a / b
+    if (!is.object(r) && is.finite(r) && (r == 0 || abs(r) >= sas_double_min)) {
+      return(r)
+    }
+  }
   if (anyNA(a) || anyNA(b)) {
     n <- recycled_n(a, b)
     ma <- rep_len(is.na(a), n)

@@ -127,3 +127,113 @@ test_that("MISSING() of one value in the rewritten loop agrees with sas_f_missin
   expect_identical(rows$work$o, auto$work$o)
   expect_identical(rows$log, auto$log)
 })
+
+test_that("division of one number each agrees with the general branch", {
+  with_rt <- function(expr) {
+    act <- sasonr:::.active
+    old <- act$rt
+    rt <- sasonr:::new_rt_state()
+    act$rt <- rt
+    on.exit(act$rt <- old)
+    v <- expr
+    list(value = v, err = isTRUE(rt$err), places = sasonr:::log_places_save(rt))
+  }
+  vals <- list(0, -0, 1, -3, 7, 0.1, 1e308, 1e-307, -1e-300, 1e-310, Inf, NA_real_)
+  for (a in vals) {
+    for (b in vals) {
+      one <- tryCatch(
+        with_rt(sas_rt_div(a, b, .at = c(2L, 5L))),
+        sasonr_unsupported = function(e) "unsupported"
+      )
+      gen <- tryCatch(
+        with_rt(sas_rt_div(c(a, a), b, .at = c(2L, 5L))),
+        sasonr_unsupported = function(e) "unsupported"
+      )
+      info <- paste(format(a), "/", format(b))
+      if (identical(gen, "unsupported")) {
+        expect_identical(one, gen, info = info)
+        next
+      }
+      expect_identical(one$value, gen$value[1], info = info)
+      expect_identical(one$err, gen$err, info = info)
+    }
+  }
+  expect_identical(sas_rt_div(1, 4), 0.25)
+})
+
+test_that("sas_rt_fcall() of one value per argument agrees with the general branch", {
+  # the value and whether anything was recorded (a data error, a place)
+  with_rt <- function(expr) {
+    act <- sasonr:::.active
+    old <- act$rt
+    rt <- sasonr:::new_rt_state()
+    act$rt <- rt
+    on.exit(act$rt <- old)
+    v <- expr
+    list(
+      value = v,
+      err = isTRUE(rt$err),
+      noted = length(rt$notes) > 0L || length(unlist(sasonr:::log_places_save(rt))) > 0L
+    )
+  }
+  ns <- asNamespace("sasonr")
+  calls <- list(
+    list("mod", 7, 3),
+    list("mod", -7, 3),
+    list("mod", 7, 0),
+    list("mod", 1e300, 3),
+    list("mod", 2.5, 0.5),
+    list("modz", 7.5, 2),
+    list("sqrt", 2),
+    list("sqrt", -1),
+    list("log", 10),
+    list("log", 0),
+    list("exp", 1000),
+    list("exp", 1),
+    list("gcd", 12, 18),
+    list("char", "abcdef", 3),
+    list("char", "abcdef", 0),
+    list("substrn", "abcdef", 2, 3),
+    list("substrn", "abcdef", -1, 3),
+    list("quote", "a'b"),
+    list("sign", -2),
+    list("largest", 2, 1, 5, 3),
+    list("range", 1, 5, 3),
+    list("mdy", 2, 30, 2020),
+    list("mdy", 12, 31, 2020)
+  )
+  for (cl in calls) {
+    name <- cl[[1]]
+    a <- cl[-1]
+    f <- get(paste0("sas_f_", name), ns)
+    one <- tryCatch(
+      with_rt(rlang::exec(sas_rt_fcall, name, f, !!!a, .at = c(4L, 9L))),
+      error = function(e) class(e)[1]
+    )
+    gen <- tryCatch(
+      with_rt(rlang::exec(sas_rt_fcall, name, f, !!!lapply(a, rep, 2L), .at = c(4L, 9L))),
+      error = function(e) class(e)[1]
+    )
+    info <- paste(name, paste(format(a), collapse = ", "))
+    if (is.character(gen) && length(gen) == 1L && !is.list(gen)) {
+      expect_identical(one, gen, info = info)
+      next
+    }
+    expect_identical(one$value, gen$value[1], info = info)
+    expect_identical(one$err, gen$err, info = info)
+    expect_identical(one$noted, gen$noted, info = info)
+  }
+  expect_identical(sas_rt_fcall("mod", sas_f_mod, 7, 3, .at = c(1L, 1L)), 1)
+})
+
+test_that("dom_or() of one code each gives the first code that is not ok", {
+  dom_or <- sasonr:::dom_or
+  expect_identical(dom_or(), "ok")
+  expect_identical(dom_or("ok", "ok"), "ok")
+  expect_identical(dom_or("ok", "math"), "math")
+  expect_identical(dom_or("inv", "math"), "inv")
+  expect_identical(dom_or("ok", NA_character_, "inv"), NA_character_)
+  # vectors: row by row, as before
+  expect_identical(dom_or(c("ok", "inv"), "math"), c("math", "inv"))
+})
+

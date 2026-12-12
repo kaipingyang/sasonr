@@ -444,6 +444,10 @@ chr_cmp <- function(a, b) {
 }
 
 chr_cmp1 <- function(a, b) {
+  # the same bytes (two plain ASCII values)
+  if (a == b) {
+    return(0L)
+  }
   ra <- charToRaw(a)
   rb <- charToRaw(b)
   na <- length(ra)
