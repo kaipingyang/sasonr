@@ -553,6 +553,9 @@ err_recover_step <- function(eng, text, e = NULL) {
       tr <- eng$steps[[length(eng$steps)]]
       return(list(kind = "proc", outputs = tr$meta, syntax_check = TRUE, step = step))
     }
+    if (step$name == "compare") {
+      return(list(kind = "proc", outputs = list(), syntax_check = FALSE, step = step))
+    }
     if (step$name %in% c("means", "summary", "freq")) {
       # the output data sets (OUTPUT OUT=, TABLES / OUT=) a stopped PROC MEANS,
       # SUMMARY or FREQ leaves in WORK are not implemented
@@ -832,6 +835,10 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
         ")"
       )
     )
+  } else if (identical(rec$kind, "proc") && identical(rec$step$name, "compare")) {
+    # a PROC COMPARE stopped by "No matching variables" leaves SYSERR and
+    # SYSCC both 2000
+    err_set_macro(eng, syserr = 2000, syscc = 2000)
   } else {
     err_set_macro(eng, syserr = 1012, syscc = if (identical(rec$kind, "proc")) 3000 else 1012)
   }

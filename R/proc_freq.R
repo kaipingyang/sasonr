@@ -4215,6 +4215,8 @@ freq_stats_listing <- function(
       hdr,
       "",
       "Row or column sum zero. No statistics computed for this table.",
+      # two blanks before the Sample Size line (part02_merged 479-482)
+      "",
       "",
       freq_sample_size(st)
     )
@@ -4845,7 +4847,12 @@ freq_sample_size <- function(st) {
   if (isTRUE(st$nmiss > 0)) {
     out <- c(out, paste0("Frequency Missing = ", freq_num(st$nmiss)))
     pct <- st$nmiss / (st$n + st$nmiss) * 100
-    if (pct >= 20) out <- c(out, sprintf("WARNING: %.0f%% of the data are missing.", pct))
+    if (pct >= 20) {
+      # one blank BEFORE the WARNING and none after: the page mark that follows
+      # already supplies the three blanks the reference shows
+      # (part02_merged 280-286)
+      return(c(out, "", sprintf("WARNING: %.0f%% of the data are missing.", pct)))
+    }
   }
   c(out, "")
 }

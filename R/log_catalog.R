@@ -77,6 +77,20 @@ log_catalog <- list(
     "note",
     "NOTE: CALL EXECUTE routine executed successfully, but no SAS statements were generated."
   ),
+  compare.not_in = log_msg(
+    "warning",
+    "WARNING: The following <n> variables are not in WORK.<name>: <vars>.",
+    wrap = "linesize"
+  ),
+  compare.no_match = log_msg(
+    "error",
+    "ERROR: No matching variables were found in the comparison dataset WORK.<name>.",
+    wrap = "linesize"
+  ),
+  compare.partial = log_msg(
+    "note",
+    "NOTE: Values for only <n> of the variables will be compared."
+  ),
   step.stopped = log_msg(
     "note",
     "NOTE: sasonr stopped processing this step because of errors.",

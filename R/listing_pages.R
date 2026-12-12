@@ -78,8 +78,15 @@ lst_paginate <- function(lst, o, first, line = NULL) {
     if (isTRUE(o$center)) {
       p <- lst_center(p, o$linesize)
     }
+    # a page that ends on a NOTE gets one more blank before the next page
+    # (4 blanks where a page ending on a table rule has 3).  A WARNING does
+    # not: a page ending on a WARNING line gets only the page mark's three
+    # blanks, so the two are not interchangeable.
+    last_txt <- as.character(p)[nzchar(trimws(as.character(p)))]
+    note_end <- length(last_txt) > 0L &&
+      grepl("^(NOTE|ERROR)( [0-9]+-[0-9]+)?:", last_txt[length(last_txt)])
     out[[n_out + 1L]] <<- lst_page_mark(o$formdlim, o$linesize, first && n_out == 0L)
-    out[[n_out + 2L]] <<- as.character(p)
+    out[[n_out + 2L]] <<- if (note_end) c(as.character(p), "") else as.character(p)
     n_out <<- n_out + 2L
   }
   for (k in seq_along(x)) {

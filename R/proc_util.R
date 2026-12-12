@@ -39,6 +39,21 @@ proc_parse_body <- function(p, pname, handler, run_ends = TRUE) {
       titles <- c(titles, list(parse_global_stmt(p)))
       next
     }
+    # A global ODS statement inside a PROC step is accepted (for example
+    # "tables g; ods output OneWayFreqs=ow; run;"), so it is not a syntax
+    # error.  The ODS OUTPUT writer for these procedures is not implemented
+    # yet, so it stays fail loud rather than being dropped silently.
+    if (low == "ods") {
+      abort_unsupported(
+        paste0(
+          toupper(paste(vapply(seq_len(2L), function(i) tk_val(p, i - 1L), ""), collapse = " ")),
+          " inside a PROC ",
+          toupper(pname),
+          " step (accepted there; the ODS OUTPUT data sets of this procedure are not implemented yet)"
+        ),
+        sline
+      )
+    }
     start <- p$pos
     s <- handler(p, low, sline)
     # the text after the keyword (the R call of the step, proc_api.R)
