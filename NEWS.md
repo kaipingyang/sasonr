@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9004
+
 * PROC COMPARE without `MAXPRINT=` printed every unequal value. It now stops
   with an error when a variable has more than 50 unequal values or the
   comparison more than 500 (the documented default limits), until the output
