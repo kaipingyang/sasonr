@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 870" width="860" height="870" role="img" aria-labelledby="arch-title arch-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title id="arch-title">The architecture of sasonr</title>
+  <desc id="arch-desc">A SAS program passes through the front end (macro processor, lexer, parser, abstract syntax tree), then the translation (analysis and intermediate representation, then DATA step code at levels L1, L2 or L3, PROC SQL on DuckDB, or a procedure computed in R). The engine runs the generated code and the step layer finishes every step: it takes a snapshot of the session, runs the procedure form, merges the result object into the session and writes the log, the listing and the ODS output. The session holds WORK, column attributes, macro symbols, options, titles, the format catalog and the ODS destinations. The outputs are the log, the listing, the HTML and RTF documents and the data sets.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3d4450"/>
+    </marker>
+    <style>
+      .band-label { font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+      .box { fill: #ffffff; stroke-width: 1.6; }
+      .title { font-size: 14.5px; font-weight: 700; text-anchor: middle; }
+      .body { font-size: 13px; fill: #22262e; text-anchor: middle; }
+      .note { font-size: 13px; fill: #22262e; }
+      .flow { fill: none; stroke: #3d4450; stroke-width: 1.6; }
+      .fe { stroke: #2b6cb0; } .fe-t { fill: #1c4f8a; }
+      .tr { stroke: #2f7d4f; } .tr-t { fill: #1f5c39; }
+      .ex { stroke: #b06a12; } .ex-t { fill: #7d4a0b; }
+      .se { stroke: #6b46c1; } .se-t { fill: #4c2f91; }
+      .ou { stroke: #4a5568; } .ou-t { fill: #2d3440; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="860" height="870" fill="#ffffff"/>
+
+  <!-- input -->
+  <rect x="104" y="12" width="160" height="36" rx="18" fill="#ffffff" stroke="#3d4450" stroke-width="1.6"/>
+  <text x="184" y="35" class="title" fill="#22262e">SAS program</text>
+
+  <!-- 1 front end -->
+  <rect x="20" y="66" width="610" height="150" rx="10" fill="#eef5fc" stroke="#2b6cb0" stroke-width="1"/>
+  <text x="32" y="88" class="band-label fe-t">FRONT END</text>
+
+  <rect x="32" y="104" width="134" height="76" rx="6" class="box fe"/>
+  <text x="99" y="127" class="title fe-t">Macros</text>
+  <text x="99" y="147" class="body">%LET, %IF, %DO</text>
+  <text x="99" y="166" class="body">&amp;x, %macro calls</text>
+
+  <rect x="182" y="104" width="134" height="76" rx="6" class="box fe"/>
+  <text x="249" y="127" class="title fe-t">Lexer</text>
+  <text x="249" y="147" class="body">state machine</text>
+  <text x="249" y="166" class="body">tokens, positions</text>
+
+  <rect x="332" y="104" width="134" height="76" rx="6" class="box fe"/>
+  <text x="399" y="127" class="title fe-t">Parser</text>
+  <text x="399" y="147" class="body">recursive descent</text>
+  <text x="399" y="166" class="body">Pratt expressions</text>
+
+  <rect x="482" y="104" width="134" height="76" rx="6" class="box fe"/>
+  <text x="549" y="127" class="title fe-t">Syntax tree</text>
+  <text x="549" y="147" class="body">one per step</text>
+  <text x="549" y="166" class="body">sas_check()</text>
+
+
+  <text x="32" y="203" class="note">Expansion and execution interleave (CALL SYMPUTX, INTO:)</text>
+
+  <!-- 2 translation -->
+  <rect x="20" y="236" width="610" height="200" rx="10" fill="#eef8f1" stroke="#2f7d4f" stroke-width="1"/>
+  <text x="32" y="258" class="band-label tr-t">TRANSLATION</text>
+
+  <rect x="32" y="268" width="586" height="52" rx="6" class="box tr"/>
+  <text x="325" y="289" class="title tr-t">Analysis and intermediate representation</text>
+  <text x="325" y="309" class="body">types and lengths, declarations in slots, control-flow graph</text>
+
+
+  <rect x="32" y="342" width="184" height="80" rx="6" class="box tr"/>
+  <text x="124" y="365" class="title tr-t">DATA step</text>
+  <text x="124" y="386" class="body">L1, L2: dplyr pipelines</text>
+  <text x="124" y="406" class="body">L3: row loop (PDV)</text>
+
+  <rect x="233" y="342" width="184" height="80" rx="6" class="box tr"/>
+  <text x="325" y="365" class="title tr-t">PROC SQL</text>
+  <text x="325" y="386" class="body">own SQL parser</text>
+  <text x="325" y="406" class="body">DuckDB back end</text>
+
+  <rect x="434" y="342" width="184" height="80" rx="6" class="box tr"/>
+  <text x="526" y="365" class="title tr-t">Procedures</text>
+  <text x="526" y="386" class="body">procedure registry</text>
+  <text x="526" y="406" class="body">computation in R</text>
+
+  <!-- generated code to the engine -->
+
+  <!-- 3 execution -->
+  <rect x="20" y="458" width="610" height="248" rx="10" fill="#fdf5e8" stroke="#b06a12" stroke-width="1"/>
+  <text x="32" y="490" class="band-label ex-t">EXECUTION</text>
+
+  <rect x="32" y="520" width="268" height="66" rx="6" class="box ex"/>
+  <text x="166" y="542" class="title ex-t">Engine</text>
+  <text x="166" y="562" class="body">runs the generated code with</text>
+  <text x="166" y="579" class="body">sas_f_*() and run-time helpers</text>
+
+  <rect x="350" y="520" width="268" height="66" rx="6" class="box ex"/>
+  <text x="484" y="542" class="title ex-t">Step layer</text>
+  <text x="484" y="562" class="body">snapshot, compute, merge, close</text>
+  <text x="484" y="579" class="body">sas_run(), sas_proc_step()</text>
+
+
+
+  <rect x="32" y="628" width="268" height="66" rx="6" class="box ex"/>
+  <text x="166" y="650" class="title ex-t">Procedure form</text>
+  <text x="166" y="670" class="body">sas_proc_means(df, ...)</text>
+  <text x="166" y="687" class="body">.settings = sas_settings()</text>
+
+  <rect x="350" y="628" width="268" height="66" rx="6" class="box ex"/>
+  <text x="484" y="650" class="title ex-t">Result object</text>
+  <text x="484" y="670" class="body">log, listing, tables, out</text>
+  <text x="484" y="687" class="body">printed when asked for</text>
+
+
+  <!-- session -->
+  <rect x="650" y="66" width="190" height="640" rx="10" fill="#f4effc" stroke="#6b46c1" stroke-width="1"/>
+  <text x="664" y="88" class="band-label se-t">SESSION</text>
+  <rect x="662" y="104" width="166" height="590" rx="6" class="box se"/>
+  <text x="745" y="127" class="title se-t">SasSession (R6)</text>
+  <g class="body" text-anchor="start">
+    <text x="676" y="160" style="text-anchor:start">WORK data sets</text>
+    <text x="676" y="186" style="text-anchor:start">column attributes</text>
+    <text x="676" y="212" style="text-anchor:start">macro symbols</text>
+    <text x="676" y="238" style="text-anchor:start">macro definitions</text>
+    <text x="676" y="264" style="text-anchor:start">system options</text>
+    <text x="676" y="290" style="text-anchor:start">TITLE lines</text>
+    <text x="676" y="316" style="text-anchor:start">format catalog</text>
+    <text x="676" y="342" style="text-anchor:start">ODS destinations</text>
+    <text x="676" y="368" style="text-anchor:start">ODS OUTPUT requests</text>
+    <text x="676" y="394" style="text-anchor:start">filerefs, librefs</text>
+    <text x="676" y="420" style="text-anchor:start">_LAST_</text>
+    <text x="676" y="446" style="text-anchor:start">syntax-check mode</text>
+    <text x="676" y="472" style="text-anchor:start">log and listing</text>
+    <text x="676" y="490" style="text-anchor:start">of all submissions</text>
+    <text x="676" y="516" style="text-anchor:start">DuckDB connection</text>
+    <text x="676" y="664" style="text-anchor:start;font-style:italic">kept from one step</text>
+    <text x="676" y="682" style="text-anchor:start;font-style:italic">to the next</text>
+  </g>
+
+  <!-- to the outputs -->
+
+  <!-- 4 output -->
+  <rect x="20" y="734" width="820" height="124" rx="10" fill="#f1f3f6" stroke="#4a5568" stroke-width="1"/>
+  <text x="32" y="756" class="band-label ou-t">OUTPUT</text>
+
+  <rect x="32" y="764" width="148" height="80" rx="6" class="box ou"/>
+  <text x="106" y="787" class="title ou-t">Log</text>
+  <text x="106" y="808" class="body">NOTEs, WARNINGs</text>
+  <text x="106" y="828" class="body">and ERRORs</text>
+
+  <rect x="194" y="764" width="148" height="80" rx="6" class="box ou"/>
+  <text x="268" y="787" class="title ou-t">Listing</text>
+  <text x="268" y="808" class="body">text output of</text>
+  <text x="268" y="828" class="body">the procedures</text>
+
+  <rect x="356" y="764" width="148" height="80" rx="6" class="box ou"/>
+  <text x="430" y="787" class="title ou-t">HTML</text>
+  <text x="430" y="808" class="body">in the viewer</text>
+  <text x="430" y="828" class="body">or in a file</text>
+
+  <rect x="518" y="764" width="148" height="80" rx="6" class="box ou"/>
+  <text x="592" y="787" class="title ou-t">RTF</text>
+  <text x="592" y="808" class="body">ODS RTF FILE=</text>
+  <text x="592" y="828" class="body">documents</text>
+
+  <rect x="680" y="764" width="148" height="80" rx="6" class="box ou"/>
+  <text x="754" y="787" class="title ou-t">Data sets</text>
+  <text x="754" y="808" class="body">WORK, OUT=,</text>
+  <text x="754" y="828" class="body">ODS OUTPUT</text>
+  <!-- arrows and their labels, drawn last -->
+  <path class="flow" d="M 140 48 L 140 102" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 166 142 L 180 142" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 316 142 L 330 142" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 466 142 L 480 142" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 549 180 L 549 266" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 124 320 L 124 340" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 325 320 L 325 340" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 526 320 L 526 340" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 124 422 L 124 450 M 325 422 L 325 450 M 526 422 L 526 450 M 124 450 L 526 450"/>
+  <path class="flow" d="M 166 450 L 166 518" marker-end="url(#arrow)"/>
+  <text x="176" y="503" class="note">generated R code</text>
+  <path class="flow" d="M 300 553 L 348 553" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 380 586 L 380 602 L 166 602 L 166 626" marker-end="url(#arrow)"/>
+  <text x="272" y="620" class="note" text-anchor="middle">settings snapshot</text>
+  <path class="flow" d="M 588 628 L 588 588" marker-end="url(#arrow)"/>
+  <text x="580" y="614" class="note" text-anchor="end">merge</text>
+  <path class="flow" d="M 300 661 L 348 661" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 620 553 L 660 553" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 484 694 L 484 722 M 745 694 L 745 722 M 106 722 L 754 722"/>
+  <path class="flow" d="M 106 722 L 106 762" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 268 722 L 268 762" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 430 722 L 430 762" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 592 722 L 592 762" marker-end="url(#arrow)"/>
+  <path class="flow" d="M 754 722 L 754 762" marker-end="url(#arrow)"/>
+</svg>
