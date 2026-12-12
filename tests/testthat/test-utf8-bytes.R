@@ -468,15 +468,24 @@ test_that("ANY* and NOT* follow the class of every tabulated character", {
     digit = "digit",
     print = "print"
   )
-  for (i in seq_len(nrow(tab))) {
-    ch <- intToUtf8(tab$cp[i])
-    for (col in names(fns)) {
-      any_f <- getExportedValue("sasonr", paste0("sas_f_any", fns[[col]]))
-      not_f <- getExportedValue("sasonr", paste0("sas_f_not", fns[[col]]))
-      info <- sprintf("U+%04X %s", tab$cp[i], col)
-      expect_identical(lenient(any_f(ch)), as.numeric(tab[[col]][i]), info = info)
-      expect_identical(lenient(not_f(ch)), as.numeric(1 - tab[[col]][i]), info = info)
-    }
+  # one call per character (the one-value path), one expectation per class
+  chs <- intToUtf8(tab$cp, multiple = TRUE)
+  cps <- sprintf("U+%04X", tab$cp)
+  for (col in names(fns)) {
+    any_f <- getExportedValue("sasonr", paste0("sas_f_any", fns[[col]]))
+    not_f <- getExportedValue("sasonr", paste0("sas_f_not", fns[[col]]))
+    got_any <- vapply(chs, function(ch) lenient(any_f(ch)), 0, USE.NAMES = FALSE)
+    got_not <- vapply(chs, function(ch) lenient(not_f(ch)), 0, USE.NAMES = FALSE)
+    expect_identical(
+      stats::setNames(got_any, cps),
+      stats::setNames(as.numeric(tab[[col]]), cps),
+      info = col
+    )
+    expect_identical(
+      stats::setNames(got_not, cps),
+      stats::setNames(as.numeric(1 - tab[[col]]), cps),
+      info = col
+    )
   }
   expect_identical(nrow(tab), 101L)
   # the multiplication sign is neither a letter nor punctuation; the micro sign is a lower case letter

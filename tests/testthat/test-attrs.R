@@ -240,6 +240,7 @@ test_that("T4: the format text round trip is the identity for every registry for
     system.file("registry", "formats.csv", package = "sasonr"),
     stringsAsFactors = FALSE
   )
+  texts <- character()
   for (nm in unique(reg$name)) {
     base <- if (nm == "w.d") "" else nm
     for (suffix in c(".", "12.", "10.2", ".3")) {
@@ -249,16 +250,19 @@ test_that("T4: the format text round trip is the identity for every registry for
       if (base == "$" && suffix %in% c(".", ".3")) {
         next
       }
-      f <- sas_fmt_text(paste0(base, suffix))
-      expect_identical(sas_fmt_text(toupper(f$text)), f, label = paste0(base, suffix))
-      col <- if (f$char) "a" else 1
-      expect_identical(
-        col_attrs_get(col_attrs_set(col, list(format = f)))$format,
-        f,
-        label = paste0(base, suffix)
-      )
+      texts <- c(texts, paste0(base, suffix))
     }
   }
+  # every text parsed once; both round trips compared once over all texts
+  fs <- stats::setNames(lapply(texts, sas_fmt_text), texts)
+  expect_identical(lapply(fs, function(f) sas_fmt_text(toupper(f$text))), fs)
+  expect_identical(
+    lapply(fs, function(f) {
+      col <- if (f$char) "a" else 1
+      col_attrs_get(col_attrs_set(col, list(format = f)))$format
+    }),
+    fs
+  )
 })
 
 test_that("T4: a width-only format text reads as the width", {

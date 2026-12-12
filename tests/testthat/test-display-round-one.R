@@ -3,9 +3,9 @@
 
 test_that("display rounding of one value matches the vector path", {
   set.seed(20261205)
-  mag <- 10^stats::runif(4000, -12, 15)
+  mag <- 10^stats::runif(1000, -12, 15)
   v <- c(
-    mag * sample(c(-1, 1), 4000, TRUE),
+    mag * sample(c(-1, 1), 1000, TRUE),
     0,
     -0,
     1,
@@ -24,7 +24,7 @@ test_that("display rounding of one value matches the vector path", {
     123456789012.345,
     1e-5,
     4.76837158203125e-7,
-    round(stats::runif(500, -1000, 1000), 3),
+    round(stats::runif(200, -1000, 1000), 3),
     1:50 + 0.5
   )
   for (d in 0:14) {

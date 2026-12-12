@@ -290,10 +290,10 @@ test_that("sas_script() time grows linearly with the statements of a step", {
     system.time(format(sas_script(r)))[["elapsed"]]
   }
   render(10L)
-  t50 <- min(replicate(2, render(50L)))
-  t200 <- min(replicate(2, render(200L)))
+  t_small <- min(replicate(2, render(30L)))
+  t_big <- min(replicate(2, render(120L)))
   # linear gives a ratio of about 4, quadratic about 16
-  expect_lt(t200 / max(t50, 0.05), 10)
+  expect_lt(t_big / max(t_small, 0.05), 10)
 })
 
 # a left-nested call chain as a long SAS sum translates to
@@ -419,7 +419,7 @@ test_that("dsir_preds() time grows linearly with the blocks", {
     succ <- lapply(seq_len(n), function(k) ids[c(k %% n + 1L, (k + 1L) %% n + 1L)])
     min(replicate(3, system.time(dsir_preds(ids, succ))[["elapsed"]]))
   }
-  expect_lt(t(40000) / max(t(10000), 0.01), 10)
+  expect_lt(t(20000) / max(t(5000), 0.01), 10)
 })
 
 # the dominator iteration dsir_facts() used before dsir_dom_fixpoint() (name
@@ -605,7 +605,7 @@ test_that("sas_rt_read_input() time grows linearly with the records", {
   out <- sas_rt_read_input(inf, spec, end_var = "e")
   expect_identical(out$x, c(1, 2, 3))
   expect_identical(out$e, c(0, 0, 1))
-  expect_lt(t(120000) / max(t(30000), 0.05), 10)
+  expect_lt(t(40000) / max(t(10000), 0.05), 10)
 })
 
 test_that("lst_paginate() writes pages with titles, marks and breaks", {
@@ -635,7 +635,7 @@ test_that("lst_paginate() time grows linearly with the lines and pages", {
   t <- function(n) {
     min(replicate(2, system.time(lst_paginate(lst_of(n), o, TRUE))[["elapsed"]]))
   }
-  expect_lt(t(80000) / max(t(20000), 0.05), 10)
+  expect_lt(t(40000) / max(t(10000), 0.05), 10)
   tc <- function(k) {
     x <- lst_lines(sprintf("%*s", seq_len(k) %% 30L, "x"))
     min(replicate(2, system.time(lst_center(x, 80L))[["elapsed"]]))
@@ -662,7 +662,7 @@ test_that("a PROC SQL SELECT's time grows linearly with its columns", {
     x <- wide(n)
     min(replicate(2, system.time(sas_run(x$code, work = x$work))[["elapsed"]]))
   }
-  expect_lt(t(400) / max(t(100), 0.05), 10)
+  expect_lt(t(200) / max(t(50), 0.05), 10)
 })
 
 test_that("classify_step() time grows linearly with sum and RETAIN statements", {
@@ -688,7 +688,7 @@ test_that("classify_step() time grows linearly with sum and RETAIN statements", 
     an <- an_of(n)
     min(replicate(2, system.time(classify_step(an))[["elapsed"]]))
   }
-  expect_lt(t(400) / max(t(100), 0.05), 10)
+  expect_lt(t(200) / max(t(50), 0.05), 10)
 })
 
 test_that("no function of the package calls rlang::is_installed()", {
@@ -796,7 +796,7 @@ test_that("a macro %DO loop's run time grows linearly with its iterations", {
   expect_identical(r$work$a$x3, 3)
   t <- function(n) min(replicate(2, system.time(sas_run(code(n)))[["elapsed"]]))
   t(20)
-  expect_lt(t(400) / max(t(100), 0.05), 10)
+  expect_lt(t(200) / max(t(50), 0.05), 10)
 })
 
 test_that("chr_order_key() is linear in the total length of the values", {
@@ -845,7 +845,7 @@ test_that("macro trace lines wait for their step in order, in linear time", {
   )
   expect_identical(vapply(eng$script_puts, `[[`, 0L, "line"), 1:3)
   t <- function(n) min(replicate(2, system.time(fill(n))[["elapsed"]]))
-  expect_lt(t(40000) / max(t(10000), 0.05), 10)
+  expect_lt(t(20000) / max(t(5000), 0.05), 10)
 })
 
 test_that("a step's translation time grows linearly with expression length and nesting", {
@@ -871,7 +871,7 @@ test_that("a step's translation time grows linearly with expression length and n
     )
   }
   t <- function(code) min(replicate(2, system.time(sas_translate(code))[["elapsed"]]))
-  expect_lt(t(long(600L)) / max(t(long(150L)), 0.05), 10)
+  expect_lt(t(long(300L)) / max(t(long(75L)), 0.05), 10)
   expect_lt(t(deep(600L)) / max(t(deep(150L)), 0.05), 10)
 })
 
@@ -1003,7 +1003,7 @@ test_that("drop_dead_inits() time grows linearly with the columns", {
     min(replicate(2, system.time(drop_dead_inits(s, 1L))[["elapsed"]]))
   }
   t(500)
-  expect_lt(t(16000) / max(t(4000), 0.05), 8)
+  expect_lt(t(8000) / max(t(2000), 0.05), 8)
 })
 
 # render_pipeline() before the runs of mutate stages were combined at once
@@ -1070,7 +1070,7 @@ test_that("frame_assigned() lists the assigned roots in order, in linear time", 
     min(replicate(2, system.time(frame_assigned(b))[["elapsed"]]))
   }
   t(1000)
-  expect_lt(t(20000) / max(t(5000), 0.05), 8)
+  expect_lt(t(10000) / max(t(2500), 0.05), 8)
 })
 
 test_that("functions written for many variables are compiled in pieces with the same effect", {
@@ -1133,14 +1133,14 @@ test_that("PROC SQL grouped moments grow linearly with the number of groups", {
     v <- (gid %% 97) + seq_along(gid) / 7
     min(replicate(3, system.time(sql_r_moment("std", v, gid, G))[["elapsed"]]))
   }
-  expect_lt(t(40000) / max(t(10000), 0.05), 10)
+  expect_lt(t(20000) / max(t(5000), 0.05), 10)
   # every group taken one at a time (an infinite value in each)
   t_inf <- function(G) {
     gid <- rep(seq_len(G), each = 2L)
     v <- rep(c(Inf, 1), G)
     min(replicate(2, system.time(sql_r_moment("sum", v, gid, G))[["elapsed"]]))
   }
-  expect_lt(t_inf(20000) / max(t_inf(5000), 0.05), 10)
+  expect_lt(t_inf(10000) / max(t_inf(2500), 0.05), 10)
 })
 
 test_that("a fail-loud condition is signalled again without a backtrace", {

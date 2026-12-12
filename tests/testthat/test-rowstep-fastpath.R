@@ -13,15 +13,20 @@ test_that("comparisons of two numbers agree with the general branch", {
   )
   for (nm in names(ops)) {
     f <- get(nm, asNamespace("sasonr"))
+    # every pair: the one-value form, the vector form (general branch) and the
+    # sign of sas_cmp(), collected and compared once per operator
+    one <- gen <- ref <- numeric()
+    lab <- character()
     for (a in vals) {
       for (b in vals) {
-        one <- f(a, b)
-        # the vector form takes the general branch
-        gen <- f(c(a, a), c(b, b))[1]
-        expect_identical(one, gen, info = paste(nm, format(a), format(b)))
-        expect_identical(one, as.numeric(ops[[nm]](sasonr:::sas_cmp(c(a, a), c(b, b))[1], 0L)))
+        one <- c(one, f(a, b))
+        gen <- c(gen, f(c(a, a), c(b, b))[1])
+        ref <- c(ref, as.numeric(ops[[nm]](sasonr:::sas_cmp(c(a, a), c(b, b))[1], 0L)))
+        lab <- c(lab, paste(format(a), format(b)))
       }
     }
+    expect_identical(stats::setNames(one, lab), stats::setNames(gen, lab), info = nm)
+    expect_identical(stats::setNames(one, lab), stats::setNames(ref, lab), info = nm)
   }
 })
 

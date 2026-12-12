@@ -102,15 +102,21 @@ test_that("registry lookups give the results of a scan of the registry", {
     c(as.numeric(r$sas_minarg[1]), suppressWarnings(as.numeric(r$sas_maxarg[1])))
   }
   names_f <- c(fns$name, tolower(fns$name[1:5]), "NOSUCHFN", "")
-  for (nm in names_f) {
-    expect_identical(feature_status("function", nm), scan_status("function", nm))
-    expect_identical(feature_contexts(nm), scan_contexts(nm))
-    expect_identical(registry_arg_counts(nm), scan_counts(nm))
-  }
+  # every name looked up, compared once per lookup function
+  each <- function(nms, f) stats::setNames(lapply(nms, f), nms)
+  expect_identical(
+    each(names_f, function(nm) feature_status("function", nm)),
+    each(names_f, function(nm) scan_status("function", nm))
+  )
+  expect_identical(each(names_f, feature_contexts), each(names_f, scan_contexts))
+  expect_identical(each(names_f, registry_arg_counts), each(names_f, scan_counts))
+  names_fmt <- c(fmts$name, tolower(fmts$name[1:5]), "NOSUCHFMT")
   for (kind in c("format", "informat")) {
-    for (nm in c(fmts$name, tolower(fmts$name[1:5]), "NOSUCHFMT")) {
-      expect_identical(feature_status(kind, nm), scan_status(kind, nm))
-    }
+    expect_identical(
+      each(names_fmt, function(nm) feature_status(kind, nm)),
+      each(names_fmt, function(nm) scan_status(kind, nm)),
+      info = kind
+    )
   }
 })
 

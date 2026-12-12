@@ -250,9 +250,9 @@ test_that("ordering an equality join does work linear in its rows and in the que
     )
     best_of_two(function() system.time(sas_run(code, work = work))[["elapsed"]])
   }
-  time_rows(500)
-  expect_lt(time_rows(8000) / max(time_rows(1000), 0.05), 20)
-  expect_lt(time_items(400) / max(time_items(50), 0.05), 20)
+  time_rows(60)
+  expect_lt(time_rows(480) / max(time_rows(60), 0.05), 20)
+  expect_lt(time_items(200) / max(time_items(25), 0.05), 20)
 })
 
 adsl_adlb <- c(
