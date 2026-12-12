@@ -272,6 +272,7 @@ data a;
   y = input(s, 8.);
   z = input(s, ?? comma12.);
   k = input(s, date9.);
+  u = input(s, ? 8.);
   q = put(x, date9.);
 datalines;
 12.5        1.005
