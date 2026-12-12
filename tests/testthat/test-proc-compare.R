@@ -156,19 +156,19 @@ test_that("PROC COMPARE fails loud on what is not implemented", {
     b <- data.frame(id = 1:2, x = c(1, 9))
     compare_kernel(a, b, ...)
   }
-  # BY and an output data set
-  expect_error(
-    sas_run(paste(
-      "data a; input g $ x; datalines;",
-      "a 1",
-      "b 2",
-      ";",
-      "run;",
-      "proc compare base=a compare=a out=o; by g; run;",
-      sep = "\n"
-    )),
-    class = "sasonr_unsupported"
-  )
+  # BY with an output data set is implemented: every group's rows are written,
+  # in group order, and the BY variable comes before the ID variables
+  r <- sas_run(paste(
+    "data a; input g $ x; datalines;",
+    "a 1",
+    "b 2",
+    ";",
+    "run;",
+    "proc compare base=a compare=a out=o; by g; run;",
+    sep = "\n"
+  ))
+  expect_identical(names(r$work$o), c("_TYPE_", "_OBS_", "g", "x"))
+  expect_identical(nrow(r$work$o), 2L)
   # a duplicate ID warns and the first observation takes part
   d <- data.frame(id = c(1, 1), x = c(1, 2))
   dup <- compare_kernel(d, d, id = "id")
@@ -420,8 +420,9 @@ test_that("Observation Summary configurations that are not implemented fail loud
   expect_error(run("1 10\n2 20", "1 10\n1 11\n2 20"), class = "sasonr_unsupported")
   # Match lines together with Unequal lines
   expect_error(run("1 10\n2 20\n3 30", "1 10\n2 25"), class = "sasonr_unsupported")
-  # a COMPARE value below the BASE value
-  expect_error(run("1 10\n2 20", "1 10\n2 15"), class = "sasonr_unsupported")
+  # a COMPARE value below the BASE value prints with its sign
+  r <- run("1 10\n2 20", "1 10\n2 15")
+  expect_true(any(grepl("-5.0000", r$listing, fixed = TRUE)))
 })
 
 test_that("the OUTSTATS= data set labels its columns", {
@@ -495,4 +496,92 @@ test_that("more differences than the default MAXPRINT limits fail loud", {
   work$b$x[11:60] <- work$a$x[11:60]
   r <- sas_run("proc compare base=a compare=b; id id; run;", work = work)
   expect_true(any(grepl("Base Value|Base", r$listing)))
+})
+
+test_that("the kernel keeps every difference in one table, by variable then observation", {
+  a <- data.frame(
+    id = 1:5,
+    x = c(1, NA, 3, 0, sas_missing(".A")),
+    s = c("a", "b ", NA, "", "e"),
+    stringsAsFactors = FALSE
+  )
+  b <- data.frame(
+    id = 1:5,
+    x = c(2, NA, 3, 4, sas_missing(".B")),
+    s = c("z", "b", NA, "q", "e  "),
+    stringsAsFactors = FALSE
+  )
+  r <- compare_kernel(a, b, id = "id")
+  d <- r$diffs
+  expect_identical(d$var, c(1L, 1L, 1L, 2L, 2L))
+  expect_identical(d$obs, c(1L, 4L, 5L, 1L, 4L))
+  expect_identical(d$nb[1:2], c(1, 0))
+  expect_identical(d$cc[4:5], c("z", "q"))
+  expect_identical(r$ndiff, c(3L, 2L))
+  expect_identical(r$missdiff, c(1L, 1L))
+  expect_identical(r$maxdiff, c(4, 0))
+  expect_identical(r$unequal, c(TRUE, FALSE, FALSE, TRUE, TRUE))
+  # a criterion counts the values not exactly equal and the largest ratio
+  p <- compare_kernel(a, b, id = "id", var = "x", method = "percent", criterion = 50)
+  expect_identical(p$total_exact, 3L)
+  expect_identical(p$max_criterion, 100)
+  expect_identical(p$total_unequal, 3L)
+})
+
+test_that("the OUT= character mask compares character by character", {
+  expect_identical(
+    compare_char_mask(c("apple   ", "ab"), c("apricot ", "ab"), c(8L, 2L)),
+    c("..XXXXX.", "..")
+  )
+  expect_identical(compare_char_mask("", "", 0L), "")
+})
+
+test_that("a ._ value in the value table fails loud", {
+  code <- "data b; x = 1; run;\ndata c; x = ._; run;\nproc compare base=b compare=c; run;"
+  expect_error(sas_run(code), class = "sasonr_unsupported")
+})
+
+test_that("the comparison kernel is linear in the number of observations", {
+  skip_if_not_perf()
+  mk <- function(n) {
+    set.seed(1)
+    d <- data.frame(id = seq_len(n))
+    for (j in 1:10) {
+      d[[paste0("x", j)]] <- round(stats::rnorm(n), 1)
+    }
+    d$s <- sample(c("a", "b", "c"), n, TRUE)
+    e <- d
+    k <- sample.int(n, n %/% 10)
+    e$x1[k] <- e$x1[k] + 1
+    e$s[k] <- "z"
+    list(d, e)
+  }
+  t_of <- function(n) {
+    x <- mk(n)
+    system.time(
+      for (i in 1:3) {
+        compare_kernel(x[[1]], x[[2]], id = "id")
+      }
+    )[["elapsed"]]
+  }
+  t_of(1000)
+  expect_lt(t_of(40000) / max(t_of(5000), 0.01), 16)
+})
+
+test_that("MAXPRINT= and the default limits apply under BY and fail loud when reached", {
+  prog <- function(opt, n) {
+    paste(
+      "data b; do g=1 to 2; do i=1 to 4; a=i; output; end; end; run;",
+      sprintf("data c; set b; if g = 1 and i <= %d then a=a+100; run;", n),
+      sprintf("proc compare base=b compare=c %s; by g; run;", opt),
+      sep = "\n"
+    )
+  }
+  # limits not reached: the listing is printed in each group
+  r <- sas_run(prog("maxprint=5", 2))
+  expect_true(any(grepl("Value Comparison Results", r$listing, fixed = TRUE)))
+  # a limit reached (3 differences of A in group 1)
+  expect_error(sas_run(prog("maxprint=2", 3)), class = "sasonr_unsupported")
+  # default limits (50 / 500) are not reached with 2 differences
+  expect_true(any(grepl("Value Comparison Results", sas_run(prog("", 1))$listing, fixed = TRUE)))
 })

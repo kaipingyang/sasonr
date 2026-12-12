@@ -421,22 +421,30 @@ test_that("sas_compare_options() has the options of the PROC COMPARE option pars
     sas_proc_step(s, sas_proc_compare(base = "base", compare = "comp", .settings = sas_settings())),
     "given by `sas_proc_step\\(\\)`"
   )
-  # data set options on COMPARE= fail loud in both forms
-  expect_error(
-    sas_proc_step(
-      s,
-      sas_proc_compare(base = "base", compare = sas_dataset("comp", keep = c(id, a)))
-    ),
-    class = "sasonr_unsupported"
+  # data set options on COMPARE= are implemented in both forms: with
+  # COMPARE=comp(where=(id=1)) against a 2-row BASE= there is one observation
+  # in common, one only in BASE=, and the rest are equal
+  res_keep <- sas_proc_step(
+    s,
+    sas_proc_compare(base = "base", compare = sas_dataset("comp", where = sas_expr("id = 1")))
+  )
+  lst <- cf_lst(sas_listing(res_keep))
+  expect_true("Number of Observations in Common: 1." %in% lst)
+  expect_true("Number of Observations in WORK.BASE but not in WORK.COMP: 3." %in% lst)
+  expect_true("Total Number of Observations Read from WORK.COMP: 1." %in% lst)
+  expect_true(
+    "NOTE: No unequal values were found. All values compared are exactly equal." %in% lst
   )
   # the BASE= data set as COMPARE= after its data set options
-  expect_error(
-    sas_proc_step(
-      s,
-      sas_proc_compare(base = sas_dataset("base", where = sas_expr("id > 1")), compare = "base")
-    ),
-    class = "sasonr_unsupported"
+  res_self <- sas_proc_step(
+    s,
+    sas_proc_compare(
+      base = sas_dataset("base", where = sas_expr("id > 1")),
+      compare = sas_dataset("base", where = sas_expr("id > 1"))
+    )
   )
+  lst2 <- cf_lst(sas_listing(res_self))
+  expect_true("Number of Observations in Common: 3." %in% lst2)
 })
 
 test_that("the procedure form names the data sets after the data frames' variables", {

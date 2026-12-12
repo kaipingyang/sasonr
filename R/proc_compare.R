@@ -76,7 +76,6 @@ parse_compare_options <- function(p, line, pname = "compare") {
             "briefsummary",
             "novalues",
             "listequalvar",
-            "fuzz",
             "nomissbase",
             "nomisscomp",
             "nomissing",
@@ -90,6 +89,19 @@ parse_compare_options <- function(p, line, pname = "compare") {
       }
       if (o == "criterion") {
         opts[[o]] <- as.numeric(parse_opt_number(p, oline, int = FALSE))
+        next
+      }
+      # FUZZ=number, "range 0-1, default 0" (procedures.md §2): numbers less
+      # than it print as 0 and differences less than it print blank
+      if (o == "fuzz") {
+        v <- as.numeric(parse_opt_number(p, oline, int = FALSE))
+        if (is.na(v) || v < 0 || v > 1) {
+          abort_syntax(
+            paste0("The parameter value ", v, " is not within the required range of 0 and 1."),
+            oline
+          )
+        }
+        opts[[o]] <- v
         next
       }
       if (o == "method") {
@@ -114,7 +126,11 @@ parse_compare_options <- function(p, line, pname = "compare") {
           "outdif",
           "outall",
           "outpercent",
-          "listall"
+          "listall",
+          "novalues",
+          "briefsummary",
+          "listequalvar",
+          "transpose"
         )
     ) {
       opts[[o]] <- TRUE
@@ -129,10 +145,6 @@ parse_compare_options <- function(p, line, pname = "compare") {
           "allvars",
           "allobs",
           "printall",
-          "transpose",
-          "briefsummary",
-          "novalues",
-          "listequalvar",
           "warning",
           "error",
           "note"
@@ -146,10 +158,6 @@ parse_compare_options <- function(p, line, pname = "compare") {
     # without COMPARE= SAS compares the data set with itself (VAR/WITH), and
     # without BASE= it uses _LAST_: not implemented, so not a syntax error either
     abort_unsupported("PROC COMPARE without BASE= or COMPARE=", line)
-  }
-  # (review) data set options on COMPARE= would have to apply to that read
-  if (length(opts[["compare"]][["options"]])) {
-    abort_unsupported("PROC COMPARE with data set options on COMPARE=", line)
   }
   opts
 }
@@ -179,10 +187,6 @@ compare_step_spec <- function(step, meta, last) {
   # the parser requires both data sets; the procedure and step forms check here
   if (is.null(o[["base"]]) || is.null(o[["compare"]])) {
     abort_unsupported("PROC COMPARE without BASE= or COMPARE=", line)
-  }
-  # (review) data set options on COMPARE= would have to apply to that read
-  if (length(o[["compare"]][["options"]])) {
-    abort_unsupported("PROC COMPARE with data set options on COMPARE=", line)
   }
   inp <- proc_input(step, meta, last)
   st <- inp$st
@@ -237,9 +241,15 @@ compare_step_spec <- function(step, meta, last) {
     criterion_given = !is.null(o[["criterion"]]),
     criterion = if (is.null(o[["criterion"]])) 1e-5 else o[["criterion"]],
     maxprint = o[["maxprint"]],
-    brief = isTRUE(o[["brief"]]),
+    # BRIEFSUMMARY produces the same listing as BRIEF, so it sets the same
+    # flag rather than a second path.
+    brief = isTRUE(o[["brief"]]) || isTRUE(o[["briefsummary"]]),
     nosummary = isTRUE(o[["nosummary"]]),
     listall = isTRUE(o[["listall"]]),
+    novalues = isTRUE(o[["novalues"]]),
+    fuzz = o[["fuzz"]] %||% 0,
+    listequalvar = isTRUE(o[["listequalvar"]]),
+    transpose = isTRUE(o[["transpose"]]),
     noprint = isTRUE(o[["noprint"]]),
     out = if (is.null(o[["out"]])) NULL else o[["out"]][["name"]],
     outstats = if (is.null(o[["outstats"]])) NULL else o[["outstats"]][["name"]],
@@ -251,7 +261,13 @@ compare_step_spec <- function(step, meta, last) {
     out_percent = isTRUE(o[["outpercent"]]),
     info = proc_var_info(st, inp$ds$out_names),
     meta_base = proc_meta(st, inp$ds$out_names),
-    meta_comp = proc_meta(cinp$st, cinp$ds$out_names)
+    meta_comp = proc_meta(cinp$st, cinp$ds$out_names),
+    # The Data Set Summary reports each data set's OWN NObs, before that
+    # reference's data set options narrowed the read; "Total Number of
+    # Observations Read" reports the rows read.  The member names travel here
+    # because the compute side reaches the session's WORK through .active.
+    member_base = inp$ds$name,
+    member_comp = cinp$ds$name
   )
   list(spec = spec, inp = inp, reads = list(compare = cinp), warnings = character())
 }
@@ -510,15 +526,21 @@ compare_kernel <- function(
   dup_b <- integer()
   dup_c <- integer()
   if (length(id) > 0) {
+    # one key string per observation, built a column at a time
     key_of <- function(d) {
       parts <- lapply(id, function(v) {
         x <- d[[v]]
+        if (!length(x)) {
+          return(character())
+        }
         if (is.numeric(x)) {
-          # one value at a time: the missing code, then the double itself
-          vapply(x, function(e) paste0(sas_miss_code(e), "\r", sprintf("%.17g", e)), "")
+          # the missing code, then the double itself
+          paste0(sas_miss_code(x), "\r", sprintf("%.17g", x))
         } else {
           # a missing character value is a blank, and `.` is not `NA`
-          vapply(x, function(e) if (is.na(e)) "\r\001" else paste0("\r", cmp_char(e)), "")
+          out <- paste0("\r", cmp_char(x))
+          out[is.na(x)] <- "\r\001"
+          out
         }
       })
       do.call(paste, c(parts, list(sep = "\v")))
@@ -570,10 +592,12 @@ compare_kernel <- function(
       abort_unsupported("PROC COMPARE with an ID the input had to sort (COMPARE=)")
     }
     # the first observation with a repeated ID takes part
-    idx_b <- which(!duplicated(bk))
-    idx_c <- which(!duplicated(ck))
-    dup_b <- which(duplicated(bk))
-    dup_c <- which(duplicated(ck))
+    db <- duplicated(bk)
+    dc <- duplicated(ck)
+    idx_b <- which(!db)
+    idx_c <- which(!dc)
+    dup_b <- which(db)
+    dup_c <- which(dc)
     kb <- bk[idx_b]
     kc <- ck[idx_c]
     mc <- match(kb, kc)
@@ -590,93 +614,161 @@ compare_kernel <- function(
     id_mode <- FALSE
   }
   n_common <- nrow(idx)
-  ndiff <- integer(nrow(pairs))
-  maxdiff <- rep(NA_real_, nrow(pairs))
-  missdiff <- integer(nrow(pairs))
+  npair <- nrow(pairs)
+  ndiff <- integer(npair)
+  maxdiff <- numeric(npair)
+  missdiff <- integer(npair)
   unequal <- rep(FALSE, n_common)
-  diffs <- list()
+  # the differences, one piece per variable in variable order, each in
+  # observation order; combined once into a long table below
+  pieces <- vector("list", npair)
   # the largest difference over every pair of non-missing values, also the
   # ones inside the criterion (the Maximum Difference line)
   maxdiff_all <- 0
-  for (vi in seq_len(nrow(pairs))) {
-    vb <- base_df[[pairs$base[vi]]]
-    vc <- comp_df[[pairs$compare[vi]]]
+  total_exact <- 0L
+  max_criterion <- 0
+  max_crit_var <- rep(0, npair)
+  ib <- idx$b
+  ic <- idx$c
+  for (vi in seq_len(npair)) {
+    vb <- base_df[[pairs$base[vi]]][ib]
+    vc <- comp_df[[pairs$compare[vi]]][ic]
     char <- is.character(vb)
-    nd <- 0L
-    mx <- NA_real_
-    md <- 0L
-    for (k in seq_len(n_common)) {
-      a <- vb[idx$b[k]]
-      b <- vc[idx$c[k]]
-      amiss <- cmp_missing(a)
-      bmiss <- cmp_missing(b)
-      if (!char && !amiss && !bmiss) {
-        maxdiff_all <- max(maxdiff_all, abs(as.numeric(a) - as.numeric(b)))
+    if (char) {
+      # a missing character value is a blank: trailing blanks do not count,
+      # NA equals only NA; the blanks are trimmed only where == says unequal
+      eq <- vb == vc
+      na_e <- which(is.na(eq))
+      if (length(na_e)) {
+        eq[na_e] <- is.na(vb[na_e]) & is.na(vc[na_e])
       }
-      if (!cmp_equal(a, b, char, method, criterion)) {
-        nd <- nd + 1L
-        unequal[k] <- TRUE
-        if (amiss || bmiss) {
-          md <- md + 1L
+      ne <- which(!eq)
+      ne <- ne[!(ne %in% na_e)]
+      if (length(ne)) {
+        eq[ne] <- cmp_char(vb[ne]) == cmp_char(vc[ne])
+      }
+      u <- which(!eq)
+      nu <- length(u)
+      if (nu) {
+        ua <- vb[u]
+        uc <- vc[u]
+        mu <- is.na(ua) | cmp_char(ua) == "" | is.na(uc) | cmp_char(uc) == ""
+        missdiff[vi] <- sum(mu)
+        pieces[[vi]] <- list(
+          var = rep(vi, nu),
+          k = u,
+          chr = rep(TRUE, nu),
+          nb = rep(NA_real_, nu),
+          nc = rep(NA_real_, nu),
+          cb = as.character(ua),
+          cc = as.character(uc)
+        )
+      }
+    } else {
+      an <- is.na(vb)
+      bn <- is.na(vc)
+      av <- as.numeric(vb)
+      bv <- as.numeric(vc)
+      both <- which(!an & !bn)
+      m <- which(an | bn)
+      eq <- logical(n_common)
+      # two missing values are equal only when their missing codes agree (a
+      # missing and a non-missing value never are)
+      eq_m <- logical(0)
+      if (length(m)) {
+        ac <- sas_miss_code(vb[m])
+        bc <- sas_miss_code(vc[m])
+        eq_m <- (is.na(ac) & is.na(bc)) | (!is.na(ac) & !is.na(bc) & ac == bc)
+        eq_m[is.na(eq_m)] <- FALSE
+        eq[m] <- eq_m
+      }
+      if (length(both)) {
+        a1 <- av[both]
+        b1 <- bv[both]
+        d1 <- abs(a1 - b1)
+        maxdiff_all <- max(maxdiff_all, d1)
+        e1 <- switch(
+          method,
+          exact = d1 == 0,
+          absolute = d1 <= criterion,
+          relative = d1 <= criterion * (abs(a1) + abs(b1)) / 2,
+          percent = ifelse(a1 == 0, d1 == 0, 100 * d1 / abs(a1) <= criterion)
+        )
+        if (anyNA(e1)) {
+          abort_unsupported("PROC COMPARE of an infinite or not-a-number value")
         }
-        if (!char) {
-          dd <- if (amiss || bmiss) NA_real_ else abs(as.numeric(a) - as.numeric(b))
-          if (length(dd) > 0L && !is.na(dd)) {
-            mx <- if (is.na(mx)) dd else max(mx, dd)
+        eq[both] <- e1
+        if (method != "exact") {
+          # the values not EXACTLY equal and the largest criterion value
+          ne1 <- which(a1 != b1)
+          total_exact <- total_exact + length(ne1)
+          if (length(ne1)) {
+            dd <- d1[ne1]
+            r <- switch(
+              method,
+              relative = dd / ((abs(a1[ne1]) + abs(b1[ne1])) / 2),
+              percent = 100 * dd / abs(a1[ne1]),
+              dd
+            )
+            r <- r[is.finite(r)]
+            if (length(r)) {
+              mr <- max(r)
+              max_criterion <- max(max_criterion, mr)
+              max_crit_var[vi] <- max(max_crit_var[vi], mr)
+            }
           }
-          if (is.na(mx)) mx <- 0
         }
-        diffs[[length(diffs) + 1L]] <- list(
-          var = vi,
-          obs = idx$b[k],
-          base = a,
-          compare = b,
-          diff = if (char || amiss || bmiss) NA_real_ else as.numeric(a) - as.numeric(b),
-          char = char
+      }
+      if (method != "exact") {
+        total_exact <- total_exact + sum(!eq_m)
+      }
+      u <- which(!eq)
+      nu <- length(u)
+      if (nu) {
+        mu <- an[u] | bn[u]
+        missdiff[vi] <- sum(mu)
+        dd <- abs(av[u] - bv[u])[!mu]
+        if (length(dd)) {
+          maxdiff[vi] <- max(dd)
+        }
+        pieces[[vi]] <- list(
+          var = rep(vi, nu),
+          k = u,
+          chr = rep(FALSE, nu),
+          nb = av[u],
+          nc = bv[u],
+          cb = rep(NA_character_, nu),
+          cc = rep(NA_character_, nu)
         )
       }
     }
-    ndiff[vi] <- nd
-    maxdiff[vi] <- if (is.na(mx)) 0 else mx
-    missdiff[vi] <- md
-  }
-  total_exact <- 0L
-  max_criterion <- 0
-  max_crit_var <- rep(0, nrow(pairs))
-  if (method != "exact") {
-    for (vi in seq_len(nrow(pairs))) {
-      vb <- base_df[[pairs$base[vi]]]
-      vc <- comp_df[[pairs$compare[vi]]]
-      if (is.character(vb)) {
-        next
-      }
-      for (k in seq_len(n_common)) {
-        a <- vb[idx$b[k]]
-        b <- vc[idx$c[k]]
-        if (is.na(a) || is.na(b)) {
-          if (!identical(sas_miss_code(a), sas_miss_code(b))) {
-            total_exact <- total_exact + 1L
-          }
-          next
-        }
-        av <- as.numeric(a)
-        bv2 <- as.numeric(b)
-        if (av != bv2) {
-          total_exact <- total_exact + 1L
-          r <- switch(
-            method,
-            relative = abs(av - bv2) / ((abs(av) + abs(bv2)) / 2),
-            percent = 100 * abs(av - bv2) / abs(av),
-            abs(av - bv2)
-          )
-          if (length(r) == 1L && is.finite(r)) {
-            max_criterion <- max(max_criterion, r)
-            max_crit_var[vi] <- max(max_crit_var[vi], r)
-          }
-        }
-      }
+    if (nu) {
+      ndiff[vi] <- nu
+      unequal[u] <- TRUE
     }
   }
+  pieces <- pieces[lengths(pieces) > 0L]
+  col_of <- function(nm, ptype) {
+    if (!length(pieces)) {
+      return(ptype)
+    }
+    unlist(lapply(pieces, `[[`, nm), use.names = FALSE)
+  }
+  # the long table of differences: the variable (row of `pairs`), the row `k`
+  # of `idx`, the BASE= observation, and the two values (numeric or character)
+  dk <- col_of("k", integer())
+  diffs <- data.frame(
+    var = col_of("var", integer()),
+    k = dk,
+    obs = ib[dk],
+    chr = col_of("chr", logical()),
+    nb = col_of("nb", double()),
+    nc = col_of("nc", double()),
+    cb = col_of("cb", character()),
+    cc = col_of("cc", character()),
+    stringsAsFactors = FALSE
+  )
+
   sysinfo <- 0L
   # (review) a variable in only one data set has a SYSINFO bit we do not know
   # with VAR= or WITH= the compared set is explicit and the two
@@ -732,6 +824,10 @@ compare_kernel <- function(
     explicit_method = explicit_method,
     nobs_base = nrow(base_df),
     nobs_comp = nrow(comp_df),
+    # the rows the kernel compared, which a data set option may have narrowed;
+    # nobs_base / nobs_comp become the data sets' own counts in compare_compute()
+    read_base = nrow(base_df),
+    read_comp = nrow(comp_df),
     nvar_base = ncol(base_df),
     nvar_comp = ncol(comp_df),
     nvar_common = length(common),
@@ -786,6 +882,55 @@ compare_attr_rows <- function(base_df, comp_df, bmeta, cmeta, pairs) {
   }
   rows
 }
+# The SYSINFO bits an attribute difference sets, one bit per attribute:
+#   1     the data set LABEL differs
+#   2     the data set TYPE differs (not set)
+#   4     an INFORMAT differs
+#   8     a FORMAT differs
+#   16    a LENGTH differs
+#   32    a variable LABEL differs
+#   8192  a TYPE differs
+# Every one of them is reported in the "Listing of Common Variables with
+# Differing Attributes" table, so the bits come from the same comparison.
+# A data set LABEL difference is a property of the whole data set, not of a
+# variable, so it is checked separately.
+compare_attr_sysinfo <- function(base_df, comp_df, bmeta, cmeta, pairs) {
+  bits <- 0L
+  # Bit 1 is a data set LABEL difference.  The engine does not keep data set
+  # labels anywhere, so this one cannot be computed and stays unset.
+  for (i in seq_len(nrow(pairs))) {
+    v <- pairs$base[i]
+    cv <- pairs$compare[i]
+    bt <- bmeta$type[[v]] %||% if (is.character(base_df[[v]])) "char" else "num"
+    ct <- cmeta$type[[cv]] %||% if (is.character(comp_df[[cv]])) "char" else "num"
+    if (!identical(bt, ct)) {
+      bits <- bitwOr(bits, 8192L)
+      next
+    }
+    bl <- bmeta$len[[v]] %||% NA_integer_
+    cl <- cmeta$len[[cv]] %||% NA_integer_
+    if (!identical(as.character(bl), as.character(cl))) {
+      bits <- bitwOr(bits, 16L)
+    }
+    bf <- fmt_text_of(bmeta$formats[[v]])
+    cf <- fmt_text_of(cmeta$formats[[cv]])
+    if (!identical(bf, cf)) {
+      bits <- bitwOr(bits, 8L)
+    }
+    bi <- fmt_text_of(bmeta$informats[[v]])
+    ci <- fmt_text_of(cmeta$informats[[cv]])
+    if (!identical(bi, ci)) {
+      bits <- bitwOr(bits, 4L)
+    }
+    blab <- bmeta$labels[[v]] %||% ""
+    clab <- cmeta$labels[[cv]] %||% ""
+    if (!identical(blab, clab)) {
+      bits <- bitwOr(bits, 32L)
+    }
+  }
+  bits
+}
+
 fmt_text_of <- function(f) {
   if (is.null(f)) {
     return("")
@@ -858,10 +1003,6 @@ compare_compute <- function(df, spec, settings) {
     if (isTRUE(settings$ods_trace)) {
       abort_unsupported("PROC COMPARE BY with ODS TRACE", spec$line)
     }
-    # the output data sets of a BY step are not implemented
-    if (!is.null(spec$out) || !is.null(spec$outstats)) {
-      abort_unsupported("PROC COMPARE BY with OUT= or OUTSTATS=", spec$line)
-    }
     # the groups come out in the order of the input, which SAS only
     # produces for an input sorted by them
     key_order <- function(d, v) {
@@ -889,9 +1030,15 @@ compare_compute <- function(df, spec, settings) {
     }
     kb <- key(df)
     kc <- key(comp_df)
-    groups <- lapply(unique(kb), function(g) {
-      b <- df[kb == g, , drop = FALSE]
-      cv <- comp_df[kc == g, , drop = FALSE]
+    # the rows of every group, found once (a group only in COMPARE= is not read)
+    ukb <- unique(kb)
+    rows_b <- split(seq_along(kb), factor(kb, levels = ukb))
+    rows_c <- split(seq_along(kc), factor(kc, levels = ukb))
+    groups <- lapply(seq_along(ukb), function(gi) {
+      gb <- rows_b[[gi]]
+      gc <- rows_c[[gi]]
+      b <- df[gb, , drop = FALSE]
+      cv <- comp_df[gc, , drop = FALSE]
       gvar <- if (length(spec$vars)) {
         spec$vars
       } else {
@@ -909,15 +1056,16 @@ compare_compute <- function(df, spec, settings) {
       )
       r$base <- toupper(bn)
       r$compare <- toupper(cn)
+      r$spec <- spec
       # duplicate ID values inside a BY group: the warning and the summary
       # lines of a group are not implemented
       if (length(r$dup_b) || length(r$dup_c)) {
         abort_unsupported("PROC COMPARE BY with duplicate ID values", spec$line)
       }
-      r$obs_b <- which(kb == g)[r$idx$b]
-      r$obs_c <- which(kc == g)[r$idx$c]
-      r$only_b <- which(kb == g)[r$only_b]
-      r$only_c <- which(kc == g)[r$only_c]
+      r$obs_b <- gb[r$idx$b]
+      r$obs_c <- gc[r$idx$c]
+      r$only_b <- gb[r$only_b]
+      r$only_c <- gc[r$only_c]
       r$id_values <- if (length(spec$ids)) {
         stats::setNames(lapply(spec$ids, function(v) b[[v]][r$idx$b]), spec$ids)
       } else {
@@ -950,10 +1098,48 @@ compare_compute <- function(df, spec, settings) {
     # the global block reports the whole data sets
     res$nobs_base <- nrow(df)
     res$nobs_comp <- nrow(comp_df)
+    res$read_base <- nrow(df)
+    res$read_comp <- nrow(comp_df)
     res$nvar_base <- ncol(df)
     res$nvar_comp <- ncol(comp_df)
     res$nvar_common <- length(intersect(names(df), names(comp_df)))
   } else {
+    # A VAR variable that only one side has: a WARNING, then either the
+    # "only n" NOTE when some variable can be compared or the ERROR when none
+    # can.
+    pair_b <- if (length(spec$with)) spec$vars else spec$vars
+    pair_c <- if (length(spec$with)) spec$with else spec$vars
+    miss_each <- (nzchar(pair_b) & !pair_b %in% names(df)) |
+      (nzchar(pair_c) & !pair_c %in% names(comp_df))
+    missing_var <- unique(c(pair_b[miss_each], pair_c[miss_each]))
+    if (length(spec$vars) && length(missing_var) && !length(spec$with)) {
+      rt <- rt_diag()
+      rt$proc_notes <- c(
+        rt$proc_notes,
+        paste0(
+          "WARNING: The following ",
+          length(missing_var),
+          " variables are not in WORK.",
+          toupper(spec$compare),
+          ": ",
+          paste(missing_var, collapse = " ")
+        )
+      )
+      comparable <- intersect(spec$vars, intersect(names(df), names(comp_df)))
+      if (!length(comparable)) {
+        abort_runtime(
+          paste0(
+            "No matching variables were found in the comparison dataset WORK.",
+            toupper(spec$compare)
+          ),
+          syserr = 2000
+        )
+      }
+      rt$proc_notes <- c(
+        rt$proc_notes,
+        paste0("NOTE: Values for only ", length(comparable), " of the variables will be compared.")
+      )
+    }
     res <- compare_kernel(
       df,
       comp_df,
@@ -964,6 +1150,29 @@ compare_compute <- function(df, spec, settings) {
       criterion = spec$criterion,
       explicit_method = isTRUE(spec$explicit_method)
     )
+    # The Data Set Summary reports each data set's OWN NObs, before a data set
+    # option on BASE= or COMPARE= narrowed the read; "Total Number of
+    # Observations Read" keeps the rows read.  For example COMPARE=comp(where=
+    # (id=1)) reports NObs 2 while one observation is read and compared.
+    whole_n <- function(member) {
+      if (is.null(member)) {
+        return(NA_integer_)
+      }
+      w <- tryCatch(sasonr:::.active$session$work, error = function(e) NULL)
+      if (is.null(w)) {
+        return(NA_integer_)
+      }
+      d <- get0(member, envir = w, inherits = FALSE)
+      if (is.null(d)) NA_integer_ else nrow(d)
+    }
+    nb <- whole_n(spec$member_base)
+    nc <- whole_n(spec$member_comp)
+    if (!is.na(nb)) {
+      res$nobs_base <- as.integer(nb)
+    }
+    if (!is.na(nc)) {
+      res$nobs_comp <- as.integer(nc)
+    }
     # the duplicate-ID warning names the data set
     res$dup_base <- sub("WORK.BASE ", paste0("WORK.", toupper(bn), " "), res$dup_base, fixed = TRUE)
     res$dup_comp <- sub(
@@ -974,10 +1183,14 @@ compare_compute <- function(df, spec, settings) {
     )
   }
   attr_diff <- compare_attr_rows(df, comp_df, input$meta_base, input$meta_comp, res$pairs)
-  sysinfo <- res$sysinfo
-  if (length(attr_diff) > 0L) {
-    sysinfo <- sysinfo + 56L
-  }
+  sysinfo <- res$sysinfo +
+    compare_attr_sysinfo(
+      df,
+      comp_df,
+      input$meta_base,
+      input$meta_comp,
+      res$pairs
+    )
   # the PROBT row of OUTSTATS= comes from PROBT, which the registry
   # holds as approximate: strict mode refuses the step before SYSINFO is set
   if (!is.null(spec$outstats)) {
@@ -1069,8 +1282,8 @@ compare_compute <- function(df, spec, settings) {
   out <- list()
   if (res$total_unequal > 0L) {
     d <- tibble::tibble(
-      varnum = vapply(res$diffs, `[[`, 1L, "var"),
-      obs = vapply(res$diffs, `[[`, 1L, "obs")
+      varnum = res$diffs$var,
+      obs = res$diffs$obs
     )
     tables[[length(tables) + 1L]] <- validate_sasonr_ods_table(new_sasonr_ods_table(
       d,
@@ -1106,6 +1319,34 @@ compare_compute <- function(df, spec, settings) {
 # a character variable holds dots, or the COMPARE value padded with dots when
 # it differs.
 compare_out_data <- function(res, report, base_df, comp_df) {
+  # a BY step writes every group's rows, in group order
+  if (length(res$groups %||% list()) > 1L) {
+    parts <- lapply(res$groups, function(g) {
+      r <- report
+      r$groups <- NULL
+      r$by <- report$by
+      for (nm in c(
+        "idx",
+        "diffs",
+        "pairs",
+        "ndiff",
+        "unequal",
+        "ids",
+        "vinfo",
+        "obs_b",
+        "obs_c",
+        "id_values"
+      )) {
+        r[[nm]] <- g[[nm]]
+      }
+      compare_out_data(g, r, g$frame$base, g$frame$comp)
+    })
+    parts <- Filter(function(d) nrow(d) > 0L, parts)
+    if (!length(parts)) {
+      return(tibble::tibble())
+    }
+    return(do.call(rbind, parts))
+  }
   spec <- report$spec
   types <- character()
   if (isTRUE(spec$out_all)) {
@@ -1127,81 +1368,121 @@ compare_out_data <- function(res, report, base_df, comp_df) {
   }
   idx <- res$idx
   idv <- res$ids
-  others <- setdiff(names(base_df), idv)
-  unequal_of <- function(vi, k) {
-    any(vapply(res$diffs, function(z) identical(z$var, vi) && identical(z$obs, idx$b[k]), NA))
+  # the BY variables precede the ID variables in the OUT= data set (_TYPE_,
+  # _OBS_, g, id, x for a BY g with ID id)
+  byv <- setdiff(report$by %||% character(), idv)
+  lead <- c(byv, idv)
+  others <- setdiff(names(base_df), lead)
+  # the rows written: every matched pair, or with OUTNOEQUAL the unequal ones;
+  # each pair gives one row per _TYPE_, column by column
+  ks <- seq_len(nrow(idx))
+  if (isTRUE(spec$outnoequal)) {
+    ks <- ks[res$unequal]
   }
-  rows <- list()
-  for (k in seq_len(nrow(idx))) {
-    if (isTRUE(spec$outnoequal) && !res$unequal[k]) {
-      next
-    }
-    for (ty in types) {
-      row <- list("_TYPE_" = ty, "_OBS_" = as.numeric(idx$b[k]))
-      for (v in idv) {
-        row[[v]] <- base_df[[v]][idx$b[k]]
-      }
-      for (v in others) {
-        if (!v %in% names(comp_df)) {
-          next
-        }
-        a <- base_df[[v]][idx$b[k]]
-        b <- comp_df[[v]][idx$c[k]]
-        vi <- match(v, res$pairs$base)
-        eq <- if (is.na(vi)) {
-          if (is.character(a)) {
-            identical(cmp_char(a), cmp_char(b))
-          } else {
-            identical(sas_miss_code(a), sas_miss_code(b)) &&
-              (is.na(a) || as.numeric(a) == as.numeric(b))
-          }
-        } else {
-          res$ndiff[vi] >= 0L && !unequal_of(vi, k)
-        }
-        if (is.character(a)) {
-          # a character variable shows dots, or the COMPARE value
-          # padded with dots when the values differ
-          vlen <- as.integer(report$vinfo[[match(v, res$pairs$base)]]$len %||% nchar(a))
-          row[[v]] <- if (eq) {
-            strrep(".", vlen)
-          } else {
-            paste0(cmp_char(b), strrep(".", max(0L, vlen - nchar(cmp_char(b)))))
-          }
-        } else {
-          av <- as.numeric(a)
-          bv <- as.numeric(b)
-          row[[v]] <- switch(
-            ty,
-            BASE = av,
-            COMPARE = bv,
-            DIF = bv - av,
-            PERCENT = 100 * (bv - av) / av
-          )
-          # with OUTNOEQUAL only the variables that differ keep a value
-          if (isTRUE(spec$outnoequal) && ty %in% c("DIF", "PERCENT")) {
-            if (is.na(vi) || !unequal_of(vi, k)) row[[v]] <- sas_missing(".E")
-          }
-        }
-      }
-      rows[[length(rows) + 1L]] <- row
-    }
-  }
-  if (!length(rows)) {
+  if (!length(ks)) {
     return(tibble::tibble())
   }
-  alln <- unique(unlist(lapply(rows, names)))
-  rows <- lapply(rows, function(r) {
-    for (n in setdiff(alln, names(r))) {
-      r[[n]] <- NA
+  nt <- length(types)
+  kk <- rep(ks, each = nt)
+  ty <- rep(types, times = length(ks))
+  is_dp <- ty %in% c("DIF", "PERCENT")
+  rb <- idx$b[kk]
+  rc <- idx$c[kk]
+  # BASE and COMPARE rows carry the observation number in the whole input; DIF
+  # and PERCENT rows carry the number within the BY group
+  obs_all <- (res$obs_b %||% idx$b)[kk]
+  cols <- list("_TYPE_" = ty, "_OBS_" = as.numeric(ifelse(is_dp, rb, obs_all)))
+  for (v in lead) {
+    if (!is.null(base_df[[v]])) {
+      cols[[v]] <- base_df[[v]][rb]
     }
-    r[alln]
-  })
-  df <- do.call(
-    rbind,
-    lapply(rows, function(r) as.data.frame(r, stringsAsFactors = FALSE, check.names = FALSE))
-  )
-  names(df) <- sub("^X_", "_", names(df))
-  tibble::as_tibble(df)
+  }
+  # whether variable `vi` (row of `pairs`) is unequal in each written row
+  diffs <- res$diffs
+  unequal_in <- function(vi) {
+    if (is.na(vi)) {
+      return(rep(FALSE, length(kk)))
+    }
+    u <- logical(nrow(idx))
+    u[diffs$k[diffs$var == vi]] <- TRUE
+    u[kk]
+  }
+  for (v in others) {
+    if (!v %in% names(comp_df)) {
+      next
+    }
+    a <- base_df[[v]][rb]
+    b <- comp_df[[v]][rc]
+    vi <- match(v, res$pairs$base)
+    if (is.character(a)) {
+      # A character variable writes its own value on the BASE and COMPARE
+      # rows, blank padded to the variable length.  DIF and PERCENT write a
+      # per-character mask over that length: '.' where the two characters
+      # agree and 'X' where they differ.  "apple" against "apricot" is
+      # "..XXXXX." (the blanks past "apple" compare against "ricot"), and
+      # PERCENT is identical to DIF because a character variable has no
+      # percent difference.
+      vlen <- report$vinfo[[vi]]$len
+      vlen <- if (is.null(vlen)) nchar(a) else rep(as.integer(vlen), length(a))
+      vlen[is.na(vlen)] <- nchar(a)[is.na(vlen)]
+      chpad <- function(s, w) {
+        s <- cmp_char(s)
+        paste0(s, strrep(" ", pmax(0L, w - nchar(s))))
+      }
+      val <- character(length(kk))
+      j <- which(ty == "BASE")
+      val[j] <- chpad(a[j], vlen[j])
+      j <- which(ty == "COMPARE")
+      val[j] <- chpad(b[j], vlen[j])
+      j <- which(is_dp)
+      if (length(j)) {
+        val[j] <- compare_char_mask(chpad(a[j], vlen[j]), chpad(b[j], vlen[j]), vlen[j])
+      }
+      cols[[v]] <- val
+    } else {
+      av <- as.numeric(a)
+      bv <- as.numeric(b)
+      val <- av
+      j <- which(ty == "COMPARE")
+      val[j] <- bv[j]
+      j <- which(ty == "DIF")
+      val[j] <- bv[j] - av[j]
+      j <- which(ty == "PERCENT")
+      val[j] <- 100 * (bv[j] - av[j]) / av[j]
+      # with OUTNOEQUAL only the variables that differ keep a value
+      if (isTRUE(spec$outnoequal)) {
+        val[is_dp & !unequal_in(vi)] <- sas_missing(".E")
+      }
+      cols[[v]] <- val
+    }
+  }
+  tibble::as_tibble(cols)
+}
+
+# The DIF mask of character values `a` and `b` already padded to `len`
+# (a length per value): for each of the first `len` characters '.' where they
+# agree and 'X' where they differ.  One substring() over all values of a length.
+compare_char_mask <- function(a, b, len) {
+  out <- character(length(a))
+  if (anyNA(len)) {
+    abort_unsupported("PROC COMPARE OUT= mask of a character value without a length")
+  }
+  for (L in unique(len)) {
+    j <- which(len == L)
+    if (L <= 0L) {
+      out[j] <- ""
+      next
+    }
+    m <- length(j)
+    pos <- rep(seq_len(L), times = m)
+    sa <- substring(rep(a[j], each = L), pos, pos)
+    sb <- substring(rep(b[j], each = L), pos, pos)
+    mk <- ifelse(sa == sb, ".", "X")
+    # character i of every value, then pasted across
+    parts <- lapply(seq_len(L), function(i) mk[seq.int(i, by = L, length.out = m)])
+    out[j] <- do.call(paste0, parts)
+  }
+  out
 }
 
 # OUTSTATS= layout: _VAR_, _TYPE_, _BASE_, _COMP_, _DIF_, _PCTDIF_;
@@ -1226,12 +1507,23 @@ compare_outstat_names <- c(
 # values on BASE and their percentage on COMPARE; DIFMEANS is the percent
 # difference of the means; R,RSQ holds R on BASE and R squared on COMPARE.
 compare_outstats <- function(res, report, base_df, comp_df) {
+  # The sample standard deviation in the sum of squares form
+  # sqrt((sum(x^2) - sum(x)^2 / n) / (n - 1)).  It differs from R's two-pass
+  # sd() in the last bits, so sd() is not used.
+  sd_sas <- function(x) {
+    n <- length(x)
+    if (n < 2L) {
+      return(NA_real_)
+    }
+    s <- sum(x)
+    sqrt((sum(x * x) - s * s / n) / (n - 1))
+  }
   tstat <- function(x) {
     n <- length(x)
     if (n < 2L) {
       return(NA_real_)
     }
-    sdv <- stats::sd(x)
+    sdv <- sd_sas(x)
     if (!is.finite(sdv) || sdv == 0) {
       return(NA_real_)
     }
@@ -1291,9 +1583,9 @@ compare_outstats <- function(res, report, base_df, comp_df) {
     unit <- list(
       MEAN = list(ma, mb, md),
       STD = list(
-        if (length(av) > 1L) stats::sd(av) else NA_real_,
-        if (length(bv) > 1L) stats::sd(bv) else NA_real_,
-        if (length(d) > 1L) stats::sd(d) else NA_real_
+        sd_sas(av),
+        sd_sas(bv),
+        sd_sas(d)
       ),
       MAX = list(
         if (length(av)) max(av) else NA_real_,
@@ -1306,9 +1598,9 @@ compare_outstats <- function(res, report, base_df, comp_df) {
         if (length(d)) min(d) else NA_real_
       ),
       STDERR = list(
-        if (length(av) > 1L) stats::sd(av) / sqrt(length(av)) else NA_real_,
-        if (length(bv) > 1L) stats::sd(bv) / sqrt(length(bv)) else NA_real_,
-        if (length(d) > 1L) stats::sd(d) / sqrt(length(d)) else NA_real_
+        sd_sas(av) / sqrt(length(av)),
+        sd_sas(bv) / sqrt(length(bv)),
+        sd_sas(d) / sqrt(length(d))
       )
     )
     pct <- function(x) if (is.na(x) || is.na(ma) || ma == 0) NA_real_ else 100 * x / ma
@@ -1352,6 +1644,35 @@ compare_outstats <- function(res, report, base_df, comp_df) {
 
 # ---- listing -----------------------------------------------------------------
 
+# The Data Set Summary heading: the `Dataset` column is as wide as the longest
+# of the two printed `WORK.<member>` names, with a floor at the literal
+# "Dataset" (7), plus 4 blanks.
+compare_ds_heading <- function(base, compare) {
+  nm <- paste0("WORK.", c(base, compare))
+  strrep(" ", max(nchar("Dataset"), nchar(nm)) + 4L)
+}
+
+# The Data Set Summary block:
+#   name field W = max(9, longest printed "WORK.<member>" + 2)
+#   heading      = "Dataset" + (W + 2) blanks + "Created          Modified  NVar    NObs"
+#   row          = the name left-aligned in W, the Created datetime, two blanks,
+#                  the Modified datetime, then NVar in 6 and NObs in 8.
+# A fixed 13-blank heading (and a fixed 5-character member field) fits member
+# names of exactly 5 characters; every other length came out one or more
+# columns wrong.
+compare_ds_name_width <- function(base, compare) {
+  nm <- paste0("WORK.", c(base, compare))
+  max(9L, max(nchar(nm)) + 2L)
+}
+
+compare_ds_heading <- function(base, compare) {
+  strrep(" ", compare_ds_name_width(base, compare) + 2L)
+}
+
+compare_ds_row <- function(name, dt, nvar, nobs, width) {
+  sprintf("%-*s%s  %s%6d%8d", width, paste0("WORK.", name), dt, dt, nvar, nobs)
+}
+
 compare_render <- function(tb, ls, ps = NULL) {
   rep <- attr(tb, "report", exact = TRUE)
   if (is.null(rep)) {
@@ -1389,23 +1710,25 @@ compare_render <- function(tb, ls, ps = NULL) {
     "",
     "Data Set Summary",
     "",
-    "Dataset             Created          Modified  NVar    NObs",
+    paste0(
+      "Dataset",
+      compare_ds_heading(rep$base, rep$compare),
+      "Created          Modified  NVar    NObs"
+    ),
     "",
-    sprintf(
-      "WORK.%-5s  %s  %s %6d %7d",
+    compare_ds_row(
       rep$base,
       rep$ds_time,
-      rep$ds_time,
       rep$nvar_base,
-      rep$nobs_base
+      rep$nobs_base,
+      compare_ds_name_width(rep$base, rep$compare)
     ),
-    sprintf(
-      "WORK.%-5s  %s  %s %6d %7d",
+    compare_ds_row(
       rep$compare,
       rep$ds_time,
-      rep$ds_time,
       rep$nvar_comp,
-      rep$nobs_comp
+      rep$nobs_comp,
+      compare_ds_name_width(rep$base, rep$compare)
     ),
     "",
     "",
@@ -1416,10 +1739,26 @@ compare_render <- function(tb, ls, ps = NULL) {
     if (length(rep$ids)) sprintf("Number of ID Variables: %d.", length(rep$ids)),
     ""
   )
-  # each BY group starts a new page
-  for (g in rep$groups) {
-    o <- c(
-      o,
+  # Printing limits under BY: the rules of a single comparison apply in every
+  # group, and a limit reached by the whole run (BY groups counted together)
+  # fails loud, as the counting across BY groups is not documented.
+  if (!isTRUE(spec$novalues)) {
+    mp <- spec[["maxprint"]]
+    lim_per <- if (is.null(mp)) 50L else mp$per
+    lim_tot <- if (is.null(mp)) 500L else mp$total
+    dv <- unlist(
+      lapply(rep$groups, function(g) g$pairs$base[g$diffs$var]),
+      use.names = FALSE
+    )
+    tot <- length(dv)
+    mx <- if (tot) max(table(dv)) else 0L
+    if (mx >= lim_per || tot >= lim_tot) {
+      abort_unsupported("PROC COMPARE with BY when a printing limit (MAXPRINT=) is reached")
+    }
+  }
+  # each BY group starts a new page; the blocks are joined once
+  blocks <- lapply(rep$groups, function(g) {
+    c(
       as.character(lst_page_break()),
       "The COMPARE Procedure",
       sprintf("Comparison of WORK.%s with WORK.%s", g$base, g$compare),
@@ -1429,13 +1768,30 @@ compare_render <- function(tb, ls, ps = NULL) {
       "",
       compare_render_one(g, g$spec, mtxt, crit, by_label = g$by_label, skip_ds = TRUE)
     )
-  }
-  o
+  })
+  c(o, unlist(blocks, use.names = FALSE))
 }
 compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds = FALSE) {
   spec <- rep$spec
-  o <- character()
-  add <- function(...) o <<- c(o, ...)
+  # the lines are collected as pieces in a list and joined once at the end
+  o <- vector("list", 64L)
+  no <- 0L
+  add <- function(...) {
+    x <- c(...)
+    if (is.null(x)) {
+      return(invisible())
+    }
+    no <<- no + 1L
+    if (no > length(o)) {
+      length(o) <<- 2L * length(o)
+    }
+    o[[no]] <<- x
+    invisible()
+  }
+  lines_out <- function() {
+    x <- unlist(o[seq_len(no)], use.names = FALSE)
+    if (is.null(x)) character() else x
+  }
   mtxt <- if (rep$method == "relative" && !isTRUE(rep$explicit_method)) {
     "RELATIVE(2.21E-12)"
   } else {
@@ -1449,29 +1805,32 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
   }
   unequal_vars <- which(rep$ndiff > 0L)
   short <- isTRUE(spec$brief) || isTRUE(spec$nosummary)
-  ml <- function(x) {
-    code <- tryCatch(sas_miss_code(x), error = function(e) 1L)
-    if (is.na(code) || code == 1L) "." else LETTERS[code - 1L]
-  }
   if (!short) {
     if (!skip_ds) {
-      add("Data Set Summary", "", "Dataset             Created          Modified  NVar    NObs", "")
       add(
-        sprintf(
-          "WORK.%-5s  %s  %s %6d %7d",
+        "Data Set Summary",
+        "",
+        paste0(
+          "Dataset",
+          compare_ds_heading(rep$base, rep$compare),
+          "Created          Modified  NVar    NObs"
+        ),
+        ""
+      )
+      add(
+        compare_ds_row(
           rep$base,
           rep$ds_time,
-          rep$ds_time,
           rep$nvar_base,
-          rep$nobs_base
+          rep$nobs_base,
+          compare_ds_name_width(rep$base, rep$compare)
         ),
-        sprintf(
-          "WORK.%-5s  %s  %s %6d %7d",
+        compare_ds_row(
           rep$compare,
           rep$ds_time,
-          rep$ds_time,
           rep$nvar_comp,
-          rep$nobs_comp
+          rep$nobs_comp,
+          compare_ds_name_width(rep$base, rep$compare)
         ),
         "",
         ""
@@ -1522,21 +1881,22 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
           bl <- rep$meta_base$len[[v]] %||% 8L
           cl <- rep$meta_comp$len[[v]] %||% 8L
           add(sprintf(
-            "%-9s %-10s %-5s %7s",
+            "%-9s %-10s %-5s%7s",
             v,
             sprintf("WORK.%s", rep$base),
             if (identical(bt, "char")) "Char" else "Num",
             as.character(bl)
           ))
           add(sprintf(
-            "%-9s %-10s %-5s %7s",
+            "%-9s %-10s %-5s%7s",
             "",
             sprintf("WORK.%s", rep$compare),
             if (identical(ct, "char")) "Char" else "Num",
             as.character(cl)
           ))
         }
-        add("")
+        # no blank here: the two before "Observation Summary" come from the
+        # Observation Summary block
       }
       # LISTALL lists the one-sided variables by name
       if (isTRUE(spec[["listall"]])) {
@@ -1558,14 +1918,13 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
           for (v in sd$v) {
             ty <- sd$m$type[[v]] %||% "num"
             add(sprintf(
-              "%-9s %-5s %7s",
+              "%-9s %-5s%7s",
               v,
               if (identical(ty, "char")) "Char" else "Num",
               as.character(sd$m$len[[v]] %||% 8L)
             ))
           }
         }
-        add("")
       }
       if (rep$n_var_stmt > 0L) {
         add(sprintf("Number of VAR Statement Variables: %d.", rep$n_var_stmt))
@@ -1573,13 +1932,15 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
       if (rep$n_with_stmt > 0L) {
         add(sprintf("Number of WITH Statement Variables: %d.", rep$n_with_stmt))
       }
-      add("", "")
+      # the two blanks go AFTER the differing-attributes line
+      if (!length(rep$attr_diff)) add("", "")
     }
     if (length(rep$attr_diff) > 0L) {
       add(sprintf(
         "Number of Variables with Differing Attributes: %d.",
         length(unique(vapply(rep$attr_diff, `[[`, "", "variable")))
       ))
+      add("", "")
       add(
         "Listing of Common Variables with Differing Attributes",
         "",
@@ -1591,6 +1952,76 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
         vn <- if (k %% 2L == 0L) "" else r$variable
         ty <- if (identical(r$type, "CHAR")) "Char" else "Num"
         add(sprintf("%-9s %-10s %-5s  %5s  %-7s %s", vn, r$dataset, ty, r$len, r$fmt, r$lab))
+      }
+      # two blanks before "Observation Summary"; the path without an
+      # attribute block already has them
+      add("", "")
+    }
+    # TRANSPOSE replaces the per-variable value tables with one table per
+    # observation: three blank lines above the block, the heading
+    # "Comparison Results for Observations", a blank, then for each unequal
+    # observation a line "id=<value>:", the column names, one row per differing
+    # variable, and a blank.  Two blanks follow before Observation Summary.  The
+    # line is 64 wide: %8s%14s%14s%14s%14s.
+    dd <- rep$diffs
+    if (isTRUE(spec$transpose) && nrow(dd)) {
+      # one blank on top of the two the summary already added, then the heading
+      add("", "Comparison Results for Observations", "")
+      tv <- function(x) {
+        a <- abs(x)
+        p <- if (a < 1e-4) {
+          9L
+        } else if (a < 1e4) {
+          6L
+        } else {
+          0L
+        }
+        r <- display_round_v(x, p)
+        if (!is.na(r$err)) {
+          abort_unsupported(paste0(
+            "PROC COMPARE TRANSPOSE of a value whose text is not implemented: ",
+            r$err
+          ))
+        }
+        txt <- if (x < 0) paste0("-", r$text) else r$text
+        formatC(txt, width = 14L)
+      }
+      head_txt <- sprintf(
+        "%8s%14s%14s%14s%14s",
+        "Variable",
+        "Base Value",
+        "Compare",
+        "Diff.",
+        "% Diff"
+      )
+      # one table per unequal observation, in observation order
+      raw_obs <- unique(dd$obs)
+      ord <- order(match(raw_obs, rep$idx$b, nomatch = length(rep$idx$b) + 1L))
+      obs_seen <- raw_obs[ord]
+      by_obs <- split(seq_len(nrow(dd)), factor(dd$obs, levels = raw_obs))
+      for (ob_i in obs_seen) {
+        lab <- if (length(rep$ids)) {
+          v <- rep$ids[1L]
+          paste0(v, "=", cmp_char(rep$id_values[[v]][match(ob_i, rep$idx$b)]), ":")
+        } else {
+          paste0("_OBS_1=", ob_i, ":")
+        }
+        add(lab, head_txt)
+        for (j in by_obs[[match(ob_i, raw_obs)]]) {
+          rb <- if (dd$chr[j]) dd$cb[j] else dd$nb[j]
+          rc <- if (dd$chr[j]) dd$cc[j] else dd$nc[j]
+          num <- !is.na(rb) && !is.na(rc)
+          dfv <- if (num) as.numeric(rc) - as.numeric(rb) else NA_real_
+          pcv <- if (num && as.numeric(rb) != 0) 100 * dfv / as.numeric(rb) else NA_real_
+          add(paste0(
+            sprintf("%8s", rep$pairs$base[dd$var[j]]),
+            if (is.na(rb)) formatC(".", width = 14L) else tv(as.numeric(rb)),
+            if (is.na(rc)) formatC(".", width = 14L) else tv(as.numeric(rc)),
+            if (is.na(dfv)) formatC(".", width = 14L) else tv(dfv),
+            if (is.na(pcv)) formatC(".", width = 14L) else tv(pcv)
+          ))
+        }
+        add("")
       }
       add("")
     }
@@ -1604,8 +2035,12 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
       if (!length(rep$ids)) {
         return("")
       }
-      v <- rep$ids[1L]
-      paste0("  ", v, "=", cmp_char(rep$id_values[[v]][k]))
+      txt <- vapply(
+        rep$ids,
+        function(v) paste0(v, "=", cmp_char(rep$id_values[[v]][k])),
+        ""
+      )
+      paste0("  ", paste(txt, collapse = " "))
     }
     uq <- which(rep$unequal)
     nrows <- nrow(rep$idx)
@@ -1660,9 +2095,17 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
         length(rep$dup_b)
       ))
     }
-    add(sprintf("Total Number of Observations Read from WORK.%s: %d.", rep$base, rep$nobs_base))
+    add(sprintf(
+      "Total Number of Observations Read from WORK.%s: %d.",
+      rep$base,
+      rep$read_base %||% rep$nobs_base
+    ))
     add(
-      sprintf("Total Number of Observations Read from WORK.%s: %d.", rep$compare, rep$nobs_comp),
+      sprintf(
+        "Total Number of Observations Read from WORK.%s: %d.",
+        rep$compare,
+        rep$read_comp %||% rep$nobs_comp
+      ),
       ""
     )
     add(sprintf(
@@ -1678,7 +2121,7 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
   # with the NOTE; a comparison inside CRITERION still prints the summary
   if (rep$total_unequal == 0L && rep$total_exact == 0L) {
     add("NOTE: No unequal values were found. All values compared are exactly equal.")
-    return(o)
+    return(lines_out())
   }
   if (short) {
     add(sprintf(
@@ -1686,8 +2129,10 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
       length(unequal_vars),
       paste(rep$pairs$base[unequal_vars], collapse = " ")
     ))
-    add("", "")
+    # the blank lines above the value-comparison heading are emitted with it
   } else {
+    # two blank lines before this heading
+    add("")
     add("Values Comparison Summary", "")
     add(sprintf("Number of Variables Compared with All Observations Equal: %d.", rep$nequal_vars))
     add(sprintf(
@@ -1702,19 +2147,68 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
     if (rep$method != "exact" && rep$total_exact > rep$total_unequal) {
       add(sprintf("Total Number of Values not EXACTLY Equal: %d.", rep$total_exact))
     }
+    # The Maximum Difference line appears only when a numeric variable takes part
+    # in the comparison: a comparison of character variables alone has no
+    # such line, while one character and one numeric variable (even when the
+    # numeric values are all equal) prints "Maximum Difference: 0.".
+    any_num <- any(
+      !vapply(
+        seq_len(nrow(rep$pairs)),
+        function(i) isTRUE(rep$vinfo[[i]]$char),
+        logical(1)
+      )
+    )
     if (rep$method %in% c("relative", "percent")) {
       add(sprintf("Maximum Difference Criterion Value: %s.", crit_text(rep$max_criterion)))
-    } else {
+    } else if (any_num) {
       add(sprintf("Maximum Difference: %s.", dif_text(rep$maxdiff_all %||% max(rep$maxdiff))))
     }
     add("", "")
     # every value inside the criterion: no table and no value listing
     if (!length(unequal_vars)) {
-      return(o)
+      return(lines_out())
     }
     has_miss <- any(rep$missdiff > 0L)
     has_with <- any(rep$pairs$base != rep$pairs$compare)
     crit_cols <- rep$method %in% c("relative", "percent")
+    # LISTEQUALVAR lists the equal variables in a table of their own, before the
+    # unequal ones: the block is headed "Variables with All Equal
+    # Values", has the columns of the unequal table without Ndif and MaxDif, and
+    # is followed by three blank lines before the unequal heading.
+    if (isTRUE(spec$listequalvar)) {
+      eq_vars <- setdiff(seq_len(nrow(rep$pairs)), unequal_vars)
+      if (length(eq_vars)) {
+        add("Variables with All Equal Values", "")
+        add(
+          if (has_with) {
+            "Variable  Type  Len   Compare   Len"
+          } else {
+            "Variable  Type  Len"
+          }
+        )
+        add("")
+        for (vi in eq_vars) {
+          inf <- rep$vinfo[[vi]]
+          ty <- if (isTRUE(inf$char)) "CHAR" else "NUM"
+          ln <- inf$len %||% 8L
+          add(
+            if (has_with) {
+              sprintf(
+                "%-9s %-5s %3d   %-10s%3d",
+                rep$pairs$base[vi],
+                ty,
+                ln,
+                rep$pairs$compare[vi],
+                ln
+              )
+            } else {
+              sprintf("%-9s %-5s %3d", rep$pairs$base[vi], ty, ln)
+            }
+          )
+        }
+        add("")
+      }
+    }
     if (!length(unequal_vars)) {
       # every value is inside the criterion: no table at all
     } else if (rep$nunequal_vars == nrow(rep$pairs)) {
@@ -1722,26 +2216,35 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
     } else {
       add("Variables with Unequal Values", "")
     }
+    # The Variable column is max(9, longest name + 2) wide with no blank of its
+    # own after it, so the heading is that width plus the rest: with names of
+    # 1, 10 and 32 characters in one comparison the column is 34 wide and Type
+    # starts at column 35.
+    nm_field <- max(10L, max(nchar(rep$pairs$base), 0L) + 2L)
+    nm_head <- sprintf("%-*s", nm_field, "Variable")
     add(
       if (crit_cols) {
-        "Variable  Type  Len  Ndif  MaxCrit"
+        paste0(nm_head, "Type  Len  Ndif  MaxCrit")
       } else if (has_with) {
-        "Variable  Type  Len  Compare Len  Ndif   MaxDif"
+        paste0(nm_head, "Type  Len   Compare   Len  Ndif   MaxDif")
       } else if (has_miss) {
-        "Variable  Type  Len  Ndif   MaxDif  MissDif"
+        paste0(nm_head, "Type  Len  Ndif   MaxDif  MissDif")
       } else {
-        "Variable  Type  Len  Ndif   MaxDif"
+        paste0(nm_head, "Type  Len  Ndif   MaxDif")
       }
     )
+    # a blank line between this heading row and the first data row
+    add("")
     for (vi in unequal_vars) {
       inf <- rep$vinfo[[vi]]
       ty <- if (isTRUE(inf$char)) "CHAR" else "NUM"
       ln <- inf$len %||% 8L
-      mdf <- if (has_miss) sprintf(" %7d", rep$missdiff[vi]) else ""
-      withcell <- if (has_with) sprintf(" %-6s %3d", rep$pairs$compare[vi], ln) else ""
+      mdf <- if (has_miss) sprintf(" %8d", rep$missdiff[vi]) else ""
+      withcell <- if (has_with) sprintf("   %-10s%3d", rep$pairs$compare[vi], ln) else ""
       if (isTRUE(inf$char)) {
         add(sprintf(
-          "%-9s %-5s %3d%s %5d%s",
+          "%-*s%-5s %3d%s %5d%s",
+          nm_field,
           rep$pairs$base[vi],
           ty,
           ln,
@@ -1756,7 +2259,8 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
           maxdif_text(rep$maxdiff[vi])
         }
         add(sprintf(
-          "%-9s %-5s %3d%s %5d %8s%s",
+          "%-*s%-5s %3d%s %5d %8s%s",
+          nm_field,
           rep$pairs$base[vi],
           ty,
           ln,
@@ -1769,20 +2273,119 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
     }
     add("")
   }
+  # NOVALUES suppresses the value comparison tables entirely: the summary
+  # tables above still print and the listing ends after them.
+  # TRANSPOSE prints its own block above and then the same summary, with no
+  # per-variable value tables.
+  if (isTRUE(spec$novalues) || isTRUE(spec$transpose)) {
+    return(lines_out())
+  }
   # three blank lines above the value comparison (on the same page)
   add("", "", "Value Comparison Results for Variables", "")
-  line <- strrep("_", if (length(rep$ids)) 57L else 58L)
   obs_lab <- if (length(rep$ids)) rep$ids[1L] else "Obs"
-  valtxt <- function(x) {
-    if (is.na(x)) {
-      return(ml(x))
+  # The label field geometry.  A numeric ID is right aligned in a field of
+  # max(8, nchar(name) + 1) and an unlabelled table uses 10; a character ID is
+  # left aligned with one leading blank in a field of max(9, nchar(name) + 1).
+  # A character ID value longer than that field widens it to the longest value
+  # plus one: a 2-character name with a 20-character value puts the `||` at
+  # column 24 instead of 12.
+  # Each ID variable is a segment: a numeric one max(8, nchar(name) + 1) wide,
+  # right aligned; a character one 1 + its declared length, left aligned after
+  # one blank.  The segments are joined by one blank and the last is followed by
+  # two, so the pipes sit at 2 + sum(segment widths) + (count - 1) + 1.
+  # For example one numeric ID gives 10, one $3 gives 6, one $5 gives 8, two
+  # numerics 19, numeric + $3 15, and numeric + $3 + numeric 24.
+  id_seg_w <- function(v) {
+    nm <- nchar(v) + 1L
+    if (is.numeric(rep$id_base[[v]])) {
+      max(8L, nm)
+    } else {
+      len <- as.integer((rep$meta_base$len %||% list())[[v]] %||% nchar(v))
+      max(nm, 1L + len)
     }
-    compare_d(as.numeric(x), 9L, 3L)
   }
-  rawval <- function(v, k) v[k]
-  # the row label: the observation number, or the value of the ID variable
-  # (an integer number; other ID values and several ID variables are not
-  # implemented, nor an observation number that differs inside a BY group)
+  id_segw <- if (length(rep$ids)) vapply(rep$ids, id_seg_w, 1L) else integer()
+  id_chr <- length(rep$ids) > 0L && !is.numeric(rep$id_base[[rep$ids[1L]]])
+  id_lab_w <- if (!length(rep$ids)) {
+    10L
+  } else {
+    id_segw[1L]
+  }
+  id_pad_w <- if (length(rep$ids)) 2L else 1L
+  # Everything left of the `||`.  A character ID uses
+  # max(nchar(name), declared length) + 3, with no floor: with a
+  # 1-character name and the value AB, a $2 variable puts the pipes at column 6,
+  # $6 at 10 and $10 at 14, and a 10-character name on a $6 variable also gives
+  # 14, so the name and the declared length are a max with the same +3.  A
+  # numeric ID keeps the name field plus its two blanks.
+  id_tot_w <- if (!length(rep$ids)) {
+    # the observation-number table: a 9-wide number then two blanks
+    id_lab_w + id_pad_w
+  } else {
+    sum(id_segw) + (length(rep$ids) - 1L) + 2L
+  }
+  # the row of underscores under the ID segments: a blank then (width - 1)
+  # underscores per segment, joined by one blank and followed by two
+  id_seg_rule <- function() {
+    parts <- vapply(id_segw, function(w) paste0(" ", strrep("_", w - 1L)), "")
+    paste0(paste(parts, collapse = " "), "  ")
+  }
+  # the rule above each value table: 46 wider than the pipe column
+  line <- strrep("_", if (length(rep$ids)) 46L + id_tot_w + 1L else 58L)
+  # A value column carrying a format prints at that format's decimals and drops
+  # one decimal at a time until the text fits nine characters (16.6 goes from
+  # 6 decimals down to 0; 8.2 and 8.4 keep theirs).  Without a format the D9.3
+  # text stays.
+  fmt_dec <- function(v) {
+    f <- (rep$meta_base$formats %||% list())[[v]]
+    if (is.null(f)) {
+      return(NA_integer_)
+    }
+    d <- f$d
+    if (is.null(d) || is.na(d)) NA_integer_ else as.integer(d)
+  }
+  # the value cells of a column, all at once
+  valtxt <- function(x, dec = NA_integer_) {
+    out <- character(length(x))
+    mi <- which(is.na(x))
+    if (length(mi)) {
+      code <- sas_miss_code(x[mi])
+      if (any(code %in% 0L)) {
+        abort_unsupported("PROC COMPARE value table with the special missing value ._")
+      }
+      out[mi] <- ifelse(is.na(code) | code == 1L, ".", LETTERS[pmax(code - 1L, 1L)])
+    }
+    i <- which(!is.na(x))
+    if (!length(i)) {
+      return(out)
+    }
+    x <- as.numeric(x[i])
+    # FUZZ=: "numbers less than number print as 0" (procedures.md §2)
+    fz <- abs(x) < (spec$fuzz %||% 0)
+    x[!is.na(fz) & fz] <- 0
+    if (is.na(dec)) {
+      out[i] <- compare_d(x, 9L, 3L)
+      return(out)
+    }
+    txt <- rep(NA_character_, length(x))
+    for (d in seq(dec, 0L)) {
+      j <- which(is.na(txt))
+      if (!length(j)) {
+        break
+      }
+      s <- sprintf(paste0("%.", d, "f"), x[j])
+      ok <- nchar(s) <= 9L
+      txt[j[ok]] <- s[ok]
+    }
+    j <- which(is.na(txt))
+    txt[j] <- sprintf("%.0f", x[j])
+    out[i] <- formatC(txt, width = 9L)
+    out
+  }
+  # the row labels: the observation number, or the value of the ID variable.
+  # A numeric ID has to be an integer below 1e7; a character ID is written as
+  # its value, blank padded to the label field.  Several ID variables are not
+  # implemented, nor an observation number that differs inside a BY group.
   row_label <- function(obs) {
     if (!length(rep$ids)) {
       if (
@@ -1795,34 +2398,121 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
       }
       return(sprintf("%9d", obs))
     }
-    if (length(rep$ids) > 1L) {
-      abort_unsupported("PROC COMPARE value table with several ID variables")
+    parts <- vector("list", length(rep$ids))
+    for (j in seq_along(rep$ids)) {
+      v <- rep$ids[j]
+      x <- rep$id_base[[v]][obs]
+      w <- id_segw[j]
+      if (is.numeric(rep$id_base[[v]])) {
+        if (!is.numeric(x) || anyNA(x) || any(x != trunc(x) | abs(x) >= 1e7)) {
+          abort_unsupported(
+            "PROC COMPARE value table with an ID value that is not an integer number"
+          )
+        }
+        parts[[j]] <- sprintf(paste0("%", w, "s"), sprintf("%.0f", x))
+      } else {
+        parts[[j]] <- paste0(" ", sprintf("%-*s", w - 1L, cmp_char(x)))
+      }
     }
-    x <- rep$id_base[[rep$ids]][obs]
-    if (!is.numeric(x) || is.na(x) || x != trunc(x) || abs(x) >= 1e7) {
-      abort_unsupported("PROC COMPARE value table with an ID value that is not an integer number")
-    }
-    sprintf("%8s", sprintf("%.0f", x))
+    do.call(paste, c(parts, list(sep = " ")))
   }
   mp <- spec[["maxprint"]]
   # without MAXPRINT= the documented limits are 50 values per variable and
   # 500 in total; the output when they are reached is not implemented, and
   # character values are printed without a limit
-  dvars <- vapply(rep$diffs, function(x) as.character(x$var), "")
-  per_var <- if (length(dvars)) max(tabulate(match(dvars, unique(dvars)))) else 0L
-  if (is.null(mp) && (per_var > 50L || length(dvars) > 500L)) {
+  dd <- rep$diffs
+  dvar <- dd$var
+  per_var <- if (length(dvar)) max(tabulate(dvar)) else 0L
+  if (is.null(mp) && (per_var > 50L || length(dvar) > 500L)) {
     abort_unsupported(
       "PROC COMPARE value table with more than 50 differences for a variable or 500 in total without MAXPRINT="
     )
   }
   if (!is.null(mp)) {
     chr_vars <- unequal_vars[vapply(unequal_vars, function(vi) isTRUE(rep$vinfo[[vi]]$char), TRUE)]
-    chr_n <- sum(dvars %in% as.character(chr_vars))
-    if (chr_n > 0L && (per_var > mp$per || length(dvars) > mp$total)) {
+    chr_n <- sum(dvar %in% chr_vars)
+    if (chr_n > 0L && (per_var > mp$per || length(dvar) > mp$total)) {
       abort_unsupported(
         "PROC COMPARE value table of a character variable when MAXPRINT= limits are reached"
       )
     }
+  }
+  # the rows of the difference table of each variable, in observation order
+  rows_of <- split(seq_along(dvar), factor(dvar, levels = seq_len(nrow(rep$pairs))))
+  # The rows each numeric table prints (MAXPRINT= cuts them first), then the
+  # cells of all of them formatted at once, one call per column and not one
+  # per variable: the lines of variable `vi` are `num_lines[[vi]]`.
+  sel <- vector("list", nrow(rep$pairs))
+  printed <- 0L
+  for (vi in unequal_vars) {
+    if (!is.null(mp) && printed >= mp$total) {
+      break
+    }
+    if (isTRUE(rep$vinfo[[vi]]$char)) {
+      next
+    }
+    j <- rows_of[[vi]]
+    m <- length(j)
+    if (!is.null(mp)) {
+      m <- min(m, mp$per, max(0L, mp$total - printed))
+    }
+    sel[[vi]] <- j[seq_len(m)]
+    printed <- printed + m
+  }
+  num_lines <- vector("list", nrow(rep$pairs))
+  jj <- unlist(sel, use.names = FALSE)
+  if (length(jj)) {
+    n_all <- length(jj)
+    rb <- dd$nb[jj]
+    rc <- dd$nc[jj]
+    num <- !is.na(rb) & !is.na(rc)
+    dfv <- rep(NA_real_, n_all)
+    dfv[num] <- rc[num] - rb[num]
+    pcv <- rep(NA_real_, n_all)
+    p_ok <- num & rb != 0
+    p_ok[is.na(p_ok)] <- FALSE
+    pcv[p_ok] <- 100 * dfv[p_ok] / rb[p_ok]
+    # Diff. and % Diff: missing prints `.`; below FUZZ= prints blank, while
+    # % Diff still prints (% Diff is a difference too: 0.004 percent is
+    # blank)
+    diff_cells <- function(x) {
+      out <- rep(".", n_all)
+      ok <- which(!is.na(x))
+      fz <- abs(x[ok]) < (spec$fuzz %||% 0)
+      fz[is.na(fz)] <- FALSE
+      out[ok[fz]] <- ""
+      k <- ok[!fz]
+      if (length(k)) {
+        out[k] <- compare_diff_text(x[k])
+      }
+      out
+    }
+    # the value cells at the decimals of each variable's format
+    row_var <- dd$var[jj]
+    uv <- unique(row_var)
+    dec_of <- vapply(rep$pairs$base[uv], fmt_dec, 1L, USE.NAMES = FALSE)
+    row_dec <- dec_of[match(row_var, uv)]
+    value_cells <- function(x) {
+      out <- character(n_all)
+      for (dv in unique(row_dec)) {
+        k <- which(row_dec %in% dv)
+        out[k] <- valtxt(x[k], dv)
+      }
+      out
+    }
+    txt <- sub(
+      "[ ]+$",
+      "",
+      sprintf(
+        "%s  ||  %9s  %9s  %9s  %9s",
+        row_label(dd$obs[jj]),
+        value_cells(rb),
+        value_cells(rc),
+        diff_cells(dfv),
+        diff_cells(pcv)
+      )
+    )
+    num_lines[uv] <- split(txt, factor(row_var, levels = uv))
   }
   printed <- 0L
   stopped <- FALSE
@@ -1835,66 +2525,174 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
     cv <- rep$pairs$compare[vi]
     add(line)
     if (isTRUE(inf$char)) {
-      add("           ||  Base Value           Compare Value")
-      add(sprintf("%10s ||  %-9s            %-9s", obs_lab, v, cv))
+      # The `||` sits at column 11 when the value table has an ID variable and
+      # at column 12 when it shows the observation number instead - the same
+      # label field the numeric table below uses, so it is computed the same
+      # way rather than hard-coded.  With an ID the heading is 48
+      # characters and without one it is 49, differing only in that column.
+      lab_w <- id_lab_w
+      pad_w <- id_pad_w
+      # the label as it appears in this table: a numeric ID is right aligned in
+      # the field, a character ID one leading blank then left aligned
+      lab_txt <- function(s) {
+        if (!length(rep$ids)) {
+          return(sprintf("%*s%s", lab_w, s, strrep(" ", pad_w)))
+        }
+        if (id_chr) {
+          return(paste0(" ", sprintf("%-*s", id_tot_w - 1L, s)))
+        }
+        sprintf("%*s%s", lab_w, s, strrep(" ", pad_w))
+      }
+      add(paste0(strrep(" ", id_tot_w), "||  Base Value           Compare Value"))
+      # A name wider than the 20-column field continues on the lines below, left
+      # aligned in the same field: a 32-character name prints 20 then
+      # 12, a 25-character name 20 then 5, a 21-character name 20 then 1, and a
+      # 20-character name does not wrap at all - the field is 20 whatever the
+      # variable's length is.
+      cw_field <- 20L
+      chunks <- function(x) {
+        n <- nchar(x)
+        if (n <= cw_field) {
+          return(x)
+        }
+        s <- seq(1L, n, by = cw_field)
+        substring(x, s, pmin(s + cw_field - 1L, n))
+      }
+      pv <- chunks(v)
+      pcv <- chunks(cv)
+      add(paste0(
+        lab_txt(obs_lab),
+        "||  ",
+        sprintf("%-*s  %s", cw_field, pv[1L], pcv[1L])
+      ))
+      for (kk in seq_len(max(length(pv), length(pcv)))[-1]) {
+        add(paste0(
+          strrep(" ", id_tot_w),
+          "||  ",
+          sprintf(
+            "%-*s  %s",
+            cw_field,
+            if (kk <= length(pv)) pv[kk] else "",
+            if (kk <= length(pcv)) pcv[kk] else ""
+          )
+        ))
+      }
       # the value column is as wide as the variable
       cw <- as.integer(inf$len %||% 8L)
       und <- function(n) strrep("_", as.integer(n))
       add(
         if (length(rep$ids)) {
-          paste0("  _______  ||  ", und(cw), "              ", und(cw))
+          paste0(" _______  ||  ", und(cw), strrep(" ", 22L - as.integer(cw)), und(cw))
         } else {
-          paste0("  ________  ||  ", und(cw), "              ", und(cw))
+          paste0(" ________  ||  ", und(cw), strrep(" ", 22L - as.integer(cw)), und(cw))
         },
-        "            ||"
+        paste0(strrep(" ", id_tot_w), "||")
       )
-      for (d in Filter(function(x) identical(x$var, vi), rep$diffs)) {
+      j <- rows_of[[vi]]
+      if (length(j)) {
+        chr <- dd$chr[j]
         add(sprintf(
-          "%s  ||  %-9s            %-9s",
-          row_label(d$obs),
-          cmp_char(d$base),
-          cmp_char(d$compare)
+          "%s  ||  %-9s             %s",
+          row_label(dd$obs[j]),
+          cmp_char(ifelse(chr, dd$cb[j], as.character(dd$nb[j]))),
+          cmp_char(ifelse(chr, dd$cc[j], as.character(dd$nc[j])))
         ))
       }
     } else {
-      add("           ||       Base    Compare")
-      add(sprintf("%10s ||          %-9s %-9s Diff.     %% Diff", obs_lab, v, cv))
-      add(
-        if (length(rep$ids)) {
-          "  _______  ||  _________  _________  _________  _________"
-        } else {
-          "  ________  ||  _________  _________  _________  _________"
-        },
-        "            ||"
-      )
-      var_printed <- 0L
-      for (d in Filter(function(x) identical(x$var, vi), rep$diffs)) {
-        if (!is.null(mp)) {
-          if (printed >= mp$total) {
-            stopped <- TRUE
-            break
+      # with an ID variable the label column is one narrower (the heading is 56
+      # characters and 10, not 11, before the "||").  A long ID
+      # variable name widens it: the name is right-aligned in a field of
+      # max(8, nchar(name) + 1) followed by two blanks, so `id` puts `||` at 11,
+      # `abcdefgh` at 12, `abcdefghi` at 13 and `abcdefghijkl` at 16.
+      lab_w <- id_lab_w
+      pad_w <- id_pad_w
+      # the label as it appears in this table: a numeric ID is right aligned in
+      # the field, a character ID one leading blank then left aligned.  Both
+      # occupy lab_w + pad_w columns so the pipes land in the same place.
+      id_seg_txt <- function(vals, names_only = FALSE) {
+        parts <- character(length(rep$ids))
+        for (j in seq_along(rep$ids)) {
+          w <- id_segw[j]
+          nm <- rep$ids[j]
+          val <- if (names_only) nm else cmp_char(vals[[nm]])
+          parts[j] <- if (is.numeric(rep$id_base[[nm]])) {
+            if (names_only) {
+              sprintf(paste0("%", w, "s"), nm)
+            } else {
+              sprintf(paste0("%", w, "s"), val)
+            }
+          } else {
+            paste0(" ", sprintf("%-*s", w - 1L, val))
           }
-          if (var_printed >= mp$per) break
         }
-        printed <- printed + 1L
-        var_printed <- var_printed + 1L
-        rb <- d$base
-        rc <- d$compare
-        num <- !is.na(rb) && !is.na(rc)
-        dfv <- if (num) as.numeric(rc) - as.numeric(rb) else NA_real_
-        # the sign of % Diff for a BASE value below zero is not implemented
-        if (num && as.numeric(rb) < 0) {
-          abort_unsupported("PROC COMPARE value table with a BASE value below zero")
+        paste0(paste(parts, collapse = " "), "  ")
+      }
+      lab_txt <- function(s) {
+        if (!length(rep$ids)) {
+          return(paste0(sprintf("%*s", lab_w, s), strrep(" ", pad_w)))
         }
-        pcv <- if (num && as.numeric(rb) != 0) 100 * dfv / as.numeric(rb) else NA_real_
+        id_seg_txt(rep$id_base, names_only = TRUE)
+      }
+      add(paste0(strrep(" ", id_tot_w), "||       Base    Compare"))
+      # a name longer than the 9-wide field continues on the lines below,
+      # right-aligned in the same field (part15 14-16); sprintf() pads but does
+      # not truncate, so the heading line takes the first part only
+      nm_parts <- function(x) {
+        n <- nchar(x)
+        if (n <= 9L) {
+          return(x)
+        }
+        s <- seq(1L, n, by = 9L)
+        substring(x, s, pmin(s + 8L, n))
+      }
+      pv1 <- nm_parts(v)
+      pv2 <- nm_parts(cv)
+      add(paste0(
+        lab_txt(obs_lab),
+        "||  ",
+        sprintf("%9s  %9s  %9s  %9s", pv1[1], pv2[1], "Diff.", "% Diff")
+      ))
+      for (kk in seq_along(pv1)[-1]) {
         add(sprintf(
-          "%s  ||  %9s  %9s  %9s  %9s",
-          row_label(d$obs),
-          valtxt(rb),
-          valtxt(rc),
-          if (is.na(dfv)) "." else compare_diff_text(dfv),
-          if (is.na(pcv)) "." else compare_diff_text(pcv)
+          "%s||  %9s  %9s",
+          strrep(" ", id_tot_w),
+          pv1[kk],
+          if (kk <= length(pv2)) pv2[kk] else ""
         ))
+      }
+      if (length(pv2) > length(pv1)) {
+        for (kk in seq_along(pv2)) {
+          if (kk <= length(pv1)) {
+            next
+          }
+          add(sprintf("%s||  %9s  %9s", strrep(" ", id_tot_w), "", pv2[kk]))
+        }
+      }
+      add(
+        # the rule row: a blank then (width - 1) underscores per segment,
+        # joined by one blank and followed by two (k, s and d give
+        # `_______  ___  _______`)
+        if (length(rep$ids)) {
+          paste0(
+            id_seg_rule(),
+            "||  _________  _________  _________  _________"
+          )
+        } else {
+          " ________  ||  _________  _________  _________  _________"
+        },
+        sprintf("%s||", strrep(" ", id_tot_w))
+      )
+      # the rows printed: the MAXPRINT= cut made above
+      j <- rows_of[[vi]]
+      m <- length(j)
+      if (!is.null(mp)) {
+        m <- min(m, mp$per, max(0L, mp$total - printed))
+      }
+      j <- j[seq_len(m)]
+      printed <- printed + m
+      var_printed <- m
+      if (m) {
+        add(num_lines[[vi]])
       }
     }
     if (!is.null(mp)) {
@@ -1921,9 +2719,9 @@ compare_render_one <- function(rep, spec, mtxt, crit, by_label = NULL, skip_ds =
         )
       }
     }
-    add(line, "")
+    add(line, "", "")
   }
-  o
+  lines_out()
 }
 
 # The first and the last observation of the Observation Summary.  The
@@ -1956,8 +2754,12 @@ compare_obs_ends <- function(rep, ob, oc) {
     if (!length(rep$ids)) {
       return("")
     }
-    v <- rep$ids[1L]
-    paste0("  ", v, "=", cmp_char(vals[[v]][k]))
+    txt <- vapply(
+      rep$ids,
+      function(v) paste0(v, "=", cmp_char(vals[[v]][k])),
+      ""
+    )
+    paste0("  ", paste(txt, collapse = " "))
   }
   pair <- function(k) list(match = TRUE, b = ob[k], c = oc[k], id = idtxt(rep$id_values, k))
   lone_b <- function(i) {
@@ -2059,11 +2861,9 @@ compare_d <- function(x, w, p) {
   }
   fmt_d(x, w, p, best = best)
 }
-# a difference below zero in the value table: its sign is not implemented
+# the Diff. / % Diff cell: compare_d(9, 3) keeps a column for the sign, so a
+# negative value prints in the same nine columns.
 compare_diff_text <- function(x) {
-  if (x < 0) {
-    abort_unsupported("PROC COMPARE value table with a COMPARE value below the BASE value")
-  }
   compare_d(x, 9L, 3L)
 }
 # the MaxDif column (D7.2.)
