@@ -30,6 +30,16 @@
 
 ods_table_roles <- c("class", "stat", "var", "label")
 
+# The tibble of `cols`, as tibble::tibble() makes it (NULL columns dropped,
+# length-one columns recycled), built with new_tibble(): a procedure makes one
+# column table per statistic and variable, and tibble()'s checks and splicing
+# cost ~0.2 ms each (most of the time of a PROC MEANS step)
+ods_new_tibble <- function(cols) {
+  cols <- cols[!vapply(cols, is.null, NA)]
+  n <- vctrs::vec_size_common(!!!cols)
+  tibble::new_tibble(vctrs::vec_recycle_common(!!!cols, .size = n), nrow = n)
+}
+
 ods_cols <- function(
   name = character(),
   label = NA_character_,
@@ -41,7 +51,7 @@ ods_cols <- function(
   info = list(NULL)
 ) {
   n <- length(name)
-  tibble::tibble(
+  ods_new_tibble(list(
     name = name,
     label = vctrs::vec_recycle(label, n),
     format = vctrs::vec_recycle(format, n),
@@ -50,7 +60,7 @@ ods_cols <- function(
     var = vctrs::vec_recycle(var, n),
     stat = vctrs::vec_recycle(stat, n),
     info = vctrs::vec_recycle(info, n)
-  )
+  ))
 }
 
 ods_header <- function(
@@ -60,13 +70,13 @@ ods_header <- function(
   columns = list(),
   role = character()
 ) {
-  tibble::tibble(
+  ods_new_tibble(list(
     level = as.integer(level),
     text = text,
     span = as.integer(span),
     columns = columns,
     role = role
-  )
+  ))
 }
 
 new_sasonr_ods_table <- function(

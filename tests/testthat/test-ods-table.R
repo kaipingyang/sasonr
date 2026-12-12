@@ -109,3 +109,79 @@ test_that("ODS TRACE ON writes the Output Added lines of MEANS and PRINT tables"
     class = "sasonr_unsupported"
   )
 })
+
+test_that("ods_cols() and ods_header() build what tibble::tibble() builds", {
+  info <- list(disp = "x", label = "The x", fmt = list(name = "best", w = 8))
+  args <- list(
+    name = c("x_N", "x_Mean"),
+    label = c(a = "N", b = "Mean"),
+    format = list(list(engine = "count"), NULL),
+    role = "stat",
+    var = "x",
+    stat = c("n", "mean"),
+    info = list(info)
+  )
+  n <- length(args$name)
+  ref <- tibble::tibble(
+    name = args$name,
+    label = vctrs::vec_recycle(args$label, n),
+    format = vctrs::vec_recycle(args$format, n),
+    hidden = vctrs::vec_recycle(FALSE, n),
+    role = vctrs::vec_recycle(args$role, n),
+    var = vctrs::vec_recycle(args$var, n),
+    stat = vctrs::vec_recycle(args$stat, n),
+    info = vctrs::vec_recycle(args$info, n)
+  )
+  expect_identical(do.call(sasonr:::ods_cols, args), ref)
+  expect_identical(
+    sasonr:::ods_cols(),
+    tibble::tibble(
+      name = character(),
+      label = character(),
+      format = list(),
+      hidden = logical(),
+      role = character(),
+      var = character(),
+      stat = character(),
+      info = list()
+    )
+  )
+  expect_identical(
+    sasonr:::ods_cols("a", var = NULL),
+    tibble::tibble(
+      name = "a",
+      label = NA_character_,
+      format = list(NULL),
+      hidden = FALSE,
+      role = "stat",
+      stat = NA_character_,
+      info = list(NULL)
+    )
+  )
+  expect_identical(
+    sasonr:::ods_header(
+      level = 1,
+      text = list("a", c("N", "Obs")),
+      span = 1,
+      columns = list("a", "b"),
+      role = "stat"
+    ),
+    tibble::tibble(
+      level = 1L,
+      text = list("a", c("N", "Obs")),
+      span = 1L,
+      columns = list("a", "b"),
+      role = "stat"
+    )
+  )
+  expect_identical(
+    sasonr:::ods_header(),
+    tibble::tibble(
+      level = integer(),
+      text = list(),
+      span = integer(),
+      columns = list(),
+      role = character()
+    )
+  )
+})

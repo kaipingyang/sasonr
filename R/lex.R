@@ -102,7 +102,7 @@ lex_tokens <- function(text, first_line = 1L) {
 
   is_nl <- cp == 10L
   line_of <- cumsum(c(as.integer(first_line), is_nl))[seq_len(n)]
-  last_nl <- cummax(ifelse(is_nl, seq_len(n), 0L))
+  last_nl <- cummax(seq_len(n) * is_nl)
   col_of <- seq_len(n) - c(0L, last_nl)[seq_len(n)]
 
   at <- function(k) if (k >= 1L && k <= n) cp[k] else -1L
@@ -114,7 +114,12 @@ lex_tokens <- function(text, first_line = 1L) {
   # the end of the run of name characters / digits that starts at k: the
   # first position from k on that is not one (n + 1 at the end of the text),
   # found once for the whole text instead of one character at a time
-  run_end <- function(ok) rev(cummin(rev(ifelse(ok, n + 1L, seq_len(n)))))
+  run_end <- function(ok) {
+    v <- seq_len(n)
+    v[which(ok)] <- n + 1L
+    v[is.na(ok)] <- NA_integer_
+    rev(cummin(rev(v)))
+  }
   name_end <- run_end(is_name_char(cp))
   digit_end <- run_end(is_digit(cp))
   skip_name <- function(k) if (k <= n) name_end[k] else k
