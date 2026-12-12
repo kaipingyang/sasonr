@@ -226,7 +226,10 @@ sas_rt_step_loop <- function(st, loop) {
   } else {
     code
   }
-  run <- if (isTRUE(st$compile)) {
+  # compiled also when its DO loops with constant bounds make the iterations
+  # of its statements many (a DO loop of thousands of iterations in a step
+  # that reads few observations or none)
+  run <- if (isTRUE(st$compile) || loop_work(code, max(st$rows, 1)) >= fast_rows) {
     code <- compiler::compile(hoisted, env = env)
     function() eval(code, env)
   } else if (!identical(hoisted, code)) {
@@ -236,6 +239,53 @@ sas_rt_step_loop <- function(st, loop) {
   }
   tryCatch(run(), sasonr_stop = function(e) sas_rt_iter_end(st, "stop"))
   invisible()
+}
+
+# An estimate of how often the statements of the loop `code` run: `rows`
+# times the iterations of the nested DO loops whose TO and BY values are
+# constants (|TO / BY|; a loop with other bounds, DO WHILE and DO UNTIL count
+# once).  The largest product over the nested loops.
+loop_work <- function(code, rows) {
+  rows * loop_work_of(code)
+}
+loop_work_of <- function(e) {
+  if (!is.call(e)) {
+    return(1)
+  }
+  if (identical(e[[1]], quote(`while`)) && length(e) == 3L) {
+    return(do_iterations(e[[2]]) * loop_work_of(e[[3]]))
+  }
+  m <- 1
+  for (a in as.list(e)[-1L]) {
+    if (is.call(a)) {
+      m <- max(m, loop_work_of(a))
+    }
+  }
+  m
+}
+# The iterations of a DO loop whose test is `cond`
+# (sas_rt_do_test(i, to, by) with constant TO and BY): |TO / BY|; 1 otherwise.
+do_iterations <- function(cond) {
+  if (
+    is.call(cond) &&
+      identical(cond[[1]], quote(sas_rt_do_test)) &&
+      length(cond) == 4L
+  ) {
+    to <- cond[[3]]
+    by <- cond[[4]]
+    if (
+      is.numeric(to) &&
+        is.numeric(by) &&
+        length(to) == 1L &&
+        length(by) == 1L &&
+        is.finite(to) &&
+        is.finite(by) &&
+        by != 0
+    ) {
+      return(max(1, abs(to / by)))
+    }
+  }
+  1
 }
 
 #' Begin an iteration: reset values, `_N_` and `_ERROR_`

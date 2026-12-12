@@ -237,3 +237,67 @@ test_that("dom_or() of one code each gives the first code that is not ok", {
   expect_identical(dom_or(c("ok", "inv"), "math"), c("math", "inv"))
 })
 
+test_that("a row loop with a long DO loop of constant bounds is compiled", {
+  loop_work <- sasonr:::loop_work
+  code <- quote(
+    repeat {
+      sas_rt_iter_begin(.st)
+      pdv$i <- 1
+      while (sas_rt_do_test(pdv$i, 30000, 1)) {
+        pdv$j <- 1
+        while (sas_rt_do_test(pdv$j, 4, 2)) {
+          pdv$j <- pdv$j + 2
+        }
+        pdv$i <- pdv$i + 1
+      }
+      if (sas_rt_iter_end(.st)) break
+    }
+  )
+  expect_identical(loop_work(code, 1), 60000)
+  expect_identical(loop_work(code, 3), 180000)
+  # other bounds count once
+  code2 <- quote(
+    repeat {
+      while (sas_rt_do_test(pdv$i, pdv$n, 1)) {
+        pdv$i <- pdv$i + 1
+      }
+    }
+  )
+  expect_identical(loop_work(code2, 10), 10)
+  # the step runs compiled with the same result
+  compiled <- 0L
+  compile <- compiler::compile
+  local_mocked_bindings(
+    compile = function(...) {
+      compiled <<- compiled + 1L
+      compile(...)
+    },
+    .package = "compiler"
+  )
+  r <- sas_run(
+    "data o; do i = 1 to 2100; x = mod(i, 7) / 2; if x > 1 then output; end; run;",
+    level = "L3"
+  )
+  expect_gt(compiled, 0L)
+  expect_identical(nrow(r$work$o), 1200L)
+  expect_identical(r$work$o$x[1:3], c(1.5, 2, 2.5))
+})
+
+test_that("a row-by-row DO loop with function calls takes time linear in its iterations", {
+  skip_if_not_perf()
+  code <- function(n) {
+    sprintf(
+      "data o; length c $8; do i = 1 to %d; x = mod(i, 7) / 3; c = substr('abcdef', 2, 3); output; end; run;",
+      n
+    )
+  }
+  t <- function(n) {
+    invisible(sas_run(code(n), level = "L3"))
+    min(replicate(2, system.time(sas_run(code(n), level = "L3"))[["elapsed"]]))
+  }
+  t1 <- t(250)
+  t2 <- t(1000)
+  # 4 times the iterations: far below 16 times the time
+  expect_lt(t2 / max(t1, 0.01), 10)
+})
+
