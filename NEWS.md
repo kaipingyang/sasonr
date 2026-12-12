@@ -1,5 +1,8 @@
 # sasonr (development version)
 
+* PROC MEANS builds its tables faster (about a third less time for typical
+  programs), and the macro processor scans code by segments.
+
 * Printing a result of `sas_run()` lists under "Translation" how each step
   runs, for example `DATA step (line 3): L1 vectorised` or
   `DATA step (line 9): L3 row by row`, in place of the former "Levels:" line.
