@@ -2210,6 +2210,52 @@ infmt_is_char <- function(fmt) {
 
 std_num_re <- "^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eEdD][+-]?[0-9]+)?$"
 
+# grepl(std_num_re, t) for one string `t` (not missing), by its characters:
+# a sign, digits with at most one decimal point (at least one digit), an
+# exponent of E or D, an optional sign and digits.
+std_num_is1 <- function(t) {
+  k <- utf8ToInt(t)
+  n <- length(k)
+  if (anyNA(k)) {
+    return(grepl(std_num_re, t))
+  }
+  i <- 1L
+  if (n && (k[1L] == 43L || k[1L] == 45L)) {
+    i <- 2L
+  }
+  nd <- 0L
+  while (i <= n && k[i] >= 48L && k[i] <= 57L) {
+    i <- i + 1L
+    nd <- nd + 1L
+  }
+  if (i <= n && k[i] == 46L) {
+    i <- i + 1L
+    while (i <= n && k[i] >= 48L && k[i] <= 57L) {
+      i <- i + 1L
+      nd <- nd + 1L
+    }
+  }
+  if (nd == 0L) {
+    return(FALSE)
+  }
+  if (i > n) {
+    return(TRUE)
+  }
+  if (!k[i] %in% c(69L, 101L, 68L, 100L)) {
+    return(FALSE)
+  }
+  i <- i + 1L
+  if (i <= n && (k[i] == 43L || k[i] == 45L)) {
+    i <- i + 1L
+  }
+  ne <- 0L
+  while (i <= n && k[i] >= 48L && k[i] <= 57L) {
+    i <- i + 1L
+    ne <- ne + 1L
+  }
+  ne > 0L && i > n
+}
+
 # Standard numeric read; returns list(v, ok)
 read_std_num <- function(s, d) {
   t <- strip_both(s)
@@ -2437,7 +2483,7 @@ sas_informat_read <- function(s, fmt, keep_lead = FALSE) {
 read_std_num_vec <- function(s, d) {
   t <- strip_both(s)
   # one field that is a number (row-wise code): the steps below for it
-  if (length(t) == 1L && !is.na(t) && grepl(std_num_re, t)) {
+  if (length(t) == 1L && !is.na(t) && std_num_is1(t)) {
     x <- as.numeric(chartr("dD", "ee", t))
     if (!is.na(d) && d > 0 && !grepl(".", t, fixed = TRUE)) {
       x <- x / 10^d
@@ -3479,7 +3525,13 @@ input_read <- function(s, fmt, .at = NULL) {
     if (!is.na(w) && nchar(t) > w) {
       t <- substr(t, 1L, w)
     }
-    r <- informat_read_vec(t, fmt)
+    # the standard numeric informats: read_num_field_vec() reads the field
+    # with read_std_num_vec() (a blank field or a period is missing)
+    r <- if (!fmt$char && fmt$name %in% c("", "f", "best", "bestd", "e")) {
+      read_std_num_vec(t, fmt$d)
+    } else {
+      informat_read_vec(t, fmt)
+    }
     if (length(r$cond[[1L]])) {
       stop(r$cond[[1L]])
     }

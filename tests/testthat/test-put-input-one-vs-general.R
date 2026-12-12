@@ -4,6 +4,8 @@
 # fields, and the wrapper branch fn_layer_fast_fmt() against the general call
 # of the function layer (values, log and _ERROR_ of a whole step).
 
+err_text <- function(e) paste("error:", conditionMessage(e))
+
 put_input_values <- function() {
   set.seed(20261212)
   mag <- 10^stats::runif(300, -12, 17)
@@ -112,15 +114,14 @@ test_that("PUT of one number agrees with the general path", {
   for (ft in fmts) {
     f <- sasonr:::sas_fmt_text(ft)
     for (v in x) {
-      fast <- sasonr:::put_value1(v, f)
+      # an error is part of the answer (BESTw. fails loud as the general path)
+      fast <- tryCatch(sasonr:::put_value1(v, f), error = err_text)
       if (is.null(fast)) {
         next
       }
       n_fast <- n_fast + 1L
-      gen <- tryCatch(sasonr:::sas_format(c(v, v), f)[1], error = function(e) NULL)
-      if (is.null(gen)) {
-        fail(sprintf("fast path answered where the general path fails: %s %.17g", ft, v))
-      } else if (!identical(fast, gen)) {
+      gen <- tryCatch(sasonr:::sas_format(c(v, v), f)[1], error = err_text)
+      if (!identical(fast, gen)) {
         fail(sprintf("%s %.17g fast='%s' general='%s'", ft, v, fast, gen))
       }
     }
@@ -295,4 +296,33 @@ run;
   gen <- steps()
   expect_gt(taken, 0L)
   expect_identical(fast, gen)
+})
+
+test_that("the standard number test of one string agrees with the regular expression", {
+  set.seed(11)
+  alpha <- strsplit("0123456789+-.eEdD xa", "")[[1]]
+  s <- vapply(
+    sample(0:8, 5000, replace = TRUE),
+    function(n) paste(sample(alpha, n, replace = TRUE), collapse = ""),
+    ""
+  )
+  s <- c(
+    s,
+    "1",
+    "-1",
+    "+.5",
+    "5.",
+    ".",
+    "-.",
+    "1e",
+    "1e+",
+    "1e+5",
+    "1d-3",
+    ".e1",
+    "1.2.3",
+    "½",
+    "1\n"
+  )
+  one <- vapply(s, sasonr:::std_num_is1, NA, USE.NAMES = FALSE)
+  expect_identical(one, grepl(sasonr:::std_num_re, s))
 })
