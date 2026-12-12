@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* PROC MEANS and PROC SUMMARY compute all cells of a CLASS analysis at once:
+  several times faster with many CLASS levels (for example 10 000 levels of
+  100 000 rows in about a sixth of the time before).
+* DATA steps that run row by row (DO loops calling functions such as ROUND,
+  INPUT, MOD and SUBSTR) are about a fifth faster.
+
 ## sasonr 0.1.1.9004
 
 * PROC COMPARE without `MAXPRINT=` printed every unequal value. It now stops
