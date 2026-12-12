@@ -301,3 +301,46 @@ test_that("a row-by-row DO loop with function calls takes time linear in its ite
   expect_lt(t2 / max(t1, 0.01), 10)
 })
 
+test_that("ROUND of one number agrees with the general branch", {
+  rf <- sasonr:::round_family
+  set.seed(20261212)
+  xs <- c(
+    0,
+    -0,
+    1,
+    -1,
+    0.5,
+    -0.5,
+    2.5,
+    -2.5,
+    1.005,
+    0.285,
+    1.0049999999999999,
+    0.125,
+    1234.5678,
+    -1234.5678,
+    123456789012.5,
+    1e15 + 2,
+    4503599627370495.5,
+    1e300,
+    -1e-320,
+    5e-324,
+    Inf,
+    -Inf,
+    round(stats::runif(150, -1e6, 1e6), sample(0:8, 150, TRUE)),
+    stats::runif(50, -1, 1)
+  )
+  units <- c(1, 0.1, 0.01, 0.001, 1e-10, 10, 100, 1e10, 0.5, 0.25, 1 / 3, 0.07, 3)
+  for (u in units) {
+    for (x in xs) {
+      one <- tryCatch(rf(x, u, "round", "round"), error = function(e) class(e)[1])
+      gen <- tryCatch(rf(c(x, x), u, "round", "round")[1], error = function(e) class(e)[1])
+      expect_true(
+        identical(one, gen, num.eq = FALSE),
+        info = paste(format(x, digits = 17), u)
+      )
+    }
+  }
+  expect_identical(sas_f_round(2.345, 0.01), 2.35)
+})
+
