@@ -40,7 +40,7 @@ functions.R,sas_f_modz,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emiss
 functions.R,sas_f_constant,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
 functions.R,dist_fun,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
 functions.R,interval_events,diag.R,note_invalid_rows,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
-functions.R,sas_f_intck,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
+functions.R,intck_general,diag.R,note_invalid_arg,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
 functions.R,fn_table,sql_runtime.R,fn_table,function signature table defined in analyze.R and sql_runtime.R; move fn_spec and fn_table to the fn layer
 functions.R,fn_table,analyze.R,fn_spec,function signature table defined in analyze.R and sql_runtime.R; move fn_spec and fn_table to the fn layer
 functions.R,sas_f_cvt_c2n,log.R,log_place_check,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"

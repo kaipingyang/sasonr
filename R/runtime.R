@@ -2092,6 +2092,85 @@ days_in_month <- function(y, m) {
 
 #' @export
 sas_f_mdy <- function(m, d, y, .at = NULL) {
+  out <- mdy_fast(m, d, y)
+  if (is.null(out)) mdy_general(m, d, y) else out
+}
+
+# MDY of years 1582-3999 (two-digit years through the window) with
+# lubridate::make_date(), which gives a missing value for an invalid date as
+# from_ymd() does; the other rows go to mdy_general().  NULL when the
+# arguments are not double vectors of one length (or length 1), and for
+# fewer than 8 values (where the fixed cost of make_date() is larger than the
+# arithmetic of mdy_general()).
+mdy_fast <- function(m, d, y) {
+  n <- max(length(m), length(d), length(y))
+  if (!is.double(m) || !is.double(d) || !is.double(y) || n < 8L) {
+    return(NULL)
+  }
+  if (length(m) != n) {
+    if (length(m) != 1L) {
+      return(NULL)
+    }
+    m <- rep_len(m, n)
+  }
+  if (length(d) != n) {
+    if (length(d) != 1L) {
+      return(NULL)
+    }
+    d <- rep_len(d, n)
+  }
+  if (length(y) != n) {
+    if (length(y) != 1L) {
+      return(NULL)
+    }
+    y <- rep_len(y, n)
+  }
+  # one pass per argument; a missing value makes the range NA
+  ry <- range(y)
+  rm <- range(m)
+  rd <- range(d)
+  if (
+    !anyNA(c(ry, rm, rd)) &&
+      ry[1L] >= 0 &&
+      ry[2L] < 4000 &&
+      rm[1L] >= 1 &&
+      rm[2L] < 13 &&
+      rd[1L] >= 1 &&
+      rd[2L] < 32
+  ) {
+    # all arguments positive: truncation is the floor
+    yi <- as.integer(y)
+    if (ry[1L] < 100) {
+      yi <- yi + (yi < 100L) * (1900L + 100L * (yi < 40L))
+    }
+    if (ry[1L] >= 1582 || all(yi >= 1582L)) {
+      return(as.numeric(lubridate::make_date(yi, as.integer(m), as.integer(d))) + 3653)
+    }
+  }
+  miss <- is.na(y) | is.na(m) | is.na(d)
+  yf <- floor(y)
+  mf <- floor(m)
+  df <- floor(d)
+  yf <- yf + (yf >= 0 & yf < 100) * (1900 + 100 * (yf < 40))
+  ok <- !miss & yf >= 1582 & yf < 4000 & mf >= 1 & mf <= 12 & df >= 1 & df <= 31
+  out <- rep(NA_real_, n)
+  i <- which(ok)
+  if (length(i)) {
+    out[i] <- as.numeric(lubridate::make_date(
+      as.integer(yf[i]),
+      as.integer(mf[i]),
+      as.integer(df[i])
+    )) +
+      3653
+  }
+  bad <- which(!ok & !miss)
+  if (length(bad)) {
+    out[bad] <- mdy_general(m[bad], d[bad], y[bad])
+  }
+  out
+}
+
+mdy_general <- function(m, d, y) {
   # arguments are truncated to integers; years 0-99 use the YEARCUTOFF window
   # (1940-2039); valid years 1582-20000 (invalid arguments: fn_policy)
   y <- floor(y)

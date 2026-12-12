@@ -5,6 +5,13 @@
 * PUT and INPUT in DATA steps that run row by row are faster (about a third
   less time per row for programs dominated by these calls).
 
+* Date functions and formats are faster on vectors of dates between 1582 and
+  3999: `INTNX` and `INTCK` with the `DAY`, `MONTH`, `QTR` and `YEAR`
+  intervals, `MDY`, the formats `DATE7.`, `DATE9.`, `YYMMDD10.` and
+  `MMDDYY10.`, and the informats that read year, month and day digits
+  (`YYMMDD`, `MMDDYY`, `DDMMYY`, `E8601DA` and related). sasonr now imports
+  lubridate.
+
 ## sasonr 0.1.1.9005
 
 * PROC COMPARE gains options and tables: `NOVALUES`, `BRIEFSUMMARY`,

@@ -4098,6 +4098,18 @@ interval_events <- function(fname, note, cond, args, .at) {
 
 #' @export
 sas_f_intck <- function(interval, from, to, method = "d", .at = NULL) {
+  if (missing(method)) {
+    out <- intck_fast(interval, from, to)
+    if (!is.null(out)) {
+      return(out)
+    }
+    return(intck_general(interval, from, to, .at = .at))
+  }
+  intck_general(interval, from, to, method, .at)
+}
+
+# INTCK for any interval, method and row (the fast path is intck_fast()).
+intck_general <- function(interval, from, to, method = "d", .at = NULL) {
   has_m <- !missing(method)
   r <- recycle_n(interval, from, to, method)
   ivt <- r[[1]]
@@ -4242,6 +4254,18 @@ intck_continuous <- function(iv, a, b) {
 
 #' @export
 sas_f_intnx <- function(interval, start, n, align = "b", .at = NULL) {
+  out <- intnx_fast(interval, start, n, align)
+  if (!is.null(out)) {
+    return(out)
+  }
+  if (missing(align)) {
+    return(intnx_general(interval, start, n, .at = .at))
+  }
+  intnx_general(interval, start, n, align, .at)
+}
+
+# INTNX for any interval, alignment and row (the fast path is intnx_fast()).
+intnx_general <- function(interval, start, n, align = "b", .at = NULL) {
   has_al <- !missing(align)
   r <- recycle_n(interval, start, n, align)
   ivt <- r[[1]]
@@ -4337,6 +4361,233 @@ sas_f_intnx <- function(interval, start, n, align = "b", .at = NULL) {
     function(i) c(list(ivt[i], s[i], k[i]), if (has_al) list(al_in[i])),
     .at
   )
+  out
+}
+
+# Fast paths of INTNX and INTCK ------------------------------------------------
+
+# The DAY interval (no multiplier or shift) and the MONTH, QTR and YEAR
+# intervals (multipliers; MONTH shifts up to the multiplier) of date values
+# from 1 January 1582 to 31 December 3999: the block arithmetic of the general
+# code (block_index(), block_first()) with the IDate calendar of data.table
+# and a table of the first days of the months (fast_month_tab()).
+# They return NULL whenever a row needs more (a value or target outside those
+# years, a NOTE, another interval or alignment, recycling); the caller then
+# runs the general code on all rows.
+
+# First day of 1582 and of 4000 (SAS days).
+fast_day_lo <- -138061
+fast_day_hi <- 745095
+
+# The interval text when a fast path covers it (parse_interval() fields, `u`:
+# months per base interval, 0 for DAY), else NULL.
+fast_interval <- function(interval) {
+  if (!is.character(interval) || length(interval) != 1L || is.na(interval)) {
+    return(NULL)
+  }
+  iv <- parse_interval(interval)
+  if (is.null(iv) || iv$dt) {
+    return(NULL)
+  }
+  if (iv$base == "day") {
+    if (iv$mult != 1 || iv$shift != 1) {
+      return(NULL)
+    }
+    iv$u <- 0
+    return(iv)
+  }
+  if (!iv$base %in% c("month", "qtr", "year")) {
+    return(NULL)
+  }
+  if (
+    iv$shift != 1 &&
+      (iv$base != "month" || iv$shift != floor(iv$shift) || iv$shift < 1 || iv$shift > iv$mult)
+  ) {
+    return(NULL)
+  }
+  iv$u <- switch(iv$base, month = 1, qtr = 3, year = 12)
+  iv
+}
+
+# Calendar fields of SAS days in 1582-3999 (integers).
+fast_ymd <- function(day) {
+  p <- structure(as.integer(floor(day) - 3653), class = c("IDate", "Date"))
+  list(y = data.table::year(p), m = data.table::month(p), d = data.table::mday(p))
+}
+
+# The first day (SAS day) of each month from January 1582 to January 4000;
+# element mi + 4537 for month index mi (months since January 1960).  Made
+# once, at the first use.
+fast_month_tab <- local({
+  tab <- NULL
+  function() {
+    if (is.null(tab)) {
+      tab <<- as.numeric(seq(as.Date("1582-01-01"), as.Date("4000-01-01"), by = "month")) + 3653
+    }
+    tab
+  }
+})
+
+# The interval index (interval_index()) of values in range: NULL when a value
+# is outside 1582-3999 (DAY: outside the SAS date range).
+fast_index <- function(v, iv) {
+  if (iv$u == 0) {
+    if (!all(v >= -138061 & v <= 6589335)) {
+      return(NULL)
+    }
+    return(floor(v))
+  }
+  if (!all(v >= fast_day_lo & v < fast_day_hi)) {
+    return(NULL)
+  }
+  p <- fast_ymd(v)
+  mi <- (p$y - 1960) * 12 + p$m - 1
+  switch(iv$base, month = mi, qtr = (p$y - 1960) * 4 + (p$m - 1) %/% 3, year = p$y - 1960)
+}
+
+# Month index (months since January 1960) of base interval index k.
+fast_month_index <- function(k, iv) k * iv$u
+
+# First day of month index mi, or NULL when a month is outside 1582-3999.
+fast_month_start <- function(mi) {
+  y <- 1960 + mi %/% 12
+  if (!all(y >= 1582 & y <= 3999)) {
+    return(NULL)
+  }
+  fast_month_tab()[mi + 4537]
+}
+
+intnx_align_codes <- c(
+  b = "b",
+  beginning = "b",
+  m = "m",
+  middle = "m",
+  e = "e",
+  end = "e",
+  s = "s",
+  same = "s",
+  sameday = "s"
+)
+
+intnx_fast <- function(interval, start, n, align) {
+  len <- length(start)
+  if (
+    !is.double(start) ||
+      !is.double(n) ||
+      len == 0L ||
+      (length(n) != len && length(n) != 1L) ||
+      !is.character(align) ||
+      length(align) != 1L ||
+      is.na(align)
+  ) {
+    return(NULL)
+  }
+  al <- intnx_align_codes[tolower(strip_both(align))]
+  if (is.na(al)) {
+    return(NULL)
+  }
+  iv <- fast_interval(interval)
+  if (is.null(iv)) {
+    return(NULL)
+  }
+  k <- floor(n)
+  if (length(k) != len) {
+    k <- rep_len(k, len)
+  }
+  live <- !is.na(start) & !is.na(k)
+  out <- rep(NA_real_, len)
+  i <- if (all(live)) NULL else which(live)
+  s <- if (is.null(i)) start else start[i]
+  if (!length(s)) {
+    return(out)
+  }
+  if (!is.null(i)) {
+    k <- k[i]
+  }
+  idx <- fast_index(s, iv)
+  if (is.null(idx)) {
+    return(NULL)
+  }
+  blk <- block_index(idx, iv) + k
+  if (iv$u == 0) {
+    first <- block_first(blk, iv)
+    if (!all(first >= -138061 & first <= 6589335)) {
+      return(NULL)
+    }
+    last <- block_first(blk + 1, iv) - 1
+    val <- switch(
+      al,
+      b = first,
+      e = last,
+      m = floor((first + last) / 2),
+      s = first + (s - floor(s))
+    )
+  } else {
+    first <- fast_month_start(fast_month_index(block_first(blk, iv), iv))
+    nxt <- if (is.null(first)) {
+      NULL
+    } else {
+      fast_month_start(fast_month_index(block_first(blk + 1, iv), iv))
+    }
+    if (is.null(nxt)) {
+      return(NULL)
+    }
+    last <- nxt - 1
+    val <- switch(
+      al,
+      b = first,
+      e = last,
+      m = floor((first + last) / 2),
+      s = {
+        # the same month and day in the target block (the last day of a
+        # shorter month)
+        p0 <- fast_ymd(s)
+        mon_off <- (p0$y - 1960) *
+          12 +
+          p0$m -
+          1 -
+          fast_month_index(block_first(block_index(idx, iv), iv), iv)
+        mt <- fast_month_index(block_first(blk, iv), iv) + mon_off
+        tab <- fast_month_tab()
+        st <- tab[mt + 4537]
+        st + pmin(p0$d, tab[mt + 4538] - st) - 1
+      }
+    )
+  }
+  if (is.null(i)) {
+    return(val)
+  }
+  out[i] <- val
+  out
+}
+
+intck_fast <- function(interval, from, to) {
+  len <- length(from)
+  if (!is.double(from) || !is.double(to) || len == 0L || length(to) != len) {
+    return(NULL)
+  }
+  iv <- fast_interval(interval)
+  if (is.null(iv)) {
+    return(NULL)
+  }
+  live <- !is.na(from) & !is.na(to)
+  out <- rep(NA_real_, len)
+  i <- if (all(live)) NULL else which(live)
+  a <- if (is.null(i)) from else from[i]
+  if (!length(a)) {
+    return(out)
+  }
+  b <- if (is.null(i)) to else to[i]
+  ia <- fast_index(a, iv)
+  ib <- if (is.null(ia)) NULL else fast_index(b, iv)
+  if (is.null(ib)) {
+    return(NULL)
+  }
+  val <- block_index(ib, iv) - block_index(ia, iv)
+  if (is.null(i)) {
+    return(val)
+  }
+  out[i] <- val
   out
 }
 

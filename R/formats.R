@@ -1639,6 +1639,10 @@ sas_format <- function(x, fmt = NULL) {
     }
     return(out)
   }
+  out <- fmt_date_fast(x, fmt)
+  if (!is.null(out)) {
+    return(out)
+  }
   name <- if (fmt$name %in% c("", "f")) "w" else fmt$name
   bn <- fmt_base_name(name)
   if (is.null(bn)) {
@@ -1708,6 +1712,85 @@ sas_format <- function(x, fmt = NULL) {
   }
   out
 }
+# DATE7., DATE9., YYMMDD10. and MMDDYY10. of dates from 1 January 1582 to
+# 31 December 3999 (the days of the IDate calendar and tables of the texts of
+# the fields); the other values (missing values, other days, a subnormal
+# number) go to the general writer.  NULL for other formats and widths, and
+# when no value is such a date.
+fmt_date_fast <- function(x, fmt) {
+  w <- fmt$w
+  name <- fmt$name
+  if (
+    !is.double(x) ||
+      !length(x) ||
+      is.object(x) ||
+      isTRUE(fmt$char) ||
+      !isTRUE(is.na(fmt$d)) ||
+      !isTRUE(!is.na(w))
+  ) {
+    return(NULL)
+  }
+  kind <- if (name == "date") {
+    if (w == 9L) {
+      "date9"
+    } else if (w == 7L) {
+      "date7"
+    }
+  } else if (w == 10L) {
+    if (name == "yymmdd") {
+      "yymmdd10"
+    } else if (name == "mmddyy") {
+      "mmddyy10"
+    }
+  }
+  if (is.null(kind) || has_subnormal(x)) {
+    return(NULL)
+  }
+  ok <- x >= -138061 & x < 745095
+  if (!anyNA(ok) && all(ok)) {
+    return(fmt_date_fast_text(x, kind))
+  }
+  i <- which(ok)
+  if (!length(i)) {
+    return(NULL)
+  }
+  out <- character(length(x))
+  out[i] <- fmt_date_fast_text(x[i], kind)
+  out[-i] <- sas_format(x[-i], fmt)
+  out
+}
+
+fmt_date_fast_two <- sprintf("%02d", 0:99)
+fmt_date_fast_year <- sprintf("%04d", 1582:3999)
+fmt_date_fast_mon <- c(
+  "JAN",
+  "FEB",
+  "MAR",
+  "APR",
+  "MAY",
+  "JUN",
+  "JUL",
+  "AUG",
+  "SEP",
+  "OCT",
+  "NOV",
+  "DEC"
+)
+
+fmt_date_fast_text <- function(x, kind) {
+  p <- structure(as.integer(floor(x) - 3653), class = c("IDate", "Date"))
+  y <- data.table::year(p)
+  m <- data.table::month(p)
+  dd <- fmt_date_fast_two[data.table::mday(p) + 1L]
+  switch(
+    kind,
+    date9 = paste0(dd, fmt_date_fast_mon[m], fmt_date_fast_year[y - 1581L]),
+    date7 = paste0(dd, fmt_date_fast_mon[m], fmt_date_fast_two[y %% 100L + 1L]),
+    yymmdd10 = paste0(fmt_date_fast_year[y - 1581L], "-", fmt_date_fast_two[m + 1L], "-", dd),
+    mmddyy10 = paste0(fmt_date_fast_two[m + 1L], "/", dd, "/", fmt_date_fast_year[y - 1581L])
+  )
+}
+
 # Dw.p: the value rounded half away from zero to a number of decimals that
 # depends on the width, p (3 when omitted), the sign and the magnitude
 # 10^k <= |value| < 10^(k+1), right-aligned; values of one magnitude line up
@@ -2587,7 +2670,106 @@ read_date9_vec <- function(t) {
   )
 }
 
+# Dates of three numeric fields in the order `order` ("ymd", "mdy", "dmy"):
+# the fixed forms (yyyy-mm-dd for ymd, mm-dd-yyyy for the others, any
+# separator that is not a letter or digit; eight and six digits) are read
+# from their bytes at once (read_date3_fixed()); other texts go to
+# read_date3_general().
 read_date3_vec <- function(t, order) {
+  if (!length(t)) {
+    return(numeric())
+  }
+  out <- rep(NA_real_, length(t))
+  done <- rep(FALSE, length(t))
+  nb <- nchar(t, "bytes")
+  for (len in c(10L, 8L, 6L)) {
+    i <- which(nb == len)
+    if (length(i)) {
+      r <- read_date3_fixed(t[i], order, len)
+      if (!is.null(r)) {
+        out[i[r$ok]] <- r$v[r$ok]
+        done[i[r$ok]] <- TRUE
+      }
+    }
+  }
+  if (!all(done)) {
+    j <- which(!done)
+    out[j] <- read_date3_general(t[j], order)
+  }
+  out
+}
+
+# Texts of `len` bytes (all of them): list(ok, v) with `ok` the texts of the
+# fixed form, `v` their values; NULL when the bytes do not line up (texts
+# whose encoding paste() changes).
+read_date3_fixed <- function(t, order, len) {
+  b <- charToRaw(paste(t, collapse = ""))
+  if (length(b) != len * length(t)) {
+    return(NULL)
+  }
+  b <- matrix(as.integer(b), nrow = len) - 48L
+  # field positions (rows of b) and separator positions
+  if (len == 10L) {
+    if (order == "ymd") {
+      f <- list(1:4, 6:7, 9:10)
+      sep <- c(5L, 8L)
+    } else {
+      f <- list(1:2, 4:5, 7:10)
+      sep <- c(3L, 6L)
+    }
+  } else if (len == 8L) {
+    f <- if (order == "ymd") list(1:4, 5:6, 7:8) else list(1:2, 3:4, 5:8)
+    sep <- integer()
+  } else {
+    f <- list(1:2, 3:4, 5:6)
+    sep <- integer()
+  }
+  dig <- unlist(f)
+  ok <- colSums(b[dig, , drop = FALSE] < 0L | b[dig, , drop = FALSE] > 9L) == 0L
+  if (length(sep)) {
+    # an ASCII byte that is not a letter or digit (bytes are minus 48 here)
+    for (k in sep) {
+      v <- b[k, ] + 48L
+      ok <- ok &
+        v >= 1L &
+        v <= 127L &
+        !(v >= 48L & v <= 57L) &
+        !(v >= 65L & v <= 90L) &
+        !(v >= 97L & v <= 122L)
+    }
+  }
+  val <- function(rows) {
+    out <- b[rows[1L], ]
+    for (r in rows[-1L]) {
+      out <- out * 10L + b[r, ]
+    }
+    out
+  }
+  yi <- switch(order, ymd = 1L, 3L)
+  mi <- switch(order, ymd = 2L, mdy = 1L, dmy = 2L)
+  di <- switch(order, ymd = 3L, mdy = 2L, dmy = 1L)
+  y <- val(f[[yi]])
+  m <- val(f[[mi]])
+  d <- val(f[[di]])
+  if (length(f[[yi]]) == 2L) {
+    y <- y + 1900L + 100L * (y < 40L)
+  }
+  v <- rep(NA_real_, length(t))
+  # years 1582-3999 by make_date(); other years, months and days by
+  # valid_ymd_vec()
+  inr <- ok & y >= 1582L & y <= 3999L & m >= 1L & m <= 12L & d >= 1L & d <= 31L
+  i <- which(inr)
+  if (length(i)) {
+    v[i] <- as.numeric(lubridate::make_date(y[i], m[i], d[i])) + 3653
+  }
+  j <- which(ok & !inr)
+  if (length(j)) {
+    v[j] <- valid_ymd_vec(as.numeric(y[j]), as.numeric(m[j]), as.numeric(d[j]))
+  }
+  list(ok = ok, v = v)
+}
+
+read_date3_general <- function(t, order) {
   n <- length(t)
   parts <- matrix(NA_character_, n, 3L)
   dig <- grepl("^[0-9]+$", t)
