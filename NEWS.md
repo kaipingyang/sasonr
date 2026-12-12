@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9007
+
+Internal changes only.
+
 ## sasonr 0.1.1.9006
 
 * PUT and INPUT in DATA steps that run row by row are faster (about a third
