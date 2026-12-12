@@ -2,12 +2,12 @@
 # other layers (spec 04 section 4.7). Only removals: a new crossing fails
 # test-architecture.R.
 from_file,from_fn,to_file,to_fn,reason
-fn_policy.R,sas_rt_fcall,session.R,.active,reads the active session for settings; settings become arguments with defaults
-fn_policy.R,sas_rt_fcall,fn_dedupe.R,fn_dd_cfg,engine call-dedupe cache; move into the fn layer or inject it
-fn_policy.R,sas_rt_fcall,fn_dedupe.R,fn_dd_set,engine call-dedupe cache; move into the fn layer or inject it
-fn_policy.R,sas_rt_fcall,fn_dedupe.R,fn_dd_free,engine call-dedupe cache; move into the fn layer or inject it
-fn_policy.R,sas_rt_fcall,fn_dedupe.R,fn_dd_fcall,engine call-dedupe cache; move into the fn layer or inject it
-fn_policy.R,sas_rt_fcall,step_exception.R,sas_step_exception,step-stopping condition of the engine; becomes a condition class owned by the fn layer
+fn_policy.R,fcall_args,session.R,.active,reads the active session for settings; settings become arguments with defaults
+fn_policy.R,fcall_args,fn_dedupe.R,fn_dd_cfg,engine call-dedupe cache; move into the fn layer or inject it
+fn_policy.R,fcall_args,fn_dedupe.R,fn_dd_set,engine call-dedupe cache; move into the fn layer or inject it
+fn_policy.R,fcall_args,fn_dedupe.R,fn_dd_free,engine call-dedupe cache; move into the fn layer or inject it
+fn_policy.R,fcall_args,fn_dedupe.R,fn_dd_fcall,engine call-dedupe cache; move into the fn layer or inject it
+fn_policy.R,fcall_args,step_exception.R,sas_step_exception,step-stopping condition of the engine; becomes a condition class owned by the fn layer
 fn_policy.R,fcall_note,session.R,.active,reads the active session for settings; settings become arguments with defaults
 fn_policy.R,fcall_note,log.R,log_place,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
 fn_policy.R,fcall_note,diag.R,note_math,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
@@ -97,6 +97,8 @@ values.R,dif_value,diag.R,rt_error,"NOTE, _ERROR_ or log place emission; becomes
 values.R,dif_value,diag.R,note_math,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
 zzz_fn_layer.R,fn_layer_fast,session.R,.active,reads the active session for settings; settings become arguments with defaults
 zzz_fn_layer.R,fn_layer_call,session.R,.active,reads the active session for settings; settings become arguments with defaults
+zzz_fn_layer.R,fn_layer_fast_fmt,session.R,.active,reads the active session for settings like fn_layer_call (row-wise fast path); settings become arguments with defaults
+zzz_fn_layer.R,fn_layer_fmt_fast_branch,session.R,.active,reads the active session for settings like fn_layer_call (row-wise fast path); settings become arguments with defaults
 zzz_fn_layer.R,fn_layer_call,session.R,rt_diag,engine diagnostic state of the running step; becomes a diagnostics sink the engine passes
 zzz_fn_layer.R,fn_layer_new_rt,session.R,new_rt_state,engine diagnostic state of the running step; becomes a diagnostics sink the engine passes
 zzz_fn_layer.R,fn_layer_data_errors,log.R,log_places_get,"NOTE, _ERROR_ or log place emission; becomes the notes interface (sink; standalone: sasonr_data_error warning)"
