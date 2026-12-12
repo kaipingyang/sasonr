@@ -178,14 +178,21 @@ test_that("MONOTONIC() repeated, with WHERE and DISTINCT, GROUP BY or MAX(), or 
   expect_identical(trimws(r$work$c$tag), sort(trimws(r$work$mt$tag), method = "radix"))
 })
 
+mono_tree <- function(n) {
+  list(
+    node = "in_list",
+    lhs = list(node = "call", name = "monotonic", args = list()),
+    items = lapply(seq_len(n), function(i) list(node = "num", value = i))
+  )
+}
+
+test_that("checking a long statement finds MONOTONIC()", {
+  expect_identical(sql_tree_scan(mono_tree(32000))$mono, 1L)
+})
+
 test_that("checking a statement for MONOTONIC() is linear in its size", {
-  tree <- function(n) {
-    list(
-      node = "in_list",
-      lhs = list(node = "call", name = "monotonic", args = list()),
-      items = lapply(seq_len(n), function(i) list(node = "num", value = i))
-    )
-  }
+  skip_if_not_perf()
+  tree <- mono_tree
   s1 <- tree(4000)
   s2 <- tree(32000)
   t1 <- system.time(
@@ -196,7 +203,6 @@ test_that("checking a statement for MONOTONIC() is linear in its size", {
   t2 <- system.time(sql_tree_scan(s2))[["elapsed"]]
   # 8 times the size: far below 64 times the time of one scan
   expect_lt(t2, max(0.5, 30 * t1 / 5))
-  expect_identical(sql_tree_scan(s2)$mono, 1L)
 })
 
 test_that("MONOTONIC() in statements and forms outside the known ones fails loud", {

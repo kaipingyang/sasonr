@@ -222,6 +222,7 @@ test_that("equality joins of an order not implemented fail loud", {
 })
 
 test_that("ordering an equality join does work linear in its rows and in the query", {
+  skip_if_not_perf()
   withr::local_options(sasonr.step_notes = FALSE)
   best_of_two <- function(f) min(f(), f())
   time_rows <- function(n) {

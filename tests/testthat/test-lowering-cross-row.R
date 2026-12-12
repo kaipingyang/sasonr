@@ -95,6 +95,7 @@ test_that("sas_rt_lag_on() lags over the rows where the call runs", {
 })
 
 test_that("sas_rt_recur_add() is linear in the number of rows", {
+  skip_if_not_perf()
   # the fastest of three runs (garbage collection adds noise to one run)
   best <- function(n) {
     min(vapply(1:3, function(k) system.time(sas_rt_recur_add(rep(1, n), 0, n = n))[["elapsed"]], 0))
@@ -134,7 +135,29 @@ data p; set o; m3 = '<' || lag(c3) || '>'; if y > 1 then q3 = '<' || lag(c3) || 
   }
 })
 
-test_that("LAG/DIF calls under IF are translated in time linear in the step", {
+test_that("LAG/DIF calls under IF are translated at level L2", {
+  prog <- function(n) {
+    paste(
+      c(
+        "data o; set inp;",
+        sprintf(
+          "if y > %d then do; if x > 0 then l%d = lag(x); end; else m%d = dif(y);",
+          seq_len(n) %% 10,
+          seq_len(n),
+          seq_len(n)
+        ),
+        "run;"
+      ),
+      collapse = "\n"
+    )
+  }
+  inp <- tibble::tibble(x = c(1, -1, 2), y = c(1, 5, 9))
+  tr <- sas_translate(prog(25), work = list(inp = inp))
+  expect_equal(tr$steps[[1]]$level, "L2")
+})
+
+test_that("LAG/DIF translation time is linear in the step", {
+  skip_if_not_perf()
   prog <- function(n) {
     paste(
       c(
@@ -152,9 +175,7 @@ test_that("LAG/DIF calls under IF are translated in time linear in the step", {
   }
   inp <- tibble::tibble(x = c(1, -1, 2), y = c(1, 5, 9))
   tr_time <- function(n) {
-    t <- system.time(tr <- sas_translate(prog(n), work = list(inp = inp)))[["elapsed"]]
-    expect_equal(tr$steps[[1]]$level, "L2")
-    t
+    system.time(sas_translate(prog(n), work = list(inp = inp)))[["elapsed"]]
   }
   tr_time(10)
   t1 <- tr_time(25)

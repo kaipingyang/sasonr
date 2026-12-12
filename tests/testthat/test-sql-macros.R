@@ -717,7 +717,7 @@ test_that("non-ASCII text, BYTE(0), subnormal numbers, negative bitwise fraction
   expect_identical(as.integer(sum(log_places_get(rt, "mv.generated"))), 1L)
 })
 
-test_that("VERIFY and INDEXC run in linear time and treat pattern characters literally", {
+test_that("VERIFY and INDEXC treat pattern characters literally", {
   con <- local_duck_macros()
 
   # RE2 metacharacters: ], [, -, ^, \, empty chars, empty x
@@ -738,16 +738,26 @@ test_that("VERIFY and INDEXC run in linear time and treat pattern characters lit
   expect_identical(r$v_empty_x$value, 0)
   expect_identical(r$i_empty_x$value, 0)
 
-  # Linearity: a string 4 times as long takes far less than 16 times as long
+  df <- data.frame(s = paste0(strrep("a", 32000L), "Z"), stringsAsFactors = FALSE)
+  duckdb::duckdb_register(con, "_lin", df, overwrite = TRUE)
+  r <- DBI::dbGetQuery(
+    con,
+    "SELECT sas_f_verify(s, ['abc']) AS vf, sas_f_indexc(s, ['XYZ']) AS ixc FROM _lin"
+  )
+  expect_identical(r$vf$value, 32001)
+  expect_identical(r$ixc$value, 32001)
+})
+
+test_that("VERIFY and INDEXC run in linear time", {
+  skip_if_not_perf()
+  con <- local_duck_macros()
+  # a string 4 times as long takes far less than 16 times as long
   # (faster of two runs each)
   lin_time <- function(n) {
     df <- data.frame(s = paste0(strrep("a", n), "Z"), stringsAsFactors = FALSE)
     duckdb::duckdb_register(con, "_lin", df, overwrite = TRUE)
     q <- "SELECT sas_f_verify(s, ['abc']) AS vf, sas_f_indexc(s, ['XYZ']) AS ixc FROM _lin"
     t <- vapply(1:2, function(i) system.time(r <- DBI::dbGetQuery(con, q))[["elapsed"]], 0)
-    r <- DBI::dbGetQuery(con, q)
-    expect_identical(r$vf$value, n + 1)
-    expect_identical(r$ixc$value, n + 1)
     max(min(t), 0.002)
   }
   expect_lt(lin_time(128000L) / lin_time(32000L), 10)

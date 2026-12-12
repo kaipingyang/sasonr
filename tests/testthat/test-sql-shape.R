@@ -113,6 +113,7 @@ test_that("sql_select_shape() reads no rows and leaves data-dependent types to t
 })
 
 test_that("sql_select_shape() is linear in the number of items", {
+  skip_if_not_perf()
   time_of <- function(n) {
     sql <- paste0(
       "select ",
@@ -130,6 +131,7 @@ test_that("sql_select_shape() is linear in the number of items", {
 })
 
 test_that("sql_select_shape() is linear in the number of columns", {
+  skip_if_not_perf()
   time_of <- function(n) {
     cols <- lapply(seq_len(n), function(i) {
       list(

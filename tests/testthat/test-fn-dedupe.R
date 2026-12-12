@@ -137,6 +137,7 @@ test_that("only pure functions of long calls with few distinct rows are evaluate
 })
 
 test_that("the distinct rows are found in linear time", {
+  skip_if_not_perf()
   key_time <- function(n) {
     x <- rep(c(21900, 22000, 22100), length.out = n)
     system.time(

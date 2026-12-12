@@ -821,6 +821,7 @@ test_that("a correlation name without the column falls back to the real name of 
 })
 
 test_that("an ambiguous reference over large tables fails without a cartesian product", {
+  skip_if_not_perf()
   withr::local_options(sasonr.on_error = "sas", sasonr.step_notes = FALSE)
   n <- 100000
   a <- tibble::tibble(id = as.numeric(seq_len(n)), x = as.numeric(seq_len(n) %% 7))
@@ -864,9 +865,12 @@ test_that("IN, ANY and ALL compare with the whole set of subquery values at once
   expect_equal(r$work$lt$id, 3)
   expect_equal(r$work$ge$id, c(1, 2, 4, 5))
   expect_equal(r$work$ne$id, 3)
-  # the set is built once: four times the rows on both sides takes far less
+})
+
+test_that("the set of subquery values is built once", {
+  skip_if_not_perf()
+  # four times the rows on both sides takes far less
   # than sixteen times as long (small tables, no product of large ones)
-  skip_on_cran()
   set_time <- function(n) {
     big <- list(
       a = tibble::tibble(id = as.numeric(seq_len(n))),
@@ -965,6 +969,10 @@ test_that("WHERE conditions on one table filter it before the join", {
     run_sql(prog("a.f = 5 and mdy(b.m, 30, 2024) < 0"), notes = TRUE),
     class = "sasonr_unsupported"
   )
+})
+
+test_that("WHERE conditions on one table scale", {
+  skip_if_not_perf()
   # one table of 1e6 rows with a selective condition
   n <- 1e6
   r <- sas_run(
@@ -974,7 +982,6 @@ test_that("WHERE conditions on one table filter it before the join", {
   expect_equal(r$work$t$x, c(1, 2, 999999, 1e6))
   # a join with selective conditions on each table: four times the rows on
   # both sides takes far less than sixteen times as long
-  skip_on_cran()
   join_time <- function(n) {
     work <- list(
       a = tibble::tibble(x = as.numeric(seq_len(n))),

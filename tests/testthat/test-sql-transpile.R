@@ -188,7 +188,7 @@ test_that("IN, ANY and ALL and WHERE conditions of one table build no product of
 })
 
 test_that("statements, items, nesting, conjuncts, IN lists and columns cost linear time", {
-  skip_on_cran()
+  skip_if_not_perf()
   stm <- function(n) {
     paste0(
       sqt_data,

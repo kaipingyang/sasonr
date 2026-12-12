@@ -305,10 +305,19 @@ test_that("the adapter stops early and stays bounded", {
   expect_false(ide_logtab_settle(f, 11L))
   # a cursor that never arrives: give up after `wait`
   ed <- lt_editor(f, reload_after = 1e6L)
-  t0 <- Sys.time()
   expect_false(ide_logtab_settle(f, 11L, wait = 0.2))
-  expect_lt(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1)
   # without getSourceEditorContext(): no wait
   local_mocked_bindings(ide_has_fun = function(name) FALSE)
   expect_false(ide_logtab_settle(f, 11L))
+})
+
+test_that("the adapter gives up after `wait` in bounded time", {
+  skip_if_not_perf()
+  skip_if_not_installed("rstudioapi")
+  f <- withr::local_tempfile(lines = paste("line", 1:11))
+  local_mocked_bindings(ide_has_fun = function(name) TRUE)
+  ed <- lt_editor(f, reload_after = 1e6L)
+  t0 <- Sys.time()
+  expect_false(ide_logtab_settle(f, 11L, wait = 0.2))
+  expect_lt(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1)
 })

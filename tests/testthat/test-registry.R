@@ -113,7 +113,11 @@ test_that("fail-loud conditions carry their classes and fields but no backtrace"
   expect_s3_class(g, "sasonr_strict_error")
   expect_identical(g$a, 1)
   expect_null(g$trace)
-  skip_on_cran()
+})
+
+test_that("fail-loud conditions are cheap to build", {
+  skip_if_not_perf()
+  deep <- function(n) if (n > 0) deep(n - 1) else abort_unsupported("x", 3)
   t <- system.time(
     for (i in 1:10000) {
       tryCatch(deep(20), sasonr_unsupported = function(e) NULL)

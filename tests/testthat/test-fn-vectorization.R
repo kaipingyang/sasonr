@@ -160,6 +160,7 @@ test_that("RANK reads each value on its own", {
 })
 
 test_that("vectorized scalar functions scale linearly on all-varying rows", {
+  skip_if_not_perf()
   run <- function(n) {
     a <- as.double(seq_len(n) + 100L)
     b <- as.double((seq_len(n) * 3L) %% 9973L + 2L)

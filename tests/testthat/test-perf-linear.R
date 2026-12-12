@@ -244,8 +244,28 @@ test_that("stats_seq_sum() gives the bits of the recursive filter", {
   }
 })
 
+test_that("a step of many HEX16. reads builds no condition object", {
+  # each block reads HEX16. values: a condition built on every call (even
+  # with no failing row) captured the backtrace of the nested pipeline, so a
+  # step of n blocks took time n^2
+  blk <- paste0(
+    "id = '%d'; x = input('430C6BF526340000', hex16.); ",
+    "u = input('3FE0000000000000', hex16.); output;"
+  )
+  step <- function(n) {
+    paste(
+      c("data p;", "length id $8;", sprintf(blk, seq_len(n)), "run;"),
+      collapse = "\n"
+    )
+  }
+  local_mocked_bindings(unsupported_cond = function(msg) stop("condition built"))
+  res <- sas_run(step(10L))
+  expect_identical(res$work$p$id, as.character(1:10))
+  expect_identical(res$work$p$u, rep(0.5, 10))
+})
+
 test_that("a step's run time grows linearly with its OUTPUT statements", {
-  skip_on_cran()
+  skip_if_not_perf()
   # each block reads HEX16. values: a condition built on every call (even
   # with no failing row) captured the backtrace of the nested pipeline, so a
   # step of n blocks took time n^2
@@ -275,7 +295,7 @@ test_that("a step's run time grows linearly with its OUTPUT statements", {
 })
 
 test_that("sas_script() time grows linearly with the statements of a step", {
-  skip_on_cran()
+  skip_if_not_perf()
   # the text of each item of a step is laid out once, when the translation
   # leaves the engine; a layout on every read of the items made the script of
   # a step of n statements take time n^2
@@ -378,7 +398,7 @@ test_that("tidy_anchor_lines() matches a column name exactly, not as a pattern",
 })
 
 test_that("tidy_anchor_lines() time grows linearly with the columns", {
-  skip_on_cran()
+  skip_if_not_perf()
   # a grep() per column over the item's lines took time n^2
   lines <- function(n) {
     c("a <- df |>", "  mutate(", sprintf("    x%d = %d,", seq_len(n), seq_len(n)), "  )")
@@ -412,7 +432,7 @@ test_that("dsir_preds() gives the predecessors a %in% per block pair gave", {
 })
 
 test_that("dsir_preds() time grows linearly with the blocks", {
-  skip_on_cran()
+  skip_if_not_perf()
   # a %in% per block pair took time n^2 in a long IF/ELSE chain
   t <- function(n) {
     ids <- paste0("b", seq_len(n))
@@ -494,7 +514,7 @@ test_that("dsir_dom_fixpoint() gives the sets of the name-set iteration", {
 })
 
 test_that("sas_analyze() time grows linearly with the DO loops of a step", {
-  skip_on_cran()
+  skip_if_not_perf()
   # the dominator sets of the loop form (before unrolling) took time n^3:
   # 25 -> 100 loops took 18 times as long
   step <- function(n) {
@@ -515,7 +535,7 @@ test_that("sas_analyze() time grows linearly with the DO loops of a step", {
 })
 
 test_that("a step's translation time grows linearly with its BY variables", {
-  skip_on_cran()
+  skip_if_not_perf()
   # the unused FIRST./LAST. pass gathered, for each column, the names read by
   # every later column: 25 -> 100 BY variables took 28 times as long
   by_step <- function(n) {
@@ -561,7 +581,7 @@ test_that("parse_datalines() takes the run of data lines in order", {
 })
 
 test_that("parse_datalines() time grows linearly with the data lines", {
-  skip_on_cran()
+  skip_if_not_perf()
   # a c() per line took time n^2: 100,000 lines took about 3 minutes
   t <- function(n) {
     min(replicate(2, {
@@ -572,8 +592,34 @@ test_that("parse_datalines() time grows linearly with the data lines", {
   expect_lt(t(80000) / max(t(20000), 0.01), 10)
 })
 
+test_that("sas_rt_read_input() reads the records of a stub reader", {
+  # END= values were appended with c() per record: time n^2 in the records
+  # (100,000 DATALINES records spent minutes there); the record reader is a
+  # stub here, so the loop itself is timed
+  local_mocked_bindings(
+    sas_rt_input_stmt = function(inf, vars, spec) {
+      if (inf$r >= inf$nrec) {
+        rlang::abort("end", class = "sasonr_stop")
+      }
+      inf$r <- inf$r + 1L
+      vars$x <- inf$r
+      vars
+    },
+    sas_rt_input_at_end = function(inf) as.numeric(inf$r >= inf$nrec)
+  )
+  spec <- list(items = list(list(k = "var", name = "x", char = FALSE)))
+  inf <- new.env()
+  inf$r <- 0L
+  inf$nrec <- 3L
+  inf$hold <- ""
+  out <- sas_rt_read_input(inf, spec, end_var = "e")
+  expect_identical(out$x, c(1, 2, 3))
+  expect_identical(out$e, c(0, 0, 1))
+  expect_lt(t(40000) / max(t(10000), 0.05), 10)
+})
+
 test_that("sas_rt_read_input() time grows linearly with the records", {
-  skip_on_cran()
+  skip_if_not_perf()
   # END= values were appended with c() per record: time n^2 in the records
   # (100,000 DATALINES records spent minutes there); the record reader is a
   # stub here, so the loop itself is timed
@@ -624,7 +670,7 @@ test_that("lst_paginate() writes pages with titles, marks and breaks", {
 })
 
 test_that("lst_paginate() time grows linearly with the lines and pages", {
-  skip_on_cran()
+  skip_if_not_perf()
   # a c() per line and per page took time n^2 (PROC PRINT of 100,000 rows
   # spent a third of its time there); so did lst_c() of many parts and the
   # centring of many units
@@ -643,8 +689,24 @@ test_that("lst_paginate() time grows linearly with the lines and pages", {
   expect_lt(tc(8000) / max(tc(2000), 0.01), 10)
 })
 
+test_that("a wide PROC SQL SELECT gives its columns", {
+  # every expression bound every column of the table, and every column
+  # reference scanned all columns: 2,000 columns took about 3 minutes
+  wide <- function(n) {
+    df <- as.data.frame(stats::setNames(rep(list(c(1, 2, 3)), n), paste0("v", seq_len(n))))
+    sel <- paste(sprintf("v%d + 1 as w%d", seq_len(n), seq_len(n)), collapse = ", ")
+    list(
+      code = paste0("proc sql; create table s as select ", sel, " from a; quit;"),
+      work = list(a = df)
+    )
+  }
+  x <- wide(3)
+  res <- sas_run(x$code, work = x$work)
+  expect_identical(res$work$s$w3, c(2, 3, 4))
+})
+
 test_that("a PROC SQL SELECT's time grows linearly with its columns", {
-  skip_on_cran()
+  skip_if_not_perf()
   # every expression bound every column of the table, and every column
   # reference scanned all columns: 2,000 columns took about 3 minutes
   wide <- function(n) {
@@ -665,8 +727,28 @@ test_that("a PROC SQL SELECT's time grows linearly with its columns", {
   expect_lt(t(200) / max(t(50), 0.05), 10)
 })
 
+test_that("classify_step() plans the sums", {
+  # every sum and retained variable scanned every statement for its
+  # assignments and reads: 400 sum statements took 30 s to classify
+  meta <- list(a = meta_from_df(data.frame(x = c(1, 2))))
+  an_of <- function(n) {
+    code <- paste(
+      c(
+        "data b; set a;",
+        sprintf("s%d + x;", seq_len(n)),
+        sprintf("retain r%d 0;", seq_len(n)),
+        "run;"
+      ),
+      collapse = "\n"
+    )
+    sas_analyze(sas_parse(code)$steps[[1]], meta)
+  }
+  an <- an_of(3)
+  expect_named(classify_step(an)$sum_plan, c("s1", "s2", "s3"))
+})
+
 test_that("classify_step() time grows linearly with sum and RETAIN statements", {
-  skip_on_cran()
+  skip_if_not_perf()
   # every sum and retained variable scanned every statement for its
   # assignments and reads: 400 sum statements took 30 s to classify
   meta <- list(a = meta_from_df(data.frame(x = c(1, 2))))
@@ -700,8 +782,17 @@ test_that("no function of the package calls rlang::is_installed()", {
   expect_identical(calls, character())
 })
 
+test_that("a step copies the columns it reads", {
+  # importing the member and forming the output replaced one column at a time
+  # through a tibble's [[<-, which checks the whole data frame
+  wide <- function(n) as.data.frame(stats::setNames(rep(list(c(1, 2)), n), paste0("v", seq_len(n))))
+  code <- "data b; set a; y = 1; run;"
+  res <- sas_run(code, work = list(a = wide(3)))
+  expect_identical(names(res$work$b), c("v1", "v2", "v3", "y"))
+})
+
 test_that("a step's run time grows linearly with the columns it copies", {
-  skip_on_cran()
+  skip_if_not_perf()
   # importing the member and forming the output replaced one column at a time
   # through a tibble's [[<-, which checks the whole data frame
   wide <- function(n) as.data.frame(stats::setNames(rep(list(c(1, 2)), n), paste0("v", seq_len(n))))
@@ -737,7 +828,7 @@ test_that("FIRST. and LAST. of every BY variable match the calls on the key pref
 })
 
 test_that("a step's run time grows linearly with its BY variables", {
-  skip_on_cran()
+  skip_if_not_perf()
   # FIRST./LAST. of the k-th BY variable compared the first k keys again:
   # time n^2 in the BY variables
   by_run <- function(n) {
@@ -757,8 +848,17 @@ test_that("a step's run time grows linearly with its BY variables", {
   expect_lt(by_run(200) / max(by_run(50), 0.05), 10)
 })
 
+test_that("env_append() appends to a list held in an environment", {
+  # `env$x[[n + 1]] <- v` from a function copied the list per call: the log
+  # events of a %DO loop with MLOGIC took time n^2
+  e <- new.env()
+  env_append(e, "x", 1)
+  env_append(e, "x", NULL)
+  expect_identical(e$x, list(1, NULL))
+})
+
 test_that("env_append() grows a list held in an environment in linear time", {
-  skip_on_cran()
+  skip_if_not_perf()
   # `env$x[[n + 1]] <- v` from a function copied the list per call: the log
   # events of a %DO loop with MLOGIC took time n^2
   e <- new.env()
@@ -779,8 +879,24 @@ test_that("env_append() grows a list held in an environment in linear time", {
   expect_lt(t(80000) / max(t(20000), 0.02), 10)
 })
 
+test_that("a macro %DO loop assigns its iterations", {
+  # the macro sink appended each piece of text, its source maps and each log
+  # event (MLOGIC, SYMBOLGEN) by copying a growing vector or list
+  code <- function(n) {
+    paste(
+      "options mprint mlogic symbolgen;",
+      "%macro m; data a; %do i = 1 %to",
+      n,
+      "; x&i = &i; %end; run; %mend m;",
+      "%m"
+    )
+  }
+  r <- sas_run(code(3))
+  expect_identical(r$work$a$x3, 3)
+})
+
 test_that("a macro %DO loop's run time grows linearly with its iterations", {
-  skip_on_cran()
+  skip_if_not_perf()
   # the macro sink appended each piece of text, its source maps and each log
   # event (MLOGIC, SYMBOLGEN) by copying a growing vector or list
   code <- function(n) {
@@ -799,8 +915,15 @@ test_that("a macro %DO loop's run time grows linearly with its iterations", {
   expect_lt(t(200) / max(t(50), 0.05), 10)
 })
 
+test_that("chr_order_key() keys stay short", {
+  # one long value with a byte below the blank once padded every value to
+  # its width: time and memory n * width
+  vals <- function(n) c(rep("ab", n), strrep("x", 2000), "a\002")
+  expect_lt(sum(nchar(chr_order_key(vals(1000)), "bytes")), 12000)
+})
+
 test_that("chr_order_key() is linear in the total length of the values", {
-  skip_on_cran()
+  skip_if_not_perf()
   # one long value with a byte below the blank once padded every value to
   # its width: time and memory n * width
   vals <- function(n) c(rep("ab", n), strrep("x", 2000), "a\002")
@@ -823,8 +946,30 @@ test_that("env_append_vec() appends as c() does", {
   expect_identical(e$x, c(3, 4, NA, 2.5))
 })
 
+test_that("macro trace lines wait for their step in order", {
+  # a c() per MPRINT, MLOGIC or SYMBOLGEN line copied the waiting lines: a
+  # %DO loop of 4,000 traced statements spent a sixth of its time there
+  fill <- function(n) {
+    eng <- new.env()
+    eng$execute <- TRUE
+    eng$program <- list(lines = "x")
+    ses <- new.env()
+    ses$frames <- list(list(name = "m"))
+    for (k in seq_len(n)) {
+      script_record_put(eng, ses, paste("MPRINT(M):  x", k), k)
+    }
+    eng
+  }
+  eng <- fill(3L)
+  expect_identical(
+    vapply(eng$script_puts, `[[`, "", "text"),
+    paste("MPRINT(M):  x", 1:3)
+  )
+  expect_identical(vapply(eng$script_puts, `[[`, 0L, "line"), 1:3)
+})
+
 test_that("macro trace lines wait for their step in order, in linear time", {
-  skip_on_cran()
+  skip_if_not_perf()
   # a c() per MPRINT, MLOGIC or SYMBOLGEN line copied the waiting lines: a
   # %DO loop of 4,000 traced statements spent a sixth of its time there
   fill <- function(n) {
@@ -849,7 +994,7 @@ test_that("macro trace lines wait for their step in order, in linear time", {
 })
 
 test_that("a step's translation time grows linearly with expression length and nesting", {
-  skip_on_cran()
+  skip_if_not_perf()
   # every analysis and generation level recursed (R's evaluation stacks ran
   # out at a few hundred levels) and long expressions were copied per level;
   # linear gives a ratio of about 4, quadratic about 16 (faster of two runs)
@@ -898,7 +1043,7 @@ test_that("reg_var() keeps the order and values of the variables it registers", 
 })
 
 test_that("reg_var() time grows linearly with the variables of a step", {
-  skip_on_cran()
+  skip_if_not_perf()
   # a named list grown by name in the analysis state was copied per new
   # variable: 5,000 -> 20,000 variables took 16 times as long
   t <- function(n) {
@@ -987,7 +1132,7 @@ test_that("drop_dead_inits() drops the initial values the setdiff() pass dropped
 })
 
 test_that("drop_dead_inits() time grows linearly with the columns", {
-  skip_on_cran()
+  skip_if_not_perf()
   stages_of <- function(n) {
     v <- paste0("w", seq_len(n))
     list(
@@ -1049,7 +1194,7 @@ test_that("render_pipeline() combines each run of mutate stages as before", {
   }
 })
 
-test_that("frame_assigned() lists the assigned roots in order, in linear time", {
+test_that("frame_assigned() lists the assigned roots in order", {
   code <- quote({
     a <- 1
     pdv$b <- 2
@@ -1059,7 +1204,19 @@ test_that("frame_assigned() lists the assigned roots in order, in linear time", 
     e <- 4
   })
   expect_identical(frame_assigned(code), c("a", "pdv", "c", "d", "e"))
-  skip_on_cran()
+})
+
+test_that("frame_assigned() lists the assigned roots in order, in linear time", {
+  skip_if_not_perf()
+  code <- quote({
+    a <- 1
+    pdv$b <- 2
+    if (x) {
+      c[[1]] <- f(d <- 3)
+    }
+    e <- 4
+  })
+  expect_identical(frame_assigned(code), c("a", "pdv", "c", "d", "e"))
   # the names were appended part by part: 5,000 -> 20,000 statements took
   # 16 times as long
   block <- function(n) {
@@ -1126,6 +1283,7 @@ test_that("PROC SQL moments of all groups at once equal the one-group kernel", {
 })
 
 test_that("PROC SQL grouped moments grow linearly with the number of groups", {
+  skip_if_not_perf()
   # (Once a loop over the groups at ~600 us each; the speed measurements are
   # archived, not rerun.)
   t <- function(G) {

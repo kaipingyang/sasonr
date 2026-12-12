@@ -121,7 +121,7 @@ test_that("registry lookups give the results of a scan of the registry", {
 })
 
 test_that("a program's run time grows linearly with its steps", {
-  skip_on_cran()
+  skip_if_not_perf()
   prog <- function(n) {
     paste(
       c(
