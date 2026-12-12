@@ -2,20 +2,39 @@
 
 sqt_data <- "data a; do i = 1 to 20; x = i; y = mod(i, 3); output; end; run;\n"
 
-sqt_secs <- function(code) {
-  gc()
-  t0 <- proc.time()[["elapsed"]]
+# The queries (engine, query, line) that `code` sends to sql_to_duck().
+sqt_queries <- function(code) {
+  calls <- list()
+  real <- sql_to_duck
+  local_mocked_bindings(sql_to_duck = function(eng, q, line, check = TRUE) {
+    calls[[length(calls) + 1L]] <<- list(eng, q, line, check)
+    real(eng, q, line, check = check)
+  })
   r <- sas_run(code)
   expect_length(r$errors, 0)
+  calls
+}
+
+# The time of the transpile step alone: sql_to_duck() on the parsed
+# statements, with the DuckDB fetch replaced by a stub.
+sqt_secs <- function(calls) {
+  local_mocked_bindings(sqt_fetch = function(eng, rel, line, check = TRUE) NULL)
+  gc()
+  t0 <- proc.time()[["elapsed"]]
+  for (cl in calls) {
+    sql_to_duck(cl[[1]], cl[[2]], cl[[3]], check = cl[[4]])
+  }
   proc.time()[["elapsed"]] - t0
 }
 
 # The time of `make(big)` over that of `make(small)`, after a warm-up run:
 # a cost linear in the size gives about big / small (4), a quadratic one 16.
 sqt_ratio <- function(make, small, big) {
-  sqt_secs(make(small))
-  a <- min(sqt_secs(make(small)), sqt_secs(make(small)))
-  b <- sqt_secs(make(big))
+  cs <- sqt_queries(make(small))
+  cb <- sqt_queries(make(big))
+  sqt_secs(cs)
+  a <- min(sqt_secs(cs), sqt_secs(cs))
+  b <- sqt_secs(cb)
   b / max(a, 0.05)
 }
 

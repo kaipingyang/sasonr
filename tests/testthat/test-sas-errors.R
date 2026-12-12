@@ -64,8 +64,9 @@ test_that("date, time and datetime literals in %SYSEVALF and %SYSFUNC", {
 })
 
 test_that("a very long %DO loop fails loud", {
+  local_mocked_bindings(mac_max_iter = 50)
   expect_error(
-    sas_run("%macro m; %do i = 1 %to 20000; %end; %mend; %m", on_error = "sas"),
+    sas_run("%macro m; %do i = 1 %to 200; %end; %mend; %m", on_error = "sas"),
     class = "sasonr_unsupported"
   )
 })
