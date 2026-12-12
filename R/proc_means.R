@@ -1,7 +1,7 @@
 # PROC MEANS / PROC SUMMARY: parser, translation and run-time engine.
 #
 # Statistics are computed in R from the observation values, frequencies and
-# weights (no external package); the output data sets have the OUTPUT OUT=
+# weights (grouped sequential sums through collapse::fsum()); the output data sets have the OUTPUT OUT=
 # layout (_TYPE_ / _FREQ_ / _STAT_ or named statistics) and the listing the
 # layout of the printed MEANS table.
 
@@ -1204,43 +1204,11 @@ means_compute <- function(df, sp) {
     db <- db[keep, , drop = FALSE]
     f <- f[keep]
     lv <- lapply(sp$class, function(cl) means_class_levels(db[[cl$name]], f, cl, info[[cl$name]]))
-    cells <- list()
-    for (ty in need_types) {
-      sel <- means_type_vars(ty, k)
-      if (k > 0 && any(sel)) {
-        idx_per <- lapply(which(sel), function(j) match(lv[[j]]$key, lv[[j]]$keys))
-        ord <- rlang::exec(order, !!!unname(idx_per))
-        combo <- rlang::exec(paste, !!!unname(lapply(idx_per, function(v) v[ord])), sep = "\r")
-        ucombo <- unique(combo)
-        split_rows <- split(ord, factor(combo, levels = ucombo))
-      } else {
-        split_rows <- if (nrow(db) > 0 || k == 0) list(seq_len(nrow(db))) else list()
-      }
-      for (r in split_rows) {
-        cell <- list(type = ty, by_row = rows[1], rows = r, freq = sum(f[r]))
-        cell$class_vals <- lapply(seq_len(k), function(j) {
-          if (!sel[j]) {
-            return(NULL)
-          }
-          lvl <- match(lv[[j]]$key[r[1]], lv[[j]]$keys)
-          lv[[j]]$values[lvl]
-        })
-        x_stats <- lapply(sp$vars, function(v) {
-          means_cell_stats(
-            db[[v]][r],
-            f[r],
-            if (is.null(sp$weight)) NULL else db[[sp$weight]][r],
-            all_stats,
-            sp,
-            two_sided = sp$two_sided
-          )
-        })
-        names(x_stats) <- sp$vars
-        cell$stats <- x_stats
-        cell$ids <- lapply(sp$ids, function(v) means_id_value(db[[v]][r], sp$idmin))
-        cells[[length(cells) + 1L]] <- cell
-      }
+    cells <- vector("list", length(need_types))
+    for (ti in seq_along(need_types)) {
+      cells[[ti]] <- means_type_cells(db, f, lv, need_types[ti], k, rows[1], all_stats, sp)
     }
+    cells <- vctrs::list_unchop(cells, ptype = list())
     cells_by[[gi]] <- list(
       rows = rows,
       cells = cells,
@@ -1262,6 +1230,97 @@ means_compute <- function(df, sp) {
     list()
   }
   list(tables = tables, data = out, events = events)
+}
+
+# The cells of one _TYPE_ within a BY group (`db` its rows after the CLASS
+# and FREQ filters, `lv` the CLASS level tables, `by_row` the first row of
+# the BY group): one sort by the level indices of the type's CLASS
+# variables, each cell its run of rows (in observation order); the statistics
+# of every analysis variable for all cells at once (means_grouped_stats()),
+# the cells it does not take computed by means_cell_stats() in cell order.
+means_type_cells <- function(db, f, lv, ty, k, by_row, all_stats, sp) {
+  sel <- means_type_vars(ty, k)
+  nr <- nrow(db)
+  if (k > 0 && any(sel)) {
+    idx_per <- unname(lapply(which(sel), function(j) match(lv[[j]]$key, lv[[j]]$keys)))
+    ord <- rlang::exec(order, !!!idx_per, method = "radix")
+    if (nr == 0L) {
+      return(list())
+    }
+    sorted <- lapply(idx_per, function(v) v[ord])
+    change <- c(
+      TRUE,
+      !vctrs::vec_equal(
+        vctrs::vec_slice(vctrs::new_data_frame(sorted), -1L),
+        vctrs::vec_slice(vctrs::new_data_frame(sorted), -nr),
+        na_equal = TRUE
+      )
+    )
+  } else {
+    if (nr == 0L && k > 0) {
+      return(list())
+    }
+    ord <- seq_len(nr)
+    change <- rep(c(TRUE, FALSE), c(min(nr, 1L), max(nr - 1L, 0L)))
+    sorted <- list()
+  }
+  gid <- cumsum(change)
+  G <- max(1L, sum(change))
+  starts <- if (nr > 0L) which(change) else 1L
+  ends <- c(starts[-1L] - 1L, nr)
+  fo <- f[ord]
+  freq <- if (nr > 0L) collapse::fsum(fo, g = gid, na.rm = FALSE, use.g.names = FALSE) else 0
+  w <- if (is.null(sp$weight)) NULL else db[[sp$weight]]
+  # (a count of 2^53 or more: the sum of the one-cell path)
+  if (any(freq >= 2^53)) {
+    freq <- vapply(split(fo, gid), sum, 1)
+  }
+  stats_of <- lapply(sp$vars, function(v) {
+    s <- means_grouped_stats(
+      db[[v]][ord],
+      gid,
+      G,
+      if (is.null(sp$freq)) NULL else fo,
+      all_stats,
+      sp
+    )
+    s$var <- v
+    s
+  })
+  sel_j <- which(sel)
+  cells <- vector("list", G)
+  for (g in seq_len(G)) {
+    r <- if (nr > 0L) ord[starts[g]:ends[g]] else integer()
+    class_vals <- vector("list", k)
+    for (m in seq_along(sel_j)) {
+      j <- sel_j[m]
+      class_vals[j] <- list(lv[[j]]$values[sorted[[m]][starts[g]]])
+    }
+    x_stats <- lapply(stats_of, function(s) {
+      if (s$bad[g]) {
+        means_cell_stats(
+          db[[s$var]][r],
+          f[r],
+          if (is.null(w)) NULL else w[r],
+          all_stats,
+          sp,
+          two_sided = sp$two_sided
+        )
+      } else {
+        s$value[g, ]
+      }
+    })
+    names(x_stats) <- sp$vars
+    cells[[g]] <- list(
+      type = ty,
+      by_row = by_row,
+      freq = freq[g],
+      class_vals = class_vals,
+      stats = x_stats,
+      ids = lapply(sp$ids, function(v) means_id_value(db[[v]][r], sp$idmin))
+    )
+  }
+  cells
 }
 
 means_id_value <- function(x, idmin) {
