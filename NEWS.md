@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9005
+
 * PROC COMPARE gains options and tables: `NOVALUES`, `BRIEFSUMMARY`,
   `LISTEQUALVAR`, `TRANSPOSE`, `OUTSTATS=`, `BY` with `OUT=`, several `ID`
   variables, data set options on `COMPARE=`, and `VAR`/`WITH` variables that
