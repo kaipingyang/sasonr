@@ -106,6 +106,8 @@ test_that("a step exception in a branch that does not run is not reported", {
 })
 
 test_that("a step that always falls back runs once vectorised and once row by row", {
+  # LAG keeps the ROUNDE branch out of the guarded (masked) evaluation, so the
+  # vectorised run evaluates it on every row and falls back
   n <- 0L
   orig <- sasonr:::engine_eval
   local_mocked_bindings(engine_eval = function(...) {
@@ -115,7 +117,7 @@ test_that("a step that always falls back runs once vectorised and once row by ro
   rows <- paste(rep("ROUND 99999.45 0.1", 200), collapse = "\n")
   res <- sas_run(paste0(
     "data a; input f :$8. x u; select (f); when ('ROUND') r = round(x, u);
-    when ('ROUNDE') r = rounde(x, u); otherwise r = -1; end; datalines;\n",
+    when ('ROUNDE') r = rounde(x, u) + 0 * lag(x); otherwise r = -1; end; datalines;\n",
     rows,
     "\n;\n"
   ))
