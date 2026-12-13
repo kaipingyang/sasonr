@@ -177,7 +177,7 @@ rtf_text_widths <- function(s, bold) {
       " text"
     ))
   }
-  cs <- c(0, cumsum(v))
+  cs <- c(0, cumsum(as.double(v)))
   e <- cumsum(len)
   round((cs[e + 1L] - cs[e - len + 1L]) / 2048)
 }
