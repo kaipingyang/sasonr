@@ -43,20 +43,27 @@ rtf_print_groups <- function(widths, nhead = 0L) {
   head <- seq_len(nhead)
   start <- 10 + sum(widths[head])
   body <- setdiff(seq_along(widths), head)
+  # the group of each column, filled in order up to `limit`
   fill <- function(limit) {
-    out <- list()
-    cur <- integer()
+    if (!length(body)) {
+      return(list(head))
+    }
+    gid <- integer(length(body))
+    g <- 1L
+    n <- 0L
     w <- start
-    for (j in body) {
-      if (length(cur) && w + widths[j] > limit) {
-        out <- c(out, list(cur))
-        cur <- integer()
+    for (q in seq_along(body)) {
+      wj <- widths[body[q]]
+      if (n > 0L && w + wj > limit) {
+        g <- g + 1L
+        n <- 0L
         w <- start
       }
-      cur <- c(cur, j)
-      w <- w + widths[j]
+      gid[q] <- g
+      n <- n + 1L
+      w <- w + wj
     }
-    lapply(c(out, list(cur)), function(g) c(head, g))
+    unname(lapply(split(body, gid), function(b) c(head, b)))
   }
   greedy <- fill(rtf_page_body)
   k <- length(greedy)
@@ -229,69 +236,41 @@ rtf_cell_par <- function(text, keepn, bold, align) {
   )
 }
 
-# The rows of one PROC PRINT page (a table of template base.print).
-rtf_print_table <- function(tb) {
-  a <- attr(tb, "print", exact = TRUE)
-  sums <- a$sums
-  nc <- length(a$cols)
+# The rows of one PROC PRINT page (a table of template base.print), from its
+# render model (layout_print(tb, "rtf")).
+rtf_print_table <- function(m) {
+  cl <- m$cells
+  mc <- m$cols
+  nc <- nrow(mc)
+  lines <- render_cell_lines(m)
+  part <- cl$part
   # the row-header column: Obs or the ID variable
-  role <- seq_len(nc) == 1L & isTRUE(a$row_header)
-  heads <- lapply(a$cols, function(c) {
-    if (!is.null(a$split) && isTRUE(c$label)) {
-      strsplit(c$head, a$split, fixed = TRUE)[[1]]
-    } else {
-      c$head
-    }
+  role <- seq_len(nc) == 1L & mc$role[1L] %in% c("obs", "id")
+  hi <- which(part == "head")
+  heads <- lines[hi[order(cl$c0[hi])]]
+  # the observations: a matrix of texts (rows x columns)
+  bi <- which(part %in% c("body", "rowhead"))
+  bi <- bi[order(cl$c0[bi], cl$r0[bi])]
+  nr <- sum(m$rows$part == "body")
+  vals <- matrix(unlist(lines[bi], use.names = FALSE), nr, nc)
+  # the total rows, each a vector of texts
+  sum_rows <- lapply(which(m$rows$part == "summary"), function(r) {
+    i <- which(part == "summary" & cl$r0 == r)
+    unlist(lines[i[order(cl$c0[i])]], use.names = FALSE)
   })
-  sum_rows <- list()
-  if (length(sums)) {
-    if (!is.null(a$sub_label)) {
-      sum_rows <- c(
-        sum_rows,
-        list(vapply(
-          seq_len(nc),
-          function(j) {
-            if (j == 1L) {
-              a$sub_label
-            } else if (a$cols[[j]]$name %in% sums) {
-              a$text[[j]]$sub
-            } else {
-              ""
-            }
-          },
-          ""
-        ))
-      )
-    }
-    if (isTRUE(a$last)) {
-      sum_rows <- c(
-        sum_rows,
-        list(vapply(
-          seq_len(nc),
-          function(j) {
-            if (a$cols[[j]]$name %in% sums) a$text[[j]]$grand %||% "" else ""
-          },
-          ""
-        ))
-      )
-    }
-  }
-  nr <- length(a$text[[1]]$values)
   widths <- vapply(
     seq_len(nc),
     function(j) {
-      data_bold <- role[j]
       hw <- rtf_heading_width(heads[[j]])
-      vals <- a$text[[j]]$values
-      vw <- vapply(vals, rtf_text_width, 0, bold = data_bold)
-      sums_j <- vapply(sum_rows, function(r) r[j], "")
-      sw <- vapply(sums_j, rtf_text_width, 0, bold = TRUE)
+      vw <- vapply(vals[, j], rtf_text_width, 0, bold = role[j])
+      sw <- vapply(sum_rows, function(r) rtf_text_width(r[j], bold = TRUE), 0)
       w <- max(hw, vw, sw, 0)
       125 + w
     },
     0
   )
-  n_row <- if (!is.null(a$n)) paste0("N = ", a$n)
+  li <- which(part == "line")
+  n_row <- if (length(li)) lines[[li]]
   # the N line spans the columns like a heading over several columns: each
   # column is at least 125 + floor(N line width / number of columns), +10 on
   # the first
@@ -302,7 +281,7 @@ rtf_print_table <- function(tb) {
   widths <- pmin(widths, (rtf_page_body - 10) / 2)
   groups <- rtf_print_groups(widths, if (any(role)) 1L else 0L)
   if (length(groups) > 1L) {
-    what <- if ((a$id_n %||% 0L) > 1L) {
+    what <- if (m$id_n > 1L) {
       "several ID variables"
     } else if (length(sum_rows)) {
       "sum rows"
@@ -311,25 +290,34 @@ rtf_print_table <- function(tb) {
       abort_unsupported(paste0("an ODS RTF PROC PRINT table split into column groups, with ", what))
     }
   }
-  align <- vapply(a$cols, function(c) if (isTRUE(c$char)) "l" else "r", "")
+  align <- ifelse(mc$char, "l", "r")
   total <- 1L + nr + length(sum_rows) + if (!is.null(n_row)) 1L else 0L
-  out <- character()
+  # the texts of the rows (escaped): the heading row, the observations, the
+  # total rows
+  esc_heads <- vapply(
+    heads,
+    function(h) paste(vapply(h, rtf_escape, ""), collapse = "{\\line}\n"),
+    ""
+  )
+  esc_vals <- matrix(vapply(vals, rtf_escape, "", USE.NAMES = FALSE), nr, nc)
+  esc_sums <- lapply(sum_rows, function(r) vapply(r, rtf_escape, "", USE.NAMES = FALSE))
+  # one piece of output per row of each group, combined once
+  out <- vector("list", length(groups) * (total + 1L))
+  k <- 0L
   for (g in seq_along(groups)) {
     cols <- groups[[g]]
     gc <- length(cols)
     xs <- 10 + cumsum(widths[cols])
     if (g > 1L) {
-      out <- c(out, "\\pard\\par")
+      k <- k + 1L
+      out[[k]] <- "\\pard\\par"
     }
-    row_k <- 0L
-    emit_row <- function(texts, header = FALSE, bold_row = FALSE) {
-      row_k <<- row_k + 1L
+    emit_row <- function(row_k, texts, header = FALSE, bold_row = FALSE) {
       last <- row_k == total
       keepn <- header || row_k == total - 1L
       defs <- vapply(
         seq_len(gc),
         function(i) {
-          j <- cols[i]
           rtf_cell_def(
             xs[i],
             i == 1L,
@@ -337,42 +325,31 @@ rtf_print_table <- function(tb) {
             header,
             if (last) 15 else 5,
             if (header) "b" else "t",
-            if (header || bold_row || role[j]) 17 else 8
+            if (header || bold_row || role[cols[i]]) 17 else 8
           )
         },
         ""
       )
       pars <- vapply(
         cols,
-        function(j) {
-          t <- if (header) {
-            paste(vapply(texts[[j]], rtf_escape, ""), collapse = "{\\line}\n")
-          } else {
-            rtf_escape(texts[[j]])
-          }
-          rtf_cell_par(t, keepn, header || bold_row || role[j], align[j])
-        },
+        function(j) rtf_cell_par(texts[j], keepn, header || bold_row || role[j], align[j]),
         ""
       )
-      out <<- c(
-        out,
-        paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trql"),
-        defs,
-        pars,
-        "{\\row}"
-      )
+      c(paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trql"), defs, pars, "{\\row}")
     }
-    emit_row(heads, header = TRUE)
+    k <- k + 1L
+    out[[k]] <- emit_row(1L, esc_heads, header = TRUE)
     for (i in seq_len(nr)) {
-      emit_row(lapply(a$text, function(t) t$values[i]))
+      k <- k + 1L
+      out[[k]] <- emit_row(1L + i, esc_vals[i, ])
     }
-    for (r in sum_rows) {
-      emit_row(as.list(r), bold_row = TRUE)
+    for (t in seq_along(esc_sums)) {
+      k <- k + 1L
+      out[[k]] <- emit_row(1L + nr + t, esc_sums[[t]], bold_row = TRUE)
     }
     if (!is.null(n_row)) {
-      row_k <- row_k + 1L
-      out <- c(
-        out,
+      k <- k + 1L
+      out[[k]] <- c(
         "\\trowd\\trkeep\\trql",
         rtf_cell_def(xs[gc], TRUE, TRUE, FALSE, 15, "t", 8),
         rtf_cell_par(rtf_escape(n_row), FALSE, FALSE, "l"),
@@ -380,7 +357,7 @@ rtf_print_table <- function(tb) {
       )
     }
   }
-  out
+  unlist(out[seq_len(k)], use.names = FALSE)
 }
 
 #' Write the RTF document of the outputs collected while ODS RTF was open
@@ -450,7 +427,7 @@ rtf_write_document <- function(outputs, file) {
         if (identical(tpl, "base.tabulate")) {
           rtf_tabulate_table(layout_tabulate(tb, "rtf"), rtf_widths_override(tb))
         } else {
-          rtf_print_table(tb)
+          rtf_print_table(layout_print(tb, "rtf"))
         }
       )
       k <- k + 1L

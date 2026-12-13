@@ -85,6 +85,7 @@ proc_means.R,engine
 proc_means_grouped.R,engine
 proc_print.R,engine
 proc_print_form.R,engine
+proc_print_layout.R,engine
 proc_registry.R,engine
 proc_result.R,engine
 proc_form.R,engine

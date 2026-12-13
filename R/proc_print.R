@@ -593,12 +593,17 @@ print_label_fmt <- function(s) {
 }
 
 listing_base_print <- function(tb, ls) {
-  a <- attr(tb, "print", exact = TRUE)
-  sums <- a$sums
-  nc <- length(a$cols)
-  label_first <- !is.null(a$sub_label)
-  fws <- print_field_widths(a)
-  heads <- lapply(seq_len(nc), function(j) print_heading(a$cols[[j]], fws[j], a$split))
+  print_listing_render(layout_print(tb, "listing"), attr(tb, "by", exact = TRUE), ls)
+}
+
+# The listing of one PROC PRINT table from its render model
+# (layout_print(tb, "listing")); `by` the BY line of the table or NULL.
+print_listing_render <- function(m, by, ls) {
+  p <- print_model_parts(m)
+  mc <- m$cols
+  nc <- nrow(mc)
+  fws <- mc$lst_width
+  heads <- p$heads
   widths <- pmax(fws, vapply(heads, function(h) max(nchar(h)), 1L))
   # the gap between columns: 4, or the widest of 3, 2, 1 that fits the table
   # on the line; a table that does not fit with a gap of
@@ -606,14 +611,14 @@ listing_base_print <- function(tb, ls) {
   gap <- print_fit_gap(widths, ls)
   panels <- NULL
   if (is.na(gap)) {
-    wide <- print_wide_plan(a, heads, fws, widths, attr(tb, "by", exact = TRUE), ls)
+    wide <- print_wide_plan(m, p, heads, fws, widths, by, ls)
     heads <- wide$heads
     widths <- wide$widths
     panels <- wide$panels
     gap <- wide$gap
   }
   # c: character, f: formatted number (the field is the format width), n: unformatted number or Obs
-  rounded <- vapply(a$text, function(t) t$rounded %||% FALSE, NA)
+  rounded <- mc$rounded
   if (
     anyNA(rounded) &&
       any(vapply(heads, function(h) max(nchar(h)), 1L)[is.na(rounded)] < fws[is.na(rounded)])
@@ -624,10 +629,9 @@ listing_base_print <- function(tb, ls) {
   kind <- vapply(
     seq_len(nc),
     function(j) {
-      c <- a$cols[[j]]
-      if (isTRUE(c$char) || isTRUE(c$label_fmt)) {
+      if (mc$char[j] || mc$label_fmt[j]) {
         "c"
-      } else if (!is.null(c$fw) || isTRUE(rounded[j])) {
+      } else if (mc$has_fw[j] || isTRUE(rounded[j])) {
         "f"
       } else {
         "n"
@@ -646,24 +650,24 @@ listing_base_print <- function(tb, ls) {
       if (kind[j] != "c") {
         return(FALSE)
       }
-      lf <- isTRUE(a$cols[[j]]$label_fmt)
+      lf <- mc$label_fmt[j]
       if (max(nchar(heads[[j]])) >= fws[j]) {
         return(FALSE)
       }
       # a character column that its format makes wider than its widest value
-      tv <- nchar(a$text[[j]]$values)
-      if (!is.null(a$cols[[j]]$minw) && a$cols[[j]]$minw > max(0L, tv)) {
+      tv <- nchar(p$values[[j]])
+      if (!is.na(mc$minw[j]) && mc$minw[j] > max(0L, tv)) {
         return(TRUE)
       }
       # the values of a number under a user-defined format count without
       # the blanks that pad them to the format width
-      tx <- chr_rtrim(a$text[[j]]$values)
+      tx <- chr_rtrim(p$values[[j]])
       tx <- tx[nzchar(tx)]
       v <- nchar(tx)
       if (lf) {
         # a number under a user-defined format, the heading narrower than the
         # field: with a width given, the heading starts in the first position
-        if (isTRUE(a$cols[[j]]$label_fmt_w)) {
+        if (mc$label_fmt_w[j]) {
           return(TRUE)
         }
         # texts that start with blanks (a nested numeric format, a picture,
@@ -716,8 +720,8 @@ listing_base_print <- function(tb, ls) {
   # differ by 2 or more, decimals whose widths differ by 3 or more; otherwise
   # centred rounding up, over integers without the sign position (hpos())
   num_head <- lapply(seq_len(nc), function(j) {
-    t <- a$text[[j]]
-    if (is.null(t$sfw) || kind[j] != "n") {
+    vals <- p$values[[j]]
+    if (!mc$sfw[j] || kind[j] != "n") {
       return(NULL)
     }
     # (the ordinary missing value: '.' or the MISSING= character)
@@ -725,13 +729,14 @@ listing_base_print <- function(tb, ls) {
     miss <- function(x) is.na(x) | grepl("^(\\.[A-Z_]?|[A-Z_])$", x) | trimws(x) %in% ord
     # a special missing value (one letter) counts as a value one position
     # wide in the comparison of widths; the ordinary missing value does not
-    v <- t$values[!(is.na(t$values) | trimws(t$values) %in% ord)]
+    v <- vals[!(is.na(vals) | trimws(vals) %in% ord)]
     if (length(v) == 0L) {
       return(NULL)
     }
-    dec <- isTRUE(t$hdec)
+    dec <- mc$hdec[j]
     w <- if (dec) nchar(v) else nchar(sub("^-", "", v))
-    e <- c(t$values, t$sub, t$grand)
+    # (a total that is not printed is NA and counts as missing)
+    e <- c(vals, p$sub$value[j], p$grand$value[j])
     e <- e[!miss(e)]
     uw_old <- if (dec) fws[j] else max(nchar(sub("^-", "", e)))
     # the rule of the widths of the values, and the rules below; where the
@@ -780,7 +785,7 @@ listing_base_print <- function(tb, ls) {
   })
   hpos <- function(j, h, gap) {
     # the Obs heading is right-aligned over a wider field
-    if (isTRUE(a$cols[[j]]$obs) && max(nchar(heads[[j]])) < fws[j]) {
+    if (mc$role[j] == "obs" && max(nchar(heads[[j]])) < fws[j]) {
       return(gap)
     }
     nh <- num_head[[j]]
@@ -819,7 +824,7 @@ listing_base_print <- function(tb, ls) {
     pos
   }
   # a missing value of an unformatted number sits in the decimal point column
-  miss_pad <- vapply(a$text, function(t) as.integer(t$dec %||% 0L), 1L)
+  miss_pad <- mc$dec
   # the cells of column `j` for values `s` (a vector: a whole column at once)
   cell <- function(j, s) {
     out <- rep(strrep(" ", widths[j]), length(s))
@@ -878,7 +883,7 @@ listing_base_print <- function(tb, ls) {
       ""
     )
   }
-  nr <- length(a$text[[1]]$values)
+  nr <- p$nr
   # the lines of the observations: each column padded once, one paste per line
   body_of <- function(js, gaps) {
     if (nr == 0L) {
@@ -886,7 +891,7 @@ listing_base_print <- function(tb, ls) {
     }
     pieces <- vector("list", 2L * length(js) - 1L)
     pieces[seq(1L, by = 2L, length.out = length(js))] <- lapply(js, function(j) {
-      cell(j, a$text[[j]]$values)
+      cell(j, p$values[[j]])
     })
     if (length(js) > 1L) {
       pieces[seq(2L, by = 2L, length.out = length(js) - 1L)] <- as.list(strrep(" ", gaps))
@@ -910,7 +915,7 @@ listing_base_print <- function(tb, ls) {
     line_of(vapply(
       seq_len(nc),
       function(j) {
-        if (a$cols[[j]]$name %in% sums || (first && j == 1L)) {
+        if (mc$sum[j] || (first && j == 1L)) {
           strrep(ch, widths[j])
         } else {
           strrep(" ", widths[j])
@@ -919,33 +924,23 @@ listing_base_print <- function(tb, ls) {
       ""
     ))
   }
-  totals <- function(what, lab) {
-    line_of(vapply(
-      seq_len(nc),
-      function(j) {
-        if (j == 1L && !is.null(lab)) {
-          return(cell(j, lab))
-        }
-        if (a$cols[[j]]$name %in% sums) cell(j, a$text[[j]][[what]]) else strrep(" ", widths[j])
-      },
-      ""
-    ))
+  # a total row: its cells (the BY label in the first cell of the subtotal,
+  # blanks where nothing is printed)
+  totals <- function(tt) {
+    line_of(vapply(seq_len(nc), function(j) cell(j, tt[j]), ""))
   }
-  out <- character()
-  if (length(sums) > 0) {
-    if (label_first) {
-      out <- c(out, rule("-", TRUE), totals("sub", a$sub_label))
-    }
-    if (a$last) out <- c(out, rule("=", FALSE), totals("grand", NULL))
-  }
-  by <- attr(tb, "by", exact = TRUE)
+  out <- c(
+    if (!is.null(p$sub)) c(rule("-", TRUE), totals(p$sub$text)),
+    if (!is.null(p$grand)) c(rule("=", FALSE), totals(p$grand$text))
+  )
   # two empty lines between BY groups
-  top <- if (is.null(by)) lst_lines("") else lst_by_block(c(if (!a$first) "", ""), by$text)
+  first <- identical(m$rows$group[1L], 1L)
+  top <- if (is.null(by)) lst_lines("") else lst_by_block(c(if (!first) "", ""), by$text)
   # the N line is centred on its own under CENTER
   lst_c(
     top,
     lst_unit(c(head_lines, "", body, out)),
-    if (!is.null(a$n)) lst_lines(c("", paste0("N = ", a$n)))
+    if (!is.null(p$n_line)) lst_lines(c("", p$n_line))
   )
 }
 
@@ -974,23 +969,24 @@ print_fit_gap <- function(w, ls) {
 # Everything else (more than one observation, BY groups, sums, N, the Obs
 # column, columns of different widths, names of different lengths, names in
 # panels wider than the values ...) is not supported: fail loud.
-print_wide_plan <- function(a, heads, fws, widths, by, ls) {
-  nc <- length(a$cols)
-  nr <- length(a$text[[1]]$values)
+print_wide_plan <- function(m, p, heads, fws, widths, by, ls) {
+  mc <- m$cols
+  nc <- nrow(mc)
+  nr <- p$nr
+  row_header <- mc$role[1L] %in% c("obs", "id")
   no <- function(what) abort_unsupported(paste0("a PROC PRINT table wider than LINESIZE ", what))
-  if (nr != 1L || !is.null(by) || length(a$sums) || !is.null(a$n)) {
+  if (nr != 1L || !is.null(by) || any(mc$sum) || !is.null(p$n_line)) {
     no(
       "with more than one observation, BY groups, SUM or N (column panels are implemented for one observation)"
     )
   }
-  obs <- a$cols[[1]]$name == "Obs" && isTRUE(a$row_header) && identical(a$id_n, 0L)
-  if (obs) {
+  if (mc$role[1L] == "obs") {
     no("with the Obs column (column panels are implemented with NOOBS or ID only)")
   }
-  lab <- vapply(a$cols, function(c) isTRUE(c$label), NA)
-  char <- vapply(a$cols, function(c) isTRUE(c$char), NA)
-  nms <- vapply(a$cols, function(c) c$head, "")
-  if (!any(lab) && all(char) && all(fws == 1L) && !isTRUE(a$row_header)) {
+  lab <- mc$label
+  char <- mc$char
+  nms <- mc$head
+  if (!any(lab) && all(char) && all(fws == 1L) && !row_header) {
     # names down the columns
     if (length(unique(nchar(nms))) != 1L) {
       no("with vertical headings of names of different lengths")
@@ -1006,8 +1002,8 @@ print_wide_plan <- function(a, heads, fws, widths, by, ls) {
   if (!(all(lab) || (!any(lab) && all(widths == fws)))) {
     no("with names wider than their values in column panels")
   }
-  id <- isTRUE(a$row_header) && a$id_n == 1L
-  if (isTRUE(a$row_header) && !id) {
+  id <- row_header && m$id_n == 1L
+  if (row_header && !id) {
     no("with more than one ID variable")
   }
   rest <- if (id) seq.int(2L, length.out = nc - 1L) else seq_len(nc)
