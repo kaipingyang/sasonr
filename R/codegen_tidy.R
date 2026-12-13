@@ -70,6 +70,11 @@ gen_missing_node <- function(x, cx) {
   if (isTRUE(cx$fn_arg)) {
     return(FALSE)
   }
+  # a constant operation folded to a missing value at compile time is a
+  # missing constant: the next operation records its place (a + 1 / 0)
+  if (isTRUE(x$ct$fold)) {
+    return(FALSE)
+  }
   x$node == "binary" && x$op %in% c("+", "-", "*", "/") || x$node == "unary" && identical(x$op, "-")
 }
 
@@ -81,6 +86,11 @@ gen_lang <- function(e, cx) ast_fold(e, function(x) gen_lang_step(x, cx))
 # One node of gen_lang() (ast_fold()): unary, binary and comparison operators
 # open their operands; other nodes generate their parts with gen_lang().
 gen_lang_step <- function(e, cx) {
+  # the constant operations of an arithmetic expression, once per expression
+  # (ct_annotate())
+  if ((identical(e$node, "binary") || identical(e$node, "unary")) && is.null(e$ct)) {
+    e <- ct_annotate(e)
+  }
   g <- function(x) gen_lang(x, cx)
   inexact <- function() if (isTRUE(cx$inexact)) list(.exact = FALSE)
   switch(
@@ -110,6 +120,11 @@ gen_lang_step <- function(e, cx) {
         at <- if (!is.null(e$arg$col)) cg_at(e$arg$line, e$arg$col)
         if (gen_missing_node(e$arg, cx)) {
           at <- c(at, list(.gen_a = TRUE))
+        }
+        # a missing constant operand is one value, not one per row: vectorised
+        # code counts it once, so the step is re-run row by row for the count
+        if (cx$mode != "row" && identical(ct_of(e$arg)$k, "mv") && is.null(inexact())) {
+          at <- c(at, list(.exact = FALSE))
         }
         # translated code always records the place (sas_rt_neg() fails loud
         # without one)
@@ -142,82 +157,184 @@ gen_lang_step <- function(e, cx) {
   )
 }
 
-# A binary operation folded at compile time (NA_real_, with its NOTE), before
-# its operands are generated; NULL when it is not folded.
+# A binary operation folded at compile time (NA_real_, with its NOTEs), before
+# its operands are generated; NULL when it is not folded.  The constant
+# operations are those of ct_annotate().
 gen_binary_pre <- function(e, cx) {
-  ct <- ct_diag()
+  k <- e$ct$k
+  if (is.null(k) || k == "val" || k == "no") {
+    return(NULL)
+  }
   # in a WHERE condition the compile-time NOTEs of constant operations
-  # below are not supported
-  where_ct <- function() {
-    if (isTRUE(cx$where)) {
-      abort_unsupported(
-        "a constant operation with a compile-time NOTE in a WHERE condition",
-        e$line
-      )
-    }
-  }
-  # constant division by zero is folded at compile time (no _ERROR_ at run time)
-  if (e$op == "/" && e$lhs$node == "num" && e$rhs$node == "num" && e$rhs$value == 0) {
-    where_ct()
-    at <- log_place_check(c(e$line, e$col %||% NA))
-    ct$notes <- c(
-      ct$notes,
-      sprintf(
-        "NOTE: Division by zero detected during the compilation phase, detected at line %d column %d.",
-        as.integer(at[[1L]]),
-        as.integer(if (is.na(at[[2L]])) 0L else at[[2L]])
-      )
+  # are not supported
+  if (isTRUE(cx$where)) {
+    abort_unsupported(
+      "a constant operation with a compile-time NOTE in a WHERE condition",
+      e$line
     )
+  }
+  if (k == "unsup") {
+    abort_unsupported(
+      "the operator ** with an operand that is a constant operation with a missing value",
+      e$line
+    )
+  }
+  if (k == "pow") {
+    # ** of two constant operands that is invalid: 0 ** n with n <= 0, a
+    # negative base with a non-integer exponent, or a result too large: the
+    # NOTE without a place, a missing value, no _ERROR_
+    ct <- ct_diag()
+    ct$notes <- c(ct$notes, "NOTE: Invalid argument(s) to the exponential operator \"**\".")
     return(NA_real_)
   }
-  arith <- e$op %in% c("+", "-", "*", "/", "**")
-  # ** of two constant operands (literals, signed literals and operations
-  # on them) is folded at compile time when it is invalid: 0 ** n with
-  # n <= 0, a negative base with a non-integer exponent, or a result too
-  # large: the NOTE without a place, a missing value, no _ERROR_
-  if (identical(e$op, "**")) {
-    a0 <- const_num_value(e$lhs)
-    b0 <- const_num_value(e$rhs)
-    if (
-      !is.null(a0) &&
-        !is.null(b0) &&
-        ((a0 == 0 && b0 <= 0) || (a0 < 0 && b0 != trunc(b0)) || is.infinite(a0^b0))
-    ) {
-      where_ct()
-      ct$notes <- c(ct$notes, "NOTE: Invalid argument(s) to the exponential operator \"**\".")
-      return(NA_real_)
-    }
+  ct_fold_notes(e)
+  NA_real_
+}
+
+# Constant operations ---------------------------------------------------------
+
+# An arithmetic operation whose operands are constants is evaluated at
+# compile time.  Constants: numeric literals, missing value literals, a signed
+# constant and a valid constant operation.  A constant operation gives a
+# missing value when an operand is a missing constant (the place in the
+# compile-time "Missing values were generated" NOTE), when it divides by 0
+# (the compile-time NOTE "Division by zero") or when its result is too large
+# for a number (the compile-time NOTE "A number has become too large"); that
+# missing value is again a missing constant for the operation around it
+# (5 + 1 / 0: both NOTEs), and an ordinary missing operand of an operation that
+# is not constant (a + 1 / 0 records the place of "+" when it runs).  A unary
+# minus of a missing constant is not constant (it runs).
+#
+# ct_annotate() sets `ct` on every arithmetic operation of an expression
+# (binary + - * / **, unary + -), each node once: list(k = "val", v = value),
+# list(k = "mv", fold = TRUE, why = "mv" / "dz" / "big") (folded to a missing
+# value), "pow" (an invalid ** of two constants), "unsup" (** with a folded
+# operand), "no" (not constant).
+ct_annotate <- function(e) ast_fold(e, ct_annotate_step)
+
+ct_arith_ops <- c("+", "-", "*", "/", "**")
+
+ct_no <- list(k = "no")
+
+ct_annotate_step <- function(x) {
+  if (!is.null(x$ct)) {
+    return(x)
   }
-  if (arith && e$op != "**" && e$lhs$node == "num" && e$rhs$node == "num") {
-    # compile-time diagnostics of constant operations
-    a0 <- e$lhs$value
-    b0 <- e$rhs$value
-    v0 <- switch(e$op, "+" = a0 + b0, "-" = a0 - b0, "*" = a0 * b0, "/" = a0 / b0)
-    if (is.infinite(v0)) {
-      where_ct()
-      at <- log_place_check(c(e$line, e$col %||% NA))
-      ct$notes <- c(
-        ct$notes,
-        sprintf(
-          "NOTE: A number has become too large during the compilation phase, detected at line %d column %d. ",
-          as.integer(at[[1L]]),
-          as.integer(if (is.na(at[[2L]])) 0L else at[[2L]])
-        )
+  if (identical(x$node, "unary") && x$op %in% c("+", "-")) {
+    return(ast_open(list(x$arg), function(v) {
+      x <- ast_set(x, "arg", v[[1L]])
+      a <- ct_of(x$arg)
+      ast_set(
+        x,
+        "ct",
+        if (a$k == "val") list(k = "val", v = if (x$op == "-") -a$v else a$v) else ct_no
       )
+    }))
+  }
+  if (identical(x$node, "binary") && x$op %in% ct_arith_ops && !isTRUE(x$sc_cond)) {
+    return(ast_open(list(x$lhs, x$rhs), function(v) {
+      x <- ast_set(x, "lhs", v[[1L]])
+      x <- ast_set(x, "rhs", v[[2L]])
+      ast_set(x, "ct", ct_binary(x))
+    }))
+  }
+  x
+}
+
+# The constant state of an operand.
+ct_of <- function(x) {
+  if (!is.null(x$ct)) {
+    return(x$ct)
+  }
+  switch(
+    x$node %||% "",
+    num = if (is.numeric(x$value) && length(x$value) == 1L) list(k = "val", v = x$value) else ct_no,
+    missing = list(k = "mv"),
+    ct_no
+  )
+}
+
+ct_binary <- function(x) {
+  a <- ct_of(x$lhs)
+  b <- ct_of(x$rhs)
+  if (!a$k %in% c("val", "mv") || !b$k %in% c("val", "mv")) {
+    return(ct_no)
+  }
+  if (x$op == "**") {
+    if (a$k == "val" && b$k == "val") {
+      a0 <- a$v
+      b0 <- b$v
+      if ((a0 == 0 && b0 <= 0) || (a0 < 0 && b0 != trunc(b0)) || is.infinite(a0^b0)) {
+        return(list(k = "pow"))
+      }
+      return(list(k = "val", v = a0^b0))
     }
+    # a missing value literal with a literal: folded; an operand folded to a
+    # missing value: not supported; otherwise it runs
+    if (isTRUE(x$lhs$ct$fold) || isTRUE(x$rhs$ct$fold)) {
+      return(list(k = "unsup"))
+    }
+    lit <- c("num", "missing")
+    if (x$lhs$node %in% lit && x$rhs$node %in% lit) {
+      return(list(k = "mv", fold = TRUE, why = "mv"))
+    }
+    return(ct_no)
   }
-  # an operation on constants with a missing operand is folded as well
-  if (
-    arith &&
-      e$lhs$node %in% c("num", "missing") &&
-      e$rhs$node %in% c("num", "missing") &&
-      (e$lhs$node == "missing" || e$rhs$node == "missing")
-  ) {
-    where_ct()
-    log_place("mv.compile", at = c(e$line, e$col %||% NA_integer_))
-    return(NA_real_)
+  if (a$k == "mv" || b$k == "mv") {
+    return(list(k = "mv", fold = TRUE, why = "mv"))
   }
-  NULL
+  if (x$op == "/" && b$v == 0) {
+    return(list(k = "mv", fold = TRUE, why = "dz"))
+  }
+  v <- switch(x$op, "+" = a$v + b$v, "-" = a$v - b$v, "*" = a$v * b$v, "/" = a$v / b$v)
+  if (is.infinite(v)) {
+    return(list(k = "mv", fold = TRUE, why = "big"))
+  }
+  if (is.na(v) || (v != 0 && abs(v) < sas_double_min)) {
+    return(ct_no)
+  }
+  list(k = "val", v = v)
+}
+
+# The compile-time NOTEs of a constant operation folded to a missing value
+# and of the folded operations inside it, outside in (the missing-value place
+# of an operation before those of its operands).
+ct_fold_notes <- function(e) {
+  ct <- ct_diag()
+  ast_fold(e, function(x) {
+    why <- x$ct$why
+    at <- c(x$line, x$col %||% NA_integer_)
+    if (why == "mv") {
+      log_place("mv.compile", at = at)
+    } else {
+      at <- log_place_check(at)
+      ct$notes <- c(ct$notes, ct_fold_note(why, at))
+    }
+    kids <- if (identical(x$node, "binary")) list(x$lhs, x$rhs) else list()
+    kids <- kids[vapply(kids, function(k) isTRUE(k$ct$fold), NA)]
+    if (length(kids)) ast_open(kids, function(v) NULL)
+  })
+  invisible()
+}
+
+ct_fold_note <- function(why, at) {
+  line <- as.integer(at[[1L]])
+  col <- as.integer(if (is.na(at[[2L]])) 0L else at[[2L]])
+  if (why == "dz") {
+    return(sprintf(
+      "NOTE: Division by zero detected during the compilation phase, detected at line %d column %d.",
+      line,
+      col
+    ))
+  }
+  c(
+    sprintf(
+      "NOTE: A number has become too large during the compilation phase, detected at line %d column %d.",
+      line,
+      col
+    ),
+    "      The number is >1.80E+308 or <-1.80E+308."
+  )
 }
 
 # The call of a binary operation on the generated operands `a` and `b`.
@@ -305,7 +422,8 @@ gen_chainable <- function(x) {
   is.list(x) &&
     identical(x$node, "binary") &&
     x$op %in% c("+", "-", "*", "/", "||", "min", "max") &&
-    !isTRUE(x$sc_cond)
+    !isTRUE(x$sc_cond) &&
+    !isTRUE(x$ct$fold)
 }
 
 gen_chain_open <- function(e, cx) {

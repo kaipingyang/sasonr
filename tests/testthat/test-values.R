@@ -109,7 +109,7 @@ test_that("arithmetic: missing operands, special missing values, overflow and di
   # overflow
   w <- expect_warning(r <- sas_mul(1e200, c(1e200, 1)), class = "sasonr_data_error")
   expect_identical(r, c(NA, 1e200))
-  expect_match(conditionMessage(w), "Mathematical operations could not be performed", fixed = TRUE)
+  expect_match(conditionMessage(w), "A number has become too large", fixed = TRUE)
   expect_warning(expect_identical(sas_add(1e308, 1e308), NA_real_), class = "sasonr_data_error")
   # invalid powers
   for (args in list(c(0, 0), c(0, -1), c(-8, 1 / 3))) {

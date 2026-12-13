@@ -19,6 +19,20 @@
 * Fixed: a NOTE place in a step that starts after another step or
   procedure on the same line gives the column in the program line; it was
   counted from the start of the step.
+* Fixed: an operation whose operands are constants is folded at compile
+  time also when an operand is itself a constant operation, as in
+  `5 + 1 / 0` or `-1e300 * 1e300`.  A constant operation that gives a missing
+  value (a missing operand, division by 0, a result too large) writes its
+  compile-time NOTE and is a missing value for the operation around it; the
+  run-time "Missing values were generated" NOTE now also lists the operation
+  around it (`a + 1 / 0`).
+* Fixed: a constant operation whose result is too large is a missing value at
+  compile time; it is no longer computed again when the step runs and listed
+  in the "Mathematical operations could not be performed" NOTE.  Its NOTE
+  now has the second line "The number is >1.80E+308 or <-1.80E+308.".
+* Fixed: an operator (`+`, `-`, `*`, `/`, `**`) whose result is too large for
+  a number when the step runs now writes "NOTE: A number has become too large
+  at line ... column ...", per value, as `DIF()` already did.
 
 ## sasonr 0.1.1.9017
 

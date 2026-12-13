@@ -41,8 +41,8 @@ minus \code{-x}. They differ from R's operators where SAS values differ:
 zero detected").
 \item \code{0 ** 0}, \code{0} to a negative power and a negative number to a
 non-integer power give a missing value and are data errors.
-\item A result too large for a number (overflow) gives a missing value
-("Mathematical operations could not be performed").
+\item A result too large for a number (overflow) gives a missing value and
+is a data error ("A number has become too large").
 }
 
 A data error is a warning of class \code{sasonr_data_error} that carries the
