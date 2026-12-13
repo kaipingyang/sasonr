@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9018
+
 * `YRDIF()` with the `'ACT/ACT'` basis now runs for dates in different
   years: the days in 365-day years over 365 plus the days in 366-day years
   over 366.
