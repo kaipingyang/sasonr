@@ -254,9 +254,16 @@ sql_ambiguous_msg <- function(e, hit) {
   paste0("Ambiguous reference, column ", e$text %||% e$name, " is in more than one table.")
 }
 
-# Bind a scalar (from an outer row) as a new variable of the context.
+# Bind a scalar (from an outer row) as a new variable of the context. A
+# typing context has no engine (sqt_rctx()): its ids come from its own
+# counter, so that two outer references never share one id (and one type).
 sql_bind_scalar <- function(ctx, value, type, len) {
-  id <- sql_new_id(ctx$eng, ".o")
+  id <- if (is.null(ctx$eng)) {
+    ctx$n_bound <- (ctx$n_bound %||% 0L) + 1L
+    paste0(".o", ctx$n_bound)
+  } else {
+    sql_new_id(ctx$eng, ".o")
+  }
   assign(id, value, envir = ctx$env)
   reg_var(ctx$st, id, type, if (type == "char") len else NA_integer_)
   list(node = "var", name = id, text = id)
