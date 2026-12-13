@@ -1,5 +1,13 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9011
+
+* PROC RANK computes `NORMAL=BLOM`, `NORMAL=TUKEY` and `NORMAL=VW` scores; tied
+  values get the mean of the scores of their ranks. The scores are not exact
+  to the last bit, so they stop with an error unless `options(sasonr.strict = FALSE)`.
+* Internal: a render model for tables and documents (groundwork for RTF titles,
+  footnotes and PROC REPORT).
+
 ## sasonr 0.1.1.9010
 
 * PROC SQL accepts `DISTINCT` in `MEDIAN`, `NMISS` and `SUMWGT`

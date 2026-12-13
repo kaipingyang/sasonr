@@ -11,7 +11,8 @@ sas_rank_options(
   fraction = FALSE,
   percent = FALSE,
   nplus1 = FALSE,
-  savage = FALSE
+  savage = FALSE,
+  normal = NULL
 )
 }
 \arguments{
@@ -35,6 +36,14 @@ one.}
 \item{savage}{Savage (exponential) scores: for rank r of n values, the
 sum of 1/j for j from n - r + 1 to n, minus 1. Tied values get the mean
 of the scores of their ranks (\code{ties = "mean"}), the first or the last.}
+
+\item{normal}{Normal scores through the inverse normal (PROBIT) of a
+fraction of rank r of n values: \code{"blom"} (r - 3/8) / (n + 1/4),
+\code{"tukey"} (r - 1/3) / (n + 1/3) or \code{"vw"} (van der Waerden) r / (n + 1).
+Tied values get the mean of the scores of their ranks; only
+\code{ties = "mean"} is implemented. The last bits of a score may differ
+from exact values, so the scores run only when the accepted numeric
+precision includes their level (see \link{sasonr_strict}).}
 }
 \value{
 A \code{sasonr_proc_options} object: the options given, in the order
@@ -44,14 +53,14 @@ given (switches that are \code{FALSE} and values that are \code{NULL} left out).
 Builds the \code{options} argument of \code{\link[=sas_proc_rank]{sas_proc_rank()}}: one argument per
 option of the PROC RANK statement that sasonr implements, with the
 default of the statement. An option that is not an argument here is not
-implemented (NORMAL= stops with an "unsupported" error). A
+implemented. A
 plain list (\code{options = list(ties = "low")}) is accepted too and checked by
 the same rules. The data sets (\code{data}, \code{out}) are arguments of the
 procedure, not options.
 }
 \details{
-At most one of \code{groups}, \code{fraction}, \code{percent}, \code{nplus1} and \code{savage} is
-given.
+At most one of \code{groups}, \code{fraction}, \code{percent}, \code{nplus1}, \code{savage} and
+\code{normal} is given.
 }
 \examples{
 sas_rank_options(groups = 4)
