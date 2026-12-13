@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* PROC SQL writes the "Invalid (or missing) arguments" note for row-wise SUM,
+  MEAN, MIN and MAX with several arguments, and the documented error text for
+  an unknown function.
+
 ## sasonr 0.1.1.9008
 
 Internal changes only.
