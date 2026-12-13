@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9014
+
 * ODS RTF writes TITLE and FOOTNOTE lines (in the page header and footer, or in
   the body with BODYTITLE), left/right title segments (`J=L`, `J=R`), centred
   titles, and page numbers through `ODS ESCAPECHAR` with `{thispage}` and
