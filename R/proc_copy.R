@@ -94,6 +94,9 @@ copy_lib_members <- function(session, ref, line) {
     abort_unsupported(paste0("library ", toupper(ref), " (no LIBNAME assigns it)"), line)
   }
   if (identical(lib$engine, "XPORT")) {
+    if (!file.exists(lib$path)) {
+      abort_unsupported(paste0("PROC COPY from ", toupper(ref), " (its file does not exist)"), line)
+    }
     m <- xpt_meta(lib$path)$members
     if (length(m) != 1L) {
       abort_unsupported(paste0("a transport file with several members (", toupper(ref), ")"), line)
