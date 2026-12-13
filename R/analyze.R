@@ -1986,6 +1986,17 @@ an_reader <- function(s, st) {
       sas_missing_ds = gone
     )
   }
+  # the statement's own variables enter the PDV before the variables of its
+  # data sets: the IN= variables (data set order), then the END=, NOBS= and
+  # POINT= variables (in the order written)
+  for (ds in s$datasets) {
+    if (!is.null(ds$options$in_var)) {
+      reg_var(st, ds$options$in_var, "num", kind = "auto", retained = TRUE)
+    }
+  }
+  for (a in s$opt_vars %||% c(s$end, s$nobs, s$point)) {
+    reg_var(st, a, "num", kind = "auto", retained = TRUE)
+  }
   for (k in seq_along(s$datasets)) {
     ds <- s$datasets[[k]]
     m <- st$meta[[ds$name]]

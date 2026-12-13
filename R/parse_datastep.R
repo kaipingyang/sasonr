@@ -1074,14 +1074,20 @@ parse_set <- function(p, kind) {
       line
     )
   }
-  list(
-    stmt = kind,
-    datasets = datasets,
-    end = opts$end,
-    nobs = opts$nobs,
-    point = opts$point,
-    updatemode = opts$updatemode,
-    line = line
+  # the END=, NOBS= and POINT= variables in the order written (they enter the
+  # PDV in that order)
+  opt_vars <- unlist(opts[intersect(names(opts), c("end", "nobs", "point"))], use.names = FALSE)
+  c(
+    list(
+      stmt = kind,
+      datasets = datasets,
+      end = opts$end,
+      nobs = opts$nobs,
+      point = opts$point,
+      updatemode = opts$updatemode,
+      line = line
+    ),
+    if (length(opt_vars) > 1L) list(opt_vars = opt_vars)
   )
 }
 
