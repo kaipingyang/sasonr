@@ -139,6 +139,7 @@ session_api.R,api
 data_api.R,api
 zzz_fn_layer.R,fn
 library.R,engine
+library_xport.R,engine
 attrs.R,values
 ide_addins.R,ide
 ide_jobs.R,ide
