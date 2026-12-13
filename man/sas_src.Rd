@@ -18,8 +18,8 @@ the NOTE places on that line count from there.}
 \item{places}{The program columns of the text on lines with macro
 references, for the NOTE places there: groups of four whole numbers
 (line, first and last column in \code{text}, the number added to give the
-program column); a line given as \verb{(line, 0, 0, 0)} has no column that
-is program text. A NOTE place on such a line outside these runs stops
+program column); \verb{(line, 0, 0, n)} says that the line and the \code{n}
+lines after it have no column that is program text. A NOTE place on such a line outside these runs stops
 with an "unsupported" error.}
 }
 \value{

@@ -491,7 +491,15 @@ sql_step_submit <- function(session, expr, env, .sas_src) {
   sql <- rlang::eval_tidy(args$sql, env = env)
   sql_form_check_text(sql, macro = FALSE)
   opts <- sql_options_list(if (!is.null(args$options)) rlang::eval_tidy(args$options, env = env))
-  script_submit(session, sql_step_text(sql, opts), script_src_line(.sas_src), sql = TRUE)
+  # (the text is written from the statements: program columns that differ
+  # from its own are not known there, its NOTE places fail loud)
+  text <- sql_step_text(sql, opts)
+  line <- script_src_line(.sas_src)
+  src <- if (!is.null(.sas_src)) {
+    moved <- !identical(.sas_src$col %||% 1L, 1L) || length(.sas_src$places)
+    script_src_unknown(sas_src(.sas_src$lines, text), moved)
+  }
+  script_submit(session, text, line, sql = TRUE, src = src)
 }
 
 # The `options` argument of the sas_proc_sql() call that sas_script() writes

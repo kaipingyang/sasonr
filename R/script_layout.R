@@ -98,23 +98,31 @@ sl_piece_raw <- function(x) {
 sl_piece_src <- function(lines, text, extra = list()) {
   lt <- sl_lines(lines)
   # the program columns (sas_src() `col`, `places`) between the lines and the
-  # text
-  for (nm in names(extra)) {
-    lt <- paste0(lt, ", ", nm, " = ", cg_flat(sl_value(extra[[nm]])))
-  }
+  # text, each an argument of its own
+  pre <- if (length(extra)) paste0(names(extra), " = ") else character()
+  pieces <- lapply(extra, sl_piece_lang)
   r <- sl_raw(text)
-  flat <- if (is.na(r$flat)) NA_character_ else paste0("sas_src(", lt, ", ", r$flat, ")")
+  flat <- if (is.na(r$flat) || anyNA(vapply(pieces, `[[`, "", "flat"))) {
+    NA_character_
+  } else {
+    paste0(
+      "sas_src(",
+      paste(c(lt, paste0(pre, vapply(pieces, `[[`, "", "flat")), r$flat), collapse = ", "),
+      ")"
+    )
+  }
   list(
     flat = flat,
     render = function(col, tail, base) {
       if (!is.na(flat) && col + nchar(flat) + tail <= script_width) {
         return(sl_doc(flat))
       }
-      sl_cat(
-        sl_doc("sas_src("),
-        sl_indent(sl_cat(sl_doc(paste0(lt, ",")), r$doc), 2L),
-        sl_doc(")")
-      )
+      args <- sl_doc(paste0(lt, ","))
+      for (k in seq_along(pieces)) {
+        a <- pieces[[k]]$render(base + 2L + nchar(pre[k]), 1L, base + 2L)
+        args <- sl_cat(args, sl_suffix(sl_prefix(pre[k], a), ","))
+      }
+      sl_cat(sl_doc("sas_src("), sl_indent(sl_cat(args, r$doc), 2L), sl_doc(")"))
     }
   )
 }

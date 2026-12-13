@@ -1159,3 +1159,32 @@ test_that("sas_src() checks the program columns", {
   expect_error(sas_src(4L, "x", col = 0L), class = "sasonr_error")
   expect_error(sas_src(4L, "x", places = 1:3), class = "sasonr_error")
 })
+
+test_that("a script step without the program columns of its NOTE places fails loud", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  # a PROC SQL step after another step on its line is written from its
+  # statements: its lines carry no program columns
+  r <- sas_run("data b; x = 1; run; proc sql; create table c as select x from b; quit;\n")
+  sc <- paste(as.character(sas_script(r)), collapse = "\n")
+  expect_match(sc, "places = c(1L, 0L, 0L, 2L)", fixed = TRUE)
+  # several lines in one group
+  expect_identical(
+    script_src_unknown(sas_src(3:5, "a;\nb;\nc;"), TRUE)$places,
+    c(3L, 0L, 0L, 2L)
+  )
+  env <- run_script(sas_script(r))
+  expect_identical(sas_work(env$s)$c, r$work$c)
+  # a NOTE place on such a line stops instead of taking the text's column
+  s <- sas_session()
+  expect_error(
+    sas_data_step(
+      s,
+      "a",
+      \(work) {
+        work$a <- tibble::tibble(x = sas_rt_arith(NA_real_, 1, "+", .at = c(4L, 22L)))
+      },
+      .sas_src = sas_src(4L, places = c(4L, 0L, 0L, 0L), "data a; a = .; x = a + 1; run;")
+    ),
+    class = "sasonr_unsupported"
+  )
+})

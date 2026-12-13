@@ -147,7 +147,12 @@ script_place_src <- function(session, text, line, src) {
     col[i[ok]] <- j[ok] + pl[4L, r]
   }
   rt$place_src <- list(text = text, line = line, col = col, pct = list())
-  rt$place_lines <- unique(pl[1L, ])
+  # (line, 0, 0, n): that line and the n after it have no program text
+  none <- pl[2L, ] < 1L
+  rt$place_lines <- unique(c(
+    pl[1L, !none],
+    unlist(lapply(which(none), function(r) seq.int(pl[1L, r], length.out = pl[4L, r] + 1L)))
+  ))
   invisible()
 }
 
@@ -576,14 +581,18 @@ script_ir <- function(nodes, mode, inputs, src = character()) {
       # a PROC SQL block: its statements up to QUIT (or the next step)
       parts <- character()
       first <- nd$line
+      # (the program columns of its statements, when they differ from the
+      # text's own, are not carried: every NOTE place there fails loud)
+      moved <- FALSE
       repeat {
         parts <- c(parts, nodes[[k]]$sas)
+        moved <- moved || length(nodes[[k]]$places) || !is.null(nodes[[k]]$src_col)
         last <- nodes[[k]]$line
         end <- identical(nodes[[k]]$type, "sql_end")
         k <- k + 1L
         if (end || k > length(nodes) || !nodes[[k]]$type %in% c("sql", "sql_end")) break
       }
-      out <- c(out, list(script_node_sql(paste(parts, collapse = "\n"), first, last, mode)))
+      out <- c(out, list(script_node_sql(paste(parts, collapse = "\n"), first, last, mode, moved)))
       pos <- c(pos, list(list(line = as.integer(first), col = nd$col %||% 1L)))
       next
     }
@@ -665,6 +674,22 @@ script_src_of <- function(lines, stext, nd) {
 }
 
 script_src_lang <- function(lines, stext, nd) sas_src_lang(script_src_of(lines, stext, nd))
+
+# sas_src() `x` of a text whose program columns are not carried although
+# they differ from its own (`moved`; a PROC SQL step written from its
+# statements): every line counts as one without program text, so a NOTE
+# place there fails loud (log_place_check()) instead of taking the text's
+# column.
+script_src_unknown <- function(x, moved) {
+  if (isTRUE(moved)) {
+    x$col <- 1L
+    n <- max(length(x$lines), mp_count_nl(x$text) + 1L)
+    first <- min(x$lines)
+    last <- max(x$lines, first + n - 1L)
+    x$places <- as.integer(c(first, 0L, 0L, last - first))
+  }
+  x
+}
 
 script_node <- function(nd, mode) {
   kind <- if (identical(mode, "trace")) "traced" else "static"
@@ -861,7 +886,7 @@ script_node <- function(nd, mode) {
   )
 }
 
-script_node_sql <- function(stext, first, last, mode) {
+script_node_sql <- function(stext, first, last, mode, moved = FALSE) {
   st <- script_stmts(stext)
   opts <- if (length(st) && identical(st[[1]]$key, "proc")) {
     sub("^sql[[:space:]]*", "", st[[1]]$rest)
@@ -872,6 +897,7 @@ script_node_sql <- function(stext, first, last, mode) {
   body <- Filter(function(x) !identical(x$key, "quit"), body)
   sql <- paste(vapply(body, function(x) paste0(x$text, ";"), ""), collapse = "\n")
   lines <- seq.int(first, max(first, last))
+  src <- script_src_unknown(sas_src(lines, stext), moved)
   # `sas_proc_step(s, sas_proc_sql(sql, options = sas_sql_options(...)))`;
   # options that sas_sql_options() does not take (or an ERROR in the PROC
   # SQL statement): the step as SAS text, in sas_proc()
@@ -881,17 +907,10 @@ script_node_sql <- function(stext, first, last, mode) {
     if (!is.null(oc$call)) {
       inner$options <- oc$call
     }
-    rlang::call2("sas_proc_step", quote(s), inner, .sas_src = rlang::call2("sas_src", lines, stext))
+    rlang::call2("sas_proc_step", quote(s), inner, .sas_src = sas_src_lang(src))
   } else {
-    rlang::call2(
-      "sas_proc",
-      quote(s),
-      .sas_src = rlang::call2(
-        "sas_src",
-        lines,
-        paste0("proc sql", if (nzchar(opts)) " ", opts, ";\n", sql, "\nquit;")
-      )
-    )
+    psrc <- sas_src(lines, paste0("proc sql", if (nzchar(opts)) " ", opts, ";\n", sql, "\nquit;"))
+    rlang::call2("sas_proc", quote(s), .sas_src = sas_src_lang(script_src_unknown(psrc, moved)))
   }
   text <- script_text(lang)
   new_script_node(
@@ -1941,7 +1960,7 @@ proc_step_submit <- function(name, session, step, .sas_src, form_call = NULL) {
     step <- src
   }
   form <- if (!is.null(form_call)) list(step = step, call = form_call)
-  script_submit(session, text, line, step = step, proc_form = form)
+  script_submit(session, text, line, step = step, proc_form = form, src = .sas_src)
 }
 
 # Whether a step source starts with a PROC statement (after null statements).

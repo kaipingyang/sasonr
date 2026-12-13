@@ -18,8 +18,8 @@
 #' @param places The program columns of the text on lines with macro
 #'   references, for the NOTE places there: groups of four whole numbers
 #'   (line, first and last column in `text`, the number added to give the
-#'   program column); a line given as `(line, 0, 0, 0)` has no column that
-#'   is program text. A NOTE place on such a line outside these runs stops
+#'   program column); `(line, 0, 0, n)` says that the line and the `n`
+#'   lines after it have no column that is program text. A NOTE place on such a line outside these runs stops
 #'   with an "unsupported" error.
 #' @return A `sas_src` object.
 #' @examples
