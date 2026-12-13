@@ -3709,6 +3709,17 @@ doy365 <- function(p) {
     pmin(p$d, ifelse(p$m == 2, 28, 31))
 }
 
+# Number of days before SAS day `x` that fall in 366-day years, counted from
+# 1 January of year 1 of the proleptic calendar (only differences are used).
+# Years divisible by 4000 are not leap years, as in from_ymd().
+leap_days_before <- function(x) {
+  y <- civil(x)$y
+  t <- y - 1
+  nleap <- floor(t / 4) - floor(t / 100) + floor(t / 400) - floor(t / 4000)
+  leap <- (y %% 4 == 0 & y %% 100 != 0) | (y %% 400 == 0 & y %% 4000 != 0)
+  366 * nleap + ifelse(leap, x - from_ymd(y, 1, 1), 0)
+}
+
 #' @export
 sas_f_yrdif <- function(start, end, basis = "AGE") {
   a <- recycle_n(start, end, basis)
@@ -3722,7 +3733,7 @@ sas_f_yrdif <- function(start, end, basis = "AGE") {
   bs <- toupper(strip_both(a[[3]][ok]))
   res <- rep(NA_real_, length(ok))
   # the first row whose value is not supported stops the call: 1 a missing
-  # basis, 2 AGE, 3 ACT/ACT
+  # basis, 2 AGE
   err <- integer(length(ok))
   err[is.na(bs)] <- 1L
   sgn <- ifelse(sb < sa, -1, 1)
@@ -3749,13 +3760,11 @@ sas_f_yrdif <- function(start, end, basis = "AGE") {
   res[i] <- (sb[i] - sa[i]) / 365
   i <- which(bs %in% c("ACT/ACT", "ACTUAL"))
   if (length(i)) {
-    ya <- civil(lo[i])$y
-    yb <- civil(hi[i])$y
-    ylen <- from_ymd(ya + 1, 1, 1) - from_ymd(ya, 1, 1)
-    same <- ya == yb
-    res[i] <- ifelse(same, sgn[i] * (hi[i] - lo[i]) / ylen, sgn[i] * (yb - ya))
-    bad <- !same & (lo[i] != from_ymd(ya, 1, 1) | hi[i] != from_ymd(yb, 1, 1))
-    err[i[bad]] <- 3L
+    # days in 366-day years / 366 + days in 365-day years / 365, in this
+    # order of summation
+    d366 <- leap_days_before(hi[i]) - leap_days_before(lo[i])
+    d365 <- (hi[i] - lo[i]) - d366
+    res[i] <- sgn[i] * (d365 / 365 + d366 / 366)
   }
   e <- which(err > 0L)
   if (length(e)) {
@@ -3764,9 +3773,6 @@ sas_f_yrdif <- function(start, end, basis = "AGE") {
       stop("missing value where TRUE/FALSE needed", call. = FALSE),
       abort_unsupported(
         "YRDIF with basis 'AGE' for dates that are not a whole number of years apart (the last bits of the fraction are not exact)"
-      ),
-      abort_unsupported(
-        "YRDIF with basis 'ACT/ACT' for dates in different years that are not both 1 January (the last bits of the sum of the year fractions are not exact)"
       )
     )
   }
