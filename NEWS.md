@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9019
+
+Internal changes only.
+
 ## sasonr 0.1.1.9018
 
 * A hash object's `DATASET:` argument may now carry data set options, as in
