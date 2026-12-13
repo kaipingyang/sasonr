@@ -1,5 +1,21 @@
 # sasonr (development version)
 
+* A DATA step that lists variables read by `MERGE` in a `RETAIN` statement
+  without initial values, only to set the order of the variables, no longer
+  runs row by row:
+
+  ```sas
+  data adlb;
+    retain studyid usubjid paramcd aval;
+    merge adlb6 adsl;
+    by usubjid;
+  run;
+  ```
+
+  Variables read by `MERGE` are retained anyway, so such a `RETAIN` changes
+  only the order. A `RETAIN` with an initial value, or of a variable the step
+  assigns, still runs row by row.
+
 * PROC SQL: a correlated subquery whose SELECT item is computed, such as
   `where p.n in (select q.v*10 from b q where q.id = p.id)`, now runs. The
   check for values that would write a message (an overflow, a division by

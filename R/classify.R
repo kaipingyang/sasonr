@@ -767,7 +767,9 @@ classify_step <- function(an) {
 # The vectorised input table holds the values the data sets write; a variable
 # read by MERGE that the step assigns or retains keeps the changed value on
 # the next row of its BY group where its data set has no row, which only the
-# row-wise path does.
+# row-wise path does.  A RETAIN without an initial value of a variable read
+# by MERGE that the step never assigns changes only the order of the
+# variables (variables read by MERGE are retained anyway): not a reason.
 merge_row_reasons <- function(an) {
   rd <- an$readers[[1]]
   vars <- unique(vctrs::list_unchop(
@@ -780,7 +782,8 @@ merge_row_reasons <- function(an) {
     ptype = character(),
     name_spec = rlang::zap()
   ))
-  hit <- intersect(vars, union(assigned, an$retain_stmt_vars))
+  init_retained <- Filter(function(v) !is.null(an$info[[v]]$init), an$retain_stmt_vars)
+  hit <- intersect(vars, union(assigned, init_retained))
   if (length(hit)) {
     return(paste0(
       "MERGE with an assignment to or RETAIN of a variable read by MERGE (",

@@ -216,7 +216,7 @@ test_that("a step that assigns or retains a variable read by MERGE stays row-wis
     merge_inputs,
     "
 data m; merge a b; by id; if w = . then w = 0; run;
-data r; merge a b; by id; retain v; run;
+data r; merge a b; by id; retain v 5; run;
 "
   )
   res <- sas_run(code)
@@ -232,6 +232,37 @@ data r; merge a b; by id; retain v; run;
   )
   # id 4 is only in A: W is missing and the step sets it to 0
   expect_equal(res$work$m$w[res$work$m$id %in% 4], 0)
+})
+
+test_that("RETAIN without initial values of variables read by MERGE only orders them", {
+  code <- paste0(
+    merge_inputs,
+    "
+data o; retain w v id name; merge a b; by id; run;
+data p; merge a(in = ina) b; by id; retain v; if ina; k = w * 2; run;
+"
+  )
+  res <- expect_merge_same(code, c("L1", "L1", "L1", "L2", "L2"))
+  expect_equal(names(res$work$o), c("w", "v", "id", "name"))
+  # a group present in A only: B's variables are missing, not retained
+  expect_true(is.na(res$work$o$w[res$work$o$id %in% 4]))
+  expect_equal(res$work$o$w[res$work$o$id %in% 1], c(100, 100))
+})
+
+test_that("RETAIN that keeps a value across rows of a MERGE step stays row-wise", {
+  code <- paste0(
+    merge_inputs,
+    "
+data i; retain w 5; merge a b; by id; run;
+data r; retain t; merge a b; by id; u = t; t = w; run;
+data q; retain v; merge a b; by id; v = v + 1; run;
+"
+  )
+  res <- sas_run(code)
+  rows <- sas_run(code, level = "L3")
+  expect_equal(merge_levels(res)[4:6], c("L3", "L3", "L3"))
+  expect_identical(res$work, rows$work)
+  expect_identical(res$log, rows$log)
 })
 
 test_that("an assigned variable read by MERGE carries its changed value within the BY group", {
