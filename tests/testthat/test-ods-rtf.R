@@ -63,6 +63,9 @@ test_that("a class heading row inside the row dimension merges the data cells be
   g <- grep("{grp\\cell}", x, fixed = TRUE)
   row_start <- max(grep("\\trowd", x[seq_len(g)], fixed = TRUE))
   expect_true(any(grepl("\\clvmgf", x[row_start:g], fixed = TRUE)))
+  # the merge flag follows the text flow flag
+  expect_false(any(grepl("\\clvm[gr][a-z]*\\cltxlrtb", x)))
+  expect_true(any(grepl("\\cltxlrtb\\clvmgf\\clvertal", x, fixed = TRUE)))
   expect_true(any(grepl("{grp\\cell}", x, fixed = TRUE)))
 })
 
