@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9022
+
 * A `RETAIN` initial value of a variable read by `MERGE` with `BY` no longer
   shows on rows of a BY group where its data set has no observation: every
   BY group starts with the variables read by `MERGE` missing.
