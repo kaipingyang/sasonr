@@ -265,6 +265,26 @@ data q; retain v; merge a b; by id; v = v + 1; run;
   expect_identical(res$log, rows$log)
 })
 
+test_that("a RETAIN initial value of a variable read by MERGE is never seen", {
+  code <- "
+data a; input id v; datalines;
+1 10
+1 11
+2 12
+;
+data b; input id w; datalines;
+0 7
+1 100
+;
+data c; retain w 5 v 9; merge a b; by id; run;
+"
+  res <- sas_run(code)
+  expect_equal(merge_levels(res)[3], "L3")
+  # each BY group starts with the variables read by MERGE missing
+  expect_equal(res$work$c$w, c(7, 100, 100, NA))
+  expect_equal(res$work$c$v, c(NA, 10, 11, 12))
+})
+
 test_that("an assigned variable read by MERGE carries its changed value within the BY group", {
   code <- paste0(
     merge_inputs,

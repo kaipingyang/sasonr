@@ -1151,6 +1151,20 @@ gen_array_idx <- function(e, cx) {
 
 gen_array_ref <- function(e, cx) cg_text(gen_array_lang(e, cx))
 
+# The values the variables read by a MERGE take at the start of a BY group:
+# missing, also for a variable with a RETAIN initial value (that value is
+# never seen); the initial PDV values when no variable has one.
+merge_reset_lang <- function(vars, an) {
+  has_init <- vapply(vars, function(v) !is.null(an$info[[v]]$init), NA)
+  if (!any(has_init)) {
+    return(rlang::call2("[", quote(pdv), cg_val(vars)))
+  }
+  cg_call(
+    "list",
+    stats::setNames(lapply(vars, function(v) proto_lang(an$info[[v]], use_init = FALSE)), vars)
+  )
+}
+
 proto_lang <- function(inf, use_init = TRUE) {
   init <- if (use_init) inf$init else NULL
   if (inf$type == "char") {
@@ -2640,7 +2654,7 @@ gen_row_step <- function(an) {
             rs(".m_in"),
             by = cg_val(r$by_spec$vars),
             descending = cg_val(r$by_spec$descending),
-            reset = rlang::call2("[", quote(pdv), cg_val(merged_vars)),
+            reset = merge_reset_lang(merged_vars, an),
             !!!c(if (!all(is.na(in_vars))) list(in_vars = cg_val(in_vars)), check, notes)
           )
         ))

@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* A `RETAIN` initial value of a variable read by `MERGE` with `BY` no longer
+  shows on rows of a BY group where its data set has no observation: every
+  BY group starts with the variables read by `MERGE` missing.
+
 * A DATA step that lists variables read by `MERGE` in a `RETAIN` statement
   without initial values, only to set the order of the variables, no longer
   runs row by row:
