@@ -99,18 +99,25 @@ test_that("the SAS arguments of a policy call are taken by position", {
   }
 })
 
-test_that("a run-time state of a direct call is a fresh new_rt_state()", {
-  a <- fn_layer_new_rt()
-  b <- new_rt_state()
-  la <- as.list(a, all.names = TRUE)
-  lb <- as.list(b, all.names = TRUE)
-  expect_identical(la[sort(names(la))], lb[sort(names(lb))])
+test_that("a direct call gets a fresh state of the default diagnostics sink", {
+  expect_null(sas_rt_active())
+  expect_identical(.fn_sink$error, fn_sink_default$error)
+  a <- .fn_sink$state_new()
   a$notes <- "x"
-  a$prx <- list(1)
-  c2 <- fn_layer_new_rt()
-  expect_identical(c2$notes, character())
-  expect_identical(c2$prx, list())
-  expect_false(identical(a, c2))
+  b <- .fn_sink$state_new()
+  expect_identical(b$notes, character())
+  expect_false(b$err)
+  expect_false(identical(a, b))
+})
+
+test_that("binding a session installs the engine's sink, unbinding the default", {
+  s <- SasSession$new()
+  old <- sas_rt_active(s)
+  on.exit(sas_rt_active(old))
+  expect_identical(.fn_sink$error, rt_error)
+  expect_identical(.fn_sink$state(), s$rt)
+  sas_rt_active(NULL)
+  expect_identical(.fn_sink$error, fn_sink_default$error)
 })
 
 test_that("direct calls keep their data errors apart", {
@@ -137,7 +144,7 @@ test_that("direct calls keep their data errors apart", {
 test_that("a step exception in a direct call fails loud as unsupported", {
   f <- function(x) sas_step_exception(c(1L, 1L))
   ns <- environment(sas_f_mod)
-  rt <- fn_layer_new_rt()
+  rt <- .fn_sink$state_new()
   expect_error(
     fn_layer_direct("mod", rt, f(1)),
     "MOD with these arguments outside a DATA step",

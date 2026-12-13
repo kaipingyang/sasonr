@@ -3643,12 +3643,12 @@ put_date1 <- function(v, base, w, sep, d) {
 sas_f_input <- function(s, fmt, qq = "", .at = NULL) {
   r <- input_read(s, fmt, .at)
   if (r$nbad > 0L && qq != "??") {
-    rt_error(
+    .fn_sink$error(
       if (qq == "?") NULL else paste0("NOTE: Invalid argument to function INPUT", at_text(.at), ".")
     )
     # the call is also listed in the "Mathematical operations could not be performed" NOTE
     # (not for a character informat such as $HEX)
-    if (qq == "" && !is.null(.at) && !r$is_char) log_place("math.failed", at = .at)
+    if (qq == "" && !is.null(.at) && !r$is_char) .fn_sink$place("math.failed", at = .at)
   }
   input_pad(r)
 }
@@ -3935,8 +3935,8 @@ input_notes <- function(nbad) {
     return(invisible())
   }
   note <- "NOTE: Invalid argument to function INPUT."
-  rt_error(note)
-  rt <- rt_diag()
+  .fn_sink$error(note)
+  rt <- .fn_sink$state()
   k <- min(nbad - 1L, max(0L, 1000L - length(rt$notes)))
   if (k > 0L) {
     rt$notes <- c(rt$notes, rep(note, k))

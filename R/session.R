@@ -252,6 +252,8 @@ sas_rt_active <- function(session) {
   .active$session <- session
   .active$rt <- if (is.null(session)) NULL else session$rt
   .active$ct <- if (is.null(session)) NULL else session$ct
+  # the diagnostics sink of the function layer follows the binding (fn_sink.R)
+  fn_sink_use(if (!is.null(session)) fn_sink_engine())
   invisible(old)
 }
 

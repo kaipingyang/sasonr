@@ -1335,14 +1335,13 @@ fcall_note <- function(kind, rows, name, .at, .exact, args, p) {
     kind,
     mv = {
       if (!.exact) {
-        rt <- .active$rt
-        if (!is.null(rt)) rt$mv_rerun <- TRUE
+        .fn_sink$mv_rerun()
       }
-      log_place("mv.generated", at = .at, n = k)
+      .fn_sink$place("mv.generated", at = .at, n = k)
     },
     math = note_math(.at, k),
     inv = note_invalid_arg(name, NULL, .at, args, rows, math = p$math),
-    err = rt_error(),
+    err = .fn_sink$error(),
     NULL
   )
 }

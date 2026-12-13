@@ -1937,7 +1937,7 @@ sas_f_compare <- function(a, b, mods = "") {
 
 #' @export
 sas_f_symget <- function(symtab, name, .at = NULL) {
-  rt <- rt_diag()
+  rt <- .fn_sink$state()
   vapply(
     as_sas_chr(name),
     function(nm0) {
@@ -1946,11 +1946,11 @@ sas_f_symget <- function(symtab, name, .at = NULL) {
       nm <- chr_rtrim(nm0)
       if (!nzchar(nm)) {
         rt$stop_step <- TRUE
-        rt_error("ERROR: The macro variable name is either all blank or missing.")
+        .fn_sink$error("ERROR: The macro variable name is either all blank or missing.")
       }
       if (nchar(nm) > 32) {
         rt$stop_step <- TRUE
-        rt_error(sprintf(
+        .fn_sink$error(sprintf(
           "ERROR: Symbolic variable name %s must be 32 or fewer characters long.",
           toupper(substr(nm, 1L, 33L))
         ))
@@ -2221,7 +2221,7 @@ sas_f_prxchange <- function(re, times, x, .at = NULL, session = NULL) {
           trimws(sas_fmt_best(k, 12L))
         )
         for (j in seq_along(i)) {
-          rt_error(msg)
+          .fn_sink$error(msg)
         }
       }
       return()
@@ -2866,7 +2866,7 @@ sas_f_constant <- function(name, p = NULL) {
         if (is.na(pp) || pp != trunc(pp) || pp < 2 || pp > 8) {
           # an ERROR is written, the result is missing and the step continues (fn_policy counts the place)
           if (!is.na(pp)) {
-            rt_error(
+            .fn_sink$error(
               "ERROR: The second argument to the CONSTANT function with first argument of EXACTINT must be between 2 and 8."
             )
           }
@@ -2914,7 +2914,7 @@ sas_f_constant <- function(name, p = NULL) {
         if (nm %in% c("bigrecip", "golden", "logbigrecip", "logsmallrecip", "smallrecip")) {
           abort_unsupported(paste0("CONSTANT('", nm, "')"))
         } else {
-          rt_error(paste0(
+          .fn_sink$error(paste0(
             "ERROR: The first argument of the CONSTANT function must be one of the following: BIG, BIGRECIP, E, EULER, ",
             "EXACTINT, GOLDEN, LOGBIG, LOGBIGRECIP, LOGMACEPS, LOGSMALL, LOGSMALLRECIP, MACEPS, PI, SMALL, ",
             "SMALLRECIP, SQRTBIG, SQRTMACEPS, or SQRTSMALL."
@@ -3530,7 +3530,7 @@ dist_fun <- function(kind, dist, x, args) {
   )
   if (isTRUE(f$blank)) {
     # not a SAS distribution: ERROR, missing result (the step continues; fn_policy counts the place)
-    rt_error(log_wrap(
+    .fn_sink$error(log_wrap(
       sprintf(
         paste0(
           "ERROR: The first argument of the %s function must be a character string with a value of ",
@@ -4793,8 +4793,8 @@ sas_f_cvt_c2n <- function(x, name = NULL, .at = NULL) {
   out[ok] <- as.numeric(s[ok])
   bad <- !ok & nzchar(s) & s != "."
   if (any(bad)) {
-    log_place_check(.at)
-    rt_error(sprintf(
+    .fn_sink$place_check(.at)
+    .fn_sink$error(sprintf(
       "NOTE: Invalid numeric data, %s'%s' , at line %d column %d.",
       if (is.null(name)) "" else paste0(name, "="),
       s[which(bad)[1]],

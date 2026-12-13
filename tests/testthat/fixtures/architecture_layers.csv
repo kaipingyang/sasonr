@@ -45,6 +45,7 @@ stats_exact.R,fn
 sort_heap.R,values
 operators.R,values
 fn_policy.R,fn
+fn_sink.R,fn
 fn_table.R,fn
 lex.R,lex
 lex_lossless.R,lex
