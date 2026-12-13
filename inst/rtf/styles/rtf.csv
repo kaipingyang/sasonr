@@ -1,0 +1,12 @@
+element,font,size,bold,italic,fg,bg,space_before,space_after,measure,frame_width,rule_width,border_color,cell_padding,width_padding,origin
+Table,,,,,,,,,,15,5,1,60,125,10
+Header,1,22,TRUE,FALSE,1,17,60,60,word,,,,,,
+RowHeader,1,22,TRUE,FALSE,1,17,60,60,text,,,,,,
+Data,1,20,FALSE,FALSE,1,8,60,60,text,,,,,,
+Total,1,22,TRUE,FALSE,1,17,60,60,text,,,,,,
+BoxHeader,1,22,TRUE,FALSE,1,17,60,60,word,,,,,,
+LineContent,1,20,FALSE,FALSE,1,8,60,60,text,,,,,,
+BeforeCaption,1,22,TRUE,FALSE,1,8,60,60,,,,,,,
+Byline,1,22,TRUE,FALSE,1,8,0,0,,,,,,,
+SystemTitle,1,26,,TRUE,1,8,10,10,,,,,,,
+SystemFooter,1,26,,TRUE,1,8,10,10,,,,,,,

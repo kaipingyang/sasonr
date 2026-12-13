@@ -397,7 +397,7 @@ tab_html_render <- function(m) {
   # column headings centred, the box centred in the middle, row headings on
   # the left at the top, values on the right at the bottom
   part <- cells$part
-  kinds <- c(head = "header", box = "header", rowhead = "rowheader", body = "data")[part]
+  kinds <- ods_cell_style(m, ods_style("HTMLBlue"), "kind")$kind
   aligns <- c(head = "c", box = "c m", rowhead = "l t", body = "r b")[part]
   c(
     if (length(m$caption)) {
@@ -410,7 +410,7 @@ tab_html_render <- function(m) {
         c0 = cells$c0,
         c1 = cells$c1,
         text = text,
-        kind = unname(kinds),
+        kind = kinds,
         align = unname(aligns)
       ),
       nrow(m$rows),

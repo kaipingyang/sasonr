@@ -178,13 +178,8 @@ print_html_render <- function(m) {
   lines <- render_cell_lines(m)
   text <- vapply(lines, paste, "", collapse = "\n", USE.NAMES = FALSE)
   part <- cl$part
-  kind <- c(
-    head = "header",
-    rowhead = "rowheader",
-    body = "data",
-    summary = "header",
-    line = "linecontent"
-  )[part]
+  # the kind of each cell (its class and tag) from its style element
+  kind <- ods_cell_style(m, ods_style("HTMLBlue"), "kind")$kind
   attrs <- character(length(part))
   # the first data cell (row by row) that is not covered
   bad <- NULL
@@ -223,7 +218,7 @@ print_html_render <- function(m) {
     c0 = cl$c0,
     c1 = cl$c1,
     text = text,
-    kind = unname(kind),
+    kind = kind,
     align = cl$just,
     attrs = attrs
   )

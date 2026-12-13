@@ -19,7 +19,9 @@
 #   text width being the sum of its character advances in 1/2048 twips
 #   (regular 10 pt and bold 11 pt tables, rounded once); a heading wraps at
 #   blanks, so its widest word counts; the first column adds 10.
-# Characters without a known advance fail loud.
+# Characters without a known advance fail loud. The fonts, colours, sizes,
+# borders, padding and the width rule above are the attributes of the style
+# elements of Styles.RTF (ods_styles.R); the renderers read them from there.
 
 # A PROC PRINT table wider than W = 11506 twips (the table width being 10
 # plus the column widths) is split into column groups, each a table of its
@@ -74,45 +76,6 @@ rtf_print_groups <- function(widths, nhead = 0L) {
   if (length(bal) > k) greedy else bal
 }
 
-rtf_char_widths <- local({
-  tab <- NULL
-  function() {
-    if (is.null(tab)) {
-      f <- system.file("rtf", "char_widths.csv", package = "sasonr")
-      tab <<- utils::read.csv(f, stringsAsFactors = FALSE, na.strings = "", encoding = "UTF-8")
-    }
-    tab
-  }
-})
-
-# The text width of a cell (twips, without the cell padding).
-rtf_text_width <- function(s, bold) {
-  if (!nzchar(s)) {
-    return(0)
-  }
-  w <- rtf_char_widths()
-  ch <- strsplit(s, "", fixed = TRUE)[[1]]
-  v <- if (bold) w$bold_num[match(ch, w$char)] else w$regular_num[match(ch, w$char)]
-  if (anyNA(v)) {
-    bad <- unique(ch[is.na(v)])
-    abort_unsupported(paste0(
-      "the ODS RTF width of the character",
-      if (length(bad) > 1) "s",
-      " '",
-      paste(bad, collapse = "', '"),
-      "' in ",
-      if (bold) "bold" else "regular",
-      " text"
-    ))
-  }
-  round(sum(v) / 2048)
-}
-
-rtf_heading_width <- function(lines) {
-  words <- unlist(strsplit(lines, " +"))
-  max(0, vapply(words, rtf_text_width, 0, bold = TRUE))
-}
-
 rtf_escape <- function(s) {
   s <- gsub("\\", "\\\\", s, fixed = TRUE)
   s <- gsub("{", "\\{", s, fixed = TRUE)
@@ -148,39 +111,30 @@ rtf_escape <- function(s) {
   )
 }
 
-rtf_prefix <- function(time = Sys.time()) {
+# The document prefix: the font and colour tables of `style`, page setup and
+# an empty header and footer.
+rtf_prefix <- function(style = ods_style("RTF"), time = Sys.time()) {
   lt <- as.POSIXlt(time)
-  colors <- c(
-    "0,0,0",
-    "0,0,255",
-    "0,255,255",
-    "0,255,0",
-    "255,0,255",
-    "255,0,0",
-    "255,255,0",
-    "255,255,255",
-    "0,0,128",
-    "0,128,128",
-    "0,128,0",
-    "128,0,128",
-    "128,0,0",
-    "128,128,0",
-    "128,128,128",
-    "192,192,192",
-    "187,187,187"
-  )
-  ct <- vapply(
-    strsplit(colors, ","),
-    function(x) sprintf("\\red%s\\green%s\\blue%s;", x[1], x[2], x[3]),
-    ""
-  )
+  f <- style$fonts
+  ct <- style$colors
   c(
     "{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff0\\deflang1033\\deflangfe1033",
     "{\\fonttbl",
-    "{\\f1\\froman\\fprq2\\fcharset0 Times New Roman;}",
-    "{\\f2\\fmodern\\fprq1\\fcharset0 Courier;}",
+    paste0(
+      "{\\f",
+      f$slot,
+      "\\f",
+      f$family,
+      "\\fprq",
+      f$pitch,
+      "\\fcharset",
+      f$charset,
+      " ",
+      f$name,
+      ";}"
+    ),
     "}{\\colortbl;",
-    ct,
+    sprintf("\\red%s\\green%s\\blue%s;", ct$red, ct$green, ct$blue),
     "}{\\stylesheet{\\widctlpar\\adjustright\\fs20\\cgrid\\snext0 Normal;}{\\*\\cs10\\additive Default Paragraph Font;}",
     sprintf(
       "}{\\info{\\title sasonr output}{\\author sasonr}{\\creatim\\yr%d\\mo%d\\dy%d\\hr%d\\min%d\\sec%d}}",
@@ -200,159 +154,155 @@ rtf_prefix <- function(time = Sys.time()) {
   )
 }
 
-# One cell definition and its paragraph.
-rtf_cell_def <- function(x, first, last, top, bottom, valign, bg, merge = "") {
+# The table attributes the cell definitions use.
+rtf_table_attrs <- function(style) {
+  ods_table_style(style, c("frame_width", "rule_width", "border_color", "cell_padding", "origin"))
+}
+
+# One border of a cell definition, `w` twips wide.
+rtf_border <- function(side, w, tbl) {
+  paste0("\\clbrdr", side, "\\brdrs\\brdrw", w, "\\brdrcf", tbl$border_color)
+}
+
+# Cell definitions (vectorised): the frame on the outer edges (top only when
+# `top`), rules between cells; `valign` t/c/b, `bg` the background colour.
+rtf_cell_defs <- function(x, left, right, top, bottom, valign, bg, tbl, merge = "") {
+  fw <- tbl$frame_width
+  rw <- tbl$rule_width
+  pad <- tbl$cell_padding
   paste0(
-    if (top) "\\clbrdrt\\brdrs\\brdrw15\\brdrcf1",
-    "\\clbrdrb\\brdrs\\brdrw",
-    bottom,
-    "\\brdrcf1",
-    "\\clbrdrl\\brdrs\\brdrw",
-    if (first) 15 else 5,
-    "\\brdrcf1",
-    if (last) "\\clbrdrr\\brdrs\\brdrw15\\brdrcf1",
+    ifelse(top, rtf_border("t", fw, tbl), ""),
+    rtf_border("b", ifelse(bottom, fw, rw), tbl),
+    rtf_border("l", ifelse(left, fw, rw), tbl),
+    ifelse(right, rtf_border("r", fw, tbl), ""),
     merge,
     "\\cltxlrtb\\clvertal",
     valign,
     "\\clcbpat",
     bg,
-    "\\clpadt60\\clpadft3\\clpadr60\\clpadfr3\\cellx",
+    "\\clpadt",
+    pad,
+    "\\clpadft3\\clpadr",
+    pad,
+    "\\clpadfr3\\cellx",
     x
   )
 }
 
-rtf_cell_par <- function(text, keepn, bold, align) {
+# The style attributes of a cell paragraph.
+rtf_par_attrs <- c("bold", "italic", "space_before", "space_after", "font", "size", "fg")
+
+# Cell paragraphs (vectorised): `a` holds the rtf_par_attrs of each cell's
+# element, `align` l/c/r.
+rtf_cell_pars <- function(text, keepn, a, align) {
   paste0(
     "\\pard\\plain\\intbl",
-    if (keepn) "\\keepn",
-    if (bold) "\\b",
-    "\\sb60\\sa60\\q",
+    ifelse(keepn, "\\keepn", ""),
+    ifelse(a$bold, "\\b", ""),
+    ifelse(a$italic, "\\i", ""),
+    "\\sb",
+    a$space_before,
+    "\\sa",
+    a$space_after,
+    "\\q",
     align,
-    "\\f1\\fs",
-    if (bold) 22 else 20,
-    "\\cf1{",
+    "\\f",
+    a$font,
+    "\\fs",
+    a$size,
+    "\\cf",
+    a$fg,
+    "{",
     text,
     "\\cell}"
   )
 }
 
+# The escaped text of every cell of a render table, its lines joined by
+# {\line}.
+rtf_cell_texts <- function(m) {
+  vapply(
+    render_cell_lines(m),
+    function(h) paste(vapply(h, rtf_escape, "", USE.NAMES = FALSE), collapse = "{\\line}\n"),
+    "",
+    USE.NAMES = FALSE
+  )
+}
+
+rtf_valign <- c(t = "t", m = "c", b = "b")
+
 # The rows of one PROC PRINT page (a table of template base.print), from its
-# render model (layout_print(tb, "rtf")).
-rtf_print_table <- function(m) {
+# render model (layout_print(tb, "rtf")), in style `style`. Each cell takes
+# its background and text attributes from its style element.
+rtf_print_table <- function(m, style = ods_style("RTF")) {
   cl <- m$cells
   mc <- m$cols
   nc <- nrow(mc)
-  lines <- render_cell_lines(m)
-  part <- cl$part
+  nrow <- nrow(m$rows)
+  tbl <- rtf_table_attrs(style)
+  a <- ods_cell_style(m, style, c("bg", rtf_par_attrs))
   # the row-header column: Obs or the ID variable
   role <- seq_len(nc) == 1L & mc$role[1L] %in% c("obs", "id")
-  hi <- which(part == "head")
-  heads <- lines[hi[order(cl$c0[hi])]]
-  # the observations: a matrix of texts (rows x columns)
-  bi <- which(part %in% c("body", "rowhead"))
-  bi <- bi[order(cl$c0[bi], cl$r0[bi])]
-  nr <- sum(m$rows$part == "body")
-  vals <- matrix(unlist(lines[bi], use.names = FALSE), nr, nc)
-  # the total rows, each a vector of texts
-  sum_rows <- lapply(which(m$rows$part == "summary"), function(r) {
-    i <- which(part == "summary" & cl$r0 == r)
-    unlist(lines[i[order(cl$c0[i])]], use.names = FALSE)
+  widths <- rtf_col_widths(m, style, function(what) {
+    abort_unsupported(paste0("an ODS RTF PROC PRINT table with ", what))
   })
-  widths <- vapply(
-    seq_len(nc),
-    function(j) {
-      hw <- rtf_heading_width(heads[[j]])
-      vw <- vapply(vals[, j], rtf_text_width, 0, bold = role[j])
-      sw <- vapply(sum_rows, function(r) rtf_text_width(r[j], bold = TRUE), 0)
-      w <- max(hw, vw, sw, 0)
-      125 + w
-    },
-    0
-  )
-  li <- which(part == "line")
-  n_row <- if (length(li)) lines[[li]]
-  # the N line spans the columns like a heading over several columns: each
-  # column is at least 125 + floor(N line width / number of columns), +10 on
-  # the first
-  if (!is.null(n_row)) {
-    need <- 125 + floor(rtf_text_width(n_row, bold = FALSE) / nc)
-    widths <- pmax(widths, need)
-  }
-  widths <- pmin(widths, (rtf_page_body - 10) / 2)
+  widths <- pmin(widths, (rtf_page_body - tbl$origin) / 2)
   groups <- rtf_print_groups(widths, if (any(role)) 1L else 0L)
   if (length(groups) > 1L) {
     what <- if (m$id_n > 1L) {
       "several ID variables"
-    } else if (length(sum_rows)) {
+    } else if (any(m$rows$part == "summary")) {
       "sum rows"
     }
     if (!is.null(what)) {
       abort_unsupported(paste0("an ODS RTF PROC PRINT table split into column groups, with ", what))
     }
   }
-  align <- ifelse(mc$char, "l", "r")
-  total <- 1L + nr + length(sum_rows) + if (!is.null(n_row)) 1L else 0L
-  # the texts of the rows (escaped): the heading row, the observations, the
-  # total rows
-  esc_heads <- vapply(
-    heads,
-    function(h) paste(vapply(h, rtf_escape, ""), collapse = "{\\line}\n"),
-    ""
-  )
-  esc_vals <- matrix(vapply(vals, rtf_escape, "", USE.NAMES = FALSE), nr, nc)
-  esc_sums <- lapply(sum_rows, function(r) vapply(r, rtf_escape, "", USE.NAMES = FALSE))
+  esc <- rtf_cell_texts(m)
+  valign <- rtf_valign[cl$valign]
+  # the cell of each grid position (the N line is the only cell over
+  # several columns: it fills its row)
+  li <- which(cl$part == "line")
+  gi <- which(cl$part != "line")
+  owner <- matrix(0L, nrow, nc)
+  owner[cbind(cl$r0[gi], cl$c0[gi])] <- gi
   # one piece of output per row of each group, combined once
-  out <- vector("list", length(groups) * (total + 1L))
+  out <- vector("list", length(groups) * (nrow + 1L))
   k <- 0L
   for (g in seq_along(groups)) {
     cols <- groups[[g]]
     gc <- length(cols)
-    xs <- 10 + cumsum(widths[cols])
+    xs <- tbl$origin + cumsum(widths[cols])
     if (g > 1L) {
       k <- k + 1L
       out[[k]] <- "\\pard\\par"
     }
-    emit_row <- function(row_k, texts, header = FALSE, bold_row = FALSE) {
-      last <- row_k == total
-      keepn <- header || row_k == total - 1L
-      defs <- vapply(
-        seq_len(gc),
-        function(i) {
-          rtf_cell_def(
-            xs[i],
-            i == 1L,
-            i == gc,
-            header,
-            if (last) 15 else 5,
-            if (header) "b" else "t",
-            if (header || bold_row || role[cols[i]]) 17 else 8
-          )
-        },
-        ""
-      )
-      pars <- vapply(
-        cols,
-        function(j) rtf_cell_par(texts[j], keepn, header || bold_row || role[j], align[j]),
-        ""
-      )
-      c(paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trql"), defs, pars, "{\\row}")
-    }
-    k <- k + 1L
-    out[[k]] <- emit_row(1L, esc_heads, header = TRUE)
-    for (i in seq_len(nr)) {
-      k <- k + 1L
-      out[[k]] <- emit_row(1L + i, esc_vals[i, ])
-    }
-    for (t in seq_along(esc_sums)) {
-      k <- k + 1L
-      out[[k]] <- emit_row(1L + nr + t, esc_sums[[t]], bold_row = TRUE)
-    }
-    if (!is.null(n_row)) {
+    for (r in seq_len(nrow)) {
+      if (cl$r0[li[1L]] %in% r) {
+        ci <- li[1L]
+        x <- xs[gc]
+      } else {
+        ci <- owner[r, cols]
+        x <- xs
+      }
+      n <- length(ci)
+      header <- m$rows$header[r]
+      keepn <- header || r == nrow - 1L
+      ar <- lapply(a, `[`, ci)
       k <- k + 1L
       out[[k]] <- c(
-        "\\trowd\\trkeep\\trql",
-        rtf_cell_def(xs[gc], TRUE, TRUE, FALSE, 15, "t", 8),
-        rtf_cell_par(rtf_escape(n_row), FALSE, FALSE, "l"),
+        paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trql"),
+        rtf_cell_defs(
+          x,
+          seq_len(n) == 1L,
+          seq_len(n) == n,
+          header,
+          r == nrow,
+          valign[ci],
+          ar$bg,
+          tbl
+        ),
+        rtf_cell_pars(esc[ci], keepn, ar, cl$just[ci]),
         "{\\row}"
       )
     }
@@ -360,11 +310,41 @@ rtf_print_table <- function(m) {
   unlist(out[seq_len(k)], use.names = FALSE)
 }
 
+# The BY line: a paragraph in the style element Byline before its table.
+rtf_byline <- function(text, style) {
+  a <- lapply(
+    ods_style_attrs(style, "Byline", c("bg", rtf_par_attrs)),
+    `[[`,
+    1L
+  )
+  paste0(
+    "\\plain\\pard\\keepn\\chcbpat",
+    a$bg,
+    if (a$italic) "\\i" else "\\i0",
+    if (a$bold) "\\b" else "\\b0",
+    "\\sb",
+    a$space_before,
+    "\\sa",
+    a$space_after,
+    "\\ql\\f",
+    a$font,
+    "\\fs",
+    a$size,
+    "\\cf",
+    a$fg,
+    "{",
+    text,
+    "}"
+  )
+}
+
 #' Write the RTF document of the outputs collected while ODS RTF was open
 #' @param outputs List of list(proc, titles, tables).
 #' @param file Path of the document.
 #' @noRd
 rtf_write_document <- function(outputs, file) {
+  # ODS RTF without STYLE=: Styles.RTF, resolved once for the document
+  style <- ods_style("RTF")
   body <- character()
   k <- 0L
   last_tb <- NULL
@@ -413,11 +393,7 @@ rtf_write_document <- function(outputs, file) {
       if (!is.null(by)) {
         body <- c(
           body,
-          paste0(
-            "\\plain\\pard\\keepn\\chcbpat8\\i0\\b\\sb0\\sa0\\ql\\f1\\fs22\\cf1{",
-            rtf_escape(by$text),
-            "}"
-          ),
+          rtf_byline(rtf_escape(by$text), style),
           "{\\par}",
           "\\par"
         )
@@ -425,9 +401,9 @@ rtf_write_document <- function(outputs, file) {
       body <- c(
         body,
         if (identical(tpl, "base.tabulate")) {
-          rtf_tabulate_table(layout_tabulate(tb, "rtf"), rtf_widths_override(tb))
+          rtf_tabulate_table(layout_tabulate(tb, "rtf"), rtf_widths_override(tb), style)
         } else {
-          rtf_print_table(layout_print(tb, "rtf"))
+          rtf_print_table(layout_print(tb, "rtf"), style)
         }
       )
       k <- k + 1L
@@ -435,7 +411,7 @@ rtf_write_document <- function(outputs, file) {
       last_o <- o_id
     }
   }
-  doc <- c(rtf_prefix(), body, "\\pard}")
+  doc <- c(rtf_prefix(style), body, "\\pard}")
   if (!dir.exists(dirname(file))) {
     abort_runtime(paste0("Physical file does not exist, ", file))
   }
@@ -446,26 +422,31 @@ rtf_write_document <- function(outputs, file) {
 }
 
 # The rows of one PROC TABULATE table, from its render model
-# (layout_tabulate(tb, "rtf")): a cell over several grid columns is one RTF
-# cell whose \cellx is the right edge of its last column; a cell over
-# several grid rows is \clvmgf on its first row and \clvmrg on the others.
-# Heading cells are centred (the corner cell vertically centred), row titles
-# left and top, data right and bottom; a row has \keepn when it is a heading
+# (layout_tabulate(tb, "rtf")), in style `style`: a cell over several grid
+# columns is one RTF cell whose \cellx is the right edge of its last column;
+# a cell over several grid rows is \clvmgf on its first row and \clvmrg on
+# the others. Each cell takes its background and text attributes from its
+# style element; the page text above the table is in the element
+# BeforeCaption. Cells are justified and aligned as the model says (the
+# corner cell vertically centred); a row has \keepn when it is a heading
 # row, starts a vertical merge that goes on in the next row, or is the
 # second-to-last row. A table wider than one column group fails loud.
-rtf_tabulate_table <- function(m, widths = NULL) {
+rtf_tabulate_table <- function(m, widths = NULL, style = ods_style("RTF")) {
   fail <- tab_layout_fail("rtf")
   cells <- m$cells
   nh <- m$grid$nhead
   ncol <- nrow(m$cols)
   nrow <- nrow(m$rows)
-  text <- vapply(render_cell_lines(m), paste, "", collapse = " ", USE.NAMES = FALSE)
+  tbl <- rtf_table_attrs(style)
+  a <- ods_cell_style(m, style, c("bg", rtf_par_attrs))
   if (is.null(widths)) {
-    widths <- rtf_tabulate_widths(cells, text, ncol, fail)
+    widths <- rtf_col_widths(m, style, fail)
+    widths[1L] <- widths[1L] + tbl$origin
   }
   if (sum(widths) > rtf_one_group_max) {
     fail("a table that may be split into column groups")
   }
+  text <- vapply(render_cell_lines(m), paste, "", collapse = " ", USE.NAMES = FALSE)
   xs <- cumsum(widths)
   owner <- matrix(0L, nrow, ncol)
   p <- render_cell_positions(cells, nrow)
@@ -473,102 +454,67 @@ rtf_tabulate_table <- function(m, widths = NULL) {
   rr <- seq_len(nrow)
   keepn_row <- rr <= nh | rr == nrow - 1L | rr %in% cells$r0[cells$r1 > cells$r0 & cells$r0 > nh]
   page <- length(m$caption) > 0L
-  out <- character()
+  out <- vector("list", nrow + 1L)
   # the page text: a heading row of one cell over the table, bottom border
   # only; the table below it has no top border
   if (page) {
-    out <- c(
-      out,
+    ac <- lapply(ods_style_attrs(style, "BeforeCaption", c("bg", rtf_par_attrs)), `[[`, 1L)
+    out[[1L]] <- c(
       "\\trowd\\trkeep\\trhdr\\trql",
       paste0(
-        "\\clbrdrb\\brdrs\\brdrw15\\brdrcf1\\cltxlrtb\\clvertalb\\clcbpat8\\clpadt60\\clpadft3\\clpadr60\\clpadfr3\\cellx",
+        rtf_border("b", tbl$frame_width, tbl),
+        "\\cltxlrtb\\clvertalb\\clcbpat",
+        ac$bg,
+        "\\clpadt",
+        tbl$cell_padding,
+        "\\clpadft3\\clpadr",
+        tbl$cell_padding,
+        "\\clpadfr3\\cellx",
         xs[ncol]
       ),
-      rtf_cell_par(rtf_escape(m$caption), TRUE, TRUE, "l"),
+      rtf_cell_pars(rtf_escape(m$caption), TRUE, ac, "l"),
       "{\\row}"
     )
   }
-  valigns <- c(t = "t", m = "c", b = "b")
   for (r in rr) {
     header <- r <= nh
-    defs <- character()
-    pars <- character()
-    c <- 1L
-    while (c <= ncol) {
-      ci <- owner[r, c]
-      r0 <- cells$r0[ci]
-      r1 <- cells$r1[ci]
-      part <- cells$part[ci]
-      start <- r0 == r
-      merge <- if (r1 > r0) (if (start) "\\clvmgf" else "\\clvmrg") else ""
-      defs <- c(
-        defs,
-        paste0(
-          if (r0 == 1L && !page) "\\clbrdrt\\brdrs\\brdrw15\\brdrcf1",
-          "\\clbrdrb\\brdrs\\brdrw",
-          if (r1 == nrow) 15 else 5,
-          "\\brdrcf1",
-          "\\clbrdrl\\brdrs\\brdrw",
-          if (cells$c0[ci] == 1L) 15 else 5,
-          "\\brdrcf1",
-          if (cells$c1[ci] == ncol) "\\clbrdrr\\brdrs\\brdrw15\\brdrcf1",
-          merge,
-          "\\cltxlrtb\\clvertal",
-          valigns[[cells$valign[ci]]],
-          "\\clcbpat",
-          if (identical(part, "body")) 8 else 17,
-          "\\clpadt60\\clpadft3\\clpadr60\\clpadfr3\\cellx",
-          xs[cells$c1[ci]]
-        )
+    # the cells of the row in column order (a cell over several columns once)
+    ci <- owner[r, ]
+    ci <- ci[c(TRUE, ci[-1L] != ci[-ncol])]
+    r0 <- cells$r0[ci]
+    r1 <- cells$r1[ci]
+    start <- r0 == r
+    merge <- ifelse(r1 > r0, ifelse(start, "\\clvmgf", "\\clvmrg"), "")
+    defs <- rtf_cell_defs(
+      xs[cells$c1[ci]],
+      cells$c0[ci] == 1L,
+      cells$c1[ci] == ncol,
+      r0 == 1L & !page,
+      r1 == nrow,
+      rtf_valign[cells$valign[ci]],
+      a$bg[ci],
+      tbl,
+      merge
+    )
+    s <- ci[start]
+    pars <- character(length(ci))
+    pars[!start] <- paste0("\\pard\\plain\\intbl", if (keepn_row[r]) "\\keepn", "{\\cell}")
+    if (length(s)) {
+      pars[start] <- rtf_cell_pars(
+        vapply(text[s], rtf_escape, "", USE.NAMES = FALSE),
+        keepn_row[r],
+        lapply(a, `[`, s),
+        cells$just[s]
       )
-      if (!start) {
-        pars <- c(pars, paste0("\\pard\\plain\\intbl", if (keepn_row[r]) "\\keepn", "{\\cell}"))
-      } else {
-        pars <- c(
-          pars,
-          rtf_cell_par(rtf_escape(text[ci]), keepn_row[r], !identical(part, "body"), cells$just[ci])
-        )
-      }
-      c <- cells$c1[ci] + 1L
     }
-    out <- c(out, paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trql"), defs, pars, "{\\row}")
-  }
-  out
-}
-
-# Column widths of a TABULATE table: the same rule as PROC PRINT -- 125 +
-# the widest cell of the column (data text regular, headings and row titles
-# bold, a heading by its widest word), +10 on the first column. A cell over
-# several columns that is wider than them is not supported (fails loud).
-rtf_tabulate_widths <- function(cells, text, ncol, fail) {
-  cell_w <- function(i) {
-    switch(
-      cells$part[i],
-      body = rtf_text_width(text[i], bold = FALSE),
-      head = ,
-      box = rtf_heading_width(text[i]),
-      rtf_text_width(text[i], bold = TRUE)
+    out[[r + 1L]] <- c(
+      paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trql"),
+      defs,
+      pars,
+      "{\\row}"
     )
   }
-  w <- rep(0, ncol)
-  wide <- integer()
-  for (i in seq_along(text)) {
-    c0 <- cells$c0[i]
-    if (c0 == cells$c1[i]) w[c0] <- max(w[c0], cell_w(i)) else wide <- c(wide, i)
-  }
-  widths <- 125 + w + c(10, rep(0, ncol - 1L))
-  # a column heading over k columns: each of them is at least
-  # 125 + floor(heading width / k) (a longer label widens them all evenly)
-  for (i in wide) {
-    cols <- cells$c0[i]:cells$c1[i]
-    if (identical(cells$part[i], "head")) {
-      need <- 125 + floor(cell_w(i) / length(cols)) + ifelse(cols == 1L, 10, 0)
-      widths[cols] <- pmax(widths[cols], need)
-    } else if (cell_w(i) + 125 > sum(widths[cols])) {
-      fail("a row title over several columns that is wider than them")
-    }
-  }
-  widths
+  unlist(out, use.names = FALSE)
 }
 
 # Test hook: column widths given from outside (options(sasonr.rtf_widths =

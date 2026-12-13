@@ -119,6 +119,7 @@ ods_output.R,engine
 ods_html.R,engine
 ods_rtf.R,engine
 ods_render_model.R,ods
+ods_styles.R,ods
 listing_center.R,engine
 listing_pages.R,engine
 export.R,engine
