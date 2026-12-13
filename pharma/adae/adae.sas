@@ -174,44 +174,46 @@ run;
 /*----------------------------------------------------------------------------
   Last dose before the event and the dose at the event start
 ----------------------------------------------------------------------------*/
-proc sql;
-  create table ae_dose as
-    select a.studyid, a.usubjid, a.aeseq, a.astdtm,
-           e.exstdtm, e.exendtm, e.exdose, e.exdosu
-      from adae1 as a, ex_ext as e
-      where a.studyid = e.studyid and a.usubjid = e.usubjid
-            and &trtcond
-            and not missing(e.exstdtm) and e.exstdtm <= a.astdtm
-      order by a.studyid, a.usubjid, a.aeseq, e.exstdtm;
-quit;
 
-/* EX records with a dosing period from EXSTDTM to EXENDTM, one dose a day:
-   the last dose on or before the event start, and the dose of the last
-   record whose period (plus one day) holds the event start */
-data ae_dose;
-  set ae_dose;
-  by studyid usubjid aeseq;
-  length doseu $8;
-  retain ldosedtm doseon doseu;
-  if first.aeseq then do;
-    ldosedtm = .;
-    doseon = .;
-    doseu = ' ';
-  end;
-  if not missing(exendtm) then
-    ldosedtm = max(ldosedtm, dhms(min(datepart(exendtm), datepart(astdtm)), 0, 0, 0));
-  if missing(exendtm) or astdtm < exendtm + 86400 then do;
-    doseon = exdose;
-    doseu = exdosu;
-  end;
-  if last.aeseq;
-  keep studyid usubjid aeseq ldosedtm doseon doseu;
-  format ldosedtm datetime20.;
+/* EX records with a dosing period from EXSTDTM to EXENDTM, one dose a day.
+   A hash with several items per subject (MULTIDATA) holds the treatment
+   records of each subject in the order of EXSTDTM; FIND and FIND_NEXT walk
+   through them for every event:
+   - LDOSEDTM: the last dose day on or before the event start;
+   - DOSEON, DOSEU: the dose of the last record whose period (plus one day)
+     holds the event start. */
+proc sort data=ex_ext out=ex_trt;
+  by studyid usubjid exstdtm;
+  where &trtcond and not missing(exstdtm);
 run;
 
 data adae2;
-  merge adae1 ae_dose;
-  by studyid usubjid aeseq;
+  if 0 then set ex_trt(keep=exstdtm exendtm exdose exdosu);
+  if _n_ = 1 then do;
+    declare hash ex(dataset: 'ex_trt', multidata: 'y');
+    ex.definekey('studyid', 'usubjid');
+    ex.definedata('exstdtm', 'exendtm', 'exdose', 'exdosu');
+    ex.definedone();
+  end;
+  set adae1;
+  length doseu $8;
+  ldosedtm = .;
+  doseon = .;
+  doseu = ' ';
+  rc = ex.find();
+  do while (rc = 0);
+    if exstdtm <= astdtm then do;
+      if not missing(exendtm) then
+        ldosedtm = max(ldosedtm, dhms(min(datepart(exendtm), datepart(astdtm)), 0, 0, 0));
+      if missing(exendtm) or astdtm < exendtm + 86400 then do;
+        doseon = exdose;
+        doseu = exdosu;
+      end;
+    end;
+    rc = ex.find_next();
+  end;
+  format ldosedtm datetime20.;
+  drop exstdtm exendtm exdose exdosu rc;
 run;
 
 /*----------------------------------------------------------------------------
