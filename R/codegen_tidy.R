@@ -660,6 +660,19 @@ mask_rows_lang <- function(x, cx) {
   rlang::call2("(", as.call(list(as.name("function"), formals, walk(x), NULL)))
 }
 
+# The compile-time diagnostics (ct_diag(): compile-phase NOTEs, conversion
+# and missing-value places) before a generation that may be discarded and
+# redone (the masked attempts below): restored before the generation is
+# redone, so each diagnostic is recorded once.
+ct_snapshot <- function() as.list(ct_diag(), all.names = TRUE)
+
+ct_restore <- function(snap) {
+  ct <- ct_diag()
+  rm(list = setdiff(ls(ct, all.names = TRUE), names(snap)), envir = ct)
+  list2env(snap, envir = ct)
+  invisible()
+}
+
 # A generated value without a run-time effect (sc_effect_free()), also inside
 # the character conversion of an assignment (sas_as_char() writes no NOTE).
 if_effect_free <- function(x) {
@@ -1947,11 +1960,16 @@ guarded_assign_item <- function(v, guard, cx, gen) {
   }
   old <- cx$inexact
   cx$inexact <- FALSE
+  snap <- ct_snapshot()
   val <- gen()
   cx$inexact <- old
   f <- if (if_effect_free(val)) NULL else mask_rows_lang(val, cx)
   if (is.null(f)) {
-    return(assign_item(v, if (if_effect_free(val)) val else gen(), guard))
+    if (!if_effect_free(val)) {
+      ct_restore(snap)
+      val <- gen()
+    }
+    return(assign_item(v, val, guard))
   }
   if (is.character(guard)) {
     guard <- rlang::sym(guard)
@@ -1968,11 +1986,16 @@ guarded_value <- function(guard, cx, gen) {
   }
   old <- cx$inexact
   cx$inexact <- FALSE
+  snap <- ct_snapshot()
   val <- gen()
   cx$inexact <- old
   f <- if (if_effect_free(val)) NULL else mask_rows_lang(val, cx)
   if (is.null(f)) {
-    return(if (if_effect_free(val)) val else gen())
+    if (if_effect_free(val)) {
+      return(val)
+    }
+    ct_restore(snap)
+    return(gen())
   }
   cg_call("sas_rt_if", list(NA_real_, TRUE, f, .run = rlang::sym(guard)))
 }
@@ -2245,11 +2268,16 @@ guard_cond_lang <- function(cond, guard, cx) {
   }
   old <- cx$inexact
   cx$inexact <- FALSE
+  snap <- ct_snapshot()
   c1 <- gen()
   cx$inexact <- old
   f <- if (if_effect_free(c1)) NULL else mask_rows_lang(c1, cx)
   if (is.null(f)) {
-    return(and_guard(guard, if (if_effect_free(c1)) c1 else gen()))
+    if (!if_effect_free(c1)) {
+      ct_restore(snap)
+      c1 <- gen()
+    }
+    return(and_guard(guard, c1))
   }
   cg_call("sas_rt_if", list(FALSE, f, TRUE, .run = rlang::sym(guard)))
 }
@@ -2265,6 +2293,10 @@ masked_chain_item <- function(v, conds, vals, default, guard, cx, gen_val) {
   old <- cx$inexact
   on.exit(cx$inexact <- old)
   cx$inexact <- FALSE
+  # (when NULL is returned the caller generates the chain again)
+  snap <- ct_snapshot()
+  on.exit(if (is.null(res)) ct_restore(snap), add = TRUE)
+  res <- NULL
   cl <- lapply(conds, function(c) {
     if (is.function(c)) c() else rlang::call2("sas_true", gen_lang(sc_cond(c), cx))
   })
@@ -2295,7 +2327,8 @@ masked_chain_item <- function(v, conds, vals, default, guard, cx, gen_val) {
   if (!is.null(guard)) {
     args$.run <- if (is.character(guard)) rlang::sym(guard) else guard
   }
-  stats::setNames(list(cg_call("sas_rt_if", args)), v)
+  res <- stats::setNames(list(cg_call("sas_rt_if", args)), v)
+  res
 }
 
 # The condition of a WHEN clause; `sel`: the SELECT expression (NULL when

@@ -204,3 +204,19 @@ data b; set a; if x > 0 then do; z = 1 / x; if x > 1 then y = lag(x) / x; end; r
   expect_match(txt, "y = dplyr::if_else\\(\\s*\\.g2,", perl = TRUE)
   expect_identical(r$work$b$y, c(NA, NA, NA, NA, 0.5, 4 / 3))
 })
+
+test_that("compile-time NOTEs of a guarded value are written once", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  for (stmt in c(
+    "if x = 2 then y = 1/0;",
+    "if x = 2 then y = 1/0; else y = 2;",
+    "if x > 0 then do; if x = 2 then y = 1/0; end;",
+    "if x = 2 then y = lag(x) + 1/0;",
+    "select; when (x = 2) y = 1/0; otherwise y = 1; end;"
+  )) {
+    code <- paste0("data out;\n  input x;\n  ", stmt, "\n  datalines;\n1\n2\n;\nrun;")
+    m <- msgs(sas_run(code))
+    expect_identical(sum(grepl("during the compilation phase", m)), 1L, info = stmt)
+    expect_identical(m, msgs(sas_run(code, level = "L3")), info = stmt)
+  }
+})
