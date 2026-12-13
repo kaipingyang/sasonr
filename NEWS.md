@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* `sas_src()` has the arguments `col` and `places`: the program columns of a
+  step's text, so a script from `sas_script()` writes the NOTE places of
+  `sas_run()` for a step that starts after other text on its line and on
+  lines with macro variable references.
 ## sasonr 0.1.1.9018
 
 * `YRDIF()` with the `'ACT/ACT'` basis now runs for dates in different

@@ -198,6 +198,13 @@ macro_lines_get <- function(ses) {
   ses$ml_cache
 }
 
+# Whether the NOTE places on program line `line` are counted by the macro
+# rules of log_place_check(): a macro-affected line, or a line a script step
+# gives the program columns of (sas_src() `places`, rt$place_lines).
+log_place_line <- function(line, rt = rt_diag()) {
+  log_macro_line(line, rt) || (length(line) == 1L && !is.na(line) && line %in% rt$place_lines)
+}
+
 # A NOTE place (`at`: c(line, column)) written in the log: the column in
 # the program line (also on the first line of a step that starts after
 # other text on that line).  On a macro-affected line the place is returned
@@ -219,7 +226,7 @@ log_place_check <- function(at) {
       NULL
     )
   }
-  if (length(at) >= 1L && !is.na(at[1]) && log_macro_line(vctrs::vec_cast(at[1], integer()))) {
+  if (length(at) >= 1L && !is.na(at[1]) && log_place_line(vctrs::vec_cast(at[1], integer()))) {
     col <- if (length(at) >= 2L) log_place_open_code(at[[1L]], at[[2L]])
     if (is.null(col)) {
       abort_unsupported(
@@ -259,7 +266,8 @@ log_place_open_code <- function(line, col, rt = rt_diag()) {
     rt$place_pct <- unlist(ps$pct, use.names = FALSE) %||% integer()
   }
   pct <- rt$place_pct
-  if (any(line >= pct[c(TRUE, FALSE)] & line <= pct[c(FALSE, TRUE)])) {
+  # (pct[c(TRUE, FALSE)] of no pairs is NA)
+  if (length(pct) && any(line >= pct[c(TRUE, FALSE)] & line <= pct[c(FALSE, TRUE)])) {
     return(NULL)
   }
   nl <- rt$place_nl
@@ -992,7 +1000,7 @@ log_place <- function(id, line = NULL, col = NULL, n = 1L, at = c(line, col)) {
     identical(m$order, "line_coltext") &&
       length(at) &&
       !is.na(at[1]) &&
-      log_macro_line(as.integer(at[1]))
+      log_place_line(as.integer(at[1]))
   ) {
     abort_unsupported(
       "a conversion NOTE place on a line with macro references",

@@ -33,6 +33,9 @@ script_record <- function(eng, step, text, line, tr = NULL) {
     tr = tr,
     macro_stack = stack
   )
+  pc <- script_place_cols(eng, node)
+  node$src_col <- pc$col
+  node$places <- pc$places
   # a PROC step of proc_api_spec is written as its R call (proc_api.R)
   if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) {
     node$step <- step
@@ -51,6 +54,101 @@ script_record <- function(eng, step, text, line, tr = NULL) {
     eng$sql_begin_line <- step$line
   }
   length(eng$script)
+}
+
+# The program columns of the NOTE places in the text of script node `node`
+# (sas_src() `col` and `places`), from the source of the current chunk
+# (rt$place_src, log_place_check()): `col` the program column of the text's
+# first character; `places` runs (line, first, last, shift) of program text
+# on the macro-affected lines, and (line, 0, 0, 0) for such a line without
+# any (a line with a macro call, statement or comment).  NULL fields when
+# the columns are the text's own.
+script_place_cols <- function(eng, node) {
+  rt <- eng$session$rt
+  ps <- rt$place_src
+  if (is.null(ps) || is.null(ps$col) || is.null(node$sas) || !nzchar(node$sas)) {
+    return(list())
+  }
+  lines <- strsplit(node$sas, "\n", fixed = TRUE)[[1]]
+  cp <- utf8ToInt(ps$text)
+  nl <- c(0L, which(cp == 10L), length(cp) + 1L)
+  pct <- unlist(ps$pct, use.names = FALSE) %||% integer()
+  ml <- rt$macro_lines
+  col <- 1L
+  places <- list()
+  for (j in seq_along(lines)) {
+    ln <- node$line + j - 1L
+    k <- ln - ps$line + 1L
+    n <- nchar(lines[[j]])
+    macro <- ln %in% ml
+    if (k < 1L || k >= length(nl) || !n) {
+      if (macro) {
+        places[[length(places) + 1L]] <- c(ln, 0L, 0L, 0L)
+      }
+      next
+    }
+    start <- if (j == 1L) node$col else 1L
+    idx <- nl[[k]] + start + seq_len(n) - 1L
+    pcol <- ps$col[idx]
+    if (j == 1L && !macro && !is.na(pcol[[1L]])) {
+      col <- pcol[[1L]]
+    }
+    if (!macro) {
+      next
+    }
+    if (length(pct) && any(ln >= pct[c(TRUE, FALSE)] & ln <= pct[c(FALSE, TRUE)])) {
+      places[[length(places) + 1L]] <- c(ln, 0L, 0L, 0L)
+      next
+    }
+    sh <- pcol - seq_len(n)
+    brk <- c(TRUE, is.na(sh[-1L]) | is.na(sh[-n]) | sh[-1L] != sh[-n])
+    first <- which(brk)
+    last <- c(first[-1L] - 1L, n)
+    keep <- !is.na(sh[first])
+    runs <- if (any(keep)) {
+      as.vector(rbind(ln, first[keep], last[keep], sh[first][keep]))
+    } else {
+      c(ln, 0L, 0L, 0L)
+    }
+    places[[length(places) + 1L]] <- as.integer(runs)
+  }
+  list(
+    col = if (col > 1L) as.integer(col),
+    places = if (length(places)) unlist(places, use.names = FALSE)
+  )
+}
+
+# The place source of a script submission (log_place_check()): text `text`
+# from program line `line` with sas_src() `src`'s program columns; the lines
+# of `places` count as macro-affected for the places (rt$place_lines).
+script_place_src <- function(session, text, line, src) {
+  rt <- session$rt
+  rt$place_src <- NULL
+  rt$place_lines <- NULL
+  rt$place_nl <- NULL
+  if (is.null(src) || (identical(src$col %||% 1L, 1L) && !length(src$places))) {
+    return(invisible())
+  }
+  cp <- utf8ToInt(text)
+  nl <- c(0L, which(cp == 10L), length(cp) + 1L)
+  col <- rep(NA_integer_, length(cp))
+  if (length(col)) {
+    col[[1L]] <- src$col %||% 1L
+  }
+  pl <- matrix(src$places %||% integer(), nrow = 4L)
+  for (r in seq_len(ncol(pl))) {
+    k <- pl[1L, r] - line + 1L
+    if (pl[2L, r] < 1L || k < 1L || k >= length(nl)) {
+      next
+    }
+    j <- seq.int(pl[2L, r], pl[3L, r])
+    i <- nl[[k]] + j
+    ok <- i < nl[[k + 1L]]
+    col[i[ok]] <- j[ok] + pl[4L, r]
+  }
+  rt$place_src <- list(text = text, line = line, col = col, pct = list())
+  rt$place_lines <- unique(pl[1L, ])
+  invisible()
 }
 
 # A step or global statement that stopped with an ERROR before it was
@@ -560,6 +658,14 @@ script_lines_of <- function(line, sas) {
 
 `%|%` <- function(a, b) if (length(a) == 0L || a == 0L) b else a
 
+# The sas_src() of a script node, and its call: with the program columns of
+# its NOTE places (script_place_cols()).
+script_src_of <- function(lines, stext, nd) {
+  sas_src(lines, stext, col = nd$src_col %||% 1L, places = nd$places)
+}
+
+script_src_lang <- function(lines, stext, nd) sas_src_lang(script_src_of(lines, stext, nd))
+
 script_node <- function(nd, mode) {
   kind <- if (identical(mode, "trace")) "traced" else "static"
   line <- as.integer(nd$line)
@@ -579,7 +685,7 @@ script_node <- function(nd, mode) {
     ))
   }
   if (identical(nd$type, "macro")) {
-    lang <- rlang::call2("sas_deferred", quote(s), .sas_src = rlang::call2("sas_src", lines, stext))
+    lang <- rlang::call2("sas_deferred", quote(s), .sas_src = script_src_lang(lines, stext, nd))
     text <- script_text(lang)
     return(new_script_node(
       "deferred",
@@ -592,7 +698,7 @@ script_node <- function(nd, mode) {
     ))
   }
   if (identical(nd$type, "deferred")) {
-    lang <- rlang::call2("sas_deferred", quote(s), .sas_src = rlang::call2("sas_src", lines, stext))
+    lang <- rlang::call2("sas_deferred", quote(s), .sas_src = script_src_lang(lines, stext, nd))
     text <- script_text(lang, lead = paste0("# ", nd$why, ": run by the sasonr engine"))
     return(new_script_node(
       "deferred",
@@ -611,10 +717,10 @@ script_node <- function(nd, mode) {
         "sas_step_error",
         quote(s),
         outputs = outs,
-        .sas_src = rlang::call2("sas_src", lines, stext)
+        .sas_src = script_src_lang(lines, stext, nd)
       )
     } else {
-      rlang::call2("sas_step_error", quote(s), .sas_src = rlang::call2("sas_src", lines, stext))
+      rlang::call2("sas_step_error", quote(s), .sas_src = script_src_lang(lines, stext, nd))
     }
     return(new_script_node(
       "step_error",
@@ -638,7 +744,7 @@ script_node <- function(nd, mode) {
         "sas_options",
         quote(s),
         st[[1]]$rest,
-        .sas_src = rlang::call2("sas_src", lines, stext)
+        .sas_src = script_src_lang(lines, stext, nd)
       )
       text <- script_text(lang)
     } else if (length(st) == 1L && grepl("^title([1-9]|10)?$", key)) {
@@ -651,7 +757,7 @@ script_node <- function(nd, mode) {
         quote(s),
         st[[1]]$rest,
         n = n,
-        .sas_src = rlang::call2("sas_src", lines, stext)
+        .sas_src = script_src_lang(lines, stext, nd)
       )
       # TITLE (n = 1, the default) is written without `n`
       if (n == 1L) {
@@ -659,7 +765,7 @@ script_node <- function(nd, mode) {
       }
       text <- script_text(lang)
     } else {
-      lang <- rlang::call2("sas_global", quote(s), .sas_src = rlang::call2("sas_src", lines, stext))
+      lang <- rlang::call2("sas_global", quote(s), .sas_src = script_src_lang(lines, stext, nd))
       text <- script_text(lang)
     }
     return(new_script_node("global", lang, text, stext, lines, kind, why = "a global statement"))
@@ -676,7 +782,7 @@ script_node <- function(nd, mode) {
         quote(s),
         !!!ds_form_decl_args(f),
         f$fn,
-        .sas_src = rlang::call2("sas_src", lines, stext)
+        .sas_src = script_src_lang(lines, stext, nd)
       )
       text <- script_text(lang, body = script_form_body_lines(f))
     } else {
@@ -694,7 +800,7 @@ script_node <- function(nd, mode) {
         quote(s),
         outs,
         fn,
-        .sas_src = rlang::call2("sas_src", lines, stext),
+        .sas_src = script_src_lang(lines, stext, nd),
         level = level
       )
       if (is.null(level)) {
@@ -726,7 +832,7 @@ script_node <- function(nd, mode) {
   name <- nd$name %||% ""
   # a PROC step of proc_api_spec: the R call of the step (proc_api.R)
   lang <- if (identical(nd$type, "proc") && !is.null(nd$step) && !length(nd$step$titles)) {
-    proc_call_of_ir(nd$step, sas_src(lines, stext))
+    proc_call_of_ir(nd$step, script_src_of(lines, stext, nd))
   }
   if (!is.null(lang)) {
     verb <- paste0("sas_proc_", name)
@@ -741,7 +847,7 @@ script_node <- function(nd, mode) {
       paste0("PROC ", toupper(name), " runs in the session")
     ))
   }
-  lang <- rlang::call2("sas_proc", quote(s), .sas_src = rlang::call2("sas_src", lines, stext))
+  lang <- rlang::call2("sas_proc", quote(s), .sas_src = script_src_lang(lines, stext, nd))
   text <- script_text(lang)
   new_script_node(
     "proc",
@@ -1418,7 +1524,8 @@ script_submit <- function(
   sql = FALSE,
   proc_form = NULL,
   form = FALSE,
-  echo = TRUE
+  echo = TRUE,
+  src = NULL
 ) {
   check_session(session)
   if (!rlang::is_string(text)) {
@@ -1463,10 +1570,18 @@ script_submit <- function(
     log_source_skip(eng, seq_len(line - 1L))
   }
   if (macro) {
+    script_place_src(session, text, line, NULL)
+    msrc <- mp_src(full, line_of = TRUE)
+    # a text that starts after other text on its first program line: the
+    # program columns of that line (the NOTE places, log_place_check())
+    if ((src$col %||% 1L) > 1L) {
+      first <- msrc$line_of == line
+      msrc$col_of[first] <- msrc$col_of[first] + src$col - 1L
+    }
     sink <- code_sink(session$macro)
     tryCatch(
       {
-        mp_scan(mp_src(full, line_of = TRUE), session$macro, sink, mode = "code")
+        mp_scan(msrc, session$macro, sink, mode = "code")
         sink$finish()
       },
       sasonr_syntax_error = function(e) macro_error_unsupported(e),
@@ -1474,7 +1589,7 @@ script_submit <- function(
     )
   } else {
     session$rt$macro_lines <- integer()
-    session$rt$place_src <- NULL
+    script_place_src(session, text, line, src)
     # PROC SQL runs each statement as soon as it is complete (as the macro
     # processor passes it on, code_sink()): an ERROR in one statement leaves
     # the next ones and QUIT to run
@@ -1687,7 +1802,8 @@ sas_data_step <- function(
       p$line,
       override = p$code,
       form = TRUE,
-      echo = p$echo
+      echo = p$echo,
+      src = p$src
     ))
   }
   if (!is.null(rlang::enexpr(by)) || !is.null(end) || !isFALSE(dow)) {
@@ -1709,7 +1825,14 @@ sas_data_step <- function(
   b <- body(fn)
   exprs <- if (is.call(b) && identical(b[[1]], as.name("{"))) as.list(b)[-1] else list(b)
   level <- if (is.null(level)) "auto" else rlang::arg_match(level, "L3")
-  script_submit(session, .sas_src$text, .sas_src$lines[1], override = exprs, level = level)
+  script_submit(
+    session,
+    .sas_src$text,
+    .sas_src$lines[1],
+    override = exprs,
+    level = level,
+    src = .sas_src
+  )
 }
 
 #' PROC SORT, DATASETS and other procedures as R calls
@@ -2038,7 +2161,8 @@ sas_proc <- function(session, .sas_src) {
     session,
     .sas_src$text,
     .sas_src$lines[1],
-    sql = script_is_proc_sql(.sas_src$text)
+    sql = script_is_proc_sql(.sas_src$text),
+    src = .sas_src
   )
 }
 
@@ -2068,14 +2192,14 @@ sas_title <- function(session, title = "", n = 1L, .sas_src = NULL) {
 #' @export
 sas_global <- function(session, .sas_src) {
   .sas_src <- script_src_checked(.sas_src)
-  script_submit(session, .sas_src$text, .sas_src$lines[1])
+  script_submit(session, .sas_src$text, .sas_src$lines[1], src = .sas_src)
 }
 
 #' @rdname sas_step_verbs
 #' @export
 sas_deferred <- function(session, .sas_src) {
   .sas_src <- script_src_checked(.sas_src)
-  script_submit(session, .sas_src$text, .sas_src$lines[1], macro = TRUE)
+  script_submit(session, .sas_src$text, .sas_src$lines[1], macro = TRUE, src = .sas_src)
 }
 
 #' @rdname sas_step_verbs
@@ -2100,7 +2224,13 @@ sas_step_error <- function(session, outputs = character(), .sas_src) {
       class = "sasonr_error"
     )
   }
-  script_submit(session, .sas_src$text, .sas_src$lines[1], expect_error = tolower(outputs))
+  script_submit(
+    session,
+    .sas_src$text,
+    .sas_src$lines[1],
+    expect_error = tolower(outputs),
+    src = .sas_src
+  )
 }
 
 # A `.sas_src` argument (an error when it is not one).

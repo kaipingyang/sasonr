@@ -12,11 +12,21 @@
 #' runs the same computation; the log then echoes a SAS form of the call.
 #' @param lines Integer program line numbers of the step.
 #' @param text The SAS text of the step (after macro resolution).
+#' @param col The column of the first character of `text` in its program
+#'   line (a step that starts after other text on that line): the columns of
+#'   the NOTE places on that line count from there.
+#' @param places The program columns of the text on lines with macro
+#'   references, for the NOTE places there: groups of four whole numbers
+#'   (line, first and last column in `text`, the number added to give the
+#'   program column); a line given as `(line, 0, 0, 0)` has no column that
+#'   is program text. A NOTE place on such a line outside these runs stops
+#'   with an "unsupported" error.
 #' @return A `sas_src` object.
 #' @examples
 #' sas_src(8:10, "proc sort data=adsl out=bysubj;\n  by descending age;\nrun;")
+#' sas_src(4L, "data a; a = .; x = 1 + a; run;", col = 21L)
 #' @export
-sas_src <- function(lines, text) {
+sas_src <- function(lines, text, col = 1L, places = NULL) {
   lines <- vctrs::vec_cast(lines, integer())
   if (!length(lines) || anyNA(lines)) {
     rlang::abort("`lines` must be line numbers.", class = "sasonr_error")
@@ -24,7 +34,30 @@ sas_src <- function(lines, text) {
   if (!rlang::is_string(text)) {
     rlang::abort("`text` must be a single string.", class = "sasonr_error")
   }
-  structure(list(lines = lines, text = text), class = "sas_src")
+  col <- vctrs::vec_cast(col, integer())
+  if (length(col) != 1L || is.na(col) || col < 1L) {
+    rlang::abort("`col` must be one column number.", class = "sasonr_error")
+  }
+  if (!is.null(places)) {
+    places <- vctrs::vec_cast(places, integer())
+    if (!length(places) || length(places) %% 4L != 0L || anyNA(places)) {
+      rlang::abort("`places` must be groups of four whole numbers.", class = "sasonr_error")
+    }
+  }
+  structure(list(lines = lines, text = text, col = col, places = places), class = "sas_src")
+}
+
+# The call that builds sas_src object `x` (the scripts): `col` and `places`
+# only when they say something.
+sas_src_lang <- function(x) {
+  extra <- list()
+  if (!identical(x$col %||% 1L, 1L)) {
+    extra$col <- x$col
+  }
+  if (length(x$places)) {
+    extra$places <- x$places
+  }
+  rlang::call2("sas_src", x$lines, !!!extra, x$text)
 }
 
 #' @export
@@ -599,13 +632,13 @@ proc_call_of_ir <- function(step, src = NULL) {
             "sas_proc_step",
             quote(s),
             inner,
-            .sas_src = rlang::call2("sas_src", src$lines, src$text)
+            .sas_src = sas_src_lang(src)
           )
         }
       )
     }
     if (!is.null(src)) {
-      args$.sas_src <- rlang::call2("sas_src", src$lines, src$text)
+      args$.sas_src <- sas_src_lang(src)
     }
     return(rlang::call2(paste0("sas_proc_", name), !!!args))
   }
@@ -630,7 +663,7 @@ proc_call_of_ir <- function(step, src = NULL) {
     args <- c(args, stats::setNames(list(v), s$stmt))
   }
   if (!is.null(src)) {
-    args$.sas_src <- rlang::call2("sas_src", src$lines, src$text)
+    args$.sas_src <- sas_src_lang(src)
   }
   rlang::call2(paste0("sas_proc_", step$name), !!!args)
 }

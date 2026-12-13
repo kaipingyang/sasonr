@@ -95,8 +95,13 @@ sl_piece_raw <- function(x) {
   list(flat = r$flat, render = function(col, tail, base) r$doc)
 }
 
-sl_piece_src <- function(lines, text) {
+sl_piece_src <- function(lines, text, extra = list()) {
   lt <- sl_lines(lines)
+  # the program columns (sas_src() `col`, `places`) between the lines and the
+  # text
+  for (nm in names(extra)) {
+    lt <- paste0(lt, ", ", nm, " = ", cg_flat(sl_value(extra[[nm]])))
+  }
   r <- sl_raw(text)
   flat <- if (is.na(r$flat)) NA_character_ else paste0("sas_src(", lt, ", ", r$flat, ")")
   list(
@@ -176,7 +181,9 @@ script_text <- function(lang, body = NULL, lead = NULL) {
   pieces <- lapply(seq_along(args), function(k) {
     v <- args[[k]]
     if (identical(nm[k], ".sas_src") && is.call(v) && identical(v[[1]], as.name("sas_src"))) {
-      sl_piece_src(v[[2]], v[[3]])
+      a <- as.list(v)[-1L]
+      named <- nzchar(names(a) %||% rep("", length(a)))
+      sl_piece_src(a[!named][[1L]], a[!named][[2L]], a[named])
     } else if (
       identical(verb, "sas_proc_step") &&
         k == 1L &&

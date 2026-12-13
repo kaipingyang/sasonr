@@ -1125,3 +1125,37 @@ test_that("the layout of a script is the layout air gives it at line width 80", 
   expect_identical(system2(air, c("format", shQuote(f))), 0L)
   expect_identical(readLines(f), txt)
 })
+
+test_that("a script writes the NOTE places of sas_run() (program columns)", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  progs <- c(
+    # a step after another one on its line, and an indented step
+    "data b; x = 1; run; data a; a = .; x = 1 + a; run;\ndata i; x = 1; run;\n   data j; a = .; x = a + 1;\nrun;\n",
+    # compile-time and run-time places there
+    "data g; x = 1; run; data h; n = -1; y = log(n); z = 1 / 0; w = n / 0; run;\n",
+    # macro variable references in open code
+    "%let k = 1;\n%let long = 1000000000000000000000;\ndata a;\n  a = .;\n  x1 = &k + a;\n  x3 = &long + &long + a + 1;\n  x5 = a / 2; x6 = &k * 3 - a;\nrun;\n",
+    "%let k = 100000000;\ndata a;\n  a = .; z = 0;\n  y0 = &k; y2 = 1 / 0; y5 = &k + a / z;\nrun;\n",
+    # an open-code %IF block (the step is run again by the engine)
+    "%let k = 100000000;\n%let flag = 1;\ndata a;\n  a = .;\n%if &flag = 1 %then %do;\n  x1 = &k + a;\n%end;\n%if &flag = 1 %then %do; x4 = &k + a; x5 = a - 1; %end;\nrun;\n"
+  )
+  for (prog in progs) {
+    r <- suppressWarnings(sas_run(prog))
+    env <- suppressWarnings(run_script(sas_script(r)))
+    expect_identical(
+      as.character(sas_log(env$s, echo = FALSE)),
+      as.character(sas_log(r, echo = FALSE)),
+      label = prog
+    )
+  }
+  # the script says where the columns come from
+  sc <- as.character(sas_script(sas_run(progs[[1]])))
+  expect_match(paste(sc, collapse = "\n"), "sas_src(1L, col = 21L, ", fixed = TRUE)
+})
+
+test_that("sas_src() checks the program columns", {
+  expect_identical(sas_src(4L, "data a; run;", col = 21L)$col, 21L)
+  expect_identical(sas_src(4L, "x", places = c(4, 1, 1, 2))$places, c(4L, 1L, 1L, 2L))
+  expect_error(sas_src(4L, "x", col = 0L), class = "sasonr_error")
+  expect_error(sas_src(4L, "x", places = 1:3), class = "sasonr_error")
+})
