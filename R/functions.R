@@ -3721,7 +3721,7 @@ leap_days_before <- function(x) {
 }
 
 #' @export
-sas_f_yrdif <- function(start, end, basis = "AGE") {
+sas_f_yrdif <- function(start, end, basis = "AGE", .whole = FALSE) {
   a <- recycle_n(start, end, basis)
   out <- rep(NA_real_, length(a[[1]]))
   ok <- which(!is.na(a[[1]]) & !is.na(a[[2]]))
@@ -3749,8 +3749,17 @@ sas_f_yrdif <- function(start, end, basis = "AGE") {
     da <- doy365(pa)
     db <- doy365(pb)
     yrs <- pb$y - pa$y - as.numeric(db < da)
-    err[i[(db - da) %% 365 != 0]] <- 2L
-    res[i] <- sgn[i] * (yrs + ((db - da) %% 365) / 365)
+    d <- (db - da) %% 365
+    if (!isTRUE(.whole)) {
+      err[i[d != 0]] <- 2L
+      res[i] <- sgn[i] * (yrs + d / 365)
+    } else {
+      # inside FLOOR, INT or CEIL: a fraction d/365 (d > 0) is at least 1/365
+      # away from an integer, far more than the error of its last bits, so
+      # these give on the age what they give on a stand-in with the same sign
+      # and whole part (n + 0.5 for a fraction), signed zeros included
+      res[i] <- sgn[i] * (yrs + 0.5 * (d > 0))
+    }
   }
   i <- which(bs %in% c("30/360", "360"))
   res[i] <- day_count(sa[i], sb[i], "30/360") / 360

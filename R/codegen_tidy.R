@@ -674,6 +674,12 @@ gen_call <- function(e, cx) {
       hbound = as.integer(lo + size - 1L)
     ))
   }
+  if (e$name %in% c("floor", "int", "ceil") && length(e$args) == 1L && is_yrdif_age(e$args[[1]])) {
+    # FLOOR, INT or CEIL of YRDIF(..., 'AGE'): exact on a stand-in with the
+    # sign and whole part of the age, whose last bits are not exact
+    # (sas_f_yrdif(.whole = TRUE))
+    e$args[[1]]$age_whole <- TRUE
+  }
   if (e$name %in% var_info_fns) {
     return(gen_var_info(e, cx))
   }
@@ -744,6 +750,9 @@ gen_call <- function(e, cx) {
     return(rlang::call2("sas_f_dif", x, n))
   }
   args <- chr_arg_gates(e, args, cx)
+  if (!is.null(e$age_whole)) {
+    args <- c(args, list(.whole = TRUE))
+  }
   if (e$name == "symget") {
     args <- c(list(rlang::sym(".symtab")), args)
   }
@@ -806,6 +815,23 @@ gen_call <- function(e, cx) {
 # Character arguments with bytes outside ASCII (sas_rt_chr_arg()): every function
 # except the case and length functions.  Arguments known to be numeric are
 # not checked.
+# Whether node `e` is YRDIF(start, end, 'AGE') with the basis a literal (any
+# case, blanks around it) or omitted (AGE is the default basis).
+is_yrdif_age <- function(e) {
+  if (!identical(e$node, "call") || !identical(e$name, "yrdif") || !is.null(e$lag)) {
+    return(FALSE)
+  }
+  n <- length(e$args)
+  if (n == 2L) {
+    return(all(vapply(e$args, function(a) !identical(a$node, "of"), NA)))
+  }
+  n == 3L &&
+    identical(e$args[[3]]$node, "str") &&
+    identical(toupper(trimws(e$args[[3]]$value)), "AGE") &&
+    !identical(e$args[[1]]$node, "of") &&
+    !identical(e$args[[2]]$node, "of")
+}
+
 chr_arg_gates <- function(e, args, cx) {
   if (
     e$name %in%

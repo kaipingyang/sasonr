@@ -3,6 +3,10 @@
 * `YRDIF()` with the `'ACT/ACT'` basis now runs for dates in different
   years: the days in 365-day years over 365 plus the days in 366-day years
   over 366.
+* `FLOOR()`, `INT()` and `CEIL()` of `YRDIF(start, end, 'AGE')` (or of
+  `YRDIF()` with the basis omitted) now run for any two dates: the age in
+  completed years, as in `age = floor(yrdif(brthdt, rfstdt, 'AGE'))`. The
+  fractional age itself is still not supported.
 * Fixed: a statement on a line with macro references in an `IF` branch that
   no row runs (as in a date-conversion macro) no longer stops the step because
   of the line and column of a NOTE it never writes.

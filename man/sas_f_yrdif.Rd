@@ -9,6 +9,8 @@
 \item{end}{Ending SAS date value (SAS edate). Missing gives missing.}
 
 \item{basis}{Optional basis: 'AGE' (default) gives the age in completed years plus a fraction; 'ACT/ACT' divides actual days in each calendar year by 365 or 366; '30/360' uses 30-day months and 360-day years; 'ACT/360' and 'ACT/365' divide actual days by 360 or 365.}
+
+\item{.whole}{\code{FALSE} (default) gives the value. \code{TRUE} gives, for 'AGE', a stand-in with the sign and the whole years of the age (plus 0.5 when there is a fraction): \code{FLOOR()}, \code{INT()} and \code{CEIL()} of it equal those of the age. Translated code passes it for \code{FLOOR(YRDIF(start, end, 'AGE'))}, the age in completed years.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
