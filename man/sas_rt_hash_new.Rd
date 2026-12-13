@@ -14,7 +14,8 @@ sas_rt_hash_new(
 )
 }
 \description{
-\code{...}: the constructor arguments by tag (\code{dataset}, \code{ordered}, \code{hashexp});
+\code{...}: the constructor arguments by tag (\code{dataset}, \code{ordered}, \code{hashexp},
+\code{multidata});
 \code{.work}: WORK (for DATASET:); \code{.lengths}: the lengths of the character
 variables of that data set; \code{.load}: with data set options on DATASET:, a
 function that reads the data set with them applied; \code{.vars}: its variables
