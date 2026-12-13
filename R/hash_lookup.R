@@ -319,6 +319,19 @@ hash_lookup_form <- function(an) {
     hit || x$stmt %in% c("declare", "method")
   }
   data_all <- unique(unlist(lapply(tables, `[[`, "data"), use.names = FALSE))
+  # the variables a look-up sets are neither sum statement targets nor
+  # array elements (their values would come from the plans of those)
+  set_vars <- c(data_all, unlist(lapply(new_stmts, function(x) x$rc), use.names = FALSE))
+  sum_targets <- unlist(
+    lapply(new_stmts, function(x) {
+      stmt_collect(x, function(y) if (identical(y$stmt, "sum")) y$target$name)
+    }),
+    use.names = FALSE
+  )
+  arr_elems <- unlist(lapply(an$arrays, `[[`, "elems"), use.names = FALSE)
+  if (length(intersect(set_vars, c(sum_targets, arr_elems)))) {
+    return(NULL)
+  }
   for (k in seq_along(new_stmts)) {
     s <- new_stmts[[k]]
     if (identical(s$stmt, "hlookup")) {

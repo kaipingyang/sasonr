@@ -160,3 +160,88 @@ test_that("the look-up step takes time linear in its rows", {
   # linear: about 4; quadratic: about 16
   expect_lt(t2 / t1, 8)
 })
+
+test_that("several look-ups in one step: two objects, one return code, reads between", {
+  d <- hl_data()
+  d$grp <- data.frame(code = c("A", "C"), g = c("ga", "gc"), w = c(10, 30))
+  two <- function(body) {
+    paste(
+      "data out; if 0 then set lkp; if 0 then set grp;",
+      "if _n_ = 1 then do;",
+      "declare hash h(dataset: 'lkp');",
+      "h.definekey('code'); h.definedata('name', 'val'); h.definedone();",
+      "declare hash g2(dataset: 'grp');",
+      "g2.definekey('code'); g2.definedata('g', 'w'); g2.definedone();",
+      "end;",
+      "set drv;",
+      body,
+      "run;"
+    )
+  }
+  for (body in c(
+    paste(
+      "rc = h.find(); if rc ne 0 then call missing(name, val);",
+      "r1 = rc;",
+      "rc = g2.find(); if rc ne 0 then call missing(g, w);",
+      "s = val + w;"
+    ),
+    paste(
+      "if h.find() ne 0 then call missing(name, val);",
+      "if g2.find() ne 0 then call missing(g, w);",
+      "rc = h.check(); k1 = rc; rc = g2.check();"
+    ),
+    paste(
+      "if h.find() ne 0 then call missing(name, val); v1 = val;",
+      "code = 'C';",
+      "if h.find() ne 0 then call missing(name, val);",
+      "if g2.find() ne 0 then call missing(g, w);"
+    )
+  )) {
+    expect_same_as_rows(two(body), d)
+  }
+})
+
+test_that("the table is loaded once, with one read NOTE", {
+  d <- hl_data()
+  d$adsl <- data.frame(code = c("A", "B", "X"), t = 1:3)
+  d$drv <- d$drv[order(d$drv$code), ]
+  code <- paste(
+    "data out; if 0 then set lkp;",
+    "if _n_ = 1 then do; declare hash h(dataset: 'lkp');",
+    "h.definekey('code'); h.definedata('name', 'val'); h.definedone(); end;",
+    "merge drv(in=a) adsl; by code; if a;",
+    "if h.find() ne 0 then call missing(name, val); run;"
+  )
+  r <- expect_same_as_rows(code, d, level = "L2")
+  log <- gsub("\\s+", " ", paste(as.character(sas_log(r, echo = FALSE)), collapse = " "))
+  expect_identical(lengths(gregexpr("data set WORK.LKP.", log, fixed = TRUE)), 1L)
+})
+
+test_that("data variables carried or set by other plans keep the look-up row by row", {
+  d <- hl_data()
+  l3 <- c(
+    # retained by IF 0 THEN SET, a miss keeps the last hit
+    hl_step("rc = h.find();"),
+    # RETAIN
+    hl_step("rc = h.find();", before = "length name $8 val 8; retain val;"),
+    # a data variable also on the data set SET reads
+    paste(
+      "data out; length name $8;",
+      "if _n_ = 1 then do; declare hash h(dataset: 'lkp');",
+      "h.definekey('code'); h.definedata('name'); h.definedone(); end;",
+      "set lkp(keep=code name rename=(code=c0)); code = c0; rc = h.find(); run;"
+    ),
+    # an array element and a sum statement
+    hl_step(
+      "array a{*} val; if h.find() ne 0 then call missing(name, val);",
+      before = "length name $8 val 8;"
+    ),
+    hl_step("if h.find() ne 0 then call missing(name, val); val + 1;"),
+    # a FIND inside IF or DO
+    hl_step("if x > 2 then rc = h.find();", before = "length name $8 val 8;"),
+    hl_step("if x > 2 then do; rc = h.find(); end;", before = "length name $8 val 8;")
+  )
+  for (code in l3) {
+    expect_same_as_rows(code, d, level = "L3")
+  }
+})

@@ -838,7 +838,8 @@ sas_rt_hash_table <- function(
 #' @export
 #' @keywords internal
 sas_rt_hash_ready <- function(df, h) {
-  if (!h$always && nrow(df) == 0L) {
+  # loaded once (the DECLARE of the first row): no second load or read NOTE
+  if (h$loaded || (!h$always && nrow(df) == 0L)) {
     return(df)
   }
   line <- h$line
