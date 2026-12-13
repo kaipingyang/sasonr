@@ -159,9 +159,11 @@ report_listing_render <- function(m, ls, ps, line = NULL) {
   }
   lines <- render_cell_lines(m)
   grid <- matrix("", nr, nc)
+  # `j` is recycled to the length of `t`: a heading cell pads all its lines
   pad <- function(t, wd, j) {
     n <- nchar(t)
-    ifelse(j == "l", paste0(t, strrep(" ", wd - n)), paste0(strrep(" ", wd - n), t))
+    left <- rep_len(j == "l", length(t))
+    ifelse(left, paste0(t, strrep(" ", wd - n)), paste0(strrep(" ", wd - n), t))
   }
   nh <- m$grid$nhead
   hd <- which(cl$part == "head")

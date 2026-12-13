@@ -1,5 +1,15 @@
 # sasonr (development version)
 
+* PROC REPORT: column headings with more than one line (split at `SPLIT=` or
+  broken at the column width) now print each line of each heading. Before,
+  every heading line repeated one segment and the headings of other columns
+  could be blank.
+
+* PROC REPORT: a COLUMN item that names a data set variable and is also a
+  statistic keyword (such as `N` or `MEAN`) now stops with an error unless a
+  DEFINE statement gives it the usage DISPLAY or ANALYSIS. Such an item is the
+  statistic, not the variable, and was printed as the variable.
+
 ## sasonr 0.1.1.9022
 
 * A `RETAIN` initial value of a variable read by `MERGE` with `BY` no longer

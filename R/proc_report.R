@@ -16,6 +16,17 @@
 
 report_stats <- c("n", "nmiss", "sum", "mean", "min", "max", "std", "var")
 report_usages <- c("display", "order", "group", "analysis")
+# The statistic keywords PROC REPORT accepts as COLUMN items.  A COLUMN item
+# with such a name is the statistic, not a data set variable of that name,
+# unless a DEFINE gives the item a usage; DISPLAY and ANALYSIS are covered.
+# fmt: skip
+report_stat_keywords <- c(
+  "n", "nmiss", "mean", "std", "stddev", "min", "max", "range", "sum", "uss",
+  "css", "stderr", "cv", "t", "prt", "probt", "var", "sumwgt", "pctn", "pctsum",
+  "median", "mode", "p1", "p5", "p10", "p20", "p25", "p30", "p40", "p50", "p60",
+  "p70", "p75", "p80", "p90", "p95", "p99", "q1", "q3", "qrange", "lclm",
+  "uclm", "clm", "kurtosis", "kurt", "skewness", "skew"
+)
 report_break_opts <- c("summarize", "ol", "ul", "dol", "dul", "skip", "suppress")
 
 # Parser ------------------------------------------------------------------------
@@ -277,6 +288,19 @@ report_step_spec <- function(step, meta, last) {
       paste0("a DEFINE for ", toupper(bad[1]), ", which is not in the COLUMN statement"),
       line
     )
+  }
+  for (k in which(cols$vars %in% report_stat_keywords)) {
+    d <- defs[match(cols$alias[k], dnames)][[1L]] %||% list()
+    if (!isTRUE(d$usage %in% c("display", "analysis"))) {
+      abort_unsupported(
+        paste0(
+          "a PROC REPORT COLUMN item ",
+          toupper(cols$vars[k]),
+          " that is both a statistic keyword and a data set variable, without DEFINE DISPLAY or ANALYSIS"
+        ),
+        cols$line
+      )
+    }
   }
   colwidth <- o$colwidth %||% 9L
   items <- lapply(seq_along(cols$vars), function(k) {

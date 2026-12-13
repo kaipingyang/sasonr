@@ -139,6 +139,46 @@ test_that("headings break at SPLIT= and at the column width", {
   )
 })
 
+test_that("multi-line headings stack per column, bottom-aligned", {
+  data <- "data a; length g $8 c1 c2 $12; input g $ c1 $ c2 $ n; datalines;
+A x y 1.5
+B xx yy 12
+;
+run;"
+  r <- report_run(paste(
+    data,
+    "proc report data=a nowd split='|';
+       column g c1 c2 n;
+       define g / display 'Group|Name';
+       define c1 / display 'One|(N=5)' width=10;
+       define c2 / display 'Two|Low|(N=6)' width=10;
+       define n / display 'Value';
+     run;"
+  ))
+  expect_identical(
+    report_lines(r),
+    c(
+      "                        Two",
+      "  Group     One         Low",
+      "  Name      (N=5)       (N=6)           Value",
+      "  A         x           y                 1.5",
+      "  B         xx          yy                 12"
+    )
+  )
+  r <- report_run(paste(
+    data,
+    "proc report data=a nowd;
+       column g n;
+       define g / display 'Group/Name';
+       define n / display 'Val/ue';
+     run;"
+  ))
+  expect_identical(
+    report_lines(r)[1:2],
+    c("  Group           Val", "  Name             ue")
+  )
+})
+
 test_that("the layout is a valid render model with listing-only rule rows", {
   df <- data.frame(g = c("b", "a", "b"), x = c(1, 2, 3))
   st <- sas_settings(linesize = 132L, center = FALSE)
@@ -177,6 +217,32 @@ test_that("outside R1 fails loud", {
       class = "sasonr_unsupported"
     )
   }
+})
+
+test_that("a variable named like a statistic keyword needs DEFINE DISPLAY or ANALYSIS", {
+  data <- "data a; input g $ n; datalines;
+A 1
+B 22
+;
+run;"
+  expect_error(
+    sas_run(paste(data, "proc report data=a nowd; column g n; run;")),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(paste(data, "proc report data=a nowd; column g n; define n / 'N'; run;")),
+    class = "sasonr_unsupported"
+  )
+  r <- report_run(paste(
+    data,
+    "proc report data=a nowd; column g n; define n / display; run;"
+  ))
+  expect_identical(report_lines(r)[3], "  B                22")
+  r <- report_run(paste(
+    data,
+    "proc report data=a nowd; column n; define n / analysis sum; run;"
+  ))
+  expect_identical(report_lines(r)[2], "         23")
 })
 
 test_that("the report is linear in the number of observations", {
