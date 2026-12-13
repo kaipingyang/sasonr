@@ -57,7 +57,7 @@ tab_listing_tables <- function(tables, ls) {
   }
   for (tb in tables) {
     by <- attr(tb, "by", exact = TRUE)
-    panels <- listing_base_tabulate(tb, ls)
+    panels <- tab_listing_render(layout_tabulate(tb, "listing"), ls)
     for (k in seq_along(panels)) {
       if (pages > 0L) {
         add(as.character(lst_page_break()), own = TRUE)
@@ -141,52 +141,20 @@ tab_listing_titles <- function(titles, r) {
   sas_rt_titles_once(titles, r$listing)
 }
 
-# The panels of one table: a list of character vectors (one per panel).
-listing_base_tabulate <- function(tb, ls, ps = NULL) {
-  fail <- function(what) abort_unsupported(paste0("the PROC TABULATE listing of ", what))
-  g <- tab_grid_parts(tb, fail)
-  header <- g$header
-  rh <- attr(tb, "row_header", exact = TRUE)
-  fmts <- attr(tb, "formats", exact = TRUE)
-  box <- g$box
-  misstext <- attr(tb, "misstext", exact = TRUE) %||% "."
-  page <- attr(tb, "page", exact = TRUE)
-  scols <- g$scols
-  nr <- g$nr
-  if (!is.null(box) && !identical(box$kind, "text")) {
-    fail("BOX= with a variable")
-  }
-  if (chr_any_wide(c(misstext, unlist(header$text), unlist(rh$text), box$value, page$text))) {
-    fail("text with characters outside ASCII")
-  }
-
-  # leaf widths and cell texts
-  widths <- tab_leaf_widths(tb, fail)
-  cell_text <- lapply(seq_along(scols), function(j) {
-    x <- tb[[scols[j]]]
-    vapply(
-      seq_len(nr),
-      function(i) {
-        w <- widths[j]
-        if (is.na(x[i])) {
-          if (nchar(misstext) <= w) {
-            return(formatC(misstext, width = w))
-          }
-          return(substr(misstext, 1L, w))
-        }
-        s <- sas_format(x[i], fmts[[j]][[i]])
-        if (nchar(s) != w) {
-          fail("a cell value that is not as wide as its format")
-        }
-        s
-      },
-      ""
-    )
-  })
+# The panels of one table, from its render model (layout_tabulate(tb,
+# "listing")): a list of character vectors (one per panel).
+tab_listing_render <- function(m, ls) {
+  fail <- tab_layout_fail("listing")
+  cells <- m$cells
+  k <- m$grid$nrowhead
+  nh <- m$grid$nhead
+  widths <- m$cols$lst_width[m$cols$role == "stat"]
+  text <- render_cell_lines(m)
+  kind <- unname(c(head = "center", box = "box", rowhead = "left", body = "raw")[cells$part])
+  bottom <- cells$valign == "b"
 
   # row titles
-  has_rows <- g$has_rows
-  k <- g$k
+  has_rows <- k > 0L
   rts <- if (has_rows) ls %/% 4L else 0L
   rt_w <- integer()
   if (has_rows) {
@@ -197,182 +165,54 @@ listing_base_tabulate <- function(tb, ls, ps = NULL) {
 
   # panels
   avail <- ls - (if (has_rows) rts else 1L)
-  panels <- list()
-  cur <- integer()
+  # the panel of each column (preallocated; columns split in one pass)
   used <- 0L
-  for (j in seq_along(scols)) {
+  pid <- integer(length(widths))
+  p <- 1L
+  for (j in seq_along(widths)) {
     if (widths[j] + 1L > avail) {
       fail("a column wider than the line")
     }
     if (used + widths[j] + 1L > avail) {
-      panels <- c(panels, list(cur))
-      cur <- integer()
+      p <- p + 1L
       used <- 0L
     }
-    cur <- c(cur, j)
+    pid[j] <- p
     used <- used + widths[j] + 1L
   }
-  panels <- c(panels, list(cur))
+  panels <- if (length(widths)) unname(split(seq_along(widths), pid)) else list(integer())
   if (length(panels) > 1L) {
-    if (!is.null(box)) fail("several panels with a BOX= text")
+    if (!is.na(m$box)) fail("several panels with a BOX= text")
   }
 
+  # a panel holds the row-title cells and the cells over its leaves lo..hi,
+  # cut to them
+  lc0 <- cells$c0 - k
+  lc1 <- cells$c1 - k
+  rt <- cells$c1 <= k
   lapply(panels, function(pj) {
+    lo <- pj[1L]
+    hi <- pj[length(pj)]
+    keep <- rt | (lc1 >= lo & lc0 <= hi)
     # a panel in which some heading row starts no cell: SAS lays the heading
     # of that panel out again with fewer rows, which is not supported
-    if (length(panels) > 1L && g$nh > 0L) {
-      starts <- g$hlev[vapply(
-        seq_len(nrow(g$header)),
-        function(h) length(intersect(g$hleaf[[h]], pj)) > 0L,
-        logical(1)
-      )]
-      if (!all(seq_len(g$nh) %in% starts)) {
+    if (length(panels) > 1L && nh > 0L) {
+      starts <- cells$r0[keep & cells$part == "head"]
+      if (!all(seq_len(nh) %in% starts)) {
         fail("a panel whose heading would have fewer rows than the table")
       }
     }
-    cells <- tab_grid(g, pj, function(j, i) cell_text[[j]][i], if (is.null(box)) "" else box$value)
-    tab_draw(
-      cells,
-      g$nrow,
-      c(rt_w, widths[pj]),
-      fail,
-      if (is.null(page)) NULL else paste(page$text, collapse = " ")
+    pc <- list(
+      r0 = cells$r0[keep],
+      r1 = cells$r1[keep],
+      c0 = ifelse(rt, cells$c0, k + pmax(lc0, lo) - lo + 1L)[keep],
+      c1 = ifelse(rt, cells$c1, k + pmin(lc1, hi) - lo + 1L)[keep],
+      text = text[keep],
+      kind = kind[keep],
+      bottom = bottom[keep]
     )
+    tab_draw(pc, nrow(m$rows), c(rt_w, widths[pj]), fail, if (length(m$caption)) m$caption)
   })
-}
-
-# The width of each leaf column: the width of its cell formats.
-tab_leaf_widths <- function(tb, fail) {
-  fmts <- attr(tb, "formats", exact = TRUE)
-  cols <- attr(tb, "cols", exact = TRUE)
-  scols <- cols$name[cols$role == "stat"]
-  widths <- vapply(
-    seq_along(scols),
-    function(j) {
-      w <- unique(vapply(fmts[[j]], function(f) as.integer(fmt_width(f, FALSE)), 1L))
-      if (length(w) != 1L || is.na(w)) {
-        fail("a column whose cell formats have different widths")
-      }
-      w
-    },
-    1L
-  )
-  if (any(widths < 1L)) {
-    fail("a column of width 0")
-  }
-  widths
-}
-
-# The logical grid of one table, shared by the listing and the HTML view:
-# the leaf columns, the column heading cells (level, rowspan, leaves), the
-# row-title columns, the class-variable heading row and the row-title cells.
-tab_grid_parts <- function(tb, fail) {
-  cols <- attr(tb, "cols", exact = TRUE)
-  header <- attr(tb, "header", exact = TRUE)
-  rh <- attr(tb, "row_header", exact = TRUE)
-  scols <- cols$name[cols$role == "stat"]
-  nr <- nrow(tb)
-  if (nr == 0L) {
-    fail("a table without body rows")
-  }
-  has_rows <- nrow(rh) > 0L
-  k <- if (has_rows) max(rh$col + rh$ncol - 1L) else 0L
-  # body logical rows: a class-variable heading row goes before the body row
-  # it heads (`head_at`, the body rows that have one)
-  heads <- rh[rh$heading, ]
-  levels <- rh[!rh$heading, ]
-  head_at <- sort(unique(heads$row))
-  for (r in head_at) {
-    hc <- heads$col[heads$row == r]
-    if (!setequal(hc, seq_len(k)) || anyDuplicated(hc)) {
-      fail("a class-variable heading row that does not cover every row-title column")
-    }
-  }
-  hlev <- header$level
-  hspan <- header$rowspan %||% rep(1L, nrow(header))
-  hleaf <- lapply(header$columns, function(cc) match(cc, scols))
-  for (l in hleaf) {
-    if (anyNA(l) || !identical(l, seq(min(l), max(l)))) {
-      fail("a heading over columns that are not adjacent")
-    }
-  }
-  nh <- if (nrow(header)) max(hlev + hspan - 1L) else 0L
-  list(
-    header = header,
-    hlev = hlev,
-    hspan = hspan,
-    hleaf = hleaf,
-    nh = nh,
-    scols = scols,
-    nr = nr,
-    has_rows = has_rows,
-    k = k,
-    heads = heads,
-    levels = levels,
-    head_at = head_at,
-    box = attr(tb, "box", exact = TRUE),
-    nrow = nh + length(head_at) + nr
-  )
-}
-
-# The cells of the leaves `pj` of grid `g`: rectangles on the logical rows
-# (r0..r1) and columns (c0..c1; the row-title columns first).  `align` names
-# the kind of cell: "center" a column heading, "box" the corner, "left" a row
-# title, "raw" a data cell whose text is `data_text(leaf, body row)`.
-tab_grid <- function(g, pj, data_text, box_text) {
-  k <- g$k
-  nh <- g$nh
-  np <- length(pj)
-  cells <- list()
-  add <- function(r0, r1, c0, c1, text, align, valign = "top") {
-    cells[[length(cells) + 1L]] <<- list(
-      r0 = r0,
-      r1 = r1,
-      c0 = c0,
-      c1 = c1,
-      text = text,
-      align = align,
-      valign = valign
-    )
-  }
-  # heading rows 1..nh
-  for (h in seq_len(nrow(g$header))) {
-    l <- intersect(g$hleaf[[h]], pj)
-    if (!length(l)) {
-      next
-    }
-    c0 <- k + match(min(l), pj)
-    c1 <- k + match(max(l), pj)
-    add(g$hlev[h], g$hlev[h] + g$hspan[h] - 1L, c0, c1, g$header$text[[h]], "center", "bottom")
-  }
-  if (nh > 0L && g$has_rows) {
-    add(1L, nh, 1L, k, box_text, "box")
-  }
-  # body rows
-  body <- function(i) nh + i + vapply(i, function(r) sum(g$head_at <= r), 1L)
-  heads <- g$heads
-  levels <- g$levels
-  for (z in seq_len(nrow(heads))) {
-    at <- body(heads$row[z]) - 1L
-    add(at, at, heads$col[z], heads$col[z], heads$text[[z]], "left")
-  }
-  for (z in seq_len(nrow(levels))) {
-    add(
-      body(levels$row[z]),
-      body(levels$row[z] + levels$nrow[z] - 1L),
-      levels$col[z],
-      levels$col[z] + levels$ncol[z] - 1L,
-      levels$text[[z]],
-      "left"
-    )
-  }
-  for (i in seq_len(g$nr)) {
-    top <- if (i %in% g$head_at) body(i) - 1L else body(i)
-    for (q in seq_len(np)) {
-      add(top, body(i), k + q, k + q, data_text(pj[q], i), "raw", "bottom")
-    }
-  }
-  cells
 }
 
 # Lines of the text of one cell, `w` characters wide.
@@ -446,68 +286,54 @@ tab_wrap <- function(text, w, fail, cut) {
   c(out, cur)
 }
 
-# Draw the cells (logical rows 1..nrow, columns of widths `cw`) on a canvas.
+# Draw the cells (column vectors r0, r1, c0, c1, text, kind, bottom; logical
+# rows 1..nrow, columns of widths `cw`; the cells cover the grid once) on a
+# canvas.
 tab_draw <- function(cells, nrow, cw, fail, page_line = NULL) {
   nc <- length(cw)
+  n <- length(cells$r0)
   owner <- matrix(0L, nrow, nc)
-  for (ci in seq_along(cells)) {
-    c <- cells[[ci]]
-    if (any(owner[c$r0:c$r1, c$c0:c$c1] != 0L)) {
-      fail("overlapping cells")
-    }
-    owner[c$r0:c$r1, c$c0:c$c1] <- ci
-  }
-  if (any(owner == 0L)) {
-    fail("a grid position without a cell")
-  }
+  p <- render_cell_positions(cells, nrow)
+  owner[p$pos] <- p$cell
   xs <- cumsum(c(2L, cw[-nc] + 1L))
   xe <- xs + cw - 1L
-  cell_w <- function(c) xe[c$c1] - xs[c$c0] + 1L
-  lines <- lapply(cells, function(c) tab_cell_lines(c$text, c$align, cell_w(c), fail))
+  lines <- lapply(seq_len(n), function(ci) {
+    tab_cell_lines(
+      cells$text[[ci]],
+      cells$kind[ci],
+      xe[cells$c1[ci]] - xs[cells$c0[ci]] + 1L,
+      fail
+    )
+  })
+  nl <- lengths(lines)
   # row heights: from the cells within one row; a cell over several rows
   # must fit the lines of its rows
-  h <- rep(1L, nrow)
-  for (ci in seq_along(cells)) {
-    c <- cells[[ci]]
-    if (c$r0 == c$r1) h[c$r0] <- max(h[c$r0], length(lines[[ci]]))
-  }
-  for (r in seq_len(nrow)) {
-    n <- vapply(
-      seq_along(cells),
-      function(ci) {
-        c <- cells[[ci]]
-        if (c$r0 == r && c$r1 == r && !identical(c$align, "box")) {
-          length(lines[[ci]])
-        } else {
-          NA_integer_
-        }
-      },
-      1L
-    )
-    n <- n[!is.na(n)]
-    if (length(unique(n)) > 1L) {
-      fail("a heading row whose headings wrap to different numbers of lines")
-    }
+  one <- cells$r0 == cells$r1
+  rows <- factor(cells$r0, levels = seq_len(nrow))
+  h <- vapply(split(nl[one], rows[one]), function(v) max(c(1L, v)), 1L, USE.NAMES = FALSE)
+  same <- one & cells$kind != "box"
+  if (any(vapply(split(nl[same], rows[same]), function(v) length(unique(v)) > 1L, TRUE))) {
+    fail("a heading row whose headings wrap to different numbers of lines")
   }
   ys <- cumsum(c(2L, h[-nrow] + 1L))
   ye <- ys + h - 1L
   W <- xe[nc] + 1L
   H <- ye[nrow] + 1L
   cv <- matrix(" ", H, W)
-  for (ci in seq_along(cells)) {
-    c <- cells[[ci]]
-    y0 <- ys[c$r0]
-    y1 <- ye[c$r1]
+  for (ci in seq_len(n)) {
+    y0 <- ys[cells$r0[ci]]
+    y1 <- ye[cells$r1[ci]]
     ln <- lines[[ci]]
     if (length(ln) > y1 - y0 + 1L) {
       fail("a cell text with more lines than its rows")
     }
-    if (length(ln) > 1L && c$r0 != c$r1 && !identical(c$align, "box")) {
+    if (length(ln) > 1L && cells$r0[ci] != cells$r1[ci] && cells$kind[ci] != "box") {
       fail("a wrapped heading over several heading rows")
     }
-    at <- if (identical(c$valign, "bottom")) y1 - length(ln) + 1L else y0
+    at <- if (cells$bottom[ci]) y1 - length(ln) + 1L else y0
+    x <- xs[cells$c0[ci]]:xe[cells$c1[ci]]
     for (q in seq_along(ln)) {
-      cv[at + q - 1L, xs[c$c0]:xe[c$c1]] <- strsplit(ln[q], "", fixed = TRUE)[[1]]
+      cv[at + q - 1L, x] <- strsplit(ln[q], "", fixed = TRUE)[[1]]
     }
   }
   cv[c(1L, H), ] <- "-"
@@ -538,88 +364,58 @@ tab_draw <- function(cells, nrow, cw, fail, page_line = NULL) {
   c(page_line, apply(cv, 1L, paste, collapse = ""))
 }
 
-# HTML template base.tabulate: the same logical grid as the listing, one
-# <th>/<td> per cell with `rowspan`/`colspan` over the grid rows and columns.
-# The column heading rows (with the corner cell) form <thead>; the
-# class-variable heading row and the body rows form <tbody>, a data cell of
-# the first body row spanning the class-variable heading row too.  The cell
-# text is not wrapped; numbers are the formatted values without the padding,
-# an empty cell is the MISSTEXT.  Not supported (fail loud): a heading longer
-# than its column, a MISSTEXT longer than its column (the text would be
-# broken into lines), a BOX= text in the corner cell and a class-variable
-# heading row below the first body row.  Row titles always
-# fit: the listing of the same table fails loud otherwise.
+# HTML template base.tabulate, from the render model (layout_tabulate(tb,
+# "html")): one <th>/<td> per cell with `rowspan`/`colspan` over the grid
+# rows and columns. The column heading rows (with the corner cell) form
+# <thead>; the class-variable heading row and the body rows form <tbody>, a
+# data cell of the first body row spanning the class-variable heading row
+# too. The cell text is not wrapped; numbers are the formatted values
+# without the padding, an empty cell is the MISSTEXT. Not supported (fail
+# loud): a heading longer than its column, a MISSTEXT longer than its column
+# (the text would be broken into lines), a BOX= text in the corner cell and
+# a class-variable heading row below the first body row (the last three in
+# the builder). Row titles always fit: the listing of the same table fails
+# loud otherwise.
 html_base_tabulate <- function(tb) {
-  fail <- function(what) abort_unsupported(paste0("the PROC TABULATE HTML output of ", what))
-  g <- tab_grid_parts(tb, fail)
-  if (any(g$head_at != 1L)) {
-    fail("a class-variable heading row inside the row dimension")
-  }
-  fmts <- attr(tb, "formats", exact = TRUE)
-  cstat <- attr(tb, "cell_stats", exact = TRUE)
-  fsrc <- attr(tb, "format_source", exact = TRUE)
-  misstext <- attr(tb, "misstext", exact = TRUE) %||% "."
-  page <- attr(tb, "page", exact = TRUE)
-  if (!is.null(g$box) && g$nh > 0L && g$has_rows) {
-    fail("a BOX= text")
-  }
-  widths <- tab_leaf_widths(tb, fail)
-  data_text <- function(j, i) {
-    v <- tb[[g$scols[j]]][i]
-    if (is.na(v)) {
-      if (nchar(misstext) > widths[j]) {
-        fail("a MISSTEXT longer than its column")
-      }
-      return(misstext)
-    }
-    trimws(sas_format(v, tab_html_format(fmts[[j]][[i]], cstat[[j]][i], fsrc[[j]][i], fail)))
-  }
-  cells <- tab_grid(g, seq_along(g$scols), data_text, "")
-  kinds <- c(center = "header", box = "header", left = "rowheader", raw = "data")
-  # column headings centred, the box centred in the middle, row headings on
-  # the left at the top, values on the right at the bottom
-  aligns <- c(center = "c", box = "c m", left = "l t", raw = "r b")
-  html_cells <- lapply(cells, function(cl) {
-    text <- paste(cl$text, collapse = " ")
-    if (identical(cl$align, "center")) {
-      leaves <- seq(cl$c0, cl$c1) - g$k
-      if (nchar(text) > sum(widths[leaves]) + length(leaves) - 1L) {
-        fail("a heading longer than its column")
-      }
-    }
-    c(
-      cl[c("r0", "r1", "c0", "c1")],
-      list(text = text, kind = kinds[[cl$align]], align = aligns[[cl$align]])
-    )
-  })
-  c(
-    if (!is.null(page)) {
-      paste0('<div class="sas-pagetext">', html_escape(paste(page$text, collapse = " ")), "</div>")
-    },
-    render_html_grid(
-      html_cells,
-      g$nrow,
-      g$nh,
-      paste0("Procedure ", attr(tb, "proc", exact = TRUE), ": ", attr(tb, "label", exact = TRUE))
-    )
-  )
+  tab_html_render(layout_tabulate(tb, "html"))
 }
 
-# The HTML format of a cell.  N and NMISS under the default format or the
-# PROC FORMAT= format print without decimals (12.2 -> 12., DOLLAR9.2 ->
-# DOLLAR9.); the listing keeps the decimals.  F= on a count cell and other
-# format names on a count cell are not supported.
-tab_html_format <- function(f, stat, src, fail) {
-  if (!stat %in% c("n", "nmiss")) {
-    return(f)
+tab_html_render <- function(m) {
+  fail <- tab_layout_fail("html")
+  cells <- m$cells
+  k <- m$grid$nrowhead
+  text <- vapply(render_cell_lines(m), paste, "", collapse = " ", USE.NAMES = FALSE)
+  head <- which(cells$part == "head")
+  if (length(head)) {
+    cs <- c(0L, cumsum(m$cols$lst_width[m$cols$role == "stat"]))
+    c0 <- cells$c0[head] - k
+    c1 <- cells$c1[head] - k
+    if (any(nchar(text[head]) > cs[c1 + 1L] - cs[c0] + c1 - c0)) {
+      fail("a heading longer than its column")
+    }
   }
-  if (identical(src, "f")) {
-    fail("an N or NMISS cell with F=")
-  }
-  if (!f$name %in% c("", "dollar")) {
-    fail(paste0("an N or NMISS cell with the format ", f$text))
-  }
-  f$d <- 0L
-  f$text <- paste0(toupper(f$name), f$w, ".")
-  f
+  # column headings centred, the box centred in the middle, row headings on
+  # the left at the top, values on the right at the bottom
+  part <- cells$part
+  kinds <- c(head = "header", box = "header", rowhead = "rowheader", body = "data")[part]
+  aligns <- c(head = "c", box = "c m", rowhead = "l t", body = "r b")[part]
+  c(
+    if (length(m$caption)) {
+      paste0('<div class="sas-pagetext">', html_escape(m$caption), "</div>")
+    },
+    render_html_grid(
+      html_grid_cells(
+        r0 = cells$r0,
+        r1 = cells$r1,
+        c0 = cells$c0,
+        c1 = cells$c1,
+        text = text,
+        kind = unname(kinds),
+        align = unname(aligns)
+      ),
+      nrow(m$rows),
+      m$grid$nhead,
+      m$label
+    )
+  )
 }

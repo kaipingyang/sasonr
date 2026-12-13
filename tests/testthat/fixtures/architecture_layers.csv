@@ -93,6 +93,7 @@ proc_sql_form.R,api
 format_factor.R,engine
 proc_tabulate.R,engine
 proc_tabulate_compute.R,engine
+proc_tabulate_layout.R,engine
 proc_tabulate_listing.R,engine
 proc_tabulate_output.R,engine
 proc_transpose.R,engine

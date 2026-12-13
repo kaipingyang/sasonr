@@ -448,7 +448,7 @@ rtf_write_document <- function(outputs, file) {
       body <- c(
         body,
         if (identical(tpl, "base.tabulate")) {
-          rtf_tabulate_table(tb, rtf_widths_override(tb))
+          rtf_tabulate_table(layout_tabulate(tb, "rtf"), rtf_widths_override(tb))
         } else {
           rtf_print_table(tb)
         }
@@ -468,65 +468,38 @@ rtf_write_document <- function(outputs, file) {
   invisible(file)
 }
 
-# The rows of one PROC TABULATE table (template base.tabulate), from the
-# logical grid the listing and the HTML view share (tab_grid()): a cell over
-# several leaf columns is one RTF cell whose \cellx is the right edge of its
-# last column; a cell over several grid rows is \clvmgf on its first row and
-# \clvmrg on the others.  Heading cells are
-# centred (the corner cell vertically centred), row titles left and top,
-# data right and bottom; a row has \keepn when it is a heading row, starts a
-# vertical merge that goes on in the next row, or is the second-to-last row.
-# The width of the data columns is not supported yet (fails loud).
-rtf_tabulate_table <- function(tb, widths = NULL) {
-  fail <- function(what) abort_unsupported(paste0("the PROC TABULATE ODS RTF output of ", what))
-  g <- tab_grid_parts(tb, fail)
-  page <- attr(tb, "page", exact = TRUE)
-  if (!is.null(attr(tb, "by", exact = TRUE))) {
-    fail("BY groups")
-  }
-  if (!is.null(g$box) && g$nh > 0L && g$has_rows) {
-    fail("a BOX= text")
-  }
-  fmts <- attr(tb, "formats", exact = TRUE)
-  cstat <- attr(tb, "cell_stats", exact = TRUE)
-  fsrc <- attr(tb, "format_source", exact = TRUE)
-  misstext <- attr(tb, "misstext", exact = TRUE) %||% "."
-  data_text <- function(j, i) {
-    v <- tb[[g$scols[j]]][i]
-    if (is.na(v)) {
-      return(misstext)
-    }
-    trimws(sas_format(v, tab_html_format(fmts[[j]][[i]], cstat[[j]][i], fsrc[[j]][i], fail)))
-  }
-  cells <- tab_grid(g, seq_along(g$scols), data_text, "")
-  ncol <- g$k + length(g$scols)
-  nrow <- g$nrow
+# The rows of one PROC TABULATE table, from its render model
+# (layout_tabulate(tb, "rtf")): a cell over several grid columns is one RTF
+# cell whose \cellx is the right edge of its last column; a cell over
+# several grid rows is \clvmgf on its first row and \clvmrg on the others.
+# Heading cells are centred (the corner cell vertically centred), row titles
+# left and top, data right and bottom; a row has \keepn when it is a heading
+# row, starts a vertical merge that goes on in the next row, or is the
+# second-to-last row. A table wider than one column group fails loud.
+rtf_tabulate_table <- function(m, widths = NULL) {
+  fail <- tab_layout_fail("rtf")
+  cells <- m$cells
+  nh <- m$grid$nhead
+  ncol <- nrow(m$cols)
+  nrow <- nrow(m$rows)
+  text <- vapply(render_cell_lines(m), paste, "", collapse = " ", USE.NAMES = FALSE)
   if (is.null(widths)) {
-    widths <- rtf_tabulate_widths(cells, ncol, fail)
+    widths <- rtf_tabulate_widths(cells, text, ncol, fail)
   }
   if (sum(widths) > rtf_one_group_max) {
     fail("a table that may be split into column groups")
   }
   xs <- cumsum(widths)
-  cover <- function(r, c) {
-    for (cl in cells) {
-      if (cl$r0 <= r && r <= cl$r1 && cl$c0 <= c && c <= cl$c1) return(cl)
-    }
-    NULL
-  }
-  keepn_row <- vapply(
-    seq_len(nrow),
-    function(r) {
-      r <= g$nh ||
-        r == nrow - 1L ||
-        any(vapply(cells, function(cl) cl$r0 == r && cl$r1 > r && cl$r0 > g$nh, logical(1)))
-    },
-    TRUE
-  )
+  owner <- matrix(0L, nrow, ncol)
+  p <- render_cell_positions(cells, nrow)
+  owner[p$pos] <- p$cell
+  rr <- seq_len(nrow)
+  keepn_row <- rr <= nh | rr == nrow - 1L | rr %in% cells$r0[cells$r1 > cells$r0 & cells$r0 > nh]
+  page <- length(m$caption) > 0L
   out <- character()
   # the page text: a heading row of one cell over the table, bottom border
   # only; the table below it has no top border
-  if (!is.null(page)) {
+  if (page) {
     out <- c(
       out,
       "\\trowd\\trkeep\\trhdr\\trql",
@@ -534,103 +507,87 @@ rtf_tabulate_table <- function(tb, widths = NULL) {
         "\\clbrdrb\\brdrs\\brdrw15\\brdrcf1\\cltxlrtb\\clvertalb\\clcbpat8\\clpadt60\\clpadft3\\clpadr60\\clpadfr3\\cellx",
         xs[ncol]
       ),
-      rtf_cell_par(rtf_escape(paste(page$text, collapse = " ")), TRUE, TRUE, "l"),
+      rtf_cell_par(rtf_escape(m$caption), TRUE, TRUE, "l"),
       "{\\row}"
     )
   }
-  for (r in seq_len(nrow)) {
-    header <- r <= g$nh
+  valigns <- c(t = "t", m = "c", b = "b")
+  for (r in rr) {
+    header <- r <= nh
     defs <- character()
     pars <- character()
     c <- 1L
     while (c <= ncol) {
-      cl <- cover(r, c)
-      if (is.null(cl)) {
-        fail("a grid position without a cell")
-      }
-      kind <- cl$align
-      start <- cl$r0 == r
-      merge <- if (cl$r1 > cl$r0) (if (start) "\\clvmgf" else "\\clvmrg") else ""
-      is_head <- kind %in% c("center", "box")
-      valign <- if (identical(kind, "box")) {
-        "c"
-      } else if (identical(kind, "left")) {
-        "t"
-      } else {
-        "b"
-      }
-      bg <- if (identical(kind, "raw")) 8 else 17
+      ci <- owner[r, c]
+      r0 <- cells$r0[ci]
+      r1 <- cells$r1[ci]
+      part <- cells$part[ci]
+      start <- r0 == r
+      merge <- if (r1 > r0) (if (start) "\\clvmgf" else "\\clvmrg") else ""
       defs <- c(
         defs,
         paste0(
-          if (cl$r0 == 1L && is.null(page)) "\\clbrdrt\\brdrs\\brdrw15\\brdrcf1",
+          if (r0 == 1L && !page) "\\clbrdrt\\brdrs\\brdrw15\\brdrcf1",
           "\\clbrdrb\\brdrs\\brdrw",
-          if (cl$r1 == nrow) 15 else 5,
+          if (r1 == nrow) 15 else 5,
           "\\brdrcf1",
           "\\clbrdrl\\brdrs\\brdrw",
-          if (cl$c0 == 1L) 15 else 5,
+          if (cells$c0[ci] == 1L) 15 else 5,
           "\\brdrcf1",
-          if (cl$c1 == ncol) "\\clbrdrr\\brdrs\\brdrw15\\brdrcf1",
+          if (cells$c1[ci] == ncol) "\\clbrdrr\\brdrs\\brdrw15\\brdrcf1",
           merge,
           "\\cltxlrtb\\clvertal",
-          valign,
+          valigns[[cells$valign[ci]]],
           "\\clcbpat",
-          bg,
+          if (identical(part, "body")) 8 else 17,
           "\\clpadt60\\clpadft3\\clpadr60\\clpadfr3\\cellx",
-          xs[cl$c1]
+          xs[cells$c1[ci]]
         )
       )
       if (!start) {
         pars <- c(pars, paste0("\\pard\\plain\\intbl", if (keepn_row[r]) "\\keepn", "{\\cell}"))
       } else {
-        text <- rtf_escape(paste(cl$text, collapse = " "))
-        bold <- !identical(kind, "raw")
-        align <- if (is_head) {
-          "c"
-        } else if (identical(kind, "left")) {
-          "l"
-        } else {
-          "r"
-        }
-        pars <- c(pars, rtf_cell_par(text, keepn_row[r], bold, align))
+        pars <- c(
+          pars,
+          rtf_cell_par(rtf_escape(text[ci]), keepn_row[r], !identical(part, "body"), cells$just[ci])
+        )
       }
-      c <- cl$c1 + 1L
+      c <- cells$c1[ci] + 1L
     }
     out <- c(out, paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trql"), defs, pars, "{\\row}")
   }
   out
 }
 
-# Column widths of a TABULATE table: the
-# same rule as PROC PRINT -- 125 + the widest cell of the column (data text
-# regular, headings and row titles bold, a heading by its widest word), +10
-# on the first column.  A cell over several columns that is wider than them
-# is not supported (fails loud).
-rtf_tabulate_widths <- function(cells, ncol, fail) {
-  cell_w <- function(cl) {
-    text <- paste(cl$text, collapse = " ")
+# Column widths of a TABULATE table: the same rule as PROC PRINT -- 125 +
+# the widest cell of the column (data text regular, headings and row titles
+# bold, a heading by its widest word), +10 on the first column. A cell over
+# several columns that is wider than them is not supported (fails loud).
+rtf_tabulate_widths <- function(cells, text, ncol, fail) {
+  cell_w <- function(i) {
     switch(
-      cl$align,
-      raw = rtf_text_width(text, bold = FALSE),
-      center = ,
-      box = rtf_heading_width(text),
-      rtf_text_width(text, bold = TRUE)
+      cells$part[i],
+      body = rtf_text_width(text[i], bold = FALSE),
+      head = ,
+      box = rtf_heading_width(text[i]),
+      rtf_text_width(text[i], bold = TRUE)
     )
   }
   w <- rep(0, ncol)
-  wide <- list()
-  for (cl in cells) {
-    if (cl$c0 == cl$c1) w[cl$c0] <- max(w[cl$c0], cell_w(cl)) else wide <- c(wide, list(cl))
+  wide <- integer()
+  for (i in seq_along(text)) {
+    c0 <- cells$c0[i]
+    if (c0 == cells$c1[i]) w[c0] <- max(w[c0], cell_w(i)) else wide <- c(wide, i)
   }
   widths <- 125 + w + c(10, rep(0, ncol - 1L))
   # a column heading over k columns: each of them is at least
   # 125 + floor(heading width / k) (a longer label widens them all evenly)
-  for (cl in wide) {
-    cols <- cl$c0:cl$c1
-    if (identical(cl$align, "center")) {
-      need <- 125 + floor(cell_w(cl) / length(cols)) + ifelse(cols == 1L, 10, 0)
+  for (i in wide) {
+    cols <- cells$c0[i]:cells$c1[i]
+    if (identical(cells$part[i], "head")) {
+      need <- 125 + floor(cell_w(i) / length(cols)) + ifelse(cols == 1L, 10, 0)
       widths[cols] <- pmax(widths[cols], need)
-    } else if (cell_w(cl) + 125 > sum(widths[cols])) {
+    } else if (cell_w(i) + 125 > sum(widths[cols])) {
       fail("a row title over several columns that is wider than them")
     }
   }

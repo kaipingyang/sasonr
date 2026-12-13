@@ -22,6 +22,11 @@
 # column `nline` of `cells` gives the number of lines of each cell (at least
 # 1; an empty cell is one line "").
 #
+# `caption` holds lines of text above the table (the TABULATE page
+# dimension), `label` the label of the table (the HTML summary), `box` the
+# BOX= text of a TABULATE table or NA (given even when the table has no
+# corner cell to hold it).
+#
 # Per-cell style overrides (STYLE=, CALL DEFINE) are kept once in the list
 # `styles`; the column `style` of `cells` holds an index into it (NA = no
 # override).
@@ -129,7 +134,10 @@ new_sasonr_render_table <- function(
   styles = list(),
   split = "none",
   notes = character(),
-  frame = "print"
+  frame = "print",
+  caption = character(),
+  label = "",
+  box = NA_character_
 ) {
   structure(
     list(
@@ -145,7 +153,10 @@ new_sasonr_render_table <- function(
       styles = styles,
       split = split,
       notes = as.character(notes),
-      frame = frame
+      frame = frame,
+      caption = as.character(caption),
+      label = label,
+      box = box
     ),
     class = "sasonr_render_table"
   )
@@ -313,6 +324,15 @@ validate_sasonr_render_table <- function(x) {
   }
   if (!is.character(x$notes) || anyNA(x$notes)) {
     render_bad(what, "`notes` must be a character vector")
+  }
+  if (!is.character(x$caption) || anyNA(x$caption)) {
+    render_bad(what, "`caption` must be a character vector")
+  }
+  if (!rlang::is_string(x$label)) {
+    render_bad(what, "`label` must be one string")
+  }
+  if (!is.character(x$box) || length(x$box) != 1L) {
+    render_bad(what, "`box` must be one string or NA")
   }
   invisible(x)
 }
