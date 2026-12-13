@@ -648,18 +648,27 @@ construct_fns <- c(
   "cvt_c2n"
 )
 
+# An unknown function: ERROR 68-185 at the name; PROC SQL writes "Function
+# F could not be located." without a position.
+an_unknown_fn <- function(e, st) {
+  if (identical(st$context, "sql")) {
+    abort_syntax(paste0("Function ", toupper(e$name), " could not be located."), e$line)
+  }
+  abort_syntax(
+    paste0(
+      "The function ",
+      toupper(e$name),
+      " is unknown, or cannot be accessed. (ERROR 68-185)"
+    ),
+    e$line,
+    e$col,
+    e$name
+  )
+}
+
 an_call <- function(e, st) {
   if (!isTRUE(e$construct) && e$name %in% construct_fns) {
-    abort_syntax(
-      paste0(
-        "The function ",
-        toupper(e$name),
-        " is unknown, or cannot be accessed. (ERROR 68-185)"
-      ),
-      e$line,
-      e$col,
-      e$name
-    )
+    an_unknown_fn(e, st)
   }
   lk <- lag_kind(e$name)
   # DIMn, LBOUNDn, HBOUNDn: the n-th dimension (also DIM(array, n))
@@ -800,16 +809,7 @@ an_call <- function(e, st) {
     spec <- fn_table[[e$name]]
     if (is.null(spec)) {
       if (!sas_known_function(e$name)) {
-        abort_syntax(
-          paste0(
-            "The function ",
-            toupper(e$name),
-            " is unknown, or cannot be accessed. (ERROR 68-185)"
-          ),
-          e$line,
-          e$col,
-          e$name
-        )
+        an_unknown_fn(e, st)
       }
       abort_unsupported(paste0("function ", toupper(e$name), "()"), e$line)
     }

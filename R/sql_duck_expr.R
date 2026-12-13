@@ -1613,7 +1613,13 @@ sql_duck_call <- function(e, cx) {
         sql_duck_uncov()
       }
       na_args <- lapply(args, need_num)
-      sql_duck_call_stats(name, na_args, all_bad)
+      r <- sql_duck_call_stats(name, na_args, all_bad)
+      # (the rows on which it returns a missing value write a NOTE: the
+      # transpiler counts them with the statement, sqt_run_checks())
+      if (!is.null(r$mc) && is.function(cx$note_site)) {
+        cx$note_site(e, r$mc)
+      }
+      r
     },
     upcase = {
       if (na != 1L) {
