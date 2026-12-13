@@ -14,7 +14,8 @@
   PROC COPY writes all the members it copies. Names and format names longer
   than 8 and a few numbers near the top of the range stop with an error.
 * Fixed: the largest number of a transport file is read as a number, not as
-  an infinity.
+  an infinity, and date, datetime and time variables of a transport file keep
+  their stored values.
 * Members written to a `.sas7bdat` library may now hold non-ASCII names,
   labels and values (written in UTF-8, the session encoding).
 
