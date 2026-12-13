@@ -492,7 +492,13 @@ ds_form_plan <- function(session, data, fn, .sas_src, set, merge, by, end, dow) 
   spec <- ds_form_spec(session, data, fn, .sas_src, set, merge, by, end, dow)
   code <- list(rlang::call2(ds_form_exec, quote(work), quote(.symtab), spec))
   if (spec$src) {
-    list(text = .sas_src$text, line = .sas_src$lines[1], code = code, echo = TRUE)
+    list(
+      text = .sas_src$text,
+      line = .sas_src$lines[1],
+      code = code,
+      echo = TRUE,
+      src = .sas_src
+    )
   } else {
     list(text = ds_form_skeleton(spec), line = 1L, code = code, echo = FALSE)
   }

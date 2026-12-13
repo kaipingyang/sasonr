@@ -545,6 +545,7 @@ new_engine <- function(session, level, execute) {
       pct = ses$pct_parts
     )
     eng$session$rt$place_nl <- NULL
+    eng$session$rt$place_lines <- NULL
     eng$chunk_no <- (eng$chunk_no %||% 0L) + 1L
     # the source of each character (macro.R code_sink(); err_macro_echo())
     eng$chunk_text <- text

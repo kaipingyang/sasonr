@@ -13,6 +13,10 @@
   element stores the value with that element's length, and an element used
   as a value has the length of the longest element. A `$ length` in the
   `ARRAY` statement applies only to the elements that have no length yet.
+* `sas_src()` has the arguments `col` and `places`: the program columns of a
+  step's text, so a script from `sas_script()` writes the NOTE places of
+  `sas_run()` for a step that starts after other text on its line and on
+  lines with macro variable references.
 * `YRDIF()` with the `'ACT/ACT'` basis now runs for dates in different
   years: the days in 365-day years over 365 plus the days in 366-day years
   over 366.

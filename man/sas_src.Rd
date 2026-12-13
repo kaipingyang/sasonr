@@ -4,12 +4,23 @@
 \alias{sas_src}
 \title{The SAS source of a step}
 \usage{
-sas_src(lines, text)
+sas_src(lines, text, col = 1L, places = NULL)
 }
 \arguments{
 \item{lines}{Integer program line numbers of the step.}
 
 \item{text}{The SAS text of the step (after macro resolution).}
+
+\item{col}{The column of the first character of \code{text} in its program
+line (a step that starts after other text on that line): the columns of
+the NOTE places on that line count from there.}
+
+\item{places}{The program columns of the text on lines with macro
+references, for the NOTE places there: groups of four whole numbers
+(line, first and last column in \code{text}, the number added to give the
+program column); \verb{(line, 0, 0, n)} says that the line and the \code{n}
+lines after it have no column that is program text. A NOTE place on such a line outside these runs stops
+with an "unsupported" error.}
 }
 \value{
 A \code{sas_src} object.
@@ -21,4 +32,5 @@ runs the same computation; the log then echoes a SAS form of the call.
 }
 \examples{
 sas_src(8:10, "proc sort data=adsl out=bysubj;\n  by descending age;\nrun;")
+sas_src(4L, "data a; a = .; x = 1 + a; run;", col = 21L)
 }
