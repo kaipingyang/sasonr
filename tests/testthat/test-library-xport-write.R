@@ -150,3 +150,15 @@ test_that("a .sas7bdat member keeps non-ASCII names, labels and values", {
   expect_identical(attr(h$c, "label"), "\u6807\u7b7e")
   expect_identical(sub(" +$", "", r$work$back$c), "\u4e2d\u6587")
 })
+
+test_that("date and datetime variables keep their stored numbers", {
+  skip_without_xpt_writer()
+  f <- withr::local_tempfile(fileext = ".xpt")
+  r <- sas_run(paste0(
+    xport_lib(f),
+    "data xo.dt; d = 0; t = 1.5; format d date9. t datetime20.; run;\n",
+    "data back; set xo.dt; run;\n"
+  ))
+  expect_identical(r$work$back$D, 0)
+  expect_identical(r$work$back$T, 1.5)
+})

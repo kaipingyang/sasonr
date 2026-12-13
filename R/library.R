@@ -269,6 +269,13 @@ lib_read_xpt <- function(path, ref, mem, line) {
       line
     )
   }
+  # haven converts date, datetime and time variables by their format: their
+  # stored numbers are read from a copy without formats
+  d <- as.data.frame(haven::read_xpt(path, n_max = 0L))
+  if (any(vapply(d, function(x) inherits(x, c("Date", "POSIXct", "difftime")), NA))) {
+    path <- xpt_unformatted_copy(path)
+    on.exit(unlink(path), add = TRUE)
+  }
   d <- as.data.frame(haven::read_xpt(path))
   # special missing values (.A-.Z, ._) arrive as tagged NA
   d[] <- lapply(d, haven_tagged_missing)
