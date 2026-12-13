@@ -10,6 +10,68 @@
             template ad_adsl.R of pharmaverse/admiral (Apache License 2.0).
 ----------------------------------------------------------------------------*/
 
+/*----------------------------------------------------------------------------
+  Utility macros
+----------------------------------------------------------------------------*/
+
+/* %dtc2dt: ISO 8601 date (YYYY-MM-DD, YYYY-MM or YYYY) to a SAS date.
+     DTC=    character variable with the ISO 8601 date (or datetime)
+     DT=     numeric variable that receives the date
+     IMPUTE= NONE  : partial dates stay missing
+             FIRST : a missing day (month) is imputed with the first one
+     FLAG=   optional imputation flag variable: D (day) or M (month)
+   The generated code starts with IF, so it may follow an ELSE. */
+%macro dtc2dt(dtc=, dt=, impute=NONE, flag=);
+  if length(&dtc) >= 10 then &dt = input(substr(&dtc, 1, 10), yymmdd10.);
+  %if %upcase(&impute) = FIRST %then %do;
+  else if length(&dtc) = 7 then do;
+    &dt = input(cats(&dtc, '-01'), yymmdd10.);
+    %if %length(&flag) %then &flag = 'D';;
+  end;
+  else if length(&dtc) = 4 then do;
+    &dt = input(cats(&dtc, '-01-01'), yymmdd10.);
+    %if %length(&flag) %then &flag = 'M';;
+  end;
+  %end;
+%mend dtc2dt;
+
+/* %dtc2dtm: ISO 8601 datetime to a SAS datetime, for complete dates only.
+     DTC=  character variable with the ISO 8601 datetime
+     DTM=  numeric variable that receives the datetime
+     TMF=  time imputation flag variable: H (hour) or M (minute); seconds
+           are not collected, so their imputation is not flagged
+     TIME= FIRST : missing time parts are imputed with 00
+           LAST  : missing time parts are imputed with 23:59:59 */
+%macro dtc2dtm(dtc=, dtm=, tmf=, time=FIRST);
+  %local hh mi ss;
+  %if %upcase(&time) = LAST %then %do;
+    %let hh = 23;
+    %let mi = 59;
+    %let ss = 59;
+  %end;
+  %else %do;
+    %let hh = 0;
+    %let mi = 0;
+    %let ss = 0;
+  %end;
+  if length(&dtc) >= 10 then do;
+    _date = input(substr(&dtc, 1, 10), yymmdd10.);
+    if length(&dtc) >= 19 then _time = input(substr(&dtc, 12, 8), time8.);
+    else if length(&dtc) = 16 then _time = input(substr(&dtc, 12, 5), time5.) + &ss;
+    else if length(&dtc) = 13 then do;
+      _time = hms(input(substr(&dtc, 12, 2), 2.), &mi, &ss);
+      &tmf = 'M';
+    end;
+    else do;
+      _time = hms(&hh, &mi, &ss);
+      &tmf = 'H';
+    end;
+    if not missing(_date) then &dtm = dhms(_date, 0, 0, _time);
+    else &tmf = ' ';
+  end;
+  drop _date _time;
+%mend dtc2dtm;
+
 /* Exposure records that count as treatment: a positive dose, or a zero
    dose of placebo */
 %let trtcond = (exdose > 0 or (exdose = 0 and index(extrt, 'PLACEBO') > 0));
@@ -20,47 +82,8 @@
 data ex_ext;
   set ex;
   length exsttmf exentmf $1;
-  /* exstdtc -> exstdtm: a missing time is imputed with 00:00:00;
-     exsttmf is the highest imputed component (H, M or S) */
-  if length(exstdtc) >= 10 then do;
-    _date = input(substr(exstdtc, 1, 10), yymmdd10.);
-    if length(exstdtc) >= 19 then _time = input(substr(exstdtc, 12, 8), time8.);
-    else if length(exstdtc) = 16 then do;
-      _time = input(substr(exstdtc, 12, 5), time5.) + 0;
-      exsttmf = 'S';
-    end;
-    else if length(exstdtc) = 13 then do;
-      _time = input(substr(exstdtc, 12, 2), 2.) * 3600 + 0 * 60 + 0;
-      exsttmf = 'M';
-    end;
-    else do;
-      _time = 0;
-      exsttmf = 'H';
-    end;
-    if not missing(_date) then exstdtm = dhms(_date, 0, 0, _time);
-    else exsttmf = ' ';
-  end;
-  /* exendtc -> exendtm: a missing time is imputed with 23:59:59;
-     exentmf is the highest imputed component (H, M or S) */
-  if length(exendtc) >= 10 then do;
-    _date = input(substr(exendtc, 1, 10), yymmdd10.);
-    if length(exendtc) >= 19 then _time = input(substr(exendtc, 12, 8), time8.);
-    else if length(exendtc) = 16 then do;
-      _time = input(substr(exendtc, 12, 5), time5.) + 59;
-      exentmf = 'S';
-    end;
-    else if length(exendtc) = 13 then do;
-      _time = input(substr(exendtc, 12, 2), 2.) * 3600 + 59 * 60 + 59;
-      exentmf = 'M';
-    end;
-    else do;
-      _time = hms(23, 59, 59);
-      exentmf = 'H';
-    end;
-    if not missing(_date) then exendtm = dhms(_date, 0, 0, _time);
-    else exentmf = ' ';
-  end;
-  drop _date _time;
+  %dtc2dtm(dtc=exstdtc, dtm=exstdtm, tmf=exsttmf, time=FIRST)
+  %dtc2dtm(dtc=exendtc, dtm=exendtm, tmf=exentmf, time=LAST)
   format exstdtm exendtm datetime20.;
 run;
 
@@ -90,20 +113,12 @@ data ex_end;
   rename exendtm = trtedtm exentmf = trtetmf;
 run;
 
-/* Safety population: subjects with at least one treatment record */
-proc sql;
-  create table saf as
-    select distinct studyid, usubjid
-      from ex
-      where &trtcond;
-quit;
-
 /*----------------------------------------------------------------------------
   Disposition dates and end-of-study status
 ----------------------------------------------------------------------------*/
 data ds_ext;
   set ds;
-  if length(dsstdtc) >= 10 then dsstdt = input(substr(dsstdtc, 1, 10), yymmdd10.);
+  %dtc2dt(dtc=dsstdtc, dt=dsstdt)
   format dsstdt date9.;
 run;
 
@@ -174,22 +189,30 @@ proc sort data=dm out=dm_s;
   by studyid usubjid;
 run;
 
-proc sort data=saf;
-  by studyid usubjid;
-run;
-
 data adsl1;
   merge dm_s(in=in_dm drop=domain)
         ex_start ex_end ds_dates
         ds_eos(in=in_eos)
-        dth_src
-        saf(in=in_saf);
+        dth_src;
   by studyid usubjid;
   if in_dm;
+
+  /* Safety population: subjects with at least one treatment record */
+  if _n_ = 1 then do;
+    declare hash saf(dataset: "ex(keep=usubjid exdose extrt where=(&trtcond))");
+    saf.definekey('usubjid');
+    saf.definedone();
+  end;
 
   length trt01p trt01a $40 saffl $1 dthdtf $1;
   trt01p = arm;
   trt01a = actarm;
+
+  /* Age in completed years at the reference start date; DM AGE is kept
+     when the birth date is not complete */
+  %dtc2dt(dtc=brthdtc, dt=_brthdt)
+  %dtc2dt(dtc=rfstdtc, dt=_rfstdt)
+  if nmiss(_brthdt, _rfstdt) = 0 then age = floor(yrdif(_brthdt, _rfstdt, 'AGE'));
 
   trtsdt = datepart(trtsdtm);
   trtedt = datepart(trtedtm);
@@ -201,15 +224,7 @@ data adsl1;
   if not in_eos then eosstt = 'ONGOING';
 
   /* death date, a partial date imputed with the first day (month) */
-  if length(dthdtc) >= 10 then dthdt = input(substr(dthdtc, 1, 10), yymmdd10.);
-  else if length(dthdtc) = 7 then do;
-    dthdt = input(cats(dthdtc, '-01'), yymmdd10.);
-    dthdtf = 'D';
-  end;
-  else if length(dthdtc) = 4 then do;
-    dthdt = input(cats(dthdtc, '-01-01'), yymmdd10.);
-    dthdtf = 'M';
-  end;
+  %dtc2dt(dtc=dthdtc, dt=dthdt, impute=FIRST, flag=dthdtf)
 
   if nmiss(dthdt, trtsdt) = 0 then do;
     dthady = dthdt - trtsdt;
@@ -217,8 +232,9 @@ data adsl1;
   end;
   if nmiss(dthdt, trtedt) = 0 then lddtheld = dthdt - trtedt;
 
-  saffl = ifc(in_saf, 'Y', 'N');
+  saffl = ifc(saf.check() = 0, 'Y', 'N');
 
+  drop _brthdt _rfstdt;
   format trtsdt trtedt dthdt date9.;
 run;
 
@@ -232,9 +248,7 @@ data alive;
       lb(keep=studyid usubjid lbdtc rename=(lbdtc=dtc))
       adsl1(keep=studyid usubjid trtedt where=(not missing(trtedt)));
   if not missing(trtedt) then alvdt = trtedt;
-  else if length(dtc) >= 10 then alvdt = input(substr(dtc, 1, 10), yymmdd10.);
-  else if length(dtc) = 7 then alvdt = input(cats(dtc, '-01'), yymmdd10.);
-  else if length(dtc) = 4 then alvdt = input(cats(dtc, '-01-01'), yymmdd10.);
+  else %dtc2dt(dtc=dtc, dt=alvdt, impute=FIRST)
   if not missing(alvdt);
   keep studyid usubjid alvdt;
 run;
@@ -260,16 +274,21 @@ data adsl2;
 
   if race = 'WHITE' then racegr1 = 'White';
   else if not missing(race) then racegr1 = 'Non-white';
-  else racegr1 = 'Missing';
 
-  if missing(age) then agegr1 = 'Missing';
+  if missing(age) then agegr1 = ' ';
   else if age < 18 then agegr1 = '<18';
   else if age <= 64 then agegr1 = '18-64';
   else agegr1 = '>64';
 
   if country in ('CAN', 'USA') then region1 = 'NA';
   else if not missing(country) then region1 = 'RoW';
-  else region1 = 'Missing';
+
+  /* a grouping without a value is 'Missing' */
+  array grp{*} racegr1 agegr1 region1;
+  do _i = 1 to dim(grp);
+    if missing(grp{_i}) then grp{_i} = 'Missing';
+  end;
+  drop _i;
 
   if not missing(lddtheld) then do;
     if lddtheld <= 30 then lddthgr1 = '<= 30';

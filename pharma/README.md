@@ -17,8 +17,8 @@ from the R packages that publish them.
 | Role | Repository | Data sets | Version | Licence |
 |---|---|---|---|---|
 | SDTM input | [pharmaverse/pharmaversesdtm](https://github.com/pharmaverse/pharmaversesdtm) | `dm`, `ds`, `ex`, `ae`, `lb` | 1.6.0 | Apache License 2.0 |
-| Reference | [pharmaverse/pharmaverseadam](https://github.com/pharmaverse/pharmaverseadam) | `adsl` | 1.4.0 | Apache License 2.0 |
-| Derivation rules | [pharmaverse/admiral](https://github.com/pharmaverse/admiral) | template `ad_adsl.R` | 1.1.1 | Apache License 2.0 |
+| Reference | [pharmaverse/pharmaverseadam](https://github.com/pharmaverse/pharmaverseadam) | `adsl`, `adae` | 1.4.0 | Apache License 2.0 |
+| Derivation rules | [pharmaverse/admiral](https://github.com/pharmaverse/admiral) | templates `ad_adsl.R`, `ad_adae.R` | 1.5.0 | Apache License 2.0 |
 
 The SDTM data sets are those of the CDISC pilot study (CDISCPILOT01) as
 published in pharmaversesdtm. The reference is the reference data set
@@ -30,6 +30,7 @@ derivation rules of the admiral templates; no admiral file is copied.
 | Folder | Data set | Program | Comparison |
 |---|---|---|---|
 | `adsl/` | ADSL, subject level | `adsl.sas` | `compare.R` |
+| `adae/` | ADAE, adverse events (reads ADSL) | `adae.sas` | `compare.R` |
 
 ## Running an example
 
@@ -42,12 +43,15 @@ install.packages(c("pharmaversesdtm", "pharmaverseadam"))
 
 ```sh
 Rscript pharma/adsl/compare.R
+Rscript pharma/adae/compare.R
 ```
 
 `compare.R` reads the SDTM data sets, passes them to `sas_run()` as WORK
 data sets, and compares the resulting `ADSL` with the reference:
 
-- rows matched on `USUBJID`;
+- rows matched on the keys of the reference (`USUBJID` for ADSL;
+  `STUDYID`, `USUBJID` and `AESEQ` for ADAE; `adae/compare.R` runs
+  `adsl.sas` first, in the same session);
 - column names and order;
 - for each column the type (character or numeric) and the values;
 - variable labels.
