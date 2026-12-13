@@ -2299,6 +2299,21 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
       an3$stmts <- sp
       alt <- try_form(an3, "IF-THEN DO blocks of assignments as one IF per assignment")
     }
+    hl <- if (is.null(alt)) hash_lookup_form(an)
+    if (!is.null(hl)) {
+      alt <- try_form(hl, "read-only hash look-ups as keyed matches")
+      sp <- if (is.null(alt)) split_if_do(hl)
+      if (!is.null(sp)) {
+        hl$stmts <- sp
+        alt <- try_form(
+          hl,
+          c(
+            "read-only hash look-ups as keyed matches",
+            "IF-THEN DO blocks of assignments as one IF per assignment"
+          )
+        )
+      }
+    }
     if (!is.null(alt)) {
       an <- alt$an
       cls <- alt$cls

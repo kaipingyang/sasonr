@@ -185,6 +185,14 @@ dsir_facts <- function(ir, an) {
         ptype = character(),
         name_spec = rlang::zap()
       )),
+      # a look-up reads its keys and sets its return code; FIND sets the data
+      # variables (to missing on a miss in form A, else they keep their value)
+      hlookup = {
+        s <- i$stmt
+        ev$uses <- c(s$keys, if (!isTRUE(s$missing)) s$data)
+        ev$kills <- c(s$rc, if (isTRUE(s$missing)) s$data)
+        ev$may <- if (!isTRUE(s$missing)) s$data else character()
+      },
       call = {
         ev$uses <- unique(vctrs::list_unchop(
           lapply(i$args, reads),

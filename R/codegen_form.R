@@ -40,6 +40,9 @@ ds_form_translate <- function(an, step, cx, header) {
   if (length(cx$puts)) {
     return(no("PUT statements write to the log"))
   }
+  if (length(an$hlookups)) {
+    return(no("a hash object look-up"))
+  }
   if (length(an$hash_outputs)) {
     return(no("a hash object writes a data set"))
   }

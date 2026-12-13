@@ -405,6 +405,8 @@ dsir_lower <- function(an) {
         targets = list()
       ),
       method = emit("call", s, routine = "method", args = list(s$call), targets = list()),
+      # a read-only hash look-up (hash_lookup_form())
+      hlookup = emit("hlookup", s),
       "if" = {
         loop <- cur_loop(ctx)
         then_b <- new_block(loop)

@@ -770,3 +770,155 @@ sas_rt_hash_rc <- function(h) h$rc
 sas_rt_hash_num_items <- function(h) {
   as.numeric(if (isTRUE(h$multi)) h$n_items else hash_size(h))
 }
+
+# Read-only look-ups of vectorised steps (hash_lookup_form()) --------------
+
+# The code of each key: character values without trailing blanks, numbers
+# exactly (-0 as 0), missing values by their kind (`.` and `.A` differ);
+# several keys joined (hash_val_code() of the row-by-row objects, vectorised).
+hash_codes <- function(cols) {
+  one <- function(x) {
+    if (is.character(x)) {
+      return(paste0("c", sub(" +$", "", x)))
+    }
+    x <- as.double(x)
+    out <- character(length(x))
+    na <- is.na(x)
+    out[na] <- paste0("m", sas_miss_code(x[na]))
+    v <- x[!na]
+    v[v == 0] <- 0
+    out[!na] <- paste0("n", sprintf("%a", v))
+    out
+  }
+  codes <- lapply(cols, one)
+  if (length(codes) == 1L) codes[[1L]] else do.call(paste, c(codes, sep = "\x1f"))
+}
+
+#' A hash object's table for vectorised look-ups (DECLARE HASH with DATASET:)
+#'
+#' `work`: WORK; `dataset`: the data set; `keys`, `data`: the key and data
+#' variables; `types`: their PDV types (`"char"`, `"num"`), by name; `lens`:
+#' the PDV lengths of the character ones; `ds_lens`: the lengths of the
+#' character variables in the data set; `always`: the DECLARE runs before the
+#' step's first read (the table is loaded also when the step reads no row).
+#' Loaded by sas_rt_hash_ready().
+#' @export
+#' @keywords internal
+sas_rt_hash_table <- function(
+  work,
+  dataset,
+  keys,
+  data,
+  types,
+  lens = NULL,
+  ds_lens = NULL,
+  always = FALSE,
+  .line = NULL
+) {
+  h <- new.env(parent = emptyenv())
+  h$work <- work
+  h$dataset <- dataset
+  h$keys <- keys
+  h$data <- data
+  h$types <- types
+  h$lens <- lens
+  h$ds_lens <- ds_lens
+  h$always <- always
+  h$line <- .line
+  h$loaded <- FALSE
+  h$code <- character()
+  h$cols <- list()
+  h
+}
+
+#' Load hash table `h` (the DECLARE block of the first row) and return `df`
+#'
+#' `df`: the rows the step reads; a table whose DECLARE comes after the read
+#' is not loaded when there is none.
+#' @export
+#' @keywords internal
+sas_rt_hash_ready <- function(df, h) {
+  if (!h$always && nrow(df) == 0L) {
+    return(df)
+  }
+  line <- h$line
+  d <- h$work[[h$dataset]]
+  if (is.null(d)) {
+    abort_unsupported(
+      paste0("DATASET: of a data set that does not exist (", toupper(h$dataset), ")"),
+      line
+    )
+  }
+  vars <- unique(c(h$keys, h$data))
+  nms <- tolower(names(d))
+  miss <- setdiff(vars, nms)
+  if (length(miss)) {
+    abort_unsupported(paste0("DATASET: without the variable ", toupper(miss[1])), line)
+  }
+  cols <- lapply(stats::setNames(vars, vars), function(v) d[[match(v, nms)]])
+  for (v in vars) {
+    char <- identical(h$types[[v]], "char")
+    if (char != is.character(cols[[v]])) {
+      abort_unsupported(
+        paste0("DATASET: variable ", toupper(v), " of another type than in the PDV"),
+        line
+      )
+    }
+    if (char) {
+      lp <- h$lens[[v]]
+      ld <- h$ds_lens[[v]]
+      if (!identical(as.integer(ld), as.integer(lp))) cols[[v]] <- sas_as_char(cols[[v]], lp)
+    }
+  }
+  h$code <- hash_codes(cols[h$keys])
+  h$cols <- cols[h$data]
+  h$loaded <- TRUE
+  sas_rt_note_read(d, h$dataset)
+  rt <- rt_diag()
+  rt$reads[[length(rt$reads)]]$hash <- TRUE
+  df
+}
+
+#' Look the rows up in hash table `h`: the row of the table of each key (NA
+#' where it is not there)
+#'
+#' `keys`: the values of the key variables, in the order of DEFINEKEY.
+#' @export
+#' @keywords internal
+sas_rt_hash_lookup <- function(h, keys) {
+  if (!h$loaded) {
+    if (!length(keys[[1L]])) {
+      return(integer())
+    }
+    abort_unsupported("a hash object look-up before its DECLARE ran", h$line)
+  }
+  match(hash_codes(keys), h$code)
+}
+
+#' The return code of FIND or CHECK for the rows of a look-up
+#' @export
+#' @keywords internal
+sas_rt_hash_found_rc <- function(at) ifelse(is.na(at), hash_rc_missing_key, 0)
+
+#' The value of data variable `var` after FIND: the table's value where the
+#' key was found, `prior` elsewhere (missing without it)
+#' @export
+#' @keywords internal
+sas_rt_hash_value <- function(h, var, at, prior = NULL) {
+  if (!h$loaded) {
+    # (no row was read)
+    return(prior %||% if (identical(h$types[[var]], "char")) character() else numeric())
+  }
+  x <- h$cols[[var]][at]
+  miss <- is.na(at)
+  if (is.null(prior)) {
+    if (identical(h$types[[var]], "char")) {
+      x[miss] <- strrep(" ", h$lens[[var]])
+    } else {
+      x[miss] <- NA_real_
+    }
+    return(x)
+  }
+  x[miss] <- prior[miss]
+  x
+}

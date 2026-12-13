@@ -1146,6 +1146,11 @@ log_step_close <- function(eng, kind, tr = NULL, env = NULL, stopped = FALSE, no
       compile = log_emit_lines(eng, tr$compile_notes, phase = "compile", notes = notes),
       run = {
         log_boundary(eng)
+        # the data sets hash objects loaded: their NOTEs come when
+        # DEFINEDONE loads them, before what the step writes later
+        if (notes) {
+          log_emit_reads(eng, tr, hash = TRUE)
+        }
         log_emit_buffer(eng, env$.log)
       },
       input.new_line = if (isTRUE(rt$flow_note)) {
@@ -1195,9 +1200,17 @@ log_step_end_mark <- function(eng, n0) {
 # The observations read from each input data set.  PROC SORT reports no
 # observations read from an empty data set; PROC PRINT reports an empty one
 # as "No observations".  A MERGE with repeats of BY values in more than one
-# data set says so first.
-log_emit_reads <- function(eng, tr) {
+# data set says so first.  `hash = TRUE`: only the data sets hash objects
+# loaded (written where the step's own output starts), else only the others.
+log_emit_reads <- function(eng, tr, hash = FALSE) {
   rt <- rt_diag()
+  is_hash <- vapply(rt$reads, function(r) isTRUE(r$hash), NA)
+  if (hash) {
+    for (r in rt$reads[is_hash]) {
+      if (!isTRUE(r$skip)) log_emit_read(eng, r, FALSE)
+    }
+    return(invisible())
+  }
   if (isTRUE(rt$merge_repeats)) {
     # a STOP statement before or inside the repeated BY group leaves the NOTE
     # out; a STOP after it is not known, so any STOP fails loud
@@ -1214,43 +1227,44 @@ log_emit_reads <- function(eng, tr) {
     rt$reads <- list()
   }
   print <- identical(tr$reasons, "PROC PRINT") || isTRUE(rt$no_obs_note)
-  # the data sets a hash object loaded come first
-  hash_first <- order(!vapply(rt$reads, function(r) isTRUE(r$hash), NA))
-  for (r in rt$reads[hash_first]) {
-    if (isTRUE(r$skip)) {
-      next
-    }
-    nm <- toupper(r$name)
-    if (print && r$n == 0) {
-      log_emit(eng, id = "ds.no_obs", name = nm, phase = "step_end")
-    } else if (print && identical(r$nvar, 0L)) {
-      log_emit(eng, id = "ds.no_vars", name = nm, phase = "step_end")
-    } else if (grepl(".", nm, fixed = TRUE)) {
-      # a member of a library: its two-level name
-      if (is.null(r$where)) {
-        log_emit(eng, id = "ds.read_lib", nobs = r$n, name = nm, phase = "step_end")
-      } else {
-        log_emit(
-          eng,
-          id = "ds.read_where_lib",
-          nobs = r$n,
-          name = nm,
-          where = r$where,
-          phase = "step_end"
-        )
-      }
-    } else if (is.null(r$where)) {
-      log_emit(eng, id = "ds.read", nobs = r$n, name = nm, phase = "step_end")
+  for (r in rt$reads) {
+    if (!isTRUE(r$skip) && !isTRUE(r$hash)) log_emit_read(eng, r, print)
+  }
+  invisible()
+}
+
+# The NOTE of one read entry `r` (`print`: PROC PRINT's wording).
+log_emit_read <- function(eng, r, print) {
+  nm <- toupper(r$name)
+  if (print && r$n == 0) {
+    log_emit(eng, id = "ds.no_obs", name = nm, phase = "step_end")
+  } else if (print && identical(r$nvar, 0L)) {
+    log_emit(eng, id = "ds.no_vars", name = nm, phase = "step_end")
+  } else if (grepl(".", nm, fixed = TRUE)) {
+    # a member of a library: its two-level name
+    if (is.null(r$where)) {
+      log_emit(eng, id = "ds.read_lib", nobs = r$n, name = nm, phase = "step_end")
     } else {
       log_emit(
         eng,
-        id = "ds.read_where",
+        id = "ds.read_where_lib",
         nobs = r$n,
         name = nm,
         where = r$where,
         phase = "step_end"
       )
     }
+  } else if (is.null(r$where)) {
+    log_emit(eng, id = "ds.read", nobs = r$n, name = nm, phase = "step_end")
+  } else {
+    log_emit(
+      eng,
+      id = "ds.read_where",
+      nobs = r$n,
+      name = nm,
+      where = r$where,
+      phase = "step_end"
+    )
   }
   invisible()
 }

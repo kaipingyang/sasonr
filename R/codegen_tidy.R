@@ -1561,6 +1561,11 @@ gen_vec_step <- function(an) {
   for (k in seq_along(cx$stages)) {
     cx$stages[[k]]$input <- TRUE
   }
+  # the tables of the hash look-ups, loaded where the first row would run
+  # their DECLARE (hash_lookup_form())
+  for (t in an$hlookups) {
+    add_stage(cx, "raw", rlang::call2("sas_rt_hash_ready", hl_sym(t$obj)))
+  }
   snap <- isTRUE(an$output_pattern$snap)
   if (snap) {
     # OUTPUT statements write the output columns where they stand: the
@@ -1594,11 +1599,60 @@ gen_vec_step <- function(an) {
 
   c(
     if (snap) list(snap_new_item(an)),
+    lapply(an$hlookups, hl_table_item, an = an),
     list(render_pipeline(".df", source_item(an), cx$stages)),
     vec_put_item(cx),
     vec_output_item(an)
   ) |>
     structure(cx = cx)
+}
+
+# Hash look-ups (hash_lookup_form()) ---------------------------------------
+
+hl_sym <- function(obj) rlang::sym(paste0(".h_", obj))
+
+# `.h_<obj> <- sas_rt_hash_table(...)`: the table of a look-up, before the
+# pipeline (sas_rt_hash_ready() loads it).
+hl_table_item <- function(t, an) {
+  vars <- unique(c(t$keys, t$data))
+  infs <- an$info[vars]
+  types <- vapply(infs, `[[`, "", "type")
+  ch <- vars[types == "char"]
+  m <- an$meta[[t$dataset]]
+  ds_ch <- intersect(ch, Filter(function(v) identical(m$type[[v]], "char"), m$vars))
+  args <- list(
+    quote(work),
+    t$dataset,
+    keys = cg_val(t$keys),
+    data = cg_val(t$data),
+    types = cg_call("c", as.list(stats::setNames(types, vars))),
+    lens = cg_call("c", stats::setNames(lapply(infs[ch], function(i) as.integer(i$len)), ch)),
+    ds_lens = cg_call("c", stats::setNames(lapply(m$len[ds_ch], as.integer), ds_ch)),
+    always = isTRUE(t$always),
+    .line = as.integer(t$line)
+  )
+  cgi_assign(hl_sym(t$obj), cgi(rlang::call2("sas_rt_hash_table", !!!args)))
+}
+
+# The mutate items of one look-up: the table row of each key (`.hl_<obj>`),
+# the return code, the data variables.
+hlookup_items <- function(s, cx) {
+  h <- hl_sym(s$obj)
+  at <- rlang::sym(paste0(".hl_", s$obj))
+  keys <- cg_call("list", rlang::syms(s$keys))
+  items <- list(rlang::call2("sas_rt_hash_lookup", h, keys))
+  names(items) <- as.character(at)
+  if (!is.null(s$rc)) {
+    items[[s$rc]] <- rlang::call2("sas_rt_hash_found_rc", at)
+  }
+  for (v in s$data) {
+    items[[v]] <- if (isTRUE(s$missing)) {
+      rlang::call2("sas_rt_hash_value", h, v, at)
+    } else {
+      rlang::call2("sas_rt_hash_value", h, v, at, rlang::sym(v))
+    }
+  }
+  c(items, stats::setNames(list(NULL), as.character(at)))
 }
 
 # `.snap <- sas_rt_snap_new(<output columns>)`: the rows the OUTPUT
@@ -2125,6 +2179,7 @@ gen_vec_stmt <- function(s, guard, cx) {
       cg_call("sas_rt_snap", c(list(quote(.snap)), if (!is.null(guard)) list(guard)))
     ),
     select = gen_vec_select(s, guard, cx),
+    hlookup = add_stage(cx, "mutate", hlookup_items(s, cx)),
     put = {
       g <- if (is.null(guard)) {
         quote(rep(TRUE, nrow(.df)))

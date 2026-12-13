@@ -1,5 +1,29 @@
 # sasonr (development version)
 
+* A DATA step that looks values up in a hash object loaded with `DATASET:`
+  no longer runs row by row. The common look-up
+
+  ```sas
+  if 0 then set param_lookup;
+  if _n_ = 1 then do;
+    declare hash par(dataset: 'param_lookup');
+    par.definekey('lbtestcd');
+    par.definedata('paramcd', 'param');
+    par.definedone();
+  end;
+  set lb;
+  if par.find() ne 0 then call missing(paramcd, param);
+  ```
+
+  runs as one keyed match over all rows. This also covers
+  `rc = h.find(); if rc ne 0 then call missing(...);`, `rc = h.check();`,
+  and `rc = h.find();` when the data variables are not retained. Results and
+  the log are unchanged.
+
+* The NOTE about the observations a hash object read with `DATASET:` now
+  comes before the step's other end-of-step NOTEs, such as "Missing values
+  were generated": the data set is read when `DEFINEDONE` runs.
+
 ## sasonr 0.1.1.9020
 
 * DATA steps that assign under `IF ... THEN`, `ELSE IF`, `SELECT` or

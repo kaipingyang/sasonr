@@ -306,6 +306,8 @@ uninit_vars <- function(an) {
     ptype = character(),
     name_spec = rlang::zap()
   )
+  # (the variables of the readers a hash look-up form dropped)
+  inputs <- c(inputs, an$hl_inputs)
   in_arrays <- vctrs::list_unchop(
     lapply(an$arrays, `[[`, "elems"),
     ptype = character(),
@@ -326,6 +328,7 @@ stmt_assigns_all_own <- function(s) {
     sum = s$target$name,
     substr_assign = s$var,
     do = s$var,
+    hlookup = c(s$rc, s$data),
     call = c(
       vctrs::list_unchop(
         lapply(s$targets, function(t) if (t$node == "var") t$name),

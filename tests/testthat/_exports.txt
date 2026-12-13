@@ -318,6 +318,11 @@ internal sas_rt_first
 internal sas_rt_ge
 internal sas_rt_gt
 internal sas_rt_hash_call
+internal sas_rt_hash_found_rc
+internal sas_rt_hash_lookup
+internal sas_rt_hash_ready
+internal sas_rt_hash_table
+internal sas_rt_hash_value
 internal sas_rt_hash_new
 internal sas_rt_hash_num_items
 internal sas_rt_hash_rc

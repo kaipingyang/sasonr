@@ -108,6 +108,9 @@ stmt_exprs <- function(s) {
     call = s$args,
     declare = lapply(s$args, `[[`, "value"),
     method = list(s$call),
+    hlookup = lapply(c(s$keys, if (!isTRUE(s$missing)) s$data), function(v) {
+      list(node = "var", name = v)
+    }),
     list()
   )
 }
@@ -195,6 +198,7 @@ stmt_assigns_own <- function(s) {
       ptype = character(),
       name_spec = rlang::zap()
     ),
+    hlookup = c(s$rc, s$data),
     NULL
   )
 }
