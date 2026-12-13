@@ -90,6 +90,9 @@ proc_means_grouped.R,engine
 proc_print.R,engine
 proc_print_form.R,engine
 proc_print_layout.R,engine
+proc_report.R,engine
+proc_report_compute.R,engine
+proc_report_layout.R,engine
 proc_registry.R,engine
 proc_result.R,engine
 proc_form.R,engine

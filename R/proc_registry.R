@@ -156,6 +156,18 @@ proc_registry <- list(
     )
   )
 )
+# PROC REPORT R1: the listing of one report; no procedure title
+proc_registry$report <- list(
+  compute = function(d, spec, settings) report_compute(d, spec, settings),
+  templates = c(Report = "base.report"),
+  proctitle = FALSE,
+  listing = function(tables, settings) report_listing_tables(tables, settings),
+  form = list(
+    step_spec = function(step, meta, last) report_step_spec(step, meta, last),
+    outputs = function(spec) report_form_outputs(spec),
+    run_warnings = TRUE
+  )
+)
 proc_registry_alias <- c(summary = "means")
 
 proc_registry_key <- function(name) {
@@ -460,6 +472,7 @@ listing_templates <- list(
   base.summary = function(tb, ls, ps) listing_base_summary(tb, ls),
   base.tabulate = function(tb, ls, ps) tab_listing_tables(list(tb), ls),
   base.print = function(tb, ls, ps) listing_base_print(tb, ls),
+  base.report = function(tb, ls, ps) listing_base_report(tb, ls, ps),
   compare.datasets = function(tb, ls, ps) compare_render(tb, ls, ps),
   compare.empty = function(tb, ls, ps) character()
 )
