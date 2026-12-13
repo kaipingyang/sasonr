@@ -2143,6 +2143,14 @@ gen_row_step <- function(an) {
             descending = cg_val(r$by_spec$descending),
             !!!c(
               if (identical(r$updatemode, "nomissingcheck")) list(missing = TRUE),
+              # the order of the iterations of a duplicate master observation
+              # is not known: fail loud where it shows
+              if (
+                has_stmt(an$stmts, "output") ||
+                  any(startsWith(an$uses, "first.") | startsWith(an$uses, "last."))
+              ) {
+                list(strict_dups = TRUE)
+              },
               list(line = as.integer(r$line))
             )
           )

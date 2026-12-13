@@ -359,7 +359,7 @@ sas_rt_iter_end <- function(st, status = "ok", output = FALSE) {
   if (!is.null(st$inf)) {
     sas_rt_input_iter_end(st$inf)
   }
-  if (output && (status == "ok" || status == "return")) {
+  if (output && (status == "ok" || status == "return") && !update_holds(st$readers)) {
     for (b in st$bufs) {
       out_write(b, pdv)
     }
@@ -378,6 +378,17 @@ sas_rt_iter_end <- function(st, status = "ok", output = FALSE) {
   }
   sas_rt_loop_unread(st$why)
   TRUE
+}
+
+# Does an UPDATE reader hold back the implicit OUTPUT of this iteration (not
+# the last iteration of its BY group)?
+update_holds <- function(readers) {
+  for (r in readers) {
+    if (isTRUE(r$hold)) {
+      return(TRUE)
+    }
+  }
+  FALSE
 }
 
 #' Write the PDV to output data sets `k` (OUTPUT; all of them by default)
@@ -508,6 +519,8 @@ sas_rt_set_next <- function(r, pdv) {
     if (is.null(r$fast)) read_obs(pdv, r$cols, r$vars, p) else r$fast(pdv, p)
   } else {
     pdv_set(pdv, r$rows[[p]])
+    # UPDATE: the implicit OUTPUT writes only the last iteration of a BY group
+    if (!is.null(r$wr)) r$hold <- !r$wr[[p]]
   }
   r$read <- TRUE
   invisible(pdv)
@@ -680,15 +693,28 @@ df_rows <- function(df) {
 
 #' An UPDATE statement's reader: the observations of the step
 #'
-#' Per BY group, the first master observation with the transaction
-#' observations of the group applied in order, then the group's other master
-#' observations unchanged; a BY group only in the transaction data set starts
-#' from missing values. A missing value in a transaction does not
-#' replace a value (`missing = TRUE`: UPDATEMODE=NOMISSINGCHECK, it does);
-#' the special missing values .A-.Z do; `._` is not supported.
+#' One DATA step iteration per transaction observation: the first one of a BY
+#' group is applied to the group's first master observation, each later one
+#' to the result of the one before; a BY group without transactions is one
+#' iteration of its master observation, a BY group only in the transaction
+#' data set starts from missing values. The implicit OUTPUT writes only the
+#' last iteration of a BY group (`r$hold` is set on the others); an OUTPUT
+#' statement writes every iteration. The group's other master observations
+#' follow unchanged, one iteration each (`strict_dups`: fail loud instead).
+#' A missing value in a transaction does not replace a value (`missing =
+#' TRUE`: UPDATEMODE=NOMISSINGCHECK, it does); the special missing values
+#' .A-.Z do; `._` is not supported. The FIRST. and LAST. flags of the BY
+#' variables follow the iterations.
 #' @export
 #' @keywords internal
-sas_rt_update_reader <- function(dfs, by, descending, missing = FALSE, line = NULL) {
+sas_rt_update_reader <- function(
+  dfs,
+  by,
+  descending,
+  missing = FALSE,
+  strict_dups = FALSE,
+  line = NULL
+) {
   plan <- sas_rt_merge_plan(dfs, by, descending)
   rows_m <- df_rows(dfs[[1]])
   rows_t <- df_rows(dfs[[2]])
@@ -719,24 +745,64 @@ sas_rt_update_reader <- function(dfs, by, descending, missing = FALSE, line = NU
     cur
   }
   grp <- cumsum(plan$.new)
-  out <- list()
-  for (g in unique(grp)) {
-    sub <- plan[grp == g, ]
+  groups <- unique(grp)
+  # per BY group: its iterations (a list of rows) and which one is written by
+  # the implicit OUTPUT
+  out <- vector("list", length(groups))
+  wr <- vector("list", length(groups))
+  for (gi in seq_along(groups)) {
+    sub <- plan[grp == groups[gi], ]
     mi <- stats::na.omit(sub$.r1)
     ti <- stats::na.omit(sub$.r2)
-    first <- if (length(mi)) utils::modifyList(proto, rows_m[[mi[1]]]) else proto
-    for (j in ti) {
-      first <- apply_trans(first, rows_t[[j]])
+    cur <- if (length(mi)) utils::modifyList(proto, rows_m[[mi[1]]]) else proto
+    its <- vector("list", max(1L, length(ti)))
+    if (!length(ti)) {
+      its[[1L]] <- cur
     }
-    out[[length(out) + 1L]] <- first
-    for (j in mi[-1]) {
-      out[[length(out) + 1L]] <- utils::modifyList(proto, rows_m[[j]])
+    for (j in seq_along(ti)) {
+      cur <- apply_trans(cur, rows_t[[ti[j]]])
+      its[[j]] <- cur
+    }
+    w <- c(rep(FALSE, length(its) - 1L), TRUE)
+    if (length(mi) > 1L) {
+      if (strict_dups) {
+        abort_unsupported(
+          "UPDATE with duplicate BY values in the master data set and an OUTPUT statement or FIRST./LAST. variables",
+          line
+        )
+      }
+      its <- c(its, lapply(mi[-1], function(j) utils::modifyList(proto, rows_m[[j]])))
+      w <- c(w, rep(TRUE, length(mi) - 1L))
+    }
+    out[[gi]] <- its
+    wr[[gi]] <- w
+  }
+  rows <- unlist(out, recursive = FALSE)
+  if (is.null(rows)) {
+    rows <- list()
+  }
+  n <- length(rows)
+  # FIRST. and LAST. of each BY variable over the iterations
+  if (n && length(by)) {
+    chg <- rep(FALSE, n)
+    for (k in seq_along(by)) {
+      key <- vctrs::list_unchop(lapply(rows, `[[`, by[k]))
+      chg <- chg | c(TRUE, !vctrs::vec_equal(key[-1], key[-n], na_equal = TRUE))
+      chg_next <- c(chg[-1], TRUE)
+      fl <- as.numeric(chg)
+      ll <- as.numeric(chg_next)
+      for (i in seq_len(n)) {
+        rows[[i]][[paste0("first.", by[k])]] <- fl[i]
+        rows[[i]][[paste0("last.", by[k])]] <- ll[i]
+      }
     }
   }
   r <- new.env(parent = emptyenv())
   r$kind <- "update"
-  r$rows <- out
-  r$n <- length(out)
+  r$rows <- rows
+  r$wr <- unlist(wr) %||% logical()
+  r$hold <- FALSE
+  r$n <- n
   r$p <- 0L
   r$read <- FALSE
   r$line <- line
