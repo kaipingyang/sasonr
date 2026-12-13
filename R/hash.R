@@ -19,10 +19,19 @@ hash_rc_remove_missing <- 160032
 #'
 #' `...`: the constructor arguments by tag (`dataset`, `ordered`, `hashexp`);
 #' `.work`: WORK (for DATASET:); `.lengths`: the lengths of the character
-#' variables of that data set; `.line`: the program line.
+#' variables of that data set; `.load`: with data set options on DATASET:, a
+#' function that reads the data set with them applied; `.vars`: its variables
+#' then; `.line`: the program line.
 #' @export
 #' @keywords internal
-sas_rt_hash_new <- function(..., .work = NULL, .lengths = NULL, .line = NULL) {
+sas_rt_hash_new <- function(
+  ...,
+  .work = NULL,
+  .lengths = NULL,
+  .load = NULL,
+  .vars = NULL,
+  .line = NULL
+) {
   args <- list(...)
   line <- .line
   known <- c("dataset", "ordered", "hashexp")
@@ -54,6 +63,8 @@ sas_rt_hash_new <- function(..., .work = NULL, .lengths = NULL, .line = NULL) {
   h$dataset <- args$dataset
   h$work <- .work
   h$lengths <- .lengths
+  h$load <- .load
+  h$vars <- .vars
   h
 }
 
@@ -228,7 +239,7 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
         if (!tolower(trimws(args[[1]]$value)) %in% c("y", "yes") || is.null(h$dataset)) {
           abort_unsupported("DEFINEDATA(ALL:) without DATASET: or other than 'YES'", line)
         }
-        h$data <- c(h$data, tolower(names(h$work[[tolower(trimws(h$dataset))]])))
+        h$data <- c(h$data, h$vars %||% tolower(names(h$work[[tolower(trimws(h$dataset))]])))
       } else {
         h$data <- c(h$data, hash_names(args, method, line))
       }
@@ -364,10 +375,14 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
 # it has in the PDV (no WARNING).
 hash_load <- function(h, pdv, line) {
   ds <- trimws(h$dataset)
-  if (!grepl("^[A-Za-z_][A-Za-z0-9_]*$", ds)) {
+  # with data set options: read with them applied (and its read NOTE)
+  d <- if (!is.null(h$load)) {
+    h$load()
+  } else if (!grepl("^[A-Za-z_][A-Za-z0-9_]*$", ds)) {
     abort_unsupported(paste0("DATASET: '", ds, "' (a libref or data set options)"), line)
+  } else {
+    h$work[[tolower(ds)]]
   }
-  d <- h$work[[tolower(ds)]]
   if (is.null(d)) {
     abort_unsupported(
       paste0("DATASET: of a data set that does not exist (", toupper(ds), ")"),
@@ -408,7 +423,9 @@ hash_load <- function(h, pdv, line) {
   }
   # its read NOTE comes before those of the step's SET and MERGE data sets
   # (the readers' counts skip it)
-  sas_rt_note_read(d, tolower(ds))
+  if (is.null(h$load)) {
+    sas_rt_note_read(d, tolower(ds))
+  }
   rt <- rt_diag()
   rt$reads[[length(rt$reads)]]$hash <- TRUE
   invisible()

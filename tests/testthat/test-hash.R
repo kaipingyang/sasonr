@@ -230,3 +230,60 @@ run;"
   # one search after the two ADDs; REPLACE of a key keeps the set of keys
   expect_identical(n_search, 1L)
 })
+
+test_that("DATASET: with data set options loads the data set as SET reads it", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  ex <- "data ex; input usubjid $ exdose exstdtc :$10.; datalines;
+s1 0 2020-01-01
+s1 10 2020-01-08
+s2 20 2020-02-01
+s3 0 2020-03-01
+;
+data dm; input usubjid $; datalines;
+s1
+s2
+s3
+;
+"
+  # WHERE= before the first entry of a key is kept
+  r <- sas_run(paste0(
+    ex,
+    "data a; if 0 then set ex(keep=usubjid exdose);
+  if _n_ = 1 then do;
+    declare hash h(dataset: 'ex(where=(exdose > 0))');
+    h.definekey('usubjid'); h.definedata('exdose'); h.definedone();
+  end;
+  set dm; if h.find() ne 0 then exdose = .; run;"
+  ))
+  expect_identical(r$work$a$exdose, c(10, 20, NA))
+  m <- as.character(sas_log(r, echo = FALSE))
+  expect_true(any(grepl(
+    "There were 2 observations read from the data set WORK.EX.",
+    m,
+    fixed = TRUE
+  )))
+  expect_true(any(grepl("WHERE exdose>0;", m, fixed = TRUE)))
+  # KEEP=, RENAME= and a WHERE= on the new name; OBS= counts after WHERE=
+  r <- sas_run(paste0(
+    ex,
+    "data a; length usubjid $8 st $10;
+  if _n_ = 1 then do;
+    declare hash h(dataset: 'ex(keep=usubjid exstdtc exdose rename=(exstdtc=st exdose=d) where=(d > 0) obs=1)');
+    h.definekey('usubjid'); h.definedata('st'); h.definedone(); call missing(st);
+  end;
+  set dm; rc = h.find(); run;"
+  ))
+  expect_identical(r$work$a$st, c("2020-01-08", "", ""))
+  # other options and a WHERE= on a name the options remove fail loud
+  for (o in c("in=x", "where=(exdose > 0) keep=usubjid")) {
+    expect_error(
+      sas_run(paste0(
+        ex,
+        "data a; length usubjid $8; declare hash h(dataset: 'ex(",
+        o,
+        ")'); h.definekey('usubjid'); h.definedone(); run;"
+      )),
+      class = "sasonr_unsupported"
+    )
+  }
+})

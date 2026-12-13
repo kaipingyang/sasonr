@@ -2638,6 +2638,21 @@ declare_lengths <- function(s, an) {
   if (!identical(ds$value$node, "str")) {
     abort_unsupported("DATASET: other than a quoted data set name", s$line)
   }
+  d <- s$ds_read
+  if (!is.null(d)) {
+    # with data set options: the data set as SET reads it (ds_code()), read
+    # when DEFINEDONE loads it; the lengths of its variables by their new names
+    m <- an$meta[[d$name]]
+    ch <- d$vars[vapply(d$vars, function(v) identical(m$type[[v]], "char"), NA)]
+    lens <- stats::setNames(lapply(m$len[ch], as.integer), d$out_names[match(ch, d$vars)])
+    load <- ds_code(d, list(arrays = list()))$lang
+    return(list(
+      .work = quote(work),
+      .lengths = cg_call("c", lens),
+      .load = cg_fn(list(), load),
+      .vars = cg_val(d$out_names)
+    ))
+  }
   nm <- tolower(trimws(ds$value$value))
   m <- an$meta[[nm]]
   if (is.null(m)) {

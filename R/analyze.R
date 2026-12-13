@@ -1188,12 +1188,21 @@ an_stmt_step <- function(s, st) {
         s$hash <- tolower(trimws(a[[1]]$value$value))
       }
       ds <- Find(function(a) identical(a$tag, "dataset"), s$args)
+      # DATASET: 'name(options)': the data set read as SET reads it
+      if (
+        !is.null(ds) && identical(ds$value$node, "str") && grepl("(", ds$value$value, fixed = TRUE)
+      ) {
+        s$ds_read <- an_hash_dataset(ds$value$value, st, line)
+      }
       st$obj_def[[s$name]] <- list(
         keys = character(),
         data = character(),
-        dataset = if (!is.null(ds) && identical(ds$value$node, "str")) {
+        dataset = if (!is.null(s$ds_read)) {
+          s$ds_read$name
+        } else if (!is.null(ds) && identical(ds$value$node, "str")) {
           tolower(trimws(ds$value$value))
-        }
+        },
+        vars = s$ds_read$out_names
       )
       if (!is.null(st$info[[s$name]]) || !is.null(st$objects[[s$name]])) {
         abort_unsupported(
@@ -2403,6 +2412,47 @@ reader_by_specs <- function(stmts) {
   list(of = of, all = all)
 }
 
+# The data set of DATASET: 'name(options)' of DECLARE HASH: the reader entry
+# of a SET statement that reads it (an_reader(), on a state of its own: the
+# variables it reads are not variables of the step). Data set options KEEP=,
+# DROP=, RENAME=, WHERE=, FIRSTOBS= and OBS= apply in the order of SET; any
+# other option, a permanent data set and an error in the options (a hash
+# initialization ERROR when DEFINEDONE loads the data set) fail loud.
+an_hash_dataset <- function(text, st, line) {
+  bad <- function(why) {
+    abort_unsupported(paste0("DATASET: '", text, "' (", why, ")"), line)
+  }
+  toks <- tryCatch(sas_lex(text), error = function(e) NULL)
+  if (is.null(toks) || !nrow(toks) || toks$type[1] != "name") {
+    bad("not a data set name with data set options")
+  }
+  p <- new_parser(toks)
+  ref <- tryCatch(parse_ds_ref(p, "input"), error = function(e) NULL)
+  if (is.null(ref) || !at_eof(p)) {
+    bad("not a data set name with data set options")
+  }
+  if (!is.null(ref$libref)) {
+    bad("a data set of a permanent library")
+  }
+  other <- setdiff(names(ref$options), c("keep", "drop", "rename", "where", "firstobs", "obs"))
+  if (length(other)) {
+    bad(paste0("data set option ", toupper(other[1]), "="))
+  }
+  if (is.null(st$meta[[ref$name]])) {
+    bad("not a WORK data set of the program")
+  }
+  ref$line <- line
+  rd <- tryCatch(
+    an_reader(list(stmt = "set", datasets = list(ref), line = line), new_state(st$meta)),
+    sasonr_unsupported = function(e) stop(e),
+    error = function(e) NULL
+  )
+  if (is.null(rd)) {
+    bad("an error in its data set options")
+  }
+  rd$datasets[[1]]
+}
+
 # What the analysis knows of a hash object from the constant arguments of its
 # methods (`st$obj_def`): the key and data variables; OUTPUT(DATASET:) makes a
 # data set of the step (`st$hash_outputs`) whose variables are the data
@@ -2431,7 +2481,7 @@ an_hash_method <- function(e, st) {
     def$data <- c(
       def$data,
       if (all_yes && !is.null(def$dataset)) {
-        st$meta[[def$dataset]]$vars
+        def$vars %||% st$meta[[def$dataset]]$vars
       } else {
         strs() %||% NA_character_
       }

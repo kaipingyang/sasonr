@@ -2,6 +2,12 @@
 
 ## sasonr 0.1.1.9018
 
+* A hash object's `DATASET:` argument may now carry data set options, as in
+  `declare hash h(dataset: 'ex(where=(exdose > 0) rename=(exstdtc=st))');`.
+  `KEEP=`, `DROP=`, `RENAME=`, `WHERE=`, `FIRSTOBS=` and `OBS=` apply in the
+  same order as on a `SET` statement, so `WHERE=` uses the new names. Other
+  options, and options that name a variable that is not on the data set, stop
+  with an error that says they are not supported.
 * An `ARRAY` of character variables with different lengths now runs (as in
   `array c{*} a b c;` or `array c{*} _character_;`): an assignment to an
   element stores the value with that element's length, and an element used
