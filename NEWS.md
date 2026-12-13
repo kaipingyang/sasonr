@@ -3,7 +3,9 @@
 ## sasonr 0.1.1.9012
 
 * Internal: PROC TABULATE and PROC PRINT render their listing, HTML and RTF
-  output from the render model; output is unchanged.
+  output from the render model, with one style table and one RTF column-width
+  function; output is unchanged, and very wide RTF tables no longer overflow
+  the width sum.
 
 ## sasonr 0.1.1.9011
 
