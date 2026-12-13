@@ -99,7 +99,7 @@ rtf_inline_runs <- function(line, seg, just, text, esc, what) {
         ))
       }
     }
-    out[[k]] <- render_runs(line, seg[k], just[k], kind, val)
+    out[[k]] <- render_runs(rep(line, length(kind)), seg[k], just[k], kind, val)
   }
   vctrs::vec_rbind(!!!out)
 }

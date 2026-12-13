@@ -334,7 +334,7 @@ step_finish_status <- function(eng, env, stopped = FALSE, null = FALSE) {
 # labels and values are rendered only in the ODS RTF titles and footnotes
 # (c{thispage}, c{lastpage}; rtf_title_runs()): the escape character in the
 # text of the step's tables, or in the titles and footnotes of the LISTING
-# and HTML destinations, fails loud.
+# destination or an ODS HTML file, fails loud.
 ods_escapechar_check <- function(eng, step, env) {
   ch <- eng$session$ods_escapechar
   if (is.null(ch) || (!length(env$.ods) && !length(env$.lst))) {
@@ -353,7 +353,7 @@ ods_escapechar_check <- function(eng, step, env) {
   }
   s <- eng$session
   if (
-    (isTRUE(s$ods_listing) || isTRUE(s$ods_html) || !is.null(s$ods_html_file)) &&
+    (isTRUE(s$ods_listing) || !is.null(s$ods_html_file)) &&
       (has(env$.titles) || has(s$footnotes))
   ) {
     abort_unsupported(

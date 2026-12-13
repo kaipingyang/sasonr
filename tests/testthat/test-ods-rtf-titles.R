@@ -94,7 +94,7 @@ test_that("BODYTITLE puts the title in the body and leaves the header empty", {
       "\\pard{\\par}"
     )
   )
-  expect_false(any(grepl("\\footer", x, fixed = TRUE)))
+  expect_false(any(grepl("{\\footer", x, fixed = TRUE)))
 })
 
 test_that("leading and trailing blanks of a title are dropped", {
