@@ -614,6 +614,81 @@ gen_logic_lang <- function(op, a, b, cx) {
   cg_call(if (op == "and") "sas_rt_and_sc" else "sas_rt_or_sc", args)
 }
 
+# The generated value `x` as an argument of sas_rt_if() evaluated on the rows
+# `.i` only: `(function(.i) x)` with its column references subset to those rows
+# (`v[.i]`, `.df$v[.i]`); a constant stays as it is.  NULL when `x` cannot be
+# subset: it depends on the row positions (dplyr::n() ...), calls LAG / DIF
+# (their queues advance on the rows where the statement runs) or reads a hash
+# object.
+mask_rows_lang <- function(x, cx) {
+  if (!is.call(x) && !is.symbol(x)) {
+    return(x)
+  }
+  if (sc_positional(x) || mask_blocked(x)) {
+    return(NULL)
+  }
+  cols <- unique(c(cx$an$order, names(cx$an$info)))
+  i_sym <- rlang::sym(".i")
+  # (recursive as the walk of gen_logic_lang(): the depth is that of one
+  # generated expression)
+  walk <- function(x) {
+    if (is.symbol(x)) {
+      if (as.character(x) %in% cols) {
+        return(rlang::call2("[", x, i_sym))
+      }
+      return(x)
+    }
+    if (!is.call(x)) {
+      return(x)
+    }
+    head <- x[[1]]
+    if (identical(head, as.name("function"))) {
+      x[[3]] <- walk(x[[3]])
+      return(x)
+    }
+    if (identical(head, as.name("$")) && identical(x[[2]], as.name(".df"))) {
+      return(rlang::call2("[", x, i_sym))
+    }
+    if (length(x) > 1L) {
+      for (k in 2:length(x)) {
+        if (!is.null(x[[k]]) && !rlang::is_missing(x[[k]])) x[[k]] <- walk(x[[k]])
+      }
+    }
+    x
+  }
+  formals <- stats::setNames(as.pairlist(alist(,)[1]), ".i")
+  rlang::call2("(", as.call(list(as.name("function"), formals, walk(x), NULL)))
+}
+
+# A generated value without a run-time effect (sc_effect_free()), also inside
+# the character conversion of an assignment (sas_as_char() writes no NOTE).
+if_effect_free <- function(x) {
+  if (is.call(x) && identical(x[[1]], as.name("sas_as_char"))) {
+    return(if_effect_free(x[[2]]))
+  }
+  sc_effect_free(x)
+}
+
+# A call in `x` that keeps it from being subset to some rows (mask_rows_lang()).
+mask_blocked <- function(x) {
+  if (!is.call(x)) {
+    return(FALSE)
+  }
+  head <- x[[1]]
+  if (is.symbol(head)) {
+    h <- as.character(head)
+    if (h %in% sc_lag_calls || startsWith(h, "sas_rt_hash")) {
+      return(TRUE)
+    }
+  }
+  for (a in as.list(x)[-1]) {
+    if (!rlang::is_missing(a) && mask_blocked(a)) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
 # The condition `e` of an IF statement with its AND / OR operators that
 # short-circuit marked (field sc_cond).
 sc_cond <- function(e) {
@@ -1853,6 +1928,48 @@ assign_item <- function(v, val, guard) {
   )
 }
 
+# `v = <value>` under `guard` (a guard column name, a condition or NULL) with
+# the value computed only on the rows where the statement runs (sas_rt_if()):
+# its NOTEs, data errors and missing-value places are those of the row loop.
+# `gen` generates the value (called with exact counts first).  A value
+# without effects, or one that cannot be subset (mask_rows_lang()), keeps
+# dplyr::if_else() over every row with inexact counts.
+guarded_assign_item <- function(v, guard, cx, gen) {
+  if (is.null(guard)) {
+    return(assign_item(v, gen(), NULL))
+  }
+  old <- cx$inexact
+  cx$inexact <- FALSE
+  val <- gen()
+  cx$inexact <- old
+  f <- if (if_effect_free(val)) NULL else mask_rows_lang(val, cx)
+  if (is.null(f)) {
+    return(assign_item(v, if (if_effect_free(val)) val else gen(), guard))
+  }
+  if (is.character(guard)) {
+    guard <- rlang::sym(guard)
+  }
+  stats::setNames(list(cg_call("sas_rt_if", list(rlang::sym(v), guard, f))), v)
+}
+
+# The value of a statement under `guard` computed only on the rows where it
+# runs (missing elsewhere), as guarded_assign_item() does; the sum statement
+# ignores the other rows.
+guarded_value <- function(guard, cx, gen) {
+  if (is.null(guard)) {
+    return(gen())
+  }
+  old <- cx$inexact
+  cx$inexact <- FALSE
+  val <- gen()
+  cx$inexact <- old
+  f <- if (if_effect_free(val)) NULL else mask_rows_lang(val, cx)
+  if (is.null(f)) {
+    return(if (if_effect_free(val)) val else gen())
+  }
+  cg_call("sas_rt_if", list(NA_real_, TRUE, f, .run = rlang::sym(guard)))
+}
+
 # A vectorised sum statement `v + e;` (see the plans of classify_step()): the
 # increment of each row in a column `.inc_v` and the running total as the
 # (grouped) cumulative sum of collapse, which adds in row order in double
@@ -1906,7 +2023,13 @@ gen_vec_stmt <- function(s, guard, cx) {
     s$stmt,
     assign = {
       v <- s$target$name
-      add_stage(cx, "mutate", assign_item(v, coerce_var_lang(gen_lang(s$value, cx), v, an), guard))
+      add_stage(
+        cx,
+        "mutate",
+        guarded_assign_item(v, guard, cx, function() {
+          coerce_var_lang(gen_lang(s$value, cx), v, an)
+        })
+      )
     },
     sum = {
       v <- s$target$name
@@ -1914,24 +2037,35 @@ gen_vec_stmt <- function(s, guard, cx) {
       add_stage(
         cx,
         "mutate",
-        sum_stmt_items(v, plan, gen_lang(s$value, cx), guard, mv_at = s$mv_at)
+        sum_stmt_items(
+          v,
+          plan,
+          guarded_value(guard, cx, function() gen_lang(s$value, cx)),
+          guard,
+          mv_at = s$mv_at
+        )
       )
     },
     substr_assign = {
       v <- s$var
-      val <- cg_call(
-        "sas_rt_substr_assign",
-        c(
-          list(
-            rlang::sym(v),
-            gen_lang(s$pos, cx),
-            if (!is.null(s$len)) gen_lang(s$len, cx),
-            gen_lang(s$value, cx)
-          ),
-          cg_at(s$line, s$col)
-        )
+      add_stage(
+        cx,
+        "mutate",
+        guarded_assign_item(v, guard, cx, function() {
+          cg_call(
+            "sas_rt_substr_assign",
+            c(
+              list(
+                rlang::sym(v),
+                gen_lang(s$pos, cx),
+                if (!is.null(s$len)) gen_lang(s$len, cx),
+                gen_lang(s$value, cx)
+              ),
+              cg_at(s$line, s$col)
+            )
+          )
+        })
       )
-      add_stage(cx, "mutate", assign_item(v, val, guard))
     },
     "if" = gen_vec_if(s, guard, cx),
     subset_if = {
@@ -2042,6 +2176,13 @@ gen_vec_if <- function(s, guard, cx) {
   # (a LAG/DIF call in the chain needs the guard of the rows where it runs)
   if (!is.null(ch) && length(targets) == 1 && !stmt_has_lag(s)) {
     v <- targets
+    item <- masked_chain_item(v, ch$conds, ch$vals, ch$default, guard, cx, function(a) {
+      coerce_var_lang(gen_lang(a$value, cx), v, an)
+    })
+    if (!is.null(item)) {
+      add_stage(cx, "mutate", item)
+      return(invisible())
+    }
     old <- cx$inexact
     on.exit(cx$inexact <- old)
     conds <- lapply(seq_along(ch$conds), function(k) {
@@ -2065,14 +2206,7 @@ gen_vec_if <- function(s, guard, cx) {
     return(invisible())
   }
   g <- new_guard(cx)
-  add_stage(
-    cx,
-    "mutate",
-    stats::setNames(
-      list(and_guard(guard, rlang::call2("sas_true", gen_lang(sc_cond(s$cond), cx)))),
-      g
-    )
-  )
+  add_stage(cx, "mutate", stats::setNames(list(guard_cond_lang(s$cond, guard, cx)), g))
   kids <- list(gv_stmt(s$then, g, cx))
   if (!is.null(s[["else"]])) {
     b <- new.env(parent = emptyenv())
@@ -2092,6 +2226,69 @@ gen_vec_if <- function(s, guard, cx) {
     )
   }
   ast_open(kids, function(v) NULL)
+}
+
+# The guard of the rows where the THEN statement of `if cond then` runs inside
+# `guard`: the condition is evaluated only on the rows of `guard`
+# (sas_rt_if()) when it may have an effect.
+guard_cond_lang <- function(cond, guard, cx) {
+  gen <- function() rlang::call2("sas_true", gen_lang(sc_cond(cond), cx))
+  if (is.null(guard)) {
+    return(gen())
+  }
+  old <- cx$inexact
+  cx$inexact <- FALSE
+  c1 <- gen()
+  cx$inexact <- old
+  f <- if (if_effect_free(c1)) NULL else mask_rows_lang(c1, cx)
+  if (is.null(f)) {
+    return(and_guard(guard, if (if_effect_free(c1)) c1 else gen()))
+  }
+  cg_call("sas_rt_if", list(FALSE, f, TRUE, .run = rlang::sym(guard)))
+}
+
+# An IF / ELSE IF chain (or a SELECT group) whose branches all assign `v`, as
+# one sas_rt_if() call: each condition is evaluated on the rows not decided by
+# the earlier ones, each value on the rows of its branch.  `conds`: the
+# condition ASTs (or, for a SELECT group, functions giving the generated
+# condition); `vals` / `default`: the branches, generated by `gen_val`.  NULL
+# when some part cannot be subset (mask_rows_lang()) or nothing in the chain
+# has an effect (dplyr::case_when() is kept).
+masked_chain_item <- function(v, conds, vals, default, guard, cx, gen_val) {
+  old <- cx$inexact
+  on.exit(cx$inexact <- old)
+  cx$inexact <- FALSE
+  cl <- lapply(conds, function(c) {
+    if (is.function(c)) c() else rlang::call2("sas_true", gen_lang(sc_cond(c), cx))
+  })
+  vl <- lapply(vals, gen_val)
+  dl <- if (is.null(default)) NULL else gen_val(default)
+  parts <- c(cl, vl, if (!is.null(default)) list(dl))
+  if (all(vapply(parts, if_effect_free, logical(1)))) {
+    return(NULL)
+  }
+  # a condition without effects (and the first one over every row) is taken
+  # as a vector that sas_rt_if() subsets; the values are always subset
+  cm <- Map(
+    function(x, k) {
+      if (k == 1L && is.null(guard) || if_effect_free(x)) x else mask_rows_lang(x, cx)
+    },
+    cl,
+    seq_along(cl)
+  )
+  vm <- lapply(vl, mask_rows_lang, cx = cx)
+  dm <- if (is.null(default)) NULL else mask_rows_lang(dl, cx)
+  if (any(vapply(c(cm, vm), is.null, logical(1))) || !is.null(default) && is.null(dm)) {
+    return(NULL)
+  }
+  args <- c(list(rlang::sym(v)), unlist(Map(list, cm, vm), recursive = FALSE, use.names = FALSE))
+  if (!is.null(default)) {
+    args$.default <- dm
+  }
+  if (!is.null(guard)) {
+    args$.run <- if (is.character(guard)) rlang::sym(guard) else guard
+  }
+  stats::setNames(list(cg_call("sas_rt_if", args)), v)
 }
 
 # The condition of a WHEN clause; `sel`: the SELECT expression (NULL when
@@ -2126,6 +2323,23 @@ gen_vec_select <- function(s, guard, cx) {
       !stmt_has_lag(s)
   ) {
     v <- bodies[[1]]$target$name
+    # (the SELECT expression is repeated in each WHEN condition: only without
+    # effects can it be evaluated once per condition)
+    if (is.null(sel) || sc_effect_free(sel)) {
+      item <- masked_chain_item(
+        v,
+        lapply(s$whens, function(w) function() when_cond_lang(w, sel, cx)),
+        lapply(s$whens, `[[`, "body"),
+        s$otherwise,
+        guard,
+        cx,
+        function(a) coerce_var_lang(gen_lang(a$value, cx), v, an)
+      )
+      if (!is.null(item)) {
+        add_stage(cx, "mutate", item)
+        return(invisible())
+      }
+    }
     conds <- lapply(s$whens, when_cond_lang, sel = sel, cx = cx)
     vals <- lapply(s$whens, function(w) coerce_var_lang(gen_lang(w$body$value, cx), v, an))
     default <- coerce_var_lang(gen_lang(s$otherwise$value, cx), v, an)

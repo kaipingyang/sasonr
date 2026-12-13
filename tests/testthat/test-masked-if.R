@@ -1,0 +1,138 @@
+# Assignments under IF / ELSE IF / SELECT / IF ... THEN DO in vectorised
+# steps: each value is computed only on the rows where its branch runs
+# (sas_rt_if()), so a row whose condition is false raises no data error, NOTE
+# or missing-value place and the step is not re-run row by row.
+
+mi_script <- function(r) paste(as.character(sas_script(r)), collapse = "\n")
+
+mi_run_script <- function(txt) {
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = txt, keep.source = FALSE), env))
+  env$s
+}
+
+mi_prog <- "data a; input Aval Base p $8.; datalines;
+10 5 ab(cd)
+3 0 xyz
+. 2 q(r)
+4 0 (x)
+. 0 (
+;
+data b; set a;
+  if Base ne 0 then r = (Aval - Base) / Base * 100;
+  i = index(p, '('); j = find(p, ')', -length(p));
+  if i > 0 and j > i then u = substr(p, i + 1, j - i - 1);
+  if Base = 0 then w = 1; else if Aval / Base > 1 then w = 2; else w = Aval / Base;
+  if Base ne 0 then do; q = Aval / Base; if q > 1 then z = log(q - 1); s + 1 / Base; end;
+  select; when (Base = 0) k = 0; otherwise k = 1 / Base; end;
+  if Base ne 0 then substr(p, 1, 1) = put(Aval / Base, 1.);
+run;
+"
+
+test_that("sas_rt_if() evaluates each branch on its own rows only", {
+  seen <- list()
+  f <- function(tag, val) {
+    function(i) {
+      seen[[tag]] <<- i
+      rep(val, length(i))
+    }
+  }
+  out <- sas_rt_if(c(0, 0, 0, 0, 0), c(TRUE, FALSE, TRUE, FALSE, FALSE), f("v1", 1))
+  expect_identical(out, c(1, 0, 1, 0, 0))
+  expect_identical(seen$v1, c(1L, 3L))
+  # a chain: the second condition on the undecided rows, the default on the rest
+  seen <- list()
+  cond2 <- function(i) {
+    seen$c2 <<- i
+    i == 4L
+  }
+  out <- sas_rt_if(
+    rep(NA_real_, 5),
+    c(TRUE, FALSE, FALSE, FALSE, TRUE),
+    f("v1", 1),
+    cond2,
+    f("v2", 2),
+    .default = f("d", 3),
+    .run = c(TRUE, TRUE, FALSE, TRUE, TRUE)
+  )
+  expect_identical(out, c(1, 3, NA, 2, 1))
+  expect_identical(seen$c2, c(2L, 4L))
+  expect_identical(seen$v2, 4L)
+  expect_identical(seen$d, 2L)
+  # no row runs: nothing is evaluated
+  seen <- list()
+  expect_identical(sas_rt_if(c("a", "b"), c(FALSE, FALSE), f("v1", "x")), c("a", "b"))
+  expect_null(seen$v1)
+  # a constant .else is recycled over the rows of .run
+  expect_identical(sas_rt_if(FALSE, f("c", TRUE), TRUE, .run = c(TRUE, FALSE)), c(TRUE, FALSE))
+  # a value of the wrong length fails loud
+  expect_error(sas_rt_if(c(0, 0), c(TRUE, TRUE), function(i) c(1, 2, 3)), class = "sasonr_internal")
+})
+
+test_that("guarded division and SUBSTR run vectorised, with the row loop's log", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  r <- sas_run(mi_prog)
+  rows <- sas_run(mi_prog, level = "L3")
+  expect_identical(r$work, rows$work)
+  expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
+  txt <- mi_script(r)
+  # no row-by-row re-run, and no value of a guarded branch over every row
+  expect_false(grepl("ran row by row", txt, fixed = TRUE))
+  expect_false(grepl("dplyr::if_else(", txt, fixed = TRUE))
+  expect_false(grepl("case_when(", txt, fixed = TRUE))
+  expect_match(txt, "sas_rt_if(", fixed = TRUE)
+  m <- msgs(r)
+  expect_false(any(grepl("Division by zero|Invalid", m)))
+  # the missing-value places count the rows where the branches ran
+  expect_true(any(grepl("1 at 9:31 ", m, fixed = TRUE)))
+  # the script runs as written and gives the same data and log
+  s <- mi_run_script(txt)
+  expect_identical(sas_work(s), r$work)
+  expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
+})
+
+test_that("a data error on a row where the branch runs still re-runs row by row", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- sub("log(q - 1)", "log(q - 2)", mi_prog, fixed = TRUE)
+  r <- sas_run(code)
+  rows <- sas_run(code, level = "L3")
+  expect_identical(r$work, rows$work)
+  expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
+  expect_match(mi_script(r), "ran row by row", fixed = TRUE)
+  expect_true(any(grepl("Invalid argument to function LOG", msgs(r), fixed = TRUE)))
+})
+
+test_that("a guarded LAG keeps the code over every row", {
+  code <- "data a; input x @@; datalines;
+1 0 2 0 4
+;
+data b; set a; if x ne 0 then y = lag(x) / x; run;"
+  r <- sas_run(code)
+  expect_identical(r$work, sas_run(code, level = "L3")$work)
+  expect_false(grepl("sas_rt_if(", mi_script(r), fixed = TRUE))
+})
+
+test_that("masked IF evaluation is linear in the number of rows", {
+  skip_if_not_perf()
+  code <- "data b; set a; if base ne 0 then r = (aval - base) / base * 100;
+    if i > 0 then u = substr(p, i, 2); else if base = 1 then u = 'x'; else u = substr(p, 2, 1); run;"
+  mk <- function(n) {
+    tibble::tibble(
+      aval = rep_len(c(1, NA, 3, 4), n),
+      base = rep_len(c(0, 1, 2), n),
+      i = rep_len(c(0, 1, 3), n),
+      p = rep_len(c("ab(cd)", "xyz"), n)
+    )
+  }
+  best <- function(n) {
+    d <- mk(n)
+    min(vapply(1:3, function(k) system.time(sas_run(code, work = list(a = d)))[["elapsed"]], 0))
+  }
+  best(100)
+  small <- best(5e4)
+  large <- best(2e5)
+  # linear: about 4; the fixed cost of a run keeps it below
+  expect_lt(large / small, 6)
+  # vectorised: far below the row loop's ~0.5 ms per row
+  expect_lt(large, 10)
+})

@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* DATA steps that assign under `IF ... THEN`, `ELSE IF`, `SELECT` or
+  `IF ... THEN DO` compute each value only on the rows where its branch runs.
+  A guarded division or `SUBSTR`, as in
+  `if base ne 0 then pchg = (aval - base) / base * 100;`, no longer makes the
+  whole step run row by row; on a step of 20000 rows this takes the time from
+  seconds to a fraction of a second. The log is unchanged.
+
 * Hash objects accept `multidata: 'y'`: a key may hold several data items,
   kept in the order they were added (a `DATASET:` loads every observation).
   `FIND` makes the key's first item current; `FIND_NEXT` and `FIND_PREV`

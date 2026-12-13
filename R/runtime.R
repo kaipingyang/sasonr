@@ -589,6 +589,83 @@ sc_logic <- function(ta, b, pre, decide) {
   out
 }
 
+# IF / ELSE assignments on the rows where they run ---------------------------
+
+# Vectorised code of `if c then v = e;` (an ELSE IF chain, a SELECT group, a
+# statement inside IF ... THEN DO): each value is computed only on the rows
+# where its branch runs, as in the row loop, so a row whose condition is false
+# raises no NOTE, data error or missing-value place for the branch.  A
+# condition or a value that may have an effect is a function of the rows `i`
+# (generated code subsets its column references, `x[i]`); a plain vector is
+# taken as it is.  The work is linear: each row is in at most one subset per
+# arm, and the result is scattered back in one assignment per arm.
+
+#' IF / ELSE assignment evaluated on the rows where it runs
+#' @param .else The values kept where no branch runs (the variable's values,
+#'   or a constant).
+#' @param ... Pairs of a condition and a value. A condition is a logical
+#'   vector over all rows (or one value), or a function of the rows `i` not yet
+#'   decided giving their logical values; a value is a constant or a function
+#'   of the rows `i` where its condition holds.
+#' @param .default The value of the rows where the chain runs and no condition
+#'   holds (a constant or a function of the rows); `NULL` keeps `.else`.
+#' @param .run The rows where the statement runs (logical over all rows);
+#'   `NULL`: every row.
+#' @return The values over all rows.
+#' @export
+#' @keywords internal
+sas_rt_if <- function(.else, ..., .default = NULL, .run = NULL) {
+  arms <- list(...)
+  n <- if (is.null(.run)) length(.else) else length(.run)
+  out <- if (length(.else) == n) .else else vctrs::vec_recycle(.else, n)
+  rem <- if (is.null(.run)) seq_len(n) else which(.run)
+  for (k in seq.int(1L, length(arms), by = 2L)) {
+    if (!length(rem)) {
+      break
+    }
+    cond <- arms[[k]]
+    hold <- if (is.function(cond)) {
+      cond(rem)
+    } else if (length(cond) == 1L) {
+      rep_len(as.logical(cond), length(rem))
+    } else {
+      cond[rem]
+    }
+    hold <- as.logical(hold)
+    if (length(hold) != length(rem) || anyNA(hold)) {
+      rlang::abort(
+        "sas_rt_if(): a condition of the wrong length or with missing values",
+        class = "sasonr_internal"
+      )
+    }
+    hit <- rem[hold]
+    if (length(hit)) {
+      out <- if_scatter(out, hit, arms[[k + 1L]])
+    }
+    rem <- rem[!hold]
+  }
+  if (!is.null(.default) && length(rem)) {
+    out <- if_scatter(out, rem, .default)
+  }
+  # a bare column, as dplyr::if_else() gives it
+  if (!is.object(out) && !is.null(attributes(out))) {
+    attributes(out) <- NULL
+  }
+  out
+}
+
+# `out` with the rows `i` replaced by `val` (a constant or a function of the
+# rows), in the common type of both as dplyr::if_else() gives it.
+if_scatter <- function(out, i, val) {
+  v <- if (is.function(val)) val(i) else val
+  if (!length(v) %in% c(1L, length(i))) {
+    rlang::abort("sas_rt_if(): a value of the wrong length", class = "sasonr_internal")
+  }
+  ptype <- vctrs::vec_ptype2(v, out)
+  out <- vctrs::vec_cast(out, ptype)
+  vctrs::vec_assign(out, i, vctrs::vec_cast(v, ptype))
+}
+
 # Numeric functions -------------------------------------------------------
 
 args_matrix <- function(args) {
