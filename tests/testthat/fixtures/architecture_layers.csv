@@ -1,8 +1,10 @@
 # The layer of each R/ file (spec 09 section 1), lowest first:
-# base, fn, state, values, lex, macro, parse, analyze, codegen, engine, api, ide
+# base, fn, state, values, lex, macro, parse, analyze, codegen, ods, engine, api, ide
 # (fn: the function layer of spec 04 section 4.7, to become a package of
 # its own; it may use only fn and base, see architecture_fn_crossings.csv)
 # (ide: the IDE integration of spec 13; nothing below it may call it).
+# (ods: the render model and renderers of spec 14 section E; the runtime
+# and the function layer may not call it, the PROCs in engine may).
 # A function may call functions of its own layer and of lower layers;
 # the calls against the order that exist today are listed in
 # architecture_accepted.csv and may only be removed.
@@ -114,6 +116,7 @@ ods_table.R,engine
 ods_output.R,engine
 ods_html.R,engine
 ods_rtf.R,engine
+ods_render_model.R,ods
 listing_center.R,engine
 listing_pages.R,engine
 export.R,engine

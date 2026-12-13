@@ -198,6 +198,7 @@ arch_layer_order <- c(
   "parse",
   "analyze",
   "codegen",
+  "ods",
   "engine",
   "api",
   "ide"
@@ -269,6 +270,15 @@ arch_call_edges <- function(rdir) {
   e <- do.call(rbind, rows)
   e[e$from_file != e$to_file, , drop = FALSE]
 }
+
+test_that("the ods layer sits between codegen and engine (spec 14 section E)", {
+  expect_identical(
+    match(c("codegen", "ods", "engine"), arch_layer_order),
+    match("codegen", arch_layer_order) + 0:2
+  )
+  layers <- arch_read_csv("architecture_layers.csv")
+  expect_identical(layers$layer[layers$file == "ods_render_model.R"], "ods")
+})
 
 test_that("every file of R/ has a layer, and calls run from higher layers to lower ones", {
   rdir <- pkg_r_dir()
