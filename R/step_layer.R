@@ -298,6 +298,7 @@ step_finish_destinations <- function(eng, step, tr, env) {
         title_segs = tseg,
         footnote_segs = fseg,
         nocenter = isTRUE(so$center_set) && !isTRUE(so$center),
+        center = isTRUE(so$center_set) && isTRUE(so$center),
         escapechar = eng$session$ods_escapechar,
         tables = env$.ods
       ))

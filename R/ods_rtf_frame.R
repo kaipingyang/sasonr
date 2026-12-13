@@ -18,19 +18,24 @@
 # - ODS ESCAPECHAR c: `c{thispage}` and `c{lastpage}` are the PAGE and
 #   NUMPAGES fields; without ESCAPECHAR the braces are text.
 # - Leading and trailing blanks of a segment are dropped.
+# - CENTER (set by the program): a title line without J= is centred, and its
+#   row and the rows of the PROC PRINT table are centred (`\trqc`).
+# - BODYTITLE: the rows of the PROC PRINT table have no \keepn and the
+#   document ends with an empty centred paragraph group.
 # Forms outside these (more title or footnote lines, empty lines between
-# them, other J= combinations, a default justification under CENTER, other
+# them, other J= combinations, J= or footnotes under CENTER, a default
+# justification when the program set neither CENTER nor NOCENTER, other
 # inline functions, characters outside ASCII, BODYTITLE with footnotes or
-# more than one title line or segment) fail loud.
+# more than one title line or segment, BODYTITLE under CENTER) fail loud.
 
 rtf_title_width <- 11520L
 rtf_title_cellx2 <- c(5730L, 11470L)
 
 # The runs of the lines `segs` (a list of 10: NULL or list(just, text)) of
 # TITLE (`what` "TITLE") or FOOTNOTE; `nocenter` says the program set
-# NOCENTER (a segment without J= is left-justified then), `esc` the ODS
-# ESCAPECHAR character or NULL.
-rtf_title_runs <- function(segs, what, nocenter, esc) {
+# NOCENTER (a segment without J= is left-justified then), `center` that it
+# set CENTER (centred then), `esc` the ODS ESCAPECHAR character or NULL.
+rtf_title_runs <- function(segs, what, nocenter, esc, center = FALSE) {
   filled <- !vapply(segs, is.null, logical(1))
   n <- if (any(filled)) max(which(filled)) else 0L
   if (n == 0L) {
@@ -46,11 +51,17 @@ rtf_title_runs <- function(segs, what, nocenter, esc) {
   for (i in seq_len(n)) {
     sg <- segs[[i]]
     just <- sg$just
+    if (center && (what == "FOOTNOTE" || !all(is.na(just)))) {
+      abort_unsupported(paste0(what, " lines with J= or footnotes in ODS RTF output under CENTER"))
+    }
     if (anyNA(just)) {
-      if (!nocenter) {
-        abort_unsupported(paste0(what, " lines without J= in ODS RTF output under CENTER"))
+      if (!nocenter && !center) {
+        abort_unsupported(paste0(
+          what,
+          " lines without J= in ODS RTF output when the program sets neither CENTER nor NOCENTER"
+        ))
       }
-      just[is.na(just)] <- "l"
+      just[is.na(just)] <- if (center) "c" else "l"
     }
     if (!(length(just) == 1L || (what == "TITLE" && identical(just, c("l", "r"))))) {
       abort_unsupported(paste0(
@@ -110,12 +121,19 @@ rtf_regex_quote <- function(x) gsub("([][{}()^$.|*+?\\\\])", "\\\\\\1", x)
 # and footnote runs and the BODYTITLE option.
 rtf_render_doc <- function(o, bodytitle = FALSE) {
   doc <- new_sasonr_render_doc(
-    titles = rtf_title_runs(o$title_segs %||% list(), "TITLE", isTRUE(o$nocenter), o$escapechar),
+    titles = rtf_title_runs(
+      o$title_segs %||% list(),
+      "TITLE",
+      isTRUE(o$nocenter),
+      o$escapechar,
+      isTRUE(o$center)
+    ),
     footnotes = rtf_title_runs(
       o$footnote_segs %||% list(),
       "FOOTNOTE",
       isTRUE(o$nocenter),
-      o$escapechar
+      o$escapechar,
+      isTRUE(o$center)
     ),
     options = render_doc_options(bodytitle = isTRUE(bodytitle))
   )
@@ -135,8 +153,8 @@ rtf_runs_text <- function(runs) {
 }
 
 # The table of title or footnote lines `runs` in style element `element`:
-# one row per line, one cell per segment.
-rtf_title_rows <- function(runs, element, style) {
+# one row per line, one cell per segment; `rowq` the row justification.
+rtf_title_rows <- function(runs, element, style, rowq = "l") {
   a <- lapply(ods_style_attrs(style, element, c("bg", rtf_par_attrs)), `[[`, 1L)
   lines <- unique(runs$line)
   out <- vector("list", length(lines))
@@ -148,7 +166,7 @@ rtf_title_rows <- function(runs, element, style) {
     text <- vapply(segs, function(s) rtf_runs_text(r[r$seg == s, , drop = FALSE]), "")
     keepn <- i == 1L && length(lines) > 1L
     out[[i]] <- c(
-      "\\trowd\\trkeep\\trql",
+      paste0("\\trowd\\trkeep\\trq", rowq),
       paste0(
         "\\cltxlrtb\\clvertalt\\clcbpat",
         a$bg,
@@ -192,13 +210,16 @@ rtf_title_attrs <- function(a, just) {
 # The header and footer blocks (`header`, written after the section
 # definition) and the start of the body (`body`, BODYTITLE) of the render
 # document `doc` (NULL: no titles); `titled` says whether it has titles or
-# footnotes.
-rtf_frame <- function(doc, style) {
+# footnotes; `center` that the program set CENTER.
+rtf_frame <- function(doc, style, center = FALSE) {
   ti <- doc$titles %||% render_runs(integer())
   fo <- doc$footnotes %||% render_runs(integer())
   titled <- nrow(ti) > 0L || nrow(fo) > 0L
   empty_footer <- c("{\\footer\\pard\\plain\\qc{", "}}")
   if (isTRUE(doc$options$bodytitle) && titled) {
+    if (center) {
+      abort_unsupported("ODS RTF BODYTITLE under CENTER")
+    }
     if (nrow(fo) > 0L || length(unique(ti$line)) > 1L || any(ti$seg > 1L)) {
       abort_unsupported(
         "ODS RTF BODYTITLE with footnotes or more than one title line or J= segment"
@@ -215,8 +236,15 @@ rtf_frame <- function(doc, style) {
       titled = TRUE
     ))
   }
+  if (isTRUE(doc$options$bodytitle)) {
+    abort_unsupported("ODS RTF BODYTITLE without TITLE lines")
+  }
   header <- if (nrow(ti)) {
-    c("{\\header\\pard\\plain\\qc{", rtf_title_rows(ti, "SystemTitle", style), "\\pard{\\par}}}")
+    c(
+      "{\\header\\pard\\plain\\qc{",
+      rtf_title_rows(ti, "SystemTitle", style, if (center) "c" else "l"),
+      "\\pard{\\par}}}"
+    )
   } else {
     c("{\\header\\pard\\plain\\qc{", "}}")
   }

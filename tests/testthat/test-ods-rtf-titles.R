@@ -95,6 +95,25 @@ test_that("BODYTITLE puts the title in the body and leaves the header empty", {
     )
   )
   expect_false(any(grepl("{\\footer", x, fixed = TRUE)))
+  # no row keeps with the next; the document ends with an empty centred group
+  expect_false(any(grepl("\\keepn", x, fixed = TRUE)))
+  expect_identical(utils::tail(x, 2L), c("\\pard{\\par}{\\pard\\plain\\qc{", "}\\par}}"))
+})
+
+test_that("CENTER centres a title without J= and the rows of the table", {
+  d <- withr::local_tempdir()
+  withr::local_dir(d)
+  dir.create("rtf")
+  sas_run(paste0(
+    "data t; input a b; datalines;\n1 2\n;\nrun;\nods listing close;\noptions center;\n",
+    "title \"Centred title\";\n",
+    "ods rtf file=\"rtf/out.rtf\";\nproc print data=t; run;\nods rtf close;"
+  ))
+  x <- readLines("rtf/out.rtf")
+  expect_true(any(grepl("\\qc\\f1\\fs26\\cf1{Centred title\\cell}", x, fixed = TRUE)))
+  rows <- regmatches(x, regexpr("\\\\trowd\\\\trkeep(\\\\trhdr)?\\\\trq[a-z]", x))
+  expect_true(length(rows) > 2L)
+  expect_true(all(endsWith(rows, "\\trqc")))
 })
 
 test_that("leading and trailing blanks of a title are dropped", {
@@ -113,17 +132,29 @@ test_that("title forms without evidence fail loud", {
   fails("title h=2 \"big\";")
   fails("ods escapechar='^';\ntitle \"x^{super 2}\";")
   fails("title \"café\";")
-  # CENTER: the default justification is not measured
+  # CENTER with J= or a footnote, BODYTITLE under CENTER or without titles,
+  # and a title without J= when neither CENTER nor NOCENTER was set
   d <- withr::local_tempdir()
   withr::local_dir(d)
   dir.create("rtf")
-  expect_error(
-    sas_run(paste0(
-      "options center;\ndata t; x = 1; run;\nods listing close;\ntitle \"x\";\n",
-      "ods rtf file=\"rtf/out.rtf\";\nproc print data=t; run;\nods rtf close;"
-    )),
-    class = "sasonr_unsupported"
-  )
+  center_fails <- function(opt, body, ods = "") {
+    expect_error(
+      sas_run(paste0(
+        opt,
+        "data t; x = 1; run;\nods listing close;\n",
+        body,
+        "\nods rtf file=\"rtf/out.rtf\"",
+        ods,
+        ";\nproc print data=t; run;\nods rtf close;"
+      )),
+      class = "sasonr_unsupported"
+    )
+  }
+  center_fails("options center;\n", "title j=l \"x\";")
+  center_fails("options center;\n", "title \"x\"; footnote \"f\";")
+  center_fails("options center;\n", "title \"x\";", " bodytitle")
+  center_fails("options nocenter;\n", "title;", " bodytitle")
+  center_fails("", "title \"x\";")
   # the escape character in values, or in LISTING titles
   expect_error(
     sas_run("data t; s = 'a^b'; run;\nods escapechar='^';\nproc print data=t; run;"),

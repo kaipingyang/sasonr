@@ -235,8 +235,11 @@ rtf_valign <- c(t = "t", m = "c", b = "b")
 
 # The rows of one PROC PRINT page (a table of template base.print), from its
 # render model (layout_print(tb, "rtf")), in style `style`. Each cell takes
-# its background and text attributes from its style element.
-rtf_print_table <- function(m, style = ods_style("RTF")) {
+# its background and text attributes from its style element. `keepn_rows` FALSE
+# drops \keepn from every row (BODYTITLE); `rowq` is the row justification
+# (`c` under CENTER).
+rtf_print_table <- function(m, style = ods_style("RTF"), keepn_rows = TRUE, rowq = "l") {
+  keepn_on <- keepn_rows
   cl <- m$cells
   mc <- m$cols
   nc <- nrow(mc)
@@ -258,6 +261,11 @@ rtf_print_table <- function(m, style = ods_style("RTF")) {
     }
     if (!is.null(what)) {
       abort_unsupported(paste0("an ODS RTF PROC PRINT table split into column groups, with ", what))
+    }
+    if (!keepn_on || rowq != "l") {
+      abort_unsupported(
+        "an ODS RTF PROC PRINT table split into column groups under BODYTITLE or CENTER"
+      )
     }
   }
   esc <- rtf_cell_texts(m)
@@ -289,11 +297,11 @@ rtf_print_table <- function(m, style = ods_style("RTF")) {
       }
       n <- length(ci)
       header <- m$rows$header[r]
-      keepn <- header || r == nrow - 1L
+      keepn <- keepn_on && (header || r == nrow - 1L)
       ar <- lapply(a, `[`, ci)
       k <- k + 1L
       out[[k]] <- c(
-        paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trql"),
+        paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trq", rowq),
         rtf_cell_defs(
           x,
           seq_len(n) == 1L,
@@ -354,9 +362,10 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
   frame <- rtf_frame(NULL, style)
   for (o_id in seq_along(outputs)) {
     o <- outputs[[o_id]]
+    center <- isTRUE(o$center)
     if (o_id == 1L) {
       doc <- rtf_render_doc(o, bodytitle)
-      frame <- rtf_frame(doc, style)
+      frame <- rtf_frame(doc, style, center)
       body <- frame$body
     }
     for (tb in o$tables) {
@@ -365,6 +374,11 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
         abort_unsupported(paste0("the ODS RTF output of PROC ", toupper(o$proc)))
       }
       by <- attr(tb, "by", exact = TRUE)
+      if ((bodytitle || center) && (k > 0L || !is.null(by) || !identical(tpl, "base.print"))) {
+        abort_unsupported(paste0(
+          "ODS RTF BODYTITLE or CENTER output other than one PROC PRINT table without BY groups"
+        ))
+      }
       if (k > 0L) {
         # PROC TABULATE pages: a new section; PROC PRINT BY groups: two
         # empty paragraphs; other sequences of tables are not supported
@@ -413,7 +427,12 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
         if (identical(tpl, "base.tabulate")) {
           rtf_tabulate_table(layout_tabulate(tb, "rtf"), rtf_widths_override(tb), style)
         } else {
-          rtf_print_table(layout_print(tb, "rtf"), style)
+          rtf_print_table(
+            layout_print(tb, "rtf"),
+            style,
+            keepn_rows = !bodytitle,
+            rowq = if (center) "c" else "l"
+          )
         }
       )
       k <- k + 1L
@@ -421,7 +440,9 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
       last_o <- o_id
     }
   }
-  doc <- c(rtf_prefix(style, frame = frame), body, "\\pard}")
+  # BODYTITLE: the document ends with an empty centred paragraph group
+  end <- if (bodytitle) c("\\pard{\\par}{\\pard\\plain\\qc{", "}\\par}}") else "\\pard}"
+  doc <- c(rtf_prefix(style, frame = frame), body, end)
   if (!dir.exists(dirname(file))) {
     abort_runtime(paste0("Physical file does not exist, ", file))
   }
