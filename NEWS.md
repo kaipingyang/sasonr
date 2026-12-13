@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9020
+
 * DATA steps that assign under `IF ... THEN`, `ELSE IF`, `SELECT` or
   `IF ... THEN DO` compute each value only on the rows where its branch runs.
   A guarded division or `SUBSTR`, as in
