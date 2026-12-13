@@ -1,0 +1,101 @@
+# DATA step run-time helpers that write to the macro processor: CALL SYMPUT /
+# SYMPUTX and CALL EXECUTE.  Engine code (macro layer), moved out of
+# runtime.R unchanged (spec 04 section 4.7).
+
+#' CALL SYMPUT / SYMPUTX
+#' @export
+#' @keywords internal
+sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL) {
+  name <- strip_both(name)
+  if (is.numeric(value)) {
+    # SYMPUTX: integers keep every digit, other values BEST12.; SYMPUT: BEST12.
+    value <- if (trim) {
+      ifelse(
+        !is.na(value) & value == trunc(value) & abs(value) < 1e15,
+        sprintf("%.0f", value),
+        sas_fmt_best(value, 12L)
+      )
+    } else {
+      sas_fmt_best(value, 12L)
+    }
+  }
+  if (trim) {
+    value <- strip_both(value)
+  }
+  if (!is.null(scope)) {
+    scope <- strip_both(scope)
+  }
+  for (i in seq_along(name)) {
+    if (inherits(symtab, "sasonr_macro_session")) {
+      mv_symput(symtab, name[i], value[i], scope[i])
+    } else {
+      assign(tolower(name[i]), value[i], envir = symtab)
+    }
+  }
+  invisible(NULL)
+}
+
+#' CALL EXECUTE
+#'
+#' Runs the macro code of its argument now (`%LET`, `%PUT`, macro calls) and
+#' queues the text that results; the engine runs the queue after the DATA
+#' step ends (engine_call_execute_drain()).  Returns the `%PUT` lines, which
+#' go to the step's log buffer between its PUT lines.
+#' @export
+#' @keywords internal
+sas_rt_call_execute <- function(symtab, value, .line = NULL) {
+  if (!length(.line) || is.na(.line[1])) {
+    .line <- NULL
+  }
+  if (!inherits(symtab, "sasonr_macro_session")) {
+    abort_unsupported("CALL EXECUTE outside sas_run()", .line)
+  }
+  if (!is.character(value)) {
+    abort_unsupported("CALL EXECUTE with a numeric argument (not supported)", .line)
+  }
+  value <- sub(" +$", "", value)
+  puts <- character()
+  macro <- grepl("[%&]", value)
+  if (macro) {
+    if (length(symtab$frames)) {
+      abort_unsupported(
+        "CALL EXECUTE with macro code in a step that a macro generated (not supported)",
+        .line
+      )
+    }
+    rt <- rt_diag()
+    old <- list(put = symtab$on_put, warn = rt$on_warn, error = rt$on_error, note = rt$on_note)
+    on.exit(
+      {
+        symtab$on_put <- old$put
+        rt$on_warn <- old$warn
+        rt$on_error <- old$error
+        rt$on_note <- old$note
+      },
+      add = TRUE
+    )
+    symtab$on_put <- function(line) puts <<- c(puts, line)
+    msg <- function(m, ...) {
+      abort_unsupported(paste0("a macro message from the CALL EXECUTE argument (", m, ")"), .line)
+    }
+    rt$on_warn <- msg
+    rt$on_error <- msg
+    rt$on_note <- msg
+    value <- withCallingHandlers(
+      mp_scan_text(mp_src(value), symtab, mode = "code")$text,
+      sasonr_macro_warning = function(w) msg(conditionMessage(w))
+    )
+    # the text the macro code generates starts at its first non-blank
+    value <- sub("^[ \n\t]+", "", sub("[ \n\t]+$", "", value))
+    if (grepl("\n", value)) {
+      abort_unsupported(
+        "CALL EXECUTE with macro code that generates more than one line (not supported)",
+        .line
+      )
+    }
+  } else if (!nzchar(value)) {
+    abort_unsupported("CALL EXECUTE with a blank argument (not supported)", .line)
+  }
+  symtab$ce_queue <- c(symtab$ce_queue, value)
+  puts
+}

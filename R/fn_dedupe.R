@@ -241,7 +241,7 @@ fn_dd_cfg <- list2env(
 # call that an implementation makes, not inside a distinct-row evaluation.
 fn_dd_free <- function() {
   act <- .active
-  !identical(act$fn_layer, TRUE) &&
+  !identical(.fn_state$fn_layer, TRUE) &&
     is.null(act$fn_dd) &&
     !isFALSE(getOption("sasonr.strict", TRUE))
 }

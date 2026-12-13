@@ -209,7 +209,7 @@ just_left <- function(s, w) {
   }
   # the width counts bytes: text with bytes outside ASCII (a user format
   # label, an aligned PUT result) is not supported
-  if (!isTRUE(.active$chr_bytes) && any(chr_wide(s), na.rm = TRUE)) {
+  if (!isTRUE(.fn_state$chr_bytes) && any(chr_wide(s), na.rm = TRUE)) {
     chr_wide_gate("put")
   }
   s <- substr(s, 1L, w)
@@ -229,7 +229,7 @@ just_right_each <- function(s, w) {
 just_left_each <- function(s, w) {
   ok <- !is.na(w)
   if (any(ok)) {
-    if (!isTRUE(.active$chr_bytes) && any(chr_wide(s[ok]), na.rm = TRUE)) {
+    if (!isTRUE(.fn_state$chr_bytes) && any(chr_wide(s[ok]), na.rm = TRUE)) {
       chr_wide_gate("put")
     }
     t <- substr(s[ok], 1L, w[ok])
@@ -1956,25 +1956,6 @@ fmt_width <- function(fmt, x_char = fmt$char) {
 }
 
 # User-defined formats (PROC FORMAT) ------------------------------------------
-
-#' Register a user-defined format or informat in the run-time catalogue
-#' @param def list(kind = "value"/"invalue", name, char, entries, default_w,
-#'   upcase, just); each entry: list(other, lo, hi, lo_excl, hi_excl, label,
-#'   nested (format spec or NULL)).
-#' @export
-#' @keywords internal
-sas_rt_define_format <- function(def) {
-  key <- paste0(def$kind, ":", if (def$char) "$", def$name)
-  s <- sas_rt_active()
-  if (is.null(s)) {
-    rlang::abort(
-      "sas_rt_define_format() registers a format in a session: call it inside sas_run().",
-      class = "sasonr_error"
-    )
-  }
-  s$formats[[key]] <- def
-  invisible(NULL)
-}
 
 # The entries of a user format with the bounds of character ranges without
 # their trailing blanks (`lo_t`, `hi_t`), trimmed once per call of

@@ -471,7 +471,7 @@ hoist_reads <- function(e, free) {
 # nothing and have one atomic value per observation.
 hoist_compute <- function(exprs, env, cols, n) {
   act <- .active
-  if (!is.null(act$fn_layer)) {
+  if (!is.null(.fn_state$fn_layer)) {
     return(list())
   }
   frame <- new.env(parent = env)
@@ -501,7 +501,7 @@ hoist_compute <- function(exprs, env, cols, n) {
       withCallingHandlers(eval(exprs[[nm]], frame), condition = record),
       error = function(e) NULL
     )
-    act$fn_layer <- NULL
+    .fn_state$fn_layer <- NULL
     clean <- hoist_same(rt, start_rt) && hoist_same(ct, start_ct)
     if (
       clean &&

@@ -31,6 +31,8 @@ ide_view.R,ide
 zzz.R,ide
 step_exception.R,engine
 runtime.R,fn
+rt_step.R,values
+rt_step_macro.R,macro
 values.R,fn
 values_old.R,fn
 rowstep.R,values
@@ -43,6 +45,7 @@ stats_exact.R,fn
 sort_heap.R,values
 operators.R,values
 fn_policy.R,fn
+fn_table.R,fn
 lex.R,lex
 lex_lossless.R,lex
 source_map.R,lex
