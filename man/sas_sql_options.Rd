@@ -65,8 +65,9 @@ the same rules.
 
 
 Not implemented, so they stop with an error (in a SAS program too): NOEXEC,
-NOERRORSTOP, NOREMERGE, DOUBLE, FLOW, FEEDBACK, SORTMSG, NOWARNRECURS,
-LOOPS=, UNDO_POLICY= and the others.
+NOERRORSTOP, DOUBLE, FLOW, FEEDBACK, SORTMSG, NOWARNRECURS, LOOPS=,
+UNDO_POLICY= and the others. NOREMERGE and SORTSEQ=ASCII are taken in a
+SAS program only.
 }
 \examples{
 sas_sql_options(outobs = 2, number = TRUE)

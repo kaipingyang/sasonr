@@ -2008,6 +2008,9 @@ sqt_select <- function(q, eng, outer, in_expr = FALSE) {
     eng$sql_mono_carry <- TRUE
   }
   shape <- sql_select_shape(q, F$cols, items = items, correlated = !is.null(outer))
+  if (shape$remerge && sql_noremerge(eng)) {
+    sql_noremerge_error(eng, q, line)
+  }
   W <- F
   if (any(cond_mono)) {
     # the conditions in turn, each over the rows that passed the ones before
@@ -2071,6 +2074,52 @@ sqt_select <- function(q, eng, outer, in_expr = FALSE) {
   P
 }
 
+# Is remerging disallowed?  The REMERGE and NOREMERGE options of PROC SQL
+# (or RESET) override the system option SQLREMERGE.
+sql_noremerge <- function(eng) {
+  o <- eng$sql_opts
+  if (isTRUE(o$remerge)) {
+    return(FALSE)
+  }
+  isTRUE(o$noremerge) || isTRUE(eng$session$options$nosqlremerge)
+}
+
+# The ERROR of query `q`, which needs remerging when remerging is disallowed.
+# How the step ends afterwards depends on the statement: the query of a
+# CREATE TABLE statement without GROUP BY and HAVING starts syntax-check mode
+# at QUIT (sql_timing "run", errors.R); a SELECT statement without INTO, or
+# a CREATE TABLE query with GROUP BY, does not ("syntax"); for other queries
+# (subqueries, views, INSERT, INTO) it is not implemented ("other": fails
+# loud at QUIT).
+sql_noremerge_error <- function(eng, q, line) {
+  top <- eng$sql_top
+  timing <- "other"
+  if (!is.null(top) && identical(q, top$q)) {
+    if (identical(top$stmt, "select") && is.null(q$into)) {
+      timing <- "syntax"
+    } else if (identical(top$stmt, "create")) {
+      timing <- if (length(q$group)) {
+        "syntax"
+      } else if (is.null(q$having)) {
+        "run"
+      } else {
+        "other"
+      }
+    }
+  }
+  rlang::abort(
+    paste0(
+      "Syntax error: The query requires remerging summary statistics back with the original data.  ",
+      "This is disallowed due to the NOREMERGE proc option or NOSQLREMERGE system option. (SAS line ",
+      line,
+      ")"
+    ),
+    class = c("sasonr_syntax_error", "sasonr_error"),
+    sas_line = line,
+    sql_timing = timing
+  )
+}
+
 # The summary functions of a grouped query (shape$aggs) and its groups: the
 # relation of the rows after grouping (one per group, or every row when the
 # query remerges) with the summary functions as hidden columns.
@@ -2125,9 +2174,6 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
     if (!isTRUE(n == 0)) {
       sql_stat_gate(fn, line)
     }
-    if (isTRUE(a$distinct) && fn %in% c("median", "nmiss", "sumwgt")) {
-      abort_unsupported(paste0("PROC SQL ", toupper(fn), "(DISTINCT ...)"), line)
-    }
     x <- if (!star) sqt_x(eng, a$args[[1]], sc, line, from = W)
     chr <- !is.null(x) && x$t == "chr"
     if (chr && !fn %in% c("count", "freq", "n", "nmiss", "min", "max")) {
@@ -2160,6 +2206,15 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
         duck,
         paste0(if (star) "count(*)" else sprintf("count(%s%s)", d, arg), "::DOUBLE AS ", nm)
       )
+    } else if (fn == "nmiss" && nzchar(d)) {
+      # NMISS(DISTINCT x): the number of distinct missing values (., .A-.Z
+      # and ._ each count once; a blank character value counts once)
+      mk <- if (chr) {
+        sprintf("(CASE WHEN %s IS NULL THEN 1 END)", xs)
+      } else {
+        sqt_num_cols(x)$m %||% sprintf("(CASE WHEN %s IS NULL THEN 1 END)", xv)
+      }
+      duck <- c(duck, sprintf("count(DISTINCT %s)::DOUBLE AS %s", mk, nm))
     } else if (fn == "nmiss") {
       duck <- c(duck, sprintf("(count(*) - count(%s))::DOUBLE AS %s", arg, nm))
     } else if (fn %in% c("min", "max")) {
@@ -2170,9 +2225,11 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
       duck <- c(
         duck,
         sprintf(
-          "(CASE WHEN count(%s) = 0 THEN NULL ELSE count(%s) END)::DOUBLE AS %s",
-          arg,
-          arg,
+          "(CASE WHEN count(%s%s) = 0 THEN NULL ELSE count(%s%s) END)::DOUBLE AS %s",
+          d,
+          if (nzchar(d)) paste0("(", arg, " + 0.0)") else arg,
+          d,
+          if (nzchar(d)) paste0("(", arg, " + 0.0)") else arg,
           nm
         )
       )
@@ -2229,7 +2286,16 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
             line
           )
         }
-        stats_finite_check(sql_r_median(v, gidv, G), "a PROC SQL summary function result")
+        if (kk$distinct) {
+          # MEDIAN(DISTINCT x): each value once per group
+          u <- vctrs::vec_unique_loc(vctrs::new_data_frame(list(g = gidv, v = v)))
+          if (isTRUE(kk$zero)) {
+            abort_unsupported("PROC SQL MEDIAN(DISTINCT ...) of no rows", line)
+          }
+          stats_finite_check(sql_r_median(v[u], gidv[u], G), "a PROC SQL summary function result")
+        } else {
+          stats_finite_check(sql_r_median(v, gidv, G), "a PROC SQL summary function result")
+        }
       } else {
         sql_r_moment(kk$fn, v, gidv, G, order_known && !kk$distinct, kk$distinct, line)
       }
@@ -2951,14 +3017,18 @@ sqt_fetch <- function(eng, rel, line, check = TRUE) {
   )
 }
 
-# The result of query `q` of a statement (sql_to_duck()).
-sql_to_duck <- function(eng, q, line, check = TRUE) {
+# The result of query `q` of a statement (sql_to_duck()).  `stmt`: the kind
+# of statement whose query `q` is ("select", "create"; NULL for others).
+sql_to_duck <- function(eng, q, line, check = TRUE, stmt = NULL) {
   saved <- eng$sqt
+  saved_top <- eng$sql_top
   eng$sqt <- NULL
+  eng$sql_top <- list(q = q, stmt = stmt)
   on.exit(
     {
       sqt_end(eng)
       eng$sqt <- saved
+      eng$sql_top <- saved_top
     },
     add = TRUE
   )

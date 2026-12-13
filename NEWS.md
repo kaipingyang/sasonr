@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* PROC SQL accepts `DISTINCT` in `MEDIAN`, `NMISS` and `SUMWGT`
+  (`NMISS(DISTINCT x)` counts each kind of missing value once), the
+  `NOREMERGE` option (also in `RESET`) with the system option `NOSQLREMERGE`,
+  and `SORTSEQ=ASCII`. Other `SORTSEQ=` values stop with an error.
+
 ## sasonr 0.1.1.9008
 
 Internal changes only.

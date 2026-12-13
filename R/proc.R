@@ -46,6 +46,10 @@ options_ignorable <- c(
   # NOSYNTAXCHECK: after an ERROR the following steps still run (sas_run(on_error = "sas"))
   "nosyntaxcheck",
   "syntaxcheck",
+  # NOSQLREMERGE: PROC SQL queries that need remerging are an ERROR unless
+  # PROC SQL or RESET sets REMERGE (sql_noremerge())
+  "sqlremerge",
+  "nosqlremerge",
   # MLOGIC traces macro execution in the log (mac_mlogic(), macro_stmt.R);
   # MLOGICNEST names the nested macros in its lines
   "mlogic",
