@@ -136,3 +136,71 @@ test_that("masked IF evaluation is linear in the number of rows", {
   # vectorised: far below the row loop's ~0.5 ms per row
   expect_lt(large, 10)
 })
+
+test_that("_N_ in a guarded value takes the values of the rows that run", {
+  code <- "data a; input x @@; datalines;
+1 0 2 0 4
+;
+data b; set a; if x ne 0 then y = _n_ / x; run;"
+  r <- sas_run(code)
+  expect_match(mi_script(r), "`_n_`[.i]", fixed = TRUE)
+  expect_identical(r$work$b$y, c(1, NA, 1.5, NA, 1.25))
+  expect_identical(r$work, sas_run(code, level = "L3")$work)
+})
+
+test_that("random-number functions in a guarded value fail loud (none is supported)", {
+  pre <- "data a; input x @@; datalines;\n1 0 2\n;\n"
+  expect_error(
+    sas_run(paste0(pre, "data b; set a; if x ne 0 then y = ranuni(1) / x; run;")),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(paste0(
+      pre,
+      "data b; set a; call streaminit(1); if x ne 0 then y = rand('uniform'); run;"
+    )),
+    class = "sasonr_unsupported"
+  )
+  expect_true(mask_blocked(quote(sas_f_ranuni(1))))
+  expect_true(mask_blocked(quote(sas_f_rand("uniform"))))
+})
+
+test_that("a character variable first assigned under a guard that holds on no row keeps its length", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- "data a; input x @@; datalines;
+1 0 2
+;
+data b; set a; if x > 5 then c = substr('abc', x, 1); run;
+proc contents data=b; run;"
+  r <- sas_run(code)
+  rows <- sas_run(code, level = "L3")
+  expect_identical(r$work, rows$work)
+  expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
+  expect_identical(r$work$b$c, rep("", 3))
+  expect_match(mi_script(r), "sas_rt_if(", fixed = TRUE)
+  # an empty subset keeps the values as they are, in their type
+  expect_identical(
+    sas_rt_if(c("a", "b"), c(FALSE, FALSE), function(i) stop("not called")),
+    c("a", "b")
+  )
+  expect_error(sas_rt_if(c(1, 2, 3), c(TRUE, FALSE), 1), class = "sasonr_internal")
+})
+
+test_that("a LAG inside IF-THEN DO falls back to if_else() under the outer guard", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- "data a; input x @@; datalines;
+1 0 2 0 4 3
+;
+data b; set a; if x > 0 then do; z = 1 / x; if x > 1 then y = lag(x) / x; end; run;"
+  r <- sas_run(code)
+  rows <- sas_run(code, level = "L3")
+  expect_identical(r$work, rows$work)
+  expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
+  # the vectorised code (the missing LAG value of the fallback re-runs this
+  # run row by row): the inner guard includes the outer one
+  tr <- sas_translate(code)
+  txt <- tr$steps[[length(tr$steps)]]$code
+  expect_match(txt, ".g2 = .g1 & sas_true(sas_gt(x, 1))", fixed = TRUE)
+  expect_match(txt, "y = dplyr::if_else\\(\\s*\\.g2,", perl = TRUE)
+  expect_identical(r$work$b$y, c(NA, NA, NA, NA, 0.5, 4 / 3))
+})

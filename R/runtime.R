@@ -617,6 +617,9 @@ sc_logic <- function(ta, b, pre, decide) {
 sas_rt_if <- function(.else, ..., .default = NULL, .run = NULL) {
   arms <- list(...)
   n <- if (is.null(.run)) length(.else) else length(.run)
+  if (!length(.else) %in% c(1L, n)) {
+    rlang::abort("sas_rt_if(): values to keep of the wrong length", class = "sasonr_internal")
+  }
   out <- if (length(.else) == n) .else else vctrs::vec_recycle(.else, n)
   rem <- if (is.null(.run)) seq_len(n) else which(.run)
   for (k in seq.int(1L, length(arms), by = 2L)) {

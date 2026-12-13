@@ -618,8 +618,8 @@ gen_logic_lang <- function(op, a, b, cx) {
 # `.i` only: `(function(.i) x)` with its column references subset to those rows
 # (`v[.i]`, `.df$v[.i]`); a constant stays as it is.  NULL when `x` cannot be
 # subset: it depends on the row positions (dplyr::n() ...), calls LAG / DIF
-# (their queues advance on the rows where the statement runs) or reads a hash
-# object.
+# (their queues advance on the rows where the statement runs), reads a hash
+# object or draws random numbers.
 mask_rows_lang <- function(x, cx) {
   if (!is.call(x) && !is.symbol(x)) {
     return(x)
@@ -677,7 +677,14 @@ mask_blocked <- function(x) {
   head <- x[[1]]
   if (is.symbol(head)) {
     h <- as.character(head)
-    if (h %in% sc_lag_calls || startsWith(h, "sas_rt_hash")) {
+    # (random-number functions advance a stream per call: none is supported
+    # yet, and they stay over every row until one is measured under IF)
+    if (
+      h %in%
+        sc_lag_calls ||
+        startsWith(h, "sas_rt_hash") ||
+        grepl("^sas_(f|rt)_(ran|rand|streaminit)", h)
+    ) {
       return(TRUE)
     }
   }
