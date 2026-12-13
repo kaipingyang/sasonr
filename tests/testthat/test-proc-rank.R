@@ -218,7 +218,6 @@ test_that("RANKS variables are new, labelled; without RANKS the VAR variables ar
 
 test_that("what is not implemented fails loud", {
   bad <- c(
-    "proc rank data=have out=out normal=blom; var x; ranks r; run;",
     "proc rank data=have out=out savage groups=2; var x; ranks r; run;",
     "proc rank data=have out=out fraction percent; var x; ranks r; run;",
     "proc rank data=have; var x; ranks r; run;",
@@ -287,4 +286,120 @@ test_that("the ranks of many groups take one pass (no loop over groups)", {
   gid <- rep(seq_len(n / 4L), each = 4L)
   r <- sasonr:::rank_values(x, gid, "mean", FALSE, "rank", NULL)
   expect_identical(r[1:8], c(4, 1, 2.5, 2.5, 4, 1, 2.5, 2.5))
+})
+
+# NORMAL= scores: the expected scores of fixtures/rank_normal_scores.csv
+# (hexadecimal doubles) for x = mod(i * 37, 101) without ties and
+# x = mod(i * 7, ceil(n * 0.6)) with ties, i = 1 to n, in BY groups tie n.
+rk_hex_num <- function(h) {
+  vapply(
+    h,
+    function(s) {
+      b <- as.raw(strtoi(substring(s, seq(1, 15, 2), seq(2, 16, 2)), 16L))
+      readBin(b, "double", endian = "big")
+    },
+    0,
+    USE.NAMES = FALSE
+  )
+}
+
+rk_normal_prog <- function(ns0, ns1, opts = "") {
+  paste0(
+    "data raw;\n  do tie = 0, 1;\n    do n = ",
+    paste(sort(unique(c(ns0, ns1))), collapse = ", "),
+    ";\n      if (tie = 0 and n in (",
+    paste(ns0, collapse = " "),
+    ")) or (tie = 1 and n in (",
+    paste(ns1, collapse = " "),
+    ")) then do i = 1 to n;\n",
+    "        if tie = 0 then x = mod(i * 37, 101);\n",
+    "        else x = mod(i * 7, ceil(n * 0.6));\n",
+    "        output;\n      end;\n    end;\n  end;\nrun;\n",
+    "proc rank data=raw out=rb normal=blom",
+    opts,
+    "; by tie n; var x; ranks s; run;\n",
+    "proc rank data=raw out=rt normal=tukey",
+    opts,
+    "; by tie n; var x; ranks s; run;\n",
+    "proc rank data=raw out=rv normal=vw",
+    opts,
+    "; by tie n; var x; ranks s; run;\n"
+  )
+}
+
+test_that("NORMAL= fails loud under the default precision", {
+  withr::local_options(sasonr.strict = TRUE)
+  for (m in c("blom", "tukey", "vw")) {
+    expect_error(
+      sas_run(
+        paste0(rk_have, "proc rank data=have out=out normal=", m, "; var x; ranks r; run;"),
+        on_error = "abort"
+      ),
+      class = "sasonr_strict_error"
+    )
+  }
+  # scores of tied values other than their mean are not implemented
+  withr::local_options(sasonr.strict = FALSE)
+  expect_error(
+    sas_run(
+      paste0(rk_have, "proc rank data=have out=out normal=blom ties=low; var x; ranks r; run;"),
+      on_error = "abort"
+    ),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(
+      paste0(rk_have, "proc rank data=have out=out normal=xyz; var x; run;"),
+      on_error = "abort"
+    ),
+    class = "sasonr_error"
+  )
+})
+
+test_that("NORMAL= runs when the accepted precision includes its level", {
+  local_mocked_bindings(
+    precision_level = function() "E2",
+    proc_stat_status = function(proc, stat, condition = "default") "approximate",
+    proc_stat_precision = function(proc, stat, condition = "default") "E2"
+  )
+  withr::local_options(sasonr.strict = TRUE)
+  expect_no_warning(
+    out <- rk_out("proc rank data=have out=out normal=vw; var x; ranks r; run;")
+  )
+  expect_equal(out$r[c(1, 4)], stats::qnorm(c(2, 6) / 7))
+})
+
+test_that("NORMAL=BLOM, TUKEY and VW scores within 1e-15 of the expected ones", {
+  exp <- utils::read.csv(test_path("fixtures", "rank_normal_scores.csv"), colClasses = "character")
+  exp[c("tie", "n", "i")] <- lapply(exp[c("tie", "n", "i")], as.integer)
+  ns0 <- unique(exp$n[exp$tie == 0])
+  ns1 <- unique(exp$n[exp$tie == 1])
+  withr::local_options(sasonr.strict = FALSE)
+  s <- sas_session()
+  suppressWarnings(sas_run(rk_normal_prog(ns0, ns1), session = s))
+  w <- sas_work(s)
+  for (m in c("blom", "tukey", "vw")) {
+    got <- w[[c(blom = "rb", tukey = "rt", vw = "rv")[[m]]]]
+    key <- paste(got$tie, got$n, got$i)
+    e <- rk_hex_num(exp[[m]])
+    r <- got$s[match(paste(exp$tie, exp$n, exp$i), key)]
+    expect_false(anyNA(r))
+    # relative error away from 0, absolute error near it
+    big <- abs(e) > 0.3
+    expect_lte(max(abs(r - e)[big] / abs(e[big])), 1e-15, label = paste(m, "relative error"))
+    expect_lte(max(abs(r - e)[!big]), 1e-15, label = paste(m, "absolute error"))
+  }
+})
+
+test_that("tied values get the mean of the scores of their ranks", {
+  withr::local_options(sasonr.strict = FALSE)
+  prog <- "data h; input x @@; datalines;\n1 2 2 3 4\n;\nrun;\n"
+  out <- suppressWarnings(
+    rk_out("proc rank data=h out=out normal=blom; var x; ranks s; run;", prog = prog)
+  )
+  sc <- sas_f_probit(((1:5) - 3 / 8) / (5 + 1 / 4))
+  expect_identical(out$s[2:3], rep((sc[2] + sc[3]) / 2, 2))
+  # not the score of the mean rank 2.5
+  expect_false(out$s[2] == sas_f_probit((2.5 - 3 / 8) / (5 + 1 / 4)))
+  expect_identical(out$s[c(1, 4, 5)], sc[c(1, 4, 5)])
 })

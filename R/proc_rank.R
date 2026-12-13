@@ -10,10 +10,11 @@
 #
 # Implemented: DATA=, OUT=, TIES=MEAN|HIGH|LOW|DENSE (CONDENSE), DESCENDING,
 # GROUPS=, FRACTION (F), PERCENT, NPLUS1 (FN1, N1), SAVAGE; the VAR, RANKS,
-# BY and WHERE statements, and LABEL for the RANKS variables.  NORMAL=
-# (scores through the inverse normal, PROBIT, whose last bits differ),
-# several methods in one step, character VAR variables and the other options
-# fail loud.
+# BY and WHERE statements, and LABEL for the RANKS variables; NORMAL=BLOM,
+# TUKEY and VW with TIES=MEAN (scores through the inverse normal, PROBIT,
+# whose last bits may differ: gated by the PROC statistics registry, RANK
+# statistic NORMAL).  NORMAL= with another TIES=, several methods in one step,
+# character VAR variables and the other options fail loud.
 
 parse_proc_rank <- function(p, line) {
   advance(p)
@@ -83,7 +84,15 @@ parse_rank_options <- function(p, line, pname) {
         opts$groups <- v
         next
       }
-      # NORMAL=BLOM|TUKEY|VW, PRESERVERAWBYVALUES and the rest
+      if (o == "normal") {
+        v <- tolower(parse_opt_value(p, o, oline))
+        if (!v %in% c("blom", "tukey", "vw")) {
+          abort_syntax(paste0("Invalid NORMAL= value ", toupper(v)), oline)
+        }
+        opts$normal <- v
+        next
+      }
+      # PRESERVERAWBYVALUES and the rest
       abort_unsupported(paste0("PROC RANK option ", toupper(o), "="), oline)
     }
     if (o == "descending") {
@@ -106,7 +115,7 @@ parse_rank_options <- function(p, line, pname) {
 }
 
 # The options that choose what a rank becomes (at most one per step).
-rank_methods <- c("fraction", "percent", "nplus1", "savage", "groups")
+rank_methods <- c("fraction", "percent", "nplus1", "savage", "groups", "normal")
 
 # One statement of a PROC RANK step (proc_parse_body()).
 parse_rank_stmt <- function(p, kw, sline) {
@@ -215,6 +224,14 @@ rank_step_spec <- function(step, meta, last) {
   method <- if (length(method)) method else "rank"
   # the default TIES= is HIGH with FRACTION, PERCENT and NPLUS1, else MEAN
   ties <- o$ties %||% (if (method %in% c("fraction", "percent", "nplus1")) "high" else "mean")
+  if (identical(method, "normal")) {
+    # the scores of tied values are known only for TIES=MEAN
+    if (!identical(ties, "mean")) {
+      abort_unsupported(paste0("PROC RANK NORMAL= with TIES=", toupper(ties)), step$line)
+    }
+    # PROBIT's last bits may differ: the registry level decides
+    proc_stat_check("RANK", "NORMAL", step$line, condition = o$normal)
+  }
   spec <- list(
     line = step$line,
     data = inp$ds$name,
@@ -227,6 +244,7 @@ rank_step_spec <- function(step, meta, last) {
     descending = isTRUE(o$descending),
     method = method,
     groups = o$groups,
+    normal = o$normal,
     info = proc_var_info(st, vars_in),
     out = out$name,
     out_opts = out$options
@@ -252,7 +270,12 @@ rank_form_outputs <- function(spec) {
 # tied values get the scores of their ranks combined by TIES=: the first
 # (LOW), the last (HIGH), or their sum in rank order divided by their number
 # (MEAN); TIES=DENSE scores the dense ranks among the distinct values.
-rank_values <- function(x, gid, ties, descending, method, groups) {
+#
+# NORMAL=: the score of order rank r of n values is PROBIT(p), with p =
+# (r - 3/8) / (n + 1/4) (BLOM), (r - 1/3) / (n + 1/3) (TUKEY) or r / (n + 1)
+# (VW); tied values (TIES=MEAN only) get the mean of the scores of their
+# integer ranks, not the score of their mean rank.
+rank_values <- function(x, gid, ties, descending, method, groups, normal = NULL) {
   out <- x
   ok <- which(!is.na(x))
   if (!length(ok)) {
@@ -294,6 +317,7 @@ rank_values <- function(x, gid, ties, descending, method, groups) {
     method,
     rank = r,
     savage = rank_savage(ties, pos, grp_id, grp_size, grp_runs, run_id, run_first, run_last),
+    normal = rank_normal(normal, pos, n, run_id, run_first, run_last),
     groups = floor(r * groups / (n + 1)),
     fraction = r * (1 / n),
     percent = r * (100 / n),
@@ -322,6 +346,24 @@ rank_savage <- function(ties, pos, grp_id, grp_size, grp_runs, run_id, run_first
   )
 }
 
+# The NORMAL= scores of the sorted values (rank_values(), TIES=MEAN): the
+# score of each integer rank `pos` among `n`, then per run of tied values the
+# sum of its scores in rank order divided by their number.
+rank_normal <- function(normal, pos, n, run_id, run_first, run_last) {
+  p <- switch(
+    normal,
+    blom = (pos - 3 / 8) / (n + 1 / 4),
+    tukey = (pos - 1 / 3) / (n + 1 / 3),
+    vw = pos / (n + 1)
+  )
+  sc <- sas_f_probit(p)
+  size <- run_last - run_first + 1L
+  if (all(size == 1L)) {
+    return(sc)
+  }
+  (collapse::fcumsum(sc, run_id)[run_last] / size)[run_id]
+}
+
 # The procedure (pure; registry `compute`): the input `df` (after the data
 # set options and WHERE) and the spec of rank_step_spec() in, the OUT= data
 # set (`data`) out.  PROC RANK has no ODS table and no listing; it writes the
@@ -335,7 +377,15 @@ rank_compute <- function(df, sp, settings) {
     gid[vctrs::list_unchop(groups, ptype = integer())] <- rep(seq_along(groups), lengths(groups))
   }
   vals <- lapply(sp$vars, function(v) {
-    rank_values(as.numeric(df[[v]]), gid, sp$ties, sp$descending, sp$method, sp$groups)
+    rank_values(
+      as.numeric(df[[v]]),
+      gid,
+      sp$ties,
+      sp$descending,
+      sp$method,
+      sp$groups,
+      sp$normal
+    )
   })
   col_of <- function(v) {
     i <- info[[v]]
@@ -396,7 +446,8 @@ proc_option_types$rank <- c(
   fraction = "flag",
   percent = "flag",
   nplus1 = "flag",
-  savage = "flag"
+  savage = "flag",
+  normal = "string"
 )
 
 #' Options of the PROC RANK statement
@@ -404,13 +455,13 @@ proc_option_types$rank <- c(
 #' Builds the `options` argument of [sas_proc_rank()]: one argument per
 #' option of the PROC RANK statement that sasonr implements, with the
 #' default of the statement. An option that is not an argument here is not
-#' implemented (NORMAL= stops with an "unsupported" error). A
+#' implemented. A
 #' plain list (`options = list(ties = "low")`) is accepted too and checked by
 #' the same rules. The data sets (`data`, `out`) are arguments of the
 #' procedure, not options.
 #'
-#' At most one of `groups`, `fraction`, `percent`, `nplus1` and `savage` is
-#' given.
+#' At most one of `groups`, `fraction`, `percent`, `nplus1`, `savage` and
+#' `normal` is given.
 #'
 #' @param ties How tied values are ranked: `"mean"` (the mean of their
 #'   ranks), `"low"`, `"high"` or `"dense"` (consecutive ranks for the
@@ -426,6 +477,13 @@ proc_option_types$rank <- c(
 #' @param savage Savage (exponential) scores: for rank r of n values, the
 #'   sum of 1/j for j from n - r + 1 to n, minus 1. Tied values get the mean
 #'   of the scores of their ranks (`ties = "mean"`), the first or the last.
+#' @param normal Normal scores through the inverse normal (PROBIT) of a
+#'   fraction of rank r of n values: `"blom"` (r - 3/8) / (n + 1/4),
+#'   `"tukey"` (r - 1/3) / (n + 1/3) or `"vw"` (van der Waerden) r / (n + 1).
+#'   Tied values get the mean of the scores of their ranks; only
+#'   `ties = "mean"` is implemented. The last bits of a score may differ
+#'   from exact values, so the scores run only when the accepted numeric
+#'   precision includes their level (see [sasonr_strict]).
 #' @return A `sasonr_proc_options` object: the options given, in the order
 #'   given (switches that are `FALSE` and values that are `NULL` left out).
 #' @examples
@@ -447,7 +505,8 @@ sas_rank_options <- function(
   fraction = FALSE,
   percent = FALSE,
   nplus1 = FALSE,
-  savage = FALSE
+  savage = FALSE,
+  normal = NULL
 ) {
   nms <- proc_options_names(sys.call(), names(formals(sys.function())))
   proc_options_new("rank", mget(nms, envir = environment()))
