@@ -1972,16 +1972,23 @@ an_array <- function(s, st) {
 
 an_reader <- function(s, st) {
   line <- s$line
+  # every data set of the statement that does not exist is an ERROR of its
+  # own (one per missing member of a numbered range list), all at compile time
+  ds_names <- vapply(s$datasets, `[[`, "", "name")
+  gone <- unique(ds_names[vapply(st$meta[ds_names], is.null, NA)])
+  if (length(gone)) {
+    msgs <- paste0("File WORK.", toupper(gone), ".DATA does not exist.")
+    sasonr_abort(
+      msgs[1],
+      "sasonr_runtime_error",
+      line,
+      sas_also = if (length(msgs) > 1L) paste0("ERROR: ", msgs[-1]),
+      sas_missing_ds = gone
+    )
+  }
   for (k in seq_along(s$datasets)) {
     ds <- s$datasets[[k]]
     m <- st$meta[[ds$name]]
-    if (is.null(m)) {
-      sasonr_abort(
-        paste0("data set WORK.", toupper(ds$name), " does not exist"),
-        "sasonr_runtime_error",
-        line
-      )
-    }
     o <- ds$options
     # KEEP=/DROP=/RENAME=: the input role of the data set option component
     plan <- ds_in_plan(m$vars, o, ds$name, line)

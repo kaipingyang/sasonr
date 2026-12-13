@@ -497,6 +497,18 @@ err_data_schema <- function(eng, step, ignored = FALSE) {
       return(NULL)
     }
     s <- step$stmts[[k]]
+    # a SET statement naming data sets that do not exist: the others still
+    # give their variables
+    if (length(tr$sas_missing_ds) && identical(s$stmt, "set")) {
+      keep <- !vapply(s$datasets, function(d) d$name %in% tr$sas_missing_ds, NA)
+      if (any(keep)) {
+        s$datasets <- s$datasets[keep]
+        step$stmts[[k]] <- s
+      } else {
+        step$stmts <- step$stmts[-k]
+      }
+      next
+    }
     kind <- if (s$stmt == "assign" && identical(s$target$node, "var")) "assign" else s$stmt
     vars <- if (kind == "assign") c(s$target$name, expr_reads(s$value)) else character()
     r <- err_failed_stmt(kind, vars, if (kind == "assign") s$target$name else NULL, s$line)
