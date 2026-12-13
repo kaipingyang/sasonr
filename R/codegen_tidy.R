@@ -159,13 +159,13 @@ gen_binary_pre <- function(e, cx) {
   # constant division by zero is folded at compile time (no _ERROR_ at run time)
   if (e$op == "/" && e$lhs$node == "num" && e$rhs$node == "num" && e$rhs$value == 0) {
     where_ct()
-    log_place_check(c(e$line, e$col %||% NA))
+    at <- log_place_check(c(e$line, e$col %||% NA))
     ct$notes <- c(
       ct$notes,
       sprintf(
         "NOTE: Division by zero detected during the compilation phase, detected at line %d column %d.",
-        as.integer(e$line),
-        as.integer(e$col %||% 0L)
+        as.integer(at[[1L]]),
+        as.integer(if (is.na(at[[2L]])) 0L else at[[2L]])
       )
     )
     return(NA_real_)
@@ -195,13 +195,13 @@ gen_binary_pre <- function(e, cx) {
     v0 <- switch(e$op, "+" = a0 + b0, "-" = a0 - b0, "*" = a0 * b0, "/" = a0 / b0)
     if (is.infinite(v0)) {
       where_ct()
-      log_place_check(c(e$line, e$col %||% NA))
+      at <- log_place_check(c(e$line, e$col %||% NA))
       ct$notes <- c(
         ct$notes,
         sprintf(
           "NOTE: A number has become too large during the compilation phase, detected at line %d column %d. ",
-          as.integer(e$line),
-          as.integer(e$col %||% 0L)
+          as.integer(at[[1L]]),
+          as.integer(if (is.na(at[[2L]])) 0L else at[[2L]])
         )
       )
     }
@@ -674,6 +674,12 @@ gen_call <- function(e, cx) {
       hbound = as.integer(lo + size - 1L)
     ))
   }
+  if (e$name %in% c("floor", "int", "ceil") && length(e$args) == 1L && is_yrdif_age(e$args[[1]])) {
+    # FLOOR, INT or CEIL of YRDIF(..., 'AGE'): exact on a stand-in with the
+    # sign and whole part of the age, whose last bits are not exact
+    # (sas_f_yrdif(.whole = TRUE))
+    e$args[[1]]$age_whole <- TRUE
+  }
   if (e$name %in% var_info_fns) {
     return(gen_var_info(e, cx))
   }
@@ -744,6 +750,9 @@ gen_call <- function(e, cx) {
     return(rlang::call2("sas_f_dif", x, n))
   }
   args <- chr_arg_gates(e, args, cx)
+  if (!is.null(e$age_whole)) {
+    args <- c(args, list(.whole = TRUE))
+  }
   if (e$name == "symget") {
     args <- c(list(rlang::sym(".symtab")), args)
   }
@@ -801,6 +810,23 @@ gen_call <- function(e, cx) {
     )
   }
   out
+}
+
+# Whether node `e` is YRDIF(start, end, 'AGE') with the basis a literal (any
+# case, blanks around it) or omitted (AGE is the default basis).
+is_yrdif_age <- function(e) {
+  if (!identical(e$node, "call") || !identical(e$name, "yrdif") || !is.null(e$lag)) {
+    return(FALSE)
+  }
+  n <- length(e$args)
+  if (n == 2L) {
+    return(all(vapply(e$args, function(a) !identical(a$node, "of"), NA)))
+  }
+  n == 3L &&
+    identical(e$args[[3]]$node, "str") &&
+    identical(toupper(trimws(e$args[[3]]$value)), "AGE") &&
+    !identical(e$args[[1]]$node, "of") &&
+    !identical(e$args[[2]]$node, "of")
 }
 
 # Character arguments with bytes outside ASCII (sas_rt_chr_arg()): every function

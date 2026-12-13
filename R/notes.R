@@ -113,8 +113,11 @@ mv_count1 <- function(.at, .exact) {
   code <- .at[[1L]] * 1048576 + .at[[2L]]
   k <- match(code, rt$mv_pend_at)
   if (is.na(k)) {
-    log_place_check(.at)
+    # the place as written (`mv_pend_put`: the column of program text on a
+    # line with macro variable references, log_place_check())
+    at <- log_place_check(.at)
     rt$mv_pend_at <- c(rt$mv_pend_at, code)
+    rt$mv_pend_put <- c(rt$mv_pend_put, at[[1L]] * 1048576 + at[[2L]])
     rt$mv_pend_n <- c(rt$mv_pend_n, 1L)
   } else {
     rt$mv_pend_n[[k]] <- rt$mv_pend_n[[k]] + 1L
@@ -124,12 +127,13 @@ mv_count1 <- function(.at, .exact) {
 
 # Add the pending counts of mv_count1() to the places of state `st`.
 mv_pend_flush <- function(st) {
-  at <- st$mv_pend_at
-  if (!length(at)) {
+  at <- st$mv_pend_put
+  if (!length(st$mv_pend_at)) {
     return(invisible())
   }
   n <- st$mv_pend_n
   st$mv_pend_at <- NULL
+  st$mv_pend_put <- NULL
   st$mv_pend_n <- NULL
   keys <- sprintf("%d:%d", as.integer(at %/% 1048576), as.integer(at %% 1048576))
   v <- st$places[["mv.generated"]]
@@ -145,6 +149,7 @@ mv_pend_flush <- function(st) {
 mv_pend_drop <- function(st) {
   if (length(st$mv_pend_at)) {
     st$mv_pend_at <- NULL
+    st$mv_pend_put <- NULL
     st$mv_pend_n <- NULL
   }
   invisible()

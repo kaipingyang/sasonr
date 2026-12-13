@@ -3,6 +3,10 @@
 * `YRDIF()` with the `'ACT/ACT'` basis now runs for dates in different
   years: the days in 365-day years over 365 plus the days in 366-day years
   over 366.
+* `FLOOR()`, `INT()` and `CEIL()` of `YRDIF(start, end, 'AGE')` (or of
+  `YRDIF()` with the basis omitted) now run for any two dates: the age in
+  completed years, as in `age = floor(yrdif(brthdt, rfstdt, 'AGE'))`. The
+  fractional age itself is still not supported.
 * Fixed: a statement on a line with macro references in an `IF` branch that
   no row runs (as in a date-conversion macro) no longer stops the step because
   of the line and column of a NOTE it never writes.
@@ -18,6 +22,15 @@
   their stored values.
 * Members written to a `.sas7bdat` library may now hold non-ASCII names,
   labels and values (written in UTF-8, the session encoding).
+* A NOTE place in open code on a line with macro variable references (outside
+  any macro call) now gives the column of the token in the program line,
+  whatever the length of the resolved values; places in text that a macro
+  call or a macro variable's value generates still stop with an
+  "unsupported" error.  This holds for every kind of NOTE place and for the
+  lines of an open-code `%IF`-`%THEN`-`%DO` block.
+* Fixed: a NOTE place in a step that starts after another step or
+  procedure on the same line gives the column in the program line; it was
+  counted from the start of the step.
 
 ## sasonr 0.1.1.9017
 

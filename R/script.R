@@ -140,7 +140,9 @@ script_record_error <- function(eng, text, outputs, sql = FALSE) {
 script_inner_macro <- function(eng, node) {
   last <- node$line + mp_count_nl(node$sas)
   src <- eng$program$lines
-  if (last > length(src) || !any(seq.int(node$line, last) %in% eng$session$macro$macro_lines)) {
+  if (
+    last > length(src) || !any(seq.int(node$line, last) %in% macro_lines_get(eng$session$macro))
+  ) {
     return(node)
   }
   orig <- paste(src[node$line:last], collapse = "\n")
@@ -377,7 +379,7 @@ script_defer <- function(eng, text, line, why = NULL) {
       return(FALSE)
     }
     span <- seq.int(line, line + mp_count_nl(text))
-    if (!any(span %in% ses$macro_lines)) return(FALSE)
+    if (!any(span %in% macro_lines_get(ses))) return(FALSE)
   }
   eng$deferred <- TRUE
   # inside an open PROC SQL block: from its PROC SQL statement; while PROC
@@ -1472,6 +1474,7 @@ script_submit <- function(
     )
   } else {
     session$rt$macro_lines <- integer()
+    session$rt$place_src <- NULL
     # PROC SQL runs each statement as soon as it is complete (as the macro
     # processor passes it on, code_sink()): an ERROR in one statement leaves
     # the next ones and QUIT to run

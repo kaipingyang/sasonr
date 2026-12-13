@@ -2706,6 +2706,7 @@ NULL
 #' @param start Starting SAS date value (SAS sdate). Missing gives missing.
 #' @param end Ending SAS date value (SAS edate). Missing gives missing.
 #' @param basis Optional basis: 'AGE' (default) gives the age in completed years plus a fraction; 'ACT/ACT' divides actual days in each calendar year by 365 or 366; '30/360' uses 30-day months and 360-day years; 'ACT/360' and 'ACT/365' divide actual days by 360 or 365.
+#' @param .whole `FALSE` (default) gives the value. `TRUE` gives, for 'AGE', a stand-in with the sign and the whole years of the age (plus 0.5 when there is a fraction): `FLOOR()`, `INT()` and `CEIL()` of it equal those of the age. Translated code passes it for `FLOOR(YRDIF(start, end, 'AGE'))`, the age in completed years.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: SAS dates count days and SAS datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: SAS has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.

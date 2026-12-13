@@ -386,6 +386,9 @@ mp_src <- function(text, line_of = NULL) {
   src$line_of <- line_of
   if (isTRUE(line_of)) {
     src$line_of <- cumsum(c(1L, src$cp == 10L))[seq_len(src$n)]
+    # the column of each character in its program line (the NOTE places of
+    # program text on a line with macro variable references, log_place_check())
+    src$col_of <- seq_len(src$n) - c(0L, which(src$cp == 10L))[src$line_of]
   }
   src
 }
@@ -400,6 +403,7 @@ mp_sub <- function(src, a, b) {
   s$n <- length(s$cp)
   s$i <- 1L
   s$line_of <- if (!is.null(src$line_of) && b >= a) src$line_of[a:b] else NULL
+  s$col_of <- if (!is.null(src$col_of) && b >= a) src$col_of[a:b] else NULL
   s
 }
 
@@ -431,7 +435,7 @@ str_sink <- function() {
   s <- new.env(parent = emptyenv())
   s$parts <- character()
   s$compiler <- FALSE
-  s$add <- function(x, mapped = FALSE) s$parts[length(s$parts) + 1L] <- x
+  s$add <- function(x, mapped = FALSE, cols = NULL) s$parts[length(s$parts) + 1L] <- x
   s$comment <- s$add
   s
 }
@@ -479,6 +483,10 @@ code_sink <- function(ses) {
   # joined when it is read, err_macro_echo())
   pc_parts <- list()
   po_parts <- list()
+  # the program column of each character of `acc` that is open-code program
+  # text (NA: text a macro generated or a macro variable's value), pieces as
+  # for `acc` (log_place_check())
+  pl_parts <- list()
   ctext <- new.env(hash = TRUE, parent = emptyenv())
   ct_parts <- list()
   ct_ids <- character()
@@ -540,11 +548,13 @@ code_sink <- function(ses) {
     s$acc_nl <- s$acc_nl - nl_text
     pcall <- ints(pc_parts)
     poff <- ints(po_parts)
+    pcol <- ints(pl_parts)
     keep <- seq_len(min(p, length(pcall)))
     ctext_sync()
-    prov <- list(call = pcall[keep], off = poff[keep], ctext = ctext)
+    prov <- list(call = pcall[keep], off = poff[keep], col = pcol[keep], ctext = ctext)
     pc_parts <<- list(pcall[-keep])
     po_parts <<- list(poff[-keep])
+    pl_parts <<- list(pcol[-keep])
     line <- s$acc_line
     s$acc_line <- if (s$acc_n > 0L) line + nl_text else NA_integer_
     ses$exec_prov <- prov
@@ -696,7 +706,7 @@ code_sink <- function(ses) {
     }
     invisible()
   }
-  s$add <- function(text, mapped = FALSE) {
+  s$add <- function(text, mapped = FALSE, cols = NULL) {
     text <- mq_unmask(text)
     if (!nzchar(text)) {
       return(invisible())
@@ -732,6 +742,11 @@ code_sink <- function(ses) {
     } else {
       pc_parts[[length(pc_parts) + 1L]] <<- rep(NA_integer_, n_add)
       po_parts[[length(po_parts) + 1L]] <<- rep(NA_integer_, n_add)
+    }
+    pl_parts[[length(pl_parts) + 1L]] <<- if (length(cols) == n_add) {
+      cols
+    } else {
+      rep(NA_integer_, n_add)
     }
     if (s$dl) {
       return(invisible())
@@ -900,6 +915,7 @@ code_sink <- function(ses) {
     acc_push(text)
     pc_parts[[length(pc_parts) + 1L]] <<- rep(NA_integer_, nchar(text))
     po_parts[[length(po_parts) + 1L]] <<- rep(NA_integer_, nchar(text))
+    pl_parts[[length(pl_parts) + 1L]] <<- rep(NA_integer_, nchar(text))
   }
   s$end_datalines <- function() {
     s$dl <- FALSE
@@ -964,7 +980,9 @@ mp_scan <- function(
       if (!is.null(src$line_of)) {
         ses$line <- src$line_of[lit]
       }
-      sink$add(txt, mapped = !is.null(src$line_of))
+      # (the program columns of open-code text: outside every macro call)
+      cols <- if (!is.null(src$col_of) && !length(ses$frames)) src$col_of[lit:to]
+      sink$add(txt, mapped = !is.null(src$line_of), cols = cols)
     }
   }
   stop_chars <- stop$chars
@@ -1046,6 +1064,7 @@ mp_scan <- function(
       i0 <- i
       i <- mp_skip_macro_comment(src, i + 2L)
       mp_consumed(src, ses, sink, i0, i)
+      mp_mark_percent(src, ses, i0, i)
       lit <- i
       next
     } else if (c == 59L && isTRUE(sink$compiler)) {
@@ -1086,7 +1105,7 @@ mp_scan <- function(
 # unmatched one swallows the rest of the text.
 # Program text from position `i0` up to `i1` (excluded) that the macro
 # processor consumed (a trigger, a macro comment): its lines are
-# macro-affected (ses$macro_lines; the echo and the NOTE places of those
+# macro-affected (macro_lines_get(); the echo and the NOTE places of those
 # lines are not implemented, log_macro_line()), and the sink is brought to the
 # program line of the text that follows (`in_quote`: inside a quoted
 # string), so the program lines after it keep their numbers.
@@ -1100,7 +1119,7 @@ mp_consumed <- function(src, ses, sink, i0, i1, in_quote = FALSE) {
     return(invisible())
   }
   last <- min(i1 - 1L, src$n)
-  ses$macro_lines <- union(ses$macro_lines, src$line_of[i0]:src$line_of[last])
+  macro_lines_mark(ses, src$line_of[i0], src$line_of[last])
   if (is.function(sink$resync) && i1 <= src$n) {
     sink$resync(src$line_of[i1], in_quote)
   }
@@ -1108,6 +1127,18 @@ mp_consumed <- function(src, ses, sink, i0, i1, in_quote = FALSE) {
 }
 
 mp_count_nl <- function(x) sum(utf8ToInt(x) == 10L)
+
+# The program lines of program text from `i0` up to `i1` (excluded) that a
+# macro call, statement or comment consumed (not only macro variable
+# references): their NOTE places keep failing loud (log_place_check()).  The
+# line ranges are kept as pieces (`ses$pct_parts`), combined when read.
+mp_mark_percent <- function(src, ses, i0, i1) {
+  if (!is.null(src$line_of) && i0 <= src$n) {
+    last <- max(i0, min(i1 - 1L, src$n))
+    env_append(ses, "pct_parts", c(src$line_of[i0], src$line_of[last]))
+  }
+  invisible()
+}
 
 mp_skip_macro_comment <- function(src, k) {
   while (k <= src$n) {
@@ -1230,21 +1261,29 @@ mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
   # the text a trigger in the program generates is at the trigger's line,
   # which is macro-affected from now on (the rest of the lines it spans:
   # mp_consumed())
-  was <- ses$macro_lines
+  was <- length(ses$ml_undo)
   if (!is.null(src$line_of)) {
     ses$line <- src$line_of[src$i]
-    ses$macro_lines <- union(ses$macro_lines, ses$line)
+    macro_lines_mark(ses, ses$line, ses$line)
   }
   if (src$cp[src$i] == 38L) {
     return(mp_amp(src, ses, sink, mode, put_eq))
   }
+  i0 <- src$i
   k <- src$i + 1L
   name <- src_word(src, k)
   src$i <- k + nchar(name)
+  # an open-code %IF-%THEN-%DO leaves the program columns of the text on
+  # its lines (measured; the macro calls and statements in its blocks mark
+  # their own lines)
+  open_if <- tolower(name) == "if" && !length(ses$frames)
   mp_percent(tolower(name), name, src, ses, sink, mode, in_dq)
+  if (!open_if) {
+    mp_mark_percent(src, ses, i0, src$i)
+  }
   # a call passed on unchanged leaves its line as it is
   if (isTRUE(src$unchanged)) {
-    ses$macro_lines <- was
+    macro_lines_undo(ses, was)
   }
   invisible()
 }

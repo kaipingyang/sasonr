@@ -1331,6 +1331,12 @@ fcall_note <- function(kind, rows, name, .at, .exact, args, p) {
   if (k == 0) {
     return()
   }
+  # options of the implementation (named `.x`, such as YRDIF's `.whole`) are
+  # not arguments of the SAS call the NOTE shows
+  nm <- names(args)
+  if (!is.null(nm)) {
+    args <- args[!startsWith(nm, ".")]
+  }
   switch(
     kind,
     mv = {
