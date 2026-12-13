@@ -1945,13 +1945,18 @@ an_array <- function(s, st) {
     if (st$info[[elems[k]]]$type != type) abort_syntax(paste("array", s$name, "mixes types"), line)
   }
   # the elements keep the length they already have (LENGTH before ARRAY):
-  # an element reference stores with that length
+  # an assignment to an element stores with the element's length; an element
+  # reference as a value has the length of the longest element
+  elem_lens <- NULL
   if (type == "char" && length(elems) > 0) {
-    lens <- unique(vapply(elems, function(v) as.integer(st$info[[v]]$len %||% NA_integer_), 1L))
-    if (length(lens) > 1L || anyNA(lens)) {
-      abort_unsupported(paste("array", s$name, "of character variables of different lengths"), line)
+    lens <- vapply(elems, function(v) as.integer(st$info[[v]]$len %||% NA_integer_), 1L)
+    if (anyNA(lens)) {
+      abort_unsupported(paste("array", s$name, "of character variables without a length"), line)
     }
-    len <- lens
+    len <- max(lens)
+    if (any(lens != len)) {
+      elem_lens <- unname(lens)
+    }
   }
   st$arrays[[s$name]] <- list(
     name = s$name,
@@ -1965,6 +1970,8 @@ an_array <- function(s, st) {
     implicit = isTRUE(s$implicit),
     type = type,
     len = len,
+    # the length of each element when they differ (else NULL)
+    elem_lens = elem_lens,
     init = init
   )
   invisible()

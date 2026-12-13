@@ -2,6 +2,11 @@
 
 ## sasonr 0.1.1.9018
 
+* An `ARRAY` of character variables with different lengths now runs (as in
+  `array c{*} a b c;` or `array c{*} _character_;`): an assignment to an
+  element stores the value with that element's length, and an element used
+  as a value has the length of the longest element. A `$ length` in the
+  `ARRAY` statement applies only to the elements that have no length yet.
 * `YRDIF()` with the `'ACT/ACT'` basis now runs for dates in different
   years: the days in 365-day years over 365 plus the days in 366-day years
   over 366.

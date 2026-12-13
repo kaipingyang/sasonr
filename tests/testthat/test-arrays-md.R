@@ -45,3 +45,36 @@ test_that("PUT of array elements: the value, the element's name, all elements; P
   expect_true("Qty=1 Region=N _ERROR_=0 _N_=1" %in% m)
   expect_error(sas_run("data _null_; x = 1; put _character_; run;"), class = "sasonr_unsupported")
 })
+
+test_that("character array elements of different lengths keep their own lengths", {
+  have <- "data have; length a $1 b $20 c $200; input a $ b $ c $ k; datalines;\nx . longer 1\n. mid . 3\n;\n"
+  # an indexed DO loop: each element takes the value with its own length
+  r <- sas_run(paste0(
+    have,
+    "data out; set have; array v{*} a b c; do i = 1 to dim(v); if missing(v{i}) then v{i} = 'NA'; end; run;"
+  ))
+  expect_identical(r$work$out$a, c("x", "N"))
+  expect_identical(r$work$out$b, c("NA", "mid"))
+  expect_identical(r$work$out$c, c("longer", "NA"))
+  # a subscript from the data: the element it selects gives the length
+  r <- sas_run(paste0(
+    have,
+    "data out; set have; array v{3} a b c; v{k} = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'; x = v{1}; run;"
+  ))
+  expect_identical(r$work$out$a, c("A", ""))
+  expect_identical(r$work$out$c, c("longer", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+  # a new variable assigned from an element has the longest element's length
+  an <- sas_analyze(sas_parse(
+    "data _null_; length a $1 b $20 c $200; array v{3} a b c; x = v{1}; y = v{1} || v{2}; run;"
+  )$steps[[1]])
+  expect_equal(an$info$x$len, 200L)
+  expect_equal(an$info$y$len, 400L)
+  # $ length applies only to the new elements
+  r <- sas_run(
+    "data out; length a $1 b $20; array v{3} $ 10 a b n1; do i = 1 to 3; v{i} = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'; end; run;"
+  )
+  expect_identical(
+    c(r$work$out$a, r$work$out$b, r$work$out$n1),
+    c("A", "ABCDEFGHIJKLMNOPQRST", "ABCDEFGHIJ")
+  )
+})

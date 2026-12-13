@@ -1022,21 +1022,12 @@ stmt_may_error <- function(s) {
   any(vapply(Filter(Negate(is.null), stmt_exprs(s)), expr_may_error, logical(1)))
 }
 
-gen_array_lang <- function(e, cx) {
+gen_array_lang <- function(e, cx, idx = NULL) {
   if (cx$mode != "row") {
     abort_unsupported("array reference in vectorised code", e$line)
   }
   arr <- cx$an$arrays[[e$name]]
-  idx <- if (length(arr$dims) > 1L) {
-    rlang::call2(
-      "sas_rt_idx_md",
-      cg_call("c", lapply(e$index, gen_lang, cx = cx)),
-      cg_val(as.integer(arr$los)),
-      cg_val(as.integer(arr$dims))
-    )
-  } else {
-    rlang::call2("sas_rt_idx", gen_lang(e$index[[1]], cx), as.integer(arr$lo), as.integer(arr$dim))
-  }
+  idx <- idx %||% gen_array_idx(e, cx)
   if (arr$temporary) {
     rlang::call2("[", rlang::sym(paste0(".ta_", arr$name)), idx)
   } else {
@@ -1045,6 +1036,21 @@ gen_array_lang <- function(e, cx) {
       rlang::sym("pdv"),
       rlang::call2("[", rlang::sym(paste0(".arr_", arr$name)), idx)
     )
+  }
+}
+
+# The position of the element that array reference `e` names.
+gen_array_idx <- function(e, cx) {
+  arr <- cx$an$arrays[[e$name]]
+  if (length(arr$dims) > 1L) {
+    rlang::call2(
+      "sas_rt_idx_md",
+      cg_call("c", lapply(e$index, gen_lang, cx = cx)),
+      cg_val(as.integer(arr$los)),
+      cg_val(as.integer(arr$dims))
+    )
+  } else {
+    rlang::call2("sas_rt_idx", gen_lang(e$index[[1]], cx), as.integer(arr$lo), as.integer(arr$dim))
   }
 }
 
@@ -2346,6 +2352,13 @@ gen_row_step <- function(an) {
       add(rlang::call2("<-", rlang::sym(paste0(".ta_", arr$name)), rlang::call2("c", !!!vals)))
     } else {
       add(rlang::call2("<-", rlang::sym(paste0(".arr_", arr$name)), cg_val(arr$elems)))
+      if (!is.null(arr$elem_lens)) {
+        add(rlang::call2(
+          "<-",
+          rlang::sym(paste0(".arrlen_", arr$name)),
+          cg_val(as.integer(arr$elem_lens))
+        ))
+      }
     }
   }
 
@@ -2723,7 +2736,25 @@ gen_row_stmt1 <- function(s, cx) {
         list(assign_lang(var_lang(v, cx), coerce_var_lang(g(s$value), v, an)))
       } else {
         arr <- an$arrays[[s$target$name]]
-        list(assign_lang(gen_array_lang(s$target, cx), coerce_lang(g(s$value), arr$type, arr$len)))
+        if (is.null(arr$elem_lens)) {
+          list(assign_lang(
+            gen_array_lang(s$target, cx),
+            coerce_lang(g(s$value), arr$type, arr$len)
+          ))
+        } else {
+          # character elements of different lengths: the value takes the
+          # length of the element the subscript selects (evaluated once)
+          cx$n_tmp <- cx$n_tmp + 1L
+          k <- rlang::sym(paste0(".c", cx$n_tmp))
+          lens <- rlang::call2("[", rlang::sym(paste0(".arrlen_", arr$name)), k)
+          list(
+            assign_lang(k, gen_array_idx(s$target, cx)),
+            assign_lang(
+              gen_array_lang(s$target, cx, idx = k),
+              rlang::call2("sas_as_char", g(s$value), lens)
+            )
+          )
+        }
       }
     },
     sum = {

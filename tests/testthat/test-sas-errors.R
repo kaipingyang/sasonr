@@ -113,11 +113,6 @@ test_that("an array of existing character variables without $ is a character arr
     on_error = "sas"
   )
   expect_true(any(grepl("n=b", msgs(r), fixed = TRUE)))
-  # elements of different lengths: not supported
-  expect_error(
-    sas_run("data _null_; length a $4 b $6; array ch{*} a b; run;", on_error = "sas"),
-    class = "sasonr_unsupported"
-  )
 })
 
 test_that("OBS= / FIRSTOBS= values with K suffix, MIN and MAX", {
