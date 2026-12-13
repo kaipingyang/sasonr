@@ -6,7 +6,8 @@
   Output  : WORK.ADSL
   Notes   : The derivations follow those of the ADSL reference data
             set published by pharmaverse/pharmaverseadam (data set adsl,
-            version 1.4.0, Apache License 2.0).
+            version 1.4.0, Apache License 2.0), which follow the ADSL
+            template ad_adsl.R of pharmaverse/admiral (Apache License 2.0).
 ----------------------------------------------------------------------------*/
 
 /* Exposure records that count as treatment: a positive dose, or a zero

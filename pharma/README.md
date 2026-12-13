@@ -18,10 +18,12 @@ from the R packages that publish them.
 |---|---|---|---|---|
 | SDTM input | [pharmaverse/pharmaversesdtm](https://github.com/pharmaverse/pharmaversesdtm) | `dm`, `ds`, `ex`, `ae`, `lb` | 1.6.0 | Apache License 2.0 |
 | Reference | [pharmaverse/pharmaverseadam](https://github.com/pharmaverse/pharmaverseadam) | `adsl` | 1.4.0 | Apache License 2.0 |
+| Derivation rules | [pharmaverse/admiral](https://github.com/pharmaverse/admiral) | template `ad_adsl.R` | 1.1.1 | Apache License 2.0 |
 
 The SDTM data sets are those of the CDISC pilot study (CDISCPILOT01) as
 published in pharmaversesdtm. The reference is the reference data set
-published by pharmaverse/pharmaverseadam.
+published by pharmaverse/pharmaverseadam. The SAS programs follow the
+derivation rules of the admiral templates; no admiral file is copied.
 
 ## Examples
 
