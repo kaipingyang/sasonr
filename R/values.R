@@ -514,7 +514,7 @@ op_arith <- function(a, b, op, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b
     ma <- is.na(a)
     mb <- is.na(b)
     if (!(.gen_a && ma) && !(.gen_b && mb)) {
-      mv_count1(.at, .exact)
+      .fn_sink$mv_count1(.at, .exact)
     }
     return(NA_real_)
   }
@@ -524,7 +524,7 @@ op_arith <- function(a, b, op, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b
     mb <- rep_len(is.na(b), n)
     # rows where a missing operand is the missing result of an earlier operation are not counted
     cnt <- (ma | mb) & !(.gen_a & ma) & !(.gen_b & mb)
-    if (any(cnt)) sas_mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
+    if (any(cnt)) .fn_sink$mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
   }
   r <- subnormal_arith(a, b, r, op, .at)
   sas_rt_num(r, .at)
@@ -588,15 +588,15 @@ op_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FAL
     # rows where a missing operand is the missing result of an earlier operation
     # are not counted (the place of that operation was already recorded)
     cnt <- (ma | mb) & !(.gen_a & ma) & !(.gen_b & mb)
-    if (any(cnt)) sas_mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
+    if (any(cnt)) .fn_sink$mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
   }
   zero <- !is.na(b) & b == 0
   dz <- zero & !is.na(a)
   if (any(dz)) {
-    rt_error(paste0("NOTE: Division by zero detected", at_text(.at), "."))
+    .fn_sink$error(paste0("NOTE: Division by zero detected", at_text(.at), "."))
     # the place is also listed in the step's "Mathematical operations could
     # not be performed" NOTE
-    if (length(.at) >= 2L && !anyNA(.at)) log_place("math.failed", at = .at, n = sum(dz))
+    if (length(.at) >= 2L && !anyNA(.at)) .fn_sink$place("math.failed", at = .at, n = sum(dz))
   }
   bb <- rep_len(b, recycled_n(a, b))
   bb[rep_len(zero, length(bb))] <- NA_real_
@@ -609,14 +609,14 @@ op_pow <- function(a, b, .at = NULL, .exact = TRUE) {
   # ** records its place also when an operand is a generated missing value
   # ((a + b) ** 2)
   if (anyNA(a) || anyNA(b)) {
-    sas_mv_count(.at, a, b, .exact = .exact)
+    .fn_sink$mv_count(.at, a, b, .exact = .exact)
   }
   # 0**0, 0**-n and a negative base with a non-integer exponent: an invalid
   # argument (NOTE, _ERROR_) and a mathematical operation that could not be
   # performed at the place of the operator
   bad <- !is.na(a) & !is.na(b) & ((a == 0 & b <= 0) | (a < 0 & b != trunc(b)))
   if (any(bad)) {
-    rt_error(paste0(
+    .fn_sink$error(paste0(
       "NOTE: Invalid argument(s) to the exponential operator \"**\"",
       at_text(.at),
       "."
@@ -636,7 +636,7 @@ op_pow <- function(a, b, .at = NULL, .exact = TRUE) {
 op_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
   if (anyNA(x)) {
     cnt <- is.na(x) & !.gen_a
-    if (any(cnt)) sas_mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
+    if (any(cnt)) .fn_sink$mv_count(.at, ifelse(cnt, NA_real_, 0), .exact = .exact)
   }
   if (has_subnormal(x)) {
     abort_subnormal("the unary minus", .at)
@@ -1075,7 +1075,7 @@ dif_value <- function(x, lagged, .at = NULL) {
       ". The number is >1.80E+308 or <-1.80E+308."
     )
     for (k in seq_len(sum(big))) {
-      rt_error(note)
+      .fn_sink$error(note)
     }
     note_math(.at, sum(big))
     r[big] <- NA_real_

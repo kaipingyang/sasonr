@@ -86,14 +86,16 @@ render_cells <- function(
   ))
 }
 
-# One row per grid row.
+# One row per grid row. `listing_only`: a row that only the listing writes
+# (a rule or blank line of PROC REPORT); RTF and HTML skip it.
 render_rows <- function(
   n,
   part = "body",
   header = FALSE,
   keep_next = FALSE,
   page_before = FALSE,
-  group = NA_integer_
+  group = NA_integer_,
+  listing_only = FALSE
 ) {
   rc <- function(x) vctrs::vec_recycle(x, n)
   render_frame(list(
@@ -101,26 +103,31 @@ render_rows <- function(
     header = rc(as.logical(header)),
     keep_next = rc(as.logical(keep_next)),
     page_before = rc(as.logical(page_before)),
-    group = rc(as.integer(group))
+    group = rc(as.integer(group)),
+    listing_only = rc(as.logical(listing_only))
   ))
 }
 
 # One row per grid column. `width` is a width requested by the program
 # (e.g. STYLE= CELLWIDTH=, in twips), NA when the renderer computes it;
-# `lst_width` is the listing field width in characters (from the format).
+# `lst_width` is the listing field width in characters (from the format);
+# `space` the number of blanks to the left of the column in the listing (NA:
+# the renderer decides, as for PROC PRINT).
 render_cols <- function(
   n,
   role = "var",
   repeated = FALSE,
   lst_width = NA_integer_,
-  width = NA_real_
+  width = NA_real_,
+  space = NA_integer_
 ) {
   rc <- function(x) vctrs::vec_recycle(x, n)
   render_frame(list(
     role = rc(as.character(role)),
     repeated = rc(as.logical(repeated)),
     lst_width = rc(as.integer(lst_width)),
-    width = rc(as.double(width))
+    width = rc(as.double(width)),
+    space = rc(as.integer(space))
   ))
 }
 

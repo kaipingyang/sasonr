@@ -1,0 +1,413 @@
+# PROC REPORT, stage R1 (spec 14): the listing of a report built from
+# COLUMN, DEFINE, BREAK and RBREAK.  Parser and step specification here; the
+# computation in proc_report_compute.R, the render model and the listing in
+# proc_report_layout.R.
+#
+# Accepted (the rest fails loud with the SAS line):
+#   PROC REPORT  DATA= NOWD|NOWINDOWS HEADLINE HEADSKIP SPACING= COLWIDTH=
+#                SPLIT= NOCENTER MISSING NOHEADER
+#   COLUMN       report items, each a variable or `variable=alias`
+#   DEFINE       DISPLAY ORDER GROUP ANALYSIS, a statistic (N NMISS SUM MEAN
+#                MIN MAX STD VAR), 'heading', FORMAT= WIDTH= SPACING= LEFT
+#                RIGHT ORDER= DESCENDING MISSING NOPRINT
+#   BREAK        BEFORE|AFTER variable / SUMMARIZE OL UL DOL DUL SKIP SUPPRESS
+#   RBREAK       BEFORE|AFTER / SUMMARIZE
+#   WHERE FORMAT LABEL TITLE FOOTNOTE
+
+report_stats <- c("n", "nmiss", "sum", "mean", "min", "max", "std", "var")
+report_usages <- c("display", "order", "group", "analysis")
+report_break_opts <- c("summarize", "ol", "ul", "dol", "dul", "skip", "suppress")
+
+# Parser ------------------------------------------------------------------------
+
+parse_proc_report <- function(p, line) {
+  advance(p)
+  opts <- parse_report_options(p, line)
+  advance(p)
+  body <- proc_parse_body(p, "report", parse_report_stmt)
+  list(
+    type = "proc",
+    name = "report",
+    line = line,
+    options = opts,
+    stmts = body$stmts,
+    titles = body$titles
+  )
+}
+
+parse_report_int <- function(p, opt, line) {
+  if (!tk_int(p)) {
+    abort_unsupported(paste0("PROC REPORT ", toupper(opt), "= other than an integer"), line)
+  }
+  v <- as.integer(tk_val(p))
+  advance(p)
+  v
+}
+
+parse_report_options <- function(p, line) {
+  opts <- list()
+  while (tk_type(p) != "semi") {
+    if (at_eof(p)) {
+      abort_syntax("missing semicolon after PROC statement", line)
+    }
+    if (tk_type(p) != "name") {
+      abort_syntax(paste("unexpected", tok_desc(p), "in PROC REPORT"), line)
+    }
+    opt <- tk_low(p)
+    oline <- tk_line(p)
+    if (is_op(p, "=", 1L)) {
+      advance(p, 2L)
+      if (opt == "data") {
+        opts$data <- parse_ds_ref(p, "input")
+      } else if (opt %in% c("spacing", "colwidth")) {
+        opts[[opt]] <- parse_report_int(p, opt, oline)
+      } else if (opt == "split") {
+        if (!tk_type(p) %in% c("str", "str_macro") || nchar(tk_val(p)) != 1L) {
+          abort_unsupported("PROC REPORT SPLIT= other than one quoted character", oline)
+        }
+        opts$split <- tk_val(p)
+        advance(p)
+      } else {
+        abort_unsupported(paste0("PROC REPORT option ", toupper(opt), "="), oline)
+      }
+      next
+    }
+    opt <- switch(opt, nowindows = "nowd", opt)
+    if (!opt %in% c("nowd", "headline", "headskip", "nocenter", "center", "missing", "noheader")) {
+      proc_option_error("report", p)
+      abort_unsupported(paste0("PROC REPORT option ", toupper(opt)), oline)
+    }
+    opts[[opt]] <- TRUE
+    advance(p)
+  }
+  opts
+}
+
+# One statement of a PROC REPORT step (proc_parse_body()).
+parse_report_stmt <- function(p, kw, sline) {
+  switch(
+    kw,
+    column = ,
+    columns = parse_report_column(p, sline),
+    define = parse_report_define(p, sline),
+    `break` = ,
+    rbreak = parse_report_break(p, kw, sline),
+    where = parse_where(p),
+    format = parse_format_stmt(p),
+    label = parse_label(p),
+    abort_unsupported(paste0("PROC REPORT statement ", toupper(tk_val(p))), sline)
+  )
+}
+
+parse_report_column <- function(p, sline) {
+  advance(p)
+  n <- 0L
+  vars <- character()
+  alias <- character()
+  while (tk_type(p) == "name") {
+    v <- tk_low(p)
+    advance(p)
+    a <- v
+    if (is_op(p, "=")) {
+      advance(p)
+      if (tk_type(p) != "name") {
+        abort_syntax("expected an alias after = in the COLUMN statement", sline)
+      }
+      a <- tk_low(p)
+      advance(p)
+    }
+    if (tk_type(p) == "dot") {
+      abort_unsupported("a COLUMN item variable.statistic in PROC REPORT", sline)
+    }
+    vars <- c(vars, v)
+    alias <- c(alias, a)
+  }
+  if (tk_type(p) != "semi") {
+    abort_unsupported(
+      paste0("PROC REPORT COLUMN statement with ", tok_desc(p), " (stacking, spanning headings)"),
+      sline
+    )
+  }
+  advance(p)
+  if (length(vars) == 0L) {
+    abort_syntax("COLUMN statement without report items", sline)
+  }
+  list(stmt = "column", vars = vars, alias = alias, line = sline)
+}
+
+parse_report_define <- function(p, sline) {
+  advance(p)
+  if (tk_type(p) != "name") {
+    abort_syntax("expected a report item in the DEFINE statement", sline)
+  }
+  d <- list(stmt = "define", item = tk_low(p), line = sline)
+  advance(p)
+  if (is_op(p, "/")) {
+    advance(p)
+  }
+  while (tk_type(p) != "semi") {
+    if (at_eof(p)) {
+      abort_syntax("missing semicolon after DEFINE", sline)
+    }
+    if (tk_type(p) %in% c("str", "str_macro")) {
+      if (!is.null(d$heading)) {
+        abort_unsupported("a DEFINE heading of several strings in PROC REPORT", sline)
+      }
+      d$heading <- tk_val(p)
+      advance(p)
+      next
+    }
+    if (tk_type(p) != "name") {
+      abort_unsupported(paste0("PROC REPORT DEFINE option ", tok_desc(p)), sline)
+    }
+    o <- tk_low(p)
+    if (is_op(p, "=", 1L)) {
+      advance(p, 2L)
+      if (o %in% c("format", "f")) {
+        if (!is_format_ahead(p)) {
+          abort_syntax("expected a format after FORMAT=", sline)
+        }
+        d$format <- parse_format(p)
+      } else if (o %in% c("width", "spacing")) {
+        d[[o]] <- parse_report_int(p, o, sline)
+      } else if (o == "order") {
+        v <- tolower(parse_opt_value(p, o, sline))
+        v <- switch(v, unformatted = "internal", v)
+        if (!v %in% c("formatted", "internal", "data", "freq")) {
+          abort_syntax(paste0("ORDER=", toupper(v), " is not valid"), sline)
+        }
+        d$order <- v
+      } else {
+        abort_unsupported(paste0("PROC REPORT DEFINE option ", toupper(o), "="), sline)
+      }
+      next
+    }
+    if (o %in% report_usages) {
+      d$usage <- o
+    } else if (o %in% report_stats) {
+      d$stat <- o
+    } else if (o %in% c("left", "right")) {
+      d$just <- substr(o, 1L, 1L)
+    } else if (o %in% c("descending", "missing", "noprint")) {
+      d[[o]] <- TRUE
+    } else {
+      abort_unsupported(paste0("PROC REPORT DEFINE option ", toupper(o)), sline)
+    }
+    advance(p)
+  }
+  advance(p)
+  d
+}
+
+parse_report_break <- function(p, kw, sline) {
+  advance(p)
+  if (!is_kw(p, c("before", "after"))) {
+    abort_syntax(paste(toupper(kw), "requires BEFORE or AFTER"), sline)
+  }
+  b <- list(stmt = kw, where = tk_low(p), line = sline, opts = character())
+  advance(p)
+  if (kw == "break") {
+    if (tk_type(p) != "name") {
+      abort_syntax("BREAK requires a break variable", sline)
+    }
+    b$var <- tk_low(p)
+    advance(p)
+  }
+  if (is_op(p, "/")) {
+    advance(p)
+  }
+  while (tk_type(p) != "semi") {
+    if (at_eof(p)) {
+      abort_syntax(paste("missing semicolon after", toupper(kw)), sline)
+    }
+    o <- if (tk_type(p) == "name") tk_low(p) else tk_val(p)
+    if (!o %in% report_break_opts) {
+      abort_unsupported(paste0("PROC REPORT ", toupper(kw), " option ", toupper(o)), sline)
+    }
+    b$opts <- c(b$opts, o)
+    advance(p)
+  }
+  advance(p)
+  b
+}
+
+# Step specification --------------------------------------------------------------
+
+report_form_outputs <- function(spec) {
+  list(names = character(), meta = list(), warnings = character())
+}
+
+# The specification of a PROC REPORT step (registry `form$step_spec`): one
+# entry per report item with its resolved usage, statistic, format, width,
+# heading and justification.
+report_step_spec <- function(step, meta, last) {
+  inp <- proc_input(step, meta, last)
+  vars <- inp$ds$out_names
+  o <- step$options
+  line <- step$line
+  for (fs in Filter(function(s) identical(s$stmt, "format"), step$stmts)) {
+    for (sp in fs$specs) {
+      check_format(sp$fmt, fs$line)
+    }
+  }
+  proc_apply_attr_stmts(step$stmts, inp$st)
+  cols <- Filter(function(s) identical(s$stmt, "column"), step$stmts)
+  if (length(cols) != 1L) {
+    abort_unsupported("PROC REPORT without exactly one COLUMN statement", line)
+  }
+  cols <- cols[[1L]]
+  miss <- setdiff(cols$vars, vars)
+  if (length(miss)) {
+    abort_unsupported(
+      paste0("PROC REPORT report item ", toupper(miss[1]), " that is not a data set variable"),
+      cols$line
+    )
+  }
+  if (anyDuplicated(cols$alias)) {
+    abort_unsupported("a report item that appears twice in the COLUMN statement", cols$line)
+  }
+  defs <- Filter(function(s) identical(s$stmt, "define"), step$stmts)
+  dnames <- vapply(defs, `[[`, "", "item")
+  if (anyDuplicated(dnames)) {
+    abort_unsupported("two DEFINE statements for one report item", line)
+  }
+  bad <- setdiff(dnames, cols$alias)
+  if (length(bad)) {
+    abort_unsupported(
+      paste0("a DEFINE for ", toupper(bad[1]), ", which is not in the COLUMN statement"),
+      line
+    )
+  }
+  colwidth <- o$colwidth %||% 9L
+  items <- lapply(seq_along(cols$vars), function(k) {
+    v <- cols$vars[k]
+    d <- defs[match(cols$alias[k], dnames)][[1L]] %||% list()
+    char <- identical(inp$st$info[[v]]$type, "char")
+    usage <- d$usage
+    if (!is.null(d$stat) && is.null(usage)) {
+      usage <- "analysis"
+    }
+    if (!is.null(d$stat) && !identical(usage, "analysis")) {
+      abort_unsupported("a statistic on a report item that is not ANALYSIS", d$line)
+    }
+    if (identical(usage, "analysis") && char) {
+      abort_unsupported("a character ANALYSIS item in PROC REPORT", d$line)
+    }
+    fmt <- d$format %||% inp$st$formats[[v]]
+    if (!is.null(fmt)) {
+      check_format(fmt, d$line %||% line)
+      if (!is.null(user_fmt(fmt$name, char))) {
+        abort_unsupported("a user-defined format on a PROC REPORT item", d$line %||% line)
+      }
+      if (!char && isTRUE(fmt$char) || char && !isTRUE(fmt$char)) {
+        abort_unsupported("a format of the other type on a PROC REPORT item", d$line %||% line)
+      }
+    }
+    fw <- if (!is.null(fmt)) fmt_width(fmt, char) else NA_integer_
+    clen <- if (char) inp$st$info[[v]]$len %||% NA_integer_ else NA_integer_
+    width <- d$width %||%
+      if (!is.na(fw)) {
+        fw
+      } else if (char) {
+        clen
+      } else {
+        colwidth
+      }
+    if (is.na(width)) {
+      abort_unsupported("the width of a PROC REPORT column", d$line %||% line)
+    }
+    label <- if (v %in% names(inp$st$labels)) inp$st$labels[[v]]
+    list(
+      var = v,
+      alias = cols$alias[k],
+      char = char,
+      usage = usage,
+      stat = d$stat,
+      fmt = fmt,
+      width = as.integer(width),
+      heading = d$heading %||% label %||% (inp$st$info[[v]]$disp %||% v),
+      just = d$just %||% if (char) "l" else "r",
+      spacing = d$spacing %||% o$spacing %||% 2L,
+      order = d$order %||% "formatted",
+      descending = isTRUE(d$descending),
+      missing = isTRUE(d$missing) || isTRUE(o$missing),
+      noprint = isTRUE(d$noprint),
+      line = d$line %||% line
+    )
+  })
+  # usage without DEFINE: character DISPLAY, numeric ANALYSIS SUM (in a
+  # detail report an analysis item shows the value of each observation)
+  for (k in seq_along(items)) {
+    if (is.null(items[[k]]$usage)) {
+      items[[k]]$usage <- if (items[[k]]$char) "display" else "analysis"
+    }
+    if (identical(items[[k]]$usage, "analysis") && is.null(items[[k]]$stat)) {
+      items[[k]]$stat <- "sum"
+    }
+  }
+  usage <- vapply(items, `[[`, "", "usage")
+  # a detail report: a DISPLAY or ORDER item stops the consolidation
+  detail <- any(usage %in% c("display", "order"))
+  notes <- character()
+  if (detail && any(usage == "group")) {
+    blk <- which(usage == "display")
+    if (length(blk)) {
+      notes <- paste0(
+        "NOTE: Groups are not created because the usage of ",
+        items[[blk[1]]]$alias,
+        " is DISPLAY. To avoid this note, change all GROUP variables to ORDER variables."
+      )
+    }
+  }
+  for (it in items) {
+    if (it$usage == "analysis") {
+      proc_stat_check("MEANS", it$stat, it$line)
+    }
+    if (it$usage %in% c("order", "group") && !it$char && it$missing) {
+      abort_unsupported("MISSING on a numeric ORDER or GROUP item in PROC REPORT", it$line)
+    }
+  }
+  breaks <- Filter(function(s) s$stmt %in% c("break", "rbreak"), step$stmts)
+  aliases <- vapply(items, `[[`, "", "alias")
+  for (b in breaks) {
+    if (b$stmt == "break") {
+      k <- match(b$var, aliases)
+      if (is.na(k) || !usage[k] %in% c("order", "group")) {
+        abort_unsupported("BREAK on an item that is not an ORDER or GROUP item", b$line)
+      }
+    }
+  }
+  if (length(Filter(function(s) identical(s$stmt, "by"), step$stmts))) {
+    abort_unsupported("BY in PROC REPORT", line)
+  }
+  list(
+    spec = list(
+      line = line,
+      data = inp$ds$name,
+      items = items,
+      detail = detail,
+      breaks = lapply(breaks, function(b) {
+        b$pos <- if (b$stmt == "break") match(b$var, aliases) else 0L
+        b
+      }),
+      headline = isTRUE(o$headline),
+      headskip = isTRUE(o$headskip),
+      noheader = isTRUE(o$noheader),
+      split = o$split %||% "/",
+      # CENTER / NOCENTER on the PROC statement, NA: the system option
+      center = if (isTRUE(o$nocenter)) {
+        FALSE
+      } else if (isTRUE(o$center)) {
+        TRUE
+      } else {
+        NA
+      },
+      notes = notes
+    ),
+    inp = inp,
+    # the NOTE is written when the step runs, before the read NOTE (registry
+    # `form$run_warnings`), wrapped at the line size with its continuation
+    # lines at column 1
+    warnings = unlist(lapply(notes, log_wrap, indent = 0L), use.names = FALSE) %||% character()
+  )
+}

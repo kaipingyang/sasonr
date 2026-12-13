@@ -1,0 +1,332 @@
+# PROC REPORT R1: the computation (spec 14 R1 section 2, steps 2-6).
+#
+# report_compute() returns one `sasonr_ods_table` "Report" whose attribute
+# "report" holds the report rows in output order: one row per detail row,
+# summary row of a BREAK or RBREAK, rule line and blank (SKIP) line, with
+# the text of every item.  Each step works on whole vectors: one stable
+# radix order over the keys, one call of the MEANS kernel per analysis item
+# and consolidation level, one order to place the break rows.
+
+report_means_sp <- list(
+  vardef = "df",
+  alpha = 0.05,
+  qntldef = 5L,
+  two_sided = FALSE,
+  weight = NULL,
+  freq = NULL,
+  exclnpwgt = FALSE
+)
+
+# The statistic `stat` of `x` in each cell (`gid` 1..G, non-decreasing,
+# values held cell after cell): the MEANS kernel, its `bad` cells by the
+# one-cell path.
+report_cell_stats <- function(x, gid, G, stat) {
+  s <- means_grouped_stats(x, gid, G, NULL, stat, report_means_sp)
+  v <- s$value[, stat]
+  if (any(s$bad)) {
+    starts <- match(seq_len(G), gid)
+    ends <- c(starts[-1L] - 1L, length(x))
+    for (g in which(s$bad)) {
+      xi <- x[starts[g]:ends[g]]
+      v[g] <- means_cell_stats(xi, rep(1, length(xi)), NULL, stat, report_means_sp, FALSE)[[stat]]
+    }
+  }
+  v
+}
+
+# The text of the values `x` of item `it` (not padded): the format of the
+# item, BEST9. for an unformatted number.
+report_value_text <- function(x, it) {
+  if (it$char) {
+    t <- if (is.null(it$fmt)) x else sas_format(x, it$fmt)
+    return(chr_rtrim(t))
+  }
+  t <- if (is.null(it$fmt)) sas_fmt_best(x, 9L) else sas_format(x, it$fmt)
+  if (identical(it$just, "l")) {
+    # LEFT places the formatted value (with the blanks its format writes)
+    if (any(nchar(t) != it$width)) {
+      abort_unsupported(
+        "LEFT on a numeric PROC REPORT item narrower or wider than its format",
+        it$line
+      )
+    }
+    return(chr_rtrim(t))
+  }
+  trimws(t)
+}
+
+# The sort key of an ORDER / GROUP item over the rows: integer ranks of its
+# formatted values (`text`), by ORDER= and DESCENDING.
+report_item_rank <- function(x, text, it) {
+  u <- unique(text)
+  first <- match(u, text)
+  key <- switch(
+    it$order,
+    formatted = {
+      k <- if (it$char) {
+        if (is.null(it$fmt)) chr_rtrim(x) else sas_format(x, it$fmt)
+      } else if (is.null(it$fmt)) {
+        # an unformatted number is ordered by its BEST12. text
+        sas_fmt_best(x, 12L)
+      } else {
+        sas_format(x, it$fmt)
+      }
+      ku <- k[first]
+      if (anyDuplicated(ku) || length(unique(k)) != length(u)) {
+        abort_unsupported(
+          "PROC REPORT ORDER/GROUP values whose ordering text and printed text differ in grouping",
+          it$line
+        )
+      }
+      match(ku, sort(ku, method = "radix"))
+    },
+    internal = {
+      if (length(unique(x)) != length(u)) {
+        abort_unsupported(
+          "ORDER=INTERNAL with several internal values of one formatted value",
+          it$line
+        )
+      }
+      xu <- x[first]
+      match(xu, sort(xu, method = "radix"))
+    },
+    data = seq_along(u),
+    freq = {
+      n <- tabulate(match(text, u), length(u))
+      by_data <- order(n, seq_along(u), method = "radix")
+      by_fmt <- order(n, u, method = "radix")
+      if (!identical(by_data, by_fmt)) {
+        abort_unsupported("ORDER=FREQ with tied frequencies", it$line)
+      }
+      match(seq_along(u), by_data)
+    }
+  )
+  if (it$descending) {
+    key <- -key
+  }
+  key[match(text, u)]
+}
+
+report_compute <- function(df, spec, settings) {
+  items <- spec$items
+  line <- spec$line
+  center <- if (is.na(spec$center)) isTRUE(settings$center) else spec$center
+  if (center) {
+    abort_unsupported("PROC REPORT under CENTER (its placement is not implemented)", line)
+  }
+  usage <- vapply(items, `[[`, "", "usage")
+  keyed <- which(usage %in% c("order", "group"))
+  # rows with a missing ORDER / GROUP value are left out unless MISSING
+  keep <- rep(TRUE, nrow(df))
+  for (j in keyed) {
+    x <- df[[items[[j]]$var]]
+    if (!items[[j]]$char) {
+      if (anyNA(x)) {
+        abort_unsupported("a missing value of a numeric ORDER or GROUP item", items[[j]]$line)
+      }
+    } else if (!items[[j]]$missing) {
+      keep <- keep & nzchar(chr_rtrim(x))
+    }
+  }
+  df <- df[keep, , drop = FALSE]
+  n <- nrow(df)
+  if (n == 0L) {
+    abort_unsupported("a PROC REPORT step without observations", line)
+  }
+  text <- lapply(items, function(it) {
+    if (it$usage == "analysis") NULL else report_value_text(df[[it$var]], it)
+  })
+  ranks <- lapply(keyed, function(j) report_item_rank(df[[items[[j]]$var]], text[[j]], items[[j]]))
+  ord <- if (length(ranks)) {
+    rlang::exec(order, !!!ranks, method = "radix")
+  } else {
+    seq_len(n)
+  }
+  sorted <- lapply(ranks, function(r) r[ord])
+  # change[[m]]: the key prefix up to the m-th keyed item changes at a row
+  change <- vector("list", length(keyed))
+  acc <- c(TRUE, rep(FALSE, max(n - 1L, 0L)))
+  for (m in seq_along(keyed)) {
+    r <- sorted[[m]]
+    acc <- acc | c(TRUE, r[-1L] != r[-n])
+    change[[m]] <- acc
+  }
+  # the rows of the report: one per observation (detail) or per cell
+  if (spec$detail) {
+    gid <- seq_len(n)
+  } else {
+    gid <- if (length(keyed)) cumsum(change[[length(keyed)]]) else rep(1L, n)
+  }
+  G <- max(gid)
+  first_row <- match(seq_len(G), gid)
+  stat_text <- function(it, g, GG) {
+    v <- report_cell_stats(as.double(df[[it$var]][ord]), g, GG, it$stat)
+    report_value_text(v, it)
+  }
+  cell_text <- lapply(seq_along(items), function(j) {
+    it <- items[[j]]
+    if (it$usage == "analysis") {
+      return(stat_text(it, gid, G))
+    }
+    t <- text[[j]][ord][first_row]
+    if (it$usage %in% c("order", "group")) {
+      # the value prints on the first row of its run
+      m <- match(j, keyed)
+      t[!change[[m]][first_row]] <- ""
+    }
+    t
+  })
+  rows <- list(
+    kind = rep("data", G),
+    anchor = seq_len(G),
+    sub = rep(0, G),
+    lineno = rep(0L, G),
+    rule = rep(NA_character_, G),
+    brk = rep("", G)
+  )
+  pieces <- list(list(rows = rows, text = cell_text, valued = NULL))
+  # BREAK and RBREAK rows
+  for (b in spec$breaks) {
+    if (b$stmt == "rbreak") {
+      if (any(b$opts != "summarize")) {
+        abort_unsupported("RBREAK options other than SUMMARIZE", b$line)
+      }
+      lvl <- 0L
+      bg <- rep(1L, n)
+    } else {
+      lvl <- match(b$pos, keyed)
+      bg <- cumsum(change[[lvl]])
+    }
+    if ("suppress" %in% b$opts && lvl > 1L) {
+      abort_unsupported("SUPPRESS on a BREAK with ORDER or GROUP items to its left", b$line)
+    }
+    if ("suppress" %in% b$opts && any(b$opts %in% c("ol", "ul", "dol", "dul"))) {
+      abort_unsupported("SUPPRESS together with OL, UL, DOL or DUL", b$line)
+    }
+    if (b$where == "before" && length(Filter(function(x) x$where == "before", spec$breaks)) > 1L) {
+      abort_unsupported("more than one BREAK or RBREAK BEFORE", b$line)
+    }
+    BG <- max(bg)
+    bstart <- match(seq_len(BG), bg)
+    bend <- c(bstart[-1L] - 1L, n)
+    anchor <- if (b$where == "after") gid[bend] else gid[bstart]
+    # deeper breaks come first after a run, last before it
+    depth <- if (lvl == 0L) 0L else lvl
+    sub <- if (b$where == "after") {
+      1 + (length(keyed) + 1L - depth)
+    } else {
+      -(length(keyed) + 2L - depth)
+    }
+    if (lvl == 0L) {
+      sub <- if (b$where == "after") 1e6 else -1e6
+    }
+    valued <- vapply(
+      seq_along(items),
+      function(j) {
+        usage[j] == "analysis" || (lvl > 0L && j %in% keyed[seq_len(lvl)])
+      },
+      NA
+    )
+    ol <- if ("ol" %in% b$opts) {
+      "-"
+    } else if ("dol" %in% b$opts) {
+      "="
+    }
+    ul <- if ("ul" %in% b$opts) {
+      "-"
+    } else if ("dul" %in% b$opts) {
+      "="
+    }
+    seq_kinds <- c(
+      if (!is.null(ol)) "ol",
+      if ("summarize" %in% b$opts) "summary",
+      if (!is.null(ul)) "ul",
+      if ("skip" %in% b$opts) "skip"
+    )
+    if (!length(seq_kinds)) {
+      next
+    }
+    btext <- NULL
+    if ("summarize" %in% b$opts) {
+      btext <- lapply(seq_along(items), function(j) {
+        it <- items[[j]]
+        if (it$usage == "analysis") {
+          return(stat_text(it, bg, BG))
+        }
+        if (lvl > 0L && j %in% keyed[seq_len(lvl)]) {
+          if ("suppress" %in% b$opts && j == keyed[lvl]) {
+            return(rep("", BG))
+          }
+          return(text[[j]][ord][bstart])
+        }
+        rep("", BG)
+      })
+    }
+    for (k in seq_along(seq_kinds)) {
+      kd <- seq_kinds[k]
+      pieces[[length(pieces) + 1L]] <- list(
+        rows = list(
+          kind = rep(kd, BG),
+          anchor = anchor,
+          sub = rep(sub, BG),
+          lineno = rep(k, BG),
+          rule = rep(switch(kd, ol = ol, ul = ul, NA_character_), BG),
+          brk = rep(if (lvl == 0L) "_RBREAK_" else b$var, BG)
+        ),
+        text = if (kd == "summary") btext else NULL,
+        valued = valued
+      )
+    }
+  }
+  report_assemble(pieces, items, spec, line)
+}
+
+# All report rows in output order: one radix order over (anchor, sub,
+# lineno), the texts of every item gathered once.
+report_assemble <- function(pieces, items, spec, line) {
+  ni <- length(items)
+  rows <- vctrs::vec_rbind(!!!lapply(pieces, function(p) vctrs::new_data_frame(p$rows)))
+  sizes <- vapply(pieces, function(p) length(p$rows$kind), 1L)
+  piece <- rep(seq_along(pieces), sizes)
+  ord <- order(rows$anchor, rows$sub, rows$lineno, method = "radix")
+  rows <- vctrs::vec_slice(rows, ord)
+  piece <- piece[ord]
+  text <- lapply(seq_len(ni), function(j) {
+    t <- unlist(
+      lapply(seq_along(pieces), function(k) {
+        p <- pieces[[k]]
+        if (is.null(p$text)) rep("", sizes[k]) else p$text[[j]]
+      }),
+      use.names = FALSE
+    )
+    t[ord]
+  })
+  valued <- matrix(TRUE, nrow(rows), ni)
+  has_v <- which(vapply(pieces, function(p) !is.null(p$valued), NA))
+  for (k in has_v) {
+    at <- which(piece == k)
+    valued[at, ] <- rep(pieces[[k]]$valued, each = length(at))
+  }
+  tb <- new_sasonr_ods_table(
+    tibble::tibble(`_BREAK_` = rows$brk[rows$kind %in% c("data", "summary")]),
+    name = "Report",
+    label = "Detailed and/or summarized report",
+    path = "Report.Report",
+    proc = "Report",
+    template = "base.report",
+    cols = ods_cols("_BREAK_", role = "var")
+  )
+  attr(tb, "report") <- list(
+    items = items,
+    kind = rows$kind,
+    rule = rows$rule,
+    text = text,
+    valued = valued,
+    headline = spec$headline,
+    headskip = spec$headskip,
+    noheader = spec$noheader,
+    split = spec$split,
+    line = line
+  )
+  list(tables = list(tb), data = list(), events = character())
+}

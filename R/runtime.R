@@ -1163,7 +1163,7 @@ cat_fit <- function(
   if (isTRUE(.fn_state$chr_bytes) && !is.null(fname)) {
     long <- nchar(out) > 200L
     if (any(long)) {
-      rt_error()
+      .fn_sink$error()
       out[long] <- ""
     }
     return(cat_fit_bytes(out, .len, fname, args, .at, trim))
@@ -1175,7 +1175,7 @@ cat_fit <- function(
   if (is.null(fname) || is.null(.at)) {
     # vectorised code (re-run row by row when _ERROR_ is set) or a value
     # without a call position: blank result and _ERROR_ only
-    rt_error()
+    .fn_sink$error()
     out[long] <- ""
     return(out)
   }
@@ -1202,7 +1202,7 @@ cat_fit <- function(
 # call (the fifth time followed by a NOTE that further WARNINGs from the call
 # are suppressed).
 cat_overflow_log <- function(fname, n_correct, .len, .at) {
-  rt <- rt_diag()
+  rt <- .fn_sink$state()
   key <- paste(c(fname, .at), collapse = ":")
   k <- (rt$cat_warn[[key]] %||% 0L) + 1L
   rt$cat_warn[[key]] <- k
@@ -1251,7 +1251,7 @@ cat_fit_bytes <- function(out, .len, fname, args, .at, trim) {
     }
     v <- vapply(args, function(a) cat_item(a[min(i, length(a))], trim), "")
     argn <- which(cumsum(nchar(v)) > .len)[1]
-    rt <- rt_diag()
+    rt <- .fn_sink$state()
     rt$notes <- c(
       rt$notes,
       paste0(
@@ -1522,7 +1522,9 @@ sas_f_ksubstr <- function(x, pos, len = NULL, .at = NULL) {
   }
   bad_l <- bad_l & !bad_p & !huge_p
   if (any(neg_l & bad_l)) {
-    rt_error("ERROR: Argument three to KSUBSTR is invalid. The value must be greater than zero.")
+    .fn_sink$error(
+      "ERROR: Argument three to KSUBSTR is invalid. The value must be greater than zero."
+    )
   }
   if (any(bad_l)) {
     note_invalid_arg("ksubstr", 3L, .at, args, bad_l, numbered = TRUE, math = FALSE)

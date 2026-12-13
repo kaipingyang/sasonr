@@ -122,17 +122,6 @@ mv_count1 <- function(.at, .exact) {
   invisible()
 }
 
-# Whether mv_count1() can count place `.at`: two whole numbers, the column
-# below 2^20.
-mv_at_ok <- function(.at) {
-  length(.at) == 2L &&
-    is.numeric(.at) &&
-    !anyNA(.at) &&
-    .at[[2L]] >= 0 &&
-    .at[[2L]] < 1048576 &&
-    .at[[1L]] >= 0
-}
-
 # Add the pending counts of mv_count1() to the places of state `st`.
 mv_pend_flush <- function(st) {
   at <- st$mv_pend_at

@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9016
+
+* New: PROC REPORT listing output (first stage): `COLUMN`, `DEFINE` with
+  `DISPLAY`, `ORDER`, `GROUP` and `ANALYSIS`, `BREAK` and `RBREAK`, and the
+  common listing options. `COMPUTE`, `ACROSS`, `OUT=`, `BY` and ODS
+  destinations other than LISTING stop with an error for now.
+
 ## sasonr 0.1.1.9015
 
 * ODS RTF documents include a bookmark for each table, and a document without

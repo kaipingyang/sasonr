@@ -44,6 +44,38 @@ rt_reset <- function(rt = rt_diag()) {
   invisible()
 }
 
+# The engine's implementation of the diagnostics sink of the function layer
+# (fn_sink.R): the records go to the run-time state of the bound session
+# (rt_diag()) and its log places.  Installed by sas_rt_active() (session.R)
+# while a session is bound.
+fn_sink_engine <- function() {
+  list(
+    error = rt_error,
+    place = log_place,
+    place_check = log_place_check,
+    mv_count = sas_mv_count,
+    mv_count1 = mv_count1,
+    mv_rerun = function() {
+      rt <- .active$rt
+      if (!is.null(rt)) {
+        rt$mv_rerun <- TRUE
+      }
+      invisible()
+    },
+    approx = log_approx_add,
+    errors_full = function() isTRUE(rt_diag()$errors_full),
+    state = rt_diag,
+    state_new = new_rt_state,
+    bind = function(st) {
+      old <- .active$rt
+      .active$rt <- st
+      invisible(old)
+    },
+    places = log_places_get,
+    map_unique = fn_dd_map
+  )
+}
+
 # Flag a data error; `note` (if any) is queued for the log.
 rt_error <- function(note = NULL) {
   rt <- rt_diag()
@@ -52,140 +84,6 @@ rt_error <- function(note = NULL) {
     rt$notes <- c(rt$notes, note)
   }
   invisible()
-}
-
-at_text <- function(.at) {
-  if (is.null(.at) || length(.at) < 2 || anyNA(.at)) {
-    return("")
-  }
-  log_place_check(.at)
-  sprintf(" at line %d column %d", as.integer(.at[1]), as.integer(.at[2]))
-}
-
-arg_ord <- c("first", "second", "third", "fourth", "fifth")
-
-# A character argument in an invalid-argument NOTE: at most 12 characters are
-# shown ("'abababababab'[12 of 200 characters shown]").  Vectorised.
-note_chr <- function(v, trim = TRUE) {
-  t <- if (trim) chr_rtrim(v) else v
-  out <- paste0("'", ifelse(nzchar(t), gsub("'", "''", t, fixed = TRUE), " "), "'")
-  long <- which(nchar(t) > 12)
-  if (length(long)) {
-    out[long] <- sprintf(
-      "'%s'[12 of %d characters shown]",
-      substr(t[long], 1L, 12L),
-      nchar(v[long])
-    )
-  }
-  out
-}
-
-# The invalid-argument NOTEs of several calls at once, in row order, as
-# note_invalid_arg() writes them one call at a time: `argn` per call 0 (the
-# NOTE "Invalid argument to function F(...)") or the number of the invalid
-# argument (the numbered NOTE); `cols`: the argument values, one vector per
-# argument and one element per call.  Each call counts as a place where a
-# mathematical operation could not be performed and sets `_ERROR_`;
-# rt_error() keeps at most 1000 NOTEs.
-note_invalid_rows <- function(fname, argn, .at, cols) {
-  k <- length(argn)
-  if (!k) {
-    return(invisible())
-  }
-  vals <- lapply(cols, function(v) {
-    # each distinct value written once
-    if (is.character(v)) {
-      fn_dd_map(v, note_chr)
-    } else {
-      fn_dd_map(v, function(u) trimws(sas_fmt_best(u, 12L)))
-    }
-  })
-  at <- at_text(.at)
-  call <- paste0(toupper(fname), "(", do.call(paste, c(vals, sep = ",")), ")")
-  log_place("math.failed", at = .at, n = k)
-  rt <- rt_diag()
-  rt$err <- TRUE
-  room <- max(0L, 1000L - length(rt$notes))
-  if (room > 0L) {
-    s <- seq_len(min(k, room))
-    rt$notes <- c(
-      rt$notes,
-      ifelse(
-        argn[s] == 0L,
-        sprintf("NOTE: Invalid argument to function %s%s.", call[s], at),
-        sprintf("NOTE: Argument %d to function %s%s is invalid.", argn[s], call[s], at)
-      )
-    )
-  }
-  invisible()
-}
-
-# `args`/`bad`: the argument values and the failing elements; the NOTE shows
-# the arguments of the failing call, e.g. "Invalid argument to function LOG(-1)".
-note_invalid_arg <- function(
-  fname,
-  argn = NULL,
-  .at = NULL,
-  args = NULL,
-  bad = NULL,
-  numbered = FALSE,
-  math = TRUE,
-  trim = TRUE
-) {
-  if (isTRUE(rt_diag()$errors_full)) {
-    # the ERRORS= limit was reached: the NOTE would be discarded
-    # (sas_rt_err_sync()), so only the place is counted and the error flagged
-    if (math && (numbered || !is.null(args))) {
-      log_place("math.failed", at = .at, n = sum(bad %||% TRUE))
-    }
-    return(rt_error())
-  }
-  if (numbered) {
-    # "NOTE: Argument 2 to function SCAN('a b c',0) at line 3 column 7 is invalid."
-    i <- if (is.null(bad)) 1L else which(bad)[1]
-    vals <- vapply(
-      args,
-      function(a) {
-        v <- a[min(i, length(a))]
-        if (is.character(v)) note_chr(v, trim) else trimws(sas_fmt_best(v, 12L))
-      },
-      ""
-    )
-    if (math) {
-      log_place("math.failed", at = .at, n = sum(bad %||% TRUE))
-    }
-    return(rt_error(sprintf(
-      "NOTE: Argument %d to function %s(%s)%s is invalid.",
-      argn,
-      toupper(fname),
-      paste(vals, collapse = ","),
-      at_text(.at)
-    )))
-  }
-  what <- if (is.null(argn)) "argument" else paste(arg_ord[argn], "argument")
-  call <- toupper(fname)
-  if (!is.null(args)) {
-    i <- if (is.null(bad)) 1L else which(bad)[1]
-    vals <- vapply(
-      args,
-      function(a) {
-        v <- a[min(i, length(a))]
-        if (is.null(v) || length(v) == 0) {
-          ""
-        } else if (is.character(v)) {
-          note_chr(v, trim)
-        } else {
-          trimws(sas_fmt_best(v, 12L))
-        }
-      },
-      ""
-    )
-    call <- paste0(call, "(", paste(vals, collapse = ","), ")")
-    # the failed call also counts as a place where a mathematical operation
-    # could not be performed (summary NOTE at the end of the step)
-    if (math) log_place("math.failed", at = .at, n = sum(bad %||% TRUE))
-  }
-  rt_error(sprintf("NOTE: Invalid %s to function %s%s.", what, call, at_text(.at)))
 }
 
 #' Value of a WHERE condition
@@ -224,13 +122,6 @@ sas_rt_where_cond <- function(x) {
   rt$mv_rerun <- saved$mv_rerun
   rt$err <- saved$err
   x
-}
-
-# Overflow and similar: counted per place, reported at the end of the step.
-note_math <- function(.at = NULL, n = 1L) {
-  rt <- rt_diag()
-  rt$err <- TRUE
-  log_place("math.failed", at = .at, n = n)
 }
 
 #' Copy a pending data error into `_ERROR_` (and its NOTEs into the log)

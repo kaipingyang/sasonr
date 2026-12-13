@@ -1,0 +1,193 @@
+report_run <- function(code) {
+  withr::local_options(sasonr.center = FALSE)
+  sas_run(paste("options nocenter ls=132;", code))
+}
+
+report_lines <- function(r) {
+  x <- unlist(strsplit(r$listing, "\n", fixed = TRUE))
+  x[nzchar(trimws(x))]
+}
+
+report_spec_fixture <- function(opts = "summarize", headline = FALSE) {
+  list(
+    line = 1L,
+    items = list(
+      list(
+        var = "g",
+        alias = "g",
+        char = TRUE,
+        usage = "order",
+        fmt = NULL,
+        width = 8L,
+        heading = "g",
+        just = "l",
+        spacing = 2L,
+        order = "formatted",
+        descending = FALSE,
+        missing = FALSE,
+        noprint = FALSE,
+        line = 1L
+      ),
+      list(
+        var = "x",
+        alias = "x",
+        char = FALSE,
+        usage = "analysis",
+        stat = "sum",
+        fmt = NULL,
+        width = 9L,
+        heading = "x",
+        just = "r",
+        spacing = 2L,
+        order = "formatted",
+        descending = FALSE,
+        missing = FALSE,
+        noprint = FALSE,
+        line = 1L
+      )
+    ),
+    detail = TRUE,
+    breaks = list(list(stmt = "break", where = "after", var = "g", pos = 1L, opts = opts)),
+    headline = headline,
+    headskip = FALSE,
+    noheader = FALSE,
+    split = "/",
+    center = FALSE
+  )
+}
+
+report_data <- "data have; input region $ amount; datalines;
+West 300
+East 100
+East 200
+West 50
+;
+run;"
+
+test_that("a GROUP item consolidates and sums the numeric items", {
+  r <- report_run(paste(
+    report_data,
+    "proc report data=have nowd; column region amount; define region / group; run;"
+  ))
+  expect_identical(
+    report_lines(r),
+    c("  region       amount", "  East            300", "  West            350")
+  )
+})
+
+test_that("a DISPLAY item gives a detail report, an ORDER value prints once per run", {
+  r <- report_run(paste(
+    report_data,
+    "proc report data=have nowd; column region amount;",
+    "define region / order; define amount / display; run;"
+  ))
+  expect_identical(
+    report_lines(r),
+    c(
+      "  region       amount",
+      "  East            100",
+      "                  200",
+      "  West            300",
+      "                   50"
+    )
+  )
+})
+
+test_that("BREAK AFTER with OL and SUMMARIZE, RBREAK AFTER", {
+  r <- report_run(paste(
+    report_data,
+    "proc report data=have nowd; column region amount; define region / order;",
+    "define amount / analysis sum; break after region / ol summarize;",
+    "rbreak after / summarize; run;"
+  ))
+  expect_identical(
+    report_lines(r),
+    c(
+      "  region       amount",
+      "  East            100",
+      "                  200",
+      "  --------  ---------",
+      "  East            300",
+      "  West            300",
+      "                   50",
+      "  --------  ---------",
+      "  West            350",
+      "                  650"
+    )
+  )
+})
+
+test_that("ORDER=FORMATTED orders an unformatted number by its BEST12. text", {
+  it <- list(char = FALSE, fmt = NULL, order = "formatted", descending = FALSE, line = 1L)
+  x <- c(9, 10, 100, -1, 1e10)
+  rk <- sasonr:::report_item_rank(x, as.character(x), it)
+  expect_identical(x[order(rk)], c(9, -1, 10, 100, 1e10))
+  it$order <- "internal"
+  rk <- sasonr:::report_item_rank(x, as.character(x), it)
+  expect_identical(x[order(rk)], c(-1, 9, 10, 100, 1e10))
+})
+
+test_that("headings break at SPLIT= and at the column width", {
+  expect_identical(
+    sasonr:::report_heading_lines("Long heading here", 3L, "/", 1L),
+    c("Lon", "g", "hea", "din", "g", "her", "e")
+  )
+  expect_identical(sasonr:::report_heading_lines("Long/Heading", 9L, "/", 1L), c("Long", "Heading"))
+  expect_error(
+    sasonr:::report_heading_lines("a b c", 3L, "/", 1L),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("the layout is a valid render model with listing-only rule rows", {
+  df <- data.frame(g = c("b", "a", "b"), x = c(1, 2, 3))
+  st <- sas_settings(linesize = 132L, center = FALSE)
+  res <- sasonr:::report_compute(df, report_spec_fixture(c("ul", "summarize"), TRUE), st)
+  m <- sasonr:::layout_report(res$tables[[1]], "listing")
+  expect_silent(sasonr:::validate_sasonr_render_table(m))
+  expect_identical(m$cols$space, c(2L, 2L))
+  # HEADLINE and one UL rule per group
+  expect_identical(sum(m$rows$listing_only), 3L)
+  expect_identical(
+    as.character(sasonr:::report_listing_render(m, 132L, Inf)),
+    c(
+      "  g                 x",
+      "  -------------------",
+      "  a                 2",
+      "  a                 2",
+      "  --------  ---------",
+      "  b                 1",
+      "                    3",
+      "  b                 4",
+      "  --------  ---------"
+    )
+  )
+})
+
+test_that("outside R1 fails loud", {
+  bad <- c(
+    "column region, amount;",
+    "column region amount; define amount / computed;",
+    "column region amount; define region / across;",
+    "column region amount; compute amount; endcomp;"
+  )
+  for (b in bad) {
+    expect_error(
+      sas_translate(paste(report_data, "proc report data=have nowd;", b, "run;")),
+      class = "sasonr_unsupported"
+    )
+  }
+})
+
+test_that("the report is linear in the number of observations", {
+  skip_if_not_perf()
+  time_of <- function(n) {
+    df <- data.frame(g = rep(c("a", "b"), length.out = n), x = seq_len(n))
+    spec <- report_spec_fixture()
+    st <- sas_settings(linesize = 132L, center = FALSE)
+    system.time(sasonr:::report_compute(df, spec, st))[["elapsed"]]
+  }
+  t1 <- time_of(5000)
+  t2 <- time_of(20000)
+  expect_lt(t2 / max(t1, 0.01), 16)
+})

@@ -630,6 +630,9 @@ parse_proc_step <- function(p, dd_open = NULL) {
   if (name == "print") {
     return(parse_proc_print(p, line))
   }
+  if (name == "report") {
+    return(parse_proc_report(p, line))
+  }
   if (name == "contents") {
     return(parse_proc_contents(p, line))
   }

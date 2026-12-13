@@ -405,7 +405,7 @@ strict_gate <- function(what, line = NULL, feature = what, fields = list()) {
   msg <- paste0("sasonr: ", what, if (has_line) sprintf(" at line %s", line))
   s <- .active$session
   if (!is.null(s) && isTRUE(s$busy)) {
-    if (!log_approx_add(s$rt, feature)) {
+    if (!.fn_sink$approx(s$rt, feature)) {
       return(invisible())
     }
     rlang::exec(rlang::warn, msg, class = "sasonr_strict_warning", feature = feature, !!!fields)

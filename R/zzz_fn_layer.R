@@ -212,16 +212,22 @@ fn_layer_call <- function(name, env, inner, vals, given) {
     on.exit(.fn_state$fn_layer <- NULL, add = TRUE)
     return(fn_layer_result(name, eval(inner, env)))
   }
-  old_rt <- act$rt
   .fn_state$fn_layer <- TRUE
-  rt <- if (in_sub) rt_diag() else (act$rt <- fn_layer_new_rt())
-  on.exit(
-    {
-      .fn_state$fn_layer <- NULL
-      act$rt <- old_rt
-    },
-    add = TRUE
-  )
+  if (in_sub) {
+    rt <- .fn_sink$state()
+    on.exit(.fn_state$fn_layer <- NULL, add = TRUE)
+  } else {
+    # plain R: a diagnostic state of its own (fn_sink.R)
+    rt <- .fn_sink$state_new()
+    old_rt <- .fn_sink$bind(rt)
+    on.exit(
+      {
+        .fn_state$fn_layer <- NULL
+        .fn_sink$bind(old_rt)
+      },
+      add = TRUE
+    )
+  }
   fn_layer_check(name, vals, in_sub, info$chr)
   if (!is.null(info$fmt) && given[info$fmt_pos]) {
     fn_layer_fmt_arg_set(vals[[info$fmt_pos]], info$fmt, env)
@@ -260,16 +266,6 @@ fn_layer_result <- function(name, res) {
     }
   }
   res
-}
-
-# A run-time state of its own for a call from plain R: new_rt_state() copied
-# from a template (one fresh state, kept as a list on first use).
-fn_layer_new_rt <- function() {
-  tmpl <- fn_layer_ok$rt_template
-  if (is.null(tmpl)) {
-    tmpl <- fn_layer_ok$rt_template <- as.list(new_rt_state(), all.names = TRUE)
-  }
-  list2env(tmpl, envir = new.env(parent = emptyenv()))
 }
 
 # A call from plain R: `expr` (the call) with a step exception (there is no
@@ -373,10 +369,10 @@ fn_layer_fmt_parse <- function(text) {
 # The data errors a direct call recorded, as warnings of class sasonr_data_error.
 fn_layer_data_errors <- function(rt, name) {
   msgs <- rt$notes
-  if (!length(msgs) && !isTRUE(rt$err) && !length(log_places_get(rt, "math.failed"))) {
+  if (!length(msgs) && !isTRUE(rt$err) && !length(.fn_sink$places(rt, "math.failed"))) {
     return(invisible())
   }
-  if (!length(msgs) && length(log_places_get(rt, "math.failed"))) {
+  if (!length(msgs) && length(.fn_sink$places(rt, "math.failed"))) {
     msgs <- c(
       msgs,
       "NOTE: Mathematical operations could not be performed. The result of the operation has been set to a missing value."
@@ -668,14 +664,13 @@ fn_layer_value_call <- function(name, env, inner) {
       get(a, envir = env)
     }
   }
-  act <- .active
-  old_rt <- act$rt
   .fn_state$fn_layer <- TRUE
-  rt <- (act$rt <- fn_layer_new_rt())
+  rt <- .fn_sink$state_new()
+  old_rt <- .fn_sink$bind(rt)
   on.exit(
     {
       .fn_state$fn_layer <- NULL
-      act$rt <- old_rt
+      .fn_sink$bind(old_rt)
     },
     add = TRUE
   )
