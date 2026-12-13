@@ -2809,10 +2809,10 @@ sas_rt_do_test <- function(i, to, by) {
 }
 
 # The bound test of an iterative DO for an index `i` past the stop value
-# `to`: TRUE (the body runs) when it is past by at most 1.05e-8 * |BY|, FALSE
-# from 1.055e-8 * |BY| on; in between it fails loud.
-do_fuzz_lo <- 1.05e-8
-do_fuzz_hi <- 1.055e-8
+# `to`: TRUE (the body runs) when it is past by at most 1.0500003e-8 * |BY|, FALSE
+# from 1.0549987e-8 * |BY| on; in between it fails loud.
+do_fuzz_lo <- 1.0500003e-8
+do_fuzz_hi <- 1.0549987e-8
 do_within_fuzz <- function(i, to, by) {
   d <- (i - to) / by
   if (d <= do_fuzz_lo) {
@@ -2822,7 +2822,7 @@ do_within_fuzz <- function(i, to, by) {
     return(FALSE)
   }
   abort_unsupported(
-    "an iterative DO whose index passes the stop value by between 1.05e-8 and 1.055e-8 times BY"
+    "an iterative DO whose index passes the stop value by between 1.0500003e-8 and 1.0549987e-8 times BY"
   )
 }
 
