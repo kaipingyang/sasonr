@@ -535,7 +535,16 @@ new_engine <- function(session, level, execute) {
     # the macro-affected lines so far: a trigger later on the line of the
     # step's last statement (after `run;`) is marked only after the step
     # ran; the step's own text on that line is not changed by it
-    eng$session$rt$macro_lines <- ses$macro_lines
+    eng$session$rt$macro_lines <- macro_lines_get(ses)
+    # the source of the chunk's characters for the NOTE places on those
+    # lines (log_place_check(); the line starts are found when first needed)
+    eng$session$rt$place_src <- list(
+      text = text,
+      line = line,
+      col = ses$exec_prov$col,
+      pct = ses$pct_parts
+    )
+    eng$session$rt$place_nl <- NULL
     eng$chunk_no <- (eng$chunk_no %||% 0L) + 1L
     # the source of each character (macro.R code_sink(); err_macro_echo())
     eng$chunk_text <- text
@@ -552,7 +561,10 @@ new_engine <- function(session, level, execute) {
   ses$line <- 1L
   ses$frames <- list()
   # the program lines the macro processor changed (mp_consumed())
-  ses$macro_lines <- integer()
+  ses$ml_flag <- logical()
+  ses$ml_undo <- list()
+  ses$ml_cache <- NULL
+  ses$pct_parts <- list()
   rt <- session$rt
   # PRXPARSE ids do not outlive a submission, nor the approximate features used
   # with sasonr.strict = FALSE (strict_gate())

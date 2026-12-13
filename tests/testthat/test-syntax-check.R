@@ -36,11 +36,9 @@ test_that("text a macro call generates has the line of the call", {
   # reference resolves to nothing, after a macro comment or a call that
   # generates nothing
   for (code in c(
-    "%let sfx = ;\ndata a; x = .; y = x&sfx + 1; run;",
     "data a; x = .; y = x + 1 %str(   ); run;",
     "%macro nothing; %mend;\ndata a; x = .; %nothing y = x + 1; run;",
     "data a; x = .; %* c; y = x + 1; run;",
-    "%let v = 1;\ndata a; x = .; z = &v; y = x + 1; run;",
     "data a; x = input('abc', 8.) + 0 %str( ); run;"
   )) {
     expect_error(
@@ -71,6 +69,114 @@ test_that("text a macro call generates has the line of the call", {
   # a comment over two lines in an open-code %IF block: the place keeps its line
   r <- sas_run("%if 1 %then %do;\ndata t;\n  x = .;\n  /* a\n b */\n%end;\n  y = x + 1;\nrun;")
   expect_match(grep("^ +[0-9]+ at [0-9]+:[0-9]+", msgs(r), value = TRUE), "1 at 7:9")
+})
+
+test_that("a NOTE place in open code with macro variable references has its program column", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  places <- function(r) {
+    unlist(regmatches(msgs(r), gregexpr("[0-9]+ at [0-9]+:[0-9]+", msgs(r))))
+  }
+  # the column of the token in the program line, whatever the values
+  r <- sas_run(paste0(
+    "%let k = 1;\n%let long = 1000000000000000000000;\n%let e = ;\n",
+    "data a;\n  a = .;\n  x1 = &k + a;\n  x2 = a + &k;\n",
+    "  x3 = &long + &long + a + 1;\n  x4 = &e a * 2;\n",
+    "  x5 = a / 2; x6 = &k * 3 - a;\nrun;"
+  ))
+  expect_identical(
+    places(r),
+    paste("1 at", c("6:11", "7:10", "8:22", "9:13", "10:10", "10:27"))
+  )
+  # also after a value longer than 255 characters
+  big <- paste(rep("0", 71), collapse = " + ")
+  r <- sas_run(paste0(
+    "%let big = ",
+    big,
+    ";\ndata a;\n  a = .;\n  x1 = &big + a; x2 = a + 2;\nrun;"
+  ))
+  expect_identical(places(r), c("1 at 4:13", "1 at 4:25"))
+  # a value that resolves to nothing, and a reference earlier on the line
+  r <- sas_run("%let sfx = ;\ndata a; x = .; y = x&sfx + 1; run;")
+  expect_identical(places(r), "1 at 2:26")
+  r <- sas_run("%let v = 1;\ndata a; x = .; z = &v; y = x + 1; run;")
+  expect_identical(places(r), "1 at 2:30")
+  # a place in a macro variable's value, or a conversion NOTE (whose order
+  # is not known there), still fails loud
+  for (code in c(
+    "%let v = x + 1;\ndata a; x = .; y = &v; run;",
+    "%let v = 1;\ndata a; x = '1'; y = x + &v; run;"
+  )) {
+    expect_error(
+      sas_run(code),
+      "place on a line with macro",
+      class = "sasonr_unsupported",
+      label = code
+    )
+  }
+})
+
+test_that("every kind of NOTE place in open code has its program column", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  log <- function(r) paste(msgs(r), collapse = "\n")
+  r <- sas_run(paste0(
+    "%let k = 100000000;\n",
+    "data a;\n  a = .; n = -1; z = 0;\n",
+    "  y1 = &k + log(n);\n  y0 = &k; y2 = 1 / 0;\n",
+    "  y5 = &k + n / z;\n  y6 = &k + a * 2;\nrun;"
+  ))
+  expect_match(log(r), "phase, detected at line 5 column 19", fixed = TRUE)
+  expect_match(log(r), "LOG(-1) at line 4 column 13", fixed = TRUE)
+  expect_match(log(r), "Division by zero detected at line 6 column 15", fixed = TRUE)
+  expect_match(log(r), "1 at 4:11 +1 at 7:15")
+  expect_match(log(r), "1 at 4:13 +1 at 6:15")
+  # lines in and on an open-code %IF-%THEN-%DO
+  r <- sas_run(paste0(
+    "%let k = 100000000;\n%let flag = 1;\ndata a;\n  a = .;\n",
+    "%if &flag = 1 %then %do;\n  x1 = &k + a;\n  x2 = a + 1;\n%end;\n",
+    "  x3 = a * 2;\n%if &flag = 1 %then %do; x4 = &k + a; x5 = a - 1; %end;\n",
+    "  x6 = a / 2;\nrun;"
+  ))
+  expect_match(
+    log(r),
+    "1 at 6:11 +1 at 7:10 +1 at 9:10 +1 at 10:34 +1 at 10:46 +1 at 11:10"
+  )
+})
+
+test_that("a NOTE place in a step that starts after another on its line has the program column", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  log <- function(r) paste(msgs(r), collapse = "\n")
+  r <- sas_run("data b; x = 1; run; data a; a = .; x = 1 + a; run;")
+  expect_match(log(r), "1 at 1:42", fixed = TRUE)
+  r <- sas_run("data c; x = 1; run; data d; y = 2; run; data e; a = .; x = 1 + a; run;")
+  expect_match(log(r), "1 at 1:62", fixed = TRUE)
+  r <- sas_run(paste0(
+    "data g; x = 1; run; data h; n = -1; y = log(n); z = 1 / 0; w = n / 0; run;\n",
+    "data i; x = 1; run;\n   data j; a = .; x = a + 1;\nrun;"
+  ))
+  expect_match(log(r), "phase, detected at line 1 column 55", fixed = TRUE)
+  expect_match(log(r), "LOG(-1) at line 1 column 41", fixed = TRUE)
+  expect_match(log(r), "Division by zero detected at line 1 column 66", fixed = TRUE)
+  expect_match(log(r), "1 at 1:41 +1 at 1:66")
+  expect_match(log(r), "1 at 3:25", fixed = TRUE)
+})
+
+test_that("macro-affected lines are marked once per line and undone for a call passed on", {
+  ses <- new.env()
+  macro_lines_mark(ses, 3L, 5L)
+  macro_lines_mark(ses, 4L, 4L)
+  macro_lines_mark(ses, 9L, 9L)
+  expect_identical(macro_lines_get(ses), c(3L, 4L, 5L, 9L))
+  keep <- length(ses$ml_undo)
+  macro_lines_mark(ses, 9L, 12L)
+  expect_identical(macro_lines_get(ses), c(3:5, 9:12))
+  macro_lines_undo(ses, keep)
+  expect_identical(macro_lines_get(ses), c(3L, 4L, 5L, 9L))
+  expect_identical(macro_lines_get(new.env()), integer())
+  # undoing every mark (the first trigger of a submission)
+  ses <- new.env()
+  macro_lines_mark(ses, 2L, 2L)
+  macro_lines_undo(ses, 0L)
+  expect_identical(macro_lines_get(ses), integer())
 })
 
 test_that("an ERROR in a global statement enters syntax-check mode, other cases fail loud", {

@@ -159,13 +159,13 @@ gen_binary_pre <- function(e, cx) {
   # constant division by zero is folded at compile time (no _ERROR_ at run time)
   if (e$op == "/" && e$lhs$node == "num" && e$rhs$node == "num" && e$rhs$value == 0) {
     where_ct()
-    log_place_check(c(e$line, e$col %||% NA))
+    at <- log_place_check(c(e$line, e$col %||% NA))
     ct$notes <- c(
       ct$notes,
       sprintf(
         "NOTE: Division by zero detected during the compilation phase, detected at line %d column %d.",
-        as.integer(e$line),
-        as.integer(e$col %||% 0L)
+        as.integer(at[[1L]]),
+        as.integer(if (is.na(at[[2L]])) 0L else at[[2L]])
       )
     )
     return(NA_real_)
@@ -195,13 +195,13 @@ gen_binary_pre <- function(e, cx) {
     v0 <- switch(e$op, "+" = a0 + b0, "-" = a0 - b0, "*" = a0 * b0, "/" = a0 / b0)
     if (is.infinite(v0)) {
       where_ct()
-      log_place_check(c(e$line, e$col %||% NA))
+      at <- log_place_check(c(e$line, e$col %||% NA))
       ct$notes <- c(
         ct$notes,
         sprintf(
           "NOTE: A number has become too large during the compilation phase, detected at line %d column %d. ",
-          as.integer(e$line),
-          as.integer(e$col %||% 0L)
+          as.integer(at[[1L]]),
+          as.integer(if (is.na(at[[2L]])) 0L else at[[2L]])
         )
       )
     }

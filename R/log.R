@@ -161,12 +161,57 @@ log_macro_line <- function(line, rt = rt_diag()) {
   length(line) == 1L && !is.na(line) && line %in% rt$macro_lines
 }
 
-# A NOTE place (`at`: c(line, column)) on a macro-affected line: its column
-# (and line) are not those of SAS, which counts the text there differently;
-# it fails loud.  The failure depends on the values (abort_unsupported(), not
-# a construct): vectorised code registers the places of every IF branch on
-# every row, so the engine re-runs the step row by row, where only a branch
-# that runs (and writes its NOTE) registers its place.
+# The macro-affected program lines of the submission (macro.R mp_consumed(),
+# mp_trigger()): one logical per program line (`ses$ml_flag`), so a mark costs
+# the lines it marks, not the lines marked so far; `ses$ml_undo` keeps the
+# lines each mark set, so that a call passed on unchanged undoes its marks;
+# macro_lines_get() lists them (sorted), computed once after a change.
+macro_lines_mark <- function(ses, from, to) {
+  n <- length(ses$ml_flag)
+  if (to > n) {
+    ses$ml_flag <- c(ses$ml_flag %||% logical(), logical(max(to - n, n)))
+  }
+  new <- seq.int(from, to)
+  new <- new[!ses$ml_flag[new]]
+  if (length(new)) {
+    ses$ml_flag[new] <- TRUE
+    env_append(ses, "ml_undo", new)
+    ses$ml_cache <- NULL
+  }
+  invisible()
+}
+
+macro_lines_undo <- function(ses, keep) {
+  u <- ses$ml_undo
+  if (length(u) > keep) {
+    ses$ml_flag[unlist(u[seq.int(keep + 1L, length(u))])] <- FALSE
+    ses$ml_undo <- u[seq_len(keep)]
+    ses$ml_cache <- NULL
+  }
+  invisible()
+}
+
+macro_lines_get <- function(ses) {
+  if (is.null(ses$ml_cache)) {
+    ses$ml_cache <- which(ses$ml_flag %||% logical())
+  }
+  ses$ml_cache
+}
+
+# A NOTE place (`at`: c(line, column)) written in the log: the column in
+# the program line (also on the first line of a step that starts after
+# other text on that line).  On a macro-affected line the place is returned
+# or fails loud.  Rule (open code, every kind of place): the token of the
+# place is program text on a line where the macro processor resolved only
+# macro variable references or ran an open-code %IF-%THEN-%DO; its column
+# is the token's column in the program line, whatever the resolved values
+# (log_place_open_code()).  Every other place (text a macro call generated,
+# a macro variable's value, a line with a macro call, another macro
+# statement or a comment) fails loud.  The failure depends on the values
+# (abort_unsupported(), not a construct): vectorised code registers the
+# places of every IF branch on every row, so the engine re-runs the step row
+# by row, where only a branch that runs (and writes its NOTE) registers its
+# place.
 log_place_check <- function(at) {
   if (length(at) >= 1L && isTRUE(rt_diag()$ce_running)) {
     abort_unsupported_construct(
@@ -175,12 +220,71 @@ log_place_check <- function(at) {
     )
   }
   if (length(at) >= 1L && !is.na(at[1]) && log_macro_line(vctrs::vec_cast(at[1], integer()))) {
-    abort_unsupported(
-      "a NOTE place on a line with macro references (its line and column)",
-      vctrs::vec_cast(at[1], integer())
-    )
+    col <- if (length(at) >= 2L) log_place_open_code(at[[1L]], at[[2L]])
+    if (is.null(col)) {
+      abort_unsupported(
+        "a NOTE place on a line with macro references (its line and column)",
+        vctrs::vec_cast(at[1], integer())
+      )
+    }
+    at[[2L]] <- col
+  } else if (length(at) >= 2L && !is.na(at[[1L]]) && !is.na(at[[2L]])) {
+    # a step that starts after other text on its first program line: the
+    # parser counts the columns of that line from the start of the chunk,
+    # SAS from the start of the program line (also without macros)
+    ps <- rt_diag()$place_src
+    c1 <- if (!is.null(ps) && at[[1L]] == ps$line && length(ps$col)) ps$col[[1L]]
+    if (length(c1) && !is.na(c1) && c1 > 1L) {
+      at[[2L]] <- at[[2L]] + c1 - 1L
+    }
   }
-  invisible()
+  at
+}
+
+# The program column of the token at program line `line`, column `col` of
+# the current chunk (rt$place_src, set by the macro executor, run.R) when
+# the token is open-code program text, its line has no macro call, macro
+# statement (an open-code %IF-%THEN-%DO is allowed) or comment, and the
+# token's name characters are contiguous program text; NULL otherwise.  The line starts of the chunk are found once per chunk.
+log_place_open_code <- function(line, col, rt = rt_diag()) {
+  ps <- rt$place_src
+  if (is.null(ps) || is.null(ps$col) || is.na(col)) {
+    return(NULL)
+  }
+  line <- vctrs::vec_cast(line, integer())
+  col <- vctrs::vec_cast(col, integer())
+  if (is.null(rt$place_nl)) {
+    rt$place_cp <- utf8ToInt(ps$text)
+    rt$place_nl <- c(0L, which(rt$place_cp == 10L), length(rt$place_cp) + 1L)
+    rt$place_pct <- unlist(ps$pct, use.names = FALSE) %||% integer()
+  }
+  pct <- rt$place_pct
+  if (any(line >= pct[c(TRUE, FALSE)] & line <= pct[c(FALSE, TRUE)])) {
+    return(NULL)
+  }
+  nl <- rt$place_nl
+  k <- line - ps$line + 1L
+  if (k < 1L || k >= length(nl) || col < 1L) {
+    return(NULL)
+  }
+  i <- nl[[k]] + col
+  if (i >= nl[[k + 1L]] || i > length(ps$col)) {
+    return(NULL)
+  }
+  # the token's name characters (a variable or function name, a number)
+  cp <- rt$place_cp
+  name_cp <- function(c) {
+    c == 95L || (c >= 48L && c <= 57L) || (c >= 65L && c <= 90L) || (c >= 97L && c <= 122L)
+  }
+  j <- i
+  while (j < nl[[k + 1L]] - 1L && j < length(ps$col) && name_cp(cp[[i]]) && name_cp(cp[[j + 1L]])) {
+    j <- j + 1L
+  }
+  pc <- ps$col[i:j]
+  if (anyNA(pc) || any(pc != pc[[1L]] + seq_along(pc) - 1L)) {
+    return(NULL)
+  }
+  pc[[1L]]
 }
 
 # The source echo of the current submission is left out (`reason`): the
@@ -529,7 +633,7 @@ log_program_record <- function(eng, sub) {
   # and closed while its result is still in use
   p$session <- if (isTRUE(eng$session$user)) eng$session$id
   p$submission <- sub
-  p$macro_lines <- sort(eng$session$macro$macro_lines %||% integer())
+  p$macro_lines <- macro_lines_get(eng$session$macro)
   p
 }
 
@@ -881,8 +985,25 @@ log_place_state <- function(m) if (identical(m$store, "compile")) ct_diag() else
 # place, a missing value generated (`n` times), a mathematical operation that
 # could not be performed.  `at`: c(line, column).
 log_place <- function(id, line = NULL, col = NULL, n = 1L, at = c(line, col)) {
-  log_place_check(at)
   m <- log_entry(id)
+  # (the order of the places in a message listed by column text, as on lines
+  # of macro-generated text, is not known for program text there)
+  if (
+    identical(m$order, "line_coltext") &&
+      length(at) &&
+      !is.na(at[1]) &&
+      log_macro_line(as.integer(at[1]))
+  ) {
+    abort_unsupported(
+      "a conversion NOTE place on a line with macro references",
+      as.integer(at[1])
+    )
+  }
+  at0 <- at
+  at <- log_place_check(at)
+  if (!identical(at, at0)) {
+    col <- at[[2L]]
+  }
   if (identical(m$places, "none")) {
     rlang::abort(paste0("log message `", id, "` has no places."), .internal = TRUE)
   }

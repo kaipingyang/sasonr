@@ -7,8 +7,9 @@
 #     most 1000 per step are kept);
 #   - place(id, at, n): count a place of a merged NOTE ("math.failed",
 #     "mv.generated"); `at` is c(line, column);
-#   - place_check(at): fail loud when a place cannot be located as SAS
-#     locates it (macro-generated lines, CALL EXECUTE code);
+#   - place_check(at): the place written in the log (the program column on
+#     a line with macro variable references); fails loud when a place cannot
+#     be located (macro-generated text, CALL EXECUTE code);
 #   - mv_count(.at, ..., .exact), mv_count1(.at, .exact), mv_rerun(): the
 #     "Missing values were generated" counts (rows with a missing operand;
 #     one row of the row loop; vectorised code that may over-count);
@@ -70,7 +71,7 @@ fn_sink_default <- list(
     invisible()
   },
   place = fn_sink_default_place,
-  place_check = function(at) invisible(),
+  place_check = function(at) at,
   mv_count = function(.at, ..., .exact = TRUE) {
     args <- list(...)
     n <- max(lengths(args))
@@ -112,7 +113,7 @@ at_text <- function(.at) {
   if (is.null(.at) || length(.at) < 2 || anyNA(.at)) {
     return("")
   }
-  .fn_sink$place_check(.at)
+  .at <- .fn_sink$place_check(.at)
   sprintf(" at line %d column %d", as.integer(.at[1]), as.integer(.at[2]))
 }
 

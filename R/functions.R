@@ -4808,7 +4808,7 @@ sas_f_cvt_c2n <- function(x, name = NULL, .at = NULL) {
   out[ok] <- as.numeric(s[ok])
   bad <- !ok & nzchar(s) & s != "."
   if (any(bad)) {
-    .fn_sink$place_check(.at)
+    .at <- .fn_sink$place_check(.at)
     .fn_sink$error(sprintf(
       "NOTE: Invalid numeric data, %s'%s' , at line %d column %d.",
       if (is.null(name)) "" else paste0(name, "="),
