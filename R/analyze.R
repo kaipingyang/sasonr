@@ -457,6 +457,12 @@ an_expr_step <- function(e, st) {
     compare = return(ast_open(list(e$lhs, e$rhs), function(v) {
       e <- ast_set(ast_set(e, "lhs", v[[1L]]), "rhs", v[[2L]])
       if (expr_type(e$lhs, st)$type != expr_type(e$rhs, st)$type) {
+        if (identical(st$context, "sql") && identical(e$op, "=") && !isTRUE(e$colon)) {
+          abort_syntax(
+            "Expression using equals (=) has components that are of different data types.",
+            e$line
+          )
+        }
         if (!identical(st$context, "data")) {
           abort_unsupported("comparison between character and numeric values", e$line)
         }

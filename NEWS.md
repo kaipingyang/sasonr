@@ -7,6 +7,14 @@
   whole step run row by row; on a step of 20000 rows this takes the time from
   seconds to a fraction of a second. The log is unchanged.
 
+* PROC SQL: a correlated subquery that compares columns of its enclosing
+  query of both types, as in
+  `not exists (select * from b where b.id = a.id and b.adt > a.adt)`, no
+  longer stops with "comparison between character and numeric values".
+  Comparing a character value with a numeric one with `=` writes the PROC SQL
+  ERROR "Expression using equals (=) has components that are of different
+  data types.".
+
 * Hash objects accept `multidata: 'y'`: a key may hold several data items,
   kept in the order they were added (a `DATASET:` loads every observation).
   `FIND` makes the key's first item current; `FIND_NEXT` and `FIND_PREV`
