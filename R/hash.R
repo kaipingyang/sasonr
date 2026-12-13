@@ -10,6 +10,20 @@
 # supported fails loud: a failing method call used as a statement (an ERROR
 # whose effect on the step is not known), OUTPUT and iterators, SUMINC:
 # and the methods not listed here.
+#
+# MULTIDATA: 'Y' keeps every item of a key, in insertion order (a DATASET:
+# loads every observation). ADD appends an item; REPLACE gives every item of
+# the key the new data; REMOVE removes the key and all its items; NUM_ITEMS
+# counts the items. The object has a current item (`h$cur`: the key code, its
+# entry and the item's place): a successful FIND or CHECK makes the key's
+# first item current, FIND_NEXT and FIND_PREV move it; a failing FIND, CHECK,
+# FIND_NEXT or FIND_PREV and REMOVEDUP leave no current item. ADD, REPLACE
+# and REMOVE of another key keep it; after REMOVE of its own key FIND_NEXT and
+# HAS_NEXT still walk the removed items. HAS_NEXT and HAS_PREV set their RESULT:
+# variable to 1 or 0 (0 without a current item) and return 0. REMOVEDUP
+# removes the current item, whatever the key in the PDV (the key goes with its
+# last item), and does nothing (0) without one. ORDERED: 'a' or 'd' orders the
+# keys; the items of a key stay in insertion order for iterators and OUTPUT.
 
 hash_rc_missing_key <- 160038
 hash_rc_duplicate <- 160036
@@ -17,7 +31,8 @@ hash_rc_remove_missing <- 160032
 
 #' Create a hash object (DECLARE HASH)
 #'
-#' `...`: the constructor arguments by tag (`dataset`, `ordered`, `hashexp`);
+#' `...`: the constructor arguments by tag (`dataset`, `ordered`, `hashexp`,
+#' `multidata`);
 #' `.work`: WORK (for DATASET:); `.lengths`: the lengths of the character
 #' variables of that data set; `.load`: with data set options on DATASET:, a
 #' function that reads the data set with them applied; `.vars`: its variables
@@ -34,7 +49,7 @@ sas_rt_hash_new <- function(
 ) {
   args <- list(...)
   line <- .line
-  known <- c("dataset", "ordered", "hashexp")
+  known <- c("dataset", "ordered", "hashexp", "multidata")
   bad <- setdiff(names(args), known)
   if (length(bad)) {
     abort_unsupported(paste0("the DECLARE HASH argument ", toupper(bad[1]), ":"), line)
@@ -60,6 +75,17 @@ sas_rt_hash_new <- function(
     no = "no",
     abort_unsupported(paste0("ORDERED: '", args$ordered, "'"), line)
   )
+  md <- tolower(trimws(args$multidata %||% "no"))
+  h$multi <- switch(
+    md,
+    y = ,
+    yes = TRUE,
+    n = ,
+    no = FALSE,
+    abort_unsupported(paste0("MULTIDATA: '", args$multidata, "'"), line)
+  )
+  h$n_items <- 0
+  h$cur <- NULL
   h$dataset <- args$dataset
   h$work <- .work
   h$lengths <- .lengths
@@ -115,6 +141,51 @@ hash_del <- function(h, code) {
 
 # The number of entries.
 hash_size <- function(h) length(h$entries) + length(h$long)
+
+# MULTIDATA: 'Y': an entry is an environment (`key`, `items`: the data values
+# of the key's items in insertion order, `seq`), so that an item is appended in
+# place (env_append()), not by copying the list of items.
+hash_add_item <- function(h, code, kv, dv) {
+  e <- hash_get(h, code)
+  if (is.null(e)) {
+    e <- new.env(parent = emptyenv())
+    e$key <- kv
+    e$items <- list(dv)
+    e$seq <- h$n_seq <- h$n_seq + 1
+    if (hash_long(code)) {
+      h$long[[code]] <- e
+    } else {
+      assign(code, e, envir = h$entries)
+    }
+  } else {
+    env_append(e, "items", dv)
+  }
+  h$n_items <- h$n_items + 1
+  # the order of the iterators changes with the set of items
+  h$ord_codes <- NULL
+  invisible()
+}
+
+# The current item of a MULTIDATA: object (NULL when there is none). After
+# REMOVE of its key, FIND_NEXT and HAS_NEXT still walk the removed items; what
+# the other methods do then, or after the key was added again, is not known.
+hash_cur <- function(h, method, line) {
+  cur <- h$cur
+  if (
+    !is.null(cur) &&
+      isTRUE(cur$gone) &&
+      (!method %in% c("find_next", "has_next") || !is.null(hash_get(h, cur$code)))
+  ) {
+    abort_unsupported(
+      paste0("the ", toupper(method), " method after REMOVE of the key of the current item"),
+      line
+    )
+  }
+  cur
+}
+
+# Whether an iterator of hash object `h` is on an entry.
+hash_iter_on <- function(h) any(vapply(h$iters, function(it) !is.null(it$cur), NA))
 
 # The entries in insertion order, named by their key codes.
 hash_entries <- function(h) {
@@ -228,6 +299,29 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
     }
     pdv_get(pdv, h$keys)
   }
+  # the methods of keys with several items
+  multi_only <- function() {
+    defined()
+    if (!isTRUE(h$multi)) {
+      abort_unsupported(
+        paste0("the ", toupper(method), " method of a hash object without MULTIDATA: 'Y'"),
+        line
+      )
+    }
+  }
+  # a change to a MULTIDATA: object while an iterator is on one of its items
+  multi_unlocked <- function() {
+    if (isTRUE(h$multi) && hash_iter_on(h)) {
+      abort_unsupported(
+        paste0(
+          "the ",
+          toupper(method),
+          " method of a MULTIDATA: hash object while an iterator is on an item"
+        ),
+        line
+      )
+    }
+  }
   switch(
     method,
     definekey = {
@@ -305,7 +399,8 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
       }
       code <- hash_key_code(kv)
       have <- !is.null(hash_get(h, code))
-      if (method == "add" && have) {
+      multi_unlocked()
+      if (method == "add" && have && !isTRUE(h$multi)) {
         h$rc <- hash_rc_duplicate
       } else {
         # character values take the length of their variable
@@ -315,7 +410,15 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
         for (v in names(kv)) {
           if (is.character(kv[[v]])) kv[[v]] <- sas_as_char(kv[[v]], nchar(pdv[[v]], "bytes"))
         }
-        hash_put(h, code, kv, dv)
+        if (!isTRUE(h$multi)) {
+          hash_put(h, code, kv, dv)
+        } else if (method == "replace" && have) {
+          # every item of the key takes the new data
+          e <- hash_get(h, code)
+          e$items <- rep(list(dv), length(e$items))
+        } else {
+          hash_add_item(h, code, kv, dv)
+        }
       }
     },
     find = ,
@@ -325,8 +428,73 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
       e <- hash_get(h, code)
       if (is.null(e)) {
         h$rc <- hash_rc_missing_key
+        h$cur <- NULL
+      } else if (isTRUE(h$multi)) {
+        # the key's first item becomes the current item
+        h$cur <- list(code = code, e = e, idx = 1L)
+        if (method == "find") pdv <- pdv_set(pdv, e$items[[1L]][h$data])
       } else if (method == "find") {
         pdv <- pdv_set(pdv, e$data[h$data])
+      }
+    },
+    find_next = ,
+    find_prev = {
+      multi_only()
+      if (length(args)) {
+        abort_unsupported(paste0("arguments of the ", toupper(method), " method"), line)
+      }
+      cur <- hash_cur(h, method, line)
+      k <- if (!is.null(cur)) cur$idx + if (method == "find_next") 1L else -1L
+      if (is.null(cur) || k < 1L || k > length(cur$e$items)) {
+        h$rc <- hash_rc_missing_key
+        h$cur <- NULL
+      } else {
+        h$cur$idx <- k
+        pdv <- pdv_set(pdv, cur$e$items[[k]][h$data])
+      }
+    },
+    has_next = ,
+    has_prev = {
+      multi_only()
+      # RESULT: the name of the variable (codegen passes it as a string)
+      res <- if (length(args) == 1L && identical(args[[1]]$tag, "result")) args[[1]]$value
+      if (!is.character(res) || length(res) != 1L || !res %in% names(pdv)) {
+        abort_unsupported(
+          paste0("the ", toupper(method), " method other than with one RESULT: variable"),
+          line
+        )
+      }
+      cur <- hash_cur(h, method, line)
+      r <- !is.null(cur) &&
+        if (method == "has_next") cur$idx < length(cur$e$items) else cur$idx > 1L
+      pdv <- pdv_set(pdv, stats::setNames(list(as.numeric(r)), res))
+    },
+    removedup = {
+      multi_only()
+      cur <- hash_cur(h, method, line)
+      if (length(args)) {
+        # KEY: is measured only without a current item (nothing removed)
+        if (!is.null(cur)) {
+          abort_unsupported("REMOVEDUP with KEY: arguments while there is a current item", line)
+        }
+        key_vals()
+      }
+      if (!is.null(cur)) {
+        if (hash_iter_on(h)) {
+          abort_unsupported(
+            "REMOVEDUP from a hash object that an iterator has locked (an ERROR)",
+            line
+          )
+        }
+        e <- cur$e
+        if (length(e$items) == 1L) {
+          hash_del(h, cur$code)
+        } else {
+          e$items[[cur$idx]] <- NULL
+          h$ord_codes <- NULL
+        }
+        h$n_items <- h$n_items - 1
+        h$cur <- NULL
       }
     },
     output = {
@@ -348,7 +516,13 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
       } else {
         integer()
       }
-      h$written[[ds]] <- list(rows = lapply(ents[ord], `[[`, "data"), proto = pdv_get(pdv, h$data))
+      # MULTIDATA: the items of a key in insertion order
+      rows <- if (isTRUE(h$multi)) {
+        unlist(lapply(ents[ord], function(e) e$items), recursive = FALSE, use.names = FALSE)
+      } else {
+        lapply(ents[ord], `[[`, "data")
+      }
+      h$written[[ds]] <- list(rows = rows, proto = pdv_get(pdv, h$data))
     },
     remove = {
       defined()
@@ -357,7 +531,17 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
       if (any(vapply(h$iters, function(it) !is.null(it$cur), NA))) {
         abort_unsupported("REMOVE from a hash object that an iterator has locked (an ERROR)", line)
       }
-      if (is.null(hash_get(h, code))) h$rc <- hash_rc_remove_missing else hash_del(h, code)
+      e <- hash_get(h, code)
+      if (is.null(e)) {
+        h$rc <- hash_rc_remove_missing
+      } else {
+        if (isTRUE(h$multi)) {
+          h$n_items <- h$n_items - length(e$items)
+          # the current item's key is gone (hash_cur())
+          if (!is.null(h$cur) && identical(h$cur$code, code)) h$cur$gone <- TRUE
+        }
+        hash_del(h, code)
+      }
     },
     abort_unsupported(paste0("the hash object method ", toupper(method)), line)
   )
@@ -371,7 +555,7 @@ sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
 }
 
 # DATASET: the observations of a WORK data set as entries (the first of
-# several with one key); the values of a character variable take the length
+# several with one key; with MULTIDATA: 'Y' all of them, in their order); the values of a character variable take the length
 # it has in the PDV (no WARNING).
 hash_load <- function(h, pdv, line) {
   ds <- trimws(h$dataset)
@@ -410,10 +594,17 @@ hash_load <- function(h, pdv, line) {
       if (!identical(as.integer(ld), as.integer(lp))) cols[[v]] <- sas_as_char(cols[[v]], lp)
     }
   }
+  multi <- isTRUE(h$multi)
   for (i in seq_len(nrow(d))) {
     kv <- lapply(h$keys, function(v) cols[[v]][[i]])
     names(kv) <- h$keys
     code <- hash_key_code(kv)
+    if (multi) {
+      dv <- lapply(h$data, function(v) cols[[v]][[i]])
+      names(dv) <- h$data
+      hash_add_item(h, code, kv, dv)
+      next
+    }
     if (!is.null(hash_get(h, code))) {
       next
     }
@@ -465,8 +656,26 @@ hash_ordered_codes <- function(h, line) {
     return(character())
   }
   keys <- hash_key_frame(ents)
-  h$ord_codes <- names(ents)[sas_order(keys, names(keys), rep(h$ordered == "d", ncol(keys)))]
+  ord <- sas_order(keys, names(keys), rep(h$ordered == "d", ncol(keys)))
+  codes <- names(ents)[ord]
+  if (isTRUE(h$multi)) {
+    # one code per item: the key code and the item's place, the items of a
+    # key in insertion order (for ORDERED: 'd' too)
+    n <- vapply(ents[ord], function(e) length(e$items), 0L, USE.NAMES = FALSE)
+    codes <- paste0(rep(codes, n), "\x1e", sequence(n))
+  }
+  h$ord_codes <- codes
   h$ord_codes
+}
+
+# The data values of the entry (MULTIDATA: the item) of iterator code `code`.
+hash_iter_data <- function(h, code) {
+  if (!isTRUE(h$multi)) {
+    return(hash_get(h, code)$data)
+  }
+  k <- regexpr("\x1e[0-9]+$", code)
+  e <- hash_get(h, substr(code, 1L, k - 1L))
+  e$items[[as.integer(substring(code, k + 1L))]]
 }
 
 # FIRST, LAST, NEXT and PREV of a hash iterator: the data variables of the
@@ -523,8 +732,7 @@ hiter_call <- function(it, method, pdv, args) {
   }
   it$cur <- codes[pos]
   it$pos <- pos
-  e <- hash_get(h, it$cur)
-  pdv <- pdv_set(pdv, e$data[h$data])
+  pdv <- pdv_set(pdv, hash_iter_data(h, it$cur)[h$data])
   pdv
 }
 
@@ -559,4 +767,6 @@ sas_rt_hash_rc <- function(h) h$rc
 #' The number of entries of a hash object (NUM_ITEMS)
 #' @export
 #' @keywords internal
-sas_rt_hash_num_items <- function(h) as.numeric(hash_size(h))
+sas_rt_hash_num_items <- function(h) {
+  as.numeric(if (isTRUE(h$multi)) h$n_items else hash_size(h))
+}

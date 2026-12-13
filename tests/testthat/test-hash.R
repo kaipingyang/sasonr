@@ -287,3 +287,169 @@ s3
     )
   }
 })
+
+# MULTIDATA: 'Y' -------------------------------------------------------------
+
+hash_md <- function(body) {
+  r <- sas_run(paste0(
+    "data _null_; length k $4 v 8;\n declare hash h(multidata: 'y');\n h.definekey('k');\n h.definedata('v');\n h.definedone();\n",
+    "k = 'a'; v = 1; h.add(); k = 'a'; v = 2; h.add(); k = 'a'; v = 3; h.add(); k = 'b'; v = 9; h.add();\n",
+    body,
+    "\nrun;"
+  ))
+  as.character(sas_log(r, echo = FALSE))
+}
+
+test_that("MULTIDATA: FIND and FIND_NEXT walk the items of a key in insertion order", {
+  r <- sas_run(
+    "data ex; input id $ d; datalines;
+A 3
+B 1
+A 1
+A 2
+;
+data out; length id $8 d 8;
+  if _n_ = 1 then do;
+    declare hash h(dataset: 'ex', multidata: 'y');
+    h.definekey('id'); h.definedata('d'); h.definedone();
+  end;
+  input id $;
+  n = 0; d = .; ni = h.num_items;
+  rc = h.find();
+  do while (rc = 0); n + 1; output; rc = h.find_next(); end;
+datalines;
+A
+B
+Z
+;"
+  )
+  out <- r$work$out
+  expect_equal(out$id, c("A", "A", "A", "B"))
+  expect_equal(out$d, c(3, 1, 2, 1))
+  expect_equal(out$n, c(1, 2, 3, 1))
+  expect_equal(unique(out$ni), 4)
+})
+
+test_that("MULTIDATA: a failing FIND_NEXT or FIND_PREV ends the current item and keeps the PDV", {
+  log <- hash_md(paste(
+    "k = 'a'; r1 = h.find(); r2 = h.find_next(); r3 = h.find_next(); r4 = h.find_prev(); put 'walk=' r1 r2 r3 r4 'v=' v;",
+    "r5 = h.find_next(); r6 = h.find_next(); r7 = h.find_next(); r8 = h.find_prev(); put 'end=' r5 r6 r7 r8 'v=' v;",
+    "r9 = h.find(); r10 = h.find_prev(); r11 = h.find_next(); put 'start=' r9 r10 r11 'v=' v;"
+  ))
+  expect_true("walk=0 0 0 0 v=2" %in% log)
+  expect_true("end=0 160038 160038 160038 v=3" %in% log)
+  expect_true("start=0 160038 160038 v=1" %in% log)
+})
+
+test_that("MULTIDATA: CHECK makes the key's first item current; a failing FIND or CHECK ends it", {
+  log <- hash_md(paste(
+    "k = 'a'; a1 = h.find(); a2 = h.find_next(); a3 = h.check(); v = .; a4 = h.find_next(); put 'check=' a1 a2 a3 a4 'v=' v;",
+    "k = 'a'; b1 = h.find(); k = 'z'; b2 = h.find(); v = .; b3 = h.find_next(); put 'fail=' b1 b2 b3 'v=' v;",
+    "k = 'a'; c1 = h.find(); k = 'b'; v = .; c2 = h.find_next(); put 'pdv_key=' c1 c2 'v=' v;"
+  ))
+  expect_true("check=0 0 0 0 v=2" %in% log)
+  expect_true("fail=0 160038 160038 v=." %in% log)
+  expect_true("pdv_key=0 0 v=2" %in% log)
+})
+
+test_that("MULTIDATA: ADD appends, REPLACE changes every item, REMOVE removes the key; NUM_ITEMS", {
+  log <- hash_md(paste(
+    "k = 'a'; v = 4; a1 = h.add(); n1 = h.num_items; put 'add=' a1 'n=' n1;",
+    "k = 'a'; v = 7; r1 = h.replace(); n2 = h.num_items; v = .; f1 = h.find(); f2 = h.find_next(); put 'replace=' r1 'n=' n2 f1 f2 'v=' v;",
+    "k = 'a'; m1 = h.remove(); n3 = h.num_items; m2 = h.remove(); put 'remove=' m1 'n=' n3 m2;"
+  ))
+  expect_true("add=0 n=5" %in% log)
+  expect_true("replace=0 n=5 0 0 v=7" %in% log)
+  expect_true("remove=0 n=1 160032" %in% log)
+})
+
+test_that("MULTIDATA: REMOVEDUP removes the current item whatever the key in the PDV", {
+  log <- hash_md(paste(
+    "k = 'z'; d0 = h.removedup(); n0 = h.num_items; put 'none=' d0 'n=' n0;",
+    "k = 'a'; f1 = h.find(); f2 = h.find_next(); k = 'b'; d1 = h.removedup(); n1 = h.num_items; g1 = h.find_next(); put 'dup=' f1 f2 d1 'n=' n1 g1;",
+    "k = 'a'; v = .; f3 = h.find(); f4 = h.find_next(); put 'left=' f3 f4 'v=' v;",
+    "k = 'b'; f5 = h.find(); d2 = h.removedup(); c1 = h.check(); n2 = h.num_items; put 'only=' f5 d2 c1 'n=' n2;"
+  ))
+  expect_true("none=0 n=4" %in% log)
+  expect_true("dup=0 0 0 n=3 160038" %in% log)
+  expect_true("left=0 0 v=3" %in% log)
+  expect_true("only=0 0 160038 n=2" %in% log)
+})
+
+test_that("MULTIDATA: after REMOVE of its key FIND_NEXT walks the removed items", {
+  log <- hash_md(
+    "k = 'a'; f1 = h.find(); m1 = h.remove(); v = .; f2 = h.find_next(); r = -1; x = h.has_next(result: r); n = h.num_items; put 'gone=' f1 m1 f2 'v=' v 'r=' r 'n=' n;"
+  )
+  expect_true("gone=0 0 0 v=2 r=1 n=1" %in% log)
+})
+
+test_that("MULTIDATA: HAS_NEXT and HAS_PREV set RESULT:", {
+  log <- hash_md(paste(
+    "r = -1; q = -1; x1 = h.has_next(result: r); x2 = h.has_prev(result: q); put 'none=' x1 x2 r q;",
+    "k = 'a'; y = h.find(); y = h.find_next(); x1 = h.has_next(result: r); x2 = h.has_prev(result: q); put 'mid=' x1 x2 r q;",
+    "y = h.find_next(); x1 = h.has_next(result: r); put 'last=' x1 r;"
+  ))
+  expect_true("none=0 0 0 0" %in% log)
+  expect_true("mid=0 0 1 1" %in% log)
+  expect_true("last=0 0" %in% log)
+})
+
+test_that("MULTIDATA: iterators and OUTPUT keep the items of a key in insertion order", {
+  r <- sas_run(
+    "data src; input k $ v; datalines;
+b 1
+a 2
+c 3
+a 4
+b 5
+;
+data it; length dir $1 k $8 v 8;
+  declare hash ha(dataset: 'src', multidata: 'y', ordered: 'a');
+  ha.definekey('k'); ha.definedata('k', 'v'); ha.definedone();
+  declare hiter ia('ha');
+  declare hash hd(dataset: 'src', multidata: 'y', ordered: 'd');
+  hd.definekey('k'); hd.definedata('k', 'v'); hd.definedone();
+  declare hiter id('hd');
+  dir = 'a'; rc = ia.first(); do while (rc = 0); output; rc = ia.next(); end;
+  dir = 'd'; rc = id.first(); do while (rc = 0); output; rc = id.next(); end;
+  dir = 'p'; rc = ia.last(); do while (rc = 0); output; rc = ia.prev(); end;
+  k = 'a'; v = 7; ha.add();
+  ra = ha.output(dataset: 'outa');
+  stop;
+run;"
+  )
+  it <- r$work$it
+  expect_equal(it$v[it$dir == "a"], c(2, 4, 1, 5, 3))
+  expect_equal(it$v[it$dir == "d"], c(3, 1, 5, 2, 4))
+  expect_equal(it$v[it$dir == "p"], c(3, 5, 1, 4, 2))
+  expect_equal(r$work$outa$v, c(2, 4, 7, 1, 5, 3))
+})
+
+test_that("MULTIDATA: what is not supported fails loud", {
+  expect_error(
+    hash_md("k = 'a'; rc = h.find(); rc = h.remove(); rc = h.find_prev();"),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    hash_md("k = 'a'; rc = h.find(); rc = h.removedup(key: 'a');"),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(
+      "data _null_; length k $4 v 8; declare hash h(); h.definekey('k'); h.definedata('v'); h.definedone(); k = 'a'; v = 1; h.add(); rc = h.find(); rc = h.find_next(); run;"
+    ),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(
+      "data _null_; length k $4 v 8; declare hash h(multidata: 'y'); h.definekey('k'); h.definedata('v'); h.definedone(); declare hiter hi('h'); k = 'a'; v = 1; h.add(); rc = hi.first(); run;"
+    ),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run(
+      "data _null_; length k $4 v 8; declare hash h(multidata: 'x'); h.definekey('k'); h.definedone(); run;"
+    ),
+    class = "sasonr_unsupported"
+  )
+})

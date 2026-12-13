@@ -2673,14 +2673,38 @@ obj_site <- function(e) paste(e$obj, e$method, e$line, e$col %||% 0L)
 # The call of a component object method: the PDV after it (the return code
 # stays in the object, sas_rt_hash_rc()).
 method_call_lang <- function(e, cx, stmt = FALSE) {
-  args <- lapply(e$args, function(a) gen_lang(a$value, cx))
+  args <- lapply(e$args, function(a) {
+    # HAS_NEXT and HAS_PREV set the variable of RESULT: (its name)
+    if (
+      e$method %in%
+        c("has_next", "has_prev") &&
+        identical(a$tag, "result") &&
+        identical(a$value$node, "var")
+    ) {
+      return(a$value$name)
+    }
+    gen_lang(a$value, cx)
+  })
   names(args) <- vapply(e$args, function(a) a$tag %||% "", "")
   if (all(!nzchar(names(args)))) {
     names(args) <- NULL
   }
   # (a statement whose call can fail: .stmt)
   fails <- stmt &&
-    e$method %in% c("add", "find", "check", "replace", "remove", "first", "last", "next", "prev")
+    e$method %in%
+      c(
+        "add",
+        "find",
+        "check",
+        "replace",
+        "remove",
+        "find_next",
+        "find_prev",
+        "first",
+        "last",
+        "next",
+        "prev"
+      )
   call_args <- c(list(obj_sym(e$obj), e$method, quote(pdv)), args, if (fails) list(.stmt = TRUE))
   rlang::call2("sas_rt_hash_call", !!!call_args)
 }
@@ -3179,7 +3203,9 @@ translate_step <- function(step, meta, level = "auto") {
     level = an$level,
     reasons = an$reasons,
     line = step$line,
-    outputs = c(vapply(an$dsir$slots$outputs, `[[`, "", "name"), names(an$hash_outputs)),
+    # (a hash object's OUTPUT data set is written when the method runs: its
+    # NOTE comes before those of the step's output data sets)
+    outputs = c(names(an$hash_outputs), vapply(an$dsir$slots$outputs, `[[`, "", "name")),
     meta = out_meta(an),
     compile_notes = notes,
     dsform = form$form,

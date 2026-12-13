@@ -1,5 +1,21 @@
 # sasonr (development version)
 
+* Hash objects accept `multidata: 'y'`: a key may hold several data items,
+  kept in the order they were added (a `DATASET:` loads every observation).
+  `FIND` makes the key's first item current; `FIND_NEXT` and `FIND_PREV`
+  move through the key's items, as in
+  `rc = h.find(); do while (rc = 0); ...; rc = h.find_next(); end;`.
+  `HAS_NEXT` and `HAS_PREV` set their `RESULT:` variable, `REMOVEDUP`
+  removes the current item, `ADD` appends an item, `REPLACE` gives every item
+  of the key the new data, `REMOVE` removes the key with all its items and
+  `NUM_ITEMS` counts the items. With `ordered: 'a'` or `'d'`, iterators and
+  `OUTPUT` sort the keys and keep each key's items in the order they were
+  added. `FIND_PREV`, `HAS_PREV` and `REMOVEDUP` after `REMOVE` of the
+  current item's key, `ADD`, `REPLACE` or `REMOVEDUP` while an iterator is on
+  an item, a hash iterator or `OUTPUT` without `ordered:`, and the other
+  methods for several items (`DO_OVER`, `REPLACEDUP`, `RESET_DUP`, `SUMDUP`)
+  stop with an error that says they are not supported.
+
 ## sasonr 0.1.1.9019
 
 Internal changes only.
