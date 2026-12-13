@@ -686,10 +686,16 @@ sqt_x <- function(
 sqt_note_sites <- function(notes, cx) {
   cx$note_site <- function(e, mc) {
     key <- if (!is.null(e$line) && !is.null(e$col)) paste(e$line, e$col)
-    if (!is.null(key) && key %in% notes$keys) {
-      return(invisible())
+    # (call sites seen once: a hashed environment, no growing vector)
+    if (!is.null(key)) {
+      if (is.null(notes$seen)) {
+        notes$seen <- new.env(hash = TRUE, parent = emptyenv())
+      }
+      if (exists(key, envir = notes$seen, inherits = FALSE)) {
+        return(invisible())
+      }
+      assign(key, TRUE, envir = notes$seen)
     }
-    notes$keys <- c(notes$keys, key)
     env_append(notes, "sites", list(fn = toupper(e$name), mc = mc))
   }
   length(notes$sites)
