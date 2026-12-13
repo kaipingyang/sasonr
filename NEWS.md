@@ -1,5 +1,8 @@
 # sasonr (development version)
 
+* Internal: PROC TABULATE and PROC PRINT render their listing, HTML and RTF
+  output from the render model; output is unchanged.
+
 ## sasonr 0.1.1.9011
 
 * PROC RANK computes `NORMAL=BLOM`, `NORMAL=TUKEY` and `NORMAL=VW` scores; tied
