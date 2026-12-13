@@ -50,6 +50,21 @@ test_that("text a macro call generates has the line of the call", {
       label = code
     )
   }
+  # a branch that no row runs writes no NOTE, so its place on a line with
+  # macro references does not fail
+  conv <- paste0(
+    "%macro conv(dtc=);\n",
+    "  if length(&dtc) = 4 then d = mdy(1, 1, input(&dtc, 4.));\n",
+    "  if length(&dtc) = 16 then t = hms(input(substr(&dtc, 12, 2), 2.), 0, 0);\n",
+    "  if not missing(d) then dt = dhms(d, 0, 0, 0);\n",
+    "%mend conv;\n",
+    "data ex; length exendtc $ 19; exendtc = '2020-03-15'; output;\n",
+    "  exendtc = '2021-01-02'; output; run;\n",
+    "data a; set ex; %conv(dtc=exendtc) run;\n"
+  )
+  r <- sas_run(conv)
+  expect_false(any(grepl("Missing values were generated", msgs(r))))
+  expect_identical(nrow(r$work$a), 2L)
   # the line after a macro call over two lines keeps its number
   r <- sas_run("%macro m(a, b); %mend;\ndata a; x = .;\n%m(1,\n 2)\nz = x * 2;\nrun;")
   expect_match(grep("^ +[0-9]+ at [0-9]+:[0-9]+", msgs(r), value = TRUE), "1 at 5:7")

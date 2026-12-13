@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* Fixed: a statement on a line with macro references in an `IF` branch that
+  no row runs (as in a date-conversion macro) no longer stops the step because
+  of the line and column of a NOTE it never writes.
+
 ## sasonr 0.1.1.9017
 
 * Fixed: an iterative `DO` loop now applies a small tolerance when its index

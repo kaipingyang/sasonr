@@ -163,7 +163,10 @@ log_macro_line <- function(line, rt = rt_diag()) {
 
 # A NOTE place (`at`: c(line, column)) on a macro-affected line: its column
 # (and line) are not those of SAS, which counts the text there differently;
-# it fails loud.
+# it fails loud.  The failure depends on the values (abort_unsupported(), not
+# a construct): vectorised code registers the places of every IF branch on
+# every row, so the engine re-runs the step row by row, where only a branch
+# that runs (and writes its NOTE) registers its place.
 log_place_check <- function(at) {
   if (length(at) >= 1L && isTRUE(rt_diag()$ce_running)) {
     abort_unsupported_construct(
@@ -172,7 +175,7 @@ log_place_check <- function(at) {
     )
   }
   if (length(at) >= 1L && !is.na(at[1]) && log_macro_line(vctrs::vec_cast(at[1], integer()))) {
-    abort_unsupported_construct(
+    abort_unsupported(
       "a NOTE place on a line with macro references (its line and column)",
       vctrs::vec_cast(at[1], integer())
     )
