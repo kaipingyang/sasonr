@@ -112,8 +112,12 @@ rtf_escape <- function(s) {
 }
 
 # The document prefix: the font and colour tables of `style`, page setup and
-# an empty header and footer.
-rtf_prefix <- function(style = ods_style("RTF"), time = Sys.time()) {
+# the header and footer blocks (`frame`, rtf_frame(); empty by default).
+rtf_prefix <- function(
+  style = ods_style("RTF"),
+  time = Sys.time(),
+  frame = rtf_frame(NULL, style)
+) {
   lt <- as.POSIXlt(time)
   f <- style$fonts
   ct <- style$colors
@@ -147,10 +151,7 @@ rtf_prefix <- function(style = ods_style("RTF"), time = Sys.time()) {
     ),
     "\\widowctrl\\ftnbj\\aenddoc\\formshade\\viewkind1\\viewscale100\\pgbrdrhead\\pgbrdrfoot\\fet0\\paperw12240\\paperh15840\\margl360\\margr360\\margt360\\margb360",
     "\\sectd\\linex0\\endnhere\\headery720\\footery360\\marglsxn360\\margrsxn360\\margtsxn360\\margbsxn360",
-    "{\\header\\pard\\plain\\qc{",
-    "}}",
-    "{\\footer\\pard\\plain\\qc{",
-    "}}"
+    frame$header
   )
 }
 
@@ -342,17 +343,20 @@ rtf_byline <- function(text, style) {
 #' @param outputs List of list(proc, titles, tables).
 #' @param file Path of the document.
 #' @noRd
-rtf_write_document <- function(outputs, file) {
+rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
   # ODS RTF without STYLE=: Styles.RTF, resolved once for the document
   style <- ods_style("RTF")
   body <- character()
   k <- 0L
   last_tb <- NULL
   last_o <- 0L
+  frame <- rtf_frame(NULL, style)
   for (o_id in seq_along(outputs)) {
     o <- outputs[[o_id]]
-    if (length(o$titles) || length(o$footnotes)) {
-      abort_unsupported("TITLE or FOOTNOTE lines in an ODS RTF document")
+    if (o_id == 1L) {
+      doc <- rtf_render_doc(o, bodytitle)
+      frame <- rtf_frame(doc, style)
+      body <- frame$body
     }
     for (tb in o$tables) {
       tpl <- attr(tb, "template", exact = TRUE)
@@ -369,6 +373,11 @@ rtf_write_document <- function(outputs, file) {
             identical(attr(prev, "table", exact = TRUE), attr(tb, "table", exact = TRUE)) &&
             identical(o_id, last_o)
         ) {
+          if (frame$titled) {
+            abort_unsupported(
+              "TITLE or FOOTNOTE lines in an ODS RTF document of several PROC TABULATE pages"
+            )
+          }
           body <- c(
             body,
             "\\pard",
@@ -411,7 +420,7 @@ rtf_write_document <- function(outputs, file) {
       last_o <- o_id
     }
   }
-  doc <- c(rtf_prefix(style), body, "\\pard}")
+  doc <- c(rtf_prefix(style, frame = frame), body, "\\pard}")
   if (!dir.exists(dirname(file))) {
     abort_runtime(paste0("Physical file does not exist, ", file))
   }

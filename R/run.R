@@ -1686,6 +1686,7 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   env$.meta <- list()
   env$.symtab <- eng$session$macro
   env$.titles <- eng$session$titles
+  env$.title_segs <- eng$session$title_segs
   # the settings of the step (settings.R): the snapshot a PROC step passes to
   # its procedure (sas_rt_proc())
   env$.settings <- settings_of_session(eng$session)
@@ -1928,10 +1929,18 @@ engine_global <- function(eng, g) {
       if (!is.null(eng$session$ods_rtf)) {
         abort_unsupported("ODS RTF FILE= while the RTF destination is open", g$line)
       }
-      eng$session$ods_rtf <- list(file = g$file, outputs = list())
+      eng$session$ods_rtf <- list(
+        file = g$file,
+        outputs = list(),
+        bodytitle = isTRUE(g$bodytitle)
+      )
       log_emit(eng, id = "ods.rtf_body", file = g$file)
     } else if (!is.null(eng$session$ods_rtf)) {
-      rtf_write_document(eng$session$ods_rtf$outputs, eng$session$ods_rtf$file)
+      rtf_write_document(
+        eng$session$ods_rtf$outputs,
+        eng$session$ods_rtf$file,
+        bodytitle = eng$session$ods_rtf$bodytitle
+      )
       eng$session$ods_rtf <- NULL
     }
   }
@@ -1941,10 +1950,15 @@ engine_global <- function(eng, g) {
   if (g$kind == "title") {
     eng$session$titles <- title_lines_set(eng$session$titles, g)
     eng$session$titles_styled <- title_styled_set(eng$session$titles_styled, g)
+    eng$session$title_segs <- title_segs_set(eng$session$title_segs, g)
   }
   if (g$kind == "footnote") {
     eng$session$footnotes <- title_lines_set(eng$session$footnotes, g)
     eng$session$footnotes_styled <- title_styled_set(eng$session$footnotes_styled, g)
+    eng$session$footnote_segs <- title_segs_set(eng$session$footnote_segs, g)
+  }
+  if (g$kind == "ods_escapechar") {
+    eng$session$ods_escapechar <- g$char
   }
   if (g$kind == "ods_listing") {
     eng$session$ods_listing <- g$open
@@ -1968,6 +1982,17 @@ title_lines_set <- function(cur, g) {
     out <- out[-length(out)]
   }
   out
+}
+
+# The J= segments of the lines 1..10 (parse_title_stmt()): TITLEn or
+# FOOTNOTEn clears line n and the lines after it and sets line n.
+title_segs_set <- function(cur, g) {
+  cur <- c(cur %||% list(), vector("list", 10L))[1:10]
+  cur[g$level:10] <- list(NULL)
+  if (nzchar(g$text) && !is.null(g$segs)) {
+    cur[[g$level]] <- g$segs
+  }
+  cur
 }
 
 # Which of the lines 1..10 carry ODS format options (J=, H=, BOLD ...).

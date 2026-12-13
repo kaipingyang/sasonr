@@ -59,6 +59,12 @@ SasSession <- R6::R6Class(
     # ODS format options (J=, H=, BOLD ...; title_styled_set()).
     titles_styled = NULL,
     footnotes_styled = NULL,
+    # title_segs, footnote_segs: the J= segments of the TITLE / FOOTNOTE lines
+    # 1-10 (NULL for an empty line; title_segs_set()).
+    title_segs = NULL,
+    footnote_segs = NULL,
+    # ods_escapechar: the ODS ESCAPECHAR character, or NULL.
+    ods_escapechar = NULL,
     # ods_listing: TRUE while the LISTING destination is open (ODS LISTING; /
     # ODS LISTING CLOSE; / ODS _ALL_ CLOSE;).
     ods_listing = TRUE,

@@ -139,16 +139,41 @@ parse_global_stmt <- function(p, open_code = FALSE) {
       advance(p, 4L)
       return(list(type = "global", kind = "ods_rtf", open = FALSE, line = line))
     }
+    # `ODS RTF FILE="path" <BODYTITLE>;`: titles and footnotes in the body
+    # instead of the page header and footer
     if (
       is_kw(p, "rtf", 1L) &&
         is_kw(p, "file", 2L) &&
         is_op(p, "=", 3L) &&
         tk_type(p, 4L) %in% c("str", "str_macro") &&
-        tk_type(p, 5L) == "semi"
+        (tk_type(p, 5L) == "semi" || (is_kw(p, "bodytitle", 5L) && tk_type(p, 6L) == "semi"))
     ) {
       file <- tk_val(p, 4L)
-      advance(p, 6L)
-      return(list(type = "global", kind = "ods_rtf", open = TRUE, file = file, line = line))
+      bodytitle <- tk_type(p, 5L) != "semi"
+      advance(p, if (bodytitle) 7L else 6L)
+      return(list(
+        type = "global",
+        kind = "ods_rtf",
+        open = TRUE,
+        file = file,
+        bodytitle = bodytitle,
+        line = line
+      ))
+    }
+    # `ODS ESCAPECHAR='c';`: the character that starts inline formatting
+    # functions such as c{thispage} in ODS output
+    if (
+      is_kw(p, "escapechar", 1L) &&
+        is_op(p, "=", 2L) &&
+        tk_type(p, 3L) %in% c("str", "str_macro") &&
+        tk_type(p, 4L) == "semi"
+    ) {
+      ch <- tk_val(p, 3L)
+      if (nchar(ch) != 1L) {
+        abort_unsupported("ODS ESCAPECHAR= with other than one character", line)
+      }
+      advance(p, 5L)
+      return(list(type = "global", kind = "ods_escapechar", char = ch, line = line))
     }
     # `ODS HTML FILE="path" <STYLE=HTMLBlue>;`: the document of the outputs
     # until ODS HTML CLOSE; written to that file
@@ -486,9 +511,16 @@ parse_title_stmt <- function(p, base, level, line) {
   advance(p)
   parts <- character()
   styled <- FALSE
+  # the J= segments: one justification (NA: none given) and the text of the
+  # strings that follow it; `other` marks options other than J=, BOLD and
+  # ITALIC
+  seg_just <- NA_character_
+  seg_text <- ""
+  other <- FALSE
   while (tk_type(p) != "semi") {
     if (tk_type(p) %in% c("str", "str_macro")) {
       parts <- c(parts, tk_val(p))
+      seg_text[length(seg_text)] <- paste0(seg_text[length(seg_text)], tk_val(p))
       advance(p)
       next
     }
@@ -504,6 +536,13 @@ parse_title_stmt <- function(p, base, level, line) {
         if (!is_kw(p, c("l", "r", "c", "left", "right", "center"))) {
           abort_unsupported(paste0(what, " option J=", toupper(tk_val(p))), line)
         }
+        j <- substr(tk_low(p), 1L, 1L)
+        if (is.na(seg_just[length(seg_just)]) && !nzchar(seg_text[length(seg_text)])) {
+          seg_just[length(seg_just)] <- j
+        } else {
+          seg_just <- c(seg_just, j)
+          seg_text <- c(seg_text, "")
+        }
         advance(p)
       } else if (tk_type(p) == "num") {
         advance(p)
@@ -513,6 +552,7 @@ parse_title_stmt <- function(p, base, level, line) {
       } else {
         abort_unsupported(paste0(what, " option ", toupper(o), "= with this value"), line)
       }
+      other <- other || !o %in% c("j", "justify")
       styled <- TRUE
       next
     }
@@ -528,6 +568,7 @@ parse_title_stmt <- function(p, base, level, line) {
     level = level,
     text = paste(parts, collapse = ""),
     styled = styled,
+    segs = list(just = seg_just, text = seg_text, other = other),
     line = line
   )
 }

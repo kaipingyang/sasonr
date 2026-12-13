@@ -61,12 +61,13 @@ test_that("an unknown style, element or attribute value fails loud", {
     "style element Footer",
     class = "sasonr_unsupported"
   )
-  # no value for the weight of the title font in Styles.RTF
+  # no width rule for the BY line in Styles.RTF
   expect_error(
-    ods_style_attrs(st, "SystemTitle", "bold"),
-    "bold attribute",
+    ods_style_attrs(st, "Byline", "measure"),
+    "measure attribute",
     class = "sasonr_unsupported"
   )
+  expect_identical(ods_style_attrs(st, "SystemTitle", "bold")$bold, TRUE)
   expect_identical(ods_style_attrs(st, "SystemTitle", "italic")$italic, TRUE)
   expect_error(ods_style_attrs(st, "Data", "no_such"), class = "sasonr_unsupported")
 })

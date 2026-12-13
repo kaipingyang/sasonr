@@ -232,6 +232,7 @@ step_finish_destinations <- function(eng, step, tr, env) {
   if (step$type == "proc") {
     eng$session$ods_output <- NULL
   }
+  ods_escapechar_check(eng, step, env)
   eng$ods <- c(eng$ods, env$.ods)
   # every table goes to the HTML destination; sas_html() stops on the ones
   # it cannot draw (PROC PRINT, PROC FREQ) instead of leaving them out
@@ -279,15 +280,25 @@ step_finish_destinations <- function(eng, step, tr, env) {
         step$line
       )
     }
-    if (any(eng$session$titles_styled) || any(eng$session$footnotes_styled)) {
-      abort_unsupported("TITLE or FOOTNOTE options (J=, H=, BOLD ...) in ODS RTF output", step$line)
+    tseg <- env$.title_segs
+    fseg <- eng$session$footnote_segs
+    if (any(vapply(c(tseg, fseg), function(x) isTRUE(x$other), logical(1)))) {
+      abort_unsupported(
+        "TITLE or FOOTNOTE options other than J=, BOLD and ITALIC in ODS RTF output",
+        step$line
+      )
     }
     eng$session$ods_rtf$outputs <- c(
       eng$session$ods_rtf$outputs,
       list(list(
         proc = step$name,
+        line = step$line,
         titles = env$.titles,
         footnotes = eng$session$footnotes,
+        title_segs = tseg,
+        footnote_segs = fseg,
+        nocenter = isTRUE(so$center_set) && !isTRUE(so$center),
+        escapechar = eng$session$ods_escapechar,
         tables = env$.ods
       ))
     )
@@ -315,6 +326,40 @@ step_finish_status <- function(eng, env, stopped = FALSE, null = FALSE) {
   }
   if (length(env$.meta) > 0) {
     eng$session$meta[names(env$.meta)] <- env$.meta
+  }
+  invisible()
+}
+
+# Under ODS ESCAPECHAR, the inline formatting functions of titles, footnotes,
+# labels and values are rendered only in the ODS RTF titles and footnotes
+# (c{thispage}, c{lastpage}; rtf_title_runs()): the escape character in the
+# text of the step's tables, or in the titles and footnotes of the LISTING
+# and HTML destinations, fails loud.
+ods_escapechar_check <- function(eng, step, env) {
+  ch <- eng$session$ods_escapechar
+  if (is.null(ch) || (!length(env$.ods) && !length(env$.lst))) {
+    return(invisible())
+  }
+  has <- function(x) any(grepl(ch, x, fixed = TRUE))
+  for (tb in env$.ods) {
+    chr <- vapply(tb, is.character, logical(1))
+    labs <- vapply(tb, function(v) attr(v, "label", exact = TRUE) %||% "", "")
+    if (has(names(tb)) || has(labs) || any(vapply(tb[chr], has, logical(1)))) {
+      abort_unsupported(
+        "the ODS ESCAPECHAR character in the values or labels of procedure output",
+        step$line
+      )
+    }
+  }
+  s <- eng$session
+  if (
+    (isTRUE(s$ods_listing) || isTRUE(s$ods_html) || !is.null(s$ods_html_file)) &&
+      (has(env$.titles) || has(s$footnotes))
+  ) {
+    abort_unsupported(
+      "the ODS ESCAPECHAR character in TITLE or FOOTNOTE text of LISTING or HTML output",
+      step$line
+    )
   }
   invisible()
 }
