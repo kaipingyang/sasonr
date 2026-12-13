@@ -253,10 +253,14 @@ sas_reads_consumed <- function(p, at = NULL, ahead = FALSE) {
   none <- left == 0
   # (the read entries of the step's SET data sets: not those of hash objects)
   own <- which(!vapply(rt$reads, function(r) isTRUE(r$hash), NA))
-  for (k in own[at %||% seq_along(own)]) {
+  ks <- own[at %||% seq_along(own)]
+  for (j in seq_along(ks)) {
+    k <- ks[j]
     n <- rt$reads[[k]]$n
     rt$reads[[k]]$n <- min(n, max(0, left))
-    if (none) {
+    # a data set of the list that no read reached (the step stopped
+    # before it reached this one) was not opened: no NOTE
+    if (none || (j > 1L && left <= 0)) {
       rt$reads[[k]]$skip <- TRUE
     }
     left <- left - n
