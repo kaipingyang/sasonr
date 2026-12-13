@@ -23,9 +23,10 @@
 # documentation lists, because accepting it without its effect would change
 # the output silently.  Not accepted for that reason: DOUBLE (double-spaced
 # report), FLOW (wrapped report columns), FEEDBACK (the expanded statement in
-# the log), NOERRORSTOP (statements run on after an ERROR), NOREMERGE (no
-# remerging of summary statistics), SORTMSG (sort NOTEs), NOWARNRECURS, LOOPS=
-# and UNDO_POLICY=, NOEXEC.
+# the log), NOERRORSTOP (statements run on after an ERROR), SORTMSG (sort
+# NOTEs), NOWARNRECURS, LOOPS= and UNDO_POLICY=, NOEXEC.  SORTSEQ= is accepted
+# with ASCII only, the default collating sequence of SAS under UNIX (the
+# order of the bytes); other sequences fail loud.
 sql_proc_options <- c(
   # implemented (sql_stmt.R)
   "noprint",
@@ -38,6 +39,8 @@ sql_proc_options <- c(
   "nofeedback",
   "errorstop",
   "remerge",
+  # NOREMERGE: a query that needs remerging is an ERROR (sql_noremerge_error())
+  "noremerge",
   "nosortmsg",
   "warnrecurs",
   "exec",
@@ -83,6 +86,16 @@ parse_sql_options <- function(p, line) {
     opt <- tk_low(p)
     if (is_op(p, "=", 1L)) {
       advance(p, 2L)
+      if (opt == "sortseq") {
+        if (tk_type(p) != "name" || tk_low(p) != "ascii" || is_op(p, "(", 1L)) {
+          abort_unsupported(
+            paste0("PROC SQL option SORTSEQ=", toupper(as.character(tk_val(p)))),
+            line
+          )
+        }
+        advance(p)
+        next
+      }
       if (!opt %in% c("outobs", "inobs", "loops")) {
         abort_unsupported(paste0("PROC SQL option ", toupper(opt), "="), line)
       }
@@ -124,6 +137,11 @@ parse_sql_options <- function(p, line) {
     }
     if (!opt %in% sql_proc_options) {
       abort_unsupported(paste0("PROC SQL option ", toupper(opt)), line)
+    }
+    # (of REMERGE and NOREMERGE the last one counts)
+    if (opt %in% c("remerge", "noremerge")) {
+      opts$remerge <- NULL
+      opts$noremerge <- NULL
     }
     opts[[opt]] <- TRUE
     advance(p)

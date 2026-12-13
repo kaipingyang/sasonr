@@ -247,7 +247,14 @@ engine_sql <- function(eng, st) {
     reset = {
       o <- eng$sql_opts %||% list()
       for (nm in names(st$options)) {
-        pair <- c(print = "noprint", noprint = "print", number = "nonumber", nonumber = "number")
+        pair <- c(
+          print = "noprint",
+          noprint = "print",
+          number = "nonumber",
+          nonumber = "number",
+          remerge = "noremerge",
+          noremerge = "remerge"
+        )
         if (nm %in% names(pair)) {
           o[[pair[[nm]]]] <- NULL
         }
@@ -292,7 +299,13 @@ sql_abort_deferred <- function(id, what, line) {
 sql_stmt_select <- function(eng, st) {
   q <- st$query
   into <- if (q$node == "select") q$into else NULL
-  res <- sql_to_duck(eng, q, st$line, check = !isTRUE(eng$sql_opts$noprint) || !is.null(into))
+  res <- sql_to_duck(
+    eng,
+    q,
+    st$line,
+    check = !isTRUE(eng$sql_opts$noprint) || !is.null(into),
+    stmt = "select"
+  )
   res <- sql_outobs(eng, res)
   n <- nrow(res$data)
   into <- if (q$node == "select") q$into else NULL
@@ -432,7 +445,7 @@ sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_tru
 # (sql_duck_defer.R): its plan and the rows that query selected.
 sql_stmt_create <- function(eng, st) {
   q <- st$query
-  res <- sql_to_duck(eng, q, st$line)
+  res <- sql_to_duck(eng, q, st$line, stmt = "create")
   remerge <- isTRUE(res$remerge)
   known <- TRUE
   res <- sql_outobs(eng, res)

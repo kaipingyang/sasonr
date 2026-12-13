@@ -1139,3 +1139,118 @@ test_that("a missing constant and a zero-length operand give zero rows, not an N
   expect_identical(op_arith(numeric(0), sas_missing(".A"), "-"), numeric(0))
   expect_identical(op_div(sas_missing(".A"), numeric(0)), numeric(0))
 })
+
+test_that("MEDIAN, NMISS and SUMWGT with DISTINCT use each value once", {
+  r <- run_sql(c(
+    "data d; input g $ x c $; if x = 99 then x = .A; datalines;",
+    "a 1 p",
+    "a 1 p",
+    "a 1 .",
+    "a 2 q",
+    "a 9 .",
+    "a . r",
+    "a 99 r",
+    "a 99 .",
+    "b 4 s",
+    "b 4 s",
+    "c . .",
+    ";",
+    "run;",
+    "proc sql;",
+    "create table t as select g, median(distinct x) as med, nmiss(distinct x) as nm,",
+    "  sumwgt(distinct x) as sw, nmiss(distinct c) as nmc, median(x) as med0,",
+    "  nmiss(x) as nm0, sumwgt(x) as sw0",
+    "  from d group by g;",
+    "quit;"
+  ))
+  t <- r$work$t
+  # group a: values 1 2 9 (median 2), missing values . and .A
+  expect_equal(t$med, c(2, 4, NA))
+  expect_equal(t$nm, c(2, 0, 1))
+  expect_equal(t$sw, c(3, 1, NA))
+  expect_equal(t$nmc, c(1, 0, 1))
+  expect_equal(t$med0, c(1, 4, NA))
+  expect_equal(t$nm0, c(3, 0, 1))
+  expect_equal(t$sw0, c(5, 2, NA))
+})
+
+test_that("NOREMERGE makes a query that remerges an ERROR", {
+  d <- "data d; input g $ x; datalines;\na 1\na 2\nb 5\n;\nrun;\n"
+  err <- paste(
+    "ERROR: The query requires remerging summary statistics back with the original data.",
+    " This is disallowed due to the NOREMERGE proc option or NOSQLREMERGE system option."
+  )
+  has_err <- function(r) any(grepl("This is disallowed due to the NOREMERGE", r$log, fixed = TRUE))
+  run_sql <- function(code) {
+    old <- options(sasonr.step_notes = FALSE)
+    on.exit(options(old))
+    suppressWarnings(sas_run(code, on_error = "sas"))
+  }
+  # CREATE TABLE without GROUP BY: syntax-check mode after QUIT
+  r <- run_sql(paste0(
+    d,
+    "proc sql noremerge;\n",
+    "create table ok1 as select g, sum(x) as s from d group by g;\n",
+    "create table bad as select g, x, sum(x) as s from d;\n",
+    "create table ok2 as select g, count(*) as n from d group by g;\n",
+    "quit;\ndata after; y = 1; run;"
+  ))
+  expect_true(has_err(r))
+  expect_true(any(r$log == "NOTE: Statement not executed due to NOEXEC option."))
+  expect_identical(sort(names(r$work)), c("after", "d", "ok1"))
+  expect_identical(nrow(r$work$after), 0L)
+  # a SELECT statement, and a query with GROUP BY or HAVING: no syntax-check mode
+  for (q in c(
+    "select g, x, sum(x) as s from d;",
+    "create table bad as select g, x, sum(x) as s from d group by g;",
+    "create table bad as select g, sum(x) as s from d group by g having x > 1;"
+  )) {
+    r <- run_sql(paste0(d, "proc sql noremerge;\n", q, "\nquit;\ndata after; y = 1; run;"))
+    expect_true(has_err(r), info = q)
+    expect_identical(nrow(r$work$after), 1L, info = q)
+    expect_null(r$work$bad, info = q)
+  }
+  # queries that do not remerge run; RESET switches the option
+  r <- run_sql(paste0(
+    d,
+    "proc sql; reset noremerge;\n",
+    "create table s1 as select g, sum(x) as s from d group by g;\n",
+    "create table s2 as select g, x from d where x > (select avg(x) from d);\n",
+    "reset remerge;\n",
+    "create table s3 as select g, x, sum(x) as s from d group by g order by g, x;\n",
+    "quit;"
+  ))
+  expect_false(has_err(r))
+  expect_equal(r$work$s1$s, c(3, 5))
+  expect_equal(r$work$s2$x, 5)
+  expect_equal(r$work$s3$s, c(3, 3, 5))
+  # the system option NOSQLREMERGE; the REMERGE option of PROC SQL overrides it
+  r <- run_sql(paste0(
+    d,
+    "options nosqlremerge;\n",
+    "proc sql remerge; create table r1 as select g, x, sum(x) as s from d group by g order by g, x; quit;\n",
+    "proc sql; create table bad as select g, x, sum(x) as s from d; quit;\n",
+    "options sqlremerge;"
+  ))
+  expect_equal(r$work$r1$s, c(3, 3, 5))
+  expect_true(has_err(r))
+  expect_null(r$work$bad)
+  expect_true(any(startsWith(r$log, substr(err, 1, 60))))
+})
+
+test_that("SORTSEQ=ASCII orders as the default; other sequences fail loud", {
+  d <- "data t; input c $ n; datalines;\nb 1\nB 2\na 3\nA 4\n1 5\n_ 6\n~ 7\n;\nrun;\n"
+  r <- run_sql(paste0(
+    d,
+    "proc sql sortseq=ascii; create table o1 as select c from t order by c; quit;\n",
+    "proc sql; reset sortseq=ascii; create table o2 as select distinct c from t; quit;"
+  ))
+  expect_identical(trimws(r$work$o1$c), c("1", "A", "B", "_", "a", "b", "~"))
+  expect_identical(r$work$o2$c, r$work$o1$c)
+  for (o in c("ebcdic", "linguistic", "danish")) {
+    expect_error(
+      run_sql(paste0(d, "proc sql sortseq=", o, "; select c from t order by c; quit;")),
+      class = "sasonr_unsupported"
+    )
+  }
+})

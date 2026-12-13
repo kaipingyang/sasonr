@@ -52,8 +52,9 @@ proc_option_types$sql <- c(
 #' | `stimer`, `nostimer`, `threads`, `nothreads` | STIMER, ... | accepted; no change to the output |
 #'
 #' Not implemented, so they stop with an error (in a SAS program too): NOEXEC,
-#' NOERRORSTOP, NOREMERGE, DOUBLE, FLOW, FEEDBACK, SORTMSG, NOWARNRECURS,
-#' LOOPS=, UNDO_POLICY= and the others.
+#' NOERRORSTOP, DOUBLE, FLOW, FEEDBACK, SORTMSG, NOWARNRECURS, LOOPS=,
+#' UNDO_POLICY= and the others. NOREMERGE and SORTSEQ=ASCII are taken in a
+#' SAS program only.
 #'
 #' @param noprint,print No report for a SELECT statement, or the report.
 #'   Give one of the two.

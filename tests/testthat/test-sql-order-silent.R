@@ -257,13 +257,6 @@ test_that("MONOTONIC() outside the SELECT list and the WHERE of one query fails 
   }
 })
 
-test_that("PROC SQL MEDIAN(DISTINCT), NMISS(DISTINCT) and SUMWGT(DISTINCT) fail loud", {
-  for (fn in c("median", "nmiss", "sumwgt")) {
-    q <- paste0("proc sql; create table t as select ", fn, "(distinct x) as m from mt; quit;")
-    expect_error(run_so(so_mt10, q), class = "sasonr_unsupported")
-  }
-})
-
 test_that("MONOTONIC() after a query that called it after other WHERE conditions fails loud", {
   expect_error(
     run_so(

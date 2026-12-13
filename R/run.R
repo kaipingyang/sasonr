@@ -1860,6 +1860,8 @@ engine_global <- function(eng, g) {
         nonotes = o$notes <- FALSE,
         syntaxcheck = o$nosyntaxcheck <- FALSE,
         nosyntaxcheck = o$nosyntaxcheck <- TRUE,
+        sqlremerge = o$nosqlremerge <- FALSE,
+        nosqlremerge = o$nosqlremerge <- TRUE,
         center = {
           o$center <- TRUE
           o$center_set <- TRUE

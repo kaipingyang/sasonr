@@ -1,7 +1,14 @@
 # sasonr (development version)
 
+<<<<<<< HEAD
 ## sasonr 0.1.1.9009
 
+=======
+* PROC SQL accepts `DISTINCT` in `MEDIAN`, `NMISS` and `SUMWGT`
+  (`NMISS(DISTINCT x)` counts each kind of missing value once), the
+  `NOREMERGE` option (also in `RESET`) with the system option `NOSQLREMERGE`,
+  and `SORTSEQ=ASCII`. Other `SORTSEQ=` values stop with an error.
+>>>>>>> sql-gaps
 * PROC SQL writes the "Invalid (or missing) arguments" note for row-wise SUM,
   MEAN, MIN and MAX with several arguments, and the documented error text for
   an unknown function.
@@ -12,7 +19,9 @@ Internal changes only.
 
 ## sasonr 0.1.1.9007
 
-Internal changes only.
+* Date functions and formats are faster: INTNX and INTCK for day, month,
+  quarter and year intervals, MDY, the DATE7., DATE9., YYMMDD10. and
+  MMDDYY10. formats, and the date informats (several times faster on columns).
 
 ## sasonr 0.1.1.9006
 
