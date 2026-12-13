@@ -127,8 +127,10 @@ test_that("an ARRAY of character variables keeps the length LENGTH gave them", {
     "data a; length c1-c3 $16; array c{3} $ c1-c3; do j = 1 to 3; c{j} = repeat('i', 15); end; run;"
   )
   expect_identical(nchar(r$work$a$c1), 16L)
-  expect_error(
-    sas_run("data a; length c1 $4 c2 $6; array c{2} $ c1-c2; run;"),
-    class = "sasonr_unsupported"
+  # elements of different lengths keep their own lengths
+  r <- sas_run(
+    "data a; length c1 $4 c2 $6; array c{2} $ c1-c2; do j = 1 to 2; c{j} = 'abcdefgh'; end; run;"
   )
+  expect_identical(r$work$a$c1, "abcd")
+  expect_identical(r$work$a$c2, "abcdef")
 })
