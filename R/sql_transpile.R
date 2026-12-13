@@ -28,6 +28,7 @@ sqt_state <- function(eng) {
     s$temps <- character()
     s$regs <- character()
     s$checks <- list()
+    s$notes <- list()
     eng$sqt <- s
   }
   s
@@ -633,9 +634,22 @@ sqt_balance <- function(e) {
   e
 }
 
-sqt_x <- function(eng, e, sc, line, from = NULL, hoist = FALSE, defer = FALSE, acc = NULL) {
+sqt_x <- function(
+  eng,
+  e,
+  sc,
+  line,
+  from = NULL,
+  hoist = FALSE,
+  defer = FALSE,
+  acc = NULL,
+  notes = NULL
+) {
   e <- sqt_balance(e)
   cx <- sqt_cx(eng, sc, line)
+  # (`notes`: an environment that collects the calls whose missing value
+  # writes a NOTE, with the condition of those rows: sqt_note_sites())
+  n0 <- if (!is.null(notes)) sqt_note_sites(notes, cx)
   # (not in a correlated subquery: a bound value there may read the
   # enclosing row, and its checks run over the enclosing rows)
   if (hoist && !is.null(from) && !isTRUE(sqt_in_subquery(sc))) {
@@ -655,7 +669,30 @@ sqt_x <- function(eng, e, sc, line, from = NULL, hoist = FALSE, defer = FALSE, a
       e$line %||% line
     )
   }
+  if (!is.null(notes) && length(notes$sites) > n0) {
+    k <- seq.int(n0 + 1L, length(notes$sites))
+    notes$sites[k] <- lapply(notes$sites[k], function(x) {
+      x$mc <- sqt_inline(x$mc, cx$params)
+      x
+    })
+  }
   sqt_finish_x(eng, r, cx, from, line, defer)
+}
+
+# The calls of an expression whose missing value writes "Invalid (or missing)
+# arguments to the F function ..." (SUM, MEAN, MIN, MAX of several
+# arguments, sql_duck_call()): collected in `notes$sites` once per call, in
+# the order they are written.  Returns the number collected so far.
+sqt_note_sites <- function(notes, cx) {
+  cx$note_site <- function(e, mc) {
+    key <- if (!is.null(e$line) && !is.null(e$col)) paste(e$line, e$col)
+    if (!is.null(key) && key %in% notes$keys) {
+      return(invisible())
+    }
+    notes$keys <- c(notes$keys, key)
+    env_append(notes, "sites", list(fn = toupper(e$name), mc = mc))
+  }
+  length(notes$sites)
 }
 
 # Is scope `sc` that of a subquery (it has an enclosing query)?
@@ -824,34 +861,76 @@ sqt_check_from <- function(bad, from, sc, line) {
   top$from_sql
 }
 
-# Run the checks of `bad` rows of the statement (one query): fail loud when a
-# row has one.
+# The NOTE sites `sites` of the SELECT list over the rows `from_sql`: each
+# writes its NOTE once when the call returns a missing value on one of the
+# rows (sqt_run_checks()).  In a subquery, where those rows are not known,
+# such a row fails loud.
+sqt_add_notes <- function(eng, sites, from_sql, sc, line) {
+  if (!length(sites)) {
+    return(invisible())
+  }
+  st <- sqt_state(eng)
+  if (sqt_in_subquery(sc)) {
+    st$checks[[length(st$checks) + 1L]] <- list(
+      from = from_sql,
+      bad = paste0("(", paste(vapply(sites, `[[`, "", "mc"), collapse = " OR "), ")"),
+      line = line,
+      msg = "the NOTE of a SUM, MEAN, MIN or MAX of several missing arguments in a PROC SQL subquery"
+    )
+    return(invisible())
+  }
+  for (x in sites) {
+    st$notes[[length(st$notes) + 1L]] <- list(from = from_sql, bad = x$mc, fn = x$fn)
+  }
+  invisible()
+}
+
+# Run the checks of `bad` rows of the statement and count the rows of its
+# NOTE sites (one query): fail loud when a row has a check, else write the
+# NOTE of each site that has a row, in order.
 sqt_run_checks <- function(eng, line) {
   s <- sqt_state(eng)
   ch <- s$checks
-  if (!length(ch)) {
+  nt <- s$notes
+  if (!length(ch) && !length(nt)) {
     return(invisible())
   }
   s$checks <- list()
-  # (the checks of one relation in one scan)
+  s$notes <- list()
+  # (the checks and NOTE sites of one relation in one scan)
   froms <- vapply(ch, `[[`, "", "from")
-  uf <- unique(froms)
+  nfroms <- vapply(nt, `[[`, "", "from")
+  uf <- unique(c(froms, nfroms))
   parts <- character(length(uf))
   for (k in seq_along(uf)) {
     b <- vapply(ch[froms == uf[k]], function(x) sprintf("coalesce(%s, FALSE)", x$bad), "")
+    cols <- if (length(b)) {
+      sprintf("coalesce(bool_or(%s), FALSE) AS b%d", paste(b, collapse = " OR "), k)
+    }
+    for (j in which(nfroms == uf[k])) {
+      cols <- c(cols, sprintf("coalesce(bool_or(%s), FALSE) AS n%d", nt[[j]]$bad, j))
+    }
     parts[k] <- sprintf(
-      "(SELECT coalesce(bool_or(%s), FALSE) AS b%d FROM (%s) _k) _k%d",
-      paste(b, collapse = " OR "),
-      k,
+      "(SELECT %s FROM (%s) _k) _k%d",
+      paste(cols, collapse = ", "),
       uf[k],
       k
     )
   }
   res <- sqt_get(eng, paste0("SELECT * FROM ", paste(parts, collapse = ", ")), line)
-  hit <- which(vapply(res, function(v) isTRUE(v[1]), logical(1)))
+  hit <- which(vapply(
+    seq_along(uf),
+    function(k) isTRUE(res[[paste0("b", k)]][1]),
+    logical(1)
+  ))
   if (length(hit)) {
     k <- which(froms == uf[hit[1]])[1]
     sqt_abort_bad(ch[[k]]$line, ch[[k]]$msg)
+  }
+  for (j in seq_along(nt)) {
+    if (isTRUE(res[[paste0("n", j)]][1])) {
+      sql_msg(eng, "sql.invalid_missing_args", fn = nt[[j]]$fn)
+    }
   }
   invisible()
 }
@@ -2457,6 +2536,8 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
   bads <- character()
   acc <- new.env(parent = emptyenv())
   acc$hoists <- list()
+  notes <- new.env(parent = emptyenv())
+  notes$sites <- list()
   for (k in seq_along(items)) {
     it <- items[[k]]
     s <- shape$cols[[k]]
@@ -2476,7 +2557,17 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
       if (is.null(s$type)) {
         sqt_type(it$expr, jsc)
       }
-      x <- sqt_x(eng, it$expr, jsc, line, from = J, hoist = TRUE, defer = TRUE, acc = acc)
+      x <- sqt_x(
+        eng,
+        it$expr,
+        jsc,
+        line,
+        from = J,
+        hoist = TRUE,
+        defer = TRUE,
+        acc = acc,
+        notes = notes
+      )
       if (!is.null(x$bad)) {
         bads <- c(bads, x$bad)
         x$bad <- NULL
@@ -2542,6 +2633,7 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
       line = line
     )
   }
+  sqt_add_notes(eng, notes$sites, J$sql, jsc, line)
   keep <- sqt_sel(J$cols)
   list(
     sql = sprintf(

@@ -4,6 +4,9 @@
   (`NMISS(DISTINCT x)` counts each kind of missing value once), the
   `NOREMERGE` option (also in `RESET`) with the system option `NOSQLREMERGE`,
   and `SORTSEQ=ASCII`. Other `SORTSEQ=` values stop with an error.
+* PROC SQL writes the "Invalid (or missing) arguments" note for row-wise SUM,
+  MEAN, MIN and MAX with several arguments, and the documented error text for
+  an unknown function.
 
 ## sasonr 0.1.1.9008
 

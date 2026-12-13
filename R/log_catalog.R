@@ -285,6 +285,10 @@ log_catalog <- list(
   sql.invalid_arg = log_msg(
     "note",
     "NOTE: Invalid argument to function <fn>. Missing values may be generated."
+  ),
+  sql.invalid_missing_args = log_msg(
+    "note",
+    "NOTE: Invalid (or missing) arguments to the <fn> function have caused the function to return a missing value."
   )
 )
 
