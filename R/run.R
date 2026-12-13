@@ -1796,7 +1796,8 @@ html_center <- function(o) if (isTRUE(o$center_set)) isTRUE(o$center) else TRUE
 engine_global <- function(eng, g) {
   if (g$kind == "libname") {
     ok <- if (g$engine == "XPORT") {
-      file.exists(g$path) && !dir.exists(g$path)
+      # (a file the engine is to write may not exist yet; its directory must)
+      !dir.exists(g$path) && (file.exists(g$path) || dir.exists(dirname(g$path)))
     } else {
       dir.exists(g$path)
     }

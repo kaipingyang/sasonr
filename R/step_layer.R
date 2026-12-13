@@ -32,6 +32,9 @@ step_finish <- function(eng, step, tr, env, sc_empty = character()) {
     proc_step_merge(eng, step, env)
   }
   stopped <- step_finish_outputs(eng, step, tr, env, sc_empty)
+  # members written through the XPORT engine: their NOTEs before the log of
+  # the data sets (library_xport.R)
+  lib_xport_step_notes(eng, step, tr, env, stopped)
   step_finish_log(eng, step, tr, env, stopped)
   step_finish_kept(eng)
   html_out <- step_finish_destinations(eng, step, tr, env)
