@@ -4,11 +4,20 @@
 \alias{sas_rt_hash_new}
 \title{Create a hash object (DECLARE HASH)}
 \usage{
-sas_rt_hash_new(..., .work = NULL, .lengths = NULL, .line = NULL)
+sas_rt_hash_new(
+  ...,
+  .work = NULL,
+  .lengths = NULL,
+  .load = NULL,
+  .vars = NULL,
+  .line = NULL
+)
 }
 \description{
 \code{...}: the constructor arguments by tag (\code{dataset}, \code{ordered}, \code{hashexp});
 \code{.work}: WORK (for DATASET:); \code{.lengths}: the lengths of the character
-variables of that data set; \code{.line}: the program line.
+variables of that data set; \code{.load}: with data set options on DATASET:, a
+function that reads the data set with them applied; \code{.vars}: its variables
+then; \code{.line}: the program line.
 }
 \keyword{internal}
