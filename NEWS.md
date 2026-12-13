@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9021
+
 * A DATA step that looks values up in a hash object loaded with `DATASET:`
   no longer runs row by row. The common look-up
 
