@@ -1,5 +1,8 @@
 # sasonr (development version)
 
+* ODS RTF documents include a bookmark for each table, and a document without
+  tables is written with the document prefix only.
+
 ## sasonr 0.1.1.9014
 
 * ODS RTF writes TITLE and FOOTNOTE lines (in the page header and footer, or in
