@@ -855,7 +855,7 @@ sqt_check_from <- function(bad, from, sc, line) {
     lv <- lv$outer
   }
   if (!length(outer_v)) {
-    return(from$sql)
+    return(sqt_corr_rows(from$sql, sc, line))
   }
   inner <- intersect(words, col_names(from$cols))
   if (length(inner) || levels > 1L || is.null(top$from_sql)) {
@@ -865,6 +865,49 @@ sqt_check_from <- function(bad, from, sc, line) {
     )
   }
   top$from_sql
+}
+
+# The rows a check over relation `sql` of a subquery runs over: `sql`
+# itself, or, when `sql` reads columns of enclosing queries (a correlated
+# WHERE clause), `sql` for each row of those queries (LATERAL joins from the
+# outermost level read): the enclosing columns are visible there.  Those
+# enclosing rows are all the rows of their FROM clauses, a superset of the
+# rows the subquery runs for.
+sqt_corr_rows <- function(sql, sc, line) {
+  if (!sqt_in_subquery(sc)) {
+    return(sql)
+  }
+  words <- unique(regmatches(sql, gregexpr("[A-Za-z_][A-Za-z0-9_]*", sql))[[1]])
+  col_names <- function(cols) {
+    unlist(lapply(cols, function(c) c(c$v, c$m, paste0(c$v, "m"))))
+  }
+  chain <- list()
+  deepest <- 0L
+  lv <- sc$outer
+  while (!is.null(lv)) {
+    chain[[length(chain) + 1L]] <- lv
+    if (length(intersect(words, col_names(lv$cols)))) {
+      deepest <- length(chain)
+    }
+    lv <- lv$outer
+  }
+  if (deepest == 0L) {
+    return(sql)
+  }
+  chain <- chain[seq_len(deepest)]
+  if (any(vapply(chain, function(l) is.null(l$from_sql), NA))) {
+    abort_unsupported(
+      "a PROC SQL expression that may write a message on a row, in a correlated subquery of a grouped or HAVING query",
+      line
+    )
+  }
+  froms <- rev(vapply(chain, function(l) l$from_sql, ""))
+  parts <- c(
+    sprintf("(%s) _o1", froms[1]),
+    if (length(froms) > 1L) sprintf("LATERAL (%s) _o%d", froms[-1], seq_along(froms)[-1]),
+    sprintf("LATERAL (%s) _oj", sql)
+  )
+  paste0("SELECT * FROM ", paste(parts, collapse = ", "))
 }
 
 # The NOTE sites `sites` of the SELECT list over the rows `from_sql`: each
@@ -878,7 +921,7 @@ sqt_add_notes <- function(eng, sites, from_sql, sc, line) {
   st <- sqt_state(eng)
   if (sqt_in_subquery(sc)) {
     st$checks[[length(st$checks) + 1L]] <- list(
-      from = from_sql,
+      from = sqt_corr_rows(from_sql, sc, line),
       bad = paste0("(", paste(vapply(sites, `[[`, "", "mc"), collapse = " OR "), ")"),
       line = line,
       msg = "the NOTE of a SUM, MEAN, MIN or MAX of several missing arguments in a PROC SQL subquery"
@@ -2634,7 +2677,7 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
     # (the checks of every item on the rows of the projection, in one scan)
     st <- sqt_state(eng)
     st$checks[[length(st$checks) + 1L]] <- list(
-      from = J$sql,
+      from = sqt_corr_rows(J$sql, jsc, line),
       bad = paste0("(", paste(sprintf("coalesce(%s, FALSE)", bads), collapse = " OR "), ")"),
       line = line
     )

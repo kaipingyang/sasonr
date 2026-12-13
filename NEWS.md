@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* PROC SQL: a correlated subquery whose SELECT item is computed, such as
+  `where p.n in (select q.v*10 from b q where q.id = p.id)`, now runs. The
+  check for values that would write a message (an overflow, a division by
+  zero) runs for each row of the enclosing query, where its columns are
+  visible. Such a check in a correlated subquery of a grouped or HAVING
+  query is still not supported and stops with an error.
+
 ## sasonr 0.1.1.9021
 
 * A DATA step that looks values up in a hash object loaded with `DATASET:`
