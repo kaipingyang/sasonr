@@ -1,8 +1,11 @@
-# Clinical examples: ADaM from SDTM
+# Clinical examples: ADaM from SDTM, and tables
 
 This folder holds SAS programs that build ADaM data sets from SDTM data
 sets, run with sasonr. Each program is compared with a reference data set
 published by the pharmaverse project, column by column.
+
+The folder `tfl/` holds a table program that reads the ADaM reference data
+sets. Its numbers are checked against counts computed in R.
 
 The examples show how sasonr runs the kind of program a clinical programmer
 writes: DATA steps, PROC SORT, MERGE with BY, PROC SQL, hash objects and
@@ -17,7 +20,7 @@ from the R packages that publish them.
 | Role | Repository | Data sets | Version | Licence |
 |---|---|---|---|---|
 | SDTM input | [pharmaverse/pharmaversesdtm](https://github.com/pharmaverse/pharmaversesdtm) | `dm`, `ds`, `ex`, `ae`, `lb` | 1.6.0 | Apache License 2.0 |
-| Reference | [pharmaverse/pharmaverseadam](https://github.com/pharmaverse/pharmaverseadam) | `adsl`, `adae`, `adlb` | 1.4.0 | Apache License 2.0 |
+| Reference, and input of `tfl/` | [pharmaverse/pharmaverseadam](https://github.com/pharmaverse/pharmaverseadam) | `adsl`, `adae`, `adlb` | 1.4.0 | Apache License 2.0 |
 | Derivation rules | [pharmaverse/admiral](https://github.com/pharmaverse/admiral) | templates `ad_adsl.R`, `ad_adae.R`, `ad_adlb.R`; NCI-CTCAE v4 grading criteria | 1.5.0 | Apache License 2.0 |
 
 The SDTM data sets are those of the CDISC pilot study (CDISCPILOT01) as
@@ -32,6 +35,7 @@ derivation rules of the admiral templates; no admiral file is copied.
 | `adsl/` | ADSL, subject level | `adsl.sas` | `compare.R` |
 | `adae/` | ADAE, adverse events (reads ADSL) | `adae.sas` | `compare.R` |
 | `adlb/` | ADLB, laboratory results (reads ADSL) | `adlb.sas` | `compare.R` |
+| `tfl/` | Table: subjects with treatment-emergent adverse events by system organ class and preferred term | `t_ae_soc_pt.sas`, `t_ae_soc_pt_fallback.sas` | `compare.R` |
 
 ## Running an example
 
@@ -46,6 +50,7 @@ install.packages(c("pharmaversesdtm", "pharmaverseadam"))
 Rscript pharma/adsl/compare.R
 Rscript pharma/adae/compare.R
 Rscript pharma/adlb/compare.R
+Rscript pharma/tfl/compare.R
 ```
 
 `compare.R` reads the SDTM data sets, passes them to `sas_run()` as WORK
@@ -62,3 +67,31 @@ data sets, and compares the resulting data set with the reference:
 Values are put on a common scale before the comparison: dates as days
 since 1 January 1960, datetimes as seconds since 1 January 1960 00:00:00,
 and a missing character value (`NA` in R) as a blank.
+
+## The table example
+
+`tfl/t_ae_soc_pt.sas` is the classic adverse event table: the number and
+percentage of subjects with treatment-emergent adverse events, by system
+organ class and preferred term, for each actual treatment and in total, in
+the safety population. It reads the ADSL and ADAE reference data sets of
+pharmaverseadam and uses the usual steps of a table program:
+
+- the big N of each column in macro variables, with PROC SQL `INTO`;
+- subject counts with PROC SQL (`COUNT(DISTINCT USUBJID)`) and PROC FREQ;
+- the cells as `n (xx.x)`, made wide with PROC TRANSPOSE;
+- PROC REPORT for the listing, with titles and footnotes.
+
+Some features of its PROC REPORT step do not run in sasonr yet (`FLOW`,
+`CENTER` on `DEFINE`, `COMPUTE` blocks). sasonr stops with a message that
+names the feature. `tfl/compare.R` then runs `t_ae_soc_pt_fallback.sas`:
+the same table, with a PROC REPORT step written without those features.
+
+`tfl/compare.R` checks the numbers only:
+
+- the big N of each column (the macro variables `N1`-`N4`);
+- for every line and column of the table (data set `WORK.FINAL`, before
+  PROC REPORT), the count n, the percentage and the text of the cell.
+
+The expected values are computed in R with dplyr from the same two data
+sets. No reference layout exists for this table, so the layout of the
+listing is not compared; the script prints it for reading.
