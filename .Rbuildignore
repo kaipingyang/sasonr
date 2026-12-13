@@ -10,3 +10,4 @@
 ^air\.toml$
 ^examples$
 ^cran-comments\.md$
+^pharma$
