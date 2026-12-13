@@ -812,9 +812,6 @@ gen_call <- function(e, cx) {
   out
 }
 
-# Character arguments with bytes outside ASCII (sas_rt_chr_arg()): every function
-# except the case and length functions.  Arguments known to be numeric are
-# not checked.
 # Whether node `e` is YRDIF(start, end, 'AGE') with the basis a literal (any
 # case, blanks around it) or omitted (AGE is the default basis).
 is_yrdif_age <- function(e) {
@@ -832,6 +829,9 @@ is_yrdif_age <- function(e) {
     !identical(e$args[[2]]$node, "of")
 }
 
+# Character arguments with bytes outside ASCII (sas_rt_chr_arg()): every function
+# except the case and length functions.  Arguments known to be numeric are
+# not checked.
 chr_arg_gates <- function(e, args, cx) {
   if (
     e$name %in%
