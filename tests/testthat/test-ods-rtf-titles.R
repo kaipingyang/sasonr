@@ -14,9 +14,11 @@ rtf_title_doc <- function(body) {
   readLines("rtf/out.rtf")
 }
 
+# the block from the line `from` to the first line that starts with `to` (the
+# line after the footer carries the bookmark of the first table)
 rtf_block <- function(x, from, to) {
   i <- which(x == from)[1L]
-  j <- i + which(x[(i + 1L):length(x)] == to)[1L]
+  j <- i + which(startsWith(x[(i + 1L):length(x)], to))[1L]
   x[i:j]
 }
 
@@ -34,7 +36,7 @@ test_that("one title is a one-row table in the header, the footer stays empty", 
     )
   )
   i <- which(x == "{\\footer\\pard\\plain\\qc{")
-  expect_identical(x[i + 1L], "}}")
+  expect_true(startsWith(x[i + 1L], "}}{\\upr{\\*\\bkmkstart IDX}"))
 })
 
 test_that("two titles keep the first with the next; a footnote opens with {\\par}", {
@@ -85,15 +87,15 @@ test_that("BODYTITLE puts the title in the body and leaves the header empty", {
   x <- readLines("rtf/out.rtf")
   i <- which(x == "{\\header\\pard\\plain\\qc{")
   expect_identical(
-    x[i + 0:4],
+    x[i + 0:3],
     c(
       "{\\header\\pard\\plain\\qc{",
       "{ }}}",
       "\\pard\\plain\\b\\i\\sb10\\sa10\\ql\\f1\\fs26\\cf1{In the body}",
-      "{\\par}",
-      "\\pard{\\par}"
+      "{\\par}"
     )
   )
+  expect_true(startsWith(x[i + 4L], "\\pard{\\par}{\\upr{\\*\\bkmkstart IDX}"))
   expect_false(any(grepl("{\\footer", x, fixed = TRUE)))
   # no row keeps with the next; the document ends with an empty centred group
   expect_false(any(grepl("\\keepn", x, fixed = TRUE)))

@@ -126,3 +126,66 @@ test_that("each column group ends with its own N line", {
   x <- readLines("rtf/out.rtf")
   expect_length(grep("{N = 1\\cell}", x, fixed = TRUE), 2L)
 })
+
+test_that("each table starts with its bookmark; BY lines and rows continue the line before", {
+  withr::local_dir(withr::local_tempdir())
+  dir.create("rtf")
+  sas_run(rtf_prog(
+    "ods rtf file=\"rtf/out.rtf\";\nproc print data=have; by grp; run;\nods rtf close;"
+  ))
+  x <- readLines("rtf/out.rtf")
+  bk <- function(id) {
+    paste0(
+      "{\\upr{\\*\\bkmkstart ",
+      id,
+      "}{\\*\\ud{\\*\\bkmkstart ",
+      id,
+      "}}}{\\*\\bkmkend ",
+      id,
+      "}"
+    )
+  }
+  # the first bookmark follows the footer, before the first BY line
+  expect_true(any(startsWith(x, paste0("}}", bk("IDX"), "\\plain\\pard\\keepn"))))
+  expect_true("\\par\\trowd\\trkeep\\trhdr\\trql" %in% x)
+  # the second BY line continues the empty paragraphs, its bookmark the rows
+  expect_true(any(startsWith(x, "\\pard\\par\\par\\plain\\pard\\keepn")))
+  expect_true(paste0("\\par", bk("IDX1"), "\\trowd\\trkeep\\trhdr\\trql") %in% x)
+})
+
+test_that("a document without tables is the prefix with the first font and 16 colours", {
+  withr::local_dir(withr::local_tempdir())
+  dir.create("rtf")
+  # two analysis variables in one cell: the step stops with an ERROR
+  sas_run(paste0(
+    "data have; input grp $ v w; datalines;\na 1 2\n;\nrun;\n",
+    "ods rtf file=\"rtf/out.rtf\";\nproc tabulate data=have; class grp; var v w;\n",
+    "table grp, v*w; run;\nods rtf close;"
+  ))
+  x <- readLines("rtf/out.rtf")
+  expect_identical(
+    x[2:4],
+    c("{\\fonttbl", "{\\f1\\froman\\fprq2\\fcharset0 Times New Roman;}", "}{\\colortbl;")
+  )
+  expect_identical(sum(grepl("^\\\\red", x)), 16L)
+  expect_false(any(grepl("\\sectd|\\header|\\trowd", x)))
+  expect_true(endsWith(x[length(x)], "\\margb360}"))
+})
+
+test_that("every TABULATE body row inside a vertical merge keeps with the next", {
+  withr::local_dir(withr::local_tempdir())
+  dir.create("rtf")
+  sas_run(paste0(
+    "data have; input grp $ sub $ trt; datalines;\na x 1\na x 2\na y 1\nb x 1\n;\nrun;\n",
+    "ods rtf file=\"rtf/out.rtf\";\nproc tabulate data=have; class grp sub trt;\n",
+    "table grp*sub*trt, n; run;\nods rtf close;"
+  ))
+  x <- readLines("rtf/out.rtf")
+  # the row of trt 2 ends the merge of sub=x but not that of grp=a
+  two <- grep("{2\\cell}", x, fixed = TRUE)
+  expect_length(two, 1L)
+  expect_true(startsWith(x[two], "\\pard\\plain\\intbl\\keepn"))
+  # the last row of grp=a (sub=y) is the second-to-last row; that of b is last
+  b <- grep("{b\\cell}", x, fixed = TRUE)
+  expect_false(grepl("\\keepn", x[b], fixed = TRUE))
+})

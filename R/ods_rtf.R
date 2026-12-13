@@ -116,11 +116,18 @@ rtf_escape <- function(s) {
 rtf_prefix <- function(
   style = ods_style("RTF"),
   time = Sys.time(),
-  frame = rtf_frame(NULL, style)
+  frame = rtf_frame(NULL, style),
+  empty = FALSE
 ) {
   lt <- as.POSIXlt(time)
   f <- style$fonts
   ct <- style$colors
+  if (empty) {
+    # a document without tables: the first font and the 16 colours of the
+    # standard table only, no section, header or footer
+    f <- f[f$slot == 1L, , drop = FALSE]
+    ct <- ct[ct$index <= 16L, , drop = FALSE]
+  }
   c(
     "{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff0\\deflang1033\\deflangfe1033",
     "{\\fonttbl",
@@ -149,9 +156,41 @@ rtf_prefix <- function(
       lt$min,
       as.integer(lt$sec)
     ),
-    "\\widowctrl\\ftnbj\\aenddoc\\formshade\\viewkind1\\viewscale100\\pgbrdrhead\\pgbrdrfoot\\fet0\\paperw12240\\paperh15840\\margl360\\margr360\\margt360\\margb360",
-    "\\sectd\\linex0\\endnhere\\headery720\\footery360\\marglsxn360\\margrsxn360\\margtsxn360\\margbsxn360",
-    frame$header
+    paste0(
+      "\\widowctrl\\ftnbj\\aenddoc\\formshade\\viewkind1\\viewscale100\\pgbrdrhead\\pgbrdrfoot\\fet0\\paperw12240\\paperh15840\\margl360\\margr360\\margt360\\margb360",
+      if (empty) "}"
+    ),
+    if (!empty) {
+      c(
+        "\\sectd\\linex0\\endnhere\\headery720\\footery360\\marglsxn360\\margrsxn360\\margtsxn360\\margbsxn360",
+        frame$header
+      )
+    }
+  )
+}
+
+# A line that starts with `rtf_glue` continues the line before it (the
+# document is written with these joins, rtf_doc_lines()).
+rtf_glue <- "\001"
+
+rtf_doc_lines <- function(x) {
+  x <- paste(x, collapse = "\n")
+  gsub(paste0("\n", rtf_glue), "", x, fixed = TRUE)
+}
+
+# The bookmark at the start of the k-th table (k from 0) of a document: the
+# default anchor names of ODS are IDX, IDX1, IDX2, ...
+rtf_bookmark <- function(k) {
+  id <- if (k == 0L) "IDX" else paste0("IDX", k)
+  paste0(
+    rtf_glue,
+    "{\\upr{\\*\\bkmkstart ",
+    id,
+    "}{\\*\\ud{\\*\\bkmkstart ",
+    id,
+    "}}}{\\*\\bkmkend ",
+    id,
+    "}"
   )
 }
 
@@ -414,41 +453,57 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
           )
         }
       }
+      # the bookmark of the first table follows the header and footer (and
+      # comes before its BY line), that of a later one comes right before
+      # its rows; the BY line and the rows continue the line before them
+      if (k == 0L) {
+        body <- c(body, rtf_bookmark(k))
+      }
       if (!is.null(by)) {
         body <- c(
           body,
-          rtf_byline(rtf_escape(by$text), style),
+          paste0(rtf_glue, rtf_byline(rtf_escape(by$text), style)),
           "{\\par}",
           "\\par"
         )
       }
-      body <- c(
-        body,
-        if (identical(tpl, "base.tabulate")) {
-          rtf_tabulate_table(layout_tabulate(tb, "rtf"), rtf_widths_override(tb), style)
-        } else {
-          rtf_print_table(
-            layout_print(tb, "rtf"),
-            style,
-            keepn_rows = !bodytitle,
-            rowq = if (center) "c" else "l"
-          )
-        }
-      )
+      if (k > 0L) {
+        body <- c(body, rtf_bookmark(k))
+      }
+      rows <- if (identical(tpl, "base.tabulate")) {
+        rtf_tabulate_table(layout_tabulate(tb, "rtf"), rtf_widths_override(tb), style)
+      } else {
+        rtf_print_table(
+          layout_print(tb, "rtf"),
+          style,
+          keepn_rows = !bodytitle,
+          rowq = if (center) "c" else "l"
+        )
+      }
+      rows[1L] <- paste0(rtf_glue, rows[1L])
+      body <- c(body, rows)
       k <- k + 1L
       last_tb <- tb
       last_o <- o_id
     }
   }
   # BODYTITLE: the document ends with an empty centred paragraph group
-  end <- if (bodytitle) c("\\pard{\\par}{\\pard\\plain\\qc{", "}\\par}}") else "\\pard}"
-  doc <- c(rtf_prefix(style, frame = frame), body, end)
+  if (k == 0L) {
+    # no table: the document is the prefix alone
+    if (bodytitle) {
+      abort_unsupported("an ODS RTF BODYTITLE document without tables")
+    }
+    doc <- rtf_prefix(style, frame = frame, empty = TRUE)
+  } else {
+    end <- if (bodytitle) c("\\pard{\\par}{\\pard\\plain\\qc{", "}\\par}}") else "\\pard}"
+    doc <- c(rtf_prefix(style, frame = frame), body, end)
+  }
   if (!dir.exists(dirname(file))) {
     abort_runtime(paste0("Physical file does not exist, ", file))
   }
   con <- file(file, open = "wb")
   on.exit(close(con))
-  writeLines(doc, con, useBytes = TRUE)
+  writeLines(rtf_doc_lines(doc), con, useBytes = TRUE)
   invisible(file)
 }
 
@@ -460,7 +515,7 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
 # style element; the page text above the table is in the element
 # BeforeCaption. Cells are justified and aligned as the model says (the
 # corner cell vertically centred); a row has \keepn when it is a heading
-# row, starts a vertical merge that goes on in the next row, or is the
+# row, lies in a vertical merge that goes on in the next row, or is the
 # second-to-last row. A table wider than one column group fails loud.
 rtf_tabulate_table <- function(m, widths = NULL, style = ods_style("RTF")) {
   fail <- tab_layout_fail("rtf")
@@ -483,7 +538,12 @@ rtf_tabulate_table <- function(m, widths = NULL, style = ods_style("RTF")) {
   p <- render_cell_positions(cells, nrow)
   owner[p$pos] <- p$cell
   rr <- seq_len(nrow)
-  keepn_row <- rr <= nh | rr == nrow - 1L | rr %in% cells$r0[cells$r1 > cells$r0 & cells$r0 > nh]
+  # a body row inside a vertical merge that goes on below it keeps with the
+  # next row
+  vm <- cells$r1 > cells$r0 & cells$r0 > nh
+  in_merge <- logical(nrow)
+  in_merge[sequence(cells$r1[vm] - cells$r0[vm], cells$r0[vm])] <- TRUE
+  keepn_row <- rr <= nh | rr == nrow - 1L | in_merge
   page <- length(m$caption) > 0L
   out <- vector("list", nrow + 1L)
   # the page text: a heading row of one cell over the table, bottom border
