@@ -115,3 +115,79 @@ test_that("sas_cumsum() is the running total of the sum statement of translated 
   expect_true("sas_rt_cumsum" %in% all.names(b))
   expect_false("fcumsum" %in% all.names(b))
 })
+
+test_that("an operator whose result overflows: the data error of a too large number per value", {
+  prog <- "data a;
+  input b;
+  c = b * b;
+  d = 2 * b * b;
+  e = b / 1e-300;
+  f = c + 1;
+  datalines;
+1e300
+1
+-1e300
+;
+run;"
+  withr::local_options(sasonr.step_notes = TRUE)
+  r <- sas_run(prog)
+  w <- r$work$a
+  expect_identical(w$c, c(NA, 1, NA))
+  expect_identical(w$f, c(NA, 2, NA))
+  l <- sas_log(r, echo = FALSE)
+  big <- function(line, col) {
+    sprintf(
+      "NOTE: A number has become too large at line %d column %d. The number is >1.80E+308 or <-1.80E+308.",
+      line,
+      col
+    )
+  }
+  expect_identical(sum(l == big(3, 9)), 2L)
+  expect_identical(sum(l == big(4, 13)), 2L)
+  expect_identical(sum(l == big(5, 9)), 2L)
+  expect_true("b=1E300 c=. d=. e=. f=. _ERROR_=1 _N_=1" %in% l)
+  expect_true(any(grepl("2 at 6:9", l, fixed = TRUE)))
+  expect_true(any(grepl("^ +2 at 3:9 +2 at 4:13 +2 at 5:9 *$", l)))
+  w <- expect_warning(v <- sas_mul(1e300, c(1e300, 2)), class = "sasonr_data_error")
+  expect_identical(v, c(NA, 2e300))
+  expect_match(conditionMessage(w), "A number has become too large", fixed = TRUE)
+})
+
+test_that("a constant operation on a constant folded to a missing value is folded too", {
+  prog <- "data a;
+  input a;
+  y1 = 5 + 1 / 0;
+  y2 = 2 * (3 + 1 / 0);
+  y3 = -(1 / 0) + 4;
+  y4 = a * (2 + 1 / 0);
+  y5 = 5 + 1e200 * 1e200;
+  y6 = a + -1e300 * 1e300;
+  y7 = 1e200 * 1e200;
+  datalines;
+1
+2
+;
+run;"
+  withr::local_options(sasonr.step_notes = TRUE)
+  r <- sas_run(prog)
+  w <- r$work$a
+  expect_true(all(is.na(unlist(w[paste0("y", 1:7)]))))
+  l <- sas_log(r, echo = FALSE)
+  expect_identical(sum(grepl("Division by zero detected during the compilation phase", l)), 4L)
+  expect_true(
+    "NOTE: A number has become too large during the compilation phase, detected at line 7 column 18." %in%
+      l
+  )
+  expect_true(
+    "NOTE: A number has become too large during the compilation phase, detected at line 8 column 19." %in%
+      l
+  )
+  expect_identical(sum(l == "      The number is >1.80E+308 or <-1.80E+308."), 3L)
+  # compile time: the outer operation before the inner one, without counts
+  expect_true(any(grepl("^ +3:10 +4:10 +4:15 +6:15 +7:10 *$", l)))
+  # run time: the unary minus of a folded missing value and the operations
+  # with a variable operand
+  expect_true(any(grepl("^ +2 at 5:12 +2 at 6:10 +2 at 8:10 *$", l)))
+  expect_false(any(grepl("Mathematical operations", l, fixed = TRUE)))
+  expect_false(any(grepl("_ERROR_=1", l, fixed = TRUE)))
+})

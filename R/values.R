@@ -750,8 +750,8 @@ fold_steps <- function(steps) {
 #'   zero detected").
 #' * `0 ** 0`, `0` to a negative power and a negative number to a
 #'   non-integer power give a missing value and are data errors.
-#' * A result too large for a number (overflow) gives a missing value
-#'   ("Mathematical operations could not be performed").
+#' * A result too large for a number (overflow) gives a missing value and
+#'   is a data error ("A number has become too large").
 #'
 #' A data error is a warning of class `sasonr_data_error` that carries the
 #' text of the NOTE; inside a submission or a DATA step function it is written to
@@ -1069,18 +1069,26 @@ dif_value <- function(x, lagged, .at = NULL) {
   }
   big <- is.infinite(r)
   if (any(big)) {
-    note <- paste0(
-      "NOTE: A number has become too large",
-      at_text(.at),
-      ". The number is >1.80E+308 or <-1.80E+308."
-    )
-    for (k in seq_len(sum(big))) {
-      .fn_sink$error(note)
-    }
-    note_math(.at, sum(big))
+    note_too_large(.at, sum(big))
     r[big] <- NA_real_
   }
   r
+}
+
+# A result too large for a number (overflow of an operator or of DIF), `n`
+# values at place `.at`: per value the NOTE "A number has become too large"
+# (at most 1000 are kept, as by the sink), the place in the step's
+# "Mathematical operations could not be performed" NOTE, and `_ERROR_`.
+note_too_large <- function(.at, n) {
+  note <- paste0(
+    "NOTE: A number has become too large",
+    at_text(.at),
+    ". The number is >1.80E+308 or <-1.80E+308."
+  )
+  for (k in seq_len(min(n, 1000L))) {
+    .fn_sink$error(note)
+  }
+  note_math(.at, n)
 }
 
 # Assignment to a character variable ---------------------------------------------------

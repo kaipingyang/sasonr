@@ -3,12 +3,14 @@
 \name{sas_rt_num}
 \alias{sas_rt_num}
 \title{Normalise an arithmetic result: special missing values and overflow
-(infinite results) become the ordinary missing value.}
+(infinite results) become the ordinary missing value; each overflow is a
+data error ("A number has become too large").}
 \usage{
 sas_rt_num(x, .at = NULL)
 }
 \description{
 Normalise an arithmetic result: special missing values and overflow
-(infinite results) become the ordinary missing value.
+(infinite results) become the ordinary missing value; each overflow is a
+data error ("A number has become too large").
 }
 \keyword{internal}

@@ -3124,7 +3124,8 @@ sas_rt_idx <- function(i, lo, dim) {
 }
 
 #' Normalise an arithmetic result: special missing values and overflow
-#' (infinite results) become the ordinary missing value.
+#' (infinite results) become the ordinary missing value; each overflow is a
+#' data error ("A number has become too large").
 #' @export
 #' @keywords internal
 sas_rt_num <- function(x, .at = NULL) {
@@ -3140,7 +3141,7 @@ sas_rt_num <- function(x, .at = NULL) {
   }
   inf <- is.infinite(x)
   if (any(inf)) {
-    note_math(.at, sum(inf))
+    note_too_large(.at, sum(inf))
   }
   x[is.na(x) | inf] <- NA_real_
   # a number below the smallest normal number: the operators flush the
