@@ -94,6 +94,9 @@ copy_lib_members <- function(session, ref, line) {
     abort_unsupported(paste0("library ", toupper(ref), " (no LIBNAME assigns it)"), line)
   }
   if (identical(lib$engine, "XPORT")) {
+    if (!file.exists(lib$path)) {
+      abort_unsupported(paste0("PROC COPY from ", toupper(ref), " (its file does not exist)"), line)
+    }
     m <- xpt_meta(lib$path)$members
     if (length(m) != 1L) {
       abort_unsupported(paste0("a transport file with several members (", toupper(ref), ")"), line)
@@ -124,6 +127,7 @@ engine_copy <- function(eng, step) {
     }
     lib_check_output(lib, paste0(outlib, "._all_"), line)
   }
+  xport_out <- outlib != "work" && identical(s$libs[[outlib]]$engine, "XPORT")
   have <- copy_lib_members(s, inlib, line)
   # without MEMTYPE=DATA (the default is ALL) catalogs and views are copied
   # too, which is not modelled
@@ -192,6 +196,21 @@ engine_copy <- function(eng, step) {
       log_render("ds.read_lib", list(nobs = nrow(d), name = toupper(paste0(inlib, ".", m)))),
       dataset_note(kout, d)
     )
+  }
+  if (xport_out && length(mems)) {
+    # the members PROC COPY wrote, in its order: the file holds them all
+    # (lib_flush()); a member with values to truncate fails loud
+    outs <- paste0(outlib, ".", mems)
+    for (k in outs) {
+      if (length(lib_xport_member(get(k, envir = s$work), s$meta[[k]], k)$notes)) {
+        abort_unsupported(
+          paste0("PROC COPY of ", toupper(k), " with values or labels to truncate"),
+          line
+        )
+      }
+    }
+    eng$xport_ready <- outs
+    eng$xport_copy <- TRUE
   }
   lib_flush(eng)
   # which data set PROC COPY leaves as _LAST_ is not modelled

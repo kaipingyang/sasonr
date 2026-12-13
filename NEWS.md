@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9018
+
 * `YRDIF()` with the `'ACT/ACT'` basis now runs for dates in different
   years: the days in 365-day years over 365 plus the days in 366-day years
   over 366.
@@ -10,6 +12,18 @@
 * Fixed: a statement on a line with macro references in an `IF` branch that
   no row runs (as in a date-conversion macro) no longer stops the step because
   of the line and column of a NOTE it never writes.
+* New: a DATA step or PROC COPY writes members through the XPORT engine
+  (`libname out xport "file.xpt";`) as version 5 transport files: names in
+  upper case, character values longer than 200 and labels longer than 40
+  truncated with their NOTEs, numbers outside the IBM floating-point range
+  stored as its smallest or largest value. Each DATA step rewrites the file;
+  PROC COPY writes all the members it copies. Names and format names longer
+  than 8 and a few numbers near the top of the range stop with an error.
+* Fixed: the largest number of a transport file is read as a number, not as
+  an infinity, and date, datetime and time variables of a transport file keep
+  their stored values.
+* Members written to a `.sas7bdat` library may now hold non-ASCII names,
+  labels and values (written in UTF-8, the session encoding).
 * A NOTE place in open code on a line with macro variable references (outside
   any macro call) now gives the column of the token in the program line,
   whatever the length of the resolved values; places in text that a macro

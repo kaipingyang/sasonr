@@ -26,9 +26,11 @@
 # a member is kept by the session only: a member read from a file has unknown
 # sort information (PROC CONTENTS of it fails loud).
 #
+# Writing through the XPORT engine: library_xport.R.
+#
 # What the files do not give fails loud: an index or a view of the member, a
-# big-endian file, a non-ASCII name, label or value, a transport file with
-# several members, writing through XPORT or to a library assigned with
+# big-endian file, reading a non-ASCII name, label or value, reading a
+# transport file with several members, writing to a library assigned with
 # ACCESS=READONLY.
 
 lib_is_key <- function(key) grepl(".", key, fixed = TRUE)
@@ -107,12 +109,21 @@ lib_prepare <- function(eng, step) {
       abort_unsupported(paste0("library ", toupper(r$libref), " (no LIBNAME assigns it)"), r$line)
     }
     if (any(roles[keys == k] == "output")) {
-      lib_check_output(lib, k, r$line)
+      lib_check_output(lib, k, r$line, step = step, input = any(roles[keys == k] == "input"))
     }
     if (any(roles[keys == k] == "input")) {
       got <- lib_load(session, k, r$line)
       if (isTRUE(got$ceda)) ceda <- c(ceda, k)
     }
+  }
+  # one member of a transport library per step (each step rewrites the file)
+  out <- unique(keys[roles == "output"])
+  xp <- out[vapply(out, function(k) identical(session$libs[[lib_key_ref(k)]]$engine, "XPORT"), NA)]
+  if (anyDuplicated(lib_key_ref(xp))) {
+    abort_unsupported(
+      paste0("a step writing two members of the transport library ", toupper(lib_key_ref(xp[1]))),
+      refs[[1]]$line
+    )
   }
   if (length(ceda) && isTRUE(session$options$notes)) {
     for (k in ceda) {
@@ -129,10 +140,22 @@ lib_prepare <- function(eng, step) {
   invisible()
 }
 
-lib_check_output <- function(lib, key, line) {
-  if (!identical(lib$engine, "V9")) {
+# A member a step writes. Through the XPORT engine: a DATA step (`step`)
+# that does not also read the member, or PROC COPY (`step` NULL,
+# engine_copy()).
+lib_check_output <- function(lib, key, line, step = NULL, input = FALSE) {
+  xport_ok <- identical(lib$engine, "XPORT") &&
+    (is.null(step) || (identical(step$type, "data") && !input))
+  if (!identical(lib$engine, "V9") && !xport_ok) {
     abort_unsupported(
-      paste0("writing ", toupper(key), " through the ", lib$engine, " engine"),
+      paste0(
+        "writing ",
+        toupper(key),
+        " through the ",
+        lib$engine,
+        " engine",
+        if (identical(lib$engine, "XPORT")) " (only a DATA step or PROC COPY)"
+      ),
       line
     )
   }
@@ -246,9 +269,25 @@ lib_read_xpt <- function(path, ref, mem, line) {
       line
     )
   }
+  # haven converts date, datetime and time variables by their format: their
+  # stored numbers are read from a copy without formats
+  d <- as.data.frame(haven::read_xpt(path, n_max = 0L))
+  if (any(vapply(d, function(x) inherits(x, c("Date", "POSIXct", "difftime")), NA))) {
+    path <- xpt_unformatted_copy(path)
+    on.exit(unlink(path), add = TRUE)
+  }
   d <- as.data.frame(haven::read_xpt(path))
   # special missing values (.A-.Z, ._) arrive as tagged NA
   d[] <- lapply(d, haven_tagged_missing)
+  # the largest IBM number (16^63 (1 - 16^-14)) arrives as an infinity; read,
+  # it is the largest double below 16^63
+  d[] <- lapply(d, function(x) {
+    if (is.double(x) && any(is.infinite(x))) {
+      i <- is.infinite(x)
+      x[i] <- sign(x[i]) * xpt_ibm_max * (1 - 2^-53)
+    }
+    x
+  })
   lib_finish(
     d,
     v$name,
@@ -664,10 +703,26 @@ lib_flush <- function(eng) {
   # method "shell" sorts as ls() does)
   keys <- ls(session$work, sorted = FALSE)
   keys <- sort(keys[grepl(".", keys, fixed = TRUE)], method = "shell")
+  # the members of transport libraries: each step rewrites the whole file
+  # (lib_write_xpt()), with the members it wrote
+  xport <- list()
   for (k in keys) {
     d <- get(k, envir = session$work)
     st <- session$lib_files[[k]]
     m <- session$meta[[k]]
+    lib <- session$libs[[lib_key_ref(k)]]
+    # (a member of a transport library is written when the step wrote it,
+    # eng$xport_ready: the step rewrites the file even with the same values)
+    if (identical(lib$engine, "XPORT") && !k %in% eng$xport_ready) {
+      if (is.null(st) || !identical(st$data, d) || !identical(st$meta, m)) {
+        abort_unsupported(paste0(
+          "writing ",
+          toupper(k),
+          " through the XPORT engine from this step"
+        ))
+      }
+      next
+    }
     if (!is.null(st) && identical(st$data, d) && identical(st$meta, m)) {
       next
     }
@@ -676,9 +731,13 @@ lib_flush <- function(eng) {
       meta_restore_kept(eng, k)
       abort_unsupported(paste0("writing ", toupper(k), " in syntax-check mode"))
     }
-    lib <- session$libs[[lib_key_ref(k)]]
     if (is.null(lib)) {
       abort_unsupported(paste0("library ", toupper(lib_key_ref(k)), " (no LIBNAME assigns it)"))
+    }
+    if (identical(lib$engine, "XPORT")) {
+      ref <- lib_key_ref(k)
+      xport[[ref]] <- c(xport[[ref]], k)
+      next
     }
     lib_check_output(lib, k, NULL)
     f <- lib_member_file(lib, lib_key_mem(k))
@@ -705,6 +764,20 @@ lib_flush <- function(eng) {
       meta = m
     )
   }
+  for (ref in names(xport)) {
+    ks <- xport[[ref]]
+    # several members only from PROC COPY, in the order it copied them
+    if (length(ks) > 1L) {
+      ord <- eng$xport_ready[eng$xport_ready %in% ks]
+      if (!setequal(ord, ks) || is.null(eng$xport_copy)) {
+        abort_unsupported(paste0("writing several members of the transport library ", toupper(ref)))
+      }
+      ks <- ord
+    }
+    lib_write_xpt(session, session$libs[[ref]], ks)
+  }
+  eng$xport_ready <- NULL
+  eng$xport_copy <- NULL
   invisible()
 }
 
@@ -749,26 +822,14 @@ lib_write_sas7bdat <- function(d, m, f, key) {
   if (!ncol(d)) {
     abort_unsupported(paste0(what, " without variables in a .sas7bdat file"))
   }
-  texts <- c(unlist(m$disp), unlist(m$labels))
-  if (any(!stringi_ascii(texts))) {
-    abort_unsupported(paste0("a non-ASCII name or label in ", what))
-  }
+  # (non-ASCII names, labels and values: the file is written in UTF-8, the
+  # encoding of the session, GETOPTION(ENCODING))
   cols <- lapply(m$vars, function(v) {
     x <- d[[v]]
     if (m$type[[v]] == "char") {
       x <- sub(" +$", "", x)
-      if (any(!stringi_ascii(x))) {
-        abort_unsupported(paste0("a non-ASCII value of ", toupper(v), " in ", what))
-      }
     } else {
-      code <- sas_miss_code(x)
-      x <- as.double(x)
-      sp <- which(!is.na(code) & code != 1L)
-      x[is.na(code) == FALSE & code == 1L] <- NA_real_
-      if (length(sp)) {
-        tag <- c("_", ".", LETTERS)[code[sp] + 1L]
-        x[sp] <- haven::tagged_na(tag)
-      }
+      x <- lib_haven_missing(as.double(x), sas_miss_code(x))
     }
     fmt <- m$formats[[v]]
     inf <- m$informats[[v]]

@@ -198,6 +198,10 @@ ide_conn_lib_members <- function(lib) {
 # The members of a transport file (xpt_meta()), read once per version of the
 # file (its size and modification time).
 ide_conn_xpt_meta <- function(path) {
+  # (a library assigned to a file that is not written yet has no members)
+  if (!file.exists(path)) {
+    return(list(members = list()))
+  }
   info <- file.info(path)
   stamp <- paste(info$size, as.numeric(info$mtime))
   got <- ide_env$xpt[[path]]

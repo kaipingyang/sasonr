@@ -87,3 +87,30 @@ xpt_meta <- function(path) {
   }
   list(members = members)
 }
+
+# A copy of a transport file with one member in which no variable has a
+# format (the format name of each NAMESTR blanked), so that haven reads the
+# stored numbers of date, datetime and time variables as they are.
+xpt_unformatted_copy <- function(path) {
+  raw <- readBin(path, "raw", file.info(path)$size)
+  n_rec <- length(raw) %/% 80L
+  hdr <- charToRaw("HEADER RECORD*******NAMESTR")
+  at <- NA_integer_
+  for (i in seq_len(n_rec)) {
+    if (identical(raw[(i - 1L) * 80L + seq_along(hdr)], hdr)) {
+      at <- i
+      break
+    }
+  }
+  if (is.na(at)) {
+    stop("no NAMESTR header: ", path)
+  }
+  nvar <- as.integer(rawToChar(raw[(at - 1L) * 80L + 55:58]))
+  start <- at * 80L
+  for (k in seq_len(nvar)) {
+    raw[start + (k - 1L) * 140L + 57:64] <- as.raw(32L)
+  }
+  tmp <- tempfile(fileext = ".xpt")
+  writeBin(raw, tmp)
+  tmp
+}
