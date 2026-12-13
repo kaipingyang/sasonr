@@ -175,7 +175,7 @@ unroll_values <- function(s, an) {
   }
   vals <- numeric()
   i <- from
-  while (if (by > 0) i <= to else i >= to) {
+  while ((if (by > 0) i <= to else i >= to) || do_within_fuzz(i, to, by)) {
     if (length(vals) >= unroll_max_trips) {
       return(NULL)
     }

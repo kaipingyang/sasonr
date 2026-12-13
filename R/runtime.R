@@ -2785,6 +2785,12 @@ sas_rt_select_error <- function(line) {
 }
 
 #' DO loop test for an iterative DO
+#'
+#' The index passes the stop value only when it is past it by more than a
+#' small fraction of |BY|: an index that a fractional BY carried just beyond
+#' the stop value by rounding (`do f = 0 to 0.3 by 0.1;`: 0.30000000000000004)
+#' still runs the body.  The fraction lies between 1.05e-8 and 1.055e-8; an
+#' index inside that band fails loud.
 #' @export
 #' @keywords internal
 sas_rt_do_test <- function(i, to, by) {
@@ -2794,7 +2800,28 @@ sas_rt_do_test <- function(i, to, by) {
   if (is.na(i) || is.na(to)) {
     abort_runtime("invalid DO loop control value")
   }
-  if (by > 0) i <= to else i >= to
+  if (if (by > 0) i <= to else i >= to) {
+    return(TRUE)
+  }
+  do_within_fuzz(i, to, by)
+}
+
+# The bound test of an iterative DO for an index `i` past the stop value
+# `to`: TRUE (the body runs) when it is past by at most 1.05e-8 * |BY|, FALSE
+# from 1.055e-8 * |BY| on; in between it fails loud.
+do_fuzz_lo <- 1.05e-8
+do_fuzz_hi <- 1.055e-8
+do_within_fuzz <- function(i, to, by) {
+  d <- (i - to) / by
+  if (d <= do_fuzz_lo) {
+    return(TRUE)
+  }
+  if (d >= do_fuzz_hi) {
+    return(FALSE)
+  }
+  abort_unsupported(
+    "an iterative DO whose index passes the stop value by between 1.05e-8 and 1.055e-8 times BY"
+  )
 }
 
 #' Running total for a vectorised sum statement (`n + x;`)
