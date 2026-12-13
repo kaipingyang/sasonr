@@ -92,7 +92,7 @@ test_that("unsupported statements fail loud with the SAS line number", {
     class = "sasonr_unsupported"
   )
   expect_equal(err$sas_line, 3L)
-  expect_error(sas_parse("proc report data=a; run;"), class = "sasonr_unsupported")
+  expect_error(sas_parse("proc mixed data=a; run;"), class = "sasonr_unsupported")
   expect_error(sas_parse("%let x = 1;"), class = "sasonr_unsupported")
   expect_error(sas_parse("options obs=3;"), class = "sasonr_unsupported")
   expect_error(sas_parse("data a; call sound(1, 2); run;"), class = "sasonr_unsupported")

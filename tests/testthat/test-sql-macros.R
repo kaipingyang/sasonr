@@ -552,10 +552,13 @@ test_that("sql_macro_finalize() decodes special missing codes and repairs sparse
   rt <- new_rt_state()
   .active$session <- ses
   .active$rt <- rt
+  # (bound by hand: the function layer's diagnostics sink follows the binding)
+  fn_sink_use(fn_sink_engine())
   on.exit(
     {
       .active$session <- old_ses
       .active$rt <- old_rt
+      fn_sink_use(if (!is.null(old_ses)) fn_sink_engine())
     },
     add = TRUE
   )
@@ -706,10 +709,13 @@ test_that("non-ASCII text, BYTE(0), subnormal numbers, negative bitwise fraction
   rt <- new_rt_state()
   .active$session <- ses
   .active$rt <- rt
+  # (bound by hand: the function layer's diagnostics sink follows the binding)
+  fn_sink_use(fn_sink_engine())
   on.exit(
     {
       .active$session <- old_ses
       .active$rt <- old_rt
+      fn_sink_use(if (!is.null(old_ses)) fn_sink_engine())
     },
     add = TRUE
   )
