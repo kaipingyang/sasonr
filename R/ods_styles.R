@@ -146,13 +146,14 @@ rtf_char_widths <- local({
 })
 
 # The text widths of strings `s` (twips, without the cell padding): the sum
-# of the character advances, rounded once; `bold` per string. Characters
+# of the character advances, rounded once; `bold` per string (recycled). Characters
 # without a known advance fail loud.
 rtf_text_widths <- function(s, bold) {
   n <- length(s)
   if (!n) {
     return(numeric())
   }
+  bold <- rep_len(bold, n)
   ch <- strsplit(s, "", fixed = TRUE)
   ch[!nzchar(s)] <- list(character())
   len <- lengths(ch)
