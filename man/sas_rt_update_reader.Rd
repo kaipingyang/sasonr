@@ -4,14 +4,26 @@
 \alias{sas_rt_update_reader}
 \title{An UPDATE statement's reader: the observations of the step}
 \usage{
-sas_rt_update_reader(dfs, by, descending, missing = FALSE, line = NULL)
+sas_rt_update_reader(
+  dfs,
+  by,
+  descending,
+  missing = FALSE,
+  strict_dups = FALSE,
+  line = NULL
+)
 }
 \description{
-Per BY group, the first master observation with the transaction
-observations of the group applied in order, then the group's other master
-observations unchanged; a BY group only in the transaction data set starts
-from missing values. A missing value in a transaction does not
-replace a value (\code{missing = TRUE}: UPDATEMODE=NOMISSINGCHECK, it does);
-the special missing values .A-.Z do; \code{._} is not supported.
+One DATA step iteration per transaction observation: the first one of a BY
+group is applied to the group's first master observation, each later one
+to the result of the one before; a BY group without transactions is one
+iteration of its master observation, a BY group only in the transaction
+data set starts from missing values. The implicit OUTPUT writes only the
+last iteration of a BY group (\code{r$hold} is set on the others); an OUTPUT
+statement writes every iteration. The group's other master observations
+follow unchanged, one iteration each (\code{strict_dups}: fail loud instead).
+A missing value in a transaction does not replace a value (\code{missing = TRUE}: UPDATEMODE=NOMISSINGCHECK, it does); the special missing values
+.A-.Z do; \code{._} is not supported. The FIRST. and LAST. flags of the BY
+variables follow the iterations.
 }
 \keyword{internal}

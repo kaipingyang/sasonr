@@ -167,14 +167,14 @@ test_that("CLASSDATA= and EXCLUSIVE: a further input in both forms, with its rea
         table = sas_tabulate_table("grp")
       )
     ),
-    "WORK.NOSUCH does not exist"
+    "WORK.NOSUCH.DATA does not exist"
   )
   expect_error(
     sas_run(
       "proc tabulate data=have classdata=nosuch; class grp; table grp; run;",
       session = tf_session()
     ),
-    "WORK.NOSUCH does not exist"
+    "WORK.NOSUCH.DATA does not exist"
   )
   # EXCLUSIVE without CLASSDATA= fails loud in both forms
   expect_error(
