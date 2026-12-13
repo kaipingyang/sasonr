@@ -1,5 +1,22 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9017
+
+* Fixed: an iterative `DO` loop now applies a small tolerance when its index
+  passes the stop value by a tiny floating-point amount (for example
+  `do x = 0 to 1 by 0.1;`); values on the edge of the tolerance stop with an
+  error.
+* Fixed: `UPDATE` runs one iteration per transaction row, so an explicit
+  `OUTPUT` writes a row each time and `FIRST.`/`LAST.` follow the iterations.
+  Duplicate master BY values together with `OUTPUT` or `FIRST.`/`LAST.` stop
+  with an error.
+* Fixed: a `SET` numbered range with missing members (`set a1-a5;`) reports one
+  ERROR per missing data set and keeps the variables of the existing ones.
+* Fixed: `PUT _ALL_` lists `IN=` variables first, then `END=`, `NOBS=` and
+  `POINT=` variables in the order written, then the data set variables.
+* The log no longer prints a read NOTE for a data set in a `SET` list that was
+  never read.
+
 ## sasonr 0.1.1.9016
 
 * New: PROC REPORT listing output (first stage): `COLUMN`, `DEFINE` with
