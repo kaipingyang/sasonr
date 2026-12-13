@@ -36,7 +36,7 @@ fp_run <- function(f, args, in_step = TRUE) {
     value = val,
     conditions = conds,
     rt = if (!is.null(act$rt)) as.list(act$rt, all.names = TRUE, sorted = TRUE),
-    flag = act$fn_layer
+    flag = fp_ns$.fn_state$fn_layer
   )
 }
 fp_session <- fp_ns$SasSession$new()

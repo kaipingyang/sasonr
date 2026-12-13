@@ -108,16 +108,6 @@ sql_rx_quote <- function(ch) if (grepl("[][{}()*+?.\\\\^$|]", ch)) paste0("\\", 
 #' @export
 sas_f_sqlmonotonic <- function() as.numeric(seq_len(get(".sql_n", envir = parent.frame())))
 
-fn_table <- utils::modifyList(
-  fn_table,
-  list(
-    sqlcase = fn_spec("num", 3, Inf),
-    sqlinlist = fn_spec("num", 2, Inf),
-    sqllike = fn_spec("num", 2, 3),
-    sqlmonotonic = fn_spec("num", 0)
-  )
-)
-
 # DuckDB back end ---------------------------------------------------------------
 # One in-memory DuckDB database per R process, opened on first use and shared
 # by the sessions (opening a database takes 130-250 ms, a connection a few ms).

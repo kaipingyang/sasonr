@@ -4999,3 +4999,15 @@ fn_table <- utils::modifyList(
     pctl = fn_spec("num", 2, Inf)
   )
 )
+
+# The PROC SQL helper functions of sql_runtime.R (SQLCASE, SQLINLIST, SQLLIKE,
+# SQLMONOTONIC), added last as before
+fn_table <- utils::modifyList(
+  fn_table,
+  list(
+    sqlcase = fn_spec("num", 3, Inf),
+    sqlinlist = fn_spec("num", 2, Inf),
+    sqllike = fn_spec("num", 2, 3),
+    sqlmonotonic = fn_spec("num", 0)
+  )
+)

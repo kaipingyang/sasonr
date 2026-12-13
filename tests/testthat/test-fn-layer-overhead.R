@@ -28,7 +28,7 @@ fl_run <- function(call_fn, name, f, args, at, exact, strict, s) {
     st <- as.list(s$rt, all.names = TRUE)
     out$rt <- st[sort(names(st))]
   }
-  out$flag <- .active$fn_layer
+  out$flag <- .fn_state$fn_layer
   out
 }
 
@@ -171,7 +171,7 @@ test_that("policy functions called directly and in a session keep omitted argume
   expect_identical(sas_f_substrn("abcdef", 2), "bcdef")
   expect_identical(sas_f_mod(10, 0), NA_real_)
   expect_identical(sas_rt_fcall("mod", sas_f_mod, 10, 3, .at = c(1L, 1L)), 1)
-  expect_null(.active$fn_layer)
+  expect_null(.fn_state$fn_layer)
 })
 
 test_that("values outside ASCII still pass the byte checks", {

@@ -60,6 +60,12 @@
 # implementation (kept in the table `fn_layer_impl`) through fn_layer_call(),
 # or, for the common call inside a step, directly after fn_layer_fast().
 
+# The function layer's own re-entry flags (spec 04 section 4.7): `fn_layer`,
+# TRUE while a checked call runs (calls that its implementation makes run
+# unchecked), and `chr_bytes`, TRUE inside a call whose character arguments
+# are already byte text (chr_bytes_call(), runtime.R).  Not part of a session.
+.fn_state <- new.env(parent = emptyenv())
+
 fn_layer_internal <- c(
   "cvt_c2n",
   "cvt_n2c",
@@ -88,7 +94,7 @@ fn_layer_fmt_arg <- c(put = "format", input = "informat")
 # every other call (fn_layer_call()).
 fn_layer_fast <- function(name, vals, given) {
   act <- .active
-  if (identical(act$fn_layer, TRUE) || is.null(act$session)) {
+  if (identical(.fn_state$fn_layer, TRUE) || is.null(act$session)) {
     return(FALSE)
   }
   info <- fn_layer_info[[name]]
@@ -100,7 +106,7 @@ fn_layer_fast <- function(name, vals, given) {
     return(FALSE)
   }
   fn_layer_check(name, vals, TRUE, info$chr)
-  act$fn_layer <- TRUE
+  .fn_state$fn_layer <- TRUE
   TRUE
 }
 
@@ -115,7 +121,7 @@ fn_layer_fast <- function(name, vals, given) {
 # and their character arguments are not checked (fn_layer_chr_skip).
 fn_layer_fast_fmt <- function(name, x, fmt, at = NULL, qq = "") {
   act <- .active
-  if (identical(act$fn_layer, TRUE) || is.null(act$session)) {
+  if (identical(.fn_state$fn_layer, TRUE) || is.null(act$session)) {
     return(FALSE)
   }
   if (
@@ -147,7 +153,7 @@ fn_layer_fast_fmt <- function(name, x, fmt, at = NULL, qq = "") {
     abort_subnormal("INPUT")
   }
   fn_layer_fmt(fmt, fn_layer_fmt_arg[[name]])
-  act$fn_layer <- TRUE
+  .fn_state$fn_layer <- TRUE
   TRUE
 }
 
@@ -155,13 +161,13 @@ fn_layer_fast_fmt <- function(name, x, fmt, at = NULL, qq = "") {
 fn_layer_fmt_fast_branch <- list(
   put = quote(
     if (missing(align) && fn_layer_fast_fmt("put", x, fmt)) {
-      on.exit(.active$fn_layer <- NULL)
+      on.exit(.fn_state$fn_layer <- NULL)
       return(fn_layer_result("put", fn_layer_impl[["put"]](x, fmt)))
     }
   ),
   input = quote(
     if (fn_layer_fast_fmt("input", s, fmt, if (!missing(.at)) .at, if (missing(qq)) "" else qq)) {
-      on.exit(.active$fn_layer <- NULL)
+      on.exit(.fn_state$fn_layer <- NULL)
       return(fn_layer_result(
         "input",
         fn_layer_impl[["input"]](
@@ -184,7 +190,7 @@ fn_layer_call <- function(name, env, inner, vals, given) {
   if (!all(keep)) {
     inner <- inner[c(TRUE, keep)]
   }
-  if (identical(act$fn_layer, TRUE)) {
+  if (identical(.fn_state$fn_layer, TRUE)) {
     return(eval(inner, env))
   }
   # the arguments first, before the flag of a checked call is set: a sas_f_*
@@ -202,16 +208,16 @@ fn_layer_call <- function(name, env, inner, vals, given) {
     if (!is.null(info$fmt) && given[info$fmt_pos]) {
       fn_layer_fmt_arg_set(vals[[info$fmt_pos]], info$fmt, env)
     }
-    act$fn_layer <- TRUE
-    on.exit(act$fn_layer <- NULL, add = TRUE)
+    .fn_state$fn_layer <- TRUE
+    on.exit(.fn_state$fn_layer <- NULL, add = TRUE)
     return(fn_layer_result(name, eval(inner, env)))
   }
   old_rt <- act$rt
-  act$fn_layer <- TRUE
+  .fn_state$fn_layer <- TRUE
   rt <- if (in_sub) rt_diag() else (act$rt <- fn_layer_new_rt())
   on.exit(
     {
-      act$fn_layer <- NULL
+      .fn_state$fn_layer <- NULL
       act$rt <- old_rt
     },
     add = TRUE
@@ -513,7 +519,7 @@ fn_layer_wrap <- function(name, impl) {
   # checked call itself and calls the implementation directly
   body(f) <- bquote({
     if (fn_layer_fast(.(name), .(vals), .(given))) {
-      on.exit(.active$fn_layer <- NULL)
+      on.exit(.fn_state$fn_layer <- NULL)
       return(fn_layer_result(.(name), .(inner)))
     }
     fn_layer_call(.(name), environment(), quote(.(inner)), .(vals), .(given))
@@ -529,7 +535,7 @@ fn_layer_wrap <- function(name, impl) {
       bquote(max(0L, lengths(.(vals))))
     }
     dd <- bquote(
-      if (!identical(.active$fn_layer, TRUE) && .(len) >= fn_dd_cfg$min_n && fn_dd_free()) {
+      if (!identical(.fn_state$fn_layer, TRUE) && .(len) >= fn_dd_cfg$min_n && fn_dd_free()) {
         r <- fn_dd_wrapper(.(name), .(vals), .(given))
         if (!is.null(r)) {
           return(r[[1L]])
@@ -641,7 +647,7 @@ fn_layer_value_wrap <- function(name, impl) {
   f <- function() NULL
   formals(f) <- formals(impl)
   body(f) <- bquote({
-    if (is.null(.active$session) && !identical(.active$fn_layer, TRUE)) {
+    if (is.null(.active$session) && !identical(.fn_state$fn_layer, TRUE)) {
       return(fn_layer_value_call(.(name), environment(), quote(.(body(impl)))))
     }
     .(body(impl))
@@ -664,11 +670,11 @@ fn_layer_value_call <- function(name, env, inner) {
   }
   act <- .active
   old_rt <- act$rt
-  act$fn_layer <- TRUE
+  .fn_state$fn_layer <- TRUE
   rt <- (act$rt <- fn_layer_new_rt())
   on.exit(
     {
-      act$fn_layer <- NULL
+      .fn_state$fn_layer <- NULL
       act$rt <- old_rt
     },
     add = TRUE

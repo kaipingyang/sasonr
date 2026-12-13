@@ -288,7 +288,7 @@ chr_bytes_set <- function(x) {
 
 # Does a call need byte text?  Not inside a call that already uses it.
 chr_any_wide <- function(...) {
-  if (isTRUE(.active$chr_bytes)) {
+  if (isTRUE(.fn_state$chr_bytes)) {
     return(FALSE)
   }
   for (a in list(...)) {
@@ -334,11 +334,11 @@ chr_from_bytes <- function(x, name) {
 # result back.
 chr_bytes_call <- function(name, f, args, chr = FALSE) {
   args <- lapply(args, chr_to_bytes)
-  old <- .active$chr_bytes
-  .active$chr_bytes <- TRUE
-  on.exit(.active$chr_bytes <- old, add = TRUE)
+  old <- .fn_state$chr_bytes
+  .fn_state$chr_bytes <- TRUE
+  on.exit(.fn_state$chr_bytes <- old, add = TRUE)
   out <- do.call(f, args)
-  .active$chr_bytes <- old
+  .fn_state$chr_bytes <- old
   if (chr) chr_from_bytes(out, name) else out
 }
 
@@ -1160,7 +1160,7 @@ cat_fit <- function(
   if (.len > 200L && any(nchar(out) > 200L)) {
     abort_unsupported("CAT, CATS or CATT result longer than 200 characters")
   }
-  if (isTRUE(.active$chr_bytes) && !is.null(fname)) {
+  if (isTRUE(.fn_state$chr_bytes) && !is.null(fname)) {
     long <- nchar(out) > 200L
     if (any(long)) {
       rt_error()
@@ -1411,7 +1411,7 @@ sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L, .self = FALSE) {
       started <- started | k
     }
   }
-  nch_type <- if (isTRUE(.active$chr_bytes)) "chars" else "bytes"
+  nch_type <- if (isTRUE(.fn_state$chr_bytes)) "chars" else "bytes"
   over <- if (stop_at > n) {
     which(nchar(out, type = nch_type) > .len)
   } else {
@@ -2665,26 +2665,6 @@ sas_rt_put_line <- function(..., .lit = NULL, .ls = rt_linesize(), .file = FALSE
   chr_rtrim(line)
 }
 
-#' Write the PUT output of a step to an external file (FILE statement)
-#'
-#' Paths are relative to the working directory; `mod = TRUE` appends.
-#' @export
-#' @keywords internal
-sas_rt_file_write <- function(path, lines, mod = FALSE) {
-  # every PUT line is a record, an empty one too (log_split_lines())
-  lines <- log_split_lines(lines %||% character(), put = rep(TRUE, length(lines)))$lines
-  # a file in a directory that does not exist cannot be opened (an ERROR)
-  if (!dir.exists(dirname(path))) {
-    abort_runtime(paste0("Physical file does not exist, ", path))
-  }
-  con <- file(path, open = if (mod) "ab" else "wb")
-  on.exit(close(con))
-  if (length(lines)) {
-    writeLines(lines, con, useBytes = TRUE)
-  }
-  invisible()
-}
-
 #' Interleave several guarded PUT statements row by row (L1/L2)
 #' @export
 #' @keywords internal
@@ -2710,60 +2690,6 @@ sas_rt_put_rows <- function(lines, guards, n = NULL) {
 }
 
 # Data sets ---------------------------------------------------------------
-
-#' A member of a permanent library (LIBNAME) as a data frame
-#'
-#' The member was loaded into the session's store when the step was analysed
-#' (library.R).
-#' @export
-#' @keywords internal
-sas_rt_lib_member <- function(name) {
-  d <- get0(name, envir = .active$session$work, inherits = FALSE)
-  if (is.null(d)) {
-    abort_runtime(paste0("data set ", toupper(name), " is not read"))
-  }
-  d
-}
-
-#' Fetch a WORK data set and apply KEEP=/DROP=/RENAME=/FIRSTOBS=/OBS=
-#'
-#' `work` is the WORK library (a list) or the data set itself (a data frame,
-#' as in the tidy form of a script; `name` is then not used).
-#' @export
-#' @keywords internal
-sas_rt_ds <- function(
-  work,
-  name,
-  keep = NULL,
-  drop = NULL,
-  rename = NULL,
-  firstobs = NULL,
-  obs = NULL
-) {
-  d <- if (is.data.frame(work)) work else work[[name]]
-  # a member of a permanent library (library.R)
-  if (is.null(d) && grepl(".", name, fixed = TRUE)) {
-    d <- sas_rt_lib_member(name)
-  }
-  if (is.null(d)) {
-    abort_runtime(paste0("data set WORK.", toupper(name), " does not exist"))
-  }
-  if (!is.null(keep)) {
-    d <- d[intersect(keep, names(d))]
-  }
-  if (!is.null(drop)) {
-    d <- d[setdiff(names(d), drop)]
-  }
-  if (!is.null(rename)) {
-    names(d)[match(names(rename), names(d))] <- unname(rename)
-  }
-  if (!is.null(firstobs) || !is.null(obs)) {
-    from <- firstobs %||% 1
-    to <- min(obs %||% nrow(d), nrow(d))
-    d <- d[seq_len(max(0, to - from + 1)) + from - 1, , drop = FALSE]
-  }
-  tibble::as_tibble(d)
-}
 
 sort_keys <- function(df, by) {
   keys <- list()
@@ -2840,214 +2766,6 @@ key_change <- function(...) {
   chg
 }
 
-# A step whose inputs hold one variable as numeric in one data set
-# and as character in another ("Variable x has been defined as both character
-# and numeric", a compile-time ERROR).  Found here, at run time, it fails loud
-# instead of letting vctrs raise its own error.
-check_input_types <- function(dfs) {
-  seen <- list()
-  for (df in dfs) {
-    for (v in names(df)) {
-      if (v == ".src") {
-        next
-      }
-      is_chr <- is.character(df[[v]])
-      if (is.null(seen[[v]])) {
-        seen[[v]] <- is_chr
-      } else if (!identical(seen[[v]], is_chr)) {
-        abort_unsupported_construct(
-          paste0("Variable ", v, " has been defined as both character and numeric.")
-        )
-      }
-    }
-  }
-  invisible()
-}
-
-#' Combine the data sets of a SET statement (concatenate, or interleave with BY)
-#' @export
-#' @keywords internal
-sas_rt_set_input <- function(dfs, in_vars = NULL, by = NULL, descending = NULL) {
-  check_input_types(dfs)
-  for (j in seq_along(dfs)) {
-    dfs[[j]][[".src"]] <- rep(j, nrow(dfs[[j]]))
-  }
-  d <- dplyr::bind_rows(dfs)
-  if (!is.null(in_vars)) {
-    for (j in seq_along(in_vars)) {
-      if (!is.na(in_vars[j])) d[[in_vars[j]]] <- as.numeric(d$.src == j)
-    }
-  }
-  if (!is.null(by) && length(dfs) > 1) {
-    for (df in dfs) {
-      sas_rt_check_sorted(df, by, descending %||% rep(FALSE, length(by)))
-    }
-    d <- d[sas_order(d, c(by, ".src"), c(descending %||% rep(FALSE, length(by)), FALSE)), ]
-  }
-  d$.src <- NULL
-  pad_char_columns(d)
-}
-
-pad_char_columns <- function(df) {
-  for (v in names(df)) {
-    if (is.character(df[[v]]) && nrow(df) > 0) {
-      df[[v]] <- sas_as_char(df[[v]], meta_default(df[[v]]))
-    }
-  }
-  df
-}
-
-#' Build the observation plan of a match-merge (MERGE + BY)
-#'
-#' A BY group in which more than one data set has several rows queues the
-#' log NOTE about repeats of BY values.  Repeats in several data sets that
-#' never share a BY group write no NOTE.
-#' @export
-#' @keywords internal
-sas_rt_merge_plan <- function(dfs, by, descending = rep(FALSE, length(by)), in_vars = NULL) {
-  for (df in dfs) {
-    sas_rt_check_sorted(df, by, descending)
-  }
-  keys <- dplyr::bind_rows(lapply(seq_along(dfs), function(j) {
-    k <- dfs[[j]][by]
-    k$.src <- rep(j, nrow(k))
-    k$.row <- seq_len(nrow(k))
-    k
-  }))
-  keys <- keys[sas_order(keys, c(by, ".src", ".row"), c(descending, FALSE, FALSE)), ]
-  grp <- cumsum(rlang::exec(key_change, !!!unname(as.list(keys[by]))))
-  plan <- merge_plan_rows(keys, grp, length(dfs), by)
-  if (isTRUE(attr(plan, "repeats"))) {
-    rt <- rt_diag()
-    rt$merge_repeats <- TRUE
-  }
-  attr(plan, "repeats") <- NULL
-  for (k in seq_along(by)) {
-    keyset <- unname(as.list(plan[by[seq_len(k)]]))
-    plan[[paste0("first.", by[k])]] <- rlang::exec(sas_by_first, !!!keyset)
-    plan[[paste0("last.", by[k])]] <- rlang::exec(sas_by_last, !!!keyset)
-  }
-  plan
-}
-
-# The rows of a match-merge plan, computed for all BY groups at once.
-#
-# `keys`: the BY values of all data sets in BY order, with `.src` (the data
-# set) and `.row` (its row); `grp`: the BY group of each key row; `n_src`: the
-# number of data sets.  Within a BY group the n-th plan row takes the n-th row
-# of each data set that has one (in the order the rows appear in `keys`), and
-# there are as many plan rows as the data set with the most rows has.  The
-# BY values of a plan row are those of the group's first key row.  Attribute
-# "repeats": a BY group in which more than one data set has several rows.
-merge_plan_rows <- function(keys, grp, n_src, by) {
-  nk <- length(grp)
-  # no observations in any data set: a plan without rows
-  n_grp <- if (nk) grp[nk] else 0L
-  id <- (as.integer(grp) - 1L) * n_src + as.integer(keys$.src)
-  # rows of one data set within one group, in their order of appearance
-  o <- order(id, method = "radix")
-  ido <- id[o]
-  pos <- integer(nk)
-  pos[o] <- seq_len(nk) - match(ido, ido) + 1L
-  cnt <- matrix(
-    tabulate(id, n_grp * n_src),
-    nrow = n_grp,
-    ncol = n_src,
-    byrow = TRUE
-  )
-  m <- cnt[, 1L]
-  for (j in seq_len(n_src)[-1L]) {
-    m <- pmax(m, cnt[, j])
-  }
-  n_plan <- sum(m)
-  pstart <- c(0L, cumsum(m))[seq_len(n_grp)]
-  prow <- pstart[grp] + pos
-  pgrp <- rep.int(seq_len(n_grp), m)
-  plan <- list(.new = sequence(m) == 1L)
-  for (j in seq_len(n_src)) {
-    r <- rep(NA_integer_, n_plan)
-    hit <- keys$.src == j
-    r[prow[hit]] <- as.integer(keys$.row[hit])
-    plan[[paste0(".r", j)]] <- r
-  }
-  for (j in seq_len(n_src)) {
-    plan[[paste0(".in", j)]] <- as.numeric(cnt[pgrp, j] > 0L)
-  }
-  gfirst <- which(!duplicated(grp))[pgrp]
-  for (v in by) {
-    plan[[v]] <- keys[[v]][gfirst]
-  }
-  plan <- tibble::as_tibble(plan)
-  attr(plan, "repeats") <- any(rowSums(cnt > 1L) > 1L)
-  plan
-}
-
-#' The input table of a match-merge (MERGE + BY): one row per row of the plan
-#'
-#' One row per row of [sas_rt_merge_plan()], with the values the program data
-#' vector holds after the MERGE read of that row: at the first row of a BY
-#' group every variable starts missing; each data set that has a row writes
-#' its variables in MERGE order (a later data set wins); a data set that has
-#' run out of rows in the group writes nothing, so its variables keep their
-#' value from the previous row of the group.  IN= variables and FIRST./LAST.
-#' flags come from the plan.  Only valid when the step does not change a
-#' variable read by MERGE (the row-wise path carries the changed value).
-#' @export
-#' @keywords internal
-sas_rt_merge_input <- function(dfs, by, descending = rep(FALSE, length(by)), in_vars = NULL) {
-  check_input_types(dfs)
-  plan <- sas_rt_merge_plan(dfs, by, descending)
-  vars <- unique(vctrs::list_unchop(
-    lapply(dfs, names),
-    ptype = character(),
-    name_spec = rlang::zap()
-  ))
-  n <- nrow(plan)
-  pos <- seq_len(n)
-  # the plan row that starts the BY group of each row
-  gstart <- if (n) cummax(ifelse(plan$.new, pos, 0L)) else integer()
-  out <- list()
-  for (v in vars) {
-    js <- which(vapply(dfs, function(df) v %in% names(df), NA))
-    cols <- lapply(dfs[js], `[[`, v)
-    vals <- vctrs::vec_c(
-      !!!lapply(cols, function(x) {
-        attributes(x) <- NULL
-        x
-      })
-    )
-    offs <- cumsum(c(0L, lengths(cols)))[seq_along(js)]
-    # the row (in `vals`) a data set writes on each plan row; later data sets win
-    src <- rep(NA_integer_, n)
-    for (k in seq_along(js)) {
-      r <- plan[[paste0(".r", js[k])]]
-      hit <- !is.na(r)
-      src[hit] <- offs[k] + r[hit]
-    }
-    # the last row of the group so far on which some data set wrote `v`
-    w <- if (n) cummax(ifelse(is.na(src), 0L, pos)) else integer()
-    idx <- rep(NA_integer_, n)
-    take <- w > 0L & w >= gstart
-    idx[take] <- src[w[take]]
-    col <- vals[idx]
-    a <- attributes(cols[[1]])
-    if (length(a)) {
-      attributes(col) <- a[setdiff(names(a), "names")]
-    }
-    out[[v]] <- col
-  }
-  d <- tibble::as_tibble(out, .rows = n)
-  for (j in seq_along(in_vars)) {
-    if (!is.na(in_vars[j])) d[[in_vars[j]]] <- if (n) plan[[paste0(".in", j)]] else numeric()
-  }
-  for (v in by) {
-    for (f in paste0(c("first.", "last."), v)) {
-      d[[f]] <- if (n) plan[[f]] else numeric()
-    }
-  }
-  pad_char_columns(d)
-}
-
 #' Collect PDV rows written by OUTPUT into a tibble
 #' @export
 #' @keywords internal
@@ -3059,132 +2777,8 @@ sas_rt_rows_to_tibble <- function(rows, proto) {
   tibble::as_tibble(cols)
 }
 
-# Macro variables written by the DATA step -------------------------------
-
-#' CALL SYMPUT / SYMPUTX
-#' @export
-#' @keywords internal
-sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL) {
-  name <- strip_both(name)
-  if (is.numeric(value)) {
-    # SYMPUTX: integers keep every digit, other values BEST12.; SYMPUT: BEST12.
-    value <- if (trim) {
-      ifelse(
-        !is.na(value) & value == trunc(value) & abs(value) < 1e15,
-        sprintf("%.0f", value),
-        sas_fmt_best(value, 12L)
-      )
-    } else {
-      sas_fmt_best(value, 12L)
-    }
-  }
-  if (trim) {
-    value <- strip_both(value)
-  }
-  if (!is.null(scope)) {
-    scope <- strip_both(scope)
-  }
-  for (i in seq_along(name)) {
-    if (inherits(symtab, "sasonr_macro_session")) {
-      mv_symput(symtab, name[i], value[i], scope[i])
-    } else {
-      assign(tolower(name[i]), value[i], envir = symtab)
-    }
-  }
-  invisible(NULL)
-}
-
-#' CALL EXECUTE
-#'
-#' Runs the macro code of its argument now (`%LET`, `%PUT`, macro calls) and
-#' queues the text that results; the engine runs the queue after the DATA
-#' step ends (engine_call_execute_drain()).  Returns the `%PUT` lines, which
-#' go to the step's log buffer between its PUT lines.
-#' @export
-#' @keywords internal
-sas_rt_call_execute <- function(symtab, value, .line = NULL) {
-  if (!length(.line) || is.na(.line[1])) {
-    .line <- NULL
-  }
-  if (!inherits(symtab, "sasonr_macro_session")) {
-    abort_unsupported("CALL EXECUTE outside sas_run()", .line)
-  }
-  if (!is.character(value)) {
-    abort_unsupported("CALL EXECUTE with a numeric argument (not supported)", .line)
-  }
-  value <- sub(" +$", "", value)
-  puts <- character()
-  macro <- grepl("[%&]", value)
-  if (macro) {
-    if (length(symtab$frames)) {
-      abort_unsupported(
-        "CALL EXECUTE with macro code in a step that a macro generated (not supported)",
-        .line
-      )
-    }
-    rt <- rt_diag()
-    old <- list(put = symtab$on_put, warn = rt$on_warn, error = rt$on_error, note = rt$on_note)
-    on.exit(
-      {
-        symtab$on_put <- old$put
-        rt$on_warn <- old$warn
-        rt$on_error <- old$error
-        rt$on_note <- old$note
-      },
-      add = TRUE
-    )
-    symtab$on_put <- function(line) puts <<- c(puts, line)
-    msg <- function(m, ...) {
-      abort_unsupported(paste0("a macro message from the CALL EXECUTE argument (", m, ")"), .line)
-    }
-    rt$on_warn <- msg
-    rt$on_error <- msg
-    rt$on_note <- msg
-    value <- withCallingHandlers(
-      mp_scan_text(mp_src(value), symtab, mode = "code")$text,
-      sasonr_macro_warning = function(w) msg(conditionMessage(w))
-    )
-    # the text the macro code generates starts at its first non-blank
-    value <- sub("^[ \n\t]+", "", sub("[ \n\t]+$", "", value))
-    if (grepl("\n", value)) {
-      abort_unsupported(
-        "CALL EXECUTE with macro code that generates more than one line (not supported)",
-        .line
-      )
-    }
-  } else if (!nzchar(value)) {
-    abort_unsupported("CALL EXECUTE with a blank argument (not supported)", .line)
-  }
-  symtab$ce_queue <- c(symtab$ce_queue, value)
-  puts
-}
-
 # Control flow signals for L3 code ----------------------------------------
 
-# An iteration of a step with a reading statement ended (normally or by
-# DELETE) without executing one.  After its observation, if any, is written
-# the step stops with the looping NOTE.  `why`: the step has a shape whose
-# behaviour here is not known (it fails loud).
-#' @export
-sas_rt_loop_unread <- function(why = NULL) {
-  if (!is.null(why)) {
-    abort_unsupported(why)
-  }
-  rt <- rt_diag()
-  rt$looping <- TRUE
-  invisible()
-}
-
-#' @export
-sas_rt_stop_step <- function(stmt = FALSE) {
-  # `stmt`: a STOP statement of the program (not the end of the input)
-  if (stmt) {
-    rt <- rt_diag()
-    rt$stop_stmt <- TRUE
-  }
-  rlang::signal(message = "stop", class = "sasonr_stop")
-  abort_runtime("STOP signalled outside a DATA step loop")
-}
 #' @export
 sas_rt_select_error <- function(line) {
   abort_runtime("no WHEN clause matched and there is no OTHERWISE", line)
@@ -3399,46 +2993,6 @@ sas_rt_recur_add <- function(
   } else {
     op_arith(e, prev, "+", .at = .at, .exact = .exact, .gen_a = .gen_a, .gen_b = .gen_b)
   }
-}
-
-#' The sum statement of row-wise code: SUM(total, value), checked
-#'
-#' A total that falls below the smallest normal number is not known for the
-#' sum statement and fails loud.
-#' @param total,x The running total and the value added.
-#' @export
-#' @keywords internal
-sas_rt_sum_stmt <- function(total, x) {
-  # two numbers, neither missing, both and their sum finite and 0 or normal,
-  # inside a step once the registry gate of SUM has passed: the sum, which is
-  # what the checked call of SUM below gives for them
-  if (
-    is.double(total) &&
-      is.double(x) &&
-      length(total) == 1L &&
-      length(x) == 1L &&
-      !is.object(total) &&
-      !is.object(x) &&
-      !is.na(total) &&
-      !is.na(x)
-  ) {
-    s <- total + x
-    if (
-      is.finite(s) &&
-        (s == 0 || abs(s) >= sas_double_min) &&
-        (total == 0 || abs(total) >= sas_double_min) &&
-        (x == 0 || abs(x) >= sas_double_min) &&
-        is.null(.active$fn_layer) &&
-        !is.null(.active$session) &&
-        !is.null(fn_layer_ok$sub[["sum"]])
-    ) {
-      return(as.numeric(s))
-    }
-  }
-  if (is.double(total) && is.double(x) && has_subnormal(total + x)) {
-    abort_subnormal("a sum statement")
-  }
-  sas_f_sum(total, x)
 }
 
 #' The rows written by the OUTPUT statements of a vectorised step

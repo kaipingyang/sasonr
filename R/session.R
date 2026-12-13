@@ -18,7 +18,8 @@
 # The only package-level mutable objects are that binding slot (`.active`),
 # which holds a reference to the bound session, never run state of its own,
 # the subscribers of the session events (`.hooks`, set when the package
-# is loaded) and the subscribers that have failed (`.hooks_failed`).  There
+# is loaded), the subscribers that have failed (`.hooks_failed`) and the
+# function layer's own re-entry flags (`.fn_state`, zzz_fn_layer.R).  There
 # is no default session: a function-layer call outside any
 # submission (`sas_f_round()` in the user's own code) runs without hidden
 # state - its diagnostics go to a throw-away state (rt_diag(), ct_diag()), it

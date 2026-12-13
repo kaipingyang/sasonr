@@ -1114,7 +1114,7 @@ fcall_args <- function(.name, .f, args, .at, .exact, invoke) {
     !one &&
       fn_layer_na_any(args) &&
       identical(attr(.f, "sasonr_fn", exact = TRUE), .name) &&
-      !identical(.active$fn_layer, TRUE)
+      !identical(.fn_state$fn_layer, TRUE)
   ) {
     return(do.call(
       sas_rt_fcall,
@@ -1200,10 +1200,10 @@ fcall_args <- function(.name, .f, args, .at, .exact, invoke) {
   } else {
     # the implementation of a checked sas_f_* call: the calls it makes to
     # other functions are not checked again (zzz_fn_layer.R)
-    nested <- !is.null(impl) && !isTRUE(.active$fn_layer)
+    nested <- !is.null(impl) && !isTRUE(.fn_state$fn_layer)
     if (nested) {
-      .active$fn_layer <- TRUE
-      on.exit(.active$fn_layer <- NULL, add = TRUE)
+      .fn_state$fn_layer <- TRUE
+      on.exit(.fn_state$fn_layer <- NULL, add = TRUE)
     }
     has_at <- if (is.null(impl)) {
       ".at" %in% names(formals(.f))
@@ -1229,7 +1229,7 @@ fcall_args <- function(.name, .f, args, .at, .exact, invoke) {
       )
     }
     if (nested) {
-      .active$fn_layer <- NULL
+      .fn_state$fn_layer <- NULL
     }
     r
   }
@@ -1569,7 +1569,7 @@ fn_layer_check <- function(name, vals, in_sub, chr) {
 # attribute `sasonr_fn` (fn_layer_wrap()), not as the object: the namespace
 # and the tables hold separate copies once the package is loaded.
 fn_layer_unwrap <- function(name, f, args) {
-  if (!identical(attr(f, "sasonr_fn", exact = TRUE), name) || identical(.active$fn_layer, TRUE)) {
+  if (!identical(attr(f, "sasonr_fn", exact = TRUE), name) || identical(.fn_state$fn_layer, TRUE)) {
     return(NULL)
   }
   fn_layer_check(name, args, !is.null(.active$session), fn_layer_info[[name]]$chr)
