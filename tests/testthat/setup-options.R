@@ -19,3 +19,6 @@ withr::local_options(sasonr.validate_ast = TRUE, .local_envir = testthat::teardo
 # A DATA step of the procedure form that is re-run from its SAS text must
 # leave the values its R function gave (ds_form_check_rerun()).
 withr::local_options(sasonr.check_form = TRUE, .local_envir = testthat::teardown_env())
+# Listing tests compare pages without the default title (as after TITLE;);
+# the default title "The sasonr System" is tested in test-listing-default-title.R.
+withr::local_options(sasonr.default_title = "", .local_envir = testthat::teardown_env())

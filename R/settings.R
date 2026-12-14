@@ -42,7 +42,10 @@
 #'   holds them after an ODS OUTPUT statement.
 #' @param ods_trace ODS TRACE ON (`TRUE`) or OFF (`FALSE`, the default).
 #' @param titles The TITLE lines (a character vector, TITLE1 first) that head
-#'   the printed output.
+#'   the printed output. The default is the TITLE line of a new session:
+#'   `"The sasonr System"`, sasonr's counterpart of the default title of SAS. The R option
+#'   `sasonr.default_title` gives another one; `""` or `character()` means no
+#'   title, as after a `TITLE;` statement.
 #' @return A `sasonr_settings` object (a list with the fields `linesize`,
 #'   `pagesize`, `center`, `formdlim`, `formats`, `ods_output`, `ods_trace` and
 #'   `titles`). Printing it shows a short summary.
@@ -75,7 +78,7 @@ sas_settings <- function(
   formats = list(),
   ods_output = list(),
   ods_trace = FALSE,
-  titles = character()
+  titles = settings_default_titles()
 ) {
   if (!is.null(session)) {
     if (!inherits(session, "SasSession")) {
@@ -126,6 +129,19 @@ sas_settings <- function(
 # The CENTER default of a new session (new_session_options()).
 settings_default_center <- function() {
   isTRUE(getOption("sasonr.center", identical(toupper(Sys.getenv("SASONR_CENTER")), "TRUE")))
+}
+
+# The TITLE lines of a new session: TITLE1 "The sasonr System", sasonr's
+# counterpart of the documented default title (sasonr is not SAS).  The R
+# option sasonr.default_title or the environment variable
+# SASONR_DEFAULT_TITLE give another one; "" (or character(0)) starts without
+# a title, as after a TITLE statement without text.
+settings_default_titles <- function() {
+  t <- as.character(getOption(
+    "sasonr.default_title",
+    Sys.getenv("SASONR_DEFAULT_TITLE", unset = "The sasonr System")
+  ))
+  if (length(t) && !is.na(t[1L]) && nzchar(t[1L])) t[1L] else character()
 }
 
 # The FORMDLIM= default of a new session (new_session_options()): '', as in
