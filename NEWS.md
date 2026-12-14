@@ -7,6 +7,21 @@
 * Match-merges (`MERGE` with `BY`) of data sets with many variables are
   faster: the rows each variable takes are worked out once for all variables
   that come from the same data sets.
+* Under a finite `OPTIONS PAGESIZE=` (with NODATE NONUMBER) the log is now
+  broken into pages like a batch log: each page holds PAGESIZE lines and
+  starts with the page header `The SAS System`. The lines of a batch log that
+  sasonr's log does not show (the timing lines of each step, the NOTE about printed
+  pages) count. `options(sasonr.log_start_lines =)` gives the lines of the
+  first page before the program (default 0). Before, a log longer than one
+  page stopped the program. A log whose lines are not all known (PROC SQL,
+  PROC FORMAT, ERRORs, several steps on one line, ...) still stops the program
+  when it may be longer than one page.
+
+* PROC SQL joins with a WHERE condition on one table run faster. Such a
+  condition now filters its table before the join where this keeps the order
+  of the rows, and a join that ORDER BY or GROUP BY reads again is computed
+  once per query. A self-join of a 60 000-row table filtered to one parameter
+  went from about 9 s to about 2 s.
 
 * PROC REPORT runs under `OPTIONS MISSING=`: the ordinary missing value of a
   numeric item prints as the MISSING= character (a blank for `MISSING=' '`),

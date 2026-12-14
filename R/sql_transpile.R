@@ -1472,17 +1472,37 @@ sqt_from <- function(q, eng, outer, line) {
   if (length(trees) == 1L && is.null(trees[[1]]$join)) {
     return(list(rel = trees[[1]]$rel, where = where))
   }
-  # a JOIN item: its joins in turn (a chain left deep)
-  tree_rel <- function(t) {
+  # (the WHERE conjuncts of one table of a join, written over that table
+  # alone: sqt_push_conds())
+  if (length(trees) <= 2L) {
+    trees <- sqt_push_conds(eng, trees, where, outer, line)
+  }
+  # a JOIN item: its joins in turn (a chain left deep).  `ok`: the rows of
+  # this subtree may be filtered by WHERE before the joins above it without
+  # changing the order of the rows left (sqt_push_conds())
+  tree_rel <- function(t, ok = TRUE) {
     if (is.null(t$join)) {
-      return(t$rel)
+      return(if (ok) sqt_push_rel(t$rel, t$push) else t$rel)
     }
-    l <- tree_rel(t$lhs)
-    r <- tree_rel(t$rhs)
+    type <- t$join$type
+    conds <- sql_conjuncts(t$on)
+    lleaf <- is.null(t$lhs$join)
+    keyed <- type == "left" || (type == "inner" && sqt_has_keys(conds, t$lhs, t$rhs))
+    # (a table of an inner join of two tables: filtered by sqt_join(), on
+    # the side its order allows)
+    l <- tree_rel(t$lhs, ok && keyed && !(type == "inner" && lleaf))
+    r <- tree_rel(t$rhs, FALSE)
     if (!is.null(t$rhs$join)) {
       abort_unsupported("a PROC SQL join whose right operand is a join", line)
     }
-    rel <- sqt_join(eng, l, r, t$join$type, sql_conjuncts(t$on), refs, outer, line)
+    push <- if (ok && keyed && lleaf) {
+      if (type == "inner") {
+        list(l = t$lhs$push, r = t$rhs$push)
+      } else {
+        list(lpushed = length(t$lhs$push) > 0L)
+      }
+    }
+    rel <- sqt_join(eng, l, r, type, conds, refs, outer, line, push = push)
     rel$unknown <- rel$unknown %||% l$unknown %||% r$unknown
     rel$is_join <- TRUE
     rel
@@ -1490,14 +1510,25 @@ sqt_from <- function(q, eng, outer, line) {
   if (length(trees) == 1L) {
     return(list(rel = tree_rel(trees[[1]]), where = where))
   }
-  rels <- lapply(trees, tree_rel)
-  if (length(rels) == 2L && is.null(trees[[1]]$join) && is.null(trees[[2]]$join)) {
+  if (length(trees) == 2L && is.null(trees[[1]]$join) && is.null(trees[[2]]$join)) {
     # a comma join: the equality conjuncts of WHERE between the two tables
     # are its keys
-    rel <- sqt_join(eng, rels[[1]], rels[[2]], "comma", sql_conjuncts(where), refs, outer, line)
+    rels <- lapply(trees, `[[`, "rel")
+    rel <- sqt_join(
+      eng,
+      rels[[1]],
+      rels[[2]],
+      "comma",
+      sql_conjuncts(where),
+      refs,
+      outer,
+      line,
+      push = list(l = trees[[1]]$push, r = trees[[2]]$push)
+    )
     rel$unknown <- rel$unknown %||% rels[[1]]$unknown %||% rels[[2]]$unknown
     return(list(rel = rel, where = where))
   }
+  rels <- lapply(trees, tree_rel, ok = FALSE)
   # three FROM items or more (or a JOIN item beside another): every
   # combination of their rows, WHERE applied later; the order of the rows is
   # not known (ORDER BY must decide it)
@@ -1522,6 +1553,87 @@ sqt_from <- function(q, eng, outer, line) {
     unknown = "a PROC SQL join of three tables or more"
   )
   list(rel = rel, where = where)
+}
+
+# WHERE below the joins -----------------------------------------------------------
+# A WHERE conjunct that reads the columns of one table of a join (no
+# subquery, no MONOTONIC(), no message on a row) filters that table before
+# the joins when the order of the rows left is the same: the rows keep their
+# numbers `_r`, and every join on the way up orders its rows by values of the
+# row itself (the table read row by row of a hash join, the left table of a
+# LEFT JOIN, a merge join of inputs in key order).  WHERE still runs after
+# the joins; the sizes of the join order rules stay those of the whole
+# tables.
+
+# `trees` (sqt_from()) with `push` on each table: the SQL conditions of
+# `where` that read only its columns.
+sqt_push_conds <- function(eng, trees, where, outer, line) {
+  conds <- sql_conjuncts(where)
+  if (!length(conds)) {
+    return(trees)
+  }
+  leaf_ids <- function(t) {
+    if (is.null(t$join)) {
+      vapply(t$rel$cols, `[[`, "", "id")
+    } else {
+      c(leaf_ids(t$lhs), leaf_ids(t$rhs))
+    }
+  }
+  all_ids <- unlist(lapply(trees, leaf_ids))
+  conds <- Filter(function(cnd) sql_tree_scan(cnd)$mono == 0L, conds)
+  walk <- function(t) {
+    if (!is.null(t$join)) {
+      t$lhs <- walk(t$lhs)
+      t$rhs <- walk(t$rhs)
+      return(t)
+    }
+    ids <- vapply(t$rel$cols, `[[`, "", "id")
+    others <- setdiff(all_ids, ids)
+    sc <- NULL
+    for (cnd in conds) {
+      if (!identical(sqt_side(cnd, ids, others), "l")) {
+        next
+      }
+      sc <- sc %||% sqt_scope(t$rel$cols, outer)
+      x <- tryCatch(sqt_x(eng, cnd, sc, line, defer = TRUE), error = function(c) NULL)
+      b <- if (!is.null(x) && is.null(x$bad) && is.null(x$from)) sql_duck_bool(x)
+      if (!is.null(b)) {
+        t$push <- c(t$push, b)
+      }
+    }
+    t
+  }
+  lapply(trees, walk)
+}
+
+# `rel` filtered by the SQL conditions `push` (its rows keep their numbers;
+# its base table, and so the sizes of the join order rules, stays).
+sqt_push_rel <- function(rel, push) {
+  if (!length(push)) {
+    return(rel)
+  }
+  rel$sql <- sprintf("SELECT * FROM (%s) _pw WHERE %s", rel$sql, paste(push, collapse = " AND "))
+  rel$n <- NA_real_
+  rel
+}
+
+# Does a join of trees `lt` and `rt` (sqt_from()) have an equality key
+# among its ON conjuncts `conds` (sqt_join())?
+sqt_has_keys <- function(conds, lt, rt) {
+  ids <- function(t) {
+    if (is.null(t$join)) vapply(t$rel$cols, `[[`, "", "id") else c(ids(t$lhs), ids(t$rhs))
+  }
+  lids <- ids(lt)
+  rids <- ids(rt)
+  for (cnd in conds) {
+    if (identical(cnd$node, "compare") && identical(cnd$op, "=") && !isTRUE(cnd$colon)) {
+      sides <- c(sqt_side(cnd$lhs, lids, rids), sqt_side(cnd$rhs, lids, rids))
+      if (identical(sides, c("l", "r")) || identical(sides, c("r", "l"))) {
+        return(TRUE)
+      }
+    }
+  }
+  FALSE
 }
 
 # Which side's columns an expression reads: "l", "r", "lr", "" (constants),
@@ -1570,7 +1682,7 @@ sqt_rule_rel <- function(eng, rel, line) {
 # sorted by the keys), a nested loop (no equality keys); an order the rules do
 # not decide is `unknown` (the statement fails loud unless ORDER BY decides
 # every row).
-sqt_join <- function(eng, l, r, type, conds, refs, outer, line) {
+sqt_join <- function(eng, l, r, type, conds, refs, outer, line, push = NULL) {
   lids <- vapply(l$cols, `[[`, "", "id")
   rids <- vapply(r$cols, `[[`, "", "id")
   cols <- c(l$cols, r$cols)
@@ -1707,10 +1819,12 @@ sqt_join <- function(eng, l, r, type, conds, refs, outer, line) {
       # by the key are merged too)
       l_merged <- is.null(lr$base) && isTRUE(l$is_join) && !is.null(l$sorted_ids)
       if ((l_merged || sorted_by(l, lr, "l")) && sorted_by(r, rr, "r")) {
+        # (both inputs in key order, equal keys in input order: a filter of
+        # either input keeps the order of the rows left)
         return(sqt_merge_join(
           eng,
-          l,
-          r,
+          sqt_push_rel(l, push$l),
+          sqt_push_rel(r, push$r),
           keys,
           on_rest,
           "inner",
@@ -1739,6 +1853,14 @@ sqt_join <- function(eng, l, r, type, conds, refs, outer, line) {
       }
       p <- if (st$probe == "l") "_l" else "_rr"
       h <- if (st$probe == "l") "_rr" else "_l"
+      # (the WHERE conditions of the table read row by row filter it before
+      # the join: its rows keep their numbers, the rows left keep their
+      # order; not the hashed table, whose first match `_hf` would change)
+      if (st$probe == "l" && length(push$l)) {
+        ltxt <- paste0("(", sqt_push_rel(l, push$l)$sql, ") _l")
+      } else if (st$probe == "r" && length(push$r)) {
+        rtxt <- paste0("(", sqt_push_rel(r, push$r)$sql, ") _rr")
+      }
       inner <- sprintf(
         "SELECT %s, %s._r AS _pr, %s._r AS _hr, min(%s._r) OVER (PARTITION BY %s._r) AS _hf FROM %s JOIN %s ON %s",
         sel,
@@ -1774,7 +1896,8 @@ sqt_join <- function(eng, l, r, type, conds, refs, outer, line) {
         rctx,
         sel,
         line,
-        jcols = cols
+        jcols = cols,
+        lpushed = isTRUE(push$lpushed)
       ))
     }
     # RIGHT / FULL: by the key when no two rows of the result have equal
@@ -1964,7 +2087,8 @@ sqt_merge_join <- function(
   rctx,
   sel,
   line,
-  jcols = NULL
+  jcols = NULL,
+  lpushed = FALSE
 ) {
   why <- NULL
   key_cols <- vapply(keys, function(k) identical(k$l$node, "col") && identical(k$r$node, "col"), NA)
@@ -1994,6 +2118,11 @@ sqt_merge_join <- function(
     why <- "a PROC SQL equality join in a query with subqueries"
   }
   side_bytes <- function(rel, side) {
+    # (a left table filtered by WHERE before the join: the order of its rows
+    # of equal keys is known only without such rows, sqt_sort_pos())
+    if (side == "l" && lpushed) {
+      return(NA_real_)
+    }
     sz <- sql_join_side_size(rel, side, rd)
     if (is.null(sz) || rel$base$nobs == 0) {
       return(NA_real_)
@@ -2101,6 +2230,11 @@ sqt_select <- function(q, eng, outer, in_expr = FALSE) {
   }
   fw <- sqt_from(q, eng, outer, line)
   F <- fw$rel
+  # (a join that ORDER BY or GROUP BY reads again: computed once, as a
+  # temporary table, for the ranks, the checks and the result)
+  if (isTRUE(F$is_join) && is.null(outer) && !in_expr && (length(q$order) || length(q$group))) {
+    F <- sqt_materialise(eng, F, line)
+  }
   items <- sql_expand_items(q$items, list(cols = F$cols))
   sc <- sqt_scope(F$cols, outer, items)
   # (the rows of this level: the checks of an expression of a correlated

@@ -18,6 +18,7 @@ session.R,state
 settings.R,state
 log.R,state
 log_catalog.R,state
+log_paging.R,state
 log_render.R,state
 diag.R,state
 fn_dedupe.R,state
