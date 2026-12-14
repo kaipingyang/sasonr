@@ -102,6 +102,9 @@ SasSession <- R6::R6Class(
     # work_out: per member read in from R, its character columns as they came
     #   in (the result form of a member no step changed, work_out_set()).
     work_out = NULL,
+    # work_res: per member, the result form last given (work_out_member())
+    #   with the stored data frame it was made from.
+    work_res = NULL,
     # events: The events of that log (log.R).
     events = NULL,
     # event_ends: The number of events after each submission (log.R).
@@ -145,6 +148,7 @@ SasSession <- R6::R6Class(
       self$options <- new_session_options()
       self$sql <- new.env(parent = emptyenv())
       self$work_out <- new.env(parent = emptyenv())
+      self$work_res <- new.env(parent = emptyenv())
       log_session_init(self)
       self$listing <- character()
       self$rt <- new_rt_state()

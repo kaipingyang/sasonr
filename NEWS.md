@@ -18,6 +18,16 @@
 * PROC REPORT: a heading line after the SPLIT= character drops one leading
   blank.
 
+## sasonr 0.1.1.9024
+
+* Running a program in a session that already holds many WORK data sets is
+  faster: each `sas_run()` now prepares the result only for the data sets the
+  submission created or replaced, not for every WORK data set again.
+
+* Match-merges (`MERGE` with `BY`) of data sets with many variables are
+  faster: the rows each variable takes are worked out once for all variables
+  that come from the same data sets.
+
 * Under a finite `OPTIONS PAGESIZE=` (with NODATE NONUMBER) the log is now
   broken into pages like a batch log: each page holds PAGESIZE lines and
   starts with the page header `The SAS System`. The lines of a batch log that

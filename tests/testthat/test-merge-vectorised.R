@@ -319,3 +319,14 @@ data m; merge a b; by g; if g = 1 then stop; run;"
   ok <- sub("2 3\n;", ";", code, fixed = TRUE)
   expect_no_error(sas_run(ok))
 })
+
+test_that("variables from the same data sets share their rows (one computation per combination)", {
+  a <- data.frame(k = c(1, 1, 2, 3), x = c(10, 11, 20, 30), y = c("a", "b", "c", "d"))
+  b <- data.frame(k = c(1, 2, 2, 4), x = c(100, 200, 201, 400), z = c(5, 6, 7, 8))
+  d <- sas_rt_merge_input(list(a, b), "k", in_vars = c("ina", "inb"))
+  expect_identical(d$k, c(1, 1, 2, 2, 3, 4))
+  expect_identical(d$x, c(100, 11, 200, 201, 30, 400))
+  expect_identical(d$y, c("a", "b", "c", "c", "d", " "))
+  expect_identical(d$z, c(5, 5, 6, 7, NA, 8))
+  expect_identical(d$ina, c(1, 1, 1, 1, 1, 0))
+})
