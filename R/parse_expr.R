@@ -265,7 +265,17 @@ node_span <- function(p, node, start) {
 # waiting for its operand.  The order of the side effects on the parser state
 # (prefix_sign, operand_of, assign_value, paren_depth) is that of the
 # recursive descent.
-parse_expr <- function(p, min_bp = 1L) pratt_run(p, min_bp, prefix_only = FALSE)
+parse_expr <- function(p, min_bp = 1L) {
+  # the compiled parser first (R/parse_expr_cpp.R); NULL: the R parser parses
+  # the same expression (forms the C++ parser does not cover, every error)
+  if (!isTRUE(p$where_ctx) && is.null(p$prefix_sign) && cparse_on()) {
+    e <- cparse_expr(p, min_bp)
+    if (!is.null(e)) {
+      return(e)
+    }
+  }
+  pratt_run(p, min_bp, prefix_only = FALSE)
+}
 
 # One operand (prefix operators, parentheses, constants, names).
 parse_prefix <- function(p, min_bp = 1L) pratt_run(p, min_bp, prefix_only = TRUE)

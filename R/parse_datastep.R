@@ -169,6 +169,13 @@ parse_data_step <- function(p) {
   p$minmax <- integer()
   stmts <- list()
   p$block_errors <- list()
+  # the rows of the node table (spec 17), written statement by statement;
+  # no pass reads the table yet, so it is built only on request
+  # (options(sasonr.ast_table = TRUE): checks and the passes to come)
+  with_rows <- isTRUE(getOption("sasonr.ast_table"))
+  p$ast_rows <- list()
+  c_on <- cparse_on()
+  try_c <- c_on
   repeat {
     if (at_eof(p)) {
       break
@@ -181,6 +188,21 @@ parse_data_step <- function(p) {
     if (is_kw(p, c("data", "proc")) && !is_op(p, c("=", "+"), 1L)) {
       break
     }
+    # the compiled statement parser first (R/parse_stmt_cpp.R): it takes the
+    # statements it covers up to the end of the step or the first one it
+    # does not, which parse_statement() then parses
+    if (try_c && is.null(p$seen) && !isTRUE(p$where_ctx) && is.null(p$prefix_sign)) {
+      b <- cstmt_batch(p, with_rows)
+      try_c <- FALSE
+      if (!is.null(b)) {
+        stmts <- c(stmts, b$stmts)
+        if (with_rows) {
+          env_append(p, "ast_rows", b$rows)
+        }
+        next
+      }
+    }
+    try_c <- c_on
     end_col <- tk_col(p)
     s <- parse_statement(p)
     if (s$stmt == "end" && isTRUE(p$recover)) {
@@ -194,9 +216,15 @@ parse_data_step <- function(p) {
       abort_syntax("END without a matching DO or SELECT", s$line)
     }
     stmts[length(stmts) + 1L] <- list(s)
+    if (with_rows) {
+      env_append(p, "ast_rows", ast_stmt_rows(s))
+    }
     if (s$stmt == "datalines") break
   }
-  list(
+  # The node table of the step (spec 17) from the rows of its statements.
+  tab <- if (with_rows) ast_table_finish(p$ast_rows)
+  p$ast_rows <- NULL
+  step <- list(
     type = "data",
     line = line,
     null = any(is_null),
@@ -207,6 +235,10 @@ parse_data_step <- function(p) {
     block_errors = if (length(p$block_errors)) p$block_errors,
     minmax_lines = minmax_note_lines(p)
   )
+  if (with_rows) {
+    attr(step, "ast_table") <- tab
+  }
+  step
 }
 
 # The lines of the NOTE 'The "<>" operator is interpreted as "MAX".': one per

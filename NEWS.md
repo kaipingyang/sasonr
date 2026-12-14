@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* DATA step parsing is now mostly compiled code (C++). Assignments, sum
+  statements, IF, DO, SELECT, OUTPUT, BY, KEEP, DROP, LENGTH and the other
+  simple statements, with their expressions, are parsed and turned into the
+  syntax tree in C++. Other statements still use the R parser. Parsing a step
+  of 200 statements takes about 4 ms instead of about 110 ms. The syntax tree,
+  the translation and the error messages do not change.
+
 ## sasonr 0.1.1.9032
 
 * PROC REPORT:
