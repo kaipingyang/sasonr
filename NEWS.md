@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9024
+
 * SET and MERGE write the WARNING "Multiple lengths were specified for the
   variable ... by input data set(s)" when a later data set has a longer
   length for a variable than the one the step took from an earlier data set.
@@ -17,8 +19,6 @@
 
 * PROC REPORT: a heading line after the SPLIT= character drops one leading
   blank.
-
-## sasonr 0.1.1.9024
 
 * Running a program in a session that already holds many WORK data sets is
   faster: each `sas_run()` now prepares the result only for the data sets the
