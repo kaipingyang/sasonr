@@ -8,6 +8,10 @@ cparse_build_cpp <- function(r, value, value_to, paylen, n, ptype, pvalue, plow,
   .Call(`_sasonr_cparse_build_cpp`, r, value, value_to, paylen, n, ptype, pvalue, plow, pline, pcol)
 }
 
+dsir_cfg_cpp <- function(stmts, ctx, want_ir) {
+  .Call(`_sasonr_dsir_cfg_cpp`, stmts, ctx, want_ir)
+}
+
 parse_expr_cpp <- function(type, value, low, line, col, pos, min_bp, arrays) {
   .Call(`_sasonr_parse_expr_cpp`, type, value, low, line, col, pos, min_bp, arrays)
 }

@@ -111,7 +111,7 @@ run;
 test_that("the fallback to the level of classify_step() fails loud without a valid level", {
   prog <- "data a; x = 1; run;"
   orig <- classify_step
-  local_mocked_bindings(dsir_level = function(facts, an) {
+  local_mocked_bindings(dsir_level = function(an) {
     list(level = NA_character_, reasons = NA_character_)
   })
   expect_equal(sas_translate(prog)$steps[[1]]$level, "L1")

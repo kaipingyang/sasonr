@@ -2289,7 +2289,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
     an2$dsir <- dsir_slots(an2)
     cls2 <- classify_step(an2)
     an2$recur_plan <- cls2$recur_plan
-    lv2 <- dsir_level(dsir_facts(dsir_lower(an2), an2), an2)
+    lv2 <- dsir_level(an2)
     if (!identical(cls2$level, "L3") && !identical(lv2$level, "L3")) {
       an <- an2
       cls <- cls2
@@ -2302,7 +2302,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
       lv <- lv2
     }
   }
-  lv <- lv %||% dsir_level(dsir_facts(dsir_lower(an), an), an)
+  lv <- lv %||% dsir_level(an)
   # a DOW loop (do until (last.g); set; by; ...; end;) as the flat step of
   # dow_flatten(), and small DO loops with constant bounds unrolled
   # (unroll_loops()): each kept only when it makes the step L1/L2
@@ -2314,7 +2314,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
     an3$output_pattern <- cls3$output_pattern
     an3$carry_plan <- cls3$carry_plan
     an3$recur_plan <- cls3$recur_plan
-    lv3 <- dsir_level(dsir_facts(dsir_lower(an3), an3), an3)
+    lv3 <- dsir_level(an3)
     if (!(cls3$level %in% c("L1", "L2") && lv3$level %in% c("L1", "L2"))) {
       return(NULL)
     }

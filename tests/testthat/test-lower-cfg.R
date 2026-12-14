@@ -410,8 +410,7 @@ test_that("an iterative DO evaluates the start, TO and BY before it assigns the 
 
 facts_of <- function(code, meta = cfg_meta) {
   an <- sas_analyze(sas_parse(code)$steps[[1]], meta)
-  f <- dsir_facts(dsir_lower(an), an)
-  list(f = f, lv = dsir_level(f, an), cls = classify_step(an))
+  list(f = dsir_facts(an), lv = dsir_level(an), cls = classify_step(an))
 }
 
 test_that("facts: explicit output, the dominating read, conditional sites", {

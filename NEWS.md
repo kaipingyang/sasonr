@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* DATA step translation: the control-flow graph of a step, its data-flow
+  facts and the part of the L1/L2/L3 level that depends on them are now
+  computed in compiled code (C++). The levels, their reasons and the
+  generated code do not change. Translating a step of 200 statements takes
+  about 460 ms instead of about 565 ms; the 19 DATA steps of the ADLB example
+  take about 850 ms instead of about 1 110 ms.
+
 ## sasonr 0.1.1.9034
 
 * Start-up: the first `sas_run()` in a new R session no longer loads

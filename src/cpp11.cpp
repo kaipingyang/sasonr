@@ -5,6 +5,13 @@
 #include "cpp11/declarations.hpp"
 #include <R_ext/Visibility.h>
 
+// cfg.cpp
+SEXP dsir_cfg_cpp(SEXP stmts, SEXP ctx, bool want_ir);
+extern "C" SEXP _sasonr_dsir_cfg_cpp(SEXP stmts, SEXP ctx, SEXP want_ir) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(dsir_cfg_cpp(cpp11::as_cpp<cpp11::decay_t<SEXP>>(stmts), cpp11::as_cpp<cpp11::decay_t<SEXP>>(ctx), cpp11::as_cpp<cpp11::decay_t<bool>>(want_ir)));
+  END_CPP11
+}
 // lex.cpp
 list lex_cpp(strings text, int first_line, bool lossless);
 extern "C" SEXP _sasonr_lex_cpp(SEXP text, SEXP first_line, SEXP lossless) {
@@ -37,6 +44,7 @@ extern "C" SEXP _sasonr_parse_stmt_cpp(SEXP type, SEXP value, SEXP low, SEXP lin
 extern "C" {
 static const R_CallMethodDef CallEntries[] = {
     {"_sasonr_cparse_build_cpp", (DL_FUNC) &_sasonr_cparse_build_cpp, 10},
+    {"_sasonr_dsir_cfg_cpp",     (DL_FUNC) &_sasonr_dsir_cfg_cpp,      3},
     {"_sasonr_lex_cpp",          (DL_FUNC) &_sasonr_lex_cpp,           3},
     {"_sasonr_parse_expr_cpp",   (DL_FUNC) &_sasonr_parse_expr_cpp,    8},
     {"_sasonr_parse_stmt_cpp",   (DL_FUNC) &_sasonr_parse_stmt_cpp,    7},
