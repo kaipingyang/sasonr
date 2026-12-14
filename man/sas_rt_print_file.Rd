@@ -10,7 +10,7 @@ sas_rt_print_file(lines, titles, settings)
 The lines of the step become pages of the listing: each page holds the
 TITLE lines in force (no blank line after them) and then as many lines as
 fit in PAGESIZE.  The value is the step's listing (page breaks marked); the
-number of lines is kept for the NOTE "<n> lines were written to file
+number of lines is kept for the NOTE "\if{html}{\out{<n>}} lines were written to file
 PRINT."  What is not modelled fails loud: a line longer than LINESIZE, a
 page that would start or end with a blank line (FOOTNOTE lines:
 engine_add_listing()).
