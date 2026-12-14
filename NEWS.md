@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* Sorting and BY-group processing of character variables are faster: sort
+  keys and trimmed values are computed once per distinct value, and a
+  variable whose values have no trailing blanks is used as it is.
+
 ## sasonr 0.1.1.9024
 
 * SET and MERGE write the WARNING "Multiple lengths were specified for the
