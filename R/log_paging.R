@@ -58,6 +58,12 @@ log_page_options <- function(eng, line) {
   )
 }
 
+# The log shows the NOTE "The PROCEDURE ... printed page" of this step
+# (PROC REPORT): its line is a line of the log, not a hidden one.
+log_page_listing_shown <- function(eng) {
+  env_append(eng, "page_listing_shown", eng$step_no %||% 0L)
+}
+
 # A step wrote listing output (the NOTE "The PROCEDURE ... printed page").
 log_page_listing <- function(eng) {
   env_append(eng, "page_listing", eng$step_no %||% 0L)
@@ -115,7 +121,12 @@ log_page_plan <- function(eng) {
     ps = as.integer(fin),
     from = if (k == 1L) 0L else opts[[k - 1L]]$line,
     start = as.integer(start),
-    listing = unique(as.integer(eng$page_listing %||% integer()))
+    # (a step whose NOTE the log shows, log_page_listing_shown(), is not
+    # counted again)
+    listing = setdiff(
+      unique(as.integer(eng$page_listing %||% integer())),
+      as.integer(eng$page_listing_shown %||% integer())
+    )
   )
 }
 

@@ -225,6 +225,7 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
       isTRUE(eng$session$options$notes) &&
       isTRUE(eng$step_notes)
   ) {
+    log_page_listing_shown(eng)
     if (pg[1L] == pg[2L]) {
       log_emit(eng, id = "proc.printed_page", proc = "REPORT", n = pg[1L])
     } else {
