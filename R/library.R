@@ -68,9 +68,12 @@ lib_step_refs <- function(x) {
         line = node$line
       )
     }
-    k <- length(node)
+    # (only the lists inside it can hold a reference)
+    kids <- unname(unclass(node))
+    kids <- kids[vapply(kids, is.list, NA)]
+    k <- length(kids)
     if (k > 0L) {
-      stack[n + seq_len(k)] <- rev(unname(unclass(node)))
+      stack[n + seq_len(k)] <- rev(kids)
       n <- n + k
     }
   }

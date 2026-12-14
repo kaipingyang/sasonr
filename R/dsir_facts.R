@@ -924,33 +924,42 @@ dsir_rpo <- function(ids, entry, succ) {
 dsir_dom_fixpoint <- function(ids, edges, fixed, none = c("self", "all"), order = seq_along(ids)) {
   none <- match.arg(none)
   n <- length(ids)
-  all <- seq_len(n)
+  # each set as a logical vector over the blocks: an intersection is one `&`
+  # and a comparison one identical() (integer sets took a hashed %in% each)
+  all <- rep(TRUE, n)
+  self <- function(b) {
+    x <- logical(n)
+    x[b] <- TRUE
+    x
+  }
   ed <- lapply(edges, function(s) match(s, ids))
   d <- rep(list(all), n)
-  d[fixed] <- as.list(which(fixed))
+  for (b in which(fixed)) {
+    d[[b]] <- self(b)
+  }
   order <- order[!fixed[order]]
   repeat {
     changed <- FALSE
     for (b in order) {
       p <- ed[[b]]
       new <- if (!length(p)) {
-        if (none == "self") b else all
+        if (none == "self") self(b) else all
       } else if (anyNA(p)) {
-        b
+        self(b)
       } else {
         s <- d[[p[1]]]
         for (q in p[-1]) {
-          s <- s[s %in% d[[q]]]
+          s <- s & d[[q]]
         }
-        if (b %in% s) s else sort.int(c(b, s))
+        s[b] <- TRUE
+        s
       }
-      old <- d[[b]]
-      if (length(new) != length(old) || any(new != old)) {
+      if (!identical(new, d[[b]])) {
         d[[b]] <- new
         changed <- TRUE
       }
     }
     if (!changed) break
   }
-  stats::setNames(lapply(d, function(x) ids[x]), ids)
+  stats::setNames(lapply(d, function(x) ids[which(x)]), ids)
 }

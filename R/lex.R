@@ -122,6 +122,10 @@ lex_tokens <- function(text, first_line = 1L) {
   }
   name_end <- run_end(is_name_char(cp))
   digit_end <- run_end(is_digit(cp))
+  # blanks are skipped a run at a time; a block comment ends at the first
+  # `*/` after its `/*` (one R step per run or comment, not per character)
+  space_end <- run_end(is_space(cp))
+  comment_close <- which(cp[-n] == 42L & cp[-1L] == 47L)
   skip_name <- function(k) if (k <= n) name_end[k] else k
   skip_digits <- function(k) if (k <= n) digit_end[k] else k
 
@@ -269,14 +273,14 @@ lex_tokens <- function(text, first_line = 1L) {
     nx <- at(i + 1L)
 
     if (is_space(c)) {
-      i <- i + 1L
+      i <- space_end[i]
       next
     }
     # Block comment
     if (c == 47L && nx == 42L) {
-      k <- i + 2L
-      while (k < n && !(cp[k] == 42L && cp[k + 1L] == 47L)) {
-        k <- k + 1L
+      k <- comment_close[findInterval(i + 1L, comment_close) + 1L]
+      if (is.na(k)) {
+        k <- n
       }
       if (k >= n) {
         abort_syntax("unterminated /* comment", line_of[i])

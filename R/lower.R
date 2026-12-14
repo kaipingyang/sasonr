@@ -692,7 +692,8 @@ dsir_lower <- function(an) {
   start_block <- vapply(g$starts, `[[`, "", "block")
   start_line <- vapply(g$starts, `[[`, "", "line")
   unreachable <- sort(unique(as.integer(start_line[start_block %in% dead])))
-  lags <- dsir_lag_sites(g$blocks)
+  # (analysis numbers every LAG/DIF call: none numbered, none to find)
+  lags <- if (identical(an$lag_sites, 0L)) dsir_lag_sites_none else dsir_lag_sites(g$blocks)
   lags$block[lags$block %in% dead] <- NA_character_
   d$blocks <- g$blocks[seen[order(as.integer(sub("^B", "", seen)))]]
   d$entry <- entry

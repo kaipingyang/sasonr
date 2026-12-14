@@ -208,7 +208,8 @@ ds_form_translate <- function(an, step, cx, header) {
     x <- cgi_pipe(x, out_stage)
   }
   x <- cgi_pipe(x, rlang::call2("sas_step"))
-  fn <- cg_fn(alist(df = ), rlang::call2("{", cgi_run(x)))
+  disp <- cgi_disp(x)
+  fn <- cg_fn(alist(df = ), rlang::call2("{", cg_lang(disp)))
   used <- all.names(fn)
   if (any(c("work", ".log", ".lst", ".meta", ".symtab", ".titles", ".settings", ".df") %in% used)) {
     return(no("the step uses the session (macro variables, titles or attributes at run time)"))
@@ -224,7 +225,7 @@ ds_form_translate <- function(an, step, cx, header) {
       dow = dow,
       fn = fn,
       header = header,
-      disp = list(cgi_disp(x))
+      disp = list(disp)
     )
   )
 }

@@ -393,6 +393,28 @@ mp_src <- function(text, line_of = NULL) {
   src
 }
 
+# For each position of source `src`, the first position from it on whose
+# character is in `set` (n + 1: none). Kept with the source for each set: a
+# source is scanned by many calls of mp_scan(), each from its own position.
+mp_next_in <- function(src, set) {
+  set <- sort(unique(as.integer(set)))
+  key <- paste(set, collapse = ",")
+  memo <- src$next_in
+  if (is.null(memo)) {
+    memo <- new.env(parent = emptyenv())
+    src$next_in <- memo
+  }
+  hit <- memo[[key]]
+  if (is.null(hit)) {
+    n <- src$n
+    v <- seq_len(n)
+    v[!src$cp %in% set] <- n + 1L
+    hit <- rev(cummin(rev(v)))
+    memo[[key]] <- hit
+  }
+  hit
+}
+
 mp_sub <- function(src, a, b) {
   s <- new.env(parent = emptyenv())
   if (b < a) {
@@ -997,7 +1019,25 @@ mp_scan <- function(
     c == 37L && is_alpha_cp(nx)
   }
 
+  # the characters that can change the state; any other character only moves
+  # the position, so the scan goes from one of them to the next (outside a
+  # quoted string, and inside one of each kind)
+  next_plain <- mp_next_in(src, c(34L, 37L, 38L, 39L, 40L, 41L, 42L, 47L, 59L, stop_chars))
+  next_sq <- NULL
+  next_dq <- NULL
   while (i <= n) {
+    if (quote == 0L) {
+      i <- next_plain[i]
+    } else if (quote == 39L) {
+      next_sq <- next_sq %||% mp_next_in(src, c(37L, 38L, 39L))
+      i <- next_sq[i]
+    } else {
+      next_dq <- next_dq %||% mp_next_in(src, c(34L, 37L, 38L))
+      i <- next_dq[i]
+    }
+    if (i > n) {
+      break
+    }
     c <- cp[i]
     # %STR escapes: %( %) %' %" %%
     if (mask_lit && c == 37L && at(i + 1L) %in% c(40L, 41L, 39L, 34L, 37L)) {

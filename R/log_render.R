@@ -46,14 +46,11 @@ log_chunk_last <- function(text, line) {
 
 # The largest `line` field in a parsed step.
 log_max_line <- function(x) {
-  m <- NA_integer_
-  list_walk(x, function(y) {
-    l <- y[["line"]]
-    if (is.numeric(l) && length(l) == 1L && !is.na(l)) {
-      m <<- max(m, vctrs::vec_cast(l, integer()), na.rm = TRUE)
-    }
-  })
-  m
+  l <- list_field_values(x, "line")
+  l <- l[lengths(l) == 1L & vapply(l, is.numeric, NA)]
+  l <- vctrs::vec_cast(unlist(l, use.names = FALSE), integer())
+  l <- l[!is.na(l)]
+  if (length(l)) max(l) else NA_integer_
 }
 
 log_step_label <- function(step) {
