@@ -3521,6 +3521,9 @@ translate_step <- function(step, meta, level = "auto") {
       )))
     )
   }
+  # the normalised display of each element; the code that runs is built
+  # from it (cgi_run()), so it is normalised once
+  disp <- lapply(body, cgi_disp)
   uninit <- uninit_vars(an)
   notes <- c(
     compile_notes(),
@@ -3536,10 +3539,10 @@ translate_step <- function(step, meta, level = "auto") {
     # `items`, the text of each item, are added by step_lay_out() when the
     # step leaves the engine (sas_script() lays the step out again for the
     # column of its body)
-    exprs = lapply(body, cgi_run),
+    exprs = lapply(disp, cg_lang),
     # the structures the display is rendered from (the tidy form of
     # sas_script()) and the comment lines above them
-    disp = lapply(body, cgi_disp),
+    disp = disp,
     header = header,
     level = an$level,
     reasons = an$reasons,

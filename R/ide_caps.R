@@ -278,6 +278,11 @@ ide_feature_on <- function(name, caps = ide_caps()) {
   if (isFALSE(ide_setting("sasonr.ide", "SASONR_IDE"))) {
     return(FALSE)
   }
+  # outside an interactive session no probe is needed (every submission of a
+  # batch run asks)
+  if (missing(caps) && !ide_probe(ide_interactive())) {
+    return(FALSE)
+  }
   if (!caps$interactive || caps$knitr) {
     return(FALSE)
   }

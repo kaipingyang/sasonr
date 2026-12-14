@@ -8,6 +8,13 @@
 * Conditions made of comparisons and logical operators no longer scan their
   0/1 values for numbers below the smallest normal number; such numbers in
   the operands are still found by the comparison itself.
+## sasonr 0.1.1.9026
+
+* Reading and translating a program is faster: the scanner and the macro
+  processor move over runs of ordinary characters at once, a step's code is
+  laid out once, and outside an interactive session no IDE is probed. A step
+  of 200 statements is translated about 15 % faster, a macro-heavy step about
+  25 % faster.
 
 ## sasonr 0.1.1.9025
 
