@@ -244,35 +244,54 @@ sas_rt_merge_input <- function(dfs, by, descending = rep(FALSE, length(by)), in_
   pos <- seq_len(n)
   # the plan row that starts the BY group of each row
   gstart <- if (n) cummax(ifelse(plan$.new, pos, 0L)) else integer()
-  out <- list()
-  for (v in vars) {
-    js <- which(vapply(dfs, function(df) v %in% names(df), NA))
-    cols <- lapply(dfs[js], `[[`, v)
-    vals <- vctrs::vec_c(
-      !!!lapply(cols, function(x) {
-        attributes(x) <- NULL
-        x
-      })
-    )
-    offs <- cumsum(c(0L, lengths(cols)))[seq_along(js)]
-    # the row (in `vals`) a data set writes on each plan row; later data sets win
-    src <- rep(NA_integer_, n)
-    for (k in seq_along(js)) {
-      r <- plan[[paste0(".r", js[k])]]
-      hit <- !is.na(r)
-      src[hit] <- offs[k] + r[hit]
+  # which data sets hold each variable (a vars x data sets matrix)
+  has <- matrix(
+    vapply(dfs, function(df) vars %in% names(df), logical(length(vars))),
+    nrow = length(vars)
+  )
+  # the rows each variable takes depend only on which data sets hold it:
+  # computed once per such combination, not once per variable
+  idx_of <- list()
+  out <- vector("list", length(vars))
+  names(out) <- vars
+  for (i in seq_along(vars)) {
+    v <- vars[[i]]
+    js <- which(has[i, ])
+    key <- paste(js, collapse = ",")
+    idx <- idx_of[[key]]
+    if (is.null(idx)) {
+      sizes <- vapply(dfs[js], function(df) length(df[[v]]), 1L)
+      offs <- cumsum(c(0L, sizes))[seq_along(js)]
+      # the row (in the values of the data sets in turn) a data set writes on
+      # each plan row; later data sets win
+      src <- rep(NA_integer_, n)
+      for (k in seq_along(js)) {
+        r <- plan[[paste0(".r", js[k])]]
+        hit <- !is.na(r)
+        src[hit] <- offs[k] + r[hit]
+      }
+      # the last row of the group so far on which some data set wrote `v`
+      w <- if (n) cummax(ifelse(is.na(src), 0L, pos)) else integer()
+      idx <- rep(NA_integer_, n)
+      take <- w > 0L & w >= gstart
+      idx[take] <- src[w[take]]
+      idx_of[[key]] <- idx
     }
-    # the last row of the group so far on which some data set wrote `v`
-    w <- if (n) cummax(ifelse(is.na(src), 0L, pos)) else integer()
-    idx <- rep(NA_integer_, n)
-    take <- w > 0L & w >= gstart
-    idx[take] <- src[w[take]]
+    cols <- lapply(dfs[js], `[[`, v)
+    bare <- lapply(cols, function(x) {
+      attributes(x) <- NULL
+      x
+    })
+    vals <- if (length(bare) == 1L) bare[[1L]] else vctrs::vec_c(!!!bare)
     col <- vals[idx]
     a <- attributes(cols[[1]])
     if (length(a)) {
       attributes(col) <- a[setdiff(names(a), "names")]
     }
-    out[[v]] <- col
+    out[[i]] <- col
+  }
+  if (!length(vars)) {
+    out <- list()
   }
   d <- tibble::as_tibble(out, .rows = n)
   for (j in seq_along(in_vars)) {
