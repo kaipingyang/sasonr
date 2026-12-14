@@ -36,6 +36,21 @@ lst_title_mark <- function(titles) {
 
 lst_page_break <- function() lst_lines(paste0(lst_mark_prefix, "p"))
 
+# A blank line that stays at the end of a page (PROC REPORT keeps the blank
+# lines its last rows write: SKIP, LINE ' '): lst_paginate() writes it as an
+# empty line where it trims the other blank lines at the end of a page.
+lst_keep_blank <- paste0(lst_mark_prefix, "b")
+
+# The lines `x` with their blank lines at the end made lst_keep_blank.
+lst_keep_trailing_blanks <- function(x) {
+  nz <- which(nzchar(x))
+  last <- if (length(nz)) max(nz) else 0L
+  if (last < length(x)) {
+    x[seq.int(last + 1L, length(x))] <- lst_keep_blank
+  }
+  x
+}
+
 # Lines `i` of a listing, with their centring units and BY and centring marks.
 lst_sub <- function(lst, i) {
   out <- as.character(lst)[i]
@@ -54,8 +69,9 @@ lst_paginate <- function(lst, o, first, line = NULL) {
   if (!length(x)) {
     return(character())
   }
-  mark <- startsWith(x, lst_mark_prefix)
-  if (any(startsWith(x[!mark], "\f"))) {
+  keep <- x == lst_keep_blank
+  mark <- startsWith(x, lst_mark_prefix) & !keep
+  if (any(startsWith(x[!mark & !keep], "\f"))) {
     abort_unsupported("a listing line that starts with a form feed", line)
   }
   kind <- ifelse(mark, substr(x, 3L, 3L), "")
@@ -70,10 +86,11 @@ lst_paginate <- function(lst, o, first, line = NULL) {
   flush <- function() {
     pg <- page[seq_len(np)]
     nz <- pg[nzchar(x[pg])]
-    if (!length(nz)) {
+    if (!length(nz) || all(keep[nz])) {
       return()
     }
     body <- lst_sub(lst, pg[pg >= nz[1] & pg <= nz[length(nz)]])
+    body[body == lst_keep_blank] <- ""
     p <- if (length(titles)) lst_c(lst_lines(c(titles, "")), body) else body
     if (isTRUE(o$center)) {
       p <- lst_center(p, o$linesize)

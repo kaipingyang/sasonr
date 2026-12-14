@@ -176,6 +176,9 @@ report_compute <- function(df, spec, settings) {
     v <- report_cell_stats(as.double(df[[it$var]][ord]), g, GG, it$stat)
     report_value_text(v, it)
   }
+  # full_text: the values of the ORDER / GROUP items on every row (a row
+  # that starts a page shows them again)
+  full_text <- vector("list", length(items))
   cell_text <- lapply(seq_along(items), function(j) {
     it <- items[[j]]
     if (it$usage == "analysis") {
@@ -183,6 +186,7 @@ report_compute <- function(df, spec, settings) {
     }
     t <- text[[j]][ord][first_row]
     if (it$usage %in% c("order", "group")) {
+      full_text[[j]] <<- t
       # the value prints on the first row of its run
       m <- match(j, keyed)
       t[!change[[m]][first_row]] <- ""
@@ -197,7 +201,9 @@ report_compute <- function(df, spec, settings) {
     rule = rep(NA_character_, G),
     brk = rep("", G)
   )
-  pieces <- list(list(rows = rows, text = cell_text, valued = NULL))
+  pieces <- list(list(rows = rows, text = cell_text, valued = NULL, full = full_text))
+  # the locations (BEFORE/AFTER, level) that have BREAK rows
+  occupied <- character()
   # BREAK and RBREAK rows
   for (b in spec$breaks) {
     if (b$stmt == "rbreak") {
@@ -254,11 +260,13 @@ report_compute <- function(df, spec, settings) {
       if (!is.null(ol)) "ol",
       if ("summarize" %in% b$opts) "summary",
       if (!is.null(ul)) "ul",
-      if ("skip" %in% b$opts) "skip"
+      if ("skip" %in% b$opts) "skip",
+      if ("page" %in% b$opts) "page"
     )
     if (!length(seq_kinds)) {
       next
     }
+    occupied <- c(occupied, paste(b$where, lvl))
     btext <- NULL
     if ("summarize" %in% b$opts) {
       btext <- lapply(seq_along(items), function(j) {
@@ -291,7 +299,107 @@ report_compute <- function(df, spec, settings) {
       )
     }
   }
-  report_assemble(pieces, items, spec, line)
+  # COMPUTE blocks: their LINE rows at the location of the block, the lines
+  # of COMPUTE BEFORE/AFTER _PAGE_ kept for the pager
+  page_lines <- list(before = NULL, after = NULL)
+  for (cb in spec$computes) {
+    if (!length(cb$lines)) {
+      next
+    }
+    if (is.na(cb$pos)) {
+      txt <- lapply(cb$lines, report_line_eval, items = items, df = df, ord = ord, bg = 1L, BG = 1L)
+      page_lines[[cb$where]] <- list(
+        col = vapply(txt, `[[`, 1L, "col"),
+        text = vapply(txt, `[[`, "", "text")
+      )
+      next
+    }
+    lvl <- if (cb$pos == 0L) 0L else match(cb$pos, keyed)
+    if (paste(cb$where, lvl) %in% occupied) {
+      abort_unsupported(
+        "a COMPUTE block with LINE statements beside BREAK lines at one location",
+        cb$line
+      )
+    }
+    if (lvl == 0L && cb$where == "before" && (spec$headline || spec$headskip)) {
+      abort_unsupported("COMPUTE BEFORE (the report) with HEADLINE or HEADSKIP", cb$line)
+    }
+    bg <- if (lvl == 0L) rep(1L, n) else cumsum(change[[lvl]])
+    BG <- max(bg)
+    bstart <- match(seq_len(BG), bg)
+    bend <- c(bstart[-1L] - 1L, n)
+    anchor <- if (cb$where == "after") gid[bend] else gid[bstart]
+    sub <- if (lvl == 0L) {
+      if (cb$where == "after") 1e6 else -1e6
+    } else if (cb$where == "after") {
+      1 + (length(keyed) + 1L - lvl)
+    } else {
+      -(length(keyed) + 2L - lvl)
+    }
+    for (k in seq_along(cb$lines)) {
+      lt <- report_line_eval(cb$lines[[k]], items, df, ord, bg, BG, bstart)
+      pieces[[length(pieces) + 1L]] <- list(
+        rows = list(
+          kind = rep("text", BG),
+          anchor = anchor,
+          sub = rep(sub, BG),
+          lineno = rep(10L + k, BG),
+          rule = rep(NA_character_, BG),
+          brk = rep("", BG),
+          ltext = lt$text,
+          lcol = rep(lt$col, BG)
+        ),
+        text = NULL,
+        valued = NULL
+      )
+    }
+  }
+  out <- report_assemble(pieces, items, spec, line)
+  attr(out$tables[[1L]], "report")$page_lines <- page_lines
+  out
+}
+
+# The text of one LINE statement `ln` in each of the BG break groups (rows
+# `bg` of the sorted data, group starts `bstart`): list(col, text), `col` the
+# page column of its first pointer (NA: no pointer, the line is centred in
+# the report width), `text` the line from that column on.
+report_line_eval <- function(ln, items, df, ord, bg, BG, bstart = 1L) {
+  aliases <- vapply(items, `[[`, "", "alias")
+  buf <- rep("", BG)
+  col <- NA_integer_
+  for (pt in ln$parts) {
+    if (pt$kind == "at") {
+      have <- nchar(buf[1L])
+      if (pt$col < 1L || pt$col - 1L < have) {
+        abort_unsupported("a LINE pointer to a column already written", ln$line)
+      }
+      if (is.na(col)) {
+        col <- pt$col
+      }
+      buf <- paste0(buf, strrep(" ", pt$col - 1L - have))
+    } else if (pt$kind == "text") {
+      buf <- paste0(buf, pt$text)
+    } else {
+      it <- items[[match(pt$item, aliases)]]
+      v <- if (it$usage == "analysis") {
+        report_cell_stats(as.double(df[[it$var]][ord]), bg, BG, it$stat)
+      } else {
+        df[[it$var]][ord][bstart]
+      }
+      buf <- paste0(buf, sas_format(v, pt$fmt))
+    }
+    if (length(unique(nchar(buf))) > 1L) {
+      abort_unsupported("a LINE statement whose parts differ in width between groups", ln$line)
+    }
+  }
+  if (is.na(col)) {
+    text <- chr_rtrim(buf)
+    if (any(startsWith(text, " "))) {
+      abort_unsupported("a LINE without a pointer whose text starts with a blank", ln$line)
+    }
+    return(list(col = NA_integer_, text = text))
+  }
+  list(col = col, text = chr_rtrim(substring(buf, col)))
 }
 
 # All report rows in output order: one radix order over (anchor, sub,
@@ -309,6 +417,16 @@ report_assemble <- function(pieces, items, spec, line) {
       lapply(seq_along(pieces), function(k) {
         p <- pieces[[k]]
         if (is.null(p$text)) rep("", sizes[k]) else p$text[[j]]
+      }),
+      use.names = FALSE
+    )
+    t[ord]
+  })
+  full <- lapply(seq_len(ni), function(j) {
+    t <- unlist(
+      lapply(seq_along(pieces), function(k) {
+        f <- pieces[[k]]$full[[j]]
+        if (is.null(f)) rep(NA_character_, sizes[k]) else f
       }),
       use.names = FALSE
     )
@@ -334,6 +452,9 @@ report_assemble <- function(pieces, items, spec, line) {
     kind = rows$kind,
     rule = rows$rule,
     text = text,
+    full = full,
+    ltext = rows$ltext %||% rep(NA_character_, nrow(rows)),
+    lcol = rows$lcol %||% rep(NA_integer_, nrow(rows)),
     valued = valued,
     headline = spec$headline,
     headskip = spec$headskip,

@@ -8,6 +8,17 @@
   * DEFINE `CENTER` centres the values and the heading of a column.
   * A character value wider than its column is cut at the column width
     instead of stopping the step.
+  * `COMPUTE BEFORE` / `COMPUTE AFTER` blocks (the report, an ORDER or
+    GROUP item, `_PAGE_`) with `LINE` statements: text, `@n` pointers from
+    the first page column, `n*'text'`, an item or `item.statistic` with a
+    format. A LINE without a pointer is centred over the report.
+  * A report longer than a page is cut into pages: each page repeats the
+    titles, the `COMPUTE BEFORE _PAGE_` lines and the headings, and shows the
+    ORDER values again on its first row; `COMPUTE AFTER _PAGE_` lines sit at
+    the bottom of the page. `BREAK ... / PAGE` starts a new page. The log
+    NOTE gives the range of printed pages.
+* `sas_settings()` has a `footnotes` argument (the session's FOOTNOTE
+  lines in `sas_settings(session)`).
 
 ## sasonr 0.1.1.9031
 

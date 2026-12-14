@@ -121,8 +121,26 @@ layout_report <- function(tb, dest = "listing") {
   hn <- if (is.null(heads)) 0L else max(lengths(heads))
   extra <- c(if (a$headline && hn) "headline", if (a$headskip && hn) "headskip")
   nhead <- hn + length(extra)
+  # BREAK / PAGE rows: a page break before the next row (none at the end)
   kind <- a$kind
+  pg <- kind == "page"
+  page_before <- logical()
+  if (any(pg)) {
+    keep <- which(!pg)
+    page_before <- c(FALSE, pg)[keep]
+    a$kind <- kind[keep]
+    a$rule <- a$rule[keep]
+    a$text <- lapply(a$text, `[`, keep)
+    a$full <- lapply(a$full, `[`, keep)
+    a$ltext <- a$ltext[keep]
+    a$lcol <- a$lcol[keep]
+    a$valued <- a$valued[keep, , drop = FALSE]
+    kind <- a$kind
+  }
   nb <- length(kind)
+  if (!length(page_before)) {
+    page_before <- rep(FALSE, nb)
+  }
   nr <- nhead + nb
   # value texts: one cell per shown column and row; rows of rules and blank
   # lines hold one cell per column too (blank where the rule is absent)
@@ -154,19 +172,55 @@ layout_report <- function(tb, dest = "listing") {
       pieces[[j]] <- as.list(t)
     }
   }
-  bpart <- ifelse(kind == "data", "body", ifelse(kind == "summary", "summary", "line"))
+  bpart <- ifelse(
+    kind == "data",
+    "body",
+    ifelse(kind == "summary", "summary", ifelse(kind == "text", "text", "line"))
+  )
+  # the value an ORDER / GROUP cell shows when its row starts a page
+  page_chr <- vector("list", nc)
+  for (j in seq_len(nc)) {
+    f <- a$full[shown][[j]] %||% rep(NA_character_, nb)
+    f[!(kind == "data" & !nzchar(txt[[j]]) & !is.na(f) & nzchar(f))] <- NA_character_
+    # (a value that would not fit on one line: "\001", fail loud if needed)
+    f[!is.na(f) & (nchar(f) > width[j] | flow[j])] <- "\001"
+    page_chr[[j]] <- f
+  }
+  # the cells of the LINE rows are written below, one per row
+  cell_rows <- which(kind != "text")
+  nb_c <- length(cell_rows)
+  pieces <- lapply(pieces, `[`, cell_rows)
   nl <- unlist(lapply(pieces, lengths), use.names = FALSE)
   body_lines <- unlist(pieces, use.names = FALSE)
   body <- render_cells(
-    r0 = rep(nhead + seq_len(nb), times = nc),
-    c0 = rep(seq_len(nc), each = nb),
-    part = rep(bpart, times = nc),
+    r0 = rep(nhead + cell_rows, times = nc),
+    c0 = rep(seq_len(nc), each = nb_c),
+    part = rep(bpart[cell_rows], times = nc),
     nline = nl,
     value_chr = vapply(unlist(pieces, recursive = FALSE), paste, "", collapse = "\n"),
-    type = rep(ifelse(vapply(its, `[[`, NA, "char"), "char", "num"), each = nb),
-    just = rep(bjust, each = nb),
-    element = ifelse(rep(bpart, times = nc) == "summary", "Total", "Data")
+    type = rep(ifelse(vapply(its, `[[`, NA, "char"), "char", "num"), each = nb_c),
+    just = rep(bjust, each = nb_c),
+    element = ifelse(rep(bpart[cell_rows], times = nc) == "summary", "Total", "Data")
   )
+  body$page_chr <- unlist(lapply(page_chr, `[`, cell_rows), use.names = FALSE)
+  body$lst_col <- NA_integer_
+  # LINE rows: one cell over all columns, `lst_col` the page column of its
+  # text (NA: centred in the report width)
+  trow <- which(kind == "text")
+  if (length(trow)) {
+    tcells <- render_cells(
+      r0 = nhead + trow,
+      c0 = 1L,
+      c1 = nc,
+      part = "text",
+      value_chr = a$ltext[trow],
+      element = "LineContent"
+    )
+    tcells$page_chr <- NA_character_
+    tcells$lst_col <- as.integer(a$lcol[trow])
+    body <- vctrs::vec_rbind(body, tcells)
+    body_lines <- c(body_lines, a$ltext[trow])
+  }
   head_cells <- NULL
   head_lines <- character()
   if (hn) {
@@ -197,14 +251,19 @@ layout_report <- function(tb, dest = "listing") {
       head_lines <- c(head_lines, if (extra[k] == "headline") strrep("-", width) else rep("", nc))
     }
   }
+  if (!is.null(head_cells)) {
+    head_cells$page_chr <- NA_character_
+    head_cells$lst_col <- NA_integer_
+  }
   cells <- vctrs::vec_rbind(head_cells, body)
   rows <- render_rows(
     nr,
     part = c(rep("head", nhead), bpart),
     header = c(rep(TRUE, nhead), rep(FALSE, nb)),
+    page_before = c(rep(FALSE, nhead), page_before),
     listing_only = c(rep(FALSE, hn), rep(TRUE, length(extra)), bpart == "line")
   )
-  new_sasonr_render_table(
+  m <- new_sasonr_render_table(
     nhead = nhead,
     nrowhead = 0L,
     cells = cells,
@@ -214,19 +273,27 @@ layout_report <- function(tb, dest = "listing") {
     split = "none",
     frame = "print"
   )
+  # the LINE rows of COMPUTE BEFORE / AFTER _PAGE_: list(col, text) each
+  m$page_lines <- a$page_lines %||% list()
+  m
 }
 
 # The listing of a PROC REPORT render table: each row a line, each column
 # its `space` blanks and its field.  A HEADLINE rule runs under the headings
-# and the blanks between them.
-report_listing_render <- function(m, ls, ps, line = NULL) {
+# and the blanks between them.  A LINE row (part "text") is its text from
+# page column `lst_col`, or centred in the report width (the columns and the
+# blanks to their left) when `lst_col` is NA.  The lines are then cut into
+# pages (report_pages()); `ntitle` and `nfoot` are the numbers of TITLE and
+# FOOTNOTE lines of the pages (NA: unknown, a report of one page only).
+report_listing_render <- function(m, ls, ps, line = NULL, ntitle = NA, nfoot = NA) {
   cl <- m$cells
   mc <- m$cols
   nc <- nrow(mc)
   nr <- nrow(m$rows)
   w <- mc$lst_width
   sp <- mc$space
-  if (sum(w + sp) > ls) {
+  rw <- sum(w + sp)
+  if (rw > ls) {
     abort_unsupported("a PROC REPORT report wider than the line size", line)
   }
   lines <- render_cell_lines(m)
@@ -237,6 +304,19 @@ report_listing_render <- function(m, ls, ps, line = NULL) {
     j <- rep_len(j, length(t))
     lft <- ifelse(j == "l", 0L, ifelse(j == "c", (wd - n) %/% 2L, wd - n))
     paste0(strrep(" ", lft), t, strrep(" ", wd - n - lft))
+  }
+  # a LINE text placed on the page
+  place <- function(text, col) {
+    n <- nchar(text)
+    cent <- is.na(col)
+    if (any(cent & n > rw)) {
+      abort_unsupported("a LINE text without a pointer wider than the report", line)
+    }
+    col[cent] <- (rw - n[cent]) %/% 2L + 1L
+    if (any(col - 1L + n > ls)) {
+      abort_unsupported("a LINE text beyond the line size", line)
+    }
+    ifelse(nzchar(text), paste0(strrep(" ", col - 1L), text), "")
   }
   hd <- which(cl$part == "head")
   # a body row is as high as its tallest cell (FLOW); its other cells sit on
@@ -254,6 +334,8 @@ report_listing_render <- function(m, ls, ps, line = NULL) {
     l <- c(rep("", h - length(l)), l)
     grid[first[cl$r0[i]:cl$r1[i]], cl$c0[i]] <- pad(l, w[cl$c0[i]], cl$just[i])
   }
+  txt <- which(cl$part == "text")
+  rest <- setdiff(rest, txt)
   rl <- rep(rest, cl$nline[rest])
   sub_i <- sequence(cl$nline[rest]) - 1L
   grid[cbind(first[cl$r0[rl]] + sub_i, cl$c0[rl])] <- pad(
@@ -261,31 +343,193 @@ report_listing_render <- function(m, ls, ps, line = NULL) {
     w[cl$c0[rl]],
     cl$just[rl]
   )
-  blank <- which(!nzchar(grid))
-  grid[blank] <- strrep(" ", w[col(grid)[blank]])
+  # the ORDER / GROUP values a row shows when it starts a page
+  alt <- which(!is.na(cl$page_chr))
+  bad_alt <- cl$r0[alt[cl$page_chr[alt] == "\001"]]
+  alt <- alt[cl$page_chr[alt] != "\001"]
+  grid2 <- grid
+  grid2[cbind(first[cl$r0[alt]], cl$c0[alt])] <- pad(cl$page_chr[alt], w[cl$c0[alt]], cl$just[alt])
   gaps <- matrix(strrep(" ", sp), nout, nc, byrow = TRUE)
-  out <- do.call(paste0, lapply(seq_len(nc), function(j) paste0(gaps[, j], grid[, j])))
+  join <- function(g) {
+    blank <- which(!nzchar(g))
+    g[blank] <- strrep(" ", w[col(g)[blank]])
+    do.call(paste0, lapply(seq_len(nc), function(j) paste0(gaps[, j], g[, j])))
+  }
+  out <- join(grid)
+  out2 <- if (length(alt)) join(grid2) else out
   # HEADLINE: the rule row among the heading rows
   hl <- first[which(m$rows$part == "head" & m$rows$listing_only)]
   hl <- hl[vapply(hl, function(r) all(startsWith(grid[r, ], "-")), NA)]
   if (length(hl)) {
-    out[hl] <- paste0(strrep(" ", sp[1L]), strrep("-", sum(w + sp) - sp[1L]))
+    out[hl] <- paste0(strrep(" ", sp[1L]), strrep("-", rw - sp[1L]))
+  }
+  if (length(txt)) {
+    out[first[cl$r0[txt]]] <- place(unlist(lines[txt], use.names = FALSE), cl$lst_col[txt])
+    out2[first[cl$r0[txt]]] <- out[first[cl$r0[txt]]]
   }
   out <- chr_rtrim(out)
-  if (is.finite(ps) && length(out) + 6L > ps) {
-    abort_unsupported("a PROC REPORT report longer than one page", line)
-  }
-  lst_unit(out)
+  out2 <- chr_rtrim(out2)
+  pl <- m$page_lines %||% list()
+  ph <- if (!is.null(pl$before)) chr_rtrim(place(pl$before$text, pl$before$col)) else character()
+  pf <- if (!is.null(pl$after)) chr_rtrim(place(pl$after$text, pl$after$col)) else character()
+  report_pages(
+    out = out,
+    out2 = out2,
+    first = first,
+    ht = ht,
+    rows = m$rows,
+    nhead = m$grid$nhead,
+    alt_rows = unique(cl$r0[alt]),
+    bad_alt = unique(bad_alt),
+    ph = ph,
+    pf = pf,
+    ps = ps,
+    ntitle = ntitle,
+    nfoot = nfoot,
+    line = line
+  )
 }
 
-listing_base_report <- function(tb, ls, ps = Inf) {
+# The pages of a report (SAS 9.4 Procedures Guide, REPORT procedure):
+# a page holds the lines of COMPUTE BEFORE _PAGE_, the heading rows,
+# as many report rows as fit, and at its bottom the lines of COMPUTE AFTER
+# _PAGE_.  A page has PAGESIZE lines less the TITLE lines and the blank line
+# after them, and less the FOOTNOTE lines and the blank line above them.  A
+# row that does not fit starts the next page; so does the row after the lines
+# of a BREAK with PAGE.  The first data row of a page shows the values of its
+# ORDER and GROUP items again.  Blank lines at the end of a page stay
+# (lst_keep_blank()).  A row of several lines (FLOW) that does not fit moves
+# to the next page whole; a SKIP line that does not fit is left out.
+# Other cases fail loud: a report longer than a page without FOOTNOTE
+# or TITLE lines, a page that starts with a rule line, a page whose first
+# data row would show values again after another row.
+report_pages <- function(
+  out,
+  out2,
+  first,
+  ht,
+  rows,
+  nhead,
+  alt_rows,
+  bad_alt,
+  ph,
+  pf,
+  ps,
+  ntitle,
+  nfoot,
+  line
+) {
+  nr <- length(first)
+  nhl <- if (nhead) sum(ht[seq_len(nhead)]) else 0L
+  head_lines <- out[seq_len(nhl)]
+  body <- if (nhead < nr) seq.int(nhead + 1L, nr) else integer()
+  known <- !is.na(ntitle) && !is.na(nfoot)
+  if (!is.finite(ps)) {
+    if (length(ph) || length(pf)) {
+      abort_unsupported("COMPUTE BEFORE or AFTER _PAGE_ under PAGESIZE=MAX", line)
+    }
+    cap <- Inf
+  } else {
+    if (length(pf) && !isTRUE(nfoot > 0L)) {
+      abort_unsupported("COMPUTE AFTER _PAGE_ on pages without FOOTNOTE lines", line)
+    }
+    # (without FOOTNOTE lines: the margin of the other procedures' pages)
+    frame <- if (known) {
+      (if (ntitle > 0L) ntitle + 1L else 0L) + (if (nfoot > 0L) nfoot + 1L else 3L)
+    } else {
+      6L
+    }
+    cap <- ps - frame - length(ph) - length(pf) - nhl
+  }
+  # each page: the indices of its body rows
+  pages <- list()
+  cur <- integer()
+  used <- 0L
+  for (r in body) {
+    h <- ht[r]
+    brk <- rows$page_before[r] && length(cur)
+    if (!brk && used + h > cap) {
+      if (!known || ntitle == 0L || nfoot == 0L) {
+        abort_unsupported(
+          "a PROC REPORT report longer than one page without TITLE and FOOTNOTE lines",
+          line
+        )
+      }
+      if (!length(cur) || h > cap) {
+        abort_unsupported("a PROC REPORT row taller than a page", line)
+      }
+      # a row of several lines (FLOW) moves to the next page whole; a SKIP
+      # line that does not fit is left out
+      skip <- rows$part[r] == "line" && !nzchar(out[first[r]])
+      pages[[length(pages) + 1L]] <- cur
+      cur <- integer()
+      used <- 0L
+      if (skip) {
+        next
+      }
+      brk <- FALSE
+    }
+    if (brk) {
+      pages[[length(pages) + 1L]] <- cur
+      cur <- integer()
+      used <- 0L
+    }
+    cur <- c(cur, r)
+    used <- used + h
+  }
+  pages[[length(pages) + 1L]] <- cur
+  parts <- vector("list", 2L * length(pages) - 1L)
+  for (k in seq_along(pages)) {
+    pr <- pages[[k]]
+    bl <- character()
+    if (length(pr)) {
+      if (k > 1L && rows$part[pr[1L]] == "line") {
+        abort_unsupported("a PROC REPORT page that starts with a rule or a blank line", line)
+      }
+      dr <- pr[rows$part[pr] == "body"]
+      if (k > 1L && length(dr) && dr[1L] %in% c(alt_rows, bad_alt)) {
+        if (dr[1L] != pr[1L] || dr[1L] %in% bad_alt) {
+          abort_unsupported(
+            "ORDER values shown again on a row that is not the first of its page",
+            line
+          )
+        }
+      }
+      idx <- unlist(lapply(pr, function(r) first[r] + seq_len(ht[r]) - 1L), use.names = FALSE)
+      bl <- out[idx]
+      if (k > 1L && length(dr) && dr[1L] %in% alt_rows) {
+        bl[1L] <- out2[first[dr[1L]]]
+      }
+    }
+    pg <- c(ph, head_lines, bl)
+    if (length(pf)) {
+      pg <- c(pg, rep("", cap - sum(ht[pr])), pf)
+    }
+    parts[[2L * k - 1L]] <- lst_unit(lst_keep_trailing_blanks(pg))
+    if (k < length(pages)) {
+      parts[[2L * k]] <- lst_page_break()
+    }
+  }
+  do.call(lst_c, parts)
+}
+
+listing_base_report <- function(tb, ls, ps = Inf, ntitle = NA, nfoot = NA) {
   a <- attr(tb, "report", exact = TRUE)
-  report_listing_render(layout_report(tb, "listing"), ls, ps %||% Inf, a$line)
+  report_listing_render(layout_report(tb, "listing"), ls, ps %||% Inf, a$line, ntitle, nfoot)
 }
 
 report_listing_tables <- function(tables, settings) {
+  titles <- settings$titles %||% character()
+  foot <- settings$footnotes
   do.call(
     lst_c,
-    lapply(tables, listing_base_report, ls = settings$linesize, ps = settings$pagesize)
+    lapply(
+      tables,
+      listing_base_report,
+      ls = settings$linesize,
+      ps = settings$pagesize,
+      ntitle = length(titles),
+      nfoot = if (is.null(foot)) NA_integer_ else length(foot)
+    )
   )
 }
