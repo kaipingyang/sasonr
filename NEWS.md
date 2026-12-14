@@ -9,9 +9,11 @@
 * Match-merges (`MERGE` with `BY`) of data sets with many variables are
   faster: the rows each variable takes are worked out once for all variables
   that come from the same data sets.
+
 * Under a finite `OPTIONS PAGESIZE=` (with NODATE NONUMBER) the log is now
   broken into pages like a batch log: each page holds PAGESIZE lines and
-  starts with the page header `The SAS System`. The lines of a batch log that
+  starts with the page header line `The sasonr System` after a form feed,
+  and a blank line. The lines of a batch log that
   sasonr's log does not show (the timing lines of each step, the NOTE about printed
   pages) count. `options(sasonr.log_start_lines =)` gives the lines of the
   first page before the program (default 0). Before, a log longer than one

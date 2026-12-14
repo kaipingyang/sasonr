@@ -1,7 +1,8 @@
 # The pages of the log under a finite PAGESIZE= (SAS 9.4 System Options,
 # PAGESIZE=): a batch log is written in pages of PAGESIZE lines, each new page
-# starting with a page header.  Under NODATE NONUMBER the header is the line
-# "The SAS System" after a form feed and one blank line.
+# starting with a page header.  Under NODATE NONUMBER the header is a line
+# with the default title after a form feed, then one blank line; sasonr's
+# default title there is "The sasonr System".
 #
 # The page breaks depend on every line of the batch log, also the lines sasonr's log
 # does not show: the lines of the session start before the program (the
@@ -235,7 +236,7 @@ log_page_items <- function(items, plan, steps) {
     },
     1L
   )
-  header <- function(extra = 0L) c("\fThe SAS System", "", rep("", extra))
+  header <- function(extra = 0L) c("\fThe sasonr System", "", rep("", extra))
   out <- vector("list", 2L * length(items) + length(run_steps) + 1L)
   n <- 0L
   put <- function(it) {
