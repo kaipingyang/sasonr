@@ -4,7 +4,7 @@
   condition now filters its table before the join where this keeps the order
   of the rows, and a join that ORDER BY or GROUP BY reads again is computed
   once per query. A self-join of a 60 000-row table filtered to one parameter
-  went from about 9 s to well under a second.
+  went from about 9 s to about 2 s.
 
 * PROC REPORT runs under `OPTIONS MISSING=`: the ordinary missing value of a
   numeric item prints as the MISSING= character (a blank for `MISSING=' '`),
