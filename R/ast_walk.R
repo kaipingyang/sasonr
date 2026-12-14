@@ -84,6 +84,25 @@ ast_set <- function(e, name, v) {
   e
 }
 
+# The `field` element (`y[[field]]`) of `x` and of every list nested in it,
+# NULL where a list has none; in no particular order.  The tree is taken one
+# level at a time, each level with a few vectorised calls, instead of one R
+# call per node as list_walk() makes (a step of a few hundred statements has
+# tens of thousands of nodes).
+list_field_values <- function(x, field) {
+  if (!is.list(x)) {
+    return(list())
+  }
+  out <- list()
+  nodes <- list(x)
+  while (length(nodes)) {
+    out[[length(out) + 1L]] <- lapply(nodes, function(y) y[[field]])
+    kids <- unlist(lapply(nodes, unclass), recursive = FALSE, use.names = FALSE)
+    nodes <- kids[vapply(kids, is.list, NA)]
+  }
+  unlist(out, recursive = FALSE, use.names = FALSE)
+}
+
 # Calls f(y) for `x` and every list nested in it, in pre-order (a list before
 # the lists inside it, those in their order), on an explicit stack.
 list_walk <- function(x, f) {

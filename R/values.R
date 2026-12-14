@@ -432,8 +432,47 @@ sas_true <- function(x) {
       return(TRUE)
     }
   }
+  truth(x, substitute(x))
+}
+
+# Calls whose value is 0 or 1 (never missing, never a subnormal number): the
+# comparisons and logic operators.  Their operands were checked inside them.
+true01_calls <- c(
+  "sas_eq",
+  "sas_ne",
+  "sas_lt",
+  "sas_le",
+  "sas_gt",
+  "sas_ge",
+  "sas_in",
+  "sas_between",
+  "sas_and",
+  "sas_or",
+  "sas_not",
+  "sas_true",
+  "sas_f_missing",
+  "sas_rt_chain",
+  "sas_rt_and_sc",
+  "sas_rt_or_sc"
+)
+
+# Whether the expression `e` (unevaluated) is a call of true01_calls, also
+# the body of a function `function(.i) <call>` (the masked form).
+is_true01_expr <- function(e) {
+  if (is.function(e)) {
+    e <- body(e)
+  }
+  is.call(e) && is.symbol(e[[1]]) && as.character(e[[1]]) %in% true01_calls
+}
+
+# The truth value of `x`, a vector; `e`: the expression that gave it (its
+# subnormal scan is skipped for a value of 0 or 1 by construction).
+truth <- function(x, e = NULL) {
   if (is.logical(x)) {
     return(!is.na(x) & x)
+  }
+  if (is.double(x) && !is.object(x) && is_true01_expr(e)) {
+    return(!is.na(x) & x != 0)
   }
   if (is.character(x)) {
     abort_unsupported_construct("character value used as a condition")
@@ -449,15 +488,28 @@ sas_true <- function(x) {
 
 #' @rdname sas_true
 #' @export
-sas_not <- function(x) as.numeric(!sas_true(x))
+sas_not <- function(x) as.numeric(!truth1(x, substitute(x)))
 
 #' @rdname sas_true
 #' @export
-sas_and <- function(x, y) as.numeric(sas_true(x) & sas_true(y))
+sas_and <- function(x, y) as.numeric(truth1(x, substitute(x)) & truth1(y, substitute(y)))
 
 #' @rdname sas_true
 #' @export
-sas_or <- function(x, y) as.numeric(sas_true(x) | sas_true(y))
+sas_or <- function(x, y) as.numeric(truth1(x, substitute(x)) | truth1(y, substitute(y)))
+
+# sas_true() of `x` given the expression `e` that gave it.
+truth1 <- function(x, e) {
+  if (is.double(x) && length(x) == 1L && is.null(attributes(x)) && !is.na(x)) {
+    if (x == 0) {
+      return(FALSE)
+    }
+    if (abs(x) >= sas_double_min) {
+      return(TRUE)
+    }
+  }
+  truth(x, e)
+}
 
 # Arithmetic ---------------------------------------------------------------------
 

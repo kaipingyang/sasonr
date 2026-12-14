@@ -259,6 +259,11 @@ ide_markers_show <- function(diag, caps = ide_caps()) {
 # Whether the printed log gets links: the hyperlinks feature, and only where
 # the Markers pane is not used, unless the links are asked for with TRUE.
 ide_links_on <- function(caps = ide_caps()) {
+  # outside an interactive session no probe is needed: the settings are
+  # still checked, as with the probed capabilities
+  if (missing(caps) && !ide_probe(ide_interactive())) {
+    return(ide_feature_on("hyperlinks", list(interactive = FALSE)))
+  }
   if (!ide_feature_on("hyperlinks", caps)) {
     return(FALSE)
   }
