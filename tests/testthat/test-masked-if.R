@@ -197,10 +197,14 @@ data b; set a; if x > 0 then do; z = 1 / x; if x > 1 then y = lag(x) / x; end; r
   expect_identical(r$work, rows$work)
   expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
   # the vectorised code (the missing LAG value of the fallback re-runs this
-  # run row by row): the inner guard includes the outer one
+  # run row by row): the inner guard is evaluated on the outer guard's rows
   tr <- sas_translate(code)
   txt <- tr$steps[[length(tr$steps)]]$code
-  expect_match(txt, ".g2 = .g1 & sas_true(sas_gt(x, 1))", fixed = TRUE)
+  expect_match(
+    txt,
+    "\\.g2 = sas_rt_if\\(\\s*FALSE,\\s*\\(function\\(\\.i\\) sas_true\\(sas_gt\\(x\\[\\.i\\], 1\\)\\)\\),\\s*TRUE,\\s*\\.run = \\.g1",
+    perl = TRUE
+  )
   expect_match(txt, "y = dplyr::if_else\\(\\s*\\.g2,", perl = TRUE)
   expect_identical(r$work$b$y, c(NA, NA, NA, NA, 0.5, 4 / 3))
 })
