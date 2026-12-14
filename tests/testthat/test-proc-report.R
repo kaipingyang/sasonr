@@ -204,6 +204,63 @@ test_that("the layout is a valid render model with listing-only rule rows", {
   )
 })
 
+report_miss_data <- "data a; input o v $; datalines;
+2 b
+. m1
+-1 n
+.A sa
+._ su
+1 a
+;
+run;"
+
+test_that("MISSING keeps numeric ORDER rows; ORDER=FORMATTED sorts the BEST12. text", {
+  r <- report_run(paste(
+    report_miss_data,
+    "proc report data=a nowd missing; column o v; define o / order; define v / display; run;"
+  ))
+  expect_equal(
+    trimws(report_lines(r)[-1]),
+    c(".  m1", "1  a", "2  b", "A  sa", "_  su", "-1  n")
+  )
+})
+
+test_that("ORDER=INTERNAL puts ._ . .A before the numbers; no MISSING drops them", {
+  r <- report_run(paste(
+    report_miss_data,
+    "proc report data=a nowd missing; column o v; define o / order order=internal;",
+    "define v / display; run;"
+  ))
+  expect_equal(
+    trimws(report_lines(r)[-1]),
+    c("_  su", ".  m1", "A  sa", "-1  n", "1  a", "2  b")
+  )
+  r <- report_run(paste(
+    report_miss_data,
+    "proc report data=a nowd; column o v; define o / order; define v / display; run;"
+  ))
+  expect_equal(trimws(report_lines(r)[-1]), c("1  a", "2  b", "-1  n"))
+})
+
+test_that("OPTIONS MISSING= writes the ordinary missing value; w.d keeps its column", {
+  r <- report_run(paste(
+    "options missing='*';",
+    "data a; input k y; datalines;\n1 .\n2 2\n3 .A\n;\nrun;",
+    "proc report data=a nowd; column k y; define k / display; define y / display format=5.1; run;"
+  ))
+  expect_equal(
+    report_lines(r)[-1],
+    c("          1     *", "          2    2.0", "          3     A")
+  )
+  r <- report_run(paste(
+    "options missing=' ';",
+    "data a; length t $8; input o t $ n; datalines;\n1 h .\n. b 3\n;\nrun;",
+    "proc report data=a nowd missing; column o t n; define o / order; define t / display;",
+    "define n / display; run;"
+  ))
+  expect_equal(trimws(report_lines(r)[-1]), c("b                 3", "1  h"))
+})
+
 test_that("outside R1 fails loud", {
   bad <- c(
     "column region, amount;",

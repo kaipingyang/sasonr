@@ -52,7 +52,9 @@ report_value_text <- function(x, it) {
     }
     return(chr_rtrim(t))
   }
-  trimws(t)
+  # a formatted value keeps the blanks its format writes on the right (a
+  # missing value of a w.d format sits in the decimal point column)
+  if (is.null(it$fmt)) trimws(t) else sub("^ +", "", t)
 }
 
 # The sort key of an ORDER / GROUP item over the rows: integer ranks of its
@@ -81,14 +83,24 @@ report_item_rank <- function(x, text, it) {
       match(ku, sort(ku, method = "radix"))
     },
     internal = {
-      if (length(unique(x)) != length(u)) {
+      # numbers: the missing values first (._ < . < .A < ... < .Z), then the
+      # values; the missing value codes tell .A-.Z and ._ apart
+      code <- if (it$char) NULL else sas_miss_code(x)
+      key <- if (it$char) x else data.frame(code = code, x = x)
+      if (vctrs::vec_unique_count(key) != length(u)) {
         abort_unsupported(
           "ORDER=INTERNAL with several internal values of one formatted value",
           it$line
         )
       }
-      xu <- x[first]
-      match(xu, sort(xu, method = "radix"))
+      if (it$char) {
+        xu <- x[first]
+        match(xu, sort(xu, method = "radix"))
+      } else {
+        cu <- code[first]
+        o <- order(is.na(cu), cu, x[first], method = "radix")
+        match(seq_along(u), o)
+      }
     },
     data = seq_along(u),
     freq = {
@@ -116,16 +128,12 @@ report_compute <- function(df, spec, settings) {
   }
   usage <- vapply(items, `[[`, "", "usage")
   keyed <- which(usage %in% c("order", "group"))
-  # rows with a missing ORDER / GROUP value are left out unless MISSING
+  # rows with a missing ORDER / GROUP value (blank, or any of ., .A-.Z, ._)
+  # are left out unless MISSING
   keep <- rep(TRUE, nrow(df))
   for (j in keyed) {
-    x <- df[[items[[j]]$var]]
-    if (!items[[j]]$char) {
-      if (anyNA(x)) {
-        abort_unsupported("a missing value of a numeric ORDER or GROUP item", items[[j]]$line)
-      }
-    } else if (!items[[j]]$missing) {
-      keep <- keep & nzchar(chr_rtrim(x))
+    if (!items[[j]]$missing) {
+      keep <- keep & !sas_is_missing(df[[items[[j]]$var]])
     }
   }
   df <- df[keep, , drop = FALSE]

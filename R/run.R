@@ -2494,8 +2494,9 @@ engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) 
 }
 
 # The procedures whose listing under OPTIONS MISSING= is implemented: their
-# missing values are written by the format engine (miss_text()).
-missing_opt_procs <- c("print", "sql", "contents")
+# missing values are written by the format engine (miss_text()).  PROC REPORT
+# orders an ORDER / GROUP item by that text too (ORDER=FORMATTED).
+missing_opt_procs <- c("print", "sql", "contents", "report")
 
 # FOOTNOTE lines at the bottom of each page: the page (the lines after its
 # page mark) is filled with blank lines to PAGESIZE lines (MAX: 32767), the

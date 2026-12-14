@@ -387,9 +387,6 @@ report_step_spec <- function(step, meta, last) {
     if (it$usage == "analysis") {
       proc_stat_check("MEANS", it$stat, it$line)
     }
-    if (it$usage %in% c("order", "group") && !it$char && it$missing) {
-      abort_unsupported("MISSING on a numeric ORDER or GROUP item in PROC REPORT", it$line)
-    }
   }
   breaks <- Filter(function(s) s$stmt %in% c("break", "rbreak"), step$stmts)
   aliases <- vapply(items, `[[`, "", "alias")
