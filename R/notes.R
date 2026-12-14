@@ -372,9 +372,48 @@ where_fold_signs <- function(x) {
   x
 }
 
+# A WHERE expression as its NOTE shows it: NOT of AND / OR is moved inward
+# (not (a>0 and b>0) is shown "(a<=0) or (b<=0)"), NOT of an ordering
+# comparison becomes the opposite comparison.  Other operands of such a NOT
+# are not covered (fail loud).
+where_push_not <- function(x) {
+  if (!is.list(x) || is.null(x$node)) {
+    return(x)
+  }
+  neg <- function(y) {
+    flip <- c("<" = ">=", ">" = "<=", "<=" = ">", ">=" = "<")
+    if (identical(y$node, "binary") && y$op %in% c("and", "or")) {
+      y$op <- if (y$op == "and") "or" else "and"
+      y$lhs <- neg(y$lhs)
+      y$rhs <- neg(y$rhs)
+      return(y)
+    }
+    if (identical(y$node, "compare") && y$op %in% names(flip) && !isTRUE(y$colon)) {
+      y$op <- flip[[y$op]]
+      return(y)
+    }
+    if (y$node %in% c("call", "var")) {
+      return(list(node = "unary", op = "not", arg = y))
+    }
+    abort_unsupported("the WHERE note of NOT applied to this kind of operand")
+  }
+  if (identical(x$node, "unary") && identical(x$op, "not")) {
+    a <- x$arg
+    if (identical(a$node, "binary") && a$op %in% c("and", "or")) {
+      return(where_push_not(neg(a)))
+    }
+    x$arg <- where_push_not(a)
+    return(x)
+  }
+  for (nm in c("lhs", "rhs", "arg")) {
+    if (!is.null(x[[nm]])) x[[nm]] <- where_push_not(x[[nm]])
+  }
+  x
+}
+
 # The text of a WHERE expression (for the "WHERE ...;" line of a NOTE).
 where_text <- function(e) {
-  e <- where_fold_signs(e)
+  e <- where_push_not(where_fold_signs(e))
   w <- function(x, top = FALSE) {
     switch(
       x$node,
@@ -385,14 +424,24 @@ where_text <- function(e) {
       unary = if (x$op == "not") paste0("not ", w(x$arg)) else paste0(x$op, w(x$arg)),
       binary = {
         if (x$op %in% c("and", "or")) {
-          wrap <- function(y) {
-            if (y$node %in% c("compare", "binary") && !y$node %in% c("var")) {
+          # every operand that is a comparison, a NOT or another AND/OR is
+          # parenthesised; a left operand with the same operator is not
+          # ("(a>0) and (not MISSING(b)) and (c>0)")
+          wrap <- function(y, left) {
+            same <- left && identical(y$node, "binary") && identical(y$op, x$op)
+            if (same) {
+              w(y)
+            } else if (
+              y$node %in%
+                c("compare", "binary") ||
+                (identical(y$node, "unary") && identical(y$op, "not"))
+            ) {
               paste0("(", w(y), ")")
             } else {
               w(y)
             }
           }
-          paste(wrap(x$lhs), x$op, wrap(x$rhs))
+          paste(wrap(x$lhs, TRUE), x$op, wrap(x$rhs, FALSE))
         } else {
           # the MIN and MAX operators are written >< and <>
           paste0(w(x$lhs), switch(x$op, min = "><", max = "<>", x$op), w(x$rhs))
