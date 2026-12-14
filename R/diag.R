@@ -22,6 +22,9 @@ rt_reset <- function(rt = rt_diag()) {
   rt$errors_full <- FALSE
   log_places_reset(rt)
   rt$mv_rerun <- FALSE
+  # the iterations of the step's one reader (rerun_rows.R; `rt$row_keep`, the
+  # rows the engine runs again, is set around a run and not reset here)
+  rt$row_n <- NULL
   rt$reads <- list()
   # buffer WARNINGs written per CAT function call (cat_overflow_log())
   rt$cat_warn <- list()
@@ -65,7 +68,12 @@ fn_sink_engine <- function() {
       invisible()
     },
     approx = log_approx_add,
-    errors_full = function() isTRUE(rt_diag()$errors_full),
+    # (also while the engine searches for the rows with a data error:
+    # rerun_rows.R)
+    errors_full = function() {
+      rt <- rt_diag()
+      isTRUE(rt$errors_full) || isTRUE(rt$row_probe)
+    },
     state = rt_diag,
     state_new = new_rt_state,
     bind = function(st) {

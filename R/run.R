@@ -1169,6 +1169,8 @@ engine_exec_steps <- function(eng, text, line) {
     }
     # the step runs its declared-input form, as its script does (the record
     # keeps the translation's own code)
+    # (the translation's own code: re-running the rows with a data error)
+    tr_plain <- tr
     if (!is.null(form_exprs)) {
       tr$exprs <- form_exprs
       tr$form <- TRUE
@@ -1205,6 +1207,11 @@ engine_exec_steps <- function(eng, text, line) {
     if (branch || (rerun_ok && (rt$err || isTRUE(rt$mv_rerun)))) {
       # A data error in vectorised code: re-run the step row by row (L3) so
       # that _ERROR_, the NOTEs and the PDV dump follow the row-by-row execution.
+      # In an L1 step only the rows with an error are re-run (rerun_rows.R).
+      # (the declared-input form flags a data error as a missing-value count
+      # it cannot place: the rows are searched with the translation's code)
+      form_run <- !is.null(form_exprs)
+      rows_ok <- !branch && (form_run || !isTRUE(rt$mv_rerun))
       rt$prx <- list()
       rt$prx_site <- list()
       tr <- translate_step(step, lib_step_meta(eng$session, step), "L3")
@@ -1219,9 +1226,14 @@ engine_exec_steps <- function(eng, text, line) {
       eng$steps[[length(eng$steps)]] <- tr
       eng$script[[node]]$tr <- tr
       eng$script[[node]]$rerun <- TRUE
-      env <- tryCatch(engine_eval(eng, tr, stage = FALSE), sasonr_step_exception = function(e) {
-        engine_step_exception(eng, step, tr, e)
-      })
+      env <- if (rows_ok) rerun_rows(eng, tr_plain, tr, known = !form_run)
+      if (is.null(env)) {
+        rt$prx <- list()
+        rt$prx_site <- list()
+        env <- tryCatch(engine_eval(eng, tr, stage = FALSE), sasonr_step_exception = function(e) {
+          engine_step_exception(eng, step, tr, e)
+        })
+      }
       if (!is.environment(env)) next
     } else if (vec) {
       for (nm in tr$outputs) {

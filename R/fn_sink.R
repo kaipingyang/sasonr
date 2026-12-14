@@ -147,6 +147,11 @@ note_invalid_rows <- function(fname, argn, .at, cols) {
   if (!k) {
     return(invisible())
   }
+  if (.fn_sink$errors_full()) {
+    # the NOTEs would be discarded (note_invalid_arg())
+    .fn_sink$place("math.failed", at = .at, n = k)
+    return(.fn_sink$error())
+  }
   vals <- lapply(cols, function(v) {
     # each distinct value written once
     if (is.character(v)) {

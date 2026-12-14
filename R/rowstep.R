@@ -84,6 +84,10 @@ sas_rt_step_state <- function(
   st$compile <- rows >= fast_rows
   st$rows <- rows
   st$n <- 0L
+  # the iterations the engine runs again (rerun_rows.R): `_N_` of each, then
+  # of the iteration that meets the end of the input
+  keep <- .active$rt$row_keep
+  st$n_map <- if (!is.null(keep)) c(keep, .active$rt$row_n + 1L)
   st$dump <- dump
   st
 }
@@ -324,7 +328,8 @@ sas_rt_iter_begin <- function(st, ...) {
   if (length(st$reset)) {
     list2env(st$reset, envir = pdv)
   }
-  pdv$`_n_` <- n
+  map <- st$n_map
+  pdv$`_n_` <- if (is.null(map) || n > length(map)) n else map[[n]]
   pdv$`_error_` <- 0
   "ok"
 }

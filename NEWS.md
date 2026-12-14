@@ -1,5 +1,15 @@
 # sasonr (development version)
 
+* DATA step speed: when a data error (an invalid argument, a division by
+  zero, invalid data for INPUT) stops the vectorised run of a step that keeps
+  no values across rows, only the rows with the error are run again row by
+  row; the other rows keep their vectorised values. The log (the NOTEs, the
+  PDV dumps, `_ERROR_`, the ERRORS= limit, the "Missing values" counts) and
+  the data sets are those of the row-by-row run of the whole step. A step of
+  100 000 rows with one bad row runs in about 2 s instead of about 24 s.
+  Steps that write PUT lines, read `_N_`, drop rows (a subsetting IF,
+  DELETE) or have errors on many rows still run row by row as a whole.
+
 * PROC REPORT:
   * DEFINE `FLOW` wraps a character value in its column: at the last blank
     that fits, at the SPLIT= character, or after WIDTH characters when a word

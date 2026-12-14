@@ -227,6 +227,12 @@ sas_rt_note_read <- function(df, name, where = NULL) {
       nvar = sum(names(df) != ".obs")
     )
   )
+  # the iterations of the step (rerun_rows.R): all of them, or the rows the
+  # engine runs again
+  rt$row_n <- nrow(df)
+  if (!is.null(rt$row_keep)) {
+    df <- vctrs::vec_slice(df, rt$row_keep)
+  }
   df
 }
 
