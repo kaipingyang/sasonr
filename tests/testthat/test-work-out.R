@@ -137,3 +137,39 @@ test_that("the result of a submission costs no more with more WORK members", {
   # 200 times the members: the one step is not 200 times dearer
   expect_lt(t_many, max(t_few, 0.02) * 4)
 })
+
+test_that("a kept result form never answers for another data frame after gc()", {
+  # the kept entry holds the stored data frame, so its address cannot be
+  # given to a new one while the entry exists
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run("data a; length c $8; do i = 1 to 40; c = 'old'; output; end; run;", session = s)
+  for (k in 1:5) {
+    code <- paste0(
+      "data a; set a; c = 'v",
+      k,
+      "'; run;",
+      "proc sql; create table b as select c from a; quit;",
+      "proc datasets lib=work nolist; delete b; quit;",
+      "data b; set a; c = 'w",
+      k,
+      "'; run;"
+    )
+    gc(full = TRUE)
+    r <- sas_run(code, session = s)
+    gc(full = TRUE)
+    stored <- mget(c("a", "b"), envir = s$work)
+    expect_identical(unique(r$work$a$c), paste0("v", k))
+    expect_identical(unique(r$work$b$c), paste0("w", k))
+    for (nm in c("a", "b")) {
+      expect_identical(
+        unname(as.list(r$work[[nm]])),
+        unname(as.list(chr_rtrim_cols(stored[[nm]])))
+      )
+      expect_identical(
+        rlang::obj_address(s$work_res[[nm]]$df),
+        rlang::obj_address(stored[[nm]])
+      )
+    }
+  }
+})

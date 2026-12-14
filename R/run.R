@@ -103,8 +103,10 @@ work_out_sweep <- function(session, budget = 8L, wo = session$work_out) {
 # The result form is kept with the stored data frame it was made from
 # (session$work_res): a later submission that left the member alone (the same
 # data frame) takes it again, so a submission trims only the members it
-# created or replaced, not all of WORK.  The kept data frame cannot change in
-# place (the reference held here makes any change a copy).
+# created or replaced, not all of WORK.  The entry holds the stored data
+# frame itself, so its address cannot be reused by another object while the
+# entry exists (an address match is the same object), and the data frame
+# cannot change in place (the reference held here makes any change a copy).
 work_out_member <- function(session, name, d) {
   r <- session$work_res[[name]]
   if (!is.null(r) && identical(rlang::obj_address(r$df), rlang::obj_address(d))) {
