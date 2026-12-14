@@ -127,7 +127,12 @@ chr_rtrim <- function(x) {
   if (is.null(d)) {
     return(sub(" +$", "", x))
   }
-  chr_distinct_map(d, sub(" +$", "", d$u))
+  t <- sub(" +$", "", d$u)
+  # no distinct value has trailing blanks: the vector as it is (no spreading)
+  if (identical(t, d$u)) {
+    return(x)
+  }
+  chr_distinct_map(d, t)
 }
 
 # The distinct values of a plain character vector (no attributes) whose
@@ -176,8 +181,22 @@ chr_rtrim_cols <- function(df) {
 # blank is below the blank, else 03x; the value ends with blank 02x (the
 # blanks that pad it).  A key is twice as long as its value plus two bytes;
 # three vectorised substitutions, linear in the total length.  NA stays NA.
+# A padded column repeats few values: the keys are made once per distinct
+# value (chr_distinct()) and spread to all values.
 chr_order_key <- function(x) {
-  x <- chr_rtrim(x)
+  d <- chr_distinct(x)
+  if (!is.null(d)) {
+    k <- chr_order_key_trimmed(sub(" +$", "", d$u))
+    if (identical(k, d$u)) {
+      return(x)
+    }
+    return(chr_distinct_map(d, k))
+  }
+  chr_order_key_trimmed(chr_rtrim(x))
+}
+
+# chr_order_key() of values without their trailing blanks.
+chr_order_key_trimmed <- function(x) {
   if (!any(grepl("[\001-\037]", x, useBytes = TRUE))) {
     return(x)
   }
@@ -2842,7 +2861,13 @@ key_change <- function(...) {
   chg[1] <- TRUE
   if (n > 1) {
     for (v in keys) {
-      chg[-1] <- chg[-1] | !same_value(v[-1], v[-n])
+      # a character key is trimmed once (not once for each shifted copy)
+      if (is.character(v)) {
+        v <- chr_rtrim(v)
+        chg[-1] <- chg[-1] | v[-1] != v[-n]
+      } else {
+        chg[-1] <- chg[-1] | !same_value(v[-1], v[-n])
+      }
     }
   }
   chg
