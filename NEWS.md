@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9023
+
 * PROC REPORT: column headings with more than one line (split at `SPLIT=` or
   broken at the column width) now print each line of each heading. Before,
   every heading line repeated one segment and the headings of other columns
