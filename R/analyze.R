@@ -2277,6 +2277,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
   # literal assignments before the read run right after it in the vectorised
   # form (see before_read_move()); kept only when that makes the step L1/L2
   mv <- before_read_move(an)$stmts
+  lv <- NULL
   if (!is.null(mv)) {
     an2 <- an
     an2$stmts <- mv
@@ -2291,9 +2292,12 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
       an$skip_top <- cls$skip_top
       an$output_pattern <- cls$output_pattern
       an$carry_plan <- cls$carry_plan
+      # (the plans set above are not read by the lowering, the facts or the
+      # level: the level of the moved form stands)
+      lv <- lv2
     }
   }
-  lv <- dsir_level(dsir_facts(dsir_lower(an), an), an)
+  lv <- lv %||% dsir_level(dsir_facts(dsir_lower(an), an), an)
   # a DOW loop (do until (last.g); set; by; ...; end;) as the flat step of
   # dow_flatten(), and small DO loops with constant bounds unrolled
   # (unroll_loops()): each kept only when it makes the step L1/L2

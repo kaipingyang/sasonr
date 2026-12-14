@@ -124,7 +124,11 @@ lex_tokens <- function(text, first_line = 1L) {
   digit_end <- run_end(is_digit(cp))
   # blanks are skipped a run at a time; a block comment ends at the first
   # `*/` after its `/*` (one R step per run or comment, not per character)
-  space_end <- run_end(is_space(cp))
+  # the class of every character, looked up by position in the loop below
+  sp_at <- is_space(cp)
+  al_at <- is_alpha(cp)
+  dg_at <- is_digit(cp)
+  space_end <- run_end(sp_at)
   comment_close <- which(cp[-n] == 42L & cp[-1L] == 47L)
   skip_name <- function(k) if (k <= n) name_end[k] else k
   skip_digits <- function(k) if (k <= n) digit_end[k] else k
@@ -150,7 +154,7 @@ lex_tokens <- function(text, first_line = 1L) {
     values[ntok] <<- value
     lines[ntok] <<- if (pos <= n) line_of[pos] else line_of[n]
     cols[ntok] <<- if (pos <= n) col_of[pos] else col_of[n]
-    stmt_start <<- type %in% c("semi", "datalines_end")
+    stmt_start <<- type == "semi" || type == "datalines_end"
   }
 
   value_position <- function() {
@@ -272,7 +276,7 @@ lex_tokens <- function(text, first_line = 1L) {
     c <- cp[i]
     nx <- at(i + 1L)
 
-    if (is_space(c)) {
+    if (sp_at[i]) {
       i <- space_end[i]
       next
     }
@@ -336,7 +340,7 @@ lex_tokens <- function(text, first_line = 1L) {
       next
     }
     # Names (keywords are names too)
-    if (is_alpha(c)) {
+    if (al_at[i]) {
       was_stmt_start <- stmt_start
       k <- i
       k <- skip_name(k)
@@ -357,7 +361,7 @@ lex_tokens <- function(text, first_line = 1L) {
       next
     }
     # Hexadecimal numeric constants: a digit, hexadecimal digits, then X (0FX = 15)
-    if (is_digit(c)) {
+    if (dg_at[i]) {
       is_hex <- function(c) is_digit(c) | (c >= 65L & c <= 70L) | (c >= 97L & c <= 102L)
       k <- i
       while (k <= n && is_hex(cp[k])) {
@@ -378,7 +382,7 @@ lex_tokens <- function(text, first_line = 1L) {
       }
     }
     # Numbers: 12, 1.5, .5, 1e3, 10.
-    if (is_digit(c) || (c == 46L && is_digit(nx))) {
+    if (dg_at[i] || (c == 46L && is_digit(nx))) {
       k <- i
       k <- skip_digits(k)
       if (at(k) == 46L) {
