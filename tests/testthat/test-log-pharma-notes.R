@@ -51,6 +51,35 @@ test_that("PROC REPORT: the NOTE on the page it printed, numbered over the sessi
   expect_match(r$log[i - 1L], "^NOTE: There were 2 observations read")
 })
 
+test_that("every procedure that printed pages writes the printed-page NOTE once, at its end", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- paste(
+    "options nocenter; data h; input g $ x; datalines;\na 1\nb 2\n;\nrun;",
+    "proc print data=h; run;",
+    "proc freq data=h noprint; tables g / out=f; run;",
+    "proc sql; select * from h; select g from h; quit;",
+    "ods listing close; proc print data=h; run; ods listing;",
+    "proc means data=h n; var x; run;",
+    "proc sql; select x from h;",
+    "proc print data=h; run;"
+  )
+  r <- sas_run(code)
+  pp <- grep("printed page", r$log, value = TRUE)
+  expect_equal(
+    pp,
+    c(
+      "NOTE: The PROCEDURE PRINT printed page 1.",
+      "NOTE: The PROCEDURE SQL printed pages 2-3.",
+      "NOTE: The PROCEDURE MEANS printed page 4.",
+      "NOTE: The PROCEDURE SQL printed page 5.",
+      "NOTE: The PROCEDURE PRINT printed page 6."
+    )
+  )
+  # after the step's other NOTEs
+  i <- which(r$log == pp[1L])
+  expect_match(r$log[i - 1L], "^NOTE: There were 2 observations read")
+})
+
 test_that("PROC REPORT: a heading piece after the split character loses one leading blank", {
   r <- sas_run(paste(
     "options nocenter; data h; input g $; datalines;\nab\n;\nrun;",

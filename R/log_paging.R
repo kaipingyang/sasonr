@@ -60,7 +60,7 @@ log_page_options <- function(eng, line) {
 }
 
 # The log shows the NOTE "The PROCEDURE ... printed page" of this step
-# (PROC REPORT): its line is a line of the log, not a hidden one.
+# (log_printed_note()): its line is a line of the log, not a hidden one.
 log_page_listing_shown <- function(eng) {
   env_append(eng, "page_listing_shown", eng$step_no %||% 0L)
 }

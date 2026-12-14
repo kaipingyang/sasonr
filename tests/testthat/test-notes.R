@@ -209,6 +209,7 @@ test_that("OPTIONS NONOTES and sasonr.step_notes = FALSE keep the WARNINGs and E
       "NOTE: The data set WORK.A has 1 observations and 1 variables.",
       "WARNING: NDec value is inappropriate, BEST format will be used.",
       "NOTE: There were 1 observations read from the data set WORK.A.",
+      "NOTE: The PROCEDURE MEANS printed page 1.",
       "WARNING: The variable zz in the DROP, KEEP, or RENAME list has never been referenced.",
       "NOTE: The data set WORK.B has 1 observations and 0 variables."
     )

@@ -386,6 +386,51 @@ log_step_start <- function(eng, label, line, last, tail = NULL) {
   log_source_read(eng, last)
 }
 
+# The pages a procedure step printed in the listing (engine_add_listing()):
+# the first and last page numbers of the session listing, kept until the
+# step ends.  A step that writes several outputs (PROC SQL queries, PROC
+# DATASETS CONTENTS statements) adds to one range.
+log_printed_add <- function(eng, proc, from, to) {
+  pp <- eng$printed_pages
+  if (is.null(pp)) {
+    eng$printed_pages <- list(proc = proc, from = from, to = to, step = eng$step_no %||% 0L)
+  } else {
+    eng$printed_pages$to <- to
+  }
+  invisible()
+}
+
+# The end of a procedure step that printed pages: the NOTE "The PROCEDURE
+# <p> printed page <n>." or "... printed pages <from>-<to>." after the step's
+# other NOTEs (left out under NONOTES).  It is written once per step, at the
+# end of the step: the RUN of most procedures, the QUIT of PROC SQL and PROC
+# DATASETS, or the start of the next step (a PROC SQL step without QUIT; also
+# the end of the program).  Its line is a line of the log for the page
+# headers (log_page_listing_shown()).
+log_printed_note <- function(eng) {
+  pp <- eng$printed_pages
+  if (is.null(pp)) {
+    return(invisible())
+  }
+  eng$printed_pages <- NULL
+  if (!isTRUE(eng$session$options$notes) || !isTRUE(eng$step_notes)) {
+    return(invisible())
+  }
+  # the NOTE belongs to the step that printed the pages (also when it is
+  # written at the start of the next step)
+  now <- eng$step_no
+  eng$step_no <- pp$step
+  on.exit(eng$step_no <- now, add = TRUE)
+  log_page_listing_shown(eng)
+  proc <- toupper(pp$proc)
+  if (pp$from == pp$to) {
+    log_emit(eng, id = "proc.printed_page", proc = proc, n = pp$from)
+  } else {
+    log_emit(eng, id = "proc.printed_pages", proc = proc, from = pp$from, to = pp$to)
+  }
+  invisible()
+}
+
 # A chunk of program text without a step up to line `last`: when it is only
 # RUN; or `;` (the RUN; that ends a DATALINES step; comments allowed) and
 # nothing else was read after the step's lines, its lines stay in that step

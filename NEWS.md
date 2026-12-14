@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* Every procedure that writes listing output writes the NOTE "The PROCEDURE
+  <name> printed page N." (or "printed pages N-M.") after its other NOTEs,
+  with the page numbers of the session listing. PROC SQL and PROC DATASETS
+  write it when the step ends (QUIT, or the next step). A procedure that
+  writes nothing to the listing (NOPRINT, ODS LISTING closed) writes no such
+  NOTE.
+
 ## sasonr 0.1.1.9025
 
 * Sorting and BY-group processing of character variables are faster: sort

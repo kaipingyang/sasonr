@@ -760,6 +760,8 @@ engine_exec_steps <- function(eng, text, line) {
     eng$cur_recorded <- FALSE
     # the step index of the log events (a PROC SQL step counts from PROC SQL)
     if (step$type %in% c("data", "proc", "sql_begin")) {
+      # a PROC SQL step without QUIT (or an open PROC DATASETS) ends here
+      log_printed_note(eng)
       log_step_start(eng, log_step_label(step), step$line, ends[k], tail = attr(ends, "tail")[[k]])
       # SYSINFO: set by PROC DATASETS (below), not known after other steps
       mac_auto_unknown(
@@ -958,6 +960,7 @@ engine_exec_steps <- function(eng, text, line) {
         # a step that stopped: SYSERR is 1012 (also without syntax-check mode)
         err_set_macro(eng, syserr = 1012)
       }
+      log_printed_note(eng)
       next
     }
     if (step$type == "sql") {
@@ -1071,6 +1074,8 @@ engine_exec_steps <- function(eng, text, line) {
       if (is.null(step$origin) && isTRUE(dd$open)) {
         eng$dd_line <- eng$dd_line %||% step$line
         eng$dd_proc <- list(options = step$options, opt_text = step$opt_text)
+      } else {
+        log_printed_note(eng)
       }
       next
     }
@@ -2213,6 +2218,8 @@ engine_program <- function(eng, code) {
   # OPTIONS PAGESIZE= also pages the log (log_paging.R): the plan of its page
   # headers, kept with the program of the submission for the log views
   if (!isTRUE(eng$deferred)) {
+    # a PROC SQL step without QUIT ends with the program
+    log_printed_note(eng)
     log_page_finish(eng)
   }
   invisible(eng)
@@ -2520,7 +2527,10 @@ engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) 
     (length(pages) > 0L && first && !startsWith(pages[1L], "\f"))
   done <- eng$session$lst_page_count %||% 0L
   eng$session$lst_page_count <- done + n_new
-  invisible(if (n_new) c(done + 1L, done + n_new))
+  if (n_new && !is.null(proc)) {
+    log_printed_add(eng, proc, done + 1L, done + n_new)
+  }
+  invisible()
 }
 
 # The procedures whose listing under OPTIONS MISSING= is implemented: their

@@ -1270,6 +1270,8 @@ engine_datasets_end <- function(eng, line) {
   if (!is.na(line)) {
     log_source_read(eng, line)
   }
+  # the NOTE on the pages its CONTENTS statements printed (after QUIT)
+  log_printed_note(eng)
   log_open_code(eng)
   log_boundary(eng)
   eng$dd_proc <- NULL

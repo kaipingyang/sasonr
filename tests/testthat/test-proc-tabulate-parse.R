@@ -295,7 +295,8 @@ test_that("a CLASS variable declared again gives a WARNING and the first declara
       "15         run;",
       "",
       warn,
-      "NOTE: There were 3 observations read from the data set WORK.HAVE."
+      "NOTE: There were 3 observations read from the data set WORK.HAVE.",
+      "NOTE: The PROCEDURE TABULATE printed page 1."
     )
   )
   # MISSING of the first statement: the missing level is a column
@@ -314,7 +315,8 @@ test_that("a CLASS variable declared again gives a WARNING and the first declara
       "15         run;",
       "",
       warn,
-      "NOTE: There were 3 observations read from the data set WORK.HAVE."
+      "NOTE: There were 3 observations read from the data set WORK.HAVE.",
+      "NOTE: The PROCEDURE TABULATE printed page 1."
     )
   )
   # MISSING of the second statement is ignored
