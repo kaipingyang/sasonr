@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9024
+
 * Running a program in a session that already holds many WORK data sets is
   faster: each `sas_run()` now prepares the result only for the data sets the
   submission created or replaced, not for every WORK data set again.
