@@ -1,5 +1,14 @@
 # sasonr (development version)
 
+* IF / ELSE IF chains and SELECT groups in vectorised DATA steps are faster:
+  each condition is evaluated only on the rows that no earlier branch took,
+  and each value only on the rows of its branch. A condition inside an IF
+  block is evaluated only on the block's rows.
+
+* Conditions made of comparisons and logical operators no longer scan their
+  0/1 values for numbers below the smallest normal number; such numbers in
+  the operands are still found by the comparison itself.
+
 ## sasonr 0.1.1.9025
 
 * Sorting and BY-group processing of character variables are faster: sort
