@@ -46,9 +46,12 @@
 #'   `"The sasonr System"`, sasonr's counterpart of the default title of SAS. The R option
 #'   `sasonr.default_title` gives another one; `""` or `character()` means no
 #'   title, as after a `TITLE;` statement.
+#' @param footnotes The FOOTNOTE lines (a character vector, FOOTNOTE1 first)
+#'   at the bottom of each page. The default is none. Procedures that break
+#'   their output into pages (PROC REPORT) count them.
 #' @return A `sasonr_settings` object (a list with the fields `linesize`,
-#'   `pagesize`, `center`, `formdlim`, `formats`, `ods_output`, `ods_trace` and
-#'   `titles`). Printing it shows a short summary.
+#'   `pagesize`, `center`, `formdlim`, `formats`, `ods_output`, `ods_trace`,
+#'   `titles` and `footnotes`). Printing it shows a short summary.
 #' @seealso [sas_proc_means()], [sas_proc_step()].
 #' @examples
 #' sas_settings(linesize = 100)
@@ -78,7 +81,8 @@ sas_settings <- function(
   formats = list(),
   ods_output = list(),
   ods_trace = FALSE,
-  titles = settings_default_titles()
+  titles = settings_default_titles(),
+  footnotes = character()
 ) {
   if (!is.null(session)) {
     if (!inherits(session, "SasSession")) {
@@ -92,7 +96,8 @@ sas_settings <- function(
       formats = !missing(formats),
       ods_output = !missing(ods_output),
       ods_trace = !missing(ods_trace),
-      titles = !missing(titles)
+      titles = !missing(titles),
+      footnotes = !missing(footnotes)
     )))
     if (length(given)) {
       rlang::abort(
@@ -122,7 +127,8 @@ sas_settings <- function(
     formats = formats,
     ods_output = ods_output,
     ods_trace = ods_trace,
-    titles = titles
+    titles = titles,
+    footnotes = footnotes
   ))
 }
 
@@ -159,7 +165,8 @@ new_sas_settings <- function(
   formats = list(),
   ods_output = list(),
   ods_trace = FALSE,
-  titles = character()
+  titles = character(),
+  footnotes = character()
 ) {
   structure(
     list(
@@ -170,7 +177,8 @@ new_sas_settings <- function(
       formats = formats,
       ods_output = ods_output,
       ods_trace = ods_trace,
-      titles = titles
+      titles = titles,
+      footnotes = footnotes
     ),
     class = c("sasonr_settings", "list")
   )
@@ -189,7 +197,8 @@ validate_sas_settings <- function(x) {
     "formats",
     "ods_output",
     "ods_trace",
-    "titles"
+    "titles",
+    "footnotes"
   )
   if (!identical(names(unclass(x)), need)) {
     bad(paste0("the fields must be ", paste(need, collapse = ", ")))
@@ -235,6 +244,9 @@ validate_sas_settings <- function(x) {
   if (!is.character(x$titles) || anyNA(x$titles)) {
     bad("`titles` must be a character vector")
   }
+  if (!is.character(x$footnotes) || anyNA(x$footnotes)) {
+    bad("`footnotes` must be a character vector")
+  }
   x
 }
 
@@ -256,7 +268,8 @@ settings_of_session <- function(s) {
     formats = catalog,
     ods_output = s$ods_output %||% list(),
     ods_trace = isTRUE(s$ods_trace),
-    titles = s$titles %||% character()
+    titles = s$titles %||% character(),
+    footnotes = s$footnotes %||% character()
   )
 }
 

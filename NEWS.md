@@ -10,6 +10,17 @@
   Steps that write PUT lines, read `_N_`, drop rows (a subsetting IF,
   DELETE) or have errors on many rows still run row by row as a whole.
 
+## sasonr 0.1.1.9033
+
+* DATA step parsing is now mostly compiled code (C++). Assignments, sum
+  statements, IF, DO, SELECT, OUTPUT, BY, KEEP, DROP, LENGTH and the other
+  simple statements, with their expressions, are parsed and turned into the
+  syntax tree in C++. Other statements still use the R parser. Parsing a step
+  of 200 statements takes about 4 ms instead of about 110 ms. The syntax tree,
+  the translation and the error messages do not change.
+
+## sasonr 0.1.1.9032
+
 * PROC REPORT:
   * DEFINE `FLOW` wraps a character value in its column: at the last blank
     that fits, at the SPLIT= character, or after WIDTH characters when a word
@@ -18,6 +29,17 @@
   * DEFINE `CENTER` centres the values and the heading of a column.
   * A character value wider than its column is cut at the column width
     instead of stopping the step.
+  * `COMPUTE BEFORE` / `COMPUTE AFTER` blocks (the report, an ORDER or
+    GROUP item, `_PAGE_`) with `LINE` statements: text, `@n` pointers from
+    the first page column, `n*'text'`, an item or `item.statistic` with a
+    format. A LINE without a pointer is centred over the report.
+  * A report longer than a page is cut into pages: each page repeats the
+    titles, the `COMPUTE BEFORE _PAGE_` lines and the headings, and shows the
+    ORDER values again on its first row; `COMPUTE AFTER _PAGE_` lines sit at
+    the bottom of the page. `BREAK ... / PAGE` starts a new page. The log
+    NOTE gives the range of printed pages.
+* `sas_settings()` has a `footnotes` argument (the session's FOOTNOTE
+  lines in `sas_settings(session)`).
 
 ## sasonr 0.1.1.9031
 

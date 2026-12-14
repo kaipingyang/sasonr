@@ -13,7 +13,8 @@ sas_settings(
   formats = list(),
   ods_output = list(),
   ods_trace = FALSE,
-  titles = settings_default_titles()
+  titles = settings_default_titles(),
+  footnotes = character()
 )
 }
 \arguments{
@@ -52,11 +53,15 @@ the printed output. The default is the TITLE line of a new session:
 \code{"The sasonr System"}, sasonr's counterpart of the default title of SAS. The R option
 \code{sasonr.default_title} gives another one; \code{""} or \code{character()} means no
 title, as after a \code{TITLE;} statement.}
+
+\item{footnotes}{The FOOTNOTE lines (a character vector, FOOTNOTE1 first)
+at the bottom of each page. The default is none. Procedures that break
+their output into pages (PROC REPORT) count them.}
 }
 \value{
 A \code{sasonr_settings} object (a list with the fields \code{linesize},
-\code{pagesize}, \code{center}, \code{formdlim}, \code{formats}, \code{ods_output}, \code{ods_trace} and
-\code{titles}). Printing it shows a short summary.
+\code{pagesize}, \code{center}, \code{formdlim}, \code{formats}, \code{ods_output}, \code{ods_trace},
+\code{titles} and \code{footnotes}). Printing it shows a short summary.
 }
 \description{
 The session context a procedure reads, as one value: LINESIZE, PAGESIZE,

@@ -2532,13 +2532,27 @@ engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) 
   }
   # the lines of the longest page (TITLE lines included)
   longest <- max(c(0L, tabulate(cumsum(startsWith(pages, "\f")) + 1L)))
+  # (the lines of the longest page without its page mark)
+  page_lines <- max(c(
+    0L,
+    tabulate((cumsum(startsWith(pages, "\f")) + 1L)[!startsWith(pages, "\f")])
+  ))
   foot <- eng$session$footnotes
   bad <- c(
     if (isTRUE(o$center) && !lst_marked(lst)) "CENTER",
     if (isTRUE(o$date)) "DATE",
     if (isTRUE(o$number)) "NUMBER",
     if (nchar(o$formdlim) > 1L) "FORMDLIM= of more than one character",
-    if (!is.null(proc) && longest + 3L + length(foot) > o$pagesize) {
+    # (PROC REPORT makes its own pages: a page holds PAGESIZE lines less the
+    # FOOTNOTE lines and the blank line above them, report_pages())
+    if (
+      !is.null(proc) &&
+        !(identical(proc, "report") && length(foot)) &&
+        longest + 3L + length(foot) > o$pagesize
+    ) {
+      paste0("PAGESIZE=", o$pagesize, " (output longer than one page)")
+    },
+    if (identical(proc, "report") && length(foot) && page_lines + 1L + length(foot) > o$pagesize) {
       paste0("PAGESIZE=", o$pagesize, " (output longer than one page)")
     },
     if (is.null(proc) && length(foot)) "FOOTNOTE (FILE PRINT pages with FOOTNOTE lines)"

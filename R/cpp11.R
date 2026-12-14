@@ -3,3 +3,15 @@
 lex_cpp <- function(text, first_line, lossless) {
   .Call(`_sasonr_lex_cpp`, text, first_line, lossless)
 }
+
+cparse_build_cpp <- function(r, value, value_to, paylen, n, ptype, pvalue, plow, pline, pcol) {
+  .Call(`_sasonr_cparse_build_cpp`, r, value, value_to, paylen, n, ptype, pvalue, plow, pline, pcol)
+}
+
+parse_expr_cpp <- function(type, value, low, line, col, pos, min_bp, arrays) {
+  .Call(`_sasonr_parse_expr_cpp`, type, value, low, line, col, pos, min_bp, arrays)
+}
+
+parse_stmt_cpp <- function(type, value, low, line, col, pos, arrays) {
+  .Call(`_sasonr_parse_stmt_cpp`, type, value, low, line, col, pos, arrays)
+}

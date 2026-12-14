@@ -3,8 +3,14 @@ report_run <- function(code) {
   sas_run(paste("options nocenter ls=132;", code))
 }
 
+# a program whose statements start on their own lines (the log pages)
+report_run_paged <- function(...) {
+  withr::local_options(sasonr.center = FALSE, sasonr.step_notes = TRUE)
+  sas_run(paste(c("options nocenter ls=132;", ...), collapse = "\n"))
+}
+
 report_lines <- function(r) {
-  x <- unlist(strsplit(r$listing, "\n", fixed = TRUE))
+  x <- strsplit(paste(r$listing, collapse = "\n"), "\n", fixed = TRUE)[[1L]]
   x[nzchar(trimws(x))]
 }
 
@@ -375,4 +381,117 @@ test_that("a character value wider than its column is cut without FLOW", {
     "proc report data=a nowd; column t; define t / display width=10; run;"
   ))
   expect_identical(report_lines(r), c("  t", "  exactly te"))
+})
+
+report_c1 <- paste(
+  "data c1; length g $8 d $6;",
+  "g='Alpha'; d='a1'; v=1.5; output; g='Alpha'; d='a2'; v=22; output;",
+  "g='Beta'; d='b1'; v=333; output; run;"
+)
+
+test_that("COMPUTE LINE: pointer from page column 1, formats, repetition, centring", {
+  r <- report_run(paste(
+    report_c1,
+    "proc report data=c1 nowd; column g d v; define g / order; define d / display;",
+    "define v / analysis sum format=6.1;",
+    "compute before; line @3 'Report start'; endcomp;",
+    "compute before g; line @5 'Group: ' g $8.; endcomp;",
+    "compute after g; line @1 10*'-'; line @10 'Sum ' v.sum 8.2; endcomp;",
+    "compute after; line 'Report end'; endcomp; run;"
+  ))
+  expect_identical(
+    report_lines(r),
+    c(
+      "  g         d            v",
+      "  Report start",
+      "    Group: Alpha",
+      "  Alpha     a1         1.5",
+      "            a2        22.0",
+      "----------",
+      "         Sum    23.50",
+      "    Group: Beta",
+      "  Beta      b1       333.0",
+      "----------",
+      "         Sum   333.00",
+      "        Report end"
+    )
+  )
+})
+
+test_that("blank lines kept at the end of a page stay there", {
+  x <- sasonr:::lst_keep_trailing_blanks(c("a", "b", "", ""))
+  pg <- sasonr:::lst_paginate(
+    sasonr:::lst_unit(x),
+    list(formdlim = "", linesize = 80L, center = FALSE),
+    TRUE
+  )
+  expect_identical(as.character(pg), c("a", "b", "", ""))
+})
+
+test_that("COMPUTE fails loud outside the implemented forms", {
+  run <- function(body) {
+    report_run(paste(
+      report_c1,
+      "proc report data=c1 nowd; column g d v; define g / order; define d / display;",
+      body,
+      "run;"
+    ))
+  }
+  expect_error(run("compute after g; d = 'x'; endcomp;"), class = "sasonr_unsupported")
+  expect_error(run("compute after g; line d $6.; endcomp;"), class = "sasonr_unsupported")
+  expect_error(run("compute after g; line g; endcomp;"), class = "sasonr_unsupported")
+  expect_error(run("compute after g; line 'a' @5 'b'; endcomp;"), class = "sasonr_unsupported")
+  expect_error(
+    run("break after g / skip; compute after g; line 'x'; endcomp;"),
+    class = "sasonr_unsupported"
+  )
+  expect_error(run("compute d; line 'x'; endcomp;"), class = "sasonr_unsupported")
+})
+
+test_that("pages: headings and _PAGE_ lines on each page, ORDER values shown again", {
+  r <- report_run_paged(
+    "options ps=15; title 'T'; footnote 'F';",
+    "data a; length g $2 d $3; do i = 1 to 8; g = 'g' || put(ceil(i / 4), 1.);",
+    "d = 'd' || put(i, 1.); output; end; run;",
+    "proc report data=a nowd headline; column g d; define g / order;",
+    "define d / display;",
+    "compute before _page_; line @1 'top'; endcomp;",
+    "compute after _page_; line @1 'bottom'; endcomp; run;"
+  )
+  x <- strsplit(paste(r$listing, collapse = "\n"), "\n", fixed = TRUE)[[1L]]
+  # a page: T, blank, top, heading, rule, 7 rows, bottom, blank, F
+  p <- split(x, cumsum(startsWith(x, "\f")))
+  expect_length(p, 2L)
+  p2 <- sub("^\f", "", p[[2L]])
+  expect_identical(p2[1:6], c("T", "", "top", "  g   d", "  -------", "  g2  d8"))
+  expect_identical(utils::tail(p2, 3L), c("bottom", "", "F"))
+  expect_length(p2, 15L)
+  expect_true(any(grepl("printed pages 1-2", unlist(r$log), fixed = TRUE)))
+})
+
+test_that("BREAK / PAGE starts a new page after the break lines", {
+  r <- report_run_paged(
+    "options ps=40; title 'B'; footnote;",
+    "data b; length g $5 d $2; g = 'East'; d = 'e1'; output; g = 'West'; d = 'w1'; output; run;",
+    "proc report data=b nowd; column g d; define g / order; define d / display;",
+    "break after g / page; run;"
+  )
+  x <- strsplit(paste(r$listing, collapse = "\n"), "\n", fixed = TRUE)[[1L]]
+  expect_identical(sum(startsWith(x, "\f")), 1L)
+  expect_true("\fB" %in% x)
+})
+
+test_that("a FLOW row that does not fit moves to the next page whole", {
+  r <- report_run_paged(
+    "options ps=15; title 'T'; footnote 'F';",
+    "data a; length d $12; do i = 1 to 11; d = 'r' || put(i, 2.);",
+    "if i = 10 then d = 'long value'; output; end; run;",
+    "proc report data=a nowd; column i d; define i / display;",
+    "define d / display width=5 flow; run;"
+  )
+  x <- strsplit(paste(r$listing, collapse = "\n"), "\n", fixed = TRUE)[[1L]]
+  at <- match("         10  long", x)
+  expect_identical(x[at - 1L], "          i  d")
+  expect_identical(x[at + 1L], "             value")
+  expect_identical(sum(x == "          i  d"), 2L)
 })

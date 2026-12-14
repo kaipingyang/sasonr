@@ -12,6 +12,10 @@
 #                RIGHT CENTER FLOW ORDER= DESCENDING MISSING NOPRINT
 #   BREAK        BEFORE|AFTER variable / SUMMARIZE OL UL DOL DUL SKIP SUPPRESS
 #   RBREAK       BEFORE|AFTER / SUMMARIZE
+#   BREAK        ... / PAGE (AFTER only)
+#   COMPUTE      BEFORE|AFTER [ORDER/GROUP item | _PAGE_]; LINE ...; ENDCOMP;
+#                (LINE statements only: @n, 'text', n*'text', item format.,
+#                item.statistic format.)
 #   WHERE FORMAT LABEL TITLE FOOTNOTE
 
 report_stats <- c("n", "nmiss", "sum", "mean", "min", "max", "std", "var")
@@ -27,7 +31,7 @@ report_stat_keywords <- c(
   "p70", "p75", "p80", "p90", "p95", "p99", "q1", "q3", "qrange", "lclm",
   "uclm", "clm", "kurtosis", "kurt", "skewness", "skew"
 )
-report_break_opts <- c("summarize", "ol", "ul", "dol", "dul", "skip", "suppress")
+report_break_opts <- c("summarize", "ol", "ul", "dol", "dul", "skip", "suppress", "page")
 
 # Parser ------------------------------------------------------------------------
 
@@ -103,6 +107,7 @@ parse_report_stmt <- function(p, kw, sline) {
     define = parse_report_define(p, sline),
     `break` = ,
     rbreak = parse_report_break(p, kw, sline),
+    compute = parse_report_compute(p, sline),
     where = parse_where(p),
     format = parse_format_stmt(p),
     label = parse_label(p),
@@ -240,6 +245,94 @@ parse_report_break <- function(p, kw, sline) {
   }
   advance(p)
   b
+}
+
+# COMPUTE BEFORE|AFTER [target]; LINE ...; ... ENDCOMP;  `target`: NULL (the
+# report), "_page_" or a report item.  Only LINE statements are accepted in
+# the block; each LINE is a list of parts: list(kind = "at", col),
+# list(kind = "text", text), list(kind = "item", item, stat, fmt).
+parse_report_compute <- function(p, sline) {
+  advance(p)
+  if (!is_kw(p, c("before", "after"))) {
+    abort_unsupported("a COMPUTE block for a report item (computed values)", sline)
+  }
+  cb <- list(stmt = "compute", where = tk_low(p), target = NULL, lines = list(), line = sline)
+  advance(p)
+  if (tk_type(p) == "name") {
+    cb$target <- tk_low(p)
+    advance(p)
+  }
+  if (tk_type(p) != "semi") {
+    abort_unsupported(paste0("PROC REPORT COMPUTE ", tok_desc(p)), sline)
+  }
+  advance(p)
+  repeat {
+    if (at_eof(p) || proc_end_reached(p)) {
+      abort_syntax("COMPUTE block without ENDCOMP", sline)
+    }
+    if (tk_type(p) == "semi") {
+      advance(p)
+      next
+    }
+    if (is_kw(p, "endcomp")) {
+      advance(p)
+      if (tk_type(p) == "semi") {
+        advance(p)
+      }
+      break
+    }
+    if (!is_kw(p, "line")) {
+      abort_unsupported(
+        paste0("the statement ", toupper(tk_val(p)), " in a PROC REPORT COMPUTE block"),
+        tk_line(p)
+      )
+    }
+    cb$lines <- c(cb$lines, list(parse_report_line(p, tk_line(p))))
+  }
+  cb
+}
+
+parse_report_line <- function(p, lline) {
+  advance(p)
+  parts <- list()
+  while (tk_type(p) != "semi") {
+    if (at_eof(p)) {
+      abort_syntax("missing semicolon after LINE", lline)
+    }
+    if (is_op(p, "@")) {
+      advance(p)
+      if (!tk_int(p)) {
+        abort_unsupported("a LINE pointer other than @ and a number", lline)
+      }
+      parts <- c(parts, list(list(kind = "at", col = as.integer(tk_val(p)))))
+      advance(p)
+    } else if (tk_type(p) %in% c("str", "str_macro")) {
+      parts <- c(parts, list(list(kind = "text", text = tk_val(p))))
+      advance(p)
+    } else if (tk_int(p) && is_op(p, "*", 1L) && tk_type(p, 2L) %in% c("str", "str_macro")) {
+      parts <- c(
+        parts,
+        list(list(kind = "text", text = strrep(tk_val(p, 2L), as.integer(tk_val(p)))))
+      )
+      advance(p, 3L)
+    } else if (tk_type(p) == "name") {
+      it <- list(kind = "item", item = tk_low(p), stat = NULL, fmt = NULL)
+      advance(p)
+      if (tk_type(p) == "dot" && tk_adjacent(p, -1L, 0L) && tk_type(p, 1L) == "name") {
+        it$stat <- tk_low(p, 1L)
+        advance(p, 2L)
+      }
+      if (!is_format_ahead(p)) {
+        abort_unsupported("a LINE item without a format", lline)
+      }
+      it$fmt <- parse_format(p)
+      parts <- c(parts, list(it))
+    } else {
+      abort_unsupported(paste0("a LINE statement with ", tok_desc(p)), lline)
+    }
+  }
+  advance(p)
+  list(parts = parts, line = lline)
 }
 
 # Step specification --------------------------------------------------------------
@@ -402,6 +495,85 @@ report_step_spec <- function(step, meta, last) {
       }
     }
   }
+  for (b in breaks) {
+    if ("page" %in% b$opts && b$where != "after") {
+      abort_unsupported(paste0(toupper(b$stmt), " BEFORE with PAGE"), b$line)
+    }
+    if ("page" %in% b$opts && b$stmt == "rbreak") {
+      abort_unsupported("RBREAK with PAGE", b$line)
+    }
+  }
+  computes <- Filter(function(s) identical(s$stmt, "compute"), step$stmts)
+  where_key <- character()
+  for (k in seq_along(computes)) {
+    cb <- computes[[k]]
+    tg <- cb$target
+    if (!is.null(tg) && tg != "_page_") {
+      j <- match(tg, aliases)
+      if (is.na(j) || !usage[j] %in% c("order", "group")) {
+        abort_unsupported("a COMPUTE block for an item that is not an ORDER or GROUP item", cb$line)
+      }
+    }
+    key <- paste(cb$where, tg %||% "")
+    if (key %in% where_key) {
+      abort_unsupported("two COMPUTE blocks at one location", cb$line)
+    }
+    where_key <- c(where_key, key)
+    computes[[k]]$pos <- if (is.null(tg)) {
+      0L
+    } else if (tg == "_page_") {
+      NA_integer_
+    } else {
+      match(tg, aliases)
+    }
+    for (ln in cb$lines) {
+      pts <- vapply(ln$parts, `[[`, "", "kind")
+      if (any(pts == "at") && pts[1L] != "at") {
+        abort_unsupported("a LINE statement with a pointer after text", ln$line)
+      }
+      for (pt in ln$parts[pts == "item"]) {
+        j <- match(pt$item, aliases)
+        if (is.na(j)) {
+          abort_unsupported(
+            paste0("the LINE item ", toupper(pt$item), " (not a report item)"),
+            ln$line
+          )
+        }
+        it <- items[[j]]
+        check_format(pt$fmt, ln$line)
+        if (!is.null(user_fmt(pt$fmt$name, it$char))) {
+          abort_unsupported("a user-defined format in a LINE statement", ln$line)
+        }
+        if (!it$char && isTRUE(pt$fmt$char) || it$char && !isTRUE(pt$fmt$char)) {
+          abort_unsupported("a format of the other type in a LINE statement", ln$line)
+        }
+        ok <- if (it$usage == "analysis") {
+          identical(pt$stat, it$stat)
+        } else {
+          is.null(pt$stat) &&
+            usage[j] %in% c("order", "group") &&
+            !is.null(tg) &&
+            tg != "_page_" &&
+            match(j, which(usage %in% c("order", "group"))) <=
+              match(match(tg, aliases), which(usage %in% c("order", "group")))
+        }
+        if (!isTRUE(ok)) {
+          abort_unsupported(
+            paste0(
+              "the LINE item ",
+              toupper(pt$item),
+              if (!is.null(pt$stat)) paste0(".", toupper(pt$stat)),
+              " at this COMPUTE location"
+            ),
+            ln$line
+          )
+        }
+        if (identical(tg, "_page_")) {
+          abort_unsupported("a report item in a LINE of COMPUTE _PAGE_", ln$line)
+        }
+      }
+    }
+  }
   if (length(Filter(function(s) identical(s$stmt, "by"), step$stmts))) {
     abort_unsupported("BY in PROC REPORT", line)
   }
@@ -415,6 +587,7 @@ report_step_spec <- function(step, meta, last) {
         b$pos <- if (b$stmt == "break") match(b$var, aliases) else 0L
         b
       }),
+      computes = computes,
       headline = isTRUE(o$headline),
       headskip = isTRUE(o$headskip),
       noheader = isTRUE(o$noheader),

@@ -12,10 +12,34 @@ extern "C" SEXP _sasonr_lex_cpp(SEXP text, SEXP first_line, SEXP lossless) {
     return cpp11::as_sexp(lex_cpp(cpp11::as_cpp<cpp11::decay_t<strings>>(text), cpp11::as_cpp<cpp11::decay_t<int>>(first_line), cpp11::as_cpp<cpp11::decay_t<bool>>(lossless)));
   END_CPP11
 }
+// parse_build.cpp
+SEXP cparse_build_cpp(SEXP r, SEXP value, SEXP value_to, SEXP paylen, int n, SEXP ptype, SEXP pvalue, SEXP plow, SEXP pline, SEXP pcol);
+extern "C" SEXP _sasonr_cparse_build_cpp(SEXP r, SEXP value, SEXP value_to, SEXP paylen, SEXP n, SEXP ptype, SEXP pvalue, SEXP plow, SEXP pline, SEXP pcol) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(cparse_build_cpp(cpp11::as_cpp<cpp11::decay_t<SEXP>>(r), cpp11::as_cpp<cpp11::decay_t<SEXP>>(value), cpp11::as_cpp<cpp11::decay_t<SEXP>>(value_to), cpp11::as_cpp<cpp11::decay_t<SEXP>>(paylen), cpp11::as_cpp<cpp11::decay_t<int>>(n), cpp11::as_cpp<cpp11::decay_t<SEXP>>(ptype), cpp11::as_cpp<cpp11::decay_t<SEXP>>(pvalue), cpp11::as_cpp<cpp11::decay_t<SEXP>>(plow), cpp11::as_cpp<cpp11::decay_t<SEXP>>(pline), cpp11::as_cpp<cpp11::decay_t<SEXP>>(pcol)));
+  END_CPP11
+}
+// parse_expr.cpp
+list parse_expr_cpp(integers type, SEXP value, SEXP low, integers line, integers col, int pos, int min_bp, SEXP arrays);
+extern "C" SEXP _sasonr_parse_expr_cpp(SEXP type, SEXP value, SEXP low, SEXP line, SEXP col, SEXP pos, SEXP min_bp, SEXP arrays) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(parse_expr_cpp(cpp11::as_cpp<cpp11::decay_t<integers>>(type), cpp11::as_cpp<cpp11::decay_t<SEXP>>(value), cpp11::as_cpp<cpp11::decay_t<SEXP>>(low), cpp11::as_cpp<cpp11::decay_t<integers>>(line), cpp11::as_cpp<cpp11::decay_t<integers>>(col), cpp11::as_cpp<cpp11::decay_t<int>>(pos), cpp11::as_cpp<cpp11::decay_t<int>>(min_bp), cpp11::as_cpp<cpp11::decay_t<SEXP>>(arrays)));
+  END_CPP11
+}
+// parse_stmt.cpp
+list parse_stmt_cpp(integers type, SEXP value, SEXP low, integers line, integers col, int pos, SEXP arrays);
+extern "C" SEXP _sasonr_parse_stmt_cpp(SEXP type, SEXP value, SEXP low, SEXP line, SEXP col, SEXP pos, SEXP arrays) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(parse_stmt_cpp(cpp11::as_cpp<cpp11::decay_t<integers>>(type), cpp11::as_cpp<cpp11::decay_t<SEXP>>(value), cpp11::as_cpp<cpp11::decay_t<SEXP>>(low), cpp11::as_cpp<cpp11::decay_t<integers>>(line), cpp11::as_cpp<cpp11::decay_t<integers>>(col), cpp11::as_cpp<cpp11::decay_t<int>>(pos), cpp11::as_cpp<cpp11::decay_t<SEXP>>(arrays)));
+  END_CPP11
+}
 
 extern "C" {
 static const R_CallMethodDef CallEntries[] = {
-    {"_sasonr_lex_cpp", (DL_FUNC) &_sasonr_lex_cpp, 3},
+    {"_sasonr_cparse_build_cpp", (DL_FUNC) &_sasonr_cparse_build_cpp, 10},
+    {"_sasonr_lex_cpp",          (DL_FUNC) &_sasonr_lex_cpp,           3},
+    {"_sasonr_parse_expr_cpp",   (DL_FUNC) &_sasonr_parse_expr_cpp,    8},
+    {"_sasonr_parse_stmt_cpp",   (DL_FUNC) &_sasonr_parse_stmt_cpp,    7},
     {NULL, NULL, 0}
 };
 }

@@ -60,9 +60,13 @@ macro_quote.R,macro
 macro_stmt.R,macro
 ast_print.R,parse
 parse_expr.R,parse
+parse_expr_cpp.R,parse
+parse_stmt_cpp.R,parse
+ast_table.R,parse
 parse_datastep.R,parse
 sql_parse.R,parse
 analyze.R,analyze
+analyze_ast_table.R,analyze
 classify.R,analyze
 lower.R,analyze
 dsir_facts.R,analyze
