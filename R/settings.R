@@ -23,7 +23,11 @@
 #'   no other argument may be given.
 #' @param linesize LINESIZE: one whole number from 64 to 256 (default 132).
 #' @param pagesize PAGESIZE: `Inf` (no page breaks, the default) or one whole
-#'   number of at least 15.
+#'   number of at least 15. A finite PAGESIZE also breaks the log into pages,
+#'   each starting with the page header "The SAS System" (under NODATE
+#'   NONUMBER). The first log page counts `options(sasonr.log_start_lines)`
+#'   lines before the program (default 0): the start-up lines of a batch log
+#'   when it starts.
 #' @param center CENTER (`TRUE`) or NOCENTER (`FALSE`). The default is the
 #'   CENTER setting of a new session (`options(sasonr.center)`).
 #' @param formdlim FORMDLIM: `""` (a form feed starts each page after the

@@ -187,6 +187,48 @@ test_that("IN, ANY and ALL and WHERE conditions of one table build no product of
   expect_false(any(grepl(no_product, plans, ignore.case = TRUE)))
 })
 
+test_that("a WHERE condition of one table filters it below the join, rows in the same order", {
+  sqls <- character()
+  get <- sqt_get
+  exec <- sqt_exec
+  local_mocked_bindings(
+    sqt_get = function(eng, sql, line = NULL) {
+      sqls <<- c(sqls, sql)
+      get(eng, sql, line)
+    },
+    sqt_exec = function(eng, sql, line = NULL) {
+      sqls <<- c(sqls, sql)
+      exec(eng, sql, line)
+    }
+  )
+  work <- list(
+    a = tibble::tibble(id = c(5, 3, 8, 1, 9, 2), x = c(50, 30, 80, 10, 90, 20)),
+    b = tibble::tibble(id = c(9, 1, 3, 5), y = c(0.9, 0.1, 0.3, 0.5))
+  )
+  # (the larger table is read row by row; the filter of the other, hashed
+  # table stays after the join)
+  r <- sas_run(
+    "proc sql; create table t as select a.id, x, y from a inner join b on a.id = b.id where x > 20 order by y; quit;",
+    work = work
+  )
+  expect_equal(r$work$t$id, c(3, 5, 9))
+  expect_true(any(grepl("_pw WHERE", sqls, fixed = TRUE)))
+  # (LEFT JOIN: a condition of the left table filters it; one of the right
+  # table does not)
+  sqls <- character()
+  r <- sas_run(
+    paste(
+      "proc sql; create table t as select a.id, x, y from a left join b on a.id = b.id",
+      "where x < 85 and y is missing order by a.id; quit;"
+    ),
+    work = work
+  )
+  expect_equal(r$work$t$id, c(2, 8))
+  expect_true(any(grepl("_pw WHERE", sqls, fixed = TRUE)))
+  # (a join that ORDER BY reads again is computed once)
+  expect_true(any(startsWith(sqls, "CREATE TEMP TABLE")))
+})
+
 test_that("statements, items, nesting, conjuncts, IN lists and columns cost linear time", {
   skip_if_not_perf()
   stm <- function(n) {
