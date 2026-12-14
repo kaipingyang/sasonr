@@ -66,8 +66,10 @@ work_out_set <- function(session, name, df, out) {
 # the values as they came in), before each step (engine_exec_steps(), with
 # sql_duck_sweep()).  Each call looks at `budget` kept members in turn: the
 # work per step is constant; the list of members is rebuilt once per round.
-work_out_sweep <- function(session, budget = 8L) {
-  wo <- session$work_out
+# The result forms of work_out_member() (`wo = session$work_res`) are
+# released the same way, so a replaced member's old version is not kept until
+# the end of the submission.
+work_out_sweep <- function(session, budget = 8L, wo = session$work_out) {
   q <- wo$.queue
   if (is.null(wo) || !length(q)) {
     return(invisible())
@@ -98,15 +100,30 @@ work_out_sweep <- function(session, budget = 8L) {
 # The member `d` (stored form) as the result gives it: character values
 # without their trailing blanks; those of a member read in and unchanged since
 # (the same data frame) are the values as they came in (work_out_set()).
+# The result form is kept with the stored data frame it was made from
+# (session$work_res): a later submission that left the member alone (the same
+# data frame) takes it again, so a submission trims only the members it
+# created or replaced, not all of WORK.  The kept data frame cannot change in
+# place (the reference held here makes any change a copy).
 work_out_member <- function(session, name, d) {
+  r <- session$work_res[[name]]
+  if (!is.null(r) && identical(rlang::obj_address(r$df), rlang::obj_address(d))) {
+    return(r$out)
+  }
   w <- session$work_out[[name]]
+  out <- d
   if (is.null(w) || !identical(rlang::obj_address(w$df), rlang::obj_address(d))) {
-    return(chr_rtrim_cols(d))
+    out <- chr_rtrim_cols(d)
+  } else {
+    for (j in which(vapply(d, is.character, NA, USE.NAMES = FALSE))) {
+      out[[j]] <- if (is.null(w$cols[[j]])) chr_rtrim(d[[j]]) else w$cols[[j]]
+    }
   }
-  for (j in which(vapply(d, is.character, NA, USE.NAMES = FALSE))) {
-    d[[j]] <- if (is.null(w$cols[[j]])) chr_rtrim(d[[j]]) else w$cols[[j]]
+  if (is.null(r)) {
+    env_append_vec(session$work_res, ".queue", name)
   }
-  d
+  session$work_res[[name]] <- list(df = d, out = out)
+  out
 }
 
 # The R data frames given as WORK members: column names checked, column types
@@ -713,6 +730,7 @@ engine_exec_steps <- function(eng, text, line) {
       sql_duck_sweep(eng$session)
     }
     work_out_sweep(eng$session)
+    work_out_sweep(eng$session, wo = eng$session$work_res)
     # a PROC SORT or PRINT step runs as its R call gives it (proc_api.R)
     if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) {
       step <- proc_ir_via_call(step)
@@ -2583,6 +2601,17 @@ engine_result <- function(eng) {
       )
     ) {
       rm(list = nm, envir = eng$session$work_out)
+    }
+  }
+  # (the result forms of members replaced or deleted since are released)
+  for (nm in ls(eng$session$work_res)) {
+    if (
+      !identical(
+        rlang::obj_address(eng$session$work_res[[nm]]$df),
+        rlang::obj_address(members[[nm]])
+      )
+    ) {
+      rm(list = nm, envir = eng$session$work_res)
     }
   }
   # column names in display case, as sas_work() gives them

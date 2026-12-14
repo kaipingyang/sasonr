@@ -62,9 +62,11 @@ test_that("the kept values of a member replaced by a step go before the next ste
   withr::defer(sas_session_close(s))
   seen <- NULL
   orig <- work_out_sweep
-  local_mocked_bindings(work_out_sweep = function(session, budget = 8L) {
-    orig(session, budget)
-    seen <<- c(seen, "a" %in% ls(session$work_out))
+  local_mocked_bindings(work_out_sweep = function(session, budget = 8L, wo = session$work_out) {
+    orig(session, budget, wo)
+    if (identical(wo, session$work_out)) {
+      seen <<- c(seen, "a" %in% ls(session$work_out))
+    }
   })
   sas_run("data a; set a; id = 0; run; data c; set b; run; data d; set b; run;", session = s)
   # before the first step A is kept; before the second it has been released
@@ -86,4 +88,52 @@ test_that("the release of kept values does constant work per step", {
   # a round is over: it starts again with the members still kept
   expect_identical(s$work_out$.pos, 1L)
   expect_length(s$work_out$.queue, 40L)
+})
+
+test_that("a submission trims only the members it created or replaced", {
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  r1 <- sas_run("data a; length c $8; do i = 1 to 40; c = 'x'; output; end; run;", session = s)
+  # A is left alone by the next submission: its result form is not made again
+  calls <- 0L
+  orig <- chr_rtrim
+  local_mocked_bindings(chr_rtrim = function(x) {
+    calls <<- calls + 1L
+    orig(x)
+  })
+  r2 <- sas_run("data b; length d $4; d = 'y'; run;", session = s)
+  expect_identical(calls, 1L)
+  expect_identical(r2$work$a, r1$work$a)
+  expect_identical(r2$work$b$d, "y")
+  # a member a submission replaces is trimmed again
+  r3 <- sas_run("data a; set a; c = 'zz'; run;", session = s)
+  expect_identical(calls, 2L)
+  expect_identical(unique(r3$work$a$c), "zz")
+  expect_identical(r3$work$b, r2$work$b)
+})
+
+test_that("a member deleted or replaced releases its kept result form", {
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  sas_run("data a; x = 'p'; run; data b; x = 'q'; run;", session = s)
+  expect_setequal(ls(s$work_res), c("a", "b"))
+  sas_run("proc datasets lib=work nolist; delete a; quit;", session = s)
+  expect_identical(ls(s$work_res), "b")
+})
+
+test_that("the result of a submission costs no more with more WORK members", {
+  skip_if_not_perf()
+  s <- sas_session()
+  withr::defer(sas_session_close(s))
+  one <- "data t; set m1; run;"
+  sas_run("data m1; length c $20; do i = 1 to 5000; c = 'v'; output; end; run;", session = s)
+  t_few <- min(replicate(3, system.time(sas_run(one, session = s))[["elapsed"]]))
+  sas_run(
+    paste0("data m", 2:200, "; set m1; run;", collapse = "\n"),
+    session = s
+  )
+  sas_run(one, session = s)
+  t_many <- min(replicate(3, system.time(sas_run(one, session = s))[["elapsed"]]))
+  # 200 times the members: the one step is not 200 times dearer
+  expect_lt(t_many, max(t_few, 0.02) * 4)
 })
