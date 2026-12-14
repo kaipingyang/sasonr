@@ -5,6 +5,12 @@ test_that("has_subnormal() finds a subnormal number among zeros and missing valu
   expect_false(has_subnormal(c(0, 0, -0)))
   expect_true(has_subnormal(c(0, NA, 5, -tiny)))
   expect_true(has_subnormal(c(tiny, 2)))
+  # base min() without collapse: all-missing vectors stay quiet, infinities
+  # and the smallest normal number are not subnormal
+  expect_no_warning(expect_false(has_subnormal(c(NA_real_, NaN, NA_real_))))
+  expect_false(has_subnormal(c(Inf, -Inf, NaN)))
+  expect_false(has_subnormal(c(2.2250738585072014e-308, -2.2250738585072014e-308)))
+  expect_true(has_subnormal(c(NaN, Inf, 5e-324, NA)))
 })
 
 test_that("a truth value skips the subnormal scan only for 0/1 operators", {

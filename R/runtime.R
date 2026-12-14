@@ -3280,8 +3280,10 @@ has_subnormal <- function(x) {
   }
   a <- abs(x)
   # (one pass in C: most vectors have no number below the smallest normal
-  # one, zeros apart; only then is each value tested)
-  mn <- collapse::fmin(a, na.rm = TRUE)
+  # one, zeros apart; only then is each value tested.  Base min(), not
+  # collapse::fmin(): a step that needs nothing from collapse does not load
+  # it; `Inf` keeps an all-missing vector quiet)
+  mn <- min(a, Inf, na.rm = TRUE)
   if (is.na(mn) || mn >= sas_double_min) {
     return(FALSE)
   }

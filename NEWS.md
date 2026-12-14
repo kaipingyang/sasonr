@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* Start-up: the first `sas_run()` in a new R session no longer loads
+  collapse (with Rcpp) for a program that needs nothing from it, such as a
+  DATA step without statistics or a PROC SQL query. The first run of such a
+  program is about 0.15 s faster. Results do not change.
+
 * DATA step speed: when a data error (an invalid argument, a division by
   zero) stops the vectorised run of a step that reads one data set with SET
   and keeps no values across rows, only the rows with the error are run again
