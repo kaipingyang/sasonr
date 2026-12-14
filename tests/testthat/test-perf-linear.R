@@ -1311,3 +1311,114 @@ test_that("a fail-loud condition is signalled again without a backtrace", {
   expect_s3_class(e, "sasonr_unsupported")
   expect_null(e$trace)
 })
+
+# the walk log_max_line() made before it read the tree a level at a time
+max_line_by_walk <- function(x) {
+  m <- NA_integer_
+  list_walk(x, function(y) {
+    l <- y[["line"]]
+    if (is.numeric(l) && length(l) == 1L && !is.na(l)) {
+      m <<- max(m, vctrs::vec_cast(l, integer()), na.rm = TRUE)
+    }
+  })
+  m
+}
+
+test_that("log_max_line() gives the largest line of the walk", {
+  prog <- sas_parse(paste(
+    c(
+      "data a;",
+      "  set b;",
+      "  if x > 1 then do;",
+      "    y = substr(c,",
+      "      1, 2);",
+      "  end;",
+      "run;",
+      "proc sort data=a; by x; run;"
+    ),
+    collapse = "\n"
+  ))
+  for (s in prog$steps) {
+    expect_identical(log_max_line(s), max_line_by_walk(s))
+  }
+  expect_identical(log_max_line(list(a = 1, b = list(line = NA))), NA_integer_)
+  expect_identical(log_max_line(list(line = "7", b = list(line = 3L, c = list(line = 5)))), 5L)
+})
+
+test_that("log_max_line() time grows linearly with the statements of a step", {
+  skip_if_not_perf()
+  step <- function(n) {
+    sas_parse(paste(
+      c(
+        "data a;",
+        sprintf("  if x > %d then y%d = substr(c, 1, %d);", seq_len(n), seq_len(n), seq_len(n)),
+        "run;"
+      ),
+      collapse = "\n"
+    ))$steps[[1]]
+  }
+  t <- function(n) {
+    s <- step(n)
+    min(replicate(3, system.time(log_max_line(s))[["elapsed"]]))
+  }
+  expect_lt(t(4000) / max(t(1000), 0.01), 8)
+})
+
+test_that("the lexer skips blanks and block comments as one run", {
+  tk <- lex_tokens("x  =\t1 /* a * b */ ;   /**/y=2; /* end */")
+  expect_identical(tk$value, c("x", "=", "1", ";", "y", "=", "2", ";"))
+  expect_identical(tk$col, c(1L, 4L, 6L, 20L, 28L, 29L, 30L, 31L))
+  expect_error(lex_tokens("x = 1; /* open"), "unterminated")
+  expect_error(lex_tokens("x = 1; /*"), "unterminated")
+})
+
+test_that("lex_tokens() time grows linearly with blanks and comments", {
+  skip_if_not_perf()
+  txt <- function(n) {
+    paste(rep("      x = 1;   /* a comment */   y = 'a b';", n), collapse = "\n")
+  }
+  t <- function(n) {
+    s <- txt(n)
+    min(replicate(2, system.time(lex_tokens(s))[["elapsed"]]))
+  }
+  expect_lt(t(8000) / max(t(2000), 0.01), 8)
+})
+
+test_that("mp_next_in() gives the next position of a set, kept per set", {
+  src <- mp_src("ab;c(d)")
+  expect_identical(mp_next_in(src, 59L), c(3L, 3L, 3L, 8L, 8L, 8L, 8L))
+  expect_identical(mp_next_in(src, c(41L, 40L)), c(5L, 5L, 5L, 5L, 5L, 7L, 7L))
+  expect_identical(sort(ls(src$next_in)), c("40,41", "59"))
+})
+
+test_that("the macro scanner passes text, quotes and comments on unchanged", {
+  ses <- sas_session()
+  src <- paste(
+    c(
+      "%let v = 3;",
+      "data a; x = &v; /* &v */ c = 'it''s &v'; d = \"&v\"; * &v;",
+      "  e = %eval(&v + 1); run;"
+    ),
+    collapse = "\n"
+  )
+  r <- sas_run(src)
+  expect_identical(r$work$a$x, 3)
+  expect_identical(trimws(r$work$a$c), "it's &v")
+  expect_identical(trimws(r$work$a$d), "3")
+  expect_identical(r$work$a$e, 4)
+})
+
+test_that("the macro scan time grows linearly with plain text", {
+  skip_if_not_perf()
+  prog <- function(n) {
+    paste(
+      c("data a;", rep("  x = 1 + 2 + 3; c = 'plain text, no macro'; /* note */", n), "run;"),
+      collapse = "\n"
+    )
+  }
+  t <- function(n) {
+    p <- prog(n)
+    min(replicate(2, system.time(sas_translate(p))[["elapsed"]]))
+  }
+  expect_lt(t(800) / max(t(200), 0.05), 8)
+})
