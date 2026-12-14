@@ -580,12 +580,12 @@ sas_rt_chain <- function(args, ops) {
 #' @export
 #' @keywords internal
 sas_rt_and_sc <- function(a, b, pre) {
-  sc_logic(sas_true(a), b, if (missing(pre)) NULL else pre, decide = FALSE)
+  sc_logic(truth1(a, substitute(a)), b, if (missing(pre)) NULL else pre, decide = FALSE)
 }
 #' @rdname sas_rt_and_sc
 #' @export
 sas_rt_or_sc <- function(a, b, pre) {
-  sc_logic(sas_true(a), b, if (missing(pre)) NULL else pre, decide = TRUE)
+  sc_logic(truth1(a, substitute(a)), b, if (missing(pre)) NULL else pre, decide = TRUE)
 }
 
 sc_logic <- function(ta, b, pre, decide) {
@@ -593,7 +593,7 @@ sc_logic <- function(ta, b, pre, decide) {
   # operand is skipped
   force(ta)
   force(pre)
-  call_b <- function(i) sas_true(if (is.null(pre)) b(i) else b(i, pre))
+  call_b <- function(i) truth1(if (is.null(pre)) b(i) else b(i, pre), b)
   if (length(ta) == 1L) {
     if (ta == decide) {
       return(as.numeric(decide))
@@ -3279,6 +3279,12 @@ has_subnormal <- function(x) {
     return(!is.na(x) && x != 0 && abs(x) < sas_double_min)
   }
   a <- abs(x)
+  # (one pass in C: most vectors have no number below the smallest normal
+  # one, zeros apart; only then is each value tested)
+  mn <- collapse::fmin(a, na.rm = TRUE)
+  if (is.na(mn) || mn >= sas_double_min) {
+    return(FALSE)
+  }
   any(a < sas_double_min & a > 0, na.rm = TRUE)
 }
 
