@@ -50,8 +50,15 @@ tk_line <- function(p, k = 0L) {
 # An integer constant: a number token with no decimal point or exponent
 # (where the grammar takes an integer constant, `2.5` is a syntax error, not 2).
 tk_int <- function(p, k = 0L) tk_type(p, k) == "num" && grepl("^[0-9]+$", tk_val(p, k))
-is_kw <- function(p, kw, k = 0L) tk_type(p, k) == "name" && tk_low(p, k) %in% kw
-is_op <- function(p, op, k = 0L) tk_type(p, k) == "op" && tk_val(p, k) %in% op
+# (tk_type() and tk_val() inlined: these two run several times per token)
+is_kw <- function(p, kw, k = 0L) {
+  j <- p$pos + k
+  j <= p$n && p$type[j] == "name" && match(p$low[j], kw, 0L) > 0L
+}
+is_op <- function(p, op, k = 0L) {
+  j <- p$pos + k
+  j <= p$n && p$type[j] == "op" && match(p$value[j], op, 0L) > 0L
+}
 advance <- function(p, k = 1L) {
   p$pos <- p$pos + k
   invisible(p)

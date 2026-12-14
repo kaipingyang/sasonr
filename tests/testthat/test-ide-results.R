@@ -111,7 +111,7 @@ test_that("sas_results() writes the page under tempdir() and opens nothing in kn
     ide_caps = function(refresh = FALSE) fake_caps(interactive = FALSE, knitr = TRUE)
   )
   called <- FALSE
-  withr::local_options(viewer = function(url, ...) called <<- TRUE)
+  withr::local_options(viewer = function(url, ...) called <<- TRUE, knitr.in.progress = TRUE)
   s <- sas_session()
   withr::defer(sas_session_close(s))
   sas_run(rp_means, session = s)

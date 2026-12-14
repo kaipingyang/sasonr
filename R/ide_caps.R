@@ -252,7 +252,11 @@ ide_setting <- function(opt, env) {
       "sasonr_ide_option"
     )
   }
-  txt <- tolower(trimws(Sys.getenv(env)))
+  txt <- Sys.getenv(env)
+  if (!nzchar(txt)) {
+    return(NULL)
+  }
+  txt <- tolower(trimws(txt))
   if (!nzchar(txt) || txt == "auto") {
     return(NULL)
   }

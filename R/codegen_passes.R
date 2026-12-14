@@ -14,9 +14,11 @@
 # after the pipeline reads from `.df`: PUT lines, the output condition and the
 # output columns).
 
+codegen_pass_ids <- c("by_first_value", "unused_first_last")
+
 codegen_pass_table <- function() {
   data.frame(
-    id = c("by_first_value", "unused_first_last"),
+    id = codegen_pass_ids,
     description = c(
       "a retained numeric variable set only at FIRST. of a BY group from a column: one grouped value per BY group",
       "drop FIRST./LAST. columns that no later expression reads"
@@ -31,7 +33,8 @@ codegen_pass_fun <- function(id) {
 
 # The passes that run, in table order.
 codegen_passes_on <- function() {
-  ids <- codegen_pass_table()$id
+  # (the ids without building the table: this runs for every step)
+  ids <- codegen_pass_ids
   sel <- getOption("sasonr.passes", ids)
   if (!is.character(sel)) {
     rlang::abort(

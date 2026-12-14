@@ -575,6 +575,8 @@ ds_form_is_dow <- function(s) {
     identical(tolower(cond$name), paste0("last.", tolower(b2$vars[length(b2$vars)])))
 }
 
+ds_form_block_keys <- c("body", "then", "else", "stmts", "whens", "otherwise")
+
 # Call `f` on every statement of a statement list, nested ones too.
 ds_form_walk <- function(stmts, f) {
   for (s in stmts) {
@@ -584,7 +586,8 @@ ds_form_walk <- function(stmts, f) {
     if (!is.null(s$stmt)) {
       f(s)
     }
-    for (k in c("body", "then", "else", "stmts", "whens", "otherwise")) {
+    # (only the block fields the statement has, in this order)
+    for (k in ds_form_block_keys[ds_form_block_keys %in% names(s)]) {
       sub <- s[[k]]
       if (is.list(sub) && length(sub)) {
         if (!is.null(sub$stmt)) {

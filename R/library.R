@@ -47,10 +47,13 @@ lib_step_refs <- function(x) {
   out <- list()
   stack <- list(x)
   n <- 1L
+  # in a DATA step a reference is never inside an expression (parse_ds_ref()
+  # is not called by the expression parser): expression trees are skipped
+  data_step <- identical(x$type, "data")
   while (n > 0L) {
     node <- stack[[n]]
     n <- n - 1L
-    if (!is.list(node)) {
+    if (!is.list(node) || (data_step && is.character(node$node))) {
       next
     }
     if (

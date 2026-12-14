@@ -352,6 +352,10 @@ ide_results_on_start <- function(session) {
   if (isFALSE(ide_setting("sasonr.ide", "SASONR_IDE"))) {
     return(FALSE)
   }
+  # a batch run (neither interactive nor knitr) needs no other probe
+  if (!ide_probe(ide_interactive()) && !isTRUE(ide_probe(getOption("knitr.in.progress")))) {
+    return(FALSE)
+  }
   caps <- ide_caps()
   if (!isTRUE(caps$interactive) && !isTRUE(caps$knitr)) {
     return(FALSE)

@@ -347,6 +347,19 @@ cg_normalize <- function(e) {
   if (!is.call(e)) {
     return(e)
   }
+  # the only rewrite wraps an `if` inside a `{` block: a call that names
+  # neither is returned as it is (one pass in C instead of the rebuild)
+  nm <- all.names(e)
+  if (!("if" %in% nm && "{" %in% nm)) {
+    return(e)
+  }
+  cg_normalize_call(e)
+}
+
+cg_normalize_call <- function(e) {
+  if (!is.call(e)) {
+    return(e)
+  }
   # Only the arguments that are calls can change. They are rewritten in a
   # list and the call is rebuilt once: assigning into the call element by
   # element is quadratic in its length (a c() of thousands of DATALINES lines).
@@ -357,7 +370,7 @@ cg_normalize <- function(e) {
     return(e)
   }
   for (k in sub) {
-    parts[[k]] <- cg_normalize(parts[[k]])
+    parts[[k]] <- cg_normalize_call(parts[[k]])
   }
   if (identical(parts[[1]], as.name("{")) && length(parts) > 2L) {
     for (k in sub[sub < length(parts)]) {

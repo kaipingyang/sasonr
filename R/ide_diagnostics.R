@@ -376,6 +376,13 @@ ide_links_add <- function(lines, x) {
 # "program_started": an explicit TRUE for the markers or the links in an R
 # session that does not offer them stops the submission before it runs.
 ide_diag_on_start <- function(session) {
+  # outside an interactive session both features are off without a probe
+  # (ide_feature_on() still validates the settings)
+  if (!ide_probe(ide_interactive())) {
+    ide_feature_on("markers")
+    ide_feature_on("hyperlinks")
+    return(FALSE)
+  }
   caps <- ide_caps()
   tryCatch(
     {
@@ -394,6 +401,12 @@ ide_diag_on_start <- function(session) {
 # is written when the markers or the links use it, and the Markers pane shows
 # them (or is cleared).
 ide_diag_on_finish <- function(session) {
+  # outside an interactive session both are off without a probe
+  if (!ide_probe(ide_interactive())) {
+    ide_feature_on("markers")
+    ide_links_on()
+    return(FALSE)
+  }
   caps <- ide_caps()
   markers <- ide_feature_on("markers", caps)
   links <- ide_links_on(caps)
