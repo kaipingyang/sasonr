@@ -181,7 +181,8 @@ log_page_unknown <- function(items, p) {
     return("an ERROR or WARNING")
   }
   txt <- unlist(lapply(items[type != "src"], `[[`, "lines"))
-  if (any(startsWith(txt, "NOTE: sasonr") | startsWith(txt, "NOTE: Writing HTML"))) {
+  # a NOTE that names sasonr (a pattern, not a message of the catalogue)
+  if (any(grepl("^NOTE: sasonr\\b", txt) | startsWith(txt, "NOTE: Writing HTML"))) {
     return("a NOTE whose text is sasonr's own")
   }
   # where a LIBNAME NOTE breaks its path is not modelled; a NOTE of the
