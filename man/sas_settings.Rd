@@ -24,10 +24,9 @@ no other argument may be given.}
 
 \item{pagesize}{PAGESIZE: \code{Inf} (no page breaks, the default) or one whole
 number of at least 15. A finite PAGESIZE also breaks the log into pages,
-each starting with the page header "The SAS System" (under NODATE
-NONUMBER). The first log page counts \code{options(sasonr.log_start_lines)}
-lines before the program (default 0), the lines a SAS session writes
-when it starts.}
+each starting with the page header line \verb{The sasonr System} after a
+form feed and a blank line (under NODATE NONUMBER). The first log page counts \code{options(sasonr.log_start_lines)}
+lines before the program (default 0): the start-up lines of a batch log.}
 
 \item{center}{CENTER (\code{TRUE}) or NOCENTER (\code{FALSE}). The default is the
 CENTER setting of a new session (\code{options(sasonr.center)}).}

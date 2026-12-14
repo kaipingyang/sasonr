@@ -22,7 +22,7 @@ test_that("a log of several pages gets a page header at the top of each page", {
   ))
   out <- as.character(unclass(sas_log(r, echo = FALSE)))
   out <- out[!startsWith(out, "NOTE:") & nzchar(out)]
-  hdr <- "\fThe SAS System"
+  hdr <- "\fThe sasonr System"
   expect_equal(
     out,
     c(
@@ -58,7 +58,7 @@ test_that("the first page holds the start-up lines; PAGESIZE= applies after its 
       "6          data b5; x = 5; run;",
       "",
       "NOTE: The data set WORK.B5 has 1 observations and 1 variables.",
-      "\fThe SAS System",
+      "\fThe sasonr System",
       "",
       "7          data b6; x = 6; run;"
     )
