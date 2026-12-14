@@ -48,6 +48,55 @@ report_heading_lines <- function(h, w, split, line) {
   out
 }
 
+# The lines of the character values `x` of a FLOW column of width `w`.  A
+# value is cut at each SPLIT= character first; a piece longer than the column
+# breaks at the last blank among its first `w` characters (the blank and the
+# blanks before it are dropped, the rest keeps its blanks), or after `w`
+# characters when there is no blank among them (a rest whose last blank in
+# that window is its first character loses that blank).  A value that fits
+# stays on one line.  Unmeasured corners fail loud: an empty piece around a
+# split character, a blank right after it, a value whose first line would be
+# blank.
+report_flow_lines <- function(x, w, split, line) {
+  x <- chr_rtrim(x)
+  out <- as.list(x)
+  long <- which(nchar(x) > w | (nzchar(split) & grepl(split, x, fixed = TRUE)))
+  for (i in long) {
+    segs <- if (nzchar(split)) strsplit(x[i], split, fixed = TRUE)[[1L]] else x[i]
+    if (length(segs) > 1L && (any(!nzchar(chr_rtrim(segs))) || any(startsWith(segs[-1L], " ")))) {
+      abort_unsupported(
+        "a FLOW value with an empty piece or a blank after the split character",
+        line
+      )
+    }
+    lns <- vector("list", length(segs))
+    for (k in seq_along(segs)) {
+      s <- chr_rtrim(segs[k])
+      acc <- character()
+      while (nchar(s) > w) {
+        b <- regexpr(" [^ ]*$", substr(s, 1L, w))
+        if (b > 0L) {
+          ln <- chr_rtrim(substr(s, 1L, b - 1L))
+          if (!nzchar(ln) && !length(acc)) {
+            abort_unsupported("a FLOW value that starts with blanks before a long word", line)
+          }
+          # after a cut, a rest that starts with its only blank drops it
+          if (nzchar(ln)) {
+            acc <- c(acc, ln)
+          }
+          s <- substring(s, b + 1L)
+        } else {
+          acc <- c(acc, substr(s, 1L, w))
+          s <- substring(s, w + 1L)
+        }
+      }
+      lns[[k]] <- if (nzchar(s)) c(acc, s) else acc
+    }
+    out[[i]] <- unlist(lns, use.names = FALSE)
+  }
+  out
+}
+
 # `dest`: only "listing" in R1.
 layout_report <- function(tb, dest = "listing") {
   if (!identical(dest, "listing")) {
@@ -79,27 +128,45 @@ layout_report <- function(tb, dest = "listing") {
   # lines hold one cell per column too (blank where the rule is absent)
   txt <- a$text[shown]
   valued <- a$valued[, shown, drop = FALSE]
+  flow <- vapply(its, function(it) isTRUE(it$flow), NA)
+  # FLOW values print left-justified whatever the DEFINE justification (the
+  # heading keeps it)
+  bjust <- just
+  bjust[flow] <- "l"
+  # `pieces[[j]]`: the lines of each value of column j
+  pieces <- vector("list", nc)
   for (j in seq_len(nc)) {
     t <- txt[[j]]
-    if (any(nchar(t) > width[j])) {
-      abort_unsupported("a PROC REPORT value wider than its column", its[[j]]$line)
-    }
     rl <- !is.na(a$rule)
     t[rl] <- ifelse(valued[rl, j], strrep(a$rule[rl], width[j]), "")
     t[kind == "skip"] <- ""
-    txt[[j]] <- t
+    if (flow[j]) {
+      pieces[[j]] <- report_flow_lines(t, width[j], a$split, its[[j]]$line)
+    } else {
+      wide <- nchar(t) > width[j]
+      if (any(wide)) {
+        # a character value without FLOW is cut at the column width
+        if (!its[[j]]$char || just[j] != "l") {
+          abort_unsupported("a PROC REPORT value wider than its column", its[[j]]$line)
+        }
+        t[wide] <- substr(t[wide], 1L, width[j])
+      }
+      pieces[[j]] <- as.list(t)
+    }
   }
   bpart <- ifelse(kind == "data", "body", ifelse(kind == "summary", "summary", "line"))
+  nl <- unlist(lapply(pieces, lengths), use.names = FALSE)
+  body_lines <- unlist(pieces, use.names = FALSE)
   body <- render_cells(
     r0 = rep(nhead + seq_len(nb), times = nc),
     c0 = rep(seq_len(nc), each = nb),
     part = rep(bpart, times = nc),
-    value_chr = unlist(txt, use.names = FALSE),
+    nline = nl,
+    value_chr = vapply(unlist(pieces, recursive = FALSE), paste, "", collapse = "\n"),
     type = rep(ifelse(vapply(its, `[[`, NA, "char"), "char", "num"), each = nb),
-    just = rep(just, each = nb),
+    just = rep(bjust, each = nb),
     element = ifelse(rep(bpart, times = nc) == "summary", "Total", "Data")
   )
-  body_lines <- body$value_chr
   head_cells <- NULL
   head_lines <- character()
   if (hn) {
@@ -163,28 +230,43 @@ report_listing_render <- function(m, ls, ps, line = NULL) {
     abort_unsupported("a PROC REPORT report wider than the line size", line)
   }
   lines <- render_cell_lines(m)
-  grid <- matrix("", nr, nc)
-  # `j` is recycled to the length of `t`: a heading cell pads all its lines
+  # `j` is recycled to the length of `t`: a heading cell pads all its lines;
+  # CENTER puts the odd blank on the right
   pad <- function(t, wd, j) {
     n <- nchar(t)
-    left <- rep_len(j == "l", length(t))
-    ifelse(left, paste0(t, strrep(" ", wd - n)), paste0(strrep(" ", wd - n), t))
+    j <- rep_len(j, length(t))
+    lft <- ifelse(j == "l", 0L, ifelse(j == "c", (wd - n) %/% 2L, wd - n))
+    paste0(strrep(" ", lft), t, strrep(" ", wd - n - lft))
   }
-  nh <- m$grid$nhead
   hd <- which(cl$part == "head")
+  # a body row is as high as its tallest cell (FLOW); its other cells sit on
+  # the first line
+  rest <- which(cl$part != "head")
+  ht <- rep(1L, nr)
+  hb <- tapply(cl$nline[rest], cl$r0[rest], max)
+  ht[as.integer(names(hb))] <- as.integer(hb)
+  first <- cumsum(c(1L, ht))[seq_len(nr)]
+  nout <- sum(ht)
+  grid <- matrix("", nout, nc)
   for (i in hd) {
     l <- lines[[i]]
     h <- cl$r1[i] - cl$r0[i] + 1L
     l <- c(rep("", h - length(l)), l)
-    grid[cl$r0[i]:cl$r1[i], cl$c0[i]] <- pad(l, w[cl$c0[i]], cl$just[i])
+    grid[first[cl$r0[i]:cl$r1[i]], cl$c0[i]] <- pad(l, w[cl$c0[i]], cl$just[i])
   }
-  rest <- which(cl$part != "head")
-  txt <- vapply(lines[rest], `[`, "", 1L)
-  grid[cbind(cl$r0[rest], cl$c0[rest])] <- pad(txt, w[cl$c0[rest]], cl$just[rest])
-  gaps <- matrix(strrep(" ", sp), nr, nc, byrow = TRUE)
+  rl <- rep(rest, cl$nline[rest])
+  sub_i <- sequence(cl$nline[rest]) - 1L
+  grid[cbind(first[cl$r0[rl]] + sub_i, cl$c0[rl])] <- pad(
+    unlist(lines[rest], use.names = FALSE),
+    w[cl$c0[rl]],
+    cl$just[rl]
+  )
+  blank <- which(!nzchar(grid))
+  grid[blank] <- strrep(" ", w[col(grid)[blank]])
+  gaps <- matrix(strrep(" ", sp), nout, nc, byrow = TRUE)
   out <- do.call(paste0, lapply(seq_len(nc), function(j) paste0(gaps[, j], grid[, j])))
   # HEADLINE: the rule row among the heading rows
-  hl <- which(m$rows$part == "head" & m$rows$listing_only)
+  hl <- first[which(m$rows$part == "head" & m$rows$listing_only)]
   hl <- hl[vapply(hl, function(r) all(startsWith(grid[r, ], "-")), NA)]
   if (length(hl)) {
     out[hl] <- paste0(strrep(" ", sp[1L]), strrep("-", sum(w + sp) - sp[1L]))

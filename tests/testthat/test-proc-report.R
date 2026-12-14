@@ -314,3 +314,65 @@ test_that("the report is linear in the number of observations", {
   t2 <- time_of(20000)
   expect_lt(t2 / max(t1, 0.01), 16)
 })
+
+test_that("FLOW breaks at the last blank among the first WIDTH characters", {
+  w <- function(x, n, split = "/") {
+    sasonr:::report_flow_lines(x, n, split, NULL)[[1L]]
+  }
+  expect_identical(w("short", 10L), "short")
+  expect_identical(w("0123456789", 10L), "0123456789")
+  expect_identical(w("exactly ten", 10L), c("exactly", "ten"))
+  expect_identical(w("Skin and subcutaneous", 8L), c("Skin", "and", "subcutan", "eous"))
+  expect_identical(w("two  blanks  between  words", 12L), c("two  blanks", " between", "words"))
+  expect_identical(w("  leading blanks", 10L), c("  leading", "blanks"))
+  expect_identical(w("well-known side", 8L), c("well-kno", "wn side"))
+  expect_identical(w("first|second|third part", 8L, "|"), c("first", "second", "third", "part"))
+  expect_identical(w("abc/def/ghi jkl/mno", 15L), c("abc", "def", "ghi jkl", "mno"))
+  expect_identical(w("", 5L), "")
+  expect_identical(w("Gastrointestinal disorders", 8L), c("Gastroin", "testinal", "disorder", "s"))
+  expect_error(w(" Supercalifragilistic", 8L), class = "sasonr_unsupported")
+  expect_error(w("a/ b", 8L), class = "sasonr_unsupported")
+})
+
+test_that("a FLOW row is as tall as its value; other columns sit on its first line", {
+  r <- report_run(paste(
+    "data a; length t $30 c $4; n = 1; t = 'one two three four'; c = 'aa'; output;",
+    "n = 2; t = 'x'; c = 'bb'; output; run;",
+    "proc report data=a nowd; column n t c; define n / display;",
+    "define t / display 'Text' width=8 flow; define c / display; run;"
+  ))
+  expect_identical(
+    report_lines(r),
+    c(
+      "          n  Text      c",
+      "          1  one two   aa",
+      "             three",
+      "             four",
+      "          2  x         bb"
+    )
+  )
+})
+
+test_that("DEFINE CENTER: trimmed text, whole formatted number, odd blank right", {
+  r <- report_run(paste(
+    "data a; length a $6; a = 'xy'; y = 1.5; output; a = 'xyz'; y = .; output; run;",
+    "proc report data=a nowd; column a y; define a / display width=7 center;",
+    "define y / display 'Why' width=7 format=6.2 center; run;"
+  ))
+  expect_identical(
+    report_lines(r),
+    c(
+      "     a       Why",
+      "    xy       1.50",
+      "    xyz       ."
+    )
+  )
+})
+
+test_that("a character value wider than its column is cut without FLOW", {
+  r <- report_run(paste(
+    "data a; length t $20; t = 'exactly ten'; run;",
+    "proc report data=a nowd; column t; define t / display width=10; run;"
+  ))
+  expect_identical(report_lines(r), c("  t", "  exactly te"))
+})

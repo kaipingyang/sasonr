@@ -9,7 +9,7 @@
 #   COLUMN       report items, each a variable or `variable=alias`
 #   DEFINE       DISPLAY ORDER GROUP ANALYSIS, a statistic (N NMISS SUM MEAN
 #                MIN MAX STD VAR), 'heading', FORMAT= WIDTH= SPACING= LEFT
-#                RIGHT ORDER= DESCENDING MISSING NOPRINT
+#                RIGHT CENTER FLOW ORDER= DESCENDING MISSING NOPRINT
 #   BREAK        BEFORE|AFTER variable / SUMMARIZE OL UL DOL DUL SKIP SUPPRESS
 #   RBREAK       BEFORE|AFTER / SUMMARIZE
 #   WHERE FORMAT LABEL TITLE FOOTNOTE
@@ -197,9 +197,9 @@ parse_report_define <- function(p, sline) {
       d$usage <- o
     } else if (o %in% report_stats) {
       d$stat <- o
-    } else if (o %in% c("left", "right")) {
+    } else if (o %in% c("left", "right", "center")) {
       d$just <- substr(o, 1L, 1L)
-    } else if (o %in% c("descending", "missing", "noprint")) {
+    } else if (o %in% c("descending", "missing", "noprint", "flow")) {
       d[[o]] <- TRUE
     } else {
       abort_unsupported(paste0("PROC REPORT DEFINE option ", toupper(o)), sline)
@@ -340,6 +340,9 @@ report_step_spec <- function(step, meta, last) {
     if (is.na(width)) {
       abort_unsupported("the width of a PROC REPORT column", d$line %||% line)
     }
+    if (isTRUE(d$flow) && (!char || identical(d$just, "r"))) {
+      abort_unsupported("FLOW on a numeric or RIGHT PROC REPORT item", d$line %||% line)
+    }
     label <- if (v %in% names(inp$st$labels)) inp$st$labels[[v]]
     list(
       var = v,
@@ -356,6 +359,7 @@ report_step_spec <- function(step, meta, last) {
       descending = isTRUE(d$descending),
       missing = isTRUE(d$missing) || isTRUE(o$missing),
       noprint = isTRUE(d$noprint),
+      flow = isTRUE(d$flow),
       line = d$line %||% line
     )
   })

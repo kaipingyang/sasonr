@@ -13,6 +13,14 @@
     ERRORs instead of "Statement not executed".
   * `<>` used as MAX in a DATA step writes
     'NOTE: The "<>" operator is interpreted as "MAX".' once per statement.
+* PROC REPORT:
+  * DEFINE `FLOW` wraps a character value in its column: at the last blank
+    that fits, at the SPLIT= character, or after WIDTH characters when a word
+    is longer than the column. The other columns of the row print on its
+    first line.
+  * DEFINE `CENTER` centres the values and the heading of a column.
+  * A character value wider than its column is cut at the column width
+    instead of stopping the step.
 
 ## sasonr 0.1.1.9030
 

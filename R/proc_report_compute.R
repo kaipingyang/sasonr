@@ -52,6 +52,11 @@ report_value_text <- function(x, it) {
     }
     return(chr_rtrim(t))
   }
+  if (identical(it$just, "c")) {
+    # CENTER centres the whole formatted value, with the blanks its format
+    # writes on either side
+    return(t)
+  }
   # a formatted value keeps the blanks its format writes on the right (a
   # missing value of a w.d format sits in the decimal point column)
   if (is.null(it$fmt)) trimws(t) else sub("^ +", "", t)
