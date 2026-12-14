@@ -501,15 +501,16 @@ sql_step_submit <- function(session, expr, env, .sas_src) {
   }
   # a piece of a PROC SQL step that a global statement split in the script:
   # the step goes on over the pieces (the NOTE on its printed pages)
-  session$sql_piece <- if (!is.null(.sas_src)) sql_src_piece(.sas_src$text)
+  session$sql_piece <- if (!is.null(.sas_src)) sql_src_piece(.sas_src$text, isTRUE(.sas_src$end))
   on.exit(session$sql_piece <- NULL, add = TRUE)
   script_submit(session, text, line, sql = TRUE, src = src)
 }
 
 # The SAS text of a script's PROC SQL piece: list(cont, open), whether it
 # does not start with PROC SQL (it continues a step) and does not end with
-# QUIT (the step goes on); NULL when the text does not lex.
-sql_src_piece <- function(text) {
+# QUIT (the step goes on; not when the program ends with it, `end`); NULL
+# when the text does not lex.
+sql_src_piece <- function(text, end = FALSE) {
   tok <- tryCatch(sas_lex(text), error = function(e) NULL)
   if (is.null(tok) || !nrow(tok)) {
     return(NULL)
@@ -519,7 +520,7 @@ sql_src_piece <- function(text) {
   word <- tolower(ifelse(tok$type[first] == "name", tok$value[first], ""))
   list(
     cont = !length(word) || word[1L] != "proc",
-    open = !length(word) || word[length(word)] != "quit"
+    open = !end && (!length(word) || word[length(word)] != "quit")
   )
 }
 

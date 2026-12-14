@@ -155,3 +155,59 @@ lst_console <- function(x) {
   x[mark] <- ""
   x[!mark | cumsum(!mark) > 0L]
 }
+
+#' Write the PUT output of a step to the print file (FILE PRINT)
+#'
+#' The lines of the step become pages of the listing: each page holds the
+#' TITLE lines in force (no blank line after them) and then as many lines as
+#' fit in PAGESIZE.  The value is the step's listing (page breaks marked); the
+#' number of lines is kept for the NOTE "<n> lines were written to file
+#' PRINT."  What is not modelled fails loud: a line longer than LINESIZE, a
+#' page that would start or end with a blank line (FOOTNOTE lines:
+#' engine_add_listing()).
+#' @export
+#' @keywords internal
+sas_rt_print_file <- function(lines, titles, settings) {
+  lines <- log_split_lines(lines %||% character(), put = rep(TRUE, length(lines)))$lines
+  rt <- rt_diag()
+  rt$print_n <- length(lines)
+  if (!length(lines)) {
+    return(character())
+  }
+  if (any(nchar(lines) > settings$linesize)) {
+    abort_unsupported(paste0("FILE PRINT line longer than LINESIZE=", settings$linesize))
+  }
+  titles <- as.character(titles %||% character())
+  ps <- settings$pagesize
+  size <- if (is.finite(ps)) as.integer(ps) - length(titles) else length(lines)
+  if (size < 1L) {
+    abort_unsupported(paste0(
+      "FILE PRINT under PAGESIZE=",
+      ps,
+      " with ",
+      length(titles),
+      " TITLE lines"
+    ))
+  }
+  page <- (seq_along(lines) - 1L) %/% size
+  first <- !duplicated(page)
+  last <- !duplicated(page, fromLast = TRUE)
+  blank <- !nzchar(trimws(lines))
+  # the listing pages drop blank lines at the top (without titles) and at the
+  # bottom of a page, and add one after a page that ends on a NOTE line
+  # (lst_paginate()), where FILE PRINT keeps them
+  if (
+    any(blank & last) ||
+      (!length(titles) && any(blank & first)) ||
+      (length(titles) && !nzchar(trimws(titles[1L]))) ||
+      any(last & grepl("^(NOTE|ERROR)( [0-9]+-[0-9]+)?:", lines))
+  ) {
+    abort_unsupported("FILE PRINT output with a blank or NOTE line at the edge of a page")
+  }
+  out <- vector("list", 2L * max(page + 1L))
+  for (k in unique(page)) {
+    out[[2L * k + 1L]] <- if (k > 0L) lst_page_break()
+    out[[2L * k + 2L]] <- c(titles, lines[page == k])
+  }
+  unlist(out, use.names = FALSE)
+}

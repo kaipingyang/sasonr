@@ -370,6 +370,7 @@ internal sas_rt_obs_window
 internal sas_rt_or
 internal sas_rt_or_sc
 internal sas_rt_pow
+internal sas_rt_print_file
 internal sas_rt_put_all
 internal sas_rt_store
 internal sas_rt_proc

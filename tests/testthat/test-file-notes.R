@@ -38,7 +38,7 @@ test_that("FILE inside a condition, FILE PRINT and unknown options fail loud", {
     sas_run("data _null_; if 1 then file 'a.txt'; put 'x'; run;"),
     class = "sasonr_unsupported"
   )
-  expect_error(sas_run("data _null_; file print; put 'x'; run;"), class = "sasonr_unsupported")
+  expect_error(sas_run("data _null_; file print mod; put 'x'; run;"), class = "sasonr_unsupported")
   expect_error(
     sas_run("data _null_; file 'a.txt' recfm=v; put 'x'; run;"),
     class = "sasonr_unsupported"

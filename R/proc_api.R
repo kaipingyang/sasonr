@@ -21,12 +21,14 @@
 #'   program column); `(line, 0, 0, n)` says that the line and the `n`
 #'   lines after it have no column that is program text. A NOTE place on such a line outside these runs stops
 #'   with an "unsupported" error.
+#' @param end `TRUE` when the program ends with this text: a PROC SQL step
+#'   without QUIT ends here (its NOTE on the pages it printed).
 #' @return A `sas_src` object.
 #' @examples
 #' sas_src(8:10, "proc sort data=adsl out=bysubj;\n  by descending age;\nrun;")
 #' sas_src(4L, "data a; a = .; x = 1 + a; run;", col = 21L)
 #' @export
-sas_src <- function(lines, text, col = 1L, places = NULL) {
+sas_src <- function(lines, text, col = 1L, places = NULL, end = FALSE) {
   lines <- vctrs::vec_cast(lines, integer())
   if (!length(lines) || anyNA(lines)) {
     rlang::abort("`lines` must be line numbers.", class = "sasonr_error")
@@ -44,7 +46,13 @@ sas_src <- function(lines, text, col = 1L, places = NULL) {
       rlang::abort("`places` must be groups of four whole numbers.", class = "sasonr_error")
     }
   }
-  structure(list(lines = lines, text = text, col = col, places = places), class = "sas_src")
+  if (!rlang::is_bool(end)) {
+    rlang::abort("`end` must be TRUE or FALSE.", class = "sasonr_error")
+  }
+  structure(
+    list(lines = lines, text = text, col = col, places = places, end = end),
+    class = "sas_src"
+  )
 }
 
 # The call that builds sas_src object `x` (the scripts): `col` and `places`
@@ -56,6 +64,9 @@ sas_src_lang <- function(x) {
   }
   if (length(x$places)) {
     extra$places <- x$places
+  }
+  if (isTRUE(x$end)) {
+    extra$end <- TRUE
   }
   rlang::call2("sas_src", x$lines, !!!extra, x$text)
 }

@@ -107,6 +107,9 @@ log_catalog <- list(
   ),
   proc.printed_page = log_msg("note", "NOTE: The PROCEDURE <proc> printed page <n>."),
   proc.printed_pages = log_msg("note", "NOTE: The PROCEDURE <proc> printed pages <from>-<to>."),
+  data.printed_page = log_msg("note", "NOTE: The DATA step printed page <n>."),
+  data.printed_pages = log_msg("note", "NOTE: The DATA step printed pages <from>-<to>."),
+  file.print_lines = log_msg("note", "NOTE: <n> lines were written to file PRINT."),
   step.exception = log_msg(
     "error",
     c(log_exception_block, "Traceback of the Exception:", " ", " ", log_exception_block),
@@ -315,6 +318,7 @@ log_close_order <- list(
     part = c(
       "compile",
       "run",
+      "file.print",
       "input.new_line",
       "mv.generated",
       "math.failed",
@@ -323,7 +327,7 @@ log_close_order <- list(
       "proc",
       "datasets"
     ),
-    notes = c(FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE)
+    notes = c(FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE)
   ),
   proc = data.frame(
     part = c(

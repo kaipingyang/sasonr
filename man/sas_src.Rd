@@ -4,7 +4,7 @@
 \alias{sas_src}
 \title{The SAS source of a step}
 \usage{
-sas_src(lines, text, col = 1L, places = NULL)
+sas_src(lines, text, col = 1L, places = NULL, end = FALSE)
 }
 \arguments{
 \item{lines}{Integer program line numbers of the step.}
@@ -21,6 +21,8 @@ references, for the NOTE places there: groups of four whole numbers
 program column); \verb{(line, 0, 0, n)} says that the line and the \code{n}
 lines after it have no column that is program text. A NOTE place on such a line outside these runs stops
 with an "unsupported" error.}
+\item{end}{\code{TRUE} when the program ends with this text: a PROC SQL step
+without QUIT ends here (its NOTE on the pages it printed).}
 }
 \value{
 A \code{sas_src} object.

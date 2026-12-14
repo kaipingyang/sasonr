@@ -193,6 +193,20 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
   ) {
     abort_unsupported("BY-group procedure output under OPTIONS NOBYLINE", step$line)
   }
+  # FILE PRINT: its pages in an ODS HTML FILE= or RTF file, and the lines of
+  # a step that stopped, are not modelled (the results HTML leaves them out)
+  if (step$type == "data" && !is.null(eng$session$rt$print_n)) {
+    s <- eng$session
+    if (!is.null(s$ods_html_file) || !is.null(s$ods_rtf)) {
+      abort_unsupported(
+        "FILE PRINT output with an ODS HTML FILE= or RTF destination open",
+        step$line
+      )
+    }
+    if (isTRUE(stopped)) {
+      abort_unsupported("FILE PRINT output of a DATA step that stopped", step$line)
+    }
+  }
   if (length(env$.lst) && !isTRUE(eng$session$ods_listing)) {
     if (step$type != "proc") {
       abort_unsupported("FILE PRINT output with the LISTING destination closed", step$line)
@@ -216,10 +230,8 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
     warn = FALSE,
     proc = if (step$type == "proc") step$name
   )
-  # the NOTE on the pages the procedure printed, after its other NOTEs
-  if (step$type == "proc") {
-    log_printed_note(eng)
-  }
+  # the NOTE on the pages the step printed, after its other NOTEs
+  log_printed_note(eng)
   invisible()
 }
 

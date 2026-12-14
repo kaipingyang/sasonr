@@ -1,5 +1,16 @@
 # sasonr (development version)
 
+* `FILE PRINT` in a DATA step writes the PUT lines to the listing. Each page
+  holds the TITLE lines and then the lines that fit in PAGESIZE= (no blank
+  line after the titles). The log gets "NOTE: <n> lines were written to file
+  PRINT." before the step's other NOTEs and "NOTE: The DATA step printed
+  page N." after them; a step that writes no line gets the first NOTE only.
+  FILE PRINT options, CENTER, FOOTNOTE lines, lines longer than LINESIZE and
+  blank lines at the edge of a page fail loud.
+* A PROC SQL step without QUIT at the end of the program also writes its
+  "printed page" NOTE in the script of the program: `sas_src()` gains
+  `end = TRUE` for the last piece of a program.
+
 ## sasonr 0.1.1.9027
 
 * PROC SQL moves less data between R and DuckDB. A CREATE TABLE or SELECT

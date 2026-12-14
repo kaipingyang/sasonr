@@ -1255,7 +1255,15 @@ put_ptr_lang <- function(s, cx, guard = NULL) {
 
 # The line size argument of the PUT helpers: a FILE passes its LRECL, the
 # log's LINESIZE is read at run time.
-put_ls_arg <- function(cx) if (!is.null(cx$an$file)) list(.ls = as.integer(cx$an$file$lrecl))
+put_ls_arg <- function(cx) {
+  f <- cx$an$file
+  if (is.null(f)) {
+    return(NULL)
+  }
+  # FILE PRINT: no wrapping here; a line longer than LINESIZE fails loud
+  # (sas_rt_print_file())
+  list(.ls = if (identical(f$kind, "print")) 32767L else as.integer(f$lrecl))
+}
 
 # Input sources (shared by L1/L2 pipelines and the L3 loop) ---------------
 
@@ -3510,16 +3518,17 @@ translate_step <- function(step, meta, level = "auto") {
   }
   attr(body, "cx") <- NULL
   if (!is.null(an$file)) {
-    body <- c(
-      list(cgi(quote(.fput <- character()))),
-      body,
-      list(cgi(rlang::call2(
-        "sas_rt_file_write",
-        an$file$path,
-        quote(.fput),
-        mod = isTRUE(an$file$mod)
-      )))
-    )
+    # FILE PRINT: the lines go to the step's listing, in pages
+    write <- if (identical(an$file$kind, "print")) {
+      rlang::call2(
+        "<-",
+        quote(.lst),
+        rlang::call2("sas_rt_print_file", quote(.fput), quote(.titles), quote(.settings))
+      )
+    } else {
+      rlang::call2("sas_rt_file_write", an$file$path, quote(.fput), mod = isTRUE(an$file$mod))
+    }
+    body <- c(list(cgi(quote(.fput <- character()))), body, list(cgi(write)))
   }
   # the normalised display of each element; the code that runs is built
   # from it (cgi_run()), so it is normalised once

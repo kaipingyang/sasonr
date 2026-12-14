@@ -592,7 +592,12 @@ script_ir <- function(nodes, mode, inputs, src = character()) {
         k <- k + 1L
         if (end || k > length(nodes) || !nodes[[k]]$type %in% c("sql", "sql_end")) break
       }
-      out <- c(out, list(script_node_sql(paste(parts, collapse = "\n"), first, last, mode, moved)))
+      # a step without QUIT at the end of the program ends with it
+      prog_end <- !end && k > length(nodes)
+      out <- c(
+        out,
+        list(script_node_sql(paste(parts, collapse = "\n"), first, last, mode, moved, prog_end))
+      )
       pos <- c(pos, list(list(line = as.integer(first), col = nd$col %||% 1L)))
       next
     }
@@ -886,7 +891,7 @@ script_node <- function(nd, mode) {
   )
 }
 
-script_node_sql <- function(stext, first, last, mode, moved = FALSE) {
+script_node_sql <- function(stext, first, last, mode, moved = FALSE, prog_end = FALSE) {
   st <- script_stmts(stext)
   opts <- if (length(st) && identical(st[[1]]$key, "proc")) {
     sub("^sql[[:space:]]*", "", st[[1]]$rest)
@@ -897,7 +902,7 @@ script_node_sql <- function(stext, first, last, mode, moved = FALSE) {
   body <- Filter(function(x) !identical(x$key, "quit"), body)
   sql <- paste(vapply(body, function(x) paste0(x$text, ";"), ""), collapse = "\n")
   lines <- seq.int(first, max(first, last))
-  src <- script_src_unknown(sas_src(lines, stext), moved)
+  src <- script_src_unknown(sas_src(lines, stext, end = prog_end), moved)
   # `sas_proc_step(s, sas_proc_sql(sql, options = sas_sql_options(...)))`;
   # options that sas_sql_options() does not take (or an ERROR in the PROC
   # SQL statement): the step as SAS text, in sas_proc()

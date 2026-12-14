@@ -386,7 +386,8 @@ log_step_start <- function(eng, label, line, last, tail = NULL) {
   log_source_read(eng, last)
 }
 
-# The pages a procedure step printed in the listing (engine_add_listing()):
+# The pages a procedure step (or a DATA step writing FILE PRINT, `proc`
+# "data") printed in the listing (engine_add_listing()):
 # the first and last page numbers of the session listing, kept until the
 # step ends.  A step that writes several outputs (PROC SQL queries, PROC
 # DATASETS CONTENTS statements) adds to one range.
@@ -433,10 +434,12 @@ log_printed_note <- function(eng) {
   on.exit(eng$step_no <- now, add = TRUE)
   log_page_listing_shown(eng)
   proc <- toupper(pp$proc)
+  # a DATA step (FILE PRINT): "The DATA step printed page <n>."
+  pre <- if (proc == "DATA") "data" else "proc"
   if (pp$from == pp$to) {
-    log_emit(eng, id = "proc.printed_page", proc = proc, n = pp$from)
+    log_emit(eng, id = paste0(pre, ".printed_page"), proc = proc, n = pp$from)
   } else {
-    log_emit(eng, id = "proc.printed_pages", proc = proc, from = pp$from, to = pp$to)
+    log_emit(eng, id = paste0(pre, ".printed_pages"), proc = proc, from = pp$from, to = pp$to)
   }
   invisible()
 }
@@ -1207,6 +1210,11 @@ log_step_close <- function(eng, kind, tr = NULL, env = NULL, stopped = FALSE, no
           log_emit_reads(eng, tr, hash = TRUE)
         }
         log_emit_buffer(eng, env$.log)
+      },
+      # the lines of FILE PRINT ("1 lines" too); the NOTE on the pages comes
+      # after the data set NOTEs (log_printed_note())
+      file.print = if (!is.null(rt$print_n)) {
+        log_emit(eng, id = "file.print_lines", n = rt$print_n, phase = "step_end")
       },
       input.new_line = if (isTRUE(rt$flow_note)) {
         log_emit(eng, id = "input.new_line", phase = "step_end")

@@ -1120,8 +1120,13 @@ file_target <- function(stmts) {
   }
   dests <- lapply(stmts[k], function(s) {
     d <- s$dest
+    # FILE PRINT: the PUT lines go to the listing (sas_rt_print_file()); its
+    # options are not modelled
     if (d$kind == "print") {
-      abort_unsupported("FILE PRINT", s$line)
+      if (isTRUE(s$opts$mod) || !identical(s$opts$lrecl, 32767L)) {
+        abort_unsupported("FILE PRINT with MOD or LRECL=", s$line)
+      }
+      return(list(kind = "print"))
     }
     if (d$kind == "fileref") {
       path <- sas_rt_active()$filerefs[[d$ref]]

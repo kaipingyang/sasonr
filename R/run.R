@@ -2457,6 +2457,8 @@ engine_run_partial <- function(code) {
 # repeated headings (PAGESIZE=): output written under them fails loud.  An
 # output of at most PAGESIZE - 3 lines fits on one page (margin for the
 # title lines).  Under CENTER the lines are centred (listing_center.R).
+# `proc` NULL: the FILE PRINT pages of a DATA step (sas_rt_print_file()
+# already sized them to PAGESIZE).
 engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) {
   if (length(lst) == 0) {
     return(invisible())
@@ -2507,14 +2509,19 @@ engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) 
     if (isTRUE(o$date)) "DATE",
     if (isTRUE(o$number)) "NUMBER",
     if (nchar(o$formdlim) > 1L) "FORMDLIM= of more than one character",
-    if (longest + 3L + length(foot) > o$pagesize) {
+    if (!is.null(proc) && longest + 3L + length(foot) > o$pagesize) {
       paste0("PAGESIZE=", o$pagesize, " (output longer than one page)")
-    }
+    },
+    if (is.null(proc) && length(foot)) "FOOTNOTE (FILE PRINT pages with FOOTNOTE lines)"
   )
   if (length(bad)) {
     abort_unsupported(
       paste0(
-        "procedure output under OPTIONS ",
+        if (is.null(proc)) {
+          "FILE PRINT output under OPTIONS "
+        } else {
+          "procedure output under OPTIONS "
+        },
         paste(bad, collapse = ", "),
         " (only the NODATE NONUMBER PAGESIZE=MAX listing is supported, under CENTER for the",
         " outputs whose centring is implemented)"
@@ -2533,8 +2540,8 @@ engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) 
     (length(pages) > 0L && first && !startsWith(pages[1L], "\f"))
   done <- eng$session$lst_page_count %||% 0L
   eng$session$lst_page_count <- done + n_new
-  if (n_new && !is.null(proc)) {
-    log_printed_add(eng, proc, done + 1L, done + n_new)
+  if (n_new) {
+    log_printed_add(eng, proc %||% "data", done + 1L, done + n_new)
   }
   invisible()
 }

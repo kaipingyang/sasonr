@@ -101,6 +101,23 @@ test_that("a script's PROC SQL step split by TITLE statements writes one printed
   expect_equal(notes(sas_log(env$s)), notes(r$log))
 })
 
+test_that("PROC SQL without QUIT at the end of the program writes its NOTE at the end", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- "options nocenter; data h; input g $ x; datalines;\na 1\nb 2\n;\nrun;\nproc sql;\n  select * from h;"
+  notes <- function(log) grep("^NOTE", as.character(log), value = TRUE)
+  r <- sas_run(code)
+  expect_equal(tail(notes(r$log), 1L), "NOTE: The PROCEDURE SQL printed page 1.")
+  # the script of the program writes it too
+  s <- sas_script(sas_translate(code))
+  expect_true(any(grepl("end = TRUE", as.character(s), fixed = TRUE)))
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = as.character(s)), env))
+  expect_equal(notes(sas_log(env$s)), notes(r$log))
+  # a piece that is not the last one keeps the step open
+  expect_false(isTRUE(sas_src(1L, "proc sql; select 1;")$end))
+  expect_error(sas_src(1L, "x", end = NA), class = "sasonr_error")
+})
+
 test_that("PROC REPORT: a heading piece after the split character loses one leading blank", {
   r <- sas_run(paste(
     "options nocenter; data h; input g $; datalines;\nab\n;\nrun;",
