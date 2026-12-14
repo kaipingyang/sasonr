@@ -275,7 +275,6 @@ rerun_rows_places <- function(a, b) {
   a
 }
 
-#' @noRd
 # Re-run the rows with an error of the vectorised step `tr` with the
 # row-by-row translation `tr3`.  `known`: the run of `tr` just met a data
 # error on all rows (else its declared-input form did: `tr` runs on no rows
