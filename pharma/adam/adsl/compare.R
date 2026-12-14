@@ -1,17 +1,16 @@
-# Run pharma/adsl/adsl.sas and then pharma/adlb/adlb.sas with sasonr on the
-# SDTM data sets of pharmaversesdtm and compare the resulting ADLB with the
-# ADLB reference data set published by pharmaverse/pharmaverseadam.
+# Run pharma/adam/adsl/adsl.sas with sasonr on the SDTM data sets of
+# pharmaversesdtm and compare the result with the ADSL reference data set
+# published by pharmaverse/pharmaverseadam.
 #
 # Usage (from the root of the sasonr repository):
-#   Rscript pharma/adlb/compare.R
+#   Rscript pharma/adam/adsl/compare.R
 #
 # Needs the packages sasonr, pharmaversesdtm and pharmaverseadam.
 
 library(sasonr)
 
-read_program <- function(...) {
-  paste(readLines(file.path("pharma", ...)), collapse = "\n")
-}
+sas_file <- file.path("pharma", "adam", "adsl", "adsl.sas")
+program <- paste(readLines(sas_file), collapse = "\n")
 
 # SDTM input: the data sets of pharmaversesdtm, as they come
 sdtm <- list(
@@ -22,29 +21,22 @@ sdtm <- list(
   lb = pharmaversesdtm::lb
 )
 
-# ADSL first, then ADLB in the same session (ADLB reads WORK.ADSL)
 session <- sas_session()
-for (program in c("adsl/adsl.sas", "adlb/adlb.sas")) {
-  time <- system.time(
-    res <- sas_run(read_program(program), work = sdtm, session = session)
-  )
-  cat(program, "ran in", round(time[["elapsed"]], 1), "seconds\n")
-  if (res$status != "ok") {
-    cat(res$errors, sep = "\n")
-    stop(program, " ended with an ERROR")
-  }
-  sdtm <- list()
+res <- sas_run(program, work = sdtm, session = session)
+if (res$status != "ok") {
+  cat(res$errors, sep = "\n")
+  stop("the program ended with an ERROR")
 }
 
 work <- res$work
 names(work) <- tolower(names(work))
-got <- work$adlb
+got <- work$adsl
 names(got) <- toupper(names(got))
 
-ref <- pharmaverseadam::adlb
+ref <- pharmaverseadam::adsl
 
 # Variable labels of the result
-labels <- sas_meta(session)$adlb$labels
+labels <- sas_meta(session)$adsl$labels
 names(labels) <- toupper(names(labels))
 sas_session_close(session)
 
@@ -73,13 +65,11 @@ kind <- function(x) {
   if (is.character(x) || is.factor(x)) "character" else "numeric"
 }
 
-# Rows: matched on the keys STUDYID, USUBJID and ASEQ
-key_ref <- paste(ref$STUDYID, ref$USUBJID, ref$ASEQ)
-key_got <- paste(got$STUDYID, got$USUBJID, got$ASEQ)
-stopifnot(!anyDuplicated(key_ref), !anyDuplicated(key_got))
-rows_ref_only <- setdiff(key_ref, key_got)
-rows_got_only <- setdiff(key_got, key_ref)
-got <- got[match(key_ref, key_got), , drop = FALSE]
+# Rows: matched on USUBJID
+stopifnot(!anyDuplicated(ref$USUBJID), !anyDuplicated(got$USUBJID))
+rows_ref_only <- setdiff(ref$USUBJID, got$USUBJID)
+rows_got_only <- setdiff(got$USUBJID, ref$USUBJID)
+got <- got[match(ref$USUBJID, got$USUBJID), , drop = FALSE]
 
 cols_ref_only <- setdiff(names(ref), names(got))
 cols_got_only <- setdiff(names(got), names(ref))
@@ -101,11 +91,12 @@ report <- lapply(common, function(v) {
   } else {
     diff <- rep(TRUE, length(r))
   }
+  rows <- ref$USUBJID[diff]
   example <- if (any(diff)) {
     i <- which(diff)[1]
     sprintf(
       "%s: ref=%s sasonr=%s",
-      key_ref[i],
+      ref$USUBJID[i],
       format(r[i]),
       format(g[i])
     )
@@ -127,12 +118,12 @@ report <- do.call(rbind, report)
 cat("Reference: pharmaverseadam", format(packageVersion("pharmaverseadam")))
 cat(", SDTM: pharmaversesdtm", format(packageVersion("pharmaversesdtm")))
 cat(", sasonr", format(packageVersion("sasonr")), "\n")
-cat("Rows: reference", nrow(ref), "/ sasonr", nrow(work$adlb), "\n")
+cat("Rows: reference", nrow(ref), "/ sasonr", nrow(work$adsl), "\n")
 if (length(rows_ref_only)) {
-  cat("Rows only in the reference:", rows_ref_only, "\n")
+  cat("Subjects only in the reference:", rows_ref_only, "\n")
 }
 if (length(rows_got_only)) {
-  cat("Rows only in the sasonr result:", rows_got_only, "\n")
+  cat("Subjects only in the sasonr result:", rows_got_only, "\n")
 }
 if (length(cols_ref_only)) {
   cat("Columns only in the reference:", cols_ref_only, "\n")
@@ -148,7 +139,7 @@ cat(
   length(names(ref)),
   "\n"
 )
-cat("Column order the same:", identical(names(ref), names(work$adlb) |> toupper()), "\n\n")
+cat("Column order the same:", identical(names(ref), names(work$adsl) |> toupper()), "\n\n")
 if (any(!matched)) {
   print(
     report[!matched, c("column", "type_ref", "type_sasonr", "n_diff", "example")],

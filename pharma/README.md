@@ -1,11 +1,14 @@
 # Clinical examples: ADaM from SDTM, and tables
 
-This folder holds SAS programs that build ADaM data sets from SDTM data
-sets, run with sasonr. Each program is compared with a reference data set
-published by the pharmaverse project, column by column.
+This folder holds SAS programs run with sasonr, in three folders:
 
-The folder `tfl/` holds a table program that reads the ADaM reference data
-sets. Its numbers are checked against counts computed in R.
+| Folder | Content |
+|---|---|
+| `sdtm/` | SDTM data sets (none yet) |
+| `adam/` | ADaM data sets built from SDTM, each compared column by column with a reference data set published by the pharmaverse project |
+| `tfl/` | Tables, listings and figures that read the ADaM reference data sets; their numbers are checked against counts computed in R |
+
+Each example has its own subfolder.
 
 The examples show how sasonr runs the kind of program a clinical programmer
 writes: DATA steps, PROC SORT, MERGE with BY, PROC SQL, hash objects and
@@ -32,10 +35,10 @@ derivation rules of the admiral templates; no admiral file is copied.
 
 | Folder | Data set | Program | Comparison |
 |---|---|---|---|
-| `adsl/` | ADSL, subject level | `adsl.sas` | `compare.R` |
-| `adae/` | ADAE, adverse events (reads ADSL) | `adae.sas` | `compare.R` |
-| `adlb/` | ADLB, laboratory results (reads ADSL) | `adlb.sas` | `compare.R` |
-| `tfl/` | Table: subjects with treatment-emergent adverse events by system organ class and preferred term | `t_ae_soc_pt.sas`, `t_ae_soc_pt_fallback.sas` | `compare.R` |
+| `adam/adsl/` | ADSL, subject level | `adsl.sas` | `compare.R` |
+| `adam/adae/` | ADAE, adverse events (reads ADSL) | `adae.sas` | `compare.R` |
+| `adam/adlb/` | ADLB, laboratory results (reads ADSL) | `adlb.sas` | `compare.R` |
+| `tfl/t_ae_soc_pt/` | Table: subjects with treatment-emergent adverse events by system organ class and preferred term | `t_ae_soc_pt.sas`, `t_ae_soc_pt_fallback.sas` | `compare.R` |
 
 ## Running an example
 
@@ -47,10 +50,10 @@ install.packages(c("pharmaversesdtm", "pharmaverseadam"))
 ```
 
 ```sh
-Rscript pharma/adsl/compare.R
-Rscript pharma/adae/compare.R
-Rscript pharma/adlb/compare.R
-Rscript pharma/tfl/compare.R
+Rscript pharma/adam/adsl/compare.R
+Rscript pharma/adam/adae/compare.R
+Rscript pharma/adam/adlb/compare.R
+Rscript pharma/tfl/t_ae_soc_pt/compare.R
 ```
 
 `compare.R` reads the SDTM data sets, passes them to `sas_run()` as WORK
@@ -58,7 +61,7 @@ data sets, and compares the resulting data set with the reference:
 
 - rows matched on the keys of the reference (`USUBJID` for ADSL;
   `STUDYID`, `USUBJID` and `AESEQ` for ADAE; `STUDYID`, `USUBJID` and
-  `ASEQ` for ADLB; `adae/compare.R` and `adlb/compare.R` run `adsl.sas`
+  `ASEQ` for ADLB; `adam/adae/compare.R` and `adam/adlb/compare.R` run `adsl.sas`
   first, in the same session);
 - column names and order;
 - for each column the type (character or numeric) and the values;
@@ -70,7 +73,7 @@ and a missing character value (`NA` in R) as a blank.
 
 ## The table example
 
-`tfl/t_ae_soc_pt.sas` is the classic adverse event table: the number and
+`tfl/t_ae_soc_pt/t_ae_soc_pt.sas` is the classic adverse event table: the number and
 percentage of subjects with treatment-emergent adverse events, by system
 organ class and preferred term, for each actual treatment and in total, in
 the safety population. It reads the ADSL and ADAE reference data sets of
@@ -83,10 +86,10 @@ pharmaverseadam and uses the usual steps of a table program:
 
 Some features of its PROC REPORT step do not run in sasonr yet (`FLOW`,
 `CENTER` on `DEFINE`, `COMPUTE` blocks). sasonr stops with a message that
-names the feature. `tfl/compare.R` then runs `t_ae_soc_pt_fallback.sas`:
+names the feature. `tfl/t_ae_soc_pt/compare.R` then runs `t_ae_soc_pt_fallback.sas`:
 the same table, with a PROC REPORT step written without those features.
 
-`tfl/compare.R` checks the numbers only:
+`tfl/t_ae_soc_pt/compare.R` checks the numbers only:
 
 - the big N of each column (the macro variables `N1`-`N4`);
 - for every line and column of the table (data set `WORK.FINAL`, before

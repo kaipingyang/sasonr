@@ -1,4 +1,4 @@
-# Run pharma/tfl/t_ae_soc_pt.sas with sasonr on the ADSL and ADAE reference
+# Run pharma/tfl/t_ae_soc_pt/t_ae_soc_pt.sas with sasonr on the ADSL and ADAE reference
 # data sets published by pharmaverse/pharmaverseadam, and check the numbers
 # of the table (data set WORK.FINAL, before PROC REPORT) against counts
 # computed independently in R with dplyr from the same data sets.
@@ -8,7 +8,7 @@
 # PROC REPORT step.
 #
 # Usage (from the root of the sasonr repository):
-#   Rscript pharma/tfl/compare.R
+#   Rscript pharma/tfl/t_ae_soc_pt/compare.R
 #
 # Needs the packages sasonr, dplyr and pharmaverseadam.
 
@@ -16,7 +16,7 @@ library(sasonr)
 library(dplyr, warn.conflicts = FALSE)
 
 read_program <- function(file) {
-  paste(readLines(file.path("pharma", "tfl", file)), collapse = "\n")
+  paste(readLines(file.path("pharma", "tfl", "t_ae_soc_pt", file)), collapse = "\n")
 }
 
 input <- list(adsl = pharmaverseadam::adsl, adae = pharmaverseadam::adae)

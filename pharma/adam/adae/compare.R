@@ -1,16 +1,16 @@
-# Run pharma/adsl/adsl.sas and then pharma/adae/adae.sas with sasonr on the
+# Run pharma/adam/adsl/adsl.sas and then pharma/adam/adae/adae.sas with sasonr on the
 # SDTM data sets of pharmaversesdtm and compare the resulting ADAE with the
 # ADAE reference data set published by pharmaverse/pharmaverseadam.
 #
 # Usage (from the root of the sasonr repository):
-#   Rscript pharma/adae/compare.R
+#   Rscript pharma/adam/adae/compare.R
 #
 # Needs the packages sasonr, pharmaversesdtm and pharmaverseadam.
 
 library(sasonr)
 
 read_program <- function(...) {
-  paste(readLines(file.path("pharma", ...)), collapse = "\n")
+  paste(readLines(file.path("pharma", "adam", ...)), collapse = "\n")
 }
 
 # SDTM input: the data sets of pharmaversesdtm, as they come
