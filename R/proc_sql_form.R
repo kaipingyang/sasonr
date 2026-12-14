@@ -499,7 +499,28 @@ sql_step_submit <- function(session, expr, env, .sas_src) {
     moved <- !identical(.sas_src$col %||% 1L, 1L) || length(.sas_src$places)
     script_src_unknown(sas_src(.sas_src$lines, text), moved)
   }
+  # a piece of a PROC SQL step that a global statement split in the script:
+  # the step goes on over the pieces (the NOTE on its printed pages)
+  session$sql_piece <- if (!is.null(.sas_src)) sql_src_piece(.sas_src$text)
+  on.exit(session$sql_piece <- NULL, add = TRUE)
   script_submit(session, text, line, sql = TRUE, src = src)
+}
+
+# The SAS text of a script's PROC SQL piece: list(cont, open), whether it
+# does not start with PROC SQL (it continues a step) and does not end with
+# QUIT (the step goes on); NULL when the text does not lex.
+sql_src_piece <- function(text) {
+  tok <- tryCatch(sas_lex(text), error = function(e) NULL)
+  if (is.null(tok) || !nrow(tok)) {
+    return(NULL)
+  }
+  first <- c(1L, which(tok$type == "semi") + 1L)
+  first <- first[first <= nrow(tok) & tok$type[first] != "semi"]
+  word <- tolower(ifelse(tok$type[first] == "name", tok$value[first], ""))
+  list(
+    cont = !length(word) || word[1L] != "proc",
+    open = !length(word) || word[length(word)] != "quit"
+  )
 }
 
 # The `options` argument of the sas_proc_sql() call that sas_script() writes

@@ -391,11 +391,17 @@ log_step_start <- function(eng, label, line, last, tail = NULL) {
 # step ends.  A step that writes several outputs (PROC SQL queries, PROC
 # DATASETS CONTENTS statements) adds to one range.
 log_printed_add <- function(eng, proc, from, to) {
-  pp <- eng$printed_pages
-  if (is.null(pp)) {
-    eng$printed_pages <- list(proc = proc, from = from, to = to, step = eng$step_no %||% 0L)
+  ses <- eng$session
+  if (is.null(ses$printed_pages)) {
+    ses$printed_pages <- list(
+      proc = proc,
+      from = from,
+      to = to,
+      eng = eng,
+      step = eng$step_no %||% 0L
+    )
   } else {
-    eng$printed_pages$to <- to
+    ses$printed_pages$to <- to
   }
   invisible()
 }
@@ -408,18 +414,22 @@ log_printed_add <- function(eng, proc, from, to) {
 # the end of the program).  Its line is a line of the log for the page
 # headers (log_page_listing_shown()).
 log_printed_note <- function(eng) {
-  pp <- eng$printed_pages
+  ses <- eng$session
+  pp <- ses$printed_pages
   if (is.null(pp)) {
     return(invisible())
   }
-  eng$printed_pages <- NULL
-  if (!isTRUE(eng$session$options$notes) || !isTRUE(eng$step_notes)) {
+  ses$printed_pages <- NULL
+  if (!isTRUE(ses$options$notes) || !isTRUE(eng$step_notes)) {
     return(invisible())
   }
   # the NOTE belongs to the step that printed the pages (also when it is
-  # written at the start of the next step)
+  # written at the start of the next step); a step that began in an earlier
+  # submission (a script's PROC SQL pieces): the step of this one
   now <- eng$step_no
-  eng$step_no <- pp$step
+  if (identical(pp$eng, eng)) {
+    eng$step_no <- pp$step
+  }
   on.exit(eng$step_no <- now, add = TRUE)
   log_page_listing_shown(eng)
   proc <- toupper(pp$proc)

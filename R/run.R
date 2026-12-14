@@ -760,8 +760,11 @@ engine_exec_steps <- function(eng, text, line) {
     eng$cur_recorded <- FALSE
     # the step index of the log events (a PROC SQL step counts from PROC SQL)
     if (step$type %in% c("data", "proc", "sql_begin")) {
-      # a PROC SQL step without QUIT (or an open PROC DATASETS) ends here
-      log_printed_note(eng)
+      # a PROC SQL step without QUIT (or an open PROC DATASETS) ends here;
+      # not the step a script's PROC SQL piece continues
+      if (!(step$type == "sql_begin" && isTRUE(eng$session$sql_piece$cont))) {
+        log_printed_note(eng)
+      }
       log_step_start(eng, log_step_label(step), step$line, ends[k], tail = attr(ends, "tail")[[k]])
       # SYSINFO: set by PROC DATASETS (below), not known after other steps
       mac_auto_unknown(
@@ -960,7 +963,10 @@ engine_exec_steps <- function(eng, text, line) {
         # a step that stopped: SYSERR is 1012 (also without syntax-check mode)
         err_set_macro(eng, syserr = 1012)
       }
-      log_printed_note(eng)
+      # (a script's PROC SQL piece whose step goes on: its QUIT is not SAS's)
+      if (!isTRUE(eng$session$sql_piece$open)) {
+        log_printed_note(eng)
+      }
       next
     }
     if (step$type == "sql") {

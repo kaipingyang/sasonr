@@ -80,6 +80,27 @@ test_that("every procedure that printed pages writes the printed-page NOTE once,
   expect_match(r$log[i - 1L], "^NOTE: There were 2 observations read")
 })
 
+test_that("a script's PROC SQL step split by TITLE statements writes one printed-page NOTE", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- paste(
+    "options nocenter; data h; input g $ x; datalines;\na 1\nb 2\n;\nrun;",
+    "proc sql; title 'a'; select * from h; title 'b'; select g from h;",
+    "create table z as select * from h; quit;"
+  )
+  notes <- function(log) grep("^NOTE", as.character(log), value = TRUE)
+  r <- sas_run(code)
+  expect_equal(
+    tail(notes(r$log), 2L),
+    c(
+      "NOTE: Table WORK.Z created, with 2 rows and 2 columns.",
+      "NOTE: The PROCEDURE SQL printed pages 1-2."
+    )
+  )
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = as.character(sas_script(sas_translate(code)))), env))
+  expect_equal(notes(sas_log(env$s)), notes(r$log))
+})
+
 test_that("PROC REPORT: a heading piece after the split character loses one leading blank", {
   r <- sas_run(paste(
     "options nocenter; data h; input g $; datalines;\nab\n;\nrun;",

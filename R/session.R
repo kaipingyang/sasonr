@@ -70,6 +70,16 @@ SasSession <- R6::R6Class(
     ods_listing = TRUE,
     # lst_page_count: the number of pages of the session listing so far.
     lst_page_count = 0L,
+    # printed_pages: the pages the running procedure step printed so far,
+    # list(proc, from, to, eng, step), or NULL (log_printed_add()); kept in
+    # the session because a PROC SQL step of a script may span several
+    # submissions.
+    printed_pages = NULL,
+    # sql_piece: while a script submits a piece of a PROC SQL step,
+    # list(cont, open): it continues the step of the previous piece (it does
+    # not start with PROC SQL) / the step goes on after it (no QUIT at its
+    # end); NULL otherwise (sql_step_submit()).
+    sql_piece = NULL,
     # ods_html: TRUE while the HTML destination of the results is open (ODS HTML; / ODS HTML CLOSE;).
     ods_html = TRUE,
     # ods_html_file: NULL, or list(file, outputs) while ODS HTML FILE= is open (written at ODS HTML CLOSE).
