@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* PROC SQL joins with a WHERE condition on one table run faster. Such a
+  condition now filters its table before the join where this keeps the order
+  of the rows, and a join that ORDER BY or GROUP BY reads again is computed
+  once per query. A self-join of a 60 000-row table filtered to one parameter
+  went from about 9 s to well under a second.
+
 * PROC REPORT runs under `OPTIONS MISSING=`: the ordinary missing value of a
   numeric item prints as the MISSING= character (a blank for `MISSING=' '`),
   in the decimal point column of a `w.d` format.
