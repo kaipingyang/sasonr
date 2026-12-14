@@ -26,6 +26,8 @@ Imports:
     stringr,
     tibble,
     vctrs
+LinkingTo:
+    cpp11
 Suggests:
     broom,
     callr,

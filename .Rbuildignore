@@ -11,3 +11,6 @@
 ^examples$
 ^cran-comments\.md$
 ^pharma$
+^src/.*\.o$
+^src/.*\.so$
+^src/.*\.dll$

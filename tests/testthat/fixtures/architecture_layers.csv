@@ -50,6 +50,7 @@ fn_sink.R,fn
 fn_table.R,fn
 lex.R,lex
 lex_lossless.R,lex
+cpp11.R,lex
 source_map.R,lex
 macro.R,macro
 macro_eval.R,macro

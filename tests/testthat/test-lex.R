@@ -225,3 +225,28 @@ test_that("names and numbers end where their characters end", {
   tok <- sas_lex("n = 42")
   expect_identical(tok$value, c("n", "=", "42"))
 })
+
+test_that("the lexer keeps code points, carriage returns and line offsets", {
+  tok <- sas_lex("x = 'ü' || \"é\";\r\ny = 1;")
+  expect_identical(tok$value[3], "ü")
+  expect_identical(tok$value[5], "é")
+  expect_identical(tok$line, c(rep(1L, 6), rep(2L, 4)))
+  expect_identical(lex_tokens("x = 1;\ny = 2;", 10L)$line, c(rep(10L, 4), rep(11L, 4)))
+  tok <- sas_lex("\r\r", lossless = TRUE)
+  expect_identical(tok$text, "\r\r")
+  expect_identical(tok$value, "")
+  expect_identical(sas_lex("x = 0FFx + 1Ax;")$value[c(3, 5)], c("255", "26"))
+})
+
+test_that("invalid UTF-8 fails as an R error in both lexers", {
+  bad <- "x = 1; \xff"
+  expect_error(sas_lex(bad), "missing value where TRUE/FALSE needed")
+  expect_error(sas_lex(bad, lossless = TRUE), "missing value where TRUE/FALSE needed")
+})
+
+test_that("the lossless table keeps the first error and lexes on", {
+  tok <- sas_lex("x = `; y = 'open", lossless = TRUE)
+  expect_identical(tok$kind[c(5, 12)], c("error", "error"))
+  expect_match(conditionMessage(attr(tok, "lex_error")), "unexpected character '`'")
+  expect_s3_class(attr(tok, "lex_error"), "sasonr_syntax_error")
+})

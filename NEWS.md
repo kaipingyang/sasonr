@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* The lexer is now compiled code (C++, through the cpp11 headers). Reading the
+  tokens of a program is 60 to 120 times faster: about 1 ms instead of 60 to
+  130 ms for a step of 200 statements. `sas_lex()` gives the same tokens as
+  before, with `lossless = TRUE` too; both come from the same lexer. sasonr
+  now needs a C++ compiler to be installed from source (Rtools on Windows).
+
 ## sasonr 0.1.1.9029
 
 * Translating a DATA step is faster again: a DATA step looks for library
