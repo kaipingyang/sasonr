@@ -105,6 +105,8 @@ log_catalog <- list(
     wrap = "join",
     neutral = TRUE
   ),
+  proc.printed_page = log_msg("note", "NOTE: The PROCEDURE <proc> printed page <n>."),
+  proc.printed_pages = log_msg("note", "NOTE: The PROCEDURE <proc> printed pages <from>-<to>."),
   step.exception = log_msg(
     "error",
     c(log_exception_block, "Traceback of the Exception:", " ", " ", log_exception_block),
@@ -257,6 +259,10 @@ log_catalog <- list(
   sql.table_created = log_msg(
     "note",
     "NOTE: Table WORK.<name> created, with <nrow> rows and <ncol> columns."
+  ),
+  sql.order_not_selected = log_msg(
+    "note",
+    "NOTE: The query as specified involves ordering by an item that doesn't appear in its SELECT clause."
   ),
   sql.view_dropped = log_msg("note", "NOTE: View WORK.<name> has been dropped."),
   sql.table_dropped = log_msg("note", "NOTE: Table WORK.<name> has been dropped."),

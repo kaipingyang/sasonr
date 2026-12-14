@@ -209,13 +209,28 @@ step_finish_log <- function(eng, step, tr, env, stopped) {
     stopped = stopped,
     notes = isTRUE(eng$session$options$notes) && eng$step_notes
   )
-  engine_add_listing(
+  pg <- engine_add_listing(
     eng,
     env$.lst,
     step$line,
     warn = FALSE,
     proc = if (step$type == "proc") step$name
   )
+  # the NOTE on the pages the procedure printed, after its other NOTEs (for
+  # PROC REPORT; the other procedures do not write it yet)
+  if (
+    length(pg) &&
+      step$type == "proc" &&
+      identical(step$name, "report") &&
+      isTRUE(eng$session$options$notes) &&
+      isTRUE(eng$step_notes)
+  ) {
+    if (pg[1L] == pg[2L]) {
+      log_emit(eng, id = "proc.printed_page", proc = "REPORT", n = pg[1L])
+    } else {
+      log_emit(eng, id = "proc.printed_pages", proc = "REPORT", from = pg[1L], to = pg[2L])
+    }
+  }
   invisible()
 }
 

@@ -22,6 +22,11 @@ report_heading_lines <- function(h, w, split, line) {
   if (!length(parts)) {
     parts <- ""
   }
+  # a piece after a split character loses one leading blank ("A|  B" prints
+  # " B" on its second line); the first piece keeps its blanks
+  if (length(parts) > 1L) {
+    parts[-1L] <- sub("^ ", "", parts[-1L])
+  }
   out <- character()
   for (pc in parts) {
     if (nchar(pc) <= w) {

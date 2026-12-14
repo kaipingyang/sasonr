@@ -68,6 +68,8 @@ SasSession <- R6::R6Class(
     # ods_listing: TRUE while the LISTING destination is open (ODS LISTING; /
     # ODS LISTING CLOSE; / ODS _ALL_ CLOSE;).
     ods_listing = TRUE,
+    # lst_page_count: the number of pages of the session listing so far.
+    lst_page_count = 0L,
     # ods_html: TRUE while the HTML destination of the results is open (ODS HTML; / ODS HTML CLOSE;).
     ods_html = TRUE,
     # ods_html_file: NULL, or list(file, outputs) while ODS HTML FILE= is open (written at ODS HTML CLOSE).

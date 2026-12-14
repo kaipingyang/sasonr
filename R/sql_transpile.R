@@ -2745,6 +2745,7 @@ sqt_order <- function(eng, P, order, J, jsc, shape, q, W, line, setop = FALSE) {
   hidden_w <- 0
   key_ids <- character()
   selected <- logical()
+  not_sel <- FALSE
   for (o in order) {
     e <- o$expr
     k <- sql_item_position(e, "ORDER BY")
@@ -2772,13 +2773,33 @@ sqt_order <- function(eng, P, order, J, jsc, shape, q, W, line, setop = FALSE) {
       }
       sqt_type(e, osc)
       key_ids <- c(key_ids, sqt_col_id(e, osc))
+      # a qualified column that is also a selected item (ORDER BY a.x with
+      # SELECT a.x) counts as selected
+      sel_col <- identical(e$node, "col") &&
+        !is.null(e$table) &&
+        any(vapply(
+          shape$items %||% list(),
+          function(it) {
+            x <- it$expr
+            identical(x$node, "col") &&
+              identical(tolower(x$name), tolower(e$name)) &&
+              identical(tolower(x$table %||% ""), tolower(e$table))
+          },
+          NA
+        ))
       selected <- c(selected, FALSE)
+      if (!sel_col) {
+        not_sel <- TRUE
+      }
       hidden_w <- hidden_w + 8
       sqt_key_enc(sqt_x(eng, e, osc, line, from = P))
     }
     d <- isTRUE(o$desc)
     enc <- c(enc, ke)
     desc <- c(desc, rep(d, length(ke)))
+  }
+  if (!setop && not_sel) {
+    sql_msg(eng, "sql.order_not_selected")
   }
   # (a key with a subquery is computed first as a column of its own: DuckDB
   # takes no subquery with a window function in a window definition)

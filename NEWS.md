@@ -1,5 +1,23 @@
 # sasonr (development version)
 
+* SET and MERGE write the WARNING "Multiple lengths were specified for the
+  variable ... by input data set(s)" when a later data set has a longer
+  length for a variable than the one the step took from an earlier data set.
+
+* The WHERE line of the "There were N observations read" NOTE puts a NOT
+  operand of AND or OR in parentheses, writes a chain of one operator
+  without nesting, and moves a NOT of AND/OR inward
+  (`not (a > 0 and b > 0)` is written `(a<=0) or (b<=0)`).
+
+* PROC SQL writes the NOTE "The query as specified involves ordering by an
+  item that doesn't appear in its SELECT clause."
+
+* PROC REPORT writes the NOTE "The PROCEDURE REPORT printed page N." with the
+  page number of the session listing.
+
+* PROC REPORT: a heading line after the SPLIT= character drops one leading
+  blank.
+
 * PROC REPORT runs under `OPTIONS MISSING=`: the ordinary missing value of a
   numeric item prints as the MISSING= character (a blank for `MISSING=' '`),
   in the decimal point column of a `w.d` format.

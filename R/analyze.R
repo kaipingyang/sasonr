@@ -2047,6 +2047,39 @@ an_reader <- function(s, st) {
     inf_ok <- has(m_inf) & absent(st$informats)
     fmt_ok <- has(m_fmt) & absent(st$formats)
     lab_ok <- has(m_lab) & !out_names %in% names(st$labels)
+    # a variable whose length came from an earlier input data set and is
+    # longer here: the WARNING about multiple lengths, once per variable
+    # (a LENGTH statement before the statement sets the length: no WARNING)
+    in_len <- ifelse(
+      is_char,
+      vapply(m_len, function(l) if (is.null(l)) NA_integer_ else as.integer(l), 1L),
+      vapply(m_len, function(l) if (is.null(l) || is.na(l)) 8L else as.integer(l), 1L)
+    )
+    prev <- list_lookup(st$ds_len, out_names)
+    for (j in which(!vapply(prev, is.null, NA))) {
+      nm <- out_names[j]
+      if (!is.na(in_len[j]) && in_len[j] > prev[[j]] && !nm %in% st$ds_len_warned) {
+        st$ds_len_warned <- c(st$ds_len_warned, nm)
+        ct <- ct_diag()
+        ct$notes <- c(
+          ct$notes,
+          sprintf(
+            "WARNING: Multiple lengths were specified for the variable %s by input data set(s). This can cause truncation of data.",
+            st$info[[nm]]$disp %||% nm
+          )
+        )
+      }
+    }
+    known <- if (is.environment(st$info)) {
+      vapply(out_names, exists, NA, envir = st$info, inherits = FALSE)
+    } else {
+      out_names %in% names(st$info)
+    }
+    fresh <- !known & !is.na(in_len)
+    fresh <- fresh & !duplicated(out_names)
+    if (any(fresh)) {
+      st$ds_len <- c(st$ds_len, stats::setNames(as.list(in_len[fresh]), out_names[fresh]))
+    }
     for (j in seq_along(vars)) {
       v <- vars[j]
       reg_var(

@@ -2490,7 +2490,13 @@ engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) 
     pages <- lst_add_footnotes(pages, foot, o)
   }
   eng$listing <- c(eng$listing, pages)
-  invisible()
+  # the pages of the session listing: the numbers of the pages added (for
+  # the NOTE "The PROCEDURE ... printed page N.")
+  n_new <- sum(startsWith(pages, "\f")) +
+    (length(pages) > 0L && first && !startsWith(pages[1L], "\f"))
+  done <- eng$session$lst_page_count %||% 0L
+  eng$session$lst_page_count <- done + n_new
+  invisible(if (n_new) c(done + 1L, done + n_new))
 }
 
 # The procedures whose listing under OPTIONS MISSING= is implemented: their
