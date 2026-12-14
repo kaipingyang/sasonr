@@ -132,12 +132,13 @@ sqt_abort_bad <- function(line, msg = NULL) {
 # same relation over the table.
 sqt_materialise <- function(eng, rel, line = NULL) {
   t <- sqt_nm(eng, "sqt_t")
-  sqt_exec(eng, paste0("CREATE TEMP TABLE ", t, " AS ", rel$sql), line)
+  # (DuckDB returns the number of rows CREATE TABLE AS wrote)
+  n <- sqt_exec(eng, paste0("CREATE TEMP TABLE ", t, " AS ", rel$sql), line)
   s <- sqt_state(eng)
   s$temps <- c(s$temps, t)
   rel$sql <- paste0("SELECT * FROM ", t)
   rel$table <- t
-  rel$n <- as.double(sqt_get(eng, paste0("SELECT count(*) AS n FROM ", t), line)$n)
+  rel$n <- as.double(n)
   rel
 }
 
@@ -231,9 +232,11 @@ sqt_table <- function(src, eng, line) {
       rel$cols <- lapply(rel$cols, function(c) {
         c$quals <- quals
         c$tname <- name
+        c$gather_src <- NULL
         c
       })
       rel$base <- NULL
+      rel$rid <- NULL
       rel$src <- NULL
       rel$view <- TRUE
       return(rel)
@@ -284,7 +287,8 @@ sqt_table <- function(src, eng, line) {
       src_table = name,
       v = nm,
       m = if (!char && isTRUE(info$mc)) paste0(nm, "m"),
-      wide = char && isTRUE(info$wide)
+      wide = char && isTRUE(info$wide),
+      gather_src = sqt_gather_src(e, info, d[[v]])
     )
     sel <- c(sel, paste0("c", info$j, " AS ", nm))
     if (!is.null(cols[[j]]$m)) {
@@ -295,6 +299,8 @@ sqt_table <- function(src, eng, line) {
     sql = paste0("SELECT ", paste(sel, collapse = ", "), " FROM ", e$phys),
     cols = cols,
     n = as.double(nrow(d)),
+    # (`_r` is the row number of the member: sqt_gather_rid())
+    member_rows = TRUE,
     src = list(
       name = name,
       sortedby = m[["sortedby", exact = TRUE]],
@@ -351,6 +357,51 @@ sqt_table <- function(src, eng, line) {
     rel$n <- NA_real_
   }
   rel
+}
+
+# Columns copied unchanged ------------------------------------------------------
+# A column that the result of a query copies unchanged from a member held in
+# R is not fetched back from DuckDB: the result fetches the row numbers of
+# the member (its `r0`) and takes the values from the vectors it registered
+# (sqt_fetch()), so they are the values DuckDB would give.  Only for the
+# top-level SELECT of a statement that reads one table and does not group
+# (each row of the result is one row of the member, sqt_gather_rid()).
+
+# The values of column `x` of registration `e` (`info`: its entry) a result
+# may take: `v`, the registered values (character values without trailing
+# blanks), `m`, the missing ranks; `x` itself when it is the stored form at
+# length `ulen` (every value of that many bytes, printable ASCII, no NA and
+# no attributes), so the padded values need no padding again.  NULL for wide
+# (UTF-8) character values.
+sqt_gather_src <- function(e, info, x) {
+  if (!isTRUE(info$ok) || isTRUE(info$wide)) {
+    return(NULL)
+  }
+  j <- info$j
+  g <- list(v = e$vecs[[paste0("c", j)]], m = if (isTRUE(info$mc)) e$vecs[[paste0("m", j)]])
+  if (
+    info$kind == "char" &&
+      !is.na(info$uniform_len %||% NA_integer_) &&
+      is.null(attributes(x)) &&
+      !anyNA(x)
+  ) {
+    g$x <- x
+    g$ulen <- info$uniform_len
+  }
+  g
+}
+
+# The row number of the member in relation `F` of one table (column `rid`
+# added), when `F` is the source of the statement's top-level SELECT.
+sqt_gather_rid <- function(eng, F) {
+  # (option sasonr.sql_gather = FALSE: every column fetched, for tests)
+  if (!isTRUE(F$member_rows) || isFALSE(getOption("sasonr.sql_gather"))) {
+    return(F)
+  }
+  rid <- sqt_nm(eng)
+  F$sql <- sprintf("SELECT *, _r AS %s FROM (%s) _g", rid, F$sql)
+  F$rid <- rid
+  F
 }
 
 # A FROM item: a table, a query in FROM or a join.
@@ -2224,6 +2275,9 @@ sqt_sel <- function(cols, prefix = "") {
 
 sqt_select <- function(q, eng, outer, in_expr = FALSE) {
   line <- q$line
+  st <- sqt_state(eng)
+  top <- isTRUE(st$top)
+  st$top <- FALSE
   for (f in q$from) {
     k <- if (identical(f$kind, "table")) sql_dict_name(f$libref, f$name)
     if (!is.null(k)) sql_dict_check(q, k, f$line %||% line)
@@ -2235,12 +2289,17 @@ sqt_select <- function(q, eng, outer, in_expr = FALSE) {
   if (isTRUE(F$is_join) && is.null(outer) && !in_expr && (length(q$order) || length(q$group))) {
     F <- sqt_materialise(eng, F, line)
   }
+  one_table <- length(q$from) == 1L && identical(q$from[[1]]$kind, "table")
+  if (top && one_table && is.null(outer) && !in_expr) {
+    F <- sqt_gather_rid(eng, F)
+  } else {
+    F$rid <- NULL
+  }
   items <- sql_expand_items(q$items, list(cols = F$cols))
   sc <- sqt_scope(F$cols, outer, items)
   # (the rows of this level: the checks of an expression of a correlated
   # subquery that reads only this level's columns run over them)
   sc$from_sql <- F$sql
-  one_table <- length(q$from) == 1L && identical(q$from[[1]]$kind, "table")
   if (!is.null(q$having) && sql_tree_scan(q$having)$mono > 0L) {
     abort_unsupported("MONOTONIC() in a PROC SQL HAVING clause", line)
   }
@@ -2301,6 +2360,7 @@ sqt_select <- function(q, eng, outer, in_expr = FALSE) {
     jsc <- g$sc
     remerge <- g$remerge
     sorted_ids <- g$sorted_ids
+    J$rid <- NULL
   } else if (!is.null(q$having)) {
     jsc <- sqt_scope(W$cols, outer, items, allow_alias = TRUE)
   }
@@ -2730,6 +2790,7 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
       type <- src$type
       len <- s$len %||% src$len
       sel <- c(sel, paste0(src$v, " AS ", nm))
+      g <- if (!is.null(J$rid)) src$gather_src
       m <- if (!is.null(src$m)) paste0(nm, "m")
       if (!is.null(m)) {
         sel <- c(sel, paste0(src$m, " AS ", m))
@@ -2737,6 +2798,7 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
       wide <- isTRUE(src$wide)
       rule <- if (is.na(len %||% NA)) src$len_rule %||% "inner" else "fixed"
     } else {
+      g <- NULL
       if (is.null(s$type)) {
         sqt_type(it$expr, jsc)
       }
@@ -2799,7 +2861,8 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
       len_rule = rule,
       v = nm,
       m = m,
-      wide = wide
+      wide = wide,
+      gather_src = g
     )
     for (a in c("format", "informat", "label")) {
       if (!is.null(s[[a]])) col[[a]] <- s[[a]]
@@ -2817,7 +2880,7 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
     )
   }
   sqt_add_notes(eng, notes$sites, J$sql, jsc, line)
-  keep <- sqt_sel(J$cols)
+  keep <- c(sqt_sel(J$cols), J$rid)
   list(
     sql = sprintf(
       "SELECT _r%s%s FROM (%s) _p",
@@ -2827,7 +2890,8 @@ sqt_project <- function(eng, J, shape, jsc, q, line) {
     ),
     cols = cols,
     n = NA_real_,
-    jcols = J$cols
+    jcols = J$cols,
+    rid = J$rid
   )
 }
 
@@ -3218,7 +3282,7 @@ sqt_setop <- function(q, eng, outer, in_expr = FALSE) {
 
 # Keep only the output columns of `rel` (and its row order).
 sqt_trim <- function(rel) {
-  sel <- sqt_sel(rel$cols)
+  sel <- c(sqt_sel(rel$cols), rel$rid)
   rel$sql <- sprintf(
     "SELECT _r%s FROM (%s) _t",
     if (length(sel)) paste0(", ", paste(sel, collapse = ", ")) else "",
@@ -3232,7 +3296,16 @@ sqt_trim <- function(rel) {
 # do not decide fails loud when it has rows that differ.
 sqt_fetch <- function(eng, rel, line, check = TRUE) {
   sqt_run_checks(eng, line)
-  sel <- sqt_sel(rel$cols)
+  xs <- sql_xing(eng$session)
+  # (columns copied unchanged from a member held in R: its row numbers are
+  # fetched instead, sqt_gather_src())
+  gat <- if (!is.null(rel$rid)) {
+    which(vapply(rel$cols, function(c) !is.null(c$gather_src), NA, USE.NAMES = FALSE))
+  } else {
+    integer()
+  }
+  sel <- c(sqt_sel(if (length(gat)) rel$cols[-gat] else rel$cols), if (length(gat)) rel$rid)
+  t0 <- proc.time()[["elapsed"]]
   res <- sqt_get(
     eng,
     sprintf(
@@ -3243,6 +3316,18 @@ sqt_fetch <- function(eng, rel, line, check = TRUE) {
     line
   )
   n <- nrow(res)
+  xs$fetch_s <- xs$fetch_s + proc.time()[["elapsed"]] - t0
+  xs$fetch_calls <- xs$fetch_calls + 1
+  xs$fetch_cells <- xs$fetch_cells + n * length(sel)
+  rid <- if (length(gat)) res[[rel$rid]]
+  for (k in gat) {
+    g <- rel$cols[[k]]$gather_src
+    res[[rel$cols[[k]]$v]] <- g$v[rid]
+    if (!is.null(rel$cols[[k]]$m)) {
+      res[[rel$cols[[k]]$m]] <- g$m[rid]
+    }
+  }
+  xs$gather_cells <- xs$gather_cells + n * length(gat)
   if (check && !is.null(rel$unknown) && n > 1L) {
     enc <- sqt_out_enc(rel$cols)
     nd <- if (length(enc)) {
@@ -3268,11 +3353,15 @@ sqt_fetch <- function(eng, rel, line, check = TRUE) {
   }
   cols <- rel$cols
   data <- vector("list", length(cols))
+  trimmed <- vector("list", length(cols))
+  t0 <- proc.time()[["elapsed"]]
   for (k in seq_along(cols)) {
     c <- cols[[k]]
     if (c$type == "char") {
       s <- res[[c$v]]
-      s[is.na(s)] <- ""
+      if (anyNA(s)) {
+        s[is.na(s)] <- ""
+      }
       len <- c$len
       rule <- c$len_rule %||% "fixed"
       if (identical(rule, "first") && !is.null(c$m) && length(res[[c$m]])) {
@@ -3287,7 +3376,16 @@ sqt_fetch <- function(eng, rel, line, check = TRUE) {
         )
       }
       cols[[k]]$len <- len
-      data[[k]] <- sas_as_char(s, len)
+      cols[[k]]$padded <- TRUE
+      data[[k]] <- if (
+        !is.null(c$gather_src$x) && identical(as.integer(len), as.integer(c$gather_src$ulen))
+      ) {
+        # (the stored values are the padded ones: sqt_gather_src())
+        c$gather_src$x[rid]
+      } else {
+        sas_as_char(s, len)
+      }
+      trimmed[k] <- list(s)
     } else {
       v <- as.double(res[[c$v]])
       if (!is.null(c$m)) {
@@ -3304,9 +3402,14 @@ sqt_fetch <- function(eng, rel, line, check = TRUE) {
       data[[k]] <- v
     }
   }
+  xs$pad_s <- xs$pad_s + proc.time()[["elapsed"]] - t0
+  for (k in seq_along(cols)) {
+    cols[[k]]$gather_src <- NULL
+  }
   names(data) <- vapply(cols, `[[`, "", "id")
   list(
     data = sql_tibble(data, n),
+    trimmed = trimmed,
     cols = cols,
     ordered = TRUE,
     remerge = isTRUE(rel$remerge)
@@ -3328,6 +3431,10 @@ sql_to_duck <- function(eng, q, line, check = TRUE, stmt = NULL) {
     },
     add = TRUE
   )
+  # (the top-level SELECT may take columns copied unchanged from R,
+  # sqt_gather_rid())
+  st <- sqt_state(eng)
+  st$top <- !identical(q$node, "setop")
   rel <- sqt_trim(sqt_query(q, eng, NULL))
   sqt_fetch(eng, rel, line, check = check)
 }

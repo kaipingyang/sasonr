@@ -1,5 +1,13 @@
 # sasonr (development version)
 
+* PROC SQL moves less data between R and DuckDB. A CREATE TABLE or SELECT
+  that reads one table and does not group takes the columns it copies
+  unchanged from the R data set (only row numbers come back from DuckDB),
+  a table PROC SQL created keeps its values without trailing blanks for the
+  next statement and for the result, and a join computed once counts its
+  rows without a second query. Copying a two-million-row table with a WHERE
+  clause takes about a quarter of the time.
+
 * Every procedure that writes listing output writes the NOTE "The PROCEDURE
   <name> printed page N." (or "printed pages N-M.") after its other NOTEs,
   with the page numbers of the session listing. PROC SQL and PROC DATASETS
@@ -14,6 +22,7 @@
 * Conditions made of comparisons and logical operators no longer scan their
   0/1 values for numbers below the smallest normal number; such numbers in
   the operands are still found by the comparison itself.
+
 ## sasonr 0.1.1.9026
 
 * Reading and translating a program is faster: the scanner and the macro

@@ -396,12 +396,37 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
   }
   cols <- cols[keep]
   names <- names[keep]
+  trimmed <- if (length(res$trimmed)) res$trimmed[keep]
   # (the columns as a list: `[[<-` on a tibble checks the whole tibble per
   # column)
   d <- unclass(res$data)[vapply(cols, `[[`, "", "id")]
   names(d) <- names
   for (k in seq_along(cols)) {
-    if (cols[[k]]$type == "char") d[[k]] <- sas_as_char(d[[k]], cols[[k]]$len)
+    # (sqt_fetch() padded them already)
+    if (cols[[k]]$type == "char" && !isTRUE(cols[[k]]$padded)) {
+      d[[k]] <- sas_as_char(d[[k]], cols[[k]]$len)
+    }
+  }
+  # the values without their trailing blanks the result form of the member
+  # takes (work_out_set()): the values fetched, when padding them changed
+  # nothing but the blanks (no trailing blank, none longer than the column)
+  out <- NULL
+  if (length(trimmed)) {
+    out <- lapply(seq_along(cols), function(k) {
+      s <- trimmed[[k]]
+      c <- cols[[k]]
+      if (
+        is.null(s) ||
+          c$type != "char" ||
+          isTRUE(c$wide) ||
+          length(s) != length(d[[k]]) ||
+          any(endsWith(s, " ")) ||
+          (length(s) && max(nchar(s, "bytes")) > c$len)
+      ) {
+        return(NULL)
+      }
+      s
+    })
   }
   meta <- list(
     vars = names,
@@ -412,7 +437,7 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
     labels = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "label"), names)),
     disp = stats::setNames(lapply(cols, `[[`, "disp"), names)
   )
-  list(data = sql_tibble(d, nrow(res$data)), meta = meta)
+  list(data = sql_tibble(d, nrow(res$data)), meta = meta, out = out)
 }
 
 # `last`: the statement sets _LAST_ (CREATE TABLE, ALTER TABLE; not INSERT,
@@ -458,6 +483,11 @@ sql_stmt_create <- function(eng, st) {
     tb$meta$sortedby <- sb
   }
   sql_store(eng, st$table, tb$data, tb$meta, ordered = known, sort_trust = TRUE)
+  # (the values fetched without trailing blanks: the result form and a later
+  # registration of the member take them instead of trimming again)
+  if (!is.null(tb$out)) {
+    work_out_set(eng$session, st$table, get(st$table, envir = eng$session$work), tb$out)
+  }
   sql_msg(
     eng,
     "sql.table_created",

@@ -72,8 +72,10 @@ sql_duck_chr_ok <- function(x, u = kit::funique(x), wide = FALSE) {
 # A column of a registered version: list(ok, kind, mc, vec, rank); `vec`: the
 # values registered (character values without their trailing blanks, once per
 # version).  A character NA is the blank value (SAS character values are never
-# missing, chr_blank_na()); `wide`: values with bytes above 0x7F.
-sql_duck_col_info <- function(x) {
+# missing, chr_blank_na()); `wide`: values with bytes above 0x7F.  `trimmed`:
+# the values of `x` without their trailing blanks when they are known already
+# (a member PROC SQL created, work_out_set()): taken instead of trimming again.
+sql_duck_col_info <- function(x, trimmed = NULL) {
   if (is.character(x)) {
     if (is.object(x)) {
       return(list(ok = FALSE))
@@ -87,7 +89,13 @@ sql_duck_col_info <- function(x) {
       return(list(ok = FALSE))
     }
     has_trail <- any(endsWith(u, " "))
-    vec <- if (has_trail) chr_rtrim(x) else x
+    vec <- if (!has_trail) {
+      x
+    } else if (!is.null(trimmed) && length(trimmed) == length(x)) {
+      trimmed
+    } else {
+      chr_rtrim(x)
+    }
     has_blank <- if (has_trail) any(!nzchar(chr_rtrim(u))) else any(!nzchar(u))
     nc <- if (length(u)) nchar(u) else integer()
     min_len <- if (length(nc)) min(nc) else NA_integer_
@@ -111,6 +119,39 @@ sql_duck_col_info <- function(x) {
     return(list(ok = TRUE, kind = "num", mc = FALSE, vec = x))
   }
   list(ok = TRUE, kind = "num", mc = TRUE, vec = x, rank = sas_miss_code(x))
+}
+
+# The crossing counter of the session's PROC SQL (a diagnostic): calls and
+# cells fetched from DuckDB, cells taken from the R members instead
+# (sqt_fetch()), cells encoded for registration, and the seconds spent in the
+# fetch query, in padding and in encoding.
+sql_xing <- function(session) {
+  sql <- session$sql
+  x <- sql$xing
+  if (is.null(x)) {
+    x <- new.env(parent = emptyenv())
+    for (k in c("fetch_calls", "fetch_cells", "gather_cells", "reg_cells")) {
+      x[[k]] <- 0
+    }
+    for (k in c("fetch_s", "pad_s", "encode_s")) {
+      x[[k]] <- 0
+    }
+    sql$xing <- x
+  }
+  x
+}
+
+# The crossing counter as a list (sql_xing()).
+sql_crossing_stats <- function(session) {
+  as.list(sql_xing(session))[c(
+    "fetch_calls",
+    "fetch_cells",
+    "gather_cells",
+    "reg_cells",
+    "fetch_s",
+    "pad_s",
+    "encode_s"
+  )]
 }
 
 sql_duck_reg <- function(session) {
@@ -231,8 +272,19 @@ sql_duck_reg_entry <- function(eng, name, vars, df = NULL) {
   if (length(new) == 0L && !is.null(e$phys)) {
     return(e)
   }
+  # (the values without trailing blanks a member PROC SQL created keeps,
+  # work_out_set(): taken when they belong to this version)
+  wo <- if (is.null(df)) session$work_out[[name]]
+  if (!is.null(wo) && !identical(rlang::obj_address(wo$df), e$addr)) {
+    wo <- NULL
+  }
+  xs <- sql_xing(session)
+  t0 <- proc.time()[["elapsed"]]
   for (v in new) {
-    info <- sql_duck_col_info(d[[v]])
+    j <- if (!is.null(wo)) match(v, names(d))
+    tr <- if (!is.null(wo) && j <= length(wo$cols)) wo$cols[[j]]
+    info <- sql_duck_col_info(d[[v]], tr)
+    xs$reg_cells <- xs$reg_cells + length(d[[v]])
     if (isTRUE(info$ok)) {
       info$j <- length(e$cols) + 1L
       e$vecs[[paste0("c", info$j)]] <- info$vec
@@ -244,6 +296,7 @@ sql_duck_reg_entry <- function(eng, name, vars, df = NULL) {
     }
     e$cols[[v]] <- info
   }
+  xs$encode_s <- xs$encode_s + proc.time()[["elapsed"]] - t0
   sql <- session$sql
   if (isTRUE(e$on_duck)) {
     sql_duck_release_stmts(sql, e$phys)
