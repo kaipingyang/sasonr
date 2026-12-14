@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9026
+
 * Reading and translating a program is faster: the scanner and the macro
   processor move over runs of ordinary characters at once, a step's code is
   laid out once, and outside an interactive session no IDE is probed. A step
