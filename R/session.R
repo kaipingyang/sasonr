@@ -140,7 +140,7 @@ SasSession <- R6::R6Class(
       self$meta <- list()
       self$unordered <- character()
       self$views <- list()
-      self$titles <- character()
+      self$titles <- settings_default_titles()
       self$footnotes <- character()
       self$formats <- new.env(parent = emptyenv())
       self$filerefs <- list()

@@ -2,6 +2,12 @@
 
 ## sasonr 0.1.1.9025
 
+* Procedure output carries the default title "The sasonr System" as TITLE1
+  when no TITLE statement is in effect, in place of the default title of SAS.
+  `TITLE;` removes it and `TITLE2` keeps it, as for any TITLE1. The option
+  `sasonr.default_title` sets another default title (`""`: none);
+  `sas_settings()` starts with the same title.
+
 * Sorting and BY-group processing of character variables are faster: sort
   keys and trimmed values are computed once per distinct value, and a
   variable whose values have no trailing blanks is used as it is.

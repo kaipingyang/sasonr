@@ -13,7 +13,7 @@ sas_settings(
   formats = list(),
   ods_output = list(),
   ods_trace = FALSE,
-  titles = character()
+  titles = settings_default_titles()
 )
 }
 \arguments{
@@ -48,7 +48,10 @@ holds them after an ODS OUTPUT statement.}
 \item{ods_trace}{ODS TRACE ON (\code{TRUE}) or OFF (\code{FALSE}, the default).}
 
 \item{titles}{The TITLE lines (a character vector, TITLE1 first) that head
-the printed output.}
+the printed output. The default is the TITLE line of a new session:
+\code{"The sasonr System"}, sasonr's counterpart of the default title of SAS. The R option
+\code{sasonr.default_title} gives another one; \code{""} or \code{character()} means no
+title, as after a \code{TITLE;} statement.}
 }
 \value{
 A \code{sasonr_settings} object (a list with the fields \code{linesize},
