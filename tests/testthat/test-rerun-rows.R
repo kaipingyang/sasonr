@@ -59,7 +59,7 @@ proc print data = b(firstobs = 770 obs = 775); run;"
   expect_match(r$rows$log, "^i=777 .*_ERROR_=1 _N_=771$", all = FALSE)
 })
 
-test_that("an INPUT step re-runs only its records with invalid data", {
+test_that("an INPUT step with invalid data is re-run as a whole", {
   recs <- sprintf("%d %s", 1:600, ifelse(1:600 %in% c(307, 309, 310), "abc", "12"))
   code <- paste0(
     "data c;\n  input id v;\n  w = v * 2;\ndatalines;\n",
@@ -67,7 +67,7 @@ test_that("an INPUT step re-runs only its records with invalid data", {
     "\n;\nrun;"
   )
   r <- rerun_ab(code)
-  expect_rerun_same(r, 1L)
+  expect_rerun_same(r, 0L)
   expect_identical(sum(startsWith(r$rows$log, "RULE:")), 1L)
 })
 
@@ -118,15 +118,15 @@ test_that("steps that do not qualify are re-run as a whole", {
 
 test_that("the readers and functions of a step decide whether it qualifies", {
   tr <- list(level = "L1", exprs = list(quote(x <- sas_rt_note_read(df, "a"))))
-  expect_identical(rerun_rows_reader(tr, tr), "set")
+  expect_true(rerun_rows_qualifies(tr, tr))
   tr2 <- tr
   tr2$level <- "L2"
-  expect_null(rerun_rows_reader(tr2, tr))
+  expect_false(rerun_rows_qualifies(tr2, tr))
   tr3 <- list(level = "L1", exprs = list(quote(y <- sas_rt_hash_lookup(h, k)), tr$exprs[[1]]))
-  expect_null(rerun_rows_reader(tr3, tr))
+  expect_false(rerun_rows_qualifies(tr3, tr))
   tr4 <- list(
     level = "L1",
     exprs = list(quote(x <- sas_rt_note_read(df, "a")), quote(f(x[, 1], function(a, b) a)))
   )
-  expect_identical(rerun_rows_reader(tr4, tr), "set")
+  expect_true(rerun_rows_qualifies(tr4, tr))
 })

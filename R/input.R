@@ -44,16 +44,6 @@ sas_rt_infile_open <- function(lines, line_no = seq_along(lines), opts = list(),
     )
     lines <- paste0(lines, strrep(" ", pmax(0L, w - nchar(lines))))
   }
-  # the records of the iterations the engine runs again (rerun_rows.R: one
-  # record per iteration), with their line numbers
-  rt <- .active$rt
-  if (instream && !is.null(rt)) {
-    rt$row_n <- length(lines)
-    if (!is.null(rt$row_keep)) {
-      lines <- lines[rt$row_keep]
-      line_no <- line_no[rt$row_keep]
-    }
-  }
   inf$recs <- lines
   inf$raw <- chr_rtrim(lines)
   inf$line_no <- line_no

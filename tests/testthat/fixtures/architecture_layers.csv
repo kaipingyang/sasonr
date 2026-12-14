@@ -36,6 +36,7 @@ rt_step.R,values
 rt_step_macro.R,macro
 values.R,fn
 values_old.R,fn
+rerun_rows.R,engine
 rowstep.R,values
 rowstep_hoist.R,values
 rowstep_frame.R,values

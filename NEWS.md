@@ -1,9 +1,9 @@
 # sasonr (development version)
 
 * DATA step speed: when a data error (an invalid argument, a division by
-  zero, invalid data for INPUT) stops the vectorised run of a step that keeps
-  no values across rows, only the rows with the error are run again row by
-  row; the other rows keep their vectorised values. The log (the NOTEs, the
+  zero) stops the vectorised run of a step that reads one data set with SET
+  and keeps no values across rows, only the rows with the error are run again
+  row by row; the other rows keep their vectorised values. The log (the NOTEs, the
   PDV dumps, `_ERROR_`, the ERRORS= limit, the "Missing values" counts) and
   the data sets are those of the row-by-row run of the whole step. A step of
   100 000 rows with one bad row runs in about 2 s instead of about 24 s.

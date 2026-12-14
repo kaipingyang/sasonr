@@ -15,18 +15,18 @@
 #   3. puts the observations of all runs back in row order and adds the
 #      counts of the merged NOTEs ("Missing values were generated", ...).
 #
-# The rows of a run are chosen where the step's one reader hands them to the
-# step (sas_rt_note_read() after a SET statement's data set options and
-# WHERE, sas_rt_infile_open() for DATALINES records), through the run-time
-# state: `rt$row_keep` the rows, `rt$row_n` the number of iterations.
+# The rows of a run are chosen where the step's one SET statement hands them
+# to the step (sas_rt_note_read(), after its data set options and WHERE),
+# through the run-time state: `rt$row_keep` the rows, `rt$row_n` the number
+# of iterations.
 #
 # Steps that do not qualify keep the full re-run: any step that is not L1,
 # a step that reads `_N_` in its vectorised code or calls a function with
 # state across calls (random numbers, PRX), a step with more or other readers
-# than one SET or one in-stream INPUT, an INPUT step without an output data
-# set, a step that does not write one observation per iteration (a
-# subsetting IF, DELETE; several records per iteration; checked at run time
-# on both runs), a vectorised run that writes log lines (PUT).
+# than one SET of one data set (INPUT: its vectorised read costs about what
+# the row loop costs, so the search would not pay), a step that does not
+# write one observation per iteration (a subsetting IF, DELETE; checked at
+# run time on every run), a vectorised run that writes log lines (PUT).
 # The full re-run is also kept below `sasonr.rerun_rows_min` iterations
 # (default 64), where it costs less than the search.
 
@@ -34,16 +34,12 @@
 rerun_rows_stateful <- "^sas_f_(ran|rand|normal|uniform|prx|call_)"
 
 # The run-time helpers of the readers a qualifying step may call (the rows
-# reach the step only through sas_rt_note_read() or sas_rt_infile_open()).
+# reach the step only through sas_rt_note_read()).
 rerun_rows_readers <- c(
   "sas_rt_ds",
   "sas_rt_note_read",
   "sas_rt_set_reader",
-  "sas_rt_set_next",
-  "sas_rt_infile_open",
-  "sas_rt_read_input",
-  "sas_rt_input_stmt",
-  "sas_rt_input_iter_end"
+  "sas_rt_set_next"
 )
 
 # The heads of the calls in `code` (names; `pkg::fn` as "pkg::fn") and the
@@ -90,11 +86,10 @@ rerun_rows_calls <- function(code) {
 }
 
 # Can the rows with an error of the vectorised step `tr` (level L1) be re-run
-# alone with the row-by-row translation `tr3`?  The reader of each: "set" or
-# "input", or NULL.
-rerun_rows_reader <- function(tr, tr3) {
+# alone with the row-by-row translation `tr3`?
+rerun_rows_qualifies <- function(tr, tr3) {
   if (!identical(tr$level, "L1") || isTRUE(tr$form)) {
-    return(NULL)
+    return(FALSE)
   }
   v <- rerun_rows_calls(cg_exec(tr$exprs))
   r <- rerun_rows_calls(cg_exec(tr3$exprs))
@@ -111,7 +106,7 @@ rerun_rows_reader <- function(tr, tr3) {
           !rt_calls %in% rerun_rows_readers
       )
   ) {
-    return(NULL)
+    return(FALSE)
   }
   n_of <- function(code, f) {
     k <- 0L
@@ -122,15 +117,7 @@ rerun_rows_reader <- function(tr, tr3) {
   }
   ex <- cg_exec(tr$exprs)
   ex3 <- cg_exec(tr3$exprs)
-  sets <- c(n_of(ex, "sas_rt_note_read"), n_of(ex3, "sas_rt_note_read"))
-  infs <- c(n_of(ex, "sas_rt_infile_open"), n_of(ex3, "sas_rt_infile_open"))
-  if (all(sets == 1L) && all(infs == 0L)) {
-    return("set")
-  }
-  if (all(sets == 0L) && all(infs == 1L) && length(tr$outputs) > 0L) {
-    return("input")
-  }
-  NULL
+  all(c(n_of(ex, "sas_rt_note_read"), n_of(ex3, "sas_rt_note_read")) == 1L)
 }
 
 rerun_rows_min <- function() {
@@ -285,8 +272,7 @@ rerun_rows <- function(eng, tr, tr3, known = TRUE) {
   if (isFALSE(getOption("sasonr.rerun_rows"))) {
     return(NULL)
   }
-  kind <- rerun_rows_reader(tr, tr3)
-  if (is.null(kind)) {
+  if (!rerun_rows_qualifies(tr, tr3)) {
     return(NULL)
   }
   rt <- eng$session$rt
@@ -346,13 +332,11 @@ rerun_rows <- function(eng, tr, tr3, known = TRUE) {
   }
   log_places_reset(rt, places)
   # the SET data set: all its observations were read
-  if (kind == "set") {
-    own <- which(!vapply(rt$reads, function(r) isTRUE(r$hash), NA))
-    if (length(own) != 1L) {
-      return(NULL)
-    }
-    rt$reads[[own]]$n <- n
+  own <- which(!vapply(rt$reads, function(r) isTRUE(r$hash), NA))
+  if (length(own) != 1L) {
+    return(NULL)
   }
+  rt$reads[[own]]$n <- n
   for (nm in names(outs)) {
     assign(nm, outs[[nm]], envir = env$work)
     assign(nm, outs[[nm]], envir = eng$session$work)
