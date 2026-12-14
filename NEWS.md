@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* Translating a DATA step is faster again: a DATA step looks for library
+  references outside its expressions only, the layout pass skips code that
+  has nothing to rewrite, and a batch run no longer asks for the IDE's
+  capabilities. A small step runs about 15 % faster, a step of 200 statements
+  is translated about 12 % faster, a macro-heavy step about 20 % faster.
+
 ## sasonr 0.1.1.9028
 
 * `FILE PRINT` in a DATA step writes the PUT lines to the listing. Each page
