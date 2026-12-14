@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9034
+
 * Start-up: the first `sas_run()` in a new R session no longer loads
   collapse (with Rcpp) for a program that needs nothing from it, such as a
   DATA step without statistics or a PROC SQL query. The first run of such a
