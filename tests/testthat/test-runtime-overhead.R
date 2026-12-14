@@ -43,3 +43,24 @@ run;"
   expect_identical(r$work$b$g, c("lo", "md", "m", "hi", "md"))
   expect_identical(r$work$b$w, c(NA, 0, NA, 1, 0))
 })
+
+test_that("masked chains are linear in arms and rows", {
+  skip_if_not_perf()
+  chain <- function(k) {
+    arms <- paste0("else if x < ", seq_len(k), " then g = ", seq_len(k), ";")
+    paste(
+      "data b; set a; if missing(x) then g = 0;",
+      paste(arms, collapse = "\n"),
+      "else g = -1; run;"
+    )
+  }
+  best <- function(code, n) {
+    d <- tibble::tibble(x = rep_len(c(NA, 0.5, 3.5, 150, 400), n))
+    min(vapply(1:3, function(k) system.time(sas_run(code, work = list(a = d)))[["elapsed"]], 0))
+  }
+  best(chain(5), 100)
+  # arms: 50 vs 200 (linear: about 4)
+  expect_lt(best(chain(200), 1000) / best(chain(50), 1000), 8)
+  # rows: 5e4 vs 2e5
+  expect_lt(best(chain(20), 2e5) / best(chain(20), 5e4), 6)
+})
