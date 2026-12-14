@@ -1,5 +1,19 @@
 # sasonr (development version)
 
+* Log messages:
+  * PROC FORMAT writes "NOTE: Format X has been output." (or "Informat X")
+    after each VALUE, PICTURE or INVALUE statement.
+  * A word followed by `=` in the SET statement that is not a SET option
+    gives ERROR 22-322 (with the expecting list) and ERROR 76-322.
+  * A missing right operand of `+` in an assignment (`x = 1 + ;`) gives
+    ERROR 22-322 with the expecting list.
+  * Under NOEXEC, PROC SQL still checks each statement: a table that does
+    not exist, a constant of the other type in a VALUES clause and a
+    character constant set into a numeric column by UPDATE give their
+    ERRORs instead of "Statement not executed".
+  * `<>` used as MAX in a DATA step writes
+    'NOTE: The "<>" operator is interpreted as "MAX".' once per statement.
+
 ## sasonr 0.1.1.9030
 
 * The lexer is now compiled code (C++, through the cpp11 headers). Reading the

@@ -1188,6 +1188,8 @@ parse_proc_format <- function(p, line) {
     if (p$pos - 2L > start && identical(p$type[p$pos - 1L], "semi")) {
       d$text <- tok_render(p, start + 1L, p$pos - 2L)
     }
+    # the line of its semicolon: the "has been output" NOTE follows it
+    d$end_line <- p$line[p$pos - 1L]
     defs <- c(defs, list(d))
   }
   ir <- format_ir(o, line, defs)

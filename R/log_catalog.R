@@ -105,6 +105,9 @@ log_catalog <- list(
     wrap = "join",
     neutral = TRUE
   ),
+  # PROC FORMAT: one NOTE per VALUE / PICTURE ("Format") or INVALUE ("Informat")
+  ds.minmax_op = log_msg("note", "NOTE: The \"<>\" operator is interpreted as \"MAX\"."),
+  proc.format_output = log_msg("note", "NOTE: <what> <name> has been output."),
   proc.printed_page = log_msg("note", "NOTE: The PROCEDURE <proc> printed page <n>."),
   proc.printed_pages = log_msg("note", "NOTE: The PROCEDURE <proc> printed pages <from>-<to>."),
   data.printed_page = log_msg("note", "NOTE: The DATA step printed page <n>."),

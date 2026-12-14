@@ -983,6 +983,15 @@ engine_exec_steps <- function(eng, text, line) {
         next
       }
       if (isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {
+        # the checks SAS still makes under NOEXEC (sql_noexec_check())
+        chk <- if (isTRUE(eng$sql_noexec)) sql_noexec_check(eng, step$stmt)
+        if (!is.null(chk)) {
+          if (!identical(eng$on_error, "sas")) {
+            resignal(chk)
+          }
+          engine_step_error(eng, chk, text, sql = TRUE)
+          next
+        }
         if (isTRUE(eng$sql_noexec) && isTRUE(eng$session$options$notes)) {
           log_emit(eng, id = "sql.not_executed")
         }
@@ -1098,6 +1107,11 @@ engine_exec_steps <- function(eng, text, line) {
         eng$session$rt$proc_form$input <- proc_form_input(step, eng$session$meta, eng$session$last)
       }
     } else {
+      if (isTRUE(eng$session$options$notes)) {
+        for (ln in step$minmax_lines) {
+          log_emit(eng, id = "ds.minmax_op", src = ln)
+        }
+      }
       tr <- translate_step(step, lib_step_meta(eng$session, step), eng$level)
       # sas_data_step(): the step runs the code of the script
       if (!is.null(eng$override)) {
@@ -1149,6 +1163,9 @@ engine_exec_steps <- function(eng, text, line) {
     node <- script_record(eng, step, text, line, tr)
     if (!eng$execute) {
       next
+    }
+    if (step$type == "proc" && step$name == "format") {
+      log_format_output(eng, step$defs)
     }
     # the step runs its declared-input form, as its script does (the record
     # keeps the translation's own code)

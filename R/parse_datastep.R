@@ -166,6 +166,7 @@ parse_data_step <- function(p) {
   }
 
   p$arrays <- character()
+  p$minmax <- integer()
   stmts <- list()
   p$block_errors <- list()
   repeat {
@@ -203,8 +204,21 @@ parse_data_step <- function(p) {
     null_mixed = any(is_null) && !all(is_null),
     outputs = if (any(is_null)) list() else outputs,
     stmts = stmts,
-    block_errors = if (length(p$block_errors)) p$block_errors
+    block_errors = if (length(p$block_errors)) p$block_errors,
+    minmax_lines = minmax_note_lines(p)
   )
+}
+
+# The lines of the NOTE 'The "<>" operator is interpreted as "MAX".': one per
+# statement that uses `<>` as MAX, at the line of its first `<>`.
+minmax_note_lines <- function(p) {
+  pos <- sort(p$minmax)
+  if (!length(pos)) {
+    return(NULL)
+  }
+  semis <- cumsum(p$type == "semi")
+  stmt <- semis[pos]
+  p$line[pos[!duplicated(stmt)]]
 }
 
 # Data set references and options ----------------------------------------
@@ -683,7 +697,11 @@ parse_assign <- function(p) {
   }
   advance(p)
   p$assign_value <- TRUE
+  # (where the value of an assignment starts: the expecting list of `x = 1 + ;`)
+  p$in_assign <- p$pos
+  on.exit(p$in_assign <- NULL, add = TRUE)
   value <- parse_expr(p)
+  p$in_assign <- NULL
   if (tk_type(p) == "name" && p$pos > 1L && p$type[p$pos - 1L] == "num") {
     assign_missing_semi(p)
   }
@@ -993,6 +1011,7 @@ parse_set <- function(p, kind) {
     if (tk_type(p) == "name" && is_op(p, "=", 1L)) {
       opt <- tk_low(p)
       oline <- tk_line(p)
+      ecol <- tk_col(p, 1L)
       advance(p, 2L)
       set_opts <- c(
         "end",
@@ -1005,8 +1024,21 @@ parse_set <- function(p, kind) {
         "keyreset",
         if (kind == "update") "updatemode"
       )
+      if (!opt %in% set_opts && kind == "set") {
+        # not an option of the SET statement: ERROR 22-322 with the SET
+        # statement's expecting list and 76-322 (the statement is ignored),
+        # both under the equal sign
+        abort_syntax_numbered(
+          paste0(set_option_expecting, " (ERROR 22-322)"),
+          oline,
+          ecol,
+          "=",
+          also = "ERROR 76-322: Syntax error, statement will be ignored."
+        )
+      }
       if (!opt %in% set_opts) {
-        # not an option of the SET/MERGE statement: syntax ERROR 22-322
+        # not an option of the MERGE/UPDATE statement (expecting lists not
+        # established): syntax ERROR
         abort_syntax(
           paste0(
             "expected a data set name or a ",
@@ -2048,6 +2080,13 @@ parse_datalines <- function(p) {
     line = line
   )
 }
+
+# The expecting list of ERROR 22-322 at a word followed by `=` in the SET
+# statement that is not one of its options (`set a y = 2;`).
+set_option_expecting <- paste(
+  "Syntax error, expecting one of the following: a name, a quoted string, (, -, :, ;, CUROBS, END,",
+  "INDSNAME, KEY, KEYRESET, KEYS, NOBS, OPEN, POINT, _DATA_, _LAST_, _NULL_."
+)
 
 # A name right after a numeric constant that ends an assignment's value
 # (`x = 1 y = 2;`, `x = 1 run;`): ERROR 22-322 with the operators that may

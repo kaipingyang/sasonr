@@ -718,6 +718,7 @@ proc_ir_core <- function(x) {
     return(x)
   }
   x$line <- NULL
+  x$end_line <- NULL
   x$col <- NULL
   x$span <- NULL
   x$text <- NULL

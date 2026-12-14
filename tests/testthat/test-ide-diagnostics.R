@@ -34,8 +34,11 @@ test_that("the diagnostics give file, line, column, type and message", {
   expect_named(d, c("file", "line", "column", "type", "message"))
   expect_identical(d$type, c("ERROR", "WARNING"))
   expect_identical(d$line, c(9L, 10L))
-  expect_identical(d$column, c(NA_integer_, NA_integer_))
-  expect_identical(d$message[[1]], "ERROR: unexpected ';' in expression")
+  expect_identical(d$column, c(10L, NA_integer_))
+  expect_identical(
+    d$message[[1]],
+    "ERROR 22-322: Syntax error, expecting one of the following: a name, a quoted string, a numeric constant, a datetime constant, a missing value, INPUT, PUT."
+  )
   expect_match(d$message[[2]], "^WARNING: The data set WORK.D may be incomplete")
   # the temporary copy holds the program with the line numbers of the log
   expect_identical(unique(d$file), d$file[[1]])
@@ -72,9 +75,12 @@ test_that("the markers are shown after a submission and cleared after a clean on
   expect_length(m, 2L)
   expect_identical(vapply(m, `[[`, "", "type"), c("error", "warning"))
   expect_identical(vapply(m, `[[`, 1L, "line"), c(9L, 10L))
-  expect_identical(vapply(m, `[[`, 1L, "column"), c(1L, 1L))
+  expect_identical(vapply(m, `[[`, 1L, "column"), c(10L, 1L))
   expect_identical(basename(m[[1]]$file), paste0(s$id, "-1.sas"))
-  expect_identical(m[[1]]$message, "ERROR: unexpected ';' in expression")
+  expect_identical(
+    m[[1]]$message,
+    "ERROR 22-322: Syntax error, expecting one of the following: a name, a quoted string, a numeric constant, a datetime constant, a missing value, INPUT, PUT."
+  )
   # a clean submission clears them once
   sas_run(on_error = "sas", dg_clean, session = s)
   expect_length(seen$calls, 2L)

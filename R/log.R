@@ -483,6 +483,25 @@ log_step_tail_extend <- function(eng, last, text) {
   TRUE
 }
 
+# PROC FORMAT: "Format X has been output." (VALUE, PICTURE) or "Informat X
+# has been output." (INVALUE) for each definition, under the line of its
+# semicolon.
+log_format_output <- function(eng, defs) {
+  if (!isTRUE(eng$session$options$notes)) {
+    return(invisible())
+  }
+  for (d in defs) {
+    log_emit(
+      eng,
+      id = "proc.format_output",
+      what = if (identical(d$stmt, "invalue")) "Informat" else "Format",
+      name = paste0(if (isTRUE(d$char)) "$", toupper(d$name)),
+      src = d$end_line
+    )
+  }
+  invisible()
+}
+
 # The program has been read up to line `last`.
 log_source_read <- function(eng, last) {
   if (length(last) == 1L && !is.na(last)) {

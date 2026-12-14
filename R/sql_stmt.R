@@ -636,6 +636,103 @@ sql_values_col <- function(x, type, name, line) {
 
 # INSERT ... SET with a value whose type is not the column's type.  This
 # ERROR starts syntax-check mode at QUIT (sql_timing "run", errors.R).
+# The ERROR of value `k` of VALUES clause `ri` whose type is not the column's
+# (documented message of PROC SQL).
+sql_values_type_msg <- function(k, ri) {
+  paste0(
+    "Value ",
+    k,
+    " of VALUES clause ",
+    ri,
+    " does not match the data type of the corresponding ",
+    "column in the object-item list (in the SELECT clause)."
+  )
+}
+
+# A statement of PROC SQL under NOEXEC: SAS still checks it.  The checks
+# sasonr makes: a target table (INSERT, UPDATE, DELETE) or the one table of a
+# SELECT that does not exist; under an existing table, a constant of the
+# other type in a VALUES clause, or a character constant set into a numeric
+# column by UPDATE.  The ERROR as a condition (raised by the caller), or NULL
+# when the statement is only "not executed".
+sql_noexec_check <- function(eng, st) {
+  exists_tbl <- function(nm) {
+    exists(nm, envir = eng$session$work, inherits = FALSE) ||
+      !is.null(eng$session$views[[nm]])
+  }
+  # (an ERROR found under NOEXEC leaves the way the step ends unchanged:
+  # sql_timing "syntax")
+  err <- function(msg) {
+    e <- tryCatch(abort_runtime(msg, st$line), sasonr_runtime_error = function(e) e)
+    e$sql_timing <- "syntax"
+    e
+  }
+  no_file <- function(nm) err(paste0("File WORK.", toupper(nm), ".DATA does not exist."))
+  lit_char <- function(e) {
+    if (identical(e$node, "str")) {
+      TRUE
+    } else if (identical(e$node, "num")) {
+      FALSE
+    } else {
+      NA
+    }
+  }
+  kind <- st$kind %||% ""
+  if (kind %in% c("insert_values", "update", "delete")) {
+    if (!exists_tbl(st$table)) {
+      return(no_file(st$table))
+    }
+    d <- get0(st$table, envir = eng$session$work, inherits = FALSE)
+    if (is.null(d)) {
+      return(NULL)
+    }
+    m <- eng$session$meta[[st$table]] %||% meta_from_df(d)
+    is_char <- function(v) {
+      identical(m$type[[v]] %||% (if (is.character(d[[v]])) "char" else "num"), "char")
+    }
+    if (kind == "insert_values") {
+      cols <- st$cols %||% names(d)
+      for (ri in seq_along(st$rows)) {
+        r <- st$rows[[ri]]
+        if (length(r) != length(cols)) {
+          return(NULL)
+        }
+        for (k in seq_along(cols)) {
+          ch <- lit_char(r[[k]])
+          if (!is.na(ch) && cols[k] %in% names(d) && ch != is_char(cols[k])) {
+            return(err(sql_values_type_msg(k, ri)))
+          }
+        }
+      }
+    }
+    if (kind == "update") {
+      for (s2 in st$sets) {
+        if (s2$name %in% names(d) && isTRUE(lit_char(s2$expr)) && !is_char(s2$name)) {
+          return(err(paste0(
+            s2$name,
+            ", a numeric column, can only be updated with a numeric expression."
+          )))
+        }
+      }
+    }
+    return(NULL)
+  }
+  if (kind == "select") {
+    q <- st$query
+    f <- q$from
+    if (
+      identical(q$node, "select") &&
+        length(f) == 1L &&
+        identical(f[[1]]$kind, "table") &&
+        is.null(f[[1]]$libref) &&
+        !exists_tbl(f[[1]]$name)
+    ) {
+      return(no_file(f[[1]]$name))
+    }
+  }
+  NULL
+}
+
 sql_set_type_error <- function(char_value, line) {
   msg <- if (char_value) {
     "a character expression to a numeric value"
@@ -694,17 +791,7 @@ sql_stmt_insert <- function(eng, st) {
             cols[k] %in% vars &&
             is.character(v) != identical(type, "char")
         ) {
-          abort_runtime(
-            paste0(
-              "Value ",
-              k,
-              " of VALUES clause ",
-              ri,
-              " does not match the data type of the corresponding ",
-              "column in the object-item list (in the SELECT clause)."
-            ),
-            st$line
-          )
+          abort_runtime(sql_values_type_msg(k, ri), st$line)
         }
         if (st$kind == "insert_set") {
           # a value of the other type in any SET clause: no row is inserted

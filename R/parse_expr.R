@@ -190,6 +190,8 @@ peek_infix <- function(p) {
       "<>" = if (p$where_ctx) {
         sas_infix("cmp", "^=", "cmp", ctx)
       } else {
+        # the places of `<>` as MAX (the NOTE of parse_data_step())
+        p$minmax <- union(p$minmax, p$pos)
         sas_infix("binary", "max", "max", ctx)
       },
       "?" = if (p$where_ctx) sas_infix("contains", "contains", "contains", ctx) else NULL, # WHERE: ? is CONTAINS
@@ -561,14 +563,21 @@ parse_prefix_step <- function(p, min_bp = 1L) {
   abort_syntax(paste("unexpected", tok_desc(p), "in expression"), line)
 }
 
-# A semicolon where an operand is expected: the numbered ERRORs of the two
+# A semicolon where an operand is expected: the numbered ERRORs of the
 # places whose expecting lists are known -- the first operand of an
-# assignment's value (`w = ;`) and the right operand of a binary `+` inside
+# assignment's value (`w = ;`) or the right operand of `+` outside
+# parentheses in an assignment's value (`x = 1 + ;`, the same list), and the right operand of a binary `+` inside
 # parentheses (`x = (1 + ;`, followed by 76-322).  Elsewhere: returns, and the
 # caller raises the plain message.
 expr_missing_operand <- function(p, value_start, operand_of, line, col) {
   head <- "Syntax error, expecting one of the following: a name, a quoted string, a numeric constant, a datetime constant, a missing value,"
-  if (value_start) {
+  plus_top <- identical(operand_of, "+") &&
+    !is.null(p$in_assign) &&
+    {
+      ty <- p$type[p$in_assign:(p$pos - 1L)]
+      sum(ty == "lparen") == sum(ty == "rparen")
+    }
+  if (value_start || plus_top) {
     abort_syntax_numbered(paste(head, "INPUT, PUT. (ERROR 22-322)"), line, col, ";")
   }
   if (identical(operand_of, "+") && (p$paren_depth %||% 0L) >= 1L) {
