@@ -524,6 +524,14 @@ new_engine <- function(session, level, execute) {
   eng$execute <- execute
   eng$steps <- list()
   log_engine_init(eng)
+  # the page options at the start (the log page headers, log_paging.R)
+  o <- session$options
+  eng$page_init <- list(
+    ps = o$pagesize,
+    date = isTRUE(o$date),
+    number = isTRUE(o$number),
+    notes = !isFALSE(o$notes)
+  )
   eng$listing <- character()
   eng$ods <- list()
   # the procedure outputs sent to the HTML destination (sas_html())
@@ -1911,7 +1919,10 @@ engine_global <- function(eng, g) {
     if (!is.null(g$ps)) {
       o$pagesize <- g$ps
     }
-    if (!is.null(g$formdlim)) o$formdlim <- g$formdlim
+    if (!is.null(g$formdlim)) {
+      o$formdlim <- g$formdlim
+    }
+    log_page_options(eng, g$end_line %||% g$line)
   }
   if (g$kind == "ods_trace") {
     eng$session$ods_trace <- g$on
@@ -2179,18 +2190,10 @@ engine_program <- function(eng, code) {
       "an ODS HTML FILE= destination that the program does not close (ODS HTML CLOSE;)"
     )
   }
-  # OPTIONS PAGESIZE= also pages the log (a page header after each page);
-  # where the pages break depends on the lines of the session start, so a log
-  # that may reach the end of a page fails loud: 40 lines of margin
-  ps <- eng$session$options$pagesize
-  if (!isTRUE(eng$deferred) && is.finite(ps)) {
-    # the lines as SAS wraps them at LINESIZE (a continued source line carries
-    # an 11-column prefix)
-    lines <- log_view_plain(log_result_events(eng), TRUE)
-    n_log <- sum(pmax(1L, ceiling(nchar(lines) / max(1L, rt_linesize() - 11L))))
-    if (n_log + 40L > ps) {
-      abort_unsupported(paste0("the page headers of a log longer than PAGESIZE=", ps, " allows"))
-    }
+  # OPTIONS PAGESIZE= also pages the log (log_paging.R): the plan of its page
+  # headers, kept with the program of the submission for the log views
+  if (!isTRUE(eng$deferred)) {
+    log_page_finish(eng)
   }
   invisible(eng)
 }
@@ -2489,6 +2492,7 @@ engine_add_listing <- function(eng, lst, line = NULL, warn = TRUE, proc = NULL) 
   if (length(foot)) {
     pages <- lst_add_footnotes(pages, foot, o)
   }
+  log_page_listing(eng)
   eng$listing <- c(eng$listing, pages)
   invisible()
 }

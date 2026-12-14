@@ -160,6 +160,15 @@ log_items <- function(ev, echo, compact = FALSE) {
     } else if (!echo) {
       one <- log_sub_items(e, p, sub, FALSE)
     }
+    # the page headers under a finite PAGESIZE= (log_paging.R): placed by the
+    # lines of the view with the echo; the view without the echo keeps them
+    # among its own lines
+    if (!is.null(p$paging) && is.null(why)) {
+      one <- log_page_items(if (echo) one else log_sub_items(e, p, sub, TRUE), p$paging, p$steps)
+      if (!echo) {
+        one <- Filter(function(it) !it$type %in% c("src", "marker", "echo"), one)
+      }
+    }
     parts[[j]] <- one
   }
   items <- unlist(parts, recursive = FALSE) %||% list()
@@ -594,6 +603,7 @@ log_html_escape <- function(x) {
 }
 
 log_html_class <- c(
+  page = "sas-src",
   note = "sas-note",
   warning = "sas-warning",
   error = "sas-error",
