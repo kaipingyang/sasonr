@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9027
+
 * PROC SQL moves less data between R and DuckDB. A CREATE TABLE or SELECT
   that reads one table and does not group takes the columns it copies
   unchanged from the R data set (only row numbers come back from DuckDB),
