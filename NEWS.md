@@ -1,5 +1,14 @@
 # sasonr (development version)
 
+* PROC REPORT runs under `OPTIONS MISSING=`: the ordinary missing value of a
+  numeric item prints as the MISSING= character (a blank for `MISSING=' '`),
+  in the decimal point column of a `w.d` format.
+
+* PROC REPORT: the `MISSING` option (on the PROC REPORT or DEFINE statement)
+  now works with numeric ORDER and GROUP items. Rows whose value is `.`,
+  `._` or `.A`-`.Z` are kept and ordered by ORDER=; without `MISSING` they
+  are left out of the report.
+
 ## sasonr 0.1.1.9023
 
 * PROC REPORT: column headings with more than one line (split at `SPLIT=` or
@@ -11,15 +20,6 @@
   statistic keyword (such as `N` or `MEAN`) now stops with an error unless a
   DEFINE statement gives it the usage DISPLAY or ANALYSIS. Such an item is the
   statistic, not the variable, and was printed as the variable.
-
-* PROC REPORT runs under `OPTIONS MISSING=`: the ordinary missing value of a
-  numeric item prints as the MISSING= character (a blank for `MISSING=' '`),
-  in the decimal point column of a `w.d` format.
-
-* PROC REPORT: the `MISSING` option (on the PROC REPORT or DEFINE statement)
-  now works with numeric ORDER and GROUP items. Rows whose value is `.`,
-  `._` or `.A`-`.Z` are kept and ordered by ORDER=; without `MISSING` they
-  are left out of the report.
 
 ## sasonr 0.1.1.9022
 
