@@ -438,7 +438,12 @@ sas_true <- function(x) {
 # Calls whose value is 0 or 1 (never missing, never a subnormal number): the
 # comparisons and logic operators.  Their operands were checked inside them.
 true01_calls <- c(
-  unname(cmp_helper),
+  "sas_eq",
+  "sas_ne",
+  "sas_lt",
+  "sas_le",
+  "sas_gt",
+  "sas_ge",
   "sas_in",
   "sas_between",
   "sas_and",
