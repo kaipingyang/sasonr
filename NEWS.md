@@ -1,5 +1,13 @@
 # sasonr (development version)
 
+* Running a program in a session that already holds many WORK data sets is
+  faster: each `sas_run()` now prepares the result only for the data sets the
+  submission created or replaced, not for every WORK data set again.
+
+* Match-merges (`MERGE` with `BY`) of data sets with many variables are
+  faster: the rows each variable takes are worked out once for all variables
+  that come from the same data sets.
+
 * PROC REPORT runs under `OPTIONS MISSING=`: the ordinary missing value of a
   numeric item prints as the MISSING= character (a blank for `MISSING=' '`),
   in the decimal point column of a `w.d` format.
