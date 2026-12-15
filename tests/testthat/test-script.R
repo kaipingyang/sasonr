@@ -409,7 +409,7 @@ test_that("the tidy form keeps body comments where a pipeline was merged", {
 })
 
 test_that("a row-wise MERGE step runs in a session block that says why", {
-  prog <- "data a; k = 1; x = 1; run;\ndata b; k = 1; y = 2; run;\ndata c; merge a b; by k; x = 5; run;"
+  prog <- "data a; k = 1; x = 1; run;\ndata b; k = 1; y = 2; run;\ndata c; merge a b; by k; retain x 5; run;"
   txt <- as.character(sas_script(sas_translate(prog), tidy = TRUE))
   expect_true("# In a sasonr session: a MERGE step (MERGE runs row by row, L3)" %in% txt)
   expect_true(all(

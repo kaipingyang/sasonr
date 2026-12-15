@@ -211,7 +211,7 @@ data n; merge e b; by id; run;
   expect_merge_same(code, c("L1", "L1", "L1", "L2", "L2"))
 })
 
-test_that("a step that assigns or retains a variable read by MERGE stays row-wise", {
+test_that("assigning a variable read by MERGE that a BY group carries, or RETAIN with a value, runs row-wise", {
   code <- paste0(
     merge_inputs,
     "
@@ -224,9 +224,8 @@ data r; merge a b; by id; retain v 5; run;
   expect_equal(merge_levels(res), c("L1", "L1", "L1", "L3", "L3"))
   expect_identical(res$work, rows$work)
   reasons <- lapply(res$translation$steps, `[[`, "reasons")
-  expect_true(
-    "MERGE with an assignment to or RETAIN of a variable read by MERGE (w)" %in% reasons[[4]]
-  )
+  # (the input table finds the carried row and the step is re-run row by row)
+  expect_true(any(grepl("re-run row by row", reasons[[4]], fixed = TRUE)))
   expect_true(
     "MERGE with an assignment to or RETAIN of a variable read by MERGE (v)" %in% reasons[[5]]
   )

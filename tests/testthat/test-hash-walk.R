@@ -163,3 +163,10 @@ test_that("MERGE assigning its own variables: vectorised unless a row carries th
   expect_identical(r$work$many$x, c(2, 4, 5, NA, 8, 13, 19))
   expect_match(r$translation$steps[[1]]$reasons, "re-run row by row", all = FALSE)
 })
+
+test_that("the statement search of an unplaced condition walks function literals", {
+  # the walk's statements are a function(.df): its empty formal is skipped
+  code <- list(rlang::call2("function", as.pairlist(alist(.df = )), quote(f(.df, a))))
+  expect_true(lang_contains(code, quote(f(.df, a))))
+  expect_false(lang_contains(code, quote(g(b))))
+})

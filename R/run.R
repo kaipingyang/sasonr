@@ -1965,7 +1965,12 @@ stmt_line_of_calls <- function(calls, stmts) {
 # Does the language object `x` occur in `code` (a list of language objects or
 # values)?  Walked with an explicit stack.
 lang_contains <- function(code, x) {
-  stack <- as.list(code)
+  # (the empty argument of a formal list, `function(.df)`, is no value: it
+  # is left out, a variable bound to it cannot be read)
+  no_empty <- function(k) {
+    k[!vapply(seq_along(k), function(i) identical(k[[i]], quote(expr = )), NA)]
+  }
+  stack <- no_empty(as.list(code))
   n <- length(stack)
   while (n > 0L) {
     y <- stack[[n]]
@@ -1973,8 +1978,8 @@ lang_contains <- function(code, x) {
     if (identical(y, x)) {
       return(TRUE)
     }
-    if (is.call(y) || (is.list(y) && !is.object(y))) {
-      kids <- as.list(y)
+    if (is.call(y) || is.pairlist(y) || (is.list(y) && !is.object(y))) {
+      kids <- no_empty(as.list(y))
       m <- length(kids)
       if (m) {
         if (n + m > length(stack)) {
