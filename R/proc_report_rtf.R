@@ -25,9 +25,8 @@
 #   outer edges, \keepn on the heading rows and the second-to-last row.
 # Forms outside these fail loud: BREAK ... PAGE, COMPUTE AFTER _PAGE_, a LINE
 # pointer other than @1, LEFT or RIGHT on a DEFINE, NOHEADER, an empty
-# heading piece, CENTER, a table wider than the page (ODS narrows its first
-# column by a rule not implemented), a summary value that
-# would set the width of its column.
+# heading piece, CENTER, a summary value that would set the width of its
+# column, and the wide tables rtf_report_narrow() does not place.
 
 layout_report_rtf <- function(tb) {
   a <- attr(tb, "report", exact = TRUE)
@@ -90,6 +89,17 @@ layout_report_rtf <- function(tb) {
     p <- trimws(p, "both", "[ ]")
     if (!length(p) || any(!nzchar(p))) {
       fail("an empty heading or heading line")
+    }
+    # a heading between expansion characters (- = . _ * + or < >) is
+    # expanded by REPORT; the RTF form is not placed
+    h <- trimws(it$heading)
+    f1 <- substr(h, 1L, 1L)
+    f2 <- substr(h, nchar(h), nchar(h))
+    if (
+      nchar(h) > 1L &&
+        ((f1 == f2 && f1 %in% c("-", "=", ".", "_", "*", "+")) || (f1 == "<" && f2 == ">"))
+    ) {
+      fail("a heading between expansion characters")
     }
     p
   })
@@ -202,7 +212,7 @@ rtf_report_table <- function(m, style = ods_style("RTF")) {
     }
   }
   if (tbl$origin + sum(widths) > rtf_page_body) {
-    abort_unsupported("an ODS RTF PROC REPORT table wider than the page")
+    widths <- rtf_report_narrow(m, style, widths)
   }
   xs <- tbl$origin + cumsum(widths)
   esc <- rtf_cell_texts(m)
@@ -233,4 +243,62 @@ rtf_report_table <- function(m, style = ods_style("RTF")) {
     )
   }
   unlist(out, use.names = FALSE)
+}
+
+# A REPORT table wider than the page (origin plus column widths above
+# rtf_page_body) is narrowed, its text wrapping in the narrower cells:
+# - the table loses R = round(1.01 * (its width - (rtf_page_body - 1)))
+#   twips (round half to even);
+# - a column keeps its width when that width is its least one: the widest
+#   word of its cells (headings bold) or the share of a LINE over it, and
+#   it is at most rtf_narrow_keep_max wide;
+# - the one other column loses R (it may be any column, and a single word).
+# Fails loud: no column to narrow; several columns to narrow (ODS does not
+# share R in proportion to their widths alone); a LINE wider than the page;
+# a column with blanks narrowed below its widest word.
+rtf_narrow_keep_max <- 4596
+
+rtf_report_narrow <- function(m, style, widths) {
+  fail <- function(what) {
+    abort_unsupported(paste0("an ODS RTF PROC REPORT table wider than the page ", what))
+  }
+  cells <- m$cells
+  ncol <- length(widths)
+  tbl <- ods_table_style(style, c("width_padding", "origin"))
+  pad <- tbl$width_padding
+  a <- ods_cell_style(m, style, "bold")
+  text <- vapply(render_cell_lines(m), paste, "", collapse = " ", USE.NAMES = FALSE)
+  word <- rtf_cell_text_widths(text, TRUE, a$bold)
+  span <- cells$c1 > cells$c0
+  # the least width of each column: its widest word, a LINE's share
+  least <- rep(pad, ncol)
+  one <- which(!span)
+  for (j in seq_len(ncol)) {
+    k <- one[cells$c0[one] == j]
+    least[j] <- max(least[j], pad + word[k])
+  }
+  for (i in which(span)) {
+    cols <- cells$c0[i]:cells$c1[i]
+    full <- rtf_cell_text_widths(text[i], FALSE, a$bold[i])
+    if (tbl$origin + pad + full > rtf_page_body) {
+      fail("with a LINE wider than the page")
+    }
+    least[cols] <- pmax(least[cols], pad + floor(full / length(cols)))
+  }
+  keep <- widths <= least & widths <= rtf_narrow_keep_max
+  slack <- widths > least
+  move <- which(!keep)
+  if (!length(move)) {
+    fail("whose columns cannot be narrowed")
+  }
+  if (length(move) > 1L) {
+    fail("with several columns to narrow")
+  }
+  r <- round(1.01 * (tbl$origin + sum(widths) - (rtf_page_body - 1)))
+  out <- widths
+  out[move] <- widths[move] - r
+  if (out[move] < pad || (slack[move] && out[move] < least[move])) {
+    fail("with a column narrowed below its widest word")
+  }
+  out
 }

@@ -75,3 +75,64 @@ test_that("REPORT forms without evidence fail loud in ODS RTF", {
   fails("proc report data=t nowd noheader; column g s; run;")
   fails("proc report data=t nowd; column g s; run;\nproc report data=t nowd; column s; run;")
 })
+
+wide_label <- "NEOPLASMS BENIGN, MALIGNANT AND UNSPECIFIED (INCL CYSTS AND POLYPS) AND MORE WORDS"
+
+wide_doc <- function(values, heads = c("Label", "C")) {
+  n <- length(values)
+  v <- paste0("v", seq_len(n))
+  report_rtf_doc(
+    paste0(
+      "proc report data=w nowd; column ",
+      paste(v, collapse = " "),
+      ";\n",
+      paste0("define ", v, " / display \"", heads, "\" width=60 flow;", collapse = "\n"),
+      "\nrun;"
+    ),
+    data = paste0(
+      "options ls=256;\ndata w; length ",
+      paste(v, collapse = " "),
+      " $200;\n",
+      paste0(v, " = '", values, "';", collapse = " "),
+      "\nrun;\n"
+    )
+  )
+}
+
+cellx <- function(x) {
+  row <- x[grep("^\\\\trowd", x)[1L]:length(x)]
+  as.integer(sub(".*\\\\cellx", "", grep("\\\\cellx", row, value = TRUE)))[
+    seq_len(sum(grepl("\\\\cellx", row[seq_len(which(row == "{\\row}")[1L])])))
+  ]
+}
+
+test_that("a table wider than the page narrows its long column", {
+  # widths 9911 + 1744: the table loses round(1.01 * 150) = 152 twips
+  x <- wide_doc(c(wide_label, "xxeeeiiiiiiiiiiiiiiiiiiii"))
+  expect_identical(cellx(x), c(9759L, 11503L))
+  # the long column need not be the first one
+  x <- wide_doc(c("x", wide_label, "xxxxxxxxxeeeeeiiiiiiiiiii"), c("A", "Label", "C"))
+  expect_identical(cellx(x), c(297L, 9372L, 11497L))
+})
+
+test_that("wide tables outside the measured forms fail loud", {
+  # two columns to narrow
+  expect_error(
+    wide_doc(c(wide_label, "xxxxx xxxxx xxxxx xxxxx xxxxx")),
+    class = "sasonr_unsupported"
+  )
+  # nothing to narrow
+  expect_error(
+    wide_doc(rep(strrep("x", 40), 3), c("A", "B", "C")),
+    class = "sasonr_unsupported"
+  )
+  # a heading between expansion characters
+  expect_error(wide_doc("x", "==x=="), class = "sasonr_unsupported")
+})
+
+test_that("bold parentheses and equal signs have their own widths", {
+  x <- wide_doc("x", "(N=254)")
+  expect_identical(cellx(x), 910L)
+  x <- wide_doc("x", strrep("(", 30))
+  expect_identical(cellx(x), as.integer(10 + 125 + round(30 * 152497 / 2048)))
+})

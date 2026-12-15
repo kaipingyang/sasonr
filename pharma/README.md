@@ -98,3 +98,21 @@ the same table, with a PROC REPORT step written without those features.
 The expected values are computed in R with dplyr from the same two data
 sets. No reference layout exists for this table, so the layout of the
 listing is not compared; the script prints it for reading.
+
+### Output
+
+`tfl/t_ae_soc_pt/make_output.R` writes what sasonr produces for the table
+into `tfl/t_ae_soc_pt/output/`: the listing `t_ae_soc_pt.lst`, and the
+table in ODS RTF (`t_ae_soc_pt.rtf`) when the program can write it.
+
+```sh
+Rscript pharma/tfl/t_ae_soc_pt/make_output.R
+```
+
+For now the output comes from `t_ae_soc_pt_fallback.sas`, and only as a
+listing:
+
+- `t_ae_soc_pt.sas` stops on its log: the page headers of a log with
+  these PROC SQL steps are not placed yet;
+- the fallback table is wider than the page in ODS RTF with several
+  columns to narrow, a form that stops with a message.

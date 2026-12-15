@@ -8,7 +8,7 @@
 #   (`\trowd\trkeep\trql`, one cell per J= segment with the SystemTitle
 #   background, a paragraph `\pard\plain\intbl[\keepn]<attrs>\q<j>{text\cell}`,
 #   `{\row}`), the block ends `\pard{\par}}}`. The second-to-last line
-#   keeps with the next (up to three TITLE and two FOOTNOTE lines).
+#   keeps with the next (up to three TITLE and four FOOTNOTE lines).
 # - FOOTNOTE: `{\footer\pard\plain\qc{`, `{\par}`, the same table, the block
 #   ends `\pard}}`.
 # - BODYTITLE: the header keeps an empty group `{ }`; the title is a body
@@ -44,7 +44,7 @@ rtf_title_runs <- function(segs, what, nocenter, esc, center = FALSE) {
   if (!all(filled[seq_len(n)])) {
     abort_unsupported(paste0("empty ", what, " lines between filled ones in ODS RTF output"))
   }
-  if (n > if (what == "TITLE") 3L else 2L) {
+  if (n > if (what == "TITLE") 3L else 4L) {
     abort_unsupported(paste0(n, " ", what, " lines in ODS RTF output"))
   }
   pieces <- vector("list", n)

@@ -9,12 +9,22 @@
   HEADLINE, HEADSKIP and the rules and blank lines of BREAK and RBREAK
   apply to the listing only. A column is as wide as its widest cell (a
   heading by its widest word); a LINE row widens the columns it spans
-  evenly. Forms that are not covered yet stop with a message: a table
-  wider than the page, BREAK with PAGE, COMPUTE AFTER _PAGE_, a LINE
+  evenly. Forms that are not covered yet stop with a message: BREAK with PAGE, COMPUTE AFTER _PAGE_, a LINE
   pointer other than `@1`, LEFT or RIGHT on DEFINE, NOHEADER, CENTER, more
   than one table in a document.
 
-* ODS RTF titles and footnotes: up to three TITLE lines and two FOOTNOTE
+* PROC REPORT tables wider than the page in ODS RTF are narrowed to fit
+  when one column is wider than its longest word (or than the other
+  columns allow): that column gives up the excess width and its text wraps;
+  the other columns keep theirs. Wide tables with several such columns, a
+  LINE wider than the page or no column to narrow stop with a message, as
+  do headings between expansion characters such as `==x==`.
+
+* ODS RTF character widths were refined (bold parentheses and equals signs
+  among them): a column of long headings or values could come out one twip
+  too narrow.
+
+* ODS RTF titles and footnotes: up to three TITLE lines and four FOOTNOTE
   lines (was two and one). The ODS RTF widths of the apostrophe, and of the
   parentheses and the equals sign in bold text, are known.
 

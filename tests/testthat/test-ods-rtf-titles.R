@@ -118,6 +118,13 @@ test_that("CENTER centres a title without J= and the rows of the table", {
   expect_true(all(endsWith(rows, "\\trqc")))
 })
 
+test_that("four footnotes: the third keeps with the next", {
+  x <- rtf_title_doc("footnote1 \"a\"; footnote2 \"b\"; footnote3 \"c\"; footnote4 \"d\";")
+  foot <- x[grep("^\\{\\\\footer", x):length(x)]
+  pars <- grep("\\\\intbl.*\\\\fs26", foot, value = TRUE)[1:4]
+  expect_identical(grepl("\\keepn", pars, fixed = TRUE), c(FALSE, FALSE, TRUE, FALSE))
+})
+
 test_that("leading and trailing blanks of a title are dropped", {
   x <- rtf_title_doc("title \"  both ends  \";")
   expect_true(any(grepl("{both ends\\cell}", x, fixed = TRUE)))
@@ -129,7 +136,10 @@ test_that("title forms without evidence fail loud", {
   }
   fails("title1 \"a\"; title3 \"c\";")
   fails("title1 \"a\"; title2 \"b\"; title3 \"c\"; title4 \"d\";")
-  fails("footnote1 \"a\"; footnote2 \"b\"; footnote3 \"c\";")
+  fails(paste0(
+    "footnote1 \"a\"; footnote2 \"b\"; footnote3 \"c\"; footnote4 \"d\";",
+    " footnote5 \"e\";"
+  ))
   fails("title j=l \"a\" j=c \"b\" j=r \"c\";")
   fails("title h=2 \"big\";")
   fails("ods escapechar='^';\ntitle \"x^{super 2}\";")
