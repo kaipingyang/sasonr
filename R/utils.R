@@ -58,7 +58,23 @@ abort_syntax <- function(msg, line = NULL, col = NULL, token = NULL) {
 # numbered ERROR lines at the same token; `syserr`, the SYSERR and SYSCC value
 # the stopped step sets when it differs from the default of its kind
 # (engine_step_error()).
-abort_syntax_numbered <- function(msg, line, col, token, also = NULL, syserr = NULL) {
+# `also_at`: for each element of `also`, NULL (the same token) or
+# list(offset, token), the token `offset` columns after `col` the ERROR is
+# drawn under; `extra_marks`: list(offset, token, code), an error number
+# drawn under another token whose message is not written again;
+# `unresolved_ref`: the error is at an unresolved macro variable reference
+# (`&name`, left as written), whose column is that in the program line.
+abort_syntax_numbered <- function(
+  msg,
+  line,
+  col,
+  token,
+  also = NULL,
+  syserr = NULL,
+  also_at = NULL,
+  extra_marks = NULL,
+  unresolved_ref = NULL
+) {
   msg <- paste("Syntax error:", msg)
   if (!is.null(line) && length(line) == 1 && !is.na(line)) {
     msg <- paste0(msg, " (SAS line ", line, ")")
@@ -71,7 +87,10 @@ abort_syntax_numbered <- function(msg, line, col, token, also = NULL, syserr = N
     sas_token = token,
     sas_also = also,
     sas_syserr = syserr,
-    sas_wrap = TRUE
+    sas_wrap = TRUE,
+    sas_also_at = also_at,
+    sas_extra_marks = extra_marks,
+    sas_unresolved_ref = unresolved_ref
   )
 }
 

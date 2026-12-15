@@ -154,3 +154,35 @@ test_that("LIBNAME with a folder that does not exist assigns the libref without 
   )
   expect_identical(nrow(r$work$a), 0L)
 })
+
+test_that("an unresolved macro variable in an ARRAY initial value list ignores the statement", {
+  r <- run_sas(paste(
+    "data counts;",
+    "  trtn = 1; count = 5; output;",
+    "run;",
+    "data pct;",
+    "  set counts;",
+    "  array bign {2} _temporary_ (&n1 &n2);",
+    "  pct = count / bign{trtn} * 100;",
+    "run;",
+    sep = "\n"
+  ))
+  m <- msgs(r)
+  expect_true("WARNING: Apparent symbolic reference N1 not resolved." %in% m)
+  expect_identical(sum(startsWith(m, "ERROR 22-322: ")), 1L)
+  expect_true("ERROR 200-322: The symbol is not recognized and will be ignored." %in% m)
+  expect_true("ERROR 76-322: Syntax error, statement will be ignored." %in% m)
+  expect_identical(names(r$work$pct), c("trtn", "count", "pct"))
+  expect_identical(nrow(r$work$pct), 0L)
+  # the markers: 22 and 200 under the ampersand, 22 and 76 under the name
+  lg <- r$log
+  k <- grep("array bign", lg, fixed = TRUE)
+  amp <- 11L + regexpr("&n1", "  array bign {2} _temporary_ (&n1 &n2);", fixed = TRUE)[[1]] - 1L
+  expect_identical(
+    lg[k + 1:6],
+    paste0(
+      strrep(" ", c(amp, amp, amp, amp + 1L, amp + 1L, amp + 1L)),
+      c("_", "22", "200", "__", "22", "76")
+    )
+  )
+})

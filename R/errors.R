@@ -390,7 +390,8 @@ err_assign_rest <- function(p, start) {
 # What a failing DATA step statement contributes at compile time: a list of
 # statements, or NULL when that is not supported (fail loud).
 err_failed_stmt <- function(kind, vars, target, line) {
-  if (kind %in% c("set", "merge", "invalid")) {
+  # (an ARRAY statement ignored after its ERROR declares nothing)
+  if (kind %in% c("set", "merge", "invalid", "array")) {
     return(list())
   }
   if (kind != "assign" || is.null(target)) {
@@ -1169,6 +1170,23 @@ err_emit_error <- function(eng, e) {
     !is.na(line) &&
     !isTRUE(e$sas_step_end)
   at <- if (exact && length(e$sas_col) == 1L && !is.na(e$sas_col)) c(line, e$sas_col)
+  # an ERROR at an unresolved macro variable reference: the reference stands
+  # in the program line as written, the marker goes under it there
+  unres <- e$sas_unresolved_ref
+  if (!is.null(unres)) {
+    pos <- if (!is.null(at)) {
+      regexpr(tolower(unres), tolower(eng$program$lines[line] %||% ""), fixed = TRUE)
+    } else {
+      -1L
+    }
+    if (pos < 1L) {
+      abort_unsupported("the place of an ERROR at an unresolved macro variable reference", line)
+    }
+    at <- c(line, as.integer(pos))
+  }
+  marks <- lapply(e$sas_extra_marks, function(m) {
+    list(col = at[2] + m$offset, token = m$token, code = m$code)
+  })
   text <- err_message_lines(e)
   # a numbered syntax ERROR longer than LINESIZE continues on lines indented
   # under its text ("ERROR 22-322: " is 14 columns), broken between the items
@@ -1181,7 +1199,12 @@ err_emit_error <- function(eng, e) {
   # around an ERROR on a line that NOSOURCE hides is not implemented: the echo
   # of the submission is left out
   gen <- NULL
-  if (log_error_numbered(text) && length(line) == 1L && log_macro_line(line, eng$session$rt)) {
+  if (
+    is.null(unres) &&
+      log_error_numbered(text) &&
+      length(line) == 1L &&
+      log_macro_line(line, eng$session$rt)
+  ) {
     gen <- if (!is.null(at)) err_macro_echo(eng, line, at[2], e$sas_token)
     if (is.null(gen)) log_echo_omit(eng, "a numbered ERROR on a line with macro references")
   }
@@ -1267,18 +1290,22 @@ err_emit_error <- function(eng, e) {
     text = text,
     at = at,
     token = e$sas_token,
+    marks = if (length(marks) && !is.null(at)) marks,
     src = if (exact) line,
     phase = if (exact) "compile" else end_phase
   )
   # further numbered ERRORs at the same token, their numbers stacked under the
-  # marker (22-322 followed by 76-322 or 202-322)
-  for (t in e$sas_also) {
+  # marker (22-322 followed by 76-322 or 202-322); or at a token after it
+  # (`sas_also_at`)
+  for (k in seq_along(e$sas_also)) {
+    t <- e$sas_also[[k]]
+    a2 <- e$sas_also_at[k][[1]]
     log_emit(
       eng,
       "error",
       text = t,
-      at = at,
-      token = e$sas_token,
+      at = if (!is.null(a2) && !is.null(at)) c(at[1], at[2] + a2$offset) else at,
+      token = if (!is.null(a2)) a2$token else e$sas_token,
       src = if (exact) line,
       phase = if (exact) "compile" else end_phase
     )
