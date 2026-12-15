@@ -367,3 +367,10 @@ test_that("statements, items, nesting, conjuncts, IN lists and columns cost line
   expect_lt(sqt_ratio(inl, 500, 2000), 10)
   expect_lt(sqt_ratio(cols, 100, 400), 10)
 })
+
+test_that("an inlined -0 constant keeps its sign in DuckDB", {
+  con <- DBI::dbConnect(duckdb::duckdb())
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  sql <- sqt_inline("SELECT $1 AS r", list(-0))
+  expect_identical(1 / DBI::dbGetQuery(con, sql)$r, -Inf)
+})
