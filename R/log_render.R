@@ -125,8 +125,9 @@ log_session_events <- function(s) {
 # `compact`: the echo in the compact layout (log_compact_items()).
 log_items <- function(ev, echo, compact = FALSE) {
   progs <- attr(ev, "programs") %||% list()
-  subs <- unique(c(ev$submission, if (echo) as.integer(names(progs))))
-  subs <- subs[!is.na(subs)]
+  # (in submission order: a submission without events, such as a TITLE
+  # statement alone, keeps its place)
+  subs <- sort(unique(c(ev$submission, if (echo) as.integer(names(progs)))))
   # the rows of each submission, found once (not a scan of all events per
   # submission)
   rows <- split(seq_len(nrow(ev)), factor(ev$submission, levels = subs))

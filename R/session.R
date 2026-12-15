@@ -70,6 +70,10 @@ SasSession <- R6::R6Class(
     ods_listing = TRUE,
     # lst_page_count: the number of pages of the session listing so far.
     lst_page_count = 0L,
+    # page_carry: the line count of the log page at the end of the last
+    # counted submission, list(sub, count) (and `why` when it is an estimate),
+    # or NULL before the first (log_paging.R).
+    page_carry = NULL,
     # printed_pages: the pages the running procedure step printed so far,
     # list(proc, from, to, eng, step), or NULL (log_printed_add()); kept in
     # the session because a PROC SQL step of a script may span several

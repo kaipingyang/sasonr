@@ -1650,6 +1650,8 @@ script_submit <- function(
       )
     }
   }
+  # the log page headers of the submission (log_paging.R)
+  log_page_finish(eng)
   log_approx_close(eng)
   invisible(session)
 }
@@ -2282,6 +2284,7 @@ sas_macro_put <- function(session, text, line = 1L) {
   on.exit(engine_flush(eng), add = TRUE)
   # the lines as given, in one event (as the run wrote them, log_bind_callbacks())
   log_emit(eng, "put", text = text, src = line, split = FALSE)
+  log_page_finish(eng)
   invisible(session)
 }
 

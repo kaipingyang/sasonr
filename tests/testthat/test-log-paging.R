@@ -319,3 +319,138 @@ test_that("a NOTE or WARNING longer than LINESIZE wraps at blanks", {
   )
   expect_true(all(nchar(out) <= 64L))
 })
+
+# The log of a session (every submission) with the echo, as plain lines.
+session_log <- function(s) as.character(unclass(sas_log(session = s, echo = TRUE)))
+
+# A log line without its echo line number (each submission numbers its own
+# program lines).
+unnumbered <- function(x) sub("^\\d+ +(! )?", "", x)
+
+test_that("the log line count runs on over the submissions of a session", {
+  withr::local_options(
+    sasonr.center = FALSE,
+    sasonr.step_notes = TRUE,
+    sasonr.log_start_lines = 24L
+  )
+  parts <- c(
+    "options nodate nonumber ps=20 ls=80;\ndata a; do i = 1 to 3; output; end; run;",
+    "data b; set a; y = i * 2; run;\ndata c; x = 1; run;",
+    "proc print data=b; run;",
+    "data d; set b; run;\ndata e; set c; run;\ndata f; x = 2; run;",
+    "proc sort data=b out=g; by descending y; run;\ndata h; set g; run;"
+  )
+  one <- sas_session()
+  on.exit(sas_session_close(one), add = TRUE)
+  sas_run(paste(parts, collapse = "\n"), session = one)
+  ref <- session_log(one)
+  several <- sas_session()
+  on.exit(sas_session_close(several), add = TRUE)
+  for (p in parts) {
+    sas_run(p, session = several)
+  }
+  got <- session_log(several)
+  # the page headers fall on the same lines; the lines differ only in the
+  # echo line numbers
+  expect_gt(sum(startsWith(ref, "\f")), 3L)
+  expect_equal(which(startsWith(got, "\f")), which(startsWith(ref, "\f")))
+  expect_equal(unnumbered(got), unnumbered(ref))
+  # the log of one submission holds the page headers that fall in it
+  r <- sas_run("data z; x = 3; run;", session = several)
+  sub_log <- as.character(unclass(sas_log(r, echo = TRUE)))
+  all_log <- session_log(several)
+  expect_equal(tail(all_log, length(sub_log)), sub_log)
+})
+
+test_that("PAGESIZE= set in a later submission counts the lines of the earlier ones", {
+  withr::local_options(sasonr.center = FALSE, sasonr.step_notes = TRUE)
+  parts <- c(
+    paste0("data a", 1:4, "; x = ", 1:4, "; run;", collapse = "\n"),
+    "options nodate nonumber ps=20;\ndata b; x = 1; run;",
+    paste0("data c", 1:4, "; x = ", 1:4, "; run;", collapse = "\n")
+  )
+  one <- sas_session()
+  on.exit(sas_session_close(one), add = TRUE)
+  sas_run(paste(parts, collapse = "\n"), session = one)
+  several <- sas_session()
+  on.exit(sas_session_close(several), add = TRUE)
+  for (p in parts) {
+    sas_run(p, session = several)
+  }
+  ref <- session_log(one)
+  got <- session_log(several)
+  expect_gt(sum(startsWith(ref, "\f")), 1L)
+  expect_equal(unnumbered(got), unnumbered(ref))
+})
+
+test_that("the step verbs of a session go on counting the log lines", {
+  withr::local_options(sasonr.center = FALSE, sasonr.step_notes = TRUE)
+  first <- paste0(
+    "options nodate nonumber ps=20 ls=80;\n",
+    paste0("data a", 1:3, "; x = ", 1:3, "; run;", collapse = "\n")
+  )
+  print_step <- "proc print data=a3; run;"
+  last <- paste0("data b", 1:4, "; x = ", 1:4, "; run;", collapse = "\n")
+  one <- sas_session()
+  on.exit(sas_session_close(one), add = TRUE)
+  sas_run(paste(first, print_step, last, sep = "\n"), session = one)
+  verbs <- sas_session()
+  on.exit(sas_session_close(verbs), add = TRUE)
+  sas_run(first, session = verbs)
+  sas_proc_step(verbs, sas_proc_print(data = "a3"), .sas_src = sas_src(1L, print_step))
+  sas_run(last, session = verbs)
+  ref <- session_log(one)
+  got <- session_log(verbs)
+  expect_gt(sum(startsWith(ref, "\f")), 1L)
+  expect_equal(unnumbered(got), unnumbered(ref))
+  # a global statement: a submission with no line but its echo
+  expect_no_error(sas_title(verbs, "", .sas_src = sas_src(1L, "title;")))
+})
+
+test_that("a submission whose log lines are not known stops the paging that needs them", {
+  withr::local_options(sasonr.center = FALSE, sasonr.step_notes = TRUE)
+  s <- sas_session()
+  on.exit(sas_session_close(s), add = TRUE)
+  # a PROC SQL statement whose log lines are not modelled, on a short log
+  sas_run(
+    "options nodate nonumber ps=60; proc sql; create table t (x num); quit;",
+    session = s
+  )
+  long <- paste(rep("data _null_; x = 1; run;", 20), collapse = "\n")
+  expect_error(sas_run(long, session = s), "not all known", class = "sasonr_unsupported")
+})
+
+test_that("a pharma table program runs twice in one session", {
+  skip_if_not_installed("pharmaverseadam")
+  skip_if_not_installed("haven", "2.6.0")
+  pharma <- test_path("..", "..", "pharma")
+  skip_if_not(dir.exists(pharma), "the pharma examples are not in this tree")
+  withr::local_options(sasonr.center = FALSE, sasonr.step_notes = TRUE)
+  # the reference data sets of the first 60 subjects, as the program reads
+  # them (LIBNAME ADAM)
+  setup <- new.env()
+  sys.source(file.path(pharma, "setup_data.R"), envir = setup)
+  ref <- withr::local_tempdir()
+  adsl <- utils::head(pharmaverseadam::adsl, 60L)
+  adae <- pharmaverseadam::adae[pharmaverseadam::adae$USUBJID %in% adsl$USUBJID, ]
+  setup$pharma_write_sas(adsl, file.path(ref, "adsl.sas7bdat"), "adsl")
+  setup$pharma_write_sas(adae, file.path(ref, "adae.sas7bdat"), "adae")
+  prog <- file.path(pharma, "tfl", "t_ae_soc_pt", "t_ae_soc_pt.sas")
+  code <- paste(readLines(prog), collapse = "\n")
+  first <- paste0("%let adamrefdir = ", ref, ";")
+  s <- sas_session()
+  on.exit(sas_session_close(s), add = TRUE)
+  sas_run(first, session = s)
+  r1 <- sas_run(code, session = s)
+  r2 <- sas_run(code, session = s)
+  expect_equal(r1$status, "ok")
+  expect_equal(r2$status, "ok")
+  expect_equal(r2$work$final, r1$work$final)
+  # one count over both runs: the pages of the program written twice
+  one <- sas_session()
+  on.exit(sas_session_close(one), add = TRUE)
+  sas_run(paste(first, code, code, sep = "\n"), session = one)
+  ref_log <- session_log(one)
+  expect_gt(sum(startsWith(ref_log, "\f")), 1L)
+  expect_equal(unnumbered(session_log(s)), unnumbered(ref_log))
+})

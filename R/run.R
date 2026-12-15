@@ -2746,6 +2746,7 @@ engine_flush <- function(eng) {
   }
   eng$flushed <- TRUE
   s <- eng$session
+  log_page_flush(eng)
   log_flush(eng)
   # appended in place (c() copied the whole listing per submission)
   env_append_vec(s, "listing", as.character(eng$listing))

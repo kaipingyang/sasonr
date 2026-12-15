@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* Log pages in a session: under a finite PAGESIZE= the line count of the
+  log now runs on over the submissions of a session (`sas_run(session = )`,
+  the IDE addins, the step verbs such as `sas_proc_step()`). A page header
+  can fall anywhere in a later submission, as in one long program. Such
+  programs used to stop with an error.
 * Performance: writing a member of a permanent library to its `.sas7bdat`
   file trims the trailing blanks of each distinct character value once,
   and reading one pads each distinct value once. A clinical program that
