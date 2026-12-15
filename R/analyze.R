@@ -48,6 +48,8 @@ new_state <- function(meta) {
   # context of function calls for the feature registry (registry.R): "data",
   # "where" (an_where()), "sql" (sql_expr.R)
   st$context <- "data"
+  # what the compiled walk knows of the functions (an_fn_facts())
+  .an_cache$facts <- new.env(parent = emptyenv())
   st
 }
 
@@ -355,14 +357,24 @@ concat_len <- function(e, st) {
 }
 
 # Annotates an expression tree (types, conversions, variable registration).
-# Runs on ast_fold()'s explicit stack: an_expr_step() handles a node before
-# its children, the ast_open() `done` functions after them.
-an_expr <- function(e, st) ast_fold(e, function(x) an_expr_step(x, st))
+# The walk is compiled (src/analyze.cpp): it handles the operators, constants,
+# plain variable references and calls of ordinary functions itself and calls
+# the R functions below for everything that may write to the log, raise a
+# condition or rewrite a node: an_expr_step() for the other nodes, an_call(),
+# an_binary_done(), an_compare_done(), an_match_done(), convert_fn_args().
+an_expr <- function(e, st) an_expr_cpp(e, st, .an_cache$facts)
 
+# What the compiled walk knows of the functions of the step being analysed
+# (an_fn_facts()), reset with every analysis state.
+.an_cache <- new.env(parent = emptyenv())
+.an_cache$facts <- new.env(parent = emptyenv())
+
+# The nodes the compiled walk leaves to R: method calls and attributes of
+# component objects, automatic variables, FIRST./LAST. flags, a variable of a
+# state whose variables are a list, a reference to an array that is not
+# declared or has the wrong number of subscripts, an OF list outside a call.
+# Returns the node, or ast_open() (its children, then `done`).
 an_expr_step <- function(e, st) {
-  if (is.null(e)) {
-    return(e)
-  }
   switch(
     e$node,
     method = ,
@@ -449,51 +461,123 @@ an_expr_step <- function(e, st) {
         e
       }))
     },
-    unary = return(ast_open(list(e$arg), function(v) ast_set(e, "arg", v[[1L]]))),
-    binary = return(ast_open(list(e$lhs, e$rhs), function(v) {
-      e <- ast_set(ast_set(e, "lhs", v[[1L]]), "rhs", v[[2L]])
-      an_binary_done(e, st)
-    })),
-    compare = return(ast_open(list(e$lhs, e$rhs), function(v) {
-      e <- ast_set(ast_set(e, "lhs", v[[1L]]), "rhs", v[[2L]])
-      if (expr_type(e$lhs, st)$type != expr_type(e$rhs, st)$type) {
-        if (identical(st$context, "sql") && identical(e$op, "=") && !isTRUE(e$colon)) {
-          abort_syntax(
-            "Expression using equals (=) has components that are of different data types.",
-            e$line
-          )
-        }
-        if (!identical(st$context, "data")) {
-          abort_unsupported("comparison between character and numeric values", e$line)
-        }
-        # the character side is converted to a number
-        if (expr_type(e$lhs, st)$type == "char") {
-          e$lhs <- an_convert(e$lhs, "num", st)
-        } else {
-          e$rhs <- an_convert(e$rhs, "num", st)
-        }
-      }
-      e
-    })),
-    chain = return(ast_open(e$args, function(v) {
-      names(v) <- names(e$args)
-      e["args"] <- list(v)
-      e
-    })),
-    "in" = ,
-    is_missing = return(ast_open(list(e$lhs), function(v) ast_set(e, "lhs", v[[1L]]))),
-    between = return(ast_open(list(e$lhs, e$lo, e$hi), function(v) {
-      ast_set(ast_set(ast_set(e, "lhs", v[[1L]]), "lo", v[[2L]]), "hi", v[[3L]])
-    })),
-    contains = ,
-    like = return(ast_open(list(e$lhs, e$rhs), function(v) {
-      e <- ast_set(ast_set(e, "lhs", v[[1L]]), "rhs", v[[2L]])
-      an_match_done(e, st)
-    })),
-    call = e <- an_call(e, st),
-    of = abort_syntax("OF variable list outside a function call", e$line),
-    omitted = NULL
+    of = abort_syntax("OF variable list outside a function call", e$line)
   )
+  e
+}
+
+# What the compiled walk needs to know of function `name` in a DATA step,
+# computed once per name and analysis state (stored in `facts`): `fast`, a
+# call it may complete itself (an ordinary function, not gated by the feature
+# registry in the DATA step: an_call() would do nothing but annotate its
+# arguments and convert them, given an accepted number of arguments);
+# `lag` ("lag", "dif" or ""), `ret` (the type of its result, "num", "char" or
+# "?" when only expr_type() knows); the accepted numbers of arguments of the
+# registry (`has_sas_n`, `smin`, `smax`) and of the implementation (`fmin`,
+# `fmax`); the argument types for convert_fn_args() (`fixed`: fn_arg_types,
+# `rtypes`: the registry's list before it is repeated to the number of
+# arguments); `arg_len`, a character result as long as the first argument.
+# Anything unexpected (a warning, an error) makes `ok` FALSE: R
+# does all of it, call by call.
+an_fn_facts <- function(name, facts) {
+  bad <- FALSE
+  out <- withCallingHandlers(
+    tryCatch(an_fn_facts_of(name), error = function(e) NULL),
+    warning = function(w) {
+      bad <<- TRUE
+      invokeRestart("muffleWarning")
+    }
+  )
+  if (bad || is.null(out)) {
+    out <- list(
+      ok = FALSE,
+      fast = FALSE,
+      lag = "",
+      ret = "?",
+      has_sas_n = FALSE,
+      smin = NA_real_,
+      smax = NA_real_,
+      fmin = 0,
+      fmax = 0,
+      fixed = NULL,
+      rtypes = NULL,
+      arg_len = FALSE
+    )
+  }
+  assign(name, out, envir = facts)
+  out
+}
+
+an_fn_facts_of <- function(name) {
+  lk <- lag_kind(name)
+  spec <- fn_table[[name]]
+  ret <- if (is.null(spec) || spec$type == "num") "num" else "char"
+  sas_n <- registry_arg_counts(name)
+  num1 <- function(x) is.numeric(x) && length(x) == 1L && !is.na(x)
+  fast <- is.null(lk) &&
+    !is.null(spec) &&
+    !name %in% c(construct_fns, "dim", "lbound", "hbound", "put", "input", "prxparse", "lengthm") &&
+    !name %in% var_info_fns &&
+    !grepl("^(dim|lbound|hbound)[0-9]+$", name) &&
+    num1(spec$min) &&
+    num1(spec$max) &&
+    an_feature_quiet(name)
+  fixed <- fn_arg_types[[name]]
+  list(
+    ok = TRUE,
+    fast = fast,
+    lag = lk$kind %||% "",
+    ret = ret,
+    has_sas_n = !is.null(sas_n),
+    smin = as.double(sas_n[1] %||% NA_real_),
+    smax = as.double(sas_n[2] %||% NA_real_),
+    fmin = if (fast) as.double(spec$min) else 0,
+    fmax = if (fast) as.double(spec$max) else 0,
+    fixed = if (!is.null(fixed)) as.character(fixed),
+    rtypes = if (is.null(fixed)) registry_arg_types_raw(name),
+    arg_len = !is.null(spec) && identical(spec$len, "arg")
+  )
+}
+
+# feature_check("function", name) in the DATA step does nothing (the
+# function is neither gated nor outside its contexts)
+an_feature_quiet <- function(name) {
+  st <- feature_status("function", name)
+  prec <- feature_precision("function", name)
+  !feature_gated(st, prec) && "data" %in% feature_contexts(name)
+}
+
+# f(...) with the SAS line `line` given to a fail-loud condition raised
+# without one (an_stmt_step_at() for a statement the compiled walk handles).
+an_at <- function(line, f, ...) {
+  tryCatch(f(...), sasonr_unsupported = function(e) {
+    if (!has_sas_line(e)) {
+      e <- cnd_at_line(e, line)
+    }
+    stop(e)
+  })
+}
+
+# A comparison after its operands: a character operand compared with a
+# numeric one is converted to a number (DATA step).
+an_compare_done <- function(e, st) {
+  if (expr_type(e$lhs, st)$type != expr_type(e$rhs, st)$type) {
+    if (identical(st$context, "sql") && identical(e$op, "=") && !isTRUE(e$colon)) {
+      abort_syntax(
+        "Expression using equals (=) has components that are of different data types.",
+        e$line
+      )
+    }
+    if (!identical(st$context, "data")) {
+      abort_unsupported("comparison between character and numeric values", e$line)
+    }
+    # the character side is converted to a number
+    if (expr_type(e$lhs, st)$type == "char") {
+      e$lhs <- an_convert(e$lhs, "num", st)
+    } else {
+      e$rhs <- an_convert(e$rhs, "num", st)
+    }
+  }
   e
 }
 
@@ -978,13 +1062,14 @@ convert_fn_args <- function(e, st) {
 
 # A character value as an IF condition is converted to numeric (a
 # conversion NOTE at compile time), which sasonr does not support.  Checked
-# here so that the step fails loud whether or not the IF runs.
-an_cond <- function(e, st, line) {
-  e <- an_expr(e, st)
+# here so that the step fails loud whether or not the IF runs: the analysed
+# condition `e` of the statement at `line` (the compiled walk calls it for a
+# condition that is not plainly numeric).
+an_cond_check <- function(e, st, line) {
   if (expr_type(e, st)$type == "char") {
     abort_unsupported("character value used as a condition", e$line %||% line)
   }
-  e
+  invisible()
 }
 
 # Statement annotation ----------------------------------------------------
@@ -1056,6 +1141,20 @@ assign_target_type <- function(st, name, value, line) {
   value
 }
 
+# The end of an assignment to a variable `s$target` after its value
+# (the compiled walk, where the types differ, the target takes the type of a
+# character value, or the value is a call of CATX, CAT, CATS or CATT).
+an_assign_done <- function(s, st) {
+  s$value <- assign_target_type(st, s$target$name, s$value, s$line)
+  # CATX writes into a buffer as long as the target variable (or a
+  # 200-byte buffer when the target is also an argument, runtime.R)
+  if (s$value$node == "call" && s$value$name %in% c("catx", "cat", "cats", "catt")) {
+    s$value$buf_len <- st$info[[s$target$name]]$len
+    s$value$buf_self <- s$target$name %in% expr_reads(s$value)
+  }
+  s
+}
+
 # An implicit conversion (spec 01 P0-6): a character value used as a number
 # is read as with the BEST32. informat (invalid data: missing, _ERROR_ and an
 # "Invalid numeric data" NOTE naming the variable), a number used as a
@@ -1101,7 +1200,12 @@ an_convert <- function(a, to, st, len = NULL) {
   )
 }
 
-an_stmts <- function(stmts, st) lapply(stmts, an_stmt, st = st)
+# Annotates the statements of a step and the statements in their blocks. The
+# walk is compiled (src/analyze.cpp, see an_expr()): it handles assignments
+# to a variable, IF, DO (iterative, WHILE, UNTIL, blocks), SELECT and the
+# statements the analysis leaves as they are, and calls an_stmt_step_at()
+# for the others.
+an_stmts <- function(stmts, st) an_stmts_cpp(stmts, st, .an_cache$facts)
 
 # The external file PUT writes to (FILE statement), or NULL for the log.
 # Supported: FILE statements at the top level of the step that all name the
@@ -1153,10 +1257,6 @@ file_target <- function(stmts) {
   dests[[1]]
 }
 
-# Annotates a statement and the statements in its blocks, on ast_fold()'s
-# explicit stack (deeply nested IF, DO and SELECT blocks).
-an_stmt <- function(s, st) ast_fold(s, function(x) an_stmt_step_at(x, st))
-
 # an_stmt_step() with the statement's SAS line given to a fail-loud condition
 # raised without one (a function or format the analysis calls on a constant).
 # The handler runs only when a condition is signalled.
@@ -1172,13 +1272,10 @@ an_stmt_step_at <- function(x, st) {
   })
 }
 
+# The statements the compiled walk leaves to R. Returns the statement, or
+# ast_open() (its block of statements, then `done`), or the rewritten DO
+# OVER as `sasonr_an_redo` (the compiled walk goes on with it).
 an_stmt_step <- function(s, st) {
-  if (inherits(s, "sasonr_an_when")) {
-    # a WHEN clause of a SELECT statement: its values, then its statement
-    w <- s$w
-    w$values <- lapply(w$values, an_expr, st = st)
-    return(ast_open(list(w$body), function(v) ast_set(w, "body", v[[1L]])))
-  }
   line <- s$line
   switch(
     s$stmt,
@@ -1235,23 +1332,8 @@ an_stmt_step <- function(s, st) {
         st$uses <- c(st$uses, s$target$name)
         s$value <- an_expr(s$value, st)
       } else if (s$target$node == "var") {
-        # the value is compiled first: in `s = s || w;` the first reference to s
-        # is on the right-hand side, which makes s numeric
-        existed <- !is.null(st$info[[s$target$name]])
-        s$value <- an_expr(s$value, st)
-        if (
-          !existed && !is.null(st$info[[s$target$name]]) && is.na(st$info[[s$target$name]]$type)
-        ) {
-          reg_var(st, s$target$name, "num")
-        }
-        reg_var(st, s$target$name, disp = s$target$text %||% s$target$name)
-        s$value <- assign_target_type(st, s$target$name, s$value, line)
-        # CATX writes into a buffer as long as the target variable (or a
-        # 200-byte buffer when the target is also an argument, runtime.R)
-        if (s$value$node == "call" && s$value$name %in% c("catx", "cat", "cats", "catt")) {
-          s$value$buf_len <- st$info[[s$target$name]]$len
-          s$value$buf_self <- s$target$name %in% expr_reads(s$value)
-        }
+        # (assignments to other variables: the compiled walk)
+        rlang::abort("an_stmt_step(): an assignment to a variable.", .internal = TRUE)
       } else {
         s$target <- an_expr(s$target, st)
         s$value <- an_expr(s$value, st)
@@ -1326,30 +1408,12 @@ an_stmt_step <- function(s, st) {
         abort_unsupported("SUBSTR assignment of a numeric value", line)
       }
     },
-    "if" = {
-      s$cond <- an_cond(s$cond, st, line)
-      has_else <- !is.null(s[["else"]])
-      return(ast_open(c(list(s$then), if (has_else) list(s[["else"]])), function(v) {
-        s <- ast_set(s, "then", v[[1L]])
-        if (has_else) {
-          s <- ast_set(s, "else", v[[2L]])
-        }
-        s
-      }))
-    },
-    # ref_only: errors.R's stand-in that only registers the variables a failed
-    # statement references (not a condition that runs)
-    subset_if = s$cond <- if (isTRUE(s$ref_only)) {
-      an_expr(s$cond, st)
-    } else {
-      an_cond(s$cond, st, line)
-    },
     where = {
       s$cond <- an_where(s$cond, st)
     },
     do = {
       # DO OVER arr: DO _I_ = 1 TO DIM(arr) with each `arr` of the body the
-      # element _I_
+      # element _I_ (the compiled walk goes on with the iterative DO)
       if (s$kind == "over") {
         arr <- st$arrays[[s$array]]
         if (is.null(arr)) {
@@ -1373,50 +1437,29 @@ an_stmt_step <- function(s, st) {
           line = line
         )
         st$over_index <- c(st$over_index, "_i_")
+        return(structure(list(s = s), class = "sasonr_an_redo"))
       }
-      if (s$kind == "iter") {
-        reg_var(st, s$var, "num", disp = s$var_text)
-        s$from <- an_expr(s$from, st)
-        s$to <- an_expr(s$to, st)
-        s$by <- an_expr(s$by, st)
-        if (!is.null(s$while_until)) s$while_until$cond <- an_expr(s$while_until$cond, st)
-      } else if (s$kind == "list") {
-        reg_var(st, s$var, disp = s$var_text)
-        s$values <- lapply(s$values, an_expr, st = st)
-        types <- vapply(s$values, function(v) expr_type(v, st)$type, character(1))
-        if (length(unique(types)) > 1) {
-          abort_syntax("DO value list mixes character and numeric values", line)
-        }
-        if (is.na(st$info[[s$var]]$type)) {
-          lens <- vapply(s$values, function(v) expr_type(v, st)$len, integer(1))
-          reg_var(st, s$var, types[1], if (types[1] == "char") max(lens) else NA_integer_)
-        } else if (st$info[[s$var]]$type != types[1]) {
-          abort_unsupported("automatic type conversion in DO list", line)
-        }
-      } else if (s$kind %in% c("while", "until")) {
-        s$cond <- an_expr(s$cond, st)
+      if (s$kind != "list") {
+        # (iterative DO, DO WHILE, DO UNTIL, DO blocks: the compiled walk)
+        rlang::abort(paste0("an_stmt_step(): DO ", s$kind, "."), .internal = TRUE)
+      }
+      reg_var(st, s$var, disp = s$var_text)
+      s$values <- lapply(s$values, an_expr, st = st)
+      types <- vapply(s$values, function(v) expr_type(v, st)$type, character(1))
+      if (length(unique(types)) > 1) {
+        abort_syntax("DO value list mixes character and numeric values", line)
+      }
+      if (is.na(st$info[[s$var]]$type)) {
+        lens <- vapply(s$values, function(v) expr_type(v, st)$len, integer(1))
+        reg_var(st, s$var, types[1], if (types[1] == "char") max(lens) else NA_integer_)
+      } else if (st$info[[s$var]]$type != types[1]) {
+        abort_unsupported("automatic type conversion in DO list", line)
       }
       st$loop_depth <- st$loop_depth + (s$kind != "block")
       return(ast_open(s$body, function(v) {
         names(v) <- names(s$body)
         s["body"] <- list(v)
         st$loop_depth <- st$loop_depth - (s$kind != "block")
-        s
-      }))
-    },
-    select = {
-      s$expr <- an_expr(s$expr, st)
-      # the WHEN clauses in order (values, then statement), then OTHERWISE
-      nw <- length(s$whens)
-      has_other <- !is.null(s$otherwise)
-      kids <- lapply(s$whens, function(w) structure(list(w = w), class = "sasonr_an_when"))
-      return(ast_open(c(kids, if (has_other) list(s$otherwise)), function(v) {
-        whens <- v[seq_len(nw)]
-        names(whens) <- names(s$whens)
-        s["whens"] <- list(whens)
-        if (has_other) {
-          s <- ast_set(s, "otherwise", v[[nw + 1L]])
-        }
         s
       }))
     },
@@ -1487,7 +1530,6 @@ an_stmt_step <- function(s, st) {
       })
       st$readers <- c(st$readers, list(s))
     },
-    file = NULL,
     infile = {
       if (!is.null(st$infile)) {
         abort_unsupported("more than one INFILE statement in a step", line)
@@ -1512,7 +1554,6 @@ an_stmt_step <- function(s, st) {
       st$datalines <- s$lines
       st$dl <- s
     },
-    by = NULL,
     retain = {
       for (g in s$groups) {
         vars <- resolve_items(g$vars, st, line, register = FALSE)
@@ -1681,10 +1722,8 @@ an_stmt_step <- function(s, st) {
         }
       }
     },
-    # KEEP, DROP and RENAME are collected into the step slots (dsir_slots())
-    keep = ,
-    drop = ,
-    rename = NULL,
+    # (KEEP, DROP, RENAME, BY, FILE, OUTPUT, DELETE and null statements: the
+    # compiled walk leaves them as they are)
     array = an_array(s, st),
     put = {
       # a[*]: the values of all elements
@@ -1871,10 +1910,7 @@ an_stmt_step <- function(s, st) {
       } else {
         s$args <- lapply(s$args, an_expr, st = st)
       }
-    },
-    output = ,
-    delete = ,
-    null = NULL
+    }
   )
   s
 }

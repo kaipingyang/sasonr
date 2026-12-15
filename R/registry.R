@@ -427,6 +427,21 @@ strict_gate <- function(what, line = NULL, feature = what, fields = list()) {
 # ("num", "char"; NA for arguments of either type), for `n` arguments; the last
 # listed type repeats.  NULL when the function is not in the registry.
 registry_arg_types <- function(name, n) {
+  ty <- registry_arg_types_raw(name)
+  if (is.null(ty)) {
+    return(NULL)
+  }
+  if (n > length(ty)) {
+    ty <- c(ty, rep(ty[length(ty)], n - length(ty)))
+  }
+  out <- ty[seq_len(n)]
+  out[!out %in% c("num", "char")] <- NA_character_
+  out
+}
+
+# The argument types of the registry as listed (one per declared argument),
+# NULL when the function is not in the registry or lists none.
+registry_arg_types_raw <- function(name) {
   reg <- sas_feature_registry("functions")
   i <- registry_row("functions", NULL, name)
   ty <- if (is.null(i)) {
@@ -439,13 +454,7 @@ registry_arg_types <- function(name, n) {
   if (!length(ty) || is.na(ty[1]) || !nzchar(ty[1])) {
     return(NULL)
   }
-  ty <- strsplit(ty[1], " ", fixed = TRUE)[[1]]
-  if (n > length(ty)) {
-    ty <- c(ty, rep(ty[length(ty)], n - length(ty)))
-  }
-  out <- ty[seq_len(n)]
-  out[!out %in% c("num", "char")] <- NA_character_
-  out
+  strsplit(ty[1], " ", fixed = TRUE)[[1]]
 }
 
 # c(minimum, maximum) number of accepted arguments (maximum NA when
