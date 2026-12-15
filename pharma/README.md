@@ -109,10 +109,7 @@ table in ODS RTF (`t_ae_soc_pt.rtf`) when the program can write it.
 Rscript pharma/tfl/t_ae_soc_pt/make_output.R
 ```
 
-For now the output comes from `t_ae_soc_pt_fallback.sas`, and only as a
-listing:
-
-- `t_ae_soc_pt.sas` stops on its log: the page headers of a log with
-  these PROC SQL steps are not placed yet;
-- the fallback table is wider than the page in ODS RTF with several
-  columns to narrow, a form that stops with a message.
+The output comes from `t_ae_soc_pt.sas` itself, run between `ODS RTF
+FILE=` and `ODS RTF CLOSE`. The table is wider than the page in ODS RTF:
+its first column (system organ class and preferred term) is narrowed and
+its text wraps in the narrower cells.

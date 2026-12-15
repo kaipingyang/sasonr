@@ -52,5 +52,12 @@ if (is.null(res)) {
   res <- run_program("t_ae_soc_pt_fallback.sas", with_rtf = FALSE)
 }
 stopifnot(!is.null(res))
-writeLines(res$listing, file.path(out, "t_ae_soc_pt.lst"))
+lst <- res$listing
+if (!file.exists(rtf)) {
+  # the fallback program sets no PAGESIZE=: its page has no length limit and
+  # its footnotes come after a long run of blank lines, written here as one
+  blank <- !nzchar(trimws(lst))
+  lst <- lst[!(blank & c(FALSE, utils::head(blank, -1L)))]
+}
+writeLines(lst, file.path(out, "t_ae_soc_pt.lst"))
 cat("Written:", file.path(out, "t_ae_soc_pt.lst"), if (file.exists(rtf)) rtf, sep = "\n  ")
