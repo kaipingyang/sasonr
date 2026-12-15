@@ -40,7 +40,7 @@ ds_form_translate <- function(an, step, cx, header) {
   if (stmt_any(an$stmts, function(x) identical(x$stmt, "stop"))) {
     return(no("a STOP statement ends the step"))
   }
-  if (length(cx$puts)) {
+  if (length(cx$puts) || isTRUE(cx$put_at)) {
     return(no("PUT statements write to the log"))
   }
   if (length(an$hlookups)) {

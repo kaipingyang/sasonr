@@ -485,7 +485,7 @@ classify_step <- function(an) {
           list(list(idx = ti, ok = ok, cond = NULL, targets = s$targets))
         )
       },
-      put = if (!tail_i) add3("PUT followed by other executable statements"),
+      put = if (!tail_i) sc$put_mid <- TRUE,
       call = add3("CALL routine"),
       stop = if (isTRUE(sc$stop_cut)) add2("STOP as a row cut") else add3("STOP statement"),
       "return" = add3("RETURN statement"),
@@ -818,6 +818,13 @@ classify_step <- function(an) {
     } else {
       add2("OUTPUT statements (each writes the output columns where it stands)")
       output_pattern <- list(snap = TRUE)
+    }
+  }
+  if (isTRUE(sc$put_mid)) {
+    if (put_mid_ok(list(sum_plan = sum_plan, carry_plan = carry_plan, recur_plan = recur_plan))) {
+      add2("PUT before other statements (lines kept by row)")
+    } else {
+      add3("PUT followed by other executable statements")
     }
   }
   level <- if (length(sc$l3) > 0) {
@@ -1273,3 +1280,12 @@ const_num_step <- function(e) {
 
 # Does a statement of `stmts`, or of their blocks, have kind `kind`?
 has_stmt <- function(stmts, kind) stmt_any(stmts, function(s) s$stmt %in% kind)
+
+# A PUT before other statements of a vectorised step writes the values its
+# columns hold where it stands (sas_rt_put_keep()). A sum statement or a
+# carried (retained) variable gets its column from the statement that
+# completes it, so its value earlier in the row is not there: such steps keep
+# the row loop.
+put_mid_ok <- function(an) {
+  !length(an$sum_plan) && !length(an$carry_plan) && !length(an$recur_plan)
+}

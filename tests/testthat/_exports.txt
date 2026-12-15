@@ -208,6 +208,9 @@ public sas_connect
 public sas_disconnect
 public sas_view
 public sas_run_job
+internal sas_rt_put_flush
+internal sas_rt_put_keep
+internal sas_rt_put_new
 internal sasonr_addin_run_file
 internal sasonr_addin_run_selection
 public sas_lex

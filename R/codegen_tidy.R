@@ -1594,7 +1594,10 @@ gen_vec_step <- function(an) {
     add_stage(cx, "raw", rlang::call2("sas_rt_hash_ready", hl_sym(t$obj)))
   }
   snap <- isTRUE(an$output_pattern$snap)
-  if (snap) {
+  # PUT statements before other statements keep their lines where they stand
+  # (sas_rt_put_keep()): the log is ordered by row, then statement
+  cx$put_at <- put_not_last(an$stmts)
+  if (snap || cx$put_at) {
     # OUTPUT statements write the output columns where they stand: the
     # row number orders the written rows (row, then statement order)
     add_stage(cx, "mutate", list(.r = quote(dplyr::row_number())))
@@ -1626,9 +1629,11 @@ gen_vec_step <- function(an) {
 
   c(
     if (snap) list(snap_new_item(an)),
+    if (cx$put_at) list(cgi_assign(rlang::sym(".puts"), cgi(quote(sas_rt_put_new())))),
     lapply(an$hlookups, hl_table_item, an = an),
     list(render_pipeline(".df", source_item(an), cx$stages)),
     vec_put_item(cx),
+    if (cx$put_at) list(put_flush_item(cx)),
     vec_output_item(an)
   ) |>
     structure(cx = cx)
@@ -1807,6 +1812,28 @@ vec_put_lang <- function(cx) {
     sink,
     rlang::call2("c", sink, cg_call("sas_rt_put_rows", list(lines, guards, n = quote(nrow(.df)))))
   )
+}
+
+# `.log <- c(.log, sas_rt_put_flush(.puts))`: the lines kept by the PUT
+# statements of a vectorised step, in row then statement order.
+put_flush_item <- function(cx) {
+  sink <- rlang::sym(cx$sink)
+  cgi(assign_lang(sink, rlang::call2("c", sink, quote(sas_rt_put_flush(.puts)))))
+}
+
+# Is a PUT statement followed, in program order, by a statement that is not a
+# declaration or another PUT?  Then each PUT keeps its line where it stands
+# (the values at that point, also of rows a later DELETE or subsetting IF
+# drops).
+put_not_last <- function(stmts) {
+  seen <- FALSE
+  stmt_any(stmts, function(s) {
+    if (identical(s$stmt, "put")) {
+      seen <<- TRUE
+      return(FALSE)
+    }
+    seen && !is_inert(s)
+  })
 }
 
 # Its display: one argument of sas_rt_put_rows() per line, one PUT per line.
@@ -2227,7 +2254,18 @@ gen_vec_stmt <- function(s, guard, cx) {
     ),
     select = gen_vec_select(s, guard, cx),
     hlookup = add_stage(cx, "mutate", hlookup_items(s, cx)),
-    put = {
+    put = if (isTRUE(cx$put_at)) {
+      # the line of the rows where the PUT runs, kept with its row number
+      cx$n_put <- (cx$n_put %||% 0L) + 1L
+      col <- paste0(".put", cx$n_put)
+      line <- put_line_lang(s, cx, if (!is.null(guard)) rlang::sym(guard))
+      add_stage(cx, "mutate", stats::setNames(list(line), col))
+      add_stage(
+        cx,
+        "raw",
+        cg_call("sas_rt_put_keep", c(list(quote(.puts), col), if (!is.null(guard)) list(guard)))
+      )
+    } else {
       g <- if (is.null(guard)) {
         quote(rep(TRUE, nrow(.df)))
       } else {
