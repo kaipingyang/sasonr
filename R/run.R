@@ -1571,13 +1571,12 @@ engine_check_step <- function(eng, step) {
         !exists(o$out$name, envir = eng$session$work, inherits = FALSE) &&
         !length(step$titles) &&
         all(vapply(step$stmts, function(x) identical(x$stmt, "var"), logical(1)))
-      if (!ok) {
-        unsupported(
-          "this PROC TRANSPOSE (supported: DATA=, a new OUT= data set and a VAR statement)"
-        )
+      if (ok) {
+        eng$sc_empty <- din
+        return(TRUE)
       }
-      eng$sc_empty <- din
-      return(TRUE)
+      # else: ID or VAR variables that the input data set does not have
+      # (engine_check_transpose())
     }
     for (t in step$titles) {
       engine_global(eng, t)
@@ -1616,6 +1615,24 @@ engine_check_step <- function(eng, step) {
       session_set_last(eng$session, nm)
     }
     syserr <- 3
+    if (step$name == "transpose") {
+      errs <- engine_check_transpose(eng, step)
+      if (is.null(errs)) {
+        unsupported(
+          "this PROC TRANSPOSE (supported: DATA=, a new OUT= data set and a VAR statement)"
+        )
+      }
+      for (x in errs) {
+        log_emit(eng, "error", text = x$text, src = x$line, phase = "compile")
+      }
+      log_boundary(eng)
+      if (isTRUE(eng$session$options$notes)) {
+        log_emit(eng, id = "step.stopped")
+      }
+      out_ds(step$options$out$name, stopped = TRUE)
+      err_set_macro(eng, syserr = 1012)
+      return(FALSE)
+    }
     if (step$name == "datasets") {
       if (identical(step$origin, "append")) {
         s <- step$stmts[[1]]
@@ -1637,6 +1654,16 @@ engine_check_step <- function(eng, step) {
         )
         if (length(bad)) unsupported(paste("PROC DATASETS option", toupper(bad[1])))
       }
+    } else if (step$name == "report") {
+      # PROC REPORT: no variable is looked up; the step stops
+      if (!is.null(step$options$out)) {
+        unsupported("PROC REPORT OUT=")
+      }
+      log_boundary(eng)
+      if (isTRUE(eng$session$options$notes)) {
+        log_emit(eng, id = "step.stopped")
+      }
+      syserr <- 1012
     } else {
       tr <- translate_proc(step, eng$session$meta, eng$session$last)
       log_boundary(eng)
@@ -1716,6 +1743,55 @@ engine_check_step <- function(eng, step) {
   }
   err_set_macro(eng, syserr = 3)
   FALSE
+}
+
+# PROC TRANSPOSE in syntax-check mode whose ID or VAR statements name
+# variables that the DATA= data set does not have: "Variable X not found."
+# after the line of each statement, one per variable (list(line, text)).
+# NULL (not modelled): other options or statements, a BY variable that is
+# not found, a variable list other than names, or no variable not found.
+engine_check_transpose <- function(eng, step) {
+  o <- step$options
+  din <- o$data$name %||% ""
+  out <- o$out$name %||% ""
+  if (
+    !all(names(o) %in% c("data", "out", "prefix")) ||
+      !nzchar(din) ||
+      !nzchar(out) ||
+      length(o$data$options) ||
+      grepl(".", din, fixed = TRUE) ||
+      grepl(".", out, fixed = TRUE) ||
+      !exists(din, envir = eng$session$work, inherits = FALSE)
+  ) {
+    return(NULL)
+  }
+  d <- get(din, envir = eng$session$work, inherits = FALSE)
+  have <- tolower(eng$session$meta[[din]]$vars %||% names(d))
+  errs <- list()
+  for (s in step$stmts) {
+    if (!isTRUE(s$stmt %in% c("by", "id", "var"))) {
+      return(NULL)
+    }
+    if (s$stmt == "by") {
+      if (!is.character(s$vars) || length(setdiff(tolower(s$vars), have))) {
+        return(NULL)
+      }
+      next
+    }
+    ok <- vapply(s$items, function(it) identical(it$kind, "name") && is.character(it$name), NA)
+    if (!all(ok)) {
+      return(NULL)
+    }
+    for (v in vapply(s$items, `[[`, "", "name")) {
+      if (!tolower(v) %in% have) {
+        errs[[length(errs) + 1L]] <- list(
+          line = s$line,
+          text = paste0("ERROR: Variable ", toupper(v), " not found.")
+        )
+      }
+    }
+  }
+  if (!length(errs)) NULL else errs
 }
 
 # Numeric variables stored with LENGTH < 8 keep only the first bytes of the

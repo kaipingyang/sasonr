@@ -858,8 +858,17 @@ translate_proc <- function(step, meta, last = NULL) {
     }
     miss <- setdiff(by$vars, vars)
     # SYSERR and SYSCC 3000 (not the 1012 of other stopped steps)
+    # (one ERROR per variable not found)
     if (length(miss) > 0) {
-      abort_runtime(paste0("Variable ", toupper(miss[1]), " not found."), by$line, syserr = 3000)
+      sasonr_abort(
+        paste0("Runtime error: Variable ", toupper(miss[1]), " not found."),
+        "sasonr_runtime_error",
+        by$line,
+        sas_syserr = 3000,
+        sas_also = if (length(miss) > 1L) {
+          paste0("ERROR: Variable ", toupper(miss[-1]), " not found.")
+        }
+      )
     }
     proc_sort_check_lib_input(inp$ds$name, meta, by, step$line)
     out <- step$options$out %||% list(name = inp$ds$name, options = list())
