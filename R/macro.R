@@ -605,7 +605,11 @@ code_sink <- function(ses) {
     begin <- s$stmt_begin
     stmt <<- integer()
     s$stmt_begin <- NA_integer_
+    # (an open-code %PUT right after RUN or QUIT writes its WARNINGs before
+    # the echo of its line, mp_put_stmt())
+    ses$after_step_end <- FALSE
     if (first %in% c("run", "quit") && rest %in% c("", "cancel")) {
+      on.exit(ses$after_step_end <- TRUE, add = TRUE)
       if (first == "quit") {
         s$sql <- FALSE
       }
@@ -1434,7 +1438,10 @@ mp_resolve_amp_run <- function(text, ses) {
     new <- paste(out, collapse = "")
     if (!changed || !grepl("&[A-Za-z_&]", new)) {
       for (u in unique(unresolved)) {
-        mac_warn(paste0("Apparent symbolic reference ", toupper(u), " not resolved."))
+        mac_warn(
+          paste0("Apparent symbolic reference ", toupper(u), " not resolved."),
+          before_line = isTRUE(ses$warn_before_line)
+        )
       }
       return(new)
     }
