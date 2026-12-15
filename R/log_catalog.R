@@ -145,6 +145,7 @@ log_catalog <- list(
   ods.html_body = log_msg("note", "NOTE: Writing HTML Body file: <file>"),
   ods.no_destination = log_msg("warning", "WARNING: No output destinations active."),
   lib.assigned = log_msg("note", "NOTE: Libref <ref> was successfully assigned as follows:"),
+  lib.not_exist = log_msg("note", "NOTE: Library <ref> does not exist."),
   lib.engine = log_msg("note", "      Engine:        <engine>"),
   lib.path = log_msg("note", "      Physical Name: <path>"),
   # a Physical Name that does not fit on its line: the name alone, then the

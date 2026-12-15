@@ -8,6 +8,14 @@
     value for each element that the step never assigns, such as
     `pct = count / bign{trtn} * 100;`. A subscript out of range still stops
     the step with an ERROR.
+* Breaking: `sas_session_add()` is renamed `sas_work_add()`, which pairs
+  with the getter `sas_work()`. The arguments and the behaviour are the
+  same; the old name is gone.
+* Log pages in a session: under a finite PAGESIZE= the line count of the
+  log now runs on over the submissions of a session (`sas_run(session = )`,
+  the IDE addins, the step verbs such as `sas_proc_step()`). A page header
+  can fall anywhere in a later submission, as in one long program. Such
+  programs used to stop with an error.
 * Performance: writing a member of a permanent library to its `.sas7bdat`
   file trims the trailing blanks of each distinct character value once,
   and reading one pads each distinct value once. A clinical program that
@@ -37,6 +45,19 @@
     `NOEXEC` the ERROR follows the whole statement.
   * In syntax-check mode, `PROC FREQ` stopped by its one `TABLES` variable
     that is not on the data set leaves its `OUT=` data set with 0 variables.
+  * `LIBNAME` with a folder that does not exist writes "Library X does not
+    exist." and assigns the libref; `SYSLIBRC` is -70008. A member of such a
+    library, or a member that is not in its folder, is a data set that does
+    not exist: "File X.Y.DATA does not exist."
+  * A macro variable that does not exist in the initial value list of an
+    `ARRAY` statement writes ERROR 22, 200 and 76; the statement is ignored.
+  * In syntax-check mode an ERROR follows the line of its statement (the
+    last line of a `SET` statement). `PROC SQL` under `NOEXEC` checks the
+    columns of a WORK table. `PROC TRANSPOSE` writes "Variable X not found."
+    for its `ID` and `VAR` variables; `PROC REPORT` stops.
+  * `PROC SORT` writes one ERROR per `BY` variable that is not found.
+  * An open-code `%PUT` right after `RUN` or `QUIT` writes the WARNING for an
+    unresolved reference before the echo of its line.
 
 ## sasonr 0.1.1.9038
 

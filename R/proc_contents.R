@@ -528,7 +528,7 @@ contents_step_spec <- function(step, meta, last) {
   }
   m <- meta[[ref$name]]
   if (is.null(m)) {
-    abort_runtime(paste0("File WORK.", toupper(ref$name), ".DATA does not exist."), step$line)
+    abort_runtime(ds_missing_text(ref$name), step$line)
   }
   opts <- Filter(Negate(is.null), o[c("noprint", "varnum", "short", "position", "order")])
   list(
@@ -643,7 +643,7 @@ sas_contents_options <- function(
 #'   other data set attributes are those of a WORK data set.
 #'
 #' A data frame that carries sort information (the `sasonr.sortedby`
-#' attribute) fails loud, as in [sas_session_add()]: the sort information of
+#' attribute) fails loud, as in [sas_work_add()]: the sort information of
 #' a data frame is not checked yet. In a session the sort information of a
 #' sorted data set is shown.
 #'
@@ -1081,7 +1081,7 @@ engine_datasets <- function(eng, step) {
       },
       modify = {
         if (!exists_ds(s$name)) {
-          abort_runtime(sprintf("File WORK.%s.DATA does not exist.", toupper(s$name)), s$line)
+          abort_runtime(ds_missing_text(s$name), s$line)
         }
         cur <- s$name
         modified <- s$name
@@ -1187,7 +1187,7 @@ engine_datasets <- function(eng, step) {
         m <- eng$session$meta[[ref$name]]
         d <- eng$session$work[[ref$name]]
         if (is.null(m) || is.null(d)) {
-          abort_runtime(paste0("File WORK.", toupper(ref$name), ".DATA does not exist."), s$line)
+          abort_runtime(ds_missing_text(ref$name), s$line)
         }
         sp <- Filter(
           Negate(is.null),
@@ -1292,7 +1292,7 @@ datasets_append <- function(eng, s) {
     abort_unsupported("data set options in APPEND", s$line)
   }
   if (!exists(dn, envir = eng$session$work, inherits = FALSE)) {
-    abort_runtime(sprintf("File WORK.%s.DATA does not exist.", toupper(dn)), s$line)
+    abort_runtime(ds_missing_text(dn), s$line)
   }
   dd <- get(dn, envir = eng$session$work)
   dm <- eng$session$meta[[dn]]

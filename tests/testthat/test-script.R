@@ -235,11 +235,11 @@ test_that("sas_script() rejects other objects", {
   expect_error(sas_script(list()), class = "sasonr_error")
 })
 
-test_that("sas_work(trim = FALSE) keeps the padded values and sas_session_add() adds data sets", {
+test_that("sas_work(trim = FALSE) keeps the padded values and sas_work_add() adds data sets", {
   s <- sas_session()
   sas_run("data a; length c $4; c = 'x'; run;", session = s)
   expect_identical(sas_work(s, trim = FALSE)$a$c, "x   ")
-  sas_session_add(s, list(b = data.frame(y = 1)))
+  sas_work_add(s, list(b = data.frame(y = 1)))
   expect_true("b" %in% names(sas_work(s)))
 })
 

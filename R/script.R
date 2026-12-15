@@ -1337,7 +1337,7 @@ r_raw <- function(x) {
 #' did; see [sasonr_tidy_log()]). The other steps (row loops, PUT or INFILE,
 #' macro variables, user formats, PROC steps, PROC SQL, global statements) run in
 #' a session block with a comment that says why; the data sets go into the
-#' session with [sas_session_add()] and come back with
+#' session with [sas_work_add()] and come back with
 #' `sas_work(s, trim = FALSE)`. The values are the same, but data sets made by
 #' the tidy steps carry no labels or formats into later session steps.
 #'
@@ -1478,7 +1478,7 @@ format.sasonr_script <- function(x, ...) {
       out <- c(out, paste0(".s <- sas_session(", if (!is.null(push)) paste0("work = ", push), ")"))
       has_s <- TRUE
     } else if (!is.null(push)) {
-      out <- c(out, paste0("sas_session_add(.s, ", push, ", attrs = \"columns\")"))
+      out <- c(out, paste0("sas_work_add(.s, ", push, ", attrs = \"columns\")"))
     }
     out <- c(
       out,
@@ -1650,6 +1650,8 @@ script_submit <- function(
       )
     }
   }
+  # the log page headers of the submission (log_paging.R)
+  log_page_finish(eng)
   log_approx_close(eng)
   invisible(session)
 }
@@ -2282,6 +2284,7 @@ sas_macro_put <- function(session, text, line = 1L) {
   on.exit(engine_flush(eng), add = TRUE)
   # the lines as given, in one event (as the run wrote them, log_bind_callbacks())
   log_emit(eng, "put", text = text, src = line, split = FALSE)
+  log_page_finish(eng)
   invisible(session)
 }
 

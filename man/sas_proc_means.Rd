@@ -81,7 +81,7 @@ length the longest value in bytes, numbers 8, no format). Character,
 double and integer columns are accepted, and Date, POSIXct (UTC) and hms
 columns are converted. A data frame that carries sort information (the
 \code{sasonr.sortedby} attribute, which the metadata of a sorted data set puts
-on it) fails loud, as in \code{\link[=sas_session_add]{sas_session_add()}}: the sort information of a
+on it) fails loud, as in \code{\link[=sas_work_add]{sas_work_add()}}: the sort information of a
 data frame is not checked yet.
 }
 \examples{

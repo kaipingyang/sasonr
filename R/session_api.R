@@ -55,7 +55,7 @@ check_session <- function(session) {
 #' submissions ([sas_log()] gives the cumulative log). `sas_session_close()`
 #' closes the PROC SQL connection.
 #'
-#' Data frames added with `sas_session_add()` (or `sas_session(work = )`)
+#' Data frames added with `sas_work_add()` (or `sas_session(work = )`)
 #' bring their column attributes: a `label`, and a format or informat as
 #' haven writes them (`haven::read_sas()` gives both); a column without them
 #' gets no label or format, its longest value as character length, and length
@@ -86,7 +86,7 @@ check_session <- function(session) {
 #'   `sas_listing()`: character vector, the listing as printed in the
 #'   console: the pages one after the other, separated by one blank line
 #'   (`res$listing` holds the lines of the listing file, with the page
-#'   breaks of FORMDLIM=). `sas_session_add()`, `sas_session_close()`:
+#'   breaks of FORMDLIM=). `sas_work_add()`, `sas_session_close()`:
 #'   the session, invisibly.
 #' @examples
 #' s <- sas_session()
@@ -114,7 +114,7 @@ sas_work <- function(session, trim = TRUE) {
 
 #' @rdname sas_session_accessors
 #' @export
-sas_session_add <- function(session, work, attrs = c("error", "keep", "columns")) {
+sas_work_add <- function(session, work, attrs = c("error", "keep", "columns")) {
   check_session(session)
   attrs <- rlang::arg_match(attrs)
   session_add_work(session, work, attrs)

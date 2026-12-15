@@ -125,8 +125,9 @@ log_session_events <- function(s) {
 # `compact`: the echo in the compact layout (log_compact_items()).
 log_items <- function(ev, echo, compact = FALSE) {
   progs <- attr(ev, "programs") %||% list()
-  subs <- unique(c(ev$submission, if (echo) as.integer(names(progs))))
-  subs <- subs[!is.na(subs)]
+  # (in submission order: a submission without events, such as a TITLE
+  # statement alone, keeps its place)
+  subs <- sort(unique(c(ev$submission, if (echo) as.integer(names(progs)))))
   # the rows of each submission, found once (not a scan of all events per
   # submission)
   rows <- split(seq_len(nrow(ev)), factor(ev$submission, levels = subs))
@@ -519,6 +520,17 @@ log_markers <- function(e, lines) {
       by_line[[k]],
       data.frame(col = col, len = len, code = if (length(code) == 2L) code[2] else "")
     )
+    # error numbers under other tokens whose messages are not written again
+    for (m in err$args[[i]]$marks) {
+      if (
+        identical(toupper(substr(lines[ln], m$col, m$col + nchar(m$token) - 1L)), toupper(m$token))
+      ) {
+        by_line[[k]] <- vctrs::vec_rbind(
+          by_line[[k]],
+          data.frame(col = m$col, len = nchar(m$token), code = m$code)
+        )
+      }
+    }
   }
   lapply(by_line, function(m) {
     m <- m[order(m$col), , drop = FALSE]

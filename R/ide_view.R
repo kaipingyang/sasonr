@@ -50,7 +50,7 @@
 #'
 #' @param x A session from [sas_session()], the result of [sas_run()], the
 #'   result of a procedure (its output data sets, [sas_out()]), or a data
-#'   frame whose columns carry the attributes that [sas_session_add()] reads
+#'   frame whose columns carry the attributes that [sas_work_add()] reads
 #'   (`label`, `format.sas`).
 #' @param member The data set: `"trial"` (a WORK member) or
 #'   `"libref.member"` for a session (WORK, SASHELP or a library of a LIBNAME
@@ -307,7 +307,7 @@ ide_view_pick <- function(dsn, member, what) {
   nm$mem
 }
 
-# A data frame: its columns read as sas_session_add() reads them
+# A data frame: its columns read as sas_work_add() reads them
 # (prepare_work(), meta_from_columns()).
 ide_view_df_source <- function(df, title) {
   d <- prepare_work(list(view = df))[[1]]

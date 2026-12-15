@@ -134,3 +134,137 @@ test_that("the IN= variable of a data set that does not exist is not written", {
   ))
   expect_identical(names(r$work$c), c("x", "y"))
 })
+
+test_that("LIBNAME with a folder that does not exist assigns the libref without members", {
+  dir <- file.path(tempdir(), "no_such_folder_sasonr", "adam")
+  r <- run_sas(paste0(
+    "libname adam \"",
+    dir,
+    "\" access=readonly;\n",
+    "%put NOTE: SYSLIBRC=&syslibrc;\n",
+    "proc sql;\n  select count(*) into :n trimmed from adam.adsl;\nquit;\n",
+    "data a;\n  set adam.adsl;\nrun;\n"
+  ))
+  m <- msgs(r)
+  expect_true("NOTE: Library ADAM does not exist." %in% m)
+  expect_true("NOTE: SYSLIBRC=-70008" %in% m)
+  expect_identical(sum(m == "ERROR: File ADAM.ADSL.DATA does not exist."), 2L)
+  expect_true(
+    "NOTE: PROC SQL set option NOEXEC and will continue to check the syntax of statements." %in% m
+  )
+  expect_identical(nrow(r$work$a), 0L)
+})
+
+test_that("an unresolved macro variable in an ARRAY initial value list ignores the statement", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  r <- run_sas(paste(
+    "data counts;",
+    "  trtn = 1; count = 5; output;",
+    "run;",
+    "data pct;",
+    "  set counts;",
+    "  array bign {2} _temporary_ (&n1 &n2);",
+    "  pct = count / bign{trtn} * 100;",
+    "run;",
+    sep = "\n"
+  ))
+  m <- msgs(r)
+  expect_true("WARNING: Apparent symbolic reference N1 not resolved." %in% m)
+  expect_identical(sum(startsWith(m, "ERROR 22-322: ")), 1L)
+  expect_true("ERROR 200-322: The symbol is not recognized and will be ignored." %in% m)
+  expect_true("ERROR 76-322: Syntax error, statement will be ignored." %in% m)
+  expect_identical(names(r$work$pct), c("trtn", "count", "pct"))
+  expect_identical(nrow(r$work$pct), 0L)
+  # the markers: 22 and 200 under the ampersand, 22 and 76 under the name
+  lg <- r$log
+  k <- grep("array bign", lg, fixed = TRUE)
+  amp <- 11L + regexpr("&n1", "  array bign {2} _temporary_ (&n1 &n2);", fixed = TRUE)[[1]] - 1L
+  expect_identical(
+    lg[k + 1:6],
+    paste0(
+      strrep(" ", c(amp, amp, amp, amp + 1L, amp + 1L, amp + 1L)),
+      c("_", "22", "200", "__", "22", "76")
+    )
+  )
+})
+
+test_that("in syntax-check mode ERRORs follow the line of their statement", {
+  r <- run_sas(paste(
+    "data saf; set nosuch; run;",
+    "proc sort data=teae out=anyae;",
+    "  by usubjid trtn;",
+    "run;",
+    "data cnt;",
+    "  set saf",
+    "      nosuch2;",
+    "run;",
+    sep = "\n"
+  ))
+  lg <- sub("[[:space:]]+$", "", as.character(sas_log(r)))
+  k <- grep("proc sort data=teae", lg, fixed = TRUE)
+  expect_identical(lg[k + 1L], "ERROR: File WORK.TEAE.DATA does not exist.")
+  k <- grep("by usubjid trtn;", lg, fixed = TRUE)
+  expect_identical(lg[k + 1:2], rep("ERROR: No data set open to look up variables.", 2L))
+  k <- grep("nosuch2;", lg, fixed = TRUE)
+  expect_identical(lg[k + 1L], "ERROR: File WORK.NOSUCH2.DATA does not exist.")
+})
+
+test_that("PROC SQL under NOEXEC checks the columns of a WORK table", {
+  r <- run_sas(paste(
+    "data saf;",
+    "  set nosuch;",
+    "  length trtn 8;",
+    "run;",
+    "proc sql noprint;",
+    "  select count(distinct usubjid) into :n1 - :n2",
+    "    from saf",
+    "    group by trtn;",
+    "quit;",
+    sep = "\n"
+  ))
+  m <- msgs(r)
+  expect_true(
+    "ERROR: The following columns were not found in the contributing tables: usubjid." %in% m
+  )
+  expect_false("NOTE: Statement not executed due to NOEXEC option." %in% m)
+})
+
+test_that("PROC SORT writes one ERROR per BY variable not found", {
+  r <- run_sas("data a; x = 1; run;\nproc sort data=a;\n  by p q x;\nrun;")
+  m <- msgs(r)
+  expect_identical(
+    m[startsWith(m, "ERROR")],
+    c("ERROR: Variable P not found.", "ERROR: Variable Q not found.")
+  )
+})
+
+test_that("PROC TRANSPOSE and PROC REPORT in syntax-check mode", {
+  r <- run_sas(paste(
+    "data a; x = 1; run;",
+    "data b; set nosuch; run;",
+    "proc transpose data=a out=wide prefix=col;",
+    "  id trtn;",
+    "  var cell;",
+    "run;",
+    "proc report data=a nowd;",
+    "  column x y;",
+    "run;",
+    sep = "\n"
+  ))
+  lg <- sub("[[:space:]]+$", "", as.character(sas_log(r)))
+  k <- grep("  id trtn;", lg, fixed = TRUE)
+  expect_identical(lg[k + 1L], "ERROR: Variable TRTN not found.")
+  k <- grep("  var cell;", lg, fixed = TRUE)
+  expect_identical(lg[k + 1L], "ERROR: Variable CELL not found.")
+  expect_identical(ncol(r$work$wide), 0L)
+  expect_identical(sum(lg == "NOTE: sasonr stopped processing this step because of errors."), 3L)
+})
+
+test_that("an open-code %PUT right after RUN writes its WARNING before its line", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  r <- run_sas("data one;\n  x = 1;\nrun;\n%put NOTE: a=&u1;\n")
+  lg <- sub("[[:space:]]+$", "", as.character(sas_log(r)))
+  w <- match("WARNING: Apparent symbolic reference U1 not resolved.", lg)
+  p <- grep("%put NOTE: a=&u1;", lg, fixed = TRUE)
+  expect_true(w < p)
+})

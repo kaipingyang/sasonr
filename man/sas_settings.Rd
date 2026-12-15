@@ -27,7 +27,9 @@ no other argument may be given.}
 number of at least 15. A finite PAGESIZE also breaks the log into pages,
 each starting with the page header line \verb{The sasonr System} after a
 form feed and a blank line (under NODATE NONUMBER). The first log page counts \code{options(sasonr.log_start_lines)}
-lines before the program (default 0): the start-up lines of a batch log.}
+lines before the program (default 0): the start-up lines of a batch log.
+In a session the line count runs on over its submissions: a page that
+one submission begins is filled by the next.}
 
 \item{center}{CENTER (\code{TRUE}) or NOCENTER (\code{FALSE}). The default is the
 CENTER setting of a new session (\code{options(sasonr.center)}).}
