@@ -288,7 +288,7 @@ lib_load <- function(session, key, line = NULL, need = NULL) {
     # the member as the session last read or wrote it (a step that failed
     # may have left other values or metadata under its key)
     cur <- get0(key, envir = session$work, inherits = FALSE)
-    if (!identical(cur, st$data) || !identical(session$meta[[key]], st$meta)) {
+    if (!bits_identical(cur, st$data) || !identical(session$meta[[key]], st$meta)) {
       assign(key, st$data, envir = session$work)
       session$meta[[key]] <- st$meta
     }
@@ -873,7 +873,7 @@ lib_flush <- function(eng) {
     # (a member of a transport library is written when the step wrote it,
     # eng$xport_ready: the step rewrites the file even with the same values)
     if (identical(lib$engine, "XPORT") && !k %in% eng$xport_ready) {
-      if (is.null(st) || !identical(st$data, d) || !identical(st$meta, m)) {
+      if (is.null(st) || !bits_identical(st$data, d) || !identical(st$meta, m)) {
         abort_unsupported(paste0(
           "writing ",
           toupper(k),
@@ -882,7 +882,7 @@ lib_flush <- function(eng) {
       }
       next
     }
-    if (!is.null(st) && identical(st$data, d) && identical(st$meta, m)) {
+    if (!is.null(st) && bits_identical(st$data, d) && identical(st$meta, m)) {
       next
     }
     if (isTRUE(eng$syntax_check)) {

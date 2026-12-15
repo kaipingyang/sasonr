@@ -404,7 +404,7 @@ sql_form_run <- function(sql, inputs, opts, settings, call) {
   for (nm in work_members(tmp)) {
     d <- get(nm, envir = tmp$work)
     m <- tmp$meta[[nm]]
-    if (identical(work0[[nm]], d) && identical(meta0[[nm]], m)) {
+    if (bits_identical(work0[[nm]], d) && identical(meta0[[nm]], m)) {
       next
     }
     out[[nm]] <- list(data = d, meta = m)

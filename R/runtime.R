@@ -73,6 +73,30 @@ haven_tagged_missing <- function(x) {
   x
 }
 
+# Whether two values (data frames, lists, vectors) hold the same bytes:
+# identical() treats 0 and -0 as equal and every NaN as the same value, so a
+# member whose only change is .A to .B or 0 to -0 would look unchanged. Here
+# doubles compare by their bits, special missing values by their codes.
+bits_identical <- function(x, y) {
+  identical(x, y, num.eq = FALSE) && nan_bits_identical(x, y)
+}
+
+# (x and y are identical() apart from NaN payloads)
+nan_bits_identical <- function(x, y) {
+  if (is.double(x)) {
+    w <- which(is.nan(x))
+    return(!length(w) || identical(writeBin(x[w], raw()), writeBin(y[w], raw())))
+  }
+  if (is.list(x)) {
+    for (k in seq_along(x)) {
+      if (!nan_bits_identical(x[[k]], y[[k]])) {
+        return(FALSE)
+      }
+    }
+  }
+  TRUE
+}
+
 #' Rank of SAS missing values
 #'
 #' @return Integer vector: `NA` for non-missing, 0 for `._`, 1 for `.`,

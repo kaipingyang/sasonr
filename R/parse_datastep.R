@@ -1451,7 +1451,9 @@ parse_array <- function(p) {
       advance(p)
     }
   } else if (tk_type(p) == "num") {
-    advance(p) # numeric length, ignored
+    # the storage length of numeric elements is not implemented (the
+    # variables would keep length 8): never ignored
+    abort_unsupported("a length for numeric ARRAY elements", line)
   }
   temporary <- FALSE
   items <- list()
@@ -1951,16 +1953,6 @@ infile_flags <- c(
   pad = "pad",
   nopad = "pad"
 )
-infile_ignored <- c(
-  "lrecl",
-  "encoding",
-  "termstr",
-  "recfm",
-  "ignoredoseof",
-  "linesize",
-  "ls",
-  "blksize"
-)
 
 parse_infile <- function(p) {
   line <- tk_line(p)
@@ -2028,9 +2020,10 @@ parse_infile <- function(p) {
       opts$ls <- as.integer(v)
     } else if (o == "lrecl" && identical(src$kind, "datalines")) {
       abort_syntax("Invalid context (INFILE CARDS) for option name LRECL", line)
-    } else if (o %in% infile_ignored) {
-      NULL
     } else {
+      # (LRECL=, RECFM=, ENCODING=, TERMSTR=, BLKSIZE=, IGNOREDOSEOF= change
+      # the record boundaries, the record length or the bytes read: not
+      # implemented, so never ignored)
       abort_unsupported(paste0("INFILE option ", toupper(o), "="), line)
     }
     advance(p)

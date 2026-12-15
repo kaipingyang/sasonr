@@ -200,3 +200,20 @@ test_that("validate_sas_node() checks the class, the span and the fields of ever
   expect_match(p[2], "span")
   expect_error(validate_sas_node(bad), class = "sasonr_internal_error")
 })
+
+test_that("INFILE options that change records and numeric ARRAY lengths fail loud", {
+  for (o in c("recfm=f lrecl=3", "lrecl=3", "encoding='utf-8'", "termstr=crlf", "blksize=512")) {
+    expect_error(
+      sas_parse(paste0("data a;\n  infile 'in.txt' ", o, ";\n  input s $;\nrun;")),
+      "INFILE option .*SAS line 2",
+      class = "sasonr_unsupported"
+    )
+  }
+  expect_error(
+    sas_parse("data a;\n  array v[2] 3 a b;\nrun;"),
+    "length for numeric ARRAY elements.*SAS line 2",
+    class = "sasonr_unsupported"
+  )
+  # a character length is kept
+  expect_no_error(sas_parse("data a; array c[2] $ 3 a b; run;"))
+})
