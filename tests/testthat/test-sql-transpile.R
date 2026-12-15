@@ -261,6 +261,49 @@ test_that("a WHERE condition of the hashed table filters it, rows in the same or
   expect_equal(pushed$z, c(4, 3, 2))
 })
 
+test_that("a materialised join holds only the columns the query reads", {
+  sqls <- character()
+  ex <- sqt_exec
+  local_mocked_bindings(sqt_exec = function(eng, sql, line = NULL) {
+    sqls <<- c(sqls, sql)
+    ex(eng, sql, line)
+  })
+  work <- list(
+    a = tibble::tibble(id = c(5, 3, 8, 1, 9, 2, 3), k = c(1, 2, 1, 2, 1, 2, 1), ua = 1:7 + 0.5),
+    b = tibble::tibble(id = c(3, 9, 3, 5, 1), z = c(1, 2, 3, 4, 5), ub = letters[1:5]),
+    c = tibble::tibble(k = c(2, 1), w = c("p", "q"), uc = c(7, 8))
+  )
+  q <- function(items, tail = "order by w, z") {
+    sas_run(
+      paste0(
+        "proc sql; create table t as select ",
+        items,
+        " from a inner join b on a.id = b.id inner join c on a.k = c.k ",
+        tail,
+        "; quit;"
+      ),
+      work = work
+    )$work$t
+  }
+  # (the join of a and b, read by the next join, and the whole join, read
+  # again by ORDER BY, are materialised without ua, ub, uc)
+  narrow <- q("a.id, z, w")
+  tmp <- grep("^CREATE TEMP TABLE", sqls, value = TRUE)
+  expect_length(tmp, 2L)
+  sqls <- character()
+  wide <- q("a.id, z, w, ua, ub, uc")
+  expect_identical(narrow, wide[c("id", "z", "w")])
+  expect_false(identical(tmp, grep("^CREATE TEMP TABLE", sqls, value = TRUE)))
+  expect_equal(narrow$z, c(1, 3, 5, 1, 2, 3, 4))
+  # GROUP BY over a materialised join
+  g <- q("w, sum(z) as s", "group by w order by w")
+  expect_equal(g$s, c(9, 10))
+  # a subquery may read any column: nothing left out
+  sqls <- character()
+  s <- q("a.id, z, w", "where z in (select z from b where ub ne 'zz') order by w, z")
+  expect_identical(s, narrow)
+})
+
 test_that("statements, items, nesting, conjuncts, IN lists and columns cost linear time", {
   skip_if_not_perf()
   stm <- function(n) {

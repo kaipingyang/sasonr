@@ -129,17 +129,79 @@ sqt_abort_bad <- function(line, msg = NULL) {
 }
 
 # Materialise relation `rel` as a temporary table (its rows counted): the
-# same relation over the table.
-sqt_materialise <- function(eng, rel, line = NULL) {
+# same relation over the table.  `need`: the ids of the columns the query
+# reads (sqt_need_ids()); the table holds only those and the row numbers
+# (NULL: every column).
+sqt_materialise <- function(eng, rel, line = NULL, need = NULL) {
   t <- sqt_nm(eng, "sqt_t")
+  src <- rel$sql
+  if (!is.null(need)) {
+    # (a column left out stays in `cols`, marked `pruned`: the sizes of the
+    # join order rules and the binding of names are those of the whole
+    # relation; SQL that reads it fails loud)
+    for (k in seq_along(rel$cols)) {
+      if (!rel$cols[[k]]$id %in% need) {
+        rel$cols[[k]]$pruned <- TRUE
+      }
+    }
+    src <- paste0(
+      "SELECT ",
+      paste(c("_r", sqt_sel(rel$cols)), collapse = ", "),
+      " FROM (",
+      src,
+      ") _n"
+    )
+  }
   # (DuckDB returns the number of rows CREATE TABLE AS wrote)
-  n <- sqt_exec(eng, paste0("CREATE TEMP TABLE ", t, " AS ", rel$sql), line)
+  n <- sqt_exec(eng, paste0("CREATE TEMP TABLE ", t, " AS ", src), line)
   s <- sqt_state(eng)
   s$temps <- c(s$temps, t)
   rel$sql <- paste0("SELECT * FROM ", t)
   rel$table <- t
   rel$n <- as.double(n)
   rel
+}
+
+# The ids of the columns of its FROM items a query reads: those its SELECT
+# items (`*` expanded), WHERE, ON conditions, GROUP BY, HAVING and ORDER BY
+# name (`refs`: sql_join_query_refs(); `trees`: the FROM items of
+# sqt_from()).  NULL when not known: a subquery may read any column of the
+# query (a correlated reference).
+sqt_need_ids <- function(refs, trees) {
+  if (is.null(refs) || !isTRUE(refs$ok)) {
+    return(NULL)
+  }
+  ids <- new.env(hash = TRUE, parent = emptyenv())
+  ok <- TRUE
+  visit <- function(e) {
+    sql_walk(e, function(x) {
+      if (x$node %in% c("subq", "exists", "in_subq", "quant")) {
+        ok <<- FALSE
+        return(FALSE)
+      }
+      if (x$node == "col" && !is.null(x$id)) {
+        ids[[x$id]] <- TRUE
+      }
+      TRUE
+    })
+  }
+  on_of <- function(t) {
+    if (!is.null(t$join)) {
+      visit(t$on)
+      on_of(t$lhs)
+      on_of(t$rhs)
+    }
+  }
+  for (e in c(refs$exprs, refs$where)) {
+    visit(e)
+  }
+  for (t in trees) {
+    on_of(t)
+  }
+  if (!ok) {
+    return(NULL)
+  }
+  names(ids)
 }
 
 # The number of rows of `rel` (a count query when it is not known).
@@ -1528,6 +1590,7 @@ sqt_from <- function(q, eng, outer, line) {
   errs$msgs <- errs$msgs[order(rank, seq_along(clause))]
   sql_raise_errs(errs, q, sqt_rctx(outer))
   refs <- sql_join_query_refs(q, cols, where)
+  need <- sqt_need_ids(refs, trees)
   if (length(trees) == 1L && is.null(trees[[1]]$join)) {
     return(list(rel = trees[[1]]$rel, where = where))
   }
@@ -1553,7 +1616,7 @@ sqt_from <- function(q, eng, outer, line) {
     # (a join that is the operand of the next join is computed once: the
     # next join reads it for its size, its key ranks and its rows)
     if (!lleaf) {
-      l <- sqt_materialise(eng, l, line)
+      l <- sqt_materialise(eng, l, line, need)
     }
     r <- tree_rel(t$rhs, FALSE)
     if (!is.null(t$rhs$join)) {
@@ -1572,7 +1635,7 @@ sqt_from <- function(q, eng, outer, line) {
     rel
   }
   if (length(trees) == 1L) {
-    return(list(rel = tree_rel(trees[[1]]), where = where))
+    return(list(rel = tree_rel(trees[[1]]), where = where, need = need))
   }
   if (length(trees) == 2L && is.null(trees[[1]]$join) && is.null(trees[[2]]$join)) {
     # a comma join: the equality conjuncts of WHERE between the two tables
@@ -1590,7 +1653,7 @@ sqt_from <- function(q, eng, outer, line) {
       push = list(l = trees[[1]]$push, r = trees[[2]]$push)
     )
     rel$unknown <- rel$unknown %||% rels[[1]]$unknown %||% rels[[2]]$unknown
-    return(list(rel = rel, where = where))
+    return(list(rel = rel, where = where, need = need))
   }
   rels <- lapply(trees, tree_rel, ok = FALSE)
   # three FROM items or more (or a JOIN item beside another): every
@@ -1792,6 +1855,9 @@ sqt_join <- function(eng, l, r, type, conds, refs, outer, line, push = NULL) {
     sel <- character()
     for (k in seq_along(cs)) {
       c <- cs[[k]]
+      if (isTRUE(c$pruned)) {
+        next
+      }
       if (!nullable) {
         sel <- c(sel, paste0(a, ".", c$v), if (!is.null(c$m)) paste0(a, ".", c$m))
       } else if (c$type == "char") {
@@ -2307,7 +2373,9 @@ sqt_query <- function(q, eng, outer = NULL, in_expr = FALSE) {
 
 # Columns of `rel` as a SELECT list.
 sqt_sel <- function(cols, prefix = "") {
-  unlist(lapply(cols, function(c) c(paste0(prefix, c$v), if (!is.null(c$m)) paste0(prefix, c$m))))
+  unlist(lapply(cols, function(c) {
+    if (!isTRUE(c$pruned)) c(paste0(prefix, c$v), if (!is.null(c$m)) paste0(prefix, c$m))
+  }))
 }
 
 sqt_select <- function(q, eng, outer, in_expr = FALSE) {
@@ -2324,7 +2392,7 @@ sqt_select <- function(q, eng, outer, in_expr = FALSE) {
   # (a join that ORDER BY or GROUP BY reads again: computed once, as a
   # temporary table, for the ranks, the checks and the result)
   if (isTRUE(F$is_join) && is.null(outer) && !in_expr && (length(q$order) || length(q$group))) {
-    F <- sqt_materialise(eng, F, line)
+    F <- sqt_materialise(eng, F, line, fw$need)
   }
   one_table <- length(q$from) == 1L && identical(q$from[[1]]$kind, "table")
   if (top && one_table && is.null(outer) && !in_expr) {
@@ -2682,7 +2750,9 @@ sqt_group <- function(eng, W, shape, sc, q, outer, line) {
   # the detail columns (missing values where a query of no rows gives its
   # one row)
   dsel <- unlist(lapply(W$cols, function(c) {
-    if (c$type == "char") {
+    if (isTRUE(c$pruned)) {
+      NULL
+    } else if (c$type == "char") {
       sprintf("coalesce(_W.%s, '') AS %s", c$v, c$v)
     } else {
       c(
