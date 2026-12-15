@@ -136,7 +136,7 @@
 "PROBBNML","function","3","3","num num num","","approximate","E3"
 "PROBCHI","function","2","3","num num num","","approximate","E3"
 "PROBF","function","3","4","num num num num","","approximate","E3"
-"PROBIT","function","1","1","num","sysfunc","approximate","E2"
+"PROBIT","function","1","1","num","sysfunc","approximate",""
 "PROBNORM","function","1","1","num","sysfunc sql","approximate","E3"
 "PROBT","function","2","3","num num num","","approximate","E3"
 "PROPCASE","function","1","3","char char char","data sysfunc sql where","supported","E0"
