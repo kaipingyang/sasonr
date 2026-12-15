@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9036
+
 * Log:
   * A NOTE, WARNING or ERROR line longer than `LINESIZE=` wraps at a blank.
     The continuation lines start under the text after the prefix (6
