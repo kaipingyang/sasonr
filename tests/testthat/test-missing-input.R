@@ -134,3 +134,23 @@ test_that("the IN= variable of a data set that does not exist is not written", {
   ))
   expect_identical(names(r$work$c), c("x", "y"))
 })
+
+test_that("LIBNAME with a folder that does not exist assigns the libref without members", {
+  dir <- file.path(tempdir(), "no_such_folder_sasonr", "adam")
+  r <- run_sas(paste0(
+    "libname adam \"",
+    dir,
+    "\" access=readonly;\n",
+    "%put NOTE: SYSLIBRC=&syslibrc;\n",
+    "proc sql;\n  select count(*) into :n trimmed from adam.adsl;\nquit;\n",
+    "data a;\n  set adam.adsl;\nrun;\n"
+  ))
+  m <- msgs(r)
+  expect_true("NOTE: Library ADAM does not exist." %in% m)
+  expect_true("NOTE: SYSLIBRC=-70008" %in% m)
+  expect_identical(sum(m == "ERROR: File ADAM.ADSL.DATA does not exist."), 2L)
+  expect_true(
+    "NOTE: PROC SQL set option NOEXEC and will continue to check the syntax of statements." %in% m
+  )
+  expect_identical(nrow(r$work$a), 0L)
+})
