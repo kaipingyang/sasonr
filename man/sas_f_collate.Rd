@@ -17,7 +17,7 @@ A vector with one result per element (arguments are recycled), as the SAS functi
 String of characters in collating order. See the \href{https://documentation.sas.com/doc/en/lefunctionsref/9.4/titlepage.htm}{SAS documentation} (Functions and CALL Routines).
 }
 \section{Differences from R}{
- SAS character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
+ sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 }
 
 \examples{

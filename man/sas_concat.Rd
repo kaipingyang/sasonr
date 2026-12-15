@@ -28,7 +28,7 @@ character \code{NA} is the blank value \code{" "}: \code{sas_concat(NA_character
 is \code{" a"}.
 }
 \details{
-There is no infix form: SAS's \code{||} binds more loosely than arithmetic
+There is no infix form: sasonr's \code{||} binds more loosely than arithmetic
 (\code{a || b + 1} is \code{a || (b + 1)}), while an R operator \verb{\%...\%} binds more
 tightly than \code{+}, which would silently change results.
 

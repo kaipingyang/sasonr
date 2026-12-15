@@ -52,7 +52,7 @@ The options of the PROC statement are one argument, \code{options}
 of their own. PROC CONTENTS has no statements.
 
 A data frame is described as the data set \verb{WORK.<name>}, \verb{<name>} the name
-of the variable it is given as (\code{DATA} when that is not a SAS name):
+of the variable it is given as (\code{DATA} when that is not a sasonr name):
 \itemize{
 \item each column is a variable, in the order of the columns (the creation
 order); character columns have type \code{Char}, the others \code{Num} (Date,

@@ -224,7 +224,7 @@ mac_auto_write <- function(ses, name, how) {
       how,
       " of the automatic macro variable ",
       toupper(name),
-      if (name %in% mac_auto_ro) " (read-only in SAS)" else " (not implemented)"
+      if (name %in% mac_auto_ro) " (read-only in sasonr)" else " (not implemented)"
     ),
     ses$line
   )

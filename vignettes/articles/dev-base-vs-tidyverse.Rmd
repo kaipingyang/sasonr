@@ -39,7 +39,7 @@ The runtime implements that calendar explicitly (`runtime.R`,
 Gregorian calendar, so dates beyond 4000 differ.
 Beyond that:
 
-* SAS dates are days and datetimes are seconds since 1960-01-01;
+* sasonr dates are days and datetimes are seconds since 1960-01-01;
   `Date`/`POSIXct` add a timezone and a second conversion layer;
 * the valid range is 1582-01-01..20000-12-31;
 * the SAS informats parse with their own rules (MDY-before-DMY preference,
@@ -49,7 +49,7 @@ None of that maps onto lubridate's parsers.
 
 ### stringr: fixed width, bytes and missing values
 
-SAS character values are fixed-length and blank padded, a missing character is
+sasonr character values are fixed-length and blank padded, a missing character is
 a blank string (not `NA`), and `LENGTH`/`SUBSTR`/$w. widths count **bytes** in
 the session encoding. stringr returns variable-length strings, propagates `NA`,
 counts Unicode code points and delegates case mapping to ICU/locale. Base
@@ -62,8 +62,8 @@ The moments must be accumulated in observation order with plain double
 arithmetic: R's `sum()` accumulates in long double and differs in the last
 bits, which is why the CSS formula is written out by hand
 (`stats_exact.R`). `dplyr::summarise()` would reintroduce `sum()`.
-`arrange()` places `NA` last, while missing values sort first in SAS, and
-`group_by()` does not promise SAS's group order. The PROC listings also need
+`arrange()` places `NA` last, while missing values sort first in sasonr, and
+`group_by()` does not promise sasonr's group order. The PROC listings also need
 control over the column layout to the character, which a `summarise()` result
 does not give.
 
