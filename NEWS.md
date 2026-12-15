@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9041
+
 * Performance: in `PROC SQL`, a join that is computed once for the next
   join, `ORDER BY` or `GROUP BY` now keeps only the columns the query reads.
   A self-join of a wide data set with a filter on one side runs about
