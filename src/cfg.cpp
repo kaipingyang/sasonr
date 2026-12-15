@@ -1507,8 +1507,10 @@ SEXP dsir_cfg_cpp(SEXP stmts, SEXP ctx, bool want_ir) {
     }
     if (not_carried) l3.push_back("sum statement on a variable not carried across rows");
   }
-  Vars recur_names, retain_vars, by_vars;
+  Vars recur_names, retain_vars, by_vars, sum_resets;
   add_strings(F.nm, elt2(ctx, "recur_names"), recur_names);
+  // sum statements whose reset under conditions classify_step() planned
+  add_strings(F.nm, elt2(ctx, "sum_resets"), sum_resets);
   add_strings(F.nm, elt2(ctx, "retain_vars"), retain_vars);
   add_strings(F.nm, elt2(ctx, "by_vars"), by_vars);
   bool has_by = is_true(elt2(ctx, "has_by"));
@@ -1532,6 +1534,8 @@ SEXP dsir_cfg_cpp(SEXP stmts, SEXP ctx, bool want_ir) {
     }
     if (vn.compare(0, 4, ".ta_") == 0) {
       l3.push_back("temporary array state");
+    } else if (has(sum_resets, v)) {
+      l2.push_back("sum statement with a reset under conditions on the current row");
     } else if (!sum_defs.empty()) {
       if (sum_defs.size() > 1) {
         l3.push_back("several sum statements on one variable");
