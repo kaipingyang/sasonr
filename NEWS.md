@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9040
+
 * Log pages with ERRORs: under a finite PAGESIZE= a log with a step stopped
   by an ERROR, steps in syntax-check mode and PROC SQL in NOEXEC mode is now
   paged. Such logs used to stop with an error.
