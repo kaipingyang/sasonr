@@ -33,6 +33,15 @@
 * Breaking: `sas_session_add()` is renamed `sas_work_add()`, which pairs
   with the getter `sas_work()`. The arguments and the behaviour are the
   same; the old name is gone.
+* RStudio addins: before Submit SAS file or Submit SAS selection runs a
+  program, a dialog lists the WORK data sets the program reads but WORK
+  lacks. Each one gets a data frame of the global environment, a data set
+  of a package or an R expression; Run adds them with `sas_work_add()`,
+  prints that call and submits the program. The new addin Manage WORK data
+  adds, replaces and removes WORK data sets the same way. In the session of
+  the addins, "File WORK.X.DATA does not exist." is followed by a NOTE that
+  shows the `sas_work_add()` call. The dialog needs the shiny and miniUI
+  packages (see `?sasonr_work_dialog`).
 * Log pages in a session: under a finite PAGESIZE= the line count of the
   log now runs on over the submissions of a session (`sas_run(session = )`,
   the IDE addins, the step verbs such as `sas_proc_step()`). A page header

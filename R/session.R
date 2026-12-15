@@ -148,6 +148,12 @@ SasSession <- R6::R6Class(
     # user: TRUE for a session made by sas_session() (not for the throw-away
     #   session of sas_run() without `session`).
     user = FALSE,
+    # ide_hint: TRUE for the session of the addins (ide_addins.R): an ERROR
+    #   "File WORK.X.DATA does not exist." gets a NOTE with sas_work_add().
+    ide_hint = FALSE,
+    # ide_sources: the R expression each WORK member came from when the
+    #   dialog of the addins added it (ide_work_gadget.R), by member.
+    ide_sources = NULL,
     # submissions: the number of submissions started (session_enter()).
     submissions = 0L,
 

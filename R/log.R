@@ -619,7 +619,34 @@ log_emit <- function(
     src = vctrs::vec_cast(src %||% eng$src_line %||% 0L, integer())
   )
   env_append(eng, "events", ev)
+  if (identical(kind, "error") && isTRUE(eng$session$ide_hint)) {
+    log_work_hint(eng, lines)
+  }
   invisible()
+}
+
+# In the session of the addins (ide_addins.R): after "ERROR: File
+# WORK.X.DATA does not exist." a sasonr NOTE with the call that adds a data
+# frame (a NOTE of sasonr only, not a SAS message).
+log_work_hint <- function(eng, lines) {
+  m <- regmatches(
+    lines,
+    regexec("^ERROR: File WORK[.]([A-Z_][A-Z0-9_]*)[.]DATA does not exist[.]$", lines)
+  )
+  mem <- unique(vapply(Filter(length, m), `[[`, "", 2L))
+  for (x in mem) {
+    log_emit(
+      eng,
+      "note",
+      text = paste0(
+        "NOTE: sasonr can add a data frame as WORK.",
+        x,
+        ": sas_work_add(sasonr_session, list(",
+        tolower(x),
+        " = <data frame>))."
+      )
+    )
+  }
 }
 
 # The width of the prefix of a message line ("NOTE: ", "WARNING: ",
