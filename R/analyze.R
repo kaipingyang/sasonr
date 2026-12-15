@@ -2392,6 +2392,22 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
         )
       }
     }
+    # temporary arrays of constants as look-ups (tarr_lookup_form())
+    ta <- if (is.null(alt)) tarr_lookup_form(an)
+    if (!is.null(ta)) {
+      alt <- try_form(ta, "temporary array of constants as a look-up")
+      sp <- if (is.null(alt)) split_if_do(ta)
+      if (!is.null(sp)) {
+        ta$stmts <- sp
+        alt <- try_form(
+          ta,
+          c(
+            "temporary array of constants as a look-up",
+            "IF-THEN DO blocks of assignments as one IF per assignment"
+          )
+        )
+      }
+    }
     if (!is.null(alt)) {
       an <- alt$an
       cls <- alt$cls
