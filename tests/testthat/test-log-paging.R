@@ -1,10 +1,10 @@
-paging_run <- function(code, start = 24L) {
+paging_run <- function(code, start = 24L, ...) {
   withr::local_options(
     sasonr.center = FALSE,
     sasonr.step_notes = TRUE,
     sasonr.log_start_lines = start
   )
-  sas_run(code)
+  sas_run(code, ...)
 }
 
 test_that("a log of several pages gets a page header at the top of each page", {
@@ -453,4 +453,167 @@ test_that("a pharma table program runs twice in one session", {
   ref_log <- session_log(one)
   expect_gt(sum(startsWith(ref_log, "\f")), 1L)
   expect_equal(unnumbered(session_log(s)), unnumbered(ref_log))
+})
+
+test_that("PROC steps stopped by an ERROR: two blank lines before the next step", {
+  code <- paste(
+    "/* PROC steps stopped by an ERROR */",
+    "",
+    "",
+    "",
+    "options nodate nonumber ps=20 ls=132;",
+    "data a;",
+    "  x = 1;",
+    "run;",
+    "proc sort data=nosuch;",
+    "  by x;",
+    "run;",
+    "data b;",
+    "  x = 2;",
+    "run;",
+    "proc print data=nosuch2;",
+    "run;",
+    "/* a comment between two steps */",
+    "proc freq data=a;",
+    "  tables nosuchvar;",
+    "run;",
+    "%put between;",
+    "title 'x';",
+    "data c;",
+    "  x = 3;",
+    "run;",
+    "proc print data=a;",
+    "  var nosuchvar;",
+    "run;",
+    "proc sort data=a;",
+    "  by nosuchvar;",
+    "run;",
+    "proc print data=nosuch3;",
+    "run;",
+    "%put last;",
+    sep = "\n"
+  )
+  full <- as.character(unclass(sas_log(paging_run(code, on_error = "sas"), echo = TRUE)))
+  # the timing block of a stopped PROC step has no blank line after it; two
+  # blank lines come before the first line of the next step, after the
+  # lines between the steps
+  k <- which(startsWith(full, "18         proc freq"))
+  expect_equal(full[k - 3:1], c("17         /* a comment between two steps */", "", ""))
+  k <- which(startsWith(full, "23         data c;"))
+  expect_equal(full[k - 3:1], c("22         title 'x';", "", ""))
+  # the first line after each page header
+  h <- which(startsWith(full, "\f"))
+  first <- vapply(h, function(i) full[i + which(nzchar(full[-seq_len(i)]))[1L]], "")
+  expect_equal(
+    first,
+    c(
+      "6          data a;",
+      "12         data b;",
+      "16         run;",
+      "21         %put between;",
+      "27           var nosuchvar;",
+      "32         proc print data=nosuch3;"
+    )
+  )
+})
+
+test_that("a DATA step stopped by an ERROR and steps in syntax-check mode are paged", {
+  code <- paste(
+    "/* a DATA step stopped by an ERROR */",
+    "",
+    "",
+    "",
+    "options nodate nonumber ps=20 ls=132;",
+    "data a;",
+    "  x = 1;",
+    "run;",
+    "data b;",
+    "  set nosuch;",
+    "  y = x + 1;",
+    "run;",
+    "data c;",
+    "  set a;",
+    "run;",
+    "proc print data=a;",
+    "run;",
+    "proc means data=a;",
+    "  var x;",
+    "run;",
+    "proc sort data=a out=s;",
+    "  by x;",
+    "run;",
+    "title 'after';",
+    "data d;",
+    "  x = 2;",
+    "run;",
+    "%put done;",
+    "data e;",
+    "  set nosuch2;",
+    "run;",
+    "proc freq data=a;",
+    "  tables x;",
+    "run;",
+    sep = "\n"
+  )
+  full <- as.character(unclass(sas_log(paging_run(code, on_error = "sas"), echo = TRUE)))
+  h <- which(startsWith(full, "\f"))
+  first <- vapply(h, function(i) full[i + which(nzchar(full[-seq_len(i)]))[1L]], "")
+  expect_equal(
+    first,
+    c(
+      "6          data a;",
+      "      This prevents execution of subsequent data modification statements.",
+      "17         run;",
+      "21         proc sort data=a out=s;",
+      "28         %put done;",
+      "33           tables x;"
+    )
+  )
+})
+
+test_that("an ERROR whose place in the log is not modelled fails loud", {
+  long <- paste(rep("data _null_; x = 1; run;", 30), collapse = "\n")
+  expect_error(
+    paging_run(
+      paste(
+        "options nodate nonumber ps=20 ls=132;",
+        "data a; x = 1; run;",
+        "data b; set a(keep=nosuch); run;",
+        long,
+        sep = "\n"
+      ),
+      on_error = "sas"
+    ),
+    "not modelled",
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("a stopped PROC step at the end of a session submission: the next step gets the blank lines", {
+  withr::local_options(
+    sasonr.center = FALSE,
+    sasonr.step_notes = TRUE,
+    sasonr.log_start_lines = 24L
+  )
+  parts <- c(
+    "options nodate nonumber ps=20 ls=132;\ndata a; x = 1; run;\nproc print data=nosuch; run;",
+    "%put between;",
+    "data b; x = 2; run;\nproc print data=nosuch2; run;",
+    paste(rep("data c; x = 3; run;", 8), collapse = "\n")
+  )
+  one <- sas_session()
+  on.exit(sas_session_close(one), add = TRUE)
+  sas_run(paste(parts, collapse = "\n"), session = one, on_error = "sas")
+  ref <- session_log(one)
+  several <- sas_session()
+  on.exit(sas_session_close(several), add = TRUE)
+  for (p in parts) {
+    sas_run(p, session = several, on_error = "sas")
+  }
+  got <- session_log(several)
+  expect_gt(sum(startsWith(ref, "\f")), 2L)
+  expect_equal(which(startsWith(got, "\f")), which(startsWith(ref, "\f")))
+  expect_equal(unnumbered(got), unnumbered(ref))
+  k <- which(unnumbered(got) == "data b; x = 2; run;")
+  expect_equal(got[k - 2:1], c("", ""))
 })
