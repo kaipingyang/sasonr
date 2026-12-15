@@ -101,6 +101,7 @@ proc_print_layout.R,engine
 proc_report.R,engine
 proc_report_compute.R,engine
 proc_report_layout.R,engine
+proc_report_rtf.R,engine
 proc_registry.R,engine
 proc_result.R,engine
 proc_form.R,engine
