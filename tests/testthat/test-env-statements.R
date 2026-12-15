@@ -289,17 +289,12 @@ test_that("OPTIONS MISSING= reaches %SYSFUNC and the steps of a script", {
   # (%SYSEVALF of an operation on missing values: its NOTE is not written)
   expect_error(sas_run("%put %sysevalf(.+1);"), class = "sasonr_unsupported")
   prog <- "options missing='*';\ndata a; x = .; c = put(x, 4.); d = cats(x); run;\n"
-  for (td in c(FALSE, TRUE)) {
-    txt <- paste(as.character(sas_script(sas_translate(prog), tidy = td)), collapse = "\n")
+  withr::local_options(sasonr.step_notes = getOption("sasonr.step_notes"))
+  for (lg in c("sas", "none")) {
+    txt <- paste(as.character(sas_script(sas_translate(prog), log = lg)), collapse = "\n")
     env <- new.env()
     suppressMessages(eval(parse(text = txt), envir = env))
-    a <- if (exists(".s", env)) {
-      sas_work(env$.s)$a
-    } else if (exists("s", env)) {
-      sas_work(env$s)$a
-    } else {
-      env$a
-    }
+    a <- sas_work(env$s)$a
     expect_identical(a$c, "   *")
     expect_identical(a$d, "*")
   }
@@ -319,38 +314,26 @@ test_that("the script of a run writes the macro trace lines in their place", {
   r <- sas_run(prog, session = s0)
   ref <- trace(sas_log(s0, echo = FALSE))
   expect_length(ref, 6L)
-  for (td in c(FALSE, TRUE)) {
-    txt <- paste(as.character(sas_script(r, tidy = td)), collapse = "\n")
-    env <- new.env()
-    suppressMessages(eval(parse(text = txt), envir = env))
-    ss <- if (exists(".s", env)) env$.s else env$s
-    expect_identical(trace(sas_log(ss, echo = FALSE)), ref)
-  }
+  txt <- paste(as.character(sas_script(r)), collapse = "\n")
+  env <- new.env()
+  suppressMessages(eval(parse(text = txt), envir = env))
+  expect_identical(trace(sas_log(env$s, echo = FALSE)), ref)
 })
 
-# Run `prog` and its script (tidy = FALSE): WORK and the whole log agree; with
-# tidy = TRUE the macro trace and %PUT lines agree.
+# Run `prog` and its script: WORK and the whole log agree.
 env_script_same <- function(prog) {
   withr::local_options(sasonr.step_notes = TRUE)
   s0 <- sas_session()
   r <- sas_run(prog, session = s0)
-  run_script <- function(td) {
-    txt <- paste(as.character(sas_script(r, tidy = td)), collapse = "\n")
-    env <- new.env()
-    suppressMessages(eval(parse(text = txt), envir = env))
-    if (exists(".s", env)) env$.s else env$s
-  }
-  s1 <- run_script(FALSE)
+  txt <- paste(as.character(sas_script(r)), collapse = "\n")
+  env <- new.env()
+  suppressMessages(eval(parse(text = txt), envir = env))
+  s1 <- env$s
   expect_identical(sas_work(s1), sas_work(s0))
   expect_identical(
     as.character(sas_log(s1, echo = FALSE)),
     as.character(sas_log(s0, echo = FALSE))
   )
-  trace <- function(s) {
-    l <- env_lines(list(log = sas_log(s, echo = FALSE)))
-    grep("^(MLOGIC|MPRINT|SYMBOLGEN|p=|after)", l, value = TRUE)
-  }
-  expect_identical(trace(run_script(TRUE)), trace(s0))
 }
 
 test_that("the script repeats open-code SYMBOLGEN, toggled options and nested macros", {
@@ -383,10 +366,11 @@ test_that("a step with macro text that shares its lines with other code has no s
   for (p in c(
     "data one; x = 1; run;\ndata acc; x = 0; run;\nproc append base=acc data=one; run; data q; y = &n; run;",
     "data a; x = &n; run; data b; y = 1; run;",
-    "data a; x = 1; run; data b;\n y = &n; run;",
-    "data a; x = %v; run; data b; y = 1; run;"
+    "data a; x = 1; run; data b;\n y = &n; run;"
   )) {
     r <- sas_run(paste0(pre, p))
     expect_error(sas_script(r), class = "sasonr_unsupported")
   }
+  # a macro call that only gives text: the step keeps its translation
+  env_script_same(paste0(pre, "data a; x = %v; run; data b; y = 1; run;"))
 })

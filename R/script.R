@@ -40,8 +40,10 @@ script_record <- function(eng, step, text, line, tr = NULL) {
   if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) {
     node$step <- step
   }
-  if (eng$execute && !length(stack) && !is.null(node$sas)) {
+  if (!length(stack) && !is.null(node$sas)) {
     node <- script_inner_macro(eng, node)
+  } else if (length(stack)) {
+    node$macro_calls <- script_inv_call(eng, stack[[1]])
   }
   # the %PUT lines of the invocations before this step
   script_flush_puts(eng)
@@ -237,9 +239,15 @@ script_record_error <- function(eng, text, outputs, sql = FALSE) {
   invisible()
 }
 
-# A trace: a step with macro statements inside it (%LET, %PUT in a PROC
-# DATASETS step ...) is kept as its program lines, run through the macro
-# processor, so that what the macro statements write and set is kept.
+# A step with macro code on its lines.  The calls of macros the session
+# defines are written above the step's code (`macro_calls`, both forms).  A
+# trace keeps the step as its program lines, run through the macro processor
+# again, when that is needed to keep what the macro code writes and sets:
+# macro statements or macro functions on the lines (%LET, %PUT in a PROC
+# DATASETS step ...), an invocation that changed the global symbol table, a
+# macro WARNING or SYMBOLGEN lines.  Otherwise the step keeps its translation,
+# as in sas_translate(); the %PUT and MPRINT lines of its invocations are
+# nodes before it (script_record_put()).
 script_inner_macro <- function(eng, node) {
   last <- node$line + mp_count_nl(node$sas)
   src <- eng$program$lines
@@ -248,15 +256,28 @@ script_inner_macro <- function(eng, node) {
   ) {
     return(node)
   }
-  orig <- paste(src[node$line:last], collapse = "\n")
+  span <- seq.int(node$line, last)
+  orig <- paste(src[span], collapse = "\n")
   tok <- tryCatch(sas_lex(orig), error = function(e) NULL)
-  warned <- any(seq.int(node$line, last) %in% eng$macro_warn_lines)
-  traced <- any(seq.int(node$line, last) %in% eng$macro_trace_lines)
-  if (is.null(tok) || (!any(tok$type == "macro") && !warned && !traced)) {
+  mc <- if (is.null(tok)) {
+    list(calls = character(), other = FALSE)
+  } else {
+    script_macro_calls(eng, tok, src, node$line)
+  }
+  node$macro_calls <- mc$calls
+  if (!eng$execute) {
     return(node)
   }
-  why <- if (any(tok$type == "macro")) {
+  warned <- any(span %in% eng$macro_warn_lines)
+  traced <- any(span %in% eng$macro_trace_lines)
+  global <- any(span %in% eng$macro_global_lines)
+  if (is.null(tok) || (!mc$other && !global && !warned && !traced)) {
+    return(node)
+  }
+  why <- if (mc$other) {
     "macro statements inside the step"
+  } else if (global) {
+    "a macro call inside the step that changes global macro variables"
   } else if (warned) {
     "a macro WARNING inside the step"
   } else {
@@ -285,6 +306,77 @@ script_inner_macro <- function(eng, node) {
     why = why,
     traced = TRUE
   )
+}
+
+# The calls of the macros the session defines among the tokens `tok` of
+# program lines `src` from line `line`: `calls`, one per call, as
+# "SAS line N: %name(args)" (the call from its name to the parenthesis that
+# closes its arguments, white space squeezed); `other`: whether the tokens
+# hold other macro code (a macro statement, a macro function, an unknown
+# name) outside the arguments of those calls.
+script_macro_calls <- function(eng, tok, src, line) {
+  defined <- ls(eng$session$macro$macros, all.names = TRUE)
+  calls <- character()
+  other <- FALSE
+  n <- nrow(tok)
+  k <- 1L
+  while (k <= n) {
+    if (!identical(tok$type[k], "macro")) {
+      k <- k + 1L
+      next
+    }
+    nm <- tolower(sub("^%", "", tok$value[k]))
+    if (!nm %in% defined) {
+      other <- TRUE
+      k <- k + 1L
+      next
+    }
+    end <- k
+    if (k < n && identical(tok$type[k + 1L], "lparen")) {
+      depth <- 0L
+      for (j in seq.int(k + 1L, n)) {
+        depth <- depth + (tok$type[j] == "lparen") - (tok$type[j] == "rparen")
+        if (depth == 0L) {
+          end <- j
+          break
+        }
+      }
+    }
+    l1 <- line + tok$line[k] - 1L
+    l2 <- line + tok$line[end] - 1L
+    txt <- src[l1:l2]
+    txt[length(txt)] <- substr(txt[length(txt)], 1L, tok$col[end] + nchar(tok$value[end]) - 1L)
+    txt[1] <- substring(txt[1], tok$col[k])
+    calls <- c(
+      calls,
+      paste0("SAS line ", l1, ": ", gsub("[[:space:]]+", " ", trimws(paste(txt, collapse = " "))))
+    )
+    k <- end + 1L
+  }
+  list(calls = calls, other = other)
+}
+
+# The call of macro `name` that generated the current step: the invocation
+# at program line eng$script_inv (script_open_code()), as script_macro_calls()
+# writes it; character() when it is not found there.
+script_inv_call <- function(eng, name) {
+  src <- eng$program$lines
+  at <- eng$script_inv
+  if (is.null(at) || is.null(src) || at > length(src)) {
+    return(character())
+  }
+  # an invocation's arguments can span lines: up to 50 lines from its start
+  rng <- seq.int(at, min(length(src), at + 50L))
+  tok <- tryCatch(sas_lex(paste(src[rng], collapse = "\n")), error = function(e) NULL)
+  if (is.null(tok)) {
+    return(character())
+  }
+  hit <- which(tok$type == "macro" & tolower(sub("^%", "", tok$value)) == tolower(name))
+  if (!length(hit)) {
+    return(character())
+  }
+  mc <- script_macro_calls(eng, tok[seq.int(hit[1], nrow(tok)), , drop = FALSE], src, at)
+  utils::head(mc$calls, 1L)
 }
 
 # Whether the tokens `tok` of the lines of a step (or global statement) hold
@@ -608,6 +700,7 @@ script_ir <- function(nodes, mode, inputs, src = character()) {
     }
     node <- script_node(nd, mode)
     node$macro_stack <- nd$macro_stack %||% list()
+    node$macro_calls <- nd$macro_calls
     out <- c(out, list(node))
     # a step a macro generated starts at the invocation
     pos <- c(
@@ -620,7 +713,21 @@ script_ir <- function(nodes, mode, inputs, src = character()) {
     k <- k + 1L
   }
   out <- script_comments(out, pos, src)
-  structure(out, class = "sasonr_script", mode = mode, inputs = inputs, tidy = FALSE)
+  out <- lapply(out, script_macro_call_lines)
+  structure(out, class = "sasonr_script", mode = mode, inputs = inputs, log = "sas")
+}
+
+# The macro calls that generated a node (or are on its lines) as comment lines
+# right above its code (below the comments of the step).
+script_macro_call_lines <- function(node) {
+  calls <- node$macro_calls
+  if (!length(calls)) {
+    return(node)
+  }
+  tl <- strsplit(node$text, "\n", fixed = TRUE)[[1]]
+  at <- match(FALSE, startsWith(tl, "#"), nomatch = length(tl) + 1L)
+  node$text <- paste(append(tl, paste0("# macro call, ", calls), after = at - 1L), collapse = "\n")
+  node
 }
 
 # Is the program text only %INCLUDE statements (whose files are inlined)?
@@ -644,7 +751,6 @@ new_script_node <- function(
   kind,
   outputs = character(),
   why = NULL,
-  tidy = NULL,
   macro_stack = list()
 ) {
   structure(
@@ -659,8 +765,7 @@ new_script_node <- function(
       kind = kind,
       comments = list(),
       outputs = outputs,
-      why = why,
-      tidy = tidy
+      why = why
     ),
     class = "sasonr_script_step"
   )
@@ -846,18 +951,8 @@ script_node <- function(nd, mode) {
         }
       )
     }
-    why <- if (isTRUE(nd$check)) {
-      "the step runs in syntax-check mode"
-    } else {
-      script_why_data(tr, level)
-    }
-    td <- if (is.null(why)) script_tidy_code(tr) else NULL
-    if (is.null(why) && is.null(td)) {
-      why <- "the step reads or writes WORK in a way the tidy form does not cover"
-    }
-    node <- new_script_node("data", lang, text, stext, lines, kind, outs, why, td$code)
-    node$tidy_anchors <- td$anchors
-    return(node)
+    why <- if (isTRUE(nd$check)) "the step runs in syntax-check mode"
+    return(new_script_node("data", lang, text, stext, lines, kind, outs, why))
   }
   name <- nd$name %||% ""
   # a PROC step of proc_api_spec: the R call of the step (proc_api.R)
@@ -965,293 +1060,6 @@ script_data_form <- function(nd, tr, level, lines, stext) {
   list(form = f)
 }
 
-# Why a DATA step needs the session in the tidy form (NULL: it does not).
-script_why_data <- function(tr, level) {
-  nm <- all.names(as.call(c(quote(`{`), as.list(cg_exec(tr$exprs)))))
-  # MERGE has only a row-by-row form
-  if ("sas_rt_merge_reader" %in% nm) {
-    return("a MERGE step (MERGE runs row by row, L3)")
-  }
-  if (!is.null(level) || !tr$level %in% c("L1", "L2")) {
-    return("a row-by-row (L3) step")
-  }
-  if (any(c(".log", ".lst") %in% nm)) {
-    return("the step writes to the log or the listing (PUT, INFILE ...)")
-  }
-  if (any(c(".symtab", ".titles", ".meta") %in% nm)) {
-    return("the step uses macro variables, titles or run-time attributes")
-  }
-  # a running sum of a sum statement adds in row order in double precision
-  # only with collapse::fcumsum() (dplyr's cumsum() accumulates in extended
-  # precision): the step keeps the code of the session
-  if ("fcumsum" %in% nm) {
-    return("a sum statement (a running sum exact only with collapse::fcumsum())")
-  }
-  NULL
-}
-
-# The tidy form of the code of a step, rewritten from the structures the
-# display is rendered from (`tr$disp`, codegen_format.R) and laid out by
-# cg_format(): WORK reads and writes become R variables (`sas_rt_ds(work, "a",
-# keep = ...)` -> `a |> sas_rt_ds(keep = ...)`, `work$a <-` -> `a <-`), what only
-# serves the log goes (sas_rt_note_read() stages, the `.at = c(line, col)`
-# positions of the log NOTEs), dplyr verbs lose their prefix (so that tidylog
-# can report them) and the step pipeline `.df <- src |> ...` with its output
-# `out <- .df |> select(...)` becomes one pipeline.  Returns `code` and
-# `anchors` (the SAS position of each mutate() column and its line in `code`,
-# for the comments), NULL when the result still refers to WORK.
-script_tidy_code <- function(tr) {
-  items <- lapply(tr$disp, tidy_rw)
-  items <- tidy_merge(items)
-  run <- lapply(items, cg_lang)
-  nm <- all.names(as.call(c(quote(`{`), run)))
-  if (any(c("work", ".log", ".lst", ".meta", ".symtab", ".titles") %in% nm)) {
-    return(NULL)
-  }
-  lines <- vector("list", length(items))
-  anchors <- list()
-  at <- 0L
-  for (j in seq_along(items)) {
-    it <- items[[j]]
-    txt <- cg_emit(cg_backend(), it)
-    ats <- tidy_mutate_at(it, tr$disp)
-    ks <- tidy_anchor_lines(vapply(ats, function(a) a$name, ""), txt)
-    for (i in seq_along(ats)) {
-      a <- ats[[i]]
-      k <- ks[i]
-      if (!is.na(k)) {
-        anchors[[length(anchors) + 1L]] <- c(line = a$line, col = a$col, at = at + k)
-      }
-    }
-    lines[[j]] <- txt
-    at <- at + length(txt)
-  }
-  list(code = paste(unlist(lines, use.names = FALSE), collapse = "\n"), anchors = anchors)
-}
-
-# The line of `txt` (laid-out code) that assigns each column of `names`
-# (`  name = ...`, the first one), the only line of a one-line item, else NA.
-# The assigned names are read once: a grep() per column made a step of n
-# columns take time n^2.
-tidy_anchor_lines <- function(names, txt) {
-  lhs <- rep(NA_character_, length(txt))
-  hit <- grepl("^ +[^ ]+ = ", txt)
-  lhs[hit] <- sub("^ +([^ ]+) = .*$", "\\1", txt[hit])
-  k <- match(names, lhs)
-  if (length(txt) == 1L) {
-    k[is.na(k)] <- 1L
-  }
-  k
-}
-
-tidy_dplyr_verbs <- c(
-  "mutate",
-  "select",
-  "filter",
-  "arrange",
-  "rename",
-  "summarise",
-  "summarize",
-  "group_by",
-  "ungroup",
-  "distinct",
-  "transmute",
-  "relocate",
-  "left_join",
-  "right_join",
-  "inner_join",
-  "full_join",
-  "anti_join",
-  "semi_join",
-  "count",
-  "slice"
-)
-
-tidy_is_work <- function(x) {
-  is.call(x) && identical(x[[1]], as.name("$")) && identical(x[[2]], as.name("work"))
-}
-
-# One display structure in the tidy form; a pipeline stays a cg_pipe.
-tidy_rw <- function(e) {
-  if (inherits(e, "cg_pipe")) {
-    st <- Filter(
-      function(s) !(is.call(s) && identical(s[[1]], as.name("sas_rt_note_read"))),
-      e$stages
-    )
-    st <- lapply(st, function(s) cg_lang(tidy_rw(s)))
-    src <- tidy_rw(e$src)
-    if (inherits(src, "cg_pipe")) {
-      st <- c(src$stages, st)
-      src <- src$src
-    }
-    tgt <- e$target
-    if (tidy_is_work(tgt)) {
-      tgt <- as.character(tgt[[3]])
-    }
-    if (!length(st)) {
-      return(if (is.null(tgt)) src else call("<-", cg_target(tgt), src))
-    }
-    return(cg_pipe(src, st, tgt))
-  }
-  if (!is.call(e)) {
-    return(e)
-  }
-  if (
-    identical(e[[1]], as.name("sas_rt_ds")) &&
-      length(e) >= 3L &&
-      identical(e[[2]], as.name("work")) &&
-      is.character(e[[3]])
-  ) {
-    a <- rlang::sym(e[[3]])
-    rest <- as.list(e)[-(1:3)]
-    if (!length(rest)) {
-      return(a)
-    }
-    return(cg_pipe(
-      a,
-      list(as.call(c(list(as.name("sas_rt_ds")), lapply(rest, function(x) cg_lang(tidy_rw(x))))))
-    ))
-  }
-  if (identical(e[[1]], as.name("<-")) && length(e) == 3L) {
-    lhs <- if (tidy_is_work(e[[2]])) as.character(e[[2]][[3]]) else e[[2]]
-    rhs <- tidy_rw(e[[3]])
-    if (inherits(rhs, "cg_pipe") && is.null(rhs$target)) {
-      return(cg_pipe(rhs$src, rhs$stages, lhs))
-    }
-    return(call("<-", cg_target(lhs), cg_lang(rhs)))
-  }
-  args <- as.list(e)
-  if (!is.null(names(args))) {
-    args <- args[names(args) != ".at"]
-  }
-  args <- tidy_public_op(args)
-  f <- args[[1]]
-  if (
-    cg_is_ns(f) && identical(f[[2]], as.name("dplyr")) && as.character(f[[3]]) %in% tidy_dplyr_verbs
-  ) {
-    args[[1]] <- f[[3]]
-  }
-  for (k in seq_along(args)[-1]) {
-    if (!identical(args[[k]], quote(expr = )) && !is.null(args[[k]])) {
-      args[[k]] <- cg_lang(tidy_rw(args[[k]]))
-    }
-  }
-  as.call(args)
-}
-
-# The arguments of a call (`args`, the function first): an arithmetic operator
-# in its place-recording form (sas_rt_arith(a, b, "+", .gen_a = TRUE)) becomes
-# the public function (sas_add(a, b)): the tidy form keeps no log places.
-tidy_public_op <- function(args) {
-  f <- args[[1]]
-  if (!is.name(f)) {
-    return(args)
-  }
-  f <- as.character(f)
-  if (!f %in% c("sas_rt_arith", "sas_rt_div", "sas_rt_pow", "sas_rt_neg")) {
-    return(args)
-  }
-  nm <- names(args) %||% rep("", length(args))
-  ops <- args[-1][!startsWith(nm[-1], ".")]
-  if (f == "sas_rt_arith") {
-    op <- ops[[3]]
-    if (!is.character(op) || !op %in% c("+", "-", "*")) {
-      return(args)
-    }
-    return(c(
-      list(as.name(c("+" = "sas_add", "-" = "sas_sub", "*" = "sas_mul")[[op]])),
-      unname(ops[1:2])
-    ))
-  }
-  c(list(as.name(sub("^sas_rt_", "sas_", f))), unname(ops))
-}
-
-# `.df <- src |> stages` followed by `out <- .df |> more`: one pipeline, when
-# `.df` is used nowhere else (no PUT reads it).
-tidy_merge <- function(items) {
-  run <- lapply(items, cg_lang)
-  if (sum(all.names(as.call(c(quote(`{`), run))) == ".df") != 2L) {
-    return(items)
-  }
-  target <- function(x) {
-    if (inherits(x, "cg_pipe")) {
-      x$target
-    } else if (is.call(x) && identical(x[[1]], as.name("<-"))) {
-      x[[2]]
-    }
-  }
-  for (k in seq_len(length(items) - 1L)) {
-    a <- items[[k]]
-    b <- items[[k + 1L]]
-    if (!identical(cg_target(target(a) %||% ""), as.name(".df"))) {
-      next
-    }
-    src <- if (inherits(a, "cg_pipe")) list(a$src, a$stages) else list(a[[3]], list())
-    if (inherits(b, "cg_pipe") && identical(b$src, as.name(".df"))) {
-      items[[k]] <- cg_pipe(src[[1]], c(src[[2]], b$stages), b$target)
-    } else if (
-      is.call(b) && identical(b[[1]], as.name("<-")) && identical(b[[3]], as.name(".df"))
-    ) {
-      items[[k]] <- if (length(src[[2]])) {
-        cg_pipe(src[[1]], src[[2]], b[[2]])
-      } else {
-        call("<-", b[[2]], src[[1]])
-      }
-    } else {
-      next
-    }
-    items[[k + 1L]] <- NULL
-    break
-  }
-  items
-}
-
-# The mutate() columns of a tidy item that carry SAS positions: list of
-# (name, line, col) from the `.at` arguments of the display structures.
-tidy_mutate_at <- function(it, disp) {
-  if (!inherits(it, "cg_pipe")) {
-    return(list())
-  }
-  cols <- unlist(lapply(it$stages, function(s) {
-    if (is.call(s) && identical(s[[1]], as.name("mutate"))) names(as.list(s))[-1]
-  }))
-  if (!length(cols)) {
-    return(list())
-  }
-  out <- list()
-  walk <- function(x, col) {
-    if (inherits(x, "cg_pipe")) {
-      walk(x$src, col)
-      for (s in x$stages) {
-        walk(s, col)
-      }
-      return()
-    }
-    if (!is.call(x)) {
-      return()
-    }
-    a <- as.list(x)
-    nm <- names(a) %||% rep("", length(a))
-    mut <- (cg_is_ns(a[[1]]) || is.name(a[[1]])) &&
-      identical(sub("^dplyr::", "", paste(deparse(a[[1]]), collapse = "")), "mutate")
-    for (k in seq_along(a)[-1]) {
-      c2 <- if (mut && nzchar(nm[k])) nm[k] else col
-      if (nm[k] == ".at" && is.call(a[[k]]) && !is.null(col) && col %in% cols) {
-        v <- as.integer(as.list(a[[k]])[-1])
-        if (length(v) == 2L && !anyNA(v)) {
-          out[[length(out) + 1L]] <<- list(name = col, line = v[1], col = v[2])
-        }
-      } else if (!identical(a[[k]], quote(expr = ))) {
-        walk(a[[k]], c2)
-      }
-    }
-  }
-  for (d in disp) {
-    walk(d, NULL)
-  }
-  out
-}
-
 # The statements of SAS text (split at the semicolon tokens): `key` (the
 # first word, lower case), `rest` (the text after it) and `text`.
 script_stmts <- function(stext) {
@@ -1330,21 +1138,21 @@ r_raw <- function(x) {
 #' step when there is no such line. Macro comments (`%* ... ;`) and comments
 #' in macro definitions or in code a macro generates are not copied.
 #'
-#' With `tidy = TRUE` the script has no session where it does not need one:
-#' DATA steps that run vectorised (levels L1 and L2) read and
-#' write R variables (`adsl <- dm |> mutate(...)`), and the script starts with
-#' `library(dplyr)` and `library(tidylog)` (tidylog then reports what each verb
-#' did; see [sasonr_tidy_log()]). The other steps (row loops, PUT or INFILE,
-#' macro variables, user formats, PROC steps, PROC SQL, global statements) run in
-#' a session block with a comment that says why; the data sets go into the
-#' session with [sas_work_add()] and come back with
-#' `sas_work(s, trim = FALSE)`. The values are the same, but data sets made by
-#' the tidy steps carry no labels or formats into later session steps.
+#' A step a macro generated is written as R code like any other step; a
+#' comment above it names the macro call (`# macro call, SAS line 12:
+#' %derive(in = dm)`). Only the macro definitions and the macro code that
+#' depends on run-time values stay SAS text.
+#'
+#' `log` chooses what the script writes besides the data: `"sas"` (the
+#' default) the SAS log, as [sas_run()] writes it; `"none"` the same code
+#' without the log NOTEs of the steps (the script starts with
+#' `options(sasonr.step_notes = FALSE)`). The data sets are the same in both.
 #'
 #' @param x A `sasonr_translation` ([sas_translate()]) or a `sasonr_result`
 #'   ([sas_run()]).
-#' @param tidy `FALSE` (one session for the whole script) or `TRUE` (see
-#'   Details).
+#' @param log `"sas"` (the default) or `"none"`; see Details.
+#' @param tidy Removed: there is one code form; use `log = "none"` for a
+#'   script without the SAS log.
 #' @return A `sasonr_script`: a list of step nodes, each with `verb`, `lang`
 #'   (the call that runs the step), `text` (its R text), `sas` (the SAS text),
 #'   `sas_lines` (its SAS lines), `macro_stack` (empty list), `include` (NULL),
@@ -1365,9 +1173,19 @@ r_raw <- function(x) {
 #'   work = list(a = data.frame(x = c(1, 3, 2)))
 #' )
 #' sas_script(tr)
-#' sas_script(tr, tidy = TRUE)
+#' sas_script(tr, log = "none")
 #' @export
-sas_script <- function(x, tidy = FALSE) {
+sas_script <- function(x, log = c("sas", "none"), tidy) {
+  if (!missing(tidy)) {
+    rlang::abort(
+      c(
+        "`tidy` was removed from `sas_script()`: there is one code form.",
+        i = "Use `log = \"none\"` for a script without the SAS log."
+      ),
+      class = "sasonr_error"
+    )
+  }
+  log <- rlang::arg_match(log)
   tr <- if (inherits(x, "sasonr_result")) x$translation else x
   if (!inherits(tr, "sasonr_translation") || is.null(tr$script)) {
     rlang::abort(
@@ -1377,7 +1195,7 @@ sas_script <- function(x, tidy = FALSE) {
   }
   raw <- tr$script
   ir <- script_ir(raw$nodes, raw$mode, raw$inputs, raw$src %||% character())
-  attr(ir, "tidy") <- isTRUE(tidy)
+  attr(ir, "log") <- log
   ir
 }
 
@@ -1394,115 +1212,19 @@ format.sasonr_script <- function(x, ...) {
     "# Translation of the SAS program, written by sasonr."
   }
   wl <- paste0("list(", paste0(inputs, " = ", inputs, collapse = ", "), ")")
-  if (!isTRUE(attr(x, "tidy"))) {
-    body <- vapply(x, `[[`, "", "text")
-    out <- c(
-      head,
-      "library(sasonr)",
-      "",
-      paste0("s <- sas_session(", if (length(inputs)) paste0("work = ", wl), ")"),
-      "",
-      paste0(body, "\n")
-    )
-    return(unlist(strsplit(paste(out, collapse = "\n"), "\n", fixed = TRUE)))
-  }
+  body <- vapply(x, `[[`, "", "text")
   out <- c(
     head,
-    "# Tidy form: steps that need a sasonr session run in a session block.",
     "library(sasonr)",
-    "library(dplyr)",
-    "library(tidylog)",
-    ""
+    if (identical(attr(x, "log"), "none")) {
+      c("# log = \"none\": the steps write no log NOTEs", "options(sasonr.step_notes = FALSE)")
+    },
+    "",
+    paste0("s <- sas_session(", if (length(inputs)) paste0("work = ", wl), ")"),
+    "",
+    paste0(body, "\n")
   )
-  for (nm in inputs) {
-    rn <- r_name(nm)
-    out <- c(
-      out,
-      paste0(
-        rn,
-        " <- sas_work(sas_session(work = list(",
-        rn,
-        " = ",
-        rn,
-        ")), trim = FALSE)$",
-        rn,
-        " |> rename_with(tolower)",
-        "  # SAS character values"
-      )
-    )
-  }
-  fresh <- inputs
-  has_s <- FALSE
-  k <- 1L
-  fmt <- FALSE
-  while (k <= length(x)) {
-    nd <- x[[k]]
-    # user formats and OPTIONS MISSING= live in the session: later steps stay there
-    if (script_session_from(nd)) {
-      fmt <- TRUE
-    }
-    if (fmt) {
-      x[[k]]$tidy <- NULL
-    }
-    if (fmt && is.null(nd$why)) {
-      x[[k]]$why <- "the step can use user formats or OPTIONS MISSING= of the session"
-    }
-    nd <- x[[k]]
-    if (!is.null(nd$tidy)) {
-      above <- unlist(lapply(nd$comments, function(c) if (identical(c$place, "step")) c$lines))
-      out <- c(out, above, paste0("# ", script_tidy_title(nd)), nd$tidy, "")
-      fresh <- union(fresh, nd$outputs)
-      k <- k + 1L
-      next
-    }
-    block <- list()
-    while (k <= length(x) && (is.null(x[[k]]$tidy) || fmt)) {
-      if (script_session_from(x[[k]])) {
-        fmt <- TRUE
-      }
-      if (fmt && !is.null(x[[k]]$tidy)) {
-        x[[k]]$why <- "the step can use user formats or OPTIONS MISSING= of the session"
-      }
-      block <- c(block, list(x[[k]]))
-      k <- k + 1L
-    }
-    why <- unique(vapply(block, function(b) b$why %||% "it runs in the session", ""))
-    out <- c(out, paste0("# In a sasonr session: ", paste(why, collapse = "; ")))
-    push <- if (length(fresh)) {
-      paste0("list(", paste0(r_name(fresh), " = ", r_name(fresh), collapse = ", "), ")")
-    } else {
-      NULL
-    }
-    # the session is `.s` here: a data set can be called `s`
-    if (!has_s) {
-      out <- c(out, paste0(".s <- sas_session(", if (!is.null(push)) paste0("work = ", push), ")"))
-      has_s <- TRUE
-    } else if (!is.null(push)) {
-      out <- c(out, paste0("sas_work_add(.s, ", push, ", attrs = \"columns\")"))
-    }
-    out <- c(
-      out,
-      gsub("(^|\n)s [|]>", "\\1.s |>", vapply(block, `[[`, "", "text")),
-      "list2env(lapply(sas_work(.s, trim = FALSE), rename_with, tolower), environment())",
-      ""
-    )
-    fresh <- character()
-  }
   unlist(strsplit(paste(out, collapse = "\n"), "\n", fixed = TRUE))
-}
-
-# A node after which the steps of the tidy form stay in the session: PROC
-# FORMAT (user formats) and an OPTIONS statement with MISSING= (the text of
-# missing values, miss_text()).
-script_session_from <- function(nd) {
-  t <- tolower(nd$sas %||% "")
-  (identical(nd$verb, "proc") && grepl("^proc[[:space:]]+format\\b", t)) ||
-    grepl("^[[:space:]]*options?\\b[^;]*\\bmissing[[:space:]]*=", t)
-}
-
-script_tidy_title <- function(nd) {
-  first <- strsplit(nd$sas, "\n", fixed = TRUE)[[1]][1]
-  paste0(substr(first, 1L, 70L), "  (SAS line ", nd$sas_lines[1], ")")
 }
 
 #' @export
@@ -1521,7 +1243,7 @@ as.character.sasonr_script <- function(x, ...) format(x)
     class = "sasonr_script",
     mode = attr(x, "mode"),
     inputs = attr(x, "inputs"),
-    tidy = attr(x, "tidy")
+    log = attr(x, "log")
   )
 }
 
@@ -2291,7 +2013,7 @@ sas_macro_put <- function(session, text, line = 1L) {
 #' Show tidylog messages for an expression
 #'
 #' Runs `expr` with `options(tidylog.display = list(message))`, so that the
-#' dplyr verbs of a script from `sas_script(tidy = TRUE)` report what they did
+#' dplyr verbs of a script report what they did
 #' as messages, and restores the option afterwards.
 #' @param expr Code to run.
 #' @return The value of `expr`.

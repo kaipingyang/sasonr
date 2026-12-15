@@ -14,7 +14,7 @@ The value of \code{expr}.
 }
 \description{
 Runs \code{expr} with \code{options(tidylog.display = list(message))}, so that the
-dplyr verbs of a script from \code{sas_script(tidy = TRUE)} report what they did
+dplyr verbs of a script report what they did
 as messages, and restores the option afterwards.
 }
 \examples{

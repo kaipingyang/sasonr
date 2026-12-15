@@ -1,5 +1,19 @@
 # sasonr (development version)
 
+* Breaking: `sas_script(tidy = )` is removed. A script has one code form:
+  the step verbs on a session. `sas_script(x, log = "none")` writes the same
+  code without the log NOTEs of the steps; `tidy =` stops with an error that
+  names it. The tidy form read a data set of a library as an R variable
+  that does not exist (`sdtm.ex |> ...`); that form is gone.
+
+* `sas_script()` of a run (`sas_script(sas_run(code))`) now writes a step
+  with a macro call on its lines as R code, as the translation does. Such a
+  step stays SAS text only when its macro code must run again: macro
+  statements on its lines, a call that changes global macro variables, a
+  macro WARNING or SYMBOLGEN lines. A step that a macro call generated, or
+  that has one on its lines, carries the call in a comment above it
+  (`# macro call, SAS line 12: %derive(in = dm)`).
+
 ## sasonr 0.1.1.9042
 
 Internal changes only.

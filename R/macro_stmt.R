@@ -60,6 +60,9 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
     global = ,
     local = mp_scope_stmt(nm, src, ses),
     symdel = {
+      if (length(ses$frames)) {
+        mac_global_touch(ses)
+      }
       r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
       mp_expect_semi(src, "%SYMDEL")
       for (v in strsplit(trimws(mq_unmask(r$text)), "[[:space:]]+")[[1]]) {
@@ -212,6 +215,9 @@ mp_scope_stmt <- function(nm, src, ses) {
     tab <- mv_current(ses)
   } else {
     tab <- ses$globals
+    if (length(ses$frames)) {
+      mac_global_touch(ses)
+    }
   }
   for (v in names) {
     if (!exists(v, envir = tab, inherits = FALSE)) assign(v, "", envir = tab)

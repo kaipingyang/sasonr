@@ -203,26 +203,6 @@ test_that("open-code macro statements stay in the script", {
   )
 })
 
-test_that("the tidy form writes WORK data sets as R variables with the same values", {
-  skip_if_not_installed("tidylog")
-  ref <- sas_run(script_prog)
-  for (x in list(sas_translate(script_prog), ref)) {
-    sc <- sas_script(x, tidy = TRUE)
-    txt <- as.character(sc)
-    expect_true(all(c("library(dplyr)", "library(tidylog)") %in% txt))
-    expect_true(any(grepl("^adsl <- ", txt)))
-    expect_true(any(grepl("^# In a sasonr session: ", txt)))
-    env <- sasonr_tidy_log(run_script(sc))
-    for (nm in names(ref$work)) {
-      got <- dplyr::mutate(
-        tibble::as_tibble(env[[nm]]),
-        dplyr::across(dplyr::where(is.character), sasonr:::chr_rtrim)
-      )
-      expect_identical(got, dplyr::rename_with(ref$work[[nm]], tolower))
-    }
-  }
-})
-
 test_that("sasonr_tidy_log() sets the tidylog display only for the expression", {
   old <- options(tidylog.display = NULL)
   on.exit(options(old))
@@ -327,9 +307,9 @@ test_that("SAS comments become R comment lines above the step or the statement",
   }
 })
 
-test_that("comments are kept in the tidy form and in a trace", {
+test_that("comments are kept in a translation and in a trace", {
   a <- data.frame(x = c(1, 2))
-  txt <- as.character(sas_script(sas_translate(cm_prog, work = list(a = a)), tidy = TRUE))
+  txt <- as.character(sas_script(sas_translate(cm_prog, work = list(a = a))))
   expect_true(all(c("# derive", "# between the steps") %in% txt))
   expect_true(any(grepl("^ +# double it$", txt)))
   expect_true(any(grepl("^ +# scaled$", txt)))
@@ -349,44 +329,6 @@ test_that("a comment after the last step follows it; a statement without code pu
   expect_equal(txt[length(txt)], "# the end")
 })
 
-test_that("a tidy step reads earlier data sets as R variables in one pipeline", {
-  skip_if_not_installed("tidylog")
-  prog <- paste(
-    "data in; input g x; datalines;\n1 2\n2 3\n;\nrun;",
-    "data out; set in; y = x*2; run;",
-    "data out2; set out(keep = g y); if y > 4; run;",
-    sep = "\n"
-  )
-  ref <- sas_run(prog)
-  sc <- sas_script(ref, tidy = TRUE)
-  txt <- as.character(sc)
-  expect_false(any(grepl("sas_session|sas_data_step|^\\.df <- |sas_rt_note_read|\\.at = ", txt)))
-  # (laid out as air does: a pipeline that fits stays on one line)
-  expect_true("out <- `in` |> mutate(y = sas_mul(x, 2)) |> select(g, x, y)" %in% txt)
-  expect_true(all(
-    c("out2 <- out |>", "  sas_rt_ds(keep = c(\"g\", \"y\")) |>", "  select(g, y)") %in% txt
-  ))
-  env <- sasonr_tidy_log(run_script(sc))
-  for (nm in names(ref$work)) {
-    got <- dplyr::mutate(
-      tibble::as_tibble(env[[nm]]),
-      dplyr::across(dplyr::where(is.character), sasonr:::chr_rtrim)
-    )
-    expect_identical(got, ref$work[[nm]])
-  }
-})
-
-test_that("a tidy step after a session block reads the data sets the block returned", {
-  skip_if_not_installed("tidylog")
-  prog <- "data a; x = 1; put x=; run;\ndata b; set a; y = x + 1; run;"
-  ref <- sas_run(prog)
-  txt <- as.character(sas_script(ref, tidy = TRUE))
-  expect_true(any(grepl("^# In a sasonr session: the step writes to the log", txt)))
-  expect_true(any(startsWith(txt, "b <- a |> ")))
-  env <- run_script(sas_script(ref, tidy = TRUE))
-  expect_identical(tibble::as_tibble(env$b), ref$work$b)
-})
-
 test_that("a variable assigned before it is read starts without its missing value", {
   txt <- as.character(sas_script(sas_translate(
     "data a; x = 1; y = y + x; if x then z = 2; w = 3; w = w + 1; run;"
@@ -396,36 +338,6 @@ test_that("a variable assigned before it is read starts without its missing valu
   expect_false("          w = NA_real_," %in% txt)
   ref <- sas_run("data a; x = 1; y = y + x; if x then z = 2; w = 3; w = w + 1; run;")
   expect_identical(sas_work(run_script(sas_script(ref))$s), ref$work)
-})
-
-test_that("the tidy form keeps body comments where a pipeline was merged", {
-  a <- data.frame(x = c(1, 2))
-  prog <- "data b;\n  set a;\n  y = x;\n  /* double it */\n  z = y * 2;\nrun;"
-  txt <- as.character(sas_script(sas_translate(prog, work = list(a = a)), tidy = TRUE))
-  k <- match("    # double it", txt)
-  expect_false(is.na(k))
-  expect_match(txt[k + 1L], "^    z = ")
-  expect_true("b <- a |>" %in% txt)
-})
-
-test_that("a row-wise MERGE step runs in a session block that says why", {
-  prog <- "data a; k = 1; x = 1; run;\ndata b; k = 1; y = 2; run;\ndata c; merge a b; by k; retain x 5; run;"
-  txt <- as.character(sas_script(sas_translate(prog), tidy = TRUE))
-  expect_true("# In a sasonr session: a MERGE step (MERGE runs row by row, L3)" %in% txt)
-  expect_true(all(
-    c("a <- tibble::tibble(.rows = 1L) |>", "b <- tibble::tibble(.rows = 1L) |>") %in% txt
-  ))
-})
-
-test_that("a vectorised MERGE step is a pipeline of the tidy form", {
-  prog <- "data a; k = 1; x = 1; run;\ndata b; k = 1; y = 2; run;\ndata c; merge a b; by k; run;"
-  ref <- sas_run(prog)
-  sc <- sas_script(sas_translate(prog), tidy = TRUE)
-  txt <- as.character(sc)
-  expect_false(any(grepl("In a sasonr session", txt, fixed = TRUE)))
-  expect_true("c <- sas_rt_merge_input(" %in% txt)
-  env <- run_script(sc)
-  expect_identical(tibble::as_tibble(env$c), ref$work$c)
 })
 
 test_that("PROC FREQ and PROC TRANSPOSE become sas_proc_step() in the script", {
@@ -1186,5 +1098,139 @@ test_that("a script step without the program columns of its NOTE places fails lo
       .sas_src = sas_src(4L, places = c(4L, 0L, 0L, 0L), "data a; a = .; x = a + 1; run;")
     ),
     class = "sasonr_unsupported"
+  )
+})
+
+test_that("sas_script(tidy =) is removed and names log = \"none\"", {
+  tr <- sas_translate("data a; x = 1; run;")
+  expect_error(sas_script(tr, tidy = TRUE), 'log = "none"', class = "sasonr_error")
+  expect_error(sas_script(tr, tidy = FALSE), 'log = "none"', class = "sasonr_error")
+})
+
+test_that("log = \"none\" is the same code without the step NOTEs", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  ref <- sas_run(script_prog)
+  sas_txt <- as.character(sas_script(ref))
+  txt <- as.character(sas_script(ref, log = "none"))
+  expect_true("options(sasonr.step_notes = FALSE)" %in% txt)
+  expect_identical(
+    setdiff(txt, sas_txt),
+    c(
+      "# log = \"none\": the steps write no log NOTEs",
+      "options(sasonr.step_notes = FALSE)"
+    )
+  )
+  env <- run_script(sas_script(ref, log = "none"))
+  expect_identical(sas_work(env$s), ref$work)
+  expect_false(any(grepl("^NOTE: The data set", sas_log(env$s, echo = FALSE))))
+})
+
+test_that("a LIBNAME member is read through the session, never as an R symbol", {
+  dir <- withr::local_tempdir()
+  prog <- paste0(
+    "libname sd '",
+    dir,
+    "';\n",
+    "data sd.ex; x = 1; run;\n",
+    "data b; set sd.ex; y = x + 1; run;\n"
+  )
+  withr::local_dir(dir)
+  ref <- sas_run(prog)
+  txt <- as.character(sas_script(sas_translate(prog)))
+  expect_false(any(grepl("sd\\.ex *[|]>|<- *sd\\.ex\\b", txt)))
+  env <- run_script(sas_script(sas_translate(prog)))
+  expect_identical(sas_work(env$s), ref$work)
+})
+
+# D13: the steps a macro generates, translated in both forms
+mc_prog <- paste(
+  "%macro dt(v); &v._n = input(&v, yymmdd10.); %mend;",
+  "%macro mk(out); data &out; set a; z = 2; run; %mend;",
+  "data a; x = '2020-01-02'; run;",
+  "data b;",
+  "  set a;",
+  "  %dt(x)",
+  "  y = 1;",
+  "run;",
+  "%mk(c)",
+  sep = "\n"
+)
+
+script_body <- function(x) {
+  txt <- as.character(sas_script(x))
+  txt[-seq_len(match("library(sasonr)", txt) - 1L)]
+}
+
+test_that("a translation and a trace write the same script for macro-generated steps", {
+  ref <- sas_run(mc_prog)
+  expect_identical(script_body(ref), script_body(sas_translate(mc_prog)))
+  sc <- sas_script(ref)
+  verbs <- vapply(sc, `[[`, "", "verb")
+  expect_identical(sum(verbs == "data"), 3L)
+  txt <- as.character(sc)
+  expect_true("# macro call, SAS line 6: %dt(x)" %in% txt)
+  expect_true("# macro call, SAS line 9: %mk(c)" %in% txt)
+  env <- run_script(sc)
+  expect_identical(sas_work(env$s), ref$work)
+})
+
+test_that("a macro call that spans lines is written as one comment line", {
+  prog <- paste(
+    "%macro dt(v, w=); &v._n = input(&v, yymmdd10.); %mend;",
+    "data a; x = '2020-01-02'; run;",
+    "data b;",
+    "  set a;",
+    "  %dt(x,",
+    "      w = %str(1, 2))",
+    "run;",
+    sep = "\n"
+  )
+  txt <- as.character(sas_script(sas_run(prog)))
+  expect_true("# macro call, SAS line 5: %dt(x, w = %str(1, 2))" %in% txt)
+  expect_identical(sum(grepl("sas_deferred", txt)), 1L)
+})
+
+test_that("a trace keeps a step as SAS text when its macro call sets a global variable", {
+  prog <- paste(
+    "%let g = 0;",
+    "%macro dt(v); %let g = 1; &v._n = 1; %mend;",
+    "data b;",
+    "  %dt(x)",
+    "run;",
+    "data c; y = &g; run;",
+    sep = "\n"
+  )
+  ref <- sas_run(prog)
+  sc <- sas_script(ref)
+  expect_true(any(vapply(sc, function(n) any(n$sas_lines == 4L) && n$verb == "deferred", TRUE)))
+  env <- run_script(sc)
+  expect_identical(sas_work(env$s), ref$work)
+})
+
+test_that("a trace keeps a step with a macro statement on its lines as SAS text", {
+  prog <- "data b;\n  %let q = 2;\n  x = &q;\nrun;"
+  sc <- sas_script(sas_run(prog))
+  expect_identical(sc[[1]]$verb, "deferred")
+})
+
+test_that("the %PUT lines of a macro call inside a step come before the step", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  prog <- paste(
+    "%macro dt(v); %put calling dt; &v._n = 1; %mend;",
+    "data b;",
+    "  %dt(x)",
+    "run;",
+    sep = "\n"
+  )
+  s0 <- sas_session()
+  sas_run(prog, session = s0)
+  ref <- sas_run(prog)
+  sc <- sas_script(ref)
+  expect_identical(vapply(sc, `[[`, "", "verb")[-1], c("sas_macro_put", "data"))
+  env <- run_script(sc)
+  expect_identical(sas_work(env$s), ref$work)
+  expect_identical(
+    as.character(sas_log(env$s, echo = FALSE)),
+    as.character(sas_log(s0, echo = FALSE))
   )
 })

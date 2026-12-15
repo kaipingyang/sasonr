@@ -312,7 +312,21 @@ mv_let <- function(ses, name, value, how = "%LET") {
   }
   mac_auto_write(ses, name, how)
   e <- mv_find(ses, name) %||% mv_current(ses)
+  if (length(ses$frames) && identical(e, ses$globals)) {
+    mac_global_touch(ses)
+  }
   assign(name, value, envir = e)
+  invisible()
+}
+
+# A macro invocation changed the global symbol table (%LET of a global
+# variable, %GLOBAL, %SYMDEL inside a macro): the engine notes the program
+# line, so the trace keeps a step with that invocation on its lines as SAS
+# text (script_inner_macro()).
+mac_global_touch <- function(ses) {
+  if (is.function(ses$on_global_write)) {
+    ses$on_global_write()
+  }
   invisible()
 }
 

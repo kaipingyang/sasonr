@@ -611,6 +611,11 @@ new_engine <- function(session, level, execute) {
     engine_exec(eng, text, line)
   }
   ses$on_step_options <- function(text, line) engine_step_options(eng, text, line)
+  # the trace (script.R): the program lines where a macro invocation changed
+  # the global symbol table
+  ses$on_global_write <- if (execute) {
+    function() env_append_vec(eng, "macro_global_lines", ses$line %||% NA_integer_)
+  }
   # whether the steps run (%SYSFUNC(EXIST) reads WORK)
   ses$executes <- execute
   ses$on_dd_end <- function(line) engine_datasets_end(eng, line)

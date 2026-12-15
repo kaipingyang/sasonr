@@ -228,10 +228,8 @@ data u5; do i = 0.1 to 0.5 by 0.1; output; end; run;
   )
 })
 
-test_that("the tidy script keeps a running sum in the session", {
+test_that("the script keeps a running sum as collapse::fcumsum()", {
   tr <- sas_translate(paste0(lc_data, "data s; set a; by g; if first.g then t = 0; t + x; run;"))
-  txt <- as.character(sas_script(tr, tidy = TRUE))
-  expect_true(any(grepl("In a sasonr session: a sum statement", txt, fixed = TRUE)))
   expect_true(any(grepl("fcumsum", as.character(sas_script(tr)))))
 })
 
