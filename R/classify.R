@@ -313,6 +313,8 @@ classify_step <- function(an) {
   sc$l3 <- character()
   sc$l2 <- character()
   sc$sums <- list()
+  sc$const_assigns <- list()
+  sc$seq <- 0L
   sc$outputs <- list()
   sc$filters <- integer()
   # the conditions of the IF and SELECT statements around the statement
@@ -378,6 +380,7 @@ classify_step <- function(an) {
   }
 
   scan_stmt <- function(s, guarded, ti, direct, tail_i) {
+    sc$seq <- sc$seq + 1L
     switch(
       s$stmt,
       assign = {
@@ -385,6 +388,22 @@ classify_step <- function(an) {
           add3("array references")
         }
         check_expr(s$value, guarded)
+        # a constant assigned to a variable (a candidate reset of a sum
+        # statement's total), in statement order
+        if (s$target$node == "var" && s$value$node %in% c("num", "missing")) {
+          env_append(
+            sc,
+            "const_assigns",
+            list(
+              var = s$target$name,
+              idx = ti,
+              seq = sc$seq,
+              stmt = s,
+              conds = sc$conds,
+              in_loop = sc$in_loop
+            )
+          )
+        }
       },
       sum = {
         add2("sum statement (RETAIN + accumulate)")
@@ -394,6 +413,7 @@ classify_step <- function(an) {
           list(list(
             var = s$target$name,
             idx = ti,
+            seq = sc$seq,
             stmt = s,
             nested = guarded || !direct,
             conds = sc$conds
@@ -656,6 +676,34 @@ classify_step <- function(an) {
     reads_at[[v]] %||% integer()
   }
   sum_vars <- vapply(sc$sums, `[[`, character(1), "var")
+  # The one constant assignment to `v` that runs before the sum statement
+  # `entry` (in statement order, outside DO loops) under conditions on values
+  # of the current row only (no LAG/DIF, no carried variable), with a value
+  # that is a number other than -0; else NULL.
+  guarded_reset <- function(v, entry) {
+    ca <- Filter(function(a) identical(a$var, v), sc$const_assigns)
+    if (length(ca) != 1L) {
+      return(NULL)
+    }
+    a <- ca[[1L]]
+    if (a$seq >= entry$seq || isTRUE(a$in_loop) || a$idx > entry$idx) {
+      return(NULL)
+    }
+    val <- const_value(a$stmt$value)
+    if (!is.numeric(val) || is.na(val) || (val == 0 && 1 / val < 0)) {
+      return(NULL)
+    }
+    carried <- union(sum_vars, an$retain_stmt_vars)
+    row_only <- !any(vapply(
+      a$conds,
+      function(e) !is.null(e) && (has_lag_call(e) || any(expr_reads(e) %in% carried)),
+      NA
+    ))
+    if (!row_only) {
+      return(NULL)
+    }
+    list(idx = a$idx, value = val, stmt = a$stmt)
+  }
   for (v in unique(sum_vars)) {
     entries <- sc$sums[sum_vars == v]
     if (length(entries) > 1) {
@@ -671,8 +719,18 @@ classify_step <- function(an) {
       add3("several resets of a sum variable")
       next
     }
-    before <- setdiff(seq_len(k - 1L), reset)
-    assigned_elsewhere <- any(!assigned_in(v) %in% c(k, reset))
+    # otherwise a reset under conditions on the current row (`if c then
+    # v = 0;` before the sum statement, also in an earlier branch of its own
+    # IF): the total restarts at the constant on the rows where it runs
+    greset <- if (!length(reset)) guarded_reset(v, entries[[1]])
+    before <- setdiff(seq_len(k - 1L), c(reset, greset$idx))
+    assigned_elsewhere <- any(!assigned_in(v) %in% c(k, reset, greset$idx))
+    if (!is.null(greset) && greset$idx < k) {
+      rs_top <- stmts[[greset$idx]]
+      assigned_elsewhere <- assigned_elsewhere ||
+        sum(stmt_assigns(rs_top) == v) > 1L ||
+        sum(stmt_reads(rs_top) == v) > 1L
+    }
     read_before <- any(read_in(v) %in% before) ||
       v %in% expr_reads(entries[[1]]$stmt$value)
     from_input <- any(vapply(
@@ -693,8 +751,10 @@ classify_step <- function(an) {
     nested <- entries[[1]]$nested
     if (nested) {
       top <- stmts[[k]]
-      assigned_elsewhere <- assigned_elsewhere || sum(stmt_assigns(top) == v) > 1L
-      read_before <- read_before || sum(stmt_reads(top) == v) > 1L
+      own <- 1L + identical(greset$idx, k)
+      assigned_elsewhere <- assigned_elsewhere || sum(stmt_assigns(top) == v) > own
+      # (the targets count as reads: the sum statement's, the reset's)
+      read_before <- read_before || sum(stmt_reads(top) == v) > own
     }
     if (assigned_elsewhere || read_before || from_input || filtered_before) {
       add3(paste0("sum variable ", v, " is used outside the accumulate pattern"))
@@ -732,6 +792,15 @@ classify_step <- function(an) {
       next
     }
     plan <- list(init = init, reset_var = NULL, reset_value = NULL)
+    if (!is.null(greset)) {
+      if (is.na(init)) {
+        add3("sum statement with a missing start and a reset under conditions")
+        next
+      }
+      add2("sum statement with a reset under conditions on the current row")
+      plan$reset_stmt <- greset$stmt
+      plan$reset_value <- greset$value
+    }
     if (length(reset) == 1) {
       rs <- stmts[[reset]]
       if (is.null(an$by) || !sub("first.", "", rs$cond$name, fixed = TRUE) %in% an$by$vars) {

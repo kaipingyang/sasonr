@@ -73,6 +73,10 @@ dsir_cfg <- function(an, ir = FALSE) {
     has_by = !is.null(an$by),
     by_vars = as.character(by_vars),
     recur_names = as.character(names(an$recur_plan)),
+    sum_resets = as.character(names(Filter(
+      function(p) !is.null(p$reset_stmt),
+      an$sum_plan
+    ))),
     retain_vars = as.character(an$retain_stmt_vars)
   )
   r <- dsir_cfg_cpp(an$stmts, ctx, ir)

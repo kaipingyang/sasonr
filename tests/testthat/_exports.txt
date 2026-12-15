@@ -451,3 +451,4 @@ public sas_or
 public sas_pow
 public sas_sub
 public sas_true
+internal sas_rt_tarr

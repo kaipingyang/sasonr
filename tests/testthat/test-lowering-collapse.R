@@ -113,6 +113,51 @@ data s4; set a; by g; if first.g then t = .; t + x; run;
   expect_lowered("data s5; set a; by g; if first.g then t = 0; if t < 3 then t + x; run;", "L3")
 })
 
+test_that("a sum reset under conditions on the current row restarts the total", {
+  r <- expect_lowered(
+    "
+data r1; set a; by g; if y = 1 then t = 0; else if first.g then t + 1; u = t * 2; run;
+data r2; set a; retain t 10; if g = 2 then t = 5; t + x; w = t; run;
+data r3; set a; if y > 4 then t = 1; if h = 2 then t + x; run;
+",
+    c("L2", "L2", "L2")
+  )
+  expect_match(r$tr$steps[[3]]$code, "first = .rsm_t", fixed = TRUE)
+  expect_equal(r$work$r2$t[1:4], c(11, 11, 13, 8))
+  # the reset after the sum statement, a reset that reads the total, a reset
+  # to a missing value stay row by row
+  expect_lowered("data r4; set a; t + x; if y = 1 then t = 0; run;", "L3")
+  expect_lowered("data r5; set a; if t > 2 then t = 0; t + x; run;", "L3")
+  expect_lowered("data r6; set a; if y = 1 then t = .; t + x; run;", "L3")
+  # the first row starts at the RETAIN value unless the reset runs there
+  expect_identical(
+    sas_rt_sum_incr(c(1, 2, 3), 5, first = c(FALSE, TRUE, FALSE), init = 10),
+    c(11, 7, 3)
+  )
+  expect_error(
+    sas_rt_sum_incr(1, 5, first = FALSE, init = NA),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("a temporary array of constants is a look-up", {
+  r <- expect_lowered(
+    "
+data t1; set a; array b {3} _temporary_ (10 20 30); p = x / b{g} * 100; run;
+data t2; set a; array b {0:3} _temporary_ (1.5 2 3 4); if h = 2 then q = b{g}; run;
+",
+    c("L1", "L1")
+  )
+  expect_match(r$tr$steps[[2]]$code, "sas_rt_tarr(g, c(10, 20, 30), 1L)", fixed = TRUE)
+  # an assigned array, character values stay row by row
+  expect_lowered("data t3; set a; array b {3} _temporary_ (1 2 3); b{1} = x; z = b{g}; run;", "L3")
+  # a subscript out of range: the step runs row by row (where it fails)
+  expect_identical(sas_rt_tarr(c(2, 1), c(5, 6), 1L), c(6, 5))
+  expect_error(sas_rt_tarr(c(1, 3), c(5, 6), 1L), class = "sasonr_unsupported")
+  expect_error(sas_rt_tarr(c(1, NA), c(5, 6), 1L), class = "sasonr_unsupported")
+  expect_error(sas_rt_tarr(1.5, c(5, 6), 1L), class = "sasonr_unsupported")
+})
+
 test_that("a DOW loop is one row per BY group", {
   r <- expect_lowered(
     "

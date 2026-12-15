@@ -1,5 +1,15 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9039
+
+* Performance: more DATA steps run vectorised instead of row by row.
+  * A sum statement whose total is reset to a constant under a condition on
+    the current row, such as `if level = 0 then ord = 0; else if
+    first.soc then ord + 1;`. The reset must come before the sum statement.
+  * A one-dimensional numeric `_TEMPORARY_` array with a constant initial
+    value for each element that the step never assigns, such as
+    `pct = count / bign{trtn} * 100;`. A subscript out of range still stops
+    the step with an ERROR.
 * Breaking: `sas_session_add()` is renamed `sas_work_add()`, which pairs
   with the getter `sas_work()`. The arguments and the behaviour are the
   same; the old name is gone.

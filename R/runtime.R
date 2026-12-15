@@ -3028,6 +3028,9 @@ sas_rt_cumsum <- function(x, init, n, first = NULL) {
 #' @param n The number of rows (`x` is recycled to it).
 #' @param run NULL (the statement runs on every row) or a logical vector: the
 #'   rows where it runs (inside IF/SELECT); the other rows add nothing.
+#' @param init The accumulator before the first row when `first` is not set
+#'   there (a reset under conditions, `if c then v = 0;`): the RETAIN value
+#'   (not missing, not -0).
 #' @export
 #' @keywords internal
 sas_rt_sum_incr <- function(
@@ -3035,7 +3038,8 @@ sas_rt_sum_incr <- function(
   start,
   first = NULL,
   n = length(first %||% x),
-  run = NULL
+  run = NULL,
+  init = start
 ) {
   x <- rep_len(as.numeric(x), n)
   start <- as.numeric(start)
@@ -3072,9 +3076,42 @@ sas_rt_sum_incr <- function(
     abort_unsupported("a sum statement whose total starts at -0")
   }
   x[is.na(x) | skip] <- 0
-  starts <- if (is.null(first)) 1L else union(1L, which(as.logical(first)))
+  if (is.null(first)) {
+    x[1L] <- start + x[1L]
+    return(x)
+  }
+  first <- rep_len(as.logical(first), n)
+  init <- as.numeric(init)
+  if (!first[1L]) {
+    if (is.na(init) || (init == 0 && 1 / init < 0)) {
+      abort_unsupported("a sum statement whose total starts at a missing value or -0")
+    }
+    x[1L] <- init + x[1L]
+  }
+  starts <- which(first)
   x[starts] <- start + x[starts]
   x
+}
+
+#' A temporary array of constants as a look-up
+#'
+#' The values of the elements at subscripts `i` of a one-dimensional
+#' _TEMPORARY_ array with initial values `vals` and lower bound `lo` that the
+#' step never assigns. A subscript that is not a whole number within the
+#' bounds (also a missing one) is unsupported here: the engine re-runs the
+#' step row by row, which raises the out-of-range error where it occurs.
+#' @param i The subscripts (numeric).
+#' @param vals The initial values of the elements.
+#' @param lo The lower bound of the array.
+#' @export
+#' @keywords internal
+sas_rt_tarr <- function(i, vals, lo) {
+  k <- as.numeric(i) - lo + 1
+  ok <- !is.na(k) & k == trunc(k) & k >= 1 & k <= length(vals)
+  if (!all(ok)) {
+    abort_unsupported("an array subscript out of range in vectorised code")
+  }
+  vals[k]
 }
 
 #' Run numbers of a FIRST. flag (the groups of collapse::fcumsum())

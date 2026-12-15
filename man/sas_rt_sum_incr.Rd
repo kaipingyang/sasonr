@@ -4,7 +4,14 @@
 \alias{sas_rt_sum_incr}
 \title{Increments of a sum statement for collapse::fcumsum()}
 \usage{
-sas_rt_sum_incr(x, start, first = NULL, n = length(first \%||\% x), run = NULL)
+sas_rt_sum_incr(
+  x,
+  start,
+  first = NULL,
+  n = length(first \%||\% x),
+  run = NULL,
+  init = start
+)
 }
 \arguments{
 \item{x}{The values added (numeric, as long as the data).}
@@ -17,6 +24,10 @@ sas_rt_sum_incr(x, start, first = NULL, n = length(first \%||\% x), run = NULL)
 
 \item{run}{NULL (the statement runs on every row) or a logical vector: the
 rows where it runs (inside IF/SELECT); the other rows add nothing.}
+
+\item{init}{The accumulator before the first row when \code{first} is not set
+there (a reset under conditions, \verb{if c then v = 0;}): the RETAIN value
+(not missing, not -0).}
 }
 \description{
 \code{collapse::fcumsum(sas_rt_sum_incr(x, start, first), g = sas_rt_runs(first))}
