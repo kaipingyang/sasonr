@@ -1180,7 +1180,7 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
     rlang::abort(
       c(
         "`tidy` was removed from `sas_script()`: there is one code form.",
-        i = "Use `log = \"none\"` for a script without the SAS log."
+        i = "Use `log = \"none\"` for a script without log output."
       ),
       class = "sasonr_error"
     )

@@ -4,11 +4,11 @@
 sas_wording_allowed <- data.frame(
   text = c(
     "(SAS line ",
+    "SAS line ",
     "as a SAS-supplied format",
     "Option value for SAS option LINESIZE",
     "the SAS 9.4 inventory",
     "of the SAS program",
-    "# SAS character values",
     "The SAS text must be",
     "the SAS position of the statement",
     "no SAS statements were generated",
@@ -19,11 +19,11 @@ sas_wording_allowed <- data.frame(
   ),
   reason = c(
     "the line of the user's SAS program (messages, generated-code headers)",
+    "the line of the user's SAS program (comment naming a macro call in a script)",
     "the built-in formats of the SAS language, named in ERROR 48-59 of the program",
     "a system option of the SAS language, named in ERROR 18-12 of the program",
     "SAS 9.4 as the language version",
     "the user's SAS program (header of a script written by sas_script())",
-    "comment in a script: the data set keeps the attributes of character values in the program",
     "the SAS program text given to sas_script() (an argument error)",
     "the line and column of the statement in the user's SAS program",
     "statements of the SAS language, which CALL EXECUTE generates (a NOTE of the program)",
