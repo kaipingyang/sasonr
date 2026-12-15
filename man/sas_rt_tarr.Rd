@@ -16,8 +16,10 @@ sas_rt_tarr(i, vals, lo)
 \description{
 The values of the elements at subscripts \code{i} of a one-dimensional
 \emph{TEMPORARY} array with initial values \code{vals} and lower bound \code{lo} that the
-step never assigns. A subscript that is not a whole number within the
-bounds (also a missing one) is unsupported here: the engine re-runs the
-step row by row, which raises the out-of-range error where it occurs.
+step never assigns. A subscript that is not a whole number is truncated
+toward zero (as everywhere in SAS arrays). A subscript outside the bounds
+after truncation (also a missing one) is unsupported here: the engine
+re-runs the step row by row, which raises the out-of-range error where it
+occurs.
 }
 \keyword{internal}

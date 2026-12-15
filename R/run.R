@@ -733,6 +733,12 @@ engine_exec_steps <- function(eng, text, line) {
   }
   for (k in seq_along(prog$steps)) {
     step <- prog$steps[[k]]
+    # options(sasonr.timing = TRUE): a row of the timing table per step
+    # (timing.R; NULL when the option is off)
+    tm <- eng$timing
+    if (!is.null(tm) && step$type %in% c("data", "proc", "sql")) {
+      timing_open(tm, step)
+    }
     # the DuckDB registrations of the WORK members the last step replaced or
     # deleted are released (sql_duck.R); a PROC SQL statement releases those
     # of the members it replaces or drops itself (sql_store(), DROP)
@@ -1021,12 +1027,18 @@ engine_exec_steps <- function(eng, text, line) {
       if (eng$execute) {
         engine_sql(eng, step$stmt)
       }
+      if (!is.null(tm)) {
+        timing_mark(tm, "log")
+      }
       next
     }
     # the members of permanent libraries the step reads (library.R)
     eng$meta_before <- NULL
     if (step$type %in% c("data", "proc")) {
       lib_prepare(eng, step)
+      if (!is.null(tm)) {
+        timing_mark(tm, "read")
+      }
     }
     # syntax-check mode: PROC CONTENTS runs on (OUT= with 0 observations below)
     if (isTRUE(eng$syntax_check)) {
@@ -1059,6 +1071,9 @@ engine_exec_steps <- function(eng, text, line) {
         rt_reset(rt)
         log_boundary(eng)
         engine_copy(eng, step)
+        if (!is.null(tm)) {
+          timing_mark(tm, "execute")
+        }
       }
       next
     }
@@ -1087,6 +1102,9 @@ engine_exec_steps <- function(eng, text, line) {
         datasets_modify_split(eng, step)
         log_boundary(eng)
         found <- engine_datasets(eng, step)
+        if (!is.null(tm)) {
+          timing_mark(tm, "execute")
+        }
         # SYSINFO after a RUN group of PROC DATASETS (not PROC APPEND or DELETE)
         if (found && is.null(step$origin)) mac_set_sysinfo(eng$session$macro, "0")
       }
@@ -1170,6 +1188,9 @@ engine_exec_steps <- function(eng, text, line) {
     if (!eng$execute) {
       next
     }
+    if (!is.null(tm)) {
+      timing_mark(tm, "translate")
+    }
     if (step$type == "proc" && step$name == "format") {
       log_format_output(eng, step$defs)
     }
@@ -1248,12 +1269,22 @@ engine_exec_steps <- function(eng, text, line) {
       # NOTEs that are not data errors (e.g. INPUT going to a new line)
       if (length(rt$notes) > 0 && isTRUE(eng$session$options$notes)) log_buffer_add(env, rt$notes)
     }
+    if (!is.null(tm)) {
+      timing_mark(tm, "execute")
+      if (step$type == "data") timing_level(tm, tr$level)
+    }
     # the end of the step (step_layer.R): the merge of a procedure result,
     # the end-of-step log, the listing, the destinations, SYSERR
     step_finish(eng, step, tr, env, sc_empty)
+    if (!is.null(tm)) {
+      timing_mark(tm, "log")
+    }
     # the members of permanent libraries the step wrote (a member that
     # existed before a stopped step is kept, step_finish_kept())
     lib_flush(eng)
+    if (!is.null(tm)) {
+      timing_mark(tm, "write")
+    }
     eng$meta_before <- NULL
     eng$data_before <- NULL
     # the procedure form re-run from its SAS text: its function must have
@@ -2486,6 +2517,28 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #'   the parts ([sasonr_print]). The result keeps its laid-out translation in an
 #'   environment, so `identical()` of two results is `FALSE`: compare their
 #'   `$work` and `$log` instead.
+#' @section Timing:
+#' With `options(sasonr.timing = TRUE)` the result also has `$timing`, a
+#' tibble with one row per step (a DATA step, a PROC step, or one statement
+#' of PROC SQL) and a last row `"(end of run)"`. Its columns:
+#'
+#' | Column | Content |
+#' |---|---|
+#' | `step` | row number |
+#' | `line` | SAS line where the step starts |
+#' | `kind` | `"DATA"`, `"PROC SORT"`, `"PROC SQL CREATE_TABLE"` ... |
+#' | `level` | `"L1"`, `"L2"` or `"L3"` for a DATA step, `"PROC"`, `"SQL"` |
+#' | `translate` | macro processing, parsing and translating the step, and the global statements before it |
+#' | `read` | reading the members of permanent libraries (`LIBNAME`) the step reads |
+#' | `execute` | running the step (for PROC SQL: building and running its query) |
+#' | `write` | writing the members of permanent libraries the step wrote |
+#' | `log` | the log messages, the listing and the other end-of-step work |
+#' | `total` | the sum of the five times |
+#'
+#' Times are elapsed seconds. The rows add up to the time of the whole
+#' run. A member that a step reads again is read from memory, so its
+#' `read` time is about zero. When the option is off (the default) sasonr
+#' measures nothing and the result has no `$timing`.
 #' @examples
 #' res <- sas_run(
 #'   "
@@ -2503,6 +2556,15 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #' )
 #' res$work$class
 #' cat(sas_listing(res), sep = "\n")
+#'
+#' # the time of each step
+#' old <- options(sasonr.timing = TRUE)
+#' res <- sas_run(
+#'   "data a; do i = 1 to 3; output; end; run;
+#' proc sort data=a; by descending i; run;"
+#' )
+#' res$timing
+#' options(old)
 #' @export
 sas_run <- function(
   code,
@@ -2511,6 +2573,8 @@ sas_run <- function(
   on_error = getOption("sasonr.on_error", c("sas", "abort")),
   session = NULL
 ) {
+  # options(sasonr.timing = TRUE): the time of each step (timing.R)
+  timing <- timing_new()
   level <- rlang::arg_match(level)
   on_error <- rlang::arg_match(on_error, c("sas", "abort"))
   if (is.null(session)) {
@@ -2531,6 +2595,7 @@ sas_run <- function(
   eng$on_error <- on_error
   eng$status <- "ok"
   eng$inputs <- tolower(names(work))
+  eng$timing <- timing
   # bind the session for the generated code and the run-time helpers (the
   # restore is registered first: an interrupt in between leaves nothing bound)
   old <- .active$session
@@ -2553,7 +2618,11 @@ sas_run <- function(
     engine_program(eng, code)
   }
   log_approx_close(eng)
-  engine_result(eng)
+  res <- engine_result(eng)
+  if (!is.null(timing)) {
+    res[["timing"]] <- timing_table(timing)
+  }
+  res
 }
 
 macro_error_unsupported <- function(e) {

@@ -14,6 +14,11 @@
     reference. Other messages still stop the paging with an error.
 * `PROC PRINT`: the ERROR for a `VAR` or `BY` variable that does not exist
   ends with a period, "ERROR: Variable X not found."
+* New option `sasonr.timing`: with `options(sasonr.timing = TRUE)` the
+  result of `sas_run()` has `$timing`, the time of each step split into
+  translating, reading library members, running the step, writing library
+  members and the log. The option is off by default; then nothing is
+  measured.
 
 ## sasonr 0.1.1.9039
 

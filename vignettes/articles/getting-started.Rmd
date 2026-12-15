@@ -146,6 +146,28 @@ sas_log(sas_run(code3), echo = FALSE)
 `echo = FALSE` leaves the program lines out: the log shows only the
 messages and the PUT output.
 
+## Time each step
+
+Set `options(sasonr.timing = TRUE)` to see where a run spends its time.
+The result then has `$timing`, with one row per step:
+
+- `translate`: the macro processor, parsing and translating the step.
+- `read`: reading `.sas7bdat` members of the libraries the step reads.
+- `execute`: running the step.
+- `write`: writing the library members the step creates.
+- `log`: the log messages, the listing and the other end-of-step work.
+
+The last row, `(end of run)`, is the time from the last step to the
+result. The rows add up to the time of the whole run. The option is off by
+default; then sasonr measures nothing.
+
+```{r}
+old <- options(sasonr.timing = TRUE)
+res <- sas_run(code2)
+res$timing[c("kind", "level", "translate", "execute", "log", "total")]
+options(old)
+```
+
 ## Unsupported features fail loudly
 
 sasonr never guesses. A feature it does not support stops the program with
