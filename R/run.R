@@ -2631,11 +2631,7 @@ engine_flush <- function(eng) {
   }
   eng$flushed <- TRUE
   s <- eng$session
-  # the page data of a submission that did not reach log_page_finish() (the
-  # line count of the session log is not known after it)
-  if (is.null(eng$program$page)) {
-    eng$program$page <- log_page_data(eng)
-  }
+  log_page_flush(eng)
   log_flush(eng)
   # appended in place (c() copied the whole listing per submission)
   env_append_vec(s, "listing", as.character(eng$listing))

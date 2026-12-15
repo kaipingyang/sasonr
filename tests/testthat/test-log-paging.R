@@ -335,6 +335,8 @@ test_that("the step verbs of a session go on counting the log lines", {
   got <- session_log(verbs)
   expect_gt(sum(startsWith(ref, "\f")), 1L)
   expect_equal(unnumbered(got), unnumbered(ref))
+  # a global statement: a submission with no line but its echo
+  expect_no_error(sas_title(verbs, "", .sas_src = sas_src(1L, "title;")))
 })
 
 test_that("a submission whose log lines are not known stops the paging that needs them", {

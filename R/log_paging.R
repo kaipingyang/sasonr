@@ -54,20 +54,25 @@ log_page_data <- function(eng) {
 # known runs only when it surely stays on its page.
 log_page_finish <- function(eng) {
   eng$page_done <- TRUE
+  s <- eng$session
   pg <- log_page_data(eng)
-  eng$program$page <- pg
+  # (only a session of the user has later submissions that count on it)
+  if (isTRUE(s$user)) {
+    eng$program$page <- pg
+  }
   if (is.null(log_page_plan(pg))) {
     # PAGESIZE=MAX all along: counted when a later submission needs it
     return(invisible())
   }
-  s <- eng$session
   sub <- length(s$log_programs) + 1L
   carry <- log_page_carry(s, sub - 1L)
   plan <- log_page_plan(pg, carry$count)
   # the page header after a full last page belongs to the end of the
   # session: a session of the user goes on (its next submission starts with
   # that header)
-  plan$trail <- !isTRUE(s$user)
+  if (isTRUE(s$user)) {
+    plan$trail <- FALSE
+  }
   p <- log_program_record(eng, sub)
   e <- log_result_events(eng)
   why <- plan$why %||% carry$why
@@ -95,6 +100,16 @@ log_page_finish <- function(eng) {
       why,
       ")"
     ))
+  }
+  invisible()
+}
+
+# The end of a submission in a session of the user that did not reach
+# log_page_finish() (an R error): its page data says so (the line count of
+# the session log is not known after it).
+log_page_flush <- function(eng) {
+  if (isTRUE(eng$session$user) && is.null(eng$program$page)) {
+    eng$program$page <- log_page_data(eng)
   }
   invisible()
 }
@@ -424,7 +439,7 @@ log_page_unknown <- function(items, p, sql_quit = log_page_sql_quits(list())) {
   ) {
     return("a WARNING whose place in the log is not modelled")
   }
-  txt <- unlist(lapply(items[type != "src"], `[[`, "lines"))
+  txt <- as.character(unlist(lapply(items[type != "src"], `[[`, "lines")))
   # a NOTE that names sasonr (a pattern, not a message of the catalogue)
   if (any(grepl("^NOTE: sasonr\\b", txt) | startsWith(txt, "NOTE: Writing HTML"))) {
     return("a NOTE whose text is sasonr's own")
