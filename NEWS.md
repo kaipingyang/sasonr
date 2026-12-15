@@ -5,7 +5,8 @@
   paged. Such logs used to stop with an error.
   * A PROC step stopped by an ERROR writes no blank line after its timing
     lines. The log shows two blank lines before the first line of the next
-    step instead.
+    step instead, also when that step comes in a later submission of the
+    session.
   * A DATA step whose text does not parse counts as a step of its own.
   * The ERRORs and WARNINGs whose place in the log is known: a data set or
     variable that does not exist, the numbered syntax ERRORs 22, 76 and 200,

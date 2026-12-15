@@ -589,23 +589,31 @@ test_that("an ERROR whose place in the log is not modelled fails loud", {
   )
 })
 
-test_that("a session submission that ends with a stopped PROC step stops the paging after it", {
+test_that("a stopped PROC step at the end of a session submission: the next step gets the blank lines", {
   withr::local_options(
     sasonr.center = FALSE,
     sasonr.step_notes = TRUE,
     sasonr.log_start_lines = 24L
   )
-  s <- sas_session()
-  on.exit(sas_session_close(s), add = TRUE)
-  sas_run(
-    "options nodate nonumber ps=60 ls=132;\ndata a; x = 1; run;\nproc sort data=nosuch; by x; run;",
-    session = s,
-    on_error = "sas"
+  parts <- c(
+    "options nodate nonumber ps=20 ls=132;\ndata a; x = 1; run;\nproc print data=nosuch; run;",
+    "%put between;",
+    "data b; x = 2; run;\nproc print data=nosuch2; run;",
+    paste(rep("data c; x = 3; run;", 8), collapse = "\n")
   )
-  long <- paste(rep("data _null_; x = 1; run;", 20), collapse = "\n")
-  expect_error(
-    sas_run(long, session = s, on_error = "sas"),
-    "not all known",
-    class = "sasonr_unsupported"
-  )
+  one <- sas_session()
+  on.exit(sas_session_close(one), add = TRUE)
+  sas_run(paste(parts, collapse = "\n"), session = one, on_error = "sas")
+  ref <- session_log(one)
+  several <- sas_session()
+  on.exit(sas_session_close(several), add = TRUE)
+  for (p in parts) {
+    sas_run(p, session = several, on_error = "sas")
+  }
+  got <- session_log(several)
+  expect_gt(sum(startsWith(ref, "\f")), 2L)
+  expect_equal(which(startsWith(got, "\f")), which(startsWith(ref, "\f")))
+  expect_equal(unnumbered(got), unnumbered(ref))
+  k <- which(unnumbered(got) == "data b; x = 2; run;")
+  expect_equal(got[k - 2:1], c("", ""))
 })

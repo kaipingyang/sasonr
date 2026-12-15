@@ -755,6 +755,10 @@ log_program_record <- function(eng, sub) {
   p$session <- if (isTRUE(eng$session$user)) eng$session$id
   p$submission <- sub
   p$macro_lines <- macro_lines_get(eng$session$macro)
+  # the submission before this one in the session ended with a PROC step
+  # stopped by an ERROR: the two blank lines before the next step's echo come
+  # before this submission's first step (log_stopped_gaps())
+  p$gap_first <- isTRUE(eng$session$stopped_tail)
   p
 }
 
@@ -765,8 +769,34 @@ log_flush <- function(eng) {
   sub <- length(s$log_programs) + 1L
   env_append_vec(s, "events", lapply(eng$events, function(ev) c(ev, list(sub = sub))))
   env_append_vec(s, "event_ends", length(s$events))
-  env_append(s, "log_programs", log_program_record(eng, sub))
+  rec <- log_program_record(eng, sub)
+  env_append(s, "log_programs", rec)
+  # (a submission without a step keeps the state for the next one)
+  st <- rec$steps
+  if (is.data.frame(st) && nrow(st)) {
+    s$stopped_tail <- log_ends_stopped(eng, st)
+  }
   invisible()
+}
+
+# Whether the last step of the submission of `eng` (its steps `st`) is a PROC
+# step that an ERROR stopped (log_stopped_procs()).
+log_ends_stopped <- function(eng, st) {
+  last <- st[nrow(st), ]
+  if (!startsWith(last$label, "PROC ")) {
+    return(FALSE)
+  }
+  for (ev in eng$events) {
+    if (
+      identical(ev$step, last$step) &&
+        identical(ev$kind, "note") &&
+        length(ev$text) &&
+        grepl(log_stopped_note, ev$text[1L])
+    ) {
+      return(TRUE)
+    }
+  }
+  FALSE
 }
 
 # The events of submission `n` of session `s` (a list, as `s$events`).

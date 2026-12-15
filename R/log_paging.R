@@ -180,7 +180,14 @@ log_page_count_plan <- function(pg, start) {
   if (!all(notes) || !isTRUE(pg$step_notes)) {
     return(list(ps = Inf, why = "OPTIONS NONOTES or sasonr.step_notes = FALSE"))
   }
-  list(ps = Inf, from = 0L, start = start, sql_quit = pg$sql_quit, listing = pg$listing)
+  list(
+    ps = Inf,
+    from = 0L,
+    start = start,
+    sql_quit = pg$sql_quit,
+    listing = pg$listing,
+    user = isTRUE(pg$user)
+  )
 }
 
 # The lines of the first log page before the program (its page header
@@ -354,7 +361,8 @@ log_page_plan <- function(pg, start = 0L) {
     from = if (k == 1L) 0L else opts[[k - 1L]]$line,
     start = as.integer(start),
     sql_quit = pg$sql_quit,
-    listing = pg$listing
+    listing = pg$listing,
+    user = isTRUE(pg$user)
   )
 }
 
@@ -384,14 +392,6 @@ log_page_reason <- function(p, pg, items) {
   lines <- unlist(lapply(items[type != "src"], `[[`, "lines"))
   if (any(nchar(lines) > ls)) {
     return(paste0("a line longer than LINESIZE=", ls))
-  }
-  # the blank lines that a PROC step stopped by an ERROR leaves for the next
-  # step (log_stopped_gaps()) fall into the next submission of a session
-  st <- p$steps
-  if (isTRUE(pg$user) && is.data.frame(st) && nrow(st)) {
-    if (st$step[nrow(st)] %in% log_stopped_procs(items, st)) {
-      return("a submission that ends with a PROC step stopped by an ERROR")
-    }
   }
   bad_sql <- setdiff(pg$sql_kinds, log_page_sql_kinds)
   if (length(bad_sql)) {
@@ -655,9 +655,12 @@ log_page_items <- function(items, plan, steps) {
   ends_at <- split(seq_along(run_steps), paste(anchors[, 1L], anchors[, 2L]))
   # a PROC step stopped by an ERROR: no blank line after its timing block
   # (two blank lines before the next step's echo, log_stopped_gaps(); one at
-  # the end of the log when no step follows)
+  # the end of the log when no step follows; in a session of the user the
+  # next step may come in a later submission)
   stopped <- log_stopped_procs(items, steps)
-  tail_blank <- length(run_steps) > 0L && run_steps[length(run_steps)] %in% stopped
+  tail_blank <- !isTRUE(plan$user) &&
+    length(run_steps) > 0L &&
+    run_steps[length(run_steps)] %in% stopped
   header <- function(extra = 0L) c("\fThe sasonr System", "", rep("", extra))
   out <- vector("list", 4L * length(items) + 2L * length(run_steps) + 1L)
   n <- 0L

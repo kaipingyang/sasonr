@@ -304,7 +304,11 @@ log_sub_items <- function(e, p, sub, echo) {
     }
     echo_to(length(lines), if (length(kind)) estep[length(kind)] else 0L)
   }
-  if (length(lines)) log_stopped_gaps(acc$items, st, sub) else acc$items
+  if (length(lines)) {
+    log_stopped_gaps(acc$items, st, sub, first = isTRUE(p$gap_first))
+  } else {
+    acc$items
+  }
 }
 
 # The two blank lines that the batch log writes before the echo of the first
@@ -312,14 +316,19 @@ log_sub_items <- function(e, p, sub, echo) {
 # the timing block of such a step has no blank line after it).  `items`: the
 # items with the echo; `st`: the steps of the program.  The blank lines are an
 # item of type "echo" marked `gap` (log_page_anchors() passes over it).  A
-# step that does not start a line of the echo gets none.
-log_stopped_gaps <- function(items, st, sub) {
-  stopped <- log_stopped_procs(items, st)
-  if (!length(stopped)) {
+# step that does not start a line of the echo gets none.  `first`: the
+# submission before this one in the session ended with such a step, so the
+# first step here gets the blank lines too.
+log_stopped_gaps <- function(items, st, sub, first = FALSE) {
+  if (!is.data.frame(st) || !nrow(st)) {
     return(items)
   }
+  stopped <- log_stopped_procs(items, st)
   k <- match(stopped, st$step) + 1L
-  k <- k[k <= nrow(st)]
+  k <- c(if (first) 1L, k[k <= nrow(st)])
+  if (!length(k)) {
+    return(items)
+  }
   # the first line of each such step, its step; one pass over the items
   at <- st$line[k]
   out <- vector("list", length(items) + 2L * length(k))

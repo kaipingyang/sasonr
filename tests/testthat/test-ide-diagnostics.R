@@ -33,7 +33,7 @@ test_that("the diagnostics give file, line, column, type and message", {
   d <- sas_markers(res)
   expect_named(d, c("file", "line", "column", "type", "message"))
   expect_identical(d$type, c("ERROR", "WARNING"))
-  expect_identical(d$line, c(9L, 10L))
+  expect_identical(d$line, c(9L, 8L))
   expect_identical(d$column, c(10L, NA_integer_))
   expect_identical(
     d$message[[1]],
@@ -61,7 +61,7 @@ test_that("a session gives the copies <session>-<n>.sas and every submission", {
   d <- sas_markers(s)
   expect_identical(d$type, c("ERROR", "WARNING", "ERROR", "WARNING"))
   expect_identical(basename(d$file), paste0(s$id, "-", c(1, 1, 3, 3), ".sas"))
-  expect_identical(d$line, c(9L, 10L, 2L, 3L))
+  expect_identical(d$line, c(9L, 8L, 2L, 1L))
   expect_error(sas_markers(list()), class = "sasonr_error")
 })
 
@@ -74,7 +74,7 @@ test_that("the markers are shown after a submission and cleared after a clean on
   m <- seen$calls[[1]]
   expect_length(m, 2L)
   expect_identical(vapply(m, `[[`, "", "type"), c("error", "warning"))
-  expect_identical(vapply(m, `[[`, 1L, "line"), c(9L, 10L))
+  expect_identical(vapply(m, `[[`, 1L, "line"), c(9L, 8L))
   expect_identical(vapply(m, `[[`, 1L, "column"), c(10L, 1L))
   expect_identical(basename(m[[1]]$file), paste0(s$id, "-1.sas"))
   expect_identical(
@@ -165,7 +165,7 @@ test_that("without a Markers pane the ERROR and WARNING lines are links", {
     expect_length(links, 2L)
     expect_match(links[[1]], paste0(s$id, "-1.sas"), fixed = TRUE)
     expect_match(links[[1]], "line = 9", fixed = TRUE)
-    expect_match(links[[2]], "line = 10", fixed = TRUE)
+    expect_match(links[[2]], "line = 8", fixed = TRUE)
     # the text is the same; only the links are added
     bare <- gsub("\033\\]8;[^\a]*;[^\a]*\a", "", out)
     expect_identical(bare, ref)

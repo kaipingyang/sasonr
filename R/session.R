@@ -74,6 +74,10 @@ SasSession <- R6::R6Class(
     # counted submission, list(sub, count) (and `why` when it is an estimate),
     # or NULL before the first (log_paging.R).
     page_carry = NULL,
+    # stopped_tail: the last submission with a step ended with a PROC step
+    # stopped by an ERROR (log_ends_stopped(); the next step's echo starts
+    # with two blank lines, log_stopped_gaps()).
+    stopped_tail = FALSE,
     # printed_pages: the pages the running procedure step printed so far,
     # list(proc, from, to, eng, step), or NULL (log_printed_add()); kept in
     # the session because a PROC SQL step of a script may span several
