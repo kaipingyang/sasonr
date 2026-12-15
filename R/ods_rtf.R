@@ -409,7 +409,20 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
     }
     for (tb in o$tables) {
       tpl <- attr(tb, "template", exact = TRUE)
-      if (!tpl %in% c("base.print", "base.tabulate")) {
+      if (identical(tpl, "base.report")) {
+        if (
+          bodytitle ||
+            center ||
+            !isTRUE(o$nocenter) ||
+            k > 0L ||
+            !is.null(attr(tb, "by", exact = TRUE))
+        ) {
+          abort_unsupported(paste0(
+            "ODS RTF output of PROC REPORT other than one table under NOCENTER ",
+            "without BODYTITLE and BY groups"
+          ))
+        }
+      } else if (!tpl %in% c("base.print", "base.tabulate")) {
         abort_unsupported(paste0("the ODS RTF output of PROC ", toupper(o$proc)))
       }
       by <- attr(tb, "by", exact = TRUE)
@@ -470,7 +483,9 @@ rtf_write_document <- function(outputs, file, bodytitle = FALSE) {
       if (k > 0L) {
         body <- c(body, rtf_bookmark(k))
       }
-      rows <- if (identical(tpl, "base.tabulate")) {
+      rows <- if (identical(tpl, "base.report")) {
+        rtf_report_table(layout_report(tb, "rtf"), style)
+      } else if (identical(tpl, "base.tabulate")) {
         rtf_tabulate_table(layout_tabulate(tb, "rtf"), rtf_widths_override(tb), style)
       } else {
         rtf_print_table(

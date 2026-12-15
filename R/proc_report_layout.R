@@ -97,10 +97,13 @@ report_flow_lines <- function(x, w, split, line) {
   out
 }
 
-# `dest`: only "listing" in R1.
+# `dest`: "listing" or "rtf" (layout_report_rtf(), proc_report_rtf.R).
 layout_report <- function(tb, dest = "listing") {
+  if (identical(dest, "rtf")) {
+    return(layout_report_rtf(tb))
+  }
   if (!identical(dest, "listing")) {
-    abort_unsupported("PROC REPORT output to a destination other than LISTING")
+    abort_unsupported("PROC REPORT output to a destination other than LISTING and RTF")
   }
   a <- attr(tb, "report", exact = TRUE)
   shown <- which(!vapply(a$items, function(it) it$noprint, NA))

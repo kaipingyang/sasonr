@@ -31,7 +31,7 @@
 # `styles`; the column `style` of `cells` holds an index into it (NA = no
 # override).
 
-render_parts <- c("head", "rowhead", "body", "summary", "box", "line")
+render_parts <- c("head", "rowhead", "body", "summary", "box", "line", "text")
 render_just <- c("l", "c", "r", "d")
 render_valign <- c("t", "m", "b")
 render_types <- c("num", "char")
