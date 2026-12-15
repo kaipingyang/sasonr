@@ -12,6 +12,10 @@ dsir_cfg_cpp <- function(stmts, ctx, want_ir) {
   .Call(`_sasonr_dsir_cfg_cpp`, stmts, ctx, want_ir)
 }
 
+chr_rtrim_cpp <- function(x) {
+  .Call(`_sasonr_chr_rtrim_cpp`, x)
+}
+
 lex_cpp <- function(text, first_line, lossless) {
   .Call(`_sasonr_lex_cpp`, text, first_line, lossless)
 }
