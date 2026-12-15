@@ -304,7 +304,51 @@ log_sub_items <- function(e, p, sub, echo) {
     }
     echo_to(length(lines), if (length(kind)) estep[length(kind)] else 0L)
   }
-  acc$items
+  if (length(lines)) log_stopped_gaps(acc$items, st, sub) else acc$items
+}
+
+# The two blank lines that the batch log writes before the echo of the first
+# line of the step after a PROC step stopped by an ERROR (log_stopped_procs();
+# the timing block of such a step has no blank line after it).  `items`: the
+# items with the echo; `st`: the steps of the program.  The blank lines are an
+# item of type "echo" marked `gap` (log_page_anchors() passes over it).  A
+# step that does not start a line of the echo gets none.
+log_stopped_gaps <- function(items, st, sub) {
+  stopped <- log_stopped_procs(items, st)
+  if (!length(stopped)) {
+    return(items)
+  }
+  k <- match(stopped, st$step) + 1L
+  k <- k[k <= nrow(st)]
+  # the first line of each such step, its step; one pass over the items
+  at <- st$line[k]
+  out <- vector("list", length(items) + 2L * length(k))
+  n <- 0L
+  put <- function(x) {
+    n <<- n + 1L
+    out[[n]] <<- x
+  }
+  for (it in items) {
+    num <- if (it$type == "src" && length(at)) {
+      suppressWarnings(as.integer(sub("^(\\d+) .*$", "\\1", it$lines)))
+    }
+    i <- if (length(num)) which(num %in% at)[1L] else NA_integer_
+    if (is.na(i)) {
+      put(it)
+      next
+    }
+    r <- k[match(num[i], st$line[k])]
+    at <- at[at != num[i]]
+    if (i > 1L) {
+      head <- it
+      head$lines <- it$lines[seq_len(i - 1L)]
+      put(head)
+    }
+    put(list(type = "echo", step = st$step[r], sub = sub, lines = c("", ""), gap = TRUE))
+    it$lines <- it$lines[i:length(it$lines)]
+    put(it)
+  }
+  out[seq_len(n)]
 }
 
 # The step's lines end on the line of its last numbered ERRORs (`items` so

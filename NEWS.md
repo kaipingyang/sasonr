@@ -8,6 +8,19 @@
   the IDE addins, the step verbs such as `sas_proc_step()`). A page header
   can fall anywhere in a later submission, as in one long program. Such
   programs used to stop with an error.
+* Log pages with ERRORs: under a finite PAGESIZE= a log with a step stopped
+  by an ERROR, steps in syntax-check mode and PROC SQL in NOEXEC mode is now
+  paged. Such logs used to stop with an error.
+  * A PROC step stopped by an ERROR writes no blank line after its timing
+    lines. The log shows two blank lines before the first line of the next
+    step instead.
+  * A DATA step whose text does not parse counts as a step of its own.
+  * The ERRORs and WARNINGs whose place in the log is known: a data set or
+    variable that does not exist, the numbered syntax ERRORs 22, 76 and 200,
+    the WARNINGs of a stopped step and an unresolved macro variable
+    reference. Other messages still stop the paging with an error.
+* `PROC PRINT`: the ERROR for a `VAR` or `BY` variable that does not exist
+  ends with a period, "ERROR: Variable X not found."
 * Performance: writing a member of a permanent library to its `.sas7bdat`
   file trims the trailing blanks of each distinct character value once,
   and reading one pads each distinct value once. A clinical program that

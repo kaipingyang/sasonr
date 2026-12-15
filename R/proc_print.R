@@ -192,7 +192,7 @@ print_step_spec <- function(step, meta, last) {
     )
     miss <- setdiff(out, vars)
     if (length(miss) > 0) {
-      abort_runtime(paste0("Variable ", toupper(miss[1]), " not found"), ss[[1]]$line)
+      abort_runtime(paste0("Variable ", toupper(miss[1]), " not found."), ss[[1]]$line)
     }
     unique(out)
   }
@@ -203,7 +203,7 @@ print_step_spec <- function(step, meta, last) {
   by <- if (length(by_stmts) == 1) by_stmts[[1]]$vars else character()
   miss <- setdiff(by, vars)
   if (length(miss) > 0) {
-    abort_runtime(paste0("Variable ", toupper(miss[1]), " not found"), by_stmts[[1]]$line)
+    abort_runtime(paste0("Variable ", toupper(miss[1]), " not found."), by_stmts[[1]]$line)
   }
   ids <- resolve_stmts("id") %||% character()
   sums <- resolve_stmts("sum") %||% character()

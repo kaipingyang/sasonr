@@ -8,8 +8,10 @@
 # does not show: the lines of the session start before the program (the
 # option `sasonr.log_start_lines`, 0 by default), the timing block of each
 # DATA or PROC step (the "used (Total process time)" NOTE, the real and CPU
-# time lines and a blank line) with the blank line after it, and the NOTE
-# "The PROCEDURE ... printed page(s) ..." of a step that wrote listing output.
+# time lines and a blank line) with the blank line after it (none after a
+# PROC step stopped by an ERROR: the log shows two blank lines before the next
+# step instead, log_stopped_gaps()), and the NOTE "The PROCEDURE ... printed
+# page(s) ..." of a step that wrote listing output.
 # Where those lines cannot be counted exactly the program fails loud (a page
 # header in the wrong place is a wrong log).
 #
@@ -46,6 +48,8 @@ log_page_data <- function(eng) {
     lib_unknown = length(eng$page_lib_unknown) > 0L,
     # a piece of a PROC SQL step (a script): its end is in another submission
     sql_piece = isTRUE(s$sql_piece$cont) || isTRUE(s$sql_piece$open),
+    # a session of the user: later submissions go on from this one
+    user = isTRUE(s$user),
     complete = isTRUE(eng$page_done)
   )
 }
@@ -381,6 +385,14 @@ log_page_reason <- function(p, pg, items) {
   if (any(nchar(lines) > ls)) {
     return(paste0("a line longer than LINESIZE=", ls))
   }
+  # the blank lines that a PROC step stopped by an ERROR leaves for the next
+  # step (log_stopped_gaps()) fall into the next submission of a session
+  st <- p$steps
+  if (isTRUE(pg$user) && is.data.frame(st) && nrow(st)) {
+    if (st$step[nrow(st)] %in% log_stopped_procs(items, st)) {
+      return("a submission that ends with a PROC step stopped by an ERROR")
+    }
+  }
   bad_sql <- setdiff(pg$sql_kinds, log_page_sql_kinds)
   if (length(bad_sql)) {
     return(paste0(
@@ -414,10 +426,29 @@ log_page_steps <- c(
   "PROC SQL"
 )
 
+# The ERROR and WARNING messages (their first lines) whose place among the
+# lines of the batch log is known: those a function writes when the DATA step
+# runs, a data set or variable that does not exist, the numbered syntax
+# ERRORs of a statement (with their markers and blank lines,
+# log_step_end_at()), the WARNINGs at the end of a stopped step, a macro
+# variable reference not resolved.
+log_page_messages_known <- c(
+  "^WARNING: In a call to the ",
+  "^ERROR: File \\S+ does not exist\\.$",
+  "^ERROR: Variable \\S+ not found\\.$",
+  "^ERROR: No data set open to look up variables\\.$",
+  "^ERROR: The following columns were not found in the contributing tables: ",
+  "^ERROR (22|76|200)-322: ",
+  "^WARNING: The variable \\S+ in the DROP, KEEP, or RENAME list has never been referenced\\.$",
+  "^WARNING: The data set \\S+ may be incomplete\\.  When this step was stopped there were ",
+  "^WARNING: Data set \\S+ was not replaced because this step was stopped\\.$",
+  "^WARNING: Apparent symbolic reference \\S+ not resolved\\.$"
+)
+
 # What in the log of a submission (its items with the echo, program `p`,
 # the QUIT lines of its PROC SQL steps `sql_quit`) makes its line count
 # unknown, or NULL: a step not in log_page_steps, an ERROR or a WARNING
-# other than a function's, a NOTE of sasonr's own, a step that starts after other text on its
+# not in log_page_messages_known, a NOTE of sasonr's own, a step that starts after other text on its
 # first line or is followed by other text on its last line (SAS breaks such a
 # line in the echo), a PROC SQL step whose QUIT shares its line or that ends
 # without QUIT and without a line of its own.
@@ -430,23 +461,26 @@ log_page_unknown <- function(items, p, sql_quit = log_page_sql_quits(list())) {
     }
   }
   type <- vapply(items, `[[`, "", "type")
-  if (any(type %in% c("error", "marker"))) {
-    return("an ERROR")
-  }
-  # the WARNINGs whose place among the lines is known: those a function
-  # writes when the DATA step runs (other WARNINGs, e.g. of the compilation
-  # or of a step's options, come before or after the step's blank line)
-  warn <- which(type == "warning")
-  if (
-    any(
-      !vapply(items[warn], function(it) startsWith(it$lines[1], "WARNING: In a call to the "), NA)
-    )
-  ) {
-    return("a WARNING whose place in the log is not modelled")
+  # the ERRORs and WARNINGs whose place among the lines is known
+  # (log_page_messages_known); other WARNINGs, e.g. of the compilation or of
+  # a step's options, come before or after the step's blank line
+  msg <- which(type %in% c("error", "warning"))
+  first <- vapply(items[msg], function(it) it$lines[1L] %||% "", "")
+  known <- grepl(paste(log_page_messages_known, collapse = "|"), first)
+  if (any(!known)) {
+    return(paste0(
+      "an ",
+      if (type[msg[!known][1L]] == "error") "ERROR" else "WARNING",
+      " whose place in the log is not modelled"
+    ))
   }
   txt <- as.character(unlist(lapply(items[type != "src"], `[[`, "lines")))
   # a NOTE that names sasonr (a pattern, not a message of the catalogue)
-  if (any(grepl("^NOTE: sasonr\\b", txt) | startsWith(txt, "NOTE: Writing HTML"))) {
+  # (the stopped step and syntax-check NOTEs are SAS's own messages with
+  # "sasonr" for "The SAS System" / "SAS"; their lines break where SAS's do)
+  own <- grepl("^NOTE: sasonr\\b", txt) &
+    !grepl("^NOTE: sasonr stopped processing this step because of errors\\.$", txt)
+  if (any(own | startsWith(txt, "NOTE: Writing HTML"))) {
     return("a NOTE whose text is sasonr's own")
   }
   # a NOTE of the compilation phase stands elsewhere among the echo lines
@@ -502,7 +536,12 @@ log_page_unknown <- function(items, p, sql_quit = log_page_sql_quits(list())) {
       # the NOTEs whose place in a PROC SQL step is known
       w <- which(step_of == st$step[k] & type %in% c("note", "warning"))
       note <- vapply(items[w], function(it) it$lines[1], "")
-      known <- "^NOTE: (Table \\S+ created, with|The query as specified involves ordering|The query requires remerging|The PROCEDURE SQL printed)"
+      known <- paste0(
+        "^NOTE: (Table \\S+ created, with|The query as specified involves ordering|",
+        "The query requires remerging|The PROCEDURE SQL printed|",
+        "PROC SQL set option NOEXEC|Statement not executed due to NOEXEC option|",
+        "(sasonr|The SAS System) stopped processing this step)"
+      )
       if (any(!grepl(known, note))) {
         return("a NOTE in a PROC SQL step whose place is not modelled")
       }
@@ -529,6 +568,29 @@ log_page_unknown <- function(items, p, sql_quit = log_page_sql_quits(list())) {
   NULL
 }
 
+# The PROC steps (their numbers) in `steps` that an ERROR stopped: the items
+# of the step hold the NOTE "... stopped processing this step because of
+# errors.".  (A DATA step stopped so writes its timing block as usual.)
+log_stopped_procs <- function(items, steps) {
+  if (!is.data.frame(steps) || !nrow(steps) || !length(items)) {
+    return(integer())
+  }
+  procs <- steps$step[startsWith(steps$label, "PROC ")]
+  hit <- vapply(
+    items,
+    function(it) {
+      identical(it$type, "note") &&
+        length(it$lines) > 0L &&
+        grepl(log_stopped_note, it$lines[1L])
+    },
+    NA
+  )
+  stp <- vapply(items[hit], function(it) as.integer(it$step %||% 0L), 1L)
+  intersect(procs, stp)
+}
+
+log_stopped_note <- "^NOTE: (sasonr|The SAS System) stopped processing this step because of errors\\.$"
+
 # Where the lines of the batch log at the end of each step (`steps`, their
 # indices) follow in `items`: a matrix of item and line (NA: not known).
 # A step ends after the last line of its last item that is not its source
@@ -541,7 +603,9 @@ log_page_anchors <- function(items, steps, sql_quit) {
   out <- matrix(NA_integer_, length(steps), 2L)
   item_step <- vapply(items, function(it) as.integer(it$step %||% 0L), 1L)
   type <- vapply(items, `[[`, "", "type")
-  echoed <- type %in% c("src", "marker")
+  # (the blank lines before a step after a stopped PROC, log_stopped_gaps(),
+  # belong to no step's end)
+  echoed <- type %in% c("src", "marker") | vapply(items, function(it) isTRUE(it$gap), NA)
   later <- function(a, b) {
     if (anyNA(a)) {
       b
@@ -589,6 +653,11 @@ log_page_items <- function(items, plan, steps) {
   sql_quit <- plan$sql_quit %||% log_page_sql_quits(list())
   anchors <- log_page_anchors(items, run_steps, sql_quit)
   ends_at <- split(seq_along(run_steps), paste(anchors[, 1L], anchors[, 2L]))
+  # a PROC step stopped by an ERROR: no blank line after its timing block
+  # (two blank lines before the next step's echo, log_stopped_gaps(); one at
+  # the end of the log when no step follows)
+  stopped <- log_stopped_procs(items, steps)
+  tail_blank <- length(run_steps) > 0L && run_steps[length(run_steps)] %in% stopped
   header <- function(extra = 0L) c("\fThe sasonr System", "", rep("", extra))
   out <- vector("list", 4L * length(items) + 2L * length(run_steps) + 1L)
   n <- 0L
@@ -635,7 +704,14 @@ log_page_items <- function(items, plan, steps) {
       # the lines of the batch log at the end of a step that this log does
       # not show
       for (si in ends_at[[paste(j, i)]]) {
-        hidden <- c(if (run_steps[si] %in% plan$listing) "printed", "t1", "t2", "t3", "t4", "blank")
+        hidden <- c(
+          if (run_steps[si] %in% plan$listing) "printed",
+          "t1",
+          "t2",
+          "t3",
+          "t4",
+          if (!run_steps[si] %in% stopped) "blank"
+        )
         for (h in hidden) {
           if (active && count >= ps) {
             # a header inside the timing block: the blank lines of the block
@@ -647,6 +723,13 @@ log_page_items <- function(items, plan, steps) {
       }
     }
     flush()
+  }
+  if (tail_blank) {
+    if (active && count >= ps) {
+      put(list(type = "page", step = 0L, sub = items[[length(items)]]$sub, lines = header()))
+      count <- 2L
+    }
+    count <- count + 1L
   }
   # a full last page: the lines of the end of the session start a page (a
   # session of the user goes on: the header starts its next submission)
