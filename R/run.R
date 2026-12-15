@@ -154,7 +154,7 @@ prepare_work <- function(work) {
           paste0("`", names(work)[low == dup], "`", collapse = ", "),
           ")."
         ),
-        i = "SAS names do not depend on case: give each member once."
+        i = "Member names do not depend on case: give each member once."
       ),
       class = "sasonr_error"
     )
