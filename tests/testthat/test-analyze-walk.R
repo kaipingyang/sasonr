@@ -21,7 +21,10 @@ test_that("a numeric argument of a character function is converted", {
 test_that("unchanged nodes come back as they were", {
   p <- sas_parse("data a; x = 1; y = round(x / 3, 0.01) + abs(x); run;")
   a <- sas_analyze(p$steps[[1]])
-  expect_identical(a$stmts[[2]]$value, p$steps[[1]]$stmts[[2]]$value)
+  v <- a$stmts[[2]]$value
+  # (the marks of the arithmetic of an assignment, mv_zone.R, aside)
+  v[c("mvz", "mvz_top", "mvz_left")] <- NULL
+  expect_identical(v, p$steps[[1]]$stmts[[2]]$value)
 })
 
 test_that("DO OVER, DO loops and SELECT keep their blocks", {

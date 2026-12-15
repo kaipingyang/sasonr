@@ -70,3 +70,24 @@ mvz_wrap <- function(inner) {
   )
   rlang::call2("sas_rt_zone", fn)
 }
+
+# The deepest nesting of zone operators below `e` (explicit stack).
+mvz_depth_max <- 1000L
+mvz_depth <- function(e) {
+  stack <- list(list(e, 1L))
+  best <- 0L
+  while (length(stack)) {
+    fr <- stack[[length(stack)]]
+    stack[length(stack)] <- NULL
+    x <- fr[[1L]]
+    if (!mvz_node(x)) {
+      next
+    }
+    best <- max(best, fr[[2L]])
+    kids <- if (identical(x$node, "unary")) list(x$arg) else list(x$lhs, x$rhs)
+    for (k in kids) {
+      stack[[length(stack) + 1L]] <- list(k, fr[[2L]] + 1L)
+    }
+  }
+  best
+}

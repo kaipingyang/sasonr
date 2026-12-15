@@ -508,11 +508,16 @@ gen_chain_open <- function(e, cx) {
   if (m < gen_chain_min) {
     return(NULL)
   }
+  # an operator of a zone that can stop (mv_zone.R) is not folded: its calls
+  # nest (sas_rt_zop()), up to a depth R evaluates safely
   if (identical(e$mvz, "m")) {
-    abort_unsupported(
-      "a chain of many operations whose operands are operations (missing-value places)",
-      e$line
-    )
+    if (mvz_depth(e) > mvz_depth_max) {
+      abort_unsupported(
+        "a chain of more operations than supported in arithmetic whose missing-value places stop it",
+        e$line
+      )
+    }
+    return(NULL)
   }
   nodes <- vector("list", 2L * gen_chain_min)
   m <- 0L

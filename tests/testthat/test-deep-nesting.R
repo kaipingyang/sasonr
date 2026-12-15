@@ -169,7 +169,9 @@ test_that("long chains of operations run as folds with the results and log of ne
     P(
       "data o; set i;",
       paste0("  x = ", chain(70, c("+", "-")), ";"),
-      paste0("  y = ", rchain(70, c("+", "-", "max")), ";"),
+      paste0("  y = ", rchain(70, c("+", "-", "*")), ";"),
+      # (MAX below the top of an assignment can stop its arithmetic: nested calls)
+      paste0("  z = ", rchain(70, c("+", "-", "max")), ";"),
       "run;"
     ),
     P(
