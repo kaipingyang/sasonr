@@ -637,7 +637,7 @@ new_engine <- function(session, level, execute) {
   rt$precision <- precision_option()
   # step-level NOTEs (data set sizes, observations read, missing values...)
   # and macro WARNINGs in the log; options(sasonr.step_notes = FALSE) turns them off
-  eng$step_notes <- isTRUE(getOption("sasonr.step_notes", TRUE))
+  eng$step_notes <- isTRUE(getOption("sasonr.step_notes", TRUE)) && !isTRUE(session$log_none)
   log_bind_callbacks(eng, rt, ses)
   eng
 }

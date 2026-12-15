@@ -59,9 +59,9 @@ comment above it names the macro call (\verb{# macro call, SAS line 12: \%derive
 depends on run-time values stay SAS text.
 
 \code{log} chooses what the script writes besides the data: \code{"sas"} (the
-default) the SAS log, as \code{\link[=sas_run]{sas_run()}} writes it; \code{"none"} the same code
-without the log NOTEs of the steps (the script starts with
-\code{options(sasonr.step_notes = FALSE)}). The data sets are the same in both.
+default) the SAS log, as \code{\link[=sas_run]{sas_run()}} writes it; \code{"none"} the same code in
+a session without the log NOTEs of the steps and without page headers
+(\code{sas_session(log = "none")}). The data sets are the same in both.
 }
 \examples{
 tr <- sas_translate(

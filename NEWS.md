@@ -2,7 +2,8 @@
 
 * Breaking: `sas_script(tidy = )` is removed. A script has one code form:
   the step verbs on a session. `sas_script(x, log = "none")` writes the same
-  code without the log NOTEs of the steps; `tidy =` stops with an error that
+  code in a session made by the new `sas_session(log = "none")`, which writes
+  no step NOTEs and no log page headers; `tidy =` stops with an error that
   names it. The tidy form read a data set of a library as an R variable
   that does not exist (`sdtm.ex |> ...`); that form is gone.
 

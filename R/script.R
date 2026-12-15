@@ -1144,9 +1144,9 @@ r_raw <- function(x) {
 #' depends on run-time values stay SAS text.
 #'
 #' `log` chooses what the script writes besides the data: `"sas"` (the
-#' default) the SAS log, as [sas_run()] writes it; `"none"` the same code
-#' without the log NOTEs of the steps (the script starts with
-#' `options(sasonr.step_notes = FALSE)`). The data sets are the same in both.
+#' default) the SAS log, as [sas_run()] writes it; `"none"` the same code in
+#' a session without the log NOTEs of the steps and without page headers
+#' (`sas_session(log = "none")`). The data sets are the same in both.
 #'
 #' @param x A `sasonr_translation` ([sas_translate()]) or a `sasonr_result`
 #'   ([sas_run()]).
@@ -1216,11 +1216,18 @@ format.sasonr_script <- function(x, ...) {
   out <- c(
     head,
     "library(sasonr)",
-    if (identical(attr(x, "log"), "none")) {
-      c("# log = \"none\": the steps write no log NOTEs", "options(sasonr.step_notes = FALSE)")
-    },
     "",
-    paste0("s <- sas_session(", if (length(inputs)) paste0("work = ", wl), ")"),
+    paste0(
+      "s <- sas_session(",
+      paste(
+        c(
+          if (length(inputs)) paste0("work = ", wl),
+          if (identical(attr(x, "log"), "none")) "log = \"none\""
+        ),
+        collapse = ", "
+      ),
+      ")"
+    ),
     "",
     paste0(body, "\n")
   )

@@ -1112,14 +1112,7 @@ test_that("log = \"none\" is the same code without the step NOTEs", {
   ref <- sas_run(script_prog)
   sas_txt <- as.character(sas_script(ref))
   txt <- as.character(sas_script(ref, log = "none"))
-  expect_true("options(sasonr.step_notes = FALSE)" %in% txt)
-  expect_identical(
-    setdiff(txt, sas_txt),
-    c(
-      "# log = \"none\": the steps write no log NOTEs",
-      "options(sasonr.step_notes = FALSE)"
-    )
-  )
+  expect_identical(setdiff(txt, sas_txt), "s <- sas_session(log = \"none\")")
   env <- run_script(sas_script(ref, log = "none"))
   expect_identical(sas_work(env$s), ref$work)
   expect_false(any(grepl("^NOTE: The data set", sas_log(env$s, echo = FALSE))))
@@ -1233,4 +1226,15 @@ test_that("the %PUT lines of a macro call inside a step come before the step", {
     as.character(sas_log(env$s, echo = FALSE)),
     as.character(sas_log(s0, echo = FALSE))
   )
+})
+
+test_that("a session with log = \"none\" writes no page headers and the same data", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  long <- paste(rep("data _null_; x = 1; run;", 30), collapse = "\n")
+  prog <- paste("options nodate nonumber ps=20;", long, "data a; x = 1; run;", sep = "\n")
+  s <- sas_session(log = "none")
+  r <- sas_run(prog, session = s)
+  expect_identical(r$status, "ok")
+  expect_false(any(startsWith(unclass(sas_log(s, echo = FALSE)), "\f")))
+  expect_identical(sas_work(s), sas_run(prog)$work)
 })
