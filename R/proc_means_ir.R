@@ -2,7 +2,7 @@
 # means_step_spec() reads the step (from the SAS parser, or from the R call
 # sas_proc_means() / sas_proc_summary(), which builds the same step) into a
 # computation spec; means_ir_of() makes it a `means_ir`, the declaration
-# plan() and execute() act on.  The translated code carries the spec as a
+# proc_plan() and proc_execute() act on.  The translated code carries the spec as a
 # list (r_lit()); the procedure makes it an IR again when it runs.
 
 #' @noRd
@@ -81,7 +81,7 @@ means_ir_of <- function(sp) {
 means_spec_of <- function(ir) S7::props(ir)
 
 # The layouts of the OUTPUT data sets, after their KEEP=/DROP=/RENAME=.
-S7::method(plan, means_ir) <- function(ir, input_layout, ...) {
+S7::method(proc_plan, means_ir) <- function(ir, input_layout, ...) {
   sp <- means_spec_of(ir)
   layout_check_input(sp$info, input_layout, sp$line)
   outs <- lapply(sp$outputs, function(o) {
@@ -96,10 +96,10 @@ S7::method(plan, means_ir) <- function(ir, input_layout, ...) {
 }
 
 # The result of the step (tables, data, events: means_compute()); every
-# OUTPUT data set is checked against plan().
-S7::method(execute, means_ir) <- function(ir, data, ...) {
+# OUTPUT data set is checked against proc_plan().
+S7::method(proc_execute, means_ir) <- function(ir, data, ...) {
   sp <- means_spec_of(ir)
-  lay <- plan(ir, layout_of_input(data, sp$info))
+  lay <- proc_plan(ir, layout_of_input(data, sp$info))
   res <- means_compute(data, sp)
   for (nm in names(res$data)) {
     layout_assert(lay[[nm]], res$data[[nm]]$data, res$data[[nm]]$meta, nm, sp$line)

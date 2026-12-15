@@ -5,14 +5,14 @@
 # per procedure: the statements and options of the step, as the SAS parser and
 # the R call sas_proc_xxx() both build them).  Two generics act on an IR:
 #
-# * plan(ir, input_layout): the layouts of the output data sets, named by data
+# * proc_plan(ir, input_layout): the layouts of the output data sets, named by data
 #   set, from the IR and the layout of the input alone (no data).  A layout
 #   that depends on the values read is `sas_layout_undetermined()`.
-# * execute(ir, data): the result of the step; it computes the values, builds
+# * proc_execute(ir, data): the result of the step; it computes the values, builds
 #   the output data sets by the same plan and fails loud when a data set made
 #   differs from its planned layout.
 #
-# sas_translate() calls plan() only: the steps that read an output data set
+# sas_translate() calls proc_plan() only: the steps that read an output data set
 # translate before the program runs.  The session keeps metadata lists
 # (`vars`, `type`, `len`, `formats`, `informats`, `labels`, `disp`,
 # `sortedby`); layout_from_meta() and layout_meta() convert.
@@ -98,13 +98,13 @@ sas_proc_ir <- S7::new_class(
   )
 )
 
-# plan(ir, input_layout): the layouts of the output data sets (a named list of
+# proc_plan(ir, input_layout): the layouts of the output data sets (a named list of
 # sas_layout or sas_layout_undetermined), without data.
-plan <- S7::new_generic("plan", "ir", function(ir, input_layout, ...) S7::S7_dispatch())
+proc_plan <- S7::new_generic("proc_plan", "ir", function(ir, input_layout, ...) S7::S7_dispatch())
 
-# execute(ir, data): the result of the step (procedure-specific), built by
-# plan(); fails loud when an output data set differs from its plan.
-execute <- S7::new_generic("execute", "ir", function(ir, data, ...) S7::S7_dispatch())
+# proc_execute(ir, data): the result of the step (procedure-specific), built by
+# proc_plan(); fails loud when an output data set differs from its plan.
+proc_execute <- S7::new_generic("proc_execute", "ir", function(ir, data, ...) S7::S7_dispatch())
 
 # Conversions ---------------------------------------------------------------------
 
@@ -153,7 +153,7 @@ layout_known <- function(x) S7::S7_inherits(x, sas_layout)
 
 # The layout of the variables `vars` of a data frame as a step receives it,
 # with the attributes the IR records for them (`info`: proc_var_info()):
-# what plan() checks the IR against when the step runs.
+# what proc_plan() checks the IR against when the step runs.
 layout_of_input <- function(df, info) {
   vars <- intersect(names(info), names(df))
   sas_layout(

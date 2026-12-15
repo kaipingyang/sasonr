@@ -63,7 +63,7 @@ test_that("layout_meta() and layout_from_meta() keep the session metadata", {
   expect_identical(layout_meta(layout_from_meta(m)), m)
 })
 
-test_that("plan() of PROC MEANS gives the layouts the run makes", {
+test_that("proc_plan() of PROC MEANS gives the layouts the run makes", {
   r <- sas_run(layout_means_code)
   expect_identical(r$status, "ok")
   tr <- sas_translate(layout_means_code)
@@ -120,7 +120,7 @@ test_that("the R call and the SAS step build the same MEANS IR", {
   expect_identical(names(sas_out(res, "m")), c("g", "_TYPE_", "_FREQ_", "mx"))
 })
 
-test_that("execute() fails loud when an output differs from its plan", {
+test_that("proc_execute() fails loud when an output differs from its plan", {
   local_mocked_bindings(
     means_compute = function(df, sp) {
       list(

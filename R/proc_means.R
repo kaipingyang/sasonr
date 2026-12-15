@@ -471,12 +471,12 @@ parse_means_output <- function(p) {
 means_form_outputs <- function(spec) {
   outputs <- spec$outputs
   outs <- vapply(outputs, `[[`, "", "name")
-  # the layouts plan() gives (KEEP=/DROP=/RENAME= of each OUTPUT data set
+  # the layouts proc_plan() gives (KEEP=/DROP=/RENAME= of each OUTPUT data set
   # applied), so that a translation without a run (sas_translate(),
   # sas_script()) gives the following steps the variables the data set
   # will have
   ir <- means_ir_of(spec)
-  lay <- plan(ir, layout_of_info(spec$info))
+  lay <- proc_plan(ir, layout_of_info(spec$info))
   static_meta <- lapply(seq_along(outputs), function(k) layout_meta(lay[[k]]))
   names(static_meta) <- outs
   # the WARNINGs of KEEP=/DROP=/RENAME= on the OUTPUT data sets
@@ -1339,7 +1339,7 @@ means_id_value <- function(x, idmin) {
 }
 
 # Column layout (names + metadata) of one OUTPUT data set: the plan of the
-# data set (plan(), means_out_data() fills it).
+# data set (proc_plan(), means_out_data() fills it).
 means_out_layout <- function(sp, o) {
   info <- sp$info
   # KEEPLEN keeps the length of an analysis variable for its statistics: a
