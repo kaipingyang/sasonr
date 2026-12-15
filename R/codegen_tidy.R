@@ -704,6 +704,26 @@ mask_blocked <- function(x) {
   if (!is.call(x)) {
     return(FALSE)
   }
+  # no blocking name anywhere in `x` (all.names(), in C, sees every name the
+  # walk below can): nothing to walk
+  nm <- all.names(x)
+  if (
+    !any(
+      nm %in%
+        sc_lag_calls |
+        startsWith(nm, "sas_rt_hash") |
+        grepl("^sas_(f|rt)_(ran|rand|streaminit)", nm)
+    )
+  ) {
+    return(FALSE)
+  }
+  mask_blocked_walk(x)
+}
+
+mask_blocked_walk <- function(x) {
+  if (!is.call(x)) {
+    return(FALSE)
+  }
   head <- x[[1]]
   if (is.symbol(head)) {
     h <- as.character(head)
@@ -719,7 +739,7 @@ mask_blocked <- function(x) {
     }
   }
   for (a in as.list(x)[-1]) {
-    if (!rlang::is_missing(a) && mask_blocked(a)) {
+    if (!rlang::is_missing(a) && mask_blocked_walk(a)) {
       return(TRUE)
     }
   }
@@ -787,6 +807,15 @@ sc_effect_free <- function(x) {
 # Generated vectorised code that depends on the row positions (dplyr::n(),
 # dplyr::row_number() ...): a namespaced call.
 sc_positional <- function(x) {
+  # no `::` anywhere in `x` (all.names(), in C, sees every call the walk
+  # below can): no namespaced call
+  if (!is.call(x) || !"::" %in% all.names(x)) {
+    return(FALSE)
+  }
+  sc_positional_walk(x)
+}
+
+sc_positional_walk <- function(x) {
   if (!is.call(x)) {
     return(FALSE)
   }
@@ -796,7 +825,7 @@ sc_positional <- function(x) {
   if (is.call(x[[1]]) && identical(x[[1]][[1]], as.name("::"))) {
     return(TRUE)
   }
-  any(vapply(as.list(x), sc_positional, logical(1)))
+  any(vapply(as.list(x), sc_positional_walk, logical(1)))
 }
 
 fmt_lang <- function(fmt) cg_val(fmt[c("name", "w", "d", "char", "text")])
@@ -1831,15 +1860,9 @@ drop_dead_inits <- function(stages, k0) {
     "get",
     "mget"
   )
-  strings <- function(e) {
-    if (is.character(e)) {
-      return(e)
-    }
-    if (is.call(e) || is.pairlist(e)) {
-      return(unlist(lapply(as.list(e), strings)))
-    }
-    character()
-  }
+  # the strings in a value (the names a value may give as strings), one
+  # pass in C++ (src/tree_walk.cpp)
+  strings <- lang_strings_cpp
   # the columns still pending: a flag per (unique) name, found through a
   # hashed environment, so each column of the later stages costs its own
   # names, not a pass over (or a hash of) all pending ones

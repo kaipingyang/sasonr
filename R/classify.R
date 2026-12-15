@@ -155,9 +155,15 @@ stmt_any <- function(ss, pred) {
 # pre-order (a statement before those in its blocks), combined with
 # vctrs::list_unchop(); on an explicit stack.
 stmt_collect <- function(s, f, ptype = character()) {
+  stmts_collect(list(s), f, ptype)
+}
+
+# stmt_collect() over the statements `ss` in order, in one walk: the same
+# values as combining stmt_collect() of each statement.
+stmts_collect <- function(ss, f, ptype = character()) {
   out <- list()
-  stack <- list(s)
-  top <- 1L
+  stack <- rev(ss)
+  top <- length(stack)
   while (top > 0L) {
     x <- stack[[top]]
     stack[top] <- list(NULL)
@@ -960,11 +966,7 @@ merge_assigned_vars <- function(an) {
     ptype = character(),
     name_spec = rlang::zap()
   ))
-  assigned <- unique(vctrs::list_unchop(
-    lapply(an$stmts, stmt_assigns_all),
-    ptype = character(),
-    name_spec = rlang::zap()
-  ))
+  assigned <- unique(stmts_collect(an$stmts, stmt_assigns_all_own))
   intersect(vars, assigned)
 }
 

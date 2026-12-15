@@ -31,3 +31,15 @@ parse_expr_cpp <- function(type, value, low, line, col, pos, min_bp, arrays) {
 parse_stmt_cpp <- function(type, value, low, line, col, pos, arrays) {
   .Call(`_sasonr_parse_stmt_cpp`, type, value, low, line, col, pos, arrays)
 }
+
+list_field_values_cpp <- function(x, field) {
+  .Call(`_sasonr_list_field_values_cpp`, x, field)
+}
+
+lang_strings_cpp <- function(e) {
+  .Call(`_sasonr_lang_strings_cpp`, e)
+}
+
+tree_has_string_cpp <- function(x, value) {
+  .Call(`_sasonr_tree_has_string_cpp`, x, value)
+}

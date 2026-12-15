@@ -31,8 +31,10 @@ parse_program <- function(
   dd_open = NULL
 ) {
   toks <- if (is.data.frame(code)) code else sas_lex(code)
-  if (resolved) {
-    toks$type[toks$type == "str_macro"] <- "str"
+  # (the column replaced only when a token changes: replacing a column of
+  # the token table costs more than the test)
+  if (resolved && any(sm <- toks$type == "str_macro", na.rm = TRUE)) {
+    toks$type[sm] <- "str"
   }
   p <- new_parser(toks)
   p$resolved <- resolved

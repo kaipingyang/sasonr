@@ -223,6 +223,10 @@ unroll_subst <- function(x, var, value, an) {
   if (!is.list(x)) {
     return(x)
   }
+  # no array reference inside `x` (one pass in C++): the copy is `x` itself
+  if (!tree_has_string_cpp(x, "array_ref")) {
+    return(x)
+  }
   if (identical(x$node, "array_ref")) {
     x$index <- lapply(x$index, function(e) unroll_index(e, var, value))
     arr <- an$arrays[[x$name]]

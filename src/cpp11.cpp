@@ -61,17 +61,41 @@ extern "C" SEXP _sasonr_parse_stmt_cpp(SEXP type, SEXP value, SEXP low, SEXP lin
     return cpp11::as_sexp(parse_stmt_cpp(cpp11::as_cpp<cpp11::decay_t<integers>>(type), cpp11::as_cpp<cpp11::decay_t<SEXP>>(value), cpp11::as_cpp<cpp11::decay_t<SEXP>>(low), cpp11::as_cpp<cpp11::decay_t<integers>>(line), cpp11::as_cpp<cpp11::decay_t<integers>>(col), cpp11::as_cpp<cpp11::decay_t<int>>(pos), cpp11::as_cpp<cpp11::decay_t<SEXP>>(arrays)));
   END_CPP11
 }
+// tree_walk.cpp
+SEXP list_field_values_cpp(SEXP x, SEXP field);
+extern "C" SEXP _sasonr_list_field_values_cpp(SEXP x, SEXP field) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(list_field_values_cpp(cpp11::as_cpp<cpp11::decay_t<SEXP>>(x), cpp11::as_cpp<cpp11::decay_t<SEXP>>(field)));
+  END_CPP11
+}
+// tree_walk.cpp
+SEXP lang_strings_cpp(SEXP e);
+extern "C" SEXP _sasonr_lang_strings_cpp(SEXP e) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(lang_strings_cpp(cpp11::as_cpp<cpp11::decay_t<SEXP>>(e)));
+  END_CPP11
+}
+// tree_walk.cpp
+bool tree_has_string_cpp(SEXP x, SEXP value);
+extern "C" SEXP _sasonr_tree_has_string_cpp(SEXP x, SEXP value) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(tree_has_string_cpp(cpp11::as_cpp<cpp11::decay_t<SEXP>>(x), cpp11::as_cpp<cpp11::decay_t<SEXP>>(value)));
+  END_CPP11
+}
 
 extern "C" {
 static const R_CallMethodDef CallEntries[] = {
-    {"_sasonr_an_expr_cpp",      (DL_FUNC) &_sasonr_an_expr_cpp,       3},
-    {"_sasonr_an_stmts_cpp",     (DL_FUNC) &_sasonr_an_stmts_cpp,      3},
-    {"_sasonr_chr_rtrim_cpp",    (DL_FUNC) &_sasonr_chr_rtrim_cpp,     1},
-    {"_sasonr_cparse_build_cpp", (DL_FUNC) &_sasonr_cparse_build_cpp, 10},
-    {"_sasonr_dsir_cfg_cpp",     (DL_FUNC) &_sasonr_dsir_cfg_cpp,      3},
-    {"_sasonr_lex_cpp",          (DL_FUNC) &_sasonr_lex_cpp,           3},
-    {"_sasonr_parse_expr_cpp",   (DL_FUNC) &_sasonr_parse_expr_cpp,    8},
-    {"_sasonr_parse_stmt_cpp",   (DL_FUNC) &_sasonr_parse_stmt_cpp,    7},
+    {"_sasonr_an_expr_cpp",           (DL_FUNC) &_sasonr_an_expr_cpp,            3},
+    {"_sasonr_an_stmts_cpp",          (DL_FUNC) &_sasonr_an_stmts_cpp,           3},
+    {"_sasonr_chr_rtrim_cpp",         (DL_FUNC) &_sasonr_chr_rtrim_cpp,          1},
+    {"_sasonr_cparse_build_cpp",      (DL_FUNC) &_sasonr_cparse_build_cpp,      10},
+    {"_sasonr_dsir_cfg_cpp",          (DL_FUNC) &_sasonr_dsir_cfg_cpp,           3},
+    {"_sasonr_lang_strings_cpp",      (DL_FUNC) &_sasonr_lang_strings_cpp,       1},
+    {"_sasonr_lex_cpp",               (DL_FUNC) &_sasonr_lex_cpp,                3},
+    {"_sasonr_list_field_values_cpp", (DL_FUNC) &_sasonr_list_field_values_cpp,  2},
+    {"_sasonr_parse_expr_cpp",        (DL_FUNC) &_sasonr_parse_expr_cpp,         8},
+    {"_sasonr_parse_stmt_cpp",        (DL_FUNC) &_sasonr_parse_stmt_cpp,         7},
+    {"_sasonr_tree_has_string_cpp",   (DL_FUNC) &_sasonr_tree_has_string_cpp,    2},
     {NULL, NULL, 0}
 };
 }
