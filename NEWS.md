@@ -1,5 +1,26 @@
 # sasonr (development version)
 
+* Error handling: a step that reads a data set that does not exist now
+  stops with an ERROR, instead of failing as unsupported. The program goes
+  on.
+  * DATA step `SET` or `MERGE`: the step stops with 0 observations and the
+    variables it compiled. The other data sets of the statement give their
+    variables. A `WHERE` statement adds no variables. The `IN=` variable of
+    the missing data set is not written. A name in `KEEP` or `DROP` that is
+    not a variable writes "The variable x in the DROP, KEEP, or RENAME list
+    has never been referenced." Syntax-check mode starts.
+  * `PROC SORT`, `FREQ`, `MEANS`, `SUMMARY` and `REPORT` with a `DATA=` data
+    set that does not exist: each variable of `TABLES`, `CLASS` and `VAR`
+    writes "No data set open to look up variables." (`BY` of `PROC SORT`
+    only in syntax-check mode). An output data set (`OUT=`, `OUTPUT OUT=`)
+    is left with 0 variables and starts syntax-check mode, as `PROC SORT`
+    always does. `PROC REPORT` and `PROC PRINT` do not start it.
+  * `PROC SQL` reading a table that does not exist no longer starts
+    syntax-check mode at `QUIT`. `SQLOBS` is 0 and `SQLRC` is 8. Under
+    `NOEXEC` the ERROR follows the whole statement.
+  * In syntax-check mode, `PROC FREQ` stopped by its one `TABLES` variable
+    that is not on the data set leaves its `OUT=` data set with 0 variables.
+
 ## sasonr 0.1.1.9038
 
 * Faster handling of character values: trailing blanks are removed in one

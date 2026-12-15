@@ -1,0 +1,136 @@
+# A step whose input data set does not exist: the ERROR, the data sets the
+# stopped step leaves in WORK, syntax-check mode and what later steps write.
+
+run_sas <- function(code) sas_run(code, on_error = "sas")
+
+test_that("a DATA step whose SET data set does not exist stops with its compiled variables", {
+  r <- run_sas(paste(
+    "data saf;",
+    "  set adsl;",
+    "  where saffl = 'Y';",
+    "  if trt01a = 'Placebo' then trtn = 1;",
+    "  output;",
+    "  keep usubjid trtn;",
+    "run;",
+    "data two;",
+    "  set saf;",
+    "  z = trtn + 1;",
+    "run;",
+    sep = "\n"
+  ))
+  m <- msgs(r)
+  expect_true("ERROR: File WORK.ADSL.DATA does not exist." %in% m)
+  w <- "WARNING: The variable usubjid in the DROP, KEEP, or RENAME list has never been referenced."
+  k <- match(w, m)
+  expect_false(is.na(k))
+  expect_identical(
+    m[k + 1L],
+    "NOTE: sasonr stopped processing this step because of errors."
+  )
+  expect_identical(names(r$work$saf), "trtn")
+  expect_identical(nrow(r$work$saf), 0L)
+  # syntax-check mode: the next DATA step writes no observations
+  expect_identical(names(r$work$two), c("trtn", "z"))
+  expect_identical(nrow(r$work$two), 0L)
+})
+
+test_that("a WHERE statement of a step without input adds no variables", {
+  r <- run_sas("data x;\n  set nosuch;\n  where flag = 'Y' and n > 2;\n  y = 1;\nrun;")
+  expect_identical(names(r$work$x), "y")
+})
+
+test_that("MERGE keeps the variables of the data sets that exist", {
+  r <- run_sas(paste(
+    "data a; input id x; datalines;",
+    "1 10",
+    ";",
+    "data m;",
+    "  merge a (in=ina) nosuch;",
+    "  by id;",
+    "  if ina;",
+    "  y = x * 2;",
+    "run;",
+    sep = "\n"
+  ))
+  expect_identical(names(r$work$m), c("id", "x", "y"))
+  expect_identical(nrow(r$work$m), 0L)
+})
+
+test_that("PROC SQL reading a table that does not exist does not start syntax-check mode", {
+  r <- run_sas(paste(
+    "data s; x = 1; run;",
+    "%let keep = 7;",
+    "proc sql noprint;",
+    "  select count(*) into :n1 - :n2 from saf group by trtn;",
+    "  select count(*) into :keep",
+    "    from saf;",
+    "quit;",
+    "%put NOTE: keep=&keep sqlobs=&sqlobs sqlrc=&sqlrc;",
+    "data after; set s; run;",
+    sep = "\n"
+  ))
+  m <- msgs(r)
+  expect_identical(sum(m == "ERROR: File WORK.SAF.DATA does not exist."), 2L)
+  expect_true("NOTE: keep=7 sqlobs=0 sqlrc=8" %in% m)
+  expect_false(any(grepl("OBS=0", m)))
+  expect_identical(nrow(r$work$after), 1L)
+})
+
+test_that("PROC FREQ and MEANS: one ERROR per variable; OUT= starts syntax-check mode", {
+  r <- run_sas(
+    "proc freq data=nosuch;\n  tables a b;\n  tables a*b;\nrun;\ndata after; x = 1; run;"
+  )
+  m <- msgs(r)
+  expect_identical(sum(m == "ERROR: No data set open to look up variables."), 4L)
+  expect_identical(nrow(r$work$after), 1L)
+  r <- run_sas(paste(
+    "proc means data=nosuch noprint;",
+    "  class trtn;",
+    "  var aval;",
+    "  output out=stats mean=m;",
+    "run;",
+    "data after; x = 1; run;",
+    sep = "\n"
+  ))
+  m <- msgs(r)
+  expect_identical(sum(m == "ERROR: No data set open to look up variables."), 2L)
+  expect_true(any(grepl("OBS=0", m)))
+  expect_identical(dim(r$work$stats), c(0L, 0L))
+  expect_identical(nrow(r$work$after), 0L)
+})
+
+test_that("PROC REPORT of a data set that does not exist leaves syntax-check mode off", {
+  r <- run_sas(paste(
+    "proc report data=final nowd;",
+    "  column label col1;",
+    "  define label / display;",
+    "run;",
+    "data after; x = 1; run;",
+    sep = "\n"
+  ))
+  m <- msgs(r)
+  expect_true("ERROR: File WORK.FINAL.DATA does not exist." %in% m)
+  expect_false(any(grepl("No data set open", m)))
+  expect_identical(nrow(r$work$after), 1L)
+})
+
+test_that("PROC SORT BY variables are looked up only in syntax-check mode", {
+  r <- run_sas(
+    "proc sort data=nosuch out=o;\n  by a b;\nrun;\nproc sort data=nosuch2;\n  by x;\nrun;"
+  )
+  m <- msgs(r)
+  expect_identical(sum(m == "ERROR: No data set open to look up variables."), 1L)
+  expect_identical(dim(r$work$o), c(0L, 0L))
+})
+
+test_that("the IN= variable of a data set that does not exist is not written", {
+  r <- run_sas(paste(
+    "data a; x = 1; run;",
+    "data c;",
+    "  set a (in=ina) nosuch (in=inb);",
+    "  if inb then y = 1;",
+    "run;",
+    sep = "\n"
+  ))
+  expect_identical(names(r$work$c), c("x", "y"))
+})

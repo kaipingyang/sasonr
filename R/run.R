@@ -987,6 +987,10 @@ engine_exec_steps <- function(eng, text, line) {
       if (isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {
         # the checks SAS still makes under NOEXEC (sql_noexec_check())
         chk <- if (isTRUE(eng$sql_noexec)) sql_noexec_check(eng, step$stmt)
+        # (a table that does not exist: the ERROR follows the whole statement)
+        if (isTRUE(chk$sql_missing)) {
+          chk$sas_line <- eng$chunk_end
+        }
         if (!is.null(chk)) {
           if (!identical(eng$on_error, "sas")) {
             resignal(chk)
