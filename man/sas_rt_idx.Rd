@@ -7,7 +7,7 @@
 sas_rt_idx(i, lo, dim)
 }
 \description{
-A subscript that is not a whole number is truncated toward zero (SAS
+A subscript that is not a whole number is truncated toward zero (sasonr
 arrays do so); a missing one or one outside the bounds is an error.
 }
 \keyword{internal}

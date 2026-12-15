@@ -66,8 +66,9 @@ log_page_finish <- function(eng) {
   if (isTRUE(s$user)) {
     eng$program$page <- pg
   }
-  if (is.null(log_page_plan(pg))) {
-    # PAGESIZE=MAX all along: counted when a later submission needs it
+  # PAGESIZE=MAX all along: counted when a later submission needs it; a
+  # session without the log (sas_session(log = "none")) has no page headers
+  if (isTRUE(s$log_none) || is.null(log_page_plan(pg))) {
     return(invisible())
   }
   sub <- length(s$log_programs) + 1L

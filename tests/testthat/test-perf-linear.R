@@ -367,50 +367,6 @@ test_that("cg_format() work grows linearly with the depth of an expression", {
   expect_lt(work(200) / work(50), 6)
 })
 
-test_that("tidy_anchor_lines() finds each column's line as a grep() per column", {
-  txt <- c(
-    "a <- df |>",
-    "  mutate(",
-    "    x = 1,",
-    "    y.1 = sas_rt_arith(x, 2, \"+\"),",
-    "    x = 3,",
-    "    `odd name` = 4",
-    "  )"
-  )
-  cols <- c("x", "y.1", "z", "odd name")
-  ref <- vapply(cols, function(nm) grep(paste0("^ +", nm, " = "), txt)[1], 1L)
-  expect_identical(tidy_anchor_lines(cols, txt), unname(ref))
-  expect_identical(tidy_anchor_lines(c("x", "q"), "a <- mutate(df, x = 1)"), c(1L, 1L))
-  expect_identical(tidy_anchor_lines(character(), txt), integer())
-})
-
-test_that("tidy_anchor_lines() matches a column name exactly, not as a pattern", {
-  # the earlier grep() read the "." of first.g as any character, so first.g
-  # anchored to the line of firstag
-  txt <- c(
-    "  mutate(",
-    "    firstag = 1,",
-    "    first.g = 2,",
-    "    lastxg = 3",
-    "  )"
-  )
-  expect_identical(tidy_anchor_lines(c("first.g", "firstag", "last.g"), txt), c(3L, 2L, NA))
-})
-
-test_that("tidy_anchor_lines() time grows linearly with the columns", {
-  skip_if_not_perf()
-  # a grep() per column over the item's lines took time n^2
-  lines <- function(n) {
-    c("a <- df |>", "  mutate(", sprintf("    x%d = %d,", seq_len(n), seq_len(n)), "  )")
-  }
-  t <- function(n) {
-    nm <- paste0("x", rev(seq_len(n)))
-    txt <- lines(n)
-    min(replicate(3, system.time(tidy_anchor_lines(nm, txt))[["elapsed"]]))
-  }
-  expect_lt(t(20000) / max(t(5000), 0.01), 10)
-})
-
 test_that("sas_analyze() time grows linearly with the DO loops of a step", {
   skip_if_not_perf()
   # the dominator sets of the loop form (before unrolling) took time n^3:

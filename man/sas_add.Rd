@@ -31,7 +31,7 @@ A numeric vector.
 \description{
 \code{sas_add(x, y)}, \code{sas_sub()}, \code{sas_mul()}, \code{sas_div()} and \code{sas_pow()} are
 the SAS operators \code{+}, \code{-}, \code{*}, \code{/} and \verb{**}; \code{sas_neg(x)} is the prefix
-minus \code{-x}. They differ from R's operators where SAS values differ:
+minus \code{-x}. They differ from R's operators where sasonr values differ:
 }
 \details{
 \itemize{

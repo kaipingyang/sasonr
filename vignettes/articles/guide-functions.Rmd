@@ -51,7 +51,7 @@ sas_f_scan("a b c", 2)
 
 ## Missing values from R
 
-SAS has two kinds of missing value:
+sasonr has two kinds of missing value:
 
 | R value | SAS value | in a `sas_f_*()` call |
 |---|---|---|
@@ -59,7 +59,7 @@ SAS has two kinds of missing value:
 | `NA` (logical) | depends on the argument | blank in a character argument, `.` in a numeric one; where either type fits, the result both give, else an error |
 | `NA_character_` | the blank value `' '` | a blank argument |
 
-A character value is never missing in SAS: it is blank. So a character `NA`
+A character value is never missing in sasonr: it is blank. So a character `NA`
 gives the same result as `" "`, element by element:
 
 ```{r}

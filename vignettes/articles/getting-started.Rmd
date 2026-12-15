@@ -48,11 +48,13 @@ any number), and character variables have a fixed length, here set by the
 
 `sas_script()` writes the translation of a program as an R script that runs
 after `library(sasonr)`.
-With `tidy = TRUE`:
+Every SAS step becomes one call of a step verb on a session:
 
-* each vectorised DATA step becomes a dplyr pipe on R data frames;
-* the script loads dplyr and tidylog, so every step reports what it did;
-* steps that need sasonr's own runtime run in a short session block.
+* `sas_data_step()` holds the generated code of a DATA step and, in
+  `.sas_src`, the SAS text it came from;
+* a step that a macro call generated is R code too, with the macro call
+  in a comment above it;
+* `log = "none"` gives the same code without the log NOTEs.
 
 ```{r}
 code2 <- "
@@ -74,13 +76,11 @@ data chg;
   chg = aval - base;
 run;
 "
-sas_script(sas_translate(code2), tidy = TRUE)
+sas_script(sas_translate(code2))
 ```
 
-Without `tidy`, every SAS step becomes one call of a step verb on a session:
+PROC steps are step verbs too:
 
-* `sas_data_step()` holds the generated code of a DATA step and, in
-  `.sas_src`, the SAS text it came from;
 * `sas_proc_sort()` takes R arguments, such as
   `by = c(usubjid, desc(age))`;
 * `sas_proc_step(sas_proc_means(...))` runs, as a step of the session, the

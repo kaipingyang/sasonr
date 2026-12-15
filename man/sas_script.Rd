@@ -4,14 +4,16 @@
 \alias{sas_script}
 \title{The translation of a SAS program as an R script}
 \usage{
-sas_script(x, tidy = FALSE)
+sas_script(x, log = c("sas", "none"), tidy)
 }
 \arguments{
 \item{x}{A \code{sasonr_translation} (\code{\link[=sas_translate]{sas_translate()}}) or a \code{sasonr_result}
 (\code{\link[=sas_run]{sas_run()}}).}
 
-\item{tidy}{\code{FALSE} (one session for the whole script) or \code{TRUE} (see
-Details).}
+\item{log}{\code{"sas"} (the default) or \code{"none"}; see Details.}
+
+\item{tidy}{Removed: there is one code form; use \code{log = "none"} for a
+script without the SAS log.}
 }
 \value{
 A \code{sasonr_script}: a list of step nodes, each with \code{verb}, \code{lang}
@@ -52,16 +54,14 @@ go above the line of the generated code for that statement, or above the
 step when there is no such line. Macro comments (\verb{\%* ... ;}) and comments
 in macro definitions or in code a macro generates are not copied.
 
-With \code{tidy = TRUE} the script has no session where it does not need one:
-DATA steps that run vectorised (levels L1 and L2) read and
-write R variables (\code{adsl <- dm |> mutate(...)}), and the script starts with
-\code{library(dplyr)} and \code{library(tidylog)} (tidylog then reports what each verb
-did; see \code{\link[=sasonr_tidy_log]{sasonr_tidy_log()}}). The other steps (row loops, PUT or INFILE,
-macro variables, user formats, PROC steps, PROC SQL, global statements) run in
-a session block with a comment that says why; the data sets go into the
-session with \code{\link[=sas_work_add]{sas_work_add()}} and come back with
-\code{sas_work(s, trim = FALSE)}. The values are the same, but data sets made by
-the tidy steps carry no labels or formats into later session steps.
+A step a macro generated is written as R code like any other step; a
+comment above it names the macro call (\verb{# macro call, SAS line 12: \%derive(in = dm)}). Only the macro definitions and the macro code that
+depends on run-time values stay SAS text.
+
+\code{log} chooses what the script writes besides the data: \code{"sas"} (the
+default) the SAS log, as \code{\link[=sas_run]{sas_run()}} writes it; \code{"none"} the same code in
+a session without the log NOTEs of the steps and without page headers
+(\code{sas_session(log = "none")}). The data sets are the same in both.
 }
 \examples{
 tr <- sas_translate(
@@ -75,5 +75,5 @@ proc sort data=b; by descending y; run;
   work = list(a = data.frame(x = c(1, 3, 2)))
 )
 sas_script(tr)
-sas_script(tr, tidy = TRUE)
+sas_script(tr, log = "none")
 }

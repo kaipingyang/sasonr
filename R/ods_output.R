@@ -54,7 +54,7 @@ parse_ods_output <- function(p, line) {
     }
     advance(p)
     if (tk_type(p) != "name") {
-      abort_unsupported("ODS OUTPUT with a data set name that is not a SAS name", line)
+      abort_unsupported("ODS OUTPUT with a data set name that is not a sasonr name", line)
     }
     ds <- tk_low(p)
     advance(p)

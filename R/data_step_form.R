@@ -229,7 +229,7 @@ sas_symput <- function(x, ..., .when = NULL) {
 #' The step decides the order of the columns: the variables of the input
 #' data sets first, in their order, then the new variables (the order of the
 #' program data vector). Character values reach the function with their
-#' trailing blanks, as SAS stores them; compare them with [sas_eq()].
+#' trailing blanks, as sasonr stores them; compare them with [sas_eq()].
 #' Variables that the step creates take their attributes from `attrs` (the
 #' LENGTH, FORMAT, INFORMAT, LABEL and ATTRIB statements), variables of the
 #' input data sets keep theirs.
