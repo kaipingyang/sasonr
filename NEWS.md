@@ -37,6 +37,19 @@
     `NOEXEC` the ERROR follows the whole statement.
   * In syntax-check mode, `PROC FREQ` stopped by its one `TABLES` variable
     that is not on the data set leaves its `OUT=` data set with 0 variables.
+  * `LIBNAME` with a folder that does not exist writes "Library X does not
+    exist." and assigns the libref; `SYSLIBRC` is -70008. A member of such a
+    library, or a member that is not in its folder, is a data set that does
+    not exist: "File X.Y.DATA does not exist."
+  * A macro variable that does not exist in the initial value list of an
+    `ARRAY` statement writes ERROR 22, 200 and 76; the statement is ignored.
+  * In syntax-check mode an ERROR follows the line of its statement (the
+    last line of a `SET` statement). `PROC SQL` under `NOEXEC` checks the
+    columns of a WORK table. `PROC TRANSPOSE` writes "Variable X not found."
+    for its `ID` and `VAR` variables; `PROC REPORT` stops.
+  * `PROC SORT` writes one ERROR per `BY` variable that is not found.
+  * An open-code `%PUT` right after `RUN` or `QUIT` writes the WARNING for an
+    unresolved reference before the echo of its line.
 
 ## sasonr 0.1.1.9038
 

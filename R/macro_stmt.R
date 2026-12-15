@@ -1,6 +1,9 @@
 # Macro statements, %IF / %DO control flow, macro definition and invocation.
 
 mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
+  # (only the first macro statement after RUN or QUIT, mp_put_stmt())
+  after_step_end <- isTRUE(ses$after_step_end)
+  ses$after_step_end <- FALSE
   line <- src_line(src)
   if (nm %in% mac_builtin_functions) {
     mac_autocall_check(ses, nm, line)
@@ -46,7 +49,14 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
   switch(
     nm,
     let = mp_let(src, ses),
-    put = mp_put_stmt(src, ses),
+    put = {
+      # an open-code %PUT that follows RUN or QUIT (only blanks and comments
+      # in between): the WARNINGs of its unresolved references come before
+      # the echo of its line
+      ses$warn_before_line <- after_step_end && length(ses$frames) == 0L
+      on.exit(ses$warn_before_line <- FALSE, add = TRUE)
+      mp_put_stmt(src, ses)
+    },
     global = ,
     local = mp_scope_stmt(nm, src, ses),
     symdel = {

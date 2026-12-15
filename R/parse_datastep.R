@@ -1128,6 +1128,9 @@ parse_set <- function(p, kind) {
     }
     abort_syntax(paste("unexpected", tok_desc(p), "in", toupper(kind), "statement"), tk_line(p))
   }
+  # (the line of the semicolon: the ERRORs for data sets that do not exist
+  # follow it)
+  semi_line <- tk_line(p)
   advance(p)
   if (length(datasets) == 0) {
     abort_unsupported(paste(toupper(kind), "without a data set (_LAST_)"), line)
@@ -1151,7 +1154,8 @@ parse_set <- function(p, kind) {
       updatemode = opts$updatemode,
       line = line
     ),
-    if (length(opt_vars) > 1L) list(opt_vars = opt_vars)
+    if (length(opt_vars) > 1L) list(opt_vars = opt_vars),
+    if (!identical(semi_line, line)) list(end_line = semi_line)
   )
 }
 
@@ -1473,6 +1477,9 @@ parse_array <- function(p) {
         }
         reps <- as.integer(tk_val(p))
         advance(p, 2L)
+      }
+      if (startsWith(tk_val(p), "&") && nchar(tk_val(p)) > 1L) {
+        array_init_unresolved(p)
       }
       val <- parse_constant(p, "array initial value")
       init <- c(init, rep(list(val), reps))
@@ -2115,6 +2122,34 @@ parse_datalines <- function(p) {
 
 # The expecting list of ERROR 22-322 at a word followed by `=` in the SET
 # statement that is not one of its options (`set a y = 2;`).
+# A macro variable reference left unresolved in the initial value list of an
+# ARRAY statement (`(&n1 &n2)` when N1 does not exist): ERROR 22-322 and
+# 200-322 under the ampersand, 22-322 (its text written once) and 76-322
+# under the name after it; the statement is ignored.
+array_init_unresolved <- function(p) {
+  line <- tk_line(p)
+  col <- tk_col(p)
+  name <- substring(tk_val(p), 2L)
+  abort_syntax_numbered(
+    paste0(array_init_expecting, " (ERROR 22-322)"),
+    line,
+    col,
+    "&",
+    also = c(
+      "ERROR 200-322: The symbol is not recognized and will be ignored.",
+      "ERROR 76-322: Syntax error, statement will be ignored."
+    ),
+    also_at = list(NULL, list(offset = 1L, token = name)),
+    extra_marks = list(list(offset = 1L, token = name, code = "22")),
+    unresolved_ref = paste0("&", name)
+  )
+}
+
+array_init_expecting <- paste(
+  "Syntax error, expecting one of the following: a quoted string, a numeric constant,",
+  "a datetime constant, a missing value, iterator, (."
+)
+
 set_option_expecting <- paste(
   "Syntax error, expecting one of the following: a name, a quoted string, (, -, :, ;, CUROBS, END,",
   "INDSNAME, KEY, KEYRESET, KEYS, NOBS, OPEN, POINT, _DATA_, _LAST_, _NULL_."

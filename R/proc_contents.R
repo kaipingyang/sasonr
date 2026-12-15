@@ -528,7 +528,7 @@ contents_step_spec <- function(step, meta, last) {
   }
   m <- meta[[ref$name]]
   if (is.null(m)) {
-    abort_runtime(paste0("File WORK.", toupper(ref$name), ".DATA does not exist."), step$line)
+    abort_runtime(ds_missing_text(ref$name), step$line)
   }
   opts <- Filter(Negate(is.null), o[c("noprint", "varnum", "short", "position", "order")])
   list(
@@ -1081,7 +1081,7 @@ engine_datasets <- function(eng, step) {
       },
       modify = {
         if (!exists_ds(s$name)) {
-          abort_runtime(sprintf("File WORK.%s.DATA does not exist.", toupper(s$name)), s$line)
+          abort_runtime(ds_missing_text(s$name), s$line)
         }
         cur <- s$name
         modified <- s$name
@@ -1187,7 +1187,7 @@ engine_datasets <- function(eng, step) {
         m <- eng$session$meta[[ref$name]]
         d <- eng$session$work[[ref$name]]
         if (is.null(m) || is.null(d)) {
-          abort_runtime(paste0("File WORK.", toupper(ref$name), ".DATA does not exist."), s$line)
+          abort_runtime(ds_missing_text(ref$name), s$line)
         }
         sp <- Filter(
           Negate(is.null),
@@ -1292,7 +1292,7 @@ datasets_append <- function(eng, s) {
     abort_unsupported("data set options in APPEND", s$line)
   }
   if (!exists(dn, envir = eng$session$work, inherits = FALSE)) {
-    abort_runtime(sprintf("File WORK.%s.DATA does not exist.", toupper(dn)), s$line)
+    abort_runtime(ds_missing_text(dn), s$line)
   }
   dd <- get(dn, envir = eng$session$work)
   dm <- eng$session$meta[[dn]]

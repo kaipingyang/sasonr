@@ -520,6 +520,17 @@ log_markers <- function(e, lines) {
       by_line[[k]],
       data.frame(col = col, len = len, code = if (length(code) == 2L) code[2] else "")
     )
+    # error numbers under other tokens whose messages are not written again
+    for (m in err$args[[i]]$marks) {
+      if (
+        identical(toupper(substr(lines[ln], m$col, m$col + nchar(m$token) - 1L)), toupper(m$token))
+      ) {
+        by_line[[k]] <- vctrs::vec_rbind(
+          by_line[[k]],
+          data.frame(col = m$col, len = nchar(m$token), code = m$code)
+        )
+      }
+    }
   }
   lapply(by_line, function(m) {
     m <- m[order(m$col), , drop = FALSE]
