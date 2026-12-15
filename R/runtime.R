@@ -123,6 +123,14 @@ miss_text <- function(code) {
 # The value without its trailing blanks (the blanks that pad a character
 # variable to its length).
 chr_rtrim <- function(x) {
+  # a plain character vector of ASCII values: one pass in C++ that trims
+  # each distinct value once (chr_trim.cpp); NULL for other bytes
+  if (is.character(x) && is.null(attributes(x))) {
+    r <- chr_rtrim_cpp(x)
+    if (!is.null(r)) {
+      return(r)
+    }
+  }
   d <- chr_distinct(x)
   if (is.null(d)) {
     return(sub(" +$", "", x))

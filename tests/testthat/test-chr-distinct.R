@@ -120,3 +120,35 @@ test_that("values padded to their length already are kept as they are", {
   expect_identical(max(chr_bytes_set(v), na.rm = TRUE), 5L)
   expect_identical(max(chr_bytes_set(v[1:60]), na.rm = TRUE), 3L)
 })
+
+test_that("chr_rtrim() in one pass equals the per-value trim", {
+  x <- c(rep(c("ab  ", "c", "    ", "", NA, " d "), 10), "e   ")
+  expect_identical(chr_rtrim(x), old_rtrim(x))
+  # short vectors, all values kept, NA only
+  expect_identical(chr_rtrim(c("a ", NA)), c("a", NA))
+  y <- c("a", "b c")
+  expect_identical(chr_rtrim(y), y)
+  expect_identical(chr_rtrim(NA_character_), NA_character_)
+  expect_identical(chr_rtrim(character()), character())
+  # a value with a byte outside ASCII: the general path
+  z <- c("été  ", rep("a ", 40))
+  expect_identical(chr_rtrim(z), c("été", rep("a", 40)))
+})
+
+test_that("pad_char_columns() equals sas_as_char() at the longest value", {
+  old_pad <- function(x) sas_as_char(x, meta_default(x))
+  cols <- list(
+    rep(c("ab", "c", NA, ""), 10),
+    rep(c("ab  ", "c   "), 20),
+    rep(c("abc", "d"), 20)[1:5],
+    structure(rep(c("a", "bb"), 20), label = "L"),
+    c(rep("a", 40), "été"),
+    rep(NA_character_, 40)
+  )
+  for (x in cols) {
+    df <- tibble::tibble(x = x, n = seq_along(x))
+    expect_identical(pad_char_columns(df)$x, old_pad(x))
+  }
+  df0 <- tibble::tibble(x = character())
+  expect_identical(pad_char_columns(df0), df0)
+})

@@ -10,6 +10,10 @@
     The step reads the rows up to the row that stops and writes the rows
     before it.
 
+* Faster handling of character values: trailing blanks are removed in one
+  pass over each column, and the columns of SET and MERGE input are padded
+  with one pass each. Results do not change.
+
 ## sasonr 0.1.1.9037
 
 * DATA step translation: the annotation of a step's statements and
