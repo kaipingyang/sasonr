@@ -44,7 +44,7 @@
       cat(tr$steps[[length(tr$steps)]]$code, sep = "\n")
     Output
       # ---- DATA B (SAS line 1) -- level L3
-      # L3: iterative DO loop; LEAVE/CONTINUE
+      # L3: iterative DO loop; LEAVE/CONTINUE; explicit OUTPUT
       pdv <- list(i = NA_real_, x = NA_real_, `_error_` = 0, `_n_` = NA_real_)
       .st <- sas_rt_step_state(
         pdv,

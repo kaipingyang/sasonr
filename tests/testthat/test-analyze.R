@@ -24,8 +24,10 @@ test_that("anything else falls back to L3", {
   )
   expect_equal(level_of("data b; set a; retain m; if v > m then m = v; run;", dat), "L3")
   expect_equal(level_of("data b; do i = 1 to n; output; end; run;"), "L3")
-  expect_equal(level_of("data b c; set a; output b; run;", dat), "L3")
-  expect_equal(level_of("data b; set a; put v=; v = 1; run;", dat), "L3")
+  # OUTPUT naming a data set inside an iterative DO loop
+  expect_equal(level_of("data b c; set a; do i = 1 to v; output b; end; run;", dat), "L3")
+  # PUT before a sum statement (the total is not there yet where PUT stands)
+  expect_equal(level_of("data b; set a; put t=; t + v; run;", dat), "L3")
 })
 
 test_that("PDV types and lengths follow first use", {

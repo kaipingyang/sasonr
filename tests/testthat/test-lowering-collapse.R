@@ -148,7 +148,10 @@ data o4; set a; if x > 0 then output; z = 5; run;
   expect_equal(nrow(r$work$o2), 19L)
   # an OUTPUT before the sum statement completes the total stays row by row
   expect_lowered("data o5; set a; by g; output; t + x; run;", "L3")
-  expect_lowered("data o6 o7; set a; output o6; run;", "L3")
+  # OUTPUT that names a data set routes the rows; in an iterative DO loop
+  # it stays row by row
+  expect_lowered("data o6 o7; set a; output o6; run;", "L2")
+  expect_lowered("data o8 o9; set a; do i = 1 to h; output o8; end; run;", "L3")
 })
 
 test_that("small DO loops with constant bounds are unrolled", {

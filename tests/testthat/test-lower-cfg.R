@@ -157,7 +157,8 @@ test_that("iterative DO with WHILE tests after the bound, with UNTIL before the 
 })
 
 test_that("DO value list keeps a position and assigns the value in the body", {
-  x <- cfg_of("data c; do k = 1, 5, 7; x = k; output; end; stop; run;")
+  # (a variable in the list: a list of constants is unrolled)
+  x <- cfg_of("data c; do k = 1, 5, n; x = k; output; end; stop; run;")
   lp <- x$loops[[1]]
   expect_equal(lp$kind, "list")
   # the values are evaluated once in the pre-header, then the position
