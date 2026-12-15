@@ -155,7 +155,7 @@ reference:
   - sas_step_verbs
   - sas_data_output
 - title: Building the arguments of the step verbs
-  desc: Data sets with data set options, SAS expressions and variable lists, the OUTPUT statement of PROC MEANS, the TABLE of PROC TABULATE, the TABLES and EXACT statements of PROC FREQ, the source of a step.
+  desc: Data sets with data set options, SAS expressions and variable lists, the OUTPUT statement of PROC MEANS, the TABLE of PROC TABULATE, the TABLES and EXACT statements of PROC FREQ, the source of a step, the values of macro variables set while the program runs.
   contents:
   - sas_dataset
   - sas_syntax
@@ -164,6 +164,8 @@ reference:
   - sas_freq_tables
   - sas_freq_exact
   - sas_src
+  - sas_symget
+  - sas_symget_num
 - title: Front end (lexer, parser, analysis)
   contents:
   - sas_lex

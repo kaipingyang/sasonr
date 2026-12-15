@@ -18,6 +18,18 @@
     `OUTPCT`, `BY` and data set options) and the data set of its `OUTPUT`
     statement get their variables before the run, so the steps that read
     them are translated. The run checks each of them against that layout.
+  * A DATA step that uses a macro variable set by `SELECT ... INTO :` as a
+    value is translated: in an ARRAY initial value list or an IN list the
+    script reads the numbers with the new `sas_symget_num()`, and a
+    double-quoted string is built with the new `sas_symget()`
+    (`paste0("Placebo (N=", sas_symget("n1"), ")")`). The step's SAS text
+    in the script keeps the reference (`sas_src(macro = TRUE)`) and is
+    resolved when the script runs. A value that the step did not assume (not
+    numbers, another number of values) stops with an "unsupported" error.
+    Other uses still keep the step as SAS text.
+  * `sas_translate()` no longer stops on a log whose page headers it cannot
+    place under a finite `PAGESIZE=`: a translation writes no log pages; the
+    script's run pages its log.
 
 * Breaking: `sas_script(tidy = )` is removed. A script has one code form:
   the step verbs on a session. `sas_script(x, log = "none")` writes the same

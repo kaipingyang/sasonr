@@ -555,7 +555,7 @@ ds_form_spec <- function(
   step <- if (!is.null(step)) {
     ds_form_check_step(step, data, kind, inputs, by, end, dow)
   } else if (src) {
-    ds_form_check_src(.sas_src, data, kind, inputs, by, end, dow)
+    ds_form_check_src(sas_src_resolved(session, .sas_src), data, kind, inputs, by, end, dow)
   }
   names_in <- vapply(inputs, `[[`, "", "name")
   # (a lookup per input, not a sorted list of all of WORK per step)

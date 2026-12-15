@@ -4,7 +4,7 @@
 \alias{sas_src}
 \title{The SAS source of a step}
 \usage{
-sas_src(lines, text, col = 1L, places = NULL, end = FALSE)
+sas_src(lines, text, col = 1L, places = NULL, end = FALSE, macro = FALSE)
 }
 \arguments{
 \item{lines}{Integer program line numbers of the step.}
@@ -24,6 +24,12 @@ with an "unsupported" error.}
 
 \item{end}{\code{TRUE} when the program ends with this text: a PROC SQL step
 without QUIT ends here (its NOTE on the pages it printed).}
+
+\item{macro}{\code{TRUE} when \code{text} is the program text with references to
+macro variables whose values are known only when the script runs (set
+by \verb{SELECT ... INTO :} in an earlier step): the macro processor resolves
+them when the step runs, and the step's attributes and log come from
+that text.}
 }
 \value{
 A \code{sas_src} object.

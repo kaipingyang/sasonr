@@ -23,12 +23,17 @@
 #'   with an "unsupported" error.
 #' @param end `TRUE` when the program ends with this text: a PROC SQL step
 #'   without QUIT ends here (its NOTE on the pages it printed).
+#' @param macro `TRUE` when `text` is the program text with references to
+#'   macro variables whose values are known only when the script runs (set
+#'   by `SELECT ... INTO :` in an earlier step): the macro processor resolves
+#'   them when the step runs, and the step's attributes and log come from
+#'   that text.
 #' @return A `sas_src` object.
 #' @examples
 #' sas_src(8:10, "proc sort data=adsl out=bysubj;\n  by descending age;\nrun;")
 #' sas_src(4L, "data a; a = .; x = 1 + a; run;", col = 21L)
 #' @export
-sas_src <- function(lines, text, col = 1L, places = NULL, end = FALSE) {
+sas_src <- function(lines, text, col = 1L, places = NULL, end = FALSE, macro = FALSE) {
   lines <- vctrs::vec_cast(lines, integer())
   if (!length(lines) || anyNA(lines)) {
     rlang::abort("`lines` must be line numbers.", class = "sasonr_error")
@@ -49,10 +54,14 @@ sas_src <- function(lines, text, col = 1L, places = NULL, end = FALSE) {
   if (!rlang::is_bool(end)) {
     rlang::abort("`end` must be TRUE or FALSE.", class = "sasonr_error")
   }
-  structure(
-    list(lines = lines, text = text, col = col, places = places, end = end),
-    class = "sas_src"
-  )
+  if (!rlang::is_bool(macro)) {
+    rlang::abort("`macro` must be TRUE or FALSE.", class = "sasonr_error")
+  }
+  x <- list(lines = lines, text = text, col = col, places = places, end = end)
+  if (macro) {
+    x$macro <- TRUE
+  }
+  structure(x, class = "sas_src")
 }
 
 # The call that builds sas_src object `x` (the scripts): `col` and `places`
@@ -67,6 +76,9 @@ sas_src_lang <- function(x) {
   }
   if (isTRUE(x$end)) {
     extra$end <- TRUE
+  }
+  if (isTRUE(x$macro)) {
+    extra$macro <- TRUE
   }
   rlang::call2("sas_src", x$lines, !!!extra, x$text)
 }

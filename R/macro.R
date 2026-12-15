@@ -337,6 +337,46 @@ mv_rt_read <- function(ses, name) {
   invisible()
 }
 
+# sas_translate() (spec 20, D12/Q3): a reference `&name` (or `&name.`) to a
+# macro variable known only at run time, in the text of open code, is passed
+# on as a probe, recorded in `ses$rt_probes` with the variable's name:
+# outside a quoted string a numeric constant that no program writes
+# (7.nnnnnne-301), inside a double-quoted string a marker (rt_probe_str()).
+# The chunk that holds it is translated when every probe can become a
+# run-time read of the value in the R code (script_rt_probe.R); else the
+# chunk is kept as SAS text as before.  TRUE: the reference was passed on.
+mv_rt_probe <- function(ses, sink, run, mode, in_dq) {
+  if (
+    !identical(mode, "code") ||
+      length(ses$frames) ||
+      nzchar(ses$rt_ctx %||% "") ||
+      !grepl("^&[A-Za-z_][A-Za-z0-9_]*[.]?$", run)
+  ) {
+    return(FALSE)
+  }
+  name <- tolower(sub("[.]$", "", substring(run, 2L)))
+  pre <- ses$rt_prefixes
+  hit <- name %in%
+    ses$rt_vars ||
+    (length(pre) > 0L &&
+      any(startsWith(name, pre) & grepl("^[0-9]+$", substring(name, nchar(pre) + 1L))))
+  k <- (ses$rt_probe_n %||% 0L) + 1L
+  if (!hit || k > 999999L) {
+    return(FALSE)
+  }
+  text <- if (isTRUE(in_dq)) rt_probe_str(k) else sprintf("7.%06de-301", k)
+  ses$rt_probe_n <- k
+  ses$rt_probes <- c(ses$rt_probes, stats::setNames(name, text))
+  sink$add(text)
+  TRUE
+}
+
+# The marker of probe `k` in a double-quoted string: control characters
+# around "Mv" and the number (a change of case or of the characters shows),
+# then 4000 blanks, so that a length taken from the string (a new
+# variable's length, a function's result) shows as one of 4000 or more.
+rt_probe_str <- function(k) paste0("\001Mv", k, "\002", strrep(" ", 4000L))
+
 mv_current <- function(ses) {
   k <- length(ses$frames)
   if (k == 0) ses$globals else ses$frames[[k]]$vars
@@ -853,7 +893,7 @@ mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
     macro_lines_mark(ses, ses$line, ses$line)
   }
   if (src$cp[src$i] == 38L) {
-    return(mp_amp(src, ses, sink, mode, put_eq))
+    return(mp_amp(src, ses, sink, mode, put_eq, in_dq))
   }
   i0 <- src$i
   k <- src$i + 1L
@@ -875,7 +915,7 @@ mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
 }
 
 # `&...` reference run: (&+ name .?)+ resolved in passes; `&&` -> `&`.
-mp_amp <- function(src, ses, sink, mode, put_eq) {
+mp_amp <- function(src, ses, sink, mode, put_eq, in_dq = FALSE) {
   i <- src$i
   cp <- src$cp
   n <- src$n
@@ -923,6 +963,9 @@ mp_amp <- function(src, ses, sink, mode, put_eq) {
   run <- src_text(src, i, j - 1L)
   src$i <- j
   if (!is.null(ses$rt_vars)) {
+    if (mv_rt_probe(ses, sink, run, mode, in_dq)) {
+      return(invisible())
+    }
     ses$rt_amp_mode <- mode
     on.exit(ses$rt_amp_mode <- NULL, add = TRUE)
   }

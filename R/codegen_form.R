@@ -475,6 +475,62 @@ ds_form_same_fn <- function(fn, lang) {
   identical(rlang::zap_srcref(body(fn)), rlang::zap_srcref(lang[[3]]))
 }
 
+# A script function that reads macro variables known only when it runs
+# (sas_symget_num(), script_rt_probe.R) and the translation `lang` of its SAS
+# text as resolved now: the same code once the reads are their values, c() of
+# constants one vector on both sides and the NOTE places (`.at`) left out.
+# The places of the text after a value on its line follow the value's
+# length, so the translation (values and places of this run) is the code
+# that runs (run.R).
+ds_form_same_fn_values <- function(fn, lang) {
+  a <- rlang::zap_srcref(body(fn))
+  if (!any(c("sas_symget_num", "sas_symget") %in% all.names(a))) {
+    return(FALSE)
+  }
+  identical(rt_values_fold(a, TRUE), rt_values_fold(rlang::zap_srcref(lang[[3]]), FALSE))
+}
+
+# `e` with each sas_symget_num() and sas_symget() call its value and each
+# paste0() of strings one string (`read`), each c() of numeric constants one
+# numeric vector and no `.at` argument.
+rt_values_fold <- function(e, read) {
+  if (!is.call(e)) {
+    return(e)
+  }
+  head <- e[[1]]
+  if (
+    read && (identical(head, as.name("sas_symget_num")) || identical(head, as.name("sas_symget")))
+  ) {
+    return(eval(e, asNamespace("sasonr")))
+  }
+  nm <- names(e)
+  if (!is.null(nm) && any(nm == ".at")) {
+    e <- e[nm != ".at"]
+  }
+  for (i in seq_along(e)) {
+    if (identical(e[[i]], quote(expr = )) || is.null(e[[i]])) {
+      next
+    }
+    e[[i]] <- rt_values_fold(e[[i]], read)
+  }
+  if (read && identical(head, as.name("paste0")) && length(e) > 1L) {
+    args <- as.list(e)[-1L]
+    if (is.null(names(args)) && all(vapply(args, rlang::is_string, NA))) {
+      return(paste0(unlist(args), collapse = ""))
+    }
+  }
+  if (identical(head, as.name("c")) && length(e) > 1L) {
+    args <- as.list(e)[-1L]
+    if (
+      is.null(names(args)) &&
+        all(vapply(args, function(x) is.double(x) && is.null(attributes(x)), NA))
+    ) {
+      return(unlist(args))
+    }
+  }
+  e
+}
+
 # The same check on a parsed DATA step.
 ds_form_check_step <- function(step, data, kind, inputs, by, end, dow) {
   fail <- function(what) {

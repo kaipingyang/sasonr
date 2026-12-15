@@ -235,6 +235,8 @@ public sas_work
 public sas_work_add
 public sas_script
 public sas_src
+public sas_symget
+public sas_symget_num
 public sas_expr
 public sas_vars
 public sas_dataset

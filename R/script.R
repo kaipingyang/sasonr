@@ -908,7 +908,13 @@ script_lines_of <- function(line, sas) {
 # The sas_src() of a script node, and its call: with the program columns of
 # its NOTE places (script_place_cols()).
 script_src_of <- function(lines, stext, nd) {
-  sas_src(lines, stext, col = nd$src_col %||% 1L, places = nd$places)
+  sas_src(
+    lines,
+    stext,
+    col = nd$src_col %||% 1L,
+    places = nd$places,
+    macro = isTRUE(nd$macro_src)
+  )
 }
 
 script_src_lang <- function(lines, stext, nd) sas_src_lang(script_src_of(lines, stext, nd))
@@ -1170,7 +1176,9 @@ script_data_form <- function(nd, tr, level, lines, stext) {
   ok <- tryCatch(
     {
       ds_form_check_src(
-        sas_src(lines, stext),
+        # (a text with references resolved at run time: its text with the
+        # probes, script_rt_probe_node())
+        sas_src(lines, nd$sas_check %||% stext),
         f$data,
         f$kind,
         ds_form_inputs(f$kind, if (f$kind == "set") d$set else d$merge),
@@ -1683,6 +1691,7 @@ sas_data_step <- function(
       session,
       p$text,
       p$line,
+      macro = isTRUE(p$src$macro),
       override = p$code,
       form = TRUE,
       echo = p$echo,
@@ -1712,6 +1721,7 @@ sas_data_step <- function(
     session,
     .sas_src$text,
     .sas_src$lines[1],
+    macro = isTRUE(.sas_src$macro),
     override = exprs,
     level = level,
     src = .sas_src

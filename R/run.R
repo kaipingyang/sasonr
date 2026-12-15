@@ -623,6 +623,8 @@ new_engine <- function(session, level, execute) {
   ses$rt_prefixes <- character()
   ses$rt_touch_code <- FALSE
   ses$rt_touch_other <- FALSE
+  ses$rt_probes <- character()
+  ses$rt_probe_n <- 0L
   ses$on_dd_end <- function(line) engine_datasets_end(eng, line)
   ses$line <- 1L
   ses$frames <- list()
@@ -656,6 +658,17 @@ engine_exec <- function(eng, text, line) {
   if (!eng$execute && (script_defer(eng, text, line) || script_defer_rt(eng, text, line))) {
     return(invisible())
   }
+  # sas_translate(): probes of values known only at run time (mv_rt_probe())
+  probes <- if (!eng$execute) script_rt_chunk_probes(eng, text)
+  if (length(probes)) {
+    return(script_rt_probe_exec(eng, text, line, probes))
+  }
+  engine_exec_chunk(eng, text, line)
+}
+
+# engine_exec() after the checks of sas_translate() that keep a chunk as SAS
+# text.
+engine_exec_chunk <- function(eng, text, line) {
   # sas_translate(): the code CALL EXECUTE generates is only known at run time
   if (
     !eng$execute &&
@@ -1214,6 +1227,12 @@ engine_exec_steps <- function(eng, text, line) {
         if (tr$form && !is.null(tr$dsform)) {
           sp <- tr$exprs[[1]][[4]]
           if (ds_form_same_fn(sp$fn, tr$dsform$fn)) {
+            sp$translated <- TRUE
+            tr$exprs[[1]][[4]] <- sp
+          } else if (ds_form_same_fn_values(sp$fn, tr$dsform$fn)) {
+            # (macro variables read when the script runs: the translation
+            # of the text as resolved now, codegen_form.R)
+            sp$fn <- eval(tr$dsform$fn, asNamespace("sasonr"))
             sp$translated <- TRUE
             tr$exprs[[1]][[4]] <- sp
           }
@@ -2497,7 +2516,11 @@ engine_program <- function(eng, code) {
   if (!partial) {
     # a PROC SQL step without QUIT ends with the program
     log_printed_note(eng)
-    log_page_finish(eng)
+    # (sas_translate(): the script needs no page headers; its run pages its
+    # own log)
+    if (eng$execute) {
+      log_page_finish(eng)
+    }
   }
   invisible(eng)
 }
