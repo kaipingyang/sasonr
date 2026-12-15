@@ -1,5 +1,15 @@
 # sasonr (development version)
 
+* DATA step translation: more steps run vectorised instead of row by row.
+  Data sets, NOTEs and listings do not change.
+  * A step with several output data sets is vectorised. Without an OUTPUT
+    statement every data set gets every row. `OUTPUT a;` writes the row to
+    the named data sets only, `OUTPUT;` to all of them, in row order.
+  * `stop;` or `if c then stop;` right after the SET statement is
+    vectorised when `c` compares variables of the input data sets or `_N_`.
+    The step reads the rows up to the row that stops and writes the rows
+    before it.
+
 ## sasonr 0.1.1.9037
 
 * DATA step translation: the annotation of a step's statements and

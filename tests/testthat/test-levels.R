@@ -137,3 +137,76 @@ test_that("an L3 data set without variables keeps its observations", {
     expect_equal(dim(b), c(3L, 0L))
   }
 })
+
+test_that("OUTPUT statements that name output data sets are L2 and equal L3", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- "
+data s; input x c $; datalines;
+1 a
+2 b
+3 a
+4 b
+;
+data hi lo; set s; y = x * 2; if c = 'a' then output hi; else output lo; run;
+data a(keep=x) b(drop=x); set s; z = x + 1; output a; z = 99; output; run;
+data m1 m2(rename=(x=w)); set s; if x > 2; run;
+"
+  auto <- sas_run(code)
+  rows <- sas_run(code, level = "L3")
+  expect_equal(vapply(auto$translation$steps, `[[`, "", "level"), c("L1", "L2", "L2", "L1"))
+  expect_equal(auto$work, rows$work)
+  expect_equal(auto$log, rows$log)
+  expect_equal(auto$work$hi$y, c(2, 6))
+  expect_equal(auto$work$lo$x, c(2, 4))
+  # OUTPUT A writes to A only, OUTPUT to both: A has two rows per input row
+  expect_equal(auto$work$a$x, rep(1:4, each = 2))
+  expect_equal(auto$work$b$z, rep(99, 4))
+  expect_equal(auto$work$m2$w, c(3, 4))
+})
+
+test_that("STOP right after SET is a row cut (L2) and equals L3", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- "
+data src; input x; datalines;
+1
+2
+3
+;
+data o1; set src; if x = 2 then stop; y = x * 10; output; run;
+data o2; set src; stop; output; run;
+data o3; set src; if _n_ > 2 then stop; run;
+data o4; set src; if x > 9 then stop; run;
+data o5; set src; y = x; if y = 2 then stop; run;
+"
+  auto <- sas_run(code)
+  rows <- sas_run(code, level = "L3")
+  expect_equal(
+    vapply(auto$translation$steps, `[[`, "", "level"),
+    c("L1", "L2", "L2", "L2", "L2", "L3")
+  )
+  expect_equal(auto$work, rows$work)
+  expect_equal(auto$log, rows$log)
+  expect_equal(auto$work$o1$y, 10)
+  expect_equal(nrow(auto$work$o2), 0L)
+  expect_equal(auto$work$o3$x, c(1, 2))
+  # the row that executes STOP is read
+  lg <- as.character(sas_log(auto))
+  expect_true("NOTE: There were 2 observations read from the data set WORK.SRC." %in% lg)
+  expect_true("NOTE: There were 1 observations read from the data set WORK.SRC." %in% lg)
+})
+
+test_that("STOP in a step without a reading statement is L2 and equals L3", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- "
+data e; length c $4; x = 1; c = 'a'; stop; run;
+data f; x = 1; if x = 2 then stop; y = 2; run;
+"
+  auto <- sas_run(code)
+  rows <- sas_run(code, level = "L3")
+  expect_equal(vapply(auto$translation$steps, `[[`, "", "level"), c("L2", "L2"))
+  expect_equal(auto$work, rows$work)
+  expect_equal(auto$log, rows$log)
+  expect_equal(nrow(auto$work$e), 0L)
+  expect_equal(names(auto$work$e), c("c", "x"))
+  expect_equal(auto$work$f$y, 2)
+})

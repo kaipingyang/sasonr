@@ -858,3 +858,30 @@ sas_rt_delete <- function(...) old_script()
 #' @rdname sas_rt_iter_run
 #' @export
 sas_rt_return <- function(...) old_script()
+
+#' The rows a vectorised step processes before a STOP statement
+#'
+#' `df |> sas_rt_stop_cut(guard)` stands where the STOP statement stands in
+#' the pipeline (right after the reading, see `stop_cut_at()`): the first row
+#' where the guard column is TRUE (the first row without one) is the row
+#' that executes STOP. The step read the rows up to and including it (the
+#' observation counts of the read NOTEs), but that row and the rows after it
+#' run no further statement and are not written. Without such a row `df` is
+#' returned unchanged.
+#' @param df The data of the step at the STOP statement.
+#' @param guard NULL or the name of the logical guard column.
+#' @export
+#' @keywords internal
+sas_rt_stop_cut <- function(df, guard = NULL) {
+  n <- vctrs::vec_size(df)
+  at <- if (is.null(guard)) {
+    if (n > 0L) 1L else NA_integer_
+  } else {
+    which(df[[guard]] %in% TRUE)[1L]
+  }
+  if (is.na(at)) {
+    return(df)
+  }
+  sas_reads_consumed(at)
+  vctrs::vec_slice(df, seq_len(at - 1L))
+}

@@ -8,25 +8,31 @@
 \usage{
 sas_rt_snap_new(vars = character())
 
-sas_rt_snap(df, snap, guard = NULL)
+sas_rt_snap(df, snap, guard = NULL, to = NULL)
 
-sas_rt_snap_rows(snap)
+sas_rt_snap_rows(snap, k = 1L)
 }
 \arguments{
-\item{vars}{The output columns.}
+\item{vars}{The output columns (of all output data sets).}
 
 \item{df}{The data of the step at the OUTPUT statement.}
 
 \item{snap}{The result of \code{sas_rt_snap_new()}.}
 
 \item{guard}{NULL or the name of the logical guard column.}
+
+\item{to}{NULL (an OUTPUT statement without data set names: every output
+data set) or the positions of the output data sets it names.}
+
+\item{k}{The position of the output data set on the DATA statement.}
 }
 \description{
-\code{sas_rt_snap_new(vars)} holds them; \code{df |> sas_rt_snap(snap, guard)} (one
-per OUTPUT statement, where it stands in the pipeline) keeps the output
-columns \code{vars} and the row number \code{.r} of the rows where the guard column
-is TRUE (all rows without one) and returns \code{df} unchanged;
-\code{sas_rt_snap_rows(snap)} gives the written rows in the order the step
-writes them: by row, and within a row in statement order.
+\code{sas_rt_snap_new(vars)} holds them; \code{df |> sas_rt_snap(snap, guard, to)}
+(one per OUTPUT statement, where it stands in the pipeline) keeps the
+output columns \code{vars} and the row number \code{.r} of the rows where the guard
+column is TRUE (all rows without one) and returns \code{df} unchanged;
+\code{sas_rt_snap_rows(snap, k)} gives the rows written to the \code{k}-th output
+data set in the order the step writes them: by row, and within a row in
+statement order.
 }
 \keyword{internal}

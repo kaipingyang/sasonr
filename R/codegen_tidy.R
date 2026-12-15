@@ -1685,8 +1685,7 @@ hlookup_items <- function(s, cx) {
 # `.snap <- sas_rt_snap_new(<output columns>)`: the rows the OUTPUT
 # statements of a vectorised step write (sas_rt_snap()).
 snap_new_item <- function(an) {
-  outs <- an$dsir$slots$outputs
-  vars <- if (length(outs)) outs[[1]]$vars else character()
+  vars <- unique(unlist(lapply(an$dsir$slots$outputs, `[[`, "vars"), use.names = FALSE))
   cgi_assign(rlang::sym(".snap"), cgi(rlang::call2("sas_rt_snap_new", cg_val(vars))))
 }
 
@@ -1839,14 +1838,24 @@ select_lang <- function(o) {
 }
 select_code <- function(o) cg_text(select_lang(o))
 
+# One item per output data set, in DATA statement order: the rows of the
+# OUTPUT statements that write to it (sas_rt_snap_rows()), or every row
+# (implicit OUTPUT, or the condition of a single OUTPUT at the end).
 vec_output_item <- function(an) {
-  if (length(an$dsir$slots$outputs) == 0) {
-    return(list())
-  }
-  o <- an$dsir$slots$outputs[[1]]
+  outs <- an$dsir$slots$outputs
+  lapply(seq_along(outs), function(k) vec_output_one(an, outs[[k]], k))
+}
+
+vec_output_one <- function(an, o, k) {
   x <- cgi(rlang::sym(".df"))
   if (isTRUE(an$output_pattern$snap)) {
-    x <- cgi(quote(sas_rt_snap_rows(.snap)))
+    x <- cgi(
+      if (length(an$dsir$slots$outputs) > 1L) {
+        rlang::call2("sas_rt_snap_rows", quote(.snap), k)
+      } else {
+        quote(sas_rt_snap_rows(.snap))
+      }
+    )
   }
   if (!is.null(an$output_pattern$cond)) {
     x <- cgi_pipe(
@@ -1859,7 +1868,7 @@ vec_output_item <- function(an) {
     )
   }
   x <- cgi_pipe(x, select_lang(o), sep = " |>\n  ")
-  list(work_assign(o$name, x))
+  work_assign(o$name, x)
 }
 
 # `work$name <- x`
@@ -2200,10 +2209,21 @@ gen_vec_stmt <- function(s, guard, cx) {
       if (is.null(guard)) FALSE else rlang::call2("!", rlang::sym(guard))
     ),
     do = gen_vec_block(s$body, guard, cx),
-    output = add_stage(
+    output = {
+      to <- if (length(s$targets)) {
+        list(to = match(s$targets, vapply(an$dsir$slots$outputs, `[[`, "", "name")))
+      }
+      add_stage(
+        cx,
+        "raw",
+        cg_call("sas_rt_snap", c(list(quote(.snap)), if (!is.null(guard)) list(guard), to))
+      )
+    },
+    # STOP as a row cut (stop_cut_at(): only right after the reading)
+    stop = add_stage(
       cx,
       "raw",
-      cg_call("sas_rt_snap", c(list(quote(.snap)), if (!is.null(guard)) list(guard)))
+      cg_call("sas_rt_stop_cut", if (!is.null(guard)) list(guard))
     ),
     select = gen_vec_select(s, guard, cx),
     hlookup = add_stage(cx, "mutate", hlookup_items(s, cx)),

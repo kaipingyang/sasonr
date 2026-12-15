@@ -217,6 +217,86 @@ is_cond_output <- function(s) {
     length(s$then$targets) == 0
 }
 
+# The output data sets of the OUTPUT statements of the step: TRUE when every
+# OUTPUT statement names only data sets of the DATA statement (or none) and
+# none stands in an iterative DO loop. The vectorised step
+# then writes, for each output data set, the rows of the OUTPUT statements
+# that name it (or name none) where they stand (sas_rt_snap()); without an
+# OUTPUT statement every output data set takes every row (implicit OUTPUT).
+output_route_ok <- function(an) {
+  names <- vapply(an$dsir$slots$outputs, `[[`, "", "name")
+  is_output <- function(x) identical(x$stmt, "output")
+  !stmt_any(an$stmts, function(x) {
+    (is_output(x) && !all(x$targets %in% names)) ||
+      (identical(x$stmt, "do") && !identical(x$kind, "block") && stmt_any(x$body, is_output))
+  })
+}
+
+# STOP as a row cut: the position in `an$stmts` of the only
+# STOP statement when it is `stop;` or `if c then stop;` (no ELSE) at the top
+# of a step without a reading statement (one iteration), or right after
+# the only reader, a SET without BY, END=, POINT=, NOBS= or KEY=, and `c`
+# reads only variables of the input data sets and _N_ through comparisons and
+# logical operators (nothing that can write a NOTE). The row that executes
+# STOP is then the first row where `c` is true, known from the input alone:
+# the rows before it run the whole step, it runs nothing after the SET, and
+# the rows after it are not read (sas_rt_stop_cut()). NULL otherwise.
+stop_cut_at <- function(an) {
+  stmts <- an$stmts
+  is_stop <- function(x) identical(x$stmt, "stop")
+  has <- vapply(stmts, function(s) stmt_any(list(s), is_stop), NA)
+  if (sum(has) != 1L || length(an$readers) > 1L) {
+    return(NULL)
+  }
+  j <- which(has)
+  s <- stmts[[j]]
+  cond <- NULL
+  if (identical(s$stmt, "if") && is.null(s[["else"]]) && is_stop(s$then)) {
+    cond <- s$cond
+  } else if (!is_stop(s)) {
+    return(NULL)
+  }
+  # a step without a reading statement runs one iteration: the statements
+  # before the STOP ran on the only row, wherever the STOP stands
+  if (!length(an$readers)) {
+    return(j)
+  }
+  rd <- an$readers[[1]]
+  if (
+    !identical(rd$stmt, "set") ||
+      !is.null(an$by) ||
+      !is.null(rd$end) ||
+      !is.null(rd$point) ||
+      !is.null(rd$nobs) ||
+      !is.null(rd$key)
+  ) {
+    return(NULL)
+  }
+  exec <- which(!vapply(stmts, is_decl, NA))
+  if (length(exec) < 2L || !identical(stmts[[exec[1]]]$stmt, "set") || exec[2] != j) {
+    return(NULL)
+  }
+  if (!is.null(cond)) {
+    ok <- TRUE
+    walk_expr(cond, function(x) {
+      plain <- x$node %in%
+        c("var", "num", "str", "missing", "compare") ||
+        (x$node == "binary" && x$op %in% c("and", "or", cmp_ops)) ||
+        (x$node == "unary" && identical(x$op, "not"))
+      if (!plain) ok <<- FALSE
+    })
+    ins <- vctrs::list_unchop(
+      lapply(rd$datasets, `[[`, "out_names"),
+      ptype = character(),
+      name_spec = rlang::zap()
+    )
+    if (!ok || !all(expr_reads(cond) %in% c(ins, "_n_"))) {
+      return(NULL)
+    }
+  }
+  j
+}
+
 is_reset <- function(s, v) {
   s$stmt == "if" &&
     is.null(s[["else"]]) &&
@@ -407,7 +487,7 @@ classify_step <- function(an) {
       },
       put = if (!tail_i) add3("PUT followed by other executable statements"),
       call = add3("CALL routine"),
-      stop = add3("STOP statement"),
+      stop = if (isTRUE(sc$stop_cut)) add2("STOP as a row cut") else add3("STOP statement"),
       "return" = add3("RETURN statement"),
       array = if (!isTRUE(an$unrolled)) add3("ARRAY statement"),
       NULL
@@ -417,9 +497,6 @@ classify_step <- function(an) {
 
   stmts <- an$stmts
   step <- an$step
-  if (length(step$outputs) > 1) {
-    add3("multiple output data sets")
-  }
   readers <- an$readers
   if (length(readers) > 1) {
     add3("more than one SET/MERGE/INPUT statement")
@@ -534,6 +611,7 @@ classify_step <- function(an) {
     add2("BY-group processing (FIRST./LAST.)")
   }
 
+  sc$stop_cut <- !is.null(stop_cut_at(an))
   ast_fold(block_task(stmts, FALSE, NULL, TRUE), scan_task)
 
   skip_top <- integer()
@@ -541,17 +619,15 @@ classify_step <- function(an) {
   snap_outputs <- FALSE
   if (length(sc$outputs) > 0) {
     o <- sc$outputs[[1]]
-    if (length(sc$outputs) == 1 && o$ok && length(step$outputs) <= 1) {
+    if (length(sc$outputs) == 1 && o$ok) {
       add2("OUTPUT at the end of the step")
       skip_top <- c(skip_top, o$idx)
       output_pattern <- list(cond = o$cond, expr = o$expr, idx = o$idx)
-    } else if (
-      length(step$outputs) <= 1 &&
-        all(vapply(sc$outputs, function(x) length(x$targets) == 0, NA))
-    ) {
-      # several OUTPUT statements, or one that is not at the end: each writes
-      # the output columns as they are where it stands (P1-13); decided
-      # below, after the plans of the carried variables
+    } else if (output_route_ok(an)) {
+      # several OUTPUT statements, or one that is not at the end, or OUTPUT
+      # statements that name output data sets: each writes the output columns
+      # as they are where it stands to the data sets it names (P1-13);
+      # decided below, after the plans of the carried variables
       snap_outputs <- TRUE
     } else {
       add3("explicit OUTPUT")

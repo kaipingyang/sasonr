@@ -157,9 +157,6 @@ dsir_level <- function(an) {
   rd <- if (length(readers)) readers[[1]]
 
   # limits of the vectorised generator (not data-flow facts)
-  if (length((an$dsir %||% dsir_slots(an))$slots$outputs) > 1) {
-    l3 <- c(l3, "multiple output data sets")
-  }
   if (length(readers) > 1) {
     l3 <- c(l3, "more than one SET/MERGE/INPUT statement")
   }
@@ -212,7 +209,19 @@ dsir_level <- function(an) {
     l2 <- c(l2, "BY-group processing (FIRST./LAST.)")
   }
   g <- dsir_cfg(an)
-  l3 <- c(l3, g$l3)
+  # OUTPUT statements that name output data sets
+  # (sas_rt_snap() routes the rows; not in a DO loop, which stays L3 by
+  # itself) and a STOP statement that cuts the rows (stop_cut_at())
+  g_l3 <- g$l3
+  if ("explicit OUTPUT" %in% g_l3 && !"DO loop" %in% g_l3 && output_route_ok(an)) {
+    g_l3 <- setdiff(g_l3, "explicit OUTPUT")
+    l2 <- c(l2, "OUTPUT statements (each writes the output columns where it stands)")
+  }
+  if ("STOP statement" %in% g_l3 && !is.null(stop_cut_at(an))) {
+    g_l3 <- setdiff(g_l3, "STOP statement")
+    l2 <- c(l2, "STOP as a row cut")
+  }
+  l3 <- c(l3, g_l3)
   l2 <- c(l2, g$l2)
   na <- g$na
   if (length(l3)) {

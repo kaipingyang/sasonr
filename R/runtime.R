@@ -3131,19 +3131,21 @@ sas_rt_recur_add <- function(
 
 #' The rows written by the OUTPUT statements of a vectorised step
 #'
-#' `sas_rt_snap_new(vars)` holds them; `df |> sas_rt_snap(snap, guard)` (one
-#' per OUTPUT statement, where it stands in the pipeline) keeps the output
-#' columns `vars` and the row number `.r` of the rows where the guard column
-#' is TRUE (all rows without one) and returns `df` unchanged;
-#' `sas_rt_snap_rows(snap)` gives the written rows in the order the step
-#' writes them: by row, and within a row in statement order.
-#' @param vars The output columns.
+#' `sas_rt_snap_new(vars)` holds them; `df |> sas_rt_snap(snap, guard, to)`
+#' (one per OUTPUT statement, where it stands in the pipeline) keeps the
+#' output columns `vars` and the row number `.r` of the rows where the guard
+#' column is TRUE (all rows without one) and returns `df` unchanged;
+#' `sas_rt_snap_rows(snap, k)` gives the rows written to the `k`-th output
+#' data set in the order the step writes them: by row, and within a row in
+#' statement order.
+#' @param vars The output columns (of all output data sets).
 #' @export
 #' @keywords internal
 sas_rt_snap_new <- function(vars = character()) {
   snap <- new.env(parent = emptyenv())
   snap$vars <- c(vars, ".r")
   snap$parts <- list()
+  snap$to <- list()
   snap
 }
 
@@ -3151,20 +3153,31 @@ sas_rt_snap_new <- function(vars = character()) {
 #' @param df The data of the step at the OUTPUT statement.
 #' @param snap The result of `sas_rt_snap_new()`.
 #' @param guard NULL or the name of the logical guard column.
+#' @param to NULL (an OUTPUT statement without data set names: every output
+#'   data set) or the positions of the output data sets it names.
 #' @export
-sas_rt_snap <- function(df, snap, guard = NULL) {
+sas_rt_snap <- function(df, snap, guard = NULL, to = NULL) {
   rows <- df[snap$vars]
   if (!is.null(guard)) {
     rows <- vctrs::vec_slice(rows, which(df[[guard]] %in% TRUE))
   }
   env_append(snap, "parts", rows)
+  env_append(snap, "to", to)
   df
 }
 
 #' @rdname sas_rt_snap_new
+#' @param k The position of the output data set on the DATA statement.
 #' @export
-sas_rt_snap_rows <- function(snap) {
-  out <- vctrs::vec_rbind(!!!snap$parts)
+sas_rt_snap_rows <- function(snap, k = 1L) {
+  parts <- snap$parts
+  if (length(snap$to)) {
+    parts <- parts[vapply(snap$to, function(t) is.null(t) || k %in% t, NA)]
+  }
+  if (!length(parts)) {
+    parts <- list(vctrs::vec_slice(snap$parts[[1]], 0L))
+  }
+  out <- vctrs::vec_rbind(!!!parts)
   out <- vctrs::vec_slice(out, order(out$.r, method = "radix"))
   out$.r <- NULL
   out
