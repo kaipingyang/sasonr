@@ -15,31 +15,167 @@
 #
 # The plan is made once, when the submission ends (log_page_plan()); the log
 # views insert the headers (log_page_items()).
+#
+# In a session (sas_session()) the line count of the log runs on over its
+# submissions: nothing restarts where a submission starts, so a page header
+# may fall anywhere in a later submission (also inside a timing block).  The
+# session keeps the count at the end of its last counted submission
+# (`page_carry`); the submissions while PAGESIZE= is MAX are counted only
+# when a later submission has a finite PAGESIZE= (log_page_carry()).  A
+# submission whose lines are not all known leaves the count unknown: from
+# then on the log runs only as long as it surely stays on its page.
+
+# The page data of a submission (kept with its program for the counting of
+# the submissions after it): the page options, the PROC SQL statements and
+# QUIT lines, the steps that wrote listing output, whether the step NOTEs are
+# on and whether the submission ran to its end.
+log_page_data <- function(eng) {
+  s <- eng$session
+  list(
+    init = eng$page_init,
+    opts = eng$page_opts %||% list(),
+    sql_kinds = as.character(unlist(eng$page_sql_kinds)),
+    sql_quit = log_page_sql_quits(eng),
+    # (a step whose NOTE the log shows, log_page_listing_shown(), is not
+    # counted again)
+    listing = setdiff(
+      unique(as.integer(eng$page_listing %||% integer())),
+      as.integer(eng$page_listing_shown %||% integer())
+    ),
+    step_notes = isTRUE(eng$step_notes),
+    # a piece of a PROC SQL step (a script): its end is in another submission
+    sql_piece = isTRUE(s$sql_piece$cont) || isTRUE(s$sql_piece$open),
+    complete = isTRUE(eng$page_done)
+  )
+}
 
 # The end of a submission: the plan of its log page headers, kept with the
 # program of the submission for the log views; a log whose lines are not all
-# known runs only when it surely fits on its first page.
+# known runs only when it surely stays on its page.
 log_page_finish <- function(eng) {
-  plan <- log_page_plan(eng)
-  why <- if (!is.null(plan)) plan$why %||% log_page_reason(eng)
-  if (!is.null(plan) && is.null(why)) {
+  eng$page_done <- TRUE
+  pg <- log_page_data(eng)
+  eng$program$page <- pg
+  if (is.null(log_page_plan(pg))) {
+    # PAGESIZE=MAX all along: counted when a later submission needs it
+    return(invisible())
+  }
+  s <- eng$session
+  sub <- length(s$log_programs) + 1L
+  carry <- log_page_carry(s, sub - 1L)
+  plan <- log_page_plan(pg, carry$count)
+  # the page header after a full last page belongs to the end of the
+  # session: a session of the user goes on (its next submission starts with
+  # that header)
+  plan$trail <- !isTRUE(s$user)
+  p <- log_program_record(eng, sub)
+  e <- log_result_events(eng)
+  why <- plan$why %||% carry$why
+  items <- NULL
+  if (is.null(why)) {
+    items <- tryCatch(log_sub_items(e, p, sub, TRUE), sasonr_echo_unknown = function(c) NULL)
+    why <- log_page_reason(p, pg, items)
+  }
+  if (is.null(why)) {
+    paged <- log_page_items(items, plan, p$steps)
     eng$program$paging <- plan
-  } else if (!is.null(plan)) {
-    # a log whose lines are not all known: only a log that surely fits on
-    # its first page runs (40 lines of margin for the session start)
-    lines <- log_view_plain(log_result_events(eng), TRUE)
-    n_log <- sum(pmax(1L, ceiling(nchar(lines) / max(1L, rt_linesize() - 11L))))
-    if (n_log + 40L > plan$ps) {
-      abort_unsupported(paste0(
-        "the page headers of a log longer than PAGESIZE=",
-        plan$ps,
-        " allows: its lines are not all known (",
-        why,
-        ")"
-      ))
-    }
+    s$page_carry <- list(sub = sub, count = attr(paged, "end"))
+    return(invisible())
+  }
+  # the lines are not all known: the log runs only when it surely stays on
+  # its page (40 lines of margin for the session start, 6 a step for the
+  # lines at a step's end otherwise)
+  count <- log_page_estimate(e, p, carry)
+  s$page_carry <- list(sub = sub, count = count, why = why)
+  if (count > plan$ps) {
+    abort_unsupported(paste0(
+      "the page headers of a log longer than PAGESIZE=",
+      plan$ps,
+      " allows: its lines are not all known (",
+      why,
+      ")"
+    ))
   }
   invisible()
+}
+
+# An estimate of the lines on the log page after a submission whose lines are
+# not all known (its events `e`, its program `p`; `carry`: the count before
+# it): the lines of its log view (a line longer than LINESIZE counts as
+# several) and a margin for the lines the view does not show.
+log_page_estimate <- function(e, p, carry) {
+  lines <- log_view_plain(e, TRUE)
+  n_log <- sum(pmax(1L, ceiling(nchar(lines) / max(1L, log_page_linesize(p) - 11L))))
+  if (carry$sub == 0L) {
+    return(n_log + 40L)
+  }
+  n_steps <- if (is.data.frame(p$steps)) nrow(p$steps) else 0L
+  carry$count + n_log + 6L * max(1L, n_steps)
+}
+
+# The line count of the log page at the end of submission `upto` of session
+# `s`: list(sub, count) and `why` when the count is not known (an estimate).
+# The submissions after the last counted one are counted here, once.
+log_page_carry <- function(s, upto) {
+  carry <- s$page_carry %||% list(sub = 0L, count = log_page_start_lines())
+  progs <- s$log_programs
+  j <- carry$sub + 1L
+  while (j <= upto) {
+    p <- progs[[j]]
+    pg <- p$page
+    e <- log_events_table(log_submission_events(s, j), stats::setNames(list(p), j), j)
+    why <- carry$why
+    if (is.null(why) && is.null(pg)) {
+      why <- "a submission whose log lines are not recorded"
+    }
+    plan <- NULL
+    items <- NULL
+    if (is.null(why)) {
+      plan <- log_page_count_plan(pg, carry$count)
+      why <- plan$why
+    }
+    if (is.null(why)) {
+      items <- tryCatch(log_sub_items(e, p, j, TRUE), sasonr_echo_unknown = function(c) NULL)
+      why <- log_page_reason(p, pg, items)
+    }
+    carry <- if (is.null(why)) {
+      list(sub = j, count = attr(log_page_items(items, plan, p$steps), "end"))
+    } else {
+      list(sub = j, count = log_page_estimate(e, p, carry), why = why)
+    }
+    j <- j + 1L
+  }
+  s$page_carry <- carry
+  carry
+}
+
+# The plan that counts the lines of a submission: log_page_plan(), or under
+# PAGESIZE=MAX all along a plan without pages.
+log_page_count_plan <- function(pg, start) {
+  plan <- log_page_plan(pg, start)
+  if (!is.null(plan)) {
+    return(plan)
+  }
+  notes <- c(pg$init$notes, vapply(pg$opts, function(x) x$notes, NA))
+  if (!all(notes) || !isTRUE(pg$step_notes)) {
+    return(list(ps = Inf, why = "OPTIONS NONOTES or sasonr.step_notes = FALSE"))
+  }
+  list(ps = Inf, from = 0L, start = start, sql_quit = pg$sql_quit, listing = pg$listing)
+}
+
+# The lines of the first log page before the program (its page header
+# included): R option sasonr.log_start_lines or the environment variable
+# SASONR_LOG_START_LINES, 0 by default.
+log_page_start_lines <- function() {
+  start <- getOption("sasonr.log_start_lines", Sys.getenv("SASONR_LOG_START_LINES", "0"))
+  start <- suppressWarnings(as.numeric(start))
+  if (length(start) != 1L || is.na(start) || start < 0 || start != round(start)) {
+    rlang::abort(
+      "`sasonr.log_start_lines` must be one whole number of at least 0.",
+      class = "sasonr_error"
+    )
+  }
+  as.integer(start)
 }
 
 # The OPTIONS statement at line `line` (its last line) has run: the page
@@ -158,12 +294,13 @@ log_page_sql_quits <- function(eng) {
   )
 }
 
-# The paging of the submission of `eng`: NULL when PAGESIZE= is MAX all along;
-# else list(ps, from, start, listing), or list(ps, why) when the page headers
-# are not modelled for these options.
-log_page_plan <- function(eng) {
-  init <- eng$page_init
-  opts <- eng$page_opts %||% list()
+# The paging of a submission (its page data `pg`, log_page_data(); `start`:
+# the lines on the log page before it): NULL when PAGESIZE= is MAX all along;
+# else list(ps, from, start, sql_quit, listing), or list(ps, why) when the
+# page headers are not modelled for these options.
+log_page_plan <- function(pg, start = 0L) {
+  init <- pg$init
+  opts <- pg$opts %||% list()
   ps_all <- c(init$ps, vapply(opts, function(x) as.numeric(x$ps), 1))
   if (all(!is.finite(ps_all))) {
     return(NULL)
@@ -174,11 +311,8 @@ log_page_plan <- function(eng) {
   # under NONOTES the log has no NOTEs and no timing lines; without the step
   # NOTEs (options(sasonr.step_notes = FALSE)) the log leaves lines out
   notes <- c(init$notes, vapply(opts, function(x) x$notes, NA))
-  if (!all(notes) || !isTRUE(eng$step_notes)) {
+  if (!all(notes) || !isTRUE(pg$step_notes)) {
     return(unknown("OPTIONS NONOTES or sasonr.step_notes = FALSE"))
-  }
-  if (length(eng$session$log_programs)) {
-    return(unknown("PAGESIZE= over several submissions of a session"))
   }
   if (length(fin) > 1L) {
     return(unknown("more than one finite PAGESIZE="))
@@ -195,50 +329,39 @@ log_page_plan <- function(eng) {
   if (any(dn)) {
     return(unknown("OPTIONS DATE or NUMBER: only the NODATE NONUMBER page header is modelled"))
   }
-  # the lines of the first log page before the program (its page header
-  # included): R option sasonr.log_start_lines or the environment variable
-  # SASONR_LOG_START_LINES, 0 by default
-  start <- getOption("sasonr.log_start_lines", Sys.getenv("SASONR_LOG_START_LINES", "0"))
-  start <- suppressWarnings(as.numeric(start))
-  if (length(start) != 1L || is.na(start) || start < 0 || start != round(start)) {
-    rlang::abort(
-      "`sasonr.log_start_lines` must be one whole number of at least 0.",
-      class = "sasonr_error"
-    )
-  }
   list(
     ps = as.integer(fin),
     from = if (k == 1L) 0L else opts[[k - 1L]]$line,
     start = as.integer(start),
-    sql_quit = log_page_sql_quits(eng),
-    # (a step whose NOTE the log shows, log_page_listing_shown(), is not
-    # counted again)
-    listing = setdiff(
-      unique(as.integer(eng$page_listing %||% integer())),
-      as.integer(eng$page_listing_shown %||% integer())
-    )
+    sql_quit = pg$sql_quit,
+    listing = pg$listing
   )
 }
 
-# Why the lines of the log of the submission are not known one for one, or
-# NULL: the source echo is not known, a line other than the echo is longer
-# than LINESIZE (a message line that log_wrap_long() could not wrap, a PUT
-# line), a PROC SQL statement not in log_page_sql_kinds, or
-# log_page_unknown().
-log_page_reason <- function(eng) {
-  p <- log_program_record(eng, 1L)
-  e <- log_result_events(eng)
-  items <- tryCatch(log_sub_items(e, p, 1L, TRUE), sasonr_echo_unknown = function(c) NULL)
+# Why the lines of the log of a submission (its program record `p`, its page
+# data `pg`, its items with the echo `items`, NULL when the echo is not known)
+# are not known one for one, or NULL: the submission did not run to its end
+# or holds a piece of a PROC SQL step, the source echo is not known, a line
+# other than the echo is longer than LINESIZE (a message line that
+# log_wrap_long() could not wrap, a PUT line), a PROC SQL statement not in
+# log_page_sql_kinds, or log_page_unknown().
+log_page_reason <- function(p, pg, items) {
+  if (!isTRUE(pg$complete)) {
+    return("a submission that did not run to its end")
+  }
+  if (isTRUE(pg$sql_piece)) {
+    return("a PROC SQL step over several submissions")
+  }
   if (is.null(items) || !is.null(p$echo_omit)) {
     return("a source echo that is not known")
   }
-  ls <- rt_linesize()
+  ls <- log_page_linesize(p)
   type <- vapply(items, `[[`, "", "type")
   lines <- unlist(lapply(items[type != "src"], `[[`, "lines"))
   if (any(nchar(lines) > ls)) {
     return(paste0("a line longer than LINESIZE=", ls))
   }
-  bad_sql <- setdiff(unlist(eng$page_sql_kinds), log_page_sql_kinds)
+  bad_sql <- setdiff(pg$sql_kinds, log_page_sql_kinds)
   if (length(bad_sql)) {
     return(paste0(
       "a PROC SQL ",
@@ -246,7 +369,14 @@ log_page_reason <- function(eng) {
       " statement (its log lines are not modelled)"
     ))
   }
-  log_page_unknown(items, p, log_page_sql_quits(eng))
+  log_page_unknown(items, p, pg$sql_quit)
+}
+
+# The LINESIZE= at the end of the submission of program record `p`.
+log_page_linesize <- function(p) {
+  ls <- if (is.data.frame(p$ls) && nrow(p$ls)) p$ls$ls[nrow(p$ls)]
+  ls <- suppressWarnings(as.integer(ls))
+  if (length(ls) == 1L && !is.na(ls)) ls else rt_linesize()
 }
 
 # The steps whose log lines (the source echo, the NOTEs and the blank lines)
@@ -431,7 +561,8 @@ log_page_anchors <- function(items, steps, sql_quit) {
 }
 
 # The page header items in the items of one submission (log_sub_items() with
-# the echo): returns the items with the headers inserted (type "page").
+# the echo): returns the items with the headers inserted (type "page"), the
+# line count of the page at the end as the attribute "end".
 # `plan`: log_page_plan().
 log_page_items <- function(items, plan, steps) {
   ps <- plan$ps
@@ -500,9 +631,13 @@ log_page_items <- function(items, plan, steps) {
     }
     flush()
   }
-  # a full last page: the lines of the end of the session start a page
-  if (active && count >= ps) {
+  # a full last page: the lines of the end of the session start a page (a
+  # session of the user goes on: the header starts its next submission)
+  if (active && count >= ps && !isFALSE(plan$trail) && length(items)) {
     put(list(type = "page", step = 0L, sub = items[[length(items)]]$sub, lines = header()))
   }
-  out[seq_len(n)]
+  out <- out[seq_len(n)]
+  # the line count of the page at the end (log_page_carry())
+  attr(out, "end") <- as.integer(min(count, .Machine$integer.max))
+  out
 }

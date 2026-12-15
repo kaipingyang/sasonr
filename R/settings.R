@@ -27,6 +27,8 @@
 #'   each starting with the page header line `The sasonr System` after a
 #'   form feed and a blank line (under NODATE NONUMBER). The first log page counts `options(sasonr.log_start_lines)`
 #'   lines before the program (default 0): the start-up lines of a batch log.
+#'   In a session the line count runs on over its submissions: a page that
+#'   one submission begins is filled by the next.
 #' @param center CENTER (`TRUE`) or NOCENTER (`FALSE`). The default is the
 #'   CENTER setting of a new session (`options(sasonr.center)`).
 #' @param formdlim FORMDLIM: `""` (a form feed starts each page after the

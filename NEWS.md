@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* Log pages in a session: under a finite PAGESIZE= the line count of the
+  log now runs on over the submissions of a session (`sas_run(session = )`,
+  the IDE addins, the step verbs such as `sas_proc_step()`). A page header
+  can fall anywhere in a later submission, as in one long program. Such
+  programs used to stop with an error.
+
 ## sasonr 0.1.1.9038
 
 * Faster handling of character values: trailing blanks are removed in one
