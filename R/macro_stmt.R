@@ -48,8 +48,19 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
   }
   switch(
     nm,
-    let = mp_let(src, ses),
+    let = {
+      if (!is.null(ses$rt_vars)) {
+        ses$rt_ctx <- "let"
+        ses$rt_let_hit <- FALSE
+        on.exit(ses$rt_ctx <- NULL, add = TRUE)
+      }
+      mp_let(src, ses)
+    },
     put = {
+      if (!is.null(ses$rt_vars)) {
+        ses$rt_ctx <- "put"
+        on.exit(ses$rt_ctx <- NULL, add = TRUE)
+      }
       # an open-code %PUT that follows RUN or QUIT (only blanks and comments
       # in between): the WARNINGs of its unresolved references come before
       # the echo of its line
@@ -139,6 +150,15 @@ mp_let <- function(src, ses) {
   }
   mac_mlogic_stmt(ses, seq0, paste0("%LET (variable name is ", toupper(name), ")"), line)
   mv_let(ses, name, mq_strip(v$text))
+  # sas_translate(): a value made from a run-time value is one too (mv_rt_read())
+  if (!is.null(ses$rt_vars)) {
+    lname <- tolower(name)
+    ses$rt_vars <- if (isTRUE(ses$rt_let_hit)) {
+      union(ses$rt_vars, lname)
+    } else {
+      setdiff(ses$rt_vars, lname)
+    }
+  }
 }
 
 # The MLOGIC line of a traced statement; a macro call inside the statement

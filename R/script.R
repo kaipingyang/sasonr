@@ -435,8 +435,9 @@ script_slice <- function(text, line, span) {
 }
 
 # Whether the program can make later code depend on run-time values: CALL
-# SYMPUT(X/N) / CALL EXECUTE / SYMGET / RESOLVE, PROC SQL INTO:, %SYSFUNC /
-# %SYSCALL, or the automatic macro variables the steps set (&SYS..., &SQL...).
+# SYMPUT(X/N) / CALL EXECUTE / SYMGET / RESOLVE, %SYSFUNC / %SYSCALL, or the
+# automatic macro variables the steps set (&SYS..., &SQL...).  PROC SQL INTO:
+# is followed variable by variable (script_defer_rt()).
 script_dynamic <- function(code) {
   tok <- tryCatch(sas_lex(code), error = function(e) NULL)
   if (is.null(tok)) {
@@ -445,7 +446,7 @@ script_dynamic <- function(code) {
   v <- tolower(tok$value)
   any(
     tok$type == "name" &
-      v %in% c("symput", "symputx", "symputn", "execute", "symget", "symgetn", "resolve", "into")
+      v %in% c("symput", "symputx", "symputn", "execute", "symget", "symgetn", "resolve")
   ) ||
     any(tok$type == "macro" & v %in% c("%sysfunc", "%qsysfunc", "%syscall")) ||
     any(tok$type == "macro_var" & grepl("^&+(sys|sql)", v))
@@ -472,7 +473,7 @@ script_has_call_execute <- function(text) {
 # everything after it are kept as SAS text (one deferred node); when macro
 # definitions or global macro variables exist by then, the whole program is
 # (the script has no macro state).  TRUE: the chunk is not translated.
-script_defer <- function(eng, text, line, why = NULL) {
+script_defer <- function(eng, text, line, why = NULL, from = NULL) {
   if (isTRUE(eng$deferred)) {
     return(TRUE)
   }
@@ -487,10 +488,10 @@ script_defer <- function(eng, text, line, why = NULL) {
   eng$deferred <- TRUE
   # inside an open PROC SQL block: from its PROC SQL statement; while PROC
   # DATASETS is active after a RUN group: from its PROC statement
-  from <- if (isTRUE(eng$sql_open) && !is.null(eng$sql_begin_line)) {
-    min(line, eng$sql_begin_line)
-  } else {
-    line
+  # (`from`: an earlier line whose macro code the chunk depends on)
+  from <- min(c(line, from))
+  if (isTRUE(eng$sql_open) && !is.null(eng$sql_begin_line)) {
+    from <- min(from, eng$sql_begin_line)
   }
   if (!is.null(eng$dd_line)) {
     from <- min(from, eng$dd_line)
@@ -513,11 +514,137 @@ script_defer <- function(eng, text, line, why = NULL) {
   TRUE
 }
 
+# sas_translate() (spec 20, D12): a chunk whose text reads a macro variable
+# known only at run time (INTO:, mv_rt_read()) is kept as SAS text.  A read in
+# the chunk's own open-code text keeps that chunk only: its program lines, when
+# they hold the step (or global statement) alone, without macro statements;
+# the data sets it may write lose their layout, so that the steps that read
+# them are kept as SAS text too.  Any other read (a macro statement or a macro
+# that generates text) keeps the program from there on (script_defer()).
+# TRUE: the chunk is not translated.
+script_defer_rt <- function(eng, text, line) {
+  ses <- eng$session$macro
+  if (is.null(ses$rt_vars) || isTRUE(eng$deferred)) {
+    return(FALSE)
+  }
+  code <- isTRUE(ses$rt_touch_code)
+  ses$rt_touch_code <- FALSE
+  why <- "the macro code from here on depends on values known only at run time (INTO:)"
+  if (isTRUE(ses$rt_touch_other)) {
+    return(script_defer(eng, text, line, why = why, from = ses$rt_touch_line))
+  }
+  if (!code) {
+    return(FALSE)
+  }
+  script_defer_chunk(
+    eng,
+    text,
+    line,
+    why_rest = why,
+    why = "the step reads a macro variable known only at run time (INTO:)"
+  )
+}
+
+# sas_translate(): chunk `text` (from program line `line`) is kept as SAS text
+# alone (`why`) when its program lines hold one step (or global statement)
+# without macro statements, in open code outside PROC SQL and PROC DATASETS;
+# the data sets it may write lose their layout (script_forget_outputs()).
+# Otherwise the program from the chunk on is kept (`why_rest`,
+# script_defer()).  TRUE.
+script_defer_chunk <- function(eng, text, line, why, why_rest) {
+  ses <- eng$session$macro
+  ok <- !length(ses$frames) && !isTRUE(eng$sql_open) && is.null(eng$dd_line)
+  ct <- if (ok) chunk_lex_first(eng, text)
+  if (is.null(ct) || !nrow(ct)) {
+    return(script_defer(eng, text, line, why = why_rest))
+  }
+  src <- eng$program$lines
+  first <- line + ct$line[1] - 1L
+  last <- line + mp_count_nl(text)
+  tok <- if (last <= length(src)) {
+    tryCatch(sas_lex(paste(src[first:last], collapse = "\n")), error = function(e) NULL)
+  }
+  type <- if (!is.null(tok) && nrow(tok)) tolower(tok$value[1]) else ""
+  if (
+    is.null(tok) ||
+      any(tok$type == "macro") ||
+      !script_lines_alone(tok, if (type %in% c("data", "proc")) type else "global") ||
+      identical(type, "proc") && identical(tolower(tok$value[2]), "sql")
+  ) {
+    return(script_defer(eng, text, line, why = why_rest))
+  }
+  script_open_code(eng, text, line)
+  eng$script <- c(
+    eng$script,
+    list(list(
+      type = "deferred",
+      line = first,
+      why = why,
+      macro_stack = list(),
+      sas = sub("[[:space:]]+$", "", paste(src[first:last], collapse = "\n"))
+    ))
+  )
+  eng$script_upto <- max(eng$script_upto %||% 0L, last)
+  eng$deferred_chunks <- TRUE
+  script_forget_outputs(eng, tok, type)
+  TRUE
+}
+
+# The data sets a step kept as SAS text may write (the names of its DATA
+# statement and every data set name after `=`, a superset) lose their
+# layout; the last of them becomes _LAST_.
+script_forget_outputs <- function(eng, tok, type) {
+  ses <- eng$session
+  n <- nrow(tok)
+  low <- tolower(tok$value)
+  ref_at <- function(k) {
+    if (k > n || tok$type[k] != "name") {
+      return(NULL)
+    }
+    if (k + 2L <= n && tok$type[k + 1L] == "dot" && tok$type[k + 2L] == "name") {
+      return(paste0(low[k], ".", low[k + 2L]))
+    }
+    low[k]
+  }
+  outs <- character()
+  if (identical(type, "data")) {
+    k <- 2L
+    depth <- 0L
+    while (k <= n && !(depth == 0L && tok$type[k] == "semi")) {
+      if (tok$type[k] == "lparen") {
+        depth <- depth + 1L
+      }
+      if (tok$type[k] == "rparen") {
+        depth <- depth - 1L
+      }
+      if (depth == 0L && tok$type[k] == "name" && (k == 2L || tok$type[k - 1L] != "dot")) {
+        outs <- c(outs, ref_at(k))
+      }
+      k <- k + 1L
+    }
+  }
+  for (k in which(tok$type == "op" & tok$value == "=")) {
+    outs <- c(outs, ref_at(k + 1L))
+  }
+  outs <- setdiff(unique(outs), c("_null_", "_data_", "_last_"))
+  for (x in outs) {
+    ses$meta[[x]] <- NULL
+    if (lib_is_key(x)) eng$lib_written <- union(eng$lib_written, x)
+  }
+  if (identical(type, "data") && length(outs)) {
+    session_set_last(ses, outs[length(outs)])
+  }
+  invisible()
+}
+
 script_defer_rest <- function(eng, e) {
   if (isTRUE(eng$deferred)) {
     return(invisible())
   }
-  if (!isTRUE(eng$dynamic)) {
+  # (or a macro statement read a macro variable known only at run time)
+  ses <- eng$session$macro
+  rt <- isTRUE(ses$rt_touch_other) || isTRUE(ses$rt_touch_code) || isTRUE(ses$rt_let_hit)
+  if (!isTRUE(eng$dynamic) && !rt) {
     resignal(e)
   }
   line <- if (!is.null(eng$script_inv)) eng$script_inv else (eng$script_upto %||% 0L) + 1L
@@ -545,16 +672,22 @@ script_exec_after_sql <- function(eng, text, line) {
       TRUE
     },
     sasonr_unsupported = function(e) resignal(e),
-    sasonr_error = function(e) FALSE
+    sasonr_error = function(e) {
+      if (nzchar(Sys.getenv("S20Q_DEBUG"))) {
+        message("DEFER: ", conditionMessage(e))
+      }
+      FALSE
+    }
   )
   if (!ok) {
     eng$script <- eng$script[seq_len(n_script)]
     eng$steps <- eng$steps[seq_len(n_steps)]
-    script_defer(
+    script_defer_chunk(
       eng,
       text,
       line,
-      why = "the data sets made by an earlier PROC step are known only at run time"
+      why = "the step reads a data set whose layout is known only at run time",
+      why_rest = "the data sets made by an earlier PROC step are known only at run time"
     )
   }
   invisible()

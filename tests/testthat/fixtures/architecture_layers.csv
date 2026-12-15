@@ -126,6 +126,7 @@ sql_exec.R,engine
 sql_transpile.R,engine
 sql_join_order.R,engine
 sql_shape.R,engine
+sql_layout.R,engine
 sql_expr.R,engine
 sql_macros.R,engine
 sql_runtime.R,engine

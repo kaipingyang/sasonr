@@ -390,22 +390,13 @@ sql_into <- function(eng, res, into, line) {
 
 # Store a relation's rows as a WORK data set.
 sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
-  cols <- res$cols
-  names <- vapply(cols, `[[`, "", "name")
-  tema <- 0L
-  for (k in seq_along(cols)) {
-    if (!nzchar(names[k])) {
-      tema <- tema + 1L
-      names[k] <- sprintf("_tema%03d", tema)
-      cols[[k]]$disp <- toupper(names[k])
-    }
+  tn <- sql_table_names(res$cols)
+  for (k in which(!tn$keep)) {
+    if (warn_dups) sql_msg(eng, "sql.var_exists", name = tn$all[[k]]$disp)
   }
-  keep <- !duplicated(names)
-  for (k in which(!keep)) {
-    if (warn_dups) sql_msg(eng, "sql.var_exists", name = cols[[k]]$disp)
-  }
-  cols <- cols[keep]
-  names <- names[keep]
+  keep <- tn$keep
+  cols <- tn$cols
+  names <- tn$names
   trimmed <- if (length(res$trimmed)) res$trimmed[keep]
   # (the columns as a list: `[[<-` on a tibble checks the whole tibble per
   # column)
@@ -438,7 +429,30 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
       s
     })
   }
-  meta <- list(
+  list(data = sql_tibble(d, nrow(res$data)), meta = sql_table_meta(cols, names), out = out)
+}
+
+# The columns of a table made from the result columns `cols` of a query (the
+# layout plan CREATE TABLE shares with its translation, sql_layout.R): an
+# unnamed column is named _TEMA001, _TEMA002 ...; of columns of the same name
+# the first is kept.  `all` the columns named, `keep` which of them are kept.
+sql_table_names <- function(cols) {
+  names <- vapply(cols, `[[`, "", "name")
+  tema <- 0L
+  for (k in seq_along(cols)) {
+    if (!nzchar(names[k])) {
+      tema <- tema + 1L
+      names[k] <- sprintf("_tema%03d", tema)
+      cols[[k]]$disp <- toupper(names[k])
+    }
+  }
+  keep <- !duplicated(names)
+  list(all = cols, keep = keep, cols = cols[keep], names = names[keep])
+}
+
+# The metadata of a table of the columns `cols` named `names`.
+sql_table_meta <- function(cols, names) {
+  list(
     vars = names,
     type = stats::setNames(lapply(cols, `[[`, "type"), names),
     len = stats::setNames(lapply(cols, function(c) sql_col_len(c$len)), names),
@@ -447,7 +461,6 @@ sql_rel_to_table <- function(eng, res, line, warn_dups = TRUE) {
     labels = Filter(Negate(is.null), stats::setNames(lapply(cols, `[[`, "label"), names)),
     disp = stats::setNames(lapply(cols, `[[`, "disp"), names)
   )
-  list(data = sql_tibble(d, nrow(res$data)), meta = meta, out = out)
 }
 
 # `last`: the statement sets _LAST_ (CREATE TABLE, ALTER TABLE; not INSERT,
@@ -480,18 +493,22 @@ sql_store <- function(eng, name, df, meta, ordered = TRUE, last = TRUE, sort_tru
 # (sql_duck_defer.R): its plan and the rows that query selected.
 sql_stmt_create <- function(eng, st) {
   q <- st$query
+  # the layout planned without rows (sql_layout.R), checked against the table
+  # made
+  planned <- sql_create_plan_of(eng, st)$layout
   res <- sql_to_duck(eng, q, st$line, stmt = "create")
   remerge <- isTRUE(res$remerge)
   known <- TRUE
   res <- sql_outobs(eng, res)
   tb <- sql_rel_to_table(eng, res, st$line)
   tb$meta$sortedby <- NULL
-  sb <- sql_sort_info(eng, st$query, vapply(res$cols, `[[`, "", "name"), remerge)
+  sb <- sql_sort_info(eng$session$meta, st$query, vapply(res$cols, `[[`, "", "name"), remerge)
   if (identical(sb, "unknown")) {
     tb$meta$sortedby_unknown <- TRUE
   } else {
     tb$meta$sortedby <- sb
   }
+  layout_assert(planned, tb$data, tb$meta, st$table, st$line)
   sql_store(eng, st$table, tb$data, tb$meta, ordered = known, sort_trust = TRUE)
   # (the values fetched without trailing blanks: the result form and a later
   # registration of the member take them instead of trimming again)
@@ -522,7 +539,8 @@ sql_stmt_create <- function(eng, st) {
 # remerge; GROUP BY of a column not in the result records none) and SELECT DISTINCT of one column records it with NODUPKEY; a
 # query without ORDER BY, GROUP BY or DISTINCT (also a join) records none.
 # "unknown": a shape that is not supported (PROC CONTENTS fails loud on it).
-sql_sort_info <- function(eng, q, out, remerge = FALSE) {
+# `meta`: the metadata of the tables read (by name; their `sortedby`).
+sql_sort_info <- function(meta, q, out, remerge = FALSE) {
   low <- tolower(out)
   ref_name <- function(e) {
     k <- sql_item_position(e, "ORDER BY")
@@ -574,7 +592,7 @@ sql_sort_info <- function(eng, q, out, remerge = FALSE) {
   if (
     length(q$from) == 1L &&
       identical(q$from[[1]]$kind, "table") &&
-      !is.null(eng$session$meta[[tolower(q$from[[1]]$name)]][["sortedby", exact = TRUE]])
+      !is.null(meta[[tolower(q$from[[1]]$name)]][["sortedby", exact = TRUE]])
   ) {
     return("unknown")
   }

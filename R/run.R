@@ -613,6 +613,11 @@ new_engine <- function(session, level, execute) {
   ses$on_step_options <- function(text, line) engine_step_options(eng, text, line)
   # whether the steps run (%SYSFUNC(EXIST) reads WORK)
   ses$executes <- execute
+  # sas_translate(): the macro variables known only at run time (mv_rt_read())
+  ses$rt_vars <- if (!execute) character()
+  ses$rt_prefixes <- character()
+  ses$rt_touch_code <- FALSE
+  ses$rt_touch_other <- FALSE
   ses$on_dd_end <- function(line) engine_datasets_end(eng, line)
   ses$line <- 1L
   ses$frames <- list()
@@ -643,7 +648,7 @@ engine_exec <- function(eng, text, line) {
   }
   # sas_translate(): a chunk whose text depends on run-time values is kept as
   # SAS text (script.R)
-  if (!eng$execute && script_defer(eng, text, line)) {
+  if (!eng$execute && (script_defer(eng, text, line) || script_defer_rt(eng, text, line))) {
     return(invisible())
   }
   # sas_translate(): the code CALL EXECUTE generates is only known at run time
@@ -1054,6 +1059,10 @@ engine_exec_steps <- function(eng, text, line) {
       eng$phase <- "sql"
       if (eng$execute) {
         engine_sql(eng, step$stmt)
+      } else {
+        # sas_translate(): the layouts of the tables the statement makes
+        # (sql_layout.R), kept with the step
+        eng$steps[[length(eng$steps)]]$meta <- sql_layout_stmt(eng, step$stmt)
       }
       if (!is.null(tm)) {
         timing_mark(tm, "log")
@@ -2421,19 +2430,22 @@ engine_program <- function(eng, code) {
       "the end of a program after an ERROR in a global statement (supported: a DATA step follows)"
     )
   }
+  # (a translation that keeps steps as SAS text: those steps run, and write
+  # their log, only with the script)
+  partial <- isTRUE(eng$deferred) || isTRUE(eng$deferred_chunks)
   # the RTF file is written when the destination closes; a program that
   # leaves it open would write no file here
-  if (!isTRUE(eng$deferred) && !is.null(eng$session$ods_rtf)) {
+  if (!partial && !is.null(eng$session$ods_rtf)) {
     abort_unsupported("an ODS RTF destination that the program does not close (ODS RTF CLOSE;)")
   }
-  if (!isTRUE(eng$deferred) && !is.null(eng$session$ods_html_file)) {
+  if (!partial && !is.null(eng$session$ods_html_file)) {
     abort_unsupported(
       "an ODS HTML FILE= destination that the program does not close (ODS HTML CLOSE;)"
     )
   }
   # OPTIONS PAGESIZE= also pages the log (log_paging.R): the plan of its page
   # headers, kept with the program of the submission for the log views
-  if (!isTRUE(eng$deferred)) {
+  if (!partial) {
     # a PROC SQL step without QUIT ends with the program
     log_printed_note(eng)
     log_page_finish(eng)

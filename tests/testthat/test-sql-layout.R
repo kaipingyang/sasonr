@@ -1,0 +1,222 @@
+# PROC SQL CREATE TABLE layouts and INTO: deferral (sql_layout.R, script.R) ------
+
+sql_layout_code <- "
+data a;
+  length name $12 grp $3;
+  input name $ grp $ x y;
+  format x 6.2;
+  label y = 'Why';
+  datalines;
+alpha g1 1 2
+beta g1 3 4
+gamma g2 5 .
+;
+data b;
+  length name $8;
+  input name $ z;
+  datalines;
+alpha 10
+gamma 30
+;
+proc sql;
+  create table s1 as
+    select grp, name, x + y as tot format=8.2 label='Total', calculated tot * 2 as dbl,
+           case when x > 2 then 'big' else 'small' end as size,
+           upcase(name) as uname, substr(name, 1, 2) as n2 length=2
+      from a order by grp, name;
+  create table s2 as
+    select grp, max(x) as mx, count(*) as n from a group by grp;
+  create table s3 as
+    select a.*, b.* from a, b where a.name = b.name order by a.name;
+  create table s4 as
+    select name from a union select name from b order by 1;
+quit;
+data after; set s1; w = dbl + 1; run;
+"
+
+sql_layout_fields <- c("vars", "type", "len", "formats", "informats", "labels", "disp", "sortedby")
+
+sql_planned <- function(tr) {
+  out <- list()
+  for (st in tr$steps) {
+    if (identical(st$level, "SQL")) out[names(st$meta)] <- st$meta
+  }
+  out
+}
+
+test_that("CREATE TABLE layouts planned without rows equal the tables made", {
+  withr::local_options(sasonr.strict = FALSE)
+  tr <- sas_translate(sql_layout_code)
+  plan <- sql_planned(tr)
+  expect_setequal(names(plan), c("s1", "s2", "s3", "s4"))
+  r <- sas_run(sql_layout_code)
+  expect_identical(r$status, "ok")
+  for (t in names(plan)) {
+    expect_identical(plan[[t]][sql_layout_fields], r$meta[[t]][sql_layout_fields], info = t)
+  }
+  # computed columns, CASE, functions, LENGTH=, CALCULATED, labels, formats
+  expect_identical(plan$s1$vars, c("grp", "name", "tot", "dbl", "size", "uname", "n2"))
+  expect_identical(plan$s1$len$size, 5L)
+  expect_identical(plan$s1$len$uname, 12L)
+  expect_identical(plan$s1$len$n2, 2L)
+  expect_identical(plan$s1$labels$tot, "Total")
+  # same-named columns of a join: the first is kept
+  expect_identical(plan$s3$vars, c("name", "grp", "x", "y", "z"))
+  expect_identical(plan$s3$len$name, 12L)
+  # a UNION: the longer of the two lengths
+  expect_identical(plan$s4$len$name, 12L)
+})
+
+test_that("a step reading a CREATE TABLE result translates before the run", {
+  withr::local_options(sasonr.strict = FALSE)
+  sc <- sas_script(sas_translate(sql_layout_code))
+  kinds <- vapply(sc, `[[`, "", "kind")
+  expect_false("deferred" %in% kinds)
+  expect_true(any(grepl("sas_data_step", as.character(sc))))
+})
+
+test_that("a character length PROC SQL takes from the values is not planned", {
+  code <- "
+data a; length s $20; input s $; datalines;
+ab
+abcd
+;
+proc sql;
+  create table t as select tranwrd(s, 'a', 'b') as w from a;
+  create table k as select s from a;
+quit;
+data u; set t; run;
+data v; set k; run;
+"
+  tr <- sas_translate(code)
+  plan <- sql_planned(tr)
+  expect_null(plan$t)
+  expect_identical(plan$k$len$s, 20L)
+  sc <- sas_script(tr)
+  # only the step that reads T is kept as SAS text
+  why <- vapply(sc, function(n) n$why %||% "", "")
+  kinds <- vapply(sc, `[[`, "", "kind")
+  expect_identical(sum(kinds == "deferred"), 1L)
+  expect_match(why[kinds == "deferred"], "layout is known only at run time")
+  r <- sas_run(code)
+  expect_identical(r$meta$t$len$w, 4L)
+})
+
+test_that("proc_plan() of a CREATE TABLE IR is undetermined without input layouts", {
+  st <- parse_program(lex_tokens("proc sql; create table t as select x from v; quit;"))
+  stmt <- Filter(function(s) identical(s$type, "sql"), st$steps)[[1]]$stmt
+  ir <- sql_create_ir(table = "t", query = stmt$query, line = 1)
+  p <- proc_plan(ir, list())
+  expect_true(S7::S7_inherits(p$t, sas_layout_undetermined))
+  lay <- layout_from_meta(list(
+    vars = "x",
+    type = list(x = "num"),
+    len = list(x = 8L),
+    disp = list(x = "X")
+  ))
+  p <- proc_plan(ir, list(v = lay))
+  expect_true(layout_known(p$t))
+  expect_identical(p$t@disp, "X")
+})
+
+test_that("a CREATE TABLE whose plan differs from the table made fails loud", {
+  local_mocked_bindings(
+    sql_create_plan_of = function(eng, st, header = FALSE) {
+      list(
+        layout = sas_layout(
+          names = "x",
+          disp = "x",
+          types = "num",
+          lengths = 4L,
+          formats = list(NULL),
+          informats = list(NULL),
+          labels = list(NULL),
+          sortedby = NULL
+        ),
+        sort_unknown = FALSE
+      )
+    }
+  )
+  code <- "data a; x = 1; run; proc sql; create table b as select x from a; quit;"
+  expect_error(sas_run(code, on_error = "abort"), class = "sasonr_layout_mismatch")
+})
+
+test_that("INTO: keeps only the steps whose text reads its macro variables", {
+  code <- "
+data a; input g x; datalines;
+1 10
+2 20
+;
+proc sql noprint;
+  select count(*) into :n from a;
+  select x into :x1 - :x2 from a;
+quit;
+%put NOTE: n=&n;
+data b; set a; y = x * &n; run;
+data c; set a; z = x + 1; run;
+%let half = %eval(&x1 / 2);
+data d; set c; h = &half; run;
+"
+  tr <- suppressWarnings(sas_translate(code))
+  sc <- sas_script(tr)
+  kinds <- vapply(sc, `[[`, "", "kind")
+  why <- vapply(sc, function(n) n$why %||% "", "")
+  # DATA B (reads &n) is kept alone; DATA C translates; %EVAL of &x1 in
+  # %LET needs the value: the program from there on is kept
+  one <- which(grepl("reads a macro variable", why))
+  expect_length(one, 1L)
+  expect_match(sc[[one]]$sas, "^data b;")
+  rest <- which(grepl("needs values known only at run time", why))
+  expect_length(rest, 1L)
+  expect_match(sc[[rest]]$sas, "^%let half")
+  expect_true(any(grepl("data = \"c\"", script_flat(format(sc)), fixed = TRUE)))
+  r <- sas_run(code)
+  expect_identical(r$work$b$y, c(20, 40))
+  expect_identical(r$work$d$h, c(5, 5))
+})
+
+test_that("a run-time macro variable in %IF keeps the program from there on", {
+  code <- "
+data a; x = 1; run;
+proc sql noprint; select count(*) into :n from a; quit;
+data b; set a; run;
+%if &n > 0 %then %do;
+data c; set a; run;
+%end;
+data e; set a; run;
+"
+  sc <- sas_script(suppressWarnings(sas_translate(code)))
+  why <- vapply(sc, function(n) n$why %||% "", "")
+  k <- which(grepl("from here on", why))
+  expect_length(k, 1L)
+  expect_identical(k, length(sc))
+  expect_match(sc[[k]]$sas, "%if &n > 0", fixed = TRUE)
+})
+
+test_that("a LIBNAME member read by PROC SQL has the layout of its file's header", {
+  skip_if_not(haven_writes_sas(), "haven cannot write formats to .sas7bdat files")
+  d <- withr::local_tempdir()
+  lib <- paste0("libname src '", d, "';\n")
+  sas_run(paste0(
+    lib,
+    "data src.m; length c $5; input c $ v; format v 8.3; label c = 'Code'; datalines;\nab 1\ncd 2\n;\n"
+  ))
+  code <- paste0(
+    lib,
+    "proc sql; create table t as select c, v * 2 as v2 from src.m; quit;\n",
+    "data u; set t; run;\n"
+  )
+  tr <- sas_translate(code)
+  plan <- sql_planned(tr)
+  r <- sas_run(code)
+  expect_identical(plan$t[sql_layout_fields], r$meta$t[sql_layout_fields])
+  kinds <- vapply(sas_script(tr), `[[`, "", "kind")
+  expect_false("deferred" %in% kinds)
+  # the header gives what a full read records
+  s <- SasSession$new()
+  on.exit(s$close(), add = TRUE)
+  s$libs$src <- list(engine = "V9", path = d)
+  hm <- lib_header_meta(s, "src.m")
+  full <- lib_load(s, "src.m")$meta
+  expect_identical(hm, full)
+})

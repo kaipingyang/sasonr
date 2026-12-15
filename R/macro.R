@@ -295,9 +295,46 @@ mv_find <- function(ses, name) {
 
 mv_get <- function(ses, name) {
   name <- tolower(name)
+  if (!is.null(ses$rt_vars)) {
+    mv_rt_read(ses, name)
+  }
   e <- mv_find(ses, name)
   mac_auto_read(ses, name, e)
   if (is.null(e)) NULL else get(name, envir = e, inherits = FALSE)
+}
+
+# sas_translate() (spec 20, D12): the macro variables whose values are known
+# only at run time (`ses$rt_vars`, `ses$rt_prefixes` for INTO :name- ranges
+# without an end: sql_layout_stmt()).  A read of one of them in the text of
+# open code (a reference the macro processor resolves in "code" mode outside
+# a macro) marks the chunk (`rt_touch_code`); a read by %PUT changes no text;
+# a read by %LET makes the variable set a run-time one too (mp_let()); any
+# other read (%IF, %DO, macro functions, inside a macro) marks the program
+# from here on (`rt_touch_other`, at `rt_touch_line`).
+mv_rt_read <- function(ses, name) {
+  pre <- ses$rt_prefixes
+  hit <- name %in%
+    ses$rt_vars ||
+    (length(pre) > 0L &&
+      any(startsWith(name, pre) & grepl("^[0-9]+$", substring(name, nchar(pre) + 1L))))
+  if (!hit) {
+    return(invisible())
+  }
+  ctx <- ses$rt_ctx %||% ""
+  if (ctx == "put") {
+    return(invisible())
+  }
+  if (ctx == "let") {
+    ses$rt_let_hit <- TRUE
+    return(invisible())
+  }
+  if (identical(ses$rt_amp_mode, "code") && !length(ses$frames)) {
+    ses$rt_touch_code <- TRUE
+  } else if (!isTRUE(ses$rt_touch_other)) {
+    ses$rt_touch_other <- TRUE
+    ses$rt_touch_line <- ses$line
+  }
+  invisible()
 }
 
 mv_current <- function(ses) {
@@ -1385,6 +1422,10 @@ mp_amp <- function(src, ses, sink, mode, put_eq) {
   }
   run <- src_text(src, i, j - 1L)
   src$i <- j
+  if (!is.null(ses$rt_vars)) {
+    ses$rt_amp_mode <- mode
+    on.exit(ses$rt_amp_mode <- NULL, add = TRUE)
+  }
   val <- mp_resolve_amp_run(run, ses)
   if (grepl("%[A-Za-z_]", val)) {
     mp_scan(mp_src(val), ses, sink, mode = mode)

@@ -587,7 +587,7 @@ sas7bdat_scan <- function(f, ncol, patch = FALSE) {
   list(rowsize = rowsize, extra = extra, formats = formats)
 }
 
-lib_read_sas7bdat <- function(f, ref, mem, line, need = NULL) {
+lib_read_sas7bdat <- function(f, ref, mem, line, need = NULL, header = FALSE) {
   key <- paste0(toupper(ref), ".", toupper(mem))
   base <- file.path(dirname(f), mem)
   if (file.exists(paste0(base, ".sas7bndx"))) {
@@ -630,6 +630,14 @@ lib_read_sas7bdat <- function(f, ref, mem, line, need = NULL) {
   # the attributes from the file; the values from a copy without formats when
   # haven would convert dates, datetimes or times
   d <- rd(f, 0)
+  # the attributes only (lib_header_meta())
+  if (header) {
+    d0 <- tibble::as_tibble(lapply(d, function(x) {
+      attributes(x) <- NULL
+      x
+    }))
+    return(lib_sas7bdat_finish(d, d0, rep(TRUE, ncol(d)), f, h, ref, mem, line, key))
+  }
   # the variables the step reads (all when `need` gives NULL)
   sel <- if (!is.null(need)) need(tolower(names(d)))
   sel <- if (length(sel)) tolower(names(d)) %in% sel else rep(TRUE, ncol(d))
@@ -665,6 +673,16 @@ lib_read_sas7bdat <- function(f, ref, mem, line, need = NULL) {
   if (nrow(vals) != total) {
     abort_unsupported(paste0(key, " (the observations read do not match the file)"), line)
   }
+  got <- lib_sas7bdat_finish(d, vals, sel, f, h, ref, mem, line, key)
+  if (part) {
+    got$cols <- tolower(names(d)[sel])
+  }
+  got
+}
+
+# The member read from a .sas7bdat file: `d` the file's attributes (no rows),
+# `vals` the values of the variables `sel`.
+lib_sas7bdat_finish <- function(d, vals, sel, f, h, ref, mem, line, key) {
   vars <- names(d)
   hm <- lapply(d, function(x) attr(x, "haven_meta", exact = TRUE))
   type <- vapply(d, function(x) if (is.character(x)) "char" else "num", "", USE.NAMES = FALSE)
@@ -706,11 +724,38 @@ lib_read_sas7bdat <- function(f, ref, mem, line, need = NULL) {
     ceda = !sas7bdat_native(h),
     sel = sel
   )
-  if (part) {
-    got$cols <- tolower(vars[sel])
-  }
   got$sort <- sas7bdat_sort_info(f, vars)
   got
+}
+
+# The metadata of library member `key` from its file's header, without its
+# rows (sas_translate(): the layout of a member a PROC SQL query reads), as
+# lib_load() records it; NULL when the member has no .sas7bdat file or its
+# header is not read.
+lib_header_meta <- function(session, key, line = NULL) {
+  ref <- lib_key_ref(key)
+  mem <- lib_key_mem(key)
+  lib <- session$libs[[ref]]
+  if (is.null(lib) || identical(lib$engine, "XPORT")) {
+    return(NULL)
+  }
+  f <- lib_member_file(lib, mem)
+  if (is.null(lib_file_sig(f))) {
+    return(NULL)
+  }
+  got <- tryCatch(
+    lib_read_sas7bdat(f, ref, mem, line, header = TRUE),
+    sasonr_error = function(e) NULL
+  )
+  if (is.null(got)) {
+    return(NULL)
+  }
+  if (identical(got$sort$status, "sorted")) {
+    got$meta$sortedby <- got$sort$sortedby
+  } else if (!identical(got$sort$status, "unsorted")) {
+    got$meta$sortedby_unknown <- TRUE
+  }
+  got$meta
 }
 
 # A character column read from a file (no value longer than `len`) as WORK

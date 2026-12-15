@@ -11,6 +11,7 @@ ds_options.R,ds_opts_apply,codegen_tidy.R,gen_lang,analyze,codegen
 ds_options.R,ds_opts_apply,codegen_lang.R,cg_num,analyze,codegen
 run.R,engine_exec,check.R,engine_check_exec,engine,api
 run.R,engine_exec,script.R,script_defer,engine,api
+run.R,engine_exec,script.R,script_defer_rt,engine,api
 run.R,engine_exec,script.R,script_has_call_execute,engine,api
 run.R,engine_exec,script.R,script_open_code,engine,api
 run.R,engine_exec,script.R,script_exec_after_sql,engine,api
