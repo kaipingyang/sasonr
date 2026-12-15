@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9039
+
 * Performance: more DATA steps run vectorised instead of row by row.
   * A sum statement whose total is reset to a constant under a condition on
     the current row, such as `if level = 0 then ord = 0; else if
