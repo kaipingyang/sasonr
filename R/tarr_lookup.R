@@ -25,9 +25,9 @@ tarr_lookup_form <- function(an) {
       bad <<- names(qual)
     }
     if (is.character(x$stmt)) {
-      tg <- c(list(x$target), x$targets)
+      tg <- c(list(x[["target"]]), if (is.list(x[["targets"]])) x[["targets"]])
       for (t in tg) {
-        if (identical(t$node, "array_ref")) {
+        if (is.list(t) && identical(t$node, "array_ref")) {
           bad <<- c(bad, t$name)
         }
       }
