@@ -292,11 +292,7 @@ dataset_note <- function(name, df) {
 uninit_vars <- function(an) {
   infs <- list_lookup(an$info, an$order)
   data_vars <- an$order[vapply(infs, function(inf) identical(inf$kind, "data"), logical(1))]
-  assigned <- unique(vctrs::list_unchop(
-    lapply(an$stmts, stmt_assigns_all),
-    ptype = character(),
-    name_spec = rlang::zap()
-  ))
+  assigned <- unique(stmt_assigns_all(an$stmts, many = TRUE))
   inputs <- vctrs::list_unchop(
     lapply(an$readers, function(r) {
       if (r$stmt == "input") {
@@ -325,7 +321,10 @@ uninit_vars <- function(an) {
 
 # Like stmt_assigns(), but also counts CALL routine arguments and sum targets
 # inside nested blocks.
-stmt_assigns_all <- function(s) stmt_collect(s, stmt_assigns_all_own)
+# (`many`: `s` is a list of statements, walked at once)
+stmt_assigns_all <- function(s, many = FALSE) {
+  stmts_collect(if (many) s else list(s), stmt_assigns_all_own)
+}
 
 stmt_assigns_all_own <- function(s) {
   switch(

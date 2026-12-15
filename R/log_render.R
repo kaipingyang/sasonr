@@ -46,7 +46,10 @@ log_chunk_last <- function(text, line) {
 
 # The largest `line` field in a parsed step.
 log_max_line <- function(x) {
-  l <- list_field_values(x, "line")
+  # the walk in C++ (tree_walk.cpp), the R walk where the step holds a
+  # pairlist; the registered routine is called directly: this layer does not
+  # use the wrappers of cpp11.R (the lexer layer)
+  l <- .Call(`_sasonr_list_field_values_cpp`, x, "line") %||% list_field_values(x, "line")
   l <- l[lengths(l) == 1L & vapply(l, is.numeric, NA)]
   l <- vctrs::vec_cast(unlist(l, use.names = FALSE), integer())
   l <- l[!is.na(l)]

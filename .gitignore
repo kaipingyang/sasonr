@@ -8,3 +8,6 @@ docs/
 
 # input data sets of the pharma examples (pharma/setup_data.R)
 pharma/data/
+
+# pharma examples: local only, tracked in the private repository
+pharma/

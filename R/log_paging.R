@@ -25,7 +25,8 @@
 # (`page_carry`); the submissions while PAGESIZE= is MAX are counted only
 # when a later submission has a finite PAGESIZE= (log_page_carry()).  A
 # submission whose lines are not all known leaves the count unknown: from
-# then on the log runs only as long as it surely stays on its page.
+# then on the log runs only as long as it surely stays on its page, or until
+# an OPTIONS PAGESIZE= surely starts a new page (log_page_from_lo()).
 
 # The page data of a submission (kept with its program for the counting of
 # the submissions after it): the page options, the PROC SQL statements and
@@ -71,6 +72,15 @@ log_page_finish <- function(eng) {
   }
   sub <- length(s$log_programs) + 1L
   carry <- log_page_carry(s, sub - 1L)
+  p <- log_program_record(eng, sub)
+  e <- log_result_events(eng)
+  # a count not known before an OPTIONS PAGESIZE= that surely breaks the page
+  known <- log_page_from_lo(carry, pg, p, e, sub)
+  if (!is.null(known)) {
+    eng$program$paging <- known$plan
+    s$page_carry <- list(sub = sub, count = attr(known$paged, "end"))
+    return(invisible())
+  }
   plan <- log_page_plan(pg, carry$count)
   # the page header after a full last page belongs to the end of the
   # session: a session of the user goes on (its next submission starts with
@@ -78,8 +88,6 @@ log_page_finish <- function(eng) {
   if (isTRUE(s$user)) {
     plan$trail <- FALSE
   }
-  p <- log_program_record(eng, sub)
-  e <- log_result_events(eng)
   why <- plan$why %||% carry$why
   items <- NULL
   if (is.null(why)) {
@@ -96,7 +104,12 @@ log_page_finish <- function(eng) {
   # its page (40 lines of margin for the session start, 6 a step for the
   # lines at a step's end otherwise)
   count <- log_page_estimate(e, p, carry)
-  s$page_carry <- list(sub = sub, count = count, why = why)
+  s$page_carry <- list(
+    sub = sub,
+    count = count,
+    why = why,
+    lo = log_page_lo(carry, plan, items)
+  )
   if (count > plan$ps) {
     abort_unsupported(paste0(
       "the page headers of a log longer than PAGESIZE=",
@@ -144,6 +157,12 @@ log_page_carry <- function(s, upto) {
     p <- progs[[j]]
     pg <- p$page
     e <- log_events_table(log_submission_events(s, j), stats::setNames(list(p), j), j)
+    known <- log_page_from_lo(carry, pg, p, e, j)
+    if (!is.null(known)) {
+      carry <- list(sub = j, count = attr(known$paged, "end"))
+      j <- j + 1L
+      next
+    }
     why <- carry$why
     if (is.null(why) && is.null(pg)) {
       why <- "a submission whose log lines are not recorded"
@@ -161,12 +180,69 @@ log_page_carry <- function(s, upto) {
     carry <- if (is.null(why)) {
       list(sub = j, count = attr(log_page_items(items, plan, p$steps), "end"))
     } else {
-      list(sub = j, count = log_page_estimate(e, p, carry), why = why)
+      if (is.null(items) && !is.null(pg) && is.null(plan)) {
+        # (the echo for the lower bound of the line count, log_page_lo())
+        plan <- log_page_count_plan(pg, carry$count)
+        items <- tryCatch(log_sub_items(e, p, j, TRUE), sasonr_echo_unknown = function(c) NULL)
+      }
+      list(
+        sub = j,
+        count = log_page_estimate(e, p, carry),
+        why = why,
+        lo = log_page_lo(carry, plan, items)
+      )
     }
     j <- j + 1L
   }
   s$page_carry <- carry
   carry
+}
+
+# A lower bound of the lines on the log page after a submission whose lines
+# are not all known (`carry`: the count before it, `plan`: its plan,
+# log_page_count_plan(), `items`: its items with the echo, NULL when not
+# known), or NULL: the count before it plus one line for each program line
+# its echo shows (the batch log echoes every line of the program at least
+# once).  Only while PAGESIZE= is MAX (no page header can fall between; sasonr
+# counts MAX as no limit, as the rest of the page model does).
+log_page_lo <- function(carry, plan, items) {
+  base <- if (is.null(carry$why)) carry$count else carry$lo
+  if (is.null(base) || is.null(plan) || is.finite(plan$ps)) {
+    return(NULL)
+  }
+  type <- vapply(items, `[[`, "", "type")
+  l <- unlist(lapply(items[type == "src"], `[[`, "lines"))
+  num <- suppressWarnings(as.integer(sub("^(\\d+) .*$", "\\1", l)))
+  as.integer(base + length(unique(num[!is.na(num)])))
+}
+
+# The paging of submission `sub` (its page data `pg`, program record `p`,
+# events `e`) when the line count before it is not known (`carry`, with a
+# lower bound `lo`, log_page_lo()) but an OPTIONS PAGESIZE= in it finds the
+# page full by that bound: a page header follows the statement (the page
+# breaks when the lines already on it are at least PAGESIZE=, measured also
+# after PAGESIZE=MAX in earlier submissions of a session), so the lines
+# before it do not matter.  list(plan, paged), or NULL.
+log_page_from_lo <- function(carry, pg, p, e, sub) {
+  if (is.null(carry$why) || is.null(carry$lo) || is.null(pg)) {
+    return(NULL)
+  }
+  plan <- log_page_plan(pg, carry$lo)
+  if (is.null(plan) || !is.null(plan$why) || plan$from == 0L) {
+    return(NULL)
+  }
+  if (isTRUE(pg$user)) {
+    plan$trail <- FALSE
+  }
+  items <- tryCatch(log_sub_items(e, p, sub, TRUE), sasonr_echo_unknown = function(c) NULL)
+  if (!is.null(log_page_reason(p, pg, items))) {
+    return(NULL)
+  }
+  paged <- log_page_items(items, plan, p$steps)
+  if (!isTRUE(attr(paged, "cut"))) {
+    return(NULL)
+  }
+  list(plan = plan, paged = paged)
 }
 
 # The plan that counts the lines of a submission: log_page_plan(), or under
@@ -643,12 +719,23 @@ log_page_anchors <- function(items, steps, sql_quit) {
 
 # The page header items in the items of one submission (log_sub_items() with
 # the echo): returns the items with the headers inserted (type "page"), the
-# line count of the page at the end as the attribute "end".
+# line count of the page at the end as the attribute "end" and, when the
+# PAGESIZE= of an OPTIONS statement applies from `plan$from` on, whether the
+# page was full there (a page header right after the statement) as the
+# attribute "cut" (NA: no line followed in this submission).
 # `plan`: log_page_plan().
 log_page_items <- function(items, plan, steps) {
   ps <- plan$ps
   count <- plan$start
   active <- plan$from == 0L
+  cut <- NA
+  # the first check for a full page after the OPTIONS statement
+  full <- function() {
+    if (active && is.na(cut)) {
+      cut <<- count >= ps
+    }
+    active && count >= ps
+  }
   run_steps <- if (is.data.frame(steps)) steps$step else integer()
   sql_quit <- plan$sql_quit %||% log_page_sql_quits(list())
   anchors <- log_page_anchors(items, run_steps, sql_quit)
@@ -690,7 +777,7 @@ log_page_items <- function(items, plan, steps) {
       count <<- 2L
     }
     for (i in seq_along(l)) {
-      if (active && count >= ps) {
+      if (full()) {
         page()
       }
       count <- count + 1L
@@ -716,7 +803,7 @@ log_page_items <- function(items, plan, steps) {
           if (!run_steps[si] %in% stopped) "blank"
         )
         for (h in hidden) {
-          if (active && count >= ps) {
+          if (full()) {
             # a header inside the timing block: the blank lines of the block
             # after the header stay in the log
             page(switch(h, t2 = , t3 = , t4 = 2L, blank = 1L, 0L))
@@ -728,7 +815,7 @@ log_page_items <- function(items, plan, steps) {
     flush()
   }
   if (tail_blank) {
-    if (active && count >= ps) {
+    if (full()) {
       put(list(type = "page", step = 0L, sub = items[[length(items)]]$sub, lines = header()))
       count <- 2L
     }
@@ -742,5 +829,6 @@ log_page_items <- function(items, plan, steps) {
   out <- out[seq_len(n)]
   # the line count of the page at the end (log_page_carry())
   attr(out, "end") <- as.integer(min(count, .Machine$integer.max))
+  attr(out, "cut") <- if (plan$from == 0L) NA else cut
   out
 }

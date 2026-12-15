@@ -1,6 +1,16 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9041
+
+* Performance: in `PROC SQL`, a join that is computed once for the next
+  join, `ORDER BY` or `GROUP BY` now keeps only the columns the query reads.
+  A self-join of a wide data set with a filter on one side runs about
+  twice as fast. The rows and their order do not change.
+
 ## sasonr 0.1.1.9040
+
+* PROC SQL: a constant expression whose value is -0 (for example
+  `PROBIT(0.5)`) keeps its sign in the result. It used to give 0.
 
 * Log pages with ERRORs: under a finite PAGESIZE= a log with a step stopped
   by an ERROR, steps in syntax-check mode and PROC SQL in NOEXEC mode is now

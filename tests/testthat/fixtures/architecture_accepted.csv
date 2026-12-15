@@ -37,7 +37,7 @@ log_render.R,log_view_lines,ods_html.R,html_escape,state,engine
 log.R,log_bind_callbacks,script.R,script_record_put,state,api
 log.R,log_step_close,ods_output.R,ods_not_created_lines,state,engine
 notes.R,stmt_assigns_all_own,input.R,input_var_names,state,values
-notes.R,stmt_assigns_all,classify.R,stmt_collect,state,analyze
+notes.R,stmt_assigns_all,classify.R,stmts_collect,state,analyze
 notes.R,uninit_vars,input.R,input_var_names,state,values
 session.R,session_set_last,macro.R,mac_set_last,state,macro
 operators.R,sas_op_check,parse_expr.R,tok_desc,values,parse

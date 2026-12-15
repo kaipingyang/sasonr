@@ -2656,11 +2656,7 @@ output_specs <- function(an, sel) {
   )]
   # A variable that appears only in RETAIN, without an initial value, is not
   # written to the output data set.
-  assigned <- unique(vctrs::list_unchop(
-    lapply(an$stmts, stmt_assigns),
-    ptype = character(),
-    name_spec = rlang::zap()
-  ))
+  assigned <- unique(stmts_collect(an$stmts, stmt_assigns_own))
   in_arrays <- vctrs::list_unchop(
     lapply(an$arrays, `[[`, "elems"),
     ptype = character(),
