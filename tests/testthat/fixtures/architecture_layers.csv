@@ -161,3 +161,6 @@ ide_work_inputs.R,ide
 data_step_form.R,engine
 codegen_form.R,codegen
 proc_copy.R,engine
+mv_zone.R,analyze
+codegen_mvz.R,codegen
+mv_zone_rt.R,values

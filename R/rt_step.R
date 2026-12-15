@@ -46,7 +46,7 @@ rt_partial_cols <- function(session, key) {
     return(NULL)
   }
   cur <- get0(key, envir = session$work, inherits = FALSE)
-  if (identical(cur, st$data)) st$cols
+  if (bits_identical(cur, st$data)) st$cols
 }
 
 #' Fetch a WORK data set and apply KEEP=/DROP=/RENAME=/FIRSTOBS=/OBS=

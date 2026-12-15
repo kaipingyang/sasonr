@@ -463,3 +463,29 @@ test_that("numeric columns are written with their missing values", {
   expect_identical(lib_haven_num(c(1, 2)), c(1, 2))
   expect_identical(stringi_ascii(c("a", NA, "é")), c(TRUE, TRUE, FALSE))
 })
+
+test_that("a member whose only change is .A to .B or 0 to -0 is written", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  s <- sas_session()
+  on.exit(sas_session_close(s))
+  sas_run(paste0("libname p '", d, "';\ndata p.t; x = .A; y = 0; run;"), session = s)
+  r <- sas_run("data p.t; set p.t; x = .B; y = -0; run;", session = s)
+  expect_identical(r$status, "ok")
+  cur <- get("p.t", envir = s$work)
+  expect_identical(sas_miss_code(cur$x), sas_miss_code(sas_missing(".B")))
+  expect_identical(1 / cur$y, -Inf)
+  # a new session reads the file
+  r2 <- sas_run(paste0("libname p '", d, "';\ndata w; set p.t; run;"))
+  expect_identical(sas_miss_code(r2$work$w$x), sas_miss_code(sas_missing(".B")))
+  expect_identical(1 / r2$work$w$y, -Inf)
+})
+
+test_that("bits_identical() tells special missing values and signed zeros apart", {
+  df <- function(x) data.frame(x = x)
+  expect_true(bits_identical(df(c(1, NA)), df(c(1, NA))))
+  expect_false(bits_identical(df(sas_missing(".A")), df(sas_missing(".B"))))
+  expect_false(bits_identical(df(sas_missing(".A")), df(NA_real_)))
+  expect_false(bits_identical(df(0), df(-0)))
+  expect_true(bits_identical(df(sas_missing(".Z")), df(sas_missing(".Z"))))
+})

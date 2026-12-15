@@ -5,7 +5,7 @@
 \title{Call a method of a hash object: the PDV after the call (the return code
 in \code{h$rc}, sas_rt_hash_rc())}
 \usage{
-sas_rt_hash_call(h, method, pdv, ..., .stmt = FALSE)
+sas_rt_hash_call(h, method, pdv, ..., .stmt = FALSE, .at = NULL)
 }
 \description{
 \code{...}: the arguments, named by their tags (\verb{key = }); \code{.stmt}: the call is

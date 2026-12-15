@@ -19,7 +19,7 @@ sas_rt_arith(
 
 sas_rt_div(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE)
 
-sas_rt_pow(a, b, .at = NULL, .exact = TRUE)
+sas_rt_pow(a, b, .at = NULL, .exact = TRUE, .count = TRUE)
 
 sas_rt_neg(x, .at = NULL, .exact = TRUE, .gen_a = FALSE)
 }

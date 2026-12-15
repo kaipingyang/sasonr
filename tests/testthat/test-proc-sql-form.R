@@ -335,3 +335,12 @@ test_that("PROC SQL options without their effect fail loud, in a program and in 
     ))
   )
 })
+
+test_that("an UPDATE that only changes .A to .B or 0 to -0 returns the table", {
+  q <- sas_proc_sql(
+    "update a set x = .B; update b set y = -0;",
+    tables = list(a = data.frame(x = sas_missing(".A")), b = data.frame(y = 0))
+  )
+  expect_setequal(names(q$out), c("a", "b"))
+  expect_identical(sas_miss_code(q$out$a$data$x), sas_miss_code(sas_missing(".B")))
+})

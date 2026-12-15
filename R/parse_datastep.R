@@ -879,9 +879,11 @@ parse_declare <- function(p) {
   }
   name <- tk_low(p)
   advance(p)
-  args <- if (tk_type(p) == "lparen") parse_obj_args(p) else list()
+  # without parentheses the object is declared but not created (no _NEW_)
+  new <- tk_type(p) == "lparen"
+  args <- if (new) parse_obj_args(p) else list()
   expect_semi(p, "DECLARE")
-  list(stmt = "declare", class = cls, name = name, args = args, line = line)
+  list(stmt = "declare", class = cls, name = name, args = args, new = new, line = line)
 }
 
 parse_while_until <- function(p) {
@@ -1451,7 +1453,9 @@ parse_array <- function(p) {
       advance(p)
     }
   } else if (tk_type(p) == "num") {
-    advance(p) # numeric length, ignored
+    # the storage length of numeric elements is not implemented (the
+    # variables would keep length 8): never ignored
+    abort_unsupported("a length for numeric ARRAY elements", line)
   }
   temporary <- FALSE
   items <- list()
@@ -1951,16 +1955,6 @@ infile_flags <- c(
   pad = "pad",
   nopad = "pad"
 )
-infile_ignored <- c(
-  "lrecl",
-  "encoding",
-  "termstr",
-  "recfm",
-  "ignoredoseof",
-  "linesize",
-  "ls",
-  "blksize"
-)
 
 parse_infile <- function(p) {
   line <- tk_line(p)
@@ -2028,9 +2022,10 @@ parse_infile <- function(p) {
       opts$ls <- as.integer(v)
     } else if (o == "lrecl" && identical(src$kind, "datalines")) {
       abort_syntax("Invalid context (INFILE CARDS) for option name LRECL", line)
-    } else if (o %in% infile_ignored) {
-      NULL
     } else {
+      # (LRECL=, RECFM=, ENCODING=, TERMSTR=, BLKSIZE=, IGNOREDOSEOF= change
+      # the record boundaries, the record length or the bytes read: not
+      # implemented, so never ignored)
       abort_unsupported(paste0("INFILE option ", toupper(o), "="), line)
     }
     advance(p)

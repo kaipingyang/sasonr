@@ -657,10 +657,10 @@ op_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FAL
 
 # **: 0**0, 0**-n and a negative base with a non-integer exponent are invalid
 # (NOTE, _ERROR_, a missing result).
-op_pow <- function(a, b, .at = NULL, .exact = TRUE) {
+op_pow <- function(a, b, .at = NULL, .exact = TRUE, .count = TRUE) {
   # ** records its place also when an operand is a generated missing value
-  # ((a + b) ** 2)
-  if (anyNA(a) || anyNA(b)) {
+  # ((a + b) ** 2); `.count = FALSE`: counted by the caller (sas_rt_zop())
+  if (.count && (anyNA(a) || anyNA(b))) {
     .fn_sink$mv_count(.at, a, b, .exact = .exact)
   }
   # 0**0, 0**-n and a negative base with a non-integer exponent: an invalid

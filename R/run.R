@@ -141,6 +141,24 @@ prepare_work <- function(work) {
   if (is.null(names(work)) || any(!nzchar(names(work)))) {
     rlang::abort("`work` must be a named list of data frames.", class = "sasonr_error")
   }
+  # SAS member names do not depend on case: `A` and `a` name one member
+  low <- tolower(names(work))
+  if (anyDuplicated(low)) {
+    dup <- low[duplicated(low)][1]
+    rlang::abort(
+      c(
+        paste0(
+          "Data set WORK.",
+          toupper(dup),
+          " is given twice in `work` (",
+          paste0("`", names(work)[low == dup], "`", collapse = ", "),
+          ")."
+        ),
+        i = "SAS names do not depend on case: give each member once."
+      ),
+      class = "sasonr_error"
+    )
+  }
   out <- lapply(seq_along(work), function(k) {
     nm <- names(work)[k]
     da <- df_attrs_get(work[[k]])
@@ -422,7 +440,8 @@ check_work_names <- function(nms, member) {
 # are, integer columns as doubles; Date, POSIXct (time zone UTC) and hms
 # columns are converted to SAS date, datetime and time values when every value
 # converts exactly; haven_labelled columns give their underlying values
-# (tagged NA as special missing values). Every other column type fails loud.
+# (tagged NA as special missing values, in plain double columns too). Every
+# other column type fails loud.
 import_column <- function(x, col, member) {
   what <- paste0("column ", col, " of `", member, "`")
   if (inherits(x, "haven_labelled")) {
@@ -483,7 +502,16 @@ import_column <- function(x, col, member) {
       hint
     ))
   }
-  if (is.character(x) || is.double(x)) {
+  if (is.character(x)) {
+    return(list(x = x))
+  }
+  if (is.double(x)) {
+    # a plain double may hold haven's tagged NA too (labelled columns lose
+    # their class in many data frame operations): the same special missing
+    # values as a haven_labelled column gives
+    if (anyNA(x)) {
+      x <- haven_tagged_missing(x)
+    }
     return(list(x = x))
   }
   if (is.integer(x)) {

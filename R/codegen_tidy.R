@@ -78,6 +78,14 @@ gen_missing_node <- function(x, cx) {
   x$node == "binary" && x$op %in% c("+", "-", "*", "/") || x$node == "unary" && identical(x$op, "-")
 }
 
+# Whether operator `e` follows the record rule of generated missing values:
+# in a zone of plain operators (mv_zone.R), and (as before zones) in WHERE
+# conditions and PROC SQL.
+mvz_static <- function(e, cx) {
+  identical(e$mvz, "s") ||
+    (is.null(e$mvz) && (isTRUE(cx$where) || identical(cx$an$context, "sql")))
+}
+
 # Missing value literal: `.` or a special missing value.
 missing_lang <- function(code) if (code == ".") NA_real_ else rlang::call2("sas_missing", code)
 
@@ -116,7 +124,11 @@ gen_lang_step <- function(e, cx) {
       }
       rlang::call2("sas_rt_hash_rc", obj_sym(e$obj))
     },
-    obj_attr = rlang::call2("sas_rt_hash_num_items", obj_sym(e$obj)),
+    obj_attr = rlang::call2(
+      "sas_rt_hash_num_items",
+      obj_sym(e$obj),
+      !!!if (!is.null(e$col)) cg_at(e$line, e$col)
+    ),
     num = cg_num(e$value),
     str = if (nzchar(e$value)) e$value else " ",
     missing = missing_lang(e$code),
@@ -130,7 +142,16 @@ gen_lang_step <- function(e, cx) {
         # value (gen_missing_node(): -(a + b) records the "+" only, -(a ** 2)
         # records the "**" and the minus)
         at <- if (!is.null(e$arg$col)) cg_at(e$arg$line, e$arg$col)
-        if (gen_missing_node(e$arg, cx)) {
+        if (identical(e$mvz, "m")) {
+          # (a zone that can stop, mv_zone.R)
+          return(ast_open(list(e$arg), function(v) {
+            z <- cg_call("sas_rt_zneg", c(list(quote(.z), v[[1L]]), at, inexact()))
+            if (isTRUE(e$mvz_top)) mvz_wrap(z) else z
+          }))
+        }
+        # the minus of a generated missing value records no place in the
+        # arithmetic of an assignment (a zone, mv_zone.R); elsewhere it does
+        if (mvz_static(e, cx) && gen_missing_node(e$arg, cx)) {
           at <- c(at, list(.gen_a = TRUE))
         }
         # a missing constant operand is one value, not one per row: vectorised
@@ -142,7 +163,13 @@ gen_lang_step <- function(e, cx) {
         # without one)
         ast_open(list(e$arg), function(v) cg_call("sas_rt_neg", c(list(v[[1L]]), at, inexact())))
       },
-      "+" = ast_open(list(e$arg), function(v) v[[1L]]),
+      "+" = ast_open(list(e$arg), function(v) {
+        if (identical(e$mvz, "m") && isTRUE(e$mvz_top) && mvz_node(e$arg)) {
+          mvz_wrap(v[[1L]])
+        } else {
+          v[[1L]]
+        }
+      }),
       not = ast_open(list(e$arg), function(v) rlang::call2("sas_not", v[[1L]]))
     ),
     binary = {
@@ -373,7 +400,29 @@ gen_binary_call <- function(e, a, b, cx) {
   # was already recorded and +, -, *, / do not record another one (a + b + c with
   # b missing: 1 place; (a + b) / 3: 1 place).  ** always records its place,
   # also for a generated operand ((a + b) ** 2: 2 places).
-  if ((is.na(fun) || fun == "sas_div") && length(at)) {
+  if (identical(e$mvz, "m") && e$op %in% mvz_bin_ops) {
+    # an operator of a zone that can stop (mv_zone.R)
+    ck <- mvz_checks(e)
+    call <- cg_call(
+      "sas_rt_zop",
+      c(
+        list(
+          quote(.z),
+          mvz_operand(e$lhs, a, cx, first = isTRUE(e$mvz_left)),
+          mvz_operand(e$rhs, b, cx, first = FALSE),
+          e$op
+        ),
+        if (!is.null(e$col)) cg_at(e$line, e$col),
+        list(.jl = ck$jl, .jr = ck$jr),
+        if (isTRUE(cx$inexact)) list(.exact = FALSE)
+      )
+    )
+    return(if (isTRUE(e$mvz_top)) mvz_wrap(call) else call)
+  }
+  # the record rule of generated missing values holds in the arithmetic of an
+  # assignment (a zone, mv_zone.R); elsewhere every operation records its
+  # place when an operand is missing
+  if ((is.na(fun) || fun == "sas_div") && length(at) && mvz_static(e, cx)) {
     if (gen_missing_node(e$lhs, cx)) {
       at <- c(at, list(.gen_a = TRUE))
     }
@@ -457,6 +506,17 @@ gen_chain_open <- function(e, cx) {
     x <- x[[side]]
   }
   if (m < gen_chain_min) {
+    return(NULL)
+  }
+  # an operator of a zone that can stop (mv_zone.R) is not folded: its calls
+  # nest (sas_rt_zop()), up to a depth R evaluates safely
+  if (identical(e$mvz, "m")) {
+    if (mvz_depth(e) > mvz_depth_max) {
+      abort_unsupported(
+        "a chain of more operations than supported in arithmetic whose missing-value places stop it",
+        e$line
+      )
+    }
     return(NULL)
   }
   nodes <- vector("list", 2L * gen_chain_min)
@@ -3023,9 +3083,15 @@ gen_row_step <- function(an) {
     add(x)
   }
   # an object whose OUTPUT data set is written at the end of the step exists
-  # also when its DECLARE did not run
+  # also when its DECLARE did not run; every declared object starts
+  # uninitialized (NULL for a hash object, FALSE for a hash iterator): a
+  # method call before its DECLARE ran is an execution-time ERROR
+  # (hash_uninit())
   for (ob in unique(vapply(an$hash_outputs, `[[`, "", "obj"))) {
     add(assign_lang(obj_sym(ob), NULL))
+  }
+  for (d in declared_objects(an$stmts)) {
+    add(assign_lang(obj_sym(d$name), if (identical(d$class, "hiter")) FALSE))
   }
   # the step state (sas_rt_step_state()): the PDV prototype, the values each
   # iteration resets, the variables of each output data set, the error dump,
@@ -3249,6 +3315,21 @@ declare_lengths <- function(s, an) {
 
 # Component objects: `.h_<name>` holds the hash object of DECLARE HASH name.
 obj_sym <- function(name) rlang::sym(paste0(".h_", name))
+
+# The DECLARE statements of `stmts` (also in their blocks), one per object.
+declared_objects <- function(stmts) {
+  ds <- unlist(
+    lapply(stmts, function(s) {
+      stmt_collect(
+        s,
+        function(x) if (identical(x$stmt, "declare")) list(x) else list(),
+        ptype = list()
+      )
+    }),
+    recursive = FALSE
+  )
+  ds[!duplicated(vapply(ds, `[[`, "", "name"))]
+}
 obj_site <- function(e) paste(e$obj, e$method, e$line, e$col %||% 0L)
 
 # The call of a component object method: the PDV after it (the return code
@@ -3286,7 +3367,12 @@ method_call_lang <- function(e, cx, stmt = FALSE) {
         "next",
         "prev"
       )
-  call_args <- c(list(obj_sym(e$obj), e$method, quote(pdv)), args, if (fails) list(.stmt = TRUE))
+  call_args <- c(
+    list(obj_sym(e$obj), e$method, quote(pdv)),
+    args,
+    if (fails) list(.stmt = TRUE),
+    if (!is.null(e$col)) cg_at(e$line, e$col)
+  )
   rlang::call2("sas_rt_hash_call", !!!call_args)
 }
 
@@ -3352,7 +3438,10 @@ gen_row_stmt1 <- function(s, cx) {
   g <- function(e) gen_lang(e, cx)
   switch(
     s$stmt,
-    declare = if (s$class == "hiter") {
+    declare = if (identical(s$new, FALSE)) {
+      # DECLARE without arguments: the object is declared, not created
+      list(assign_lang(obj_sym(s$name), if (identical(s$class, "hiter")) FALSE))
+    } else if (s$class == "hiter") {
       list(assign_lang(
         obj_sym(s$name),
         rlang::call2("sas_rt_hiter_new", obj_sym(s$hash), .line = as.integer(s$line))

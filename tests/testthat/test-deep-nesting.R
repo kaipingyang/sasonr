@@ -169,7 +169,9 @@ test_that("long chains of operations run as folds with the results and log of ne
     P(
       "data o; set i;",
       paste0("  x = ", chain(70, c("+", "-")), ";"),
-      paste0("  y = ", rchain(70, c("+", "-", "max")), ";"),
+      paste0("  y = ", rchain(70, c("+", "-", "*")), ";"),
+      # (MAX below the top of an assignment can stop its arithmetic: nested calls)
+      paste0("  z = ", rchain(70, c("+", "-", "max")), ";"),
       "run;"
     ),
     P(
@@ -231,5 +233,7 @@ test_that("deeply nested IF, DO and SELECT blocks translate and run", {
 test_that("nesting deeper than the walks support fails loud", {
   # a prefix minus 2000 times: the generated calls nest 2000 deep
   code <- deep_code("data a;", "  x = 1;", paste0("  nn = ", strrep("- ", 2000L), "x;"), "run;")
-  expect_error(sas_translate(code), "nesting deeper", class = "sasonr_unsupported")
+  # (translation now walks such chains without recursion; running the
+  # generated calls still needs R's evaluation stack)
+  expect_error(sas_run(code), "nesting deeper", class = "sasonr_unsupported")
 })

@@ -134,3 +134,24 @@ test_that("T7: column names must be SAS names, unique when case is ignored", {
   expect_identical(names(w2$data), c("age", "_b"))
   expect_identical(w2$meta$disp$age, "Age")
 })
+
+test_that("T7: haven's tagged NA in a plain double column is a special missing value", {
+  skip_if_not_installed("haven")
+  w <- work_of(data.frame(x = c(1, haven::tagged_na("a"), NA)))
+  expect_identical(sas_miss_code(w$data$x), sas_miss_code(c(1, sas_missing(".A"), NA)))
+  # the same comparison with .A as from a haven_labelled column
+  code <- "data b; set a; f = (x = .A); run;"
+  tn <- haven::tagged_na("a")
+  plain <- sas_run(code, work = list(a = data.frame(x = tn)))$work$b$f
+  lab <- sas_run(code, work = list(a = tibble::tibble(x = haven::labelled(tn, c(lo = 1)))))$work$b$f
+  expect_identical(plain, 1)
+  expect_identical(lab, 1)
+})
+
+test_that("T7: members whose names differ only in case are refused", {
+  expect_error(
+    sas_run("data b; set a; run;", work = list(A = data.frame(x = 1), a = data.frame(x = 2))),
+    "WORK.A is given twice",
+    class = "sasonr_error"
+  )
+})
