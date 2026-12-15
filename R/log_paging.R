@@ -540,7 +540,7 @@ log_page_unknown <- function(items, p, sql_quit = log_page_sql_quits(list())) {
         "^NOTE: (Table \\S+ created, with|The query as specified involves ordering|",
         "The query requires remerging|The PROCEDURE SQL printed|",
         "PROC SQL set option NOEXEC|Statement not executed due to NOEXEC option|",
-        "(sasonr|The SAS System) stopped processing this step)"
+        "sasonr stopped processing this step)"
       )
       if (any(!grepl(known, note))) {
         return("a NOTE in a PROC SQL step whose place is not modelled")
@@ -589,7 +589,7 @@ log_stopped_procs <- function(items, steps) {
   intersect(procs, stp)
 }
 
-log_stopped_note <- "^NOTE: (sasonr|The SAS System) stopped processing this step because of errors\\.$"
+log_stopped_note <- "^NOTE: sasonr stopped processing this step because of errors\\.$"
 
 # Where the lines of the batch log at the end of each step (`steps`, their
 # indices) follow in `items`: a matrix of item and line (NA: not known).
