@@ -222,7 +222,7 @@ sas_src_check_unresolved <- function(session, src) {
   rlang::abort(
     c(
       paste0(
-        "The SAS text of `.sas_src` (line ",
+        "The text of `.sas_src` (line ",
         src$lines[1],
         ") holds the unresolved macro reference ",
         paste(unique(bad), collapse = ", "),
