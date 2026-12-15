@@ -726,16 +726,34 @@ chunk_tokens <- function(eng, text, line) {
 # program and runs out of R's evaluation stacks failing loud (the stack is
 # unwound before the condition is raised).
 engine_exec_steps_guarded <- function(eng, text, line) {
-  tryCatch(engine_exec_steps(eng, text, line), stackOverflowError = function(e) {
-    abort_unsupported(
-      "program nesting deeper than sasonr supports (R's evaluation stack ran out)",
-      eng$cur_step$line %||% line
-    )
-  })
+  # a step that ends with a condition the engine does not handle as a
+  # stopped step leaves the session as it was before the step (step_undo();
+  # a step stopped by an ERROR under on_error = "sas" follows errors.R)
+  withCallingHandlers(
+    tryCatch(engine_exec_steps(eng, text, line), stackOverflowError = function(e) {
+      abort_unsupported(
+        "program nesting deeper than sasonr supports (R's evaluation stack ran out)",
+        eng$cur_step$line %||% line
+      )
+    }),
+    error = function(e) {
+      sas_kind <- inherits(e, c("sasonr_syntax_error", "sasonr_runtime_error"))
+      if (!(identical(eng$on_error, "sas") && sas_kind)) {
+        step_undo(eng)
+      } else {
+        # (a step stopped by an ERROR: the run reached its FILE output only
+        # when the ERROR came at the end of the step; that output is written)
+        eng$step_undo <- NULL
+        step_files_commit(eng$session$rt)
+      }
+    }
+  )
 }
 
 engine_exec_steps <- function(eng, text, line) {
   rt <- eng$session$rt
+  # the state a step may go back to (step_commit.R): none before a step
+  eng$step_undo <- NULL
   dd <- eng$dd_flags
   eng$dd_flags <- NULL
   # a RUN group of the active PROC DATASETS: its statements, with the options
@@ -761,6 +779,8 @@ engine_exec_steps <- function(eng, text, line) {
   }
   for (k in seq_along(prog$steps)) {
     step <- prog$steps[[k]]
+    eng$step_undo <- NULL
+    rt$file_pending <- NULL
     # options(sasonr.timing = TRUE): a row of the timing table per step
     # (timing.R; NULL when the option is off)
     tm <- eng$timing
@@ -1147,6 +1167,9 @@ engine_exec_steps <- function(eng, text, line) {
       next
     }
     form_exprs <- NULL
+    # the metadata of the step's inputs (a re-run is translated with it, not
+    # with the metadata of its outputs, step_commit.R)
+    meta_in <- lib_step_meta(eng$session, step)
     if (step$type == "proc") {
       for (t in step$titles) {
         engine_global(eng, t)
@@ -1164,7 +1187,7 @@ engine_exec_steps <- function(eng, text, line) {
           log_emit(eng, id = "ds.minmax_op", src = ln)
         }
       }
-      tr <- translate_step(step, lib_step_meta(eng$session, step), eng$level)
+      tr <- translate_step(step, meta_in, eng$level)
       # sas_data_step(): the step runs the code of the script
       if (!is.null(eng$override)) {
         tr$exprs <- eng$override
@@ -1206,6 +1229,11 @@ engine_exec_steps <- function(eng, text, line) {
       stats::setNames(tr$outputs, tr$outputs),
       function(nm) get0(nm, envir = eng$session$work, inherits = FALSE)
     )
+    # the session as it was before the step (step_undo(); not when the
+    # program is only translated, which keeps the metadata of the outputs)
+    if (eng$execute) {
+      eng$step_undo <- step_undo_point(eng$session, tr$outputs)
+    }
     eng$session$meta[names(tr$meta)] <- tr$meta
     eng$session$unordered <- setdiff(eng$session$unordered, tr$outputs)
     if (length(tr$outputs) > 0) {
@@ -1269,7 +1297,7 @@ engine_exec_steps <- function(eng, text, line) {
       rows_ok <- !branch && (form_run || !isTRUE(rt$mv_rerun))
       rt$prx <- list()
       rt$prx_site <- list()
-      tr <- translate_step(step, lib_step_meta(eng$session, step), "L3")
+      tr <- translate_step(step, meta_in, "L3")
       tr$reasons <- c(
         if (branch) {
           "unsupported value or step exception in vectorised code (re-run row by row)"
@@ -1315,11 +1343,17 @@ engine_exec_steps <- function(eng, text, line) {
     }
     eng$meta_before <- NULL
     eng$data_before <- NULL
+    # the step is committed: the external files of the run the engine kept
+    # are written
+    eng$step_undo <- NULL
+    step_files_commit(rt)
     # the procedure form re-run from its SAS text: its function must have
     # given the same values (options(sasonr.check_form = TRUE))
     ds_form_check_rerun(eng$session)
     if (step$type == "data") engine_call_execute_drain(eng, step$line)
   }
+  eng$step_undo <- NULL
+  rt$file_pending <- NULL
   # what follows the chunk (%PUT, global statements) is open code
   if (!isTRUE(eng$in_sql_step)) {
     log_open_code(eng)
@@ -1900,6 +1934,9 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   rt <- eng$session$rt
   rt_reset(rt)
   rt$ods_output <- eng$session$ods_output %||% list()
+  # the external files the run writes wait for the engine to keep the run
+  # (step_commit.R); a new run drops what an earlier one queued
+  rt$file_pending <- list()
   env <- new.env(parent = asNamespace("sasonr"))
   # `empty`: data sets the step reads with 0 observations (a staged copy)
   if (stage || length(empty)) {
@@ -2169,10 +2206,14 @@ engine_global <- function(eng, g) {
     eng$session$ods_trace <- g$on
   }
   if (g$kind == "ods_html") {
-    # a file of the HTML destination is written when it closes
+    # a file of the HTML destination is written when it closes; checking or
+    # translating a program (no execution) keeps the destination virtual and
+    # writes no file
     if (!g$open && !is.null(eng$session$ods_html_file)) {
       f <- eng$session$ods_html_file
-      html_document(unlist(lapply(f$outputs, render_html_output)), NULL, f$file)
+      if (isTRUE(eng$execute)) {
+        html_document(unlist(lapply(f$outputs, render_html_output)), NULL, f$file)
+      }
       eng$session$ods_html_file <- NULL
     }
     if (g$open && !is.null(g$file)) {
@@ -2202,11 +2243,14 @@ engine_global <- function(eng, g) {
       )
       log_emit(eng, id = "ods.rtf_body", file = g$file)
     } else if (!is.null(eng$session$ods_rtf)) {
-      rtf_write_document(
-        eng$session$ods_rtf$outputs,
-        eng$session$ods_rtf$file,
-        bodytitle = eng$session$ods_rtf$bodytitle
-      )
+      # (no file when the program is only checked or translated)
+      if (isTRUE(eng$execute)) {
+        rtf_write_document(
+          eng$session$ods_rtf$outputs,
+          eng$session$ods_rtf$file,
+          bodytitle = eng$session$ods_rtf$bodytitle
+        )
+      }
       eng$session$ods_rtf <- NULL
     }
   }
