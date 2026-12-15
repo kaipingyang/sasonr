@@ -3,7 +3,7 @@
 \name{sas_session_accessors}
 \alias{sas_session_accessors}
 \alias{sas_work}
-\alias{sas_session_add}
+\alias{sas_work_add}
 \alias{sas_meta}
 \alias{sas_macro_vars}
 \alias{sas_listing}
@@ -12,7 +12,7 @@
 \usage{
 sas_work(session, trim = TRUE)
 
-sas_session_add(session, work, attrs = c("error", "keep", "columns"))
+sas_work_add(session, work, attrs = c("error", "keep", "columns"))
 
 sas_meta(session)
 
@@ -51,7 +51,7 @@ variable metadata. \code{sas_macro_vars()}: named list of character values.
 \code{sas_listing()}: character vector, the listing as printed in the
 console: the pages one after the other, separated by one blank line
 (\code{res$listing} holds the lines of the listing file, with the page
-breaks of FORMDLIM=). \code{sas_session_add()}, \code{sas_session_close()}:
+breaks of FORMDLIM=). \code{sas_work_add()}, \code{sas_session_close()}:
 the session, invisibly.
 }
 \description{
@@ -64,7 +64,7 @@ submissions (\code{\link[=sas_log]{sas_log()}} gives the cumulative log). \code{
 closes the PROC SQL connection.
 }
 \details{
-Data frames added with \code{sas_session_add()} (or \code{sas_session(work = )})
+Data frames added with \code{sas_work_add()} (or \code{sas_session(work = )})
 bring their column attributes: a \code{label}, and a format or informat as
 haven writes them (\code{haven::read_sas()} gives both); a column without them
 gets no label or format, its longest value as character length, and length

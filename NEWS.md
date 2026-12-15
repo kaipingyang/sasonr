@@ -1,5 +1,8 @@
 # sasonr (development version)
 
+* Breaking: `sas_session_add()` is renamed `sas_work_add()`, which pairs
+  with the getter `sas_work()`. The arguments and the behaviour are the
+  same; the old name is gone.
 * Log pages in a session: under a finite PAGESIZE= the line count of the
   log now runs on over the submissions of a session (`sas_run(session = )`,
   the IDE addins, the step verbs such as `sas_proc_step()`). A page header

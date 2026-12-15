@@ -427,7 +427,7 @@ proc_form_data_name <- function(e, default = "data") {
 }
 
 # The data frames of a procedure form as the input of one step (spec 12a
-# sections 3-5), in a scratch session: the import of sas_session_add() (the
+# sections 3-5), in a scratch session: the import of sas_work_add() (the
 # metadata from the column attributes, defaults where a column carries none;
 # the values as WORK stores them).  `inputs`: a named list, member name ->
 # data frame.  Attributes stamped for another variable fail loud: a procedure
@@ -839,7 +839,7 @@ proc_form_member <- function(s, member, meta, line) {
 #' double and integer columns are accepted, and Date, POSIXct (UTC) and hms
 #' columns are converted. A data frame that carries sort information (the
 #' `sasonr.sortedby` attribute, which the metadata of a sorted data set puts
-#' on it) fails loud, as in [sas_session_add()]: the sort information of a
+#' on it) fails loud, as in [sas_work_add()]: the sort information of a
 #' data frame is not checked yet.
 #'
 #' @param data A data frame (the input data set).

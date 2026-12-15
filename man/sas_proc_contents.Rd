@@ -69,7 +69,7 @@ other data set attributes are those of a WORK data set.
 }
 
 A data frame that carries sort information (the \code{sasonr.sortedby}
-attribute) fails loud, as in \code{\link[=sas_session_add]{sas_session_add()}}: the sort information of
+attribute) fails loud, as in \code{\link[=sas_work_add]{sas_work_add()}}: the sort information of
 a data frame is not checked yet. In a session the sort information of a
 sorted data set is shown.
 }

@@ -106,26 +106,26 @@ test_that("T6: replacing a member whose variables had attributes (attrs =)", {
   on.exit(sas_session_close(s))
   sas_run("data a; length c $8; c = 'x'; n = 1; format n 5.1; label c = 'Code'; run;", session = s)
   bare <- data.frame(c = "y", n = 2)
-  expect_error(sas_session_add(s, list(a = bare)), "C, N", class = "sasonr_attr_lost")
+  expect_error(sas_work_add(s, list(a = bare)), "C, N", class = "sasonr_attr_lost")
   expect_identical(s$meta$a$formats$n, sas_fmt_text("5.1"))
-  sas_session_add(s, list(a = bare), attrs = "keep")
+  sas_work_add(s, list(a = bare), attrs = "keep")
   expect_identical(s$meta$a$formats$n, sas_fmt_text("5.1"))
   expect_identical(s$meta$a$labels$c, "Code")
   expect_identical(s$meta$a$len$c, 8L)
   expect_identical(get("a", envir = s$work)$c, "y       ")
-  sas_session_add(s, list(a = bare), attrs = "columns")
+  sas_work_add(s, list(a = bare), attrs = "columns")
   expect_null(s$meta$a$formats$n)
   expect_identical(s$meta$a$len$c, 1L)
   # columns with attributes win over the old metadata
   n2 <- 3
   attr(n2, "format.sas") <- "8.3"
   sas_run("data a; n = 1; format n 5.1; run;", session = s)
-  sas_session_add(s, list(a = data.frame(n = n2)))
+  sas_work_add(s, list(a = data.frame(n = n2)))
   expect_identical(s$meta$a$formats$n, sas_fmt_text("8.3"))
   # "keep" needs the same type
   sas_run("data a; n = 1; format n 5.1; run;", session = s)
   expect_error(
-    sas_session_add(s, list(a = data.frame(n = "x")), attrs = "keep"),
+    sas_work_add(s, list(a = data.frame(n = "x")), attrs = "keep"),
     class = "sasonr_attr_lost"
   )
 })
@@ -133,9 +133,9 @@ test_that("T6: replacing a member whose variables had attributes (attrs =)", {
 test_that("T6: a new member, or variables with default metadata, never conflict", {
   s <- sas_session(work = list(a = data.frame(c = "xyz", n = 1)))
   on.exit(sas_session_close(s))
-  sas_session_add(s, list(a = data.frame(c = "x", n = 2)))
+  sas_work_add(s, list(a = data.frame(c = "x", n = 2)))
   expect_identical(s$meta$a$len$c, 1L)
-  sas_session_add(s, list(b = data.frame(n = 1)))
+  sas_work_add(s, list(b = data.frame(n = 1)))
   expect_true("b" %in% names(sas_work(s)))
 })
 
@@ -178,16 +178,16 @@ test_that("a plain format attribute makes a bare column under every attrs = mode
   n <- 2
   attr(n, "format") <- "%.1f"
   expect_error(
-    expect_message(sas_session_add(s, list(a = data.frame(n = n))), class = "sasonr_attr_foreign"),
+    expect_message(sas_work_add(s, list(a = data.frame(n = n))), class = "sasonr_attr_foreign"),
     class = "sasonr_attr_lost"
   )
   expect_message(
-    sas_session_add(s, list(a = data.frame(n = n)), attrs = "keep"),
+    sas_work_add(s, list(a = data.frame(n = n)), attrs = "keep"),
     class = "sasonr_attr_foreign"
   )
   expect_identical(s$meta$a$formats$n, sas_fmt_text("5.1"))
   expect_message(
-    sas_session_add(s, list(a = data.frame(n = n)), attrs = "columns"),
+    sas_work_add(s, list(a = data.frame(n = n)), attrs = "columns"),
     class = "sasonr_attr_foreign"
   )
   expect_null(s$meta$a$formats$n)

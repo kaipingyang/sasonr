@@ -59,7 +59,7 @@ write R variables (\code{adsl <- dm |> mutate(...)}), and the script starts with
 did; see \code{\link[=sasonr_tidy_log]{sasonr_tidy_log()}}). The other steps (row loops, PUT or INFILE,
 macro variables, user formats, PROC steps, PROC SQL, global statements) run in
 a session block with a comment that says why; the data sets go into the
-session with \code{\link[=sas_session_add]{sas_session_add()}} and come back with
+session with \code{\link[=sas_work_add]{sas_work_add()}} and come back with
 \code{sas_work(s, trim = FALSE)}. The values are the same, but data sets made by
 the tidy steps carry no labels or formats into later session steps.
 }
