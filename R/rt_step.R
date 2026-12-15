@@ -252,7 +252,8 @@ merge_plan_rows <- function(keys, grp, n_src, by) {
 #' row (the row-wise path carries the changed value): `assigned`, the
 #' variables read by MERGE that the step assigns, must have no such row (no
 #' data set that holds the variable writes it and the row starts no BY
-#' group); else the step is re-run row by row.
+#' group); else the step is re-run row by row.  `.line`: the line of the
+#' MERGE statement.
 #' @export
 #' @keywords internal
 sas_rt_merge_input <- function(
@@ -260,7 +261,8 @@ sas_rt_merge_input <- function(
   by,
   descending = rep(FALSE, length(by)),
   in_vars = NULL,
-  assigned = character()
+  assigned = character(),
+  .line = NULL
 ) {
   check_input_types(dfs)
   plan <- sas_rt_merge_plan(dfs, by, descending)
@@ -314,7 +316,8 @@ sas_rt_merge_input <- function(
           "a variable read by MERGE (",
           toupper(v),
           ") that the step assigns, on a row where its data sets have no observation"
-        )
+        ),
+        .line
       )
     }
     cols <- lapply(dfs[js], `[[`, v)

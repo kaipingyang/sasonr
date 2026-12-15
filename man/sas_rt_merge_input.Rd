@@ -9,7 +9,8 @@ sas_rt_merge_input(
   by,
   descending = rep(FALSE, length(by)),
   in_vars = NULL,
-  assigned = character()
+  assigned = character(),
+  .line = NULL
 )
 }
 \description{
@@ -24,6 +25,7 @@ variable read by MERGE on a row where it keeps the value of the previous
 row (the row-wise path carries the changed value): \code{assigned}, the
 variables read by MERGE that the step assigns, must have no such row (no
 data set that holds the variable writes it and the row starts no BY
-group); else the step is re-run row by row.
+group); else the step is re-run row by row.  \code{.line}: the line of the
+MERGE statement.
 }
 \keyword{internal}

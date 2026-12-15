@@ -1459,6 +1459,7 @@ source_item <- function(an, rd = if (length(an$readers) > 0) an$readers[[1]] els
     asg <- merge_assigned_vars(an)
     if (length(asg)) {
       args$assigned <- cg_val(asg)
+      args$.line <- as.integer(rd$line)
     }
     return(cgi(
       cg_call("sas_rt_merge_input", args),
