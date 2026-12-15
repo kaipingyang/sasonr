@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9044
+
 * `sas_translate()` translates more of a program before it runs:
   * A table made by `PROC SQL` `CREATE TABLE ... AS` gets its variables,
     types, lengths, formats and labels from the query, so the steps that
