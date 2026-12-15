@@ -476,8 +476,8 @@ log_page_unknown <- function(items, p, sql_quit = log_page_sql_quits(list())) {
   }
   txt <- as.character(unlist(lapply(items[type != "src"], `[[`, "lines")))
   # a NOTE that names sasonr (a pattern, not a message of the catalogue)
-  # (the stopped step and syntax-check NOTEs are SAS's own messages with
-  # "sasonr" for "The SAS System" / "SAS"; their lines break where SAS's do)
+  # (the stopped step and syntax-check NOTEs are documented messages with
+  # "sasonr" in place of the product name; their lines break as documented)
   own <- grepl("^NOTE: sasonr\\b", txt) &
     !grepl("^NOTE: sasonr stopped processing this step because of errors\\.$", txt)
   if (any(own | startsWith(txt, "NOTE: Writing HTML"))) {

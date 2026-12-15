@@ -627,7 +627,7 @@ log_emit <- function(
 
 # In the session of the addins (ide_addins.R): after "ERROR: File
 # WORK.X.DATA does not exist." a sasonr NOTE with the call that adds a data
-# frame (a NOTE of sasonr only, not a SAS message).
+# frame (a NOTE of sasonr only, not one of the documented messages).
 log_work_hint <- function(eng, lines) {
   m <- regmatches(
     lines,
