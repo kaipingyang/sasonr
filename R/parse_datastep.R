@@ -879,9 +879,11 @@ parse_declare <- function(p) {
   }
   name <- tk_low(p)
   advance(p)
-  args <- if (tk_type(p) == "lparen") parse_obj_args(p) else list()
+  # without parentheses the object is declared but not created (no _NEW_)
+  new <- tk_type(p) == "lparen"
+  args <- if (new) parse_obj_args(p) else list()
   expect_semi(p, "DECLARE")
-  list(stmt = "declare", class = cls, name = name, args = args, line = line)
+  list(stmt = "declare", class = cls, name = name, args = args, new = new, line = line)
 }
 
 parse_while_until <- function(p) {

@@ -2258,6 +2258,8 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
   st$file <- file_target(stmts)
   # Arrays are declared before use; declare them in order while annotating.
   stmts <- an_stmts(stmts, st)
+  # the arithmetic of the assignments (missing-value places, mv_zone.R)
+  stmts <- mv_zone_stmts(stmts)
   for (v in st$order) {
     if (isTRUE(st$info[[v]]$label_only) && !v %in% st$uses) {
       st$order <- setdiff(st$order, v)

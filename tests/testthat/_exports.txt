@@ -416,6 +416,10 @@ internal sas_rt_where_cond
 internal sas_rt_titles_once
 internal sas_rt_untranslated
 internal sas_rt_write_pdv
+internal sas_rt_zatom
+internal sas_rt_zneg
+internal sas_rt_zone
+internal sas_rt_zop
 # the DATA step's procedure form (spec 12 sections 9 and 15; data_step_form.R)
 public sas_data_output
 public sas_eq

@@ -256,7 +256,10 @@ hash_names <- function(args, what, line) {
 #' a statement (a failing call is an ERROR there).
 #' @export
 #' @keywords internal
-sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE) {
+sas_rt_hash_call <- function(h, method, pdv, ..., .stmt = FALSE, .at = NULL) {
+  if (!is.environment(h)) {
+    hash_uninit(h, .at)
+  }
   args <- list(...)
   stmt <- .stmt
   line <- h$line
@@ -622,10 +625,44 @@ hash_load <- function(h, pdv, line) {
   invisible()
 }
 
+# A method call or attribute of a hash object whose DECLARE statement did not
+# run (or ran without creating it): an execution-time ERROR at the object's
+# position that stops the step at once (the observation is not written, no
+# PDV dump).  `h`: NULL for a hash object, FALSE for a hash iterator (not
+# known; fails loud).
+hash_uninit <- function(h, .at) {
+  if (!is.null(h) || length(.at) < 2L || anyNA(.at)) {
+    abort_unsupported(
+      if (is.null(h)) {
+        "a method call of an uninitialized hash object without its position"
+      } else {
+        "a method call of a hash iterator whose DECLARE statement did not run"
+      },
+      .at[1L]
+    )
+  }
+  rt <- .fn_sink$state()
+  at <- .fn_sink$place_check(.at)
+  rt$notes <- c(
+    rt$notes,
+    sprintf(
+      "ERROR: Uninitialized object at line %d column %d.",
+      as.integer(at[1L]),
+      as.integer(at[2L])
+    ),
+    "ERROR: DATA STEP Component Object failure.  Aborted during the EXECUTION phase."
+  )
+  rt$stop_step <- TRUE
+  sas_rt_stop_step()
+}
+
 #' Create a hash iterator object (DECLARE HITER) over hash object `h`
 #' @export
 #' @keywords internal
 sas_rt_hiter_new <- function(h, .line = NULL) {
+  if (!is.environment(h)) {
+    abort_unsupported("DECLARE HITER of a hash object whose DECLARE statement did not run", .line)
+  }
   it <- new.env(parent = emptyenv())
   it$kind <- "hiter"
   it$hash <- h
@@ -767,7 +804,10 @@ sas_rt_hash_rc <- function(h) h$rc
 #' The number of entries of a hash object (NUM_ITEMS)
 #' @export
 #' @keywords internal
-sas_rt_hash_num_items <- function(h) {
+sas_rt_hash_num_items <- function(h, .at = NULL) {
+  if (!is.environment(h)) {
+    hash_uninit(h, .at)
+  }
   as.numeric(if (isTRUE(h$multi)) h$n_items else hash_size(h))
 }
 

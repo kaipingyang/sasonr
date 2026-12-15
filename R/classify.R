@@ -1257,6 +1257,8 @@ recur_plan_for <- function(v, idx, stmts, an, filters, state_vars) {
       identical(s$target$name, v) &&
       identical(s$value$node, "binary") &&
       identical(s$value$op, "+") &&
+      # (a value whose arithmetic can stop runs as one unit, mv_zone.R)
+      !identical(s$value$mvz, "m") &&
       xor(
         identical(s$value$lhs$node, "var") && identical(s$value$lhs$name, v),
         identical(s$value$rhs$node, "var") && identical(s$value$rhs$name, v)
