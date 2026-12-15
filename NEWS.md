@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+* Faster handling of character values: trailing blanks are removed in one
+  pass over each column, and the columns of SET and MERGE input are padded
+  with one pass each. Results do not change.
+
 ## sasonr 0.1.1.9038
 
 * DATA step translation: more steps run vectorised instead of row by row.
@@ -15,10 +19,6 @@
     writes the values of the row as they are where it stands, and the log
     lines come in row order, the lines of one row in statement order. Steps
     with a sum statement or a retained variable still run row by row.
-
-* Faster handling of character values: trailing blanks are removed in one
-  pass over each column, and the columns of SET and MERGE input are padded
-  with one pass each. Results do not change.
 
 ## sasonr 0.1.1.9037
 
