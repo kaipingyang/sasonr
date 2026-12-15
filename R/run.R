@@ -929,6 +929,7 @@ engine_exec_steps <- function(eng, text, line) {
       next
     }
     if (step$type == "sql_end") {
+      log_page_sql_quit(eng, step$line)
       if (isTRUE(eng$sql_noexec)) {
         # (under NOSYNTAXCHECK, or already in syntax-check mode, the step
         # ends the same way for every ERROR)
@@ -970,6 +971,7 @@ engine_exec_steps <- function(eng, text, line) {
       next
     }
     if (step$type == "sql") {
+      log_page_sql_stmt(eng, step$stmt)
       if (!is.null(step$stmt$error)) {
         # a syntax ERROR in a RESET statement is handled like one in the PROC SQL
         # statement

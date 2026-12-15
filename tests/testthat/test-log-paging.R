@@ -80,7 +80,7 @@ test_that("what the log paging does not model fails loud", {
   expect_error(
     paging_run(paste(
       "options nodate nonumber ps=20 ls=80;",
-      "proc sql; create table a as select 1 as x from sashelp.class; quit;",
+      "proc sql; create table a (x num); quit;",
       long,
       sep = "\n"
     )),
@@ -114,4 +114,140 @@ test_that("a short log whose lines are not all known runs without page headers",
 test_that("a log that stays on one page is unchanged", {
   r <- paging_run("options nodate nonumber ps=60; data a; x = 1; run;")
   expect_false(any(startsWith(unclass(sas_log(r, echo = TRUE)), "\f")))
+})
+
+test_that("PROC SQL steps: the timing lines follow the QUIT line", {
+  code <- paste(
+    "options nodate nonumber ps=20 ls=100;",
+    "data a;",
+    "  do id = 1 to 6;",
+    "    grp = mod(id, 3);",
+    "    output;",
+    "  end;",
+    "run;",
+    "/* one table */",
+    "proc sql;",
+    "  create table t1 as",
+    "    select grp, count(*) as n",
+    "      from a",
+    "      group by grp;",
+    "quit;",
+    "proc sql noprint;",
+    "  select count(distinct grp) into :ngrp",
+    "    from a;",
+    "quit;",
+    "%put NOTE: groups &ngrp;",
+    "proc sql;",
+    "  create table t2 as select * from a where id > 2;",
+    "  create table t3 as select * from t2;",
+    "quit;",
+    sep = "\n"
+  )
+  full <- as.character(unclass(sas_log(paging_run(code, start = 21L), echo = TRUE)))
+  hdr <- "\fThe sasonr System"
+  # 21 start-up lines and the OPTIONS line fill page 1; page 2: the DATA
+  # step (6 echo lines, blank, NOTE, 4 timing lines and a blank) and the
+  # first 5 lines of the first PROC SQL step
+  h <- which(full == hdr)
+  expect_equal(length(h), 3L)
+  expect_equal(
+    full[h[2] + 2:5],
+    c(
+      "13               group by grp;",
+      "NOTE: Table WORK.T1 created, with 3 rows and 2 columns.",
+      "",
+      "14         quit;"
+    )
+  )
+  # page 3: QUIT, its timing lines, the second step (no NOTE, no blank line)
+  # and its timing lines fill the page; the %PUT line starts page 4
+  expect_equal(full[h[3] + 2L], "19         %put NOTE: groups &ngrp;")
+  # the CREATE TABLE ... AS NOTE is followed by a blank line
+  expect_equal(
+    full[h[3] + 5:7],
+    c(
+      "21           create table t2 as select * from a where id > 2;",
+      "NOTE: Table WORK.T2 created, with 4 rows and 2 columns.",
+      ""
+    )
+  )
+})
+
+test_that("PROC SQL statements whose log lines are not modelled fail loud", {
+  long <- paste(rep("data _null_; x = 1; run;", 30), collapse = "\n")
+  expect_error(
+    paging_run(paste(
+      "options nodate nonumber ps=20 ls=80;",
+      "proc sql; create table a (x num); insert into a values(1); quit;",
+      long,
+      sep = "\n"
+    )),
+    "PROC SQL CREATE COLS",
+    class = "sasonr_unsupported"
+  )
+  # a join without an equality of two columns (a Cartesian product, with a
+  # NOTE of its own in the log)
+  expect_error(
+    paging_run(paste(
+      "options nodate nonumber ps=20 ls=80;",
+      "data a; x = 1; run;",
+      "data b; y = 2; run;",
+      "proc sql;",
+      "  create table c as select * from a, b where x < y;",
+      "quit;",
+      long,
+      sep = "\n"
+    )),
+    "JOIN WITHOUT EQUALITY",
+    class = "sasonr_unsupported"
+  )
+  # QUIT on the line of another statement
+  expect_error(
+    paging_run(paste(
+      "options nodate nonumber ps=20 ls=80;",
+      "data a; x = 1; run;",
+      "proc sql;",
+      "  create table b as select * from a; quit;",
+      long,
+      sep = "\n"
+    )),
+    "QUIT",
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("a NOTE or WARNING longer than LINESIZE wraps at blanks", {
+  run <- function(code) {
+    as.character(unclass(sas_log(paging_run(code), echo = FALSE)))
+  }
+  # a NOTE of exactly LINESIZE columns stays on one line; one column more
+  # wraps, continued 6 columns in
+  out <- run(paste(
+    "options ls=64;",
+    "data abc; x = 1; y = 2; output; output; output; run;",
+    "data abcd; set abc; run;",
+    "data abcde; set abcd; run;",
+    sep = "\n"
+  ))
+  expect_true("NOTE: The data set WORK.ABCD has 3 observations and 2 variables." %in% out)
+  expect_true(all(
+    c("NOTE: The data set WORK.ABCDE has 3 observations and 2", "      variables.") %in% out
+  ))
+  # a line that goes on holds at most LINESIZE - 1 columns; a WARNING goes on
+  # 9 columns in
+  out <- run(paste(
+    "options ls=64;",
+    "data w; length s $5; s = catx(' ', 'abcdef', 'ghi'); run;",
+    sep = "\n"
+  ))
+  w <- which(startsWith(out, "WARNING: In a call to the CATX"))
+  expect_equal(
+    out[w + 0:2],
+    c(
+      "WARNING: In a call to the CATX function, the buffer allocated",
+      "         for the result was not long enough to contain the",
+      "         concatenation of all the arguments. The correct result"
+    )
+  )
+  expect_true(all(nchar(out) <= 64L))
 })

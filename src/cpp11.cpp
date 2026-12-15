@@ -5,6 +5,20 @@
 #include "cpp11/declarations.hpp"
 #include <R_ext/Visibility.h>
 
+// analyze.cpp
+SEXP an_expr_cpp(SEXP e, SEXP st, SEXP facts);
+extern "C" SEXP _sasonr_an_expr_cpp(SEXP e, SEXP st, SEXP facts) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(an_expr_cpp(cpp11::as_cpp<cpp11::decay_t<SEXP>>(e), cpp11::as_cpp<cpp11::decay_t<SEXP>>(st), cpp11::as_cpp<cpp11::decay_t<SEXP>>(facts)));
+  END_CPP11
+}
+// analyze.cpp
+SEXP an_stmts_cpp(SEXP stmts, SEXP st, SEXP facts);
+extern "C" SEXP _sasonr_an_stmts_cpp(SEXP stmts, SEXP st, SEXP facts) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(an_stmts_cpp(cpp11::as_cpp<cpp11::decay_t<SEXP>>(stmts), cpp11::as_cpp<cpp11::decay_t<SEXP>>(st), cpp11::as_cpp<cpp11::decay_t<SEXP>>(facts)));
+  END_CPP11
+}
 // cfg.cpp
 SEXP dsir_cfg_cpp(SEXP stmts, SEXP ctx, bool want_ir);
 extern "C" SEXP _sasonr_dsir_cfg_cpp(SEXP stmts, SEXP ctx, SEXP want_ir) {
@@ -43,6 +57,8 @@ extern "C" SEXP _sasonr_parse_stmt_cpp(SEXP type, SEXP value, SEXP low, SEXP lin
 
 extern "C" {
 static const R_CallMethodDef CallEntries[] = {
+    {"_sasonr_an_expr_cpp",      (DL_FUNC) &_sasonr_an_expr_cpp,       3},
+    {"_sasonr_an_stmts_cpp",     (DL_FUNC) &_sasonr_an_stmts_cpp,      3},
     {"_sasonr_cparse_build_cpp", (DL_FUNC) &_sasonr_cparse_build_cpp, 10},
     {"_sasonr_dsir_cfg_cpp",     (DL_FUNC) &_sasonr_dsir_cfg_cpp,      3},
     {"_sasonr_lex_cpp",          (DL_FUNC) &_sasonr_lex_cpp,           3},

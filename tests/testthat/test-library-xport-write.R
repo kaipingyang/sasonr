@@ -5,7 +5,13 @@ skip_without_xpt_writer <- function() {
   testthat::skip_if_not(haven_writes_sas(), "haven cannot write formats")
 }
 
-xport_notes <- function(r) as.character(sas_log(r, echo = FALSE))
+# the log lines, a message wrapped at LINESIZE joined into one line
+xport_notes <- function(r) {
+  l <- as.character(sas_log(r, echo = FALSE))
+  cont <- startsWith(l, "      ")
+  grp <- cumsum(!cont)
+  unname(vapply(split(l, grp), function(x) paste(trimws(x), collapse = " "), ""))
+}
 
 xport_lib <- function(f) paste0("libname xo xport '", f, "';\n")
 
