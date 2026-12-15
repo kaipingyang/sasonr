@@ -988,7 +988,7 @@ engine_exec_steps <- function(eng, text, line) {
         # the checks SAS still makes under NOEXEC (sql_noexec_check())
         chk <- if (isTRUE(eng$sql_noexec)) sql_noexec_check(eng, step$stmt)
         # (a table that does not exist: the ERROR follows the whole statement)
-        if (isTRUE(chk$sql_missing)) {
+        if (isTRUE(chk$sql_missing) || isTRUE(chk$sql_at_end)) {
           chk$sas_line <- eng$chunk_end
         }
         if (!is.null(chk)) {
@@ -1582,7 +1582,11 @@ engine_check_step <- function(eng, step) {
     for (t in step$titles) {
       engine_global(eng, t)
     }
-    log_boundary(eng)
+    # (an ERROR that translate_proc() finds follows the source line of its
+    # statement: the boundary of the step's messages comes after it)
+    if (step$name == "datasets") {
+      log_boundary(eng)
+    }
     exists_ds <- function(nm) exists(nm, envir = eng$session$work, inherits = FALSE)
     notes_on <- isTRUE(eng$session$options$notes) && eng$step_notes
     # an output data set: a new one gets 0 observations and 0 variables and
@@ -1635,6 +1639,7 @@ engine_check_step <- function(eng, step) {
       }
     } else {
       tr <- translate_proc(step, eng$session$meta, eng$session$last)
+      log_boundary(eng)
       eng$check_tr <- tr
       outs <- tr$outputs
       if (length(outs) > 1L) {

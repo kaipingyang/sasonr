@@ -738,8 +738,71 @@ sql_noexec_check <- function(eng, st) {
     ) {
       return(no_file(f[[1]]$name))
     }
+    # one table of WORK: its columns are checked
+    if (
+      identical(q$node, "select") &&
+        length(f) == 1L &&
+        identical(f[[1]]$kind, "table") &&
+        is.null(f[[1]]$libref)
+    ) {
+      miss <- sql_noexec_missing_cols(eng, q)
+      if (length(miss) == 1L) {
+        e <- err(paste0(
+          "The following columns were not found in the contributing tables: ",
+          miss,
+          "."
+        ))
+        # (the ERROR follows the whole statement)
+        e$sql_at_end <- TRUE
+        return(e)
+      }
+      if (length(miss) > 1L) {
+        abort_unsupported(
+          "the ERROR for several columns not found under NOEXEC (not modelled)",
+          st$line
+        )
+      }
+    }
   }
   NULL
+}
+
+# The columns (as written) that a SELECT of one WORK table names and the
+# table does not have, under NOEXEC; character() when there are none or the
+# table's columns are not known (a view, a nested query).
+sql_noexec_missing_cols <- function(eng, q) {
+  tbl <- q$from[[1]]
+  d <- get0(tbl$name, envir = eng$session$work, inherits = FALSE)
+  if (is.null(d) || !is.null(eng$session$views[[tbl$name]])) {
+    return(character())
+  }
+  have <- tolower(eng$session$meta[[tbl$name]]$vars %||% names(d))
+  quals <- tolower(c(tbl$name, tbl$alias))
+  aliases <- tolower(unlist(lapply(q$items, `[[`, "alias")))
+  out <- character()
+  stack <- unname(q[setdiff(names(q), c("from", "node"))])
+  while (length(stack)) {
+    x <- stack[[length(stack)]]
+    stack[[length(stack)]] <- NULL
+    if (!is.list(x)) {
+      next
+    }
+    nd <- x$node
+    if (isTRUE(nd %in% c("select", "setop", "subq", "exists", "in_subq", "quant"))) {
+      return(character())
+    }
+    if (identical(nd, "col")) {
+      if (!is.null(x$table) && !tolower(x$table) %in% quals) {
+        return(character())
+      }
+      if (!x$name %in% have && !(is.null(x$table) && x$name %in% aliases)) {
+        out <- c(out, x$text %||% x$name)
+      }
+      next
+    }
+    stack <- c(stack, unname(x))
+  }
+  unique(out)
 }
 
 sql_set_type_error <- function(char_value, line) {

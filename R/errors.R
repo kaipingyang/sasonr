@@ -501,7 +501,12 @@ err_data_schema <- function(eng, step, ignored = FALSE) {
     ln <- tr$sas_line
     k <- which(vapply(
       step$stmts,
-      function(s) identical(vctrs::vec_cast(s$line, integer()), vctrs::vec_cast(ln, integer())),
+      function(s) {
+        # (an ERROR for a data set that does not exist is at the line of the
+        # semicolon of a SET or MERGE statement, `end_line`)
+        l <- if (isTRUE(s$stmt %in% c("set", "merge"))) s$end_line %||% s$line else s$line
+        identical(vctrs::vec_cast(l, integer()), vctrs::vec_cast(ln, integer()))
+      },
       logical(1)
     ))
     if (length(k) != 1L) {

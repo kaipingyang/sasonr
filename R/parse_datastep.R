@@ -1128,6 +1128,9 @@ parse_set <- function(p, kind) {
     }
     abort_syntax(paste("unexpected", tok_desc(p), "in", toupper(kind), "statement"), tk_line(p))
   }
+  # (the line of the semicolon: the ERRORs for data sets that do not exist
+  # follow it)
+  semi_line <- tk_line(p)
   advance(p)
   if (length(datasets) == 0) {
     abort_unsupported(paste(toupper(kind), "without a data set (_LAST_)"), line)
@@ -1151,7 +1154,8 @@ parse_set <- function(p, kind) {
       updatemode = opts$updatemode,
       line = line
     ),
-    if (length(opt_vars) > 1L) list(opt_vars = opt_vars)
+    if (length(opt_vars) > 1L) list(opt_vars = opt_vars),
+    if (!identical(semi_line, line)) list(end_line = semi_line)
   )
 }
 
