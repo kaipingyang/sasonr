@@ -35,8 +35,8 @@ test_that("LIBNAME XPORT reads a member with its attributes; CLEAR deassigns", {
   expect_true("NOTE: Libref XI has been deassigned." %in% m)
 })
 
-test_that("unknown engines, missing paths and long librefs fail loud", {
-  expect_error(sas_run("libname x 'nosuchdir_zz'; run;"), class = "sasonr_unsupported")
+test_that("unknown engines, missing transport paths and long librefs fail loud", {
+  expect_error(sas_run("libname x xport 'nosuchdir_zz/a.xpt'; run;"), class = "sasonr_unsupported")
   expect_error(sas_run("libname x json 'a.json';"), class = "sasonr_unsupported")
   expect_error(sas_run("libname trialdata 'x';"), class = "sasonr_unsupported")
 })
@@ -176,8 +176,12 @@ test_that("members of a library read from files fail loud where they need what i
   d <- withr::local_tempdir()
   sas_run(paste0("libname out '", d, "';\ndata out.a; x = 1; run;"))
   lib <- paste0("libname in '", d, "';\n")
-  # a member that is not there
-  expect_error(sas_run(paste0(lib, "data b; set in.nosuch; run;")), class = "sasonr_unsupported")
+  # a member that is not there: the ERROR of a data set that does not exist
+  expect_error(
+    sas_run(paste0(lib, "data b; set in.nosuch; run;")),
+    "File IN.NOSUCH.DATA does not exist.",
+    fixed = TRUE
+  )
   # PROC CONTENTS (sort information, host fields)
   expect_error(sas_run(paste0(lib, "proc contents data=in.a; run;")), class = "sasonr_unsupported")
   # PROC DELETE and PROC DATASETS of a library member

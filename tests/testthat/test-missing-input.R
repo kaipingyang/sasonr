@@ -156,6 +156,7 @@ test_that("LIBNAME with a folder that does not exist assigns the libref without 
 })
 
 test_that("an unresolved macro variable in an ARRAY initial value list ignores the statement", {
+  withr::local_options(sasonr.step_notes = TRUE)
   r <- run_sas(paste(
     "data counts;",
     "  trtn = 1; count = 5; output;",
@@ -210,7 +211,10 @@ test_that("in syntax-check mode ERRORs follow the line of their statement", {
 
 test_that("PROC SQL under NOEXEC checks the columns of a WORK table", {
   r <- run_sas(paste(
-    "data saf; set nosuch; length trtn 8; run;",
+    "data saf;",
+    "  set nosuch;",
+    "  length trtn 8;",
+    "run;",
     "proc sql noprint;",
     "  select count(distinct usubjid) into :n1 - :n2",
     "    from saf",
@@ -257,6 +261,7 @@ test_that("PROC TRANSPOSE and PROC REPORT in syntax-check mode", {
 })
 
 test_that("an open-code %PUT right after RUN writes its WARNING before its line", {
+  withr::local_options(sasonr.step_notes = TRUE)
   r <- run_sas("data one;\n  x = 1;\nrun;\n%put NOTE: a=&u1;\n")
   lg <- sub("[[:space:]]+$", "", as.character(sas_log(r)))
   w <- match("WARNING: Apparent symbolic reference U1 not resolved.", lg)
