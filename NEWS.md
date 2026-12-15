@@ -14,6 +14,10 @@
   * When the program runs, a table made by `CREATE TABLE ... AS` is checked
     against the layout planned from its query; a difference stops with an
     internal error.
+  * The `OUT=` data sets of `PROC FREQ` `TABLES` requests (with `OUTCUM`,
+    `OUTPCT`, `BY` and data set options) and the data set of its `OUTPUT`
+    statement get their variables before the run, so the steps that read
+    them are translated. The run checks each of them against that layout.
 
 ## sasonr 0.1.1.9042
 
