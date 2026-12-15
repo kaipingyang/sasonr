@@ -16,6 +16,18 @@ sas_rt_file_write <- function(path, lines, mod = FALSE) {
   if (!dir.exists(dirname(path))) {
     abort_runtime(paste0("Physical file does not exist, ", path))
   }
+  # while the engine runs a step the write waits for the run the engine
+  # keeps (step_commit.R)
+  rt <- .active$rt
+  if (!is.null(rt) && is.list(rt$file_pending)) {
+    rt$file_pending[[length(rt$file_pending) + 1L]] <- list(path = path, lines = lines, mod = mod)
+    return(invisible())
+  }
+  rt_file_write_now(path, lines, mod)
+}
+
+# Write the records `lines` to the file `path` (`mod`: append).
+rt_file_write_now <- function(path, lines, mod) {
   con <- file(path, open = if (mod) "ab" else "wb")
   on.exit(close(con))
   if (length(lines)) {

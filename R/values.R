@@ -136,7 +136,7 @@ cmp_value <- function(op, x, y, colon, fn) {
 #' * The result is the number 1 (true) or 0 (false), never missing, as in a
 #'   SAS program. Use [sas_true()] to get `TRUE`/`FALSE` for `filter()` or
 #'   `if_else()`.
-#' * A character `NA` is the blank value `" "` (a SAS character value is never
+#' * A character `NA` is the blank value `" "` (a sasonr character value is never
 #'   missing): `sas_eq(NA_character_, " ")` is 1.
 #'
 #' Do not subset with the result directly: `df[sas_eq(df$x, "A"), ]` indexes
@@ -794,7 +794,7 @@ fold_steps <- function(steps) {
 #'
 #' `sas_add(x, y)`, `sas_sub()`, `sas_mul()`, `sas_div()` and `sas_pow()` are
 #' the SAS operators `+`, `-`, `*`, `/` and `**`; `sas_neg(x)` is the prefix
-#' minus `-x`. They differ from R's operators where SAS values differ:
+#' minus `-x`. They differ from R's operators where sasonr values differ:
 #'
 #' * A missing operand gives a missing result. A special missing value
 #'   (`.A`) gives the ordinary missing value `.`.
@@ -889,7 +889,7 @@ sas_neg <- function(x) op_neg(num_arg(x, "x", "sas_neg"))
 #' character `NA` is the blank value `" "`: `sas_concat(NA_character_, "a")`
 #' is `" a"`.
 #'
-#' There is no infix form: SAS's `||` binds more loosely than arithmetic
+#' There is no infix form: sasonr's `||` binds more loosely than arithmetic
 #' (`a || b + 1` is `a || (b + 1)`), while an R operator `%...%` binds more
 #' tightly than `+`, which would silently change results.
 #'
@@ -1010,7 +1010,7 @@ by_keys_change <- function(...) {
 #' true. These functions are the unconditional calls, over all rows; the
 #' DATA steps of [sas_run()] keep the queue of each call themselves.
 #'
-#' A character `NA` in `x` counts as the blank value `" "` (SAS has no
+#' A character `NA` in `x` counts as the blank value `" "` (sasonr has no
 #' character missing value apart from blank). A logical `NA` fails loud for
 #' `sas_f_lag()` (it may be a number or a text) and is the numeric missing
 #' value for `sas_f_dif()`.

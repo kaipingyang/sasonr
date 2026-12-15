@@ -26,7 +26,8 @@
 # than one SET of one data set (INPUT: its vectorised read costs about what
 # the row loop costs, so the search would not pay), a step that does not
 # write one observation per iteration (a subsetting IF, DELETE; checked at
-# run time on every run), a vectorised run that writes log lines (PUT).
+# run time on every run), a vectorised run that writes log lines (PUT), a
+# step with a FILE statement.
 # The full re-run is also kept below `sasonr.rerun_rows_min` iterations
 # (default 64), where it costs less than the search.
 
@@ -96,9 +97,11 @@ rerun_rows_qualifies <- function(tr, tr3) {
   heads <- c(v$heads, r$heads)
   rt_calls <- heads[startsWith(heads, "sas_rt_")]
   # row positions (`_N_`, END=, the number of rows), functions with state,
-  # other readers (MERGE, UPDATE, POINT=, hash objects, files)
+  # other readers (MERGE, UPDATE, POINT=, hash objects, files), a FILE
+  # statement (the records of the parts would not come in row order)
   if (
     any(c("dplyr::row_number", "dplyr::n", "row_number") %in% v$heads) ||
+      any(c("sas_rt_file_write", "sas_rt_print_file") %in% heads) ||
       "end_var" %in% c(v$args, r$args) ||
       any(grepl(rerun_rows_stateful, heads)) ||
       any(

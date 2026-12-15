@@ -258,7 +258,7 @@ round_values <- function(x, unit, mode, fname) {
         fname,
         x[i],
         unit[i],
-        "the value lies at the edge of the SAS fuzz window (not supported)"
+        "the value lies at the edge of the sasonr fuzz window (not supported)"
       )
     }
     r <- 1 / unit[i]
