@@ -6,6 +6,8 @@
 NULL
 
 .onLoad <- function(libname, pkgname) {
+  # the methods of plan() and execute() (layout.R)
+  S7::methods_register()
   ide_hooks_subscribe()
   invisible()
 }
