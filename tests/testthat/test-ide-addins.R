@@ -46,6 +46,8 @@ ad_local_ide <- function(ctx, fail = FALSE, env = parent.frame()) {
       invisible(TRUE)
     },
     ide_addin_env = function() calls$env,
+    # (the dialog of missing WORK data sets: test-ide-work-data.R)
+    ide_work_gadget_ok = function(...) FALSE,
     .env = env
   )
   withr::local_options(
@@ -169,8 +171,14 @@ test_that("the addins are listed in addins.dcf with their bindings", {
   dcf <- system.file("rstudio", "addins.dcf", package = "sasonr")
   skip_if(!nzchar(dcf), "addins.dcf not found")
   x <- read.dcf(dcf)
-  expect_identical(unname(x[, "Name"]), c("Submit SAS file", "Submit SAS selection"))
-  expect_identical(unname(x[, "Binding"]), c("sasonr_addin_run_file", "sasonr_addin_run_selection"))
+  expect_identical(
+    unname(x[, "Name"]),
+    c("Submit SAS file", "Submit SAS selection", "Manage WORK data")
+  )
+  expect_identical(
+    unname(x[, "Binding"]),
+    c("sasonr_addin_run_file", "sasonr_addin_run_selection", "sasonr_addin_work")
+  )
   expect_true(all(x[, "Binding"] %in% getNamespaceExports("sasonr")))
 })
 
