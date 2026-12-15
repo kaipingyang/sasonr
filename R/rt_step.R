@@ -38,6 +38,17 @@ sas_rt_lib_member <- function(name) {
   d
 }
 
+# The variables of a library member the session holds when it read only some
+# of them (library.R, lib_step_need()); NULL for a full member.
+rt_partial_cols <- function(session, key) {
+  st <- session$lib_files[[key]]
+  if (is.null(st$cols)) {
+    return(NULL)
+  }
+  cur <- get0(key, envir = session$work, inherits = FALSE)
+  if (identical(cur, st$data)) st$cols
+}
+
 #' Fetch a WORK data set and apply KEEP=/DROP=/RENAME=/FIRSTOBS=/OBS=
 #'
 #' `work` is the WORK library (a list) or the data set itself (a data frame,
@@ -60,6 +71,18 @@ sas_rt_ds <- function(
   }
   if (is.null(d)) {
     abort_runtime(paste0("data set WORK.", toupper(name), " does not exist"))
+  }
+  # a library member the session read only some variables of
+  # (lib_step_need()): the reader must name only those
+  if (!is.data.frame(work) && grepl(".", name, fixed = TRUE) && !is.null(.active$session)) {
+    cols <- rt_partial_cols(.active$session, name)
+    if (!is.null(cols) && (is.null(keep) || !all(keep %in% cols))) {
+      abort_unsupported(paste0(
+        "reading variables of ",
+        toupper(name),
+        " that the step was not given"
+      ))
+    }
   }
   if (!is.null(keep)) {
     d <- d[intersect(keep, names(d))]

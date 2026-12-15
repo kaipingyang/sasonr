@@ -95,7 +95,8 @@ lib_step_refs <- function(x) {
         libref = node$libref,
         member = node$member,
         role = node$role %||% "input",
-        line = node$line
+        line = node$line,
+        options = node$options
       )
     }
     # (only the lists inside it can hold a reference)
@@ -145,7 +146,7 @@ lib_prepare <- function(eng, step) {
       lib_check_output(lib, k, r$line, step = step, input = any(roles[keys == k] == "input"))
     }
     if (any(roles[keys == k] == "input")) {
-      got <- lib_load(session, k, r$line)
+      got <- lib_load(session, k, r$line, need = lib_step_need(step, refs[keys == k]))
       if (isTRUE(got$ceda)) ceda <- c(ceda, k)
     }
   }
@@ -171,6 +172,52 @@ lib_prepare <- function(eng, step) {
     }
   }
   invisible()
+}
+
+# The columns a DATA step reads from a library member: NULL (all of them)
+# unless every reference to the member in the step is an input with KEEP= or
+# DROP= and only the options KEEP=, DROP=, RENAME=, IN=, FIRSTOBS= and OBS=
+# (no WHERE=). Else a function of the member's variables (lower case) that
+# gives the variables those options keep (the union over the references),
+# NULL when they cannot be resolved or keep none (the full member is read and
+# the step gives its own messages). The step's reader selects these
+# variables by name (sas_rt_ds(), which fails loud on a variable the partial
+# member does not hold).
+lib_step_need <- function(step, rs) {
+  if (!identical(step$type, "data")) {
+    return(NULL)
+  }
+  ok <- c("keep", "drop", "rename", "in_var", "firstobs", "obs")
+  for (r in rs) {
+    o <- r$options
+    if (
+      !identical(r$role, "input") ||
+        !all(names(o) %in% ok) ||
+        (is.null(o$keep) && is.null(o$drop))
+    ) {
+      return(NULL)
+    }
+  }
+  function(vars) {
+    one <- function(o) {
+      k <- vars
+      if (!is.null(o$keep)) {
+        k <- intersect(k, resolve_ds_items(o$keep, vars, NULL))
+      }
+      if (!is.null(o$drop)) {
+        k <- setdiff(k, resolve_ds_items(o$drop, vars, NULL))
+      }
+      k
+    }
+    got <- tryCatch(
+      unique(unlist(lapply(rs, function(r) one(r$options)), use.names = FALSE)),
+      error = function(e) NULL
+    )
+    if (!length(got)) {
+      return(NULL)
+    }
+    vars[vars %in% got]
+  }
 }
 
 # A member a step writes. Through the XPORT engine: a DATA step (`step`)
@@ -227,15 +274,17 @@ lib_file_sig <- function(f) {
 
 # A library member in the store: read when the session does not hold it or
 # its file changed since the session read or wrote it. Returns
-# list(ceda = TRUE) when the file is not native to the session.
-lib_load <- function(session, key, line = NULL) {
+# list(ceda = TRUE) when the file is not native to the session. `need`
+# (lib_step_need()): read only the variables it gives (`cols` of the entry);
+# a held member that lacks a variable needed is read again.
+lib_load <- function(session, key, line = NULL, need = NULL) {
   ref <- lib_key_ref(key)
   mem <- lib_key_mem(key)
   lib <- session$libs[[ref]]
   f <- lib_member_file(lib, mem)
   sig <- lib_file_sig(f)
   st <- session$lib_files[[key]]
-  if (!is.null(st) && identical(st$sig, sig)) {
+  if (!is.null(st) && identical(st$sig, sig) && lib_holds(st, need)) {
     # the member as the session last read or wrote it (a step that failed
     # may have left other values or metadata under its key)
     cur <- get0(key, envir = session$work, inherits = FALSE)
@@ -265,7 +314,7 @@ lib_load <- function(session, key, line = NULL) {
   got <- if (identical(lib$engine, "XPORT")) {
     lib_read_xpt(lib$path, ref, mem, line)
   } else {
-    lib_read_sas7bdat(f, ref, mem, line)
+    lib_read_sas7bdat(f, ref, mem, line, need = need)
   }
   # the sort information of the file, as far as it is decoded
   if (identical(got$sort$status, "sorted")) {
@@ -275,9 +324,28 @@ lib_load <- function(session, key, line = NULL) {
   }
   assign(key, got$data, envir = session$work)
   session$meta[[key]] <- got$meta
-  st <- list(path = f, sig = sig, ceda = isTRUE(got$ceda), data = got$data, meta = got$meta)
+  st <- list(
+    path = f,
+    sig = sig,
+    ceda = isTRUE(got$ceda),
+    data = got$data,
+    meta = got$meta,
+    cols = got$cols
+  )
   session$lib_files[[key]] <- st
   st
+}
+
+# Whether a held member has the variables a step needs.
+lib_holds <- function(st, need) {
+  if (is.null(st$cols)) {
+    return(TRUE)
+  }
+  if (is.null(need)) {
+    return(FALSE)
+  }
+  want <- need(st$meta$vars)
+  !is.null(want) && all(want %in% st$cols)
 }
 
 lib_missing_member <- function(ref, mem, line) {
@@ -519,7 +587,7 @@ sas7bdat_scan <- function(f, ncol, patch = FALSE) {
   list(rowsize = rowsize, extra = extra, formats = formats)
 }
 
-lib_read_sas7bdat <- function(f, ref, mem, line) {
+lib_read_sas7bdat <- function(f, ref, mem, line, need = NULL) {
   key <- paste0(toupper(ref), ".", toupper(mem))
   base <- file.path(dirname(f), mem)
   if (file.exists(paste0(base, ".sas7bndx"))) {
@@ -544,15 +612,29 @@ lib_read_sas7bdat <- function(f, ref, mem, line) {
   if (haven_form() != "meta") {
     abort_unsupported(paste0(key, " (reading a .sas7bdat member needs haven 2.6.0 or later)"), line)
   }
-  rd <- function(path, n_max = Inf) {
-    tryCatch(haven::read_sas(path, n_max = n_max), error = function(e) {
-      abort_unsupported(paste0(key, " (the file cannot be read: ", conditionMessage(e), ")"), line)
-    })
+  rd <- function(path, n_max = Inf, cols = NULL) {
+    tryCatch(
+      if (is.null(cols)) {
+        haven::read_sas(path, n_max = n_max)
+      } else {
+        haven::read_sas(path, n_max = n_max, col_select = dplyr::all_of(cols))
+      },
+      error = function(e) {
+        abort_unsupported(
+          paste0(key, " (the file cannot be read: ", conditionMessage(e), ")"),
+          line
+        )
+      }
+    )
   }
   # the attributes from the file; the values from a copy without formats when
   # haven would convert dates, datetimes or times
   d <- rd(f, 0)
-  conv <- vapply(d, function(x) inherits(x, c("Date", "POSIXct", "difftime")), NA)
+  # the variables the step reads (all when `need` gives NULL)
+  sel <- if (!is.null(need)) need(tolower(names(d)))
+  sel <- if (length(sel)) tolower(names(d)) %in% sel else rep(TRUE, ncol(d))
+  part <- !all(sel)
+  conv <- vapply(d[sel], function(x) inherits(x, c("Date", "POSIXct", "difftime")), NA)
   src <- f
   if (any(conv)) {
     src <- sas7bdat_unformatted_copy(f, ncol(d))
@@ -561,8 +643,8 @@ lib_read_sas7bdat <- function(f, ref, mem, line) {
     }
     on.exit(unlink(src), add = TRUE)
   }
-  vals <- rd(src)
-  if (!identical(names(vals), names(d))) {
+  vals <- rd(src, cols = if (part) names(d)[sel])
+  if (!identical(names(vals), names(d)[sel])) {
     abort_unsupported(paste0(key, " (the variables of the file are not read consistently)"), line)
   }
   # deleted observations (a DELETE of PROC SQL marks them in the file): the
@@ -608,7 +690,7 @@ lib_read_sas7bdat <- function(f, ref, mem, line) {
     )
   }
   d <- as.data.frame(vals)
-  d[] <- lapply(seq_along(d), function(j) lib_value_numbers(d[[j]], vars[j], key, line))
+  d[] <- lapply(seq_along(d), function(j) lib_value_numbers(d[[j]], vars[sel][j], key, line))
   got <- lib_finish(
     d,
     vars,
@@ -621,8 +703,12 @@ lib_read_sas7bdat <- function(f, ref, mem, line) {
     ref,
     mem,
     line,
-    ceda = !sas7bdat_native(h)
+    ceda = !sas7bdat_native(h),
+    sel = sel
   )
+  if (part) {
+    got$cols <- tolower(vars[sel])
+  }
   got$sort <- sas7bdat_sort_info(f, vars)
   got
 }
@@ -642,7 +728,13 @@ lib_pad_char <- function(x, len) {
   if (is.null(p)) x else chr_distinct_map(d, p)
 }
 
-stringi_ascii <- function(x) !grepl("[^\001-\177]", x, useBytes = TRUE)
+# Whether each value has only ASCII bytes (a missing value counts as ASCII).
+# (stri_enc_isascii() is one C pass; a regular expression per value took
+# 0.2 s of the 0.9 s read of an 83 652-row member.)
+stringi_ascii <- function(x) {
+  a <- stringi::stri_enc_isascii(x)
+  is.na(a) | a
+}
 
 # A column as haven gives it (read without formats: no date conversion),
 # with special missing values as sasonr's.
@@ -656,8 +748,12 @@ lib_value_numbers <- function(x, var, key, line) {
     }
     return(x)
   }
-  tags <- haven::na_tag(as.double(x))
   x <- as.double(unclass(x))
+  # (a column without missing values has no special missing value)
+  if (!anyNA(x)) {
+    return(x)
+  }
+  tags <- haven::na_tag(x)
   if (any(!is.na(tags))) {
     at <- which(!is.na(tags))
     x[at] <- vapply(tags[at], function(t) sas_missing(paste0(".", t)), 1, USE.NAMES = FALSE)
@@ -679,7 +775,8 @@ lib_finish <- function(
   ref,
   mem,
   line,
-  ceda = FALSE
+  ceda = FALSE,
+  sel = rep(TRUE, length(vars))
 ) {
   df[] <- lapply(df, function(x) {
     attributes(x) <- NULL
@@ -688,7 +785,7 @@ lib_finish <- function(
   disp <- vars
   vars <- tolower(vars)
   names(df) <- tolower(names(df))
-  if (!identical(names(df), vars)) {
+  if (!identical(names(df), vars[sel])) {
     abort_unsupported(
       paste0(
         "the variables of ",
@@ -702,11 +799,14 @@ lib_finish <- function(
   }
   for (j in seq_along(vars)) {
     if (type[j] == "char") {
-      x <- df[[j]]
+      if (!sel[j]) {
+        next
+      }
+      x <- df[[vars[j]]]
       if (any(nchar(x[!is.na(x)], "bytes") > len[j])) {
         abort_unsupported(paste0("values of ", disp[j], " longer than its length"), line)
       }
-      df[[j]] <- lib_pad_char(x, as.integer(len[j]))
+      df[[vars[j]]] <- lib_pad_char(x, as.integer(len[j]))
     } else if (len[j] < 3L || len[j] > 8L) {
       abort_unsupported(
         paste0(
@@ -886,11 +986,14 @@ lib_write_sas7bdat <- function(d, m, f, key) {
   cols <- lapply(m$vars, function(v) {
     x <- d[[v]]
     if (m$type[[v]] == "char") {
-      # (the trailing blanks off: each distinct value trimmed once)
-      attributes(x) <- NULL
+      # (the trailing blanks off: each distinct value trimmed once; a
+      # column without attributes is not copied)
+      if (!is.null(attributes(x))) {
+        attributes(x) <- NULL
+      }
       x <- chr_rtrim(x)
     } else {
-      x <- lib_haven_missing(as.double(x), sas_miss_code(x))
+      x <- lib_haven_num(x)
     }
     fmt <- m$formats[[v]]
     inf <- m$informats[[v]]
@@ -920,6 +1023,18 @@ lib_write_sas7bdat <- function(d, m, f, key) {
     abort_unsupported(paste0("writing ", what, " (the file cannot be replaced)"))
   }
   invisible()
+}
+
+# A numeric column as haven writes it: missing values as NA or tagged NA;
+# the codes of the missing values only (most columns have none).
+lib_haven_num <- function(x) {
+  x <- as.double(x)
+  na <- which(is.na(x))
+  if (length(na)) {
+    m <- x[na]
+    x[na] <- lib_haven_missing(m, sas_miss_code(m))
+  }
+  x
 }
 
 # PROC SORT of a member of a permanent library: SAS checks the sort

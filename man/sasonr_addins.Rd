@@ -39,6 +39,10 @@ the code typed in the console can use the session too:
 holds something other than a session is not replaced: the addin stops
 with an error.
 
+Before the run, a program that reads WORK data sets that are not in
+WORK opens a dialog to add data frames for them (see
+\link{sasonr_work_dialog}).
+
 Printing the result shows the log and the listing in the console and
 updates the results page, the Markers pane and the Connections pane,
 the same as a result printed from the console (see \link{sasonr_ide}). The

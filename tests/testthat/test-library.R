@@ -399,3 +399,67 @@ test_that("a stopped step with two outputs keeps the existing one and writes the
     )
   )
 })
+
+test_that("a DATA step with KEEP= reads only the variables it keeps", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  s <- sas_session()
+  sas_run(
+    paste0(
+      "libname out '",
+      d,
+      "';\n",
+      "data out.w; length c $6; x = 1; c = 'ab'; dt = 22354; format dt date9.; y = .a; output;\n",
+      "  x = 2; c = ''; dt = .; y = 3; output; run;"
+    ),
+    session = s
+  )
+  # a new session reads the file: KEEP= and DROP= read the variables kept
+  s2 <- sas_session()
+  sas_run(paste0("libname out '", d, "';"), session = s2)
+  r <- sas_run(
+    "data a; set out.w(keep=c dt rename=(dt=d)) out.w(keep=c in=i); run;",
+    session = s2
+  )
+  expect_identical(r$status, "ok")
+  st <- s2$lib_files[["out.w"]]
+  expect_identical(st$cols, c("c", "dt"))
+  expect_identical(st$meta$vars, c("c", "x", "dt", "y"))
+  expect_identical(names(r$work$a), c("c", "d"))
+  expect_identical(r$work$a$c, c("ab", "", "ab", ""))
+  expect_identical(r$work$a$d, c(22354, NA, NA, NA))
+  # a later step that reads every variable reads the file again
+  r <- sas_run("data b; set out.w; run;", session = s2)
+  expect_null(s2$lib_files[["out.w"]]$cols)
+  expect_identical(r$work$b$x, c(1, 2))
+  expect_identical(sas_miss_code(r$work$b$y), c(2L, NA))
+  # a step whose option is not KEEP=/DROP= reads the whole member
+  s3 <- sas_session()
+  sas_run(paste0("libname out '", d, "';"), session = s3)
+  sas_run("data c; set out.w(keep=x where=(x > 1)); run;", session = s3)
+  expect_null(s3$lib_files[["out.w"]]$cols)
+})
+
+test_that("a partially read member fails loud for a reader naming other variables", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  s <- sas_session()
+  sas_run(paste0("libname out '", d, "';\ndata out.w; x = 1; y = 2; run;"), session = s)
+  s2 <- sas_session()
+  sas_run(paste0("libname out '", d, "';\ndata a; set out.w(keep=x); run;"), session = s2)
+  expect_identical(s2$lib_files[["out.w"]]$cols, "x")
+  old <- sas_rt_active(s2)
+  withr::defer(sas_rt_active(old))
+  expect_error(sas_rt_ds(s2$work, "out.w", keep = c("x", "y")), class = "sasonr_unsupported")
+  expect_error(sas_rt_ds(s2$work, "out.w"), class = "sasonr_unsupported")
+  expect_identical(sas_rt_ds(s2$work, "out.w", keep = "x")$x, 1)
+})
+
+test_that("numeric columns are written with their missing values", {
+  x <- c(1, NA, sas_missing(".a"), -0, sas_missing("._"), 2)
+  old <- lib_haven_missing(as.double(x), sas_miss_code(x))
+  new <- lib_haven_num(x)
+  expect_identical(writeBin(new, raw()), writeBin(old, raw()))
+  expect_identical(lib_haven_num(c(1, 2)), c(1, 2))
+  expect_identical(stringi_ascii(c("a", NA, "é")), c(TRUE, TRUE, FALSE))
+})

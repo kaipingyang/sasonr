@@ -604,6 +604,66 @@ Addins menu open on the two addins.
 
 ![The Addins menu of RStudio with Submit SAS file and Submit SAS selection, the printed result in the console](figures/ide/rstudio-addins.png){width=1200}
 
+### Data sets the program needs
+
+A program often reads data that lives in R: a data frame of the global
+environment, or a data set of a package such as `pharmaverseadam::adsl`.
+Before the addins run a program in RStudio, they look for the WORK data
+sets that it reads but that are not in WORK. The program does not create
+them first, and the session does not have them yet.
+
+When there are some, a dialog lists them. For each one, choose a source:
+
+- a data frame of the global environment,
+- a data set of a loaded package (and of pharmaverseadam and
+  pharmaversesdtm when they are installed),
+- or any R expression, typed in the text field.
+
+A data frame with the same name is chosen already. **Run** adds the data
+frames to WORK and submits the program. **Cancel** submits nothing.
+
+In RStudio, "Submit SAS file" on a table program that reads `WORK.ADSL`
+and `WORK.ADAE`, with an empty WORK: the data sets of pharmaverseadam
+with the same names are chosen already.
+
+![The dialog of the addin: WORK.ADSL and WORK.ADAE, each with the pharmaverseadam data set of the same name chosen, and the sas_work_add() call below](figures/ide/rstudio-work-dialog.png){width=900}
+
+The dialog shows the R code of the change, and Run prints it in the
+console. Copy it into a script to do the same without the dialog:
+
+```{r, eval = FALSE}
+sas_work_add(sasonr_session, list(adsl = pharmaverseadam::adsl))
+```
+
+What is checked:
+
+| Statement | Data sets read |
+|---|---|
+| SET, MERGE, UPDATE, MODIFY | the data sets of the list |
+| a procedure | DATA=, BASE=, COMPARE=, CNTLIN= |
+| PROC SQL | FROM and JOIN, INSERT INTO, UPDATE |
+| hash object | DATASET: |
+
+Names built with macro variables are not checked. After a macro call,
+`%INCLUDE`, `CALL EXECUTE` or PROC DATASETS, the rest of the program is not
+checked either: it may create the data sets itself.
+
+Without the dialog (outside RStudio, or without the shiny and miniUI
+packages) the program runs as it is. A missing data set then gives the
+error `File WORK.ADSL.DATA does not exist.`, and the session of the addins
+adds a NOTE after it with the `sas_work_add()` call.
+
+### Managing WORK data
+
+The addin **Manage WORK data** opens the same dialog for the data sets in
+WORK. It shows the size of each one and the R expression it came from.
+Each data set can be kept, replaced by another data frame or removed, and
+new ones can be added. **Apply** makes the change and prints its code.
+
+After that program ran, the dialog lists the data sets in WORK:
+
+![The Manage WORK data dialog: each WORK data set with its size, the R expression it came from, and a choice to keep, replace or remove it](figures/ide/rstudio-work-manage.png){width=900}
+
 ### Where it works
 
 | Where R runs | How to start an addin |
