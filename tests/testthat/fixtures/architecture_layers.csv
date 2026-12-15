@@ -59,6 +59,7 @@ macro_eval.R,macro
 macro_funcs.R,macro
 macro_quote.R,macro
 macro_sink.R,macro
+macro_value.R,macro
 macro_stmt.R,macro
 ast_print.R,parse
 parse_expr.R,parse
@@ -85,6 +86,7 @@ codegen_lang.R,codegen
 codegen_passes.R,codegen
 codegen_tidy.R,codegen
 script.R,api
+script_rt_probe.R,api
 script_comments.R,codegen
 script_layout.R,api
 hash.R,values

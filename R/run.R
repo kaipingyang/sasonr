@@ -655,20 +655,10 @@ engine_exec <- function(eng, text, line) {
   }
   # sas_translate(): a chunk whose text depends on run-time values is kept as
   # SAS text (script.R)
+  # (or translated with run-time reads of such values, script_rt_probe.R)
   if (!eng$execute && (script_defer(eng, text, line) || script_defer_rt(eng, text, line))) {
     return(invisible())
   }
-  # sas_translate(): probes of values known only at run time (mv_rt_probe())
-  probes <- if (!eng$execute) script_rt_chunk_probes(eng, text)
-  if (length(probes)) {
-    return(script_rt_probe_exec(eng, text, line, probes))
-  }
-  engine_exec_chunk(eng, text, line)
-}
-
-# engine_exec() after the checks of sas_translate() that keep a chunk as SAS
-# text.
-engine_exec_chunk <- function(eng, text, line) {
   # sas_translate(): the code CALL EXECUTE generates is only known at run time
   if (
     !eng$execute &&
@@ -683,6 +673,12 @@ engine_exec_chunk <- function(eng, text, line) {
   ) {
     return(invisible())
   }
+  engine_exec_chunk(eng, text, line)
+}
+
+# engine_exec() after the checks of sas_translate() that keep a chunk as SAS
+# text.
+engine_exec_chunk <- function(eng, text, line) {
   script_open_code(eng, text, line)
   if (!eng$execute && isTRUE(eng$sql_seen)) {
     return(script_exec_after_sql(eng, text, line))

@@ -68,7 +68,12 @@ script_rt_probe_exec <- function(eng, text, line, probes) {
 # "in"), or NULL when the chunk is not translated.
 script_rt_probe_check <- function(eng, text, line, probes) {
   ses <- eng$session$macro
-  if (length(ses$frames) || isTRUE(eng$sql_open) || !is.null(eng$dd_line)) {
+  if (
+    length(ses$frames) ||
+      isTRUE(eng$sql_open) ||
+      !is.null(eng$dd_line) ||
+      script_has_call_execute(text)
+  ) {
     return(NULL)
   }
   ct <- chunk_lex_first(eng, text)

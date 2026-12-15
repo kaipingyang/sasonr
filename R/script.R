@@ -613,7 +613,8 @@ script_defer <- function(eng, text, line, why = NULL, from = NULL) {
 # the data sets it may write lose their layout, so that the steps that read
 # them are kept as SAS text too.  Any other read (a macro statement or a macro
 # that generates text) keeps the program from there on (script_defer()).
-# TRUE: the chunk is not translated.
+# A chunk whose reads are all probes (mv_rt_probe()) is handled by
+# script_rt_probe_exec().  TRUE: the chunk is handled here.
 script_defer_rt <- function(eng, text, line) {
   ses <- eng$session$macro
   if (is.null(ses$rt_vars) || isTRUE(eng$deferred)) {
@@ -626,6 +627,13 @@ script_defer_rt <- function(eng, text, line) {
     return(script_defer(eng, text, line, why = why, from = ses$rt_touch_line))
   }
   if (!code) {
+    # probes of such values (mv_rt_probe()): the chunk translated with
+    # run-time reads of them, or kept as SAS text (script_rt_probe.R)
+    probes <- script_rt_chunk_probes(eng, text)
+    if (length(probes)) {
+      script_rt_probe_exec(eng, text, line, probes)
+      return(TRUE)
+    }
     return(FALSE)
   }
   script_defer_chunk(
