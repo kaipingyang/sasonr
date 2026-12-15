@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* New option `sasonr.timing`: with `options(sasonr.timing = TRUE)` the
+  result of `sas_run()` has `$timing`, the time of each step split into
+  translating, reading library members, running the step, writing library
+  members and the log. The option is off by default; then nothing is
+  measured.
+
 ## sasonr 0.1.1.9039
 
 * Performance: more DATA steps run vectorised instead of row by row.

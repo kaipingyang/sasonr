@@ -65,6 +65,31 @@ The macro processor hands complete steps to the executor one at a time
 (at RUN; / QUIT; / step boundaries), so CALL SYMPUT(X) results are visible to
 the macro code that follows the step, including inside macro bodies.
 }
+\section{Timing}{
+
+With \code{options(sasonr.timing = TRUE)} the result also has \verb{$timing}, a
+tibble with one row per step (a DATA step, a PROC step, or one statement
+of PROC SQL) and a last row \code{"(end of run)"}. Its columns:\tabular{ll}{
+   Column \tab Content \cr
+   \code{step} \tab row number \cr
+   \code{line} \tab SAS line where the step starts \cr
+   \code{kind} \tab \code{"DATA"}, \code{"PROC SORT"}, \code{"PROC SQL CREATE_TABLE"} ... \cr
+   \code{level} \tab \code{"L1"}, \code{"L2"} or \code{"L3"} for a DATA step, \code{"PROC"}, \code{"SQL"} \cr
+   \code{translate} \tab macro processing, parsing and translating the step, and the global statements before it \cr
+   \code{read} \tab reading the members of permanent libraries (\code{LIBNAME}) the step reads \cr
+   \code{execute} \tab running the step (for PROC SQL: building and running its query) \cr
+   \code{write} \tab writing the members of permanent libraries the step wrote \cr
+   \code{log} \tab the log messages, the listing and the other end-of-step work \cr
+   \code{total} \tab the sum of the five times \cr
+}
+
+
+Times are elapsed seconds. The rows add up to the time of the whole
+run. A member that a step reads again is read from memory, so its
+\code{read} time is about zero. When the option is off (the default) sasonr
+measures nothing and the result has no \verb{$timing}.
+}
+
 \examples{
 res <- sas_run(
   "
@@ -82,4 +107,13 @@ proc print data=class; run;
 )
 res$work$class
 cat(sas_listing(res), sep = "\n")
+
+# the time of each step
+old <- options(sasonr.timing = TRUE)
+res <- sas_run(
+  "data a; do i = 1 to 3; output; end; run;
+proc sort data=a; by descending i; run;"
+)
+res$timing
+options(old)
 }

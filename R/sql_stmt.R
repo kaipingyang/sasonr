@@ -197,6 +197,10 @@ engine_sql <- function(eng, st) {
     abort_unsupported("a PROC SQL view of a member of a permanent library", st$line)
   }
   lib_prepare(eng, st)
+  tm <- eng$timing
+  if (!is.null(tm)) {
+    timing_mark(tm, "read")
+  }
   sql_mono_gate(eng, st)
   switch(
     st$kind,
@@ -264,8 +268,14 @@ engine_sql <- function(eng, st) {
     },
     abort_unsupported(paste0("PROC SQL ", toupper(st$kind)), st$line)
   )
+  if (!is.null(tm)) {
+    timing_mark(tm, "execute")
+  }
   # the members of permanent libraries the statement wrote
   lib_flush(eng)
+  if (!is.null(tm)) {
+    timing_mark(tm, "write")
+  }
   invisible()
 }
 
