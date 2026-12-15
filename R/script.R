@@ -672,12 +672,7 @@ script_exec_after_sql <- function(eng, text, line) {
       TRUE
     },
     sasonr_unsupported = function(e) resignal(e),
-    sasonr_error = function(e) {
-      if (nzchar(Sys.getenv("S20Q_DEBUG"))) {
-        message("DEFER: ", conditionMessage(e))
-      }
-      FALSE
-    }
+    sasonr_error = function(e) FALSE
   )
   if (!ok) {
     eng$script <- eng$script[seq_len(n_script)]
