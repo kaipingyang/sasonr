@@ -155,6 +155,8 @@ attrs.R,values
 ide_addins.R,ide
 ide_jobs.R,ide
 ide_logtab.R,ide
+ide_work_gadget.R,ide
+ide_work_inputs.R,ide
 data_step_form.R,engine
 codegen_form.R,codegen
 proc_copy.R,engine

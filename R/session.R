@@ -74,6 +74,10 @@ SasSession <- R6::R6Class(
     # counted submission, list(sub, count) (and `why` when it is an estimate),
     # or NULL before the first (log_paging.R).
     page_carry = NULL,
+    # stopped_tail: the last submission with a step ended with a PROC step
+    # stopped by an ERROR (log_ends_stopped(); the next step's echo starts
+    # with two blank lines, log_stopped_gaps()).
+    stopped_tail = FALSE,
     # printed_pages: the pages the running procedure step printed so far,
     # list(proc, from, to, eng, step), or NULL (log_printed_add()); kept in
     # the session because a PROC SQL step of a script may span several
@@ -144,6 +148,12 @@ SasSession <- R6::R6Class(
     # user: TRUE for a session made by sas_session() (not for the throw-away
     #   session of sas_run() without `session`).
     user = FALSE,
+    # ide_hint: TRUE for the session of the addins (ide_addins.R): an ERROR
+    #   "File WORK.X.DATA does not exist." gets a NOTE with sas_work_add().
+    ide_hint = FALSE,
+    # ide_sources: the R expression each WORK member came from when the
+    #   dialog of the addins added it (ide_work_gadget.R), by member.
+    ide_sources = NULL,
     # submissions: the number of submissions started (session_enter()).
     submissions = 0L,
 

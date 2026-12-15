@@ -123,7 +123,14 @@ sql_duck_db <- new.env(parent = emptyenv())
 # connection of a DuckDB database closes the database)
 sql_duck_driver <- function() {
   if (is.null(sql_duck_db$keep) || !DBI::dbIsValid(sql_duck_db$keep)) {
-    drv <- suppressMessages(duckdb::duckdb(dbdir = ":memory:"))
+    # (shared_home = FALSE: no ~/.duckdb, so an interactive session is not
+    # asked whether to create it; sasonr downloads no extensions and stores
+    # no secrets. Older duckdb versions have no such argument.)
+    args <- list(dbdir = ":memory:")
+    if ("shared_home" %in% names(formals(duckdb::duckdb))) {
+      args$shared_home <- FALSE
+    }
+    drv <- suppressMessages(do.call(duckdb::duckdb, args))
     sql_duck_db$keep <- DBI::dbConnect(drv)
     # (one thread: a setting of the database, not of a connection, made once)
     DBI::dbExecute(sql_duck_db$keep, "SET threads = 1")

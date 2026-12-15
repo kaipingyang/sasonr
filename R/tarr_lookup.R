@@ -5,8 +5,8 @@
 # per element that the step never assigns is a table of constants. Each
 # reference `bign{e}` becomes the call `.tarr(e)` (sas_rt_tarr(): the value
 # at the position of e) and the ARRAY statement goes; the step no longer
-# needs the row loop for the array. A subscript that is not a whole number in
-# the bounds (also a missing one) re-runs the step row by row, where the row
+# needs the row loop for the array. A subscript is truncated toward zero; one
+# outside the bounds (also a missing one) re-runs the step row by row, where the row
 # loop raises the out-of-range error with its place, _ERROR_ and the stop of
 # the step. sas_analyze() keeps the form only when it makes the step L1/L2.
 

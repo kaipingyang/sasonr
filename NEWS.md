@@ -1,5 +1,19 @@
 # sasonr (development version)
 
+* Log pages with ERRORs: under a finite PAGESIZE= a log with a step stopped
+  by an ERROR, steps in syntax-check mode and PROC SQL in NOEXEC mode is now
+  paged. Such logs used to stop with an error.
+  * A PROC step stopped by an ERROR writes no blank line after its timing
+    lines. The log shows two blank lines before the first line of the next
+    step instead, also when that step comes in a later submission of the
+    session.
+  * A DATA step whose text does not parse counts as a step of its own.
+  * The ERRORs and WARNINGs whose place in the log is known: a data set or
+    variable that does not exist, the numbered syntax ERRORs 22, 76 and 200,
+    the WARNINGs of a stopped step and an unresolved macro variable
+    reference. Other messages still stop the paging with an error.
+* `PROC PRINT`: the ERROR for a `VAR` or `BY` variable that does not exist
+  ends with a period, "ERROR: Variable X not found."
 * New option `sasonr.timing`: with `options(sasonr.timing = TRUE)` the
   result of `sas_run()` has `$timing`, the time of each step split into
   translating, reading library members, running the step, writing library
@@ -19,6 +33,15 @@
 * Breaking: `sas_session_add()` is renamed `sas_work_add()`, which pairs
   with the getter `sas_work()`. The arguments and the behaviour are the
   same; the old name is gone.
+* RStudio addins: before Submit SAS file or Submit SAS selection runs a
+  program, a dialog lists the WORK data sets the program reads but WORK
+  lacks. Each one gets a data frame of the global environment, a data set
+  of a package or an R expression; Run adds them with `sas_work_add()`,
+  prints that call and submits the program. The new addin Manage WORK data
+  adds, replaces and removes WORK data sets the same way. In the session of
+  the addins, "File WORK.X.DATA does not exist." is followed by a NOTE that
+  shows the `sas_work_add()` call. The dialog needs the shiny and miniUI
+  packages (see `?sasonr_work_dialog`).
 * Log pages in a session: under a finite PAGESIZE= the line count of the
   log now runs on over the submissions of a session (`sas_run(session = )`,
   the IDE addins, the step verbs such as `sas_proc_step()`). A page header

@@ -21,6 +21,10 @@
 #' holds something other than a session is not replaced: the addin stops
 #' with an error.
 #'
+#' Before the run, a program that reads WORK data sets that are not in
+#' WORK opens a dialog to add data frames for them (see
+#' [sasonr_work_dialog]).
+#'
 #' Printing the result shows the log and the listing in the console and
 #' updates the results page, the Markers pane and the Connections pane,
 #' the same as a result printed from the console (see [sasonr_ide]). The
@@ -144,6 +148,10 @@ ide_addin_submit <- function(code, empty = "the selection or the line is empty")
     return(invisible(NULL))
   }
   s <- ide_addin_session()
+  # the WORK data sets the program reads and WORK lacks (ide_work_gadget.R)
+  if (isFALSE(ide_work_precheck(code, s))) {
+    return(invisible(NULL))
+  }
   res <- sas_run(code, session = s)
   print(res)
   invisible(res)
@@ -157,6 +165,7 @@ ide_addin_session <- function(env = ide_addin_env()) {
   s <- get0("sasonr_session", envir = env, inherits = FALSE)
   if (is.null(s)) {
     s <- sas_session()
+    s$ide_hint <- TRUE
     assign("sasonr_session", s, envir = env)
     cli::cli_inform(
       c("i" = "Created the session {.code sasonr_session} for the code submitted from the editor."),
@@ -173,5 +182,6 @@ ide_addin_session <- function(env = ide_addin_env()) {
       "sasonr_addin"
     )
   }
+  s$ide_hint <- TRUE
   s
 }
