@@ -1,5 +1,23 @@
 # sasonr (development version)
 
+* PROC REPORT writes its table to ODS RTF (`ODS RTF FILE= ... ODS RTF
+  CLOSE;`) in the default style: one heading row (SPLIT= pieces on lines of
+  their own), the values with their leading and trailing blanks removed,
+  summary rows of BREAK and RBREAK in italics, the LINE text of COMPUTE
+  blocks as a row over all columns, and the lines of COMPUTE BEFORE _PAGE_
+  as heading rows above the column headings. WIDTH=, FLOW, SPACING=,
+  HEADLINE, HEADSKIP and the rules and blank lines of BREAK and RBREAK
+  apply to the listing only. A column is as wide as its widest cell (a
+  heading by its widest word); a LINE row widens the columns it spans
+  evenly. Forms that are not covered yet stop with a message: a table
+  wider than the page, BREAK with PAGE, COMPUTE AFTER _PAGE_, a LINE
+  pointer other than `@1`, LEFT or RIGHT on DEFINE, NOHEADER, CENTER, more
+  than one table in a document.
+
+* ODS RTF titles and footnotes: up to three TITLE lines and two FOOTNOTE
+  lines (was two and one). The ODS RTF widths of the apostrophe, and of the
+  parentheses and the equals sign in bold text, are known.
+
 ## sasonr 0.1.1.9035
 
 * DATA step translation: the control-flow graph of a step, its data-flow

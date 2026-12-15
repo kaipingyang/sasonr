@@ -226,7 +226,7 @@ rtf_col_widths <- function(m, style, fail) {
   widths <- tbl$width_padding + w
   for (i in which(span)) {
     cols <- cells$c0[i]:cells$c1[i]
-    if (cells$part[i] %in% c("head", "line")) {
+    if (cells$part[i] %in% c("head", "line", "text")) {
       widths[cols] <- pmax(widths[cols], tbl$width_padding + floor(cw[i] / length(cols)))
     } else if (
       cw[i] + tbl$width_padding > sum(widths[cols]) + if (cols[1L] == 1L) tbl$origin else 0

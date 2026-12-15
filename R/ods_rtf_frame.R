@@ -7,8 +7,8 @@
 # - TITLE: `{\header\pard\plain\qc{`, then per line a one-row table
 #   (`\trowd\trkeep\trql`, one cell per J= segment with the SystemTitle
 #   background, a paragraph `\pard\plain\intbl[\keepn]<attrs>\q<j>{text\cell}`,
-#   `{\row}`), the block ends `\pard{\par}}}`. The first line keeps with the
-#   next when there are more.
+#   `{\row}`), the block ends `\pard{\par}}}`. The second-to-last line
+#   keeps with the next (up to three TITLE and two FOOTNOTE lines).
 # - FOOTNOTE: `{\footer\pard\plain\qc{`, `{\par}`, the same table, the block
 #   ends `\pard}}`.
 # - BODYTITLE: the header keeps an empty group `{ }`; the title is a body
@@ -44,7 +44,7 @@ rtf_title_runs <- function(segs, what, nocenter, esc, center = FALSE) {
   if (!all(filled[seq_len(n)])) {
     abort_unsupported(paste0("empty ", what, " lines between filled ones in ODS RTF output"))
   }
-  if (n > if (what == "TITLE") 2L else 1L) {
+  if (n > if (what == "TITLE") 3L else 2L) {
     abort_unsupported(paste0(n, " ", what, " lines in ODS RTF output"))
   }
   pieces <- vector("list", n)
@@ -164,7 +164,8 @@ rtf_title_rows <- function(runs, element, style, rowq = "l") {
     x <- if (length(segs) == 1L) rtf_title_width else rtf_title_cellx2
     just <- r$just[match(segs, r$seg)]
     text <- vapply(segs, function(s) rtf_runs_text(r[r$seg == s, , drop = FALSE]), "")
-    keepn <- i == 1L && length(lines) > 1L
+    # the second-to-last line keeps with the last
+    keepn <- i == length(lines) - 1L
     out[[i]] <- c(
       paste0("\\trowd\\trkeep\\trq", rowq),
       paste0(
