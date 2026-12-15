@@ -1,5 +1,13 @@
 # sasonr (development version)
 
+* Performance: more DATA steps run vectorised instead of row by row.
+  * A sum statement whose total is reset to a constant under a condition on
+    the current row, such as `if level = 0 then ord = 0; else if
+    first.soc then ord + 1;`. The reset must come before the sum statement.
+  * A one-dimensional numeric `_TEMPORARY_` array with a constant initial
+    value for each element that the step never assigns, such as
+    `pct = count / bign{trtn} * 100;`. A subscript out of range still stops
+    the step with an ERROR.
 * Performance: writing a member of a permanent library to its `.sas7bdat`
   file trims the trailing blanks of each distinct character value once,
   and reading one pads each distinct value once. A clinical program that
