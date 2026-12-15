@@ -155,7 +155,10 @@ data t2; set a; array b {0:3} _temporary_ (1.5 2 3 4); if h = 2 then q = b{g}; r
   expect_identical(sas_rt_tarr(c(2, 1), c(5, 6), 1L), c(6, 5))
   expect_error(sas_rt_tarr(c(1, 3), c(5, 6), 1L), class = "sasonr_unsupported")
   expect_error(sas_rt_tarr(c(1, NA), c(5, 6), 1L), class = "sasonr_unsupported")
-  expect_error(sas_rt_tarr(1.5, c(5, 6), 1L), class = "sasonr_unsupported")
+  # a subscript that is not a whole number is truncated toward zero
+  expect_identical(sas_rt_tarr(c(1.5, 2.9999, 2 + 2^-51), c(5, 6), 1L), c(5, 6, 6))
+  expect_identical(sas_rt_tarr(c(-0.5, -1.5, 1.7), c(4, 5, 6), -1L), c(5, 4, 6))
+  expect_error(sas_rt_tarr(0.5, c(5, 6), 1L), class = "sasonr_unsupported")
 })
 
 test_that("a DOW loop is one row per BY group", {

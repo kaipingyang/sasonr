@@ -3097,17 +3097,19 @@ sas_rt_sum_incr <- function(
 #'
 #' The values of the elements at subscripts `i` of a one-dimensional
 #' _TEMPORARY_ array with initial values `vals` and lower bound `lo` that the
-#' step never assigns. A subscript that is not a whole number within the
-#' bounds (also a missing one) is unsupported here: the engine re-runs the
-#' step row by row, which raises the out-of-range error where it occurs.
+#' step never assigns. A subscript that is not a whole number is truncated
+#' toward zero (as everywhere in SAS arrays). A subscript outside the bounds
+#' after truncation (also a missing one) is unsupported here: the engine
+#' re-runs the step row by row, which raises the out-of-range error where it
+#' occurs.
 #' @param i The subscripts (numeric).
 #' @param vals The initial values of the elements.
 #' @param lo The lower bound of the array.
 #' @export
 #' @keywords internal
 sas_rt_tarr <- function(i, vals, lo) {
-  k <- as.numeric(i) - lo + 1
-  ok <- !is.na(k) & k == trunc(k) & k >= 1 & k <= length(vals)
+  k <- trunc(as.numeric(i)) - lo + 1
+  ok <- !is.na(k) & k >= 1 & k <= length(vals)
   if (!all(ok)) {
     abort_unsupported("an array subscript out of range in vectorised code")
   }
@@ -3325,11 +3327,14 @@ sas_rt_idx_md <- function(i, lo, dims) {
 }
 
 #' Validate an array subscript and convert it to a 1-based position
+#'
+#' A subscript that is not a whole number is truncated toward zero (SAS
+#' arrays do so); a missing one or one outside the bounds is an error.
 #' @export
 #' @keywords internal
 sas_rt_idx <- function(i, lo, dim) {
-  k <- i - lo + 1
-  if (length(k) != 1 || is.na(k) || k != trunc(k) || k < 1 || k > dim) {
+  k <- trunc(i) - lo + 1
+  if (length(k) != 1 || is.na(k) || k < 1 || k > dim) {
     abort_runtime("array subscript out of range")
   }
   # a plain double (the usual subscript): its integer
