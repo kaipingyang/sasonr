@@ -627,6 +627,21 @@ lib_read_sas7bdat <- function(f, ref, mem, line) {
   got
 }
 
+# A character column read from a file (no value longer than `len`) as WORK
+# keeps it: a missing value blank, every value padded to `len`; each
+# distinct ASCII value is padded once.
+lib_pad_char <- function(x, len) {
+  if (anyNA(x)) {
+    x[is.na(x)] <- ""
+  }
+  d <- chr_distinct(x)
+  if (is.null(d)) {
+    return(sas_as_char(x, len))
+  }
+  p <- char_pad_ascii(d$u, len)
+  if (is.null(p)) x else chr_distinct_map(d, p)
+}
+
 stringi_ascii <- function(x) !grepl("[^\001-\177]", x, useBytes = TRUE)
 
 # A column as haven gives it (read without formats: no date conversion),
@@ -691,7 +706,7 @@ lib_finish <- function(
       if (any(nchar(x[!is.na(x)], "bytes") > len[j])) {
         abort_unsupported(paste0("values of ", disp[j], " longer than its length"), line)
       }
-      df[[j]] <- sas_as_char(ifelse(is.na(x), "", x), as.integer(len[j]))
+      df[[j]] <- lib_pad_char(x, as.integer(len[j]))
     } else if (len[j] < 3L || len[j] > 8L) {
       abort_unsupported(
         paste0(
@@ -871,7 +886,9 @@ lib_write_sas7bdat <- function(d, m, f, key) {
   cols <- lapply(m$vars, function(v) {
     x <- d[[v]]
     if (m$type[[v]] == "char") {
-      x <- sub(" +$", "", x)
+      # (the trailing blanks off: each distinct value trimmed once)
+      attributes(x) <- NULL
+      x <- chr_rtrim(x)
     } else {
       x <- lib_haven_missing(as.double(x), sas_miss_code(x))
     }
