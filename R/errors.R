@@ -149,6 +149,12 @@ err_parse_recover <- function(text) {
       } else {
         p$low[start]
       }
+      # an ARRAY statement is ignored only after ERROR 76-322 (an unresolved
+      # macro variable reference in its initial value list); after another
+      # ERROR it still declares the array (not modelled: fail loud)
+      if (identical(kind, "array") && !any(grepl("^ERROR 76-322", s$sas_also %||% ""))) {
+        kind <- "array_partial"
+      }
       if (grepl("(ERROR 180-322)", conditionMessage(s), fixed = TRUE)) {
         # an invalid statement: the names it holds (checked against the compiled variables)
         end <- start
