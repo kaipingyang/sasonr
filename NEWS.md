@@ -2,6 +2,9 @@
 
 ## sasonr 0.1.1.9040
 
+* PROC SQL: a constant expression whose value is -0 (for example
+  `PROBIT(0.5)`) keeps its sign in the result. It used to give 0.
+
 * Log pages with ERRORs: under a finite PAGESIZE= a log with a step stopped
   by an ERROR, steps in syntax-check mode and PROC SQL in NOEXEC mode is now
   paged. Such logs used to stop with an error.

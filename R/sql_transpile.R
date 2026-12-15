@@ -173,7 +173,8 @@ sqt_inline <- function(txt, params) {
       if (is.character(v)) {
         paste0("'", gsub("'", "''", v, fixed = TRUE), "'")
       } else if (identical(v, 0) && 1 / v < 0) {
-        "(-0.0)"
+        # a DOUBLE literal: -0.0 would be a DECIMAL, whose -0 is 0
+        "(-0e0)"
       } else {
         sprintf("'%.17g'", v)
       }
