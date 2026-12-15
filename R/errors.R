@@ -437,6 +437,8 @@ err_data_schema <- function(eng, step, ignored = FALSE) {
   # (an_extra_args())
   step$extra_args <- TRUE
   replaced <- FALSE
+  missing_input <- FALSE
+  in_auto <- character()
   for (attempt in seq_len(length(stmts) + 1L)) {
     tr <- tryCatch(
       translate_step(step, eng$session$meta, eng$level),
@@ -484,6 +486,14 @@ err_data_schema <- function(eng, step, ignored = FALSE) {
       if (length(ct_diag()$secondary) && failed && !replaced && ignored) {
         attr(meta, "secondary") <- ct_diag()$secondary
       }
+      if (missing_input) {
+        meta <- err_meta_drop(meta, in_auto)
+        w <- err_never_referenced(eng, step)
+        if (is.null(w)) {
+          return(NULL)
+        }
+        attr(meta, "stopped_warnings") <- w
+      }
       return(meta)
     }
     # an ERROR of the analyzer at one statement: replace it by what it contributes at compile time
@@ -499,14 +509,21 @@ err_data_schema <- function(eng, step, ignored = FALSE) {
     s <- step$stmts[[k]]
     # a SET statement naming data sets that do not exist: the others still
     # give their variables
-    if (length(tr$sas_missing_ds) && identical(s$stmt, "set")) {
+    if (length(tr$sas_missing_ds) && s$stmt %in% c("set", "merge")) {
       keep <- !vapply(s$datasets, function(d) d$name %in% tr$sas_missing_ds, NA)
+      # the IN= variable of a data set that does not exist stays an automatic
+      # variable: it is not written
+      in_auto <- c(in_auto, unlist(lapply(s$datasets[!keep], function(d) d$options$in_var)))
       if (any(keep)) {
         s$datasets <- s$datasets[keep]
         step$stmts[[k]] <- s
       } else {
+        # no input data set is left: a WHERE statement is not checked and
+        # adds no variables (a BY statement is not supported: it fails)
         step$stmts <- step$stmts[-k]
+        step$stmts <- Filter(function(x) !identical(x$stmt, "where"), step$stmts)
       }
+      missing_input <- TRUE
       next
     }
     kind <- if (s$stmt == "assign" && identical(s$target$node, "var")) "assign" else s$stmt
@@ -519,6 +536,155 @@ err_data_schema <- function(eng, step, ignored = FALSE) {
     replaced <- TRUE
   }
   NULL
+}
+
+# Output metadata `meta` (one element per data set) without the variables
+# `drop`.
+err_meta_drop <- function(meta, drop) {
+  if (!length(drop)) {
+    return(meta)
+  }
+  out <- lapply(meta, function(m) {
+    k <- !tolower(m$vars) %in% tolower(drop)
+    for (f in names(m)) {
+      x <- m[[f]]
+      if (identical(f, "vars")) {
+        m[[f]] <- x[k]
+      } else if (is.list(x) && !is.null(names(x)) && all(names(x) %in% m$vars)) {
+        m[[f]] <- x[!tolower(names(x)) %in% tolower(drop)]
+      }
+    }
+    m
+  })
+  attributes(out) <- attributes(meta)
+  out
+}
+
+# The WARNINGs of a DATA step stopped because a SET or MERGE data set does
+# not exist, written after its source: each name of a KEEP or DROP statement
+# that is not a variable of the compiled step "has never been referenced".
+# `step` is the step as compiled (without the missing data sets).  NULL (not
+# supported) for a RENAME statement, a KEEP or DROP item other than a name,
+# KEEP=, DROP= or RENAME= on an output data set, and a step that does not
+# compile without its KEEP and DROP statements.
+err_never_referenced <- function(eng, step) {
+  sel <- Filter(function(s) isTRUE(s$stmt %in% c("keep", "drop", "rename")), step$stmts)
+  if (!length(sel)) {
+    return(character())
+  }
+  outs_opts <- vapply(
+    step$outputs,
+    function(o) any(c("keep", "drop", "rename") %in% names(o$options)),
+    NA
+  )
+  items <- unlist(lapply(sel, `[[`, "items"), recursive = FALSE)
+  if (
+    any(vapply(sel, function(s) s$stmt == "rename", NA)) ||
+      any(outs_opts) ||
+      !all(vapply(items, function(it) identical(it$kind, "name"), NA))
+  ) {
+    return(NULL)
+  }
+  step$stmts <- Filter(function(s) !isTRUE(s$stmt %in% c("keep", "drop")), step$stmts)
+  tr <- tryCatch(translate_step(step, eng$session$meta, eng$level), error = function(e) NULL)
+  if (is.null(tr)) {
+    return(NULL)
+  }
+  vars <- unique(unlist(lapply(tr$meta, `[[`, "vars")))
+  nm <- vapply(items, `[[`, "", "name")
+  txt <- vapply(items, function(it) it$text %||% it$name, "")
+  gone <- !duplicated(nm) & !tolower(nm) %in% tolower(vars)
+  paste0(
+    "WARNING: The variable ",
+    txt[gone],
+    " in the DROP, KEEP, or RENAME list has never been referenced."
+  )
+}
+
+# PROC steps stopped by a DATA= data set that does not exist
+# (err_proc_missing_input()).
+err_missing_procs <- c("sort", "freq", "means", "summary", "report")
+
+# What a PROC step whose DATA= data set does not exist writes and leaves:
+# after "File WORK.X.DATA does not exist." each variable named in a statement
+# that looks variables up is an ERROR of its own, "No data set open to look up
+# variables.", after the source of that statement; the output data sets are
+# left with 0 variables; syntax-check mode starts when the step has an output
+# data set (PROC SORT always).
+#   SORT: BY (an ERROR per variable only in syntax-check mode); OUT=
+#   FREQ: TABLES (an ERROR per variable of each request); TABLES / OUT=
+#   MEANS, SUMMARY: CLASS and VAR (an ERROR per variable); OUTPUT OUT=
+#   REPORT: COLUMN and DEFINE (no ERROR); no OUT=
+# Other statements, variable lists other than names, and parenthesised
+# factors of a TABLES request are not supported: NULL.
+err_proc_missing_input <- function(eng, step) {
+  nm <- step$name
+  empty <- list(vars = character(), type = list(), len = list(), formats = list(), disp = list())
+  outs <- list()
+  secondary <- list()
+  no_data <- function(items, line) {
+    if (!all(vapply(items, function(it) identical(it$kind, "name"), NA))) {
+      return(FALSE)
+    }
+    for (it in items) {
+      secondary[[length(secondary) + 1L]] <<- list(
+        line = line,
+        text = "ERROR: No data set open to look up variables."
+      )
+    }
+    TRUE
+  }
+  allowed <- switch(
+    nm,
+    sort = "by",
+    freq = "tables",
+    means = ,
+    summary = c("class", "var", "output"),
+    report = c("column", "define")
+  )
+  if (!all(vapply(step$stmts, function(s) isTRUE(s$stmt %in% allowed), NA))) {
+    return(NULL)
+  }
+  out_ref <- function(ref) {
+    if (is.null(ref$name) || grepl(".", ref$name, fixed = TRUE)) {
+      return(FALSE)
+    }
+    outs[[ref$name]] <<- empty
+    TRUE
+  }
+  for (s in step$stmts) {
+    ok <- switch(
+      s$stmt,
+      by = !isTRUE(eng$syntax_check) ||
+        no_data(lapply(s$vars, function(v) list(kind = "name")), s$line),
+      tables = {
+        facs <- unlist(s$reqs, recursive = FALSE)
+        all(lengths(facs) == 1L) &&
+          no_data(unlist(facs, recursive = FALSE), s$line) &&
+          (is.null(s$opts$out) || out_ref(s$opts$out))
+      },
+      class = ,
+      var = no_data(s$items, s$line),
+      output = is.null(s$out) || out_ref(s$out),
+      TRUE
+    )
+    if (!isTRUE(ok)) {
+      return(NULL)
+    }
+  }
+  if (nm == "sort" && !is.null(step$options$out) && !out_ref(step$options$out)) {
+    return(NULL)
+  }
+  if (nm == "report" && !is.null(step$options$out)) {
+    return(NULL)
+  }
+  list(
+    kind = "proc",
+    outputs = outs,
+    syntax_check = nm == "sort" || length(outs) > 0L,
+    step = step,
+    secondary = secondary
+  )
 }
 
 # Output data sets of the failing step and their metadata (eng$session$meta form) as
@@ -534,6 +700,10 @@ err_recover_step <- function(eng, text, e = NULL) {
     return(NULL)
   }
   if (step$type == "proc") {
+    # the main input data set does not exist
+    if (length(e$sas_missing_ds) && !is.null(eng$cur_step) && step$name %in% err_missing_procs) {
+      return(err_proc_missing_input(eng, step))
+    }
     # PROC TABULATE: only the ERRORs of its own checks (proc_tabulate.R) are
     # known; they leave nothing in WORK and do not start syntax-check mode
     if (step$name == "tabulate") {
@@ -567,6 +737,38 @@ err_recover_step <- function(eng, text, e = NULL) {
     }
     if (step$name == "compare") {
       return(list(kind = "proc", outputs = list(), syntax_check = FALSE, step = step))
+    }
+    # PROC FREQ in syntax-check mode stopped by the one TABLES variable that
+    # is not on its data set: the TABLES / OUT= data sets are left with 0
+    # variables
+    if (
+      step$name == "freq" &&
+        isTRUE(eng$syntax_check) &&
+        !is.null(eng$cur_step) &&
+        inherits(e, "sasonr_runtime_error") &&
+        grepl("^Runtime error: Variable [^ ]+ not found\\.", conditionMessage(e))
+    ) {
+      tabs <- Filter(function(s) identical(s$stmt, "tables"), step$stmts)
+      facs <- unlist(lapply(tabs, `[[`, "reqs"), recursive = FALSE)
+      if (length(tabs) != length(step$stmts) || length(unlist(facs, recursive = FALSE)) != 1L) {
+        return(NULL)
+      }
+      for (s in tabs) {
+        ref <- s$opts$out
+        if (!is.null(ref)) {
+          if (grepl(".", ref$name, fixed = TRUE)) {
+            return(NULL)
+          }
+          outs[[ref$name]] <- list(
+            vars = character(),
+            type = list(),
+            len = list(),
+            formats = list(),
+            disp = list()
+          )
+        }
+      }
+      return(list(kind = "proc", outputs = outs, syntax_check = TRUE, step = step))
     }
     if (step$name %in% c("means", "summary", "freq")) {
       # the output data sets (OUTPUT OUT=, TABLES / OUT=) a stopped PROC MEANS,
@@ -612,6 +814,7 @@ err_recover_step <- function(eng, text, e = NULL) {
     outputs = meta,
     syntax_check = TRUE,
     conversion_notes = attr(meta, "conversion_notes"),
+    stopped_warnings = attr(meta, "stopped_warnings"),
     secondary = sec
   )
 }
@@ -740,7 +943,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
         eng,
         "error",
         text = s2$text,
-        at = c(s2$line, s2$col),
+        at = if (length(s2$col)) c(s2$line, s2$col),
         token = s2$token,
         src = s2$line,
         phase = "compile"
@@ -771,6 +974,10 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
     }
     eng$sql_error_kind <- unique(c(eng$sql_error_kind, kind))
     err_set_macro(eng, syscc = 1012)
+    # a table that does not exist: SQLOBS 0 and SQLRC 8
+    if (isTRUE(e$sql_missing)) {
+      sql_set_status(eng, 0, 8)
+    }
     return(invisible())
   }
   # the rest of the step's lines, then what the stopped step writes
@@ -780,6 +987,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
   if (inherits(e, "sasonr_syntax_error") && isTRUE(eng$session$options$notes) && eng$step_notes) {
     log_emit_lines(eng, rec$conversion_notes, phase = "compile")
   }
+  log_emit_lines(eng, rec$stopped_warnings, phase = "compile")
   # (NONOTES leaves out both NOTEs; syntax-check mode starts all the same)
   notes <- isTRUE(eng$session$options$notes)
   if (notes) {

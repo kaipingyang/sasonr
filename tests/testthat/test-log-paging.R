@@ -96,6 +96,74 @@ test_that("what the log paging does not model fails loud", {
   )
 })
 
+test_that("the Physical Name of the LIBNAME NOTE wraps on lines of its own", {
+  phys <- sasonr:::lib_physical_lines
+  # a path that fits stays on the line of its name
+  expect_equal(phys("/p/lib", ls = 64L), list(lines = "/p/lib", known = TRUE))
+  # without blanks: LINESIZE - 6 columns a line
+  x <- phys(paste0("/", strrep("x", 120)), ls = 64L)
+  expect_equal(nchar(x$lines), c(58L, 58L, 5L))
+  expect_true(x$known)
+  # with blanks: cut after the last blank within the columns
+  y <- phys(
+    paste0(
+      "/",
+      strrep("q", 115),
+      "/data/a dir with blanks in its name that is long enough to wrap twice"
+    ),
+    ls = 64L
+  )
+  expect_equal(
+    y$lines,
+    c(
+      paste0("/", strrep("q", 57)),
+      strrep("q", 58),
+      "/data/a dir with blanks in its name that is long enough",
+      "to wrap twice"
+    )
+  )
+  # a doubled blank: where the cut goes is not known
+  expect_false(phys(paste0("/", strrep("z", 70), "  a"), ls = 64L)$known)
+})
+
+test_that("a log with a LIBNAME NOTE is paged, also when its path wraps", {
+  dir <- withr::local_tempdir()
+  withr::local_dir(dir)
+  dir.create(strrep("d", 150))
+  long <- paste(rep("data _null_; x = 1; run;", 30), collapse = "\n")
+  r <- paging_run(paste0(
+    "options nodate nonumber ps=20 ls=64;\n",
+    "libname lib \"%sysfunc(repeat(d, 149))\" access=readonly;\n",
+    long
+  ))
+  full <- as.character(unclass(sas_log(r, echo = TRUE)))
+  i <- which(full == "      Physical Name:")
+  expect_length(i, 1L)
+  # the pieces of the full path (a page header may fall among them)
+  rest <- full[-seq_len(i)]
+  hdr <- startsWith(rest, "\f")
+  rest <- rest[!(hdr | c(FALSE, utils::head(hdr, -1L)))]
+  pieces <- rest[seq_len(match(FALSE, startsWith(rest, "      ")) - 1L)]
+  expect_gt(length(pieces), 2L)
+  expect_equal(
+    paste(substring(pieces, 7L), collapse = ""),
+    normalizePath(strrep("d", 150))
+  )
+  expect_true(all(nchar(full) <= 64L))
+  expect_gt(sum(startsWith(full, "\f")), 1L)
+  # a path with a doubled blank: the page headers are not modelled
+  dir.create(paste0(strrep("e", 80), "  e"))
+  expect_error(
+    paging_run(paste0(
+      "options nodate nonumber ps=20 ls=64;\n",
+      "libname lib \"%sysfunc(repeat(e, 79))  e\" access=readonly;\n",
+      long
+    )),
+    "doubled blanks",
+    class = "sasonr_unsupported"
+  )
+})
+
 test_that("without the step NOTEs the page headers are not modelled", {
   withr::local_options(sasonr.step_notes = FALSE, sasonr.log_start_lines = 24L)
   long <- paste(rep("data _null_; x = 1; run;", 30), collapse = "\n")

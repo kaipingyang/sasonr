@@ -672,7 +672,11 @@ sql_noexec_check <- function(eng, st) {
     e$sql_timing <- "syntax"
     e
   }
-  no_file <- function(nm) err(paste0("File WORK.", toupper(nm), ".DATA does not exist."))
+  no_file <- function(nm) {
+    e <- err(paste0("File WORK.", toupper(nm), ".DATA does not exist."))
+    e$sql_missing <- TRUE
+    e
+  }
   lit_char <- function(e) {
     if (identical(e$node, "str")) {
       TRUE

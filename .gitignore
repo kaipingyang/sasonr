@@ -5,3 +5,6 @@
 .Renviron
 *.Rproj
 docs/
+
+# input data sets of the pharma examples (pharma/setup_data.R)
+pharma/data/

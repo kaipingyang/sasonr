@@ -4,49 +4,33 @@
 # independent reference: an analysis results data set (ARD) computed with
 # the cards package from the same data sets.
 #
-# When the program stops on a feature that sasonr does not run yet, the
-# script runs t_ae_soc_pt_fallback.sas, the same table with a simpler
-# PROC REPORT step.
+# pharma/setup_data.R first writes the reference data sets as .sas7bdat
+# files into pharma/data/adamref; the program reads them through LIBNAME,
+# as it does when it is submitted from the IDE.
 #
 # Usage (from the root of the sasonr repository):
 #   Rscript pharma/tfl/t_ae_soc_pt/compare.R
 #
-# Needs the packages sasonr, cards, dplyr, tidyr and pharmaverseadam.
+# Needs the packages sasonr, haven, cards, dplyr, tidyr and pharmaverseadam.
 
 library(sasonr)
 library(dplyr, warn.conflicts = FALSE)
 
-read_program <- function(file) {
-  paste(readLines(file.path("pharma", "tfl", "t_ae_soc_pt", file)), collapse = "\n")
-}
+# The input data sets as SAS data sets in pharma/data (setup_data.R)
+source(file.path("pharma", "setup_data.R"))
+pharma_setup_data()
 
-input <- list(adsl = pharmaverseadam::adsl, adae = pharmaverseadam::adae)
-
-run_program <- function(file) {
-  session <- sas_session()
-  res <- tryCatch(
-    sas_run(read_program(file), work = input, session = session),
-    sasonr_unsupported = function(e) e
-  )
-  if (inherits(res, "condition")) {
-    cat(file, "stopped:", conditionMessage(res), "\n\n")
-    sas_session_close(session)
-    return(NULL)
-  }
-  if (res$status != "ok") {
-    cat(res$errors, sep = "\n")
-    stop(file, " ended with an ERROR")
-  }
-  macro <- sas_macro_vars(session)
-  sas_session_close(session)
-  list(file = file, res = res, macro = macro)
+# Run the program as a file, the way the IDE submits it
+file <- "t_ae_soc_pt.sas"
+code <- paste(readLines(file.path("pharma", "tfl", "t_ae_soc_pt", file)), collapse = "\n")
+session <- sas_session()
+res <- sas_run(code, session = session)
+if (res$status != "ok") {
+  cat(res$errors, sep = "\n")
+  stop(file, " ended with an ERROR")
 }
-
-run <- run_program("t_ae_soc_pt.sas")
-if (is.null(run)) {
-  run <- run_program("t_ae_soc_pt_fallback.sas")
-}
-stopifnot(!is.null(run))
+run <- list(file = file, res = res, macro = sas_macro_vars(session))
+sas_session_close(session)
 work <- run$res$work
 names(work) <- tolower(names(work))
 got <- work$final
@@ -55,7 +39,7 @@ names(got) <- tolower(names(got))
 # Reference counts, computed with cards (cards_reference.R) ---------------------
 
 source(file.path("pharma", "tfl", "t_ae_soc_pt", "cards_reference.R"))
-ref <- cards_reference(input$adsl, input$adae)
+ref <- cards_reference(pharmaverseadam::adsl, pharmaverseadam::adae)
 big_n <- ref$big_n
 expected <- ref$expected
 

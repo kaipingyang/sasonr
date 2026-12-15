@@ -147,6 +147,10 @@ log_catalog <- list(
   lib.assigned = log_msg("note", "NOTE: Libref <ref> was successfully assigned as follows:"),
   lib.engine = log_msg("note", "      Engine:        <engine>"),
   lib.path = log_msg("note", "      Physical Name: <path>"),
+  # a Physical Name that does not fit on its line: the name alone, then the
+  # path on lines of their own (lib_physical_lines())
+  lib.path_head = log_msg("note", "      Physical Name:"),
+  lib.path_cont = log_msg("note", "      <piece>"),
   lib.deassigned = log_msg("note", "NOTE: Libref <ref> has been deassigned."),
   lib.ceda = log_msg(
     "note",

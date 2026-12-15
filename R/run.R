@@ -987,6 +987,10 @@ engine_exec_steps <- function(eng, text, line) {
       if (isTRUE(eng$sql_noexec) || isTRUE(eng$syntax_check)) {
         # the checks SAS still makes under NOEXEC (sql_noexec_check())
         chk <- if (isTRUE(eng$sql_noexec)) sql_noexec_check(eng, step$stmt)
+        # (a table that does not exist: the ERROR follows the whole statement)
+        if (isTRUE(chk$sql_missing)) {
+          chk$sas_line <- eng$chunk_end
+        }
         if (!is.null(chk)) {
           if (!identical(eng$on_error, "sas")) {
             resignal(chk)
@@ -1904,7 +1908,18 @@ engine_global <- function(eng, g) {
     lib_drop_members(eng$session, g$ref)
     log_emit(eng, id = "lib.assigned", ref = toupper(g$ref))
     log_emit(eng, id = "lib.engine", engine = g$engine)
-    log_emit(eng, id = "lib.path", path = g$path)
+    phys <- lib_physical_lines(g$path)
+    if (!phys$known) {
+      env_append(eng, "page_lib_unknown", g$line)
+    }
+    if (length(phys$lines) == 1L) {
+      log_emit(eng, id = "lib.path", path = phys$lines)
+    } else {
+      log_emit(eng, id = "lib.path_head")
+      for (piece in phys$lines) {
+        log_emit(eng, id = "lib.path_cont", piece = piece)
+      }
+    }
   }
   if (g$kind == "libname_clear") {
     if (is.null(eng$session$libs[[g$ref]])) {

@@ -33,6 +33,33 @@
 # transport file with several members, writing to a library assigned with
 # ACCESS=READONLY.
 
+# The path of the Physical Name line of the LIBNAME NOTE: the full path of
+# the library (a relative path is taken from the working directory). When
+# "      Physical Name: <path>" is longer than LINESIZE= the name stands alone
+# and the path follows on lines indented by 6, LINESIZE= - 6 columns of it
+# each: cut after the last blank within those columns, or at the column
+# when they hold no blank. list(lines, known): `lines` is the path when it
+# fits, else its pieces; `known` is FALSE for a wrapped path with a leading,
+# trailing or doubled blank (where the cut goes is not known).
+lib_physical_lines <- function(path, ls = rt_linesize()) {
+  full <- normalizePath(path, winslash = "/", mustWork = FALSE)
+  if (nchar(full) + 21L <= ls) {
+    return(list(lines = full, known = TRUE))
+  }
+  w <- ls - 6L
+  known <- !grepl("^ | $|  ", full)
+  out <- character()
+  rest <- full
+  while (nchar(rest) > w) {
+    head <- substr(rest, 1L, w)
+    blanks <- gregexpr(" ", head, fixed = TRUE)[[1]]
+    cut <- if (blanks[1] > 0L) max(blanks) else w
+    out <- c(out, sub(" +$", "", substr(rest, 1L, cut)))
+    rest <- substr(rest, cut + 1L, nchar(rest))
+  }
+  list(lines = c(out, rest), known = known)
+}
+
 lib_is_key <- function(key) grepl(".", key, fixed = TRUE)
 
 lib_key_ref <- function(key) sub("[.].*$", "", key)

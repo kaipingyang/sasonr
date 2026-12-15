@@ -243,7 +243,15 @@ sqt_table <- function(src, eng, line) {
     }
     d <- get0(name, envir = eng$session$work, inherits = FALSE)
     if (is.null(d)) {
-      abort_runtime(paste0("File WORK.", toupper(name), ".DATA does not exist."), line)
+      # found while the statement is read: no syntax-check mode at QUIT;
+      # SQLOBS 0 and SQLRC 8 (engine_step_error())
+      sasonr_abort(
+        paste0("Runtime error: File WORK.", toupper(name), ".DATA does not exist."),
+        "sasonr_runtime_error",
+        line,
+        sql_timing = "syntax",
+        sql_missing = TRUE
+      )
     }
     m <- eng$session$meta[[name]] %||% meta_from_df(d)
     key <- name
