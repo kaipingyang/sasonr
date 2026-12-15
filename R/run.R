@@ -1945,6 +1945,10 @@ engine_global <- function(eng, g) {
     }
     eng$session$libs[[g$ref]] <- NULL
     lib_drop_members(eng$session, g$ref)
+    # (SYSLIBRC after CLEAR is not known: a later reference fails loud)
+    if (exists("syslibrc", envir = eng$session$macro$globals, inherits = FALSE)) {
+      rm("syslibrc", envir = eng$session$macro$globals)
+    }
     log_emit(eng, id = "lib.deassigned", ref = toupper(g$ref))
   }
   if (g$kind == "filename") {
