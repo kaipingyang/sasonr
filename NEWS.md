@@ -1,5 +1,18 @@
 # sasonr (development version)
 
+* Log:
+  * A NOTE, WARNING or ERROR line longer than `LINESIZE=` wraps at a blank.
+    The continuation lines start under the text after the prefix (6
+    columns for a NOTE, 9 for a WARNING, 7 for an ERROR). A line that goes
+    on holds at most `LINESIZE - 1` columns; the last line may fill all
+    `LINESIZE` columns.
+  * In the source echo a blank line follows the NOTE of `CREATE TABLE ...
+    AS` in PROC SQL.
+  * Log pages under a finite `PAGESIZE=` now also cover PROC SQL steps
+    (`SELECT`, `CREATE TABLE ... AS`), PROC FORMAT, WARNING messages and
+    wrapped message lines. Other PROC SQL statements still stop the program
+    when the log needs more than one page.
+
 ## sasonr 0.1.1.9035
 
 * DATA step translation: the control-flow graph of a step, its data-flow

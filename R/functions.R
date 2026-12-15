@@ -3439,14 +3439,19 @@ sas_dist_known <- function(d) {
 }
 
 # Break a log message into lines of at most LINESIZE columns at blanks (SAS
-# continues on lines indented by `indent`).
+# continues on lines indented by `indent`, the width of the message prefix).
+# Each word but the last is written with the blank after it, so a line that
+# goes on holds at most LINESIZE - 1 columns of text; the last word may end
+# in column LINESIZE.
 log_wrap <- function(text, indent = 6L, ls = rt_linesize()) {
   words <- strsplit(text, " ", fixed = TRUE)[[1]]
+  n <- length(words)
   lines <- character()
   cur <- ""
-  for (w in words) {
+  for (k in seq_len(n)) {
+    w <- words[k]
     cand <- if (nzchar(cur)) paste(cur, w) else w
-    if (nchar(cand) > ls && nzchar(cur)) {
+    if (nchar(cand) + (k < n) > ls && nzchar(cur)) {
       lines <- c(lines, cur)
       cur <- paste0(strrep(" ", indent), w)
     } else {

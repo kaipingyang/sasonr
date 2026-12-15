@@ -495,6 +495,11 @@ sql_stmt_create <- function(eng, st) {
     nrow = nrow(tb$data),
     ncol = ncol(tb$data)
   )
+  # a blank line of the echo follows the NOTE of a CREATE TABLE ... AS query
+  # (not that of CREATE TABLE with column definitions or LIKE)
+  if (rt_notes_on() && isTRUE(eng$step_notes)) {
+    log_emit(eng, "echo", text = "")
+  }
   sql_set_status(eng, nrow(tb$data))
 }
 

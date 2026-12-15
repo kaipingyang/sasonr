@@ -70,6 +70,94 @@ log_page_listing <- function(eng) {
   env_append(eng, "page_listing", eng$step_no %||% 0L)
 }
 
+# A PROC SQL step ends with QUIT at program line `line`: the step's timing
+# lines follow the echo of that line.
+log_page_sql_quit <- function(eng, line) {
+  env_append(eng, "page_sql_quit", c(eng$step_no %||% 0L, as.integer(line)))
+}
+
+# A PROC SQL statement of kind `kind` (sql_parse.R) runs: only the log lines
+# of some kinds are known (log_page_sql_kinds).
+log_page_sql_stmt <- function(eng, st) {
+  kind <- as.character(st$kind %||% "unknown")
+  # a join that is a Cartesian product has a NOTE of its own in the log,
+  # which sasonr does not write: a query of several tables needs an
+  # equality of two columns
+  if (kind %in% c("select", "create_table") && !log_page_sql_equijoin(st$query)) {
+    kind <- "join_without_equality"
+  }
+  env_append(eng, "page_sql_kinds", kind)
+}
+
+# Whether every SELECT of query `q` that reads more than one table has a
+# condition (ON or WHERE) with an equality of two columns.
+log_page_sql_equijoin <- function(q) {
+  if (!is.list(q)) {
+    return(TRUE)
+  }
+  if (identical(q$node, "setop")) {
+    return(log_page_sql_equijoin(q$lhs) && log_page_sql_equijoin(q$rhs))
+  }
+  if (!identical(q$node, "select")) {
+    return(TRUE)
+  }
+  conds <- list(q$where)
+  n <- 0L
+  walk <- function(src) {
+    if (identical(src$kind, "join")) {
+      conds[[length(conds) + 1L]] <<- src$on
+      walk(src$lhs)
+      walk(src$rhs)
+    } else {
+      n <<- n + 1L
+      if (identical(src$kind, "subquery") && !log_page_sql_equijoin(src$query)) {
+        n <<- n + 100L
+      }
+    }
+  }
+  for (src in q$from) {
+    walk(src)
+  }
+  if (n <= 1L) {
+    return(TRUE)
+  }
+  if (n >= 100L) {
+    return(FALSE)
+  }
+  has_eq <- function(x) {
+    if (!is.list(x)) {
+      return(FALSE)
+    }
+    if (
+      identical(x$node, "compare") &&
+        x$op %in% c("=", "eq") &&
+        !isTRUE(x$colon) &&
+        identical(x$lhs$node, "col") &&
+        identical(x$rhs$node, "col")
+    ) {
+      return(TRUE)
+    }
+    identical(x$node, "binary") &&
+      identical(x$op, "and") &&
+      (has_eq(x$lhs) || has_eq(x$rhs))
+  }
+  any(vapply(conds, has_eq, NA))
+}
+
+# The PROC SQL statements whose log lines are known: SELECT (its NOTEs, no
+# blank line after them) and CREATE TABLE ... AS query (its NOTE and a blank
+# line).
+log_page_sql_kinds <- c("select", "create_table")
+
+# The QUIT lines of the PROC SQL steps: a data frame step, line.
+log_page_sql_quits <- function(eng) {
+  q <- eng$page_sql_quit %||% list()
+  data.frame(
+    step = vapply(q, `[`, 1L, 1L),
+    line = vapply(q, `[`, 1L, 2L)
+  )
+}
+
 # The paging of the submission of `eng`: NULL when PAGESIZE= is MAX all along;
 # else list(ps, from, start, listing), or list(ps, why) when the page headers
 # are not modelled for these options.
@@ -122,6 +210,7 @@ log_page_plan <- function(eng) {
     ps = as.integer(fin),
     from = if (k == 1L) 0L else opts[[k - 1L]]$line,
     start = as.integer(start),
+    sql_quit = log_page_sql_quits(eng),
     # (a step whose NOTE the log shows, log_page_listing_shown(), is not
     # counted again)
     listing = setdiff(
@@ -133,7 +222,9 @@ log_page_plan <- function(eng) {
 
 # Why the lines of the log of the submission are not known one for one, or
 # NULL: the source echo is not known, a line other than the echo is longer
-# than LINESIZE (where it wraps is not modelled), or log_page_unknown().
+# than LINESIZE (a message line that log_wrap_long() could not wrap, a PUT
+# line), a PROC SQL statement not in log_page_sql_kinds, or
+# log_page_unknown().
 log_page_reason <- function(eng) {
   p <- log_program_record(eng, 1L)
   e <- log_result_events(eng)
@@ -147,7 +238,15 @@ log_page_reason <- function(eng) {
   if (any(nchar(lines) > ls)) {
     return(paste0("a line longer than LINESIZE=", ls))
   }
-  log_page_unknown(items, p)
+  bad_sql <- setdiff(unlist(eng$page_sql_kinds), log_page_sql_kinds)
+  if (length(bad_sql)) {
+    return(paste0(
+      "a PROC SQL ",
+      toupper(gsub("_", " ", bad_sql[1], fixed = TRUE)),
+      " statement (its log lines are not modelled)"
+    ))
+  }
+  log_page_unknown(items, p, log_page_sql_quits(eng))
 }
 
 # The steps whose log lines (the source echo, the NOTEs and the blank lines)
@@ -160,15 +259,19 @@ log_page_steps <- c(
   "PROC MEANS",
   "PROC SUMMARY",
   "PROC FREQ",
-  "PROC TRANSPOSE"
+  "PROC TRANSPOSE",
+  "PROC FORMAT",
+  "PROC SQL"
 )
 
-# What in the log of a submission (its items with the echo, program `p`)
-# makes its line count unknown, or NULL: a step not in log_page_steps, an
-# ERROR or WARNING, a NOTE of sasonr's own, a step that starts after other
-# text on its first line or is followed by other text on its last line (SAS
-# breaks such a line in the echo).
-log_page_unknown <- function(items, p) {
+# What in the log of a submission (its items with the echo, program `p`,
+# the QUIT lines of its PROC SQL steps `sql_quit`) makes its line count
+# unknown, or NULL: a step not in log_page_steps, an ERROR or a WARNING
+# other than a function's, a NOTE of sasonr's own, a step that starts after other text on its
+# first line or is followed by other text on its last line (SAS breaks such a
+# line in the echo), a PROC SQL step whose QUIT shares its line or that ends
+# without QUIT and without a line of its own.
+log_page_unknown <- function(items, p, sql_quit = log_page_sql_quits(list())) {
   st <- p$steps
   if (is.data.frame(st) && nrow(st)) {
     bad <- setdiff(st$label, log_page_steps)
@@ -177,8 +280,19 @@ log_page_unknown <- function(items, p) {
     }
   }
   type <- vapply(items, `[[`, "", "type")
-  if (any(type %in% c("error", "warning", "marker"))) {
-    return("an ERROR or WARNING")
+  if (any(type %in% c("error", "marker"))) {
+    return("an ERROR")
+  }
+  # the WARNINGs whose place among the lines is known: those a function
+  # writes when the DATA step runs (other WARNINGs, e.g. of the compilation
+  # or of a step's options, come before or after the step's blank line)
+  warn <- which(type == "warning")
+  if (
+    any(
+      !vapply(items[warn], function(it) startsWith(it$lines[1], "WARNING: In a call to the "), NA)
+    )
+  ) {
+    return("a WARNING whose place in the log is not modelled")
   }
   txt <- unlist(lapply(items[type != "src"], `[[`, "lines"))
   # a NOTE that names sasonr (a pattern, not a message of the catalogue)
@@ -205,14 +319,57 @@ log_page_unknown <- function(items, p) {
   })
   text <- p$lines
   strip <- function(x) trimws(gsub("/\\*.*?\\*/", " ", x, perl = TRUE))
+  anchors <- log_page_anchors(items, st$step, sql_quit)
   for (k in seq_len(nrow(st))) {
-    n <- src_nums[[k]]
-    if (!length(n)) {
-      return("a step without its source echo")
-    }
     first <- strip(text[st$line[k]])
     if (!grepl("^(data|proc)\\b", first, ignore.case = TRUE)) {
       return("a step that starts after other statements on its first line")
+    }
+    if (is.na(anchors[k, 1L])) {
+      return("a step whose end in the log is not known")
+    }
+    if (st$label[k] == "PROC FORMAT") {
+      # its NOTEs follow the echo line of each statement's end: statements on
+      # the PROC FORMAT line, a wrapped echo line, PICTURE (its NOTE on the
+      # default length) or another NOTE are not modelled
+      w <- which(step_of == st$step[k])
+      l <- unlist(lapply(items[w], `[[`, "lines"))
+      note <- l[grepl("^(NOTE|WARNING|ERROR)", l)]
+      # (the echo lines before the step that are grouped with it left out)
+      own <- num(l) >= st$line[k]
+      src <- sub("^\\d+ +!? *", "", l[grepl("^\\d+ ", l) & !is.na(own) & own])
+      if (
+        !grepl("^proc\\s+format\\b[^;]*;$", first, ignore.case = TRUE) ||
+          any(grepl("\\bpicture\\b", src, ignore.case = TRUE)) ||
+          any(grepl("^\\d+ +! ", l) & !is.na(own) & own) ||
+          any(!grepl("^NOTE: (Format|Informat) \\S+ has been output\\.$", note))
+      ) {
+        return("a PROC FORMAT step whose log lines are not modelled")
+      }
+    }
+    if (st$label[k] == "PROC SQL") {
+      # PROC SQL options (e.g. _METHOD) add log lines
+      if (!grepl("^proc\\s+sql(\\s+noprint)?\\s*;", first, ignore.case = TRUE)) {
+        return("PROC SQL options whose log lines are not modelled")
+      }
+      # the NOTEs whose place in a PROC SQL step is known
+      w <- which(step_of == st$step[k] & type %in% c("note", "warning"))
+      note <- vapply(items[w], function(it) it$lines[1], "")
+      known <- "^NOTE: (Table \\S+ created, with|The query as specified involves ordering|The query requires remerging|The PROCEDURE SQL printed)"
+      if (any(!grepl(known, note))) {
+        return("a NOTE in a PROC SQL step whose place is not modelled")
+      }
+      # the echo lines of a PROC SQL step belong to the events after them;
+      # its end is its QUIT line (log_page_anchors())
+      q <- sql_quit$line[sql_quit$step == st$step[k]]
+      if (length(q) && !grepl("^quit\\s*;$", strip(text[q[1L]]), ignore.case = TRUE)) {
+        return("a QUIT statement that shares its line")
+      }
+      next
+    }
+    n <- src_nums[[k]]
+    if (!length(n)) {
+      return("a step without its source echo")
     }
     last <- strip(text[max(n)])
     tail <- sub("^.*\\b(run|quit)\\s*;", "", last, ignore.case = TRUE, perl = TRUE)
@@ -225,6 +382,54 @@ log_page_unknown <- function(items, p) {
   NULL
 }
 
+# Where the lines of the batch log at the end of each step (`steps`, their
+# indices) follow in `items`: a matrix of item and line (NA: not known).
+# A step ends after the last line of its last item that is not its source
+# echo (the echo of a DATALINES step's last lines comes after its timing
+# block); a PROC SQL step with QUIT (`sql_quit`, log_page_sql_quits()) after
+# the echo of its QUIT line or after its last item when that comes later (the
+# NOTE "The PROCEDURE SQL printed page"); a PROC SQL step without QUIT needs an
+# item of its own.
+log_page_anchors <- function(items, steps, sql_quit) {
+  out <- matrix(NA_integer_, length(steps), 2L)
+  item_step <- vapply(items, function(it) as.integer(it$step %||% 0L), 1L)
+  type <- vapply(items, `[[`, "", "type")
+  echoed <- type %in% c("src", "marker")
+  later <- function(a, b) {
+    if (anyNA(a)) {
+      b
+    } else if (anyNA(b)) {
+      a
+    } else if (a[1] > b[1] || (a[1] == b[1] && a[2] > b[2])) {
+      a
+    } else {
+      b
+    }
+  }
+  src_at <- which(type == "src")
+  for (k in seq_along(steps)) {
+    s <- steps[k]
+    q <- sql_quit$line[sql_quit$step == s]
+    w <- which(item_step == s & !echoed)
+    if (!length(w) && !length(q)) {
+      w <- which(item_step == s)
+    }
+    pos <- if (length(w)) c(max(w), length(items[[max(w)]]$lines)) else c(NA_integer_, NA_integer_)
+    if (length(q)) {
+      # the last echo line of program line q (a wrapped line goes on with "!")
+      pq <- c(NA_integer_, NA_integer_)
+      for (j in src_at) {
+        n <- suppressWarnings(as.integer(sub("^(\\d+) .*$", "\\1", items[[j]]$lines)))
+        hit <- which(n == q[1L])
+        if (length(hit)) pq <- c(j, max(hit))
+      }
+      pos <- if (anyNA(pq)) pq else later(pos, pq)
+    }
+    out[k, ] <- pos
+  }
+  out
+}
+
 # The page header items in the items of one submission (log_sub_items() with
 # the echo): returns the items with the headers inserted (type "page").
 # `plan`: log_page_plan().
@@ -233,23 +438,11 @@ log_page_items <- function(items, plan, steps) {
   count <- plan$start
   active <- plan$from == 0L
   run_steps <- if (is.data.frame(steps)) steps$step else integer()
-  # the last item of each DATA or PROC step that is not its source echo (the
-  # echo of a DATALINES step's last lines comes after its timing block)
-  item_step <- vapply(items, function(it) as.integer(it$step %||% 0L), 1L)
-  echoed <- vapply(items, function(it) it$type %in% c("src", "marker"), NA)
-  last_of <- vapply(
-    run_steps,
-    function(s) {
-      w <- which(item_step == s & !echoed)
-      if (!length(w)) {
-        w <- which(item_step == s)
-      }
-      if (length(w)) max(w) else NA_integer_
-    },
-    1L
-  )
+  sql_quit <- plan$sql_quit %||% log_page_sql_quits(list())
+  anchors <- log_page_anchors(items, run_steps, sql_quit)
+  ends_at <- split(seq_along(run_steps), paste(anchors[, 1L], anchors[, 2L]))
   header <- function(extra = 0L) c("\fThe sasonr System", "", rep("", extra))
-  out <- vector("list", 2L * length(items) + length(run_steps) + 1L)
+  out <- vector("list", 4L * length(items) + 2L * length(run_steps) + 1L)
   n <- 0L
   put <- function(it) {
     n <<- n + 1L
@@ -258,13 +451,30 @@ log_page_items <- function(items, plan, steps) {
   for (j in seq_along(items)) {
     it <- items[[j]]
     l <- it$lines
-    cut <- integer()
+    if (!length(l)) {
+      put(it)
+      next
+    }
+    piece <- integer()
+    flush <- function() {
+      if (length(piece)) {
+        p <- it
+        p$lines <- l[piece]
+        put(p)
+        piece <<- integer()
+      }
+    }
+    page <- function(extra = 0L) {
+      flush()
+      put(list(type = "page", step = it$step, sub = it$sub, lines = header(extra)))
+      count <<- 2L
+    }
     for (i in seq_along(l)) {
       if (active && count >= ps) {
-        cut <- c(cut, i)
-        count <- 2L
+        page()
       }
       count <- count + 1L
+      piece <- c(piece, i)
       # PAGESIZE= applies after the last line of the OPTIONS statement (a
       # source line wrapped at LINESIZE continues on lines "N        ! ")
       if (!active && it$type == "src") {
@@ -274,38 +484,21 @@ log_page_items <- function(items, plan, steps) {
           active <- TRUE
         }
       }
-    }
-    if (!length(cut)) {
-      put(it)
-    } else {
-      b <- c(1L, cut)
-      e <- c(cut - 1L, length(l))
-      for (k in seq_along(b)) {
-        if (k > 1L) {
-          put(list(type = "page", step = it$step, sub = it$sub, lines = header()))
-        }
-        if (e[k] >= b[k]) {
-          piece <- it
-          piece$lines <- l[b[k]:e[k]]
-          put(piece)
+      # the lines of the batch log at the end of a step that this log does
+      # not show
+      for (si in ends_at[[paste(j, i)]]) {
+        hidden <- c(if (run_steps[si] %in% plan$listing) "printed", "t1", "t2", "t3", "t4", "blank")
+        for (h in hidden) {
+          if (active && count >= ps) {
+            # a header inside the timing block: the blank lines of the block
+            # after the header stay in the log
+            page(switch(h, t2 = , t3 = , t4 = 2L, blank = 1L, 0L))
+          }
+          count <- count + 1L
         }
       }
     }
-    # the lines of the batch log at the end of a step that this log does not show
-    s <- which(last_of == j)
-    for (si in s) {
-      hidden <- c(if (run_steps[si] %in% plan$listing) "printed", "t1", "t2", "t3", "t4", "blank")
-      for (h in seq_along(hidden)) {
-        if (active && count >= ps) {
-          # a header inside the timing block: the blank lines of the block
-          # after the header stay in the log
-          extra <- switch(hidden[h], t2 = , t3 = , t4 = 2L, blank = 1L, 0L)
-          put(list(type = "page", step = it$step, sub = it$sub, lines = header(extra)))
-          count <- 2L
-        }
-        count <- count + 1L
-      }
-    }
+    flush()
   }
   # a full last page: the lines of the end of the session start a page
   if (active && count >= ps) {
