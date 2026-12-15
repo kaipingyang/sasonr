@@ -447,6 +447,7 @@ report_step_spec <- function(step, meta, last) {
       width = as.integer(width),
       heading = d$heading %||% label %||% (inp$st$info[[v]]$disp %||% v),
       just = d$just %||% if (char) "l" else "r",
+      just_set = !is.null(d$just),
       spacing = d$spacing %||% o$spacing %||% 2L,
       order = d$order %||% "formatted",
       descending = isTRUE(d$descending),

@@ -128,8 +128,8 @@ test_that("title forms without evidence fail loud", {
     expect_error(rtf_title_doc(body), class = "sasonr_unsupported")
   }
   fails("title1 \"a\"; title3 \"c\";")
-  fails("title1 \"a\"; title2 \"b\"; title3 \"c\";")
-  fails("footnote1 \"a\"; footnote2 \"b\";")
+  fails("title1 \"a\"; title2 \"b\"; title3 \"c\"; title4 \"d\";")
+  fails("footnote1 \"a\"; footnote2 \"b\"; footnote3 \"c\";")
   fails("title j=l \"a\" j=c \"b\" j=r \"c\";")
   fails("title h=2 \"big\";")
   fails("ods escapechar='^';\ntitle \"x^{super 2}\";")

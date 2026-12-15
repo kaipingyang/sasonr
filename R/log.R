@@ -581,6 +581,9 @@ log_emit <- function(
     kind <- kind %||% m$kind
     if (is.null(text)) text <- log_render(id, list(...))
   }
+  # a catalogued message with a wrap rule, rendered by log_render(), is
+  # already broken at the LINESIZE it was rendered for (that of its statement)
+  rendered <- isTRUE(attr(text, "rendered"))
   if (is.null(kind) || !kind %in% log_kinds) {
     rlang::abort(paste0("log_emit(): unknown kind `", kind %||% "NULL", "`."), .internal = TRUE)
   }
@@ -595,6 +598,9 @@ log_emit <- function(
   }
   if (!length(lines)) {
     return(invisible())
+  }
+  if (!rendered && kind %in% c("note", "warning", "error")) {
+    lines <- log_wrap_long(lines, eng$session$options$linesize %||% 132L)
   }
   phase <- phase %||% log_phase_of(eng)
   if (!phase %in% log_phases) {
@@ -614,6 +620,36 @@ log_emit <- function(
   )
   env_append(eng, "events", ev)
   invisible()
+}
+
+# The width of the prefix of a message line ("NOTE: ", "WARNING: ",
+# "ERROR: "): its continuation lines are indented by it.
+log_msg_indent <- function(line) {
+  m <- regmatches(line, regexpr("^(NOTE|WARNING|ERROR): ", line))
+  if (length(m)) nchar(m) else 6L
+}
+
+# The lines of a message with each line that starts a NOTE, WARNING or ERROR
+# and is longer than LINESIZE `ls` wrapped as SAS wraps it (log_wrap(): at
+# blanks, continued under the text after the prefix).  A line with two blanks
+# in a row or a word too long for a line is left as it is (the log paging
+# then fails loud on it, log_page_reason()); so are numbered ERRORs and
+# WARNINGs, whose lists break otherwise.
+log_wrap_long <- function(lines, ls) {
+  long <- nchar(lines) > ls & grepl("^(NOTE|WARNING|ERROR): ", lines)
+  if (!any(long)) {
+    return(lines)
+  }
+  out <- as.list(lines)
+  for (i in which(long)) {
+    ind <- log_msg_indent(lines[i])
+    words <- strsplit(lines[i], " ", fixed = TRUE)[[1]]
+    if (grepl("  ", lines[i], fixed = TRUE) || any(nchar(words) > ls - ind)) {
+      next
+    }
+    out[[i]] <- log_wrap(lines[i], indent = ind, ls = ls)
+  }
+  unlist(out)
 }
 
 # The kind of a log line written as text: a message line starts a NOTE,
@@ -996,11 +1032,11 @@ log_render <- function(id, args = list(), ls = rt_linesize()) {
   if (identical(id, "ds.read_where") && nchar(lines[2]) > ls) {
     lines <- c(lines[1], log_wrap_where(lines[2], ls))
   }
-  switch(
+  out <- switch(
     m$wrap,
     none = lines,
     fixed = if (nchar(lines[1]) <= ls) lines else c(m$wrapped, lines[-1]),
-    linesize = log_wrap(paste(lines, collapse = " "), ls = ls),
+    linesize = log_wrap(paste(lines, collapse = " "), indent = log_msg_indent(lines[1]), ls = ls),
     join = {
       one <- paste(trimws(lines, "left"), collapse = " ")
       # the fit is judged on the documented text, which names the system
@@ -1016,6 +1052,11 @@ log_render <- function(id, args = list(), ls = rt_linesize()) {
       .internal = TRUE
     )
   )
+  # (a message whose catalogue entry breaks it at LINESIZE: broken already)
+  if (!identical(m$wrap, "none")) {
+    attr(out, "rendered") <- TRUE
+  }
+  out
 }
 
 # The WHERE line of a NOTE longer than LINESIZE: lines indented by 6 that

@@ -7,6 +7,37 @@
   Translating a step of 200 statements takes about 335 ms instead of about
   460 ms; the 19 DATA steps of the ADLB example take about 810 ms instead of
   about 870 ms.
+## sasonr 0.1.1.9036
+
+* Log:
+  * A NOTE, WARNING or ERROR line longer than `LINESIZE=` wraps at a blank.
+    The continuation lines start under the text after the prefix (6
+    columns for a NOTE, 9 for a WARNING, 7 for an ERROR). A line that goes
+    on holds at most `LINESIZE - 1` columns; the last line may fill all
+    `LINESIZE` columns.
+  * In the source echo a blank line follows the NOTE of `CREATE TABLE ...
+    AS` in PROC SQL.
+  * Log pages under a finite `PAGESIZE=` now also cover PROC SQL steps
+    (`SELECT`, `CREATE TABLE ... AS`), PROC FORMAT, WARNING messages and
+    wrapped message lines. Other PROC SQL statements still stop the program
+    when the log needs more than one page.
+* PROC REPORT writes its table to ODS RTF (`ODS RTF FILE= ... ODS RTF
+  CLOSE;`) in the default style: one heading row (SPLIT= pieces on lines of
+  their own), the values with their leading and trailing blanks removed,
+  summary rows of BREAK and RBREAK in italics, the LINE text of COMPUTE
+  blocks as a row over all columns, and the lines of COMPUTE BEFORE _PAGE_
+  as heading rows above the column headings. WIDTH=, FLOW, SPACING=,
+  HEADLINE, HEADSKIP and the rules and blank lines of BREAK and RBREAK
+  apply to the listing only. A column is as wide as its widest cell (a
+  heading by its widest word); a LINE row widens the columns it spans
+  evenly. Forms that are not covered yet stop with a message: a table
+  wider than the page, BREAK with PAGE, COMPUTE AFTER _PAGE_, a LINE
+  pointer other than `@1`, LEFT or RIGHT on DEFINE, NOHEADER, CENTER, more
+  than one table in a document.
+
+* ODS RTF titles and footnotes: up to three TITLE lines and two FOOTNOTE
+  lines (was two and one). The ODS RTF widths of the apostrophe, and of the
+  parentheses and the equals sign in bold text, are known.
 
 ## sasonr 0.1.1.9035
 
