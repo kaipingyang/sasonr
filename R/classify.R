@@ -729,7 +729,7 @@ classify_step <- function(an) {
       rs_top <- stmts[[greset$idx]]
       assigned_elsewhere <- assigned_elsewhere ||
         sum(stmt_assigns(rs_top) == v) > 1L ||
-        any(stmt_reads(rs_top) == v)
+        sum(stmt_reads(rs_top) == v) > 1L
     }
     read_before <- any(read_in(v) %in% before) ||
       v %in% expr_reads(entries[[1]]$stmt$value)
@@ -753,7 +753,8 @@ classify_step <- function(an) {
       top <- stmts[[k]]
       own <- 1L + identical(greset$idx, k)
       assigned_elsewhere <- assigned_elsewhere || sum(stmt_assigns(top) == v) > own
-      read_before <- read_before || sum(stmt_reads(top) == v) > 1L
+      # (the targets count as reads: the sum statement's, the reset's)
+      read_before <- read_before || sum(stmt_reads(top) == v) > own
     }
     if (assigned_elsewhere || read_before || from_input || filtered_before) {
       add3(paste0("sum variable ", v, " is used outside the accumulate pattern"))
