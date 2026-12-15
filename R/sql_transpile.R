@@ -246,7 +246,7 @@ sqt_table <- function(src, eng, line) {
       # found while the statement is read: no syntax-check mode at QUIT;
       # SQLOBS 0 and SQLRC 8 (engine_step_error())
       sasonr_abort(
-        paste0("Runtime error: File WORK.", toupper(name), ".DATA does not exist."),
+        paste0("Runtime error: ", ds_missing_text(name)),
         "sasonr_runtime_error",
         line,
         sql_timing = "syntax",

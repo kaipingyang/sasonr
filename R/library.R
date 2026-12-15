@@ -246,7 +246,18 @@ lib_load <- function(session, key, line = NULL) {
     return(st)
   }
   if (is.null(sig)) {
-    lib_missing_member(ref, mem, line)
+    if (!identical(lib$engine, "V9")) {
+      lib_missing_member(ref, mem, line)
+    }
+    # a member that does not exist (also every member of a library whose
+    # folder does not exist): the step that reads it writes the ERROR "File
+    # REF.MEM.DATA does not exist." as for a WORK member
+    if (exists(key, envir = session$work, inherits = FALSE)) {
+      rm(list = key, envir = session$work)
+    }
+    session$meta[[key]] <- NULL
+    session$lib_files[[key]] <- NULL
+    return(NULL)
   }
   if (!requireNamespace("haven", quietly = TRUE)) {
     abort_unsupported(paste0(toupper(key), " (reading a library needs the haven package)"), line)

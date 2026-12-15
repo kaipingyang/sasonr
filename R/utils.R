@@ -235,3 +235,10 @@ cnd_at_line <- function(e, line) {
   e$message <- paste0(e$message, " (SAS line ", line, ")")
   e
 }
+
+# The text of the ERROR for a data set that does not exist: a one-level name
+# is a member of WORK, a two-level name (libref.member) names its library.
+ds_missing_text <- function(name) {
+  full <- ifelse(grepl(".", name, fixed = TRUE), toupper(name), paste0("WORK.", toupper(name)))
+  paste0("File ", full, ".DATA does not exist.")
+}

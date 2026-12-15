@@ -2040,7 +2040,7 @@ an_reader <- function(s, st) {
   ds_names <- vapply(s$datasets, `[[`, "", "name")
   gone <- unique(ds_names[vapply(st$meta[ds_names], is.null, NA)])
   if (length(gone)) {
-    msgs <- paste0("File WORK.", toupper(gone), ".DATA does not exist.")
+    msgs <- ds_missing_text(gone)
     sasonr_abort(
       msgs[1],
       "sasonr_runtime_error",

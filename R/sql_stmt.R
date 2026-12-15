@@ -210,7 +210,7 @@ engine_sql <- function(eng, st) {
     create_like = {
       src <- get0(st$source, envir = eng$session$work, inherits = FALSE)
       if (is.null(src)) {
-        abort_runtime(paste0("File WORK.", toupper(st$source), ".DATA does not exist."), st$line)
+        abort_runtime(ds_missing_text(st$source), st$line)
       }
       sql_store(
         eng,
@@ -605,7 +605,7 @@ sql_stmt_create_cols <- function(eng, st) {
 sql_target <- function(eng, name, line) {
   d <- get0(name, envir = eng$session$work, inherits = FALSE)
   if (is.null(d)) {
-    abort_runtime(paste0("File WORK.", toupper(name), ".DATA does not exist."), line)
+    abort_runtime(ds_missing_text(name), line)
   }
   list(data = d, meta = eng$session$meta[[name]] %||% meta_from_df(d))
 }
@@ -673,7 +673,7 @@ sql_noexec_check <- function(eng, st) {
     e
   }
   no_file <- function(nm) {
-    e <- err(paste0("File WORK.", toupper(nm), ".DATA does not exist."))
+    e <- err(ds_missing_text(nm))
     e$sql_missing <- TRUE
     e
   }

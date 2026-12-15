@@ -1888,6 +1888,20 @@ engine_global <- function(eng, g) {
     } else {
       dir.exists(g$path)
     }
+    if (!ok && g$engine == "V9") {
+      # a folder that does not exist: the libref is assigned all the same
+      # (its members do not exist), SYSLIBRC -70008
+      eng$session$libs[[g$ref]] <- list(
+        engine = g$engine,
+        path = g$path,
+        readonly = isTRUE(g$readonly),
+        missing = TRUE
+      )
+      lib_drop_members(eng$session, g$ref)
+      log_emit(eng, id = "lib.not_exist", ref = toupper(g$ref))
+      assign("syslibrc", "-70008", envir = eng$session$macro$globals)
+      return(invisible())
+    }
     if (!ok) {
       abort_unsupported(
         paste0(
@@ -1906,6 +1920,7 @@ engine_global <- function(eng, g) {
       readonly = isTRUE(g$readonly)
     )
     lib_drop_members(eng$session, g$ref)
+    assign("syslibrc", "0", envir = eng$session$macro$globals)
     log_emit(eng, id = "lib.assigned", ref = toupper(g$ref))
     log_emit(eng, id = "lib.engine", engine = g$engine)
     phys <- lib_physical_lines(g$path)
