@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* Performance: in `PROC SQL`, a join that is computed once for the next
+  join, `ORDER BY` or `GROUP BY` now keeps only the columns the query reads.
+  A self-join of a wide data set with a filter on one side runs about
+  twice as fast. The rows and their order do not change.
+
 ## sasonr 0.1.1.9040
 
 * Log pages with ERRORs: under a finite PAGESIZE= a log with a step stopped
