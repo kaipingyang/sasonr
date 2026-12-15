@@ -420,6 +420,49 @@ test_that("a submission whose log lines are not known stops the paging that need
   expect_error(sas_run(long, session = s), "not all known", class = "sasonr_unsupported")
 })
 
+test_that("OPTIONS PAGESIZE= breaks the page after submissions not known one for one", {
+  withr::local_options(sasonr.center = FALSE, sasonr.step_notes = TRUE)
+  # PAGESIZE=MAX: a PROC SQL statement whose log lines are not modelled, then
+  # more program lines than the PAGESIZE= set later; in the next submission
+  # OPTIONS PAGESIZE= finds the page full and a page header follows it
+  # (measured: a -stdio session after PAGESIZE=MAX submissions)
+  steps <- paste0("data a", 1:25, "; x = ", 1:25, "; run;", collapse = "\n")
+  after <- paste(
+    "options nodate nonumber ps=20;",
+    paste0("data b", 1:6, "; x = ", 1:6, "; run;", collapse = "\n"),
+    sep = "\n"
+  )
+  s <- sas_session()
+  on.exit(sas_session_close(s), add = TRUE)
+  sas_run(paste("proc sql; create table t (x num); quit;", steps, sep = "\n"), session = s)
+  sas_run(after, session = s)
+  got <- session_log(s)
+  # the same submission after a known log of more than 20 lines
+  ref_s <- sas_session()
+  on.exit(sas_session_close(ref_s), add = TRUE)
+  sas_run(steps, session = ref_s)
+  sas_run(after, session = ref_s)
+  ref <- session_log(ref_s)
+  from <- function(l) l[grep("options nodate nonumber ps=20;", l, fixed = TRUE):length(l)]
+  expect_true(startsWith(from(got)[2L], "\f"))
+  expect_gt(sum(startsWith(from(ref), "\f")), 2L)
+  expect_equal(unnumbered(from(got)), unnumbered(from(ref)))
+  # a later submission goes on counting
+  sas_run("data c; x = 1; run;", session = s)
+  sas_run("data c; x = 1; run;", session = ref_s)
+  expect_equal(unnumbered(from(session_log(s))), unnumbered(from(session_log(ref_s))))
+  # too few lines before PAGESIZE=: the count stays unknown
+  short <- sas_session()
+  on.exit(sas_session_close(short), add = TRUE)
+  sas_run("proc sql; create table t (x num); quit;", session = short)
+  long <- paste(rep("data _null_; x = 1; run;", 20), collapse = "\n")
+  expect_error(
+    sas_run(paste("options nodate nonumber ps=60;", long, sep = "\n"), session = short),
+    "not all known",
+    class = "sasonr_unsupported"
+  )
+})
+
 test_that("a pharma table program runs twice in one session", {
   skip_if_not_installed("pharmaverseadam")
   skip_if_not_installed("haven", "2.6.0")
