@@ -58,6 +58,7 @@ macro.R,macro
 macro_eval.R,macro
 macro_funcs.R,macro
 macro_quote.R,macro
+macro_sink.R,macro
 macro_stmt.R,macro
 ast_print.R,parse
 parse_expr.R,parse
@@ -166,3 +167,4 @@ proc_copy.R,engine
 mv_zone.R,analyze
 codegen_mvz.R,codegen
 mv_zone_rt.R,values
+step_commit.R,engine

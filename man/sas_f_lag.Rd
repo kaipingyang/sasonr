@@ -34,7 +34,7 @@ call runs: \verb{if c then y = lag(x);} is not \code{lag()} of the rows where \c
 true. These functions are the unconditional calls, over all rows; the
 DATA steps of \code{\link[=sas_run]{sas_run()}} keep the queue of each call themselves.
 
-A character \code{NA} in \code{x} counts as the blank value \code{" "} (SAS has no
+A character \code{NA} in \code{x} counts as the blank value \code{" "} (sasonr has no
 character missing value apart from blank). A logical \code{NA} fails loud for
 \code{sas_f_lag()} (it may be a number or a text) and is the numeric missing
 value for \code{sas_f_dif()}.

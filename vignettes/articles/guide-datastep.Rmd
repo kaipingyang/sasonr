@@ -17,7 +17,7 @@ The DATA step is compiled into R code:
   equivalent;
 * otherwise they use an explicit row loop over the program data vector (PDV).
 
-`sas_script(sas_translate(code), tidy = TRUE)` writes the translation as an R
+`sas_script(sas_translate(code))` writes the translation as an R
 script.
 `sas_translate()` shows the code of each step for debugging.
 
@@ -102,10 +102,10 @@ run;
 sas_run(code)$work$chg
 ```
 
-The second step is vectorised (level L2). As a tidy R script:
+The second step is vectorised (level L2). As an R script:
 
 ```{r}
-sas_script(sas_translate(code), tidy = TRUE)
+sas_script(sas_translate(code))
 ```
 
 ## LAG inside a condition

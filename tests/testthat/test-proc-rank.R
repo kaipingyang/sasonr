@@ -356,17 +356,19 @@ test_that("NORMAL= fails loud under the default precision", {
   )
 })
 
-test_that("NORMAL= runs when the accepted precision includes its level", {
+test_that("NORMAL= fails loud under strict mode: PROBIT has no precision level", {
+  # (PROBIT is approximate without a level: some values are worse than E3)
   local_mocked_bindings(
     precision_level = function() "E2",
     proc_stat_status = function(proc, stat, condition = "default") "approximate",
     proc_stat_precision = function(proc, stat, condition = "default") "E2"
   )
   withr::local_options(sasonr.strict = TRUE)
-  expect_no_warning(
-    out <- rk_out("proc rank data=have out=out normal=vw; var x; ranks r; run;")
+  expect_error(
+    rk_out("proc rank data=have out=out normal=vw; var x; ranks r; run;"),
+    "PROBIT",
+    class = "sasonr_unsupported"
   )
-  expect_equal(out$r[c(1, 4)], stats::qnorm(c(2, 6) / 7))
 })
 
 test_that("NORMAL=BLOM, TUKEY and VW scores within 1e-15 of the expected ones", {

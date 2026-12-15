@@ -18,8 +18,8 @@ tr_prog <- paste(
   sep = "\n"
 )
 
-tr_script_text <- function(r, tidy = FALSE) {
-  paste(as.character(sas_script(r, tidy = tidy)), collapse = "\n")
+tr_script_text <- function(r) {
+  paste(as.character(sas_script(r)), collapse = "\n")
 }
 
 tr_run_script <- function(txt) {
@@ -58,24 +58,6 @@ test_that("the script of the form gives WORK, the log and the listing of sas_run
   s <- tr_run_script(tr_script_text(r))
   expect_identical(sas_work(s), r$work)
   expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
-})
-
-test_that("the tidy script keeps the form in its session blocks and the values", {
-  skip_if_not_installed("tidylog")
-  r <- sas_run(tr_prog)
-  txt <- tr_script_text(r, tidy = TRUE)
-  expect_match(txt, "dow = TRUE,", fixed = TRUE)
-  env <- new.env(parent = globalenv())
-  sasonr_tidy_log(suppressMessages(eval(parse(text = txt, keep.source = FALSE), env)))
-  for (nm in names(r$work)) {
-    got <- dplyr::mutate(
-      tibble::as_tibble(env[[nm]]),
-      dplyr::across(dplyr::where(is.character), chr_rtrim)
-    )
-    want <- dplyr::mutate(r$work[[nm]], dplyr::across(dplyr::where(is.character), chr_rtrim))
-    names(want) <- tolower(names(want))
-    expect_identical(got, want)
-  }
 })
 
 test_that("sas_run() runs the declared-input form through the shell", {

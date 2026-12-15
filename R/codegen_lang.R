@@ -238,7 +238,7 @@ translation_lay_out <- function(tr) {
     # order): it takes that step's layout instead of laying it out again
     j <- 1L
     tr$script$nodes <- lapply(tr$script$nodes, function(nd) {
-      if (is.null(nd$tr)) {
+      if (is.null(nd[["tr"]])) {
         return(nd)
       }
       k <- j

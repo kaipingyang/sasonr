@@ -17,6 +17,9 @@
 #' session is garbage collected).
 #'
 #' @param work Named list of data frames to load into `WORK`.
+#' @param log `"sas"` (the default): the session writes the SAS log; `"none"`:
+#'   its steps write no log NOTEs and the log has no page headers (the script
+#'   form `sas_script(x, log = "none")`). The data are the same.
 #' @return A `SasSession` object (R6).
 #' @examples
 #' s <- sas_session()
@@ -28,10 +31,13 @@
 #' sas_session_close(s)
 #' @seealso [sas_work()], [sas_macro_vars()], [sas_log()]
 #' @export
-sas_session <- function(work = list()) {
+sas_session <- function(work = list(), log = c("sas", "none")) {
+  log <- rlang::arg_match(log)
   s <- SasSession$new()
   # a session of the user: it has a results page (sas_results())
   s$user <- TRUE
+  # log = "none": no step NOTEs (new_engine()), no page headers (log_page_finish())
+  s$log_none <- identical(log, "none")
   session_add_work(s, work)
   # the subscribers of the session events (the Connections pane, ide_hooks.R)
   session_emit("session_opened", s)
