@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9038
+
 * DATA step translation: more steps run vectorised instead of row by row.
   Data sets, NOTEs and listings do not change.
   * A step with several output data sets is vectorised. Without an OUTPUT
@@ -9,6 +11,10 @@
     vectorised when `c` compares variables of the input data sets or `_N_`.
     The step reads the rows up to the row that stops and writes the rows
     before it.
+  * A PUT statement followed by other statements is vectorised. Each PUT
+    writes the values of the row as they are where it stands, and the log
+    lines come in row order, the lines of one row in statement order. Steps
+    with a sum statement or a retained variable still run row by row.
 
 * Faster handling of character values: trailing blanks are removed in one
   pass over each column, and the columns of SET and MERGE input are padded

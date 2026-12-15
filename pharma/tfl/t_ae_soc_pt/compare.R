@@ -1,7 +1,8 @@
 # Run pharma/tfl/t_ae_soc_pt/t_ae_soc_pt.sas with sasonr on the ADSL and ADAE reference
 # data sets published by pharmaverse/pharmaverseadam, and check the numbers
-# of the table (data set WORK.FINAL, before PROC REPORT) against counts
-# computed independently in R with dplyr from the same data sets.
+# of the table (data set WORK.FINAL, before PROC REPORT) against an
+# independent reference: an analysis results data set (ARD) computed with
+# the cards package from the same data sets.
 #
 # When the program stops on a feature that sasonr does not run yet, the
 # script runs t_ae_soc_pt_fallback.sas, the same table with a simpler
@@ -10,7 +11,7 @@
 # Usage (from the root of the sasonr repository):
 #   Rscript pharma/tfl/t_ae_soc_pt/compare.R
 #
-# Needs the packages sasonr, dplyr and pharmaverseadam.
+# Needs the packages sasonr, cards, dplyr, tidyr and pharmaverseadam.
 
 library(sasonr)
 library(dplyr, warn.conflicts = FALSE)
@@ -51,41 +52,12 @@ names(work) <- tolower(names(work))
 got <- work$final
 names(got) <- tolower(names(got))
 
-# Expected counts, computed with dplyr ----------------------------------------
+# Reference counts, computed with cards (cards_reference.R) ---------------------
 
-arms <- c("Placebo", "Xanomeline Low Dose", "Xanomeline High Dose")
-
-saf <- input$adsl |>
-  filter(SAFFL == "Y") |>
-  transmute(USUBJID, trtn = match(TRT01A, arms))
-saf <- bind_rows(saf, mutate(saf, trtn = 4L))
-
-big_n <- saf |>
-  count(trtn, name = "bign")
-
-teae <- input$adae |>
-  filter(TRTEMFL == "Y") |>
-  inner_join(saf, by = "USUBJID", relationship = "many-to-many") |>
-  distinct(USUBJID, trtn, AEBODSYS, AEDECOD)
-
-count_subjects <- function(df, level, ...) {
-  df |>
-    group_by(trtn, ...) |>
-    summarise(n = n_distinct(USUBJID), .groups = "drop") |>
-    mutate(level = level)
-}
-
-expected <- bind_rows(
-  count_subjects(teae, 0),
-  count_subjects(teae, 1, AEBODSYS),
-  count_subjects(teae, 2, AEBODSYS, AEDECOD)
-) |>
-  mutate(
-    AEBODSYS = coalesce(AEBODSYS, ""),
-    AEDECOD = coalesce(AEDECOD, "")
-  ) |>
-  left_join(big_n, by = "trtn") |>
-  mutate(pct = n / bign * 100)
+source(file.path("pharma", "tfl", "t_ae_soc_pt", "cards_reference.R"))
+ref <- cards_reference(input$adsl, input$adae)
+big_n <- ref$big_n
+expected <- ref$expected
 
 # The table lines of sasonr, one row per line and column ------------------------
 
@@ -107,10 +79,17 @@ cells <- bind_rows(cells) |>
     pct_got = suppressWarnings(as.numeric(sub("^.*\\( *([0-9.]+)\\)$", "\\1", cell)))
   )
 
-# n (%) as the program writes it: n in 3 columns, the percentage rounded half
-# away from zero to one decimal in 5 columns; a zero count is "  0"
+# The program's own rule applied to the reference: n (%) with n in 3
+# columns and the percentage rounded half away from zero to one decimal in
+# 5 columns (PUT with 3. and 5.1); a zero count is "  0"
 expected <- expected |>
-  mutate(cell_exp = sprintf("%3d (%5.1f)", n, floor(pct * 10 + 0.5) / 10))
+  mutate(
+    cell_exp = if_else(
+      n > 0,
+      sprintf("%3d (%5.1f)", n, floor(pct * 10 + 0.5) / 10),
+      "  0"
+    )
+  )
 
 cmp <- full_join(
   cells,
@@ -130,10 +109,11 @@ cmp <- full_join(
 macro_n <- as.integer(unlist(run$macro[paste0("n", 1:4)]))
 
 cat("Program run:", run$file, "\n")
-cat("Reference: pharmaverseadam", format(packageVersion("pharmaverseadam")))
+cat("Data: pharmaverseadam", format(packageVersion("pharmaverseadam")))
+cat(", reference: cards", format(packageVersion("cards")))
 cat(", sasonr", format(packageVersion("sasonr")), "\n")
 cat("Big N (macro variables N1-N4):", macro_n, "\n")
-cat("Big N (dplyr):                ", big_n$bign, "\n")
+cat("Big N (cards):                ", big_n$bign, "\n")
 cat("Big N the same:", identical(macro_n, big_n$bign), "\n")
 cat(
   "Table lines: sasonr",

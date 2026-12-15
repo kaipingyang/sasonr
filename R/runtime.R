@@ -2774,6 +2774,57 @@ sas_rt_put_line <- function(..., .lit = NULL, .ls = rt_linesize(), .file = FALSE
   chr_rtrim(line)
 }
 
+#' PUT lines kept where the statement stands (L2)
+#'
+#' A PUT statement before other statements of a vectorised step: the
+#' pipeline computes its line in column `col` and `sas_rt_put_keep()` keeps
+#' the lines of the rows where it runs (`guard`), with their row number `.r`,
+#' then drops the column. `sas_rt_put_flush()` returns every kept line in row
+#' order, the lines of one row in statement order.
+#' @param df The data of the step at the PUT statement.
+#' @param puts The result of `sas_rt_put_new()`.
+#' @param col The name of the line column.
+#' @param guard NULL or the name of the logical guard column.
+#' @export
+#' @keywords internal
+sas_rt_put_new <- function() {
+  puts <- new.env(parent = emptyenv())
+  puts$r <- list()
+  puts$text <- list()
+  puts
+}
+
+#' @rdname sas_rt_put_new
+#' @export
+sas_rt_put_keep <- function(df, puts, col, guard = NULL) {
+  n <- nrow(df)
+  text <- df[[col]]
+  if (length(text) != n) {
+    text <- rep_len(text, n)
+  }
+  r <- df$.r
+  if (!is.null(guard)) {
+    on <- which(sas_true(df[[guard]]))
+    text <- text[on]
+    r <- r[on]
+  }
+  env_append(puts, "r", r)
+  env_append(puts, "text", as.character(text))
+  df[[col]] <- NULL
+  df
+}
+
+#' @rdname sas_rt_put_new
+#' @export
+sas_rt_put_flush <- function(puts) {
+  r <- vctrs::list_unchop(puts$r, ptype = integer())
+  text <- vctrs::list_unchop(puts$text, ptype = character())
+  # stable: the parts were kept in statement order
+  out <- text[order(r, method = "radix")]
+  # NA: a PUT with pointer controls that writes no line (sas_rt_put_layout())
+  out[!is.na(out)]
+}
+
 #' Interleave several guarded PUT statements row by row (L1/L2)
 #' @export
 #' @keywords internal

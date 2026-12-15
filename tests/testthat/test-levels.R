@@ -210,3 +210,55 @@ data f; x = 1; if x = 2 then stop; y = 2; run;
   expect_equal(names(auto$work$e), c("c", "x"))
   expect_equal(auto$work$f$y, 2)
 })
+
+test_that("PUT before other statements is L2 and writes the L3 log", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- "
+data src; input x c $; datalines;
+1 a
+2 b
+3 c
+;
+data o1; set src; put 'before ' x=; y = x * 10; put y 5.1 c; if x = 2 then delete; put 'kept' _n_=; run;
+data o2; set src; if x > 1 then put 'big ' x; else put 'small ' x; x = -x; put x=; run;
+data _null_; a = 1; put a=; a = 2; put 'now ' a; run;
+data o3; set src; put x=; s + x; run;
+"
+  auto <- sas_run(code)
+  rows <- sas_run(code, level = "L3")
+  expect_equal(
+    vapply(auto$translation$steps, `[[`, "", "level"),
+    c("L1", "L2", "L2", "L2", "L3")
+  )
+  expect_equal(auto$work, rows$work)
+  expect_equal(auto$log, rows$log)
+  lg <- as.character(sas_log(auto))
+  expect_equal(
+    lg[grepl("^(before|kept|big|small|x=|a=|now)", lg)][1:12],
+    c(
+      "before x=1",
+      "kept_N_=1",
+      "before x=2",
+      "before x=3",
+      "kept_N_=3",
+      "small 1",
+      "x=-1",
+      "big 2",
+      "x=-2",
+      "big 3",
+      "x=-3",
+      "a=1"
+    )
+  )
+  expect_true(" 10.0a" %in% lg)
+})
+
+test_that("sas_rt_put_keep() keeps the guarded lines in row then statement order", {
+  p <- sas_rt_put_new()
+  df <- data.frame(.r = 1:3, .put1 = c("a1", "a2", "a3"), g = c(TRUE, FALSE, TRUE))
+  df <- sas_rt_put_keep(df, p, ".put1", "g")
+  expect_false(".put1" %in% names(df))
+  df$.put2 <- "b"
+  df <- sas_rt_put_keep(df[2:3, ], p, ".put2")
+  expect_equal(sas_rt_put_flush(p), c("a1", "b", "a3", "b"))
+})

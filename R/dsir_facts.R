@@ -217,6 +217,11 @@ dsir_level <- function(an) {
     g_l3 <- setdiff(g_l3, "explicit OUTPUT")
     l2 <- c(l2, "OUTPUT statements (each writes the output columns where it stands)")
   }
+  put_l3 <- "PUT followed by other executable statements"
+  if (put_l3 %in% g_l3 && !"DO loop" %in% g_l3 && put_mid_ok(an)) {
+    g_l3 <- setdiff(g_l3, put_l3)
+    l2 <- c(l2, "PUT before other statements (lines kept by row)")
+  }
   if ("STOP statement" %in% g_l3 && !is.null(stop_cut_at(an))) {
     g_l3 <- setdiff(g_l3, "STOP statement")
     l2 <- c(l2, "STOP as a row cut")
