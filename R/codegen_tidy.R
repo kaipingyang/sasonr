@@ -96,6 +96,18 @@ gen_lang_step <- function(e, cx) {
   switch(
     e$node,
     method = {
+      hl <- if (!identical(cx$mode, "row")) hl_table_of(cx$an, e$obj)
+      if (!is.null(hl) && identical(e$method, "check") && !length(e$args)) {
+        # a CHECK of a look-up table (hash_lookup_form()): its return code
+        return(rlang::call2(
+          "sas_rt_hash_found_rc",
+          rlang::call2(
+            "sas_rt_hash_lookup",
+            hl_sym(e$obj),
+            cg_call("list", lapply(hl$keys, var_lang, cx = cx))
+          )
+        ))
+      }
       if (!isTRUE(cx$hoisted[[obj_site(e)]])) {
         abort_unsupported(
           paste0("a ", toupper(e$method), " method call in this position of an expression"),
@@ -1444,6 +1456,10 @@ source_item <- function(an, rd = if (length(an$readers) > 0) an$readers[[1]] els
       descending = cg_val(rd$by_spec$descending),
       in_vars = cg_val(in_vars)
     )
+    asg <- merge_assigned_vars(an)
+    if (length(asg)) {
+      args$assigned <- cg_val(asg)
+    }
     return(cgi(
       cg_call("sas_rt_merge_input", args),
       sprintf(
@@ -1603,7 +1619,14 @@ gen_vec_step <- function(an) {
   # the tables of the hash look-ups, loaded where the first row would run
   # their DECLARE (hash_lookup_form())
   for (t in an$hlookups) {
-    add_stage(cx, "raw", rlang::call2("sas_rt_hash_ready", hl_sym(t$obj)))
+    if (!isTRUE(t$at_decl)) {
+      add_stage(cx, "raw", rlang::call2("sas_rt_hash_ready", hl_sym(t$obj)))
+    }
+  }
+  # a DECLARE after the read loads where it stands, on the first iteration
+  # only (the iteration number `.hl_n`)
+  if (any(vapply(an$hlookups, function(t) isTRUE(t$at_decl), NA))) {
+    add_stage(cx, "mutate", list(.hl_n = quote(dplyr::row_number())))
   }
   snap <- isTRUE(an$output_pattern$snap)
   # PUT statements before other statements keep their lines where they stand
@@ -1663,7 +1686,14 @@ hl_table_item <- function(t, an) {
   types <- vapply(infs, `[[`, "", "type")
   ch <- vars[types == "char"]
   m <- an$meta[[t$dataset]]
-  ds_ch <- intersect(ch, Filter(function(v) identical(m$type[[v]], "char"), m$vars))
+  d <- t$ds_read
+  # the lengths of the character variables as the data set is read (by their
+  # names after RENAME= when DATASET: has data set options)
+  ds_vars <- if (is.null(d)) m$vars else d$vars
+  ds_names <- if (is.null(d)) m$vars else d$out_names
+  is_ch <- vapply(ds_vars, function(v) identical(m$type[[v]], "char"), NA)
+  ds_len <- stats::setNames(lapply(m$len[ds_vars[is_ch]], as.integer), ds_names[is_ch])
+  ds_ch <- intersect(ch, names(ds_len))
   args <- list(
     quote(work),
     t$dataset,
@@ -1671,10 +1701,16 @@ hl_table_item <- function(t, an) {
     data = cg_val(t$data),
     types = cg_call("c", as.list(stats::setNames(types, vars))),
     lens = cg_call("c", stats::setNames(lapply(infs[ch], function(i) as.integer(i$len)), ch)),
-    ds_lens = cg_call("c", stats::setNames(lapply(m$len[ds_ch], as.integer), ds_ch)),
+    ds_lens = cg_call("c", ds_len[ds_ch]),
     always = isTRUE(t$always),
     .line = as.integer(t$line)
   )
+  if (!is.null(d)) {
+    args$load <- cg_fn(list(), ds_code(d, list(arrays = list()))$lang)
+  }
+  if (isTRUE(t$multi)) {
+    args$multi <- TRUE
+  }
   cgi_assign(hl_sym(t$obj), cgi(rlang::call2("sas_rt_hash_table", !!!args)))
 }
 
@@ -1697,6 +1733,58 @@ hlookup_items <- function(s, cx) {
     }
   }
   c(items, stats::setNames(list(NULL), as.character(at)))
+}
+
+# The look-up table of hash object `obj` (hash_lookup_form()), or NULL.
+hl_table_of <- function(an, obj) {
+  for (t in an$hlookups) {
+    if (identical(t$obj, obj)) {
+      return(t)
+    }
+  }
+  NULL
+}
+
+# The stages of a look-up statement: the table load where a DECLARE after the
+# read stood, the walk over the items of a key, or a FIND / CHECK.
+gen_vec_hlookup <- function(s, cx) {
+  switch(
+    s$method,
+    load = add_stage(
+      cx,
+      "raw",
+      rlang::call2("sas_rt_hash_ready", hl_sym(s$obj), first = ".hl_n")
+    ),
+    walk = add_stage(
+      cx,
+      "raw",
+      rlang::call2(
+        "sas_rt_hash_walk",
+        hl_sym(s$obj),
+        keys = cg_val(s$keys),
+        rc = s$rc,
+        cols = cg_val(unique(c(s$reads, s$assigned))),
+        assigned = cg_val(s$assigned),
+        body = walk_body_fn(s, cx)
+      )
+    ),
+    add_stage(cx, "mutate", hlookup_items(s, cx))
+  )
+}
+
+# The statements of a walk as `function(.df) .df |> <stages>`: vectorised
+# over the rows that have an item of the same rank (sas_rt_hash_walk()).
+walk_body_fn <- function(s, cx) {
+  sub <- new_cx("vec", cx$an)
+  sub$n_guard <- cx$n_guard
+  sub$sum_inline <- TRUE
+  gen_vec_run(s$body, NULL, sub)
+  cx$n_guard <- sub$n_guard
+  for (x in sub$stmt_code) {
+    env_append(cx, "stmt_code", x)
+  }
+  pipe <- render_pipeline(".df", cgi(quote(.df)), sub$stages)$lang[[3L]]
+  cg_fn(alist(.df = ), pipe)
 }
 
 # `.snap <- sas_rt_snap_new(<output columns>)`: the rows the OUTPUT
@@ -2217,7 +2305,18 @@ gen_vec_stmt <- function(s, guard, cx) {
         )
       }
     },
-    sum = {
+    sum = if (isTRUE(cx$sum_inline)) {
+      # in the statements of a hash walk: SUM(total, value) on the rows where
+      # it runs (sas_rt_hash_walk() keeps the total of each row)
+      v <- s$target$name
+      add_stage(
+        cx,
+        "mutate",
+        guarded_assign_item(v, guard, cx, function() {
+          rlang::call2("sas_rt_sum_stmt", rlang::sym(v), gen_lang(s$value, cx))
+        })
+      )
+    } else {
       v <- s$target$name
       plan <- an$sum_plan[[v]]
       if (!is.null(plan$reset_stmt) && !v %in% cx$resets) {
@@ -2298,7 +2397,7 @@ gen_vec_stmt <- function(s, guard, cx) {
       cg_call("sas_rt_stop_cut", if (!is.null(guard)) list(guard))
     ),
     select = gen_vec_select(s, guard, cx),
-    hlookup = add_stage(cx, "mutate", hlookup_items(s, cx)),
+    hlookup = gen_vec_hlookup(s, cx),
     put = if (isTRUE(cx$put_at)) {
       # the line of the rows where the PUT runs, kept with its row number
       cx$n_put <- (cx$n_put %||% 0L) + 1L
@@ -3189,9 +3288,14 @@ hoist_methods <- function(s, cx) {
   others <- character()
   walk_expr(rest, function(x) if (identical(x$node, "var")) others <<- c(others, x$name))
   arg_reads <- unlist(lapply(e$args, function(a) expr_reads(a$value)))
+  # a CHECK without arguments changes no variable: it may run before the
+  # other operands are read, unless its current item can be seen (a step
+  # that moves through a key's items)
+  pure <- identical(e$method, "check") && !length(e$args) && !steps_items_walk(cx)
   if (
-    length(setdiff(others, arg_reads)) ||
-      (s$stmt == "assign" && !identical(ex[[1]], e) && length(others))
+    !pure &&
+      (length(setdiff(others, arg_reads)) ||
+        (s$stmt == "assign" && !identical(ex[[1]], e) && length(others)))
   ) {
     abort_unsupported(
       paste0("a ", toupper(e$method), " method call in an expression that also reads variables"),
@@ -3200,6 +3304,23 @@ hoist_methods <- function(s, cx) {
   }
   cx$hoisted[[obj_site(e)]] <- TRUE
   list(method_call_lang(e, cx))
+}
+
+# Does the step call a method that reads or moves the current item of a
+# hash object (FIND_NEXT, FIND_PREV, HAS_NEXT, HAS_PREV, REMOVEDUP,
+# REPLACEDUP)?  Found once per step (kept in `cx`).
+steps_items_walk <- function(cx) {
+  if (is.null(cx$items_walk)) {
+    m <- c("find_next", "find_prev", "has_next", "has_prev", "removedup", "replacedup")
+    cx$items_walk <- stmt_any(cx$an$stmts, function(x) {
+      hit <- FALSE
+      for (ex in Filter(Negate(is.null), stmt_exprs(x))) {
+        walk_expr(ex, function(y) if (identical(y$node, "method") && y$method %in% m) hit <<- TRUE)
+      }
+      hit
+    })
+  }
+  cx$items_walk
 }
 
 gen_row_stmt1 <- function(s, cx) {

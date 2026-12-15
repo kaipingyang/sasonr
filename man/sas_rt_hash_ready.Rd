@@ -4,10 +4,12 @@
 \alias{sas_rt_hash_ready}
 \title{Load hash table \code{h} (the DECLARE block of the first row) and return \code{df}}
 \usage{
-sas_rt_hash_ready(df, h)
+sas_rt_hash_ready(df, h, first = NULL)
 }
 \description{
 \code{df}: the rows the step reads; a table whose DECLARE comes after the read
-is not loaded when there is none.
+is not loaded when there is none.  \code{first}: the column of the iteration
+numbers, when the DECLARE stands after other statements (it runs only when
+the first iteration reaches it).
 }
 \keyword{internal}

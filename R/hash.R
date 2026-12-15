@@ -800,7 +800,10 @@ hash_codes <- function(cols) {
 #' variables; `types`: their PDV types (`"char"`, `"num"`), by name; `lens`:
 #' the PDV lengths of the character ones; `ds_lens`: the lengths of the
 #' character variables in the data set; `always`: the DECLARE runs before the
-#' step's first read (the table is loaded also when the step reads no row).
+#' step's first read (the table is loaded also when the step reads no row);
+#' `load`: with data set options on DATASET:, a function that reads the data
+#' set with them applied (and writes its read NOTE); `multi`: MULTIDATA: 'Y'
+#' (a walk visits every item of a key, sas_rt_hash_walk()).
 #' Loaded by sas_rt_hash_ready().
 #' @export
 #' @keywords internal
@@ -813,6 +816,8 @@ sas_rt_hash_table <- function(
   lens = NULL,
   ds_lens = NULL,
   always = FALSE,
+  load = NULL,
+  multi = FALSE,
   .line = NULL
 ) {
   h <- new.env(parent = emptyenv())
@@ -824,6 +829,8 @@ sas_rt_hash_table <- function(
   h$lens <- lens
   h$ds_lens <- ds_lens
   h$always <- always
+  h$load <- load
+  h$multi <- multi
   h$line <- .line
   h$loaded <- FALSE
   h$code <- character()
@@ -834,16 +841,23 @@ sas_rt_hash_table <- function(
 #' Load hash table `h` (the DECLARE block of the first row) and return `df`
 #'
 #' `df`: the rows the step reads; a table whose DECLARE comes after the read
-#' is not loaded when there is none.
+#' is not loaded when there is none.  `first`: the column of the iteration
+#' numbers, when the DECLARE stands after other statements (it runs only when
+#' the first iteration reaches it).
 #' @export
 #' @keywords internal
-sas_rt_hash_ready <- function(df, h) {
+sas_rt_hash_ready <- function(df, h, first = NULL) {
   # loaded once (the DECLARE of the first row): no second load or read NOTE
   if (h$loaded || (!h$always && nrow(df) == 0L)) {
     return(df)
   }
   line <- h$line
-  d <- h$work[[h$dataset]]
+  if (!is.null(first) && !identical(df[[first]][[1L]], 1L)) {
+    # the first iteration left the step before the DECLARE: the object does
+    # not exist when a later iteration calls it
+    abort_unsupported("a hash object whose DECLARE the first iteration does not reach", line)
+  }
+  d <- if (!is.null(h$load)) h$load() else h$work[[h$dataset]]
   if (is.null(d)) {
     abort_unsupported(
       paste0("DATASET: of a data set that does not exist (", toupper(h$dataset), ")"),
@@ -874,7 +888,10 @@ sas_rt_hash_ready <- function(df, h) {
   h$code <- hash_codes(cols[h$keys])
   h$cols <- cols[h$data]
   h$loaded <- TRUE
-  sas_rt_note_read(d, h$dataset)
+  # (a load with data set options writes its own read NOTE)
+  if (is.null(h$load)) {
+    sas_rt_note_read(d, h$dataset)
+  }
   rt <- rt_diag()
   rt$reads[[length(rt$reads)]]$hash <- TRUE
   df
@@ -922,4 +939,63 @@ sas_rt_hash_value <- function(h, var, at, prior = NULL) {
   }
   x[miss] <- prior[miss]
   x
+}
+
+#' The FIND / FIND_NEXT walk over the items of each row's key (hash_lookup.R
+#' walk_form())
+#'
+#' Rows whose key has a j-th item run `body` (the loop's statements, a
+#' function of the data of those rows) with the data variables of that item,
+#' for j = 1, 2, ...: the rows in turn hold the values the loop leaves after
+#' iteration j.  Afterwards the data variables hold the last item's values
+#' where the key has items (unchanged elsewhere) and `rc` is the return code
+#' of the failed FIND or FIND_NEXT.  `cols`: the variables the statements
+#' read or assign; `assigned`: those they assign.
+#' @export
+#' @keywords internal
+sas_rt_hash_walk <- function(df, h, keys, rc, cols, assigned, body) {
+  n <- nrow(df)
+  df[[rc]] <- rep(hash_rc_missing_key, n)
+  if (!n) {
+    return(df)
+  }
+  at <- sas_rt_hash_lookup(h, lapply(keys, function(k) df[[k]]))
+  # the items of a key: the table rows with its code, in table order
+  code <- h$code
+  grp <- match(code, code)
+  ord <- order(grp, method = "radix")
+  start <- match(at, grp[ord])
+  cnt <- tabulate(grp, length(code))
+  m <- ifelse(is.na(at), 0L, cnt[at])
+  if (!isTRUE(h$multi)) {
+    m <- pmin(m, 1L)
+  }
+  data <- h$data
+  cur <- lapply(stats::setNames(assigned, assigned), function(v) df[[v]])
+  other <- setdiff(cols, c(assigned, data))
+  last <- rep(NA_integer_, n)
+  for (j in seq_len(max(m))) {
+    act <- which(m >= j)
+    item <- ord[start[act] + j - 1L]
+    last[act] <- item
+    sub <- c(
+      lapply(stats::setNames(other, other), function(v) df[[v]][act]),
+      lapply(stats::setNames(data, data), function(v) h$cols[[v]][item]),
+      lapply(cur, `[`, act)
+    )
+    res <- body(tibble::new_tibble(sub, nrow = length(act)))
+    for (v in assigned) {
+      cur[[v]][act] <- res[[v]]
+    }
+  }
+  for (v in assigned) {
+    df[[v]] <- cur[[v]]
+  }
+  hit <- which(!is.na(last))
+  for (v in data) {
+    x <- df[[v]]
+    x[hit] <- h$cols[[v]][last[hit]]
+    df[[v]] <- x
+  }
+  df
 }

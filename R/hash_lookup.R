@@ -106,14 +106,18 @@ hash_lookup_form <- function(an) {
     if (is_decl(s)) {
       next
     }
-    if (!started && zero_set(s)) {
+    if (!started && is.na(first_read) && zero_set(s)) {
       dropped <- c(dropped, i)
       ghost <- c(ghost, s$then$datasets[[1]]$out_names)
       next
     }
-    if (!started && is.na(decl_at) && decl_block(s)) {
+    # the DECLARE block before the read (nothing executable before it), or
+    # after it (it then runs where it stands on the first iteration)
+    if (is.na(decl_at) && decl_block(s) && (!started || !is.na(first_read))) {
       decl_at <- i
-      dropped <- c(dropped, i)
+      if (is.na(first_read)) {
+        dropped <- c(dropped, i)
+      }
       next
     }
     started <- TRUE
@@ -124,7 +128,7 @@ hash_lookup_form <- function(an) {
   # the objects of the DECLARE block
   for (b in stmts[[decl_at]]$then$body) {
     if (b$stmt == "declare") {
-      if (b$class != "hash" || !is.null(b$ds_read)) {
+      if (b$class != "hash") {
         return(NULL)
       }
       tags <- vapply(b$args, function(a) a$tag %||% "", "")
@@ -136,7 +140,9 @@ hash_lookup_form <- function(an) {
       if (is.null(ds) || !identical(ds$value$node, "str")) {
         return(NULL)
       }
-      nm <- tolower(trimws(ds$value$value))
+      # DATASET: 'name(options)': read as SET reads it (ds_read, analyze.R)
+      dsr <- b$ds_read
+      nm <- if (is.null(dsr)) tolower(trimws(ds$value$value)) else dsr$name
       if (!grepl("^[a-z_][a-z0-9_]*$", nm) || is.null(an$meta[[nm]])) {
         return(NULL)
       }
@@ -158,6 +164,7 @@ hash_lookup_form <- function(an) {
         obj = b$name,
         dataset = nm,
         multi = multi,
+        ds_read = dsr,
         line = as.integer(b$line),
         done = FALSE
       )
@@ -232,6 +239,8 @@ hash_lookup_form <- function(an) {
       !anyDuplicated(vapply(tg, `[[`, "", "name"))
   }
   new_stmts <- list()
+  is_use <- logical()
+  check_objs <- character()
   used <- character()
   first_lookup <- NA_integer_
   i <- 1L
@@ -241,8 +250,32 @@ hash_lookup_form <- function(an) {
       i <- i + 1L
       next
     }
+    if (i == decl_at) {
+      # the DECLARE block after the read: the tables load where it stands
+      # (sas_rt_hash_ready(), on the first iteration only)
+      for (t in tables) {
+        new_stmts[[length(new_stmts) + 1L]] <- hl_stmt("load", t, s, list())
+        is_use[length(new_stmts)] <- FALSE
+      }
+      i <- i + 1L
+      next
+    }
     hl <- NULL
     take <- 1L
+    w <- walk_form(stmts, i, tables)
+    if (!is.null(w)) {
+      if (i < decl_at) {
+        return(NULL)
+      }
+      if (is.na(first_lookup)) {
+        first_lookup <- length(new_stmts) + 1L
+      }
+      used <- c(used, w$obj)
+      new_stmts[[length(new_stmts) + 1L]] <- w
+      is_use[length(new_stmts)] <- TRUE
+      i <- i + 2L
+      next
+    }
     if (
       identical(s$stmt, "if") &&
         is.null(s[["else"]]) &&
@@ -281,9 +314,25 @@ hash_lookup_form <- function(an) {
       }
     }
     if (is.null(hl)) {
+      # CHECK calls in an expression of the statement itself
+      ck <- expr_check_objs(s, tables)
+      if (length(ck)) {
+        if (i < decl_at) {
+          return(NULL)
+        }
+        if (is.na(first_lookup)) {
+          first_lookup <- length(new_stmts) + 1L
+        }
+        used <- c(used, ck)
+        check_objs <- c(check_objs, ck)
+      }
       new_stmts[[length(new_stmts) + 1L]] <- s
+      is_use[length(new_stmts)] <- length(ck) > 0L
       i <- i + 1L
       next
+    }
+    if (i < decl_at) {
+      return(NULL)
     }
     e <- hl$e
     t <- tables[[e$obj]]
@@ -302,6 +351,7 @@ hash_lookup_form <- function(an) {
       line = s$line,
       col = s$col
     )
+    is_use[length(new_stmts)] <- TRUE
     i <- i + take
   }
   if (is.na(first_lookup)) {
@@ -321,7 +371,10 @@ hash_lookup_form <- function(an) {
   data_all <- unique(unlist(lapply(tables, `[[`, "data"), use.names = FALSE))
   # the variables a look-up sets are neither sum statement targets nor
   # array elements (their values would come from the plans of those)
-  set_vars <- c(data_all, unlist(lapply(new_stmts, function(x) x$rc), use.names = FALSE))
+  set_vars <- c(
+    data_all,
+    unlist(lapply(new_stmts, function(x) c(x$rc, x$may)), use.names = FALSE)
+  )
   sum_targets <- unlist(
     lapply(new_stmts, function(x) {
       stmt_collect(x, function(y) if (identical(y$stmt, "sum")) y$target$name)
@@ -337,7 +390,8 @@ hash_lookup_form <- function(an) {
     if (identical(s$stmt, "hlookup")) {
       next
     }
-    if (stmt_any(list(s), has_obj)) {
+    # (a CHECK in an expression of the statement itself: expr_check_objs())
+    if (if (is_use[k]) stmt_any(stmt_children(s), has_obj) else stmt_any(list(s), has_obj)) {
       return(NULL)
     }
     if (k < first_lookup) {
@@ -356,13 +410,288 @@ hash_lookup_form <- function(an) {
   if (!setequal(unique(used), names(tables))) {
     return(NULL)
   }
-  out <- an
-  out$stmts <- new_stmts
+  # a CHECK in an expression reads its keys where it stands: keys that no
+  # statement assigns hold the same value there as anywhere in the row
+  if (length(check_objs)) {
+    assigned <- unique(unlist(lapply(new_stmts, stmt_assigns_all), use.names = FALSE))
+    ck_keys <- unlist(lapply(tables[unique(check_objs)], `[[`, "keys"), use.names = FALSE)
+    if (length(intersect(ck_keys, assigned))) {
+      return(NULL)
+    }
+  }
   zero <- stmts[setdiff(dropped, decl_at)]
   zero_k <- vapply(zero, function(z) z$then$ds_k %||% NA_integer_, 0L)
-  out$readers <- Filter(function(r) !isTRUE(r$ds_k %in% zero_k), an$readers)
+  readers <- Filter(function(r) !isTRUE(r$ds_k %in% zero_k), an$readers)
+  if (!walk_rows_ok(new_stmts, an, readers, retain_vars)) {
+    return(NULL)
+  }
+  out <- an
+  out$stmts <- new_stmts
+  out$readers <- readers
   out$objects <- list()
+  for (o in names(tables)) {
+    tables[[o]]$at_decl <- decl_at > first_read
+  }
   out$hlookups <- unname(tables)
   out$hl_inputs <- unique(ghost)
   out
+}
+
+# A look-up statement whose data-flow facts are given explicitly (`uses`,
+# `kills`, `may`; dsir facts, stmt_exprs(), stmt_assigns_own()): the table
+# load where a DECLARE block after the read stood (`method = "load"`) and the
+# FIND / FIND_NEXT walk (`method = "walk"`, walk_form()).
+hl_stmt <- function(method, t, s, extra) {
+  x <- list(
+    stmt = "hlookup",
+    obj = t$obj,
+    method = method,
+    missing = FALSE,
+    explicit = TRUE,
+    keys = t$keys,
+    data = character(),
+    uses = character(),
+    kills = character(),
+    may = character(),
+    line = s$line,
+    col = s$col
+  )
+  x[names(extra)] <- extra
+  x
+}
+
+# The FIND / FIND_NEXT walk over the items of a key,
+#
+#   rc = h.find();
+#   do while (rc = 0);
+#     <statements>
+#     rc = h.find_next();
+#   end;
+#
+# as one statement (NULL when statements `i`, `i + 1` are not that shape).
+# Iteration j of the loop runs the statements with the data variables of the
+# key's j-th item (insertion order, MULTIDATA: 'Y'); afterwards
+# the data variables hold the last item's values (FIND_NEXT past the end
+# leaves them), or are unchanged when the key has no item, and rc is 160038.
+# sas_rt_hash_walk() runs the statements once per item rank for all rows that
+# have an item of that rank (vectorised over the rows), so the statements
+# must keep no state across rows of their own: no LAG/DIF, no functions with
+# state, no _N_, no output or log, no other hash call (walk_body_ok());
+# walk_rows_ok() checks the variables that cross rows.
+walk_form <- function(stmts, i, tables) {
+  s <- stmts[[i]]
+  if (i >= length(stmts) || !identical(s$stmt, "assign") || !identical(s$target$node, "var")) {
+    return(NULL)
+  }
+  e <- s$value
+  if (!identical(e$node, "method") || !identical(e$method, "find") || length(e$args)) {
+    return(NULL)
+  }
+  # (FIND_NEXT without MULTIDATA: 'Y' is not known: it keeps the row loop)
+  t <- tables[[e$obj]]
+  if (is.null(t) || !isTRUE(t$multi)) {
+    return(NULL)
+  }
+  rc <- s$target$name
+  lp <- stmts[[i + 1L]]
+  cond <- lp$cond
+  if (
+    !identical(lp$stmt, "do") ||
+      !identical(lp$kind, "while") ||
+      !identical(cond$node, "compare") ||
+      !identical(cond$op, "=") ||
+      !identical(cond$lhs$node, "var") ||
+      !identical(cond$lhs$name, rc) ||
+      !identical(cond$rhs$node, "num") ||
+      !isTRUE(as.numeric(cond$rhs$value) == 0)
+  ) {
+    return(NULL)
+  }
+  body <- lp$body
+  nb <- length(body)
+  last <- if (nb) body[[nb]]
+  if (
+    !identical(last$stmt, "assign") ||
+      !identical(last$target$node, "var") ||
+      !identical(last$target$name, rc) ||
+      !identical(last$value$node, "method") ||
+      !identical(last$value$method, "find_next") ||
+      !identical(last$value$obj, e$obj) ||
+      length(last$value$args)
+  ) {
+    return(NULL)
+  }
+  inner <- body[-nb]
+  if (!walk_body_ok(inner)) {
+    return(NULL)
+  }
+  flat <- function(x) unique(unlist(x, use.names = FALSE))
+  assigned <- flat(lapply(inner, stmt_assigns_all))
+  sums <- flat(lapply(inner, function(x) {
+    stmt_collect(x, function(y) if (identical(y$stmt, "sum")) y$target$name)
+  }))
+  reads <- unique(c(flat(lapply(inner, stmt_reads)), sums))
+  if (length(intersect(assigned, c(t$keys, t$data, rc))) || rc %in% reads) {
+    return(NULL)
+  }
+  hl_stmt(
+    "walk",
+    t,
+    s,
+    list(
+      rc = rc,
+      data = t$data,
+      uses = unique(c(t$keys, setdiff(reads, t$data))),
+      kills = rc,
+      may = unique(c(t$data, assigned)),
+      body = inner,
+      assigned = assigned,
+      reads = reads
+    )
+  )
+}
+
+# The statements of a walk: assignments and sum statements to variables, IF,
+# DO blocks; expressions without LAG/DIF, functions with state across calls,
+# arrays, hash calls, _N_ or _ERROR_.
+walk_body_ok <- function(ss) {
+  ok_stmt <- function(x) {
+    switch(
+      x$stmt,
+      assign = ,
+      sum = identical(x$target$node, "var"),
+      "if" = TRUE,
+      do = identical(x$kind, "block"),
+      FALSE
+    )
+  }
+  if (stmt_any(ss, function(x) !ok_stmt(x))) {
+    return(FALSE)
+  }
+  nodes <- c(
+    "unary",
+    "binary",
+    "compare",
+    "chain",
+    "in",
+    "is_missing",
+    "between",
+    "contains",
+    "like",
+    "call",
+    "num",
+    "str",
+    "missing",
+    "var"
+  )
+  bad <- FALSE
+  for (x in unlist(lapply(ss, stmt_collect, f = function(y) list(y), ptype = list()), FALSE)) {
+    for (ex in Filter(Negate(is.null), stmt_exprs(x))) {
+      walk_expr(ex, function(y) {
+        if (!y$node %in% nodes) {
+          bad <<- TRUE
+        } else if (identical(y$node, "var") && y$name %in% c("_n_", "_error_", "_i_")) {
+          bad <<- TRUE
+        } else if (
+          identical(y$node, "call") &&
+            (!is.null(y$lag) ||
+              grepl("^(ran|rand|normal|uniform|prx|call)", y$name) ||
+              any(vapply(y$args, function(a) identical(a$node, "of"), NA)))
+        ) {
+          bad <<- TRUE
+        }
+      })
+    }
+  }
+  !bad
+}
+
+# The hash objects whose CHECK (no arguments) the own expressions of a
+# top-level assignment or IF condition call, when those are all its component
+# object calls (a CHECK changes no variable: its return code is a value of
+# the expression).
+expr_check_objs <- function(s, tables) {
+  if (!s$stmt %in% c("assign", "if")) {
+    return(character())
+  }
+  if (identical(s$stmt, "assign") && !identical(s$target$node, "var")) {
+    return(character())
+  }
+  objs <- character()
+  bad <- FALSE
+  for (ex in Filter(Negate(is.null), stmt_exprs(s))) {
+    walk_expr(ex, function(y) {
+      if (identical(y$node, "obj_attr")) {
+        bad <<- TRUE
+      }
+      if (identical(y$node, "method")) {
+        if (identical(y$method, "check") && !length(y$args) && !is.null(tables[[y$obj]])) {
+          objs <<- c(objs, y$obj)
+        } else {
+          bad <<- TRUE
+        }
+      }
+    })
+  }
+  if (bad) character() else unique(objs)
+}
+
+# The walks of `stmts` keep nothing across rows: every variable the
+# statements of a walk read or assign is the walk's own (data and key
+# variables), a variable of the step's read, a variable that is not retained,
+# or one that a top-level assignment between the read and the walk sets on
+# every row; and data variables that keep their value on a row without items
+# (retained ones) are read by no later statement and written to no output.
+walk_rows_ok <- function(stmts, an, readers, retain_vars) {
+  walks <- which(vapply(
+    stmts,
+    function(s) identical(s$stmt, "hlookup") && identical(s$method, "walk"),
+    NA
+  ))
+  if (!length(walks)) {
+    return(TRUE)
+  }
+  info <- an$info
+  retained <- function(v) {
+    inf <- info[[v]]
+    isTRUE(inf$retained) || !is.null(inf$init) || v %in% retain_vars
+  }
+  inputs <- unique(unlist(
+    lapply(readers, function(r) {
+      if (r$stmt == "input") input_var_names(r) else lapply(r$datasets, `[[`, "out_names")
+    }),
+    use.names = FALSE
+  ))
+  rd_at <- which(vapply(stmts, function(s) s$stmt %in% c("set", "merge", "update", "input"), NA))
+  if (!length(rd_at)) {
+    return(FALSE)
+  }
+  outs <- unique(unlist(lapply(an$dsir$slots$outputs, `[[`, "vars"), use.names = FALSE))
+  for (k in walks) {
+    w <- stmts[[k]]
+    if (k < rd_at[1] || length(intersect(w$data, inputs))) {
+      return(FALSE)
+    }
+    between <- stmts[seq.int(rd_at[1], k)]
+    reset <- unlist(
+      lapply(between, function(s) {
+        if (identical(s$stmt, "assign") && identical(s$target$node, "var")) s$target$name
+      }),
+      use.names = FALSE
+    )
+    own <- unique(c(w$reads, w$assigned))
+    for (v in setdiff(own, c(w$data, w$keys, inputs))) {
+      if (retained(v) && !v %in% reset) {
+        return(FALSE)
+      }
+    }
+    kept <- Filter(retained, w$data)
+    if (length(kept)) {
+      later <- unique(unlist(lapply(stmts[-seq_len(k)], stmt_reads), use.names = FALSE))
+      if (length(intersect(kept, c(later, outs)))) {
+        return(FALSE)
+      }
+    }
+  }
+  TRUE
 }

@@ -108,9 +108,10 @@ stmt_exprs <- function(s) {
     call = s$args,
     declare = lapply(s$args, `[[`, "value"),
     method = list(s$call),
-    hlookup = lapply(c(s$keys, if (!isTRUE(s$missing)) s$data), function(v) {
-      list(node = "var", name = v)
-    }),
+    hlookup = lapply(
+      if (isTRUE(s$explicit)) s$uses else c(s$keys, if (!isTRUE(s$missing)) s$data),
+      function(v) list(node = "var", name = v)
+    ),
     list()
   )
 }
@@ -198,7 +199,7 @@ stmt_assigns_own <- function(s) {
       ptype = character(),
       name_spec = rlang::zap()
     ),
-    hlookup = c(s$rc, s$data),
+    hlookup = c(s$rc, s$data, s$may),
     NULL
   )
 }
@@ -922,8 +923,38 @@ classify_step <- function(an) {
 # row-wise path does.  A RETAIN without an initial value of a variable read
 # by MERGE that the step never assigns changes only the order of the
 # variables (variables read by MERGE are retained anyway): not a reason.
+#
+# A variable read by MERGE that the step only assigns (no RETAIN initial
+# value) differs from the input table only on a row where no data set that
+# holds it writes and no new BY group starts (merge_assigned_vars()); the
+# vectorised input table checks for such rows at run time
+# (sas_rt_merge_input(assigned =)) and the step is re-run row by row when
+# there is one.
 merge_row_reasons <- function(an) {
   rd <- an$readers[[1]]
+  vars <- unique(vctrs::list_unchop(
+    lapply(rd$datasets, `[[`, "out_names"),
+    ptype = character(),
+    name_spec = rlang::zap()
+  ))
+  init_retained <- Filter(function(v) !is.null(an$info[[v]]$init), an$retain_stmt_vars)
+  hit <- intersect(vars, init_retained)
+  if (length(hit)) {
+    return(paste0(
+      "MERGE with an assignment to or RETAIN of a variable read by MERGE (",
+      paste(hit, collapse = ", "),
+      ")"
+    ))
+  }
+  character()
+}
+
+# The variables read by MERGE that the step assigns (see merge_row_reasons()).
+merge_assigned_vars <- function(an) {
+  rd <- if (length(an$readers)) an$readers[[1]]
+  if (!identical(rd$stmt, "merge") || is.null(rd$by_spec)) {
+    return(character())
+  }
   vars <- unique(vctrs::list_unchop(
     lapply(rd$datasets, `[[`, "out_names"),
     ptype = character(),
@@ -934,16 +965,7 @@ merge_row_reasons <- function(an) {
     ptype = character(),
     name_spec = rlang::zap()
   ))
-  init_retained <- Filter(function(v) !is.null(an$info[[v]]$init), an$retain_stmt_vars)
-  hit <- intersect(vars, union(assigned, init_retained))
-  if (length(hit)) {
-    return(paste0(
-      "MERGE with an assignment to or RETAIN of a variable read by MERGE (",
-      paste(hit, collapse = ", "),
-      ")"
-    ))
-  }
-  character()
+  intersect(vars, assigned)
 }
 
 # Executable statements before the top-level read (SET, MERGE, INPUT). They

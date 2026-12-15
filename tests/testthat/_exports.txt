@@ -327,6 +327,7 @@ internal sas_rt_hash_lookup
 internal sas_rt_hash_ready
 internal sas_rt_hash_table
 internal sas_rt_hash_value
+internal sas_rt_hash_walk
 internal sas_rt_hash_new
 internal sas_rt_hash_num_items
 internal sas_rt_hash_rc

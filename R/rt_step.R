@@ -248,10 +248,20 @@ merge_plan_rows <- function(keys, grp, n_src, by) {
 #' run out of rows in the group writes nothing, so its variables keep their
 #' value from the previous row of the group.  IN= variables and FIRST./LAST.
 #' flags come from the plan.  Only valid when the step does not change a
-#' variable read by MERGE (the row-wise path carries the changed value).
+#' variable read by MERGE on a row where it keeps the value of the previous
+#' row (the row-wise path carries the changed value): `assigned`, the
+#' variables read by MERGE that the step assigns, must have no such row (no
+#' data set that holds the variable writes it and the row starts no BY
+#' group); else the step is re-run row by row.
 #' @export
 #' @keywords internal
-sas_rt_merge_input <- function(dfs, by, descending = rep(FALSE, length(by)), in_vars = NULL) {
+sas_rt_merge_input <- function(
+  dfs,
+  by,
+  descending = rep(FALSE, length(by)),
+  in_vars = NULL,
+  assigned = character()
+) {
   check_input_types(dfs)
   plan <- sas_rt_merge_plan(dfs, by, descending)
   vars <- unique(vctrs::list_unchop(
@@ -271,6 +281,7 @@ sas_rt_merge_input <- function(dfs, by, descending = rep(FALSE, length(by)), in_
   # the rows each variable takes depend only on which data sets hold it:
   # computed once per such combination, not once per variable
   idx_of <- list()
+  carry_of <- list()
   out <- vector("list", length(vars))
   names(out) <- vars
   for (i in seq_along(vars)) {
@@ -289,12 +300,22 @@ sas_rt_merge_input <- function(dfs, by, descending = rep(FALSE, length(by)), in_
         hit <- !is.na(r)
         src[hit] <- offs[k] + r[hit]
       }
+      carry_of[[key]] <- any(is.na(src) & !plan$.new)
       # the last row of the group so far on which some data set wrote `v`
       w <- if (n) cummax(ifelse(is.na(src), 0L, pos)) else integer()
       idx <- rep(NA_integer_, n)
       take <- w > 0L & w >= gstart
       idx[take] <- src[w[take]]
       idx_of[[key]] <- idx
+    }
+    if (v %in% assigned && isTRUE(carry_of[[key]])) {
+      abort_unsupported(
+        paste0(
+          "a variable read by MERGE (",
+          toupper(v),
+          ") that the step assigns, on a row where its data sets have no observation"
+        )
+      )
     }
     cols <- lapply(dfs[js], `[[`, v)
     bare <- lapply(cols, function(x) {

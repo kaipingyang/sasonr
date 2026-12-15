@@ -8,7 +8,8 @@ sas_rt_merge_input(
   dfs,
   by,
   descending = rep(FALSE, length(by)),
-  in_vars = NULL
+  in_vars = NULL,
+  assigned = character()
 )
 }
 \description{
@@ -19,6 +20,10 @@ its variables in MERGE order (a later data set wins); a data set that has
 run out of rows in the group writes nothing, so its variables keep their
 value from the previous row of the group.  IN= variables and FIRST./LAST.
 flags come from the plan.  Only valid when the step does not change a
-variable read by MERGE (the row-wise path carries the changed value).
+variable read by MERGE on a row where it keeps the value of the previous
+row (the row-wise path carries the changed value): \code{assigned}, the
+variables read by MERGE that the step assigns, must have no such row (no
+data set that holds the variable writes it and the row starts no BY
+group); else the step is re-run row by row.
 }
 \keyword{internal}

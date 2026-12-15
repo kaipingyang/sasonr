@@ -877,6 +877,13 @@ struct Facts {
       }
       case OP_HLOOKUP: {
         SEXP s = i.stmt;
+        if (is_true(dollar(s, "explicit"))) {
+          // the facts given with the statement (hl_stmt(), R/hash_lookup.R)
+          add_strings(nm, dollar(s, "uses"), ev.uses);
+          add_strings(nm, dollar(s, "kills"), ev.kills);
+          add_strings(nm, dollar(s, "may"), ev.may);
+          break;
+        }
         bool miss = is_true(dollar(s, "missing"));
         add_strings(nm, dollar(s, "keys"), ev.uses);
         if (!miss) add_strings(nm, dollar(s, "data"), ev.uses);

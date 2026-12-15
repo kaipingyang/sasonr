@@ -334,7 +334,9 @@ stmt_assigns_all_own <- function(s) {
     sum = s$target$name,
     substr_assign = s$var,
     do = s$var,
-    hlookup = c(s$rc, s$data),
+    # (a walk's FIND sets the data variables as the row-wise FIND does: not
+    # an assignment of the program)
+    hlookup = if (isTRUE(s$explicit)) c(s$rc, setdiff(s$may, s$data)) else c(s$rc, s$data),
     call = c(
       vctrs::list_unchop(
         lapply(s$targets, function(t) if (t$node == "var") t$name),

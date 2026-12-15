@@ -13,6 +13,8 @@ sas_rt_hash_table(
   lens = NULL,
   ds_lens = NULL,
   always = FALSE,
+  load = NULL,
+  multi = FALSE,
   .line = NULL
 )
 }
@@ -21,7 +23,10 @@ sas_rt_hash_table(
 variables; \code{types}: their PDV types (\code{"char"}, \code{"num"}), by name; \code{lens}:
 the PDV lengths of the character ones; \code{ds_lens}: the lengths of the
 character variables in the data set; \code{always}: the DECLARE runs before the
-step's first read (the table is loaded also when the step reads no row).
+step's first read (the table is loaded also when the step reads no row);
+\code{load}: with data set options on DATASET:, a function that reads the data
+set with them applied (and writes its read NOTE); \code{multi}: MULTIDATA: 'Y'
+(a walk visits every item of a key, sas_rt_hash_walk()).
 Loaded by sas_rt_hash_ready().
 }
 \keyword{internal}
