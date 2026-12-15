@@ -48,9 +48,27 @@ str_sink <- function() {
 sink_text <- function(s) s$text()
 
 datalines_stmt_words <- c("datalines", "cards", "lines", "datalines4", "cards4", "lines4")
+# the first words of the statements whose text after the word the sink reads
+sink_rest_words <- c("run", "quit", "data", "proc", "options", "option", datalines_stmt_words)
 
-# The blanks that trimws() removes (the test whether text is blank)
-sink_blank_cp <- c(32L, 9L, 13L, 10L)
+# is_ws_cp() and the blanks that trimws() removes, by comparisons (%in%
+# builds a hash table per call: most of the time on the short texts of the
+# sink)
+sink_is_ws <- function(cp) cp == 32L | (cp >= 9L & cp <= 13L) | cp == 160L
+sink_is_blank <- function(cp) cp == 32L | cp == 10L | cp == 9L | cp == 13L
+# cp_trim(): the ends are tested character by character (statement text
+# has few blanks at its ends)
+sink_trim <- function(cp) {
+  e <- length(cp)
+  while (e > 0L && (cp[[e]] == 32L || cp[[e]] == 10L || cp[[e]] == 9L || cp[[e]] == 13L)) {
+    e <- e - 1L
+  }
+  b <- 1L
+  while (b <= e && (cp[[b]] == 32L || cp[[b]] == 10L || cp[[b]] == 9L || cp[[b]] == 13L)) {
+    b <- b + 1L
+  }
+  if (b == 1L && e == length(cp)) cp else cp[seq.int(b, length.out = e - b + 1L)]
+}
 
 # The compiler-bound sink: tracks statements (outside quotes and comments) and
 # cuts complete steps out of the text.
@@ -85,7 +103,8 @@ code_sink <- function(ses) {
   s$compiler <- TRUE
 
   # Pending pieces (preallocated, doubled when full) ---------------------------
-  pend_txt <- character(16L)
+  # (each piece as code points)
+  pend_cp <- vector("list", 16L)
   pend_map <- logical(16L)
   pend_line <- integer(16L)
   pend_cols <- vector("list", 16L)
@@ -107,20 +126,25 @@ code_sink <- function(ses) {
   acc_nl <- 0L
   acc_line <- NA_integer_
   # the source of each character of `acc` (spec 09 contract 2): the macro call
-  # that generated it (`pcall`, NA: the program) and its place in the text of
-  # that call (`poff`), pieces as for `acc`; `ctext`: the text of each call,
-  # line breaks as blanks (the new code points of the calls in `ct_parts`, one
-  # flat list of pieces with their call ids in `ct_ids`, until the next flush;
-  # each call's length in `ct_len`; both keyed by call id in hashed
-  # environments: a named list was searched and copied per call, time n^2 in
-  # the macro calls of a step; the text of a call is kept as pieces, `parts`,
-  # joined when it is read, err_macro_echo())
-  pc_parts <- list()
-  po_parts <- list()
-  # the program column of each character of `acc` that is open-code program
-  # text (NA: text a macro generated or a macro variable's value), pieces as
-  # for `acc` (log_place_check())
-  pl_parts <- list()
+  # that generated it (`call`, NA: the program), its place in the text of that
+  # call (`off`) and the program column of open-code program text (`col`, NA:
+  # text a macro generated or a macro variable's value; log_place_check()).
+  # Kept per piece of `acc` (length, call, place of its first character - 1,
+  # columns; `md_*`) and expanded per character only when text is handed to
+  # the executor (md_expand()); `md_rest`: the expanded source of the text
+  # left in `acc` by the last flush.
+  md_len <- integer(16L)
+  md_cid <- rep(NA_integer_, 16L)
+  md_off <- rep(NA_integer_, 16L)
+  md_cols <- vector("list", 16L)
+  md_n <- 0L
+  md_rest <- list(call = integer(), off = integer(), col = integer())
+  # `ctext`: the text of each call, line breaks as blanks (the new code points
+  # of the calls in `ct_parts`, one flat list of pieces with their call ids in
+  # `ct_ids`, until the next flush; each call's length in `ct_len`; both keyed
+  # by call id in hashed environments: a named list was searched and copied
+  # per call, time n^2 in the macro calls of a step; the text of a call is
+  # kept as pieces, `parts`, joined when it is read, err_macro_echo())
   ctext <- new.env(hash = TRUE, parent = emptyenv())
   ct_parts <- list()
   ct_ids <- character()
@@ -158,14 +182,50 @@ code_sink <- function(ses) {
     }
     acc_parts[[1L]]
   }
-  acc_push <- function(cp, pc, po, pl) {
-    k <- length(acc_parts) + 1L
-    acc_parts[[k]] <<- cp
-    pc_parts[[k]] <<- pc
-    po_parts[[k]] <<- po
-    pl_parts[[k]] <<- pl
+  # text added to `acc` and the source of its pieces (vectors, one element
+  # per piece)
+  acc_push <- function(cp, len, cid, off, cols) {
+    acc_parts[[length(acc_parts) + 1L]] <<- cp
     acc_n <<- acc_n + length(cp)
     acc_nl <<- acc_nl + sum(cp == 10L)
+    k <- md_n + seq_along(len)
+    if (k[[length(k)]] > length(md_len)) {
+      m <- 2L * (k[[length(k)]])
+      length(md_len) <<- m
+      length(md_cid) <<- m
+      length(md_off) <<- m
+      length(md_cols) <<- m
+    }
+    md_len[k] <<- len
+    md_cid[k] <<- cid
+    md_off[k] <<- off
+    md_cols[k] <<- cols
+    md_n <<- k[[length(k)]]
+  }
+  # the source of every character of `acc`
+  md_expand <- function() {
+    m <- seq_len(md_n)
+    len <- md_len[m]
+    total <- sum(len)
+    starts <- cumsum(c(1L, len))[m]
+    call <- rep.int(md_cid[m], len)
+    off <- rep.int(md_off[m] - starts + 1L, len) + seq_len(total)
+    cols <- md_cols[m]
+    has <- lengths(cols) == len
+    col <- if (all(has)) {
+      ints(cols)
+    } else if (!any(has)) {
+      rep.int(NA_integer_, total)
+    } else {
+      ints(lapply(m, function(p) if (has[[p]]) cols[[p]] else rep.int(NA_integer_, len[[p]])))
+    }
+    md_cols[m] <<- list(NULL)
+    md_n <<- 0L
+    list(
+      call = c(md_rest$call, call),
+      off = c(md_rest$off, off),
+      col = c(md_rest$col, col)
+    )
   }
   # the code points of the calls added since the last flush joined to their text
   ctext_sync <- function() {
@@ -186,19 +246,15 @@ code_sink <- function(ses) {
     acc_n <<- length(rest)
     nl_text <- sum(cp == 10L)
     acc_nl <<- acc_nl - nl_text
-    pcall <- ints(pc_parts)
-    poff <- ints(po_parts)
-    pcol <- ints(pl_parts)
-    keep <- seq_len(min(p, length(pcall)))
+    src <- md_expand()
+    keep <- seq_len(min(p, length(src$call)))
     ctext_sync()
-    prov <- list(call = pcall[keep], off = poff[keep], col = pcol[keep], ctext = ctext)
-    pc_parts <<- list(pcall[-keep])
-    po_parts <<- list(poff[-keep])
-    pl_parts <<- list(pcol[-keep])
+    prov <- list(call = src$call[keep], off = src$off[keep], col = src$col[keep], ctext = ctext)
+    md_rest <<- list(call = src$call[-keep], off = src$off[-keep], col = src$col[-keep])
     line <- acc_line
     acc_line <<- if (acc_n > 0L) line + nl_text else NA_integer_
     ses$exec_prov <- prov
-    if (any(!cp %in% sink_blank_cp)) {
+    if (!all(sink_is_blank(cp))) {
       ses$exec(intToUtf8(cp), if (is.na(line)) 1L else line)
     }
   }
@@ -206,17 +262,45 @@ code_sink <- function(ses) {
     step <<- FALSE
     ses$step_opts <- NULL
   }
+  # a run of statement text
+  push <- function(x) {
+    stmt_parts[[length(stmt_parts) + 1L]] <<- x
+    stmt_len <<- stmt_len + length(x)
+  }
 
   stmt_end <- function(pos) {
     # trimws() on the code points (its regular expressions cost more than the
     # rest of the statement bookkeeping)
-    cp <- utf8ToInt(tolower(intToUtf8(cp_trim(ints(stmt_parts)))))
-    k <- 1L
-    while (k <= length(cp) && is_name_cp(cp[k])) {
-      k <- k + 1L
+    # The first word, lowercase, and the text after it (`rest`), only for the
+    # words whose statements read it (NA otherwise).  The statement starts
+    # with a character other than a blank; the first word is found in its
+    # first 16 characters (the words looked for are shorter) unless they are
+    # other than ASCII (the statement through tolower(), whose lowercase
+    # letters may be ASCII) or all letters.
+    cp <- ints(stmt_parts)
+    head <- cp[seq_len(min(length(cp), 16L))]
+    k <- if (any(head > 127L)) {
+      NA_integer_
+    } else {
+      match(FALSE, is_name_cp(head), nomatch = NA_integer_)
     }
-    first <- intToUtf8(cp[seq_len(k - 1L)])
-    rest <- intToUtf8(cp_trim(cp[seq_len(length(cp) - k + 1L) + k - 1L]))
+    if (is.na(k)) {
+      if (length(cp) <= 16L && !any(head > 127L)) {
+        k <- length(cp) + 1L
+      } else {
+        cp <- sink_trim(cp)
+        if (any(cp > 127L)) {
+          cp <- utf8ToInt(tolower(intToUtf8(cp)))
+        }
+        k <- match(FALSE, is_name_cp(cp), nomatch = length(cp) + 1L)
+      }
+    }
+    first <- tolower(intToUtf8(cp[seq_len(k - 1L)]))
+    rest <- if (any(first == sink_rest_words)) {
+      tolower(intToUtf8(sink_trim(cp[seq_len(length(cp) - k + 1L) + k - 1L])))
+    } else {
+      NA_character_
+    }
     begin <- stmt_begin
     stmt_parts <<- list()
     stmt_len <<- 0L
@@ -224,7 +308,7 @@ code_sink <- function(ses) {
     # (an open-code %PUT right after RUN or QUIT writes its WARNINGs before
     # the echo of its line, mp_put_stmt())
     ses$after_step_end <- FALSE
-    if (first %in% c("run", "quit") && rest %in% c("", "cancel")) {
+    if ((first == "run" || first == "quit") && (rest == "" || rest == "cancel")) {
       on.exit(ses$after_step_end <- TRUE, add = TRUE)
       if (first == "quit") {
         sql <<- FALSE
@@ -248,7 +332,7 @@ code_sink <- function(ses) {
         ses$on_dd_end(stmt_line)
       }
       return(pos)
-    } else if (dd_run && first %in% dd_run_group_words) {
+    } else if (dd_run && any(first == dd_run_group_words)) {
       # RUN-group processing of PROC DATASETS: after RUN the procedure is
       # still active, so its statement starts a new RUN group, which runs at
       # its RUN (or QUIT) with the options of the PROC DATASETS statement
@@ -261,7 +345,7 @@ code_sink <- function(ses) {
       dd_cont <<- TRUE
       step <<- TRUE
       return(shift)
-    } else if (first %in% datalines_stmt_words && rest == "" && !sql) {
+    } else if (any(first == datalines_stmt_words) && rest == "" && !sql) {
       # data lines that a macro generates stop the DATA step and the macro with
       # an ERROR; that error handling is not implemented
       if (length(ses$frames) > 0L) {
@@ -276,7 +360,7 @@ code_sink <- function(ses) {
       }
       dl <<- TRUE
       dl4 <<- endsWith(first, "4")
-    } else if (first %in% c("data", "proc") && !startsWith(rest, "=")) {
+    } else if ((first == "data" || first == "proc") && !startsWith(rest, "=")) {
       if (dd_cont) {
         abort_unsupported(
           "a PROC DATASETS RUN group that the next step ends (without RUN or QUIT)",
@@ -318,7 +402,7 @@ code_sink <- function(ses) {
       return(pos)
     } else if (
       step &&
-        first %in% c("options", "option") &&
+        (first == "options" || first == "option") &&
         is.function(ses$on_step_options) &&
         !substr(rest, 1L, 1L) %in% c("=", "+", "{", "(", "[")
     ) {
@@ -351,9 +435,8 @@ code_sink <- function(ses) {
     }
   }
 
-  # Processes the pending pieces as one text (see "Batching" above).  The
-  # characters of the text carry their piece (`pid`); a piece's program line
-  # and macro call apply to its characters.
+  # Processes the pending pieces as one text (see "Batching" above).  A
+  # piece's program line and macro call apply to its characters.
   drain <- function() {
     n <- n_pend
     if (n == 0L) {
@@ -361,15 +444,19 @@ code_sink <- function(ses) {
     }
     n_pend <<- 0L
     idx <- seq_len(n)
-    txt <- pend_txt[idx]
+    pieces <- pend_cp[idx]
+    pend_cp[idx] <<- list(NULL)
+    cols <- pend_cols[idx]
+    pend_cols[idx] <<- list(NULL)
     mapped <- pend_map[idx]
-    cps <- utf8ToInt(enc2utf8(if (n == 1L) txt else paste(txt, collapse = "")))
-    lens <- nchar(txt)
-    if (anyNA(cps) || length(cps) != sum(lens)) {
-      abort_unsupported_construct("macro-generated text that is not valid UTF-8", ses$line)
+    if (n == 1L) {
+      cps <- pieces[[1L]]
+      lens <- length(cps)
+    } else {
+      lens <- lengths(pieces)
+      cps <- unlist(pieces, use.names = FALSE)
     }
     total <- length(cps)
-    pid <- rep.int(idx, lens)
     is_nl <- cps == 10L
     # (`acc` empty: the text starts on the line current when its first piece
     # was added)
@@ -379,51 +466,39 @@ code_sink <- function(ses) {
     base <- acc_n
     # text that is not program text: its line breaks are blanks (outside
     # data lines)
-    unmapped_nl <- if (!dl && !all(mapped)) is_nl & !mapped[pid] else logical(total)
+    unmapped_nl <- NULL
     acc <- cps
-    if (any(unmapped_nl)) {
+    if (!dl && !all(mapped) && any(is_nl)) {
+      unmapped_nl <- if (n == 1L) is_nl else is_nl & !rep.int(mapped, lens)
       acc[unmapped_nl] <- 32L
     }
-    # the source of each character: macro call and place in its text
+    # the source of the pieces: macro call and place in its text
     cid <- pend_cid[idx]
-    pc <- rep.int(cid, lens)
-    po <- rep.int(NA_integer_, total)
+    off <- rep.int(NA_integer_, n)
     if (!all(is.na(cid))) {
       for (id_i in unique(cid[!is.na(cid)])) {
         id <- as.character(id_i)
+        ps <- which(cid == id_i)
         if (is.null(ctext[[id]])) {
-          first_p <- match(id_i, cid)
           ent <- new.env(parent = emptyenv())
-          ent$name <- pend_name[[first_p]]
-          ent$parts <- list(rep(32L, max(0L, pend_lead[[first_p]])))
+          ent$name <- pend_name[[ps[[1L]]]]
+          ent$parts <- list(rep(32L, max(0L, pend_lead[[ps[[1L]]]])))
           ctext[[id]] <- ent
           ct_len[[id]] <- length(ent$parts[[1L]])
         }
-        sel <- which(pc == id_i)
         off0 <- ct_len[[id]]
-        po[sel] <- off0 + seq_along(sel)
-        cpt <- cps[sel]
+        off[ps] <- off0 + cumsum(c(0L, lens[ps]))[seq_along(ps)]
+        cpt <- if (n == 1L) cps else unlist(pieces[ps], use.names = FALSE)
         cpt[cpt == 10L] <- 32L
         # (a flat list: appending to a list nested in another copied the
         # inner list per piece, time n^2 in the pieces of one call)
         np <- length(ct_ids) + 1L
         ct_parts[[np]] <<- cpt
         ct_ids[np] <<- id
-        ct_len[[id]] <- off0 + length(sel)
+        ct_len[[id]] <- off0 + length(cpt)
       }
     }
-    cols <- pend_cols[idx]
-    has_cols <- lengths(cols) == lens
-    pl <- if (all(has_cols)) {
-      ints(cols)
-    } else if (!any(has_cols)) {
-      rep.int(NA_integer_, total)
-    } else {
-      ints(lapply(idx, function(p) {
-        if (has_cols[[p]]) cols[[p]] else rep.int(NA_integer_, lens[[p]])
-      }))
-    }
-    acc_push(acc, pc, po, pl)
+    acc_push(acc, lens, cid, off, cols)
     if (dl) {
       return(invisible())
     }
@@ -433,9 +508,12 @@ code_sink <- function(ses) {
     # piece can hold a semicolon
     depth <- pend_depth[idx]
     mac <- !mapped & depth > 0L
-    for (p in which(mac[-n])) {
-      mprint_open(depth[[p]], pend_name[[p]])
-      mp[[depth[[p]]]]$cp <<- c(mp[[depth[[p]]]]$cp, cps[pid == p])
+    if (n > 1L) {
+      for (p in which(mac[-n])) {
+        d <- depth[[p]]
+        mprint_open(d, pend_name[[p]])
+        mp[[d]]$cp <<- c(mp[[d]]$cp, pieces[[p]])
+      }
     }
     mac_n <- mac[[n]]
     depth_n <- depth[[n]]
@@ -449,56 +527,54 @@ code_sink <- function(ses) {
 
     # The text is scanned run by run, not character by character: the
     # positions of the characters that change the state (blanks, semicolons,
-    # quotes) are found once for the whole text, and the cursors into them
+    # quotes) are found when first needed, and the cursors into them (`c_*`)
     # only move forward.
-    ws <- is_ws_cp(cps)
-    pos_nonws <- which(!ws)
-    pos_stop <- which(cps == 59L | cps == 34L | cps == 39L)
-    pos_semi <- which(cps == 59L)
-    pos_dq <- which(cps == 34L)
-    pos_sq <- which(cps == 39L)
-    pos_nl <- which(unmapped_nl)
-    # the program line of a character: that of its piece, plus the line
-    # breaks before it in its piece when the piece is program text
-    cum_nl <- c(0L, cumsum(is_nl))
-    piece_start <- cumsum(c(1L, lens))[idx]
-    line_at <- function(k) {
-      p <- pid[[k]]
-      if (mapped[[p]]) {
-        pend_line[[p]] + cum_nl[[k]] - cum_nl[[piece_start[[p]]]]
-      } else {
-        pend_line[[p]]
-      }
-    }
-    cur <- c(nonws = 1L, stop = 1L, semi = 1L, dq = 1L, sq = 1L, nl = 1L)
-    # the first position >= k in `pos` (total + 1 when none)
-    nxt <- function(pos, key, k) {
-      p <- cur[[key]]
-      while (p <= length(pos) && pos[[p]] < k) {
-        p <- p + 1L
-      }
-      cur[[key]] <<- p
-      if (p <= length(pos)) pos[[p]] else total + 1L
-    }
-    push <- function(x) {
-      stmt_parts[[length(stmt_parts) + 1L]] <<- x
-      stmt_len <<- stmt_len + length(x)
-    }
+    ws <- NULL
+    pos_nonws <- NULL
+    c_nonws <- 1L
+    pos_stop <- NULL
+    c_stop <- 1L
+    pos_semi <- NULL
+    c_semi <- 1L
+    pos_dq <- NULL
+    c_dq <- 1L
+    pos_sq <- NULL
+    c_sq <- 1L
+    pos_nl <- if (is.null(unmapped_nl)) integer() else which(unmapped_nl)
+    c_nl <- 1L
+    pid <- NULL
+    cum_nl <- NULL
     k <- 1L
     while (k <= total) {
       if (state == "code") {
         if (stmt_len == 0L) {
           # blanks before a statement are dropped
-          k <- nxt(pos_nonws, "nonws", k)
+          if (is.null(pos_nonws)) {
+            ws <- sink_is_ws(cps)
+            pos_nonws <- which(!ws)
+          }
+          while (c_nonws <= length(pos_nonws) && pos_nonws[[c_nonws]] < k) {
+            c_nonws <- c_nonws + 1L
+          }
+          k <- if (c_nonws <= length(pos_nonws)) pos_nonws[[c_nonws]] else total + 1L
           if (k > total) {
             break
           }
         } else {
           # a run of the statement up to the next semicolon or quote, its
           # blanks (line breaks included) as single blanks
-          j <- nxt(pos_stop, "stop", k)
+          if (is.null(pos_stop)) {
+            pos_stop <- which(cps == 59L | cps == 34L | cps == 39L)
+          }
+          while (c_stop <= length(pos_stop) && pos_stop[[c_stop]] < k) {
+            c_stop <- c_stop + 1L
+          }
+          j <- if (c_stop <= length(pos_stop)) pos_stop[[c_stop]] else total + 1L
           if (j > k) {
             run <- cps[k:(j - 1L)]
+            if (is.null(ws)) {
+              ws <- sink_is_ws(cps)
+            }
             run[ws[k:(j - 1L)]] <- 32L
             push(run)
           }
@@ -520,7 +596,20 @@ code_sink <- function(ses) {
         } else {
           if (stmt_len == 0L) {
             stmt_begin <<- base + k
-            stmt_line <<- line_at(k)
+            # the program line of the character: that of its piece, plus the
+            # line breaks before it in its piece when it is program text
+            p <- if (n == 1L) {
+              1L
+            } else {
+              pid <- pid %||% rep.int(idx, lens)
+              pid[[k]]
+            }
+            stmt_line <<- if (mapped[[p]]) {
+              cum_nl <- cum_nl %||% c(0L, cumsum(is_nl))
+              pend_line[[p]] + cum_nl[[k]] - cum_nl[[total - sum(lens[p:n]) + 1L]]
+            } else {
+              pend_line[[p]]
+            }
           }
           push(c)
           if (c == 34L || c == 39L) {
@@ -530,12 +619,32 @@ code_sink <- function(ses) {
         }
         k <- k + 1L
       } else if (state == "q") {
-        j <- if (qchar == 34L) nxt(pos_dq, "dq", k) else nxt(pos_sq, "sq", k)
+        if (qchar == 34L) {
+          if (is.null(pos_dq)) {
+            pos_dq <- which(cps == 34L)
+          }
+          while (c_dq <= length(pos_dq) && pos_dq[[c_dq]] < k) {
+            c_dq <- c_dq + 1L
+          }
+          j <- if (c_dq <= length(pos_dq)) pos_dq[[c_dq]] else total + 1L
+        } else {
+          if (is.null(pos_sq)) {
+            pos_sq <- which(cps == 39L)
+          }
+          while (c_sq <= length(pos_sq) && pos_sq[[c_sq]] < k) {
+            c_sq <- c_sq + 1L
+          }
+          j <- if (c_sq <= length(pos_sq)) pos_sq[[c_sq]] else total + 1L
+        }
         last <- min(j, total)
-        if (nxt(pos_nl, "nl", k) <= last) {
+        while (c_nl <= length(pos_nl) && pos_nl[[c_nl]] < k) {
+          c_nl <- c_nl + 1L
+        }
+        if (c_nl <= length(pos_nl) && pos_nl[[c_nl]] <= last) {
+          pid <- pid %||% rep.int(idx, lens)
           abort_unsupported_construct(
             "a line break inside a quoted string in macro-generated text",
-            pend_line[[pid[[nxt(pos_nl, "nl", k)]]]]
+            pend_line[[pid[[pos_nl[[c_nl]]]]]]
           )
         }
         push(cps[k:last])
@@ -545,7 +654,13 @@ code_sink <- function(ses) {
         k <- j + 1L
       } else {
         # "star": a `*` comment statement up to its semicolon
-        j <- nxt(pos_semi, "semi", k)
+        if (is.null(pos_semi)) {
+          pos_semi <- which(cps == 59L)
+        }
+        while (c_semi <= length(pos_semi) && pos_semi[[c_semi]] < k) {
+          c_semi <- c_semi + 1L
+        }
+        j <- if (c_semi <= length(pos_semi)) pos_semi[[c_semi]] else total + 1L
         if (j <= total) {
           state <<- "code"
         }
@@ -563,17 +678,23 @@ code_sink <- function(ses) {
   # the invocation, so its line breaks are blanks there and do not count as
   # program lines (statement lines, OPTIONS SOURCE / LINESIZE in the echo)
   s$add <- function(text, mapped = FALSE, cols = NULL) {
-    # (masked code points U+E000... start with the byte 0xEE in UTF-8)
-    if (grepl("\xee", text, fixed = TRUE, useBytes = TRUE)) {
-      text <- mq_unmask(text)
-    }
-    if (!nzchar(text)) {
+    cp <- utf8ToInt(enc2utf8(text))
+    if (!length(cp)) {
       return(invisible())
     }
+    if (anyNA(cp)) {
+      abort_unsupported_construct("text that is not valid UTF-8 passed to the compiler", ses$line)
+    }
+    # macro quoting removed (mq_unmask() on the code points)
+    if (any(cp >= 0xE000L)) {
+      k <- match(cp, mq_masked_cp)
+      hit <- !is.na(k)
+      cp[hit] <- mq_plain_cp[k[hit]]
+    }
     n <- n_pend + 1L
-    if (n > length(pend_txt)) {
-      m <- 2L * length(pend_txt)
-      length(pend_txt) <<- m
+    if (n > length(pend_cp)) {
+      m <- 2L * length(pend_cp)
+      length(pend_cp) <<- m
       length(pend_map) <<- m
       length(pend_line) <<- m
       length(pend_cols) <<- m
@@ -582,7 +703,7 @@ code_sink <- function(ses) {
       length(pend_name) <<- m
       length(pend_lead) <<- m
     }
-    pend_txt[[n]] <<- text
+    pend_cp[n] <<- list(cp)
     pend_map[[n]] <<- mapped
     pend_line[[n]] <<- ses$line
     pend_cols[n] <<- list(cols)
@@ -603,10 +724,10 @@ code_sink <- function(ses) {
     # fails loud while its piece is added)
     if (
       dl ||
-        grepl(";", text, fixed = TRUE) ||
+        any(cp == 59L) ||
         (!mapped &&
-          grepl("\n", text, fixed = TRUE) &&
-          (state == "q" || any(grepl("[\"']", pend_txt[seq_len(n)]))))
+          any(cp == 10L) &&
+          (state == "q" || any(unlist(pend_cp[seq_len(n)]) %in% c(34L, 39L))))
     ) {
       drain()
     }
@@ -647,8 +768,7 @@ code_sink <- function(ses) {
       acc_line <<- ses$line
     }
     cp <- utf8ToInt(text)
-    na <- rep.int(NA_integer_, length(cp))
-    acc_push(cp, na, na, na)
+    acc_push(cp, length(cp), NA_integer_, NA_integer_, list(NULL))
   }
   s$mprint_end <- function(depth) {
     drain()
@@ -669,7 +789,7 @@ code_sink <- function(ses) {
   }
   s$finish <- function() {
     drain()
-    blank <- all(acc_cp() %in% sink_blank_cp)
+    blank <- all(sink_is_blank(acc_cp()))
     if (dd_cont && !blank) {
       abort_unsupported(
         "a PROC DATASETS RUN group at the end of the program (without RUN or QUIT)",
