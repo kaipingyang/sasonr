@@ -237,10 +237,10 @@ data o3; set src; put x=; s + x; run;
     lg[grepl("^(before|kept|big|small|x=|a=|now)", lg)][1:12],
     c(
       "before x=1",
-      "kept _N_=1",
+      "kept_N_=1",
       "before x=2",
       "before x=3",
-      "kept _N_=3",
+      "kept_N_=3",
       "small 1",
       "x=-1",
       "big 2",
