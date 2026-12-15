@@ -941,8 +941,8 @@ freq_step_spec <- function(step, meta, last) {
 
 # The output data sets of a PROC FREQ computation `spec` as the translation
 # knows them (registry `form$outputs`): the OUT= data sets of the TABLES
-# requests and the data set of the OUTPUT statement, without metadata (their
-# variables are known when the step has run).
+# requests and the data set of the OUTPUT statement, with the metadata of
+# those whose layout proc_plan() determines.
 freq_form_outputs <- function(spec) {
   outs <- c(
     vctrs::list_unchop(
@@ -952,7 +952,17 @@ freq_form_outputs <- function(spec) {
     ),
     spec$output$name
   )
-  list(names = unique(outs), meta = list(), warnings = character())
+  # the layouts proc_plan() gives, so that a translation without a run
+  # (sas_translate(), sas_script()) gives the following steps the variables
+  # the data sets will have; an undetermined layout gives none
+  lay <- proc_plan(freq_ir_of(spec), layout_of_info(spec$info))
+  meta <- list()
+  for (nm in names(lay)) {
+    if (layout_known(lay[[nm]])) {
+      meta[[nm]] <- layout_meta(lay[[nm]])
+    }
+  }
+  list(names = unique(outs), meta = meta, warnings = character())
 }
 
 # Run time --------------------------------------------------------------------------
@@ -1292,7 +1302,8 @@ freq_compute <- function(df, sp) {
         od <- if (length(sp$by) > 0) dplyr::bind_cols(tibble::as_tibble(byv), res$out) else res$out
         out_rows[[nm]] <- list(
           data = dplyr::bind_rows(out_rows[[nm]]$data, od),
-          cols = res$out_cols,
+          # the variables of the plan (proc_plan(), proc_freq_ir.R)
+          cols = freq_out_cols(rq, info),
           opts = rq$opts$out$options,
           line = rq$line
         )
@@ -1522,7 +1533,7 @@ freq_one_request <- function(db, wt, rq, sp) {
     }
   }
   neg <- any(ww < 0)
-  res <- list(listing = character(), out = NULL, out_cols = NULL, stats = list())
+  res <- list(listing = character(), out = NULL, stats = list())
   if (k == 1) {
     res <- freq_oneway(tab, obs, lv[[1]], vars, info, o, nmiss, neg, missprint)
     # OUT= keeps the missing levels (excluded from the table) with their
@@ -1731,47 +1742,17 @@ freq_oneway <- function(tab, obs, l, vars, info, o, nmiss, neg, missprint) {
     nmiss = nmiss
   )
   # OUT= (missing levels keep their count with a missing PERCENT)
-  out_cols <- list(
-    freq_col_of(v, info),
-    list(name = "count", disp = "COUNT", char = FALSE, len = 8L, label = "Frequency Count"),
-    list(
-      name = "percent",
-      disp = "PERCENT",
-      char = FALSE,
-      len = 8L,
-      label = "Percent of Total Frequency"
-    )
-  )
   od <- list()
   od[[v]] <- l$values
   od$count <- cnt
   od$percent <- pct
   if (isTRUE(o$outcum)) {
-    out_cols <- c(
-      out_cols,
-      list(
-        list(
-          name = "cum_freq",
-          disp = "CUM_FREQ",
-          char = FALSE,
-          len = 8L,
-          label = "Cumulative Frequency Count"
-        ),
-        list(
-          name = "cum_pct",
-          disp = "CUM_PCT",
-          char = FALSE,
-          len = 8L,
-          label = "Cumulative Percent"
-        )
-      )
-    )
     od$cum_freq <- cum
     od$cum_pct <- cpct
   }
   keep <- isTRUE(o$sparse) | cnt != 0 | obs > 0
   od <- tibble::as_tibble(lapply(od, function(x) x[keep]))
-  list(table = tb, out = od, out_cols = out_cols)
+  list(table = tb, out = od)
 }
 
 # Listing of a OneWayFreqs table (template base.freq.oneway).
@@ -2049,42 +2030,11 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
   od[[vars[2]]] <- lc$values[grid$c]
   od$count <- cnt
   od$percent <- cnt / tot * 100
-  out_cols <- list(
-    freq_col_of(vars[1], info),
-    freq_col_of(vars[2], info),
-    list(name = "count", disp = "COUNT", char = FALSE, len = 8L, label = "Frequency Count"),
-    list(
-      name = "percent",
-      disp = "PERCENT",
-      char = FALSE,
-      len = 8L,
-      label = "Percent of Total Frequency"
-    )
-  )
   if (isTRUE(o$outpct)) {
     od$pct_row <- ifelse(rt_[grid$r] == 0, NA, cnt / rt_[grid$r] * 100)
     od$pct_col <- ifelse(ct_[grid$c] == 0, NA, cnt / ct_[grid$c] * 100)
-    out_cols <- c(
-      out_cols,
-      list(
-        list(
-          name = "pct_row",
-          disp = "PCT_ROW",
-          char = FALSE,
-          len = 8L,
-          label = "Percent of Row Frequency"
-        ),
-        list(
-          name = "pct_col",
-          disp = "PCT_COL",
-          char = FALSE,
-          len = 8L,
-          label = "Percent of Column Frequency"
-        )
-      )
-    )
   }
-  list(table = tb, out = tibble::as_tibble(od), out_cols = out_cols)
+  list(table = tb, out = tibble::as_tibble(od))
 }
 
 all_labels_freq <- c(
@@ -2395,23 +2345,10 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
   }
   od$count <- cc
   od$percent <- cc / tot * 100
-  out_cols <- c(
-    lapply(vars, freq_col_of, info = info),
-    list(
-      list(name = "count", disp = "COUNT", char = FALSE, len = 8L, label = "Frequency Count"),
-      list(
-        name = "percent",
-        disp = "PERCENT",
-        char = FALSE,
-        len = 8L,
-        label = "Percent of Total Frequency"
-      )
-    )
-  )
   if (isTRUE(o$outpct)) {
     abort_unsupported("OUTPCT for n-way tables")
   }
-  list(pieces = pieces, listing = character(), out = tibble::as_tibble(od), out_cols = out_cols)
+  list(pieces = pieces, listing = character(), out = tibble::as_tibble(od))
 }
 
 # Listing of a List table (template base.freq.list): the LIST layout of an
@@ -4859,92 +4796,13 @@ freq_sample_size <- function(st) {
 
 # OUTPUT OUT= data set: one row per table request (per BY group).
 freq_output_data <- function(rows, sp) {
-  kws <- sp$output$kws
-  map <- list(
-    n = list(c("n", "N", "Number of Subjects")),
-    nmiss = list(c("nmiss", "NMISS", "Number of Missing Observations")),
-    pchi = list(
-      c("pchi", "_PCHI_", "Chi-Square"),
-      c("df_pchi", "DF_PCHI", "DF for Chi-Square"),
-      c("p_pchi", "P_PCHI", "P-value for Chi-Square")
-    ),
-    lrchi = list(
-      c("lrchi", "_LRCHI_", "Likelihood Ratio Chi-Square"),
-      c("df_lrchi", "DF_LRCHI", "DF for Likelihood Ratio Chi-Square"),
-      c("p_lrchi", "P_LRCHI", "P-value for Likelihood Ratio Chi-Square")
-    ),
-    ajchi = list(
-      c("ajchi", "_AJCHI_", "Continuity Adj. Chi-Square"),
-      c("df_ajchi", "DF_AJCHI", "DF for Continuity Adj. Chi-Square"),
-      c("p_ajchi", "P_AJCHI", "P-value for Continuity Adj. Chi-Square")
-    ),
-    mhchi = list(
-      c("mhchi", "_MHCHI_", "Mantel-Haenszel Chi-Square"),
-      c("df_mhchi", "DF_MHCHI", "DF for Mantel-Haenszel Chi-Square"),
-      c("p_mhchi", "P_MHCHI", "P-value for Mantel-Haenszel Chi-Square")
-    ),
-    phi = list(c("phi", "_PHI_", "Phi Coefficient")),
-    contgy = list(c("contgy", "_CONTGY_", "Contingency Coefficient")),
-    cramv = list(c("cramv", "_CRAMV_", "Cramer's V")),
-    cmhcor = list(
-      c("cmhcor", "_CMHCOR_", "CMH Nonzero Correlation"),
-      c("df_cmhcor", "DF_CMHCOR", "DF for CMH Nonzero Correlation"),
-      c("p_cmhcor", "P_CMHCOR", "P-value for CMH Nonzero Correlation")
-    ),
-    cmhrms = list(
-      c("cmhrms", "_CMHRMS_", "CMH Row Mean Scores Differ"),
-      c("df_cmhrms", "DF_CMHRMS", "DF for CMH Row Mean Scores Differ"),
-      c("p_cmhrms", "P_CMHRMS", "P-value for CMH Row Mean Scores Differ")
-    ),
-    cmhga = list(
-      c("cmhga", "_CMHGA_", "CMH General Association"),
-      c("df_cmhga", "DF_CMHGA", "DF for CMH General Association"),
-      c("p_cmhga", "P_CMHGA", "P-value for CMH General Association")
-    )
-  )
-  exp <- vctrs::list_unchop(
-    lapply(kws, function(k) {
-      switch(
-        k,
-        chisq = c("pchi", "lrchi", "ajchi", "mhchi", "phi", "contgy", "cramv"),
-        cmh = c("cmhcor", "cmhrms", "cmhga"),
-        cmh1 = "cmhcor",
-        cmh2 = c("cmhcor", "cmhrms"),
-        binomial = abort_unsupported(
-          "PROC FREQ OUTPUT BINOMIAL (output variable layout not supported)"
-        ),
-        k
-      )
-    }),
-    ptype = character(),
-    name_spec = rlang::zap()
-  )
-  exp <- unique(exp)
+  exp <- freq_output_stats(sp$output$kws)
   if (length(rows) > 1 && length(sp$by) == 0) {
     abort_unsupported("OUTPUT statement with more than one table request")
   }
-  info <- sp$info
-  cols <- lapply(sp$by, function(v) freq_col_of(v, info))
-  stat_cols <- list()
-  for (e in exp) {
-    if (e == "ajchi" && all(vapply(rows, function(r) is.null(r$ajchi), TRUE))) {
-      next
-    }
-    for (m in map[[e]]) {
-      stat_cols <- c(
-        stat_cols,
-        list(list(
-          name = tolower(m[2]),
-          disp = m[2],
-          char = FALSE,
-          len = 8L,
-          label = m[3],
-          key = m[1]
-        ))
-      )
-    }
-  }
-  cols <- c(cols, stat_cols)
+  ajchi <- !all(vapply(rows, function(r) is.null(r$ajchi), TRUE))
+  # the variables of the plan (proc_plan(), proc_freq_ir.R)
+  cols <- freq_output_cols(sp, exp, ajchi)
   data <- lapply(cols, function(c) {
     if (!is.null(c$key)) {
       return(vapply(rows, function(r) vctrs::vec_cast(r[[c$key]] %||% NA_real_, double()), 1))

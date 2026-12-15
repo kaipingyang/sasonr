@@ -91,7 +91,7 @@ proc_registry <- list(
   ),
   # the procedure title is part of the listing of the tables (freq_listing_tables())
   freq = list(
-    compute = function(d, spec, settings) freq_compute(d, spec),
+    compute = function(d, spec, settings) proc_execute(freq_ir_of(spec), d),
     templates = c(Freq = "base.freq.lines"),
     listing = function(tables, settings) freq_listing_tables(tables, settings$center),
     form = list(
