@@ -96,3 +96,103 @@ test_that("sas_translate() does not page the log", {
   )
   expect_no_error(sas_script(sas_translate(code)))
 })
+
+test_that("a `.sas_src` with macro references and no `macro = TRUE` fails loud", {
+  one <- \(work) {
+    work$a <- data.frame(x = 1)
+  }
+  shapes <- c(
+    "data a; array a[2] _temporary_ (&n1 1); x = a[1]; run;",
+    "data a; x = 86; y = x in (&n1 2); run;",
+    "data a; x = &n1; run;",
+    "data a; x = %f(1); run;"
+  )
+  for (defined in c(TRUE, FALSE)) {
+    for (txt in shapes) {
+      s <- sas_session()
+      if (defined) {
+        s |> sas_deferred(.sas_src = sas_src(1L, "%let n1 = 86;"))
+      }
+      expect_error(
+        s |> sas_data_step("a", one, .sas_src = sas_src(2L, txt)),
+        "macro = TRUE",
+        class = "sasonr_error"
+      )
+      expect_null(sas_work(s)$a)
+    }
+  }
+  # a double-quoted string: a reference to a macro variable of the session
+  s <- sas_session()
+  s |> sas_deferred(.sas_src = sas_src(1L, "%let n1 = 86;"))
+  expect_error(
+    s |> sas_data_step("a", one, .sas_src = sas_src(2L, "data a; x = \"N=&n1\"; run;")),
+    "&n1",
+    class = "sasonr_error"
+  )
+  # the procedure form (SET) and a PROC step
+  s <- sas_session()
+  s |> sas_data_step("a", one, .sas_src = sas_src(1L, "data a; x = 1; run;"))
+  expect_error(
+    s |>
+      sas_data_step(
+        "b",
+        \(df) df,
+        set = "a",
+        .sas_src = sas_src(2L, "data b; set a; y = x in (&n1 2); run;")
+      ),
+    "macro = TRUE",
+    class = "sasonr_error"
+  )
+  expect_error(
+    s |>
+      sas_proc_sort(
+        data = "a",
+        out = "c",
+        by = x,
+        .sas_src = sas_src(3L, "proc sort data=a out=c&n1; by x; run;")
+      ),
+    "macro = TRUE",
+    class = "sasonr_error"
+  )
+})
+
+test_that("text after resolution with & or % in it still runs without `macro = TRUE`", {
+  # unresolved references in strings, single quotes, comments: what the
+  # script of such a program writes
+  s <- sas_session()
+  s |>
+    sas_data_step(
+      "a",
+      \(work) {
+        work$a <- data.frame(x = "R&D", y = "&n1", z = "%f")
+      },
+      .sas_src = sas_src(1L, "data a; /* &c */ x = \"R&D\"; y = '&n1'; z = \"%f\"; run;")
+    ) |>
+    suppressWarnings()
+  expect_identical(sas_work(s)$a$x, "R&D")
+  # macro = TRUE with the value defined runs the function
+  s <- sas_session()
+  s |> sas_deferred(.sas_src = sas_src(1L, "%let n1 = 86;"))
+  s |>
+    sas_data_step(
+      "a",
+      \(work) {
+        work$a <- data.frame(x = 86)
+      },
+      .sas_src = sas_src(2L, "data a; array a[2] _temporary_ (&n1 1); x = a[1]; run;", macro = TRUE)
+    )
+  expect_identical(nrow(sas_work(s)$a), 1L)
+})
+
+test_that("scripts of programs with unresolved references and %NRSTR values run", {
+  for (code in c(
+    "data a; x = \"R&D\"; run;",
+    "data a; x = '&n1'; run;",
+    "%let m = %nrstr(&n1); data a; x = \"&m\"; run;"
+  )) {
+    tr <- suppressWarnings(sas_translate(code))
+    ref <- suppressWarnings(sas_run(code))$work
+    w <- suppressWarnings(rtv_run_script(tr))
+    expect_identical(w[names(ref)], ref)
+  }
+})

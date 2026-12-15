@@ -181,3 +181,55 @@ sas_src_resolved <- function(session, src) {
   src$text <- mq_unmask(sink_text(sink))
   src
 }
+
+# A `.sas_src` without `macro = TRUE` is the text after macro resolution: a
+# macro reference or call left in it outside quoted strings (and, in a
+# double-quoted string, a reference to a macro variable or a call of a macro
+# the session defines, which the macro processor would resolve) says the text
+# needs `macro = TRUE`.  Without this check the step would run the unresolved
+# text: a syntax ERROR, syntax-check mode and an empty output data set, while
+# the function of the step is never used.  A text the lexer rejects is left to
+# the step's own messages; sas_step_error() is not checked (its text errors).
+sas_src_check_unresolved <- function(session, src) {
+  if (is.null(src) || isTRUE(src$macro) || !grepl("[&%]", src$text)) {
+    return(invisible())
+  }
+  toks <- tryCatch(lex_tokens(src$text), error = function(e) NULL)
+  if (is.null(toks)) {
+    return(invisible())
+  }
+  bad <- toks$value[toks$type %in% c("macro_var", "macro")]
+  quoted <- toks$value[toks$type == "str_macro"]
+  if (length(quoted)) {
+    ms <- session$macro
+    refs <- unlist(regmatches(quoted, gregexpr("&+[A-Za-z_][A-Za-z0-9_]*", quoted)))
+    known <- vapply(
+      sub("^&+", "", refs),
+      function(nm) !is.null(mv_find(ms, tolower(nm))),
+      logical(1)
+    )
+    calls <- unlist(regmatches(quoted, gregexpr("%[A-Za-z_][A-Za-z0-9_]*", quoted)))
+    defined <- vapply(
+      sub("^%", "", calls),
+      function(nm) !is.null(ms$macros[[tolower(nm)]]),
+      logical(1)
+    )
+    bad <- c(bad, refs[known], calls[defined])
+  }
+  if (!length(bad)) {
+    return(invisible())
+  }
+  rlang::abort(
+    c(
+      paste0(
+        "The SAS text of `.sas_src` (line ",
+        src$lines[1],
+        ") holds the unresolved macro reference ",
+        paste(unique(bad), collapse = ", "),
+        "."
+      ),
+      i = "Use `sas_src(..., macro = TRUE)` when the macro processor resolves the text when the step runs."
+    ),
+    class = "sasonr_error"
+  )
+}

@@ -489,6 +489,7 @@ ds_form_plan <- function(session, data, fn, .sas_src, set, merge, by, end, dow) 
       class = "sasonr_error"
     )
   }
+  sas_src_check_unresolved(session, .sas_src)
   spec <- ds_form_spec(session, data, fn, .sas_src, set, merge, by, end, dow)
   code <- list(rlang::call2(ds_form_exec, quote(work), quote(.symtab), spec))
   if (spec$src) {

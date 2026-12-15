@@ -1428,6 +1428,9 @@ script_submit <- function(
   if (!rlang::is_string(text)) {
     rlang::abort("The SAS text must be a single string.", class = "sasonr_error")
   }
+  if (!macro && is.null(expect_error)) {
+    sas_src_check_unresolved(session, src)
+  }
   line <- vctrs::vec_cast(line, integer())
   session_enter(session)
   on.exit(session_leave(session), add = TRUE)
@@ -1821,6 +1824,7 @@ proc_verb_run <- function(name, session, opts, stmts, .sas_src) {
 # a procedure form (sas_proc_step()), which then computes the step.
 proc_step_submit <- function(name, session, step, .sas_src, form_call = NULL) {
   line <- if (is.null(.sas_src)) 1L else .sas_src$lines[1]
+  sas_src_check_unresolved(session, .sas_src)
   step$span <- proc_text_span(line)
   text <- if (is.null(.sas_src)) proc_step_text(step) else .sas_src$text
   if (!is.null(.sas_src)) {
