@@ -1,5 +1,20 @@
 # sasonr (development version)
 
+* `sas_translate()` translates more of a program before it runs:
+  * A table made by `PROC SQL` `CREATE TABLE ... AS` gets its variables,
+    types, lengths, formats and labels from the query, so the steps that
+    read it are translated. The layout of a member of a permanent library
+    that the query reads comes from the header of its file. A character
+    column whose length `PROC SQL` takes from the values has no layout
+    before the run: only the steps that read it stay SAS text.
+  * A macro variable set by `SELECT ... INTO :` keeps only the steps whose
+    text reads it as SAS text (run by `sas_deferred()`); the steps after
+    them are translated. A `%IF` or `%DO` that reads it keeps the rest of
+    the program as SAS text, as before.
+  * When the program runs, a table made by `CREATE TABLE ... AS` is checked
+    against the layout planned from its query; a difference stops with an
+    internal error.
+
 ## sasonr 0.1.1.9042
 
 Internal changes only.
