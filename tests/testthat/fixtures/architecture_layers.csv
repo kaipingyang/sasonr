@@ -46,6 +46,7 @@ rounding.R,fn
 stats_exact.R,fn
 sort_heap.R,values
 operators.R,values
+layout.R,values
 fn_policy.R,fn
 fn_sink.R,fn
 fn_table.R,fn
@@ -57,6 +58,7 @@ macro.R,macro
 macro_eval.R,macro
 macro_funcs.R,macro
 macro_quote.R,macro
+macro_sink.R,macro
 macro_stmt.R,macro
 ast_print.R,parse
 parse_expr.R,parse
@@ -96,6 +98,7 @@ proc_compare.R,engine
 proc_freq.R,engine
 proc_means.R,engine
 proc_means_grouped.R,engine
+proc_means_ir.R,engine
 proc_print.R,engine
 proc_print_form.R,engine
 proc_print_layout.R,engine
@@ -163,3 +166,4 @@ proc_copy.R,engine
 mv_zone.R,analyze
 codegen_mvz.R,codegen
 mv_zone_rt.R,values
+step_commit.R,engine

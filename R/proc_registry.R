@@ -63,7 +63,7 @@ proc_registry <- list(
     listing = function(tables, settings) compare_render(tables[[1L]], settings$linesize)
   ),
   means = list(
-    compute = function(d, spec, settings) means_compute(d, spec),
+    compute = function(d, spec, settings) proc_execute(means_ir_of(spec), d),
     templates = c(Summary = "base.summary"),
     ods_output = function(tables, spec, line) means_ods_output(tables, spec, line),
     ods_match_all = function(tables, spec, line) means_ods_match_all(tables, spec, line),

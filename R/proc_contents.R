@@ -627,7 +627,7 @@ sas_contents_options <- function(
 #' of their own. PROC CONTENTS has no statements.
 #'
 #' A data frame is described as the data set `WORK.<name>`, `<name>` the name
-#' of the variable it is given as (`DATA` when that is not a SAS name):
+#' of the variable it is given as (`DATA` when that is not a sasonr name):
 #'
 #' * each column is a variable, in the order of the columns (the creation
 #'   order); character columns have type `Char`, the others `Num` (Date,

@@ -19,7 +19,7 @@ A vector with one result per element (arguments are recycled), as the SAS functi
 SAS date from month, day and year. See the \href{https://documentation.sas.com/doc/en/lefunctionsref/9.4/titlepage.htm}{SAS documentation} (Functions and CALL Routines).
 }
 \section{Differences from R}{
- SAS dates count days and SAS datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
+ sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
 }
 
 \examples{

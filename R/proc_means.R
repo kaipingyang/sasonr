@@ -471,17 +471,13 @@ parse_means_output <- function(p) {
 means_form_outputs <- function(spec) {
   outputs <- spec$outputs
   outs <- vapply(outputs, `[[`, "", "name")
-  # with the KEEP=/DROP=/RENAME= of each OUTPUT data set applied, so that a
-  # translation without a run (sas_translate(), sas_script()) gives the
-  # following steps the variables the data set will have
-  static_meta <- lapply(outputs, function(x) {
-    m <- means_out_layout(spec, x)$meta
-    if (length(x$ds_opts) == 0) {
-      return(m)
-    }
-    d0 <- tibble::as_tibble(stats::setNames(rep(list(logical()), length(m$vars)), m$vars))
-    proc_out_options(d0, m, x$ds_opts, x$line, x$name, warned = TRUE)$meta
-  })
+  # the layouts proc_plan() gives (KEEP=/DROP=/RENAME= of each OUTPUT data set
+  # applied), so that a translation without a run (sas_translate(),
+  # sas_script()) gives the following steps the variables the data set
+  # will have
+  ir <- means_ir_of(spec)
+  lay <- proc_plan(ir, layout_of_info(spec$info))
+  static_meta <- lapply(seq_along(outputs), function(k) layout_meta(lay[[k]]))
   names(static_meta) <- outs
   # the WARNINGs of KEEP=/DROP=/RENAME= on the OUTPUT data sets
   warns <- vctrs::list_unchop(
@@ -733,6 +729,9 @@ means_step_spec <- function(step, meta, last) {
     outputs = outputs
   )
   means_stat_gate(spec, step$line)
+  # (the IR the spec declares: validated here for both the SAS step and the
+  # R call)
+  means_ir_of(spec)
   list(spec = spec, inp = inp, warnings = o$warnings)
 }
 
@@ -1339,9 +1338,25 @@ means_id_value <- function(x, idmin) {
   if (idmin) min(v) else max(v)
 }
 
-# Column layout (names + metadata) of one OUTPUT data set.
+# Column layout (names + metadata) of one OUTPUT data set: the plan of the
+# data set (proc_plan(), means_out_data() fills it).
 means_out_layout <- function(sp, o) {
   info <- sp$info
+  # KEEPLEN keeps the length of an analysis variable for its statistics: a
+  # length below 8 would store shortened values (not supported)
+  if (isTRUE(o$opts$keeplen)) {
+    short <- Filter(function(v) !isTRUE(info[[v]]$char) && (info[[v]]$len %||% 8L) < 8L, sp$vars)
+    if (length(short)) {
+      abort_unsupported(
+        paste0(
+          "OUTPUT KEEPLEN with an analysis variable of length below 8 (",
+          toupper(short[1]),
+          ")"
+        ),
+        o$line
+      )
+    }
+  }
   col_of <- function(v) {
     i <- info[[v]]
     list(
