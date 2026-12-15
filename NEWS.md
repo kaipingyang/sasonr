@@ -1,5 +1,14 @@
 # sasonr (development version)
 
+* Performance: writing a member of a permanent library to its `.sas7bdat`
+  file trims the trailing blanks of each distinct character value once,
+  and reading one pads each distinct value once. A clinical program that
+  writes a large data set through `LIBNAME` runs about 2 seconds faster.
+* Performance: in `PROC SQL`, a `WHERE` condition on one table of an inner
+  join now also filters the table that is not read row by row, before the
+  join. A join that is the operand of the next join is computed once. The
+  rows and their order do not change.
+
 * Error handling: a step that reads a data set that does not exist now
   stops with an ERROR, instead of failing as unsupported. The program goes
   on.
