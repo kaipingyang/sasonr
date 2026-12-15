@@ -229,6 +229,38 @@ test_that("a WHERE condition of one table filters it below the join, rows in the
   expect_true(any(startsWith(sqls, "CREATE TEMP TABLE")))
 })
 
+test_that("a WHERE condition of the hashed table filters it, rows in the same order", {
+  sqls <- character()
+  get <- sqt_get
+  local_mocked_bindings(sqt_get = function(eng, sql, line = NULL) {
+    sqls <<- c(sqls, sql)
+    get(eng, sql, line)
+  })
+  work <- list(
+    a = tibble::tibble(id = c(5, 3, 8, 1, 9, 2, 11:40), x = id * 10),
+    b = tibble::tibble(id = c(3, 9, 3, 3), z = c(1, 2, 3, 4))
+  )
+  # (b is hashed; its first match of id 3 (z = 1) is filtered out: the other
+  # matches keep the order they have after the first match)
+  q <- function(w) {
+    sas_run(
+      paste0(
+        "proc sql; create table t as select a.id, z from a inner join b on a.id = b.id ",
+        w,
+        "; quit;"
+      ),
+      work = work
+    )$work$t
+  }
+  pushed <- q("where z > 1")
+  expect_true(any(grepl("_hf0", sqls, fixed = TRUE)))
+  sqls <- character()
+  kept <- q("where z > 1 or x < 0")
+  expect_false(any(grepl("_hf0", sqls, fixed = TRUE)))
+  expect_identical(pushed, kept)
+  expect_equal(pushed$z, c(4, 3, 2))
+})
+
 test_that("statements, items, nesting, conjuncts, IN lists and columns cost linear time", {
   skip_if_not_perf()
   stm <- function(n) {

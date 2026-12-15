@@ -1550,6 +1550,11 @@ sqt_from <- function(q, eng, outer, line) {
     # (a table of an inner join of two tables: filtered by sqt_join(), on
     # the side its order allows)
     l <- tree_rel(t$lhs, ok && keyed && !(type == "inner" && lleaf))
+    # (a join that is the operand of the next join is computed once: the
+    # next join reads it for its size, its key ranks and its rows)
+    if (!lleaf) {
+      l <- sqt_materialise(eng, l, line)
+    }
     r <- tree_rel(t$rhs, FALSE)
     if (!is.null(t$rhs$join)) {
       abort_unsupported("a PROC SQL join whose right operand is a join", line)
@@ -1914,19 +1919,43 @@ sqt_join <- function(eng, l, r, type, conds, refs, outer, line, push = NULL) {
       h <- if (st$probe == "l") "_rr" else "_l"
       # (the WHERE conditions of the table read row by row filter it before
       # the join: its rows keep their numbers, the rows left keep their
-      # order; not the hashed table, whose first match `_hf` would change)
+      # order)
       if (st$probe == "l" && length(push$l)) {
         ltxt <- paste0("(", sqt_push_rel(l, push$l)$sql, ") _l")
       } else if (st$probe == "r" && length(push$r)) {
         rtxt <- paste0("(", sqt_push_rel(r, push$r)$sql, ") _rr")
       }
+      # (the hashed table's WHERE conditions filter it too: its first match
+      # `_hf` is taken first, over all its rows of the same key value -- the
+      # rows a probe row matches are those whose key encodes equal
+      # (sqt_key_enc()) -- so the rows left keep their order)
+      hpush <- if (st$probe == "l") push$r else push$l
+      hf <- sprintf("min(%s._r) OVER (PARTITION BY %s._r)", h, p)
+      if (length(hpush)) {
+        hrel <- if (st$probe == "l") r else l
+        enc <- unlist(lapply(keys, function(k) {
+          sqt_key_enc(if (st$probe == "l") k$xr else k$xl)
+        }))
+        htxt <- sprintf(
+          "(SELECT * FROM (SELECT *, min(_r) OVER (PARTITION BY %s) AS _hf0 FROM (%s) _h0) _pw WHERE %s) %s",
+          paste(enc, collapse = ", "),
+          hrel$sql,
+          paste(hpush, collapse = " AND "),
+          h
+        )
+        if (st$probe == "l") {
+          rtxt <- htxt
+        } else {
+          ltxt <- htxt
+        }
+        hf <- paste0(h, "._hf0")
+      }
       inner <- sprintf(
-        "SELECT %s, %s._r AS _pr, %s._r AS _hr, min(%s._r) OVER (PARTITION BY %s._r) AS _hf FROM %s JOIN %s ON %s",
+        "SELECT %s, %s._r AS _pr, %s._r AS _hr, %s AS _hf FROM %s JOIN %s ON %s",
         sel,
         p,
         h,
-        h,
-        p,
+        hf,
         ltxt,
         rtxt,
         paste(key_eq, collapse = " AND ")
