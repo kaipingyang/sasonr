@@ -4,7 +4,7 @@
 \alias{sas_rt_hash_num_items}
 \title{The number of entries of a hash object (NUM_ITEMS)}
 \usage{
-sas_rt_hash_num_items(h)
+sas_rt_hash_num_items(h, .at = NULL)
 }
 \description{
 The number of entries of a hash object (NUM_ITEMS)
