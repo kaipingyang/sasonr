@@ -17,7 +17,7 @@
 #' session is garbage collected).
 #'
 #' @param work Named list of data frames to load into `WORK`.
-#' @param log `"sas"` (the default): the session writes the SAS log; `"none"`:
+#' @param log `"sas"` (the default): the session writes the log; `"none"`:
 #'   its steps write no log NOTEs and the log has no page headers (the script
 #'   form `sas_script(x, log = "none")`). The data are the same.
 #' @return A `SasSession` object (R6).

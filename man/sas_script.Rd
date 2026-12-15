@@ -13,7 +13,7 @@ sas_script(x, log = c("sas", "none"), tidy)
 \item{log}{\code{"sas"} (the default) or \code{"none"}; see Details.}
 
 \item{tidy}{Removed: there is one code form; use \code{log = "none"} for a
-script without the SAS log.}
+script without log NOTEs and page headers.}
 }
 \value{
 A \code{sasonr_script}: a list of step nodes, each with \code{verb}, \code{lang}
@@ -59,7 +59,7 @@ comment above it names the macro call (\verb{# macro call, SAS line 12: \%derive
 depends on run-time values stay SAS text.
 
 \code{log} chooses what the script writes besides the data: \code{"sas"} (the
-default) the SAS log, as \code{\link[=sas_run]{sas_run()}} writes it; \code{"none"} the same code in
+default) the log, as \code{\link[=sas_run]{sas_run()}} writes it; \code{"none"} the same code in
 a session without the log NOTEs of the steps and without page headers
 (\code{sas_session(log = "none")}). The data sets are the same in both.
 }

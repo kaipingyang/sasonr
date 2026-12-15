@@ -9,7 +9,7 @@ sas_session(work = list(), log = c("sas", "none"))
 \arguments{
 \item{work}{Named list of data frames to load into \code{WORK}.}
 
-\item{log}{\code{"sas"} (the default): the session writes the SAS log; \code{"none"}:
+\item{log}{\code{"sas"} (the default): the session writes the log; \code{"none"}:
 its steps write no log NOTEs and the log has no page headers (the script
 form \code{sas_script(x, log = "none")}). The data are the same.}
 }

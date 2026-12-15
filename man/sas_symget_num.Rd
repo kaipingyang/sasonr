@@ -35,15 +35,15 @@ number of constants stops with an "unsupported" error.
 }
 \examples{
 s <- sas_session()
-s |> sas_deferred(.sas_src = sas_src(1L, "\%let bign = 86 84;"))
+s |> sas_deferred(.sas_src = sas_src(1L, "\%let bign = 86, 84;"))
 s |>
   sas_data_step(
     "a",
     \(work) {
       work$a <- data.frame(x = sas_symget_num("bign"))
     },
-    .sas_src = sas_src(2L, "data a; run;")
+    .sas_src = sas_src(2L, "data a; do x = &bign; output; end; run;", macro = TRUE)
   )
-sas_work(s)$a
+sas_work(s)$a$x
 # 86 84
 }

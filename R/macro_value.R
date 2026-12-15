@@ -27,16 +27,16 @@
 #' @return A double vector.
 #' @examples
 #' s <- sas_session()
-#' s |> sas_deferred(.sas_src = sas_src(1L, "%let bign = 86 84;"))
+#' s |> sas_deferred(.sas_src = sas_src(1L, "%let bign = 86, 84;"))
 #' s |>
 #'   sas_data_step(
 #'     "a",
 #'     \(work) {
 #'       work$a <- data.frame(x = sas_symget_num("bign"))
 #'     },
-#'     .sas_src = sas_src(2L, "data a; run;")
+#'     .sas_src = sas_src(2L, "data a; do x = &bign; output; end; run;", macro = TRUE)
 #'   )
-#' sas_work(s)$a
+#' sas_work(s)$a$x
 #' # 86 84
 #' @export
 sas_symget_num <- function(name, n = NULL) {
@@ -116,9 +116,9 @@ sas_symget_num <- function(name, n = NULL) {
 #'     \(work) {
 #'       work$a <- data.frame(label = paste0("Placebo (N=", sas_symget("n1"), ")"))
 #'     },
-#'     .sas_src = sas_src(2L, "data a; run;")
+#'     .sas_src = sas_src(2L, "data a; label = \"Placebo (N=&n1)\"; run;", macro = TRUE)
 #'   )
-#' sas_work(s)$a
+#' sas_work(s)$a$label
 #' # Placebo (N=86)
 #' @export
 sas_symget <- function(name) {

@@ -1288,7 +1288,7 @@ r_raw <- function(x) {
 #' depends on run-time values stay SAS text.
 #'
 #' `log` chooses what the script writes besides the data: `"sas"` (the
-#' default) the SAS log, as [sas_run()] writes it; `"none"` the same code in
+#' default) the log, as [sas_run()] writes it; `"none"` the same code in
 #' a session without the log NOTEs of the steps and without page headers
 #' (`sas_session(log = "none")`). The data sets are the same in both.
 #'
@@ -1296,7 +1296,7 @@ r_raw <- function(x) {
 #'   ([sas_run()]).
 #' @param log `"sas"` (the default) or `"none"`; see Details.
 #' @param tidy Removed: there is one code form; use `log = "none"` for a
-#'   script without the SAS log.
+#'   script without log NOTEs and page headers.
 #' @return A `sasonr_script`: a list of step nodes, each with `verb`, `lang`
 #'   (the call that runs the step), `text` (its R text), `sas` (the SAS text),
 #'   `sas_lines` (its SAS lines), `macro_stack` (empty list), `include` (NULL),

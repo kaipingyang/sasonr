@@ -10,7 +10,7 @@
     column whose length `PROC SQL` takes from the values has no layout
     before the run: only the steps that read it stay SAS text.
   * A macro variable set by `SELECT ... INTO :` keeps only the steps whose
-    text reads it as SAS text (run by `sas_deferred()`); the steps after
+    text reads it as SAS text, in a `sas_deferred()` call; the steps after
     them are translated. A `%IF` or `%DO` that reads it keeps the rest of
     the program as SAS text, as before.
   * When the program runs, a table made by `CREATE TABLE ... AS` is checked

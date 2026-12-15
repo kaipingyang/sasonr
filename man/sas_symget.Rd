@@ -37,8 +37,8 @@ s |>
     \(work) {
       work$a <- data.frame(label = paste0("Placebo (N=", sas_symget("n1"), ")"))
     },
-    .sas_src = sas_src(2L, "data a; run;")
+    .sas_src = sas_src(2L, "data a; label = \"Placebo (N=&n1)\"; run;", macro = TRUE)
   )
-sas_work(s)$a
+sas_work(s)$a$label
 # Placebo (N=86)
 }
