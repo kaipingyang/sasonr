@@ -7,3 +7,8 @@ Name: Submit SAS selection
 Description: Submit the selected SAS code, or the line of the cursor, to the session sasonr_session.
 Binding: sasonr_addin_run_selection
 Interactive: false
+
+Name: Manage WORK data
+Description: Add, replace or remove the WORK data sets of the session sasonr_session.
+Binding: sasonr_addin_work
+Interactive: true

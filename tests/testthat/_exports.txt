@@ -213,6 +213,7 @@ internal sas_rt_put_keep
 internal sas_rt_put_new
 internal sasonr_addin_run_file
 internal sasonr_addin_run_selection
+internal sasonr_addin_work
 public sas_lex
 public sas_listing
 public sas_html

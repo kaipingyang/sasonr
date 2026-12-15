@@ -823,6 +823,7 @@ err_recover_step <- function(eng, text, e = NULL) {
   }
   list(
     kind = "data",
+    step = step,
     outputs = meta,
     syntax_check = TRUE,
     conversion_notes = attr(meta, "conversion_notes"),
@@ -935,6 +936,13 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
   # step (the blank line after a numbered ERROR depends on the procedure)
   if (identical(rec$kind, "proc") && is.null(eng$cur_step)) {
     log_step_start(eng, log_step_label(rec$step), rec$step$line, rec$step$line)
+  }
+  # a DATA step whose text does not parse is a step of the log too (its
+  # timing block follows its lines, log_paging.R); the step parsed again from
+  # the chunk text numbers its lines from 1
+  if (identical(rec$kind, "data") && !is.null(rec$step) && is.null(eng$cur_step)) {
+    line <- rec$step$line + (eng$chunk_line %||% 1L) - 1L
+    log_step_start(eng, "DATA step", line, line)
   }
   eng$status <- "error"
   eng$errors <- c(eng$errors, conditionMessage(e))

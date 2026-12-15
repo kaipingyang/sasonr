@@ -28,9 +28,11 @@
 // appended before each callback and at the end of the walk. Nodes are copied
 // only where a field changes; a node whose children did not change is
 // returned as it is (identical() to what the R walker built).
+#include <algorithm>
 #include <cpp11.hpp>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -272,6 +274,42 @@ struct Walker {
       Rf_defineVar(sym_uses, append(old, pend_uses), st);
       pend_uses.clear();
     }
+  }
+
+  // the length of st$order with the pending names
+  size_t order_len() {
+    SEXP o = get(sym_order);
+    size_t n = TYPEOF(o) == STRSXP ? static_cast<size_t>(Rf_xlength(o)) : 0;
+    return n + pend_order.size();
+  }
+
+  // moves the name `ch` registered at or after position `at` of the order
+  // (st$order, then the pending names) to position `at`
+  void order_move(SEXP ch, size_t at) {
+    SEXP o = get(sym_order);
+    size_t nf = TYPEOF(o) == STRSXP ? static_cast<size_t>(Rf_xlength(o)) : 0;
+    if (at >= nf) {
+      size_t a = at - nf;
+      for (size_t k = a; k < pend_order.size(); ++k) {
+        if (pend_order[k] != ch) continue;
+        for (; k > a; --k) pend_order[k] = pend_order[k - 1];
+        pend_order[a] = ch;
+        return;
+      }
+      return;
+    }
+    // registered in R during the walk (rare): rewrite st$order
+    flush();
+    o = get(sym_order);
+    R_xlen_t n = Rf_xlength(o);
+    R_xlen_t k = static_cast<R_xlen_t>(at);
+    while (k < n && STRING_ELT(o, k) != ch) ++k;
+    if (k >= n || k == static_cast<R_xlen_t>(at)) return;
+    SEXP y = PROTECT(Rf_duplicate(o));
+    for (; k > static_cast<R_xlen_t>(at); --k) SET_STRING_ELT(y, k, STRING_ELT(o, k - 1));
+    SET_STRING_ELT(y, at, ch);
+    Rf_defineVar(sym_order, y, st);
+    UNPROTECT(1);
   }
 
   // f(args...) in R; through an_at() when `scope` (a SAS line) is set
@@ -712,11 +750,115 @@ struct Walker {
 
   // an_expr(): the whole expression
   SEXP walk_expr(SEXP e, SEXP scope) {
+    size_t n0 = order_len();
     std::vector<Frame> fs;
     bool opened;
     SEXP r = step_expr(e, fs, opened, scope);
-    if (!opened) return r;
-    return run(fs, 0);
+    if (opened) r = run(fs, 0);
+    if (order_len() > n0 + 1) order_expr(e, n0);
+    return r;
+  }
+
+  // The variables of an expression in the order compilation adds them to the
+  // PDV: the operands of an operator that are themselves expressions first
+  // (left, then right), then its operands that are plain variables, the right
+  // one first for arithmetic, logical and concatenation operators, the left
+  // one first for comparisons; arguments of functions, subscripts and other
+  // nodes from left to right.  An explicit stack (expressions can be deep).
+  void expr_vars(SEXP e, std::vector<SEXP>& out) {
+    struct It {
+      SEXP x;
+      bool post;
+    };
+    std::vector<It> stack{{e, false}};
+    auto is_var = [](SEXP x) { return is_list(x) && str_is(dollar(x, "node"), "var"); };
+    auto var_ch = [](SEXP x) {
+      SEXP nm = dollar(x, "name");
+      return TYPEOF(nm) == STRSXP && Rf_xlength(nm) == 1 ? STRING_ELT(nm, 0) : R_NilValue;
+    };
+    while (!stack.empty()) {
+      It it = stack.back();
+      stack.pop_back();
+      SEXP x = it.x;
+      if (!is_list(x)) continue;
+      const char* node = str1(dollar(x, "node"));
+      if (!node) {
+        // a list of expressions (arguments, subscripts)
+        std::vector<SEXP> k = elems(x);
+        for (size_t i = k.size(); i-- > 0;) stack.push_back({k[i], false});
+        continue;
+      }
+      bool bin = std::strcmp(node, "binary") == 0, cmp = std::strcmp(node, "compare") == 0;
+      if (it.post) {
+        SEXP l = dollar(x, "lhs"), r = dollar(x, "rhs");
+        SEXP first = bin ? r : l, second = bin ? l : r;
+        if (is_var(first) && var_ch(first) != R_NilValue) out.push_back(var_ch(first));
+        if (is_var(second) && var_ch(second) != R_NilValue) out.push_back(var_ch(second));
+        continue;
+      }
+      if (std::strcmp(node, "var") == 0) {
+        if (var_ch(x) != R_NilValue) out.push_back(var_ch(x));
+        continue;
+      }
+      if (bin || cmp) {
+        SEXP l = dollar(x, "lhs"), r = dollar(x, "rhs");
+        stack.push_back({x, true});
+        if (!is_var(r)) stack.push_back({r, false});
+        if (!is_var(l)) stack.push_back({l, false});
+        continue;
+      }
+      std::vector<SEXP> k;
+      if (std::strcmp(node, "unary") == 0) {
+        k = {dollar(x, "arg")};
+      } else if (std::strcmp(node, "between") == 0) {
+        k = {dollar(x, "lhs"), dollar(x, "lo"), dollar(x, "hi")};
+      } else if (in_set(node, {"in", "is_missing"})) {
+        k = {dollar(x, "lhs")};
+      } else if (in_set(node, {"contains", "like"})) {
+        k = {dollar(x, "lhs"), dollar(x, "rhs")};
+      } else if (in_set(node, {"chain", "call"})) {
+        k = {dollar(x, "args")};
+      } else if (std::strcmp(node, "array_ref") == 0) {
+        k = {dollar(x, "index")};
+      }
+      for (size_t i = k.size(); i-- > 0;) stack.push_back({k[i], false});
+    }
+  }
+
+  // puts the names added to the order at or after position `n0` while the
+  // expression `e` was walked into the order of expr_vars() (names it does
+  // not list keep their places after the others)
+  void order_expr(SEXP e, size_t n0) {
+    std::vector<SEXP> seq;
+    expr_vars(e, seq);
+    std::unordered_map<SEXP, size_t> first;
+    for (size_t i = 0; i < seq.size(); ++i) first.emplace(seq[i], i);
+    auto rank = [&](SEXP ch) {
+      auto f = first.find(ch);
+      return f == first.end() ? seq.size() : f->second;
+    };
+    auto sort_seg = [&](std::vector<SEXP>& v) {
+      std::stable_sort(v.begin(), v.end(), [&](SEXP a, SEXP b) { return rank(a) < rank(b); });
+    };
+    SEXP o = get(sym_order);
+    size_t nf = TYPEOF(o) == STRSXP ? static_cast<size_t>(Rf_xlength(o)) : 0;
+    if (n0 >= nf) {
+      std::vector<SEXP> seg(pend_order.begin() + (n0 - nf), pend_order.end());
+      sort_seg(seg);
+      std::copy(seg.begin(), seg.end(), pend_order.begin() + (n0 - nf));
+      return;
+    }
+    // names registered in R during the walk: rewrite st$order
+    flush();
+    o = get(sym_order);
+    R_xlen_t n = Rf_xlength(o);
+    std::vector<SEXP> seg;
+    for (R_xlen_t i = static_cast<R_xlen_t>(n0); i < n; ++i) seg.push_back(STRING_ELT(o, i));
+    sort_seg(seg);
+    SEXP y = PROTECT(Rf_duplicate(o));
+    for (size_t i = 0; i < seg.size(); ++i) SET_STRING_ELT(y, static_cast<R_xlen_t>(n0 + i), seg[i]);
+    Rf_defineVar(sym_order, y, st);
+    UNPROTECT(1);
   }
 
   // ---- statements --------------------------------------------------------------
@@ -800,6 +942,9 @@ struct Walker {
       SEXP nm = dollar(tg, "name");
       SEXP ch = STRING_ELT(nm, 0);
       bool existed = info_get(ch) != R_NilValue;
+      // a new target joins the PDV before the variables first seen in its
+      // value (compilation reads the target first)
+      size_t n_before = existed ? 0 : order_len();
       SEXP na_t = PROTECT(Rf_ScalarString(NA_STRING));
       SEXP na_l = PROTECT(Rf_ScalarInteger(NA_INTEGER));
       SEXP num = PROTECT(Rf_mkString("num"));
@@ -812,6 +957,7 @@ struct Walker {
       }
       SEXP disp = dollar(tg, "text");
       reg_var(ch, na_t, na_l, disp == R_NilValue ? nm : disp);
+      if (!existed) order_move(ch, n_before);
       // assign_target_type(): a new variable takes the value's type; a value
       // of the other type is converted (R)
       SEXP inf = info_get(ch);

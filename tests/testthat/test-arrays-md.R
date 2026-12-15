@@ -78,3 +78,19 @@ test_that("character array elements of different lengths keep their own lengths"
     c("A", "ABCDEFGHIJKLMNOPQRST", "ABCDEFGHIJ")
   )
 })
+
+test_that("a subscript that is not a whole number is truncated toward zero", {
+  r <- sas_run(paste(
+    "data o; array x {3} x1-x3 (1 2 3); array m {2, 3} _temporary_ (11 12 13 21 22 23);",
+    "array t {-2:2} _temporary_ (-20 -10 0 10 20);",
+    "i = 2.9; a = x{i}; b = m{1.7, i}; c = m{2.2, 1.999}; d = t{-1.5}; e = t{-0.5};",
+    "x{3.5} = 30; x{1.5} = 10; run;"
+  ))
+  o <- r$work$o
+  expect_identical(c(o$a, o$b, o$c, o$d, o$e), c(2, 12, 21, -10, 0))
+  expect_identical(c(o$x1, o$x2, o$x3), c(10, 2, 30))
+  # truncated below the lower bound: out of range
+  expect_error(
+    sas_run("data o; array t {3} _temporary_ (1 2 3); v = t{0.5}; run;", on_error = "abort")
+  )
+})
