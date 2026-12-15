@@ -2,13 +2,34 @@
   Program : adae.sas
   Purpose : Adverse Events Analysis Data Set (ADAE) from the SDTM domains
             AE and EX of the CDISC pilot study (CDISCPILOT01) and ADSL.
-  Input   : WORK.AE, WORK.EX, WORK.ADSL (from adsl.sas)
-  Output  : WORK.ADAE
+  Input   : SDTM.AE, SDTM.EX, ADAM.ADSL (written by adsl.sas)
+  Output  : ADAM.ADAE
   Notes   : The derivations follow those of the ADAE reference data
             set published by pharmaverse/pharmaverseadam (data set adae,
             version 1.4.0, Apache License 2.0), which follow the ADAE
             template ad_adae.R of pharmaverse/admiral (Apache License 2.0).
 ----------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------
+  Libraries
+    SDTMDIR  folder of the SDTM data sets (read only)
+    ADAMDIR  folder the ADaM data sets are written to and read from
+  pharma/setup_data.R writes the SDTM data sets as .sas7bdat files into
+  pharma/data/sdtm. The default folders are relative to the working
+  directory, the root of the sasonr repository. To use other folders,
+  set the macro variables before the program runs (for example
+  %let sdtmdir = /study/data/sdtm; in the same session) or change the
+  defaults below.
+----------------------------------------------------------------------------*/
+%if %symexist(sdtmdir) = 0 %then %do;
+  %let sdtmdir = pharma/data/sdtm;
+%end;
+%if %symexist(adamdir) = 0 %then %do;
+  %let adamdir = pharma/data/adam;
+%end;
+
+libname sdtm "&sdtmdir" access=readonly;
+libname adam "&adamdir";
 
 /*----------------------------------------------------------------------------
   Utility macro
@@ -101,7 +122,7 @@
   Exposure start and end (a missing time is imputed with 00:00:00)
 ----------------------------------------------------------------------------*/
 data ex_ext;
-  set ex;
+  set sdtm.ex;
   %dtc2dtm(dtc=exstdtc, dtm=exstdtm)
   %dtc2dtm(dtc=exendtc, dtm=exendtm)
   format exstdtm exendtm datetime20.;
@@ -111,13 +132,13 @@ run;
 /*----------------------------------------------------------------------------
   Analysis dates, relative days, duration, severity and treatment emergence
 ----------------------------------------------------------------------------*/
-proc sort data=ae out=ae_s;
+proc sort data=sdtm.ae out=ae_s;
   by studyid usubjid aeseq;
 run;
 
 data adae1;
   merge ae_s(in=in_ae)
-        adsl(drop=brthdtc armnrs actarmud);
+        adam.adsl(drop=brthdtc armnrs actarmud);
   by studyid usubjid;
   if in_ae;
 
@@ -237,7 +258,7 @@ proc sort data=occ;
   by studyid usubjid aeseq;
 run;
 
-data adae;
+data adam.adae;
   retain studyid usubjid subjid siteid country domain rfstdtc rfendtc rfxstdtc
     rfxendtc rfpendtc scrfdt frvdt dthdtc dthady dthfl lddtheld lddthgr1 dth30fl
     dtha30fl dthdom dthb30fl region1 dmdtc dmdy age ageu agegr1 sex race racegr1

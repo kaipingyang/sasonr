@@ -15,8 +15,10 @@ writes: DATA steps, PROC SORT, MERGE with BY, PROC SQL, hash objects and
 the macro language.
 
 The folder is not part of the R package (it is listed in `.Rbuildignore`).
-No data are stored here: the input and the reference data sets are read
-from the R packages that publish them.
+No data are stored in the repository: `setup_data.R` writes the input and
+the reference data sets from the R packages that publish them as SAS data
+sets (`.sas7bdat` files), and the programs read them with LIBNAME
+statements, the way a clinical program reads the data of a study.
 
 ## Sources
 
@@ -47,18 +49,71 @@ derivation rules of the admiral templates; no admiral file is copied.
 | `adam/adsl/` | ADSL, subject level | `adsl.sas` | `compare.R` |
 | `adam/adae/` | ADAE, adverse events (reads ADSL) | `adae.sas` | `compare.R` |
 | `adam/adlb/` | ADLB, laboratory results (reads ADSL) | `adlb.sas` | `compare.R` |
-| `tfl/t_ae_soc_pt/` | Table: subjects with treatment-emergent adverse events by system organ class and preferred term | `t_ae_soc_pt.sas`, `t_ae_soc_pt_fallback.sas` | `compare.R`; the same table with tern and gtsummary: `reference_tables.R` |
+| `tfl/t_ae_soc_pt/` | Table: subjects with treatment-emergent adverse events by system organ class and preferred term | `t_ae_soc_pt.sas` | `compare.R`; the same table with tern and gtsummary: `reference_tables.R` |
 
 ## Running an example
 
-Install the packages, then run the comparison from the root of the
-repository:
+Install the packages:
 
 ```r
-install.packages(c("pharmaversesdtm", "pharmaverseadam"))
+install.packages(c("haven", "pharmaversesdtm", "pharmaverseadam"))
 # for the table examples
 install.packages(c("cards", "tidyr", "tern", "rtables", "gtsummary", "gt", "r2rtf"))
 ```
+
+### The data sets
+
+`setup_data.R` writes the data sets into `pharma/data` (the folder is
+listed in `.gitignore`):
+
+| Folder | Library in the programs | Data sets | Written by |
+|---|---|---|---|
+| `pharma/data/sdtm` | `SDTM` (read only) | `dm`, `ds`, `ex`, `ae`, `lb` from pharmaversesdtm | `setup_data.R` |
+| `pharma/data/adam` | `ADAM` | `adsl`, `adae`, `adlb` | the programs in `adam/` |
+| `pharma/data/adamref` | `ADAM` in `tfl/` (read only) | `adsl`, `adae`, `adlb` from pharmaverseadam | `setup_data.R` |
+
+Dates are written with the format `DATE9.` and datetimes with
+`DATETIME19.`; character variables keep the length of their longest
+value, and every variable keeps its label.
+
+### In the IDE
+
+1. Run the setup once, from the root of the repository:
+
+   ```r
+   source("pharma/setup_data.R")
+   pharma_setup_data()
+   ```
+
+   It prints the folder it wrote to. `pharma_setup_data("/another/folder")`
+   writes elsewhere.
+
+2. Each program starts with the folders of its libraries in macro
+   variables, with defaults relative to the working directory (the root
+   of the repository):
+
+   | Macro variable | Default | Programs |
+   |---|---|---|
+   | `SDTMDIR` | `pharma/data/sdtm` | `adam/` |
+   | `ADAMDIR` | `pharma/data/adam` | `adam/` |
+   | `ADAMREFDIR` | `pharma/data/adamref` | `tfl/` |
+
+   A default is used only when the macro variable does not exist yet. With
+   the data in another folder, submit the `%let` statements first, in the
+   same session, for example:
+
+   ```sas
+   %let sdtmdir = /another/folder/sdtm;
+   %let adamdir = /another/folder/adam;
+   ```
+
+3. Open the `.sas` file and submit it (Addins: "Submit SAS file"). Run
+   `adam/adsl/adsl.sas` before `adam/adae/adae.sas` and
+   `adam/adlb/adlb.sas`: they read `ADAM.ADSL`.
+
+### From the command line
+
+The scripts run the setup and then the programs as files, the same way:
 
 ```sh
 Rscript pharma/adam/adsl/compare.R
@@ -68,13 +123,13 @@ Rscript pharma/tfl/t_ae_soc_pt/compare.R
 Rscript pharma/tfl/t_ae_soc_pt/reference_tables.R
 ```
 
-`compare.R` reads the SDTM data sets, passes them to `sas_run()` as WORK
-data sets, and compares the resulting data set with the reference:
+`compare.R` runs the program (`adam/adae/compare.R` and
+`adam/adlb/compare.R` run `adsl.sas` first), reads the data set it wrote to
+`pharma/data/adam`, and compares it with the reference:
 
 - rows matched on the keys of the reference (`USUBJID` for ADSL;
   `STUDYID`, `USUBJID` and `AESEQ` for ADAE; `STUDYID`, `USUBJID` and
-  `ASEQ` for ADLB; `adam/adae/compare.R` and `adam/adlb/compare.R` run `adsl.sas`
-  first, in the same session);
+  `ASEQ` for ADLB);
 - column names and order;
 - for each column the type (character or numeric) and the values;
 - variable labels.
@@ -89,17 +144,13 @@ and a missing character value (`NA` in R) as a blank.
 percentage of subjects with treatment-emergent adverse events, by system
 organ class and preferred term, for each actual treatment and in total, in
 the safety population. It reads the ADSL and ADAE reference data sets of
-pharmaverseadam and uses the usual steps of a table program:
+pharmaverseadam (library `ADAM`, folder `pharma/data/adamref`) and uses the
+usual steps of a table program:
 
 - the big N of each column in macro variables, with PROC SQL `INTO`;
 - subject counts with PROC SQL (`COUNT(DISTINCT USUBJID)`) and PROC FREQ;
 - the cells as `n (xx.x)`, made wide with PROC TRANSPOSE;
 - PROC REPORT for the listing, with titles and footnotes.
-
-Some features of its PROC REPORT step do not run in sasonr yet (`FLOW`,
-`CENTER` on `DEFINE`, `COMPUTE` blocks). sasonr stops with a message that
-names the feature. `tfl/t_ae_soc_pt/compare.R` then runs `t_ae_soc_pt_fallback.sas`:
-the same table, with a PROC REPORT step written without those features.
 
 `tfl/t_ae_soc_pt/compare.R` checks the numbers only:
 

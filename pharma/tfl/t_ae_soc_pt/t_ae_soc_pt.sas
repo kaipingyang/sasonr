@@ -3,11 +3,27 @@
   Purpose : Table: subjects with treatment-emergent adverse events by
             system organ class and preferred term, by actual treatment,
             n (%), safety population.
-  Input   : WORK.ADSL, WORK.ADAE (the reference data sets adsl and adae
+  Input   : ADAM.ADSL, ADAM.ADAE (the reference data sets adsl and adae
             published by pharmaverse/pharmaverseadam, version 1.4.0,
             Apache License 2.0)
   Output  : WORK.FINAL (one row per table line), the report listing
 ----------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------
+  Library
+    ADAMREFDIR  folder of the ADaM reference data sets (read only)
+  pharma/setup_data.R writes the ADSL and ADAE reference data sets as
+  .sas7bdat files into pharma/data/adamref. The default folder is relative
+  to the working directory, the root of the sasonr repository. To use
+  another folder, set the macro variable before the program runs (for
+  example %let adamrefdir = /study/data/adam; in the same session) or
+  change the default below.
+----------------------------------------------------------------------------*/
+%if %symexist(adamrefdir) = 0 %then %do;
+  %let adamrefdir = pharma/data/adamref;
+%end;
+
+libname adam "&adamrefdir" access=readonly;
 
 options nocenter ls=132 ps=60 missing=' ';
 
@@ -24,7 +40,7 @@ footnote2 "A subject is counted once per system organ class and once per preferr
 %let ntrt = 4;
 
 data saf;
-  set adsl;
+  set adam.adsl;
   where saffl = 'Y';
   length trtn 8;
   if trt01a = 'Placebo' then trtn = 1;
@@ -50,7 +66,7 @@ quit;
 proc sql;
   create table teae as
     select distinct a.usubjid, s.trtn, a.aebodsys, a.aedecod
-      from adae as a inner join saf as s
+      from adam.adae as a inner join saf as s
         on a.usubjid = s.usubjid
       where a.trtemfl = 'Y'
       order by a.usubjid, s.trtn, a.aebodsys, a.aedecod;

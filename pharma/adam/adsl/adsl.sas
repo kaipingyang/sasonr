@@ -2,13 +2,34 @@
   Program : adsl.sas
   Purpose : Subject-Level Analysis Data Set (ADSL) from the SDTM domains
             DM, DS, EX, AE and LB of the CDISC pilot study (CDISCPILOT01).
-  Input   : WORK.DM, WORK.DS, WORK.EX, WORK.AE, WORK.LB
-  Output  : WORK.ADSL
+  Input   : SDTM.DM, SDTM.DS, SDTM.EX, SDTM.AE, SDTM.LB
+  Output  : ADAM.ADSL
   Notes   : The derivations follow those of the ADSL reference data
             set published by pharmaverse/pharmaverseadam (data set adsl,
             version 1.4.0, Apache License 2.0), which follow the ADSL
             template ad_adsl.R of pharmaverse/admiral (Apache License 2.0).
 ----------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------
+  Libraries
+    SDTMDIR  folder of the SDTM data sets (read only)
+    ADAMDIR  folder the ADaM data sets are written to and read from
+  pharma/setup_data.R writes the SDTM data sets as .sas7bdat files into
+  pharma/data/sdtm. The default folders are relative to the working
+  directory, the root of the sasonr repository. To use other folders,
+  set the macro variables before the program runs (for example
+  %let sdtmdir = /study/data/sdtm; in the same session) or change the
+  defaults below.
+----------------------------------------------------------------------------*/
+%if %symexist(sdtmdir) = 0 %then %do;
+  %let sdtmdir = pharma/data/sdtm;
+%end;
+%if %symexist(adamdir) = 0 %then %do;
+  %let adamdir = pharma/data/adam;
+%end;
+
+libname sdtm "&sdtmdir" access=readonly;
+libname adam "&adamdir";
 
 /*----------------------------------------------------------------------------
   Utility macros
@@ -80,7 +101,7 @@
   Treatment start and end (first and last exposure)
 ----------------------------------------------------------------------------*/
 data ex_ext;
-  set ex;
+  set sdtm.ex;
   length exsttmf exentmf $1;
   %dtc2dtm(dtc=exstdtc, dtm=exstdtm, tmf=exsttmf, time=FIRST)
   %dtc2dtm(dtc=exendtc, dtm=exendtm, tmf=exentmf, time=LAST)
@@ -117,7 +138,7 @@ run;
   Disposition dates and end-of-study status
 ----------------------------------------------------------------------------*/
 data ds_ext;
-  set ds;
+  set sdtm.ds;
   %dtc2dt(dtc=dsstdtc, dt=dsstdt)
   format dsstdt date9.;
 run;
@@ -157,8 +178,8 @@ run;
 ----------------------------------------------------------------------------*/
 data dth_src;
   length dthcaus $200 dthdom $2;
-  set ae(in=in_ae where=(aeout = 'FATAL'))
-      ds(in=in_ds where=(dsdecod = 'DEATH' and index(dsterm, 'DEATH DUE TO') > 0));
+  set sdtm.ae(in=in_ae where=(aeout = 'FATAL'))
+      sdtm.ds(in=in_ds where=(dsdecod = 'DEATH' and index(dsterm, 'DEATH DUE TO') > 0));
   if in_ae then do;
     dthcaus = aedecod;
     evnr = 1;
@@ -185,7 +206,7 @@ run;
 /*----------------------------------------------------------------------------
   Subject level: DM + treatment + disposition + death
 ----------------------------------------------------------------------------*/
-proc sort data=dm out=dm_s;
+proc sort data=sdtm.dm out=dm_s;
   by studyid usubjid;
 run;
 
@@ -197,9 +218,10 @@ data adsl1;
   by studyid usubjid;
   if in_dm;
 
-  /* Safety population: subjects with at least one treatment record */
+  /* Safety population: subjects with at least one treatment record (EX_EXT
+     holds every EX record) */
   if _n_ = 1 then do;
-    declare hash saf(dataset: "ex(keep=usubjid exdose extrt where=(&trtcond))");
+    declare hash saf(dataset: "ex_ext(keep=usubjid exdose extrt where=(&trtcond))");
     saf.definekey('usubjid');
     saf.definedone();
   end;
@@ -243,9 +265,9 @@ run;
   imputed with the first day/month) and the last treatment date
 ----------------------------------------------------------------------------*/
 data alive;
-  set ae(keep=studyid usubjid aestdtc rename=(aestdtc=dtc))
-      ae(keep=studyid usubjid aeendtc rename=(aeendtc=dtc))
-      lb(keep=studyid usubjid lbdtc rename=(lbdtc=dtc))
+  set sdtm.ae(keep=studyid usubjid aestdtc rename=(aestdtc=dtc))
+      sdtm.ae(keep=studyid usubjid aeendtc rename=(aeendtc=dtc))
+      sdtm.lb(keep=studyid usubjid lbdtc rename=(lbdtc=dtc))
       adsl1(keep=studyid usubjid trtedt where=(not missing(trtedt)));
   if not missing(trtedt) then alvdt = trtedt;
   else %dtc2dt(dtc=dtc, dt=alvdt, impute=FIRST)
@@ -307,7 +329,7 @@ data adsl2;
   else dthcgr1 = 'OTHER';
 run;
 
-data adsl;
+data adam.adsl;
   retain studyid usubjid subjid siteid country rfstdtc rfendtc rfxstdtc rfxendtc
     rfpendtc scrfdt frvdt dthdtc dthady dthfl lddtheld lddthgr1 dth30fl dtha30fl
     dthdom dthb30fl region1 dmdtc dmdy age ageu agegr1 sex race racegr1 ethnic

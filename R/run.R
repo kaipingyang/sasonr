@@ -1904,7 +1904,18 @@ engine_global <- function(eng, g) {
     lib_drop_members(eng$session, g$ref)
     log_emit(eng, id = "lib.assigned", ref = toupper(g$ref))
     log_emit(eng, id = "lib.engine", engine = g$engine)
-    log_emit(eng, id = "lib.path", path = g$path)
+    phys <- lib_physical_lines(g$path)
+    if (!phys$known) {
+      env_append(eng, "page_lib_unknown", g$line)
+    }
+    if (length(phys$lines) == 1L) {
+      log_emit(eng, id = "lib.path", path = phys$lines)
+    } else {
+      log_emit(eng, id = "lib.path_head")
+      for (piece in phys$lines) {
+        log_emit(eng, id = "lib.path_cont", piece = piece)
+      }
+    }
   }
   if (g$kind == "libname_clear") {
     if (is.null(eng$session$libs[[g$ref]])) {

@@ -2,48 +2,42 @@
 # SDTM data sets of pharmaversesdtm and compare the resulting ADAE with the
 # ADAE reference data set published by pharmaverse/pharmaverseadam.
 #
+# pharma/setup_data.R first writes the SDTM data sets as .sas7bdat files
+# into pharma/data/sdtm; the programs read them through LIBNAME and write
+# their result to pharma/data/adam, as they do when they are submitted
+# from the IDE.
+#
 # Usage (from the root of the sasonr repository):
 #   Rscript pharma/adam/adae/compare.R
 #
-# Needs the packages sasonr, pharmaversesdtm and pharmaverseadam.
+# Needs the packages sasonr, haven, pharmaversesdtm and pharmaverseadam.
 
 library(sasonr)
 
-read_program <- function(...) {
-  paste(readLines(file.path("pharma", "adam", ...)), collapse = "\n")
-}
+# The input data sets as SAS data sets in pharma/data (setup_data.R)
+source(file.path("pharma", "setup_data.R"))
+pharma_setup_data()
 
-# SDTM input: the data sets of pharmaversesdtm, as they come
-sdtm <- list(
-  dm = pharmaversesdtm::dm,
-  ds = pharmaversesdtm::ds,
-  ex = pharmaversesdtm::ex,
-  ae = pharmaversesdtm::ae,
-  lb = pharmaversesdtm::lb
-)
-
-# ADSL first, then ADAE in the same session (ADAE reads WORK.ADSL)
-session <- sas_session()
+# Run the programs as files, the way the IDE submits them: each assigns
+# its libraries and writes its ADaM data set to ADAM (ADSL first; ADAE reads ADAM.ADSL)
 for (program in c("adsl/adsl.sas", "adae/adae.sas")) {
-  res <- sas_run(read_program(program), work = sdtm, session = session)
+  code <- paste(readLines(file.path("pharma", "adam", program)), collapse = "\n")
+  res <- sas_run(code)
   if (res$status != "ok") {
     cat(res$errors, sep = "\n")
     stop(program, " ended with an ERROR")
   }
-  sdtm <- list()
 }
 
-work <- res$work
-names(work) <- tolower(names(work))
-got <- work$adae
+# The result: the data set ADAM.ADAE, read from its file
+got <- haven::read_sas(file.path("pharma", "data", "adam", "adae.sas7bdat"))
+got_names <- names(got)
 names(got) <- toupper(names(got))
 
 ref <- pharmaverseadam::adae
 
 # Variable labels of the result
-labels <- sas_meta(session)$adae$labels
-names(labels) <- toupper(names(labels))
-sas_session_close(session)
+labels <- lapply(got, attr, "label", exact = TRUE)
 
 # Values on a common scale: SAS has no character missing value (a blank is
 # missing), dates are days since 1960-01-01 and datetimes seconds since
@@ -124,7 +118,7 @@ report <- do.call(rbind, report)
 cat("Reference: pharmaverseadam", format(packageVersion("pharmaverseadam")))
 cat(", SDTM: pharmaversesdtm", format(packageVersion("pharmaversesdtm")))
 cat(", sasonr", format(packageVersion("sasonr")), "\n")
-cat("Rows: reference", nrow(ref), "/ sasonr", nrow(work$adae), "\n")
+cat("Rows: reference", nrow(ref), "/ sasonr", nrow(got), "\n")
 if (length(rows_ref_only)) {
   cat("Subjects only in the reference:", rows_ref_only, "\n")
 }
@@ -145,7 +139,7 @@ cat(
   length(names(ref)),
   "\n"
 )
-cat("Column order the same:", identical(names(ref), names(work$adae) |> toupper()), "\n\n")
+cat("Column order the same:", identical(names(ref), toupper(got_names)), "\n\n")
 if (any(!matched)) {
   print(
     report[!matched, c("column", "type_ref", "type_sasonr", "n_diff", "example")],

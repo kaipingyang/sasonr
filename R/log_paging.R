@@ -232,6 +232,10 @@ log_page_reason <- function(eng) {
   if (is.null(items) || !is.null(p$echo_omit)) {
     return("a source echo that is not known")
   }
+  # a LIBNAME path whose line breaks are not known (lib_physical_lines())
+  if (length(eng$page_lib_unknown)) {
+    return("a LIBNAME path with leading, trailing or doubled blanks")
+  }
   ls <- rt_linesize()
   type <- vapply(items, `[[`, "", "type")
   lines <- unlist(lapply(items[type != "src"], `[[`, "lines"))
@@ -299,11 +303,8 @@ log_page_unknown <- function(items, p, sql_quit = log_page_sql_quits(list())) {
   if (any(grepl("^NOTE: sasonr\\b", txt) | startsWith(txt, "NOTE: Writing HTML"))) {
     return("a NOTE whose text is sasonr's own")
   }
-  # where a LIBNAME NOTE breaks its path is not modelled; a NOTE of the
-  # compilation phase stands elsewhere among the echo lines
-  if (
-    any(startsWith(txt, "NOTE: Libref") | grepl("during the compilation phase", txt, fixed = TRUE))
-  ) {
+  # a NOTE of the compilation phase stands elsewhere among the echo lines
+  if (any(grepl("during the compilation phase", txt, fixed = TRUE))) {
     return("a NOTE whose place or line breaks are not modelled")
   }
   if (!is.data.frame(st) || !nrow(st)) {

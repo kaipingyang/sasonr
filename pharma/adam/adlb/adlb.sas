@@ -2,8 +2,8 @@
   Program : adlb.sas
   Purpose : Laboratory Analysis Data Set (ADLB) from the SDTM domain LB of
             the CDISC pilot study (CDISCPILOT01) and ADSL.
-  Input   : WORK.LB, WORK.ADSL (from adsl.sas)
-  Output  : WORK.ADLB
+  Input   : SDTM.LB, ADAM.ADSL (written by adsl.sas)
+  Output  : ADAM.ADLB
   Notes   : The derivations follow those of the ADLB reference data
             set published by pharmaverse/pharmaverseadam (data set adlb,
             version 1.4.0, Apache License 2.0), which follow the ADLB
@@ -11,6 +11,27 @@
             Toxicity grades follow NCI-CTCAE version 4 as coded in the
             grading criteria of pharmaverse/admiral.
 ----------------------------------------------------------------------------*/
+
+/*----------------------------------------------------------------------------
+  Libraries
+    SDTMDIR  folder of the SDTM data sets (read only)
+    ADAMDIR  folder the ADaM data sets are written to and read from
+  pharma/setup_data.R writes the SDTM data sets as .sas7bdat files into
+  pharma/data/sdtm. The default folders are relative to the working
+  directory, the root of the sasonr repository. To use other folders,
+  set the macro variables before the program runs (for example
+  %let sdtmdir = /study/data/sdtm; in the same session) or change the
+  defaults below.
+----------------------------------------------------------------------------*/
+%if %symexist(sdtmdir) = 0 %then %do;
+  %let sdtmdir = pharma/data/sdtm;
+%end;
+%if %symexist(adamdir) = 0 %then %do;
+  %let adamdir = pharma/data/adam;
+%end;
+
+libname sdtm "&sdtmdir" access=readonly;
+libname adam "&adamdir";
 
 /*----------------------------------------------------------------------------
   Look-up tables
@@ -155,7 +176,7 @@ run;
 /*----------------------------------------------------------------------------
   Treatment dates, analysis date and day, parameter, analysis value
 ----------------------------------------------------------------------------*/
-proc sort data=lb out=lb_s;
+proc sort data=sdtm.lb out=lb_s;
   by studyid usubjid;
 run;
 
@@ -168,7 +189,7 @@ data adlb1;
     par.definedone();
   end;
   merge lb_s(in=in_lb)
-        adsl(keep=studyid usubjid trtsdt trtedt trt01a trt01p);
+        adam.adsl(keep=studyid usubjid trtsdt trtedt trt01a trt01p);
   by studyid usubjid;
   if in_lb;
 
@@ -562,7 +583,7 @@ data adlb6;
   aseq + 1;
 run;
 
-data adlb;
+data adam.adlb;
   retain studyid usubjid subjid siteid country domain rfstdtc rfendtc rfxstdtc
     rfxendtc rfpendtc scrfdt frvdt dthdtc dthady dthfl lddtheld lddthgr1 dth30fl
     dtha30fl dthdom dthb30fl aseq region1 dmdtc dmdy age ageu agegr1 sex race
@@ -576,7 +597,7 @@ data adlb;
     lbstresc lbstresn lbstresu lbstnrlo lbstnrhi lbnrind lbblfl visitnum visit
     visitdy lbdtc lbdy;
   merge adlb6(in=in_lb)
-        adsl(drop=trtsdt trtedt trt01a trt01p brthdtc armnrs actarmud);
+        adam.adsl(drop=trtsdt trtedt trt01a trt01p brthdtc armnrs actarmud);
   by studyid usubjid;
   if in_lb;
   keep studyid--lbdy;
