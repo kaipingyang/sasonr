@@ -1,5 +1,9 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9047
+
+Internal changes only.
+
 ## sasonr 0.1.1.9046
 
 * `sas_expr()` works inside dplyr verbs:
