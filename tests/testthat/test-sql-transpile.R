@@ -368,6 +368,82 @@ test_that("statements, items, nesting, conjuncts, IN lists and columns cost line
   expect_lt(sqt_ratio(cols, 100, 400), 10)
 })
 
+# The SQL that `code` sends to DuckDB, with the result of sas_run().
+sqt_sent <- function(code, ...) {
+  sqls <- character()
+  get <- sqt_get
+  exec <- sqt_exec
+  local_mocked_bindings(
+    sqt_get = function(eng, sql, line = NULL) {
+      sqls <<- c(sqls, sql)
+      get(eng, sql, line)
+    },
+    sqt_exec = function(eng, sql, line = NULL) {
+      sqls <<- c(sqls, sql)
+      exec(eng, sql, line)
+    }
+  )
+  r <- sas_run(code, ...)
+  list(r = r, sqls = sqls)
+}
+
+test_that("an uncorrelated scalar subquery is evaluated once, a correlated one per row", {
+  data <- paste0(
+    "data a; input id x c $; datalines;\n1 5 p\n2 . q\n3 .a r\n4 7 s\n;\nrun;\n"
+  )
+  s <- sqt_sent(paste0(
+    data,
+    "proc sql;\n",
+    "create table u as select id, (select max(x) from a where id < 3) as m,",
+    " (select c from a where id = 4) as cc, (select x from a where id = 3) as sm,",
+    " (select x from a where id > 9) as e,",
+    " (select min(x) from a b where b.id > o.id) as k from a o;\n",
+    "quit;\n"
+  ))
+  expect_length(s$r$errors, 0)
+  u <- s$r$work$u
+  expect_equal(u$m, rep(5, 4))
+  expect_equal(trimws(u$cc), rep("s", 4))
+  expect_equal(sas_miss_code(u$sm), rep(2L, 4))
+  expect_true(all(is.na(u$e)))
+  expect_equal(u$k, c(7, 7, 7, NA))
+  # (four uncorrelated subqueries: four variables, none inline)
+  expect_equal(sum(startsWith(s$sqls, "SET VARIABLE")), 4L)
+  main <- s$sqls[!startsWith(s$sqls, "SET VARIABLE") & !startsWith(s$sqls, "CREATE TEMP")]
+  expect_false(any(grepl("max(", main, fixed = TRUE)))
+})
+
+test_that("an uncorrelated scalar subquery of more than one row stops the statement", {
+  expect_error(
+    sas_run(paste0(
+      sqt_data,
+      "proc sql; create table b as select x from a where x > 100 and y = (select y from a); quit;\n"
+    )),
+    "more than one row"
+  )
+})
+
+test_that("uncorrelated scalar subqueries cost linear time", {
+  skip_if_not_perf()
+  work <- list(a = tibble::tibble(id = as.numeric(1:100), x = as.numeric((1:100 * 37) %% 101)))
+  make <- function(n) {
+    paste0(
+      "proc sql; create table s as select id, ",
+      paste(
+        sprintf("(select max(x) from a where id < %d) as m%d", seq_len(n), seq_len(n)),
+        collapse = ", "
+      ),
+      " from a; quit;\n"
+    )
+  }
+  secs <- function(n) system.time(sas_run(make(n), work = work))[["elapsed"]]
+  secs(5)
+  a <- min(secs(10), secs(10))
+  b <- secs(40)
+  # (written inline, the planner's join ordering made this about 20)
+  expect_lt(b / max(a, 0.05), 10)
+})
+
 test_that("an inlined -0 constant keeps its sign in DuckDB", {
   con <- DBI::dbConnect(duckdb::duckdb())
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE))

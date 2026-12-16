@@ -18,14 +18,15 @@
 # sort_heap.R); the query ends with an explicit ORDER BY `_r`.
 
 # The transpiler state of a statement: the SQL name counter, the temporary
-# tables and registered frames it made (dropped at its end), the checks of
-# `bad` rows.
+# tables, variables and registered frames it made (dropped at its end), the
+# checks of `bad` rows.
 sqt_state <- function(eng) {
   s <- eng$sqt
   if (is.null(s)) {
     s <- new.env(parent = emptyenv())
     s$n <- 0L
     s$temps <- character()
+    s$vars <- character()
     s$regs <- character()
     s$checks <- list()
     s$notes <- list()
@@ -61,6 +62,9 @@ sqt_end <- function(eng) {
   }
   for (t in s$temps) {
     try(DBI::dbExecute(con, paste0("DROP TABLE IF EXISTS ", t)), silent = TRUE)
+  }
+  for (v in s$vars) {
+    try(DBI::dbExecute(con, paste0("RESET VARIABLE ", v)), silent = TRUE)
   }
   for (r in s$regs) {
     try(sql_duck_unregister(con, r, eng$session$sql), silent = TRUE)
@@ -601,6 +605,7 @@ sqt_resolve <- function(e, sc) {
       for (p in path) {
         p$used_outer <- TRUE
       }
+      o$outer_hits <- (o$outer_hits %||% 0L) + 1L
       return(list(col = o$cols[[hit]], outer = TRUE))
     }
     path <- c(path, list(o))
@@ -1192,8 +1197,13 @@ sqt_hook <- function(e, cx, eng, sc) {
       sql_duck_x(x, cx)
     },
     subq = {
+      hits <- sqt_outer_hits(sc)
       rel <- sub_rel()
       c <- one_col(rel)
+      if (sqt_outer_hits(sc) == hits) {
+        # (uncorrelated: evaluated once, sqt_subq_once())
+        return(sqt_subq_once(eng, rel, c, e$line))
+      }
       if (c$type == "char") {
         x <- list(
           t = "chr",
@@ -1261,6 +1271,52 @@ sqt_hook <- function(e, cx, eng, sc) {
     },
     sql_duck_uncov()
   )
+}
+
+# How many column references of subqueries resolved to scope `sc` or a scope
+# enclosing it: unchanged over the writing of a subquery when the subquery
+# is not correlated.
+sqt_outer_hits <- function(sc) {
+  n <- 0L
+  while (is.environment(sc)) {
+    n <- n + (sc$outer_hits %||% 0L)
+    sc <- sc$outer
+  }
+  n
+}
+
+# An uncorrelated scalar subquery (relation `rel`, column `c`), evaluated
+# once before the statement: its row (NULL when it has none) is held in a
+# DuckDB variable that the statement reads as a constant.  Written inline, a
+# subquery is planned as a join (and repeated in the missing-value test and
+# the value): the planner's join ordering grows with the square of their
+# number.  A subquery of more than one row fails when the variable is set,
+# as it does inline whatever the rows of the enclosing query.
+sqt_subq_once <- function(eng, rel, c, line) {
+  var <- sqt_nm(eng, "sqt_v")
+  fields <- if (c$type == "char") {
+    sprintf("'s': %s", c$v)
+  } else {
+    paste0(sprintf("'v': %s", c$v), if (!is.null(c$m)) sprintf(", 'm': %s", c$m))
+  }
+  sqt_exec(
+    eng,
+    sprintf("SET VARIABLE %s = (SELECT {%s} FROM (%s) _sq)", var, fields, rel$sql),
+    line
+  )
+  env_append_vec(sqt_state(eng), "vars", var)
+  g <- sprintf("getvariable('%s')", var)
+  if (c$type == "char") {
+    x <- list(
+      t = "chr",
+      s = sprintf("coalesce(%s.s, '')", g),
+      wide = isTRUE(c$wide),
+      bad = NULL
+    )
+    x$len <- c$len
+    return(x)
+  }
+  sqt_sub_num(sprintf("(%s.v)", g), if (!is.null(c$m)) sprintf("(%s.m)", g))
 }
 
 # The number a scalar subquery reads: value `vq` and rank of a missing value
