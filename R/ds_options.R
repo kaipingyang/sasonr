@@ -151,6 +151,7 @@ ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL) {
   # values from a data set whose character variable is longer than the PDV
   # variable (defined by an earlier data set) are truncated
   m <- an$meta[[rec$name]]
+  trunc <- FALSE
   if (!is.null(an$info) && !is.null(m)) {
     tr <- list()
     # looked up once for all variables (hashed matches, not a scan per variable)
@@ -169,16 +170,56 @@ ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL) {
         tr[[rec$out_names[j]]] <- vctrs::vec_cast(inf$len, integer())
       }
     }
-    if (length(tr) > 0) x <- cgi_pipe(x, rlang::call2("sas_rt_trunc_chars", cg_val(tr)))
+    if (length(tr) > 0) {
+      x <- cgi_pipe(x, rlang::call2("sas_rt_trunc_chars", cg_val(tr)))
+      trunc <- TRUE
+    }
   }
+  # the read NOTE is not code of the step (spec 20 D15): the stages above
+  # report the observations read to the run-time state (sas_rt_ds(),
+  # sas_rt_where_cond(), sas_rt_obs_window()), and the WHERE text and the
+  # last stage, where the rows reach the step, are facts of the step's
+  # translation (cg_read_static())
   wexpr <- rec$where %||% where
-  cgi_pipe(
-    x,
-    cg_call(
-      "sas_rt_note_read",
-      c(list(rec$name), if (!is.null(wexpr)) list(where = where_text(wexpr)))
-    )
-  )
+  last <- if (trunc) {
+    "trunc"
+  } else if (!is.null(rec$firstobs) || !is.null(rec$obs)) {
+    "obs"
+  } else if (!is.null(wexpr)) {
+    "where"
+  } else {
+    "ds"
+  }
+  cg_read_static(rec$name, if (!is.null(wexpr)) where_text(wexpr), last)
+  x
+}
+
+# The reads of the step being translated (translate_step(), translate_proc()):
+# per data set read, in the order of its code, the WHERE text of its NOTE and
+# the last stage of its reading code (`last`: "ds", "where", "obs" or "trunc";
+# rt_read_open()).  Collected in `cg_state$reads` while cg_reads_collect()
+# runs; outside it (a reading built for display only) not kept.
+cg_read_static <- function(name, where, last) {
+  acc <- cg_state$reads
+  if (!is.null(acc)) {
+    env_append(acc, "items", list(name = name, where = where, last = last))
+  }
+  invisible()
+}
+
+# Evaluate the translation `code` of one step and attach its reads
+# (`read_static`, cg_read_static()) to the result.
+cg_reads_collect <- function(code) {
+  old <- cg_state$reads
+  acc <- new.env(parent = emptyenv())
+  acc$items <- list()
+  cg_state$reads <- acc
+  on.exit(cg_state$reads <- old)
+  tr <- code
+  if (is.list(tr)) {
+    tr$read_static <- acc$items
+  }
+  tr
 }
 
 #' KEEP=, DROP= and RENAME= on an output data set

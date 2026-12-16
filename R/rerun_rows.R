@@ -16,7 +16,8 @@
 #      counts of the merged NOTEs ("Missing values were generated", ...).
 #
 # The rows of a run are chosen where the step's one SET statement hands them
-# to the step (sas_rt_note_read(), after its data set options and WHERE),
+# to the step (the last stage of its reading code, after its data set
+# options and WHERE: rt_read_stage(), notes.R),
 # through the run-time state: `rt$row_keep` the rows, `rt$row_n` the number
 # of iterations.
 #
@@ -35,7 +36,7 @@
 rerun_rows_stateful <- "^sas_f_(ran|rand|normal|uniform|prx|call_)"
 
 # The run-time helpers of the readers a qualifying step may call (the rows
-# reach the step only through sas_rt_note_read()).
+# reach the step only through its reading code, rt_read_open()).
 rerun_rows_readers <- c(
   "sas_rt_ds",
   "sas_rt_note_read",
@@ -120,7 +121,7 @@ rerun_rows_qualifies <- function(tr, tr3) {
   }
   ex <- cg_exec(tr$exprs)
   ex3 <- cg_exec(tr3$exprs)
-  all(c(n_of(ex, "sas_rt_note_read"), n_of(ex3, "sas_rt_note_read")) == 1L)
+  all(c(n_of(ex, "sas_rt_ds"), n_of(ex3, "sas_rt_ds")) == 1L)
 }
 
 rerun_rows_min <- function() {

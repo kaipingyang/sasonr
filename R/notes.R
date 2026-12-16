@@ -236,6 +236,82 @@ sas_rt_note_read <- function(df, name, where = NULL) {
   df
 }
 
+# The reads of a step (spec 20 D15).  The reading code of a data set is
+# computation only: sas_rt_ds(), then WHERE (sas_rt_where_cond()), FIRSTOBS=/
+# OBS= (sas_rt_obs_window()) and the truncation of longer character values
+# (sas_rt_trunc_chars()).  These stages report to the run-time state of the
+# step: sas_rt_ds() opens the read entry of the data set (its NOTE "There were
+# N observations read"), the WHERE and FIRSTOBS=/OBS= stages set its count.
+# What the code does not say comes from the facts of the step's translation
+# (`rt$read_static`, cg_read_static(); set by engine_eval()): the WHERE text
+# of the NOTE, and the last stage, where the rows reach the step: there the
+# number of iterations is recorded (`rt$row_n`) and, while the engine re-runs
+# some rows only (rerun_rows.R), the rows are chosen (`rt$row_keep`).  A read
+# the translation does not know (code written by hand) has no WHERE text and
+# reaches the step after sas_rt_ds().
+
+# The translation facts of the next read of data set `name`: the k-th read
+# of `name` takes the k-th entry of that name (all of them when they agree).
+rt_read_static <- function(rt, name) {
+  st <- rt$read_static
+  if (!length(st)) {
+    return(NULL)
+  }
+  hit <- st[vapply(st, function(r) identical(r$name, name), NA)]
+  if (!length(hit)) {
+    return(NULL)
+  }
+  seen <- rt$read_seen[[name]] %||% 0L
+  rt$read_seen[[name]] <- seen + 1L
+  if (length(unique(hit)) == 1L) {
+    return(hit[[1L]])
+  }
+  if (seen + 1L > length(hit)) {
+    abort_unsupported(paste0(
+      "a data set read more often than the step's code reads it (",
+      toupper(name),
+      ": the WHERE text of its NOTE)"
+    ))
+  }
+  hit[[seen + 1L]]
+}
+
+# Open the read entry of data set `name` (`df` as sas_rt_ds() returns it).
+rt_read_open <- function(df, name) {
+  rt <- rt_diag()
+  st <- rt_read_static(rt, name)
+  env_append(
+    rt,
+    "reads",
+    list(name = name, n = nrow(df), where = st$where, nvar = sum(names(df) != ".obs"))
+  )
+  rt$read_last <- st$last %||% "ds"
+  rt_read_stage(rt, df, "ds")
+}
+
+# The stage `stage` of the current read: at its last stage, the rows reach
+# the step (the iterations of the step and the rows of a partial run).
+rt_read_stage <- function(rt, df, stage) {
+  if (!identical(rt$read_last, stage)) {
+    return(df)
+  }
+  rt$read_last <- NULL
+  rt$row_n <- nrow(df)
+  if (!is.null(rt$row_keep)) {
+    df <- vctrs::vec_slice(df, rt$row_keep)
+  }
+  df
+}
+
+# The count of the current read after a stage that drops rows.
+rt_read_count <- function(rt, n) {
+  k <- length(rt$reads)
+  if (k > 0L) {
+    rt$reads[[k]]$n <- n
+  }
+  invisible()
+}
+
 #' Set the observation counts of the SET data sets to the rows consumed
 #'
 #' `p`: the position of the reader (the rows it consumed, one more after its

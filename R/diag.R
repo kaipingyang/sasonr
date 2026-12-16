@@ -26,6 +26,11 @@ rt_reset <- function(rt = rt_diag()) {
   # rows the engine runs again, is set around a run and not reset here)
   rt$row_n <- NULL
   rt$reads <- list()
+  # the translation facts of the step's reads (engine_eval(); notes.R,
+  # rt_read_open()) and the reads of each data set so far
+  rt$read_static <- NULL
+  rt$read_seen <- list()
+  rt$read_last <- NULL
   # buffer WARNINGs written per CAT function call (cat_overflow_log())
   rt$cat_warn <- list()
   # a MERGE with repeats of BY values in more than one data set (log NOTE)
@@ -131,6 +136,24 @@ sas_rt_where_cond <- function(x) {
   log_places_restore(rt, saved$places)
   rt$mv_rerun <- saved$mv_rerun
   rt$err <- saved$err
+  # the observations read (notes.R, rt_read_open()); a constant condition is
+  # one value for all rows
+  k <- length(rt$reads)
+  if (k > 0L) {
+    n0 <- rt$reads[[k]]$n
+    keep <- !is.na(x) & x
+    if (length(keep) == 1L && n0 != 1L) {
+      keep <- rep(keep, n0)
+    }
+    rt_read_count(rt, sum(keep))
+    if (identical(rt$read_last, "where")) {
+      rt$read_last <- NULL
+      rt$row_n <- sum(keep)
+      if (!is.null(rt$row_keep)) {
+        x <- keep & cumsum(keep) %in% rt$row_keep
+      }
+    }
+  }
   x
 }
 

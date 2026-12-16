@@ -893,7 +893,8 @@ ds_form_read <- function(work, spec) {
         " changed after the step was declared"
       ))
     }
-    sas_rt_note_read(d, i$name)
+    # (its read NOTE: sas_rt_ds())
+    d
   })
   by <- spec$by
   auto <- character()

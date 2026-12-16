@@ -834,7 +834,12 @@ proc_source_code <- function(inp, obs_col = isTRUE(inp$obs_col)) {
   cgi_text(ds_code(inp$ds, list(arrays = list()), obs_col = obs_col, where = inp$where))
 }
 
+# (its reads: cg_reads_collect(), ds_options.R)
 translate_proc <- function(step, meta, last = NULL) {
+  cg_reads_collect(translate_proc_code(step, meta, last))
+}
+
+translate_proc_code <- function(step, meta, last = NULL) {
   if (step$name == "format") {
     return(translate_proc_format(step))
   }
@@ -1006,7 +1011,11 @@ sas_sort_df <- function(
 sas_rt_obs_window <- function(df, firstobs = NULL, obs = NULL) {
   from <- firstobs %||% 1
   to <- min(obs %||% nrow(df), nrow(df))
-  df[seq_len(max(0, to - from + 1)) + from - 1, , drop = FALSE]
+  df <- df[seq_len(max(0, to - from + 1)) + from - 1, , drop = FALSE]
+  # the observations read (notes.R, rt_read_open())
+  rt <- rt_diag()
+  rt_read_count(rt, nrow(df))
+  rt_read_stage(rt, df, "obs")
 }
 
 # Default PROC PRINT rendering of an unformatted numeric column: BEST7. of the

@@ -3838,7 +3838,12 @@ select_ctl <- function(s, what, nested = FALSE) {
 
 # Translation driver ------------------------------------------------------
 
+# (its reads: cg_reads_collect(), ds_options.R)
 translate_step <- function(step, meta, level = "auto") {
+  cg_reads_collect(translate_step_code(step, meta, level))
+}
+
+translate_step_code <- function(step, meta, level = "auto") {
   ct_reset()
   an <- sas_analyze(step, meta, level)
   title <- if (step$null) {

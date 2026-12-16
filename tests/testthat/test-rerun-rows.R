@@ -117,7 +117,7 @@ test_that("steps that do not qualify are re-run as a whole", {
 })
 
 test_that("the readers and functions of a step decide whether it qualifies", {
-  tr <- list(level = "L1", exprs = list(quote(x <- sas_rt_note_read(df, "a"))))
+  tr <- list(level = "L1", exprs = list(quote(x <- sas_rt_ds(work, "a"))))
   expect_true(rerun_rows_qualifies(tr, tr))
   tr2 <- tr
   tr2$level <- "L2"
@@ -126,7 +126,7 @@ test_that("the readers and functions of a step decide whether it qualifies", {
   expect_false(rerun_rows_qualifies(tr3, tr))
   tr4 <- list(
     level = "L1",
-    exprs = list(quote(x <- sas_rt_note_read(df, "a")), quote(f(x[, 1], function(a, b) a)))
+    exprs = list(quote(x <- sas_rt_ds(work, "a")), quote(f(x[, 1], function(a, b) a)))
   )
   expect_true(rerun_rows_qualifies(tr4, tr))
 })

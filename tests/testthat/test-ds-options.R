@@ -65,12 +65,22 @@ test_that("the reading code applies the options in order", {
   an <- dso_an(
     "data c; set a(keep = g v rename = (v = vv) where = (vv > 1) firstobs = 2 obs = 3); run;"
   )
-  x <- ds_opts_apply(an$dsir$slots$source[[1]]$datasets[[1]]$opts, an)
+  reads <- cg_reads_collect(list(
+    x = ds_opts_apply(an$dsir$slots$source[[1]]$datasets[[1]]$opts, an)
+  ))
+  x <- reads$x
   code <- cgi_text(x)
   # the text displays the call that runs
   expect_identical(str2lang(code), x$lang)
+  # the read NOTE is no code of the step: its WHERE text and the stage where
+  # the rows reach the step are facts of the translation
+  expect_no_match(code, "sas_rt_note_read", fixed = TRUE)
+  expect_equal(
+    reads$read_static,
+    list(list(name = "a", where = "vv>1", last = "obs"))
+  )
   pos <- vapply(
-    c("sas_rt_ds(", "rename = ", "dplyr::filter(", "sas_rt_obs_window(2, 3)", "sas_rt_note_read("),
+    c("sas_rt_ds(", "rename = ", "dplyr::filter(", "sas_rt_obs_window(2, 3)"),
     function(p) regexpr(p, code, fixed = TRUE),
     1L
   )

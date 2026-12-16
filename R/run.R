@@ -1962,6 +1962,8 @@ sas_num_store <- function(x, len) {
 engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   rt <- eng$session$rt
   rt_reset(rt)
+  # the facts of the step's reads (notes.R, rt_read_open())
+  rt$read_static <- tr$read_static
   rt$ods_output <- eng$session$ods_output %||% list()
   # the external files the run writes wait for the engine to keep the run
   # (step_commit.R); a new run drops what an earlier one queued

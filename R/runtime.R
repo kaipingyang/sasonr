@@ -3456,7 +3456,8 @@ sas_rt_trunc_chars <- function(df, lens) {
   for (v in names(lens)) {
     if (v %in% names(df)) df[[v]] <- sas_as_char(df[[v]], lens[[v]])
   }
-  df
+  # the last stage of a read (notes.R, rt_read_open())
+  rt_read_stage(rt_diag(), df, "trunc")
 }
 
 #' Formatted PUT output (`put x 8.2;`): the field keeps its alignment blanks

@@ -110,7 +110,8 @@ sas_rt_ds <- function(
     to <- min(obs %||% nrow(d), nrow(d))
     d <- d[seq_len(max(0, to - from + 1)) + from - 1, , drop = FALSE]
   }
-  tibble::as_tibble(d)
+  # the read of the data set (its NOTE; notes.R, rt_read_open())
+  rt_read_open(tibble::as_tibble(d), name)
 }
 
 # A step whose inputs hold one variable as numeric in one data set

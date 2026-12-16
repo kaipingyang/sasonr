@@ -102,7 +102,7 @@ ds_form_translate <- function(an, step, cx, header) {
   # the reading as the program path's code does it: the data sets as stored
   src_lang <- cgi_run(source_item(an))
   reads <- lapply(inputs, function(i) {
-    rlang::call2("sas_rt_note_read", rlang::call2("sas_rt_ds", quote(work), i$name), i$name)
+    rlang::call2("sas_rt_ds", quote(work), i$name)
   })
   first <- list()
   if (kind == "set") {
