@@ -1,4 +1,4 @@
-# sasonr (development version)
+# sasonr 0.1.2
 
 * The site has a new menu, "Function families": an overview of how the
   exported functions are organised, and one article each for running and
