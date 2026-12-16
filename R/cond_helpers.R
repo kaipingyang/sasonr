@@ -32,7 +32,7 @@
 #'
 #' The value form is shaped like [dplyr::case_match()] (`.x`, then
 #' `values ~ value`), with these differences: the values are compared by the
-#' SAS rules above (not by `vctrs::vec_in()`), each value of a branch is
+#' comparison rules above (not by `vctrs::vec_in()`), each value of a branch is
 #' evaluated only on the rows that no earlier value matched, and
 #' `.otherwise` takes the place of `.default` (without it a row that no
 #' branch takes is an error, not missing).
