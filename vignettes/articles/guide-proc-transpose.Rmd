@@ -169,25 +169,25 @@ t <- labs |>
     idlabel = pname,
     var = aval
   )
-sas_out(t)
+t@out[[1]]
 ```
 
 `IDLABEL` gives the new variables their labels:
 
 ```{r}
-attr(sas_out(t)$ALT, "label")
+attr(t@out[[1]]$ALT, "label")
 ```
 
 ### The parts of the result
 
-* `sas_out()`: the OUT= data set, with the label, format and length of each
+* `res@out`: the OUT= data set, with the label, format and length of each
   variable as column attributes;
 * `sas_log()`: the messages;
 * `t$call`: the call.
 
 PROC TRANSPOSE writes no ODS table and no listing.
-`as_tibble()` and `sas_tables()` therefore have no table to give;
-`sas_out()` is the way to the data.
+`as_tibble()` and `sas_ods_output()` therefore have no table to give;
+`res@out` is the way to the data.
 
 A duplicate ID value in a BY group is an ERROR.
 With LET it is a WARNING, and the last of the duplicates wins:
@@ -202,7 +202,7 @@ d <- dup |>
     id = param,
     var = aval
   )
-sas_out(d)
+d@out[[1]]
 sas_log(d)
 ```
 

@@ -117,7 +117,7 @@ test_that("a page dimension writes one table per page under its page text, witho
     tab_html_data,
     "proc tabulate data=have; class grp sub; var v; table sub, grp, v*(n pctn); run;"
   ))
-  body <- sub("(?s)<style>.*</style>", "", sas_html(r), perl = TRUE)
+  body <- sub("(?s)<style>.*</style>", "", sas_ods_html(r), perl = TRUE)
   count <- function(pat) lengths(regmatches(body, gregexpr(pat, body, fixed = TRUE)))
   expect_identical(count('<table class="sas-table"'), 2L)
   expect_identical(count('<div class="sas-pagetext">sub x</div>'), 1L)
@@ -170,7 +170,7 @@ test_that("HTML shapes that are not supported fail loud while the listing is wri
     ))
     expect_identical(r$status, "ok")
     expect_true(any(grepl("^-+$", r$listing)))
-    expect_error(sas_html(r), class = "sasonr_unsupported")
+    expect_error(sas_ods_html(r), class = "sasonr_unsupported")
   }
 })
 
@@ -179,6 +179,6 @@ test_that("ODS HTML CLOSE keeps a PROC TABULATE table out of the document", {
     tab_html_data,
     "ods html close; proc tabulate data=have; class grp; var v; table grp, v*mean; run;"
   ))
-  expect_no_match(sas_html(r), "sas-table\"", fixed = TRUE)
+  expect_no_match(sas_ods_html(r), "sas-table\"", fixed = TRUE)
   expect_true(any(grepl("Mean", r$listing, fixed = TRUE)))
 })

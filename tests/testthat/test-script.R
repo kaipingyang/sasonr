@@ -92,7 +92,7 @@ proc means data=d n mean; var x; run;
   for (sc in list(sas_script(ref), sas_script(sas_translate(prog)))) {
     env <- run_script(sc)
     expect_identical(lst_text(env$s$listing), ref$listing)
-    expect_identical(sas_listing(env$s), sas_listing(ref))
+    expect_identical(sas_ods_listing(env$s), sas_ods_listing(ref))
   }
 })
 
@@ -104,7 +104,7 @@ test_that("PROC SORT is an R call; PROC MEANS shows only the options the program
     fixed = TRUE
   )))
   expect_true(any(grepl(
-    "sas_proc_step(sas_proc_means(data = \"srt\", options = sas_means_options(noprint = TRUE, nway = TRUE), class = sex, var = age, output = sas_stats_output(out = \"m\", mean = mage))",
+    "sas_proc_step(sas_proc_means(data = \"srt\", options = sas_means_options(noprint = TRUE, nway = TRUE), class = sex, var = age, output = sas_means_output(out = \"m\", mean = mage))",
     txt,
     fixed = TRUE
   )))
@@ -143,7 +143,7 @@ test_that("the step verbs chain and return the session", {
       data = "b",
       options = sas_means_options(noprint = TRUE),
       var = x,
-      output = sas_stats_output(out = "m", mean = xm)
+      output = sas_means_output(out = "m", mean = xm)
     ))
   expect_identical(sas_work(s)$b$x, c(3, 2, 1))
   expect_identical(sas_work(s)$m$xm, 2)
@@ -355,7 +355,7 @@ proc transpose data=a out=t; var x; run;"
     s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
   }
   r <- sas_run(code)
-  expect_identical(sas_listing(s), sas_listing(r))
+  expect_identical(sas_ods_listing(s), sas_ods_listing(r))
   expect_identical(sas_work(s)$t, r$work$t)
 })
 
@@ -373,7 +373,7 @@ proc tabulate data=a; class g; class h; var x; table g all, x*(sum mean); table 
     s <- eval(nd$lang, list(s = s), asNamespace("sasonr"))
   }
   r <- sas_run(code)
-  expect_identical(sas_listing(s), sas_listing(r))
+  expect_identical(sas_ods_listing(s), sas_ods_listing(r))
 })
 
 test_that("a script node's lang runs a step whose vectorised code falls back row by row", {
@@ -448,7 +448,7 @@ test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
   )))
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
-  expect_identical(sas_listing(env$s), sas_listing(r))
+  expect_identical(sas_ods_listing(env$s), sas_ods_listing(r))
   # a source that is not the step of the arguments fails
   s <- sas_session(work = list(a = data.frame(id = c(2, 1))))
   expect_error(
@@ -486,13 +486,13 @@ test_that("PROC MEANS and SUMMARY steps are sas_proc_step() calls; options in `o
     fixed = TRUE
   )))
   expect_true(any(grepl(
-    "sas_proc_step(sas_proc_summary(data = sas_dataset(\"trial\", where = sas_expr(\"week > 0\")), options = sas_means_options(print = TRUE), var = aval)",
+    "sas_proc_step(sas_proc_summary(data = sas_dataset(\"trial\", where = sas_expr(\"week > 0\")), options = sas_summary_options(print = TRUE), var = aval)",
     txt,
     fixed = TRUE
   )))
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
-  expect_identical(sas_listing(env$s), sas_listing(r))
+  expect_identical(sas_ods_listing(env$s), sas_ods_listing(r))
   call <- proc_call_of_ir(sas_parse(prog)$steps[[3]])
   expect_identical(
     proc_ir_core(proc_ir_of_call(call, 1L)),
@@ -508,7 +508,7 @@ test_that("PROC MEANS and SUMMARY steps are sas_proc_step() calls; options in `o
       class = arm,
       var = aval
     ))
-  expect_true(any(grepl("^A +2 +2 +11\\.0$", sas_listing(s))))
+  expect_true(any(grepl("^A +2 +2 +11\\.0$", sas_ods_listing(s))))
   expect_error(
     s |> sas_proc_step(sas_proc_means(data = "trial", frobnicate = TRUE, var = aval)),
     class = "sasonr_error"
@@ -524,9 +524,9 @@ test_that("PROC MEANS and SUMMARY steps are sas_proc_step() calls; options in `o
   )
 })
 
-test_that("sas_stats_output() builds the OUTPUT statement; the trace writes it so", {
+test_that("sas_means_output() builds the OUTPUT statement; the trace writes it so", {
   expect_identical(
-    unclass(sas_stats_output(
+    unclass(sas_means_output(
       out = "st",
       mean = c(m_x, m_y),
       std = c(sd_x = x),
@@ -535,20 +535,20 @@ test_that("sas_stats_output() builds the OUTPUT statement; the trace writes it s
     )),
     "out=st mean=m_x m_y std(x)=sd_x n= / autoname"
   )
-  expect_error(sas_stats_output(mean = c(a, b = x)), class = "sasonr_error")
+  expect_error(sas_means_output(mean = c(a, b = x)), class = "sasonr_error")
   prog <- "data t;\n  input arm $ x y;\n  datalines;\nA 1 2\nA 3 5\nB 2 2\n;\nrun;\nproc means data=t noprint nway;\n  class arm;\n  var x y;\n  output out=m(drop=_type_) mean=mx my std(x)=sx n= / autoname;\nrun;\n"
   r <- sas_run(prog)
   txt <- paste(script_flat(sas_script(r)), collapse = "\n")
   expect_match(
     txt,
-    "output = sas_stats_output(out = sas_dataset(\"m\", drop = `_type_`), mean = c(mx, my), std = c(sx = x), n = TRUE, autoname = TRUE)",
+    "output = sas_means_output(out = sas_dataset(\"m\", drop = `_type_`), mean = c(mx, my), std = c(sx = x), n = TRUE, autoname = TRUE)",
     fixed = TRUE
   )
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
   # a statement value held in a variable is injected
   s <- sas_session(work = list(t = r$work$t))
-  o <- sas_stats_output(out = "st", mean = c(m_x, m_y))
+  o <- sas_means_output(out = "st", mean = c(m_x, m_y))
   s |>
     sas_proc_step(sas_proc_means(
       data = "t",
@@ -593,7 +593,7 @@ test_that("sas_expr(), sas_vars() and sas_dataset() mark SAS syntax; the trace u
   )
   env <- run_script(sas_script(r))
   expect_identical(sas_work(env$s), r$work)
-  expect_identical(sas_listing(env$s), sas_listing(r))
+  expect_identical(sas_ods_listing(env$s), sas_ods_listing(r))
 })
 
 test_that("PROC TRANSPOSE runs as its R call; the procedure form takes the same arguments", {
@@ -619,7 +619,7 @@ test_that("PROC TRANSPOSE runs as its R call; the procedure form takes the same 
     param = c("ALT", "AST", "ALT"),
     aval = c(25, 22, 31)
   )
-  t1 <- sas_out(sas_proc_transpose(df, out = "t", var = aval, by = subj, id = param))
+  t1 <- sas_proc_transpose(df, out = "t", var = aval, by = subj, id = param)@out[[1]]
   expect_identical(names(t1), c("subj", "_NAME_", "ALT", "AST"))
   expect_identical(as.vector(t1$ALT), c(25, 31))
 })
@@ -640,7 +640,7 @@ test_that("PROC TABULATE runs as its R call; the TABLE statement through sas_tab
     fixed = TRUE
   )
   env <- run_script(sas_script(r))
-  expect_identical(sas_listing(env$s), sas_listing(r))
+  expect_identical(sas_ods_listing(env$s), sas_ods_listing(r))
   expect_error(sas_tabulate_table("sex all, ("), class = "sasonr_error")
   # a step with a feature outside the scope still fails loud as before
   expect_error(
@@ -662,7 +662,7 @@ test_that("an option named like a statement: TABULATE FORMAT= and TRANSPOSE LABE
     fixed = TRUE
   )
   env <- run_script(sas_script(r))
-  expect_identical(sas_listing(env$s), sas_listing(r))
+  expect_identical(sas_ods_listing(env$s), sas_ods_listing(r))
   # TRANSPOSE: the LABEL= option and the LABEL statement in one step
   prog <- "data t;\n  input g $ v;\n  datalines;\na 1\nb 2\n;\nrun;\nproc transpose data=t out=w label=lab;\n  var v;\n  label v = 'Value';\nrun;\n"
   r <- sas_run(prog)
@@ -693,7 +693,7 @@ test_that("PROC CONTENTS runs as its R call; sas_proc_contents() describes a dat
   expect_identical(sas_work(env$s)$meta$NAME, r$work$meta$NAME)
   expect_length(r$work$meta$NAME, 2L)
   adsl <- data.frame(usubjid = c("S01", "S02"), age = c(34, 41))
-  x <- sas_out(sas_proc_contents(adsl, out = "contents", options = list(noprint = TRUE)))
+  x <- sas_proc_contents(adsl, out = "contents", options = list(noprint = TRUE))@out[[1]]
   expect_identical(as.vector(x$MEMNAME), c("ADSL", "ADSL"))
   expect_identical(sort(as.vector(x$NAME)), c("age", "usubjid"))
   expect_identical(as.vector(x$LENGTH[x$NAME == "age"]), 8)
@@ -724,8 +724,8 @@ test_that("PROC APPEND and PROC DELETE run as their R calls", {
   )
 })
 
-test_that("sas_stats_output() keeps a statistic keyword given twice", {
-  x <- sas_stats_output(out = "o", probt = pb, prt = pr, prt = pr2)
+test_that("sas_means_output() keeps a statistic keyword given twice", {
+  x <- sas_means_output(out = "o", probt = pb, prt = pr, prt = pr2)
   expect_identical(unclass(x), "out=o probt=pb prt=pr prt=pr2")
 })
 
@@ -814,7 +814,7 @@ expect_error_replay <- function(prog, verbs, on_error = "sas") {
     as.character(sas_log(r, echo = FALSE))
   )
   expect_identical(as.character(sas_log(env$s)), as.character(sas_log(r)))
-  expect_identical(as.character(sas_listing(env$s)), as.character(r$listing))
+  expect_identical(as.character(sas_ods_listing(env$s)), as.character(r$listing))
   invisible(list(r = r, sc = sc, env = env))
 }
 

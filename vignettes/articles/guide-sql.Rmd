@@ -87,15 +87,15 @@ The result is a procedure result, as for PROC MEANS or PROC FREQ:
 
 | part | content |
 |---|---|
-| `sas_out(res, "s")` | a table the statements created or changed (a view as the table it gives) |
-| `sas_listing(res)` | the reports of the SELECT statements |
+| `res@out$s` | a table the statements created or changed (a view as the table it gives) |
+| `sas_ods_listing(res)` | the reports of the SELECT statements |
 | `res$macros` | the macro variables set: `INTO :` targets, SQLOBS, SQLRC |
 | `sas_log(res)` | the NOTEs and WARNINGs |
 | `res$plan` | reserved, `NULL` |
 
 ```{r}
 res
-sas_out(res, "s")
+res@out$s
 res$macros[["glist"]]
 ```
 
@@ -107,7 +107,7 @@ res <- sas_proc_sql(
   tables = list(a = a),
   options = sas_sql_options(number = TRUE)
 )
-sas_listing(res)
+sas_ods_listing(res)
 ```
 
 An ERROR stops the call with an R error, as for the other procedures:
@@ -149,10 +149,10 @@ Each query is one table, "Query Results":
 * the TITLE and FOOTNOTE lines in effect when the query runs head and end it;
 * a query that selects no rows writes its titles and no table.
 
-`sas_html()` gives the document, the results page shows it, and
+`sas_ods_html()` gives the document, the results page shows it, and
 `ODS HTML FILE=` writes it to a file.
 A column without a name or label (`select x + 1 from a`) has no HTML view
-yet: `sas_html()` stops with an "unsupported" error.
+yet: `sas_ods_html()` stops with an "unsupported" error.
 
 ```{r}
 res <- sas_run(
@@ -171,7 +171,7 @@ proc sql;
 quit;
 "
 )
-doc <- sas_html(res)
+doc <- sas_ods_html(res)
 grepl("Procedure SQL: Query Results", doc, fixed = TRUE)
 ```
 

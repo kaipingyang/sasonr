@@ -21,8 +21,8 @@ user formats, the TITLE lines that head the report, ...):
 \value{
 A \code{sasonr_proc_result}, the result of the other procedures:\tabular{ll}{
    part \tab content \cr
-   \code{\link[=sas_out]{sas_out()}} \tab a table the statements created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...), as a tibble with column attributes; \code{res$out} holds them all \cr
-   \code{\link[=sas_listing]{sas_listing()}} \tab the reports of the SELECT statements (\code{res$listing}) \cr
+   \code{res@out} \tab a table the statements created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...), as a tibble with column attributes; \code{res$out} holds them all \cr
+   \code{\link[=sas_ods_listing]{sas_ods_listing()}} \tab the reports of the SELECT statements (\code{res$listing}) \cr
    \code{\link[=sas_log]{sas_log()}} \tab the NOTEs and WARNINGs of the statements (\code{res$messages}) \cr
    \code{res$macros} \tab the macro variables set (\verb{INTO :}, SQLOBS, SQLRC, ...): a named character vector \cr
    \code{res$plan} \tab reserved; \code{NULL} \cr
@@ -33,10 +33,10 @@ A \code{sasonr_proc_result}, the result of the other procedures:\tabular{ll}{
 A view is returned as the table it gives when the statements end; a view
 that cannot be read then (a table it reads was dropped) stops with an
 "unsupported" error. The SELECT reports are listing lines in
-\code{res$listing} (\code{\link[=sas_listing]{sas_listing()}}), not ODS tables: \code{\link[=sas_tables]{sas_tables()}},
+\code{res$listing} (\code{\link[=sas_ods_listing]{sas_ods_listing()}}), not ODS tables: \code{\link[=sas_ods_output]{sas_ods_output()}},
 \code{as_tibble()} and \code{tidy()} apply to ODS tables only, so for a PROC SQL
-result they stop with an error that points to \code{\link[=sas_listing]{sas_listing()}} and
-\code{\link[=sas_out]{sas_out()}}.
+result they stop with an error that points to \code{\link[=sas_ods_listing]{sas_ods_listing()}} and
+\code{res@out}.
 }
 \description{
 The procedure form of PROC SQL: SQL statements run on data frames, without
@@ -78,11 +78,11 @@ res <- sas_proc_sql(
      from adsl group by arm;",
   tables = list(adsl = adsl)
 )
-sas_out(res, "old")
+res@out$old
 res$macros
 # the report of a SELECT statement
 res <- sas_proc_sql("select arm, mean(age) as mage from adsl group by arm;", tables = list(adsl = adsl))
-sas_listing(res)
+sas_ods_listing(res)
 # the step in a session
 s <- sas_session(work = list(adsl = adsl))
 s |> sas_proc_step(sas_proc_sql("create table b as select * from adsl where arm = 'B';"))

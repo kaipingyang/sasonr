@@ -9,7 +9,7 @@ test_that("the listing pads columns, not cells: the padding work does not grow p
     n <<- n + 1L
     orig(...)
   })
-  l <- sas_listing(sas_proc_print(df))
+  l <- sas_ods_listing(sas_proc_print(df))
   expect_true(any(grepl("^ *3000 +S3000 +750", l)))
   expect_lte(n, 40L)
 })

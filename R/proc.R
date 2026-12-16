@@ -122,7 +122,7 @@ parse_global_stmt <- function(p, open_code = FALSE) {
   }
   if (low == "ods") {
     # `ODS HTML;` and `ODS HTML CLOSE;` open and close the HTML destination of
-    # the result (sas_html()); file options and other destinations fail loud
+    # the result (sas_ods_html()); file options and other destinations fail loud
     if (is_kw(p, "html", 1L) && tk_type(p, 2L) == "semi") {
       advance(p, 3L)
       return(list(type = "global", kind = "ods_html", open = TRUE, line = line))

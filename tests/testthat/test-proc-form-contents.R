@@ -53,7 +53,7 @@ ct_expect_same_step <- function(call, text, extra = "") {
   w2 <- lapply(sas_work(s2, trim = FALSE), ct_out)
   expect_identical(w1, w2)
   expect_identical(sas_meta(s1), sas_meta(s2))
-  expect_identical(ct_lst(sas_listing(s1)), ct_lst(sas_listing(s2)))
+  expect_identical(ct_lst(sas_ods_listing(s1)), ct_lst(sas_ods_listing(s2)))
   l1 <- as.character(sas_log(s1, echo = FALSE))
   expect_identical(l1, tail(as.character(sas_log(s2, echo = FALSE)), length(l1)))
   expect_identical(
@@ -69,7 +69,7 @@ test_that("the step's products equal the program's: listing, OUT=, log, no read 
     quote(sas_proc_contents(data = "adsl", out = "meta")),
     "proc contents data=adsl out=meta; run;"
   )
-  lst <- as.character(sas_listing(r$s1))
+  lst <- as.character(sas_ods_listing(r$s1))
   expect_true("The CONTENTS Procedure" %in% lst)
   expect_true(any(grepl("Label +Subjects", lst)))
   # PROC CONTENTS reads no observations: no read NOTE
@@ -98,7 +98,7 @@ test_that("the step's products equal the program's: listing, OUT=, log, no read 
     )),
     "proc contents data=adsl out=meta noprint; run;"
   )
-  expect_length(sas_listing(r$s1), 0L)
+  expect_length(sas_ods_listing(r$s1), 0L)
   # _LAST_ when `data` is left out
   ct_expect_same_step(quote(sas_proc_contents()), "proc contents; run;")
 })
@@ -111,7 +111,7 @@ test_that("a sorted data set: the step shows its sort information, as the progra
     "proc contents data=bysubj out=m; run;",
     extra = sorted
   )
-  lst <- as.character(sas_listing(r$s1))
+  lst <- as.character(sas_ods_listing(r$s1))
   expect_true(any(grepl("Sorted +YES", lst)))
   expect_true("Sortedby       DESCENDING age" %in% lst)
   expect_true("Sort Option    NODUPKEY" %in% lst)
@@ -132,8 +132,8 @@ test_that("the procedure on a data frame: column attributes become the variable 
   # the member is named after the variable: the snapshot is WORK.SNAP
   r <- sas_run("proc contents data=adsl out=meta; run;", session = s)
   want <- sub("WORK.ADSL", "WORK.SNAP", ct_lst(r$listing), fixed = TRUE)
-  expect_identical(ct_lst(sas_listing(res)), want)
-  m <- ct_out(sas_out(res, "meta"))
+  expect_identical(ct_lst(sas_ods_listing(res)), want)
+  m <- ct_out(res@out$meta)
   w <- ct_out(sas_work(s)$meta)
   w$MEMNAME <- "SNAP"
   expect_identical(lapply(m, as.vector), lapply(w, as.vector))
@@ -145,7 +145,7 @@ test_that("the procedure on a data frame: column attributes become the variable 
   attr(df$x, "label") <- "The X"
   attr(df$id, "sasonr.length") <- 8L
   attr(df, "label") <- "My data"
-  o <- sas_out(sas_proc_contents(df, out = "o", options = list(noprint = TRUE)))
+  o <- sas_proc_contents(df, out = "o", options = list(noprint = TRUE))@out[[1]]
   expect_identical(as.vector(o$NAME), c("d", "id", "x"))
   expect_identical(as.vector(o$TYPE), c(1, 2, 1))
   expect_identical(as.vector(o$LENGTH), c(8, 8, 8))
@@ -155,21 +155,24 @@ test_that("the procedure on a data frame: column attributes become the variable 
   expect_identical(as.vector(o$MEMLABEL), rep("My data", 3))
   expect_equal(as.vector(o$NOBS), rep(2, 3))
   # a data frame that is not a variable: WORK.DATA
-  l <- sas_listing(sas_proc_contents(data.frame(a = 1)))
+  l <- sas_ods_listing(sas_proc_contents(data.frame(a = 1)))
   expect_true(any(grepl("^Data Set Name +WORK.DATA ", l)))
 })
 
 test_that("titles come from the settings, in both forms and in PROC DATASETS", {
   s <- ct_session("title 'Table 1';\n")
   s |> sas_proc_step(sas_proc_contents(data = "adsl"))
-  expect_identical(sas_listing(s)[1:3], c("Table 1", "", "The CONTENTS Procedure"))
+  expect_identical(sas_ods_listing(s)[1:3], c("Table 1", "", "The CONTENTS Procedure"))
   res <- ct_snapshot(s, "adsl") |>
     sas_proc_contents(.settings = sas_settings(titles = c("T1", "T2")))
-  expect_identical(as.character(sas_listing(res))[1:4], c("T1", "T2", "", "The CONTENTS Procedure"))
+  expect_identical(
+    as.character(sas_ods_listing(res))[1:4],
+    c("T1", "T2", "", "The CONTENTS Procedure")
+  )
   # without printed output no titles
   res <- ct_snapshot(s, "adsl") |>
     sas_proc_contents(options = list(noprint = TRUE), .settings = sas_settings(titles = "T1"))
-  expect_length(sas_listing(res), 0L)
+  expect_length(sas_ods_listing(res), 0L)
   r <- sas_run(paste0(
     ct_prog,
     "title 'Meta';\nproc datasets lib=work nolist; contents data=adsl varnum; run; quit;"
@@ -185,7 +188,7 @@ test_that("printing a result: the listing and the OUT= data set; no ODS tables",
   expect_output(print(res), "META: 2 obs, 41 vars")
   # the ODS tables of CONTENTS are not built: asking for them fails loud
   expect_error(tibble::as_tibble(res), class = "sasonr_unsupported")
-  expect_error(sas_tables(res), class = "sasonr_unsupported")
+  expect_error(sas_ods_output(res), class = "sasonr_unsupported")
   expect_error(res$html, class = "sasonr_unsupported")
   g <- generics::glance(res)
   expect_identical(g$procedure, "CONTENTS")

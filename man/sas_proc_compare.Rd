@@ -31,10 +31,10 @@ formats, the TITLE lines that head the listing, ...): \code{\link[=sas_settings]
 }
 \value{
 A \code{sasonr_proc_result}, with the parts and the printing of the
-result of \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{\link[=sas_listing]{sas_listing()}} the report, \code{\link[=sas_out]{sas_out()}} the
+result of \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{\link[=sas_ods_listing]{sas_ods_listing()}} the report, \code{res@out} the
 OUT= and OUTSTATS= data sets, \code{res$macro$sysinfo$value} the SYSINFO
 return code (\code{"0"} when the data sets are equal). The ODS tables of PROC
-COMPARE have no HTML view yet: \code{sas_html()} fails, and printing shows the
+COMPARE have no HTML view yet: \code{sas_ods_html()} fails, and printing shows the
 listing.
 }
 \description{
@@ -69,6 +69,6 @@ sets must be given: without \code{compare} the call fails.
 a <- data.frame(id = c(1, 2, 3), x = c(1, 2, 3))
 b <- data.frame(id = c(1, 2, 3), x = c(1, 2, 9))
 res <- a |> sas_proc_compare(compare = b, id = id)
-cat(sas_listing(res)[1:12], sep = "\n")
+cat(sas_ods_listing(res)[1:12], sep = "\n")
 res$macro$sysinfo$value
 }

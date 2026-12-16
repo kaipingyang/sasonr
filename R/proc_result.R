@@ -31,7 +31,7 @@
 #             NOTEs), ods_missing (requested tables the step does not
 #             produce), reads_reset (the step reads nothing), freq_lines
 #             (PROC FREQ output that is not an ODS table yet)
-#   ods       what builds the ODS OUTPUT data sets of the tables (sas_tables()):
+#   ods       what builds the ODS OUTPUT data sets of the tables (sas_ods_output()):
 #             list(proc, spec, formats) (the registry procedure whose
 #             `ods_output` writer builds them, the spec of the step and the
 #             user formats of its settings), or NULL (no such writer)

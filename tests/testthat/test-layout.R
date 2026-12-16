@@ -99,7 +99,7 @@ test_that("the R call and the SAS step build the same MEANS IR", {
     d,
     class = g,
     var = x,
-    output = sas_stats_output(out = "m", mean = mx),
+    output = sas_means_output(out = "m", mean = mx),
     options = list(noprint = TRUE)
   )
   n_call <- length(irs)
@@ -117,7 +117,7 @@ test_that("the R call and the SAS step build the same MEANS IR", {
   # (the OUTPUT statements apart from their SAS lines)
   no_line <- function(o) lapply(o, function(x) x[setdiff(names(x), "line")])
   expect_identical(no_line(ir_call@outputs), no_line(ir_step@outputs))
-  expect_identical(names(sas_out(res, "m")), c("g", "_TYPE_", "_FREQ_", "mx"))
+  expect_identical(names(res@out$m), c("g", "_TYPE_", "_FREQ_", "mx"))
 })
 
 test_that("proc_execute() fails loud when an output differs from its plan", {

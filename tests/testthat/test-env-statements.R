@@ -71,7 +71,7 @@ test_that("TITLE strings are joined without a blank; the options change nothing 
     "proc print data=a(obs=1); run;"
   ))
   expect_identical(r$listing[1:3], c("ab", "cd", "e"))
-  expect_error(sas_html(r), class = "sasonr_unsupported")
+  expect_error(sas_ods_html(r), class = "sasonr_unsupported")
   expect_error(sas_run("title j=x 'a';"), class = "sasonr_unsupported")
   expect_error(sas_run("title Plain words;"), class = "sasonr_unsupported")
 })

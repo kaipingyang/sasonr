@@ -42,10 +42,10 @@ interactively with one; a knitr document shows the HTML document.
 \code{options(sasonr.print = )} chooses the parts (\link{sasonr_print}). The parts:
 \code{as_tibble()} and \code{tidy()} the Summary table as its ODS OUTPUT data set
 (the BY variables in front), \code{glance()} one row of facts about the step,
-\code{\link[=sas_tables]{sas_tables()}} the ODS OUTPUT data sets of the tables, \code{res$tables} the
+\code{\link[=sas_ods_output]{sas_ods_output()}} the ODS OUTPUT data sets of the tables, \code{res$tables} the
 tables as the listing shows them,
-\code{\link[=sas_out]{sas_out()}} an OUTPUT data set, \code{\link[=sas_listing]{sas_listing()}}, \code{\link[=sas_log]{sas_log()}} (the
-WARNINGs and NOTEs of the computation), \code{\link[=sas_html]{sas_html()}}; \code{res$call} the call.
+\code{res@out} an OUTPUT data set, \code{\link[=sas_ods_listing]{sas_ods_listing()}}, \code{\link[=sas_log]{sas_log()}} (the
+WARNINGs and NOTEs of the computation), \code{\link[=sas_ods_html]{sas_ods_html()}}; \code{res$call} the call.
 }
 \description{
 The procedure form of PROC MEANS and PROC SUMMARY: one step on a data
@@ -69,7 +69,7 @@ is two arguments): variable names (\code{class = c(arm, week)}, \code{var = aval
 \code{by = c(arm, desc(week))}), the statement's SAS text as strings
 (\code{var = "x1-x5"}), a WHERE condition built by \code{\link[=sas_expr]{sas_expr()}}, FORMAT as a
 named vector (\code{format = c(aval = "8.2")}), LABEL as a named vector, and the
-OUTPUT statement built by \code{\link[=sas_stats_output]{sas_stats_output()}}. Statements: \code{var},
+OUTPUT statement built by \code{\link[=sas_means_output]{sas_means_output()}}. Statements: \code{var},
 \code{class}, \code{by}, \code{id}, \code{where}, \code{freq}, \code{weight}, \code{types}, \code{ways}, \code{output},
 \code{format}, \code{label}, \code{attrib}. A value held in a variable is injected with
 \verb{!!}.
@@ -95,7 +95,7 @@ res <- adlb |>
     options = sas_means_options(nway = TRUE),
     class = arm,
     var = aval,
-    output = sas_stats_output(out = "stats", mean = m_aval)
+    output = sas_means_output(out = "stats", mean = m_aval)
   )
-sas_out(res, "stats")
+res@out$stats
 }

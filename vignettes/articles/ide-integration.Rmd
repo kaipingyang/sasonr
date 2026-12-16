@@ -123,7 +123,7 @@ In RStudio the page is in the Viewer pane, next to the Console:
 ![The results page in the RStudio Viewer](figures/ide/rstudio-results-page.png){width=1200}
 
 Output that has no HTML view yet, such as PROC COMPARE, gets a one-line
-note on the page. `sas_listing()` gives its listing.
+note on the page. `sas_ods_listing()` gives its listing.
 
 ### The page and printing a result
 

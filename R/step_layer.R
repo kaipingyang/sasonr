@@ -257,7 +257,7 @@ step_finish_destinations <- function(eng, step, tr, env) {
   }
   ods_escapechar_check(eng, step, env)
   eng$ods <- c(eng$ods, env$.ods)
-  # every table goes to the HTML destination; sas_html() stops on the ones
+  # every table goes to the HTML destination; sas_ods_html() stops on the ones
   # it cannot draw (PROC PRINT, PROC FREQ) instead of leaving them out
   html_tables <- env$.ods
   # PROC FREQ output that is not an ODS table yet (n-way and LIST tables):

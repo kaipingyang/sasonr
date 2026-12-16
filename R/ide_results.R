@@ -28,7 +28,7 @@
 #' not changed.
 #'
 #' Output that has no HTML view yet (PROC COMPARE, for example) gets a
-#' one-line note on the page; [sas_listing()] gives its listing.
+#' one-line note on the page; [sas_ods_listing()] gives its listing.
 #'
 #' @param session A session from [sas_session()].
 #' @return The path of the page, invisibly.
@@ -52,7 +52,7 @@
 #' page <- sas_results(s)
 #' basename(page)
 #' sas_session_close(s)
-#' @seealso [sas_html()] for the HTML document of one result, [sasonr_ide]
+#' @seealso [sas_ods_html()] for the HTML document of one result, [sasonr_ide]
 #'   for the options.
 #' @export
 sas_results <- function(session) {
@@ -70,7 +70,7 @@ sas_results <- function(session) {
 
 # The results page (spec 13 section 8): the procedure outputs of a session
 # (kept by the IDE layer from the "step_finished" events), a model of them,
-# the page built from it with the HTML renderer of sas_html()
+# the page built from it with the HTML renderer of sas_ods_html()
 # (render_html_output()), and the viewer adapter.  The page only reads the
 # outputs: the session is not changed.
 
@@ -249,7 +249,7 @@ ide_results_section <- function(st) {
       paste0(
         '<p class="sas-note-text">This output of PROC ',
         html_escape(st$proc),
-        " has no HTML view; sas_listing() gives its listing.</p>"
+        " has no HTML view; sas_ods_listing() gives its listing.</p>"
       ),
       "</div>"
     )

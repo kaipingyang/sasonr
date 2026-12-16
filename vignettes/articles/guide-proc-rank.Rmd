@@ -176,25 +176,25 @@ r <- scores |>
     var = score,
     ranks = pct
   )
-sas_out(r)
+r@out[[1]]
 ```
 
 The new variable is labelled after the variable it ranks:
 
 ```{r}
-attr(sas_out(r)$pct, "label")
+attr(r@out[[1]]$pct, "label")
 ```
 
 ### The parts of the result
 
-* `sas_out()`: the OUT= data set, with the label, format and length of each
+* `res@out`: the OUT= data set, with the label, format and length of each
   variable as column attributes;
 * `sas_log()`: the messages;
 * `r$call`: the call.
 
 PROC RANK writes no ODS table and no listing.
-`as_tibble()` and `sas_tables()` therefore have no table to give;
-`sas_out()` is the way to the data.
+`as_tibble()` and `sas_ods_output()` therefore have no table to give;
+`res@out` is the way to the data.
 
 ## What fails loud
 

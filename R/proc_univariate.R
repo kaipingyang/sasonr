@@ -762,9 +762,9 @@ proc_option_types$univariate <- c(noprint = "flag", pctldef = "number", vardef =
 #'   sas_proc_univariate(
 #'     options = sas_univariate_options(noprint = TRUE),
 #'     var = x,
-#'     output = sas_stats_output(out = "q", median = md, q3 = up)
+#'     output = sas_univariate_output(out = "q", median = md, q3 = up)
 #'   )
-#' sas_out(res, "q")
+#' res@out$q
 #' @export
 sas_univariate_options <- function(noprint = FALSE, pctldef = NULL, vardef = NULL) {
   nms <- proc_options_names(sys.call(), names(formals(sys.function())))
@@ -794,7 +794,7 @@ sas_univariate_options <- function(noprint = FALSE, pctldef = NULL, vardef = NUL
 #' statement's SAS text as strings (`var = "x1-x5"`), a WHERE condition built
 #' by [sas_expr()], FORMAT as a named vector (`format = c(sbp = "8.1")`),
 #' LABEL as a named vector, and the OUTPUT statement built by
-#' [sas_stats_output()] (or its SAS text as a string, for PCTLPTS= and
+#' [sas_univariate_output()] (or its SAS text as a string, for PCTLPTS= and
 #' PCTLPRE=). Statements: `var`, `output`, `where`, `format`, `label`,
 #' `attrib`, `by`, `class`, `weight`. The printed output is implemented
 #' without BY, CLASS, WEIGHT and OUTPUT; with them the step needs
@@ -811,9 +811,9 @@ sas_univariate_options <- function(noprint = FALSE, pctldef = NULL, vardef = NUL
 #'   formats, the TITLE lines above the output of each analysis variable,
 #'   ...): [sas_settings()].
 #' @return A `sasonr_proc_result`, as for [sas_proc_means()]: printing it
-#'   shows the output; [sas_out()] gives an OUTPUT data set, [sas_listing()]
+#'   shows the output; `res@out` gives an OUTPUT data set, [sas_ods_listing()]
 #'   the listing and [sas_log()] the messages; `res$call` the call. The ODS
-#'   OUTPUT data sets of its tables are not available yet: [sas_tables()]
+#'   OUTPUT data sets of its tables are not available yet: [sas_ods_output()]
 #'   stops with an "unsupported" error; `res$tables` holds the tables as the
 #'   listing shows them.
 #' @examples
@@ -825,9 +825,9 @@ sas_univariate_options <- function(noprint = FALSE, pctldef = NULL, vardef = NUL
 #'   sas_proc_univariate(
 #'     options = sas_univariate_options(noprint = TRUE),
 #'     var = sbp,
-#'     output = sas_stats_output(out = "stats", mean = m, median = md)
+#'     output = sas_univariate_output(out = "stats", mean = m, median = md)
 #'   )
-#' sas_out(res, "stats")
+#' res@out$stats
 #' @export
 sas_proc_univariate <- function(data, ..., options = NULL, .settings = sas_settings()) {
   proc_form_call(

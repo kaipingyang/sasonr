@@ -839,7 +839,7 @@ sas_log <- function(
 #'
 #' Methods: a result of [sas_run()] and a session (the log events of the
 #' submissions), an ODS table or list of tables, the data sets of
-#' [sas_tables()] (the WARNINGs and NOTEs of the computation that made
+#' [sas_ods_output()] (the WARNINGs and NOTEs of the computation that made
 #' them), and a
 #' procedure result ([sas_proc_means()]: the same).
 #' @param x The object.

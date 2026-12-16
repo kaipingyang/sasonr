@@ -245,7 +245,7 @@ test_that("the procedure form on a data frame and the step form", {
       var = aval,
       ranks = raval
     )
-  o <- sas_out(res)
+  o <- res@out[[1]]
   expect_identical(as.numeric(o$raval), c(4, 2, 4, 1, 3))
   expect_identical(attr(o$raval, "label"), "Rank for Variable aval")
   res <- scores |>
@@ -256,7 +256,7 @@ test_that("the procedure form on a data frame and the step form", {
       var = aval,
       ranks = grp
     )
-  expect_identical(as.numeric(sas_out(res)$grp), c(1, 0, 1, 0, 1))
+  expect_identical(as.numeric(res@out[[1]]$grp), c(1, 0, 1, 0, 1))
   expect_error(sas_rank_options(groups = "4"), class = "sasonr_error")
   expect_error(sas_proc_rank(scores, out = "r", vars = aval), class = "sasonr_error")
   # the step in a session equals the step of a program

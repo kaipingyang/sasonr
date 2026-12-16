@@ -6,7 +6,6 @@
 \alias{sas_work_add}
 \alias{sas_meta}
 \alias{sas_macro_vars}
-\alias{sas_listing}
 \alias{sas_session_close}
 \title{Inspect a session}
 \usage{
@@ -18,16 +17,10 @@ sas_meta(session)
 
 sas_macro_vars(session, scope = c("global", "automatic"))
 
-sas_listing(session)
-
 sas_session_close(session)
 }
 \arguments{
-\item{session}{A session from \code{\link[=sas_session]{sas_session()}}; for \code{sas_listing()} also
-the result of a procedure (\code{\link[=sas_proc_means]{sas_proc_means()}}: its listing, each page
-headed by the TITLE lines of its settings, without page numbers), of
-\code{\link[=sas_proc_sql]{sas_proc_sql()}} (the reports of its SELECT statements) or of
-\code{\link[=sas_run]{sas_run()}}.}
+\item{session}{A session from \code{\link[=sas_session]{sas_session()}}.}
 
 \item{trim}{\code{TRUE} (trailing blanks of character values removed) or
 \code{FALSE} (the values as stored, padded to the variable length).}
@@ -48,10 +41,7 @@ mode.}
 \value{
 \code{sas_work()}: named list of tibbles. \code{sas_meta()}: named list of
 variable metadata. \code{sas_macro_vars()}: named list of character values.
-\code{sas_listing()}: character vector, the listing as printed in the
-console: the pages one after the other, separated by one blank line
-(\code{res$listing} holds the lines of the listing file, with the page
-breaks of FORMDLIM=). \code{sas_work_add()}, \code{sas_session_close()}:
+\code{sas_work_add()}, \code{sas_session_close()}:
 the session, invisibly.
 }
 \description{
@@ -59,8 +49,8 @@ Functional accessors of a \code{\link[=sas_session]{sas_session()}}: the WORK da
 blanks of character values removed, as in \code{\link[=sas_run]{sas_run()}} results; column names
 in the case the program or the input data frame wrote them, such as \code{Age}
 or \code{USUBJID}), their
-metadata, the macro variables and the cumulative listing of all
-submissions (\code{\link[=sas_log]{sas_log()}} gives the cumulative log). \code{sas_session_close()}
+metadata and the macro variables (\code{\link[=sas_log]{sas_log()}} gives the cumulative log,
+\code{\link[=sas_ods_listing]{sas_ods_listing()}} the cumulative listing). \code{sas_session_close()}
 closes the PROC SQL connection.
 }
 \details{

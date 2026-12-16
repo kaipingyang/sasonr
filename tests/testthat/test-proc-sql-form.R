@@ -43,7 +43,7 @@ test_that("the procedure form returns a procedure result: tables, listing, macro
   expect_null(res$plan)
   expect_identical(res$tables, list())
   expect_named(res$out, "old")
-  old <- sas_out(res, "old")
+  old <- res@out$old
   expect_identical(old$usubjid, c("02", "03"), ignore_attr = TRUE)
   expect_identical(attr(old$age, "sasonr.length"), 8L)
   expect_identical(res$macros[["arms"]], "A B")
@@ -55,13 +55,14 @@ test_that("the procedure form returns a procedure result: tables, listing, macro
     res$messages,
     fixed = TRUE
   )))
-  expect_true(any(grepl("usubjid", sas_listing(res), fixed = TRUE)))
+  expect_true(any(grepl("usubjid", sas_ods_listing(res), fixed = TRUE)))
   expect_identical(as.character(sas_log(res)), res$messages)
-  expect_identical(sas_out(res), old)
-  expect_identical(sas_out(res, "WORK.OLD"), old)
-  expect_error(sas_out(res, "nosuch"), "no output data set", class = "sasonr_error")
+  expect_identical(res@out[[1]], old)
+  expect_identical(res@out$old, old)
+  expect_null(res@out$nosuch)
+  expect_error(res@tables, "no property", class = "sasonr_error")
   expect_error(tibble::as_tibble(res), "no ODS tables", class = "sasonr_error")
-  expect_error(sas_tables(res), "sas_listing", class = "sasonr_error")
+  expect_error(sas_ods_output(res), "sas_ods_listing", class = "sasonr_error")
   expect_true(is.call(res$call))
   expect_output(print(res), "usubjid", fixed = TRUE)
 })
@@ -73,16 +74,16 @@ test_that("upper-case column names and aliases (SDTM style) keep their case", {
      create table c as select USUBJID, AGE * 2 as AGE2, armcd as Arm from dm where AGE > 35;",
     tables = list(DM = dm)
   )
-  expect_named(sas_out(res, "b"), c("USUBJID", "AGE", "ARMCD"))
-  expect_named(sas_out(res, "c"), c("USUBJID", "AGE2", "Arm"))
-  expect_identical(sas_out(res, "c")$AGE2, 82, ignore_attr = TRUE)
+  expect_named(res@out$b, c("USUBJID", "AGE", "ARMCD"))
+  expect_named(res@out$c, c("USUBJID", "AGE2", "Arm"))
+  expect_identical(res@out$c$AGE2, 82, ignore_attr = TRUE)
   s <- sas_session(work = list(DM = dm))
   withr::defer(sas_session_close(s))
   sas_run(
     "proc sql; create table c as select USUBJID, AGE * 2 as AGE2, armcd as Arm from dm where AGE > 35; quit;",
     session = s
   )
-  expect_identical(sas_out(res, "c"), sas_work(s)$c, ignore_attr = TRUE)
+  expect_identical(res@out$c, sas_work(s)$c, ignore_attr = TRUE)
 })
 
 test_that("the procedure form runs the same statements as a program", {
@@ -93,8 +94,8 @@ test_that("the procedure form runs the same statements as a program", {
   s <- sas_session(work = list(adsl = adsl_sql))
   withr::defer(sas_session_close(s))
   sas_run(paste0("proc sql number;\n", sql, "\nquit;"), session = s)
-  expect_identical(sas_out(res, "s"), sas_work(s)$s, ignore_attr = TRUE)
-  expect_identical(sas_listing(res), sas_listing(s))
+  expect_identical(res@out$s, sas_work(s)$s, ignore_attr = TRUE)
+  expect_identical(sas_ods_listing(res), sas_ods_listing(s))
 })
 
 test_that("tables are named as in the SQL text; views and changed inputs are returned", {
@@ -105,8 +106,8 @@ test_that("tables are named as in the SQL text; views and changed inputs are ret
     options = list(noprint = TRUE)
   )
   expect_named(res$out, c("adsl2", "v"))
-  expect_identical(nrow(sas_out(res, "adsl2")), 5L)
-  expect_identical(sas_out(res, "v")$usubjid, c("02", "04"), ignore_attr = TRUE)
+  expect_identical(nrow(res@out$adsl2), 5L)
+  expect_identical(res@out$v$usubjid, c("02", "04"), ignore_attr = TRUE)
   # a view whose table is gone when the statements end
   expect_error(
     sas_proc_sql(
@@ -149,14 +150,14 @@ test_that("OUTOBS= and INOBS= limit the rows", {
     tables = list(adsl = adsl_sql),
     options = sas_sql_options(outobs = 3)
   )
-  expect_identical(nrow(sas_out(res, "a")), 3L)
+  expect_identical(nrow(res@out$a), 3L)
   expect_true(any(grepl("OUTOBS=3", res$messages, fixed = TRUE)))
   res <- sas_proc_sql(
     "create table a as select * from adsl;",
     tables = list(adsl = adsl_sql),
     options = sas_sql_options(inobs = 2)
   )
-  expect_identical(nrow(sas_out(res, "a")), 2L)
+  expect_identical(nrow(res@out$a), 2L)
 })
 
 test_that("an ERROR stops the procedure form with a condition", {
@@ -247,7 +248,7 @@ quit;
   env <- new.env(parent = globalenv())
   eval(parse(text = txt), envir = env)
   expect_identical(sas_work(env$s), ref$work)
-  expect_identical(sas_listing(env$s), sas_listing(ref))
+  expect_identical(sas_ods_listing(env$s), sas_ods_listing(ref))
   expect_identical(
     as.character(sas_log(env$s, echo = FALSE)),
     as.character(sas_log(ref, echo = FALSE))

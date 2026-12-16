@@ -20,7 +20,7 @@
 #   to the text width of a column, the offset of the first column).
 #   `measure` says how a cell's text counts for its column width: "word"
 #   (headings wrap at blanks, so their widest word counts) or "text".
-# - "HTMLBlue": the HTML view of sas_html(): each element as a kind of grid
+# - "HTMLBlue": the HTML view of sas_ods_html(): each element as a kind of grid
 #   cell (render_html_grid(): class sas-<kind>, <th> or <td>), drawn by
 #   inst/css/sasonr.css.
 # Any other style fails loud.

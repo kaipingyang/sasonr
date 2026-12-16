@@ -57,8 +57,8 @@ check_session <- function(session) {
 #' blanks of character values removed, as in [sas_run()] results; column names
 #' in the case the program or the input data frame wrote them, such as `Age`
 #' or `USUBJID`), their
-#' metadata, the macro variables and the cumulative listing of all
-#' submissions ([sas_log()] gives the cumulative log). `sas_session_close()`
+#' metadata and the macro variables ([sas_log()] gives the cumulative log,
+#' [sas_ods_listing()] the cumulative listing). `sas_session_close()`
 #' closes the PROC SQL connection.
 #'
 #' Data frames added with `sas_work_add()` (or `sas_session(work = )`)
@@ -70,11 +70,7 @@ check_session <- function(session) {
 #' is the only one carrying the attributes of a column that is gone is taken
 #' as a rename (with a message); two or more such columns are an error.
 #'
-#' @param session A session from [sas_session()]; for `sas_listing()` also
-#'   the result of a procedure ([sas_proc_means()]: its listing, each page
-#'   headed by the TITLE lines of its settings, without page numbers), of
-#'   [sas_proc_sql()] (the reports of its SELECT statements) or of
-#'   [sas_run()].
+#' @param session A session from [sas_session()].
 #' @param trim `TRUE` (trailing blanks of character values removed) or
 #'   `FALSE` (the values as stored, padded to the variable length).
 #' @param work Named list of data frames to add to (or replace in) `WORK`.
@@ -89,10 +85,7 @@ check_session <- function(session) {
 #'   `"automatic"` (automatic macro variables such as `SYSCC`).
 #' @return `sas_work()`: named list of tibbles. `sas_meta()`: named list of
 #'   variable metadata. `sas_macro_vars()`: named list of character values.
-#'   `sas_listing()`: character vector, the listing as printed in the
-#'   console: the pages one after the other, separated by one blank line
-#'   (`res$listing` holds the lines of the listing file, with the page
-#'   breaks of FORMDLIM=). `sas_work_add()`, `sas_session_close()`:
+#'   `sas_work_add()`, `sas_session_close()`:
 #'   the session, invisibly.
 #' @examples
 #' s <- sas_session()
@@ -144,17 +137,45 @@ sas_macro_vars <- function(session, scope = c("global", "automatic")) {
   mv[sort(names(mv)[if (scope == "global") !auto else auto])]
 }
 
-#' @rdname sas_session_accessors
+#' The output of the LISTING destination
+#'
+#' On a session, `sas_ods_listing()` gives what the LISTING destination
+#' received so far (it is open by default; `sas_ods_close(s, "listing")`
+#' closes it). On a result of [sas_run()] or of a procedure
+#' ([sas_proc_means()]) it gives the listing of that result.
+#'
+#' The lines are those the console shows: one blank line between pages, no
+#' form feeds or FORMDLIM= lines (`res$listing` holds the lines of the
+#' listing file).
+#' @param x A session ([sas_session()]), or a result of [sas_run()] or of a
+#'   procedure.
+#' @param file `NULL`, or a path: the lines are written there.
+#' @return The lines as a character vector (invisibly when `file` is given).
+#' @examples
+#' df <- data.frame(x = c(1, 2, 4))
+#' res <- df |> sas_proc_means(var = x)
+#' sas_ods_listing(res)
 #' @export
-sas_listing <- function(session) {
-  # the listing as the console shows it: one blank line between pages, no
-  # form feeds or FORMDLIM= lines (`$listing` of a result: the lines of the
-  # listing file)
-  if (inherits(session, c("sasonr_proc_result", "sasonr_result"))) {
-    return(lst_console(attr(session, "listing_pages", exact = TRUE) %||% session$listing))
+sas_ods_listing <- function(x, file = NULL) {
+  if (!is.null(file) && !rlang::is_string(file)) {
+    rlang::abort("`file` must be `NULL` or one path.", class = "sasonr_error")
   }
-  check_session(session)
-  lst_console(session$listing)
+  lines <- if (inherits(x, c("sasonr_proc_result", "sasonr_result"))) {
+    lst_console(attr(x, "listing_pages", exact = TRUE) %||% x$listing)
+  } else {
+    if (!R6::is.R6(x) || !inherits(x, "SasSession")) {
+      rlang::abort(
+        "`x` must be a session, or a result of sas_run() or of a procedure.",
+        class = "sasonr_error"
+      )
+    }
+    lst_console(x$listing)
+  }
+  if (is.null(file)) {
+    return(lines)
+  }
+  writeLines(lines, file)
+  invisible(lines)
 }
 
 #' @rdname sas_session_accessors

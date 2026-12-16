@@ -20,7 +20,7 @@
 #' viewer shows the results page at that output.
 #'
 #' The parts are also there to take one by one: `x$log` or [sas_log()],
-#' `x$listing` or [sas_listing()], and `x$html` or [sas_html()] (the HTML
+#' `x$listing` or [sas_ods_listing()], and `x$html` or [sas_ods_html()] (the HTML
 #' document is built when it is asked for).
 #'
 #' `options(sasonr.print = )` chooses the parts:
@@ -36,7 +36,7 @@
 #' The HTML document is never shown in a session that is not interactive
 #' (`Rscript`, knitr, tests). Output that has no HTML view yet (PROC COMPARE,
 #' for example) prints a one-line note under the listing instead;
-#' [sas_html()] fails on it. In a knitr document a procedure result shows
+#' [sas_ods_html()] fails on it. In a knitr document a procedure result shows
 #' its HTML document, or its listing with `"listing"`.
 #'
 #' @param x A result of [sas_run()] or of a procedure function.
@@ -111,7 +111,7 @@ result_print_html_note <- function(procs) {
 # Write the HTML document of a result to a temporary file and show it.
 result_print_html <- function(x, viewer) {
   f <- tempfile("sasonr", fileext = ".html")
-  sas_html(x, file = f)
+  sas_ods_html(x, file = f)
   viewer(f)
   invisible(f)
 }
@@ -274,12 +274,12 @@ print.sasonr_proc_result <- function(x, ...) {
 
 # `x$html`: the HTML document of a result, built when it is asked for (it is
 # not stored: building it costs time, and output without an HTML view makes
-# sas_html() stop); every other element as for a list.
+# sas_ods_html() stop); every other element as for a list.
 
 #' @export
 `$.sasonr_result` <- function(x, name) {
   if (identical(name, "html")) {
-    return(sas_html(x))
+    return(sas_ods_html(x))
   }
   if (identical(name, "translation")) {
     return(result_translation(x))
@@ -315,7 +315,7 @@ result_translation <- function(x) {
 #' @export
 `$.sasonr_proc_result` <- function(x, name) {
   if (identical(name, "html")) {
-    return(sas_html(x))
+    return(sas_ods_html(x))
   }
   NextMethod()
 }

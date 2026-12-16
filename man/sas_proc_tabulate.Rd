@@ -34,8 +34,8 @@ requests, ...): \code{\link[=sas_settings]{sas_settings()}}.}
 A \code{sasonr_proc_result}, with the parts and the printing of the
 result of \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{as_tibble()} and \code{tidy()} give the Table
 table as its ODS OUTPUT data set (the same data set as OUT=),
-\code{\link[=sas_tables]{sas_tables()}} the ODS OUTPUT data sets, \code{\link[=sas_out]{sas_out()}} the OUT= data set,
-\code{\link[=sas_listing]{sas_listing()}} the listing and \code{\link[=sas_log]{sas_log()}} the messages; \code{res$call} the
+\code{\link[=sas_ods_output]{sas_ods_output()}} the ODS OUTPUT data sets, \code{res@out} the OUT= data set,
+\code{\link[=sas_ods_listing]{sas_ods_listing()}} the listing and \code{\link[=sas_log]{sas_log()}} the messages; \code{res$call} the
 call. With BY groups the data set is not available.
 }
 \description{
@@ -84,5 +84,5 @@ res <- trial |>
 res
 # the cells as an OUT= data set
 res <- trial |> sas_proc_tabulate(class = arm, table = sas_tabulate_table("arm, n"), out = "counts")
-sas_out(res, "counts")
+res@out$counts
 }

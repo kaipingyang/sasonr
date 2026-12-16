@@ -49,7 +49,7 @@
 #' followed: the viewer stays closed, with the same warning.
 #'
 #' @param x A session from [sas_session()], the result of [sas_run()], the
-#'   result of a procedure (its output data sets, [sas_out()]), or a data
+#'   result of a procedure (its output data sets, `res@out`), or a data
 #'   frame whose columns carry the attributes that [sas_work_add()] reads
 #'   (`label`, `format.sas`).
 #' @param member The data set: `"trial"` (a WORK member) or

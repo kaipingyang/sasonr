@@ -25,7 +25,7 @@ ff_expect_same_step <- function(call_fn, text) {
   invisible(sas_run(paste0(ff_prog, text), session = s2))
   expect_identical(sas_work(s1, trim = FALSE), sas_work(s2, trim = FALSE))
   expect_identical(sas_meta(s1), sas_meta(s2))
-  expect_identical(sas_listing(s1), sas_listing(s2))
+  expect_identical(sas_ods_listing(s1), sas_ods_listing(s2))
   n <- length(sas_log(s1, echo = FALSE))
   expect_identical(
     as.character(sas_log(s1, echo = FALSE)),
@@ -82,9 +82,9 @@ test_that("the step's products equal the program's and the procedure's result me
   work <- new.env()
   expect_identical(sasonr:::sas_rt_store(work, res$out), list(counts = sas_meta(s1)$counts))
   expect_identical(get("counts", envir = work), get("counts", envir = s1$work))
-  expect_identical(sas_listing(res), sas_listing(s1)[seq_along(sas_listing(res))])
+  expect_identical(sas_ods_listing(res), sas_ods_listing(s1)[seq_along(sas_ods_listing(res))])
   # (the ChiSq table at full precision is outside the strict registry)
-  expect_error(sas_tables(res), class = "sasonr_strict_error")
+  expect_error(sas_ods_output(res), class = "sasonr_strict_error")
   withr::with_options(
     list(sasonr.strict = FALSE),
     suppressWarnings(
@@ -96,7 +96,7 @@ test_that("the step's products equal the program's and the procedure's result me
   m <- sasonr:::proc_merge_session(s0, res, step)
   expect_identical(get("counts", envir = s0$work), get("counts", envir = s1$work))
   expect_identical(m$tables, res$tables)
-  co <- sas_out(res, "counts")
+  co <- res@out$counts
   expect_named(co, c("arm", "sev", "COUNT", "PERCENT"))
   expect_identical(attr(co$sev, "label"), "Severity")
 })
@@ -152,7 +152,7 @@ test_that("a printed BY step equals the program", {
     )
   s2 <- ff_session()
   invisible(sas_run(paste0("proc sort data=ae out=srt; by arm; run;\n", text), session = s2))
-  expect_identical(sas_listing(s1), sas_listing(s2))
+  expect_identical(sas_ods_listing(s1), sas_ods_listing(s2))
   n <- length(sas_log(s1, echo = FALSE))
   expect_identical(
     as.character(sas_log(s1, echo = FALSE)),
@@ -180,7 +180,7 @@ test_that("the round trip of a parsed PROC FREQ step: sas_proc_step() with the o
   env <- new.env(parent = globalenv())
   suppressMessages(eval(parse(text = as.character(sas_script(sas_translate(prog)))), env))
   r <- sas_run(prog)
-  expect_identical(sas_listing(env$s), r$listing)
+  expect_identical(sas_ods_listing(env$s), r$listing)
   expect_identical(sas_work(env$s)$c2, r$work$c2)
 })
 
@@ -210,15 +210,15 @@ test_that("titles come from the settings; the step writes the session's once", {
       tables = sas_freq_tables("sev"),
       .settings = sas_settings(titles = c("Table 1", "AEs"))
     )
-  expect_identical(sas_listing(titled), c("Table 1", "AEs", "", sas_listing(plain)))
+  expect_identical(sas_ods_listing(titled), c("Table 1", "AEs", "", sas_ods_listing(plain)))
   s <- ff_session()
   invisible(sas_run("title 'Table 1';", session = s))
   s |> sas_proc_step(sas_proc_freq(data = "ae", tables = sas_freq_tables("sev")))
-  expect_identical(sum(sas_listing(s) == "Table 1"), 1L)
-  expect_identical(sas_listing(s)[1:2], c("Table 1", ""))
+  expect_identical(sum(sas_ods_listing(s) == "Table 1"), 1L)
+  expect_identical(sas_ods_listing(s)[1:2], c("Table 1", ""))
   s2 <- ff_session()
   invisible(sas_run("title 'Table 1';\nproc freq data=ae; tables sev; run;", session = s2))
-  expect_identical(sas_listing(s), sas_listing(s2))
+  expect_identical(sas_ods_listing(s), sas_ods_listing(s2))
 })
 
 test_that("sas_freq_options() has the options of the PROC FREQ option parser; errors name the procedure's arguments", {
@@ -231,7 +231,7 @@ test_that("sas_freq_options() has the options of the PROC FREQ option parser; er
   d <- data.frame(g = c("a", "b", "b"))
   a <- d |> sas_proc_freq(options = list(order = "freq"), tables = sas_freq_tables("g"))
   b <- d |> sas_proc_freq(options = sas_freq_options(order = "freq"), tables = sas_freq_tables("g"))
-  expect_identical(sas_listing(a), sas_listing(b))
+  expect_identical(sas_ods_listing(a), sas_ods_listing(b))
   expect_identical(b$tables[[1]]$g, c("b", "a"))
   expect_error(sas_proc_freq(d, options = list(maxdec = 2)), "Unknown option of PROC FREQ")
   expect_error(sas_proc_freq(d, options = sas_means_options(nway = TRUE)), "sas_freq_options")
@@ -262,7 +262,7 @@ test_that("PAGE and COMPRESS fail loud with printed output and are accepted with
       tables = sas_freq_tables("x / out=cnt"),
       options = sas_freq_options(noprint = TRUE, page = TRUE)
     )
-  expect_equal(nrow(sas_out(res, "cnt")), 2L)
+  expect_equal(nrow(res@out$cnt), 2L)
 })
 
 test_that("statistics tables handed out at full precision are gated by strict mode; the listing and HTML are not", {
@@ -271,9 +271,9 @@ test_that("statistics tables handed out at full precision are gated by strict mo
     sev = c("MILD", "MILD", "SEVERE", "MILD", "MODERATE", "SEVERE", "SEVERE")
   )
   res <- ae |> sas_proc_freq(tables = sas_freq_tables("arm*sev / chisq"))
-  expect_true(any(grepl("Likelihood Ratio Chi-Square", sas_listing(res))))
-  expect_match(sas_html(res), "Chi-Square", fixed = TRUE)
-  expect_error(sas_tables(res), "TABLE_CHISQ", class = "sasonr_strict_error")
+  expect_true(any(grepl("Likelihood Ratio Chi-Square", sas_ods_listing(res))))
+  expect_match(sas_ods_html(res), "Chi-Square", fixed = TRUE)
+  expect_error(sas_ods_output(res), "TABLE_CHISQ", class = "sasonr_strict_error")
   # the first table (CrossTabFreqs) holds frequencies and percentages only
   expect_identical(nrow(res$tables[[1]]), 12L)
   # the statistics table first: as_tibble() is gated as well
@@ -297,8 +297,8 @@ test_that("the CMH tables of stratified 2x2 tables are gated by strict mode", {
     w = c(5, 2, 12, 2, 2, 2, 19, 14)
   )
   res <- d |> sas_proc_freq(tables = sas_freq_tables("s*trt*resp / cmh noprint"), weight = w)
-  expect_true(any(grepl("Breslow-Day", sas_listing(res))))
-  expect_error(sas_tables(res), "TABLE_CMH", class = "sasonr_strict_error")
+  expect_true(any(grepl("Breslow-Day", sas_ods_listing(res))))
+  expect_error(sas_ods_output(res), "TABLE_CMH", class = "sasonr_strict_error")
   withr::local_options(sasonr.strict = FALSE)
   nm <- vapply(res$tables, attr, "", "name")
   expect_true(all(c("CMH", "CommonRelRisks", "BreslowDayTest") %in% nm))
@@ -332,7 +332,7 @@ test_that("the cell statistics a crosstab does not request are missing in its ta
     "TABLE_CROSSTABFREQS_CELLSTATS",
     class = "sasonr_strict_error"
   )
-  expect_true(any(grepl("^Expected", trimws(sas_listing(ex)))))
+  expect_true(any(grepl("^Expected", trimws(sas_ods_listing(ex)))))
 })
 
 test_that("$ods of a program result leaves out the gated FREQ tables in strict mode", {

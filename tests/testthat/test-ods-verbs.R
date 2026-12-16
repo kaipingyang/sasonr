@@ -16,7 +16,7 @@ run;
 ov_listing <- function(prog) {
   r <- sas_run(prog)
   expect_identical(r$status, "ok")
-  list(listing = sas_listing(r), log = sas_log(r, echo = FALSE))
+  list(listing = sas_ods_listing(r), log = sas_log(r, echo = FALSE))
 }
 
 test_that("ODS RESULTS in every spelling changes neither the log nor the listing", {
@@ -104,10 +104,10 @@ test_that("the ODS verbs run the statements they stand for", {
   expect_identical(w$m, w$m2)
   expect_identical(w$m$x_N, 3)
   # LISTING closed: no listing
-  expect_identical(sas_listing(s), character())
+  expect_identical(sas_ods_listing(s), character())
   s |> sas_ods_open("listing")
   s |> sas_proc_step(sas_proc_means(data = "a", var = x))
-  expect_match(paste(sas_listing(s), collapse = "\n"), "The MEANS Procedure", fixed = TRUE)
+  expect_match(paste(sas_ods_listing(s), collapse = "\n"), "The MEANS Procedure", fixed = TRUE)
   s |> sas_ods_close("_all_")
   expect_false(s$ods_listing)
 })
@@ -190,7 +190,7 @@ test_that("a script writes ODS statements as verbs and runs like the program", {
     eval(parse(text = txt[!grepl("^library\\(", txt)]), env)
     expect_identical(readLines("o.html"), html)
     expect_identical(sas_work(env$s)$m, r$work$m)
-    expect_identical(sas_listing(env$s), sas_listing(r))
+    expect_identical(sas_ods_listing(env$s), sas_ods_listing(r))
     unlink("o.html")
   }
   # a translation writes no file

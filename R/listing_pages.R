@@ -25,7 +25,7 @@
 #     holds a line with one blank, the delimiter line and a line with one
 #     blank, also above the first page.
 # lst_text() writes the lines of the listing file (`res$listing`);
-# lst_console() the lines shown in the R console and given by sas_listing(),
+# lst_console() the lines shown in the R console and given by sas_ods_listing(),
 # where one blank line separates the pages.
 
 lst_mark_prefix <- "\f\001"

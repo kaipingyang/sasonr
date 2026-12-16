@@ -166,7 +166,7 @@ s |>
     data = "b",
     options = sas_means_options(noprint = TRUE),
     var = x,
-    output = sas_stats_output(out = "m", mean = xm)
+    output = sas_means_output(out = "m", mean = xm)
   ))
 sas_work(s)$m
 # a step that stops with an ERROR: B2 is left with 0 observations, and the

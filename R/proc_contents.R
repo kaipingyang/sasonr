@@ -655,22 +655,22 @@ sas_contents_options <- function(
 #' @param .settings The settings the procedure reads (LINESIZE, the TITLE
 #'   lines that head the listing, ...): [sas_settings()].
 #' @return A `sasonr_proc_result`, with the printing of the result of
-#'   [sas_proc_means()]. Its ODS tables are not available ([sas_tables()]
-#'   stops with an error): [sas_out()] gives the OUT= data
-#'   set, [sas_listing()] the listing, [sas_log()] the messages; `res$call`
+#'   [sas_proc_means()]. Its ODS tables are not available ([sas_ods_output()]
+#'   stops with an error): `res@out` gives the OUT= data
+#'   set, [sas_ods_listing()] the listing, [sas_log()] the messages; `res$call`
 #'   the call.
 #' @examples
 #' adsl <- data.frame(usubjid = c("S01", "S02"), age = c(34, 41))
 #' attr(adsl$age, "label") <- "Age (years)"
 #' res <- adsl |> sas_proc_contents(options = sas_contents_options(varnum = TRUE))
-#' sas_listing(res)
+#' sas_ods_listing(res)
 #' # the OUT= data set, without printed output
 #' res <- adsl |>
 #'   sas_proc_contents(
 #'     out = "meta",
 #'     options = sas_contents_options(noprint = TRUE)
 #'   )
-#' sas_out(res, "meta")[, c("NAME", "TYPE", "LENGTH", "LABEL")]
+#' res@out$meta[, c("NAME", "TYPE", "LENGTH", "LABEL")]
 #' @export
 sas_proc_contents <- function(data, ..., out = NULL, options = NULL, .settings = sas_settings()) {
   proc_form_call(

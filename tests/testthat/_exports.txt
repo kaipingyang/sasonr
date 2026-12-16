@@ -215,8 +215,8 @@ internal sasonr_addin_run_file
 internal sasonr_addin_run_selection
 internal sasonr_addin_work
 public sas_lex
-public sas_listing
-public sas_html
+public sas_ods_listing
+public sas_ods_html
 public sas_log
 public sas_log_tab
 public sas_macro_vars
@@ -240,7 +240,9 @@ public sas_symget_num
 public sas_expr
 public sas_vars
 public sas_dataset
-public sas_stats_output
+public sas_means_output
+public sas_summary_output
+public sas_univariate_output
 public sas_settings
 public sas_tabulate_table
 public sas_data_step
@@ -264,8 +266,7 @@ public sas_means_options
 public sas_freq_options
 public sas_compare_options
 public sas_proc_step
-public sas_out
-public sas_tables
+public sas_ods_output
 public sas_tabulate_options
 public sas_contents_options
 public sas_format_options
@@ -277,6 +278,7 @@ public sas_transpose_options
 public sas_rank_options
 public sas_print_options
 public sas_univariate_options
+public sas_summary_options
 public sas_proc_sql
 public sas_sql_options
 public sas_proc

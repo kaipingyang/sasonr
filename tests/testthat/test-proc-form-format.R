@@ -75,9 +75,9 @@ test_that("a catalog in sas_settings() reaches the procedure forms", {
     ),
     session = s
   ))
-  lst <- as.character(sas_listing(res))
+  lst <- as.character(sas_ods_listing(res))
   expect_true(any(grepl("Female +Child", lst)))
-  ref <- as.character(sas_listing(s))
+  ref <- as.character(sas_ods_listing(s))
   expect_identical(trimws(lst[nzchar(trimws(lst))]), trimws(ref[grepl("Female|Male|sex", ref)]))
   sas_session_close(s)
 })

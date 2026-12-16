@@ -13,7 +13,7 @@ sas_view(
 }
 \arguments{
 \item{x}{A session from \code{\link[=sas_session]{sas_session()}}, the result of \code{\link[=sas_run]{sas_run()}}, the
-result of a procedure (its output data sets, \code{\link[=sas_out]{sas_out()}}), or a data
+result of a procedure (its output data sets, \code{res@out}), or a data
 frame whose columns carry the attributes that \code{\link[=sas_work_add]{sas_work_add()}} reads
 (\code{label}, \code{format.sas}).}
 

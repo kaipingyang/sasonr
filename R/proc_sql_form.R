@@ -305,8 +305,8 @@ sql_form_tables <- function(tables) {
 #'
 #'   | part | content |
 #'   |---|---|
-#'   | [sas_out()] | a table the statements created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...), as a tibble with column attributes; `res$out` holds them all |
-#'   | [sas_listing()] | the reports of the SELECT statements (`res$listing`) |
+#'   | `res@out` | a table the statements created or changed (CREATE TABLE, CREATE VIEW, INSERT, ...), as a tibble with column attributes; `res$out` holds them all |
+#'   | [sas_ods_listing()] | the reports of the SELECT statements (`res$listing`) |
 #'   | [sas_log()] | the NOTEs and WARNINGs of the statements (`res$messages`) |
 #'   | `res$macros` | the macro variables set (`INTO :`, SQLOBS, SQLRC, ...): a named character vector |
 #'   | `res$plan` | reserved; `NULL` |
@@ -315,10 +315,10 @@ sql_form_tables <- function(tables) {
 #'   A view is returned as the table it gives when the statements end; a view
 #'   that cannot be read then (a table it reads was dropped) stops with an
 #'   "unsupported" error. The SELECT reports are listing lines in
-#'   `res$listing` ([sas_listing()]), not ODS tables: [sas_tables()],
+#'   `res$listing` ([sas_ods_listing()]), not ODS tables: [sas_ods_output()],
 #'   `as_tibble()` and `tidy()` apply to ODS tables only, so for a PROC SQL
-#'   result they stop with an error that points to [sas_listing()] and
-#'   [sas_out()].
+#'   result they stop with an error that points to [sas_ods_listing()] and
+#'   `res@out`.
 #' @examples
 #' adsl <- data.frame(
 #'   USUBJID = c("01", "02", "03", "04"),
@@ -331,11 +331,11 @@ sql_form_tables <- function(tables) {
 #'      from adsl group by arm;",
 #'   tables = list(adsl = adsl)
 #' )
-#' sas_out(res, "old")
+#' res@out$old
 #' res$macros
 #' # the report of a SELECT statement
 #' res <- sas_proc_sql("select arm, mean(age) as mage from adsl group by arm;", tables = list(adsl = adsl))
-#' sas_listing(res)
+#' sas_ods_listing(res)
 #' # the step in a session
 #' s <- sas_session(work = list(adsl = adsl))
 #' s |> sas_proc_step(sas_proc_sql("create table b as select * from adsl where arm = 'B';"))

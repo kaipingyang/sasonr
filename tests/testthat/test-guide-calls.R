@@ -33,7 +33,7 @@ run;",
       options = sas_univariate_options(noprint = TRUE),
       by = arm,
       var = sbp,
-      output = sas_stats_output(
+      output = sas_univariate_output(
         out = "stats",
         n = n,
         mean = mean,
@@ -55,7 +55,7 @@ run;",
       options = sas_univariate_options(noprint = TRUE),
       class = arm,
       var = sbp,
-      output = sas_stats_output(out = "q", q1 = q1, median = median, q3 = q3)
+      output = sas_univariate_output(out = "q", q1 = q1, median = median, q3 = q3)
     )
   )'
   ),

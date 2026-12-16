@@ -83,5 +83,5 @@ s |>
     var = c(id, x),
     where = sas_expr("id > 1")
   ))
-cat(sas_listing(s), sep = "\n")
+cat(sas_ods_listing(s), sep = "\n")
 }

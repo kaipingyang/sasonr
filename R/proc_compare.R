@@ -316,7 +316,7 @@ compare_form_outputs <- function(spec) {
 #'     out = "diffs",
 #'     options = sas_compare_options(noprint = TRUE, outnoequal = TRUE)
 #'   )
-#' sas_out(res, "diffs")
+#' res@out$diffs
 #' @export
 sas_compare_options <- function(
   noprint = FALSE,
@@ -375,16 +375,16 @@ sas_compare_options <- function(
 #' @param .settings The settings the procedure reads (LINESIZE, the user
 #'   formats, the TITLE lines that head the listing, ...): [sas_settings()].
 #' @return A `sasonr_proc_result`, with the parts and the printing of the
-#'   result of [sas_proc_means()]: [sas_listing()] the report, [sas_out()] the
+#'   result of [sas_proc_means()]: [sas_ods_listing()] the report, `res@out` the
 #'   OUT= and OUTSTATS= data sets, `res$macro$sysinfo$value` the SYSINFO
 #'   return code (`"0"` when the data sets are equal). The ODS tables of PROC
-#'   COMPARE have no HTML view yet: `sas_html()` fails, and printing shows the
+#'   COMPARE have no HTML view yet: `sas_ods_html()` fails, and printing shows the
 #'   listing.
 #' @examples
 #' a <- data.frame(id = c(1, 2, 3), x = c(1, 2, 3))
 #' b <- data.frame(id = c(1, 2, 3), x = c(1, 2, 9))
 #' res <- a |> sas_proc_compare(compare = b, id = id)
-#' cat(sas_listing(res)[1:12], sep = "\n")
+#' cat(sas_ods_listing(res)[1:12], sep = "\n")
 #' res$macro$sysinfo$value
 #' @export
 sas_proc_compare <- function(

@@ -20,13 +20,13 @@ user formats, the TITLE lines that head the listing, ...):
 }
 \value{
 A \code{sasonr_proc_result}, with the parts and the printing of the
-result of \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{\link[=sas_out]{sas_out()}} gives an OUT= data set or the
-data set of the OUTPUT statement, \code{\link[=sas_listing]{sas_listing()}} the listing and
-\code{\link[=sas_html]{sas_html()}} the HTML view. The ODS OUTPUT data sets of the PROC FREQ
-tables are not available yet: \code{\link[=sas_tables]{sas_tables()}}, \code{as_tibble()} and \code{tidy()}
+result of \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{res@out} gives an OUT= data set or the
+data set of the OUTPUT statement, \code{\link[=sas_ods_listing]{sas_ods_listing()}} the listing and
+\code{\link[=sas_ods_html]{sas_ods_html()}} the HTML view. The ODS OUTPUT data sets of the PROC FREQ
+tables are not available yet: \code{\link[=sas_ods_output]{sas_ods_output()}}, \code{as_tibble()} and \code{tidy()}
 stop with an "unsupported" error; \code{res$tables} holds the tables as the
 listing shows them. Some PROC FREQ output is in the
-listing but not yet an ODS table; for such a result \code{sas_html()} fails
+listing but not yet an ODS table; for such a result \code{sas_ods_html()} fails
 rather than leave it out, and printing shows the listing.
 }
 \description{
@@ -71,5 +71,5 @@ res <- ae |>
     options = sas_freq_options(noprint = TRUE),
     tables = sas_freq_tables("arm*sev / out=counts")
   )
-sas_out(res, "counts")
+res@out$counts
 }

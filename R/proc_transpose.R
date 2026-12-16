@@ -508,7 +508,7 @@ proc_option_types$transpose <- c(
 #'     by = subj,
 #'     var = aval
 #'   )
-#' sas_out(res)
+#' res@out[[1]]
 #' @export
 sas_transpose_options <- function(
   prefix = NULL,
@@ -528,7 +528,7 @@ sas_transpose_options <- function(
 #' The procedure form of PROC TRANSPOSE: one step on a data frame, without a
 #' session. The result is a value (a `sasonr_proc_result`) that holds the
 #' OUT= data set and the messages of the step. PROC TRANSPOSE prints nothing:
-#' its product is the OUT= data set, which [sas_out()] gives.
+#' its product is the OUT= data set, which `res@out` gives.
 #'
 #' In a session the same call runs as a step inside [sas_proc_step()]: there
 #' `data` names a data set of the session (`data = "labs"`, or with data set
@@ -558,11 +558,11 @@ sas_transpose_options <- function(
 #'   [sas_transpose_options()], or a list of them.
 #' @param .settings The settings the procedure reads (the user formats of ID
 #'   values, ...): [sas_settings()].
-#' @return A `sasonr_proc_result`: [sas_out()] the OUT= data set (with the
+#' @return A `sasonr_proc_result`: `res@out` the OUT= data set (with the
 #'   label, format and length of each variable as column attributes),
 #'   [sas_log()] the messages (the WARNING of a duplicate ID value with
 #'   `let = TRUE`), `res$call` the call. PROC TRANSPOSE writes no ODS table
-#'   and no listing, so `as_tibble()` and `sas_tables()` have no table to
+#'   and no listing, so `as_tibble()` and `sas_ods_output()` have no table to
 #'   give; printing the result shows the log and the OUT= data set.
 #' @examples
 #' labs <- data.frame(
@@ -577,7 +577,7 @@ sas_transpose_options <- function(
 #'     id = param,
 #'     var = aval
 #'   )
-#' sas_out(res)
+#' res@out[[1]]
 #' @export
 sas_proc_transpose <- function(
   data,

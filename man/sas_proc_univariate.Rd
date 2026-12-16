@@ -20,9 +20,9 @@ formats, the TITLE lines above the output of each analysis variable,
 }
 \value{
 A \code{sasonr_proc_result}, as for \code{\link[=sas_proc_means]{sas_proc_means()}}: printing it
-shows the output; \code{\link[=sas_out]{sas_out()}} gives an OUTPUT data set, \code{\link[=sas_listing]{sas_listing()}}
+shows the output; \code{res@out} gives an OUTPUT data set, \code{\link[=sas_ods_listing]{sas_ods_listing()}}
 the listing and \code{\link[=sas_log]{sas_log()}} the messages; \code{res$call} the call. The ODS
-OUTPUT data sets of its tables are not available yet: \code{\link[=sas_tables]{sas_tables()}}
+OUTPUT data sets of its tables are not available yet: \code{\link[=sas_ods_output]{sas_ods_output()}}
 stops with an "unsupported" error; \code{res$tables} holds the tables as the
 listing shows them.
 }
@@ -49,7 +49,7 @@ is two arguments): variable names (\code{var = c(sbp, dbp)}, \code{by = arm}), t
 statement's SAS text as strings (\code{var = "x1-x5"}), a WHERE condition built
 by \code{\link[=sas_expr]{sas_expr()}}, FORMAT as a named vector (\code{format = c(sbp = "8.1")}),
 LABEL as a named vector, and the OUTPUT statement built by
-\code{\link[=sas_stats_output]{sas_stats_output()}} (or its SAS text as a string, for PCTLPTS= and
+\code{\link[=sas_univariate_output]{sas_univariate_output()}} (or its SAS text as a string, for PCTLPTS= and
 PCTLPRE=). Statements: \code{var}, \code{output}, \code{where}, \code{format}, \code{label},
 \code{attrib}, \code{by}, \code{class}, \code{weight}. The printed output is implemented
 without BY, CLASS, WEIGHT and OUTPUT; with them the step needs
@@ -67,7 +67,7 @@ res <- vitals |>
   sas_proc_univariate(
     options = sas_univariate_options(noprint = TRUE),
     var = sbp,
-    output = sas_stats_output(out = "stats", mean = m, median = md)
+    output = sas_univariate_output(out = "stats", mean = m, median = md)
   )
-sas_out(res, "stats")
+res@out$stats
 }

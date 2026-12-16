@@ -401,7 +401,7 @@ parse_means_output <- function(p) {
       advance(p, 2L)
       start <- p$pos
       out$out <- parse_ds_ref(p, "output")
-      # the text of a reference with options (sas_stats_output(), proc_api.R)
+      # the text of a reference with options (sas_means_output(), proc_api.R)
       if (length(out$out$options)) {
         out$out$text <- tok_render(p, start, p$pos - 1L)
       }

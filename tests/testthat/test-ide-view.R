@@ -156,7 +156,7 @@ test_that("a program result, a procedure result and a data frame can be viewed",
   expect_identical(attr(v$sex, "label"), "Sex")
   # a procedure result's output data set
   pr <- data.frame(arm = c("A", "B"), aval = c(1, 3)) |>
-    sas_proc_means(var = aval, output = sas_stats_output(out = "m", mean = m))
+    sas_proc_means(var = aval, output = sas_means_output(out = "m", mean = m))
   expect_identical(sas_view(pr, "m")$m, "2")
 })
 

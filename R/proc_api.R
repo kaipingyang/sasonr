@@ -182,7 +182,7 @@ proc_means_api <- list(
   )
 )
 proc_api_spec$means <- proc_means_api
-proc_api_spec$summary <- proc_means_api
+proc_api_spec$summary <- utils::modifyList(proc_means_api, list(options_fn = "sas_summary_options"))
 proc_api_spec$tabulate <- list(
   kind = "options",
   ds = c("data", "out", "classdata"),
@@ -351,7 +351,7 @@ proc_stmt_arg_text <- function(e, kw = NULL) {
     }
     NULL
   }
-  # a statement built by a constructor (sas_stats_output()): its text
+  # a statement built by a constructor (sas_means_output()): its text
   if (proc_helper_call(e)) {
     e <- eval(e, asNamespace("sasonr"))
   }
@@ -436,7 +436,7 @@ proc_stmt_value <- function(s, proc = NULL) {
     return(TRUE)
   }
   if (identical(s$stmt, "output")) {
-    return(proc_output_call(s) %||% s[["text"]])
+    return(proc_output_call(s, proc) %||% s[["text"]])
   }
   if (identical(s$stmt, "format")) {
     return(proc_format_value(s) %||% s[["text"]])
@@ -992,7 +992,7 @@ proc_opts_text <- function(name, opts) {
 #'
 #' Builds the `output` argument of [sas_proc_means()] and
 #' [sas_proc_summary()]: the output data set and, for each statistic, the
-#' names of its variables.
+#' names of its variables. `sas_summary_output()` is the same function.
 #' @param out The output data set (a name, with data set options in SAS form
 #'   if any, as `data` of the verbs).
 #' @param ... One argument per statistic, named by its keyword: names for
@@ -1004,9 +1004,9 @@ proc_opts_text <- function(name, opts) {
 #' @return The OUTPUT statement as text (class `sas_stmt_text`), which the
 #'   verbs read.
 #' @examples
-#' sas_stats_output(out = "stats", mean = c(m_x, m_y), std = c(sd_x = x), n = TRUE, autoname = TRUE)
+#' sas_means_output(out = "stats", mean = c(m_x, m_y), std = c(sd_x = x), n = TRUE, autoname = TRUE)
 #' @export
-sas_stats_output <- function(
+sas_means_output <- function(
   out = NULL,
   ...,
   autoname = FALSE,
@@ -1017,18 +1017,6 @@ sas_stats_output <- function(
   levels = FALSE,
   ways = FALSE
 ) {
-  specs <- rlang::enexprs(...)
-  if (length(specs) && (is.null(names(specs)) || any(!nzchar(names(specs))))) {
-    rlang::abort(
-      "Every statistic of `sas_stats_output()` must be named by its keyword (`mean = c(m1, m2)`).",
-      class = "sasonr_error"
-    )
-  }
-  parts <- if (!is.null(out)) paste0("out=", out) else character()
-  # by position: a keyword may come twice (PROBT and its alias PRT)
-  for (i in seq_along(specs)) {
-    parts <- c(parts, proc_output_spec_text(names(specs)[i], specs[[i]]))
-  }
   flags <- c(
     autoname = autoname,
     autolabel = autolabel,
@@ -1038,6 +1026,45 @@ sas_stats_output <- function(
     levels = levels,
     ways = ways
   )
+  proc_output_text(out, rlang::enexprs(...), flags, "sas_means_output")
+}
+
+#' @rdname sas_means_output
+#' @export
+sas_summary_output <- sas_means_output
+
+#' The OUTPUT statement of PROC UNIVARIATE as an R argument
+#'
+#' Builds the `output` argument of [sas_proc_univariate()]: the output data
+#' set and, for each statistic, the names of its variables. PCTLPTS= and
+#' PCTLPRE= are given as the statement's SAS text (a string).
+#' @inheritParams sas_means_output
+#' @return The OUTPUT statement as text (class `sas_stmt_text`), which the
+#'   verb reads.
+#' @examples
+#' sas_univariate_output(out = "q", median = md, q3 = up)
+#' @export
+sas_univariate_output <- function(out = NULL, ...) {
+  proc_output_text(out, rlang::enexprs(...), logical(), "sas_univariate_output")
+}
+
+# The text of an OUTPUT statement built by a constructor (`fn`).
+proc_output_text <- function(out, specs, flags, fn) {
+  if (length(specs) && (is.null(names(specs)) || any(!nzchar(names(specs))))) {
+    rlang::abort(
+      paste0(
+        "Every statistic of `",
+        fn,
+        "()` must be named by its keyword (`mean = c(m1, m2)`)."
+      ),
+      class = "sasonr_error"
+    )
+  }
+  parts <- if (!is.null(out)) paste0("out=", out) else character()
+  # by position: a keyword may come twice (PROBT and its alias PRT)
+  for (i in seq_along(specs)) {
+    parts <- c(parts, proc_output_spec_text(names(specs)[i], specs[[i]], fn))
+  }
   if (any(flags)) {
     parts <- c(parts, "/", names(flags)[flags])
   }
@@ -1050,8 +1077,9 @@ print.sas_stmt_text <- function(x, ...) {
   invisible(x)
 }
 
-# `stat=names`, `stat(vars)=names` or `stat=` of one sas_stats_output() argument.
-proc_output_spec_text <- function(k, e) {
+# `stat=names`, `stat(vars)=names` or `stat=` of one argument of an OUTPUT
+# statement constructor (`fn`).
+proc_output_spec_text <- function(k, e, fn) {
   if (isTRUE(e)) {
     return(paste0(k, "="))
   }
@@ -1066,7 +1094,9 @@ proc_output_spec_text <- function(k, e) {
       paste0(
         "`",
         k,
-        "` of `sas_stats_output()` takes names (`c(m1, m2)`, `c(new = var)`) or TRUE."
+        "` of `",
+        fn,
+        "()` takes names (`c(m1, m2)`, `c(new = var)`) or TRUE."
       ),
       class = "sasonr_error"
     )
@@ -1090,7 +1120,9 @@ proc_output_spec_text <- function(k, e) {
       paste0(
         "`",
         k,
-        "` of `sas_stats_output()`: all names given to variables (`c(new = var)`) or none."
+        "` of `",
+        fn,
+        "()`: all names given to variables (`c(new = var)`) or none."
       ),
       class = "sasonr_error"
     )
@@ -1098,10 +1130,15 @@ proc_output_spec_text <- function(k, e) {
   paste0(k, "=", paste(new, collapse = " "))
 }
 
-# The sas_stats_output() call of an OUTPUT statement node, or NULL (a form it does
-# not write: variable ranges, a reference whose text was not kept).
-proc_output_call <- function(s) {
-  # parts of the statement sas_stats_output() does not write: the statement
+# The constructor call of an OUTPUT statement node (sas_means_output(),
+# sas_summary_output(), sas_univariate_output()), or NULL (a form it does not
+# write: variable ranges, a reference whose text was not kept).
+proc_output_call <- function(s, proc = NULL) {
+  fn <- proc_output_fns[[proc %||% "means"]]
+  if (is.null(fn)) {
+    return(NULL)
+  }
+  # parts of the statement the constructor does not write: the statement
   # runs as its SAS text instead (NULL), never as a call that loses them
   known <- c("out", "specs", "opts", "stmt", "line", "text")
   if (length(setdiff(names(s), known))) {
@@ -1137,10 +1174,23 @@ proc_output_call <- function(s) {
     args <- c(args, stats::setNames(list(v), sp$stat))
   }
   for (k in names(s$opts)) {
-    if (isTRUE(s$opts[[k]])) args[[k]] <- TRUE
+    if (!isTRUE(s$opts[[k]])) {
+      next
+    }
+    if (!k %in% names(formals(fn))) {
+      return(NULL)
+    }
+    args[[k]] <- TRUE
   }
-  rlang::call2("sas_stats_output", !!!args)
+  rlang::call2(fn, !!!args)
 }
+
+# The OUTPUT statement constructor of each procedure.
+proc_output_fns <- list(
+  means = "sas_means_output",
+  summary = "sas_summary_output",
+  univariate = "sas_univariate_output"
+)
 
 # The named vector of a FORMAT statement node (`c(x = "8.2")`), or NULL when a
 # format names several variables or a variable list.
@@ -1217,7 +1267,7 @@ sas_vars <- function(text) {
 #' A data set with data set options
 #'
 #' The `data` and `out` arguments of the step verbs (and `out` of
-#' [sas_stats_output()]) take a data set name, or `sas_dataset()` for a data set with
+#' [sas_means_output()]) take a data set name, or `sas_dataset()` for a data set with
 #' data set options.
 #' @param name The data set name (`"adsl"`, `"lib.adsl"`).
 #' @param keep,drop Variables: names (`c(a, b)`), strings, or [sas_vars()].
@@ -1438,7 +1488,7 @@ proc_helper_call <- function(e) {
     is.symbol(e[[1]]) &&
     as.character(e[[1]]) %in%
       c(
-        "sas_stats_output",
+        unlist(proc_output_fns),
         "sas_expr",
         "sas_vars",
         "sas_dataset",

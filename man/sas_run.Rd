@@ -106,7 +106,7 @@ proc print data=class; run;
 "
 )
 res$work$class
-cat(sas_listing(res), sep = "\n")
+cat(sas_ods_listing(res), sep = "\n")
 
 # the time of each step
 old <- options(sasonr.timing = TRUE)

@@ -39,7 +39,7 @@ test_that("the session log and listing accumulate the submissions", {
   expect_false("first" %in% msgs(r2))
   expect_identical(as.character(sas_log(s, echo = FALSE)), c(msgs(r1), msgs(r2)))
   r3 <- sas_run("data a; x = 1; run; proc print data = a; run;", session = s)
-  expect_identical(sas_listing(s), r3$listing)
+  expect_identical(sas_ods_listing(s), r3$listing)
 })
 
 test_that("an ERROR does not put the next submission in syntax-check mode; SYSCC carries over", {

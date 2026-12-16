@@ -8,6 +8,36 @@
   removed. To migrate, replace `sas_f_` with `sas_fn_` in your code, or
   translate the SAS program again.
 
+* Breaking: the output accessors are named after the ODS destinations.
+  `sas_listing()` is now `sas_ods_listing(x, file = NULL)`, `sas_html()` is
+  now `sas_ods_html(x, file = NULL)` and `sas_tables()` is now
+  `sas_ods_output()`. The old names are removed. To migrate:
+
+  | old | new |
+  |---|---|
+  | `sas_listing(x)` | `sas_ods_listing(x)` |
+  | `sas_html(x, file)` | `sas_ods_html(x, file)` |
+  | `sas_html(x, log = TRUE)` | `sas_ods_html(x)` and `sas_log(x, "html")` |
+  | `sas_tables(res)` | `sas_ods_output(res)` |
+  | `sas_out(res, "m")` | `res@out$m` |
+  | `sas_out(res)` | `res@out[[1]]` |
+  | `sas_stats_output(...)` | `sas_means_output(...)` (PROC MEANS and SUMMARY), `sas_univariate_output(...)` (PROC UNIVARIATE) |
+
+  On a session, `sas_ods_listing()` gives the listing so far and
+  `sas_ods_html()` gives what the HTML destination opened by
+  `sas_ods_open(s, "html", file = )` received so far (an error when none is
+  open). `sas_ods_output()` takes a procedure result only: in a session the
+  ODS OUTPUT data sets are WORK data sets. `sas_ods_listing()` writes the
+  lines to `file` when given.
+
+* Breaking: `sas_out()` is removed. The OUTPUT data sets of a procedure
+  result are its property `res@out`: a named list of tibbles, named by the
+  data set in lower case. sasonr now needs R 4.3.0 or later.
+
+* `sas_summary_output()` and `sas_summary_options()` are the same functions
+  as `sas_means_output()` and `sas_means_options()`; translated PROC SUMMARY
+  steps use them.
+
 * New step verbs for the ODS statements of a script: `sas_ods_open()`
   (`ods listing;`, `ods html file=...;`, `ods rtf file=...;`),
   `sas_ods_close()` (`ods html close;`, `ods _all_ close;`),
