@@ -356,8 +356,8 @@ test_that("the registry entry of PROC TRANSPOSE and its translation", {
   expect_true(tr$merge)
   expect_identical(tr$outputs, "o")
   expect_identical(tr$reasons, "PROC TRANSPOSE")
-  expect_match(tr$code, ".r <- sas_rt_proc(\"transpose\"", fixed = TRUE)
-  expect_false(grepl("sas_rt_store", tr$code, fixed = TRUE))
+  expect_match(sasonr:::step_lay_out(tr)$code, "\\.r <- sas_rt_proc\\(\\s*\"transpose\"")
+  expect_false(grepl("sas_rt_store", sasonr:::step_lay_out(tr)$code, fixed = TRUE))
 })
 
 test_that("options = NULL is the default, as in sas_proc_means()", {

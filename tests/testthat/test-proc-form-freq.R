@@ -194,8 +194,11 @@ test_that("the translated code of a PROC FREQ step reads and computes; the step 
     NULL
   )
   expect_true(tr$merge)
-  expect_match(tr$code, ".r <- sas_rt_proc(\"freq\"", fixed = TRUE)
-  expect_false(grepl("sas_rt_store|sas_rt_titles_once|\\.lst <-|\\.ods <-", tr$code))
+  expect_match(sasonr:::step_lay_out(tr)$code, "\\.r <- sas_rt_proc\\(\\s*\"freq\"")
+  expect_false(grepl(
+    "sas_rt_store|sas_rt_titles_once|\\.lst <-|\\.ods <-",
+    sasonr:::step_lay_out(tr)$code
+  ))
   expect_identical(tr$outputs, c("o", "o2"))
   expect_identical(tr$reasons, "PROC FREQ")
 })

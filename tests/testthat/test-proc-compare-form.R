@@ -316,11 +316,11 @@ test_that("the translated code of a PROC COMPARE step reads both data sets and c
     NULL
   )
   expect_true(tr$merge)
-  expect_match(tr$code, ".in <- list(compare = ", fixed = TRUE)
-  expect_match(tr$code, ".r <- sas_rt_proc(\"compare\", .df, ", fixed = TRUE)
+  expect_match(sasonr:::step_lay_out(tr)$code, ".in <- list(compare = ", fixed = TRUE)
+  expect_match(sasonr:::step_lay_out(tr)$code, "\\.r <- sas_rt_proc\\(\\s*\"compare\",\\s*\\.df,")
   expect_false(grepl(
     "sas_rt_store|sas_rt_titles_once|sas_rt_compare_input|\\.lst <-|\\.ods <-",
-    tr$code
+    sasonr:::step_lay_out(tr)$code
   ))
   expect_identical(tr$outputs, "o")
   expect_identical(tr$reasons, "PROC COMPARE")

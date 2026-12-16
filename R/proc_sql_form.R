@@ -494,6 +494,16 @@ sql_step_submit <- function(session, expr, env, .sas_src) {
   # (the text is written from the statements: program columns that differ
   # from its own are not known there, its NOTE places fail loud)
   text <- sql_step_text(sql, opts)
+  # the SQL laid out by sas_script() (sql_layout()): the same tokens as the
+  # step's SAS text, which then runs as it is (its log echo and line numbers
+  # those of the program)
+  if (
+    !is.null(.sas_src) &&
+      rlang::is_string(.sas_src$text) &&
+      sql_layout_same_tokens(text, .sas_src$text)
+  ) {
+    text <- .sas_src$text
+  }
   line <- script_src_line(.sas_src)
   src <- if (!is.null(.sas_src)) {
     moved <- !identical(.sas_src$col %||% 1L, 1L) || length(.sas_src$places)

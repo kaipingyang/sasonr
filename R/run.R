@@ -1081,13 +1081,15 @@ engine_exec_steps <- function(eng, text, line) {
       }
       eng$steps <- c(
         eng$steps,
-        list(list(
-          code = untranslated_code(paste("PROC SQL", toupper(step$stmt$kind)), step$line),
-          level = "SQL",
-          reasons = "PROC SQL",
-          line = step$line,
-          outputs = character(),
-          meta = list()
+        list(c(
+          untranslated_code(paste("PROC SQL", toupper(step$stmt$kind)), step$line),
+          list(
+            level = "SQL",
+            reasons = "PROC SQL",
+            line = step$line,
+            outputs = character(),
+            meta = list()
+          )
         ))
       )
       eng$phase <- "sql"
@@ -1128,13 +1130,15 @@ engine_exec_steps <- function(eng, text, line) {
       }
       eng$steps <- c(
         eng$steps,
-        list(list(
-          code = untranslated_code("PROC COPY", step$line),
-          level = "PROC",
-          reasons = "PROC COPY",
-          line = step$line,
-          outputs = character(),
-          meta = list()
+        list(c(
+          untranslated_code("PROC COPY", step$line),
+          list(
+            level = "PROC",
+            reasons = "PROC COPY",
+            line = step$line,
+            outputs = character(),
+            meta = list()
+          )
         ))
       )
       script_record(eng, step, text, line)
@@ -1154,13 +1158,15 @@ engine_exec_steps <- function(eng, text, line) {
       }
       eng$steps <- c(
         eng$steps,
-        list(list(
-          code = untranslated_code("PROC DATASETS", step$line),
-          level = "PROC",
-          reasons = "PROC DATASETS",
-          line = step$line,
-          outputs = character(),
-          meta = list()
+        list(c(
+          untranslated_code("PROC DATASETS", step$line),
+          list(
+            level = "PROC",
+            reasons = "PROC DATASETS",
+            line = step$line,
+            outputs = character(),
+            meta = list()
+          )
         ))
       )
       script_record(eng, step, text, line)
@@ -2451,17 +2457,17 @@ engine_step_options <- function(eng, text, line) {
 # The code of a step that the engine runs itself (PROC SQL, PROC DATASETS):
 # no R translation; evaluating it fails loud.
 untranslated_code <- function(what, line) {
-  paste0(
-    "# ",
-    what,
-    " (SAS line ",
-    line,
-    "): run by the sasonr engine, no R translation\n",
-    "sas_rt_untranslated(",
-    r_lit(what),
-    ", ",
-    as.integer(line),
-    "L)"
+  disp <- list(rlang::call2("sas_rt_untranslated", what, as.integer(line)))
+  list(
+    exprs = disp,
+    disp = disp,
+    header = paste0(
+      "# ",
+      what,
+      " (SAS line ",
+      line,
+      "): run by the sasonr engine, no R translation"
+    )
   )
 }
 

@@ -615,39 +615,40 @@ translate_proc_form <- function(step, meta, last) {
   # WARNINGs of the PROC statement written when the step runs, before its
   # NOTEs (registry `form$run_warnings`: TABULATE), else at compile time
   run_warn <- isTRUE(form$run_warnings) && length(b$warnings)
-  code <- c(
+  header <- c(
     sprintf("# ---- PROC %s (SAS line %d)", toupper(pname), as.integer(step$line)),
+    "# the engine merges the result .r into the session (proc_merge_session())"
+  )
+  disp <- c(
     if (run_warn) {
-      paste0(
-        ".log <- c(.log, ",
-        r_lit(stats::setNames(b$warnings, rep("msg", length(b$warnings)))),
-        ")"
-      )
+      w <- stats::setNames(b$warnings, rep("msg", length(b$warnings)))
+      list(rlang::call2("<-", quote(.log), rlang::call2("c", quote(.log), w)))
     },
     # (a step that reads no observations, `read = FALSE`: PROC PRINT with
     # no variables to print)
-    if (isFALSE(b$read)) ".df <- NULL" else paste0(".df <- ", proc_source_code(b$inp)),
+    list(if (isFALSE(b[["read"]])) quote(.df <- NULL) else proc_source_assign(b$inp)),
     if (length(reads)) {
-      paste0(
-        ".in <- list(",
-        paste0(names(reads), " = ", vapply(reads, proc_source_code, ""), collapse = ", "),
-        ")"
-      )
+      src <- lapply(reads, function(r) cg_lang(cgi_disp(proc_source_item(r))))
+      list(rlang::call2("<-", quote(.in), rlang::call2("list", !!!src)))
     },
-    "# the engine merges the result .r into the session (proc_merge_session())",
-    paste0(
-      ".r <- sas_rt_proc(\"",
-      pname,
-      "\", .df, ",
-      r_lit(spec),
-      ", .settings",
-      if (length(reads)) ", .in",
-      ")"
-    )
+    list(rlang::call2(
+      "<-",
+      quote(.r),
+      rlang::call2(
+        "sas_rt_proc",
+        pname,
+        quote(.df),
+        spec,
+        quote(.settings),
+        !!!if (length(reads)) list(quote(.in))
+      )
+    ))
   )
   o <- form$outputs(spec)
   list(
-    code = paste(code, collapse = "\n"),
+    exprs = lapply(disp, cg_lang),
+    disp = disp,
+    header = header,
     level = "PROC",
     reasons = paste("PROC", toupper(pname)),
     line = step$line,

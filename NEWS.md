@@ -7,6 +7,22 @@
   only records the observations read for the log, in either form; the
   "There were N observations read" NOTE comes from the reading code itself.
 
+* The R code of `sas_translate()`, `sas_run()$translation` and
+  `sas_script()` is laid out as the `air` formatter writes it (line width
+  80, indent 2), every line of it:
+  * Function literals, parentheses, unary operators, indexes, conditions and
+    constant vectors and lists are broken like calls; a function body that
+    spans lines is written in braces.
+  * The code of `PROC SORT`, `PROC FORMAT` and the procedures with a
+    procedure form is built as R code and laid out the same way;
+    `sas_sort_df()` calls leave out the arguments equal to their defaults.
+  * A character constant padded with a long run of blanks is written as
+    `sas_as_char("", 200L)`.
+  * The SQL text of `sas_proc_sql()` in a script has one clause per line;
+    long select lists, conditions, `CASE` expressions and queries in
+    parentheses break over lines. Keyword case, literals and comments are
+    kept as written.
+
 ## sasonr 0.1.1.9044
 
 * `sas_translate()` translates more of a program before it runs:

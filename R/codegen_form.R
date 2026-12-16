@@ -480,7 +480,9 @@ ds_form_same_fn <- function(fn, lang, places = TRUE) {
     b <- cg_strip_at(b)
   }
   # the language objects themselves: every constant to its last bit
-  identical(a, b)
+  # (a function literal of the step written with the braces air gives it is
+  # the same function)
+  identical(cg_unbrace_fn(a), cg_unbrace_fn(b))
 }
 
 # A script function that reads macro variables known only when it runs
@@ -495,7 +497,10 @@ ds_form_same_fn_values <- function(fn, lang) {
   if (!any(c("sas_symget_num", "sas_symget") %in% all.names(a))) {
     return(FALSE)
   }
-  identical(rt_values_fold(a, TRUE), rt_values_fold(rlang::zap_srcref(lang[[3]]), FALSE))
+  identical(
+    cg_unbrace_fn(rt_values_fold(a, TRUE)),
+    cg_unbrace_fn(rt_values_fold(rlang::zap_srcref(lang[[3]]), FALSE))
+  )
 }
 
 # `e` with each sas_symget_num() and sas_symget() call its value and each

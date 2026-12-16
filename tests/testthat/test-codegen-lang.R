@@ -75,8 +75,11 @@ test_that("the displayed code of a DATA step parses to the objects that run", {
   for (nm in names(cgl_progs)) {
     tr <- sas_translate(cgl_progs[[nm]])
     for (s in Filter(function(s) !is.null(s$exprs), tr$steps)) {
-      expect_identical(as.list(parse(text = s$code, keep.source = FALSE)), s$exprs, info = nm)
-      expect_identical(cg_exec(s$exprs), parse(text = s$code, keep.source = FALSE), info = nm)
+      # (the braces air gives a function body or an if branch that spans
+      # lines are not in the objects: the same code, cg_unbrace_fn())
+      back <- lapply(as.list(parse(text = s$code, keep.source = FALSE)), cg_unbrace_fn)
+      expect_identical(back, lapply(s$exprs, cg_unbrace_fn), info = nm)
+      expect_identical(lapply(as.list(cg_exec(s$exprs)), cg_unbrace_fn), back, info = nm)
     }
   }
 })

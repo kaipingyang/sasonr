@@ -831,7 +831,16 @@ proc_meta <- function(st, vars, out_names = vars) {
 # the `.obs` column (the observation numbers PROC PRINT shows), by default
 # when the reading asks for it (`inp$obs_col`).
 proc_source_code <- function(inp, obs_col = isTRUE(inp$obs_col)) {
-  cgi_text(ds_code(inp$ds, list(arrays = list()), obs_col = obs_col, where = inp$where))
+  cgi_text(proc_source_item(inp, obs_col))
+}
+proc_source_item <- function(inp, obs_col = isTRUE(inp$obs_col)) {
+  ds_code(inp$ds, list(arrays = list()), obs_col = obs_col, where = inp$where)
+}
+
+# `.df <- <the reading of the main input>`, as a display item (a pipeline or
+# a call) of the step's `disp`
+proc_source_assign <- function(inp, obs_col = isTRUE(inp$obs_col), name = ".df") {
+  cgi_disp(cgi_assign(name, proc_source_item(inp, obs_col)))
 }
 
 # (its reads: cg_reads_collect(), ds_options.R)
@@ -880,7 +889,7 @@ translate_proc_code <- function(step, meta, last = NULL) {
     plan <- ds_out_plan(vars, out$options, out$name, step$line)
     out_vars <- plan$vars
     out_names <- plan$names
-    sel <- select_code(list(vars = out_vars, out_names = out_names))
+    sel <- select_lang(list(vars = out_vars, out_names = out_names))
     nodupkey <- isTRUE(step$options[["nodupkey"]]) || isTRUE(step$options[["nodupkeys"]])
     noduprecs <- isTRUE(step$options[["noduprecs"]]) ||
       isTRUE(step$options[["noduprec"]]) ||
@@ -897,21 +906,23 @@ translate_proc_code <- function(step, meta, last = NULL) {
         )
       }
       lens <- proc_meta(inp$st, vars)$len
-      noeq <- sprintf(", noequals = %s", r_lit(sum(vapply(lens, as.double, 1))))
+      noeq <- sum(vapply(lens, as.double, 1))
     }
-    code <- c(
-      header,
-      paste0(".df <- ", proc_source_code(inp)),
-      sprintf(
-        "work$%s <- sas_sort_df(.df, %s, %s, nodupkey = %s, noduprecs = %s%s) |>\n  %s",
-        r_name(out$name),
-        r_chr_vec(by$vars),
-        r_lit(by$descending),
-        nodupkey,
-        noduprecs,
-        noeq,
-        sel
+    # the arguments that differ from their defaults
+    sort_call <- rlang::call2(
+      "sas_sort_df",
+      quote(.df),
+      by$vars,
+      !!!c(
+        if (any(by$descending)) list(by$descending),
+        if (nodupkey) list(nodupkey = TRUE),
+        if (noduprecs) list(noduprecs = TRUE),
+        if (!identical(noeq, "")) list(noequals = noeq)
       )
+    )
+    disp <- list(
+      proc_source_assign(inp),
+      cg_pipe(sort_call, list(sel), target = rlang::call2("$", quote(work), rlang::sym(out$name)))
     )
     m <- proc_meta(inp$st, out_vars, out_names)
     if (all(by$vars %in% out_vars)) {
@@ -928,7 +939,9 @@ translate_proc_code <- function(step, meta, last = NULL) {
     }
     res_meta <- stats::setNames(list(m), out$name)
     return(list(
-      code = paste(code, collapse = "\n"),
+      exprs = lapply(disp, cg_lang),
+      disp = disp,
+      header = header,
       level = "PROC",
       reasons = "PROC SORT",
       line = step$line,
@@ -1632,12 +1645,11 @@ translate_proc_format <- function(step) {
   for (d in defs) {
     sas_rt_define_format(d)
   }
-  code <- c(
-    sprintf("# ---- PROC FORMAT (SAS line %d)", as.integer(step$line)),
-    vapply(defs, function(d) paste0("sas_rt_define_format(", r_lit(d), ")"), "")
-  )
+  disp <- lapply(defs, function(d) rlang::call2("sas_rt_define_format", d))
   list(
-    code = paste(code, collapse = "\n"),
+    exprs = disp,
+    disp = disp,
+    header = sprintf("# ---- PROC FORMAT (SAS line %d)", as.integer(step$line)),
     level = "PROC",
     reasons = "PROC FORMAT",
     line = step$line,

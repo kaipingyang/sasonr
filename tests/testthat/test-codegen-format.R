@@ -113,3 +113,57 @@ test_that("the backend object carries the line width and dispatches the layout (
   expect_length(cg_emit(cg_backend(width = 200L), e), 1L)
   expect_s3_class(cg_backend(), c("cg_backend_air", "cg_backend"))
 })
+
+# fmt: skip
+fmt_cases_more <- function() {
+  list(
+    quote(x <- (function(.i) sas_rt_fcall("hms", sas_f_hms, 0, 0, 0, .at = c(106L, 444L), zzzzzzz))),
+    quote(y <- !sas_true(sas_not(sas_f_missing(sas_rt_chr_arg(dsdecod, "missing", aaaaaaaaaaaaaaaaaa))))),
+    quote(z <- df[sas_true(sas_not(sas_f_missing(sas_rt_chr_arg(dsdecod, "missing")))), c("aaaaaaaaaaa", "bbbbbbbbbbbbb")]),
+    quote(if (sas_true(sas_not(sas_f_missing(sas_rt_chr_arg(dsdecod, "missing", aaaaaaaaaaaaaaaaaa))))) {
+      x <- 1
+    }),
+    rlang::call2("f", c(aaaaaaaaaaaaaaaa = "x", bbbbbbbbbbbbbbbbbbbbbbbbbb = "y", cccccccccccccccccccccc = "z")),
+    rlang::call2("f", list(name = "yymmdd", w = 10L, d = NA_integer_, char = FALSE, text = "yymmdd10.", zz = 1:3)),
+    quote(if (is.null(names(.sas_put))) .log[length(.log) + seq_along(.sas_put)] <- .sas_put else .log <- c(.log, .sas_put))
+  )
+}
+
+test_that("function literals, unary operators, indexes, conditions and constants are laid out, not deparsed", {
+  for (e in fmt_cases_more()) {
+    e <- cg_normalize(e)
+    txt <- cg_format(e)
+    expect_true(all(nchar(txt) <= 80L))
+    back <- rlang::parse_exprs(paste(txt, collapse = "\n"))[[1]]
+    # (a constant vector or list comes back as the call that writes it)
+    want <- rlang::parse_expr(paste(deparse(e, width.cutoff = 500L), collapse = " "))
+    expect_identical(cg_unbrace_fn(back), cg_unbrace_fn(want))
+  }
+  expect_identical(
+    cg_format(fmt_cases_more()[[1]]),
+    c(
+      "x <- (function(.i) {",
+      "  sas_rt_fcall(\"hms\", sas_f_hms, 0, 0, 0, .at = c(106L, 444L), zzzzzzz)",
+      "})"
+    )
+  )
+  air <- Sys.which("air")
+  if (!nzchar(air) && file.exists(path.expand("~/.local/bin/air"))) {
+    air <- path.expand("~/.local/bin/air")
+  }
+  skip_if(!nzchar(air), "air is not installed")
+  d <- withr::local_tempdir()
+  f <- file.path(d, "a.R")
+  for (e in fmt_cases_more()) {
+    txt <- cg_format(cg_normalize(e))
+    writeLines(txt, f)
+    system2(air, c("format", f))
+    expect_identical(readLines(f), txt)
+  }
+})
+
+test_that("a long blank-padded character constant is the call that pads it", {
+  expect_identical(char_const_lang("", 3L), "   ")
+  expect_identical(char_const_lang("ab", 200L), quote(sas_as_char("ab", 200L)))
+  expect_identical(eval(char_const_lang("ab", 200L)), sas_as_char("ab", 200L))
+})

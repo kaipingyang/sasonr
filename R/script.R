@@ -1234,6 +1234,8 @@ script_node_sql <- function(
   body <- st[if (length(st) && identical(st[[1]]$key, "proc")) -1L else seq_along(st)]
   body <- Filter(function(x) !identical(x$key, "quit"), body)
   sql <- paste(vapply(body, function(x) paste0(x$text, ";"), ""), collapse = "\n")
+  # one clause per line (sql_format.R; the same statements, checked)
+  sql <- sql_layout(sql)
   lines <- seq.int(first, max(first, last))
   src <- script_src_unknown(sas_src(lines, stext, end = prog_end), moved)
   # `sas_proc_step(s, sas_proc_sql(sql, options = sas_sql_options(...)))`;
