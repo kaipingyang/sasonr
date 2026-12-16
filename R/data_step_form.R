@@ -78,10 +78,6 @@ ds_rec_peek <- function(what) {
 #' ([sas_data_output()]) and the macro variables (`sas_symputx()`,
 #' `sas_symput()`). The stages fail outside `sas_step()`.
 #'
-#' `sas_if()` evaluates `then` only on the rows where `cond` is true (SAS
-#' truth: not missing and not 0) and `else` only on the other rows, as an
-#' IF/THEN/ELSE statement executes one branch.
-#'
 #' `sas_attrs()` gives the attributes that LENGTH, FORMAT, INFORMAT, LABEL
 #' and ATTRIB statements give to output variables (`sas_char()`,
 #' `sas_num()`); the other attributes come from the input data sets, or for a
@@ -97,7 +93,6 @@ ds_rec_peek <- function(what) {
 #'   `sas_num()`.
 #' @param .when Rows on which the stage executes (a condition evaluated on the
 #'   rows of `x`); `NULL`: every row.
-#' @param cond,then,else The condition and the two branches of `sas_if()`.
 #' @param length,label,format,informat Variable attributes (`NULL`: not given
 #'   by a statement).
 #' @return `sas_step()`: the result of the step (class `sasonr_ds_result`).
@@ -251,7 +246,7 @@ sas_symput <- function(x, ..., .when = NULL) {
 #'     set = "lb",
 #'     \(df) {
 #'       df |>
-#'         dplyr::mutate(flag = sas_if(sas_gt(aval, 7), 1, 0)) |>
+#'         dplyr::mutate(flag = sas_if_else(sas_gt(aval, 7) ~ 1, .else = 0)) |>
 #'         sas_data_output("high", .when = flag == 1) |>
 #'         sas_data_output("all", drop = "flag") |>
 #'         sas_step()
@@ -298,14 +293,6 @@ sas_data_output <- function(x, name, keep = NULL, drop = NULL, attrs = NULL, .wh
     attrs = attrs
   )
   x
-}
-
-#' @rdname sas_step_stages
-#' @export
-sas_if <- function(cond, then, `else` = NA) {
-  # each branch evaluated on its rows only, with the columns it names subset
-  # (sas_case_when(), runtime.R)
-  sas_if_run(cond, substitute(cond), rlang::enquo(then), rlang::enquo(`else`), parent.frame())
 }
 
 #' @rdname sas_step_stages

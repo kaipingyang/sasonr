@@ -32,6 +32,7 @@ ide_view.R,ide
 zzz.R,ide
 step_exception.R,engine
 runtime.R,fn
+cond_helpers.R,fn
 rt_step.R,values
 rt_step_macro.R,macro
 values.R,fn

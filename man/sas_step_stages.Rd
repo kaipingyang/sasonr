@@ -5,7 +5,6 @@
 \alias{sas_step}
 \alias{sas_symputx}
 \alias{sas_symput}
-\alias{sas_if}
 \alias{sas_attrs}
 \alias{sas_char}
 \alias{sas_num}
@@ -17,8 +16,6 @@ sas_step(x)
 sas_symputx(x, ..., .when = NULL)
 
 sas_symput(x, ..., .when = NULL)
-
-sas_if(cond, then, `else` = NA)
 
 sas_attrs(...)
 
@@ -38,8 +35,6 @@ evaluated on the rows of \code{x}. \code{sas_attrs()}: \code{variable = sas_char
 \item{.when}{Rows on which the stage executes (a condition evaluated on the
 rows of \code{x}); \code{NULL}: every row.}
 
-\item{cond, then, else}{The condition and the two branches of \code{sas_if()}.}
-
 \item{length, label, format, informat}{Variable attributes (\code{NULL}: not given
 by a statement).}
 }
@@ -55,10 +50,6 @@ function and collects what its stages recorded: the output data sets
 \code{sas_symput()}). The stages fail outside \code{sas_step()}.
 }
 \details{
-\code{sas_if()} evaluates \code{then} only on the rows where \code{cond} is true (SAS
-truth: not missing and not 0) and \verb{else} only on the other rows, as an
-IF/THEN/ELSE statement executes one branch.
-
 \code{sas_attrs()} gives the attributes that LENGTH, FORMAT, INFORMAT, LABEL
 and ATTRIB statements give to output variables (\code{sas_char()},
 \code{sas_num()}); the other attributes come from the input data sets, or for a

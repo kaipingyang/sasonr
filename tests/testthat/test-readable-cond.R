@@ -111,7 +111,7 @@ rc_rowwise <- function(conds, vals, default) {
   out
 }
 
-test_that("sas_case_when() equals the row-by-row IF / ELSE IF chain on random inputs", {
+test_that("sas_if_else() equals the row-by-row IF / ELSE IF chain on random inputs", {
   set.seed(20261216)
   n <- 300
   x <- rc_rand_num(n)[seq_len(n)]
@@ -125,14 +125,16 @@ test_that("sas_case_when() equals the row-by-row IF / ELSE IF chain on random in
     b <- stats::runif(1, -2, 2)
     out <- dplyr::mutate(
       d,
-      z = sas_case_when(
+      z = sas_if_else(
         sas_gt(x, a) ~ g,
         sas_and(sas_le(y, b), sas_ne(x, 0)) ~ x,
         sas_f_missing(y) ~ -1,
-        .default = y
+        .else = y
       ),
-      # without ELSE: the variable keeps its value
-      w = sas_case_when(sas_lt(x, a) ~ 0, .default = g)
+      w = sas_if_else(sas_lt(x, a) ~ 0, .else = g),
+      # without ELSE: the variable itself keeps its value
+      g2 = g,
+      g2 = sas_if_else(sas_lt(x, a) ~ 0, .else = g2)
     )
     ref <- rc_rowwise(
       list(sas_gt(x, a), sas_and(sas_le(y, b), sas_ne(x, 0)), sas_f_missing(y)),
@@ -141,12 +143,13 @@ test_that("sas_case_when() equals the row-by-row IF / ELSE IF chain on random in
     )
     expect_identical(out$z, ref)
     expect_identical(out$w, rc_rowwise(list(sas_lt(x, a)), list(rep(0, n)), d$g))
+    expect_identical(out$g2, out$w)
     # special missing values keep their kind
     expect_identical(sas_miss_code(out$z), sas_miss_code(ref))
   }
 })
 
-test_that("sas_case_when() raises a value's NOTEs only on the rows of its branch", {
+test_that("sas_if_else() raises a value's NOTEs only on the rows of its branch", {
   withr::local_options(sasonr.step_notes = TRUE)
   code <- "data a; input x y @@; datalines;
 1 0 2 1 . 3 4 0 6 2
@@ -160,7 +163,7 @@ run;"
   expect_identical(r$work, rows$work)
   expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, "sas_case_when(", fixed = TRUE)
+  expect_match(txt, "sas_if_else(", fixed = TRUE)
   expect_false(grepl("function(.i)", txt, fixed = TRUE))
   expect_false(grepl("dplyr::case_when(", txt, fixed = TRUE))
 })

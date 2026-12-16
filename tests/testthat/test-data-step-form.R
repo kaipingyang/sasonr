@@ -75,10 +75,10 @@ run;"
         \(df) {
           df |>
             dplyr::mutate(
-              agegr = sas_if(
-                sas_lt(age, 18),
-                "CHILD",
-                sas_if(sas_lt(age, 65), "ADULT", "OLD")
+              agegr = sas_if_else(
+                sas_lt(age, 18) ~ "CHILD",
+                sas_lt(age, 65) ~ "ADULT",
+                .else = "OLD"
               ),
               flag = sas_eq(aval, sas_missing(".A"))
             ) |>
@@ -213,7 +213,7 @@ run;"
             dplyr::mutate(
               only_l = sas_and(inl, sas_not(inr)),
               both = sas_and(inl, inr),
-              lastflag = sas_if(`last.id`, 1, NA)
+              lastflag = sas_if_else(`last.id` ~ 1, .else = NA)
             ) |>
             sas_data_output("out") |>
             sas_step()
@@ -253,7 +253,7 @@ run;"
   expect_identical(sas_macro_vars(r$form)$n, "3")
 })
 
-test_that("sas_if() evaluates only the taken branch (no NOTE from the other one)", {
+test_that("sas_if_else() evaluates only the taken branch (no NOTE from the other one)", {
   text <- "data q;
   set dm;
   if age = 45 then y = 0;
@@ -274,10 +274,9 @@ run;"
         \(df) {
           df |>
             dplyr::mutate(
-              y = sas_if(
-                sas_eq(age, 45),
-                0,
-                sas_div(100, sas_sub(age, 45))
+              y = sas_if_else(
+                sas_eq(age, 45) ~ 0,
+                .else = sas_div(100, sas_sub(age, 45))
               )
             ) |>
             sas_data_output("q") |>
@@ -314,10 +313,9 @@ run;"
           \(df) {
             df |>
               dplyr::mutate(
-                y = sas_if(
-                  sas_gt(age, 50),
-                  1,
-                  sas_div(100, sas_sub(age, 45))
+                y = sas_if_else(
+                  sas_gt(age, 50) ~ 1,
+                  .else = sas_div(100, sas_sub(age, 45))
                 )
               ) |>
               sas_data_output("q") |>

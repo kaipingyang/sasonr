@@ -694,7 +694,7 @@ gen_logic_lang <- function(op, a, b, cx) {
   cg_call(if (op == "and") "sas_rt_and_sc" else "sas_rt_or_sc", args)
 }
 
-# The generated value `x` as a branch of sas_if() / sas_case_when(),
+# The generated value `x` as a branch of sas_if_else() / sas_select(),
 # evaluated on the rows of its branch only (the columns it names are subset):
 # `x` itself.
 # NULL when `x` cannot be subset: it depends on the row positions
@@ -710,14 +710,25 @@ mask_rows_lang <- function(x, cx) {
   x
 }
 
-# The chain of the arms `conds` ~ `vals` (generated code) with `default`
-# (NULL: none) as sas_if() (one condition) or sas_case_when().
-case_call <- function(conds, vals, default = NULL) {
-  if (length(conds) == 1L) {
-    return(cg_call("sas_if", c(list(conds[[1]], vals[[1]]), if (!is.null(default)) list(default))))
+# The chain of the arms `conds` ~ `vals` (generated code) as sas_if_else()
+# or, for a SELECT group (`select`), sas_select(); `default` (NULL: none) is
+# `.else` / `.otherwise` (the variable itself for an IF without ELSE: the
+# rows no branch takes keep its value).  `sel`: the SELECT expression of the
+# value form (`.x`), `conds` then being the lists of WHEN values.
+case_call <- function(conds, vals, default = NULL, select = FALSE, sel = NULL) {
+  lhs <- if (is.null(sel)) {
+    conds
+  } else {
+    lapply(conds, function(w) if (length(w) == 1L) w[[1L]] else cg_call("c", w))
   }
-  arms <- unname(Map(function(c, v) rlang::call2("~", c, v), conds, vals))
-  cg_call("sas_case_when", c(arms, if (!is.null(default)) list(.default = default)))
+  arms <- unname(Map(function(c, v) rlang::call2("~", c, v), lhs, vals))
+  tail <- if (!is.null(default)) {
+    stats::setNames(list(default), if (select) ".otherwise" else ".else")
+  }
+  cg_call(
+    if (select) "sas_select" else "sas_if_else",
+    c(if (!is.null(sel)) list(.x = sel), arms, tail)
+  )
 }
 
 # The compile-time diagnostics (ct_diag(): compile-phase NOTEs, conversion
@@ -1957,6 +1968,9 @@ drop_dead_inits <- function(stages, k0) {
     for (j in seq_along(code)) {
       e <- code[[j]]
       used <- c(all.names(e), strings(e))
+      if (any(cond_helper_names %in% used) && cond_keeps(e)) {
+        used <- c(used, cond_arg_names(e))
+      }
       if (any(all_cols %in% used)) {
         is_pend[] <- FALSE
         n_pend <- 0L
@@ -2259,7 +2273,7 @@ assign_item <- function(v, val, guard) {
 }
 
 # `v = <value>` under `guard` (a guard column name, a condition or NULL) with
-# the value computed only on the rows where the statement runs (sas_if()):
+# the value computed only on the rows where the statement runs (sas_if_else()):
 # its NOTEs, data errors and missing-value places are those of the row loop.
 # `gen` generates the value (called with exact counts first).  A value
 # without effects, or one that cannot be subset (mask_rows_lang()), keeps
@@ -2621,6 +2635,11 @@ gen_vec_if <- function(s, guard, cx) {
     }
     return(invisible())
   }
+  item <- block_frame_item(s, guard, cx)
+  if (!is.null(item)) {
+    add_stage(cx, "mutate", item)
+    return(invisible())
+  }
   g <- new_guard(cx)
   add_stage(cx, "mutate", stats::setNames(list(guard_cond_lang(s$cond, guard, cx)), g))
   kids <- list(gv_stmt(s$then, g, cx))
@@ -2644,9 +2663,90 @@ gen_vec_if <- function(s, guard, cx) {
   ast_open(kids, function(v) NULL)
 }
 
+# `if c then do; a = ...; b = ...; end; [else ...;]` whose branches are
+# assignments only (a DO block or one assignment, each variable once per
+# branch, at least one branch with two) as one unnamed sas_if_else() item
+# whose branches are data frames: `sas_if_else(c ~ tibble::tibble(a = ..., b
+# = ...))`.  The values run in order on the rows of their branch (a later
+# value reads an earlier one of its block, as the statements of the block
+# do), the variables a branch does not assign keep their values.  NULL when
+# the shape does not fit or a value or the condition cannot be subset
+# (mask_rows_lang()).
+block_frame_item <- function(s, guard, cx) {
+  an <- cx$an
+  stmts_of <- function(b) {
+    if (is.null(b)) {
+      return(list())
+    }
+    if (b$stmt == "do" && identical(b$kind, "block")) {
+      return(b$body)
+    }
+    list(b)
+  }
+  branches <- list(stmts_of(s$then), stmts_of(s[["else"]]))
+  if (!length(branches[[1L]]) || max(lengths(branches)) < 2L || stmt_has_lag(s)) {
+    return(NULL)
+  }
+  if (!is.null(s[["else"]]) && !length(branches[[2L]])) {
+    return(NULL)
+  }
+  for (b in branches) {
+    ok <- vapply(
+      b,
+      function(x) {
+        identical(x$stmt, "assign") &&
+          identical(x$target$node, "var") &&
+          is.null(an$sum_plan[[x$target$name]]$reset_stmt)
+      },
+      logical(1)
+    )
+    if (!all(ok)) {
+      return(NULL)
+    }
+    if (anyDuplicated(vapply(b, function(x) x$target$name, ""))) {
+      return(NULL)
+    }
+  }
+  old <- cx$inexact
+  on.exit(cx$inexact <- old)
+  cx$inexact <- FALSE
+  snap <- ct_snapshot()
+  res <- NULL
+  on.exit(if (is.null(res)) ct_restore(snap), add = TRUE)
+  cond <- rlang::call2("sas_true", gen_lang(sc_cond(s$cond), cx))
+  if (!is.null(guard) && is.null(mask_rows_lang(cond, cx))) {
+    return(NULL)
+  }
+  frames <- list()
+  vars <- character()
+  for (b in branches) {
+    if (!length(b)) {
+      next
+    }
+    vals <- lapply(b, function(x) {
+      mask_rows_lang(coerce_var_lang(gen_lang(x$value, cx), x$target$name, an), cx)
+    })
+    if (any(vapply(vals, is.null, logical(1)))) {
+      return(NULL)
+    }
+    names(vals) <- vapply(b, function(x) x$target$name, "")
+    vars <- union(vars, names(vals))
+    frames[[length(frames) + 1L]] <- cg_call("tibble::tibble", vals)
+  }
+  # the rows no branch takes keep the variables: `.else = tibble(a = a, ...)`
+  keep <- cg_call("tibble::tibble", stats::setNames(rlang::syms(vars), vars))
+  call <- case_call(list(cond), frames[1L], if (length(frames) == 2L) frames[[2L]] else keep)
+  if (!is.null(guard)) {
+    g <- if (is.character(guard)) rlang::sym(guard) else guard
+    call <- case_call(list(g), list(call), keep)
+  }
+  res <- stats::setNames(list(call), "")
+  res
+}
+
 # The guard of the rows where the THEN statement of `if cond then` runs inside
 # `guard`: the condition is evaluated only on the rows of `guard`
-# (sas_if()) when it may have an effect.
+# (sas_if_else()) when it may have an effect.
 guard_cond_lang <- function(cond, guard, cx) {
   gen <- function() rlang::call2("sas_true", gen_lang(sc_cond(cond), cx))
   if (is.null(guard)) {
@@ -2670,13 +2770,23 @@ guard_cond_lang <- function(cond, guard, cx) {
 }
 
 # An IF / ELSE IF chain (or a SELECT group) whose branches all assign `v`, as
-# one sas_if() / sas_case_when() call: each condition is evaluated on the rows
+# one sas_if_else() / sas_select() call: each condition is evaluated on the rows
 # not decided by the earlier ones, each value on the rows of its branch.  `conds`: the
 # condition ASTs (or, for a SELECT group, functions giving the generated
 # condition); `vals` / `default`: the branches, generated by `gen_val`.  NULL
 # when a value cannot be subset (mask_rows_lang()), or for one branch over
 # every row without effects (dplyr::if_else() is kept).
-masked_chain_item <- function(v, conds, vals, default, guard, cx, gen_val) {
+masked_chain_item <- function(
+  v,
+  conds,
+  vals,
+  default,
+  guard,
+  cx,
+  gen_val,
+  select = FALSE,
+  sel_form = NULL
+) {
   old <- cx$inexact
   on.exit(cx$inexact <- old)
   cx$inexact <- FALSE
@@ -2704,26 +2814,41 @@ masked_chain_item <- function(v, conds, vals, default, guard, cx, gen_val) {
   if (any(vapply(vm, is.null, logical(1))) || !is.null(default) && is.null(dm)) {
     return(NULL)
   }
+  # a SELECT (expr) group whose expression and WHEN values have no effects:
+  # the value form of sas_select() (the expression evaluated once per row)
+  wv <- if (!is.null(sel_form)) sel_form$cache$v
+  use_sel <- !is.null(wv) &&
+    length(wv) == length(vm) &&
+    (is.null(guard) || !is.null(mask_rows_lang(sel_form$sel, cx))) &&
+    all(vapply(
+      unlist(wv, recursive = FALSE),
+      function(x) if_effect_free(x) && !is.null(mask_rows_lang(x, cx)),
+      logical(1)
+    ))
   # the first condition over every row (without a guard) as it is; the others
   # on the rows still undecided; one without effects that cannot be subset is
   # computed over every row first, as a column of its own
-  cm <- Map(
-    function(x, k) {
-      if (k == 1L && is.null(guard)) {
-        return(x)
-      }
-      m <- mask_rows_lang(x, cx)
-      if (!is.null(m)) {
-        return(m)
-      }
-      if (!if_effect_free(x)) {
-        return(NULL)
-      }
-      x
-    },
-    cl,
-    seq_along(cl)
-  )
+  cm <- if (use_sel) {
+    list()
+  } else {
+    Map(
+      function(x, k) {
+        if (k == 1L && is.null(guard)) {
+          return(x)
+        }
+        m <- mask_rows_lang(x, cx)
+        if (!is.null(m)) {
+          return(m)
+        }
+        if (!if_effect_free(x)) {
+          return(NULL)
+        }
+        x
+      },
+      cl,
+      seq_along(cl)
+    )
+  }
   if (any(vapply(cm, is.null, logical(1)))) {
     return(NULL)
   }
@@ -2736,7 +2861,11 @@ masked_chain_item <- function(v, conds, vals, default, guard, cx, gen_val) {
     }
   }
   keep <- rlang::sym(v)
-  call <- case_call(cm, vm, if (is.null(default)) keep else dm)
+  call <- if (use_sel) {
+    case_call(wv, vm, if (is.null(default)) keep else dm, TRUE, sel_form$sel)
+  } else {
+    case_call(cm, vm, if (is.null(default)) keep else dm, select)
+  }
   if (!is.null(guard)) {
     # the chain on the rows of the guard; the other rows keep their value
     g <- if (is.character(guard)) rlang::sym(guard) else guard
@@ -2749,7 +2878,11 @@ masked_chain_item <- function(v, conds, vals, default, guard, cx, gen_val) {
 # The condition of a WHEN clause; `sel`: the SELECT expression (NULL when
 # there is none).
 when_cond_lang <- function(w, sel, cx) {
-  vals <- lapply(w$values, gen_lang, cx = cx)
+  when_cond_build(lapply(w$values, gen_lang, cx = cx), sel)
+}
+
+# The condition of a WHEN clause of the generated values `vals`.
+when_cond_build <- function(vals, sel) {
   if (!is.null(sel)) {
     return(rlang::call2("sas_true", rlang::call2("sas_in", sel, cg_call("list", vals))))
   }
@@ -2781,14 +2914,25 @@ gen_vec_select <- function(s, guard, cx) {
     # (the SELECT expression is repeated in each WHEN condition: only without
     # effects can it be evaluated once per condition)
     if (is.null(sel) || sc_effect_free(sel)) {
+      # (the generated WHEN values are kept for the value form of sas_select())
+      wc <- new.env(parent = emptyenv())
+      wc$v <- list()
       item <- masked_chain_item(
         v,
-        lapply(s$whens, function(w) function() when_cond_lang(w, sel, cx)),
+        lapply(seq_along(s$whens), function(k) {
+          function() {
+            vl <- lapply(s$whens[[k]]$values, gen_lang, cx = cx)
+            wc$v[[k]] <- vl
+            when_cond_build(vl, sel)
+          }
+        }),
         lapply(s$whens, `[[`, "body"),
         s$otherwise,
         guard,
         cx,
-        function(a) coerce_var_lang(gen_lang(a$value, cx), v, an)
+        function(a) coerce_var_lang(gen_lang(a$value, cx), v, an),
+        select = TRUE,
+        sel_form = if (!is.null(sel)) list(sel = sel, cache = wc)
       )
       if (!is.null(item)) {
         add_stage(cx, "mutate", item)

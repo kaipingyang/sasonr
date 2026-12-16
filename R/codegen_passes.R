@@ -101,9 +101,20 @@ pass_used_names <- function(e) {
   c(all.names(e), strings(e))
 }
 
+# The names the mutate item `v = e` reads: those of `e`, and the variables
+# a sas_if_else() / sas_select() call with data-frame branches names (a
+# branch that does not assign one keeps its value; cond_keeps()).
+item_used_names <- function(e, v) {
+  u <- pass_used_names(e)
+  if (any(cond_helper_names %in% u) && cond_keeps(e)) {
+    u <- c(u, cond_arg_names(e))
+  }
+  u
+}
+
 stage_used_names <- function(st) {
   if (st$kind == "mutate") {
-    return(unlist(lapply(st$code, pass_used_names)))
+    return(unlist(Map(item_used_names, st$code, names(st$code) %||% rep("", length(st$code)))))
   }
   pass_used_names(st$code)
 }
@@ -150,7 +161,7 @@ pass_unused_first_last <- function(stages, facts) {
     # last column that reads each name and the last column of each name, found
     # once (the names read by the columns after each flagged one, gathered per
     # column, took time n^3 for n BY variables)
-    used <- lapply(st$code, pass_used_names)
+    used <- unname(Map(item_used_names, st$code, nms))
     use_name <- unlist(used, use.names = FALSE)
     use_col <- rep(seq_along(used), lengths(used))
     last_read <- if (length(use_name)) vapply(split(use_col, use_name), max, 1L) else integer()

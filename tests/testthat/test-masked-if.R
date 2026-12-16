@@ -1,6 +1,6 @@
 # Assignments under IF / ELSE IF / SELECT / IF ... THEN DO in vectorised
 # steps: each value is computed only on the rows where its branch runs
-# (sas_case_when()), so a row whose condition is false raises no data error, NOTE
+# (sas_if_else(), sas_select()), so a row whose condition is false raises no data error, NOTE
 # or missing-value place and the step is not re-run row by row.
 
 mi_script <- function(r) paste(as.character(sas_script(r)), collapse = "\n")
@@ -29,7 +29,7 @@ data b; set a;
 run;
 "
 
-test_that("sas_case_when() evaluates each branch on its own rows only", {
+test_that("sas_if_else() evaluates each branch on its own rows only", {
   seen <- new.env()
   f <- function(tag, x, val) {
     seen[[tag]] <- x
@@ -46,11 +46,11 @@ test_that("sas_case_when() evaluates each branch on its own rows only", {
   )
   out <- dplyr::mutate(
     df,
-    y = sas_case_when(
+    y = sas_if_else(
       !g ~ NA_real_,
       c1 ~ f("v1", id, 1),
       c2(id) ~ f("v2", id, 2),
-      .default = f("d", id, 3)
+      .else = f("d", id, 3)
     )
   )$y
   expect_identical(out, c(1, 3, NA, 2, 1))
@@ -60,22 +60,24 @@ test_that("sas_case_when() evaluates each branch on its own rows only", {
   expect_identical(seen$d, 2L)
   # SAS truth of the conditions: missing and 0 are false
   x <- c(2, NA, 0, -1)
-  expect_identical(sas_case_when(x ~ "t", .default = "f"), c("t", "f", "f", "t"))
-  # no row takes a value: it is not evaluated; the default keeps the variable
+  expect_identical(sas_if_else(x ~ "t", .else = "f"), c("t", "f", "f", "t"))
+  # no row takes a value: it is not evaluated; `.else = v` keeps the variable
   expect_identical(
     dplyr::mutate(
       tibble::tibble(v = c("a", "b")),
-      v = sas_case_when(FALSE ~ stop("not called"), .default = v)
+      v = sas_if_else(FALSE ~ stop("not called"), .else = v)
     )$v,
     c("a", "b")
   )
-  # without .default the other rows are missing
-  expect_identical(sas_case_when(c(TRUE, FALSE) ~ 1), c(1, NA))
+  # without .else the rows no branch takes are an error
+  expect_identical(sas_if_else(c(TRUE, FALSE) ~ 1, .else = NA), c(1, NA))
+  expect_error(sas_if_else(c(TRUE, FALSE) ~ 1), class = "sasonr_error")
+  expect_identical(sas_if_else(c(TRUE, TRUE) ~ 1), c(1, 1))
   # zero rows: the type of the values
   expect_identical(
     dplyr::mutate(
       tibble::tibble(x = numeric()),
-      y = sas_case_when(sas_gt(x, 1) ~ "a", .default = "b")
+      y = sas_if_else(sas_gt(x, 1) ~ "a", .else = "b")
     )$y,
     character()
   )
@@ -84,16 +86,16 @@ test_that("sas_case_when() evaluates each branch on its own rows only", {
   expect_identical(
     dplyr::mutate(
       d2,
-      y = sas_case_when(
-        sas_gt(x, 2) ~ sas_case_when(sas_gt(x, 6) ~ x * 10, .default = x),
-        .default = 0
+      y = sas_if_else(
+        sas_gt(x, 2) ~ sas_if_else(sas_gt(x, 6) ~ x * 10, .else = x),
+        .else = 0
       )
     )$y,
     c(0, 5, 90)
   )
   # a value of the wrong length or a one-sided formula fails
-  expect_error(sas_case_when(c(TRUE, TRUE) ~ c(1, 2, 3)), class = "sasonr_error")
-  expect_error(sas_case_when(~1), class = "sasonr_error")
+  expect_error(sas_if_else(c(TRUE, TRUE) ~ c(1, 2, 3)), class = "sasonr_error")
+  expect_error(sas_if_else(~1), class = "sasonr_error")
 })
 
 test_that("guarded division and SUBSTR run vectorised, with the row loop's log", {
@@ -107,7 +109,8 @@ test_that("guarded division and SUBSTR run vectorised, with the row loop's log",
   expect_false(grepl("ran row by row", txt, fixed = TRUE))
   expect_false(grepl("dplyr::if_else(", txt, fixed = TRUE))
   expect_false(grepl("dplyr::case_when(", txt, fixed = TRUE))
-  expect_match(txt, "sas_case_when(", fixed = TRUE)
+  expect_match(txt, "sas_if_else(", fixed = TRUE)
+  expect_match(txt, "sas_select(", fixed = TRUE)
   expect_false(grepl("function(.i)", txt, fixed = TRUE))
   m <- msgs(r)
   expect_false(any(grepl("Division by zero|Invalid", m)))
@@ -137,7 +140,7 @@ test_that("a guarded LAG keeps the code over every row", {
 data b; set a; if x ne 0 then y = lag(x) / x; run;"
   r <- sas_run(code)
   expect_identical(r$work, sas_run(code, level = "L3")$work)
-  expect_false(grepl("sas_case_when(", mi_script(r), fixed = TRUE))
+  expect_false(grepl("sas_if_else(", mi_script(r), fixed = TRUE))
 })
 
 test_that("masked IF evaluation is linear in the number of rows", {
@@ -173,7 +176,7 @@ data b; set a; if x ne 0 then y = _n_ / x; run;"
   r <- sas_run(code)
   expect_match(
     mi_script(r),
-    "sas_if\\(\\s*sas_true\\(sas_ne\\(x, 0\\)\\),\\s*sas_rt_div\\(`_n_`, x",
+    "sas_if_else\\(\\s*sas_true\\(sas_ne\\(x, 0\\)\\) ~\\s*sas_rt_div\\(`_n_`, x",
     perl = TRUE
   )
   expect_identical(r$work$b$y, c(1, NA, 1.5, NA, 1.25))
@@ -209,16 +212,16 @@ proc contents data=b; run;"
   expect_identical(r$work, rows$work)
   expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
   expect_identical(r$work$b$c, rep("", 3))
-  expect_match(mi_script(r), "sas_if(", fixed = TRUE)
+  expect_match(mi_script(r), "sas_if_else(", fixed = TRUE)
   # an empty subset keeps the values as they are, in their type
   expect_identical(
     dplyr::mutate(
       tibble::tibble(v = c("a", "b")),
-      v = sas_case_when(FALSE ~ stop("not called"), .default = v)
+      v = sas_if_else(FALSE ~ stop("not called"), .else = v)
     )$v,
     c("a", "b")
   )
-  expect_error(sas_case_when(c(TRUE, FALSE, TRUE) ~ 1, c(TRUE, FALSE) ~ 2), class = "sasonr_error")
+  expect_error(sas_if_else(c(TRUE, FALSE, TRUE) ~ 1, c(TRUE, FALSE) ~ 2), class = "sasonr_error")
 })
 
 test_that("a LAG inside IF-THEN DO falls back to if_else() under the outer guard", {
@@ -237,7 +240,7 @@ data b; set a; if x > 0 then do; z = 1 / x; if x > 1 then y = lag(x) / x; end; r
   txt <- tr$steps[[length(tr$steps)]]$code
   expect_match(
     txt,
-    "\\.g2 = sas_if\\(\\.g1, sas_true\\(sas_gt\\(x, 1\\)\\), FALSE\\)",
+    "\\.g2 = sas_if_else\\(\\.g1 ~ sas_true\\(sas_gt\\(x, 1\\)\\), \\.else = FALSE\\)",
     perl = TRUE
   )
   expect_match(txt, "y = dplyr::if_else\\(\\s*\\.g2,", perl = TRUE)

@@ -2,15 +2,33 @@
 
 ## sasonr 0.1.1.9046
 
-* New `sas_case_when(cond ~ value, ..., .default =)`: an IF / ELSE IF chain
-  that evaluates each condition only on the rows no earlier one took and
-  each value only on the rows of its branch, with SAS truth for the
-  conditions. `sas_if(cond, then, else)` works the same way and no longer
-  copies every column of the data for its branches (only the columns a
-  branch names are subset). Translated DATA steps write IF / ELSE
-  statements and guarded assignments with `sas_if()` and longer chains and
-  SELECT groups with `sas_case_when()`, without function literals; the
-  internal `sas_rt_if()` is removed.
+* New `sas_if_else(c1 ~ v1, c2 ~ v2, .else = v)` and `sas_select()`, named
+  after the IF-THEN/ELSE statement and the SELECT group. Each condition is
+  evaluated only on the rows no earlier branch took, with SAS truth, and
+  each value only on the rows of its branch.
+  - For an IF statement without ELSE, `.else` is the variable itself
+    (`x = sas_if_else(c ~ v, .else = x)`): the rows no branch takes keep
+    its value. Without `.else` such rows are an error.
+  - `sas_select(c1 ~ v1, ..., .otherwise = v)` takes WHEN conditions;
+    `sas_select(.x = expr, 1 ~ v1, c(2, 3) ~ v2, .otherwise = v)` takes WHEN
+    values (shaped like `dplyr::case_match()`), compared with the SELECT
+    expression `.x` under the SAS rules
+    (blank padding for character values, missing values by kind). Without
+    `.otherwise`, a row that no branch takes is an error of class
+    `sasonr_select_unmatched` ("Unsatisfied WHEN clause and no OTHERWISE
+    clause").
+  - A branch whose value is a data frame (`tibble::tibble(a = 1, b = a + 1)`)
+    assigns several variables, as a DO block; call the helper without a
+    name in `dplyr::mutate()`. A variable that a branch does not assign
+    keeps its value; `.else = tibble::tibble(a = a, b = b)` keeps them all.
+
+  Translated DATA steps write IF / ELSE statements and guarded assignments
+  with `sas_if_else()`, SELECT groups with `sas_select()` and IF-THEN DO
+  blocks of assignments with data-frame branches, without function
+  literals; the internal `sas_rt_if()` is removed.
+
+* Breaking: `sas_if(cond, then, else)` is removed. Write
+  `sas_if_else(cond ~ then, .else = else)` instead.
 
 * In a filter condition (the WHERE statement and WHERE=, a subsetting IF
   outside IF and DO blocks) translated code writes a comparison of a
