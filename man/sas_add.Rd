@@ -67,6 +67,7 @@ sas_neg(c(2, NA))
 Other SAS operators and values:
 \code{\link[=sas_as_char]{sas_as_char()}},
 \code{\link[=sas_by_first]{sas_by_first()}},
+\code{\link[=sas_case_when]{sas_case_when()}},
 \code{\link[=sas_concat]{sas_concat()}},
 \code{\link[=sas_cumsum]{sas_cumsum()}},
 \code{\link[=sas_eq]{sas_eq()}},

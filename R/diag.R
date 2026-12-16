@@ -112,6 +112,8 @@ rt_error <- function(note = NULL) {
 #' @export
 #' @keywords internal
 sas_rt_where_cond <- function(x) {
+  # the SAS truth of the condition (sas_true()): a logical without NA
+  e <- substitute(x)
   rt <- rt_diag()
   saved <- list(
     err = rt$err,
@@ -119,7 +121,7 @@ sas_rt_where_cond <- function(x) {
     places = log_places_save(rt),
     mv_rerun = rt$mv_rerun
   )
-  force(x)
+  x <- truth(x, e)
   n0 <- length(saved$notes)
   added <- if (length(rt$notes) > n0) rt$notes[(n0 + 1L):length(rt$notes)] else character()
   if (any(startsWith(added, "ERROR"))) {

@@ -166,7 +166,8 @@ cg_binary_ops <- c(
   ">=",
   "%in%",
   "%%",
-  "%/%"
+  "%/%",
+  "~"
 )
 
 # The operands of a left-nested chain of one operator: a & b & c -> a, b, c.

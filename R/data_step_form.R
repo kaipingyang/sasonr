@@ -300,55 +300,12 @@ sas_data_output <- function(x, name, keep = NULL, drop = NULL, attrs = NULL, .wh
   x
 }
 
-# The rows a sas_if() branch is evaluated on (for a sas_if() nested in it).
-sas_if_state <- new.env(parent = emptyenv())
-sas_if_state$data <- NULL
-
 #' @rdname sas_step_stages
 #' @export
 sas_if <- function(cond, then, `else` = NA) {
-  c0 <- cond
-  n <- length(c0)
-  yes <- if (is.logical(c0)) c0 %in% TRUE else sas_true(c0)
-  q_then <- rlang::enquo(then)
-  q_else <- rlang::enquo(`else`)
-  # the current data of the verb (columns made earlier in the same call too);
-  # inside a branch of an outer sas_if(), the rows of that branch
-  data <- sas_if_state$data %||% dplyr::pick(dplyr::everything())
-  if (nrow(data) != n) {
-    abort_unsupported_construct("sas_if() with a condition that is not one value per row")
-  }
-  branch <- function(q, rows) {
-    if (!length(rows)) {
-      return(NULL)
-    }
-    sub <- data[rows, , drop = FALSE]
-    old <- sas_if_state$data
-    sas_if_state$data <- sub
-    on.exit(sas_if_state$data <- old, add = TRUE)
-    v <- rlang::eval_tidy(q, data = sub)
-    if (length(v) != 1L && length(v) != length(rows)) {
-      abort_unsupported_construct("a sas_if() branch that is not one value per row")
-    }
-    rep_len(v, length(rows))
-  }
-  a <- branch(q_then, which(yes))
-  b <- branch(q_else, which(!yes))
-  # a logical NA branch is the missing value of the other branch's type
-  if (is.logical(a) && all(is.na(a))) {
-    a <- if (is.character(b)) rep(NA_character_, length(a)) else as.numeric(a)
-  }
-  if (is.logical(b) && all(is.na(b))) {
-    b <- if (is.character(a)) rep(NA_character_, length(b)) else as.numeric(b)
-  }
-  out <- vctrs::vec_init(vctrs::vec_ptype_common(a, b), n)
-  if (length(a)) {
-    out[yes] <- a
-  }
-  if (length(b)) {
-    out[!yes] <- b
-  }
-  out
+  # each branch evaluated on its rows only, with the columns it names subset
+  # (sas_case_when(), runtime.R)
+  sas_if_run(cond, substitute(cond), rlang::enquo(then), rlang::enquo(`else`), parent.frame())
 }
 
 #' @rdname sas_step_stages

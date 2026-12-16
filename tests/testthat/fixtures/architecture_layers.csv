@@ -85,6 +85,7 @@ codegen_format.R,codegen
 codegen_lang.R,codegen
 codegen_passes.R,codegen
 codegen_tidy.R,codegen
+codegen_readable.R,codegen
 script.R,api
 script_rt_probe.R,api
 script_comments.R,codegen

@@ -179,6 +179,7 @@ reference:
   - sas_eq
   - sas_in
   - sas_true
+  - sas_case_when
   - sas_add
   - sas_concat
   - sas_by_first

@@ -125,7 +125,8 @@ ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL) {
   where_stage <- function(e) {
     wcx <- new_cx("vec", an)
     wcx$where <- TRUE
-    cg_call("dplyr::filter", list(rlang::expr(sas_rt_where_cond(sas_true(!!gen_lang(e, wcx))))))
+    cond <- gen_where_cond(e, wcx, where_vinfo(rec, an))
+    cg_call("dplyr::filter", list(rlang::call2("sas_rt_where_cond", cond)))
   }
   if (!is.null(rec$where)) {
     x <- cgi_pipe(x, where_stage(rec$where))
@@ -448,4 +449,27 @@ ds_obs_rows <- function(n, firstobs = NULL, obs = NULL) {
   from <- firstobs %||% 1
   to <- min(obs %||% n, n)
   seq_len(max(0, to - from + 1)) + from - 1
+}
+
+# The type of a variable of the input data set of `rec` as WHERE sees it,
+# for cg_plain_cond(): NULL when the data set's metadata is not known at
+# translation time or its type is not the PDV type.
+where_vinfo <- function(rec, an) {
+  m <- an$meta[[rec$name]]
+  if (is.null(m) || is.null(m$type)) {
+    return(function(v) NULL)
+  }
+  outs <- rec$out_names[seq_along(rec$vars)]
+  function(v) {
+    j <- match(v, outs)
+    if (is.na(j)) {
+      return(NULL)
+    }
+    type <- m$type[[rec$vars[[j]]]]
+    inf <- an$info[[v]]
+    if (is.null(type) || is.null(inf) || !identical(inf$type, type)) {
+      return(NULL)
+    }
+    list(type = type)
+  }
 }

@@ -75,7 +75,7 @@ colon_arg <- function(colon, fn) {
 
 # The three-way comparison (sas_cmp(), runtime.R) of two SAS values, with the
 # colon modifier when `colon` is TRUE: -1, 0 or 1 per value.
-cmp3 <- function(x, y, colon, fn) {
+cmp3 <- function(x, y, colon, fn, sub0 = FALSE) {
   if (!is.double(x)) {
     x <- val_arg(x, "x", fn)
   }
@@ -83,10 +83,10 @@ cmp3 <- function(x, y, colon, fn) {
     y <- val_arg(y, "y", fn)
   }
   if (identical(colon, FALSE)) {
-    return(sas_cmp(x, y))
+    return(sas_cmp(x, y, sub0))
   }
   if (!isTRUE(colon_arg(colon, fn))) {
-    return(sas_cmp(x, y))
+    return(sas_cmp(x, y, sub0))
   }
   ab <- colon_cut(x, y)
   sas_cmp(ab[[1]], ab[[2]])
@@ -108,7 +108,7 @@ colon_cut <- function(x, y) {
 
 # The comparison operator `op` (sas_rt_chain()): 1 or 0.
 cmp_value <- function(op, x, y, colon, fn) {
-  r <- cmp3(x, y, colon, fn)
+  r <- cmp3(x, y, colon, fn, sub0 = TRUE)
   as.numeric(switch(
     op,
     "=" = r == 0L,
@@ -130,6 +130,9 @@ cmp_value <- function(op, x, y, colon, fn) {
 #'   values sort in their documented order: `._` first, then `.`, then `.A` to `.Z`.
 #' * A missing value equals a missing value of the same kind: `.` equals
 #'   `.`, `.A` equals `.A`, and `.A` does not equal `.`.
+#' * A number below the smallest normal number (about `2.2e-308`) compares
+#'   as 0 with any other number. Two such numbers compared with each other
+#'   are not supported.
 #' * Character values are compared without their trailing blanks, so
 #'   `"AB  "` equals `"AB"`. A character variable holds its value padded
 #'   with blanks to its length. Characters are ordered by their bytes.
@@ -194,9 +197,9 @@ sas_eq <- function(x, y, colon = FALSE) {
     ) {
       return(as.numeric(as.integer(sign(x - y)) == 0L))
     }
-    return(as.numeric(sas_cmp(x, y) == 0L))
+    return(as.numeric(sas_cmp(x, y, sub0 = TRUE) == 0L))
   }
-  as.numeric(cmp3(x, y, colon, "sas_eq") == 0L)
+  as.numeric(cmp3(x, y, colon, "sas_eq", sub0 = TRUE) == 0L)
 }
 
 #' @rdname sas_eq
@@ -218,9 +221,9 @@ sas_ne <- function(x, y, colon = FALSE) {
     ) {
       return(as.numeric(as.integer(sign(x - y)) != 0L))
     }
-    return(as.numeric(sas_cmp(x, y) != 0L))
+    return(as.numeric(sas_cmp(x, y, sub0 = TRUE) != 0L))
   }
-  as.numeric(cmp3(x, y, colon, "sas_ne") != 0L)
+  as.numeric(cmp3(x, y, colon, "sas_ne", sub0 = TRUE) != 0L)
 }
 
 #' @rdname sas_eq
@@ -242,9 +245,9 @@ sas_lt <- function(x, y, colon = FALSE) {
     ) {
       return(as.numeric(as.integer(sign(x - y)) < 0L))
     }
-    return(as.numeric(sas_cmp(x, y) < 0L))
+    return(as.numeric(sas_cmp(x, y, sub0 = TRUE) < 0L))
   }
-  as.numeric(cmp3(x, y, colon, "sas_lt") < 0L)
+  as.numeric(cmp3(x, y, colon, "sas_lt", sub0 = TRUE) < 0L)
 }
 
 #' @rdname sas_eq
@@ -266,9 +269,9 @@ sas_le <- function(x, y, colon = FALSE) {
     ) {
       return(as.numeric(as.integer(sign(x - y)) <= 0L))
     }
-    return(as.numeric(sas_cmp(x, y) <= 0L))
+    return(as.numeric(sas_cmp(x, y, sub0 = TRUE) <= 0L))
   }
-  as.numeric(cmp3(x, y, colon, "sas_le") <= 0L)
+  as.numeric(cmp3(x, y, colon, "sas_le", sub0 = TRUE) <= 0L)
 }
 
 #' @rdname sas_eq
@@ -290,9 +293,9 @@ sas_gt <- function(x, y, colon = FALSE) {
     ) {
       return(as.numeric(as.integer(sign(x - y)) > 0L))
     }
-    return(as.numeric(sas_cmp(x, y) > 0L))
+    return(as.numeric(sas_cmp(x, y, sub0 = TRUE) > 0L))
   }
-  as.numeric(cmp3(x, y, colon, "sas_gt") > 0L)
+  as.numeric(cmp3(x, y, colon, "sas_gt", sub0 = TRUE) > 0L)
 }
 
 #' @rdname sas_eq
@@ -314,9 +317,9 @@ sas_ge <- function(x, y, colon = FALSE) {
     ) {
       return(as.numeric(as.integer(sign(x - y)) >= 0L))
     }
-    return(as.numeric(sas_cmp(x, y) >= 0L))
+    return(as.numeric(sas_cmp(x, y, sub0 = TRUE) >= 0L))
   }
-  as.numeric(cmp3(x, y, colon, "sas_ge") >= 0L)
+  as.numeric(cmp3(x, y, colon, "sas_ge", sub0 = TRUE) >= 0L)
 }
 
 #' SAS IN and BETWEEN-AND operators
@@ -469,6 +472,10 @@ is_true01_expr <- function(e) {
 # subnormal scan is skipped for a value of 0 or 1 by construction).
 truth <- function(x, e = NULL) {
   if (is.logical(x)) {
+    # (without NA and attributes: the vector itself)
+    if (!anyNA(x) && is.null(attributes(x))) {
+      return(x)
+    }
     return(!is.na(x) & x)
   }
   if (is.double(x) && !is.object(x) && is_true01_expr(e)) {

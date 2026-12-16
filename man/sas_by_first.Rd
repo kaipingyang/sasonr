@@ -42,6 +42,7 @@ sas_by_first(c(1, 1, 2), c(5, 6, 6))
 Other SAS operators and values:
 \code{\link[=sas_add]{sas_add()}},
 \code{\link[=sas_as_char]{sas_as_char()}},
+\code{\link[=sas_case_when]{sas_case_when()}},
 \code{\link[=sas_concat]{sas_concat()}},
 \code{\link[=sas_cumsum]{sas_cumsum()}},
 \code{\link[=sas_eq]{sas_eq()}},

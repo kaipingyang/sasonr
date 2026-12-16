@@ -7,7 +7,7 @@ ds_options.R,ds_opts_apply,codegen_lang.R,cgi,analyze,codegen
 ds_options.R,ds_opts_apply,codegen_lang.R,cg_call,analyze,codegen
 ds_options.R,ds_opts_apply,codegen_lang.R,cgi_pipe,analyze,codegen
 ds_options.R,ds_opts_apply,codegen_tidy.R,new_cx,analyze,codegen
-ds_options.R,ds_opts_apply,codegen_tidy.R,gen_lang,analyze,codegen
+ds_options.R,ds_opts_apply,codegen_readable.R,gen_where_cond,analyze,codegen
 ds_options.R,ds_opts_apply,codegen_lang.R,cg_num,analyze,codegen
 run.R,engine_exec,check.R,engine_check_exec,engine,api
 run.R,engine_exec,script.R,script_defer,engine,api

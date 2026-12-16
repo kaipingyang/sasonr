@@ -338,7 +338,6 @@ internal sas_rt_hash_written
 internal sas_rt_hiter_new
 internal sas_rt_idx
 internal sas_rt_idx_md
-internal sas_rt_if
 internal sas_rt_in
 internal sas_rt_infile_open
 internal sas_rt_input_at_end
@@ -460,3 +459,4 @@ public sas_pow
 public sas_sub
 public sas_true
 internal sas_rt_tarr
+public sas_case_when

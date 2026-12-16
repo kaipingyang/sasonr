@@ -42,6 +42,9 @@ They compare by the documented rules of the SAS language:
 values sort in their documented order: \code{._} first, then \code{.}, then \code{.A} to \code{.Z}.
 \item A missing value equals a missing value of the same kind: \code{.} equals
 \code{.}, \code{.A} equals \code{.A}, and \code{.A} does not equal \code{.}.
+\item A number below the smallest normal number (about \code{2.2e-308}) compares
+as 0 with any other number. Two such numbers compared with each other
+are not supported.
 \item Character values are compared without their trailing blanks, so
 \code{"AB  "} equals \code{"AB"}. A character variable holds its value padded
 with blanks to its length. Characters are ordered by their bytes.
@@ -89,6 +92,7 @@ Other SAS operators and values:
 \code{\link[=sas_add]{sas_add()}},
 \code{\link[=sas_as_char]{sas_as_char()}},
 \code{\link[=sas_by_first]{sas_by_first()}},
+\code{\link[=sas_case_when]{sas_case_when()}},
 \code{\link[=sas_concat]{sas_concat()}},
 \code{\link[=sas_cumsum]{sas_cumsum()}},
 \code{\link[=sas_f_lag]{sas_f_lag()}},

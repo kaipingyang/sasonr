@@ -160,8 +160,16 @@ gen_lang_step <- function(e, cx) {
           at <- c(at, list(.exact = FALSE))
         }
         # translated code always records the place (sas_rt_neg() fails loud
-        # without one)
-        ast_open(list(e$arg), function(v) cg_call("sas_rt_neg", c(list(v[[1L]]), at, inexact())))
+        # without one); the minus of a number constant that is not missing,
+        # not 0 (the printed code would lose its sign) and not below the
+        # smallest normal number is that negative number: sas_rt_neg() of it
+        # counts no missing value and returns it negated (sas_rt_num())
+        ast_open(list(e$arg), function(v) {
+          if (neg_const_ok(v[[1L]])) {
+            return(cg_num(-v[[1L]]))
+          }
+          cg_call("sas_rt_neg", c(list(v[[1L]]), at, inexact()))
+        })
       },
       "+" = ast_open(list(e$arg), function(v) {
         if (identical(e$mvz, "m") && isTRUE(e$mvz_top) && mvz_node(e$arg)) {
@@ -686,12 +694,12 @@ gen_logic_lang <- function(op, a, b, cx) {
   cg_call(if (op == "and") "sas_rt_and_sc" else "sas_rt_or_sc", args)
 }
 
-# The generated value `x` as an argument of sas_rt_if() evaluated on the rows
-# `.i` only: `(function(.i) x)` with its column references subset to those rows
-# (`v[.i]`, `.df$v[.i]`); a constant stays as it is.  NULL when `x` cannot be
-# subset: it depends on the row positions (dplyr::n() ...), calls LAG / DIF
-# (their queues advance on the rows where the statement runs), reads a hash
-# object or draws random numbers.
+# The generated value `x` as a branch of sas_if() / sas_case_when(),
+# evaluated on the rows of its branch only (the columns it names are subset):
+# `x` itself.
+# NULL when `x` cannot be subset: it depends on the row positions
+# (dplyr::n() ...), calls LAG / DIF (their queues advance on the rows where
+# the statement runs), reads a hash object or draws random numbers.
 mask_rows_lang <- function(x, cx) {
   if (!is.call(x) && !is.symbol(x)) {
     return(x)
@@ -699,42 +707,17 @@ mask_rows_lang <- function(x, cx) {
   if (sc_positional(x) || mask_blocked(x)) {
     return(NULL)
   }
-  cols <- unique(c(cx$an$order, names(cx$an$info)))
-  i_sym <- rlang::sym(".i")
-  # (recursive as the walk of gen_logic_lang(): the depth is that of one
-  # generated expression)
-  walk <- function(x) {
-    if (is.symbol(x)) {
-      if (as.character(x) %in% cols) {
-        return(rlang::call2("[", x, i_sym))
-      }
-      return(x)
-    }
-    if (!is.call(x)) {
-      return(x)
-    }
-    head <- x[[1]]
-    if (identical(head, as.name("function"))) {
-      x[[3]] <- walk(x[[3]])
-      return(x)
-    }
-    if (identical(head, as.name("$")) && identical(x[[2]], as.name(".df"))) {
-      return(rlang::call2("[", x, i_sym))
-    }
-    if (length(x) > 1L) {
-      for (k in 2:length(x)) {
-        if (!is.null(x[[k]]) && !rlang::is_missing(x[[k]])) x[[k]] <- walk(x[[k]])
-      }
-    }
-    x
+  x
+}
+
+# The chain of the arms `conds` ~ `vals` (generated code) with `default`
+# (NULL: none) as sas_if() (one condition) or sas_case_when().
+case_call <- function(conds, vals, default = NULL) {
+  if (length(conds) == 1L) {
+    return(cg_call("sas_if", c(list(conds[[1]], vals[[1]]), if (!is.null(default)) list(default))))
   }
-  body <- walk(x)
-  # (a value without effects that reads no variable is one value: kept as is)
-  if (!length(all.vars(x)) && if_effect_free(x)) {
-    return(x)
-  }
-  formals <- stats::setNames(as.pairlist(alist(,)[1]), ".i")
-  rlang::call2("(", as.call(list(as.name("function"), formals, body, NULL)))
+  arms <- unname(Map(function(c, v) rlang::call2("~", c, v), conds, vals))
+  cg_call("sas_case_when", c(arms, if (!is.null(default)) list(.default = default)))
 }
 
 # The compile-time diagnostics (ct_diag(): compile-phase NOTEs, conversion
@@ -827,6 +810,16 @@ sc_lag_calls <- c(
   "sas_rt_lag_on",
   "sas_rt_dif_on"
 )
+
+# A number constant whose unary minus is the constant negated (gen_lang()).
+neg_const_ok <- function(b) {
+  is.double(b) &&
+    length(b) == 1L &&
+    is.null(attributes(b)) &&
+    is.finite(b) &&
+    abs(b) >= sas_double_min &&
+    abs(b) <= .Machine$double.xmax
+}
 
 # Calls without a run-time effect (NOTE, _ERROR_, missing-value place): the
 # comparisons and logic, missing-value literals; LAG / DIF run anyway.
@@ -2266,7 +2259,7 @@ assign_item <- function(v, val, guard) {
 }
 
 # `v = <value>` under `guard` (a guard column name, a condition or NULL) with
-# the value computed only on the rows where the statement runs (sas_rt_if()):
+# the value computed only on the rows where the statement runs (sas_if()):
 # its NOTEs, data errors and missing-value places are those of the row loop.
 # `gen` generates the value (called with exact counts first).  A value
 # without effects, or one that cannot be subset (mask_rows_lang()), keeps
@@ -2291,7 +2284,7 @@ guarded_assign_item <- function(v, guard, cx, gen) {
   if (is.character(guard)) {
     guard <- rlang::sym(guard)
   }
-  stats::setNames(list(cg_call("sas_rt_if", list(rlang::sym(v), guard, f))), v)
+  stats::setNames(list(case_call(list(guard), list(f), rlang::sym(v))), v)
 }
 
 # The value of a statement under `guard` computed only on the rows where it
@@ -2314,7 +2307,7 @@ guarded_value <- function(guard, cx, gen) {
     ct_restore(snap)
     return(gen())
   }
-  cg_call("sas_rt_if", list(NA_real_, TRUE, f, .run = rlang::sym(guard)))
+  case_call(list(rlang::sym(guard)), list(f), NA_real_)
 }
 
 # A vectorised sum statement `v + e;` (see the plans of classify_step()): the
@@ -2461,6 +2454,9 @@ gen_vec_stmt <- function(s, guard, cx) {
     "if" = gen_vec_if(s, guard, cx),
     subset_if = {
       cond <- rlang::call2("sas_true", gen_lang(sc_cond(s$cond), cx))
+      if (is.null(guard)) {
+        cond <- cg_plain_cond(cond, cx)
+      }
       add_stage(
         cx,
         "filter",
@@ -2650,7 +2646,7 @@ gen_vec_if <- function(s, guard, cx) {
 
 # The guard of the rows where the THEN statement of `if cond then` runs inside
 # `guard`: the condition is evaluated only on the rows of `guard`
-# (sas_rt_if()) when it may have an effect.
+# (sas_if()) when it may have an effect.
 guard_cond_lang <- function(cond, guard, cx) {
   gen <- function() rlang::call2("sas_true", gen_lang(sc_cond(cond), cx))
   if (is.null(guard)) {
@@ -2670,15 +2666,15 @@ guard_cond_lang <- function(cond, guard, cx) {
     }
     return(and_guard(guard, c1))
   }
-  cg_call("sas_rt_if", list(FALSE, f, TRUE, .run = rlang::sym(guard)))
+  case_call(list(rlang::sym(guard)), list(f), FALSE)
 }
 
 # An IF / ELSE IF chain (or a SELECT group) whose branches all assign `v`, as
-# one sas_rt_if() call: each condition is evaluated on the rows not decided by
-# the earlier ones, each value on the rows of its branch.  `conds`: the
+# one sas_if() / sas_case_when() call: each condition is evaluated on the rows
+# not decided by the earlier ones, each value on the rows of its branch.  `conds`: the
 # condition ASTs (or, for a SELECT group, functions giving the generated
 # condition); `vals` / `default`: the branches, generated by `gen_val`.  NULL
-# when some part cannot be subset (mask_rows_lang()), or for one branch over
+# when a value cannot be subset (mask_rows_lang()), or for one branch over
 # every row without effects (dplyr::if_else() is kept).
 masked_chain_item <- function(v, conds, vals, default, guard, cx, gen_val) {
   old <- cx$inexact
@@ -2703,34 +2699,50 @@ masked_chain_item <- function(v, conds, vals, default, guard, cx, gen_val) {
   ) {
     return(NULL)
   }
-  # the first condition over every row is taken as a vector; the others are
-  # evaluated on the rows still undecided (a condition without effects that
-  # cannot be subset is taken as a vector that sas_rt_if() subsets); the
-  # values are always subset
+  vm <- lapply(vl, mask_rows_lang, cx = cx)
+  dm <- if (is.null(default)) NULL else mask_rows_lang(dl, cx)
+  if (any(vapply(vm, is.null, logical(1))) || !is.null(default) && is.null(dm)) {
+    return(NULL)
+  }
+  # the first condition over every row (without a guard) as it is; the others
+  # on the rows still undecided; one without effects that cannot be subset is
+  # computed over every row first, as a column of its own
   cm <- Map(
     function(x, k) {
       if (k == 1L && is.null(guard)) {
         return(x)
       }
       m <- mask_rows_lang(x, cx)
-      if (is.null(m) && if_effect_free(x)) x else m
+      if (!is.null(m)) {
+        return(m)
+      }
+      if (!if_effect_free(x)) {
+        return(NULL)
+      }
+      x
     },
     cl,
     seq_along(cl)
   )
-  vm <- lapply(vl, mask_rows_lang, cx = cx)
-  dm <- if (is.null(default)) NULL else mask_rows_lang(dl, cx)
-  if (any(vapply(c(cm, vm), is.null, logical(1))) || !is.null(default) && is.null(dm)) {
+  if (any(vapply(cm, is.null, logical(1)))) {
     return(NULL)
   }
-  args <- c(list(rlang::sym(v)), unlist(Map(list, cm, vm), recursive = FALSE, use.names = FALSE))
-  if (!is.null(default)) {
-    args$.default <- dm
+  for (k in seq_along(cm)) {
+    if (!(k == 1L && is.null(guard)) && is.null(mask_rows_lang(cm[[k]], cx))) {
+      cx$n_tmp <- cx$n_tmp + 1L
+      tmp <- paste0(".k", cx$n_tmp)
+      add_stage(cx, "mutate", stats::setNames(list(cm[[k]]), tmp))
+      cm[[k]] <- rlang::sym(tmp)
+    }
   }
+  keep <- rlang::sym(v)
+  call <- case_call(cm, vm, if (is.null(default)) keep else dm)
   if (!is.null(guard)) {
-    args$.run <- if (is.character(guard)) rlang::sym(guard) else guard
+    # the chain on the rows of the guard; the other rows keep their value
+    g <- if (is.character(guard)) rlang::sym(guard) else guard
+    call <- case_call(list(g), list(call), keep)
   }
-  res <- stats::setNames(list(cg_call("sas_rt_if", args)), v)
+  res <- stats::setNames(list(call), v)
   res
 }
 

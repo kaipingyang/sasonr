@@ -117,8 +117,6 @@ test_that("other subnormal operands, arguments and results fail loud", {
   hex <- "data s; x = input('0000000000000001', hex16.); run; data t; set s;"
   for (stmt in c(
     "y = -x;",
-    "if x > 0 then y = 1;",
-    "y = (x = 0);",
     "y = min(x, 1);",
     "y = coalesce(x, 0);",
     "y = x * 2**60;",
@@ -140,6 +138,10 @@ test_that("other subnormal operands, arguments and results fail loud", {
   )
   bad("data t; y = divide(constant('small'), 4); run;")
   bad("data t; y = uss(1e-160); run;")
+  # a comparison takes it as 0 (two of them compared fail loud)
+  d <- ef_run(paste(hex, "if x > 0 then y = 1; z = (x = 0); run;"))$work$t
+  expect_identical(c(d$y, d$z), c(NA, 1))
+  bad(paste(hex, "w = x; y = (x = w); run;"))
   expect_error(sas_f_min(2^-1074, 1), class = "sasonr_unsupported")
 })
 

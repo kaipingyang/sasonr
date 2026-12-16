@@ -537,8 +537,13 @@ chr_cmp_vec <- function(a, b) {
 }
 
 #' Three-way SAS comparison (missing sorts lowest)
+#'
+#' `sub0 = TRUE` (the comparison operators): a number below the smallest
+#' normal number compared with a number that is not compares as a zero; two
+#' such numbers compared with each other fail loud (not known).  Otherwise any
+#' such number fails loud.
 #' @keywords internal
-sas_cmp <- function(a, b) {
+sas_cmp <- function(a, b, sub0 = FALSE) {
   # two numbers, neither missing (row-wise code)
   if (
     is.double(a) &&
@@ -555,7 +560,19 @@ sas_cmp <- function(a, b) {
     return(as.integer(sign(a - b)))
   }
   if (has_subnormal(a) || has_subnormal(b)) {
-    abort_subnormal("a comparison")
+    if (!isTRUE(sub0)) {
+      abort_subnormal("a comparison")
+    }
+    ab <- recycle2(a, b)
+    a <- ab[[1]]
+    b <- ab[[2]]
+    sa <- !is.na(a) & a != 0 & abs(a) < sas_double_min
+    sb <- !is.na(b) & b != 0 & abs(b) < sas_double_min
+    if (any(sa & sb)) {
+      abort_subnormal("a comparison")
+    }
+    a[sa] <- 0
+    b[sb] <- 0
   }
   if (is.character(a) || is.character(b)) {
     if (!(is.character(a) && is.character(b))) {
@@ -644,64 +661,165 @@ sc_logic <- function(ta, b, pre, decide) {
 
 # IF / ELSE assignments on the rows where they run ---------------------------
 
-# Vectorised code of `if c then v = e;` (an ELSE IF chain, a SELECT group, a
-# statement inside IF ... THEN DO): each value is computed only on the rows
-# where its branch runs, as in the row loop, so a row whose condition is false
-# raises no NOTE, data error or missing-value place for the branch.  A
-# condition or a value that may have an effect is a function of the rows `i`
-# (generated code subsets its column references, `x[i]`); a plain vector is
-# taken as it is.  The work is linear: each row is in at most one subset per
-# arm, and the result is scattered back in one assignment per arm.
-
-#' IF / ELSE assignment evaluated on the rows where it runs
-#' @param .else The values kept where no branch runs (the variable's values,
-#'   or a constant).
-#' @param ... Pairs of a condition and a value. A condition is a logical
-#'   vector over all rows (or one value), or a function of the rows `i` not yet
-#'   decided giving their logical values; a value is a constant or a function
-#'   of the rows `i` where its condition holds.
-#' @param .default The value of the rows where the chain runs and no condition
-#'   holds (a constant or a function of the rows); `NULL` keeps `.else`.
-#' @param .run The rows where the statement runs (logical over all rows);
-#'   `NULL`: every row.
-#' @return The values over all rows.
+#' IF / ELSE IF chains that evaluate each branch only where it runs
+#'
+#' `sas_case_when(cond1 ~ value1, cond2 ~ value2, .default = value)` is an
+#' IF / ELSE IF / ELSE chain (or a SELECT group) that assigns one variable,
+#' as the SAS DATA step executes it:
+#'
+#' * The conditions are taken in order. Each condition is evaluated only on
+#'   the rows that no earlier condition took, and its truth is the SAS truth
+#'   of [sas_true()]: a missing value and 0 are false (a logical `NA` too).
+#' * Each value is evaluated only on the rows where its condition is the
+#'   first that holds; `.default` only on the rows where none holds. A value
+#'   that would raise a NOTE or a data error on the other rows raises none
+#'   there, as in a DATA step that runs row by row.
+#' * Without `.default`, the rows where no condition holds get a missing
+#'   value. To keep a variable's value there (an IF without ELSE), give the
+#'   variable itself: `.default = x`.
+#'
+#' Unlike [dplyr::case_when()], which computes every value on every row and
+#' then picks one, a value is computed only for the rows that take it. For
+#' one condition, `sas_if(cond, then, else)` is the same.
+#' Call it inside `dplyr::mutate()` (column names are the data's columns) or
+#' with vectors of one length.
+#'
+#' @param ... Two-sided formulas `condition ~ value`. A condition gives one
+#'   value per row (or one value for all rows); a value gives one value per
+#'   row of its branch or one value for all of them.
+#' @param .default The value of the rows where no condition holds.
+#' @return A vector with one value per row, in the common type of the values.
+#' @family SAS operators and values
+#' @examples
+#' df <- data.frame(x = c(4, 0, NA, 9))
+#' # an ELSE IF chain; a missing x is false in both conditions
+#' dplyr::mutate(
+#'   df,
+#'   g = sas_case_when(sas_gt(x, 5) ~ "hi", sas_gt(x, 1) ~ "md", .default = "lo")
+#' )
+#' # the division runs only on the rows where x is not 0 (no NOTE for 1 / 0)
+#' dplyr::mutate(
+#'   df,
+#'   r = sas_case_when(sas_f_missing(x) ~ -1, sas_ne(x, 0) ~ sas_div(1, x), .default = 0)
+#' )
 #' @export
-#' @keywords internal
-sas_rt_if <- function(.else, ..., .default = NULL, .run = NULL) {
+sas_case_when <- function(..., .default = NULL) {
   arms <- list(...)
-  n <- if (is.null(.run)) length(.else) else length(.run)
-  if (!length(.else) %in% c(1L, n)) {
-    rlang::abort("sas_rt_if(): values to keep of the wrong length", class = "sasonr_internal")
+  q_def <- rlang::enquo(.default)
+  for (a in arms) {
+    if (!rlang::is_formula(a, lhs = TRUE)) {
+      rlang::abort(
+        "Each argument of `sas_case_when()` must be a two-sided formula `condition ~ value`.",
+        class = "sasonr_error"
+      )
+    }
   }
-  out <- if (length(.else) == n) .else else vctrs::vec_recycle(.else, n)
-  rem <- if (is.null(.run)) seq_len(n) else which(.run)
-  for (k in seq.int(1L, length(arms), by = 2L)) {
+  env <- if (length(arms)) environment(arms[[1L]]) else parent.frame()
+  cs <- case_scope(env)
+  arms <- lapply(arms, function(a) {
+    list(
+      cond = list(e = rlang::f_lhs(a), env = environment(a)),
+      val = list(e = rlang::f_rhs(a), env = environment(a))
+    )
+  })
+  def <- if (rlang::quo_is_null(q_def)) {
+    NULL
+  } else {
+    de <- rlang::quo_get_env(q_def)
+    list(e = rlang::quo_get_expr(q_def), env = if (identical(de, emptyenv())) env else de)
+  }
+  case_run(arms, def, cs, "sas_case_when")
+}
+
+# sas_if() (data_step_form.R) is the chain of one condition: case_run() with
+# the condition taken as it was evaluated (over every row of the call).
+sas_if_run <- function(cond, e_cond, q_then, q_else, env) {
+  cs <- case_scope(env)
+  # (a constant branch has no environment of its own)
+  qenv <- function(q) {
+    e <- rlang::quo_get_env(q)
+    if (identical(e, emptyenv())) env else e
+  }
+  arms <- list(list(
+    cond = list(value = cond, e = e_cond),
+    val = list(e = rlang::quo_get_expr(q_then), env = qenv(q_then))
+  ))
+  def <- list(e = rlang::quo_get_expr(q_else), env = qenv(q_else))
+  case_run(arms, def, cs, "sas_if")
+}
+
+# The rows of a chain (sas_case_when(), sas_if()): `arms`, each a condition
+# and a value (an expression `e` and its environment `env`, or for a
+# condition its `value` over every row); `def` the default (NULL: none); `cs`
+# (case_scope()) where the columns to subset live and, inside an outer
+# branch, the number of rows.  Each condition is evaluated on the rows still
+# undecided, each value on the rows of its branch; the work is linear (each
+# row in at most one subset per arm, one scatter per arm).
+case_run <- function(arms, def, cs, fn) {
+  # the first condition over every row of the call gives the number of rows
+  # (one value: the rows of the data mask, or of the outer branch)
+  c1 <- NULL
+  if (length(arms)) {
+    ac <- arms[[1L]]$cond
+    c1 <- if ("value" %in% names(ac)) ac$value else case_eval(ac$e, ac$env, cs, NULL)
+  }
+  n <- if (length(c1) != 1L) length(c1) else cs$n
+  if (is.null(n)) {
+    n <- if (isTRUE(cs$mask)) dplyr::n() else 1L
+  }
+  if (is.null(cs$envs) && !isTRUE(cs$mask)) {
+    # vectors outside a data mask: those of that length in the calling
+    # environment are the columns
+    cs$local <- n
+  }
+  out <- NULL
+  # a default that is a column (an IF without ELSE keeps the variable): the
+  # rows no condition takes keep its values, the others are replaced (one
+  # copy instead of a subset and a second scatter)
+  if (!is.null(def) && is.symbol(def$e)) {
+    col <- case_col(as.character(def$e), def$env, cs)
+    if (!is.null(col) && length(col) == n) {
+      out <- col
+      def <- NULL
+    }
+  }
+  rem <- seq_len(n)
+  for (k in seq_along(arms)) {
     if (!length(rem)) {
       break
     }
-    cond <- arms[[k]]
-    hold <- if (is.function(cond)) {
-      cond(rem)
-    } else if (length(cond) == 1L) {
-      rep_len(as.logical(cond), length(rem))
+    a <- arms[[k]]
+    ac <- a$cond
+    cond <- if (k == 1L) {
+      c1
+    } else if ("value" %in% names(ac)) {
+      ac$value
     } else {
-      cond[rem]
+      case_eval(ac$e, ac$env, cs, if (length(rem) == n) NULL else rem)
     }
-    hold <- as.logical(hold)
-    if (length(hold) != length(rem) || anyNA(hold)) {
-      rlang::abort(
-        "sas_rt_if(): a condition of the wrong length or with missing values",
-        class = "sasonr_internal"
-      )
+    if ((k == 1L || "value" %in% names(ac)) && length(cond) == n && length(rem) != n) {
+      cond <- cond[rem]
+    }
+    hold <- truth(cond, ac$e)
+    if (length(hold) == 1L) {
+      hold <- rep_len(hold, length(rem))
+    }
+    if (length(hold) != length(rem)) {
+      abort_unsupported_construct(paste0(fn, "() with a condition that is not one value per row"))
     }
     hit <- rem[hold]
     if (length(hit)) {
-      out <- if_scatter(out, hit, arms[[k + 1L]])
+      v <- case_eval(a$val$e, a$val$env, cs, if (length(hit) == n) NULL else hit)
+      out <- case_scatter(out, n, hit, v, fn)
     }
     rem <- rem[!hold]
   }
-  if (!is.null(.default) && length(rem)) {
-    out <- if_scatter(out, rem, .default)
+  if (!is.null(def) && (length(rem) || is.null(out))) {
+    v <- case_eval(def$e, def$env, cs, if (length(rem) == n) NULL else rem)
+    out <- case_scatter(out, n, rem, v, fn)
+  }
+  if (is.null(out)) {
+    out <- rep(NA, n)
   }
   # a bare column, as dplyr::if_else() gives it
   if (!is.object(out) && !is.null(attributes(out))) {
@@ -710,16 +828,94 @@ sas_rt_if <- function(.else, ..., .default = NULL, .run = NULL) {
   out
 }
 
-# `out` with the rows `i` replaced by `val` (a constant or a function of the
-# rows), in the common type of both as dplyr::if_else() gives it.
-if_scatter <- function(out, i, val) {
-  v <- if (is.function(val)) val(i) else val
-  if (!length(v) %in% c(1L, length(i))) {
-    rlang::abort("sas_rt_if(): a value of the wrong length", class = "sasonr_internal")
+# Where the columns that case_run() subsets live: inside a dplyr data mask
+# its column environments (from the mask's parent up to its top, `mask`
+# TRUE); inside a branch of an outer chain the environment of that branch,
+# which holds the columns it subset (`n` its rows); else none (vectors of
+# the calling environment, case_run()).
+case_scope <- function(env) {
+  inner <- get0(".sasonr_case", envir = env, inherits = FALSE)
+  if (!is.null(inner)) {
+    return(inner)
   }
-  ptype <- vctrs::vec_ptype2(v, out)
-  out <- vctrs::vec_cast(out, ptype)
-  vctrs::vec_assign(out, i, vctrs::vec_cast(v, ptype))
+  if (exists(".__tidyeval_data_mask__.", envir = env, inherits = FALSE)) {
+    # (the column environments of an rlang data mask lie between the mask
+    # and its top environment; without a top only the mask's parent)
+    top <- get0(".top_env", envir = env, inherits = FALSE)
+    if (!is.environment(top)) {
+      top <- parent.env(env)
+    }
+    envs <- list()
+    p <- parent.env(env)
+    while (!identical(p, globalenv()) && !identical(p, emptyenv())) {
+      envs[[length(envs) + 1L]] <- p
+      if (identical(p, top)) {
+        break
+      }
+      p <- parent.env(p)
+    }
+    return(list(envs = envs, n = NULL, mask = TRUE))
+  }
+  list(envs = NULL, n = NULL, mask = FALSE)
+}
+
+# `e` evaluated in `env` on the rows `i` (NULL: all rows): the columns it
+# names, subset to those rows, are bound in a child environment.
+case_eval <- function(e, env, cs, i) {
+  if (is.null(i) || !(is.call(e) || is.symbol(e))) {
+    return(eval(e, env))
+  }
+  vars <- all.vars(e)
+  sub <- NULL
+  for (v in vars) {
+    x <- case_col(v, env, cs)
+    if (is.null(x)) {
+      next
+    }
+    if (is.null(sub)) {
+      sub <- new.env(parent = env)
+    }
+    assign(v, x[i], envir = sub)
+  }
+  if (is.null(sub)) {
+    return(eval(e, env))
+  }
+  sub$.sasonr_case <- list(envs = list(sub), n = length(i), mask = FALSE)
+  eval(e, sub)
+}
+
+# The column `v` of the scope `cs` seen from `env`, or NULL when `v` is not
+# a column.
+case_col <- function(v, env, cs) {
+  if (!is.null(cs$local)) {
+    x <- get0(v, envir = env, inherits = FALSE)
+    return(if (is.atomic(x) && length(x) == cs$local) x)
+  }
+  for (ce in cs$envs) {
+    if (exists(v, envir = ce, inherits = FALSE)) {
+      return(get(v, envir = ce, inherits = FALSE))
+    }
+  }
+  NULL
+}
+
+# `out` (NULL: not yet made) of length `n` with the rows `i` set to `v`, in
+# the common type (as dplyr::if_else()).
+case_scatter <- function(out, n, i, v, fn) {
+  if (!length(v) %in% c(1L, length(i))) {
+    abort_unsupported_construct(paste0("a ", fn, "() branch that is not one value per row"))
+  }
+  if (is.null(out)) {
+    out <- vctrs::vec_init(vctrs::vec_ptype(v), n)
+  } else {
+    ptype <- vctrs::vec_ptype2(v, out)
+    out <- vctrs::vec_cast(out, ptype)
+    v <- vctrs::vec_cast(v, ptype)
+  }
+  if (length(i)) {
+    out <- vctrs::vec_assign(out, i, v)
+  }
+  out
 }
 
 # Numeric functions -------------------------------------------------------

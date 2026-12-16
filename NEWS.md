@@ -1,5 +1,28 @@
 # sasonr (development version)
 
+* New `sas_case_when(cond ~ value, ..., .default =)`: an IF / ELSE IF chain
+  that evaluates each condition only on the rows no earlier one took and
+  each value only on the rows of its branch, with SAS truth for the
+  conditions. `sas_if(cond, then, else)` works the same way and no longer
+  copies every column of the data for its branches (only the columns a
+  branch names are subset). Translated DATA steps write IF / ELSE
+  statements and guarded assignments with `sas_if()` and longer chains and
+  SELECT groups with `sas_case_when()`, without function literals; the
+  internal `sas_rt_if()` is removed.
+
+* In a filter condition (the WHERE statement and WHERE=, a subsetting IF
+  outside IF and DO blocks) translated code writes a comparison of a
+  numeric variable with a number other than 0 as an R operator, with the
+  missing-value rule written out: `x > 65`, `x < 1 | is.na(x)`,
+  `x != 65 | is.na(x)`. Other comparisons keep `sas_eq()` and the other
+  comparison functions. WHERE conditions are written without `sas_true()`,
+  and the minus of a number constant is written as the negative number.
+
+* Comparison operators (`sas_eq()` and the others) take a number below the
+  smallest normal number as 0 when the other operand is a number that is
+  not one (before: not supported); two such numbers compared with each
+  other are still not supported.
+
 ## sasonr 0.1.1.9045
 
 Internal changes only.
