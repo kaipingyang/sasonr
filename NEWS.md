@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* The site has a new menu, "Function families": an overview of how the
+  exported functions are organised, and one article each for running and
+  sessions, the steps of a script, the SAS language in R code, SAS functions,
+  formats and informats, and ODS destinations. The Reference index is grouped
+  in the same families.
+
 * Breaking: the SAS functions are renamed from `sas_f_<name>()` to
   `sas_fn_<name>()` (for example `sas_f_substr()` is now `sas_fn_substr()`),
   so they read apart from the formats `sas_fmt_*()`. The run-time helpers of

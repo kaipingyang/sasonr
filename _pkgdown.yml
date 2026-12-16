@@ -3,7 +3,7 @@ template:
   bootstrap: 5
 navbar:
   structure:
-    left: [getstarted, guides, procs, ide, reference, developers, news]
+    left: [getstarted, guides, families, procs, ide, reference, developers, news]
     right: [search, github]
   components:
     getstarted:
@@ -18,6 +18,23 @@ navbar:
         href: articles/guide-sql.html
       - text: Functions, formats and rounding
         href: articles/guide-functions.html
+    families:
+      text: Function families
+      menu:
+      - text: "Overview: how the functions are organised"
+        href: articles/family-overview.html
+      - text: Running, translating and sessions
+        href: articles/family-run.html
+      - text: The steps of a script
+        href: articles/family-steps.html
+      - text: The SAS language in R code
+        href: articles/family-language.html
+      - text: SAS functions
+        href: articles/family-functions.html
+      - text: Formats and informats
+        href: articles/family-formats.html
+      - text: ODS destinations
+        href: articles/family-ods.html
     procs:
       text: Procedures
       menu:
@@ -67,6 +84,15 @@ articles:
   - articles/guide-datastep
   - articles/guide-sql
   - articles/guide-functions
+- title: Function families
+  contents:
+  - articles/family-overview
+  - articles/family-run
+  - articles/family-steps
+  - articles/family-language
+  - articles/family-functions
+  - articles/family-formats
+  - articles/family-ods
 - title: Procedures
   contents:
   - articles/procedures
@@ -90,108 +116,50 @@ articles:
   - articles/architecture
   - articles/dev-base-vs-tidyverse
 reference:
-- title: Run and translate SAS programs
-  desc: Entry points. Run a SAS program on the R engine or translate it into tidyverse R code.
+- title: Run, translate and sessions
+  desc: Run a SAS program, translate it into an R script, and read the state of a session.
   contents:
   - sas_run
   - sas_translate
   - sas_check
+  - sas_script
   - sas_session
   - sas_session_accessors
-  - sas_log
-  - sas_ods_listing
-  - sas_ods_html
-  - sas_ods_output
-  - sasonr_print
-  - sasonr_ide
-  - sas_results
-  - sas_log_tab
-  - sas_markers
-  - sas_connect
-  - sas_view
-  - sasonr_addins
-  - sasonr_work_dialog
-  - sas_run_job
+  - sas_symget
+  - sas_symget_num
   - sas_export_work
   - sasonr_strict
-- title: The translation as an R script
-  desc: A runnable script for a translation or for the trace of a run.
+- title: Steps and the SAS language
+  desc: The step verbs a script is made of, their arguments, and the SAS operators, values and control flow as R functions for your own R code.
+- subtitle: Step verbs
   contents:
-  - sas_script
-  - sasonr_tidy_log
-- title: Procedures
-  desc: A procedure on a data frame without writing a SAS program (a result object that holds its tables, output data sets, listing and messages), and the same call as a step in a session.
-  contents:
-  - sas_proc_means
-  - sas_means_options
-  - sas_proc_freq
-  - sas_freq_options
-  - sas_settings
-  - sas_proc_step
-  - sas_proc_univariate
-  - sas_univariate_options
-  - sas_proc_compare
-  - sas_compare_options
-  - sas_proc_tabulate
-  - sas_tabulate_options
-  - sas_proc_contents
-  - sas_contents_options
-  - sas_proc_transpose
-  - sas_transpose_options
-  - sas_proc_rank
-  - sas_rank_options
-  - sas_proc_print
-  - sas_print_options
-  - sas_proc_format
-  - sas_format_options
-  - sas_proc_sql
-  - sas_sql_options
-  - sas_format_factor
-  - sas_format_labelled
-  - sas_proc_sort
-- title: Step verbs
-  desc: One call per SAS step on a session; the calls a script is made of, and the calls sas_run() runs.
-  contents:
-  - sas_proc_verbs
   - sas_step_verbs
-  - sas_ods_verbs
+  - sas_proc_verbs
   - sas_data_output
-- title: Building the arguments of the step verbs
-  desc: Data sets with data set options, SAS expressions and variable lists, the OUTPUT statement of PROC MEANS, the TABLE of PROC TABULATE, the TABLES and EXACT statements of PROC FREQ, the source of a step, the values of macro variables set while the program runs.
+- subtitle: Arguments of the step verbs
   contents:
   - sas_dataset
   - sas_syntax
-  - sas_means_output
-  - sas_univariate_output
-  - sas_tabulate_table
-  - sas_freq_tables
-  - sas_freq_exact
   - sas_src
-  - sas_symget
-  - sas_symget_num
-- title: Front end (lexer, parser, analysis)
-  contents:
-  - sas_lex
-  - sas_parse
-  - sas_parse_expr
-  - sas_analyze
-- title: SAS operators and values
-  desc: The SAS operators and value rules as R functions, for your own R code; translated code calls the same functions. Each page gives the SAS operator and how its values differ from base R.
+- subtitle: Operators and values
   contents:
   - sas_missing
   - sas_eq
   - sas_in
   - sas_true
-  - sas_if_else
   - sas_add
   - sas_concat
+  - sas_as_char
+- subtitle: IF-THEN/ELSE, BY groups, RETAIN and LAG
+  contents:
+  - sas_if_else
   - sas_first
   - sas_retain
   - sas_fn_lag
-  - sas_as_char
   - sas_cumsum
-- title: SAS character functions
-  desc: Implementations used by translated code; each page gives the SAS syntax and the differences from base R.
+- title: SAS functions, formats and informats
+  desc: One R function per SAS function; each page gives the SAS syntax and the differences from base R.
+- subtitle: Character
   contents:
   - sas_fn_anyalnum
   - sas_fn_anyalpha
@@ -259,8 +227,7 @@ reference:
   - sas_fn_upcase
   - sas_fn_verify
   - sas_fn_whichc
-- title: SAS numeric, truncation and rounding functions
-  desc: Implementations used by translated code; each page gives the SAS syntax and the differences from base R.
+- subtitle: Numeric, truncation and rounding
   contents:
   - sas_fn_abs
   - sas_fn_arcos
@@ -305,8 +272,7 @@ reference:
   - sas_fn_tan
   - sas_fn_tanh
   - sas_fn_whichn
-- title: SAS descriptive statistics functions
-  desc: Implementations used by translated code; each page gives the SAS syntax and the differences from base R.
+- subtitle: Descriptive statistics
   contents:
   - sas_fn_cmiss
   - sas_fn_css
@@ -331,8 +297,7 @@ reference:
   - sas_fn_sum
   - sas_fn_uss
   - sas_fn_var
-- title: SAS probability and distribution functions
-  desc: Implementations used by translated code; each page gives the SAS syntax and the differences from base R.
+- subtitle: Probability and distributions
   contents:
   - sas_fn_cdf
   - sas_fn_cinv
@@ -351,8 +316,7 @@ reference:
   - sas_fn_quantile
   - sas_fn_sdf
   - sas_fn_tinv
-- title: SAS date and time functions
-  desc: Implementations used by translated code; each page gives the SAS syntax and the differences from base R.
+- subtitle: Date and time
   contents:
   - sas_fn_datdif
   - sas_fn_date
@@ -379,8 +343,7 @@ reference:
   - sas_fn_weekday
   - sas_fn_year
   - sas_fn_yrdif
-- title: SAS special functions (PUT/INPUT, PRX, bitwise, MISSING)
-  desc: Implementations used by translated code; each page gives the SAS syntax and the differences from base R.
+- subtitle: Special (PRX, bitwise, MISSING)
   contents:
   - sas_fn_band
   - sas_fn_blshift
@@ -388,22 +351,88 @@ reference:
   - sas_fn_bor
   - sas_fn_brshift
   - sas_fn_bxor
-  - sas_fn_input
-  - sas_fn_inputc
-  - sas_fn_inputn
   - sas_fn_missing
   - sas_fn_nvalid
   - sas_fn_prxchange
   - sas_fn_prxmatch
   - sas_fn_prxparse
+- subtitle: Macro variables and files
+  contents:
+  - sas_fn_symget
+  - sas_fn_exist
+- subtitle: Formats and informats
+  contents:
   - sas_fn_put
   - sas_fn_putc
   - sas_fn_putn
-- title: SAS functions related to macro variables
-  desc: Implementations used by translated code; each page gives the SAS syntax and the differences from base R.
+  - sas_fn_input
+  - sas_fn_inputc
+  - sas_fn_inputn
+  - sas_format_factor
+  - sas_format_labelled
+- title: Procedures
+  desc: A procedure on a data frame (a result object with its tables, output data sets, listing and messages), its options and statements, and the same call as a step in a session.
   contents:
-  - sas_fn_symget
-- title: SAS file and library functions
-  desc: Implementations used by translated code; each page gives the SAS syntax and the differences from base R.
+  - sas_proc_means
+  - sas_means_options
+  - sas_proc_freq
+  - sas_freq_options
+  - sas_settings
+  - sas_proc_step
+  - sas_proc_univariate
+  - sas_univariate_options
+  - sas_proc_compare
+  - sas_compare_options
+  - sas_proc_tabulate
+  - sas_tabulate_options
+  - sas_proc_contents
+  - sas_contents_options
+  - sas_proc_transpose
+  - sas_transpose_options
+  - sas_proc_rank
+  - sas_rank_options
+  - sas_proc_print
+  - sas_print_options
+  - sas_proc_format
+  - sas_format_options
+  - sas_proc_sql
+  - sas_sql_options
+  - sas_proc_sort
+  - sas_means_output
+  - sas_univariate_output
+  - sas_tabulate_table
+  - sas_freq_tables
+  - sas_freq_exact
+- title: ODS destinations
+  desc: The listing, the HTML document and the ODS OUTPUT data sets, and the ODS statements of a session.
   contents:
-  - sas_fn_exist
+  - sas_ods_listing
+  - sas_ods_html
+  - sas_ods_output
+  - sas_ods_verbs
+- title: Log, results and IDE
+  desc: The log of a run, the results page, and the IDE integration.
+  contents:
+  - sas_log
+  - sasonr_tidy_log
+  - sasonr_print
+  - sas_results
+  - sas_log_tab
+  - sas_markers
+  - sas_connect
+  - sas_view
+  - sas_run_job
+  - sasonr_addins
+  - sasonr_work_dialog
+  - sasonr_ide
+- title: Front end (lexer, parser, analysis)
+  desc: For developers.
+  contents:
+  - sas_lex
+  - sas_parse
+  - sas_parse_expr
+  - sas_analyze
+- title: Internal
+  desc: Called by translated code; not for direct use. Names and arguments change without notice.
+  contents:
+  - has_keyword("internal")
