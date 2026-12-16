@@ -1,8 +1,7 @@
 # ODS tables as R objects: as.data.frame() of one table, print() of a list
 # of tables and print() of the ODS OUTPUT data sets of a procedure result
 # (sas_ods_output()).  A procedure on a data frame is its procedure form,
-# sas_proc_<name>() (proc_form.R); for PROC SORT it is sas_sort_df()
-# (proc.R).
+# sas_proc_<name>() (proc_form.R; PROC SORT: script.R).
 
 #' @export
 as.data.frame.sasonr_ods_table <- function(x, row.names = NULL, optional = FALSE, ...) {

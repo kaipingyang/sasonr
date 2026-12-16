@@ -173,7 +173,7 @@ test_that("the procedure form takes settings, and errors name its own arguments"
     sas_proc_step(s, sas_proc_means(data = "trial", var = aval, .settings = sas_settings())),
     "given by `sas_proc_step\\(\\)`"
   )
-  expect_error(sas_proc_step(s, sas_proc_sort(data = "trial")), "procedure form")
+  expect_error(sas_proc_step(s, sas_proc_delete(data = "trial")), "procedure form")
   expect_error(sas_proc_step(s, mean(1)), "procedure form")
 })
 

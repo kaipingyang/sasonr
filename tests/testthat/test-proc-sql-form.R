@@ -255,12 +255,12 @@ quit;
   )
 })
 
-test_that("sas_proc() runs a PROC SQL step statement by statement", {
+test_that("sas_deferred() runs a PROC SQL step statement by statement", {
   withr::local_options(sasonr.on_error = "sas")
   s <- sas_session(work = list(a = data.frame(x = c(1, 2))))
   withr::defer(sas_session_close(s))
   s |>
-    sas_proc(
+    sas_deferred(
       .sas_src = sas_src(
         1:4,
         "proc sql;\ncreate table e as select nosuch from a;\ncreate table b as select x from a;\nquit;"

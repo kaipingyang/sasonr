@@ -4,10 +4,14 @@
 \alias{sas_session}
 \title{Create a persistent session}
 \usage{
-sas_session(work = list(), log = c("sas", "none"))
+sas_session(work = list(), file = NULL, log = c("sas", "none"))
 }
 \arguments{
 \item{work}{Named list of data frames to load into \code{WORK}.}
+
+\item{file}{\code{NULL} (the default), or the path of the SAS program file the
+session runs (kept in the session as \code{file}; the source echo and the
+step attribution of several files are not done yet).}
 
 \item{log}{\code{"sas"} (the default): the session writes the log; \code{"none"}:
 its steps write no log NOTEs and the log has no page headers (the script

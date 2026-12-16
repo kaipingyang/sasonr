@@ -165,7 +165,7 @@ test_that("the step verbs refresh the page too", {
   seen <- rp_local_ide()
   s <- sas_session(work = list(a = data.frame(x = c(1, 2, 4))))
   withr::defer(sas_session_close(s))
-  sas_proc(s, sas_src(1L, "proc means data=a n; var x; run;"))
+  sas_deferred(s, sas_src(1L, "proc means data=a n; var x; run;"))
   expect_length(seen$files, 1L)
 })
 
@@ -230,7 +230,7 @@ test_that("without a viewer the page is left out; TRUE fails before anything run
   expect_false(s$busy)
   # the step verbs too
   expect_error(
-    sas_proc(s, sas_src(1L, "proc means data=a n; var x; run;")),
+    sas_deferred(s, sas_src(1L, "proc means data=a n; var x; run;")),
     class = "sasonr_ide_unavailable"
   )
   expect_identical(s$submissions, 1L)

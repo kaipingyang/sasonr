@@ -64,8 +64,8 @@ res$work$first
 
 ### As an R call
 
-The translation of a PROC SORT step is one call of `sas_proc_sort()`, and
-`sas_run()` runs that same call.
+The translation of a PROC SORT step is one call of `sas_proc_sort()` in
+`sas_proc_step()`, and `sas_run()` runs that same call.
 
 | SAS                   | R argument      | Example                      |
 |-----------------------|-----------------|------------------------------|
@@ -85,22 +85,23 @@ Here it runs in a session of your own:
 s <- sas_session()
 invisible(sas_run(prog, session = s))
 
-s |> sas_proc_sort(data = "labs", out = "bysubj", by = c(subj, desc(visit)))
+s |> sas_proc_step(sas_proc_sort(data = "labs", out = "bysubj", by = c(subj, desc(visit))))
 sas_work(s)$bysubj
 ```
 
 With NODUPKEY:
 
 ```{r}
-s |> sas_proc_sort(data = "labs", out = "first", nodupkey = TRUE, by = subj)
+s |> sas_proc_step(sas_proc_sort(data = "labs", out = "first", nodupkey = TRUE, by = subj))
 sas_work(s)$first
 ```
 
 ### On a data frame
 
-`sas_sort_df()` sorts a data frame the same way without a session.
+`sas_proc_sort()` on a data frame sorts it the same way without a session.
+It returns the sorted data frame.
 
 ```{r}
 df <- data.frame(subj = c("S02", "S01", "S01"), aval = c(31, NA, 25))
-sas_sort_df(df, by = c("subj", "aval"))
+sas_proc_sort(df, by = c(subj, aval))
 ```

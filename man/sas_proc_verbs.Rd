@@ -2,14 +2,11 @@
 % Please edit documentation in R/script.R
 \name{sas_proc_verbs}
 \alias{sas_proc_verbs}
-\alias{sas_proc_sort}
 \alias{sas_proc_datasets}
 \alias{sas_proc_append}
 \alias{sas_proc_delete}
-\title{PROC SORT, DATASETS and other procedures as R calls}
+\title{PROC DATASETS and other procedures as R calls}
 \usage{
-sas_proc_sort(session, data = NULL, out = NULL, ..., .sas_src = NULL)
-
 sas_proc_datasets(session, ..., .sas_src = NULL)
 
 sas_proc_append(session, base = NULL, data = NULL, ..., .sas_src = NULL)
@@ -19,13 +16,8 @@ sas_proc_delete(session, data = NULL, ..., .sas_src = NULL)
 \arguments{
 \item{session}{A session from \code{\link[=sas_session]{sas_session()}}.}
 
-\item{data, out}{The input and output data sets (\code{out} for PROC SORT only;
-without it PROC SORT sorts \code{data} in place).}
-
 \item{...}{Switches and valued options of the PROC statement, and the
-statements. PROC SORT: \code{nodupkey}, \code{noduprecs}, \code{equals}, \code{noequals}, \code{force},
-\code{tagsort}, \code{threads}, \code{nothreads}, \code{overwrite}; statements \code{by}
-(required) and \code{where}. PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
+statements. PROC SORT: see \code{\link[=sas_proc_sort]{sas_proc_sort()}}. PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
 TABULATE, COMPARE, CONTENTS, TRANSPOSE, RANK and PRINT: see
 \code{\link[=sas_proc_step]{sas_proc_step()}}, \code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_univariate]{sas_proc_univariate()}},
 \code{\link[=sas_proc_freq]{sas_proc_freq()}}, \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}}, \code{\link[=sas_proc_compare]{sas_proc_compare()}},
@@ -47,21 +39,23 @@ and line numbers of the log. Without it the log echoes a SAS form of the
 call from line 1.}
 
 \item{base}{The BASE= data set of PROC APPEND (a name).}
+
+\item{data}{The input data set.}
 }
 \value{
 The session, invisibly.
 }
 \description{
-Run a PROC SORT, DATASETS, APPEND or DELETE step in a session from R arguments; the log,
+Run a PROC DATASETS, APPEND or DELETE step in a session from R arguments; the log,
 the listing and WORK of the session change as with \code{\link[=sas_run]{sas_run()}}. These are
 the calls \code{\link[=sas_script]{sas_script()}} writes for these steps, and the calls
 \code{\link[=sas_run]{sas_run()}} itself runs for them.
 }
 \details{
-Options of the PROC statement are arguments: \code{data} and \code{out} name data
+Options of the PROC statement are arguments: \code{data} names data
 sets (\code{"adsl"}, \code{"lib.adsl"}; with data set options built by
 \code{\link[=sas_dataset]{sas_dataset()}}: \code{sas_dataset("adsl", where = sas_expr("age > 30"))});
-switches are \code{TRUE} (\code{nodupkey = TRUE}); valued options are strings or
+switches are \code{TRUE} (\code{nolist = TRUE}); valued options are strings or
 numbers.
 
 Each statement is an argument named after it, in the order of the step
@@ -74,7 +68,7 @@ is injected with \verb{!!}.
 }
 \examples{
 s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3), x = c(5, NA, 7))))
-s |> sas_proc_sort(data = "a", out = "b", by = desc(id))
+s |> sas_proc_step(sas_proc_sort(data = "a", out = "b", by = desc(id)))
 sas_work(s)$b
 s |>
   sas_proc_step(sas_proc_print(

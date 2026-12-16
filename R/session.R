@@ -153,6 +153,8 @@ SasSession <- R6::R6Class(
     user = FALSE,
     # sas_session(log = "none"): no step NOTEs and no log page headers
     log_none = FALSE,
+    # file: the SAS program file of sas_session(file =) (NULL: none)
+    file = NULL,
     # ide_hint: TRUE for the session of the addins (ide_addins.R): an ERROR
     #   "File WORK.X.DATA does not exist." gets a NOTE with sas_work_add().
     ide_hint = FALSE,

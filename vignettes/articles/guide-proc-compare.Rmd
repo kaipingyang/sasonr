@@ -115,7 +115,7 @@ sas_work(s)$diffs
 A data set sorted by PROC SORT is compared as it is:
 
 ```{r}
-s |> sas_proc_sort(data = "qc", out = "qcs", by = id)
+s |> sas_proc_step(sas_proc_sort(data = "qc", out = "qcs", by = id))
 
 s |>
   sas_proc_step(

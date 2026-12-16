@@ -281,7 +281,6 @@ public sas_univariate_options
 public sas_summary_options
 public sas_proc_sql
 public sas_sql_options
-public sas_proc
 public sas_options
 public sas_title
 public sas_ods_open
@@ -375,7 +374,7 @@ internal sas_rt_set_input
 internal sas_rt_set_next
 internal sas_rt_set_point
 internal sas_rt_set_reader
-public sas_sort_df
+internal sas_rt_sort
 internal sas_rt_sort_values
 internal sas_rt_step_end
 internal sas_rt_step_loop
@@ -399,7 +398,6 @@ internal sas_rt_zop
 public sas_data_output
 public sas_eq
 public sas_cumsum
-internal sas_step
 internal sas_symputx
 internal sas_symput
 internal sas_attrs

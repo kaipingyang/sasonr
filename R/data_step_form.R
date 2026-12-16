@@ -64,10 +64,7 @@ ds_rec_peek <- function(what) {
   rec <- ds_rec_state$cur
   if (is.null(rec)) {
     rlang::abort(
-      c(
-        paste0("`", what, "()` must be called in the function of `sas_data_step()`."),
-        i = "Outside a step, end the pipe with `|> sas_step()`; a stage evaluated before it would lose its record."
-      ),
+      paste0("`", what, "()` must be called in the function of `sas_data_step()`."),
       class = c("sasonr_error_outside_step", "sasonr_error")
     )
   }
@@ -263,9 +260,8 @@ ds_out_arg <- function(a, nm) {
 #' The procedure form of the DATA step (`sas_data_step()` with `set` or
 #' `merge`) is being designed. `sas_data_step()` collects what the stages of
 #' the step's function recorded: the output data sets ([sas_data_output()])
-#' and the macro variables (`sas_symputx()`, `sas_symput()`). `sas_step()`
-#' may end the pipe of the function (it is optional there); outside a step it
-#' collects the records of the pipe it ends. The stages fail outside both.
+#' and the macro variables (`sas_symputx()`, `sas_symput()`) after the
+#' function returns. The stages fail outside a step.
 #'
 #' `sas_attrs()` gives the attributes that LENGTH, FORMAT, INFORMAT, LABEL
 #' and ATTRIB statements give to output variables (`sas_char()`,
@@ -276,7 +272,7 @@ ds_out_arg <- function(a, nm) {
 #'
 #' `sas_rt_sum_acc()` is the value of `t = sum(t, x)` after the rows of `x`,
 #' `t` starting missing (a sum in row order, one addition per row).
-#' @param x The data frame of the step (a stage), or the pipe (`sas_step()`).
+#' @param x The data frame of the step.
 #' @param ... `sas_symputx()`, `sas_symput()`: `name = value`, the value
 #'   evaluated on the rows of `x`. `sas_attrs()`: `variable = sas_char()` or
 #'   `sas_num()`.
@@ -284,14 +280,13 @@ ds_out_arg <- function(a, nm) {
 #'   rows of `x`); `NULL`: every row.
 #' @param length,label,format,informat Variable attributes (`NULL`: not given
 #'   by a statement).
-#' @return `sas_step()`: the result of the step (class `sasonr_ds_result`).
-#'   The stages: `x`, unchanged.
+#' @return `x`, unchanged.
 #' @keywords internal
 #' @name sas_step_stages
 NULL
 
-#' @rdname sas_step_stages
-#' @export
+# sas_step(x): the records of the stages of pipe `x` (not exported:
+# sas_data_step() collects them after its function returns).
 sas_step <- function(x) {
   cur <- ds_rec_state$cur
   if (!is.null(cur)) {

@@ -6,6 +6,7 @@
 \usage{
 sas_run(
   code,
+  file = NULL,
   work = list(),
   level = c("auto", "L3"),
   on_error = getOption("sasonr.on_error", c("sas", "abort")),
@@ -13,7 +14,10 @@ sas_run(
 )
 }
 \arguments{
-\item{code}{SAS source code.}
+\item{code}{SAS source code. Give either \code{code} or \code{file}.}
+
+\item{file}{The path of a SAS program file (\code{.sas}), read as UTF-8 text,
+instead of \code{code}.}
 
 \item{work}{Named list of input data frames available as \code{WORK} data sets.}
 
@@ -107,6 +111,11 @@ proc print data=class; run;
 )
 res$work$class
 cat(sas_ods_listing(res), sep = "\n")
+
+# a program file
+f <- tempfile(fileext = ".sas")
+writeLines("data a; x = 1; run;", f)
+sas_run(file = f)$work$a
 
 # the time of each step
 old <- options(sasonr.timing = TRUE)

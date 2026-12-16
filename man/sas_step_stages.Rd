@@ -2,7 +2,6 @@
 % Please edit documentation in R/data_step_form.R
 \name{sas_step_stages}
 \alias{sas_step_stages}
-\alias{sas_step}
 \alias{sas_symputx}
 \alias{sas_symput}
 \alias{sas_attrs}
@@ -11,8 +10,6 @@
 \alias{sas_rt_sum_acc}
 \title{Stages of a DATA step in its procedure form}
 \usage{
-sas_step(x)
-
 sas_symputx(x, ..., .when = NULL)
 
 sas_symput(x, ..., .when = NULL)
@@ -26,7 +23,7 @@ sas_num(label = NULL, format = NULL, informat = NULL, length = NULL)
 sas_rt_sum_acc(x)
 }
 \arguments{
-\item{x}{The data frame of the step (a stage), or the pipe (\code{sas_step()}).}
+\item{x}{The data frame of the step.}
 
 \item{...}{\code{sas_symputx()}, \code{sas_symput()}: \code{name = value}, the value
 evaluated on the rows of \code{x}. \code{sas_attrs()}: \code{variable = sas_char()} or
@@ -39,16 +36,14 @@ rows of \code{x}); \code{NULL}: every row.}
 by a statement).}
 }
 \value{
-\code{sas_step()}: the result of the step (class \code{sasonr_ds_result}).
-The stages: \code{x}, unchanged.
+\code{x}, unchanged.
 }
 \description{
 The procedure form of the DATA step (\code{sas_data_step()} with \code{set} or
 \code{merge}) is being designed. \code{sas_data_step()} collects what the stages of
 the step's function recorded: the output data sets (\code{\link[=sas_data_output]{sas_data_output()}})
-and the macro variables (\code{sas_symputx()}, \code{sas_symput()}). \code{sas_step()}
-may end the pipe of the function (it is optional there); outside a step it
-collects the records of the pipe it ends. The stages fail outside both.
+and the macro variables (\code{sas_symputx()}, \code{sas_symput()}) after the
+function returns. The stages fail outside a step.
 }
 \details{
 \code{sas_attrs()} gives the attributes that LENGTH, FORMAT, INFORMAT, LABEL

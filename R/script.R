@@ -1213,7 +1213,7 @@ script_node <- function(nd, mode, log = "sas") {
       paste0("PROC ", toupper(name), " runs in the session")
     ))
   }
-  lang <- rlang::call2("sas_proc", quote(s), .sas_src = script_src_lang(lines, stext, nd))
+  lang <- rlang::call2("sas_deferred", quote(s), .sas_src = script_src_lang(lines, stext, nd))
   text <- script_text(lang)
   new_script_node(
     "proc",
@@ -1292,7 +1292,7 @@ script_node_sql <- function(
   src <- script_src_unknown(sas_src(lines, stext, end = prog_end), moved)
   # `sas_proc_step(s, sas_proc_sql(sql, options = sas_sql_options(...)))`;
   # options that sas_sql_options() does not take (or an ERROR in the PROC
-  # SQL statement): the step as SAS text, in sas_proc()
+  # SQL statement): the step as SAS text, in sas_deferred()
   oc <- script_sql_options_call(opts)
   lang <- if (!is.null(oc)) {
     inner <- rlang::call2("sas_proc_sql", sql)
@@ -1306,7 +1306,7 @@ script_node_sql <- function(
     }
   } else {
     psrc <- sas_src(lines, paste0("proc sql", if (nzchar(opts)) " ", opts, ";\n", sql, "\nquit;"))
-    rlang::call2("sas_proc", quote(s), .sas_src = sas_src_lang(script_src_unknown(psrc, moved)))
+    rlang::call2("sas_deferred", quote(s), .sas_src = sas_src_lang(script_src_unknown(psrc, moved)))
   }
   text <- script_text_log(lang, lines)
   new_script_node(
@@ -1726,11 +1726,11 @@ script_sql_chunks <- function(text, line) {
 #'   gives the variable attributes of the output data sets and the log. When
 #'   vectorised code meets a data error the step is run again row by row from
 #'   its SAS text, as in [sas_run()].
-#' * The PROC verbs ([sas_proc_sort()] and the others) take R arguments
-#'   (their own page, [sas_proc_verbs]); PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
+#' * The PROC verbs (PROC DATASETS, APPEND, DELETE) take R arguments
+#'   (their own page, [sas_proc_verbs]); PROC SORT, MEANS, SUMMARY, UNIVARIATE, FREQ,
 #'   TABULATE, COMPARE, CONTENTS, TRANSPOSE, RANK, PRINT and FORMAT steps are
 #'   [sas_proc_step()] with the call of the procedure form
-#'   ([sas_proc_means()], [sas_proc_univariate()], [sas_proc_freq()],
+#'   ([sas_proc_sort()], [sas_proc_means()], [sas_proc_univariate()], [sas_proc_freq()],
 #'   [sas_proc_tabulate()], [sas_proc_compare()], [sas_proc_contents()],
 #'   [sas_proc_transpose()], [sas_proc_rank()], [sas_proc_print()],
 #'   [sas_proc_format()]); a
@@ -1738,13 +1738,13 @@ script_sql_chunks <- function(text, line) {
 #' * `sas_macro_put()`: in the trace of a run, the log lines a macro invocation
 #'   wrote while it was expanded (outside its steps): %PUT output and the
 #'   MLOGIC, MPRINT and SYMBOLGEN lines.
-#' * `sas_proc()`: a PROC step whose R call the translation does not write,
-#'   as its source (a PROC SQL step runs each statement as soon as it is
-#'   complete, as in a program).
 #' * `sas_options()`, `sas_title()`, `sas_global()`: global statements
 #'   (`sas_global()` from its source).
-#' * `sas_deferred()`: source with macro code, run through the macro
-#'   processor (code that depends on values known only at run time).
+#' * `sas_deferred()`: a step kept as its SAS text: source with macro code,
+#'   run through the macro processor (code that depends on values known only
+#'   at run time), or a PROC step whose R call the translation does not
+#'   write, run as it is (a PROC SQL step runs each statement as soon as it is
+#'   complete, as in a program).
 #' * `sas_step_error()`: a step (or global statement) that stops with an
 #'   ERROR, as its source: its text does not parse or does not compile, so
 #'   it has no R call. It writes the ERROR messages, starts syntax-check mode
@@ -1768,7 +1768,7 @@ script_sql_chunks <- function(text, line) {
 #' @param fn A function of `work` whose body is the code of the step.
 #' @param .sas_src The SAS source of the step or statement, [sas_src()]: its
 #'   program lines and text (required for `sas_data_step()` with a function
-#'   of `work`, for `sas_proc()`,
+#'   of `work`, for
 #'   `sas_global()`, `sas_deferred()` and `sas_step_error()`; for the others
 #'   it gives the line numbers of the log).
 #' @param level `NULL` (the level of the translation) or `"L3"` (the step ran
@@ -1779,8 +1779,7 @@ script_sql_chunks <- function(text, line) {
 #'   `dow = TRUE` for a DO UNTIL (LAST.x) loop around SET and BY (one output
 #'   row per BY group). With them `fn` is a function of one data frame: its
 #'   [sas_data_output()] calls write the output data sets (without one, every
-#'   row it returns goes to every data set of `data`); `sas_step()` at its end
-#'   is optional ([sas_step_stages]). In the
+#'   row it returns goes to every data set of `data`; [sas_step_stages]). In the
 #'   form, `.sas_src` is optional: without it the step writes its log
 #'   messages without line, column and source echo, and a data error is
 #'   reported by its NOTE and an R warning (class `sasonr_data_error`)
@@ -1818,7 +1817,7 @@ script_sql_chunks <- function(text, line) {
 #' @return The session, invisibly.
 #' @examples
 #' s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
-#' s |> sas_proc_sort(data = "a", out = "b", by = desc(x))
+#' s |> sas_proc_step(sas_proc_sort(data = "a", out = "b", by = desc(x)))
 #' s |>
 #'   sas_proc_step(sas_proc_means(
 #'     data = "b",
@@ -1830,7 +1829,7 @@ script_sql_chunks <- function(text, line) {
 #' # a step that stops with an ERROR: B2 is left with 0 observations, and the
 #' # step after it is checked but not run
 #' s |> sas_step_error(outputs = "b2", .sas_src = sas_src(1L, "data b2; set a; y = ; run;"))
-#' s |> sas_proc_sort(data = "a", out = "c", by = x)
+#' s |> sas_proc_step(sas_proc_sort(data = "a", out = "c", by = x))
 #' nrow(sas_work(s)$c)
 #' @name sas_step_verbs
 NULL
@@ -1902,17 +1901,17 @@ sas_data_step <- function(
   )
 }
 
-#' PROC SORT, DATASETS and other procedures as R calls
+#' PROC DATASETS and other procedures as R calls
 #'
-#' Run a PROC SORT, DATASETS, APPEND or DELETE step in a session from R arguments; the log,
+#' Run a PROC DATASETS, APPEND or DELETE step in a session from R arguments; the log,
 #' the listing and WORK of the session change as with [sas_run()]. These are
 #' the calls [sas_script()] writes for these steps, and the calls
 #' [sas_run()] itself runs for them.
 #'
-#' Options of the PROC statement are arguments: `data` and `out` name data
+#' Options of the PROC statement are arguments: `data` names data
 #' sets (`"adsl"`, `"lib.adsl"`; with data set options built by
 #' [sas_dataset()]: `sas_dataset("adsl", where = sas_expr("age > 30"))`);
-#' switches are `TRUE` (`nodupkey = TRUE`); valued options are strings or
+#' switches are `TRUE` (`nolist = TRUE`); valued options are strings or
 #' numbers.
 #'
 #' Each statement is an argument named after it, in the order of the step
@@ -1924,12 +1923,9 @@ sas_data_step <- function(
 #' is injected with `!!`.
 #'
 #' @param session A session from [sas_session()].
-#' @param data,out The input and output data sets (`out` for PROC SORT only;
-#'   without it PROC SORT sorts `data` in place).
+#' @param data The input data set.
 #' @param ... Switches and valued options of the PROC statement, and the
-#'   statements. PROC SORT: `nodupkey`, `noduprecs`, `equals`, `noequals`, `force`,
-#'   `tagsort`, `threads`, `nothreads`, `overwrite`; statements `by`
-#'   (required) and `where`. PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
+#'   statements. PROC SORT: see [sas_proc_sort()]. PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
 #'   TABULATE, COMPARE, CONTENTS, TRANSPOSE, RANK and PRINT: see
 #'   [sas_proc_step()], [sas_proc_means()], [sas_proc_univariate()],
 #'   [sas_proc_freq()], [sas_proc_tabulate()], [sas_proc_compare()],
@@ -1952,7 +1948,7 @@ sas_data_step <- function(
 #' @return The session, invisibly.
 #' @examples
 #' s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3), x = c(5, NA, 7))))
-#' s |> sas_proc_sort(data = "a", out = "b", by = desc(id))
+#' s |> sas_proc_step(sas_proc_sort(data = "a", out = "b", by = desc(id)))
 #' sas_work(s)$b
 #' s |>
 #'   sas_proc_step(sas_proc_print(
@@ -1965,11 +1961,90 @@ sas_data_step <- function(
 #' @name sas_proc_verbs
 NULL
 
-#' @rdname sas_proc_verbs
+#' Sort a data set as PROC SORT does
+#'
+#' `sas_proc_sort()` is the procedure form of PROC SORT. Called on a data
+#' frame it returns the data frame sorted as PROC SORT sorts a data set: a
+#' stable sort by the BY variables, missing values before every number,
+#' character values in the SAS collating sequence.
+#'
+#' In a session the step is `sas_proc_step(s, sas_proc_sort(...))`
+#' ([sas_proc_step()]): `data` and `out` then name data sets of the session,
+#' and without `out` the step sorts `data` in place.
+#'
+#' @param data A data frame. Inside [sas_proc_step()]: the input data set of
+#'   the session (a name or [sas_dataset()]; without it the last data set
+#'   created).
+#' @param ... The switches of the PROC SORT statement (`nodupkey`,
+#'   `noduprecs`, `equals`, `noequals`, `force`, `tagsort`, `threads`,
+#'   `nothreads`, `overwrite`, each `= TRUE`) and the statements: `by`
+#'   (required; `by = c(usubjid, desc(age))` or the SAS text as strings) and
+#'   `where` ([sas_expr()]).
+#' @param out Inside [sas_proc_step()]: the output data set (a name or
+#'   [sas_dataset()]). A call on a data frame does not take it.
+#' @return The sorted data frame (a tibble, trailing blanks of character
+#'   values removed). Inside [sas_proc_step()] the step runs in the session.
+#' @examples
+#' df <- data.frame(id = c(2, NA, 1), x = 1:3)
+#' # missing values sort first
+#' sas_proc_sort(df, by = id)
+#' sas_proc_sort(data.frame(g = c("a", "a", "b")), by = g, nodupkey = TRUE)
+#'
+#' # in a session
+#' s <- sas_session(work = list(a = df))
+#' s |> sas_proc_step(sas_proc_sort(data = "a", out = "b", by = desc(id)))
+#' sas_work(s)$b
 #' @export
-sas_proc_sort <- function(session, data = NULL, out = NULL, ..., .sas_src = NULL) {
-  dots <- rlang::enexprs(...)
-  proc_verb_args("sort", session, list(data = data, out = out), dots, parent.frame(), .sas_src)
+sas_proc_sort <- function(data, ..., out = NULL) {
+  if (!is.data.frame(data)) {
+    rlang::abort(
+      c(
+        "`data` of `sas_proc_sort()` must be a data frame.",
+        i = "Inside `sas_proc_step()` it names a data set of the session instead."
+      ),
+      class = "sasonr_error"
+    )
+  }
+  if (!is.null(out)) {
+    rlang::abort(
+      c(
+        "`out` of `sas_proc_sort()` names a data set of a session.",
+        i = "Use `sas_proc_step(s, sas_proc_sort(data = , out = , ...))`."
+      ),
+      class = "sasonr_error"
+    )
+  }
+  member <- proc_form_data_name(substitute(data))
+  tmp <- proc_form_import(stats::setNames(list(data), member))
+  on.exit(tmp$close(), add = TRUE)
+  # an ERROR of the step is an R error here: there is no log to read
+  old <- options(sasonr.on_error = "abort")
+  on.exit(options(old), add = TRUE)
+  proc_verb_args("sort", tmp, list(data = member), rlang::enexprs(...), parent.frame(), NULL)
+  sas_work(tmp)[[1]]
+}
+
+# The PROC SORT step of sas_proc_step() in the session.
+sort_step_submit <- function(session, expr, env, .sas_src) {
+  args <- sort_form_args(expr)
+  ds <- lapply(args[intersect(c("data", "out"), names(args))], rlang::eval_tidy, env = env)
+  for (arg in names(ds)) {
+    if (is.data.frame(ds[[arg]])) {
+      rlang::abort(
+        c(
+          paste0(
+            "`",
+            arg,
+            "` of `sas_proc_sort()` inside `sas_proc_step()` names a data set of the session."
+          ),
+          i = "Call `sas_proc_sort()` without `sas_proc_step()` for a data frame."
+        ),
+        class = "sasonr_error"
+      )
+    }
+  }
+  dots <- args[!names(args) %in% c("data", "out")]
+  proc_verb_args("sort", session, list(data = ds$data, out = ds$out), dots, env, .sas_src)
 }
 
 # The verb of a procedure: the IR from the arguments, run in the session.
@@ -2134,6 +2209,10 @@ sas_proc_step <- function(session, call, .sas_src = NULL) {
     step <- format_form_step_ir(expr, env, line)
     return(invisible(proc_step_submit("format", session, step, .sas_src)))
   }
+  # PROC SORT: the step of its arguments in the session
+  if (identical(name, "sort") && identical(as.character(fn), "sas_proc_sort")) {
+    return(invisible(sort_step_submit(session, expr, env, .sas_src)))
+  }
   # PROC SQL: the statements run in the session (proc_sql_form.R)
   if (identical(name, "sql") && identical(as.character(fn), "sas_proc_sql")) {
     return(invisible(sql_step_submit(session, expr, env, .sas_src)))
@@ -2142,7 +2221,7 @@ sas_proc_step <- function(session, call, .sas_src = NULL) {
     rlang::abort(
       c(
         "`call` must be the call of a procedure form, such as `sas_proc_means(data = \"adlb\", ...)`.",
-        i = "Procedures without a procedure form keep their session verbs (`s |> sas_proc_sort(...)`)."
+        i = "Procedures without a procedure form keep their session verbs (`s |> sas_proc_datasets(...)`)."
       ),
       class = "sasonr_error"
     )
@@ -2220,19 +2299,6 @@ sas_proc_delete <- function(session, data = NULL, ..., .sas_src = NULL) {
   )
 }
 
-#' @rdname sas_step_verbs
-#' @export
-sas_proc <- function(session, .sas_src) {
-  .sas_src <- script_src_checked(.sas_src)
-  # a PROC SQL step runs each statement as soon as it is complete
-  script_submit(
-    session,
-    .sas_src$text,
-    .sas_src$lines[1],
-    sql = script_is_proc_sql(.sas_src$text),
-    src = .sas_src
-  )
-}
 
 # Whether a step source starts with a PROC SQL statement.
 script_is_proc_sql <- function(text) {
@@ -2267,7 +2333,20 @@ sas_global <- function(session, .sas_src) {
 #' @export
 sas_deferred <- function(session, .sas_src) {
   .sas_src <- script_src_checked(.sas_src)
-  script_submit(session, .sas_src$text, .sas_src$lines[1], macro = TRUE, src = .sas_src)
+  text <- .sas_src$text
+  # a PROC step without macro code: run as it is (a PROC SQL step runs each
+  # statement as soon as it is complete); other text goes through the macro
+  # processor
+  if (!grepl("[&%]", text) && script_starts_proc(text)) {
+    return(script_submit(
+      session,
+      text,
+      .sas_src$lines[1],
+      sql = script_is_proc_sql(text),
+      src = .sas_src
+    ))
+  }
+  script_submit(session, text, .sas_src$lines[1], macro = TRUE, src = .sas_src)
 }
 
 #' @rdname sas_step_verbs

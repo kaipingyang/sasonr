@@ -953,7 +953,7 @@ translate_proc_code <- function(step, meta, last = NULL) {
     }
     # the arguments that differ from their defaults
     sort_call <- rlang::call2(
-      "sas_sort_df",
+      "sas_rt_sort",
       quote(.df),
       by$vars,
       !!!c(
@@ -998,11 +998,11 @@ translate_proc_code <- function(step, meta, last = NULL) {
 
 # Runtime -------------------------------------------------------------------------
 
-#' Sort a data frame as PROC SORT does
+#' Sort a data frame as PROC SORT does (run-time helper)
 #'
-#' The data-level form of PROC SORT ([sas_proc_sort()] runs it in a
-#' session): a stable sort by the BY variables, missing values before every
-#' number, character values in the SAS collating sequence.
+#' The sort of a translated PROC SORT step ([sas_proc_sort()] is the
+#' procedure form): a stable sort by the BY variables, missing values before
+#' every number, character values in the SAS collating sequence.
 #' @param df A data frame.
 #' @param by Names of the BY variables.
 #' @param descending One logical per BY variable: sort it in descending
@@ -1014,11 +1014,9 @@ translate_proc_code <- function(step, meta, last = NULL) {
 #'   the data set (the NOEQUALS option): observations of equal BY values are
 #'   then ordered as the sort leaves them.
 #' @return The sorted data frame (a tibble).
-#' @examples
-#' sas_sort_df(data.frame(id = c(2, NA, 1), x = 1:3), by = "id")
-#' sas_sort_df(data.frame(g = c("a", "a", "b")), by = "g", nodupkey = TRUE)
 #' @export
-sas_sort_df <- function(
+#' @keywords internal
+sas_rt_sort <- function(
   df,
   by,
   descending = rep(FALSE, length(by)),

@@ -99,7 +99,7 @@ proc means data=d n mean; var x; run;
 test_that("PROC SORT is an R call; PROC MEANS shows only the options the program gave", {
   txt <- script_flat(sas_script(sas_translate(script_prog)))
   expect_true(any(grepl(
-    "sas_proc_sort(data = \"adsl\", out = \"srt\", nodupkey = TRUE, by = desc(age),",
+    "sas_proc_step(sas_proc_sort(data = \"adsl\", out = \"srt\", nodupkey = TRUE, by = desc(age)),",
     txt,
     fixed = TRUE
   )))
@@ -136,7 +136,7 @@ test_that("a DATA step verb runs the code of its function", {
 
 test_that("the step verbs chain and return the session", {
   s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
-  out <- s |> sas_proc_sort(data = "a", out = "b", by = desc(x))
+  out <- s |> sas_proc_step(sas_proc_sort(data = "a", out = "b", by = desc(x)))
   expect_identical(out, s)
   s |>
     sas_proc_step(sas_proc_means(
@@ -149,17 +149,24 @@ test_that("the step verbs chain and return the session", {
   expect_identical(sas_work(s)$m$xm, 2)
   s |> sas_options("nonotes") |> sas_title("'T'", n = 2L)
   expect_identical(s$titles[2], "T")
-  expect_error(sas_proc_sort(s, data = "a", by = x, frobnicate = TRUE), class = "sasonr_error")
-  expect_error(sas_proc_sort(s, data = "a"), class = "sasonr_error")
+  expect_error(
+    sas_proc_step(s, sas_proc_sort(data = "a", by = x, frobnicate = TRUE)),
+    class = "sasonr_error"
+  )
+  expect_error(sas_proc_step(s, sas_proc_sort(data = "a")), class = "sasonr_error")
 })
 
 test_that("PROC SORT runs as its R call; the call gives back the parsed step", {
   prog <- "data a; input id x; datalines;\n2 5\n1 .\n3 7\n;\nrun;\nproc sort data=a(where=(id > 1)) out=b nodupkeys; by descending id x; run;"
   st <- sas_parse(prog)$steps[[2]]
   call <- proc_call_of_ir(st)
-  expect_identical(rlang::call_args(call)$by, quote(c(desc(id), x)))
-  expect_identical(rlang::call_args(call)$data, quote(sas_dataset("a", where = sas_expr("id > 1"))))
-  expect_true(rlang::call_args(call)$nodupkey)
+  inner <- rlang::call_args(call)[[2]]
+  expect_identical(rlang::call_args(inner)$by, quote(c(desc(id), x)))
+  expect_identical(
+    rlang::call_args(inner)$data,
+    quote(sas_dataset("a", where = sas_expr("id > 1")))
+  )
+  expect_true(rlang::call_args(inner)$nodupkey)
   w <- st
   w$titles <- list()
   expect_identical(proc_ir_core(proc_ir_of_call(call, st$line)), proc_ir_core(w))
@@ -170,11 +177,14 @@ test_that("PROC SORT runs as its R call; the call gives back the parsed step", {
   # BY items as strings, a vector injected with !!; SAS options as text fail
   s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3))))
   v <- "descending id"
-  s |> sas_proc_sort(data = "a", out = "b", by = !!v)
+  s |> sas_proc_step(sas_proc_sort(data = "a", out = "b", by = !!v))
   expect_identical(sas_work(s)$b$id, c(3, 2, 1))
-  s |> sas_proc_sort(data = "a", out = "c", by = c("id"))
+  s |> sas_proc_step(sas_proc_sort(data = "a", out = "c", by = c("id")))
   expect_identical(sas_work(s)$c$id, c(1, 2, 3))
-  expect_error(s |> sas_proc_sort("data=a out=d", by = "descending id"), class = "sasonr_error")
+  expect_error(
+    s |> sas_proc_step(sas_proc_sort("data=a out=d", by = "descending id")),
+    class = "sasonr_error"
+  )
 })
 
 test_that("macro code that depends on run-time values is deferred", {
@@ -437,7 +447,7 @@ test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
   r <- sas_run(prog)
   txt <- script_flat(sas_script(r))
   expect_true(any(grepl(
-    "sas_proc_sort(data = \"a\", out = \"b\", where = sas_expr(\"y ne .\"), by = desc(id),",
+    "sas_proc_step(sas_proc_sort(data = \"a\", out = \"b\", where = sas_expr(\"y ne .\"), by = desc(id)),",
     txt,
     fixed = TRUE
   )))
@@ -453,19 +463,23 @@ test_that("PROC PRINT runs as its R call, statements as names or SAS text", {
   s <- sas_session(work = list(a = data.frame(id = c(2, 1))))
   expect_error(
     s |>
-      sas_proc_sort(
-        data = "a",
-        out = "b",
-        by = id,
+      sas_proc_step(
+        sas_proc_sort(data = "a", out = "b", by = id),
         .sas_src = sas_src(1:3, "proc sort data=a out=c;\n  by id;\nrun;")
       ),
     class = "sasonr_error"
   )
   # a BY string with more than one statement fails; an unknown statement fails
-  expect_error(s |> sas_proc_sort(data = "a", by = "id; x"), class = "sasonr_syntax_error")
+  expect_error(
+    s |> sas_proc_step(sas_proc_sort(data = "a", by = "id; x")),
+    class = "sasonr_syntax_error"
+  )
   expect_error(s |> sas_proc_step(sas_proc_print(data = "a", table = "id")), class = "sasonr_error")
   # the text form of the first release (SAS options in one string) fails
-  expect_error(s |> sas_proc_sort("nodupkey data=a out=d", by = "id"), class = "sasonr_error")
+  expect_error(
+    s |> sas_proc_step(sas_proc_sort("nodupkey data=a out=d", by = "id")),
+    class = "sasonr_error"
+  )
   expect_error(
     s |> sas_proc_step(sas_proc_print(data = "a", where = "id > 1")),
     class = "sasonr_error"
@@ -912,16 +926,16 @@ test_that("sas_run() on a session is a program of its own: syntax-check mode nei
   # a script in syntax-check mode, then a run: the run and the verbs after it run
   s <- sas_session(work = list(a = data.frame(x = 1)))
   s |> sas_step_error(outputs = "b", .sas_src = src)
-  s |> sas_proc_sort(data = "a", out = "c", by = x)
+  s |> sas_proc_step(sas_proc_sort(data = "a", out = "c", by = x))
   expect_equal(nrow(sas_work(s)$c), 0L)
   sas_run("data d; set a; run;", session = s)
   expect_equal(nrow(sas_work(s)$d), 1L)
-  s |> sas_proc_sort(data = "a", out = "e", by = x)
+  s |> sas_proc_step(sas_proc_sort(data = "a", out = "e", by = x))
   expect_equal(nrow(sas_work(s)$e), 1L)
   # a run that ends in syntax-check mode: the verbs after it run
   s <- sas_session(work = list(a = data.frame(x = 1)))
   sas_run(src$text, session = s)
-  s |> sas_proc_sort(data = "a", out = "e", by = x)
+  s |> sas_proc_step(sas_proc_sort(data = "a", out = "e", by = x))
   expect_equal(nrow(sas_work(s)$e), 1L)
 })
 
@@ -999,15 +1013,12 @@ test_that("a step call that fits on the line stays on it; a longer one has an ar
   expect_true(
     "s |> sas_options(\"nonotes\", .sas_src = sas_src(2L, r\"(options nonotes;)\"))" %in% txt
   )
-  k <- match("  sas_proc_sort(", txt)
+  k <- match("  sas_proc_step(", txt)
   expect_identical(txt[k - 1L], "s |>")
   expect_identical(
-    txt[k + 1:5],
+    txt[k + 1:2],
     c(
-      "    data = \"adsl\",",
-      "    out = \"srt\",",
-      "    nodupkey = TRUE,",
-      "    by = desc(age),",
+      "    sas_proc_sort(data = \"adsl\", out = \"srt\", nodupkey = TRUE, by = desc(age)),",
       "    .sas_src = sas_src("
     )
   )
@@ -1116,7 +1127,7 @@ test_that("log = \"none\" is the same code without the log bookkeeping", {
   expect_true("s <- sas_session(log = \"none\")" %in% txt)
   # the verbs whose SAS text only the log reads: no `.sas_src`, a comment
   # with their program lines
-  for (v in c("sas_options", "sas_title", "sas_proc_sort", "sas_proc_step")) {
+  for (v in c("sas_options", "sas_title", "sas_proc_step")) {
     expect_true(any(grepl(paste0(v, "[(].*[.]sas_src = "), sas_txt)), info = v)
     expect_false(any(grepl(paste0(v, "[(].*[.]sas_src = "), txt)), info = v)
   }

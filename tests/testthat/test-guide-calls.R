@@ -124,7 +124,7 @@ run;",
   ),
   compare_sort = c(
     "proc sort data=qc out=qcs; by id; run;",
-    's |> sas_proc_sort(data = "qc", out = "qcs", by = id)'
+    's |> sas_proc_step(sas_proc_sort(data = "qc", out = "qcs", by = id))'
   ),
   print = c(
     "proc print data=vitals noobs label; var subj sbp; where sbp > 125; run;",
@@ -140,11 +140,11 @@ run;",
   ),
   sort = c(
     "proc sort data=labs out=bysubj; by subj descending visit; run;",
-    's |> sas_proc_sort(data = "labs", out = "bysubj", by = c(subj, desc(visit)))'
+    's |> sas_proc_step(sas_proc_sort(data = "labs", out = "bysubj", by = c(subj, desc(visit))))'
   ),
   sort_nodupkey = c(
     "proc sort data=labs out=first nodupkey; by subj; run;",
-    's |> sas_proc_sort(data = "labs", out = "first", nodupkey = TRUE, by = subj)'
+    's |> sas_proc_step(sas_proc_sort(data = "labs", out = "first", nodupkey = TRUE, by = subj))'
   ),
   transpose = c(
     "proc transpose data=labs out=wide;

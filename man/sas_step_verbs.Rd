@@ -3,7 +3,6 @@
 \name{sas_step_verbs}
 \alias{sas_step_verbs}
 \alias{sas_data_step}
-\alias{sas_proc}
 \alias{sas_options}
 \alias{sas_title}
 \alias{sas_global}
@@ -24,8 +23,6 @@ sas_data_step(
   end = NULL,
   dow = FALSE
 )
-
-sas_proc(session, .sas_src)
 
 sas_options(session, options, .sas_src = NULL)
 
@@ -49,7 +46,7 @@ text names them).}
 
 \item{.sas_src}{The SAS source of the step or statement, \code{\link[=sas_src]{sas_src()}}: its
 program lines and text (required for \code{sas_data_step()} with a function
-of \code{work}, for \code{sas_proc()},
+of \code{work}, for
 \code{sas_global()}, \code{sas_deferred()} and \code{sas_step_error()}; for the others
 it gives the line numbers of the log).}
 
@@ -62,8 +59,7 @@ declared inputs): the data sets of its SET or MERGE statement (names or
 \code{dow = TRUE} for a DO UNTIL (LAST.x) loop around SET and BY (one output
 row per BY group). With them \code{fn} is a function of one data frame: its
 \code{\link[=sas_data_output]{sas_data_output()}} calls write the output data sets (without one, every
-row it returns goes to every data set of \code{data}); \code{sas_step()} at its end
-is optional (\link{sas_step_stages}). In the
+row it returns goes to every data set of \code{data}; \link{sas_step_stages}). In the
 form, \code{.sas_src} is optional: without it the step writes its log
 messages without line, column and source echo, and a data error is
 reported by its NOTE and an R warning (class \code{sasonr_data_error})
@@ -121,11 +117,11 @@ the DATA step of \code{.sas_src}) in place of its translation; the SAS text
 gives the variable attributes of the output data sets and the log. When
 vectorised code meets a data error the step is run again row by row from
 its SAS text, as in \code{\link[=sas_run]{sas_run()}}.
-\item The PROC verbs (\code{\link[=sas_proc_sort]{sas_proc_sort()}} and the others) take R arguments
-(their own page, \link{sas_proc_verbs}); PROC MEANS, SUMMARY, UNIVARIATE, FREQ,
+\item The PROC verbs (PROC DATASETS, APPEND, DELETE) take R arguments
+(their own page, \link{sas_proc_verbs}); PROC SORT, MEANS, SUMMARY, UNIVARIATE, FREQ,
 TABULATE, COMPARE, CONTENTS, TRANSPOSE, RANK, PRINT and FORMAT steps are
 \code{\link[=sas_proc_step]{sas_proc_step()}} with the call of the procedure form
-(\code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_univariate]{sas_proc_univariate()}}, \code{\link[=sas_proc_freq]{sas_proc_freq()}},
+(\code{\link[=sas_proc_sort]{sas_proc_sort()}}, \code{\link[=sas_proc_means]{sas_proc_means()}}, \code{\link[=sas_proc_univariate]{sas_proc_univariate()}}, \code{\link[=sas_proc_freq]{sas_proc_freq()}},
 \code{\link[=sas_proc_tabulate]{sas_proc_tabulate()}}, \code{\link[=sas_proc_compare]{sas_proc_compare()}}, \code{\link[=sas_proc_contents]{sas_proc_contents()}},
 \code{\link[=sas_proc_transpose]{sas_proc_transpose()}}, \code{\link[=sas_proc_rank]{sas_proc_rank()}}, \code{\link[=sas_proc_print]{sas_proc_print()}},
 \code{\link[=sas_proc_format]{sas_proc_format()}}); a
@@ -133,13 +129,13 @@ PROC SQL step is \code{sas_proc_step()} with \code{\link[=sas_proc_sql]{sas_proc
 \item \code{sas_macro_put()}: in the trace of a run, the log lines a macro invocation
 wrote while it was expanded (outside its steps): \%PUT output and the
 MLOGIC, MPRINT and SYMBOLGEN lines.
-\item \code{sas_proc()}: a PROC step whose R call the translation does not write,
-as its source (a PROC SQL step runs each statement as soon as it is
-complete, as in a program).
 \item \code{sas_options()}, \code{sas_title()}, \code{sas_global()}: global statements
 (\code{sas_global()} from its source).
-\item \code{sas_deferred()}: source with macro code, run through the macro
-processor (code that depends on values known only at run time).
+\item \code{sas_deferred()}: a step kept as its SAS text: source with macro code,
+run through the macro processor (code that depends on values known only
+at run time), or a PROC step whose R call the translation does not
+write, run as it is (a PROC SQL step runs each statement as soon as it is
+complete, as in a program).
 \item \code{sas_step_error()}: a step (or global statement) that stops with an
 ERROR, as its source: its text does not parse or does not compile, so
 it has no R call. It writes the ERROR messages, starts syntax-check mode
@@ -160,7 +156,7 @@ own: it starts outside syntax-check mode, and so do the verbs after it.
 }
 \examples{
 s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
-s |> sas_proc_sort(data = "a", out = "b", by = desc(x))
+s |> sas_proc_step(sas_proc_sort(data = "a", out = "b", by = desc(x)))
 s |>
   sas_proc_step(sas_proc_means(
     data = "b",
@@ -172,6 +168,6 @@ sas_work(s)$m
 # a step that stops with an ERROR: B2 is left with 0 observations, and the
 # step after it is checked but not run
 s |> sas_step_error(outputs = "b2", .sas_src = sas_src(1L, "data b2; set a; y = ; run;"))
-s |> sas_proc_sort(data = "a", out = "c", by = x)
+s |> sas_proc_step(sas_proc_sort(data = "a", out = "c", by = x))
 nrow(sas_work(s)$c)
 }

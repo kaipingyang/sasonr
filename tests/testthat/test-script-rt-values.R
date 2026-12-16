@@ -145,10 +145,8 @@ test_that("a `.sas_src` with macro references and no `macro = TRUE` fails loud",
   )
   expect_error(
     s |>
-      sas_proc_sort(
-        data = "a",
-        out = "c",
-        by = x,
+      sas_proc_step(
+        sas_proc_sort(data = "a", out = "c", by = x),
         .sas_src = sas_src(3L, "proc sort data=a out=c&n1; by x; run;")
       ),
     "macro = TRUE",

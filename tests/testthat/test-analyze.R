@@ -92,14 +92,17 @@ test_that("baseline carry-forward (retain + first./condition) is L2 and equals L
     "data b; set adlb; retain base; if ablfl = 'Y' then do; base = aval; end; run;"
   )
   for (code in codes) {
-    auto <- sas_run(code, adlb)
-    rows <- sas_run(code, adlb, level = "L3")
+    auto <- sas_run(code, work = adlb)
+    rows <- sas_run(code, work = adlb, level = "L3")
     expect_equal(auto$translation$steps[[1]]$level, "L2", info = code)
     expect_equal(auto$work, rows$work, info = code)
   }
-  res <- sas_run(codes[2], adlb)$work$b
+  res <- sas_run(codes[2], work = adlb)$work$b
   expect_equal(res$base, c(10, 10, 10, NA, 7, NA, 4))
-  expect_equal(sas_run(codes[3], adlb)$work$b$bvis, c("B01", "B01", "B01", "x", "B02", "x", "B03"))
+  expect_equal(
+    sas_run(codes[3], work = adlb)$work$b$bvis,
+    c("B01", "B01", "B01", "x", "B02", "x", "B03")
+  )
 })
 
 test_that("carry-forward shapes that depend on state stay L3", {
@@ -112,9 +115,9 @@ test_that("carry-forward shapes that depend on state stay L3", {
        if ablfl = 'Y' then base = aval; run;"
   )
   for (code in l3) {
-    auto <- sas_run(code, adlb)
+    auto <- sas_run(code, work = adlb)
     expect_equal(auto$translation$steps[[1]]$level, "L3", info = code)
-    expect_equal(auto$work, sas_run(code, adlb, level = "L3")$work, info = code)
+    expect_equal(auto$work, sas_run(code, work = adlb, level = "L3")$work, info = code)
   }
 })
 

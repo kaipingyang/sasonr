@@ -81,7 +81,7 @@ sas_script(sas_translate(code2))
 
 PROC steps are step verbs too:
 
-* `sas_proc_sort()` takes R arguments, such as
+* `sas_proc_step(sas_proc_sort(...))` takes R arguments, such as
   `by = c(usubjid, desc(age))`;
 * `sas_proc_step(sas_proc_means(...))` runs, as a step of the session, the
   PROC MEANS call that a data frame would take (`sas_proc_means(df, ...)`);

@@ -685,6 +685,14 @@ proc_call_of_ir <- function(step, src = NULL) {
     }
     args <- c(args, stats::setNames(list(v), s$stmt))
   }
+  # PROC SORT: `sas_proc_step(s, sas_proc_sort(data = , out = , ...))`
+  if (identical(name, "sort")) {
+    inner <- rlang::call2("sas_proc_sort", !!!args[-1])
+    if (is.null(src)) {
+      return(rlang::call2("sas_proc_step", quote(s), inner))
+    }
+    return(rlang::call2("sas_proc_step", quote(s), inner, .sas_src = sas_src_lang(src)))
+  }
   if (!is.null(src)) {
     args$.sas_src <- sas_src_lang(src)
   }
@@ -699,6 +707,9 @@ proc_ir_of_call <- function(call, line) {
     name <- sub("^sas_proc_", "", as.character(inner[[1]]))
     if (identical(name, "format")) {
       return(format_form_ir_of_call(inner, line))
+    }
+    if (identical(name, "sort")) {
+      return(proc_ir_of_verb_args("sort", sort_form_args(inner), line))
     }
     a <- proc_form_split(name, rlang::call_args(inner))
     ev <- function(e) if (proc_helper_call(e)) eval(e, asNamespace("sasonr")) else e
@@ -715,6 +726,34 @@ proc_ir_of_call <- function(call, line) {
   name <- sub("^sas_proc_", "", as.character(call[[1]]))
   args <- rlang::call_args(call)[-1]
   args$.sas_src <- NULL
+  proc_ir_of_verb_args(name, args, line)
+}
+
+# sas_proc_step(s, sas_proc_sort(...)): the arguments of the inner call, the
+# first unnamed one `data`.
+sort_form_args <- function(expr) {
+  args <- rlang::call_args(expr)
+  nms <- names(args) %||% rep("", length(args))
+  pos <- which(!nzchar(nms))
+  if (length(pos) > 1L || (length(pos) == 1L && (pos != 1L || "data" %in% nms))) {
+    rlang::abort(
+      "Every argument of `sas_proc_sort()` but the first (`data`) must be named.",
+      class = "sasonr_error"
+    )
+  }
+  nms[pos] <- "data"
+  for (nm in c("data", "out")) {
+    if (sum(nms == nm) > 1L) {
+      rlang::abort(paste0("`", nm, "` is given twice."), class = "sasonr_error")
+    }
+  }
+  names(args) <- nms
+  args
+}
+
+# The IR of the arguments of a PROC verb (or of sas_proc_sort() in
+# sas_proc_step()): options and data sets, then the statements.
+proc_ir_of_verb_args <- function(name, args, line) {
   sp <- proc_api_spec[[name]]
   is_stmt <- names(args) %in% sp$stmts
   # sas_dataset() and the other helpers build values

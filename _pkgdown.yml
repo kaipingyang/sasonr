@@ -120,7 +120,7 @@ reference:
   - sas_script
   - sasonr_tidy_log
 - title: Procedures
-  desc: A procedure on a data frame without writing a SAS program (a result object that holds its tables, output data sets, listing and messages), the same call as a step in a session, and sas_sort_df() to sort a data frame by the rules of PROC SORT.
+  desc: A procedure on a data frame without writing a SAS program (a result object that holds its tables, output data sets, listing and messages), and the same call as a step in a session.
   contents:
   - sas_proc_means
   - sas_means_options
@@ -148,7 +148,7 @@ reference:
   - sas_sql_options
   - sas_format_factor
   - sas_format_labelled
-  - sas_sort_df
+  - sas_proc_sort
 - title: Step verbs
   desc: One call per SAS step on a session; the calls a script is made of, and the calls sas_run() runs.
   contents:

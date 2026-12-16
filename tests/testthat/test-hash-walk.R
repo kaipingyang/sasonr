@@ -31,8 +31,8 @@ hw_step <- function(body, pre = "if 0 then set ex(keep = d v);", after = "drop d
 }
 
 hw_same_as_rows <- function(code, data, level = "L1") {
-  auto <- sas_run(code, data)
-  rows <- sas_run(code, data, level = "L3")
+  auto <- sas_run(code, work = data)
+  rows <- sas_run(code, work = data, level = "L3")
   st <- auto$translation$steps[[length(auto$translation$steps)]]
   expect_equal(st$level, level, info = code)
   expect_identical(auto$work, rows$work, info = code)
@@ -100,13 +100,13 @@ test_that("a data error inside a walk re-runs the step row by row", {
     hw_step(
       "x = .; rc = h.find(); do while (rc = 0); x = sum(x, v / (d - 5)); rc = h.find_next(); end;"
     ),
-    d
+    work = d
   )
   rows <- sas_run(
     hw_step(
       "x = .; rc = h.find(); do while (rc = 0); x = sum(x, v / (d - 5)); rc = h.find_next(); end;"
     ),
-    d,
+    work = d,
     level = "L3"
   )
   expect_identical(r$work, rows$work)
@@ -140,8 +140,8 @@ test_that("CHECK in expressions, DATASET: options, a DECLARE after the read", {
   # the first iteration leaves before the DECLARE: the object does not
   # exist when a later row calls it; the vectorised step goes back to the
   # row-by-row run, which stops there too
-  expect_error(sas_run(ck("if t > 1;"), d))
-  expect_error(sas_run(ck("if t > 1;"), d, level = "L3"))
+  expect_error(sas_run(ck("if t > 1;"), work = d))
+  expect_error(sas_run(ck("if t > 1;"), work = d, level = "L3"))
 })
 
 test_that("MERGE assigning its own variables: vectorised unless a row carries the value", {
@@ -157,8 +157,8 @@ test_that("MERGE assigning its own variables: vectorised unless a row carries th
   )
   expect_identical(trimws(r$work$one$s), c("p", "n", "q", "n"))
   # one-to-many: the assigned value is kept on the next row of the group
-  r <- sas_run("data many; merge a b c; by id; x = x + z; run;", d)
-  rows <- sas_run("data many; merge a b c; by id; x = x + z; run;", d, level = "L3")
+  r <- sas_run("data many; merge a b c; by id; x = x + z; run;", work = d)
+  rows <- sas_run("data many; merge a b c; by id; x = x + z; run;", work = d, level = "L3")
   expect_identical(r$work, rows$work)
   expect_identical(r$work$many$x, c(2, 4, 5, NA, 8, 13, 19))
   expect_match(r$translation$steps[[1]]$reasons, "re-run row by row", all = FALSE)

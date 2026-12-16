@@ -106,7 +106,7 @@ With SHORT, the variables are one list of names:
 
 ```{r}
 s |>
-  sas_proc_sort(data = "adsl", out = "bytrt", by = c(trt, desc(age)))
+  sas_proc_step(sas_proc_sort(data = "adsl", out = "bytrt", by = c(trt, desc(age))))
 
 s |>
   sas_proc_step(

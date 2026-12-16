@@ -2617,6 +2617,9 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #' the macro code that follows the step, including inside macro bodies.
 #'
 #' @inheritParams sas_translate
+#' @param code SAS source code. Give either `code` or `file`.
+#' @param file The path of a SAS program file (`.sas`), read as UTF-8 text,
+#'   instead of `code`.
 #' @param on_error What an ERROR of the program does (a syntax error, an unknown function,
 #'   a missing input data set, an ERROR in PROC SQL ...). `"sas"` (the
 #'   default; option `sasonr.on_error`) uses the batch-mode error handling: the
@@ -2694,6 +2697,11 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #' res$work$class
 #' cat(sas_ods_listing(res), sep = "\n")
 #'
+#' # a program file
+#' f <- tempfile(fileext = ".sas")
+#' writeLines("data a; x = 1; run;", f)
+#' sas_run(file = f)$work$a
+#'
 #' # the time of each step
 #' old <- options(sasonr.timing = TRUE)
 #' res <- sas_run(
@@ -2705,11 +2713,13 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #' @export
 sas_run <- function(
   code,
+  file = NULL,
   work = list(),
   level = c("auto", "L3"),
   on_error = getOption("sasonr.on_error", c("sas", "abort")),
   session = NULL
 ) {
+  code <- run_code_or_file(code, file, missing(code))
   # options(sasonr.timing = TRUE): the time of each step (timing.R)
   timing <- timing_new()
   level <- rlang::arg_match(level)
@@ -2760,6 +2770,23 @@ sas_run <- function(
     res[["timing"]] <- timing_table(timing)
   }
   res
+}
+
+# The program of sas_run(): `code`, or the text of `file` (UTF-8).
+run_code_or_file <- function(code, file, no_code) {
+  if (is.null(file)) {
+    if (no_code) {
+      rlang::abort("Give the program as `code` or `file`.", class = "sasonr_error")
+    }
+    return(code)
+  }
+  if (!no_code) {
+    rlang::abort("Give `code` or `file`, not both.", class = "sasonr_error")
+  }
+  if (!rlang::is_string(file) || !file.exists(file) || dir.exists(file)) {
+    rlang::abort("`file` must be the path of an existing SAS program file.", class = "sasonr_error")
+  }
+  paste(readLines(file, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
 }
 
 macro_error_unsupported <- function(e) {

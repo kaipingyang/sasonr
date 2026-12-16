@@ -8,6 +8,30 @@
   removed. To migrate, replace `sas_f_` with `sas_fn_` in your code, or
   translate the SAS program again.
 
+* Breaking: PROC SORT has a procedure form like the other procedures.
+  `sas_proc_sort(df, by = ...)` sorts a data frame and returns it, and the
+  step of a session is `sas_proc_step(s, sas_proc_sort(data = "a", out =
+  "b", by = ...))`. `sas_sort_df()` is removed. To migrate, replace
+  `s |> sas_proc_sort(...)` with `s |> sas_proc_step(sas_proc_sort(...))`
+  and `sas_sort_df(df, by = c("a", "b"))` with `sas_proc_sort(df, by = c(a,
+  b))` (DESCENDING: `desc(b)`; switches such as `nodupkey = TRUE` are
+  arguments of `sas_proc_sort()`).
+
+* Breaking: `sas_proc()` is removed; `sas_deferred()` is the one call that
+  runs a step from its SAS text, and scripts write it for PROC steps that
+  have no R call. To migrate, replace `sas_proc(s, .sas_src = ...)` with
+  `sas_deferred(s, .sas_src = ...)`.
+
+* Breaking: `sas_step()` is no longer exported. `sas_data_step()` collects
+  what the stages of its function record after the function returns; remove
+  `|> sas_step()` at the end of the function.
+
+* Breaking: `sas_run()` takes the program from a file with `file =`
+  (`sas_run(file = "prog.sas")`, read as UTF-8 text); `file` is its second
+  argument, so `work`, `level`, `on_error` and `session` must be named.
+  `sas_session()` takes `file =` as its second argument, before `log`
+  (the program file of the session; `log` must be named).
+
 * Breaking: the output accessors are named after the ODS destinations.
   `sas_listing()` is now `sas_ods_listing(x, file = NULL)`, `sas_html()` is
   now `sas_ods_html(x, file = NULL)` and `sas_tables()` is now

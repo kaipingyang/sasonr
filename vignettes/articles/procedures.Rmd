@@ -35,7 +35,7 @@ A procedure step runs in up to four forms:
 | UNIVARIATE | `sas_proc_step(s, sas_proc_univariate(...))` | `sas_proc_univariate()` | | [PROC UNIVARIATE](guide-proc-univariate.html) |
 | COMPARE | `sas_proc_step(s, sas_proc_compare(...))` | `sas_proc_compare()` | | [PROC COMPARE](guide-proc-compare.html) |
 | PRINT | `sas_proc_step(s, sas_proc_print(...))` | `sas_proc_print()` | | [PROC PRINT](guide-proc-print.html) |
-| SORT | `sas_proc_sort(s, ...)` | | `sas_sort_df()` | [PROC SORT](guide-proc-sort.html) |
+| SORT | `sas_proc_step(s, sas_proc_sort(...))` | `sas_proc_sort()` | | [PROC SORT](guide-proc-sort.html) |
 | TRANSPOSE | `sas_proc_step(s, sas_proc_transpose(...))` | `sas_proc_transpose()` | | [PROC TRANSPOSE](guide-proc-transpose.html) |
 | RANK | `sas_proc_step(s, sas_proc_rank(...))` | `sas_proc_rank()` | | [PROC RANK](guide-proc-rank.html) |
 | FORMAT | `sas_proc_step(s, sas_proc_format(...))` | `sas_proc_format()` (a format catalog) | | [PROC FORMAT](guide-proc-format.html) |

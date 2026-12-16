@@ -17,6 +17,9 @@
 #' session is garbage collected).
 #'
 #' @param work Named list of data frames to load into `WORK`.
+#' @param file `NULL` (the default), or the path of the SAS program file the
+#'   session runs (kept in the session as `file`; the source echo and the
+#'   step attribution of several files are not done yet).
 #' @param log `"sas"` (the default): the session writes the log; `"none"`:
 #'   its steps write no log NOTEs and the log has no page headers (the script
 #'   form `sas_script(x, log = "none")`). The data are the same.
@@ -31,13 +34,22 @@
 #' sas_session_close(s)
 #' @seealso [sas_work()], [sas_macro_vars()], [sas_log()]
 #' @export
-sas_session <- function(work = list(), log = c("sas", "none")) {
+sas_session <- function(work = list(), file = NULL, log = c("sas", "none")) {
   log <- rlang::arg_match(log)
+  if (!is.null(file) && (!rlang::is_string(file) || !file.exists(file) || dir.exists(file))) {
+    rlang::abort(
+      "`file` must be NULL or the path of an existing SAS program file.",
+      class = "sasonr_error"
+    )
+  }
   s <- SasSession$new()
   # a session of the user: it has a results page (sas_results())
   s$user <- TRUE
   # log = "none": no step NOTEs (new_engine()), no page headers (log_page_finish())
   s$log_none <- identical(log, "none")
+  if (!is.null(file)) {
+    s$file <- normalizePath(file, mustWork = TRUE)
+  }
   session_add_work(s, work)
   # the subscribers of the session events (the Connections pane, ide_hooks.R)
   session_emit("session_opened", s)

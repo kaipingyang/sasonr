@@ -35,8 +35,8 @@ hl_step <- function(body, before = "if 0 then set lkp;", declare_after = FALSE) 
 }
 
 expect_same_as_rows <- function(code, data, level = "L1") {
-  auto <- sas_run(code, data)
-  rows <- sas_run(code, data, level = "L3")
+  auto <- sas_run(code, work = data)
+  rows <- sas_run(code, work = data, level = "L3")
   st <- auto$translation$steps[[length(auto$translation$steps)]]
   expect_equal(st$level, level, info = code)
   expect_identical(auto$work, rows$work, info = code)
@@ -63,7 +63,7 @@ test_that("IF FIND() THEN CALL MISSING is a keyed match: first observation of a 
       all = FALSE
     )
   }
-  r <- sas_run(hl_step("if h.find() ne 0 then call missing(name, val);"), d)
+  r <- sas_run(hl_step("if h.find() ne 0 then call missing(name, val);"), work = d)
   expect_identical(
     trimws(r$work$out$name),
     c("", "first", "beta", "", "gamma", "first", "lead", "")
@@ -136,7 +136,7 @@ test_that("a type mismatch between the table and the PDV fails loud", {
     "if h.find() ne 0 then call missing(name, val);",
     before = "length name $8 val 8;"
   )
-  expect_error(sas_run(code, d, on_error = "abort"), class = "sasonr_unsupported")
+  expect_error(sas_run(code, work = d, on_error = "abort"), class = "sasonr_unsupported")
 })
 
 test_that("the look-up step takes time linear in its rows", {
@@ -155,8 +155,8 @@ test_that("the look-up step takes time linear in its rows", {
   )
   d1 <- mk(5e4)
   d2 <- mk(2e5)
-  t1 <- min(replicate(2, system.time(sas_run(code, d1))[["elapsed"]]))
-  t2 <- min(replicate(2, system.time(sas_run(code, d2))[["elapsed"]]))
+  t1 <- min(replicate(2, system.time(sas_run(code, work = d1))[["elapsed"]]))
+  t2 <- min(replicate(2, system.time(sas_run(code, work = d2))[["elapsed"]]))
   # linear: about 4; quadratic: about 16
   expect_lt(t2 / t1, 8)
 })
