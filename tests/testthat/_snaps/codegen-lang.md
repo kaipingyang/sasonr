@@ -6,7 +6,6 @@
       # ---- DATA B (SAS line 6) -- level L1
       # L1: no cross-row state
       .df <- sas_rt_ds(work, "a") |>
-        sas_rt_note_read("a") |>
         dplyr::mutate(
           c = "   ",
           w = sas_rt_arith(
@@ -28,7 +27,6 @@
       # ---- DATA B (SAS line 6) -- level L2
       # L2: BY-group processing (FIRST./LAST.); sum statement (RETAIN + accumulate); unconditional LAG/DIF
       .df <- sas_rt_ds(work, "a") |>
-        sas_rt_note_read("a") |>
         sas_rt_check_sorted("g", FALSE) |>
         dplyr::mutate(
           first.g = sas_by_first(g),
