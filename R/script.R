@@ -1421,7 +1421,7 @@ r_raw <- function(x) {
 #' the program, before it runs) or of [sas_run()] (the trace of that run: the
 #' code that ran) into a script: one call of a step verb per SAS step
 #' ([sas_data_step()], [sas_proc_sort()], [sas_proc_step()] (with
-#' [sas_proc_sql()] for PROC SQL), [sas_proc()], [sas_options()], [sas_title()],
+#' [sas_proc_sql()] for PROC SQL), [sas_options()], [sas_title()],
 #' [sas_global()], [sas_deferred()]), each running its step in a session
 #' created by [sas_session()]. Printing the object writes the script;
 #' `as.character()` gives its lines.

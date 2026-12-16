@@ -1158,7 +1158,7 @@ compare_compute <- function(df, spec, settings) {
       if (is.null(member)) {
         return(NA_integer_)
       }
-      w <- tryCatch(sasonr:::.active$session$work, error = function(e) NULL)
+      w <- tryCatch(.active$session$work, error = function(e) NULL)
       if (is.null(w)) {
         return(NA_integer_)
       }

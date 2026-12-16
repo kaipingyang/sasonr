@@ -82,4 +82,4 @@ sas_fn_intnx("month", 21929, 1, "e")
 ## Functions in a DATA step
 
 The [functions guide](guide-functions.html) shows the same functions inside
-a SAS program run with `sas_run()`, and how rounding works.
+a SAS program given to `sas_run()`, and how rounding works.

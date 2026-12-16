@@ -89,7 +89,7 @@ chk
 ## Sessions
 
 A session keeps WORK, macro variables, titles and options from one run to
-the next, like one SAS session.
+the next.
 Pass it to `sas_run()` with `session =`.
 
 ```{r}

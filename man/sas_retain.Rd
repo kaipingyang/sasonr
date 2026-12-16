@@ -32,7 +32,7 @@ RETAIN).
 x <- c(3, -1, 5, -2)
 sas_retain(x, .when = x > 0)
 # 3 3 5 5
-# two assignments: the later one wins on rows where both run
+# two assignments: the later one wins on rows where both apply
 sas_retain(list(1, 2), .when = list(c(TRUE, FALSE, TRUE), c(FALSE, FALSE, TRUE)))
 # 1 1 2
 }
