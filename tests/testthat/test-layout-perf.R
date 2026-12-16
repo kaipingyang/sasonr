@@ -69,3 +69,28 @@ test_that("a long select list and a long pipeline lay out in linear time", {
   t_pipe(50)
   expect_lt(t_pipe(800) / max(t_pipe(200), 0.01), 8)
 })
+
+test_that("translating DATALINES is linear in the data lines", {
+  skip_if_not_perf()
+  prog <- function(n) {
+    paste(
+      c(
+        "data a;",
+        "  input id x c $;",
+        "  datalines;",
+        sprintf("%d %d A%d", seq_len(n), seq_len(n) %% 97, seq_len(n)),
+        ";",
+        "run;"
+      ),
+      collapse = "\n"
+    )
+  }
+  t_of <- function(n) {
+    code <- prog(n)
+    system.time(sas_script(sas_translate(code)))[["elapsed"]]
+  }
+  t_of(500L)
+  t1 <- t_of(5000L)
+  t2 <- t_of(20000L)
+  expect_lt(t2 / max(t1, 0.05), 6)
+})

@@ -81,15 +81,21 @@ script_place_cols <- function(eng, node) {
   pct <- unlist(ps$pct, use.names = FALSE) %||% integer()
   ml <- rt$macro_lines
   col <- 1L
-  places <- list()
-  for (j in seq_along(lines)) {
+  # only the first line (its column) and the macro-affected lines give places
+  # (one vector test, not a pass per line: a DATALINES block has thousands)
+  is_macro <- (node$line + seq_along(lines) - 1L) %in% ml
+  todo <- which(is_macro | seq_along(lines) == 1L)
+  places <- vector("list", length(todo))
+  np <- 0L
+  for (j in todo) {
     ln <- node$line + j - 1L
     k <- ln - ps$line + 1L
     n <- nchar(lines[[j]])
-    macro <- ln %in% ml
+    macro <- is_macro[[j]]
     if (k < 1L || k >= length(nl) || !n) {
       if (macro) {
-        places[[length(places) + 1L]] <- c(ln, 0L, 0L, 0L)
+        np <- np + 1L
+        places[[np]] <- c(ln, 0L, 0L, 0L)
       }
       next
     }
@@ -103,7 +109,8 @@ script_place_cols <- function(eng, node) {
       next
     }
     if (length(pct) && any(ln >= pct[c(TRUE, FALSE)] & ln <= pct[c(FALSE, TRUE)])) {
-      places[[length(places) + 1L]] <- c(ln, 0L, 0L, 0L)
+      np <- np + 1L
+      places[[np]] <- c(ln, 0L, 0L, 0L)
       next
     }
     sh <- pcol - seq_len(n)
@@ -116,11 +123,12 @@ script_place_cols <- function(eng, node) {
     } else {
       c(ln, 0L, 0L, 0L)
     }
-    places[[length(places) + 1L]] <- as.integer(runs)
+    np <- np + 1L
+    places[[np]] <- as.integer(runs)
   }
   list(
     col = if (col > 1L) as.integer(col),
-    places = if (length(places)) unlist(places, use.names = FALSE)
+    places = if (np) unlist(places[seq_len(np)], use.names = FALSE)
   )
 }
 

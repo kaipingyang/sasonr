@@ -80,4 +80,9 @@ src_include_expand <- function(text, level = 0L) {
   list(text = paste(lines, collapse = "\n"), run = paste(run, collapse = "\n"), level = unlist(lev))
 }
 
-src_n_lines <- function(text) lengths(regmatches(text, gregexpr("\n", text, fixed = TRUE))) + 1L
+# The number of lines of each text: its line feeds plus one, counted in bytes
+# (a line feed is one byte in UTF-8; gregexpr() on one long text costs time
+# quadratic in its matches: 100k lines 2.3 s)
+src_n_lines <- function(text) {
+  vapply(text, function(t) sum(charToRaw(t) == as.raw(10L)), 0L, USE.NAMES = FALSE) + 1L
+}
