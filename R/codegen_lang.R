@@ -278,3 +278,44 @@ cgi_assign <- function(name, x) {
   }
   cgi(rlang::call2("<-", cg_target(name), x$lang), disp = disp)
 }
+
+# ---- NOTE places (a script without the log, script.R) ---------------------
+
+# Is `v` a NOTE place, `c(line, col)` (a PRXPARSE call site, three numbers,
+# identifies the call and stays)?
+cg_is_place <- function(v) {
+  is.call(v) && identical(v[[1]], as.name("c")) && length(v) == 3L
+}
+
+# `e` (a call, or a cg_pipe of the display) without its NOTE places.
+cg_strip_at <- function(e) {
+  if (inherits(e, "cg_pipe")) {
+    e$src <- cg_strip_at(e$src)
+    e$stages <- lapply(e$stages, cg_strip_at)
+    return(e)
+  }
+  if (!is.call(e)) {
+    return(e)
+  }
+  parts <- as.list(e)
+  nm <- names(parts)
+  drop <- if (is.null(nm)) {
+    logical(length(parts))
+  } else {
+    nm == ".at" & vapply(parts, cg_is_place, NA)
+  }
+  sub <- which(vapply(parts, function(p) is.call(p) || inherits(p, "cg_pipe"), NA))
+  sub <- sub[sub > 1L]
+  changed <- any(drop)
+  for (k in sub) {
+    new <- cg_strip_at(parts[[k]])
+    if (!identical(new, parts[[k]])) {
+      parts[[k]] <- new
+      changed <- TRUE
+    }
+  }
+  if (!changed) {
+    return(e)
+  }
+  as.call(parts[!drop])
+}

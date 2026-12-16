@@ -114,6 +114,17 @@ sas_rt_ds <- function(
   rt_read_open(tibble::as_tibble(d), name)
 }
 
+#' Truncate character columns to PDV lengths (later data sets of SET/MERGE)
+#' @export
+#' @keywords internal
+sas_rt_trunc_chars <- function(df, lens) {
+  for (v in names(lens)) {
+    if (v %in% names(df)) df[[v]] <- sas_as_char(df[[v]], lens[[v]])
+  }
+  # the last stage of a read (notes.R, rt_read_open())
+  rt_read_stage(rt_diag(), df, "trunc")
+}
+
 # A step whose inputs hold one variable as numeric in one data set
 # and as character in another ("Variable x has been defined as both character
 # and numeric", a compile-time ERROR).  Found here, at run time, it fails loud

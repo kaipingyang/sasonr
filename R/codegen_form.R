@@ -471,13 +471,13 @@ ds_form_decl_args <- function(form) {
 
 # The function of a script step is the translation of its SAS text
 # (`places = FALSE`: but for its NOTE places, `.at`, which a script without
-# the log leaves out; script_strip_at(), script.R).
+# the log leaves out; cg_strip_at(), codegen_lang.R).
 ds_form_same_fn <- function(fn, lang, places = TRUE) {
   a <- rlang::zap_srcref(body(fn))
   b <- rlang::zap_srcref(lang[[3]])
   if (!places) {
-    a <- script_strip_at(a)
-    b <- script_strip_at(b)
+    a <- cg_strip_at(a)
+    b <- cg_strip_at(b)
   }
   # the language objects themselves: every constant to its last bit
   identical(a, b)

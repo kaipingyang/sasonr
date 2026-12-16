@@ -953,52 +953,13 @@ script_lines_comment <- function(lines) {
   if (a == b) paste("# SAS line", a) else paste0("# SAS lines ", a, "-", b)
 }
 
-# Is `v` a NOTE place, `c(line, col)` (a PRXPARSE call site, three numbers,
-# identifies the call and stays)?
-script_is_place <- function(v) {
-  is.call(v) && identical(v[[1]], as.name("c")) && length(v) == 3L
-}
-
-# `e` (a call, or a cg_pipe of the display) without its NOTE places.
-script_strip_at <- function(e) {
-  if (inherits(e, "cg_pipe")) {
-    e$src <- script_strip_at(e$src)
-    e$stages <- lapply(e$stages, script_strip_at)
-    return(e)
-  }
-  if (!is.call(e)) {
-    return(e)
-  }
-  parts <- as.list(e)
-  nm <- names(parts)
-  drop <- if (is.null(nm)) {
-    logical(length(parts))
-  } else {
-    nm == ".at" & vapply(parts, script_is_place, NA)
-  }
-  sub <- which(vapply(parts, function(p) is.call(p) || inherits(p, "cg_pipe"), NA))
-  sub <- sub[sub > 1L]
-  changed <- any(drop)
-  for (k in sub) {
-    new <- script_strip_at(parts[[k]])
-    if (!identical(new, parts[[k]])) {
-      parts[[k]] <- new
-      changed <- TRUE
-    }
-  }
-  if (!changed) {
-    return(e)
-  }
-  as.call(parts[!drop])
-}
-
 # A translated step (or its declared-input form) without NOTE places: its
 # display, the text of the items that change and the code that runs.
 script_tr_none <- function(tr) {
   if (is.null(tr$disp)) {
     return(tr)
   }
-  disp <- lapply(tr$disp, script_strip_at)
+  disp <- lapply(tr$disp, cg_strip_at)
   items <- tr$items %||% as.list(disp_items(tr$disp))
   be <- cg_backend()
   for (k in seq_along(disp)) {
@@ -1012,7 +973,7 @@ script_tr_none <- function(tr) {
     tr$exprs <- lapply(disp, cg_lang)
   }
   if (!is.null(tr$fn)) {
-    tr$fn <- script_strip_at(tr$fn)
+    tr$fn <- cg_strip_at(tr$fn)
   }
   tr
 }
