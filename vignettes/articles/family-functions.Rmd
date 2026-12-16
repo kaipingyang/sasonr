@@ -42,7 +42,7 @@ A numeric missing value is `NA`.
 A special missing value such as `.A` comes from `sas_missing()`.
 A character missing value is a blank string.
 
-The functions follow the SAS rules for missing values:
+The functions treat missing values as documented for SAS 9.4:
 
 ```{r}
 # SUM ignores missing values
