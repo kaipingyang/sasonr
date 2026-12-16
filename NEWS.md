@@ -13,6 +13,17 @@
   for them. `ODS PROCLABEL 'text'` is accepted: it names the next procedure
   step in the contents of `sas_results()`.
 
+* Translated scripts are flatter for nested IF statements. An ELSE IF chain
+  whose branches are assignments or DO blocks of assignments is one
+  `sas_if_else()` call with a data frame branch per condition. The
+  conditions of IF-THEN DO blocks nested three deep or more are one
+  `sas_if_else()` chain instead of one call per level, so a script with
+  deeply nested blocks still runs on its own. Translating and running such
+  steps takes time in proportion to their size.
+
+* `sas_if_else()` with an `.else` that is itself a `sas_if_else()` call runs
+  the two as one chain, so deep nestings of the call run in linear time.
+
 ## sasonr 0.1.1.9047
 
 Internal changes only.

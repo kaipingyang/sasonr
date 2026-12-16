@@ -450,18 +450,21 @@ ds_form_masks <- function(stages) {
     return(stages)
   }
   # every item (a mutate value, or the code of another stage) has an id, the
-  # names it mentions (all.names(), kept current) and, for each guard, the
-  # ids of the items that name it: the uses of a guard are found without a
-  # scan of every item per guard (quadratic in nested IF-THEN DO blocks and
-  # in OUTPUT statements to many data sets)
+  # names it mentions (all.names(), kept current), the guards among them
+  # (`gn`) and, for each guard, the ids of the items that name it: the uses
+  # of a guard are found without a scan of every item per guard (quadratic
+  # in nested IF-THEN DO blocks and in OUTPUT statements to many data sets),
+  # and the names of an item are updated, not taken again, when a guard is
+  # written into it or renamed
   items_of <- function(st) if (st$kind == "mutate") st$code else list(st$code)
   n_items <- vapply(stages, function(st) length(items_of(st)), 1L)
   ids <- vector("list", length(stages))
   stage_of <- integer(sum(n_items))
   nms <- vector("list", sum(n_items))
+  gn <- vector("list", sum(n_items))
   idx <- new.env(parent = emptyenv())
   note <- function(id) {
-    for (h in unique(nms[[id]][is_guard(nms[[id]])])) {
+    for (h in unique(gn[[id]])) {
       idx[[h]] <- c(idx[[h]], id)
     }
   }
@@ -473,6 +476,7 @@ ds_form_masks <- function(stages) {
       n_id <- n_id + 1L
       stage_of[[n_id]] <- i
       nms[n_id] <- list(all.names(items[[j]]))
+      gn[n_id] <- list(nms[[n_id]][is_guard(nms[[n_id]])])
       note(n_id)
     }
   }
@@ -483,7 +487,7 @@ ds_form_masks <- function(stages) {
     did <- def_ids[[g]]
     j <- match(did, ids[[i]])
     expr <- stages[[i]]$code[[j]]
-    uses <- ds_form_guard_uses(stages, g, i, j, ids, stage_of, nms, idx[[g]])
+    uses <- ds_form_guard_uses(stages, g, i, j, ids, stage_of, gn, idx[[g]])
     inline <- length(uses) == 1L &&
       uses[[1]]$safe &&
       !ds_form_assigned_between(stages, nms[[did]], i, j, uses[[1]]$i, uses[[1]]$j)
@@ -492,11 +496,12 @@ ds_form_masks <- function(stages) {
       uid <- ids[[u$i]][[u$j]]
       if (stages[[u$i]]$kind == "mutate") {
         stages[[u$i]]$code[[u$j]] <- ds_form_subst(stages[[u$i]]$code[[u$j]], g, expr)
-        nms[uid] <- list(all.names(stages[[u$i]]$code[[u$j]]))
       } else {
         stages[[u$i]]$code <- ds_form_subst(stages[[u$i]]$code, g, expr)
-        nms[uid] <- list(all.names(stages[[u$i]]$code))
       }
+      # (the one mention of g replaced by the names of its condition)
+      nms[uid] <- list(c(nms[[uid]][-match(g, nms[[uid]])], nms[[did]]))
+      gn[uid] <- list(c(gn[[uid]][-match(g, gn[[uid]])], gn[[did]]))
       note(uid)
       # (the later items of this stage move up: positions follow the ids)
       stages[[i]]$code <- stages[[i]]$code[-j]
@@ -508,26 +513,83 @@ ds_form_masks <- function(stages) {
     taken <- c(taken, nm)
     names(stages[[i]]$code)[j] <- nm
     sym <- rlang::sym(nm)
-    for (k in seq(i, length(stages))) {
+    # (only the items of this stage and the later ones that name g change)
+    cand <- unique(idx[[g]])
+    cand <- cand[!is.na(stage_of[cand]) & stage_of[cand] >= i]
+    for (id in cand) {
+      k <- stage_of[[id]]
       if (stages[[k]]$kind == "mutate") {
-        stages[[k]]$code <- lapply(stages[[k]]$code, ds_form_subst, g, sym)
+        jj <- match(id, ids[[k]])
+        stages[[k]]$code[[jj]] <- ds_form_subst(stages[[k]]$code[[jj]], g, sym)
       } else {
         stages[[k]]$code <- ds_form_subst(stages[[k]]$code, g, sym)
       }
-      items <- items_of(stages[[k]])
-      for (jj in seq_along(items)) {
-        nms[ids[[k]][[jj]]] <- list(all.names(items[[jj]]))
-      }
+      nms[[id]][nms[[id]] == g] <- nm
+      gn[id] <- list(gn[[id]][gn[[id]] != g])
     }
   }
-  Filter(function(st) st$kind != "mutate" || length(st$code) > 0L, stages)
+  stages <- Filter(function(st) st$kind != "mutate" || length(st$code) > 0L, stages)
+  # the guards of nested IF statements written into each other: one flat
+  # chain per nesting (ds_form_flat_and_then())
+  for (k in seq_along(stages)) {
+    if (stages[[k]]$kind == "mutate") {
+      stages[[k]]$code <- lapply(stages[[k]]$code, ds_form_flat_and_then)
+    } else {
+      stages[[k]]$code <- ds_form_flat_and_then(stages[[k]]$code)
+    }
+  }
+  stages
+}
+
+# `e` with each AND-THEN chain nested in its first condition (the guards of
+# nested IF statements, `sas_if_else(sas_if_else(a ~ b, .else = FALSE) ~ c,
+# .else = FALSE)`) written as one flat chain (ds_form_and_then_lang()):
+# nested IF-THEN DO blocks give one call, not one call per level, and the
+# text stays within the nesting R's parser reads.  A chain of two conditions
+# keeps its form.  The nesting is followed with a loop (linear in its depth).
+ds_form_flat_and_then <- function(e) {
+  if (!is.call(e) || !("sas_if_else" %in% all.names(e))) {
+    return(e)
+  }
+  walk <- function(x) {
+    if (!is.call(x)) {
+      return(x)
+    }
+    p <- ds_form_and_then(x)
+    if (!is.null(p)) {
+      tails <- list()
+      repeat {
+        q <- ds_form_and_then(p[[1L]])
+        if (is.null(q)) {
+          break
+        }
+        tails[[length(tails) + 1L]] <- p[-1L]
+        p <- q
+      }
+      if (length(tails)) {
+        parts <- c(p, unlist(rev(tails), recursive = FALSE))
+        return(ds_form_and_then_lang(lapply(parts, walk)))
+      }
+    }
+    parts <- as.list(x)
+    sub <- which(vapply(parts, is.call, NA))
+    sub <- sub[sub > 1L]
+    if (!length(sub)) {
+      return(x)
+    }
+    for (k in sub) {
+      parts[[k]] <- walk(parts[[k]])
+    }
+    as.call(parts)
+  }
+  walk(e)
 }
 
 # The uses of guard `g` (defined by item `j0` of stage `i0`), in the order
 # of the stages and items: list(i, j, safe), once per mention, `safe` when
 # the use evaluates the guard's condition on every row.  `cand`: the ids of
-# the items that have named `g` (ds_form_masks(); `ids`, `stage_of` and
-# `nms` as there).
+# the items that have named `g` (ds_form_masks(); `ids` and `stage_of` as
+# there, `nms` the guard names of each item, `gn` there).
 ds_form_guard_uses <- function(stages, g, i0, j0, ids, stage_of, nms, cand) {
   cand <- unique(cand)
   cand <- cand[!is.na(stage_of[cand])]
@@ -626,6 +688,92 @@ ds_form_subst <- function(e, g, by) {
     e <- e[[2]]
   }
   e
+}
+
+# The conditions of an AND-THEN chain (each evaluated only on the rows where
+# the earlier ones hold, as nested IF statements evaluate them), or NULL:
+# `sas_if_else(a ~ b, .else = FALSE)` gives a, b; the flat form
+# `sas_if_else(!a ~ FALSE, !b ~ FALSE, .else = c)` gives a, b, c.
+ds_form_and_then <- function(e) {
+  if (!is.call(e) || !identical(e[[1]], as.name("sas_if_else")) || length(e) < 3L) {
+    return(NULL)
+  }
+  nm <- names(e)
+  k <- length(e)
+  if (is.null(nm) || nm[k] != ".else" || any(nzchar(nm[2:(k - 1L)]))) {
+    return(NULL)
+  }
+  arms <- as.list(e)[2:(k - 1L)]
+  is_arm <- function(a) is.call(a) && length(a) == 3L && identical(a[[1]], as.name("~"))
+  if (!all(vapply(arms, is_arm, NA))) {
+    return(NULL)
+  }
+  if (length(arms) == 1L && identical(e[[k]], FALSE)) {
+    return(list(arms[[1]][[2]], arms[[1]][[3]]))
+  }
+  neg <- vapply(
+    arms,
+    function(a) {
+      l <- a[[2]]
+      identical(a[[3]], FALSE) && is.call(l) && length(l) == 2L && identical(l[[1]], as.name("!"))
+    },
+    NA
+  )
+  if (!all(neg)) {
+    return(NULL)
+  }
+  c(lapply(arms, function(a) a[[2]][[2]]), list(e[[k]]))
+}
+
+# The AND-THEN chain of the conditions `parts` as one call: each but the last
+# negated, a row where it does not hold is FALSE, the last on the remaining
+# rows: `sas_if_else(!a ~ FALSE, !b ~ FALSE, .else = c)`.  A condition that
+# is not a truth value (logical without missing values) is negated through
+# sas_true().
+ds_form_and_then_lang <- function(parts) {
+  m <- length(parts)
+  arms <- lapply(parts[-m], function(p) {
+    rlang::call2(
+      "~",
+      rlang::call2("!", if (ds_form_is_truth(p)) p else rlang::call2("sas_true", p)),
+      FALSE
+    )
+  })
+  rlang::call2("sas_if_else", !!!arms, .else = parts[[m]])
+}
+
+# TRUE when the generated condition `e` gives TRUE or FALSE on every row: a
+# sas_true() call, a guard column (`.g1`, `.if_x_pos`), a negation, a
+# conjunction or disjunction of such, an AND-THEN chain whose last condition
+# is such.
+ds_form_is_truth <- function(e) {
+  if (is.name(e)) {
+    return(grepl("^[.](g[0-9]+$|if($|_)|out$)", as.character(e)))
+  }
+  if (isTRUE(e) || isFALSE(e)) {
+    return(TRUE)
+  }
+  if (!is.call(e) || !is.name(e[[1]])) {
+    return(FALSE)
+  }
+  f <- as.character(e[[1]])
+  if (f == "sas_true") {
+    return(TRUE)
+  }
+  if (f == "!" && length(e) == 2L) {
+    return(ds_form_is_truth(e[[2]]))
+  }
+  if (f %in% c("&", "|") && length(e) == 3L) {
+    return(ds_form_is_truth(e[[2]]) && ds_form_is_truth(e[[3]]))
+  }
+  if (f == "(" && length(e) == 2L) {
+    return(ds_form_is_truth(e[[2]]))
+  }
+  if (f == "sas_if_else") {
+    p <- ds_form_and_then(e)
+    return(!is.null(p) && ds_form_is_truth(p[[length(p)]]))
+  }
+  FALSE
 }
 
 # A readable column name for the mask of condition `e`: `.if_` and its

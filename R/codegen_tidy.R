@@ -2744,12 +2744,16 @@ gen_vec_if <- function(s, guard, cx) {
 
 # `if c then do; a = ...; b = ...; end; [else ...;]` whose branches are
 # assignments only (a DO block or one assignment, each variable once per
-# branch, at least one branch with two) as one unnamed sas_if_else() item
+# branch, at least one branch with two, or an ELSE IF chain over several
+# variables) as one unnamed sas_if_else() item
 # whose branches are data frames: `sas_if_else(c ~ tibble::tibble(a = ..., b
-# = ...))`.  The values run in order on the rows of their branch (a later
-# value reads an earlier one of its block, as the statements of the block
-# do), the variables a branch does not assign keep their values.  NULL when
-# the shape does not fit or a value or the condition cannot be subset
+# = ...))`.  An ELSE IF chain of such branches is one call with a branch per
+# condition: `sas_if_else(c1 ~ tibble::tibble(...), c2 ~ tibble::tibble(...),
+# .else = ...)` (each condition evaluated on the rows no earlier one took, as
+# the chain does).  The values run in order on the rows of their branch (a
+# later value reads an earlier one of its block, as the statements of the
+# block do), the variables a branch does not assign keep their values.  NULL
+# when the shape does not fit or a value or a condition cannot be subset
 # (mask_rows_lang()).
 block_frame_item <- function(s, guard, cx) {
   an <- cx$an
@@ -2762,29 +2766,56 @@ block_frame_item <- function(s, guard, cx) {
     }
     list(b)
   }
-  branches <- list(stmts_of(s$then), stmts_of(s[["else"]]))
-  if (!length(branches[[1L]]) || max(lengths(branches)) < 2L || stmt_has_lag(s)) {
-    return(NULL)
+  fits <- function(b) {
+    if (!length(b)) {
+      return(FALSE)
+    }
+    for (x in b) {
+      if (
+        !identical(x$stmt, "assign") ||
+          !identical(x$target$node, "var") ||
+          !is.null(an$sum_plan[[x$target$name]]$reset_stmt)
+      ) {
+        return(FALSE)
+      }
+    }
+    !anyDuplicated(vapply(b, function(x) x$target$name, ""))
   }
-  if (!is.null(s[["else"]]) && !length(branches[[2L]])) {
-    return(NULL)
-  }
-  for (b in branches) {
-    ok <- vapply(
-      b,
-      function(x) {
-        identical(x$stmt, "assign") &&
-          identical(x$target$node, "var") &&
-          is.null(an$sum_plan[[x$target$name]]$reset_stmt)
-      },
-      logical(1)
-    )
-    if (!all(ok)) {
+  # the conditions and branches of the chain (a list, combined once)
+  conds <- list()
+  branches <- list()
+  cur <- s
+  repeat {
+    b <- stmts_of(cur$then)
+    if (!fits(b)) {
       return(NULL)
     }
-    if (anyDuplicated(vapply(b, function(x) x$target$name, ""))) {
+    conds[[length(conds) + 1L]] <- cur$cond
+    branches[[length(branches) + 1L]] <- b
+    e <- cur[["else"]]
+    if (is.null(e)) {
+      other <- NULL
+      break
+    }
+    if (identical(e$stmt, "if") && fits(stmts_of(e$then))) {
+      cur <- e
+      next
+    }
+    other <- stmts_of(e)
+    if (!fits(other)) {
       return(NULL)
     }
+    break
+  }
+  # (one assignment per branch: an ELSE IF chain over two variables or more;
+  # a chain over one variable is masked_chain_item()'s)
+  one <- max(lengths(branches), length(other)) < 2L
+  if (one && length(conds) > 1L) {
+    tv <- vapply(c(unlist(branches, recursive = FALSE), other), function(x) x$target$name, "")
+    one <- length(unique(tv)) < 2L
+  }
+  if (one || stmt_has_lag(s)) {
+    return(NULL)
   }
   old <- cx$inexact
   on.exit(cx$inexact <- old)
@@ -2792,16 +2823,8 @@ block_frame_item <- function(s, guard, cx) {
   snap <- ct_snapshot()
   res <- NULL
   on.exit(if (is.null(res)) ct_restore(snap), add = TRUE)
-  cond <- rlang::call2("sas_true", gen_lang(sc_cond(s$cond), cx))
-  if (!is.null(guard) && is.null(mask_rows_lang(cond, cx))) {
-    return(NULL)
-  }
-  frames <- list()
   vars <- character()
-  for (b in branches) {
-    if (!length(b)) {
-      next
-    }
+  frame_of <- function(b) {
     vals <- lapply(b, function(x) {
       mask_rows_lang(coerce_var_lang(gen_lang(x$value, cx), x$target$name, cx), cx)
     })
@@ -2809,12 +2832,32 @@ block_frame_item <- function(s, guard, cx) {
       return(NULL)
     }
     names(vals) <- vapply(b, function(x) x$target$name, "")
-    vars <- union(vars, names(vals))
-    frames[[length(frames) + 1L]] <- cg_call("tibble::tibble", vals)
+    vars <<- union(vars, names(vals))
+    cg_call("tibble::tibble", vals)
+  }
+  cl <- vector("list", length(conds))
+  frames <- vector("list", length(conds))
+  for (k in seq_along(conds)) {
+    cl[[k]] <- rlang::call2("sas_true", gen_lang(sc_cond(conds[[k]]), cx))
+    # (the first condition runs on every row unless a guard holds the step)
+    if ((k > 1L || !is.null(guard)) && is.null(mask_rows_lang(cl[[k]], cx))) {
+      return(NULL)
+    }
+    frames[[k]] <- frame_of(branches[[k]])
+    if (is.null(frames[[k]])) {
+      return(NULL)
+    }
+  }
+  other_frame <- NULL
+  if (length(other)) {
+    other_frame <- frame_of(other)
+    if (is.null(other_frame)) {
+      return(NULL)
+    }
   }
   # the rows no branch takes keep the variables: `.else = tibble(a = a, ...)`
   keep <- cg_call("tibble::tibble", stats::setNames(rlang::syms(vars), vars))
-  call <- case_call(list(cond), frames[1L], if (length(frames) == 2L) frames[[2L]] else keep)
+  call <- case_call(cl, frames, other_frame %||% keep)
   if (!is.null(guard)) {
     g <- if (is.character(guard)) rlang::sym(guard) else guard
     call <- case_call(list(g), list(call), keep)
