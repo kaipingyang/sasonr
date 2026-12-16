@@ -11,11 +11,12 @@ sas_vars(text)
 sas_expr(text)
 }
 \arguments{
-\item{text}{The SAS syntax, a single string.}
+\item{text}{The SAS syntax, a single string (or a \code{sas_expr} object).}
 }
 \value{
-The text with class \code{sas_expr} or \code{sas_vars} (and
-\code{sas_stmt_text}).
+Outside a dplyr verb, the text with class \code{sas_expr} or
+\code{sas_vars} (and \code{sas_stmt_text}). Inside one, \code{sas_expr()} returns
+the value of the expression.
 }
 \description{
 Marks a string as SAS syntax, where the verbs and \code{\link[=sas_dataset]{sas_dataset()}} have no R
@@ -23,8 +24,31 @@ form for it yet; plain strings are names or values only. \code{sas_expr()} is
 a SAS expression (a WHERE condition), \code{sas_vars()} a SAS variable list
 (\code{x1-x5}, \code{a--c}, \verb{pre:}). The text is checked when the helper is called.
 }
+\details{
+Inside a dplyr verb, \code{sas_expr()} evaluates the expression on the current
+data, with the WHERE rules of SAS:
+\itemize{
+\item in \code{dplyr::filter()} it gives the SAS truth (a missing value compares
+below every number, trailing blanks of character values do not count),
+so \code{filter(df, sas_expr("x < 1"))} keeps the rows where \code{x} is missing;
+\item in \code{dplyr::mutate()} and the other verbs it gives the SAS value (1 or 0
+for a comparison);
+\item in a grouped data frame it sees the rows of the group, in a branch of
+\code{\link[=sas_if_else]{sas_if_else()}} or \code{\link[=sas_select]{sas_select()}} the rows of the branch.
+}
+
+Variable names are matched without regard to case. The text is parsed
+once and kept; a variable that is not a column is an error. Printing a
+\code{sas_expr} object shows the text and, where the expression has a plain R
+form that gives the same result, that R form.
+}
 \examples{
-a <- data.frame(x = 1:3, y = c("a", "b", "a"))
+a <- data.frame(x = c(1, NA, 3), y = c("a", "b", "a"))
 a |> sas_proc_print(where = sas_expr("x > 1 and y = 'a'"))
+# rows where x < 2 (a missing x is less than 2)
+a |> dplyr::filter(sas_expr("x < 2"))
+# 1 where y = 'a', else 0
+a |> dplyr::mutate(is_a = sas_expr("y = 'a'"))
+sas_expr("x < 2 and x ne 0.5")
 sas_vars("x1-x3 y")
 }
