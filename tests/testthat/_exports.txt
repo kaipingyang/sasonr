@@ -282,6 +282,10 @@ public sas_sql_options
 public sas_proc
 public sas_options
 public sas_title
+public sas_ods_open
+public sas_ods_close
+public sas_ods_output_to
+public sas_ods_proclabel
 public sas_global
 public sas_deferred
 public sas_step_error

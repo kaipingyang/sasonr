@@ -980,6 +980,9 @@ engine_exec_steps <- function(eng, text, line) {
     }
     if (step$type == "sql_begin") {
       eng$sql_opts <- step$options
+      # ODS PROCLABEL lasts for this procedure step (sql_html_output())
+      eng$sql_proclabel <- eng$session$ods_proclabel
+      eng$session$ods_proclabel <- NULL
       eng$sql_mono_carry <- FALSE
       if (!is.null(step$error)) {
         # a syntax ERROR in the PROC SQL statement: PROC SQL sets NOEXEC and
@@ -2246,6 +2249,9 @@ engine_global <- function(eng, g) {
       o$formdlim <- g$formdlim
     }
     log_page_options(eng, g$end_line %||% g$line)
+  }
+  if (g$kind == "ods_proclabel") {
+    eng$session$ods_proclabel <- g$label
   }
   if (g$kind == "ods_trace") {
     eng$session$ods_trace <- g$on

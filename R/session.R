@@ -96,6 +96,9 @@ SasSession <- R6::R6Class(
     ods_trace = FALSE,
     # ods_rtf: NULL, or list(file, outputs) while ODS RTF FILE= is open (written at ODS RTF CLOSE).
     ods_rtf = NULL,
+    # ods_proclabel: the ODS PROCLABEL text for the next procedure step (the
+    # label of its entry in the contents of the results page), or NULL.
+    ods_proclabel = NULL,
     # ods_output: ODS OUTPUT requests for the next step (ods_output.R): list of list(object, ds, line).
     ods_output = NULL,
     # last_ods: TRUE after a step wrote several ODS OUTPUT data sets and no other data set (which one becomes `_LAST_` is not modelled).

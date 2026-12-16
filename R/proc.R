@@ -185,7 +185,9 @@ parse_global_stmt <- function(p, open_code = FALSE) {
     ) {
       file <- tk_val(p, 4L)
       advance(p, 5L)
+      style <- NULL
       if (is_kw(p, "style") && is_op(p, "=", 1L) && tk_type(p, 2L) == "name") {
+        style <- "HTMLBlue"
         if (tk_low(p, 2L) != "htmlblue") {
           abort_unsupported(
             paste0("ODS HTML STYLE=", toupper(tk_val(p, 2L)), " (supported: HTMLBlue)"),
@@ -198,10 +200,51 @@ parse_global_stmt <- function(p, open_code = FALSE) {
         abort_unsupported("ODS HTML options other than FILE= and STYLE=HTMLBlue", line)
       }
       advance(p)
-      return(list(type = "global", kind = "ods_html", open = TRUE, file = file, line = line))
+      return(list(
+        type = "global",
+        kind = "ods_html",
+        open = TRUE,
+        file = file,
+        style = style,
+        line = line
+      ))
     }
     if (is_kw(p, "html", 1L)) {
       abort_unsupported("ODS HTML options other than FILE= and STYLE=HTMLBlue", line)
+    }
+    # `ODS RESULTS ON|OFF;`, `ODS RESULTS=ON|OFF;`, `ODS RESULTS;` and
+    # `ODS NORESULTS;` decide whether output links go to the Results window
+    # of the windowing environment: no output, no log line (a no-op)
+    if (is_kw(p, "noresults", 1L) && tk_type(p, 2L) == "semi") {
+      advance(p, 3L)
+      return(list(type = "global", kind = "ods_results", on = FALSE, line = line))
+    }
+    if (is_kw(p, "results", 1L)) {
+      k <- if (is_op(p, "=", 2L)) 3L else 2L
+      if (tk_type(p, 2L) == "semi") {
+        advance(p, 3L)
+        return(list(type = "global", kind = "ods_results", on = TRUE, line = line))
+      }
+      if (is_kw(p, c("on", "off"), k) && tk_type(p, k + 1L) == "semi") {
+        on <- tk_low(p, k) == "on"
+        advance(p, k + 2L)
+        return(list(type = "global", kind = "ods_results", on = on, line = line))
+      }
+      abort_unsupported("this form of the ODS RESULTS statement", line)
+    }
+    # `ODS PROCLABEL 'text';`: the label of the next procedure step in the
+    # contents (the results page); the listing and the ODS files do not show it
+    if (
+      is_kw(p, "proclabel", 1L) &&
+        tk_type(p, 2L) %in% c("str", "str_macro") &&
+        tk_type(p, 3L) == "semi"
+    ) {
+      label <- tk_val(p, 2L)
+      advance(p, 4L)
+      return(list(type = "global", kind = "ods_proclabel", label = label, line = line))
+    }
+    if (is_kw(p, "proclabel", 1L)) {
+      abort_unsupported("ODS PROCLABEL without one quoted string", line)
     }
     # ODS TRACE ON; / ODS TRACE OFF;
     if (is_kw(p, "trace", 1L) && is_kw(p, c("on", "off"), 2L) && tk_type(p, 3L) == "semi") {

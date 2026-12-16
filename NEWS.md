@@ -1,5 +1,18 @@
 # sasonr (development version)
 
+* New step verbs for the ODS statements of a script: `sas_ods_open()`
+  (`ods listing;`, `ods html file=...;`, `ods rtf file=...;`),
+  `sas_ods_close()` (`ods html close;`, `ods _all_ close;`),
+  `sas_ods_output_to()` (`ods output Summary=m;`) and `sas_ods_proclabel()`
+  (`ods proclabel '...';`). `sas_script()` writes these calls instead of
+  `sas_global()` with the SAS text. An HTML or RTF file is still written
+  when its destination closes.
+
+* `ODS RESULTS ON|OFF`, `ODS RESULTS=ON|OFF`, `ODS RESULTS` and
+  `ODS NORESULTS` are accepted and change no output; a script has no call
+  for them. `ODS PROCLABEL 'text'` is accepted: it names the next procedure
+  step in the contents of `sas_results()`.
+
 ## sasonr 0.1.1.9047
 
 Internal changes only.
