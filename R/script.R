@@ -799,7 +799,9 @@ script_raw <- function(nodes, mode, inputs, src = character()) {
 
 # ---- the IR ------------------------------------------------------------------
 
-script_ir <- function(nodes, mode, inputs, src = character()) {
+# `log`: "sas" (the script writes the log) or "none" (spec 20 D15: no
+# source echo, line numbers or NOTE places in the calls; script_node()).
+script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
   out <- list()
   pos <- list()
   k <- 1L
@@ -824,7 +826,15 @@ script_ir <- function(nodes, mode, inputs, src = character()) {
       prog_end <- !end && k > length(nodes)
       out <- c(
         out,
-        list(script_node_sql(paste(parts, collapse = "\n"), first, last, mode, moved, prog_end))
+        list(script_node_sql(
+          paste(parts, collapse = "\n"),
+          first,
+          last,
+          mode,
+          moved,
+          prog_end,
+          log = log
+        ))
       )
       pos <- c(pos, list(list(line = as.integer(first), col = nd$col %||% 1L)))
       next
@@ -834,7 +844,7 @@ script_ir <- function(nodes, mode, inputs, src = character()) {
       k <- k + 1L
       next
     }
-    node <- script_node(nd, mode)
+    node <- script_node(nd, mode, log)
     node$macro_stack <- nd$macro_stack %||% list()
     node$macro_calls <- nd$macro_calls
     out <- c(out, list(node))
@@ -850,7 +860,7 @@ script_ir <- function(nodes, mode, inputs, src = character()) {
   }
   out <- script_comments(out, pos, src)
   out <- lapply(out, script_macro_call_lines)
-  structure(out, class = "sasonr_script", mode = mode, inputs = inputs, log = "sas")
+  structure(out, class = "sasonr_script", mode = mode, inputs = inputs, log = log)
 }
 
 # The macro calls that generated a node (or are on its lines) as comment lines
@@ -927,6 +937,113 @@ script_src_of <- function(lines, stext, nd) {
 
 script_src_lang <- function(lines, stext, nd) sas_src_lang(script_src_of(lines, stext, nd))
 
+# ---- the script without the log (spec 20 D15) ---------------------------------
+# With `log = "none"` a call keeps no bookkeeping that only the log reads:
+# a verb whose SAS text gives only the source echo and the line numbers of
+# the log (PROC verbs, OPTIONS, TITLE) is written without `.sas_src` and with
+# a comment naming its program lines; the NOTE places of the run-time calls
+# (`.at = c(line, col)`) are left out.  A DATA step keeps its `.sas_src`: its
+# SAS text gives the variable attributes of its outputs and the row-by-row
+# re-run.
+
+# The comment that names program lines `lines`.
+script_lines_comment <- function(lines) {
+  a <- min(lines)
+  b <- max(lines)
+  if (a == b) paste("# SAS line", a) else paste0("# SAS lines ", a, "-", b)
+}
+
+# Is `v` a NOTE place, `c(line, col)` (a PRXPARSE call site, three numbers,
+# identifies the call and stays)?
+script_is_place <- function(v) {
+  is.call(v) && identical(v[[1]], as.name("c")) && length(v) == 3L
+}
+
+# `e` (a call, or a cg_pipe of the display) without its NOTE places.
+script_strip_at <- function(e) {
+  if (inherits(e, "cg_pipe")) {
+    e$src <- script_strip_at(e$src)
+    e$stages <- lapply(e$stages, script_strip_at)
+    return(e)
+  }
+  if (!is.call(e)) {
+    return(e)
+  }
+  parts <- as.list(e)
+  nm <- names(parts)
+  drop <- if (is.null(nm)) {
+    logical(length(parts))
+  } else {
+    nm == ".at" & vapply(parts, script_is_place, NA)
+  }
+  sub <- which(vapply(parts, function(p) is.call(p) || inherits(p, "cg_pipe"), NA))
+  sub <- sub[sub > 1L]
+  changed <- any(drop)
+  for (k in sub) {
+    new <- script_strip_at(parts[[k]])
+    if (!identical(new, parts[[k]])) {
+      parts[[k]] <- new
+      changed <- TRUE
+    }
+  }
+  if (!changed) {
+    return(e)
+  }
+  as.call(parts[!drop])
+}
+
+# A translated step (or its declared-input form) without NOTE places: its
+# display, the text of the items that change and the code that runs.
+script_tr_none <- function(tr) {
+  if (is.null(tr$disp)) {
+    return(tr)
+  }
+  disp <- lapply(tr$disp, script_strip_at)
+  items <- tr$items %||% as.list(disp_items(tr$disp))
+  be <- cg_backend()
+  for (k in seq_along(disp)) {
+    if (!identical(disp[[k]], tr$disp[[k]])) {
+      items[[k]] <- paste(cg_emit(be, disp[[k]]), collapse = "\n")
+    }
+  }
+  tr$disp <- disp
+  tr$items <- items
+  if (!is.null(tr$exprs)) {
+    tr$exprs <- lapply(disp, cg_lang)
+  }
+  if (!is.null(tr$fn)) {
+    tr$fn <- script_strip_at(tr$fn)
+  }
+  tr
+}
+
+# `lang` without a `.sas_src = NULL` argument.
+script_call_src <- function(lang) {
+  if (".sas_src" %in% names(lang) && is.null(lang$.sas_src)) {
+    lang$.sas_src <- NULL
+  }
+  lang
+}
+
+# The text of call `lang`; without `.sas_src`, below a comment that names
+# its program lines.
+script_text_log <- function(lang, lines) {
+  if (".sas_src" %in% names(lang)) {
+    script_text(lang)
+  } else {
+    script_text(lang, lead = script_lines_comment(lines))
+  }
+}
+
+# The `.sas_src` of a verb whose SAS text the log alone reads: NULL without
+# the log (a text with macro references resolved at run time keeps it).
+script_src_log <- function(lines, stext, nd, log) {
+  if (identical(log, "none") && !isTRUE(nd$macro_src)) {
+    return(NULL)
+  }
+  script_src_lang(lines, stext, nd)
+}
+
 # sas_src() `x` of a text whose program columns are not carried although
 # they differ from its own (`moved`; a PROC SQL step written from its
 # statements): every line counts as one without program text, so a NOTE
@@ -943,7 +1060,7 @@ script_src_unknown <- function(x, moved) {
   x
 }
 
-script_node <- function(nd, mode) {
+script_node <- function(nd, mode, log = "sas") {
   kind <- if (identical(mode, "trace")) "traced" else "static"
   line <- as.integer(nd$line)
   stext <- nd$sas %||% ""
@@ -1017,13 +1134,13 @@ script_node <- function(nd, mode) {
     st <- script_stmts(stext)
     key <- if (length(st)) st[[1]]$key else ""
     if (identical(key, "options")) {
-      lang <- rlang::call2(
+      lang <- script_call_src(rlang::call2(
         "sas_options",
         quote(s),
         st[[1]]$rest,
-        .sas_src = script_src_lang(lines, stext, nd)
-      )
-      text <- script_text(lang)
+        .sas_src = script_src_log(lines, stext, nd, log)
+      ))
+      text <- script_text_log(lang, lines)
     } else if (length(st) == 1L && grepl("^title([1-9]|10)?$", key)) {
       n <- suppressWarnings(as.integer(sub("^title", "", key)))
       if (is.na(n)) {
@@ -1034,13 +1151,14 @@ script_node <- function(nd, mode) {
         quote(s),
         st[[1]]$rest,
         n = n,
-        .sas_src = script_src_lang(lines, stext, nd)
+        .sas_src = script_src_log(lines, stext, nd, log)
       )
+      lang <- script_call_src(lang)
       # TITLE (n = 1, the default) is written without `n`
       if (n == 1L) {
         lang$n <- NULL
       }
-      text <- script_text(lang)
+      text <- script_text_log(lang, lines)
     } else {
       lang <- rlang::call2("sas_global", quote(s), .sas_src = script_src_lang(lines, stext, nd))
       text <- script_text(lang)
@@ -1052,8 +1170,14 @@ script_node <- function(nd, mode) {
   if (identical(nd$type, "data")) {
     level <- if (isTRUE(nd$rerun)) "L3" else NULL
     form <- script_data_form(nd, tr, level, lines, stext)
+    if (identical(log, "none")) {
+      tr <- script_tr_none(tr)
+    }
     if (!is.null(form$form)) {
       f <- form$form
+      if (identical(log, "none")) {
+        f <- script_tr_none(f)
+      }
       lang <- rlang::call2(
         "sas_data_step",
         quote(s),
@@ -1099,14 +1223,17 @@ script_node <- function(nd, mode) {
   name <- nd$name %||% ""
   # a PROC step of proc_api_spec: the R call of the step (proc_api.R)
   lang <- if (identical(nd$type, "proc") && !is.null(nd$step) && !length(nd$step$titles)) {
-    proc_call_of_ir(nd$step, script_src_of(lines, stext, nd))
+    proc_call_of_ir(
+      nd$step,
+      if (!identical(log, "none") || isTRUE(nd$macro_src)) script_src_of(lines, stext, nd)
+    )
   }
   if (!is.null(lang)) {
     verb <- paste0("sas_proc_", name)
     return(new_script_node(
       verb,
       lang,
-      script_text(lang),
+      script_text_log(lang, lines),
       stext,
       lines,
       kind,
@@ -1128,7 +1255,15 @@ script_node <- function(nd, mode) {
   )
 }
 
-script_node_sql <- function(stext, first, last, mode, moved = FALSE, prog_end = FALSE) {
+script_node_sql <- function(
+  stext,
+  first,
+  last,
+  mode,
+  moved = FALSE,
+  prog_end = FALSE,
+  log = "sas"
+) {
   st <- script_stmts(stext)
   opts <- if (length(st) && identical(st[[1]]$key, "proc")) {
     sub("^sql[[:space:]]*", "", st[[1]]$rest)
@@ -1149,12 +1284,16 @@ script_node_sql <- function(stext, first, last, mode, moved = FALSE, prog_end = 
     if (!is.null(oc$call)) {
       inner$options <- oc$call
     }
-    rlang::call2("sas_proc_step", quote(s), inner, .sas_src = sas_src_lang(src))
+    if (identical(log, "none") && !prog_end) {
+      rlang::call2("sas_proc_step", quote(s), inner)
+    } else {
+      rlang::call2("sas_proc_step", quote(s), inner, .sas_src = sas_src_lang(src))
+    }
   } else {
     psrc <- sas_src(lines, paste0("proc sql", if (nzchar(opts)) " ", opts, ";\n", sql, "\nquit;"))
     rlang::call2("sas_proc", quote(s), .sas_src = sas_src_lang(script_src_unknown(psrc, moved)))
   }
-  text <- script_text(lang)
+  text <- script_text_log(lang, lines)
   new_script_node(
     "sas_proc_sql",
     lang,
@@ -1338,9 +1477,7 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
     )
   }
   raw <- tr$script
-  ir <- script_ir(raw$nodes, raw$mode, raw$inputs, raw$src %||% character())
-  attr(ir, "log") <- log
-  ir
+  script_ir(raw$nodes, raw$mode, raw$inputs, raw$src %||% character(), log = log)
 }
 
 #' @export

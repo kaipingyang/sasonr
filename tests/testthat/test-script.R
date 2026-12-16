@@ -1107,15 +1107,58 @@ test_that("sas_script(tidy =) is removed and names log = \"none\"", {
   expect_error(sas_script(tr, tidy = FALSE), 'log = "none"', class = "sasonr_error")
 })
 
-test_that("log = \"none\" is the same code without the step NOTEs", {
+test_that("log = \"none\" is the same code without the log bookkeeping", {
   withr::local_options(sasonr.step_notes = TRUE)
   ref <- sas_run(script_prog)
-  sas_txt <- as.character(sas_script(ref))
-  txt <- as.character(sas_script(ref, log = "none"))
-  expect_identical(setdiff(txt, sas_txt), "s <- sas_session(log = \"none\")")
+  sas_txt <- script_flat(sas_script(ref))
+  txt <- script_flat(sas_script(ref, log = "none"))
+  expect_true("s <- sas_session(log = \"none\")" %in% txt)
+  # the verbs whose SAS text only the log reads: no `.sas_src`, a comment
+  # with their program lines
+  for (v in c("sas_options", "sas_title", "sas_proc_sort", "sas_proc_step")) {
+    expect_true(any(grepl(paste0(v, "[(].*[.]sas_src = "), sas_txt)), info = v)
+    expect_false(any(grepl(paste0(v, "[(].*[.]sas_src = "), txt)), info = v)
+  }
+  expect_true(all(c("# SAS line 2", "# SAS line 15", "# SAS line 17") %in% txt))
+  # a DATA step keeps its SAS text (the attributes of its outputs)
+  expect_match(paste(txt, collapse = "\n"), ".sas_src = sas_src(", fixed = TRUE)
   env <- run_script(sas_script(ref, log = "none"))
   expect_identical(sas_work(env$s), ref$work)
   expect_false(any(grepl("^NOTE: The data set", sas_log(env$s, echo = FALSE))))
+})
+
+test_that("log = \"none\" leaves out the NOTE places and the read NOTE calls", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  prog <- "
+data a; input x y $; datalines;
+1 a
+. b
+3 c
+;
+data b; set a(where=(x > 0)); z = x / 0; w = x + 1; run;
+data c; set a; where y ne 'b'; v = x + 1; run;
+"
+  ref <- sas_run(prog)
+  sas_txt <- paste(as.character(sas_script(ref)), collapse = "\n")
+  txt <- paste(as.character(sas_script(ref, log = "none")), collapse = "\n")
+  expect_match(sas_txt, ".at = c(7L, 37L)", fixed = TRUE)
+  expect_no_match(txt, ".at = ", fixed = TRUE)
+  # the read NOTE comes from the reading code and the step's translation
+  expect_no_match(sas_txt, "sas_rt_note_read", fixed = TRUE)
+  expect_no_match(sas_txt, "where = \"", fixed = TRUE)
+  log <- sas_log(ref, echo = FALSE)
+  flat <- paste(as.character(log), collapse = "\n")
+  for (x in c(
+    "NOTE: There were 2 observations read from the data set WORK.A.\n      WHERE x>0;",
+    "NOTE: There were 2 observations read from the data set WORK.A.\n      WHERE y not = 'b';"
+  )) {
+    expect_match(flat, x, fixed = TRUE)
+  }
+  env <- run_script(sas_script(ref, log = "none"))
+  expect_identical(sas_work(env$s), ref$work)
+  env2 <- run_script(sas_script(ref))
+  expect_identical(sas_work(env2$s), ref$work)
+  expect_identical(sas_log(env2$s, echo = FALSE), log)
 })
 
 test_that("a LIBNAME member is read through the session, never as an R symbol", {

@@ -1225,6 +1225,14 @@ engine_exec_steps <- function(eng, text, line) {
           if (ds_form_same_fn(sp$fn, tr$dsform$fn)) {
             sp$translated <- TRUE
             tr$exprs[[1]][[4]] <- sp
+          } else if (
+            isTRUE(eng$session$log_none) && ds_form_same_fn(sp$fn, tr$dsform$fn, places = FALSE)
+          ) {
+            # (a script without the log: the translation without its NOTE
+            # places, script.R; it runs as the translation)
+            sp$fn <- eval(tr$dsform$fn, asNamespace("sasonr"))
+            sp$translated <- TRUE
+            tr$exprs[[1]][[4]] <- sp
           } else if (ds_form_same_fn_values(sp$fn, tr$dsform$fn)) {
             # (macro variables read when the script runs: the translation
             # of the text as resolved now, codegen_form.R)
