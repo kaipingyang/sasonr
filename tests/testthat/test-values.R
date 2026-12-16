@@ -147,16 +147,16 @@ test_that("concatenation, MIN and MAX operators", {
 
 test_that("FIRST. and LAST. flags", {
   g <- c("a", "a ", "b", "b", "c")
-  expect_identical(sas_by_first(g), c(1, 0, 1, 0, 1))
-  expect_identical(sas_by_last(g), c(0, 1, 0, 1, 1))
+  expect_identical(sas_first(g), c(1, 0, 1, 0, 1))
+  expect_identical(sas_last(g), c(0, 1, 0, 1, 1))
   a <- sas_missing(".A")
-  expect_identical(sas_by_first(c(NA, NA, a, a, 1)), c(1, 0, 1, 0, 1))
-  expect_identical(sas_by_first(c(1, 1, 2), c(5, 6, 6)), c(1, 1, 1))
-  expect_identical(sas_by_last(c(1, 1, 2), c(5, 5, 5)), c(0, 1, 1))
-  expect_identical(sas_by_first(numeric()), numeric())
-  expect_identical(sas_by_last(numeric()), numeric())
-  expect_error(sas_by_first(), class = "sasonr_error")
-  expect_error(sas_by_first(1:2 + 0, 1), class = "sasonr_error")
+  expect_identical(sas_first(c(NA, NA, a, a, 1)), c(1, 0, 1, 0, 1))
+  expect_identical(sas_first(c(1, 1, 2), c(5, 6, 6)), c(1, 1, 1))
+  expect_identical(sas_last(c(1, 1, 2), c(5, 5, 5)), c(0, 1, 1))
+  expect_identical(sas_first(numeric()), numeric())
+  expect_identical(sas_last(numeric()), numeric())
+  expect_error(sas_first(), class = "sasonr_error")
+  expect_error(sas_first(1:2 + 0, 1), class = "sasonr_error")
 })
 
 test_that("LAG and DIF over a whole vector", {
@@ -214,17 +214,10 @@ test_that("sas_cumsum() adds one row after the other in double precision", {
   expect_error(sas_cumsum(c(1e308, 1e308)), class = "sasonr_unsupported")
 })
 
-test_that("the run-time names of earlier versions forward to the public functions", {
-  expect_identical(sas_rt_eq("A ", "A"), sas_eq("A ", "A"))
-  expect_identical(sas_rt_cmp_trunc("=", "ABC", "AB"), 1)
-  expect_identical(sas_rt_in(2, c(1, 2)), 1)
-  expect_identical(sas_rt_true(NA), FALSE)
-  expect_identical(sas_rt_first(c(1, 1)), c(1, 0))
-  expect_identical(sas_rt_lag_vec(c(1, 2)), c(NA, 1))
-  expect_identical(sas_rt_char("a", 2), "a ")
-  expect_identical(sas_rt_rtrim("a  "), "a")
-  expect_false("sas_rt_rtrim" %in% sasonr:::fn_layer_values)
-  expect_false("chr_rtrim" %in% getNamespaceExports("sasonr"))
+test_that("the run-time names of earlier versions are gone", {
+  ns <- getNamespaceExports("sasonr")
+  expect_false(any(c("sas_rt_eq", "sas_rt_true", "sas_rt_rtrim", "sas_rt_iter_run") %in% ns))
+  expect_false("chr_rtrim" %in% ns)
 })
 
 test_that("translated code calls the public functions", {
@@ -237,7 +230,7 @@ test_that("translated code calls the public functions", {
     expect_match(code, paste0(fn, "("), fixed = TRUE, info = fn)
   }
   expect_match(code, "colon = TRUE", fixed = TRUE)
-  expect_match(code, "sas_by_first(g)", fixed = TRUE)
+  expect_match(code, "sas_first(g)", fixed = TRUE)
   expect_match(code, "sas_fn_lag(x, 1L)", fixed = TRUE)
   expect_match(code, "sas_fn_dif(x, 1L)", fixed = TRUE)
   expect_no_match(

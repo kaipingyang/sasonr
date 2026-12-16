@@ -185,7 +185,8 @@ reference:
   - sas_if_else
   - sas_add
   - sas_concat
-  - sas_by_first
+  - sas_first
+  - sas_retain
   - sas_fn_lag
   - sas_as_char
   - sas_cumsum

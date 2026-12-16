@@ -9,6 +9,7 @@ sas_rt_iter_begin(st, ...)
 \description{
 Returns "ok", the status of the iteration until a DELETE, RETURN or
 subsetting IF changes it. A second argument (the PDV that the code of
-earlier versions passed) stops with a message: see \code{\link[=sas_rt_iter_run]{sas_rt_iter_run()}}.
+earlier versions passed) stops with a message that asks to write the
+script again with \code{\link[=sas_script]{sas_script()}}.
 }
 \keyword{internal}

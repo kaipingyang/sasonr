@@ -5,9 +5,9 @@
 \alias{sas_fn_dif}
 \title{LAG and DIF over a whole vector}
 \usage{
-sas_fn_lag(x, n = 1L, length = NULL)
+sas_fn_lag(x, n = 1L, length = NULL, .when = NULL)
 
-sas_fn_dif(x, n = 1L)
+sas_fn_dif(x, n = 1L, .when = NULL)
 }
 \arguments{
 \item{x}{A numeric vector (\code{sas_fn_lag()} also takes character vectors).}
@@ -16,9 +16,12 @@ sas_fn_dif(x, n = 1L)
 
 \item{length}{For character values: their length in bytes. The first
 \code{n} results are blanks of this length (one blank when \code{NULL}).}
+
+\item{.when}{\code{NULL} (the call runs on every row) or a logical vector, one
+value per row: the rows where the call runs (only \code{TRUE} counts).}
 }
 \value{
-A vector of the type of \code{x}, as long as \code{x}.
+A vector of the type of \code{x}, as long as \code{x} (or as \code{.when}).
 }
 \description{
 \code{sas_fn_lag(x, n)} is the SAS function LAGn called on every row: the value
@@ -31,8 +34,12 @@ number has become too large").
 \details{
 In a SAS program LAG keeps one queue per call, which moves only when the
 call runs: \verb{if c then y = lag(x);} is not \code{lag()} of the rows where \code{c} is
-true. These functions are the unconditional calls, over all rows; the
-DATA steps of \code{\link[=sas_run]{sas_run()}} keep the queue of each call themselves.
+true. Without \code{.when} these functions are the unconditional calls, over
+all rows. With \code{.when} they are a call that runs only on the rows where
+\code{.when} is \code{TRUE}: the queue takes the values of those rows only, and the
+result on such a row is the value of the \code{n}-th earlier row where the call
+ran (or missing). On the other rows the result is \code{x} itself; use it only
+on the rows where the call runs.
 
 A character \code{NA} in \code{x} counts as the blank value \code{" "} (sasonr has no
 character missing value apart from blank). A logical \code{NA} fails loud for
@@ -48,17 +55,22 @@ sas_fn_lag(c("abc", "de "), length = 3)
 # "   " "abc"
 sas_fn_dif(c(1, 4, 9, NA, 25))
 # NA 3 5 NA NA
+# if x > 1 then y = lag(x);  (y is used only where x > 1)
+x <- c(1, 2, 0, 3)
+sas_fn_lag(x, .when = x > 1)
+# 1 NA 0 2
 }
 \seealso{
 Other SAS operators and values:
 \code{\link[=sas_add]{sas_add()}},
 \code{\link[=sas_as_char]{sas_as_char()}},
-\code{\link[=sas_by_first]{sas_by_first()}},
 \code{\link[=sas_concat]{sas_concat()}},
 \code{\link[=sas_cumsum]{sas_cumsum()}},
 \code{\link[=sas_eq]{sas_eq()}},
+\code{\link[=sas_first]{sas_first()}},
 \code{\link[=sas_if_else]{sas_if_else()}},
 \code{\link[=sas_in]{sas_in()}},
+\code{\link[=sas_retain]{sas_retain()}},
 \code{\link[=sas_true]{sas_true()}}
 }
 \concept{SAS operators and values}

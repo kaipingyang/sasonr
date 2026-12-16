@@ -956,9 +956,9 @@ sas_min_op <- function(x, y) {
 
 #' FIRST. and LAST. flags of BY groups
 #'
-#' `sas_by_first(a, b)` is the SAS variable `FIRST.b` of a step with
+#' `sas_first(a, b)` is the SAS variable `FIRST.b` of a step with
 #' `BY a b;`: 1 on the first row of each BY group of `b`, 0 elsewhere.
-#' `sas_by_last()` is `LAST.b`: 1 on the last row of each group. Pass the BY
+#' `sas_last()` is `LAST.b`: 1 on the last row of each group. Pass the BY
 #' variables up to the one whose flag you want, in BY order: a group of `b`
 #' also starts where `a` changes.
 #'
@@ -972,21 +972,63 @@ sas_min_op <- function(x, y) {
 #' @family SAS operators and values
 #' @examples
 #' g <- c("a", "a ", "b")
-#' sas_by_first(g)
+#' sas_first(g)
 #' # 1 0 1
-#' sas_by_last(g)
+#' sas_last(g)
 #' # 0 1 1
 #' # FIRST.v of BY g v
-#' sas_by_first(c(1, 1, 2), c(5, 6, 6))
+#' sas_first(c(1, 1, 2), c(5, 6, 6))
 #' # 1 1 1
 #' @export
-sas_by_first <- function(...) as.numeric(by_keys_change(...))
+sas_first <- function(...) as.numeric(by_keys_change(...))
 
-#' @rdname sas_by_first
+#' @rdname sas_first
 #' @export
-sas_by_last <- function(...) {
+sas_last <- function(...) {
   chg <- by_keys_change(...)
   as.numeric(c(chg[-1L], length(chg) > 0))[seq_along(chg)]
+}
+
+#' A RETAIN variable carried forward over the rows
+#'
+#' `sas_retain(values, .when, .init)` is a variable named on a RETAIN
+#' statement (or a variable kept by a sum statement) whose assignments run
+#' under conditions. On each row the variable takes the value of the last
+#' assignment that runs on that row; on a row where none runs it keeps the
+#' value of the row before (the first rows: `.init`, the initial value of
+#' RETAIN).
+#'
+#' @param values The values of the assignments in program order: one
+#'   vector, or a list of vectors (each as long as the data or of length 1).
+#' @param .when The rows where each assignment runs: a logical vector, or a
+#'   list of them parallel to `values` (only `TRUE` counts).
+#' @param .init The initial value: `NA` (numeric missing) by default, a
+#'   string for a character variable.
+#' @return A vector as long as `.when`.
+#' @family SAS operators and values
+#' @examples
+#' # retain last; if x > 0 then last = x;
+#' x <- c(3, -1, 5, -2)
+#' sas_retain(x, .when = x > 0)
+#' # 3 3 5 5
+#' # two assignments: the later one wins on rows where both run
+#' sas_retain(list(1, 2), .when = list(c(TRUE, FALSE, TRUE), c(FALSE, FALSE, TRUE)))
+#' # 1 1 2
+#' @export
+sas_retain <- function(values, .when, .init = NA_real_) {
+  if (!is.list(values)) {
+    values <- list(values)
+  }
+  if (!is.list(.when)) {
+    .when <- list(.when)
+  }
+  if (length(values) != length(.when) || !length(values)) {
+    rlang::abort(
+      "`values` and `.when` of `sas_retain()` must have the same, non-zero length.",
+      class = "sasonr_error"
+    )
+  }
+  retain_fill(values, .when, .init)
 }
 
 by_keys_change <- function(...) {
@@ -994,7 +1036,7 @@ by_keys_change <- function(...) {
   if (!length(keys)) {
     rlang::abort("Give at least one BY variable.", class = "sasonr_error")
   }
-  keys <- lapply(keys, val_arg, arg = "...", fn = "sas_by_first")
+  keys <- lapply(keys, val_arg, arg = "...", fn = "sas_first")
   if (length(unique(lengths(keys))) != 1L) {
     rlang::abort("The BY variables must have one length.", class = "sasonr_error")
   }
@@ -1014,8 +1056,12 @@ by_keys_change <- function(...) {
 #'
 #' In a SAS program LAG keeps one queue per call, which moves only when the
 #' call runs: `if c then y = lag(x);` is not `lag()` of the rows where `c` is
-#' true. These functions are the unconditional calls, over all rows; the
-#' DATA steps of [sas_run()] keep the queue of each call themselves.
+#' true. Without `.when` these functions are the unconditional calls, over
+#' all rows. With `.when` they are a call that runs only on the rows where
+#' `.when` is `TRUE`: the queue takes the values of those rows only, and the
+#' result on such a row is the value of the `n`-th earlier row where the call
+#' ran (or missing). On the other rows the result is `x` itself; use it only
+#' on the rows where the call runs.
 #'
 #' A character `NA` in `x` counts as the blank value `" "` (sasonr has no
 #' character missing value apart from blank). A logical `NA` fails loud for
@@ -1026,7 +1072,9 @@ by_keys_change <- function(...) {
 #' @param n The lag: a whole number from 1 (LAG, LAG1) up.
 #' @param length For character values: their length in bytes. The first
 #'   `n` results are blanks of this length (one blank when `NULL`).
-#' @return A vector of the type of `x`, as long as `x`.
+#' @param .when `NULL` (the call runs on every row) or a logical vector, one
+#'   value per row: the rows where the call runs (only `TRUE` counts).
+#' @return A vector of the type of `x`, as long as `x` (or as `.when`).
 #' @family SAS operators and values
 #' @examples
 #' sas_fn_lag(c(1, 2, 3))
@@ -1037,8 +1085,15 @@ by_keys_change <- function(...) {
 #' # "   " "abc"
 #' sas_fn_dif(c(1, 4, 9, NA, 25))
 #' # NA 3 5 NA NA
+#' # if x > 1 then y = lag(x);  (y is used only where x > 1)
+#' x <- c(1, 2, 0, 3)
+#' sas_fn_lag(x, .when = x > 1)
+#' # 1 NA 0 2
 #' @export
-sas_fn_lag <- function(x, n = 1L, length = NULL) {
+sas_fn_lag <- function(x, n = 1L, length = NULL, .when = NULL) {
+  if (!is.null(.when)) {
+    return(lag_on(x, lag_n_arg(n, "sas_fn_lag"), .when, length))
+  }
   x <- val_arg(x, "x", "sas_fn_lag")
   n <- lag_n_arg(n, "sas_fn_lag")
   dplyr::lag(x, n, default = lag_start(x, length))
@@ -1055,26 +1110,18 @@ lag_start <- function(x, length = NULL) {
 
 #' @rdname sas_fn_lag
 #' @export
-sas_fn_dif <- function(x, n = 1L) {
+sas_fn_dif <- function(x, n = 1L, .when = NULL) {
+  if (!is.null(.when)) {
+    return(dif_on(x, lag_n_arg(n, "sas_fn_dif"), .when))
+  }
   x <- num_arg(x, "x", "sas_fn_dif")
   n <- lag_n_arg(n, "sas_fn_dif")
   dif_value(x, dplyr::lag(x, n, default = NA_real_))
 }
 
-#' LAG and DIF under a condition, for vectorised code
-#'
-#' A LAG or DIF call inside IF runs on the rows where its condition holds; its
-#' queue takes the values of those rows only. The result on such a row is the
-#' value of the `n`-th earlier row where the call ran (or missing); on the
-#' other rows it is `x` itself, which the generated code does not use.
-#' @param x The argument values, one per row.
-#' @param n The lag.
-#' @param run The rows where the call runs (logical, `TRUE` only counts).
-#' @param length For character values: their length (the queue starts with
-#'   blanks of this length).
-#' @export
-#' @keywords internal
-sas_rt_lag_on <- function(x, n, run, length = NULL) {
+# LAG and DIF under a condition (`.when =` of sas_fn_lag()/sas_fn_dif()): the
+# queue moves on the rows where `run` is TRUE; the other rows keep `x`.
+lag_on <- function(x, n, run, length = NULL) {
   x <- val_arg(x, "x", "sas_fn_lag")
   x <- on_rows(x, run)
   on <- which(rep_len(run %in% TRUE, length(x)))
@@ -1084,9 +1131,7 @@ sas_rt_lag_on <- function(x, n, run, length = NULL) {
   x
 }
 
-#' @rdname sas_rt_lag_on
-#' @export
-sas_rt_dif_on <- function(x, n, run) {
+dif_on <- function(x, n, run) {
   x <- num_arg(x, "x", "sas_fn_dif")
   x <- on_rows(x, run)
   on <- which(rep_len(run %in% TRUE, length(x)))

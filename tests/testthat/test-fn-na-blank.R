@@ -284,8 +284,8 @@ na_blank_value_calls <- list(
   list("sas_concat", list("a", "b"), 2L),
   list("sas_max_op", list("a", "b"), 1L),
   list("sas_min_op", list("a", "b"), 2L),
-  list("sas_by_first", list(c("a", "b", "b")), 1L),
-  list("sas_by_last", list(c("a", "b", "b")), 1L),
+  list("sas_first", list(c("a", "b", "b")), 1L),
+  list("sas_last", list(c("a", "b", "b")), 1L),
   list("sas_as_char", list("ab", 3), 1L),
   list("sas_as_char", list("ab", c(1, 3)), 1L)
 )

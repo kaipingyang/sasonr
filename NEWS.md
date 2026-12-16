@@ -38,6 +38,31 @@
   as `sas_means_output()` and `sas_means_options()`; translated PROC SUMMARY
   steps use them.
 
+* Breaking: `sas_by_first()` and `sas_by_last()` are renamed to
+  `sas_first()` and `sas_last()` (the SAS variables FIRST. and LAST.). The
+  old names are removed; replace them in your code, or translate the SAS
+  program again.
+
+* Breaking: run-time helpers of translated code move to public functions.
+  A conditional LAG or DIF call is now `sas_fn_lag(x, n, .when = cond)` and
+  `sas_fn_dif(x, n, .when = cond)` (was `sas_rt_lag_on()` and
+  `sas_rt_dif_on()`); a RETAIN variable set under conditions is now
+  `sas_retain(values, .when =, .init =)` (was `sas_rt_carry()`). The values
+  are the same. Scripts that call the old names must be translated again.
+
+* Breaking: the run-time helpers of earlier versions are removed: the
+  forwarders `sas_rt_eq()`, `sas_rt_ne()`, `sas_rt_lt()`, `sas_rt_le()`,
+  `sas_rt_gt()`, `sas_rt_ge()`, `sas_rt_cmp_trunc()`, `sas_rt_in()`,
+  `sas_rt_between()`, `sas_rt_true()`, `sas_rt_not()`, `sas_rt_and()`,
+  `sas_rt_or()`, `sas_rt_concat()`, `sas_rt_max_op()`, `sas_rt_min_op()`,
+  `sas_rt_first()`, `sas_rt_last()`, `sas_rt_lag_vec()`, `sas_rt_char()`,
+  `sas_rt_rtrim()`, and the stubs `sas_rt_iter_run()`, `sas_rt_iter_done()`,
+  `sas_rt_iter_read()`, `sas_rt_rows()`, `sas_rt_read_row()`,
+  `sas_rt_merge_read()`, `sas_rt_delete()` and `sas_rt_return()`. Use the
+  public functions they forwarded to (`sas_eq()`, `sas_true()`,
+  `sas_first()`, `sas_fn_lag()`, `sas_as_char()` ...), or translate the SAS
+  program again.
+
 * New step verbs for the ODS statements of a script: `sas_ods_open()`
   (`ods listing;`, `ods html file=...;`, `ods rtf file=...;`),
   `sas_ods_close()` (`ods html close;`, `ods _all_ close;`),

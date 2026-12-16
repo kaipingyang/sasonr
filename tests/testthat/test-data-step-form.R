@@ -701,7 +701,7 @@ test_that("DOW: the variables the function does not compute come from the last r
     sas_data_step(s, data = "want", set = "have", by = grp, dow = TRUE, \(df) {
       df |>
         dplyr::summarise(total = sas_rt_sum_acc(val), .by = grp) |>
-        sas_symputx(lastval = val, .when = sas_rt_true(total)) |>
+        sas_symputx(lastval = val, .when = sas_true(total)) |>
         sas_data_output("want") |>
         sas_step()
     })

@@ -3244,13 +3244,10 @@ sas_rt_snap_rows <- function(snap, k = 1L) {
   out
 }
 
-#' Forward fill for a retained variable (vectorised carry-forward)
-#'
-#' Row r takes the value of the last assignment k whose flag `sets[[k]]` is
-#' true on that row, otherwise the result of row r - 1 (or `init`).
-#' @export
-#' @keywords internal
-sas_rt_carry <- function(values, sets, init) {
+# Forward fill for a retained variable, the kernel of sas_retain(): row r
+# takes the value of the last assignment k whose flag `sets[[k]]` is true on
+# that row, otherwise the result of row r - 1 (or `init`).
+retain_fill <- function(values, sets, init) {
   n <- length(sets[[1]])
   src <- integer(n)
   for (k in seq_along(sets)) {
