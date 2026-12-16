@@ -5,6 +5,7 @@ sas_wording_allowed <- data.frame(
   text = c(
     "(SAS line ",
     "SAS line ",
+    "# SAS line",
     "as a SAS-supplied format",
     "Option value for SAS option LINESIZE",
     "the SAS 9.4 inventory",
@@ -20,6 +21,7 @@ sas_wording_allowed <- data.frame(
   reason = c(
     "the line of the user's SAS program (messages, generated-code headers)",
     "the line of the user's SAS program (comment naming a macro call in a script)",
+    "the lines of the user's SAS program (comment above a step in a script without log)",
     "the built-in formats of the SAS language, named in ERROR 48-59 of the program",
     "a system option of the SAS language, named in ERROR 18-12 of the program",
     "SAS 9.4 as the language version",
