@@ -127,3 +127,47 @@ test_that("nested IF-THEN DO blocks translate in about linear time", {
     10
   )
 })
+
+# A DATA step of many assignments (a macro %DO loop or a long macro body):
+# its mutate() is split into calls of at most cg_mutate_max columns, its
+# select() names the columns in one character vector, and the
+# stored lengths and display names are looked up once per data set.
+wide_step <- function(n) {
+  paste(
+    c(
+      "%macro m;",
+      "data a;",
+      "  length s 4;",
+      "  %do i = 1 %to &n;",
+      "    X&i = &i;",
+      "  %end;",
+      "  y = x1 + x&n;",
+      "  s = 1/3;",
+      "run;",
+      "%mend m;",
+      paste0("%let n = ", n, ";"),
+      "%m"
+    ),
+    collapse = "\n"
+  )
+}
+
+test_that("a step of more assignments than one mutate() holds keeps its columns", {
+  n <- cg_mutate_max + 20L
+  r <- sas_run(wide_step(n))
+  a <- r$work$a
+  expect_identical(names(a), c("s", paste0("X", seq_len(n)), "y"))
+  expect_identical(unname(unlist(a[1, paste0("X", seq_len(n))])), as.numeric(seq_len(n)))
+  expect_identical(a$y, 1 + n)
+  expect_identical(a$s, sas_num_store(1 / 3, 4L))
+  code <- format(sas_script(sas_translate(wide_step(n))))
+  expect_length(grep("dplyr::mutate(", code, fixed = TRUE), 2L)
+  expect_length(grep("dplyr::all_of(", code, fixed = TRUE), 1L)
+})
+
+test_that("a step of many assignments runs in about linear time", {
+  skip_if_not_perf()
+  t <- function(n) min(replicate(2, system.time(sas_run(wide_step(n)))[["elapsed"]]))
+  t(50)
+  expect_lt(t(2000) / max(t(500), 0.05), 6)
+})

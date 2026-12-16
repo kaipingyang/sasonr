@@ -220,15 +220,9 @@ ds_form_translate <- function(an, step, cx, header) {
   stages <- ds_form_masks(stages)
   x <- cgi(quote(df))
   for (s in ds_form_merge_mutates(stages)) {
-    x <- cgi_pipe(
-      x,
-      switch(
-        s$kind,
-        mutate = rlang::call2(quote(dplyr::mutate), !!!s$code),
-        filter = rlang::call2(quote(dplyr::filter), s$code),
-        raw = s$code
-      )
-    )
+    for (st in stage_calls(s)) {
+      x <- cgi_pipe(x, st)
+    }
   }
   disp <- cgi_disp(x)
   fn <- cg_fn(alist(df = ), rlang::call2("{", cg_lang(disp)))

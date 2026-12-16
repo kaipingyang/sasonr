@@ -1741,16 +1741,39 @@ render_pipeline <- function(target, src, stages) {
   })
   x <- src
   for (s in merged) {
-    st <- switch(
-      s$kind,
-      mutate = rlang::call2(quote(dplyr::mutate), !!!s$code),
-      filter = rlang::call2(quote(dplyr::filter), s$code),
-      raw = s$code
-    )
-    x <- cgi_pipe(x, st)
+    for (st in stage_calls(s)) {
+      x <- cgi_pipe(x, st)
+    }
   }
   cgi_assign(target, x)
 }
+
+# The calls of a pipeline stage.  A mutate of more than `cg_mutate_max`
+# columns becomes consecutive mutate() calls of at most that many (the same
+# columns in the same order: each sees the columns of the calls before it):
+# dplyr::mutate() copies its list of new columns per column, so one call of
+# n columns took time n^2 (4000 assignments in one step).  A select of more
+# columns names them in one character vector (select_lang()).
+stage_calls <- function(s) {
+  switch(
+    s$kind,
+    mutate = {
+      code <- s$code
+      n <- length(code)
+      if (n <= cg_mutate_max) {
+        list(rlang::call2(quote(dplyr::mutate), !!!code))
+      } else {
+        lapply(
+          split(seq_len(n), ceiling(seq_len(n) / cg_mutate_max)),
+          function(ks) rlang::call2(quote(dplyr::mutate), !!!code[ks])
+        )
+      }
+    },
+    filter = list(rlang::call2(quote(dplyr::filter), s$code)),
+    raw = list(s$code)
+  )
+}
+cg_mutate_max <- 500L
 
 # L1 / L2: vectorised pipeline -------------------------------------------
 
@@ -2108,6 +2131,18 @@ vec_put_item <- function(cx) {
 }
 
 select_lang <- function(o) {
+  if (length(o$vars) > cg_mutate_max) {
+    # one character vector: tidyselect joins the selection argument by
+    # argument (time n^2 in the number of columns)
+    cols <- o$vars
+    if (any(o$vars != o$out_names)) {
+      names(cols) <- ifelse(o$vars == o$out_names, "", o$out_names)
+    }
+    return(cg_call(
+      "dplyr::select",
+      list(cg_call("dplyr::all_of", list(rlang::call2("c", !!!cols))))
+    ))
+  }
   cols <- rlang::syms(o$vars)
   if (any(o$vars != o$out_names)) {
     names(cols) <- ifelse(o$vars == o$out_names, "", o$out_names)
@@ -2247,7 +2282,7 @@ gen_vec_carry <- function(i, cx) {
       rlang::call2("sas_true", gen_lang(sc_cond(set$cond), cx))
     }
     cx$inexact <- !is.null(set$cond)
-    val <- coerce_var_lang(gen_lang(set$value, cx), v, an)
+    val <- coerce_var_lang(gen_lang(set$value, cx), v, cx)
     cx$inexact <- FALSE
     add_stage(cx, "mutate", stats::setNames(list(val, cond), c(cv[k], cs[k])))
     if (i == plan$last) {
@@ -2451,7 +2486,7 @@ gen_vec_stmt <- function(s, guard, cx) {
           cx,
           "mutate",
           guarded_assign_item(v, guard, cx, function() {
-            coerce_var_lang(gen_lang(s$value, cx), v, an)
+            coerce_var_lang(gen_lang(s$value, cx), v, cx)
           })
         )
       }
@@ -2651,7 +2686,7 @@ gen_vec_if <- function(s, guard, cx) {
   ) {
     v <- targets
     item <- masked_chain_item(v, ch$conds, ch$vals, ch$default, guard, cx, function(a) {
-      coerce_var_lang(gen_lang(a$value, cx), v, an)
+      coerce_var_lang(gen_lang(a$value, cx), v, cx)
     })
     if (!is.null(item)) {
       add_stage(cx, "mutate", item)
@@ -2666,11 +2701,11 @@ gen_vec_if <- function(s, guard, cx) {
       rlang::call2("sas_true", gen_lang(sc_cond(ch$conds[[k]]), cx))
     })
     cx$inexact <- TRUE
-    vals <- lapply(ch$vals, function(a) coerce_var_lang(gen_lang(a$value, cx), v, an))
+    vals <- lapply(ch$vals, function(a) coerce_var_lang(gen_lang(a$value, cx), v, cx))
     default <- if (is.null(ch$default)) {
       NULL
     } else {
-      coerce_var_lang(gen_lang(ch$default$value, cx), v, an)
+      coerce_var_lang(gen_lang(ch$default$value, cx), v, cx)
     }
     if (length(conds) == 1 && is.null(default)) {
       add_stage(cx, "mutate", assign_item(v, vals[[1]], and_guard(guard, conds[[1]])))
@@ -2768,7 +2803,7 @@ block_frame_item <- function(s, guard, cx) {
       next
     }
     vals <- lapply(b, function(x) {
-      mask_rows_lang(coerce_var_lang(gen_lang(x$value, cx), x$target$name, an), cx)
+      mask_rows_lang(coerce_var_lang(gen_lang(x$value, cx), x$target$name, cx), cx)
     })
     if (any(vapply(vals, is.null, logical(1)))) {
       return(NULL)
@@ -2974,7 +3009,7 @@ gen_vec_select <- function(s, guard, cx) {
         s$otherwise,
         guard,
         cx,
-        function(a) coerce_var_lang(gen_lang(a$value, cx), v, an),
+        function(a) coerce_var_lang(gen_lang(a$value, cx), v, cx),
         select = TRUE,
         sel_form = if (!is.null(sel)) list(sel = sel, cache = wc)
       )
@@ -2984,8 +3019,8 @@ gen_vec_select <- function(s, guard, cx) {
       }
     }
     conds <- lapply(s$whens, when_cond_lang, sel = sel, cx = cx)
-    vals <- lapply(s$whens, function(w) coerce_var_lang(gen_lang(w$body$value, cx), v, an))
-    default <- coerce_var_lang(gen_lang(s$otherwise$value, cx), v, an)
+    vals <- lapply(s$whens, function(w) coerce_var_lang(gen_lang(w$body$value, cx), v, cx))
+    default <- coerce_var_lang(gen_lang(s$otherwise$value, cx), v, cx)
     add_stage(cx, "mutate", case_when_item(v, conds, vals, default, guard))
     return(invisible())
   }
@@ -3430,9 +3465,31 @@ err_sync <- function() quote(sas_rt_err_sync(pdv))
 coerce_lang <- function(x, type, len) {
   if (type == "char") rlang::call2("sas_as_char", x, as.integer(len)) else x
 }
-coerce_var_lang <- function(x, name, an) {
-  inf <- an$info[[name]]
+coerce_var_lang <- function(x, name, cx) {
+  inf <- cx_info(cx, name)
   coerce_lang(x, inf$type, inf$len)
+}
+
+# `cx$an$info[[name]]` through an index built once per code generation (the
+# list lookup scans the names: once per assignment it took time n^2 in the
+# number of variables).  The analysis is not changed while code is generated.
+cx_info <- function(cx, name) {
+  if (!is.character(name) || length(name) != 1L || is.na(name) || !nzchar(name)) {
+    return(cx$an$info[[name]])
+  }
+  ix <- cx$info_ix
+  if (is.null(ix)) {
+    info <- cx$an$info
+    ix <- new.env(hash = TRUE, parent = emptyenv(), size = max(29L, length(info)))
+    nm <- names(info)
+    # the first of a repeated name, as `[[` gives
+    keep <- which(!is.na(nm) & nzchar(nm) & !duplicated(nm))
+    for (k in keep) {
+      assign(nm[[k]], info[[k]], envir = ix)
+    }
+    cx$info_ix <- ix
+  }
+  ix[[name]]
 }
 
 gen_row_block <- function(stmts, cx) {
@@ -3684,7 +3741,7 @@ gen_row_stmt1 <- function(s, cx) {
     assign = {
       if (s$target$node == "var") {
         v <- s$target$name
-        list(assign_lang(var_lang(v, cx), coerce_var_lang(g(s$value), v, an)))
+        list(assign_lang(var_lang(v, cx), coerce_var_lang(g(s$value), v, cx)))
       } else {
         arr <- an$arrays[[s$target$name]]
         if (is.null(arr$elem_lens)) {
@@ -3927,7 +3984,7 @@ gen_row_do <- function(s, cx) {
       "for",
       tmp("v"),
       cg_call("list", lapply(s$values, g)),
-      brace(c(list(assign_lang(ref, coerce_var_lang(tmp("v"), s$var, cx$an))), body))
+      brace(c(list(assign_lang(ref, coerce_var_lang(tmp("v"), s$var, cx))), body))
     )))
   }
   wu <- s$while_until

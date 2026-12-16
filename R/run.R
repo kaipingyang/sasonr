@@ -1942,12 +1942,14 @@ engine_store_numlen <- function(eng, outputs) {
     if (is.null(m) || is.null(d)) {
       next
     }
-    short <- names(m$len)[vapply(
-      names(m$len),
-      function(v) {
-        identical(m$type[[v]], "num") &&
-          isTRUE(m$len[[v]] < 8L)
-      },
+    # types and lengths looked up by name once (`m$type[[v]]` per variable
+    # scanned the list: time n^2 in the number of variables)
+    lv <- names(m$len)
+    ty <- m$type[lv]
+    ln <- m$len[lv]
+    short <- lv[vapply(
+      seq_along(lv),
+      function(i) identical(ty[[i]], "num") && isTRUE(ln[[i]] < 8L),
       logical(1)
     )]
     short <- intersect(short, names(d))
@@ -2970,10 +2972,13 @@ work_disp_names <- function(vars, m, member) {
       class = "sasonr_internal_error"
     )
   }
+  # looked up by name once (`m$disp[[v]]` per variable scanned the list)
+  disp <- if (length(vars)) m$disp[vars] else list()
   vapply(
-    vars,
-    function(v) {
-      d <- m$disp[[v]]
+    seq_along(vars),
+    function(i) {
+      v <- vars[[i]]
+      d <- disp[[i]]
       if (is.null(d) || !identical(tolower(d), v)) {
         rlang::abort(
           paste0("variable ", v, " of WORK.", toupper(member), " has no display name"),
