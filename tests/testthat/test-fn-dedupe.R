@@ -52,56 +52,56 @@ test_that("long calls with few distinct rows give the result of the call on all 
   encs <- sample(enc, n, TRUE)
   s <- sas_session()
   for (sess in list(NULL, s)) {
-    expect_dd_same(function() sas_f_put(num, "date9."), sess)
-    expect_dd_same(function() sas_f_put(num, "best12."), sess)
-    expect_dd_same(function() sas_f_putn(num, fmts), sess)
-    expect_dd_same(function() sas_f_year(num), sess)
-    expect_dd_same(function() sas_f_intnx("month", num, k, "e"), sess)
-    expect_dd_same(function() sas_f_intck("week", num, num + 9), sess)
-    expect_dd_same(function() sas_f_sum(num, 1, k), sess)
-    expect_dd_same(function() sas_f_round(num, 0.1), sess)
-    expect_dd_same(function() sas_f_upcase(chr), sess)
-    expect_dd_same(function() sas_f_substr(chr, 2, 2), sess)
-    expect_dd_same(function() sas_f_catx("-", chr, k), sess)
-    expect_dd_same(function() sas_f_scan(chr, 1), sess)
+    expect_dd_same(function() sas_fn_put(num, "date9."), sess)
+    expect_dd_same(function() sas_fn_put(num, "best12."), sess)
+    expect_dd_same(function() sas_fn_putn(num, fmts), sess)
+    expect_dd_same(function() sas_fn_year(num), sess)
+    expect_dd_same(function() sas_fn_intnx("month", num, k, "e"), sess)
+    expect_dd_same(function() sas_fn_intck("week", num, num + 9), sess)
+    expect_dd_same(function() sas_fn_sum(num, 1, k), sess)
+    expect_dd_same(function() sas_fn_round(num, 0.1), sess)
+    expect_dd_same(function() sas_fn_upcase(chr), sess)
+    expect_dd_same(function() sas_fn_substr(chr, 2, 2), sess)
+    expect_dd_same(function() sas_fn_catx("-", chr, k), sess)
+    expect_dd_same(function() sas_fn_scan(chr, 1), sess)
     expect_dd_same(
-      function() sas_f_input(dtxt, "date9."),
+      function() sas_fn_input(dtxt, "date9."),
       sess
     )
-    expect_dd_same(function() sas_f_ordinal(2, num, k, 1), sess)
-    expect_dd_same(function() sas_f_length(encs), sess)
+    expect_dd_same(function() sas_fn_ordinal(2, num, k, 1), sess)
+    expect_dd_same(function() sas_fn_length(encs), sess)
   }
   # the bits of a number decide: -0 and 0, special missing values stay apart
   x <- rep(c(-0, 0, sas_missing(".A"), sas_missing(".B"), NA), length.out = n)
-  expect_dd_same(function() sas_f_coalesce(x, x))
+  expect_dd_same(function() sas_fn_coalesce(x, x))
   # encodings of the same text stay apart
   y <- rep(enc, length.out = n)
-  r <- expect_dd_same(function() sas_f_left(y))
-  expect_identical(r$value, sas_f_left(y[1:2])[rep_len(1:2, n)])
+  r <- expect_dd_same(function() sas_fn_left(y))
+  expect_identical(r$value, sas_fn_left(y[1:2])[rep_len(1:2, n)])
 })
 
 test_that("a call with data errors runs on all rows", {
   n <- 3000
   x <- rep(c(-1, 4, 9, NA), length.out = n)
   s <- sas_session()
-  r <- expect_dd_same(function() sas_f_sqrt(x), s)
+  r <- expect_dd_same(function() sas_fn_sqrt(x), s)
   expect_true(r$rt$err)
   expect_true(length(r$rt$notes) >= 1L)
-  r <- expect_dd_same(function() sas_f_sqrt(x))
+  r <- expect_dd_same(function() sas_fn_sqrt(x))
   expect_true(length(r$warnings) > 0)
   bad <- rep(c("01JAN2020", "x"), length.out = n)
-  expect_dd_same(function() sas_f_input(bad, "date9."), s)
-  expect_dd_same(function() sas_f_intnx("foo", x, 1), s)
+  expect_dd_same(function() sas_fn_input(bad, "date9."), s)
+  expect_dd_same(function() sas_fn_intnx("foo", x, 1), s)
   # translated code: sas_rt_fcall() with the wrapper
-  expect_dd_same(function() sas_rt_fcall("sqrt", sas_f_sqrt, x, .at = c(3L, 7L)), s)
-  expect_dd_same(function() sas_rt_fcall("mod", sas_f_mod, x, 0, .at = c(3L, 7L)), s)
+  expect_dd_same(function() sas_rt_fcall("sqrt", sas_fn_sqrt, x, .at = c(3L, 7L)), s)
+  expect_dd_same(function() sas_rt_fcall("mod", sas_fn_mod, x, 0, .at = c(3L, 7L)), s)
   r <- expect_dd_same(
-    function() sas_rt_fcall("mod", sas_f_mod, rep(c(7, 8), n / 2), 3, .at = c(3L, 7L)),
+    function() sas_rt_fcall("mod", sas_fn_mod, rep(c(7, 8), n / 2), 3, .at = c(3L, 7L)),
     s
   )
   expect_identical(r$value, rep(c(1, 2), n / 2))
   # a call that fails loud fails the same way
-  expect_dd_same(function() sas_f_upcase(rep(c("a", "\u00e9"), n / 2)), s)
+  expect_dd_same(function() sas_fn_upcase(rep(c("a", "\u00e9"), n / 2)), s)
 })
 
 test_that("only pure functions of long calls with few distinct rows are evaluated so", {
@@ -118,18 +118,18 @@ test_that("only pure functions of long calls with few distinct rows are evaluate
     envir = fn_layer_impl
   )
   x <- rep(c("a", "b", "c", "d"), length.out = n)
-  expect_identical(sas_f_upcase(x), toupper(x))
+  expect_identical(sas_fn_upcase(x), toupper(x))
   expect_identical(seen, 4L)
   seen <- integer()
-  sas_f_upcase(x[1:100])
+  sas_fn_upcase(x[1:100])
   expect_identical(seen, 100L)
   # too many distinct rows
   seen <- integer()
-  sas_f_upcase(as.character(seq_len(n)))
+  sas_fn_upcase(as.character(seq_len(n)))
   expect_identical(seen, n)
   # options(sasonr.strict = FALSE): as it is
   seen <- integer()
-  withr::with_options(list(sasonr.strict = FALSE), sas_f_upcase(x))
+  withr::with_options(list(sasonr.strict = FALSE), sas_fn_upcase(x))
   expect_identical(seen, n)
   expect_false("lag" %in% fn_dd_pure)
   expect_false("today" %in% fn_dd_pure)
@@ -142,7 +142,7 @@ test_that("the distinct rows are found in linear time", {
     x <- rep(c(21900, 22000, 22100), length.out = n)
     system.time(
       for (i in 1:5) {
-        sas_f_year(x)
+        sas_fn_year(x)
       }
     )[["elapsed"]]
   }
@@ -158,7 +158,7 @@ test_that("text marked bytes leaves the call as it is", {
   b <- rep(c("abc", "d\xc3\xa9"), 2000)
   Encoding(b) <- "bytes"
   x <- c(b, rep("xé", 4000))
-  r <- expect_dd_same(function() sas_f_length(x))
+  r <- expect_dd_same(function() sas_fn_length(x))
   expect_length(r$value, 8000L)
   # the NOTE texts of many rows (note_invalid_rows()) too
   wrap <- function(v) paste0("<", v, ">")

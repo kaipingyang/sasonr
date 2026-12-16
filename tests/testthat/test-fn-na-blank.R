@@ -1,5 +1,5 @@
 # A character NA given to the function layer is the blank value: SAS has no
-# character missing value apart from blank, so sas_f_*(NA_character_) gives
+# character missing value apart from blank, so sas_fn_*(NA_character_) gives
 # the result of a blank argument (R/zzz_fn_layer.R, fn_layer_na_any()).
 
 # One call per character argument of every function with one: the function,
@@ -162,10 +162,10 @@ na_blank_calls <- list(
   list("yrdif", list(0, 400, "ACT/360"), 3L)
 )
 
-# The result of sas_f_<fn>() with argument `k` of `args` replaced by `v`: the
+# The result of sas_fn_<fn>() with argument `k` of `args` replaced by `v`: the
 # value (or the class of the error) and the NOTEs of its data errors.
 na_blank_run <- function(fn, args, k, v) {
-  f <- getExportedValue("sasonr", paste0("sas_f_", fn))
+  f <- getExportedValue("sasonr", paste0("sas_fn_", fn))
   args[[k]] <- v
   notes <- character()
   val <- tryCatch(
@@ -238,28 +238,28 @@ test_that("a character NA argument gives the result of an empty string, trailing
 })
 
 test_that("the documented examples of a character NA argument", {
-  expect_identical(sas_f_cats(c("a", NA), "b"), c("ab", "b"))
-  expect_identical(sas_f_upcase(NA_character_), " ")
-  expect_identical(sas_f_upcase(c("a", NA)), c("A", " "))
-  expect_identical(sas_f_length(NA_character_), 1)
-  expect_identical(sas_f_lengthn(NA_character_), 0)
-  expect_identical(sas_f_missing(NA_character_), 1)
-  expect_identical(sas_f_index(NA_character_, "a"), 0)
-  expect_identical(sas_f_index("a b", NA_character_), 2)
-  expect_identical(sas_f_coalescec(NA_character_, "b"), "b")
-  expect_identical(sas_f_put(NA_character_, "$3."), "   ")
-  expect_identical(sas_f_input(NA_character_, "8."), NA_real_)
+  expect_identical(sas_fn_cats(c("a", NA), "b"), c("ab", "b"))
+  expect_identical(sas_fn_upcase(NA_character_), " ")
+  expect_identical(sas_fn_upcase(c("a", NA)), c("A", " "))
+  expect_identical(sas_fn_length(NA_character_), 1)
+  expect_identical(sas_fn_lengthn(NA_character_), 0)
+  expect_identical(sas_fn_missing(NA_character_), 1)
+  expect_identical(sas_fn_index(NA_character_, "a"), 0)
+  expect_identical(sas_fn_index("a b", NA_character_), 2)
+  expect_identical(sas_fn_coalescec(NA_character_, "b"), "b")
+  expect_identical(sas_fn_put(NA_character_, "$3."), "   ")
+  expect_identical(sas_fn_input(NA_character_, "8."), NA_real_)
   # a numeric NA stays the numeric missing value
-  expect_identical(sas_f_missing(NA_real_), 1)
-  expect_identical(sas_f_cats(NA_real_, "b"), ".b")
+  expect_identical(sas_fn_missing(NA_real_), 1)
+  expect_identical(sas_fn_cats(NA_real_, "b"), ".b")
 })
 
 test_that("character NA through sas_rt_fcall() and inside a submission", {
   expect_identical(
-    sas_rt_fcall("notalnum", sas_f_notalnum, c("a", NA_character_)),
-    sas_rt_fcall("notalnum", sas_f_notalnum, c("a", " "))
+    sas_rt_fcall("notalnum", sas_fn_notalnum, c("a", NA_character_)),
+    sas_rt_fcall("notalnum", sas_fn_notalnum, c("a", " "))
   )
-  expect_identical(sas_f_lag(c("a", NA, "b")), sas_f_lag(c("a", " ", "b")))
+  expect_identical(sas_fn_lag(c("a", NA, "b")), sas_fn_lag(c("a", " ", "b")))
   r <- sas_run("data a; length x $3; x = ''; r1 = lengthc(x); r2 = upcase(x); run;")
   expect_identical(r$work$a$r1, 3)
 })
@@ -328,23 +328,23 @@ test_that("a logical NA is read by the type of its argument", {
       expect_identical(got, want, info = info)
     }
   }
-  expect_identical(sas_f_missing(NA), 1)
-  expect_identical(sas_f_cmiss(NA, "a"), 1)
-  expect_identical(sas_f_length(NA), 1)
-  expect_identical(sas_f_index(NA, "a"), 0)
-  expect_identical(sas_f_upcase(c(NA, NA)), c(" ", " "))
-  expect_identical(sas_f_abs(NA), NA_real_)
-  expect_identical(sas_f_substr("abc", 2, NA), suppressWarnings(sas_f_substr("abc", 2, NA_real_)))
-  expect_error(sas_f_cats(NA, "b"), class = "sasonr_unsupported")
-  expect_error(sas_f_lag(c(NA, NA)), class = "sasonr_unsupported")
-  expect_identical(sas_f_dif(c(NA, NA)), c(NA_real_, NA_real_))
-  expect_identical(sas_f_week(NA), sas_f_week(NA_real_))
+  expect_identical(sas_fn_missing(NA), 1)
+  expect_identical(sas_fn_cmiss(NA, "a"), 1)
+  expect_identical(sas_fn_length(NA), 1)
+  expect_identical(sas_fn_index(NA, "a"), 0)
+  expect_identical(sas_fn_upcase(c(NA, NA)), c(" ", " "))
+  expect_identical(sas_fn_abs(NA), NA_real_)
+  expect_identical(sas_fn_substr("abc", 2, NA), suppressWarnings(sas_fn_substr("abc", 2, NA_real_)))
+  expect_error(sas_fn_cats(NA, "b"), class = "sasonr_unsupported")
+  expect_error(sas_fn_lag(c(NA, NA)), class = "sasonr_unsupported")
+  expect_identical(sas_fn_dif(c(NA, NA)), c(NA_real_, NA_real_))
+  expect_identical(sas_fn_week(NA), sas_fn_week(NA_real_))
   # PUT: the format decides
-  expect_identical(sas_f_put(NA, "$3."), sas_f_put(" ", "$3."))
-  expect_identical(sas_f_put(NA, "8."), sas_f_put(NA_real_, "8."))
-  expect_identical(sas_f_put(c(NA, NA), sas_fmt_text("$char2.")), c("  ", "  "))
+  expect_identical(sas_fn_put(NA, "$3."), sas_fn_put(" ", "$3."))
+  expect_identical(sas_fn_put(NA, "8."), sas_fn_put(NA_real_, "8."))
+  expect_identical(sas_fn_put(c(NA, NA), sas_fmt_text("$char2.")), c("  ", "  "))
   # a logical vector with values and NA in a character argument fails loud
-  expect_error(sas_f_upcase(c(TRUE, NA)), class = "sasonr_unsupported")
+  expect_error(sas_fn_upcase(c(TRUE, NA)), class = "sasonr_unsupported")
   # a character NA in a numeric argument is an error, not a blank
-  expect_error(sas_f_substr("abc", NA_character_), class = "sasonr_error")
+  expect_error(sas_fn_substr("abc", NA_character_), class = "sasonr_error")
 })

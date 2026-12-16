@@ -194,10 +194,10 @@ gen_lang_step <- function(e, cx) {
     "in" = negate_if(rlang::call2("sas_in", g(e$lhs), gen_in_values(e)), e$negate),
     between = negate_if(rlang::call2("sas_between", g(e$lhs), g(e$lo), g(e$hi)), e$negate),
     contains = negate_if(
-      rlang::expr(as.numeric(sas_f_index(!!g(e$lhs), sas_f_trimn(!!g(e$rhs))) > 0)),
+      rlang::expr(as.numeric(sas_fn_index(!!g(e$lhs), sas_fn_trimn(!!g(e$rhs))) > 0)),
       e$negate
     ),
-    is_missing = negate_if(rlang::call2("sas_f_missing", g(e$lhs)), e$negate),
+    is_missing = negate_if(rlang::call2("sas_fn_missing", g(e$lhs)), e$negate),
     call = gen_call(e, cx),
     omitted = quote(NULL),
     abort_unsupported(paste("expression node", e$node), e$line)
@@ -766,7 +766,7 @@ mask_blocked <- function(x) {
       nm %in%
         sc_lag_calls |
         startsWith(nm, "sas_rt_hash") |
-        grepl("^sas_(f|rt)_(ran|rand|streaminit)", nm)
+        grepl("^sas_(fn|rt)_(ran|rand|streaminit)", nm)
     )
   ) {
     return(FALSE)
@@ -787,7 +787,7 @@ mask_blocked_walk <- function(x) {
       h %in%
         sc_lag_calls ||
         startsWith(h, "sas_rt_hash") ||
-        grepl("^sas_(f|rt)_(ran|rand|streaminit)", h)
+        grepl("^sas_(fn|rt)_(ran|rand|streaminit)", h)
     ) {
       return(TRUE)
     }
@@ -816,8 +816,8 @@ sc_cond <- function(e) {
 sc_lag_calls <- c(
   "sas_rt_lag",
   "sas_rt_dif",
-  "sas_f_lag",
-  "sas_f_dif",
+  "sas_fn_lag",
+  "sas_fn_dif",
   "sas_rt_lag_on",
   "sas_rt_dif_on"
 )
@@ -843,7 +843,7 @@ sc_free_calls <- c(
   "sas_true",
   "sas_in",
   "sas_between",
-  "sas_f_missing",
+  "sas_fn_missing",
   "sas_missing",
   "(",
   "!",
@@ -940,7 +940,7 @@ gen_var_info <- function(e, cx) {
       # VVALUE: the formatted value; a numeric one keeps the blanks the
       # format writes before it (BEST12. without a format)
       vvalue = rlang::call2(
-        "sas_f_trimn",
+        "sas_fn_trimn",
         cg_call(
           if (char) "sas_rt_put_value" else "sas_rt_put_fvalue",
           c(
@@ -972,7 +972,7 @@ gen_var_info <- function(e, cx) {
     if (!all(vapply(arr$elems, function(v) identical(an$info[[v]]$type, "char"), NA))) {
       abort_unsupported("VVALUE of an element of a numeric array", e$line)
     }
-    return(rlang::expr(sas_f_trimn(sas_rt_put_value(!!gen_array_lang(a, cx)))))
+    return(rlang::expr(sas_fn_trimn(sas_rt_put_value(!!gen_array_lang(a, cx)))))
   }
   rlang::call2("[", cg_call("c", lapply(arr$elems, info_of)), idx)
 }
@@ -1012,7 +1012,7 @@ gen_call <- function(e, cx) {
   if (e$name %in% c("floor", "int", "ceil") && length(e$args) == 1L && is_yrdif_age(e$args[[1]])) {
     # FLOOR, INT or CEIL of YRDIF(..., 'AGE'): exact on a stand-in with the
     # sign and whole part of the age, whose last bits are not exact
-    # (sas_f_yrdif(.whole = TRUE))
+    # (sas_fn_yrdif(.whole = TRUE))
     e$args[[1]]$age_whole <- TRUE
   }
   if (e$name %in% var_info_fns) {
@@ -1020,13 +1020,13 @@ gen_call <- function(e, cx) {
   }
   if (e$name == "put") {
     return(cg_call(
-      "sas_f_put",
+      "sas_fn_put",
       c(list(g(e$args[[1]]), fmt_lang(e$fmt)), if (!is.null(e$align)) list(align = e$align))
     ))
   }
   if (e$name == "input") {
     return(cg_call(
-      "sas_f_input",
+      "sas_fn_input",
       c(
         list(g(e$args[[1]]), fmt_lang(e$fmt)),
         if (nzchar(e$qq)) list(qq = e$qq),
@@ -1038,7 +1038,7 @@ gen_call <- function(e, cx) {
     # EXIST(member <, type>): the generated DATA step environment carries the
     # WORK library (`work`, see engine_eval()); SASHELP from the store of R/sashelp.R
     a2 <- if (length(e$args) > 1) g(e$args[[2]]) else quote(NULL)
-    return(rlang::call2("sas_f_exist", g(e$args[[1]]), a2, rlang::sym("work")))
+    return(rlang::call2("sas_fn_exist", g(e$args[[1]]), a2, rlang::sym("work")))
   }
   args <- unlist(
     lapply(e$args, function(a) {
@@ -1080,9 +1080,9 @@ gen_call <- function(e, cx) {
       return(rlang::call2("sas_rt_dif_on", x, n, rlang::sym(run)))
     }
     if (e$lag$kind == "lag") {
-      return(cg_call("sas_f_lag", c(list(x, n), len)))
+      return(cg_call("sas_fn_lag", c(list(x, n), len)))
     }
-    return(rlang::call2("sas_f_dif", x, n))
+    return(rlang::call2("sas_fn_dif", x, n))
   }
   args <- chr_arg_gates(e, args, cx)
   if (!is.null(e$age_whole)) {
@@ -1099,7 +1099,7 @@ gen_call <- function(e, cx) {
     return(cg_call(
       "sas_rt_fcall",
       c(
-        list(e$name, rlang::sym(paste0("sas_f_", e$name))),
+        list(e$name, rlang::sym(fn_r_name(e$name))),
         args,
         if (!is.null(e$col)) cg_at(e$line, e$col),
         inexact
@@ -1108,7 +1108,7 @@ gen_call <- function(e, cx) {
   }
   at <- if (cx$mode == "row" && e$name %in% err_fns && !is.null(e$col)) cg_at(e$line, e$col)
   if (!is.null(e$prx_site) && !is.null(e$col)) {
-    # PRXPARSE of a constant pattern: its call site (sas_f_prxparse()), in
+    # PRXPARSE of a constant pattern: its call site (sas_fn_prxparse()), in
     # every mode (an unrolled loop repeats the call of one site)
     at <- list(
       .at = rlang::call2(
@@ -1133,11 +1133,11 @@ gen_call <- function(e, cx) {
     )
     return(rlang::call2(
       "do.call",
-      rlang::sym(paste0("sas_f_", e$name)),
+      rlang::sym(fn_r_name(e$name)),
       if (length(at)) rlang::call2("c", mv, cg_call("list", at)) else rlang::call2("c", mv)
     ))
   }
-  out <- cg_call(paste0("sas_f_", e$name), c(args, at))
+  out <- cg_call(fn_r_name(e$name), c(args, at))
   if (e$name %in% mv_result_fns && !is.null(e$col)) {
     out <- cg_call(
       "sas_rt_mv_res",

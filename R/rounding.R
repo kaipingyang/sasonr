@@ -384,13 +384,13 @@ round_family <- function(x, unit, mode, fname, .at = NULL, note = TRUE) {
 }
 
 #' @export
-sas_f_round <- function(x, unit = 1, .at = NULL) round_family(x, unit, "round", "round", .at)
+sas_fn_round <- function(x, unit = 1, .at = NULL) round_family(x, unit, "round", "round", .at)
 
 #' @export
-sas_f_rounde <- function(x, unit = 1, .at = NULL) round_family(x, unit, "even", "rounde", .at)
+sas_fn_rounde <- function(x, unit = 1, .at = NULL) round_family(x, unit, "even", "rounde", .at)
 
 #' @export
-sas_f_roundz <- function(x, unit = 1, .at = NULL) round_family(x, unit, "zero", "roundz", .at)
+sas_fn_roundz <- function(x, unit = 1, .at = NULL) round_family(x, unit, "zero", "roundz", .at)
 
 # FLOOR with the absolute fuzz; a zero result is +0
 floor_fuzz <- function(x) {
@@ -402,34 +402,34 @@ floor_fuzz <- function(x) {
 }
 
 #' @export
-sas_f_floor <- function(x) floor_fuzz(as.numeric(x))
+sas_fn_floor <- function(x) floor_fuzz(as.numeric(x))
 
 #' @export
-sas_f_ceil <- function(x) -floor_fuzz(-as.numeric(x))
+sas_fn_ceil <- function(x) -floor_fuzz(-as.numeric(x))
 
 #' @export
-sas_f_int <- function(x) {
+sas_fn_int <- function(x) {
   x <- as.numeric(x)
   y <- daz(x)
   ifelse(!is.na(y) & y > 0, floor_fuzz(x), -floor_fuzz(-x))
 }
 
 #' @export
-sas_f_floorz <- function(x) {
+sas_fn_floorz <- function(x) {
   x <- as.numeric(x)
   x[is.na(x)] <- NA_real_ # special missing values give an ordinary missing
   floor(daz(x))
 }
 
 #' @export
-sas_f_ceilz <- function(x) {
+sas_fn_ceilz <- function(x) {
   x <- as.numeric(x)
   x[is.na(x)] <- NA_real_ # special missing values give an ordinary missing
   ceiling(daz(x))
 }
 
 #' @export
-sas_f_intz <- function(x) {
+sas_fn_intz <- function(x) {
   x <- as.numeric(x)
   x[is.na(x)] <- NA_real_ # special missing values give an ordinary missing
   trunc(daz(x))

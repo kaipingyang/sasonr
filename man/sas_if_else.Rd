@@ -85,7 +85,7 @@ its columns. A variable that a branch does not assign keeps its current
 value on the rows of that branch (a new variable is missing). The values
 of one variable must have compatible types.
 
-Unlike \code{\link[=sas_f_ifn]{sas_f_ifn()}} and \code{\link[=sas_f_ifc]{sas_f_ifc()}} (the IFN and IFC functions), which
+Unlike \code{\link[=sas_fn_ifn]{sas_fn_ifn()}} and \code{\link[=sas_fn_ifc]{sas_fn_ifc()}} (the IFN and IFC functions), which
 evaluate all their arguments on every row, and unlike
 \code{\link[dplyr:case_when]{dplyr::case_when()}}, which computes every value on every row and then
 picks one, a value here is computed only for the rows that take it.
@@ -100,7 +100,7 @@ dplyr::mutate(
 # the division runs only on the rows where x is not 0 (no NOTE for 1 / 0)
 dplyr::mutate(
   df,
-  r = sas_if_else(sas_f_missing(x) ~ -1, sas_ne(x, 0) ~ sas_div(1, x), .else = 0)
+  r = sas_if_else(sas_fn_missing(x) ~ -1, sas_ne(x, 0) ~ sas_div(1, x), .else = 0)
 )
 # an IF without ELSE: x keeps its value where the condition is false
 dplyr::mutate(df, x = sas_if_else(sas_gt(x, 5) ~ 5, .else = x))
@@ -120,7 +120,7 @@ Other SAS operators and values:
 \code{\link[=sas_concat]{sas_concat()}},
 \code{\link[=sas_cumsum]{sas_cumsum()}},
 \code{\link[=sas_eq]{sas_eq()}},
-\code{\link[=sas_f_lag]{sas_f_lag()}},
+\code{\link[=sas_fn_lag]{sas_fn_lag()}},
 \code{\link[=sas_in]{sas_in()}},
 \code{\link[=sas_true]{sas_true()}}
 }

@@ -65,8 +65,8 @@ test_that("ROUND: invalid unit, special missing, large magnitudes, fuzz", {
   expect_identical(d$c, 1e15 + 1)
   expect_identical(d$f, 2^53)
   expect_identical(d$g, 123.456)
-  expect_equal(sasonr:::sas_f_round(c(0.285, 8.675, 1.005), 0.01), c(0.29, 8.68, 1.01))
-  expect_identical(sasonr:::sas_f_round(1e300, 1e-300), 1e300)
+  expect_equal(sasonr:::sas_fn_round(c(0.285, 8.675, 1.005), 0.01), c(0.29, 8.68, 1.01))
+  expect_identical(sasonr:::sas_fn_round(1e300, 1e-300), 1e300)
 })
 
 test_that("CATX: numeric items, missing items kept, buffer overflow", {
@@ -211,17 +211,17 @@ test_that("YEAR, MONTH, DAY, QTR, WEEKDAY: 1582, 1960, year 4000 (no 29 February
   y <- c(1582, 1582, 1959, 1960, 3999, 4000, 19950, 20000)
   m <- c(10, 10, 12, 1, 12, 2, 6, 12)
   dd <- c(14, 15, 31, 1, 31, 28, 30, 31)
-  d <- lenient(sas_f_mdy(m, dd, y))
-  expect_identical(lenient(sas_f_year(d)), y)
-  expect_identical(lenient(sas_f_month(d)), m)
-  expect_identical(lenient(sas_f_day(d)), dd)
-  expect_identical(lenient(sas_f_qtr(d)), c(4, 4, 4, 1, 4, 1, 2, 4))
-  expect_identical(lenient(sas_f_weekday(c(0, -1, -0.5, 6, 0.9))), c(6, 5, 5, 5, 6))
-  feb28 <- lenient(sas_f_mdy(2, 28, 4000))
-  expect_identical(lenient(sas_f_mdy(3, 1, 4000)) - feb28, 1)
-  expect_identical(lenient(c(sas_f_month(feb28 + 1), sas_f_day(feb28 + 1))), c(3, 1))
+  d <- lenient(sas_fn_mdy(m, dd, y))
+  expect_identical(lenient(sas_fn_year(d)), y)
+  expect_identical(lenient(sas_fn_month(d)), m)
+  expect_identical(lenient(sas_fn_day(d)), dd)
+  expect_identical(lenient(sas_fn_qtr(d)), c(4, 4, 4, 1, 4, 1, 2, 4))
+  expect_identical(lenient(sas_fn_weekday(c(0, -1, -0.5, 6, 0.9))), c(6, 5, 5, 5, 6))
+  feb28 <- lenient(sas_fn_mdy(2, 28, 4000))
+  expect_identical(lenient(sas_fn_mdy(3, 1, 4000)) - feb28, 1)
+  expect_identical(lenient(c(sas_fn_month(feb28 + 1), sas_fn_day(feb28 + 1))), c(3, 1))
   miss <- c(NA, sas_missing(".A"), sas_missing("._"))
-  for (f in list(sas_f_year, sas_f_month, sas_f_day, sas_f_qtr, sas_f_weekday)) {
+  for (f in list(sas_fn_year, sas_fn_month, sas_fn_day, sas_fn_qtr, sas_fn_weekday)) {
     expect_identical(lenient(f(miss)), rep(NA_real_, 3))
   }
 })

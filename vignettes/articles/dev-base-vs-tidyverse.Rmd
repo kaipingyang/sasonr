@@ -77,7 +77,7 @@ exactly. Adding tidyr would buy little and cost a dependency.
 
 * The planned `idiomatic` output of `sas_translate()`: readable dplyr code for
   people who keep the translation. It does not decide the results; the
-  numerical results still come from `sas_f_*`/`sas_put()`/`sas_input()`.
+  numerical results still come from `sas_fn_*`/`sas_put()`/`sas_input()`.
 * User-facing examples and vignettes.
 
 ## Open questions

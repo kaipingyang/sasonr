@@ -41,7 +41,7 @@ test_that("a vectorised step records the code and line of each statement", {
   expect_identical(lines, c(2L, 3L))
   put_call <- NULL
   find <- function(x) {
-    if (is.call(x) && identical(x[[1]], quote(sas_f_put))) {
+    if (is.call(x) && identical(x[[1]], quote(sas_fn_put))) {
       put_call <<- x
     }
     if (is.call(x) || is.list(x)) {

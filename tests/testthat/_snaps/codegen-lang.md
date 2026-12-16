@@ -32,7 +32,7 @@
           first.g = sas_by_first(g),
           .inc_t = sas_rt_sum_incr(v, 0, first = first.g),
           t = sas_rt_sum_total(collapse::fcumsum(.inc_t, g = sas_rt_runs(first.g))),
-          p = sas_f_lag(v, 1L)
+          p = sas_fn_lag(v, 1L)
         )
       work$b <- .df |> dplyr::select(g, v, t, p)
 

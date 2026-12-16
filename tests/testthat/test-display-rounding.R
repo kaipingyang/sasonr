@@ -10,7 +10,7 @@ hexd <- function(h) {
 }
 
 test_that("0 decimals: half away from zero on fl(|x| * (1 + 2^-52))", {
-  f <- function(x) trimws(sas_f_putn(x, "32."))
+  f <- function(x) trimws(sas_fn_putn(x, "32."))
   expect_equal(f(hexd("4003FFFFFFFFFFFF")), "3") # 2.5 - 1 ulp
   expect_equal(f(hexd("4003FFFFFFFFFFFE")), "2") # 2.5 - 2 ulps
   expect_equal(f(hexd("400BFFFFFFFFFFFE")), "4") # 3.5 - 2 ulps (mantissa 1.75: 2-ulp adjustment)
@@ -18,7 +18,7 @@ test_that("0 decimals: half away from zero on fl(|x| * (1 + 2^-52))", {
 })
 
 test_that("decimals: values 1 to 2 ulps below a half point (t = fl(fl(|x| + h) (1 + 2^-52)))", {
-  f <- function(x, fmt) sas_f_putn(x, fmt)
+  f <- function(x, fmt) sas_fn_putn(x, fmt)
   # 4.75 - 1 ulp is 4.7; 0.049999999999999975 is 0.1
   expect_equal(trimws(f(hexd("4012FFFFFFFFFFFF"), "32.1")), "4.7")
   expect_equal(trimws(f(hexd("3FA9999999999996"), "32.1")), "0.1")
@@ -28,7 +28,7 @@ test_that("decimals: values 1 to 2 ulps below a half point (t = fl(fl(|x| + h) (
 })
 
 test_that("w.d shows at most 15 significant digits (former exact digits)", {
-  f <- function(x, fmt) sas_f_putn(x, fmt)
+  f <- function(x, fmt) sas_fn_putn(x, fmt)
   expect_equal(f(hexd("3FF0147AE147AE13"), "32.30"), "1.004999999999990000000000000000")
   expect_equal(f(hexd("3FF0147AE147AE14"), "32.30"), "1.005000000000000000000000000000") # 1.005
   expect_equal(f(hexd("3FF0147AE147AE12"), "32.16"), "              1.0049999999999900")
@@ -41,14 +41,14 @@ test_that("w.d shows at most 15 significant digits (former exact digits)", {
 })
 
 test_that("BESTw. above 16 columns: the first 15 digits of the display value, truncated", {
-  f <- function(x) trimws(sas_f_putn(x, "BEST32."))
+  f <- function(x) trimws(sas_fn_putn(x, "BEST32."))
   expect_equal(f(hexd("3FF0147AE147AE13")), "1.00499999999999")
   expect_equal(f(hexd("3FF0147AE147AE14")), "1.005")
   expect_equal(f(hexd("4012416C16C16C17")), "4.56388888888888") # truncated
 })
 
 test_that("E notation with 14 digits: truncated up to 0.888 of the 14th digit, fail loud above", {
-  f <- function(x) sas_f_putn(x, "E32.")
+  f <- function(x) sas_fn_putn(x, "E32.")
   expect_equal(f(23082174.53712922), " 2.3082174537129000000000000E+07")
   expect_error(f(pi), class = "sasonr_unsupported")
 })

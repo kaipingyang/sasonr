@@ -64,7 +64,7 @@ Translation of the step
    │   (the same code is shown by sas_translate() and sas_script())
    ▼
 Engine: runs the step's code with the run-time helpers
-   │   (sas_f_*() functions, fixed-length character values, missing values,
+   │   (sas_fn_*() functions, fixed-length character values, missing values,
    │   NOTEs, _ERROR_; a vectorised step that meets a data error is re-run
    │   row by row)
    ▼
@@ -146,11 +146,11 @@ The **engine** runs the code of one step. The code calls two kinds of
 functions:
 
 * **The value layer**: public functions with SAS value semantics and no
-  hidden state. They are the SAS functions (`sas_f_*()`) and the SAS
+  hidden state. They are the SAS functions (`sas_fn_*()`) and the SAS
   operators and value rules: comparisons (`sas_eq()`), logic (`sas_and()`,
   `sas_true()`), arithmetic (`sas_add()`, `sas_div()`), concatenation
   (`sas_concat()`), FIRST./LAST. (`sas_by_first()`), LAG/DIF over a whole
-  vector (`sas_f_lag()`) and the value of a character variable
+  vector (`sas_fn_lag()`) and the value of a character variable
   (`sas_as_char()`). You can call them in your own R code; they give the same
   values there.
 * **Run-time helpers** (`sas_rt_*()`, internal): everything that touches the
@@ -296,14 +296,14 @@ This state does not carry over from one submission to the next:
 
 ### Functions outside a run
 
-Function-layer calls made outside any run (`sas_f_round()` or `sas_div()` in
+Function-layer calls made outside any run (`sas_fn_round()` or `sas_div()` in
 your own code) have no hidden state: there is no default session.
 
 * Their data errors are warnings of class `sasonr_data_error` that carry
   the NOTE.
 * They see no user formats and no filerefs.
 * They use `LINESIZE=132` (or their `.ls` argument).
-* PRXPARSE ids need an explicit session (`sas_f_prxparse(re, session = s)`).
+* PRXPARSE ids need an explicit session (`sas_fn_prxparse(re, session = s)`).
 
 The function, format and procedure-option registries are built once at load
 time and are never changed by a run.
@@ -374,7 +374,7 @@ the SAS line. Silent approximation is treated as a bug.
 ## Why not keyword mapping or regular expressions
 
 A simpler design would tokenise the program and map each keyword to an R
-function. sasonr does map SAS functions to `sas_f_*()` at the end, but the
+function. sasonr does map SAS functions to `sas_fn_*()` at the end, but the
 layers in between are needed because the meaning of SAS code is rarely local
 to one keyword:
 

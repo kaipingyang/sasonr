@@ -28,7 +28,7 @@ test_that("a truth value skips the subnormal scan only for 0/1 operators", {
   y <- c(1, NA, 3)
   expect_identical(sas_true(sas_gt(y, 2)), c(FALSE, FALSE, TRUE))
   expect_identical(sas_and(sas_gt(y, 0), sas_lt(y, 3)), c(1, 0, 0))
-  expect_identical(sas_true(sas_f_missing(y)), c(FALSE, TRUE, FALSE))
+  expect_identical(sas_true(sas_fn_missing(y)), c(FALSE, TRUE, FALSE))
 })
 
 test_that("an ELSE IF chain without effects runs each branch on undecided rows", {

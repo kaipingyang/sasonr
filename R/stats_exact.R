@@ -572,7 +572,7 @@ stats_moments <- function(m, method = c("datastep", "sql", "means"), div = NULL,
   }
   # skewness and kurtosis (VARDEF=DF), DATA step (at most 9 arguments):
   # r = (N - 1) / CSS; SKEWNESS = N A3 / ((N - 1)(N - 2)) with A3 the sum of
-  # fma(z z, z, .) over z = d sqrt(r) (see also sas_f_skewness());
+  # fma(z z, z, .) over z = d sqrt(r) (see also sas_fn_skewness());
   # KURTOSIS = fma(N (N + 1) / ((N - 1)(N - 2)(N - 3)), A4, -3 (N - 1)**2 /
   # ((N - 2)(N - 3))) with A4 the sum of fma(t, t, .) over t = d (d r)
   # (approximate).  Only the DATA step functions use them.

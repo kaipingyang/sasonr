@@ -175,7 +175,7 @@ test_that("a view of WORK reads as a member-by-member copy and keeps its writes"
   expect_identical(work_view_names(w), ls(w, all.names = TRUE))
   # EXIST() in a step that runs on a view sees the members of WORK and the
   # step's own writes
-  expect_identical(sas_f_exist(c("a", "c", "d"), .work = s), c(1, 1, 0))
+  expect_identical(sas_fn_exist(c("a", "c", "d"), .work = s), c(1, 1, 0))
 })
 
 test_that("a view of WORK holds no member of WORK", {

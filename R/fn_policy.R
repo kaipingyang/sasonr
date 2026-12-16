@@ -1105,9 +1105,9 @@ fcall_args <- function(.name, .f, args, .at, .exact, invoke) {
   # no call long enough for its distinct rows, no missing argument to note
   # (fcall_scalar())
   one <- fcall_scalar(args)
-  # `.f` the sas_f_* wrapper: the checker of the function layer on these
+  # `.f` the sas_fn_* wrapper: the checker of the function layer on these
   # values, then the implementation (zzz_fn_layer.R)
-  # the wrapper of a sas_f_* function: character NA is the blank value, a
+  # the wrapper of a sas_fn_* function: character NA is the blank value, a
   # logical NA is read by the type of its argument (fn_layer_na_blank()),
   # before the checks of the layer
   if (
@@ -1198,7 +1198,7 @@ fcall_args <- function(.name, .f, args, .at, .exact, invoke) {
   res <- if (none) {
     rep(blank, n)
   } else {
-    # the implementation of a checked sas_f_* call: the calls it makes to
+    # the implementation of a checked sas_fn_* call: the calls it makes to
     # other functions are not checked again (zzz_fn_layer.R)
     nested <- !is.null(impl) && !isTRUE(.fn_state$fn_layer)
     if (nested) {
@@ -1453,7 +1453,7 @@ fn_layer_na_blank <- function(vals, name, first = 1L, either = NULL) {
         if (identical(type_of(k), "num")) {
           rlang::abort(
             sprintf(
-              "Argument %d of `sas_f_%s()` is a number; a character NA is not one (give NA_real_).",
+              "Argument %d of `sas_fn_%s()` is a number; a character NA is not one (give NA_real_).",
               k,
               name
             ),
@@ -1505,7 +1505,7 @@ fn_layer_na_blank <- function(vals, name, first = 1L, either = NULL) {
 
 # The checks of the function layer (zzz_fn_layer.R) ------------------------------
 #
-# Every sas_f_* call passes them: fn_layer_call() for a call of the wrapper,
+# Every sas_fn_* call passes them: fn_layer_call() for a call of the wrapper,
 # sas_rt_fcall() (fn_layer_unwrap()) when translated code or %SYSFUNC passes
 # the wrapper to it.
 
@@ -1585,7 +1585,7 @@ fn_layer_unwrap <- function(name, f, args) {
 # (LAG passes its values on unchanged.)
 fn_layer_chr_skip <- c(chr_wide_ok_fns, "put", "input", "lag")
 
-# LAG and DIF over a whole vector (sas_f_lag(), sas_f_dif()): not in the
+# LAG and DIF over a whole vector (sas_fn_lag(), sas_fn_dif()): not in the
 # function registry (fn_layer_registry()).
 fn_layer_queue_fns <- c("lag", "dif")
 

@@ -1,5 +1,13 @@
 # sasonr (development version)
 
+* Breaking: the SAS functions are renamed from `sas_f_<name>()` to
+  `sas_fn_<name>()` (for example `sas_f_substr()` is now `sas_fn_substr()`),
+  so they read apart from the formats `sas_fmt_*()`. The run-time helpers of
+  translated PROC SQL code are renamed from `sas_f_sql*()` and
+  `sas_f_cvt_*()` to `sas_rt_sql*()` and `sas_rt_cvt_*()`. The old names are
+  removed. To migrate, replace `sas_f_` with `sas_fn_` in your code, or
+  translate the SAS program again.
+
 * New step verbs for the ODS statements of a script: `sas_ods_open()`
   (`ods listing;`, `ods html file=...;`, `ods rtf file=...;`),
   `sas_ods_close()` (`ods html close;`, `ods _all_ close;`),

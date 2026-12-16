@@ -10,11 +10,11 @@ test_that("every public value function passes the checker of the function layer"
     expect_identical(formals(f), formals(sasonr:::fn_layer_value_impl[[fn]]), info = fn)
   }
   # LAG and DIF are functions of the function layer without a registry entry
-  for (fn in c("sas_f_lag", "sas_f_dif")) {
+  for (fn in c("sas_fn_lag", "sas_fn_dif")) {
     expect_identical(as.character(body(getExportedValue("sasonr", fn))[[3]][[1]]), "fn_layer_call")
   }
   withr::local_options(sasonr.strict = TRUE)
-  expect_identical(sas_f_lag(1:2 + 0), c(NA, 1))
+  expect_identical(sas_fn_lag(1:2 + 0), c(NA, 1))
 })
 
 test_that("comparisons: missing values sort lowest, special missing values by kind", {
@@ -160,21 +160,21 @@ test_that("FIRST. and LAST. flags", {
 })
 
 test_that("LAG and DIF over a whole vector", {
-  expect_identical(sas_f_lag(c(1, 2, 3)), c(NA, 1, 2))
-  expect_identical(sas_f_lag(c(1, 2, 3), 2), c(NA, NA, 1))
-  expect_identical(sas_f_lag(c("a", "b")), c(" ", "a"))
+  expect_identical(sas_fn_lag(c(1, 2, 3)), c(NA, 1, 2))
+  expect_identical(sas_fn_lag(c(1, 2, 3), 2), c(NA, NA, 1))
+  expect_identical(sas_fn_lag(c("a", "b")), c(" ", "a"))
   a <- sas_missing(".A")
   # LAG returns the value as stored, a special missing value included
-  expect_identical(sasonr:::sas_miss_code(sas_f_lag(c(a, 1))[2]), sasonr:::sas_miss_code(a))
-  expect_identical(sas_f_dif(c(1, 4, 9, NA, 25)), c(NA, 3, 5, NA, NA))
-  expect_identical(sas_f_dif(c(1, 4, 9, 16), 2), c(NA, NA, 8, 12))
-  expect_identical(sasonr:::sas_miss_code(sas_f_dif(c(1, a))[2]), 1L)
-  expect_identical(sas_f_lag(numeric()), numeric())
-  expect_error(sas_f_lag(1, 0), class = "sasonr_error")
-  expect_error(sas_f_lag(1, 1.5), class = "sasonr_error")
-  expect_error(sas_f_dif("a"), class = "sasonr_error")
+  expect_identical(sasonr:::sas_miss_code(sas_fn_lag(c(a, 1))[2]), sasonr:::sas_miss_code(a))
+  expect_identical(sas_fn_dif(c(1, 4, 9, NA, 25)), c(NA, 3, 5, NA, NA))
+  expect_identical(sas_fn_dif(c(1, 4, 9, 16), 2), c(NA, NA, 8, 12))
+  expect_identical(sasonr:::sas_miss_code(sas_fn_dif(c(1, a))[2]), 1L)
+  expect_identical(sas_fn_lag(numeric()), numeric())
+  expect_error(sas_fn_lag(1, 0), class = "sasonr_error")
+  expect_error(sas_fn_lag(1, 1.5), class = "sasonr_error")
+  expect_error(sas_fn_dif("a"), class = "sasonr_error")
   # with characters outside ASCII
-  expect_identical(sas_f_lag(c("\u00e9", "b")), c(" ", "\u00e9"))
+  expect_identical(sas_fn_lag(c("\u00e9", "b")), c(" ", "\u00e9"))
 })
 
 test_that("the value of a character variable: cut and padded in bytes, numbers with BEST12.", {
@@ -238,8 +238,8 @@ test_that("translated code calls the public functions", {
   }
   expect_match(code, "colon = TRUE", fixed = TRUE)
   expect_match(code, "sas_by_first(g)", fixed = TRUE)
-  expect_match(code, "sas_f_lag(x, 1L)", fixed = TRUE)
-  expect_match(code, "sas_f_dif(x, 1L)", fixed = TRUE)
+  expect_match(code, "sas_fn_lag(x, 1L)", fixed = TRUE)
+  expect_match(code, "sas_fn_dif(x, 1L)", fixed = TRUE)
   expect_no_match(
     code,
     "sas_rt_(eq|and|not|or|in|concat|max_op|first|lag_vec|cmp_trunc|true|char)\\("

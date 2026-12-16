@@ -15,9 +15,9 @@ test_that("the NAMESPACE exports are exactly the intended API", {
   # the binding of the active session is never exported
   expect_false("sas_rt_active" %in% exp)
   # every SAS function implementation is public; the helpers of translated
-  # PROC SQL code (sas_f_cvt_*, sas_f_sql*) are internal
-  fns <- grep("^sas_f_", ls(asNamespace("sasonr")), value = TRUE)
-  helpers <- paste0("sas_f_", sasonr:::fn_layer_internal)
-  expect_setequal(intersect(fns, name[kind == "public"]), setdiff(fns, helpers))
-  expect_setequal(intersect(fns, name[kind == "internal"]), helpers)
+  # PROC SQL code (sas_rt_cvt_*, sas_rt_sql*) are internal
+  fns <- grep("^sas_fn_", ls(asNamespace("sasonr")), value = TRUE)
+  helpers <- paste0("sas_rt_", sasonr:::fn_layer_internal)
+  expect_setequal(intersect(fns, name[kind == "public"]), fns)
+  expect_true(all(helpers %in% name[kind == "internal"]))
 })

@@ -21,11 +21,11 @@
 # is loaded), the subscribers that have failed (`.hooks_failed`) and the
 # function layer's own re-entry flags (`.fn_state`, zzz_fn_layer.R).  There
 # is no default session: a function-layer call outside any
-# submission (`sas_f_round()` in the user's own code) runs without hidden
+# submission (`sas_fn_round()` in the user's own code) runs without hidden
 # state - its diagnostics go to a throw-away state (rt_diag(), ct_diag()), it
 # sees no user formats and no filerefs (a fileref fails loud), uses the
 # default LINESIZE (or its `.ls` argument), and PRXPARSE ids need an explicit
-# `session =` (sas_f_prxparse()).
+# `session =` (sas_fn_prxparse()).
 #
 # Package-level objects that are *not* run state (built at load time or
 # read-once caches, never written by a run): the registries

@@ -33,7 +33,7 @@
 # (default 64), where it costs less than the search.
 
 # The functions whose values depend on earlier calls in the step.
-rerun_rows_stateful <- "^sas_f_(ran|rand|normal|uniform|prx|call_)"
+rerun_rows_stateful <- "^sas_fn_(ran|rand|normal|uniform|prx|call_)"
 
 # The run-time helpers of the readers a qualifying step may call (the rows
 # reach the step only through its reading code, rt_read_open()).

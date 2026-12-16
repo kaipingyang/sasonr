@@ -399,9 +399,9 @@ test_that("tied values get the mean of the scores of their ranks", {
   out <- suppressWarnings(
     rk_out("proc rank data=h out=out normal=blom; var x; ranks s; run;", prog = prog)
   )
-  sc <- sas_f_probit(((1:5) - 3 / 8) / (5 + 1 / 4))
+  sc <- sas_fn_probit(((1:5) - 3 / 8) / (5 + 1 / 4))
   expect_identical(out$s[2:3], rep((sc[2] + sc[3]) / 2, 2))
   # not the score of the mean rank 2.5
-  expect_false(out$s[2] == sas_f_probit((2.5 - 3 / 8) / (5 + 1 / 4)))
+  expect_false(out$s[2] == sas_fn_probit((2.5 - 3 / 8) / (5 + 1 / 4)))
   expect_identical(out$s[c(1, 4, 5)], sc[c(1, 4, 5)])
 })

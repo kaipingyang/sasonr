@@ -267,13 +267,13 @@ test_that("PROC MEANS: T is capped at 99999.99; SKEWNESS stays approximate", {
 })
 test_that("DATA step moment functions: exact up to 9 values, guards fail loud", {
   # skewness(1, 2, 3, 10) = 1.76363261480388 (hex 3FFC37D6D52BDDDD)
-  expect_identical(sas_f_skewness(1, 2, 3, 10), hexd("3FFC37D6D52BDDDD"))
+  expect_identical(sas_fn_skewness(1, 2, 3, 10), hexd("3FFC37D6D52BDDDD"))
   # skewness(2, 4, 4, 4, 5, 5, 7, 9) = 0.81848755335679 (hex 3FEA310CCF3B3760)
-  expect_identical(sas_f_skewness(2, 4, 4, 4, 5, 5, 7, 9), hexd("3FEA310CCF3B3760"))
+  expect_identical(sas_fn_skewness(2, 4, 4, 4, 5, 5, 7, 9), hexd("3FEA310CCF3B3760"))
   # a symmetric list: the result is 0, the kernel leaves a residue below
   # 1E-12: the guard fails loud
   expect_error(
-    sas_f_skewness(
+    sas_fn_skewness(
       hexd("C062E33333333333"),
       hexd("C06AF66666666666"),
       hexd("C060F66666666666"),
@@ -281,7 +281,7 @@ test_that("DATA step moment functions: exact up to 9 values, guards fail loud", 
     ),
     class = "sasonr_unsupported"
   )
-  expect_error(sas_f_skewness(2, 0, 4, 4, 5, 5, 7, 9), class = "sasonr_unsupported")
+  expect_error(sas_fn_skewness(2, 0, 4, 4, 5, 5, 7, 9), class = "sasonr_unsupported")
   # 10 values: the CSS is 40BA860E1130538C, the kernel's one bit off:
   # 10 values fail loud
   x <- hexds(
@@ -296,24 +296,24 @@ test_that("DATA step moment functions: exact up to 9 values, guards fail loud", 
     "C06D052474538EF4",
     "C070F5C56D5CFAAD"
   )
-  expect_error(do.call(sas_f_css, as.list(x)), class = "sasonr_unsupported")
-  expect_identical(do.call(sas_f_uss, as.list(x)), Reduce(`+`, x * x))
+  expect_error(do.call(sas_fn_css, as.list(x)), class = "sasonr_unsupported")
+  expect_identical(do.call(sas_fn_uss, as.list(x)), Reduce(`+`, x * x))
   # magnitudes beyond the supported domain
-  expect_error(sas_f_std(1e150, 1), class = "sasonr_unsupported")
+  expect_error(sas_fn_std(1e150, 1), class = "sasonr_unsupported")
 })
 
 test_that("MOD and MODZ: exact remainders inside the supported domain, fail loud outside", {
-  expect_identical(sas_f_mod(10, 3), 1)
-  expect_identical(sas_f_mod(5.5, 2), 1.5)
-  expect_identical(sas_f_mod(0.3, 0.1), 0)
-  expect_error(sas_f_mod(10, 0.3), class = "sasonr_unsupported")
+  expect_identical(sas_fn_mod(10, 3), 1)
+  expect_identical(sas_fn_mod(5.5, 2), 1.5)
+  expect_identical(sas_fn_mod(0.3, 0.1), 0)
+  expect_error(sas_fn_mod(10, 0.3), class = "sasonr_unsupported")
   # MODZ(0.3, 0.1) is 3FB9999999999998
-  expect_identical(hex(sas_f_modz(0.3, 0.1)), "3fb9999999999998")
-  expect_error(sas_f_modz(1.2, -0.006), class = "sasonr_unsupported")
+  expect_identical(hex(sas_fn_modz(0.3, 0.1)), "3fb9999999999998")
+  expect_error(sas_fn_modz(1.2, -0.006), class = "sasonr_unsupported")
 })
 
 test_that("HARMEAN sums the reciprocals in argument order", {
-  expect_identical(sas_f_harmean(0.1, 0.2, 0.3), 3 / Reduce(`+`, 1 / c(0.1, 0.2, 0.3)))
+  expect_identical(sas_fn_harmean(0.1, 0.2, 0.3), 3 / Reduce(`+`, 1 / c(0.1, 0.2, 0.3)))
 })
 
 test_that("PROC MEANS: CSS, VAR, STD, STDERR, CV and USS are exact", {

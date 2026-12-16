@@ -5,7 +5,7 @@
 # Expression helpers ------------------------------------------------------------
 
 #' @export
-sas_f_sqlcase <- function(...) {
+sas_rt_sqlcase <- function(...) {
   a <- list(...)
   k <- length(a)
   els <- a[[k]]
@@ -26,7 +26,7 @@ sas_f_sqlcase <- function(...) {
 }
 
 #' @export
-sas_f_sqlinlist <- function(x, ...) {
+sas_rt_sqlinlist <- function(x, ...) {
   vals <- list(...)
   res <- rep(FALSE, length(x))
   for (v in vals) {
@@ -66,7 +66,7 @@ sql_trunc_operand <- function(x, mode, len = NULL, line = NA) {
 }
 
 #' @export
-sas_f_sqllike <- function(x, pattern, escape = NULL) {
+sas_rt_sqllike <- function(x, pattern, escape = NULL) {
   n <- max(length(x), length(pattern))
   x <- rep_len(chr_rtrim(x), n)
   pattern <- rep_len(chr_rtrim(pattern), n)
@@ -106,7 +106,7 @@ sas_f_sqllike <- function(x, pattern, escape = NULL) {
 sql_rx_quote <- function(ch) if (grepl("[][{}()*+?.\\\\^$|]", ch)) paste0("\\", ch) else ch
 
 #' @export
-sas_f_sqlmonotonic <- function() as.numeric(seq_len(get(".sql_n", envir = parent.frame())))
+sas_rt_sqlmonotonic <- function() as.numeric(seq_len(get(".sql_n", envir = parent.frame())))
 
 # DuckDB back end ---------------------------------------------------------------
 # One in-memory DuckDB database per R process, opened on first use and shared

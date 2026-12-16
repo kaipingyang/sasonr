@@ -1,6 +1,6 @@
 # The function layer: one checker for every call --------------------------------
 #
-# Every exported sas_f_* function is a wrapper that passes its call to
+# Every exported sas_fn_* function is a wrapper that passes its call to
 # fn_layer_call(), whoever calls it: ordinary R code, a hand-written step form,
 # or translated code inside a submission.  The checker:
 #   - the feature registry (strict mode, registry.R): an approximate,
@@ -42,7 +42,7 @@
 #     gate of a call inside a submission checks the registry status;
 #   - data errors are written by the policy step only (sas_rt_fcall()), once
 #     per call: translated code (and %SYSFUNC) calls
-#     sas_rt_fcall(name, sas_f_<name>, ...); sas_rt_fcall() recognises the
+#     sas_rt_fcall(name, sas_fn_<name>, ...); sas_rt_fcall() recognises the
 #     wrapper, runs the checks of the layer on the values it holds
 #     (fn_layer_unwrap()) and calls the implementation itself, so the policy
 #     step runs once.
@@ -54,8 +54,7 @@
 # fixed amount per call plus one pass over the values of each character
 # argument: a vectorised step checks each call once per vector, not per row.
 #
-# This file is collated last: every exported sas_f_* function, except the
-# helpers of translated PROC SQL code listed in `fn_layer_internal`, is
+# This file is collated last: every exported sas_fn_* function is
 # replaced here by a wrapper with the same arguments that calls the
 # implementation (kept in the table `fn_layer_impl`) through fn_layer_call(),
 # or, for the common call inside a step, directly after fn_layer_fast().
@@ -66,6 +65,8 @@
 # are already byte text (chr_bytes_call(), runtime.R).  Not part of a session.
 .fn_state <- new.env(parent = emptyenv())
 
+# The run-time helpers of translated PROC SQL code, exported as sas_rt_<name>
+# and not wrapped by the function layer.
 fn_layer_internal <- c(
   "cvt_c2n",
   "cvt_n2c",
@@ -74,6 +75,12 @@ fn_layer_internal <- c(
   "sqllike",
   "sqlmonotonic"
 )
+
+# The R name of the function-layer function `name`: sas_rt_<name> for the
+# helpers above, sas_fn_<name> otherwise.
+fn_r_name <- function(name) {
+  paste0(ifelse(name %in% fn_layer_internal, "sas_rt_", "sas_fn_"), name)
+}
 
 # Arguments that name a format (PUT) or an informat (INPUT).
 fn_layer_fmt_arg <- c(put = "format", input = "informat")
@@ -193,7 +200,7 @@ fn_layer_call <- function(name, env, inner, vals, given) {
   if (identical(.fn_state$fn_layer, TRUE)) {
     return(eval(inner, env))
   }
-  # the arguments first, before the flag of a checked call is set: a sas_f_*
+  # the arguments first, before the flag of a checked call is set: a sas_fn_*
   # call in an argument is a call of its own and passes the checks itself
   force(vals)
   # character NA is the blank value: the wrapper again with " " in its place
@@ -565,11 +572,8 @@ fn_layer_wrapper <- new.env(parent = emptyenv())
 
 local({
   ns <- topenv()
-  for (fn in ls(ns, pattern = "^sas_f_")) {
-    name <- sub("^sas_f_", "", fn)
-    if (name %in% fn_layer_internal) {
-      next
-    }
+  for (fn in ls(ns, pattern = "^sas_fn_")) {
+    name <- sub("^sas_fn_", "", fn)
     impl <- get(fn, envir = ns)
     fml <- names(formals(impl))
     assign(name, impl, envir = fn_layer_impl)

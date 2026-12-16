@@ -543,7 +543,7 @@ run;"
   expect_identical(sas_work(s), sas_work(r$program))
 })
 
-test_that("a sas_f_* data error in a form step written by hand is logged once, placeless", {
+test_that("a sas_fn_* data error in a form step written by hand is logged once, placeless", {
   pre <- "data dm;
   input x;
   datalines;
@@ -552,7 +552,7 @@ test_that("a sas_f_* data error in a form step written by hand is logged once, p
 ;
 run;"
   body <- \(df) {
-    df |> dplyr::mutate(y = sas_f_sqrt(x)) |> sas_data_output("q") |> sas_step()
+    df |> dplyr::mutate(y = sas_fn_sqrt(x)) |> sas_data_output("q") |> sas_step()
   }
   invalid <- "Invalid argument to function SQRT"
   # without .sas_src: the NOTE without line and column, the merged NOTE
@@ -771,7 +771,7 @@ test_that("the sum statement adds in row order in double precision", {
   # a missing total stays missing until the first value (SUM(., .) is .)
   expect_identical(sas_rt_cumsum(c(NA, 2, NA), NA_real_, 3), c(NA, 2, 2))
   expect_error(sas_rt_cumsum(c(1e308, 1e308), 0, 2), class = "sasonr_unsupported")
-  expect_error(sas_f_sum(1e308, 1e308), class = "sasonr_unsupported")
+  expect_error(sas_fn_sum(1e308, 1e308), class = "sasonr_unsupported")
   # vectorised and row-by-row code give the same total
   r <- sas_run(
     "data a;

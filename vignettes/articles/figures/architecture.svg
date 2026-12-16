@@ -86,7 +86,7 @@
   <rect x="32" y="520" width="268" height="66" rx="6" class="box ex"/>
   <text x="166" y="542" class="title ex-t">Engine</text>
   <text x="166" y="562" class="body">runs the generated code with</text>
-  <text x="166" y="579" class="body">sas_f_*() and run-time helpers</text>
+  <text x="166" y="579" class="body">sas_fn_*() and run-time helpers</text>
 
   <rect x="350" y="520" width="268" height="66" rx="6" class="box ex"/>
   <text x="484" y="542" class="title ex-t">Step layer</text>

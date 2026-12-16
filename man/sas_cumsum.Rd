@@ -52,7 +52,7 @@ Other SAS operators and values:
 \code{\link[=sas_by_first]{sas_by_first()}},
 \code{\link[=sas_concat]{sas_concat()}},
 \code{\link[=sas_eq]{sas_eq()}},
-\code{\link[=sas_f_lag]{sas_f_lag()}},
+\code{\link[=sas_fn_lag]{sas_fn_lag()}},
 \code{\link[=sas_if_else]{sas_if_else()}},
 \code{\link[=sas_in]{sas_in()}},
 \code{\link[=sas_true]{sas_true()}}

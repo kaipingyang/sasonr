@@ -356,7 +356,7 @@ rank_normal <- function(normal, pos, n, run_id, run_first, run_last) {
     tukey = (pos - 1 / 3) / (n + 1 / 3),
     vw = pos / (n + 1)
   )
-  sc <- sas_f_probit(p)
+  sc <- sas_fn_probit(p)
   size <- run_last - run_first + 1L
   if (all(size == 1L)) {
     return(sc)

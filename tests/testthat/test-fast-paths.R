@@ -1,4 +1,4 @@
-# The single-value fast paths of the sas_f_* wrappers give the values,
+# The single-value fast paths of the sas_fn_* wrappers give the values,
 # conditions and log records of the general wrapper path they bypass, exactly
 # (identical() on the bits).
 
@@ -70,7 +70,7 @@ test_that("a wrapper call inside a step gives the results of the general wrapper
   set.seed(20261207)
   # the wrapper without its fast path: the general call of fn_layer_call()
   general <- function(name) {
-    w <- fp_ns[[paste0("sas_f_", name)]]
+    w <- fp_ns[[paste0("sas_fn_", name)]]
     g <- function() NULL
     formals(g) <- formals(w)
     # the last statement of the body (fn_layer_wrap())
@@ -96,11 +96,11 @@ test_that("a wrapper call inside a step gives the results of the general wrapper
   )
   for (cl in calls) {
     for (in_step in c(TRUE, FALSE)) {
-      w <- fp_ns[[paste0("sas_f_", cl[[1]])]]
+      w <- fp_ns[[paste0("sas_fn_", cl[[1]])]]
       fp_same(w, general(cl[[1]]), cl[[2]], cl[[1]], in_step)
     }
   }
   # a wrapper call in the arguments of another and in an implementation
-  nested <- function(f) function(x) f(sas_f_abs(x), 0.1, .at = c(1L, 2L))
-  fp_same(nested(sas_f_round), nested(general("round")), list(-1.26), "nested")
+  nested <- function(f) function(x) f(sas_fn_abs(x), 0.1, .at = c(1L, 2L))
+  fp_same(nested(sas_fn_round), nested(general("round")), list(-1.26), "nested")
 })

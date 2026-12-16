@@ -11,8 +11,8 @@ fn_policy.R,fn_layer_unwrap,session.R,.active,reads the active session for setti
 fn_policy.R,fn_layer_registry,session.R,.active,reads the active session for settings; settings become arguments with defaults
 formats.R,fmt_catalog,session.R,.active,reads the active session for settings; settings become arguments with defaults
 formats.R,value_group_id,fn_dedupe.R,fn_dd_key,engine call-dedupe cache; move into the fn layer or inject it
-functions.R,sas_f_symget,macro.R,mv_get,SYMGET reads the macro symbol table; becomes a lookup the engine passes in
-functions.R,sas_f_symget,macro_quote.R,mq_unmask,SYMGET reads the macro symbol table; becomes a lookup the engine passes in
+functions.R,sas_fn_symget,macro.R,mv_get,SYMGET reads the macro symbol table; becomes a lookup the engine passes in
+functions.R,sas_fn_symget,macro_quote.R,mq_unmask,SYMGET reads the macro symbol table; becomes a lookup the engine passes in
 functions.R,prx_state,session_api.R,check_session,PRX pattern ids live in a session; becomes the session= argument only
 functions.R,prx_state,session.R,.active,PRX pattern ids live in a session; becomes the session= argument only
 registry.R,precision_level,session.R,.active,reads the active session for settings; settings become arguments with defaults

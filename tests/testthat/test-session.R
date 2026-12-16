@@ -95,8 +95,8 @@ test_that("two interleaved sessions give independent results", {
 
 test_that("a nested sas_run() inside a step does not corrupt the outer run", {
   inner <- NULL
-  orig <- sasonr:::sas_f_upcase
-  local_mocked_bindings(sas_f_upcase = function(...) {
+  orig <- sasonr:::sas_fn_upcase
+  local_mocked_bindings(sas_fn_upcase = function(...) {
     if (is.null(inner)) {
       inner <<- sas_run("data z; q = 1; y = 1 / 0; run; %let mv = inner; options ls = 64;")
     }
@@ -126,8 +126,8 @@ test_that("a nested submission to the same session is refused; the outer run is 
   s <- sas_session()
   on.exit(sas_session_close(s))
   nested <- NULL
-  orig <- sasonr:::sas_f_upcase
-  local_mocked_bindings(sas_f_upcase = function(...) {
+  orig <- sasonr:::sas_fn_upcase
+  local_mocked_bindings(sas_fn_upcase = function(...) {
     if (is.null(nested)) {
       nested <<- tryCatch(
         sas_run("%let mv = inner; %put inner;", session = s),
@@ -225,16 +225,16 @@ test_that("function-layer calls outside a run have no hidden state", {
     class = "sasonr_unsupported"
   )
   # PRXPARSE ids need an explicit session; pattern texts work without one
-  expect_error(sas_f_prxparse("/a+/"), class = "sasonr_error")
-  expect_error(sas_f_prxmatch(1, "aa"), class = "sasonr_error")
-  expect_identical(sas_f_prxmatch("/a+/", "baa"), 2)
+  expect_error(sas_fn_prxparse("/a+/"), class = "sasonr_error")
+  expect_error(sas_fn_prxmatch(1, "aa"), class = "sasonr_error")
+  expect_identical(sas_fn_prxmatch("/a+/", "baa"), 2)
   s <- sas_session()
   on.exit(sas_session_close(s))
-  expect_identical(sas_f_prxparse("/a+/", session = s), 1)
-  expect_identical(sas_f_prxparse("/b/", session = s), 2)
-  expect_identical(sas_f_prxmatch(2, "abc", session = s), 2)
+  expect_identical(sas_fn_prxparse("/a+/", session = s), 1)
+  expect_identical(sas_fn_prxparse("/b/", session = s), 2)
+  expect_identical(sas_fn_prxmatch(2, "abc", session = s), 2)
   expect_identical(
-    sas_f_prxchange(sas_f_prxparse("s/a/X/", session = s), -1, "banana", session = s),
+    sas_fn_prxchange(sas_fn_prxparse("s/a/X/", session = s), -1, "banana", session = s),
     "bXnXnX"
   )
   # a run has its own ids and does not change the session's (another session)

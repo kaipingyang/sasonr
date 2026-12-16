@@ -908,7 +908,7 @@ an_call <- function(e, st) {
     e$args <- convert_fn_args(e, st)
   }
   # PRXPARSE of a constant pattern: compiled once at its call site (the
-  # site's number, sas_f_prxparse())
+  # site's number, sas_fn_prxparse())
   if (e$name == "prxparse" && length(e$args) == 1L && identical(e$args[[1]]$node, "str")) {
     st$prx_sites <- (st$prx_sites %||% 0L) + 1L
     e$prx_site <- st$prx_sites

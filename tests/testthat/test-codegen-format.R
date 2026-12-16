@@ -21,7 +21,7 @@ fmt_cases <- function() {
     } else {
       out <- 2
     }),
-    cg_pipe(quote(tibble::tibble(.rows = 1L)), list(quote(dplyr::mutate(r1 = sas_f_abs(3.5))), quote(dplyr::select(r1))), target = "lab"),
+    cg_pipe(quote(tibble::tibble(.rows = 1L)), list(quote(dplyr::mutate(r1 = sas_fn_abs(3.5))), quote(dplyr::select(r1))), target = "lab"),
     cg_pipe(quote(sas_rt_read_input(sas_rt_infile_open(c("S01 1 10", "S01 2 12", "S02 1 20", "S02 2 18"), c(5L, 6L, 7L, 8L)))),
             list(quote(select(usubjid, visit, aval))), target = "lab")
   )
@@ -59,7 +59,7 @@ test_that("pipelines break after |> only when they do not fit", {
     cg_format(fmt_cases()[[8]]),
     c(
       "lab <- tibble::tibble(.rows = 1L) |>",
-      "  dplyr::mutate(r1 = sas_f_abs(3.5)) |>",
+      "  dplyr::mutate(r1 = sas_fn_abs(3.5)) |>",
       "  dplyr::select(r1)"
     )
   )
@@ -117,10 +117,10 @@ test_that("the backend object carries the line width and dispatches the layout (
 # fmt: skip
 fmt_cases_more <- function() {
   list(
-    quote(x <- (function(.i) sas_rt_fcall("hms", sas_f_hms, 0, 0, 0, .at = c(106L, 444L), zzzzzzz))),
-    quote(y <- !sas_true(sas_not(sas_f_missing(sas_rt_chr_arg(dsdecod, "missing", aaaaaaaaaaaaaaaaaa))))),
-    quote(z <- df[sas_true(sas_not(sas_f_missing(sas_rt_chr_arg(dsdecod, "missing")))), c("aaaaaaaaaaa", "bbbbbbbbbbbbb")]),
-    quote(if (sas_true(sas_not(sas_f_missing(sas_rt_chr_arg(dsdecod, "missing", aaaaaaaaaaaaaaaaaa))))) {
+    quote(x <- (function(.i) sas_rt_fcall("hms", sas_fn_hms, 0, 0, 0, .at = c(106L, 444L), zzzzzzz))),
+    quote(y <- !sas_true(sas_not(sas_fn_missing(sas_rt_chr_arg(dsdecod, "missing", aaaaaaaaaaaaaaaaaa))))),
+    quote(z <- df[sas_true(sas_not(sas_fn_missing(sas_rt_chr_arg(dsdecod, "missing")))), c("aaaaaaaaaaa", "bbbbbbbbbbbbb")]),
+    quote(if (sas_true(sas_not(sas_fn_missing(sas_rt_chr_arg(dsdecod, "missing", aaaaaaaaaaaaaaaaaa))))) {
       x <- 1
     }),
     rlang::call2("f", c(aaaaaaaaaaaaaaaa = "x", bbbbbbbbbbbbbbbbbbbbbbbbbb = "y", cccccccccccccccccccccc = "z")),
@@ -143,7 +143,7 @@ test_that("function literals, unary operators, indexes, conditions and constants
     cg_format(fmt_cases_more()[[1]]),
     c(
       "x <- (function(.i) {",
-      "  sas_rt_fcall(\"hms\", sas_f_hms, 0, 0, 0, .at = c(106L, 444L), zzzzzzz)",
+      "  sas_rt_fcall(\"hms\", sas_fn_hms, 0, 0, 0, .at = c(106L, 444L), zzzzzzz)",
       "})"
     )
   )

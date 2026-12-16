@@ -135,7 +135,7 @@ sql_ctx <- function(eng, rel, outer = NULL, items = NULL, allow_alias = FALSE, q
   ctx$qt <- qt %||% sql_new_qt()
   ctx$calc_stack <- character()
   ctx$env <- new.env(parent = asNamespace("sasonr"))
-  # EXIST() looks up WORK members (codegen: sas_f_exist(..., work))
+  # EXIST() looks up WORK members (codegen: sas_fn_exist(..., work))
   ctx$env$work <- eng$session$work
   ctx$st <- new_state(list())
   ctx$st$context <- "sql"

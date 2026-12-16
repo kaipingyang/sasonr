@@ -33,7 +33,7 @@ test_that("DIF of a special missing value is the ordinary missing value, in ever
   }
   r <- sas_run("data o; set a; d2 = dif2(x); run;", work = list(a = data.frame(x = dif_x)))
   expect_identical(r$work$o$d2, c(NA, NA, 2, NA, NA, NA, NA, 3))
-  expect_identical(sasonr:::sas_miss_code(sas_f_dif(c(1, a, 3)))[2:3], c(1L, 1L))
+  expect_identical(sasonr:::sas_miss_code(sas_fn_dif(c(1, a, 3)))[2:3], c(1L, 1L))
 })
 
 test_that("DIF whose subtraction overflows: a missing value and the data error of a too large number", {
@@ -72,7 +72,7 @@ run;"
   expect_true("x=-1E308 d=. _ERROR_=1 _N_=2" %in% l)
   expect_true(any(grepl("2 at 13:7", l, fixed = TRUE)))
   expect_true(any(grepl("2 at 17:23", l, fixed = TRUE)))
-  w <- expect_warning(v <- sas_f_dif(c(1e308, -1e308)), class = "sasonr_data_error")
+  w <- expect_warning(v <- sas_fn_dif(c(1e308, -1e308)), class = "sasonr_data_error")
   expect_identical(v, c(NA_real_, NA_real_))
   expect_match(conditionMessage(w), "A number has become too large", fixed = TRUE)
 })
@@ -89,13 +89,13 @@ test_that("NA in a character vector is the blank value", {
   expect_identical(sas_max_op(NA_character_, "a"), "a")
   # the blank value " " (the missing value of a $1 variable)
   expect_identical(sas_min_op(NA_character_, "a"), " ")
-  expect_identical(sas_f_lag(c(NA, "b")), c(" ", " "))
+  expect_identical(sas_fn_lag(c(NA, "b")), c(" ", " "))
   expect_identical(sas_eq(NA_character_, "a", colon = TRUE), sas_eq(" ", "a", colon = TRUE))
   expect_identical(sas_concat(NA_character_, "a"), " a")
   expect_identical(sas_as_char(NA_character_, 3), "   ")
-  # the sas_f_* functions read it as the blank value " " too (TRIMN of a
+  # the sas_fn_* functions read it as the blank value " " too (TRIMN of a
   # blank value is the zero-length value)
-  expect_identical(sas_f_trimn(NA_character_), "")
+  expect_identical(sas_fn_trimn(NA_character_), "")
 })
 
 test_that("a logical NA is the numeric missing value; lengths recycle with the values", {

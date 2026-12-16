@@ -69,7 +69,7 @@ class_chars <- function(mods) {
 # Character functions -------------------------------------------------------
 
 #' @export
-sas_f_substrn <- function(x, pos, len = NULL) {
+sas_fn_substrn <- function(x, pos, len = NULL) {
   if (chr_any_wide(x)) {
     return(chr_bytes_call("substrn", sys.function(), list(x, pos, len), chr = TRUE))
   }
@@ -104,7 +104,7 @@ sas_f_substrn <- function(x, pos, len = NULL) {
 }
 
 #' @export
-sas_f_char <- function(x, pos) {
+sas_fn_char <- function(x, pos) {
   a <- recycle_n(as_sas_chr(x), pos)
   s <- a[[1]]
   # the character at the whole part of the position, a blank when the
@@ -121,7 +121,7 @@ sas_f_char <- function(x, pos) {
   out
 }
 #' @export
-sas_f_first <- function(x) {
+sas_fn_first <- function(x) {
   x <- as_sas_chr(x)
   out <- substr(x, 1L, 1L)
   out[!nzchar(out)] <- " "
@@ -129,7 +129,7 @@ sas_f_first <- function(x) {
 }
 
 #' @export
-sas_f_compbl <- function(x) {
+sas_fn_compbl <- function(x) {
   if (chr_any_wide(x)) {
     return(chr_bytes_call("compbl", sys.function(), list(x), chr = TRUE))
   }
@@ -137,7 +137,7 @@ sas_f_compbl <- function(x) {
 }
 
 #' @export
-sas_f_compress <- function(x, chars = NULL, mods = NULL) {
+sas_fn_compress <- function(x, chars = NULL, mods = NULL) {
   if (chr_any_wide(x, chars, mods)) {
     return(chr_bytes_call("compress", sys.function(), list(x, chars, mods), chr = TRUE))
   }
@@ -250,7 +250,7 @@ chr_join <- function(chars, row, n) {
   out
 }
 #' @export
-sas_f_find <- function(x, sub, a3 = NULL, a4 = NULL) {
+sas_fn_find <- function(x, sub, a3 = NULL, a4 = NULL) {
   if (chr_any_wide(x, sub, a3, a4)) {
     return(chr_bytes_call("find", sys.function(), list(x, sub, a3, a4)))
   }
@@ -344,7 +344,7 @@ chr_match_starts <- function(m) {
 }
 
 #' @export
-sas_f_findc <- function(x, chars = "", a3 = NULL, a4 = NULL) {
+sas_fn_findc <- function(x, chars = "", a3 = NULL, a4 = NULL) {
   if (chr_any_wide(x, chars, a3, a4)) {
     return(chr_bytes_call("findc", sys.function(), list(x, chars, a3, a4)))
   }
@@ -638,7 +638,7 @@ word_find <- function(s, w, dlm, cls, st, ecount, err) {
 }
 
 #' @export
-sas_f_indexw <- function(x, word, dlm = " ") {
+sas_fn_indexw <- function(x, word, dlm = " ") {
   # delimiters with bytes outside ASCII: not supported
   if (chr_any_wide(dlm)) {
     chr_wide_gate("indexw")
@@ -676,7 +676,7 @@ sas_f_indexw <- function(x, word, dlm = " ") {
 }
 
 #' @export
-sas_f_findw <- function(x, word, dlm = " !$%&()*+,-./;<^|", a4 = "", a5 = 1) {
+sas_fn_findw <- function(x, word, dlm = " !$%&()*+,-./;<^|", a4 = "", a5 = 1) {
   # delimiters with bytes outside ASCII: not supported
   if (chr_any_wide(dlm)) {
     chr_wide_gate("findw")
@@ -735,7 +735,7 @@ sas_f_findw <- function(x, word, dlm = " !$%&()*+,-./;<^|", a4 = "", a5 = 1) {
 }
 
 #' @export
-sas_f_verify <- function(x, ...) {
+sas_fn_verify <- function(x, ...) {
   if (chr_any_wide(x, ...)) {
     return(chr_bytes_call("verify", sys.function(), list(x, ...)))
   }
@@ -786,7 +786,7 @@ sas_f_verify <- function(x, ...) {
 }
 
 #' @export
-sas_f_count <- function(x, sub, mods = "") {
+sas_fn_count <- function(x, sub, mods = "") {
   if (chr_any_wide(x, sub)) {
     return(chr_bytes_call("count", sys.function(), list(x, sub, mods)))
   }
@@ -827,7 +827,7 @@ sas_f_count <- function(x, sub, mods = "") {
 }
 
 #' @export
-sas_f_countc <- function(x, chars = "", mods = "") {
+sas_fn_countc <- function(x, chars = "", mods = "") {
   if (chr_any_wide(x, chars)) {
     return(chr_bytes_call("countc", sys.function(), list(x, chars, mods)))
   }
@@ -1012,7 +1012,7 @@ scan_quoted <- function(ch, qm) {
 }
 
 #' @export
-sas_f_countw <- function(x, dlm = scan_default_dlm, mods = "") {
+sas_fn_countw <- function(x, dlm = scan_default_dlm, mods = "") {
   dlm <- dlm %||% scan_default_dlm
   # modifiers with values outside ASCII: not supported
   if (chr_any_wide(x, dlm) && any(nzchar(gsub(" ", "", mods)))) {
@@ -1076,7 +1076,7 @@ countw_fast_ascii <- function(s, dlm, md) {
 }
 
 #' @export
-sas_f_scan <- function(x, n, dlm = scan_default_dlm, mods = "", .at = NULL) {
+sas_fn_scan <- function(x, n, dlm = scan_default_dlm, mods = "", .at = NULL) {
   dlm <- dlm %||% scan_default_dlm
   if (any(grepl("[^abcdfghiklmnpqsuwx ]", tolower(mods)))) {
     abort_unsupported("SCAN modifiers O, R, T")
@@ -1246,7 +1246,7 @@ scan_fast_ascii <- function(sx, n, dlm, md) {
 }
 
 #' @export
-sas_f_transtrn <- function(x, from, to) {
+sas_fn_transtrn <- function(x, from, to) {
   if (chr_any_wide(x, from, to)) {
     return(chr_bytes_call("transtrn", sys.function(), list(x, from, to), chr = TRUE))
   }
@@ -1269,7 +1269,7 @@ sas_f_transtrn <- function(x, from, to) {
 }
 
 #' @export
-sas_f_translate <- function(x, ...) {
+sas_fn_translate <- function(x, ...) {
   if (chr_any_wide(x, ...)) {
     return(chr_bytes_call("translate", sys.function(), list(x, ...), chr = TRUE))
   }
@@ -1341,7 +1341,7 @@ translate_pair <- function(x, to, from) {
 }
 
 #' @export
-sas_f_propcase <- function(x, dlm = " /-(.\t") {
+sas_fn_propcase <- function(x, dlm = " /-(.\t") {
   a <- recycle_n(as_sas_chr(x), dlm)
   s <- a[[1]]
   n <- length(s)
@@ -1380,12 +1380,12 @@ sas_f_propcase <- function(x, dlm = " /-(.\t") {
 # a zero-length value (from TRIMN, STRIP, ...) has length 0; variables and literals are at least 1 long;
 # the length counts bytes (chr_bytes())
 #' @export
-sas_f_lengthc <- function(x) as.numeric(chr_bytes(as_sas_chr(x)))
+sas_fn_lengthc <- function(x) as.numeric(chr_bytes(as_sas_chr(x)))
 #' @export
-sas_f_lengthm <- function(x) sas_f_lengthc(x)
+sas_fn_lengthm <- function(x) sas_fn_lengthc(x)
 
 #' @export
-sas_f_repeat <- function(x, n) {
+sas_fn_repeat <- function(x, n) {
   if (chr_any_wide(x)) {
     return(chr_bytes_call("repeat", sys.function(), list(x, n), chr = TRUE))
   }
@@ -1402,7 +1402,7 @@ sas_f_repeat <- function(x, n) {
 }
 
 #' @export
-sas_f_quote <- function(x, q = "\"") {
+sas_fn_quote <- function(x, q = "\"") {
   sx <- as_sas_chr(x)
   if (length(q) == 1L && is.character(sx) && all(validUTF8(sx))) {
     if (!length(sx)) {
@@ -1427,7 +1427,7 @@ sas_f_quote <- function(x, q = "\"") {
 }
 
 #' @export
-sas_f_dequote <- function(x) {
+sas_fn_dequote <- function(x) {
   s <- as_sas_chr(x)
   out <- as.character(s)
   attributes(out) <- NULL
@@ -1634,37 +1634,37 @@ class_of_wide <- function(cp, mods) {
 }
 
 #' @export
-sas_f_anyalpha <- function(x, start = 1) class_pos(x, "a", FALSE, start)
+sas_fn_anyalpha <- function(x, start = 1) class_pos(x, "a", FALSE, start)
 #' @export
-sas_f_anydigit <- function(x, start = 1) class_pos(x, "d", FALSE, start)
+sas_fn_anydigit <- function(x, start = 1) class_pos(x, "d", FALSE, start)
 #' @export
-sas_f_anyalnum <- function(x, start = 1) class_pos(x, "ad", FALSE, start)
+sas_fn_anyalnum <- function(x, start = 1) class_pos(x, "ad", FALSE, start)
 #' @export
-sas_f_anyspace <- function(x, start = 1) class_pos(x, "s", FALSE, start)
+sas_fn_anyspace <- function(x, start = 1) class_pos(x, "s", FALSE, start)
 #' @export
-sas_f_anyprint <- function(x, start = 1) class_pos(x, "w", FALSE, start)
+sas_fn_anyprint <- function(x, start = 1) class_pos(x, "w", FALSE, start)
 #' @export
-sas_f_anypunct <- function(x, start = 1) class_pos(x, "p", FALSE, start)
+sas_fn_anypunct <- function(x, start = 1) class_pos(x, "p", FALSE, start)
 #' @export
-sas_f_anyupper <- function(x, start = 1) class_pos(x, "u", FALSE, start)
+sas_fn_anyupper <- function(x, start = 1) class_pos(x, "u", FALSE, start)
 #' @export
-sas_f_anylower <- function(x, start = 1) class_pos(x, "l", FALSE, start)
+sas_fn_anylower <- function(x, start = 1) class_pos(x, "l", FALSE, start)
 #' @export
-sas_f_notalpha <- function(x, start = 1) class_pos(x, "a", TRUE, start)
+sas_fn_notalpha <- function(x, start = 1) class_pos(x, "a", TRUE, start)
 #' @export
-sas_f_notdigit <- function(x, start = 1) class_pos(x, "d", TRUE, start)
+sas_fn_notdigit <- function(x, start = 1) class_pos(x, "d", TRUE, start)
 #' @export
-sas_f_notalnum <- function(x, start = 1) class_pos(x, "ad", TRUE, start)
+sas_fn_notalnum <- function(x, start = 1) class_pos(x, "ad", TRUE, start)
 #' @export
-sas_f_notspace <- function(x, start = 1) class_pos(x, "s", TRUE, start)
+sas_fn_notspace <- function(x, start = 1) class_pos(x, "s", TRUE, start)
 #' @export
-sas_f_notupper <- function(x, start = 1) class_pos(x, "u", TRUE, start)
+sas_fn_notupper <- function(x, start = 1) class_pos(x, "u", TRUE, start)
 #' @export
-sas_f_notlower <- function(x, start = 1) class_pos(x, "l", TRUE, start)
+sas_fn_notlower <- function(x, start = 1) class_pos(x, "l", TRUE, start)
 #' @export
-sas_f_notprint <- function(x, start = 1) class_pos(x, "w", TRUE, start)
+sas_fn_notprint <- function(x, start = 1) class_pos(x, "w", TRUE, start)
 #' @export
-sas_f_notpunct <- function(x, start = 1) class_pos(x, "p", TRUE, start)
+sas_fn_notpunct <- function(x, start = 1) class_pos(x, "p", TRUE, start)
 
 # element k + 1 is the character of code k; code 0 gives an empty string
 byte_lut <- c(
@@ -1678,7 +1678,7 @@ byte_lut <- c(
 )
 
 #' @export
-sas_f_byte <- function(n) {
+sas_fn_byte <- function(n) {
   out <- rep(" ", length(n))
   if (!length(n)) {
     return(out)
@@ -1692,7 +1692,7 @@ sas_f_byte <- function(n) {
   out
 }
 #' @export
-sas_f_rank <- function(x) {
+sas_fn_rank <- function(x) {
   s <- as_sas_chr(x)
   n <- length(s)
   if (n == 0L) {
@@ -1736,7 +1736,7 @@ sas_f_rank <- function(x) {
 }
 
 #' @export
-sas_f_ifc <- function(cond, a, b, m = NULL) {
+sas_fn_ifc <- function(cond, a, b, m = NULL) {
   ab <- recycle_n(cond, as_sas_chr(a), as_sas_chr(b), if (is.null(m)) "" else as_sas_chr(m))
   out <- ifelse(sas_true(ab[[1]]), ab[[2]], ab[[3]])
   if (!is.null(m)) {
@@ -1745,7 +1745,7 @@ sas_f_ifc <- function(cond, a, b, m = NULL) {
   out
 }
 #' @export
-sas_f_ifn <- function(cond, a, b, m = NULL) {
+sas_fn_ifn <- function(cond, a, b, m = NULL) {
   ab <- recycle_n(cond, as.numeric(a), as.numeric(b), if (is.null(m)) NA_real_ else as.numeric(m))
   out <- ifelse(sas_true(ab[[1]]), ab[[2]], ab[[3]])
   if (!is.null(m)) {
@@ -1755,7 +1755,7 @@ sas_f_ifn <- function(cond, a, b, m = NULL) {
 }
 
 #' @export
-sas_f_choosec <- function(k, ...) {
+sas_fn_choosec <- function(k, ...) {
   vals <- lapply(list(...), as_sas_chr)
   ab <- rlang::exec(recycle_n, k, !!!vals)
   n <- length(ab[[1L]])
@@ -1781,7 +1781,7 @@ sas_f_choosec <- function(k, ...) {
   out
 }
 #' @export
-sas_f_choosen <- function(k, ...) {
+sas_fn_choosen <- function(k, ...) {
   m <- num_args(...)
   nr <- nrow(m)
   nc <- ncol(m)
@@ -1804,7 +1804,7 @@ sas_f_choosen <- function(k, ...) {
 }
 
 #' @export
-sas_f_whichc <- function(x, ...) {
+sas_fn_whichc <- function(x, ...) {
   vals <- lapply(list(...), as_sas_chr)
   ab <- rlang::exec(recycle_n, as_sas_chr(x), !!!vals)
   n <- length(ab[[1L]])
@@ -1828,7 +1828,7 @@ sas_f_whichc <- function(x, ...) {
   out
 }
 #' @export
-sas_f_whichn <- function(x, ...) {
+sas_fn_whichn <- function(x, ...) {
   m <- num_args(...)
   nr <- nrow(m)
   if (nr == 0L) {
@@ -1856,7 +1856,7 @@ sas_f_whichn <- function(x, ...) {
 }
 
 #' @export
-sas_f_compare <- function(a, b, mods = "") {
+sas_fn_compare <- function(a, b, mods = "") {
   # values with bytes outside ASCII: compared byte by byte (byte text)
   if (chr_any_wide(a, b)) {
     return(chr_bytes_call("compare", sys.function(), list(a, b, mods)))
@@ -1936,7 +1936,7 @@ sas_f_compare <- function(a, b, mods = "") {
 
 
 #' @export
-sas_f_symget <- function(symtab, name, .at = NULL) {
+sas_fn_symget <- function(symtab, name, .at = NULL) {
   rt <- .fn_sink$state()
   vapply(
     as_sas_chr(name),
@@ -2106,7 +2106,7 @@ prx_invalid_note <- function(fname, args, .at) {
 }
 
 #' @export
-sas_f_prxparse <- function(re, .at = NULL, session = NULL) {
+sas_fn_prxparse <- function(re, .at = NULL, session = NULL) {
   rt <- prx_state(session)
   if (is.null(rt)) {
     prx_no_session("PRXPARSE")
@@ -2118,7 +2118,7 @@ sas_f_prxparse <- function(re, .at = NULL, session = NULL) {
   if (!is.null(site)) {
     id <- rt$prx_site[[site]]
     if (is.null(id)) {
-      id <- sas_f_prxparse(re[1], .at = .at[1:2], session = session)
+      id <- sas_fn_prxparse(re[1], .at = .at[1:2], session = session)
       if (!is.na(id)) {
         rt$prx_site[[site]] <- id
       }
@@ -2146,7 +2146,7 @@ sas_f_prxparse <- function(re, .at = NULL, session = NULL) {
 }
 
 #' @export
-sas_f_prxmatch <- function(re, x, .at = NULL, session = NULL) {
+sas_fn_prxmatch <- function(re, x, .at = NULL, session = NULL) {
   rt <- prx_state(session)
   x <- as_sas_chr(x)
   ab <- recycle_n(re, x)
@@ -2178,7 +2178,7 @@ sas_f_prxmatch <- function(re, x, .at = NULL, session = NULL) {
 }
 
 #' @export
-sas_f_prxchange <- function(re, times, x, .at = NULL, session = NULL) {
+sas_fn_prxchange <- function(re, times, x, .at = NULL, session = NULL) {
   rt <- prx_state(session)
   x <- as_sas_chr(x)
   ab <- recycle_n(re, times, x)
@@ -2270,7 +2270,7 @@ prx_replace_first <- function(s, p, k) {
 # Numeric functions ------------------------------------------------------------
 
 #' @export
-sas_f_modz <- function(a, b, .at = NULL) {
+sas_fn_modz <- function(a, b, .at = NULL) {
   n <- recycled_n(a, b)
   a <- rep_len(as.numeric(a), n)
   b <- rep_len(as.numeric(b), n)
@@ -2453,7 +2453,7 @@ os_value <- function(m, pos, decreasing = FALSE) {
 }
 
 #' @export
-sas_f_median <- function(...) {
+sas_fn_median <- function(...) {
   m <- num_args(...)
   if (!nrow(m)) {
     return(numeric())
@@ -2495,15 +2495,15 @@ ds_moments <- function(fname, m, css_based = TRUE) {
 }
 
 #' @export
-sas_f_std <- function(...) ds_moments("std", num_args(...))$std
+sas_fn_std <- function(...) ds_moments("std", num_args(...))$std
 #' @export
-sas_f_var <- function(...) ds_moments("var", num_args(...))$var
+sas_fn_var <- function(...) ds_moments("var", num_args(...))$var
 #' @export
-sas_f_stderr <- function(...) ds_moments("stderr", num_args(...))$stderr
+sas_fn_stderr <- function(...) ds_moments("stderr", num_args(...))$stderr
 #' @export
-sas_f_cv <- function(...) ds_moments("cv", num_args(...))$cv
+sas_fn_cv <- function(...) ds_moments("cv", num_args(...))$cv
 #' @export
-sas_f_range <- function(...) {
+sas_fn_range <- function(...) {
   m <- num_args(...)
   if (!nrow(m)) {
     return(numeric())
@@ -2517,11 +2517,11 @@ sas_f_range <- function(...) {
   out
 }
 #' @export
-sas_f_css <- function(...) ds_moments("css", num_args(...))$css
+sas_fn_css <- function(...) ds_moments("css", num_args(...))$css
 #' @export
-sas_f_uss <- function(...) ds_moments("uss", num_args(...), css_based = FALSE)$uss
+sas_fn_uss <- function(...) ds_moments("uss", num_args(...), css_based = FALSE)$uss
 #' @export
-sas_f_geomean <- function(...) {
+sas_fn_geomean <- function(...) {
   m <- num_args(...)
   nr <- nrow(m)
   if (nr == 0L) {
@@ -2562,7 +2562,7 @@ sas_f_geomean <- function(...) {
   out
 }
 #' @export
-sas_f_harmean <- function(...) {
+sas_fn_harmean <- function(...) {
   m <- num_args(...)
   nr <- nrow(m)
   if (nr == 0L) {
@@ -2603,7 +2603,7 @@ sas_f_harmean <- function(...) {
   out
 }
 #' @export
-sas_f_skewness <- function(...) {
+sas_fn_skewness <- function(...) {
   sk <- ds_moments("skewness", num_args(...))$skew
   # A guard, not a fitted rule.  For symmetric argument lists the kernel can
   # leave a rounding residue of about 1E-15 where the skewness is 0, and no
@@ -2617,7 +2617,7 @@ sas_f_skewness <- function(...) {
   sk
 }
 #' @export
-sas_f_kurtosis <- function(...) ds_moments("kurtosis", num_args(...))$kurt
+sas_fn_kurtosis <- function(...) ds_moments("kurtosis", num_args(...))$kurt
 
 kth <- function(k, m, decreasing) {
   if (!nrow(m)) {
@@ -2633,11 +2633,11 @@ kth_pos <- function(k, m) {
   list(j1 = j, j2 = rep(NA_real_, length(j)))
 }
 #' @export
-sas_f_largest <- function(k, ...) kth(k, num_args(...), TRUE)
+sas_fn_largest <- function(k, ...) kth(k, num_args(...), TRUE)
 #' @export
-sas_f_smallest <- function(k, ...) kth(k, num_args(...), FALSE)
+sas_fn_smallest <- function(k, ...) kth(k, num_args(...), FALSE)
 #' @export
-sas_f_ordinal <- function(k, ...) {
+sas_fn_ordinal <- function(k, ...) {
   m <- num_args(...)
   n <- nrow(m)
   p <- ncol(m)
@@ -2661,7 +2661,7 @@ sas_f_ordinal <- function(k, ...) {
 }
 
 #' @export
-sas_f_cmiss <- function(...) {
+sas_fn_cmiss <- function(...) {
   args <- list(...)
   n <- max(lengths(args))
   out <- numeric(n)
@@ -2672,14 +2672,14 @@ sas_f_cmiss <- function(...) {
 }
 
 #' @export
-sas_f_fact <- function(n, .at = NULL) {
+sas_fn_fact <- function(n, .at = NULL) {
   bad <- !is.na(n) & (n < 0 | n != trunc(n) | n > 170)
   out <- suppressWarnings(factorial(n))
   out[bad] <- NA_real_
   out
 }
 #' @export
-sas_f_comb <- function(n, r) {
+sas_fn_comb <- function(n, r) {
   out <- choose(n, r)
   out[
     is.na(n) | is.na(r) | r > n | r < 0 | n < 0 | n >= 2^53 | r >= 2^53 | is.infinite(out)
@@ -2687,11 +2687,11 @@ sas_f_comb <- function(n, r) {
   out
 }
 #' @export
-sas_f_perm <- function(n, r = NULL) {
+sas_fn_perm <- function(n, r = NULL) {
   if (is.null(r)) factorial(n) else factorial(n) / factorial(n - r)
 }
 #' @export
-sas_f_gamma <- function(x, .at = NULL) {
+sas_fn_gamma <- function(x, .at = NULL) {
   bad <- !is.na(x) & x <= 0 & x == trunc(x)
   out <- suppressWarnings(gamma(x))
   # negative arguments by the reflection formula
@@ -2703,7 +2703,7 @@ sas_f_gamma <- function(x, .at = NULL) {
   out
 }
 #' @export
-sas_f_lgamma <- function(x) {
+sas_fn_lgamma <- function(x) {
   # The last digits of LGAMMA are supported for the integers up to 100, 0.5
   # and the extremes (at most 1E-300, at least 1E300); other positive
   # arguments fail loud
@@ -2724,9 +2724,9 @@ sas_f_lgamma <- function(x) {
   lgamma(x)
 }
 #' @export
-sas_f_beta <- function(a, b) beta(a, b)
+sas_fn_beta <- function(a, b) beta(a, b)
 #' @export
-sas_f_gcd <- function(...) {
+sas_fn_gcd <- function(...) {
   m <- num_args(...)
   nr <- nrow(m)
   if (nr == 0L) {
@@ -2757,7 +2757,7 @@ sas_f_gcd <- function(...) {
   out
 }
 #' @export
-sas_f_lcm <- function(...) {
+sas_fn_lcm <- function(...) {
   m <- num_args(...)
   nr <- nrow(m)
   if (nr == 0L) {
@@ -2799,7 +2799,7 @@ sas_f_lcm <- function(...) {
   out
 }
 #' @export
-sas_f_divide <- function(a, b) {
+sas_fn_divide <- function(a, b) {
   ab <- recycle_n(as.numeric(a), as.numeric(b))
   out <- ab[[1]] / ab[[2]]
   # x/0 and overflow: .I (positive) or .M (negative); 0/0: .
@@ -2828,30 +2828,30 @@ trig <- function(f, name, dom = NULL) {
   }
 }
 #' @export
-sas_f_sin <- trig(sin, "sin")
+sas_fn_sin <- trig(sin, "sin")
 #' @export
-sas_f_cos <- trig(cos, "cos")
+sas_fn_cos <- trig(cos, "cos")
 #' @export
-sas_f_tan <- trig(tan, "tan")
+sas_fn_tan <- trig(tan, "tan")
 #' @export
-sas_f_arsin <- trig(asin, "arsin", function(x) abs(x) <= 1)
+sas_fn_arsin <- trig(asin, "arsin", function(x) abs(x) <= 1)
 #' @export
-sas_f_arcos <- trig(acos, "arcos", function(x) abs(x) <= 1)
+sas_fn_arcos <- trig(acos, "arcos", function(x) abs(x) <= 1)
 #' @export
-sas_f_atan <- trig(atan, "atan")
+sas_fn_atan <- trig(atan, "atan")
 #' @export
-sas_f_atan2 <- function(y, x) atan2(y, x)
+sas_fn_atan2 <- function(y, x) atan2(y, x)
 #' @export
-sas_f_sinh <- trig(sinh, "sinh")
+sas_fn_sinh <- trig(sinh, "sinh")
 #' @export
-sas_f_cosh <- trig(cosh, "cosh")
+sas_fn_cosh <- trig(cosh, "cosh")
 #' @export
-sas_f_tanh <- trig(tanh, "tanh")
+sas_fn_tanh <- trig(tanh, "tanh")
 #' @export
-sas_f_logbeta <- function(a, b) lbeta(a, b)
+sas_fn_logbeta <- function(a, b) lbeta(a, b)
 
 #' @export
-sas_f_constant <- function(name, p = NULL) {
+sas_fn_constant <- function(name, p = NULL) {
   ab <- recycle_n(
     tolower(strip_both(as_sas_chr(name))),
     if (is.null(p)) NA_real_ else as.numeric(p)
@@ -2928,15 +2928,15 @@ sas_f_constant <- function(name, p = NULL) {
 }
 
 #' @export
-sas_f_probnorm <- function(x) stats::pnorm(x)
+sas_fn_probnorm <- function(x) stats::pnorm(x)
 #' @export
-sas_f_probit <- function(p) {
+sas_fn_probit <- function(p) {
   out <- stats::qnorm(p)
   out[!is.na(out) & out == 0] <- -0 # PROBIT(0.5) is -0
   out
 }
 #' @export
-sas_f_probt <- function(x, df, nc = 0, .at = NULL) {
+sas_fn_probt <- function(x, df, nc = 0, .at = NULL) {
   a <- recycle_n(x, df, nc)
   t <- a[[1]]
   v <- a[[2]]
@@ -3223,9 +3223,9 @@ pnt_tail <- function(t, v, d) {
   pright + sum(as.vector(outer(hw, .pnt_gl$w)) * gv)
 }
 #' @export
-sas_f_probchi <- function(x, df, nc = 0) stats::pchisq(x, df, nc)
+sas_fn_probchi <- function(x, df, nc = 0) stats::pchisq(x, df, nc)
 #' @export
-sas_f_probf <- function(x, n, d, nc = 0) {
+sas_fn_probf <- function(x, n, d, nc = 0) {
   a <- recycle_n(x, n, d, nc)
   len <- length(a[[1]])
   out <- numeric(len)
@@ -3362,9 +3362,9 @@ qnf_series <- function(p, n, d, nc) {
   (lo + hi) / 2
 }
 #' @export
-sas_f_tinv <- function(p, df, nc = 0) stats::qt(p, df, nc)
+sas_fn_tinv <- function(p, df, nc = 0) stats::qt(p, df, nc)
 #' @export
-sas_f_cinv <- function(p, df, nc = 0) stats::qchisq(p, df, nc)
+sas_fn_cinv <- function(p, df, nc = 0) stats::qchisq(p, df, nc)
 # The arguments for which the FINV quantile is known to be a value: FINV
 # gives a missing value ("Invalid argument") in parts of the far lower tail,
 # for small degrees of freedom and for p from 0.999999 on; the lower-tail
@@ -3379,7 +3379,7 @@ finv_known <- function(p, n, d, nc) {
     (p >= 1e-9 & p < 0.999999 & n >= 0.5 & n <= 1e5 & d >= 1 & d <= 1e6 & nc <= 500)
 }
 #' @export
-sas_f_finv <- function(p, n, d, nc = 0) {
+sas_fn_finv <- function(p, n, d, nc = 0) {
   a <- recycle_n(p, n, d, nc)
   out <- rep(NaN, length(a[[1]]))
   if (!length(out)) {
@@ -3401,9 +3401,9 @@ sas_f_finv <- function(p, n, d, nc = 0) {
   out
 }
 #' @export
-sas_f_probbnml <- function(p, n, m) stats::pbinom(m, n, p)
+sas_fn_probbnml <- function(p, n, m) stats::pbinom(m, n, p)
 #' @export
-sas_f_poisson <- function(m, n) stats::ppois(n, m)
+sas_fn_poisson <- function(m, n) stats::ppois(n, m)
 
 # the distribution names (prefixes of these are not decided here: fail loud)
 sas_dist_names <- c(
@@ -3594,37 +3594,37 @@ dist_rows <- function(kind, dist, x, args) {
   out
 }
 #' @export
-sas_f_cdf <- function(dist, x, ...) dist_rows("cdf", dist, x, list(...))
+sas_fn_cdf <- function(dist, x, ...) dist_rows("cdf", dist, x, list(...))
 #' @export
-sas_f_sdf <- function(dist, x, ...) dist_rows("sdf", dist, x, list(...))
+sas_fn_sdf <- function(dist, x, ...) dist_rows("sdf", dist, x, list(...))
 #' @export
-sas_f_pdf <- function(dist, x, ...) dist_rows("pdf", dist, x, list(...))
+sas_fn_pdf <- function(dist, x, ...) dist_rows("pdf", dist, x, list(...))
 #' @export
-sas_f_quantile <- function(dist, x, ...) dist_rows("quantile", dist, x, list(...))
+sas_fn_quantile <- function(dist, x, ...) dist_rows("quantile", dist, x, list(...))
 #' @export
-sas_f_logpdf <- function(dist, x, ...) dist_rows("logpdf", dist, x, list(...))
+sas_fn_logpdf <- function(dist, x, ...) dist_rows("logpdf", dist, x, list(...))
 #' @export
-sas_f_logcdf <- function(dist, x, ...) dist_rows("logcdf", dist, x, list(...))
+sas_fn_logcdf <- function(dist, x, ...) dist_rows("logcdf", dist, x, list(...))
 #' @export
-sas_f_logsdf <- function(dist, x, ...) dist_rows("logsdf", dist, x, list(...))
+sas_fn_logsdf <- function(dist, x, ...) dist_rows("logsdf", dist, x, list(...))
 
 # Dates and times -----------------------------------------------------------------
 
 #' @export
-sas_f_dhms <- function(d, h, m, s) d * 86400 + h * 3600 + m * 60 + s
+sas_fn_dhms <- function(d, h, m, s) d * 86400 + h * 3600 + m * 60 + s
 #' @export
-sas_f_datetime <- function() {
+sas_fn_datetime <- function() {
   as.numeric(difftime(Sys.time(), as.POSIXct("1960-01-01", tz = "UTC"), units = "secs")) +
     as.numeric(format(Sys.time(), "%z")) / 100 * 3600
 }
 #' @export
-sas_f_time <- function() {
+sas_fn_time <- function() {
   lt <- as.POSIXlt(Sys.time())
   lt$hour * 3600 + lt$min * 60 + floor(lt$sec)
 }
 
 #' @export
-sas_f_juldate <- function(x) {
+sas_fn_juldate <- function(x) {
   p <- civil(x)
   # yyddd for years in the YEARCUTOFF window (1940-2039), else yyyyddd
   out <- ifelse(p$y >= 1940 & p$y < 2040, (p$y %% 100) * 1000 + p$yday, p$y * 1000 + p$yday)
@@ -3632,21 +3632,21 @@ sas_f_juldate <- function(x) {
   as.numeric(out)
 }
 #' @export
-sas_f_juldate7 <- function(x) {
+sas_fn_juldate7 <- function(x) {
   p <- civil(x)
   out <- p$y * 1000 + p$yday
   out[is.na(x)] <- NA_real_
   as.numeric(out)
 }
 #' @export
-sas_f_datejul <- function(j) {
+sas_fn_datejul <- function(j) {
   y <- floor(j / 1000)
   y <- ifelse(y < 100, ifelse(y < 40, 2000 + y, 1900 + y), y)
   from_ymd(y, 1, 1) + (j %% 1000) - 1
 }
 
 #' @export
-sas_f_week <- function(x, desc = "u") {
+sas_fn_week <- function(x, desc = "u") {
   d <- tolower(substr(strip_both(desc), 1L, 1L))
   a <- recycle_n(x, d)
   v <- a[[1]]
@@ -3695,7 +3695,7 @@ day_count <- function(a, b, basis) {
 }
 
 #' @export
-sas_f_datdif <- function(start, end, basis = "ACT/ACT") {
+sas_fn_datdif <- function(start, end, basis = "ACT/ACT") {
   a <- recycle_n(start, end, basis)
   out <- rep(NA_real_, length(a[[1]]))
   ok <- !is.na(a[[1]]) & !is.na(a[[2]])
@@ -3726,7 +3726,7 @@ leap_days_before <- function(x) {
 }
 
 #' @export
-sas_f_yrdif <- function(start, end, basis = "AGE", .whole = FALSE) {
+sas_fn_yrdif <- function(start, end, basis = "AGE", .whole = FALSE) {
   a <- recycle_n(start, end, basis)
   out <- rep(NA_real_, length(a[[1]]))
   ok <- which(!is.na(a[[1]]) & !is.na(a[[2]]))
@@ -4117,7 +4117,7 @@ interval_events <- function(fname, note, cond, args, .at) {
 }
 
 #' @export
-sas_f_intck <- function(interval, from, to, method = "d", .at = NULL) {
+sas_fn_intck <- function(interval, from, to, method = "d", .at = NULL) {
   if (missing(method)) {
     out <- intck_fast(interval, from, to)
     if (!is.null(out)) {
@@ -4273,7 +4273,7 @@ intck_continuous <- function(iv, a, b) {
 }
 
 #' @export
-sas_f_intnx <- function(interval, start, n, align = "b", .at = NULL) {
+sas_fn_intnx <- function(interval, start, n, align = "b", .at = NULL) {
   out <- intnx_fast(interval, start, n, align)
   if (!is.null(out)) {
     return(out)
@@ -4788,7 +4788,7 @@ fn_table <- utils::modifyList(
 )
 
 #' @export
-sas_f_cvt_n2c <- function(x, len = NULL) {
+sas_rt_cvt_n2c <- function(x, len = NULL) {
   s <- sas_fmt_best(x, 12L)
   if (is.null(len) || len >= 12L) {
     return(s)
@@ -4806,7 +4806,7 @@ sas_f_cvt_n2c <- function(x, len = NULL) {
 }
 
 #' @export
-sas_f_cvt_c2n <- function(x, name = NULL, .at = NULL) {
+sas_rt_cvt_c2n <- function(x, name = NULL, .at = NULL) {
   s <- strip_both(x)
   ok <- grepl("^[-+]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][-+]?[0-9]+)?$", s)
   out <- rep(NA_real_, length(s))
@@ -4884,13 +4884,13 @@ bit32_op <- function(a, b, f, name, .at = NULL) {
   out
 }
 #' @export
-sas_f_band <- function(a, b, .at = NULL) bit32_op(a, b, bitwAnd, "band", .at)
+sas_fn_band <- function(a, b, .at = NULL) bit32_op(a, b, bitwAnd, "band", .at)
 #' @export
-sas_f_bor <- function(a, b, .at = NULL) bit32_op(a, b, bitwOr, "bor", .at)
+sas_fn_bor <- function(a, b, .at = NULL) bit32_op(a, b, bitwOr, "bor", .at)
 #' @export
-sas_f_bxor <- function(a, b, .at = NULL) bit32_op(a, b, bitwXor, "bxor", .at)
+sas_fn_bxor <- function(a, b, .at = NULL) bit32_op(a, b, bitwXor, "bxor", .at)
 #' @export
-sas_f_bnot <- function(a, .at = NULL) bit32_op(a, 2^32 - 1, bitwXor, "bnot", .at)
+sas_fn_bnot <- function(a, .at = NULL) bit32_op(a, 2^32 - 1, bitwXor, "bnot", .at)
 bit_shift <- function(a, n, f, name, .at) {
   a <- trunc(a)
   n <- trunc(n)
@@ -4900,16 +4900,16 @@ bit_shift <- function(a, n, f, name, .at) {
   out
 }
 #' @export
-sas_f_blshift <- function(a, n, .at = NULL) {
+sas_fn_blshift <- function(a, n, .at = NULL) {
   bit_shift(a, n, function(a, n) (a * 2^n) %% 2^32, "blshift", .at)
 }
 #' @export
-sas_f_brshift <- function(a, n, .at = NULL) {
+sas_fn_brshift <- function(a, n, .at = NULL) {
   bit_shift(a, n, function(a, n) floor(a / 2^n) + 0, "brshift", .at)
 }
 
 #' @export
-sas_f_collate <- function(start, end = NULL, len = NULL) {
+sas_fn_collate <- function(start, end = NULL, len = NULL) {
   has_end <- !is.null(end)
   a <- recycle_n(
     start,
@@ -4974,7 +4974,7 @@ collate_chars <- local({
 })
 
 #' @export
-sas_f_nvalid <- function(x, opt = "v7") {
+sas_fn_nvalid <- function(x, opt = "v7") {
   a <- recycle_n(as_sas_chr(x), opt)
   s <- chr_rtrim(a[[1]])
   o <- tolower(strip_both(a[[2]]))
@@ -4997,7 +4997,7 @@ sas_f_nvalid <- function(x, opt = "v7") {
   out
 }
 #' @export
-sas_f_pctl <- function(p, ...) {
+sas_fn_pctl <- function(p, ...) {
   m <- num_args(...)
   if (!nrow(m)) {
     return(numeric())

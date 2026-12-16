@@ -26,7 +26,7 @@ supported.
 the approximate features used (event id \code{sasonr.approximate} in
 \verb{$log_events}, also when the submission stops with an error), and each
 feature signals one warning of class \code{sasonr_strict_warning} per
-submission. A direct call of a function-layer function (\verb{sas_f_*()}) warns
+submission. A direct call of a function-layer function (\verb{sas_fn_*()}) warns
 with class \code{sasonr_strict_warning} once per function and R session.
 }
 
@@ -38,9 +38,9 @@ date functions) are gated in the same way. Features that are not
 implemented at all fail loud with \code{sasonr_unsupported} in both modes.
 
 The same rules apply to every call of a function of the function layer
-(\verb{sas_f_*()}), whoever makes it: R code, a step written by hand for
+(\verb{sas_fn_*()}), whoever makes it: R code, a step written by hand for
 \code{\link[=sas_data_step]{sas_data_step()}}, or a translated program. The function is checked as in a
-DATA step, \code{sas_f_put()} and \code{sas_f_input()} check their format or informat
+DATA step, \code{sas_fn_put()} and \code{sas_fn_input()} check their format or informat
 (given as text such as \code{"8.2"}), and arguments outside the exact input
 domain go through the strict gate. Where the DATA step writes a data-error
 NOTE or sets \verb{_ERROR_} (an invalid argument, invalid data), the call returns

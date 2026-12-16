@@ -9,7 +9,7 @@
 #' forwards to the public function that replaced it: [sas_eq()] and the
 #' other comparisons, [sas_in()], [sas_between()], [sas_true()],
 #' [sas_and()], [sas_or()], [sas_not()], [sas_concat()], [sas_max_op()],
-#' [sas_min_op()], [sas_by_first()], [sas_by_last()], [sas_f_lag()] and
+#' [sas_min_op()], [sas_by_first()], [sas_by_last()], [sas_fn_lag()] and
 #' [sas_as_char()].
 #' @param a,b,x,lo,hi,values,len,n,op,... The arguments of the earlier helper.
 #' @return The value of the public function.
@@ -80,7 +80,7 @@ sas_rt_first <- function(...) sas_by_first(...)
 sas_rt_last <- function(...) sas_by_last(...)
 #' @rdname sas_rt_eq
 #' @export
-sas_rt_lag_vec <- function(x, n = 1L) sas_f_lag(x, n)
+sas_rt_lag_vec <- function(x, n = 1L) sas_fn_lag(x, n)
 #' @rdname sas_rt_eq
 #' @export
 sas_rt_char <- function(x, len) sas_as_char(x, len)

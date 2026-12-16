@@ -76,10 +76,10 @@ hoist_fn_ok <- function(name) {
   if (name %in% hoist_value_fns) {
     return(TRUE)
   }
-  if (!startsWith(name, "sas_f_")) {
+  if (!startsWith(name, "sas_fn_")) {
     return(FALSE)
   }
-  fn <- substring(name, 7L)
+  fn <- substring(name, 8L)
   !fn %in% hoist_fn_deny && toupper(fn) %in% hoist_registry_names()
 }
 
@@ -442,12 +442,12 @@ hoist_ok <- function(e, free) {
     return(is.numeric(args[[1]]))
   }
   if (f == "sas_rt_fcall") {
-    # sas_rt_fcall("name", sas_f_name, ...)
+    # sas_rt_fcall("name", sas_fn_name, ...)
     return(
       length(args) >= 2L &&
         is.character(args[[1]]) &&
         is.name(args[[2]]) &&
-        identical(as.character(args[[2]]), paste0("sas_f_", args[[1]])) &&
+        identical(as.character(args[[2]]), paste0("sas_fn_", args[[1]])) &&
         hoist_fn_ok(as.character(args[[2]])) &&
         all(vapply(args[-(1:2)], hoist_ok, NA, free = free))
     )

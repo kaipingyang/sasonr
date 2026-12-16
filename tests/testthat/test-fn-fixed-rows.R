@@ -3,59 +3,59 @@
 
 test_that("NVALID by naming rule", {
   expect_identical(
-    sas_f_nvalid(c("abc", "1abc", "my var", "_", "a b"), "v7"),
+    sas_fn_nvalid(c("abc", "1abc", "my var", "_", "a b"), "v7"),
     c(1, 0, 0, 1, 0)
   )
-  expect_identical(sas_f_nvalid("my var", "any"), 1)
-  expect_identical(sas_f_nvalid("", "any"), 0)
-  expect_identical(sas_f_nvalid(c("ABC", "abc"), "upcase"), c(1, 0))
-  expect_identical(sas_f_nvalid(c("\"a b\"n", "a b"), "nliteral"), c(1, 0))
-  expect_identical(sas_f_nvalid(c("abc", "ABC", "my var"), c("V7", "upcase", "any")), c(1, 1, 1))
+  expect_identical(sas_fn_nvalid("my var", "any"), 1)
+  expect_identical(sas_fn_nvalid("", "any"), 0)
+  expect_identical(sas_fn_nvalid(c("ABC", "abc"), "upcase"), c(1, 0))
+  expect_identical(sas_fn_nvalid(c("\"a b\"n", "a b"), "nliteral"), c(1, 0))
+  expect_identical(sas_fn_nvalid(c("abc", "ABC", "my var"), c("V7", "upcase", "any")), c(1, 1, 1))
 })
 
 test_that("INDEXW with delimiters per row", {
-  expect_identical(sas_f_indexw("the cat sat", c("cat", "at")), c(5, 0))
-  expect_identical(sas_f_indexw("a;b;c", c("b", "c"), ";"), c(3, 5))
+  expect_identical(sas_fn_indexw("the cat sat", c("cat", "at")), c(5, 0))
+  expect_identical(sas_fn_indexw("a;b;c", c("b", "c"), ";"), c(3, 5))
   expect_identical(
-    sas_f_indexw(c("cat cat", "x", "a b", "a b"), c("cat", "x", " b", "b ")),
+    sas_fn_indexw(c("cat cat", "x", "a b", "a b"), c("cat", "x", " b", "b ")),
     c(1, 1, 3, 3)
   )
   # a delimiter list with a blank and other characters is outside the exact
   # domain: fails loud under strict
-  expect_error(sas_f_indexw("abc cat", "cat", " c"), class = "sasonr_unsupported")
-  expect_identical(sas_f_indexw(c("a", "x a"), c("ab", "a")), c(0, 3))
+  expect_error(sas_fn_indexw("abc cat", "cat", " c"), class = "sasonr_unsupported")
+  expect_identical(sas_fn_indexw(c("a", "x a"), c("ab", "a")), c(0, 3))
 })
 
 test_that("TRANSTRN replaces every occurrence", {
-  expect_identical(sas_f_transtrn("banana", "an", "AN"), "bANANa")
+  expect_identical(sas_fn_transtrn("banana", "an", "AN"), "bANANa")
   expect_identical(
-    sas_f_transtrn(c("aaa", "abab", "ABC"), c("a", "ab", "b"), c("bb", "x", "x")),
+    sas_fn_transtrn(c("aaa", "abab", "ABC"), c("a", "ab", "b"), c("bb", "x", "x")),
     c("bbbbbb", "xx", "ABC")
   )
-  expect_identical(sas_f_transtrn("abc", "x", "y"), "abc")
-  expect_identical(sas_f_transtrn("a'b", "'", "\""), "a\"b")
+  expect_identical(sas_fn_transtrn("abc", "x", "y"), "abc")
+  expect_identical(sas_fn_transtrn("a'b", "'", "\""), "a\"b")
 })
 
 test_that("NOTALPHA with start positions per row", {
   expect_identical(
-    sas_f_notalpha(c("ab1", "abc", "a1b", "ab1", "  ab  "), c(1, 1, 3, -1, 3)),
+    sas_fn_notalpha(c("ab1", "abc", "a1b", "ab1", "  ab  "), c(1, 1, 3, -1, 3)),
     c(3, 0, 0, 0, 5)
   )
-  expect_identical(sas_f_notalpha(c(" ", "   "), c(1, 3)), c(1, 3))
+  expect_identical(sas_fn_notalpha(c(" ", "   "), c(1, 3)), c(1, 3))
 })
 
 test_that("INPUT reads different informats and fields per row", {
-  expect_identical(sas_f_input(c("2403", "2403"), "yymmn4."), c(23436, 23436))
+  expect_identical(sas_fn_input(c("2403", "2403"), "yymmn4."), c(23436, 23436))
   expect_identical(
-    suppressWarnings(sas_f_input(c("202403", "202413"), "yymmn6.")),
+    suppressWarnings(sas_fn_input(c("202403", "202413"), "yymmn6.")),
     c(23436, NA)
   )
   expect_identical(
-    suppressWarnings(sas_f_input(c("31dec2023", "29FEB2023"), "date9.")),
+    suppressWarnings(sas_fn_input(c("31dec2023", "29FEB2023"), "date9.")),
     c(23375, NA)
   )
   expect_identical(
-    sas_f_input(c("10:30", "25:00:00", "1:02:03.5", "-1:30"), "hhmmss8."),
+    sas_fn_input(c("10:30", "25:00:00", "1:02:03.5", "-1:30"), "hhmmss8."),
     c(37800, 90000, 3723, -5400)
   )
 })

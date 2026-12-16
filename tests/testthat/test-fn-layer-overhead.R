@@ -35,7 +35,7 @@ fl_run <- function(call_fn, name, f, args, at, exact, strict, s) {
 test_that("sas_rt_fcall() gives values and data errors", {
   s <- sas_session()
   call <- function(name, args, exact = TRUE, strict = TRUE, sess = s) {
-    f <- get(paste0("sas_f_", name), envir = asNamespace("sasonr"))
+    f <- get(paste0("sas_fn_", name), envir = asNamespace("sasonr"))
     fl_run(sas_rt_fcall, name, f, args, c(3L, 7L), exact, strict, sess)
   }
   for (sess in list(s, NULL)) {
@@ -124,9 +124,9 @@ test_that("direct calls keep their data errors apart", {
   w <- character()
   withCallingHandlers(
     {
-      v1 <- sas_f_mod(10, 0)
-      v2 <- sas_f_mod(10, 3)
-      v3 <- sas_f_sqrt(-1)
+      v1 <- sas_fn_mod(10, 0)
+      v2 <- sas_fn_mod(10, 3)
+      v3 <- sas_fn_sqrt(-1)
     },
     sasonr_data_error = function(e) {
       w <<- c(w, conditionMessage(e))
@@ -137,13 +137,13 @@ test_that("direct calls keep their data errors apart", {
   expect_length(w, 2L)
   expect_match(w[1], "Mathematical operations could not be performed")
   expect_match(w[2], "SQRT")
-  expect_silent(sas_f_sum(1, NA, 3))
-  expect_silent(sas_f_upcase("abc"))
+  expect_silent(sas_fn_sum(1, NA, 3))
+  expect_silent(sas_fn_upcase("abc"))
 })
 
 test_that("a step exception in a direct call fails loud as unsupported", {
   f <- function(x) sas_step_exception(c(1L, 1L))
-  ns <- environment(sas_f_mod)
+  ns <- environment(sas_fn_mod)
   rt <- .fn_sink$state_new()
   expect_error(
     fn_layer_direct("mod", rt, f(1)),
@@ -155,38 +155,38 @@ test_that("a step exception in a direct call fails loud as unsupported", {
 test_that("a format given as text is parsed once and gives the same result", {
   fn_layer_reset()
   expect_identical(fn_layer_ok$fmt_text[["8.2"]], NULL)
-  v1 <- sas_f_put(3.14159, "8.2")
+  v1 <- sas_fn_put(3.14159, "8.2")
   expect_identical(fn_layer_ok$fmt_text[["8.2"]], sas_fmt_text("8.2"))
-  v2 <- sas_f_put(3.14159, "8.2")
+  v2 <- sas_fn_put(3.14159, "8.2")
   expect_identical(v1, v2)
-  expect_identical(v1, sas_f_put(3.14159, sas_fmt_text("8.2")))
-  expect_identical(sas_f_input("12.5", "8."), 12.5)
-  expect_error(sas_f_put(1, "nosuch8."), class = "sasonr_unsupported")
-  expect_error(sas_f_put(1, "nosuch8."), class = "sasonr_unsupported")
+  expect_identical(v1, sas_fn_put(3.14159, sas_fmt_text("8.2")))
+  expect_identical(sas_fn_input("12.5", "8."), 12.5)
+  expect_error(sas_fn_put(1, "nosuch8."), class = "sasonr_unsupported")
+  expect_error(sas_fn_put(1, "nosuch8."), class = "sasonr_unsupported")
   fn_layer_reset()
   expect_identical(fn_layer_ok$fmt_text[["8.2"]], NULL)
 })
 
 test_that("policy functions called directly and in a session keep omitted arguments", {
-  expect_identical(sas_f_substrn("abcdef", 2), "bcdef")
-  expect_identical(sas_f_substrn("abcdef", 2, 3), "bcd")
-  expect_identical(sas_f_find("abcb", "b", 3), 4)
-  expect_identical(sas_f_upcase(sas_f_substrn("abc", 1, 2)), "AB")
+  expect_identical(sas_fn_substrn("abcdef", 2), "bcdef")
+  expect_identical(sas_fn_substrn("abcdef", 2, 3), "bcd")
+  expect_identical(sas_fn_find("abcb", "b", 3), 4)
+  expect_identical(sas_fn_upcase(sas_fn_substrn("abc", 1, 2)), "AB")
   s <- sas_session()
   old <- sas_rt_active(s)
   on.exit(sas_rt_active(old), add = TRUE)
-  expect_identical(sas_f_substrn("abcdef", 2), "bcdef")
-  expect_identical(sas_f_mod(10, 0), NA_real_)
-  expect_identical(sas_rt_fcall("mod", sas_f_mod, 10, 3, .at = c(1L, 1L)), 1)
+  expect_identical(sas_fn_substrn("abcdef", 2), "bcdef")
+  expect_identical(sas_fn_mod(10, 0), NA_real_)
+  expect_identical(sas_rt_fcall("mod", sas_fn_mod, 10, 3, .at = c(1L, 1L)), 1)
   expect_null(.fn_state$fn_layer)
 })
 
 test_that("values outside ASCII still pass the byte checks", {
   skip_if_not(isTRUE(l10n_info()[["UTF-8"]]))
-  expect_identical(sas_f_upcase("\u00e9t\u00e9 \u00df"), "\u00c9T\u00c9 \u00df")
-  expect_error(sas_f_reverse("\u00e9"), class = "sasonr_unsupported")
+  expect_identical(sas_fn_upcase("\u00e9t\u00e9 \u00df"), "\u00c9T\u00c9 \u00df")
+  expect_error(sas_fn_reverse("\u00e9"), class = "sasonr_unsupported")
   withr::local_options(sasonr.strict = FALSE)
-  expect_identical(sas_f_upcase("abc"), "ABC")
+  expect_identical(sas_fn_upcase("abc"), "ABC")
 })
 
 test_that("data errors of policy functions are written once in a submission", {
@@ -213,7 +213,7 @@ test_that("one-value calls skip has_subnormal() and keep the NOTEs and _ERROR_",
     n_sub <<- n_sub + 1L
     FALSE
   })
-  expect_identical(sas_rt_fcall("mod", sas_f_mod, 10, 3, .at = c(1L, 1L)), 1)
+  expect_identical(sas_rt_fcall("mod", sas_fn_mod, 10, 3, .at = c(1L, 1L)), 1)
   expect_identical(n_sub, 0L)
   withr::local_options(sasonr.step_notes = TRUE)
   res <- sas_run(
@@ -235,6 +235,6 @@ test_that("one-value calls skip has_subnormal() and keep the NOTEs and _ERROR_",
 })
 
 test_that("a one-value argument below the smallest normal number still fails loud", {
-  expect_error(sas_f_mod(1e-310, 3), class = "sasonr_unsupported")
-  expect_error(sas_f_sqrt(1e-310), class = "sasonr_unsupported")
+  expect_error(sas_fn_mod(1e-310, 3), class = "sasonr_unsupported")
+  expect_error(sas_fn_sqrt(1e-310), class = "sasonr_unsupported")
 })

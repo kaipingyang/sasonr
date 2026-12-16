@@ -196,8 +196,8 @@ test_that("random-number functions in a guarded value fail loud (none is support
     )),
     class = "sasonr_unsupported"
   )
-  expect_true(mask_blocked(quote(sas_f_ranuni(1))))
-  expect_true(mask_blocked(quote(sas_f_rand("uniform"))))
+  expect_true(mask_blocked(quote(sas_fn_ranuni(1))))
+  expect_true(mask_blocked(quote(sas_fn_rand("uniform"))))
 })
 
 test_that("a character variable first assigned under a guard that holds on no row keeps its length", {

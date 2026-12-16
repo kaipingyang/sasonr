@@ -128,7 +128,7 @@ test_that("sas_if_else() equals the row-by-row IF / ELSE IF chain on random inpu
       z = sas_if_else(
         sas_gt(x, a) ~ g,
         sas_and(sas_le(y, b), sas_ne(x, 0)) ~ x,
-        sas_f_missing(y) ~ -1,
+        sas_fn_missing(y) ~ -1,
         .else = y
       ),
       w = sas_if_else(sas_lt(x, a) ~ 0, .else = g),
@@ -137,7 +137,7 @@ test_that("sas_if_else() equals the row-by-row IF / ELSE IF chain on random inpu
       g2 = sas_if_else(sas_lt(x, a) ~ 0, .else = g2)
     )
     ref <- rc_rowwise(
-      list(sas_gt(x, a), sas_and(sas_le(y, b), sas_ne(x, 0)), sas_f_missing(y)),
+      list(sas_gt(x, a), sas_and(sas_le(y, b), sas_ne(x, 0)), sas_fn_missing(y)),
       list(d$g, d$x, rep(-1, n)),
       d$y
     )

@@ -830,7 +830,7 @@ sql_duck_x1 <- function(e, cx) {
 
 # CASE: the first WHEN whose condition holds gives the value, else ELSE (a
 # missing value or a blank without one); every condition and value is
-# evaluated on every row (sas_f_sqlcase()).
+# evaluated on every row (sas_rt_sqlcase()).
 sql_duck_case <- function(e, cx) {
   X <- function(x) sql_duck_x(x, cx)
   op <- if (!is.null(e$operand)) X(e$operand)
@@ -1094,7 +1094,7 @@ sql_duck_or <- function(...) {
 }
 
 # LIKE / NOT LIKE (with optional constant 1-byte ESCAPE).  Operands are
-# rtrimmed printable ASCII (sas_f_sqllike()).
+# rtrimmed printable ASCII (sas_rt_sqllike()).
 sql_duck_like <- function(e, cx) {
   a <- sql_duck_x(e$lhs, cx)
   b <- sql_duck_x(e$rhs, cx)
@@ -1432,7 +1432,7 @@ sql_duck_call <- function(e, cx) {
       miss <- if (length(mcs)) paste0("(", paste(mcs, collapse = " OR "), ")")
       both <- if (!is.null(miss)) paste0("NOT ", miss, " AND ") else ""
       # exact integer fast path (with -0 preserved when dividend < 0 and rem == 0);
-      # non-integer / huge / zero-divisor rows fall back to R's sas_f_mod()
+      # non-integer / huge / zero-divisor rows fall back to R's sas_fn_mod()
       bc <- b[["const"]]
       const_b <- !is.null(bc) && bc != 0 && bc == trunc(bc) && abs(bc) <= 1e15
       if (const_b) {
@@ -2264,7 +2264,7 @@ sql_duck_items_plain <- function(items) {
 }
 
 # More SAS functions as flat DuckDB expressions ---------------------------------
-# Each form gives the value of the function layer (sas_f_<name>()) on every
+# Each form gives the value of the function layer (sas_fn_<name>()) on every
 # row; `bad` holds only on rows that write a log message (an invalid
 # argument) or where the function layer itself fails loud.  Arguments that
 # the forms need as constants (rounding units, modifiers, delimiter lists,
@@ -2372,7 +2372,7 @@ sql_duck_fns2 <- function(name, args, e, cx, all_bad) {
       if (!nm %in% ok || (!is.null(p) && (nm != "exactint" || p != trunc(p) || p < 2 || p > 8))) {
         sql_duck_uncov()
       }
-      v <- sas_f_constant(nm, p)
+      v <- sas_fn_constant(nm, p)
       if (length(v) != 1L || !is.finite(v)) {
         sql_duck_uncov()
       }
@@ -2635,7 +2635,7 @@ sql_duck_fns2 <- function(name, args, e, cx, all_bad) {
       }
       a <- need_chr(args[[1]])
       dlm <- if (na == 2L) sql_duck_arg_str(e, 2L) %||% sql_duck_uncov() else " /-(.\t"
-      # (sas_f_propcase(): the value in lower case, its first character and
+      # (sas_fn_propcase(): the value in lower case, its first character and
       # every character after a delimiter in upper case; a letter after a
       # letter delimiter is not written here)
       if (grepl("[A-Za-z]", dlm)) {

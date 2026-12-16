@@ -46,7 +46,7 @@ test_that("the prefilters of mask_blocked() and sc_positional() agree with the w
   calls <- list(
     quote(a + b),
     quote(sas_rt_lag(x) + 1),
-    quote(f(g(sas_f_ranuni(1)))),
+    quote(f(g(sas_fn_ranuni(1)))),
     quote(lapply(x, sas_rt_lag)),
     quote(dplyr::n() + 1),
     quote(f(x, dplyr::row_number())),

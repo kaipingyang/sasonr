@@ -453,7 +453,7 @@ true01_calls <- c(
   "sas_or",
   "sas_not",
   "sas_true",
-  "sas_f_missing",
+  "sas_fn_missing",
   "sas_rt_chain",
   "sas_rt_and_sc",
   "sas_rt_or_sc"
@@ -1005,9 +1005,9 @@ by_keys_change <- function(...) {
 
 #' LAG and DIF over a whole vector
 #'
-#' `sas_f_lag(x, n)` is the SAS function LAGn called on every row: the value
+#' `sas_fn_lag(x, n)` is the SAS function LAGn called on every row: the value
 #' of `x` from `n` rows earlier, missing (the blank value " " for character values) on the
-#' first `n` rows. `sas_f_dif(x, n)` is DIFn, `x` minus its LAGn: missing
+#' first `n` rows. `sas_fn_dif(x, n)` is DIFn, `x` minus its LAGn: missing
 #' where either is missing (a special missing value gives `.`). A difference
 #' too large for a number gives a missing value and is a data error ("A
 #' number has become too large").
@@ -1019,28 +1019,28 @@ by_keys_change <- function(...) {
 #'
 #' A character `NA` in `x` counts as the blank value `" "` (sasonr has no
 #' character missing value apart from blank). A logical `NA` fails loud for
-#' `sas_f_lag()` (it may be a number or a text) and is the numeric missing
-#' value for `sas_f_dif()`.
+#' `sas_fn_lag()` (it may be a number or a text) and is the numeric missing
+#' value for `sas_fn_dif()`.
 #'
-#' @param x A numeric vector (`sas_f_lag()` also takes character vectors).
+#' @param x A numeric vector (`sas_fn_lag()` also takes character vectors).
 #' @param n The lag: a whole number from 1 (LAG, LAG1) up.
 #' @param length For character values: their length in bytes. The first
 #'   `n` results are blanks of this length (one blank when `NULL`).
 #' @return A vector of the type of `x`, as long as `x`.
 #' @family SAS operators and values
 #' @examples
-#' sas_f_lag(c(1, 2, 3))
+#' sas_fn_lag(c(1, 2, 3))
 #' # NA 1 2
-#' sas_f_lag(c("a", "b"))
+#' sas_fn_lag(c("a", "b"))
 #' # " " "a"
-#' sas_f_lag(c("abc", "de "), length = 3)
+#' sas_fn_lag(c("abc", "de "), length = 3)
 #' # "   " "abc"
-#' sas_f_dif(c(1, 4, 9, NA, 25))
+#' sas_fn_dif(c(1, 4, 9, NA, 25))
 #' # NA 3 5 NA NA
 #' @export
-sas_f_lag <- function(x, n = 1L, length = NULL) {
-  x <- val_arg(x, "x", "sas_f_lag")
-  n <- lag_n_arg(n, "sas_f_lag")
+sas_fn_lag <- function(x, n = 1L, length = NULL) {
+  x <- val_arg(x, "x", "sas_fn_lag")
+  n <- lag_n_arg(n, "sas_fn_lag")
   dplyr::lag(x, n, default = lag_start(x, length))
 }
 
@@ -1053,11 +1053,11 @@ lag_start <- function(x, length = NULL) {
   strrep(" ", if (is.null(length)) 1L else length)
 }
 
-#' @rdname sas_f_lag
+#' @rdname sas_fn_lag
 #' @export
-sas_f_dif <- function(x, n = 1L) {
-  x <- num_arg(x, "x", "sas_f_dif")
-  n <- lag_n_arg(n, "sas_f_dif")
+sas_fn_dif <- function(x, n = 1L) {
+  x <- num_arg(x, "x", "sas_fn_dif")
+  n <- lag_n_arg(n, "sas_fn_dif")
   dif_value(x, dplyr::lag(x, n, default = NA_real_))
 }
 
@@ -1075,7 +1075,7 @@ sas_f_dif <- function(x, n = 1L) {
 #' @export
 #' @keywords internal
 sas_rt_lag_on <- function(x, n, run, length = NULL) {
-  x <- val_arg(x, "x", "sas_f_lag")
+  x <- val_arg(x, "x", "sas_fn_lag")
   x <- on_rows(x, run)
   on <- which(rep_len(run %in% TRUE, length(x)))
   if (length(on)) {
@@ -1087,7 +1087,7 @@ sas_rt_lag_on <- function(x, n, run, length = NULL) {
 #' @rdname sas_rt_lag_on
 #' @export
 sas_rt_dif_on <- function(x, n, run) {
-  x <- num_arg(x, "x", "sas_f_dif")
+  x <- num_arg(x, "x", "sas_fn_dif")
   x <- on_rows(x, run)
   on <- which(rep_len(run %in% TRUE, length(x)))
   if (length(on)) {
@@ -1112,7 +1112,7 @@ lag_n_arg <- function(n, fn) {
   as.integer(n)
 }
 
-# DIF, the one kernel of sas_f_dif() and of the queue of a DIF call in
+# DIF, the one kernel of sas_fn_dif() and of the queue of a DIF call in
 # row-by-row code (sas_rt_dif()): the value minus its lagged value.
 #   - missing where either is missing, always the ordinary missing value `.`
 #     (also for a special missing value), without a missing-value NOTE;

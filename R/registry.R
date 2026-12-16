@@ -280,7 +280,7 @@ feature_status_text <- function(status, precision = NA_character_) {
 #'   the approximate features used (event id `sasonr.approximate` in
 #'   `$log_events`, also when the submission stops with an error), and each
 #'   feature signals one warning of class `sasonr_strict_warning` per
-#'   submission. A direct call of a function-layer function (`sas_f_*()`) warns
+#'   submission. A direct call of a function-layer function (`sas_fn_*()`) warns
 #'   with class `sasonr_strict_warning` once per function and R session.
 #'
 #' `supported` features, `partial` ones and clock-dependent `not_comparable`
@@ -291,9 +291,9 @@ feature_status_text <- function(status, precision = NA_character_) {
 #' implemented at all fail loud with `sasonr_unsupported` in both modes.
 #'
 #' The same rules apply to every call of a function of the function layer
-#' (`sas_f_*()`), whoever makes it: R code, a step written by hand for
+#' (`sas_fn_*()`), whoever makes it: R code, a step written by hand for
 #' [sas_data_step()], or a translated program. The function is checked as in a
-#' DATA step, `sas_f_put()` and `sas_f_input()` check their format or informat
+#' DATA step, `sas_fn_put()` and `sas_fn_input()` check their format or informat
 #' (given as text such as `"8.2"`), and arguments outside the exact input
 #' domain go through the strict gate. Where the DATA step writes a data-error
 #' NOTE or sets `_ERROR_` (an invalid argument, invalid data), the call returns

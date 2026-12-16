@@ -14,35 +14,35 @@ test_that("character comparison pads with blanks", {
 })
 
 test_that("SAS functions ignore missing values", {
-  expect_equal(sas_f_sum(NA_real_, 1), 1)
-  expect_true(is.na(sas_f_sum(NA_real_, NA_real_)))
-  expect_equal(sas_f_min(NA_real_, 3), 3)
-  expect_equal(sas_f_mod(-7, 3), -1)
-  expect_equal(sas_f_round(2.675, 0.01), 2.68)
-  expect_equal(sas_f_round(-2.5), -3)
-  expect_equal(sas_f_cats(" a ", 1, "b "), "a1b")
+  expect_equal(sas_fn_sum(NA_real_, 1), 1)
+  expect_true(is.na(sas_fn_sum(NA_real_, NA_real_)))
+  expect_equal(sas_fn_min(NA_real_, 3), 3)
+  expect_equal(sas_fn_mod(-7, 3), -1)
+  expect_equal(sas_fn_round(2.675, 0.01), 2.68)
+  expect_equal(sas_fn_round(-2.5), -3)
+  expect_equal(sas_fn_cats(" a ", 1, "b "), "a1b")
 })
 
 test_that("MOD of one pair of integers takes the scalar path", {
   local_mocked_bindings(stats_fma = function(...) stop("vector path"))
-  expect_identical(sas_f_mod(10, 3), 1)
-  expect_identical(sas_f_mod(-10, 3), -1)
-  expect_identical(sas_f_mod(10, -3), 1)
-  expect_identical(sas_f_mod(-10, -3), -1)
-  expect_identical(sas_f_mod(-1, 3), -1)
-  expect_identical(sas_f_mod(0, 5), 0)
+  expect_identical(sas_fn_mod(10, 3), 1)
+  expect_identical(sas_fn_mod(-10, 3), -1)
+  expect_identical(sas_fn_mod(10, -3), 1)
+  expect_identical(sas_fn_mod(-10, -3), -1)
+  expect_identical(sas_fn_mod(-1, 3), -1)
+  expect_identical(sas_fn_mod(0, 5), 0)
   # a zero remainder of a positive dividend is +0
-  expect_identical(1 / sas_f_mod(10, -1), Inf)
+  expect_identical(1 / sas_fn_mod(10, -1), Inf)
   # and of a negative one -0
-  expect_identical(1 / sas_f_mod(-9, 3), -Inf)
-  expect_identical(1 / sas_f_mod(-1, 1), -Inf)
+  expect_identical(1 / sas_fn_mod(-9, 3), -Inf)
+  expect_identical(1 / sas_fn_mod(-1, 1), -Inf)
   # other arguments take the vector path
-  expect_error(sas_f_mod(5.5, 2), "vector path")
+  expect_error(sas_fn_mod(5.5, 2), "vector path")
 })
 
 test_that("MOD of other arguments gives the same values", {
-  expect_identical(sas_f_mod(5.5, 2), 1.5)
-  expect_identical(sas_f_mod(c(10, -10, 10), c(3, 3, -3)), c(1, -1, 1))
+  expect_identical(sas_fn_mod(5.5, 2), 1.5)
+  expect_identical(sas_fn_mod(c(10, -10, 10), c(3, 3, -3)), c(1, -1, 1))
 })
 
 test_that("dates use the 1960 epoch and SAS formats", {
@@ -50,8 +50,8 @@ test_that("dates use the 1960 epoch and SAS formats", {
   expect_equal(sas_format(d, list(name = "date", w = 9L, d = NA)), "15MAR2026")
   expect_equal(sas_format(d, list(name = "yymmdd", w = 10L, d = NA)), "2026-03-15")
   expect_equal(sas_rt_put_value(37800, list(name = "time", w = 5L, d = NA)), "10:30")
-  expect_equal(sas_f_intck("month", sas_parse_dt_literal("01JAN2026", "date"), d), 2)
-  expect_equal(sas_f_intnx("month", d, 1, "e"), sas_parse_dt_literal("30APR2026", "date"))
+  expect_equal(sas_fn_intck("month", sas_parse_dt_literal("01JAN2026", "date"), d), 2)
+  expect_equal(sas_fn_intnx("month", d, 1, "e"), sas_parse_dt_literal("30APR2026", "date"))
 })
 
 test_that("BEST12. formatting", {
@@ -66,11 +66,11 @@ test_that("LAG queues only advance when executed", {
   st <- new.env()
   expect_true(is.na(sas_rt_lag(st, "k", 1)))
   expect_equal(sas_rt_lag(st, "k", 3), 1)
-  expect_equal(sas_f_lag(c(1, 2, 3)), c(NA, 1, 2))
+  expect_equal(sas_fn_lag(c(1, 2, 3)), c(NA, 1, 2))
 })
 
 test_that("ROUND is vectorised over x", {
-  expect_equal(sas_f_round(c(1.234, 2.345, -0.125), 0.01), c(1.23, 2.35, -0.13))
+  expect_equal(sas_fn_round(c(1.234, 2.345, -0.125), 0.01), c(1.23, 2.35, -0.13))
   res <- sas_run("data a; input x; y = round(x, 0.1); datalines;\n1.24\n2.25\n;\nrun;")
   expect_equal(res$work$a$y, c(1.2, 2.3))
 })

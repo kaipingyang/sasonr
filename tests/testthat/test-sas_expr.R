@@ -147,7 +147,7 @@ test_that("a text that does not give the same code again keeps the code", {
   )
   odd <- quote(sas_true(sas_and(sas_gt(`first.x`, y), sas_eq(s, "F"))))
   expect_identical(sx_cond_form(odd, num), odd)
-  fn <- quote(sas_true(sas_and(sas_gt(sas_f_abs(x), y), sas_eq(x, 1))))
+  fn <- quote(sas_true(sas_and(sas_gt(sas_fn_abs(x), y), sas_eq(x, 1))))
   expect_identical(sx_cond_form(fn, num), fn)
   # precedence: OR inside AND, NOT, the right operand of the same operator
   t <- function(e) sx_unparse(e)$text

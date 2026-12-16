@@ -15,8 +15,8 @@
 #' sas_missing() # .  (NA_real_)
 #' a <- sas_missing(".A")
 #' is.na(a)
-#' sas_f_missing(a) # SAS MISSING(.A) is 1
-#' sas_f_max(a, 1) # missing values are ignored by MAX
+#' sas_fn_missing(a) # SAS MISSING(.A) is 1
+#' sas_fn_max(a, 1) # missing values are ignored by MAX
 #' @export
 sas_missing <- function(code = ".") {
   code <- toupper(sub(".", "", code, fixed = TRUE))
@@ -703,7 +703,7 @@ args_num1 <- function(args) {
 }
 
 #' @export
-sas_f_sum <- function(...) {
+sas_fn_sum <- function(...) {
   args <- list(...)
   # single numbers, none missing: the sum in argument order
   if (args_plain1(args)) {
@@ -757,7 +757,7 @@ sas_f_sum <- function(...) {
   out
 }
 #' @export
-sas_f_n <- function(...) {
+sas_fn_n <- function(...) {
   args <- list(...)
   # single numbers (row-wise code)
   if (args_num1(args)) {
@@ -771,7 +771,7 @@ sas_f_n <- function(...) {
   length(cols) - as.numeric(rlang::exec(kit::pcountNA, !!!cols))
 }
 #' @export
-sas_f_nmiss <- function(...) {
+sas_fn_nmiss <- function(...) {
   args <- list(...)
   if (args_num1(args)) {
     out <- 0
@@ -784,7 +784,7 @@ sas_f_nmiss <- function(...) {
   as.numeric(rlang::exec(kit::pcountNA, !!!cols))
 }
 #' @export
-sas_f_mean <- function(..., .at = NULL) {
+sas_fn_mean <- function(..., .at = NULL) {
   args <- list(...)
   # single numbers, none missing: the sum in argument order over their count
   if (args_plain1(args)) {
@@ -869,9 +869,9 @@ min_max <- function(args, max) {
   out
 }
 #' @export
-sas_f_min <- function(...) min_max(list(...), FALSE)
+sas_fn_min <- function(...) min_max(list(...), FALSE)
 #' @export
-sas_f_max <- function(...) min_max(list(...), TRUE)
+sas_fn_max <- function(...) min_max(list(...), TRUE)
 
 fuzz_int <- function(x) {
   r <- round(x)
@@ -879,24 +879,24 @@ fuzz_int <- function(x) {
 }
 
 #' @export
-sas_f_abs <- function(x) {
+sas_fn_abs <- function(x) {
   x <- abs(x)
   x[is.na(x)] <- NA_real_ # special missing values give an ordinary missing
   x
 }
 #' @export
-sas_f_sign <- function(x) {
+sas_fn_sign <- function(x) {
   x <- sign(x)
   x[is.na(x)] <- NA_real_
   x
 }
 #' @export
-sas_f_sqrt <- function(x, .at = NULL) {
+sas_fn_sqrt <- function(x, .at = NULL) {
   # invalid arguments: see fn_policy (log NOTE, _ERROR_)
   ifelse(!is.na(x) & x < 0, NA_real_, sqrt(pmax(x, 0)))
 }
 #' @export
-sas_f_exp <- function(x, .at = NULL) {
+sas_fn_exp <- function(x, .at = NULL) {
   out <- exp(x)
   out[is.infinite(out)] <- NA_real_
   out
@@ -906,11 +906,11 @@ log_base <- function(x, f, name, .at) {
   ifelse(bad, NA_real_, f(pmax(x, .Machine$double.xmin)))
 }
 #' @export
-sas_f_log <- function(x, .at = NULL) log_base(x, log, "log", .at)
+sas_fn_log <- function(x, .at = NULL) log_base(x, log, "log", .at)
 #' @export
-sas_f_log10 <- function(x, .at = NULL) log_base(x, log10, "log10", .at)
+sas_fn_log10 <- function(x, .at = NULL) log_base(x, log10, "log10", .at)
 #' @export
-sas_f_log2 <- function(x, .at = NULL) {
+sas_fn_log2 <- function(x, .at = NULL) {
   # powers of 2 give the exact exponent; other values log(x) * (1/log(2))
   log_base(
     x,
@@ -923,7 +923,7 @@ sas_f_log2 <- function(x, .at = NULL) {
   )
 }
 #' @export
-sas_f_mod <- function(a, b, .at = NULL) {
+sas_fn_mod <- function(a, b, .at = NULL) {
   r <- mod_int_scalar(a, b)
   if (!is.null(r)) {
     return(r)
@@ -1021,7 +1021,7 @@ mod_vec_slow <- function(a, b, .at) {
 # MOD of one pair of integers below 2^53 in magnitude whose product b * q
 # (q = trunc(a / b)) is below 2^53 as well: b * q and a - b * q are then exact,
 # so the plain arithmetic is the fused multiply-add of the vector path, and
-# the steps below are those of sas_f_mod() for one value.  NULL for any other
+# the steps below are those of sas_fn_mod() for one value.  NULL for any other
 # arguments and for a remainder outside the supported domain (the vector path
 # fails loud there).
 mod_int_scalar <- function(a, b) {
@@ -1064,9 +1064,9 @@ mod_int_scalar <- function(a, b) {
   r
 }
 #' @export
-sas_f_missing <- function(x) as.numeric(sas_is_missing(x))
+sas_fn_missing <- function(x) as.numeric(sas_is_missing(x))
 #' @export
-sas_f_coalesce <- function(...) {
+sas_fn_coalesce <- function(...) {
   # the first argument that is not missing (special missing values are
   # missing); all missing: a plain missing value
   cols <- args_cols(list(...))
@@ -1104,7 +1104,7 @@ remove_blanks <- function(x, pattern, base) {
 }
 
 #' @export
-sas_f_trim <- function(x) {
+sas_fn_trim <- function(x) {
   if (chr_any_wide(x)) {
     return(chr_bytes_call("trim", sys.function(), list(x), chr = TRUE))
   }
@@ -1113,16 +1113,16 @@ sas_f_trim <- function(x) {
   out
 }
 #' @export
-sas_f_trimn <- function(x) chr_rtrim(as_sas_chr(x))
+sas_fn_trimn <- function(x) chr_rtrim(as_sas_chr(x))
 #' @export
-sas_f_strip <- function(x) {
+sas_fn_strip <- function(x) {
   if (chr_any_wide(x)) {
     return(chr_bytes_call("strip", sys.function(), list(x), chr = TRUE))
   }
   remove_blanks(as_sas_chr(x), "\\A +| +\\z", strip_both)
 }
 #' @export
-sas_f_left <- function(x) {
+sas_fn_left <- function(x) {
   if (chr_any_wide(x)) {
     return(chr_bytes_call("left", sys.function(), list(x), chr = TRUE))
   }
@@ -1131,7 +1131,7 @@ sas_f_left <- function(x) {
   paste0(s, strrep(" ", nchar(x) - nchar(s)))
 }
 #' @export
-sas_f_right <- function(x) {
+sas_fn_right <- function(x) {
   if (chr_any_wide(x)) {
     return(chr_bytes_call("right", sys.function(), list(x), chr = TRUE))
   }
@@ -1140,9 +1140,9 @@ sas_f_right <- function(x) {
   paste0(strrep(" ", nchar(x) - nchar(s)), s)
 }
 #' @export
-sas_f_upcase <- function(x) toupper(as_sas_chr(x))
+sas_fn_upcase <- function(x) toupper(as_sas_chr(x))
 #' @export
-sas_f_lowcase <- function(x) tolower(as_sas_chr(x))
+sas_fn_lowcase <- function(x) tolower(as_sas_chr(x))
 # CAT, CATS, CATT and CATX write a numeric item with BEST32. (whole numbers)
 # or BEST12. without blanks; missing values are written ('.', 'A'; under
 # OPTIONS MISSING=' ' nothing).
@@ -1350,7 +1350,7 @@ cat_fit_bytes <- function(out, .len, fname, args, .at, trim) {
   out
 }
 #' @export
-sas_f_cats <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
+sas_fn_cats <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
   if (chr_any_wide(...)) {
     return(chr_bytes_call(
       "cats",
@@ -1370,7 +1370,7 @@ sas_f_cats <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
   )
 }
 #' @export
-sas_f_catt <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
+sas_fn_catt <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
   if (chr_any_wide(...)) {
     return(chr_bytes_call(
       "catt",
@@ -1390,7 +1390,7 @@ sas_f_catt <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
   )
 }
 #' @export
-sas_f_cat <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
+sas_fn_cat <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
   if (chr_any_wide(...)) {
     return(chr_bytes_call(
       "cat",
@@ -1410,7 +1410,7 @@ sas_f_cat <- function(..., .at = NULL, .len = NULL, .self = FALSE) {
   )
 }
 #' @export
-sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L, .self = FALSE) {
+sas_fn_catx <- function(sep, ..., .at = NULL, .len = 200L, .self = FALSE) {
   if (chr_any_wide(sep, ...)) {
     return(chr_bytes_call(
       "catx",
@@ -1535,7 +1535,7 @@ sas_f_catx <- function(sep, ..., .at = NULL, .len = 200L, .self = FALSE) {
   out
 }
 #' @export
-sas_f_substr <- function(x, pos, len = NULL, .at = NULL) substr_impl(x, pos, len, .at, "substr")
+sas_fn_substr <- function(x, pos, len = NULL, .at = NULL) substr_impl(x, pos, len, .at, "substr")
 # KSUBSTR(x, pos <, len>): positions and length in characters; n is the length
 # of x (trailing blanks included); the result has the length of x.
 #   - pos or len of magnitude 1E300 or more: "Invalid argument to function
@@ -1551,7 +1551,7 @@ sas_f_substr <- function(x, pos, len = NULL, .at = NULL) substr_impl(x, pos, len
 # a huge pos with an invalid len); a value with bytes outside ASCII whose pos
 # or len is invalid or past the end.
 #' @export
-sas_f_ksubstr <- function(x, pos, len = NULL, .at = NULL) {
+sas_fn_ksubstr <- function(x, pos, len = NULL, .at = NULL) {
   x <- as_sas_chr(x)
   m <- max(length(x), length(pos), length(len))
   x <- rep_len(x, m)
@@ -1739,7 +1739,7 @@ sas_rt_substr_assign <- function(x, pos, len = NULL, value, .at = NULL) {
 # member type: 'DATA' is supported, an explicit 'ANY' is not a valid member type
 # and gives 0, and any other type fails loud because it is not supported.
 #' @export
-sas_f_exist <- function(name, type = NULL, .work = NULL, .at = NULL) {
+sas_fn_exist <- function(name, type = NULL, .work = NULL, .at = NULL) {
   n <- max(length(name), if (is.null(type)) 1L else length(type))
   nm <- rep_len(as_sas_chr(name), n)
   ty <- if (is.null(type)) {
@@ -1803,7 +1803,7 @@ sas_exist_one <- function(nm, type, .work, .at) {
 }
 
 #' @export
-sas_f_index <- function(x, s) {
+sas_fn_index <- function(x, s) {
   if (chr_any_wide(x, s)) {
     return(chr_bytes_call("index", sys.function(), list(x, s)))
   }
@@ -1819,7 +1819,7 @@ sas_f_index <- function(x, s) {
   as.numeric(pmax(out, 0))
 }
 #' @export
-sas_f_indexc <- function(x, ...) {
+sas_fn_indexc <- function(x, ...) {
   if (chr_any_wide(x, ...)) {
     return(chr_bytes_call("indexc", sys.function(), list(x, ...)))
   }
@@ -1867,7 +1867,7 @@ sas_f_indexc <- function(x, ...) {
   out
 }
 #' @export
-sas_f_length <- function(x) {
+sas_fn_length <- function(x) {
   # one plain ASCII value (row-wise code): its characters without trailing
   # blanks, at least 1
   if (chr_ascii1(x)) {
@@ -1878,10 +1878,10 @@ sas_f_length <- function(x) {
   as.numeric(pmax(n, 1L))
 }
 #' @export
-sas_f_lengthn <- function(x) as.numeric(chr_bytes(chr_rtrim(as_sas_chr(x))))
+sas_fn_lengthn <- function(x) as.numeric(chr_bytes(chr_rtrim(as_sas_chr(x))))
 # Number of characters without trailing blanks; 0 for a blank value.
 #' @export
-sas_f_klength <- function(x) {
+sas_fn_klength <- function(x) {
   s <- chr_rtrim(as_sas_chr(x))
   wide <- chr_wide(s)
   if (any(wide)) {
@@ -1890,7 +1890,7 @@ sas_f_klength <- function(x) {
   as.numeric(nchar(s, type = "chars"))
 }
 #' @export
-sas_f_tranwrd <- function(x, from, to) {
+sas_fn_tranwrd <- function(x, from, to) {
   if (chr_any_wide(x, from, to)) {
     return(chr_bytes_call("tranwrd", sys.function(), list(x, from, to), chr = TRUE))
   }
@@ -1910,7 +1910,7 @@ sas_f_tranwrd <- function(x, from, to) {
   stringi::stri_replace_all_fixed(a[[1L]], a[[2L]], to)
 }
 #' @export
-sas_f_coalescec <- function(...) {
+sas_fn_coalescec <- function(...) {
   parts <- lapply(list(...), as_sas_chr)
   n <- max(lengths(parts))
   parts <- lapply(parts, rep_len, n)
@@ -1968,7 +1968,7 @@ rev_bytes_vec <- function(s, lens) {
 }
 
 #' @export
-sas_f_reverse <- function(x) {
+sas_fn_reverse <- function(x) {
   if (chr_any_wide(x)) {
     return(chr_bytes_call("reverse", sys.function(), list(x), chr = TRUE))
   }
@@ -2163,7 +2163,7 @@ days_in_month <- function(y, m) {
 }
 
 #' @export
-sas_f_mdy <- function(m, d, y, .at = NULL) {
+sas_fn_mdy <- function(m, d, y, .at = NULL) {
   out <- mdy_fast(m, d, y)
   if (is.null(out)) mdy_general(m, d, y) else out
 }
@@ -2259,31 +2259,31 @@ mdy_general <- function(m, d, y) {
   out
 }
 #' @export
-sas_f_year <- function(x) date_part(x, "year")
+sas_fn_year <- function(x) date_part(x, "year")
 #' @export
-sas_f_month <- function(x) date_part(x, "month")
+sas_fn_month <- function(x) date_part(x, "month")
 #' @export
-sas_f_day <- function(x) date_part(x, "day")
+sas_fn_day <- function(x) date_part(x, "day")
 #' @export
-sas_f_weekday <- function(x) date_part(x, "wday")
+sas_fn_weekday <- function(x) date_part(x, "wday")
 #' @export
-sas_f_qtr <- function(x) floor((date_part(x, "month") - 1) / 3) + 1
+sas_fn_qtr <- function(x) floor((date_part(x, "month") - 1) / 3) + 1
 #' @export
-sas_f_today <- function() as.numeric(Sys.Date() - sas_epoch)
+sas_fn_today <- function() as.numeric(Sys.Date() - sas_epoch)
 #' @export
-sas_f_date <- function() sas_f_today()
+sas_fn_date <- function() sas_fn_today()
 #' @export
-sas_f_datepart <- function(x) floor(x / 86400) + 0 # DATEPART(-0) is 0
+sas_fn_datepart <- function(x) floor(x / 86400) + 0 # DATEPART(-0) is 0
 #' @export
-sas_f_timepart <- function(x) x - floor(x / 86400) * 86400
+sas_fn_timepart <- function(x) x - floor(x / 86400) * 86400
 #' @export
-sas_f_hour <- function(x) floor((x %% 86400) / 3600)
+sas_fn_hour <- function(x) floor((x %% 86400) / 3600)
 #' @export
-sas_f_minute <- function(x) ifelse(!is.na(x) & x == 0, x, floor((x %% 3600) / 60)) # MINUTE(-0) is -0
+sas_fn_minute <- function(x) ifelse(!is.na(x) & x == 0, x, floor((x %% 3600) / 60)) # MINUTE(-0) is -0
 #' @export
-sas_f_second <- function(x) ifelse(!is.na(x) & x == 0, x, x %% 60) # SECOND(-0) is -0
+sas_fn_second <- function(x) ifelse(!is.na(x) & x == 0, x, x %% 60) # SECOND(-0) is -0
 #' @export
-sas_f_hms <- function(h, m, s) h * 3600 + m * 60 + s
+sas_fn_hms <- function(h, m, s) h * 3600 + m * 60 + s
 
 # LAG ---------------------------------------------------------------------
 

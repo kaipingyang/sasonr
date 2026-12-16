@@ -183,8 +183,8 @@ CREATE OR REPLACE TEMP MACRO _sas_greg_days(y, m, d) AS (
 -- Missingness, counting, aggregation and selection macros
 -- ============================================================================
 
--- sas_f_missing | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_missing_num(x) AS (
+-- sas_fn_missing | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_missing_num(x) AS (
   CASE
     WHEN _sas_num_bad(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     WHEN x IS NULL THEN {'value': 1.0::DOUBLE, 'invalid': FALSE}
@@ -192,8 +192,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_missing_num(x) AS (
   END
 );
 
--- sas_f_missing | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_missing_chr(x) AS (
+-- sas_fn_missing | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_missing_chr(x) AS (
   CASE
     WHEN _sas_is_wide(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     WHEN x IS NULL OR rtrim(x, ' ') = '' THEN {'value': 1.0::DOUBLE, 'invalid': FALSE}
@@ -201,40 +201,40 @@ CREATE OR REPLACE TEMP MACRO sas_f_missing_chr(x) AS (
   END
 );
 
--- sas_f_n | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_n(xs) AS (
+-- sas_fn_n | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_n(xs) AS (
   CASE
     WHEN _sas_nums_bad(xs) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {'value': CAST(len(list_filter(xs, lambda x: x IS NOT NULL)) AS DOUBLE), 'invalid': FALSE}
   END
 );
 
--- sas_f_nmiss | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_nmiss(xs) AS (
+-- sas_fn_nmiss | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_nmiss(xs) AS (
   CASE
     WHEN _sas_nums_bad(xs) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {'value': CAST(len(list_filter(xs, lambda x: x IS NULL)) AS DOUBLE), 'invalid': FALSE}
   END
 );
 
--- sas_f_cmiss | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_cmiss_num(xs) AS (
+-- sas_fn_cmiss | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_cmiss_num(xs) AS (
   CASE
     WHEN _sas_nums_bad(xs) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {'value': CAST(len(list_filter(xs, lambda x: x IS NULL)) AS DOUBLE), 'invalid': FALSE}
   END
 );
 
--- sas_f_cmiss | VARCHAR[]
-CREATE OR REPLACE TEMP MACRO sas_f_cmiss_chr(xs) AS (
+-- sas_fn_cmiss | VARCHAR[]
+CREATE OR REPLACE TEMP MACRO sas_fn_cmiss_chr(xs) AS (
   CASE
     WHEN _sas_any_wide(xs) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {'value': CAST(len(list_filter(xs, lambda x: x IS NULL OR rtrim(x, ' ') = '')) AS DOUBLE), 'invalid': FALSE}
   END
 );
 
--- sas_f_sum | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_sum(xs) AS (
+-- sas_fn_sum | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_sum(xs) AS (
   CASE
     WHEN _sas_nums_bad(xs) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     WHEN len(list_filter(xs, lambda x: x IS NOT NULL)) = 0
@@ -302,8 +302,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_sum(xs) AS (
   END
 );
 
--- sas_f_min | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_min(xs) AS (
+-- sas_fn_min | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_min(xs) AS (
   CASE
     WHEN _sas_nums_bad(xs) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE list_transform([list_filter(list_transform(xs, lambda x: CAST(x AS DOUBLE)), lambda x: x IS NOT NULL)], lambda nn_list:
@@ -339,8 +339,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_min(xs) AS (
   END
 );
 
--- sas_f_max | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_max(xs) AS (
+-- sas_fn_max | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_max(xs) AS (
   CASE
     WHEN _sas_nums_bad(xs) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE list_transform([list_filter(list_transform(xs, lambda x: CAST(x AS DOUBLE)), lambda x: x IS NOT NULL)], lambda nn_list:
@@ -354,7 +354,7 @@ CREATE OR REPLACE TEMP MACRO sas_f_max(xs) AS (
     )[1]
   END
 ), (a, b) AS (
-  -- two and three arguments without LIST values, as sas_f_min()
+  -- two and three arguments without LIST values, as sas_fn_min()
   CASE
     WHEN _sas_num_bad(a) OR _sas_num_bad(b) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {'value': _sas_max2(a, b), 'invalid': FALSE}
@@ -375,8 +375,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_max(xs) AS (
   END
 );
 
--- sas_f_range | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_range(xs) AS (
+-- sas_fn_range | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_range(xs) AS (
   CASE
     WHEN _sas_nums_bad(xs) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE list_transform([list_filter(list_transform(xs, lambda x: CAST(x AS DOUBLE)), lambda x: x IS NOT NULL)], lambda nn_list:
@@ -402,8 +402,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_range(xs) AS (
   END
 );
 
--- sas_f_mean | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_mean(xs) AS (
+-- sas_fn_mean | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_mean(xs) AS (
   CASE
     WHEN _sas_nums_bad(xs) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE list_transform([list_filter(list_transform(xs, lambda x: CAST(x AS DOUBLE)), lambda x: x IS NOT NULL)], lambda nn_list:
@@ -428,8 +428,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_mean(xs) AS (
   END
 );
 
--- sas_f_coalesce | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_coalesce(xs) AS (
+-- sas_fn_coalesce | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_coalesce(xs) AS (
   CASE
     WHEN _sas_nums_bad(xs) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {
@@ -439,8 +439,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_coalesce(xs) AS (
   END
 );
 
--- sas_f_coalescec | VARCHAR[]
-CREATE OR REPLACE TEMP MACRO sas_f_coalescec(xs) AS (
+-- sas_fn_coalescec | VARCHAR[]
+CREATE OR REPLACE TEMP MACRO sas_fn_coalescec(xs) AS (
   CASE
     WHEN _sas_any_wide(xs) THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
     ELSE {
@@ -457,16 +457,16 @@ CREATE OR REPLACE TEMP MACRO sas_f_coalescec(xs) AS (
 -- Numeric math, rounding and arithmetic macros
 -- ============================================================================
 
--- sas_f_abs | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_abs(x) AS (
+-- sas_fn_abs | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_abs(x) AS (
   CASE
     WHEN _sas_num_bad(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {'value': abs(CAST(x AS DOUBLE)), 'invalid': FALSE}
   END
 );
 
--- sas_f_int | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_int(x) AS (
+-- sas_fn_int | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_int(x) AS (
   CASE
     WHEN _sas_num_bad(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     WHEN x IS NULL THEN {'value': NULL::DOUBLE, 'invalid': FALSE}
@@ -475,16 +475,16 @@ CREATE OR REPLACE TEMP MACRO sas_f_int(x) AS (
   END
 );
 
--- sas_f_floor | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_floor(x) AS (
+-- sas_fn_floor | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_floor(x) AS (
   CASE
     WHEN _sas_num_bad(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {'value': _sas_floor_fuzz(x), 'invalid': FALSE}
   END
 );
 
--- sas_f_ceil | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_ceil(x) AS (
+-- sas_fn_ceil | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_ceil(x) AS (
   CASE
     WHEN _sas_num_bad(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     WHEN x IS NULL THEN {'value': NULL::DOUBLE, 'invalid': FALSE}
@@ -492,32 +492,32 @@ CREATE OR REPLACE TEMP MACRO sas_f_ceil(x) AS (
   END
 );
 
--- sas_f_floorz | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_floorz(x) AS (
+-- sas_fn_floorz | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_floorz(x) AS (
   CASE
     WHEN _sas_num_bad(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {'value': floor(CAST(x AS DOUBLE)), 'invalid': FALSE}
   END
 );
 
--- sas_f_ceilz | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_ceilz(x) AS (
+-- sas_fn_ceilz | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_ceilz(x) AS (
   CASE
     WHEN _sas_num_bad(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {'value': ceil(CAST(x AS DOUBLE)), 'invalid': FALSE}
   END
 );
 
--- sas_f_intz | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_intz(x) AS (
+-- sas_fn_intz | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_intz(x) AS (
   CASE
     WHEN _sas_num_bad(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     ELSE {'value': trunc(CAST(x AS DOUBLE)), 'invalid': FALSE}
   END
 );
 
--- sas_f_sign | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_sign(x) AS (
+-- sas_fn_sign | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_sign(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     WHEN CAST(x AS DOUBLE) > 0.0::DOUBLE THEN {'value': 1.0::DOUBLE, 'invalid': FALSE}
@@ -526,8 +526,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_sign(x) AS (
   END
 );
 
--- sas_f_mod | DOUBLE, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_mod(a, b) AS (
+-- sas_fn_mod | DOUBLE, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_mod(a, b) AS (
   CASE
     WHEN a IS NULL OR b IS NULL OR _sas_num_bad(a) OR _sas_num_bad(b)
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -588,8 +588,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_mod(a, b) AS (
   END
 );
 
--- sas_f_divide | DOUBLE, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_divide(a, b) AS (
+-- sas_fn_divide | DOUBLE, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_divide(a, b) AS (
   CASE
     WHEN _sas_num_bad(a) OR _sas_num_bad(b)
       THEN {'value': NULL::DOUBLE, 'miss_code': NULL::TINYINT, 'invalid': TRUE}
@@ -621,8 +621,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_divide(a, b) AS (
   END
 );
 
--- sas_f_gcd | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_gcd(xs) AS (
+-- sas_fn_gcd | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_gcd(xs) AS (
   CASE
     WHEN len(xs) = 0 OR _sas_nums_bad(xs)
       OR coalesce(list_bool_or(list_transform(
@@ -645,8 +645,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_gcd(xs) AS (
   END
 );
 
--- sas_f_lcm | DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_lcm(xs) AS (
+-- sas_fn_lcm | DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_lcm(xs) AS (
   CASE
     WHEN len(xs) = 0 OR _sas_nums_bad(xs)
       OR coalesce(list_bool_or(list_transform(
@@ -675,8 +675,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_lcm(xs) AS (
 -- Bitwise operations (unsigned 32-bit; negative fractions rejected pre-trunc)
 -- ============================================================================
 
--- sas_f_band | DOUBLE, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_band(a, b) AS (
+-- sas_fn_band | DOUBLE, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_band(a, b) AS (
   CASE
     WHEN a IS NULL OR b IS NULL OR _sas_num_bad(a) OR _sas_num_bad(b)
       OR CAST(a AS DOUBLE) < 0.0::DOUBLE OR CAST(a AS DOUBLE) >= 4294967296.0::DOUBLE
@@ -692,8 +692,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_band(a, b) AS (
   END
 );
 
--- sas_f_bor | DOUBLE, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_bor(a, b) AS (
+-- sas_fn_bor | DOUBLE, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_bor(a, b) AS (
   CASE
     WHEN a IS NULL OR b IS NULL OR _sas_num_bad(a) OR _sas_num_bad(b)
       OR CAST(a AS DOUBLE) < 0.0::DOUBLE OR CAST(a AS DOUBLE) >= 4294967296.0::DOUBLE
@@ -709,8 +709,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_bor(a, b) AS (
   END
 );
 
--- sas_f_bxor | DOUBLE, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_bxor(a, b) AS (
+-- sas_fn_bxor | DOUBLE, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_bxor(a, b) AS (
   CASE
     WHEN a IS NULL OR b IS NULL OR _sas_num_bad(a) OR _sas_num_bad(b)
       OR CAST(a AS DOUBLE) < 0.0::DOUBLE OR CAST(a AS DOUBLE) >= 4294967296.0::DOUBLE
@@ -728,8 +728,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_bxor(a, b) AS (
   END
 );
 
--- sas_f_bnot | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_bnot(a) AS (
+-- sas_fn_bnot | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_bnot(a) AS (
   CASE
     WHEN a IS NULL OR _sas_num_bad(a)
       OR CAST(a AS DOUBLE) < 0.0::DOUBLE OR CAST(a AS DOUBLE) >= 4294967296.0::DOUBLE
@@ -743,8 +743,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_bnot(a) AS (
   END
 );
 
--- sas_f_blshift | DOUBLE, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_blshift(a, n) AS (
+-- sas_fn_blshift | DOUBLE, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_blshift(a, n) AS (
   CASE
     WHEN a IS NULL OR n IS NULL OR _sas_num_bad(a) OR _sas_num_bad(n)
       OR CAST(a AS DOUBLE) < 0.0::DOUBLE OR CAST(a AS DOUBLE) >= 4294967296.0::DOUBLE
@@ -761,8 +761,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_blshift(a, n) AS (
   END
 );
 
--- sas_f_brshift | DOUBLE, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_brshift(a, n) AS (
+-- sas_fn_brshift | DOUBLE, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_brshift(a, n) AS (
   CASE
     WHEN a IS NULL OR n IS NULL OR _sas_num_bad(a) OR _sas_num_bad(n)
       OR CAST(a AS DOUBLE) < 0.0::DOUBLE OR CAST(a AS DOUBLE) >= 4294967296.0::DOUBLE
@@ -782,8 +782,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_brshift(a, n) AS (
 -- Conditional, lookup and order-statistic macros
 -- ============================================================================
 
--- sas_f_ifc | DOUBLE, VARCHAR, VARCHAR[, VARCHAR]
-CREATE OR REPLACE TEMP MACRO sas_f_ifc(cond, a, b) AS (
+-- sas_fn_ifc | DOUBLE, VARCHAR, VARCHAR[, VARCHAR]
+CREATE OR REPLACE TEMP MACRO sas_fn_ifc(cond, a, b) AS (
   CASE
     WHEN _sas_num_bad(cond) OR _sas_is_wide(a) OR _sas_is_wide(b)
       THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
@@ -801,8 +801,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_ifc(cond, a, b) AS (
   END
 );
 
--- sas_f_ifn | DOUBLE, DOUBLE, DOUBLE[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_ifn(cond, a, b) AS (
+-- sas_fn_ifn | DOUBLE, DOUBLE, DOUBLE[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_ifn(cond, a, b) AS (
   CASE
     WHEN _sas_num_bad(cond) OR _sas_num_bad(a) OR _sas_num_bad(b)
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -820,8 +820,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_ifn(cond, a, b) AS (
   END
 );
 
--- sas_f_whichn | DOUBLE, DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_whichn(x, xs) AS (
+-- sas_fn_whichn | DOUBLE, DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_whichn(x, xs) AS (
   CASE
     WHEN _sas_num_bad(x) OR _sas_nums_bad(xs)
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -836,8 +836,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_whichn(x, xs) AS (
   END
 );
 
--- sas_f_whichc | VARCHAR, VARCHAR[]
-CREATE OR REPLACE TEMP MACRO sas_f_whichc(x, xs) AS (
+-- sas_fn_whichc | VARCHAR, VARCHAR[]
+CREATE OR REPLACE TEMP MACRO sas_fn_whichc(x, xs) AS (
   CASE
     WHEN _sas_is_wide(x) OR _sas_any_wide(xs)
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -854,8 +854,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_whichc(x, xs) AS (
   END
 );
 
--- sas_f_choosen | DOUBLE, DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_choosen(k, xs) AS (
+-- sas_fn_choosen | DOUBLE, DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_choosen(k, xs) AS (
   CASE
     WHEN k IS NULL OR _sas_num_bad(k) OR _sas_nums_bad(xs)
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -875,8 +875,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_choosen(k, xs) AS (
   END
 );
 
--- sas_f_choosec | DOUBLE, VARCHAR[]
-CREATE OR REPLACE TEMP MACRO sas_f_choosec(k, xs) AS (
+-- sas_fn_choosec | DOUBLE, VARCHAR[]
+CREATE OR REPLACE TEMP MACRO sas_fn_choosec(k, xs) AS (
   CASE
     WHEN k IS NULL OR _sas_num_bad(k) OR _sas_any_wide(xs)
       THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
@@ -896,8 +896,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_choosec(k, xs) AS (
   END
 );
 
--- sas_f_largest | DOUBLE, DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_largest(k, xs) AS (
+-- sas_fn_largest | DOUBLE, DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_largest(k, xs) AS (
   CASE
     WHEN k IS NULL OR _sas_num_bad(k) OR _sas_nums_bad(xs)
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -926,8 +926,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_largest(k, xs) AS (
   END
 );
 
--- sas_f_smallest | DOUBLE, DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_smallest(k, xs) AS (
+-- sas_fn_smallest | DOUBLE, DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_smallest(k, xs) AS (
   CASE
     WHEN k IS NULL OR _sas_num_bad(k) OR _sas_nums_bad(xs)
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -956,8 +956,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_smallest(k, xs) AS (
   END
 );
 
--- sas_f_ordinal | DOUBLE, DOUBLE[]
-CREATE OR REPLACE TEMP MACRO sas_f_ordinal(k, xs) AS (
+-- sas_fn_ordinal | DOUBLE, DOUBLE[]
+CREATE OR REPLACE TEMP MACRO sas_fn_ordinal(k, xs) AS (
   CASE
     WHEN k IS NULL OR _sas_num_bad(k) OR _sas_nums_bad(xs)
       OR CAST(k AS DOUBLE) <> trunc(CAST(k AS DOUBLE))
@@ -984,8 +984,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_ordinal(k, xs) AS (
 -- Date, time and datetime macros (all flag missing args for DATA-step mv NOTE)
 -- ============================================================================
 
--- sas_f_year | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_year(x) AS (
+-- sas_fn_year | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_year(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x)
       OR floor(CAST(x AS DOUBLE)) < -138061.0 OR floor(CAST(x AS DOUBLE)) > 6589335.0
@@ -1003,8 +1003,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_year(x) AS (
   END
 );
 
--- sas_f_month | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_month(x) AS (
+-- sas_fn_month | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_month(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x)
       OR floor(CAST(x AS DOUBLE)) < -138061.0 OR floor(CAST(x AS DOUBLE)) > 6589335.0
@@ -1022,8 +1022,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_month(x) AS (
   END
 );
 
--- sas_f_day | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_day(x) AS (
+-- sas_fn_day | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_day(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x)
       OR floor(CAST(x AS DOUBLE)) < -138061.0 OR floor(CAST(x AS DOUBLE)) > 6589335.0
@@ -1041,8 +1041,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_day(x) AS (
   END
 );
 
--- sas_f_qtr | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_qtr(x) AS (
+-- sas_fn_qtr | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_qtr(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x)
       OR floor(CAST(x AS DOUBLE)) < -138061.0 OR floor(CAST(x AS DOUBLE)) > 6589335.0
@@ -1060,8 +1060,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_qtr(x) AS (
   END
 );
 
--- sas_f_weekday | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_weekday(x) AS (
+-- sas_fn_weekday | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_weekday(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x)
       OR floor(CAST(x AS DOUBLE)) < -137774.0 OR floor(CAST(x AS DOUBLE)) > 6589335.0
@@ -1080,8 +1080,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_weekday(x) AS (
   END
 );
 
--- sas_f_mdy | DOUBLE, DOUBLE, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_mdy(m, d, y) AS (
+-- sas_fn_mdy | DOUBLE, DOUBLE, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_mdy(m, d, y) AS (
   CASE
     WHEN m IS NULL OR d IS NULL OR y IS NULL
       OR _sas_num_bad(m) OR _sas_num_bad(d) OR _sas_num_bad(y)
@@ -1121,8 +1121,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_mdy(m, d, y) AS (
   END
 );
 
--- sas_f_datepart | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_datepart(x) AS (
+-- sas_fn_datepart | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_datepart(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x)
       OR floor(CAST(x AS DOUBLE) / 86400.0::DOUBLE) < -138061.0
@@ -1132,8 +1132,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_datepart(x) AS (
   END
 );
 
--- sas_f_timepart | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_timepart(x) AS (
+-- sas_fn_timepart | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_timepart(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x)
       OR floor(CAST(x AS DOUBLE) / 86400.0::DOUBLE) < -138061.0
@@ -1150,8 +1150,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_timepart(x) AS (
   END
 );
 
--- sas_f_hour | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_hour(x) AS (
+-- sas_fn_hour | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_hour(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x) OR abs(CAST(x AS DOUBLE)) > 1e10::DOUBLE
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -1162,8 +1162,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_hour(x) AS (
   END
 );
 
--- sas_f_minute | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_minute(x) AS (
+-- sas_fn_minute | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_minute(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x) OR abs(CAST(x AS DOUBLE)) > 1e10::DOUBLE
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -1176,8 +1176,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_minute(x) AS (
   END
 );
 
--- sas_f_second | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_second(x) AS (
+-- sas_fn_second | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_second(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x) OR abs(CAST(x AS DOUBLE)) > 1e10::DOUBLE
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -1194,8 +1194,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_second(x) AS (
   END
 );
 
--- sas_f_hms | DOUBLE, DOUBLE, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_hms(h, m, s) AS (
+-- sas_fn_hms | DOUBLE, DOUBLE, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_hms(h, m, s) AS (
   CASE
     WHEN h IS NULL OR m IS NULL OR s IS NULL
       OR _sas_num_bad(h) OR _sas_num_bad(m) OR _sas_num_bad(s)
@@ -1215,8 +1215,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_hms(h, m, s) AS (
   END
 );
 
--- sas_f_dhms | DOUBLE, DOUBLE, DOUBLE, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_dhms(d, h, m, s) AS (
+-- sas_fn_dhms | DOUBLE, DOUBLE, DOUBLE, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_dhms(d, h, m, s) AS (
   CASE
     WHEN d IS NULL OR h IS NULL OR m IS NULL OR s IS NULL
       OR _sas_num_bad(d) OR _sas_num_bad(h) OR _sas_num_bad(m) OR _sas_num_bad(s)
@@ -1236,8 +1236,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_dhms(d, h, m, s) AS (
   END
 );
 
--- sas_f_datejul | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_datejul(j) AS (
+-- sas_fn_datejul | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_datejul(j) AS (
   CASE
     WHEN j IS NULL OR _sas_num_bad(j)
       OR abs(CAST(j AS DOUBLE)) > 1e9::DOUBLE
@@ -1268,8 +1268,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_datejul(j) AS (
   END
 );
 
--- sas_f_juldate | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_juldate(x) AS (
+-- sas_fn_juldate | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_juldate(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x)
       OR floor(CAST(x AS DOUBLE)) < -138061.0 OR floor(CAST(x AS DOUBLE)) > 6589335.0
@@ -1287,8 +1287,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_juldate(x) AS (
   END
 );
 
--- sas_f_juldate7 | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_juldate7(x) AS (
+-- sas_fn_juldate7 | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_juldate7(x) AS (
   CASE
     WHEN x IS NULL OR _sas_num_bad(x)
       OR floor(CAST(x AS DOUBLE)) < -138061.0 OR floor(CAST(x AS DOUBLE)) > 6589335.0
@@ -1308,77 +1308,77 @@ CREATE OR REPLACE TEMP MACRO sas_f_juldate7(x) AS (
 -- Character macros
 -- ============================================================================
 
--- sas_f_upcase | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_upcase(x) AS (
+-- sas_fn_upcase | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_upcase(x) AS (
   CASE
     WHEN _sas_is_wide(x) THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
     ELSE {'value': upper(coalesce(x, '')), 'invalid': FALSE}
   END
 );
 
--- sas_f_lowcase | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_lowcase(x) AS (
+-- sas_fn_lowcase | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_lowcase(x) AS (
   CASE
     WHEN _sas_is_wide(x) THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
     ELSE {'value': lower(coalesce(x, '')), 'invalid': FALSE}
   END
 );
 
--- sas_f_strip | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_strip(x) AS (
+-- sas_fn_strip | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_strip(x) AS (
   trim(coalesce(x, ''), ' ')
 );
 
--- sas_f_trim | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_trim(x) AS (
+-- sas_fn_trim | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_trim(x) AS (
   CASE
     WHEN rtrim(coalesce(x, ''), ' ') = '' THEN ' '
     ELSE rtrim(coalesce(x, ''), ' ')
   END
 );
 
--- sas_f_trimn | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_trimn(x) AS (
+-- sas_fn_trimn | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_trimn(x) AS (
   CASE
     WHEN _sas_is_wide(x) THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
     ELSE {'value': rtrim(coalesce(x, ''), ' '), 'invalid': FALSE}
   END
 );
 
--- sas_f_left | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_left(x) AS (
+-- sas_fn_left | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_left(x) AS (
   ltrim(coalesce(x, ''), ' ')
   || repeat(' ', strlen(coalesce(x, '')) - strlen(ltrim(coalesce(x, ''), ' ')))
 );
 
--- sas_f_right | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_right(x) AS (
+-- sas_fn_right | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_right(x) AS (
   repeat(' ', strlen(coalesce(x, '')) - strlen(rtrim(coalesce(x, ''), ' ')))
   || rtrim(coalesce(x, ''), ' ')
 );
 
--- sas_f_length | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_length(x) AS (
+-- sas_fn_length | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_length(x) AS (
   CAST(greatest(strlen(rtrim(coalesce(x, ''), ' ')), 1) AS DOUBLE)
 );
 
--- sas_f_lengthn | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_lengthn(x) AS (
+-- sas_fn_lengthn | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_lengthn(x) AS (
   CAST(strlen(rtrim(coalesce(x, ''), ' ')) AS DOUBLE)
 );
 
--- sas_f_lengthc | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_lengthc(x) AS (
+-- sas_fn_lengthc | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_lengthc(x) AS (
   CAST(strlen(coalesce(x, '')) AS DOUBLE)
 );
 
--- sas_f_klength | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_klength(x) AS (
+-- sas_fn_klength | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_klength(x) AS (
   CAST(length(rtrim(coalesce(x, ''), ' ')) AS DOUBLE)
 );
 
--- sas_f_index | VARCHAR, VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_index(x, s) AS (
+-- sas_fn_index | VARCHAR, VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_index(x, s) AS (
   CASE
     WHEN x IS NULL OR s IS NULL THEN NULL::DOUBLE
     WHEN s = '' THEN 1.0::DOUBLE
@@ -1387,8 +1387,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_index(x, s) AS (
   END
 );
 
--- sas_f_first | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_first(x) AS (
+-- sas_fn_first | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_first(x) AS (
   CASE
     WHEN _sas_is_wide(x) THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
     WHEN coalesce(x, '') = '' THEN {'value': ' ', 'invalid': FALSE}
@@ -1396,8 +1396,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_first(x) AS (
   END
 );
 
--- sas_f_char | VARCHAR, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_char(x, pos) AS (
+-- sas_fn_char | VARCHAR, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_char(x, pos) AS (
   CASE
     WHEN _sas_is_wide(x) OR _sas_num_bad(pos)
       THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
@@ -1417,16 +1417,16 @@ CREATE OR REPLACE TEMP MACRO sas_f_char(x, pos) AS (
   END
 );
 
--- sas_f_reverse | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_reverse(x) AS (
+-- sas_fn_reverse | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_reverse(x) AS (
   CASE
     WHEN _sas_is_wide(x) THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
     ELSE {'value': reverse(coalesce(x, '')), 'invalid': FALSE}
   END
 );
 
--- sas_f_repeat | VARCHAR, DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_repeat(x, n) AS (
+-- sas_fn_repeat | VARCHAR, DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_repeat(x, n) AS (
   CASE
     WHEN _sas_is_wide(x) OR _sas_num_bad(n)
       THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
@@ -1449,13 +1449,13 @@ CREATE OR REPLACE TEMP MACRO sas_f_repeat(x, n) AS (
   END
 );
 
--- sas_f_compbl | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_compbl(x) AS (
+-- sas_fn_compbl | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_compbl(x) AS (
   regexp_replace(coalesce(x, ''), ' {2,}', ' ', 'g')
 );
 
--- sas_f_dequote | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_dequote(x) AS (
+-- sas_fn_dequote | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_dequote(x) AS (
   CASE
     WHEN _sas_is_wide(x) THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
     WHEN starts_with(coalesce(x, ''), '''') THEN {
@@ -1478,8 +1478,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_dequote(x) AS (
   END
 );
 
--- sas_f_quote | VARCHAR[, VARCHAR]
-CREATE OR REPLACE TEMP MACRO sas_f_quote(x) AS (
+-- sas_fn_quote | VARCHAR[, VARCHAR]
+CREATE OR REPLACE TEMP MACRO sas_fn_quote(x) AS (
   CASE
     WHEN _sas_is_wide(x) THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
     WHEN strlen(rtrim(coalesce(x, ''), ' ')) + 2 + (strlen(rtrim(coalesce(x, ''), ' ')) - strlen(replace(rtrim(coalesce(x, ''), ' '), '"', ''))) > 200
@@ -1497,8 +1497,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_quote(x) AS (
   END
 );
 
--- sas_f_rank | VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_rank(x) AS (
+-- sas_fn_rank | VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_rank(x) AS (
   CASE
     WHEN _sas_is_wide(x) THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
     WHEN coalesce(x, '') = '' THEN {'value': 32.0::DOUBLE, 'invalid': FALSE}
@@ -1506,8 +1506,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_rank(x) AS (
   END
 );
 
--- sas_f_byte | DOUBLE
-CREATE OR REPLACE TEMP MACRO sas_f_byte(n) AS (
+-- sas_fn_byte | DOUBLE
+CREATE OR REPLACE TEMP MACRO sas_fn_byte(n) AS (
   CASE
     WHEN n IS NULL OR _sas_num_bad(n)
       OR CAST(n AS DOUBLE) < 1.0::DOUBLE
@@ -1520,8 +1520,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_byte(n) AS (
   END
 );
 
--- sas_f_tranwrd | VARCHAR, VARCHAR, VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_tranwrd(x, from_s, to_s) AS (
+-- sas_fn_tranwrd | VARCHAR, VARCHAR, VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_tranwrd(x, from_s, to_s) AS (
   CASE
     WHEN _sas_is_wide(x) OR _sas_is_wide(from_s) OR _sas_is_wide(to_s)
       THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
@@ -1534,8 +1534,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_tranwrd(x, from_s, to_s) AS (
   END
 );
 
--- sas_f_transtrn | VARCHAR, VARCHAR, VARCHAR
-CREATE OR REPLACE TEMP MACRO sas_f_transtrn(x, from_s, to_s) AS (
+-- sas_fn_transtrn | VARCHAR, VARCHAR, VARCHAR
+CREATE OR REPLACE TEMP MACRO sas_fn_transtrn(x, from_s, to_s) AS (
   CASE
     WHEN _sas_is_wide(x) OR _sas_is_wide(from_s) OR _sas_is_wide(to_s)
       THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
@@ -1544,8 +1544,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_transtrn(x, from_s, to_s) AS (
   END
 );
 
--- sas_f_substrn | VARCHAR, DOUBLE[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_substrn(x, pos) AS (
+-- sas_fn_substrn | VARCHAR, DOUBLE[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_substrn(x, pos) AS (
   CASE
     WHEN _sas_is_wide(x) OR _sas_num_bad(pos)
       THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
@@ -1600,8 +1600,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_substrn(x, pos) AS (
   END
 );
 
--- sas_f_substr | VARCHAR, DOUBLE[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_substr(x, pos) AS (
+-- sas_fn_substr | VARCHAR, DOUBLE[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_substr(x, pos) AS (
   CASE
     WHEN _sas_is_wide(x) OR _sas_num_bad(pos)
       THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
@@ -1646,8 +1646,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_substr(x, pos) AS (
   END
 );
 
--- sas_f_ksubstr | VARCHAR, DOUBLE[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_ksubstr(x, pos) AS (
+-- sas_fn_ksubstr | VARCHAR, DOUBLE[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_ksubstr(x, pos) AS (
   CASE
     WHEN _sas_is_wide(x) OR _sas_num_bad(pos)
       THEN {'value': NULL::VARCHAR, 'invalid': TRUE}
@@ -1708,8 +1708,8 @@ CREATE OR REPLACE TEMP MACRO _sas_cat_fit(res, has_wide, max_len) AS (
   END
 );
 
--- sas_f_cats | VARCHAR[][, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_cats(xs) AS (
+-- sas_fn_cats | VARCHAR[][, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_cats(xs) AS (
   _sas_cat_fit(
     array_to_string(list_transform(xs, lambda x: trim(coalesce(x, ''), ' ')), ''),
     _sas_any_wide(xs),
@@ -1723,8 +1723,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_cats(xs) AS (
   )
 );
 
--- sas_f_catt | VARCHAR[][, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_catt(xs) AS (
+-- sas_fn_catt | VARCHAR[][, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_catt(xs) AS (
   _sas_cat_fit(
     array_to_string(list_transform(xs, lambda x: rtrim(coalesce(x, ''), ' ')), ''),
     _sas_any_wide(xs),
@@ -1738,8 +1738,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_catt(xs) AS (
   )
 );
 
--- sas_f_cat | VARCHAR[][, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_cat(xs) AS (
+-- sas_fn_cat | VARCHAR[][, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_cat(xs) AS (
   _sas_cat_fit(
     array_to_string(list_transform(xs, lambda x: coalesce(x, '')), ''),
     _sas_any_wide(xs),
@@ -1772,8 +1772,8 @@ CREATE OR REPLACE TEMP MACRO _sas_catx(sep, xs, max_len) AS (
   )[1]
 );
 
--- sas_f_catx | VARCHAR, VARCHAR[][, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_catx(sep, xs) AS (
+-- sas_fn_catx | VARCHAR, VARCHAR[][, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_catx(sep, xs) AS (
   _sas_catx(sep, xs, 200.0)
 ), (sep, xs, max_len) AS (
   _sas_catx(sep, xs, max_len)
@@ -1824,113 +1824,113 @@ CREATE OR REPLACE TEMP MACRO _sas_any_class(x, start_pos, pat) AS (
   END
 );
 
--- sas_f_anyalnum | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_anyalnum(x) AS (
+-- sas_fn_anyalnum | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_anyalnum(x) AS (
   _sas_any_class(x, 1.0, '[A-Za-z0-9]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[A-Za-z0-9]')
 );
 
--- sas_f_anyalpha | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_anyalpha(x) AS (
+-- sas_fn_anyalpha | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_anyalpha(x) AS (
   _sas_any_class(x, 1.0, '[A-Za-z]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[A-Za-z]')
 );
 
--- sas_f_anydigit | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_anydigit(x) AS (
+-- sas_fn_anydigit | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_anydigit(x) AS (
   _sas_any_class(x, 1.0, '[0-9]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[0-9]')
 );
 
--- sas_f_anylower | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_anylower(x) AS (
+-- sas_fn_anylower | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_anylower(x) AS (
   _sas_any_class(x, 1.0, '[a-z]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[a-z]')
 );
 
--- sas_f_anyupper | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_anyupper(x) AS (
+-- sas_fn_anyupper | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_anyupper(x) AS (
   _sas_any_class(x, 1.0, '[A-Z]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[A-Z]')
 );
 
--- sas_f_anyprint | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_anyprint(x) AS (
+-- sas_fn_anyprint | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_anyprint(x) AS (
   _sas_any_class(x, 1.0, '[\x20-\x7e]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[\x20-\x7e]')
 );
 
--- sas_f_anypunct | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_anypunct(x) AS (
+-- sas_fn_anypunct | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_anypunct(x) AS (
   _sas_any_class(x, 1.0, '[!"#$%&''()*+,\-./:;<=>?@\[\\\]^_`{|}~]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[!"#$%&''()*+,\-./:;<=>?@\[\\\]^_`{|}~]')
 );
 
--- sas_f_anyspace | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_anyspace(x) AS (
+-- sas_fn_anyspace | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_anyspace(x) AS (
   _sas_any_class(x, 1.0, '[ \t\n\r\f\v]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[ \t\n\r\f\v]')
 );
 
--- sas_f_notalnum | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_notalnum(x) AS (
+-- sas_fn_notalnum | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_notalnum(x) AS (
   _sas_any_class(x, 1.0, '[^A-Za-z0-9]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[^A-Za-z0-9]')
 );
 
--- sas_f_notalpha | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_notalpha(x) AS (
+-- sas_fn_notalpha | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_notalpha(x) AS (
   _sas_any_class(x, 1.0, '[^A-Za-z]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[^A-Za-z]')
 );
 
--- sas_f_notdigit | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_notdigit(x) AS (
+-- sas_fn_notdigit | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_notdigit(x) AS (
   _sas_any_class(x, 1.0, '[^0-9]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[^0-9]')
 );
 
--- sas_f_notlower | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_notlower(x) AS (
+-- sas_fn_notlower | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_notlower(x) AS (
   _sas_any_class(x, 1.0, '[^a-z]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[^a-z]')
 );
 
--- sas_f_notupper | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_notupper(x) AS (
+-- sas_fn_notupper | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_notupper(x) AS (
   _sas_any_class(x, 1.0, '[^A-Z]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[^A-Z]')
 );
 
--- sas_f_notprint | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_notprint(x) AS (
+-- sas_fn_notprint | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_notprint(x) AS (
   _sas_any_class(x, 1.0, '[^\x20-\x7e]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[^\x20-\x7e]')
 );
 
--- sas_f_notpunct | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_notpunct(x) AS (
+-- sas_fn_notpunct | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_notpunct(x) AS (
   _sas_any_class(x, 1.0, '[^!"#$%&''()*+,\-./:;<=>?@\[\\\]^_`{|}~]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[^!"#$%&''()*+,\-./:;<=>?@\[\\\]^_`{|}~]')
 );
 
--- sas_f_notspace | VARCHAR[, DOUBLE]
-CREATE OR REPLACE TEMP MACRO sas_f_notspace(x) AS (
+-- sas_fn_notspace | VARCHAR[, DOUBLE]
+CREATE OR REPLACE TEMP MACRO sas_fn_notspace(x) AS (
   _sas_any_class(x, 1.0, '[^ \t\n\r\f\v]')
 ), (x, s) AS (
   _sas_any_class(x, s, '[^ \t\n\r\f\v]')
@@ -1964,15 +1964,15 @@ CREATE OR REPLACE TEMP MACRO _sas_count(x, sub, mods) AS (
   END
 );
 
--- sas_f_count | VARCHAR, VARCHAR[, VARCHAR]
-CREATE OR REPLACE TEMP MACRO sas_f_count(x, sub) AS (
+-- sas_fn_count | VARCHAR, VARCHAR[, VARCHAR]
+CREATE OR REPLACE TEMP MACRO sas_fn_count(x, sub) AS (
   _sas_count(x, sub, '')
 ), (x, sub, mods) AS (
   _sas_count(x, sub, mods)
 );
 
--- sas_f_verify | VARCHAR, VARCHAR[] (linear-time O(L) RE2 prefix scan)
-CREATE OR REPLACE TEMP MACRO sas_f_verify(x, xs) AS (
+-- sas_fn_verify | VARCHAR, VARCHAR[] (linear-time O(L) RE2 prefix scan)
+CREATE OR REPLACE TEMP MACRO sas_fn_verify(x, xs) AS (
   CASE
     WHEN _sas_is_wide(x) OR _sas_any_wide(xs)
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}
@@ -1992,8 +1992,8 @@ CREATE OR REPLACE TEMP MACRO sas_f_verify(x, xs) AS (
   END
 );
 
--- sas_f_indexc | VARCHAR, VARCHAR[] (linear-time O(L) RE2 prefix scan)
-CREATE OR REPLACE TEMP MACRO sas_f_indexc(x, xs) AS (
+-- sas_fn_indexc | VARCHAR, VARCHAR[] (linear-time O(L) RE2 prefix scan)
+CREATE OR REPLACE TEMP MACRO sas_fn_indexc(x, xs) AS (
   CASE
     WHEN _sas_is_wide(x) OR _sas_any_wide(xs)
       THEN {'value': NULL::DOUBLE, 'invalid': TRUE}

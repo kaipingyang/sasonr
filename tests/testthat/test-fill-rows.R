@@ -64,8 +64,8 @@ test_that("LENGTHM and PUT keep 32767 bytes for REPEAT, CATS, CATX, TRANWRD and 
 })
 
 test_that("LGAMMA fails loud where its last digits are not known", {
-  expect_identical(sas_f_lgamma(c(10, 0.5, 100, 1, 2)), lgamma(c(10, 0.5, 100, 1, 2)))
-  expect_error(sas_f_lgamma(1.5), class = "sasonr_unsupported")
+  expect_identical(sas_fn_lgamma(c(10, 0.5, 100, 1, 2)), lgamma(c(10, 0.5, 100, 1, 2)))
+  expect_error(sas_fn_lgamma(1.5), class = "sasonr_unsupported")
 })
 
 test_that("ISO 8601 informats: parts out of range are missing without an error", {

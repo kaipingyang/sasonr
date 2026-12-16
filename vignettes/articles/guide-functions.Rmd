@@ -41,19 +41,19 @@ sas_log(res)
 
 ## Calling them from R
 
-The implementations are exported as `sas_f_<name>()`, so translated code can
+The implementations are exported as `sas_fn_<name>()`, so translated code can
 run on its own and you can use them directly:
 
 ```{r}
-sas_f_round(2.675, 0.01)
-sas_f_scan("a b c", 2)
+sas_fn_round(2.675, 0.01)
+sas_fn_scan("a b c", 2)
 ```
 
 ## Missing values from R
 
 sasonr has two kinds of missing value:
 
-| R value | SAS value | in a `sas_f_*()` call |
+| R value | SAS value | in a `sas_fn_*()` call |
 |---|---|---|
 | `NA_real_` | the numeric missing value `.` | a missing argument |
 | `NA` (logical) | depends on the argument | blank in a character argument, `.` in a numeric one; where either type fits, the result both give, else an error |
@@ -63,18 +63,18 @@ A character value is never missing in sasonr: it is blank. So a character `NA`
 gives the same result as `" "`, element by element:
 
 ```{r}
-sas_f_upcase(c("a", NA))
-sas_f_cats(c("a", NA), "b")
-sas_f_length(NA_character_)
-sas_f_missing(NA_character_)
-sas_f_index(NA_character_, "a")
+sas_fn_upcase(c("a", NA))
+sas_fn_cats(c("a", NA), "b")
+sas_fn_length(NA_character_)
+sas_fn_missing(NA_character_)
+sas_fn_index(NA_character_, "a")
 ```
 
 The empty string `""` is not the same as `NA`. It is a value of length zero,
 the kind of value that `TRIMN` returns:
 
 ```{r}
-sas_f_lengthc(c(NA, " ", ""))
+sas_fn_lengthc(c(NA, " ", ""))
 ```
 
 ## Rounding
@@ -92,7 +92,7 @@ matter for clinical tables:
 ```{r}
 x <- c(1.005, 2.675, 23 / 80 * 100)
 round(x, c(2, 2, 1)) # base R
-sas_f_round(x, c(0.01, 0.01, 0.1)) # SAS ROUND
+sas_fn_round(x, c(0.01, 0.01, 0.1)) # SAS ROUND
 ```
 
 Some values stop with `sasonr_unsupported` instead of returning a value that

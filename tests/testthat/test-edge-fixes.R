@@ -9,16 +9,16 @@ ef_run <- function(code) {
 }
 
 test_that("CHAR: a position past the end is a blank even when its whole part is not", {
-  expect_identical(sas_f_char("abc", c(2.9, 3.7, 0.5)), c("b", " ", " "))
+  expect_identical(sas_fn_char("abc", c(2.9, 3.7, 0.5)), c("b", " ", " "))
 })
 
 test_that("COMPRESS with T trims the character list too", {
-  expect_identical(sas_f_compress("a b", " ", "t"), "a b")
-  expect_identical(sas_f_compress(c("a b", "c d"), " ", "t"), c("a b", "c d"))
+  expect_identical(sas_fn_compress("a b", " ", "t"), "a b")
+  expect_identical(sas_fn_compress(c("a b", "c d"), " ", "t"), c("a b", "c d"))
 })
 
 test_that("FIND, FINDC and FINDW: the start position", {
-  expect_identical(sas_f_findc("abc", "b", c(2.5, -2.5)), c(2, 2))
+  expect_identical(sas_fn_findc("abc", "b", c(2.5, -2.5)), c(2, 2))
   withr::local_options(sasonr.strict = TRUE)
   d <- ef_run(
     "data a; x = find('abc', 'c', ._); y = findc('abc', 'b', ._);
@@ -28,17 +28,17 @@ test_that("FIND, FINDC and FINDW: the start position", {
 })
 
 test_that("FINDW with E counts the words from the start position", {
-  expect_identical(sas_f_findw("one two three two", "two", " ,", "e", 6), 2)
-  expect_identical(sas_f_findw("a,b two", "two", " ,", "e", -40), 1)
-  expect_identical(sas_f_findw("one two three two", "two", " ,", "e"), 2)
+  expect_identical(sas_fn_findw("one two three two", "two", " ,", "e", 6), 2)
+  expect_identical(sas_fn_findw("a,b two", "two", " ,", "e", -40), 1)
+  expect_identical(sas_fn_findw("one two three two", "two", " ,", "e"), 2)
   expect_identical(
-    sas_f_findw("one two three two", "two", " ", "e", c(5, -10, -6, -7, 8)),
+    sas_fn_findw("one two three two", "two", " ", "e", c(5, -10, -6, -7, 8)),
     c(1, 1, 0, 1, 2)
   )
-  expect_identical(sas_f_findw("one two three two", "three", " ", "e", -13), 1)
-  expect_identical(sas_f_findw("a b c b", "b", " ", "e", -5), 2)
+  expect_identical(sas_fn_findw("one two three two", "three", " ", "e", -13), 1)
+  expect_identical(sas_fn_findw("a b c b", "b", " ", "e", -5), 2)
   # T trims the delimiter list: no delimiters are left
-  expect_identical(sas_f_findw("a b", "b", " ", "it"), 0)
+  expect_identical(sas_fn_findw("a b", "b", " ", "it"), 0)
 })
 
 test_that("SCAN: a word number of 2^31 or more is an invalid argument", {
@@ -53,16 +53,16 @@ test_that("arithmetic results below the smallest normal number are 0", {
 })
 
 test_that("unknown cases fail loud", {
-  expect_error(sas_f_countc("abc", "a ", "k"), class = "sasonr_unsupported")
-  expect_error(sas_f_catx("-", 123456789012.5), class = "sasonr_unsupported")
-  expect_error(sas_f_substr("abc", 2^31), class = "sasonr_unsupported")
-  expect_error(sas_f_input(c("41", "4100"), "$hex4."), class = "sasonr_unsupported")
-  expect_error(sas_f_input("4100", "$hex4."), class = "sasonr_unsupported")
+  expect_error(sas_fn_countc("abc", "a ", "k"), class = "sasonr_unsupported")
+  expect_error(sas_fn_catx("-", 123456789012.5), class = "sasonr_unsupported")
+  expect_error(sas_fn_substr("abc", 2^31), class = "sasonr_unsupported")
+  expect_error(sas_fn_input(c("41", "4100"), "$hex4."), class = "sasonr_unsupported")
+  expect_error(sas_fn_input("4100", "$hex4."), class = "sasonr_unsupported")
   expect_error(sas_run("data a; x = 'a' || '00'x; run;", on_error = "abort"))
 })
 
 test_that("informats of the COMMA family, NLNUM and TRAILSGN", {
-  inp <- function(x, f) sas_f_input(x, f)
+  inp <- function(x, f) sas_fn_input(x, f)
   expect_identical(inp("12-", "comma10."), 12)
   expect_identical(inp("12-", "comma10.2"), 0.12)
   expect_identical(inp("2020-02-29", "dollar10."), 20200229)
@@ -74,7 +74,7 @@ test_that("informats of the COMMA family, NLNUM and TRAILSGN", {
 })
 
 test_that("time informats: separators, signs and AM/PM", {
-  inp <- function(x, f) suppressWarnings(sas_f_input(x, f))
+  inp <- function(x, f) suppressWarnings(sas_fn_input(x, f))
   expect_identical(inp(c("10:30", "1:5", "12:30PM", "23.59.59"), "e8601tm."), c(37800, NA, NA, NA))
   expect_identical(inp(c("-1:30", "12:30PM", "23.59.59"), "hhmmss8."), c(-5400, NA, NA))
   expect_identical(inp(c("1:02:03.", "23.59.59"), "time8."), c(NA, 86399))
@@ -82,7 +82,7 @@ test_that("time informats: separators, signs and AM/PM", {
   expect_identical(inp(c("2020-02-29T10:20:30", "jan2020", "20Q3"), "anydttme20."), c(37230, 0, 0))
   expect_identical(inp("20Q3", "anydtdte20."), 22097)
   expect_identical(trimws(inp("  ab", "$quote9."), "right"), "  ab")
-  expect_error(sas_f_input("7FF0000000000000", "hex16."), class = "sasonr_unsupported")
+  expect_error(sas_fn_input("7FF0000000000000", "hex16."), class = "sasonr_unsupported")
 })
 
 test_that("date formats outside the range of dates and negative datetimes", {
@@ -108,8 +108,8 @@ test_that("subnormal results of *, / and SUM are 0 on every path; subnormal text
      data t; set s; z = x * 0.25; run;"
   )$work$t
   expect_identical(w2$z, c(0, 0))
-  expect_identical(1 / sas_f_sum(2.2250738585072014e-308, -3.3376107877608021e-308), -Inf)
-  expect_identical(suppressWarnings(sas_f_input("1e-310", "best32.")), NA_real_)
+  expect_identical(1 / sas_fn_sum(2.2250738585072014e-308, -3.3376107877608021e-308), -Inf)
+  expect_identical(suppressWarnings(sas_fn_input("1e-310", "best32.")), NA_real_)
 })
 
 test_that("other subnormal operands, arguments and results fail loud", {
@@ -142,7 +142,7 @@ test_that("other subnormal operands, arguments and results fail loud", {
   d <- ef_run(paste(hex, "if x > 0 then y = 1; z = (x = 0); run;"))$work$t
   expect_identical(c(d$y, d$z), c(NA, 1))
   bad(paste(hex, "w = x; y = (x = w); run;"))
-  expect_error(sas_f_min(2^-1074, 1), class = "sasonr_unsupported")
+  expect_error(sas_fn_min(2^-1074, 1), class = "sasonr_unsupported")
 })
 
 test_that("a number below the smallest normal number read with HEX16.", {
@@ -180,7 +180,7 @@ test_that("MEAN of two values whose sum overflows is an invalid argument", {
 })
 
 test_that("ANYDTTME and ANYDTDTM of numbers with commas and other date forms", {
-  f <- function(s, fmt) suppressWarnings(sas_f_input(s, fmt, qq = "??"))
+  f <- function(s, fmt) suppressWarnings(sas_fn_input(s, fmt, qq = "??"))
   expect_identical(f(c("1,2,3", "3/15/2", "2020024", "12"), "anydttme20."), c(NA, 0, 0, NA))
   expect_identical(f(c("1,2,3", "2020024", "12"), "anydtdtm20."), c(NA, 1895443200, NA))
 })

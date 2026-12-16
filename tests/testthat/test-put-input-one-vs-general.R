@@ -134,8 +134,8 @@ test_that("PUT of one number agrees with the general path", {
   expect_null(sasonr:::put_value1(1e20, f8))
   expect_null(sasonr:::put_value1(123456789, f8))
   expect_null(sasonr:::put_value1(3, sasonr:::sas_fmt_text("date.")))
-  expect_identical(sas_f_put(3.14159, "8.2"), "    3.14")
-  expect_identical(sas_f_put(-42, "z6."), "-00042")
+  expect_identical(sas_fn_put(3.14159, "8.2"), "    3.14")
+  expect_identical(sas_fn_put(-42, "z6."), "-00042")
 })
 
 test_that("BEST of one whole number agrees with the general path", {

@@ -21,9 +21,9 @@ test_that("PVALUE below 5 columns without decimals fails in every path", {
   expect_error(fp(0.05, "pvalue3."), class = "sasonr_unsupported")
   expect_error(fp(0.5, "pvalue4."), class = "sasonr_unsupported")
   expect_error(
-    sas_f_put(0.05, sas_fmt_text("pvalue3.")),
+    sas_fn_put(0.05, sas_fmt_text("pvalue3.")),
     class = "sasonr_unsupported"
   )
-  expect_error(sas_f_putn(0.5, "pvalue4."), class = "sasonr_unsupported")
+  expect_error(sas_fn_putn(0.5, "pvalue4."), class = "sasonr_unsupported")
   expect_identical(fp(0.5, "pvalue4.2"), "0.50")
 })

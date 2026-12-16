@@ -3488,7 +3488,7 @@ infmt_default_w <- function(fmt) {
 # PUT() / INPUT() functions ----------------------------------------------------
 
 #' @export
-sas_f_put <- function(x, fmt, align = NULL) {
+sas_fn_put <- function(x, fmt, align = NULL) {
   # one value (row-wise code): put_value1() where it applies
   if (is.null(align)) {
     one <- put_value1(x, fmt)
@@ -3640,7 +3640,7 @@ put_date1 <- function(v, base, w, sep, d) {
 }
 
 #' @export
-sas_f_input <- function(s, fmt, qq = "", .at = NULL) {
+sas_fn_input <- function(s, fmt, qq = "", .at = NULL) {
   r <- input_read(s, fmt, .at)
   if (r$nbad > 0L && qq != "??") {
     .fn_sink$error(
@@ -3749,7 +3749,7 @@ putn_check <- function(f, kind) {
 }
 
 #' @export
-sas_f_putn <- function(x, fmt, w = NULL, d = NULL) {
+sas_fn_putn <- function(x, fmt, w = NULL, d = NULL) {
   fmt_arg_check(w, d)
   for (sp in Filter(function(t) !is.na(t) && nzchar(trimws(t)), unique(fmt))) {
     putn_check(putn_spec(sp, NULL, NULL), "format")
@@ -3772,7 +3772,7 @@ sas_f_putn <- function(x, fmt, w = NULL, d = NULL) {
   out
 }
 #' @export
-sas_f_putc <- function(x, fmt, w = NULL) sas_f_putn(x, fmt, w)
+sas_fn_putc <- function(x, fmt, w = NULL) sas_fn_putn(x, fmt, w)
 
 putn_spec <- function(text, w, d) {
   f <- sas_fmt_text(text)
@@ -3872,7 +3872,7 @@ rows_group_try <- function(f, i) {
 }
 
 #' @export
-sas_f_inputn <- function(s, fmt, w = NULL, d = NULL, .at = NULL) {
+sas_fn_inputn <- function(s, fmt, w = NULL, d = NULL, .at = NULL) {
   fmt_arg_check(w, d)
   for (sp in Filter(function(t) !is.na(t) && nzchar(trimws(t)), unique(fmt))) {
     putn_check(putn_spec(sp, NULL, NULL), "informat")
@@ -3889,7 +3889,7 @@ sas_f_inputn <- function(s, fmt, w = NULL, d = NULL, .at = NULL) {
   nbad <- 0L
   rows_group_apply(loc, function(i) {
     f <- putn_spec(fmt[i[1L]], w[i[1L]], d[i[1L]])
-    out[i] <<- as.numeric(sas_f_input(s[i], f, qq = "??"))
+    out[i] <<- as.numeric(sas_fn_input(s[i], f, qq = "??"))
     t <- if (is.numeric(s)) sas_fmt_best(s[i], 12L) else s[i]
     if (!is.na(f$w)) {
       long <- which(nchar(t) > f$w)
@@ -3904,7 +3904,7 @@ sas_f_inputn <- function(s, fmt, w = NULL, d = NULL, .at = NULL) {
   out
 }
 #' @export
-sas_f_inputc <- function(s, fmt, w = NULL) {
+sas_fn_inputc <- function(s, fmt, w = NULL) {
   fmt_arg_check(w, NULL)
   for (sp in Filter(function(t) !is.na(t) && nzchar(trimws(t)), unique(fmt))) {
     f <- putn_spec(sp, NULL, NULL)

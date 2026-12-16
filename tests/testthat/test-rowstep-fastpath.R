@@ -108,16 +108,16 @@ test_that("missing values of the row loop are counted at their places", {
   expect_match(l[k + 2L], "2400 at 2:9 +1800 at 3:9 +600 at 3:13")
 })
 
-test_that("MISSING() of one value in the rewritten loop agrees with sas_f_missing()", {
+test_that("MISSING() of one value in the rewritten loop agrees with sas_fn_missing()", {
   f1 <- sasonr:::frame_missing1
   vals <- list(0, -0, 1, NA_real_, sas_missing(".A"), sas_missing("._"), "", "  ", "a")
   for (x in vals) {
-    expect_identical(f1(x), sas_f_missing(x), info = format(x))
+    expect_identical(f1(x), sas_fn_missing(x), info = format(x))
   }
   expect_error(f1(4.9e-324), class = "sasonr_unsupported")
   st <- new.env()
   st$readers <- list()
-  out <- sasonr:::frame_specialize(quote(pdv$m <- sas_f_missing(pdv$x)), new.env(), st)
+  out <- sasonr:::frame_specialize(quote(pdv$m <- sas_fn_missing(pdv$x)), new.env(), st)
   expect_identical(out[[3]][[1]], f1)
   inp <- tibble::tibble(x = rep(c(1, NA, 3, NA, 0), length.out = 3000))
   code <- "data o; set inp; retain c; if not missing(c) then k = 1; else k = 2;
@@ -205,7 +205,7 @@ test_that("sas_rt_fcall() of one value per argument agrees with the general bran
   for (cl in calls) {
     name <- cl[[1]]
     a <- cl[-1]
-    f <- get(paste0("sas_f_", name), ns)
+    f <- get(paste0("sas_fn_", name), ns)
     one <- tryCatch(
       with_rt(rlang::exec(sas_rt_fcall, name, f, !!!a, .at = c(4L, 9L))),
       error = function(e) class(e)[1]
@@ -223,7 +223,7 @@ test_that("sas_rt_fcall() of one value per argument agrees with the general bran
     expect_identical(one$err, gen$err, info = info)
     expect_identical(one$noted, gen$noted, info = info)
   }
-  expect_identical(sas_rt_fcall("mod", sas_f_mod, 7, 3, .at = c(1L, 1L)), 1)
+  expect_identical(sas_rt_fcall("mod", sas_fn_mod, 7, 3, .at = c(1L, 1L)), 1)
 })
 
 test_that("dom_or() of one code each gives the first code that is not ok", {
@@ -341,7 +341,7 @@ test_that("ROUND of one number agrees with the general branch", {
       )
     }
   }
-  expect_identical(sas_f_round(2.345, 0.01), 2.35)
+  expect_identical(sas_fn_round(2.345, 0.01), 2.35)
 })
 
 test_that("the standard numeric read of one field agrees with the general branch", {
@@ -381,8 +381,8 @@ test_that("the standard numeric read of one field agrees with the general branch
       expect_identical(one$ok, gen$ok[1], info = info)
     }
   }
-  expect_identical(sas_f_input("  12.5", "8."), 12.5)
-  expect_identical(sas_f_input("125", "8.2"), 1.25)
+  expect_identical(sas_fn_input("  12.5", "8."), 12.5)
+  expect_identical(sas_fn_input("125", "8.2"), 1.25)
 })
 
 test_that("do_iterations() counts from a constant start", {

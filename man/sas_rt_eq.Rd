@@ -77,7 +77,7 @@ Scripts written by earlier sasonr versions call these helpers; each one
 forwards to the public function that replaced it: \code{\link[=sas_eq]{sas_eq()}} and the
 other comparisons, \code{\link[=sas_in]{sas_in()}}, \code{\link[=sas_between]{sas_between()}}, \code{\link[=sas_true]{sas_true()}},
 \code{\link[=sas_and]{sas_and()}}, \code{\link[=sas_or]{sas_or()}}, \code{\link[=sas_not]{sas_not()}}, \code{\link[=sas_concat]{sas_concat()}}, \code{\link[=sas_max_op]{sas_max_op()}},
-\code{\link[=sas_min_op]{sas_min_op()}}, \code{\link[=sas_by_first]{sas_by_first()}}, \code{\link[=sas_by_last]{sas_by_last()}}, \code{\link[=sas_f_lag]{sas_f_lag()}} and
+\code{\link[=sas_min_op]{sas_min_op()}}, \code{\link[=sas_by_first]{sas_by_first()}}, \code{\link[=sas_by_last]{sas_by_last()}}, \code{\link[=sas_fn_lag]{sas_fn_lag()}} and
 \code{\link[=sas_as_char]{sas_as_char()}}.
 }
 \keyword{internal}

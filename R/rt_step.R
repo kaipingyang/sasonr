@@ -466,7 +466,7 @@ sas_rt_sum_stmt <- function(total, x) {
   if (is.double(total) && is.double(x) && has_subnormal(total + x)) {
     abort_subnormal("a sum statement")
   }
-  sas_f_sum(total, x)
+  sas_fn_sum(total, x)
 }
 
 #' Register a user-defined format or informat in the run-time catalogue

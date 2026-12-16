@@ -36,11 +36,11 @@ test_that("the exact decimal expansion of a double is the same on every platform
 test_that("an exact tie at the 15th digit fails loud on every platform", {
   # Old behaviour on Windows: the tie was not detected and E19. of
   # 123456789012345 silently wrote 1.234567890123E+14 instead of failing loud.
-  expect_error(sas_f_putn(123456789012345, "E19."), class = "sasonr_unsupported")
+  expect_error(sas_fn_putn(123456789012345, "E19."), class = "sasonr_unsupported")
   expect_error(sasonr:::sci_dec_text(123456789012345, 12L), class = "sasonr_unsupported")
   expect_error(sasonr:::sci_dec_text(123456789012345, 13L), class = "sasonr_unsupported")
 
   # 2^-21 is also an exact 15-digit tie, but rounding to E10. gives the same
   # digits in both directions: the text is unambiguous
-  expect_identical(trimws(sas_f_putn(2^-21, "E10.")), "4.768E-07")
+  expect_identical(trimws(sas_fn_putn(2^-21, "E10.")), "4.768E-07")
 })

@@ -76,7 +76,7 @@ test_that("INTNX fast path equals the general code", {
   general <- function(...) {
     use_general <<- TRUE
     on.exit(use_general <<- FALSE)
-    sas_f_intnx(...)
+    sas_fn_intnx(...)
   }
   checked <- 0L
   for (iv in ivs) {
@@ -100,7 +100,7 @@ test_that("INTNX fast path equals the general code", {
         } else {
           rep_len(nn[!is.na(nn) & abs(nn) <= 400], length(v))
         }
-        a <- date_fast_result(function() sas_f_intnx(iv, v, k, al))
+        a <- date_fast_result(function() sas_fn_intnx(iv, v, k, al))
         b <- date_fast_result(function() general(iv, v, k, al))
         expect_identical(a, b, info = paste(iv, al))
         checked <- checked + length(v)
@@ -108,7 +108,7 @@ test_that("INTNX fast path equals the general code", {
     }
     # the default alignment and an increment of length one
     expect_identical(
-      date_fast_result(function() sas_f_intnx(iv, x, 2)),
+      date_fast_result(function() sas_fn_intnx(iv, x, 2)),
       date_fast_result(function() general(iv, x, 2)),
       info = iv
     )
@@ -131,21 +131,21 @@ test_that("INTCK fast path equals the general code", {
   general <- function(...) {
     use_general <<- TRUE
     on.exit(use_general <<- FALSE)
-    sas_f_intck(...)
+    sas_fn_intck(...)
   }
   clean <- x >= -138061 & x < 745095 & y >= -138061 & y < 745095 & abs(x) > 1e-300 & abs(y) > 1e-300
   clean[is.na(clean)] <- TRUE
   for (iv in c("month", "qtr", "year", "day", "month2", "month3.2", "qtr2", "year3", "week")) {
     for (k in list(clean, rep(TRUE, length(x)))) {
       expect_identical(
-        date_fast_result(function() sas_f_intck(iv, x[k], y[k])),
+        date_fast_result(function() sas_fn_intck(iv, x[k], y[k])),
         date_fast_result(function() general(iv, x[k], y[k])),
         info = iv
       )
     }
     # an explicit method takes the general code
     expect_identical(
-      date_fast_result(function() sas_f_intck(iv, x[clean], y[clean], "d")),
+      date_fast_result(function() sas_fn_intck(iv, x[clean], y[clean], "d")),
       date_fast_result(function() general(iv, x[clean], y[clean], "d"))
     )
   }
@@ -162,7 +162,7 @@ test_that("MDY fast path equals the general code", {
   general <- function(...) {
     use_general <<- TRUE
     on.exit(use_general <<- FALSE)
-    sas_f_mdy(...)
+    sas_fn_mdy(...)
   }
   yy <- c(
     -1,
@@ -200,25 +200,25 @@ test_that("MDY fast path equals the general code", {
   g <- expand.grid(y = yy, m = mm, d = dd)
   g$y[1:3] <- sas_missing(".A")
   expect_gt(nrow(g), 1000L)
-  expect_identical(sas_f_mdy(g$m, g$d, g$y), general(g$m, g$d, g$y))
+  expect_identical(sas_fn_mdy(g$m, g$d, g$y), general(g$m, g$d, g$y))
   # clean data (the one-pass path), two-digit years, one row at a time,
   # recycled arguments
   set.seed(3)
   y <- c(sample(1582:3999, 800, TRUE), sample(0:99, 400, TRUE))
   m <- sample(1:12, 1200, TRUE) + 0
   d <- sample(1:31, 1200, TRUE) + 0
-  expect_identical(sas_f_mdy(m, d, y + 0), general(m, d, y + 0))
-  expect_identical(sas_f_mdy(m, d, y + 0.5), general(m, d, y + 0.5))
+  expect_identical(sas_fn_mdy(m, d, y + 0), general(m, d, y + 0))
+  expect_identical(sas_fn_mdy(m, d, y + 0.5), general(m, d, y + 0.5))
   expect_identical(
-    sas_f_mdy(m[1:800], d[1:800], y[1:800] + 0),
+    sas_fn_mdy(m[1:800], d[1:800], y[1:800] + 0),
     general(m[1:800], d[1:800], y[1:800] + 0)
   )
   expect_identical(
-    sas_f_mdy(2, 29, c(1900, 2000, 2024, 23, 0)),
+    sas_fn_mdy(2, 29, c(1900, 2000, 2024, 23, 0)),
     general(2, 29, c(1900, 2000, 2024, 23, 0))
   )
   for (i in 1:30) {
-    expect_identical(sas_f_mdy(m[i], d[i], y[i] + 0), general(m[i], d[i], y[i] + 0))
+    expect_identical(sas_fn_mdy(m[i], d[i], y[i] + 0), general(m[i], d[i], y[i] + 0))
   }
   expect_false(is.null(mdy_fast(m, d, y + 0)))
 })
@@ -330,11 +330,11 @@ test_that("yymmdd-like informats: fixed forms equal the general reader", {
   general <- function(...) {
     use_general <<- TRUE
     on.exit(use_general <<- FALSE)
-    sas_f_input(...)
+    sas_fn_input(...)
   }
   for (inf in c("yymmdd10.", "mmddyy10.", "ddmmyy10.", "yymmdd8.", "e8601da.", "anydtdte10.")) {
     expect_identical(
-      date_fast_result(function() sas_f_input(s[!is.na(s)], inf, "??")),
+      date_fast_result(function() sas_fn_input(s[!is.na(s)], inf, "??")),
       date_fast_result(function() general(s[!is.na(s)], inf, "??")),
       info = inf
     )

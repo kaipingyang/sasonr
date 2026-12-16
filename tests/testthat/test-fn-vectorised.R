@@ -5,13 +5,13 @@ test_that("INTNX and INTCK treat infinite arguments as invalid", {
   data_errors <- function(r) {
     all(vapply(r$conds, function(c) "sasonr_data_error" %in% c$class, TRUE))
   }
-  r <- fn_capture(sas_f_intnx("month", c(0, Inf, -Inf, 0), c(1, 1, 1, Inf)))
+  r <- fn_capture(sas_fn_intnx("month", c(0, Inf, -Inf, 0), c(1, 1, 1, Inf)))
   expect_identical(r$value, c(31, NA, NA, NA))
   expect_true(length(r$conds) > 0 && data_errors(r))
-  r <- fn_capture(sas_f_intck("month", c(0, Inf), c(Inf, 40)))
+  r <- fn_capture(sas_fn_intck("month", c(0, Inf), c(Inf, 40)))
   expect_identical(r$value, c(NA_real_, NA_real_))
   expect_true(length(r$conds) > 0 && data_errors(r))
-  w <- tryCatch(sas_f_intnx("month", Inf, 1), warning = function(w) conditionMessage(w))
+  w <- tryCatch(sas_fn_intnx("month", Inf, 1), warning = function(w) conditionMessage(w))
   expect_identical(w, "NOTE: Invalid argument to function INTNX('month',.,1).")
 })
 
@@ -27,7 +27,7 @@ test_that("COMPARE fails loud on control characters", {
     expect_error(compare(v[1], v[2]), class = "sasonr_unsupported")
     expect_error(compare(c("ab", v[1]), v[2], "i"), class = "sasonr_unsupported")
   }
-  expect_error(sas_f_compare("a\t", "a\t "), class = "sasonr_unsupported")
+  expect_error(sas_fn_compare("a\t", "a\t "), class = "sasonr_unsupported")
 })
 
 test_that("COMPARE pads with blanks and compares bytes", {

@@ -7,9 +7,9 @@
 #' @param x Numeric value. A missing value (`.` or a special missing value such as `.A`) gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_abs.R
+#' @example examples/sas_fn_abs.R
 #' @family numeric functions
-#' @name sas_f_abs
+#' @name sas_fn_abs
 NULL
 
 #' SAS `ANYALNUM(string <, start>)`
@@ -21,9 +21,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_anyalnum.R
+#' @example examples/sas_fn_anyalnum.R
 #' @family character functions
-#' @name sas_f_anyalnum
+#' @name sas_fn_anyalnum
 NULL
 
 #' SAS `ANYALPHA(string <, start>)`
@@ -35,9 +35,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_anyalpha.R
+#' @example examples/sas_fn_anyalpha.R
 #' @family character functions
-#' @name sas_f_anyalpha
+#' @name sas_fn_anyalpha
 NULL
 
 #' SAS `ANYDIGIT(string <, start>)`
@@ -49,9 +49,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_anydigit.R
+#' @example examples/sas_fn_anydigit.R
 #' @family character functions
-#' @name sas_f_anydigit
+#' @name sas_fn_anydigit
 NULL
 
 #' SAS `ANYLOWER(string <, start>)`
@@ -63,9 +63,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_anylower.R
+#' @example examples/sas_fn_anylower.R
 #' @family character functions
-#' @name sas_f_anylower
+#' @name sas_fn_anylower
 NULL
 
 #' SAS `ANYPRINT(string <, start>)`
@@ -77,9 +77,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_anyprint.R
+#' @example examples/sas_fn_anyprint.R
 #' @family character functions
-#' @name sas_f_anyprint
+#' @name sas_fn_anyprint
 NULL
 
 #' SAS `ANYPUNCT(string <, start>)`
@@ -91,9 +91,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_anypunct.R
+#' @example examples/sas_fn_anypunct.R
 #' @family character functions
-#' @name sas_f_anypunct
+#' @name sas_fn_anypunct
 NULL
 
 #' SAS `ANYSPACE(string <, start>)`
@@ -105,9 +105,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_anyspace.R
+#' @example examples/sas_fn_anyspace.R
 #' @family character functions
-#' @name sas_f_anyspace
+#' @name sas_fn_anyspace
 NULL
 
 #' SAS `ANYUPPER(string <, start>)`
@@ -119,9 +119,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_anyupper.R
+#' @example examples/sas_fn_anyupper.R
 #' @family character functions
-#' @name sas_f_anyupper
+#' @name sas_fn_anyupper
 NULL
 
 #' SAS `ARCOS(argument)`
@@ -132,9 +132,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_arcos.R
+#' @example examples/sas_fn_arcos.R
 #' @family numeric functions
-#' @name sas_f_arcos
+#' @name sas_fn_arcos
 NULL
 
 #' SAS `ARSIN(argument)`
@@ -145,9 +145,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_arsin.R
+#' @example examples/sas_fn_arsin.R
 #' @family numeric functions
-#' @name sas_f_arsin
+#' @name sas_fn_arsin
 NULL
 
 #' SAS `ATAN(argument)`
@@ -158,9 +158,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_atan.R
+#' @example examples/sas_fn_atan.R
 #' @family numeric functions
-#' @name sas_f_atan
+#' @name sas_fn_atan
 NULL
 
 #' SAS `ATAN2(argument-1, argument-2)`
@@ -171,9 +171,9 @@ NULL
 #' @param x Numeric x coordinate (SAS argument-2); the signs of `y` and `x` select the quadrant of the angle in (-pi, pi]. A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_atan2.R
+#' @example examples/sas_fn_atan2.R
 #' @family numeric functions
-#' @name sas_f_atan2
+#' @name sas_fn_atan2
 NULL
 
 #' SAS `BAND(argument-1, argument-2)`
@@ -185,9 +185,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
-#' @example examples/sas_f_band.R
+#' @example examples/sas_fn_band.R
 #' @family special functions
-#' @name sas_f_band
+#' @name sas_fn_band
 NULL
 
 #' SAS `BETA(a, b)`
@@ -198,9 +198,9 @@ NULL
 #' @param b Second shape parameter, a positive number. Missing gives missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_beta.R
+#' @example examples/sas_fn_beta.R
 #' @family numeric functions
-#' @name sas_f_beta
+#' @name sas_fn_beta
 NULL
 
 #' SAS `BLSHIFT(argument-1, argument-2)`
@@ -212,9 +212,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
-#' @example examples/sas_f_blshift.R
+#' @example examples/sas_fn_blshift.R
 #' @family special functions
-#' @name sas_f_blshift
+#' @name sas_fn_blshift
 NULL
 
 #' SAS `BNOT(argument)`
@@ -225,9 +225,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
-#' @example examples/sas_f_bnot.R
+#' @example examples/sas_fn_bnot.R
 #' @family special functions
-#' @name sas_f_bnot
+#' @name sas_fn_bnot
 NULL
 
 #' SAS `BOR(argument-1, argument-2)`
@@ -239,9 +239,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
-#' @example examples/sas_f_bor.R
+#' @example examples/sas_fn_bor.R
 #' @family special functions
-#' @name sas_f_bor
+#' @name sas_fn_bor
 NULL
 
 #' SAS `BRSHIFT(argument-1, argument-2)`
@@ -253,9 +253,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
-#' @example examples/sas_f_brshift.R
+#' @example examples/sas_fn_brshift.R
 #' @family special functions
-#' @name sas_f_brshift
+#' @name sas_fn_brshift
 NULL
 
 #' SAS `BXOR(argument-1, argument-2)`
@@ -267,9 +267,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
-#' @example examples/sas_f_bxor.R
+#' @example examples/sas_fn_bxor.R
 #' @family special functions
-#' @name sas_f_bxor
+#' @name sas_fn_bxor
 NULL
 
 #' SAS `BYTE(n)`
@@ -279,9 +279,9 @@ NULL
 #' @param n Integer code from 0 to 255 in the ASCII (Latin-1) collating sequence. A missing value gives a blank result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
-#' @example examples/sas_f_byte.R
+#' @example examples/sas_fn_byte.R
 #' @family character functions
-#' @name sas_f_byte
+#' @name sas_fn_byte
 NULL
 
 #' SAS `CAT(item-1 <, ..., item-n>)`
@@ -295,9 +295,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_cat.R
+#' @example examples/sas_fn_cat.R
 #' @family character functions
-#' @name sas_f_cat
+#' @name sas_fn_cat
 NULL
 
 #' SAS `CATS(item-1 <, ..., item-n>)`
@@ -311,9 +311,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_cats.R
+#' @example examples/sas_fn_cats.R
 #' @family character functions
-#' @name sas_f_cats
+#' @name sas_fn_cats
 NULL
 
 #' SAS `CATT(item-1 <, ..., item-n>)`
@@ -327,9 +327,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_catt.R
+#' @example examples/sas_fn_catt.R
 #' @family character functions
-#' @name sas_f_catt
+#' @name sas_fn_catt
 NULL
 
 #' SAS `CATX(delimiter, item-1 <, ..., item-n>)`
@@ -344,9 +344,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_catx.R
+#' @example examples/sas_fn_catx.R
 #' @family character functions
-#' @name sas_f_catx
+#' @name sas_fn_catx
 NULL
 
 #' SAS `CDF(distribution, quantile <, parameters>)`
@@ -359,9 +359,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_cdf.R
+#' @example examples/sas_fn_cdf.R
 #' @family probability functions
-#' @name sas_f_cdf
+#' @name sas_fn_cdf
 NULL
 
 #' SAS `CEIL(argument)`
@@ -371,9 +371,9 @@ NULL
 #' @param x Numeric value. A missing value (`.` or a special missing value such as `.A`) gives a missing result. Fuzzed: a value within about 1E-12 of an integer is treated as that integer.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: A value within 1.5e-12 above an integer counts as that integer; a zero result is -0.
-#' @example examples/sas_f_ceil.R
+#' @example examples/sas_fn_ceil.R
 #' @family numeric functions
-#' @name sas_f_ceil
+#' @name sas_fn_ceil
 NULL
 
 #' SAS `CEILZ(argument)`
@@ -383,9 +383,9 @@ NULL
 #' @param x Numeric value. A missing value (`.` or a special missing value such as `.A`) gives a missing result. No fuzzing is applied.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_ceilz.R
+#' @example examples/sas_fn_ceilz.R
 #' @family numeric functions
-#' @name sas_f_ceilz
+#' @name sas_fn_ceilz
 NULL
 
 #' SAS `CHAR(string, position)`
@@ -397,9 +397,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_char.R
+#' @example examples/sas_fn_char.R
 #' @family character functions
-#' @name sas_f_char
+#' @name sas_fn_char
 NULL
 
 #' SAS `CHOOSEC(index, value-1 <, ..., value-n>)`
@@ -411,9 +411,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_choosec.R
+#' @example examples/sas_fn_choosec.R
 #' @family character functions
-#' @name sas_f_choosec
+#' @name sas_fn_choosec
 NULL
 
 #' SAS `CHOOSEN(index, value-1 <, ..., value-n>)`
@@ -424,9 +424,9 @@ NULL
 #' @param ... Numeric values to choose from.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_choosen.R
+#' @example examples/sas_fn_choosen.R
 #' @family numeric functions
-#' @name sas_f_choosen
+#' @name sas_fn_choosen
 NULL
 
 #' SAS `CINV(p, df <, nc>)`
@@ -438,9 +438,9 @@ NULL
 #' @param nc Optional noncentrality parameter, default 0 (central distribution); must be nonnegative.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
-#' @example examples/sas_f_cinv.R
+#' @example examples/sas_fn_cinv.R
 #' @family probability functions
-#' @name sas_f_cinv
+#' @name sas_fn_cinv
 NULL
 
 #' SAS `CMISS(argument-1 <, ..., argument-n>)`
@@ -451,9 +451,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_cmiss.R
+#' @example examples/sas_fn_cmiss.R
 #' @family descriptive functions
-#' @name sas_f_cmiss
+#' @name sas_fn_cmiss
 NULL
 
 #' SAS `COALESCE(argument-1 <, ..., argument-n>)`
@@ -463,9 +463,9 @@ NULL
 #' @param ... Numeric values; the first one that is not `.` or a special missing value is returned. If all are missing the result is missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_coalesce.R
+#' @example examples/sas_fn_coalesce.R
 #' @family numeric functions
-#' @name sas_f_coalesce
+#' @name sas_fn_coalesce
 NULL
 
 #' SAS `COALESCEC(argument-1 <, ..., argument-n>)`
@@ -476,9 +476,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_coalescec.R
+#' @example examples/sas_fn_coalescec.R
 #' @family character functions
-#' @name sas_f_coalescec
+#' @name sas_fn_coalescec
 NULL
 
 #' SAS `COLLATE(start-position <, end-position> | <, , length>)`
@@ -490,9 +490,9 @@ NULL
 #' @param len Optional length of the result, used only when `end` is omitted (written in SAS as the third argument after an empty second one). Default 200 characters at most.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
-#' @example examples/sas_f_collate.R
+#' @example examples/sas_fn_collate.R
 #' @family character functions
-#' @name sas_f_collate
+#' @name sas_fn_collate
 NULL
 
 #' SAS `COMB(n, r)`
@@ -503,9 +503,9 @@ NULL
 #' @param r Number of chosen elements, an integer from 0 to `n`. Missing gives missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_comb.R
+#' @example examples/sas_fn_comb.R
 #' @family numeric functions
-#' @name sas_f_comb
+#' @name sas_fn_comb
 NULL
 
 #' SAS `COMPARE(string-1, string-2 <, modifiers>)`
@@ -518,9 +518,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_compare.R
+#' @example examples/sas_fn_compare.R
 #' @family character functions
-#' @name sas_f_compare
+#' @name sas_fn_compare
 NULL
 
 #' SAS `COMPBL(source)`
@@ -531,9 +531,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_compbl.R
+#' @example examples/sas_fn_compbl.R
 #' @family character functions
-#' @name sas_f_compbl
+#' @name sas_fn_compbl
 NULL
 
 #' SAS `COMPRESS(source <, characters> <, modifiers>)`
@@ -546,9 +546,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_compress.R
+#' @example examples/sas_fn_compress.R
 #' @family character functions
-#' @name sas_f_compress
+#' @name sas_fn_compress
 NULL
 
 #' SAS `CONSTANT(constant <, parameter>)`
@@ -560,9 +560,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_constant.R
+#' @example examples/sas_fn_constant.R
 #' @family numeric functions
-#' @name sas_f_constant
+#' @name sas_fn_constant
 NULL
 
 #' SAS `COS(argument)`
@@ -573,9 +573,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_cos.R
+#' @example examples/sas_fn_cos.R
 #' @family numeric functions
-#' @name sas_f_cos
+#' @name sas_fn_cos
 NULL
 
 #' SAS `COSH(argument)`
@@ -586,9 +586,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_cosh.R
+#' @example examples/sas_fn_cosh.R
 #' @family numeric functions
-#' @name sas_f_cosh
+#' @name sas_fn_cosh
 NULL
 
 #' SAS `COUNT(string, substring <, modifiers>)`
@@ -601,9 +601,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_count.R
+#' @example examples/sas_fn_count.R
 #' @family character functions
-#' @name sas_f_count
+#' @name sas_fn_count
 NULL
 
 #' SAS `COUNTC(string, characters <, modifiers>)`
@@ -616,9 +616,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_countc.R
+#' @example examples/sas_fn_countc.R
 #' @family character functions
-#' @name sas_f_countc
+#' @name sas_fn_countc
 NULL
 
 #' SAS `COUNTW(string <, delimiters> <, modifiers>)`
@@ -631,9 +631,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_countw.R
+#' @example examples/sas_fn_countw.R
 #' @family character functions
-#' @name sas_f_countw
+#' @name sas_fn_countw
 NULL
 
 #' SAS `CSS(argument-1 <, ..., argument-n>)`
@@ -644,9 +644,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_css.R
+#' @example examples/sas_fn_css.R
 #' @family descriptive functions
-#' @name sas_f_css
+#' @name sas_fn_css
 NULL
 
 #' SAS `CV(argument-1 <, ..., argument-n>)`
@@ -656,9 +656,9 @@ NULL
 #' @param ... Two or more numeric values (constants, variables or `OF` lists). Missing values, including special missing values, are ignored; if too few nonmissing values remain the result is missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_cv.R
+#' @example examples/sas_fn_cv.R
 #' @family descriptive functions
-#' @name sas_f_cv
+#' @name sas_fn_cv
 NULL
 
 #' Runtime helper: Implicit character-to-numeric conversion of a function argument.
@@ -669,10 +669,10 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Used by translated code; not a SAS function.
-#' @example examples/sas_f_cvt_c2n.R
+#' @example examples/sas_rt_cvt_c2n.R
 #' @family internal functions
 #' @keywords internal
-#' @name sas_f_cvt_c2n
+#' @name sas_rt_cvt_c2n
 NULL
 
 #' Runtime helper: Implicit numeric-to-character conversion of a function argument.
@@ -682,10 +682,10 @@ NULL
 #' @param x Numeric value used where a character value is expected; it is written with the BEST12. format, right-aligned in 12 columns, and a missing value becomes `.`.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Used by translated code; not a SAS function.
-#' @example examples/sas_f_cvt_n2c.R
+#' @example examples/sas_rt_cvt_n2c.R
 #' @family internal functions
 #' @keywords internal
-#' @name sas_f_cvt_n2c
+#' @name sas_rt_cvt_n2c
 NULL
 
 #' SAS `DATDIF(sdate, edate, basis)`
@@ -698,9 +698,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_datdif.R
+#' @example examples/sas_fn_datdif.R
 #' @family datetime functions
-#' @name sas_f_datdif
+#' @name sas_fn_datdif
 NULL
 
 #' SAS `DATE()`
@@ -709,9 +709,9 @@ NULL
 #'
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_date.R
+#' @example examples/sas_fn_date.R
 #' @family datetime functions
-#' @name sas_f_date
+#' @name sas_fn_date
 NULL
 
 #' SAS `DATEJUL(julian-date)`
@@ -721,9 +721,9 @@ NULL
 #' @param j Julian date as a number yyddd or yyyyddd (year followed by the 3-digit day of the year); a 2-digit year is resolved with the YEARCUTOFF option. Missing gives missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_datejul.R
+#' @example examples/sas_fn_datejul.R
 #' @family datetime functions
-#' @name sas_f_datejul
+#' @name sas_fn_datejul
 NULL
 
 #' SAS `DATEPART(datetime)`
@@ -733,9 +733,9 @@ NULL
 #' @param x Numeric SAS datetime value (seconds since midnight, 1 January 1960). A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_datepart.R
+#' @example examples/sas_fn_datepart.R
 #' @family datetime functions
-#' @name sas_f_datepart
+#' @name sas_fn_datepart
 NULL
 
 #' SAS `DATETIME()`
@@ -744,9 +744,9 @@ NULL
 #'
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_datetime.R
+#' @example examples/sas_fn_datetime.R
 #' @family datetime functions
-#' @name sas_f_datetime
+#' @name sas_fn_datetime
 NULL
 
 #' SAS `DAY(date)`
@@ -756,9 +756,9 @@ NULL
 #' @param x Numeric SAS date value (days since 1 January 1960; negative values are dates before 1960). A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_day.R
+#' @example examples/sas_fn_day.R
 #' @family datetime functions
-#' @name sas_f_day
+#' @name sas_fn_day
 NULL
 
 #' SAS `DEQUOTE(string)`
@@ -769,9 +769,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_dequote.R
+#' @example examples/sas_fn_dequote.R
 #' @family character functions
-#' @name sas_f_dequote
+#' @name sas_fn_dequote
 NULL
 
 #' SAS `DHMS(date, hour, minute, second)`
@@ -784,9 +784,9 @@ NULL
 #' @param s Numeric seconds, fractions allowed. Missing gives missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_dhms.R
+#' @example examples/sas_fn_dhms.R
 #' @family datetime functions
-#' @name sas_f_dhms
+#' @name sas_fn_dhms
 NULL
 
 #' SAS `DIVIDE(x, y)`
@@ -797,9 +797,9 @@ NULL
 #' @param b Numeric divisor (SAS y). Division by 0 gives the special missing value .I for a positive dividend, .M for a negative one, and . for 0/0, without a log note.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_divide.R
+#' @example examples/sas_fn_divide.R
 #' @family numeric functions
-#' @name sas_f_divide
+#' @name sas_fn_divide
 NULL
 
 #' SAS `EXIST(member-name <, member-type>)`
@@ -814,7 +814,7 @@ NULL
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
 #' @family special functions
-#' @name sas_f_exist
+#' @name sas_fn_exist
 NULL
 
 #' SAS `EXP(argument)`
@@ -825,9 +825,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_exp.R
+#' @example examples/sas_fn_exp.R
 #' @family numeric functions
-#' @name sas_f_exp
+#' @name sas_fn_exp
 NULL
 
 #' SAS `FACT(n)`
@@ -838,9 +838,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_fact.R
+#' @example examples/sas_fn_fact.R
 #' @family numeric functions
-#' @name sas_f_fact
+#' @name sas_fn_fact
 NULL
 
 #' SAS `FIND(string, substring <, modifiers> <, start>)`
@@ -854,9 +854,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_find.R
+#' @example examples/sas_fn_find.R
 #' @family character functions
-#' @name sas_f_find
+#' @name sas_fn_find
 NULL
 
 #' SAS `FINDC(string <, characters> <, modifiers> <, start>)`
@@ -870,9 +870,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_findc.R
+#' @example examples/sas_fn_findc.R
 #' @family character functions
-#' @name sas_f_findc
+#' @name sas_fn_findc
 NULL
 
 #' SAS `FINDW(string, word <, delimiters> <, modifiers> <, start>)`
@@ -887,9 +887,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_findw.R
+#' @example examples/sas_fn_findw.R
 #' @family character functions
-#' @name sas_f_findw
+#' @name sas_fn_findw
 NULL
 
 #' SAS `FINV(p, ndf, ddf <, nc>)`
@@ -902,9 +902,9 @@ NULL
 #' @param nc Optional noncentrality parameter, default 0 (central distribution); must be nonnegative.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
-#' @example examples/sas_f_finv.R
+#' @example examples/sas_fn_finv.R
 #' @family probability functions
-#' @name sas_f_finv
+#' @name sas_fn_finv
 NULL
 
 #' SAS `FIRST(string)`
@@ -915,9 +915,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_first.R
+#' @example examples/sas_fn_first.R
 #' @family character functions
-#' @name sas_f_first
+#' @name sas_fn_first
 NULL
 
 #' SAS `FLOOR(argument)`
@@ -927,9 +927,9 @@ NULL
 #' @param x Numeric value. A missing value (`.` or a special missing value such as `.A`) gives a missing result. Fuzzed: a value within about 1E-12 of an integer is treated as that integer.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: A value within 1.5e-12 below an integer counts as that integer.
-#' @example examples/sas_f_floor.R
+#' @example examples/sas_fn_floor.R
 #' @family numeric functions
-#' @name sas_f_floor
+#' @name sas_fn_floor
 NULL
 
 #' SAS `FLOORZ(argument)`
@@ -939,9 +939,9 @@ NULL
 #' @param x Numeric value. A missing value (`.` or a special missing value such as `.A`) gives a missing result. No fuzzing is applied.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_floorz.R
+#' @example examples/sas_fn_floorz.R
 #' @family numeric functions
-#' @name sas_f_floorz
+#' @name sas_fn_floorz
 NULL
 
 #' SAS `GAMMA(argument)`
@@ -952,9 +952,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_gamma.R
+#' @example examples/sas_fn_gamma.R
 #' @family numeric functions
-#' @name sas_f_gamma
+#' @name sas_fn_gamma
 NULL
 
 #' SAS `GCD(x-1 <, ..., x-n>)`
@@ -964,9 +964,9 @@ NULL
 #' @param ... Integer values. Any missing argument gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_gcd.R
+#' @example examples/sas_fn_gcd.R
 #' @family numeric functions
-#' @name sas_f_gcd
+#' @name sas_fn_gcd
 NULL
 
 #' SAS `GEOMEAN(argument-1 <, ..., argument-n>)`
@@ -977,9 +977,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_geomean.R
+#' @example examples/sas_fn_geomean.R
 #' @family descriptive functions
-#' @name sas_f_geomean
+#' @name sas_fn_geomean
 NULL
 
 #' SAS `HARMEAN(argument-1 <, ..., argument-n>)`
@@ -990,9 +990,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_harmean.R
+#' @example examples/sas_fn_harmean.R
 #' @family descriptive functions
-#' @name sas_f_harmean
+#' @name sas_fn_harmean
 NULL
 
 #' SAS `HMS(hour, minute, second)`
@@ -1004,9 +1004,9 @@ NULL
 #' @param s Numeric seconds, fractions allowed. Missing gives missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_hms.R
+#' @example examples/sas_fn_hms.R
 #' @family datetime functions
-#' @name sas_f_hms
+#' @name sas_fn_hms
 NULL
 
 #' SAS `HOUR(time | datetime)`
@@ -1016,9 +1016,9 @@ NULL
 #' @param x Numeric SAS time value (seconds since midnight) or datetime value (seconds since 1 January 1960); only the time of day is used. A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_hour.R
+#' @example examples/sas_fn_hour.R
 #' @family datetime functions
-#' @name sas_f_hour
+#' @name sas_fn_hour
 NULL
 
 #' SAS `IFC(condition, true, false <, missing>)`
@@ -1032,9 +1032,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_ifc.R
+#' @example examples/sas_fn_ifc.R
 #' @family character functions
-#' @name sas_f_ifc
+#' @name sas_fn_ifc
 NULL
 
 #' SAS `IFN(condition, true, false <, missing>)`
@@ -1047,9 +1047,9 @@ NULL
 #' @param m Optional numeric value returned when the condition is missing; when omitted, `b` is returned.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_ifn.R
+#' @example examples/sas_fn_ifn.R
 #' @family numeric functions
-#' @name sas_f_ifn
+#' @name sas_fn_ifn
 NULL
 
 #' SAS `INDEX(source, excerpt)`
@@ -1061,9 +1061,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_index.R
+#' @example examples/sas_fn_index.R
 #' @family character functions
-#' @name sas_f_index
+#' @name sas_fn_index
 NULL
 
 #' SAS `INDEXC(source, excerpt-1 <, ..., excerpt-n>)`
@@ -1075,9 +1075,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_indexc.R
+#' @example examples/sas_fn_indexc.R
 #' @family character functions
-#' @name sas_f_indexc
+#' @name sas_fn_indexc
 NULL
 
 #' SAS `INDEXW(source, excerpt <, delimiters>)`
@@ -1090,9 +1090,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_indexw.R
+#' @example examples/sas_fn_indexw.R
 #' @family character functions
-#' @name sas_f_indexw
+#' @name sas_fn_indexw
 NULL
 
 #' SAS `INPUT(source, <? | ??> informat.)`
@@ -1106,9 +1106,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_input.R
+#' @example examples/sas_fn_input.R
 #' @family special functions
-#' @name sas_f_input
+#' @name sas_fn_input
 NULL
 
 #' SAS `INPUTC(source, informat <, w>)`
@@ -1121,9 +1121,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_inputc.R
+#' @example examples/sas_fn_inputc.R
 #' @family special functions
-#' @name sas_f_inputc
+#' @name sas_fn_inputc
 NULL
 
 #' SAS `INPUTN(source, informat <, w <, d>>)`
@@ -1138,9 +1138,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_inputn.R
+#' @example examples/sas_fn_inputn.R
 #' @family special functions
-#' @name sas_f_inputn
+#' @name sas_fn_inputn
 NULL
 
 #' SAS `INT(argument)`
@@ -1150,9 +1150,9 @@ NULL
 #' @param x Numeric value. A missing value (`.` or a special missing value such as `.A`) gives a missing result. Fuzzed: a value within about 1E-12 of an integer is treated as that integer.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: A value within 1.5e-12 of the next integer counts as that integer; `INT(0)` is -0.
-#' @example examples/sas_f_int.R
+#' @example examples/sas_fn_int.R
 #' @family numeric functions
-#' @name sas_f_int
+#' @name sas_fn_int
 NULL
 
 #' SAS `INTCK(interval, start, end <, method>)`
@@ -1167,9 +1167,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_intck.R
+#' @example examples/sas_fn_intck.R
 #' @family datetime functions
-#' @name sas_f_intck
+#' @name sas_fn_intck
 NULL
 
 #' SAS `INTNX(interval, start, increment <, alignment>)`
@@ -1184,9 +1184,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_intnx.R
+#' @example examples/sas_fn_intnx.R
 #' @family datetime functions
-#' @name sas_f_intnx
+#' @name sas_fn_intnx
 NULL
 
 #' SAS `INTZ(argument)`
@@ -1196,9 +1196,9 @@ NULL
 #' @param x Numeric value. A missing value (`.` or a special missing value such as `.A`) gives a missing result. No fuzzing is applied.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_intz.R
+#' @example examples/sas_fn_intz.R
 #' @family numeric functions
-#' @name sas_f_intz
+#' @name sas_fn_intz
 NULL
 
 #' SAS `JULDATE(date)`
@@ -1208,9 +1208,9 @@ NULL
 #' @param x Numeric SAS date value (days since 1 January 1960; negative values are dates before 1960). A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_juldate.R
+#' @example examples/sas_fn_juldate.R
 #' @family datetime functions
-#' @name sas_f_juldate
+#' @name sas_fn_juldate
 NULL
 
 #' SAS `JULDATE7(date)`
@@ -1220,9 +1220,9 @@ NULL
 #' @param x Numeric SAS date value (days since 1 January 1960; negative values are dates before 1960). A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_juldate7.R
+#' @example examples/sas_fn_juldate7.R
 #' @family datetime functions
-#' @name sas_f_juldate7
+#' @name sas_fn_juldate7
 NULL
 
 #' SAS `KURTOSIS(argument-1, ..., argument-n)`
@@ -1232,9 +1232,9 @@ NULL
 #' @param ... Four or more numeric values. Missing values are ignored; with fewer than 4 nonmissing values or zero variance the result is missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_kurtosis.R
+#' @example examples/sas_fn_kurtosis.R
 #' @family descriptive functions
-#' @name sas_f_kurtosis
+#' @name sas_fn_kurtosis
 NULL
 
 #' SAS `LARGEST(k, value-1 <, ..., value-n>)`
@@ -1245,9 +1245,9 @@ NULL
 #' @param ... Numeric values; missing values are ignored.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_largest.R
+#' @example examples/sas_fn_largest.R
 #' @family descriptive functions
-#' @name sas_f_largest
+#' @name sas_fn_largest
 NULL
 
 #' SAS `LCM(x-1 <, ..., x-n>)`
@@ -1257,9 +1257,9 @@ NULL
 #' @param ... Integer values. Any missing argument gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_lcm.R
+#' @example examples/sas_fn_lcm.R
 #' @family numeric functions
-#' @name sas_f_lcm
+#' @name sas_fn_lcm
 NULL
 
 #' SAS `LEFT(string)`
@@ -1270,9 +1270,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_left.R
+#' @example examples/sas_fn_left.R
 #' @family character functions
-#' @name sas_f_left
+#' @name sas_fn_left
 NULL
 
 #' SAS `KLENGTH(string)`
@@ -1283,9 +1283,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. `LENGTH()` counts bytes, `KLENGTH()` counts characters, as `nchar()` does. For a blank value `LENGTH()` returns 1 and `KLENGTH()` returns 0.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_klength.R
+#' @example examples/sas_fn_klength.R
 #' @family character functions
-#' @name sas_f_klength
+#' @name sas_fn_klength
 NULL
 
 #' SAS `KSUBSTR(string, position <, length>)`
@@ -1299,9 +1299,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: An invalid position or length gives a blank result, sets `_ERROR_` and writes a NOTE (a nonpositive length also an ERROR); unlike `SUBSTR()`, a missing or nonpositive length does not return the rest, and a length past the end writes no NOTE. Arguments of magnitude between 32767 and 1E300, and lengths between 0 and 1, are not supported (fail loud). The result length is that of the source. `SUBSTR()` counts bytes, `KSUBSTR()` counts characters, as `substr()` does.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_ksubstr.R
+#' @example examples/sas_fn_ksubstr.R
 #' @family character functions
-#' @name sas_f_ksubstr
+#' @name sas_fn_ksubstr
 NULL
 
 #' SAS `LENGTH(string)`
@@ -1312,9 +1312,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length. In a UTF-8 session the length counts bytes: a character outside ASCII takes two to four bytes, while `nchar()` counts it once.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_length.R
+#' @example examples/sas_fn_length.R
 #' @family character functions
-#' @name sas_f_length
+#' @name sas_fn_length
 NULL
 
 #' SAS `LENGTHC(string)`
@@ -1325,9 +1325,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length. In a UTF-8 session the length counts bytes: a character outside ASCII takes two to four bytes, while `nchar()` counts it once.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_lengthc.R
+#' @example examples/sas_fn_lengthc.R
 #' @family character functions
-#' @name sas_f_lengthc
+#' @name sas_fn_lengthc
 NULL
 
 #' SAS `LENGTHM(string)`
@@ -1338,9 +1338,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_lengthm.R
+#' @example examples/sas_fn_lengthm.R
 #' @family character functions
-#' @name sas_f_lengthm
+#' @name sas_fn_lengthm
 NULL
 
 #' SAS `LENGTHN(string)`
@@ -1351,9 +1351,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length. In a UTF-8 session the length counts bytes: a character outside ASCII takes two to four bytes, while `nchar()` counts it once.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_lengthn.R
+#' @example examples/sas_fn_lengthn.R
 #' @family character functions
-#' @name sas_f_lengthn
+#' @name sas_fn_lengthn
 NULL
 
 #' SAS `LGAMMA(argument)`
@@ -1363,9 +1363,9 @@ NULL
 #' @param x Positive numeric value. Missing gives missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_lgamma.R
+#' @example examples/sas_fn_lgamma.R
 #' @family numeric functions
-#' @name sas_f_lgamma
+#' @name sas_fn_lgamma
 NULL
 
 #' SAS `LOG(argument)`
@@ -1376,9 +1376,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_log.R
+#' @example examples/sas_fn_log.R
 #' @family numeric functions
-#' @name sas_f_log
+#' @name sas_fn_log
 NULL
 
 #' SAS `LOG10(argument)`
@@ -1389,9 +1389,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_log10.R
+#' @example examples/sas_fn_log10.R
 #' @family numeric functions
-#' @name sas_f_log10
+#' @name sas_fn_log10
 NULL
 
 #' SAS `LOG2(argument)`
@@ -1402,9 +1402,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_log2.R
+#' @example examples/sas_fn_log2.R
 #' @family numeric functions
-#' @name sas_f_log2
+#' @name sas_fn_log2
 NULL
 
 #' SAS `LOGBETA(a, b)`
@@ -1415,9 +1415,9 @@ NULL
 #' @param b Second shape parameter, a positive number. Missing gives missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_logbeta.R
+#' @example examples/sas_fn_logbeta.R
 #' @family numeric functions
-#' @name sas_f_logbeta
+#' @name sas_fn_logbeta
 NULL
 
 #' SAS `LOGCDF(distribution, quantile <, parameters>)`
@@ -1430,9 +1430,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_logcdf.R
+#' @example examples/sas_fn_logcdf.R
 #' @family probability functions
-#' @name sas_f_logcdf
+#' @name sas_fn_logcdf
 NULL
 
 #' SAS `LOGPDF(distribution, quantile <, parameters>)`
@@ -1445,9 +1445,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_logpdf.R
+#' @example examples/sas_fn_logpdf.R
 #' @family probability functions
-#' @name sas_f_logpdf
+#' @name sas_fn_logpdf
 NULL
 
 #' SAS `LOGSDF(distribution, quantile <, parameters>)`
@@ -1460,9 +1460,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_logsdf.R
+#' @example examples/sas_fn_logsdf.R
 #' @family probability functions
-#' @name sas_f_logsdf
+#' @name sas_fn_logsdf
 NULL
 
 #' SAS `LOWCASE(argument)`
@@ -1474,9 +1474,9 @@ NULL
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
 #' @section Letters outside ASCII: Letters outside ASCII get the upper or lower case of a UTF-8 session (e with acute accent becomes E with acute accent). In an R session that is not UTF-8, and for a letter whose other case has a different number of bytes, the function fails loud.
-#' @example examples/sas_f_lowcase.R
+#' @example examples/sas_fn_lowcase.R
 #' @family character functions
-#' @name sas_f_lowcase
+#' @name sas_fn_lowcase
 NULL
 
 #' SAS `MAX(argument-1 <, ..., argument-n>)`
@@ -1487,9 +1487,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_max.R
+#' @example examples/sas_fn_max.R
 #' @family descriptive functions
-#' @name sas_f_max
+#' @name sas_fn_max
 NULL
 
 #' SAS `MDY(month, day, year)`
@@ -1502,9 +1502,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_mdy.R
+#' @example examples/sas_fn_mdy.R
 #' @family datetime functions
-#' @name sas_f_mdy
+#' @name sas_fn_mdy
 NULL
 
 #' SAS `MEAN(argument-1 <, ..., argument-n>)`
@@ -1515,9 +1515,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_mean.R
+#' @example examples/sas_fn_mean.R
 #' @family descriptive functions
-#' @name sas_f_mean
+#' @name sas_fn_mean
 NULL
 
 #' SAS `MEDIAN(value-1 <, ..., value-n>)`
@@ -1528,9 +1528,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_median.R
+#' @example examples/sas_fn_median.R
 #' @family descriptive functions
-#' @name sas_f_median
+#' @name sas_fn_median
 NULL
 
 #' SAS `MIN(argument-1 <, ..., argument-n>)`
@@ -1541,9 +1541,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_min.R
+#' @example examples/sas_fn_min.R
 #' @family descriptive functions
-#' @name sas_f_min
+#' @name sas_fn_min
 NULL
 
 #' SAS `MINUTE(time | datetime)`
@@ -1553,9 +1553,9 @@ NULL
 #' @param x Numeric SAS time value (seconds since midnight) or datetime value (seconds since 1 January 1960); only the time of day is used. A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_minute.R
+#' @example examples/sas_fn_minute.R
 #' @family datetime functions
-#' @name sas_f_minute
+#' @name sas_fn_minute
 NULL
 
 #' SAS `MISSING(numeric-expression | character-expression)`
@@ -1566,9 +1566,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Blank character values and special missing values (.A-.Z, ._) are missing; `is.na()` knows neither.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_missing.R
+#' @example examples/sas_fn_missing.R
 #' @family special functions
-#' @name sas_f_missing
+#' @name sas_fn_missing
 NULL
 
 #' SAS `MOD(dividend, divisor)`
@@ -1580,9 +1580,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_mod.R
+#' @example examples/sas_fn_mod.R
 #' @family numeric functions
-#' @name sas_f_mod
+#' @name sas_fn_mod
 NULL
 
 #' SAS `MODZ(dividend, divisor)`
@@ -1594,9 +1594,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_modz.R
+#' @example examples/sas_fn_modz.R
 #' @family numeric functions
-#' @name sas_f_modz
+#' @name sas_fn_modz
 NULL
 
 #' SAS `MONTH(date)`
@@ -1606,9 +1606,9 @@ NULL
 #' @param x Numeric SAS date value (days since 1 January 1960; negative values are dates before 1960). A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_month.R
+#' @example examples/sas_fn_month.R
 #' @family datetime functions
-#' @name sas_f_month
+#' @name sas_fn_month
 NULL
 
 #' SAS `N(argument-1 <, ..., argument-n>)`
@@ -1618,9 +1618,9 @@ NULL
 #' @param ... Numeric values. `.` and special missing values are not counted.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_n.R
+#' @example examples/sas_fn_n.R
 #' @family descriptive functions
-#' @name sas_f_n
+#' @name sas_fn_n
 NULL
 
 #' SAS `NMISS(argument-1 <, ..., argument-n>)`
@@ -1630,9 +1630,9 @@ NULL
 #' @param ... Numeric values. `.` and special missing values such as `.A` are counted as missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_nmiss.R
+#' @example examples/sas_fn_nmiss.R
 #' @family descriptive functions
-#' @name sas_f_nmiss
+#' @name sas_fn_nmiss
 NULL
 
 #' SAS `NOTALNUM(string <, start>)`
@@ -1644,9 +1644,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_notalnum.R
+#' @example examples/sas_fn_notalnum.R
 #' @family character functions
-#' @name sas_f_notalnum
+#' @name sas_fn_notalnum
 NULL
 
 #' SAS `NOTALPHA(string <, start>)`
@@ -1658,9 +1658,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_notalpha.R
+#' @example examples/sas_fn_notalpha.R
 #' @family character functions
-#' @name sas_f_notalpha
+#' @name sas_fn_notalpha
 NULL
 
 #' SAS `NOTDIGIT(string <, start>)`
@@ -1672,9 +1672,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_notdigit.R
+#' @example examples/sas_fn_notdigit.R
 #' @family character functions
-#' @name sas_f_notdigit
+#' @name sas_fn_notdigit
 NULL
 
 #' SAS `NOTLOWER(string <, start>)`
@@ -1686,9 +1686,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_notlower.R
+#' @example examples/sas_fn_notlower.R
 #' @family character functions
-#' @name sas_f_notlower
+#' @name sas_fn_notlower
 NULL
 
 #' SAS `NOTPRINT(string <, start>)`
@@ -1700,9 +1700,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_notprint.R
+#' @example examples/sas_fn_notprint.R
 #' @family character functions
-#' @name sas_f_notprint
+#' @name sas_fn_notprint
 NULL
 
 #' SAS `NOTPUNCT(string <, start>)`
@@ -1714,9 +1714,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_notpunct.R
+#' @example examples/sas_fn_notpunct.R
 #' @family character functions
-#' @name sas_f_notpunct
+#' @name sas_fn_notpunct
 NULL
 
 #' SAS `NOTSPACE(string <, start>)`
@@ -1728,9 +1728,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_notspace.R
+#' @example examples/sas_fn_notspace.R
 #' @family character functions
-#' @name sas_f_notspace
+#' @name sas_fn_notspace
 NULL
 
 #' SAS `NOTUPPER(string <, start>)`
@@ -1742,9 +1742,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_notupper.R
+#' @example examples/sas_fn_notupper.R
 #' @family character functions
-#' @name sas_f_notupper
+#' @name sas_fn_notupper
 NULL
 
 #' SAS `NVALID(string <, validvarname>)`
@@ -1756,9 +1756,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_nvalid.R
+#' @example examples/sas_fn_nvalid.R
 #' @family special functions
-#' @name sas_f_nvalid
+#' @name sas_fn_nvalid
 NULL
 
 #' SAS `ORDINAL(k, argument-1 <, ..., argument-n>)`
@@ -1769,9 +1769,9 @@ NULL
 #' @param ... Numeric values; missing values are kept and sort lowest, so they can be returned.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_ordinal.R
+#' @example examples/sas_fn_ordinal.R
 #' @family descriptive functions
-#' @name sas_f_ordinal
+#' @name sas_fn_ordinal
 NULL
 
 #' SAS `PCTL(percentage, value-1 <, ..., value-n>)`
@@ -1782,9 +1782,9 @@ NULL
 #' @param ... Numeric values; missing values are ignored.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_pctl.R
+#' @example examples/sas_fn_pctl.R
 #' @family descriptive functions
-#' @name sas_f_pctl
+#' @name sas_fn_pctl
 NULL
 
 #' SAS `PDF(distribution, quantile <, parameters>)`
@@ -1797,9 +1797,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_pdf.R
+#' @example examples/sas_fn_pdf.R
 #' @family probability functions
-#' @name sas_f_pdf
+#' @name sas_fn_pdf
 NULL
 
 #' SAS `PERM(n <, r>)`
@@ -1810,9 +1810,9 @@ NULL
 #' @param r Optional number of elements arranged, an integer from 0 to `n`; when omitted the result is n!.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_perm.R
+#' @example examples/sas_fn_perm.R
 #' @family numeric functions
-#' @name sas_f_perm
+#' @name sas_fn_perm
 NULL
 
 #' SAS `POISSON(m, n)`
@@ -1823,9 +1823,9 @@ NULL
 #' @param n Count, a nonnegative integer; the result is P(X <= n).
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
-#' @example examples/sas_f_poisson.R
+#' @example examples/sas_fn_poisson.R
 #' @family probability functions
-#' @name sas_f_poisson
+#' @name sas_fn_poisson
 NULL
 
 #' SAS `PROBBNML(p, n, m)`
@@ -1837,9 +1837,9 @@ NULL
 #' @param m Number of successes, an integer from 0 to `n`; the result is P(X <= m).
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
-#' @example examples/sas_f_probbnml.R
+#' @example examples/sas_fn_probbnml.R
 #' @family probability functions
-#' @name sas_f_probbnml
+#' @name sas_fn_probbnml
 NULL
 
 #' SAS `PROBCHI(x, df <, nc>)`
@@ -1851,9 +1851,9 @@ NULL
 #' @param nc Optional noncentrality parameter, default 0 (central distribution); must be nonnegative.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
-#' @example examples/sas_f_probchi.R
+#' @example examples/sas_fn_probchi.R
 #' @family probability functions
-#' @name sas_f_probchi
+#' @name sas_fn_probchi
 NULL
 
 #' SAS `PROBF(x, ndf, ddf <, nc>)`
@@ -1866,9 +1866,9 @@ NULL
 #' @param nc Optional noncentrality parameter, default 0 (central distribution); must be nonnegative.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
-#' @example examples/sas_f_probf.R
+#' @example examples/sas_fn_probf.R
 #' @family probability functions
-#' @name sas_f_probf
+#' @name sas_fn_probf
 NULL
 
 #' SAS `PROBIT(p)`
@@ -1878,9 +1878,9 @@ NULL
 #' @param p Numeric probability strictly between 0 and 1. A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
-#' @example examples/sas_f_probit.R
+#' @example examples/sas_fn_probit.R
 #' @family probability functions
-#' @name sas_f_probit
+#' @name sas_fn_probit
 NULL
 
 #' SAS `PROBNORM(x)`
@@ -1890,9 +1890,9 @@ NULL
 #' @param x Numeric value at which the standard normal CDF is evaluated. Missing gives missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
-#' @example examples/sas_f_probnorm.R
+#' @example examples/sas_fn_probnorm.R
 #' @family probability functions
-#' @name sas_f_probnorm
+#' @name sas_fn_probnorm
 NULL
 
 #' SAS `PROBT(x, df <, nc>)`
@@ -1905,9 +1905,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
-#' @example examples/sas_f_probt.R
+#' @example examples/sas_fn_probt.R
 #' @family probability functions
-#' @name sas_f_probt
+#' @name sas_fn_probt
 NULL
 
 #' SAS `PROPCASE(argument <, delimiters>)`
@@ -1920,9 +1920,9 @@ NULL
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
 #' @section Letters outside ASCII: Letters outside ASCII get the upper or lower case of a UTF-8 session (e with acute accent becomes E with acute accent). In an R session that is not UTF-8, and for a letter whose other case has a different number of bytes, the function fails loud.
-#' @example examples/sas_f_propcase.R
+#' @example examples/sas_fn_propcase.R
 #' @family character functions
-#' @name sas_f_propcase
+#' @name sas_fn_propcase
 NULL
 
 #' SAS `PRXCHANGE(perl-regular-expression, times, source)`
@@ -1937,9 +1937,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_prxchange.R
+#' @example examples/sas_fn_prxchange.R
 #' @family special functions
-#' @name sas_f_prxchange
+#' @name sas_fn_prxchange
 NULL
 
 #' SAS `PRXMATCH(regular-expression-id | perl-regular-expression, source)`
@@ -1953,9 +1953,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_prxmatch.R
+#' @example examples/sas_fn_prxmatch.R
 #' @family special functions
-#' @name sas_f_prxmatch
+#' @name sas_fn_prxmatch
 NULL
 
 #' SAS `PRXPARSE(perl-regular-expression)`
@@ -1968,9 +1968,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_prxparse.R
+#' @example examples/sas_fn_prxparse.R
 #' @family special functions
-#' @name sas_f_prxparse
+#' @name sas_fn_prxparse
 NULL
 
 #' SAS `PUT(source, format.)`
@@ -1983,9 +1983,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_put.R
+#' @example examples/sas_fn_put.R
 #' @family special functions
-#' @name sas_f_put
+#' @name sas_fn_put
 NULL
 
 #' SAS `PUTC(source, format <, w>)`
@@ -1998,9 +1998,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Implements the SAS DATA step semantics (log NOTEs, `_ERROR_`), which base R has no counterpart for.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_putc.R
+#' @example examples/sas_fn_putc.R
 #' @family special functions
-#' @name sas_f_putc
+#' @name sas_fn_putc
 NULL
 
 #' SAS `PUTN(source, format <, w <, d>>)`
@@ -2014,9 +2014,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: w.d rounds the exact binary value half away from zero with a 1-ulp fuzz, writes -0.00 for negatives that round to zero and falls back to E notation when the value does not fit the width; `sprintf()` rounds half to even.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_putn.R
+#' @example examples/sas_fn_putn.R
 #' @family special functions
-#' @name sas_f_putn
+#' @name sas_fn_putn
 NULL
 
 #' SAS `QTR(date)`
@@ -2026,9 +2026,9 @@ NULL
 #' @param x Numeric SAS date value (days since 1 January 1960; negative values are dates before 1960). A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_qtr.R
+#' @example examples/sas_fn_qtr.R
 #' @family datetime functions
-#' @name sas_f_qtr
+#' @name sas_fn_qtr
 NULL
 
 #' SAS `QUANTILE(distribution, probability <, parameters>)`
@@ -2041,9 +2041,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_quantile.R
+#' @example examples/sas_fn_quantile.R
 #' @family probability functions
-#' @name sas_f_quantile
+#' @name sas_fn_quantile
 NULL
 
 #' SAS `QUOTE(argument <, character>)`
@@ -2055,9 +2055,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_quote.R
+#' @example examples/sas_fn_quote.R
 #' @family character functions
-#' @name sas_f_quote
+#' @name sas_fn_quote
 NULL
 
 #' SAS `RANGE(argument-1 <, ..., argument-n>)`
@@ -2068,9 +2068,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_range.R
+#' @example examples/sas_fn_range.R
 #' @family descriptive functions
-#' @name sas_f_range
+#' @name sas_fn_range
 NULL
 
 #' SAS `RANK(x)`
@@ -2081,9 +2081,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_rank.R
+#' @example examples/sas_fn_rank.R
 #' @family character functions
-#' @name sas_f_rank
+#' @name sas_fn_rank
 NULL
 
 #' SAS `REPEAT(argument, n)`
@@ -2095,9 +2095,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_repeat.R
+#' @example examples/sas_fn_repeat.R
 #' @family character functions
-#' @name sas_f_repeat
+#' @name sas_fn_repeat
 NULL
 
 #' SAS `REVERSE(argument)`
@@ -2108,9 +2108,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_reverse.R
+#' @example examples/sas_fn_reverse.R
 #' @family character functions
-#' @name sas_f_reverse
+#' @name sas_fn_reverse
 NULL
 
 #' SAS `RIGHT(argument)`
@@ -2121,9 +2121,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_right.R
+#' @example examples/sas_fn_right.R
 #' @family character functions
-#' @name sas_f_right
+#' @name sas_fn_right
 NULL
 
 #' SAS `ROUND(argument <, rounding-unit>)`
@@ -2135,9 +2135,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Rounds half away from zero with a fuzz of about 1e-12 relative and returns the double nearest to the decimal multiple; `base::round()` rounds half to even on the binary value.
-#' @example examples/sas_f_round.R
+#' @example examples/sas_fn_round.R
 #' @family numeric functions
-#' @name sas_f_round
+#' @name sas_fn_round
 NULL
 
 #' SAS `ROUNDE(argument <, rounding-unit>)`
@@ -2149,9 +2149,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Ties go to the even multiple as in `base::round()`, but with the same fuzz as ROUND, and the result is the decimal multiple.
-#' @example examples/sas_f_rounde.R
+#' @example examples/sas_fn_rounde.R
 #' @family numeric functions
-#' @name sas_f_rounde
+#' @name sas_fn_rounde
 NULL
 
 #' SAS `ROUNDZ(argument <, rounding-unit>)`
@@ -2163,9 +2163,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: No fuzz; ties go to the even multiple; the result is the decimal multiple.
-#' @example examples/sas_f_roundz.R
+#' @example examples/sas_fn_roundz.R
 #' @family numeric functions
-#' @name sas_f_roundz
+#' @name sas_fn_roundz
 NULL
 
 #' SAS `SCAN(string, count <, character-list <, modifiers>>)`
@@ -2180,9 +2180,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_scan.R
+#' @example examples/sas_fn_scan.R
 #' @family character functions
-#' @name sas_f_scan
+#' @name sas_fn_scan
 NULL
 
 #' SAS `SDF(distribution, quantile <, parameters>)`
@@ -2195,9 +2195,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_sdf.R
+#' @example examples/sas_fn_sdf.R
 #' @family probability functions
-#' @name sas_f_sdf
+#' @name sas_fn_sdf
 NULL
 
 #' SAS `SECOND(time | datetime)`
@@ -2207,9 +2207,9 @@ NULL
 #' @param x Numeric SAS time value (seconds since midnight) or datetime value (seconds since 1 January 1960); only the time of day is used. A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_second.R
+#' @example examples/sas_fn_second.R
 #' @family datetime functions
-#' @name sas_f_second
+#' @name sas_fn_second
 NULL
 
 #' SAS `SIGN(argument)`
@@ -2219,9 +2219,9 @@ NULL
 #' @param x Numeric value. A missing value (`.` or a special missing value such as `.A`) gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_sign.R
+#' @example examples/sas_fn_sign.R
 #' @family numeric functions
-#' @name sas_f_sign
+#' @name sas_fn_sign
 NULL
 
 #' SAS `SIN(argument)`
@@ -2232,9 +2232,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_sin.R
+#' @example examples/sas_fn_sin.R
 #' @family numeric functions
-#' @name sas_f_sin
+#' @name sas_fn_sin
 NULL
 
 #' SAS `SINH(argument)`
@@ -2245,9 +2245,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_sinh.R
+#' @example examples/sas_fn_sinh.R
 #' @family numeric functions
-#' @name sas_f_sinh
+#' @name sas_fn_sinh
 NULL
 
 #' SAS `SKEWNESS(argument-1, argument-2, argument-3 <, ..., argument-n>)`
@@ -2257,9 +2257,9 @@ NULL
 #' @param ... Three or more numeric values. Missing values are ignored; with fewer than 3 nonmissing values or zero variance the result is missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_skewness.R
+#' @example examples/sas_fn_skewness.R
 #' @family descriptive functions
-#' @name sas_f_skewness
+#' @name sas_fn_skewness
 NULL
 
 #' SAS `SMALLEST(k, value-1 <, ..., value-n>)`
@@ -2270,9 +2270,9 @@ NULL
 #' @param ... Numeric values; missing values are ignored.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_smallest.R
+#' @example examples/sas_fn_smallest.R
 #' @family descriptive functions
-#' @name sas_f_smallest
+#' @name sas_fn_smallest
 NULL
 
 #' Runtime helper: PROC SQL CASE expression.
@@ -2282,10 +2282,10 @@ NULL
 #' @param ... Alternating conditions and values of a PROC SQL CASE expression: when1, then1, when2, then2, ..., followed by the ELSE value, which is returned if no condition is true.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Used by translated code; not a SAS function.
-#' @example examples/sas_f_sqlcase.R
+#' @example examples/sas_rt_sqlcase.R
 #' @family internal functions
 #' @keywords internal
-#' @name sas_f_sqlcase
+#' @name sas_rt_sqlcase
 NULL
 
 #' Runtime helper: PROC SQL IN list.
@@ -2296,10 +2296,10 @@ NULL
 #' @param ... List values; the result is 1 if `x` equals any of them (a missing value equals another missing value), else 0.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Used by translated code; not a SAS function.
-#' @example examples/sas_f_sqlinlist.R
+#' @example examples/sas_rt_sqlinlist.R
 #' @family internal functions
 #' @keywords internal
-#' @name sas_f_sqlinlist
+#' @name sas_rt_sqlinlist
 NULL
 
 #' Runtime helper: PROC SQL LIKE operator.
@@ -2311,10 +2311,10 @@ NULL
 #' @param escape Optional single escape character (ESCAPE clause); the character after it in `pattern` is matched literally.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Used by translated code; not a SAS function.
-#' @example examples/sas_f_sqllike.R
+#' @example examples/sas_rt_sqllike.R
 #' @family internal functions
 #' @keywords internal
-#' @name sas_f_sqllike
+#' @name sas_rt_sqllike
 NULL
 
 #' Runtime helper: PROC SQL MONOTONIC().
@@ -2325,7 +2325,7 @@ NULL
 #' @section Differences from R: Used by translated code; not a SAS function.
 #' @family internal functions
 #' @keywords internal
-#' @name sas_f_sqlmonotonic
+#' @name sas_rt_sqlmonotonic
 NULL
 
 #' SAS `SQRT(argument)`
@@ -2336,9 +2336,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_sqrt.R
+#' @example examples/sas_fn_sqrt.R
 #' @family numeric functions
-#' @name sas_f_sqrt
+#' @name sas_fn_sqrt
 NULL
 
 #' SAS `STD(argument-1, argument-2 <, ..., argument-n>)`
@@ -2348,9 +2348,9 @@ NULL
 #' @param ... Two or more numeric values (constants, variables or `OF` lists). Missing values, including special missing values, are ignored; if too few nonmissing values remain the result is missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_std.R
+#' @example examples/sas_fn_std.R
 #' @family descriptive functions
-#' @name sas_f_std
+#' @name sas_fn_std
 NULL
 
 #' SAS `STDERR(argument-1, argument-2 <, ..., argument-n>)`
@@ -2360,9 +2360,9 @@ NULL
 #' @param ... Two or more numeric values (constants, variables or `OF` lists). Missing values, including special missing values, are ignored; if too few nonmissing values remain the result is missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_stderr.R
+#' @example examples/sas_fn_stderr.R
 #' @family descriptive functions
-#' @name sas_f_stderr
+#' @name sas_fn_stderr
 NULL
 
 #' SAS `STRIP(string)`
@@ -2373,9 +2373,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_strip.R
+#' @example examples/sas_fn_strip.R
 #' @family character functions
-#' @name sas_f_strip
+#' @name sas_fn_strip
 NULL
 
 #' SAS `SUBSTR(string, position <, length>)`
@@ -2389,9 +2389,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Invalid positions or lengths set `_ERROR_` and write a NOTE; the result length is that of the source. `SUBSTR()` counts bytes, `substr()` counts characters (see `KSUBSTR()`). SUBSTR on the left of `=` with a value that has bytes outside ASCII, and `%SYSFUNC(SUBSTR())` or PROC SQL calls with such a value, are not supported.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_substr.R
+#' @example examples/sas_fn_substr.R
 #' @family character functions
-#' @name sas_f_substr
+#' @name sas_fn_substr
 NULL
 
 #' SAS `SUBSTRN(string, position <, length>)`
@@ -2404,9 +2404,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_substrn.R
+#' @example examples/sas_fn_substrn.R
 #' @family character functions
-#' @name sas_f_substrn
+#' @name sas_fn_substrn
 NULL
 
 #' SAS `SUM(argument-1 <, ..., argument-n>)`
@@ -2417,9 +2417,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_sum.R
+#' @example examples/sas_fn_sum.R
 #' @family descriptive functions
-#' @name sas_f_sum
+#' @name sas_fn_sum
 NULL
 
 #' SAS `SYMGET(argument)`
@@ -2432,9 +2432,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Reads the macro symbol table of the running SAS program.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_symget.R
+#' @example examples/sas_fn_symget.R
 #' @family macro functions
-#' @name sas_f_symget
+#' @name sas_fn_symget
 NULL
 
 #' SAS `TAN(argument)`
@@ -2445,9 +2445,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_tan.R
+#' @example examples/sas_fn_tan.R
 #' @family numeric functions
-#' @name sas_f_tan
+#' @name sas_fn_tan
 NULL
 
 #' SAS `TANH(argument)`
@@ -2458,9 +2458,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_tanh.R
+#' @example examples/sas_fn_tanh.R
 #' @family numeric functions
-#' @name sas_f_tanh
+#' @name sas_fn_tanh
 NULL
 
 #' SAS `TIME()`
@@ -2469,9 +2469,9 @@ NULL
 #'
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_time.R
+#' @example examples/sas_fn_time.R
 #' @family datetime functions
-#' @name sas_f_time
+#' @name sas_fn_time
 NULL
 
 #' SAS `TIMEPART(datetime)`
@@ -2481,9 +2481,9 @@ NULL
 #' @param x Numeric SAS datetime value (seconds since midnight, 1 January 1960). A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_timepart.R
+#' @example examples/sas_fn_timepart.R
 #' @family datetime functions
-#' @name sas_f_timepart
+#' @name sas_fn_timepart
 NULL
 
 #' SAS `TINV(p, df <, nc>)`
@@ -2495,9 +2495,9 @@ NULL
 #' @param nc Optional noncentrality parameter, default 0 (central distribution); must be nonnegative.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Arguments and parameterisation are those of the SAS function (order of arguments, noncentrality), not those of R's d/p/q/r functions.
-#' @example examples/sas_f_tinv.R
+#' @example examples/sas_fn_tinv.R
 #' @family probability functions
-#' @name sas_f_tinv
+#' @name sas_fn_tinv
 NULL
 
 #' SAS `TODAY()`
@@ -2506,9 +2506,9 @@ NULL
 #'
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_today.R
+#' @example examples/sas_fn_today.R
 #' @family datetime functions
-#' @name sas_f_today
+#' @name sas_fn_today
 NULL
 
 #' SAS `TRANSLATE(source, to-1, from-1 <, ..., to-n, from-n>)`
@@ -2520,9 +2520,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_translate.R
+#' @example examples/sas_fn_translate.R
 #' @family character functions
-#' @name sas_f_translate
+#' @name sas_fn_translate
 NULL
 
 #' SAS `TRANSTRN(source, target, replacement)`
@@ -2535,9 +2535,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_transtrn.R
+#' @example examples/sas_fn_transtrn.R
 #' @family character functions
-#' @name sas_f_transtrn
+#' @name sas_fn_transtrn
 NULL
 
 #' SAS `TRANWRD(source, target, replacement)`
@@ -2550,9 +2550,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_tranwrd.R
+#' @example examples/sas_fn_tranwrd.R
 #' @family character functions
-#' @name sas_f_tranwrd
+#' @name sas_fn_tranwrd
 NULL
 
 #' SAS `TRIM(argument)`
@@ -2563,9 +2563,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_trim.R
+#' @example examples/sas_fn_trim.R
 #' @family character functions
-#' @name sas_f_trim
+#' @name sas_fn_trim
 NULL
 
 #' SAS `TRIMN(argument)`
@@ -2576,9 +2576,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_trimn.R
+#' @example examples/sas_fn_trimn.R
 #' @family character functions
-#' @name sas_f_trimn
+#' @name sas_fn_trimn
 NULL
 
 #' SAS `UPCASE(argument)`
@@ -2590,9 +2590,9 @@ NULL
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
 #' @section Letters outside ASCII: Letters outside ASCII get the upper or lower case of a UTF-8 session (e with acute accent becomes E with acute accent). In an R session that is not UTF-8, and for a letter whose other case has a different number of bytes, the function fails loud.
-#' @example examples/sas_f_upcase.R
+#' @example examples/sas_fn_upcase.R
 #' @family character functions
-#' @name sas_f_upcase
+#' @name sas_fn_upcase
 NULL
 
 #' SAS `USS(argument-1 <, ..., argument-n>)`
@@ -2603,9 +2603,9 @@ NULL
 #' @param .at Internal: source position `c(line, column)` used in log NOTEs.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_uss.R
+#' @example examples/sas_fn_uss.R
 #' @family descriptive functions
-#' @name sas_f_uss
+#' @name sas_fn_uss
 NULL
 
 #' SAS `VAR(argument-1, argument-2 <, ..., argument-n>)`
@@ -2615,9 +2615,9 @@ NULL
 #' @param ... Two or more numeric values (constants, variables or `OF` lists). Missing values, including special missing values, are ignored; if too few nonmissing values remain the result is missing.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments are ignored; the result is missing only when no argument is non-missing. R summary functions return NA unless `na.rm = TRUE`.
-#' @example examples/sas_f_var.R
+#' @example examples/sas_fn_var.R
 #' @family descriptive functions
-#' @name sas_f_var
+#' @name sas_fn_var
 NULL
 
 #' SAS `VERIFY(source, excerpt-1 <, ..., excerpt-n>)`
@@ -2629,9 +2629,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_verify.R
+#' @example examples/sas_fn_verify.R
 #' @family character functions
-#' @name sas_f_verify
+#' @name sas_fn_verify
 NULL
 
 #' SAS `WEEK(<date <, descriptor>>)`
@@ -2643,9 +2643,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_week.R
+#' @example examples/sas_fn_week.R
 #' @family datetime functions
-#' @name sas_f_week
+#' @name sas_fn_week
 NULL
 
 #' SAS `WEEKDAY(date)`
@@ -2655,9 +2655,9 @@ NULL
 #' @param x Numeric SAS date value (days since 1 January 1960; negative values are dates before 1960). A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_weekday.R
+#' @example examples/sas_fn_weekday.R
 #' @family datetime functions
-#' @name sas_f_weekday
+#' @name sas_fn_weekday
 NULL
 
 #' SAS `WHICHC(string, value-1 <, ..., value-n>)`
@@ -2669,9 +2669,9 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr character values have a fixed length and are padded with blanks; trailing blanks do not count in comparisons. R strings have no fixed length.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_whichc.R
+#' @example examples/sas_fn_whichc.R
 #' @family character functions
-#' @name sas_f_whichc
+#' @name sas_fn_whichc
 NULL
 
 #' SAS `WHICHN(argument, value-1 <, ..., value-n>)`
@@ -2682,9 +2682,9 @@ NULL
 #' @param ... Numeric values; the result is the index of the first one equal to `x`, or 0.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: Missing arguments (including special missing values) give an ordinary missing value and are reported in the log; R propagates NA/NaN silently and has no special missing values.
-#' @example examples/sas_f_whichn.R
+#' @example examples/sas_fn_whichn.R
 #' @family numeric functions
-#' @name sas_f_whichn
+#' @name sas_fn_whichn
 NULL
 
 #' SAS `YEAR(date)`
@@ -2694,9 +2694,9 @@ NULL
 #' @param x Numeric SAS date value (days since 1 January 1960; negative values are dates before 1960). A missing value gives a missing result.
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
-#' @example examples/sas_f_year.R
+#' @example examples/sas_fn_year.R
 #' @family datetime functions
-#' @name sas_f_year
+#' @name sas_fn_year
 NULL
 
 #' SAS `YRDIF(sdate, edate <, basis>)`
@@ -2710,7 +2710,7 @@ NULL
 #' @return A vector with one result per element (arguments are recycled), as the SAS function returns per observation.
 #' @section Differences from R: sasonr dates count days and sasonr datetimes count seconds from 1960-01-01; R's Date and POSIXct start at 1970-01-01.
 #' @section Character NA: A character `NA` counts as the blank value `" "`: sasonr has no character missing value apart from blank, so `NA_character_` gives the result of a blank argument, element by element. A numeric `NA` is the numeric missing value. A logical `NA` (R's `NA`, an all-`NA` column) is the blank value in a character argument and the numeric missing value in a numeric one; in an argument that takes either type it gives the result both readings agree on, and fails loud where they differ.
-#' @example examples/sas_f_yrdif.R
+#' @example examples/sas_fn_yrdif.R
 #' @family datetime functions
-#' @name sas_f_yrdif
+#' @name sas_fn_yrdif
 NULL
