@@ -226,10 +226,19 @@ sas_rt_merge_plan <- function(dfs, by, descending = rep(FALSE, length(by)), in_v
     rt$merge_repeats <- TRUE
   }
   attr(plan, "repeats") <- NULL
+  # FIRST. and LAST. of the k-th BY variable from those of the one before (a
+  # change of any of the first k keys): a call per prefix of the keys took
+  # time n^2 in the BY variables; all columns added at once
+  flags <- list()
+  chg <- NULL
   for (k in seq_along(by)) {
-    keyset <- unname(as.list(plan[by[seq_len(k)]]))
-    plan[[paste0("first.", by[k])]] <- rlang::exec(sas_by_first, !!!keyset)
-    plan[[paste0("last.", by[k])]] <- rlang::exec(sas_by_last, !!!keyset)
+    ck <- by_keys_change(plan[[by[k]]])
+    chg <- if (is.null(chg)) ck else chg | ck
+    flags[[paste0("first.", by[k])]] <- as.numeric(chg)
+    flags[[paste0("last.", by[k])]] <- as.numeric(c(chg[-1L], length(chg) > 0))[seq_along(chg)]
+  }
+  if (length(flags)) {
+    plan[names(flags)] <- flags
   }
   plan
 }

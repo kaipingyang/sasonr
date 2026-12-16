@@ -1646,15 +1646,59 @@ add_input_stages <- function(
       "raw",
       rlang::call2("sas_rt_check_sorted", cg_val(by$vars), cg_val(by$descending))
     )
-    flags <- list()
-    for (k in seq_along(by$vars)) {
-      keys <- rlang::syms(by$vars[seq_len(k)])
-      v <- by$vars[k]
-      flags[[paste0("first.", v)]] <- cg_call("sas_by_first", keys)
-      flags[[paste0("last.", v)]] <- cg_call("sas_by_last", keys)
-    }
-    add_stage(cx, "mutate", flags)
+    add_stage(cx, "mutate", by_flag_calls(by$vars))
   }
+}
+
+# The FIRST. and LAST. columns of the BY variables `by` (in BY order), as a
+# named list of calls: `first.b = sas_by_first(<the BY variables up to b>)`
+# and `last.b = sas_by_last(...)`.  From the `by_flag_full`-th BY variable on,
+# a flag is that of the variable before combined with the change of its own
+# variable (`pmax(first.a, sas_by_first(b))`: a group starts where any of the
+# keys up to b changes, the same 0/1 values), so the calls of n BY variables
+# hold n names, not n^2 (time n^2 in every pass that reads them).
+by_flag_calls <- function(by) {
+  n <- length(by)
+  if (!n) {
+    return(list())
+  }
+  keys <- lapply(by, as.name)
+  flags <- vector("list", 2L * n)
+  for (k in seq_len(n)) {
+    if (k < by_flag_full) {
+      args <- keys[seq_len(k)]
+      flags[[2L * k - 1L]] <- as.call(c(quote(sas_by_first), args))
+      flags[[2L * k]] <- as.call(c(quote(sas_by_last), args))
+    } else {
+      flags[[2L * k - 1L]] <- call(
+        "pmax",
+        as.name(paste0("first.", by[k - 1L])),
+        call("sas_by_first", keys[[k]])
+      )
+      flags[[2L * k]] <- call(
+        "pmax",
+        as.name(paste0("last.", by[k - 1L])),
+        call("sas_by_last", keys[[k]])
+      )
+    }
+  }
+  names(flags) <- paste0(c("first.", "last."), rep(by, each = 2L))
+  flags
+}
+by_flag_full <- 9L
+
+# Is `e` a FIRST./LAST. call of by_flag_calls()?
+is_by_flag_call <- function(e) {
+  if (!is.call(e)) {
+    return(FALSE)
+  }
+  if (identical(e[[1]], quote(pmax)) && length(e) == 3L) {
+    e <- e[[3]]
+    if (!is.call(e)) {
+      return(FALSE)
+    }
+  }
+  identical(e[[1]], quote(sas_by_first)) || identical(e[[1]], quote(sas_by_last))
 }
 
 # A stage of the vectorised pipeline, as language objects: `mutate` a named

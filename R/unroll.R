@@ -13,9 +13,13 @@
 # vectorised (L1/L2).
 
 # the largest number of iterations of one loop, and of statements in all
-# copies of a step
+# copies of a step: `unroll_max_stmts`, or `unroll_max_growth` times the
+# statements of the step when that is more (a fixed limit alone turned a step
+# of many small loops row-wise at a size, a cliff in the step's time; the
+# limit relative to the step keeps the copies proportional to the program)
 unroll_max_trips <- 100L
 unroll_max_stmts <- 2000L
+unroll_max_growth <- 8L
 
 # The statements of the step with every unrollable DO loop unrolled, or NULL
 # when there is none.
@@ -23,19 +27,32 @@ unroll_loops <- function(an) {
   env <- new.env(parent = emptyenv())
   env$changed <- FALSE
   env$size <- 0L
-  out <- list()
-  for (s in an$stmts) {
-    u <- unroll_stmt(s, an, env)
-    if (isTRUE(attr(u, "spliced"))) {
-      out <- c(out, unclass_spliced(u))
-    } else {
-      out <- c(out, list(u))
-    }
-  }
-  if (!env$changed || env$size > unroll_max_stmts) {
+  out <- unroll_splice(lapply(an$stmts, unroll_stmt, an = an, env = env))
+  limit <- max(unroll_max_stmts, unroll_max_growth * stmt_count(an$stmts))
+  if (!env$changed || env$size > limit) {
     return(NULL)
   }
   out
+}
+
+# The unrolled statements `us` (a statement or a "spliced" list each) as one
+# list of statements, combined once (appending part by part copied the list
+# built so far: time n^2 in the statements).
+unroll_splice <- function(us) {
+  parts <- lapply(us, function(u) if (isTRUE(attr(u, "spliced"))) unclass_spliced(u) else list(u))
+  do.call(c, unname(parts)) %||% list()
+}
+
+# The number of statements of `stmts`, nested ones included (level by level:
+# no recursion over the nesting depth).
+stmt_count <- function(stmts) {
+  n <- 0L
+  level <- stmts
+  while (length(level)) {
+    n <- n + length(level)
+    level <- unlist(lapply(level, stmt_children), recursive = FALSE, use.names = FALSE)
+  }
+  n
 }
 
 unclass_spliced <- function(u) {
@@ -55,12 +72,7 @@ unroll_stmt <- function(s, an, env) {
     x
   }
   body_of <- function(ss) {
-    out <- list()
-    for (x in ss) {
-      u <- unroll_stmt(x, an, env)
-      out <- if (isTRUE(attr(u, "spliced"))) c(out, unclass_spliced(u)) else c(out, list(u))
-    }
-    out
+    unroll_splice(lapply(ss, unroll_stmt, an = an, env = env))
   }
   switch(
     s$stmt,
@@ -91,7 +103,6 @@ unroll_stmt <- function(s, an, env) {
         return(s)
       }
       env$changed <- TRUE
-      out <- list()
       idx_node <- function(v) {
         if (is.list(v)) {
           return(v)
@@ -115,18 +126,19 @@ unroll_stmt <- function(s, an, env) {
           class = c("sas_stmt_assign", "sas_stmt")
         )
       }
-      for (v in vals$values) {
+      # the copies collected and combined once
+      parts <- lapply(vals$values, function(v) {
         node <- idx_node(v)
         sub <- if (identical(node$node, "num") || !is.null(const_num_value(node))) {
           const_num_value(node) %||% node$value
         }
-        out <- c(out, list(assign_idx(v)))
         copy <- lapply(s$body, unroll_subst, var = s$var, value = sub, an = an)
-        out <- c(out, body_of(copy))
-      }
+        c(list(assign_idx(v)), body_of(copy))
+      })
       if (!is.null(vals$final)) {
-        out <- c(out, list(assign_idx(vals$final)))
+        parts <- c(parts, list(list(assign_idx(vals$final))))
       }
+      out <- do.call(c, parts)
       env$size <- env$size + length(out)
       structure(out, spliced = TRUE)
     },

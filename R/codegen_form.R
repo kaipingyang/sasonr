@@ -284,12 +284,7 @@ ds_form_length_fix <- function(src, read) {
 # The stages of a vectorised step after its reading: the sort check and the
 # FIRST./LAST. and END= columns of the input stages go, the shell makes them.
 ds_form_body_stages <- function(stages, by, end) {
-  auto <- list()
-  for (k in seq_along(by)) {
-    keys <- rlang::syms(by[seq_len(k)])
-    auto[[paste0("first.", by[k])]] <- rlang::call2("sas_by_first", !!!keys)
-    auto[[paste0("last.", by[k])]] <- rlang::call2("sas_by_last", !!!keys)
-  }
+  auto <- by_flag_calls(by)
   if (!is.null(end)) {
     auto[[end]] <- quote(as.numeric(dplyr::row_number() == dplyr::n()))
   }
