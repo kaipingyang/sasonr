@@ -59,9 +59,19 @@ comment above it names the macro call (\verb{# macro call, SAS line 12: \%derive
 depends on run-time values stay SAS text.
 
 \code{log} chooses what the script writes besides the data: \code{"sas"} (the
-default) the log, as \code{\link[=sas_run]{sas_run()}} writes it; \code{"none"} the same code in
-a session without the log NOTEs of the steps and without page headers
-(\code{sas_session(log = "none")}). The data sets are the same in both.
+default) the log, as \code{\link[=sas_run]{sas_run()}} writes it; \code{"none"} the code without
+what only the log needs, in a session without the log NOTEs of the steps
+and without page headers (\code{sas_session(log = "none")}):
+\itemize{
+\item PROC steps, OPTIONS and TITLE statements have no \code{.sas_src}; a comment
+names their program lines (\verb{# SAS lines 12-14});
+\item the run-time calls of a DATA step have no \code{.at} argument (the line and
+column of their log messages);
+\item a DATA step keeps its \code{.sas_src}: its SAS text gives the variable
+attributes of its output data sets.
+}
+
+The data sets are the same in both.
 }
 \examples{
 tr <- sas_translate(

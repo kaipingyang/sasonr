@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* `sas_script(log = "none")` writes a shorter script: PROC steps, OPTIONS
+  and TITLE statements without their SAS text (a comment names their
+  program lines), and DATA step code without the line and column arguments
+  of its log messages. A DATA step's code no longer calls a function that
+  only records the observations read for the log, in either form; the
+  "There were N observations read" NOTE comes from the reading code itself.
+
 ## sasonr 0.1.1.9044
 
 * `sas_translate()` translates more of a program before it runs:

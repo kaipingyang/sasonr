@@ -1427,9 +1427,18 @@ r_raw <- function(x) {
 #' depends on run-time values stay SAS text.
 #'
 #' `log` chooses what the script writes besides the data: `"sas"` (the
-#' default) the log, as [sas_run()] writes it; `"none"` the same code in
-#' a session without the log NOTEs of the steps and without page headers
-#' (`sas_session(log = "none")`). The data sets are the same in both.
+#' default) the log, as [sas_run()] writes it; `"none"` the code without
+#' what only the log needs, in a session without the log NOTEs of the steps
+#' and without page headers (`sas_session(log = "none")`):
+#'
+#' * PROC steps, OPTIONS and TITLE statements have no `.sas_src`; a comment
+#'   names their program lines (`# SAS lines 12-14`);
+#' * the run-time calls of a DATA step have no `.at` argument (the line and
+#'   column of their log messages);
+#' * a DATA step keeps its `.sas_src`: its SAS text gives the variable
+#'   attributes of its output data sets.
+#'
+#' The data sets are the same in both.
 #'
 #' @param x A `sasonr_translation` ([sas_translate()]) or a `sasonr_result`
 #'   ([sas_run()]).
