@@ -390,9 +390,10 @@ test_that("the declarations must agree with the SAS text; other forms fail loud"
     sas_data_step(s, data = "o", set = sas_dataset("l", keep = a), body, .sas_src = src),
     class = "sasonr_unsupported"
   )
-  # the function must end with sas_step()
+  # the function returns something else than the data frame of the step
+  # and writes no rows
   expect_error(
-    sas_data_step(s, data = "o", set = "l", \(df) df, .sas_src = src),
+    sas_data_step(s, data = "o", set = "l", \(df) 1, .sas_src = src),
     class = "sasonr_form_mismatch"
   )
   # a column the SAS text does not have

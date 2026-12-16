@@ -497,14 +497,21 @@ test_that("dsir_level is more precise where the data flow shows no carried value
 })
 
 test_that("dsir_level: RETURN forces L3 (the generators do not emit it)", {
+  # a RETURN that the analysis writes as the ELSE branch of the rest of the
+  # step (return_as_else()) leaves no RETURN for the level
   for (p in c(
     "data c; set a; if v > 1 then return; w = 1; run;",
     "data _null_; x = 1; put 'x=' x; return; put 'never'; run;"
   )) {
     r <- facts_of(p)
-    expect_equal(r$lv$level, "L3", info = p)
-    expect_true("RETURN statement" %in% r$lv$reasons, info = p)
+    expect_false(r$lv$level == "L3", info = p)
+    expect_false("RETURN statement" %in% r$lv$reasons, info = p)
   }
+  # one in a loop stays
+  p <- "data c; set a; do i = 1 to 2; if v > i then return; end; run;"
+  r <- facts_of(p)
+  expect_equal(r$lv$level, "L3", info = p)
+  expect_true("RETURN statement" %in% r$lv$reasons, info = p)
 })
 
 test_that("dsir_level: a carried value may be read after its last assignment", {

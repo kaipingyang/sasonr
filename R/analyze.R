@@ -2411,6 +2411,22 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
         )
       }
     }
+    # RETURN as the ELSE branch of the rest of the step (return_as_else())
+    rt <- if (is.null(alt)) return_as_else(an)
+    if (!is.null(rt)) {
+      an3 <- an
+      an3$stmts <- rt
+      why <- "RETURN as the ELSE branch of the rest of the step"
+      alt <- try_form(an3, why)
+      sp <- if (is.null(alt)) split_if_do(an3)
+      if (!is.null(sp)) {
+        an3$stmts <- sp
+        alt <- try_form(
+          an3,
+          c(why, "IF-THEN DO blocks of assignments as one IF per assignment")
+        )
+      }
+    }
     if (!is.null(alt)) {
       an <- alt$an
       cls <- alt$cls

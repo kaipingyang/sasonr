@@ -44,10 +44,11 @@ The stages: \code{x}, unchanged.
 }
 \description{
 The procedure form of the DATA step (\code{sas_data_step()} with \code{set} or
-\code{merge}) is being designed. \code{sas_step()} ends the pipe of the step's
-function and collects what its stages recorded: the output data sets
-(\code{\link[=sas_data_output]{sas_data_output()}}) and the macro variables (\code{sas_symputx()},
-\code{sas_symput()}). The stages fail outside \code{sas_step()}.
+\code{merge}) is being designed. \code{sas_data_step()} collects what the stages of
+the step's function recorded: the output data sets (\code{\link[=sas_data_output]{sas_data_output()}})
+and the macro variables (\code{sas_symputx()}, \code{sas_symput()}). \code{sas_step()}
+may end the pipe of the function (it is optional there); outside a step it
+collects the records of the pipe it ends. The stages fail outside both.
 }
 \details{
 \code{sas_attrs()} gives the attributes that LENGTH, FORMAT, INFORMAT, LABEL

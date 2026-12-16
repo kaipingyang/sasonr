@@ -2,6 +2,28 @@
 
 ## sasonr 0.1.1.9046
 
+* `sas_data_output()` covers the OUTPUT statement of the procedure form of
+  the DATA step:
+  - Several calls may write to the same data set, with `dplyr::mutate()`
+    stages between them (`output; trtn = 4; output;`). The rows come out in
+    the order of the DATA step: by input row, then in the order of the calls.
+  - `name` takes several data sets; without `name` the rows go to every data
+    set of `data`, as `OUTPUT;`.
+  - New `rename = c(new = "old")`, as RENAME and RENAME=. `keep`, `drop`,
+    `rename` and `attrs` may be lists named by data set.
+  - A function that calls `sas_data_output()` nowhere writes every row it
+    returns to every data set of `data` (the implicit output). `sas_step()`
+    at the end of the function is no longer needed.
+  - Columns whose names start with a dot are helper columns and never go
+    out.
+
+  Translated DATA steps with OUTPUT statements, several output data sets,
+  RENAME or KEEP=/DROP=/RENAME= on their outputs are now written in this
+  form. An IF condition whose variables the step assigns before the
+  condition is used is kept once in a column named after it (`.if_x_pos`);
+  any other is written where it is used. The script no longer ends the
+  step's function with `sas_step()`.
+
 * New `sas_if_else(c1 ~ v1, c2 ~ v2, .else = v)` and `sas_select()`, named
   after the IF-THEN/ELSE statement and the SELECT group. Each condition is
   evaluated only on the rows no earlier branch took, with SAS truth, and

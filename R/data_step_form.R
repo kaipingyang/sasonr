@@ -5,7 +5,7 @@
 #   s |> sas_data_step(
 #     data = "want",
 #     set = "have", by = grp,
-#     \(df) df |> ... |> sas_data_output("want") |> sas_step(),
+#     \(df) df |> ... |> sas_data_output("want"),
 #     .sas_src = sas_src(16:27, "data want; ...")
 #   )
 #
@@ -13,7 +13,8 @@
 # the outputs (`data`); the function computes the step on one data frame.
 # The shell (ds_form_exec()) runs inside the program path: it reads the
 # declared inputs (read NOTEs, FIRST./LAST., IN=, END=), calls the function
-# under a step recorder (sas_step()), derives and checks the attributes of
+# under a step recorder (the OUTPUT and CALL SYMPUT stages append to it; it is
+# collected once the function returns), derives and checks the attributes of
 # the outputs, puts their columns in PDV order and writes them to WORK.
 #
 # With `.sas_src` the SAS text is parsed and analysed as in sas_run(): the
@@ -34,14 +35,17 @@
 # depend on the log.
 #
 # Supported: one SET or one MERGE statement (at the top of the step, or the
-# SET/BY of a DOW loop), data set options IN= only, BY without DESCENDING,
-# END= on SET, implicit or routed output with sas_data_output(), CALL
-# SYMPUTX/SYMPUT with sas_symputx()/sas_symput().  Everything else fails loud.
+# SET/BY of a DOW loop), data set options IN= only (on the inputs; KEEP=,
+# DROP= and RENAME= on the outputs), BY without DESCENDING, END= on SET,
+# implicit output or OUTPUT with sas_data_output() (several calls, to one or
+# more data sets), CALL SYMPUTX/SYMPUT with sas_symputx()/sas_symput().
+# Everything else fails loud.
 
 # ---- the step recorder (section 9.2) ------------------------------------------
 
-# The current recorder (dplyr's context.R pattern): set by sas_step() for the
-# evaluation of its argument, read by the stages.
+# The current recorder (dplyr's context.R pattern): set by the shell of
+# sas_data_step() (ds_form_exec()) around the call of the step's function, or
+# by sas_step() when no shell set one; read by the stages.
 ds_rec_state <- new.env(parent = emptyenv())
 ds_rec_state$cur <- NULL
 
@@ -61,8 +65,8 @@ ds_rec_peek <- function(what) {
   if (is.null(rec)) {
     rlang::abort(
       c(
-        paste0("`", what, "()` must be called inside `sas_step()`."),
-        i = "End the pipe of the step with `|> sas_step()`; a stage evaluated before it would lose its record."
+        paste0("`", what, "()` must be called in the function of `sas_data_step()`."),
+        i = "Outside a step, end the pipe with `|> sas_step()`; a stage evaluated before it would lose its record."
       ),
       class = c("sasonr_error_outside_step", "sasonr_error")
     )
@@ -70,13 +74,198 @@ ds_rec_peek <- function(what) {
   rec
 }
 
+# A recorder: the OUTPUT calls in a preallocated list that doubles when full
+# (`n` used), so an append is O(1) and the step does work linear in its calls;
+# `data`, the data sets of the step (NULL: not known, sas_step() alone);
+# `shell`, set by ds_form_exec().
+ds_rec_new <- function(data = NULL, shell = FALSE) {
+  rec <- new.env(parent = emptyenv())
+  rec$calls <- vector("list", 8L)
+  rec$n <- 0L
+  rec$symput <- list()
+  rec$data <- data
+  rec$shell <- shell
+  rec$stepped <- FALSE
+  rec
+}
+
+ds_rec_add <- function(rec, call) {
+  n <- rec$n + 1L
+  if (n > length(rec$calls)) {
+    length(rec$calls) <- 2L * length(rec$calls)
+  }
+  rec$calls[[n]] <- call
+  rec$n <- n
+  invisible()
+}
+
+# The result of a step from its recorder: per output data set list(data,
+# keep, drop, rename, attrs).  The rows of all the calls that write a data set
+# combined once (vctrs) and ordered once by (row of the step, call): the
+# order of the DATA step, each iteration running its OUTPUT statements in
+# turn.  Without a call every data set of the step takes the
+# rows of `x`, the data frame the function gave (implicit output).
+ds_rec_result <- function(rec, x) {
+  force(x)
+  data <- rec$data
+  calls <- rec$calls[seq_len(rec$n)]
+  outputs <- list()
+  if (!length(calls)) {
+    if (length(data)) {
+      if (!is.data.frame(x)) {
+        ds_form_fail(
+          "The function of the DATA step must return the data frame of the step, ",
+          "or write its rows with sas_data_output()."
+        )
+      }
+      x <- ds_ctx_fill(x)
+      if (inherits(x, "grouped_df")) {
+        x <- dplyr::ungroup(x)
+      }
+      for (nm in data) {
+        outputs[[nm]] <- list(data = x)
+      }
+    }
+  } else {
+    to <- lapply(calls, `[[`, "to")
+    names_all <- unique(unlist(lapply(to, function(t) t %||% data), use.names = FALSE))
+    if (!is.null(data)) {
+      extra <- setdiff(names_all, data)
+      if (length(extra)) {
+        ds_form_fail(
+          "sas_data_output() writes ",
+          paste(toupper(extra), collapse = ", "),
+          ", not a data set of `data` (",
+          if (length(data)) paste(toupper(data), collapse = ", ") else "_NULL_",
+          ")."
+        )
+      }
+      names_all <- data
+    }
+    for (nm in names_all) {
+      hit <- which(vapply(to, function(t) is.null(t) || nm %in% t, NA))
+      outputs[[nm]] <- ds_rec_merge(calls[hit], nm, x)
+    }
+  }
+  structure(list(outputs = outputs, symput = rec$symput), class = "sasonr_ds_result")
+}
+
+# The rows of the calls `calls` to data set `nm`, in (row, call) order, and
+# the arguments they give (each argument the same wherever it is given).
+ds_rec_merge <- function(calls, nm, x) {
+  args <- list()
+  for (a in c("keep", "drop", "rename", "attrs")) {
+    vals <- lapply(calls, function(cl) ds_out_arg(cl[[a]], nm))
+    vals <- vals[!vapply(vals, is.null, NA)]
+    if (length(vals) > 1L && !all(vapply(vals[-1L], identical, NA, vals[[1L]]))) {
+      ds_form_fail(
+        "The sas_data_output() calls for ",
+        toupper(nm),
+        " give different `",
+        a,
+        "`; give it once, or the same in each call."
+      )
+    }
+    if (length(vals)) {
+      args[[a]] <- vals[[1L]]
+    }
+  }
+  if (!length(calls)) {
+    # a data set that no call writes: no rows, the columns of the step
+    d <- if (is.data.frame(x)) vctrs::vec_slice(dplyr::ungroup(ds_ctx_fill(x)), 0L)
+    if (is.null(d)) {
+      ds_form_fail("No sas_data_output() call writes ", toupper(nm), ".")
+    }
+    return(c(list(data = d), args))
+  }
+  if (length(calls) == 1L) {
+    return(c(list(data = calls[[1L]]$data), args))
+  }
+  n_rows <- vapply(calls, `[[`, 0L, "n")
+  if (any(n_rows != n_rows[1L])) {
+    # the positions of the calls are rows of different data frames: the row
+    # each one comes from is not known
+    abort_unsupported_construct(paste0(
+      "rows removed (filter(), a subsetting IF or DELETE) between two sas_data_output() calls for ",
+      toupper(nm)
+    ))
+  }
+  parts <- lapply(calls, `[[`, "data")
+  parts <- ds_rec_fill_cols(parts, nm)
+  d <- tryCatch(
+    vctrs::vec_rbind(!!!parts),
+    vctrs_error_incompatible_type = function(e) {
+      ds_form_fail(
+        "The sas_data_output() calls for ",
+        toupper(nm),
+        " give a column with different types: ",
+        conditionMessage(e)
+      )
+    }
+  )
+  pos <- unlist(lapply(calls, `[[`, "pos"), use.names = FALSE)
+  # (radix order is stable: the rows of one input row keep the call order)
+  d <- vctrs::vec_slice(d, order(pos, method = "radix"))
+  c(list(data = d, copies = max(tabulate(pos, n_rows[1L]), 1L)), args)
+}
+
+# A column one call has and another not (a variable the step creates after
+# an OUTPUT): missing in the rows of the earlier call, as in the program data
+# vector (numeric `.`, character blank).
+ds_rec_fill_cols <- function(parts, nm) {
+  cols <- lapply(parts, names)
+  all_cols <- unique(unlist(cols, use.names = FALSE))
+  if (all(vapply(cols, function(cl) length(cl) == length(all_cols), NA))) {
+    return(parts)
+  }
+  proto <- list()
+  for (p in parts) {
+    for (v in setdiff(names(p), names(proto))) {
+      proto[[v]] <- vctrs::vec_slice(p[[v]], 0L)
+    }
+  }
+  lapply(parts, function(p) {
+    for (v in setdiff(all_cols, names(p))) {
+      x <- proto[[v]]
+      attributes(x) <- NULL
+      p[[v]] <- if (is.character(x)) {
+        rep("", nrow(p))
+      } else if (is.double(x) || is.logical(x)) {
+        rep(NA_real_, nrow(p))
+      } else {
+        ds_form_fail(
+          "WORK.",
+          toupper(nm),
+          ": column ",
+          v,
+          " is ",
+          class(proto[[v]])[1],
+          "; a variable is character or double"
+        )
+      }
+    }
+    p
+  })
+}
+
+# Argument `a` of sas_data_output() for data set `nm`: a value for every data
+# set of the call, or a list named by data set.
+ds_out_arg <- function(a, nm) {
+  if (is.list(a) && !inherits(a, "sasonr_attrs") && !is.null(names(a))) {
+    k <- match(nm, sub("^work[.]", "", tolower(names(a))))
+    return(if (!is.na(k)) a[[k]])
+  }
+  a
+}
+
 #' Stages of a DATA step in its procedure form
 #'
 #' The procedure form of the DATA step (`sas_data_step()` with `set` or
-#' `merge`) is being designed. `sas_step()` ends the pipe of the step's
-#' function and collects what its stages recorded: the output data sets
-#' ([sas_data_output()]) and the macro variables (`sas_symputx()`,
-#' `sas_symput()`). The stages fail outside `sas_step()`.
+#' `merge`) is being designed. `sas_data_step()` collects what the stages of
+#' the step's function recorded: the output data sets ([sas_data_output()])
+#' and the macro variables (`sas_symputx()`, `sas_symput()`). `sas_step()`
+#' may end the pipe of the function (it is optional there); outside a step it
+#' collects the records of the pipe it ends. The stages fail outside both.
 #'
 #' `sas_attrs()` gives the attributes that LENGTH, FORMAT, INFORMAT, LABEL
 #' and ATTRIB statements give to output variables (`sas_char()`,
@@ -104,20 +293,23 @@ NULL
 #' @rdname sas_step_stages
 #' @export
 sas_step <- function(x) {
-  if (!is.null(ds_rec_state$cur)) {
-    abort_unsupported_construct("a `sas_step()` inside another `sas_step()`")
+  cur <- ds_rec_state$cur
+  if (!is.null(cur)) {
+    # in the function of sas_data_step(): the shell collects
+    if (!isTRUE(cur$shell) || isTRUE(cur$stepped)) {
+      abort_unsupported_construct("a `sas_step()` inside another `sas_step()`")
+    }
+    cur$stepped <- TRUE
+    # the pipe runs now (its stages append to the shell's recorder)
+    force(x)
+    return(ds_rec_result(cur, x))
   }
-  rec <- new.env(parent = emptyenv())
-  rec$outputs <- list()
-  rec$symput <- list()
+  rec <- ds_rec_new()
   old <- ds_rec_poke(rec)
   on.exit(ds_rec_poke(old), add = TRUE, after = FALSE)
   # the pipe runs now, with the recorder in place
   force(x)
-  structure(
-    list(outputs = rec$outputs, symput = rec$symput),
-    class = "sasonr_ds_result"
-  )
+  ds_rec_result(rec, x)
 }
 
 #' @export
@@ -213,27 +405,43 @@ sas_symput <- function(x, ..., .when = NULL) {
 #' `sas_data_output()` is the OUTPUT statement of a DATA step written in its
 #' procedure form: `sas_data_step()` with `set` or `merge` and a function of
 #' one data frame (the form is being designed; its other stages are internal
-#' for now). The rows of `x` go to the output data set `name`.
+#' for now). The rows of `x` go to the output data sets `name`.
 #'
-#' * Without `.when` every row goes out. This is the implicit output at the
-#'   end of each iteration of a step without an OUTPUT statement.
-#' * With `.when` only the rows where the condition holds go out, as an
-#'   `OUTPUT` statement after an `IF`.
-#' * Call it once for each data set the step writes.
+#' * Without `.when` every row goes out. With `.when` only the rows where the
+#'   condition holds go out, as an `OUTPUT` statement after an `IF`.
+#' * Without `name` the rows go to every data set of `data`, as `OUTPUT;`.
+#' * A step whose function calls `sas_data_output()` nowhere writes every row
+#'   it returns to every data set of `data` (the implicit output at the end of
+#'   each iteration).
+#' * Several calls may write to the same data set, with `dplyr::mutate()`
+#'   stages between them. The data set gets the rows in the order the step
+#'   writes them: by input row, and for one row in the order of the calls.
+#'   No rows may be removed between two such calls.
 #'
 #' The step decides the order of the columns: the variables of the input
 #' data sets first, in their order, then the new variables (the order of the
-#' program data vector). Character values reach the function with their
+#' program data vector). Columns whose names start with a dot are helper
+#' columns and never go out. Character values reach the function with their
 #' trailing blanks, as sasonr stores them; compare them with [sas_eq()].
 #' Variables that the step creates take their attributes from `attrs` (the
 #' LENGTH, FORMAT, INFORMAT, LABEL and ATTRIB statements), variables of the
 #' input data sets keep theirs.
 #'
+#' `keep`, `drop`, `rename` and `attrs` describe a data set: give them in one
+#' of the calls that write it, or the same in each. With several data sets in
+#' `name` a value applies to each of them; a list named by data set gives
+#' each its own.
+#'
 #' @param x The data frame of the step, in the pipe of the step's function.
-#' @param name The output data set (one of `data` of `sas_data_step()`).
+#' @param name The output data sets (of `data` of `sas_data_step()`); `NULL`:
+#'   all of them.
 #' @param keep,drop Variables to keep or to drop (character vectors), as the
-#'   KEEP and DROP statements.
-#' @param attrs Attributes of output variables, `sas_attrs()`.
+#'   KEEP and DROP statements or the KEEP= and DROP= data set options.
+#' @param rename New names of output variables, `c(new = "old")`, as the
+#'   RENAME statement or the RENAME= data set option (`keep` and `drop` name
+#'   the variables before they are renamed).
+#' @param attrs Attributes of output variables, `sas_attrs()` (by the names
+#'   before they are renamed).
 #' @param .when The rows that go out: a condition evaluated on the rows of
 #'   `x` (logical, or numeric with SAS truth); `NULL`: every row.
 #' @return `x`, unchanged (the pipe goes on to the next stage).
@@ -248,51 +456,125 @@ sas_symput <- function(x, ..., .when = NULL) {
 #'       df |>
 #'         dplyr::mutate(flag = sas_if_else(sas_gt(aval, 7) ~ 1, .else = 0)) |>
 #'         sas_data_output("high", .when = flag == 1) |>
-#'         sas_data_output("all", drop = "flag") |>
-#'         sas_step()
+#'         sas_data_output("all", drop = "flag")
 #'     }
 #'   )
 #' # the rows with AVAL above 7
 #' sas_work(s)$high$id
 #' # 2 3
+#'
+#' # two OUTPUT statements in one step: each row twice, the second time with
+#' # TRTN set to 4
+#' s |>
+#'   sas_data_step(
+#'     data = "both",
+#'     set = "lb",
+#'     \(df) {
+#'       df |>
+#'         dplyr::mutate(trtn = 1) |>
+#'         sas_data_output() |>
+#'         dplyr::mutate(trtn = 4) |>
+#'         sas_data_output()
+#'     }
+#'   )
+#' sas_work(s)$both$trtn
+#' # 1 4 1 4 1 4
 #' @export
-sas_data_output <- function(x, name, keep = NULL, drop = NULL, attrs = NULL, .when = NULL) {
+sas_data_output <- function(
+  x,
+  name = NULL,
+  keep = NULL,
+  drop = NULL,
+  rename = NULL,
+  attrs = NULL,
+  .when = NULL
+) {
   when <- rlang::enquo(.when)
   force(x)
   rec <- ds_rec_peek("sas_data_output")
   if (!is.data.frame(x)) {
     rlang::abort("`sas_data_output()` takes the data frame of the step.", class = "sasonr_error")
   }
-  if (!rlang::is_string(name)) {
+  if (
+    !is.null(name) && (!is.character(name) || !length(name) || anyNA(name) || any(!nzchar(name)))
+  ) {
     rlang::abort(
-      "`name` of `sas_data_output()` must be one data set name.",
+      "`name` of `sas_data_output()` takes data set names (strings), or `NULL` for all.",
       class = "sasonr_error"
     )
   }
-  for (a in list(keep, drop)) {
-    if (!is.null(a) && !is.character(a)) {
-      rlang::abort(
-        "`keep` and `drop` of `sas_data_output()` take variable names as strings.",
-        class = "sasonr_error"
-      )
-    }
-  }
-  if (!is.null(attrs) && !inherits(attrs, "sasonr_attrs")) {
-    rlang::abort("`attrs` of `sas_data_output()` takes `sas_attrs()`.", class = "sasonr_error")
-  }
-  nm <- tolower(name)
-  if (!is.null(rec$outputs[[nm]])) {
-    abort_unsupported_construct(paste0("two sas_data_output() stages for ", toupper(nm)))
-  }
+  to <- if (!is.null(name)) unique(sub("^work[.]", "", tolower(name)))
+  ds_out_check_args(keep, drop, rename, attrs, to)
   xo <- ds_ctx_fill(x)
-  rows <- ds_when_rows(xo, when)
-  rec$outputs[[nm]] <- list(
-    data = xo[rows, , drop = FALSE],
-    keep = keep,
-    drop = drop,
-    attrs = attrs
+  if (inherits(xo, "grouped_df")) {
+    xo <- dplyr::ungroup(xo)
+  }
+  pos <- which(ds_when_rows(xo, when))
+  ds_rec_add(
+    rec,
+    list(
+      to = to,
+      data = vctrs::vec_slice(xo, pos),
+      pos = pos,
+      n = nrow(xo),
+      keep = keep,
+      drop = drop,
+      rename = rename,
+      attrs = attrs
+    )
   )
   x
+}
+
+# The arguments of sas_data_output() that describe data sets: a value, or a
+# list named by the data sets of the call.
+ds_out_check_args <- function(keep, drop, rename, attrs, to) {
+  bad <- function(what) {
+    rlang::abort(
+      paste0(
+        "`",
+        what,
+        "` of `sas_data_output()` ",
+        "takes ",
+        switch(
+          what,
+          keep = ,
+          drop = "variable names as strings",
+          rename = "`c(new = \"old\")`",
+          attrs = "`sas_attrs()`"
+        ),
+        ", or a list of them named by data set."
+      ),
+      class = "sasonr_error"
+    )
+  }
+  ok <- list(
+    keep = function(v) is.character(v),
+    drop = function(v) is.character(v),
+    rename = function(v) {
+      is.character(v) && !is.null(names(v)) && all(nzchar(names(v))) && !anyNA(v)
+    },
+    attrs = function(v) inherits(v, "sasonr_attrs")
+  )
+  vals <- list(keep = keep, drop = drop, rename = rename, attrs = attrs)
+  for (a in names(vals)) {
+    v <- vals[[a]]
+    if (is.null(v)) {
+      next
+    }
+    if (is.list(v) && !inherits(v, "sasonr_attrs")) {
+      nms <- tolower(names(v))
+      if (is.null(names(v)) || any(!nzchar(nms)) || (!is.null(to) && !all(nms %in% to))) {
+        bad(a)
+      }
+      for (e in v) {
+        if (!is.null(e) && !ok[[a]](e)) bad(a)
+      }
+    } else if (!ok[[a]](v)) {
+      bad(a)
+    }
+  }
+  invisible()
 }
 
 #' @rdname sas_step_stages
@@ -652,20 +934,21 @@ ds_form_exec <- function(work, symtab, spec) {
   old <- ds_ctx_state$cur
   ds_ctx_state$cur <- if (spec$dow) list(dow = ds_form_dow_rows(rd$df, spec$by))
   on.exit(ds_ctx_state$cur <- old, add = TRUE)
+  # the recorder of this step: the stages append to it, the result is
+  # collected once the function has returned (sas_step() at its end is
+  # optional); nothing is written before the result is complete
+  if (!is.null(ds_rec_state$cur)) {
+    abort_unsupported_construct("a DATA step in the function of another DATA step")
+  }
+  rec <- ds_rec_new(spec$data, shell = TRUE)
+  old_rec <- ds_rec_poke(rec)
+  on.exit(ds_rec_poke(old_rec), add = TRUE)
   res <- spec$fn(rd$df)
-  ds_ctx_state$cur <- old
   if (!inherits(res, "sasonr_ds_result")) {
-    ds_form_fail("The function of the DATA step must end with `sas_step()`.")
+    res <- ds_rec_result(rec, res)
   }
-  if (!setequal(names(res$outputs), spec$data)) {
-    ds_form_fail(
-      "The sas_data_output() stages (",
-      paste(toupper(names(res$outputs)), collapse = ", "),
-      ") are not the data sets of `data` (",
-      paste(toupper(spec$data), collapse = ", "),
-      ")."
-    )
-  }
+  ds_rec_poke(old_rec)
+  ds_ctx_state$cur <- old
   ses <- sas_rt_active()
   outs <- list()
   for (nm in spec$data) {
@@ -1014,12 +1297,28 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   if (anyDuplicated(names(d))) {
     fail("two columns differ only in case")
   }
+  # the automatic variables and the helper columns (names that start with a
+  # dot: masks of IF conditions) never go out
   d <- d[setdiff(names(d), rd$auto)]
+  d <- d[!startsWith(names(d), ".")]
   if (!is.null(o$keep)) {
     d <- d[intersect(names(d), tolower(o$keep))]
   }
   if (!is.null(o$drop)) {
     d <- d[setdiff(names(d), tolower(o$drop))]
+  }
+  # RENAME: `old_of` maps each output name to its name in the step (the
+  # inputs' metadata, sas_attrs() and the statements' attributes use it)
+  ren <- ds_form_rename(o$rename, names(d), fail)
+  ren_disp <- attr(ren, "disp")
+  if (!spec$src) {
+    inp <- intersect(rd$input_vars, names(d))
+    d <- d[c(inp, setdiff(names(d), inp))]
+  }
+  old_of <- stats::setNames(names(d), ren[names(d)])
+  names(d) <- names(old_of)
+  if (anyDuplicated(names(d))) {
+    fail("RENAME gives two variables the same name")
   }
   if (spec$src) {
     if (is.null(m)) {
@@ -1036,12 +1335,12 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     }
     vars <- m$vars
   } else {
-    inp <- intersect(rd$input_vars, names(d))
-    vars <- c(inp, setdiff(names(d), inp))
+    vars <- names(d)
   }
   d <- d[vars]
+  vars_old <- unname(old_of[vars])
   attrs <- o$attrs %||% structure(list(), class = "sasonr_attrs")
-  unk <- setdiff(names(attrs), vars)
+  unk <- setdiff(names(attrs), vars_old)
   if (length(unk)) {
     fail(paste0("sas_attrs() names variables that are not output: ", paste(unk, collapse = " ")))
   }
@@ -1067,19 +1366,19 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   one <- function(v, x) if (is.null(x)) list() else stats::setNames(list(x), v)
   m_fields <- c("type", "len", "labels", "formats", "informats")
   m_at <- lapply(stats::setNames(m_fields, m_fields), function(f) list_lookup(m[[f]], vars))
-  attrs_at <- list_lookup(unclass(attrs), vars)
-  in_input <- vars %in% rd$input_vars
-  disp_in <- list_lookup(as.list(rd$disp), vars)
+  attrs_at <- list_lookup(unclass(attrs), vars_old)
+  in_input <- vars_old %in% rd$input_vars
+  disp_in <- list_lookup(as.list(rd$disp), vars_old)
   in_fields <- c("len", "labels", "formats", "informats")
   src <- rep(NA_integer_, n)
   in_at <- vector("list", length(spec$inputs))
   for (k in seq_along(spec$inputs)) {
     im <- spec$in_meta[[spec$inputs[[k]]$name]]
     if (!is.null(im)) {
-      src[is.na(src) & in_input & vars %in% im$vars] <- k
+      src[is.na(src) & in_input & vars_old %in% im$vars] <- k
       if (any(src == k, na.rm = TRUE)) {
         in_at[[k]] <- lapply(stats::setNames(in_fields, in_fields), function(f) {
-          list_lookup(im[[f]], vars)
+          list_lookup(im[[f]], vars_old)
         })
       }
     }
@@ -1087,8 +1386,9 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   type_l <- len_l <- fmt_l <- inf_l <- lab_l <- disp_l <- vector("list", n)
   for (j in seq_along(vars)) {
     v <- vars[j]
+    vo <- vars_old[j]
     m_v <- lapply(m_at, function(x) one(v, x[[j]]))
-    mi_v <- if (!is.na(src[j])) lapply(in_at[[src[j]]], function(x) one(v, x[[j]]))
+    mi_v <- if (!is.na(src[j])) lapply(in_at[[src[j]]], function(x) one(vo, x[[j]]))
     x <- d[[j]]
     attributes(x) <- NULL
     type <- if (is.character(x)) {
@@ -1116,14 +1416,14 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     if (is.null(type)) {
       fail(paste0("column ", v, " is ", class(x)[1], "; a variable is character or double"))
     }
-    a <- ds_form_attr_derive(v, type, attrs_at[[j]], rd, spec, m_v, fail, mi = mi_v)
+    a <- ds_form_attr_derive(v, type, attrs_at[[j]], rd, spec, m_v, fail, mi = mi_v, vo = vo)
     if (spec$src) {
       ds_form_attr_check(v, a, m_v, fail)
     }
     if (spec$translated) {
       # the translation stores its values as the program path does
       if (type == "num") {
-        ds_form_num_out(x, v, rd, spec)
+        ds_form_num_out(x, vo, rd, spec)
       }
       x <- d[[j]]
     } else if (type == "char") {
@@ -1136,7 +1436,7 @@ ds_form_output <- function(o, m, rd, spec, nm) {
       }
       x <- sas_as_char(x, a$len)
     } else {
-      x <- ds_form_num_out(x, v, rd, spec)
+      x <- ds_form_num_out(x, vo, rd, spec, copies = o$copies %||% 1L)
     }
     d[[j]] <- x
     type_l[j] <- list(type)
@@ -1144,7 +1444,15 @@ ds_form_output <- function(o, m, rd, spec, nm) {
     fmt_l[j] <- list(a$format)
     inf_l[j] <- list(a$informat)
     lab_l[j] <- list(a$label)
-    disp_l[j] <- list(if (in_input[j]) disp_in[[j]] else disp_new[[v]])
+    disp_l[j] <- list(
+      if (v != vo) {
+        ren_disp[[v]]
+      } else if (in_input[j]) {
+        disp_in[[j]]
+      } else {
+        disp_new[[vo]]
+      }
+    )
   }
   # as assignments by name: an element set to NULL is left out
   named <- function(x) {
@@ -1158,6 +1466,29 @@ ds_form_output <- function(o, m, rd, spec, nm) {
   out_m$disp <- named(disp_l)
   attributes(d) <- d_attrs
   list(data = tibble::as_tibble(d), meta = out_m)
+}
+
+# The new name of each output column `cols` (lower case, named by the old
+# one; attribute `disp`: the new names as written) after RENAME `rename`
+# (`c(new = "old")`).
+ds_form_rename <- function(rename, cols, fail) {
+  out <- stats::setNames(cols, cols)
+  disp <- list()
+  if (is.null(rename) || !length(rename)) {
+    return(structure(out, disp = disp))
+  }
+  old <- tolower(unname(rename))
+  new <- tolower(names(rename))
+  unk <- setdiff(old, cols)
+  if (length(unk)) {
+    fail(paste0("RENAME names variables that are not output: ", paste(unk, collapse = " ")))
+  }
+  if (anyDuplicated(old)) {
+    fail("RENAME renames a variable twice")
+  }
+  out[old] <- new
+  disp[new] <- as.list(names(rename))
+  structure(out, disp = disp)
 }
 
 # The attributes of output variable `v` (type `type`): list(len, label,
@@ -1175,16 +1506,17 @@ ds_form_attr_derive <- function(
   spec,
   m,
   fail,
-  mi = if (v %in% rd$input_vars) ds_form_in_meta(spec, v)
+  vo = v,
+  mi = if (vo %in% rd$input_vars) ds_form_in_meta(spec, vo)
 ) {
-  given <- spec$stmt_attrs[[v]] %||% character()
+  given <- spec$stmt_attrs[[vo]] %||% character()
   unset <- structure(list(), class = "ds_form_unset")
   base <- if (!is.null(mi)) {
     list(
-      len = mi$len[[v]] %||% 8L,
-      label = mi$labels[[v]],
-      format = mi$formats[[v]],
-      informat = mi$informats[[v]]
+      len = mi$len[[vo]] %||% 8L,
+      label = mi$labels[[vo]],
+      format = mi$formats[[vo]],
+      informat = mi$informats[[vo]]
     )
   } else if (type == "num") {
     list(len = 8L, label = NULL, format = NULL, informat = NULL)
@@ -1287,7 +1619,7 @@ ds_form_attr_check <- function(v, a, m, fail) {
 #   - with `.sas_src`, a missing value in a new variable may come with a
 #     "Missing values were generated" NOTE that only the SAS text places
 #     (re-run).
-ds_form_num_out <- function(x, v, rd, spec) {
+ds_form_num_out <- function(x, v, rd, spec, copies = 1L) {
   inf <- is.infinite(x)
   if (any(inf)) {
     if (spec$translated) {
@@ -1309,7 +1641,8 @@ ds_form_num_out <- function(x, v, rd, spec) {
     have <- if (v %in% rd$input_vars) sas_miss_code(rd$df[[rd$disp[[v]]]]) else integer()
     made <- vapply(
       unique(special),
-      function(k) sum(special == k) > sum(have %in% k),
+      # (a row written by `copies` OUTPUT calls holds its value that often)
+      function(k) sum(special == k) > copies * sum(have %in% k),
       NA
     )
     if (any(made)) {

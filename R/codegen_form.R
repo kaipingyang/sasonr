@@ -7,7 +7,7 @@
 #
 #   s |> sas_data_step(
 #     data = "b", set = "a", by = id,
-#     \(df) df |> dplyr::mutate(...) |> sas_data_output("b", keep = ...) |> sas_step(),
+#     \(df) df |> dplyr::mutate(...) |> sas_data_output("b", keep = ...),
 #     .sas_src = sas_src(...)
 #   )
 #
@@ -34,9 +34,6 @@ ds_form_translate <- function(an, step, cx, header) {
   if (!is.null(an$file)) {
     return(no("the step writes a file (FILE, PUT)"))
   }
-  if (isTRUE(an$output_pattern$snap)) {
-    return(no("OUTPUT statements write rows where they stand"))
-  }
   if (stmt_any(an$stmts, function(x) identical(x$stmt, "stop"))) {
     return(no("a STOP statement ends the step"))
   }
@@ -50,9 +47,6 @@ ds_form_translate <- function(an, step, cx, header) {
     return(no("a hash object writes a data set"))
   }
   outs <- an$dsir$slots$outputs
-  if (length(outs) > 1L) {
-    return(no("several output data sets"))
-  }
   if (length(an$readers) != 1L) {
     return(no(
       if (length(an$readers)) "several reading statements" else "no SET or MERGE statement"
@@ -125,9 +119,16 @@ ds_form_translate <- function(an, step, cx, header) {
       return(no("a variable is read with another length than stored"))
     }
   }
-  data <- if (length(outs)) sub("^work[.]", "", tolower(outs[[1]]$name)) else "_null_"
-  if (grepl(".", data, fixed = TRUE)) {
+  data <- if (length(outs)) {
+    sub("^work[.]", "", tolower(vapply(outs, `[[`, "", "name")))
+  } else {
+    "_null_"
+  }
+  if (any(grepl(".", data, fixed = TRUE))) {
     return(no("an output data set of another library"))
+  }
+  if (anyDuplicated(data)) {
+    return(no("an output data set named twice"))
   }
   dow <- FALSE
   for (s in step$stmts) {
@@ -150,10 +151,6 @@ ds_form_translate <- function(an, step, cx, header) {
   # the code after the reading: the stages of the reading go (the shell does
   # them), the rest stays as the program path runs it
   stages <- c(first, ds_form_body_stages(cx$stages, by, end))
-  o <- if (length(outs)) outs[[1]]
-  if (!is.null(o) && !identical(o$vars, o$out_names)) {
-    return(no("RENAME (statement or data set option)"))
-  }
   cond <- an$output_pattern$cond
   if (dow) {
     if (!identical(cond, paste0("last.", by[length(by)]))) {
@@ -181,20 +178,42 @@ ds_form_translate <- function(an, step, cx, header) {
     )
     cond <- NULL
   }
-  out_stage <- NULL
-  if (!is.null(o)) {
+  # the description of each output data set (keep, rename, attrs), given in
+  # the first sas_data_output() call that writes it
+  out_args <- list()
+  for (o in outs) {
     attrs <- ds_form_attrs_lang(an, step, inputs, o)
     if (is.character(attrs)) {
       return(no(attrs))
     }
-    args <- list(
-      data,
-      keep = cg_val(o$vars),
-      attrs = attrs,
-      .when = if (!is.null(cond)) rlang::call2("sas_true", rlang::sym(cond))
+    ren <- o$vars != o$out_names
+    out_args[[sub("^work[.]", "", tolower(o$name))]] <- list(
+      keep = o$vars,
+      rename = if (any(ren)) stats::setNames(o$vars[ren], o$out_names[ren]),
+      attrs = attrs
     )
-    out_stage <- rlang::call2("sas_data_output", !!!Filter(Negate(is.null), args))
   }
+  if (isTRUE(an$output_pattern$snap)) {
+    # each OUTPUT statement where it stands
+    stages <- ds_form_snap_stages(stages, data, out_args)
+    if (is.character(stages)) {
+      return(no(stages))
+    }
+  } else if (length(outs)) {
+    stages <- c(
+      stages,
+      list(list(
+        kind = "raw",
+        code = ds_form_output_call(
+          NULL,
+          data,
+          out_args,
+          if (!is.null(cond)) rlang::call2("sas_true", rlang::sym(cond))
+        )
+      ))
+    )
+  }
+  stages <- ds_form_masks(stages)
   x <- cgi(quote(df))
   for (s in ds_form_merge_mutates(stages)) {
     x <- cgi_pipe(
@@ -207,10 +226,6 @@ ds_form_translate <- function(an, step, cx, header) {
       )
     )
   }
-  if (!is.null(out_stage)) {
-    x <- cgi_pipe(x, out_stage)
-  }
-  x <- cgi_pipe(x, rlang::call2("sas_step"))
   disp <- cgi_disp(x)
   fn <- cg_fn(alist(df = ), rlang::call2("{", cg_lang(disp)))
   used <- all.names(fn)
@@ -317,6 +332,342 @@ ds_form_merge_mutates <- function(stages) {
   merged
 }
 
+# A sas_data_output() call: the rows of `when` (NULL: all) to the data sets
+# `to` (NULL: all of `data`), with the description (`out_args`: keep,
+# rename, attrs per data set) of the data sets no earlier call named
+# (`seen`, an environment whose `names` it updates).
+ds_form_output_call <- function(to, data, out_args, when, seen = NULL) {
+  targets <- to %||% data
+  new <- if (is.null(seen)) targets else setdiff(targets, seen$names)
+  if (!is.null(seen)) {
+    seen$names <- union(seen$names, targets)
+  }
+  args <- list()
+  if (!is.null(to) || length(data) == 1L) {
+    args <- list(if (length(targets) == 1L) targets else cg_val(targets))
+  }
+  lang_of <- list(
+    keep = function(v) cg_val(v),
+    rename = function(v) rlang::call2("c", !!!as.list(v)),
+    attrs = function(v) v
+  )
+  for (a in names(lang_of)) {
+    vals <- lapply(out_args[new], `[[`, a)
+    has <- !vapply(vals, is.null, NA)
+    if (!any(has)) {
+      next
+    }
+    same <- all(has) && all(vapply(vals[-1L], identical, NA, vals[[1L]]))
+    args[[a]] <- if (same && identical(new, targets)) {
+      lang_of[[a]](vals[[1L]])
+    } else {
+      rlang::call2("list", !!!lapply(vals[has], lang_of[[a]]))
+    }
+  }
+  args$.when <- when
+  rlang::call2("sas_data_output", !!!args)
+}
+
+# The stages of a step whose OUTPUT statements write where they stand
+# (`sas_rt_snap()` of the program path): each a sas_data_output() call in
+# its place, the row number `.r` they were ordered by dropped (the shell
+# orders the rows by row and call).  A string when the form does not fit.
+ds_form_snap_stages <- function(stages, data, out_args) {
+  is_snap <- function(st) {
+    st$kind == "raw" && is.call(st$code) && identical(st$code[[1]], as.name("sas_rt_snap"))
+  }
+  seen <- new.env(parent = emptyenv())
+  seen$names <- character()
+  out <- list()
+  at <- integer()
+  for (st in stages) {
+    if (st$kind == "mutate" && ".r" %in% names(st$code)) {
+      st$code <- st$code[names(st$code) != ".r"]
+      if (!length(st$code)) {
+        next
+      }
+    }
+    if (is_snap(st)) {
+      a <- as.list(st$code)[-c(1L, 2L)]
+      nms <- names(a) %||% rep("", length(a))
+      guard <- a[nms == ""]
+      to <- a$to
+      when <- if (length(guard)) rlang::sym(guard[[1]])
+      st <- list(
+        kind = "raw",
+        code = ds_form_output_call(
+          if (!is.null(to)) data[to],
+          data,
+          out_args,
+          when,
+          seen
+        ),
+        output = TRUE
+      )
+      at <- c(at, length(out) + 1L)
+    }
+    out <- c(out, list(st))
+  }
+  if (!all(data %in% seen$names)) {
+    return("an output data set that no OUTPUT statement writes")
+  }
+  # the shell orders the rows of the calls by their positions: no stage
+  # between two calls may remove rows
+  if (length(at) > 1L) {
+    for (k in seq(at[1L] + 1L, at[length(at)] - 1L, length.out = max(0L, diff(range(at)) - 1L))) {
+      st <- out[[k]]
+      keeps <- st$kind == "mutate" ||
+        isTRUE(st$output) ||
+        (st$kind == "raw" &&
+          is.call(st$code) &&
+          (identical(st$code[[1]], quote(dplyr::group_by)) ||
+            identical(st$code[[1]], quote(dplyr::ungroup))))
+      if (!keeps) {
+        return("a subsetting IF or DELETE between OUTPUT statements")
+      }
+    }
+  }
+  for (k in seq_along(out)) {
+    out[[k]]$output <- NULL
+  }
+  out
+}
+
+# The guard columns of IF conditions (`.g<k>`, codegen_tidy.R) in the
+# stages of the declared-input form: a guard used once, where its condition
+# evaluates on every row as the mask did (`.when` of sas_data_output(), the
+# condition of dplyr::if_else(), the first condition of sas_if_else()), and
+# whose variables no stage assigns between the guard and that use, is
+# written there; any other keeps its column, named after its condition
+# (`.if_x_pos`), and is dropped at the end of the step (a name that starts
+# with a dot never goes out).
+ds_form_masks <- function(stages) {
+  # (`.out`: the condition of an OUTPUT at the end of the step)
+  is_guard <- function(nm) grepl("^[.](g[0-9]+|out)$", nm)
+  defs <- list()
+  for (i in seq_along(stages)) {
+    st <- stages[[i]]
+    if (st$kind == "mutate" && !is.null(names(st$code))) {
+      for (j in which(is_guard(names(st$code)))) {
+        defs[[names(st$code)[j]]] <- c(i, j)
+      }
+    }
+  }
+  if (!length(defs)) {
+    return(stages)
+  }
+  taken <- character()
+  for (g in names(defs)) {
+    i <- defs[[g]][1L]
+    j <- defs[[g]][2L]
+    expr <- stages[[i]]$code[[j]]
+    uses <- ds_form_guard_uses(stages, g, i, j)
+    inline <- length(uses) == 1L &&
+      uses[[1]]$safe &&
+      !ds_form_assigned_between(stages, all.names(expr), i, j, uses[[1]]$i, uses[[1]]$j)
+    if (inline) {
+      u <- uses[[1]]
+      if (stages[[u$i]]$kind == "mutate") {
+        stages[[u$i]]$code[[u$j]] <- ds_form_subst(stages[[u$i]]$code[[u$j]], g, expr)
+      } else {
+        stages[[u$i]]$code <- ds_form_subst(stages[[u$i]]$code, g, expr)
+      }
+      stages[[i]]$code <- stages[[i]]$code[-j]
+      # the positions of the later guards of this stage move up
+      for (h in names(defs)) {
+        if (defs[[h]][1L] == i && defs[[h]][2L] > j) defs[[h]][2L] <- defs[[h]][2L] - 1L
+      }
+      next
+    }
+    nm <- ds_form_mask_name(expr, taken)
+    taken <- c(taken, nm)
+    names(stages[[i]]$code)[j] <- nm
+    sym <- rlang::sym(nm)
+    for (k in seq(i, length(stages))) {
+      if (stages[[k]]$kind == "mutate") {
+        stages[[k]]$code <- lapply(stages[[k]]$code, ds_form_subst, g, sym)
+      } else {
+        stages[[k]]$code <- ds_form_subst(stages[[k]]$code, g, sym)
+      }
+    }
+  }
+  Filter(function(st) st$kind != "mutate" || length(st$code) > 0L, stages)
+}
+
+# The uses of guard `g` (defined by item `j0` of stage `i0`): list(i, j,
+# safe), `safe` when the use evaluates the guard's condition on every row.
+ds_form_guard_uses <- function(stages, g, i0, j0) {
+  uses <- list()
+  sym <- as.name(g)
+  for (i in seq(i0, length(stages))) {
+    st <- stages[[i]]
+    items <- if (st$kind == "mutate") st$code else list(st$code)
+    for (j in seq_along(items)) {
+      if (i == i0 && j <= j0) {
+        next
+      }
+      e <- items[[j]]
+      n <- sum(all.names(e) == g)
+      if (!n) {
+        next
+      }
+      safe <- n == 1L && ds_form_guard_safe(e, sym)
+      uses <- c(uses, rep(list(list(i = i, j = j, safe = safe)), n))
+    }
+  }
+  uses
+}
+
+ds_form_guard_safe <- function(e, sym) {
+  if (!is.call(e)) {
+    return(FALSE)
+  }
+  f <- e[[1]]
+  if (identical(f, as.name("sas_data_output"))) {
+    return(identical(e$.when, sym) || identical(e$.when, rlang::call2("sas_true", sym)))
+  }
+  if (identical(f, quote(dplyr::if_else))) {
+    return(identical(e[[2]], sym))
+  }
+  if (identical(f, as.name("sas_if_else"))) {
+    a <- e[[2]]
+    unnamed <- is.null(names(e)) || !nzchar(names(e)[2])
+    return(unnamed && is.call(a) && identical(a[[1]], as.name("~")) && identical(a[[2]], sym))
+  }
+  FALSE
+}
+
+# TRUE when a stage assigns one of `reads` after item `j0` of stage `i0` and
+# before item `j1` of stage `i1` (an item without a name, or a stage that is
+# not a mutate, a filter or an output, may assign anything).
+ds_form_assigned_between <- function(stages, reads, i0, j0, i1, j1) {
+  for (i in seq(i0, i1)) {
+    st <- stages[[i]]
+    if (st$kind == "mutate") {
+      nms <- names(st$code) %||% rep("", length(st$code))
+      lo <- if (i == i0) j0 + 1L else 1L
+      hi <- if (i == i1) j1 - 1L else length(nms)
+      if (lo <= hi) {
+        nn <- nms[lo:hi]
+        if (any(!nzchar(nn)) || any(nn %in% reads)) {
+          return(TRUE)
+        }
+      }
+    } else if (st$kind == "filter") {
+      # the condition would see fewer rows (and write fewer NOTEs)
+      return(TRUE)
+    } else if (i != i1 && st$kind == "raw") {
+      if (!(is.call(st$code) && identical(st$code[[1]], as.name("sas_data_output")))) {
+        return(TRUE)
+      }
+    }
+  }
+  FALSE
+}
+
+# `e` with symbol `g` replaced by `by` (`sas_true(sas_true(c))` as
+# `sas_true(c)`: the truth of a truth value is itself).
+ds_form_subst <- function(e, g, by) {
+  if (is.name(e)) {
+    return(if (identical(e, as.name(g))) by else e)
+  }
+  if (!is.call(e)) {
+    return(e)
+  }
+  for (k in seq_along(e)) {
+    if (!is.null(e[[k]]) && !identical(e[[k]], quote(expr = ))) {
+      e[[k]] <- ds_form_subst(e[[k]], g, by)
+    }
+  }
+  if (
+    identical(e[[1]], as.name("sas_true")) &&
+      length(e) == 2L &&
+      is.call(e[[2]]) &&
+      identical(e[[2]][[1]], as.name("sas_true"))
+  ) {
+    e <- e[[2]]
+  }
+  e
+}
+
+# A readable column name for the mask of condition `e`: `.if_` and its
+# words (`x > 0`: `.if_x_pos`, `sas_eq(sex, "F")`: `.if_sex_eq_f`), at most
+# 30 characters, unique among `taken`.
+ds_form_mask_name <- function(e, taken) {
+  ops <- c(
+    sas_gt = "gt",
+    sas_lt = "lt",
+    sas_ge = "ge",
+    sas_le = "le",
+    sas_eq = "eq",
+    sas_ne = "ne",
+    `>` = "gt",
+    `<` = "lt",
+    `>=` = "ge",
+    `<=` = "le",
+    `==` = "eq",
+    `!=` = "ne"
+  )
+  num <- function(x) {
+    t <- format(x, digits = 15)
+    gsub("[^a-z0-9]", "", sub("^-", "m", gsub(".", "p", t, fixed = TRUE)))
+  }
+  words <- function(e) {
+    if (is.name(e)) {
+      return(gsub("[^a-z0-9]+", "_", sub("^[.](if|else)_", "", tolower(as.character(e)))))
+    }
+    if (is.numeric(e) && length(e) == 1L) {
+      return(num(e))
+    }
+    if (is.character(e) && length(e) == 1L) {
+      return(substr(gsub("[^a-z0-9]+", "", tolower(e)), 1L, 10L))
+    }
+    if (!is.call(e)) {
+      return("")
+    }
+    f <- if (is.name(e[[1]])) as.character(e[[1]]) else ""
+    a <- as.list(e)[-1L]
+    a <- a[is.null(names(a)) | !nzchar(names(a) %||% rep("", length(a)))]
+    if (f %in% c("sas_true", "(") && length(a) == 1L) {
+      return(words(a[[1]]))
+    }
+    if (f == "!" && length(a) == 1L) {
+      return(paste0("not_", words(a[[1]])))
+    }
+    if (f %in% c("&", "|", "&&", "||") && length(a) == 2L) {
+      return(paste(
+        words(a[[1]]),
+        if (f %in% c("&", "&&")) "and" else "or",
+        words(a[[2]]),
+        sep = "_"
+      ))
+    }
+    if (f %in% names(ops) && length(a) == 2L) {
+      lhs <- words(a[[1]])
+      rhs <- a[[2]]
+      if (is.numeric(rhs) && length(rhs) == 1L && !is.na(rhs) && rhs == 0) {
+        if (ops[[f]] == "gt") {
+          return(paste0(lhs, "_pos"))
+        }
+        if (ops[[f]] == "lt") return(paste0(lhs, "_neg"))
+      }
+      return(paste(lhs, ops[[f]], words(rhs), sep = "_"))
+    }
+    f <- sub("^sas_(f|fn)_", "", sub("^sas_rt_", "", f))
+    paste(c(gsub("[^a-z0-9]+", "", tolower(f)), vapply(a, words, "")), collapse = "_")
+  }
+  w <- gsub("_+", "_", gsub("^_|_$", "", words(e)))
+  base <- paste0(".if", if (nzchar(w)) paste0("_", substr(w, 1L, 26L)))
+  base <- sub("_$", "", base)
+  nm <- base
+  k <- 1L
+  while (nm %in% taken) {
+    k <- k + 1L
+    nm <- paste0(base, "_", k)
+  }
+  nm
+}
+
 # `sas_attrs()` of output `o`: the attributes that the step's statements give
 # (LENGTH, FORMAT, INFORMAT, LABEL, ATTRIB), with the values of the analysis;
 # NULL when there are none; a string (why the form does not fit) when the
@@ -328,14 +679,16 @@ ds_form_attrs_lang <- function(an, step, inputs, o) {
   in_meta <- lapply(inputs, function(i) an$meta[[i$name]])
   vars <- o$vars
   # the values of each variable looked up once for all variables (hashed
-  # matches, not a scan of each list per variable)
-  pick <- function(lst) list_lookup(lst, vars)
-  pick_text <- function(lst) lapply(pick(lst), function(x) x$text)
-  m_len <- pick(m$len)
-  m_type <- pick(m$type)
-  m_label <- pick(m$labels)
-  m_format <- pick_text(m$formats)
-  m_informat <- pick_text(m$informats)
+  # matches, not a scan of each list per variable); the output's metadata by
+  # the output names (RENAME), the rest by the names in the step
+  pick <- function(lst, by = vars) list_lookup(lst, by)
+  pick_text <- function(lst, by = vars) lapply(pick(lst, by), function(x) x$text)
+  on <- o$out_names
+  m_len <- pick(m$len, on)
+  m_type <- pick(m$type, on)
+  m_label <- pick(m$labels, on)
+  m_format <- pick_text(m$formats, on)
+  m_informat <- pick_text(m$informats, on)
   g_all <- pick(given)
   # the first input data set that has the variable
   src <- rep(NA_integer_, length(vars))
@@ -554,7 +907,15 @@ ds_form_check_step <- function(step, data, kind, inputs, by, end, dow) {
   } else {
     sub("^work[.]", "", tolower(vapply(step$outputs, `[[`, "", "name")))
   }
-  if (any(vapply(step$outputs, function(o) length(o$options) > 0L, NA))) {
+  # KEEP=, DROP= and RENAME= of an output: sas_data_output()'s keep, drop
+  # and rename
+  if (
+    any(vapply(
+      step$outputs,
+      function(o) length(setdiff(names(o$options), c("keep", "drop", "rename"))) > 0L,
+      NA
+    ))
+  ) {
     abort_unsupported_construct("data set options on the DATA statement in the procedure form")
   }
   if (!setequal(outs, setdiff(tolower(data), "_null_"))) {

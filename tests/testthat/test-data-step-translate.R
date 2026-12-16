@@ -41,7 +41,7 @@ test_that("SET, MERGE, END= and DOW steps are written in the declared-input form
     'attrs = sas_attrs(y = sas_num(label = "Y"), z = sas_char(length = 4L))',
     fixed = TRUE
   )
-  expect_match(txt, ".when = sas_true(.out)", fixed = TRUE)
+  expect_match(txt, ".when = sas_true(eof)", fixed = TRUE)
   # every step of the form has its SAS text
   expect_equal(lengths(regmatches(txt, gregexpr("\\(df) {", txt, fixed = TRUE))), 4L)
   # the others keep the function of WORK, with the reason
@@ -158,9 +158,8 @@ test_that("the comment above a function of WORK says why the form does not fit",
   expect_equal(why("data b; set a; where xv > 1; run;"), "a WHERE statement")
   expect_equal(why("data b; merge a a2 end = e; by id; run;"), "END= on MERGE")
   expect_equal(why("data b; set a; by descending id; run;"), "BY DESCENDING")
-  expect_equal(why("data b; set a; rename xv = w; run;"), "RENAME (statement or data set option)")
   expect_equal(
-    why("data b(rename = (xv = w)); set a; run;"),
+    why("data b(label = 'B'); set a; run;"),
     "data set options on the DATA statement"
   )
   expect_equal(

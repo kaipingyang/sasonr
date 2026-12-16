@@ -60,8 +60,10 @@ row by row).}
 declared inputs): the data sets of its SET or MERGE statement (names or
 \code{\link[=sas_dataset]{sas_dataset()}}), its BY variables, the END= variable of SET, and
 \code{dow = TRUE} for a DO UNTIL (LAST.x) loop around SET and BY (one output
-row per BY group). With them \code{fn} is a function of one data frame that
-ends with \code{sas_step()} (\link{sas_step_stages}, \code{\link[=sas_data_output]{sas_data_output()}}). In the
+row per BY group). With them \code{fn} is a function of one data frame: its
+\code{\link[=sas_data_output]{sas_data_output()}} calls write the output data sets (without one, every
+row it returns goes to every data set of \code{data}); \code{sas_step()} at its end
+is optional (\link{sas_step_stages}). In the
 form, \code{.sas_src} is optional: without it the step writes its log
 messages without line, column and source echo, and a data error is
 reported by its NOTE and an R warning (class \code{sasonr_data_error})

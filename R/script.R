@@ -1725,8 +1725,10 @@ script_sql_chunks <- function(text, line) {
 #'   declared inputs): the data sets of its SET or MERGE statement (names or
 #'   [sas_dataset()]), its BY variables, the END= variable of SET, and
 #'   `dow = TRUE` for a DO UNTIL (LAST.x) loop around SET and BY (one output
-#'   row per BY group). With them `fn` is a function of one data frame that
-#'   ends with `sas_step()` ([sas_step_stages], [sas_data_output()]). In the
+#'   row per BY group). With them `fn` is a function of one data frame: its
+#'   [sas_data_output()] calls write the output data sets (without one, every
+#'   row it returns goes to every data set of `data`); `sas_step()` at its end
+#'   is optional ([sas_step_stages]). In the
 #'   form, `.sas_src` is optional: without it the step writes its log
 #'   messages without line, column and source echo, and a data error is
 #'   reported by its NOTE and an R warning (class `sasonr_data_error`)

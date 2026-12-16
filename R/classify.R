@@ -1089,6 +1089,88 @@ split_if_do <- function(an) {
   vctrs::list_unchop(out, ptype = list(), name_spec = rlang::zap())
 }
 
+# RETURN as the ELSE branch of the rest of the step: the statements of the
+# step with each top-level `if c then return;` written `if not c then do;
+# <rest>; end;`, each `if c then do; <b>; return; end;` written `if c then
+# do; <b>; end; else do; <rest>; end;` and a top-level `return;` ending the
+# step (the declarations after it stay, the rest never runs).  The row that
+# returns runs nothing more and reaches the end of the iteration, where the
+# implicit output writes it, as RETURN does.  NULL when the step has no such
+# RETURN or another one (in a loop, in an ELSE, with LINK or GOTO).
+return_as_else <- function(an) {
+  stmts <- an$stmts
+  is_ret <- function(x) identical(x$stmt, "return")
+  if (!stmt_any(stmts, is_ret) || stmt_any(stmts, function(x) x$stmt %in% c("link", "goto"))) {
+    return(NULL)
+  }
+  ret_rest_else(stmts, an)
+}
+
+ret_rest_else <- function(stmts, an) {
+  is_ret <- function(x) identical(x$stmt, "return")
+  for (k in seq_along(stmts)) {
+    s <- stmts[[k]]
+    if (!stmt_any(list(s), is_ret)) {
+      next
+    }
+    head <- stmts[seq_len(k - 1L)]
+    rest <- stmts[-seq_len(k)]
+    decl <- Filter(is_decl, rest)
+    exec <- Filter(Negate(is_decl), rest)
+    if (is_ret(s)) {
+      return(c(head, decl))
+    }
+    if (!identical(s$stmt, "if") || !is.null(s[["else"]])) {
+      return(NULL)
+    }
+    th <- s$then
+    if (is_ret(th)) {
+      b <- list()
+    } else if (identical(th$stmt, "do") && identical(th$kind, "block") && length(th$body)) {
+      n <- length(th$body)
+      if (!is_ret(th$body[[n]]) || stmt_any(th$body[-n], is_ret)) {
+        return(NULL)
+      }
+      b <- th$body[-n]
+    } else {
+      return(NULL)
+    }
+    exec <- if (length(exec)) ret_rest_else(exec, an) else list()
+    if (is.null(exec)) {
+      return(NULL)
+    }
+    block <- function(body, at) {
+      structure(
+        list(stmt = "do", kind = "block", body = body, line = at$line, span = at$span),
+        class = c("sas_stmt_do", "sas_stmt")
+      )
+    }
+    if (!length(b) && !length(exec)) {
+      # `if c then return;` at the end: only its condition, which must have
+      # no effect
+      if (!cond_pure(s$cond, an)) {
+        return(NULL)
+      }
+      return(c(head, decl))
+    }
+    x <- s
+    if (!length(b)) {
+      x$cond <- structure(
+        list(node = "unary", op = "not", arg = s$cond, line = s$cond$line, span = s$cond$span),
+        class = c("sas_unary", "sas_node")
+      )
+      x$then <- block(exec, s)
+    } else {
+      x$then <- block(b, th)
+      if (length(exec)) {
+        x[["else"]] <- block(exec, s)
+      }
+    }
+    return(c(head, list(x), decl))
+  }
+  stmts
+}
+
 # Is evaluating condition `e` free of effects (no NOTE, no _ERROR_, no LAG/DIF
 # queue, no conversion)?  FIRST./LAST. and numeric variables, numeric or
 # character constants, comparisons of such operands of one type, MISSING() of
