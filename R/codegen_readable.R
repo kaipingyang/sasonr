@@ -121,7 +121,20 @@ plain_compare <- function(h, a, b, cx, vinfo) {
 # expression without sas_true().
 gen_where_cond <- function(e, cx, vinfo) {
   cond <- cg_plain_cond(rlang::call2("sas_true", gen_lang(e, cx)), cx, vinfo)
-  if (is.call(cond) && identical(cond[[1]], as.name("sas_true"))) cond[[2]] else cond
+  out <- if (is.call(cond) && identical(cond[[1]], as.name("sas_true"))) cond[[2]] else cond
+  # (the emission rule counts the helpers of the code written:
+  # sas_rt_where_cond() takes the SAS truth itself)
+  if (sx_helper_depth(out) >= 2L && sx_pass_on()) {
+    # (as sas_expr() sees them: the types of the input data set's columns)
+    type_of <- function(v) {
+      if (is.null(vinfo)) cx$an$info[[v]]$type else vinfo(v)$type
+    }
+    sx <- sx_cond_form(cond, type_of, filter = TRUE)
+    if (!identical(sx, cond)) {
+      return(sx)
+    }
+  }
+  out
 }
 
 # A number constant of generated code (`-5` is the call -(5), cg_num()) as

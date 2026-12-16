@@ -394,11 +394,15 @@ case_eval <- function(e, env, cs, i, branch = FALSE) {
   }
   nested <- FALSE
   vars <- NULL
-  if (branch && is.call(e)) {
+  if (is.call(e)) {
     an <- all.names(e)
-    nested <- cond_is_helper(e)
-    if (any(c("tibble", "data.frame", "tibble_row") %in% an)) {
-      vars <- cond_arg_names(e)
+    # a sas_expr() call finds its columns in the scope of these rows
+    nested <- "sas_expr" %in% an
+    if (branch) {
+      nested <- nested || cond_is_helper(e)
+      if (any(c("tibble", "data.frame", "tibble_row") %in% an)) {
+        vars <- cond_arg_names(e)
+      }
     }
   }
   if (is.null(i)) {
@@ -425,7 +429,10 @@ case_eval <- function(e, env, cs, i, branch = FALSE) {
   sub$.sasonr_case <- list(
     envs = list(sub),
     n = length(i),
-    mask = FALSE
+    mask = FALSE,
+    outer = cs,
+    outer_env = env,
+    rows = i
   )
   eval(e, sub)
 }

@@ -2,6 +2,19 @@
 
 ## sasonr 0.1.1.9046
 
+* `sas_expr()` works inside dplyr verbs:
+  `dplyr::filter(df, sas_expr("x < 1 and sex = 'F'"))` keeps the rows where
+  the SAS condition is true, and `dplyr::mutate(flag = sas_expr("aval >
+  base"))` gives its SAS value (1 or 0). Grouped data and the branches of
+  `sas_if_else()` and `sas_select()` see their own rows. The text is parsed
+  once. Printing a `sas_expr()` object shows its text and, where it has
+  one, the plain R form that gives the same result.
+
+  Translated conditions that would need two or more nested helpers are
+  written as `sas_expr("...")` (`dplyr::filter(sas_expr("x > y"))` instead
+  of `dplyr::filter(sas_true(sas_gt(x, y)))`); a condition with a plain R
+  form, or with one helper, is written as before.
+
 * `sas_data_output()` covers the OUTPUT statement of the procedure form of
   the DATA step:
   - Several calls may write to the same data set, with `dplyr::mutate()`

@@ -47,7 +47,7 @@ run;"
   expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
   expect_false(grepl("dplyr::case_when(", txt, fixed = TRUE))
-  expect_match(txt, "sas_true(sas_lt(x, 3)) ~ sas_as_char(\"lo\", 2L)", fixed = TRUE)
+  expect_match(txt, "sas_expr(\"x < 3\") ~ sas_as_char(\"lo\", 2L)", fixed = TRUE)
   expect_false(grepl("function(.i)", txt, fixed = TRUE))
   expect_identical(r$work$b$g, c("lo", "md", "m", "hi", "md"))
   expect_identical(r$work$b$w, c(NA, 0, NA, 1, 0))

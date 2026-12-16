@@ -176,7 +176,7 @@ data b; set a; if x ne 0 then y = _n_ / x; run;"
   r <- sas_run(code)
   expect_match(
     mi_script(r),
-    "sas_if_else\\(\\s*sas_true\\(sas_ne\\(x, 0\\)\\) ~\\s*sas_rt_div\\(`_n_`, x",
+    "sas_if_else\\(\\s*sas_expr\\(\"x ne 0\"\\) ~\\s*sas_rt_div\\(`_n_`, x",
     perl = TRUE
   )
   expect_identical(r$work$b$y, c(1, NA, 1.5, NA, 1.25))

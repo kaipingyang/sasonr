@@ -1166,29 +1166,37 @@ proc_format_value <- function(s) {
 #' form for it yet; plain strings are names or values only. `sas_expr()` is
 #' a SAS expression (a WHERE condition), `sas_vars()` a SAS variable list
 #' (`x1-x5`, `a--c`, `pre:`). The text is checked when the helper is called.
-#' @param text The SAS syntax, a single string.
-#' @return The text with class `sas_expr` or `sas_vars` (and
-#'   `sas_stmt_text`).
+#'
+#' Inside a dplyr verb, `sas_expr()` evaluates the expression on the current
+#' data, with the WHERE rules of SAS:
+#'
+#' * in `dplyr::filter()` it gives the SAS truth (a missing value compares
+#'   below every number, trailing blanks of character values do not count),
+#'   so `filter(df, sas_expr("x < 1"))` keeps the rows where `x` is missing;
+#' * in `dplyr::mutate()` and the other verbs it gives the SAS value (1 or 0
+#'   for a comparison);
+#' * in a grouped data frame it sees the rows of the group, in a branch of
+#'   [sas_if_else()] or [sas_select()] the rows of the branch.
+#'
+#' Variable names are matched without regard to case. The text is parsed
+#' once and kept; a variable that is not a column is an error. Printing a
+#' `sas_expr` object shows the text and, where the expression has a plain R
+#' form that gives the same result, that R form.
+#' @param text The SAS syntax, a single string (or a `sas_expr` object).
+#' @return Outside a dplyr verb, the text with class `sas_expr` or
+#'   `sas_vars` (and `sas_stmt_text`). Inside one, `sas_expr()` returns
+#'   the value of the expression.
 #' @examples
-#' a <- data.frame(x = 1:3, y = c("a", "b", "a"))
+#' a <- data.frame(x = c(1, NA, 3), y = c("a", "b", "a"))
 #' a |> sas_proc_print(where = sas_expr("x > 1 and y = 'a'"))
+#' # rows where x < 2 (a missing x is less than 2)
+#' a |> dplyr::filter(sas_expr("x < 2"))
+#' # 1 where y = 'a', else 0
+#' a |> dplyr::mutate(is_a = sas_expr("y = 'a'"))
+#' sas_expr("x < 2 and x ne 0.5")
 #' sas_vars("x1-x3 y")
 #' @name sas_syntax
 NULL
-
-#' @rdname sas_syntax
-#' @export
-sas_expr <- function(text) {
-  if (!rlang::is_string(text) || !nzchar(trimws(text))) {
-    rlang::abort("`text` must be an expression (a string).", class = "sasonr_error")
-  }
-  p <- new_parser(sas_lex(text))
-  parse_where_expr(p)
-  if (!at_eof(p)) {
-    abort_syntax(paste0("unexpected ", tok_desc(p), " after the expression in `sas_expr()`"))
-  }
-  structure(text, class = c("sas_expr", "sas_stmt_text"))
-}
 
 #' @rdname sas_syntax
 #' @export

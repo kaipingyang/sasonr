@@ -58,7 +58,7 @@ run;
 test_that("the pass table lists the passes and the option selects them", {
   tab <- codegen_pass_table()
   expect_named(tab, c("id", "description"))
-  expect_setequal(tab$id, c("by_first_value", "unused_first_last"))
+  expect_setequal(tab$id, c("by_first_value", "unused_first_last", "cond_expr"))
   withr::local_options(sasonr.passes = "unused_first_last")
   expect_identical(codegen_passes_on(), "unused_first_last")
   withr::local_options(sasonr.passes = "nope")

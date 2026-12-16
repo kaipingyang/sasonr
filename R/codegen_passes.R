@@ -14,21 +14,27 @@
 # after the pipeline reads from `.df`: PUT lines, the output condition and the
 # output columns).
 
-codegen_pass_ids <- c("by_first_value", "unused_first_last")
+codegen_pass_ids <- c("by_first_value", "unused_first_last", "cond_expr")
 
 codegen_pass_table <- function() {
   data.frame(
     id = codegen_pass_ids,
     description = c(
       "a retained numeric variable set only at FIRST. of a BY group from a column: one grouped value per BY group",
-      "drop FIRST./LAST. columns that no later expression reads"
+      "drop FIRST./LAST. columns that no later expression reads",
+      "a condition that needs two or more nested helpers as sas_expr() with its text (last: it hides the names it reads)"
     ),
     stringsAsFactors = FALSE
   )
 }
 
 codegen_pass_fun <- function(id) {
-  switch(id, by_first_value = pass_by_first_value, unused_first_last = pass_unused_first_last)
+  switch(
+    id,
+    by_first_value = pass_by_first_value,
+    unused_first_last = pass_unused_first_last,
+    cond_expr = pass_cond_expr
+  )
 }
 
 # The passes that run, in table order.

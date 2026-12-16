@@ -211,12 +211,12 @@ run;"
   txt <- ies_script(r)
   expect_match(
     txt,
-    "r = sas_if_else(sas_true(sas_ne(y, 0)) ~ sas_rt_div(x, y), .else = r)",
+    "r = sas_if_else(sas_expr(\"y ne 0\") ~ sas_rt_div(x, y), .else = r)",
     fixed = TRUE
   )
   expect_match(txt, "k = sas_select\\(\\s*\\.x = c,\\s*\"a\" ~", perl = TRUE)
   expect_match(txt, "c(\"bb\", \"c\") ~ 2", fixed = TRUE)
-  expect_match(txt, "m = sas_select\\(\\s*sas_true", perl = TRUE)
+  expect_match(txt, "m = sas_select\\(\\s*sas_expr\\(\"x = 1\"\\)", perl = TRUE)
   expect_match(
     txt,
     "tibble::tibble(p = sas_rt_div(x, y), q = sas_rt_arith(p, 1, \"+\"))",
