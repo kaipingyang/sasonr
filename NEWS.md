@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9044
+
 * `sas_script(log = "none")` writes a shorter script: PROC steps, OPTIONS
   and TITLE statements without their SAS text (a comment names their
   program lines), and DATA step code without the line and column arguments
@@ -22,8 +24,6 @@
     long select lists, conditions, `CASE` expressions and queries in
     parentheses break over lines. Keyword case, literals and comments are
     kept as written.
-
-## sasonr 0.1.1.9044
 
 * `sas_translate()` translates more of a program before it runs:
   * A table made by `PROC SQL` `CREATE TABLE ... AS` gets its variables,
