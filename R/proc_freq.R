@@ -4369,7 +4369,7 @@ freq_stats_listing <- function(
 freq_lines_seg <- function(lines, decor = FALSE) structure(lines, decor = decor)
 
 # The PROC statistics registry entry (proc FREQ, statistic TABLE_<name>) of an
-# ODS table handed out at full precision (sas_tables(), as_tibble(), tidy() of
+# ODS table handed out at full precision (sas_ods_output(), as_tibble(), tidy() of
 # a procedure result), or NULL when the table needs none.  The printed output
 # (listing, HTML) shows the values at the precision of the table template and
 # is not gated here.  The frequency tables need none: counts, and percentages

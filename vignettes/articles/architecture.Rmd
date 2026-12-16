@@ -204,9 +204,9 @@ adlb |> sas_proc_means(stats = c(n, mean), class = arm, var = aval)
   settings value never changes once made.
 * It returns a **result object**: a plain value that records one step. It
   holds the ODS tables, the output data sets, the listing, the messages and
-  the call. `as_tibble()` and `sas_tables()` give the tables as ODS OUTPUT
-  data sets, `sas_out()` an
-  output data set, and `sas_log()`, `sas_listing()` and `sas_html()` the
+  the call. `as_tibble()` and `sas_ods_output()` give the tables as ODS OUTPUT
+  data sets, `res@out` an
+  output data set, and `sas_log()`, `sas_ods_listing()` and `sas_ods_html()` the
   printed parts.
 
 **The step form** runs the same call as a step in a session:
@@ -264,7 +264,7 @@ Everything a SAS program can change lives in one session object
   and step verbs share, one submission after another (each submission still
   starts outside syntax-check mode).
 * `sas_work()`, `sas_meta()`, `sas_macro_vars()`, `sas_log()` and
-  `sas_listing()` read a session.
+  `sas_ods_listing()` read a session.
 
 The session holds state; it does not compute. Values such as syntax trees,
 translations, settings, ODS tables and result objects are plain S3 values
@@ -326,7 +326,7 @@ at the end.
   blank line, then the output.
   New sessions start at `NOCENTER`; `options(sasonr.center = TRUE)` starts
   them at `CENTER`.
-* **HTML.** `sas_html()` builds one document from the ODS tables of a result, with
+* **HTML.** `sas_ods_html()` builds one document from the ODS tables of a result, with
   the same cell text as the listing. The HTML destination is open unless the
   program closes it with `ODS HTML CLOSE;`.
 * **RTF.** Between `ODS RTF FILE=` and `ODS RTF CLOSE;`, the tables go to an

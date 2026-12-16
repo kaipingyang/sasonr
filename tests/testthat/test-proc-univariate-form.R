@@ -41,7 +41,7 @@ uf_expect_same_step <- function(call, text) {
   invisible(sas_run(paste0(uf_prog, text), session = s2))
   expect_identical(sas_work(s1, trim = FALSE), sas_work(s2, trim = FALSE))
   expect_identical(sas_meta(s1), sas_meta(s2))
-  expect_identical(sas_listing(s1), sas_listing(s2))
+  expect_identical(sas_ods_listing(s1), sas_ods_listing(s2))
   l1 <- as.character(sas_log(s1, echo = FALSE))
   expect_identical(l1, tail(as.character(sas_log(s2, echo = FALSE)), length(l1)))
   expect_identical(
@@ -63,10 +63,10 @@ test_that("the step's products equal the program's: printed output, several vari
     )
   s2 <- uf_session()
   invisible(sas_run(paste0(uf_prog, text), session = s2))
-  expect_identical(sas_listing(s1), sas_listing(s2))
+  expect_identical(sas_ods_listing(s1), sas_ods_listing(s2))
   expect_identical(sas_meta(s1), sas_meta(s2))
   # one page per analysis variable, each under the title
-  expect_identical(sum(sas_listing(s1) == "Vital signs"), 2L)
+  expect_identical(sum(sas_ods_listing(s1) == "Vital signs"), 2L)
   # the procedure on the snapshot, with the session's settings: its listing is
   # the table blocks of the step, each headed by the title
   s0 <- uf_session()
@@ -74,15 +74,15 @@ test_that("the step's products equal the program's: printed output, several vari
   res <- uf_snapshot(s0, "vit") |>
     sas_proc_univariate(var = c(sbp, dbp), .settings = sas_settings(s0))
   expect_length(res$tables, 2L)
-  lst <- sas_listing(res)
+  lst <- sas_ods_listing(res)
   heads <- which(lst == "Vital signs")
   expect_length(heads, 2L)
   expect_identical(heads[1], 1L)
   expect_identical(lst[heads + 1L], c("", ""))
   # without titles: the listing is the table blocks alone
   plain <- uf_snapshot(s0, "vit") |> sas_proc_univariate(var = c(sbp, dbp))
-  expect_false(any(sas_listing(plain) == "Vital signs"))
-  expect_identical(length(lst) - length(sas_listing(plain)), 4L)
+  expect_false(any(sas_ods_listing(plain) == "Vital signs"))
+  expect_identical(length(lst) - length(sas_ods_listing(plain)), 4L)
 })
 
 test_that("NOPRINT with OUTPUT OUT=: WORK, metadata, log and macro variables equal the program's", {
@@ -91,27 +91,32 @@ test_that("NOPRINT with OUTPUT OUT=: WORK, metadata, log and macro variables equ
     data = "vit",
     options = sas_univariate_options(noprint = TRUE),
     var = c(sbp, dbp),
-    output = sas_stats_output(out = "stats", mean = c(msbp, mdbp), n = nsbp, median = medsbp)
+    output = sas_univariate_output(out = "stats", mean = c(msbp, mdbp), n = nsbp, median = medsbp)
   ))
   r <- uf_expect_same_step(call, text)
-  expect_length(sas_listing(r$s1), 0L)
+  expect_length(sas_ods_listing(r$s1), 0L)
   # the procedure on the snapshot: the OUTPUT data set as the merge stores it
   s0 <- uf_session()
   res <- uf_snapshot(s0, "vit") |>
     sas_proc_univariate(
       options = sas_univariate_options(noprint = TRUE),
       var = c(sbp, dbp),
-      output = sas_stats_output(out = "stats", mean = c(msbp, mdbp), n = nsbp, median = medsbp),
+      output = sas_univariate_output(
+        out = "stats",
+        mean = c(msbp, mdbp),
+        n = nsbp,
+        median = medsbp
+      ),
       .settings = sas_settings(s0)
     )
   work <- new.env()
   expect_identical(sasonr:::sas_rt_store(work, res$out), list(stats = sas_meta(r$s1)$stats))
   expect_identical(get("stats", envir = work), get("stats", envir = r$s1$work))
   expect_identical(res$obs, list(read = 8L, used = 8L, excluded = 0L))
-  st <- sas_out(res, "stats")
+  st <- res@out$stats
   expect_named(st, c("nsbp", "msbp", "mdbp", "medsbp"))
   expect_identical(attr(st$msbp, "label"), "the mean, sbp")
-  expect_length(sas_listing(res), 0L)
+  expect_length(sas_ods_listing(res), 0L)
   expect_output(print(res), "Output data sets.*STATS: 1 obs, 4 vars")
   withr::local_options(sasonr.print = "listing")
   expect_output(
@@ -133,7 +138,7 @@ test_that("BY groups, CLASS, WHERE, data set options and WEIGHT in both forms", 
         options = list(noprint = TRUE),
         by = arm,
         var = sbp,
-        output = sas_stats_output(out = "o", n = n, mean = m)
+        output = sas_univariate_output(out = "o", n = n, mean = m)
       ),
       .sas_src = sas_src(30:34, text)
     )
@@ -141,7 +146,7 @@ test_that("BY groups, CLASS, WHERE, data set options and WEIGHT in both forms", 
   invisible(sas_run(paste0(sorted, text), session = s2))
   expect_identical(sas_work(s1, trim = FALSE), sas_work(s2, trim = FALSE))
   expect_identical(sas_meta(s1), sas_meta(s2))
-  expect_identical(sas_listing(s1), sas_listing(s2))
+  expect_identical(sas_ods_listing(s1), sas_ods_listing(s2))
   l1 <- as.character(sas_log(s1, echo = FALSE))
   expect_identical(l1, tail(as.character(sas_log(s2, echo = FALSE)), length(l1)))
   expect_identical(nrow(sas_work(s1)$o), 2L)
@@ -158,11 +163,11 @@ test_that("BY groups, CLASS, WHERE, data set options and WEIGHT in both forms", 
       options = sas_univariate_options(noprint = TRUE),
       by = arm,
       var = sbp,
-      output = sas_stats_output(out = "o", n = n, mean = m),
+      output = sas_univariate_output(out = "o", n = n, mean = m),
       .settings = sas_settings(titles = "T")
     )
-  expect_length(sas_listing(res), 0L)
-  expect_identical(as.vector(sas_out(res, "o")$m), sas_work(s1)$o$m)
+  expect_length(sas_ods_listing(res), 0L)
+  expect_identical(as.vector(res@out$o$m), sas_work(s1)$o$m)
   # an unsorted BY group fails as in the program
   expect_error(
     uf_trial[c(5, 1, 2, 3, 4), ] |>
@@ -170,7 +175,7 @@ test_that("BY groups, CLASS, WHERE, data set options and WEIGHT in both forms", 
         options = list(noprint = TRUE),
         by = arm,
         var = sbp,
-        output = sas_stats_output(out = "o", n = n)
+        output = sas_univariate_output(out = "o", n = n)
       ),
     class = "sasonr_by_unsorted"
   )
@@ -181,7 +186,7 @@ test_that("BY groups, CLASS, WHERE, data set options and WEIGHT in both forms", 
       options = sas_univariate_options(noprint = TRUE),
       class = arm,
       var = sbp,
-      output = sas_stats_output(out = "c", mean = m, q1 = lo)
+      output = sas_univariate_output(out = "c", mean = m, q1 = lo)
     )),
     "proc univariate data=vit(where=(week > 0)) noprint;\n  class arm;\n  var sbp;\n  output out=c mean=m q1=lo;\nrun;"
   )
@@ -191,7 +196,7 @@ test_that("BY groups, CLASS, WHERE, data set options and WEIGHT in both forms", 
       options = sas_univariate_options(noprint = TRUE),
       var = dbp,
       where = sas_expr("arm = 'B'"),
-      output = sas_stats_output(out = "w", sum = s)
+      output = sas_univariate_output(out = "w", sum = s)
     )),
     "proc univariate data=vit noprint;\n  var dbp;\n  where arm = 'B';\n  output out=w sum=s;\nrun;"
   )
@@ -200,10 +205,10 @@ test_that("BY groups, CLASS, WHERE, data set options and WEIGHT in both forms", 
       options = list(noprint = TRUE),
       var = dbp,
       where = sas_expr("arm = 'B'"),
-      output = sas_stats_output(out = "w", sum = s)
+      output = sas_univariate_output(out = "w", sum = s)
     )
   expect_identical(res$obs, list(read = 8L, used = 4L, excluded = 4L))
-  expect_identical(as.vector(sas_out(res, "w")$s), sum(uf_trial$dbp[5:8]))
+  expect_identical(as.vector(res@out$w$s), sum(uf_trial$dbp[5:8]))
   # WEIGHT and VARDEF=
   uf_expect_same_step(
     quote(sas_proc_univariate(
@@ -211,7 +216,7 @@ test_that("BY groups, CLASS, WHERE, data set options and WEIGHT in both forms", 
       options = sas_univariate_options(noprint = TRUE, vardef = "wdf"),
       var = dbp,
       weight = wt,
-      output = sas_stats_output(out = "wv", mean = m, var = v)
+      output = sas_univariate_output(out = "wv", mean = m, var = v)
     )),
     "proc univariate data=vit noprint vardef=wdf;\n  var dbp;\n  weight wt;\n  output out=wv mean=m var=v;\nrun;"
   )
@@ -250,7 +255,7 @@ test_that("the R call of a program step is the step form, and it runs as the pro
   invisible(sas_run(prog, session = s1))
   expect_identical(sas_work(env$s, trim = FALSE), sas_work(s1, trim = FALSE))
   expect_identical(sas_meta(env$s), sas_meta(s1))
-  expect_identical(sas_listing(env$s), sas_listing(s1))
+  expect_identical(sas_ods_listing(env$s), sas_ods_listing(s1))
   # the round trip of the parsed step
   step <- sas_parse(
     "proc univariate data=t noprint pctldef=2 vardef=wgt; var x; output out=o mean=m; run;"
@@ -297,15 +302,15 @@ test_that("sas_univariate_options() has the options of the PROC UNIVARIATE optio
     sas_proc_univariate(
       options = list(noprint = TRUE),
       var = sbp,
-      output = sas_stats_output(out = "o", mean = m)
+      output = sas_univariate_output(out = "o", mean = m)
     )
   b <- uf_trial |>
     sas_proc_univariate(
       options = sas_univariate_options(noprint = TRUE),
       var = sbp,
-      output = sas_stats_output(out = "o", mean = m)
+      output = sas_univariate_output(out = "o", mean = m)
     )
-  expect_identical(sas_out(a, "o"), sas_out(b, "o"))
+  expect_identical(a@out$o, b@out$o)
 })
 
 test_that("errors name the arguments of sas_proc_univariate(); unimplemented parts fail loud", {
@@ -357,7 +362,7 @@ test_that("the result: tables, listing width, log, glance, call", {
     ))
   )
   expect_length(r$tables, 2L)
-  expect_true(all(nchar(sas_listing(r)) <= 80L))
+  expect_true(all(nchar(sas_ods_listing(r)) <= 80L))
   expect_s3_class(sas_log(r), "sasonr_log")
   withr::local_options(sasonr.print = "listing")
   expect_identical(capture.output(print(r)), format(r))
@@ -385,7 +390,7 @@ test_that("the registry entry of PROC UNIVARIATE and its translation", {
 
 test_that("the HTML view of the printed UNIVARIATE tables fails loud (no HTML view yet)", {
   res <- uf_trial |> sas_proc_univariate(var = sbp)
-  expect_error(sas_html(res), class = "sasonr_unsupported")
+  expect_error(sas_ods_html(res), class = "sasonr_unsupported")
 })
 
 test_that("options = NULL is the default, as in sas_proc_means()", {

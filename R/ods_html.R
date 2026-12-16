@@ -3,7 +3,7 @@
 # render_html() turns one sasonr_ods_table into a <table class="sas-table">; the
 # cell text comes from the display engine the listing uses (the `format` of
 # each column, ods_cell_text()), so both destinations show the same text.
-# sas_html() assembles the procedure outputs a result sent to the HTML
+# sas_ods_html() assembles the procedure outputs a result sent to the HTML
 # destination (`ODS HTML;` / `ODS HTML CLOSE;`, open by default) into one
 # document styled by inst/css/sasonr.css.
 
@@ -94,7 +94,7 @@ html_templates <- list(
   base.freq.onewaychisq = function(tb) html_freq_onewaychisq(tb),
   base.freq.nlevels = function(tb) html_freq_nlevels(tb)
 )
-# the templates without an HTML view (sas_html() fails loud on them)
+# the templates without an HTML view (sas_ods_html() fails loud on them)
 html_undrawn <- c(
   "base.freq.lines",
   "base.univariate.lines",
@@ -1052,21 +1052,25 @@ render_html_output <- function(o, anchors = NULL) {
   )
 }
 
-#' The HTML document of a result
+#' The output of the HTML destination
 #'
-#' The procedure output of a result as an HTML document: one table per ODS
-#' table, under the titles, the procedure title and the BY lines.  Tables go to
-#' the HTML destination while it is open: it is open when a program starts,
-#' `ODS HTML CLOSE;` closes it and `ODS HTML;` opens it again (in a session the
-#' state carries over to the next submission).  `ODS HTML FILE=` and the other
-#' ODS HTML options are not supported; write the document with `file`.
+#' On a result, `sas_ods_html()` gives the procedure output of the result as
+#' an HTML document: one table per ODS table, under the titles, the procedure
+#' title and the BY lines.  Tables go to the HTML destination while it is
+#' open: it is open when a program starts, `ODS HTML CLOSE;` closes it and
+#' `ODS HTML;` opens it again.
+#'
+#' On a session it gives what the HTML destination opened by
+#' `sas_ods_open(s, "html", file = )` (`ODS HTML FILE=`) received so far,
+#' before `sas_ods_close()` writes its file; with no such destination open it
+#' is an error.
 #'
 #' The style sheet is `system.file("css", "sasonr.css", package = "sasonr")`;
 #' the document embeds it.
 #' @param x A result of [sas_run()], of a procedure ([sas_proc_means()]),
-#'   or an ODS table of a program result (`res$ods`).
+#'   an ODS table of a program result (`res$ods`), or a session
+#'   ([sas_session()]).
 #' @param file `NULL`, or a path: the document is written there.
-#' @param log `TRUE` adds the log after the tables (`sas_log(x, "html")`).
 #' @return The document as one string (invisibly when `file` is given).
 #' @examples
 #' res <- sas_run(
@@ -1085,21 +1089,36 @@ render_html_output <- function(o, anchors = NULL) {
 #' run;
 #' "
 #' )
-#' doc <- sas_html(res)
+#' doc <- sas_ods_html(res)
 #' substr(doc, 1, 60)
 #' @export
-sas_html <- function(x, file = NULL, log = FALSE) UseMethod("sas_html")
+sas_ods_html <- function(x, file = NULL) UseMethod("sas_ods_html")
 
 #' @export
-sas_html.default <- function(x, file = NULL, log = FALSE) {
+sas_ods_html.SasSession <- function(x, file = NULL) {
+  f <- x$ods_html_file
+  if (is.null(f)) {
+    rlang::abort(
+      c(
+        "The session has no open HTML destination.",
+        i = "Open one with `sas_ods_open(s, \"html\", file = )`; a result gives its HTML with `sas_ods_html(res)`."
+      ),
+      class = "sasonr_error"
+    )
+  }
+  html_document(unlist(lapply(f$outputs, render_html_output)), NULL, file)
+}
+
+#' @export
+sas_ods_html.default <- function(x, file = NULL) {
   rlang::abort(
-    "`x` must be a result of sas_run() or of a procedure (sas_proc_means()), or an ODS table of a program result.",
+    "`x` must be a session, a result of sas_run() or of a procedure (sas_proc_means()), or an ODS table of a program result.",
     class = "sasonr_error"
   )
 }
 
 #' @export
-sas_html.sasonr_result <- function(x, file = NULL, log = FALSE) {
+sas_ods_html.sasonr_result <- function(x, file = NULL) {
   outs <- attr(x, "html_output", exact = TRUE) %||% list()
   # a table the HTML destination received but that has no HTML view
   for (o in outs) {
@@ -1109,20 +1128,19 @@ sas_html.sasonr_result <- function(x, file = NULL, log = FALSE) {
     }
   }
   body <- unlist(lapply(outs, render_html_output))
-  html_document(body, if (isTRUE(log)) sas_log(x, "html"), file)
+  html_document(body, NULL, file)
 }
 
 #' @export
-sas_html.sasonr_ods_table <- function(x, file = NULL, log = FALSE) {
-  sas_html(
+sas_ods_html.sasonr_ods_table <- function(x, file = NULL) {
+  sas_ods_html(
     structure(list(x), class = "sasonr_ods_list", sasonr_log = attr(x, "sasonr_log", exact = TRUE)),
-    file,
-    log
+    file
   )
 }
 
 #' @export
-sas_html.sasonr_ods_list <- function(x, file = NULL, log = FALSE) {
+sas_ods_html.sasonr_ods_list <- function(x, file = NULL) {
   tables <- unclass(x)
   attributes(tables) <- NULL
   proc <- if (length(tables)) attr(tables[[1]], "proc", exact = TRUE) else ""
@@ -1137,7 +1155,7 @@ sas_html.sasonr_ods_list <- function(x, file = NULL, log = FALSE) {
     footnotes = character(),
     tables = tables
   ))
-  html_document(body, if (isTRUE(log)) sas_log(x, "html"), file)
+  html_document(body, NULL, file)
 }
 
 html_document <- function(body, log_html, file) {

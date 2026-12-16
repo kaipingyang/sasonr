@@ -448,7 +448,7 @@ form_by_hand <- function(pre, step) {
   s
 }
 
-test_that("sas_data_output() routes rows to the output data sets; sas_out() keeps one meaning", {
+test_that("sas_data_output() routes rows to the output data sets", {
   s <- form_by_hand(pre_dm, function(s) {
     s |>
       sas_data_step(
@@ -466,8 +466,6 @@ test_that("sas_data_output() routes rows to the output data sets; sas_out() keep
   expect_identical(w$pos$usubjid, "01-001")
   expect_identical(names(w$pos), "usubjid")
   expect_identical(w$rest$usubjid, c("01-002", "01-003"))
-  # on a data frame sas_out() is not a stage of a DATA step
-  expect_error(sas_out(data.frame(x = 1), "a"), class = "sasonr_error")
   expect_error(
     sas_data_output(data.frame(x = 1), "a", keep = 1) |> sas_step(),
     class = "sasonr_error"

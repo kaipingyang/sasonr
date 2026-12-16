@@ -67,7 +67,7 @@
 #'     var = aval,
 #'     .settings = sas_settings(titles = titles)
 #'   )
-#' sas_listing(res)
+#' sas_ods_listing(res)
 #' # the snapshot of a session: its options and TITLE lines
 #' s <- sas_session()
 #' invisible(sas_run("options linesize=80; title 'Lab values';", session = s))

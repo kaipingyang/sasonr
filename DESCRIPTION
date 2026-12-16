@@ -10,6 +10,8 @@ Description: sasonr is an independent implementation of 'SAS' 9.4 program
     registered trademark of SAS Institute Inc.
 License: MIT + file LICENSE
 Encoding: UTF-8
+Depends:
+    R (>= 4.3.0)
 Imports:
     cli,
     collapse (>= 2.1.0),

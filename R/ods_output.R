@@ -402,7 +402,7 @@ ods_trace_lines <- function(tables, step) {
   out
 }
 
-# The ODS OUTPUT data sets of a procedure result (sas_tables()).
+# The ODS OUTPUT data sets of a procedure result (sas_ods_output()).
 #
 # Without MATCH_ALL: one data set per table name, in the order the names
 # first occur, each built from all the tables of that name by the writer of
@@ -433,7 +433,7 @@ proc_ods_data <- function(x, match_all = FALSE, first = FALSE) {
         } else {
           " result"
         },
-        " (the listing is `sas_listing()`, the HTML view `sas_html()`)"
+        " (the listing is `sas_ods_listing()`, the HTML view `sas_ods_html()`)"
       ),
       NULL
     )
@@ -457,7 +457,7 @@ proc_ods_data <- function(x, match_all = FALSE, first = FALSE) {
       rlang::abort(
         c(
           conditionMessage(cnd),
-          i = "The listing (`sas_listing()`) and the HTML view (`sas_html()`) still show the tables."
+          i = "The listing (`sas_ods_listing()`) and the HTML view (`sas_ods_html()`) still show the tables."
         ),
         class = setdiff(class(cnd), c("rlang_error", "error", "condition")),
         sas_line = cnd$sas_line

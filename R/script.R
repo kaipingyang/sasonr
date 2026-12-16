@@ -1832,7 +1832,7 @@ script_sql_chunks <- function(text, line) {
 #'     data = "b",
 #'     options = sas_means_options(noprint = TRUE),
 #'     var = x,
-#'     output = sas_stats_output(out = "m", mean = xm)
+#'     output = sas_means_output(out = "m", mean = xm)
 #'   ))
 #' sas_work(s)$m
 #' # a step that stops with an ERROR: B2 is left with 0 observations, and the
@@ -1969,7 +1969,7 @@ sas_data_step <- function(
 #'     var = c(id, x),
 #'     where = sas_expr("id > 1")
 #'   ))
-#' cat(sas_listing(s), sep = "\n")
+#' cat(sas_ods_listing(s), sep = "\n")
 #' @name sas_proc_verbs
 NULL
 
@@ -2107,14 +2107,14 @@ proc_verb_args <- function(name, session, opts, dots, env, .sas_src) {
 #' @examples
 #' s <- sas_session(work = list(adlb = data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))))
 #' s |> sas_proc_step(sas_proc_means(data = "adlb", stats = c(n, mean), class = arm, var = aval))
-#' cat(sas_listing(s), sep = "\n")
+#' cat(sas_ods_listing(s), sep = "\n")
 #' s |>
 #'   sas_proc_step(sas_proc_summary(
 #'     data = "adlb",
 #'     options = sas_means_options(nway = TRUE),
 #'     class = arm,
 #'     var = aval,
-#'     output = sas_stats_output(out = "m", mean = m_aval)
+#'     output = sas_means_output(out = "m", mean = m_aval)
 #'   ))
 #' sas_work(s)$m
 #' @export

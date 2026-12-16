@@ -33,7 +33,7 @@ res <- df |>
   sas_proc_univariate(
     options = sas_univariate_options(noprint = TRUE),
     var = x,
-    output = sas_stats_output(out = "q", median = md, q3 = up)
+    output = sas_univariate_output(out = "q", median = md, q3 = up)
   )
-sas_out(res, "q")
+res@out$q
 }

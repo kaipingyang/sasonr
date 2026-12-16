@@ -112,7 +112,7 @@ test_that("the step form takes the R arguments of PROC COMPARE", {
   s |> sas_proc_step(sas_proc_compare(base = "base", compare = "comp", id = id))
   expect_true(any(grepl(
     "Total Number of Values which Compare Unequal: 1.",
-    sas_listing(s),
+    sas_ods_listing(s),
     fixed = TRUE
   )))
 })

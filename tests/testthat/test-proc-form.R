@@ -46,7 +46,7 @@ test_that("the step's products equal the procedure's result merged into the sess
         stats = c(n, mean, std),
         class = arm,
         var = aval,
-        output = sas_stats_output(out = "stats", mean = m_aval, n = n_aval)
+        output = sas_means_output(out = "stats", mean = m_aval, n = n_aval)
       ),
       .sas_src = sas_src(15:19, pf_step_text)
     )
@@ -56,7 +56,7 @@ test_that("the step's products equal the procedure's result merged into the sess
   invisible(sas_run(paste0(pf_prog, pf_step_text), session = s2))
   expect_identical(sas_work(s1, trim = FALSE), sas_work(s2, trim = FALSE))
   expect_identical(sas_meta(s1), sas_meta(s2))
-  expect_identical(sas_listing(s1), sas_listing(s2))
+  expect_identical(sas_ods_listing(s1), sas_ods_listing(s2))
   expect_identical(
     as.character(sas_log(s1, echo = FALSE)),
     tail(as.character(sas_log(s2, echo = FALSE)), length(sas_log(s1, echo = FALSE)))
@@ -76,7 +76,7 @@ test_that("the step's products equal the procedure's result merged into the sess
       class = arm,
       var = aval,
       where = sas_expr("week > 0"),
-      output = sas_stats_output(out = "stats", mean = m_aval, n = n_aval),
+      output = sas_means_output(out = "stats", mean = m_aval, n = n_aval),
       .settings = sas_settings(s0)
     )
   expect_identical(res$obs, list(read = 6L, used = 4L, excluded = 2L))
@@ -85,11 +85,11 @@ test_that("the step's products equal the procedure's result merged into the sess
   expect_identical(sasonr:::sas_rt_store(work, res$out), list(stats = sas_meta(s1)$stats))
   expect_identical(get("stats", envir = work), get("stats", envir = s1$work))
   # the listing: the session adds the page around the procedure's table blocks
-  expect_identical(sas_listing(res), sas_listing(s1)[seq_along(sas_listing(res))])
+  expect_identical(sas_ods_listing(res), sas_ods_listing(s1)[seq_along(sas_ods_listing(res))])
   # the log: the step's NOTEs around the procedure's messages (none here)
   expect_length(res$messages, 0L)
   # the user-facing data set: display-case names, trimmed values, attributes
-  st <- sas_out(res, "stats")
+  st <- res@out$stats
   expect_named(st, c("arm", "_TYPE_", "_FREQ_", "m_aval", "n_aval"))
   expect_identical(as.vector(st$arm), c("", "A", "B"))
   expect_identical(attr(st$m_aval, "label"), "Analysis value")
@@ -106,7 +106,7 @@ test_that("a PROC SUMMARY step: the same products as the program, the procedure'
         options = sas_means_options(nway = TRUE),
         class = arm,
         var = aval,
-        output = sas_stats_output(out = "s2", sum = total)
+        output = sas_means_output(out = "s2", sum = total)
       ),
       .sas_src = sas_src(15:19, text)
     )
@@ -120,23 +120,23 @@ test_that("a PROC SUMMARY step: the same products as the program, the procedure'
       options = sas_means_options(nway = TRUE),
       class = arm,
       var = aval,
-      output = sas_stats_output(out = "s2", sum = total)
+      output = sas_means_output(out = "s2", sum = total)
     )
   work <- new.env()
   expect_identical(sasonr:::sas_rt_store(work, res$out), list(s2 = sas_meta(s1)$s2))
   expect_identical(get("s2", envir = work), get("s2", envir = s1$work))
-  expect_length(sas_listing(res), 0L)
+  expect_length(sas_ods_listing(res), 0L)
 })
 
 test_that("a procedure form reads label, format and length from its columns", {
   s0 <- pf_session()
   trial <- pf_snapshot(s0, "trial")
-  res <- trial |> sas_proc_means(var = aval, output = sas_stats_output(out = "o", mean = m))
+  res <- trial |> sas_proc_means(var = aval, output = sas_means_output(out = "o", mean = m))
   expect_identical(res$out$o$meta$labels$m, "Analysis value")
   expect_identical(res$out$o$meta$formats$m$text, "6.2")
   # the same data without attributes: no label, no format
   bare <- as.data.frame(lapply(sas_work(s0)$trial, as.vector))
-  res2 <- bare |> sas_proc_means(var = aval, output = sas_stats_output(out = "o", mean = m))
+  res2 <- bare |> sas_proc_means(var = aval, output = sas_means_output(out = "o", mean = m))
   expect_null(res2$out$o$meta$labels$m)
   expect_null(res2$out$o$meta$formats$m)
   # attributes another variable's (copied by R) fail loud
@@ -152,7 +152,7 @@ test_that("a procedure form reads label, format and length from its columns", {
 test_that("the procedure form takes settings, and errors name its own arguments", {
   r <- pf_trial |>
     sas_proc_means(stats = c(n, mean), var = aval, .settings = sas_settings(linesize = 64))
-  expect_true(all(nchar(sas_listing(r)) <= 64L))
+  expect_true(all(nchar(sas_ods_listing(r)) <= 64L))
   expect_error(
     sas_proc_means(pf_trial, nway = TRUE, var = aval),
     "`nway` is an option of the PROC statement"
@@ -194,7 +194,7 @@ test_that("sas_means_options() holds the implemented options; a list is checked 
     sas_proc_means(options = list(maxdec = 1, nonobs = TRUE), class = arm, var = aval)
   b <- pf_trial |>
     sas_proc_means(options = sas_means_options(maxdec = 1, nonobs = TRUE), class = arm, var = aval)
-  expect_identical(sas_listing(a), sas_listing(b))
+  expect_identical(sas_ods_listing(a), sas_ods_listing(b))
   expect_error(
     sas_proc_means(pf_trial, options = list(frobnicate = 1), var = aval),
     "Unknown option of PROC MEANS"
@@ -228,9 +228,9 @@ test_that("the result: tables, tibble, tidy, glance, log, HTML, call", {
   tb <- tibble::as_tibble(r)
   expect_named(tb, c("arm", "NObs", "aval_N", "aval_Mean"))
   expect_identical(as.vector(tb$aval_Mean), c(11.8, (10.4 + 9.7) / 2))
-  expect_length(sas_tables(r), 1L)
-  expect_s3_class(sas_tables(r)[[1]], "tbl_df")
-  expect_match(sas_html(r), "<table", fixed = TRUE)
+  expect_length(sas_ods_output(r), 1L)
+  expect_s3_class(sas_ods_output(r)[[1]], "tbl_df")
+  expect_match(sas_ods_html(r), "<table", fixed = TRUE)
   expect_s3_class(sas_log(r), "sasonr_log")
   skip_if_not_installed("generics")
   expect_identical(generics::tidy(r), tb)
@@ -256,7 +256,7 @@ test_that("printing: listing in a terminal, one line without printed output, nev
     sas_proc_means(
       options = sas_means_options(noprint = TRUE),
       var = aval,
-      output = sas_stats_output(out = "m", mean = m)
+      output = sas_means_output(out = "m", mean = m)
     )
   expect_output(print(r2), "^<sasonr procedure result: 0 ODS tables, 1 output data set \\(M\\)")
   withr::local_options(sasonr.print = "nonsense")
@@ -292,7 +292,7 @@ test_that("the step is the procedure on the snapshot merged into the session (pr
       stats = c(n, mean),
       class = arm,
       var = aval,
-      output = sas_stats_output(out = "stats", mean = m_aval),
+      output = sas_means_output(out = "stats", mean = m_aval),
       .settings = sas_settings(s0)
     )
   step <- sas_parse(text)$steps[[1]]
@@ -304,8 +304,8 @@ test_that("the step is the procedure on the snapshot merged into the session (pr
   # the listing of the step: the procedure's listing with its marks (the
   # TITLE line heads its pages)
   expect_identical(m$listing, res$lst)
-  expect_identical(sas_listing(res), sas_listing(s1)[seq_along(sas_listing(res))])
-  expect_identical(sas_listing(res)[1:2], c("Lab values", ""))
+  expect_identical(sas_ods_listing(res), sas_ods_listing(s1)[seq_along(sas_ods_listing(res))])
+  expect_identical(sas_ods_listing(res)[1:2], c("Lab values", ""))
   expect_error(sasonr:::proc_merge_session(s0, list(), step), class = "sasonr_internal_error")
 })
 
@@ -317,7 +317,7 @@ test_that("the procedure form's listing starts with the TITLE lines of its setti
       var = aval,
       .settings = sas_settings(titles = c("Table 1", "Safety"))
     )
-  expect_identical(sas_listing(titled), c("Table 1", "Safety", "", sas_listing(plain)))
+  expect_identical(sas_ods_listing(titled), c("Table 1", "Safety", "", sas_ods_listing(plain)))
   # no printed output: no title lines either
   quiet <- pf_trial |>
     sas_proc_means(
@@ -325,13 +325,13 @@ test_that("the procedure form's listing starts with the TITLE lines of its setti
       var = aval,
       .settings = sas_settings(titles = "Table 1")
     )
-  expect_length(sas_listing(quiet), 0L)
+  expect_length(sas_ods_listing(quiet), 0L)
   # the step passes the session's titles: they are written once
   s <- pf_session()
   invisible(sas_run("title 'Table 1';", session = s))
   s |> sas_proc_step(sas_proc_means(data = "trial", stats = c(n, mean), var = aval))
-  expect_identical(sum(sas_listing(s) == "Table 1"), 1L)
-  expect_identical(sas_listing(s)[1:2], c("Table 1", ""))
+  expect_identical(sum(sas_ods_listing(s) == "Table 1"), 1L)
+  expect_identical(sas_ods_listing(s)[1:2], c("Table 1", ""))
 })
 
 test_that("a library member as the data of a step reads as a WORK copy in both forms", {
@@ -358,7 +358,7 @@ test_that("a library member as the data of a step reads as a WORK copy in both f
   s3 <- sas_session()
   invisible(sas_run(paste0(lib, "data m; set xi.member; run;"), session = s3))
   s3 |> sas_proc_step(sas_proc_means(data = "m", var = x))
-  expect_identical(sas_listing(s2), sas_listing(s3))
+  expect_identical(sas_ods_listing(s2), sas_ods_listing(s3))
   # the member is in the session's store, not in WORK
   expect_false("xi.member" %in% names(sas_work(s2)))
 })
@@ -460,14 +460,14 @@ test_that("a step whose OUTPUT data set becomes _LAST_ or replaces its input rea
     sas_proc_step(sas_proc_means(
       options = sas_means_options(noprint = TRUE),
       var = aval,
-      output = sas_stats_output(out = "m", mean = xm)
+      output = sas_means_output(out = "m", mean = xm)
     ))
   expect_identical(sas_work(s)$m$xm, mean(pf_trial$aval, na.rm = TRUE))
   s |>
     sas_proc_step(sas_proc_means(
       options = sas_means_options(noprint = TRUE),
       var = xm,
-      output = sas_stats_output(out = "m", n = nx)
+      output = sas_means_output(out = "m", n = nx)
     ))
   expect_identical(sas_work(s)$m$nx, 1)
   s |>
@@ -475,7 +475,7 @@ test_that("a step whose OUTPUT data set becomes _LAST_ or replaces its input rea
       data = "trial",
       options = sas_means_options(noprint = TRUE),
       var = aval,
-      output = sas_stats_output(out = "trial", mean = xm)
+      output = sas_means_output(out = "trial", mean = xm)
     ))
   expect_named(sas_work(s)$trial, c("_TYPE_", "_FREQ_", "xm"))
 })

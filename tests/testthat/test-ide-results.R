@@ -74,8 +74,8 @@ test_that("the page has a contents panel with links to each step and table", {
   }
   expect_match(doc, "Submission 2", fixed = TRUE)
   expect_match(doc, "The MEANS Procedure", fixed = TRUE)
-  # the tables are those of sas_html() (with an anchor before each)
-  body <- sub('.*<div class="sasonr-output">', "", sas_html(sas_run(rp_means)))
+  # the tables are those of sas_ods_html() (with an anchor before each)
+  body <- sub('.*<div class="sasonr-output">', "", sas_ods_html(sas_run(rp_means)))
   plain <- gsub('\n<a id="[^"]*"></a>', "", doc)
   expect_match(plain, sub("</div>\n</body>.*", "", body), fixed = TRUE)
 })

@@ -37,7 +37,7 @@ test_that("under FORMDLIM='' (the default) a form feed starts each page after th
   )
   # the console form: one blank line between the pages
   expect_identical(
-    sas_listing(r),
+    sas_ods_listing(r),
     c("Obs    x", "", " 1     1", " 2     2", "", "The MEANS Procedure", r$listing[6:12])
   )
 })
@@ -226,7 +226,7 @@ test_that("the pages of a session continue over its submissions", {
   r <- sas_run("proc print data=a; run;", session = s)
   # the first page of the second submission is not the first of the listing
   expect_identical(r$listing[1], "\fObs    x")
-  lst <- sas_listing(s)
+  lst <- sas_ods_listing(s)
   expect_false(any(grepl("\f", lst, fixed = TRUE)))
   expect_identical(sum(lst == "Obs    x"), 2L)
 })
@@ -238,13 +238,13 @@ test_that("a procedure result holds the lines of its listing file and the consol
   res <- d |>
     sas_proc_freq(tables = sas_freq_tables("x"), by = g)
   expect_identical(sum(startsWith(res$listing, "\f")), 1L)
-  con <- sas_listing(res)
+  con <- sas_ods_listing(res)
   expect_false(any(grepl("\f", con, fixed = TRUE)))
   expect_identical(con[1], "g=1")
   res <- d |>
     sas_proc_freq(tables = sas_freq_tables("x"), by = g, .settings = sas_settings(formdlim = " "))
   expect_identical(res$listing[1:3], c(" ", strrep(" ", 132), " "))
-  expect_identical(sas_listing(res)[1], "g=1")
+  expect_identical(sas_ods_listing(res)[1], "g=1")
 })
 
 test_that("the console shows a blank line between pages", {

@@ -11,21 +11,21 @@ test_that("sas_proc_means() returns the table of the same PROC MEANS step", {
   expect_s3_class(m, "sasonr_ods_table")
   expect_identical(as.data.frame(m), as.data.frame(r$ods[[1]]))
   expect_identical(as.data.frame(m)$x_Mean, c(1.5, 4))
-  # sas_tables(): the same values as the ODS OUTPUT data set
-  s <- sas_tables(res)$Summary
+  # sas_ods_output(): the same values as the ODS OUTPUT data set
+  s <- sas_ods_output(res)$Summary
   expect_identical(as.vector(s$x_Mean), c(1.5, 4))
 })
 
 test_that("BY groups give one data set, or one per BY group with MATCH_ALL", {
   b <- sas_proc_means(api_d, var = "x", by = "grp", stats = c("mean"))
-  expect_s3_class(sas_tables(b), "sasonr_ods_data")
-  expect_length(sas_tables(b), 1L)
-  expect_length(sas_tables(b, match_all = TRUE), 2L)
-  expect_error(sas_tables(b, match_all = NA), class = "sasonr_error")
+  expect_s3_class(sas_ods_output(b), "sasonr_ods_data")
+  expect_length(sas_ods_output(b), 1L)
+  expect_length(sas_ods_output(b, match_all = TRUE), 2L)
+  expect_error(sas_ods_output(b, match_all = NA), class = "sasonr_error")
 })
 
 test_that("sas_proc_tabulate() and sas_proc_transpose()", {
-  t <- sas_tables(sas_proc_tabulate(
+  t <- sas_ods_output(sas_proc_tabulate(
     api_d,
     class = grp,
     var = x,
@@ -38,21 +38,21 @@ test_that("sas_proc_tabulate() and sas_proc_transpose()", {
     as.data.frame(lapply(t, as.vector)),
     as.data.frame(lapply(r$work$t, as.vector))
   )
-  tr <- sas_out(sas_proc_transpose(api_d, out = "t", var = x))
+  tr <- sas_proc_transpose(api_d, out = "t", var = x)@out[[1]]
   expect_identical(as.vector(tr$COL3), 4)
 })
 
-test_that("sas_log() and sas_html() take the result", {
+test_that("sas_log() and sas_ods_html() take the result", {
   m <- sas_proc_means(api_d, var = "x")
   expect_s3_class(sas_log(m), "sasonr_log")
   expect_length(sas_log(m), 0L)
-  expect_match(sas_html(m), "<table", fixed = TRUE)
-  expect_length(sas_log(sas_tables(m)), 0L)
+  expect_match(sas_ods_html(m), "<table", fixed = TRUE)
+  expect_length(sas_log(sas_ods_output(m)), 0L)
   # the WARNINGs of the computation are its log
   t <- sas_proc_tabulate(api_d, class = grp, table = sas_tabulate_table("grp*grp"))
   expect_match(as.character(sas_log(t)), "crossed with itself", fixed = TRUE)
   # (a class crossed with itself has no Table data set)
-  expect_error(sas_tables(t), class = "sasonr_unsupported")
+  expect_error(sas_ods_output(t), class = "sasonr_unsupported")
 })
 
 test_that("arguments are checked", {
@@ -65,7 +65,7 @@ test_that("arguments are checked", {
 })
 
 # The ODS tables of a PROC FREQ procedure result (the computed tables behind
-# the listing and the HTML view; strict mode gates them as sas_tables() does):
+# the listing and the HTML view; strict mode gates them as sas_ods_output() does):
 # one table, or a list of them.
 api_freq <- function(df, ...) {
   res <- sas_proc_freq(df, ...)
@@ -74,10 +74,10 @@ api_freq <- function(df, ...) {
   if (length(tbs) == 1L) tbs[[1]] else tbs
 }
 
-test_that("sas_tables() of a PROC FREQ result fails loud (no ODS OUTPUT data sets yet)", {
+test_that("sas_ods_output() of a PROC FREQ result fails loud (no ODS OUTPUT data sets yet)", {
   d <- data.frame(g = c("a", "a", "b"))
   res <- sas_proc_freq(d, tables = sas_freq_tables("g"))
-  expect_error(sas_tables(res), "OneWayFreqs", class = "sasonr_unsupported")
+  expect_error(sas_ods_output(res), "OneWayFreqs", class = "sasonr_unsupported")
 })
 
 test_that("sas_proc_freq() gives the OneWayFreqs table of the program", {
@@ -147,38 +147,38 @@ test_that("sas_proc_freq() gives the ODS tables; output without an ODS table yet
     "NLevels"
   )
   expect_match(
-    sas_html(sas_proc_freq(d, tables = sas_freq_tables("g*h"))),
+    sas_ods_html(sas_proc_freq(d, tables = sas_freq_tables("g*h"))),
     "Table\u00a0of\u00a0g\u00a0by\u00a0h",
     fixed = TRUE
   )
   expect_match(
-    sas_html(sas_proc_freq(d, tables = sas_freq_tables("g / binomial"))),
+    sas_ods_html(sas_proc_freq(d, tables = sas_freq_tables("g / binomial"))),
     "Test of H0: Proportion = 0.5",
     fixed = TRUE
   )
   d2 <- data.frame(g = c("a", "a", "b", "b", "a", "b"), h = c("x", "y", "x", "y", "x", "y"))
   expect_match(
-    sas_html(sas_proc_freq(d2, tables = sas_freq_tables("g*h / relrisk(cl=wald)"))),
+    sas_ods_html(sas_proc_freq(d2, tables = sas_freq_tables("g*h / relrisk(cl=wald)"))),
     "Relative Risk =",
     fixed = TRUE
   )
   # the exact chi-square tests are listing lines only: the result has them in
   # its listing, and its tables fail loud instead of leaving them out
   exc <- sas_proc_freq(d2, tables = sas_freq_tables("g*h / chisq"), exact = sas_freq_exact(chisq))
-  expect_true(any(grepl("Pearson Chi-Square Test", sas_listing(exc), fixed = TRUE)))
-  expect_error(sas_tables(exc), class = "sasonr_unsupported")
+  expect_true(any(grepl("Pearson Chi-Square Test", sas_ods_listing(exc), fixed = TRUE)))
+  expect_error(sas_ods_output(exc), class = "sasonr_unsupported")
   expect_error(tibble::as_tibble(exc), class = "sasonr_unsupported")
-  expect_error(sas_html(exc), class = "sasonr_unsupported")
+  expect_error(sas_ods_html(exc), class = "sasonr_unsupported")
   withr::local_options(sasonr.print = "html")
   expect_identical(capture.output(print(exc)), format(exc))
 })
 
-test_that("sas_html() fails loud on PROC COMPARE and PROC FREQ output instead of leaving it out", {
+test_that("sas_ods_html() fails loud on PROC COMPARE and PROC FREQ output instead of leaving it out", {
   r <- sas_run(
     "data a; input g $ x; datalines;\na 1\nb 2\n;\nrun;\nproc means data=a; var x; run;\nproc compare base=a compare=a; run;"
   )
   expect_error(
-    sas_html(r),
+    sas_ods_html(r),
     "the HTML output of PROC COMPARE \\(SAS line 7\\)",
     class = "sasonr_unsupported"
   )
@@ -186,15 +186,15 @@ test_that("sas_html() fails loud on PROC COMPARE and PROC FREQ output instead of
   r3 <- sas_run(
     "data a; input s $ g $ h $; datalines;\n1 a x\n1 b y\n2 a y\n;\nrun;\nproc freq data=a; tables s*g*h / chisq; run;"
   )
-  expect_match(sas_html(r3), "Controlling for s=1", fixed = TRUE)
+  expect_match(sas_ods_html(r3), "Controlling for s=1", fixed = TRUE)
   r4 <- sas_run(
     "data a; input g $ h $; datalines;\na x\nb y\na y\nb x\n;\nrun;\nproc freq data=a; tables g / binomial; exact binomial; run;"
   )
-  expect_error(sas_html(r4), "binomial test", class = "sasonr_unsupported")
+  expect_error(sas_ods_html(r4), "binomial test", class = "sasonr_unsupported")
   r2 <- sas_run(
     "data a; x = 1; run;\nods html close;\nproc print data=a; run;\nods html;\nproc means data=a; var x; run;"
   )
-  expect_match(sas_html(r2), "sas-table|<table", all = FALSE)
+  expect_match(sas_ods_html(r2), "sas-table|<table", all = FALSE)
 })
 
 test_that("the multiway CMH summary is CMH, CommonRelRisks and BreslowDayTest tables", {

@@ -44,7 +44,7 @@ tf_expect_same_step <- function(call, text, pre = NULL) {
   invisible(sas_run(paste0(if (!is.null(pre)) paste0(pre, "\n"), text), session = s2))
   expect_identical(sas_work(s1, trim = FALSE), sas_work(s2, trim = FALSE))
   expect_identical(sas_meta(s1), sas_meta(s2))
-  expect_identical(sas_listing(s1), sas_listing(s2))
+  expect_identical(sas_ods_listing(s1), sas_ods_listing(s2))
   l1 <- as.character(sas_log(s1, echo = FALSE))
   expect_identical(l1, tail(as.character(sas_log(s2, echo = FALSE)), length(l1)))
   expect_identical(
@@ -85,8 +85,8 @@ test_that("the step's products equal the program's and the procedure's result me
   expect_s3_class(res, "sasonr_proc_result")
   expect_identical(res$obs, list(read = 9L, used = 5L, excluded = 4L))
   expect_identical(
-    as.character(sas_listing(res)),
-    tail(as.character(sas_listing(s1)), length(sas_listing(res)))
+    as.character(sas_ods_listing(res)),
+    tail(as.character(sas_ods_listing(s1)), length(sas_ods_listing(res)))
   )
   expect_identical(vapply(res$tables, attr, "", "name"), "Table")
   # the merge of the result into the session before the step gives its tables
@@ -131,8 +131,8 @@ test_that("CLASSDATA= and EXCLUSIVE: a further input in both forms, with its rea
       table = sas_tabulate_table("grp, v*(n sum)")
     )
   expect_identical(
-    as.character(sas_listing(res)),
-    tail(as.character(sas_listing(ss$s1)), length(sas_listing(res)))
+    as.character(sas_ods_listing(res)),
+    tail(as.character(sas_ods_listing(ss$s1)), length(sas_ods_listing(res)))
   )
   # the level d of CLASSDATA= is a row; with EXCLUSIVE the level b, not in CLASSDATA=, is not
   res2 <- have |>
@@ -142,10 +142,10 @@ test_that("CLASSDATA= and EXCLUSIVE: a further input in both forms, with its rea
       var = v,
       table = sas_tabulate_table("grp, v*(n sum)")
     )
-  expect_true(any(grepl("^\\|d ", sas_listing(res2))))
-  expect_true(any(grepl("^\\|b ", sas_listing(res2))))
-  expect_true(any(grepl("^\\|d ", sas_listing(res))))
-  expect_false(any(grepl("^\\|b ", sas_listing(res))))
+  expect_true(any(grepl("^\\|d ", sas_ods_listing(res2))))
+  expect_true(any(grepl("^\\|b ", sas_ods_listing(res2))))
+  expect_true(any(grepl("^\\|d ", sas_ods_listing(res))))
+  expect_false(any(grepl("^\\|b ", sas_ods_listing(res))))
   # the same data frame as both inputs
   res3 <- have |>
     sas_proc_tabulate(
@@ -195,7 +195,7 @@ test_that("CLASSDATA= and EXCLUSIVE: a further input in both forms, with its rea
   )
 })
 
-test_that("OUT=: WORK, metadata, log and macro variables equal the program's; the procedure's sas_out()", {
+test_that("OUT=: WORK, metadata, log and macro variables equal the program's; the procedure result's @out", {
   text <- "proc tabulate data=have out=tabout;\n  class grp;\n  var v;\n  table grp, v*(n sum);\nrun;"
   ss <- tf_expect_same_step(
     quote(sas_proc_tabulate(
@@ -216,7 +216,7 @@ test_that("OUT=: WORK, metadata, log and macro variables equal the program's; th
       var = v,
       table = sas_tabulate_table("grp, v*(n sum)")
     )
-  o <- sas_out(res, "tabout")
+  o <- res@out$tabout
   expect_identical(lapply(o, as.vector), lapply(sas_work(ss$s1)$tabout, as.vector))
   expect_identical(attr(o$`_TYPE_`, "label"), "Type of Observation")
   expect_match(
@@ -240,7 +240,7 @@ test_that("BY groups: the titles of the settings above each group, with #BYVAL",
     text,
     pre = "title 'Sub is #byval(sub)';"
   )
-  lst <- as.character(sas_listing(ss$s1))
+  lst <- as.character(sas_ods_listing(ss$s1))
   expect_identical(sum(lst %in% c("Sub is x", "Sub is y")), 2L)
   # the procedure with the titles in its settings
   # (a data frame does not carry the sort order yet: the values only)
@@ -253,7 +253,7 @@ test_that("BY groups: the titles of the settings above each group, with #BYVAL",
       table = sas_tabulate_table("grp, v*(n mean pctn)"),
       .settings = sas_settings(titles = "Sub is #byval(sub)")
     )
-  rl <- as.character(sas_listing(res))
+  rl <- as.character(sas_ods_listing(res))
   expect_identical(rl[rl %in% c("Sub is x", "Sub is y")], c("Sub is x", "Sub is y"))
   expect_identical(rl[which(rl == "Sub is x") + 1:2], c("", "sub=x"))
   plain <- srt |>
@@ -263,7 +263,7 @@ test_that("BY groups: the titles of the settings above each group, with #BYVAL",
       var = v,
       table = sas_tabulate_table("grp, v*(n mean pctn)")
     )
-  expect_identical(length(rl) - length(sas_listing(plain)), 4L)
+  expect_identical(length(rl) - length(sas_ods_listing(plain)), 4L)
   # one table per BY group; the Table data set with BY groups is not supported
   expect_length(res$tables, 2L)
   expect_error(tibble::as_tibble(res), "BY groups", class = "sasonr_unsupported")
@@ -354,7 +354,7 @@ test_that("WHERE, FORMAT and KEYLABEL statements and the WARNINGs: the step equa
       table = sas_tabulate_table("grp*grp all, v*sum")
     )
   expect_match(as.character(sas_log(res))[1], "^WARNING: A class variable is crossed with itself")
-  expect_true(any(grepl("Total", sas_listing(res), fixed = TRUE)))
+  expect_true(any(grepl("Total", sas_ods_listing(res), fixed = TRUE)))
 })
 
 test_that("the round trip of a parsed step: sas_proc_step() with the options constructor; the script runs", {
@@ -410,7 +410,7 @@ test_that("the round trip of a parsed step: sas_proc_step() with the options con
   invisible(sas_run(prog, session = s1))
   expect_identical(sas_work(env$s, trim = FALSE), sas_work(s1, trim = FALSE))
   expect_identical(sas_meta(env$s), sas_meta(s1))
-  expect_identical(sas_listing(env$s), sas_listing(s1))
+  expect_identical(sas_ods_listing(env$s), sas_ods_listing(s1))
   expect_identical(
     as.character(sas_log(env$s, echo = FALSE)),
     as.character(sas_log(s1, echo = FALSE))
@@ -467,7 +467,7 @@ test_that("sas_tabulate_options() has the options of the PROC TABULATE option pa
       var = v,
       table = sas_tabulate_table("grp, v*sum")
     )
-  expect_identical(sas_listing(a), sas_listing(b))
+  expect_identical(sas_ods_listing(a), sas_ods_listing(b))
   expect_error(
     sas_proc_tabulate(have, options = list(noseps = TRUE), class = grp),
     "Unknown option of PROC TABULATE"
@@ -558,19 +558,19 @@ test_that("errors name the arguments of sas_proc_tabulate()", {
   )
 })
 
-test_that("the HTML view of the tables: sas_html() of the result and of its tables; ODS HTML in the session", {
+test_that("the HTML view of the tables: sas_ods_html() of the result and of its tables; ODS HTML in the session", {
   have <- tf_snapshot(tf_session(), "have")
   res <- have |>
     sas_proc_tabulate(class = grp, var = v, table = sas_tabulate_table("grp all, v*(n mean)"))
-  doc <- sas_html(res)
+  doc <- sas_ods_html(res)
   expect_match(doc, "<table", fixed = TRUE)
-  expect_error(sas_html(sas_tables(res)), class = "sasonr_error")
+  expect_error(sas_ods_html(sas_ods_output(res)), class = "sasonr_error")
   # the step's tables go to the HTML destination of a run
   r <- sas_run(paste0(
     tf_prog,
     "proc tabulate data=have; class grp; var v; table grp all, v*(n mean); run;"
   ))
-  expect_match(sas_html(r), "<table", fixed = TRUE)
+  expect_match(sas_ods_html(r), "<table", fixed = TRUE)
   withr::local_options(sasonr.print = "listing")
   expect_identical(capture.output(print(res)), format(res))
 })
@@ -589,7 +589,7 @@ test_that("CLASSDATA= that names the DATA= data set is read on its own (no WHERE
     )),
     text
   )
-  lst <- as.character(sas_listing(ss$s1))
+  lst <- as.character(sas_ods_listing(ss$s1))
   expect_true(any(grepl("|     a      |", lst, fixed = TRUE)))
   # the read NOTEs: DATA= after its WHERE, then CLASSDATA=, once each
   for (s in ss) {
@@ -612,7 +612,7 @@ test_that("CLASSDATA= that names the DATA= data set is read on its own (no WHERE
       class = grp,
       table = sas_tabulate_table("grp")
     )
-  expect_identical(as.character(sas_listing(res)), tail(lst, length(sas_listing(res))))
+  expect_identical(as.character(sas_ods_listing(res)), tail(lst, length(sas_ods_listing(res))))
   # the same with a WHERE= data set option on DATA=
   text2 <- "proc tabulate data=levels(where=(grp ne 'a')) classdata=levels;\n  class grp;\n  table grp;\nrun;"
   ss2 <- tf_expect_same_step(
@@ -624,5 +624,5 @@ test_that("CLASSDATA= that names the DATA= data set is read on its own (no WHERE
     )),
     text2
   )
-  expect_identical(as.character(sas_listing(ss2$s1)), lst)
+  expect_identical(as.character(sas_ods_listing(ss2$s1)), lst)
 })

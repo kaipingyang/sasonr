@@ -17,7 +17,7 @@ run;
 "
 
 align_cells <- function(r, summary) {
-  doc <- sas_html(r)
+  doc <- sas_ods_html(r)
   tables <- regmatches(doc, gregexpr('(?s)<table class="sas-table".*?</table>', doc, perl = TRUE))[[
     1
   ]]
@@ -47,7 +47,7 @@ test_that("a one-way table: headers at the bottom, numbers on the right", {
 
 test_that("a crosstabulation: legend beside the table, levels on the right, cells at the top", {
   r <- sas_run(paste0(align_prog, "proc freq data=have; tables grp*sub; run;"))
-  doc <- sas_html(r)
+  doc <- sas_ods_html(r)
   expect_match(doc, '<table class="sas-layout"><tr><td>', fixed = TRUE)
   expect_match(doc, '<th class="sas-header sas-l sas-t sas-stacked" scope="col">', fixed = TRUE)
   cl <- align_cells(r, "Table\u00a0of")
@@ -64,7 +64,7 @@ test_that("statistics tables: the warning is a centred footer in <tfoot>", {
   expect_identical(cl$class[cl$text == "Statistic"], "sas-header sas-l sas-b")
   expect_identical(cl$class[cl$text == "DF"], "sas-header sas-r sas-b")
   expect_identical(cl$class[cl$text == "Chi-Square"], "sas-rowheader sas-l")
-  doc <- sas_html(r)
+  doc <- sas_ods_html(r)
   expect_match(
     doc,
     '<tfoot>\n<tr><th class="sas-footer sas-c sas-b" colspan="4">WARNING: ',

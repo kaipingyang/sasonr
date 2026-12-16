@@ -42,7 +42,7 @@ open it. The page only shows the output: the session and its results are
 not changed.
 
 Output that has no HTML view yet (PROC COMPARE, for example) gets a
-one-line note on the page; \code{\link[=sas_listing]{sas_listing()}} gives its listing.
+one-line note on the page; \code{\link[=sas_ods_listing]{sas_ods_listing()}} gives its listing.
 }
 \examples{
 s <- sas_session()
@@ -66,6 +66,6 @@ basename(page)
 sas_session_close(s)
 }
 \seealso{
-\code{\link[=sas_html]{sas_html()}} for the HTML document of one result, \link{sasonr_ide}
+\code{\link[=sas_ods_html]{sas_ods_html()}} for the HTML document of one result, \link{sasonr_ide}
 for the options.
 }

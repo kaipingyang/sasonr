@@ -88,7 +88,7 @@ s |>
     )
   )
 
-cat(sas_listing(s), sep = "\n")
+cat(sas_ods_listing(s), sep = "\n")
 ```
 
 Then on a data frame:
@@ -146,13 +146,13 @@ Each part of a result can also be taken on its own:
 | Function | Gives |
 |---|---|
 | `sas_log(x)` | the log; `echo = FALSE` keeps only the messages |
-| `sas_listing(x)` | the listing as lines of text, one blank line between pages |
+| `sas_ods_listing(x)` | the listing as lines of text, one blank line between pages |
 | `x$listing` | the lines of the listing file, with the page breaks of FORMDLIM= |
-| `sas_html(x)`, `x$html` | the HTML document as one string; `file =` writes it |
+| `sas_ods_html(x)`, `x$html` | the HTML document as one string; `file =` writes it |
 | `tibble::as_tibble(x)`, `tidy(x)` | the main table as its ODS OUTPUT data set, with the BY variables in front |
 | `glance(x)` | one row of facts about the step |
-| `sas_tables(x)` | the ODS OUTPUT data sets of the step, one per table name |
-| `sas_out(x, "name")` | an output data set of the step |
+| `sas_ods_output(x)` | the ODS OUTPUT data sets of the step, one per table name |
+| `x@out$name` | an output data set of the step |
 | `x$call` | the call that made the result |
 
 `tidy()` and `glance()` are the generics of the broom family
@@ -161,12 +161,12 @@ Each guide says which table is the main table of its procedure and which
 output data sets it writes.
 
 ```{r}
-cat(sas_listing(m), sep = "\n")
+cat(sas_ods_listing(m), sep = "\n")
 generics::glance(m)
 m$call
 ```
 
-`sas_listing()` of a result on a data frame has no page numbers; the TITLE
+`sas_ods_listing()` of a result on a data frame has no page numbers; the TITLE
 lines of its settings head each page.
 
 The step above has MAXDEC=, an option of the printed output.
@@ -181,7 +181,7 @@ tibble::as_tibble(m2)
 
 ### Output data sets
 
-`sas_out()` returns an output data set with the label, format and length of
+`res@out` returns an output data set with the label, format and length of
 each variable as column attributes:
 
 ```{r}
@@ -190,24 +190,24 @@ mo <- trial |>
     stats = c(n, mean),
     class = arm,
     var = aval,
-    output = sas_stats_output(out = "stats", mean = m_aval)
+    output = sas_means_output(out = "stats", mean = m_aval)
   )
-sas_out(mo, "stats")
+mo@out$stats
 ```
 
 ### ODS tables
 
-`sas_tables()` returns the ODS tables as the data sets that the ODS OUTPUT
+`sas_ods_output()` returns the ODS tables as the data sets that the ODS OUTPUT
 statement writes:
 
 * one tibble per table name, as `ODS OUTPUT Summary=s;` writes it;
 * the tables of one name (one per BY group, for example) are merged into one
   data set, with the BY variables in front;
 * the label, format and length of each variable are column attributes, as
-  in `sas_out()`.
+  in `res@out`.
 
 ```{r}
-sas_tables(m2)
+sas_ods_output(m2)
 ```
 
 `match_all = TRUE` gives one data set per table instead, as
@@ -219,7 +219,7 @@ group (`by`) as attributes:
 ```{r}
 by_arm <- trial[order(trial$arm), ] |>
   sas_proc_means(stats = c(mean), by = arm, var = aval)
-tabs <- sas_tables(by_arm, match_all = TRUE)
+tabs <- sas_ods_output(by_arm, match_all = TRUE)
 names(tabs)
 attr(tabs$Summary1, "path")
 attr(tabs$Summary1, "by")
@@ -230,9 +230,9 @@ TABULATE Table table.
 With several tables, `match_all = TRUE` needs PROC MEANS with one BY
 variable, one analysis variable and the statistic MEAN alone.
 For other tables, and for layouts of these tables that sasonr does not
-support yet, `sas_tables()`, `as_tibble()` and `tidy()` stop with an
+support yet, `sas_ods_output()`, `as_tibble()` and `tidy()` stop with an
 "unsupported" error.
-The listing and `sas_html()` still show the tables, and `x$tables` holds
+The listing and `sas_ods_html()` still show the tables, and `x$tables` holds
 them as the listing shows them.
 
 ## Attributes and settings
@@ -240,7 +240,7 @@ them as the listing shows them.
 On a data frame:
 
 * The variables take their label, format and length from the column
-  attributes, as `haven::read_sas()` or `sas_out()` sets them.
+  attributes, as `haven::read_sas()` or `res@out` sets them.
 * A column without them gets the defaults: character length the longest
   value, numbers 8, no format.
 * The settings the procedure reads are an argument:
@@ -253,16 +253,16 @@ the log and the output data sets of the session.
 
 ## The HTML document
 
-`sas_html()` writes the procedure output of a result as an HTML document,
+`sas_ods_html()` writes the procedure output of a result as an HTML document,
 with one table per ODS table under the titles.
 The document embeds its style sheet,
 `system.file("css", "sasonr.css", package = "sasonr")`.
 
 ```{r, eval = FALSE}
-sas_html(res, file = "means.html")
+sas_ods_html(res, file = "means.html")
 ```
 
-* `sas_html(res, log = TRUE)` adds the log after the tables.
+* `sas_log(res, "html")` gives the log as HTML.
 * The HTML destination is open when a program starts.
 * `ODS HTML CLOSE;` closes it: the tables of the following steps are left out
   of the document.
@@ -271,7 +271,7 @@ sas_html(res, file = "means.html")
   they are centred.
 
 PROC MEANS, PROC FREQ, PROC TABULATE and PROC PRINT have an HTML view.
-`sas_html()` stops with an error on output that has none, rather than
+`sas_ods_html()` stops with an error on output that has none, rather than
 leaving it out.
 
 ## The RTF document

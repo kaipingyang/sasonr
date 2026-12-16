@@ -496,7 +496,7 @@ proc_option_types$rank <- c(
 #'     var = aval,
 #'     ranks = raval
 #'   )
-#' sas_out(res)
+#' res@out[[1]]
 #' @export
 sas_rank_options <- function(
   ties = NULL,
@@ -517,7 +517,7 @@ sas_rank_options <- function(
 #' The procedure form of PROC RANK: one step on a data frame, without a
 #' session. The result is a value (a `sasonr_proc_result`) that holds the
 #' OUT= data set and the messages of the step. PROC RANK prints nothing: its
-#' product is the OUT= data set, which [sas_out()] gives.
+#' product is the OUT= data set, which `res@out` gives.
 #'
 #' In a session the same call runs as a step inside [sas_proc_step()]: there
 #' `data` names a data set of the session (`data = "scores"`, or with data
@@ -550,10 +550,10 @@ sas_rank_options <- function(
 #' @param options The options of the PROC statement: [sas_rank_options()],
 #'   or a list of them.
 #' @param .settings The settings the procedure reads: [sas_settings()].
-#' @return A `sasonr_proc_result`: [sas_out()] the OUT= data set (with the
+#' @return A `sasonr_proc_result`: `res@out` the OUT= data set (with the
 #'   label, format and length of each variable as column attributes),
 #'   [sas_log()] the messages, `res$call` the call. PROC RANK writes no ODS
-#'   table and no listing, so `as_tibble()` and `sas_tables()` have no table
+#'   table and no listing, so `as_tibble()` and `sas_ods_output()` have no table
 #'   to give; printing the result shows the log and the OUT= data set.
 #' @examples
 #' scores <- data.frame(
@@ -568,7 +568,7 @@ sas_rank_options <- function(
 #'     var = aval,
 #'     ranks = grp
 #'   )
-#' sas_out(res)
+#' res@out[[1]]
 #' @export
 sas_proc_rank <- function(
   data,

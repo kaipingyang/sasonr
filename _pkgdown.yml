@@ -99,7 +99,9 @@ reference:
   - sas_session
   - sas_session_accessors
   - sas_log
-  - sas_html
+  - sas_ods_listing
+  - sas_ods_html
+  - sas_ods_output
   - sasonr_print
   - sasonr_ide
   - sas_results
@@ -126,7 +128,6 @@ reference:
   - sas_freq_options
   - sas_settings
   - sas_proc_step
-  - sas_out
   - sas_proc_univariate
   - sas_univariate_options
   - sas_proc_compare
@@ -160,7 +161,8 @@ reference:
   contents:
   - sas_dataset
   - sas_syntax
-  - sas_stats_output
+  - sas_means_output
+  - sas_univariate_output
   - sas_tabulate_table
   - sas_freq_tables
   - sas_freq_exact

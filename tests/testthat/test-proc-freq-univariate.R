@@ -20,7 +20,7 @@ test_that("sas_proc_step() runs a PROC FREQ step from R arguments", {
     work = list(d = data.frame(arm = c("a", "a", "b", "b"), sex = c("f", "m", "f", "f")))
   )
   s <- sas_proc_step(s, sas_proc_freq(data = "d", tables = sas_freq_tables("arm")))
-  expect_identical(length(sas_listing(s)) > 0L, TRUE)
+  expect_identical(length(sas_ods_listing(s)) > 0L, TRUE)
   # the same step as a program
   s2 <- sas_run(
     "data d; input arm $; datalines;\na\na\nb\n;\nrun;\nproc freq data=d; tables arm; run;"
@@ -38,8 +38,8 @@ test_that("sas_proc_freq() checks its arguments", {
   expect_error(sas_proc_freq(d, tables = "g", weight = c("x", "g")), class = "sasonr_error")
 })
 
-test_that("the OUTPUT statement keeps its text when sas_stats_output() cannot hold it", {
-  # PCTLPTS= and PCTLPRE= are not part of sas_stats_output(): the step must run
+test_that("the OUTPUT statement keeps its text when sas_univariate_output() cannot hold it", {
+  # PCTLPTS= and PCTLPRE= are not part of sas_univariate_output(): the step must run
   # as its SAS text, not as a call that silently loses them
   code <- paste(
     "data d; input a; datalines;",

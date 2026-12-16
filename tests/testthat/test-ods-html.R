@@ -127,7 +127,7 @@ test_that("BY groups under a TITLE: the title once, one byline and one two-row t
     html_prog,
     "title 'BY groups';\nproc means data=a; by grp; var x; run;\ntitle;"
   ))
-  body <- html_body(sas_html(r))
+  body <- html_body(sas_ods_html(r))
   count <- function(pat) lengths(regmatches(body, gregexpr(pat, body, fixed = TRUE)))
   expect_identical(count('<div class="sas-title">BY groups</div>'), 1L)
   expect_identical(count("The MEANS Procedure"), 1L)
@@ -139,12 +139,12 @@ test_that("BY groups under a TITLE: the title once, one byline and one two-row t
   expect_true(regexpr("</table>", body) < regexpr("grp=b", body))
 })
 
-test_that("sas_html() writes titles, the procedure title, bylines and the CSS", {
+test_that("sas_ods_html() writes titles, the procedure title, bylines and the CSS", {
   r <- sas_run(paste0(
     html_prog,
     "title 'Report';\nproc means data=a; var x; run;\ntitle;\nproc means data=a; by grp; var x; run;"
   ))
-  doc <- sas_html(r)
+  doc <- sas_ods_html(r)
   expect_match(doc, "^<!DOCTYPE html>")
   expect_match(doc, ".sas-table", fixed = TRUE)
   body <- html_body(doc)
@@ -161,13 +161,16 @@ test_that("ODS HTML CLOSE and ODS HTML control which outputs reach the document"
     "ods html close;\nproc means data=a; var x; run;\nods html;\nproc means data=a; var y; run;"
   ))
   expect_identical(r$status, "ok")
-  body <- html_body(sas_html(r))
+  body <- html_body(sas_ods_html(r))
   expect_match(body, "Analysis Variable : y", fixed = TRUE)
   expect_no_match(body, "Analysis Variable : x", fixed = TRUE)
   # the listing gets both tables
   expect_identical(sum(grepl("Analysis Variable", r$listing)), 2L)
   expect_identical(
-    html_body(sas_html(sas_run(paste0(html_prog, "ods html close;\nproc means data=a; run;")))) |>
+    html_body(sas_ods_html(sas_run(paste0(
+      html_prog,
+      "ods html close;\nproc means data=a; run;"
+    )))) |>
       grepl(pattern = "sas-table", fixed = TRUE),
     FALSE
   )
@@ -206,7 +209,7 @@ test_that("ODS LISTING; without options changes nothing, its options fail loud",
   r <- sas_run(paste0("ods listing;\n", prog))
   expect_identical(r$status, "ok")
   expect_identical(r$listing, r0$listing)
-  expect_identical(html_body(sas_html(r)), html_body(sas_html(r0)))
+  expect_identical(html_body(sas_ods_html(r)), html_body(sas_ods_html(r0)))
   msgs <- function(x) {
     grep("^(NOTE|WARNING|ERROR)", as.character(sas_log(x, echo = FALSE)), value = TRUE)
   }
@@ -216,14 +219,44 @@ test_that("ODS LISTING; without options changes nothing, its options fail loud",
   }
 })
 
-test_that("sas_html() writes a file and adds the log on request", {
+test_that("sas_ods_html() writes a file", {
   r <- sas_run(paste0(html_prog, "proc means data=a; var x; run;"))
   f <- withr::local_tempfile(fileext = ".html")
-  doc <- sas_html(r, file = f, log = TRUE)
+  doc <- sas_ods_html(r, file = f)
   expect_identical(paste(readLines(f), collapse = "\n"), doc)
-  expect_match(doc, '<div class="sas-log">', fixed = TRUE)
-  expect_error(sas_html(list()), "result")
-  expect_error(sas_html(r, file = 1), "file")
+  expect_no_match(doc, '<div class="sas-log">', fixed = TRUE)
+  expect_error(sas_ods_html(list()), "result")
+  expect_error(sas_ods_html(r, file = 1), "file")
+})
+
+test_that("on a session sas_ods_html() gives the open HTML destination, else an error", {
+  s <- sas_session()
+  on.exit(sas_session_close(s))
+  sas_run(paste0(html_prog, "proc means data=a; var x; run;"), session = s)
+  expect_error(sas_ods_html(s), "sas_ods_open", class = "sasonr_error")
+  out <- withr::local_tempfile(fileext = ".html")
+  s |> sas_ods_open("html", file = out, style = "HTMLBlue")
+  s |> sas_proc_step(sas_proc_means(data = "a", var = x))
+  doc <- sas_ods_html(s)
+  expect_match(doc, "<table", fixed = TRUE)
+  expect_false(file.exists(out))
+  s |> sas_ods_close("html")
+  expect_true(file.exists(out))
+  expect_error(sas_ods_html(s), "sas_ods_open", class = "sasonr_error")
+})
+
+test_that("sas_ods_listing() takes a session or a result and writes a file", {
+  r <- sas_run(paste0(html_prog, "proc means data=a; var x; run;"))
+  f <- withr::local_tempfile(fileext = ".lst")
+  lines <- sas_ods_listing(r, file = f)
+  expect_identical(readLines(f), lines)
+  expect_identical(lines, sas_ods_listing(r))
+  s <- sas_session()
+  on.exit(sas_session_close(s))
+  sas_run(paste0(html_prog, "proc means data=a; var x; run;"), session = s)
+  expect_identical(sas_ods_listing(s), lines)
+  expect_error(sas_ods_listing(list()), class = "sasonr_error")
+  expect_error(sas_ods_output(s), "WORK", class = "sasonr_error")
 })
 
 test_that("values are escaped", {

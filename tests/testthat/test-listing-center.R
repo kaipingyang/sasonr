@@ -15,13 +15,13 @@ test_that("a session starts at NOCENTER for the listing, the HTML output is cent
   r <- sas_run(paste("options ls=80;", prog))
   expect_identical(r$listing[nzchar(r$listing)], c("Obs    x     y", " 1     1    abc"))
   m <- "data a; x = 1; run; proc means data=a; var x; run;"
-  expect_match(sas_html(sas_run(m)), "sas-center", fixed = TRUE)
+  expect_match(sas_ods_html(sas_run(m)), "sas-center", fixed = TRUE)
   r <- sas_run(paste("options ls=80 center;", prog))
   expect_identical(
     r$listing[nzchar(r$listing)],
     c(paste0(strrep(" ", 32), "Obs    x     y"), paste0(strrep(" ", 33), "1     1    abc"))
   )
-  expect_match(sas_html(sas_run(paste("options nocenter;", m))), "sas-left", fixed = TRUE)
+  expect_match(sas_ods_html(sas_run(paste("options nocenter;", m))), "sas-left", fixed = TRUE)
 })
 
 test_that("titles are centred line by line, the table as one unit", {

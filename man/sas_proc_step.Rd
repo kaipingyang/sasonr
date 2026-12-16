@@ -48,14 +48,14 @@ their procedure forms.
 \examples{
 s <- sas_session(work = list(adlb = data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))))
 s |> sas_proc_step(sas_proc_means(data = "adlb", stats = c(n, mean), class = arm, var = aval))
-cat(sas_listing(s), sep = "\n")
+cat(sas_ods_listing(s), sep = "\n")
 s |>
   sas_proc_step(sas_proc_summary(
     data = "adlb",
     options = sas_means_options(nway = TRUE),
     class = arm,
     var = aval,
-    output = sas_stats_output(out = "m", mean = m_aval)
+    output = sas_means_output(out = "m", mean = m_aval)
   ))
 sas_work(s)$m
 }

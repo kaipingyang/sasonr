@@ -40,7 +40,7 @@ session shows (\code{\link[=sas_results]{sas_results()}}) prints the same consol
 viewer shows the results page at that output.
 
 The parts are also there to take one by one: \code{x$log} or \code{\link[=sas_log]{sas_log()}},
-\code{x$listing} or \code{\link[=sas_listing]{sas_listing()}}, and \code{x$html} or \code{\link[=sas_html]{sas_html()}} (the HTML
+\code{x$listing} or \code{\link[=sas_ods_listing]{sas_ods_listing()}}, and \code{x$html} or \code{\link[=sas_ods_html]{sas_ods_html()}} (the HTML
 document is built when it is asked for).
 
 \code{options(sasonr.print = )} chooses the parts:
@@ -57,7 +57,7 @@ no viewer.
 The HTML document is never shown in a session that is not interactive
 (\code{Rscript}, knitr, tests). Output that has no HTML view yet (PROC COMPARE,
 for example) prints a one-line note under the listing instead;
-\code{\link[=sas_html]{sas_html()}} fails on it. In a knitr document a procedure result shows
+\code{\link[=sas_ods_html]{sas_ods_html()}} fails on it. In a knitr document a procedure result shows
 its HTML document, or its listing with \code{"listing"}.
 }
 \examples{

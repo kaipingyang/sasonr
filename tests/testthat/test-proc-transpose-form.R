@@ -43,7 +43,7 @@ tf_expect_same_step <- function(call, text) {
   invisible(sas_run(paste0(tf_prog, text), session = s2))
   expect_identical(sas_work(s1, trim = FALSE), sas_work(s2, trim = FALSE))
   expect_identical(sas_meta(s1), sas_meta(s2))
-  expect_identical(sas_listing(s1), sas_listing(s2))
+  expect_identical(sas_ods_listing(s1), sas_ods_listing(s2))
   l1 <- as.character(sas_log(s1, echo = FALSE))
   expect_identical(l1, tail(as.character(sas_log(s2, echo = FALSE)), length(l1)))
   expect_identical(
@@ -68,7 +68,7 @@ test_that("BY, ID and VAR: the step's products equal the program's, and the proc
   w <- sas_work(r$s1)$wide
   expect_named(w, c("subj", "visit", "_NAME_", "_LABEL_", "ALT", "AST"))
   expect_identical(w$ALT, c(25, 28, 31, NA))
-  expect_length(sas_listing(r$s1), 0L)
+  expect_length(sas_ods_listing(r$s1), 0L)
   # the procedure on the snapshot: the OUT= data set as the merge stores it
   s0 <- tf_session()
   res <- tf_snapshot(s0, "labs") |>
@@ -83,20 +83,20 @@ test_that("BY, ID and VAR: the step's products equal the program's, and the proc
   expect_identical(sasonr:::sas_rt_store(work, res$out), list(wide = sas_meta(r$s1)$wide))
   expect_identical(get("wide", envir = work), get("wide", envir = r$s1$work))
   expect_identical(res$obs, list(read = 6L, used = 6L, excluded = 0L))
-  o <- sas_out(res)
-  expect_identical(o, sas_out(res, "wide"))
+  o <- res@out[[1]]
+  expect_identical(o, res@out$wide)
   expect_null(attr(o$ALT, "label"))
   expect_identical(attr(o[["_NAME_"]], "label"), "NAME OF FORMER VARIABLE")
   expect_identical(attr(o[["_LABEL_"]], "label"), "LABEL OF FORMER VARIABLE")
-  # no ODS table, no listing: the data are in sas_out()
+  # no ODS table, no listing: the data are in res@out
   expect_length(res$tables, 0L)
-  expect_length(sas_listing(res), 0L)
-  expect_error(tibble::as_tibble(res), "sas_out")
+  expect_length(sas_ods_listing(res), 0L)
+  expect_error(tibble::as_tibble(res), "@out", fixed = TRUE)
   expect_output(print(res), "Output data sets.*WIDE: 4 obs, 6 vars")
   # titles of the settings head no listing
   res_t <- tf_snapshot(s0, "labs") |>
     sas_proc_transpose(out = "w", var = aval, .settings = sas_settings(titles = "T"))
-  expect_length(sas_listing(res_t), 0L)
+  expect_length(sas_ods_listing(res_t), 0L)
 })
 
 test_that("PREFIX=, SUFFIX=, NAME=, LABEL=, IDLABEL, COPY and LET in both forms", {
@@ -156,7 +156,7 @@ test_that("PREFIX=, SUFFIX=, NAME=, LABEL=, IDLABEL, COPY and LET in both forms"
       id = param,
       var = aval
     )
-  expect_identical(as.vector(sas_out(res)$ALT), 28)
+  expect_identical(as.vector(res@out[[1]]$ALT), 28)
   expect_match(as.character(sas_log(res)), "occurs twice in the input data set", fixed = TRUE)
   # without LET a duplicate ID value is an ERROR
   expect_error(
@@ -197,7 +197,7 @@ test_that("WHERE and data set options in both forms", {
       where = sas_expr("param = 'AST'")
     )
   expect_identical(res$obs, list(read = 4L, used = 2L, excluded = 2L))
-  expect_identical(as.vector(sas_out(res)$AST), c(22, 30))
+  expect_identical(as.vector(res@out[[1]]$AST), c(22, 30))
 })
 
 test_that("the R call of a program step is the step form, and it runs as the program", {
@@ -275,8 +275,8 @@ test_that("sas_transpose_options() has the options of the PROC TRANSPOSE option 
       by = subj,
       var = aval
     )
-  expect_identical(sas_out(a), sas_out(b))
-  expect_named(sas_out(a), c("subj", "_NAME_", "v1", "v2"))
+  expect_identical(a@out[[1]], b@out[[1]])
+  expect_named(a@out[[1]], c("subj", "_NAME_", "v1", "v2"))
 })
 
 test_that("errors name the arguments of sas_proc_transpose(); unimplemented parts fail loud", {

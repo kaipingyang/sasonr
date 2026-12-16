@@ -17,7 +17,7 @@ sqh_data <- paste0(
 )
 
 test_that("a query: headings, numbers on the right, missing values", {
-  doc <- sas_html(sas_run(paste0(
+  doc <- sas_ods_html(sas_run(paste0(
     sqh_data,
     "proc sql;\n  select name, grp, x, y, x*2 as d format=6.2 from have;\nquit;\n"
   )))
@@ -69,7 +69,7 @@ test_that("a query: headings, numbers on the right, missing values", {
 })
 
 test_that("NUMBER: the Row column as the row heading", {
-  cl <- sqh_cells(sas_html(sas_run(paste0(
+  cl <- sqh_cells(sas_ods_html(sas_run(paste0(
     sqh_data,
     "proc sql number;\n  select name from have where x > 0;\nquit;\n"
   ))))
@@ -79,7 +79,7 @@ test_that("NUMBER: the Row column as the row heading", {
 })
 
 test_that("each query has its titles; a query without rows writes no table", {
-  doc <- sas_html(sas_run(paste0(
+  doc <- sas_ods_html(sas_run(paste0(
     sqh_data,
     "title 'First';\nfootnote 'Foot';\n",
     "proc sql;\n  select name from have where x > 100;\n  select name from have where x = 1;\n",
@@ -113,11 +113,11 @@ test_that("ODS HTML FILE= receives the query output", {
 
 test_that("shapes without a known HTML view fail loud when the document is written", {
   expect_error(
-    sas_html(sas_run(paste0(sqh_data, "proc sql;\n  select x + 1 from have;\nquit;\n"))),
+    sas_ods_html(sas_run(paste0(sqh_data, "proc sql;\n  select x + 1 from have;\nquit;\n"))),
     class = "sasonr_unsupported"
   )
   res <- sas_run(paste0(sqh_data, "proc sql;\n  select '-' || name as m from have;\nquit;\n"))
-  expect_error(sas_html(res), class = "sasonr_unsupported")
+  expect_error(sas_ods_html(res), class = "sasonr_unsupported")
 })
 
 test_that("column modifiers before AS alias", {

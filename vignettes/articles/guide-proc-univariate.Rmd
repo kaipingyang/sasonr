@@ -53,7 +53,7 @@ proc univariate data=vitals noprint;
 run;
 "
 )
-cat(sas_listing(res), sep = "\n")
+cat(sas_ods_listing(res), sep = "\n")
 res$work$stats
 ```
 
@@ -78,7 +78,7 @@ The parts of the step map to arguments of `sas_proc_univariate()`:
 | WHERE statement                     | `where`    | `where = sas_expr("arm = 'B'")`                               |
 | FORMAT statement                    | `format`   | `format = c(sbp = "5.1")`                                     |
 | LABEL statement                     | `label`    | `label = c(sbp = "Systolic BP")`                              |
-| OUTPUT statement                    | `output`   | `output = sas_stats_output(out = "stats", mean = mean)`       |
+| OUTPUT statement                    | `output`   | `output = sas_univariate_output(out = "stats", mean = mean)`       |
 
 `options` also takes a plain list, such as `list(noprint = TRUE)`.
 
@@ -95,7 +95,7 @@ s |>
       options = sas_univariate_options(noprint = TRUE),
       by = arm,
       var = sbp,
-      output = sas_stats_output(
+      output = sas_univariate_output(
         out = "stats",
         n = n,
         mean = mean,
@@ -125,7 +125,7 @@ s |>
       options = sas_univariate_options(noprint = TRUE),
       class = arm,
       var = sbp,
-      output = sas_stats_output(out = "q", q1 = q1, median = median, q3 = q3)
+      output = sas_univariate_output(out = "q", q1 = q1, median = median, q3 = q3)
     )
   )
 
@@ -165,8 +165,8 @@ variable, as in a session.
 its parts.
 For PROC UNIVARIATE:
 
-* `sas_out()` gives the data set of an OUTPUT statement;
-* `sas_tables()` stops with an "unsupported" error: the ODS OUTPUT data sets
+* `res@out` gives the data set of an OUTPUT statement;
+* `sas_ods_output()` stops with an "unsupported" error: the ODS OUTPUT data sets
   of the PROC UNIVARIATE tables are not available yet.
 
 ```{r}
@@ -181,11 +181,11 @@ st <- vitals |>
     options = sas_univariate_options(noprint = TRUE),
     var = sbp,
     where = sas_expr("arm = 'B'"),
-    output = sas_stats_output(out = "stats", mean = mean, std = sd)
+    output = sas_univariate_output(out = "stats", mean = mean, std = sd)
   )
 st
-sas_out(st, "stats")
-attr(sas_out(st, "stats")$mean, "label")
+st@out$stats
+attr(st@out$stats$mean, "label")
 ```
 
 ## What fails loud

@@ -84,7 +84,7 @@ proc print data=graded noobs; where LBSTRESN > 40; run;
 "
   res <- sas_run(code)
   expect_equal(
-    squish(sas_listing(res)),
+    squish(sas_ods_listing(res)),
     c(
       "Obs USUBJID LBSTRESN ratio",
       "1 01-001 45 1.125",
@@ -113,7 +113,7 @@ proc print data=f; run;
 "
   res <- sas_run(code)
   expect_equal(
-    squish(sas_listing(res)),
+    squish(sas_ods_listing(res)),
     c("Obs name age", "3 Cy 13", "4 Di 14", "Obs x y z", "1 0.3 0.33333 2.5")
   )
 })

@@ -56,5 +56,5 @@ res <- labs |>
     by = subj,
     var = aval
   )
-sas_out(res)
+res@out[[1]]
 }

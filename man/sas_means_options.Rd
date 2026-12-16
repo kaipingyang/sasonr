@@ -2,9 +2,33 @@
 % Please edit documentation in R/proc_form.R
 \name{sas_means_options}
 \alias{sas_means_options}
+\alias{sas_summary_options}
 \title{Options of the PROC MEANS and PROC SUMMARY statement}
 \usage{
 sas_means_options(
+  noprint = FALSE,
+  print = FALSE,
+  nway = FALSE,
+  missing = FALSE,
+  descending = FALSE,
+  order = NULL,
+  maxdec = NULL,
+  fw = NULL,
+  alpha = NULL,
+  vardef = NULL,
+  qntldef = NULL,
+  pctldef = NULL,
+  qmethod = NULL,
+  exclnpwgt = FALSE,
+  nonobs = FALSE,
+  idmin = FALSE,
+  threads = FALSE,
+  nothreads = FALSE,
+  notrap = FALSE,
+  stackodsoutput = FALSE
+)
+
+sas_summary_options(
   noprint = FALSE,
   print = FALSE,
   nway = FALSE,
@@ -69,7 +93,7 @@ out.}
 \item{stackodsoutput}{The ODS OUTPUT Summary data set with one row per
 analysis variable (\code{stackods = TRUE} is the same option). The listing
 and the HTML view do not change; that data set is not supported, so
-\code{\link[=sas_tables]{sas_tables()}}, \code{as_tibble()} and an \verb{ODS OUTPUT Summary=} request stop
+\code{\link[=sas_ods_output]{sas_ods_output()}}, \code{as_tibble()} and an \verb{ODS OUTPUT Summary=} request stop
 with an "unsupported" error.}
 }
 \value{
@@ -84,6 +108,7 @@ not an argument here is not implemented. A plain list
 (\code{options = list(nway = TRUE, maxdec = 2)}) is accepted too and checked by
 the same rules. The input data set (\code{data}) and the statistic keywords
 (\code{stats}) are arguments of the procedure, not options.
+\code{sas_summary_options()} is the same function.
 }
 \examples{
 sas_means_options(nway = TRUE, maxdec = 2)

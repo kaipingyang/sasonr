@@ -19,7 +19,7 @@ phg_cells <- function(doc) {
 }
 
 test_that("BY groups and sums: the cells of the first table", {
-  doc <- sas_html(sas_run(phg_prog))
+  doc <- sas_ods_html(sas_run(phg_prog))
   tabs <- strsplit(doc, "</table>", fixed = TRUE)[[1]]
   cl <- phg_cells(tabs[1])
   expect_identical(
@@ -94,7 +94,7 @@ test_that("the classes of the cells are worked out once per kind, not per cell",
       orig_cell(...)
     }
   )
-  doc <- sas_html(res)
+  doc <- sas_ods_html(res)
   expect_identical(lengths(regmatches(doc, gregexpr("<tr>", doc, fixed = TRUE))), 2001L)
   expect_lte(n_align, 6L)
   expect_identical(n_cell, 0L)

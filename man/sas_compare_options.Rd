@@ -68,5 +68,5 @@ res <- a |>
     out = "diffs",
     options = sas_compare_options(noprint = TRUE, outnoequal = TRUE)
   )
-sas_out(res, "diffs")
+res@out$diffs
 }

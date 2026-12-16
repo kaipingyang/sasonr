@@ -21,11 +21,11 @@ pr_local_viewer <- function(env = parent.frame()) {
 
 test_that("a procedure result prints the log, the listing and the output data sets by default", {
   withr::local_options(sasonr.print = NULL, sasonr.log_style = "plain")
-  m <- pr_means(output = sas_stats_output(out = "stats", mean = m))
+  m <- pr_means(output = sas_means_output(out = "stats", mean = m))
   expect_snapshot(print(m))
   out <- capture.output(v <- withVisible(print(m)))
   expect_false(v$visible)
-  expect_identical(sum(out %in% format(m)) >= length(sas_listing(m)), TRUE)
+  expect_identical(sum(out %in% format(m)) >= length(sas_ods_listing(m)), TRUE)
   withr::local_options(sasonr.print = "all")
   expect_identical(capture.output(print(m)), out)
 })
@@ -52,7 +52,7 @@ test_that("\"listing\", \"html\" and \"both\" print the listing alone in a sessi
   # a result without printed output: one line
   m2 <- pr_means(
     options = sas_means_options(noprint = TRUE),
-    output = sas_stats_output(out = "s", mean = m)
+    output = sas_means_output(out = "s", mean = m)
   )
   withr::local_options(sasonr.print = "listing")
   expect_identical(capture.output(print(m2)), format(m2))
@@ -93,7 +93,7 @@ test_that("output without an HTML view prints a note instead of failing", {
   seen <- pr_local_viewer()
   withr::local_options(sasonr.print = NULL)
   r <- sas_run("data a; x = 1; run; proc compare base=a compare=a; run;")
-  expect_error(sas_html(r), class = "sasonr_unsupported")
+  expect_error(sas_ods_html(r), class = "sasonr_unsupported")
   out <- capture.output(print(r))
   expect_true("HTML view not available for PROC COMPARE" %in% out)
   expect_length(seen$files, 0L)
@@ -150,16 +150,16 @@ test_that("knitr embeds the HTML document; the listing for \"listing\" and witho
   expect_identical(capture.output(knitr::knit_print(m2)), format(m2))
 })
 
-test_that("sas_listing() and $html work for program and procedure results", {
+test_that("sas_ods_listing() and $html work for program and procedure results", {
   res <- sas_run(
     "data t; input x; datalines;\n1\n2\n;\nrun;\nproc means data=t n; var x; run;",
     on_error = "sas"
   )
-  expect_identical(sas_listing(res), res$listing)
-  expect_identical(res$html, sas_html(res))
+  expect_identical(sas_ods_listing(res), res$listing)
+  expect_identical(res$html, sas_ods_html(res))
   expect_identical(res$status, "ok")
   m <- sas_proc_means(data.frame(x = 1:3), var = x)
-  expect_identical(m$html, sas_html(m))
+  expect_identical(m$html, sas_ods_html(m))
 })
 
 test_that("sections are separated by exactly one blank line", {

@@ -80,6 +80,7 @@ proc_option_types <- list(
 #' (`options = list(nway = TRUE, maxdec = 2)`) is accepted too and checked by
 #' the same rules. The input data set (`data`) and the statistic keywords
 #' (`stats`) are arguments of the procedure, not options.
+#' `sas_summary_options()` is the same function.
 #'
 #' @param noprint No printed table (PROC MEANS).
 #' @param print A printed table (PROC SUMMARY prints nothing without it).
@@ -106,7 +107,7 @@ proc_option_types <- list(
 #' @param stackodsoutput The ODS OUTPUT Summary data set with one row per
 #'   analysis variable (`stackods = TRUE` is the same option). The listing
 #'   and the HTML view do not change; that data set is not supported, so
-#'   [sas_tables()], `as_tibble()` and an `ODS OUTPUT Summary=` request stop
+#'   [sas_ods_output()], `as_tibble()` and an `ODS OUTPUT Summary=` request stop
 #'   with an "unsupported" error.
 #' @return A `sasonr_proc_options` object: the options given, in the order
 #'   given (switches that are `FALSE` and values that are `NULL` left out).
@@ -158,6 +159,10 @@ sas_means_options <- function(
   }
   out
 }
+
+#' @rdname sas_means_options
+#' @export
+sas_summary_options <- sas_means_options
 
 #' Options of the PROC FREQ statement
 #'
@@ -828,7 +833,7 @@ proc_form_member <- function(s, member, meta, line) {
 #' `by = c(arm, desc(week))`), the statement's SAS text as strings
 #' (`var = "x1-x5"`), a WHERE condition built by [sas_expr()], FORMAT as a
 #' named vector (`format = c(aval = "8.2")`), LABEL as a named vector, and the
-#' OUTPUT statement built by [sas_stats_output()]. Statements: `var`,
+#' OUTPUT statement built by [sas_means_output()]. Statements: `var`,
 #' `class`, `by`, `id`, `where`, `freq`, `weight`, `types`, `ways`, `output`,
 #' `format`, `label`, `attrib`. A value held in a variable is injected with
 #' `!!`.
@@ -857,10 +862,10 @@ proc_form_member <- function(s, member, meta, line) {
 #'   `options(sasonr.print = )` chooses the parts ([sasonr_print]). The parts:
 #'   `as_tibble()` and `tidy()` the Summary table as its ODS OUTPUT data set
 #'   (the BY variables in front), `glance()` one row of facts about the step,
-#'   [sas_tables()] the ODS OUTPUT data sets of the tables, `res$tables` the
+#'   [sas_ods_output()] the ODS OUTPUT data sets of the tables, `res$tables` the
 #'   tables as the listing shows them,
-#'   [sas_out()] an OUTPUT data set, [sas_listing()], [sas_log()] (the
-#'   WARNINGs and NOTEs of the computation), [sas_html()]; `res$call` the call.
+#'   `res@out` an OUTPUT data set, [sas_ods_listing()], [sas_log()] (the
+#'   WARNINGs and NOTEs of the computation), [sas_ods_html()]; `res$call` the call.
 #' @examples
 #' adlb <- data.frame(arm = c("A", "A", "B", "B"), aval = c(10.2, 11.8, 10.9, 10.4))
 #' res <- adlb |> sas_proc_means(stats = c(n, mean), class = arm, var = aval)
@@ -872,9 +877,9 @@ proc_form_member <- function(s, member, meta, line) {
 #'     options = sas_means_options(nway = TRUE),
 #'     class = arm,
 #'     var = aval,
-#'     output = sas_stats_output(out = "stats", mean = m_aval)
+#'     output = sas_means_output(out = "stats", mean = m_aval)
 #'   )
-#' sas_out(res, "stats")
+#' res@out$stats
 #' @export
 sas_proc_means <- function(data, ..., options = NULL, stats = NULL, .settings = sas_settings()) {
   proc_form_call(
@@ -941,13 +946,13 @@ sas_proc_summary <- function(data, ..., options = NULL, stats = NULL, .settings 
 #'   user formats, the TITLE lines that head the listing, ...):
 #'   [sas_settings()].
 #' @return A `sasonr_proc_result`, with the parts and the printing of the
-#'   result of [sas_proc_means()]: [sas_out()] gives an OUT= data set or the
-#'   data set of the OUTPUT statement, [sas_listing()] the listing and
-#'   [sas_html()] the HTML view. The ODS OUTPUT data sets of the PROC FREQ
-#'   tables are not available yet: [sas_tables()], `as_tibble()` and `tidy()`
+#'   result of [sas_proc_means()]: `res@out` gives an OUT= data set or the
+#'   data set of the OUTPUT statement, [sas_ods_listing()] the listing and
+#'   [sas_ods_html()] the HTML view. The ODS OUTPUT data sets of the PROC FREQ
+#'   tables are not available yet: [sas_ods_output()], `as_tibble()` and `tidy()`
 #'   stop with an "unsupported" error; `res$tables` holds the tables as the
 #'   listing shows them. Some PROC FREQ output is in the
-#'   listing but not yet an ODS table; for such a result `sas_html()` fails
+#'   listing but not yet an ODS table; for such a result `sas_ods_html()` fails
 #'   rather than leave it out, and printing shows the listing.
 #' @examples
 #' ae <- data.frame(
@@ -962,7 +967,7 @@ sas_proc_summary <- function(data, ..., options = NULL, stats = NULL, .settings 
 #'     options = sas_freq_options(noprint = TRUE),
 #'     tables = sas_freq_tables("arm*sev / out=counts")
 #'   )
-#' sas_out(res, "counts")
+#' res@out$counts
 #' @export
 sas_proc_freq <- function(data, ..., options = NULL, .settings = sas_settings()) {
   proc_form_call(
@@ -1008,8 +1013,8 @@ check_proc_result_tables <- function(x) {
     rlang::abort(
       c(
         "A PROC SQL result has no ODS tables.",
-        i = "The reports of its SELECT statements are in the listing: `sas_listing()`.",
-        i = "The tables its statements created are `sas_out()`."
+        i = "The reports of its SELECT statements are in the listing: `sas_ods_listing()`.",
+        i = "The tables its statements created are `res@out`."
       ),
       class = "sasonr_error"
     )
@@ -1018,7 +1023,7 @@ check_proc_result_tables <- function(x) {
     abort_unsupported(paste0(
       "the ODS tables of a PROC ",
       proc_result_name(x),
-      " result whose output is not an ODS table yet (it is in the listing, `sas_listing()`)"
+      " result whose output is not an ODS table yet (it is in the listing, `sas_ods_listing()`)"
     ))
   }
   # PROC PRINT does not support the ODS OUTPUT statement: its printed table
@@ -1027,21 +1032,25 @@ check_proc_result_tables <- function(x) {
   if (identical(proc_result_name(x), "PRINT")) {
     abort_unsupported(paste0(
       "the ODS tables of a PROC PRINT result (PROC PRINT has no output tables; ",
-      "the listing is `sas_listing()`, the HTML view `sas_html()`)"
+      "the listing is `sas_ods_listing()`, the HTML view `sas_ods_html()`)"
     ))
   }
   x
 }
 
-#' The parts of a procedure result
+#' The output data sets of a procedure result
 #'
-#' `sas_out()` gives an OUTPUT data set of a procedure result as a tibble:
-#' the variable names as the step wrote them, character values without their
-#' trailing blanks, and the label, format, informat and length of each
-#' variable as column attributes. `sas_tables()` gives the ODS tables of the
-#' result as the data sets that the ODS OUTPUT statement writes.
+#' `res@out` gives the OUTPUT data sets of a procedure result (the data sets
+#' of OUT= and of the OUTPUT statement) as a named list of tibbles, one per
+#' data set, named by the data set in lower case (`res@out$stats`). Each
+#' tibble has the variable names as the step wrote them, character values
+#' without their trailing blanks, and the label, format, informat and length
+#' of each variable as column attributes.
 #'
-#' By default `sas_tables()` gives one tibble per table name, the data set
+#' `sas_ods_output()` gives the ODS tables of the result as the data sets
+#' that the ODS OUTPUT statement writes.
+#'
+#' By default `sas_ods_output()` gives one tibble per table name, the data set
 #' of `ODS OUTPUT <name>=<data set>`. The tables of one name (one per BY
 #' group, for example) are merged into one data set, with the BY variables
 #' in front.
@@ -1057,64 +1066,52 @@ check_proc_result_tables <- function(x) {
 #'
 #' With several tables of one name, `match_all = TRUE` supports PROC MEANS
 #' with one BY variable, one analysis variable and the statistic MEAN alone.
-#'#' The data sets are available for the PROC MEANS `Summary` table and the
+#'
+#' The data sets are available for the PROC MEANS `Summary` table and the
 #' PROC TABULATE `Table` table. Other tables, and layouts of these tables
 #' that ODS OUTPUT does not support in sasonr, stop with an "unsupported"
-#' error. The listing ([sas_listing()]) and the HTML view ([sas_html()])
-#' still show them, and `x$tables` holds them as the listing shows them: a
-#' list with one ODS table per output object, a tibble whose `name`, `path`
-#' and `by` attributes give its table name, ODS path and BY group.
-#' @param x The result of a procedure ([sas_proc_means()], [sas_proc_sql()]).
-#' @param name The name of the data set (`NULL`: the only one; a `WORK.`
-#'   prefix is allowed).
+#' error. The listing ([sas_ods_listing()]) and the HTML view
+#' ([sas_ods_html()]) still show them, and `x$tables` holds them as the
+#' listing shows them: a list with one ODS table per output object, a tibble
+#' whose `name`, `path` and `by` attributes give its table name, ODS path and
+#' BY group.
+#'
+#' In a session the ODS OUTPUT data sets are WORK data sets
+#' ([sas_work()]); `sas_ods_output()` takes a procedure result only.
+#' @param x The result of a procedure ([sas_proc_means()],
+#'   [sas_proc_tabulate()]).
 #' @param match_all `FALSE` (the default): one data set per table name.
 #'   `TRUE`: one data set per table.
-#' @return `sas_out()`: a tibble. `sas_tables()`: a named list of tibbles
-#'   (class `sasonr_ods_data`).
+#' @return `res@out`: a named list of tibbles. `sas_ods_output()`: a named
+#'   list of tibbles (class `sasonr_ods_data`).
 #' @examples
 #' df <- data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))
-#' res <- df |> sas_proc_means(class = arm, var = aval, output = sas_stats_output(out = "m", mean = m))
-#' sas_out(res, "m")
-#' sas_tables(res)
+#' res <- df |> sas_proc_means(class = arm, var = aval, output = sas_means_output(out = "m", mean = m))
+#' res@out$m
+#' sas_ods_output(res)
 #'
 #' # one data set per BY group
 #' by_arm <- df |> sas_proc_means(by = arm, var = aval, stats = c(mean))
-#' names(sas_tables(by_arm, match_all = TRUE))
+#' names(sas_ods_output(by_arm, match_all = TRUE))
+#' @name sas_ods_output
+NULL
+
+# `res@out`: the OUTPUT data sets of a procedure result as tibbles (the
+# result is an S3 list today; `@` dispatches on it from R 4.3).
 #' @export
-sas_out <- function(x, name = NULL) {
-  check_proc_result(x)
-  outs <- names(x$out)
-  if (is.null(name)) {
-    if (length(outs) != 1L) {
-      rlang::abort(
-        paste0(
-          "The result has ",
-          length(outs),
-          " output data sets; give `name`",
-          if (length(outs)) paste0(" (", paste(toupper(outs), collapse = ", "), ")"),
-          "."
-        ),
-        class = "sasonr_error"
-      )
-    }
-    name <- outs
-  }
-  if (!rlang::is_string(name)) {
-    rlang::abort("`name` must be one data set name.", class = "sasonr_error")
-  }
-  o <- x$out[[tolower(sub("^work[.]", "", name, ignore.case = TRUE))]]
-  if (is.null(o)) {
+`@.sasonr_proc_result` <- function(object, name) {
+  if (!identical(name, "out")) {
     rlang::abort(
-      paste0("The result has no output data set ", toupper(name), "."),
+      paste0("A procedure result has no property `", name, "` (`out` gives its output data sets)."),
       class = "sasonr_error"
     )
   }
-  out_data_tibble(o)
+  lapply(unclass(object)$out, out_data_tibble)
 }
 
 # A data set (list(data, meta)) as a tibble: character values without their
-# trailing blanks, the metadata as column attributes (sas_out(),
-# sas_tables()).
+# trailing blanks, the metadata as column attributes (`res@out`,
+# sas_ods_output()).
 out_data_tibble <- function(o) {
   d <- tibble::as_tibble(o$data)
   m <- o$meta
@@ -1124,9 +1121,18 @@ out_data_tibble <- function(o) {
   meta_to_columns(d, m)
 }
 
-#' @rdname sas_out
+#' @rdname sas_ods_output
 #' @export
-sas_tables <- function(x, match_all = FALSE) {
+sas_ods_output <- function(x, match_all = FALSE) {
+  if (R6::is.R6(x) && inherits(x, "SasSession")) {
+    rlang::abort(
+      c(
+        "In a session the ODS OUTPUT data sets are WORK data sets.",
+        i = "Read them with `sas_work()`; `sas_ods_output()` takes a procedure result."
+      ),
+      class = "sasonr_error"
+    )
+  }
   check_proc_result_tables(x)
   if (!rlang::is_bool(match_all)) {
     rlang::abort("`match_all` must be `TRUE` or `FALSE`.", class = "sasonr_error")
@@ -1141,7 +1147,7 @@ sas_tables <- function(x, match_all = FALSE) {
 }
 
 # The main ODS table of a result as one tibble: the first data set of
-# sas_tables() (the tables named as the first one, the BY variables in front).
+# sas_ods_output() (the tables named as the first one, the BY variables in front).
 proc_result_tibble <- function(x) {
   check_proc_result_tables(x)
   tabs <- x$tables
@@ -1149,7 +1155,7 @@ proc_result_tibble <- function(x) {
     rlang::abort(
       c(
         "The result has no ODS table (no printed output).",
-        i = "`sas_out()` gives its output data sets."
+        i = "`res@out` gives its output data sets."
       ),
       class = "sasonr_error"
     )
@@ -1196,7 +1202,7 @@ sas_log_view.sasonr_proc_result <- function(x, format, echo, compact) {
 }
 
 #' @export
-sas_html.sasonr_proc_result <- function(x, file = NULL, log = FALSE) {
+sas_ods_html.sasonr_proc_result <- function(x, file = NULL) {
   # parts printed only as listing lines have no ODS table: fail loud
   if (proc_result_untabled(x)) {
     check_proc_result_tables(x)
@@ -1208,8 +1214,8 @@ sas_html.sasonr_proc_result <- function(x, file = NULL, log = FALSE) {
     )
   }
   # display only (the values at the precision of the table templates): not
-  # gated as sas_tables() is
-  sas_html(structure(x$tables, class = "sasonr_ods_list", sasonr_log = x$messages), file, log)
+  # gated as sas_ods_output() is
+  sas_ods_html(structure(x$tables, class = "sasonr_ods_list", sasonr_log = x$messages), file)
 }
 
 # Printing ------------------------------------------------------------------------
@@ -1306,7 +1312,7 @@ knit_print.sasonr_proc_result <- function(x, ...) {
     cat(format(x), sep = "\n")
     return(invisible(x))
   }
-  frame <- html_frame(sas_html(x), height = min(900L, 80L + 22L * length(x$listing)))
+  frame <- html_frame(sas_ods_html(x), height = min(900L, 80L + 22L * length(x$listing)))
   if (identical(mode, "both")) {
     frame <- c(paste0("<pre>", html_escape(paste(format(x), collapse = "\n")), "</pre>"), frame)
   }

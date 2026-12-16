@@ -72,5 +72,5 @@ res <- scores |>
     var = aval,
     ranks = raval
   )
-sas_out(res)
+res@out[[1]]
 }

@@ -27,17 +27,17 @@ or a list of them.}
 \item{.settings}{The settings the procedure reads: \code{\link[=sas_settings]{sas_settings()}}.}
 }
 \value{
-A \code{sasonr_proc_result}: \code{\link[=sas_out]{sas_out()}} the OUT= data set (with the
+A \code{sasonr_proc_result}: \code{res@out} the OUT= data set (with the
 label, format and length of each variable as column attributes),
 \code{\link[=sas_log]{sas_log()}} the messages, \code{res$call} the call. PROC RANK writes no ODS
-table and no listing, so \code{as_tibble()} and \code{sas_tables()} have no table
+table and no listing, so \code{as_tibble()} and \code{sas_ods_output()} have no table
 to give; printing the result shows the log and the OUT= data set.
 }
 \description{
 The procedure form of PROC RANK: one step on a data frame, without a
 session. The result is a value (a \code{sasonr_proc_result}) that holds the
 OUT= data set and the messages of the step. PROC RANK prints nothing: its
-product is the OUT= data set, which \code{\link[=sas_out]{sas_out()}} gives.
+product is the OUT= data set, which \code{res@out} gives.
 }
 \details{
 In a session the same call runs as a step inside \code{\link[=sas_proc_step]{sas_proc_step()}}: there
@@ -76,5 +76,5 @@ res <- scores |>
     var = aval,
     ranks = grp
   )
-sas_out(res)
+res@out[[1]]
 }

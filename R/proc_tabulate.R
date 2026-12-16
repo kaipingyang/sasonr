@@ -1241,8 +1241,8 @@ sas_tabulate_options <- function(missing = FALSE, exclusive = FALSE, order = NUL
 #' @return A `sasonr_proc_result`, with the parts and the printing of the
 #'   result of [sas_proc_means()]: `as_tibble()` and `tidy()` give the Table
 #'   table as its ODS OUTPUT data set (the same data set as OUT=),
-#'   [sas_tables()] the ODS OUTPUT data sets, [sas_out()] the OUT= data set,
-#'   [sas_listing()] the listing and [sas_log()] the messages; `res$call` the
+#'   [sas_ods_output()] the ODS OUTPUT data sets, `res@out` the OUT= data set,
+#'   [sas_ods_listing()] the listing and [sas_log()] the messages; `res$call` the
 #'   call. With BY groups the data set is not available.
 #' @examples
 #' trial <- data.frame(
@@ -1259,7 +1259,7 @@ sas_tabulate_options <- function(missing = FALSE, exclusive = FALSE, order = NUL
 #' res
 #' # the cells as an OUT= data set
 #' res <- trial |> sas_proc_tabulate(class = arm, table = sas_tabulate_table("arm, n"), out = "counts")
-#' sas_out(res, "counts")
+#' res@out$counts
 #' @export
 sas_proc_tabulate <- function(
   data,

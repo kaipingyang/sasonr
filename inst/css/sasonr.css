@@ -1,4 +1,4 @@
-/* Style sheet of the HTML views of sasonr (sas_log(format = "html"), sas_html()). */
+/* Style sheet of the HTML views of sasonr (sas_log(format = "html"), sas_ods_html()). */
 .sas-log { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875em; }
 .sas-log-summary { font-weight: bold; margin: 0 0 0.5em 0; }
 .sas-log details.sas-step { margin: 0 0 0.25em 0; }
@@ -10,19 +10,19 @@
 .sas-marker { font-weight: normal; }
 .sas-put { color: inherit; }
 .sas-src { color: inherit; }
-/* lighter colours on a dark page; a document of sas_html() keeps its light page */
+/* lighter colours on a dark page; a document of sas_ods_html() keeps its light page */
 @media (prefers-color-scheme: dark) {
   body:not(.sasonr-page) .sas-log details.sas-step > summary { color: #aaaaaa; }
   body:not(.sasonr-page) .sas-note { color: #6ea8fe; }
   body:not(.sasonr-page) .sas-warning { color: #75d17b; }
   body:not(.sasonr-page) .sas-error { color: #ff6b6b; }
 }
-/* Procedure output (sas_html()), after the HTMLBlue style: light page, dark
+/* Procedure output (sas_ods_html()), after the HTMLBlue style: light page, dark
    blue bold headings on light blue, white data cells, grey grid lines, small
    sans-serif text.  A cell's classes give its style element (sas-header,
    sas-rowheader, sas-data, sas-linecontent, sas-footer) and its justification (sas-l, sas-c,
    sas-r; sas-t, sas-m, sas-b; cells are top-aligned by default). */
-/* The page of a document of sas_html(): the background of the body fills the
+/* The page of a document of sas_ods_html(): the background of the body fills the
    whole window (and a frame that shows the document), as in HTMLBlue. */
 body.sasonr-page { background-color: #fafbfe; color: #000000; margin: 8px; }
 .sasonr-output { background-color: #fafbfe; color: #000000; font-family: Arial, Helvetica, sans-serif; font-size: x-small; padding: 7px; }

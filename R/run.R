@@ -581,7 +581,7 @@ new_engine <- function(session, level, execute) {
   )
   eng$listing <- character()
   eng$ods <- list()
-  # the procedure outputs sent to the HTML destination (sas_html())
+  # the procedure outputs sent to the HTML destination (sas_ods_html())
   eng$html <- list()
   eng$sql_open <- FALSE
   eng$sql_opts <- list()
@@ -2692,7 +2692,7 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
 #' "
 #' )
 #' res$work$class
-#' cat(sas_listing(res), sep = "\n")
+#' cat(sas_ods_listing(res), sep = "\n")
 #'
 #' # the time of each step
 #' old <- options(sasonr.timing = TRUE)
@@ -3048,7 +3048,7 @@ engine_result <- function(eng) {
       errors = eng$errors %||% character(),
       error_line = eng$error_line %||% NA_integer_
     ),
-    # the procedure outputs of the HTML destination (sas_html())
+    # the procedure outputs of the HTML destination (sas_ods_html())
     html_output = eng$html,
     # the listing with its page marks (printed by lst_console())
     listing_pages = eng$listing,

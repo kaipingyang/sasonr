@@ -39,7 +39,7 @@ cf_expect_same_step <- function(call_fn, text, pre = "") {
   invisible(sas_run(paste0(cf_prog, pre, text), session = s2))
   expect_identical(sas_work(s1, trim = FALSE), sas_work(s2, trim = FALSE))
   expect_identical(sas_meta(s1), sas_meta(s2))
-  expect_identical(cf_lst(sas_listing(s1)), cf_lst(sas_listing(s2)))
+  expect_identical(cf_lst(sas_ods_listing(s1)), cf_lst(sas_ods_listing(s2)))
   n <- length(sas_log(s1, echo = FALSE))
   expect_identical(
     as.character(sas_log(s1, echo = FALSE)),
@@ -107,7 +107,10 @@ test_that("the step's products equal the program's and the procedure's result me
   work <- new.env()
   expect_identical(sasonr:::sas_rt_store(work, res$out), list(diffs = sas_meta(s1)$diffs))
   expect_identical(get("diffs", envir = work), get("diffs", envir = s1$work))
-  expect_identical(cf_lst(sas_listing(res)), cf_lst(sas_listing(s1))[seq_along(sas_listing(res))])
+  expect_identical(
+    cf_lst(sas_ods_listing(res)),
+    cf_lst(sas_ods_listing(s1))[seq_along(sas_ods_listing(res))]
+  )
   expect_identical(
     vapply(res$tables, attr, "", "name"),
     c("CompareDatasets", "CompareSummary", "CompareDifferences")
@@ -118,7 +121,7 @@ test_that("the step's products equal the program's and the procedure's result me
   expect_identical(get("diffs", envir = s0$work), get("diffs", envir = s1$work))
   expect_identical(sas_macro_vars(s0, "automatic")$sysinfo, "4096")
   expect_identical(m$tables, res$tables)
-  d <- sas_out(res, "diffs")
+  d <- res@out$diffs
   expect_named(d, c("_TYPE_", "_OBS_", "id", "grp", "a", "b"))
   expect_identical(as.vector(d$`_TYPE_`), rep(c("BASE", "COMPARE", "DIF"), 2L))
   expect_identical(attr(d$`_TYPE_`, "label"), "Type of Observation")
@@ -145,7 +148,7 @@ test_that("equal data sets: SYSINFO 0 in the three forms", {
   expect_identical(res$macro$sysinfo$value, "0")
   expect_true(any(grepl(
     "NOTE: No unequal values were found. All values compared are exactly equal.",
-    sas_listing(res),
+    sas_ods_listing(res),
     fixed = TRUE
   )))
 })
@@ -256,7 +259,7 @@ test_that("the round trip of a parsed PROC COMPARE step: sas_proc_step() with th
   env <- new.env(parent = globalenv())
   suppressMessages(eval(parse(text = as.character(sas_script(sas_translate(prog)))), env))
   r <- sas_run(prog)
-  expect_identical(cf_lst(sas_listing(env$s)), cf_lst(r$listing))
+  expect_identical(cf_lst(sas_ods_listing(env$s)), cf_lst(r$listing))
   expect_identical(sas_work(env$s)$d, r$work$d)
   expect_identical(sas_macro_vars(env$s, "automatic")$sysinfo, "4096")
 })
@@ -302,7 +305,7 @@ test_that("OUTSTATS=: strict mode refuses it in both forms; without strict the f
       var = c(a, b),
       options = sas_compare_options(noprint = TRUE)
     )
-  expect_length(sas_listing(res), 0L)
+  expect_length(sas_ods_listing(res), 0L)
   work <- new.env()
   sasonr:::sas_rt_store(work, res$out)
   expect_identical(get("st", envir = work), get("st", envir = ss$s1$work))
@@ -332,21 +335,24 @@ test_that("titles come from the settings; the step writes the session's once", {
   plain <- base |> sas_proc_compare(compare = comp, id = id)
   titled <- base |>
     sas_proc_compare(compare = comp, id = id, .settings = sas_settings(titles = c("Table 1", "QC")))
-  expect_identical(cf_lst(sas_listing(titled)), c("Table 1", "QC", "", cf_lst(sas_listing(plain))))
+  expect_identical(
+    cf_lst(sas_ods_listing(titled)),
+    c("Table 1", "QC", "", cf_lst(sas_ods_listing(plain)))
+  )
   s <- cf_session()
   invisible(sas_run("title 'Table 1';", session = s))
   s |> sas_proc_step(sas_proc_compare(base = "base", compare = "comp", id = id))
-  expect_identical(sum(sas_listing(s) == "Table 1"), 1L)
-  expect_identical(sas_listing(s)[1:2], c("Table 1", ""))
+  expect_identical(sum(sas_ods_listing(s) == "Table 1"), 1L)
+  expect_identical(sas_ods_listing(s)[1:2], c("Table 1", ""))
 })
 
-test_that("the ODS tables of PROC COMPARE have no HTML view: sas_html() fails loud; printing shows the listing", {
+test_that("the ODS tables of PROC COMPARE have no HTML view: sas_ods_html() fails loud; printing shows the listing", {
   base <- cf_snapshot(cf_session(), "base")
   res <- base |> sas_proc_compare(compare = cf_snapshot(cf_session(), "comp"), id = id)
-  expect_error(sas_html(res), class = "sasonr_unsupported")
-  expect_error(sas_html(sas_tables(res)), class = "sasonr_unsupported")
+  expect_error(sas_ods_html(res), class = "sasonr_unsupported")
+  expect_error(sas_ods_html(sas_ods_output(res)), class = "sasonr_unsupported")
   r <- sas_run(paste0(cf_prog, "proc compare base=base compare=comp; id id; run;"))
-  expect_error(sas_html(r), class = "sasonr_unsupported")
+  expect_error(sas_ods_html(r), class = "sasonr_unsupported")
   withr::local_options(sasonr.print = "html")
   out <- capture.output(print(res))
   expect_true(any(grepl("The COMPARE Procedure", out, fixed = TRUE)))
@@ -372,7 +378,7 @@ test_that("sas_compare_options() has the options of the PROC COMPARE option pars
       id = id,
       options = sas_compare_options(method = "absolute", criterion = 6)
     )
-  expect_identical(cf_lst(sas_listing(a)), cf_lst(sas_listing(b)))
+  expect_identical(cf_lst(sas_ods_listing(a)), cf_lst(sas_ods_listing(b)))
   expect_identical(a$macro$sysinfo$value, "4096")
   expect_error(
     sas_proc_compare(base, compare = comp, options = list(allstats = TRUE)),
@@ -428,7 +434,7 @@ test_that("sas_compare_options() has the options of the PROC COMPARE option pars
     s,
     sas_proc_compare(base = "base", compare = sas_dataset("comp", where = sas_expr("id = 1")))
   )
-  lst <- cf_lst(sas_listing(res_keep))
+  lst <- cf_lst(sas_ods_listing(res_keep))
   expect_true("Number of Observations in Common: 1." %in% lst)
   expect_true("Number of Observations in WORK.BASE but not in WORK.COMP: 3." %in% lst)
   expect_true("Total Number of Observations Read from WORK.COMP: 1." %in% lst)
@@ -443,7 +449,7 @@ test_that("sas_compare_options() has the options of the PROC COMPARE option pars
       compare = sas_dataset("base", where = sas_expr("id > 1"))
     )
   )
-  lst2 <- cf_lst(sas_listing(res_self))
+  lst2 <- cf_lst(sas_ods_listing(res_self))
   expect_true("Number of Observations in Common: 3." %in% lst2)
 })
 
@@ -451,9 +457,9 @@ test_that("the procedure form names the data sets after the data frames' variabl
   base <- cf_snapshot(cf_session(), "base")
   comp <- cf_snapshot(cf_session(), "comp")
   res <- sas_proc_compare(base, compare = comp)
-  expect_true("Comparison of WORK.BASE with WORK.COMP" %in% sas_listing(res))
+  expect_true("Comparison of WORK.BASE with WORK.COMP" %in% sas_ods_listing(res))
   res2 <- sas_proc_compare(base[1:2, ], compare = comp[1:2, ])
-  expect_true("Comparison of WORK.BASE with WORK.COMPARE" %in% sas_listing(res2))
+  expect_true("Comparison of WORK.BASE with WORK.COMPARE" %in% sas_ods_listing(res2))
   skip_if_not_installed("generics")
   g <- generics::glance(res)
   expect_identical(g$procedure, "COMPARE")
