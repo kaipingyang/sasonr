@@ -92,8 +92,10 @@ struct SP : P {
   }
 
   // One statement (parse_statement() with its frames); END_STMT for END.
+  // (a nested IF-THEN DO is two statement levels; the limit is that of the
+  // expression parser, so the R parser takes over only far beyond real code)
   int stmt() {
-    if (++sdepth > 500) throw Fail();
+    if (++sdepth > 2000) throw Fail();
     int start = pos;
     int ln = tk_line();
     int id = st_body(ln);

@@ -150,7 +150,79 @@ cond_helper <- function(dots, q_def, penv, fn, sel) {
     de <- rlang::quo_get_env(q_def)
     list(e = rlang::quo_get_expr(q_def), env = if (identical(de, emptyenv())) env else de)
   }
+  if (!has_sel && !is.null(def)) {
+    sp <- cond_splice_else(def)
+    if (length(sp$arms)) {
+      arms <- c(arms, sp$arms)
+      def <- sp$def
+    }
+  }
   cond_run(arms, def, cs = case_scope(env), env, fn, has_sel, sel)
+}
+
+# An ELSE IF chain written as nested calls, `sas_if_else(c1 ~ v1, .else =
+# sas_if_else(c2 ~ v2, .else = v))`, is the chain `sas_if_else(c1 ~ v1, c2 ~
+# v2, .else = v)`: the branches of each `.else` that is a sas_if_else() call
+# with literal `condition ~ value` branches (vector values) join the chain,
+# so a deep nesting runs as one chain (no scope and row subsets per level).
+# Returns the added arms and the last default.
+cond_splice_else <- function(def) {
+  out <- list(arms = list(), def = def)
+  e <- def$e
+  if (!cond_is_if_else(e) || any(c("tibble", "data.frame", "tibble_row") %in% all.names(e))) {
+    return(out)
+  }
+  env <- def$env
+  pieces <- list()
+  repeat {
+    if (!cond_is_if_else(e)) {
+      break
+    }
+    a <- as.list(e)[-1L]
+    nm <- names(a) %||% rep("", length(a))
+    if (any(nzchar(nm) & nm != ".else") || sum(nm == ".else") > 1L) {
+      break
+    }
+    br <- a[!nzchar(nm)]
+    # (a formula object injected into the call keeps its own environment)
+    ok <- vapply(
+      br,
+      function(x) {
+        is.call(x) &&
+          length(x) == 3L &&
+          identical(x[[1L]], as.name("~")) &&
+          is.null(attr(x, ".Environment"))
+      },
+      NA
+    )
+    if (!length(br) || !all(ok)) {
+      break
+    }
+    pieces[[length(pieces) + 1L]] <- lapply(br, function(x) {
+      list(cond = list(e = x[[2L]], env = env), val = list(e = x[[3L]], env = env))
+    })
+    if (any(nm == ".else")) {
+      e <- a[[which(nm == ".else")]]
+      out$def <- list(e = e, env = env)
+    } else {
+      out$def <- NULL
+      break
+    }
+  }
+  out$arms <- unlist(pieces, recursive = FALSE)
+  out
+}
+
+# TRUE when `e` is a call of sas_if_else() (also with `sasonr::`).
+cond_is_if_else <- function(e) {
+  if (!is.call(e)) {
+    return(FALSE)
+  }
+  h <- e[[1L]]
+  if (is.call(h) && length(h) == 3L && identical(h[[1L]], quote(`::`))) {
+    h <- h[[3L]]
+  }
+  identical(h, as.name("sas_if_else"))
 }
 
 # The rows of a chain: each condition (or WHEN value) evaluated on the rows
