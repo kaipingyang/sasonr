@@ -248,8 +248,12 @@ step_finish_destinations <- function(eng, step, tr, env) {
   } else if (length(rt$ods_notes) > 0L && length(tr$outputs) == 0L) {
     eng$session$last_ods <- TRUE
   }
+  # ODS PROCLABEL lasts for one procedure step
+  proclabel <- NULL
   if (step$type == "proc") {
     eng$session$ods_output <- NULL
+    proclabel <- eng$session$ods_proclabel
+    eng$session$ods_proclabel <- NULL
   }
   ods_escapechar_check(eng, step, env)
   eng$ods <- c(eng$ods, env$.ods)
@@ -281,6 +285,7 @@ step_finish_destinations <- function(eng, step, tr, env) {
       center = html_center(eng$session$options),
       styled = any(eng$session$titles_styled) || any(eng$session$footnotes_styled)
     )
+    o$proclabel <- proclabel
     eng$html <- c(eng$html, list(o))
     html_out <- list(o)
     if (!is.null(eng$session$ods_html_file)) {

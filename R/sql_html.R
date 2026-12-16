@@ -145,6 +145,7 @@ sql_html_output <- function(eng, res, line) {
     styled = any(s$titles_styled) || any(s$footnotes_styled),
     proctitle = FALSE
   )
+  o$proclabel <- eng$sql_proclabel
   eng$html <- c(eng$html, list(o))
   if (!is.null(s$ods_html_file)) {
     # (a table the HTML view does not cover fails loud here)

@@ -33,6 +33,10 @@ script_record <- function(eng, step, text, line, tr = NULL) {
     tr = tr,
     macro_stack = stack
   )
+  # an ODS statement is written as its verb (script_node_ods())
+  if (identical(step$type, "global") && startsWith(step$kind %||% "", "ods_")) {
+    node$g <- step[setdiff(names(step), c("line", "span", "col"))]
+  }
   pc <- script_place_cols(eng, node)
   node$src_col <- pc$col
   node$places <- pc$places
@@ -839,6 +843,11 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
       pos <- c(pos, list(list(line = as.integer(first), col = nd$col %||% 1L)))
       next
     }
+    # ODS RESULTS changes no output: no call in the script
+    if (identical(nd$type, "global") && identical(nd$kind, "ods_results")) {
+      k <- k + 1L
+      next
+    }
     # a %INCLUDE statement: the steps of the included file follow as nodes
     if (nd$type %in% c("macro", "deferred") && script_include_only(nd$sas)) {
       k <- k + 1L
@@ -1120,6 +1129,8 @@ script_node <- function(nd, mode, log = "sas") {
         lang$n <- NULL
       }
       text <- script_text_log(lang, lines)
+    } else if (!is.null(lang <- script_node_ods(nd, lines, stext, log))) {
+      text <- script_text_log(lang, lines)
     } else {
       lang <- rlang::call2("sas_global", quote(s), .sas_src = script_src_lang(lines, stext, nd))
       text <- script_text(lang)
@@ -1214,6 +1225,47 @@ script_node <- function(nd, mode, log = "sas") {
     outs,
     paste0("PROC ", toupper(name), " runs in the session")
   )
+}
+
+# The verb call of an ODS statement (sas_ods_verbs), or NULL when the
+# statement has none (ODS TRACE, ODS ESCAPECHAR) or its text has macro
+# references (the arguments hold the resolved values, `.sas_src` the text).
+script_node_ods <- function(nd, lines, stext, log) {
+  g <- nd$g
+  if (is.null(g) || grepl("[&%]", stext)) {
+    return(NULL)
+  }
+  args <- switch(
+    g$kind,
+    ods_listing = ,
+    ods_html = ,
+    ods_rtf = {
+      dest <- sub("^ods_", "", g$kind)
+      if (isTRUE(g$open)) {
+        c(
+          list("sas_ods_open", quote(s), dest),
+          if (!is.null(g$file)) list(file = g$file),
+          if (!is.null(g$style)) list(style = g$style),
+          if (isTRUE(g$bodytitle)) list(bodytitle = TRUE)
+        )
+      } else {
+        list("sas_ods_close", quote(s), dest)
+      }
+    },
+    ods_all_close = list("sas_ods_close", quote(s), "_all_"),
+    ods_output = {
+      req <- lapply(g$requests, function(r) r$ds)
+      names(req) <- vapply(g$requests, function(r) paste(r$object, collapse = "."), "")
+      c(list("sas_ods_output_to", quote(s)), req)
+    },
+    ods_proclabel = list("sas_ods_proclabel", quote(s), g$label),
+    NULL
+  )
+  if (is.null(args)) {
+    return(NULL)
+  }
+  lang <- rlang::call2(args[[1]], !!!args[-1], .sas_src = script_src_log(lines, stext, nd, log))
+  script_call_src(lang)
 }
 
 script_node_sql <- function(

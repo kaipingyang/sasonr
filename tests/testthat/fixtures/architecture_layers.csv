@@ -147,6 +147,7 @@ ods_rtf.R,engine
 ods_rtf_frame.R,engine
 ods_render_model.R,ods
 ods_styles.R,ods
+ods_verbs.R,api
 listing_center.R,engine
 listing_pages.R,engine
 export.R,engine

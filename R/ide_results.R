@@ -120,6 +120,8 @@ ide_results_model <- function(session) {
       id = id,
       submission = as.integer(res[[k]]$submission),
       proc = toupper(o$proc %||% ""),
+      # the entry in the contents: PROC <name>, or the ODS PROCLABEL text
+      label = o$proclabel %||% paste("PROC", toupper(o$proc %||% "")),
       line = o$line %||% NA_integer_,
       drawn = !any(tpl %in% html_undrawn),
       output = o,
@@ -202,8 +204,8 @@ ide_results_contents <- function(model) {
           paste0(
             '<li><a href="#',
             st$id,
-            '">PROC ',
-            html_escape(st$proc),
+            '">',
+            html_escape(st$label),
             "</a>"
           ),
           "<ul>",
