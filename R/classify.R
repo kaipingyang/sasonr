@@ -831,7 +831,7 @@ classify_step <- function(an) {
 
   # LAG/DIF under IF conditions on values of the current row: the queue
   # advances on the rows where the call runs, a lag over those rows
-  # (sas_rt_lag_on())
+  # (sas_fn_lag(.when =))
   if (length(sc$cond_lags)) {
     carried <- union(sum_vars, an$retain_stmt_vars)
     cond_state <- any(vapply(

@@ -632,8 +632,8 @@ fn_layer_values <- c(
   "sas_concat",
   "sas_max_op",
   "sas_min_op",
-  "sas_by_first",
-  "sas_by_last",
+  "sas_first",
+  "sas_last",
   "sas_as_char",
   "sas_cumsum"
 )

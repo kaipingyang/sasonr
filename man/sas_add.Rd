@@ -66,13 +66,14 @@ sas_neg(c(2, NA))
 \seealso{
 Other SAS operators and values:
 \code{\link[=sas_as_char]{sas_as_char()}},
-\code{\link[=sas_by_first]{sas_by_first()}},
 \code{\link[=sas_concat]{sas_concat()}},
 \code{\link[=sas_cumsum]{sas_cumsum()}},
 \code{\link[=sas_eq]{sas_eq()}},
+\code{\link[=sas_first]{sas_first()}},
 \code{\link[=sas_fn_lag]{sas_fn_lag()}},
 \code{\link[=sas_if_else]{sas_if_else()}},
 \code{\link[=sas_in]{sas_in()}},
+\code{\link[=sas_retain]{sas_retain()}},
 \code{\link[=sas_true]{sas_true()}}
 }
 \concept{SAS operators and values}

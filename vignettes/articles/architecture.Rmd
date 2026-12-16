@@ -149,7 +149,7 @@ functions:
   hidden state. They are the SAS functions (`sas_fn_*()`) and the SAS
   operators and value rules: comparisons (`sas_eq()`), logic (`sas_and()`,
   `sas_true()`), arithmetic (`sas_add()`, `sas_div()`), concatenation
-  (`sas_concat()`), FIRST./LAST. (`sas_by_first()`), LAG/DIF over a whole
+  (`sas_concat()`), FIRST./LAST. (`sas_first()`), LAG/DIF over a whole
   vector (`sas_fn_lag()`) and the value of a character variable
   (`sas_as_char()`). You can call them in your own R code; they give the same
   values there.

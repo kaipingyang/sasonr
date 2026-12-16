@@ -312,7 +312,8 @@ do_iterations <- function(cond, prev = NULL) {
 #'
 #' Returns "ok", the status of the iteration until a DELETE, RETURN or
 #' subsetting IF changes it. A second argument (the PDV that the code of
-#' earlier versions passed) stops with a message: see [sas_rt_iter_run()].
+#' earlier versions passed) stops with a message that asks to write the
+#' script again with [sas_script()].
 #' @export
 #' @keywords internal
 sas_rt_iter_begin <- function(st, ...) {
@@ -827,37 +828,6 @@ old_script <- function() {
     "sasonr_old_script"
   )
 }
-
-#' Run-time helpers of earlier versions
-#'
-#' The row-by-row code of earlier sasonr versions called these helpers; a
-#' script written then stops with a message that asks to write it again with
-#' [sas_script()].
-#' @param ... Ignored.
-#' @export
-#' @keywords internal
-sas_rt_iter_run <- function(...) old_script()
-#' @rdname sas_rt_iter_run
-#' @export
-sas_rt_iter_done <- function(...) old_script()
-#' @rdname sas_rt_iter_run
-#' @export
-sas_rt_iter_read <- function(...) old_script()
-#' @rdname sas_rt_iter_run
-#' @export
-sas_rt_rows <- function(...) old_script()
-#' @rdname sas_rt_iter_run
-#' @export
-sas_rt_read_row <- function(...) old_script()
-#' @rdname sas_rt_iter_run
-#' @export
-sas_rt_merge_read <- function(...) old_script()
-#' @rdname sas_rt_iter_run
-#' @export
-sas_rt_delete <- function(...) old_script()
-#' @rdname sas_rt_iter_run
-#' @export
-sas_rt_return <- function(...) old_script()
 
 #' The rows a vectorised step processes before a STOP statement
 #'

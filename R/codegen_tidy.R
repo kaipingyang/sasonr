@@ -817,9 +817,7 @@ sc_lag_calls <- c(
   "sas_rt_lag",
   "sas_rt_dif",
   "sas_fn_lag",
-  "sas_fn_dif",
-  "sas_rt_lag_on",
-  "sas_rt_dif_on"
+  "sas_fn_dif"
 )
 
 # A number constant whose unary minus is the constant negated (gen_lang()).
@@ -1075,9 +1073,12 @@ gen_call <- function(e, cx) {
     if (!is.null(run)) {
       # under IF: the queue holds the values of the rows where the call runs
       if (e$lag$kind == "lag") {
-        return(cg_call("sas_rt_lag_on", c(list(x, n, rlang::sym(run)), len)))
+        return(cg_call(
+          "sas_fn_lag",
+          c(list(x, n), len, list(.when = rlang::sym(run)))
+        ))
       }
-      return(rlang::call2("sas_rt_dif_on", x, n, rlang::sym(run)))
+      return(rlang::call2("sas_fn_dif", x, n, .when = rlang::sym(run)))
     }
     if (e$lag$kind == "lag") {
       return(cg_call("sas_fn_lag", c(list(x, n), len)))
@@ -1651,10 +1652,10 @@ add_input_stages <- function(
 }
 
 # The FIRST. and LAST. columns of the BY variables `by` (in BY order), as a
-# named list of calls: `first.b = sas_by_first(<the BY variables up to b>)`
-# and `last.b = sas_by_last(...)`.  From the `by_flag_full`-th BY variable on,
+# named list of calls: `first.b = sas_first(<the BY variables up to b>)`
+# and `last.b = sas_last(...)`.  From the `by_flag_full`-th BY variable on,
 # a flag is that of the variable before combined with the change of its own
-# variable (`pmax(first.a, sas_by_first(b))`: a group starts where any of the
+# variable (`pmax(first.a, sas_first(b))`: a group starts where any of the
 # keys up to b changes, the same 0/1 values), so the calls of n BY variables
 # hold n names, not n^2 (time n^2 in every pass that reads them).
 by_flag_calls <- function(by) {
@@ -1667,18 +1668,18 @@ by_flag_calls <- function(by) {
   for (k in seq_len(n)) {
     if (k < by_flag_full) {
       args <- keys[seq_len(k)]
-      flags[[2L * k - 1L]] <- as.call(c(quote(sas_by_first), args))
-      flags[[2L * k]] <- as.call(c(quote(sas_by_last), args))
+      flags[[2L * k - 1L]] <- as.call(c(quote(sas_first), args))
+      flags[[2L * k]] <- as.call(c(quote(sas_last), args))
     } else {
       flags[[2L * k - 1L]] <- call(
         "pmax",
         as.name(paste0("first.", by[k - 1L])),
-        call("sas_by_first", keys[[k]])
+        call("sas_first", keys[[k]])
       )
       flags[[2L * k]] <- call(
         "pmax",
         as.name(paste0("last.", by[k - 1L])),
-        call("sas_by_last", keys[[k]])
+        call("sas_last", keys[[k]])
       )
     }
   }
@@ -1698,7 +1699,7 @@ is_by_flag_call <- function(e) {
       return(FALSE)
     }
   }
-  identical(e[[1]], quote(sas_by_first)) || identical(e[[1]], quote(sas_by_last))
+  identical(e[[1]], quote(sas_first)) || identical(e[[1]], quote(sas_last))
 }
 
 # A stage of the vectorised pipeline, as language objects: `mutate` a named
@@ -2287,10 +2288,10 @@ gen_vec_carry <- function(i, cx) {
     add_stage(cx, "mutate", stats::setNames(list(val, cond), c(cv[k], cs[k])))
     if (i == plan$last) {
       carry <- rlang::call2(
-        "sas_rt_carry",
+        "sas_retain",
         cg_call("list", rlang::syms(cv)),
-        cg_call("list", rlang::syms(cs)),
-        proto_lang(an$info[[v]])
+        .when = cg_call("list", rlang::syms(cs)),
+        .init = proto_lang(an$info[[v]])
       )
       add_stage(cx, "mutate", stats::setNames(list(carry), v))
     }

@@ -27,14 +27,14 @@ test_that("the chained FIRST./LAST. columns equal those of every key prefix", {
       nm <- paste0(side, by[k])
       got <- eval(calls[[nm]], env)
       assign(nm, got, envir = env)
-      f <- if (side == "first.") sas_by_first else sas_by_last
+      f <- if (side == "first.") sas_first else sas_last
       want <- do.call(f, unname(as.list(df[by[seq_len(k)]])))
       expect_identical(got, want, label = nm)
     }
   }
   # the first ones keep the call of the key prefix (the translations of
   # steps with few BY variables do not change)
-  expect_identical(calls[["first.b3"]], quote(sas_by_first(b1, b2, b3)))
+  expect_identical(calls[["first.b3"]], quote(sas_first(b1, b2, b3)))
   expect_true(is_by_flag_call(calls[["last.b12"]]))
   expect_false(is_by_flag_call(quote(pmax(a, b))))
 })

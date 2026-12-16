@@ -188,7 +188,6 @@ test_that("the output buffers start with the rows of the driving readers only fo
 })
 
 test_that("a script of an earlier version stops with a clear message", {
-  expect_error(sas_rt_iter_run(quote(x)), "earlier sasonr version", class = "sasonr_old_script")
   st <- sas_rt_step_state(list(a = 1))
   expect_error(sas_rt_iter_begin(st, list(a = 1)), "write it again with sas_script")
 })
@@ -673,12 +672,12 @@ test_that("FIRST. and LAST. of every BY variable match the calls on the key pref
     "run;"
   )
   b <- sas_run(code, work = list(a = a))$work$b
-  expect_identical(b$fg, sas_by_first(a$g))
-  expect_identical(b$lg, sas_by_last(a$g))
-  expect_identical(b$fh, sas_by_first(a$g, a$h))
-  expect_identical(b$lh, sas_by_last(a$g, a$h))
-  expect_identical(b$fk, sas_by_first(a$g, a$h, a$k))
-  expect_identical(b$lk, sas_by_last(a$g, a$h, a$k))
+  expect_identical(b$fg, sas_first(a$g))
+  expect_identical(b$lg, sas_last(a$g))
+  expect_identical(b$fh, sas_first(a$g, a$h))
+  expect_identical(b$lh, sas_last(a$g, a$h))
+  expect_identical(b$fk, sas_first(a$g, a$h, a$k))
+  expect_identical(b$lk, sas_last(a$g, a$h, a$k))
 })
 
 test_that("a step's run time grows linearly with its BY variables", {
