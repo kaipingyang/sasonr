@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.1.9046
+
 * New `sas_case_when(cond ~ value, ..., .default =)`: an IF / ELSE IF chain
   that evaluates each condition only on the rows no earlier one took and
   each value only on the rows of its branch, with SAS truth for the
