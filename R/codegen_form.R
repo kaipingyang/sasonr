@@ -180,9 +180,13 @@ ds_form_translate <- function(an, step, cx, header) {
   }
   # the description of each output data set (keep, rename, attrs), given in
   # the first sas_data_output() call that writes it
+  # (the output metadata and the statements' attributes once for all
+  # outputs: per output they made many output data sets quadratic)
   out_args <- list()
+  metas <- out_meta(an)
+  given <- ds_form_stmt_attrs(step$stmts)
   for (o in outs) {
-    attrs <- ds_form_attrs_lang(an, step, inputs, o)
+    attrs <- ds_form_attrs_lang(an, inputs, o, metas[[o$name]], given)
     if (is.character(attrs)) {
       return(no(attrs))
     }
@@ -672,10 +676,9 @@ ds_form_mask_name <- function(e, taken) {
 # (LENGTH, FORMAT, INFORMAT, LABEL, ATTRIB), with the values of the analysis;
 # NULL when there are none; a string (why the form does not fit) when the
 # attributes the shell derives for the other variables (from the input data
-# sets, or the first assignment) are not those of the analysis.
-ds_form_attrs_lang <- function(an, step, inputs, o) {
-  m <- out_meta(an)[[o$name]]
-  given <- ds_form_stmt_attrs(step$stmts)
+# sets, or the first assignment) are not those of the analysis.  `m`: the
+# output's metadata (out_meta()); `given`: ds_form_stmt_attrs() of the step.
+ds_form_attrs_lang <- function(an, inputs, o, m, given) {
   in_meta <- lapply(inputs, function(i) an$meta[[i$name]])
   vars <- o$vars
   # the values of each variable looked up once for all variables (hashed

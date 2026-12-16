@@ -62,6 +62,15 @@ mvz_const <- function(x) {
   if (!is.list(x) || !identical(x$node, "binary") || !x$op %in% ar || isTRUE(x$sc_cond)) {
     return(FALSE)
   }
+  # inside mvz_mark(): the answer computed once for every operation of the
+  # value (a walk per node made deep values quadratic)
+  m <- .mvz_memo$m
+  if (!is.null(m)) {
+    hit <- m[[rlang::obj_address(x)]]
+    if (!is.null(hit)) {
+      return(hit)
+    }
+  }
   stack <- list(x$lhs, x$rhs)
   while (length(stack)) {
     y <- stack[[length(stack)]]
@@ -79,6 +88,39 @@ mvz_const <- function(x) {
     return(FALSE)
   }
   TRUE
+}
+
+# The constness of every arithmetic operation of value `e` (mvz_const()),
+# keyed by node address: one pass, children before their parents (the
+# reversed pre-order).  Valid while `e` is alive and unchanged: mvz_mark()
+# holds it for the time of its own call only.
+.mvz_memo <- new.env(parent = emptyenv())
+
+mvz_const_memo <- function(e) {
+  ar <- c("+", "-", "*", "/", "**")
+  nodes <- vector("list", 64L)
+  n <- 0L
+  walk_expr(e, function(x) {
+    if (identical(x$node, "binary") && x$op %in% ar && !isTRUE(x$sc_cond)) {
+      n <<- n + 1L
+      if (n > length(nodes)) {
+        length(nodes) <<- 2L * n
+      }
+      nodes[[n]] <<- x
+    }
+  })
+  m <- new.env(parent = emptyenv())
+  operand <- function(y) {
+    y$node %in%
+      c("num", "missing") ||
+      (identical(y$node, "unary") && y$op %in% c("-", "+") && identical(y$arg$node, "num")) ||
+      (identical(y$node, "binary") && isTRUE(m[[rlang::obj_address(y)]]))
+  }
+  for (k in rev(seq_len(n))) {
+    x <- nodes[[k]]
+    assign(rlang::obj_address(x), operand(x$lhs) && operand(x$rhs), envir = m)
+  }
+  m
 }
 
 # An operation that makes a generated missing value or passes one on.
@@ -197,6 +239,12 @@ mvz_scan <- function(e) {
 # The value `e` with its zone marked: field `mvz` ("s": plain operators, "m":
 # sas_rt_zone()) on each operator of the zone, `mvz_top` on its top.
 mvz_mark <- function(e) {
+  if (!is.list(e) || !e$node %in% c("binary", "unary")) {
+    return(e)
+  }
+  old <- .mvz_memo$m
+  .mvz_memo$m <- mvz_const_memo(e)
+  on.exit(.mvz_memo$m <- old, add = TRUE)
   if (!mvz_node(e)) {
     return(e)
   }

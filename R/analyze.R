@@ -2724,8 +2724,16 @@ output_specs <- function(an, sel) {
 }
 
 out_meta <- function(an) {
-  res <- list()
-  for (o in c(an$dsir$slots$outputs, unname(an$hash_outputs))) {
+  outs <- c(an$dsir$slots$outputs, unname(an$hash_outputs))
+  if (!length(outs)) {
+    return(list())
+  }
+  # (collected by position and named once: a list grown by name is
+  # searched per output)
+  res <- vector("list", length(outs))
+  nms <- character(length(outs))
+  for (k in seq_along(outs)) {
+    o <- outs[[k]]
     infos <- list_lookup(an$info, o$vars)
     type <- lapply(infos, `[[`, "type")
     len <- lapply(infos, `[[`, "len")
@@ -2756,7 +2764,7 @@ out_meta <- function(an) {
       if (!is.na(k)) substr(an$labels[[k]], 1L, 256L) else NULL
     })
     names(labs) <- names(infs) <- names(len) <- o$out_names
-    res[[o$name]] <- list(
+    r <- list(
       vars = o$out_names,
       type = type,
       len = len,
@@ -2765,9 +2773,19 @@ out_meta <- function(an) {
       labels = Filter(Negate(is.null), labs),
       informats = Filter(Negate(is.null), infs)
     )
-    if (!is.null(o$options$label)) res[[o$name]]$memlabel <- o$options$label
+    if (!is.null(o$options$label)) {
+      r$memlabel <- o$options$label
+    }
+    res[[k]] <- r
+    nms[[k]] <- o$name
   }
-  res
+  # a name given twice keeps its last entry, as assignment by name did, at
+  # the place of its first
+  keep <- !duplicated(nms, fromLast = TRUE)
+  first <- match(nms, nms)
+  out <- res[keep]
+  names(out) <- nms[keep]
+  out[order(first[keep])]
 }
 
 # Names of the variables an (unanalysed) expression refers to.
