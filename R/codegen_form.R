@@ -472,7 +472,12 @@ ds_form_decl_args <- function(form) {
 # The function of a script step is the translation of its SAS text.
 ds_form_same_fn <- function(fn, lang) {
   # the language objects themselves: every constant to its last bit
-  identical(rlang::zap_srcref(body(fn)), rlang::zap_srcref(lang[[3]]))
+  # (a function literal of the step written with the braces air gives it is
+  # the same function)
+  identical(
+    cg_unbrace_fn(rlang::zap_srcref(body(fn))),
+    cg_unbrace_fn(rlang::zap_srcref(lang[[3]]))
+  )
 }
 
 # A script function that reads macro variables known only when it runs
@@ -487,7 +492,10 @@ ds_form_same_fn_values <- function(fn, lang) {
   if (!any(c("sas_symget_num", "sas_symget") %in% all.names(a))) {
     return(FALSE)
   }
-  identical(rt_values_fold(a, TRUE), rt_values_fold(rlang::zap_srcref(lang[[3]]), FALSE))
+  identical(
+    cg_unbrace_fn(rt_values_fold(a, TRUE)),
+    cg_unbrace_fn(rt_values_fold(rlang::zap_srcref(lang[[3]]), FALSE))
+  )
 }
 
 # `e` with each sas_symget_num() and sas_symget() call its value and each

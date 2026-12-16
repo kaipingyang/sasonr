@@ -54,9 +54,14 @@ cg_deparse <- function(x, width = 80L, collapse = "\n") {
   ) {
     return(paste(lines, collapse = collapse))
   }
-  back <- tryCatch(rlang::parse_exprs(paste(lines, collapse = "\n")), error = function(e) NULL)
-  if (!(length(back) == 1L && identical(back[[1]], x, num.eq = FALSE))) {
-    lines <- deparse(x, width.cutoff = width, backtick = TRUE, control = cg_deparse_opts)
+  # the 17-digit text is the same (no constant whose digits differ): nothing
+  # to choose, no parse-back check (a deparse() costs less than a parse)
+  lines17 <- deparse(x, width.cutoff = width, backtick = TRUE, control = cg_deparse_opts)
+  if (!identical(lines17, lines)) {
+    back <- tryCatch(rlang::parse_exprs(paste(lines, collapse = "\n")), error = function(e) NULL)
+    if (!(length(back) == 1L && identical(back[[1]], x, num.eq = FALSE))) {
+      lines <- lines17
+    }
   }
   # `}` and `else` on one line
   k <- which(grepl("^ *\\}$", lines[-length(lines)]) & grepl("^ *else\\b", lines[-1L]))

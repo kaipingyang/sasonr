@@ -419,8 +419,8 @@ test_that("the registry entry of a procedure form and its data set arguments", {
     st$meta,
     NULL
   )
-  expect_match(code$code, ".r <- sas_rt_proc(\"means\"", fixed = TRUE)
-  expect_false(grepl("sas_rt_store", code$code, fixed = TRUE))
+  expect_match(sasonr:::step_lay_out(code)$code, "\\.r <- sas_rt_proc\\(\\s*\"means\"")
+  expect_false(grepl("sas_rt_store", sasonr:::step_lay_out(code)$code, fixed = TRUE))
   expect_true(code$merge)
   # translate_proc() takes every procedure with its form there; the output data
   # sets come from the entry's `outputs`

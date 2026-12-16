@@ -425,15 +425,17 @@ test_that("the translated code of a PROC TABULATE step reads and computes; the s
     NULL
   )
   expect_true(tr$merge)
-  expect_match(tr$code, ".r <- sas_rt_proc(\"tabulate\"", fixed = TRUE)
-  expect_false(grepl("sas_rt_store|sas_rt_titles|tab_titles|\\.lst <-|\\.ods <-|\\.cd <-", tr$code))
+  expect_match(sasonr:::step_lay_out(tr)$code, "\\.r <- sas_rt_proc\\(\\s*\"tabulate\"")
+  expect_false(grepl(
+    "sas_rt_store|sas_rt_titles|tab_titles|\\.lst <-|\\.ods <-|\\.cd <-",
+    sasonr:::step_lay_out(tr)$code
+  ))
   expect_identical(tr$outputs, character())
   expect_identical(tr$reasons, "PROC TABULATE")
   # the WARNING is written when the step runs, before its NOTEs (also without NOTES)
   expect_match(
-    tr$code,
-    ".log <- c(.log, c(msg = \"WARNING: A class variable is crossed with itself",
-    fixed = TRUE
+    sasonr:::step_lay_out(tr)$code,
+    "\\.log <- c\\(\\s*\\.log,\\s*c\\(\\s*msg = \"WARNING: A class variable is crossed with itself"
   )
   expect_length(tr$compile_notes, 0L)
 })

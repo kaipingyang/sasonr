@@ -58,8 +58,19 @@ cg_flat <- function(e) {
     txt <- paste(parts, collapse = " |> ")
     return(if (is.null(e$target)) txt else paste(cg_flat(cg_target(e$target)), "<-", txt))
   }
-  if (cg_has_brace(e) || cg_has_forced(e)) {
+  # (all.names() in C first: most calls have neither braces nor a mutate())
+  nm <- if (is.call(e)) all.names(e) else character()
+  if (("{" %in% nm && cg_has_brace(e)) || ("mutate" %in% nm && cg_has_forced(e))) {
     return(NA_character_)
+  }
+  # one line whose 15- and 17-digit texts agree: that line (cg_deparse()'s
+  # fixes only join lines)
+  t15 <- deparse(e, width.cutoff = 500L, backtick = TRUE, control = cg_deparse_opts15)
+  if (length(t15) == 1L) {
+    t17 <- deparse(e, width.cutoff = 500L, backtick = TRUE, control = cg_deparse_opts)
+    if (identical(t15, t17)) {
+      return(t15)
+    }
   }
   txt <- cg_deparse(e, width = 500L, collapse = NULL)
   if (length(txt) != 1L) NA_character_ else txt
@@ -203,7 +214,16 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
     return(body)
   }
   if (!is.call(e)) {
-    return(cg_deparse(e, collapse = NULL))
+    # a constant written by a constructor call (a vector, a list): that call,
+    # laid out as code; a name or a single value on its line
+    txt <- paste(cg_deparse(e, width = 500L, collapse = NULL), collapse = " ")
+    if (!is.symbol(e) && (is.list(e) || length(e) > 1L || !is.null(attributes(e)))) {
+      lang <- tryCatch(str2lang(txt), error = function(err) NULL)
+      if (is.call(lang)) {
+        return(cg_format(lang, col, tail, base))
+      }
+    }
+    return(txt)
   }
   f <- e[[1]]
   fn <- if (is.name(f)) as.character(f) else ""
@@ -220,8 +240,16 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
     ))
   }
   if (fn == "if") {
-    cond <- paste0("if (", cg_flat(e[[2]]), ") ")
-    out <- cg_prefix(cond, cg_format(e[[3]], col + nchar(cond), 0L, base))
+    # an `if` that spans lines has its branches in braces, as air writes it
+    # (an `else if` stays a chain; the branches without braces are the same
+    # code, cg_unbrace_fn())
+    brace <- function(x) if (is.call(x) && identical(x[[1]], as.name("{"))) x else call("{", x)
+    e[[3]] <- brace(e[[3]])
+    if (length(e) == 4L && !(is.call(e[[4]]) && identical(e[[4]][[1]], as.name("if")))) {
+      e[[4]] <- brace(e[[4]])
+    }
+    cond <- cg_cond_head("if", e[[2]], col, base)
+    out <- cg_join(cond, cg_format(e[[3]], cg_end_col(cond, col, base), 0L, base))
     if (length(e) == 4L) {
       at <- if (length(out) > 1L) base + nchar(out[length(out)]) else col + nchar(out)
       els <- cg_format(e[[4]], at + 6L, tail, base)
@@ -234,8 +262,8 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
     return(cg_prefix("repeat ", cg_format(e[[2]], col + 7L, tail, base)))
   }
   if (fn == "while" && length(e) == 3L) {
-    head <- paste0("while (", cg_flat(e[[2]]), ") ")
-    return(cg_prefix(head, cg_format(e[[3]], col + nchar(head), tail, base)))
+    head <- cg_cond_head("while", e[[2]], col, base)
+    return(cg_join(head, cg_format(e[[3]], cg_end_col(head, col, base), tail, base)))
   }
   if (fn == "for" && length(e) == 4L) {
     head <- paste0("for (", cg_flat(e[[2]]), " in ", cg_flat(e[[3]]), ") ")
@@ -268,19 +296,51 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
     lines[length(lines)] <- paste0(lines[length(lines)], close)
     return(lines)
   }
-  if (
-    fn %in%
-      c("function", "(", "[", "[[", "$", "@", "::", ":::", "-", "!") ||
-      (!is.name(f) && !cg_is_ns(f))
-  ) {
-    return(cg_deparse(e, collapse = NULL))
+  if (fn == "function") {
+    return(cg_format_function(e, col, tail, base))
   }
-  # a call: one argument per line
-  head <- paste0(cg_flat(f), "(")
+  # `(x)`: the inner expression broken in place, the parenthesis after its
+  # last line
+  if (fn == "(" && length(e) == 2L) {
+    return(cg_wrap("(", cg_format(e[[2]], col + 1L, tail + 1L, base), ")"))
+  }
+  # a unary `-`, `+`, `!` or `~`: the operator before its operand
+  if (fn %in% c("-", "+", "!", "~") && length(e) == 2L) {
+    return(cg_prefix(fn, cg_format(e[[2]], col + nchar(fn), tail, base)))
+  }
+  # `x$name`, `x@name`, `pkg::name`: the left side broken, the name after it
+  if (fn %in% c("$", "@", "::", ":::") && length(e) == 3L) {
+    rhs <- paste0(fn, cg_flat(e[[3]]))
+    return(cg_wrap("", cg_format(e[[2]], col, tail + nchar(rhs), base), rhs))
+  }
+  # a call: one argument per line (an index `x[a, b]` the same, in brackets)
+  close <- ")"
+  if (fn %in% c("[", "[[")) {
+    close <- if (fn == "[") "]" else "]]"
+    e <- as.call(c(list(e[[2]]), as.list(e)[-c(1L, 2L)]))
+    f <- e[[1]]
+  }
+  open <- if (close == ")") {
+    "("
+  } else if (close == "]") {
+    "["
+  } else {
+    "[["
+  }
+  fhead <- cg_flat(f)
+  if (is.na(fhead) || col + nchar(fhead) + 1L > cg_state$width) {
+    # a head that is itself broken (a function literal called at once)
+    hl <- cg_format(f, col, 1L, base)
+    head_lines <- hl[-length(hl)]
+    head <- paste0(hl[length(hl)], open)
+  } else {
+    head_lines <- character()
+    head <- paste0(fhead, open)
+  }
   args <- as.list(e)[-1]
   nm <- names(args) %||% rep("", length(args))
   if (!length(args)) {
-    return(paste0(head, ")"))
+    return(c(head_lines, paste0(head, close)))
   }
   # a last argument in braces hugs the call when the arguments before it fit
   # on the line: `f(a, {` ... `})`
@@ -299,26 +359,82 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
       ""
     )
     open <- paste0(head, paste(before, collapse = ""))
-    if (!anyNA(before) && col + nchar(open) + 1L <= cg_state$width) {
+    if (!anyNA(before) && !length(head_lines) && col + nchar(open) + 1L <= cg_state$width) {
       lines <- cg_format(last, base, 0L, base)
       lines[1] <- paste0(open, lines[1])
-      lines[length(lines)] <- paste0(lines[length(lines)], ")")
-      return(lines)
+      lines[length(lines)] <- paste0(lines[length(lines)], close)
+      return(c(head_lines, lines))
     }
   }
   body <- vector("list", length(args))
   for (k in seq_along(args)) {
     pre <- if (nzchar(nm[k])) paste0(cg_name(nm[k]), " = ") else ""
-    lines <- cg_prefix(
-      pre,
-      cg_format(args[[k]], base + 2L + nchar(pre), if (k < length(args)) 1L else 0L, base + 2L)
-    )
+    lines <- if (identical(args[[k]], quote(expr = ))) {
+      sub(" $", "", pre)
+    } else {
+      cg_prefix(
+        pre,
+        cg_format(args[[k]], base + 2L + nchar(pre), if (k < length(args)) 1L else 0L, base + 2L)
+      )
+    }
     if (k < length(args)) {
       lines[length(lines)] <- paste0(lines[length(lines)], ",")
     }
     body[[k]] <- paste0("  ", lines)
   }
-  c(head, unlist(body, use.names = FALSE), ")")
+  c(head_lines, head, unlist(body, use.names = FALSE), close)
+}
+
+# The head of an `if` or `while`: `if (cond) ` on one line when the condition
+# fits with room for the `{` after it, else the condition broken between
+# `if (` and `) ` as air writes it.
+cg_cond_head <- function(kw, cond, col, base) {
+  head <- paste0(kw, " (")
+  fl <- if (cg_too_wide(cond, cg_state$width - col)) NA_character_ else cg_flat(cond)
+  if (!is.na(fl) && col + nchar(head) + nchar(fl) + 3L <= cg_state$width) {
+    return(paste0(head, fl, ") "))
+  }
+  c(head, paste0("  ", cg_format(cond, base + 2L, 0L, base + 2L)), ") ")
+}
+
+# The column after the last line of `lines` (the first starts at `col`, the
+# others are relative to `base`).
+cg_end_col <- function(lines, col, base) {
+  if (length(lines) == 1L) col + nchar(lines) else base + nchar(lines[length(lines)])
+}
+
+# `a` followed by `b` on its last line.
+cg_join <- function(a, b) {
+  n <- length(a)
+  c(a[-n], paste0(a[n], b[1]), b[-1])
+}
+
+# `pre` before the first line and `post` after the last.
+cg_wrap <- function(pre, lines, post) {
+  lines[1] <- paste0(pre, lines[1])
+  lines[length(lines)] <- paste0(lines[length(lines)], post)
+  lines
+}
+
+# A function literal too wide for its line: its body in braces, one statement
+# per line, as air writes it (air adds the braces to a body that spans lines;
+# the body without them is the same function).
+cg_format_function <- function(e, col, tail, base) {
+  fm <- as.list(e[[2]])
+  args <- vapply(
+    seq_along(fm),
+    function(k) {
+      nm <- cg_name(names(fm)[k])
+      if (identical(fm[[k]], quote(expr = ))) nm else paste0(nm, " = ", cg_flat(fm[[k]]))
+    },
+    ""
+  )
+  head <- paste0("function(", paste(args, collapse = ", "), ") ")
+  body <- e[[3]]
+  if (is.call(body) && identical(body[[1]], as.name("{"))) {
+    return(cg_prefix(head, cg_format(body, col + nchar(head), tail, base)))
+  }
+  c(paste0(head, "{"), paste0("  ", cg_format(body, base + 2L, 0L, base + 2L)), "}")
 }
 
 cg_is_ns <- function(f) {
@@ -394,3 +510,32 @@ cg_normalize_call <- function(e) {
 
 # The target of a pipeline: a name, or an expression such as work$ex.
 cg_target <- function(t) if (is.character(t)) rlang::sym(t) else t
+
+# `e` with the body of each function literal and each branch of an `if` of
+# one statement in braces written without them: the code as it runs, whichever way its text shows it
+# (cg_format_function() writes the braces air writes for a body that spans
+# lines). Used where the text a user runs is compared with the translation.
+cg_unbrace_fn <- function(e) {
+  if (!is.call(e) || !any(c("function", "if") %in% all.names(e))) {
+    return(e)
+  }
+  parts <- as.list(e)
+  for (k in seq_along(parts)) {
+    if (is.call(parts[[k]])) parts[[k]] <- cg_unbrace_fn(parts[[k]])
+  }
+  unb <- function(b) {
+    if (is.call(b) && identical(b[[1]], as.name("{")) && length(b) == 2L) b[[2]] else b
+  }
+  if (identical(parts[[1]], as.name("function"))) {
+    parts[[3]] <- unb(parts[[3]])
+  }
+  if (identical(parts[[1]], as.name("if"))) {
+    parts[[3]] <- unb(parts[[3]])
+    if (length(parts) == 4L) parts[[4]] <- unb(parts[[4]])
+  }
+  out <- as.call(parts)
+  if (!is.null(attributes(e))) {
+    attributes(out) <- attributes(e)
+  }
+  out
+}

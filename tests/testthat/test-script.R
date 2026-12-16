@@ -108,11 +108,12 @@ test_that("PROC SORT is an R call; PROC MEANS shows only the options the program
     txt,
     fixed = TRUE
   )))
-  expect_true(any(grepl(
-    "sas_proc_sql(r\"(create table c as select * from srt where age > 50;)\")",
-    txt,
+  # (the SQL text one clause per line)
+  expect_match(
+    paste(txt, collapse = "\n"),
+    "sas_proc_sql(r\"(create table c as\nselect *\nfrom srt\nwhere age > 50;)\")",
     fixed = TRUE
-  )))
+  )
 })
 
 test_that("a DATA step verb runs the code of its function", {

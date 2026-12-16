@@ -1283,10 +1283,26 @@ merge_reset_lang <- function(vars, an) {
   )
 }
 
+# A character constant of a variable of length `len`: the value padded to its
+# length, or, when the padding is a long run of blanks, the call that pads it
+# (`sas_as_char("", 200L)`), so that the code shows no run of blanks.
+char_const_lang <- function(x, len) {
+  v <- sas_as_char(x, len)
+  if (!rlang::is_string(v)) {
+    return(v)
+  }
+  t <- sub(" +$", "", v)
+  if (nchar(v) - nchar(t) <= char_const_blanks) {
+    return(v)
+  }
+  rlang::call2("sas_as_char", t, as.integer(len))
+}
+char_const_blanks <- 8L
+
 proto_lang <- function(inf, use_init = TRUE) {
   init <- if (use_init) inf$init else NULL
   if (inf$type == "char") {
-    return(sas_as_char(if (is.null(init)) "" else init, inf$len))
+    return(char_const_lang(if (is.null(init)) "" else init, inf$len))
   }
   if (is.null(init)) {
     return(NA_real_)
@@ -2982,10 +2998,14 @@ gen_row_step <- function(an) {
   }
   for (arr in an$arrays) {
     if (arr$temporary) {
-      miss <- if (arr$type == "char") strrep(" ", arr$len) else NA_real_
+      miss <- if (arr$type == "char") char_const_lang("", arr$len) else NA_real_
       vals <- lapply(seq_len(arr$dim), function(k) {
         if (!is.null(arr$init) && k <= length(arr$init)) {
-          if (arr$type == "char") sas_as_char(arr$init[[k]], arr$len) else cg_num(arr$init[[k]])
+          if (arr$type == "char") {
+            char_const_lang(arr$init[[k]], arr$len)
+          } else {
+            cg_num(arr$init[[k]])
+          }
         } else {
           miss
         }
@@ -3640,7 +3660,7 @@ gen_row_call_vars <- function(s, cx) {
     return(Map(
       function(ref, t) {
         ty <- expr_type(t, an)
-        assign_lang(ref, if (ty$type == "char") strrep(" ", ty$len) else NA_real_)
+        assign_lang(ref, if (ty$type == "char") char_const_lang("", ty$len) else NA_real_)
       },
       refs,
       s$targets
