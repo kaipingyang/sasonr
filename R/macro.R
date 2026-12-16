@@ -796,71 +796,90 @@ mp_skip_macro_comment <- function(src, k) {
 }
 
 # Copy DATALINES data raw, from just after the `;` of the DATALINES statement.
+# The lines are found in windows of the code points (doubling in size, so a
+# block costs time proportional to its length), the end line by vectors. The
+# data lines go to the sink in one piece: adding them one by one grows the
+# sink's text and position maps once per line (quadratic in the number of
+# lines). A line is added on its own while the sink's text is empty (the sink
+# then takes the current line as the line of its text); consecutive lines are
+# one contiguous range of the source.
 mp_copy_datalines <- function(src, i, ses, sink) {
   n <- src$n
+  cp <- src$cp
   four <- sink$dl4
   mapped <- !is.null(src$line_of)
-  # The data lines go to the sink in one piece: adding them one by one grows
-  # the sink's text and position maps once per line (quadratic in the number
-  # of lines). A line is added on its own while the sink's text is empty (the
-  # sink then takes the current line as the line of its text).
-  pending <- vector("list", 64L)
-  n_pending <- 0L
+  p_from <- NA_integer_
+  p_to <- NA_integer_
   flush <- function() {
-    if (n_pending > 0L) {
-      text <- paste(unlist(pending[seq_len(n_pending)], use.names = FALSE), collapse = "")
-      n_pending <<- 0L
-      sink$add(text, mapped = mapped)
+    if (!is.na(p_from)) {
+      sink$add(src_text(src, p_from, p_to), mapped = mapped)
+      p_from <<- NA_integer_
     }
-    invisible()
-  }
-  add <- function(text) {
-    if (sink$acc_n == 0L) {
-      flush()
-      sink$add(text, mapped = mapped)
-      return(invisible())
-    }
-    n_pending <<- n_pending + 1L
-    if (n_pending > length(pending)) {
-      length(pending) <<- 2L * length(pending)
-    }
-    pending[[n_pending]] <<- text
     invisible()
   }
   e <- i
-  while (e <= n && src$cp[e] != 10L) {
+  while (e <= n && cp[e] != 10L) {
     e <- e + 1L
   }
   # (the last line of the text may have no line break: up to its end)
   sink$add(src_text(src, i, min(e, n)), mapped = mapped)
   i <- e + 1L
+  chunk <- 4096L
   while (i <= n) {
-    e <- i
-    while (e <= n && src$cp[e] != 10L) {
-      e <- e + 1L
+    hi <- min(n, i + chunk - 1L)
+    chunk <- 2L * chunk
+    nl <- i - 1L + which(cp[i:hi] == 10L)
+    if (hi < n && !length(nl)) {
+      next
     }
-    line_cp <- if (e > i) src$cp[i:(e - 1L)] else integer()
+    # the lines that end in this window (the last one of the text may have no
+    # line break): from `starts` to the break at `ends` (n + 1 for none)
+    ends <- if (hi == n && (!length(nl) || nl[length(nl)] < n)) c(nl, n + 1L) else nl
+    starts <- c(i, ends[-length(ends)] + 1L)
     if (four) {
-      if (length(line_cp) >= 4L && all(line_cp[1:4] == 59L)) {
-        flush()
-        sink$add(src_text(src, i, i + 3L), mapped = mapped)
-        sink$end_datalines()
-        return(i + 4L)
-      }
+      at <- starts + 3L
+      ok <- at < ends
+      ok[ok] <- cp[starts[ok]] == 59L &
+        cp[starts[ok] + 1L] == 59L &
+        cp[starts[ok] + 2L] == 59L &
+        cp[at[ok]] == 59L
+      term <- which(ok)[1L]
     } else {
-      nb <- which(!is_ws_cp(line_cp))
-      if (length(nb) > 0 && line_cp[nb[1]] == 59L) {
-        flush()
-        sink$add(src_text(src, i, i + nb[1] - 1L), mapped = mapped)
-        sink$end_datalines()
-        return(i + nb[1])
+      # the first non-blank of each line (none before its end: a blank line)
+      w <- seq.int(starts[1L], length.out = max(ends[length(ends)] - starts[1L], 0L))
+      nb <- w[!is_ws_cp(cp[w])]
+      first <- nb[findInterval(starts - 1L, nb) + 1L]
+      ok <- !is.na(first) & first < ends
+      ok[ok] <- cp[first[ok]] == 59L
+      term <- which(ok)[1L]
+    }
+    n_data <- if (is.na(term)) length(starts) else term - 1L
+    k <- 1L
+    while (k <= n_data && sink$acc_n == 0L && is.na(p_from)) {
+      if (mapped) {
+        ses$line <- src$line_of[starts[k]]
+      }
+      sink$add(src_text(src, starts[k], min(ends[k], n)), mapped = mapped)
+      k <- k + 1L
+    }
+    if (k <= n_data) {
+      if (is.na(p_from)) {
+        p_from <- starts[k]
+      }
+      p_to <- min(ends[n_data], n)
+      if (mapped) {
+        ses$line <- src$line_of[starts[n_data]]
       }
     }
-    if (mapped) {
-      ses$line <- src$line_of[i]
+    if (!is.na(term)) {
+      s <- starts[term]
+      stop_at <- if (four) s + 3L else first[term]
+      flush()
+      sink$add(src_text(src, s, stop_at), mapped = mapped)
+      sink$end_datalines()
+      return(stop_at + 1L)
     }
-    add(src_text(src, i, min(e, n)))
-    i <- e + 1L
+    i <- ends[length(ends)] + 1L
   }
   flush()
   sink$end_datalines()

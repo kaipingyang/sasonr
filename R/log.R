@@ -468,8 +468,8 @@ log_step_tail_extend <- function(eng, last, text) {
   }
   # the program lines between the step's lines and this chunk (a macro
   # statement such as %PUT does not move src_line) hold only blanks and comments
-  first <- vctrs::vec_cast(last, integer()) -
-    lengths(regmatches(text, gregexpr("\n", text, fixed = TRUE)))
+  # (line feeds counted in bytes: gregexpr() is quadratic on a long chunk)
+  first <- vctrs::vec_cast(last, integer()) - sum(charToRaw(text) == as.raw(10L))
   if (first - 1L > st$tail_to) {
     gap <- paste(eng$program$lines[(st$tail_to + 1L):(first - 1L)], collapse = "\n")
     if (grepl("\\S", gsub("(?s)/\\*.*?\\*/", " ", gap, perl = TRUE), perl = TRUE)) return(FALSE)

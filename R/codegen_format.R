@@ -98,8 +98,11 @@ cg_too_wide <- function(e, limit) {
       return()
     }
     if (is.call(x)) {
-      for (k in seq_along(x)) {
-        a <- x[[k]]
+      # (one list of the arguments: `x[[k]]` on a call costs time in its
+      # length, a c() of thousands of DATALINES lines)
+      xs <- as.list(x)
+      for (k in seq_along(xs)) {
+        a <- xs[[k]]
         if (!missing(a)) {
           walk(a)
         }
@@ -367,6 +370,15 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
       return(c(head_lines, lines))
     }
   }
+  # a long call of plain constants (the DATALINES lines and their line
+  # numbers): each argument on its line, its text written at once
+  if (length(args) >= 16L && !any(nzchar(nm))) {
+    txt <- cg_const_texts(args)
+    if (!anyNA(txt)) {
+      body <- paste0("  ", txt, c(rep(",", length(txt) - 1L), ""))
+      return(c(head_lines, head, body, close))
+    }
+  }
   body <- vector("list", length(args))
   for (k in seq_along(args)) {
     pre <- if (nzchar(nm[k])) paste0(cg_name(nm[k]), " = ") else ""
@@ -436,6 +448,34 @@ cg_format_function <- function(e, col, tail, base) {
     return(cg_prefix(head, cg_format(body, col + nchar(head), tail, base)))
   }
   c(paste0(head, "{"), paste0("  ", cg_format(body, base + 2L, 0L, base + 2L)), "}")
+}
+
+# The text of each argument that is a plain constant, NA for the others: a
+# string of printable ASCII without `"` or `\\`, or a non-missing integer,
+# without attributes. These are the texts deparse() writes for them, on one
+# line whatever its width (cg_format() of such a constant returns that text).
+cg_const_texts <- function(args) {
+  txt <- rep(NA_character_, length(args))
+  # (primitives only: no closure call per argument)
+  is_chr <- vapply(args, is.character, NA)
+  is_int <- vapply(args, is.integer, NA)
+  plain <- (is_chr | is_int) & lengths(args) == 1L
+  if (!any(plain)) {
+    return(txt)
+  }
+  plain[plain] <- lengths(lapply(args[plain], attributes)) == 0L
+  chr <- plain & is_chr
+  if (any(chr)) {
+    x <- unlist(args[chr], use.names = FALSE)
+    ok <- !is.na(x) & !grepl("[^ -~]|[\"\\\\]", x, useBytes = TRUE)
+    txt[chr] <- ifelse(ok, paste0("\"", x, "\""), NA_character_)
+  }
+  int <- plain & is_int
+  if (any(int)) {
+    x <- unlist(args[int], use.names = FALSE)
+    txt[int] <- ifelse(is.na(x), NA_character_, paste0(x, "L"))
+  }
+  txt
 }
 
 cg_is_ns <- function(f) {
