@@ -460,27 +460,59 @@ ds_form_masks <- function(stages) {
   if (!length(defs)) {
     return(stages)
   }
+  # every item (a mutate value, or the code of another stage) has an id, the
+  # names it mentions (all.names(), kept current) and, for each guard, the
+  # ids of the items that name it: the uses of a guard are found without a
+  # scan of every item per guard (quadratic in nested IF-THEN DO blocks and
+  # in OUTPUT statements to many data sets)
+  items_of <- function(st) if (st$kind == "mutate") st$code else list(st$code)
+  n_items <- vapply(stages, function(st) length(items_of(st)), 1L)
+  ids <- vector("list", length(stages))
+  stage_of <- integer(sum(n_items))
+  nms <- vector("list", sum(n_items))
+  idx <- new.env(parent = emptyenv())
+  note <- function(id) {
+    for (h in unique(nms[[id]][is_guard(nms[[id]])])) {
+      idx[[h]] <- c(idx[[h]], id)
+    }
+  }
+  n_id <- 0L
+  for (i in seq_along(stages)) {
+    items <- items_of(stages[[i]])
+    ids[[i]] <- n_id + seq_len(n_items[[i]])
+    for (j in seq_along(items)) {
+      n_id <- n_id + 1L
+      stage_of[[n_id]] <- i
+      nms[n_id] <- list(all.names(items[[j]]))
+      note(n_id)
+    }
+  }
+  def_ids <- vapply(defs, function(d) ids[[d[1L]]][[d[2L]]], 1L)
   taken <- character()
   for (g in names(defs)) {
     i <- defs[[g]][1L]
-    j <- defs[[g]][2L]
+    did <- def_ids[[g]]
+    j <- match(did, ids[[i]])
     expr <- stages[[i]]$code[[j]]
-    uses <- ds_form_guard_uses(stages, g, i, j)
+    uses <- ds_form_guard_uses(stages, g, i, j, ids, stage_of, nms, idx[[g]])
     inline <- length(uses) == 1L &&
       uses[[1]]$safe &&
-      !ds_form_assigned_between(stages, all.names(expr), i, j, uses[[1]]$i, uses[[1]]$j)
+      !ds_form_assigned_between(stages, nms[[did]], i, j, uses[[1]]$i, uses[[1]]$j)
     if (inline) {
       u <- uses[[1]]
+      uid <- ids[[u$i]][[u$j]]
       if (stages[[u$i]]$kind == "mutate") {
         stages[[u$i]]$code[[u$j]] <- ds_form_subst(stages[[u$i]]$code[[u$j]], g, expr)
+        nms[uid] <- list(all.names(stages[[u$i]]$code[[u$j]]))
       } else {
         stages[[u$i]]$code <- ds_form_subst(stages[[u$i]]$code, g, expr)
+        nms[uid] <- list(all.names(stages[[u$i]]$code))
       }
+      note(uid)
+      # (the later items of this stage move up: positions follow the ids)
       stages[[i]]$code <- stages[[i]]$code[-j]
-      # the positions of the later guards of this stage move up
-      for (h in names(defs)) {
-        if (defs[[h]][1L] == i && defs[[h]][2L] > j) defs[[h]][2L] <- defs[[h]][2L] - 1L
-      }
+      ids[[i]] <- ids[[i]][-j]
+      stage_of[[did]] <- NA_integer_
       next
     }
     nm <- ds_form_mask_name(expr, taken)
@@ -493,31 +525,44 @@ ds_form_masks <- function(stages) {
       } else {
         stages[[k]]$code <- ds_form_subst(stages[[k]]$code, g, sym)
       }
+      items <- items_of(stages[[k]])
+      for (jj in seq_along(items)) {
+        nms[ids[[k]][[jj]]] <- list(all.names(items[[jj]]))
+      }
     }
   }
   Filter(function(st) st$kind != "mutate" || length(st$code) > 0L, stages)
 }
 
-# The uses of guard `g` (defined by item `j0` of stage `i0`): list(i, j,
-# safe), `safe` when the use evaluates the guard's condition on every row.
-ds_form_guard_uses <- function(stages, g, i0, j0) {
-  uses <- list()
+# The uses of guard `g` (defined by item `j0` of stage `i0`), in the order
+# of the stages and items: list(i, j, safe), once per mention, `safe` when
+# the use evaluates the guard's condition on every row.  `cand`: the ids of
+# the items that have named `g` (ds_form_masks(); `ids`, `stage_of` and
+# `nms` as there).
+ds_form_guard_uses <- function(stages, g, i0, j0, ids, stage_of, nms, cand) {
+  cand <- unique(cand)
+  cand <- cand[!is.na(stage_of[cand])]
+  if (!length(cand)) {
+    return(list())
+  }
   sym <- as.name(g)
-  for (i in seq(i0, length(stages))) {
-    st <- stages[[i]]
-    items <- if (st$kind == "mutate") st$code else list(st$code)
-    for (j in seq_along(items)) {
-      if (i == i0 && j <= j0) {
-        next
-      }
-      e <- items[[j]]
-      n <- sum(all.names(e) == g)
-      if (!n) {
-        next
-      }
-      safe <- n == 1L && ds_form_guard_safe(e, sym)
-      uses <- c(uses, rep(list(list(i = i, j = j, safe = safe)), n))
+  si <- stage_of[cand]
+  sj <- vapply(seq_along(cand), function(k) match(cand[[k]], ids[[si[[k]]]]), 1L)
+  uses <- list()
+  for (k in order(si, sj)) {
+    i <- si[[k]]
+    j <- sj[[k]]
+    if (i < i0 || (i == i0 && j <= j0)) {
+      next
     }
+    n <- sum(nms[[cand[[k]]]] == g)
+    if (!n) {
+      next
+    }
+    st <- stages[[i]]
+    e <- if (st$kind == "mutate") st$code[[j]] else st$code
+    safe <- n == 1L && ds_form_guard_safe(e, sym)
+    uses <- c(uses, rep(list(list(i = i, j = j, safe = safe)), n))
   }
   uses
 }
