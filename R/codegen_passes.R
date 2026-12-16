@@ -150,9 +150,7 @@ pass_unused_first_last <- function(stages, facts) {
       seq_along(st$code),
       function(j) {
         e <- st$code[[j]]
-        grepl("^(first|last)\\.", nms[j]) &&
-          is.call(e) &&
-          (identical(e[[1]], quote(sas_by_first)) || identical(e[[1]], quote(sas_by_last)))
+        grepl("^(first|last)\\.", nms[j]) && is_by_flag_call(e)
       },
       logical(1)
     )
@@ -163,20 +161,26 @@ pass_unused_first_last <- function(stages, facts) {
       next
     }
     later <- c(unlist(lapply(stages[seq_along(stages) > k], stage_used_names)), facts$reads_after)
-    # read by a later column of the same mutate, or by any later stage: the
-    # last column that reads each name and the last column of each name, found
-    # once (the names read by the columns after each flagged one, gathered per
-    # column, took time n^3 for n BY variables)
+    # read by a later column of the same mutate that stays, or by any later
+    # stage: one sweep from the last column back, with the names that the
+    # columns kept so far read in a hashed set (a flag that the next BY
+    # variable's flag reads, by_flag_calls(), goes when that one goes; the
+    # names read by the columns after each flagged one, gathered per column,
+    # took time n^3 for n BY variables)
     used <- unname(Map(item_used_names, st$code, nms))
-    use_name <- unlist(used, use.names = FALSE)
-    use_col <- rep(seq_along(used), lengths(used))
-    last_read <- if (length(use_name)) vapply(split(use_col, use_name), max, 1L) else integer()
+    in_later <- nms %in% later
     last_def <- length(nms) + 1L - match(nms, rev(nms))
+    read_set <- new.env(parent = emptyenv())
     drop <- logical(length(nms))
-    for (j in which(flag)) {
-      lr <- last_read[nms[j]]
-      read_later <- !is.na(lr) && lr > j
-      drop[j] <- !read_later && !nms[j] %in% later && last_def[j] <= j
+    for (j in rev(seq_along(nms))) {
+      if (flag[j]) {
+        drop[j] <- is.null(read_set[[nms[j]]]) && !in_later[j] && last_def[j] <= j
+      }
+      if (!drop[j]) {
+        for (u in used[[j]]) {
+          if (nzchar(u)) read_set[[u]] <- TRUE
+        }
+      }
     }
     if (!any(drop)) {
       next
@@ -297,7 +301,7 @@ pass_by_first_value <- function(stages, facts) {
 # mutate or the sort check (no row is removed, added or regrouped).
 first_flag_is_input <- function(stages, k, flag, by) {
   b <- sub("^first\\.", "", flag)
-  keys <- rlang::call2("sas_by_first", !!!rlang::syms(by[seq_len(match(b, by))]))
+  keys <- by_flag_calls(by[seq_len(match(b, by))])[[flag]]
   set_at <- integer()
   for (i in seq_len(k - 1L)) {
     st <- stages[[i]]
