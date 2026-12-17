@@ -13,6 +13,11 @@
   `s |> sas_ods_output(OneWayFreqs = "t")`. Table names match in any case.
   To migrate, replace `sas_ods_output_to(` with `sas_ods_output(`.
 
+* Library members stored as uncompressed `.sas7bdat` files are read by the
+  package's own reader, several times faster for large members.
+  Compressed files and files it does not handle are read as before.
+  `options(sasonr.sas7bdat_reader = "haven")` turns the reader off.
+
 ## sasonr 0.1.2.9000
 
 * `sas_char()`, `sas_num()`, `sas_attrs()`, `sas_symput()` and `sas_symputx()`
