@@ -126,11 +126,12 @@ SEXP sas7bdat_read_cpp(std::string path, int ncol, cpp11::integers sel,
 
   auto prepare = [&]() -> bool {
     if (!have_rowsize || ncol_file != ncol || (int64_t)cols.size() != ncol ||
-        deleted != 0) {
+        deleted != 0 || row_len == 0 || row_len > page_size) {
       return false;
     }
     for (const col_info& c : cols) {
-      if (c.off + c.width > row_len) return false;
+      // no overflow: off <= row_len before width <= row_len - off
+      if (c.off > row_len || c.width > row_len - c.off) return false;
       if (c.type == 1) {
         if (c.width < 3 || c.width > 8) return false;
       } else if (c.type != 2) {
@@ -206,7 +207,8 @@ SEXP sas7bdat_read_cpp(std::string path, int ncol, cpp11::integers sel,
   auto read_rows = [&](uint64_t start, uint64_t n) -> bool {
     if (!ready && !prepare()) return false;
     if (n > total - nread) return false;
-    if (start + n * row_len > page_size) return false;
+    // no overflow: start <= page_size, row_len in [1, page_size]
+    if (start > page_size || n > (page_size - start) / row_len) return false;
     for (uint64_t r = 0; r < n; r++) {
       if (!read_row(page.data() + start + r * row_len)) return false;
     }

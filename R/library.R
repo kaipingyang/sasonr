@@ -706,7 +706,8 @@ sas7bdat_values <- function(f, vars, sel) {
   }
   miss <- sas_missing_vec(c(".", "._", paste0(".", LETTERS)))
   cols <- sas7bdat_read_cpp(path.expand(f), length(vars), which(sel) - 1L, miss)
-  if (is.null(cols)) {
+  # the reader's columns must all have the length the file records
+  if (is.null(cols) || length(unique(lengths(cols))) != 1L) {
     return(NULL)
   }
   names(cols) <- vars[sel]
