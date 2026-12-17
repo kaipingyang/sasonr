@@ -317,8 +317,23 @@ result_translation <- function(x) {
   if (identical(name, "html")) {
     return(sas_ods_html(x))
   }
+  # the listing, rendered when first read (proc_result_listing())
+  if (name %in% proc_result_listing_fields) {
+    return(proc_result_listing(x)[[name]])
+  }
   NextMethod()
 }
+
+#' @export
+`[[.sasonr_proc_result` <- function(x, i, ...) {
+  if (rlang::is_string(i) && i %in% proc_result_listing_fields) {
+    return(proc_result_listing(x)[[i]])
+  }
+  NextMethod()
+}
+
+# The fields of a procedure result that hold its listing (proc_render_listing()).
+proc_result_listing_fields <- c("listing", "lst", "pages", "groups")
 
 # One line per step: how the step runs.  DATA steps: the translation level
 # (L1 vectorised, L2 vectorised with cross-row logic such as BY groups

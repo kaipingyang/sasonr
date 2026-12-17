@@ -172,7 +172,9 @@ sas_ods_listing <- function(x, file = NULL) {
   if (!is.null(file) && !rlang::is_string(file)) {
     rlang::abort("`file` must be `NULL` or one path.", class = "sasonr_error")
   }
-  lines <- if (inherits(x, c("sasonr_proc_result", "sasonr_result"))) {
+  lines <- if (inherits(x, "sasonr_proc_result")) {
+    lst_console(proc_result_listing(x)$marked %||% x$listing)
+  } else if (inherits(x, "sasonr_result")) {
     lst_console(attr(x, "listing_pages", exact = TRUE) %||% x$listing)
   } else {
     if (!R6::is.R6(x) || !inherits(x, "SasSession")) {

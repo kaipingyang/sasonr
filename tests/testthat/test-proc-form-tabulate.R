@@ -290,17 +290,16 @@ test_that("an output of several pages: without titles the step equals the progra
     )
   expect_identical(res$pages, 2L)
   expect_length(res$tables, 2L)
-  # titles above a page of a multi-page output: not implemented, in both forms
-  expect_error(
-    have |>
-      sas_proc_tabulate(
-        class = c(grp, sub),
-        table = sas_tabulate_table("grp, n"),
-        table = sas_tabulate_table("sub, n"),
-        .settings = sas_settings(titles = "T")
-      ),
-    class = "sasonr_unsupported"
-  )
+  # titles above a page of a multi-page output: not implemented, in both
+  # forms (the listing of a result is rendered when it is read)
+  res_t <- have |>
+    sas_proc_tabulate(
+      class = c(grp, sub),
+      table = sas_tabulate_table("grp, n"),
+      table = sas_tabulate_table("sub, n"),
+      .settings = sas_settings(titles = "T")
+    )
+  expect_error(sas_ods_listing(res_t), class = "sasonr_unsupported")
   s <- tf_session()
   invisible(sas_run("title 'T';", session = s))
   expect_error(rlang::inject(sas_proc_step(s, !!call)), class = "sasonr_unsupported")
@@ -310,17 +309,15 @@ test_that("an output of several pages: without titles the step equals the progra
   )
   # a BY group of several pages under titles as well
   srt <- sas_work(tf_session())$srt
-  expect_error(
-    srt |>
-      sas_proc_tabulate(
-        by = sub,
-        class = grp,
-        table = sas_tabulate_table("grp, n"),
-        table = sas_tabulate_table("n"),
-        .settings = sas_settings(titles = "T")
-      ),
-    class = "sasonr_unsupported"
-  )
+  res_t <- srt |>
+    sas_proc_tabulate(
+      by = sub,
+      class = grp,
+      table = sas_tabulate_table("grp, n"),
+      table = sas_tabulate_table("n"),
+      .settings = sas_settings(titles = "T")
+    )
+  expect_error(sas_ods_listing(res_t), class = "sasonr_unsupported")
 })
 
 test_that("WHERE, FORMAT and KEYLABEL statements and the WARNINGs: the step equals the program", {
