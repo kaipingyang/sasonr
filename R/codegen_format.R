@@ -550,10 +550,10 @@ cg_raw_text <- function(x) {
 
 # A raw string of `x`: `r"(...)"`, with dashes until its end does not occur in `x`.
 r_raw <- function(x) {
-  d <- ""
-  while (grepl(paste0(")", d, "\""), x, fixed = TRUE)) {
-    d <- paste0(d, "-")
-  }
+  # dash counts of every `)-...-"` in x; the fewest dashes not among them
+  used <- nchar(unlist(regmatches(x, gregexpr(')-*"', x)))) - 2L
+  n <- setdiff(seq.int(0L, length(used)), used)[1L]
+  d <- strrep("-", n)
   paste0("r\"", d, "(", x, ")", d, "\"")
 }
 
