@@ -247,12 +247,14 @@ print_layout_heads <- function(a, dest, fws) {
 print_model_parts <- function(m) {
   cl <- m$cells
   nc <- nrow(m$cols)
-  lines <- render_cell_lines(m)
+  # the lines of cells `i`, all in one vector (no list of every cell)
+  lstart <- cumsum(cl$nline) - cl$nline
+  lines_of <- function(i) m$lines[sequence(cl$nline[i], lstart[i] + 1L)]
   head <- which(cl$part == "head")
   head <- head[order(cl$c0[head])]
   body <- which(cl$part %in% c("body", "rowhead"))
   body <- body[order(cl$c0[body], cl$r0[body])]
-  values <- split(unlist(lines[body], use.names = FALSE), factor(cl$c0[body], seq_len(nc)))
+  values <- split(lines_of(body), factor(cl$c0[body], seq_len(nc)))
   names(values) <- NULL
   total <- function(what) {
     r <- which(m$rows$total == what)
@@ -261,15 +263,15 @@ print_model_parts <- function(m) {
     }
     i <- which(cl$part == "summary" & cl$r0 == r)
     i <- i[order(cl$c0[i])]
-    list(text = unlist(lines[i], use.names = FALSE), value = cl$value_chr[i])
+    list(text = lines_of(i), value = cl$value_chr[i])
   }
   ln <- which(cl$part == "line")
   list(
     nr = sum(m$rows$part == "body"),
-    heads = lines[head],
+    heads = lapply(head, lines_of),
     values = values,
     sub = total("sub"),
     grand = total("grand"),
-    n_line = if (length(ln)) lines[[ln]] else NULL
+    n_line = if (length(ln)) lines_of(ln) else NULL
   )
 }

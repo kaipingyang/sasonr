@@ -359,16 +359,30 @@ report_listing_render <- function(m, ls, ps, line = NULL, ntitle = NA, nfoot = N
   alt <- which(!is.na(cl$page_chr))
   bad_alt <- cl$r0[alt[cl$page_chr[alt] == "\001"]]
   alt <- alt[cl$page_chr[alt] != "\001"]
-  grid2 <- grid
-  grid2[cbind(first[cl$r0[alt]], cl$c0[alt])] <- pad(cl$page_chr[alt], w[cl$c0[alt]], cl$just[alt])
-  gaps <- matrix(strrep(" ", sp), nout, nc, byrow = TRUE)
+  gaps <- strrep(" ", sp)
   join <- function(g) {
+    if (!nrow(g)) {
+      return(character())
+    }
     blank <- which(!nzchar(g))
     g[blank] <- strrep(" ", w[col(g)[blank]])
-    do.call(paste0, lapply(seq_len(nc), function(j) paste0(gaps[, j], g[, j])))
+    do.call(paste0, lapply(seq_len(nc), function(j) paste0(gaps[j], g[, j])))
   }
   out <- join(grid)
-  out2 <- if (length(alt)) join(grid2) else out
+  # the first lines of the rows that show their values again on a new page
+  # (only these lines of `out2` are read)
+  arows <- integer()
+  alt_lines <- character()
+  if (length(alt)) {
+    arows <- unique(first[cl$r0[alt]])
+    grid2 <- grid[arows, , drop = FALSE]
+    grid2[cbind(match(first[cl$r0[alt]], arows), cl$c0[alt])] <- pad(
+      cl$page_chr[alt],
+      w[cl$c0[alt]],
+      cl$just[alt]
+    )
+    alt_lines <- join(grid2)
+  }
   # HEADLINE: the rule row among the heading rows
   hl <- first[which(m$rows$part == "head" & m$rows$listing_only)]
   hl <- hl[vapply(hl, function(r) all(startsWith(grid[r, ], "-")), NA)]
@@ -380,10 +394,10 @@ report_listing_render <- function(m, ls, ps, line = NULL, ntitle = NA, nfoot = N
       m$lines[sequence(cl$nline[txt], lstart[txt] + 1L)],
       cl$lst_col[txt]
     )
-    out2[first[cl$r0[txt]]] <- out[first[cl$r0[txt]]]
   }
   out <- chr_rtrim(out)
-  out2 <- chr_rtrim(out2)
+  out2 <- out
+  out2[arows] <- chr_rtrim(alt_lines)
   pl <- m$page_lines %||% list()
   ph <- if (!is.null(pl$before)) chr_rtrim(place(pl$before$text, pl$before$col)) else character()
   pf <- if (!is.null(pl$after)) chr_rtrim(place(pl$after$text, pl$after$col)) else character()
@@ -462,16 +476,21 @@ report_pages <- function(
   hb <- ht[body]
   cs <- c(0L, cumsum(hb))
   pb <- which(rows$page_before[body])
+  # for every row i at once (findInterval() checks and copies its table on
+  # each call, so it is never called per page): the row before the next row
+  # that starts a page (BREAK / RBREAK with PAGE) after i, and the last row
+  # that fits on a page from i on
+  ib <- seq_len(nb)
+  stop_all <- pb[findInterval(ib, pb) + 1L] - 1L
+  stop_all[is.na(stop_all)] <- nb
+  fit_all <- findInterval(cs[ib] + cap, cs) - 1L
   pages <- vector("list", nb + 1L)
   np <- 0L
   i <- 1L
   forced <- FALSE
   while (i <= nb) {
-    # the next row that starts a page (BREAK / RBREAK with PAGE), after i
-    nx <- pb[findInterval(i, pb) + 1L]
-    stop_at <- if (is.na(nx)) nb else nx - 1L
-    # the last row that fits from i on
-    e <- findInterval(cs[i] + cap, cs) - 1L
+    stop_at <- stop_all[i]
+    e <- fit_all[i]
     if (forced && e < i) {
       # a row after a page break taller than the page stays on its page
       e <- i
@@ -507,6 +526,10 @@ report_pages <- function(
     pages[[np]] <- integer()
   }
   pages <- pages[seq_len(np)]
+  is_alt <- logical(nr)
+  is_alt[alt_rows] <- TRUE
+  is_bad <- logical(nr)
+  is_bad[bad_alt] <- TRUE
   parts <- vector("list", 2L * length(pages) - 1L)
   for (k in seq_along(pages)) {
     pr <- pages[[k]]
@@ -516,8 +539,8 @@ report_pages <- function(
         abort_unsupported("a PROC REPORT page that starts with a rule or a blank line", line)
       }
       dr <- pr[rows$part[pr] == "body"]
-      if (k > 1L && length(dr) && dr[1L] %in% c(alt_rows, bad_alt)) {
-        if (dr[1L] != pr[1L] || dr[1L] %in% bad_alt) {
+      if (k > 1L && length(dr) && (is_alt[dr[1L]] || is_bad[dr[1L]])) {
+        if (dr[1L] != pr[1L] || is_bad[dr[1L]]) {
           abort_unsupported(
             "ORDER values shown again on a row that is not the first of its page",
             line
@@ -526,7 +549,7 @@ report_pages <- function(
       }
       idx <- sequence(ht[pr], first[pr])
       bl <- out[idx]
-      if (k > 1L && length(dr) && dr[1L] %in% alt_rows) {
+      if (k > 1L && length(dr) && is_alt[dr[1L]]) {
         bl[1L] <- out2[first[dr[1L]]]
       }
     }
