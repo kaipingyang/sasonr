@@ -277,6 +277,10 @@ sx_helper_depth <- function(e) {
     return(0L)
   }
   h <- e[[1L]]
+  # (a special missing value, sas_missing(".A"), is a constant)
+  if (identical(h, as.name("sas_missing")) && length(e) == 2L && is.character(e[[2L]])) {
+    return(0L)
+  }
   own <- is.symbol(h) && startsWith(as.character(h), "sas_")
   d <- 0L
   args <- as.list(e)[-1L]
@@ -469,16 +473,23 @@ sx_pass_on <- function() "cond_expr" %in% codegen_passes_on()
 pass_cond_expr <- function(stages, facts) {
   info <- facts$an$info
   type_of <- function(v) info[[v]]$type
+  # (the R form of cg_plain_cond(): the stages are vectorised code, the
+  # variables those of the step)
+  pcx <- list(mode = "vec", an = facts$an)
+  plain <- function(code) cg_plain_cond(code, pcx)
   for (k in seq_along(stages)) {
     s <- stages[[k]]
     if (identical(s$kind, "filter")) {
       stages[[k]]$code <- sx_cond_form(s$code, type_of, filter = TRUE)
     } else if (identical(s$kind, "mutate") && is.list(s$code)) {
       code <- s$code
+      nms <- names(code) %||% rep("", length(code))
       for (j in seq_along(code)) {
         e <- code[[j]]
         if (is.call(e) && any(cond_helper_names %in% all.names(e))) {
-          code[[j]] <- sx_rewrite_helpers(e, type_of)
+          code[[j]] <- sx_rewrite_helpers(e, type_of, plain)
+        } else if (nzchar(nms[[j]]) && !startsWith(nms[[j]], ".")) {
+          code[[j]] <- sx_value_form(e, type_of)
         }
       }
       stages[[k]]$code <- code
@@ -487,10 +498,57 @@ pass_cond_expr <- function(stages, facts) {
   stages
 }
 
+# Calls whose value is a comparison or a logical operation (0 / 1).
+sx_logic_calls <- c(names(plain_ops), "sas_and", "sas_or", "sas_not", "sas_in", "sas_between")
+
+# The value `e` of an assignment in a mutate stage (a variable of the step,
+# not a temporary): `sas_expr("...")` when it is a comparison or logical
+# operation that needs two or more nested helpers and the text gives exactly
+# the same code again (sx_cond_form()); else `e`.
+sx_value_form <- function(e, type_of) {
+  if (
+    !is.call(e) ||
+      !is.symbol(e[[1L]]) ||
+      !(as.character(e[[1L]]) %in% sx_logic_calls) ||
+      sx_helper_depth(e) < 2L
+  ) {
+    return(e)
+  }
+  code <- rlang::call2("sas_true", e)
+  sx <- sx_cond_form(code, type_of, filter = FALSE)
+  if (identical(sx, code)) e else sx
+}
+
+# The condition `code` (generated: sas_true(<value>)) of a branch of
+# sas_if_else() / sas_select(), which take the SAS truth of a condition
+# themselves (truth(), the function of sas_true()), in the form of the
+# emission rule (spec 20 section 0): the R form when every comparison has one
+# (`plain`: cg_plain_cond()); else the value without sas_true() when it needs
+# at most one helper; else `sas_expr("...")` when the text gives the same code
+# again; else the R form with the helpers left in it, or the value.
+sx_arm_cond <- function(code, type_of, plain = identity) {
+  if (!is.call(code) || !identical(code[[1L]], as.name("sas_true")) || length(code) != 2L) {
+    return(code)
+  }
+  p <- plain(code)
+  if (!identical(p, code) && sx_helper_depth(p) == 0L) {
+    return(p)
+  }
+  val <- code[[2L]]
+  if (sx_helper_depth(val) < 2L) {
+    return(val)
+  }
+  sx <- sx_cond_form(code, type_of, filter = FALSE)
+  if (!identical(sx, code)) {
+    return(sx)
+  }
+  if (!identical(p, code)) p else val
+}
+
 # The conditions of the sas_if_else() / sas_select() calls in `e` (also
 # nested in their values) in the translator's form; `e` contains such a
 # call.
-sx_rewrite_helpers <- function(e, type_of) {
+sx_rewrite_helpers <- function(e, type_of, plain = identity) {
   if (!is.call(e)) {
     return(e)
   }
@@ -507,13 +565,13 @@ sx_rewrite_helpers <- function(e, type_of) {
     }
     if (helper && !nzchar(nms[[k]]) && identical(a[[1L]], as.name("~")) && length(a) == 3L) {
       if (!value_form) {
-        a[[2L]] <- sx_cond_form(a[[2L]], type_of, filter = FALSE)
+        a[[2L]] <- sx_arm_cond(a[[2L]], type_of, plain)
       }
-      a[[3L]] <- sx_rewrite_helpers(a[[3L]], type_of)
+      a[[3L]] <- sx_rewrite_helpers(a[[3L]], type_of, plain)
     } else {
       # (the caller checked that the code has a helper call; each node is
       # walked once)
-      a <- sx_rewrite_helpers(a, type_of)
+      a <- sx_rewrite_helpers(a, type_of, plain)
     }
     e[[k]] <- a
   }
