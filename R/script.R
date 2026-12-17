@@ -981,7 +981,7 @@ script_tr_none <- function(tr) {
   be <- cg_backend()
   for (k in seq_along(disp)) {
     if (!identical(disp[[k]], tr$disp[[k]])) {
-      items[[k]] <- paste(cg_emit(be, disp[[k]]), collapse = "\n")
+      items[[k]] <- cg_raw_expand(paste(cg_emit(be, disp[[k]]), collapse = "\n"))
     }
   }
   tr$disp <- disp
@@ -1403,15 +1403,8 @@ script_stmts <- function(stext) {
   out
 }
 
-# R literals: a string, a raw string for SAS text.
+# R literals: a string; a raw string for SAS text is r_raw() (codegen_format.R).
 r_str <- function(x) encodeString(x, quote = "\"")
-r_raw <- function(x) {
-  d <- ""
-  while (grepl(paste0(")", d, "\""), x, fixed = TRUE)) {
-    d <- paste0(d, "-")
-  }
-  paste0("r\"", d, "(", x, ")", d, "\"")
-}
 
 # ---- rendering ---------------------------------------------------------------
 
@@ -1648,14 +1641,21 @@ script_submit <- function(
       msrc$col_of[first] <- msrc$col_of[first] + src$col - 1L
     }
     sink <- code_sink(session$macro)
-    tryCatch(
-      {
-        mp_scan(msrc, session$macro, sink, mode = "code")
-        sink$finish()
-      },
-      sasonr_syntax_error = function(e) macro_error_unsupported(e),
-      sasonr_runtime_error = function(e) macro_error_unsupported(e)
-    )
+    scan <- function() {
+      mp_scan(msrc, session$macro, sink, mode = "code")
+      sink$finish()
+    }
+    if (eng$on_error == "sas") {
+      # as in sas_run(): step ERRORs are handled by engine_exec(); a condition
+      # that reaches this level was raised by the macro processor
+      tryCatch(
+        scan(),
+        sasonr_syntax_error = function(e) macro_error_unsupported(e),
+        sasonr_runtime_error = function(e) macro_error_unsupported(e)
+      )
+    } else {
+      scan()
+    }
   } else {
     session$rt$macro_lines <- integer()
     script_place_src(session, text, line, src)
@@ -1748,11 +1748,10 @@ script_sql_chunks <- function(text, line) {
 #'   MLOGIC, MPRINT and SYMBOLGEN lines.
 #' * `sas_options()`, `sas_title()`, `sas_global()`: global statements
 #'   (`sas_global()` from its source).
-#' * `sas_deferred()`: a step kept as its SAS text: source with macro code,
-#'   run through the macro processor (code that depends on values known only
-#'   at run time), or a PROC step whose R call the translation does not
-#'   write, run as it is (a PROC SQL step runs each statement as soon as it is
-#'   complete, as in a program).
+#' * `sas_deferred()`: a step kept as its SAS text (source with macro code,
+#'   or a PROC step whose R call the translation does not write), run through
+#'   the macro processor as in a program (a PROC SQL step runs each statement
+#'   as soon as it is complete).
 #' * `sas_step_error()`: a step (or global statement) that stops with an
 #'   ERROR, as its source: its text does not parse or does not compile, so
 #'   it has no R call. It writes the ERROR messages, starts syntax-check mode
@@ -2308,12 +2307,6 @@ sas_proc_delete <- function(session, data = NULL, ..., .sas_src = NULL) {
 }
 
 
-# Whether a step source starts with a PROC SQL statement.
-script_is_proc_sql <- function(text) {
-  tok <- tryCatch(sas_lex(text), error = function(e) NULL)
-  !is.null(tok) && nrow(tok) >= 2L && identical(tolower(tok$value[1:2]), c("proc", "sql"))
-}
-
 #' @rdname sas_step_verbs
 #' @export
 sas_options <- function(session, options, .sas_src = NULL) {
@@ -2341,20 +2334,9 @@ sas_global <- function(session, .sas_src) {
 #' @export
 sas_deferred <- function(session, .sas_src) {
   .sas_src <- script_src_checked(.sas_src)
-  text <- .sas_src$text
-  # a PROC step without macro code: run as it is (a PROC SQL step runs each
-  # statement as soon as it is complete); other text goes through the macro
-  # processor
-  if (!grepl("[&%]", text) && script_starts_proc(text)) {
-    return(script_submit(
-      session,
-      text,
-      .sas_src$lines[1],
-      sql = script_is_proc_sql(text),
-      src = .sas_src
-    ))
-  }
-  script_submit(session, text, .sas_src$lines[1], macro = TRUE, src = .sas_src)
+  # every text goes through the macro processor, as SAS's word scanner passes
+  # it on (a PROC SQL step runs each statement as soon as it is complete)
+  script_submit(session, .sas_src$text, .sas_src$lines[1], macro = TRUE, src = .sas_src)
 }
 
 #' @rdname sas_step_verbs

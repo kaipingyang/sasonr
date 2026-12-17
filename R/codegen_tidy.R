@@ -1528,12 +1528,39 @@ infile_open_lang <- function(an) {
     abort_unsupported("INFILE DATALINES without a DATALINES block", inf$line)
   }
   ropts$end_text <- if (isTRUE(dl$four)) ";;;;" else ";"
-  line_no <- if (length(dl$line_no) == 0) {
-    quote(integer())
-  } else {
-    rlang::call2("c", !!!as.list(as.integer(dl$line_no)))
+  rlang::call2(
+    "sas_rt_infile_open",
+    cg_datalines_val(dl$lines, dl$line_no),
+    cg_line_range(as.integer(dl$line_no)),
+    opts = cg_val(ropts)
+  )
+}
+
+# The DATALINES records in the generated code: one string of the records
+# joined by newlines when every record can stand in a raw string
+# (cg_raw_ok()), else one string per record. The display writes the first
+# argument of sas_rt_infile_open() as a raw string (cg_format()), and
+# sas_rt_infile_open() splits it by its line numbers.
+cg_datalines_val <- function(lines, line_no) {
+  if (length(lines) >= 2L && length(line_no) == length(lines) && cg_raw_ok(lines)) {
+    return(paste(lines, collapse = "\n"))
   }
-  rlang::call2("sas_rt_infile_open", cg_val(dl$lines), line_no, opts = cg_val(ropts))
+  cg_val(lines)
+}
+
+# Line numbers: `first:last` when consecutive, else each one.
+cg_line_range <- function(line_no) {
+  n <- length(line_no)
+  if (n == 0L) {
+    return(quote(integer()))
+  }
+  if (n == 1L) {
+    return(line_no)
+  }
+  if (n >= 2L && !anyNA(line_no) && all(diff(line_no) == 1L)) {
+    return(call(":", as.numeric(line_no[1L]), as.numeric(line_no[n])))
+  }
+  rlang::call2("c", !!!as.list(line_no))
 }
 
 # The input source of a step: a [cgi()] item.
