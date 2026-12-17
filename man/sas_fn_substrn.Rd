@@ -9,6 +9,9 @@
 \item{pos}{Starting position; may be 0, negative or beyond the end, in which case only the part of the requested range inside the string is returned (no note).}
 
 \item{len}{Optional number of characters; when omitted the rest of the string is returned. Lengths running past the end are cut without a note.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

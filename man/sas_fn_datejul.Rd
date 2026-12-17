@@ -5,6 +5,9 @@
 \title{SAS \code{DATEJUL(julian-date)}}
 \arguments{
 \item{j}{Julian date as a number yyddd or yyyyddd (year followed by the 3-digit day of the year); a 2-digit year is resolved with the YEARCUTOFF option. Missing gives missing.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

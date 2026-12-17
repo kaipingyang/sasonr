@@ -5,6 +5,9 @@
 \title{SAS \code{FLOOR(argument)}}
 \arguments{
 \item{x}{Numeric value. A missing value (\code{.} or a special missing value such as \code{.A}) gives a missing result. Fuzzed: a value within about 1E-12 of an integer is treated as that integer.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

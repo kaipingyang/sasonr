@@ -7,6 +7,9 @@
 \item{a}{Numeric dividend (SAS x). Missing gives missing.}
 
 \item{b}{Numeric divisor (SAS y). Division by 0 gives the special missing value .I for a positive dividend, .M for a negative one, and . for 0/0, without a log note.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

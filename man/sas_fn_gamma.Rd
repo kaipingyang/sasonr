@@ -6,7 +6,8 @@
 \arguments{
 \item{x}{Numeric value; must not be 0 or a negative integer (poles), which give missing with a note in the log. Missing gives missing.}
 
-\item{.at}{Internal: source position \code{c(line, column)} used in log NOTEs.}
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

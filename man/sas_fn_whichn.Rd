@@ -7,6 +7,9 @@
 \item{x}{Numeric value to look up. A missing value gives a missing result.}
 
 \item{...}{Numeric values; the result is the index of the first one equal to \code{x}, or 0.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

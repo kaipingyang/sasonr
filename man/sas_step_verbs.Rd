@@ -131,11 +131,10 @@ wrote while it was expanded (outside its steps): \%PUT output and the
 MLOGIC, MPRINT and SYMBOLGEN lines.
 \item \code{sas_options()}, \code{sas_title()}, \code{sas_global()}: global statements
 (\code{sas_global()} from its source).
-\item \code{sas_deferred()}: a step kept as its SAS text: source with macro code,
-run through the macro processor (code that depends on values known only
-at run time), or a PROC step whose R call the translation does not
-write, run as it is (a PROC SQL step runs each statement as soon as it is
-complete, as in a program).
+\item \code{sas_deferred()}: a step kept as its SAS text (source with macro code,
+or a PROC step whose R call the translation does not write), run through
+the macro processor as in a program (a PROC SQL step runs each statement
+as soon as it is complete).
 \item \code{sas_step_error()}: a step (or global statement) that stops with an
 ERROR, as its source: its text does not parse or does not compile, so
 it has no R call. It writes the ERROR messages, starts syntax-check mode

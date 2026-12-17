@@ -203,6 +203,7 @@ data b; set a;
   select; when (x = 1) m = 1 / y; otherwise m = 0; end;
   if x > 1 then do; p = x / y; q = p + 1; end; else do; q = -1; end;
   if y > 1 then do; if x > 1 then do; t = 1; u = t + x; end; end;
+  if x = 1 then g = 'a'; else if x = 2 then g = 'b'; else g = 'c';
 run;"
   r <- sas_run(code)
   rows <- sas_run(code, level = "L3")
@@ -225,6 +226,9 @@ run;"
   expect_match(txt, ".else = tibble::tibble(q = -1)", fixed = TRUE)
   expect_match(txt, ".else = tibble::tibble(t = t, u = u)", fixed = TRUE)
   expect_false(grepl("function(.i)", txt, fixed = TRUE))
+  # a call that assigns one variable: its values, no data frame around them
+  expect_match(txt, "g = sas_if_else(", fixed = TRUE)
+  expect_no_match(txt, "tibble::tibble(g =", fixed = TRUE)
 })
 
 test_that("a SELECT group without OTHERWISE stays on the row loop", {

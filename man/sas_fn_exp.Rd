@@ -6,7 +6,8 @@
 \arguments{
 \item{x}{Numeric value. A missing value (\code{.} or a special missing value such as \code{.A}) gives a missing result. Results that overflow give missing with a note in the log.}
 
-\item{.at}{Internal: source position \code{c(line, column)} used in log NOTEs.}
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

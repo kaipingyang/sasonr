@@ -9,6 +9,9 @@
 \item{sub}{Character substring to count; occurrences do not overlap. A blank substring gives 0.}
 
 \item{mods}{Optional modifier string, default none. i ignores case; t trims trailing blanks from \code{x} and \code{sub}.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

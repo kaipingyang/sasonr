@@ -7,6 +7,9 @@
 \item{n}{Total number of elements, a nonnegative integer. Missing gives missing.}
 
 \item{r}{Optional number of elements arranged, an integer from 0 to \code{n}; when omitted the result is n!.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

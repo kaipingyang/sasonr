@@ -7,6 +7,9 @@
 \item{x}{Character string. A numeric value is first converted to character with the BEST12. format. The first letter of each word is uppercased and all other letters lowercased.}
 
 \item{dlm}{Optional characters that start a new word, replacing the default set: blank, slash, hyphen, open parenthesis, period and tab. Other characters do not start a word: \code{"o'brien"} gives \code{"O'brien"}, \code{"a.b,c;d"} gives \code{"A.B,c;d"}, and \code{"a(b"} gives \code{"A(B"} while \code{"a)b"} gives \code{"A)b"}.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

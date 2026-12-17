@@ -9,6 +9,9 @@
 \item{fmt}{Parsed format specification: a list with elements \code{name}, \code{w}, \code{d}, \code{char} and \code{text}, as produced by the translator from a format written as \verb{name w.d} (e.g. \code{8.3}, \code{z5.}, \verb{$5.}). In SAS code this is the format name itself, not a string.}
 
 \item{align}{Optional alignment written after the format: 'l' left-aligns (-L), 'r' right-aligns (-R), 'c' centers (-C) the formatted value within the width. Default none.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

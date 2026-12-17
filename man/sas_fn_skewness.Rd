@@ -5,6 +5,9 @@
 \title{SAS \verb{SKEWNESS(argument-1, argument-2, argument-3 <, ..., argument-n>)}}
 \arguments{
 \item{...}{Three or more numeric values. Missing values are ignored; with fewer than 3 nonmissing values or zero variance the result is missing.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

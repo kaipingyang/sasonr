@@ -5,6 +5,9 @@
 \title{SAS \code{BYTE(n)}}
 \arguments{
 \item{n}{Integer code from 0 to 255 in the ASCII (Latin-1) collating sequence. A missing value gives a blank result.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

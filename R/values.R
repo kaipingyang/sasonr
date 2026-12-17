@@ -1079,6 +1079,7 @@ by_keys_change <- function(...) {
 #'   `n` results are blanks of this length (one blank when `NULL`).
 #' @param .when `NULL` (the call runs on every row) or a logical vector, one
 #'   value per row: the rows where the call runs (only `TRUE` counts).
+#' @template fn-at
 #' @return A vector of the type of `x`, as long as `x` (or as `.when`).
 #' @family SAS operators and values
 #' @examples
@@ -1095,7 +1096,7 @@ by_keys_change <- function(...) {
 #' sas_fn_lag(x, .when = x > 1)
 #' # 1 NA 0 2
 #' @export
-sas_fn_lag <- function(x, n = 1L, length = NULL, .when = NULL) {
+sas_fn_lag <- function(x, n = 1L, length = NULL, .when = NULL, .at = NULL) {
   if (!is.null(.when)) {
     return(lag_on(x, lag_n_arg(n, "sas_fn_lag"), .when, length))
   }
@@ -1115,7 +1116,7 @@ lag_start <- function(x, length = NULL) {
 
 #' @rdname sas_fn_lag
 #' @export
-sas_fn_dif <- function(x, n = 1L, .when = NULL) {
+sas_fn_dif <- function(x, n = 1L, .when = NULL, .at = NULL) {
   if (!is.null(.when)) {
     return(dif_on(x, lag_n_arg(n, "sas_fn_dif"), .when))
   }

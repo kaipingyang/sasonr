@@ -10,7 +10,8 @@
 
 \item{.work}{The WORK library to look in: an environment whose objects are the WORK data sets (for example \code{list2env(res$work)} for a result \code{res} of \code{\link[=sas_run]{sas_run()}}; translated code passes the one of the running program). Without it a WORK member fails loud; SASHELP members are looked up in the SASHELP directory.}
 
-\item{.at}{Internal: source position \code{c(line, column)} used in log NOTEs.}
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

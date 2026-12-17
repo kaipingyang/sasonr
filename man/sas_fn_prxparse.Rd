@@ -6,9 +6,10 @@
 \arguments{
 \item{re}{Perl regular expression in delimiters, e.g. '/a+/i' or a substitution 's/a/b/'; options such as i follow the closing delimiter.}
 
-\item{.at}{Internal: source position \code{c(line, column)} used in log NOTEs.}
-
 \item{session}{A session from \code{\link[=sas_session]{sas_session()}} that holds the PRXPARSE ids, for calls outside \code{\link[=sas_run]{sas_run()}} (inside a run, the running session is used).}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

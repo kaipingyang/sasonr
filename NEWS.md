@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* Every SAS function `sas_fn_*()` takes the argument `.at`, the source
+  position `c(line, column)` of the call, which places its log NOTEs.
+  Translated code sets it, so scripts call `sas_fn_hms(h, m, s, .at = ...)`
+  directly instead of through a run-time helper. Leave it `NULL` when you
+  write code by hand.
+
 * Breaking: a procedure result is now an S7 object with two properties:
   `res@out` (the OUT= and OUTPUT data sets, as before) and `res@ods` (its ODS
   tables as ODS OUTPUT data sets, named as SAS names them, for example

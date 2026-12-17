@@ -5,6 +5,9 @@
 \title{SAS \code{PROBIT(p)}}
 \arguments{
 \item{p}{Numeric probability strictly between 0 and 1. A missing value gives a missing result.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

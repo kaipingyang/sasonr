@@ -95,7 +95,7 @@ fn_layer_fmt_arg <- c(put = "format", input = "informat")
 # The common case of fn_layer_call(), decided before it: a call inside a step
 # (a session is running, no checked call around it) of a function that the
 # policy table does not list, without a format argument, with every argument
-# given.  Runs the checks and sets the flag of a checked call; the wrapper
+# given (apart from `...` and the place `.at`).  Runs the checks and sets the flag of a checked call; the wrapper
 # then calls the implementation itself and clears the flag on exit (the same
 # steps as fn_layer_call(), without its evaluation of the call).  FALSE for
 # every other call (fn_layer_call()).
@@ -105,7 +105,7 @@ fn_layer_fast <- function(name, vals, given) {
     return(FALSE)
   }
   info <- fn_layer_info[[name]]
-  if (info$policy || !is.null(info$fmt) || !all(given | info$dots)) {
+  if (info$policy || !is.null(info$fmt) || !all(given | info$opt)) {
     return(FALSE)
   }
   # character NA: the general call (fn_layer_call())
@@ -612,6 +612,9 @@ local({
       fmt = fmt,
       fmt_pos = match("fmt", fml),
       at_pos = match(".at", fml),
+      # arguments a call may leave out on the common way (fn_layer_fast()):
+      # `...` and the place `.at`, which only translated code gives
+      opt = fml == "..." | fml == ".at",
       na_pos = which(!startsWith(as.character(fml), ".") | fml == "...")
     )
     w <- fn_layer_wrap(name, impl)

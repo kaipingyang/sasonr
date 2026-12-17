@@ -8,7 +8,8 @@
 
 \item{n}{Number of bit positions to shift left, an integer from 0 to 31; bits shifted beyond bit 32 are lost.}
 
-\item{.at}{Internal: source position \code{c(line, column)} used in log NOTEs.}
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

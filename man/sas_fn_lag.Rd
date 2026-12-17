@@ -5,9 +5,9 @@
 \alias{sas_fn_dif}
 \title{LAG and DIF over a whole vector}
 \usage{
-sas_fn_lag(x, n = 1L, length = NULL, .when = NULL)
+sas_fn_lag(x, n = 1L, length = NULL, .when = NULL, .at = NULL)
 
-sas_fn_dif(x, n = 1L, .when = NULL)
+sas_fn_dif(x, n = 1L, .when = NULL, .at = NULL)
 }
 \arguments{
 \item{x}{A numeric vector (\code{sas_fn_lag()} also takes character vectors).}
@@ -19,6 +19,9 @@ sas_fn_dif(x, n = 1L, .when = NULL)
 
 \item{.when}{\code{NULL} (the call runs on every row) or a logical vector, one
 value per row: the rows where the call runs (only \code{TRUE} counts).}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector of the type of \code{x}, as long as \code{x} (or as \code{.when}).

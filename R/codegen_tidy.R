@@ -458,24 +458,25 @@ gen_binary_call <- function(e, a, b, cx) {
 # TRUE when a call of a function of the policy table may be written as the
 # direct call of its sas_fn_* wrapper instead of sas_rt_fcall(): DATA step code
 # (not PROC SQL), exact counts (not guarded vectorised code), SAS arguments by
-# position only (none named, none empty) and, with a place, a wrapper that
-# takes `.at`.  The wrapper then runs the policy step of sas_rt_fcall() on
-# the same arguments (fn_layer_call() -> fcall_args()).
+# position only (none named, none empty).  Every sas_fn_* wrapper takes the
+# place `.at`; it then runs the policy step of sas_rt_fcall() on the same
+# arguments (fn_layer_call() -> fcall_args()).  The calls left to
+# sas_rt_fcall(): PROC SQL, guarded vectorised code (`.exact = FALSE`) and
+# calls with a named or an empty argument (YRDIF with the AGE basis passes
+# `.whole`).
 fn_direct_ok <- function(e, args, in_sql, inexact) {
   if (in_sql || !is.null(inexact) || !e$name %in% names(fn_policy)) {
     return(FALSE)
   }
-  info <- fn_layer_info[[e$name]]
-  if (is.null(info) || !identical(fn_r_name(e$name), paste0("sas_fn_", e$name))) {
+  if (
+    is.null(fn_layer_info[[e$name]]) || !identical(fn_r_name(e$name), paste0("sas_fn_", e$name))
+  ) {
     return(FALSE)
   }
   if (!is.null(names(args)) && any(nzchar(names(args)))) {
     return(FALSE)
   }
-  if (any(vapply(args, function(a) is.null(a) || identical(a, quote(expr = )), NA))) {
-    return(FALSE)
-  }
-  is.null(e$col) || !is.na(info$at_pos)
+  !any(vapply(args, function(a) is.null(a) || identical(a, quote(expr = )), NA))
 }
 
 gen_compare_call <- function(e, a, b) {

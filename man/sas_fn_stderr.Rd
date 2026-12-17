@@ -5,6 +5,9 @@
 \title{SAS \verb{STDERR(argument-1, argument-2 <, ..., argument-n>)}}
 \arguments{
 \item{...}{Two or more numeric values (constants, variables or \code{OF} lists). Missing values, including special missing values, are ignored; if too few nonmissing values remain the result is missing.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

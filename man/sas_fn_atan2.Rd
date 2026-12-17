@@ -7,6 +7,9 @@
 \item{y}{Numeric y coordinate (SAS argument-1). A missing value gives a missing result.}
 
 \item{x}{Numeric x coordinate (SAS argument-2); the signs of \code{y} and \code{x} select the quadrant of the angle in (-pi, pi]. A missing value gives a missing result.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

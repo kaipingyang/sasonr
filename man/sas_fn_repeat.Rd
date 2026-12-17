@@ -7,6 +7,9 @@
 \item{x}{Character string. A numeric value is first converted to character with the BEST12. format.}
 
 \item{n}{Number of additional copies, a nonnegative integer; the result has n + 1 copies of \code{x}.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

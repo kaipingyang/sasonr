@@ -5,6 +5,9 @@
 \title{SAS \code{MISSING(numeric-expression | character-expression)}}
 \arguments{
 \item{x}{Numeric or character value. A number is missing if it is \code{.} or a special missing value (\code{.A} to \code{.Z}, \code{._}); a character value is missing if it is blank.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

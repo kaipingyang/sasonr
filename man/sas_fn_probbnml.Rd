@@ -9,6 +9,9 @@
 \item{n}{Number of trials, a positive integer.}
 
 \item{m}{Number of successes, an integer from 0 to \code{n}; the result is P(X <= m).}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

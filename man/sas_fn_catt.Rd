@@ -6,11 +6,12 @@
 \arguments{
 \item{...}{Character or numeric items to concatenate. Numeric items are converted with the BESTw. format and leading blanks are removed; a missing number becomes \code{.}. Trailing blanks are removed from every item; leading blanks are kept.}
 
-\item{.at}{Internal: source position \code{c(line, column)} used in log NOTEs.}
-
 \item{.len}{Internal: length of the result buffer (the length of the target variable).}
 
 \item{.self}{Internal: \code{TRUE} when the target variable is also one of the items.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

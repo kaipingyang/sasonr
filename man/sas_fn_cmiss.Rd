@@ -5,6 +5,9 @@
 \title{SAS \verb{CMISS(argument-1 <, ..., argument-n>)}}
 \arguments{
 \item{...}{Numeric or character values. A numeric value counts as missing if it is \code{.} or a special missing value; a character value counts if it is blank.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

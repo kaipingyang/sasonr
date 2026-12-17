@@ -178,3 +178,29 @@ test_that("the comment above a function of WORK says why the form does not fit",
   # MERGE without BY runs row by row
   expect_equal(why("data b; merge a a2; run;"), "a row-by-row (L3) step")
 })
+
+test_that("a SAS function is called directly with its place, which places its NOTE", {
+  expect_true(all(vapply(
+    grep("^sas_fn_", getNamespaceExports("sasonr"), value = TRUE),
+    function(f) ".at" %in% names(formals(getExportedValue("sasonr", f))),
+    NA
+  )))
+  # LGAMMA had no `.at` before every sas_fn_* took one
+  txt <- tr_script_text(sas_translate(paste0(tr_lc, "data b; set a; w = lgamma(-xv); run;")))
+  expect_match(
+    txt,
+    "w = sas_fn_lgamma(sas_rt_neg(xv, .at = c(6L, 28L)), .at = c(6L, 20L))",
+    fixed = TRUE
+  )
+  expect_no_match(txt, "sas_rt_fcall", fixed = TRUE)
+  s <- tr_run_script(txt)
+  expect_identical(sas_work(s)$b$w, rep(NA_real_, 3))
+  log <- as.character(sas_log(s))
+  expect_true(any(grepl(
+    "Invalid argument to function LGAMMA(-2) at line 6 column 20.",
+    log,
+    fixed = TRUE
+  )))
+  # by hand, without a place
+  expect_identical(sas_fn_lgamma(1), 0)
+})

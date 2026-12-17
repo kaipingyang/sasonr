@@ -9,6 +9,9 @@
 \item{end}{Optional numeric code of the last character; when omitted the string runs to code 255 or for \code{len} characters.}
 
 \item{len}{Optional length of the result, used only when \code{end} is omitted (written in SAS as the third argument after an empty second one). Default 200 characters at most.}
+
+\item{.at}{Source position \code{c(line, column)} of the call, used in log
+NOTEs. Set by translated code; leave \code{NULL} when writing code by hand.}
 }
 \value{
 A vector with one result per element (arguments are recycled), as the SAS function returns per observation.

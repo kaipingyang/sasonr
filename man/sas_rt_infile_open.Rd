@@ -13,7 +13,7 @@ sas_rt_infile_open(
 }
 \arguments{
 \item{lines}{Records, or one string of the records joined by newlines
-(one record per element of `line_no`).}
+(one record per element of \code{line_no}).}
 
 \item{line_no}{Log line numbers of the records (in-stream data) or
 record numbers (external files).}

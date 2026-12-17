@@ -402,34 +402,34 @@ floor_fuzz <- function(x) {
 }
 
 #' @export
-sas_fn_floor <- function(x) floor_fuzz(as.numeric(x))
+sas_fn_floor <- function(x, .at = NULL) floor_fuzz(as.numeric(x))
 
 #' @export
-sas_fn_ceil <- function(x) -floor_fuzz(-as.numeric(x))
+sas_fn_ceil <- function(x, .at = NULL) -floor_fuzz(-as.numeric(x))
 
 #' @export
-sas_fn_int <- function(x) {
+sas_fn_int <- function(x, .at = NULL) {
   x <- as.numeric(x)
   y <- daz(x)
   ifelse(!is.na(y) & y > 0, floor_fuzz(x), -floor_fuzz(-x))
 }
 
 #' @export
-sas_fn_floorz <- function(x) {
+sas_fn_floorz <- function(x, .at = NULL) {
   x <- as.numeric(x)
   x[is.na(x)] <- NA_real_ # special missing values give an ordinary missing
   floor(daz(x))
 }
 
 #' @export
-sas_fn_ceilz <- function(x) {
+sas_fn_ceilz <- function(x, .at = NULL) {
   x <- as.numeric(x)
   x[is.na(x)] <- NA_real_ # special missing values give an ordinary missing
   ceiling(daz(x))
 }
 
 #' @export
-sas_fn_intz <- function(x) {
+sas_fn_intz <- function(x, .at = NULL) {
   x <- as.numeric(x)
   x[is.na(x)] <- NA_real_ # special missing values give an ordinary missing
   trunc(daz(x))
