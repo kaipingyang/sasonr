@@ -20,7 +20,7 @@ formats, the TITLE lines that head the listing, ...): \code{\link[=sas_settings]
 \value{
 A \code{sasonr_proc_result}, printed as the result of
 \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{\link[=sas_ods_listing]{sas_ods_listing()}} gives the listing and \code{\link[=sas_ods_html]{sas_ods_html()}}
-the HTML tables. PROC PRINT has no output tables, so \code{\link[=sas_ods_output]{sas_ods_output()}},
+the HTML tables. PROC PRINT has no output tables, so \code{res@ods},
 \code{as_tibble()} and \code{tidy()} of the result stop with an "unsupported"
 error.
 }

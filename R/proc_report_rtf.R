@@ -220,29 +220,40 @@ rtf_report_table <- function(m, style = ods_style("RTF")) {
   esc[lc] <- gsub(" ", "\\~", esc[lc], fixed = TRUE)
   a <- ods_cell_style(m, style, c("bg", rtf_par_attrs))
   valign <- rtf_valign[cl$valign]
-  out <- vector("list", nr)
-  for (r in seq_len(nr)) {
-    ci <- which(cl$r0 == r)
-    n <- length(ci)
-    header <- m$rows$header[r]
-    ar <- lapply(a, `[`, ci)
-    out[[r]] <- c(
-      paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trql"),
-      rtf_cell_defs(
-        xs[cl$c1[ci]],
-        seq_len(n) == 1L,
-        seq_len(n) == n,
-        r == 1L,
-        r == nr,
-        valign[ci],
-        ar$bg,
-        tbl
-      ),
-      rtf_cell_pars(esc[ci], header || r == nr - 1L, ar, cl$just[ci]),
-      "{\\row}"
-    )
-  }
-  unlist(out, use.names = FALSE)
+  # all rows at once: the cells in row order (stable, so ascending within a
+  # row), the cell definitions and paragraphs vectorised over every cell, then
+  # placed into one preallocated vector: per row a \trowd line, its n cell
+  # definitions, its n paragraphs and the row end
+  ord <- order(cl$r0, method = "radix")
+  r0 <- cl$r0[ord]
+  nper <- tabulate(r0, nbins = nr)
+  start <- cumsum(c(0L, 2L + 2L * nper))
+  pos <- seq_along(ord) - (cumsum(nper) - nper)[r0]
+  header <- m$rows$header
+  ar <- lapply(a, `[`, ord)
+  defs <- rtf_cell_defs(
+    xs[cl$c1[ord]],
+    pos == 1L,
+    pos == nper[r0],
+    r0 == 1L,
+    r0 == nr,
+    valign[ord],
+    ar$bg,
+    tbl
+  )
+  pars <- rtf_cell_pars(
+    esc[ord],
+    header[r0] | r0 == nr - 1L,
+    ar,
+    cl$just[ord]
+  )
+  out <- character(start[nr + 1L])
+  rows <- seq_len(nr)
+  out[start[rows] + 1L] <- paste0("\\trowd\\trkeep", ifelse(header, "\\trhdr", ""), "\\trql")
+  out[start[r0] + 1L + pos] <- defs
+  out[start[r0] + 1L + nper[r0] + pos] <- pars
+  out[start[rows] + 2L + 2L * nper] <- "{\\row}"
+  out
 }
 
 # A REPORT table wider than the page (origin plus column widths above

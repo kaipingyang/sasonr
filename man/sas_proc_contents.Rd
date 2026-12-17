@@ -27,7 +27,7 @@ lines that head the listing, ...): \code{\link[=sas_settings]{sas_settings()}}.}
 }
 \value{
 A \code{sasonr_proc_result}, with the printing of the result of
-\code{\link[=sas_proc_means]{sas_proc_means()}}. Its ODS tables are not available (\code{\link[=sas_ods_output]{sas_ods_output()}}
+\code{\link[=sas_proc_means]{sas_proc_means()}}. Its ODS tables are not available (\code{res@ods}
 stops with an error): \code{res@out} gives the OUT= data
 set, \code{\link[=sas_ods_listing]{sas_ods_listing()}} the listing, \code{\link[=sas_log]{sas_log()}} the messages; \code{res$call}
 the call.

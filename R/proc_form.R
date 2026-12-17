@@ -107,7 +107,7 @@ proc_option_types <- list(
 #' @param stackodsoutput The ODS OUTPUT Summary data set with one row per
 #'   analysis variable (`stackods = TRUE` is the same option). The listing
 #'   and the HTML view do not change; that data set is not supported, so
-#'   [sas_ods_output()], `as_tibble()` and an `ODS OUTPUT Summary=` request stop
+#'   `res@ods`, `as_tibble()` and an `ODS OUTPUT Summary=` request stop
 #'   with an "unsupported" error.
 #' @return A `sasonr_proc_options` object: the options given, in the order
 #'   given (switches that are `FALSE` and values that are `NULL` left out).
@@ -862,7 +862,7 @@ proc_form_member <- function(s, member, meta, line) {
 #'   `options(sasonr.print = )` chooses the parts ([sasonr_print]). The parts:
 #'   `as_tibble()` and `tidy()` the Summary table as its ODS OUTPUT data set
 #'   (the BY variables in front), `glance()` one row of facts about the step,
-#'   [sas_ods_output()] the ODS OUTPUT data sets of the tables, `res$tables` the
+#'   `res@ods` the ODS OUTPUT data sets of the tables, `res$tables` the
 #'   tables as the listing shows them,
 #'   `res@out` an OUTPUT data set, [sas_ods_listing()], [sas_log()] (the
 #'   WARNINGs and NOTEs of the computation), [sas_ods_html()]; `res$call` the call.
@@ -949,7 +949,7 @@ sas_proc_summary <- function(data, ..., options = NULL, stats = NULL, .settings 
 #'   result of [sas_proc_means()]: `res@out` gives an OUT= data set or the
 #'   data set of the OUTPUT statement, [sas_ods_listing()] the listing and
 #'   [sas_ods_html()] the HTML view. The ODS OUTPUT data sets of the PROC FREQ
-#'   tables are not available yet: [sas_ods_output()], `as_tibble()` and `tidy()`
+#'   tables are not available yet: `res@ods`, `as_tibble()` and `tidy()`
 #'   stop with an "unsupported" error; `res$tables` holds the tables as the
 #'   listing shows them. Some PROC FREQ output is in the
 #'   listing but not yet an ODS table; for such a result `sas_ods_html()` fails
@@ -1038,34 +1038,29 @@ check_proc_result_tables <- function(x) {
   x
 }
 
-#' The output data sets of a procedure result
+#' The output data sets and ODS tables of a procedure result
 #'
-#' `res@out` gives the OUTPUT data sets of a procedure result (the data sets
-#' of OUT= and of the OUTPUT statement) as a named list of tibbles, one per
-#' data set, named by the data set in lower case (`res@out$stats`). Each
-#' tibble has the variable names as the step wrote them, character values
-#' without their trailing blanks, and the label, format, informat and length
-#' of each variable as column attributes.
+#' A procedure function such as [sas_proc_means()] returns a result object
+#' (an S7 object of class `sasonr_proc_result`). It is a self-contained
+#' value: it keeps working after the session that ran the step is gone. Two
+#' properties give its data:
 #'
-#' `sas_ods_output()` gives the ODS tables of the result as the data sets
-#' that the ODS OUTPUT statement writes.
+#' * `res@out` gives the OUTPUT data sets (the data sets of OUT= and of the
+#'   OUTPUT statement) as a named list of tibbles, one per data set, named by
+#'   the data set in lower case (`res@out$stats`).
+#' * `res@ods` gives the ODS tables of the result as the data sets that the
+#'   ODS OUTPUT statement writes, as a named list of tibbles named by the ODS
+#'   table names as SAS spells them (`res@ods$Summary`). `names(res@ods)`
+#'   lists the tables of the result.
 #'
-#' By default `sas_ods_output()` gives one tibble per table name, the data set
-#' of `ODS OUTPUT <name>=<data set>`. The tables of one name (one per BY
-#' group, for example) are merged into one data set, with the BY variables
-#' in front.
+#' Each tibble has the variable names as the step wrote them, character
+#' values without their trailing blanks, and the label, format, informat and
+#' length of each variable as column attributes.
 #'
-#' With `match_all = TRUE` it gives one tibble per table, the data sets of
-#' `ODS OUTPUT <name>(MATCH_ALL)=<data set>`. They are named as MATCH_ALL
-#' names the data sets: `Summary`, `Summary1`, `Summary2`, and so on. Each
-#' tibble has two attributes:
-#'
-#' * `path`: the ODS path of its table (`"Means.ByGroup2.Summary"`);
-#' * `by`: the values of its BY group as a named list (`NULL` without BY
-#'   groups).
-#'
-#' With several tables of one name, `match_all = TRUE` supports PROC MEANS
-#' with one BY variable, one analysis variable and the statistic MEAN alone.
+#' `res@ods` has one tibble per table name, the data set of
+#' `ODS OUTPUT <name>=<data set>`. The tables of one name (one per BY group,
+#' for example) are stacked into one data set, with the BY variables in
+#' front.
 #'
 #' The data sets are available for the PROC MEANS `Summary` table and the
 #' PROC TABULATE `Table` table. Other tables, and layouts of these tables
@@ -1076,42 +1071,26 @@ check_proc_result_tables <- function(x) {
 #' whose `name`, `path` and `by` attributes give its table name, ODS path and
 #' BY group.
 #'
-#' In a session the ODS OUTPUT data sets are WORK data sets
-#' ([sas_work()]); `sas_ods_output()` takes a procedure result only.
-#' @param x The result of a procedure ([sas_proc_means()],
-#'   [sas_proc_tabulate()]).
-#' @param match_all `FALSE` (the default): one data set per table name.
-#'   `TRUE`: one data set per table.
-#' @return `res@out`: a named list of tibbles. `sas_ods_output()`: a named
-#'   list of tibbles (class `sasonr_ods_data`).
+#' In a session, the ODS OUTPUT statement ([sas_ods_output()]) writes the
+#' tables to WORK data sets ([sas_work()]).
+#' @return `res@out` and `res@ods`: a named list of tibbles.
 #' @examples
 #' df <- data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))
 #' res <- df |> sas_proc_means(class = arm, var = aval, output = sas_means_output(out = "m", mean = m))
 #' res@out$m
-#' sas_ods_output(res)
+#' # the OUT= data set: one row per class level and the overall row
+#' names(res@ods)
+#' # "Summary"
 #'
-#' # one data set per BY group
+#' # the Summary tables of the BY groups, stacked
 #' by_arm <- df |> sas_proc_means(by = arm, var = aval, stats = c(mean))
-#' names(sas_ods_output(by_arm, match_all = TRUE))
-#' @name sas_ods_output
+#' by_arm@ods$Summary
+#' # one row per BY group
+#' @name sasonr_proc_result
 NULL
 
-# `res@out`: the OUTPUT data sets of a procedure result as tibbles (the
-# result is an S3 list today; `@` dispatches on it from R 4.3).
-#' @export
-`@.sasonr_proc_result` <- function(object, name) {
-  if (!identical(name, "out")) {
-    rlang::abort(
-      paste0("A procedure result has no property `", name, "` (`out` gives its output data sets)."),
-      class = "sasonr_error"
-    )
-  }
-  lapply(unclass(object)$out, out_data_tibble)
-}
-
 # A data set (list(data, meta)) as a tibble: character values without their
-# trailing blanks, the metadata as column attributes (`res@out`,
-# sas_ods_output()).
+# trailing blanks, the metadata as column attributes (`res@out`, `res@ods`).
 out_data_tibble <- function(o) {
   d <- tibble::as_tibble(o$data)
   m <- o$meta
@@ -1121,33 +1100,21 @@ out_data_tibble <- function(o) {
   meta_to_columns(d, m)
 }
 
-#' @rdname sas_ods_output
-#' @export
-sas_ods_output <- function(x, match_all = FALSE) {
-  if (R6::is.R6(x) && inherits(x, "SasSession")) {
-    rlang::abort(
-      c(
-        "In a session the ODS OUTPUT data sets are WORK data sets.",
-        i = "Read them with `sas_work()`; `sas_ods_output()` takes a procedure result."
-      ),
-      class = "sasonr_error"
-    )
-  }
+# `res@ods`: the ODS OUTPUT data sets of the tables of a result, the tables of
+# one name stacked (proc_ods_data()).
+proc_result_ods <- function(x) {
   check_proc_result_tables(x)
-  if (!rlang::is_bool(match_all)) {
-    rlang::abort("`match_all` must be `TRUE` or `FALSE`.", class = "sasonr_error")
-  }
   # PROC FREQ tables whose full-precision values are not supported (strict mode)
   freq_tables_gate(x$tables)
   structure(
-    proc_ods_data(x, match_all),
+    proc_ods_data(x),
     class = c("sasonr_ods_data", "list"),
     sasonr_log = x$messages
   )
 }
 
 # The main ODS table of a result as one tibble: the first data set of
-# sas_ods_output() (the tables named as the first one, the BY variables in front).
+# `res@ods` (the tables named as the first one, the BY variables in front).
 proc_result_tibble <- function(x) {
   check_proc_result_tables(x)
   tabs <- x$tables
@@ -1214,7 +1181,7 @@ sas_ods_html.sasonr_proc_result <- function(x, file = NULL) {
     )
   }
   # display only (the values at the precision of the table templates): not
-  # gated as sas_ods_output() is
+  # gated as `res@ods` is
   sas_ods_html(structure(x$tables, class = "sasonr_ods_list", sasonr_log = x$messages), file)
 }
 

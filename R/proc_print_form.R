@@ -100,7 +100,7 @@ sas_print_options <- function(
 #'   formats, the TITLE lines that head the listing, ...): [sas_settings()].
 #' @return A `sasonr_proc_result`, printed as the result of
 #'   [sas_proc_means()]: [sas_ods_listing()] gives the listing and [sas_ods_html()]
-#'   the HTML tables. PROC PRINT has no output tables, so [sas_ods_output()],
+#'   the HTML tables. PROC PRINT has no output tables, so `res@ods`,
 #'   `as_tibble()` and `tidy()` of the result stop with an "unsupported"
 #'   error.
 #' @examples

@@ -1,5 +1,8 @@
-# The result of one procedure (spec 12 section 6): an S3 value, never changed
-# once made, recording one step only.  The session merge writes it into the
+# The result of one procedure (spec 12 section 6): an S7 value (a list with
+# the fields below, class `sasonr_proc_result`), never changed once made,
+# recording one step only.  It is self-contained: its properties `@out` and
+# `@ods` are built from its own fields, so they work after the session that
+# ran the step is gone.  The session merge writes it into the
 # session: the listing, the ODS tables, the OUT= data sets, the messages, the
 # macro variables (proc_merge_session() for a procedure with its procedure
 # form; sas_rt_proc() and the generated code of the step for the others).
@@ -31,7 +34,7 @@
 #             NOTEs), ods_missing (requested tables the step does not
 #             produce), reads_reset (the step reads nothing), freq_lines
 #             (PROC FREQ output that is not an ODS table yet)
-#   ods       what builds the ODS OUTPUT data sets of the tables (sas_ods_output()):
+#   ods       what builds the ODS OUTPUT data sets of the tables (`res@ods`):
 #             list(proc, spec, formats) (the registry procedure whose
 #             `ods_output` writer builds them, the spec of the step and the
 #             user formats of its settings), or NULL (no such writer)
@@ -88,27 +91,50 @@ new_sasonr_proc_result <- function(
   macros = stats::setNames(character(), character()),
   plan = NULL
 ) {
-  structure(
-    list(
-      tables = tables,
-      out = out,
-      listing = listing,
-      lst = lst,
-      messages = messages,
-      status = status,
-      macro = macro,
-      pages = pages,
-      groups = groups,
-      diag = diag,
-      call = call,
-      obs = obs,
-      ods = ods,
-      macros = macros,
-      plan = plan
-    ),
-    class = c("sasonr_proc_result", "list")
-  )
+  sasonr_proc_result(list(
+    tables = tables,
+    out = out,
+    listing = listing,
+    lst = lst,
+    messages = messages,
+    status = status,
+    macro = macro,
+    pages = pages,
+    groups = groups,
+    diag = diag,
+    call = call,
+    obs = obs,
+    ods = ods,
+    macros = macros,
+    plan = plan
+  ))
 }
+
+# The S7 class of a procedure result.  The fields stay list elements (`x$tables`,
+# read by the session merge and the renderers); the two user-facing parts are
+# properties computed from them when read:
+#   @out  the OUT= (and OUTPUT statement) data sets as tibbles, named by the data
+#         set in lower case
+#   @ods  the ODS OUTPUT data sets of the ODS tables, named by the ODS table names
+#         as SAS spells them (`Summary`), the tables of one name stacked
+# `package = NULL` keeps the S3 class name `sasonr_proc_result` (its print,
+# format and as_tibble methods).
+sasonr_proc_result <- S7::new_class(
+  "sasonr_proc_result",
+  parent = S7::class_list,
+  package = NULL,
+  properties = list(
+    out = S7::new_property(
+      S7::class_list,
+      getter = function(self) lapply(.subset2(self, "out"), out_data_tibble)
+    ),
+    ods = S7::new_property(
+      S7::class_list,
+      getter = function(self) proc_result_ods(self)
+    )
+  ),
+  constructor = function(.data = list()) S7::new_object(.data)
+)
 
 validate_sasonr_proc_result <- function(x) {
   bad <- function(msg) {

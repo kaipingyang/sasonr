@@ -23,17 +23,19 @@
 #' | `ods rtf file='f.rtf' bodytitle;` | `sas_ods_open(s, "rtf", file = "f.rtf", bodytitle = TRUE)` |
 #' | `ods html close;` | `sas_ods_close(s, "html")` |
 #' | `ods _all_ close;` | `sas_ods_close(s, "_all_")` |
-#' | `ods output Summary=m;` | `sas_ods_output_to(s, Summary = "m")` |
+#' | `ods output Summary=m;` | `sas_ods_output(s, Summary = "m")` |
 #' | `ods proclabel 'Demographics';` | `sas_ods_proclabel(s, "Demographics")` |
 #'
 #' A session starts with the LISTING destination open, as a batch
 #' program does. An HTML or RTF file is written when its destination closes
 #' (`sas_ods_close()` for it or for `"_all_"`, or the end of [sas_run()]).
 #'
-#' `sas_ods_output_to()` asks the next procedure step to write ODS tables as
+#' `sas_ods_output()` asks the next procedure step to write ODS tables as
 #' data sets: each argument names a table (`Summary`) or its path
-#' (`Means.Summary`) and gives the data set (`"m"` or `"work.m"`). The
-#' requests end with that step.
+#' (`Means.Summary`) and gives the data set (`"m"` or `"work.m"`). Table
+#' names keep the spelling of SAS (`OneWayFreqs`) and match in any case, as
+#' in SAS. The requests end with that step. A procedure result gives its
+#' tables without a request: `res@ods` ([sasonr_proc_result]).
 #'
 #' `sas_ods_proclabel()` sets the label of the next procedure step in the
 #' contents of [sas_results()]; the listing and the HTML and RTF files do not
@@ -66,7 +68,7 @@
 #' s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
 #' f <- tempfile(fileext = ".html")
 #' s |> sas_ods_open("html", file = f, style = "HTMLBlue")
-#' s |> sas_ods_output_to(Summary = "m")
+#' s |> sas_ods_output(Summary = "m")
 #' s |> sas_proc_step(sas_proc_means(data = "a", var = x))
 #' s |> sas_ods_close("html")
 #' file.exists(f)
@@ -142,7 +144,7 @@ sas_ods_close <- function(
 
 #' @rdname sas_ods_verbs
 #' @export
-sas_ods_output_to <- function(session, ..., .sas_src = NULL) {
+sas_ods_output <- function(session, ..., .sas_src = NULL) {
   req <- rlang::list2(...)
   nms <- names(req) %||% rep("", length(req))
   if (!length(req) || any(!nzchar(nms))) {

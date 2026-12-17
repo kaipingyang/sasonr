@@ -9,7 +9,8 @@
 # is a LOST CARD (data error, then stop).
 
 #' Open an input stream
-#' @param lines Records.
+#' @param lines Records, or one string of the records joined by newlines
+#'   (one record per element of `line_no`).
 #' @param line_no Log line numbers of the records (in-stream data) or
 #'   record numbers (external files).
 #' @param opts list(dlm, dsd, mode ("flowover", "missover", "truncover",
@@ -18,6 +19,11 @@
 #' @export
 #' @keywords internal
 sas_rt_infile_open <- function(lines, line_no = seq_along(lines), opts = list(), instream = TRUE) {
+  # in-stream records written as one string (translated code): one record per
+  # line number
+  if (length(lines) == 1L && length(line_no) > 1L) {
+    lines <- infile_split_records(lines, length(line_no))
+  }
   inf <- new.env(parent = emptyenv())
   first <- opts$firstobs %||% 1
   last <- min(opts$obs %||% length(lines), length(lines))
@@ -66,6 +72,19 @@ sas_rt_infile_open <- function(lines, line_no = seq_along(lines), opts = list(),
   inf$ruled <- FALSE
   inf$flow_notes <- 0L
   inf
+}
+
+# The records of a string of `n` records joined by newlines (empty records
+# kept, also the last one).
+infile_split_records <- function(text, n) {
+  recs <- strsplit(paste0(as.vector(text), "\n"), "\n", fixed = TRUE)[[1L]]
+  if (length(recs) != n) {
+    rlang::abort(
+      sprintf("The in-stream data have %d records for %d line numbers.", length(recs), n),
+      class = "sasonr_error"
+    )
+  }
+  recs
 }
 
 load_record <- function(inf, r) {

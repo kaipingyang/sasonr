@@ -224,7 +224,7 @@ script_text <- function(lang, body = NULL, lead = NULL) {
     }
     sl_cat(d, sl_doc("  )"))$text
   }
-  paste(c(lead, lines), collapse = "\n")
+  cg_raw_expand(paste(c(lead, lines), collapse = "\n"))
 }
 
 # The column where the body of the function of sas_data_step() starts.
@@ -248,7 +248,13 @@ script_body_lines <- function(tr) {
   be <- cg_backend(width = width)
   code <- lapply(seq_along(items), function(k) {
     lines <- strsplit(items[[k]], "\n", fixed = TRUE)[[1]]
-    if (all(nchar(lines) <= width)) lines else cg_emit(be, disp[[k]])
+    # (an item with a raw string: its lines after the first are data, kept
+    # as one line each until the script is written)
+    if (all(nchar(lines) <= width) && !grepl("r\"-*\\(", items[[k]])) {
+      lines
+    } else {
+      cg_emit(be, disp[[k]])
+    }
   })
   c(tr$header, unlist(code))
 }

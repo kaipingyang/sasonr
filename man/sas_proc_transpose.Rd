@@ -32,7 +32,7 @@ A \code{sasonr_proc_result}: \code{res@out} the OUT= data set (with the
 label, format and length of each variable as column attributes),
 \code{\link[=sas_log]{sas_log()}} the messages (the WARNING of a duplicate ID value with
 \code{let = TRUE}), \code{res$call} the call. PROC TRANSPOSE writes no ODS table
-and no listing, so \code{as_tibble()} and \code{sas_ods_output()} have no table to
+and no listing, so \code{as_tibble()} and \code{res@ods} have no table to
 give; printing the result shows the log and the OUT= data set.
 }
 \description{

@@ -151,7 +151,7 @@ Each part of a result can also be taken on its own:
 | `sas_ods_html(x)`, `x$html` | the HTML document as one string; `file =` writes it |
 | `tibble::as_tibble(x)`, `tidy(x)` | the main table as its ODS OUTPUT data set, with the BY variables in front |
 | `glance(x)` | one row of facts about the step |
-| `sas_ods_output(x)` | the ODS OUTPUT data sets of the step, one per table name |
+| `x@ods$Summary` | an ODS table of the step as its ODS OUTPUT data set; `names(x@ods)` lists them |
 | `x@out$name` | an output data set of the step |
 | `x$call` | the call that made the result |
 
@@ -197,40 +197,32 @@ mo@out$stats
 
 ### ODS tables
 
-`sas_ods_output()` returns the ODS tables as the data sets that the ODS OUTPUT
+`res@ods` returns the ODS tables as the data sets that the ODS OUTPUT
 statement writes:
 
 * one tibble per table name, as `ODS OUTPUT Summary=s;` writes it;
-* the tables of one name (one per BY group, for example) are merged into one
+* the tables of one name (one per BY group, for example) are stacked into one
   data set, with the BY variables in front;
 * the label, format and length of each variable are column attributes, as
   in `res@out`.
 
 ```{r}
-sas_ods_output(m2)
+names(m2@ods)
+m2@ods$Summary
 ```
 
-`match_all = TRUE` gives one data set per table instead, as
-`ODS OUTPUT Summary(MATCH_ALL)=s;` does.
-The data sets are named `Summary`, `Summary1`, `Summary2`, and so on.
-Each carries the ODS path of its table (`path`) and the values of its BY
-group (`by`) as attributes:
+With BY groups, the Summary tables of all groups form one data set:
 
 ```{r}
 by_arm <- trial[order(trial$arm), ] |>
   sas_proc_means(stats = c(mean), by = arm, var = aval)
-tabs <- sas_ods_output(by_arm, match_all = TRUE)
-names(tabs)
-attr(tabs$Summary1, "path")
-attr(tabs$Summary1, "by")
+by_arm@ods$Summary
 ```
 
 The data sets are available for the PROC MEANS Summary table and the PROC
 TABULATE Table table.
-With several tables, `match_all = TRUE` needs PROC MEANS with one BY
-variable, one analysis variable and the statistic MEAN alone.
 For other tables, and for layouts of these tables that sasonr does not
-support yet, `sas_ods_output()`, `as_tibble()` and `tidy()` stop with an
+support yet, `res@ods`, `as_tibble()` and `tidy()` stop with an
 "unsupported" error.
 The listing and `sas_ods_html()` still show the tables, and `x$tables` holds
 them as the listing shows them.

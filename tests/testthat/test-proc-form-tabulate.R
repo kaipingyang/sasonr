@@ -564,7 +564,7 @@ test_that("the HTML view of the tables: sas_ods_html() of the result and of its 
     sas_proc_tabulate(class = grp, var = v, table = sas_tabulate_table("grp all, v*(n mean)"))
   doc <- sas_ods_html(res)
   expect_match(doc, "<table", fixed = TRUE)
-  expect_error(sas_ods_html(sas_ods_output(res)), class = "sasonr_error")
+  expect_error(sas_ods_html(res@ods), class = "sasonr_error")
   # the step's tables go to the HTML destination of a run
   r <- sas_run(paste0(
     tf_prog,

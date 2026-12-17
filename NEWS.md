@@ -1,5 +1,18 @@
 # sasonr (development version)
 
+* Breaking: a procedure result is now an S7 object with two properties:
+  `res@out` (the OUT= and OUTPUT data sets, as before) and `res@ods` (its ODS
+  tables as ODS OUTPUT data sets, named as SAS names them, for example
+  `res@ods$Summary`; `names(res@ods)` lists them; the tables of one name are
+  stacked). The result is self-contained: it works after its session is
+  closed. `sas_ods_output(res)` is removed; use `res@ods`. The
+  `match_all = TRUE` form of it is removed as well.
+
+* Breaking: the session verb `sas_ods_output_to()` is renamed
+  `sas_ods_output()`, after the ODS OUTPUT statement:
+  `s |> sas_ods_output(OneWayFreqs = "t")`. Table names match in any case.
+  To migrate, replace `sas_ods_output_to(` with `sas_ods_output(`.
+
 ## sasonr 0.1.2.9000
 
 * `sas_char()`, `sas_num()`, `sas_attrs()`, `sas_symput()` and `sas_symputx()`

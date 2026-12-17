@@ -3,8 +3,11 @@
 # L1: no cross-row state
 .df <- sas_rt_read_input(
   sas_rt_infile_open(
-    c("S01 1 10", "S01 2 12", "S02 1 20", "S02 2 18"),
-    c(5L, 6L, 7L, 8L),
+    r"(S01 1 10
+S01 2 12
+S02 1 20
+S02 2 18)",
+    5:8,
     opts = list(lines = 1L, end_text = ";")
   ),
   list(
@@ -39,7 +42,7 @@
 )
 work$lab <- .df |> dplyr::select(usubjid, visit, aval)
 ## exprs
-.df <- sas_rt_read_input(sas_rt_infile_open(c("S01 1 10", "S01 2 12", "S02 1 20", "S02 2 18"), c(5L, 6L, 7L, 8L), opts = list(lines = 1L, end_text = ";")), list(items = list(list(k = "var", name = "usubjid", disp = "usubjid", char = TRUE, len = 8L, mode = "list"), list(k = "var", name = "visit", disp = "visit", char = FALSE, len = NA_integer_, mode = "list"), list(k = "var", name = "aval", disp = "aval", char = FALSE, len = NA_integer_, mode = "list")), hold = ""))
+.df <- sas_rt_read_input(sas_rt_infile_open("S01 1 10\nS01 2 12\nS02 1 20\nS02 2 18", 5:8, opts = list(lines = 1L, end_text = ";")), list(items = list(list(k = "var", name = "usubjid", disp = "usubjid", char = TRUE, len = 8L, mode = "list"), list(k = "var", name = "visit", disp = "visit", char = FALSE, len = NA_integer_, mode = "list"), list(k = "var", name = "aval", disp = "aval", char = FALSE, len = NA_integer_, mode = "list")), hold = ""))
 work$lab <- dplyr::select(.df, usubjid, visit, aval)
 ## code
 # ---- DATA CHG (SAS line 12) -- level L2
