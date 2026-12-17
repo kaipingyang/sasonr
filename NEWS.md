@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.2.9000
+
 * Breaking: `sas_options()` and `sas_title()` take R arguments instead of
   SAS text, and the new verbs `sas_footnote()` and `sas_libname()` join
   them. System options are named by their full lower-case SAS names; an
@@ -50,8 +52,6 @@
   package's own reader, several times faster for large members.
   Compressed files and files it does not handle are read as before.
   `options(sasonr.sas7bdat_reader = "haven")` turns the reader off.
-
-## sasonr 0.1.2.9000
 
 * `sas_char()`, `sas_num()`, `sas_attrs()`, `sas_symput()` and `sas_symputx()`
   have their own help pages with examples (`?sas_attrs`, `?sas_symputx`), in
