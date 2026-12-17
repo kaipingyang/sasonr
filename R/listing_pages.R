@@ -118,21 +118,27 @@ lst_paginate <- function(lst, o, first, line = NULL) {
     n_out <<- n_out + 2L
   }
   # one step per mark: the lines between two marks join the current page
-  cur <- list()
+  # the current page holds the lines after `start` that are not marks
+  page_of <- function(start, end) {
+    if (end <= start) {
+      return(integer())
+    }
+    pg <- seq.int(start + 1L, end)
+    pg[!mark[pg]]
+  }
+  start <- 0L
   prev <- 0L
   for (k in c(which(mark), length(x) + 1L)) {
     if (k - prev > 1L) {
-      seg <- seq.int(prev + 1L, k - 1L)
-      cur[[length(cur) + 1L]] <- seg
-      page_text <- page_text || any(nzchar(x[seg]))
+      page_text <- page_text || any(nzchar(x[seq.int(prev + 1L, k - 1L)]))
     }
     prev <- k
     if (k > length(x)) {
       break
     }
     if (kind[k] == "p") {
-      flush(unlist(cur, use.names = FALSE) %||% integer())
-      cur <- list()
+      flush(page_of(start, k - 1L))
+      start <- k
       page_text <- FALSE
     } else if (!page_text) {
       # TITLE lines before the first line of a page head it
@@ -141,7 +147,7 @@ lst_paginate <- function(lst, o, first, line = NULL) {
       rlang::abort("TITLE lines after the first line of a page", class = "sasonr_internal_error")
     }
   }
-  flush(unlist(cur, use.names = FALSE) %||% integer())
+  flush(page_of(start, length(x)))
   unlist(out, use.names = FALSE) %||% character()
 }
 
