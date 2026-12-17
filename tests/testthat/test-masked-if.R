@@ -176,7 +176,7 @@ data b; set a; if x ne 0 then y = _n_ / x; run;"
   r <- sas_run(code)
   expect_match(
     mi_script(r),
-    "sas_if_else\\(\\s*sas_expr\\(\"x ne 0\"\\) ~\\s*sas_rt_div\\(`_n_`, x",
+    "sas_if_else\\(\\s*sas_expr\\(\"x ne 0\"\\) ~\\s*sas_div\\(`_n_`, x",
     perl = TRUE
   )
   expect_identical(r$work$b$y, c(1, NA, 1.5, NA, 1.25))
@@ -224,7 +224,7 @@ proc contents data=b; run;"
   expect_error(sas_if_else(c(TRUE, FALSE, TRUE) ~ 1, c(TRUE, FALSE) ~ 2), class = "sasonr_error")
 })
 
-test_that("a LAG inside IF-THEN DO falls back to if_else() under the outer guard", {
+test_that("a LAG inside IF-THEN DO is computed over every row first under the outer guard", {
   withr::local_options(sasonr.step_notes = TRUE)
   code <- "data a; input x @@; datalines;
 1 0 2 0 4 3
@@ -243,7 +243,9 @@ data b; set a; if x > 0 then do; z = 1 / x; if x > 1 then y = lag(x) / x; end; r
     "\\.g2 = sas_if_else\\(\\.g1 ~ sas_true\\(sas_gt\\(x, 1\\)\\), \\.else = FALSE\\)",
     perl = TRUE
   )
-  expect_match(txt, "y = dplyr::if_else\\(\\s*\\.g2,", perl = TRUE)
+  expect_match(txt, "\\.k[0-9]+ = sas_div\\(", perl = TRUE)
+  expect_match(txt, "y = sas_if_else\\(\\.g2 ~ \\.k[0-9]+, \\.else = y\\)", perl = TRUE)
+  expect_false(grepl("dplyr::if_else(", txt, fixed = TRUE))
   expect_identical(r$work$b$y, c(NA, NA, NA, NA, 0.5, 4 / 3))
 })
 
@@ -260,5 +262,48 @@ test_that("compile-time NOTEs of a guarded value are written once", {
     m <- msgs(sas_run(code))
     expect_identical(sum(grepl("during the compilation phase", m)), 1L, info = stmt)
     expect_identical(m, msgs(sas_run(code, level = "L3")), info = stmt)
+  }
+})
+
+test_that("a THEN / ELSE pair of DO blocks of one assignment is one sas_if_else()", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- "data a; input x y; datalines;
+4 2
+3 0
+5 .
+1 -1
+;
+data b; set a; if y > 0 then do; g = x / y; end; else do; g = -1; end; run;"
+  r <- sas_run(code)
+  rows <- sas_run(code, level = "L3")
+  expect_identical(r$work, rows$work)
+  expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
+  tr <- sas_translate(code)
+  txt <- tr$steps[[length(tr$steps)]]$code
+  expect_match(txt, "(?s)g = sas_if_else\\(.*~ sas_div\\(x, y.*\\.else = -1\\s*\\)", perl = TRUE)
+  expect_false(grepl("dplyr::if_else(", txt, fixed = TRUE))
+})
+
+test_that("guarded values without effects and LAG chains use sas_if_else()", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  for (stmt in c(
+    "if y > 0 then g = 1;",
+    "if y > 0 then do; g = lag(x); end;",
+    "if y > 0 then g = lag(x); else if y < 0 then g = 5; else g = x / y;",
+    "select; when (y > 0) g = lag(x); when (y < 0) g = 1; otherwise g = x / y; end;",
+    "if x > 3 then do; if y > 0 then g = lag(x) + 1; end;"
+  )) {
+    code <- paste0(
+      "data a; input x y; datalines;\n4 2\n3 0\n5 .\n1 -1\n6 3\n;\ndata b; set a; ",
+      stmt,
+      " run;"
+    )
+    r <- sas_run(code)
+    rows <- sas_run(code, level = "L3")
+    expect_identical(r$work, rows$work, info = stmt)
+    expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)), info = stmt)
+    txt <- paste(sas_translate(code)$steps[[2]]$code, collapse = "\n")
+    expect_false(grepl("dplyr::if_else(", txt, fixed = TRUE), info = stmt)
+    expect_false(grepl("dplyr::case_when(", txt, fixed = TRUE), info = stmt)
   }
 })

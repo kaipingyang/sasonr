@@ -1783,6 +1783,8 @@ is_by_flag_call <- function(e) {
 # list of column values, `filter` a condition, `raw` a call without its first
 # argument.
 add_stage <- function(cx, kind, code) {
+  # (generating `code` may add a stage of its own first: all_rows_col())
+  force(code)
   env_append(cx, "stages", list(kind = kind, code = code))
 }
 
@@ -2417,45 +2419,52 @@ gen_vec_recur <- function(i, cx) {
   FALSE
 }
 
-# `v = val` (or `v = if_else(guard, val, v)`) as a one-item mutate list.
-# `guard`: the name of a guard column or a condition.
-assign_item <- function(v, val, guard) {
+# `v = val` (or, under `guard`, `v = sas_if_else(guard ~ val, .else = v)`)
+# as a one-item mutate list.  `guard`: the name of a guard column or a
+# condition.  A value that cannot be subset (mask_rows_lang()) is computed
+# over every row first, as a column of its own (all_rows_col()).
+assign_item <- function(v, val, guard, cx) {
+  if (is.null(guard)) {
+    return(stats::setNames(list(val), v))
+  }
   if (is.character(guard)) {
     guard <- rlang::sym(guard)
   }
-  stats::setNames(
-    list(if (is.null(guard)) val else cg_call("dplyr::if_else", list(guard, val, rlang::sym(v)))),
-    v
-  )
+  f <- mask_rows_lang(val, cx) %||% all_rows_col(val, cx)
+  stats::setNames(list(case_call(list(guard), list(f), rlang::sym(v))), v)
+}
+
+# The generated code `x` as a column of its own (`.kN`) computed over every
+# row before the statement that uses it, for a value or condition that cannot
+# be subset (mask_rows_lang()): its name.
+all_rows_col <- function(x, cx) {
+  cx$n_tmp <- cx$n_tmp + 1L
+  tmp <- paste0(".k", cx$n_tmp)
+  add_stage(cx, "mutate", stats::setNames(list(x), tmp))
+  rlang::sym(tmp)
 }
 
 # `v = <value>` under `guard` (a guard column name, a condition or NULL) with
 # the value computed only on the rows where the statement runs (sas_if_else()):
 # its NOTEs, data errors and missing-value places are those of the row loop.
-# `gen` generates the value (called with exact counts first).  A value
-# without effects, or one that cannot be subset (mask_rows_lang()), keeps
-# dplyr::if_else() over every row with inexact counts.
+# `gen` generates the value (called with exact counts first).  A value that
+# cannot be subset (mask_rows_lang()) is computed over every row first
+# (all_rows_col()); one with effects then has inexact counts (any count
+# re-runs the step row by row).
 guarded_assign_item <- function(v, guard, cx, gen) {
   if (is.null(guard)) {
-    return(assign_item(v, gen(), NULL))
+    return(assign_item(v, gen(), NULL, cx))
   }
   old <- cx$inexact
   cx$inexact <- FALSE
   snap <- ct_snapshot()
   val <- gen()
   cx$inexact <- old
-  f <- if (if_effect_free(val)) NULL else mask_rows_lang(val, cx)
-  if (is.null(f)) {
-    if (!if_effect_free(val)) {
-      ct_restore(snap)
-      val <- gen()
-    }
-    return(assign_item(v, val, guard))
+  if (is.null(mask_rows_lang(val, cx)) && !if_effect_free(val)) {
+    ct_restore(snap)
+    val <- gen()
   }
-  if (is.character(guard)) {
-    guard <- rlang::sym(guard)
-  }
-  stats::setNames(list(case_call(list(guard), list(f), rlang::sym(v))), v)
+  assign_item(v, val, guard, cx)
 }
 
 # The value of a statement under `guard` computed only on the rows where it
@@ -2706,17 +2715,29 @@ gen_vec_stmt <- function(s, guard, cx) {
 
 # Collect an IF / ELSE IF chain whose branches all assign one variable.
 if_chain <- function(s) {
+  # (a DO block of one statement is that statement)
+  one <- function(b) {
+    if (
+      !is.null(b) &&
+        identical(b$stmt, "do") &&
+        identical(b$kind, "block") &&
+        length(b$body) == 1L
+    ) {
+      return(b$body[[1L]])
+    }
+    b
+  }
   conds <- list()
   vals <- list()
   cur <- s
   repeat {
-    th <- cur$then
+    th <- one(cur$then)
     if (th$stmt != "assign" || th$target$node != "var") {
       return(NULL)
     }
     conds <- c(conds, list(cur$cond))
     vals <- c(vals, list(th))
-    e <- cur[["else"]]
+    e <- one(cur[["else"]])
     if (is.null(e)) {
       break
     }
@@ -2732,18 +2753,23 @@ if_chain <- function(s) {
   list(conds = conds, vals = vals, default = NULL)
 }
 
-# `target = dplyr::case_when(...)` as a one-item mutate list.
-case_when_item <- function(target, conds, vals, default, guard) {
-  arms <- unname(Map(function(c, v) rlang::call2("~", and_guard(guard, c), v), conds, vals))
-  tail <- if (!is.null(default) && is.null(guard)) {
-    list(.default = default)
-  } else {
-    c(
-      if (!is.null(default)) list(rlang::call2("~", rlang::sym(guard), default)),
-      list(.default = rlang::sym(target))
-    )
+# `v = sas_if_else(...)` (`select`: sas_select()) of the generated arms
+# `conds` ~ `vals` and `default` (NULL: none, the variable keeps its value)
+# under `guard`, as a one-item mutate list.  A condition or value that cannot
+# be subset (mask_rows_lang()) is computed over every row first
+# (all_rows_col()); the others on the rows of their branch.  The arms are
+# generated with inexact counts (any count re-runs the step row by row).
+chain_all_item <- function(v, conds, vals, default, guard, cx, select = FALSE) {
+  sub <- function(x) mask_rows_lang(x, cx) %||% all_rows_col(x, cx)
+  cm <- Map(function(x, k) if (k == 1L && is.null(guard)) x else sub(x), conds, seq_along(conds))
+  vm <- lapply(vals, sub)
+  dm <- if (is.null(default)) rlang::sym(v) else sub(default)
+  call <- case_call(cm, vm, dm, select)
+  if (!is.null(guard)) {
+    g <- if (is.character(guard)) rlang::sym(guard) else guard
+    call <- case_call(list(g), list(call), rlang::sym(v))
   }
-  stats::setNames(list(cg_call("dplyr::case_when", c(arms, tail))), target)
+  stats::setNames(list(call), v)
 }
 
 gen_vec_if <- function(s, guard, cx) {
@@ -2785,11 +2811,7 @@ gen_vec_if <- function(s, guard, cx) {
     } else {
       coerce_var_lang(gen_lang(ch$default$value, cx), v, cx)
     }
-    if (length(conds) == 1 && is.null(default)) {
-      add_stage(cx, "mutate", assign_item(v, vals[[1]], and_guard(guard, conds[[1]])))
-    } else {
-      add_stage(cx, "mutate", case_when_item(v, conds, vals, default, guard))
-    }
+    add_stage(cx, "mutate", chain_all_item(v, conds, vals, default, guard, cx))
     return(invisible())
   }
   item <- block_frame_item(s, guard, cx)
@@ -2974,8 +2996,8 @@ guard_cond_lang <- function(cond, guard, cx) {
 # not decided by the earlier ones, each value on the rows of its branch.  `conds`: the
 # condition ASTs (or, for a SELECT group, functions giving the generated
 # condition); `vals` / `default`: the branches, generated by `gen_val`.  NULL
-# when a value cannot be subset (mask_rows_lang()), or for one branch over
-# every row without effects (dplyr::if_else() is kept).
+# when a value cannot be subset (mask_rows_lang()): chain_all_item() then
+# generates the chain.
 masked_chain_item <- function(
   v,
   conds,
@@ -2999,16 +3021,6 @@ masked_chain_item <- function(
   })
   vl <- lapply(vals, gen_val)
   dl <- if (is.null(default)) NULL else gen_val(default)
-  parts <- c(cl, vl, if (!is.null(default)) list(dl))
-  # (one branch over every row without effects: dplyr::if_else() is as cheap)
-  if (
-    all(vapply(parts, if_effect_free, logical(1))) &&
-      is.null(guard) &&
-      length(cl) == 1L &&
-      is.null(default)
-  ) {
-    return(NULL)
-  }
   vm <- lapply(vl, mask_rows_lang, cx = cx)
   dm <- if (is.null(default)) NULL else mask_rows_lang(dl, cx)
   if (any(vapply(vm, is.null, logical(1))) || !is.null(default) && is.null(dm)) {
@@ -3142,7 +3154,7 @@ gen_vec_select <- function(s, guard, cx) {
     conds <- lapply(s$whens, when_cond_lang, sel = sel, cx = cx)
     vals <- lapply(s$whens, function(w) coerce_var_lang(gen_lang(w$body$value, cx), v, cx))
     default <- coerce_var_lang(gen_lang(s$otherwise$value, cx), v, cx)
-    add_stage(cx, "mutate", case_when_item(v, conds, vals, default, guard))
+    add_stage(cx, "mutate", chain_all_item(v, conds, vals, default, guard, cx, select = TRUE))
     return(invisible())
   }
   if (!is.null(sel)) {
