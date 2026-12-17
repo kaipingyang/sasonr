@@ -32,12 +32,13 @@
 # generation context; `vinfo`: for WHERE, a function giving the type of a
 # variable of the input data set (list(type =)) or NULL; NULL: the PDV
 # variables of the step.  Returns the R form or `cond`.
-cg_plain_cond <- function(cond, cx, vinfo = NULL) {
+cg_plain_cond <- function(cond, cx, vinfo = NULL, guard = FALSE) {
   if (!is.call(cond) || !identical(cond[[1]], as.name("sas_true")) || length(cond) != 2L) {
     return(cond)
   }
   st <- new.env(parent = emptyenv())
   st$hit <- FALSE
+  st$guard <- guard
   out <- plain_walk(cond[[2]], cx, vinfo, st)
   if (!st$hit) {
     return(cond)
@@ -72,13 +73,19 @@ plain_walk <- function(e, cx, vinfo, st) {
   if (h %in% c("sas_and", "sas_or") && length(e) == 3L && is.null(names(e))) {
     a <- plain_walk(e[[2]], cx, vinfo, st)
     b <- plain_walk(e[[3]], cx, vinfo, st)
+    if (st$guard) {
+      # (each part of a guard in parentheses when it is itself a `&` or `|`)
+      a <- plain_paren(a, guard = TRUE)
+      b <- plain_paren(b, guard = TRUE)
+      return(rlang::call2(if (h == "sas_and") "&" else "|", a, b))
+    }
     if (h == "sas_and") {
       return(rlang::call2("&", plain_paren(a), plain_paren(b)))
     }
     return(rlang::call2("|", a, b))
   }
   if (h %in% names(plain_ops) && length(e) == 3L && is.null(names(e))) {
-    r <- plain_compare(h, e[[2]], e[[3]], cx, vinfo)
+    r <- plain_compare(h, e[[2]], e[[3]], cx, vinfo, guard = st$guard)
     if (!is.null(r)) {
       st$hit <- TRUE
       return(r)
@@ -89,11 +96,12 @@ plain_walk <- function(e, cx, vinfo, st) {
 
 # `|` as an operand of `&` in parentheses (the call tree says it; the
 # parentheses make the printed code say it too)
-plain_paren <- function(x) {
-  if (is.call(x) && identical(x[[1]], as.name("|"))) rlang::call2("(", x) else x
+plain_paren <- function(x, guard = FALSE) {
+  ops <- if (guard) c("|", "&") else "|"
+  if (is.call(x) && is.name(x[[1]]) && as.character(x[[1]]) %in% ops) rlang::call2("(", x) else x
 }
 
-plain_compare <- function(h, a, b, cx, vinfo) {
+plain_compare <- function(h, a, b, cx, vinfo, guard = FALSE) {
   if (!is.symbol(a) && is.symbol(b)) {
     tmp <- a
     a <- b
@@ -113,7 +121,80 @@ plain_compare <- function(h, a, b, cx, vinfo) {
   if (h %in% c("sas_lt", "sas_le", "sas_ne")) {
     return(rlang::call2("|", cmp, rlang::call2("is.na", a)))
   }
+  if (guard) {
+    # a guard column is TRUE or FALSE on every row: R's NA of a missing `x`
+    # is written out as FALSE
+    return(rlang::call2("&", rlang::call2("!", rlang::call2("is.na", a)), cmp))
+  }
   cmp
+}
+
+# The guard column of an IF / WHEN condition (`.g<k>`, codegen_tidy.R) in
+# its R form: the rules above, each comparison TRUE or FALSE on every row
+# (`x > c`, `x >= c`, `x == c` as `!is.na(x) & x > c`; `x < c | is.na(x)` has
+# no NA).  `e`: generated guard code; its sas_true() parts, also as operands
+# of `&`, `|`, `!` and `(` (a guard of an enclosing block, a WHEN list), are
+# rewritten, everything else is left as it is.
+cg_guard_cond <- function(e, cx) {
+  if (!is.call(e) || !is.name(e[[1]])) {
+    return(e)
+  }
+  f <- as.character(e[[1]])
+  if (f == "sas_true") {
+    return(cg_plain_cond(e, cx, guard = TRUE))
+  }
+  if (f %in% c("&", "|") && length(e) == 3L) {
+    a <- plain_paren(cg_guard_cond(e[[2]], cx), guard = TRUE)
+    b <- plain_paren(cg_guard_cond(e[[3]], cx), guard = TRUE)
+    return(rlang::call2(f, a, b))
+  }
+  if (f %in% c("!", "(") && length(e) == 2L) {
+    a <- cg_guard_cond(e[[2]], cx)
+    if (f == "!") {
+      a <- plain_paren(a, guard = TRUE)
+    } else if (is.call(a) && identical(a[[1]], as.name("("))) {
+      return(a)
+    }
+    return(rlang::call2(f, a))
+  }
+  e
+}
+
+# TRUE when `e` is the R form of one comparison as a guard writes it
+# (cg_guard_cond()): `!is.na(x) & x > c` or `x < c | is.na(x)`, a logical
+# without NA.
+is_guard_compare <- function(e) {
+  if (!is.call(e) || length(e) != 3L || !is.name(e[[1]])) {
+    return(FALSE)
+  }
+  f <- as.character(e[[1]])
+  is_na_of <- function(n, x) {
+    is.call(n) && length(n) == 2L && identical(n[[1]], as.name("is.na")) && identical(n[[2]], x)
+  }
+  cmp_of <- function(c, ops) {
+    is.call(c) &&
+      length(c) == 3L &&
+      is.name(c[[1]]) &&
+      as.character(c[[1]]) %in% ops &&
+      is.symbol(c[[2]]) &&
+      neg_const_ok(plain_const(c[[3]]))
+  }
+  if (f == "&") {
+    n <- e[[2]]
+    c <- e[[3]]
+    return(
+      is.call(n) &&
+        length(n) == 2L &&
+        identical(n[[1]], as.name("!")) &&
+        cmp_of(c, c(">", ">=", "==")) &&
+        is_na_of(n[[2]], c[[2]])
+    )
+  }
+  if (f == "|") {
+    c <- e[[2]]
+    return(cmp_of(c, c("<", "<=", "!=")) && is_na_of(e[[3]], c[[2]]))
+  }
+  FALSE
 }
 
 # The condition of WHERE (`e`, the analysed expression) as the argument of

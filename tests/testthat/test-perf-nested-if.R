@@ -140,8 +140,8 @@ test_that("deep nested IF-THEN DO blocks give a standalone script with the rows 
   # the value runs only on the rows of the innermost block (no NOTE for x = 30)
   expect_false(any(grepl("Division by zero", r$log)))
   txt <- nif_script(code, list(a = a))
-  # the guard chain and the value under it
-  expect_identical(length(grep("sas_if_else(", txt, fixed = TRUE)), 2L)
+  # the guard chain, the value under it and the innermost IF around the value
+  expect_identical(length(grep("sas_if_else(", txt, fixed = TRUE)), 3L)
   expect_identical(nif_standalone(txt, list(a = a))$b, r$work$b)
 })
 

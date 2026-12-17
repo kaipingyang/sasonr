@@ -267,3 +267,62 @@ data k; set a; by g; if x ne 65; run;"
   expect_match(txt, "dplyr::filter(x != 65 | is.na(x))", fixed = TRUE)
   expect_identical(nrow(r$work$w), sum(sas_true(sas_and(sas_lt(d$x, 1), sas_eq(d$s, "F")))))
 })
+
+test_that("a guard comparison in R form is the helper's truth on every value", {
+  x <- rc_rand_num(200)
+  cs <- c(1, -1, 65, -0.5, 2.2250738585072014e-308, -2.2250738585072014e-308, 1e300, -1e300)
+  cx <- list(mode = "vec", an = list(info = list(x = list(type = "num"))))
+  for (h in names(plain_ops)) {
+    helper <- get(h)
+    for (k in cs) {
+      cond <- rlang::call2("sas_true", rlang::call2(h, quote(x), k))
+      r <- cg_guard_cond(cond, cx)
+      expect_false(identical(r, cond), info = paste(h, k))
+      expect_true(is_guard_compare(r), info = paste(h, k))
+      got <- eval(r, list(x = x))
+      expect_false(anyNA(got))
+      expect_identical(got, sas_true(helper(x, k)), info = paste(h, k))
+    }
+    # the constant 0 keeps the helper (a number below the smallest normal
+    # number compares as 0 there)
+    cond0 <- rlang::call2("sas_true", rlang::call2(h, quote(x), 0))
+    expect_identical(cg_guard_cond(cond0, cx), cond0)
+  }
+  # AND / OR of comparisons, a guard of an enclosing block, a negation
+  e <- quote(.g1 & sas_true(sas_or(sas_gt(x, 1), sas_and(sas_le(x, -1), sas_ne(x, 65)))))
+  r <- cg_guard_cond(e, cx)
+  expect_identical(
+    r,
+    quote(.g1 & ((!is.na(x) & x > 1) | ((x <= -1 | is.na(x)) & (x != 65 | is.na(x)))))
+  )
+  g1 <- sample(c(TRUE, FALSE), length(x), replace = TRUE)
+  want <- g1 & sas_true(sas_or(sas_gt(x, 1), sas_and(sas_le(x, -1), sas_ne(x, 65))))
+  expect_identical(eval(r, list(x = x, .g1 = g1)), want)
+  expect_true(ds_form_is_truth(r[[3]]))
+})
+
+test_that("guard columns are written in R form; values and log unchanged", {
+  d <- tibble::tibble(
+    x = c(NA, sas_missing(".A"), 0, -0, -1, 1, 2, 65, -5, Inf, -Inf, 0.5),
+    s = rep(c("a", "b"), 6)
+  )
+  code <- "data b; set a;
+  if x > 1 then do; z = 1; if s = 'a' then w = 2; end;
+  select;
+    when (x <= -1) z = 2;
+    when (x = 0) w = 3;
+    otherwise z = 4;
+  end;
+run;"
+  r <- sas_run(code, work = list(a = d))
+  rows <- sas_run(code, work = list(a = d), level = "L3")
+  expect_identical(r$work, rows$work)
+  expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
+  tr <- sas_translate(code, work = list(a = d))
+  txt <- paste(tr$steps[[length(tr$steps)]]$code, collapse = "\n")
+  expect_match(txt, ".g1 = !is.na(x) & x > 1", fixed = TRUE)
+  expect_match(txt, "x <= -1 | is.na(x)", fixed = TRUE)
+  # the constant 0 keeps the helper
+  expect_match(txt, "sas_true(sas_eq(x, 0))", fixed = TRUE)
+  expect_false(grepl("sas_true(sas_gt(x, 1))", txt, fixed = TRUE))
+})

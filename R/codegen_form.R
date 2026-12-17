@@ -666,13 +666,17 @@ ds_form_assigned_between <- function(stages, reads, i0, j0, i1, j1) {
 }
 
 # `e` with symbol `g` replaced by `by` (`sas_true(sas_true(c))` as
-# `sas_true(c)`: the truth of a truth value is itself).
+# `sas_true(c)`, `sas_true(g)` as `by` when `by` is a truth value
+# (ds_form_is_truth()): the truth of a truth value is itself).
 ds_form_subst <- function(e, g, by) {
   if (is.name(e)) {
     return(if (identical(e, as.name(g))) by else e)
   }
   if (!is.call(e)) {
     return(e)
+  }
+  if (identical(e, rlang::call2("sas_true", as.name(g))) && is.call(by) && ds_form_is_truth(by)) {
+    return(by)
   }
   for (k in seq_along(e)) {
     if (!is.null(e[[k]]) && !identical(e[[k]], quote(expr = ))) {
@@ -763,6 +767,9 @@ ds_form_is_truth <- function(e) {
   if (f == "!" && length(e) == 2L) {
     return(ds_form_is_truth(e[[2]]))
   }
+  if (is_guard_compare(e)) {
+    return(TRUE)
+  }
   if (f %in% c("&", "|") && length(e) == 3L) {
     return(ds_form_is_truth(e[[2]]) && ds_form_is_truth(e[[3]]))
   }
@@ -816,6 +823,10 @@ ds_form_mask_name <- function(e, taken) {
     a <- a[is.null(names(a)) | !nzchar(names(a) %||% rep("", length(a)))]
     if (f %in% c("sas_true", "(") && length(a) == 1L) {
       return(words(a[[1]]))
+    }
+    # (a comparison of a guard, `!is.na(x) & x > c`: named as `x > c`)
+    if (is_guard_compare(e)) {
+      return(words(if (f == "&") a[[2]] else a[[1]]))
     }
     if (f == "!" && length(a) == 1L) {
       return(paste0("not_", words(a[[1]])))

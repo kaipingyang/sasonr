@@ -2972,7 +2972,7 @@ block_frame_item <- function(s, guard, cx) {
 guard_cond_lang <- function(cond, guard, cx) {
   gen <- function() rlang::call2("sas_true", gen_lang(sc_cond(cond), cx))
   if (is.null(guard)) {
-    return(gen())
+    return(cg_guard_cond(gen(), cx))
   }
   old <- cx$inexact
   cx$inexact <- FALSE
@@ -2986,9 +2986,9 @@ guard_cond_lang <- function(cond, guard, cx) {
       ct_restore(snap)
       c1 <- gen()
     }
-    return(and_guard(guard, c1))
+    return(and_guard(guard, cg_guard_cond(c1, cx)))
   }
-  case_call(list(rlang::sym(guard)), list(f), FALSE)
+  case_call(list(rlang::sym(guard)), list(cg_guard_cond(f, cx)), FALSE)
 }
 
 # An IF / ELSE IF chain (or a SELECT group) whose branches all assign `v`, as
@@ -3175,7 +3175,10 @@ gen_vec_select <- function(s, guard, cx) {
           add_stage(
             cx,
             "mutate",
-            stats::setNames(list(and_guard(b$rem, when_cond_lang(w, sel, cx))), b$g)
+            stats::setNames(
+              list(and_guard(b$rem, cg_guard_cond(when_cond_lang(w, sel, cx), cx))),
+              b$g
+            )
           )
         }),
         gv_defer(function() gv_stmt(w$body, b$g, cx)),

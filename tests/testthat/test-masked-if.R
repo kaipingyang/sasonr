@@ -240,7 +240,7 @@ data b; set a; if x > 0 then do; z = 1 / x; if x > 1 then y = lag(x) / x; end; r
   txt <- tr$steps[[length(tr$steps)]]$code
   expect_match(
     txt,
-    "\\.g2 = sas_if_else\\(\\.g1 ~ sas_true\\(sas_gt\\(x, 1\\)\\), \\.else = FALSE\\)",
+    "\\.g2 = sas_if_else\\(\\.g1 ~ !is.na\\(x\\) & x > 1, \\.else = FALSE\\)",
     perl = TRUE
   )
   expect_match(txt, "\\.k[0-9]+ = sas_div\\(", perl = TRUE)

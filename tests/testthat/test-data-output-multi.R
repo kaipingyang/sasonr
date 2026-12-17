@@ -58,7 +58,7 @@ test_that("the translator writes OUTPUT statements as sas_data_output() calls", 
 test_that("a condition not reassigned before its use is written where it is used", {
   code <- "data a; set have; trtn = 1; if x > 1 then output; trtn = 4; output; run;"
   txt <- dom_script(code)
-  expect_match(txt, ".when = sas_true(sas_gt(x, 1))", fixed = TRUE)
+  expect_match(txt, ".when = !is.na(x) & x > 1", fixed = TRUE)
   expect_false(grepl(".if_", txt, fixed = TRUE))
   r <- dom_ab(code)
   expect_identical(r$work$a$trtn, c(4, 1, 4, 1, 4))
