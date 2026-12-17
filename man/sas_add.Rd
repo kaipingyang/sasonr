@@ -9,21 +9,27 @@
 \alias{sas_neg}
 \title{SAS arithmetic operators}
 \usage{
-sas_add(x, y)
+sas_add(x, y, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE)
 
-sas_sub(x, y)
+sas_sub(x, y, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE)
 
-sas_mul(x, y)
+sas_mul(x, y, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE)
 
-sas_div(x, y)
+sas_div(x, y, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE)
 
-sas_pow(x, y)
+sas_pow(x, y, .at = NULL, .exact = TRUE)
 
 sas_neg(x)
 }
 \arguments{
 \item{x, y}{Numeric vectors; a value of length 1 is recycled. A logical
 vector counts as numeric (\code{NA} is the missing value).}
+
+\item{.at, .exact, .gen_a, .gen_b}{Used by translated code: the place
+\code{c(line, column)} of the operator for the NOTEs of the step, \code{FALSE} when
+vectorised code may over-count, and whether an operand is the missing
+result of an earlier operation (not counted again). Leave them out in
+your own code.}
 }
 \value{
 A numeric vector.

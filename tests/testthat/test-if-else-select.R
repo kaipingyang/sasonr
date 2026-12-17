@@ -211,7 +211,7 @@ run;"
   txt <- ies_script(r)
   expect_match(
     txt,
-    "r = sas_if_else(sas_expr(\"y ne 0\") ~ sas_rt_div(x, y), .else = r)",
+    "r = sas_if_else(sas_expr(\"y ne 0\") ~ sas_div(x, y), .else = r)",
     fixed = TRUE
   )
   expect_match(txt, "k = sas_select\\(\\s*\\.x = c,\\s*\"a\" ~", perl = TRUE)
@@ -219,7 +219,7 @@ run;"
   expect_match(txt, "m = sas_select\\(\\s*sas_expr\\(\"x = 1\"\\)", perl = TRUE)
   expect_match(
     txt,
-    "tibble::tibble(p = sas_rt_div(x, y), q = sas_rt_arith(p, 1, \"+\"))",
+    "tibble::tibble(p = sas_div(x, y), q = sas_add(p, 1))",
     fixed = TRUE
   )
   expect_match(txt, ".else = tibble::tibble(q = -1)", fixed = TRUE)

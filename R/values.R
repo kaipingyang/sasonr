@@ -818,6 +818,11 @@ fold_steps <- function(steps) {
 #'
 #' @param x,y Numeric vectors; a value of length 1 is recycled. A logical
 #'   vector counts as numeric (`NA` is the missing value).
+#' @param .at,.exact,.gen_a,.gen_b Used by translated code: the place
+#'   `c(line, column)` of the operator for the NOTEs of the step, `FALSE` when
+#'   vectorised code may over-count, and whether an operand is the missing
+#'   result of an earlier operation (not counted again). Leave them out in
+#'   your own code.
 #' @return A numeric vector.
 #' @family SAS operators and values
 #' @examples
@@ -834,52 +839,52 @@ fold_steps <- function(steps) {
 #' sas_neg(c(2, NA))
 #' # -2 NA
 #' @export
-sas_add <- function(x, y) {
+sas_add <- function(x, y, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
   if (!is.double(x) || !is.double(y)) {
     x <- num_arg(x, "x", "sas_add")
     y <- num_arg(y, "y", "sas_add")
   }
-  op_arith(x, y, "+")
+  op_arith(x, y, "+", .at, .exact, .gen_a, .gen_b)
 }
 
 #' @rdname sas_add
 #' @export
-sas_sub <- function(x, y) {
+sas_sub <- function(x, y, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
   if (!is.double(x) || !is.double(y)) {
     x <- num_arg(x, "x", "sas_sub")
     y <- num_arg(y, "y", "sas_sub")
   }
-  op_arith(x, y, "-")
+  op_arith(x, y, "-", .at, .exact, .gen_a, .gen_b)
 }
 
 #' @rdname sas_add
 #' @export
-sas_mul <- function(x, y) {
+sas_mul <- function(x, y, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
   if (!is.double(x) || !is.double(y)) {
     x <- num_arg(x, "x", "sas_mul")
     y <- num_arg(y, "y", "sas_mul")
   }
-  op_arith(x, y, "*")
+  op_arith(x, y, "*", .at, .exact, .gen_a, .gen_b)
 }
 
 #' @rdname sas_add
 #' @export
-sas_div <- function(x, y) {
+sas_div <- function(x, y, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE) {
   if (!is.double(x) || !is.double(y)) {
     x <- num_arg(x, "x", "sas_div")
     y <- num_arg(y, "y", "sas_div")
   }
-  op_div(x, y)
+  op_div(x, y, .at, .exact, .gen_a, .gen_b)
 }
 
 #' @rdname sas_add
 #' @export
-sas_pow <- function(x, y) {
+sas_pow <- function(x, y, .at = NULL, .exact = TRUE) {
   if (!is.double(x) || !is.double(y)) {
     x <- num_arg(x, "x", "sas_pow")
     y <- num_arg(y, "y", "sas_pow")
   }
-  op_pow(x, y)
+  op_pow(x, y, .at, .exact)
 }
 
 #' @rdname sas_add
