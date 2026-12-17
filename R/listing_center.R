@@ -44,8 +44,14 @@ lst_c <- function(...) {
   # the pieces combined once (a c() per part took time n^2 in the parts)
   units <- lapply(parts, function(p) attr(p, "units", exact = TRUE))
   top <- c(0L, cumsum(unlist(lapply(units, function(u) max(c(0L, u))))))
+  # (character parts are combined as they are: no copy without attributes)
+  text <- if (all(vapply(parts, is.character, NA))) {
+    unlist(parts, use.names = FALSE)
+  } else {
+    unlist(lapply(parts, as.character), use.names = FALSE)
+  }
   structure(
-    unlist(lapply(parts, as.character), use.names = FALSE) %||% character(),
+    text %||% character(),
     units = unlist(Map(`+`, units, top[seq_along(units)]), use.names = FALSE) %||% integer(),
     by = unlist(
       lapply(parts, function(p) attr(p, "by", exact = TRUE) %||% rep(FALSE, length(p))),

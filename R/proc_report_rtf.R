@@ -129,9 +129,9 @@ layout_report_rtf <- function(tb) {
     },
     ""
   )
-  txt <- unlist(
-    lapply(a$text[shown], function(t) trimws(t[keep][vrows], "both", "[ ]")),
-    use.names = FALSE
+  txt <- stringi::stri_trim_both(
+    unlist(lapply(a$text[shown], function(t) t[keep][vrows]), use.names = FALSE),
+    "[^\\u0020]"
   )
   summ <- rep(kind[vrows] == "summary", times = nc)
   vcells <- render_cells(
@@ -159,11 +159,18 @@ layout_report_rtf <- function(tb) {
   }
   cells <- vctrs::vec_rbind(bcells, hcells, vcells, tcells)
   cells <- vctrs::vec_slice(cells, order(cells$r0, cells$c0, method = "radix"))
-  lines <- unlist(strsplit(
-    ifelse(nzchar(cells$value_chr), cells$value_chr, "\001"),
-    "\n",
-    fixed = TRUE
-  ))
+  # the lines of the cells: only values with several lines are split
+  v <- cells$value_chr
+  v[!nzchar(v)] <- "\001"
+  multi <- which(grepl("\n", v, fixed = TRUE))
+  lines <- v
+  if (length(multi)) {
+    sp <- strsplit(v[multi], "\n", fixed = TRUE)
+    nl <- rep.int(1L, length(v))
+    nl[multi] <- lengths(sp)
+    lines <- rep.int(v, nl)
+    lines[sequence(nl[multi], (cumsum(nl) - nl)[multi] + 1L)] <- unlist(sp, use.names = FALSE)
+  }
   lines[lines == "\001"] <- ""
   m <- new_sasonr_render_table(
     nhead = nhead,
@@ -197,14 +204,14 @@ rtf_report_table <- function(m, style = ods_style("RTF")) {
   if (length(em)) {
     one <- which(cl$c1 == cl$c0)
     a <- ods_cell_style(m, style, c("measure", "bold"))
-    text <- vapply(render_cell_lines(m), paste, "", collapse = " ", USE.NAMES = FALSE)
+    text <- render_join_lines(m$lines, cl$nline, " ")
     cw <- rtf_cell_text_widths(text, a$measure == "word", a$bold)
     other <- setdiff(one, em)
-    top <- vapply(
-      seq_len(nrow(m$cols)),
-      function(j) max(c(0, cw[other[cl$c0[other] == j]])),
-      0
-    )
+    # the widest other value of each column (0 without one)
+    top <- numeric(nrow(m$cols))
+    o <- other[order(cl$c0[other], -cw[other], method = "radix")]
+    first <- o[!duplicated(cl$c0[o])]
+    top[cl$c0[first]] <- pmax(0, cw[first])
     if (any(cw[em] >= top[cl$c0[em]] & nzchar(cl$value_chr[em]))) {
       abort_unsupported(
         "an ODS RTF PROC REPORT summary value as wide as the widest value of its column"
@@ -278,7 +285,7 @@ rtf_report_narrow <- function(m, style, widths) {
   tbl <- ods_table_style(style, c("width_padding", "origin"))
   pad <- tbl$width_padding
   a <- ods_cell_style(m, style, "bold")
-  text <- vapply(render_cell_lines(m), paste, "", collapse = " ", USE.NAMES = FALSE)
+  text <- render_join_lines(m$lines, cells$nline, " ")
   word <- rtf_cell_text_widths(text, TRUE, a$bold)
   span <- cells$c1 > cells$c0
   # the least width of each column: its widest word, a LINE's share

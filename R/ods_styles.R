@@ -145,6 +145,12 @@ rtf_char_widths <- local({
   }
 })
 
+# The row of each ASCII character (codes 1 to 127) in the table of
+# advances `tab` (NA when it has none).
+rtf_ascii_index <- function(tab) {
+  match(intToUtf8(1:127, multiple = TRUE), tab$char)
+}
+
 # The text widths of strings `s` (twips, without the cell padding): the sum
 # of the character advances, rounded once; `bold` per string (recycled). Characters
 # without a known advance fail loud.
@@ -154,16 +160,27 @@ rtf_text_widths <- function(s, bold) {
     return(numeric())
   }
   bold <- rep_len(bold, n)
-  ch <- strsplit(s, "", fixed = TRUE)
-  ch[!nzchar(s)] <- list(character())
-  len <- lengths(ch)
-  all <- unlist(ch, use.names = FALSE)
   tab <- rtf_char_widths()
-  k <- match(all, tab$char)
+  if (!anyNA(s) && all(stringi::stri_enc_isascii(s))) {
+    # ASCII text: the bytes of all strings at once, looked up by code
+    len <- nchar(s, type = "bytes")
+    code <- as.integer(charToRaw(paste(s, collapse = "")))
+    all <- NULL
+    k <- rtf_ascii_index(tab)[code]
+  } else {
+    ch <- strsplit(s, "", fixed = TRUE)
+    ch[!nzchar(s)] <- list(character())
+    len <- lengths(ch)
+    all <- unlist(ch, use.names = FALSE)
+    k <- match(all, tab$char)
+  }
   b <- rep.int(bold, len)
   v <- tab$regular_num[k]
   v[b] <- tab$bold_num[k[b]]
   if (anyNA(v)) {
+    if (is.null(all)) {
+      all <- intToUtf8(code, multiple = TRUE)
+    }
     id <- rep.int(seq_len(n), len)
     f <- id[which(is.na(v))[1L]]
     bad <- unique(all[id == f & is.na(v)])
@@ -185,17 +202,28 @@ rtf_text_widths <- function(s, bold) {
 # The width a cell's text needs (twips, without padding): its widest word
 # when `word` (a heading wraps at blanks), else its whole text.
 rtf_cell_text_widths <- function(text, word, bold) {
-  pieces <- as.list(text)
-  pieces[word] <- strsplit(text[word], " +")
-  len <- lengths(pieces)
-  id <- rep.int(seq_along(text), len)
-  w <- rtf_text_widths(unlist(pieces, use.names = FALSE), rep.int(bold, len))
-  out <- numeric(length(text))
-  if (length(w)) {
-    # the largest width per cell (cells without pieces stay 0)
-    o <- order(id, -w, method = "radix")
-    first <- !duplicated(id[o])
-    out[id[o][first]] <- pmax(0, w[o][first])
+  n <- length(text)
+  word <- rep_len(word, n)
+  bold <- rep_len(bold, n)
+  out <- numeric(n)
+  # whole texts: one width each
+  plain <- which(!word)
+  if (length(plain)) {
+    out[plain] <- pmax(0, rtf_text_widths(text[plain], bold[plain]))
+  }
+  # texts that wrap at blanks: the widest of their words
+  wi <- which(word)
+  if (length(wi)) {
+    pieces <- strsplit(text[wi], " +")
+    len <- lengths(pieces)
+    id <- rep.int(wi, len)
+    w <- rtf_text_widths(unlist(pieces, use.names = FALSE), rep.int(bold[wi], len))
+    if (length(w)) {
+      # the largest width per cell (cells without pieces stay 0)
+      o <- order(id, -w, method = "radix")
+      first <- !duplicated(id[o])
+      out[id[o][first]] <- pmax(0, w[o][first])
+    }
   }
   out
 }

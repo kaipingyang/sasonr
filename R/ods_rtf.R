@@ -198,30 +198,52 @@ rtf_border <- function(side, w, tbl) {
   paste0("\\clbrdr", side, "\\brdrs\\brdrw", w, "\\brdrcf", tbl$border_color)
 }
 
+# The rows of the data frame of `args` (recycled to one length) and the
+# distinct ones: `id` the row's distinct row, `u` the distinct rows in order
+# of first appearance. The cell definitions and paragraph heads of a table take
+# few distinct values, so their strings are built once per distinct row.
+rtf_distinct_rows <- function(args) {
+  n <- max(lengths(args))
+  key <- vctrs::new_data_frame(lapply(args, rep_len, length.out = n), n = n)
+  id <- vctrs::vec_group_id(key)
+  list(id = as.integer(id), u = vctrs::vec_slice(key, !duplicated(id)))
+}
+
 # Cell definitions (vectorised): the frame on the outer edges (top only when
 # `top`), rules between cells; `valign` t/c/b, `bg` the background colour.
 rtf_cell_defs <- function(x, left, right, top, bottom, valign, bg, tbl, merge = "") {
   fw <- tbl$frame_width
   rw <- tbl$rule_width
   pad <- tbl$cell_padding
+  d <- rtf_distinct_rows(list(
+    x = x,
+    left = left,
+    right = right,
+    top = top,
+    bottom = bottom,
+    valign = valign,
+    bg = bg,
+    merge = merge
+  ))
+  u <- d$u
   paste0(
-    ifelse(top, rtf_border("t", fw, tbl), ""),
-    rtf_border("b", ifelse(bottom, fw, rw), tbl),
-    rtf_border("l", ifelse(left, fw, rw), tbl),
-    ifelse(right, rtf_border("r", fw, tbl), ""),
+    ifelse(u$top, rtf_border("t", fw, tbl), ""),
+    rtf_border("b", ifelse(u$bottom, fw, rw), tbl),
+    rtf_border("l", ifelse(u$left, fw, rw), tbl),
+    ifelse(u$right, rtf_border("r", fw, tbl), ""),
     "\\cltxlrtb",
-    merge,
+    u$merge,
     "\\clvertal",
-    valign,
+    u$valign,
     "\\clcbpat",
-    bg,
+    u$bg,
     "\\clpadt",
     pad,
     "\\clpadft3\\clpadr",
     pad,
     "\\clpadfr3\\cellx",
-    x
-  )
+    u$x
+  )[d$id]
 }
 
 # The style attributes of a cell paragraph.
@@ -230,27 +252,28 @@ rtf_par_attrs <- c("bold", "italic", "space_before", "space_after", "font", "siz
 # Cell paragraphs (vectorised): `a` holds the rtf_par_attrs of each cell's
 # element, `align` l/c/r.
 rtf_cell_pars <- function(text, keepn, a, align) {
-  paste0(
+  d <- rtf_distinct_rows(c(list(keepn = keepn, align = align), a[rtf_par_attrs]))
+  u <- d$u
+  head <- paste0(
     "\\pard\\plain\\intbl",
-    ifelse(keepn, "\\keepn", ""),
-    ifelse(a$bold, "\\b", ""),
-    ifelse(a$italic, "\\i", ""),
+    ifelse(u$keepn, "\\keepn", ""),
+    ifelse(u$bold, "\\b", ""),
+    ifelse(u$italic, "\\i", ""),
     "\\sb",
-    a$space_before,
+    u$space_before,
     "\\sa",
-    a$space_after,
+    u$space_after,
     "\\q",
-    align,
+    u$align,
     "\\f",
-    a$font,
+    u$font,
     "\\fs",
-    a$size,
+    u$size,
     "\\cf",
-    a$fg,
-    "{",
-    text,
-    "\\cell}"
+    u$fg,
+    "{"
   )
+  paste0(head[d$id], text, "\\cell}")
 }
 
 # The escaped text of every cell of a render table, its lines joined by
