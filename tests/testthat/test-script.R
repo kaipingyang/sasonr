@@ -1261,7 +1261,7 @@ test_that("a trace keeps a step with a macro statement on its lines as SAS text"
   expect_identical(sc[[1]]$verb, "deferred")
 })
 
-test_that("the %PUT lines of a macro call inside a step come before the step", {
+test_that("the %PUT lines of a macro call inside a step come from the call", {
   withr::local_options(sasonr.step_notes = TRUE)
   prog <- paste(
     "%macro dt(v); %put calling dt; &v._n = 1; %mend;",
@@ -1274,13 +1274,89 @@ test_that("the %PUT lines of a macro call inside a step come before the step", {
   sas_run(prog, session = s0)
   ref <- sas_run(prog)
   sc <- sas_script(ref)
-  expect_identical(vapply(sc, `[[`, "", "verb")[-1], c("sas_macro_put", "data"))
+  # the step's source holds the call, which the macro processor expands
+  # (and writes its %PUT lines) when the script runs
+  expect_identical(vapply(sc, `[[`, "", "verb")[-1], "data")
   env <- run_script(sc)
   expect_identical(sas_work(env$s), ref$work)
   expect_identical(
     as.character(sas_log(env$s, echo = FALSE)),
     as.character(sas_log(s0, echo = FALSE))
   )
+})
+
+test_that("a translated step shows the macro calls on its lines, not their expansion", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  prog <- paste(
+    "options mprint;",
+    "%macro dt(v); if length(&v) >= 10 then &v._n = input(substr(&v, 1, 10), yymmdd10.); %mend;",
+    "data a; x = '2020-01-02'; y = '2021-03-04'; run;",
+    "data b;",
+    "  set a;",
+    "  %dt(x)",
+    "  %dt(y)",
+    "run;",
+    sep = "\n"
+  )
+  ref <- sas_run(prog)
+  for (sc in list(sas_script(ref), sas_script(sas_translate(prog)))) {
+    nd <- sc[[length(sc)]]
+    expect_identical(nd$verb, "data")
+    src <- eval(nd$lang$.sas_src, asNamespace("sasonr"))
+    expect_true(isTRUE(src$macro))
+    expect_match(src$text, "  %dt(x)\n  %dt(y)", fixed = TRUE)
+    expect_false(grepl("yymmdd10", src$text, fixed = TRUE))
+    env <- run_script(sc)
+    expect_identical(sas_work(env$s), ref$work)
+    expect_identical(
+      as.character(sas_log(env$s, echo = FALSE)),
+      as.character(sas_log(ref, echo = FALSE))
+    )
+  }
+})
+
+test_that("a step after a call that generated text into its chunk keeps the expanded text", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  prog <- paste(
+    "%macro one;1%mend;",
+    "%macro inner;%let v=x;%mend;",
+    "%macro outer;%global outv;%inner;%let outv=y;%mend;",
+    "%outer",
+    "data _null_;",
+    "  f = %one;",
+    "  put \"S=&outv\" f=;",
+    "run;",
+    sep = "\n"
+  )
+  ref <- sas_run(prog)
+  sc <- sas_script(ref)
+  nd <- sc[[length(sc)]]
+  expect_false(isTRUE(eval(nd$lang$.sas_src, asNamespace("sasonr"))$macro))
+  env <- run_script(sc)
+  expect_identical(
+    as.character(sas_log(env$s, echo = FALSE)),
+    as.character(sas_log(ref, echo = FALSE))
+  )
+})
+
+test_that("a procedure-form step whose source calls a macro checks the expanded text", {
+  prog <- paste(
+    "%macro bump(v); &v = &v + 1; %mend;",
+    "data a; do k = 1 to 3; x = k; output; end; run;",
+    "data b;",
+    "  set a;",
+    "  by k;",
+    "  %bump(x)",
+    "run;",
+    sep = "\n"
+  )
+  ref <- sas_run(prog)
+  sc <- sas_script(sas_translate(prog))
+  nd <- sc[[length(sc)]]
+  expect_true("set" %in% names(nd$lang))
+  expect_true(isTRUE(eval(nd$lang$.sas_src, asNamespace("sasonr"))$macro))
+  env <- run_script(sc)
+  expect_identical(sas_work(env$s), ref$work)
 })
 
 test_that("a session with log = \"none\" writes no page headers and the same data", {

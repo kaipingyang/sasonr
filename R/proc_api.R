@@ -23,11 +23,11 @@
 #'   with an "unsupported" error.
 #' @param end `TRUE` when the program ends with this text: a PROC SQL step
 #'   without QUIT ends here (its NOTE on the pages it printed).
-#' @param macro `TRUE` when `text` is the program text with references to
-#'   macro variables whose values are known only when the script runs (set
-#'   by `SELECT ... INTO :` in an earlier step): the macro processor resolves
-#'   them when the step runs, and the step's attributes and log come from
-#'   that text.
+#' @param macro `TRUE` when `text` is the program text with macro code that
+#'   the macro processor resolves when the step runs: references to macro
+#'   variables whose values are known only then (set by `SELECT ... INTO :`
+#'   in an earlier step), or calls of macros the program defines. The step's
+#'   attributes and log come from the resolved text.
 #' @return A `sas_src` object.
 #' @examples
 #' sas_src(8:10, "proc sort data=adsl out=bysubj;\n  by descending age;\nrun;")

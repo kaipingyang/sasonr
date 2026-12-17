@@ -278,13 +278,13 @@ script_inner_macro <- function(eng, node) {
   }
   node$macro_calls <- mc$calls
   if (!eng$execute) {
-    return(node)
+    return(script_macro_src(eng, node, tok, mc, orig, last))
   }
   warned <- any(span %in% eng$macro_warn_lines)
   traced <- any(span %in% eng$macro_trace_lines)
   global <- any(span %in% eng$macro_global_lines)
   if (is.null(tok) || (!mc$other && !global && !warned && !traced)) {
-    return(node)
+    return(script_macro_src(eng, node, tok, mc, orig, last))
   }
   why <- if (mc$other) {
     "macro statements inside the step"
@@ -318,6 +318,90 @@ script_inner_macro <- function(eng, node) {
     why = why,
     traced = TRUE
   )
+}
+
+# A translated DATA step whose lines hold calls of macros the session defines
+# (and no other macro code): its `.sas_src` is its program text, the calls as
+# written (sas_src(macro = TRUE)); the macro processor expands them again when
+# the script runs, as sas_run() does, and writes their MPRINT, MLOGIC and %PUT
+# lines again (the lines recorded now are dropped).  The expanded text, which
+# the translation was made from, is kept for the checks of the script
+# (`sas_check`).  Steps that share their lines with other code keep the
+# expanded text.
+script_macro_src <- function(eng, node, tok, mc, orig, last) {
+  if (
+    !identical(node$type, "data") ||
+      is.null(tok) ||
+      !length(mc$calls) ||
+      mc$other ||
+      !script_lines_alone(tok, "data")
+  ) {
+    return(node)
+  }
+  # (what the node was, for script_macro_src_check())
+  node$conv <- list(
+    sas = node$sas,
+    col = node$col,
+    src_col = node$src_col,
+    places = node$places,
+    puts = Filter(function(p) p$line >= node$line && p$line <= last, eng$script_puts)
+  )
+  script_drop_puts(eng, node$line, last)
+  node$sas_check <- node$sas
+  node$sas <- sub("[[:space:]]+$", "", orig)
+  node$col <- 1L
+  node$src_col <- NULL
+  node$places <- NULL
+  node$macro_src <- TRUE
+  node
+}
+
+# The nodes with the steps of script_macro_src() checked: such a step reads
+# the macro state the script has built when it runs, which is this run's only
+# when every earlier program line with macro code is run by a node.  A line
+# that no node covers (an open-code call whose generated text went into a
+# later chunk) gives the step back its expanded text and the %PUT, MPRINT and
+# MLOGIC lines of its calls.
+script_macro_src_check <- function(nodes, src) {
+  conv <- which(vapply(nodes, function(n) !is.null(n$conv), TRUE))
+  if (!length(conv)) {
+    return(nodes)
+  }
+  tok <- if (length(src)) {
+    tryCatch(sas_lex(paste(src, collapse = "\n")), error = function(e) NULL)
+  }
+  mlines <- if (is.null(tok)) NULL else unique(tok$line[tok$type %in% c("macro", "macro_var")])
+  covered <- unique(unlist(lapply(nodes, function(n) {
+    if (is.null(n$line)) {
+      return(integer())
+    }
+    if (length(n$macro_stack)) {
+      return(as.integer(n$line))
+    }
+    seq.int(as.integer(n$line), length.out = mp_count_nl(n$sas %||% "") + 1L)
+  })))
+  out <- vector("list", length(nodes))
+  for (k in seq_along(nodes)) {
+    nd <- nodes[[k]]
+    if (!is.null(nd$conv)) {
+      ok <- !is.null(mlines) && all(mlines[mlines < nd$line] %in% covered)
+      if (!ok) {
+        cv <- nd$conv
+        nd$sas <- cv$sas
+        nd$col <- cv$col
+        nd$src_col <- cv$src_col
+        nd$places <- cv$places
+        nd$sas_check <- NULL
+        nd$macro_src <- NULL
+        nd$conv <- NULL
+        out[[k]] <- c(cv$puts, list(nd))
+        next
+      }
+      nd$conv <- NULL
+    }
+    out[[k]] <- list(nd)
+  }
+  unlist(out, recursive = FALSE)
 }
 
 # The calls of the macros the session defines among the tokens `tok` of
@@ -814,6 +898,7 @@ script_raw <- function(nodes, mode, inputs, src = character()) {
 # `log`: "sas" (the script writes the log) or "none" (spec 20 D15: no
 # source echo, line numbers or NOTE places in the calls; script_node()).
 script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
+  nodes <- script_macro_src_check(nodes, src)
   out <- list()
   pos <- list()
   k <- 1L

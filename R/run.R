@@ -1227,6 +1227,11 @@ engine_exec_steps <- function(eng, text, line) {
         # the level of the SAS text: a data error in a translated function
         # re-runs the text row by row
         tr$form <- isTRUE(eng$override_form)
+        # a `.sas_src` that calls a macro: the declarations are checked
+        # against the text the macro processor gave (data_step_form.R)
+        if (tr$form && isTRUE(tr$exprs[[1]][[4]]$pending)) {
+          tr$exprs[[1]][[4]] <- ds_form_spec_resolve(eng$session, tr$exprs[[1]][[4]], step)
+        }
         # its function is the translation of the SAS text: the shell runs it
         # as sas_run() does (the stored names, the places of its NOTEs)
         if (tr$form && !is.null(tr$dsform)) {

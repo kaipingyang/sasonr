@@ -851,9 +851,13 @@ ds_form_spec <- function(
     )
   }
   src <- !is.null(.sas_src) || !is.null(step)
+  # a text that calls a macro is resolved only when the step runs (the macro
+  # runs once, with what it writes and sets): its checks wait for that text
+  # (ds_form_spec_resolve())
+  pending <- is.null(step) && src && sas_src_calls_macro(.sas_src)
   step <- if (!is.null(step)) {
     ds_form_check_step(step, data, kind, inputs, by, end, dow)
-  } else if (src) {
+  } else if (src && !pending) {
     ds_form_check_src(sas_src_resolved(session, .sas_src), data, kind, inputs, by, end, dow)
   }
   names_in <- vapply(inputs, `[[`, "", "name")
@@ -893,10 +897,34 @@ ds_form_spec <- function(
     translated = isTRUE(translated),
     line = step$line,
     # the attributes the step's statements give (sas_attrs() lists them)
-    stmt_attrs = if (src) ds_form_stmt_attrs(step$stmts),
+    stmt_attrs = if (src && !pending) ds_form_stmt_attrs(step$stmts),
     # what the declarations assume about the inputs (their metadata now)
-    in_meta = session$meta[names_in]
+    in_meta = session$meta[names_in],
+    pending = pending,
+    args = if (pending) list(data = data, set = set, merge = merge, by = by, end = end, dow = dow)
   )
+}
+
+# Spec `sp` of a step whose `.sas_src` calls a macro (`pending`), checked and
+# completed with step `step` parsed from the text the macro processor gave
+# when the step runs (run.R).
+ds_form_spec_resolve <- function(session, sp, step) {
+  a <- sp$args
+  out <- ds_form_spec(
+    session,
+    a$data,
+    sp$fn,
+    NULL,
+    a$set,
+    a$merge,
+    a$by,
+    a$end,
+    a$dow,
+    step = step,
+    translated = sp$translated
+  )
+  out$in_meta <- sp$in_meta
+  out
 }
 
 # The SAS text of the declarations of a step written without `.sas_src`: the

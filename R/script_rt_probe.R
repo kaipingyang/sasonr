@@ -186,7 +186,9 @@ script_rt_probe_node <- function(eng, n_script, probes, pc) {
   }
   src <- eng$program$lines
   nd$tr <- tr
-  nd$sas_check <- nd$sas
+  nd$sas_check <- nd$sas_check %||% nd$sas
+  # (the program text from here on: script_macro_src_check() leaves it)
+  nd$conv <- NULL
   nd$sas <- sub("[[:space:]]+$", "", paste(src[pc$first:pc$last], collapse = "\n"))
   nd$line <- pc$first
   nd$col <- 1L

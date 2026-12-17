@@ -182,6 +182,17 @@ sas_src_resolved <- function(session, src) {
   src
 }
 
+# Whether `src` (sas_src(macro = TRUE)) holds macro code other than
+# references to macro variables (a macro call, a macro statement): resolving
+# it runs that code, so it is resolved only once, when the step runs.
+sas_src_calls_macro <- function(src) {
+  if (!isTRUE(src$macro) || !grepl("%", src$text, fixed = TRUE)) {
+    return(FALSE)
+  }
+  toks <- tryCatch(lex_tokens(src$text), error = function(e) NULL)
+  is.null(toks) || any(toks$type == "macro")
+}
+
 # A `.sas_src` without `macro = TRUE` is the text after macro resolution: a
 # macro reference or call left in it outside quoted strings (and, in a
 # double-quoted string, a reference to a macro variable or a call of a macro
