@@ -442,15 +442,40 @@ gen_binary_call <- function(e, a, b, cx) {
   # with a place (or another execution argument): the place-recording
   # form of the operator; without one the public function (values.R)
   if (length(at) && (is.na(fun) || fun %in% c("sas_div", "sas_pow"))) {
+    # the public operator with the place arguments (the same kernel as
+    # sas_rt_arith(), sas_rt_div(), sas_rt_pow(): values.R)
     if (is.na(fun)) {
-      return(cg_call("sas_rt_arith", c(list(a, b, e$op), at)))
+      fun <- c("+" = "sas_add", "-" = "sas_sub", "*" = "sas_mul")[[e$op]]
     }
-    return(cg_call(sub("^sas_", "sas_rt_", fun), c(list(a, b), at)))
+    return(cg_call(fun, c(list(a, b), at)))
   }
   if (is.na(fun)) {
     fun <- c("+" = "sas_add", "-" = "sas_sub", "*" = "sas_mul")[[e$op]]
   }
   cg_call(fun, list(a, b))
+}
+
+# TRUE when a call of a function of the policy table may be written as the
+# direct call of its sas_fn_* wrapper instead of sas_rt_fcall(): DATA step code
+# (not PROC SQL), exact counts (not guarded vectorised code), SAS arguments by
+# position only (none named, none empty) and, with a place, a wrapper that
+# takes `.at`.  The wrapper then runs the policy step of sas_rt_fcall() on
+# the same arguments (fn_layer_call() -> fcall_args()).
+fn_direct_ok <- function(e, args, in_sql, inexact) {
+  if (in_sql || !is.null(inexact) || !e$name %in% names(fn_policy)) {
+    return(FALSE)
+  }
+  info <- fn_layer_info[[e$name]]
+  if (is.null(info) || !identical(fn_r_name(e$name), paste0("sas_fn_", e$name))) {
+    return(FALSE)
+  }
+  if (!is.null(names(args)) && any(nzchar(names(args)))) {
+    return(FALSE)
+  }
+  if (any(vapply(args, function(a) is.null(a) || identical(a, quote(expr = )), NA))) {
+    return(FALSE)
+  }
+  is.null(e$col) || !is.na(info$at_pos)
 }
 
 gen_compare_call <- function(e, a, b) {
@@ -892,6 +917,25 @@ sc_positional_walk <- function(x) {
 
 fmt_lang <- function(fmt) cg_val(fmt[c("name", "w", "d", "char", "text")])
 
+# The format of PUT() or INPUT() as its SAS text ("yymmdd10.") when the
+# function layer parses that text into exactly the specification `fmt`
+# (fn_layer_fmt(): the parse is cached), so the call gets the same
+# specification; the specification itself (fmt_lang()) otherwise.
+fmt_text_lang <- function(fmt) {
+  spec <- fmt[c("name", "w", "d", "char", "text")]
+  t <- fmt$text
+  if (is.character(t) && length(t) == 1L && !is.na(t) && nzchar(trimws(t))) {
+    parsed <- tryCatch(
+      fn_layer_ok$fmt_text[[t]] %||% fn_layer_fmt_parse(t),
+      error = function(err) NULL
+    )
+    if (identical(parsed, spec)) {
+      return(t)
+    }
+  }
+  cg_val(spec)
+}
+
 # VNAME(), VLENGTH() ... : compile-time facts about a variable (or an array element).
 gen_var_info <- function(e, cx) {
   an <- cx$an
@@ -1019,14 +1063,14 @@ gen_call <- function(e, cx) {
   if (e$name == "put") {
     return(cg_call(
       "sas_fn_put",
-      c(list(g(e$args[[1]]), fmt_lang(e$fmt)), if (!is.null(e$align)) list(align = e$align))
+      c(list(g(e$args[[1]]), fmt_text_lang(e$fmt)), if (!is.null(e$align)) list(align = e$align))
     ))
   }
   if (e$name == "input") {
     return(cg_call(
       "sas_fn_input",
       c(
-        list(g(e$args[[1]]), fmt_lang(e$fmt)),
+        list(g(e$args[[1]]), fmt_text_lang(e$fmt)),
         if (nzchar(e$qq)) list(qq = e$qq),
         if (cx$mode == "row" && !is.null(e$col)) cg_at(e$line, e$col)
       )
@@ -1093,6 +1137,11 @@ gen_call <- function(e, cx) {
     args <- c(list(rlang::sym(".symtab")), args)
   }
   in_sql <- identical(cx$an$context, "sql")
+  if (fn_direct_ok(e, args, in_sql, inexact)) {
+    # the wrapper itself: it runs the same policy step as sas_rt_fcall()
+    # (fn_layer_call(), zzz_fn_layer.R) with the place `.at`
+    return(cg_call(fn_r_name(e$name), c(args, if (!is.null(e$col)) cg_at(e$line, e$col))))
+  }
   if (e$name %in% names(fn_policy) && (!is.null(e$col) || in_sql)) {
     # missing / invalid arguments: log NOTEs and _ERROR_ (fn_policy.R).
     # In PROC SQL the expressions carry no line/column; the invalid-argument

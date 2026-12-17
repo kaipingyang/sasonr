@@ -286,8 +286,8 @@ test_that("SAS comments become R comment lines above the step or the statement",
   expect_equal(txt[i + 5], "    data = \"b\",")
   # a statement comment next to an assignment, a trailing comment
   j <- grep("^ +# double it$", txt)
-  expect_match(txt[j + 1L], "^ +y = sas_rt_arith[(]x, 2")
-  expect_match(txt[grep("^ +# plus one$", txt) + 1L], "^ +z = sas_rt_arith[(]y, 1")
+  expect_match(txt[j + 1L], "^ +y = sas_mul[(]x, 2")
+  expect_match(txt[grep("^ +# plus one$", txt) + 1L], "^ +z = sas_add[(]y, 1")
   # a comment between steps goes above the next step
   k <- match("# between the steps", txt)
   expect_equal(

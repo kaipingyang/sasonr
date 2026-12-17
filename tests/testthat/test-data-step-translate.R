@@ -105,7 +105,7 @@ test_that("an edited function is run as written by hand (display names)", {
   txt <- tr_script_text(r)
   # the translation reads the stored names; edited, the function sees the
   # display names and `xv` is not found
-  txt2 <- sub("y = sas_rt_arith(xv, 1", "y = sas_rt_arith(xv, 2", txt, fixed = TRUE)
+  txt2 <- sub("y = sas_add(xv, 1", "y = sas_add(xv, 2", txt, fixed = TRUE)
   expect_error(tr_run_script(txt2), "xv")
 })
 
@@ -114,21 +114,21 @@ tr_lc <- "data a; input id xv; datalines;\n1 2\n1 .\n2 5\n;\n"
 
 test_that("an edited function runs as written, never re-run from .sas_src", {
   txt <- tr_script_text(sas_translate(paste0(tr_lc, "data b; set a; by id; y = xv + 1; run;")))
-  txt2 <- sub("sas_rt_arith(xv, 1,", "sas_rt_arith(xv, 100,", txt, fixed = TRUE)
+  txt2 <- sub("sas_add(xv, 1,", "sas_add(xv, 100,", txt, fixed = TRUE)
   expect_false(identical(txt, txt2))
   s <- tr_run_script(txt2)
   # the edited values, the missing value included (it made the SAS text run)
   expect_identical(sas_work(s)$b$y, c(102, NA, 105))
   txt <- tr_script_text(sas_translate(paste0(tr_lc, "data b; set a; y = xv * 0.1; run;")))
-  s <- tr_run_script(sub("sas_rt_arith(xv, 0.1,", "sas_rt_arith(xv, 0.25,", txt, fixed = TRUE))
+  s <- tr_run_script(sub("sas_mul(xv, 0.1,", "sas_mul(xv, 0.25,", txt, fixed = TRUE))
   expect_identical(sas_work(s)$b$y, c(2, NA, 5) * 0.25)
 })
 
 test_that("a data error in an edited function is a placeless NOTE and a warning", {
   txt <- tr_script_text(sas_translate(paste0(tr_lc, "data b; set a; y = xv / 2; run;")))
-  expect_match(txt, "sas_rt_div(xv, 2", fixed = TRUE)
+  expect_match(txt, "sas_div(xv, 2", fixed = TRUE)
   # the edit drops the place of the operator too: a function written by hand
-  txt2 <- sub("sas_rt_div\\(xv, 2, .at = [^)]*\\)\\)", "sas_div(xv, 0)", txt)
+  txt2 <- sub("sas_div\\(xv, 2, .at = [^)]*\\)\\)", "sas_div(xv, 0)", txt)
   expect_false(identical(txt, txt2))
   expect_warning(s <- tr_run_script(txt2), class = "sasonr_data_error")
   expect_identical(sas_work(s)$b$y, c(NA_real_, NA_real_, NA_real_))

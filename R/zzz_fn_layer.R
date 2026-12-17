@@ -164,16 +164,39 @@ fn_layer_fast_fmt <- function(name, x, fmt, at = NULL, qq = "") {
   TRUE
 }
 
+# A format given as one text ("yymmdd10.", as translated code writes it): its
+# parsed specification (cached, fn_layer_fmt_parse()), so that the call takes
+# the fast way of a parsed specification.  Anything else, and a text that
+# does not parse, as it is (the general call checks it, fn_layer_fmt()).
+fn_layer_fmt_text_spec <- function(fmt) {
+  if (!is.character(fmt) || length(fmt) != 1L || is.na(fmt) || !nzchar(trimws(fmt))) {
+    return(fmt)
+  }
+  spec <- fn_layer_ok$fmt_text[[fmt]]
+  if (!is.null(spec)) {
+    return(spec)
+  }
+  tryCatch(fn_layer_fmt_parse(fmt), error = function(err) fmt)
+}
+
 # The branches of the wrappers of PUT and INPUT for fn_layer_fast_fmt().
 fn_layer_fmt_fast_branch <- list(
   put = quote(
-    if (missing(align) && fn_layer_fast_fmt("put", x, fmt)) {
+    if (missing(align) && fn_layer_fast_fmt("put", x, fmt <- fn_layer_fmt_text_spec(fmt))) {
       on.exit(.fn_state$fn_layer <- NULL)
       return(fn_layer_result("put", fn_layer_impl[["put"]](x, fmt)))
     }
   ),
   input = quote(
-    if (fn_layer_fast_fmt("input", s, fmt, if (!missing(.at)) .at, if (missing(qq)) "" else qq)) {
+    if (
+      fn_layer_fast_fmt(
+        "input",
+        s,
+        fmt <- fn_layer_fmt_text_spec(fmt),
+        if (!missing(.at)) .at,
+        if (missing(qq)) "" else qq
+      )
+    ) {
       on.exit(.fn_state$fn_layer <- NULL)
       return(fn_layer_result(
         "input",

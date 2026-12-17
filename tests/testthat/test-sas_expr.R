@@ -124,7 +124,7 @@ proc print data=d; where x > y; run;"
   # one helper: the helper; proven: plain R; arithmetic: the helpers stay
   expect_match(txt, "dplyr::filter(sas_true(flag))", fixed = TRUE)
   expect_match(txt, "dplyr::filter(x > 0.2)", fixed = TRUE)
-  expect_match(txt, "sas_rt_arith(x, 1", fixed = TRUE)
+  expect_match(txt, "sas_add(x, 1", fixed = TRUE)
   # the same run with the pass off (the helper code)
   withr::local_options(sasonr.passes = c("by_first_value", "unused_first_last"))
   r0 <- sas_run(code, work = list(d = d))
