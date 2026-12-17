@@ -194,7 +194,7 @@ cgi <- function(lang, text = NULL, disp = NULL) list(lang = lang, disp = disp)
 # The display lines of an item, and the code that runs (the same object).
 cgi_disp <- function(x) cg_normalize(x$disp %||% x$lang)
 cgi_text <- function(x, backend = cg_backend()) {
-  paste(cg_emit(backend, x$disp %||% x$lang), collapse = "\n")
+  cg_raw_expand(paste(cg_emit(backend, x$disp %||% x$lang), collapse = "\n"))
 }
 cgi_run <- function(x) cg_lang(cgi_disp(x))
 
@@ -225,7 +225,7 @@ step_lay_out <- function(tr) {
 # The text of each element of a step's `disp` (line width 80, from column 0).
 disp_items <- function(disp) {
   be <- cg_backend()
-  vapply(disp, function(d) paste(cg_emit(be, d), collapse = "\n"), "")
+  vapply(disp, function(d) cg_raw_expand(paste(cg_emit(be, d), collapse = "\n")), "")
 }
 
 list_insert_after <- function(x, name, new) {

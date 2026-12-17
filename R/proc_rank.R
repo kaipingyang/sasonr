@@ -553,7 +553,7 @@ sas_rank_options <- function(
 #' @return A `sasonr_proc_result`: `res@out` the OUT= data set (with the
 #'   label, format and length of each variable as column attributes),
 #'   [sas_log()] the messages, `res$call` the call. PROC RANK writes no ODS
-#'   table and no listing, so `as_tibble()` and `sas_ods_output()` have no table
+#'   table and no listing, so `as_tibble()` and `res@ods` have no table
 #'   to give; printing the result shows the log and the OUT= data set.
 #' @examples
 #' scores <- data.frame(

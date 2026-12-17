@@ -295,7 +295,7 @@ p
 
 [Procedures](procedures.html) explains how a result prints and how to take
 its parts.
-PROC PRINT has no output tables: `sas_ods_output()`, `as_tibble()` and `tidy()`
+PROC PRINT has no output tables: `res@ods`, `as_tibble()` and `tidy()`
 of its result stop with an error.
 The listing and the HTML document show the printed table.
 

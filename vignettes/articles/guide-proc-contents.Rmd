@@ -177,7 +177,7 @@ Here they give the TITLE line, which heads the listing, as in a session.
 * `sas_log()`: the messages;
 * `cont$call`: the call.
 
-The ODS tables of PROC CONTENTS are not available: `sas_ods_output()`,
+The ODS tables of PROC CONTENTS are not available: `res@ods`,
 `as_tibble()` and `sas_ods_html()` stop with an error. The listing and the OUT=
 data set are there:
 

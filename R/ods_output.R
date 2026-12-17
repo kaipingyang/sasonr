@@ -322,7 +322,7 @@ means_ods_output <- function(tables, sp, line) {
     names(x) <- nms
     tibble::new_tibble(x, nrow = n)
   })
-  data <- vctrs::vec_rbind(!!!parts)
+  data <- ods_stack(parts)
   names(data) <- meta$vars
   list(data = data, meta = meta)
 }
@@ -402,7 +402,18 @@ ods_trace_lines <- function(tables, step) {
   out
 }
 
-# The ODS OUTPUT data sets of a procedure result (sas_ods_output()).
+# The tables of one name stacked into one data set (ODS OUTPUT without
+# MATCH_ALL), with one bind of all the parts (data.table::rbindlist(); the
+# parts have the same columns, `fill` covers parts without a column).
+ods_stack <- function(parts) {
+  if (length(parts) == 1L) {
+    return(parts[[1L]])
+  }
+  d <- data.table::rbindlist(parts, use.names = TRUE, fill = TRUE)
+  tibble::as_tibble(data.table::setDF(d))
+}
+
+# The ODS OUTPUT data sets of a procedure result (`res@ods`).
 #
 # Without MATCH_ALL: one data set per table name, in the order the names
 # first occur, each built from all the tables of that name by the writer of

@@ -4,7 +4,7 @@
 \alias{sas_ods_verbs}
 \alias{sas_ods_open}
 \alias{sas_ods_close}
-\alias{sas_ods_output_to}
+\alias{sas_ods_output}
 \alias{sas_ods_proclabel}
 \title{ODS statements in a script}
 \usage{
@@ -23,7 +23,7 @@ sas_ods_close(
   .sas_src = NULL
 )
 
-sas_ods_output_to(session, ..., .sas_src = NULL)
+sas_ods_output(session, ..., .sas_src = NULL)
 
 sas_ods_proclabel(session, label, .sas_src = NULL)
 }
@@ -67,7 +67,7 @@ statements of a program.
    \verb{ods rtf file='f.rtf' bodytitle;} \tab \code{sas_ods_open(s, "rtf", file = "f.rtf", bodytitle = TRUE)} \cr
    \verb{ods html close;} \tab \code{sas_ods_close(s, "html")} \cr
    \verb{ods _all_ close;} \tab \code{sas_ods_close(s, "_all_")} \cr
-   \verb{ods output Summary=m;} \tab \code{sas_ods_output_to(s, Summary = "m")} \cr
+   \verb{ods output Summary=m;} \tab \code{sas_ods_output(s, Summary = "m")} \cr
    \verb{ods proclabel 'Demographics';} \tab \code{sas_ods_proclabel(s, "Demographics")} \cr
 }
 
@@ -76,10 +76,12 @@ A session starts with the LISTING destination open, as a batch
 program does. An HTML or RTF file is written when its destination closes
 (\code{sas_ods_close()} for it or for \code{"_all_"}, or the end of \code{\link[=sas_run]{sas_run()}}).
 
-\code{sas_ods_output_to()} asks the next procedure step to write ODS tables as
+\code{sas_ods_output()} asks the next procedure step to write ODS tables as
 data sets: each argument names a table (\code{Summary}) or its path
-(\code{Means.Summary}) and gives the data set (\code{"m"} or \code{"work.m"}). The
-requests end with that step.
+(\code{Means.Summary}) and gives the data set (\code{"m"} or \code{"work.m"}). Table
+names keep the spelling of SAS (\code{OneWayFreqs}) and match in any case, as
+in SAS. The requests end with that step. A procedure result gives its
+tables without a request: \code{res@ods} (\link{sasonr_proc_result}).
 
 \code{sas_ods_proclabel()} sets the label of the next procedure step in the
 contents of \code{\link[=sas_results]{sas_results()}}; the listing and the HTML and RTF files do not
@@ -97,7 +99,7 @@ HTML and RTF, are not supported and raise an error of class
 s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
 f <- tempfile(fileext = ".html")
 s |> sas_ods_open("html", file = f, style = "HTMLBlue")
-s |> sas_ods_output_to(Summary = "m")
+s |> sas_ods_output(Summary = "m")
 s |> sas_proc_step(sas_proc_means(data = "a", var = x))
 s |> sas_ods_close("html")
 file.exists(f)

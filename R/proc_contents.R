@@ -655,7 +655,7 @@ sas_contents_options <- function(
 #' @param .settings The settings the procedure reads (LINESIZE, the TITLE
 #'   lines that head the listing, ...): [sas_settings()].
 #' @return A `sasonr_proc_result`, with the printing of the result of
-#'   [sas_proc_means()]. Its ODS tables are not available ([sas_ods_output()]
+#'   [sas_proc_means()]. Its ODS tables are not available (`res@ods`
 #'   stops with an error): `res@out` gives the OUT= data
 #'   set, [sas_ods_listing()] the listing, [sas_log()] the messages; `res$call`
 #'   the call.

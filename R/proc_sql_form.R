@@ -315,7 +315,7 @@ sql_form_tables <- function(tables) {
 #'   A view is returned as the table it gives when the statements end; a view
 #'   that cannot be read then (a table it reads was dropped) stops with an
 #'   "unsupported" error. The SELECT reports are listing lines in
-#'   `res$listing` ([sas_ods_listing()]), not ODS tables: [sas_ods_output()],
+#'   `res$listing` ([sas_ods_listing()]), not ODS tables: `res@ods`,
 #'   `as_tibble()` and `tidy()` apply to ODS tables only, so for a PROC SQL
 #'   result they stop with an error that points to [sas_ods_listing()] and
 #'   `res@out`.

@@ -12,7 +12,7 @@
 #   ods_output        optional: function(tables, spec, line) that builds the
 #                     ODS OUTPUT data set (list(data, meta)) of the tables of
 #                     one name (ods_output.R): the data sets of `ODS OUTPUT`
-#                     and of sas_ods_output() (proc_ods_data())
+#                     and of `res@ods` (proc_ods_data())
 #   ods_match_all     optional: function(tables, spec, line) that accepts the
 #                     MATCH_ALL form (one data set per output object) of
 #                     several tables of one name or fails loud; without it
@@ -345,7 +345,7 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
     pages = pages,
     groups = groups,
     diag = diag,
-    # the ODS OUTPUT data sets of the tables, built when asked (sas_ods_output())
+    # the ODS OUTPUT data sets of the tables, built when asked (`res@ods`)
     ods = if (!is.null(e$ods_output)) {
       list(proc = proc_registry_key(name), spec = spec, formats = settings$formats)
     }

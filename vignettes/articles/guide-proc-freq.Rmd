@@ -201,7 +201,7 @@ For PROC FREQ:
 * `res@out` gives the data set of an OUT= option;
 * `generics::glance()` gives one row of facts about the step.
 
-`sas_ods_output()`, `as_tibble()` and `tidy()` give the tables as the data sets
+`res@ods`, `as_tibble()` and `tidy()` give the tables as the data sets
 of the ODS OUTPUT statement.
 These data sets are not available for the PROC FREQ tables yet, so the three
 functions stop with an "unsupported" error.
@@ -218,7 +218,7 @@ The statistics tables (ChiSq, CMH and the others) hold their values at full
 precision.
 Those values are not all supported in their last bits yet.
 
-* Under strict mode (the default), `sas_ods_output()`, `as_tibble()` and `tidy()`
+* Under strict mode (the default), `res@ods`, `as_tibble()` and `tidy()`
   stop with an error naming the table.
 * The listing and `sas_ods_html()` show them at their printed precision.
 
@@ -243,6 +243,6 @@ Some PROC FREQ output is in the listing but not yet an ODS table, such as the
 exact chi-square tests (`EXACT CHISQ`).
 For such a result:
 
-* `as_tibble()`, `sas_ods_output()` and `sas_ods_html()` stop with an error instead of
+* `as_tibble()`, `res@ods` and `sas_ods_html()` stop with an error instead of
   leaving that output out;
 * printing shows the listing.

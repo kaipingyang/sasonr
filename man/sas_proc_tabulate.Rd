@@ -34,7 +34,7 @@ requests, ...): \code{\link[=sas_settings]{sas_settings()}}.}
 A \code{sasonr_proc_result}, with the parts and the printing of the
 result of \code{\link[=sas_proc_means]{sas_proc_means()}}: \code{as_tibble()} and \code{tidy()} give the Table
 table as its ODS OUTPUT data set (the same data set as OUT=),
-\code{\link[=sas_ods_output]{sas_ods_output()}} the ODS OUTPUT data sets, \code{res@out} the OUT= data set,
+\code{res@ods} the ODS OUTPUT data sets, \code{res@out} the OUT= data set,
 \code{\link[=sas_ods_listing]{sas_ods_listing()}} the listing and \code{\link[=sas_log]{sas_log()}} the messages; \code{res$call} the
 call. With BY groups the data set is not available.
 }

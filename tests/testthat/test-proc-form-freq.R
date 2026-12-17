@@ -84,7 +84,7 @@ test_that("the step's products equal the program's and the procedure's result me
   expect_identical(get("counts", envir = work), get("counts", envir = s1$work))
   expect_identical(sas_ods_listing(res), sas_ods_listing(s1)[seq_along(sas_ods_listing(res))])
   # (the ChiSq table at full precision is outside the strict registry)
-  expect_error(sas_ods_output(res), class = "sasonr_strict_error")
+  expect_error(res@ods, class = "sasonr_strict_error")
   withr::with_options(
     list(sasonr.strict = FALSE),
     suppressWarnings(
@@ -273,7 +273,7 @@ test_that("statistics tables handed out at full precision are gated by strict mo
   res <- ae |> sas_proc_freq(tables = sas_freq_tables("arm*sev / chisq"))
   expect_true(any(grepl("Likelihood Ratio Chi-Square", sas_ods_listing(res))))
   expect_match(sas_ods_html(res), "Chi-Square", fixed = TRUE)
-  expect_error(sas_ods_output(res), "TABLE_CHISQ", class = "sasonr_strict_error")
+  expect_error(res@ods, "TABLE_CHISQ", class = "sasonr_strict_error")
   # the first table (CrossTabFreqs) holds frequencies and percentages only
   expect_identical(nrow(res$tables[[1]]), 12L)
   # the statistics table first: as_tibble() is gated as well
@@ -298,7 +298,7 @@ test_that("the CMH tables of stratified 2x2 tables are gated by strict mode", {
   )
   res <- d |> sas_proc_freq(tables = sas_freq_tables("s*trt*resp / cmh noprint"), weight = w)
   expect_true(any(grepl("Breslow-Day", sas_ods_listing(res))))
-  expect_error(sas_ods_output(res), "TABLE_CMH", class = "sasonr_strict_error")
+  expect_error(res@ods, "TABLE_CMH", class = "sasonr_strict_error")
   withr::local_options(sasonr.strict = FALSE)
   nm <- vapply(res$tables, attr, "", "name")
   expect_true(all(c("CMH", "CommonRelRisks", "BreslowDayTest") %in% nm))

@@ -166,7 +166,7 @@ its parts.
 For PROC UNIVARIATE:
 
 * `res@out` gives the data set of an OUTPUT statement;
-* `sas_ods_output()` stops with an "unsupported" error: the ODS OUTPUT data sets
+* `res@ods` stops with an "unsupported" error: the ODS OUTPUT data sets
   of the PROC UNIVARIATE tables are not available yet.
 
 ```{r}
