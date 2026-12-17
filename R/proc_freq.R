@@ -153,13 +153,14 @@ parse_freq_stmt <- function(p, kw, sline) {
     exact = {
       advance(p)
       kws <- character()
+      nk <- 0L
       while (tk_type(p) == "name") {
         k <- tk_low(p)
         if (!k %in% c("fisher", "binomial", "bin", "relrisk", "riskdiff", "chisq")) {
           abort_unsupported(paste0("EXACT ", toupper(k)), sline)
         }
         freq_stat_gate(paste0("exact_", if (k == "bin") "binomial" else k), sline)
-        kws <- c(kws, if (k == "bin") "binomial" else k)
+        kws[nk <- nk + 1L] <- if (k == "bin") "binomial" else k
         advance(p)
       }
       if (is_op(p, "/")) {
@@ -171,6 +172,7 @@ parse_freq_stmt <- function(p, kw, sline) {
     output = {
       advance(p)
       o <- list(stmt = "output", kws = character(), line = sline)
+      nk <- 0L
       while (tk_type(p) == "name") {
         k <- tk_low(p)
         if (k == "out" && is_op(p, "=", 1L)) {
@@ -182,7 +184,7 @@ parse_freq_stmt <- function(p, kw, sline) {
           abort_unsupported(paste0("PROC FREQ OUTPUT statistic ", toupper(k)), sline)
         }
         freq_stat_gate(paste0("output_", if (k == "bin") "binomial" else k), sline)
-        o$kws <- c(o$kws, if (k == "bin") "binomial" else k)
+        o$kws[nk <- nk + 1L] <- if (k == "bin") "binomial" else k
         advance(p)
       }
       expect_semi(p, "OUTPUT")
@@ -235,7 +237,8 @@ sas_freq_tables <- function(text) {
 sas_freq_exact <- function(...) {
   q <- rlang::enexprs(...)
   allowed <- c("fisher", "binomial", "bin", "relrisk", "riskdiff", "chisq")
-  words <- character()
+  words <- character(length(q))
+  nw <- 0L
   for (e in q) {
     w <- if (rlang::is_symbol(e)) {
       rlang::as_string(e)
@@ -257,7 +260,7 @@ sas_freq_exact <- function(...) {
         class = "sasonr_error"
       )
     }
-    words <- c(words, w)
+    words[nw <- nw + 1L] <- w
   }
   if (!length(words)) {
     rlang::abort("`sas_freq_exact()` needs at least one test.", class = "sasonr_error")
@@ -275,14 +278,17 @@ parse_freq_binomial_opts <- function(p, line) {
     vals <- character()
     if (tk_type(p) == "lparen") {
       advance(p)
+      acc <- list()
+      na <- 0L
       while (tk_type(p) != "rparen") {
         if (tk_type(p) == "comma") {
           advance(p)
           next
         }
-        vals <- c(vals, tolower(as.character(parse_opt_value(p, "CL", line))))
+        acc[[na <- na + 1L]] <- tolower(as.character(parse_opt_value(p, "CL", line)))
       }
       advance(p)
+      vals <- as.character(unlist(acc))
     } else {
       vals <- tolower(as.character(parse_opt_value(p, "CL", line)))
     }
@@ -375,12 +381,13 @@ freq_parse_cl_types <- function(p, line, what) {
   }
   advance(p)
   out <- character()
+  no <- 0L
   while (tk_type(p) != "rparen") {
     if (tk_type(p) == "comma") {
       advance(p)
       next
     }
-    out <- c(out, read_one())
+    out[no <- no + 1L] <- read_one()
   }
   advance(p)
   unique(out)
@@ -479,6 +486,7 @@ parse_freq_riskdiff_opts <- function(p, line) {
 freq_parse_num_list <- function(p, line) {
   expect_type(p, "lparen", "'(' after TESTP= / TESTF=")
   vals <- numeric()
+  nv <- 0L
   while (tk_type(p) != "rparen") {
     if (tk_type(p) == "comma") {
       advance(p)
@@ -487,7 +495,7 @@ freq_parse_num_list <- function(p, line) {
     if (tk_type(p) != "num") {
       abort_syntax(paste("unexpected", tok_desc(p), "in a TESTP= / TESTF= list"), line)
     }
-    vals <- c(vals, as.numeric(tk_val(p)))
+    vals[nv <- nv + 1L] <- as.numeric(tk_val(p))
     advance(p)
   }
   advance(p)
@@ -539,8 +547,9 @@ parse_freq_tables <- function(p) {
     if (tk_type(p) == "lparen") {
       advance(p)
       items <- list()
+      ni <- 0L
       while (tk_type(p) == "name") {
-        items <- c(items, list(parse_varlist_item(p)))
+        items[[ni <- ni + 1L]] <- parse_varlist_item(p)
       }
       expect_type(p, "rparen", "')'")
       return(items)
@@ -551,15 +560,17 @@ parse_freq_tables <- function(p) {
     list(parse_varlist_item(p))
   }
   reqs <- list()
+  nr <- 0L
   # a request is a list of factors; each factor is a list of variable list
   # items (expanded and crossed at translation)
   while (tk_type(p) == "name" || tk_type(p) == "lparen") {
     fs <- list(factor())
+    nf <- 1L
     while (is_op(p, "*")) {
       advance(p)
-      fs <- c(fs, list(factor()))
+      fs[[nf <- nf + 1L]] <- factor()
     }
-    reqs <- c(reqs, list(fs))
+    reqs[[nr <- nr + 1L]] <- fs
   }
   o <- list()
   if (is_op(p, "/")) {
@@ -694,9 +705,11 @@ freq_step_spec <- function(step, meta, last) {
   ))
   tabs <- of("tables")
   requests <- list()
+  nq <- 0L
   for (s in tabs) {
-    expanded <- list()
-    for (r in s$reqs) {
+    expanded <- vector("list", length(s$reqs))
+    for (ri in seq_along(s$reqs)) {
+      r <- s$reqs[[ri]]
       terms <- list(character())
       for (f in r) {
         vs <- proc_resolve(f, st, s$line)
@@ -706,21 +719,22 @@ freq_step_spec <- function(step, meta, last) {
           name_spec = rlang::zap()
         )
       }
-      expanded <- c(expanded, terms)
+      expanded[[ri]] <- terms
     }
+    expanded <- unlist(expanded, recursive = FALSE)
     for (k in seq_along(expanded)) {
       ro <- s$opts
       # OUT= takes the last table request of the statement
       if (k != length(expanded)) {
         ro$out <- NULL
       }
-      requests[[length(requests) + 1L]] <- list(vars = expanded[[k]], opts = ro, line = s$line)
+      requests[[nq <- nq + 1L]] <- list(vars = expanded[[k]], opts = ro, line = s$line)
     }
   }
   if (length(tabs) == 0) {
     # no TABLES statement: one-way tables of every variable
     for (v in setdiff(vars_in, c(by$vars, w$var))) {
-      requests[[length(requests) + 1L]] <- list(vars = v, opts = list(), line = step$line)
+      requests[[nq <- nq + 1L]] <- list(vars = v, opts = list(), line = step$line)
     }
   }
   for (rq in requests) {
@@ -1057,6 +1071,28 @@ freq_num <- function(v) {
   trimws(sas_fmt_best(v, 8L))
 }
 freq_pct <- function(v) if (is.na(v)) "." else display_fixed(v, 2L)
+# freq_num() and freq_pct() of a whole column
+freq_num_v <- function(v) {
+  out <- rep(".", length(v))
+  ok <- !is.na(v)
+  int <- ok & abs(v - round(v)) < 1e-9 * pmax(1, abs(v))
+  if (any(int)) {
+    out[int] <- display_fixed(v[int], 0L)
+  }
+  oth <- ok & !int
+  if (any(oth)) {
+    out[oth] <- trimws(sas_fmt_best(v[oth], 8L))
+  }
+  out
+}
+freq_pct_v <- function(v) {
+  out <- rep(".", length(v))
+  ok <- !is.na(v)
+  if (any(ok)) {
+    out[ok] <- display_fixed(v[ok], 2L)
+  }
+  out
+}
 # Cell statistics (expected, deviation, cell chi-square) are printed with a
 # six-column width (BEST6.), so 8.7179, -3.718 and 10.909 all take six
 # characters and trailing zeros are dropped.
@@ -1222,10 +1258,15 @@ freq_compute <- function(df, sp) {
   } else {
     list(seq_len(nrow(df)))
   }
-  tables <- list()
+  tables <- vector("list", length(groups))
   outs <- list()
   out_rows <- list()
+  # OUT= rows per group, combined once per data set after the loop
+  out_parts <- list()
+  out_names <- character()
+  n_out <- 0L
   stat_rows <- list()
+  n_stat <- 0L
   for (gi in seq_along(groups)) {
     g <- groups[[gi]]
     db <- df[g, , drop = FALSE]
@@ -1236,7 +1277,9 @@ freq_compute <- function(df, sp) {
     }
     db <- db[use, , drop = FALSE]
     wt <- wt[use]
-    pieces <- list()
+    # collected per request and combined once
+    piece_parts <- vector("list", length(sp$requests) + 1L)
+    n_pieces <- 0L
     by <- if (!is.null(sp$by) && length(g) > 0) {
       list(
         values = lapply(stats::setNames(sp$by, sp$by), function(v) df[[v]][g[1]]),
@@ -1245,7 +1288,8 @@ freq_compute <- function(df, sp) {
       )
     }
     if (sp$nlevels) {
-      pieces <- c(pieces, list(freq_nlevels_table(db, sp)))
+      piece_parts[[1L]] <- list(freq_nlevels_table(db, sp))
+      n_pieces <- 1L
     }
     for (ri in seq_along(sp$requests)) {
       rq <- sp$requests[[ri]]
@@ -1283,7 +1327,7 @@ freq_compute <- function(df, sp) {
             length(st_segs) > 0L &&
             identical(utils::head(as.character(st_segs[[1]]), 1L), "The FREQ Procedure")
         ) {
-          if (length(pieces) > 0L) {
+          if (n_pieces > 0L) {
             abort_unsupported(
               "TABLES option NOPRINT with a multiway table after other output of the step",
               rq$line
@@ -1291,17 +1335,20 @@ freq_compute <- function(df, sp) {
           }
           st_segs[[1]] <- freq_lines_seg(as.character(st_segs[[1]])[-(1:2)], decor = TRUE)
         }
-        pieces <- c(pieces, st_segs)
+        piece_parts[[ri + 1L]] <- st_segs
+        n_pieces <- n_pieces + length(st_segs)
       } else {
-        pieces <- c(pieces, res$tables)
+        piece_parts[[ri + 1L]] <- res$tables
+        n_pieces <- n_pieces + length(res$tables)
       }
       if (!is.null(rq$opts$out)) {
         nm <- rq$opts$out$name
         byv <- lapply(sp$by, function(v) rep(df[[v]][g[1]], nrow(res$out)))
         names(byv) <- sp$by
         od <- if (length(sp$by) > 0) dplyr::bind_cols(tibble::as_tibble(byv), res$out) else res$out
+        out_parts[[n_out <- n_out + 1L]] <- od
+        out_names[n_out] <- nm
         out_rows[[nm]] <- list(
-          data = dplyr::bind_rows(out_rows[[nm]]$data, od),
           # the variables of the plan (proc_plan(), proc_freq_ir.R)
           cols = freq_out_cols(rq, info),
           opts = rq$opts$out$options,
@@ -1309,35 +1356,40 @@ freq_compute <- function(df, sp) {
         )
       }
       if (!is.null(sp$output)) {
-        stat_rows[[length(stat_rows) + 1L]] <- c(
+        stat_rows[[n_stat <- n_stat + 1L]] <- c(
           lapply(stats::setNames(sp$by, sp$by), function(v) df[[v]][g[1]]),
           res$stats
         )
       }
     }
-    if (sp$print) {
-      tables <- c(
-        tables,
-        lapply(pieces, function(pc) {
-          if (!inherits(pc, "sasonr_ods_table")) {
-            tl <- freq_table_lines(as.character(pc), gi, by)
-            attr(tl, "decor") <- isTRUE(attr(pc, "decor", exact = TRUE))
-            if (!attr(tl, "decor") && length(pc) > 0L) {
-              lines_marked <<- TRUE
-            }
-            return(tl)
-          }
-          attr(pc, "by") <- by
-          attr(pc, "freq_group") <- gi
-          pc
-        })
-      )
+    pieces <- unlist(piece_parts, recursive = FALSE)
+    if (is.null(pieces)) {
+      pieces <- list()
     }
+    if (sp$print) {
+      tables[[gi]] <- lapply(pieces, function(pc) {
+        if (!inherits(pc, "sasonr_ods_table")) {
+          tl <- freq_table_lines(as.character(pc), gi, by)
+          attr(tl, "decor") <- isTRUE(attr(pc, "decor", exact = TRUE))
+          if (!attr(tl, "decor") && length(pc) > 0L) {
+            lines_marked <<- TRUE
+          }
+          return(tl)
+        }
+        attr(pc, "by") <- by
+        attr(pc, "freq_group") <- gi
+        pc
+      })
+    }
+  }
+  tables <- unlist(tables, recursive = FALSE)
+  if (is.null(tables)) {
+    tables <- list()
   }
   for (nm in names(out_rows)) {
     x <- out_rows[[nm]]
     cols <- c(lapply(sp$by, function(v) freq_col_of(v, info)), x$cols)
-    data <- x$data
+    data <- dplyr::bind_rows(out_parts[out_names == nm])
     if (is.null(data) || ncol(data) == 0) {
       data <- tibble::as_tibble(stats::setNames(
         lapply(cols, function(c) if (c$char) character() else numeric()),
@@ -1784,77 +1836,90 @@ freq_oneway_listing <- function(tb) {
   top <- strrep(" ", W)
   # the heading of a number stays right-aligned
   head <- formatC(i$disp, width = if (!isTRUE(i$char)) W else -W)
-  width <- W
-  if (!isTRUE(o$nofreq)) {
-    head <- paste0(head, "    Frequency")
-    top <- paste0(top, strrep(" ", 13))
-    width <- width + 13L
+  show_freq <- !isTRUE(o$nofreq)
+  test_f <- !is.null(test) && identical(test$kind, "f")
+  test_p <- !is.null(test) && identical(test$kind, "p")
+  # the columns in order: shown flag, heading, top line, width
+  # "Test" centred over "Frequency" rounding up: 4 + 3 blanks, 2 after;
+  # the Test Frequency column sits between Frequency and Percent
+  # "Test" centred over "Percent" rounding up: 5 + 2 blanks, 1 after;
+  # the Test Percent column sits after Percent
+  shown_cols <- c(
+    show_freq,
+    test_f,
+    show_pct,
+    test_p,
+    show_cum && show_freq,
+    show_cum && show_pct
+  )
+  head <- paste0(
+    head,
+    paste0(
+      c(
+        "    Frequency",
+        "    Frequency",
+        "     Percent",
+        "     Percent",
+        "     Frequency",
+        "      Percent"
+      )[shown_cols],
+      collapse = ""
+    )
+  )
+  top <- paste0(
+    top,
+    paste0(
+      c(
+        strrep(" ", 13),
+        "       Test  ",
+        strrep(" ", 12),
+        "       Test ",
+        "    Cumulative",
+        "    Cumulative"
+      )[shown_cols],
+      collapse = ""
+    )
+  )
+  width <- W + sum(c(13L, 13L, 12L, 12L, 14L, 14L)[shown_cols])
+  # the body, one column at a time, pasted once
+  rows <- seq_len(n)
+  body_cols <- list(pad(vals[rows]))
+  if (show_freq) {
+    body_cols$freq <- paste0(formatC(freq_num_v(cnt[rows]), width = 12L), " ")
   }
-  if (!is.null(test) && identical(test$kind, "f")) {
-    # the Test Frequency column sits between Frequency and Percent
-    # "Test" centred over "Frequency" rounding up: 4 + 3 blanks, 2 after
-    head <- paste0(head, "    Frequency")
-    top <- paste0(top, "       Test  ")
-    width <- width + 13L
+  if (test_f) {
+    body_cols$test_f <- paste0(formatC(freq_num_v(test$values[rows]), width = 12L), " ")
   }
   if (show_pct) {
-    head <- paste0(head, "     Percent")
-    top <- paste0(top, strrep(" ", 12))
-    width <- width + 12L
+    body_cols$pct <- paste0(formatC(freq_pct_v(pct[rows]), width = 11L), " ")
   }
-  if (!is.null(test) && identical(test$kind, "p")) {
-    # the Test Percent column sits after Percent
-    # "Test" centred over "Percent" rounding up: 5 + 2 blanks, 1 after
-    head <- paste0(head, "     Percent")
-    top <- paste0(top, "       Test ")
-    width <- width + 12L
+  if (test_p) {
+    body_cols$test_p <- paste0(formatC(freq_pct_v(test$values[rows] * 100), width = 11L), " ")
   }
   if (show_cum) {
-    if (!isTRUE(o$nofreq)) {
-      head <- paste0(head, "     Frequency")
-      top <- paste0(top, "    Cumulative")
-      width <- width + 14L
+    mp <- is.na(cum[rows])
+    if (show_freq) {
+      cf <- rep(".", n)
+      cf[!mp] <- freq_num_v(cum[rows][!mp])
+      body_cols$cum_freq <- paste0(formatC(cf, width = 13L), " ")
     }
     if (show_pct) {
-      head <- paste0(head, "      Percent")
-      top <- paste0(top, "    Cumulative")
-      width <- width + 14L
+      cp <- rep(".", n)
+      cp[!mp] <- freq_pct_v(cpct[rows][!mp])
+      body_cols$cum_pct <- paste0(formatC(cp, width = 12L), "  ")
     }
   }
-  body <- vapply(
-    seq_len(n),
-    function(j) {
-      s <- pad(vals[j])
-      if (!isTRUE(o$nofreq)) {
-        s <- paste0(s, formatC(freq_num(cnt[j]), width = 12L), " ")
-      }
-      if (!is.null(test) && identical(test$kind, "f")) {
-        s <- paste0(s, formatC(freq_num(test$values[j]), width = 12L), " ")
-      }
-      if (show_pct) {
-        s <- paste0(s, formatC(freq_pct(pct[j]), width = 11L), " ")
-      }
-      if (!is.null(test) && identical(test$kind, "p")) {
-        s <- paste0(s, formatC(freq_pct(test$values[j] * 100), width = 11L), " ")
-      }
-      if (show_cum) {
-        mp <- is.na(cum[j])
-        if (!isTRUE(o$nofreq)) {
-          s <- paste0(s, formatC(if (mp) "." else freq_num(cum[j]), width = 13L), " ")
-        }
-        if (show_pct) s <- paste0(s, formatC(if (mp) "." else freq_pct(cpct[j]), width = 12L), "  ")
-      }
-      chr_rtrim(s)
-    },
+  body <- do.call(paste0, unname(body_cols))
+  body <- if (n > 0L) chr_rtrim(body) else character()
+  c(
+    if (show_cum) chr_rtrim(top),
+    head,
+    strrep("-", width),
+    body,
+    # centred under the table, rounding up
+    if (nmiss > 0) c("", freq_center_up(paste0("Frequency Missing = ", freq_num(nmiss)), width)),
     ""
   )
-  lst <- c(if (show_cum) chr_rtrim(top), head, strrep("-", width), body)
-  # centred under the table, rounding up
-  if (nmiss > 0) {
-    lst <- c(lst, "", freq_center_up(paste0("Frequency Missing = ", freq_num(nmiss)), width))
-  }
-  lst <- c(lst, "")
-  lst
 }
 
 freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, stratum = NULL) {
@@ -2084,7 +2149,10 @@ freq_crosstab_listing <- function(tb) {
   # label column is at most 17 wide for the values
   R <- max(c(9L, nchar(labels), pmin(nchar(rvals), 16L) + 1L))
   C <- max(c(8L, nchar(cvals), 7L))
-  lst <- c(a$title %||% paste("Table of", ri$disp, "by", ci$disp), a$stratum, "")
+  # the listing in parts, combined once at the end
+  parts <- vector("list", nr + 8L)
+  np <- 0L
+  parts[[np <- np + 1L]] <- c(a$title %||% paste("Table of", ri$disp, "by", ci$disp), a$stratum, "")
   # variable headings carry the label in parentheses; a row heading that does
   # not fit before the first column puts the column heading on the next line
   rh <- paste0(ri$disp, if (!is.null(ri$label)) paste0("(", ri$label, ")"))
@@ -2095,26 +2163,25 @@ freq_crosstab_listing <- function(tb) {
   # longer than the row label column and both fit the table width
   one_line <- nchar(rh) + 5L + nchar(ch) <= R + 1L + (C + 1L) * nc + 7L
   # the column heading at least five blanks after the row heading
-  lst <- c(
-    lst,
-    if (nchar(rh) <= R) {
-      paste0(formatC(rh, width = -max(R + 1L, nchar(rh) + 5L)), ch)
-    } else if (one_line) {
-      paste0(rh, strrep(" ", 5L), ch)
-    } else {
-      c(rh, paste0(strrep(" ", R + 1L), ch))
-    }
-  )
+  parts[[np <- np + 1L]] <- if (nchar(rh) <= R) {
+    paste0(formatC(rh, width = -max(R + 1L, nchar(rh) + 5L)), ch)
+  } else if (one_line) {
+    paste0(rh, strrep(" ", 5L), ch)
+  } else {
+    c(rh, paste0(strrep(" ", R + 1L), ch))
+  }
   chead <- paste(
     vapply(a$chead, function(x) formatC(x, width = if (proc_right_align(ci)) C else -C), ""),
     collapse = "|"
   )
-  for (j in seq_along(labels)) {
-    lab <- formatC(labels[j], width = -R)
-    lst <- c(lst, if (j < length(labels)) paste0(lab, "|") else paste0(lab, "|", chead, "|  Total"))
+  if (length(labels) > 0L) {
+    lab <- formatC(labels, width = -R)
+    lab_lines <- paste0(lab, "|")
+    lab_lines[length(labels)] <- paste0(lab[length(labels)], "|", chead, "|  Total")
+    parts[[np <- np + 1L]] <- lab_lines
   }
   sep <- paste0(strrep("-", R), "+", strrep(paste0(strrep("-", C), "+"), nc))
-  lst <- c(lst, sep)
+  parts[[np <- np + 1L]] <- sep
   cell <- function(x) paste0(formatC(x, width = C - 1L), " ")
   txt <- function(s, v) {
     switch(s, freq = freq_num(v), pct = , row = , col = freq_pct(v), freq_stat_num(v))
@@ -2139,24 +2206,21 @@ freq_crosstab_listing <- function(tb) {
     } else {
       paste0(formatC(pieces, width = R - 1L), " ")
     }
-    lines <- character()
+    lines <- character(length(labels))
     k <- 0L
     for (s in names(labels)) {
       k <- k + 1L
       vals <- vapply(seq_len(nc), function(cc) txt(s, at(r, cc, s)), "")
       totv <- if (s %in% c("freq", "pct")) txt(s, at(r, NA, s)) else ""
-      lines <- c(
-        lines,
-        chr_rtrim(paste0(
-          if (k <= length(rv)) rv[k] else strrep(" ", R),
-          "|",
-          paste(vapply(vals, cell, ""), collapse = "|"),
-          "|",
-          formatC(totv, width = 7L)
-        ))
-      )
+      lines[k] <- chr_rtrim(paste0(
+        if (k <= length(rv)) rv[k] else strrep(" ", R),
+        "|",
+        paste(vapply(vals, cell, ""), collapse = "|"),
+        "|",
+        formatC(totv, width = 7L)
+      ))
     }
-    lst <- c(lst, lines, sep)
+    parts[[np <- np + 1L]] <- c(lines, sep)
   }
   tl <- paste0(
     formatC("Total", width = -R),
@@ -2165,26 +2229,24 @@ freq_crosstab_listing <- function(tb) {
     " ",
     formatC(freq_num(at(NA, NA, "freq")), width = 7L)
   )
-  lst <- c(lst, chr_rtrim(tl))
+  parts[[np <- np + 1L]] <- chr_rtrim(tl)
   if ("pct" %in% names(labels)) {
-    lst <- c(
-      lst,
-      chr_rtrim(paste0(
-        strrep(" ", R),
-        " ",
-        paste(
-          vapply(seq_len(nc), function(cc) cell(freq_pct(at(NA, cc, "pct"))), ""),
-          collapse = " "
-        ),
-        " ",
-        formatC(freq_pct(at(NA, NA, "pct")), width = 7L)
-      ))
-    )
+    parts[[np <- np + 1L]] <- chr_rtrim(paste0(
+      strrep(" ", R),
+      " ",
+      paste(
+        vapply(seq_len(nc), function(cc) cell(freq_pct(at(NA, cc, "pct"))), ""),
+        collapse = " "
+      ),
+      " ",
+      formatC(freq_pct(at(NA, NA, "pct")), width = 7L)
+    ))
   }
   if (a$nmiss > 0 && is.null(a$stratum)) {
-    lst <- c(lst, "", paste0("Frequency Missing = ", freq_num(a$nmiss)))
+    parts[[np <- np + 1L]] <- c("", paste0("Frequency Missing = ", freq_num(a$nmiss)))
   }
-  c(lst, "")
+  parts[[np <- np + 1L]] <- ""
+  unlist(parts)
 }
 
 freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
@@ -2241,6 +2303,8 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
     strata <- as.matrix(expand.grid(lapply(rev(sdims), seq_len)))[, (k - 2L):1, drop = FALSE]
     strata <- strata[rlang::exec(order, !!!as.data.frame(strata)), , drop = FALSE]
     ti <- 0L
+    # the pieces of each stratum, combined once after the loop
+    stratum_pieces <- vector("list", nrow(strata))
     for (s in seq_len(nrow(strata))) {
       sidx <- strata[s, ]
       sub <- tab[cbind(
@@ -2282,7 +2346,8 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
         title = paste("Table", ti, "of", info[[vars[k - 1L]]]$disp, "by", info[[vars[k]]]$disp),
         stratum = paste("Controlling for", ctl)
       )
-      pieces <- c(pieces, list(tw$table))
+      tw_piece <- list(tw$table)
+      stratum_pieces[[s]] <- tw_piece
       # CHISQ / FISHER of a multiway request print one statistics block after
       # each stratum table ("Statistics for Table k of ...")
       if (isTRUE(o$chisq) || isTRUE(o$fisher)) {
@@ -2331,8 +2396,12 @@ freq_nway <- function(tab, obs, lv, vars, info, o, nmiss, sp) {
           }
           x
         })
-        pieces <- c(pieces, sseg)
+        stratum_pieces[[s]] <- c(tw_piece, sseg)
       }
+    }
+    pieces <- unlist(stratum_pieces, recursive = FALSE)
+    if (is.null(pieces)) {
+      pieces <- list()
     }
   }
   # OUT=
@@ -2364,46 +2433,52 @@ freq_list_listing <- function(tb) {
   show_cum <- !cols$hidden[cols$name == "CumFrequency"]
   W <- sum(Ws) + 4L * (k - 1L)
   head <- paste(vapply(seq_len(k), function(j) padj(a$disp[j], j), ""), collapse = "    ")
-  top <- strrep(" ", W)
-  width <- W + 13L
-  head <- paste0(head, "    Frequency")
-  top <- paste0(top, strrep(" ", 13))
-  if (show_pct) {
-    head <- paste0(head, "     Percent")
-    top <- paste0(top, strrep(" ", 12))
-    width <- width + 12L
-  }
-  if (show_cum) {
-    head <- paste0(head, "     Frequency")
-    top <- paste0(top, "    Cumulative")
-    width <- width + 14L
+  shown_cols <- c(TRUE, show_pct, show_cum, show_cum && show_pct)
+  head <- paste0(
+    head,
+    paste0(
+      c("    Frequency", "     Percent", "     Frequency", "      Percent")[shown_cols],
+      collapse = ""
+    )
+  )
+  top <- paste0(
+    strrep(" ", W),
+    paste0(
+      c(strrep(" ", 13), strrep(" ", 12), "    Cumulative", "    Cumulative")[shown_cols],
+      collapse = ""
+    )
+  )
+  width <- W + sum(c(13L, 12L, 14L, 14L)[shown_cols])
+  n <- nrow(tb)
+  body <- character()
+  if (n > 0L) {
+    # the body, one column at a time, pasted once
+    rows <- seq_len(n)
+    body_cols <- list(
+      do.call(paste, c(lapply(seq_len(k), function(j) padj(texts[[j]][rows], j)), sep = "    ")),
+      paste0(formatC(freq_num_v(tb$Frequency[rows]), width = 12L), " ")
+    )
     if (show_pct) {
-      head <- paste0(head, "      Percent")
-      top <- paste0(top, "    Cumulative")
-      width <- width + 14L
+      body_cols$pct <- paste0(formatC(freq_pct_v(tb$Percent[rows]), width = 11L), " ")
     }
-  }
-  body <- vapply(
-    seq_len(nrow(tb)),
-    function(r) {
-      s <- paste(vapply(seq_len(k), function(j) padj(texts[[j]][r], j), ""), collapse = "    ")
-      s <- paste0(s, formatC(freq_num(tb$Frequency[r]), width = 12L), " ")
+    if (show_cum) {
+      body_cols$cum_freq <- paste0(formatC(freq_num_v(tb$CumFrequency[rows]), width = 13L), " ")
       if (show_pct) {
-        s <- paste0(s, formatC(freq_pct(tb$Percent[r]), width = 11L), " ")
+        body_cols$cum_pct <- paste0(formatC(freq_pct_v(tb$CumPercent[rows]), width = 12L), "  ")
       }
-      if (show_cum) {
-        s <- paste0(s, formatC(freq_num(tb$CumFrequency[r]), width = 13L), " ")
-        if (show_pct) s <- paste0(s, formatC(freq_pct(tb$CumPercent[r]), width = 12L), "  ")
-      }
-      chr_rtrim(s)
+    }
+    body <- chr_rtrim(do.call(paste0, unname(body_cols)))
+  }
+  c(
+    if (show_cum) chr_rtrim(top),
+    head,
+    strrep("-", width),
+    body,
+    if (a$nmiss > 0) {
+      c("", freq_center_up(paste0("Frequency Missing = ", freq_num(a$nmiss)), width))
     },
     ""
   )
-  lst <- c(if (show_cum) chr_rtrim(top), head, strrep("-", width), body)
-  if (a$nmiss > 0) {
-    lst <- c(lst, "", freq_center_up(paste0("Frequency Missing = ", freq_num(a$nmiss)), width))
-  }
-  c(lst, "")
 }
 
 # Statistics ---------------------------------------------------------------------------
@@ -3345,6 +3420,9 @@ freq_rr_rd_stats <- function(tab, lv, vars, info, o, sp) {
   stat
 }
 
+# Adds the statistics of one test to the statistics of a request: a fixed
+# number of merges per request, never inside a loop.  The earlier entry of a
+# repeated name (the table N before the binomial N) stays first.
 freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
   k <- length(vars)
   want <- c(
@@ -3356,19 +3434,32 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
     if (isTRUE(o$relrisk)) "relrisk"
   )
   okw <- sp$output$kws
-  if (length(okw) > 0) {
+  # OUTPUT statistics request their tests too
+  want <- unique(c(
+    want,
     if (any(okw %in% c("pchi", "lrchi", "ajchi", "mhchi", "chisq", "phi", "contgy", "cramv"))) {
-      want <- c(want, "chisq")
+      "chisq"
+    },
+    if (any(okw %in% c("cmh", "cmh1", "cmh2", "cmhcor", "cmhrms", "cmhga"))) "cmh",
+    if ("binomial" %in% okw) "binomial"
+  ))
+  # the statistics are collected as parts in their order and combined once
+  # (st_value()); a later part never replaces an earlier name: `n` of the
+  # table stays first, before the `n` of the binomial part
+  parts <- list(list(n = stats_seq_sum(as.numeric(tab)), nmiss = nmiss))
+  n_parts <- 1L
+  st_add <- function(x) {
+    if (!is.null(x)) {
+      n_parts <<- n_parts + 1L
+      parts[[n_parts]] <<- x
     }
-    if (any(okw %in% c("cmh", "cmh1", "cmh2", "cmhcor", "cmhrms", "cmhga"))) {
-      want <- c(want, "cmh")
-    }
-    if ("binomial" %in% okw) want <- c(want, "binomial")
   }
-  want <- unique(want)
-  st <- list(n = stats_seq_sum(as.numeric(tab)), nmiss = nmiss)
+  st_set <- function(name, value) {
+    if (!is.null(value)) st_add(stats::setNames(list(value), name))
+  }
+  st_value <- function() do.call(c, unname(parts[seq_len(n_parts)]))
   if (length(want) == 0) {
-    return(st)
+    return(st_value())
   }
   if (any(as.numeric(tab) < 0)) {
     abort_unsupported("statistics with negative weights")
@@ -3435,11 +3526,11 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
         "BINOMIAL with non-integer weights (the output without the exact confidence limits is not supported)"
       )
     }
-    st <- c(st, freq_binomial(cnt_nm, alpha, bo$p0 %||% 0.5, sel, bo$cl, isTRUE(bo$correct)))
-    st$bin_level <- txt[sel]
-    st$bin_var <- vars[1]
-    st$bin_cl <- bo$cl
-    st$bin_exact <- "binomial" %in% sp$exact
+    st_add(freq_binomial(cnt_nm, alpha, bo$p0 %||% 0.5, sel, bo$cl, isTRUE(bo$correct)))
+    st_set("bin_level", txt[sel])
+    st_set("bin_var", vars[1])
+    st_set("bin_cl", bo$cl)
+    st_set("bin_exact", "binomial" %in% sp$exact)
   }
   if (any(c("chisq", "fisher") %in% want)) {
     if (k == 1) {
@@ -3452,32 +3543,26 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
         e <- test$expected
         x2 <- stats_seq_sum((cnt - e)^2 / e)
         df <- length(cnt) - 1L
-        st <- c(
-          st,
-          list(
-            pchi = x2,
-            df_pchi = df,
-            p_pchi = stats::pchisq(x2, df, lower.tail = FALSE),
-            oneway_small = any(e < 5),
-            oneway_test = test$kind
-          )
-        )
+        st_add(list(
+          pchi = x2,
+          df_pchi = df,
+          p_pchi = stats::pchisq(x2, df, lower.tail = FALSE),
+          oneway_small = any(e < 5),
+          oneway_test = test$kind
+        ))
       } else {
         cnt <- cnt[cnt > 0]
         # sequential double sums in level order (not R's extended-precision sum())
         e <- stats_seq_sum(cnt) / length(cnt)
         x2 <- stats_seq_sum((cnt - e)^2 / e)
-        st <- c(
-          st,
-          list(
-            pchi = x2,
-            df_pchi = length(cnt) - 1,
-            p_pchi = stats::pchisq(x2, length(cnt) - 1, lower.tail = FALSE),
-            oneway_small = e < 5
-          )
-        )
+        st_add(list(
+          pchi = x2,
+          df_pchi = length(cnt) - 1,
+          p_pchi = stats::pchisq(x2, length(cnt) - 1, lower.tail = FALSE),
+          oneway_small = e < 5
+        ))
       }
-      st$oneway_chi <- TRUE
+      st_set("oneway_chi", TRUE)
     } else if (k > 2) {
       # per-stratum CHISQ / FISHER blocks are printed by freq_nway after each
       # stratum table; the multiway request itself has no pooled chi-square
@@ -3500,42 +3585,39 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
       if (sum(keep_r) < 2 || sum(keep_c) < 2) {
         # a table that structurally has a single row or column: no statistic is
         # computed and no statistics block is printed at all
-        st$nostat_structural <- TRUE
-        return(st)
+        st_set("nostat_structural", TRUE)
+        return(st_value())
       }
       # a level kept with WEIGHT / ZEROS whose row or column sum is zero: SAS
       # computes no statistics for the table
       if (!all(keep_r) || !all(keep_c)) {
-        st$nostat <- TRUE
-        return(st)
+        st_set("nostat", TRUE)
+        return(st_value())
       }
       # FISHER is always accompanied by the chi-square statistics
       if ("fisher" %in% want) {
-        want <- c(want, "chisq")
+        want <- union(want, "chisq")
       }
       if ("chisq" %in% want) {
         cs2 <- freq_chisq(tb, rs, cs)
         mh <- freq_mhchi(tb[keep_r, keep_c, drop = FALSE], rs[keep_r], cs[keep_c])
-        st <- c(
-          st,
-          list(
-            df_pchi = cs2$df,
-            pchi = cs2$pchi,
-            p_pchi = cs2$p_pchi,
-            lrchi = cs2$lrchi,
-            df_lrchi = cs2$df,
-            p_lrchi = cs2$p_lrchi,
-            mhchi = mh$mhchi,
-            df_mhchi = 1,
-            p_mhchi = mh$p_mhchi,
-            phi = cs2$phi,
-            contgy = cs2$contgy,
-            cramv = cs2$cramv,
-            small = cs2$small
-          )
-        )
+        st_add(list(
+          df_pchi = cs2$df,
+          pchi = cs2$pchi,
+          p_pchi = cs2$p_pchi,
+          lrchi = cs2$lrchi,
+          df_lrchi = cs2$df,
+          p_lrchi = cs2$p_lrchi,
+          mhchi = mh$mhchi,
+          df_mhchi = 1,
+          p_mhchi = mh$p_mhchi,
+          phi = cs2$phi,
+          contgy = cs2$contgy,
+          cramv = cs2$cramv,
+          small = cs2$small
+        ))
         if (!is.null(cs2$ajchi)) {
-          st <- c(st, list(ajchi = cs2$ajchi, df_ajchi = 1, p_ajchi = cs2$p_ajchi))
+          st_add(list(ajchi = cs2$ajchi, df_ajchi = 1, p_ajchi = cs2$p_ajchi))
         }
         if ("chisq" %in% sp$exact) {
           if (any(abs(tb - round(tb)) > 1e-9)) {
@@ -3548,7 +3630,7 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
               "EXACT CHISQ for a table that is not 2x2 (only the 2x2 exact enumeration is supported)"
             )
           }
-          st$exact_chisq <- freq_exact_chisq_2x2(tb[keep_r, keep_c, drop = FALSE])
+          st_set("exact_chisq", freq_exact_chisq_2x2(tb[keep_r, keep_c, drop = FALSE]))
         }
       }
       if ("fisher" %in% want || ("chisq" %in% want && nrow(tb) == 2 && ncol(tb) == 2)) {
@@ -3565,7 +3647,7 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
           # fractional (non-integer) frequencies: the chi-square table is still
           # printed but has no Fisher block
         } else {
-          st$fisher <- freq_fisher(tb[keep_r, keep_c, drop = FALSE])
+          st_set("fisher", freq_fisher(tb[keep_r, keep_c, drop = FALSE]))
         }
       }
     }
@@ -3590,19 +3672,20 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
         "CMH with the MISSING option on a numeric table-score variable (the table scores are not supported)"
       )
     }
-    st <- c(st, freq_cmh(tab, lv, scores))
-    st$cmh_common <- freq_cmh_common(tab, o$alpha %||% 0.05)
+    st_add(freq_cmh(tab, lv, scores))
+    st_set("cmh_common", freq_cmh_common(tab, o$alpha %||% 0.05))
   }
   if (any(c("riskdiff", "relrisk") %in% want)) {
-    st <- c(st, freq_rr_rd_stats(tab, lv, vars, info, o, sp))
+    st_add(freq_rr_rd_stats(tab, lv, vars, info, o, sp))
   }
   # development hook: when getOption("sasonr.freq_capture") is an environment,
   # the computed statistics are appended to its `stats` list
   cap <- getOption("sasonr.freq_capture")
   if (is.environment(cap)) {
-    cap$stats <- c(cap$stats, list(st))
+    n_cap <- length(cap$stats) + 1L
+    cap$stats[[n_cap]] <- st_value()
   }
-  st
+  st_value()
 }
 
 # The BINOMIAL block of a one-way table: proportion, confidence limits and the
@@ -3661,19 +3744,22 @@ freq_binomial_tables <- function(st, info) {
   )
   b2 <- tab(cls, "BinomialCLs", "Binomial Proportion Confidence Limits", c("label", "stat", "stat"))
   use_c <- isTRUE(st$correct)
+  ex <- isTRUE(st$bin_exact)
   tv <- c(
     st$e0_bin,
     if (use_c) st$zc_bin else st$z_bin,
     if (use_c) st$plc_bin else st$pl_bin,
-    if (use_c) st$p2c_bin else st$p2_bin
+    if (use_c) st$p2c_bin else st$p2_bin,
+    if (ex) c(st$xpl_bin, st$xp2_bin)
   )
-  tn <- c("E0_BIN", "Z_BIN", "PL_BIN", "P2_BIN")
-  tl <- c("ASE under H0", "Z", "One-sided Pr", "Two-sided Pr > |Z|")
-  if (isTRUE(st$bin_exact)) {
-    tv <- c(tv, st$xpl_bin, st$xp2_bin)
-    tn <- c(tn, "XPL_BIN", "XP2_BIN")
-    tl <- c(tl, "Exact One-sided Pr", "Exact Two-sided Pr")
-  }
+  tn <- c("E0_BIN", "Z_BIN", "PL_BIN", "P2_BIN", if (ex) c("XPL_BIN", "XP2_BIN"))
+  tl <- c(
+    "ASE under H0",
+    "Z",
+    "One-sided Pr",
+    "Two-sided Pr > |Z|",
+    if (ex) c("Exact One-sided Pr", "Exact Two-sided Pr")
+  )
   b3 <- tab(
     tibble::tibble(Name = tn, Label = tl, Value = tv),
     "BinomialTest",
@@ -3725,15 +3811,19 @@ freq_binomial_listing <- function(st, info) {
     32L
   }
   w_test <- if (exact) 35L else 32L
-  out <- character()
-  out <- c(
-    out,
+  # the listing in parts, combined once at the end
+  parts <- list()
+  np <- 0L
+  add <- function(...) {
+    np <<- np + 1L
+    parts[[np]] <<- c(...)
+  }
+  add(
     freq_head_over("Binomial Proportion", w_prop),
     freq_head_over(paste0(disp, " = ", lv), w_prop),
     ""
   )
-  out <- c(
-    out,
+  add(
     line(if (exact) "Proportion (P)" else "Proportion", f4(st$bin), w_prop),
     line("ASE", f4(st$e_bin), w_prop)
   )
@@ -3741,8 +3831,7 @@ freq_binomial_listing <- function(st, info) {
   if (is.null(cl)) {
     # with CORRECT the Wald limits are the corrected ones
     wl <- if (isTRUE(st$correct)) st$cl$wald_corrected else st$cl$wald
-    out <- c(
-      out,
+    add(
       line(paste0(conf_pct, "% Lower Conf Limit"), f4(wl[1]), w_prop),
       line(paste0(conf_pct, "% Upper Conf Limit"), f4(wl[2]), w_prop),
       "",
@@ -3786,8 +3875,7 @@ freq_binomial_listing <- function(st, info) {
     rows <- sort(nm[types])
     l0 <- max(nchar(rows)) + 4L
     width <- l0 + 21L
-    out <- c(
-      out,
+    add(
       freq_head_over("Confidence Limits for the Binomial Proportion", width),
       freq_head_over(paste0("Proportion = ", f4(st$bin)), width),
       "",
@@ -3800,16 +3888,13 @@ freq_binomial_listing <- function(st, info) {
     for (r in rows) {
       key <- names(nm)[match(r, nm)]
       lim <- st$cl[[key]]
-      out <- c(
-        out,
-        paste0(
-          sprintf(paste0("%-", l0, "s"), r),
-          sprintf("%6s", f4(lim[1])),
-          sprintf("%15s", f4(lim[2]))
-        )
-      )
+      add(paste0(
+        sprintf(paste0("%-", l0, "s"), r),
+        sprintf("%6s", f4(lim[1])),
+        sprintf("%15s", f4(lim[2]))
+      ))
     }
-    out <- c(out, "")
+    add("")
   }
   # centred over the test table (32 columns, 35 with the exact test), rounded
   # down: P= 0.5 -> 2 spaces, 0.25 / 0.125 / 0.95 -> 1, 0.1234 -> 0
@@ -3818,23 +3903,21 @@ freq_binomial_listing <- function(st, info) {
   if (nchar(h0) > 31L) {
     abort_unsupported(paste0("BINOMIAL P=", freq_num(st$p0), " (heading layout)"))
   }
-  out <- c(out, freq_head_over(h0, w_test), "")
+  add(freq_head_over(h0, w_test), "")
   use_c <- isTRUE(st$correct)
   zt <- if (use_c) st$zc_bin else st$z_bin
   pone <- if (use_c) st$plc_bin else st$pl_bin
   ptwo <- if (use_c) st$p2c_bin else st$p2_bin
   # Z = 0 reads "Pr <  Z"; only a positive Z reads "Pr >  Z"
   side <- if (zt > 0) ">" else "<"
-  out <- c(
-    out,
+  add(
     line("ASE under H0", f4(st$e0_bin), w_test),
     line("Z", f4(zt), w_test),
     line(paste0("One-sided Pr ", side, "  Z"), pv(pone), w_test),
     line("Two-sided Pr > |Z|", pv(ptwo), w_test)
   )
   if (use_c) {
-    out <- c(
-      out,
+    add(
       "",
       if (is.null(cl)) {
         c("The asymptotic confidence limits and test", "    include a continuity correction.")
@@ -3846,15 +3929,15 @@ freq_binomial_listing <- function(st, info) {
   if (exact) {
     l0 <- max(nchar(c("One-sided Pr >=  P", "Two-sided = 2 * One-sided"))) + 4L
     side_exact <- if (st$bin >= st$p0) ">=" else "<="
-    out <- c(
-      out,
+    add(
       "",
       "Exact Test",
       line(paste0("One-sided Pr ", side_exact, "  P"), pv(st$xpl_bin), l0 + 6L),
       line("Two-sided = 2 * One-sided", pv(st$xp2_bin), l0 + 6L)
     )
   }
-  c(out, "", freq_sample_size(st))
+  add("", freq_sample_size(st))
+  unlist(parts)
 }
 
 # The CMH summary of a multiway table request as segments: the headings
@@ -3879,6 +3962,7 @@ freq_cmh_summary <- function(st, vars, info, o) {
       cols = ods_cols(names(x), role = role)
     )
   }
+  ns <- 1L
   segs <- list(freq_lines_seg(
     c(
       "The FREQ Procedure",
@@ -3904,7 +3988,7 @@ freq_cmh_summary <- function(st, vars, info, o) {
   )
   attr(cmt, "scores") <- scores_txt
   attr(cmt, "freq") <- list(scores = scores_txt)
-  segs <- c(segs, list(cmt))
+  segs[[ns <- ns + 1L]] <- cmt
   cc <- st$cmh_common
   if (!is.null(cc)) {
     m <- list(cc$ormh, cc$orl, cc$rr1, cc$rr1l, cc$rr2, cc$rr2l)
@@ -3926,29 +4010,27 @@ freq_cmh_summary <- function(st, vars, info, o) {
       c("label", "label", "stat", "stat", "stat")
     )
     attr(rt, "freq") <- list(level = zlab)
-    segs <- c(segs, list(rt))
+    segs[[ns <- ns + 1L]] <- rt
     if (!is.null(cc$bd)) {
       bd <- tibble::tibble(
         Name = c("_BDCHI_", "DF_BDCHI", "P_BDCHI"),
         Label = c("Chi-Square", "DF", "Pr > ChiSq"),
         Value = c(cc$bd$chisq, cc$bd$df, cc$bd$p)
       )
-      segs <- c(
-        segs,
-        list(tab(
-          bd,
-          "BreslowDayTest",
-          "Breslow-Day Test",
-          "base.freq.breslow",
-          c("label", "label", "stat")
-        ))
+      segs[[ns <- ns + 1L]] <- tab(
+        bd,
+        "BreslowDayTest",
+        "Breslow-Day Test",
+        "base.freq.breslow",
+        c("label", "label", "stat")
       )
     }
   }
-  c(
-    segs,
-    list(freq_lines_seg(c("", paste("Total Sample Size =", freq_num(st$n)), ""), decor = TRUE))
+  segs[[ns + 1L]] <- freq_lines_seg(
+    c("", paste("Total Sample Size =", freq_num(st$n)), ""),
+    decor = TRUE
   )
+  segs
 }
 
 # A heading line centred over a table `w` wide, rounding down (in the first
@@ -4063,16 +4145,29 @@ freq_stats_listing <- function(
     return(if (pieces) freq_binomial_tables(st, info) else freq_binomial_listing(st, info))
   }
   segs <- list()
-  out <- character()
+  nseg <- 0L
+  # the lines of the current segment in parts, combined once by flush()
+  out_parts <- list()
+  n_out <- 0L
+  emit <- function(...) {
+    n_out <<- n_out + 1L
+    out_parts[[n_out]] <<- c(...)
+  }
   # the lines so far become a segment; `decor`: headings, warnings and the
   # sample size around the tables (no table content)
   flush <- function(decor = FALSE) {
+    out <- unlist(out_parts)
     if (length(out)) {
-      segs[[length(segs) + 1L]] <<- freq_lines_seg(out, decor)
+      nseg <<- nseg + 1L
+      segs[[nseg]] <<- freq_lines_seg(out, decor)
     }
-    out <<- character()
+    out_parts <<- list()
+    n_out <<- 0L
   }
-  push <- function(tb) segs[[length(segs) + 1L]] <<- tb
+  push <- function(tb) {
+    nseg <<- nseg + 1L
+    segs[[nseg]] <<- tb
+  }
   finish <- function() {
     flush()
     if (pieces) segs else unlist(lapply(segs, freq_seg_lines))
@@ -4086,6 +4181,7 @@ freq_stats_listing <- function(
   if (k > 2L) {
     if (!is.null(st$cmhcor)) {
       segs <- freq_cmh_summary(st, vars, info, o)
+      nseg <- length(segs)
     }
     return(finish())
   }
@@ -4107,8 +4203,7 @@ freq_stats_listing <- function(
     } else {
       "for Equal Proportions"
     }
-    out <- c(
-      out,
+    emit(
       freq_head_over("Chi-Square Test", nchar(test_line), up = TRUE),
       freq_head_over(test_line, 0L, up = TRUE),
       ""
@@ -4128,8 +4223,7 @@ freq_stats_listing <- function(
       cols = ods_cols(c("Name", "Label", "Value"), role = c("label", "label", "stat"))
     ))
     attr(segs[[length(segs)]], "freq") <- list(test = test_line, small = isTRUE(st$oneway_small))
-    out <- c(
-      out,
+    emit(
       if (isTRUE(st$oneway_small)) {
         c(
           "WARNING: The table cells have expected counts less",
@@ -4147,8 +4241,7 @@ freq_stats_listing <- function(
       }
     }
   } else if (isTRUE(st$nostat) && k == 2) {
-    out <- c(
-      out,
+    emit(
       hdr,
       "",
       "Row or column sum zero. No statistics computed for this table.",
@@ -4165,17 +4258,16 @@ freq_stats_listing <- function(
     # one row per statistic; the columns are built from the numbers (a
     # character row keeps only 15 significant digits of each value)
     num <- function(v) if (is.null(v)) NA_real_ else as.numeric(v)
-    rows <- list(
-      list("Chi-Square", st$df_pchi, st$pchi, st$p_pchi),
-      list("Likelihood Ratio Chi-Square", st$df_lrchi, st$lrchi, st$p_lrchi)
-    )
-    if (!is.null(st$ajchi)) {
-      rows <- c(rows, list(list("Continuity Adj. Chi-Square", 1, st$ajchi, st$p_ajchi)))
-    }
-    rows <- c(rows, list(list("Mantel-Haenszel Chi-Square", 1, st$mhchi, st$p_mhchi)))
     rows <- c(
-      rows,
       list(
+        list("Chi-Square", st$df_pchi, st$pchi, st$p_pchi),
+        list("Likelihood Ratio Chi-Square", st$df_lrchi, st$lrchi, st$p_lrchi)
+      ),
+      if (!is.null(st$ajchi)) {
+        list(list("Continuity Adj. Chi-Square", 1, st$ajchi, st$p_ajchi))
+      },
+      list(
+        list("Mantel-Haenszel Chi-Square", 1, st$mhchi, st$p_mhchi),
         list("Phi Coefficient", NA, st$phi, NA),
         list("Contingency Coefficient", NA, st$contgy, NA),
         list("Cramer's V", NA, st$cramv, NA)
@@ -4187,7 +4279,7 @@ freq_stats_listing <- function(
       Value = vapply(rows, function(r) num(r[[3L]]), 0),
       Prob = vapply(rows, function(r) num(r[[4L]]), 0)
     )
-    out <- c(out, hdr, "")
+    emit(hdr, "")
     flush(decor = TRUE)
     push(new_sasonr_ods_table(
       chi,
@@ -4208,8 +4300,7 @@ freq_stats_listing <- function(
           st$small * 100
         )
       )
-      out <- c(
-        out,
+      emit(
         sprintf(" WARNING: %.0f%% of the cells have expected counts less", st$small * 100),
         "          than 5. Chi-Square may not be a valid test.",
         ""
@@ -4232,8 +4323,7 @@ freq_stats_listing <- function(
           lv("Exact      Pr >= ChiSq", pv(pexact))
         )
       }
-      out <- c(
-        out,
+      emit(
         blk("Pearson Chi-Square Test", st$pchi, st$df_pchi, st$p_pchi, ex[["pearson"]]),
         blk("Likelihood Ratio Chi-Square Test", st$lrchi, st$df_lrchi, st$p_lrchi, ex[["lr"]]),
         blk("Mantel-Haenszel Chi-Square Test", st$mhchi, 1, st$p_mhchi, ex[["mh"]])
@@ -4241,7 +4331,7 @@ freq_stats_listing <- function(
     }
     if (is.null(st$fisher) && !more) {
       flush()
-      out <- c(out, freq_sample_size(st))
+      emit(freq_sample_size(st))
       flush(decor = TRUE)
     }
   }
@@ -4277,7 +4367,7 @@ freq_stats_listing <- function(
       cols = ods_cols(names(fx), role = c("label", "label", "stat"))
     ))
     if (!more) {
-      out <- c(out, freq_sample_size(st))
+      emit(freq_sample_size(st))
       flush(decor = TRUE)
     }
   }
@@ -4285,8 +4375,7 @@ freq_stats_listing <- function(
     a <- o$alpha %||% 0.05
     lvl <- paste0(format_pct_level(a), "%")
     lab <- info[[vars[1]]]
-    out <- c(
-      out,
+    emit(
       "Binomial Proportion",
       "",
       paste0("Proportion", formatC(f4(st$bin), width = 16L)),
@@ -4313,8 +4402,7 @@ freq_stats_listing <- function(
     )
   }
   if (!is.null(st$cmhcor)) {
-    out <- c(
-      out,
+    emit(
       freq_head_over("Cochran-Mantel-Haenszel Statistics (Based on Table Scores)", 63L),
       "",
       "Statistic    Alternative Hypothesis    DF       Value      Prob",
@@ -4342,7 +4430,7 @@ freq_stats_listing <- function(
   }
   if (!is.null(st$rd)) {
     if (!did) {
-      out <- c(out, header, "")
+      emit(header, "")
       did <- TRUE
     }
     flush(decor = TRUE)
@@ -4352,7 +4440,7 @@ freq_stats_listing <- function(
   }
   if (!is.null(st$rel)) {
     if (!did) {
-      out <- c(out, header, "")
+      emit(header, "")
       did <- TRUE
     }
     flush(decor = TRUE)
@@ -4360,7 +4448,7 @@ freq_stats_listing <- function(
   }
   if (more) {
     flush()
-    out <- c(out, freq_sample_size(st))
+    emit(freq_sample_size(st))
     flush(decor = TRUE)
   }
   finish()
@@ -4544,6 +4632,7 @@ freq_riskdiff_tables <- function(st) {
     wald = "Wald"
   )
   out <- list()
+  no <- 0L
   for (j in 1:2) {
     cp <- rd$cols[[j]]
     r <- list(cp$r1, cp$r2, cp$rt)
@@ -4573,7 +4662,7 @@ freq_riskdiff_tables <- function(st) {
       cols = ods_cols(names(x), role = c("label", rep("stat", 6L)))
     )
     attr(tb, "freq") <- list(level = zlab, column = j, exact = isTRUE(rd$exact), has_cl = has_cl)
-    out <- c(out, list(tb))
+    out[[no <- no + 1L]] <- tb
     if (has_cl) {
       types <- st$rd_cl$types
       types <- types[order(labs[types])]
@@ -4596,7 +4685,7 @@ freq_riskdiff_tables <- function(st) {
         diff = cp$diff,
         column = paste0("Column ", j, " (", rd$col_disp, " = ", rd$col_text[j], ")")
       )
-      out <- c(out, list(ct))
+      out[[no <- no + 1L]] <- ct
     }
   }
   out
@@ -4754,17 +4843,17 @@ freq_relrisk_listing <- function(tb) {
       },
       ""
     )
-    out <- c(
+    return(c(
       freq_head_over("Odds Ratio and Relative Risks", 66L),
       "",
       paste0("Statistic                        Value       ", a$level, " Confidence Limits"),
       strrep("-", 66),
-      rows
-    )
-    if (length(rows) < 3L) {
-      out <- c(out, "", freq_head_over("One or more statistics not computed -- zero cell.", 66L))
-    }
-    return(c(out, ""))
+      rows,
+      if (length(rows) < 3L) {
+        c("", freq_head_over("One or more statistics not computed -- zero cell.", 66L))
+      },
+      ""
+    ))
   }
   freq_cl_listing(
     "Confidence Limits for the Relative Risk",
@@ -4780,9 +4869,10 @@ freq_relrisk_listing <- function(tb) {
 # "Sample Size = n" after the statistics of a table, with the missing count
 # and the WARNING when at least 20% of the data are missing.
 freq_sample_size <- function(st) {
-  out <- paste0("Sample Size = ", freq_num(st$n))
+  size <- paste0("Sample Size = ", freq_num(st$n))
+  out <- size
   if (isTRUE(st$nmiss > 0)) {
-    out <- c(out, paste0("Frequency Missing = ", freq_num(st$nmiss)))
+    out <- c(size, paste0("Frequency Missing = ", freq_num(st$nmiss)))
     pct <- st$nmiss / (st$n + st$nmiss) * 100
     if (pct >= 20) {
       # one blank BEFORE the WARNING and none after: the page mark that follows
