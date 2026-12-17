@@ -136,3 +136,26 @@ test_that("bold parentheses and equal signs have their own widths", {
   x <- wide_doc("x", strrep("(", 30))
   expect_identical(cellx(x), as.integer(10 + 125 + round(30 * 152497 / 2048)))
 })
+
+test_that("REPORT RTF table writing is linear in the number of rows", {
+  skip_if_not_perf()
+  t_of <- function(n) {
+    data <- paste0(
+      "data t; length g $2 s $4;\n",
+      "do i = 1 to ",
+      n,
+      "; g = put(mod(i, 7), 2.); s = 's' || put(mod(i, 5), 1.); x = i; output; end;\n",
+      "run;\n"
+    )
+    system.time(
+      report_rtf_doc(
+        "title \"T\"; footnote \"F\"; proc report data=t nowd; column g s x; define x / display; run;",
+        data = data
+      )
+    )[["elapsed"]]
+  }
+  t_of(200L)
+  t1 <- t_of(1000L)
+  t2 <- t_of(4000L)
+  expect_lt(t2 / max(t1, 0.05), 8)
+})
