@@ -788,7 +788,9 @@ lib_value_numbers <- function(x, var, key, line) {
     abort_unsupported(paste0("the stored values of ", var, " in ", key), line)
   }
   if (is.character(x)) {
-    if (any(!stringi_ascii(x[!is.na(x)]))) {
+    # (each distinct value checked once: a column repeats few values; a
+    # value with a byte outside ASCII is a distinct value of its own)
+    if (any(!stringi_ascii(collapse::funique(x)))) {
       abort_unsupported(paste0("a non-ASCII value of ", var, " in ", key), line)
     }
     return(x)
@@ -1028,6 +1030,7 @@ lib_write_sas7bdat <- function(d, m, f, key) {
   }
   # (non-ASCII names, labels and values: the file is written in UTF-8, the
   # encoding of the session, GETOPTION(ENCODING))
+  vmeta <- new.env(parent = emptyenv())
   cols <- lapply(m$vars, function(v) {
     x <- d[[v]]
     if (m$type[[v]] == "char") {
@@ -1045,11 +1048,18 @@ lib_write_sas7bdat <- function(d, m, f, key) {
     # the writer splits "NAMEw.d" into name, width and decimals; a format
     # without decimals is given without its period ("DATE9", "$CHAR12")
     ftext <- function(f) if (!is.null(f)) sub("[.]$", "", toupper(f$text))
-    attr(x, "haven_meta") <- haven::meta_var_sas(
-      format = ftext(fmt),
-      informat = ftext(inf),
-      width = as.integer(m$len[[v]])
-    )
+    fm <- ftext(fmt)
+    im <- ftext(inf)
+    w <- as.integer(m$len[[v]])
+    # (one meta object per distinct format, informat and width: variables
+    # share them, and each S7 constructor call validates its properties)
+    mk <- paste(fm %||% "\001", im %||% "\001", w, sep = "\002")
+    hm <- vmeta[[mk]]
+    if (is.null(hm)) {
+      hm <- haven::meta_var_sas(format = fm, informat = im, width = w)
+      vmeta[[mk]] <- hm
+    }
+    attr(x, "haven_meta") <- hm
     lab <- m$labels[[v]]
     if (!is.null(lab)) {
       attr(x, "label") <- lab
@@ -1074,11 +1084,13 @@ lib_write_sas7bdat <- function(d, m, f, key) {
 # the codes of the missing values only (most columns have none).
 lib_haven_num <- function(x) {
   x <- as.double(x)
-  na <- which(is.na(x))
-  if (length(na)) {
-    m <- x[na]
-    x[na] <- lib_haven_missing(m, sas_miss_code(m))
+  # (a column without missing values: no logical vector of the rows)
+  if (!anyNA(x)) {
+    return(x)
   }
+  na <- which(is.na(x))
+  m <- x[na]
+  x[na] <- lib_haven_missing(m, sas_miss_code(m))
   x
 }
 
