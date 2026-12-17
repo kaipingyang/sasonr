@@ -378,7 +378,18 @@ script_macro_src_check <- function(nodes, src) {
     if (length(n$macro_stack)) {
       return(as.integer(n$line))
     }
-    seq.int(as.integer(n$line), length.out = mp_count_nl(n$sas %||% "") + 1L)
+    span <- seq.int(as.integer(n$line), length.out = mp_count_nl(n$sas %||% "") + 1L)
+    # a step written as its translation runs the macro code on its lines only
+    # when they hold that step alone (the calls inside it); open code beside
+    # it on a shared line is run by no node
+    runs_macro <- n$type %in% c("macro", "deferred") || !is.null(n$conv) || isTRUE(n$macro_src)
+    if (!runs_macro && any(span %in% mlines) && all(span <= length(src))) {
+      stok <- tryCatch(sas_lex(paste(src[span], collapse = "\n")), error = function(e) NULL)
+      if (is.null(stok) || !script_lines_alone(stok, n$type)) {
+        span <- setdiff(span, mlines)
+      }
+    }
+    span
   })))
   out <- vector("list", length(nodes))
   for (k in seq_along(nodes)) {
@@ -551,6 +562,11 @@ script_open_code <- function(eng, text, line, end = FALSE) {
     if (!is.null(ct) && !nrow(ct)) {
       return(invisible())
     }
+    # nor does a chunk of empty statements that open-code macro calls
+    # generated: the open code (the calls) is run by the next node
+    if (script_empty_from_macro(eng, ct, line)) {
+      return(invisible())
+    }
     if (!is.null(ct)) first <- line + ct$line[1] - 1L
   }
   script_flush_puts(eng, before = from)
@@ -581,6 +597,23 @@ script_open_code <- function(eng, text, line, end = FALSE) {
   last <- if (inside) line else line + mp_count_nl(text)
   eng$script_upto <- max(eng$script_upto %||% 0L, last)
   invisible()
+}
+
+# Whether chunk tokens `ct` (the chunk starting at program line `line`) are
+# empty statements only, in open code, with macro code on their program lines:
+# the text that open-code macro calls generated.
+script_empty_from_macro <- function(eng, ct, line) {
+  if (is.null(ct) || !nrow(ct) || !all(ct$type == "semi") || length(eng$session$macro$frames)) {
+    return(FALSE)
+  }
+  src <- eng$program$lines
+  span <- unique(line + ct$line - 1L)
+  span <- span[span >= 1L & span <= length(src)]
+  if (!length(span)) {
+    return(FALSE)
+  }
+  tok <- tryCatch(sas_lex(paste(src[span], collapse = "\n")), error = function(e) NULL)
+  is.null(tok) || any(tok$type %in% c("macro", "macro_var"))
 }
 
 # The text of `lines` from (l1, c1) to (l2, c2), the end exclusive.
@@ -948,7 +981,8 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
     }
     node <- script_node(nd, mode, log)
     node$macro_stack <- nd$macro_stack %||% list()
-    node$macro_calls <- nd$macro_calls
+    # (a step whose `.sas_src` shows its macro calls needs no comment naming them)
+    node$macro_calls <- if (!isTRUE(nd$macro_src)) nd$macro_calls
     out <- c(out, list(node))
     # a step a macro generated starts at the invocation
     pos <- c(
