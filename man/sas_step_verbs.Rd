@@ -5,6 +5,7 @@
 \alias{sas_data_step}
 \alias{sas_global}
 \alias{sas_deferred}
+\alias{sas_macro_let}
 \alias{sas_step_error}
 \alias{sas_macro_put}
 \title{Run one SAS step in a session}
@@ -25,6 +26,8 @@ sas_data_step(
 sas_global(session, .sas_src)
 
 sas_deferred(session, .sas_src)
+
+sas_macro_let(session, ...)
 
 sas_step_error(session, outputs = character(), .sas_src)
 
@@ -82,6 +85,9 @@ variables by their lower-case names and its log messages carry their
 places. Edited, it runs as a function written by hand: display names,
 messages without places, never a re-run from \code{.sas_src}.}
 
+\item{...}{For \code{sas_macro_let()}: global macro variables as \code{name = value}
+(a string; \code{NULL} deletes the variable, as \%SYMDEL does).}
+
 \item{outputs}{The names of the data sets the stopped step leaves in WORK
 (\code{character()}: none).}
 
@@ -117,6 +123,10 @@ PROC SQL step is \code{sas_proc_step()} with \code{\link[=sas_proc_sql]{sas_proc
 \item \code{sas_macro_put()}: in the trace of a run, the log lines a macro invocation
 wrote while it was expanded (outside its steps): \%PUT output and the
 MLOGIC, MPRINT and SYMBOLGEN lines.
+\item \code{sas_macro_let()}: global macro variables that macro code set on a line
+the script runs as translated R code (a macro call inside a step, or
+open code that shares its line with a step), so that later steps see
+them.
 \item \code{sas_global()}: a global statement from its source (OPTIONS, TITLE,
 FOOTNOTE and LIBNAME have verbs with R arguments: \code{\link[=sas_options]{sas_options()}}).
 \item \code{sas_deferred()}: a step kept as its SAS text (source with macro code,

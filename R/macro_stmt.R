@@ -71,9 +71,6 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
     global = ,
     local = mp_scope_stmt(nm, src, ses),
     symdel = {
-      if (length(ses$frames)) {
-        mac_global_touch(ses)
-      }
       r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
       mp_expect_semi(src, "%SYMDEL")
       for (v in strsplit(trimws(mq_unmask(r$text)), "[[:space:]]+")[[1]]) {
@@ -82,6 +79,7 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
         }
         if (nzchar(v) && exists(tolower(v), envir = ses$globals, inherits = FALSE)) {
           rm(list = tolower(v), envir = ses$globals)
+          mac_global_touch(ses, tolower(v))
         }
       }
     },
@@ -235,12 +233,12 @@ mp_scope_stmt <- function(nm, src, ses) {
     tab <- mv_current(ses)
   } else {
     tab <- ses$globals
-    if (length(ses$frames)) {
-      mac_global_touch(ses)
-    }
   }
   for (v in names) {
-    if (!exists(v, envir = tab, inherits = FALSE)) assign(v, "", envir = tab)
+    if (!exists(v, envir = tab, inherits = FALSE)) {
+      assign(v, "", envir = tab)
+      if (nm == "global") mac_global_touch(ses, v)
+    }
   }
 }
 

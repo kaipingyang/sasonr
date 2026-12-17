@@ -256,8 +256,8 @@ script_record_error <- function(eng, text, outputs, sql = FALSE) {
 # trace keeps the step as its program lines, run through the macro processor
 # again, when that is needed to keep what the macro code writes and sets:
 # macro statements or macro functions on the lines (%LET, %PUT in a PROC
-# DATASETS step ...), an invocation that changed the global symbol table, a
-# macro WARNING or SYMBOLGEN lines.  Otherwise the step keeps its translation,
+# DATASETS step ...), a macro WARNING or SYMBOLGEN lines (the global macro
+# variables its invocations set are set before it, script_macro_write()).  Otherwise the step keeps its translation,
 # as in sas_translate(); the %PUT and MPRINT lines of its invocations are
 # nodes before it (script_record_put()).
 script_inner_macro <- function(eng, node) {
@@ -282,14 +282,13 @@ script_inner_macro <- function(eng, node) {
   }
   warned <- any(span %in% eng$macro_warn_lines)
   traced <- any(span %in% eng$macro_trace_lines)
-  global <- any(span %in% eng$macro_global_lines)
-  if (is.null(tok) || (!mc$other && !global && !warned && !traced)) {
+  # (global macro variables that the calls set are set by sas_macro_let()
+  # before the step: script_macro_write())
+  if (is.null(tok) || (!mc$other && !warned && !traced)) {
     return(script_macro_src(eng, node, tok, mc, orig, last))
   }
   why <- if (mc$other) {
     "macro statements inside the step"
-  } else if (global) {
-    "a macro call inside the step that changes global macro variables"
   } else if (warned) {
     "a macro WARNING inside the step"
   } else {
@@ -372,7 +371,8 @@ script_macro_src_check <- function(nodes, src) {
   }
   mlines <- if (is.null(tok)) NULL else unique(tok$line[tok$type %in% c("macro", "macro_var")])
   covered <- unique(unlist(lapply(nodes, function(n) {
-    if (is.null(n$line)) {
+    # (sas_macro_let() sets variables, not the macros the line defines)
+    if (is.null(n$line) || identical(n$type, "macro_set")) {
       return(integer())
     }
     if (length(n$macro_stack)) {
@@ -932,11 +932,22 @@ script_raw <- function(nodes, mode, inputs, src = character()) {
 # source echo, line numbers or NOTE places in the calls; script_node()).
 script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
   nodes <- script_macro_src_check(nodes, src)
+  nodes <- script_macro_sets(nodes)
   out <- list()
   pos <- list()
+  # the sas_macro_let() calls, placed before node `at` of `out` at the end
+  # (they take no comments)
+  sets <- vector("list", length(nodes))
+  n_sets <- 0L
   k <- 1L
   while (k <= length(nodes)) {
     nd <- nodes[[k]]
+    if (identical(nd$type, "macro_set")) {
+      n_sets <- n_sets + 1L
+      sets[[n_sets]] <- list(at = length(out) + 1L, node = script_node_macro_set(nd, mode))
+      k <- k + 1L
+      next
+    }
     if (identical(nd$type, "sql_begin") || identical(nd$type, "sql")) {
       # a PROC SQL block: its statements up to QUIT (or the next step)
       parts <- character()
@@ -996,6 +1007,15 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
   }
   out <- script_comments(out, pos, src)
   out <- lapply(out, script_macro_call_lines)
+  sets <- sets[seq_len(n_sets)]
+  if (length(sets)) {
+    at <- vapply(sets, `[[`, 1L, "at")
+    grp <- split(lapply(sets, `[[`, "node"), factor(at, levels = seq_len(length(out) + 1L)))
+    out <- unlist(
+      lapply(seq_along(grp), function(j) c(grp[[j]], if (j <= length(out)) list(out[[j]]))),
+      recursive = FALSE
+    )
+  }
   structure(
     out,
     class = "sasonr_script",
@@ -1003,6 +1023,75 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
     inputs = inputs,
     log = log,
     gaps = script_gaps(out)
+  )
+}
+
+# The "macro_set" nodes (script_macro_write()) that the script needs: those
+# whose line no node runs through the macro processor again (open code,
+# deferred text, a step whose `.sas_src` holds its macro calls); next to each
+# other they become one node, the last value of each variable kept.
+script_macro_sets <- function(nodes) {
+  is_set <- vapply(nodes, function(n) identical(n$type, "macro_set"), TRUE)
+  if (!any(is_set)) {
+    return(nodes)
+  }
+  rerun <- unique(unlist(lapply(nodes[!is_set], function(n) {
+    if (is.null(n$line) || !(n$type %in% c("macro", "deferred") || isTRUE(n$macro_src))) {
+      return(integer())
+    }
+    seq.int(as.integer(n$line), length.out = mp_count_nl(n$sas %||% "") + 1L)
+  })))
+  keep <- !is_set | !vapply(nodes, function(n) isTRUE(n$line %in% rerun), TRUE)
+  nodes <- nodes[keep]
+  is_set <- is_set[keep]
+  out <- vector("list", length(nodes))
+  prev <- 0L
+  for (k in seq_along(nodes)) {
+    nd <- nodes[[k]]
+    if (!is_set[[k]]) {
+      out[[k]] <- nd
+      next
+    }
+    vals <- as.list(nd$vars, all.names = TRUE, sorted = TRUE)
+    if (prev && k == prev + 1L) {
+      merged <- out[[prev]]
+      merged$vals[names(vals)] <- vals
+      out[prev] <- list(NULL)
+      out[[k]] <- merged
+    } else {
+      out[[k]] <- list(type = "macro_set", line = nd$line, vals = vals, macro_stack = list())
+    }
+    prev <- k
+  }
+  Filter(Negate(is.null), out)
+}
+
+# A "macro_set" node: the sas_macro_let() call.  A value known only at run
+# time (sas_translate()) cannot be written: the script fails loud.
+script_node_macro_set <- function(nd, mode) {
+  vals <- nd$vals
+  rt <- vapply(vals, function(v) isTRUE(v$rt), TRUE)
+  if (any(rt)) {
+    abort_unsupported(
+      paste0(
+        "the script of a global macro variable set from a value known only at run time (",
+        toupper(names(vals)[rt][1]),
+        ") that no step of the script sets again"
+      ),
+      nd$line
+    )
+  }
+  args <- lapply(vals, `[[`, "value")
+  args <- args[order(names(args))]
+  lang <- rlang::call2("sas_macro_let", quote(s), !!!args)
+  new_script_node(
+    "sas_macro_let",
+    lang,
+    script_text(lang),
+    "",
+    as.integer(nd$line),
+    if (identical(mode, "trace")) "traced" else "static",
+    why = "global macro variables that macro code on a translated line set"
   )
 }
 
@@ -1854,6 +1943,10 @@ script_sql_chunks <- function(text, line) {
 #' * `sas_macro_put()`: in the trace of a run, the log lines a macro invocation
 #'   wrote while it was expanded (outside its steps): %PUT output and the
 #'   MLOGIC, MPRINT and SYMBOLGEN lines.
+#' * `sas_macro_let()`: global macro variables that macro code set on a line
+#'   the script runs as translated R code (a macro call inside a step, or
+#'   open code that shares its line with a step), so that later steps see
+#'   them.
 #' * `sas_global()`: a global statement from its source (OPTIONS, TITLE,
 #'   FOOTNOTE and LIBNAME have verbs with R arguments: [sas_options()]).
 #' * `sas_deferred()`: a step kept as its SAS text (source with macro code,
@@ -1922,6 +2015,8 @@ script_sql_chunks <- function(text, line) {
 #'   variables by their lower-case names and its log messages carry their
 #'   places. Edited, it runs as a function written by hand: display names,
 #'   messages without places, never a re-run from `.sas_src`.
+#' @param ... For `sas_macro_let()`: global macro variables as `name = value`
+#'   (a string; `NULL` deletes the variable, as %SYMDEL does).
 #' @param text The lines a macro invocation wrote with %PUT.
 #' @param line The program line of the macro invocation.
 #' @param outputs The names of the data sets the stopped step leaves in WORK
@@ -2426,6 +2521,35 @@ sas_deferred <- function(session, .sas_src) {
   # every text goes through the macro processor, as SAS's word scanner passes
   # it on (a PROC SQL step runs each statement as soon as it is complete)
   script_submit(session, .sas_src$text, .sas_src$lines[1], macro = TRUE, src = .sas_src)
+}
+
+#' @rdname sas_step_verbs
+#' @export
+sas_macro_let <- function(session, ...) {
+  check_session(session)
+  vals <- rlang::list2(...)
+  nm <- names(vals)
+  ok <- length(vals) == 0L ||
+    (!is.null(nm) &&
+      all(vapply(tolower(nm), mv_valid_name, TRUE)) &&
+      !anyDuplicated(tolower(nm)) &&
+      all(vapply(vals, function(v) is.null(v) || rlang::is_string(v), TRUE)))
+  if (!ok) {
+    rlang::abort(
+      "`...` must be distinct macro variable names, each a string or `NULL`.",
+      class = "sasonr_error"
+    )
+  }
+  g <- session$macro$globals
+  for (k in seq_along(vals)) {
+    v <- tolower(nm[[k]])
+    if (is.null(vals[[k]])) {
+      if (exists(v, envir = g, inherits = FALSE)) rm(list = v, envir = g)
+    } else {
+      assign(v, vals[[k]], envir = g)
+    }
+  }
+  invisible(session)
 }
 
 #' @rdname sas_step_verbs
