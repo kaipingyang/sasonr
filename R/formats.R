@@ -298,7 +298,11 @@ pad_left <- function(s, w) {
 # but with a control character U+0080-U+009F one column wide (formatC() and
 # nchar(type = "width") give it none, and formatC() then pads nothing).
 text_width <- function(s) {
-  nchar(s, type = "width") + nchar(gsub("[^\u0080-\u009f]", "", s, perl = TRUE))
+  w <- nchar(s, type = "width")
+  # (only a value outside ASCII can hold such a character)
+  i <- which(!stringi::stri_enc_isascii(s))
+  w[i] <- w[i] + nchar(gsub("[^\u0080-\u009f]", "", s[i], perl = TRUE))
+  w
 }
 text_pad_left <- function(s, w) {
   k <- w - text_width(s)

@@ -350,6 +350,26 @@ render_cell_lines <- function(x) {
   split(x$lines, rep.int(seq_along(x$cells$nline), x$cells$nline))
 }
 
+# The lines of each cell joined by `sep` (`nl` lines per cell, `lines` all
+# lines in cell order), as paste(collapse = sep) of each cell gives them
+# (the `value_chr` of cells); one vectorised pass per line position.
+render_join_lines <- function(lines, nl, sep = "\n") {
+  out <- rep("", length(nl))
+  if (!length(nl)) {
+    return(out)
+  }
+  start <- cumsum(nl) - nl
+  for (k in seq_len(max(nl))) {
+    i <- which(nl >= k)
+    out[i] <- if (k == 1L) {
+      paste0(lines[start[i] + 1L])
+    } else {
+      paste0(out[i], sep, lines[start[i] + k])
+    }
+  }
+  out
+}
+
 # Title or footnote lines, one row per inline run. `line` is the TITLEn /
 # FOOTNOTEn number (1-10); `seg` numbers the J= segments of a line; `kind`
 # is "text" (literal text) or "field" (`text` names the field: page,

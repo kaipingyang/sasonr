@@ -154,15 +154,23 @@ layout_report <- function(tb, dest = "listing") {
   # heading keeps it)
   bjust <- just
   bjust[flow] <- "l"
-  # `pieces[[j]]`: the lines of each value of column j
-  pieces <- vector("list", nc)
+  # the cells of the LINE rows are written below, one per row
+  cell_rows <- which(kind != "text")
+  nb_c <- length(cell_rows)
+  # the lines of the values of each column (rows `cell_rows`), whole columns
+  # at a time: `plines[[j]]` all lines in row order, `pnl[[j]]` the number of
+  # lines of each value
+  plines <- vector("list", nc)
+  pnl <- vector("list", nc)
+  rl <- !is.na(a$rule)
   for (j in seq_len(nc)) {
     t <- txt[[j]]
-    rl <- !is.na(a$rule)
     t[rl] <- ifelse(valued[rl, j], strrep(a$rule[rl], width[j]), "")
     t[kind == "skip"] <- ""
     if (flow[j]) {
-      pieces[[j]] <- report_flow_lines(t, width[j], a$split, its[[j]]$line)
+      fl <- report_flow_lines(t, width[j], a$split, its[[j]]$line)[cell_rows]
+      plines[[j]] <- unlist(fl, use.names = FALSE) %||% character()
+      pnl[[j]] <- lengths(fl)
     } else {
       wide <- nchar(t) > width[j]
       if (any(wide)) {
@@ -172,7 +180,8 @@ layout_report <- function(tb, dest = "listing") {
         }
         t[wide] <- substr(t[wide], 1L, width[j])
       }
-      pieces[[j]] <- as.list(t)
+      plines[[j]] <- t[cell_rows]
+      pnl[[j]] <- rep.int(1L, nb_c)
     }
   }
   bpart <- ifelse(
@@ -189,18 +198,14 @@ layout_report <- function(tb, dest = "listing") {
     f[!is.na(f) & (nchar(f) > width[j] | flow[j])] <- "\001"
     page_chr[[j]] <- f
   }
-  # the cells of the LINE rows are written below, one per row
-  cell_rows <- which(kind != "text")
-  nb_c <- length(cell_rows)
-  pieces <- lapply(pieces, `[`, cell_rows)
-  nl <- unlist(lapply(pieces, lengths), use.names = FALSE)
-  body_lines <- unlist(pieces, use.names = FALSE)
+  nl <- unlist(pnl, use.names = FALSE) %||% integer()
+  body_lines <- unlist(plines, use.names = FALSE) %||% character()
   body <- render_cells(
     r0 = rep(nhead + cell_rows, times = nc),
     c0 = rep(seq_len(nc), each = nb_c),
     part = rep(bpart[cell_rows], times = nc),
     nline = nl,
-    value_chr = vapply(unlist(pieces, recursive = FALSE), paste, "", collapse = "\n"),
+    value_chr = render_join_lines(body_lines, nl),
     type = rep(ifelse(vapply(its, `[[`, NA, "char"), "char", "num"), each = nb_c),
     just = rep(bjust, each = nb_c),
     element = ifelse(rep(bpart[cell_rows], times = nc) == "summary", "Total", "Data")
@@ -299,7 +304,8 @@ report_listing_render <- function(m, ls, ps, line = NULL, ntitle = NA, nfoot = N
   if (rw > ls) {
     abort_unsupported("a PROC REPORT report wider than the line size", line)
   }
-  lines <- render_cell_lines(m)
+  # the first line of each cell in m$lines, less one
+  lstart <- cumsum(cl$nline) - cl$nline
   # `j` is recycled to the length of `t`: a heading cell pads all its lines;
   # CENTER puts the odd blank on the right
   pad <- function(t, wd, j) {
@@ -326,13 +332,16 @@ report_listing_render <- function(m, ls, ps, line = NULL, ntitle = NA, nfoot = N
   # the first line
   rest <- which(cl$part != "head")
   ht <- rep(1L, nr)
-  hb <- tapply(cl$nline[rest], cl$r0[rest], max)
+  # (only the rows with a cell of several lines need the grouped maximum)
+  nlr <- cl$nline[rest]
+  tall <- if (all(nlr >= 1L)) which(nlr > 1L) else seq_along(rest)
+  hb <- tapply(nlr[tall], cl$r0[rest][tall], max)
   ht[as.integer(names(hb))] <- as.integer(hb)
   first <- cumsum(c(1L, ht))[seq_len(nr)]
   nout <- sum(ht)
   grid <- matrix("", nout, nc)
   for (i in hd) {
-    l <- lines[[i]]
+    l <- m$lines[lstart[i] + seq_len(cl$nline[i])]
     h <- cl$r1[i] - cl$r0[i] + 1L
     l <- c(rep("", h - length(l)), l)
     grid[first[cl$r0[i]:cl$r1[i]], cl$c0[i]] <- pad(l, w[cl$c0[i]], cl$just[i])
@@ -342,7 +351,7 @@ report_listing_render <- function(m, ls, ps, line = NULL, ntitle = NA, nfoot = N
   rl <- rep(rest, cl$nline[rest])
   sub_i <- sequence(cl$nline[rest]) - 1L
   grid[cbind(first[cl$r0[rl]] + sub_i, cl$c0[rl])] <- pad(
-    unlist(lines[rest], use.names = FALSE),
+    m$lines[sequence(cl$nline[rest], lstart[rest] + 1L)],
     w[cl$c0[rl]],
     cl$just[rl]
   )
@@ -367,7 +376,10 @@ report_listing_render <- function(m, ls, ps, line = NULL, ntitle = NA, nfoot = N
     out[hl] <- paste0(strrep(" ", sp[1L]), strrep("-", rw - sp[1L]))
   }
   if (length(txt)) {
-    out[first[cl$r0[txt]]] <- place(unlist(lines[txt], use.names = FALSE), cl$lst_col[txt])
+    out[first[cl$r0[txt]]] <- place(
+      m$lines[sequence(cl$nline[txt], lstart[txt] + 1L)],
+      cl$lst_col[txt]
+    )
     out2[first[cl$r0[txt]]] <- out[first[cl$r0[txt]]]
   }
   out <- chr_rtrim(out)
@@ -444,43 +456,57 @@ report_pages <- function(
     }
     cap <- ps - frame - length(ph) - length(pf) - nhl
   }
-  # each page: the indices of its body rows
-  pages <- list()
-  cur <- integer()
-  used <- 0L
-  for (r in body) {
-    h <- ht[r]
-    brk <- rows$page_before[r] && length(cur)
-    if (!brk && used + h > cap) {
-      if (!known || ntitle == 0L || nfoot == 0L) {
-        abort_unsupported(
-          "a PROC REPORT report longer than one page without TITLE and FOOTNOTE lines",
-          line
-        )
-      }
-      if (!length(cur) || h > cap) {
-        abort_unsupported("a PROC REPORT row taller than a page", line)
-      }
-      # a row of several lines (FLOW) moves to the next page whole; a SKIP
-      # line that does not fit is left out
-      skip <- rows$part[r] == "line" && !nzchar(out[first[r]])
-      pages[[length(pages) + 1L]] <- cur
-      cur <- integer()
-      used <- 0L
-      if (skip) {
-        next
-      }
-      brk <- FALSE
+  # each page: the indices of its body rows.  One step per page: the rows
+  # that fit are found on the running sum of the row heights
+  nb <- length(body)
+  hb <- ht[body]
+  cs <- c(0L, cumsum(hb))
+  pb <- which(rows$page_before[body])
+  pages <- vector("list", nb + 1L)
+  np <- 0L
+  i <- 1L
+  forced <- FALSE
+  while (i <= nb) {
+    # the next row that starts a page (BREAK / RBREAK with PAGE), after i
+    nx <- pb[findInterval(i, pb) + 1L]
+    stop_at <- if (is.na(nx)) nb else nx - 1L
+    # the last row that fits from i on
+    e <- findInterval(cs[i] + cap, cs) - 1L
+    if (forced && e < i) {
+      # a row after a page break taller than the page stays on its page
+      e <- i
     }
-    if (brk) {
-      pages[[length(pages) + 1L]] <- cur
-      cur <- integer()
-      used <- 0L
+    if (e >= stop_at) {
+      np <- np + 1L
+      pages[[np]] <- body[seq.int(i, stop_at)]
+      i <- stop_at + 1L
+      forced <- TRUE
+      next
     }
-    cur <- c(cur, r)
-    used <- used + h
+    if (!known || ntitle == 0L || nfoot == 0L) {
+      abort_unsupported(
+        "a PROC REPORT report longer than one page without TITLE and FOOTNOTE lines",
+        line
+      )
+    }
+    if (e < i || hb[e + 1L] > cap) {
+      abort_unsupported("a PROC REPORT row taller than a page", line)
+    }
+    np <- np + 1L
+    pages[[np]] <- body[seq.int(i, e)]
+    r <- body[e + 1L]
+    # a row of several lines (FLOW) moves to the next page whole; a SKIP
+    # line that does not fit is left out
+    i <- if (rows$part[r] == "line" && !nzchar(out[first[r]])) e + 2L else e + 1L
+    forced <- FALSE
   }
-  pages[[length(pages) + 1L]] <- cur
+  # the last page holds no rows when the report has none, or when the SKIP
+  # line left out was its last row
+  if (!nb || !forced) {
+    np <- np + 1L
+    pages[[np]] <- integer()
+  }
+  pages <- pages[seq_len(np)]
   parts <- vector("list", 2L * length(pages) - 1L)
   for (k in seq_along(pages)) {
     pr <- pages[[k]]
@@ -498,7 +524,7 @@ report_pages <- function(
           )
         }
       }
-      idx <- unlist(lapply(pr, function(r) first[r] + seq_len(ht[r]) - 1L), use.names = FALSE)
+      idx <- sequence(ht[pr], first[pr])
       bl <- out[idx]
       if (k > 1L && length(dr) && dr[1L] %in% alt_rows) {
         bl[1L] <- out2[first[dr[1L]]]

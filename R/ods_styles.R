@@ -213,7 +213,7 @@ rtf_col_widths <- function(m, style, fail) {
   ncol <- nrow(m$cols)
   tbl <- ods_table_style(style, c("width_padding", "origin"))
   a <- ods_cell_style(m, style, c("measure", "bold"))
-  text <- vapply(render_cell_lines(m), paste, "", collapse = " ", USE.NAMES = FALSE)
+  text <- render_join_lines(m$lines, cells$nline, " ")
   cw <- rtf_cell_text_widths(text, a$measure == "word", a$bold)
   span <- cells$c1 > cells$c0
   one <- which(!span)

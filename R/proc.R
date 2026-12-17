@@ -1102,16 +1102,12 @@ print_num_column <- function(x) {
   ip <- nchar(sprintf("%.0f", trunc(abs(v))))
   if (max(ip) <= 15L) {
     dmax <- max(2L, 6L - max(ip))
-    need <- vapply(
-      v,
-      function(x) {
-        for (dd in 0:dmax) {
-          if (abs(x - round(x, dd)) <= 1e-9 * max(1, abs(x))) return(dd)
-        }
-        dmax
-      },
-      1L
-    )
+    # the fewest decimals (0 .. dmax) that hold each value: whole column per
+    # number of decimals, the smallest that fits kept
+    need <- rep.int(dmax, length(v))
+    for (dd in dmax:0) {
+      need[abs(v - round(v, dd)) <= 1e-9 * pmax(1, abs(v))] <- dd
+    }
     d <- max(need)
     # a value too small for the column's decimals: zero is written when the
     # decimals are held at 2 by a wide integer part (0.000123 next to
@@ -1137,7 +1133,7 @@ print_num_column <- function(x) {
         ")"
       ))
     }
-    out[!miss] <- vapply(v, display_fixed, "", d = d)
+    out[!miss] <- display_fixed(v, d)
     # the decimals held at 2 (more than 4 integer digits) and a value rounded
     # to them: the heading is laid out as over a formatted column
     # (listing_base_print())
@@ -1155,7 +1151,7 @@ print_num_column <- function(x) {
   dec <- ifelse(grepl(".", s, fixed = TRUE) & !has_e, nchar(sub("^[^.]*\\.", "", s)), 0L)
   d <- max(dec)
   if (d > 0 && !any(has_e)) {
-    s <- vapply(abs(v), display_fixed, "", d = d)
+    s <- display_fixed(abs(v), d)
   }
   out[!miss] <- paste0(ifelse(v < 0, "-", ""), s)
   # (not supported: the layout of a rounded column of large magnitudes)

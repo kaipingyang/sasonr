@@ -80,35 +80,29 @@ rtf_escape <- function(s) {
   s <- gsub("\\", "\\\\", s, fixed = TRUE)
   s <- gsub("{", "\\{", s, fixed = TRUE)
   s <- gsub("}", "\\}", s, fixed = TRUE)
-  cp <- utf8ToInt(enc2utf8(s))
-  if (all(cp < 128L)) {
+  # characters outside ASCII as \uN; (UTF-16 code units, signed), all
+  # strings at once
+  na <- which(!stringi::stri_enc_isascii(s))
+  if (!length(na)) {
     return(s)
   }
-  paste(
-    vapply(
-      cp,
-      function(u) {
-        if (u < 128L) {
-          return(intToUtf8(u))
-        }
-        if (u > 0xFFFFL) {
-          u <- u - 0x10000L
-          hi <- 0xD800L + bitwAnd(bitwShiftR(u, 10L), 0x3FFL)
-          lo <- 0xDC00L + bitwAnd(u, 0x3FFL)
-          return(paste0(
-            "\\u",
-            hi - if (hi > 32767L) 65536L else 0L,
-            ";\\u",
-            lo - if (lo > 32767L) 65536L else 0L,
-            ";"
-          ))
-        }
-        paste0("\\u", if (u > 32767L) u - 65536L else u, ";")
-      },
-      ""
-    ),
-    collapse = ""
-  )
+  cps <- lapply(enc2utf8(s[na]), utf8ToInt)
+  u <- unlist(cps, use.names = FALSE)
+  txt <- character(length(u))
+  asc <- u < 128L
+  txt[asc] <- intToUtf8(u[asc], multiple = TRUE)
+  sgn <- function(x) x - ifelse(x > 32767L, 65536L, 0L)
+  bmp <- !asc & u <= 0xFFFFL
+  txt[bmp] <- paste0("\\u", sgn(u[bmp]), ";")
+  sup <- which(u > 0xFFFFL)
+  if (length(sup)) {
+    v <- u[sup] - 0x10000L
+    hi <- 0xD800L + bitwAnd(bitwShiftR(v, 10L), 0x3FFL)
+    lo <- 0xDC00L + bitwAnd(v, 0x3FFL)
+    txt[sup] <- paste0("\\u", sgn(hi), ";\\u", sgn(lo), ";")
+  }
+  s[na] <- render_join_lines(txt, lengths(cps), "")
+  s
 }
 
 # The document prefix: the font and colour tables of `style`, page setup and
@@ -262,12 +256,7 @@ rtf_cell_pars <- function(text, keepn, a, align) {
 # The escaped text of every cell of a render table, its lines joined by
 # {\line}.
 rtf_cell_texts <- function(m) {
-  vapply(
-    render_cell_lines(m),
-    function(h) paste(vapply(h, rtf_escape, "", USE.NAMES = FALSE), collapse = "{\\line}\n"),
-    "",
-    USE.NAMES = FALSE
-  )
+  render_join_lines(rtf_escape(m$lines), m$cells$nline, "{\\line}\n")
 }
 
 rtf_valign <- c(t = "t", m = "c", b = "b")
@@ -315,8 +304,10 @@ rtf_print_table <- function(m, style = ods_style("RTF"), keepn_rows = TRUE, rowq
   gi <- which(cl$part != "line")
   owner <- matrix(0L, nrow, nc)
   owner[cbind(cl$r0[gi], cl$c0[gi])] <- gi
-  # one piece of output per row of each group, combined once
-  out <- vector("list", length(groups) * (nrow + 1L))
+  lrow <- if (length(li)) cl$r0[li[1L]] else NA_integer_
+  header_r <- m$rows$header
+  # one piece of output per group: all its rows at once
+  out <- vector("list", 2L * length(groups))
   k <- 0L
   for (g in seq_along(groups)) {
     cols <- groups[[g]]
@@ -326,35 +317,40 @@ rtf_print_table <- function(m, style = ods_style("RTF"), keepn_rows = TRUE, rowq
       k <- k + 1L
       out[[k]] <- "\\pard\\par"
     }
-    for (r in seq_len(nrow)) {
-      if (cl$r0[li[1L]] %in% r) {
-        ci <- li[1L]
-        x <- xs[gc]
-      } else {
-        ci <- owner[r, cols]
-        x <- xs
-      }
-      n <- length(ci)
-      header <- m$rows$header[r]
-      keepn <- keepn_on && (header || r == nrow - 1L)
-      ar <- lapply(a, `[`, ci)
-      k <- k + 1L
-      out[[k]] <- c(
-        paste0("\\trowd\\trkeep", if (header) "\\trhdr", "\\trq", rowq),
-        rtf_cell_defs(
-          x,
-          seq_len(n) == 1L,
-          seq_len(n) == n,
-          header,
-          r == nrow,
-          valign[ci],
-          ar$bg,
-          tbl
-        ),
-        rtf_cell_pars(esc[ci], keepn, ar, cl$just[ci]),
-        "{\\row}"
-      )
-    }
+    # the cells of each row in order: the N line alone in its row, the
+    # owners of the group's columns in the others
+    nrc <- rep.int(gc, nrow)
+    is_l <- seq_len(nrow) %in% lrow
+    nrc[is_l] <- 1L
+    rr <- rep.int(seq_len(nrow), nrc)
+    j <- sequence(nrc)
+    ci <- owner[cbind(rr, cols[j])]
+    x <- xs[j]
+    li_r <- is_l[rr]
+    ci[li_r] <- li[1L]
+    x[li_r] <- xs[gc]
+    n_r <- nrc[rr]
+    header <- header_r[rr]
+    keepn <- keepn_on & (header | rr == nrow - 1L)
+    ar <- lapply(a, `[`, ci)
+    defs <- rtf_cell_defs(x, j == 1L, j == n_r, header, rr == nrow, valign[ci], ar$bg, tbl)
+    pars <- rtf_cell_pars(esc[ci], keepn, ar, cl$just[ci])
+    # each row: its \trowd line, its cell definitions, its cell paragraphs and
+    # {\row}
+    blk <- 2L + 2L * nrc
+    start <- cumsum(blk) - blk
+    rows_out <- character(sum(blk))
+    rows_out[start + 1L] <- paste0(
+      "\\trowd\\trkeep",
+      ifelse(header_r, "\\trhdr", ""),
+      "\\trq",
+      rowq
+    )
+    rows_out[start[rr] + 1L + j] <- defs
+    rows_out[start[rr] + 1L + n_r + j] <- pars
+    rows_out[start + blk] <- "{\\row}"
+    k <- k + 1L
+    out[[k]] <- rows_out
   }
   unlist(out[seq_len(k)], use.names = FALSE)
 }

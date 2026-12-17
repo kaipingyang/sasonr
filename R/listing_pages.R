@@ -80,16 +80,27 @@ lst_paginate <- function(lst, o, first, line = NULL) {
   # in a buffer (a c() per line and per page took time n^2 in the lines)
   out <- list()
   n_out <- 0L
-  page <- integer(length(x))
-  np <- 0L
   page_text <- FALSE
-  flush <- function() {
-    pg <- page[seq_len(np)]
+  # the marks of the listing read once (lst_sub() per page copied the whole
+  # listing each time)
+  at <- list(
+    units = attr(lst, "units", exact = TRUE),
+    by = attr(lst, "by", exact = TRUE),
+    up = attr(lst, "up", exact = TRUE)
+  )
+  page_lines <- function(i) {
+    p <- x[i]
+    for (a in names(at)) {
+      if (!is.null(at[[a]])) attr(p, a) <- at[[a]][i]
+    }
+    p
+  }
+  flush <- function(pg) {
     nz <- pg[nzchar(x[pg])]
     if (!length(nz) || all(keep[nz])) {
       return()
     }
-    body <- lst_sub(lst, pg[pg >= nz[1] & pg <= nz[length(nz)]])
+    body <- page_lines(pg[pg >= nz[1] & pg <= nz[length(nz)]])
     body[body == lst_keep_blank] <- ""
     p <- if (length(titles)) lst_c(lst_lines(c(titles, "")), body) else body
     if (isTRUE(o$center)) {
@@ -106,26 +117,31 @@ lst_paginate <- function(lst, o, first, line = NULL) {
     out[[n_out + 2L]] <<- if (note_end) c(as.character(p), "") else as.character(p)
     n_out <<- n_out + 2L
   }
-  for (k in seq_along(x)) {
-    if (!mark[k]) {
-      np <- np + 1L
-      page[np] <- k
-      page_text <- page_text || nzchar(x[k])
-      next
+  # one step per mark: the lines between two marks join the current page
+  cur <- list()
+  prev <- 0L
+  for (k in c(which(mark), length(x) + 1L)) {
+    if (k - prev > 1L) {
+      seg <- seq.int(prev + 1L, k - 1L)
+      cur[[length(cur) + 1L]] <- seg
+      page_text <- page_text || any(nzchar(x[seg]))
     }
-    v <- substring(x[k], 4L)
+    prev <- k
+    if (k > length(x)) {
+      break
+    }
     if (kind[k] == "p") {
-      flush()
-      np <- 0L
+      flush(unlist(cur, use.names = FALSE) %||% integer())
+      cur <- list()
       page_text <- FALSE
     } else if (!page_text) {
       # TITLE lines before the first line of a page head it
-      titles <- strsplit(v, "\001", fixed = TRUE)[[1]][-1]
+      titles <- strsplit(substring(x[k], 4L), "\001", fixed = TRUE)[[1]][-1]
     } else {
       rlang::abort("TITLE lines after the first line of a page", class = "sasonr_internal_error")
     }
   }
-  flush()
+  flush(unlist(cur, use.names = FALSE) %||% integer())
   unlist(out, use.names = FALSE) %||% character()
 }
 
