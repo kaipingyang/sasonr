@@ -1293,7 +1293,7 @@ test_that("a macro call that spans lines is written as one comment line", {
   expect_identical(sum(grepl("sas_deferred", txt)), 1L)
 })
 
-test_that("a trace keeps a step as SAS text when its macro call sets a global variable", {
+test_that("a trace sets the global variable that a macro call inside a step sets", {
   prog <- paste(
     "%let g = 0;",
     "%macro dt(v); %let g = 1; &v._n = 1; %mend;",
@@ -1305,7 +1305,10 @@ test_that("a trace keeps a step as SAS text when its macro call sets a global va
   )
   ref <- sas_run(prog)
   sc <- sas_script(ref)
-  expect_true(any(vapply(sc, function(n) any(n$sas_lines == 4L) && n$verb == "deferred", TRUE)))
+  # the step keeps its translation, its `.sas_src` the call: running it sets
+  # &g again (no sas_macro_let() for it)
+  expect_false(any(vapply(sc, function(n) any(n$sas_lines == 4L) && n$verb == "deferred", TRUE)))
+  expect_false(any(vapply(sc, function(n) n$verb == "sas_macro_let", TRUE)))
   env <- run_script(sc)
   expect_identical(sas_work(env$s), ref$work)
 })
@@ -1426,4 +1429,80 @@ test_that("a session with log = \"none\" writes no page headers and the same dat
   expect_identical(r$status, "ok")
   expect_false(any(startsWith(unclass(sas_log(s, echo = FALSE)), "\f")))
   expect_identical(sas_work(s), sas_run(prog)$work)
+})
+
+test_that("global macro variables set on a translated line reach later nodes", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  progs <- list(
+    # a macro call inside a PROC step
+    c(
+      "%macro setg; %global g; %let g = hello; a %mend;",
+      "data a; x = 2; output; x = 1; output; run;",
+      "proc sort data=%setg; by x; run;",
+      "%put G=&g;"
+    ),
+    # a step that shares its line with another step
+    c(
+      "%macro setg; %global g; %let g = hello; 1 %mend;",
+      "data a; x = %setg; run; data c; y = 2; run;",
+      "%put G=&g;"
+    ),
+    # open code after a step on its line
+    c("data a; x = 1; run; %let g = hi;", "%put G=&g;"),
+    # a macro that generates a step and sets a global variable
+    c(
+      "%macro m; data a; x = 1; run; %global g; %let g = v1; %mend;",
+      "%m",
+      "%put G=&g;"
+    ),
+    # %SYMDEL inside a step's macro call
+    c(
+      "data a; x = 1; run; %let g = 1;",
+      "%macro del; %symdel g; a %mend;",
+      "proc sort data=%del; by x; run;",
+      "%put G=&g;"
+    ),
+    # a call run again by its step is not applied twice
+    c(
+      "%let n = 0;",
+      "%macro bump; %let n = %eval(&n + 1); %mend;",
+      "data a;",
+      "  x = 1 %bump;",
+      "run;",
+      "proc sort data=a %bump; by x; run;",
+      "%put N=&n;"
+    )
+  )
+  for (p in progs) {
+    prog <- paste(p, collapse = "\n")
+    s0 <- sas_session()
+    suppressWarnings(sas_run(prog, session = s0))
+    for (x in list(suppressWarnings(sas_translate(prog)), suppressWarnings(sas_run(prog)))) {
+      env <- suppressWarnings(run_script(sas_script(x)))
+      expect_identical(
+        as.character(sas_log(env$s, echo = FALSE)),
+        as.character(sas_log(s0, echo = FALSE))
+      )
+      expect_identical(sas_macro_vars(env$s), sas_macro_vars(s0))
+      expect_identical(sas_work(env$s), sas_work(s0))
+    }
+  }
+})
+
+test_that("the script sets global macro variables with sas_macro_let()", {
+  prog <- paste(
+    "%macro setg; %global g; %let g = hello; a %mend;",
+    "data a; x = 1; run;",
+    "proc sort data=%setg; by x; run;",
+    "%put G=&g;",
+    sep = "\n"
+  )
+  txt <- as.character(sas_script(sas_translate(prog)))
+  expect_true(any(grepl('sas_macro_let(g = "hello")', txt, fixed = TRUE)), info = txt)
+  s <- sas_session()
+  sas_macro_let(s, g = "x", h = "y")
+  sas_macro_let(s, h = NULL)
+  expect_identical(sas_macro_vars(s)$g, "x")
+  expect_false("h" %in% names(sas_macro_vars(s)))
+  expect_error(sas_macro_let(s, "x"), class = "sasonr_error")
 })

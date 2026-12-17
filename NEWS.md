@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* A script from `sas_script()` now sets the global macro variables that macro
+  code set on a line it runs as translated R code: a macro call inside a
+  translated step, a macro that generates steps, or open code that shares
+  its line with a step. Before, a later step or macro statement of the
+  script did not see such a variable. The new session verb
+  `sas_macro_let()` sets them: `s |> sas_macro_let(g = "hello")`.
+
 * Every SAS function `sas_fn_*()` takes the argument `.at`, the source
   position `c(line, column)` of the call, which places its log NOTEs.
   Translated code sets it, so scripts call `sas_fn_hms(h, m, s, .at = ...)`
