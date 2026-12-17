@@ -136,6 +136,8 @@ reference:
   - sas_step_verbs
   - sas_proc_verbs
   - sas_data_output
+  - sas_attrs
+  - sas_symputx
 - subtitle: Arguments of the step verbs
   contents:
   - sas_dataset

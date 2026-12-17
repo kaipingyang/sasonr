@@ -255,32 +255,12 @@ ds_out_arg <- function(a, nm) {
   a
 }
 
-#' Stages of a DATA step in its procedure form
-#'
-#' The procedure form of the DATA step (`sas_data_step()` with `set` or
-#' `merge`) is being designed. `sas_data_step()` collects what the stages of
-#' the step's function recorded: the output data sets ([sas_data_output()])
-#' and the macro variables (`sas_symputx()`, `sas_symput()`) after the
-#' function returns. The stages fail outside a step.
-#'
-#' `sas_attrs()` gives the attributes that LENGTH, FORMAT, INFORMAT, LABEL
-#' and ATTRIB statements give to output variables (`sas_char()`,
-#' `sas_num()`); the other attributes come from the input data sets, or for a
-#' new variable from its first assignment (numeric: length 8). With
-#' `.sas_src` they must equal the attributes of the SAS text, or the step
-#' fails. Without it, a new character variable needs its length here.
+#' Internal helpers of the DATA step procedure form
 #'
 #' `sas_rt_sum_acc()` is the value of `t = sum(t, x)` after the rows of `x`,
 #' `t` starting missing (a sum in row order, one addition per row).
-#' @param x The data frame of the step.
-#' @param ... `sas_symputx()`, `sas_symput()`: `name = value`, the value
-#'   evaluated on the rows of `x`. `sas_attrs()`: `variable = sas_char()` or
-#'   `sas_num()`.
-#' @param .when Rows on which the stage executes (a condition evaluated on the
-#'   rows of `x`); `NULL`: every row.
-#' @param length,label,format,informat Variable attributes (`NULL`: not given
-#'   by a statement).
-#' @return `x`, unchanged.
+#' @param x A numeric vector.
+#' @return The sum.
 #' @keywords internal
 #' @name sas_step_stages
 NULL
@@ -383,13 +363,60 @@ ds_symput_stage <- function(x, dots, when, trim, what) {
   x
 }
 
-#' @rdname sas_step_stages
+#' CALL SYMPUTX and CALL SYMPUT in a DATA step
+#'
+#' `sas_symputx()` and `sas_symput()` write macro variables from a DATA step
+#' in its procedure form (`sas_data_step()` with `set` or `merge`). They are
+#' the CALL SYMPUTX and CALL SYMPUT routines. Put them in the pipe of the
+#' step's function; `sas_data_step()` sets the macro variables after the
+#' function returns. Outside a step they fail.
+#'
+#' * Each `name = value` pair is one call. The value is evaluated on the
+#'   rows of `x` and must be character or numeric.
+#' * With `.when` the call runs only on the rows where the condition holds,
+#'   as `IF ... THEN CALL SYMPUTX(...)`. The value of the last call that ran
+#'   stays.
+#' * Two stages that write the same macro variable are not supported and
+#'   fail.
+#'
+#' Read the macro variables of a session with [sas_macro_vars()].
+#'
+#' @param x The data frame of the step, in the pipe of the step's function.
+#' @param ... `name = value` pairs: the name of the macro variable and the
+#'   value, evaluated on the rows of `x`.
+#' @param .when Rows on which the call runs (a condition evaluated on the
+#'   rows of `x`); `NULL`: every row.
+#' @return `x`, unchanged (the pipe goes on to the next stage).
+#' @seealso [sas_data_output()], [sas_step_verbs] for `sas_data_step()`.
+#' @examples
+#' s <- sas_session(
+#'   work = list(
+#'     dm = data.frame(usubjid = c("01-001", "01-002", "01-003"), aval = c(3, NA, 2))
+#'   )
+#' )
+#' s |>
+#'   sas_data_step(
+#'     data = "_null_",
+#'     set = "dm",
+#'     end = "eof",
+#'     \(df) {
+#'       df |>
+#'         sas_symputx(lastpos = usubjid, .when = sas_gt(aval, 0)) |>
+#'         sas_symputx(n = as.numeric(dplyr::row_number()), .when = eof)
+#'     }
+#'   )
+#' # the last row where AVAL is above 0
+#' sas_macro_vars(s)$lastpos
+#' # "01-003"
+#' # the number of rows, set on the last row only
+#' sas_macro_vars(s)$n
+#' # "3"
 #' @export
 sas_symputx <- function(x, ..., .when = NULL) {
   ds_symput_stage(x, rlang::enquos(...), rlang::enquo(.when), TRUE, "sas_symputx")
 }
 
-#' @rdname sas_step_stages
+#' @rdname sas_symputx
 #' @export
 sas_symput <- function(x, ..., .when = NULL) {
   ds_symput_stage(x, rlang::enquos(...), rlang::enquo(.when), FALSE, "sas_symput")
@@ -572,7 +599,57 @@ ds_out_check_args <- function(keep, drop, rename, attrs, to) {
   invisible()
 }
 
-#' @rdname sas_step_stages
+#' Variable attributes of the output data sets of a DATA step
+#'
+#' `sas_attrs()` gives the attributes that the LENGTH, FORMAT, INFORMAT,
+#' LABEL and ATTRIB statements give to output variables. It is the `attrs`
+#' argument of [sas_data_output()]. Each argument is `variable = sas_char()`
+#' or `variable = sas_num()`.
+#'
+#' * `sas_char()` describes a character variable, `sas_num()` a numeric one.
+#'   The type must be the type of the column.
+#' * An attribute left `NULL` is not given by a statement. It comes from the
+#'   input data set, or for a new variable from its first assignment
+#'   (numeric: length 8; character: the length of the value).
+#' * With `.sas_src` in `sas_data_step()` the attributes must equal those of
+#'   the SAS text, or the step fails. Without it, a new character variable
+#'   needs its length here.
+#'
+#' @param ... `variable = sas_char()` or `variable = sas_num()`, named by the
+#'   output variables (by their names before a rename).
+#' @param length The length: 1 to 32767 for a character variable, 3 to 8 for a
+#'   numeric one.
+#' @param label The variable label.
+#' @param format The format, as text (for example `"5.1"`).
+#' @param informat The informat, as text.
+#' @return `sas_attrs()`: an attribute list for `attrs` of
+#'   [sas_data_output()]. `sas_char()`, `sas_num()`: the attributes of one
+#'   variable.
+#' @seealso [sas_data_output()], [sas_step_verbs] for `sas_data_step()`.
+#' @examples
+#' s <- sas_session(work = list(dm = data.frame(age = c(45, 70))))
+#' s |>
+#'   sas_data_step(
+#'     data = "q",
+#'     set = "dm",
+#'     \(df) {
+#'       df |>
+#'         dplyr::mutate(g = "abc") |>
+#'         sas_data_output(
+#'           "q",
+#'           attrs = sas_attrs(g = sas_char(5, label = "G"), age = sas_num(label = "Age"))
+#'         )
+#'     }
+#'   )
+#' # LENGTH g $5 and LABEL g = 'G': the length is 5
+#' sas_meta(s)$q$len$g
+#' # 5
+#' # the label of g
+#' sas_meta(s)$q$labels$g
+#' # "G"
+#' # the value is padded to the length
+#' sas_work(s, trim = FALSE)$q$g[1]
+#' # "abc  "
 #' @export
 sas_attrs <- function(...) {
   a <- list(...)
@@ -590,7 +667,7 @@ sas_attrs <- function(...) {
   structure(a, class = "sasonr_attrs")
 }
 
-#' @rdname sas_step_stages
+#' @rdname sas_attrs
 #' @export
 sas_char <- function(length = NULL, label = NULL, format = NULL, informat = NULL) {
   if (
@@ -609,7 +686,7 @@ sas_char <- function(length = NULL, label = NULL, format = NULL, informat = NULL
   new_ds_var_attr("char", length, label, format, informat)
 }
 
-#' @rdname sas_step_stages
+#' @rdname sas_attrs
 #' @export
 sas_num <- function(label = NULL, format = NULL, informat = NULL, length = NULL) {
   if (

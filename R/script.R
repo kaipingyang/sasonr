@@ -1787,7 +1787,7 @@ script_sql_chunks <- function(text, line) {
 #'   `dow = TRUE` for a DO UNTIL (LAST.x) loop around SET and BY (one output
 #'   row per BY group). With them `fn` is a function of one data frame: its
 #'   [sas_data_output()] calls write the output data sets (without one, every
-#'   row it returns goes to every data set of `data`; [sas_step_stages]). In the
+#'   row it returns goes to every data set of `data`; [sas_data_output()]). In the
 #'   form, `.sas_src` is optional: without it the step writes its log
 #'   messages without line, column and source echo, and a data error is
 #'   reported by its NOTE and an R warning (class `sasonr_data_error`)

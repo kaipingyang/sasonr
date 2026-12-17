@@ -2,7 +2,9 @@
 
 ## sasonr 0.1.2.9000
 
-Internal changes only.
+* `sas_char()`, `sas_num()`, `sas_attrs()`, `sas_symput()` and `sas_symputx()`
+  have their own help pages with examples (`?sas_attrs`, `?sas_symputx`), in
+  the "Steps and the SAS language" block of the Reference.
 
 # sasonr 0.1.2
 

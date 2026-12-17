@@ -2,57 +2,18 @@
 % Please edit documentation in R/data_step_form.R
 \name{sas_step_stages}
 \alias{sas_step_stages}
-\alias{sas_symputx}
-\alias{sas_symput}
-\alias{sas_attrs}
-\alias{sas_char}
-\alias{sas_num}
 \alias{sas_rt_sum_acc}
-\title{Stages of a DATA step in its procedure form}
+\title{Internal helpers of the DATA step procedure form}
 \usage{
-sas_symputx(x, ..., .when = NULL)
-
-sas_symput(x, ..., .when = NULL)
-
-sas_attrs(...)
-
-sas_char(length = NULL, label = NULL, format = NULL, informat = NULL)
-
-sas_num(label = NULL, format = NULL, informat = NULL, length = NULL)
-
 sas_rt_sum_acc(x)
 }
 \arguments{
-\item{x}{The data frame of the step.}
-
-\item{...}{\code{sas_symputx()}, \code{sas_symput()}: \code{name = value}, the value
-evaluated on the rows of \code{x}. \code{sas_attrs()}: \code{variable = sas_char()} or
-\code{sas_num()}.}
-
-\item{.when}{Rows on which the stage executes (a condition evaluated on the
-rows of \code{x}); \code{NULL}: every row.}
-
-\item{length, label, format, informat}{Variable attributes (\code{NULL}: not given
-by a statement).}
+\item{x}{A numeric vector.}
 }
 \value{
-\code{x}, unchanged.
+The sum.
 }
 \description{
-The procedure form of the DATA step (\code{sas_data_step()} with \code{set} or
-\code{merge}) is being designed. \code{sas_data_step()} collects what the stages of
-the step's function recorded: the output data sets (\code{\link[=sas_data_output]{sas_data_output()}})
-and the macro variables (\code{sas_symputx()}, \code{sas_symput()}) after the
-function returns. The stages fail outside a step.
-}
-\details{
-\code{sas_attrs()} gives the attributes that LENGTH, FORMAT, INFORMAT, LABEL
-and ATTRIB statements give to output variables (\code{sas_char()},
-\code{sas_num()}); the other attributes come from the input data sets, or for a
-new variable from its first assignment (numeric: length 8). With
-\code{.sas_src} they must equal the attributes of the SAS text, or the step
-fails. Without it, a new character variable needs its length here.
-
 \code{sas_rt_sum_acc()} is the value of \code{t = sum(t, x)} after the rows of \code{x},
 \code{t} starting missing (a sum in row order, one addition per row).
 }

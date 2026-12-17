@@ -126,6 +126,39 @@ a |> dplyr::filter(sas_expr("x < 2"))
 a |> dplyr::mutate(is_a = sas_expr("y = 'a'"))
 ```
 
+## Variable attributes and macro variables in a DATA step
+
+Two groups of helpers belong to the procedure form of the DATA step.
+Use them in the function you give to `sas_data_step()`.
+
+| SAS | R |
+|---|---|
+| `LENGTH`, `FORMAT`, `INFORMAT`, `LABEL`, `ATTRIB` | `sas_attrs(v = sas_char(), w = sas_num())` in `sas_data_output(attrs = )` |
+| `CALL SYMPUTX('m', v);` | `sas_symputx(m = v)` |
+| `CALL SYMPUT('m', v);` | `sas_symput(m = v)` |
+
+```{r}
+s <- sas_session(
+  work = list(dm = data.frame(usubjid = c("01-001", "01-002"), aval = c(3, NA)))
+)
+s |>
+  sas_data_step(
+    data = "q",
+    set = "dm",
+    end = "eof",
+    \(df) {
+      df |>
+        dplyr::mutate(g = "abc") |>
+        sas_symputx(n = as.numeric(dplyr::row_number()), .when = eof) |>
+        sas_data_output("q", attrs = sas_attrs(g = sas_char(5, label = "G")))
+    }
+  )
+# LENGTH g $5: the length of g
+sas_meta(s)$q$len$g
+# the macro variable n, set on the last row
+sas_macro_vars(s)$n
+```
+
 ## BY groups, RETAIN and LAG
 
 | SAS | R |
