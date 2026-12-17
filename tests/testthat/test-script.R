@@ -1216,17 +1216,72 @@ test_that("a translation and a trace write the same script for macro-generated s
   verbs <- vapply(sc, `[[`, "", "verb")
   expect_identical(sum(verbs == "data"), 3L)
   txt <- as.character(sc)
-  expect_true("# macro call, SAS line 6: %dt(x)" %in% txt)
+  # the step's `.sas_src` shows %dt(x) itself: no comment names it
+  expect_false("# macro call, SAS line 6: %dt(x)" %in% txt)
   expect_true("# macro call, SAS line 9: %mk(c)" %in% txt)
   env <- run_script(sc)
   expect_identical(sas_work(env$s), ref$work)
 })
 
+test_that("an open-code macro call that generates an empty statement runs in the script", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  prog <- paste(
+    "%macro inner; %let v = fromInner; %mend;",
+    "%macro outer; %global outv; %local v; %let v = fromOuter; %inner; %let outv = &v; %mend;",
+    "%outer",
+    "data _null_;",
+    "  put \"SCOPE=&outv\";",
+    "run;",
+    sep = "\n"
+  )
+  s0 <- sas_session()
+  sas_run(prog, session = s0)
+  for (x in list(sas_translate(prog), sas_run(prog))) {
+    sc <- sas_script(x)
+    # %outer is run by exactly one node, the one before the step
+    has <- vapply(sc, function(n) any(n$sas_lines == 3L), TRUE)
+    expect_identical(sum(has), 1L)
+    expect_identical(sc[[which(has)]]$verb, "deferred")
+    env <- run_script(sc)
+    expect_identical(
+      as.character(sas_log(env$s, echo = FALSE)),
+      as.character(sas_log(s0, echo = FALSE))
+    )
+  }
+})
+
+test_that("a step after open code that shares a line with a step keeps the expanded text", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  prog <- paste(
+    "%macro outer; %global outv; %let outv = y;; %mend;",
+    "%macro one; 1 %mend;",
+    "%outer data _null_;",
+    "  put \"S=&outv\";",
+    "run;",
+    "data _null_;",
+    "  f = %one;",
+    "  put \"S=&outv\" f=;",
+    "run;",
+    sep = "\n"
+  )
+  s0 <- sas_session()
+  sas_run(prog, session = s0)
+  sc <- sas_script(sas_translate(prog))
+  # no node runs %outer again: the last step cannot read &outv when it runs
+  nd <- sc[[length(sc)]]
+  expect_false(isTRUE(eval(nd$lang$.sas_src, asNamespace("sasonr"))$macro))
+  env <- run_script(sc)
+  expect_identical(
+    as.character(sas_log(env$s, echo = FALSE)),
+    as.character(sas_log(s0, echo = FALSE))
+  )
+})
+
 test_that("a macro call that spans lines is written as one comment line", {
   prog <- paste(
     "%macro dt(v, w=); &v._n = input(&v, yymmdd10.); %mend;",
-    "data a; x = '2020-01-02'; run;",
-    "data b;",
+    # (data b shares its first line: its `.sas_src` is the expanded text)
+    "data a; x = '2020-01-02'; run; data b;",
     "  set a;",
     "  %dt(x,",
     "      w = %str(1, 2))",
@@ -1234,7 +1289,7 @@ test_that("a macro call that spans lines is written as one comment line", {
     sep = "\n"
   )
   txt <- as.character(sas_script(sas_run(prog)))
-  expect_true("# macro call, SAS line 5: %dt(x, w = %str(1, 2))" %in% txt)
+  expect_true("# macro call, SAS line 4: %dt(x, w = %str(1, 2))" %in% txt)
   expect_identical(sum(grepl("sas_deferred", txt)), 1L)
 })
 
@@ -1315,7 +1370,7 @@ test_that("a translated step shows the macro calls on its lines, not their expan
   }
 })
 
-test_that("a step after a call that generated text into its chunk keeps the expanded text", {
+test_that("a step after a call that generated an empty statement shows its macro calls", {
   withr::local_options(sasonr.step_notes = TRUE)
   prog <- paste(
     "%macro one;1%mend;",
@@ -1330,8 +1385,11 @@ test_that("a step after a call that generated text into its chunk keeps the expa
   )
   ref <- sas_run(prog)
   sc <- sas_script(ref)
+  # %outer (line 4) runs in its own node; the step's `.sas_src` holds %one
+  expect_identical(sum(vapply(sc, function(n) any(n$sas_lines == 4L), TRUE)), 1L)
   nd <- sc[[length(sc)]]
-  expect_false(isTRUE(eval(nd$lang$.sas_src, asNamespace("sasonr"))$macro))
+  expect_true(isTRUE(eval(nd$lang$.sas_src, asNamespace("sasonr"))$macro))
+  expect_false(any(startsWith(as.character(sc), "# macro call")))
   env <- run_script(sc)
   expect_identical(
     as.character(sas_log(env$s, echo = FALSE)),
