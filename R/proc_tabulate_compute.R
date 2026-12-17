@@ -313,11 +313,9 @@ tab_compute_rows <- function(df, sp) {
   }
   tot <- lapply(sp$vars, function(v) stats_of(v, seq_len(nrow(df)), c("n", "sum")))
   names(tot) <- sp$vars
-  tables <- list()
-  for (k in seq_along(sp$irs)) {
-    ir <- sp$irs[[k]]
-    tables <- c(tables, tab_table_pages(ir, k, df, sp, lv, tot, stats_of))
-  }
+  tables <- tab_flatten(lapply(seq_along(sp$irs), function(k) {
+    tab_table_pages(sp$irs[[k]], k, df, sp, lv, tot, stats_of)
+  }))
   for (t in tables) {
     validate_sasonr_ods_table(t)
   }
@@ -364,8 +362,7 @@ tab_number <- function(tree, env) {
 # list(elems = list(list(node, level)...), rows).  A class node yields one
 # path per level that occurs in `rows`, in level order.
 tab_expand <- function(tree, rows, lv) {
-  out <- list()
-  for (n in tree) {
+  pieces <- lapply(tree, function(n) {
     ch <- n$children
     n$children <- NULL
     if (identical(n$kind, "class")) {
@@ -380,17 +377,14 @@ tab_expand <- function(tree, rows, lv) {
         }
         ks <- sort(unique(c(ks, which(ex))))
       }
-      for (k in ks) {
-        out <- c(
-          out,
-          tab_expand_below(list(node = n, level = k, extra = isTRUE(ex[k])), ch, rows[li == k], lv)
-        )
-      }
+      tab_flatten(lapply(ks, function(k) {
+        tab_expand_below(list(node = n, level = k, extra = isTRUE(ex[k])), ch, rows[li == k], lv)
+      }))
     } else {
-      out <- c(out, tab_expand_below(list(node = n, level = NA_integer_), ch, rows, lv))
+      tab_expand_below(list(node = n, level = NA_integer_), ch, rows, lv)
     }
-  }
-  out
+  })
+  tab_flatten(pieces)
 }
 
 tab_expand_below <- function(el, ch, rows, lv) {
@@ -560,8 +554,9 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
     }
     t
   }
-  out <- list()
-  for (pg in pages) {
+  out <- vector("list", length(pages))
+  for (page_i in seq_along(pages)) {
+    pg <- pages[[page_i]]
     nr <- length(rpaths)
     data <- list()
     for (v in row_class) {
@@ -578,7 +573,8 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
     }
     fmts <- vector("list", length(cpaths))
     stats <- fsrc <- vector("list", length(cpaths))
-    cells <- list()
+    cells <- vector("list", length(cpaths) * nr)
+    n_cells <- 0L
     for (j in seq_along(cpaths)) {
       cp <- cpaths[[j]]
       vals <- rep(NA_real_, nr)
@@ -615,7 +611,7 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
           den_rows,
           length(all_rows)
         )
-        cells[[length(cells) + 1L]] <- list(
+        cells[[n_cells <- n_cells + 1L]] <- list(
           row = i,
           col = j,
           key = tab_cell_key(elems),
@@ -665,9 +661,9 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
     attr(t, "misstext") <- ir$misstext %||% "."
     attr(t, "table") <- k
     attr(t, "cells") <- cells
-    attr(t, "page_number") <- length(out) + 1L
+    attr(t, "page_number") <- page_i
     attr(t, "levels") <- lapply(lv, `[[`, "values")
-    out <- c(out, list(t))
+    out[[page_i]] <- t
   }
   out
 }
@@ -675,11 +671,8 @@ tab_table_pages <- function(ir, k, df, sp, lv, tot, stats_of) {
 # The class levels of a cell: the level index of every class element, named by
 # variable, in the order of the elements (page, row, column).
 tab_cell_key <- function(elems) {
-  key <- integer()
-  for (e in elems) {
-    if (identical(e$node$kind, "class")) key <- c(key, stats::setNames(e$level, e$node$name))
-  }
-  key
+  cls <- Filter(function(e) identical(e$node$kind, "class"), elems)
+  c(integer(), unlist(lapply(cls, function(e) stats::setNames(e$level, e$node$name))))
 }
 
 tab_path_format <- function(elems) {
@@ -825,11 +818,14 @@ tab_cell_value <- function(elems, rows, stats_of, pct_denom, line, den_rows = NU
 tab_col_header <- function(cpaths, other_stat_var, sp, lv, line) {
   names <- paste0("_C", seq_along(cpaths), "_")
   slots <- lapply(cpaths, function(p) {
-    out <- list()
+    # at most two cells per element and the default statistic
+    out <- vector("list", 2L * length(p$elems) + 1L)
+    n_out <- 0L
     key <- ""
     row <- 1L
     add <- function(k, text, role, rowspan) {
-      out[[length(out) + 1L]] <<- list(
+      n_out <<- n_out + 1L
+      out[[n_out]] <<- list(
         key = k,
         text = text,
         role = role,
@@ -877,7 +873,7 @@ tab_col_header <- function(cpaths, other_stat_var, sp, lv, line) {
         1L
       )
     }
-    list(cells = out, depth = row - 1L)
+    list(cells = out[seq_len(n_out)], depth = row - 1L)
   })
   # a column with fewer heading rows than the deepest one: its top heading
   # cell reaches down over the missing rows (text at the bottom), the cells
@@ -911,26 +907,43 @@ tab_col_header <- function(cpaths, other_stat_var, sp, lv, line) {
     }
     slots[[j]]$cells <- s
   }
-  cells <- list()
+  # a heading cell of column j continues the first cell with the same id that
+  # ends in column j - 1 (its columns are always a contiguous run); `open`
+  # maps each id to those cells of column j - 1, in creation order
+  cells <- vector("list", sum(vapply(slots, function(o) length(o$cells), 1L)))
+  first_col <- last_col <- integer(length(cells))
+  n_cells <- 0L
+  open <- new.env(hash = TRUE, parent = emptyenv())
   for (j in seq_along(slots)) {
-    for (c in slots[[j]]$cells) {
-      id <- paste0(c$level, "|", c$key)
-      m <- Position(function(x) identical(x$id, id) && identical(x$last_col, j - 1L), cells)
-      if (!is.na(m)) {
-        cells[[m]]$columns <- c(cells[[m]]$columns, names[j])
-        cells[[m]]$last_col <- j
+    sc <- slots[[j]]$cells
+    ids <- vapply(sc, function(c) paste0(c$level, "|", c$key), "")
+    touched <- integer(length(sc))
+    for (q in seq_along(sc)) {
+      c <- sc[[q]]
+      id <- ids[q]
+      cand <- open[[id]]
+      if (length(cand)) {
+        m <- cand[1L]
+        open[[id]] <- cand[-1L]
+        last_col[m] <- j
       } else {
-        cells[[length(cells) + 1L]] <- list(
+        m <- n_cells <- n_cells + 1L
+        cells[[m]] <- list(
           id = id,
           level = c$level,
           rowspan = c$rowspan,
           text = c$text,
-          role = c$role,
-          columns = names[j],
-          last_col = j
+          role = c$role
         )
+        first_col[m] <- last_col[m] <- j
       }
+      touched[q] <- m
     }
+    open <- tab_index_env(ids, touched)
+  }
+  cells <- cells[seq_len(n_cells)]
+  for (m in seq_along(cells)) {
+    cells[[m]]$columns <- names[first_col[m]:last_col[m]]
   }
   ord <- order(vapply(cells, `[[`, 1L, "level"))
   cells <- cells[ord]
@@ -974,17 +987,31 @@ tab_row_header <- function(rpaths, sp, lv, line) {
     return(empty)
   }
   slots <- lapply(rpaths, function(p) {
-    out <- list()
-    key <- ""
-    idkey <- ""
-    for (e in p$elems) {
+    # the keys of the path prefixes: node ids, with the level of a class node
+    ids <- vapply(p$elems, function(e) as.character(e$node$id), "")
+    seg <- vapply(
+      p$elems,
+      function(e) {
+        if (e$node$kind == "class") paste0("/", e$node$id, ":", e$level) else paste0("/", e$node$id)
+      },
+      ""
+    )
+    idkeys <- Reduce(paste0, paste0("/", ids), accumulate = TRUE)
+    keys <- Reduce(paste0, seg, accumulate = TRUE)
+    # at most two cells per element; `col` counts the cells that are not headings
+    out <- vector("list", 2L * length(p$elems))
+    n_out <- 0L
+    n_col <- 0L
+    for (i_e in seq_along(p$elems)) {
+      e <- p$elems[[i_e]]
       n <- e$node
-      idkey <- paste0(idkey, "/", n$id)
+      idkey <- idkeys[[i_e]]
+      key <- keys[[i_e]]
       if (n$kind == "class") {
         h <- tab_var_heading(n, sp)
-        col <- length(Filter(function(x) !x$heading, out)) + 1L
+        col <- n_col + 1L
         if (!is.na(h)) {
-          out[[length(out) + 1L]] <- list(
+          out[[n_out <- n_out + 1L]] <- list(
             key = paste0("h", idkey),
             text = h,
             role = "title",
@@ -992,45 +1019,54 @@ tab_row_header <- function(rpaths, sp, lv, line) {
             heading = TRUE
           )
         }
-        key <- paste0(key, "/", n$id, ":", e$level)
-        out[[length(out) + 1L]] <- list(
+        out[[n_out <- n_out + 1L]] <- list(
           key = key,
           text = tab_level_text(n$name, e$level, lv, sp, line, row = TRUE),
           role = "class",
           col = col,
           heading = FALSE
         )
+        n_col <- n_col + 1L
       } else {
-        key <- paste0(key, "/", n$id)
         h <- tab_node_heading(n, sp, line)
         if (is.na(h) || (!is.na(n$label) && !nzchar(n$label))) {
           next
         }
-        col <- length(Filter(function(x) !x$heading, out)) + 1L
-        out[[length(out) + 1L]] <- list(
+        col <- n_col + 1L
+        out[[n_out <- n_out + 1L]] <- list(
           key = key,
           text = h,
           role = if (n$kind == "all") "class" else n$kind,
           col = col,
           heading = FALSE
         )
+        n_col <- n_col + 1L
       }
     }
-    out
+    out[seq_len(n_out)]
   })
   ncols <- max(vapply(slots, function(s) length(Filter(function(x) !x$heading, s)), 1L))
-  cells <- list()
+  # a cell of row i continues the first cell with the same key that ends in
+  # row i - 1 (see tab_col_header())
+  cells <- vector("list", sum(lengths(slots)))
+  n_cells <- 0L
+  open <- new.env(hash = TRUE, parent = emptyenv())
   for (i in seq_along(slots)) {
     s <- slots[[i]]
     last_col <- max(c(0L, vapply(Filter(function(x) !x$heading, s), `[[`, 1L, "col")))
-    for (c in s) {
-      m <- Position(function(x) identical(x$key, c$key) && identical(x$last_row, i - 1L), cells)
-      if (!is.na(m)) {
+    keys <- vapply(s, `[[`, "", "key")
+    touched <- integer(length(s))
+    for (q in seq_along(s)) {
+      c <- s[[q]]
+      cand <- open[[keys[q]]]
+      if (length(cand)) {
+        m <- cand[1L]
+        open[[keys[q]]] <- cand[-1L]
         cells[[m]]$nrow <- cells[[m]]$nrow + 1L
-        cells[[m]]$last_row <- i
       } else {
         ncol <- if (!c$heading && c$col == last_col) ncols - c$col + 1L else 1L
-        cells[[length(cells) + 1L]] <- list(
+        m <- n_cells <- n_cells + 1L
+        cells[[m]] <- list(
           key = c$key,
           row = i,
           nrow = 1L,
@@ -1038,12 +1074,14 @@ tab_row_header <- function(rpaths, sp, lv, line) {
           ncol = ncol,
           text = c$text,
           role = c$role,
-          heading = c$heading,
-          last_row = i
+          heading = c$heading
         )
       }
+      touched[q] <- m
     }
+    open <- tab_index_env(keys, touched)
   }
+  cells <- cells[seq_len(n_cells)]
   tibble::tibble(
     row = vapply(cells, `[[`, 1L, "row"),
     nrow = vapply(cells, `[[`, 1L, "nrow"),
@@ -1055,28 +1093,40 @@ tab_row_header <- function(rpaths, sp, lv, line) {
   )
 }
 
+# An environment that maps each key to its indices `idx`, ascending (the
+# cells a heading cell of the next row or column may continue).
+tab_index_env <- function(keys, idx) {
+  o <- order(idx)
+  list2env(split(idx[o], keys[o]), parent = emptyenv(), hash = TRUE)
+}
+
 # The heading of one page: the text of each page-dimension element.
 tab_page_text <- function(elems, sp, lv, line) {
-  text <- character()
-  role <- character()
+  # at most two pieces per element
+  text <- vector("list", 2L * length(elems))
+  role <- character(2L * length(elems))
+  k <- 0L
   for (e in elems) {
     n <- e$node
     if (n$kind == "class") {
       h <- tab_var_heading(n, sp)
       if (!is.na(h)) {
-        text <- c(text, h)
-        role <- c(role, "title")
+        k <- k + 1L
+        text[[k]] <- h
+        role[k] <- "title"
       }
-      text <- c(text, tab_level_text(n$name, e$level, lv, sp, line))
-      role <- c(role, "class")
+      k <- k + 1L
+      text[[k]] <- tab_level_text(n$name, e$level, lv, sp, line)
+      role[k] <- "class"
     } else {
       h <- tab_node_heading(n, sp, line)
       if (is.na(h) || (!is.na(n$label) && !nzchar(n$label))) {
         next
       }
-      text <- c(text, h)
-      role <- c(role, if (n$kind == "all") "class" else n$kind)
+      k <- k + 1L
+      text[[k]] <- h
+      role[k] <- if (n$kind == "all") "class" else n$kind
     }
   }
-  list(text = text, role = role)
+  list(text = c(character(), unlist(text[seq_len(k)])), role = role[seq_len(k)])
 }

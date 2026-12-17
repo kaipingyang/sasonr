@@ -32,6 +32,10 @@ parse_stmt_cpp <- function(type, value, low, line, col, pos, arrays) {
   .Call(`_sasonr_parse_stmt_cpp`, type, value, low, line, col, pos, arrays)
 }
 
+sas7bdat_read_cpp <- function(path, ncol, sel, miss) {
+  .Call(`_sasonr_sas7bdat_read_cpp`, path, ncol, sel, miss)
+}
+
 list_field_values_cpp <- function(x, field) {
   .Call(`_sasonr_list_field_values_cpp`, x, field)
 }

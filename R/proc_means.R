@@ -145,6 +145,8 @@ parse_proc_means <- function(p, line, pname) {
 # The options of the PROC MEANS / SUMMARY statement, up to its semicolon.
 parse_means_options <- function(p, line, pname) {
   opts <- list(stats = character())
+  stat_parts <- list()
+  n_stat <- 0L
   while (tk_type(p) != "semi") {
     if (at_eof(p)) {
       abort_syntax(paste("missing semicolon after PROC", toupper(pname)), line)
@@ -230,7 +232,7 @@ parse_means_options <- function(p, line, pname) {
     }
     st <- means_canon_stat(o)
     if (!is.na(st)) {
-      opts$stats <- c(opts$stats, if (st == "clm") c("lclm", "uclm") else st)
+      stat_parts[[n_stat <- n_stat + 1L]] <- if (st == "clm") c("lclm", "uclm") else st
       if (st == "clm") {
         opts$clm <- TRUE
       }
@@ -264,6 +266,9 @@ parse_means_options <- function(p, line, pname) {
     }
     advance(p)
   }
+  if (n_stat) {
+    opts$stats <- unlist(stat_parts, use.names = FALSE)
+  }
   opts
 }
 
@@ -287,10 +292,12 @@ parse_means_stmt <- function(p, kw, sline) {
     types = parse_means_types(p),
     ways = {
       advance(p)
-      w <- integer()
+      w <- list()
+      n_w <- 0L
       while (tk_type(p) == "num" || (is_op(p, "-") && tk_type(p, 1L) == "num")) {
-        w <- c(w, as.integer(parse_opt_number(p, sline)))
+        w[[n_w <- n_w + 1L]] <- as.integer(parse_opt_number(p, sline))
       }
+      w <- as.integer(unlist(w, use.names = FALSE))
       expect_semi(p, "WAYS")
       list(stmt = "ways", ways = w, line = sline)
     },
@@ -311,8 +318,9 @@ parse_means_class <- function(p) {
   line <- tk_line(p)
   advance(p)
   items <- list()
+  n_items <- 0L
   while (tk_type(p) == "name") {
-    items <- c(items, list(parse_varlist_item(p)))
+    items[[n_items <- n_items + 1L]] <- parse_varlist_item(p)
   }
   o <- list()
   if (is_op(p, "/")) {
@@ -354,11 +362,13 @@ parse_means_types <- function(p) {
   factor <- function() {
     if (tk_type(p) == "lparen") {
       advance(p)
-      nm <- character()
+      nm <- list()
+      n_nm <- 0L
       while (tk_type(p) == "name") {
-        nm <- c(nm, tk_low(p))
+        nm[[n_nm <- n_nm + 1L]] <- tk_low(p)
         advance(p)
       }
+      nm <- as.character(unlist(nm, use.names = FALSE))
       expect_type(p, "rparen", "')'")
       if (length(nm) == 0) {
         return(list(character()))
@@ -373,6 +383,7 @@ parse_means_types <- function(p) {
     list(nm)
   }
   out <- list()
+  n_out <- 0L
   while (tk_type(p) != "semi") {
     terms <- factor()
     while (is_op(p, "*")) {
@@ -384,8 +395,9 @@ parse_means_types <- function(p) {
         name_spec = rlang::zap()
       )
     }
-    out <- c(out, terms)
+    out[[n_out <- n_out + 1L]] <- terms
   }
+  out <- vctrs::list_unchop(out, ptype = list(), name_spec = rlang::zap())
   advance(p)
   list(stmt = "types", types = out, line = line)
 }
@@ -394,6 +406,7 @@ parse_means_output <- function(p) {
   line <- tk_line(p)
   advance(p)
   out <- list(stmt = "output", specs = list(), line = line, opts = list())
+  n_specs <- 0L
   while (tk_type(p) == "name") {
     kw <- tk_low(p)
     sline <- tk_line(p)
@@ -425,8 +438,9 @@ parse_means_output <- function(p) {
     if (tk_type(p) == "lparen") {
       advance(p)
       vars <- list()
+      n_vars <- 0L
       while (tk_type(p) == "name") {
-        vars <- c(vars, list(parse_varlist_item(p)))
+        vars[[n_vars <- n_vars + 1L]] <- parse_varlist_item(p)
       }
       expect_type(p, "rparen", "')'")
     }
@@ -434,16 +448,23 @@ parse_means_output <- function(p) {
       abort_syntax(paste0("expected '=' after ", toupper(kw), " in the OUTPUT statement"), sline)
     }
     advance(p)
-    names <- character()
-    disp <- character()
+    names <- list()
+    disp <- list()
+    n_names <- 0L
     while (tk_type(p) == "name" && !is_op(p, "=", 1L) && tk_type(p, 1L) != "lparen") {
-      names <- c(names, tk_low(p))
-      disp <- c(disp, tk_val(p))
+      n_names <- n_names + 1L
+      names[[n_names]] <- tk_low(p)
+      disp[[n_names]] <- tk_val(p)
       advance(p)
     }
-    out$specs <- c(
-      out$specs,
-      list(list(stat = st, vars = vars, names = names, disp = disp, line = sline))
+    names <- as.character(unlist(names, use.names = FALSE))
+    disp <- as.character(unlist(disp, use.names = FALSE))
+    out$specs[[n_specs <- n_specs + 1L]] <- list(
+      stat = st,
+      vars = vars,
+      names = names,
+      disp = disp,
+      line = sline
     )
   }
   if (is_op(p, "/")) {
@@ -575,6 +596,7 @@ means_step_spec <- function(step, meta, last) {
   types <- NULL
   if (length(types_stmts) > 0) {
     types <- list()
+    n_types <- 0L
     for (s in types_stmts) {
       for (t in s$types) {
         bad <- setdiff(t, class)
@@ -588,7 +610,7 @@ means_step_spec <- function(step, meta, last) {
             s$line
           )
         }
-        types <- c(types, list(t))
+        types[[n_types <- n_types + 1L]] <- t
       }
     }
   }
@@ -598,10 +620,11 @@ means_step_spec <- function(step, meta, last) {
     name_spec = rlang::zap()
   )
   # a negative way value is ignored with a WARNING
-  for (w in ways[ways < 0]) {
+  neg_ways <- ways[ways < 0]
+  if (length(neg_ways)) {
     o$warnings <- c(
       o$warnings,
-      paste0("WARNING: The way value ", w, " is out of range and will be ignored.")
+      paste0("WARNING: The way value ", neg_ways, " is out of range and will be ignored.")
     )
   }
   ways <- ways[ways >= 0]
@@ -738,11 +761,14 @@ means_step_spec <- function(step, meta, last) {
 # Every statistic the step computes (printed table and OUTPUT data sets) is
 # checked against the PROC statistics registry (proc_stats_registry.R).
 means_stat_gate <- function(spec, line) {
-  stats <- if (spec$print) spec$stats else character()
-  for (o in spec$outputs) {
+  out_stats <- lapply(spec$outputs, function(o) {
     st <- vapply(o$specs, `[[`, "", "stat")
-    stats <- c(stats, if (length(st)) st else c("n", "min", "max", "mean", "std"))
-  }
+    if (length(st)) st else c("n", "min", "max", "mean", "std")
+  })
+  stats <- c(
+    if (spec$print) spec$stats else character(),
+    unlist(out_stats, use.names = FALSE)
+  )
   if ("clm" %in% stats) {
     stats <- c(setdiff(stats, "clm"), "lclm", "uclm")
   }
@@ -1039,7 +1065,7 @@ means_cell_stats <- function(x, f, w, stats, sp, two_sided) {
     }
   }
   if (any(c("lclm", "uclm") %in% stats)) {
-    stats <- c(stats, "lclm1", "uclm1", "lclm2", "uclm2")
+    stats[length(stats) + seq_len(4L)] <- c("lclm1", "uclm1", "lclm2", "uclm2")
     out <- stats::setNames(rep(NA_real_, length(stats)), stats)
   }
   for (s in stats) {
@@ -1127,16 +1153,15 @@ means_types_wanted <- function(sp, k, for_print) {
   if (!explicit) {
     return(if (for_print) all_max else 0:all_max)
   }
-  out <- integer()
   cn <- vapply(sp$class, `[[`, "", "name")
-  for (t in sp$types) {
-    out <- c(out, sum(2^(k - match(t, cn))))
+  from_types <- vapply(sp$types, function(t) sum(2^(k - match(t, cn))), numeric(1))
+  from_ways <- integer()
+  if (length(sp$ways)) {
+    tys <- 0:all_max
+    n_vars <- vapply(tys, function(ty) sum(means_type_vars(ty, k)), integer(1))
+    from_ways <- tys[n_vars %in% sp$ways]
   }
-  for (w in sp$ways) {
-    for (ty in 0:all_max) {
-      if (sum(means_type_vars(ty, k)) == w) out <- c(out, ty)
-    }
-  }
+  out <- c(from_types, from_ways)
   sort(unique(vctrs::vec_cast(out, integer())))
 }
 
@@ -1372,21 +1397,21 @@ means_out_layout <- function(sp, o) {
   cols <- c(
     lapply(sp$by, col_of),
     lapply(vapply(sp$class, `[[`, "", "name"), col_of),
-    lapply(sp$ids, col_of)
-  )
-  cols <- c(
-    cols,
+    lapply(sp$ids, col_of),
     list(
       list(name = "_type_", disp = "_TYPE_", char = FALSE, len = 8L),
       list(name = "_freq_", disp = "_FREQ_", char = FALSE, len = 8L)
-    )
+    ),
+    if (length(o$specs) == 0) {
+      list(list(name = "_stat_", disp = "_STAT_", char = TRUE, len = 8L))
+    }
   )
   stat_cols <- list()
+  n_sc <- 0L
   if (length(o$specs) == 0) {
-    cols <- c(cols, list(list(name = "_stat_", disp = "_STAT_", char = TRUE, len = 8L)))
     for (v in sp$vars) {
       i <- info[[v]]
-      stat_cols[[length(stat_cols) + 1L]] <- list(
+      stat_cols[[n_sc <- n_sc + 1L]] <- list(
         name = v,
         disp = i$disp,
         char = FALSE,
@@ -1420,7 +1445,7 @@ means_out_layout <- function(sp, o) {
         } else if (inherit) {
           i$label
         }
-        stat_cols[[length(stat_cols) + 1L]] <- list(
+        stat_cols[[n_sc <- n_sc + 1L]] <- list(
           name = nm,
           disp = disp,
           char = FALSE,
@@ -1446,6 +1471,7 @@ means_out_layout <- function(sp, o) {
 
 means_out_data <- function(df, sp, o, lay, cells_by, out_types, all_stats, two_sided) {
   rows <- list()
+  n_rows <- 0L
   cn <- vapply(sp$class, `[[`, "", "name")
   default_stats <- c("n", "min", "max", "mean", "std")
   for (g in cells_by) {
@@ -1473,10 +1499,8 @@ means_out_data <- function(df, sp, o, lay, cells_by, out_types, all_stats, two_s
       base[["_type_"]] <- as.numeric(cell$type)
       base[["_freq_"]] <- as.numeric(cell$freq)
       st_of <- function(v, s) {
-        if (s %in% c("lclm", "uclm")) {
-          s <- paste0(s, if (two_sided) "2" else "1")
-        }
-        cell$stats[[v]][[s]]
+        key <- if (s %in% c("lclm", "uclm")) paste0(s, if (two_sided) "2" else "1") else s
+        cell$stats[[v]][[key]]
       }
       if (length(o$specs) == 0) {
         for (s in default_stats) {
@@ -1485,14 +1509,14 @@ means_out_data <- function(df, sp, o, lay, cells_by, out_types, all_stats, two_s
           for (sc in lay$stat_cols) {
             r[[sc$name]] <- cell$stats[[sc$var]][[s]]
           }
-          rows[[length(rows) + 1L]] <- r
+          rows[[n_rows <- n_rows + 1L]] <- r
         }
       } else {
         r <- base
         for (sc in lay$stat_cols) {
           r[[sc$name]] <- st_of(sc$var, sc$stat)
         }
-        rows[[length(rows) + 1L]] <- r
+        rows[[n_rows <- n_rows + 1L]] <- r
       }
     }
   }
@@ -1742,6 +1766,7 @@ means_panel_layout <- function(widths, fixed_widths, ls, min_gap = 2L, max_gap =
     best$take <- 1L
   }
   panels <- list()
+  n_panels <- 0L
   pos <- 1L
   first <- TRUE
   while (pos <= n) {
@@ -1763,7 +1788,7 @@ means_panel_layout <- function(widths, fixed_widths, ls, min_gap = 2L, max_gap =
       }
     }
     acc <- sum(widths[pos:(pos + take - 1L)])
-    panels[[length(panels) + 1L]] <- list(
+    panels[[n_panels <- n_panels + 1L]] <- list(
       first = pos,
       last = pos + take - 1L,
       gap = gap,
@@ -1838,6 +1863,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
     )
   }
   tables <- list()
+  n_tables <- 0L
   for (gi in seq_along(cells_by)) {
     g <- cells_by[[gi]]
     by <- NULL
@@ -1857,9 +1883,12 @@ means_tables <- function(df, sp, cells_by, print_types) {
       tvars <- cn[sel]
       x <- list()
       cols <- list()
+      n_cols <- 0L
       header <- list()
+      n_head <- 0L
       add_head <- function(text, columns, role) {
-        header[[length(header) + 1L]] <<- list(text = text, columns = columns, role = role)
+        n_head <<- n_head + 1L
+        header[[n_head]] <<- list(text = text, columns = columns, role = role)
       }
       for (j in which(sel)) {
         v <- cn[j]
@@ -1867,7 +1896,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
           df[[v]][0],
           !!!lapply(cells, function(c) c$class_vals[[j]])
         )
-        cols[[length(cols) + 1L]] <- ods_cols(
+        cols[[n_cols <- n_cols + 1L]] <- ods_cols(
           info[[v]]$disp,
           label = info[[v]]$label %||% NA_character_,
           format = list(info[[v]]$fmt),
@@ -1879,7 +1908,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
       }
       if (k > 0 && any(sel) && !sp$nonobs) {
         x[["NObs"]] <- vctrs::vec_c(numeric(), !!!lapply(cells, `[[`, "freq"))
-        cols[[length(cols) + 1L]] <- ods_cols(
+        cols[[n_cols <- n_cols + 1L]] <- ods_cols(
           "NObs",
           label = "N Obs",
           format = list(list(engine = "count")),
@@ -1899,7 +1928,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
             numeric(),
             !!!lapply(cells, function(c) as.numeric(c$stats[[v]][[s]]))
           )
-          cols[[length(cols) + 1L]] <- ods_cols(
+          cols[[n_cols <- n_cols + 1L]] <- ods_cols(
             nm,
             label = paste(means_stat_heading(s, sp$alpha), collapse = " "),
             format = list(stat_fmt(s)),
@@ -1907,7 +1936,15 @@ means_tables <- function(df, sp, cells_by, print_types) {
             stat = s,
             info = list(info[[v]])
           )
-          stat_cols[[s]] <- c(stat_cols[[s]], nm)
+        }
+      }
+      if (length(sp$vars)) {
+        disps <- vapply(sp$vars, function(v) info[[v]]$disp, "", USE.NAMES = FALSE)
+        for (s in unique(stats)) {
+          stat_cols[[s]] <- rep(
+            paste0(disps, "_", means_autoname[[s]]),
+            each = sum(stats == s)
+          )
         }
       }
       for (s in stats) {
@@ -1947,7 +1984,7 @@ means_tables <- function(df, sp, cells_by, print_types) {
           role = vapply(header, `[[`, "", "role")
         )
       )
-      tables[[length(tables) + 1L]] <- validate_sasonr_ods_table(tb)
+      tables[[n_tables <- n_tables + 1L]] <- validate_sasonr_ods_table(tb)
     }
   }
   tables
@@ -1985,38 +2022,45 @@ listing_base_summary <- function(tb, ls) {
   nobs <- "NObs" %in% cols$name
   n <- nrow(tb)
   nrow_cell <- if (multi) length(vars) else 1L
-  out <- character()
-  prev <- NULL
-  class_cells <- lapply(seq_len(nrow(ccols)), function(z) character())
-  nobs_cells <- character()
-  var_cells <- character()
-  lab_cells <- character()
-  stat_vals <- lapply(stats, function(s) character())
-  for (i in seq_len(n)) {
+  # one block of nrow_cell lines per row: the first line carries the row's
+  # CLASS and N Obs cells, the others are blank
+  first_line <- (seq_len(n) - 1L) * nrow_cell + 1L
+  block_cells <- function(v) {
+    out <- rep("", n * nrow_cell)
+    out[first_line] <- v
+    out
+  }
+  # a CLASS value is blanked while it and every CLASS value to its left
+  # repeat the previous row
+  same <- seq_len(n) > 1L
+  class_cells <- vector("list", nrow(ccols))
+  for (z in seq_len(nrow(ccols))) {
     txt <- vapply(
-      seq_len(nrow(ccols)),
-      function(z) means_class_text(tb[[ccols$name[z]]][i], ccols$info[[z]]),
+      seq_len(n),
+      function(i) means_class_text(tb[[ccols$name[z]]][i], ccols$info[[z]]),
       ""
     )
-    same <- if (is.null(prev)) rep(FALSE, length(txt)) else cumprod(txt == prev) == 1
-    prev <- txt
-    for (z in seq_len(nrow(ccols))) {
-      class_cells[[z]] <- c(class_cells[[z]], if (same[z]) "" else txt[z], rep("", nrow_cell - 1L))
-    }
-    if (nobs) {
-      nobs_cells <- c(nobs_cells, sprintf("%.0f", tb[["NObs"]][i]), rep("", nrow_cell - 1L))
-    }
-    for (vi in seq_along(vars)) {
-      var_cells <- c(var_cells, vinfo[[vi]]$disp)
-      lab_cells <- c(lab_cells, vinfo[[vi]]$label %||% "")
-      for (si in seq_along(stats)) {
-        nm <- scols$name[scols$var == vars[vi] & scols$stat == stats[si]]
-        stat_vals[[si]] <- c(stat_vals[[si]], means_miss_cell(stats[si], tb[[nm]][i], sp))
-      }
-      if (!multi) break
-    }
+    same <- same & txt == c(NA_character_, txt[-n])
+    txt[same] <- ""
+    class_cells[[z]] <- block_cells(txt)
   }
-  fixed <- list()
+  nobs_cells <- if (nobs) block_cells(sprintf("%.0f", tb[["NObs"]])) else character()
+  used <- if (multi) seq_along(vars) else seq_len(min(1L, length(vars)))
+  var_cells <- rep(vapply(vinfo[used], function(v) v$disp, ""), times = n)
+  lab_cells <- rep(vapply(vinfo[used], function(v) v$label %||% "", ""), times = n)
+  stat_vals <- lapply(seq_along(stats), function(si) {
+    per_var <- lapply(used, function(vi) {
+      nm <- scols$name[scols$var == vars[vi] & scols$stat == stats[si]]
+      vapply(seq_len(n), function(i) means_miss_cell(stats[si], tb[[nm]][i], sp), "")
+    })
+    if (length(per_var) == 0L) {
+      return(character())
+    }
+    # row-major: all variables of row 1, then of row 2, ...
+    as.vector(do.call(rbind, per_var))
+  })
+  fixed <- vector("list", nrow(ccols) + nobs + multi * (1L + has_label))
+  n_fixed <- 0L
   for (z in seq_len(nrow(ccols))) {
     i <- ccols$info[[z]]
     w <- if (i$char) {
@@ -2027,7 +2071,7 @@ listing_base_summary <- function(tb, ls) {
       fmt_width(i$fmt, FALSE)
     }
     w <- max(w, nchar(i$disp), nchar(class_cells[[z]]))
-    fixed[[length(fixed) + 1L]] <- list(
+    fixed[[n_fixed <- n_fixed + 1L]] <- list(
       parts = i$disp,
       width = w,
       right = proc_right_align(i),
@@ -2035,7 +2079,7 @@ listing_base_summary <- function(tb, ls) {
     )
   }
   if (nobs) {
-    fixed[[length(fixed) + 1L]] <- list(
+    fixed[[n_fixed <- n_fixed + 1L]] <- list(
       parts = c("N", "Obs"),
       width = max(3L, nchar(nobs_cells)),
       right = TRUE,
@@ -2043,14 +2087,14 @@ listing_base_summary <- function(tb, ls) {
     )
   }
   if (multi) {
-    fixed[[length(fixed) + 1L]] <- list(
+    fixed[[n_fixed <- n_fixed + 1L]] <- list(
       parts = "Variable",
       width = max(8L, nchar(var_cells)),
       right = FALSE,
       cells = var_cells
     )
     if (has_label) {
-      fixed[[length(fixed) + 1L]] <- list(
+      fixed[[n_fixed <- n_fixed + 1L]] <- list(
         parts = "Label",
         width = max(5L, nchar(lab_cells)),
         right = FALSE,
@@ -2088,6 +2132,9 @@ listing_base_summary <- function(tb, ls) {
   }
   # centring units: the "Analysis Variable" line, each panel of the table
   mark <- TRUE
+  # the pieces of every panel, combined once after the loop
+  pieces <- vector("list", 2L * length(panels))
+  n_pieces <- 0L
   for (p in panels) {
     pcols <- c(fixed, scl[p$first:p$last])
     gaps <- c(rep.int(p$fixed_gap, length(fixed)), rep.int(p$gap, p$last - p$first))
@@ -2109,15 +2156,19 @@ listing_base_summary <- function(tb, ls) {
         if (any(vapply(fixed, function(c) !isTRUE(c$right), TRUE))) 1L else 0L
       if (nchar(av) <= tw) {
         # over the table: one centring unit with it
-        out <- lst_c(
-          out,
-          lst_unit(c(paste0(strrep(" ", (tw - nchar(av)) %/% 2L), av), "", tb_lines))
-        )
+        pieces[[n_pieces <- n_pieces + 1L]] <- lst_unit(c(
+          paste0(strrep(" ", (tw - nchar(av)) %/% 2L), av),
+          "",
+          tb_lines
+        ))
         next
       }
-      out <- lst_c(out, lst_lines(c(av, "")))
+      pieces[[n_pieces <- n_pieces + 1L]] <- lst_lines(c(av, ""))
     }
-    out <- lst_c(out, if (mark) lst_unit(tb_lines) else tb_lines)
+    pieces[[n_pieces <- n_pieces + 1L]] <- if (mark) lst_unit(tb_lines) else tb_lines
   }
-  out
+  if (n_pieces == 0L) {
+    return(character())
+  }
+  do.call(lst_c, pieces[seq_len(n_pieces)])
 }

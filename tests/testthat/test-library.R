@@ -489,3 +489,52 @@ test_that("bits_identical() tells special missing values and signed zeros apart"
   expect_false(bits_identical(df(0), df(-0)))
   expect_true(bits_identical(df(sas_missing(".Z")), df(sas_missing(".Z"))))
 })
+
+test_that("the package's reader gives what the haven path gives", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  sas_run(paste0(
+    "libname p '",
+    d,
+    "';\n",
+    "data p.t;\n",
+    "  length c $12 k $3;\n",
+    "  format dt date9. n 8.2;\n",
+    "  label c = 'Char label';\n",
+    "  input c $ k $ n dt : date9.;\n",
+    "  if _n_ = 3 then n = .A;\n",
+    "  if _n_ = 4 then do; n = -0; dt = .Z; end;\n",
+    "  if _n_ = 5 then n = ._;\n",
+    "  datalines;\n",
+    "abc a1 1.25 01JAN2020\n",
+    "xyz b2 . .\n",
+    "uvw c3 1 15MAR1960\n",
+    "rst d4 0 .\n",
+    "abc a1 2 31DEC1959\n",
+    ";\n"
+  ))
+  f <- file.path(d, "t.sas7bdat")
+  read_with <- function(reader, need = NULL) {
+    withr::local_options(sasonr.sas7bdat_reader = reader)
+    lib_read_sas7bdat(f, "p", "t", NULL, need = need)
+  }
+  ours <- read_with("sasonr")
+  expect_identical(serialize(ours, NULL), serialize(read_with("haven"), NULL))
+  expect_identical(
+    sas_miss_code(ours$data$n),
+    sas_miss_code(c(1.25, NA, sas_missing(".A"), 0, sas_missing("._")))
+  )
+  expect_identical(1 / ours$data$n[4], -Inf)
+  keep <- function(v) c("k", "dt")
+  expect_identical(
+    serialize(read_with("sasonr", keep), NULL),
+    serialize(read_with("haven", keep), NULL)
+  )
+  # (the reader handles the file)
+  vars <- c("c", "k", "dt", "n")
+  expect_false(is.null(sas7bdat_values(f, vars, rep(TRUE, 4))))
+  # a file the reader does not handle gives NULL: a truncated copy
+  g <- file.path(d, "cut.sas7bdat")
+  writeBin(readBin(f, "raw", file.size(f) - 100L), g)
+  expect_null(sas7bdat_values(g, vars, rep(TRUE, 4)))
+})
