@@ -306,6 +306,45 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
     }
     res$data <- c(ods$data, res$data)
   }
+  # the listing is rendered when it is asked for (proc_result_listing()): the
+  # session merge asks only while the LISTING destination receives it
+  # (proc_merge_session()), a result outside a session when it is printed
+  # PROC FREQ output that is not an ODS table yet (freq_table_lines()) is a
+  # part of the listing only: the tables of the result leave it out (the
+  # result records it, `diag$freq_lines`)
+  tables <- Filter(
+    function(tb) !identical(attr(tb, "template", exact = TRUE), "base.freq.lines"),
+    res$tables
+  )
+  out <- validate_sasonr_proc_result(new_sasonr_proc_result(
+    tables = tables,
+    out = res$data,
+    messages = res$events %||% character(),
+    macro = res$macro %||% list(),
+    diag = diag,
+    # the ODS OUTPUT data sets of the tables, built when asked (`res@ods`)
+    ods = if (!is.null(e$ods_output)) {
+      list(proc = proc_registry_key(name), spec = spec, formats = settings$formats)
+    }
+  ))
+  # (its own frame: the input data of the step is not kept)
+  attr(out, "listing_lazy") <- proc_listing_lazy(
+    list(
+      name = name,
+      e = e,
+      res = list(listing = res$listing, tables = res$tables),
+      settings = settings,
+      line = spec$line
+    )
+  )
+  out
+}
+
+# The listing of procedure `name` (registry entry `e`) from its computation
+# `res` under `settings`: list(listing, lst, pages, groups, marked) (the
+# fields of a procedure result, and the pages with their marks).  `line` the
+# SAS line of the step.
+proc_render_listing <- function(name, e, res, settings, line) {
   # (a computation without ODS tables gives its listing itself: CONTENTS)
   listing <- if (!is.null(res$listing)) {
     res$listing
@@ -326,33 +365,44 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
   if (!is.null(e$form)) {
     listing <- proc_listing_titles(name, settings$titles, listing, res$tables, pages, groups)
   }
-  # PROC FREQ output that is not an ODS table yet (freq_table_lines()) is a
-  # part of the listing only: the tables of the result leave it out (the
-  # result records it, `diag$freq_lines`)
-  tables <- Filter(
-    function(tb) !identical(attr(tb, "template", exact = TRUE), "base.freq.lines"),
-    res$tables
-  )
   # the listing as pages under the settings (a step's own listing file)
-  marked <- proc_result_pages(listing, settings, spec$line)
-  out <- validate_sasonr_proc_result(new_sasonr_proc_result(
-    tables = tables,
-    out = res$data,
-    listing = lst_text(marked),
-    lst = listing,
-    messages = res$events %||% character(),
-    macro = res$macro %||% list(),
-    pages = pages,
-    groups = groups,
-    diag = diag,
-    # the ODS OUTPUT data sets of the tables, built when asked (`res@ods`)
-    ods = if (!is.null(e$ods_output)) {
-      list(proc = proc_registry_key(name), spec = spec, formats = settings$formats)
-    }
-  ))
-  # the pages with their marks (sas_ods_listing(), lst_console())
-  attr(out, "listing_pages") <- marked
-  out
+  marked <- proc_result_pages(listing, settings, line)
+  list(listing = lst_text(marked), lst = listing, pages = pages, groups = groups, marked = marked)
+}
+
+# The listing of a procedure result, rendered once when it is first read
+# (proc_result_listing()): an environment holding the arguments `args` of
+# proc_render_listing().
+proc_listing_lazy <- function(args) {
+  cache <- new.env(parent = emptyenv())
+  cache$args <- args
+  cache
+}
+
+# The listing parts of procedure result `x` (proc_render_listing()): those
+# of a result whose listing is rendered when read (rendered once, then
+# kept), else its fields.
+proc_result_listing <- function(x) {
+  cache <- attr(x, "listing_lazy", exact = TRUE)
+  if (!is.environment(cache)) {
+    return(list(
+      listing = .subset2(x, "listing"),
+      lst = .subset2(x, "lst"),
+      pages = .subset2(x, "pages"),
+      groups = .subset2(x, "groups"),
+      marked = attr(x, "listing_pages", exact = TRUE)
+    ))
+  }
+  if (is.null(cache$parts)) {
+    a <- cache$args
+    # the user formats of the settings, as for the computation (proc_compute())
+    cache$parts <- with_fmt_catalog(
+      a$settings$formats,
+      proc_render_listing(a$name, a$e, a$res, a$settings, a$line)
+    )
+    cache$args <- NULL
+  }
+  cache$parts
 }
 
 # The pages of the listing `lst` of a procedure result under its settings
@@ -424,7 +474,26 @@ proc_merge_session <- function(s, res, step) {
   if (length(meta)) {
     s$meta[names(meta)] <- meta
   }
-  list(listing = res$lst, tables = res$tables, meta = meta)
+  # the listing only while the LISTING destination receives it, or while a
+  # check on the step's listing needs its lines (proc_listing_needed())
+  lst <- if (proc_listing_needed(s, step)) res$lst else character()
+  list(listing = lst, tables = res$tables, meta = meta)
+}
+
+# Whether the session merge of procedure step `step` writes its listing
+# (proc_merge_session()): while the LISTING destination is open; with it
+# closed when no destination is open (the WARNING of the step layer), or
+# when a check of the engine reads the lines of the listing (OPTIONS
+# MISSING=, NOBYLINE with a BY statement, ODS ESCAPECHAR: step_finish(),
+# engine_add_listing()).  Otherwise the listing is not rendered.
+proc_listing_needed <- function(s, step) {
+  o <- s$options
+  isTRUE(s$ods_listing) ||
+    ods_no_destination(s) ||
+    !identical(o$missing %||% ".", ".") ||
+    (identical(o$byline, FALSE) &&
+      any(vapply(step$stmts %||% list(), function(x) identical(x$stmt, "by"), NA))) ||
+    !is.null(s$ods_escapechar)
 }
 
 # The part of the merge that the translated code of a procedure without a

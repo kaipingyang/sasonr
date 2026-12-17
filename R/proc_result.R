@@ -23,6 +23,10 @@
 #             list(value, unknown) (`unknown`: the reason a later read fails
 #             loud, or NULL)
 #   pages, groups  the page and BY-group layout of the listing (PROC TABULATE)
+#             (a registry procedure renders `listing`, `lst`, `pages` and
+#             `groups` when they are first read: `x$listing` and
+#             proc_result_listing() read them, proc_registry.R; the stored
+#             fields are empty then)
 #   call      the call of the procedure form (`sas_proc_means(...)`), or NULL
 #             (a step that a program runs)
 #   obs       the observations of the main input: list(read, used,
@@ -164,10 +168,10 @@ validate_sasonr_proc_result <- function(x) {
   if (!all(vapply(o, function(d) is.list(d) && is.data.frame(d$data), NA))) {
     bad("each `out` data set must be list(data, meta)")
   }
-  if (!is.character(x$listing) || anyNA(x$listing)) {
+  if (!is.character(.subset2(x, "listing")) || anyNA(.subset2(x, "listing"))) {
     bad("`listing` must be character lines")
   }
-  if (!is.character(x$lst) || anyNA(x$lst)) {
+  if (!is.character(.subset2(x, "lst")) || anyNA(.subset2(x, "lst"))) {
     bad("`lst` must be character lines")
   }
   if (!is.character(x$messages) || anyNA(x$messages)) {

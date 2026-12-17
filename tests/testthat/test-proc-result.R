@@ -67,3 +67,34 @@ test_that("a result prints its listing, or one line when it has none", {
     "<sasonr procedure result: 0 ODS tables, 1 output data set (STATS), 1 message, no listing>"
   )
 })
+
+test_that("the listing of a procedure result is rendered once, when it is read", {
+  res <- data.frame(x = c(1, 2, 4)) |> sas_proc_means(var = x)
+  cache <- attr(res, "listing_lazy")
+  expect_true(is.environment(cache))
+  expect_null(cache$parts)
+  lst <- sas_ods_listing(res)
+  expect_true(any(grepl("The MEANS Procedure", lst, fixed = TRUE)))
+  expect_false(is.null(cache$parts))
+  expect_identical(res$listing, cache$parts$listing)
+})
+
+test_that("a closed LISTING destination renders no procedure listing", {
+  n <- 0L
+  local_mocked_bindings(
+    proc_render_listing = function(...) {
+      n <<- n + 1L
+      list(listing = character(), lst = character(), pages = NULL, groups = NULL, marked = NULL)
+    }
+  )
+  dir <- withr::local_tempdir()
+  withr::local_dir(dir)
+  r <- sas_run(
+    "data a; x = 1; run;
+ods listing close; ods html file='o.html';
+proc means data=a; var x; run;
+ods html close;"
+  )
+  expect_identical(n, 0L)
+  expect_length(sas_ods_listing(r), 0L)
+})
