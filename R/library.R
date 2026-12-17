@@ -642,6 +642,18 @@ lib_read_sas7bdat <- function(f, ref, mem, line, need = NULL, header = FALSE) {
   sel <- if (!is.null(need)) need(tolower(names(d)))
   sel <- if (length(sel)) tolower(names(d)) %in% sel else rep(TRUE, ncol(d))
   part <- !all(sel)
+  vals <- sas7bdat_values(f, names(d), sel)
+  if (!is.null(vals)) {
+    # (the data set attributes haven gives the values, from the same header)
+    at <- attributes(d)
+    at <- at[setdiff(names(at), c("names", "row.names", "class"))]
+    attributes(vals)[names(at)] <- at
+    got <- lib_sas7bdat_finish(d, vals, sel, f, h, ref, mem, line, key, stored = TRUE)
+    if (part) {
+      got$cols <- tolower(names(d)[sel])
+    }
+    return(got)
+  }
   conv <- vapply(d[sel], function(x) inherits(x, c("Date", "POSIXct", "difftime")), NA)
   src <- f
   if (any(conv)) {
@@ -680,9 +692,31 @@ lib_read_sas7bdat <- function(f, ref, mem, line, need = NULL, header = FALSE) {
   got
 }
 
+# The values of the variables `sel` of an uncompressed .sas7bdat file read by
+# the package's own reader (src/sas7bdat_read.cpp), as a data frame in the
+# form lib_value_numbers() gives: stored numbers (no date conversion), special
+# missing values as sas_missing()'s, character values without trailing blanks.
+# NULL when the reader does not handle the file (compressed rows, deleted
+# observations, another layout, a non-ASCII value ...): the caller reads it
+# through haven as before. `options(sasonr.sas7bdat_reader = "haven")` turns
+# the reader off.
+sas7bdat_values <- function(f, vars, sel) {
+  if (!identical(getOption("sasonr.sas7bdat_reader", "sasonr"), "sasonr") || !any(sel)) {
+    return(NULL)
+  }
+  miss <- sas_missing_vec(c(".", "._", paste0(".", LETTERS)))
+  cols <- sas7bdat_read_cpp(path.expand(f), length(vars), which(sel) - 1L, miss)
+  if (is.null(cols)) {
+    return(NULL)
+  }
+  names(cols) <- vars[sel]
+  structure(cols, class = "data.frame", row.names = c(NA_integer_, -length(cols[[1L]])))
+}
+
 # The member read from a .sas7bdat file: `d` the file's attributes (no rows),
-# `vals` the values of the variables `sel`.
-lib_sas7bdat_finish <- function(d, vals, sel, f, h, ref, mem, line, key) {
+# `vals` the values of the variables `sel` (`stored`: already in the form
+# lib_value_numbers() gives).
+lib_sas7bdat_finish <- function(d, vals, sel, f, h, ref, mem, line, key, stored = FALSE) {
   vars <- names(d)
   hm <- lapply(d, function(x) attr(x, "haven_meta", exact = TRUE))
   type <- vapply(d, function(x) if (is.character(x)) "char" else "num", "", USE.NAMES = FALSE)
@@ -708,7 +742,9 @@ lib_sas7bdat_finish <- function(d, vals, sel, f, h, ref, mem, line, key) {
     )
   }
   d <- as.data.frame(vals)
-  d[] <- lapply(seq_along(d), function(j) lib_value_numbers(d[[j]], vars[sel][j], key, line))
+  if (!stored) {
+    d[] <- lapply(seq_along(d), function(j) lib_value_numbers(d[[j]], vars[sel][j], key, line))
+  }
   got <- lib_finish(
     d,
     vars,
