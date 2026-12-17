@@ -283,6 +283,8 @@ public sas_proc_sql
 public sas_sql_options
 public sas_options
 public sas_title
+public sas_footnote
+public sas_libname
 public sas_ods_open
 public sas_ods_close
 public sas_ods_proclabel

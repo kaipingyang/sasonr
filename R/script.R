@@ -996,7 +996,14 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
   }
   out <- script_comments(out, pos, src)
   out <- lapply(out, script_macro_call_lines)
-  structure(out, class = "sasonr_script", mode = mode, inputs = inputs, log = log)
+  structure(
+    out,
+    class = "sasonr_script",
+    mode = mode,
+    inputs = inputs,
+    log = log,
+    gaps = script_gaps(out)
+  )
 }
 
 # The macro calls that generated a node (or are on its lines) as comment lines
@@ -1229,32 +1236,12 @@ script_node <- function(nd, mode, log = "sas") {
   }
   if (identical(nd$type, "global")) {
     st <- script_stmts(stext)
-    key <- if (length(st)) st[[1]]$key else ""
-    if (identical(key, "options")) {
-      lang <- script_call_src(rlang::call2(
-        "sas_options",
-        quote(s),
-        st[[1]]$rest,
-        .sas_src = script_src_log(lines, stext, nd, log)
-      ))
-      text <- script_text_log(lang, lines)
-    } else if (length(st) == 1L && grepl("^title([1-9]|10)?$", key)) {
-      n <- suppressWarnings(as.integer(sub("^title", "", key)))
-      if (is.na(n)) {
-        n <- 1L
-      }
-      lang <- rlang::call2(
-        "sas_title",
-        quote(s),
-        st[[1]]$rest,
-        n = n,
-        .sas_src = script_src_log(lines, stext, nd, log)
-      )
+    # OPTIONS, TITLE, FOOTNOTE, LIBNAME as R arguments (script_global.R)
+    lang <- if (length(st) == 1L) {
+      gs_call(st[[1]], stext, script_src_log(lines, stext, nd, log))
+    }
+    if (!is.null(lang)) {
       lang <- script_call_src(lang)
-      # TITLE (n = 1, the default) is written without `n`
-      if (n == 1L) {
-        lang$n <- NULL
-      }
       text <- script_text_log(lang, lines)
     } else if (!is.null(lang <- script_node_ods(nd, lines, stext, log))) {
       text <- script_text_log(lang, lines)
@@ -1587,7 +1574,9 @@ r_str <- function(x) encodeString(x, quote = "\"")
 #'   comments of the step: `lines` (the R comment lines), `line`, `position`
 #'   (`"leading"` or `"trailing"`) and `place` (`"step"`: above the step verb,
 #'   `"body"`: above the line of the generated code of the statement,
-#'   `"after"`: below the last step)).
+#'   `"after"`: below the last step)). Its attribute `gaps` is the gap table:
+#'   a data frame with a row per step kept as SAS text (`sas_global()`,
+#'   `sas_deferred()`): `kind`, `name` and its first SAS `line`.
 #' @examples
 #' tr <- sas_translate(
 #'   "
@@ -1865,8 +1854,8 @@ script_sql_chunks <- function(text, line) {
 #' * `sas_macro_put()`: in the trace of a run, the log lines a macro invocation
 #'   wrote while it was expanded (outside its steps): %PUT output and the
 #'   MLOGIC, MPRINT and SYMBOLGEN lines.
-#' * `sas_options()`, `sas_title()`, `sas_global()`: global statements
-#'   (`sas_global()` from its source).
+#' * `sas_global()`: a global statement from its source (OPTIONS, TITLE,
+#'   FOOTNOTE and LIBNAME have verbs with R arguments: [sas_options()]).
 #' * `sas_deferred()`: a step kept as its SAS text (source with macro code,
 #'   or a PROC step whose R call the translation does not write), run through
 #'   the macro processor as in a program (a PROC SQL step runs each statement
@@ -1933,9 +1922,6 @@ script_sql_chunks <- function(text, line) {
 #'   variables by their lower-case names and its log messages carry their
 #'   places. Edited, it runs as a function written by hand: display names,
 #'   messages without places, never a re-run from `.sas_src`.
-#' @param options Options of the OPTIONS statement as SAS text.
-#' @param title The text of a TITLE statement (quoted SAS strings).
-#' @param n The title line (`TITLEn`).
 #' @param text The lines a macro invocation wrote with %PUT.
 #' @param line The program line of the macro invocation.
 #' @param outputs The names of the data sets the stopped step leaves in WORK
@@ -2425,22 +2411,6 @@ sas_proc_delete <- function(session, data = NULL, ..., .sas_src = NULL) {
   )
 }
 
-
-#' @rdname sas_step_verbs
-#' @export
-sas_options <- function(session, options, .sas_src = NULL) {
-  script_submit(session, paste0("options ", options, ";"), script_src_line(.sas_src))
-}
-
-#' @rdname sas_step_verbs
-#' @export
-sas_title <- function(session, title = "", n = 1L, .sas_src = NULL) {
-  script_submit(
-    session,
-    paste0("title", if (n != 1L) n, if (nzchar(title)) " ", title, ";"),
-    script_src_line(.sas_src)
-  )
-}
 
 #' @rdname sas_step_verbs
 #' @export

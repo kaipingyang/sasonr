@@ -1,5 +1,25 @@
 # sasonr (development version)
 
+* Breaking: `sas_options()` and `sas_title()` take R arguments instead of
+  SAS text, and the new verbs `sas_footnote()` and `sas_libname()` join
+  them. System options are named by their full lower-case SAS names; an
+  option that is on or off takes `TRUE` or `FALSE`:
+  `sas_options(s, center = FALSE, linesize = 100, missing = "-")`.
+  `sas_title(s, "Demographics", n = 2)` sets a title line,
+  `sas_title(s, n = 3)` clears it, and a named vector justifies the pieces:
+  `sas_footnote(s, c(left = "Program", right = "Page"))`. Macro references in
+  the text are resolved when the call runs; `.resolve = FALSE` keeps the text
+  as written. `sas_libname(s, "sdtm", "path", access = "readonly")` assigns a
+  libref. Translated scripts write these calls; statements with other
+  options stay in `sas_global()`. To migrate, replace
+  `sas_options(s, "nocenter ls=100")` with
+  `sas_options(s, center = FALSE, linesize = 100)` and
+  `sas_title(s, "'T'", n = 2)` with `sas_title(s, "T", n = 2, .resolve = FALSE)`.
+
+* The script of `sas_script()` has the attribute `gaps`, a data frame of the
+  steps it keeps as SAS text (`kind`, `name` and the SAS `line`):
+  `attr(sas_script(sas_translate(code)), "gaps")`.
+
 * Every SAS function `sas_fn_*()` takes the argument `.at`, the source
   position `c(line, column)` of the call, which places its log NOTEs.
   Translated code sets it, so scripts call `sas_fn_hms(h, m, s, .at = ...)`

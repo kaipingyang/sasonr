@@ -147,7 +147,7 @@ test_that("the step verbs chain and return the session", {
     ))
   expect_identical(sas_work(s)$b$x, c(3, 2, 1))
   expect_identical(sas_work(s)$m$xm, 2)
-  s |> sas_options("nonotes") |> sas_title("'T'", n = 2L)
+  s |> sas_options(notes = FALSE) |> sas_title("T", n = 2L, .resolve = FALSE)
   expect_identical(s$titles[2], "T")
   expect_error(
     sas_proc_step(s, sas_proc_sort(data = "a", by = x, frobnicate = TRUE)),
@@ -1011,7 +1011,7 @@ test_that("an ERROR step the script cannot represent fails loud in sas_script()"
 test_that("a step call that fits on the line stays on it; a longer one has an argument per line", {
   txt <- as.character(sas_script(sas_translate(script_prog)))
   expect_true(
-    "s |> sas_options(\"nonotes\", .sas_src = sas_src(2L, r\"(options nonotes;)\"))" %in% txt
+    "s |> sas_options(notes = FALSE, .sas_src = sas_src(2L, r\"(options nonotes;)\"))" %in% txt
   )
   k <- match("  sas_proc_step(", txt)
   expect_identical(txt[k - 1L], "s |>")

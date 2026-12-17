@@ -94,9 +94,9 @@ verb_err_cases <- list(
     \(s) sas_proc_append(s, base = "b", data = "nosuch"),
     "proc append base=b data=nosuch; run;"
   ),
-  options = list(\(s) sas_options(s, "ls=10"), "options ls=10;"),
+  options = list(\(s) sas_options(s, linesize = 10), "options linesize=10;"),
   global = list(\(s) sas_global(s, sas_src(1L, "options ls=10;")), "options ls=10;"),
-  title = list(\(s) sas_title(s, "'abc"), "title 'abc;")
+  title = list(\(s) sas_global(s, sas_src(1L, "title 'abc;")), "title 'abc;")
 )
 
 test_that("every verb reacts to an ERROR as sas_run() does, under both on_error values", {
@@ -128,7 +128,7 @@ test_that("after a compile ERROR the session's later verbs run in syntax-check m
   on.exit(sas_session_close(s), add = TRUE)
   sas_deferred(s, sas_src(1L, "data b; y = x + ; run;"))
   # global statements still run; steps compile but read no observations
-  sas_title(s, "'After'")
+  sas_title(s, "After")
   sas_proc_step(s, sas_proc_sort(data = "a", out = "c", by = x))
   sas_data_step(s, "d", \(work) work$a, .sas_src = sas_src(5L, "data d; set a; run;"))
   expect_true(any(grepl("After", unlist(s$titles), fixed = TRUE)))

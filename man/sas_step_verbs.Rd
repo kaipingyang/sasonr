@@ -3,8 +3,6 @@
 \name{sas_step_verbs}
 \alias{sas_step_verbs}
 \alias{sas_data_step}
-\alias{sas_options}
-\alias{sas_title}
 \alias{sas_global}
 \alias{sas_deferred}
 \alias{sas_step_error}
@@ -23,10 +21,6 @@ sas_data_step(
   end = NULL,
   dow = FALSE
 )
-
-sas_options(session, options, .sas_src = NULL)
-
-sas_title(session, title = "", n = 1L, .sas_src = NULL)
 
 sas_global(session, .sas_src)
 
@@ -88,12 +82,6 @@ variables by their lower-case names and its log messages carry their
 places. Edited, it runs as a function written by hand: display names,
 messages without places, never a re-run from \code{.sas_src}.}
 
-\item{options}{Options of the OPTIONS statement as SAS text.}
-
-\item{title}{The text of a TITLE statement (quoted SAS strings).}
-
-\item{n}{The title line (\code{TITLEn}).}
-
 \item{outputs}{The names of the data sets the stopped step leaves in WORK
 (\code{character()}: none).}
 
@@ -129,8 +117,8 @@ PROC SQL step is \code{sas_proc_step()} with \code{\link[=sas_proc_sql]{sas_proc
 \item \code{sas_macro_put()}: in the trace of a run, the log lines a macro invocation
 wrote while it was expanded (outside its steps): \%PUT output and the
 MLOGIC, MPRINT and SYMBOLGEN lines.
-\item \code{sas_options()}, \code{sas_title()}, \code{sas_global()}: global statements
-(\code{sas_global()} from its source).
+\item \code{sas_global()}: a global statement from its source (OPTIONS, TITLE,
+FOOTNOTE and LIBNAME have verbs with R arguments: \code{\link[=sas_options]{sas_options()}}).
 \item \code{sas_deferred()}: a step kept as its SAS text (source with macro code,
 or a PROC step whose R call the translation does not write), run through
 the macro processor as in a program (a PROC SQL step runs each statement
