@@ -134,6 +134,7 @@ reference:
 - subtitle: Step verbs
   contents:
   - sas_step_verbs
+  - sas_global_verbs
   - sas_proc_verbs
   - sas_data_output
   - sas_attrs

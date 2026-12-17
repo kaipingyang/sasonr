@@ -283,11 +283,14 @@ public sas_proc_sql
 public sas_sql_options
 public sas_options
 public sas_title
+public sas_footnote
+public sas_libname
 public sas_ods_open
 public sas_ods_close
 public sas_ods_proclabel
 public sas_global
 public sas_deferred
+public sas_macro_let
 public sas_step_error
 public sasonr_tidy_log
 internal sas_rt_and_sc

@@ -611,11 +611,9 @@ new_engine <- function(session, level, execute) {
     engine_exec(eng, text, line)
   }
   ses$on_step_options <- function(text, line) engine_step_options(eng, text, line)
-  # the trace (script.R): the program lines where a macro invocation changed
-  # the global symbol table
-  ses$on_global_write <- if (execute) {
-    function() env_append_vec(eng, "macro_global_lines", ses$line %||% NA_integer_)
-  }
+  # the script (script.R): every change of a global macro variable that the
+  # macro processor makes (script_macro_write())
+  ses$on_global_write <- function(name) script_macro_write(eng, ses, name)
   # whether the steps run (%SYSFUNC(EXIST) reads WORK)
   ses$executes <- execute
   # sas_translate(): the macro variables known only at run time (mv_rt_read())
@@ -648,6 +646,37 @@ new_engine <- function(session, level, execute) {
   log_bind_callbacks(eng, rt, ses)
   eng
 }
+
+# The macro processor changed global macro variable `name` (its value now in
+# the global symbol table; none: deleted) while it read program line
+# `ses$line`.  A node of type "macro_set" records the change; the changes of
+# one line in a row share one node.  The script sets the values with
+# sas_macro_let() unless a node that runs the line through the macro
+# processor again makes the change itself (script_macro_sets(), script.R): so every
+# node sees the global macro variables of the run, also after a macro call
+# inside a translated step or open code that shares its line with a step.
+# `rt`: in sas_translate(), a value made from a value known only at run time.
+script_macro_write <- function(eng, ses, name) {
+  line <- as.integer(ses$line %||% NA_integer_)
+  g <- ses$globals
+  value <- if (exists(name, envir = g, inherits = FALSE)) get(name, envir = g, inherits = FALSE)
+  rt <- !is.null(ses$rt_vars) && identical(ses$rt_ctx, "let") && isTRUE(ses$rt_let_hit)
+  n <- length(eng$script)
+  last <- if (n) eng$script[[n]]
+  if (!is.null(last) && identical(last$type, "macro_set") && identical(last$line, line)) {
+    vars <- last$vars
+  } else {
+    vars <- new.env(parent = emptyenv())
+    env_append(
+      eng,
+      "script",
+      list(type = "macro_set", line = line, vars = vars, macro_stack = list())
+    )
+  }
+  assign(name, list(value = value, rt = rt), envir = vars)
+  invisible()
+}
+
 
 engine_exec <- function(eng, text, line) {
   if (!is.null(eng$check)) {

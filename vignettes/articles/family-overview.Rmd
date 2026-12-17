@@ -22,7 +22,7 @@ Each family has a name prefix and its own article.
 | family | prefix or names | what it is |
 |---|---|---|
 | Run and sessions | `sas_run()`, `sas_translate()`, `sas_check()`, `sas_script()`, `sas_session()`, `sas_work()` | entry points and the state of a session |
-| Steps | `sas_data_step()`, `sas_proc_step()`, `sas_options()`, `sas_title()`, `sas_data_output()`, `sas_dataset()` | one call per SAS step or global statement |
+| Steps | `sas_data_step()`, `sas_proc_step()`, `sas_options()`, `sas_title()`, `sas_footnote()`, `sas_libname()`, `sas_data_output()`, `sas_dataset()` | one call per SAS step or global statement |
 | SAS language | `sas_eq()`, `sas_add()`, `sas_true()`, `sas_missing()`, `sas_if_else()`, `sas_select()`, `sas_expr()`, `sas_first()`, `sas_retain()` | SAS operators, values and control flow as R functions |
 | SAS functions | `sas_fn_<name>()` | one R function per SAS function, e.g. `sas_fn_scan()` |
 | Formats | `sas_fn_put*()`, `sas_fn_input*()`, `sas_format_factor()`, `sas_format_labelled()` | formatted values and reading text |

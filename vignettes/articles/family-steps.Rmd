@@ -26,8 +26,10 @@ session, so the calls chain with `|>`.
 | `PROC SORT DATA=a OUT=b; BY DESCENDING x;` | `sas_proc_step(s, sas_proc_sort(data = "a", out = "b", by = desc(x)))` |
 | `PROC MEANS …;` and the other procedures | `sas_proc_step(s, sas_proc_<name>(…))` |
 | `PROC DATASETS`, `PROC APPEND`, `PROC DELETE` | `sas_proc_datasets()`, `sas_proc_append()`, `sas_proc_delete()` |
-| `OPTIONS …;` | `sas_options(s, "…")` |
-| `TITLE2 'T';` | `sas_title(s, "'T'", n = 2L)` |
+| `OPTIONS NOCENTER LS=100;` | `sas_options(s, center = FALSE, linesize = 100)` |
+| `TITLE2 "T";` | `sas_title(s, "T", n = 2)` |
+| `FOOTNOTE J=L "A" J=R "B";` | `sas_footnote(s, c(left = "A", right = "B"))` |
+| `LIBNAME SDTM "path" ACCESS=READONLY;` | `sas_libname(s, "sdtm", "path", access = "readonly")` |
 | `ODS HTML …;` | `sas_ods_open(s, "html", …)`, see [ODS destinations](family-ods.html) |
 | a step kept as SAS text (for example macro code) | `sas_deferred(s, .sas_src = …)` |
 | a step that stops with an ERROR | `sas_step_error(s, outputs = …, .sas_src = …)` |

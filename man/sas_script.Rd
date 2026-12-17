@@ -23,7 +23,9 @@ A \code{sasonr_script}: a list of step nodes, each with \code{verb}, \code{lang}
 comments of the step: \code{lines} (the R comment lines), \code{line}, \code{position}
 (\code{"leading"} or \code{"trailing"}) and \code{place} (\code{"step"}: above the step verb,
 \code{"body"}: above the line of the generated code of the statement,
-\code{"after"}: below the last step)).
+\code{"after"}: below the last step)). Its attribute \code{gaps} is the gap table:
+a data frame with a row per step kept as SAS text (\code{sas_global()},
+\code{sas_deferred()}): \code{kind}, \code{name} and its first SAS \code{line}.
 }
 \description{
 \code{sas_script()} turns the result of \code{\link[=sas_translate]{sas_translate()}} (the translation of
