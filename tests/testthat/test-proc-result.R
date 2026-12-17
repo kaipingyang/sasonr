@@ -2,7 +2,8 @@
 
 test_that("the result object has the fields of spec 12 and validates them", {
   r <- sasonr:::new_sasonr_proc_result()
-  expect_s3_class(r, c("sasonr_proc_result", "list"), exact = TRUE)
+  expect_s3_class(r, c("sasonr_proc_result", "list", "S7_object"), exact = TRUE)
+  expect_true(S7::S7_inherits(r))
   expect_named(
     r,
     c(

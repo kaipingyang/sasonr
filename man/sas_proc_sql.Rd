@@ -33,7 +33,7 @@ A \code{sasonr_proc_result}, the result of the other procedures:\tabular{ll}{
 A view is returned as the table it gives when the statements end; a view
 that cannot be read then (a table it reads was dropped) stops with an
 "unsupported" error. The SELECT reports are listing lines in
-\code{res$listing} (\code{\link[=sas_ods_listing]{sas_ods_listing()}}), not ODS tables: \code{\link[=sas_ods_output]{sas_ods_output()}},
+\code{res$listing} (\code{\link[=sas_ods_listing]{sas_ods_listing()}}), not ODS tables: \code{res@ods},
 \code{as_tibble()} and \code{tidy()} apply to ODS tables only, so for a PROC SQL
 result they stop with an error that points to \code{\link[=sas_ods_listing]{sas_ods_listing()}} and
 \code{res@out}.

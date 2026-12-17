@@ -1,5 +1,5 @@
 # The ODS statements as step verbs (sas_ods_open(), sas_ods_close(),
-# sas_ods_output_to(), sas_ods_proclabel()), ODS RESULTS as a no-op and ODS
+# sas_ods_output(), sas_ods_proclabel()), ODS RESULTS as a no-op and ODS
 # PROCLABEL on the results page.
 
 ov_data <- "
@@ -95,7 +95,7 @@ test_that("the ODS verbs run the statements they stand for", {
   s <- sas_session(work = list(a = data.frame(x = c(2, 1, 3))))
   s |> sas_ods_close("listing")
   s |> sas_ods_open("html", file = f, style = "HTMLBlue")
-  s |> sas_ods_output_to(Summary = "m", Means.Summary = "work.m2")
+  s |> sas_ods_output(Summary = "m", Means.Summary = "work.m2")
   s |> sas_proc_step(sas_proc_means(data = "a", var = x))
   expect_false(file.exists(f))
   s |> sas_ods_close("html")
@@ -125,7 +125,7 @@ test_that("an ODS verb with .sas_src submits that text when it is the same state
     class = "sasonr_error"
   )
   expect_error(
-    s |> sas_ods_output_to(Summary = "m", .sas_src = sas_src(4L, "ods output Summary=n;")),
+    s |> sas_ods_output(Summary = "m", .sas_src = sas_src(4L, "ods output Summary=n;")),
     "not the ODS statement",
     class = "sasonr_error"
   )
@@ -148,10 +148,10 @@ test_that("ODS options the verbs do not take fail loud", {
   expect_error(sas_ods_open(s, "listing", file = "x.lst"), class = "sasonr_unsupported")
   expect_error(sas_ods_open(s, "html", bodytitle = TRUE), class = "sasonr_unsupported")
   expect_error(sas_ods_open(s, "pdf"), class = "rlang_error")
-  expect_error(sas_ods_output_to(s, Summary = "m; data x"), class = "sasonr_unsupported")
-  expect_error(sas_ods_output_to(s, "m"), class = "sasonr_error")
-  expect_error(sas_ods_output_to(s), class = "sasonr_error")
-  expect_error(sas_ods_output_to(s, Summary = "lib.m"), class = "sasonr_unsupported")
+  expect_error(sas_ods_output(s, Summary = "m; data x"), class = "sasonr_unsupported")
+  expect_error(sas_ods_output(s, "m"), class = "sasonr_error")
+  expect_error(sas_ods_output(s), class = "sasonr_error")
+  expect_error(sas_ods_output(s, Summary = "lib.m"), class = "sasonr_unsupported")
   expect_error(sas_ods_proclabel(s, 1), class = "sasonr_error")
 })
 
@@ -184,7 +184,7 @@ test_that("a script writes ODS statements as verbs and runs like the program", {
       fixed = TRUE
     )
     expect_match(one, "sas_ods_proclabel(\"Summary\"", fixed = TRUE)
-    expect_match(one, "sas_ods_output_to(Summary = \"m\"", fixed = TRUE)
+    expect_match(one, "sas_ods_output(Summary = \"m\"", fixed = TRUE)
     expect_match(one, "sas_ods_close(\"_all_\"", fixed = TRUE)
     env <- new.env()
     eval(parse(text = txt[!grepl("^library\\(", txt)]), env)

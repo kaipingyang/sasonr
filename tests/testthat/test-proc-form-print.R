@@ -127,7 +127,7 @@ test_that("the procedure on a data frame: the listing, the table, titles from th
   expect_identical(as.character(sas_ods_listing(res)), r$listing)
   # PROC PRINT has no output tables
   expect_error(tibble::as_tibble(res), class = "sasonr_unsupported")
-  expect_error(sas_ods_output(res), class = "sasonr_unsupported")
+  expect_error(res@ods, class = "sasonr_unsupported")
   expect_error(sasonr:::tidy.sasonr_proc_result(res), class = "sasonr_unsupported")
   expect_match(sas_ods_html(res), "Procedure Print", fixed = TRUE)
   # BY groups: one table each

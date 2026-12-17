@@ -186,7 +186,7 @@ attr(t@out[[1]]$ALT, "label")
 * `t$call`: the call.
 
 PROC TRANSPOSE writes no ODS table and no listing.
-`as_tibble()` and `sas_ods_output()` therefore have no table to give;
+`as_tibble()` and `res@ods` therefore have no table to give;
 `res@out` is the way to the data.
 
 A duplicate ID value in a BY group is an ERROR.

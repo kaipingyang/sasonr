@@ -256,7 +256,6 @@ test_that("sas_ods_listing() takes a session or a result and writes a file", {
   sas_run(paste0(html_prog, "proc means data=a; var x; run;"), session = s)
   expect_identical(sas_ods_listing(s), lines)
   expect_error(sas_ods_listing(list()), class = "sasonr_error")
-  expect_error(sas_ods_output(s), "WORK", class = "sasonr_error")
 })
 
 test_that("values are escaped", {

@@ -93,7 +93,7 @@ out.}
 \item{stackodsoutput}{The ODS OUTPUT Summary data set with one row per
 analysis variable (\code{stackods = TRUE} is the same option). The listing
 and the HTML view do not change; that data set is not supported, so
-\code{\link[=sas_ods_output]{sas_ods_output()}}, \code{as_tibble()} and an \verb{ODS OUTPUT Summary=} request stop
+\code{res@ods}, \code{as_tibble()} and an \verb{ODS OUTPUT Summary=} request stop
 with an "unsupported" error.}
 }
 \value{

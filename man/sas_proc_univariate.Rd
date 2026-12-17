@@ -22,7 +22,7 @@ formats, the TITLE lines above the output of each analysis variable,
 A \code{sasonr_proc_result}, as for \code{\link[=sas_proc_means]{sas_proc_means()}}: printing it
 shows the output; \code{res@out} gives an OUTPUT data set, \code{\link[=sas_ods_listing]{sas_ods_listing()}}
 the listing and \code{\link[=sas_log]{sas_log()}} the messages; \code{res$call} the call. The ODS
-OUTPUT data sets of its tables are not available yet: \code{\link[=sas_ods_output]{sas_ods_output()}}
+OUTPUT data sets of its tables are not available yet: \code{res@ods}
 stops with an "unsupported" error; \code{res$tables} holds the tables as the
 listing shows them.
 }

@@ -1264,7 +1264,7 @@ script_node_ods <- function(nd, lines, stext, log) {
     ods_output = {
       req <- lapply(g$requests, function(r) r$ds)
       names(req) <- vapply(g$requests, function(r) paste(r$object, collapse = "."), "")
-      c(list("sas_ods_output_to", quote(s)), req)
+      c(list("sas_ods_output", quote(s)), req)
     },
     ods_proclabel = list("sas_ods_proclabel", quote(s), g$label),
     NULL

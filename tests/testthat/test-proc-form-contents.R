@@ -188,7 +188,7 @@ test_that("printing a result: the listing and the OUT= data set; no ODS tables",
   expect_output(print(res), "META: 2 obs, 41 vars")
   # the ODS tables of CONTENTS are not built: asking for them fails loud
   expect_error(tibble::as_tibble(res), class = "sasonr_unsupported")
-  expect_error(sas_ods_output(res), class = "sasonr_unsupported")
+  expect_error(res@ods, class = "sasonr_unsupported")
   expect_error(res$html, class = "sasonr_unsupported")
   g <- generics::glance(res)
   expect_identical(g$procedure, "CONTENTS")

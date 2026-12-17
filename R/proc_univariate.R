@@ -813,7 +813,7 @@ sas_univariate_options <- function(noprint = FALSE, pctldef = NULL, vardef = NUL
 #' @return A `sasonr_proc_result`, as for [sas_proc_means()]: printing it
 #'   shows the output; `res@out` gives an OUTPUT data set, [sas_ods_listing()]
 #'   the listing and [sas_log()] the messages; `res$call` the call. The ODS
-#'   OUTPUT data sets of its tables are not available yet: [sas_ods_output()]
+#'   OUTPUT data sets of its tables are not available yet: `res@ods`
 #'   stops with an "unsupported" error; `res$tables` holds the tables as the
 #'   listing shows them.
 #' @examples

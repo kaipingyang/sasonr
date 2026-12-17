@@ -562,7 +562,7 @@ sas_transpose_options <- function(
 #'   label, format and length of each variable as column attributes),
 #'   [sas_log()] the messages (the WARNING of a duplicate ID value with
 #'   `let = TRUE`), `res$call` the call. PROC TRANSPOSE writes no ODS table
-#'   and no listing, so `as_tibble()` and `sas_ods_output()` have no table to
+#'   and no listing, so `as_tibble()` and `res@ods` have no table to
 #'   give; printing the result shows the log and the OUT= data set.
 #' @examples
 #' labs <- data.frame(

@@ -410,7 +410,7 @@ reference:
   contents:
   - sas_ods_listing
   - sas_ods_html
-  - sas_ods_output
+  - sasonr_proc_result
   - sas_ods_verbs
 - title: Log, results and IDE
   desc: The log of a run, the results page, and the IDE integration.

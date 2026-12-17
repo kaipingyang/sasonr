@@ -350,7 +350,7 @@ test_that("the ODS tables of PROC COMPARE have no HTML view: sas_ods_html() fail
   base <- cf_snapshot(cf_session(), "base")
   res <- base |> sas_proc_compare(compare = cf_snapshot(cf_session(), "comp"), id = id)
   expect_error(sas_ods_html(res), class = "sasonr_unsupported")
-  expect_error(sas_ods_html(sas_ods_output(res)), class = "sasonr_unsupported")
+  expect_error(sas_ods_html(res@ods), class = "sasonr_unsupported")
   r <- sas_run(paste0(cf_prog, "proc compare base=base compare=comp; id id; run;"))
   expect_error(sas_ods_html(r), class = "sasonr_unsupported")
   withr::local_options(sasonr.print = "html")
