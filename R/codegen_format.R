@@ -50,6 +50,13 @@ cg_force_break <- function(e) {
 
 # One line of `e`, or NA when it does not fit on one line by construction (braces).
 cg_flat <- function(e) {
+  if (inherits(e, "cg_raw")) {
+    return(NA_character_)
+  }
+  # (a raw string spans lines or is written by cg_format() only)
+  if (is.call(e) && "sas_rt_infile_open" %in% all.names(e) && cg_has_infile_raw(e)) {
+    return(NA_character_)
+  }
   if (inherits(e, "cg_pipe")) {
     parts <- c(cg_flat(e$src), vapply(e$stages, cg_flat, ""))
     if (anyNA(parts)) {
@@ -95,6 +102,10 @@ cg_too_wide <- function(e, limit) {
       for (s in x$stages) {
         walk(s)
       }
+      return()
+    }
+    if (inherits(x, "cg_raw") || cg_infile_raw(x)) {
+      w <<- Inf
       return()
     }
     if (is.call(x)) {
@@ -216,6 +227,9 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
       body <- c(body, if (k == 1L) lines else paste0("  ", lines))
     }
     return(body)
+  }
+  if (inherits(e, "cg_raw")) {
+    return(cg_raw_text(e))
   }
   if (!is.call(e)) {
     # a constant written by a constructor call (a vector, a list): that call,
@@ -343,6 +357,9 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
   }
   args <- as.list(e)[-1]
   nm <- names(args) %||% rep("", length(args))
+  if (cg_infile_raw(e)) {
+    args[[1]] <- structure(args[[1]], class = "cg_raw")
+  }
   if (!length(args)) {
     return(c(head_lines, paste0(head, close)))
   }
@@ -476,6 +493,75 @@ cg_const_texts <- function(args) {
     txt[int] <- ifelse(is.na(x), NA_character_, paste0(x, "L"))
   }
   txt
+}
+
+# Records that a raw string can hold as they are: no control character other
+# than a tab (a newline separates records), and text that reads back the same
+# from a UTF-8 script.
+cg_raw_ok <- function(lines) {
+  !anyNA(lines) &&
+    !any(grepl("[\\x01-\\x08\\x0B-\\x1F\\x7F]", lines, useBytes = TRUE, perl = TRUE)) &&
+    (!any(chr_wide(lines)) ||
+      (isTRUE(l10n_info()[["UTF-8"]]) &&
+        all(validUTF8(lines)) &&
+        all(Encoding(lines) %in% c("unknown", "UTF-8"))))
+}
+
+# Is `e` a call of sas_rt_infile_open() whose records (its first argument, one
+# string) are written as a raw string: several records, or one with a `"` or
+# `\\` (a plain string would escape them)?
+cg_infile_raw <- function(e) {
+  if (!is.call(e) || !identical(e[[1]], as.name("sas_rt_infile_open")) || length(e) < 2L) {
+    return(FALSE)
+  }
+  x <- e[[2]]
+  is.character(x) &&
+    length(x) == 1L &&
+    is.null(attributes(x)) &&
+    !is.na(x) &&
+    grepl("[\n\"\\\\]", x) &&
+    cg_raw_ok(strsplit(x, "\n", fixed = TRUE)[[1L]])
+}
+
+cg_has_infile_raw <- function(e) {
+  if (cg_infile_raw(e)) {
+    return(TRUE)
+  }
+  if (!is.call(e)) {
+    return(FALSE)
+  }
+  xs <- as.list(e)[-1L]
+  for (k in seq_along(xs)) {
+    a <- xs[[k]]
+    if (!missing(a) && is.call(a) && cg_has_infile_raw(a)) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
+# A string of several lines (the DATALINES records, `cg_raw`) as a raw string
+# whose delimiter does not occur in it (r_raw()). Its newlines are written as
+# cg_raw_nl, so that the text stays one line while it is laid out and
+# indented; cg_raw_expand() puts the newlines back in the final text.
+cg_raw_text <- function(x) {
+  r_raw(gsub("\n", cg_raw_nl, as.vector(x), fixed = TRUE))
+}
+
+# A raw string of `x`: `r"(...)"`, with dashes until its end does not occur in `x`.
+r_raw <- function(x) {
+  d <- ""
+  while (grepl(paste0(")", d, "\""), x, fixed = TRUE)) {
+    d <- paste0(d, "-")
+  }
+  paste0("r\"", d, "(", x, ")", d, "\"")
+}
+
+cg_raw_nl <- "\001"
+
+# The text with the newlines of its raw strings back in place.
+cg_raw_expand <- function(x) {
+  if (any(grepl(cg_raw_nl, x, fixed = TRUE))) gsub(cg_raw_nl, "\n", x, fixed = TRUE) else x
 }
 
 cg_is_ns <- function(f) {

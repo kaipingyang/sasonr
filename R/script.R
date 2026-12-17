@@ -981,7 +981,7 @@ script_tr_none <- function(tr) {
   be <- cg_backend()
   for (k in seq_along(disp)) {
     if (!identical(disp[[k]], tr$disp[[k]])) {
-      items[[k]] <- paste(cg_emit(be, disp[[k]]), collapse = "\n")
+      items[[k]] <- cg_raw_expand(paste(cg_emit(be, disp[[k]]), collapse = "\n"))
     }
   }
   tr$disp <- disp
@@ -1403,15 +1403,8 @@ script_stmts <- function(stext) {
   out
 }
 
-# R literals: a string, a raw string for SAS text.
+# R literals: a string; a raw string for SAS text is r_raw() (codegen_format.R).
 r_str <- function(x) encodeString(x, quote = "\"")
-r_raw <- function(x) {
-  d <- ""
-  while (grepl(paste0(")", d, "\""), x, fixed = TRUE)) {
-    d <- paste0(d, "-")
-  }
-  paste0("r\"", d, "(", x, ")", d, "\"")
-}
 
 # ---- rendering ---------------------------------------------------------------
 
