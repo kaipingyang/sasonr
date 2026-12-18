@@ -19,6 +19,10 @@
   the last blank within the first LINESIZE columns (the blank ends the line),
   or at LINESIZE when there is no blank; the next line starts in column 1.
 
+* `%SYSFUNC(EXIST(...))` works: the EXIST registry row now lists the `%SYSFUNC`
+  context (the function already ran there; it looks at the WORK members after
+  the steps before it, `PROC DATASETS` DELETE groups included).
+  `%SYSFUNC(EXIST(..., gen))` still fails loud.
 * A macro-time `%EVAL` / `%IF` error is SAS's ERROR and the program goes on:
   `A character operand was found in the %EVAL function or %IF condition where
   a numeric operand is required. The condition was:` with the condition on its

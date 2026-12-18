@@ -57,7 +57,7 @@
 "DHMS","function","4","4","num num num num","data sysfunc sql where","partial","E0"
 "DIF","function","2","2","? num","data","supported","E0"
 "DIVIDE","function","2","2","num num","data where","supported","E0"
-"EXIST","function","0","3","char char num","data sql","partial","E0"
+"EXIST","function","0","3","char char num","data sysfunc sql","partial","E0"
 "EXP","function","1","1","num","","approximate","E1"
 "FACT","function","1","1","num","data","supported","E0"
 "FIND","function","2","4","char char any any","data sql where","partial","E0"
