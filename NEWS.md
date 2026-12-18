@@ -23,6 +23,11 @@
   context (the function already ran there; it looks at the WORK members after
   the steps before it, `PROC DATASETS` DELETE groups included).
   `%SYSFUNC(EXIST(..., gen))` still fails loud.
+* An empty `%EVAL` expression or `%IF` condition writes SAS's
+  `ERROR: %EVAL function has no expression to evaluate, or %IF statement has no
+  condition.` (a `%SYSEVALF` without an expression:
+  `ERROR: %SYSEVALF function has no expression to evaluate.`); in open code the
+  value is empty, inside a macro the macro stops.
 * `CALL EXECUTE` with a numeric argument converts it with BEST12. (right-aligned
   12 columns; the conversion NOTE gives the place of the argument), and a line
   that CALL EXECUTE generated that is not a DATA or PROC step is SAS's

@@ -394,7 +394,9 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL", ses = NULL, cond = NUL
     l
   }
   if (length(toks) == 0) {
-    bad("Missing expression")
+    # measured (probe14): %eval() and %if %then; the statement goes on with an
+    # empty value, inside a macro the macro stops
+    eval_abort("%EVAL function has no expression to evaluate, or %IF statement has no condition.")
   }
   v <- or_e()
   if (pos <= length(toks)) {
@@ -465,6 +467,10 @@ mac_eval_bool <- function(text, what = "%IF condition", ses = NULL, cond = NULL)
 }
 
 mac_sysevalf <- function(text, conv = NULL, ses = NULL) {
+  if (!nzchar(trimws(mq_unmask(mq_strip(text))))) {
+    # measured (probe15)
+    mac_eval_abort("%SYSEVALF function has no expression to evaluate.")
+  }
   v <- mac_eval(text, float = TRUE, what = "%SYSEVALF", ses = ses)
   if (v$single && is.null(conv) && is.null(mac_dt_literal(trimws(mq_unmask(mq_strip(text)))))) {
     return(mq_unmask(mq_strip(text)))

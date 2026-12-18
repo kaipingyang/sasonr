@@ -706,6 +706,29 @@ test_that("MLOGIC traces %GOTO with its resolved label, %ABORT, and nothing for 
   expect_true("MLOGIC(M3):  %ABORT" %in% l)
 })
 
+test_that("an empty %EVAL expression or %IF condition is SAS's ERROR (probe14, probe15)", {
+  msg <- "ERROR: %EVAL function has no expression to evaluate, or %IF statement has no condition."
+  expect_equal(
+    mlog("%put 1 %eval();\n%put done;", on_error = "sas"),
+    c(msg, "1", "done")
+  )
+  expect_equal(
+    mlog(
+      "%macro m;\n  %if %then %put yes;\n  %put after;\n%mend m;\n%m\n%put done;",
+      on_error = "sas"
+    ),
+    c(msg, "ERROR: The macro M will stop executing.", "done")
+  )
+  expect_equal(
+    mlog("%let a = %eval(); %put a=[&a];", on_error = "sas"),
+    c(msg, "a=[]")
+  )
+  expect_equal(
+    mlog("%let b = %sysevalf(); %put b=[&b];", on_error = "sas"),
+    c("ERROR: %SYSEVALF function has no expression to evaluate.", "b=[]")
+  )
+})
+
 test_that("a macro-time %EVAL / %IF error writes SAS's ERROR and continues", {
   ch <- paste(
     "A character operand was found in the %EVAL function or %IF condition",
