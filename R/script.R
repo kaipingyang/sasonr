@@ -1613,6 +1613,8 @@ script_submit <- function(
   } else {
     "sas"
   }
+  # macro-time ERRORs (mac_eval_catch()): written and continued in "sas" mode
+  session$rt$on_error_mode <- eng$on_error
   eng$status <- "ok"
   eng$override <- override
   eng$override_form <- isTRUE(form)

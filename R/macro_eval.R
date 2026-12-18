@@ -103,14 +103,14 @@ mac_eval_abort <- function(msg, cond = NULL) {
   if (!is.null(cond)) {
     rlang::abort(
       paste0(msg, "\n       ", cond),
-      class = c("sasonr_macro_eval_error", "sasonr_runtime_error"),
+      class = c("sasonr_macro_eval_error", "sasonr_runtime_error", "sasonr_error"),
       msg = msg,
       cond = cond
     )
   }
   rlang::abort(
     msg,
-    class = c("sasonr_macro_eval_error", "sasonr_runtime_error"),
+    class = c("sasonr_macro_eval_error", "sasonr_runtime_error", "sasonr_error"),
     msg = msg,
     cond = NULL
   )
@@ -134,7 +134,9 @@ mac_eval_catch <- function(expr, ses) {
   tryCatch(
     expr,
     sasonr_macro_eval_error = function(e) {
-      if (!identical(rt_diag()$on_error_mode %||% "sas", "sas")) {
+      # only the batch-mode run (on_error = "sas") continues after the ERROR;
+      # every other mode (abort, a translation, a check) re-signals it
+      if (!identical(rt_diag()$on_error_mode, "sas")) {
         rlang::cnd_signal(e)
       }
       mac_eval_error(e, ses)

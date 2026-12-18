@@ -114,10 +114,8 @@ log_program <- function(eng, text) {
   r$source <- list(list(line = 0L, on = !isFALSE(o$source)))
   r$frames <- list()
   eng$program$echo_omit <- NULL
-  # the lines whose echo splits after a column (datasets_modify_split());
-  # split_end: the last column echoed (NULL: the end of the line)
+  # the lines whose echo splits after a column (datasets_modify_split())
   eng$program$split <- integer()
-  eng$program$split_end <- integer()
   invisible()
 }
 
@@ -316,6 +314,11 @@ log_echo_split <- function(eng, line, col) {
 # The echo of program line `line` split at `col` stops after column `end`
 # (log_echo_lines()): the statement on the `!` line ends there (err_emit_error()).
 log_echo_end <- function(eng, line, end) {
+  # (the field is added to the program record only when a line needs it: the
+  # record is part of the log events a stored result compares)
+  if (is.null(eng$program$split_end)) {
+    eng$program$split_end <- integer()
+  }
   eng$program$split_end[as.character(line)] <- vctrs::vec_cast(end, integer())
   invisible()
 }
@@ -866,8 +869,9 @@ log_bind_callbacks <- function(eng, rt, ses) {
   rt$on_error <- function(msg) log_emit(eng, "error", text = paste("ERROR:", msg), src = src())
   rt$on_note <- function(msg) log_emit(eng, "note", text = msg, src = src())
   # on_error of this run: macro-time ERRORs are written and the program goes on
-  # in "sas" mode; in "abort" mode the condition is raised
-  rt$on_error_mode <- eng$on_error %||% "sas"
+  # in "sas" mode; in "abort" mode (and in a translation / a check, where the
+  # engine has no on_error) the condition is raised
+  rt$on_error_mode <- eng$on_error
   ses$on_put <- function(line) {
     # a %PUT line longer than LINESIZE is broken by SAS (log_put_wrap())
     line <- log_put_wrap(line, rt_linesize())
