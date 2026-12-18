@@ -868,6 +868,21 @@ log_bind_callbacks <- function(eng, rt, ses) {
   }
   rt$on_error <- function(msg) log_emit(eng, "error", text = paste("ERROR:", msg), src = src())
   rt$on_note <- function(msg) log_emit(eng, "note", text = msg, src = src())
+  # a macro-time ERROR that stops a DATA step and the macro (data lines the
+  # macro generated; measured: n2a, n2b): the ERROR and the run's status; the
+  # syntax-check mode starts after the stopped step (on_macro_step_syntax_check)
+  rt$on_macro_step_error <- function(msg) {
+    eng$status <- "error"
+    eng$errors <- c(eng$errors, msg)
+    if (is.null(eng$error_line)) {
+      eng$error_line <- eng$src_line %||% NA_integer_
+    }
+    log_emit(eng, "error", text = paste("ERROR:", msg), src = src())
+  }
+  rt$on_macro_step_syntax_check <- function() {
+    eng$sc_pending <- TRUE
+    eng$sc_pending_what <- "macro_error"
+  }
   # on_error of this run: macro-time ERRORs are written and the program goes on
   # in "sas" mode; in "abort" mode (and in a translation / a check, where the
   # engine has no on_error) the condition is raised

@@ -774,3 +774,37 @@ test_that("a macro-time %EVAL / %IF error writes SAS's ERROR and continues", {
     )
   )
 })
+
+test_that("data lines a macro generated stop the DATA step and the macro (n2a, n2b)", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  code <- paste0(
+    "%macro m;\n  data a; input x; datalines;\n1\n2\n;\n  run;\n%mend;\n%m\n",
+    "data b; y = 1; run;"
+  )
+  r <- suppressWarnings(sas_run(code, on_error = "sas"))
+  expect_equal(
+    msgs(r),
+    c(
+      "ERROR: The macro M generated CARDS (data lines) for the DATA step, which could cause incorrect results. The DATA step and the macro",
+      "       will stop executing.",
+      "NOTE: The data set WORK.A has 0 observations and 1 variables.",
+      "ERROR: The macro M will stop executing.",
+      "NOTE: Due to ERROR(s) above, sasonr set option OBS=0, enabling syntax check mode.",
+      "      This prevents execution of subsequent data modification statements.",
+      "NOTE: The data set WORK.B has 0 observations and 1 variables."
+    )
+  )
+  expect_identical(dim(r$work$a), c(0L, 1L))
+  expect_identical(dim(r$work$b), c(0L, 1L))
+  expect_identical(r$status, "error")
+  # the rest of the macro body is skipped; what follows the call runs
+  r2 <- suppressWarnings(sas_run(paste0(
+    "%macro m;\n  data a; input x; datalines;\n1\n;\n  run;\n  %put after the step;\n",
+    "  data c; z = 1; run;\n%mend;\n%m\n%put after the call;\ndata b; y = 1; run;"
+  ), on_error = "sas"))
+  m2 <- msgs(r2)
+  expect_true("after the call" %in% m2)
+  expect_false("after the step" %in% m2)
+  expect_identical(dim(r2$work$b), c(0L, 1L))
+  expect_false("c" %in% names(r2$work))
+})

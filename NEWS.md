@@ -23,6 +23,11 @@
   context (the function already ran there; it looks at the WORK members after
   the steps before it, `PROC DATASETS` DELETE groups included).
   `%SYSFUNC(EXIST(..., gen))` still fails loud.
+* Data lines that a macro generates stop the DATA step and the macro the way SAS
+  stops them: the ERROR, the data set the stopped step leaves (0 observations,
+  the variables compiled so far), `ERROR: The macro NAME will stop executing.`,
+  the rest of the macro body skipped and syntax-check mode from the next step
+  on (n2a, n2b).
 * An unresolved macro call at the start of a DATA step statement writes the
   macro processor's WARNING and then `ERROR 180-322: Statement is not valid or
   it is used out of proper order.` at the `%` (the step stops and leaves its
