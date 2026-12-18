@@ -96,6 +96,26 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
     by = ,
     "while" = ,
     until = abort_syntax(paste0("%", toupper(nm), " outside a %DO statement"), line),
+    sysmacdelete = {
+      r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
+      mp_expect_semi(src, "%SYSMACDELETE")
+      w <- trimws(mq_unmask(r$text))
+      if (grepl("/", w, fixed = TRUE)) {
+        abort_unsupported("%SYSMACDELETE options", line)
+      }
+      if (!nzchar(w)) {
+        abort_syntax("%SYSMACDELETE requires a macro name", line)
+      }
+      if (exists(tolower(w), envir = ses$macros, inherits = FALSE)) {
+        rm(list = tolower(w), envir = ses$macros)
+      } else {
+        mac_warn(paste0(
+          "Attempt to delete macro definition for ",
+          toupper(w),
+          " failed.  Macro definition not found."
+        ))
+      }
+    },
     {
       if (nm %in% mac_reserved_unsupported) {
         abort_unsupported(paste0("macro statement %", toupper(nm)), line)
@@ -183,11 +203,6 @@ mac_mlogic_stmt <- function(ses, seq0, msg, line) {
 
 mp_put_stmt <- function(src, ses) {
   line <- src_line(src)
-  k <- src_skip_ws(src)
-  w <- tolower(src_word(src, k))
-  if (src_at(src, k) == 95L && w %in% c("_user_", "_all_", "_global_", "_local_", "_automatic_")) {
-    abort_unsupported(paste0("%PUT ", toupper(w)), line)
-  }
   a <- src$i
   seq0 <- ses$call_seq
   r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE), put_eq = TRUE)
@@ -197,12 +212,65 @@ mp_put_stmt <- function(src, ses) {
   txt <- chartr("\n\t", "  ", txt)
   txt <- sub("^ +", "", txt)
   txt <- chr_rtrim(txt)
+  # %PUT _USER_ / _LOCAL_ / _GLOBAL_ / _AUTOMATIC_ / _ALL_: one line per
+  # macro variable (mac_put_list()); the MLOGIC line is the statement as
+  # written, e.g. "%PUT _local_"
+  w <- tolower(txt)
+  if (w %in% c("_user_", "_local_", "_global_", "_automatic_", "_all_")) {
+    mac_mlogic_stmt(ses, seq0, paste("%PUT", raw), line)
+    lines <- mac_put_list(ses, w)
+    if (length(lines)) {
+      mac_put(ses, lines)
+    }
+    return(invisible())
+  }
   # what a %PUT with empty text writes is not implemented yet
   if (!nzchar(txt)) {
     abort_unsupported("%PUT with no text", line)
   }
   mac_mlogic_stmt(ses, seq0, paste("%PUT", raw), line)
   mac_put(ses, txt)
+}
+
+# The lines of %PUT _USER_ / _LOCAL_ / _GLOBAL_ / _AUTOMATIC_ / _ALL_: one
+# line per macro variable, "<scope> <NAME> <value>".  Scope is GLOBAL, the
+# (upper-case) name of the macro a local variable belongs to, or AUTOMATIC.
+# Local tables come from the innermost macro out, the global table next, the
+# automatic variables last; each group is sorted by name.  %PUT prints the
+# values with the macro quoting removed (SAS shows its internal quoting
+# bytes there; sasonr's masking code points are not text).
+mac_put_list <- function(ses, what) {
+  want <- c(
+    "_user_" = "lg",
+    "_local_" = "l",
+    "_global_" = "g",
+    "_automatic_" = "a",
+    "_all_" = "lga"
+  )[[what]]
+  out <- character()
+  add <- function(scope, names, env) {
+    for (nm in names) {
+      out <<- c(
+        out,
+        paste(scope, toupper(nm), mq_unmask(as.character(get(nm, envir = env, inherits = FALSE))))
+      )
+    }
+  }
+  if (grepl("l", want)) {
+    for (k in rev(seq_along(ses$frames))) {
+      fr <- ses$frames[[k]]
+      add(toupper(fr$name), ls(fr$vars, all.names = TRUE), fr$vars)
+    }
+  }
+  auto <- c(mac_auto_rw, mac_auto_ro)
+  gnames <- setdiff(ls(ses$globals, all.names = TRUE), auto)
+  if (grepl("g", want)) {
+    add("GLOBAL", gnames, ses$globals)
+  }
+  if (grepl("a", want)) {
+    add("AUTOMATIC", sort(intersect(auto, ls(ses$globals, all.names = TRUE))), ses$globals)
+  }
+  out
 }
 
 mp_scope_stmt <- function(nm, src, ses) {
@@ -1045,7 +1113,9 @@ mac_autocall_builtin <- c(
   "lowcase",
   "qlowcase",
   "cmpres",
-  "datatyp"
+  "qcmpres",
+  "datatyp",
+  "verify"
 )
 
 mac_autocall_check <- function(ses, nm, line) {

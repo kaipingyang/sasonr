@@ -1,4 +1,25 @@
-# sasonr 0.1.2
+# sasonr (development version)
+
+## sasonr 0.1.2.9000
+
+* New macro functions and statements: `%VERIFY` (autocall macro; the position of the first character of
+  the source that is not in the excerpt, 0 when all are there), `%QCMPRES`,
+  `%SYSGET` (a host environment variable; a warning when it is not defined),
+  `%SYSMEXECDEPTH` and `%SYSMEXECNAME` (the macro call depth, 0 in open
+  code; the name of the macro at a level, `OPEN CODE` for level 0), and the
+  macro statement `%SYSMACDELETE`.
+
+* `%PUT _USER_`, `%PUT _LOCAL_`, `%PUT _GLOBAL_`, `%PUT _AUTOMATIC_` and
+  `%PUT _ALL_` list the macro variables, one per line, `<scope> <NAME>
+  <value>`: local tables from the innermost macro out, then the global
+  table, then the automatic variables, each sorted by name. `%PUT` prints a
+  value with its macro quoting removed.
+
+* A `%PUT` line longer than LINESIZE is broken the way SAS breaks it: after
+  the last blank within the first LINESIZE columns (the blank ends the line),
+  or at LINESIZE when there is no blank; the next line starts in column 1.
+
+## sasonr 0.1.2
 
 * The site has a new menu, "Function families": an overview of how the
   exported functions are organised, and one article each for running and

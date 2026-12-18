@@ -857,6 +857,8 @@ log_bind_callbacks <- function(eng, rt, ses) {
   rt$on_error <- function(msg) log_emit(eng, "error", text = paste("ERROR:", msg), src = src())
   rt$on_note <- function(msg) log_emit(eng, "note", text = msg, src = src())
   ses$on_put <- function(line) {
+    # a %PUT line longer than LINESIZE is broken by SAS (log_put_wrap())
+    line <- log_put_wrap(line, rt_linesize())
     log_emit(eng, "put", text = line, src = src())
     script_record_put(eng, ses, line, src())
   }
@@ -881,6 +883,29 @@ log_bind_callbacks <- function(eng, rt, ses) {
     }
   }
   invisible()
+}
+
+# A %PUT line longer than LINESIZE `ls` broken the way SAS breaks it: the
+# line ends after the last blank within its first `ls` columns (the blank
+# stays at the end of the line), or at column `ls` when it holds no blank; the
+# next line starts in column 1 (measured: t07_mlogic_long, the %PUT _LOCAL_
+# listing and a 100-character word at LINESIZE=80).
+log_put_wrap <- function(text, ls = 132L) {
+  if (!length(text) || !is.numeric(ls) || length(ls) != 1L || is.na(ls) || ls < 1L) {
+    return(text)
+  }
+  out <- character()
+  for (x in text) {
+    cp <- utf8ToInt(x)
+    while (length(cp) > ls) {
+      w <- which(cp[seq_len(ls)] == 32L)
+      k <- if (length(w)) max(w) else ls
+      out <- c(out, intToUtf8(cp[seq_len(k)]))
+      cp <- cp[-seq_len(k)]
+    }
+    out <- c(out, intToUtf8(cp))
+  }
+  out
 }
 
 # A macro trace line (MLOGIC, SYMBOLGEN) broken at blanks into lines of at

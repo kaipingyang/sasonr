@@ -181,7 +181,6 @@ test_that("unresolved references warn and stay as text; unsupported features fai
   expect_warning(r <- sas_run("%put A=&nope;"), class = "sasonr_macro_warning")
   expect_equal(msgs(r), "A=&nope")
   expect_error(sas_run("%include 'x.sas';"), class = "sasonr_unsupported")
-  expect_error(sas_run("%put _user_;"), class = "sasonr_unsupported")
   expect_error(sas_run("%undefined_macro"), class = "sasonr_unsupported")
   expect_error(sas_run("%macro m / store; %mend;"), class = "sasonr_unsupported")
 })
@@ -496,4 +495,118 @@ test_that("the code sink scans statements, quotes and comments of long text", {
   r <- sasonr::sas_run(code)
   expect_identical(r$work$a$x60, "a;60b'60")
   expect_identical(ncol(r$work$a), 60L)
+})
+
+test_that("%PUT _USER_, _LOCAL_, _GLOBAL_, _AUTOMATIC_ and _ALL_ list the symbol tables", {
+  code <- paste(
+    "%let g1=one;",
+    "%let g2=two;",
+    "%macro showit;",
+    "  %local l1 l2;",
+    "  %let l1=alpha;",
+    "  %let l2=beta;",
+    "  %put _user_;",
+    "  %put _local_;",
+    "  %put _global_;",
+    "%mend;",
+    "%showit",
+    "%put _user_;",
+    "%put _local_;",
+    sep = "\n"
+  )
+  expect_equal(
+    mlog(code),
+    c(
+      "SHOWIT L1 alpha", "SHOWIT L2 beta",
+      "GLOBAL G1 one", "GLOBAL G2 two",
+      "SHOWIT L1 alpha", "SHOWIT L2 beta",
+      "GLOBAL G1 one", "GLOBAL G2 two",
+      "GLOBAL G1 one", "GLOBAL G2 two"
+    )
+  )
+  # local tables from the innermost macro out, each sorted by name
+  expect_equal(
+    mlog("%macro i; %local v; %let v=1; %put _user_; %mend;\n%macro o; %local w; %let w=2; %i %mend;\n%o"),
+    c("I V 1", "O W 2")
+  )
+  expect_equal(mlog("%let zz=1; %let aa=2; %put _global_;"), c("GLOBAL AA 2", "GLOBAL ZZ 1"))
+  expect_identical(mlog("%put _local_;"), character())
+  a <- mlog("%let g=1; %put _all_;")
+  expect_identical(a[1:2], c("GLOBAL G 1", "AUTOMATIC SYSCC 0"))
+  a <- mlog("%put _automatic_;")
+  expect_true(all(startsWith(a, "AUTOMATIC ")))
+  expect_identical(a, sort(a))
+})
+
+test_that("%VERIFY, %QCMPRES and %SYSGET", {
+  expect_equal(
+    mlog("%put %verify(abc, abcd) %verify(abc, ab) %verify(a b, ab) %verify(a b, a b) %verify(abc, ABC) %verify(ab, abc) %verify(a1b2, ab);"),
+    "0 3 2 0 1 0 2"
+  )
+  # an empty argument is the autocall macro's ERROR: an empty value
+  expect_error(sas_run("%put %verify(abc, );"), class = "sasonr_runtime_error")
+  expect_equal(mlog("%let a=  x   y  ; %put [%cmpres(&a)] [%qcmpres(&a)];"), "[x y] [x y]")
+  # %QCMPRES keeps the collapsed text masked, %CMPRES does not
+  r <- sas_run("%let a=%cmpres(  x   y  ); %let b=%qcmpres(  x   y  );")
+  expect_identical(r$macro_vars$a, "x y")
+  expect_false(identical(r$macro_vars$b, "x y"))
+  expect_identical(sasonr:::mq_unmask(r$macro_vars$b), "x y")
+  withr::local_envvar(SASONR_TEST_VAR = "a b")
+  expect_equal(mlog("%put [%sysget(SASONR_TEST_VAR)];"), "[a b]")
+  expect_warning(
+    sas_run("%put [%sysget(SASONR_TEST_VAR_NOPE)];"),
+    class = "sasonr_macro_warning",
+    regexp = "not defined as a system variable"
+  )
+})
+
+test_that("%SYSMEXECDEPTH and %SYSMEXECNAME", {
+  code <- paste(
+    "%put D0=%sysmexecdepth;",
+    "%macro inner;",
+    "  %put D=%sysmexecdepth N1=%sysmexecname(1) N2=%sysmexecname(2);",
+    "%mend;",
+    "%macro outer;",
+    "  %put D=%sysmexecdepth N0=%sysmexecname(0);",
+    "  %inner",
+    "%mend;",
+    "%outer",
+    sep = "\n"
+  )
+  expect_equal(mlog(code), c("D0=0", "D=1 N0=OPEN CODE", "D=2 N1=OUTER N2=INNER"))
+  expect_warning(
+    sas_run("%macro m; %put [%sysmexecname(2)]; %mend; %m"),
+    class = "sasonr_macro_warning",
+    regexp = "Argument 1 to %SYSMEXECNAME function is out of range"
+  )
+})
+
+test_that("%SYSMACDELETE removes a macro definition", {
+  expect_equal(
+    mlog("%macro zz; %mend;\n%put %sysmacexist(zz);\n%sysmacdelete zz;\n%put %sysmacexist(zz);"),
+    c("1", "0")
+  )
+  expect_warning(
+    sas_run("%sysmacdelete nosuchmacro;"),
+    class = "sasonr_macro_warning",
+    regexp = "Attempt to delete macro definition for NOSUCHMACRO failed"
+  )
+})
+
+test_that("a %PUT line longer than LINESIZE is wrapped at the last blank", {
+  long <- paste(rep(c("111", "222", "333", "444", "555", "666", "777", "888", "999", "000"), 3), collapse = " ")
+  r <- sas_run(paste0("options linesize=80;\n%put ", long, " 111;"))
+  expect_identical(
+    as.character(sas_log(r, echo = FALSE)),
+    c(
+      "111 222 333 444 555 666 777 888 999 000 111 222 333 444 555 666 777 888 999 000 ",
+      "111 222 333 444 555 666 777 888 999 000 111"
+    )
+  )
+  # a word longer than the line is cut at LINESIZE
+  r <- sas_run(paste0("options linesize=80;\n%put ", strrep("a", 100), ";"))
+  expect_identical(
+    as.character(sas_log(r, echo = FALSE)),
+    c(strrep("a", 80), strrep("a", 20))
+  )
 })

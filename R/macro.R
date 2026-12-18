@@ -30,14 +30,8 @@ mac_reserved_unsupported <- c(
   "copy",
   "sysrput",
   "syslput",
-  "sysget",
   "sysprod",
-  "sysmacdelete",
-  "verify",
   "compstor",
-  "qcmpres",
-  "sysmexecdepth",
-  "sysmexecname",
   "symdel_all",
   "qsysfunc_"
 )
@@ -46,8 +40,9 @@ mac_reserved_unsupported <- c(
 mac_builtin_functions <- c(
   "eval", "sysevalf", "str", "nrstr", "quote", "nrquote", "bquote", "nrbquote", "superq", "unquote",
   "upcase", "qupcase", "lowcase", "qlowcase", "scan", "qscan", "substr", "qsubstr", "index",
-  "length", "sysfunc", "qsysfunc", "left", "qleft", "trim", "qtrim", "cmpres", "symexist",
-  "symglobl", "symlocal", "datatyp", "sysmacexist"
+  "length", "sysfunc", "qsysfunc", "left", "qleft", "trim", "qtrim", "cmpres", "qcmpres",
+  "symexist", "symglobl", "symlocal", "datatyp", "sysmacexist", "verify", "sysget",
+  "sysmexecdepth", "sysmexecname"
 )
 
 # Session ------------------------------------------------------------------

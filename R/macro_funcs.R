@@ -139,7 +139,8 @@ mp_function <- function(nm, src, ses, mode) {
     qleft = requote(sub("^[ \t\n]+", "", mq_unmask(mp_paren_text(src, ses, nm)))),
     trim = ,
     qtrim = requote(sub("[ \t\n]+$", "", mq_unmask(mp_paren_text(src, ses, nm)))),
-    cmpres = trimws(gsub("[ \t\n]+", " ", mq_unmask(mp_paren_text(src, ses, nm)))),
+    cmpres = ,
+    qcmpres = requote(trimws(gsub("[ \t\n]+", " ", mq_unmask(mp_paren_text(src, ses, nm))))),
     length = as.character(nchar(mq_unmask(mp_paren_text(src, ses, nm)))),
     index = {
       a <- mq_unmask(mp_args(src, ses, nm, 2, 2))
@@ -213,6 +214,40 @@ mp_function <- function(nm, src, ses, mode) {
     },
     sysfunc = ,
     qsysfunc = requote(mac_sysfunc(mp_paren_text(src, ses, nm), line, ses)),
+    verify = {
+      a <- mp_args(src, ses, nm, 2, 2)
+      s <- mq_unmask(a[1L])
+      e <- mq_unmask(a[2L])
+      # the autocall macro's own test: an empty argument is an ERROR and the
+      # value is empty
+      if (!nzchar(s) || !nzchar(e)) {
+        abort_runtime("ARGUMENT TO VERIFY FUNCTION MISSING.", line)
+      }
+      hit <- which(!(utf8ToInt(s) %in% utf8ToInt(e)))
+      if (length(hit)) as.character(hit[1L]) else "0"
+    },
+    sysget = {
+      v <- Sys.getenv(trimws(mq_unmask(mp_paren_text(src, ses, nm))), unset = NA_character_)
+      if (is.na(v)) {
+        mac_warn("The argument to macro function %SYSGET is not defined as a system variable.")
+        v <- ""
+      }
+      v
+    },
+    sysmexecdepth = as.character(length(ses$frames)),
+    sysmexecname = {
+      a <- mp_args(src, ses, nm, 1, 1)
+      n <- mac_eval_int(a[1L], "%SYSMEXECNAME", ses)
+      d <- length(ses$frames)
+      if (is.na(n) || n < 0 || n > d) {
+        mac_warn("Argument 1 to %SYSMEXECNAME function is out of range.")
+        ""
+      } else if (n == 0) {
+        "OPEN CODE"
+      } else {
+        toupper(ses$frames[[n]]$name)
+      }
+    },
     abort_unsupported(paste0("macro function %", toupper(nm)), line)
   )
 }
