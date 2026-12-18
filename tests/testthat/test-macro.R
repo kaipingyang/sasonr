@@ -181,7 +181,13 @@ test_that("unresolved references warn and stay as text; unsupported features fai
   expect_warning(r <- sas_run("%put A=&nope;"), class = "sasonr_macro_warning")
   expect_equal(msgs(r), "A=&nope")
   expect_error(sas_run("%include 'x.sas';"), class = "sasonr_unsupported")
-  expect_error(sas_run("%undefined_macro"), class = "sasonr_unsupported")
+  # an unresolved macro at the start of an open-code statement: the WARNING,
+  # then the text goes to the compiler (ERROR 180-322; measured: oc05)
+  expect_warning(
+    r <- sas_run("%undefined_macro", on_error = "sas"),
+    class = "sasonr_macro_warning"
+  )
+  expect_true(any(grepl("^ERROR 180-322:", msgs(r))))
   expect_error(sas_run("%macro m / store; %mend;"), class = "sasonr_unsupported")
 })
 

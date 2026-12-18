@@ -23,6 +23,13 @@
   context (the function already ran there; it looks at the WORK members after
   the steps before it, `PROC DATASETS` DELETE groups included).
   `%SYSFUNC(EXIST(..., gen))` still fails loud.
+* An unresolved macro call at the start of an open-code statement is SAS's
+  WARNING and the text goes to the compiler (ERROR 180-322), also when the call
+  is not followed by `;` or arguments; a second 180-322 in the same open code
+  is handled, and a PROC step after such an ERROR runs (when it stops with an
+  ERROR the syntax-check NOTE follows the stopped NOTE).  A 180-322 of a
+  statement that starts inside its program line echoes the text before the
+  statement and then the statement on a `!` line with its marker (oc05).
 * A macro-time `%EVAL` / `%IF` error is SAS's ERROR and the program goes on:
   `A character operand was found in the %EVAL function or %IF condition where
   a numeric operand is required. The condition was:` with the condition on its

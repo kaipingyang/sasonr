@@ -185,12 +185,12 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
       } else if (
         isTRUE(sink$compiler) &&
           !isTRUE(sink$step) &&
-          isTRUE(sink$at_stmt_start()) &&
-          src_at(src, src_skip_ws(src)) %in% c(59L, 40L)
+          isTRUE(sink$at_stmt_start())
       ) {
-        # in open code, at the start of a statement that ends with `;` (also
-        # after arguments): the WARNING, then the text goes on unchanged to
-        # the compiler, which finds no statement there
+        # in open code, at the start of a statement: the WARNING, then the
+        # text goes on unchanged to the compiler, which finds no statement
+        # there (whatever follows the invocation: `;`, arguments, or more
+        # program text; measured: oc05)
         mac_warn(
           paste0("Apparent invocation of macro ", toupper(nm), " not resolved."),
           before_line = TRUE

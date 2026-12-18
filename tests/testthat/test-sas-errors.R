@@ -76,7 +76,12 @@ test_that("macro-time errors fail loud instead of escaping as R errors", {
     sas_run("%let a = %eval(9999999999 * 9999999999);", on_error = "sas"),
     class = "sasonr_unsupported"
   )
-  expect_error(sas_run("%let a = %eval(1 +);", on_error = "sas"), class = "sasonr_unsupported")
+  # %eval(1 +): the character-operand ERROR (measured: probe13) and the
+  # statement goes on with an empty value
+  r <- sas_run("%let a = %eval(1 +); %put a=[&a];", on_error = "sas")
+  m <- msgs(r)
+  expect_true(any(grepl("^ERROR: A character operand was found in the %EVAL", m)))
+  expect_true("a=[]" %in% m)
 })
 
 test_that("hexadecimal numeric constants", {

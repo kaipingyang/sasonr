@@ -114,8 +114,10 @@ log_program <- function(eng, text) {
   r$source <- list(list(line = 0L, on = !isFALSE(o$source)))
   r$frames <- list()
   eng$program$echo_omit <- NULL
-  # the lines whose echo splits after a column (datasets_modify_split())
+  # the lines whose echo splits after a column (datasets_modify_split());
+  # split_end: the last column echoed (NULL: the end of the line)
   eng$program$split <- integer()
+  eng$program$split_end <- integer()
   invisible()
 }
 
@@ -308,6 +310,13 @@ log_echo_omit <- function(eng, reason) {
 # (datasets_modify_split(), log_echo_lines()).
 log_echo_split <- function(eng, line, col) {
   eng$program$split[as.character(line)] <- vctrs::vec_cast(col, integer())
+  invisible()
+}
+
+# The echo of program line `line` split at `col` stops after column `end`
+# (log_echo_lines()): the statement on the `!` line ends there (err_emit_error()).
+log_echo_end <- function(eng, line, end) {
+  eng$program$split_end[as.character(line)] <- vctrs::vec_cast(end, integer())
   invisible()
 }
 

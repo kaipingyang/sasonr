@@ -857,7 +857,7 @@ engine_global_error <- function(eng, e) {
       !isTRUE(e$open_code) ||
       isTRUE(eng$sql_open) ||
       isTRUE(eng$syntax_check) ||
-      isTRUE(eng$sc_pending) ||
+      (isTRUE(eng$sc_pending) && !identical(e$what, "unknown_stmt")) ||
       (nosc && !identical(e$what, "unknown_stmt"))
   ) {
     abort_unsupported(
@@ -1015,7 +1015,7 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
   }
   # one NOTE per step, also when the step has several ERRORs
   if (
-    isTRUE(rec$syntax_check) &&
+    (isTRUE(rec$syntax_check) || isTRUE(eng$proc_sc_pending)) &&
       !isTRUE(eng$syntax_check) &&
       !isTRUE(eng$session$options$nosyntaxcheck)
   ) {
@@ -1023,6 +1023,9 @@ engine_step_error <- function(eng, e, text, sql = FALSE) {
       log_emit(eng, id = "step.syntax_check")
     }
     eng$syntax_check <- TRUE
+  }
+  if (isTRUE(eng$proc_sc_pending)) {
+    eng$proc_sc_pending <- FALSE
   }
   # the script runs the step again from its source (sas_step_error())
   err_step_stopped(eng, text, names(rec$outputs) %||% character())
@@ -1188,7 +1191,70 @@ err_emit_error <- function(eng, e) {
     length(line) == 1L &&
     !is.na(line) &&
     !isTRUE(e$sas_step_end)
+  # An ERROR of open-code text whose statement does not start its program
+  # line reports its column in the statement text (the chunk); the program
+  # column of each character is in the chunk's provenance (spec 09 contract 2):
+  # a chunk `y=2;` at line 3, column 9 has prov$col = 9, 10, 11, 12.
+  if (
+    identical(e$what, "unknown_stmt") &&
+      length(e$sas_col) == 1L &&
+      !is.na(e$sas_col) &&
+      !is.null(eng$chunk_prov) &&
+      !is.null(eng$chunk_text)
+  ) {
+    cl <- strsplit(eng$chunk_text, "\n", fixed = TRUE)[[1]]
+    k <- line - (eng$chunk_line %||% 1L) + 1L
+    if (k >= 1L && k <= length(cl)) {
+      ii <- sum(nchar(cl[seq_len(k - 1L)]) + 1L) + e$sas_col
+      pc <- eng$chunk_prov$col
+      if (ii >= 1L && ii <= length(pc) && !is.na(pc[ii])) {
+        e$sas_col <- pc[ii]
+      }
+    }
+  }
   at <- if (exact && length(e$sas_col) == 1L && !is.na(e$sas_col)) c(line, e$sas_col)
+  # An ERROR 180-322 of a statement that starts in the middle of its program
+  # line (measured: oc05, `data b; y=2; run;` -> `y=2;`): the echo of the line
+  # stops before the statement, then a blank, then the statement on a `!` line
+  # with the marker (the rest of the line is not shown).  The line's echo is
+  # split before the statement (log_echo_lines()); the `!` line and the markers
+  # are a marker item of their own (a gen_echo put event).
+  if (
+    identical(e$what, "unknown_stmt") &&
+      isTRUE(exact) &&
+      !is.null(at) &&
+      at[2] > 1L &&
+      !is.null(eng$chunk_text) &&
+      !grepl("\n", eng$chunk_text, fixed = TRUE)
+  ) {
+    txt_line <- eng$program$lines[line] %||% ""
+    if (length(txt_line) == 1L && !is.na(txt_line) && nchar(txt_line) >= at[2]) {
+      stmt <- sub("[[:space:]]+$", "", eng$chunk_text)
+      code <- regmatches(
+        err_message_lines(e)[1],
+        regexec("^ERROR ([0-9]+)-[0-9]+:", err_message_lines(e)[1])
+      )[[1]]
+      code <- if (length(code) == 2L) code[2] else ""
+      pos <- strrep(" ", 11L + at[2] - 1L)
+      log_echo_split(eng, line, at[2] - 1L)
+      log_echo_end(eng, line, at[2] - 1L)
+      log_emit(
+        eng,
+        "put",
+        text = c(
+          paste0(formatC(line, width = -9), "! ", strrep(" ", at[2] - 1L), stmt),
+          paste0(pos, strrep("_", max(1L, nchar(e$sas_token %||% "")))),
+          paste0(pos, code),
+          ""
+        ),
+        phase = "compile",
+        src = line,
+        split = FALSE,
+        gen_echo = TRUE
+      )
+      at <- NULL
+    }
+  }
   # an ERROR at an unresolved macro variable reference: the reference stands
   # in the program line as written, the marker goes under it there
   unres <- e$sas_unresolved_ref

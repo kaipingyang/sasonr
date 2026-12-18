@@ -798,6 +798,12 @@ engine_exec_steps <- function(eng, text, line) {
   }
   for (k in seq_along(prog$steps)) {
     step <- prog$steps[[k]]
+    if (isTRUE(eng$proc_sc_pending)) {
+      abort_unsupported(
+        "a PROC step that runs on after an ERROR in a global statement (not supported)",
+        eng$proc_sc_line %||% step$line
+      )
+    }
     eng$step_undo <- NULL
     rt$file_pending <- NULL
     # options(sasonr.timing = TRUE): a row of the timing table per step
@@ -881,7 +887,8 @@ engine_exec_steps <- function(eng, text, line) {
           step$line
         )
       }
-      if (step$type != "data") {
+      proc_sc <- step$type == "proc" && !identical(exc, "exception")
+      if (step$type != "data" && !proc_sc) {
         abort_unsupported(
           paste0(
             "a PROC step after ",
@@ -895,21 +902,31 @@ engine_exec_steps <- function(eng, text, line) {
           step$line
         )
       }
-      if (identical(exc, "exception") && (isTRUE(step$null) || !length(step$outputs))) {
-        abort_unsupported(
-          "a DATA _NULL_ step after a DATA step that ended with an exception (supported: a DATA step that creates a data set)",
-          step$line
-        )
-      }
-      eng$sc_pending <- FALSE
-      if (!isTRUE(eng$session$options$nosyntaxcheck)) {
-        # the NOTE is the first thing the step writes: after its lines
-        # (left out under NONOTES)
-        log_boundary(eng)
-        if (isTRUE(eng$session$options$notes)) {
-          log_emit(eng, id = "step.syntax_check")
+      if (proc_sc) {
+        # a PROC step after an ERROR in a global statement (measured: oc05):
+        # the step runs; when it stops with an ERROR, engine_step_error() writes
+        # the syntax-check NOTE after the stopped NOTE.  A PROC step that runs
+        # on is not implemented (the flag stays set; the loop top stops).
+        eng$sc_pending <- FALSE
+        eng$proc_sc_pending <- TRUE
+        eng$proc_sc_line <- step$line
+      } else {
+        if (identical(exc, "exception") && (isTRUE(step$null) || !length(step$outputs))) {
+          abort_unsupported(
+            "a DATA _NULL_ step after a DATA step that ended with an exception (supported: a DATA step that creates a data set)",
+            step$line
+          )
         }
-        eng$syntax_check <- TRUE
+        eng$sc_pending <- FALSE
+        if (!isTRUE(eng$session$options$nosyntaxcheck)) {
+          # the NOTE is the first thing the step writes: after its lines
+          # (left out under NONOTES)
+          log_boundary(eng)
+          if (isTRUE(eng$session$options$notes)) {
+            log_emit(eng, id = "step.syntax_check")
+          }
+          eng$syntax_check <- TRUE
+        }
       }
     }
     if (isTRUE(eng$syntax_check) && isTRUE(eng$sql_noexec) && step$type %in% c("data", "proc")) {
@@ -2505,6 +2522,12 @@ engine_program <- function(eng, code) {
   sink <- code_sink(eng$session$macro)
   mp_scan(mp_src(src$run, line_of = TRUE), eng$session$macro, sink, mode = "code")
   sink$finish()
+  if (isTRUE(eng$proc_sc_pending)) {
+    abort_unsupported(
+      "a PROC step that runs on after an ERROR in a global statement (not supported)",
+      eng$proc_sc_line %||% NULL
+    )
+  }
   if (!isTRUE(eng$deferred)) {
     script_open_code(eng, "", length(eng$program$lines) + 1L, end = TRUE)
   }
