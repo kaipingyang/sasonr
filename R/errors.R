@@ -56,6 +56,9 @@ err_parse_recover <- function(text) {
   }
   toks$type[toks$type == "str_macro"] <- "str"
   p <- new_parser(toks)
+  # the text is macro-processed (str_macro reads as str above): an unresolved
+  # macro call is the macro processor's leftover, ERROR 180-322 (oc08)
+  p$resolved <- TRUE
   while (!at_eof(p) && tk_type(p) == "semi") {
     advance(p)
   }

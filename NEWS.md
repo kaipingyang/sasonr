@@ -23,6 +23,11 @@
   context (the function already ran there; it looks at the WORK members after
   the steps before it, `PROC DATASETS` DELETE groups included).
   `%SYSFUNC(EXIST(..., gen))` still fails loud.
+* An unresolved macro call at the start of a DATA step statement writes the
+  macro processor's WARNING and then `ERROR 180-322: Statement is not valid or
+  it is used out of proper order.` at the `%` (the step stops and leaves its
+  data sets with the variables compiled so far, and syntax-check mode starts;
+  oc08).
 * An empty `%EVAL` expression or `%IF` condition writes SAS's
   `ERROR: %EVAL function has no expression to evaluate, or %IF statement has no
   condition.` (a `%SYSEVALF` without an expression:

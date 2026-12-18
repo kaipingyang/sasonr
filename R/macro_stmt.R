@@ -197,6 +197,17 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
         )
         sink$add(paste0("%", raw))
         src$unchanged <- TRUE
+      } else if (isTRUE(sink$compiler) && isTRUE(sink$step) && isTRUE(sink$at_stmt_start())) {
+        # in a DATA or PROC step at the start of a statement: the text goes on
+        # unchanged; the compiler reports ERROR 180-322 at the % and writes the
+        # macro processor's WARNING just before it (the step's id is known only
+        # then; measured: oc08).  The R warning is still signalled.
+        cli::cli_warn(
+          paste0("Apparent invocation of macro ", toupper(nm), " not resolved."),
+          class = "sasonr_macro_warning"
+        )
+        sink$add(paste0("%", raw))
+        src$unchanged <- TRUE
       } else {
         abort_unsupported(
           paste0("macro %", toupper(nm), " is not defined (autocall library not available)"),

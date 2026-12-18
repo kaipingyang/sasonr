@@ -372,8 +372,9 @@ log_stopped_gaps <- function(items, st, sub, first = FALSE) {
 # blank line, whatever the procedure.  The positions of those numbered ERRORs,
 # or NULL: the blank line comes at the end, as usual.  What is not known
 # leaves the echo out (log_echo_unknown()): such ERRORs after no echoed line
-# of the step, a NOTE or WARNING among them, an ERROR without a number after
-# the last numbered one.
+# of the step, a NOTE among them or a WARNING after the first numbered ERROR
+# (one before it stays where it is: the blank line goes after it, measured:
+# oc08), an ERROR without a number after the last numbered one.
 log_step_end_at <- function(items, step) {
   j <- length(items)
   while (
@@ -392,11 +393,14 @@ log_step_end_at <- function(items, step) {
   if (!length(num)) {
     return(NULL)
   }
+  # items up to the first numbered ERROR, and after the last one
+  before <- tail[tail <= min(num)]
+  after <- tail[tail > max(num)]
   ok <- j >= 1L &&
     identical(items[[j]]$step, step) &&
     items[[j]]$type %in% c("src", "marker") &&
-    all(vapply(items[tail], `[[`, "", "type") %in% c("error", "echo")) &&
-    all(vapply(items[tail[tail > max(num)]], `[[`, "", "type") == "echo")
+    all(vapply(items[before], `[[`, "", "type") %in% c("error", "warning", "echo")) &&
+    all(vapply(items[after], `[[`, "", "type") == "echo")
   if (!ok) {
     log_echo_unknown("the blank lines around numbered ERRORs at the end of a step")
   }

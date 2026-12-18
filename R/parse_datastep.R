@@ -515,6 +515,21 @@ parse_statement_body <- function(p) {
     advance(p)
     return(list(stmt = "null", line = line))
   }
+  if (t == "macro" && isTRUE(p$resolved)) {
+    # a macro call left unresolved by the macro processor starts no statement:
+    # ERROR 180-322 at the %, after the macro processor's WARNING (measured:
+    # oc08; the WARNING is emitted with the ERROR: the step's id is not known
+    # when the macro processor runs)
+    nm <- toupper(sub("^%([A-Za-z_][A-Za-z0-9_]*).*$", "\\1", tk_val(p)))
+    abort_syntax_numbered(
+      "Statement is not valid or it is used out of proper order. (ERROR 180-322)",
+      line,
+      tk_col(p),
+      "%",
+      syserr = 3000,
+      before = paste0("WARNING: Apparent invocation of macro ", nm, " not resolved.")
+    )
+  }
   if (t %in% c("macro", "macro_var", "str_macro")) {
     abort_unsupported(paste0("macro code ", tk_val(p), " (macro language not implemented)"), line)
   }
