@@ -699,3 +699,49 @@ test_that("MLOGIC traces %GOTO with its resolved label, %ABORT, and nothing for 
   # a trailing blank of the trace line is dropped by the log
   expect_true("MLOGIC(M3):  %ABORT" %in% l)
 })
+
+test_that("a macro-time %EVAL / %IF error writes SAS's ERROR and continues", {
+  ch <- paste(
+    "A character operand was found in the %EVAL function or %IF condition",
+    "where a numeric operand is required. The condition was:"
+  )
+  # open code: the ERROR lines, the %PUT still prints its text, the program goes on
+  expect_equal(
+    mlog("%let x = B;\n%put 1 %eval(&x in A B C);\n%put done;", on_error = "sas"),
+    c(paste("ERROR:", ch), "       B in A B C", "1", "done")
+  )
+  # the %IF condition text is the raw one; the macro stops after the ERRORs
+  expect_equal(
+    mlog(
+      "%macro m(v);\n  %if &v in A B %then %put yes;\n  %put after;\n%mend m;\n%m(A)\n%put done;",
+      on_error = "sas"
+    ),
+    c(
+      paste("ERROR:", ch),
+      "       &v in A B",
+      "ERROR: The macro M will stop executing.",
+      "done"
+    )
+  )
+  # the statement that errored still prints; the stop ERROR comes after it
+  expect_equal(
+    mlog(
+      "%macro n(v);\n  %put n %eval(&v in A B);\n  %put after;\n%mend n;\n%n(A)\n%put done;",
+      on_error = "sas"
+    ),
+    c(paste("ERROR:", ch), "       A in A B", "n", "ERROR: The macro N will stop executing.", "done")
+  )
+  # the other two %EVAL ERROR texts
+  expect_equal(
+    mlog("options minoperator;\n%let e =;\n%put 1 %eval(&e in A B);\n%put done;", on_error = "sas"),
+    c("ERROR: Operand missing for IN operator in argument to %EVAL function.", "1", "done")
+  )
+  expect_equal(
+    mlog("%let x = B;\n%put 20 %eval(&x in (A) (B));\n%put done;", on_error = "sas"),
+    c(
+      "ERROR: Required operator not found in expression: B in (A) (B)",
+      "20",
+      "done"
+    )
+  )
+})

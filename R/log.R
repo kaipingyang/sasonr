@@ -856,6 +856,9 @@ log_bind_callbacks <- function(eng, rt, ses) {
   }
   rt$on_error <- function(msg) log_emit(eng, "error", text = paste("ERROR:", msg), src = src())
   rt$on_note <- function(msg) log_emit(eng, "note", text = msg, src = src())
+  # on_error of this run: macro-time ERRORs are written and the program goes on
+  # in "sas" mode; in "abort" mode the condition is raised
+  rt$on_error_mode <- eng$on_error %||% "sas"
   ses$on_put <- function(line) {
     # a %PUT line longer than LINESIZE is broken by SAS (log_put_wrap())
     line <- log_put_wrap(line, rt_linesize())

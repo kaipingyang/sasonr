@@ -205,6 +205,10 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
       }
     }
   )
+  # a macro-time %EVAL / %IF error raises ses$mac_stop: after the statement
+  # has finished (its %PUT output written) SAS writes the ERROR and stops the
+  # macro
+  mac_stop_macro(ses, line)
   invisible()
 }
 
@@ -595,7 +599,7 @@ mp_if <- function(src, ses, sink, mode) {
   }
   raw <- mac_raw(src, a, src$i - 1L)
   src$i <- src$i + 5L
-  cond <- mac_eval_bool(r$text, ses = ses)
+  cond <- mac_eval_bool(r$text, ses = ses, cond = raw)
   mac_mlogic_stmt(
     ses,
     seq0,
@@ -618,6 +622,10 @@ mp_if <- function(src, ses, sink, mode) {
     if (any(kinds != "block")) {
       abort_syntax("%IF-%THEN/%ELSE in open code requires %DO-%END blocks", line)
     }
+  }
+  if (isTRUE(ses$mac_stop)) {
+    # the condition ERROR ends the macro: neither action runs
+    return(invisible())
   }
   act <- if (cond) then_act else else_act
   if (!is.null(act) && act$kind == "text" && src_at(src, act$b) == 59L) {
@@ -702,7 +710,8 @@ mp_do <- function(src, ses, sink, mode) {
       v <- mac_eval_bool(
         mp_scan_text(cond_src(), ses)$text,
         paste0("%", toupper(w), " condition"),
-        ses
+        ses,
+        cond = raw
       )
       mac_mlogic_stmt(ses, seq0, NULL, line)
       v
@@ -717,6 +726,7 @@ mp_do <- function(src, ses, sink, mode) {
       }
       if (w == "while") {
         ok <- test()
+        if (isTRUE(ses$mac_stop)) break
         if (iter == 1L) {
           lg(paste0(
             head,
@@ -736,6 +746,7 @@ mp_do <- function(src, ses, sink, mode) {
           lg("%DO %UNTIL() condition is TRUE; loop will not iterate again.")
           break
         }
+        if (isTRUE(ses$mac_stop)) break
         lg(paste0(head, " condition is FALSE; loop will iterate again."))
       }
     }
@@ -767,6 +778,9 @@ mp_do <- function(src, ses, sink, mode) {
     by <- mac_eval_int(r$text, "%DO %BY value", ses)
   }
   mp_expect_semi(src, "%DO")
+  if (isTRUE(ses$mac_stop)) {
+    return(invisible())
+  }
   if (is.na(by) || by == 0) {
     abort_runtime("%DO %BY value is zero", line)
   }

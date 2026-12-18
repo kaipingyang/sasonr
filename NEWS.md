@@ -19,6 +19,16 @@
   the last blank within the first LINESIZE columns (the blank ends the line),
   or at LINESIZE when there is no blank; the next line starts in column 1.
 
+* A macro-time `%EVAL` / `%IF` error is SAS's ERROR and the program goes on:
+  `A character operand was found in the %EVAL function or %IF condition where
+  a numeric operand is required. The condition was:` with the condition on its
+  own continuation line (the resolved `%EVAL` argument, or the raw `%IF`
+  condition), `Operand missing for IN operator in argument to %EVAL function.`
+  and `Required operator not found in expression: ...`. In open code the
+  expression is empty (`%put 1 %eval(...)` still prints `1`); inside a macro,
+  `ERROR: The macro NAME will stop executing.` follows the statement's `%PUT`
+  output and the macro stops. An IN list that starts with a minus sign
+  (`-1 in -1 0`) gives the character-operand ERROR (measured).
 * `%GOTO`, `%RETURN`, `%ABORT` and `%label:` work inside macros. `%GOTO label`
   (also a computed label, `%goto &target`) jumps to `%label:` anywhere in the
   same macro, `%RETURN` ends the macro, and `%ABORT` ends it with

@@ -2740,6 +2740,9 @@ sas_run <- function(
   session_add_work(session, work)
   eng <- new_engine(session, level, execute = TRUE)
   eng$on_error <- on_error
+  # macro-time ERRORs (mac_eval_catch()): written and continued in "sas" mode,
+  # raised in "abort" mode
+  session$rt$on_error_mode <- on_error
   eng$status <- "ok"
   eng$inputs <- tolower(names(work))
   eng$timing <- timing

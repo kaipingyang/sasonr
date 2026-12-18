@@ -60,21 +60,30 @@ mp_function <- function(nm, src, ses, mode) {
   switch(
     nm,
     eval = {
-      v <- mac_eval(mp_paren_text(src, ses, nm), float = FALSE, ses = ses)
-      if (v$kind != "num") {
-        abort_runtime(
-          paste0(
-            "A character operand was found in the %EVAL function where a numeric operand is required: ",
-            v$value
+      txt <- mp_paren_text(src, ses, nm)
+      v <- mac_eval_catch(mac_eval(txt, float = FALSE, ses = ses), ses)
+      if (is.null(v)) {
+        ""
+      } else if (v$kind != "num") {
+        mac_eval_catch(
+          mac_eval_abort(
+            "A character operand was found in the %EVAL function or %IF condition where a numeric operand is required. The condition was:",
+            mq_unmask(txt)
           ),
-          line
+          ses
         )
+        ""
+      } else {
+        mac_num_text(v$value)
       }
-      mac_num_text(v$value)
     },
     sysevalf = {
       a <- mp_args(src, ses, nm, 1, 2)
-      mac_sysevalf(a[1], if (length(a) == 2) trimws(mq_unmask(a[2])) else NULL, ses)
+      v <- mac_eval_catch(
+        mac_sysevalf(a[1], if (length(a) == 2) trimws(mq_unmask(a[2])) else NULL, ses),
+        ses
+      )
+      if (is.null(v)) "" else v
     },
     str = ,
     nrstr = {
