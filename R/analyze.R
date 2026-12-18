@@ -1907,6 +1907,22 @@ an_stmt_step <- function(s, st) {
         if (s$routine == "sortc" && any(types != "char")) {
           abort_syntax("CALL SORTC requires character variables", line)
         }
+      } else if (s$routine == "execute" && length(s$args)) {
+        # CALL EXECUTE takes a character value: a numeric argument is converted
+        # with BEST12. (right-aligned), at compile time (measured: ce19, 2:16)
+        s$args <- lapply(s$args, an_expr, st = st)
+        a <- s$args[[1]]
+        if (expr_type(a, st)$type != "char") {
+          log_place("conv.n2c", a$line %||% s$line, a$col %||% s$col)
+          s$args[[1]] <- list(
+            node = "call",
+            name = "cvt_n2c",
+            args = list(a),
+            line = a$line %||% s$line,
+            col = a$col %||% s$col,
+            construct = TRUE
+          )
+        }
       } else {
         s$args <- lapply(s$args, an_expr, st = st)
       }
