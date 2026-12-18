@@ -610,3 +610,92 @@ test_that("a %PUT line longer than LINESIZE is wrapped at the last blank", {
     c(strrep("a", 80), strrep("a", 20))
   )
 })
+
+test_that("%GOTO jumps to a %label: inside the macro; %RETURN and %ABORT end it", {
+  expect_equal(
+    mlog("%macro loop1;\n  %let i = 1;\n%again:\n  %put I=&i;\n  %let i = %eval(&i + 1);\n  %if &i <= 3 %then %goto again;\n  %put done1;\n%mend loop1;\n%loop1"),
+    c("I=1", "I=2", "I=3", "done1")
+  )
+  # forward jump; a label produces no text; computed label
+  expect_equal(
+    mlog("%macro f;\n  %put before;\n  %goto skip;\n  %put skipped;\n%skip:\n  %put after;\n%mend f;\n%f"),
+    c("before", "after")
+  )
+  expect_equal(
+    mlog("%macro c;\n  %let target = here;\n  %goto &target;\n  %put not-here;\n%here:\n  %put computed;\n%mend c;\n%c"),
+    "computed"
+  )
+  # a label followed by a statement on the same line
+  expect_equal(
+    mlog("%macro s;\n  %goto here;\n  %put no;\n%here: %put same-line;\n%mend s;\n%s"),
+    "same-line"
+  )
+  # %GOTO out of a %DO loop leaves the loop
+  expect_equal(
+    mlog("%macro d;\n  %do i=1 %to 2;\n    %put in &i;\n    %if &i = 1 %then %goto out;\n  %end;\n%out:\n  %put after-do;\n%mend d;\n%d"),
+    c("in 1", "after-do")
+  )
+  # %RETURN ends the macro (also from inside a %DO loop)
+  expect_equal(
+    mlog("%macro r;\n  %put r1;\n  %return;\n  %put r2;\n%mend r;\n%r\n%put after-r;"),
+    c("r1", "after-r")
+  )
+  expect_equal(
+    mlog("%macro r2;\n  %do i=1 %to 3;\n    %if &i = 2 %then %return;\n    %put iter &i;\n  %end;\n  %put end;\n%mend r2;\n%r2\n%put after-r2;"),
+    c("iter 1", "after-r2")
+  )
+  # a label not found: two ERRORs, the macro stops, the program goes on
+  expect_equal(
+    mlog("%macro a1;\n  %put before;\n  %goto missing;\n  %put after;\n%exists:\n  %put here;\n%mend a1;\n%a1\n%put after-a1;"),
+    c(
+      "before",
+      "ERROR: In macro A1, the target of the statement %GOTO MISSING, resolved into the label MISSING, which was not found.",
+      "ERROR: The macro A1 will stop executing.",
+      "after-a1"
+    )
+  )
+  # %ABORT ends the macro with an ERROR
+  expect_equal(
+    mlog("%macro ab;\n  %put before;\n  %abort;\n  %put after;\n%mend ab;\n%ab\n%put after-ab;"),
+    c("before", "ERROR: Execution terminated by an %ABORT statement.", "after-ab")
+  )
+  expect_error(sas_run("%macro ab; %abort cancel; %mend; %ab"), class = "sasonr_unsupported")
+  # %GOTO / %RETURN / %ABORT in open code write an ERROR and go on
+  expect_equal(
+    mlog("%put before;\n%goto there;\n%return;\n%abort;\n%put after;"),
+    c(
+      "before",
+      "ERROR: The %GOTO statement is not valid in open code.",
+      "ERROR: The %RETURN statement is not valid in open code.",
+      "ERROR: The %ABORT statement is not valid in open code.",
+      "after"
+    )
+  )
+})
+
+test_that("MLOGIC traces %GOTO with its resolved label, %ABORT, and nothing for %RETURN", {
+  code <- paste(
+    "options mlogic;",
+    "%macro m1;",
+    "  %let target = far;",
+    "  %goto &target;",
+    "%far:",
+    "  %put reached;",
+    "  %return;",
+    "%mend m1;",
+    "%m1",
+    sep = "\n"
+  )
+  l <- mlog(code)
+  expect_identical(
+    grep("^MLOGIC\\(M1\\):  %GOTO", l, value = TRUE),
+    "MLOGIC(M1):  %GOTO &TARGET (label resolves to FAR)."
+  )
+  expect_identical(
+    grep("^MLOGIC\\(M1\\):  %RETURN", l, value = TRUE),
+    character()
+  )
+  l <- mlog("options mlogic;\n%macro m3;\n  %abort;\n%mend m3;\n%m3")
+  # a trailing blank of the trace line is dropped by the log
+  expect_true("MLOGIC(M3):  %ABORT" %in% l)
+})

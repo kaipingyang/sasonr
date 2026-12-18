@@ -5,6 +5,11 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
   after_step_end <- isTRUE(ses$after_step_end)
   ses$after_step_end <- FALSE
   line <- src_line(src)
+  # %label: a label inside a macro body (the target of %GOTO); no text
+  if (src_at(src) == 58L && length(ses$frames) > 0) {
+    src$i <- src$i + 1L
+    return(invisible())
+  }
   if (nm %in% mac_builtin_functions) {
     mac_autocall_check(ses, nm, line)
     res <- mp_function(nm, src, ses, mode)
@@ -26,9 +31,6 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
         c(
           "symdel",
           "macro",
-          "goto",
-          "return",
-          "abort",
           "syscall",
           "sysexec",
           "include",
@@ -86,6 +88,62 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
       }
     },
     macro = mp_define(src, ses),
+    goto = {
+      seq0 <- ses$call_seq
+      a <- src$i
+      r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
+      raw <- mac_raw(src, a, src$i - 1L)
+      mp_expect_semi(src, "%GOTO")
+      if (length(ses$frames) == 0) {
+        mac_error_note("The %GOTO statement is not valid in open code.")
+      } else {
+        lab <- tolower(trimws(mq_unmask(r$text)))
+        if (!nzchar(lab)) {
+          abort_syntax("%GOTO requires a label", line)
+        }
+        mac_mlogic_stmt(
+          ses,
+          seq0,
+          paste0("%GOTO ", toupper(raw), " (label resolves to ", toupper(lab), ")."),
+          line
+        )
+        mac_jump("goto", label = lab)
+      }
+    },
+    "return" = {
+      j <- src_skip_ws(src)
+      if (src_at(src, j) != 59L) {
+        abort_syntax("missing semicolon after %RETURN", line)
+      }
+      src$i <- j + 1L
+      if (length(ses$frames) == 0) {
+        mac_error_note("The %RETURN statement is not valid in open code.")
+      } else {
+        # (no MLOGIC line; measured)
+        mac_jump("return")
+      }
+    },
+    abort = {
+      seq0 <- ses$call_seq
+      a <- src$i
+      r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
+      raw <- mac_raw(src, a, src$i - 1L)
+      mp_expect_semi(src, "%ABORT")
+      if (length(ses$frames) == 0) {
+        mac_error_note("The %ABORT statement is not valid in open code.")
+      } else {
+        mac_mlogic_stmt(ses, seq0, paste0("%ABORT ", raw), line)
+        arg <- tolower(trimws(mq_unmask(r$text)))
+        if (identical(arg, "cancel")) {
+          abort_unsupported("%ABORT CANCEL (stopping the submission)", line)
+        } else if (nzchar(arg)) {
+          abort_unsupported(paste0("%ABORT ", toupper(arg)), line)
+        } else {
+          mac_error_note("Execution terminated by an %ABORT statement.")
+          mac_jump("abort")
+        }
+      }
+    },
     "if" = mp_if(src, ses, sink, mode),
     do = mp_do(src, ses, sink, mode),
     mend = abort_syntax("%MEND without a matching %MACRO", line),
@@ -865,6 +923,52 @@ mp_define <- function(src, ses) {
   invisible()
 }
 
+# The labels of a macro body: `%name:` outside quotes and comments, mapped to
+# the position just after the colon (the scanner resumes there after %GOTO).
+mp_body_labels <- function(text) {
+  cp <- utf8ToInt(text)
+  n <- length(cp)
+  out <- list()
+  i <- 1L
+  quote <- 0L
+  while (i <= n) {
+    c <- cp[i]
+    if (quote != 0L) {
+      if (c == quote) quote <- 0L
+      i <- i + 1L
+      next
+    }
+    if (c == 39L || c == 34L) {
+      quote <- c
+      i <- i + 1L
+      next
+    }
+    if (c == 47L && i < n && cp[i + 1L] == 42L) {
+      j <- i + 2L
+      while (j < n && !(cp[j] == 42L && cp[j + 1L] == 47L)) j <- j + 1L
+      i <- j + 2L
+      next
+    }
+    if (c == 37L && i < n && cp[i + 1L] == 42L) {
+      j <- i + 2L
+      while (j <= n && cp[j] != 59L) j <- j + 1L
+      i <- j + 1L
+      next
+    }
+    if (c == 37L && i < n && is_alpha_cp(cp[i + 1L])) {
+      j <- i + 2L
+      while (j <= n && is_name_cp(cp[j])) j <- j + 1L
+      if (j <= n && cp[j] == 58L) {
+        out[[tolower(intToUtf8(cp[(i + 1L):(j - 1L)]))]] <- j + 1L
+        i <- j + 1L
+        next
+      }
+    }
+    i <- i + 1L
+  }
+  out
+}
+
 # Macro invocation ----------------------------------------------------------------
 
 mp_call <- function(def, src, ses, sink) {
@@ -999,7 +1103,39 @@ mp_call <- function(def, src, ses, sink) {
       mac_mlogic(ses, chr_rtrim(paste("Parameter", toupper(p$name), "has value", pv)))
     }
   }
-  mp_scan(body, ses, sink, mode = "code")
+  # %GOTO / %RETURN / %ABORT stop the scanning of this body from wherever they
+  # occur (a nested %DO block or %IF action included) and are caught here: a
+  # jump to a label continues after `%label:`, a return or an abort ends the
+  # macro.
+  labels <- mp_body_labels(def$body)
+  repeat {
+    jump <- tryCatch(
+      {
+        mp_scan(body, ses, sink, mode = "code")
+        NULL
+      },
+      sasonr_macro_jump = function(e) e
+    )
+    if (is.null(jump) || !inherits(jump, "sasonr_macro_goto")) {
+      break
+    }
+    pos <- labels[[jump$label]]
+    if (is.null(pos)) {
+      # SAS stops the macro after these two ERRORs
+      mac_error_note(paste0(
+        "In macro ",
+        toupper(def$name),
+        ", the target of the statement %GOTO ",
+        toupper(jump$label),
+        ", resolved into the label ",
+        toupper(jump$label),
+        ", which was not found."
+      ))
+      mac_error_note(paste0("The macro ", toupper(def$name), " will stop executing."))
+      break
+    }
+    body$i <- pos
+  }
   # OPTIONS MPRINT: the text the macro generated after its last semicolon
   if (is.function(sink$mprint_end)) {
     sink$mprint_end(depth)

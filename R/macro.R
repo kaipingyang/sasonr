@@ -18,10 +18,6 @@
 
 mac_reserved_unsupported <- c(
   "include",
-  "goto",
-  "return",
-  "abort",
-  "label",
   "syscall",
   "sysexec",
   "window",
@@ -453,6 +449,17 @@ mac_warn <- function(msg, class = "sasonr_macro_warning", before_line = FALSE) {
     if (before_line) rt$on_warn(msg, before_line = TRUE) else rt$on_warn(msg)
   }
   cli::cli_warn(msg, class = class)
+}
+
+# %GOTO / %RETURN / %ABORT stop the current scan from anywhere in the macro
+# body (a nested %DO block or %IF action included); mp_call() catches them and
+# continues after the label, or ends the macro.
+mac_jump <- function(kind, ...) {
+  rlang::abort(
+    paste0("macro ", kind),
+    class = c(paste0("sasonr_macro_", kind), "sasonr_macro_jump"),
+    ...
+  )
 }
 
 # Code-point helpers ---------------------------------------------------------

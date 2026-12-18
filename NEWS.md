@@ -19,6 +19,15 @@
   the last blank within the first LINESIZE columns (the blank ends the line),
   or at LINESIZE when there is no blank; the next line starts in column 1.
 
+* `%GOTO`, `%RETURN`, `%ABORT` and `%label:` work inside macros. `%GOTO label`
+  (also a computed label, `%goto &target`) jumps to `%label:` anywhere in the
+  same macro, `%RETURN` ends the macro, and `%ABORT` ends it with
+  `ERROR: Execution terminated by an %ABORT statement.`. A label that is not
+  defined writes SAS's two ERRORs and stops the macro; the program goes on.
+  In open code the three statements write SAS's "not valid in open code" ERROR
+  and the program goes on. `OPTIONS MLOGIC` traces `%GOTO NAME (label resolves
+  to NAME).` and `%ABORT ...`; `%ABORT CANCEL` still fails loud.
+
 ## sasonr 0.1.2
 
 * The site has a new menu, "Function families": an overview of how the
