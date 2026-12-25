@@ -1,5 +1,20 @@
 # sasonr (development version)
 
+### Macro functions reuse the DATA step functions
+
+* `%UPCASE`/`%LOWCASE` (and their Q forms), `%INDEX` and `%SCAN` now call
+  `sas_fn_upcase()`, `sas_fn_lowcase()`, `sas_fn_index()` and
+  `sas_fn_scan()`. `%SCAN` uses the documented ASCII default delimiter list;
+  `%LENGTH` counts bytes; `%DATATYP` follows the documented lexical rule;
+  `%VERIFY` with an empty argument writes its macro ERROR and continues with
+  an empty value. Unmasked `%UPCASE`/`%LOWCASE`/`%LEFT`/`%TRIM`/`%CMPRES`
+  results that would be rescanned (an unmasked `&`, `%` or `;`) and
+  `%DATATYP` with more than one argument fail loud rather than return a
+  quiet value.
+* New `sas_macro_eval()` and `sas_macro_evalf()` evaluate `%EVAL` and
+  `%SYSEVALF` expressions from a session; open-code `%LET` and `%PUT` with a
+  whole `%EVAL`/`%SYSEVALF` value use them in the translated script.
+
 ### CALL SORTN / SORTC / MISSING on whole columns
 
 * `sas_call_sortn()`, `sas_call_sortc()` and `sas_call_missing()` are the

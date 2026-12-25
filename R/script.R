@@ -882,6 +882,35 @@ script_open_macro_nodes <- function(eng, code, line) {
   out[seq_len(n)]
 }
 
+# A complete %EVAL/%SYSEVALF expression in open code, as the script call that
+# evaluates it from the session's macro variables (WP-3 step 4).
+script_open_eval_lang <- function(text) {
+  text <- trimws(text)
+  m <- regmatches(
+    text,
+    regexec("^%eval\\s*\\((.*)\\)\\s*$", text, perl = TRUE, ignore.case = TRUE)
+  )[[1L]]
+  if (length(m) == 2L) {
+    return(rlang::call2("sas_macro_eval", quote(s), m[[2L]]))
+  }
+  m <- regmatches(
+    text,
+    regexec("^%sysevalf\\s*\\((.*)\\)\\s*$", text, perl = TRUE, ignore.case = TRUE)
+  )[[1L]]
+  if (length(m) == 2L) {
+    a <- vapply(mq_split_commas(m[[2L]]), mq_strip, "", USE.NAMES = FALSE)
+    if (!length(a) || length(a) > 2L) {
+      return(NULL)
+    }
+    conv <- if (length(a) == 2L && nzchar(a[2L])) a[2L] else NULL
+    if (is.null(conv)) {
+      return(rlang::call2("sas_macro_evalf", quote(s), a[1L]))
+    }
+    return(rlang::call2("sas_macro_evalf", quote(s), a[1L], conv))
+  }
+  NULL
+}
+
 script_open_macro_stmt <- function(eng, text, sas, line) {
   if (grepl("^%let\\s+", text, ignore.case = TRUE, perl = TRUE)) {
     m <- regmatches(
@@ -897,6 +926,17 @@ script_open_macro_stmt <- function(eng, text, sas, line) {
       return(NULL)
     }
     v <- trimws(m[[3L]])
+    ev <- script_open_eval_lang(v)
+    if (!is.null(ev)) {
+      return(list(
+        type = "macro_let",
+        line = line,
+        name = tolower(m[[2L]]),
+        value = ev,
+        macro_stack = list(),
+        sas = sas
+      ))
+    }
     if (grepl("[&%]", v)) {
       return(NULL)
     }
@@ -914,8 +954,21 @@ script_open_macro_stmt <- function(eng, text, sas, line) {
       text,
       regexec("^%put\\s+(.*);\\s*$", text, perl = TRUE, ignore.case = TRUE)
     )[[1L]]
-    if (length(m) != 2L || grepl("%", m[[2L]], fixed = TRUE)) {
+    if (length(m) != 2L) {
       return(NULL)
+    }
+    if (grepl("%", m[[2L]], fixed = TRUE)) {
+      ev <- script_open_eval_lang(m[[2L]])
+      if (is.null(ev)) {
+        return(NULL)
+      }
+      return(list(
+        type = "put",
+        line = line,
+        text = ev,
+        macro_stack = list(),
+        sas = sas
+      ))
     }
     return(list(
       type = "put",
@@ -3215,6 +3268,56 @@ sas_macro_put <- function(session, text, line = 1L, .sas_src = NULL) {
   log_emit(eng, "put", text = text, src = line, split = FALSE)
   log_page_finish(eng)
   invisible(session)
+}
+
+#' @rdname sas_step_verbs
+#' @export
+sas_macro_eval <- function(session, text) {
+  check_session(session)
+  if (!rlang::is_string(text)) {
+    rlang::abort("`text` must be one macro expression.", class = "sasonr_error")
+  }
+  txt <- mp_resolve(text, session$macro, mode = "macro")
+  v <- mac_eval_catch(
+    mac_eval(txt, float = FALSE, what = "%EVAL", ses = session$macro),
+    session$macro
+  )
+  if (is.null(v)) {
+    ""
+  } else if (v$kind != "num") {
+    mac_eval_catch(
+      mac_eval_abort(
+        "A character operand was found in the %EVAL function or %IF condition where a numeric operand is required. The condition was:",
+        mq_unmask(txt)
+      ),
+      session$macro
+    )
+    ""
+  } else {
+    mac_num_text(v$value)
+  }
+}
+
+#' @rdname sas_step_verbs
+#' @export
+sas_macro_evalf <- function(session, text, conversion = NULL) {
+  check_session(session)
+  if (!rlang::is_string(text)) {
+    rlang::abort("`text` must be one macro expression.", class = "sasonr_error")
+  }
+  if (!is.null(conversion) && !rlang::is_string(conversion)) {
+    rlang::abort("`conversion` must be one string or NULL.", class = "sasonr_error")
+  }
+  txt <- mp_resolve(text, session$macro, mode = "macro")
+  v <- mac_eval_catch(
+    mac_sysevalf(
+      txt,
+      if (is.null(conversion)) NULL else trimws(conversion),
+      session$macro
+    ),
+    session$macro
+  )
+  if (is.null(v)) "" else v
 }
 
 #' @rdname sas_step_verbs

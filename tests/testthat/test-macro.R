@@ -592,7 +592,8 @@ test_that("%VERIFY, %QCMPRES and %SYSGET", {
     "0 3 2 0 1 0 2"
   )
   # an empty argument is the autocall macro's ERROR: an empty value
-  expect_error(sas_run("%put %verify(abc, );"), class = "sasonr_runtime_error")
+  r <- sas_run("%put %verify(abc, );")
+  expect_true(any(grepl("ARGUMENT TO VERIFY FUNCTION MISSING.", r$log, fixed = TRUE)))
   expect_equal(mlog("%let a=  x   y  ; %put [%cmpres(&a)] [%qcmpres(&a)];"), "[x y] [x y]")
   # %QCMPRES keeps the collapsed text masked, %CMPRES does not
   r <- sas_run("%let a=%cmpres(  x   y  ); %let b=%qcmpres(  x   y  );")
@@ -605,6 +606,48 @@ test_that("%VERIFY, %QCMPRES and %SYSGET", {
     sas_run("%put [%sysget(SASONR_TEST_VAR_NOPE)];"),
     class = "sasonr_macro_warning",
     regexp = "not defined as a system variable"
+  )
+})
+
+test_that("open-code %EVAL and %SYSEVALF in %LET are exported script calls", {
+  prog <- paste(
+    "%let x = %eval(1 + 2);",
+    "%let y = %sysevalf(5 / 2);",
+    "%let z = %sysevalf(5 / 2, ceil);",
+    "data a; v = 1; run;",
+    sep = "\n"
+  )
+  txt <- as.character(sas_script(sas_translate(prog)))
+  expect_true(any(grepl("sas_macro_eval(s, \"1 + 2\")", txt, fixed = TRUE)))
+  expect_true(any(grepl("sas_macro_evalf(s, \"5 / 2\")", txt, fixed = TRUE)))
+  expect_true(any(grepl("sas_macro_evalf(s, \"5 / 2\", \"ceil\")", txt, fixed = TRUE)))
+  r <- sas_run(prog)
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = txt), env))
+  expect_identical(
+    sas_macro_vars(env$s)[c("x", "y", "z")],
+    r$macro_vars[c("x", "y", "z")]
+  )
+  expect_identical(r$macro_vars$x, "3")
+  expect_identical(r$macro_vars$y, "2.5")
+  expect_identical(r$macro_vars$z, "3")
+})
+
+test_that("unmasked results that would be rescanned fail loud", {
+  expect_error(
+    sas_run("%put %upcase(%nrstr(x&y));"),
+    "rescanned macro function result",
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run("%put %upcase(%str(a,b;c));"),
+    "rescanned macro function result",
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    sas_run("%put %datatyp(1,2);"),
+    "more than one argument",
+    class = "sasonr_unsupported"
   )
 })
 

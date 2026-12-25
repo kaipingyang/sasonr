@@ -35,30 +35,26 @@ mp_args <- function(src, ses, nm, min, max) {
   args
 }
 
-mac_scan_word <- function(text, n, dlm = NULL) {
-  # the default delimiter of the macro %SCAN is a blank (the DATA step SCAN
-  # default, blanks and punctuation, is sas_fn_scan())
-  dlm_cp <- if (is.null(dlm)) utf8ToInt(" \t") else utf8ToInt(dlm)
-  cp <- utf8ToInt(text)
-  is_d <- cp %in% dlm_cp
-  runs <- rle(!is_d)
-  ends <- cumsum(runs$lengths)
-  starts <- ends - runs$lengths + 1L
-  words <- character()
-  for (k in which(runs$values)) {
-    words <- c(words, intToUtf8(cp[starts[k]:ends[k]]))
-  }
-  if (is.na(n) || n == 0) {
-    return("")
-  }
-  idx <- if (n > 0) n else length(words) + n + 1
-  if (idx < 1 || idx > length(words)) "" else words[idx]
+mac_length <- function(text) {
+  # p0mz1f8koco0zzn16fwyb4tsdqdt: %LENGTH counts bytes, not characters;
+  # the macro argument has already lost its unquoted leading/trailing blanks.
+  as.character(nchar(text, type = "bytes"))
 }
 
 mp_function <- function(nm, src, ses, mode) {
   line <- src_line(src)
   q <- startsWith(nm, "q") && !nm %in% c("quote")
   requote <- function(x) if (q) mq_mask(x) else x
+  # Non-Q character functions do not mask their result.  A result that still
+  # contains an unmasked &, % or ; is rescanned by the macro processor; the
+  # rescan path (syntax-check after an ERROR) is not implemented here, so fail
+  # loud rather than return a quiet wrong value (WP-3 review).
+  mac_result <- function(x) {
+    if (!q && grepl("[&%;]", x, fixed = FALSE)) {
+      abort_unsupported("rescanned macro function result (unmasked &, % or ;)", line)
+    }
+    requote(x)
+  }
   switch(
     nm,
     eval = {
@@ -143,30 +139,59 @@ mp_function <- function(nm, src, ses, mode) {
     },
     unquote = mq_unmask(mp_paren_text(src, ses, nm, strip = FALSE)),
     upcase = ,
-    qupcase = requote(toupper(mq_unmask(mp_paren_text(src, ses, nm)))),
+    # p0t39yb3elv64zn1wpc804ilqwv4: %UPCASE/%QUPCASE convert lowercase
+    # characters to uppercase; %QUPCASE masks its result (the requote wrapper).
+    qupcase = mac_result(as.character(sas_fn_upcase(mq_unmask(mp_paren_text(src, ses, nm))))),
     lowcase = ,
-    qlowcase = requote(tolower(mq_unmask(mp_paren_text(src, ses, nm)))),
+    # p0z7ubhlepe3h7n1ivnyuawn6yze: %LOWCASE/%QLOWCASE change uppercase
+    # alphabetic characters to lowercase; %QLOWCASE masks its result.
+    qlowcase = mac_result(as.character(sas_fn_lowcase(mq_unmask(mp_paren_text(src, ses, nm))))),
     left = ,
-    qleft = requote(sub("^[ \t\n]+", "", mq_unmask(mp_paren_text(src, ses, nm)))),
+    qleft = mac_result(sub("^[ \t\n]+", "", mq_unmask(mp_paren_text(src, ses, nm)))),
     trim = ,
-    qtrim = requote(sub("[ \t\n]+$", "", mq_unmask(mp_paren_text(src, ses, nm)))),
+    qtrim = mac_result(sub("[ \t\n]+$", "", mq_unmask(mp_paren_text(src, ses, nm)))),
     cmpres = ,
-    qcmpres = requote(trimws(gsub("[ \t\n]+", " ", mq_unmask(mp_paren_text(src, ses, nm))))),
-    length = as.character(nchar(mq_unmask(mp_paren_text(src, ses, nm)))),
+    qcmpres = mac_result(trimws(gsub("[ \t\n]+", " ", mq_unmask(mp_paren_text(src, ses, nm))))),
+    length = mac_length(mq_unmask(mp_paren_text(src, ses, nm))),
     index = {
       a <- mq_unmask(mp_args(src, ses, nm, 2, 2))
       if (!nzchar(a[2])) {
         # an empty search string gives 0
         "0"
       } else {
-        as.character(regexpr(a[2], a[1], fixed = TRUE) |> pmax(0L))
+        # p1oqafzmrka91un13k8xwap0xv47: position of the first occurrence, 0
+        # when not found.
+        as.character(sas_fn_index(a[1], a[2]))
       }
     },
     scan = ,
     qscan = {
-      a <- mp_args(src, ses, nm, 2, 3)
+      a <- mp_args(src, ses, nm, 2, 4)
       n <- mac_eval_int(a[2], paste0("%", toupper(nm)), ses)
-      requote(mac_scan_word(mq_unmask(a[1]), n, if (length(a) == 3) mq_unmask(a[3]) else NULL))
+      # p1nhhymw6gxixvn1johcfl6kaygw: the two-argument %SCAN uses the
+      # documented ASCII delimiter list (the DATA step scan_default_dlm);
+      # a charlist and modifiers replace/extend it as documented.
+      dlm <- if (length(a) >= 3) mq_unmask(a[3]) else scan_default_dlm
+      mods <- if (length(a) == 4) mq_unmask(a[4]) else ""
+      x <- mq_unmask(a[1])
+      mods_l <- tolower(mods)
+      if (grepl("t", mods_l, fixed = TRUE)) {
+        x <- sub(" +$", "", x)
+        dlm <- sub(" +$", "", dlm)
+      }
+      if (grepl("o", mods_l, fixed = TRUE)) {
+        mods <- gsub("[oO]", "", mods)
+      }
+      trim_word <- grepl("r", mods_l, fixed = TRUE)
+      if (trim_word) {
+        mods <- gsub("[rR]", "", mods)
+      }
+      out <- as.character(sas_fn_scan(x, n, dlm, mods))
+      out[is.na(out)] <- ""
+      if (trim_word) {
+        out <- sub("^ +| +$", "", out)
+      }
+      requote(out)
     },
     substr = ,
     qsubstr = {
@@ -223,8 +248,21 @@ mp_function <- function(nm, src, ses, mode) {
       "0"
     },
     datatyp = {
-      x <- trimws(mq_unmask(mp_paren_text(src, ses, nm)))
-      if (nzchar(x) && !is.na(suppressWarnings(as.numeric(x)))) "NUMERIC" else "CHAR"
+      raw <- mp_paren_text(src, ses, nm)
+      if (grepl(",", raw, fixed = TRUE)) {
+        abort_unsupported("the macro %DATATYP with more than one argument", line)
+      }
+      x <- trimws(mq_unmask(raw))
+      # p14qy9r4wu1an0n11kfn30idvy20: digits, an optional leading sign, a
+      # decimal, and an optional E/D exponent; hexadecimal is not identified.
+      if (
+        nzchar(x) &&
+          grepl("^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([EeDd][+-]?[0-9]+)?$", x)
+      ) {
+        "NUMERIC"
+      } else {
+        "CHAR"
+      }
     },
     sysfunc = ,
     qsysfunc = requote(mac_sysfunc(mp_paren_text(src, ses, nm), line, ses)),
@@ -235,7 +273,12 @@ mp_function <- function(nm, src, ses, mode) {
       # the autocall macro's own test: an empty argument is an ERROR and the
       # value is empty
       if (!nzchar(s) || !nzchar(e)) {
-        abort_runtime("ARGUMENT TO VERIFY FUNCTION MISSING.", line)
+        # p131qnuj9o3t15n1vd6pblyrs4ui: %VERIFY's empty argument; the
+        # measured log writes this ERROR and continues with an empty value.
+        ses$mac_error_empty_put <- TRUE
+        ses$no_sc_after_error <- TRUE
+        mac_error_note("ARGUMENT TO VERIFY FUNCTION MISSING.")
+        return("")
       }
       cp <- utf8ToInt(s)
       ep <- utf8ToInt(e)

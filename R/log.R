@@ -914,6 +914,10 @@ log_bind_callbacks <- function(eng, rt, ses) {
     ses <- eng$session$macro
     if (isTRUE(ses$in_step)) {
       ses$macro_error <- TRUE
+    } else if (isTRUE(ses$no_sc_after_error)) {
+      # the %VERIFY autocall ERROR (WP-3) writes its ERROR but does not put
+      # the following steps into syntax-check mode
+      ses$no_sc_after_error <- FALSE
     } else {
       # a macro-time ERROR between steps: the steps that follow run in
       # syntax-check mode (the NOTE after their lines, OBS=0), as after a

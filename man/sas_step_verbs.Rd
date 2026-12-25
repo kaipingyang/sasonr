@@ -8,6 +8,8 @@
 \alias{sas_macro_let}
 \alias{sas_step_error}
 \alias{sas_macro_put}
+\alias{sas_macro_eval}
+\alias{sas_macro_evalf}
 \title{Run one SAS step in a session}
 \usage{
 sas_data_step(
@@ -35,11 +37,17 @@ sas_step_error(session, outputs = character(), .sas_src)
 sas_macro_put(session, text, line = 1L, .sas_src = NULL)
 
 sas_macro_symexist(session, name)
+
+sas_macro_eval(session, text)
+
+sas_macro_evalf(session, text, conversion = NULL)
 }
 \arguments{
 \item{session}{A session from \code{\link[=sas_session]{sas_session()}}.}
 
 \item{name}{One macro variable name.}
+
+\item{text, conversion}{The macro expression and, for \code{sas_macro_evalf()}, its optional conversion type.}
 
 \item{data}{The output data sets of the DATA step (for the reader; the SAS
 text names them).}

@@ -311,6 +311,13 @@ mp_put_stmt <- function(src, ses) {
   }
   # what a %PUT with empty text writes is not implemented yet
   if (!nzchar(txt)) {
+    # a macro-time ERROR from %VERIFY with an empty argument leaves an empty
+    # %PUT text; only that ERROR is written and processing continues.
+    suppress_empty <- isTRUE(ses$mac_error_empty_put)
+    ses$mac_error_empty_put <- FALSE
+    if (suppress_empty) {
+      return(invisible())
+    }
     abort_unsupported("%PUT with no text", line)
   }
   mac_mlogic_stmt(ses, seq0, paste("%PUT", raw), line)
