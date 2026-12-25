@@ -1740,10 +1740,13 @@ freq_oneway <- function(tab, obs, l, vars, info, o, nmiss, neg, missprint) {
     }
   }
   # (the count times 100, then divided by the total, also with weights)
-  pct <- cnt * 100 / tot
+  # the percent is count * (100 / total); the other order differs in the
+  # last bit (41.666666666666671)
+  pct <- cnt * (100 / tot)
   pct[is_m & missprint] <- NA
   cum <- freq_cumsum(ifelse(is_m & missprint, 0, cnt))
-  cpct <- cum * 100 / tot
+  # the cumulative percent is the cumulative sum of the percents
+  cpct <- cumsum(pct)
   show_pct <- !isTRUE(o$nopercent) && !neg
   show_cum <- !isTRUE(o$nocum)
   # the OneWayFreqs table: the raw class values and the statistics; the
@@ -1980,13 +1983,13 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
       return(switch(
         s,
         freq = x,
-        pct = if (m) na else x / (if (mptab) tot_nm else tot) * 100,
+        pct = if (m) na else x * 100 / (if (mptab) tot_nm else tot),
         expected = ex,
         deviation = if (is.na(ex)) na else x - ex,
         cellchi2 = if (is.na(ex) || ex == 0) na else (x - ex)^2 / ex,
         row = {
           d <- if (mptab) rt_nm[r] else rt_[r]
-          if (m || d == 0) na else x / d * 100
+          if (m || d == 0) na else x * 100 / d
         },
         col = {
           d <- if (mptab) ct_nm[cc] else ct_[cc]
@@ -2001,7 +2004,7 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
       return(switch(
         s,
         freq = if (mptab) rt_nm[r] else rt_[r],
-        pct = if (mptab) rt_nm[r] / tot_nm * 100 else rt_[r] / tot * 100,
+        pct = if (mptab) rt_nm[r] * 100 / tot_nm else rt_[r] * 100 / tot,
         na
       ))
     }
@@ -2012,7 +2015,7 @@ freq_twoway <- function(tab, obs, lv, vars, info, o, nmiss, sp, title = NULL, st
       return(switch(
         s,
         freq = if (mptab) ct_nm[cc] else ct_[cc],
-        pct = if (mptab) ct_nm[cc] / tot_nm * 100 else ct_[cc] / tot * 100,
+        pct = if (mptab) ct_nm[cc] * 100 / tot_nm else ct_[cc] * 100 / tot,
         na
       ))
     }
@@ -2150,7 +2153,7 @@ freq_crosstab_listing <- function(tb) {
   R <- max(c(9L, nchar(labels), pmin(nchar(rvals), 16L) + 1L))
   C <- max(c(8L, nchar(cvals), 7L))
   # the listing in parts, combined once at the end
-  parts <- vector("list", nr + 8L)
+  parts <- vector("list", nr + 10L)
   np <- 0L
   parts[[np <- np + 1L]] <- c(a$title %||% paste("Table of", ri$disp, "by", ci$disp), a$stratum, "")
   # variable headings carry the label in parentheses; a row heading that does
@@ -2170,6 +2173,7 @@ freq_crosstab_listing <- function(tb) {
   } else {
     c(rh, paste0(strrep(" ", R + 1L), ch))
   }
+  parts[[np <- np + 1L]] <- ""
   chead <- paste(
     vapply(a$chead, function(x) formatC(x, width = if (proc_right_align(ci)) C else -C), ""),
     collapse = "|"
@@ -2245,7 +2249,7 @@ freq_crosstab_listing <- function(tb) {
   if (a$nmiss > 0 && is.null(a$stratum)) {
     parts[[np <- np + 1L]] <- c("", paste0("Frequency Missing = ", freq_num(a$nmiss)))
   }
-  parts[[np <- np + 1L]] <- ""
+  parts[[np <- np + 1L]] <- c("", "")
   unlist(parts)
 }
 
@@ -2544,7 +2548,17 @@ freq_mhchi <- function(tb, rs, cs) {
   w <- as.numeric(tb)
   mx <- sum(w * i) / n
   my <- sum(w * j) / n
-  r <- sum(w * (i - mx) * (j - my)) / sqrt(sum(w * (i - mx)^2) * sum(w * (j - my)^2))
+  sxy <- sum(w * (i - mx) * (j - my))
+  sxx <- sum(w * (i - mx)^2)
+  syy <- sum(w * (j - my)^2)
+  # a 2x2 table divides by the two standard deviations one at a time
+  # (0.31428571428571433); a larger table uses one square root of the
+  # product (1.3199999999999996)
+  r <- if (nrow(tb) == 2L && ncol(tb) == 2L) {
+    sxy / sqrt(sxx) / sqrt(syy)
+  } else {
+    sxy / sqrt(sxx * syy)
+  }
   q <- (n - 1) * r^2
   list(mhchi = q, p_mhchi = stats::pchisq(q, 1, lower.tail = FALSE))
 }
@@ -3588,8 +3602,8 @@ freq_request_stats <- function(tab, lv, vars, info, o, sp, nmiss) {
         st_set("nostat_structural", TRUE)
         return(st_value())
       }
-      # a level kept with WEIGHT / ZEROS whose row or column sum is zero: SAS
-      # computes no statistics for the table
+      # a level kept with WEIGHT / ZEROS whose row or column sum is zero:
+      # no statistics are computed for the table
       if (!all(keep_r) || !all(keep_c)) {
         st_set("nostat", TRUE)
         return(st_value())
@@ -4615,7 +4629,7 @@ freq_fisher_listing <- function(tb) {
   } else {
     c(line(1), line(2))
   }
-  c("       Fisher's Exact Test", strrep("-", 34), rows, "")
+  c("", "       Fisher's Exact Test", strrep("-", 34), rows, "")
 }
 
 # RISKDIFF as ODS tables: RiskDiffCol1 and RiskDiffCol2 (the row risks, the
@@ -4902,4 +4916,232 @@ freq_output_data <- function(rows, sp) {
   })
   names(data) <- vapply(cols, `[[`, "", "name")
   proc_out_options(tibble::as_tibble(data), proc_out_meta(cols), sp$output$ds_opts, sp$line)
+}
+
+# The ODS OUTPUT data sets of the PROC FREQ tables (`res@ods`, `ODS OUTPUT`):
+# the layout of OneWayFreqs (Table, F_<var>, <var>, Frequency,
+# Percent, CumFrequency, CumPercent with their formats and labels).
+freq_ods_output <- function(tables, spec, line) {
+  tb <- tables[[1]]
+  nm <- attr(tb, "name", exact = TRUE) %||% ""
+  info <- spec$info
+  cl <- attr(tb, "cols", exact = TRUE)
+  vn <- cl$name[cl$role == "class"]
+  trim <- function(x) sub(" +$", "", as.character(x))
+  if (identical(nm, "CrossTabFreqs")) {
+    n <- nrow(tb)
+    i1 <- info[[vn[1]]]
+    i2 <- info[[vn[2]]]
+    tbl_txt <- paste("Table", vn[1], "*", vn[2])
+    ty <- trim(tb[["_TYPE_"]])
+    nmiss <- attr(tb, "freq", exact = TRUE)$nmiss %||% 0
+    miss <- rep(NA_real_, n)
+    miss[ty == "00"] <- nmiss
+    cols <- list(
+      list(name = "table", disp = "Table", char = TRUE, len = 256L, src = "table"),
+      list(name = tolower(vn[1]), disp = vn[1], char = TRUE, len = i1$len %||% 8L, src = "v1"),
+      list(name = tolower(vn[2]), disp = vn[2], char = TRUE, len = i2$len %||% 8L, src = "v2"),
+      list(
+        name = "_type_",
+        disp = "_TYPE_",
+        char = TRUE,
+        len = 2L,
+        label = "Variables Contributing to Observation",
+        src = "type"
+      ),
+      list(
+        name = "_table_",
+        disp = "_TABLE_",
+        char = FALSE,
+        len = 8L,
+        label = "Table Number",
+        src = "tnum"
+      ),
+      list(
+        name = "frequency",
+        disp = "Frequency",
+        char = FALSE,
+        len = 8L,
+        fmt = fmt_spec("best", 7L),
+        label = "Frequency Count",
+        src = "Frequency"
+      ),
+      list(
+        name = "percent",
+        disp = "Percent",
+        char = FALSE,
+        len = 8L,
+        fmt = fmt_spec("f", 6L, 2L),
+        label = "Percent of Two-Way Table Frequency",
+        src = "Percent"
+      ),
+      list(
+        name = "rowpercent",
+        disp = "RowPercent",
+        char = FALSE,
+        len = 8L,
+        fmt = fmt_spec("f", 6L, 2L),
+        label = "Percent of Row Frequency",
+        src = "RowPercent"
+      ),
+      list(
+        name = "colpercent",
+        disp = "ColPercent",
+        char = FALSE,
+        len = 8L,
+        fmt = fmt_spec("f", 6L, 2L),
+        label = "Percent of Column Frequency",
+        src = "ColPercent"
+      ),
+      list(
+        name = "missing",
+        disp = "Missing",
+        char = FALSE,
+        len = 8L,
+        label = "Frequency Missing",
+        src = "missing"
+      )
+    )
+    x <- lapply(cols, function(cc) {
+      switch(
+        cc$src,
+        table = rep(tbl_txt, n),
+        v1 = tb[[vn[1]]],
+        v2 = tb[[vn[2]]],
+        type = ty,
+        tnum = rep(1, n),
+        missing = miss,
+        tb[[cc$src]]
+      )
+    })
+    meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
+    meta$memlabel <- attr(tb, "label", exact = TRUE)
+    names(x) <- vapply(cols, `[[`, "", "name")
+    return(list(data = tibble::new_tibble(x, nrow = n), meta = meta))
+  }
+  if (identical(nm, "ChiSq")) {
+    n <- nrow(tb)
+    st <- trim(as.character(tb[["Statistic"]]))
+    d <- suppressWarnings(as.numeric(tb[["DF"]]))
+    if (any(st == "Chi-Square" & !is.na(d) & d == 1)) {
+      # the Chi-Square row of a 2x2 table (DF = 1) has a registered E1 Prob
+      proc_stat_check("FREQ", "CHISQ.CHI-SQUARE.PROB", line)
+    }
+    vn <- as.character(spec$requests[[1]]$vars %||% character())
+    tbl_txt <- paste("Table", paste(vn, collapse = " * "))
+    cols <- list(
+      list(name = "table", disp = "Table", char = TRUE, len = 256L, src = "table"),
+      list(name = "statistic", disp = "Statistic", char = TRUE, len = 28L, src = "Statistic"),
+      list(name = "df", disp = "DF", char = FALSE, len = 8L, fmt = fmt_spec("", 2L), src = "DF"),
+      list(
+        name = "value",
+        disp = "Value",
+        char = FALSE,
+        len = 8L,
+        fmt = fmt_spec("", 10L, 4L),
+        src = "Value"
+      ),
+      list(
+        name = "prob",
+        disp = "Prob",
+        char = FALSE,
+        len = 8L,
+        fmt = fmt_spec("pvalue", 6L, 4L),
+        src = "Prob"
+      )
+    )
+    x <- lapply(cols, function(cc) {
+      switch(cc$src, table = rep(tbl_txt, n), tb[[cc$src]])
+    })
+    meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
+    meta$memlabel <- attr(tb, "label", exact = TRUE)
+    names(x) <- vapply(cols, `[[`, "", "name")
+    return(list(data = tibble::new_tibble(x, nrow = n), meta = meta))
+  }
+  if (!identical(nm, "OneWayFreqs")) {
+    abort_unsupported(paste0("the ODS OUTPUT data set of the PROC FREQ table ", nm), line)
+  }
+  fr <- attr(tables[[1]], "freq", exact = TRUE)
+  v <- fr$disp
+  i <- info[[v]]
+  by1 <- attr(tables[[1]], "by", exact = TRUE)
+  byn <- names(by1$values %||% list())
+  fw <- max(1L, max(nchar(trim(tables[[1]][[v]]))))
+  cols <- lapply(byn, function(bv) {
+    list(
+      name = tolower(bv),
+      disp = bv,
+      char = TRUE,
+      len = info[[bv]]$len %||% 8L,
+      src = paste0("by:", bv)
+    )
+  })
+  cols <- c(
+    cols,
+    list(
+      list(name = "table", disp = "Table", char = TRUE, len = 256L, src = "table"),
+      list(
+        name = tolower(paste0("f_", v)),
+        disp = paste0("F_", v),
+        char = TRUE,
+        len = fw,
+        label = i$label %||% v,
+        src = "fval"
+      ),
+      list(name = tolower(v), disp = v, char = TRUE, len = i$len %||% 8L, src = "raw"),
+      list(
+        name = "frequency",
+        disp = "Frequency",
+        char = FALSE,
+        len = 8L,
+        fmt = fmt_spec("best", 8L),
+        src = "Frequency"
+      ),
+      list(
+        name = "percent",
+        disp = "Percent",
+        char = FALSE,
+        len = 8L,
+        fmt = fmt_spec("", 6L, 2L),
+        src = "Percent"
+      ),
+      list(
+        name = "cumfrequency",
+        disp = "CumFrequency",
+        char = FALSE,
+        len = 8L,
+        fmt = fmt_spec("best", 8L),
+        label = "Cumulative Frequency",
+        src = "CumFrequency"
+      ),
+      list(
+        name = "cumpercent",
+        disp = "CumPercent",
+        char = FALSE,
+        len = 8L,
+        fmt = fmt_spec("", 6L, 2L),
+        label = "Cumulative Percent",
+        src = "CumPercent"
+      )
+    )
+  )
+  meta <- proc_out_meta(lapply(cols, function(cc) cc[setdiff(names(cc), c("src", "value"))]))
+  meta$memlabel <- attr(tables[[1]], "label", exact = TRUE)
+  parts <- lapply(tables, function(tb) {
+    n <- nrow(tb)
+    lv <- trim(tb[[v]])
+    byv <- attr(tb, "by", exact = TRUE)$values %||% list()
+    x <- lapply(cols, function(cc) {
+      if (startsWith(cc$src, "by:")) {
+        rep_len(as.character(byv[[substring(cc$src, 4L)]]), n)
+      } else {
+        switch(cc$src, table = rep(paste("Table", v), n), fval = lv, raw = lv, tb[[cc$src]])
+      }
+    })
+    names(x) <- vapply(cols, `[[`, "", "name")
+    tibble::new_tibble(x, nrow = n)
+  })
+  data <- if (length(parts) == 1L) parts[[1L]] else ods_stack(parts)
+  names(data) <- meta$vars
+  list(data = data, meta = meta)
 }

@@ -92,7 +92,12 @@ proc_registry <- list(
   # the procedure title is part of the listing of the tables (freq_listing_tables())
   freq = list(
     compute = function(d, spec, settings) proc_execute(freq_ir_of(spec), d),
-    templates = c(Freq = "base.freq.lines"),
+    templates = c(
+      OneWayFreqs = "base.freq.oneway",
+      CrossTabFreqs = "base.freq.crosstab",
+      ChiSq = "base.freq.chisq"
+    ),
+    ods_output = function(tables, spec, line) freq_ods_output(tables, spec, line),
     listing = function(tables, settings) freq_listing_tables(tables, settings$center),
     form = list(
       step_spec = function(step, meta, last) freq_step_spec(step, meta, last),
@@ -285,9 +290,9 @@ proc_compute_in <- function(name, df, spec, settings, inputs = NULL) {
   )
   reqs <- settings$ods_output
   # PROC PRINT: the engine writes the WARNING of a pending request (run.R)
-  if (length(reqs) > 0 && !tolower(name) %in% c("print", "freq")) {
-    # ODS OUTPUT data sets (ods_output.R): PROC MEANS and PROC TABULATE
-    if (is.null(e$ods_output) || !tolower(name) %in% c("means", "tabulate")) {
+  if (length(reqs) > 0 && !tolower(name) %in% "print") {
+    # ODS OUTPUT data sets (ods_output.R): PROC MEANS, PROC TABULATE, PROC FREQ
+    if (is.null(e$ods_output) || !tolower(name) %in% c("means", "tabulate", "freq")) {
       abort_unsupported(paste0("ODS OUTPUT in a PROC ", toupper(name), " step"), spec$line)
     }
     ods <- ods_output_write(res$tables, spec, reqs, e$ods_output, name)

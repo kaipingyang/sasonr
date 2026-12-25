@@ -73,10 +73,12 @@ api_freq <- function(df, ...) {
   if (length(tbs) == 1L) tbs[[1]] else tbs
 }
 
-test_that("res@ods of a PROC FREQ result fails loud (no ODS OUTPUT data sets yet)", {
+test_that("res@ods of a PROC FREQ result returns the OneWayFreqs ODS data set", {
   d <- data.frame(g = c("a", "a", "b"))
   res <- sas_proc_freq(d, tables = sas_freq_tables("g"))
-  expect_error(res@ods, "OneWayFreqs", class = "sasonr_unsupported")
+  ods <- res@ods
+  expect_named(ods, "OneWayFreqs")
+  expect_identical(ods$OneWayFreqs, tibble::as_tibble(res))
 })
 
 test_that("sas_proc_freq() gives the OneWayFreqs table of the program", {

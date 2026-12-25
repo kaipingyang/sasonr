@@ -134,8 +134,10 @@ test_that("BY groups, WHERE, OUT= and the OUTPUT statement: the step equals the 
     vapply(res$tables, function(tb) attr(tb, "by")$values$arm, ""),
     c("A", "B")
   )
-  # the ODS OUTPUT data sets of the FREQ tables are not built yet
-  expect_error(tibble::as_tibble(res), "OneWayFreqs", class = "sasonr_unsupported")
+  # the ODS OUTPUT data set of the OneWayFreqs table, the BY variable first
+  tb <- tibble::as_tibble(res)
+  expect_identical(nrow(tb), sum(vapply(res$tables, nrow, 0L)))
+  expect_identical(names(tb)[1:3], c("arm", "Table", "F_sev"))
   skip_if_not_installed("generics")
   expect_identical(generics::glance(res)$by_groups, 2L)
   expect_identical(generics::glance(res)$procedure, "FREQ")
@@ -280,7 +282,8 @@ test_that("statistics tables handed out at full precision are gated by strict mo
   np <- ae |> sas_proc_freq(tables = sas_freq_tables("arm*sev / chisq noprint"))
   expect_error(tibble::as_tibble(np), class = "sasonr_strict_error")
   withr::local_options(sasonr.strict = FALSE)
-  expect_error(suppressWarnings(tibble::as_tibble(np)), class = "sasonr_unsupported")
+  tb_np <- suppressWarnings(tibble::as_tibble(np))
+  expect_s3_class(tb_np, "tbl_df")
   chi <- np$tables[[1]]
   expect_identical(chi$Statistic[1:2], c("Chi-Square", "Likelihood Ratio Chi-Square"))
   expect_identical(

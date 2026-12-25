@@ -22,15 +22,6 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
   }
   def <- ses$macros[[nm]]
   if (!is.null(def)) {
-    if (isTRUE(def$cg_symput)) {
-      abort_unsupported(
-        paste0(
-          "a CALL SYMPUT in a macro with a computed %GOTO (local SYMPUT scope): %",
-          toupper(nm)
-        ),
-        line
-      )
-    }
     return(mp_call(def, src, ses, sink))
   }
   # MLOGIC traces only the statements of mac_mlogic()
@@ -204,6 +195,11 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
           paste0("Apparent invocation of macro ", toupper(nm), " not resolved."),
           before_line = TRUE
         )
+        # the compiler's ERROR 180-322 at the invocation comes before the
+        # symbolic-reference WARNINGs of the text after it (SAS log order):
+        # hold those WARNINGs until the first ERROR has been written
+        rt <- rt_diag()
+        rt$defer_warn <- TRUE
         sink$add(paste0("%", raw))
         src$unchanged <- TRUE
       } else if (isTRUE(sink$compiler) && isTRUE(sink$step) && isTRUE(sink$at_stmt_start())) {
@@ -1052,12 +1048,15 @@ mp_define <- function(src, ses) {
     mTmap = pt$map[lead + seq_len(nchar(body_text))],
     mTcp = utf8ToInt(pt$T),
     labels = bscan$labels,
-    # a computed %GOTO (its label has & or %) and a CALL SYMPUT in the body:
-    # SAS then puts the SYMPUT variable in the local table of this macro
-    # (mf21); sasonr does not implement that scope rule and fails loud at the
-    # call (mp_call_check())
-    cg_symput = grepl("%goto[^;]*[&%]", body_text, ignore.case = TRUE) &&
-      grepl("\\bcall[[:space:]]+symputx?[[:space:]]*\\(", body_text, ignore.case = TRUE)
+    # a computed %GOTO: the label after %goto holds & or %.  A CALL SYMPUT then
+    # creates a CALL SYMPUT variable in this macro's local table even when the
+    # table is empty; the tokens decide (a %goto to a plain label is not one)
+    computed_goto = {
+      m <- regmatches(body_text, gregexpr("(?i)%goto[ \t]*[^; \t\r\n]+", body_text, perl = TRUE))[[
+        1
+      ]]
+      any(grepl("[&%]", sub("(?i)^%goto[ \t]*", "", m)))
+    }
   )
   # a redefined macro invalidates the place tables cached for its text
   if (!is.null(ses$mp_tab)) {
@@ -1280,7 +1279,8 @@ mp_call <- function(def, src, ses, sink) {
     mCol = ptab$col,
     mPiece = ptab$piece,
     mPiece0 = piece0,
-    mTcp = def$mTcp
+    mTcp = def$mTcp,
+    computed_goto = isTRUE(def$computed_goto)
   )
   for (nm in names(vals)) {
     assign(nm, vals[[nm]], envir = frame$vars)

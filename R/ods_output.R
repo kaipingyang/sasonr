@@ -22,7 +22,28 @@
 
 parse_ods_output <- function(p, line) {
   advance(p, 2L)
-  reqs <- list()
+  # ODS OUTPUT CLOSE: the pending requests are dropped
+  if (tk_type(p) == "name" && tolower(tk_val(p)) == "close") {
+    advance(p)
+    if (tk_type(p) != "semi") {
+      abort_unsupported("ODS OUTPUT CLOSE with anything after it", line)
+    }
+    advance(p)
+    return(list(type = "global", kind = "ods_output_close", line = line))
+  }
+  # one request per '=' before the semicolon; allocate before parsing them
+  nreq <- 0L
+  for (k in 0L:(p$n - p$pos)) {
+    t <- tk_type(p, k)
+    if (t == "semi" || t == "eof") {
+      break
+    }
+    if (is_op(p, "=", k)) {
+      nreq <- nreq + 1L
+    }
+  }
+  reqs <- vector("list", nreq)
+  ir <- 0L
   while (tk_type(p) != "semi") {
     if (at_eof(p)) {
       abort_syntax("missing semicolon after ODS OUTPUT", line)
@@ -39,8 +60,19 @@ parse_ods_output <- function(p, line) {
       parts <- c(parts, tk_val(p, 1L))
       advance(p, 2L)
     }
+    match_all <- FALSE
     if (tk_type(p) == "lparen") {
-      abort_unsupported("ODS OUTPUT options MATCH_ALL, PERSIST= and NOWARN", line)
+      advance(p)
+      if (tk_type(p) == "name" && tk_low(p) == "match_all") {
+        advance(p)
+        match_all <- TRUE
+      } else {
+        abort_unsupported("ODS OUTPUT options PERSIST= and NOWARN (only MATCH_ALL)", line)
+      }
+      if (tk_type(p) != "rparen") {
+        abort_unsupported("ODS OUTPUT options after MATCH_ALL", line)
+      }
+      advance(p)
     }
     if (!is_op(p, "=")) {
       abort_unsupported(
@@ -71,7 +103,8 @@ parse_ods_output <- function(p, line) {
     if (tk_type(p) == "lparen") {
       abort_unsupported("data set options on an ODS OUTPUT data set", line)
     }
-    reqs[[length(reqs) + 1L]] <- list(object = parts, ds = ds, line = line)
+    ir <- ir + 1L
+    reqs[[ir]] <- list(object = parts, ds = ds, line = line, match_all = match_all)
   }
   advance(p)
   list(type = "global", kind = "ods_output", requests = reqs, line = line)
@@ -136,6 +169,30 @@ ods_output_write <- function(tables, spec, reqs, writer, proc) {
         abort_unsupported("two ODS OUTPUT requests for tables the step does not produce", rq$line)
       }
       missing <- c(missing, rq$object)
+      next
+    }
+    if (isTRUE(rq$match_all) && length(hit) > 1L) {
+      if (!identical(tolower(attr(hit[[1]], "name", exact = TRUE)), "onewayfreqs")) {
+        abort_unsupported(
+          paste0("ODS OUTPUT ", rq$object[1], "(MATCH_ALL) of ", length(hit), " tables"),
+          rq$line
+        )
+      }
+      dsn <- ods_match_all_names(rq$ds, length(hit))
+      for (i in seq_along(hit)) {
+        if (dsn[i] %in% names(out)) {
+          abort_unsupported(
+            paste0("two ODS OUTPUT requests for the data set WORK.", toupper(dsn[i])),
+            rq$line
+          )
+        }
+        res <- writer(hit[i], spec, rq$line)
+        out[[dsn[i]]] <- res
+        notes <- c(
+          notes,
+          list(list(name = toupper(dsn[i]), nobs = nrow(res$data), nvar = ncol(res$data)))
+        )
+      }
       next
     }
     if (rq$ds %in% names(out)) {

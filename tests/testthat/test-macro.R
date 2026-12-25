@@ -1130,3 +1130,87 @@ test_that("macro parameter binding errors are an ERROR and skip the call", {
     c("ERROR: More positional parameters found than defined.", "D-done")
   )
 })
+
+test_that("CALL SYMPUT writes to the nearest nonempty symbol table; a computed %GOTO makes the table nonempty", {
+  # a macro without parameters or %LOCAL: the variable goes to the global table
+  code <- "%macro plain; data _null_; call symputx('p', 1); run; %mend; %plain %put p=&p;"
+  expect_equal(mlog(code), "p=1")
+  # a %LOCAL variable makes the local table nonempty: the variable stays local
+  code <- "%macro m; %local y; %let y = 1; data _null_; call symputx('v', 2); run; %put in=&v; %mend; %m %put out=%symexist(v);"
+  expect_equal(mlog(code), c("in=2", "out=0"))
+  # a computed %GOTO: the variable is created in that macro's local table even when it is empty
+  code <- "%macro cg; %goto &lbl.; %put no; %done: data _null_; call symputx('g', 3); run; %return; %mend; %let lbl = done; %cg %put out=%symexist(g);"
+  expect_equal(mlog(code), "out=0")
+  # two levels: the inner macro has an empty table, the outer one a %LOCAL -> the outer table
+  code <- "%macro inner; data _null_; call symputx('w', 1); run; %mend; %macro outer; %local z; %let z = 1; %inner %put z=&z w=&w; %mend; %outer %put out=%symexist(w);"
+  expect_equal(mlog(code), c("z=1 w=1", "out=0"))
+  # SYMPUTX scope characters: G global, L local
+  code <- "%macro sc; data _null_; call symputx('gg', 1, 'G'); call symputx('ll', 2, 'L'); run; %put g=&gg l=&ll; %mend; %sc %put outg=%symexist(gg) outl=%symexist(ll);"
+  expect_equal(mlog(code), c("g=1 l=2", "outg=1 outl=0"))
+})
+
+test_that("a macro with a %GOTO and no %label is a dummy macro", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  prog <- paste(
+    "%macro cg1;",
+    "  %if 1=0 %then %goto &where;",
+    "%mend;",
+    "%cg1",
+    "data a;",
+    "  y = 2;",
+    "run;",
+    sep = "\n"
+  )
+  r <- suppressWarnings(sas_run(prog, on_error = "sas"))
+  lg <- paste(as.character(sas_log(r, echo = FALSE)), collapse = "\n")
+  expect_true(grepl(
+    "The macro CG1 contains at least one %GOTO statement, but no valid labels were defined.  The macro will not be compiled.",
+    lg,
+    fixed = TRUE
+  ))
+  expect_true(grepl("ERROR: A dummy macro will be compiled.", lg, fixed = TRUE))
+  expect_true(grepl("WARNING: Apparent invocation of macro CG1 not resolved.", lg, fixed = TRUE))
+  expect_true(grepl("ERROR 180-322", lg, fixed = TRUE))
+  expect_false("a" %in% names(r$work))
+})
+
+test_that("a %GOTO after %THEN with no label is detected; a later macro's label does not count", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  prog <- paste(
+    "%macro cg1;",
+    "  data _null_;",
+    "    call symput('cgvar1', 'a token');",
+    "  run;",
+    "  data _null_;",
+    "    put \"IN=[&cgvar1]\";",
+    "  run;",
+    "  %if 1=0 %then %goto &where;",
+    "%mend cg1;",
+    "%cg1",
+    "data _null_;",
+    "  put \"OPEN=[&cgvar1]\";",
+    "run;",
+    "%macro other;",
+    "  %done:",
+    "  %put done;",
+    "%mend;",
+    sep = "\n"
+  )
+  r <- suppressWarnings(sas_run(prog, on_error = "sas"))
+  lg <- as.character(sas_log(r, echo = FALSE))
+  expect_true(any(grepl(
+    "The macro CG1 contains at least one %GOTO statement, but no valid labels were defined.  The macro will not be compiled.",
+    lg,
+    fixed = TRUE
+  )))
+  expect_true(any(grepl("ERROR: A dummy macro will be compiled.", lg, fixed = TRUE)))
+  expect_true(any(grepl(
+    "WARNING: Apparent invocation of macro CG1 not resolved.",
+    lg,
+    fixed = TRUE
+  )))
+  # the invocation's ERROR 180-322 comes before the symbolic-reference WARNING
+  i_err <- which(grepl("^ERROR 180-322:", lg))[1]
+  i_warn <- which(grepl("^WARNING: Apparent symbolic reference CGVAR1 not resolved.", lg))[1]
+  expect_lt(i_err, i_warn)
+})

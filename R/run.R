@@ -1028,7 +1028,7 @@ engine_exec_steps <- function(eng, text, line) {
           inherits = FALSE
         )
       ok <- step$type == "data" ||
-        (step$type == "proc" && step$name %in% c("means", "tabulate")) ||
+        (step$type == "proc" && step$name %in% c("means", "tabulate", "freq")) ||
         ok_print
       if (!ok || isTRUE(eng$syntax_check)) {
         abort_unsupported(
@@ -1040,7 +1040,7 @@ engine_exec_steps <- function(eng, text, line) {
               paste("PROC", toupper(if (step$type == "sql_begin") "sql" else step$name))
             },
             if (isTRUE(eng$syntax_check)) " in syntax-check mode",
-            " (supported: PROC MEANS, PROC TABULATE, PROC PRINT with one request, a DATA step in between)"
+            " (supported: PROC MEANS, PROC TABULATE, PROC FREQ, PROC PRINT with one request, a DATA step in between)"
           ),
           step$line
         )
@@ -2488,6 +2488,10 @@ engine_global <- function(eng, g) {
       }
       eng$session$ods_rtf <- NULL
     }
+  }
+  if (g$kind == "ods_output_close") {
+    # `ods output close;`: the pending ODS OUTPUT requests are dropped
+    eng$session$ods_output <- list()
   }
   if (g$kind == "ods_output") {
     eng$session$ods_output <- c(eng$session$ods_output, g$requests)

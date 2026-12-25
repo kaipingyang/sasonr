@@ -77,9 +77,7 @@ test_that("a pending request at the end of the program writes nothing", {
 
 test_that("forms and layouts without a documented result fail loud", {
   fails <- c(
-    "ods output Summary(match_all)=s;\nproc means data=have mean; var x; run;",
     "ods output Summary(persist=proc)=s;\nproc means data=have mean; var x; run;",
-    "ods output close;",
     "ods output Summary;",
     "ods output Summary=s(keep=x_mean);",
     "ods output Summary=lib.s;",

@@ -421,7 +421,11 @@ mv_symput <- function(ses, name, value, scope = NULL) {
     if (is.null(target)) {
       target <- ses$globals
       for (k in rev(seq_along(ses$frames))) {
-        if (length(ls(ses$frames[[k]]$vars, all.names = TRUE)) > 0) {
+        # a macro with a computed %GOTO counts as nonempty
+        if (
+          length(ls(ses$frames[[k]]$vars, all.names = TRUE)) > 0 ||
+            isTRUE(ses$frames[[k]]$computed_goto)
+        ) {
           target <- ses$frames[[k]]$vars
           break
         }
@@ -447,7 +451,9 @@ mac_error_note <- function(msg) {
 # (an unresolved macro call at the start of an open-code statement).
 mac_warn <- function(msg, class = "sasonr_macro_warning", before_line = FALSE) {
   rt <- rt_diag()
-  if (is.function(rt$on_warn)) {
+  if (isTRUE(rt$defer_warn)) {
+    env_append(rt, "deferred_warns", msg)
+  } else if (is.function(rt$on_warn)) {
     if (before_line) rt$on_warn(msg, before_line = TRUE) else rt$on_warn(msg)
   }
   cli::cli_warn(msg, class = class)

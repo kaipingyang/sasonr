@@ -1806,7 +1806,7 @@ test_that("a macro error in a step does not leak into the next submission of the
   expect_true("y" %in% names(r$work))
 })
 
-test_that("CALL SYMPUT in a macro with a computed %GOTO fails loud", {
+test_that("CALL SYMPUT in a macro with a computed %GOTO goes to that macro's local table", {
   cg <- paste(
     "%let where = done;",
     "%macro cg;",
@@ -1820,10 +1820,13 @@ test_that("CALL SYMPUT in a macro with a computed %GOTO fails loud", {
     "%cg",
     sep = "\n"
   )
-  expect_error(
-    suppressWarnings(sas_run(cg, on_error = "sas")),
-    class = "sasonr_unsupported"
-  )
+  r <- suppressWarnings(sas_run(
+    paste(cg, "%put EX=[%symexist(cgvar1)];", sep = "\n"),
+    on_error = "sas"
+  ))
+  lg <- paste(as.character(sas_log(r, echo = FALSE)), collapse = "\n")
+  expect_true(grepl("IN=[a token]", lg, fixed = TRUE))
+  expect_true(grepl("EX=[0]", lg, fixed = TRUE))
   # a macro without a computed %GOTO keeps its SYMPUT variable global
   plain <- paste(
     "%macro plain;",

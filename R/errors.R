@@ -879,6 +879,17 @@ engine_global_error <- function(eng, e) {
     log_emit(eng, "echo", phase = "compile", src = e$sas_line)
   }
   err_emit_error(eng, e)
+  # a WARNING the macro processor held back for text after an unresolved
+  # invocation (the ERROR above comes first in the log)
+  rt <- eng$session$rt
+  if (length(rt$deferred_warns)) {
+    warns <- rt$deferred_warns
+    rt$deferred_warns <- list()
+    rt$defer_warn <- FALSE
+    for (msg in warns) {
+      log_emit(eng, "warning", text = paste("WARNING:", msg), src = eng$src_line %||% 0L)
+    }
+  }
   err_set_macro(eng, syscc = 1012)
   # (ERROR 180-322: under NOSYNTAXCHECK no syntax-check mode)
   if (!nosc) {

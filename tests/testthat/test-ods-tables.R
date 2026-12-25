@@ -163,10 +163,10 @@ test_that("layouts outside the ODS OUTPUT rules sasonr has fail loud", {
     class = "sasonr_unsupported"
   )
   expect_match(sas_ods_html(tb), "<table", fixed = TRUE)
-  # a procedure whose ODS OUTPUT data sets are not built yet
+  # PROC FREQ's ODS OUTPUT data sets are built by WP-9
   fr <- ot_have |> sas_proc_freq(tables = sas_freq_tables("grp"))
-  expect_error(fr@ods, "OneWayFreqs", class = "sasonr_unsupported")
-  expect_error(tibble::as_tibble(fr), class = "sasonr_unsupported")
+  expect_named(fr@ods, "OneWayFreqs")
+  expect_identical(fr@ods$OneWayFreqs, tibble::as_tibble(fr))
   expect_match(sas_ods_html(fr), "<table", fixed = TRUE)
 })
 
