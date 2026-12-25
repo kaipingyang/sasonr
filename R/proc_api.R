@@ -334,6 +334,16 @@ proc_api_spec$compare <- list(
   options_of = "compare",
   stmts = c("var", "with", "id", "by")
 )
+proc_api_spec$report <- list(
+  kind = "options",
+  ds = "data",
+  ds_in = "data",
+  options = "parse_report_options",
+  stmt = "parse_report_stmt",
+  options_fn = "sas_report_options",
+  options_of = "report",
+  stmts = c("column", "define", "breaks", "rbreaks", "compute", "where", "format", "label")
+)
 
 # The SAS text of a statement argument: names (`c(a, desc(b))`, `a`), or
 # strings with the statement's SAS text (`c("a", "descending b")`,
@@ -397,6 +407,12 @@ proc_stmt_of_arg <- function(name, kw, e, state = NULL) {
     }
     return(list(stmt = "run", line = 1L))
   }
+  if (identical(name, "report") && identical(kw, "breaks")) {
+    kw <- "break"
+  }
+  if (identical(name, "report") && identical(kw, "rbreaks")) {
+    kw <- "rbreak"
+  }
   text <- proc_stmt_arg_text(e, kw)
   if (is.null(text) || !nzchar(trimws(text))) {
     rlang::abort(
@@ -440,6 +456,12 @@ proc_stmt_value <- function(s, proc = NULL) {
   }
   if (identical(s$stmt, "format")) {
     return(proc_format_value(s) %||% s[["text"]])
+  }
+  if (identical(proc, "report")) {
+    v <- proc_report_stmt_value(s)
+    if (!is.null(v)) {
+      return(v)
+    }
   }
   if (identical(s$stmt, "by")) {
     items <- Map(
@@ -493,6 +515,142 @@ proc_stmt_value <- function(s, proc = NULL) {
   text
 }
 
+# A structured R call for the PROC REPORT statements that have builders; NULL
+# keeps the statement as its SAS text.
+proc_report_stmt_value <- function(s) {
+  switch(
+    s$stmt,
+    column = {
+      if (!identical(s$alias, s$vars)) {
+        return(NULL)
+      }
+      rlang::call2("sas_report_column", !!!lapply(s$vars, rlang::sym))
+    },
+    define = {
+      if (!is.null(s$format)) {
+        return(NULL)
+      }
+      args <- list(rlang::sym(s$item))
+      if (!is.null(s$usage)) {
+        args$usage <- s$usage
+      }
+      if (!is.null(s$stat)) {
+        args$stat <- s$stat
+      }
+      if (!is.null(s$heading)) {
+        args$heading <- s$heading
+      }
+      if (!is.null(s$width)) {
+        args$width <- s$width
+      }
+      if (!is.null(s$spacing)) {
+        args$spacing <- s$spacing
+      }
+      if (!is.null(s$order)) {
+        args$order <- s$order
+      }
+      if (isTRUE(s$noprint)) {
+        args$noprint <- TRUE
+      }
+      if (isTRUE(s$flow)) {
+        args$flow <- TRUE
+      }
+      if (identical(s$just, "c")) {
+        args$center <- TRUE
+      }
+      if (identical(s$just, "l")) {
+        args$left <- TRUE
+      }
+      if (identical(s$just, "r")) {
+        args$right <- TRUE
+      }
+      if (isTRUE(s$descending)) {
+        args$descending <- TRUE
+      }
+      if (isTRUE(s$missing)) {
+        args$missing <- TRUE
+      }
+      rlang::call2("sas_report_define", !!!args)
+    },
+    `break` = {
+      args <- list(s$where, rlang::sym(s$var))
+      for (o in s$opts) {
+        args[[o]] <- TRUE
+      }
+      rlang::call2("sas_report_break", !!!args)
+    },
+    rbreak = {
+      args <- list(s$where)
+      for (o in s$opts) {
+        args[[o]] <- TRUE
+      }
+      rlang::call2("sas_report_rbreak", !!!args)
+    },
+    compute = {
+      line_calls <- vector("list", length(s$lines))
+      simple <- logical(length(s$lines))
+      for (i in seq_along(s$lines)) {
+        at <- NULL
+        text <- NULL
+        ok <- TRUE
+        for (p in s$lines[[i]]$parts) {
+          if (identical(p$kind, "at")) {
+            at <- p$col
+          } else if (identical(p$kind, "text") && is.null(text)) {
+            text <- p$text
+          } else {
+            ok <- FALSE
+            break
+          }
+        }
+        if (ok && !is.null(text)) {
+          args <- list(text = text)
+          if (!is.null(at)) {
+            args$at <- as.integer(at)
+          }
+          line_calls[[i]] <- rlang::call2("sas_report_line", !!!args)
+          simple[[i]] <- TRUE
+        }
+      }
+      lines <- if (all(simple)) {
+        rlang::call2("list", !!!line_calls)
+      } else {
+        vapply(
+          s$lines,
+          function(ln) {
+            parts <- vapply(
+              ln$parts,
+              function(p) {
+                switch(
+                  p$kind,
+                  at = paste0("@", p$col),
+                  text = paste0("'", gsub("'", "''", p$text, fixed = TRUE), "'"),
+                  item = paste0(
+                    p$item,
+                    if (!is.null(p$stat)) paste0(".", p$stat) else "",
+                    if (!is.null(p$fmt)) paste0(" ", p$fmt$text) else ""
+                  ),
+                  ""
+                )
+              },
+              ""
+            )
+            paste0("line ", paste(parts, collapse = " "), ";")
+          },
+          ""
+        )
+      }
+      rlang::call2(
+        "sas_report_compute",
+        s$where,
+        target = if (!is.null(s$target)) rlang::sym(s$target) else NULL,
+        lines = lines
+      )
+    },
+    NULL
+  )
+}
+
 # The IR of a step from the arguments of its verb: `opts` the PROC statement
 # options (data, out, switches, valued options), `stmts` the statement
 # arguments as expressions, in order (a statement given twice is two
@@ -510,6 +668,21 @@ proc_ir_of_args <- function(name, opts, stmts, line = 1L) {
     st <- new.env(parent = emptyenv())
     st$list <- list()
     st
+  }
+  if (identical(name, "report") && length(stmts)) {
+    # `define = list(sas_report_define(...), ...)` is several DEFINE statements
+    stmts <- unlist(
+      recursive = FALSE,
+      lapply(seq_along(stmts), function(i) {
+        kw <- names(stmts)[i]
+        e <- stmts[[i]]
+        if (identical(kw, "define") && is.call(e) && identical(e[[1]], as.name("list"))) {
+          stats::setNames(as.list(e)[-1L], rep("define", length(e) - 1L))
+        } else {
+          stats::setNames(list(e), kw)
+        }
+      })
+    )
   }
   nodes <- Map(function(kw, e) proc_stmt_of_arg(name, kw, e, state), names(stmts), stmts)
   # a statement the parser skips (PROC TABULATE: noted, failed loud later)
@@ -629,9 +802,27 @@ proc_call_of_ir <- function(step, src = NULL) {
     } else if (is.null(sp$build)) {
       step$stmts
     }
+    report_defines <- if (identical(name, "report")) {
+      lapply(Filter(function(s) identical(s$stmt, "define"), nodes), function(s) {
+        proc_stmt_value(s, step$name)
+      })
+    } else {
+      list()
+    }
+    head_args <- args
+    extra <- vector("list", length(nodes))
+    n_extra <- 0L
+    define_added <- FALSE
     for (s in nodes) {
+      nm <- s$stmt
+      if (identical(name, "report") && identical(nm, "break")) {
+        nm <- "breaks"
+      }
+      if (identical(name, "report") && identical(nm, "rbreak")) {
+        nm <- "rbreaks"
+      }
       # a statement the call has no argument for: the step keeps its SAS text
-      if (!isTRUE(s$stmt %in% sp$stmts)) {
+      if (!isTRUE(nm %in% sp$stmts)) {
         return(NULL)
       }
       v <- proc_stmt_value(s, step$name)
@@ -643,8 +834,21 @@ proc_call_of_ir <- function(step, src = NULL) {
       if (identical(name, "format") && is.character(v) && format_text_has_macro(v)) {
         return(NULL)
       }
-      args <- c(args, stats::setNames(list(v), s$stmt))
+      if (identical(name, "report") && identical(nm, "define")) {
+        if (!define_added) {
+          if (any(vapply(report_defines, is.null, TRUE))) {
+            return(NULL)
+          }
+          n_extra <- n_extra + 1L
+          extra[[n_extra]] <- list(define = rlang::call2("list", !!!report_defines))
+          define_added <- TRUE
+        }
+      } else {
+        n_extra <- n_extra + 1L
+        extra[[n_extra]] <- stats::setNames(list(v), nm)
+      }
     }
+    args <- c(head_args, unlist(extra[seq_len(n_extra)], recursive = FALSE))
     if (form) {
       inner <- rlang::call2(paste0("sas_proc_", name), !!!args)
       return(
@@ -774,6 +978,14 @@ proc_ir_core <- function(x) {
   x$span <- NULL
   x$text <- NULL
   x$opt_text <- NULL
+  if (identical(x$name, "report") && is.list(x$stmts)) {
+    x$stmts <- lapply(x$stmts, function(s) {
+      if (!is.null(s$opts)) {
+        s$opts <- sort(s$opts)
+      }
+      s
+    })
+  }
   x[] <- lapply(x, proc_ir_core)
   # the order of named elements (options) carries no meaning
   if (!is.null(names(x)) && all(nzchar(names(x)))) {
@@ -794,6 +1006,29 @@ proc_ir_via_call <- function(step) {
     return(step)
   }
   if (length(step$titles)) {
+    return(step)
+  }
+  if (identical(proc_api_name(step), "copy")) {
+    call <- copy_call_of_ir(step)
+    if (is.null(call)) {
+      return(step)
+    }
+    inner <- call[[3L]]
+    plan <- rlang::eval_tidy(inner, env = asNamespace("sasonr"))
+    same <- identical(plan$inlib, step$inlib) &&
+      identical(plan$outlib, step$outlib) &&
+      identical(plan$select, step$select) &&
+      identical(plan$exclude, step$exclude) &&
+      identical(
+        isTRUE(identical(plan$options$memtype, "data")),
+        isTRUE(step$memtype_data)
+      )
+    if (!same) {
+      abort_unsupported(
+        "a PROC COPY step whose R call gives a different step",
+        step$line
+      )
+    }
     return(step)
   }
   call <- proc_call_of_ir(step)
@@ -1534,6 +1769,11 @@ proc_helper_call <- function(e) {
         "sas_tabulate_table",
         "sas_freq_tables",
         "sas_freq_exact",
+        "sas_report_column",
+        "sas_report_define",
+        "sas_report_break",
+        "sas_report_rbreak",
+        "sas_report_compute",
         proc_options_fns()
       )
 }

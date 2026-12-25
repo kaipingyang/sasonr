@@ -37,7 +37,9 @@ report_break_opts <- c("summarize", "ol", "ul", "dol", "dul", "skip", "suppress"
 
 parse_proc_report <- function(p, line) {
   advance(p)
+  start <- p$pos
   opts <- parse_report_options(p, line)
+  opt_text <- if (p$pos > start) tok_render(p, start, p$pos - 1L)
   advance(p)
   body <- proc_parse_body(p, "report", parse_report_stmt)
   list(
@@ -45,6 +47,7 @@ parse_proc_report <- function(p, line) {
     name = "report",
     line = line,
     options = opts,
+    opt_text = opt_text,
     stmts = body$stmts,
     titles = body$titles
   )
@@ -59,7 +62,7 @@ parse_report_int <- function(p, opt, line) {
   v
 }
 
-parse_report_options <- function(p, line) {
+parse_report_options <- function(p, line, pname = "report") {
   opts <- list()
   while (tk_type(p) != "semi") {
     if (at_eof(p)) {
@@ -336,6 +339,296 @@ parse_report_line <- function(p, lline) {
 }
 
 # Step specification --------------------------------------------------------------
+
+sas_report_stmt <- function(text) {
+  structure(text, class = c("sas_report_stmt", "sas_stmt_text"))
+}
+
+#' Structured PROC REPORT statements
+#'
+#' Builders for the statements passed to [sas_proc_report()]: COLUMN, DEFINE,
+#' BREAK, RBREAK and COMPUTE.
+#'
+#' @param ... Report item names (COLUMN), or the parts of a COMPUTE block.
+#' @param item The report item of a DEFINE.
+#' @param usage `"display"`, `"order"`, `"group"` or `"analysis"`.
+#' @param stat An analysis statistic (e.g. `"sum"`).
+#' @param heading The column heading.
+#' @param format,width,order,spacing Format, width and order options.
+#' @param noprint,flow,center,left,right,descending,missing,summarize,ol,ul,dol,dul,skip,suppress,page
+#'   Statement flags.
+#' @param where `"before"` or `"after"`.
+#' @param var The BREAK variable.
+#' @param target The COMPUTE target (`NULL`, `"_page_"` or a report item).
+#' @param lines The LINE statements of a COMPUTE block.
+#' @return A `sas_report_stmt` (also a `sas_stmt_text`).
+#' @rdname sas_report_stmt
+#' @export
+sas_report_column <- function(...) {
+  ex <- rlang::enexprs(...)
+  v <- vapply(
+    ex,
+    function(x) {
+      if (is.symbol(x)) {
+        return(as.character(x))
+      }
+      if (rlang::is_string(x)) {
+        return(x)
+      }
+      rlang::abort("`sas_report_column()` takes report item names.", class = "sasonr_error")
+    },
+    ""
+  )
+  sas_report_stmt(paste(v, collapse = " "))
+}
+
+#' @rdname sas_report_stmt
+#' @export
+sas_report_define <- function(
+  item,
+  usage = NULL,
+  stat = NULL,
+  heading = NULL,
+  format = NULL,
+  width = NULL,
+  order = NULL,
+  spacing = NULL,
+  noprint = FALSE,
+  flow = FALSE,
+  center = FALSE,
+  left = FALSE,
+  right = FALSE,
+  descending = FALSE,
+  missing = FALSE
+) {
+  item <- rlang::enexpr(item)
+  item <- if (is.symbol(item)) {
+    as.character(item)
+  } else if (rlang::is_string(item)) {
+    item
+  } else {
+    rlang::abort("`item` of `sas_report_define()` must be a report item.", class = "sasonr_error")
+  }
+  flags <- c(
+    if (isTRUE(noprint)) "noprint",
+    if (isTRUE(flow)) "flow",
+    if (isTRUE(center)) "center",
+    if (isTRUE(left)) "left",
+    if (isTRUE(right)) "right",
+    if (isTRUE(descending)) "descending",
+    if (isTRUE(missing)) "missing"
+  )
+  parts <- c(
+    if (!is.null(usage)) usage,
+    if (!is.null(stat)) stat,
+    if (!is.null(heading)) paste0("\"", gsub("\"", "\"\"", heading, fixed = TRUE), "\""),
+    if (!is.null(width)) paste0("width=", as.integer(width)),
+    if (!is.null(spacing)) paste0("spacing=", as.integer(spacing)),
+    if (!is.null(format)) paste0("format=", format),
+    if (!is.null(order)) paste0("order=", order),
+    flags
+  )
+  sas_report_stmt(paste0(item, " / ", paste(parts, collapse = " ")))
+}
+
+#' @rdname sas_report_stmt
+#' @export
+sas_report_break <- function(
+  where,
+  var,
+  summarize = FALSE,
+  ol = FALSE,
+  ul = FALSE,
+  dol = FALSE,
+  dul = FALSE,
+  skip = FALSE,
+  suppress = FALSE,
+  page = FALSE
+) {
+  var <- rlang::enexpr(var)
+  var <- if (is.symbol(var)) {
+    as.character(var)
+  } else if (rlang::is_string(var)) {
+    var
+  } else {
+    rlang::abort("`var` of `sas_report_break()` must be a report item.", class = "sasonr_error")
+  }
+  flags <- c(
+    if (isTRUE(summarize)) "summarize",
+    if (isTRUE(ol)) "ol",
+    if (isTRUE(ul)) "ul",
+    if (isTRUE(dol)) "dol",
+    if (isTRUE(dul)) "dul",
+    if (isTRUE(skip)) "skip",
+    if (isTRUE(suppress)) "suppress",
+    if (isTRUE(page)) "page"
+  )
+  sas_report_stmt(paste0(
+    where,
+    " ",
+    var,
+    if (length(flags)) paste0(" / ", paste(flags, collapse = " ")) else ""
+  ))
+}
+
+#' @rdname sas_report_stmt
+#' @export
+sas_report_rbreak <- function(
+  where,
+  summarize = FALSE,
+  ol = FALSE,
+  ul = FALSE,
+  dol = FALSE,
+  dul = FALSE,
+  skip = FALSE,
+  suppress = FALSE
+) {
+  flags <- c(
+    if (isTRUE(summarize)) "summarize",
+    if (isTRUE(ol)) "ol",
+    if (isTRUE(ul)) "ul",
+    if (isTRUE(dol)) "dol",
+    if (isTRUE(dul)) "dul",
+    if (isTRUE(skip)) "skip",
+    if (isTRUE(suppress)) "suppress"
+  )
+  sas_report_stmt(paste0(
+    where,
+    if (length(flags)) paste0(" / ", paste(flags, collapse = " ")) else ""
+  ))
+}
+
+#' @rdname sas_report_stmt
+#' @export
+sas_report_line <- function(text, at = NULL) {
+  if (!rlang::is_string(text)) {
+    rlang::abort("`text` of `sas_report_line()` must be one string.", class = "sasonr_error")
+  }
+  if (!is.null(at) && (!is.numeric(at) || length(at) != 1L || is.na(at))) {
+    rlang::abort("`at` of `sas_report_line()` must be one integer or NULL.", class = "sasonr_error")
+  }
+  parts <- c(
+    if (!is.null(at)) paste0("@", as.integer(at)),
+    paste0("'", gsub("'", "''", text, fixed = TRUE), "'")
+  )
+  structure(
+    paste0("line ", paste(parts, collapse = " "), ";"),
+    class = c("sas_report_line", "sas_report_stmt", "sas_stmt_text")
+  )
+}
+
+#' @rdname sas_report_stmt
+#' @export
+sas_report_compute <- function(where, target = NULL, lines) {
+  target <- rlang::enexpr(target)
+  target <- if (is.null(target) || identical(target, quote(NULL))) {
+    NULL
+  } else if (is.symbol(target)) {
+    as.character(target)
+  } else if (rlang::is_string(target)) {
+    target
+  } else {
+    rlang::abort(
+      "`target` of `sas_report_compute()` must be a report item or NULL.",
+      class = "sasonr_error"
+    )
+  }
+  if (!is.list(lines)) {
+    lines <- as.list(lines)
+  }
+  lines <- vapply(
+    lines,
+    function(x) {
+      if (inherits(x, "sas_report_line")) {
+        return(as.character(x))
+      }
+      if (inherits(x, "sas_report_stmt")) {
+        rlang::abort(
+          "`lines` of `sas_report_compute()` must be sas_report_line objects, not another report statement.",
+          class = "sasonr_error"
+        )
+      }
+      if (!rlang::is_string(x)) {
+        rlang::abort(
+          "`lines` of `sas_report_compute()` must be LINE statements.",
+          class = "sasonr_error"
+        )
+      }
+      x
+    },
+    ""
+  )
+  if (!length(lines) || anyNA(lines)) {
+    rlang::abort(
+      "`lines` of `sas_report_compute()` must be LINE statements.",
+      class = "sasonr_error"
+    )
+  }
+  sas_report_stmt(paste0(
+    where,
+    if (!is.null(target)) paste0(" ", target) else "",
+    "; ",
+    paste(lines, collapse = " "),
+    " endcomp"
+  ))
+}
+
+#' Options of the PROC REPORT statement
+#'
+#' Builds the `options` argument of [sas_proc_report()].
+#'
+#' @param nowd,headline,headskip,nocenter,center,missing,noheader PROC REPORT
+#'   statement flags.
+#' @param spacing,colwidth Integer spacing or column width.
+#' @param split The one-character split character.
+#' @return A `sasonr_proc_options` object.
+#' @rdname sas_proc_report
+#' @export
+sas_report_options <- function(
+  nowd = FALSE,
+  headline = FALSE,
+  headskip = FALSE,
+  nocenter = FALSE,
+  center = FALSE,
+  missing = FALSE,
+  noheader = FALSE,
+  spacing = NULL,
+  colwidth = NULL,
+  split = NULL
+) {
+  nms <- proc_options_names(sys.call(), names(formals(sys.function())))
+  proc_options_new("report", mget(nms, envir = environment()))
+}
+
+#' PROC REPORT
+#'
+#' The procedure form of PROC REPORT: one report step on a data frame.
+#'
+#' @param data A data frame.
+#' @param ... PROC REPORT statements (COLUMN, DEFINE, BREAK, RBREAK, COMPUTE,
+#'   WHERE, FORMAT, LABEL).
+#' @param options A list from [sas_report_options()], or `NULL`.
+#' @param .settings The settings of the step.
+#' @return A `sasonr_proc_result`.
+#' @rdname sas_proc_report
+#' @export
+sas_proc_report <- function(
+  data,
+  ...,
+  options = NULL,
+  .settings = sas_settings()
+) {
+  proc_form_call(
+    "report",
+    list(data = data),
+    list(data = substitute(data)),
+    rlang::enexprs(...),
+    options,
+    NULL,
+    .settings,
+    match.call()
+  )
+}
 
 report_form_outputs <- function(spec) {
   list(names = character(), meta = list(), warnings = character())

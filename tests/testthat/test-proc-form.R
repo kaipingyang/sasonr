@@ -378,7 +378,17 @@ test_that("the registry entry of a procedure form and its data set arguments", {
   }
   others <- setdiff(
     names(sasonr:::proc_api_spec),
-    c(forms, "univariate", "tabulate", "compare", "contents", "transpose", "rank", "print")
+    c(
+      forms,
+      "univariate",
+      "tabulate",
+      "compare",
+      "contents",
+      "transpose",
+      "rank",
+      "print",
+      "report"
+    )
   )
   expect_false(any(vapply(others, sasonr:::proc_has_form, NA)))
   expect_false(sasonr:::proc_has_form(NULL))

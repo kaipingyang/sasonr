@@ -65,3 +65,46 @@ test_that("arguments that differ from .sas_src stop the verb", {
   expect_error(sas_options(s, center = 1), class = "sasonr_error")
   expect_error(sas_title(s, "x", n = 11), class = "sasonr_error")
 })
+
+test_that("a TITLE inside a PROC step runs before the PROC verb", {
+  prog <- paste(
+    "data d; g = 'A'; run;",
+    "proc freq data=d;",
+    "  tables g;",
+    "  title 'inner';",
+    "run;",
+    sep = "\n"
+  )
+  txt <- paste(as.character(sas_script(sas_translate(prog))), collapse = "\n")
+  expect_match(txt, "sas_title(text = \"inner\"", fixed = TRUE)
+  expect_lt(
+    regexpr("sas_title", txt, fixed = TRUE)[1],
+    regexpr("sas_proc_step", txt, fixed = TRUE)[1]
+  )
+})
+
+test_that("a PROC step that keeps its SAS text keeps its TITLE with it", {
+  prog <- paste(
+    "data d; g = 'A'; x = 1; run;",
+    "proc freq data=d;",
+    "  tables g*x;",
+    "  title 'T';",
+    "  exact;",
+    "run;",
+    sep = "\n"
+  )
+  tr <- sas_translate(prog)
+  txt <- paste(as.character(sas_script(tr)), collapse = "\n")
+  expect_match(txt, "sas_deferred", fixed = TRUE)
+  expect_false(grepl("sas_title", txt, fixed = TRUE))
+  expect_match(txt, "title 'T';", fixed = TRUE)
+})
+
+test_that("an empty quoted TITLE is a title line, an unquoted TITLE cancels it", {
+  s <- sas_session()
+  on.exit(sas_session_close(s), add = TRUE)
+  s |> sas_title("A") |> sas_title("")
+  expect_identical(s$titles[1], "'")
+  s |> sas_title()
+  expect_true(is.na(s$titles[1]) || !nzchar(s$titles[1]))
+})

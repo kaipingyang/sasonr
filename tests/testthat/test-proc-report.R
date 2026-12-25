@@ -495,3 +495,109 @@ test_that("a FLOW row that does not fit moves to the next page whole", {
   expect_identical(x[at + 1L], "             value")
   expect_identical(sum(x == "          i  d"), 2L)
 })
+
+test_that("PROC REPORT has a procedure form and the script shows sas_proc_report()", {
+  code <- paste(
+    report_data,
+    "proc report data=have nowd;",
+    "  column region amount;",
+    "  define region / group;",
+    "  define amount / analysis sum;",
+    "run;",
+    sep = "\n"
+  )
+  r <- sas_run(code)
+  expect_identical(r$status, "ok")
+  txt <- paste(as.character(sas_script(sas_translate(code))), collapse = "\n")
+  expect_match(txt, "sas_proc_report(", fixed = TRUE)
+  expect_match(txt, "sas_report_options(nowd = TRUE)", fixed = TRUE)
+  expect_match(txt, "column = sas_report_column(region, amount)", fixed = TRUE)
+  expect_match(txt, "sas_report_define(region, usage = \"group\")", fixed = TRUE)
+  expect_match(txt, "define = list(", fixed = TRUE)
+})
+
+test_that("a PROC REPORT heading reads a macro variable known at run time", {
+  code <- paste(
+    "data a; x = 1; run;",
+    "proc sql; select count(*) into :n1 from a; quit;",
+    "proc report data=a nowd; column x; define x / display \"N=&n1\" width=20; run;",
+    sep = "\n"
+  )
+  r <- sas_run(code)
+  expect_true(any(grepl("N=\\s*1", r$listing)))
+  txt <- as.character(sas_script(sas_translate(code)))
+  expect_true(any(grepl("sas_macro_symget(\"n1\")", txt, fixed = TRUE)))
+  expect_false(any(grepl("sas_report_runtime", txt, fixed = TRUE)))
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = txt), env))
+  expect_true(any(grepl("N=\\s*1", sas_ods_listing(env$s))))
+})
+
+test_that("PROC REPORT writes breaks and rbreaks as argument names", {
+  code <- paste(
+    report_data,
+    "proc report data=have nowd;",
+    "  column region amount;",
+    "  define region / order;",
+    "  define amount / analysis sum;",
+    "  break after region / summarize;",
+    "  rbreak after / summarize;",
+    "run;",
+    sep = "\n"
+  )
+  txt <- as.character(sas_script(sas_translate(code)))
+  expect_true(any(grepl("breaks = sas_report_break(", txt, fixed = TRUE)))
+  expect_true(any(grepl("rbreaks = sas_report_rbreak(", txt, fixed = TRUE)))
+})
+
+test_that("COMPUTE LINE is a structured sas_report_line() call", {
+  code <- paste(
+    report_data,
+    "proc report data=have nowd;",
+    "  column region amount;",
+    "  define region / group;",
+    "  define amount / analysis sum;",
+    "  compute after region;",
+    "    line @1 'Total';",
+    "  endcomp;",
+    "run;",
+    sep = "\n"
+  )
+  txt <- as.character(sas_script(sas_translate(code)))
+  expect_true(any(grepl("sas_report_line(text = \"Total\", at = 1L)", txt, fixed = TRUE)))
+  expect_false(any(grepl("lines = \"line", txt, fixed = TRUE)))
+  expect_identical(sas_run(code)$status, "ok")
+})
+
+test_that("sas_report_line keeps single-quote text, & and % unchanged", {
+  code <- paste(
+    report_data,
+    "proc report data=have nowd;",
+    "  column region amount;",
+    "  define region / group;",
+    "  define amount / analysis sum;",
+    "  compute after region;",
+    "    line @1 'A&x %y ''q''';",
+    "  endcomp;",
+    "run;",
+    sep = "\n"
+  )
+  r <- sas_run(code)
+  expect_true(any(grepl("A&x %y 'q'", r$listing, fixed = TRUE)))
+  txt <- as.character(sas_script(sas_translate(code)))
+  expect_true(any(grepl("sas_report_line(", txt, fixed = TRUE)))
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = txt), env))
+  expect_identical(as.character(sas_ods_listing(env$s)), as.character(r$listing))
+})
+
+test_that("sas_report_compute rejects a non-LINE report statement", {
+  expect_error(
+    sas_report_compute(
+      "after",
+      lines = list(sas_report_break("after", "region", summarize = TRUE))
+    ),
+    "sas_report_line",
+    class = "sasonr_error"
+  )
+})

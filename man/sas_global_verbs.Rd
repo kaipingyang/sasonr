@@ -10,9 +10,23 @@
 \usage{
 sas_options(session, ..., .sas_src = NULL)
 
-sas_title(session, text = NULL, n = 1L, .resolve = TRUE, .sas_src = NULL)
+sas_title(
+  session,
+  text = NULL,
+  n = 1L,
+  .resolve = TRUE,
+  .sas_src = NULL,
+  .echo = TRUE
+)
 
-sas_footnote(session, text = NULL, n = 1L, .resolve = TRUE, .sas_src = NULL)
+sas_footnote(
+  session,
+  text = NULL,
+  n = 1L,
+  .resolve = TRUE,
+  .sas_src = NULL,
+  .echo = TRUE
+)
 
 sas_libname(
   session,
@@ -30,6 +44,8 @@ sas_libname(
 
 \item{.sas_src}{The SAS text of the statement in the program (from a
 translated script): it gives the source echo of the log.}
+
+\item{.echo}{Whether the statement is echoed to the log.}
 
 \item{text}{The title or footnote text: a string, or a named character
 vector (names \code{left}, \code{right}, \code{center}; \code{""} for no justification).

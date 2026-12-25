@@ -20,7 +20,8 @@ sas_data_step(
   merge = NULL,
   by = NULL,
   end = NULL,
-  dow = FALSE
+  dow = FALSE,
+  .expect_cols = NULL
 )
 
 sas_global(session, .sas_src)
@@ -31,10 +32,14 @@ sas_macro_let(session, ...)
 
 sas_step_error(session, outputs = character(), .sas_src)
 
-sas_macro_put(session, text, line = 1L)
+sas_macro_put(session, text, line = 1L, .sas_src = NULL)
+
+sas_macro_symexist(session, name)
 }
 \arguments{
 \item{session}{A session from \code{\link[=sas_session]{sas_session()}}.}
+
+\item{name}{One macro variable name.}
 
 \item{data}{The output data sets of the DATA step (for the reader; the SAS
 text names them).}
@@ -61,6 +66,9 @@ form, \code{.sas_src} is optional: without it the step writes its log
 messages without line, column and source echo, and a data error is
 reported by its NOTE and an R warning (class \code{sasonr_data_error})
 instead of the values of the variables.
+
+\item{.expect_cols}{The columns a translated step relies on in a partially
+known layout; a missing column fails loud.}
 
 \strong{Character values keep their trailing blanks} in the function (a
 variable of length 8 holds \code{"AB      "}): compare them with \code{\link[=sas_eq]{sas_eq()}},

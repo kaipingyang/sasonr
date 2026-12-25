@@ -610,6 +610,7 @@ parse_title_stmt <- function(p, base, level, line) {
     kind = base,
     level = level,
     text = paste(parts, collapse = ""),
+    quoted = length(parts) > 0L,
     styled = styled,
     segs = list(just = seg_just, text = seg_text, other = other),
     line = line

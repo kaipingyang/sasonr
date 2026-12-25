@@ -4301,8 +4301,129 @@ translate_step <- function(step, meta, level = "auto") {
   cg_reads_collect(translate_step_code(step, meta, level))
 }
 
+partial_ranges <- function(stmts) {
+  parts <- lapply(stmts, function(s) {
+    list(
+      if (identical(s$stmt, "array")) {
+        Filter(function(it) identical(it$kind, "range"), s$items)
+      } else {
+        NULL
+      },
+      if (!is.null(s$body)) partial_ranges(s$body) else NULL,
+      if (!is.null(s$then)) partial_ranges(list(s$then)) else NULL,
+      if (!is.null(s[["else"]])) partial_ranges(list(s[["else"]])) else NULL
+    )
+  })
+  unlist(
+    Filter(Negate(is.null), unlist(parts, recursive = FALSE)),
+    recursive = FALSE,
+    use.names = FALSE
+  )
+}
+
+partial_range_names <- function(from, to, rule) {
+  from <- tolower(from)
+  to <- tolower(to)
+  prefix <- tolower(rule$prefix %||% "")
+  suffix <- tolower(rule$suffix %||% "")
+  if (
+    !startsWith(from, prefix) ||
+      !startsWith(to, prefix) ||
+      !endsWith(from, suffix) ||
+      !endsWith(to, suffix)
+  ) {
+    return(NULL)
+  }
+  a <- substring(from, nchar(prefix) + 1L, nchar(from) - nchar(suffix))
+  b <- substring(to, nchar(prefix) + 1L, nchar(to) - nchar(suffix))
+  if (!grepl("^[0-9]+$", a) || !grepl("^[0-9]+$", b)) {
+    return(NULL)
+  }
+  n <- as.integer(a):as.integer(b)
+  paste0(prefix, n, suffix)
+}
+
+# A DATA step that reads a partial layout and only names dynamic columns
+# (COL1-COL4): materialise those columns for the analysis, so the reduction is
+# the same as with a complete layout.  The runtime .expect_cols guard checks
+# that the columns really exist before the step runs.
+partial_step_meta <- function(step, meta) {
+  out <- list(meta = meta, expect = character(), data = character())
+  if (!identical(step$type, "data")) {
+    return(out)
+  }
+  ranges <- partial_ranges(step$stmts)
+  out_names <- unlist(
+    lapply(step$outputs, function(o) {
+      opts <- o$options
+      c(
+        if (!is.null(opts$keep)) resolve_ds_items(opts$keep, character(), step$line) else NULL,
+        if (!is.null(opts$rename)) names(opts$rename) else NULL,
+        if (!is.null(opts$drop)) resolve_ds_items(opts$drop, character(), step$line) else NULL
+      )
+    }),
+    use.names = FALSE
+  )
+  if (!length(ranges) && !length(out_names)) {
+    return(out)
+  }
+  readers <- Filter(function(s) s$stmt %in% c("set", "merge"), step$stmts)
+  ds <- unique(unlist(
+    lapply(readers, function(s) {
+      vapply(s$datasets, `[[`, "", "name")
+    }),
+    use.names = FALSE
+  ))
+  expect_parts <- vector("list", length(ds))
+  data_parts <- vector("list", length(ds))
+  n_part <- 0L
+  for (nm in ds) {
+    m <- meta[[nm]]
+    l <- if (inherits(m, "sas_meta_partial")) {
+      layout_partial(segments = m$segments, reason = m$reason)
+    } else {
+      m$partial_layout
+    }
+    if (is.null(l)) {
+      next
+    }
+    rules <- Filter(
+      Negate(is.null),
+      lapply(l@segments, function(s) {
+        if (identical(s$kind, "dynamic")) s$rule else NULL
+      })
+    )
+    exp <- unique(c(
+      unlist(
+        lapply(ranges, function(r) {
+          unlist(lapply(rules, function(rule) partial_range_names(r$from, r$to, rule)))
+        }),
+        use.names = FALSE
+      ),
+      out_names
+    ))
+    if (!length(exp)) {
+      next
+    }
+    u <- an_partial_uses(exp, l)
+    if (!u$ok) {
+      next
+    }
+    meta[[nm]] <- layout_meta(layout_partial_materialize(l, u$expect))
+    n_part <- n_part + 1L
+    expect_parts[[n_part]] <- u$expect
+    data_parts[[n_part]] <- nm
+  }
+  out$meta <- meta
+  out$expect <- unique(unlist(expect_parts[seq_len(n_part)], use.names = FALSE))
+  out$data <- unique(unlist(data_parts[seq_len(n_part)], use.names = FALSE))
+  out
+}
+
 translate_step_code <- function(step, meta, level = "auto") {
   ct_reset()
+  pm <- partial_step_meta(step, meta)
+  meta <- pm$meta
   an <- sas_analyze(step, meta, level)
   title <- if (step$null) {
     "_NULL_"
@@ -4369,6 +4490,8 @@ translate_step_code <- function(step, meta, level = "auto") {
     compile_notes = notes,
     dsform = form$form,
     dsform_why = form$why,
+    expect_cols = pm$expect,
+    expect_data = pm$data,
     # the code and SAS line of each statement (cx_note_stmt())
     stmt_code = stmt_code
   )

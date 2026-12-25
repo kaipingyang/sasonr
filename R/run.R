@@ -882,7 +882,11 @@ engine_exec_steps <- function(eng, text, line) {
     work_out_sweep(eng$session)
     work_out_sweep(eng$session, wo = eng$session$work_res)
     # a PROC SORT or PRINT step runs as its R call gives it (proc_api.R)
-    if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) {
+    if (
+      identical(step$type, "proc") &&
+        (isTRUE(proc_api_name(step) %in% names(proc_api_spec)) ||
+          identical(proc_api_name(step), "copy"))
+    ) {
       step <- proc_ir_via_call(step)
     }
     if (length(eng$session$macro$ce_queue)) {
@@ -1372,6 +1376,26 @@ engine_exec_steps <- function(eng, text, line) {
     node <- script_record(eng, step, text, line, tr)
     if (!eng$execute) {
       next
+    }
+    if (length(tr$expect_cols)) {
+      for (nm in tr$expect_data) {
+        d <- eng$session$work[[nm]]
+        if (!is.null(d)) {
+          miss <- setdiff(tolower(tr$expect_cols), tolower(names(d)))
+          if (length(miss)) {
+            abort_unsupported(
+              paste0(
+                "the data set ",
+                toupper(nm),
+                " does not have the column ",
+                toupper(miss[1]),
+                " the translated step expects."
+              ),
+              step$line
+            )
+          }
+        }
+      }
     }
     if (!is.null(tm)) {
       timing_mark(tm, "translate")
@@ -2526,7 +2550,10 @@ title_lines_set <- function(cur, g) {
   if (length(keep) < g$level - 1L) {
     keep <- c(keep, rep("", g$level - 1L - length(keep)))
   }
-  out <- if (nzchar(g$text)) c(keep, g$text) else keep
+  # a TITLE statement with no quoted string cancels the line; an empty
+  # quoted string is a title of its own (shown as one single quote)
+  has_text <- isTRUE(g$quoted) || nzchar(g$text)
+  out <- if (has_text) c(keep, if (nzchar(g$text)) g$text else "'") else keep
   while (length(out) > 0 && !nzchar(out[length(out)])) {
     out <- out[-length(out)]
   }
@@ -2538,7 +2565,7 @@ title_lines_set <- function(cur, g) {
 title_segs_set <- function(cur, g) {
   cur <- c(cur %||% list(), vector("list", 10L))[1:10]
   cur[g$level:10] <- list(NULL)
-  if (nzchar(g$text) && !is.null(g$segs)) {
+  if ((isTRUE(g$quoted) || nzchar(g$text)) && !is.null(g$segs)) {
     cur[[g$level]] <- g$segs
   }
   cur
@@ -2548,7 +2575,7 @@ title_segs_set <- function(cur, g) {
 title_styled_set <- function(cur, g) {
   cur <- c(cur %||% logical(), rep(FALSE, 10L))[1:10]
   cur[g$level:10] <- FALSE
-  cur[g$level] <- isTRUE(g$styled) && nzchar(g$text)
+  cur[g$level] <- isTRUE(g$styled) && (isTRUE(g$quoted) || nzchar(g$text))
   cur
 }
 

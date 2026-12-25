@@ -45,3 +45,6 @@ operators.R,sas_op_check,parse_expr.R,tok_desc,values,parse
 operators.R,sas_op_check,parse_expr.R,tk_line,values,parse
 operators.R,sas_prefix_op,parse_expr.R,tok_desc,values,parse
 operators.R,sas_prefix_op,parse_expr.R,tk_line,values,parse
+proc_api.R,proc_ir_via_call,script.R,copy_call_of_ir,engine,api
+proc_copy.R,copy_plan_apply,session_api.R,check_session,engine,api
+proc_copy.R,copy_plan_apply,script.R,script_submit,engine,api

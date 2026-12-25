@@ -205,7 +205,7 @@ test_that("a statically planned PROC TRANSPOSE writes the planned columns and gu
   # a data set option on the input: no plan at translation time (the runtime
   # path; the rows could change), the result is still the runtime one
   bad <- sub("data=have", "data=have(where=(trtn<3))", prog, fixed = TRUE)
-  expect_length(sas_translate(bad)$steps[[2]]$meta, 0L)
+  expect_s3_class(sas_translate(bad)$steps[[2]]$meta$wide, "sas_meta_partial")
   rb <- sas_run(bad)
   expect_identical(names(rb$work$wide), c("grp", "_NAME_", "col1", "col2"))
   # the guard: actual ID values differ from the plan -> fail loud
@@ -316,12 +316,12 @@ test_that("duplicate ID values get no static plan; the runtime path handles them
     sep = "\n"
   )
   # no plan: the output columns are not known statically
-  expect_length(sas_translate(nolet)$steps[[2]]$meta, 0L)
+  expect_s3_class(sas_translate(nolet)$steps[[2]]$meta$wide, "sas_meta_partial")
   expect_error(sas_run(nolet))
   # with LET the step completes with a WARNING (keeps the last value) and still
   # has no plan
   let <- sub("out=wide prefix=v;", "out=wide prefix=v let;", nolet, fixed = TRUE)
-  expect_length(sas_translate(let)$steps[[2]]$meta, 0L)
+  expect_s3_class(sas_translate(let)$steps[[2]]$meta$wide, "sas_meta_partial")
   r <- suppressWarnings(sas_run(let))
   expect_identical(names(r$work$wide), c("_NAME_", "v1", "v2"))
   expect_identical(unlist(r$work$wide[c("v1", "v2")], use.names = FALSE), c(20, 30))
@@ -351,4 +351,81 @@ test_that("an error in an earlier program does not leak the static plan state", 
     sas_translate(prog)$steps[[2]]$meta$wide$vars,
     c("grp", "_name_", "col1", "col2")
   )
+})
+
+test_that("a no-ID TRANSPOSE translates the following DATA step and guards the columns", {
+  prog <- paste(
+    "data long; input grp $ v $; datalines;",
+    "A x",
+    "A y",
+    "B x",
+    "B y",
+    "B z",
+    "C x",
+    ";",
+    "run;",
+    "proc transpose data=long out=wide(drop=_name_) prefix=col; by grp; var v; run;",
+    "data final; set wide; array c {*} $ col1 - col3;",
+    "  do i = 1 to dim(c); if c{i} = '' then c{i} = 'na'; end; drop i; run;",
+    sep = "\n"
+  )
+  r <- sas_run(prog)
+  expect_identical(toupper(names(r$work$final)), c("GRP", "COL1", "COL2", "COL3"))
+  txt <- as.character(sas_script(sas_translate(prog)))
+  expect_true(any(grepl(".expect_cols = c(\"col1\", \"col2\", \"col3\")", txt, fixed = TRUE)))
+  bad <- sub("col1 - col3", "col1 - col4", prog, fixed = TRUE)
+  expect_error(sas_run(bad), "COL4", class = "sasonr_unsupported")
+})
+
+test_that("a partial TRANSPOSE keeps the PREFIX spelling in the column display names", {
+  base <- paste(
+    "data long; input grp $ v $; datalines;",
+    "A x",
+    "A y",
+    "B x",
+    "B y",
+    "B z",
+    "C x",
+    ";",
+    "run;",
+    "proc transpose data=long out=wide(drop=_name_) %s; by grp; var v; run;",
+    "data final; set wide; array c {*} $ col1 - col3; run;",
+    sep = "\n"
+  )
+  cases <- list(
+    list(prefix = "", names = c("grp", "COL1", "COL2", "COL3")),
+    list(prefix = "prefix=col ", names = c("grp", "col1", "col2", "col3")),
+    list(prefix = "prefix=Col ", names = c("grp", "Col1", "Col2", "Col3"))
+  )
+  for (x in cases) {
+    r <- sas_run(sprintf(base, x$prefix))
+    expect_identical(names(r$work$final), x$names)
+  }
+})
+
+test_that("a partial TRANSPOSE OUT= keeps and renames the materialised columns", {
+  keep_prog <- paste(
+    "data have; input x; datalines;",
+    "1",
+    "2",
+    "3",
+    ";",
+    "run;",
+    "proc transpose data=have out=want(keep=c1 c3) prefix=c; var x; run;",
+    sep = "\n"
+  )
+  r <- sas_run(keep_prog)
+  expect_identical(names(r$work$want), c("c1", "c3"))
+  rename_prog <- paste(
+    "data vs; input usubjid week0 week4 week8; datalines;",
+    "1 10 20 30",
+    "2 11 21 31",
+    ";",
+    "run;",
+    "proc transpose data=vs out=long(rename=(col1=sbp _name_=visit));",
+    "  by usubjid; var week0 week4 week8; run;",
+    sep = "\n"
+  )
+  r2 <- sas_run(rename_prog)
+  expect_identical(names(r2$work$long), c("usubjid", "visit", "sbp"))
 })

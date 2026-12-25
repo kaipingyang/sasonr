@@ -41,7 +41,10 @@ script_record <- function(eng, step, text, line, tr = NULL) {
   node$src_col <- pc$col
   node$places <- pc$places
   # a PROC step of proc_api_spec is written as its R call (proc_api.R)
-  if (identical(step$type, "proc") && isTRUE(proc_api_name(step) %in% names(proc_api_spec))) {
+  if (
+    identical(step$type, "proc") &&
+      (isTRUE(proc_api_name(step) %in% names(proc_api_spec)) || identical(step$name, "copy"))
+  ) {
     node$step <- step
   }
   if (!length(stack) && !is.null(node$sas)) {
@@ -773,14 +776,23 @@ script_open_code <- function(eng, text, line, end = FALSE) {
       skip <- if (is.null(tok)) 0L else tok$line[1] - 1L
       # the invocations on these lines run again: their %PUT lines with them
       script_drop_puts(eng, from, min(first - 1L, length(src)))
+      code <- lines[(skip + 1L):length(lines)]
+      visible <- tryCatch(
+        script_open_macro_nodes(eng, code, from + skip),
+        error = function(e) NULL
+      )
       eng$script <- c(
         eng$script,
-        list(list(
-          type = "macro",
-          line = from + skip,
-          macro_stack = list(),
-          sas = sub("[[:space:]]+$", "", paste(lines[(skip + 1L):length(lines)], collapse = "\n"))
-        ))
+        if (!is.null(visible)) {
+          visible
+        } else {
+          list(list(
+            type = "macro",
+            line = from + skip,
+            macro_stack = list(),
+            sas = sub("[[:space:]]+$", "", paste(code, collapse = "\n"))
+          ))
+        }
       )
     }
   }
@@ -793,6 +805,127 @@ script_open_code <- function(eng, text, line, end = FALSE) {
   last <- if (inside) line else line + mp_count_nl(text)
   eng$script_upto <- max(eng$script_upto %||% 0L, last)
   invisible()
+}
+
+# A single %LET / %PUT, or one %IF %SYMEXIST(...) %THEN %DO; ... %END; block
+# whose body is made of those statements.  Anything else stays a macro node.
+script_open_macro_nodes <- function(eng, code, line) {
+  text <- trimws(code)
+  active <- which(nzchar(text) & !grepl("^/\\*", text) & !grepl("^\\*", text))
+  if (!length(active)) {
+    return(NULL)
+  }
+  out <- vector("list", length(active))
+  n <- 0L
+  i <- 1L
+  while (i <= length(active)) {
+    k <- active[i]
+    if (grepl("^%if\\s+", text[k], ignore.case = TRUE, perl = TRUE)) {
+      cond <- regmatches(
+        text[k],
+        regexec(
+          "^%if\\s+%symexist\\(([A-Za-z_][A-Za-z0-9_]*)\\)\\s*=\\s*([01])\\s+%then\\s+%do;\\s*$",
+          text[k],
+          perl = TRUE,
+          ignore.case = TRUE
+        )
+      )[[1L]]
+      if (length(cond) != 3L) {
+        return(NULL)
+      }
+      j <- i + 1L
+      body <- vector("list", length(active))
+      nb <- 0L
+      while (j <= length(active)) {
+        kk <- active[j]
+        if (grepl("^%end;\\s*$", text[kk], ignore.case = TRUE, perl = TRUE)) {
+          break
+        }
+        if (grepl("^%if\\s+", text[kk], ignore.case = TRUE, perl = TRUE)) {
+          return(NULL)
+        }
+        node <- script_open_macro_stmt(eng, text[kk], code[kk], line + kk - 1L)
+        if (is.null(node)) {
+          return(NULL)
+        }
+        nb <- nb + 1L
+        body[[nb]] <- node
+        j <- j + 1L
+      }
+      if (j > length(active)) {
+        return(NULL)
+      }
+      n <- n + 1L
+      out[[n]] <- list(
+        type = "macro_if",
+        line = line + k - 1L,
+        cond = rlang::call2(
+          "==",
+          rlang::call2("sas_macro_symexist", quote(s), cond[[2L]]),
+          as.integer(cond[[3L]])
+        ),
+        body = body[seq_len(nb)],
+        macro_stack = list(),
+        sas = paste(code[k:active[j]], collapse = "\n")
+      )
+      i <- j + 1L
+      next
+    }
+    node <- script_open_macro_stmt(eng, text[k], code[k], line + k - 1L)
+    if (is.null(node)) {
+      return(NULL)
+    }
+    n <- n + 1L
+    out[[n]] <- node
+    i <- i + 1L
+  }
+  out[seq_len(n)]
+}
+
+script_open_macro_stmt <- function(eng, text, sas, line) {
+  if (grepl("^%let\\s+", text, ignore.case = TRUE, perl = TRUE)) {
+    m <- regmatches(
+      text,
+      regexec(
+        "^%let\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.*);\\s*$",
+        text,
+        perl = TRUE,
+        ignore.case = TRUE
+      )
+    )[[1L]]
+    if (length(m) != 3L) {
+      return(NULL)
+    }
+    v <- trimws(m[[3L]])
+    if (grepl("[&%]", v)) {
+      return(NULL)
+    }
+    return(list(
+      type = "macro_let",
+      line = line,
+      name = tolower(m[[2L]]),
+      value = as.character(v),
+      macro_stack = list(),
+      sas = sas
+    ))
+  }
+  if (grepl("^%put\\s+", text, ignore.case = TRUE, perl = TRUE)) {
+    m <- regmatches(
+      text,
+      regexec("^%put\\s+(.*);\\s*$", text, perl = TRUE, ignore.case = TRUE)
+    )[[1L]]
+    if (length(m) != 2L || grepl("%", m[[2L]], fixed = TRUE)) {
+      return(NULL)
+    }
+    return(list(
+      type = "put",
+      line = line,
+      text = m[[2L]],
+      macro_stack = list(),
+      sas = sas
+    ))
+  }
+  NULL
 }
 
 # Whether chunk tokens `ct` (the chunk starting at program line `line`) are
@@ -1147,8 +1280,18 @@ script_raw <- function(nodes, mode, inputs, src = character(), chunk_lines = int
 script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
   nodes <- script_macro_src_check(nodes, src)
   nodes <- script_macro_sets(nodes)
-  out <- list()
-  pos <- list()
+  extra <- sum(
+    vapply(
+      nodes,
+      function(nd) {
+        if (!is.null(nd$step) && length(nd$step$titles)) length(nd$step$titles) else 0L
+      },
+      1L
+    )
+  )
+  out <- vector("list", length(nodes) + extra)
+  pos <- vector("list", length(nodes) + extra)
+  n_out <- 0L
   # the sas_macro_let() calls, placed before node `at` of `out` at the end
   # (they take no comments)
   sets <- vector("list", length(nodes))
@@ -1158,7 +1301,7 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
     nd <- nodes[[k]]
     if (identical(nd$type, "macro_set")) {
       n_sets <- n_sets + 1L
-      sets[[n_sets]] <- list(at = length(out) + 1L, node = script_node_macro_set(nd, mode))
+      sets[[n_sets]] <- list(at = n_out + 1L, node = script_node_macro_set(nd, mode))
       k <- k + 1L
       next
     }
@@ -1179,19 +1322,17 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
       }
       # a step without QUIT at the end of the program ends with it
       prog_end <- !end && k > length(nodes)
-      out <- c(
-        out,
-        list(script_node_sql(
-          paste(parts, collapse = "\n"),
-          first,
-          last,
-          mode,
-          moved,
-          prog_end,
-          log = log
-        ))
+      n_out <- n_out + 1L
+      out[[n_out]] <- script_node_sql(
+        paste(parts, collapse = "\n"),
+        first,
+        last,
+        mode,
+        moved,
+        prog_end,
+        log = log
       )
-      pos <- c(pos, list(list(line = as.integer(first), col = nd$col %||% 1L)))
+      pos[[n_out]] <- list(line = as.integer(first), col = nd$col %||% 1L)
       next
     }
     # ODS RESULTS changes no output: no call in the script
@@ -1205,20 +1346,36 @@ script_ir <- function(nodes, mode, inputs, src = character(), log = "sas") {
       next
     }
     node <- script_node(nd, mode, log)
+    if (inherits(node, "sasonr_script_nodes")) {
+      n_nodes <- length(node)
+      for (j in seq_len(n_nodes)) {
+        nj <- node[[j]]
+        nj$macro_stack <- nd$macro_stack %||% list()
+        nj$macro_calls <- if (j == n_nodes && !isTRUE(nd$macro_src)) nd$macro_calls else character()
+        n_out <- n_out + 1L
+        out[[n_out]] <- nj
+        pos[[n_out]] <- list(
+          line = as.integer(nj$sas_lines[1]),
+          col = if (j == n_nodes && length(nj$macro_stack)) 1L else nd$col %||% 1L
+        )
+      }
+      k <- k + 1L
+      next
+    }
     node$macro_stack <- nd$macro_stack %||% list()
     # (a step whose `.sas_src` shows its macro calls needs no comment naming them)
     node$macro_calls <- if (!isTRUE(nd$macro_src)) nd$macro_calls
-    out <- c(out, list(node))
+    n_out <- n_out + 1L
+    out[[n_out]] <- node
     # a step a macro generated starts at the invocation
-    pos <- c(
-      pos,
-      list(list(
-        line = as.integer(nd$line),
-        col = if (length(node$macro_stack)) 1L else nd$col %||% 1L
-      ))
+    pos[[n_out]] <- list(
+      line = as.integer(nd$line),
+      col = if (length(node$macro_stack)) 1L else nd$col %||% 1L
     )
     k <- k + 1L
   }
+  out <- out[seq_len(n_out)]
+  pos <- pos[seq_len(n_out)]
   out <- script_comments(out, pos, src)
   out <- lapply(out, script_macro_call_lines)
   sets <- sets[seq_len(n_sets)]
@@ -1250,7 +1407,10 @@ script_macro_sets <- function(nodes) {
     return(nodes)
   }
   rerun <- unique(unlist(lapply(nodes[!is_set], function(n) {
-    if (is.null(n$line) || !(n$type %in% c("macro", "deferred") || isTRUE(n$macro_src))) {
+    if (
+      is.null(n$line) ||
+        !(n$type %in% c("macro", "deferred", "macro_let", "macro_if") || isTRUE(n$macro_src))
+    ) {
       return(integer())
     }
     seq.int(as.integer(n$line), length.out = mp_count_nl(n$sas %||% "") + 1L)
@@ -1473,7 +1633,11 @@ script_node <- function(nd, mode, log = "sas") {
   stext <- nd$sas %||% ""
   lines <- script_lines_of(line, stext)
   if (identical(nd$type, "put")) {
-    lang <- rlang::call2("sas_macro_put", quote(s), nd$text, line = line)
+    args <- list(quote(s), nd$text)
+    if (!identical(log, "none") && nzchar(stext)) {
+      args$.sas_src <- script_src_lang(lines, stext, nd)
+    }
+    lang <- rlang::call2("sas_macro_put", !!!args)
     text <- script_text(lang)
     return(new_script_node(
       "sas_macro_put",
@@ -1483,6 +1647,34 @@ script_node <- function(nd, mode, log = "sas") {
       line,
       kind,
       why = "%PUT output or macro trace lines of a macro invocation"
+    ))
+  }
+  if (identical(nd$type, "macro_let")) {
+    args <- stats::setNames(list(nd$value), nd$name)
+    lang <- rlang::call2("sas_macro_let", quote(s), !!!args)
+    text <- script_text(lang)
+    return(new_script_node(
+      "sas_macro_let",
+      lang,
+      text,
+      stext,
+      lines,
+      kind,
+      why = "an open-code %LET statement"
+    ))
+  }
+  if (identical(nd$type, "macro_if")) {
+    calls <- lapply(nd$body, function(b) script_node(b, mode, log)$lang)
+    lang <- rlang::call2("if", nd$cond, rlang::call2("{", !!!calls))
+    text <- script_text(lang)
+    return(new_script_node(
+      "macro_if",
+      lang,
+      text,
+      stext,
+      lines,
+      kind,
+      why = "an open-code %IF %SYMEXIST block"
     ))
   }
   if (identical(nd$type, "macro")) {
@@ -1572,6 +1764,7 @@ script_node <- function(nd, mode, log = "sas") {
         quote(s),
         !!!ds_form_decl_args(f),
         f$fn,
+        !!!if (length(tr$expect_cols)) list(.expect_cols = tr$expect_cols) else list(),
         .sas_src = script_src_lang(lines, stext, nd)
       )
       text <- script_text(lang, body = script_form_body_lines(f))
@@ -1590,6 +1783,7 @@ script_node <- function(nd, mode, log = "sas") {
         quote(s),
         outs,
         fn,
+        !!!if (length(tr$expect_cols)) list(.expect_cols = tr$expect_cols) else list(),
         .sas_src = script_src_lang(lines, stext, nd),
         level = level
       )
@@ -1611,15 +1805,24 @@ script_node <- function(nd, mode, log = "sas") {
   }
   name <- nd$name %||% ""
   # a PROC step of proc_api_spec: the R call of the step (proc_api.R)
-  lang <- if (identical(nd$type, "proc") && !is.null(nd$step) && !length(nd$step$titles)) {
-    proc_call_of_ir(
-      nd$step,
-      if (!identical(log, "none") || isTRUE(nd$macro_src)) script_src_of(lines, stext, nd)
-    )
+  lang <- if (identical(nd$type, "proc") && !is.null(nd$probe_lang)) {
+    nd$probe_lang
+  } else if (identical(nd$type, "proc") && !is.null(nd$step)) {
+    if (identical(nd$name, "copy")) {
+      copy_call_of_ir(
+        nd$step,
+        if (!identical(log, "none") || isTRUE(nd$macro_src)) script_src_of(lines, stext, nd)
+      )
+    } else {
+      proc_call_of_ir(
+        nd$step,
+        if (!identical(log, "none") || isTRUE(nd$macro_src)) script_src_of(lines, stext, nd)
+      )
+    }
   }
   if (!is.null(lang)) {
     verb <- paste0("sas_proc_", name)
-    return(new_script_node(
+    proc_node <- new_script_node(
       verb,
       lang,
       script_text_log(lang, lines),
@@ -1628,7 +1831,15 @@ script_node <- function(nd, mode, log = "sas") {
       kind,
       outs,
       paste0("PROC ", toupper(name), " runs in the session")
-    ))
+    )
+    if (identical(nd$type, "proc") && length(nd$step$titles)) {
+      title_nodes <- lapply(nd$step$titles, script_title_node, kind = kind)
+      return(structure(
+        c(title_nodes, list(proc_node)),
+        class = "sasonr_script_nodes"
+      ))
+    }
+    return(proc_node)
   }
   lang <- rlang::call2("sas_deferred", quote(s), .sas_src = script_src_lang(lines, stext, nd))
   text <- script_text(lang)
@@ -1642,6 +1853,48 @@ script_node <- function(nd, mode, log = "sas") {
     outs,
     paste0("PROC ", toupper(name), " runs in the session")
   )
+}
+
+# A TITLE / FOOTNOTE statement inside a PROC step: the verb call runs before
+# the PROC verb, while the step's source echo stays on the PROC node.
+script_title_node <- function(t, kind) {
+  verb <- paste0("sas_", t$kind)
+  args <- c(
+    list(quote(s)),
+    if (isTRUE(t$quoted) || nzchar(t$text)) list(text = t$text),
+    if (!identical(t$level, 1L)) list(n = as.integer(t$level)),
+    list(.echo = FALSE)
+  )
+  lang <- rlang::call2(verb, !!!args)
+  new_script_node(
+    verb,
+    lang,
+    script_text(lang),
+    "",
+    as.integer(t$line),
+    kind,
+    why = paste0(toupper(t$kind), " inside a PROC step")
+  )
+}
+
+# The R call of a PROC COPY step (its procedure form, proc_copy.R).
+copy_call_of_ir <- function(step, src = NULL) {
+  args <- list(inlib = step$inlib, outlib = step$outlib)
+  if (length(step$select)) {
+    args$select <- step$select
+  }
+  if (length(step$exclude)) {
+    args$exclude <- step$exclude
+  }
+  if (isTRUE(step$memtype_data)) {
+    args$options <- rlang::call2("sas_copy_options", memtype = "data")
+  }
+  inner <- rlang::call2("sas_proc_copy", !!!args)
+  if (is.null(src)) {
+    rlang::call2("sas_proc_step", quote(s), inner)
+  } else {
+    rlang::call2("sas_proc_step", quote(s), inner, .sas_src = sas_src_lang(src))
+  }
 }
 
 # The verb call of an ODS statement (sas_ods_verbs), or NULL when the
@@ -2274,8 +2527,34 @@ sas_data_step <- function(
   merge = NULL,
   by = NULL,
   end = NULL,
-  dow = FALSE
+  dow = FALSE,
+  .expect_cols = NULL
 ) {
+  if (!is.null(.expect_cols)) {
+    check_session(session)
+    if (!is.character(.expect_cols) || anyNA(.expect_cols)) {
+      rlang::abort("`.expect_cols` must be a character vector.", class = "sasonr_error")
+    }
+    inputs <- unique(unlist(c(set, merge), use.names = FALSE))
+    for (nm in inputs) {
+      d <- session$work[[nm]]
+      if (!is.null(d)) {
+        miss <- setdiff(tolower(.expect_cols), tolower(names(d)))
+        if (length(miss)) {
+          rlang::abort(
+            paste0(
+              "the data set ",
+              toupper(nm),
+              " does not have the column ",
+              toupper(miss[1]),
+              " the translated step expects."
+            ),
+            class = "sasonr_unsupported"
+          )
+        }
+      }
+    }
+  }
   # the procedure form (data_step_form.R): the inputs declared, the function
   # computes the step on one data frame
   if (!is.null(set) || !is.null(merge)) {
@@ -2453,7 +2732,7 @@ sas_proc_sort <- function(data, ..., out = NULL) {
 }
 
 # The PROC SORT step of sas_proc_step() in the session.
-sort_step_submit <- function(session, expr, env, .sas_src) {
+sort_step_submit <- function(session, expr, env, .sas_src, .expect_cols = NULL) {
   args <- sort_form_args(expr)
   ds <- lapply(args[intersect(c("data", "out"), names(args))], rlang::eval_tidy, env = env)
   for (arg in names(ds)) {
@@ -2469,6 +2748,24 @@ sort_step_submit <- function(session, expr, env, .sas_src) {
         ),
         class = "sasonr_error"
       )
+    }
+  }
+  if (!is.null(.expect_cols) && is.character(ds$data) && length(ds$data) == 1L) {
+    d <- session$work[[tolower(ds$data)]]
+    if (!is.null(d)) {
+      miss <- setdiff(tolower(.expect_cols), tolower(names(d)))
+      if (length(miss)) {
+        rlang::abort(
+          paste0(
+            "the data set ",
+            toupper(ds$data),
+            " does not have the column ",
+            toupper(miss[1]),
+            " the translated step expects."
+          ),
+          class = "sasonr_unsupported"
+        )
+      }
     }
   }
   dots <- args[!names(args) %in% c("data", "out")]
@@ -2493,6 +2790,9 @@ proc_step_submit <- function(name, session, step, .sas_src, form_call = NULL) {
   sas_src_check_unresolved(session, .sas_src)
   step$span <- proc_text_span(line)
   text <- if (is.null(.sas_src)) proc_step_text(step) else .sas_src$text
+  if (!is.null(.sas_src) && isTRUE(.sas_src$macro)) {
+    text <- mp_resolve(text, session$macro, mode = "code")
+  }
   if (!is.null(.sas_src)) {
     # the source must be the step of the arguments; it then runs as parsed
     # from the source (the line numbers of its parts, for the messages)
@@ -2503,6 +2803,11 @@ proc_step_submit <- function(name, session, step, .sas_src, form_call = NULL) {
     }
     prog <- parse_program(lex_tokens(text, line), resolved = TRUE, dd_open = dd_open)
     src <- if (length(prog$steps) == 1L) prog$steps[[1]]
+    # TITLE / FOOTNOTE statements of the step run before the PROC verb (their
+    # own script nodes); the call's step has no titles
+    if (!is.null(src) && length(src$titles)) {
+      src$titles <- list()
+    }
     if (is.null(src) || !identical(proc_ir_core(src), proc_ir_core(step))) {
       rlang::abort(
         paste0("`.sas_src` of `sas_proc_", name, "()` is not the step of its arguments."),
@@ -2613,8 +2918,11 @@ proc_verb_args <- function(name, session, opts, dots, env, .sas_src) {
 #'   ))
 #' sas_work(s)$m
 #' @export
-sas_proc_step <- function(session, call, .sas_src = NULL) {
+sas_proc_step <- function(session, call, .sas_src = NULL, .expect_cols = NULL) {
   check_session(session)
+  old <- sas_rt_active()
+  on.exit(sas_rt_active(old), add = TRUE)
+  sas_rt_active(session)
   q <- rlang::enquo(call)
   expr <- rlang::quo_get_expr(q)
   env <- rlang::quo_get_env(q)
@@ -2637,9 +2945,14 @@ sas_proc_step <- function(session, call, .sas_src = NULL) {
     step <- format_form_step_ir(expr, env, line)
     return(invisible(proc_step_submit("format", session, step, .sas_src)))
   }
+  # PROC COPY: the procedure form returns a plan; the step applies it
+  if (identical(name, "copy") && identical(as.character(fn), "sas_proc_copy")) {
+    plan <- rlang::eval_tidy(expr, env = env)
+    return(invisible(copy_plan_apply(session, plan, .sas_src)))
+  }
   # PROC SORT: the step of its arguments in the session
   if (identical(name, "sort") && identical(as.character(fn), "sas_proc_sort")) {
-    return(invisible(sort_step_submit(session, expr, env, .sas_src)))
+    return(invisible(sort_step_submit(session, expr, env, .sas_src, .expect_cols)))
   }
   # PROC SQL: the statements run in the session (proc_sql_form.R)
   if (identical(name, "sql") && identical(as.character(fn), "sas_proc_sql")) {
@@ -2688,6 +3001,33 @@ sas_proc_step <- function(session, call, .sas_src = NULL) {
       ),
       class = "sasonr_error"
     )
+  }
+  if (!is.null(.expect_cols)) {
+    if (!is.character(.expect_cols) || anyNA(.expect_cols)) {
+      rlang::abort("`.expect_cols` must be a character vector.", class = "sasonr_error")
+    }
+    for (role in proc_form_ds(name)$input) {
+      nm <- ds[[role]]
+      if (!is.character(nm) || length(nm) != 1L) {
+        next
+      }
+      d <- session$work[[tolower(nm)]]
+      if (!is.null(d)) {
+        miss <- setdiff(tolower(.expect_cols), tolower(names(d)))
+        if (length(miss)) {
+          rlang::abort(
+            paste0(
+              "the data set ",
+              toupper(nm),
+              " does not have the column ",
+              toupper(miss[1]),
+              " the translated step expects."
+            ),
+            class = "sasonr_unsupported"
+          )
+        }
+      }
+    }
   }
   options <- if (!is.null(a$options)) rlang::eval_tidy(a$options, env = env)
   line <- if (is.null(.sas_src)) 1L else .sas_src$lines[1]
@@ -2817,20 +3157,74 @@ script_src_line <- function(x) if (is.null(x)) 1L else script_src_checked(x)$lin
 
 #' @rdname sas_step_verbs
 #' @export
-sas_macro_put <- function(session, text, line = 1L) {
+sas_macro_put <- function(session, text, line = 1L, .sas_src = NULL) {
   check_session(session)
   if (!is.character(text)) {
     rlang::abort("`text` must be a character vector.", class = "sasonr_error")
+  }
+  if (!is.null(.sas_src)) {
+    line <- script_src_line(.sas_src)
   }
   line <- vctrs::vec_cast(line, integer())
   session_enter(session)
   on.exit(session_leave(session), add = TRUE)
   eng <- new_engine(session, "auto", execute = TRUE)
   on.exit(engine_flush(eng), add = TRUE)
+  if (!is.null(.sas_src)) {
+    full <- paste0(strrep("\n", line - 1L), .sas_src$text)
+    log_program(eng, full)
+    if (line > 1L) {
+      log_source_skip(eng, seq_len(line - 1L))
+    }
+  }
+  # a %PUT written by open code may still hold a run-time macro reference
+  # (INTO:, CALL SYMPUT): resolve the names the session has now; an unknown
+  # name stays as written
+  m <- gregexpr("&([A-Za-z_][A-Za-z0-9_]*)", text, perl = TRUE)
+  unresolved <- new.env(parent = emptyenv())
+  for (i in seq_along(text)) {
+    hit <- regmatches(text, m)
+    if (length(hit[[i]])) {
+      vals <- vapply(
+        hit[[i]],
+        function(tok) {
+          nm <- tolower(substr(tok, 2L, nchar(tok)))
+          v <- mv_get(session$macro, nm)
+          if (is.null(v)) {
+            assign(nm, TRUE, envir = unresolved)
+            tok
+          } else {
+            as.character(v)
+          }
+        },
+        ""
+      )
+      regmatches(text[i], m[i]) <- list(vals)
+    }
+  }
+  for (nm in ls(unresolved)) {
+    log_emit(
+      eng,
+      "warning",
+      text = paste0("WARNING: Apparent symbolic reference ", toupper(nm), " not resolved."),
+      src = line
+    )
+  }
+  text <- sub("[[:space:]]+$", "", text)
   # the lines as given, in one event (as the run wrote them, log_bind_callbacks())
   log_emit(eng, "put", text = text, src = line, split = FALSE)
   log_page_finish(eng)
   invisible(session)
+}
+
+#' @rdname sas_step_verbs
+#' @export
+sas_macro_symexist <- function(session, name) {
+  check_session(session)
+  if (!rlang::is_string(name) || !mv_valid_name(name)) {
+    rlang::abort("`name` must be one macro variable name.", class = "sasonr_error")
+  }
+  if (is.null(mv_get(session$macro, tolower(name)))) 0L else 1L
 }
 
 #' Show tidylog messages for an expression

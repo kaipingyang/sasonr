@@ -306,6 +306,66 @@ transpose_layout <- function(cols) {
   )
 }
 
+# The partially known layout of a TRANSPOSE without a schema-first plan: the
+# fixed BY / COPY / _NAME_ / _LABEL_ columns, then one dynamic segment for the
+# value columns (COL1..COLk, or PREFIX + sequence).  The type, length and
+# format of the dynamic columns come from transpose_cols() itself.
+transpose_partial_layout <- function(sp) {
+  fixed <- transpose_cols(sp, character(), character())
+  dyn <- transpose_cols(sp, "col1", "COL1")
+  dyn <- dyn[[length(dyn)]]
+  rule <- list(
+    name_rule = "sequence",
+    prefix = sp$prefix %||% "COL",
+    suffix = sp$suffix %||% "",
+    delimiter = sp$delimiter %||% "",
+    start = 1L,
+    type = if (isTRUE(dyn$char)) "char" else "num",
+    length = as.integer(dyn$len),
+    format = dyn$fmt,
+    label = dyn$label
+  )
+  l <- layout_partial(
+    list(
+      list(kind = "fixed", layout = transpose_layout(fixed)),
+      list(kind = "dynamic", rule = rule)
+    ),
+    "PROC TRANSPOSE without literal ID values"
+  )
+  if (length(sp$out_opts) > 0L) {
+    fl <- l@segments[[1]]$layout
+    o <- sp$out_opts
+    fixed_names <- fl@names
+    if (!is.null(o$keep)) {
+      kept <- resolve_ds_items(o$keep, fixed_names, sp$line)
+      kept <- kept[kept %in% fixed_names]
+      o$keep <- lapply(kept, function(nm) list(kind = "name", name = nm))
+    }
+    if (!is.null(o$drop)) {
+      dropped <- resolve_ds_items(o$drop, fixed_names, sp$line)
+      dropped <- dropped[dropped %in% fixed_names]
+      o$drop <- lapply(dropped, function(nm) list(kind = "name", name = nm))
+    }
+    if (!is.null(o$rename)) {
+      o$rename <- o$rename[names(o$rename) %in% fixed_names]
+    }
+    df0 <- stats::setNames(
+      lapply(fl@types, function(t) if (identical(t, "char")) character() else numeric()),
+      fl@names
+    )
+    m <- proc_out_options(
+      df0,
+      layout_meta(fl),
+      o,
+      sp$line,
+      file = sp$out,
+      warned = TRUE
+    )$meta
+    l@segments[[1]]$layout <- layout_from_meta(m)
+  }
+  l
+}
+
 # The output data sets of a PROC TRANSPOSE computation `spec` as the
 # translation knows them (registry `form$outputs`): OUT=.  With a schema-first
 # plan (`spec$plan`, the ID values known at translation time) its metadata is
@@ -315,7 +375,12 @@ transpose_layout <- function(cols) {
 # when the step has run (no metadata).
 transpose_form_outputs <- function(spec) {
   if (is.null(spec$plan)) {
-    return(list(names = spec$out, meta = list(), warnings = character()))
+    l <- transpose_partial_layout(spec)
+    return(list(
+      names = spec$out,
+      meta = stats::setNames(list(layout_partial_meta(l)), spec$out),
+      warnings = character()
+    ))
   }
   cols <- transpose_cols(spec, spec$plan$cols, spec$plan$cols)
   m <- layout_meta(transpose_layout(cols))
@@ -610,6 +675,9 @@ transpose_compute <- function(df, sp, settings) {
   names(data) <- nmc
   data <- tibble::as_tibble(data)
   res <- proc_out_options(data, proc_out_meta(cols), sp$out_opts, sp$line)
+  if (is.null(sp$plan)) {
+    res$meta$partial_layout <- transpose_partial_layout(sp)
+  }
   out <- list()
   out[[sp$out]] <- res
   list(tables = list(), data = out, events = events)

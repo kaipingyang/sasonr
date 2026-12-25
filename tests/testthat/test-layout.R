@@ -55,6 +55,37 @@ test_that("sas_layout validates its variables", {
   expect_false(layout_known(sas_layout_undetermined(reason = "ID values")))
 })
 
+test_that("a partial TRANSPOSE layout keeps the fixed and dynamic segments in order", {
+  sp <- list(
+    info = list(
+      g = list(char = TRUE, len = 8L, disp = "g", fmt = NULL, informat = NULL, label = NULL),
+      x = list(char = TRUE, len = 10L, disp = "x", fmt = NULL, informat = NULL, label = NULL)
+    ),
+    vars = "x",
+    by = "g",
+    copy = character(),
+    name = "_name_",
+    label = "_label_",
+    prefix = "col",
+    suffix = NULL,
+    delimiter = ""
+  )
+  l <- transpose_partial_layout(sp)
+  expect_true(S7::S7_inherits(l, sas_layout_partial))
+  expect_false(layout_known(l))
+  expect_identical(vapply(l@segments, `[[`, "", "kind"), c("fixed", "dynamic"))
+  expect_identical(l@segments[[1]]$layout@names, c("g", "_name_"))
+  rule <- l@segments[[2]]$rule
+  expect_identical(rule$name_rule, "sequence")
+  expect_identical(rule$prefix, "col")
+  expect_identical(rule$type, "char")
+  expect_identical(rule$length, 10L)
+  u <- an_partial_uses(c("g", "col1", "col4"), l)
+  expect_true(u$ok)
+  expect_identical(u$expect, c("col1", "col4"))
+  expect_false(an_partial_uses("_all_", l)$ok)
+})
+
 test_that("layout_meta() and layout_from_meta() keep the session metadata", {
   m <- proc_out_meta(list(
     list(name = "g", disp = "G", char = TRUE, len = 4L, label = "Group"),

@@ -68,6 +68,18 @@ proc_option_types <- list(
     nods = "flag",
     order = "string",
     memtype = "string"
+  ),
+  report = c(
+    nowd = "flag",
+    headline = "flag",
+    headskip = "flag",
+    nocenter = "flag",
+    center = "flag",
+    missing = "flag",
+    noheader = "flag",
+    spacing = "number",
+    colwidth = "number",
+    split = "string"
   )
 )
 

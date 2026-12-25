@@ -437,3 +437,14 @@ public sas_true
 internal sas_rt_tarr
 public sas_if_else
 public sas_select
+public sas_copy_options
+public sas_macro_symexist
+public sas_proc_copy
+public sas_proc_report
+public sas_report_break
+public sas_report_column
+public sas_report_compute
+public sas_report_define
+public sas_report_line
+public sas_report_options
+public sas_report_rbreak

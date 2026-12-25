@@ -223,3 +223,124 @@ engine_copy <- function(eng, step) {
   }
   invisible()
 }
+
+# ---- the R verb ---------------------------------------------------------------
+
+#' PROC COPY from R arguments
+#'
+#' `sas_proc_copy()` is the procedure form of PROC COPY: it returns the plan
+#' that [sas_proc_step()] applies to a session. `inlib` and `outlib` are
+#' library references (or `"work"`); `select` and `exclude` are member names.
+#' `sas_copy_options()` builds the supported options (`memtype = "data"`).
+#'
+#' @param inlib,outlib The input and output library references.
+#' @param select,exclude Member names to copy or to leave out.
+#' @param options A list from `sas_copy_options()`, or `NULL`.
+#' @param memtype `NULL` (the default, ALL) or `"data"`.
+#' @param ... Unsupported PROC COPY options (fail loud).
+#' @return A `sasonr_copy_plan` for [sas_proc_step()].
+#' @rdname sas_proc_copy
+#' @export
+sas_proc_copy <- function(
+  inlib,
+  outlib,
+  select = NULL,
+  exclude = NULL,
+  options = NULL
+) {
+  if (!rlang::is_string(inlib) || !rlang::is_string(outlib)) {
+    rlang::abort(
+      "`inlib` and `outlib` of `sas_proc_copy()` must be library names.",
+      class = "sasonr_error"
+    )
+  }
+  if (!is.null(select) && !is.null(exclude)) {
+    rlang::abort(
+      "`select` and `exclude` of `sas_proc_copy()` cannot both be given.",
+      class = "sasonr_error"
+    )
+  }
+  if (!is.null(select) && (!is.character(select) || anyNA(select))) {
+    rlang::abort(
+      "`select` of `sas_proc_copy()` must be a character vector.",
+      class = "sasonr_error"
+    )
+  }
+  if (!is.null(exclude) && (!is.character(exclude) || anyNA(exclude))) {
+    rlang::abort(
+      "`exclude` of `sas_proc_copy()` must be a character vector.",
+      class = "sasonr_error"
+    )
+  }
+  if (!is.null(options)) {
+    if (!is.list(options) || length(setdiff(names(options), "memtype"))) {
+      rlang::abort("unsupported `options` of `sas_proc_copy()`", class = "sasonr_error")
+    }
+    if (
+      !is.null(options$memtype) &&
+        (!rlang::is_string(options$memtype) || !identical(tolower(options$memtype), "data"))
+    ) {
+      rlang::abort("unsupported `memtype` of `sas_copy_options()`", class = "sasonr_error")
+    }
+  }
+  structure(
+    list(inlib = inlib, outlib = outlib, select = select, exclude = exclude, options = options),
+    class = "sasonr_copy_plan"
+  )
+}
+
+# Apply a PROC COPY plan to a session (sas_proc_step()'s COPY branch).
+copy_plan_apply <- function(session, plan, .sas_src = NULL) {
+  check_session(session)
+  if (!is.null(.sas_src) && !inherits(.sas_src, "sas_src")) {
+    rlang::abort("`.sas_src` must come from `sas_src()`.", class = "sasonr_error")
+  }
+  inlib <- plan$inlib
+  outlib <- plan$outlib
+  select <- plan$select
+  exclude <- plan$exclude
+  options <- plan$options
+  # Transitional: the verb builds the PROC COPY text and runs it through the
+  # parser.  The V9 byte-copy path (WP-13 D ③) will call the internal copy
+  # function directly instead of going through SAS text.
+  text <- if (is.null(.sas_src)) {
+    paste0(
+      "proc copy in=",
+      inlib,
+      " out=",
+      outlib,
+      if (isTRUE(identical(options$memtype, "data"))) " memtype=data" else "",
+      ";",
+      if (length(select)) paste0(" select ", paste(select, collapse = " "), ";") else "",
+      if (length(exclude)) paste0(" exclude ", paste(exclude, collapse = " "), ";") else "",
+      " run;"
+    )
+  } else {
+    .sas_src$text
+  }
+  line <- if (is.null(.sas_src)) 1L else .sas_src$lines[1]
+  script_submit(session, text, line, src = .sas_src)
+  invisible(session)
+}
+
+#' @rdname sas_proc_copy
+#' @export
+sas_copy_options <- function(memtype = NULL, ...) {
+  dots <- list(...)
+  if (length(dots)) {
+    rlang::abort(
+      paste0("unsupported PROC COPY option ", names(dots)[1]),
+      class = "sasonr_error"
+    )
+  }
+  if (!is.null(memtype)) {
+    if (!rlang::is_string(memtype) || !identical(tolower(memtype), "data")) {
+      rlang::abort(
+        "`memtype` of `sas_copy_options()` must be \"data\" or NULL.",
+        class = "sasonr_error"
+      )
+    }
+    memtype <- "data"
+  }
+  list(memtype = memtype)
+}

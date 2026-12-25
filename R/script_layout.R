@@ -180,6 +180,10 @@ sl_piece_sql <- function(v) {
 # the session `s`). `body`: the lines of the function of sas_data_step(),
 # laid out for column script_body_col. `lead`: comment lines above the call.
 script_text <- function(lang, body = NULL, lead = NULL) {
+  if (is.call(lang) && identical(lang[[1]], as.name("if"))) {
+    txt <- paste(deparse(lang, width.cutoff = 500L), collapse = "\n")
+    return(cg_raw_expand(if (is.null(lead)) txt else paste(c(lead, txt), collapse = "\n")))
+  }
   old <- cg_state$width
   cg_state$width <- script_width
   on.exit(cg_state$width <- old)

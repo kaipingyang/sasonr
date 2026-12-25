@@ -157,6 +157,34 @@ test_that("PROC COPY copies members between WORK and a library", {
   expect_false(is.unsorted(at))
 })
 
+test_that("sas_proc_copy() runs PROC COPY and the script shows the verb", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  s <- sas_session()
+  on.exit(sas_session_close(s), add = TRUE)
+  sas_libname(s, "out", d)
+  sas_deferred(s, sas_src(1L, "data one; a = 1; run;"))
+  sas_proc_step(s, sas_proc_copy("work", "out", select = "one"))
+  expect_true(file.exists(file.path(d, "one.sas7bdat")))
+  prog <- paste0(
+    "libname out '",
+    d,
+    "';\n",
+    "data one; a = 1; run;\n",
+    "proc copy in=work out=out; select one; run;\n"
+  )
+  txt <- paste(as.character(sas_script(sas_translate(prog))), collapse = "\n")
+  expect_match(txt, "sas_proc_copy(", fixed = TRUE)
+  expect_match(txt, "sas_proc_step(", fixed = TRUE)
+  expect_match(txt, "inlib = \"work\"", fixed = TRUE)
+  expect_match(txt, "outlib = \"out\"", fixed = TRUE)
+  r <- sas_run(prog)
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = as.character(sas_script(sas_translate(prog)))), env))
+  expect_identical(sas_work(env$s), r$work)
+  expect_identical(as.character(sas_log(env$s)), as.character(sas_log(r)))
+})
+
 test_that("attributes a .sas7bdat file cannot hold fail loud when written", {
   skip_without_writer()
   d <- withr::local_tempdir()

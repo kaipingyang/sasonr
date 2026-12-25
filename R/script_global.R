@@ -64,6 +64,7 @@ gs_option_alias <- c(ls = "linesize", ps = "pagesize")
 #' @param access `NULL` or `"readonly"`.
 #' @param .sas_src The SAS text of the statement in the program (from a
 #'   translated script): it gives the source echo of the log.
+#' @param .echo Whether the statement is echoed to the log.
 #' @return `session`, invisibly.
 #' @name sas_global_verbs
 #' @examples
@@ -246,24 +247,39 @@ gs_options_args <- function(stext) {
 
 #' @rdname sas_global_verbs
 #' @export
-sas_title <- function(session, text = NULL, n = 1L, .resolve = TRUE, .sas_src = NULL) {
-  gs_titled(session, "title", text, n, .resolve, .sas_src)
+sas_title <- function(
+  session,
+  text = NULL,
+  n = 1L,
+  .resolve = TRUE,
+  .sas_src = NULL,
+  .echo = TRUE
+) {
+  gs_titled(session, "title", text, n, .resolve, .sas_src, .echo)
 }
 
 #' @rdname sas_global_verbs
 #' @export
-sas_footnote <- function(session, text = NULL, n = 1L, .resolve = TRUE, .sas_src = NULL) {
-  gs_titled(session, "footnote", text, n, .resolve, .sas_src)
+sas_footnote <- function(
+  session,
+  text = NULL,
+  n = 1L,
+  .resolve = TRUE,
+  .sas_src = NULL,
+  .echo = TRUE
+) {
+  gs_titled(session, "footnote", text, n, .resolve, .sas_src, .echo)
 }
 
-gs_titled <- function(session, what, text, n, .resolve, .sas_src) {
+gs_titled <- function(session, what, text, n, .resolve, .sas_src, .echo = TRUE) {
   stmt <- gs_titled_stmt(what, text, n, .resolve)
-  gs_submit(session, stmt, .sas_src, paste0("sas_", what), macro = TRUE)
+  gs_submit(session, stmt, .sas_src, paste0("sas_", what), macro = TRUE, .echo = .echo)
 }
 
 # The TITLE / FOOTNOTE statement of the arguments.
 gs_titled_stmt <- function(what, text, n, .resolve) {
   fn <- paste0("sas_", what)
+  key <- paste0(what, if (n != 1L) as.integer(n))
   if (!rlang::is_scalar_integerish(n) || is.na(n) || n < 1 || n > 10) {
     rlang::abort(
       paste0("`n` of `", fn, "()` must be a whole number from 1 to 10."),
@@ -280,6 +296,10 @@ gs_titled_stmt <- function(what, text, n, .resolve) {
       class = "sasonr_error"
     )
   }
+  if (is.null(text)) {
+    # no quoted string: TITLE; / FOOTNOTE; cancels the line
+    return(paste0(key, ";"))
+  }
   just <- names(text) %||% rep("", length(text))
   just[is.na(just)] <- ""
   ok <- tolower(just) %in% c("", "left", "right", "center", "l", "r", "c")
@@ -293,7 +313,6 @@ gs_titled_stmt <- function(what, text, n, .resolve) {
     ifelse(nzchar(just), paste0("j=", tolower(just), " "), ""),
     gs_quote(text, single = !.resolve)
   )
-  key <- paste0(what, if (n != 1L) as.integer(n))
   paste0(key, if (length(text)) " ", paste(pieces, collapse = " "), ";")
 }
 
@@ -415,9 +434,9 @@ gs_quote <- function(x, single) {
 # Run statement `stmt` built from the arguments of verb `fn`, or the
 # statement of `.sas_src` when given (its text gives the source echo); the
 # two must parse to the same statement.
-gs_submit <- function(session, stmt, .sas_src, fn, macro = FALSE) {
+gs_submit <- function(session, stmt, .sas_src, fn, macro = FALSE, .echo = TRUE) {
   if (is.null(.sas_src)) {
-    return(script_submit(session, stmt, 1L, macro = macro))
+    return(script_submit(session, stmt, 1L, macro = macro, echo = .echo))
   }
   .sas_src <- script_src_checked(.sas_src)
   if (!isTRUE(.sas_src$macro) && !identical(gs_norm(stmt), gs_norm(.sas_src$text))) {
@@ -440,6 +459,7 @@ gs_submit <- function(session, stmt, .sas_src, fn, macro = FALSE) {
     .sas_src$text,
     .sas_src$lines[1],
     macro = isTRUE(.sas_src$macro),
+    echo = .echo,
     src = .sas_src
   )
 }

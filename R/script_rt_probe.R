@@ -87,12 +87,17 @@ script_rt_probe_check <- function(eng, text, line, probes) {
     return(NULL)
   }
   ptok <- tryCatch(sas_lex(paste(src[first:last], collapse = "\n")), error = function(e) NULL)
+  head <- if (is.null(ptok) || !nrow(ptok)) "" else tolower(ptok$value[1])
+  is_data <- identical(head, "data") && script_lines_alone(ptok, "data")
+  is_report <- identical(head, "proc") &&
+    nrow(ptok) > 1L &&
+    identical(tolower(ptok$value[2]), "report") &&
+    script_lines_alone(ptok, "proc")
   if (
     is.null(ptok) ||
       !nrow(ptok) ||
       any(ptok$type == "macro") ||
-      !identical(tolower(ptok$value[1]), "data") ||
-      !script_lines_alone(ptok, "data")
+      !(is_data || is_report)
   ) {
     return(NULL)
   }
@@ -173,14 +178,43 @@ script_rt_probe_node <- function(eng, n_script, probes, pc) {
     return(FALSE)
   }
   nd <- eng$script[[n_script + 1L]]
-  if (!identical(nd$type, "data") || is.null(nd$tr) || isTRUE(nd$check)) {
+  is_data <- identical(nd$type, "data")
+  is_report <- identical(nd$type, "proc") && identical(nd$name, "report")
+  if (!(is_data || is_report) || is.null(nd$tr) || isTRUE(nd$check)) {
     return(FALSE)
   }
   seen <- new.env(parent = emptyenv())
-  tr <- tryCatch(
-    rt_probe_walk(nd$tr, probes, pc$kinds, seen),
-    error = function(e) NULL
-  )
+  tr <- if (is_data) {
+    tryCatch(
+      rt_probe_walk(nd$tr, probes, pc$kinds, seen),
+      error = function(e) NULL
+    )
+  } else {
+    NULL
+  }
+  if (is_report) {
+    nd$conv <- NULL
+    nd$sas <- sub("[[:space:]]+$", "", paste(eng$program$lines[pc$first:pc$last], collapse = "\n"))
+    nd$line <- pc$first
+    nd$col <- 1L
+    nd$src_col <- NULL
+    nd$places <- NULL
+    nd$macro_src <- TRUE
+    sn <- tryCatch(script_node(nd, "static"), error = function(e) NULL)
+    if (is.null(sn) || is.null(sn$lang)) {
+      return(FALSE)
+    }
+    walked <- tryCatch(
+      rt_probe_walk(sn$lang, probes, pc$kinds, seen),
+      error = function(e) NULL
+    )
+    if (is.null(walked) || !setequal(ls(seen), names(probes))) {
+      return(FALSE)
+    }
+    nd$probe_lang <- walked
+    eng$script[[n_script + 1L]] <- nd
+    return(TRUE)
+  }
   if (is.null(tr) || !setequal(ls(seen), names(probes))) {
     return(FALSE)
   }
