@@ -38,7 +38,7 @@
 # SET/BY of a DOW loop), data set options IN= only (on the inputs; KEEP=,
 # DROP= and RENAME= on the outputs), BY without DESCENDING, END= on SET,
 # implicit output or OUTPUT with sas_data_output() (several calls, to one or
-# more data sets), CALL SYMPUTX/SYMPUT with sas_symputx()/sas_symput().
+# more data sets), CALL SYMPUTX/SYMPUT with sas_macro_symputx()/sas_macro_symput().
 # Everything else fails loud.
 
 # ---- the step recorder (section 9.2) ------------------------------------------
@@ -365,7 +365,7 @@ ds_symput_stage <- function(x, dots, when, trim, what) {
 
 #' CALL SYMPUTX and CALL SYMPUT in a DATA step
 #'
-#' `sas_symputx()` and `sas_symput()` write macro variables from a DATA step
+#' `sas_macro_symputx()` and `sas_macro_symput()` write macro variables from a DATA step
 #' in its procedure form (`sas_data_step()` with `set` or `merge`). They are
 #' the CALL SYMPUTX and CALL SYMPUT routines. Put them in the pipe of the
 #' step's function; `sas_data_step()` sets the macro variables after the
@@ -401,8 +401,8 @@ ds_symput_stage <- function(x, dots, when, trim, what) {
 #'     end = "eof",
 #'     \(df) {
 #'       df |>
-#'         sas_symputx(lastpos = usubjid, .when = sas_gt(aval, 0)) |>
-#'         sas_symputx(n = as.numeric(dplyr::row_number()), .when = eof)
+#'         sas_macro_symputx(lastpos = usubjid, .when = sas_gt(aval, 0)) |>
+#'         sas_macro_symputx(n = as.numeric(dplyr::row_number()), .when = eof)
 #'     }
 #'   )
 #' # the last row where AVAL is above 0
@@ -412,14 +412,14 @@ ds_symput_stage <- function(x, dots, when, trim, what) {
 #' sas_macro_vars(s)$n
 #' # "3"
 #' @export
-sas_symputx <- function(x, ..., .when = NULL) {
-  ds_symput_stage(x, rlang::enquos(...), rlang::enquo(.when), TRUE, "sas_symputx")
+sas_macro_symputx <- function(x, ..., .when = NULL) {
+  ds_symput_stage(x, rlang::enquos(...), rlang::enquo(.when), TRUE, "sas_macro_symputx")
 }
 
-#' @rdname sas_symputx
+#' @rdname sas_macro_symputx
 #' @export
-sas_symput <- function(x, ..., .when = NULL) {
-  ds_symput_stage(x, rlang::enquos(...), rlang::enquo(.when), FALSE, "sas_symput")
+sas_macro_symput <- function(x, ..., .when = NULL) {
+  ds_symput_stage(x, rlang::enquos(...), rlang::enquo(.when), FALSE, "sas_macro_symput")
 }
 
 #' Write rows to an output data set of a DATA step

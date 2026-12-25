@@ -9,7 +9,7 @@
 #'
 #' In a script written by [sas_script()] for [sas_translate()], a DATA step
 #' that uses a macro variable set by `SELECT ... INTO :` in an earlier step
-#' reads its value when the step runs. `sas_symget_num()` gives the numeric
+#' reads its value when the step runs. `sas_macro_symget_num()` gives the numeric
 #' constants the value resolves to, as the step's SAS text reads them in an
 #' ARRAY initial value list or an IN list.
 #'
@@ -32,14 +32,14 @@
 #'   sas_data_step(
 #'     "a",
 #'     \(work) {
-#'       work$a <- data.frame(x = sas_symget_num("bign"))
+#'       work$a <- data.frame(x = sas_macro_symget_num("bign"))
 #'     },
 #'     .sas_src = sas_src(2L, "data a; do x = &bign; output; end; run;", macro = TRUE)
 #'   )
 #' sas_work(s)$a$x
 #' # 86 84
 #' @export
-sas_symget_num <- function(name, n = NULL) {
+sas_macro_symget_num <- function(name, n = NULL) {
   txt <- mv_value_text(name)
   tok <- tryCatch(sas_lex(txt), error = function(e) NULL)
   bad <- function() {
@@ -96,7 +96,7 @@ sas_symget_num <- function(name, n = NULL) {
 #' In a script written by [sas_script()] for [sas_translate()], a DATA step
 #' whose double-quoted string holds a reference to a macro variable set by
 #' `SELECT ... INTO :` in an earlier step builds the string when the step
-#' runs: `paste0("Placebo (N=", sas_symget("n1"), ")")` for
+#' runs: `paste0("Placebo (N=", sas_macro_symget("n1"), ")")` for
 #' `"Placebo (N=&n1)"`.
 #'
 #' * The value is read from the session of the running step, as the macro
@@ -114,15 +114,15 @@ sas_symget_num <- function(name, n = NULL) {
 #'   sas_data_step(
 #'     "a",
 #'     \(work) {
-#'       work$a <- data.frame(label = paste0("Placebo (N=", sas_symget("n1"), ")"))
+#'       work$a <- data.frame(label = paste0("Placebo (N=", sas_macro_symget("n1"), ")"))
 #'     },
 #'     .sas_src = sas_src(2L, "data a; label = \"Placebo (N=&n1)\"; run;", macro = TRUE)
 #'   )
 #' sas_work(s)$a$label
 #' # Placebo (N=86)
 #' @export
-sas_symget <- function(name) {
-  txt <- mv_value_text(name, "sas_symget")
+sas_macro_symget <- function(name) {
+  txt <- mv_value_text(name, "sas_macro_symget")
   if (grepl("\"", txt, fixed = TRUE)) {
     abort_unsupported(paste0(
       "a translated step whose string reads macro variable ",
@@ -136,7 +136,7 @@ sas_symget <- function(name) {
 # The text that a reference to macro variable `name` resolves to in the
 # running session: its value without macro quoting; a value that the macro
 # processor would scan again (a macro trigger in it) fails loud.
-mv_value_text <- function(name, fn = "sas_symget_num") {
+mv_value_text <- function(name, fn = "sas_macro_symget_num") {
   if (!rlang::is_string(name) || !mv_valid_name(name)) {
     rlang::abort("`name` must be the name of a macro variable.", class = "sasonr_error")
   }

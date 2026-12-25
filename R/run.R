@@ -597,7 +597,12 @@ new_engine <- function(session, level, execute) {
       text = text,
       line = line,
       col = ses$exec_prov$col,
-      pct = ses$pct_parts
+      pct = ses$pct_parts,
+      # the macro places of the text a macro generated:
+      # the reported column, the piece and the offset in the definition text
+      mcol = ses$exec_prov$mcol,
+      mpiece = ses$exec_prov$mpiece,
+      moff = ses$exec_prov$moff
     )
     eng$session$rt$place_nl <- NULL
     eng$session$rt$place_lines <- NULL
@@ -626,6 +631,12 @@ new_engine <- function(session, level, execute) {
   ses$on_dd_end <- function(line) engine_datasets_end(eng, line)
   ses$line <- 1L
   ses$frames <- list()
+  # the macro-place pieces of the submission: program
+  # text is piece 0, the first call's text starts at 1
+  ses$mp_piece <- 1L
+  ses$call_place <- NULL
+  # the macro-place tables cached per (macro, base column): mp_call()
+  ses$mp_tab <- list()
   # the program lines the macro processor changed (mp_consumed())
   ses$ml_flag <- logical()
   ses$ml_undo <- list()
@@ -708,6 +719,21 @@ engine_exec <- function(eng, text, line) {
 # engine_exec() after the checks of sas_translate() that keep a chunk as SAS
 # text.
 engine_exec_chunk <- function(eng, text, line) {
+  # a macro-time ERROR stopped the macro in the middle of a step: the SAS step
+  # stops with errors (it does not run); fail loud rather than run a step the
+  # macro stopped in
+  if (isTRUE(eng$chunk_prov$macro_error)) {
+    abort_unsupported(
+      "a macro-time ERROR stopped a DATA step in the middle (the step was not finished)",
+      line
+    )
+  }
+  # the program lines the engine takes in this chunk (script_coverage_check())
+  env_append(
+    eng,
+    "chunk_lines",
+    seq.int(as.integer(line), as.integer(line) + mp_count_nl(text))
+  )
   script_open_code(eng, text, line)
   if (!eng$execute && isTRUE(eng$sql_seen)) {
     return(script_exec_after_sql(eng, text, line))
@@ -827,6 +853,18 @@ engine_exec_steps <- function(eng, text, line) {
   }
   for (k in seq_along(prog$steps)) {
     step <- prog$steps[[k]]
+    # the steps of the program in the order the engine reached them and the
+    # index of the step being translated: the compile-time analyses that look
+    # at the earlier steps (WP-12 B: an_literal_values()); reset in
+    # engine_program()
+    env_append(cg_state, "prog_steps", step)
+    cg_state$step_at <- length(cg_state$prog_steps)
+    if (isTRUE(eng$proc_sc_pending)) {
+      abort_unsupported(
+        "a PROC step that runs on after an ERROR in a global statement (not supported)",
+        eng$proc_sc_line %||% step$line
+      )
+    }
     eng$step_undo <- NULL
     rt$file_pending <- NULL
     # options(sasonr.timing = TRUE): a row of the timing table per step
@@ -910,7 +948,8 @@ engine_exec_steps <- function(eng, text, line) {
           step$line
         )
       }
-      if (step$type != "data") {
+      proc_sc <- step$type == "proc" && !identical(exc, "exception")
+      if (step$type != "data" && !proc_sc) {
         abort_unsupported(
           paste0(
             "a PROC step after ",
@@ -924,21 +963,31 @@ engine_exec_steps <- function(eng, text, line) {
           step$line
         )
       }
-      if (identical(exc, "exception") && (isTRUE(step$null) || !length(step$outputs))) {
-        abort_unsupported(
-          "a DATA _NULL_ step after a DATA step that ended with an exception (supported: a DATA step that creates a data set)",
-          step$line
-        )
-      }
-      eng$sc_pending <- FALSE
-      if (!isTRUE(eng$session$options$nosyntaxcheck)) {
-        # the NOTE is the first thing the step writes: after its lines
-        # (left out under NONOTES)
-        log_boundary(eng)
-        if (isTRUE(eng$session$options$notes)) {
-          log_emit(eng, id = "step.syntax_check")
+      if (proc_sc) {
+        # a PROC step after an ERROR in a global statement:
+        # the step runs; when it stops with an ERROR, engine_step_error() writes
+        # the syntax-check NOTE after the stopped NOTE.  A PROC step that runs
+        # on is not implemented (the flag stays set; the loop top stops).
+        eng$sc_pending <- FALSE
+        eng$proc_sc_pending <- TRUE
+        eng$proc_sc_line <- step$line
+      } else {
+        if (identical(exc, "exception") && (isTRUE(step$null) || !length(step$outputs))) {
+          abort_unsupported(
+            "a DATA _NULL_ step after a DATA step that ended with an exception (supported: a DATA step that creates a data set)",
+            step$line
+          )
         }
-        eng$syntax_check <- TRUE
+        eng$sc_pending <- FALSE
+        if (!isTRUE(eng$session$options$nosyntaxcheck)) {
+          # the NOTE is the first thing the step writes: after its lines
+          # (left out under NONOTES)
+          log_boundary(eng)
+          if (isTRUE(eng$session$options$notes)) {
+            log_emit(eng, id = "step.syntax_check")
+          }
+          eng$syntax_check <- TRUE
+        }
       }
     }
     if (isTRUE(eng$syntax_check) && isTRUE(eng$sql_noexec) && step$type %in% c("data", "proc")) {
@@ -1441,6 +1490,61 @@ engine_exec_steps <- function(eng, text, line) {
   invisible()
 }
 
+# A line that CALL EXECUTE generated that is no DATA or PROC step:
+# "NOTE: Line generated by the CALL EXECUTE routine.", the echo
+# line with the marker under its first token, and ERROR 180-322 (the syntax
+# check mode starts at the next step).
+ce_generated_line <- function(eng, echo, text) {
+  tok <- sas_lex(text)
+  tok <- tok[tok$type != "semi", , drop = FALSE]
+  if (!nrow(tok)) {
+    abort_unsupported("CALL EXECUTE generated a line with no tokens")
+  }
+  ch <- if (tok$type[1] == "macro") "%" else tok$value[1]
+  pos <- strrep(" ", 11L + tok$col[1])
+  log_emit(
+    eng,
+    "note",
+    text = "NOTE: Line generated by the CALL EXECUTE routine.",
+    phase = "compile"
+  )
+  log_emit(
+    eng,
+    "put",
+    text = c(echo, paste0(pos, strrep("_", nchar(ch))), paste0(pos, "180"), ""),
+    phase = "compile",
+    split = FALSE,
+    gen_echo = TRUE
+  )
+  log_emit(
+    eng,
+    "error",
+    text = "ERROR 180-322: Statement is not valid or it is used out of proper order.",
+    phase = "compile"
+  )
+  eng$status <- "error"
+  env_append_vec(
+    eng,
+    "errors",
+    "CALL EXECUTE generated line: Statement is not valid or it is used out of proper order. (ERROR 180-322)"
+  )
+  if (is.null(eng$error_line)) {
+    eng$error_line <- eng$src_line %||% NA_integer_
+  }
+  eng$sc_pending <- TRUE
+  eng$sc_pending_what <- "unknown_stmt"
+  err_set_macro(eng, syscc = 1012)
+  if (!identical(eng$on_error, "sas")) {
+    # on_error = "abort": the ERROR is not continued
+    rlang::abort(
+      "Syntax error: Statement is not valid or it is used out of proper order. (ERROR 180-322)",
+      class = c("sasonr_syntax_error", "sasonr_error"),
+      sas_line = eng$src_line %||% NULL
+    )
+  }
+  invisible()
+}
+
 # CALL EXECUTE: after the DATA step the queued entries run one after the
 # other.  "NOTE: CALL EXECUTE generated line." comes once; each step of entry
 # N is echoed as `N` padded to 10, "+ " and the entry up to the end of that
@@ -1468,7 +1572,7 @@ engine_call_execute_drain <- function(eng, line) {
   }
   # an entry without text keeps its number (the next one is echoed as 2 +)
   ls <- eng$session$options$linesize %||% 132L
-  plans <- lapply(which(nzchar(q)), function(n) ce_entry_plan(q[[n]], n, ls, line))
+  plans <- lapply(which(nzchar(q)), function(n) ce_entry_plan(q[[n]], n, ls, line, ses))
   log_emit(eng, id = "call_execute.generated", phase = "step_close")
   # the generated steps are not steps of the script (sas_script()): there the
   # DATA step queues the text again and the session runs it
@@ -1496,6 +1600,19 @@ engine_call_execute_drain <- function(eng, line) {
     n_err <- sum(vapply(eng$events, function(ev) identical(ev$kind, "error"), logical(1)))
     gen_error <- function(e) {
       abort_unsupported("an ERROR in code generated by CALL EXECUTE (not supported)", line)
+    }
+    if (isTRUE(p$line_err) || isTRUE(p$unresolved)) {
+      if (n < length(plans) || isTRUE(saved$more)) {
+        abort_unsupported(
+          "a CALL EXECUTE generated line with more generated code after it (not supported)",
+          line
+        )
+      }
+      if (isTRUE(p$unresolved)) {
+        mac_warn(paste0("Apparent invocation of macro ", toupper(p$name), " not resolved."))
+      }
+      ce_generated_line(eng, p$echo, p$text)
+      next
     }
     if (isTRUE(p$macro)) {
       # one echo line for the entry; the steps its macro call generates have none
@@ -1543,7 +1660,7 @@ engine_call_execute_drain <- function(eng, line) {
 
 # One CALL EXECUTE entry: its steps (start and end character), their echo
 # lines and the text the engine runs (newlines between steps as blanks).
-ce_entry_plan <- function(text, n, ls, line) {
+ce_entry_plan <- function(text, n, ls, line, ses) {
   bad <- function(what) {
     abort_unsupported(paste0("CALL EXECUTE text ", what, " (not supported)"), line)
   }
@@ -1559,13 +1676,44 @@ ce_entry_plan <- function(text, n, ls, line) {
     if (nchar(echo) > ls) {
       bad("whose echo line is longer than LINESIZE")
     }
-    return(list(text = text, echo = echo, macro = TRUE))
+    nm <- tolower(sub("^%([A-Za-z_][A-Za-z0-9_]*).*$", "\\1", text))
+    # an undefined macro: the WARNING, then the call itself is the line that
+    # ERROR 180-322 is about
+    unresolved <- !exists(nm, envir = ses$macros, inherits = FALSE) &&
+      !(nm %in% mac_builtin_functions)
+    return(list(
+      text = text,
+      echo = echo,
+      macro = TRUE,
+      name = nm,
+      unresolved = unresolved
+    ))
   }
   if (grepl("[^\x20-\x7e\n]", text, perl = TRUE)) {
     bad("with characters other than printable ASCII and newlines")
   }
   tok <- tryCatch(sas_lex(text), error = function(e) bad("that does not scan"))
-  if (!nrow(tok) || tok$type[nrow(tok)] != "semi") {
+  if (!nrow(tok)) {
+    bad("that does not scan")
+  }
+  body <- tok[tok$type != "semi", , drop = FALSE]
+  if (nrow(body) && !(body$type[1] == "name" && tolower(body$value[1]) %in% c("data", "proc"))) {
+    # a line that is no DATA or PROC step: ERROR 180-322 at its first token
+    # (the 12-column BEST12. text of a numeric argument)
+    if (
+      body$type[1] %in%
+        c("num", "macro") ||
+        (body$type[1] == "name" && !tolower(body$value[1]) %in% sas_statement_words)
+    ) {
+      echo <- paste0(formatC(as.character(n), width = -10), "+ ", text)
+      if (nchar(echo) > ls) {
+        bad("whose echo line is longer than LINESIZE")
+      }
+      return(list(text = text, echo = echo, line_err = TRUE))
+    }
+    bad("with a statement outside a DATA or PROC step ending in RUN; or QUIT;")
+  }
+  if (tok$type[nrow(tok)] != "semi") {
     bad("that does not end with a semicolon")
   }
   lines <- strsplit(text, "\n", perl = TRUE)[[1]]
@@ -2527,6 +2675,9 @@ sas_rt_untranslated <- function(what, line) {
 }
 
 engine_program <- function(eng, code) {
+  # the steps the engine reaches (cg_state$prog_steps, engine_exec_steps)
+  cg_state$prog_steps <- list()
+  cg_state$step_at <- NULL
   src_latin1_check(code)
   # %INCLUDE files inlined; their lines are not echoed (source_map.R)
   src <- src_include_expand(paste(src_utf8(code), collapse = "\n"))
@@ -2539,6 +2690,12 @@ engine_program <- function(eng, code) {
   sink <- code_sink(eng$session$macro)
   mp_scan(mp_src(src$run, line_of = TRUE), eng$session$macro, sink, mode = "code")
   sink$finish()
+  if (isTRUE(eng$proc_sc_pending)) {
+    abort_unsupported(
+      "a PROC step that runs on after an ERROR in a global statement (not supported)",
+      eng$proc_sc_line %||% NULL
+    )
+  }
   if (!isTRUE(eng$deferred)) {
     script_open_code(eng, "", length(eng$program$lines) + 1L, end = TRUE)
   }
@@ -2546,7 +2703,7 @@ engine_program <- function(eng, code) {
   # (a step exception at the end: its OBS=0 NOTE belongs to a next step that does not come)
   if (
     isTRUE(eng$sc_pending) &&
-      !eng$sc_pending_what %in% c("unknown_stmt", "exception", "exception_null")
+      !eng$sc_pending_what %in% c("unknown_stmt", "exception", "exception_null", "macro_error")
   ) {
     abort_unsupported(
       "the end of a program after an ERROR in a global statement (supported: a DATA step follows)"
@@ -2638,7 +2795,13 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
   translation_lay_out(structure(
     list(
       steps = eng$steps,
-      script = script_raw(eng$script, "translation", tolower(names(work)), eng$program$lines)
+      script = script_raw(
+        eng$script,
+        "translation",
+        tolower(names(work)),
+        eng$program$lines,
+        eng$chunk_lines
+      )
     ),
     class = "sasonr_translation"
   ))
@@ -2774,6 +2937,12 @@ sas_run <- function(
   session_add_work(session, work)
   eng <- new_engine(session, level, execute = TRUE)
   eng$on_error <- on_error
+  # macro-time ERRORs (mac_eval_catch()): written and continued in "sas" mode,
+  # raised in "abort" mode; restored when the submission ends (a later
+  # translation, check or step of the same session must not inherit it)
+  old_rt_mode <- session$rt$on_error_mode
+  session$rt$on_error_mode <- on_error
+  on.exit(session$rt$on_error_mode <- old_rt_mode, add = TRUE)
   eng$status <- "ok"
   eng$inputs <- tolower(names(work))
   eng$timing <- timing
@@ -3100,7 +3269,13 @@ engine_result <- function(eng) {
       translation = structure(
         list(
           steps = eng$steps,
-          script = script_raw(eng$script, "trace", eng$inputs %||% character(), eng$program$lines)
+          script = script_raw(
+            eng$script,
+            "trace",
+            eng$inputs %||% character(),
+            eng$program$lines,
+            eng$chunk_lines
+          )
         ),
         class = "sasonr_translation"
       ),

@@ -73,7 +73,8 @@ abort_syntax_numbered <- function(
   syserr = NULL,
   also_at = NULL,
   extra_marks = NULL,
-  unresolved_ref = NULL
+  unresolved_ref = NULL,
+  before = NULL
 ) {
   msg <- paste("Syntax error:", msg)
   if (!is.null(line) && length(line) == 1 && !is.na(line)) {
@@ -90,7 +91,8 @@ abort_syntax_numbered <- function(
     sas_wrap = TRUE,
     sas_also_at = also_at,
     sas_extra_marks = extra_marks,
-    sas_unresolved_ref = unresolved_ref
+    sas_unresolved_ref = unresolved_ref,
+    sas_before = before
   )
 }
 

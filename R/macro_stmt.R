@@ -5,6 +5,11 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
   after_step_end <- isTRUE(ses$after_step_end)
   ses$after_step_end <- FALSE
   line <- src_line(src)
+  # %label: a label inside a macro body (the target of %GOTO); no text
+  if (src_at(src) == 58L && length(ses$frames) > 0) {
+    src$i <- src$i + 1L
+    return(invisible())
+  }
   if (nm %in% mac_builtin_functions) {
     mac_autocall_check(ses, nm, line)
     res <- mp_function(nm, src, ses, mode)
@@ -17,6 +22,15 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
   }
   def <- ses$macros[[nm]]
   if (!is.null(def)) {
+    if (isTRUE(def$cg_symput)) {
+      abort_unsupported(
+        paste0(
+          "a CALL SYMPUT in a macro with a computed %GOTO (local SYMPUT scope): %",
+          toupper(nm)
+        ),
+        line
+      )
+    }
     return(mp_call(def, src, ses, sink))
   }
   # MLOGIC traces only the statements of mac_mlogic()
@@ -26,9 +40,6 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
         c(
           "symdel",
           "macro",
-          "goto",
-          "return",
-          "abort",
           "syscall",
           "sysexec",
           "include",
@@ -84,6 +95,62 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
       }
     },
     macro = mp_define(src, ses),
+    goto = {
+      seq0 <- ses$call_seq
+      a <- src$i
+      r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
+      raw <- mac_raw(src, a, src$i - 1L)
+      mp_expect_semi(src, "%GOTO")
+      if (length(ses$frames) == 0) {
+        mac_error_note("The %GOTO statement is not valid in open code.")
+      } else {
+        lab <- tolower(trimws(mq_unmask(r$text)))
+        if (!nzchar(lab)) {
+          abort_syntax("%GOTO requires a label", line)
+        }
+        mac_mlogic_stmt(
+          ses,
+          seq0,
+          paste0("%GOTO ", toupper(raw), " (label resolves to ", toupper(lab), ")."),
+          line
+        )
+        mac_jump("goto", label = lab)
+      }
+    },
+    "return" = {
+      j <- src_skip_ws(src)
+      if (src_at(src, j) != 59L) {
+        abort_syntax("missing semicolon after %RETURN", line)
+      }
+      src$i <- j + 1L
+      if (length(ses$frames) == 0) {
+        mac_error_note("The %RETURN statement is not valid in open code.")
+      } else {
+        # (no MLOGIC line)
+        mac_jump("return")
+      }
+    },
+    abort = {
+      seq0 <- ses$call_seq
+      a <- src$i
+      r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
+      raw <- mac_raw(src, a, src$i - 1L)
+      mp_expect_semi(src, "%ABORT")
+      if (length(ses$frames) == 0) {
+        mac_error_note("The %ABORT statement is not valid in open code.")
+      } else {
+        mac_mlogic_stmt(ses, seq0, paste0("%ABORT ", raw), line)
+        arg <- tolower(trimws(mq_unmask(r$text)))
+        if (identical(arg, "cancel")) {
+          abort_unsupported("%ABORT CANCEL (stopping the submission)", line)
+        } else if (nzchar(arg)) {
+          abort_unsupported(paste0("%ABORT ", toupper(arg)), line)
+        } else {
+          mac_error_note("Execution terminated by an %ABORT statement.")
+          mac_jump("abort")
+        }
+      }
+    },
     "if" = mp_if(src, ses, sink, mode),
     do = mp_do(src, ses, sink, mode),
     mend = abort_syntax("%MEND without a matching %MACRO", line),
@@ -94,6 +161,26 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
     by = ,
     "while" = ,
     until = abort_syntax(paste0("%", toupper(nm), " outside a %DO statement"), line),
+    sysmacdelete = {
+      r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
+      mp_expect_semi(src, "%SYSMACDELETE")
+      w <- trimws(mq_unmask(r$text))
+      if (grepl("/", w, fixed = TRUE)) {
+        abort_unsupported("%SYSMACDELETE options", line)
+      }
+      if (!nzchar(w)) {
+        abort_syntax("%SYSMACDELETE requires a macro name", line)
+      }
+      if (exists(tolower(w), envir = ses$macros, inherits = FALSE)) {
+        rm(list = tolower(w), envir = ses$macros)
+      } else {
+        mac_warn(paste0(
+          "Attempt to delete macro definition for ",
+          toupper(w),
+          " failed.  Macro definition not found."
+        ))
+      }
+    },
     {
       if (nm %in% mac_reserved_unsupported) {
         abort_unsupported(paste0("macro statement %", toupper(nm)), line)
@@ -105,15 +192,28 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
       } else if (
         isTRUE(sink$compiler) &&
           !isTRUE(sink$step) &&
-          isTRUE(sink$at_stmt_start()) &&
-          src_at(src, src_skip_ws(src)) %in% c(59L, 40L)
+          isTRUE(sink$at_stmt_start())
       ) {
-        # in open code, at the start of a statement that ends with `;` (also
-        # after arguments): the WARNING, then the text goes on unchanged to
-        # the compiler, which finds no statement there
+        # in open code, at the start of a statement: the WARNING, then the
+        # text goes on unchanged to the compiler, which finds no statement
+        # there (whatever follows the invocation: `;`, arguments, or more
+        # program text); in sas_translate() the rest of the program is kept
+        # as SAS text (script_defer_rest())
+        sink$unresolved <- TRUE
         mac_warn(
           paste0("Apparent invocation of macro ", toupper(nm), " not resolved."),
           before_line = TRUE
+        )
+        sink$add(paste0("%", raw))
+        src$unchanged <- TRUE
+      } else if (isTRUE(sink$compiler) && isTRUE(sink$step) && isTRUE(sink$at_stmt_start())) {
+        # in a DATA or PROC step at the start of a statement: the text goes on
+        # unchanged; the compiler reports ERROR 180-322 at the % and writes the
+        # macro processor's WARNING just before it (the step's id is known only
+        # then).  The R warning is still signalled.
+        cli::cli_warn(
+          paste0("Apparent invocation of macro ", toupper(nm), " not resolved."),
+          class = "sasonr_macro_warning"
         )
         sink$add(paste0("%", raw))
         src$unchanged <- TRUE
@@ -125,6 +225,17 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
       }
     }
   )
+  # a macro-time ERROR in the middle of a step (the sink already holds the
+  # step's text): the step cannot run (the SAS step stops with errors); the
+  # chunk carries the mark (macro_sink.R, prov$macro_error) and the engine
+  # fails loud instead of running a step the macro stopped in
+  if (isTRUE(ses$mac_stop) && isTRUE(sink$step)) {
+    sink$macro_error <- TRUE
+  }
+  # a macro-time %EVAL / %IF error raises ses$mac_stop: after the statement
+  # has finished (its %PUT output written) the ERROR is written and the macro
+  # stops
+  mac_stop_macro(ses, line)
   invisible()
 }
 
@@ -181,11 +292,6 @@ mac_mlogic_stmt <- function(ses, seq0, msg, line) {
 
 mp_put_stmt <- function(src, ses) {
   line <- src_line(src)
-  k <- src_skip_ws(src)
-  w <- tolower(src_word(src, k))
-  if (src_at(src, k) == 95L && w %in% c("_user_", "_all_", "_global_", "_local_", "_automatic_")) {
-    abort_unsupported(paste0("%PUT ", toupper(w)), line)
-  }
   a <- src$i
   seq0 <- ses$call_seq
   r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE), put_eq = TRUE)
@@ -195,12 +301,78 @@ mp_put_stmt <- function(src, ses) {
   txt <- chartr("\n\t", "  ", txt)
   txt <- sub("^ +", "", txt)
   txt <- chr_rtrim(txt)
+  # %PUT _USER_ / _LOCAL_ / _GLOBAL_ / _AUTOMATIC_ / _ALL_: one line per
+  # macro variable (mac_put_list()); the MLOGIC line is the statement as
+  # written, e.g. "%PUT _local_"
+  w <- tolower(txt)
+  if (w %in% c("_user_", "_local_", "_global_", "_automatic_", "_all_")) {
+    mac_mlogic_stmt(ses, seq0, paste("%PUT", raw), line)
+    lines <- mac_put_list(ses, w, line)
+    if (length(lines)) {
+      mac_put(ses, lines)
+    }
+    return(invisible())
+  }
   # what a %PUT with empty text writes is not implemented yet
   if (!nzchar(txt)) {
     abort_unsupported("%PUT with no text", line)
   }
   mac_mlogic_stmt(ses, seq0, paste("%PUT", raw), line)
   mac_put(ses, txt)
+}
+
+# The lines of %PUT _USER_ / _LOCAL_ / _GLOBAL_: one line per macro variable,
+# "<scope> <NAME> <value>".  Scope is GLOBAL or the (upper-case) name of the
+# macro a local variable belongs to.  Local tables come from the innermost
+# macro out, the global table next; each group is sorted by the upper-case
+# name with a radix sort (the locale does not change the order).
+#
+# %PUT _AUTOMATIC_ and %PUT _ALL_ list the automatic macro variables too: the
+# full list of those is not listed here, so both forms fail loud rather
+# than list only a part of it.  A macro variable whose value holds macro
+# quoting fails loud as well: its printed value is the quoting text with its
+# control bytes.
+mac_put_list <- function(ses, what, line = NULL) {
+  if (what %in% c("_automatic_", "_all_")) {
+    abort_unsupported(
+      paste0("%PUT ", toupper(what), ": the automatic macro variables"),
+      line
+    )
+  }
+  want <- c("_user_" = "lg", "_local_" = "l", "_global_" = "g")[[what]]
+  # one vector per scope: mget() fetches the values in one call (not a get()
+  # per name) and paste() covers the whole scope — not a growing vector in a
+  # loop
+  group <- function(scope, names, env) {
+    if (!length(names)) {
+      return(character())
+    }
+    names <- names[order(toupper(names), method = "radix")]
+    val <- unlist(mget(names, envir = env, inherits = FALSE), use.names = FALSE)
+    if (any(mq_unmask(val) != val)) {
+      abort_unsupported(
+        paste0("%PUT ", toupper(what), " with a macro variable that holds macro quoting"),
+        line
+      )
+    }
+    paste(scope, toupper(names), val)
+  }
+  parts <- vector("list", length(ses$frames) + 1L)
+  n_parts <- 0L
+  if (grepl("l", want)) {
+    for (k in rev(seq_along(ses$frames))) {
+      fr <- ses$frames[[k]]
+      n_parts <- n_parts + 1L
+      parts[[n_parts]] <- group(toupper(fr$name), ls(fr$vars, all.names = TRUE), fr$vars)
+    }
+  }
+  if (grepl("g", want)) {
+    auto <- c(mac_auto_rw, mac_auto_ro)
+    gnames <- setdiff(ls(ses$globals, all.names = TRUE), auto)
+    n_parts <- n_parts + 1L
+    parts[[n_parts]] <- group("GLOBAL", gnames, ses$globals)
+  }
+  if (n_parts) unlist(parts[seq_len(n_parts)], use.names = FALSE) else character()
 }
 
 mp_scope_stmt <- function(nm, src, ses) {
@@ -467,7 +639,15 @@ mp_if <- function(src, ses, sink, mode) {
   }
   raw <- mac_raw(src, a, src$i - 1L)
   src$i <- src$i + 5L
-  cond <- mac_eval_bool(r$text, ses = ses)
+  ses$mac_eval_err <- FALSE
+  cond <- mac_eval_bool(r$text, ses = ses, cond = raw)
+  if (length(ses$frames) == 0 && isTRUE(ses$mac_eval_err)) {
+    # in open code the scanner skips to the next %END statement after a %IF
+    # condition ERROR and goes on with the %ELSE action; inside a macro the
+    # macro stops instead (mac_eval_error())
+    mac_error_note("Skipping to next %END statement.")
+  }
+  ses$mac_eval_err <- FALSE
   mac_mlogic_stmt(
     ses,
     seq0,
@@ -490,6 +670,10 @@ mp_if <- function(src, ses, sink, mode) {
     if (any(kinds != "block")) {
       abort_syntax("%IF-%THEN/%ELSE in open code requires %DO-%END blocks", line)
     }
+  }
+  if (isTRUE(ses$mac_stop)) {
+    # the condition ERROR ends the macro: neither action runs
+    return(invisible())
   }
   act <- if (cond) then_act else else_act
   if (!is.null(act) && act$kind == "text" && src_at(src, act$b) == 59L) {
@@ -571,11 +755,24 @@ mp_do <- function(src, ses, sink, mode) {
     head <- paste0("%DO %", toupper(w), "(", raw, ")")
     test <- function() {
       seq0 <- ses$call_seq
+      ses$mac_eval_err <- FALSE
       v <- mac_eval_bool(
         mp_scan_text(cond_src(), ses)$text,
         paste0("%", toupper(w), " condition"),
-        ses
+        ses,
+        cond = raw
       )
+      if (isTRUE(ses$mac_eval_err)) {
+        # the condition ERROR writes this second ERROR, then the macro stops
+        mac_error_note(paste0(
+          "The condition in the %DO %",
+          toupper(w),
+          " loop, ",
+          raw,
+          ", yielded an invalid or missing value, .  The macro will stop executing."
+        ))
+      }
+      ses$mac_eval_err <- FALSE
       mac_mlogic_stmt(ses, seq0, NULL, line)
       v
     }
@@ -589,6 +786,9 @@ mp_do <- function(src, ses, sink, mode) {
       }
       if (w == "while") {
         ok <- test()
+        if (isTRUE(ses$mac_stop)) {
+          break
+        }
         if (iter == 1L) {
           lg(paste0(
             head,
@@ -606,6 +806,9 @@ mp_do <- function(src, ses, sink, mode) {
       if (w == "until") {
         if (test()) {
           lg("%DO %UNTIL() condition is TRUE; loop will not iterate again.")
+          break
+        }
+        if (isTRUE(ses$mac_stop)) {
           break
         }
         lg(paste0(head, " condition is FALSE; loop will iterate again."))
@@ -628,18 +831,41 @@ mp_do <- function(src, ses, sink, mode) {
   if (r$reason != "kw") {
     abort_syntax("%DO without %TO", line)
   }
-  from <- mac_eval_int(r$text, "%DO start value", ses)
+  from <- mac_eval_catch(mac_eval_int(r$text, "%DO start value", ses), ses)
+  if (is.null(from)) {
+    # the condition ERROR, then this ERROR, then the macro stops
+    # (mac_stop_macro(), after this statement)
+    mac_error_note(paste0("The %FROM value of the %DO ", toupper(var), " loop is invalid."))
+    return(invisible())
+  }
   src$i <- src$i + 3L
   r <- mp_scan_text(src, ses, stop = list(kw = "by", chars = 59L, nodepth = TRUE))
-  to <- mac_eval_int(r$text, "%DO %TO value", ses)
+  to <- mac_eval_catch(mac_eval_int(r$text, "%DO %TO value", ses), ses)
+  if (is.null(to)) {
+    mac_error_note(paste0("The %TO value of the %DO ", toupper(var), " loop is invalid."))
+    return(invisible())
+  }
   by <- 1
   if (r$reason == "kw") {
     src$i <- src$i + 3L
     r <- mp_scan_text(src, ses, stop = list(chars = 59L, nodepth = TRUE))
-    by <- mac_eval_int(r$text, "%DO %BY value", ses)
+    by <- mac_eval_catch(mac_eval_int(r$text, "%DO %BY value", ses), ses)
+    if (is.null(by)) {
+      mac_error_note(paste0("The %BY value of the %DO ", toupper(var), " loop is invalid."))
+      return(invisible())
+    }
   }
   mp_expect_semi(src, "%DO")
+  if (isTRUE(ses$mac_stop)) {
+    return(invisible())
+  }
   if (is.na(by) || by == 0) {
+    if (identical(rt_diag()$on_error_mode, "sas")) {
+      # no %EVAL error, just this ERROR and the macro stop
+      mac_error_note(paste0("The %BY value of the %DO ", toupper(var), " loop is zero."))
+      ses$mac_stop <- TRUE
+      return(invisible())
+    }
     abort_runtime("%DO %BY value is zero", line)
   }
   body_a <- src$i
@@ -777,6 +1003,36 @@ mp_define <- function(src, ses) {
     abort_syntax(paste0("%MACRO ", toupper(name), " has no matching %MEND"), line)
   }
   src$i <- e$after
+  raw_body <- src_text(src, body_a, e$end - 1L)
+  # Line breaks are not part of generated text; leading/trailing blanks of the
+  # body are dropped.
+  body_text <- mq_strip(chartr("\n\t", "  ", raw_body))
+  # (the dropped leading blanks still start the line of generated text a
+  # numbered ERROR echoes; err_macro_echo())
+  lead <- attr(regexpr("^[[:space:]]*", raw_body), "match.length")
+  # the macro-place text (NOTE places of the generated code) and the %GOTO
+  # labels depend only on the definition: computed once here,
+  # not on every call (mp_call())
+  pt <- mp_place_text(raw_body)
+  bscan <- mp_body_scan(body_text)
+  if (bscan$goto && !length(bscan$labels)) {
+    # a %GOTO statement in a macro that defines no
+    # %label: at all is a compile-time ERROR; the macro is not compiled (a
+    # dummy macro is compiled instead, so a call is unresolved)
+    mac_error_note(paste0(
+      "The macro ",
+      toupper(name),
+      " contains at least one %GOTO statement, but no valid labels were defined.  The macro will not be compiled."
+    ))
+    mac_error_note("A dummy macro will be compiled.")
+    if (!is.null(ses$macros[[name]])) {
+      ses$macros[[name]] <- NULL
+    }
+    if (!is.null(ses$mp_tab)) {
+      ses$mp_tab[[name]] <- NULL
+    }
+    return(invisible())
+  }
   ses$macros[[name]] <- list(
     name = name,
     params = params,
@@ -786,19 +1042,121 @@ mp_define <- function(src, ses) {
     # option when the macro is compiled
     minop = minop,
     mindelim = mindelim %||% ses$mindelimiter %||% " ",
-    # Line breaks are not part of generated text; leading/trailing blanks of the body are dropped.
-    body = mq_strip(chartr("\n\t", "  ", src_text(src, body_a, e$end - 1L))),
-    # (the dropped leading blanks still start the line of generated text a
-    # numbered ERROR echoes; err_macro_echo())
-    lead = attr(regexpr("^[[:space:]]*", src_text(src, body_a, e$end - 1L)), "match.length")
+    body = body_text,
+    # the definition text as written and the place data derived from it
+    raw_body = raw_body,
+    lead = lead,
+    mpt = pt,
+    # the T position of each scanned-body character: body position i is raw
+    # position lead + i
+    mTmap = pt$map[lead + seq_len(nchar(body_text))],
+    mTcp = utf8ToInt(pt$T),
+    labels = bscan$labels,
+    # a computed %GOTO (its label has & or %) and a CALL SYMPUT in the body:
+    # SAS then puts the SYMPUT variable in the local table of this macro
+    # (mf21); sasonr does not implement that scope rule and fails loud at the
+    # call (mp_call_check())
+    cg_symput = grepl("%goto[^;]*[&%]", body_text, ignore.case = TRUE) &&
+      grepl("\\bcall[[:space:]]+symputx?[[:space:]]*\\(", body_text, ignore.case = TRUE)
   )
+  # a redefined macro invalidates the place tables cached for its text
+  if (!is.null(ses$mp_tab)) {
+    ses$mp_tab[[name]] <- NULL
+  }
   invisible()
+}
+
+# The labels of a macro body: `%name:` outside quotes and comments, mapped to
+# the position just after the colon (the scanner resumes there after %GOTO);
+# and whether the body holds a %GOTO statement (the compile-time check of
+# a macro with a %GOTO and no label is not compiled).
+mp_body_scan <- function(text) {
+  cp <- utf8ToInt(text)
+  n <- length(cp)
+  out <- list()
+  goto <- FALSE
+  i <- 1L
+  quote <- 0L
+  while (i <= n) {
+    ch <- cp[i]
+    if (quote != 0L) {
+      if (ch == quote) {
+        quote <- 0L
+      }
+      i <- i + 1L
+      next
+    }
+    if (ch == 39L || ch == 34L) {
+      quote <- ch
+      i <- i + 1L
+      next
+    }
+    if (ch == 47L && i < n && cp[i + 1L] == 42L) {
+      j <- i + 2L
+      while (j < n && !(cp[j] == 42L && cp[j + 1L] == 47L)) {
+        j <- j + 1L
+      }
+      i <- j + 2L
+      next
+    }
+    if (ch == 37L && i < n && cp[i + 1L] == 42L) {
+      j <- i + 2L
+      while (j <= n && cp[j] != 59L) {
+        j <- j + 1L
+      }
+      i <- j + 1L
+      next
+    }
+    if (ch == 37L && i < n && is_alpha_cp(cp[i + 1L])) {
+      j <- i + 2L
+      while (j <= n && is_name_cp(cp[j])) {
+        j <- j + 1L
+      }
+      w <- tolower(intToUtf8(cp[(i + 1L):(j - 1L)]))
+      if (j <= n && cp[j] == 58L) {
+        out[[w]] <- j + 1L
+        i <- j + 1L
+        next
+      }
+      if (w == "goto") {
+        goto <- TRUE
+      }
+      i <- j
+      next
+    }
+    i <- i + 1L
+  }
+  list(labels = out, goto = goto)
 }
 
 # Macro invocation ----------------------------------------------------------------
 
+# A macro-call-time parameter error: this ERROR is written and the macro does
+# not run; the program goes on, with no "will stop executing" line.
+# In the other modes (abort / translate) it is a syntax error as before.
+mac_call_error <- function(msg, line, ses) {
+  if (!identical(rt_diag()$on_error_mode, "sas")) {
+    abort_syntax(msg, line)
+  }
+  mac_error_note(msg)
+  invisible()
+}
+
 mp_call <- function(def, src, ses, sink) {
   line <- src_line(src)
+  # the macro-place context of the call (mp_trigger()): the outermost call's
+  # program line and the base column of the call's text
+  ctx <- ses$call_place
+  ses$call_place <- NULL
+  mline <- if (!is.null(ctx)) ctx$line else line
+  mbase <- if (!is.null(ctx)) ctx$base else 1L
+  # the program column of the invocation on its line (open-code calls): two
+  # calls of one macro on the same line differ by column (the call comment)
+  mcol <- if (length(ses$frames) == 0L && !is.null(ctx) && !is.null(ctx$col)) {
+    ctx$col
+  } else {
+    NA_integer_
+  }
   j <- src_skip_ws(src)
   args <- NULL
   buff <- ""
@@ -846,28 +1204,32 @@ mp_call <- function(def, src, ses, sink) {
       next
     }
     if (!is.na(kw) && !def$parmbuff) {
-      abort_syntax(
-        paste0(
-          "Keyword parameter ",
-          toupper(kw),
-          " was not defined with macro ",
-          toupper(def$name)
-        ),
-        line
+      mac_call_error(
+        paste0("The keyword parameter ", toupper(kw), " was not defined with the macro."),
+        line,
+        ses
       )
+      return(invisible())
     }
     k_pos <- k_pos + 1L
     if (k_pos > length(pos_names)) {
       if (def$parmbuff) {
         next
       }
-      abort_syntax(
-        paste0("More positional parameters found than defined for macro ", toupper(def$name)),
-        line
+      mac_call_error(
+        "More positional parameters found than defined.",
+        line,
+        ses
       )
+      return(invisible())
     }
     if (seen_kw) {
-      abort_syntax("Positional parameters must precede keyword parameters", line)
+      mac_call_error(
+        "All positional parameters must precede keyword parameters.",
+        line,
+        ses
+      )
+      return(invisible())
     }
     vals[[pos_names[k_pos]]] <- mq_strip(a)
   }
@@ -884,13 +1246,41 @@ mp_call <- function(def, src, ses, sink) {
   }
   # (`call_id`: the source of the text the call generates, code_sink())
   ses$call_seq <- (ses$call_seq %||% 0L) + 1L
+  body <- mp_src(def$body)
+  # the macro-place text and the labels are kept in the definition (see
+  # mp_define()); only the reported columns and pieces depend on the call's
+  # base column: cached per (macro, base), so a macro called in a %DO loop
+  # computes them once
+  if (is.null(ses$mp_tab)) {
+    ses$mp_tab <- list()
+  }
+  tab_cache <- ses$mp_tab[[def$name]]
+  if (is.null(tab_cache)) {
+    tab_cache <- new.env(parent = emptyenv())
+    ses$mp_tab[[def$name]] <- tab_cache
+  }
+  tab_key <- as.character(mbase)
+  ptab <- tab_cache[[tab_key]]
+  if (is.null(ptab)) {
+    ptab <- mp_place_table(def$mpt$T, mbase)
+    tab_cache[[tab_key]] <- ptab
+  }
+  piece0 <- ses$mp_piece %||% 1L
+  ses$mp_piece <- piece0 + ptab$n_piece
   frame <- list(
     name = def$name,
     vars = new.env(parent = emptyenv()),
     call_id = ses$call_seq,
     lead = def$lead %||% 0L,
     minop = def$minop,
-    mindelim = def$mindelim %||% " "
+    mindelim = def$mindelim %||% " ",
+    mline = mline,
+    inv_col = mcol,
+    mTmap = def$mTmap,
+    mCol = ptab$col,
+    mPiece = ptab$piece,
+    mPiece0 = piece0,
+    mTcp = def$mTcp
   )
   for (nm in names(vals)) {
     assign(nm, vals[[nm]], envir = frame$vars)
@@ -899,6 +1289,7 @@ mp_call <- function(def, src, ses, sink) {
     assign("syspbuff", buff, envir = frame$vars)
   }
   ses$frames[[length(ses$frames) + 1L]] <- frame
+  body$mframe <- frame
   old_name <- get("sysmacroname", envir = ses$globals)
   assign(
     "sysindex",
@@ -911,7 +1302,6 @@ mp_call <- function(def, src, ses, sink) {
     ses$frames <- ses$frames[seq_len(depth - 1L)]
     assign("sysmacroname", old_name, envir = ses$globals)
   })
-  body <- mp_src(def$body)
   if (mac_mlogic_on(ses)) {
     if (def$parmbuff) {
       abort_unsupported("OPTIONS MLOGIC with a PARMBUFF macro", line)
@@ -929,7 +1319,39 @@ mp_call <- function(def, src, ses, sink) {
       mac_mlogic(ses, chr_rtrim(paste("Parameter", toupper(p$name), "has value", pv)))
     }
   }
-  mp_scan(body, ses, sink, mode = "code")
+  # %GOTO / %RETURN / %ABORT stop the scanning of this body from wherever they
+  # occur (a nested %DO block or %IF action included) and are caught here: a
+  # jump to a label continues after `%label:`, a return or an abort ends the
+  # macro.
+  labels <- def$labels
+  repeat {
+    jump <- tryCatch(
+      {
+        mp_scan(body, ses, sink, mode = "code")
+        NULL
+      },
+      sasonr_macro_jump = function(e) e
+    )
+    if (is.null(jump) || !inherits(jump, "sasonr_macro_goto")) {
+      break
+    }
+    pos <- labels[[jump$label]]
+    if (is.null(pos)) {
+      # the macro stops after these two ERRORs
+      mac_error_note(paste0(
+        "In macro ",
+        toupper(def$name),
+        ", the target of the statement %GOTO ",
+        toupper(jump$label),
+        ", resolved into the label ",
+        toupper(jump$label),
+        ", which was not found."
+      ))
+      mac_error_note(paste0("The macro ", toupper(def$name), " will stop executing."))
+      break
+    }
+    body$i <- pos
+  }
   # OPTIONS MPRINT: the text the macro generated after its last semicolon
   if (is.function(sink$mprint_end)) {
     sink$mprint_end(depth)
@@ -1043,7 +1465,9 @@ mac_autocall_builtin <- c(
   "lowcase",
   "qlowcase",
   "cmpres",
-  "datatyp"
+  "qcmpres",
+  "datatyp",
+  "verify"
 )
 
 mac_autocall_check <- function(ses, nm, line) {

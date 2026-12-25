@@ -36,7 +36,9 @@ mp_args <- function(src, ses, nm, min, max) {
 }
 
 mac_scan_word <- function(text, n, dlm = NULL) {
-  dlm_cp <- if (is.null(dlm)) utf8ToInt(" .<(+&!$*);^-/,%|") else utf8ToInt(dlm)
+  # the default delimiter of the macro %SCAN is a blank (the DATA step SCAN
+  # default, blanks and punctuation, is sas_fn_scan())
+  dlm_cp <- if (is.null(dlm)) utf8ToInt(" \t") else utf8ToInt(dlm)
   cp <- utf8ToInt(text)
   is_d <- cp %in% dlm_cp
   runs <- rle(!is_d)
@@ -60,21 +62,30 @@ mp_function <- function(nm, src, ses, mode) {
   switch(
     nm,
     eval = {
-      v <- mac_eval(mp_paren_text(src, ses, nm), float = FALSE, ses = ses)
-      if (v$kind != "num") {
-        abort_runtime(
-          paste0(
-            "A character operand was found in the %EVAL function where a numeric operand is required: ",
-            v$value
+      txt <- mp_paren_text(src, ses, nm)
+      v <- mac_eval_catch(mac_eval(txt, float = FALSE, ses = ses), ses)
+      if (is.null(v)) {
+        ""
+      } else if (v$kind != "num") {
+        mac_eval_catch(
+          mac_eval_abort(
+            "A character operand was found in the %EVAL function or %IF condition where a numeric operand is required. The condition was:",
+            mq_unmask(txt)
           ),
-          line
+          ses
         )
+        ""
+      } else {
+        mac_num_text(v$value)
       }
-      mac_num_text(v$value)
     },
     sysevalf = {
       a <- mp_args(src, ses, nm, 1, 2)
-      mac_sysevalf(a[1], if (length(a) == 2) trimws(mq_unmask(a[2])) else NULL, ses)
+      v <- mac_eval_catch(
+        mac_sysevalf(a[1], if (length(a) == 2) trimws(mq_unmask(a[2])) else NULL, ses),
+        ses
+      )
+      if (is.null(v)) "" else v
     },
     str = ,
     nrstr = {
@@ -139,11 +150,17 @@ mp_function <- function(nm, src, ses, mode) {
     qleft = requote(sub("^[ \t\n]+", "", mq_unmask(mp_paren_text(src, ses, nm)))),
     trim = ,
     qtrim = requote(sub("[ \t\n]+$", "", mq_unmask(mp_paren_text(src, ses, nm)))),
-    cmpres = trimws(gsub("[ \t\n]+", " ", mq_unmask(mp_paren_text(src, ses, nm)))),
+    cmpres = ,
+    qcmpres = requote(trimws(gsub("[ \t\n]+", " ", mq_unmask(mp_paren_text(src, ses, nm))))),
     length = as.character(nchar(mq_unmask(mp_paren_text(src, ses, nm)))),
     index = {
       a <- mq_unmask(mp_args(src, ses, nm, 2, 2))
-      as.character(regexpr(a[2], a[1], fixed = TRUE) |> pmax(0L))
+      if (!nzchar(a[2])) {
+        # an empty search string gives 0
+        "0"
+      } else {
+        as.character(regexpr(a[2], a[1], fixed = TRUE) |> pmax(0L))
+      }
     },
     scan = ,
     qscan = {
@@ -161,24 +178,22 @@ mp_function <- function(nm, src, ses, mode) {
       } else {
         nchar(x) - pos + 1
       }
+      # out-of-range arguments: a WARNING and the empty value; the
+      # SAS messages end with a period
       if (is.na(pos) || pos < 1 || pos > nchar(x)) {
-        abort_runtime(
-          paste0("Argument 2 to macro function %", toupper(nm), " is out of range"),
-          line
-        )
-      }
-      if (is.na(len) || len < 0) {
-        abort_runtime(
-          paste0("Argument 3 to macro function %", toupper(nm), " is out of range"),
-          line
-        )
-      }
-      if (pos + len - 1 > nchar(x)) {
-        # a WARNING is written and the rest of the value is returned
+        mac_warn(paste0("Argument 2 to macro function %", toupper(nm), " is out of range."))
+        requote("")
+      } else if (is.na(len) || len < 1) {
         mac_warn(paste0("Argument 3 to macro function %", toupper(nm), " is out of range."))
-        len <- nchar(x) - pos + 1
+        requote("")
+      } else {
+        if (pos + len - 1 > nchar(x)) {
+          # a WARNING is written and the rest of the value is returned
+          mac_warn(paste0("Argument 3 to macro function %", toupper(nm), " is out of range."))
+          len <- nchar(x) - pos + 1
+        }
+        requote(substr(x, pos, pos + len - 1))
       }
-      requote(substr(x, pos, pos + len - 1))
     },
     symexist = {
       v <- tolower(trimws(mq_unmask(mp_paren_text(src, ses, nm))))
@@ -213,6 +228,48 @@ mp_function <- function(nm, src, ses, mode) {
     },
     sysfunc = ,
     qsysfunc = requote(mac_sysfunc(mp_paren_text(src, ses, nm), line, ses)),
+    verify = {
+      a <- mp_args(src, ses, nm, 2, 2)
+      s <- mq_unmask(a[1L])
+      e <- mq_unmask(a[2L])
+      # the autocall macro's own test: an empty argument is an ERROR and the
+      # value is empty
+      if (!nzchar(s) || !nzchar(e)) {
+        abort_runtime("ARGUMENT TO VERIFY FUNCTION MISSING.", line)
+      }
+      cp <- utf8ToInt(s)
+      ep <- utf8ToInt(e)
+      if (any(cp > 127L) || any(ep > 127L)) {
+        abort_unsupported(
+          "the macro function %VERIFY with a non-ASCII character",
+          line
+        )
+      }
+      hit <- which(!(cp %in% ep))
+      if (length(hit)) as.character(hit[1L]) else "0"
+    },
+    sysget = {
+      v <- Sys.getenv(trimws(mq_unmask(mp_paren_text(src, ses, nm))), unset = NA_character_)
+      if (is.na(v)) {
+        mac_warn("The argument to macro function %SYSGET is not defined as a system variable.")
+        v <- ""
+      }
+      v
+    },
+    sysmexecdepth = as.character(length(ses$frames)),
+    sysmexecname = {
+      a <- mp_args(src, ses, nm, 1, 1)
+      n <- mac_eval_int(a[1L], "%SYSMEXECNAME", ses)
+      d <- length(ses$frames)
+      if (is.na(n) || n < 0 || n > d) {
+        mac_warn("Argument 1 to %SYSMEXECNAME function is out of range.")
+        ""
+      } else if (n == 0) {
+        "OPEN CODE"
+      } else {
+        toupper(ses$frames[[n]]$name)
+      }
+    },
     abort_unsupported(paste0("macro function %", toupper(nm)), line)
   )
 }
@@ -412,6 +469,12 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
     fname,
     putn = sas_format(vals[[1]], vals[[2]]),
     putc = sas_format(vals[[1]], vals[[2]]),
+    # LENGTH inside %SYSFUNC counts the whole argument text including the
+    # trailing blanks (the same as LENGTHC: %sysfunc(length(%str(abc  ))) =
+    # 5); the DATA step LENGTH strips trailing blanks: length("abc  ") = 3).
+    # The other %SYSFUNC arguments reach their functions as the
+    # resolved text: LENGTHN, LENGTHC, TRIM and CATS agree with the DATA step
+    length = sas_fn_lengthc(vals[[1]]),
     # EXIST: the members of WORK when the macro processor gets there (the
     # steps before have run); a translation does not run them
     exist = {

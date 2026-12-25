@@ -145,7 +145,7 @@ step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
       abort_runtime("an execution-time ERROR stopped the DATA step", step$line)
     }
     eng$status <- "error"
-    eng$errors <- c(eng$errors, "An execution-time ERROR stopped the DATA step.")
+    env_append_vec(eng, "errors", "An execution-time ERROR stopped the DATA step.")
     if (is.null(eng$error_line)) {
       eng$error_line <- step$line
     }

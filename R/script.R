@@ -47,7 +47,11 @@ script_record <- function(eng, step, text, line, tr = NULL) {
   if (!length(stack) && !is.null(node$sas)) {
     node <- script_inner_macro(eng, node)
   } else if (length(stack)) {
-    node$macro_calls <- script_inv_call(eng, stack[[1]])
+    node$macro_calls <- script_inv_call(
+      eng,
+      stack[[1]],
+      eng$session$macro$frames[[1]]$inv_col %||% NA_integer_
+    )
   }
   # the %PUT lines of the invocations before this step
   script_flush_puts(eng)
@@ -218,9 +222,13 @@ script_record_error <- function(eng, text, outputs, sql = FALSE) {
   # text that a macro generated or changed: its ERROR lines and echo depend on
   # the macro processor (a step with macro statements inside it runs through
   # it again, script_inner_macro())
+  keep_rest <- FALSE
   if (identical(nd$type, "step_error")) {
     span <- seq.int(nd$line, nd$line + mp_count_nl(nd$sas %||% ""))
     src <- eng$program$lines
+    # the chunk's own lines ran to script_upto (script_open_code() moved it
+    # there at the start of the chunk)
+    to <- max(eng$chunk_end %||% max(span), eng$script_upto %||% 0L)
     if (length(nd$macro_stack) || any(span %in% eng$session$rt$macro_lines)) {
       nd$type <- "unscriptable"
       nd$why <- "a step that stops with an ERROR in text a macro generated or changed"
@@ -228,16 +236,43 @@ script_record_error <- function(eng, text, outputs, sql = FALSE) {
       # a macro WARNING on its lines (an unresolved macro call): the lines,
       # when they hold the step alone, run through the macro processor again
       orig <- if (max(span) <= length(src)) trimws(paste(src[span], collapse = "\n")) else ""
+      # the rest of the chunk's lines join the node - unless they start a
+      # step of their own (its node comes separately): then only the errored
+      # line's text is kept
+      rest_span <- if (to > max(span) && to <= length(src)) {
+        seq.int(max(span) + 1L, to)
+      } else {
+        integer()
+      }
+      rest_step <- if (length(rest_span)) {
+        rtok <- tryCatch(sas_lex(paste(src[rest_span], collapse = "\n")), error = function(e) NULL)
+        !is.null(rtok) &&
+          nrow(rtok) > 0L &&
+          identical(rtok$type[1], "name") &&
+          tolower(rtok$value[1]) %in% c("data", "proc")
+      } else {
+        FALSE
+      }
+      keep_rest <- !rest_step
+      span2 <- if (keep_rest) seq.int(nd$line, min(to, length(src))) else span
+      orig2 <- if (max(span2) <= length(src) && to <= length(src)) {
+        trimws(paste(src[span2], collapse = "\n"))
+      } else {
+        ""
+      }
       nd <- if (identical(orig, trimws(nd$sas))) {
         list(
           type = "deferred",
           line = nd$line,
-          sas = orig,
+          sas = orig2,
           macro_stack = list(),
           why = "a macro WARNING inside the step",
           traced = TRUE
         )
       } else {
+        # (the errored step's lines with the unresolved invocation before it:
+        # kept fail loud; its step node is dropped when the chunk runs as a
+        # whole: see script_record_error()'s callers)
         list(
           type = "unscriptable",
           line = nd$line,
@@ -248,6 +283,28 @@ script_record_error <- function(eng, text, outputs, sql = FALSE) {
     }
   }
   eng$script[[k]] <- nd
+  # lines after the errored step in the same chunk: script_open_code() had
+  # moved script_upto past them, so they get their own open-code node (run
+  # through the macro processor again)
+  last <- nd$line + mp_count_nl(nd$sas %||% "")
+  # the chunk's own lines ran to script_upto (script_open_code() moved it
+  # there at the start of the chunk): the lines after the errored step up to
+  # it have no node yet
+  to <- max(eng$chunk_end %||% last, eng$script_upto %||% 0L)
+  src <- eng$program$lines
+  if (isTRUE(keep_rest) && last < to && to <= length(src)) {
+    from <- last + 1L
+    env_append(
+      eng,
+      "script",
+      list(
+        type = "macro",
+        line = from,
+        macro_stack = list(),
+        sas = sub("[[:space:]]+$", "", paste(src[from:to], collapse = "\n"))
+      )
+    )
+  }
   invisible()
 }
 
@@ -315,7 +372,9 @@ script_inner_macro <- function(eng, node) {
     sas = sub("[[:space:]]+$", "", orig),
     macro_stack = list(),
     why = why,
-    traced = TRUE
+    traced = TRUE,
+    # the invocations on the lines (the call comment; the per-call-site metric)
+    macro_calls = mc$calls
   )
 }
 
@@ -363,13 +422,64 @@ script_macro_src <- function(eng, node, tok, mc, orig, last) {
 # MLOGIC lines of its calls.
 script_macro_src_check <- function(nodes, src) {
   conv <- which(vapply(nodes, function(n) !is.null(n$conv), TRUE))
-  if (!length(conv)) {
-    return(nodes)
-  }
   tok <- if (length(src)) {
     tryCatch(sas_lex(paste(src, collapse = "\n")), error = function(e) NULL)
   }
   mlines <- if (is.null(tok)) NULL else unique(tok$line[tok$type %in% c("macro", "macro_var")])
+  # a line with a %SYSMACDELETE statement: a translated step on that line
+  # would lose the deletion (no R verb records the macro definition table),
+  # so the whole line is kept as a deferred node, run by the macro processor
+  sdl <- if (is.null(tok)) {
+    integer()
+  } else {
+    unique(tok$line[tok$type == "macro" & tolower(tok$value) == "%sysmacdelete"])
+  }
+  if (!length(conv) && !length(sdl)) {
+    return(nodes)
+  }
+  if (length(sdl)) {
+    # one deferred node per line holding %SYSMACDELETE: the whole source line
+    # runs through the macro processor; the other nodes on that line go (their
+    # code is in the deferred node's text)
+    sd_done <- logical(length(src))
+    drop <- logical(length(nodes))
+    for (k in seq_along(nodes)) {
+      nd <- nodes[[k]]
+      runs_macro <- nd$type %in% c("macro", "deferred") || !is.null(nd$conv) || isTRUE(nd$macro_src)
+      if (runs_macro || is.null(nd$line)) {
+        next
+      }
+      # a node a macro generated counts at its invocation's line only
+      span <- if (length(nd$macro_stack)) {
+        as.integer(nd$line)
+      } else {
+        seq.int(as.integer(nd$line), length.out = mp_count_nl(nd$sas %||% "") + 1L)
+      }
+      span <- span[span <= length(src)]
+      hits <- span[span %in% sdl]
+      if (!length(hits)) {
+        next
+      }
+      l <- hits[1]
+      if (sd_done[l]) {
+        drop[k] <- TRUE
+        next
+      }
+      sd_done[l] <- TRUE
+      nodes[[k]] <- list(
+        type = "deferred",
+        line = as.integer(nd$line),
+        sas = paste(src[span], collapse = "\n"),
+        macro_stack = list(),
+        why = "the line holds %SYSMACDELETE: run by the macro processor",
+        traced = TRUE
+      )
+    }
+    if (any(drop)) {
+      nodes <- nodes[!drop]
+    }
+  }
+
   covered <- unique(unlist(lapply(nodes, function(n) {
     # (sas_macro_let() sets variables, not the macros the line defines)
     if (is.null(n$line) || identical(n$type, "macro_set")) {
@@ -396,6 +506,9 @@ script_macro_src_check <- function(nodes, src) {
     nd <- nodes[[k]]
     if (!is.null(nd$conv)) {
       ok <- !is.null(mlines) && all(mlines[mlines < nd$line] %in% covered)
+      if (length(sdl)) {
+        ok <- ok && all(sdl[sdl < nd$line] %in% covered)
+      }
       if (!ok) {
         cv <- nd$conv
         nd$sas <- cv$sas
@@ -413,6 +526,81 @@ script_macro_src_check <- function(nodes, src) {
     out[[k]] <- list(nd)
   }
   unlist(out, recursive = FALSE)
+}
+
+# Lines the engine took (chunk_lines) that no script node covers, and a
+# whole-line node (deferred, or a macro = TRUE .sas_src node) sharing a line
+# with another node: NULL when the script covers them right, else
+# list(lines = line, why = text).  script_raw() records it; sas_script()
+# fails loud with it (a run never fails because of its script).
+# A source line holds code when the program's tokens put a statement on it
+# (sas_lex() drops comments); a line of nothing but a terminator (run; quit; ;)
+# is the end of a step whose node holds the step's text.  A macro call's
+# lines count at the call's line.
+script_coverage_check <- function(src, sc, chunk_lines) {
+  lines <- unique(as.integer(unlist(chunk_lines %||% integer())))
+  n <- length(src)
+  if (!length(lines) || is.null(sc) || !length(sc)) {
+    return(NULL)
+  }
+  if (any(vapply(sc, function(nd) identical(nd$type, "unscriptable"), TRUE))) {
+    return(NULL)
+  }
+  lines <- lines[lines >= 1L & lines <= n]
+  if (!length(lines)) {
+    return(NULL)
+  }
+  tok <- tryCatch(sas_lex(paste(src, collapse = "\n")), error = function(e) e)
+  if (inherits(tok, "condition")) {
+    # the check cannot be made: fail loud through sas_script(), never silently
+    return(list(
+      lines = 1L,
+      why = "the program could not be lexed for the script coverage check"
+    ))
+  }
+  if (!nrow(tok)) {
+    return(NULL)
+  }
+  term <- tok$type == "semi" |
+    (tok$type == "name" & tolower(tok$value) %in% c("run", "quit"))
+  code <- logical(n)
+  cl <- unique(as.integer(tok$line[!term]))
+  cl <- cl[cl >= 1L & cl <= n]
+  code[cl] <- TRUE
+  lines <- lines[code[lines]]
+  if (!length(lines)) {
+    return(NULL)
+  }
+  cnt <- integer(n)
+  whole <- logical(n)
+  for (nd in sc) {
+    if (is.null(nd$line) || identical(nd$type, "macro_set")) {
+      next
+    }
+    sp <- if (length(nd$macro_stack)) {
+      as.integer(nd$line)
+    } else {
+      seq.int(as.integer(nd$line), length.out = mp_count_nl(nd$sas %||% "") + 1L)
+    }
+    sp <- sp[sp >= 1L & sp <= n]
+    cnt[sp] <- cnt[sp] + 1L
+    whole[sp] <- whole[sp] | identical(nd$type, "deferred") | isTRUE(nd$macro_src)
+  }
+  none <- lines[cnt[lines] == 0L]
+  if (length(none)) {
+    return(list(
+      lines = as.integer(none[1]),
+      why = "a program line has no script node (the script would not run it again)"
+    ))
+  }
+  dup <- lines[cnt[lines] > 1L & whole[lines]]
+  if (length(dup)) {
+    return(list(
+      lines = as.integer(dup[1]),
+      why = "a program line is covered by a whole-line node and another node (the line would run twice)"
+    ))
+  }
+  NULL
 }
 
 # The calls of the macros the session defines among the tokens `tok` of
@@ -466,7 +654,7 @@ script_macro_calls <- function(eng, tok, src, line) {
 # The call of macro `name` that generated the current step: the invocation
 # at program line eng$script_inv (script_open_code()), as script_macro_calls()
 # writes it; character() when it is not found there.
-script_inv_call <- function(eng, name) {
+script_inv_call <- function(eng, name, col = NA_integer_) {
   src <- eng$program$lines
   at <- eng$script_inv
   if (is.null(at) || is.null(src) || at > length(src)) {
@@ -481,6 +669,14 @@ script_inv_call <- function(eng, name) {
   hit <- which(tok$type == "macro" & tolower(sub("^%", "", tok$value)) == tolower(name))
   if (!length(hit)) {
     return(character())
+  }
+  if (!is.na(col)) {
+    # the invocation at that column on the first line of `rng` (two calls of
+    # one macro on the same line)
+    cand <- hit[tok$line[hit] == 1L & tok$col[hit] == col]
+    if (length(cand)) {
+      hit <- cand
+    }
   }
   mc <- script_macro_calls(eng, tok[seq.int(hit[1], nrow(tok)), , drop = FALSE], src, at)
   utils::head(mc$calls, 1L)
@@ -593,7 +789,7 @@ script_open_code <- function(eng, text, line, end = FALSE) {
   }
   inside <- length(eng$session$macro$frames) > 0
   # the line of the macro invocation whose steps are being generated
-  eng$script_inv <- if (inside) eng$script_inv %||% line else NULL
+  eng$script_inv <- if (inside) line else NULL
   last <- if (inside) line else line + mp_count_nl(text)
   eng$script_upto <- max(eng$script_upto %||% 0L, last)
   invisible()
@@ -873,10 +1069,24 @@ script_defer_rest <- function(eng, e) {
   # (or a macro statement read a macro variable known only at run time)
   ses <- eng$session$macro
   rt <- isTRUE(ses$rt_touch_other) || isTRUE(ses$rt_touch_code) || isTRUE(ses$rt_let_hit)
-  if (!isTRUE(eng$dynamic) && !rt) {
+  # an unresolved macro invocation in open code (after %SYSMACDELETE, say):
+  # the text goes on unchanged to the compiler (WARNING, ERROR 180-322); the
+  # rest of the program is kept as SAS text and runs through the macro
+  # processor at run time (the invocation may resolve when the script runs).
+  # The chunk's own prov says whether its text holds such an invocation
+  # (macro_sink.R; macro_stmt.R)
+  if (!isTRUE(eng$dynamic) && !rt && !isTRUE(eng$chunk_prov$unresolved)) {
     resignal(e)
   }
-  line <- if (!is.null(eng$script_inv)) eng$script_inv else (eng$script_upto %||% 0L) + 1L
+  # the line of the error (a chunk may run past it: script_open_code() had
+  # already moved script_upto to the end of the chunk)
+  line <- if (!is.null(eng$script_inv)) {
+    eng$script_inv
+  } else if (!is.null(e$sas_line) && !is.na(e$sas_line)) {
+    as.integer(e$sas_line)
+  } else {
+    (eng$script_upto %||% 0L) + 1L
+  }
   if (line > length(eng$program$lines)) {
     resignal(e)
   }
@@ -919,9 +1129,13 @@ script_exec_after_sql <- function(eng, text, line) {
 
 # The recorded nodes as kept in a translation; sas_script() builds the IR
 # from them (a run never fails because of its script).
-script_raw <- function(nodes, mode, inputs, src = character()) {
+script_raw <- function(nodes, mode, inputs, src = character(), chunk_lines = integer()) {
+  # every program line the engine took must be covered by a script node; a gap
+  # is recorded here and sas_script() fails loud with it (a run never fails
+  # because of its script)
+  gap <- script_coverage_check(src, nodes, chunk_lines)
   structure(
-    list(nodes = nodes, mode = mode, inputs = inputs, src = src),
+    list(nodes = nodes, mode = mode, inputs = inputs, src = src, uncovered = gap),
     class = "sasonr_script_raw"
   )
 }
@@ -1699,6 +1913,9 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
     )
   }
   raw <- tr$script
+  if (!is.null(raw$uncovered)) {
+    abort_unsupported(raw$uncovered$why, raw$uncovered$lines)
+  }
   script_ir(raw$nodes, raw$mode, raw$inputs, raw$src %||% character(), log = log)
 }
 
@@ -1803,6 +2020,10 @@ script_submit <- function(
   } else {
     "sas"
   }
+  # macro-time ERRORs (mac_eval_catch()): written and continued in "sas" mode
+  old_rt_mode <- session$rt$on_error_mode
+  session$rt$on_error_mode <- eng$on_error
+  on.exit(session$rt$on_error_mode <- old_rt_mode, add = TRUE)
   eng$status <- "ok"
   eng$override <- override
   eng$override_form <- isTRUE(form)

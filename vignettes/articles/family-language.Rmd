@@ -134,8 +134,8 @@ Use them in the function you give to `sas_data_step()`.
 | SAS | R |
 |---|---|
 | `LENGTH`, `FORMAT`, `INFORMAT`, `LABEL`, `ATTRIB` | `sas_attrs(v = sas_char(), w = sas_num())` in `sas_data_output(attrs = )` |
-| `CALL SYMPUTX('m', v);` | `sas_symputx(m = v)` |
-| `CALL SYMPUT('m', v);` | `sas_symput(m = v)` |
+| `CALL SYMPUTX('m', v);` | `sas_macro_symputx(m = v)` |
+| `CALL SYMPUT('m', v);` | `sas_macro_symput(m = v)` |
 
 ```{r}
 s <- sas_session(
@@ -149,7 +149,7 @@ s |>
     \(df) {
       df |>
         dplyr::mutate(g = "abc") |>
-        sas_symputx(n = as.numeric(dplyr::row_number()), .when = eof) |>
+        sas_macro_symputx(n = as.numeric(dplyr::row_number()), .when = eof) |>
         sas_data_output("q", attrs = sas_attrs(g = sas_char(5, label = "G")))
     }
   )

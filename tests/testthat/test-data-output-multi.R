@@ -171,7 +171,7 @@ test_that("a step that fails leaves nothing written", {
         set = "have",
         \(df) {
           df |>
-            sas_symputx(m = 1) |>
+            sas_macro_symputx(m = 1) |>
             sas_data_output("a") |>
             dplyr::mutate(y = stop("boom")) |>
             sas_data_output("b")

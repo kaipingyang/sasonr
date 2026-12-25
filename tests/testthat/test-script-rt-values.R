@@ -38,9 +38,9 @@ test_that("INTO: values in ARRAY initial values, IN lists and strings are read b
   sc <- sas_script(tr)
   txt <- paste(format(sc), collapse = "\n")
   expect_false(grepl("sas_deferred", txt, fixed = TRUE))
-  expect_match(txt, 'sas_symget_num("n1", n = 1L)', fixed = TRUE)
-  expect_match(txt, 'sas_in(x, c(sas_symget_num("lst"), 99))', fixed = TRUE)
-  expect_match(txt, 'paste0("Placebo (N=", sas_symget("n1"), ")")', fixed = TRUE)
+  expect_match(txt, 'sas_macro_symget_num("n1", n = 1L)', fixed = TRUE)
+  expect_match(txt, 'sas_in(x, c(sas_macro_symget_num("lst"), 99))', fixed = TRUE)
+  expect_match(txt, 'paste0("Placebo (N=", sas_macro_symget("n1"), ")")', fixed = TRUE)
   expect_match(txt, "macro = TRUE", fixed = TRUE)
   ref <- sas_run(rtv_prog)$work
   for (log in c("sas", "none")) {
@@ -70,22 +70,22 @@ data e; set a; z = '&n'; run;
   }
   # no resolution in a single-quoted string: nothing read at run time
   expect_identical(kind[startsWith(sas, "data e;")], "static")
-  expect_false(any(grepl("sas_symget", format(sc), fixed = TRUE)))
+  expect_false(any(grepl("sas_macro_symget", format(sc), fixed = TRUE)))
 })
 
-test_that("sas_symget_num() and sas_symget() fail loud on values the step did not assume", {
+test_that("sas_macro_symget_num() and sas_macro_symget() fail loud on values the step did not assume", {
   s <- sas_session()
   s |>
     sas_deferred(.sas_src = sas_src(1L, "%let a = 1 -2, 3e1; %let b = abc; %let q = %str(x%\"y);"))
   withr::local_options(sasonr.on_error = "abort")
   old <- sasonr:::sas_rt_active(s)
   on.exit(sasonr:::sas_rt_active(old), add = TRUE)
-  expect_identical(sas_symget_num("a"), c(1, -2, 30))
-  expect_error(sas_symget_num("a", n = 1L), class = "sasonr_unsupported")
-  expect_error(sas_symget_num("b"), class = "sasonr_unsupported")
-  expect_error(sas_symget_num("nosuch"), class = "sasonr_unsupported")
-  expect_identical(sas_symget("b"), "abc")
-  expect_error(sas_symget("q"), class = "sasonr_unsupported")
+  expect_identical(sas_macro_symget_num("a"), c(1, -2, 30))
+  expect_error(sas_macro_symget_num("a", n = 1L), class = "sasonr_unsupported")
+  expect_error(sas_macro_symget_num("b"), class = "sasonr_unsupported")
+  expect_error(sas_macro_symget_num("nosuch"), class = "sasonr_unsupported")
+  expect_identical(sas_macro_symget("b"), "abc")
+  expect_error(sas_macro_symget("q"), class = "sasonr_unsupported")
 })
 
 test_that("sas_translate() does not page the log", {

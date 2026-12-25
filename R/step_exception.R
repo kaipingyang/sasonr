@@ -59,7 +59,7 @@ engine_step_exception <- function(eng, step, tr, e) {
     abort_runtime("an exception stopped the DATA step", e$sas_line %||% step$line)
   }
   eng$status <- "error"
-  eng$errors <- c(eng$errors, "An exception has been encountered.")
+  env_append_vec(eng, "errors", "An exception has been encountered.")
   if (is.null(eng$error_line)) {
     eng$error_line <- e$sas_line %||% NA_integer_
   }

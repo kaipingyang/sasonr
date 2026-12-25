@@ -241,8 +241,8 @@ run;"
         end = "eof",
         \(df) {
           df |>
-            sas_symputx(lastpos = usubjid, .when = sas_gt(aval, 0)) |>
-            sas_symputx(n = as.numeric(dplyr::row_number()), .when = eof) |>
+            sas_macro_symputx(lastpos = usubjid, .when = sas_gt(aval, 0)) |>
+            sas_macro_symputx(n = as.numeric(dplyr::row_number()), .when = eof) |>
             sas_step()
         },
         .sas_src = src
@@ -417,17 +417,17 @@ test_that("the declarations must agree with the SAS text; other forms fail loud"
 
 test_that("the stages fail outside sas_step()", {
   df <- data.frame(x = 1)
-  expect_error(sas_symputx(df, a = x), class = "sasonr_error_outside_step")
+  expect_error(sas_macro_symputx(df, a = x), class = "sasonr_error_outside_step")
   expect_error(sas_data_output(df, "a"), class = "sasonr_error_outside_step")
   # evaluated before sas_step() sets up the recorder
   expect_error(
     {
-      tmp <- df |> sas_symputx(a = x)
+      tmp <- df |> sas_macro_symputx(a = x)
       sas_step(tmp)
     },
     class = "sasonr_error_outside_step"
   )
-  res <- df |> sas_symputx(a = x) |> sas_step()
+  res <- df |> sas_macro_symputx(a = x) |> sas_step()
   expect_s3_class(res, "sasonr_ds_result")
   expect_identical(res$symput$a$value, 1)
 })
@@ -701,7 +701,7 @@ test_that("DOW: the variables the function does not compute come from the last r
     sas_data_step(s, data = "want", set = "have", by = grp, dow = TRUE, \(df) {
       df |>
         dplyr::summarise(total = sas_rt_sum_acc(val), .by = grp) |>
-        sas_symputx(lastval = val, .when = sas_true(total)) |>
+        sas_macro_symputx(lastval = val, .when = sas_true(total)) |>
         sas_data_output("want") |>
         sas_step()
     })

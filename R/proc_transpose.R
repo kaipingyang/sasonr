@@ -133,6 +133,19 @@ transpose_step_spec <- function(step, meta, last) {
   if (is.null(out)) {
     abort_unsupported("PROC TRANSPOSE without OUT= (DATAn naming)", step$line)
   }
+  plan <- transpose_plan(
+    list(
+      data = inp$ds$name,
+      id = res_list("id"),
+      idlabel = res_list("idlabel"),
+      by = by$vars,
+      prefix = o$prefix,
+      suffix = o$suffix,
+      delimiter = o$delimiter %||% ""
+    ),
+    cg_state$prog_steps,
+    cg_state$step_at
+  )
   spec <- list(
     line = step$line,
     data = inp$ds$name,
@@ -150,7 +163,9 @@ transpose_step_spec <- function(step, meta, last) {
     let = isTRUE(o$let),
     info = proc_var_info(st, unique(c(vars, by$vars, id, idlabel, copy))),
     out = out$name,
-    out_opts = out$options
+    out_opts = out$options,
+    # the schema-first plan (transpose_plan()); NULL: the runtime path
+    plan = plan
   )
   list(spec = spec, inp = inp, warnings = character())
 }
@@ -165,12 +180,179 @@ transpose_valid_name <- function(s) {
   substr(s, 1L, 32L)
 }
 
+# The column names of a TRANSPOSE output from the ID variables' display text
+# (`id_txt`: one character vector per ID variable, row by row; a format's
+# display value is already in the text): several ID variables are joined with
+# `delimiter`; prefix and suffix; `transpose_valid_name()` (digits,
+# `_` for other characters, 32 characters).  `nm` is the name matched for
+# duplicates (lower case).  This is the one naming rule: the runtime path
+# (transpose_compute) and the schema-first plan (transpose_plan) both call it.
+transpose_names <- function(id_txt, prefix = NULL, suffix = NULL, delimiter = "") {
+  ids <- if (length(id_txt) > 1L) {
+    do.call(paste, c(id_txt, list(sep = delimiter)))
+  } else {
+    id_txt[[1L]]
+  }
+  disp <- transpose_valid_name(paste0(prefix %||% "", ids, suffix %||% ""))
+  list(disp = disp, nm = tolower(disp))
+}
+
+# The output columns of a PROC TRANSPOSE step as descriptors (name, disp,
+# char, len, fmt, informat, label): the BY variables, the COPY variables,
+# _NAME_, _LABEL_ (when the VAR variables have labels) and the value columns
+# `new_cols` (display names `new_disp`, labels `new_labels`).  The runtime
+# path (transpose_compute) and the schema-first plan (transpose_form_outputs)
+# both call it.
+transpose_cols <- function(sp, new_cols, new_disp, new_labels = list()) {
+  info <- sp$info
+  vars <- sp$vars
+  any_char <- any(vapply(vars, function(v) info[[v]]$char, TRUE))
+  fmts <- lapply(vars, function(v) info[[v]]$fmt)
+  col_len <- if (any_char) {
+    max(vapply(
+      vars,
+      function(v) {
+        i <- info[[v]]
+        if (i$char) i$len else (if (is.null(i$fmt)) 12L else fmt_width(i$fmt, FALSE))
+      },
+      1L
+    ))
+  } else {
+    8L
+  }
+  has_label <- any(vapply(vars, function(v) !is.null(info[[v]]$label), TRUE))
+  col_of <- function(v) {
+    i <- info[[v]]
+    list(
+      name = v,
+      disp = i$disp,
+      char = i$char,
+      len = i$len,
+      fmt = i$fmt,
+      informat = i$informat,
+      label = i$label
+    )
+  }
+  name_len <- max(8L, chr_bytes(vapply(vars, function(v) info[[v]]$disp, "")))
+  cols <- c(lapply(sp$by, col_of), lapply(sp$copy, col_of))
+  if (length(vars) > 0 || length(sp$copy) > 0) {
+    cols <- c(
+      cols,
+      list(list(
+        name = tolower(sp$name),
+        disp = sp$name,
+        char = TRUE,
+        len = name_len,
+        label = "NAME OF FORMER VARIABLE"
+      ))
+    )
+    if (has_label) {
+      lab_len <- max(40L, chr_bytes(vapply(vars, function(v) info[[v]]$label %||% "", "")))
+      cols <- c(
+        cols,
+        list(list(
+          name = tolower(sp$label),
+          disp = sp$label,
+          char = TRUE,
+          len = lab_len,
+          label = "LABEL OF FORMER VARIABLE"
+        ))
+      )
+    }
+  }
+  same_fmt <- length(unique(lapply(fmts, function(f) f$text))) == 1
+  if (!same_fmt && !any_char) {
+    abort_unsupported("PROC TRANSPOSE of variables with different formats")
+  }
+  cfmt <- if (!any_char && length(fmts) > 0) fmts[[1]] else NULL
+  for (k in seq_along(new_cols)) {
+    cols <- c(
+      cols,
+      list(list(
+        name = new_cols[k],
+        disp = new_disp[k],
+        char = any_char,
+        len = col_len,
+        fmt = cfmt,
+        label = new_labels[[new_cols[k]]]
+      ))
+    )
+  }
+  cols
+}
+
+# The layout of the output columns `cols` (transpose_cols()) as a sas_layout.
+transpose_layout <- function(cols) {
+  sas_layout(
+    names = vapply(cols, `[[`, "", "name"),
+    disp = vapply(cols, function(c) c$disp %||% c$name, "", USE.NAMES = FALSE),
+    types = {
+      is_chr <- vapply(cols, function(c) isTRUE(c$char), TRUE)
+      types <- rep("num", length(is_chr))
+      types[is_chr] <- "char"
+      types
+    },
+    lengths = as.integer(vapply(
+      cols,
+      function(c) {
+        l <- c$len
+        if (is.null(l) || is.na(l)) 8L else as.integer(l)
+      },
+      1L
+    )),
+    formats = lapply(cols, function(c) c$fmt),
+    informats = lapply(cols, function(c) c$informat),
+    labels = lapply(cols, function(c) c$label)
+  )
+}
+
 # The output data sets of a PROC TRANSPOSE computation `spec` as the
-# translation knows them (registry `form$outputs`): OUT=, without metadata
-# (its variables come from the values of the ID variables, known when the
-# step has run).
+# translation knows them (registry `form$outputs`): OUT=.  With a schema-first
+# plan (`spec$plan`, the ID values known at translation time) its metadata is
+# known too (the columns transpose_cols() gives for the planned names, the
+# OUT= data set options applied): the steps that read it translate.  Without
+# a plan the variables come from the values of the ID variables, known only
+# when the step has run (no metadata).
 transpose_form_outputs <- function(spec) {
-  list(names = spec$out, meta = list(), warnings = character())
+  if (is.null(spec$plan)) {
+    return(list(names = spec$out, meta = list(), warnings = character()))
+  }
+  cols <- transpose_cols(spec, spec$plan$cols, spec$plan$cols)
+  m <- layout_meta(transpose_layout(cols))
+  if (length(spec$out_opts) > 0L) {
+    df0 <- stats::setNames(
+      lapply(cols, function(c) if (isTRUE(c$char)) character() else numeric()),
+      vapply(cols, `[[`, "", "name")
+    )
+    m <- proc_out_options(df0, m, spec$out_opts, spec$line, file = spec$out, warned = TRUE)$meta
+  }
+  list(names = spec$out, meta = stats::setNames(list(m), spec$out), warnings = character())
+}
+
+# The schema-first plan of a PROC TRANSPOSE step (WP-12 B): the output
+# columns fixed at translation time, list(cols = <column names>, text = <the
+# ID values' display text, first-appearance order>, num = <TRUE numeric ID>),
+# or NULL.  Only when the ID values are statically known (an_literal_values()
+# of the step's program steps: one DATA step with DATALINES list input, only
+# PROC SORT by a subset of the BY variables in between): the names are those
+# transpose_names() gives, in the order of first appearance (never sorted).
+# NULL: the runtime path (transpose_compute) is used as before; nothing is
+# guessed.
+transpose_plan <- function(spec, steps, at) {
+  if (is.null(steps) || is.null(at) || length(spec$id) != 1L) {
+    return(NULL)
+  }
+  if (length(spec$idlabel) > 0L) {
+    return(NULL)
+  }
+  v <- an_literal_values(steps, spec$data, spec$id[[1L]], at, spec$by)
+  if (is.null(v)) {
+    return(NULL)
+  }
+  nm <- transpose_names(list(v$text), spec$prefix, spec$suffix, spec$delimiter)
+  # two ID values may make the same name: the first one is kept
+  first <- !duplicated(nm$nm)
+  list(cols = nm$disp[first], text = v$text[first], num = v$num)
 }
 
 # The procedure (pure; registry `compute`): the input `df` (after the data
@@ -258,21 +440,21 @@ transpose_compute <- function(df, sp, settings) {
           abort_unsupported("a negative or non-integer numeric ID value without a format")
         }
       }
-      nm_disp <- if (n_g > 0) {
-        parts <- lapply(id_txt, function(t) t[g])
-        ids <- do.call(paste, c(parts, list(sep = sp$delimiter)))
-        transpose_valid_name(paste0(pre, ids, suf))
+      tx <- if (n_g > 0) {
+        transpose_names(lapply(id_txt, function(t) t[g]), pre, suf, sp$delimiter)
       } else {
-        character()
+        list(disp = character(), nm = character())
       }
+      nm_disp <- tx$disp
+      nm <- tx$nm
     } else {
       nm_disp <- if (n_g > 0) {
         paste0(sp$prefix %||% "COL", seq_len(n_g), sp$suffix %||% "")
       } else {
         character()
       }
+      nm <- tolower(nm_disp)
     }
-    nm <- tolower(nm_disp)
     # duplicate ID values within a BY group
     dup <- duplicated(nm)
     if (any(dup)) {
@@ -307,6 +489,32 @@ transpose_compute <- function(df, sp, settings) {
   first <- which(!duplicated(all_nm))
   new_cols <- all_nm[first]
   new_disp <- all_disp[first]
+  # the schema-first plan (transpose_plan()): the actual ID values' display
+  # text (first-appearance order) must be the planned ones - the steps that
+  # read the output were translated against the planned columns, so a
+  # mismatch means the static derivation was wrong: fail loud (before the
+  # output is computed)
+  if (!is.null(sp$plan)) {
+    # the actual ID values' display text, first-appearance order
+    actual <- if (nrow(df) > 0) {
+      unique(do.call(paste, c(id_txt, list(sep = sp$delimiter))))
+    } else {
+      character()
+    }
+    expected <- sp$plan$text
+    if (!identical(actual, expected)) {
+      abort_unsupported(
+        paste0(
+          "the ID values of PROC TRANSPOSE differ from the translation plan (expected ",
+          paste(expected, collapse = ", "),
+          ", found ",
+          paste(actual, collapse = ", "),
+          ")"
+        ),
+        sp$line
+      )
+    }
+  }
   new_labels <- list()
   if (length(sp$idlabel) > 0 && length(first)) {
     labs <- proc_value_text(
@@ -326,63 +534,7 @@ transpose_compute <- function(df, sp, settings) {
   all_rows <- vctrs::list_unchop(groups, ptype = integer())
   g_start <- cumsum(c(0L, g_len))[seq_along(groups)]
   # columns
-  col_of <- function(v) {
-    i <- info[[v]]
-    list(
-      name = v,
-      disp = i$disp,
-      char = i$char,
-      len = i$len,
-      fmt = i$fmt,
-      informat = i$informat,
-      label = i$label
-    )
-  }
-  name_len <- max(8L, chr_bytes(vapply(vars, function(v) info[[v]]$disp, "")))
-  cols <- c(lapply(sp$by, col_of), lapply(sp$copy, col_of))
-  if (length(vars) > 0 || length(sp$copy) > 0) {
-    cols <- c(
-      cols,
-      list(list(
-        name = tolower(sp$name),
-        disp = sp$name,
-        char = TRUE,
-        len = name_len,
-        label = "NAME OF FORMER VARIABLE"
-      ))
-    )
-    if (has_label) {
-      lab_len <- max(40L, chr_bytes(vapply(vars, function(v) info[[v]]$label %||% "", "")))
-      cols <- c(
-        cols,
-        list(list(
-          name = tolower(sp$label),
-          disp = sp$label,
-          char = TRUE,
-          len = lab_len,
-          label = "LABEL OF FORMER VARIABLE"
-        ))
-      )
-    }
-  }
-  same_fmt <- length(unique(lapply(fmts, function(f) f$text))) == 1
-  if (!same_fmt && !any_char) {
-    abort_unsupported("PROC TRANSPOSE of variables with different formats")
-  }
-  cfmt <- if (!any_char && length(fmts) > 0) fmts[[1]] else NULL
-  for (k in seq_along(new_cols)) {
-    cols <- c(
-      cols,
-      list(list(
-        name = new_cols[k],
-        disp = new_disp[k],
-        char = any_char,
-        len = col_len,
-        fmt = cfmt,
-        label = new_labels[[new_cols[k]]]
-      ))
-    )
-  }
+  cols <- transpose_cols(sp, new_cols, new_disp, new_labels)
   nmc <- vapply(cols, `[[`, "", "name")
   if (anyDuplicated(nmc)) {
     abort_unsupported(paste0(

@@ -114,11 +114,40 @@ mv_count1 <- function(.at, .exact) {
   k <- match(code, rt$mv_pend_at)
   if (is.na(k)) {
     # the place as written (`mv_pend_put`: the column of program text on a
-    # line with macro variable references, log_place_check())
-    at <- log_place_check(.at)
-    rt$mv_pend_at <- c(rt$mv_pend_at, code)
-    rt$mv_pend_put <- c(rt$mv_pend_put, at[[1L]] * 1048576 + at[[2L]])
-    rt$mv_pend_n <- c(rt$mv_pend_n, 1L)
+    # line with macro variable references, log_place_check()); a place in
+    # macro-generated text has an identity of its own (its piece and offset in
+    # the definition text, `mv_pend_ord`): its code
+    # carries the 2^40 marker, so two places at the same (line, column) stay
+    # apart.  This branch is reached once per operation of the row loop: the
+    # place check (tens of microseconds) and the pending index are kept per
+    # place of the step in `mv_code_cache` (cleared with the pending table);
+    # every later row is one environment lookup.
+    cache <- rt$mv_code_cache
+    if (is.null(cache)) {
+      cache <- new.env(parent = emptyenv())
+      rt$mv_code_cache <- cache
+    }
+    key <- as.character(code)
+    k <- cache[[key]]
+    if (is.null(k)) {
+      at <- log_place_check(.at)
+      ord <- attr(at, "ord", exact = TRUE)
+      full <- if (is.null(ord)) {
+        code
+      } else {
+        1099511627776 + as.numeric(ord) * 1048576 + code
+      }
+      k <- match(full, rt$mv_pend_at)
+      if (is.na(k)) {
+        env_append_vec(rt, "mv_pend_at", full)
+        env_append_vec(rt, "mv_pend_put", at[[1L]] * 1048576 + at[[2L]])
+        env_append_vec(rt, "mv_pend_ord", if (is.null(ord)) NA_real_ else as.numeric(ord))
+        env_append_vec(rt, "mv_pend_n", 0L)
+        k <- length(rt$mv_pend_at)
+      }
+      cache[[key]] <- k
+    }
+    rt$mv_pend_n[[k]] <- rt$mv_pend_n[[k]] + 1L
   } else {
     rt$mv_pend_n[[k]] <- rt$mv_pend_n[[k]] + 1L
   }
@@ -132,10 +161,19 @@ mv_pend_flush <- function(st) {
     return(invisible())
   }
   n <- st$mv_pend_n
+  ord <- st$mv_pend_ord
   st$mv_pend_at <- NULL
   st$mv_pend_put <- NULL
   st$mv_pend_n <- NULL
+  st$mv_pend_ord <- NULL
+  st$mv_code_cache <- NULL
   keys <- sprintf("%d:%d", as.integer(at %/% 1048576), as.integer(at %% 1048576))
+  if (length(ord)) {
+    hit <- !is.na(ord)
+    if (any(hit)) {
+      keys[hit] <- paste0(keys[hit], "@", as.integer(ord[hit]))
+    }
+  }
   v <- st$places[["mv.generated"]]
   for (i in seq_along(keys)) {
     key <- keys[[i]]
@@ -151,7 +189,9 @@ mv_pend_drop <- function(st) {
     st$mv_pend_at <- NULL
     st$mv_pend_put <- NULL
     st$mv_pend_n <- NULL
+    st$mv_pend_ord <- NULL
   }
+  st$mv_code_cache <- NULL
   invisible()
 }
 
@@ -179,12 +219,19 @@ sas_mv_count <- function(.at, ..., .exact = TRUE) {
   invisible()
 }
 
-# Sort "line:col" keys by position.
+# Sort "line:col" keys by position: line, then the order inside the line
+# (program text first, then the macro texts in the order of their pieces, by
+# definition offset: the "@ord" suffix), then column.
 sorted_places <- function(keys) {
-  parts <- strsplit(keys, ":", fixed = TRUE)
+  parts <- strsplit(sub("@.*$", "", keys), ":", fixed = TRUE)
   ln <- vapply(parts, function(p) as.integer(p[1]), 1L)
   cl <- vapply(parts, function(p) as.integer(p[2]), 1L)
-  keys[order(ln, cl)]
+  has_at <- grepl("@", keys, fixed = TRUE)
+  ord <- numeric(length(keys))
+  if (any(has_at)) {
+    ord[has_at] <- as.numeric(sub("^.*@", "", keys[has_at]))
+  }
+  keys[order(ln, ord, cl)]
 }
 
 place_lines <- function(entries) {

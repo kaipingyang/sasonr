@@ -108,7 +108,7 @@ The accessors read the state of a session:
 | `sas_work()` | the WORK data sets as a named list of data frames |
 | `sas_work_add()` | adds data frames to WORK |
 | `sas_macro_vars()` | the macro variables |
-| `sas_symget()`, `sas_symget_num()` | one macro variable, as text or as a number |
+| `sas_macro_symget()`, `sas_macro_symget_num()` | one macro variable, as text or as a number |
 | `sas_meta()` | the attributes of the WORK data sets |
 | `sas_log()` | the log so far |
 | `sas_session_close()` | closes the session |

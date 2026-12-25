@@ -6,7 +6,7 @@
 \alias{sas_title}
 \alias{sas_footnote}
 \alias{sas_libname}
-\title{Set SAS system options, titles, footnotes and librefs in a session}
+\title{Set system options, titles, footnotes and librefs in a session}
 \usage{
 sas_options(session, ..., .sas_src = NULL)
 

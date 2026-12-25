@@ -31,7 +31,7 @@ gs_option_quoted <- c("formdlim", "mindelimiter", "missing")
 # abbreviations of option names
 gs_option_alias <- c(ls = "linesize", ps = "pagesize")
 
-#' Set SAS system options, titles, footnotes and librefs in a session
+#' Set system options, titles, footnotes and librefs in a session
 #'
 #' The global statements OPTIONS, TITLE, FOOTNOTE and LIBNAME as R calls.
 #' Each takes a session from [sas_session()], changes it as the statement
@@ -115,7 +115,7 @@ gs_option_text <- function(name, v) {
     rlang::abort(
       c(
         paste0("`", name, "` is not a system option `sas_options()` takes."),
-        i = "Use the full lower-case SAS name of an option sasonr implements."
+        i = "Use the full lower-case name of an option sasonr implements."
       ),
       class = "sasonr_error"
     )

@@ -2108,7 +2108,11 @@ drop_dead_inits <- function(stages, k0) {
     out
   }
   n_pend <- length(pend)
-  dead <- list()
+  dead <- vector(
+    "list",
+    sum(vapply(stages[seq_len(length(stages))], function(s) length(s$code), 0L))
+  )
+  nd <- 0L
   k <- k0 + 1L
   while (k <= length(stages) && stages[[k]]$kind == "mutate" && n_pend) {
     code <- stages[[k]]$code
@@ -2125,8 +2129,10 @@ drop_dead_inits <- function(stages, k0) {
       }
       v <- names(code)[j]
       at <- pos(v)
-      if (!is.na(at) && is_pend[at] && !v %in% used) {
-        dead[[length(dead) + 1L]] <- v
+      # a missing index (a code entry without a name) counts as not pending
+      if (isTRUE(!is.na(at) && is_pend[at] && !v %in% used)) {
+        nd <- nd + 1L
+        dead[[nd]] <- v
       }
       hit <- pos(c(used, v))
       hit <- hit[!is.na(hit)]
@@ -2135,7 +2141,7 @@ drop_dead_inits <- function(stages, k0) {
     }
     k <- k + 1L
   }
-  dead <- as.character(unlist(dead))
+  dead <- as.character(unlist(dead[seq_len(nd)]))
   if (!length(dead)) {
     return(stages)
   }
@@ -2632,6 +2638,9 @@ gen_vec_stmt <- function(s, guard, cx) {
       )
     },
     "if" = gen_vec_if(s, guard, cx),
+    call = if (s$routine %in% c("missing", "sortn", "sortc")) {
+      gen_vec_call_vars(s, guard, cx)
+    },
     subset_if = {
       cond <- rlang::call2("sas_true", gen_lang(sc_cond(s$cond), cx))
       if (is.null(guard)) {
@@ -2711,6 +2720,29 @@ gen_vec_stmt <- function(s, guard, cx) {
     return(r)
   }
   invisible()
+}
+
+# CALL MISSING / SORTN / SORTC on variables: a mutate stage of the
+# sas_call_missing() / sas_call_sortn() / sas_call_sortc() tibble helpers
+# (whole columns: set to missing, or sorted per row).  In an IF branch (guard)
+# the rows where the branch does not run keep their values (assign_item()).
+gen_vec_call_vars <- function(s, guard, cx) {
+  nms <- vapply(s$targets, function(t) t$name, "")
+  cols <- stats::setNames(lapply(nms, rlang::sym), nms)
+  fn <- switch(
+    s$routine,
+    missing = "sas_call_missing",
+    sortn = "sas_call_sortn",
+    sortc = "sas_call_sortc"
+  )
+  if (is.null(guard)) {
+    return(add_stage(cx, "mutate", list(rlang::call2(fn, !!!cols))))
+  }
+  # in an IF branch the helper sorts (sets missing) only the rows the branch
+  # runs (`.rows = guard`); the other rows keep their values - one call for
+  # all the targets
+  g <- if (is.character(guard)) rlang::sym(guard) else guard
+  add_stage(cx, "mutate", list(rlang::call2(fn, !!!cols, .rows = g)))
 }
 
 # Collect an IF / ELSE IF chain whose branches all assign one variable.
@@ -4059,11 +4091,24 @@ gen_row_call_vars <- function(s, cx) {
       s$targets
     ))
   }
+  # a row-by-row (L3) step: the cells of the row through call_sort_cells() (the
+  # core of sas_call_sortn() / sas_call_sortc()); no tibble per row
+  kind <- if (s$routine == "sortn") "n" else "c"
   cx$n_tmp <- cx$n_tmp + 1L
   tmp <- rlang::sym(paste0(".srt", cx$n_tmp))
+  sorted <- rlang::call2(
+    "call_sort_cells",
+    rlang::call2("c", !!!refs),
+    rlang::call2("rep", 1L, as.integer(length(refs))),
+    kind
+  )
   c(
-    list(assign_lang(tmp, rlang::call2("sas_rt_sort_values", cg_call("list", refs)))),
-    Map(function(ref, k) assign_lang(ref, rlang::call2("[[", tmp, k)), refs, seq_along(refs))
+    list(assign_lang(tmp, sorted)),
+    Map(
+      function(ref, k) assign_lang(ref, rlang::call2("[[", tmp, k)),
+      refs,
+      seq_along(refs)
+    )
   )
 }
 

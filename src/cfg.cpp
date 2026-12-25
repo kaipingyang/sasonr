@@ -1342,8 +1342,21 @@ SEXP dsir_cfg_cpp(SEXP stmts, SEXP ctx, bool want_ir) {
     if (t == T_STOP && !F.blk(p).term.eof) any_stop = true;
     if (t == T_RETURN) any_return = true;
   }
-  for (const Site& s : sites) {
-    if (s.op == OP_CALL) any_call = true;
+  for (int p = 0; p < n && !any_call; ++p) {
+    for (const Instr& in : F.blk(p).instrs) {
+      if (in.op != OP_CALL) continue;
+      // CALL MISSING / SORTN / SORTC are vectorised by the L1/L2 generators
+      // (sas_call_missing(), sas_call_sortn(), sas_call_sortc()); other
+      // routines stay row by row
+      if (
+        str_is(in.routine, "missing") || str_is(in.routine, "sortn") ||
+        str_is(in.routine, "sortc")
+      ) {
+        continue;
+      }
+      any_call = true;
+      break;
+    }
   }
   if (any_abort) l3.push_back("SELECT without OTHERWISE (runtime error semantics)");
   if (any_call) l3.push_back("CALL routine");

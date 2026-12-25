@@ -115,7 +115,7 @@ test_that("SUBSTR: nonpositive length returns the remainder, invalid position a 
   # a blank character value is dumped as one blank ("b=  c=")
   expect_equal(
     grep("^NOTE", log, value = TRUE, invert = TRUE),
-    c("[ello ][ ][ ][ello ]", "a=ello b=  c=  d=ello _ERROR_=1 _N_=1")
+    c("[ello ][  ][  ][ello ]", "a=ello b=  c=  d=ello _ERROR_=1 _N_=1")
   )
 })
 

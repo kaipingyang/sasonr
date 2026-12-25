@@ -96,6 +96,74 @@ mac_tokenize <- function(text, inop = NULL) {
   toks
 }
 
+# A %EVAL / %IF condition ERROR of SAS's kind: the message, optionally the
+# condition text on its own continuation line (the resolved %EVAL argument,
+# or the raw %IF condition).
+mac_eval_abort <- function(msg, cond = NULL) {
+  if (!is.null(cond)) {
+    rlang::abort(
+      paste0(msg, "\n       ", cond),
+      class = c("sasonr_macro_eval_error", "sasonr_runtime_error", "sasonr_error"),
+      msg = msg,
+      cond = cond
+    )
+  }
+  rlang::abort(
+    msg,
+    class = c("sasonr_macro_eval_error", "sasonr_runtime_error", "sasonr_error"),
+    msg = msg,
+    cond = NULL
+  )
+}
+
+# A macro-time %EVAL / %IF error: the ERROR lines (no stop), and, inside a
+# macro, the flag that stops the macro after the statement that was running
+# (mac_stop_macro(); the second ERROR follows the %PUT output of the
+# statement).  In open code the expression is empty.
+mac_eval_error <- function(e, ses) {
+  mac_error_note(conditionMessage(e))
+  # (for an open-code %IF: the caller writes SAS's "Skipping to next %END
+  # statement." ERROR)
+  ses$mac_eval_err <- TRUE
+  if (length(ses$frames) > 0) {
+    ses$mac_stop <- TRUE
+  }
+  invisible()
+}
+
+# Run an evaluation and turn a macro %EVAL error into its ERROR lines; NULL
+# when there was one.
+mac_eval_catch <- function(expr, ses) {
+  tryCatch(
+    expr,
+    sasonr_macro_eval_error = function(e) {
+      # only the batch-mode run (on_error = "sas") continues after the ERROR;
+      # every other mode (abort, a translation, a check) re-signals it
+      if (!identical(rt_diag()$on_error_mode, "sas")) {
+        rlang::cnd_signal(e)
+      }
+      mac_eval_error(e, ses)
+      NULL
+    }
+  )
+}
+
+# After a macro-time %EVAL / %IF error inside a macro: write the ERROR that
+# the macro stops and leave the macro.  Called after each macro statement; the
+# order: the ERROR lines, the %PUT output, this line.
+mac_stop_macro <- function(ses, line = NULL) {
+  if (!isTRUE(ses$mac_stop)) {
+    return(invisible())
+  }
+  ses$mac_stop <- FALSE
+  if (length(ses$frames) == 0) {
+    return(invisible())
+  }
+  fr <- ses$frames[[length(ses$frames)]]
+  mac_error_note(paste0("The macro ", toupper(fr$name), " will stop executing."))
+  mac_jump("abort")
+}
+
 #' Evaluate a macro expression
 #'
 #' @param text Resolved expression text.
@@ -104,7 +172,20 @@ mac_tokenize <- function(text, inop = NULL) {
 #'   `#` operators are recognised.
 #' @return A list with `kind` ("num" or "str") and `value`.
 #' @keywords internal
-mac_eval <- function(text, float = FALSE, what = "%EVAL", ses = NULL) {
+mac_eval <- function(text, float = FALSE, what = "%EVAL", ses = NULL, cond = NULL) {
+  # the NOT sign of a macro expression: in a UTF-8 session it is the operator
+  # sign (\u00ac= is NE, as ^= is); in a latin1 / wlatin1 session it is refused
+  # (ERROR in %EVAL / %IF) and fails loud here
+  if (grepl("\u00ac", text, fixed = TRUE)) {
+    if (identical(toupper(getOption("sasonr.encoding", "UTF-8")), "UTF-8")) {
+      text <- gsub("\u00ac", "^", text, fixed = TRUE)
+    } else {
+      abort_unsupported(
+        "the NOT sign \u00ac in a macro expression",
+        if (is.null(ses)) NULL else ses$line
+      )
+    }
+  }
   inop <- mac_in_opts(ses)
   toks <- mac_tokenize(text, inop)
   pos <- 1L
@@ -116,11 +197,20 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL", ses = NULL) {
   bad <- function(msg) {
     sasonr_abort(paste0(msg, " in ", what, ": ", mq_unmask(text)), "sasonr_runtime_error")
   }
+  # the condition text of an ERROR: the raw %IF condition when given, else the
+  # resolved %EVAL / %SYSEVALF argument
+  cond_txt <- if (is.null(cond)) mq_unmask(text) else cond
+  eval_abort <- function(msg, with_cond = FALSE) {
+    mac_eval_abort(msg, if (with_cond) cond_txt else NULL)
+  }
   as_num <- function(v) {
     if (v$kind == "num") {
       return(v$value)
     }
-    bad(paste0("A character operand was found where a numeric operand is required (", v$value, ")"))
+    eval_abort(
+      "A character operand was found in the %EVAL function or %IF condition where a numeric operand is required. The condition was:",
+      TRUE
+    )
   }
   num <- function(x) list(kind = "num", value = x)
   atom_value <- function(s) {
@@ -228,10 +318,13 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL", ses = NULL) {
   # comparisons.
   in_e <- function(l, start) {
     if (float) {
-      bad("A character operand was found where a numeric operand is required (IN)")
+      eval_abort(
+        "A character operand was found in the %EVAL function or %IF condition where a numeric operand is required. The condition was:",
+        TRUE
+      )
     }
     if (pos == start) {
-      bad("Operand missing for IN operator")
+      eval_abort("Operand missing for IN operator in argument to %EVAL function.")
     }
     pos <<- pos + 1L
     t <- peek()
@@ -249,7 +342,14 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL", ses = NULL) {
       txt <- toks[[pos + 1L]]$value
       pos <<- pos + 3L
     } else if (t$type == "eof" || !t$value %in% c("(", "+", "-", "not")) {
-      bad("Operand missing for IN operator")
+      eval_abort("Operand missing for IN operator in argument to %EVAL function.")
+    } else if (t$type == "op" && t$value == "-") {
+      # a list that starts with a minus sign: the character-operand ERROR is
+      # reported (%eval(-1 in -1 0), %eval(1 in -1 0))
+      eval_abort(
+        "A character operand was found in the %EVAL function or %IF condition where a numeric operand is required. The condition was:",
+        TRUE
+      )
     } else {
       abort_unsupported(paste0("the macro IN operator with this list: ", mq_unmask(text)))
     }
@@ -312,11 +412,13 @@ mac_eval <- function(text, float = FALSE, what = "%EVAL", ses = NULL) {
     l
   }
   if (length(toks) == 0) {
-    bad("Missing expression")
+    # %eval() and %if %then: the statement goes on with an empty value,
+    # inside a macro the macro stops
+    eval_abort("%EVAL function has no expression to evaluate, or %IF statement has no condition.")
   }
   v <- or_e()
   if (pos <= length(toks)) {
-    bad(paste0("Unexpected '", peek()$value, "'"))
+    eval_abort(paste0("Required operator not found in expression: ", cond_txt))
   }
   v$single <- length(toks) == 1L && toks[[1]]$type == "atom"
   v
@@ -366,36 +468,35 @@ mac_num_text <- function(x) {
   ))
 }
 
-mac_eval_int <- function(text, what = "%EVAL", ses = NULL) {
-  v <- mac_eval(text, float = FALSE, what = what, ses = ses)
+mac_eval_int <- function(text, what = "%EVAL", ses = NULL, cond = NULL) {
+  v <- mac_eval(text, float = FALSE, what = what, ses = ses, cond = cond)
   if (v$kind != "num") {
-    sasonr_abort(
-      paste0(
-        "A character operand was found in ",
-        what,
-        " where a numeric operand is required: ",
-        mq_unmask(text)
-      ),
-      "sasonr_runtime_error"
+    mac_eval_abort(
+      "A character operand was found in the %EVAL function or %IF condition where a numeric operand is required. The condition was:",
+      if (is.null(cond)) mq_unmask(text) else cond
     )
   }
   v$value
 }
 
-mac_eval_bool <- function(text, what = "%IF condition", ses = NULL) {
-  x <- mac_eval_int(text, what, ses)
-  !is.na(x) && x != 0
+mac_eval_bool <- function(text, what = "%IF condition", ses = NULL, cond = NULL) {
+  x <- mac_eval_catch(mac_eval_int(text, what, ses, cond), ses)
+  !is.null(x) && !is.na(x) && x != 0
 }
 
 mac_sysevalf <- function(text, conv = NULL, ses = NULL) {
+  if (!nzchar(trimws(mq_unmask(mq_strip(text))))) {
+    # an empty %SYSEVALF expression
+    mac_eval_abort("%SYSEVALF function has no expression to evaluate.")
+  }
   v <- mac_eval(text, float = TRUE, what = "%SYSEVALF", ses = ses)
   if (v$single && is.null(conv) && is.null(mac_dt_literal(trimws(mq_unmask(mq_strip(text)))))) {
     return(mq_unmask(mq_strip(text)))
   }
   if (v$kind != "num") {
-    sasonr_abort(
-      paste0("A character operand was found in %SYSEVALF: ", mq_unmask(text)),
-      "sasonr_runtime_error"
+    mac_eval_abort(
+      "A character operand was found in the %EVAL function or %IF condition where a numeric operand is required. The condition was:",
+      mq_unmask(text)
     )
   }
   x <- v$value

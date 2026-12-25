@@ -1904,8 +1904,27 @@ an_stmt_step <- function(s, st) {
         if (s$routine == "sortn" && any(types != "num")) {
           abort_syntax("CALL SORTN requires numeric variables", line)
         }
-        if (s$routine == "sortc" && any(types != "char")) {
+        # SORTC takes character variables; all-numeric arguments sort too
+        # (the numeric order); a mix of the two is refused (an execution ERROR
+        # there)
+        if (s$routine == "sortc" && !all(types == "char") && !all(types == "num")) {
           abort_syntax("CALL SORTC requires character variables", line)
+        }
+      } else if (s$routine == "execute" && length(s$args)) {
+        # CALL EXECUTE takes a character value: a numeric argument is converted
+        # with BEST12. (right-aligned), at compile time
+        s$args <- lapply(s$args, an_expr, st = st)
+        a <- s$args[[1]]
+        if (expr_type(a, st)$type != "char") {
+          log_place("conv.n2c", a$line %||% s$line, a$col %||% s$col)
+          s$args[[1]] <- list(
+            node = "call",
+            name = "cvt_n2c",
+            args = list(a),
+            line = a$line %||% s$line,
+            col = a$col %||% s$col,
+            construct = TRUE
+          )
         }
       } else {
         s$args <- lapply(s$args, an_expr, st = st)
@@ -2798,4 +2817,192 @@ expr_var_names <- function(e) {
     out,
     vctrs::list_unchop(lapply(e, expr_var_names), ptype = character(), name_spec = rlang::zap())
   ))
+}
+
+
+# The literal values of an ID variable ------------------------------------
+
+# The literal values of `var` in the data set `ds`, read by the step `at` of
+# the program `steps` (parse_program()$steps): list(text = <the display text
+# of each value, first-appearance order>, num = <TRUE for a numeric
+# variable>) or NULL.
+#
+# Only one narrow shape is recognised (the WP-12 B design review): `ds` is
+# written by ONE DATA step of the program that reads `var` from DATALINES
+# list input (no formats, no assignments, no other statements), and between
+# that DATA step and `at` there are only PROC SORT steps on `ds` by a subset
+# of the BY variables `by` (a stable sort: the input order is kept within a
+# group).  Anything else -- SET / MERGE / INFILE / another source, a format
+# on `var`, an assignment or a function, a missing value, a value that is not
+# a plain number or word -- returns NULL (the runtime path is used).
+an_literal_values <- function(steps, ds, var, at, by = character()) {
+  if (is.null(steps) || !length(steps) || at < 2L) {
+    return(NULL)
+  }
+  norm <- function(x) sub("^work\\.", "", tolower(x))
+  ds <- norm(ds)
+  var <- tolower(var)
+  by <- tolower(by)
+  # the step that reads `ds`: the data set options or a WHERE statement would
+  # change the rows the TRANSPOSE sees (NULL: the runtime path)
+  rd <- steps[[at]]
+  if (!identical(rd$type, "proc")) {
+    return(NULL)
+  }
+  if (length(rd$options$data$options %||% list()) > 0L) {
+    return(NULL)
+  }
+  for (st in rd$stmts) {
+    if (identical(st$stmt, "where")) {
+      return(NULL)
+    }
+  }
+  k0 <- NA_integer_
+  for (k in seq_len(at - 1L)) {
+    s <- steps[[k]]
+    if (identical(s$type, "data")) {
+      if (any(vapply(s$outputs, function(o) norm(o$name) == ds, TRUE))) {
+        if (!is.na(k0)) {
+          return(NULL)
+        }
+        k0 <- k
+      }
+      next
+    }
+    if (identical(s$type, "proc") && identical(tolower(s$name), "sort")) {
+      # data set options, a WHERE statement or any sort option other than
+      # DATA= / OUT= (NODUPKEY, NODUP, ...) change the rows: NULL
+      if (length(s$options$data$options %||% list()) > 0L) {
+        return(NULL)
+      }
+      if (length(s$options$out$options %||% list()) > 0L) {
+        return(NULL)
+      }
+      if (length(setdiff(names(s$options), c("data", "out"))) > 0L) {
+        return(NULL)
+      }
+      for (st in s$stmts) {
+        if (!identical(st$stmt, "by")) {
+          return(NULL)
+        }
+      }
+      din <- if (!is.null(s$options$data)) norm(s$options$data$name) else ""
+      outn <- if (!is.null(s$options$out)) norm(s$options$out$name) else din
+      if (outn == ds && din == ds) {
+        # a sort of `ds` itself: only by a subset of the BY variables (its
+        # groups stay in the same order and the rows within a group keep
+        # their input order)
+        # every statement is a BY here (checked above)
+        bys <- tolower(unlist(lapply(s$stmts, function(st) st$vars), use.names = FALSE)) %||%
+          character()
+        if (!length(bys) || !all(bys %in% by)) {
+          return(NULL)
+        }
+      } else if (outn == ds) {
+        return(NULL)
+      }
+      next
+    }
+    # any other step that writes `ds`
+    if (
+      identical(s$type, "proc") &&
+        !is.null(s$options$out) &&
+        norm(s$options$out$name) == ds
+    ) {
+      return(NULL)
+    }
+    if (!identical(s$type, "proc") && !identical(s$type, "sql_begin")) {
+      return(NULL)
+    }
+  }
+  if (is.na(k0)) {
+    return(NULL)
+  }
+  d <- steps[[k0]]
+  stmts <- d$stmts
+  kinds <- vapply(stmts, function(st) st$stmt %||% "", "")
+  if (!all(kinds %in% c("input", "datalines"))) {
+    return(NULL)
+  }
+  inps <- stmts[kinds == "input"]
+  dls <- stmts[kinds == "datalines"]
+  if (length(inps) != 1L || length(dls) != 1L) {
+    return(NULL)
+  }
+  items <- inps[[1L]]$items
+  if (!length(items)) {
+    return(NULL)
+  }
+  plain <- vapply(
+    items,
+    function(it) {
+      identical(it$k, "var") &&
+        identical(it$mode, "list") &&
+        is.null(it$fmt) &&
+        !isTRUE(it$amp) &&
+        !isTRUE(it$colon) &&
+        !isTRUE(it$tilde)
+    },
+    TRUE
+  )
+  if (!all(plain)) {
+    return(NULL)
+  }
+  nms <- tolower(vapply(items, function(it) it$name, ""))
+  if (anyDuplicated(nms)) {
+    return(NULL)
+  }
+  pos <- match(var, nms)
+  if (is.na(pos)) {
+    return(NULL)
+  }
+  is_chr <- isTRUE(items[[pos]]$char)
+  lines <- dls[[1L]]$lines
+  if (!length(lines)) {
+    return(NULL)
+  }
+  fields <- lapply(lines, function(ln) {
+    f <- strsplit(trimws(ln), "[[:space:]]+")[[1L]]
+    if (length(f) != length(items) || !nzchar(f[pos])) NULL else f
+  })
+  if (any(vapply(fields, is.null, TRUE))) {
+    return(NULL)
+  }
+  val <- vapply(
+    fields,
+    function(f) {
+      if (is_chr) {
+        f[pos]
+      } else {
+        x <- suppressWarnings(as.numeric(f[pos]))
+        if (is.na(x)) NA_character_ else as.character(x)
+      }
+    },
+    ""
+  )
+  if (anyNA(val)) {
+    return(NULL)
+  }
+  # a duplicate ID value within a BY group (the whole table without BY):
+  # without LET a duplicate ID value is an ERROR and the step stops (no output columns), with
+  # LET it keeps one value - no plan either way (the runtime path)
+  key <- if (length(by) > 0L) {
+    bipos <- match(by, nms)
+    if (anyNA(bipos)) {
+      return(NULL)
+    }
+    do.call(
+      paste,
+      c(
+        lapply(bipos, function(p) vapply(fields, function(f) f[p], "")),
+        list(sep = "\r")
+      )
+    )
+  } else {
+    rep("", length(fields))
+  }
+  if (any(vapply(split(val, key), function(v) anyDuplicated(v) > 0L, TRUE))) {
+    return(NULL)
+  }
+  list(text = unique(val), num = !is_chr)
 }

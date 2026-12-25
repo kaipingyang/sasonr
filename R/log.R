@@ -229,10 +229,18 @@ log_place_check <- function(at) {
   if (length(at) >= 1L && !is.na(at[1]) && log_place_line(vctrs::vec_cast(at[1], integer()))) {
     col <- if (length(at) >= 2L) log_place_open_code(at[[1L]], at[[2L]])
     if (is.null(col)) {
-      abort_unsupported(
-        "a NOTE place on a line with macro references (its line and column)",
-        vctrs::vec_cast(at[1], integer())
-      )
+      # macro-generated text: the place of the character in the definition
+      # text and its piece
+      m <- if (length(at) >= 2L) log_place_macro(at[[1L]], at[[2L]])
+      if (is.null(m)) {
+        abort_unsupported(
+          "a NOTE place on a line with macro references (its line and column)",
+          vctrs::vec_cast(at[1], integer())
+        )
+      }
+      at[[2L]] <- m$col
+      attr(at, "ord") <- m$ord
+      return(at)
     }
     at[[2L]] <- col
   } else if (length(at) >= 2L && !is.na(at[[1L]]) && !is.na(at[[2L]])) {
@@ -258,17 +266,12 @@ log_place_open_code <- function(line, col, rt = rt_diag()) {
   if (is.null(ps) || is.null(ps$col) || is.na(col)) {
     return(NULL)
   }
-  line <- vctrs::vec_cast(line, integer())
-  col <- vctrs::vec_cast(col, integer())
+  line <- as.integer(line)
+  col <- as.integer(col)
   if (is.null(rt$place_nl)) {
     rt$place_cp <- utf8ToInt(ps$text)
     rt$place_nl <- c(0L, which(rt$place_cp == 10L), length(rt$place_cp) + 1L)
     rt$place_pct <- unlist(ps$pct, use.names = FALSE) %||% integer()
-  }
-  pct <- rt$place_pct
-  # (pct[c(TRUE, FALSE)] of no pairs is NA)
-  if (length(pct) && any(line >= pct[c(TRUE, FALSE)] & line <= pct[c(FALSE, TRUE)])) {
-    return(NULL)
   }
   nl <- rt$place_nl
   k <- line - ps$line + 1L
@@ -297,6 +300,43 @@ log_place_open_code <- function(line, col, rt = rt_diag()) {
 
 # The source echo of the current submission is left out (`reason`): the
 # plain log keeps the messages and the PUT output (log_items()).
+# The place of a character of macro-generated text: the recorded (line,
+# column) is its position in the chunk; the provenance of the character (the
+# macro frame's reported column, piece and offset in the definition text)
+# gives the place: list(col, ord), ord = piece * 2^20 + offset (the order of
+# the places in a NOTE).  NULL when the character is
+# not macro-generated text.
+log_place_macro <- function(line, col, rt = rt_diag()) {
+  ps <- rt$place_src
+  if (is.null(ps) || is.null(ps$mcol) || is.na(col)) {
+    return(NULL)
+  }
+  line <- vctrs::vec_cast(line, integer())
+  col <- vctrs::vec_cast(col, integer())
+  if (is.null(rt$place_nl)) {
+    rt$place_cp <- utf8ToInt(ps$text)
+    rt$place_nl <- c(0L, which(rt$place_cp == 10L), length(rt$place_cp) + 1L)
+    rt$place_pct <- unlist(ps$pct, use.names = FALSE) %||% integer()
+  }
+  nl <- rt$place_nl
+  k <- line - ps$line + 1L
+  if (k < 1L || k >= length(nl) || col < 1L) {
+    return(NULL)
+  }
+  i <- nl[[k]] + col
+  if (i >= nl[[k + 1L]] || i > length(ps$mcol)) {
+    return(NULL)
+  }
+  mc <- ps$mcol[[i]]
+  if (is.na(mc)) {
+    return(NULL)
+  }
+  list(
+    col = as.integer(mc),
+    ord = as.integer(as.numeric(ps$mpiece[[i]]) * 1048576 + as.numeric(ps$moff[[i]]))
+  )
+}
+
 log_echo_omit <- function(eng, reason) {
   if (is.null(eng$program$echo_omit)) {
     eng$program$echo_omit <- reason
@@ -308,6 +348,18 @@ log_echo_omit <- function(eng, reason) {
 # (datasets_modify_split(), log_echo_lines()).
 log_echo_split <- function(eng, line, col) {
   eng$program$split[as.character(line)] <- vctrs::vec_cast(col, integer())
+  invisible()
+}
+
+# The echo of program line `line` split at `col` stops after column `end`
+# (log_echo_lines()): the statement on the `!` line ends there (err_emit_error()).
+log_echo_end <- function(eng, line, end) {
+  # (the field is added to the program record only when a line needs it: the
+  # record is part of the log events a stored result compares)
+  if (is.null(eng$program$split_end)) {
+    eng$program$split_end <- integer()
+  }
+  eng$program$split_end[as.character(line)] <- vctrs::vec_cast(end, integer())
   invisible()
 }
 
@@ -854,9 +906,45 @@ log_bind_callbacks <- function(eng, rt, ses) {
       )
     }
   }
-  rt$on_error <- function(msg) log_emit(eng, "error", text = paste("ERROR:", msg), src = src())
+  rt$on_error <- function(msg) {
+    log_emit(eng, "error", text = paste("ERROR:", msg), src = src())
+    # a macro-time ERROR while the sink is in the middle of a step: the step is
+    # not run (the macro error stops it); the chunk carries macro_error
+    # (macro_sink.R) and the engine fails loud
+    ses <- eng$session$macro
+    if (isTRUE(ses$in_step)) {
+      ses$macro_error <- TRUE
+    } else {
+      # a macro-time ERROR between steps: the steps that follow run in
+      # syntax-check mode (the NOTE after their lines, OBS=0), as after a
+      # DATA step ERROR
+      eng$sc_pending <- TRUE
+      eng$sc_pending_what <- "macro_error"
+    }
+  }
   rt$on_note <- function(msg) log_emit(eng, "note", text = msg, src = src())
+  # a macro-time ERROR that stops a DATA step and the macro (data lines the
+  # macro generated): the ERROR and the run's status; the
+  # syntax-check mode starts after the stopped step (on_macro_step_syntax_check)
+  rt$on_macro_step_error <- function(msg) {
+    eng$status <- "error"
+    env_append_vec(eng, "errors", msg)
+    if (is.null(eng$error_line)) {
+      eng$error_line <- eng$src_line %||% NA_integer_
+    }
+    log_emit(eng, "error", text = paste("ERROR:", msg), src = src())
+  }
+  rt$on_macro_step_syntax_check <- function() {
+    eng$sc_pending <- TRUE
+    eng$sc_pending_what <- "macro_error"
+  }
+  # on_error of this run: macro-time ERRORs are written and the program goes on
+  # in "sas" mode; in "abort" mode (and in a translation / a check, where the
+  # engine has no on_error) the condition is raised
+  rt$on_error_mode <- eng$on_error
   ses$on_put <- function(line) {
+    # a %PUT line longer than LINESIZE is broken by SAS (log_put_wrap())
+    line <- log_put_wrap(line, rt_linesize())
     log_emit(eng, "put", text = line, src = src())
     script_record_put(eng, ses, line, src())
   }
@@ -881,6 +969,45 @@ log_bind_callbacks <- function(eng, rt, ses) {
     }
   }
   invisible()
+}
+
+# A %PUT line longer than LINESIZE `ls` is broken: the
+# line ends after the last blank within its first `ls` columns (the blank
+# stays at the end of the line), or at column `ls` when it holds no blank; the
+# next line starts in column 1 (the %PUT _LOCAL_
+# listing and a 100-character word at LINESIZE=80).
+log_put_wrap <- function(text, ls = 132L) {
+  if (!length(text) || !is.numeric(ls) || length(ls) != 1L || is.na(ls) || ls < 1L) {
+    return(text)
+  }
+  # the pieces of each line are collected in a preallocated list and joined
+  # once (not a growing vector in the loop; Advanced R 24.6)
+  out <- vector("list", length(text))
+  for (i in seq_along(text)) {
+    cp <- utf8ToInt(text[[i]])
+    ncp <- length(cp)
+    if (ncp <= ls) {
+      out[[i]] <- text[[i]]
+      next
+    }
+    pieces <- vector("list", ncp + 1L)
+    n <- 0L
+    # `at` is the first position of the piece being cut: no copying of the
+    # rest of the line (cp[-seq_len(k)] was quadratic on a long line)
+    at <- 1L
+    while (ncp - at + 1L > ls) {
+      seg <- cp[at:(at + ls - 1L)]
+      w <- which(seg == 32L)
+      k <- if (length(w)) max(w) else ls
+      n <- n + 1L
+      pieces[[n]] <- intToUtf8(seg[seq_len(k)])
+      at <- at + k
+    }
+    n <- n + 1L
+    pieces[[n]] <- intToUtf8(cp[at:ncp])
+    out[[i]] <- unlist(pieces[seq_len(n)], use.names = FALSE)
+  }
+  unlist(out, use.names = FALSE)
 }
 
 # A macro trace line (MLOGIC, SYMBOLGEN) broken at blanks into lines of at
@@ -1164,6 +1291,15 @@ log_wrap_where <- function(line, ls) {
 # The diagnostic state that keeps the places of `m` for the current step.
 log_place_state <- function(m) if (identical(m$store, "compile")) ct_diag() else rt_diag()
 
+# The key of a place: "line:col"; a place of macro-generated text adds "@ord"
+# (its order inside the NOTE, piece * 2^20 + offset: two places can share a
+# line and a column).
+place_key <- function(at) {
+  k <- at_key(at)
+  ord <- attr(at, "ord", exact = TRUE)
+  if (is.null(ord)) k else paste0(k, "@", as.integer(ord))
+}
+
 # Add a place to the merged message `id` of the current step: a conversion
 # place, a missing value generated (`n` times), a mathematical operation that
 # could not be performed.  `at`: c(line, column).
@@ -1194,7 +1330,7 @@ log_place <- function(id, line = NULL, col = NULL, n = 1L, at = c(line, col)) {
   key <- if (identical(m$key, "line_col")) {
     sprintf("%d:%d", as.integer(line), as.integer(col %||% 0L))
   } else {
-    at_key(at)
+    place_key(at)
   }
   v <- st$places[[id]]
   if (identical(m$places, "counted")) {
@@ -1255,11 +1391,14 @@ log_order_places <- function(keys, rule) {
 # counts named by "line:col" (counted).
 log_place_lines <- function(id, keys) {
   m <- log_entry(id)
+  # (a place of macro-generated text is written as its line:column; "@ord"
+  # is the order inside the NOTE only)
+  disp <- function(x) sub("@.*$", "", x)
   entries <- if (identical(m$places, "counted")) {
     k <- log_order_places(names(keys), m$order)
-    sprintf("%d at %s", as.integer(keys[k]), k)
+    sprintf("%d at %s", as.integer(keys[k]), disp(k))
   } else {
-    k <- log_order_places(unique(keys), m$order)
+    k <- disp(log_order_places(unique(keys), m$order))
     if (m$pad > 0L) sprintf(paste0("%-", m$pad, "s"), k) else k
   }
   c(log_render(id), place_lines(entries))
@@ -1269,7 +1408,7 @@ log_place_lines <- function(id, keys) {
 log_places_frame <- function(id, keys) {
   counted <- identical(log_entry(id)$places, "counted")
   k <- if (counted) names(keys) else unique(keys)
-  p <- strsplit(k, ":", fixed = TRUE)
+  p <- strsplit(sub("@.*$", "", k), ":", fixed = TRUE)
   part <- function(i) suppressWarnings(as.integer(vapply(p, function(x) x[i], "")))
   data.frame(
     line = part(1L),

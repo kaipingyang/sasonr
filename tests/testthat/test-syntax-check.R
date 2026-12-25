@@ -13,41 +13,39 @@ test_that("text a macro call generates has the line of the call", {
   expect_identical(e$sas_line, 5L)
   r <- sas_run("%macro m;\n data a; x = ; run;\n%mend;\n\n%m", on_error = "sas")
   expect_identical(r$error_line, 5L)
-  # the NOTE places of a generated step: the column is not that of SAS,
-  # which keeps the blanks of the macro body, so they fail loud
+  # the NOTE places of a generated step: the line of the call, the column in
+  # the macro's definition text
   withr::local_options(sasonr.step_notes = TRUE)
-  expect_error(
-    sas_run("%macro m;\n data a; x = .;\n y = x + 1; run;\n%mend;\n\n%m\n"),
-    "NOTE place on a line with macro references.*SAS line 6",
-    class = "sasonr_unsupported"
-  )
+  places <- function(r) grep("^ +[0-9]+ at [0-9]+:[0-9]+", msgs(r), value = TRUE)
+  r <- sas_run("%macro m;\n data a; x = .;\n y = x + 1; run;\n%mend;\n\n%m\n")
+  expect_match(places(r), "1 at 6:24")
   # a call inside a macro body keeps the line of the outer call
-  expect_error(
-    sas_run(
-      "%macro inner;\n data a; x = .;\n y = x + 1; run;\n%mend;\n%macro outer;\n%inner\n%mend;\n\n\n%outer\n"
-    ),
-    "SAS line 10",
-    class = "sasonr_unsupported"
+  r <- sas_run(
+    "%macro inner;\n data a; x = .;\n y = x + 1; run;\n%mend;\n%macro outer;\n%inner\n%mend;\n\n\n%outer\n"
   )
-  # places on lines without macro references are not affected
+  expect_match(places(r), "1 at 10:25")
+  # places on lines without macro references keep their program columns
   r <- sas_run("%macro m;\n data a; x = .;\n%mend;\n%m\n y = x + 1; run;")
-  expect_match(grep("^ +[0-9]+ at [0-9]+:[0-9]+", msgs(r), value = TRUE), "at 5:")
-  # a place on a line with a macro reference fails loud, also when the
-  # reference resolves to nothing, after a macro comment or a call that
-  # generates nothing
-  for (code in c(
-    "data a; x = .; y = x + 1 %str(   ); run;",
-    "%macro nothing; %mend;\ndata a; x = .; %nothing y = x + 1; run;",
-    "data a; x = .; %* c; y = x + 1; run;",
-    "data a; x = input('abc', 8.) + 0 %str( ); run;"
-  )) {
-    expect_error(
-      sas_run(code),
-      "NOTE place on a line with macro references",
-      class = "sasonr_unsupported",
-      label = code
-    )
+  expect_match(places(r), "at 5:")
+  # a place on a line with a macro reference has the program column of its
+  # token, also when the reference resolves to nothing, after a macro comment
+  # or a call that generates nothing
+  want <- c(
+    "data a; x = .; y = x + 1 %str(   ); run;" = "1 at 1:22",
+    "%macro nothing; %mend;\ndata a; x = .; %nothing y = x + 1; run;" = "1 at 2:31",
+    "data a; x = .; %* c; y = x + 1; run;" = "1 at 1:28"
+  )
+  for (code in names(want)) {
+    expect_match(places(sas_run(code)), want[[code]], fixed = TRUE, label = code)
   }
+  r <- sas_run("data a; x = input('abc', 8.) + 0 %str( ); run;")
+  expect_true(any(grepl(
+    "Invalid argument to function INPUT at line 1 column 13",
+    msgs(r),
+    fixed = TRUE
+  )))
+  expect_true(any(grepl("1 at 1:30", places(r), fixed = TRUE)))
+  expect_true(any(grepl("1 at 1:13", places(r), fixed = TRUE)))
   # a branch that no row runs writes no NOTE, so its place on a line with
   # macro references does not fail
   conv <- paste0(

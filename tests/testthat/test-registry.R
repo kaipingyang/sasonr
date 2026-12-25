@@ -127,3 +127,18 @@ test_that("fail-loud conditions are cheap to build", {
   # leaves room for a loaded machine)
   expect_lt(t, 15)
 })
+
+test_that("the macro function mapping table covers the built-in macro functions", {
+  f <- system.file("registry", "macro_functions.csv", package = "sasonr")
+  expect_true(nzchar(f) && file.exists(f))
+  mf <- utils::read.csv(f, stringsAsFactors = FALSE, colClasses = "character")
+  expect_identical(names(mf), c("name", "kind", "r", "status"))
+  expect_setequal(mf$name, toupper(sasonr:::mac_builtin_functions))
+  expect_true(all(mf$kind %in% c("function", "autocall")))
+  expect_true(all(mf$status %in% c("supported", "unsupported", "draft")))
+  expect_true(all(nzchar(mf$r)))
+  # draft: the R function the row names does not exist yet
+  expect_true(any(mf$status == "draft"))
+  expect_true(all(mf$status[mf$r == "sas_macro_eval()"] == "draft"))
+  expect_true(all(mf$status[mf$name == "UPCASE"] == "supported"))
+})

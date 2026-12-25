@@ -2654,7 +2654,11 @@ best_wide_e <- function(v, w, put_err, idx) {
 sas_rt_put_value <- function(value, fmt = NULL) {
   # list and named output write character values without leading blanks
   if (is.character(value)) {
-    return(strip_both(sas_format(value, fmt)))
+    out <- strip_both(sas_format(value, fmt))
+    # a blank character value is written as one blank (a direct PUT of a
+    # blank character variable writes a blank, then the item's blank)
+    out[!nzchar(out)] <- " "
+    return(out)
   }
   trimws(sas_format(value, fmt))
 }

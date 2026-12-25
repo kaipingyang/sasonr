@@ -18,10 +18,6 @@
 
 mac_reserved_unsupported <- c(
   "include",
-  "goto",
-  "return",
-  "abort",
-  "label",
   "syscall",
   "sysexec",
   "window",
@@ -30,14 +26,8 @@ mac_reserved_unsupported <- c(
   "copy",
   "sysrput",
   "syslput",
-  "sysget",
   "sysprod",
-  "sysmacdelete",
-  "verify",
   "compstor",
-  "qcmpres",
-  "sysmexecdepth",
-  "sysmexecname",
   "symdel_all",
   "qsysfunc_"
 )
@@ -46,8 +36,9 @@ mac_reserved_unsupported <- c(
 mac_builtin_functions <- c(
   "eval", "sysevalf", "str", "nrstr", "quote", "nrquote", "bquote", "nrbquote", "superq", "unquote",
   "upcase", "qupcase", "lowcase", "qlowcase", "scan", "qscan", "substr", "qsubstr", "index",
-  "length", "sysfunc", "qsysfunc", "left", "qleft", "trim", "qtrim", "cmpres", "symexist",
-  "symglobl", "symlocal", "datatyp", "sysmacexist"
+  "length", "sysfunc", "qsysfunc", "left", "qleft", "trim", "qtrim", "cmpres", "qcmpres",
+  "symexist", "symglobl", "symlocal", "datatyp", "sysmacexist", "verify", "sysget",
+  "sysmexecdepth", "sysmexecname"
 )
 
 # Session ------------------------------------------------------------------
@@ -462,6 +453,19 @@ mac_warn <- function(msg, class = "sasonr_macro_warning", before_line = FALSE) {
   cli::cli_warn(msg, class = class)
 }
 
+# %GOTO / %RETURN / %ABORT stop the current scan from anywhere in the macro
+# body (a nested %DO block or %IF action included); mp_call() catches them and
+# continues after the label, or ends the macro.  A plain condition object is
+# signalled: rlang::abort() would capture the whole call stack on every jump,
+# which is quadratic in a macro loop.
+mac_jump <- function(kind, ...) {
+  cond <- structure(
+    c(list(message = paste0("macro ", kind), call = NULL), list(...)),
+    class = c(paste0("sasonr_macro_", kind), "sasonr_macro_jump", "error", "condition")
+  )
+  stop(cond)
+}
+
 # Code-point helpers ---------------------------------------------------------
 
 is_alpha_cp <- function(c) (c >= 65L & c <= 90L) | (c >= 97L & c <= 122L) | c == 95L
@@ -592,7 +596,17 @@ mp_scan <- function(
       }
       # (the program columns of open-code text: outside every macro call)
       cols <- if (!is.null(src$col_of) && !length(ses$frames)) src$col_of[lit:to]
-      sink$add(txt, mapped = !is.null(src$line_of), cols = cols)
+      # (the definition offsets in the macro-place text of the body: the NOTE
+      # places of macro-generated text, 5.1)
+      moff <- NULL
+      if (
+        !is.null(src$mframe) &&
+          length(ses$frames) &&
+          identical(src$mframe, ses$frames[[length(ses$frames)]])
+      ) {
+        moff <- src$mframe$mTmap[lit:to]
+      }
+      sink$add(txt, mapped = !is.null(src$line_of), cols = cols, moff = moff)
     }
   }
   stop_chars <- stop$chars
@@ -687,7 +701,7 @@ mp_scan <- function(
       i <- k + 2L
       lit <- i
       next
-    } else if (c == 37L && at(i + 1L) == 42L) {
+    } else if (!star && c == 37L && at(i + 1L) == 42L) {
       emit_lit(i - 1L)
       i0 <- i
       i <- mp_skip_macro_comment(src, i + 2L)
@@ -705,7 +719,7 @@ mp_scan <- function(
         lit <- i
       }
       next
-    } else if (triggers && (c == 38L || c == 37L) && is_trigger(i)) {
+    } else if (triggers && !star && (c == 38L || c == 37L) && is_trigger(i)) {
       if (c == 37L && !is.null(stop_kw)) {
         w <- tolower(src_word(src, i + 1L))
         if (w %in% stop_kw) {
@@ -903,6 +917,154 @@ mp_resolve <- function(text, ses, mode = "macro") {
 
 # Triggers ----------------------------------------------------------------------
 
+# The text T of a macro definition body for the NOTE places of its generated
+# code: after %macro ...; up
+# to %mend, with /* */ comments removed, %let ...; statements and the white
+# space after them removed, and the leading white space run replaced by one
+# blank; everything else as written (a line break one character, later lines'
+# indentation kept).  `map[i]`: the 1-based position in T of body character
+# i, NA when it was removed.
+mp_place_text <- function(body) {
+  cp <- utf8ToInt(body)
+  n <- length(cp)
+  ws_cp <- c(32L, 9L, 10L, 13L)
+  keep <- rep(TRUE, n)
+  # 1. /* ... */ comments
+  i <- 1L
+  while (i <= n) {
+    if (cp[i] == 47L && i < n && cp[i + 1L] == 42L) {
+      j <- i + 2L
+      while (j < n && !(cp[j] == 42L && cp[j + 1L] == 47L)) {
+        j <- j + 1L
+      }
+      end <- min(n, j + 1L)
+      keep[i:end] <- FALSE
+      i <- end + 1L
+    } else {
+      i <- i + 1L
+    }
+  }
+  # 2. %let ...; and the white space after it
+  i <- 1L
+  while (i <= n) {
+    if (
+      keep[i] &&
+        cp[i] == 37L &&
+        i + 3L <= n &&
+        tolower(intToUtf8(cp[(i + 1L):(i + 3L)])) == "let" &&
+        (i + 4L > n || !is_name_cp(cp[i + 4L]))
+    ) {
+      j <- i + 4L
+      q <- 0L
+      while (j <= n && !(keep[j] && cp[j] == 59L && q == 0L)) {
+        if (keep[j]) {
+          if (cp[j] == 34L || cp[j] == 39L) {
+            q <- if (q == 0L) {
+              cp[j]
+            } else if (q == cp[j]) {
+              0L
+            } else {
+              q
+            }
+          }
+        }
+        j <- j + 1L
+      }
+      if (j <= n) {
+        keep[i:j] <- FALSE
+        j <- j + 1L
+        while (j <= n && cp[j] %in% ws_cp) {
+          if (keep[j]) {
+            keep[j] <- FALSE
+          }
+          j <- j + 1L
+        }
+        i <- j
+        next
+      }
+    }
+    i <- i + 1L
+  }
+  # 3. the leading white space run -> one blank
+  first <- which(keep)[1L]
+  lead <- integer()
+  lead_pos <- NA_integer_
+  map <- rep(NA_integer_, n)
+  if (!is.na(first) && cp[first] %in% ws_cp) {
+    lead <- 32L
+    lead_pos <- first
+    i <- first
+    while (i <= n && cp[i] %in% ws_cp) {
+      if (keep[i]) {
+        keep[i] <- FALSE
+      }
+      i <- i + 1L
+    }
+  }
+  rem <- which(keep)
+  txt <- c(lead, cp[rem])
+  if (length(rem)) {
+    map[rem] <- seq_along(rem) + length(lead)
+  }
+  if (!is.na(lead_pos)) {
+    map[lead_pos] <- 1L
+  }
+  list(T = intToUtf8(txt), map = map)
+}
+
+# The reported columns and the 255-column pieces of the macro-place text T
+# column = base + offset - 1; a
+# token (a run of non-blanks) must fit in 255 columns, when the next token
+# does not fit the piece ends after the last token that fitted and the next
+# piece starts at the character after it, column 1.
+mp_place_table <- function(txt, base) {
+  cp <- utf8ToInt(txt)
+  n <- length(cp)
+  col <- rep(NA_integer_, n)
+  piece <- rep(NA_integer_, n)
+  if (!n) {
+    return(list(col = col, piece = piece, n_piece = 0L))
+  }
+  # the tokens (maximal runs of non-blanks): vectorised
+  isb <- cp == 32L | cp == 9L | cp == 10L | cp == 13L
+  starts <- which(!isb & c(TRUE, isb[-n]))
+  ends <- which(!isb & c(isb[-1], TRUE))
+  nt <- length(starts)
+  tok_len <- ends - starts + 1L
+  # per piece: the tokens that fit are placed in one vectorised step; a wrap
+  # takes another pass (a piece holds up to 255 columns, so usually one pass)
+  j <- 1L
+  pidx <- 0L
+  n_piece <- 1L
+  piece_start <- 1L
+  while (j <= nt) {
+    b <- if (pidx == 0L) base else 1L
+    c0 <- b + (starts[j:nt] - piece_start)
+    over <- which(c0 + tok_len[j:nt] - 1L > 255L)
+    k_end <- if (!length(over)) {
+      nt
+    } else if (over[[1L]] == 1L) {
+      # a token longer than a piece: placed as it is (no place is known for
+      # such a token)
+      j
+    } else {
+      j + over[[1L]] - 2L
+    }
+    len <- tok_len[j:k_end]
+    idx <- sequence(len, from = starts[j:k_end])
+    col[idx] <- rep(c0[seq_len(k_end - j + 1L)], len) + sequence(len) - 1L
+    piece[idx] <- pidx
+    if (k_end == nt) {
+      break
+    }
+    piece_start <- ends[[k_end]] + 1L
+    j <- k_end + 1L
+    pidx <- pidx + 1L
+    n_piece <- n_piece + 1L
+  }
+  list(col = col, piece = piece, n_piece = n_piece)
+}
+
 mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
   mac_sql_flush(ses)
   # the text a trigger in the program generates is at the trigger's line,
@@ -920,8 +1082,49 @@ mp_trigger <- function(src, ses, sink, mode, in_dq, put_eq) {
   k <- src$i + 1L
   name <- src_word(src, k)
   src$i <- k + nchar(name)
+  # the macro-place context of a call: the
+  # outermost call's program line and the base column of the call's text: its
+  # column when only blanks precede it on its line (of the program, or of the
+  # enclosing macro's text T), else 1
+  ses$call_place <- NULL
+  ws_cp <- c(32L, 9L, 13L, 160L)
+  if (length(ses$frames) == 0L) {
+    mline <- if (!is.null(src$line_of)) src$line_of[i0] else ses$line
+    mbase <- 1L
+    if (!is.null(src$col_of)) {
+      cp <- src$cp
+      ls <- i0
+      while (ls > 1L && cp[ls - 1L] != 10L) {
+        ls <- ls - 1L
+      }
+      pre <- if (i0 > ls) cp[ls:(i0 - 1L)] else integer()
+      if (all(pre %in% ws_cp)) {
+        mbase <- src$col_of[i0]
+      }
+    }
+    ses$call_place <- list(
+      line = mline,
+      base = mbase,
+      col = if (!is.null(src$col_of)) src$col_of[i0] else 1L
+    )
+  } else {
+    fr <- ses$frames[[length(ses$frames)]]
+    if (!is.null(src$mframe) && identical(src$mframe, fr)) {
+      toff <- fr$mTmap[i0]
+      if (!is.na(toff)) {
+        cp <- fr$mTcp
+        ls <- toff
+        while (ls > 1L && cp[ls - 1L] != 10L) {
+          ls <- ls - 1L
+        }
+        pre <- if (toff > ls) cp[ls:(toff - 1L)] else integer()
+        base <- if (all(pre %in% ws_cp)) toff - ls + 1L else 1L
+        ses$call_place <- list(line = fr$mline, base = base, col = fr$inv_col %||% 1L)
+      }
+    }
+  }
   # an open-code %IF-%THEN-%DO leaves the program columns of the text on
-  # its lines (measured; the macro calls and statements in its blocks mark
+  # its lines (the macro calls and statements in its blocks mark
   # their own lines)
   open_if <- tolower(name) == "if" && !length(ses$frames)
   mp_percent(tolower(name), name, src, ses, sink, mode, in_dq)

@@ -1035,7 +1035,7 @@ ds_form_same_fn <- function(fn, lang, places = TRUE) {
 }
 
 # A script function that reads macro variables known only when it runs
-# (sas_symget_num(), script_rt_probe.R) and the translation `lang` of its SAS
+# (sas_macro_symget_num(), script_rt_probe.R) and the translation `lang` of its SAS
 # text as resolved now: the same code once the reads are their values, c() of
 # constants one vector on both sides and the NOTE places (`.at`) left out.
 # The places of the text after a value on its line follow the value's
@@ -1043,7 +1043,7 @@ ds_form_same_fn <- function(fn, lang, places = TRUE) {
 # that runs (run.R).
 ds_form_same_fn_values <- function(fn, lang) {
   a <- rlang::zap_srcref(body(fn))
-  if (!any(c("sas_symget_num", "sas_symget") %in% all.names(a))) {
+  if (!any(c("sas_macro_symget_num", "sas_macro_symget") %in% all.names(a))) {
     return(FALSE)
   }
   identical(
@@ -1052,7 +1052,7 @@ ds_form_same_fn_values <- function(fn, lang) {
   )
 }
 
-# `e` with each sas_symget_num() and sas_symget() call its value and each
+# `e` with each sas_macro_symget_num() and sas_macro_symget() call its value and each
 # paste0() of strings one string (`read`), each c() of numeric constants one
 # numeric vector and no `.at` argument.
 rt_values_fold <- function(e, read) {
@@ -1061,7 +1061,9 @@ rt_values_fold <- function(e, read) {
   }
   head <- e[[1]]
   if (
-    read && (identical(head, as.name("sas_symget_num")) || identical(head, as.name("sas_symget")))
+    read &&
+      (identical(head, as.name("sas_macro_symget_num")) ||
+        identical(head, as.name("sas_macro_symget")))
   ) {
     return(eval(e, asNamespace("sasonr")))
   }

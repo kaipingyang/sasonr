@@ -10,7 +10,7 @@
 # * every probe stands once, as a value of an ARRAY initial value list or of
 #   an IN list (no sign, range or iterator next to it), and the step parses;
 # * the translation gives one DATA step node, and every probe in its code
-#   becomes a run-time read of the variable's value, sas_symget_num(): no
+#   becomes a run-time read of the variable's value, sas_macro_symget_num(): no
 #   probe and no number derived from one is left in the script text.
 #
 # The node's SAS text is then the program text (the references unresolved),
@@ -267,9 +267,9 @@ rt_probe_lang <- function(e, probes, kinds, seen, in_set) {
       p <- txt[[i]]
       assign(p, TRUE, envir = seen)
       if (in_set && identical(kinds[[p]], "in")) {
-        rlang::call2("sas_symget_num", probes[[p]])
+        rlang::call2("sas_macro_symget_num", probes[[p]])
       } else {
-        rlang::call2("sas_symget_num", probes[[p]], n = 1L)
+        rlang::call2("sas_macro_symget_num", probes[[p]], n = 1L)
       }
     })
     return(if (length(e) == 1L) parts[[1]] else rlang::call2("c", !!!parts))
@@ -305,7 +305,7 @@ rt_probe_lang <- function(e, probes, kinds, seen, in_set) {
 }
 
 # String constant `x` with probe markers (rt_probe_str()): the string built
-# when the step runs, paste0() of its pieces and the values sas_symget()
+# when the step runs, paste0() of its pieces and the values sas_macro_symget()
 # reads.  A marker that is not whole (its blanks cut, its case changed) stays
 # and keeps the chunk as SAS text.
 rt_probe_chr <- function(x, probes, seen) {
@@ -323,7 +323,7 @@ rt_probe_chr <- function(x, probes, seen) {
       n_hit <- (nchar(piece) - nchar(gsub(p, "", piece, fixed = TRUE))) / nchar(p)
       length(bits) <- n_hit + 1L
       bits[is.na(bits)] <- ""
-      call <- rlang::call2("sas_symget", probes[[p]])
+      call <- rlang::call2("sas_macro_symget", probes[[p]])
       assign(p, TRUE, envir = seen)
       for (j in seq_along(bits)) {
         if (nzchar(bits[[j]])) {

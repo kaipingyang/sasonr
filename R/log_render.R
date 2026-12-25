@@ -259,10 +259,11 @@ log_sub_items <- function(e, p, sub, echo) {
       for (w in split(seq_along(n), grp)) {
         idx <- n[w]
         cut <- unname(p$split[as.character(idx)])
+        cend <- unname((p$split_end %||% integer())[as.character(idx)])
         if (any(!is.na(cut) & as.character(idx) %in% names(marks))) {
           log_echo_unknown("an ERROR marker under a split echo line")
         }
-        add("src", s[w][1L], sub, log_echo_lines(idx, lines[idx], ls_all[idx], cut))
+        add("src", s[w][1L], sub, log_echo_lines(idx, lines[idx], ls_all[idx], cut, cend))
         m <- marks[[as.character(idx[length(idx)])]]
         if (!is.null(m)) add("marker", s[w][1L], sub, m)
       }
@@ -371,8 +372,9 @@ log_stopped_gaps <- function(items, st, sub, first = FALSE) {
 # blank line, whatever the procedure.  The positions of those numbered ERRORs,
 # or NULL: the blank line comes at the end, as usual.  What is not known
 # leaves the echo out (log_echo_unknown()): such ERRORs after no echoed line
-# of the step, a NOTE or WARNING among them, an ERROR without a number after
-# the last numbered one.
+# of the step, a NOTE among them or a WARNING after the first numbered ERROR
+# (one before it stays where it is: the blank line goes after it), an ERROR
+# without a number after the last numbered one.
 log_step_end_at <- function(items, step) {
   j <- length(items)
   while (
@@ -391,11 +393,14 @@ log_step_end_at <- function(items, step) {
   if (!length(num)) {
     return(NULL)
   }
+  # items up to the first numbered ERROR, and after the last one
+  before <- tail[tail <= min(num)]
+  after <- tail[tail > max(num)]
   ok <- j >= 1L &&
     identical(items[[j]]$step, step) &&
     items[[j]]$type %in% c("src", "marker") &&
-    all(vapply(items[tail], `[[`, "", "type") %in% c("error", "echo")) &&
-    all(vapply(items[tail[tail > max(num)]], `[[`, "", "type") == "echo")
+    all(vapply(items[before], `[[`, "", "type") %in% c("error", "warning", "echo")) &&
+    all(vapply(items[after], `[[`, "", "type") == "echo")
   if (!ok) {
     log_echo_unknown("the blank lines around numbered ERRORs at the end of a step")
   }
@@ -474,22 +479,28 @@ log_echo_line <- function(n, text, ls) {
 # `ls` need no wrapping).  `split`: per line NA, or the column after which the
 # echo breaks the line (datasets_modify_split()): the line up to it, then
 # the number in 9 columns, "! ", that part as blanks and the rest.
-log_echo_lines <- function(n, text, ls, split = NULL) {
+log_echo_lines <- function(n, text, ls, split = NULL, end = NULL) {
   full <- paste0(formatC(n, width = -11), sub("[[:space:]]+$", "", text))
   out <- as.list(full)
   for (j in which(nchar(full) > ls)) {
     out[[j]] <- log_echo_line(n[j], text[j], ls[j])
   }
-  for (j in which(!is.na(split %||% rep(NA_integer_, length(n))))) {
-    two <- c(
-      paste0(formatC(n[j], width = -11), substr(text[j], 1L, split[j])),
-      paste0(
-        formatC(n[j], width = -9),
-        "! ",
-        strrep(" ", split[j]),
-        sub("[[:space:]]+$", "", substring(text[j], split[j] + 1L))
+  sp <- split %||% rep(NA_integer_, length(n))
+  en <- end %||% rep(NA_integer_, length(n))
+  for (j in which(!is.na(sp))) {
+    e <- if (is.na(en[j])) nchar(text[j]) else en[j]
+    two <- paste0(formatC(n[j], width = -11), sub("[[:space:]]+$", "", substr(text[j], 1L, sp[j])))
+    if (e > sp[j]) {
+      two <- c(
+        two,
+        paste0(
+          formatC(n[j], width = -9),
+          "! ",
+          strrep(" ", sp[j]),
+          sub("[[:space:]]+$", "", substring(text[j], sp[j] + 1L, e))
+        )
       )
-    )
+    }
     if (any(nchar(two) > ls[j])) {
       log_echo_unknown("a split echo line longer than LINESIZE")
     }

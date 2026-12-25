@@ -235,8 +235,8 @@ public sas_work
 public sas_work_add
 public sas_script
 public sas_src
-public sas_symget
-public sas_symget_num
+public sas_macro_symget
+public sas_macro_symget_num
 public sas_expr
 public sas_vars
 public sas_dataset
@@ -377,7 +377,9 @@ internal sas_rt_set_next
 internal sas_rt_set_point
 internal sas_rt_set_reader
 internal sas_rt_sort
-internal sas_rt_sort_values
+public sas_call_missing
+public sas_call_sortc
+public sas_call_sortn
 internal sas_rt_step_end
 internal sas_rt_step_loop
 internal sas_rt_step_output
@@ -400,8 +402,8 @@ internal sas_rt_zop
 public sas_data_output
 public sas_eq
 public sas_cumsum
-internal sas_symputx
-internal sas_symput
+internal sas_macro_symputx
+internal sas_macro_symput
 internal sas_attrs
 internal sas_char
 internal sas_num

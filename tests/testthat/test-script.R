@@ -1431,6 +1431,55 @@ test_that("a session with log = \"none\" writes no page headers and the same dat
   expect_identical(sas_work(s), sas_run(prog)$work)
 })
 
+test_that("each macro invocation's call comment names its own call", {
+  # a second invocation of the same macro: the comment had the first call's
+  # line (script_inv was kept from the first invocation)
+  prog <- paste(
+    "%macro mk(ds); data &ds; x = 1; run; %mend;",
+    "%mk(a);",
+    "%mk(b);",
+    sep = "\n"
+  )
+  txt <- as.character(sas_script(sas_translate(prog)))
+  expect_true("# macro call, SAS line 2: %mk(a)" %in% txt)
+  expect_true("# macro call, SAS line 3: %mk(b)" %in% txt)
+  # two calls on one line: the column tells them apart
+  prog2 <- paste(
+    "%macro mk(ds); data &ds; x = 1; run; %mend;",
+    "%mk(a); %mk(b);",
+    sep = "\n"
+  )
+  txt2 <- as.character(sas_script(sas_translate(prog2)))
+  expect_true("# macro call, SAS line 2: %mk(a)" %in% txt2)
+  expect_true("# macro call, SAS line 2: %mk(b)" %in% txt2)
+  # the trace form writes the same comments (the same script body)
+  expect_identical(script_body(sas_translate(prog2)), script_body(sas_run(prog2)))
+})
+
+
+test_that("a second macro invocation that defers starts at its own call line", {
+  # the deferral of the second call's chunk must use its own line, not the
+  # line of the first invocation (script_defer_rest(), eng$script_inv)
+  prog <- paste(
+    "%macro mk(ds, v);",
+    "  data &ds;",
+    "    %if &v > 0 %then %let k = 1;",
+    "    x = 1;",
+    "  run;",
+    "%mend;",
+    "%mk(a, 1);",
+    "proc sql; select count(*) into :n from a; quit;",
+    "%mk(b, &n);",
+    sep = "\n"
+  )
+  sc <- suppressWarnings(sas_script(sas_translate(prog)))
+  nd <- sc[[length(sc)]]
+  expect_identical(nd$verb, "deferred")
+  expect_true(grepl("values known only at run time", nd$why))
+  expect_identical(nd$sas_lines, 9L)
+})
+
+
 test_that("global macro variables set on a translated line reach later nodes", {
   withr::local_options(sasonr.step_notes = TRUE)
   progs <- list(
@@ -1505,4 +1554,318 @@ test_that("the script sets global macro variables with sas_macro_let()", {
   expect_identical(sas_macro_vars(s)$g, "x")
   expect_false("h" %in% names(sas_macro_vars(s)))
   expect_error(sas_macro_let(s, "x"), class = "sasonr_error")
+})
+
+test_that("an unresolved macro call defers in sas_translate(); the script log equals the run", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  run_script <- function(sc) {
+    env <- new.env(parent = globalenv())
+    suppressMessages(eval(parse(text = as.character(sc)), env))
+    env
+  }
+  chk <- function(prog) {
+    r <- suppressWarnings(sas_run(prog, on_error = "sas"))
+    lg <- as.character(sas_log(r, echo = FALSE))
+    tr <- suppressWarnings(sas_translate(prog))
+    env <- withr::with_options(list(sasonr.on_error = "sas"), run_script(sas_script(tr)))
+    expect_identical(as.character(sas_log(env$s, echo = FALSE)), lg)
+    expect_identical(sas_work(env$s), r$work)
+    # the trace script too: it must exist and run to the same WORK and log
+    env2 <- withr::with_options(list(sasonr.on_error = "sas"), run_script(sas_script(r)))
+    expect_identical(as.character(sas_log(env2$s, echo = FALSE)), lg)
+    expect_identical(sas_work(env2$s), r$work)
+  }
+  # 1. unresolved call, then %put
+  chk("data a; x = 1; run;\n%nosuchmacro\n%put after;")
+  # 2. compile-failing macro, then a call
+  chk("%macro bad;\n  %goto nowhere;\n%mend;\n%bad\n%put after;")
+  # 3. %SYSMACDELETE then an invocation of the deleted macro
+  chk(paste(
+    "%macro m; %put hi; %mend;",
+    "data a; x = 1; run;",
+    "%sysmacdelete m;",
+    "%m",
+    "%put after;",
+    sep = "\n"
+  ))
+  # a compile-failing macro called at the start of a line with more code
+  chk("%macro bad;\n  %goto nowhere;\n%mend;\n%bad %put after;")
+  # 4. %SYSMACDELETE on the line of a step: the line runs through the macro
+  #    processor again
+  chk("%macro m; %put hi; %mend;\ndata a; x = 1; run; %sysmacdelete m;")
+})
+
+test_that("an unresolved macro call does not hide a later syntax error", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  # the unresolved call is a property of the chunk's own text (its prov), not
+  # a session state: a later translation with a real syntax error still fails
+  expect_no_error(
+    suppressWarnings(sas_translate("data a; x = 1; run;\n%nosuchmacro\n%put after;"))
+  )
+  expect_error(sas_translate("data a; x = (1 + ; run;"))
+})
+
+
+test_that("a macro error while a chunk is built leaves the next translation unaffected", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  # a macro-time error in the middle of a chunk: the sink's unresolved mark
+  # goes with that sink, not the session
+  bad <- "%macro m;\n  %let x = %eval(1 +);\n%mend;\n%m"
+  try(suppressWarnings(sas_run(bad, on_error = "sas")), silent = TRUE)
+  # a later translation with a real syntax error still fails
+  expect_error(sas_translate("data a; x = (1 + ; run;"))
+  expect_no_error(suppressWarnings(sas_translate("data a; x = 1; run;")))
+})
+
+test_that("script_coverage_check() names a program line no script node covers", {
+  src <- c("data a; x = 1; run;", "%put hi;")
+  nodes <- list(list(type = "data", line = 1L, sas = "data a; x = 1; run;"))
+  gap <- script_coverage_check(src, nodes, c(1L, 2L))
+  expect_identical(gap$lines, 2L)
+  # every line covered by one node
+  nodes <- list(list(type = "deferred", line = 1L, sas = "data a; x = 1; run;\n%put hi;"))
+  expect_null(script_coverage_check(src, nodes, c(1L, 2L)))
+  # a comment line and a terminator line hold no code; a statement comment in
+  # front of code on the same line is no comment line
+  src2 <- c(
+    "data a;",
+    "/* comment",
+    "  more */",
+    "  x = 1;",
+    "run;",
+    "* c; data b; y = 2; run;"
+  )
+  nodes2 <- list(
+    list(type = "data", line = 1L, sas = "data a;"),
+    list(type = "data", line = 4L, sas = "  x = 1;"),
+    list(type = "data", line = 6L, sas = "* c; data b; y = 2; run;")
+  )
+  expect_null(script_coverage_check(src2, nodes2, 1:6))
+  # a whole-line node sharing its line with another node would run twice
+  nodes3 <- list(
+    list(type = "deferred", line = 1L, sas = "data a;"),
+    list(type = "data", line = 1L, sas = "data a;")
+  )
+  gap3 <- script_coverage_check("data a;", nodes3, 1L)
+  expect_identical(gap3$lines, 1L)
+})
+
+test_that("%nosuchmacro before a DATA step: a translation defers, the trace stays fail loud", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  prog <- "data a; x = 1; run;\n%nosuchmacro\ndata b; y = 2; run;"
+  r <- suppressWarnings(sas_run(prog, on_error = "sas"))
+  lg <- as.character(sas_log(r, echo = FALSE))
+  tr <- suppressWarnings(sas_translate(prog))
+  env <- new.env(parent = globalenv())
+  withr::with_options(
+    list(sasonr.on_error = "sas"),
+    suppressMessages(eval(parse(text = as.character(sas_script(tr))), env))
+  )
+  expect_identical(as.character(sas_log(env$s, echo = FALSE)), lg)
+  expect_identical(sas_work(env$s), r$work)
+  expect_error(suppressWarnings(sas_script(r)), class = "sasonr_unsupported")
+})
+
+test_that("%SYSMACDELETE on a line with two steps runs the line once", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  run_script <- function(sc) {
+    env <- new.env(parent = globalenv())
+    suppressMessages(eval(parse(text = as.character(sc)), env))
+    env
+  }
+  chk <- function(prog) {
+    r <- suppressWarnings(sas_run(prog, on_error = "sas"))
+    lg <- as.character(sas_log(r, echo = FALSE))
+    for (st in list(sas_script(r), sas_script(suppressWarnings(sas_translate(prog))))) {
+      env <- withr::with_options(list(sasonr.on_error = "sas"), run_script(st))
+      expect_identical(as.character(sas_log(env$s, echo = FALSE)), lg)
+      expect_identical(sas_work(env$s), r$work)
+    }
+  }
+  # two steps on the line of the %SYSMACDELETE: one deferred node for the line
+  chk("%macro m; %mend;\ndata a; x = 1; run; data b; y = 2; run; %sysmacdelete m;")
+  # a step a macro call generates and the %SYSMACDELETE on the call's line
+  chk("%macro m; data a; x = 1; run; %mend;\n%m; %sysmacdelete m;")
+})
+
+test_that("a macro error before a flush leaves no unresolved mark in the same session", {
+  withr::local_options(sasonr.step_notes = TRUE)
+  s <- sas_session()
+  on.exit(s$close(), add = TRUE)
+  # a macro-time error inside a chunk (the sink's mark goes with that sink)
+  bad <- "data a;\n  x = 1;\n  %let y = %eval(1 +);\nrun;"
+  try(suppressWarnings(sas_run(bad, session = s, on_error = "sas")), silent = TRUE)
+  # the same session: a program with a real syntax error still fails
+  expect_error(sas_run("data a; x = (1 + ; run;", session = s, on_error = "abort"))
+  # and a good program still runs
+  r <- suppressWarnings(sas_run("data a; x = 1; run;", session = s))
+  expect_true("a" %in% names(r$work))
+})
+
+test_that("script_coverage_check() reports a gap when the program cannot be lexed", {
+  local_mocked_bindings(sas_lex = function(...) stop("boom"))
+  gap <- script_coverage_check(
+    c("data a;"),
+    list(list(type = "data", line = 1L, sas = "data a;")),
+    1L
+  )
+  expect_identical(gap$lines, 1L)
+  expect_match(gap$why, "could not be lexed")
+})
+
+test_that("a macro error in the middle of a DATA step fails loud", {
+  # %DO %TO with an unresolved bound inside a macro: the step is not run and
+  # the run fails loud (the step stops with errors)
+  bad <- paste(
+    "%macro bad;",
+    "  data b;",
+    "    %do i = 1 %to &MAXID.;",
+    "      y = &i.;",
+    "      output;",
+    "    %end;",
+    "  run;",
+    "%mend;",
+    "%bad",
+    sep = "\n"
+  )
+  expect_error(
+    suppressWarnings(sas_run(bad, on_error = "sas")),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    suppressWarnings(sas_translate(bad)),
+    class = "sasonr_macro_eval_error"
+  )
+  # a macro error between steps (open code): the following DATA step runs in
+  # syntax-check mode; the data set is created with 0 observations
+  ok <- "data a; x = 1; run;\n%let y = %eval(1 +);\ndata c; z = 3; run;"
+  r <- suppressWarnings(sas_run(ok, on_error = "sas"))
+  expect_identical(sort(names(r$work)), c("a", "c"))
+  expect_identical(nrow(r$work$c), 0L)
+})
+
+test_that("a * comment statement is not scanned for macro triggers", {
+  # a macro call at the start of a star comment is not expanded
+  prog <- paste(
+    "%macro xptlike;",
+    "  %do i = 1 %to &nb.;",
+    "    %put ITER=&i;",
+    "  %end;",
+    "%mend;",
+    "*%xptlike;",
+    "data a;",
+    "  x = 42;",
+    "run;",
+    sep = "\n"
+  )
+  r <- suppressWarnings(sas_run(prog, on_error = "sas"))
+  expect_identical(r$work$a$x, 42)
+  # macro statements in a star comment are not executed
+  p2 <- paste("*%let x=1;", "%put X=[&x];", "data a; x = 1; run;", sep = "\n")
+  r2 <- suppressWarnings(sas_run(p2, on_error = "sas"))
+  lg <- paste(as.character(sas_log(r2, echo = FALSE)), collapse = "\n")
+  expect_match(lg, "X=[&x]", fixed = TRUE)
+  # boundaries unchanged: a %* comment, a /* */ comment and * as multiplication
+  p3 <- paste(
+    "%* %put NOPE;",
+    "data a; x = 2 * 3; /* %put NOPE; */ y = 1; run;",
+    sep = "\n"
+  )
+  r3 <- suppressWarnings(sas_run(p3, on_error = "sas"))
+  expect_identical(r3$work$a$x, 6)
+  expect_identical(r3$work$a$y, 1)
+  lg3 <- paste(as.character(sas_log(r3, echo = FALSE)), collapse = "\n")
+  expect_false(grepl("NOPE", lg3, fixed = TRUE))
+})
+
+test_that("a macro-time ERROR inside a DATA step fails loud and the step does not run", {
+  # %SYSEVALF with no expression, in the text of a DATA step: the step
+  # stops with errors (no data set is made); fail loud
+  prog <- "data x; s = \"%sysevalf(,boolean)\"; run;"
+  expect_error(
+    suppressWarnings(sas_run(prog, on_error = "sas")),
+    class = "sasonr_unsupported"
+  )
+})
+
+test_that("a macro error in a step does not leak into the next submission of the same session", {
+  s <- sas_session()
+  on.exit(s$close(), add = TRUE)
+  bad <- paste(
+    "data x;",
+    "  s = \"%sysevalf(,boolean)\";",
+    "run;",
+    sep = "\n"
+  )
+  expect_error(
+    suppressWarnings(sas_run(bad, session = s, on_error = "sas")),
+    class = "sasonr_unsupported"
+  )
+  # the same session: a good program runs normally (no macro_error mark left)
+  r <- suppressWarnings(sas_run("data y; z = 1; run;", session = s))
+  expect_true("y" %in% names(r$work))
+})
+
+test_that("CALL SYMPUT in a macro with a computed %GOTO fails loud", {
+  cg <- paste(
+    "%let where = done;",
+    "%macro cg;",
+    "  data _null_;",
+    "    call symput('cgvar1', 'a token');",
+    "  run;",
+    "  %if 1=0 %then %goto &where;",
+    "  %done:",
+    "  %put IN=[&cgvar1];",
+    "%mend;",
+    "%cg",
+    sep = "\n"
+  )
+  expect_error(
+    suppressWarnings(sas_run(cg, on_error = "sas")),
+    class = "sasonr_unsupported"
+  )
+  # a macro without a computed %GOTO keeps its SYMPUT variable global
+  plain <- paste(
+    "%macro plain;",
+    "  data _null_;",
+    "    call symput('plvar1', 'p token');",
+    "  run;",
+    "  %put IN2=[&plvar1];",
+    "%mend;",
+    "%plain",
+    "data _null_;",
+    '  put "OPEN2=[&plvar1]";',
+    "run;",
+    sep = "\n"
+  )
+  r <- suppressWarnings(sas_run(plain, on_error = "sas"))
+  lg <- paste(as.character(sas_log(r, echo = FALSE)), collapse = "\n")
+  expect_true(grepl("OPEN2=[p token]", lg, fixed = TRUE))
+})
+
+test_that("the NOT sign in a macro expression: the operator sign in a UTF-8 session, refused in a wlatin1 session", {
+  prog <- paste(
+    "%macro t1;",
+    "  %if 1 \u00ac= 2 %then %put Y; %else %put N;",
+    "%mend;",
+    "%t1",
+    sep = "\n"
+  )
+  r <- suppressWarnings(sas_run(prog, on_error = "sas"))
+  lg <- paste(as.character(sas_log(r, echo = FALSE)), collapse = "\n")
+  expect_true(grepl("Y", lg, fixed = TRUE))
+  # %SYSEVALF goes through mac_eval() too
+  r2 <- suppressWarnings(sas_run("%let x = %sysevalf(1 \u00ac= 2); %put x=[&x];", on_error = "sas"))
+  lg2 <- paste(as.character(sas_log(r2, echo = FALSE)), collapse = "\n")
+  expect_true(grepl("x=[1]", lg2, fixed = TRUE))
+  # a wlatin1 session refuses it
+  withr::local_options(sasonr.encoding = "wlatin1")
+  expect_error(
+    suppressWarnings(sas_run(prog, on_error = "sas")),
+    class = "sasonr_unsupported"
+  )
+  expect_error(
+    suppressWarnings(sas_run("%let x = %sysevalf(1 \u00ac= 2);", on_error = "sas")),
+    class = "sasonr_unsupported"
+  )
 })

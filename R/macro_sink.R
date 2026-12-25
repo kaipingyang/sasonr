@@ -32,7 +32,7 @@ str_sink <- function() {
   parts <- vector("list", 8L)
   n <- 0L
   s$compiler <- FALSE
-  s$add <- function(x, mapped = FALSE, cols = NULL) {
+  s$add <- function(x, mapped = FALSE, cols = NULL, moff = NULL) {
     n <<- n + 1L
     if (n > length(parts)) {
       length(parts) <<- 2L * length(parts)
@@ -99,6 +99,11 @@ sink_trim <- function(cp) {
 # macro-generated text inside a quoted string fails loud while its piece is
 # added (the piece is processed then).
 code_sink <- function(ses) {
+  # a new sink for a new submission: the macro-error state of the previous
+  # one cannot leak (rt$on_error sets ses$macro_error / ses$in_step while a
+  # step's text is built; cleared here as well as in flush_upto())
+  ses$in_step <- FALSE
+  ses$macro_error <- NULL
   s <- new.env(parent = emptyenv())
   s$compiler <- TRUE
 
@@ -114,6 +119,11 @@ code_sink <- function(ses) {
   pend_cid <- rep(NA_integer_, 16L)
   pend_name <- character(16L)
   pend_lead <- integer(16L)
+  # the macro place of each character: the reported
+  # column, the piece and the offset in the definition text
+  pend_mcol <- vector("list", 16L)
+  pend_mpiece <- vector("list", 16L)
+  pend_moff <- vector("list", 16L)
   n_pend <- 0L
 
   # The text not yet handed to the executor (`acc`) ----------------------------
@@ -137,8 +147,18 @@ code_sink <- function(ses) {
   md_cid <- rep(NA_integer_, 16L)
   md_off <- rep(NA_integer_, 16L)
   md_cols <- vector("list", 16L)
+  md_mcol <- vector("list", 16L)
+  md_mpiece <- vector("list", 16L)
+  md_moff <- vector("list", 16L)
   md_n <- 0L
-  md_rest <- list(call = integer(), off = integer(), col = integer())
+  md_rest <- list(
+    call = integer(),
+    off = integer(),
+    col = integer(),
+    mcol = integer(),
+    mpiece = integer(),
+    moff = integer()
+  )
   # `ctext`: the text of each call, line breaks as blanks (the new code points
   # of the calls in `ct_parts`, one flat list of pieces with their call ids in
   # `ct_ids`, until the next flush; each call's length in `ct_len`; both keyed
@@ -184,7 +204,7 @@ code_sink <- function(ses) {
   }
   # text added to `acc` and the source of its pieces (vectors, one element
   # per piece)
-  acc_push <- function(cp, len, cid, off, cols) {
+  acc_push <- function(cp, len, cid, off, cols, mcol, mpiece, moff) {
     acc_parts[[length(acc_parts) + 1L]] <<- cp
     acc_n <<- acc_n + length(cp)
     acc_nl <<- acc_nl + sum(cp == 10L)
@@ -195,11 +215,17 @@ code_sink <- function(ses) {
       length(md_cid) <<- m
       length(md_off) <<- m
       length(md_cols) <<- m
+      length(md_mcol) <<- m
+      length(md_mpiece) <<- m
+      length(md_moff) <<- m
     }
     md_len[k] <<- len
     md_cid[k] <<- cid
     md_off[k] <<- off
     md_cols[k] <<- cols
+    md_mcol[k] <<- mcol
+    md_mpiece[k] <<- mpiece
+    md_moff[k] <<- moff
     md_n <<- k[[length(k)]]
   }
   # the source of every character of `acc`
@@ -210,21 +236,32 @@ code_sink <- function(ses) {
     starts <- cumsum(c(1L, len))[m]
     call <- rep.int(md_cid[m], len)
     off <- rep.int(md_off[m] - starts + 1L, len) + seq_len(total)
-    cols <- md_cols[m]
-    has <- lengths(cols) == len
-    col <- if (all(has)) {
-      ints(cols)
-    } else if (!any(has)) {
-      rep.int(NA_integer_, total)
-    } else {
-      ints(lapply(m, function(p) if (has[[p]]) cols[[p]] else rep.int(NA_integer_, len[[p]])))
+    expandv <- function(lst) {
+      has <- lengths(lst) == len
+      if (all(has)) {
+        ints(lst)
+      } else if (!any(has)) {
+        rep.int(NA_integer_, total)
+      } else {
+        ints(lapply(m, function(p) if (has[[p]]) lst[[p]] else rep.int(NA_integer_, len[[p]])))
+      }
     }
+    col <- expandv(md_cols[m])
+    mcol <- expandv(md_mcol[m])
+    mpiece <- expandv(md_mpiece[m])
+    moff <- expandv(md_moff[m])
     md_cols[m] <<- list(NULL)
+    md_mcol[m] <<- list(NULL)
+    md_mpiece[m] <<- list(NULL)
+    md_moff[m] <<- list(NULL)
     md_n <<- 0L
     list(
       call = c(md_rest$call, call),
       off = c(md_rest$off, off),
-      col = c(md_rest$col, col)
+      col = c(md_rest$col, col),
+      mcol = c(md_rest$mcol, mcol),
+      mpiece = c(md_rest$mpiece, mpiece),
+      moff = c(md_rest$moff, moff)
     )
   }
   # the code points of the calls added since the last flush joined to their text
@@ -249,8 +286,34 @@ code_sink <- function(ses) {
     src <- md_expand()
     keep <- seq_len(min(p, length(src$call)))
     ctext_sync()
-    prov <- list(call = src$call[keep], off = src$off[keep], col = src$col[keep], ctext = ctext)
-    md_rest <<- list(call = src$call[-keep], off = src$off[-keep], col = src$col[-keep])
+    prov <- list(
+      call = src$call[keep],
+      off = src$off[keep],
+      col = src$col[keep],
+      ctext = ctext,
+      mcol = src$mcol[keep],
+      mpiece = src$mpiece[keep],
+      moff = src$moff[keep],
+      # an unresolved macro invocation in open code: this chunk's text
+      # (macro_stmt.R sets it on the sink while the chunk is built);
+      # script_defer_rest() reads it from the chunk's prov
+      unresolved = isTRUE(s$unresolved),
+      # a macro-time ERROR in the middle of this step (macro_sink.R,
+      # macro_stmt.R; mac_error_note() in log.R): the engine fails loud with
+      # the chunk
+      macro_error = isTRUE(s$macro_error) || isTRUE(ses$macro_error)
+    )
+    s$unresolved <- NULL
+    s$macro_error <- NULL
+    ses$macro_error <- NULL
+    md_rest <<- list(
+      call = src$call[-keep],
+      off = src$off[-keep],
+      col = src$col[-keep],
+      mcol = src$mcol[-keep],
+      mpiece = src$mpiece[-keep],
+      moff = src$moff[-keep]
+    )
     line <- acc_line
     acc_line <<- if (acc_n > 0L) line + nl_text else NA_integer_
     ses$exec_prov <- prov
@@ -260,6 +323,7 @@ code_sink <- function(ses) {
   }
   step_done <- function() {
     step <<- FALSE
+    ses$in_step <- FALSE
     ses$step_opts <- NULL
   }
   # a run of statement text
@@ -344,19 +408,26 @@ code_sink <- function(ses) {
       dd_run <<- FALSE
       dd_cont <<- TRUE
       step <<- TRUE
+      ses$in_step <- TRUE
       return(shift)
     } else if (any(first == datalines_stmt_words) && rest == "" && !sql) {
-      # data lines that a macro generates stop the DATA step and the macro with
-      # an ERROR; that error handling is not implemented
+      # data lines that a macro generates stop the DATA step and the macro:
+      # the ERROR, the step so far runs (its output data
+      # set has 0 observations), then the macro stops and syntax-check mode
+      # starts at the next step
       if (length(ses$frames) > 0L) {
-        abort_unsupported(
-          paste0(
-            "DATALINES or CARDS generated by the macro ",
-            toupper(ses$frames[[length(ses$frames)]]$name),
-            " (the ERROR that stops the DATA step and the macro)"
-          ),
-          stmt_line
-        )
+        nm <- toupper(ses$frames[[length(ses$frames)]]$name)
+        rt_diag()$on_macro_step_error(paste0(
+          "The macro ",
+          nm,
+          " generated CARDS (data lines) for the DATA step, which could cause incorrect results. ",
+          "The DATA step and the macro will stop executing."
+        ))
+        flush_upto(pos)
+        step_done()
+        rt_diag()$on_macro_step_syntax_check()
+        mac_error_note(paste0("The macro ", nm, " will stop executing."))
+        mac_jump("abort")
       }
       dl <<- TRUE
       dl4 <<- endsWith(first, "4")
@@ -386,6 +457,7 @@ code_sink <- function(ses) {
         return(pos)
       }
       step <<- TRUE
+      ses$in_step <- TRUE
       return(shift)
     } else if (sql) {
       flush_upto(pos)
@@ -448,6 +520,12 @@ code_sink <- function(ses) {
     pend_cp[idx] <<- list(NULL)
     cols <- pend_cols[idx]
     pend_cols[idx] <<- list(NULL)
+    mcol <- pend_mcol[idx]
+    pend_mcol[idx] <<- list(NULL)
+    mpiece <- pend_mpiece[idx]
+    pend_mpiece[idx] <<- list(NULL)
+    moff <- pend_moff[idx]
+    pend_moff[idx] <<- list(NULL)
     mapped <- pend_map[idx]
     if (n == 1L) {
       cps <- pieces[[1L]]
@@ -498,7 +576,7 @@ code_sink <- function(ses) {
         ct_len[[id]] <- off0 + length(cpt)
       }
     }
-    acc_push(acc, lens, cid, off, cols)
+    acc_push(acc, lens, cid, off, cols, mcol, mpiece, moff)
     if (dl) {
       return(invisible())
     }
@@ -677,7 +755,7 @@ code_sink <- function(ses) {
   # text (a macro body, a macro variable's value) is generated at the line of
   # the invocation, so its line breaks are blanks there and do not count as
   # program lines (statement lines, OPTIONS SOURCE / LINESIZE in the echo)
-  s$add <- function(text, mapped = FALSE, cols = NULL) {
+  s$add <- function(text, mapped = FALSE, cols = NULL, moff = NULL) {
     cp <- utf8ToInt(enc2utf8(text))
     if (!length(cp)) {
       return(invisible())
@@ -702,6 +780,9 @@ code_sink <- function(ses) {
       length(pend_cid) <<- m
       length(pend_name) <<- m
       length(pend_lead) <<- m
+      length(pend_mcol) <<- m
+      length(pend_mpiece) <<- m
+      length(pend_moff) <<- m
     }
     pend_cp[n] <<- list(cp)
     pend_map[[n]] <<- mapped
@@ -718,6 +799,23 @@ code_sink <- function(ses) {
       pend_depth[[n]] <<- 0L
       pend_cid[[n]] <<- NA_integer_
     }
+    # the macro place of each character (the definition offsets `moff` of a
+    # macro body): the reported column and piece of the current frame
+    mcol <- NULL
+    mpiece <- NULL
+    mo <- NULL
+    if (!is.null(moff) && length(moff) == length(cp) && depth > 0L) {
+      fr0 <- ses$frames[[depth]]
+      if (!is.null(fr0$mCol)) {
+        # (mPiece[NA] is NA: the piece follows the offset without ifelse())
+        mcol <- fr0$mCol[moff]
+        mpiece <- fr0$mPiece0 + fr0$mPiece[moff]
+        mo <- moff
+      }
+    }
+    pend_mcol[n] <<- list(mcol)
+    pend_mpiece[n] <<- list(mpiece)
+    pend_moff[n] <<- list(mo)
     n_pend <<- n
     # processed now: a semicolon (a statement may end), data lines, or a line
     # break of macro-generated text that may be inside a quoted string (it
@@ -768,7 +866,16 @@ code_sink <- function(ses) {
       acc_line <<- ses$line
     }
     cp <- utf8ToInt(text)
-    acc_push(cp, length(cp), NA_integer_, NA_integer_, list(NULL))
+    acc_push(
+      cp,
+      length(cp),
+      NA_integer_,
+      NA_integer_,
+      list(NULL),
+      list(NULL),
+      list(NULL),
+      list(NULL)
+    )
   }
   s$mprint_end <- function(depth) {
     drain()

@@ -274,10 +274,8 @@ test_that("character values sort as if padded with blanks", {
 })
 
 test_that("CALL SORTC orders values padded with blanks", {
-  expect_identical(
-    unlist(sas_rt_sort_values(list("a", "a\002", "b"))),
-    c("a\002", "a", "b")
-  )
+  s <- sas_call_sortc(a = "a", b = "a\002", c = "b")
+  expect_identical(c(s$a, s$b, s$c), c("a\002", "a", "b"))
 })
 
 test_that("special missing values never equal a number", {

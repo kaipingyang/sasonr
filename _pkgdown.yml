@@ -125,8 +125,8 @@ reference:
   - sas_script
   - sas_session
   - sas_session_accessors
-  - sas_symget
-  - sas_symget_num
+  - sas_macro_symget
+  - sas_macro_symget_num
   - sas_export_work
   - sasonr_strict
 - title: Steps and the SAS language
@@ -138,7 +138,7 @@ reference:
   - sas_proc_verbs
   - sas_data_output
   - sas_attrs
-  - sas_symputx
+  - sas_macro_symputx
 - subtitle: Arguments of the step verbs
   contents:
   - sas_dataset
