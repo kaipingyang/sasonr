@@ -247,7 +247,17 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
   fn <- if (is.name(f)) as.character(f) else ""
   if (fn %in% c("<-", "=") && length(e) == 3L) {
     lhs <- paste0(cg_flat(e[[2]]), " ", fn, " ")
-    return(cg_prefix(lhs, cg_format(e[[3]], col + nchar(lhs), tail, base)))
+    rhs <- cg_format(e[[3]], col + nchar(lhs), tail, base)
+    # Keep a generated assignment within the width even when its left side is
+    # long: air alone leaves an assignment whose first RHS token is a long
+    # name at 81 columns.
+    if (col + nchar(lhs) + nchar(rhs[1L]) > cg_state$width) {
+      return(c(
+        sub(" +$", "", lhs),
+        paste0("  ", cg_format(e[[3]], base + 2L, tail, base + 2L))
+      ))
+    }
+    return(cg_prefix(lhs, rhs))
   }
   if (fn == "{") {
     stmts <- as.list(e)[-1]
@@ -401,6 +411,29 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
     pre <- if (nzchar(nm[k])) paste0(cg_name(nm[k]), " = ") else ""
     lines <- if (identical(args[[k]], quote(expr = ))) {
       sub(" $", "", pre)
+    } else if (nzchar(pre)) {
+      rhs <- cg_format(
+        args[[k]],
+        base + 2L + nchar(pre),
+        if (k < length(args)) 1L else 0L,
+        base + 2L
+      )
+      if (base + 2L + nchar(pre) + nchar(rhs[1L]) > cg_state$width) {
+        c(
+          sub(" +$", "", pre),
+          paste0(
+            "  ",
+            cg_format(
+              args[[k]],
+              base + 4L,
+              if (k < length(args)) 1L else 0L,
+              base + 4L
+            )
+          )
+        )
+      } else {
+        cg_prefix(pre, rhs)
+      }
     } else {
       cg_prefix(
         pre,

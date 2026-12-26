@@ -1690,6 +1690,13 @@ script_node <- function(nd, mode, log = "sas") {
     if (!identical(log, "none") && nzchar(stext)) {
       args$.sas_src <- script_src_lang(lines, stext, nd)
     }
+    if (!nzchar(stext)) {
+      # trace lines (MPRINT/MLOGIC/SYMBOLGEN and the %PUT lines of a macro
+      # invocation) are already rendered by the macro processor; resolving
+      # their &name again would report the macro's local parameters as
+      # unresolved in the translated script
+      args$resolve <- FALSE
+    }
     lang <- rlang::call2("sas_macro_put", !!!args)
     text <- script_text(lang)
     return(new_script_node(
@@ -3210,10 +3217,13 @@ script_src_line <- function(x) if (is.null(x)) 1L else script_src_checked(x)$lin
 
 #' @rdname sas_step_verbs
 #' @export
-sas_macro_put <- function(session, text, line = 1L, .sas_src = NULL) {
+sas_macro_put <- function(session, text, line = 1L, .sas_src = NULL, resolve = TRUE) {
   check_session(session)
   if (!is.character(text)) {
     rlang::abort("`text` must be a character vector.", class = "sasonr_error")
+  }
+  if (!is.logical(resolve) || length(resolve) != 1L || is.na(resolve)) {
+    rlang::abort("`resolve` must be TRUE or FALSE.", class = "sasonr_error")
   }
   if (!is.null(.sas_src)) {
     line <- script_src_line(.sas_src)
@@ -3230,38 +3240,40 @@ sas_macro_put <- function(session, text, line = 1L, .sas_src = NULL) {
       log_source_skip(eng, seq_len(line - 1L))
     }
   }
-  # a %PUT written by open code may still hold a run-time macro reference
-  # (INTO:, CALL SYMPUT): resolve the names the session has now; an unknown
-  # name stays as written
-  m <- gregexpr("&([A-Za-z_][A-Za-z0-9_]*)", text, perl = TRUE)
-  unresolved <- new.env(parent = emptyenv())
-  for (i in seq_along(text)) {
-    hit <- regmatches(text, m)
-    if (length(hit[[i]])) {
-      vals <- vapply(
-        hit[[i]],
-        function(tok) {
-          nm <- tolower(substr(tok, 2L, nchar(tok)))
-          v <- mv_get(session$macro, nm)
-          if (is.null(v)) {
-            assign(nm, TRUE, envir = unresolved)
-            tok
-          } else {
-            as.character(v)
-          }
-        },
-        ""
-      )
-      regmatches(text[i], m[i]) <- list(vals)
+  if (isTRUE(resolve)) {
+    # a %PUT written by open code may still hold a run-time macro reference
+    # (INTO:, CALL SYMPUT): resolve the names the session has now; an unknown
+    # name stays as written
+    m <- gregexpr("&([A-Za-z_][A-Za-z0-9_]*)", text, perl = TRUE)
+    unresolved <- new.env(parent = emptyenv())
+    for (i in seq_along(text)) {
+      hit <- regmatches(text, m)
+      if (length(hit[[i]])) {
+        vals <- vapply(
+          hit[[i]],
+          function(tok) {
+            nm <- tolower(substr(tok, 2L, nchar(tok)))
+            v <- mv_get(session$macro, nm)
+            if (is.null(v)) {
+              assign(nm, TRUE, envir = unresolved)
+              tok
+            } else {
+              as.character(v)
+            }
+          },
+          ""
+        )
+        regmatches(text[i], m[i]) <- list(vals)
+      }
     }
-  }
-  for (nm in ls(unresolved)) {
-    log_emit(
-      eng,
-      "warning",
-      text = paste0("WARNING: Apparent symbolic reference ", toupper(nm), " not resolved."),
-      src = line
-    )
+    for (nm in ls(unresolved)) {
+      log_emit(
+        eng,
+        "warning",
+        text = paste0("WARNING: Apparent symbolic reference ", toupper(nm), " not resolved."),
+        src = line
+      )
+    }
   }
   text <- sub("[[:space:]]+$", "", text)
   # the lines as given, in one event (as the run wrote them, log_bind_callbacks())

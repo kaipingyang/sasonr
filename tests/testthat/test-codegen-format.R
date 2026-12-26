@@ -114,6 +114,18 @@ test_that("the backend object carries the line width and dispatches the layout (
   expect_s3_class(cg_backend(), c("cg_backend_air", "cg_backend"))
 })
 
+test_that("long named arguments and assignments keep the 80-column width", {
+  e <- quote(
+    dplyr::mutate(
+      .if_not_sasin_s1_list_anemia_a_11 = .if_not_sasin_s1_list_anemia_a_10 &
+        .if_not_sasin_s1_list_anemia_a_9
+    )
+  )
+  txt <- cg_format(cg_normalize(e))
+  expect_true(all(nchar(txt) <= 80L))
+  expect_identical(rlang::parse_exprs(paste(txt, collapse = "\n"))[[1]], cg_normalize(e))
+})
+
 # fmt: skip
 fmt_cases_more <- function() {
   list(

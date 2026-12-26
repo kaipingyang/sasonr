@@ -34,7 +34,7 @@ sas_macro_let(session, ...)
 
 sas_step_error(session, outputs = character(), .sas_src)
 
-sas_macro_put(session, text, line = 1L, .sas_src = NULL)
+sas_macro_put(session, text, line = 1L, .sas_src = NULL, resolve = TRUE)
 
 sas_macro_symexist(session, name)
 
@@ -110,6 +110,9 @@ messages without places, never a re-run from \code{.sas_src}.}
 \item{text}{The lines a macro invocation wrote with \%PUT.}
 
 \item{line}{The program line of the macro invocation.}
+
+\item{resolve}{Whether to resolve run-time macro references in \code{text};
+macro trace lines are already rendered and pass \code{FALSE}.}
 }
 \value{
 The session, invisibly.

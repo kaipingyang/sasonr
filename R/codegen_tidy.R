@@ -91,6 +91,188 @@ missing_lang <- function(code) if (code == ".") NA_real_ else rlang::call2("sas_
 
 gen_lang <- function(e, cx) ast_fold(e, function(x) gen_lang_step(x, cx))
 
+# R's parser keeps a context stack of about 50 nested brackets.  A generated
+# arithmetic tree deeper than this is evaluated in temporary columns instead;
+# the columns start with a dot, so they are helper columns and never enter the
+# output or the PDV-visible variable list.
+deep_arith_limit <- 40L
+deep_arith_parser_limit <- 45L
+
+deep_arith_call <- function(e) {
+  is.call(e) &&
+    is.symbol(e[[1L]]) &&
+    as.character(e[[1L]]) %in%
+      c("sas_add", "sas_sub", "sas_mul", "sas_div", "sas_pow", "sas_rt_arith")
+}
+
+# TRUE when an AST contains an arithmetic chain deeper than the limit.  The
+# fast IF/SELECT chain generator has no branch guard for its value
+# temporaries; a deep chain goes through the guarded statement path instead.
+deep_arith_ast <- function(e) {
+  if (is.null(e) || !is.list(e) || is.null(e$node)) {
+    return(FALSE)
+  }
+  stack <- vector("list", 64L)
+  depth <- integer(64L)
+  stack[[1L]] <- e
+  top <- 1L
+  while (top > 0L) {
+    node <- stack[[top]]
+    d <- depth[top]
+    stack[top] <- list(NULL)
+    top <- top - 1L
+    if (identical(node$node, "binary") && node$op %in% c("+", "-", "*", "/", "**")) {
+      d <- d + 1L
+      if (d > deep_arith_limit) {
+        return(TRUE)
+      }
+    }
+    ch <- expr_children(node)
+    if (length(ch)) {
+      k <- length(ch)
+      if (top + k > length(stack)) {
+        n <- max(2L * length(stack), top + k)
+        length(stack) <- n
+        length(depth) <- n
+      }
+      stack[top + seq_len(k)] <- rev(ch)
+      depth[top + seq_len(k)] <- rep.int(d, k)
+      top <- top + k
+    }
+  }
+  FALSE
+}
+
+# Bottom-up, by the height from the leaves: a 200-term chain becomes a few
+# temporary columns, not one column per arithmetic node.  The walk uses an
+# explicit stack (post-order) so a long expression does not recurse once per
+# level; children are visited left to right, preserving evaluation order.
+deep_arith_split <- function(e, cx, guard = NULL) {
+  if (!is.call(e)) {
+    return(e)
+  }
+  stack <- vector("list", 64L)
+  vals <- vector("list", 64L)
+  top <- 1L
+  vtop <- 0L
+  stack[[1L]] <- list(
+    e = e,
+    args = NULL,
+    i = 0L,
+    vals = NULL,
+    hs = NULL,
+    stage = 0L
+  )
+  push_val <- function(v) {
+    if (vtop == length(vals)) {
+      length(vals) <- 2L * length(vals)
+    }
+    vtop <<- vtop + 1L
+    vals[[vtop]] <<- v
+  }
+  push_stack <- function(fr) {
+    if (top == length(stack)) {
+      length(stack) <- 2L * length(stack)
+    }
+    top <<- top + 1L
+    stack[[top]] <<- fr
+  }
+  while (top > 0L) {
+    fr <- stack[[top]]
+    if (fr$stage == 0L) {
+      if (!is.call(fr$e)) {
+        push_val(list(v = fr$e, h = 0L))
+        stack[top] <- list(NULL)
+        top <- top - 1L
+        next
+      }
+      fr$args <- as.list(fr$e)
+      if (!length(fr$args)) {
+        push_val(list(v = fr$e, h = 0L))
+        stack[top] <- list(NULL)
+        top <- top - 1L
+        next
+      }
+      fr$vals <- vector("list", length(fr$args))
+      names(fr$vals) <- names(fr$args)
+      fr$hs <- integer(length(fr$args))
+      fr$stage <- 1L
+      fr$i <- 1L
+      stack[[top]] <- fr
+      push_stack(list(e = fr$args[[1L]], stage = 0L))
+      next
+    }
+    r <- vals[[vtop]]
+    vals[vtop] <- list(NULL)
+    vtop <- vtop - 1L
+    fr$vals[fr$i] <- list(r$v)
+    fr$hs[[fr$i]] <- r$h
+    if (fr$i < length(fr$args)) {
+      fr$i <- fr$i + 1L
+      stack[[top]] <- fr
+      push_stack(list(e = fr$args[[fr$i]], stage = 0L))
+      next
+    }
+    e2 <- as.call(fr$vals)
+    h <- max(fr$hs, 0L)
+    if (deep_arith_call(e2)) {
+      h <- h + 1L
+      if (h >= deep_arith_limit) {
+        cx$n_tmp <- cx$n_tmp + 1L
+        tmp <- paste0(".t", cx$n_tmp)
+        val <- if (is.null(guard)) e2 else guarded_value(guard, cx, function() e2)
+        add_stage(cx, "mutate", stats::setNames(list(val), tmp))
+        e2 <- rlang::sym(tmp)
+        h <- 0L
+      }
+    }
+    stack[top] <- list(NULL)
+    top <- top - 1L
+    push_val(list(v = e2, h = h))
+  }
+  vals[[vtop]]$v
+}
+
+# The call depth of generated R code (for a guard after the arithmetic split:
+# deep nesting through function calls is not fixed by intermediate columns).
+deep_lang_depth <- function(e) {
+  if (!is.call(e)) {
+    return(0L)
+  }
+  stack <- list(list(e = e, d = 1L))
+  top <- 1L
+  maxd <- 0L
+  while (top > 0L) {
+    x <- stack[[top]]
+    stack[top] <- list(NULL)
+    top <- top - 1L
+    if (x$d > maxd) {
+      maxd <- x$d
+    }
+    if (!is.call(x$e)) {
+      next
+    }
+    ch <- as.list(x$e)
+    k <- length(ch)
+    if (k) {
+      stack[top + seq_len(k)] <- lapply(ch, function(y) list(e = y, d = x$d + 1L))
+      top <- top + k
+    }
+  }
+  maxd
+}
+
+deep_arith_final <- function(e, cx, guard, line) {
+  val <- deep_arith_split(e, cx, guard)
+  if (deep_lang_depth(val) > deep_arith_parser_limit) {
+    abort_unsupported(
+      "the generated expression is nested deeper than R's parser limit",
+      line
+    )
+  }
+  val
+}
+
 # One node of gen_lang() (ast_fold()): unary, binary and comparison operators
 # open their operands; other nodes generate their parts with gen_lang().
 gen_lang_step <- function(e, cx) {
@@ -2579,7 +2761,7 @@ gen_vec_stmt <- function(s, guard, cx) {
           cx,
           "mutate",
           guarded_assign_item(v, guard, cx, function() {
-            coerce_var_lang(gen_lang(s$value, cx), v, cx)
+            coerce_var_lang(deep_arith_final(gen_lang(s$value, cx), cx, guard, s$line), v, cx)
           })
         )
       }
@@ -2818,11 +3000,16 @@ gen_vec_if <- function(s, guard, cx) {
     !is.null(ch) &&
       length(targets) == 1 &&
       !stmt_has_lag(s) &&
-      is.null(an$sum_plan[[targets]]$reset_stmt)
+      is.null(an$sum_plan[[targets]]$reset_stmt) &&
+      !any(vapply(
+        c(ch$vals, if (!is.null(ch$default)) list(ch$default)),
+        function(a) deep_arith_ast(a$value),
+        NA
+      ))
   ) {
     v <- targets
     item <- masked_chain_item(v, ch$conds, ch$vals, ch$default, guard, cx, function(a) {
-      coerce_var_lang(gen_lang(a$value, cx), v, cx)
+      coerce_var_lang(deep_arith_final(gen_lang(a$value, cx), cx, guard, s$line), v, cx)
     })
     if (!is.null(item)) {
       add_stage(cx, "mutate", item)
@@ -2837,11 +3024,13 @@ gen_vec_if <- function(s, guard, cx) {
       rlang::call2("sas_true", gen_lang(sc_cond(ch$conds[[k]]), cx))
     })
     cx$inexact <- TRUE
-    vals <- lapply(ch$vals, function(a) coerce_var_lang(gen_lang(a$value, cx), v, cx))
+    vals <- lapply(ch$vals, function(a) {
+      coerce_var_lang(deep_arith_final(gen_lang(a$value, cx), cx, guard, s$line), v, cx)
+    })
     default <- if (is.null(ch$default)) {
       NULL
     } else {
-      coerce_var_lang(gen_lang(ch$default$value, cx), v, cx)
+      coerce_var_lang(deep_arith_final(gen_lang(ch$default$value, cx), cx, guard, s$line), v, cx)
     }
     add_stage(cx, "mutate", chain_all_item(v, conds, vals, default, guard, cx))
     return(invisible())
@@ -3174,7 +3363,9 @@ gen_vec_select <- function(s, guard, cx) {
         s$otherwise,
         guard,
         cx,
-        function(a) coerce_var_lang(gen_lang(a$value, cx), v, cx),
+        function(a) {
+          coerce_var_lang(deep_arith_final(gen_lang(a$value, cx), cx, guard, s$line), v, cx)
+        },
         select = TRUE,
         sel_form = if (!is.null(sel)) list(sel = sel, cache = wc)
       )
@@ -3184,8 +3375,14 @@ gen_vec_select <- function(s, guard, cx) {
       }
     }
     conds <- lapply(s$whens, when_cond_lang, sel = sel, cx = cx)
-    vals <- lapply(s$whens, function(w) coerce_var_lang(gen_lang(w$body$value, cx), v, cx))
-    default <- coerce_var_lang(gen_lang(s$otherwise$value, cx), v, cx)
+    vals <- lapply(s$whens, function(w) {
+      coerce_var_lang(deep_arith_final(gen_lang(w$body$value, cx), cx, guard, s$line), v, cx)
+    })
+    default <- coerce_var_lang(
+      deep_arith_final(gen_lang(s$otherwise$value, cx), cx, guard, s$line),
+      v,
+      cx
+    )
     add_stage(cx, "mutate", chain_all_item(v, conds, vals, default, guard, cx, select = TRUE))
     return(invisible())
   }

@@ -432,7 +432,7 @@ test_that("the translated code of a PROC TABULATE step reads and computes; the s
   # the WARNING is written when the step runs, before its NOTEs (also without NOTES)
   expect_match(
     sasonr:::step_lay_out(tr)$code,
-    "\\.log <- c\\(\\s*\\.log,\\s*c\\(\\s*msg = \"WARNING: A class variable is crossed with itself"
+    "\\.log <- c\\(\\s*\\.log,\\s*c\\(\\s*msg\\s*=\\s*\"WARNING: A class variable is crossed with itself"
   )
   expect_length(tr$compile_notes, 0L)
 })

@@ -1,5 +1,28 @@
 # sasonr (development version)
 
+### Macro trace lines do not re-resolve local parameters
+
+* `sas_macro_put()` takes `resolve`; the translated script passes `FALSE` for
+  MPRINT/MLOGIC/SYMBOLGEN and macro-generated `%PUT` trace lines, which are
+  already rendered. A nested macro's local parameter no longer emits a
+  spurious `Apparent symbolic reference ... not resolved` warning under
+  SYMBOLGEN.
+
+### Deep arithmetic uses temporary columns
+
+* Generated arithmetic deeper than 40 nested arithmetic calls is split into
+  dot-prefixed temporary columns (`.t1`, `.t2`, ...); shallow expressions stay
+  inline. The temporary columns are helper columns: they do not enter the
+  output data set or the PDV-visible variable list. The split keeps the
+  arithmetic helper calls and their `.at` places.
+
+### Generated code stays within 80 columns
+
+* `cg_format()` now breaks a long named argument or assignment after its `=`
+  when the first line would exceed the 80-column width; the adlb script's
+  widest generated line falls from 81 to 80 columns. No per-program special
+  case is used.
+
 ### Macro functions reuse the DATA step functions
 
 * `%UPCASE`/`%LOWCASE` (and their Q forms), `%INDEX` and `%SCAN` now call
