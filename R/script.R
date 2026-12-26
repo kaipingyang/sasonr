@@ -3241,32 +3241,16 @@ sas_macro_put <- function(session, text, line = 1L, .sas_src = NULL, resolve = T
     }
   }
   if (isTRUE(resolve)) {
-    # a %PUT written by open code may still hold a run-time macro reference
-    # (INTO:, CALL SYMPUT): resolve the names the session has now; an unknown
-    # name stays as written
-    m <- gregexpr("&([A-Za-z_][A-Za-z0-9_]*)", text, perl = TRUE)
-    unresolved <- new.env(parent = emptyenv())
-    for (i in seq_along(text)) {
-      hit <- regmatches(text, m)
-      if (length(hit[[i]])) {
-        vals <- vapply(
-          hit[[i]],
-          function(tok) {
-            nm <- tolower(substr(tok, 2L, nchar(tok)))
-            v <- mv_get(session$macro, nm)
-            if (is.null(v)) {
-              assign(nm, TRUE, envir = unresolved)
-              tok
-            } else {
-              as.character(v)
-            }
-          },
-          ""
-        )
-        regmatches(text[i], m[i]) <- list(vals)
-      }
-    }
-    for (nm in ls(unresolved)) {
+    # a %PUT written by open code may still hold run-time macro references
+    # (INTO:, CALL SYMPUT): use the macro processor's resolver, so &&, &x.
+    # delimiters and % calls have the same meaning as in a SAS %PUT
+    old_line <- session$macro$line
+    session$macro$line <- line
+    on.exit(session$macro$line <- old_line, add = TRUE)
+    text <- mp_resolve(text, session$macro, mode = "macro")
+    # the resolver leaves an unresolved name as &name; report it like a %PUT
+    hit <- regmatches(text, gregexpr("&([A-Za-z_][A-Za-z0-9_]*)", text, perl = TRUE))
+    for (nm in unique(tolower(sub("^&", "", unlist(hit, use.names = FALSE))))) {
       log_emit(
         eng,
         "warning",

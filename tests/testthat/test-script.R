@@ -1910,6 +1910,15 @@ test_that("sas_macro_put() resolves macro references known at run time", {
   expect_true(i < j)
 })
 
+test_that("sas_macro_put() uses the macro resolver for &&, delimiters and % calls", {
+  s <- sas_session()
+  on.exit(sas_session_close(s), add = TRUE)
+  sas_macro_let(s, var1 = "OK", i = "1", x = "b")
+  sas_macro_put(s, "A=&&var&i B=&x.suffix C=%upcase(&x)")
+  lg <- as.character(sas_log(s))
+  expect_true(any(grepl("A=OK B=bsuffix C=B", lg, fixed = TRUE)))
+})
+
 test_that("open-code %let, %if %symexist and %put become visible script nodes", {
   prog <- paste(
     "%let x = 4;",
