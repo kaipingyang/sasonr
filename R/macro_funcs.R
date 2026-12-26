@@ -409,12 +409,23 @@ mac_sysfunc_member <- function(handle, line, ses) {
   nm
 }
 
-mac_sysfunc_work_data <- function(nm, line) {
+mac_sysfunc_member_info <- function(nm, line, ses) {
   s <- sas_rt_active()
-  if (is.null(s) || is.null(s$work) || !exists(nm, envir = s$work, inherits = FALSE)) {
-    return(NULL)
+  if (is.null(s) || is.null(s$work)) {
+    abort_runtime("%SYSFUNC data set function: no active session", line)
   }
-  get(nm, envir = s$work, inherits = FALSE)
+  if (!grepl(".", nm, fixed = TRUE)) {
+    if (!exists(nm, envir = s$work, inherits = FALSE)) {
+      abort_runtime("%SYSFUNC data set function: the member is not in WORK", line)
+    }
+    d <- get(nm, envir = s$work, inherits = FALSE)
+    return(list(vars = names(d), nobs = nrow(d)))
+  }
+  info <- if (is.function(ses$on_ds_meta)) ses$on_ds_meta(nm, line) else NULL
+  if (is.null(info)) {
+    abort_runtime("%SYSFUNC data set function: the member header cannot be read", line)
+  }
+  info
 }
 
 mac_sysfunc_open <- function(name, line, ses) {
@@ -422,11 +433,16 @@ mac_sysfunc_open <- function(name, line, ses) {
     abort_runtime("%SYSFUNC(OPEN) needs the steps before it to have run", line)
   }
   nm <- tolower(strip_both(name[1]))
+  s <- sas_rt_active()
   if (startsWith(nm, "work.")) {
     nm <- substring(nm, 6L)
-  }
-  if (!exists(nm, envir = sas_rt_active()$work, inherits = FALSE)) {
-    return(0L)
+    if (!exists(nm, envir = s$work, inherits = FALSE)) {
+      return(0L)
+    }
+  } else if (!exists(nm, envir = s$work, inherits = FALSE)) {
+    if (!is.function(ses$on_ds_meta) || is.null(ses$on_ds_meta(nm, line))) {
+      return(0L)
+    }
   }
   h <- mac_sysfunc_handles(ses)
   k <- 1L
@@ -439,26 +455,20 @@ mac_sysfunc_open <- function(name, line, ses) {
 
 mac_sysfunc_attrn <- function(handle, attr, line, ses) {
   nm <- mac_sysfunc_member(handle, line, ses)
-  d <- mac_sysfunc_work_data(nm, line)
-  if (is.null(d)) {
-    abort_runtime("%SYSFUNC(ATTRN): the data set is not in WORK", line)
-  }
+  info <- mac_sysfunc_member_info(nm, line, ses)
   a <- toupper(strip_both(attr[1]))
   switch(
     a,
-    NOBS = nrow(d),
-    NVARS = ncol(d),
+    NOBS = info$nobs,
+    NVARS = length(info$vars),
     abort_unsupported(paste0("%SYSFUNC(ATTRN(", a, "))"), line)
   )
 }
 
 mac_sysfunc_varnum <- function(handle, var, line, ses) {
   nm <- mac_sysfunc_member(handle, line, ses)
-  d <- mac_sysfunc_work_data(nm, line)
-  if (is.null(d)) {
-    abort_runtime("%SYSFUNC(VARNUM): the data set is not in WORK", line)
-  }
-  k <- match(tolower(strip_both(var[1])), tolower(names(d)))
+  info <- mac_sysfunc_member_info(nm, line, ses)
+  k <- match(tolower(strip_both(var[1])), tolower(info$vars))
   if (is.na(k)) 0L else as.integer(k)
 }
 

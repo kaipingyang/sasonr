@@ -128,6 +128,26 @@ test_that("%SYSFUNC supports a small function set and formats", {
   expect_error(sas_run("%put %sysfunc(rand(uniform));"), class = "sasonr_unsupported")
 })
 
+test_that("%SYSFUNC OPEN on a libref reads only the header, not rows", {
+  s <- sas_session()
+  on.exit(sas_session_close(s), add = TRUE)
+  old <- sas_rt_active(s)
+  on.exit(sas_rt_active(old), add = TRUE)
+  s$libs[["rr"]] <- list(engine = "V9", path = ".")
+  ses <- s$macro
+  ses$executes <- TRUE
+  ses$on_ds_meta <- function(key, line = NULL) list(vars = c("x", "y"), nobs = 4096)
+  testthat::local_mocked_bindings(
+    lib_load = function(...) stop("rows read")
+  )
+  h <- sasonr:::mac_sysfunc_open("rr.a", 1L, ses)
+  expect_identical(h, 1L)
+  expect_identical(sasonr:::mac_sysfunc_attrn(h, "NOBS", 1L, ses), 4096)
+  expect_identical(sasonr:::mac_sysfunc_attrn(h, "NVARS", 1L, ses), 2L)
+  expect_identical(sasonr:::mac_sysfunc_varnum(h, "y", 1L, ses), 2L)
+  expect_identical(sasonr:::mac_sysfunc_close(h, 1L, ses), 0L)
+})
+
 test_that("%LET writes to the nearest table that has the variable; %LOCAL shadows", {
   code <- "
 %let x = global;

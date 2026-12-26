@@ -795,6 +795,32 @@ lib_header_meta <- function(session, key, line = NULL) {
   got$meta
 }
 
+# The metadata (variable names and observation count) of a library member
+# without loading its rows: the macro layer gets this through the session's
+# `on_ds_meta` callback, not by calling the library engine directly.
+lib_member_info <- function(session, key, line = NULL) {
+  ref <- lib_key_ref(key)
+  mem <- lib_key_mem(key)
+  lib <- session$libs[[ref]]
+  if (is.null(lib) || identical(lib$engine, "XPORT")) {
+    return(NULL)
+  }
+  meta <- lib_header_meta(session, key, line)
+  if (is.null(meta)) {
+    return(NULL)
+  }
+  f <- lib_member_file(lib, mem)
+  h <- sas7bdat_header(f)
+  sc <- sas7bdat_scan(f, length(meta$vars))
+  rs <- sc$rowsize
+  if (is.null(rs)) {
+    return(NULL)
+  }
+  le <- function(o, n) sum(as.numeric(rs[o + seq_len(n)]) * 256^(seq_len(n) - 1L))
+  isz <- if (isTRUE(h$u64)) 8L else 4L
+  list(vars = meta$vars, nobs = le(if (isTRUE(h$u64)) 48L else 24L, isz))
+}
+
 # A character column read from a file (no value longer than `len`) as WORK
 # keeps it: a missing value blank, every value padded to `len`; each
 # distinct ASCII value is padded once.

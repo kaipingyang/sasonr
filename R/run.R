@@ -621,6 +621,8 @@ new_engine <- function(session, level, execute) {
   ses$on_global_write <- function(name) script_macro_write(eng, ses, name)
   # whether the steps run (%SYSFUNC(EXIST) reads WORK)
   ses$executes <- execute
+  # metadata for %SYSFUNC(OPEN/ATTRN/VARNUM) on a libref member (no rows)
+  ses$on_ds_meta <- function(key, line = NULL) lib_member_info(eng$session, key, line)
   # sas_translate(): the macro variables known only at run time (mv_rt_read())
   ses$rt_vars <- if (!execute) character()
   ses$rt_prefixes <- character()
