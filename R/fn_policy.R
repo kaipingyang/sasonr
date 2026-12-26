@@ -1168,7 +1168,7 @@ fcall_args <- function(.name, .f, args, .at, .exact, invoke) {
   approx <- NULL
   if (!is.null(dom)) {
     if (any(dom == "exc")) {
-      sas_step_exception(.at)
+      fn_step_exception(.at)
     }
     ap <- dom == "?"
     if (any(ap)) {
@@ -1577,7 +1577,7 @@ fn_layer_unwrap <- function(name, f, args) {
   if (!identical(attr(f, "sasonr_fn", exact = TRUE), name) || identical(.fn_state$fn_layer, TRUE)) {
     return(NULL)
   }
-  fn_layer_check(name, args, !is.null(.active$session), fn_layer_info[[name]]$chr)
+  fn_layer_check(name, args, fn_in_session(), fn_layer_info[[name]]$chr)
   fn_layer_impl[[name]]
 }
 
@@ -1607,7 +1607,7 @@ fn_layer_registry <- function(name, in_sub) {
     return(invisible())
   }
   if (in_sub && isFALSE(getOption("sasonr.strict", TRUE))) {
-    s <- .active$session
+    s <- fn_cfg()
     if (isTRUE(s$busy) && paste("function", toupper(name)) %in% s$rt$approx) {
       return(invisible())
     }

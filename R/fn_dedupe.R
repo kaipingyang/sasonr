@@ -240,9 +240,8 @@ fn_dd_cfg <- list2env(
 # TRUE when a call may be evaluated on its distinct rows: strict mode, not a
 # call that an implementation makes, not inside a distinct-row evaluation.
 fn_dd_free <- function() {
-  act <- .active
   !identical(.fn_state$fn_layer, TRUE) &&
-    is.null(act$fn_dd) &&
+    is.null(.fn_state$fn_dd) &&
     !isFALSE(getOption("sasonr.strict", TRUE))
 }
 
@@ -378,13 +377,9 @@ fn_dd_key <- function(x) {
 # signalled no condition and left the run-time and compile-time states as it
 # found them; else NULL, with the states restored.
 fn_dd_quiet <- function(f) {
-  act <- .active
-  rt <- act$rt
-  ct <- act$ct
-  s_rt <- fn_dd_state(rt)
-  s_ct <- fn_dd_state(ct)
-  act$fn_dd <- TRUE
-  on.exit(act$fn_dd <- NULL)
+  mark <- fn_sink_mark()
+  .fn_state$fn_dd <- TRUE
+  on.exit(.fn_state$fn_dd <- NULL)
   quiet <- TRUE
   v <- withRestarts(
     withCallingHandlers(
@@ -398,11 +393,10 @@ fn_dd_quiet <- function(f) {
       NULL
     }
   )
-  if (quiet && identical(fn_dd_state(rt), s_rt) && identical(fn_dd_state(ct), s_ct)) {
+  if (quiet && identical(fn_sink_mark(), mark)) {
     return(list(v))
   }
-  fn_dd_restore(rt, s_rt)
-  fn_dd_restore(ct, s_ct)
+  fn_sink_rewind(mark)
   NULL
 }
 

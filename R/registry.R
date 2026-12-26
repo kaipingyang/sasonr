@@ -132,7 +132,7 @@ precision_levels <- c("E0", "E1", "E2", "E3")
 # The accepted level: options(sasonr.precision), "E0" by default.  Inside a
 # submission the level read when the submission started (precision_option()).
 precision_level <- function() {
-  s <- .active$session
+  s <- fn_cfg()
   if (!is.null(s) && isTRUE(s$busy) && !is.null(s$rt$precision)) {
     return(s$rt$precision)
   }
@@ -403,7 +403,7 @@ strict_gate <- function(what, line = NULL, feature = what, fields = list()) {
     )
   }
   msg <- paste0("sasonr: ", what, if (has_line) sprintf(" at line %s", line))
-  s <- .active$session
+  s <- fn_cfg()
   if (!is.null(s) && isTRUE(s$busy)) {
     if (!.fn_sink$approx(s$rt, feature)) {
       return(invisible())

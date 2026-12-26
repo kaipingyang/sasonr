@@ -95,6 +95,8 @@ fn_sink_default <- list(
     .fn_state$diag <- st
     invisible(old)
   },
+  mark = function() fn_dd_state(fn_sink_default_state()),
+  rewind = function(mark) fn_dd_restore(fn_sink_default_state(), mark),
   places = function(st, id) st$places[[id]],
   map_unique = function(x, f) f(x)
 )
@@ -106,6 +108,10 @@ fn_sink_use <- function(impl = NULL) {
 }
 
 fn_sink_use()
+
+fn_sink_mark <- function() .fn_sink$mark()
+
+fn_sink_rewind <- function(mark) .fn_sink$rewind(mark)
 
 # The NOTE texts of the function layer --------------------------------------------
 
@@ -258,4 +264,15 @@ mv_at_ok <- function(.at) {
     .at[[2L]] >= 0 &&
     .at[[2L]] < 1048576 &&
     .at[[1L]] >= 0
+}
+
+# A function-layer step exception: the engine catches this same condition
+# class in engine_step_exception().  It lives in the fn layer so fn_policy.R
+# does not call the engine's step_exception.R.
+fn_step_exception <- function(.at = NULL) {
+  rlang::abort(
+    "step exception",
+    class = c("sasonr_step_exception", "sasonr_error"),
+    sas_line = .at[1] %||% NULL
+  )
 }

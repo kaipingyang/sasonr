@@ -1957,10 +1957,8 @@ sas_fn_symget <- function(symtab, name, .at = NULL) {
       }
       v <- if (nchar(nm) > 32 || !grepl("^[A-Za-z_][A-Za-z0-9_]*$", nm)) {
         NULL
-      } else if (inherits(symtab, "sasonr_macro_session")) {
-        mv_get(symtab, tolower(nm))
       } else {
-        get0(tolower(nm), envir = symtab, inherits = FALSE)
+        fn_macro_lookup(symtab, tolower(nm))
       }
       if (is.null(v)) {
         note_invalid_arg(
@@ -1973,7 +1971,7 @@ sas_fn_symget <- function(symtab, name, .at = NULL) {
         )
         return("")
       }
-      if (inherits(symtab, "sasonr_macro_session")) mq_unmask(v) else v
+      fn_macro_unmask(v)
     },
     "",
     USE.NAMES = FALSE
@@ -1987,11 +1985,11 @@ sas_fn_symget <- function(symtab, name, .at = NULL) {
 # `session` there are no ids (NULL): a pattern text still works, an id fails.
 prx_state <- function(session) {
   if (!is.null(session)) {
-    return(check_session(session)$rt)
+    return(session$rt)
   }
   # outside a run there are no PRXPARSE ids (a direct call's diagnostic
   # state, zzz_fn_layer.R, holds none)
-  if (is.null(.active$session)) NULL else .active$rt
+  if (!fn_in_session()) NULL else fn_cfg()$rt
 }
 
 prx_no_session <- function(fname) {
@@ -2005,7 +2003,10 @@ prx_no_session <- function(fname) {
   )
 }
 
-prx_compile <- function(re, rt = .active$rt, fname = "PRX") {
+prx_compile <- function(re, rt = NULL, fname = "PRX") {
+  if (is.null(rt)) {
+    rt <- if (!fn_in_session()) NULL else fn_cfg()$rt
+  }
   if (is.numeric(re)) {
     if (is.null(rt)) {
       prx_no_session(fname)

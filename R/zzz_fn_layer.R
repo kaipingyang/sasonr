@@ -100,8 +100,7 @@ fn_layer_fmt_arg <- c(put = "format", input = "informat")
 # steps as fn_layer_call(), without its evaluation of the call).  FALSE for
 # every other call (fn_layer_call()).
 fn_layer_fast <- function(name, vals, given) {
-  act <- .active
-  if (identical(.fn_state$fn_layer, TRUE) || is.null(act$session)) {
+  if (identical(.fn_state$fn_layer, TRUE) || !fn_in_session()) {
     return(FALSE)
   }
   info <- fn_layer_info[[name]]
@@ -127,8 +126,7 @@ fn_layer_fast <- function(name, vals, given) {
 # goes the general way (fn_layer_call()).  PUT and INPUT have no policy entry
 # and their character arguments are not checked (fn_layer_chr_skip).
 fn_layer_fast_fmt <- function(name, x, fmt, at = NULL, qq = "") {
-  act <- .active
-  if (identical(.fn_state$fn_layer, TRUE) || is.null(act$session)) {
+  if (identical(.fn_state$fn_layer, TRUE) || !fn_in_session()) {
     return(FALSE)
   }
   if (
@@ -212,7 +210,6 @@ fn_layer_fmt_fast_branch <- list(
 )
 
 fn_layer_call <- function(name, env, inner, vals, given) {
-  act <- .active
   info <- fn_layer_info[[name]]
   # omitted arguments stay out of the call: passed on, an omitted argument with
   # a default would not be missing() in the implementation
@@ -230,7 +227,7 @@ fn_layer_call <- function(name, env, inner, vals, given) {
   if (fn_layer_na_any(vals, info$na_pos)) {
     return(fn_layer_na_call(name, fn_layer_wrapper[[name]], vals, given))
   }
-  in_sub <- !is.null(act$session)
+  in_sub <- fn_in_session()
   if (in_sub && !info$policy) {
     # inside a step: the checks, then the implementation; its data errors go
     # to the step
@@ -480,7 +477,7 @@ fn_layer_na_call <- function(name, f, vals, given) {
     return(do.call(f, args))
   }
   # inside a session the two calls would write their log messages twice
-  if (!is.null(.active$session)) {
+  if (fn_in_session()) {
     resignal(args)
   }
   # a logical NA in an argument of either type: both readings (the blank
@@ -673,7 +670,7 @@ fn_layer_value_wrap <- function(name, impl) {
   f <- function() NULL
   formals(f) <- formals(impl)
   body(f) <- bquote({
-    if (is.null(.active$session) && !identical(.fn_state$fn_layer, TRUE)) {
+    if (!fn_in_session() && !identical(.fn_state$fn_layer, TRUE)) {
       return(fn_layer_value_call(.(name), environment(), quote(.(body(impl)))))
     }
     .(body(impl))

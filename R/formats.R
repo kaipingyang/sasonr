@@ -183,7 +183,7 @@ user_fmt <- function(name, char, kind = "value") {
 .fmt_scope <- new.env(parent = emptyenv())
 .fmt_scope$set <- FALSE
 
-fmt_catalog <- function() if (.fmt_scope$set) .fmt_scope$catalog else .active$session$formats
+fmt_catalog <- function() if (.fmt_scope$set) .fmt_scope$catalog else fn_cfg()$formats
 
 with_fmt_catalog <- function(catalog, code) {
   old_set <- .fmt_scope$set

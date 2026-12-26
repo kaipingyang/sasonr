@@ -86,6 +86,14 @@ fn_sink_engine <- function() {
       .active$rt <- st
       invisible(old)
     },
+    mark = function() {
+      list(rt = fn_dd_state(.active$rt), ct = fn_dd_state(.active$ct))
+    },
+    rewind = function(mark) {
+      fn_dd_restore(.active$rt, mark$rt)
+      fn_dd_restore(.active$ct, mark$ct)
+      invisible()
+    },
     places = log_places_get,
     map_unique = fn_dd_map
   )

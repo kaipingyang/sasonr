@@ -135,7 +135,7 @@ miss_label <- function(code) {
 # being run (a blank for MISSING='').
 miss_text <- function(code) {
   lab <- miss_label(code)
-  m <- .active$session$options$missing
+  m <- fn_cfg()$options$missing
   if (!is.null(m) && !identical(m, ".")) {
     lab[lab == "."] <- m
   }
@@ -1783,7 +1783,7 @@ sas_exist_one <- function(nm, type, .work, .at) {
   if (lib == "sashelp") {
     # a member missing from the SASHELP directory may still be a SASHELP
     # member: only a member found there answers (1)
-    if (sashelp_has(mem)) {
+    if (fn_sashelp_has(mem)) {
       return(1)
     }
     abort_unsupported(paste0(
