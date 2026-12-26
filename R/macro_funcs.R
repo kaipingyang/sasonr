@@ -352,7 +352,11 @@ sysfunc_table <- list(
   scan = list(args = c("c", "n", "c", "c"), min = 2),
   tranwrd = list(args = c("c", "c", "c"), min = 3),
   intck = list(args = c("c", "n", "n", "c"), min = 3),
-  intnx = list(args = c("c", "n", "n", "c"), min = 3)
+  intnx = list(args = c("c", "n", "n", "c"), min = 3),
+  open = list(args = "c", min = 1),
+  attrn = list(args = c("n", "c"), min = 2),
+  varnum = list(args = c("n", "c"), min = 2),
+  close = list(args = "n", min = 1)
 )
 
 sysfunc_ws_significant <- c("cats", "catx")
@@ -385,6 +389,86 @@ sysfunc_spec_from_registry <- function(fname) {
     args = unname(c(ty, rep(ty[length(ty)], max(0, n - length(ty))))[seq_len(n)]),
     min = spec$min
   )
+}
+
+# %SYSFUNC data set functions: OPEN returns a handle, ATTRN/VARNUM read the
+# member behind it, CLOSE releases it.  Handles live on the macro session.
+mac_sysfunc_handles <- function(ses) {
+  if (is.null(ses$sysfunc_open)) {
+    ses$sysfunc_open <- new.env(parent = emptyenv())
+  }
+  ses$sysfunc_open
+}
+
+mac_sysfunc_member <- function(handle, line, ses) {
+  h <- as.character(handle[1])
+  nm <- get0(h, envir = mac_sysfunc_handles(ses), inherits = FALSE)
+  if (is.null(nm)) {
+    abort_runtime("%SYSFUNC data set function: invalid data set handle", line)
+  }
+  nm
+}
+
+mac_sysfunc_work_data <- function(nm, line) {
+  s <- sas_rt_active()
+  if (is.null(s) || is.null(s$work) || !exists(nm, envir = s$work, inherits = FALSE)) {
+    return(NULL)
+  }
+  get(nm, envir = s$work, inherits = FALSE)
+}
+
+mac_sysfunc_open <- function(name, line, ses) {
+  if (!isTRUE(ses$executes)) {
+    abort_runtime("%SYSFUNC(OPEN) needs the steps before it to have run", line)
+  }
+  nm <- tolower(strip_both(name[1]))
+  if (startsWith(nm, "work.")) {
+    nm <- substring(nm, 6L)
+  }
+  if (!exists(nm, envir = sas_rt_active()$work, inherits = FALSE)) {
+    return(0L)
+  }
+  h <- mac_sysfunc_handles(ses)
+  k <- 1L
+  while (exists(as.character(k), envir = h, inherits = FALSE)) {
+    k <- k + 1L
+  }
+  assign(as.character(k), nm, envir = h)
+  k
+}
+
+mac_sysfunc_attrn <- function(handle, attr, line, ses) {
+  nm <- mac_sysfunc_member(handle, line, ses)
+  d <- mac_sysfunc_work_data(nm, line)
+  if (is.null(d)) {
+    abort_runtime("%SYSFUNC(ATTRN): the data set is not in WORK", line)
+  }
+  a <- toupper(strip_both(attr[1]))
+  switch(
+    a,
+    NOBS = nrow(d),
+    NVARS = ncol(d),
+    abort_unsupported(paste0("%SYSFUNC(ATTRN(", a, "))"), line)
+  )
+}
+
+mac_sysfunc_varnum <- function(handle, var, line, ses) {
+  nm <- mac_sysfunc_member(handle, line, ses)
+  d <- mac_sysfunc_work_data(nm, line)
+  if (is.null(d)) {
+    abort_runtime("%SYSFUNC(VARNUM): the data set is not in WORK", line)
+  }
+  k <- match(tolower(strip_both(var[1])), tolower(names(d)))
+  if (is.na(k)) 0L else as.integer(k)
+}
+
+mac_sysfunc_close <- function(handle, line, ses) {
+  h <- mac_sysfunc_handles(ses)
+  key <- as.character(handle[1])
+  if (exists(key, envir = h, inherits = FALSE)) {
+    rm(list = key, envir = h)
+  }
+  0L
 }
 
 mac_parse_format <- function(text, line = NULL) {
@@ -449,7 +533,9 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
   if (is.null(spec)) {
     abort_unsupported(paste0("%SYSFUNC(", toupper(fname), ")"), line)
   }
-  feature_check("function", fname, line, "sysfunc")
+  if (!fname %in% c("open", "attrn", "varnum", "close")) {
+    feature_check("function", fname, line, "sysfunc")
+  }
   args <- if (nzchar(trimws(inner))) mq_split_commas(inner) else character()
   # unquoted leading/trailing blanks are dropped; blanks quoted with %STR()
   # are data (trim before unmasking)
@@ -507,9 +593,20 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
   ) {
     chr_wide_gate(fname, line, context = "sysfunc")
   }
-  f <- get(paste0("sas_fn_", fname), envir = asNamespace("sasonr"))
+  f <- if (fname %in% c("open", "attrn", "varnum", "close")) {
+    NULL
+  } else {
+    get(
+      paste0("sas_fn_", fname),
+      envir = asNamespace("sasonr")
+    )
+  }
   res <- switch(
     fname,
+    open = mac_sysfunc_open(vals[[1]], line, ses),
+    attrn = mac_sysfunc_attrn(vals[[1]], vals[[2]], line, ses),
+    varnum = mac_sysfunc_varnum(vals[[1]], vals[[2]], line, ses),
+    close = mac_sysfunc_close(vals[[1]], line, ses),
     putn = sas_format(vals[[1]], vals[[2]]),
     putc = sas_format(vals[[1]], vals[[2]]),
     # LENGTH inside %SYSFUNC counts the whole argument text including the

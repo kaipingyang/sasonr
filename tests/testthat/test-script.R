@@ -1941,6 +1941,10 @@ test_that("open-code %let, %if %symexist and %put become visible script nodes", 
   expect_identical(sas_macro_symexist(s, "y"), 0L)
   sas_macro_let(s, y = "5")
   expect_identical(sas_macro_symexist(s, "y"), 1L)
+  sas_macro_symdel(s, "y")
+  expect_identical(sas_macro_symexist(s, "y"), 0L)
+  expect_warning(sas_macro_symdel(s, "absent"), "Variable not found")
+  expect_silent(sas_macro_symdel(s, "absent", nowarn = TRUE))
 })
 
 test_that("numbered ranges in DATA data set options do not raise an R error", {

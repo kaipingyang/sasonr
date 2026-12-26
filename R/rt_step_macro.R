@@ -35,6 +35,51 @@ sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL) {
   invisible(NULL)
 }
 
+#' CALL SYMDEL
+#' @export
+#' @keywords internal
+sas_rt_symdel <- function(symtab, name, option = NULL, .line = NULL) {
+  name <- strip_both(name)
+  nowarn <- length(option) &&
+    !is.na(option[1]) &&
+    identical(toupper(strip_both(option[1])), "NOWARN")
+  for (n in name) {
+    n <- tolower(strip_both(n))
+    if (!mv_valid_name(n)) {
+      if (!nowarn) {
+        mac_warn(paste0(
+          "Attempt to delete macro variable ",
+          toupper(n),
+          " failed. Variable not found."
+        ))
+      }
+      next
+    }
+    if (inherits(symtab, "sasonr_macro_session")) {
+      mac_auto_write(symtab, n, "CALL SYMDEL")
+      if (exists(n, envir = symtab$globals, inherits = FALSE)) {
+        rm(list = n, envir = symtab$globals)
+        mac_global_touch(symtab, n)
+      } else if (!nowarn) {
+        mac_warn(paste0(
+          "Attempt to delete macro variable ",
+          toupper(n),
+          " failed. Variable not found."
+        ))
+      }
+    } else if (exists(n, envir = symtab, inherits = FALSE)) {
+      rm(list = n, envir = symtab)
+    } else if (!nowarn) {
+      mac_warn(paste0(
+        "Attempt to delete macro variable ",
+        toupper(n),
+        " failed. Variable not found."
+      ))
+    }
+  }
+  invisible(NULL)
+}
+
 #' CALL EXECUTE
 #'
 #' Runs the macro code of its argument now (`%LET`, `%PUT`, macro calls) and

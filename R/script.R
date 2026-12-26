@@ -3326,6 +3326,36 @@ sas_macro_symexist <- function(session, name) {
   if (is.null(mv_get(session$macro, tolower(name)))) 0L else 1L
 }
 
+#' @rdname sas_step_verbs
+#' @export
+sas_macro_symdel <- function(session, name, nowarn = FALSE) {
+  check_session(session)
+  if (
+    !is.character(name) ||
+      !length(name) ||
+      anyNA(name) ||
+      !all(vapply(tolower(name), mv_valid_name, TRUE))
+  ) {
+    rlang::abort("`name` must be a macro variable name.", class = "sasonr_error")
+  }
+  if (!is.logical(nowarn) || length(nowarn) != 1L || is.na(nowarn)) {
+    rlang::abort("`nowarn` must be TRUE or FALSE.", class = "sasonr_error")
+  }
+  g <- session$macro$globals
+  for (n in tolower(name)) {
+    if (exists(n, envir = g, inherits = FALSE)) {
+      rm(list = n, envir = g)
+    } else if (!nowarn) {
+      mac_warn(paste0(
+        "Attempt to delete macro variable ",
+        toupper(n),
+        " failed. Variable not found."
+      ))
+    }
+  }
+  invisible(session)
+}
+
 #' Show tidylog messages for an expression
 #'
 #' Runs `expr` with `options(tidylog.display = list(message))`, so that the

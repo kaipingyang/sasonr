@@ -1663,7 +1663,19 @@ parse_call_stmt <- function(p) {
   routine <- tk_low(p)
   if (
     !routine %in%
-      c("symput", "symputx", "execute", "missing", "sortn", "sortc", "cats", "catt", "catx", "cat")
+      c(
+        "symput",
+        "symputx",
+        "symdel",
+        "execute",
+        "missing",
+        "sortn",
+        "sortc",
+        "cats",
+        "catt",
+        "catx",
+        "cat"
+      )
   ) {
     abort_unsupported(paste0("CALL ", toupper(routine)), line)
   }
@@ -1687,6 +1699,12 @@ parse_call_stmt <- function(p) {
   if (routine %in% c("missing", "sortn", "sortc")) {
     if (nargs < 1) {
       abort_syntax(paste0("CALL ", toupper(routine), " requires arguments"), line)
+    }
+    return(list(stmt = "call", routine = routine, args = call$args, line = line))
+  }
+  if (routine == "symdel") {
+    if (nargs < 1 || nargs > 2) {
+      abort_syntax("wrong number of arguments to CALL SYMDEL", line)
     }
     return(list(stmt = "call", routine = routine, args = call$args, line = line))
   }

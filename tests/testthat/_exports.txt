@@ -387,6 +387,7 @@ internal sas_rt_step_state
 internal sas_rt_stop_step
 internal sas_rt_substr_assign
 internal sas_rt_symput
+internal sas_rt_symdel
 internal sas_rt_trunc_chars
 internal sas_rt_update_at_end
 internal sas_rt_update_reader
@@ -439,6 +440,7 @@ public sas_if_else
 public sas_select
 public sas_copy_options
 public sas_macro_symexist
+public sas_macro_symdel
 public sas_macro_eval
 public sas_macro_evalf
 public sas_proc_copy

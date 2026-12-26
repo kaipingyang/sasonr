@@ -4234,6 +4234,17 @@ gen_row_stmt1 <- function(s, cx) {
     ),
     call = if (s$routine %in% c("missing", "sortn", "sortc")) {
       gen_row_call_vars(s, cx)
+    } else if (s$routine == "symdel") {
+      args <- lapply(s$args, function(a) {
+        cg_call("sas_rt_chr_arg", list(g(a), s$routine, .line = as.integer(s$line)))
+      })
+      list(cg_call(
+        "sas_rt_symdel",
+        c(
+          list(rlang::sym(".symtab"), args[[1]], .line = as.integer(s$line)),
+          if (length(args) >= 2L) list(option = args[[2]])
+        )
+      ))
     } else if (s$routine == "execute") {
       # the %PUT lines of its macro code go to the log between the PUT lines
       list(assign_lang(
