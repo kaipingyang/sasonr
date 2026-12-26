@@ -177,6 +177,10 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
         abort_unsupported(paste0("macro statement %", toupper(nm)), line)
       }
       mac_autocall_search(ses, nm, line)
+      def <- ses$macros[[nm]]
+      if (!is.null(def)) {
+        return(mp_call(def, src, ses, sink))
+      }
       if (in_dq || mode != "code") {
         mac_warn(paste0("Apparent invocation of macro ", toupper(nm), " not resolved."))
         sink$add(paste0("%", raw))
@@ -185,6 +189,18 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
           !isTRUE(sink$step) &&
           isTRUE(sink$at_stmt_start())
       ) {
+        has_user_autocall <- !is.null(ses$sasautos) &&
+          length(setdiff(ses$sasautos, "sasautos")) > 0L
+        if (
+          !isTRUE(ses$mautosource) &&
+            has_user_autocall &&
+            grepl("[^[:space:]]", src_text(src, src$i, src$n))
+        ) {
+          abort_unsupported(
+            "an unresolved autocall macro followed by more code",
+            line
+          )
+        }
         # in open code, at the start of a statement: the WARNING, then the
         # text goes on unchanged to the compiler, which finds no statement
         # there (whatever follows the invocation: `;`, arguments, or more
@@ -1432,6 +1448,8 @@ macro_apply_options <- function(ses, g) {
       nominoperator = ses$minoperator <- FALSE,
       mautosource = ses$mautosource <- TRUE,
       nomautosource = ses$mautosource <- FALSE,
+      mrecall = ses$mrecall <- TRUE,
+      nomrecall = ses$mrecall <- FALSE,
       NULL
     )
   }
@@ -1496,9 +1514,11 @@ mac_autocall_check <- function(ses, nm, line) {
 }
 
 # A call of a macro that is not defined, under a SASAUTOS= that names other
-# libraries: SAS searches them for the member <name>.sas.  A directory that
-# has no such file changes nothing; finding one (autocall compilation) or a
-# library named by a fileref is not implemented.
+# libraries: SAS searches them for the member <name>.sas, compiles every
+# macro in the member, runs its open code once, and then calls the macro.
+# A library named by a fileref and statements outside a macro definition in
+# the member still fail loud; the directory search and compilation are the
+# implemented part.
 mac_autocall_search <- function(ses, nm, line) {
   sa <- ses$sasautos
   if (identical(ses$mautosource, FALSE) || is.null(sa)) {
@@ -1506,8 +1526,7 @@ mac_autocall_search <- function(ses, nm, line) {
   }
   other <- setdiff(sa, "sasautos")
   paths <- substring(other[startsWith(other, "'")], 2L)
-  found <- file.exists(file.path(paths, paste0(nm, ".sas")))
-  if (length(paths) < length(other) || any(found)) {
+  if (length(paths) < length(other)) {
     abort_unsupported(
       paste0(
         "a call of the undefined macro %",
@@ -1516,6 +1535,57 @@ mac_autocall_search <- function(ses, nm, line) {
       ),
       line
     )
+  }
+  if (is.null(ses$autocall_tried)) {
+    ses$autocall_tried <- new.env(parent = emptyenv())
+  }
+  if (
+    !isTRUE(ses$mrecall) &&
+      exists(nm, envir = ses$autocall_tried, inherits = FALSE)
+  ) {
+    return(invisible())
+  }
+  if (!isTRUE(ses$mrecall)) {
+    assign(nm, TRUE, envir = ses$autocall_tried)
+  }
+  if (is.null(ses$autocall_loaded)) {
+    ses$autocall_loaded <- new.env(parent = emptyenv())
+  }
+  for (p in paths) {
+    f <- file.path(p, paste0(nm, ".sas"))
+    if (!file.exists(f)) {
+      next
+    }
+    key <- normalizePath(f, winslash = "/", mustWork = FALSE)
+    if (!exists(key, envir = ses$autocall_loaded, inherits = FALSE)) {
+      txt <- paste(readLines(f, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+      msink <- str_sink()
+      old_line <- ses$line
+      ses$line <- line
+      on.exit(ses$line <- old_line, add = TRUE)
+      mp_scan(mp_src(txt), ses, msink, mode = "code")
+      if (nzchar(trimws(sink_text(msink)))) {
+        abort_unsupported(
+          "statements outside a macro definition in an autocall library member",
+          line
+        )
+      }
+      assign(key, TRUE, envir = ses$autocall_loaded)
+    }
+    return(invisible())
+  }
+  # A SASAUTOS path that cannot be opened suspends autocall once, until
+  # MAUTOSOURCE is set again.
+  if (!any(dir.exists(paths))) {
+    mac_error_note("No file referenced by SASAUTOS OPTION can be opened.")
+    mac_warn(
+      paste0(
+        "Source level autocall is not found or cannot be opened. ",
+        "Autocall has been suspended and OPTION NOMAUTOSOURCE has been set.\n",
+        "          To use the autocall facility again, set OPTION MAUTOSOURCE."
+      )
+    )
+    ses$mautosource <- FALSE
   }
   invisible()
 }
