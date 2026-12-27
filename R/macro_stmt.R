@@ -212,7 +212,7 @@ mp_percent <- function(nm, raw, src, ses, sink, mode, in_dq) {
           before_line = TRUE
         )
         # the compiler's ERROR 180-322 at the invocation comes before the
-        # symbolic-reference WARNINGs of the text after it (SAS log order):
+        # symbolic-reference WARNINGs of the text after it (reference log order):
         # hold those WARNINGs until the first ERROR has been written
         rt <- rt_diag()
         rt$defer_warn <- TRUE

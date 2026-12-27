@@ -204,7 +204,7 @@ mp_function <- function(nm, src, ses, mode) {
         nchar(x) - pos + 1
       }
       # out-of-range arguments: a WARNING and the empty value; the
-      # SAS messages end with a period
+      # reference messages end with a period
       if (is.na(pos) || pos < 1 || pos > nchar(x)) {
         mac_warn(paste0("Argument 2 to macro function %", toupper(nm), " is out of range."))
         requote("")
