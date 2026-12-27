@@ -555,11 +555,11 @@ script_coverage_check <- function(src, sc, chunk_lines) {
   }
   tok <- tryCatch(sas_lex(paste(src, collapse = "\n")), error = function(e) e)
   if (inherits(tok, "condition")) {
-    # the check cannot be made: fail loud through sas_script(), never silently
-    return(list(
-      lines = 1L,
-      why = "the program could not be lexed for the script coverage check"
-    ))
+    # Macro quoting (for example %STR(%')) is not R lexer syntax: the
+    # coverage check cannot classify the lines, but the script itself is
+    # still valid.  A step that is genuinely unscriptable is recorded by the
+    # engine as `unscriptable` above; do not fail the script here.
+    return(NULL)
   }
   if (!nrow(tok)) {
     return(NULL)

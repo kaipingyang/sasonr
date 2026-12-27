@@ -71,7 +71,9 @@ sl_value <- function(v) {
   if (is.call(v)) {
     parts <- as.list(v)
     for (k in seq_along(parts)[-1]) {
-      if (!rlang::is_missing(parts[[k]])) parts[[k]] <- sl_value(parts[[k]])
+      if (!rlang::is_missing(parts[[k]])) {
+        parts[k] <- list(sl_value(parts[[k]]))
+      }
     }
     return(as.call(parts))
   }
