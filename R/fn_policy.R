@@ -1096,6 +1096,13 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   )
 }
 
+#' @rdname sas_rt_fcall
+#' @keywords internal
+#' @export
+fn_call <- function(name, f, ..., .at = NULL, .exact = TRUE) {
+  sas_rt_fcall(name, f, ..., .at = .at, .exact = .exact)
+}
+
 # sas_rt_fcall() with the arguments as a list `args`; `invoke(f, has_at)`
 # calls the implementation `f` with the arguments (and `.at` when `has_at`).
 # The function layer calls it without do.call() (fn_layer_call()).

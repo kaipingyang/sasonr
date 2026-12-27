@@ -29,3 +29,9 @@ test_that("every sas_* name emitted by cg_call() is exported", {
   nm <- unique(sub('.*cg_call\\("([^"]+)".*', "\\1", hits))
   expect_identical(sort(setdiff(nm, getNamespaceExports("sasonr"))), character())
 })
+
+test_that("fn_call is the parallel name of sas_rt_fcall", {
+  a <- fn_call("upcase", sas_fn_upcase, "ab", .at = c(1L, 1L))
+  b <- sas_rt_fcall("upcase", sas_fn_upcase, "ab", .at = c(1L, 1L))
+  expect_identical(a, b)
+})

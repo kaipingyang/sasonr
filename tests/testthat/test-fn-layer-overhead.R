@@ -59,6 +59,30 @@ test_that("sas_rt_fcall() gives values and data errors", {
   expect_true(length(unlist(r$rt)) > 0)
 })
 
+test_that("fn_call() and sas_rt_fcall() agree over the registry sample", {
+  s <- sas_session()
+  f <- function(name) get(paste0("sas_fn_", name), envir = asNamespace("sasonr"))
+  cases <- list(
+    list("upcase", list("ab")),
+    list("mod", list(c(10, 10, NA), c(3, 0, 2))),
+    list("substrn", list("abcdef", 2, 3)),
+    list("mdy", list(13, 1, 2020)),
+    list("find", list("abcb", "b", "i", 2)),
+    list("sum", list(c(1, NA, 2), c(2, 3, NA)))
+  )
+  for (case in cases) {
+    name <- case[[1]]
+    args <- case[[2]]
+    for (exact in c(TRUE, FALSE)) {
+      for (strict in c(TRUE, FALSE)) {
+        old <- fl_run(sas_rt_fcall, name, f(name), args, c(3L, 7L), exact, strict, s)
+        new <- fl_run(fn_call, name, f(name), args, c(3L, 7L), exact, strict, s)
+        expect_identical(new, old, info = paste(name, exact, strict))
+      }
+    }
+  }
+})
+
 test_that("the domain of the case functions marks only values outside ASCII", {
   x <- c("abc", "", NA, "\u00e9", "A\u00df", " ", "x\u4e2d")
   wide <- c(FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE)

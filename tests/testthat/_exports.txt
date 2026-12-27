@@ -445,3 +445,4 @@ public sas_report_define
 public sas_report_line
 public sas_report_options
 public sas_report_rbreak
+internal fn_call
