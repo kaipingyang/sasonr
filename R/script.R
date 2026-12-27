@@ -559,7 +559,7 @@ script_coverage_check <- function(src, sc, chunk_lines) {
     # coverage check cannot classify the lines, but the script itself is
     # still valid.  A step that is genuinely unscriptable is recorded by the
     # engine as `unscriptable` above; do not fail the script here.
-    return(NULL)
+    return(list(not_checked = conditionMessage(tok)))
   }
   if (!nrow(tok)) {
     return(NULL)
@@ -2237,6 +2237,7 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
     )
   }
   raw <- tr$script
+  coverage_note <- NULL
   if (is.null(raw$uncovered) && !is.null(raw$check)) {
     raw$uncovered <- script_coverage_check(
       raw$check$src,
@@ -2245,9 +2246,17 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
     )
   }
   if (!is.null(raw$uncovered)) {
-    abort_unsupported(raw$uncovered$why, raw$uncovered$lines)
+    if (!is.null(raw$uncovered$not_checked)) {
+      coverage_note <- raw$uncovered$not_checked
+    } else {
+      abort_unsupported(raw$uncovered$why, raw$uncovered$lines)
+    }
   }
-  script_ir(raw$nodes, raw$mode, raw$inputs, raw$src %||% character(), log = log)
+  out <- script_ir(raw$nodes, raw$mode, raw$inputs, raw$src %||% character(), log = log)
+  if (!is.null(coverage_note)) {
+    attr(out, "coverage_note") <- coverage_note
+  }
+  out
 }
 
 #' @export
@@ -2266,6 +2275,9 @@ format.sasonr_script <- function(x, ...) {
   body <- vapply(x, `[[`, "", "text")
   out <- c(
     head,
+    if (!is.null(attr(x, "coverage_note"))) {
+      paste0("# coverage not checked: ", attr(x, "coverage_note"))
+    },
     "library(sasonr)",
     "",
     paste0(
