@@ -1990,6 +1990,11 @@ script_node_ods <- function(nd, lines, stext, log) {
     },
     ods_all_close = list("sas_ods_close", quote(s), "_all_"),
     ods_output = {
+      if (any(vapply(g$requests, function(r) isTRUE(r$match_all), NA))) {
+        # MATCH_ALL cannot be expressed by the ODS output verb arguments;
+        # keep the statement as SAS text so its source check and output agree.
+        return(NULL)
+      }
       req <- lapply(g$requests, function(r) r$ds)
       names(req) <- vapply(g$requests, function(r) paste(r$object, collapse = "."), "")
       c(list("sas_ods_output", quote(s)), req)
