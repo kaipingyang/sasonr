@@ -1,5 +1,53 @@
 # sasonr (development version)
 
+### PROC steps in translated scripts
+
+* TITLE and FOOTNOTE statements inside a PROC step become `sas_title()` and
+  `sas_footnote()` calls before the step instead of keeping the whole step as
+  SAS text.
+* `sas_proc_copy()` is a procedure form used inside `sas_proc_step()`; members
+  of WORK are copied as data, other members as files.
+* `sas_proc_report()` is a procedure form with `sas_report_column()`,
+  `sas_report_define()`, `sas_report_break()`, `sas_report_compute()` and
+  `sas_report_line()`. Breaking: the arguments `break_` and `rbreak_` are now
+  `breaks` and `rbreaks`.
+* When PROC TRANSPOSE creates columns whose names are known only when the step
+  runs, later steps check the expected columns and stop with an error if they
+  are not there. TRANSPOSE ID column names follow the ID values.
+
+### Macro facility
+
+* Autocall: an undefined macro is looked up as `<name>.sas` in the SASAUTOS
+  directories in order; the member's macros are compiled, its statements
+  outside macro definitions run on the first call only, and the called macro
+  runs. MRECALL repeats the search; NOMAUTOSOURCE turns it off. Catalog
+  libraries, filerefs and statements outside a macro definition in a member
+  are not supported and stop with an error.
+* CALL SYMDEL deletes a global macro variable; `'NOWARN'` suppresses the
+  warning for one that does not exist. New `sas_macro_symdel()` does the same
+  from R.
+* `%SYSFUNC(OPEN())`, `ATTRN()` (NOBS, NVARS), `VARNUM()` and `CLOSE()` work on
+  members of WORK and of assigned librefs; only the member's metadata is read.
+* An open-code `%PUT` resolves macro references (`&&var&i`, `&x.suffix`,
+  macro calls) with the macro processor, so variables set by `INTO:` or
+  CALL SYMPUTX before it no longer warn.
+* CALL SYMPUT and SYMPUTX write to the right symbol table inside macros, and a
+  macro with `%GOTO` but no `%label:` is a compile-time ERROR.
+
+### Operators and helpers
+
+* `sas_and()` and `sas_or()` accept a zero-argument function as the right
+  operand; it is evaluated only on the rows where the left operand does not
+  decide the result. Unary minus in translated code is `sas_neg()`.
+* The function layer reads session settings (strict mode, precision,
+  MISSING=, YEARCUTOFF) through settings registered by the session; without a
+  session the documented defaults apply, the same as in a fresh session.
+
+### PROC FREQ
+
+* ODS OUTPUT tables of PROC FREQ (one-way and cross tabulations, chi-square
+  statistics) are available in `res@ods` and through `sas_ods_output()`.
+
 ### Macro trace lines do not re-resolve local parameters
 
 * `sas_macro_put()` takes `resolve`; the translated script passes `FALSE` for
