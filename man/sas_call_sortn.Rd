@@ -25,7 +25,7 @@ A tibble with one column per argument
 }
 \description{
 \code{sas_call_sortn()} sorts the columns \code{...} per row in the numeric SAS order
-(\code{._ < . < .A < ... < .Z < numbers}; missing values first).
+(\verb{._ < . < .A < ... < .Z < numbers}; missing values first).
 \code{sas_call_sortc()} sorts them per row in the character order (trailing
 blanks ignored, byte order); all-numeric columns are sorted in the numeric
 order; a mix of numeric and character columns is an error.

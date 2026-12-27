@@ -4,7 +4,7 @@
 \alias{mac_eval}
 \title{Evaluate a macro expression}
 \usage{
-mac_eval(text, float = FALSE, what = "\%EVAL", ses = NULL)
+mac_eval(text, float = FALSE, what = "\%EVAL", ses = NULL, cond = NULL)
 }
 \arguments{
 \item{text}{Resolved expression text.}

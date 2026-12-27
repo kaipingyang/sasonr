@@ -4,7 +4,7 @@
 \alias{sas_rt_symput}
 \title{CALL SYMPUT / SYMPUTX}
 \usage{
-sas_rt_symput(symtab, name, value, trim = TRUE, scope = NULL)
+sas_rt_symput(symtab, name, value, trim = TRUE, scope = NULL, .line = NULL)
 }
 \description{
 CALL SYMPUT / SYMPUTX

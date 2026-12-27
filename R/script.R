@@ -2507,6 +2507,8 @@ script_sql_chunks <- function(text, line) {
 #' @param session A session from [sas_session()].
 #' @param data The output data sets of the DATA step (for the reader; the SAS
 #'   text names them).
+#' @param .expect_cols The variables the DATA step's declared inputs must
+#'   have; a missing expected variable is an ERROR before the step runs.
 #' @param fn A function of `work` whose body is the code of the step.
 #' @param .sas_src The SAS source of the step or statement, [sas_src()]: its
 #'   program lines and text (required for `sas_data_step()` with a function
@@ -3318,6 +3320,7 @@ sas_macro_evalf <- function(session, text, conversion = NULL) {
 
 #' @rdname sas_step_verbs
 #' @export
+#' @param name A macro variable name.
 sas_macro_symexist <- function(session, name) {
   check_session(session)
   if (!rlang::is_string(name) || !mv_valid_name(name)) {
@@ -3328,6 +3331,8 @@ sas_macro_symexist <- function(session, name) {
 
 #' @rdname sas_step_verbs
 #' @export
+#' @param name A macro variable name (possibly a vector).
+#' @param nowarn Suppress the WARNING for a variable that does not exist.
 sas_macro_symdel <- function(session, name, nowarn = FALSE) {
   check_session(session)
   if (

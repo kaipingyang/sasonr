@@ -42,6 +42,10 @@ sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL, .line 
 }
 
 #' CALL SYMDEL
+#' @param symtab The macro symbol table.
+#' @param name The macro variable name(s).
+#' @param option `NULL` or `"NOWARN"`.
+#' @param .line SAS source line for diagnostics.
 #' @export
 #' @keywords internal
 sas_rt_symdel <- function(symtab, name, option = NULL, .line = NULL) {

@@ -891,7 +891,6 @@ chr_wide_data_fns <- c("substr", chr_byte_fns)
 #' @param .line Line of the call.
 #' @param .exact `FALSE` in vectorised code (the step is re-run row by row).
 #' @keywords internal
-#' @export
 sas_rt_chr_arg <- function(x, .name, .line = NULL, .exact = TRUE) {
   if (!is.character(x) || !any(chr_wide(x), na.rm = TRUE)) {
     return(x)

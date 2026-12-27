@@ -14,9 +14,6 @@ sas_proc_step(session, call, .sas_src = NULL, .expect_cols = NULL)
 \item{.sas_src}{The SAS source of the step, \code{\link[=sas_src]{sas_src()}}: the source echo
 and line numbers of the log. Without it the log echoes a SAS form of the
 call from line 1.}
-
-\item{.expect_cols}{The columns a translated step relies on in a partially
-known layout; a missing column fails loud.}
 }
 \value{
 The session, invisibly.

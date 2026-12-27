@@ -5,13 +5,7 @@
 \alias{sas_copy_options}
 \title{PROC COPY from R arguments}
 \usage{
-sas_proc_copy(
-  inlib,
-  outlib,
-  select = NULL,
-  exclude = NULL,
-  options = NULL
-)
+sas_proc_copy(inlib, outlib, select = NULL, exclude = NULL, options = NULL)
 
 sas_copy_options(memtype = NULL, ...)
 }
@@ -25,15 +19,13 @@ sas_copy_options(memtype = NULL, ...)
 \item{memtype}{\code{NULL} (the default, ALL) or \code{"data"}.}
 
 \item{...}{Unsupported PROC COPY options (fail loud).}
-
 }
 \value{
 A \code{sasonr_copy_plan} for \code{\link[=sas_proc_step]{sas_proc_step()}}.
 }
 \description{
 \code{sas_proc_copy()} is the procedure form of PROC COPY: it returns the plan
-that \code{\link[=sas_proc_step]{sas_proc_step()}} applies to a session.
-\code{inlib} and \code{outlib} are library references (or \code{"work"});
-\code{select} and \code{exclude} are member names. \code{sas_copy_options()}
-builds the supported options (\code{memtype = "data"}).
+that \code{\link[=sas_proc_step]{sas_proc_step()}} applies to a session. \code{inlib} and \code{outlib} are
+library references (or \code{"work"}); \code{select} and \code{exclude} are member names.
+\code{sas_copy_options()} builds the supported options (\code{memtype = "data"}).
 }

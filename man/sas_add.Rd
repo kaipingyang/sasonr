@@ -19,7 +19,7 @@ sas_div(x, y, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FALSE)
 
 sas_pow(x, y, .at = NULL, .exact = TRUE)
 
-sas_neg(x)
+sas_neg(x, .at = NULL, .exact = TRUE, .gen_a = FALSE)
 }
 \arguments{
 \item{x, y}{Numeric vectors; a value of length 1 is recycled. A logical

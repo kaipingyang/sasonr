@@ -10,6 +10,8 @@
 \alias{sas_macro_put}
 \alias{sas_macro_eval}
 \alias{sas_macro_evalf}
+\alias{sas_macro_symexist}
+\alias{sas_macro_symdel}
 \title{Run one SAS step in a session}
 \usage{
 sas_data_step(
@@ -36,18 +38,16 @@ sas_step_error(session, outputs = character(), .sas_src)
 
 sas_macro_put(session, text, line = 1L, .sas_src = NULL, resolve = TRUE)
 
-sas_macro_symexist(session, name)
-
 sas_macro_eval(session, text)
 
 sas_macro_evalf(session, text, conversion = NULL)
+
+sas_macro_symexist(session, name)
+
+sas_macro_symdel(session, name, nowarn = FALSE)
 }
 \arguments{
 \item{session}{A session from \code{\link[=sas_session]{sas_session()}}.}
-
-\item{name}{One macro variable name.}
-
-\item{text, conversion}{The macro expression and, for \code{sas_macro_evalf()}, its optional conversion type.}
 
 \item{data}{The output data sets of the DATA step (for the reader; the SAS
 text names them).}
@@ -75,9 +75,6 @@ messages without line, column and source echo, and a data error is
 reported by its NOTE and an R warning (class \code{sasonr_data_error})
 instead of the values of the variables.
 
-\item{.expect_cols}{The columns a translated step relies on in a partially
-known layout; a missing column fails loud.}
-
 \strong{Character values keep their trailing blanks} in the function (a
 variable of length 8 holds \code{"AB      "}): compare them with \code{\link[=sas_eq]{sas_eq()}},
 not \code{==}, which counts the blanks (a warning says so when the function
@@ -101,6 +98,9 @@ variables by their lower-case names and its log messages carry their
 places. Edited, it runs as a function written by hand: display names,
 messages without places, never a re-run from \code{.sas_src}.}
 
+\item{.expect_cols}{The variables the DATA step's declared inputs must
+have; a missing expected variable is an ERROR before the step runs.}
+
 \item{...}{For \code{sas_macro_let()}: global macro variables as \code{name = value}
 (a string; \code{NULL} deletes the variable, as \%SYMDEL does).}
 
@@ -111,8 +111,9 @@ messages without places, never a re-run from \code{.sas_src}.}
 
 \item{line}{The program line of the macro invocation.}
 
-\item{resolve}{Whether to resolve run-time macro references in \code{text};
-macro trace lines are already rendered and pass \code{FALSE}.}
+\item{name}{A macro variable name (possibly a vector).}
+
+\item{nowarn}{Suppress the WARNING for a variable that does not exist.}
 }
 \value{
 The session, invisibly.

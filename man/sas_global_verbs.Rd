@@ -45,8 +45,6 @@ sas_libname(
 \item{.sas_src}{The SAS text of the statement in the program (from a
 translated script): it gives the source echo of the log.}
 
-\item{.echo}{Whether the statement is echoed to the log.}
-
 \item{text}{The title or footnote text: a string, or a named character
 vector (names \code{left}, \code{right}, \code{center}; \code{""} for no justification).
 \code{NULL} clears the line.}
@@ -54,6 +52,8 @@ vector (names \code{left}, \code{right}, \code{center}; \code{""} for no justifi
 \item{n}{The line number, 1 to 10.}
 
 \item{.resolve}{Whether macro references in \code{text} are resolved.}
+
+\item{.echo}{Whether the statement is echoed to the log.}
 
 \item{libref, path}{The libref and the directory (or transport file).}
 

@@ -11,13 +11,15 @@ sas_true(x)
 
 sas_not(x)
 
-sas_and(x, y)
+sas_and(x, y, pre = NULL)
 
-sas_or(x, y)
+sas_or(x, y, pre = NULL)
 }
 \arguments{
 \item{x, y}{Numeric vectors (a logical vector is taken as it is: \code{NA} is
 false); a value of length 1 is recycled.}
+
+\item{pre}{The values of the LAG / DIF calls of \code{y} when \code{y} is a function.}
 }
 \value{
 \code{sas_true()}: a logical vector without \code{NA}. The operators: a
