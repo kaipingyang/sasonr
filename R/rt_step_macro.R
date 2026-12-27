@@ -5,7 +5,13 @@
 #' CALL SYMPUT / SYMPUTX
 #' @export
 #' @keywords internal
-sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL) {
+sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL, .line = NULL) {
+  rname <- if (trim) "symputx" else "symput"
+  name <- sas_rt_chr_arg(name, rname, .line)
+  value <- sas_rt_chr_arg(value, rname, .line)
+  if (!is.null(scope)) {
+    scope <- sas_rt_chr_arg(scope, rname, .line)
+  }
   name <- strip_both(name)
   if (is.numeric(value)) {
     # SYMPUTX: integers keep every digit, other values BEST12.; SYMPUT: BEST12.
@@ -39,6 +45,10 @@ sas_rt_symput <- function(symtab, name, value, trim = TRUE, scope = NULL) {
 #' @export
 #' @keywords internal
 sas_rt_symdel <- function(symtab, name, option = NULL, .line = NULL) {
+  name <- sas_rt_chr_arg(name, "symdel", .line)
+  if (!is.null(option)) {
+    option <- sas_rt_chr_arg(option, "symdel", .line)
+  }
   name <- strip_both(name)
   nowarn <- length(option) &&
     !is.na(option[1]) &&

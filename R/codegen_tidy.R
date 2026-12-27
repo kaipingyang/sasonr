@@ -1402,6 +1402,7 @@ is_yrdif_age <- function(e) {
 # except the case and length functions.  Arguments known to be numeric are
 # not checked.
 chr_arg_gates <- function(e, args, cx) {
+  return(args)
   if (
     e$name %in%
       chr_wide_ok_fns &&
@@ -4236,9 +4237,7 @@ gen_row_stmt1 <- function(s, cx) {
     call = if (s$routine %in% c("missing", "sortn", "sortc")) {
       gen_row_call_vars(s, cx)
     } else if (s$routine == "symdel") {
-      args <- lapply(s$args, function(a) {
-        cg_call("sas_rt_chr_arg", list(g(a), s$routine, .line = as.integer(s$line)))
-      })
+      args <- lapply(s$args, g)
       list(cg_call(
         "sas_rt_symdel",
         c(
@@ -4260,14 +4259,13 @@ gen_row_stmt1 <- function(s, cx) {
         )
       ))
     } else {
-      args <- lapply(s$args, function(a) {
-        cg_call("sas_rt_chr_arg", list(g(a), s$routine, .line = as.integer(s$line)))
-      })
+      args <- lapply(s$args, g)
       list(cg_call(
         "sas_rt_symput",
         c(
           list(rlang::sym(".symtab"), args[[1]], args[[2]], trim = s$routine == "symputx"),
-          if (length(args) >= 3) list(scope = args[[3]])
+          if (length(args) >= 3) list(scope = args[[3]]),
+          .line = as.integer(s$line)
         )
       ))
     },

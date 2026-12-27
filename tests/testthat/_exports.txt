@@ -296,7 +296,6 @@ public sasonr_tidy_log
 internal sas_rt_call_execute
 internal sas_rt_chain
 internal sas_rt_check_sorted
-internal sas_rt_chr_arg
 internal sas_rt_cumsum
 internal sas_rt_runs
 internal sas_rt_snap
