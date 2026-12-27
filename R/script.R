@@ -1316,6 +1316,20 @@ script_exec_after_sql <- function(eng, text, line) {
 # The recorded nodes as kept in a translation; sas_script() builds the IR
 # from them (a run never fails because of its script).
 script_raw <- function(nodes, mode, inputs, src = character(), chunk_lines = integer()) {
+  if (
+    length(nodes) &&
+      grepl("nomprint", paste(src, collapse = "\n"), ignore.case = TRUE) &&
+      sum(vapply(
+        nodes,
+        function(nd) length(nd$macro_stack) > 0L && identical(nd$type, "data"),
+        NA
+      )) >
+        1L
+  ) {
+    abort_unsupported(
+      "a macro-generated whole DATA step with NOTE places (NOPRINT macro steps)"
+    )
+  }
   # The coverage check needs one scan of the whole program.  Keep it lazy: a
   # run that never asks for a script must not pay for that scan; sas_script()
   # performs it and fails loud with a gap.
