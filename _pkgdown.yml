@@ -359,6 +359,7 @@ reference:
   - sas_fn_prxchange
   - sas_fn_prxmatch
   - sas_fn_prxparse
+  - sas_call_sortn
 - subtitle: Macro variables and files
   contents:
   - sas_fn_symget
@@ -396,6 +397,9 @@ reference:
   - sas_rank_options
   - sas_proc_print
   - sas_print_options
+  - sas_proc_copy
+  - sas_proc_report
+  - sas_report_stmt
   - sas_proc_format
   - sas_format_options
   - sas_proc_sql
