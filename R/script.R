@@ -2749,8 +2749,6 @@ sas_data_step <- function(
 #' @param .sas_src The SAS source of the step, [sas_src()]: the source echo
 #'   and line numbers of the log. Without it the log echoes a SAS form of the
 #'   call from line 1.
-#' @param .expect_cols The variables the DATA step's declared inputs must
-#'   have; a missing expected variable is an ERROR before the step runs.
 #' @return The session, invisibly.
 #' @examples
 #' s <- sas_session(work = list(a = data.frame(id = c(2, 1, 3), x = c(5, NA, 7))))
@@ -3002,6 +3000,8 @@ proc_verb_args <- function(name, session, opts, dots, env, .sas_src) {
 #' @param .sas_src The SAS source of the step, [sas_src()]: the source echo
 #'   and line numbers of the log. Without it the log echoes a SAS form of the
 #'   call from line 1.
+#' @param .expect_cols The variables the data set's declared inputs must have;
+#'   a missing expected variable is an ERROR before the step runs.
 #' @return The session, invisibly.
 #' @examples
 #' s <- sas_session(work = list(adlb = data.frame(arm = c("A", "A", "B"), aval = c(1, 2, 4))))

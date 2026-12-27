@@ -14,6 +14,9 @@ sas_proc_step(session, call, .sas_src = NULL, .expect_cols = NULL)
 \item{.sas_src}{The SAS source of the step, \code{\link[=sas_src]{sas_src()}}: the source echo
 and line numbers of the log. Without it the log echoes a SAS form of the
 call from line 1.}
+
+\item{.expect_cols}{The variables the data set's declared inputs must have;
+a missing expected variable is an ERROR before the step runs.}
 }
 \value{
 The session, invisibly.
