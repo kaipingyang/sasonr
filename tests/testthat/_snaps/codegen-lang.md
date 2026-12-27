@@ -8,14 +8,13 @@
       .df <- sas_rt_ds(work, "a") |>
         dplyr::mutate(
           c = "   ",
-          w = sas_rt_arith(
-            sas_rt_arith(v, 2, "*", .at = c(6L, 22L)),
+          w = sas_add(
+            sas_mul(v, 2, .at = c(6L, 22L)),
             0.1,
-            "+",
             .at = c(6L, 26L),
             .gen_a = TRUE
           ),
-          c = dplyr::if_else(sas_true(sas_gt(v, 1)), sas_as_char("big", 3L), c)
+          c = sas_if_else(v > 1 ~ sas_as_char("big", 3L), .else = c)
         )
       work$b <- .df |> dplyr::select(g, v, w, c)
 
@@ -64,7 +63,7 @@
               }
               break
             }
-            pdv$x <- sas_rt_div(pdv$i, 3, .at = c(1L, 74L))
+            pdv$x <- sas_div(pdv$i, 3, .at = c(1L, 74L))
             sas_rt_write_pdv(.st, pdv)
             pdv$i <- pdv$i + 1
           }
