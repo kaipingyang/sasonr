@@ -1346,7 +1346,7 @@ gen_call <- function(e, cx) {
     # In PROC SQL the expressions carry no line/column; the invalid-argument
     # NOTE of PROC SQL does not use them either (diag.R).
     return(cg_call(
-      "sas_rt_fcall",
+      "fn_call",
       c(
         list(e$name, rlang::sym(fn_r_name(e$name))),
         args,
