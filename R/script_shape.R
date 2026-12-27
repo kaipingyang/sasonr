@@ -2,23 +2,108 @@
 # translation and the script fail loud for them, naming the shape; the run
 # itself does not pay for this check.
 script_node_has_datalines <- function(x) {
-  if (is.call(x)) {
-    if (identical(x[[1L]], as.name("sas_rt_infile_open"))) {
-      opts <- x[["opts"]]
-      if (!is.null(opts) && is.call(opts) && any(names(opts) == "lines")) {
-        return(TRUE)
+  stack <- vector("list", 64L)
+  top <- 1L
+  stack[[1L]] <- x
+  while (top > 0L) {
+    cur <- stack[[top]]
+    stack[[top]] <- NULL
+    top <- top - 1L
+    if (is.call(cur)) {
+      if (identical(cur[[1L]], as.name("sas_rt_infile_open"))) {
+        opts <- cur[["opts"]]
+        if (!is.null(opts) && is.call(opts) && any(names(opts) == "lines")) {
+          return(TRUE)
+        }
       }
+      children <- as.list(cur)[-1L]
+    } else if (is.list(cur)) {
+      children <- cur
+    } else {
+      next
     }
-    return(any(vapply(as.list(x)[-1L], script_node_has_datalines, NA)))
-  }
-  if (is.list(x)) {
-    return(any(vapply(x, script_node_has_datalines, NA)))
+    n <- length(children)
+    if (!n) {
+      next
+    }
+    need <- top + n
+    if (need > length(stack)) {
+      length(stack) <- max(need, 2L * length(stack))
+    }
+    stack[(top + 1L):need] <- children
+    top <- need
   }
   FALSE
 }
 
+script_token_shape <- function(src) {
+  tok <- tryCatch(sas_lex(paste(src, collapse = "\n")), error = function(e) NULL)
+  if (is.null(tok) || !nrow(tok)) {
+    return(NULL)
+  }
+  n <- nrow(tok)
+  val <- tolower(tok$value)
+  is_macro_kw <- tok$type == "macro"
+  starts <- which(is_macro_kw & val == "%macro")
+  ends <- which(is_macro_kw & val == "%mend")
+  in_macro <- logical(n)
+  for (s in starts) {
+    e <- ends[ends > s]
+    e <- if (length(e)) e[[1L]] else n
+    in_macro[s:e] <- TRUE
+    idx <- if (e > s) seq.int(s + 1L, e) else integer()
+    goto <- idx[is_macro_kw[idx] & val[idx] == "%goto"]
+    computed <- FALSE
+    for (k in goto) {
+      if (k < e && tok$type[k + 1L] == "macro_var") {
+        computed <- TRUE
+        break
+      }
+    }
+    if (!computed) {
+      next
+    }
+    call <- idx[tok$type[idx] == "name" & val[idx] == "call"]
+    for (k in call) {
+      if (k + 2L <= e && val[k + 1L] == "symput" && tok$type[k + 2L] == "lparen") {
+        return(list(kind = "goto_symput", line = tok$line[k]))
+      }
+    }
+  }
+  ev <- which(is_macro_kw & val == "%eval" & !in_macro)
+  for (i in ev) {
+    if (i >= n || tok$type[i + 1L] != "lparen") {
+      next
+    }
+    depth <- 1L
+    j <- i + 2L
+    while (j <= n) {
+      if (tok$type[j] == "lparen") {
+        depth <- depth + 1L
+      } else if (tok$type[j] == "rparen") {
+        depth <- depth - 1L
+        if (depth == 0L) {
+          break
+        }
+      }
+      j <- j + 1L
+    }
+    if (j > n || depth != 0L || j <= i + 2L) {
+      next
+    }
+    last <- j - 1L
+    tail <- val[last]
+    is_op <- tok$type[last] == "op" ||
+      (tok$type[last] == "name" &&
+        tail %in% c("and", "or", "not", "eq", "ne", "gt", "lt", "ge", "le", "in"))
+    if (is_op) {
+      return(list(kind = "eval_missing", line = tok$line[i]))
+    }
+  }
+  NULL
+}
+
 script_shape_check <- function(src, nodes, events = NULL) {
-  code <- paste(src, collapse = "\n")
   if (!is.null(events) && nrow(events)) {
     place_lines <- unique(unlist(
       lapply(events$places, function(p) {
@@ -63,17 +148,17 @@ script_shape_check <- function(src, nodes, events = NULL) {
       nd$line
     )
   }
-  if (
-    grepl("%goto[ \t]+&", code, ignore.case = TRUE) &&
-      grepl("call[ \t]+symput[ \t]*\\(", code, ignore.case = TRUE)
-  ) {
+  token_shape <- script_token_shape(src)
+  if (!is.null(token_shape) && identical(token_shape$kind, "goto_symput")) {
     abort_unsupported(
-      "a macro with a computed %GOTO and CALL SYMPUT (the script cannot place its log lines yet)"
+      "a macro with a computed %GOTO and CALL SYMPUT (the script cannot place its log lines yet)",
+      token_shape$line
     )
   }
-  if (grepl("%eval[ \t]*\\([^)]*[+*/-][ \t]*\\)", code, ignore.case = TRUE)) {
+  if (!is.null(token_shape) && identical(token_shape$kind, "eval_missing")) {
     abort_unsupported(
-      "an open-code %EVAL expression with a missing operand (the script cannot express the syntax-check mode yet)"
+      "an open-code %EVAL expression with a missing operand (the script cannot express the syntax-check mode yet)",
+      token_shape$line
     )
   }
   invisible(TRUE)

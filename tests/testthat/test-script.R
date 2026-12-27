@@ -1804,6 +1804,15 @@ test_that("translation and script fail loud for shapes a script cannot express y
   )
   expect_s3_class(sas_translate(plain), "sasonr_translation")
   expect_s3_class(sas_script(run_shape(plain)), "sasonr_script")
+  # the same words in comments and strings are not the shapes
+  harmless <- paste(
+    "/* %eval(1 +) */",
+    "%macro h; /* %goto &x; */ data a; call symput('x','y'); run; %mend;",
+    "%h",
+    "data b; y = '%eval(1 +)'; run;",
+    sep = "\n"
+  )
+  expect_s3_class(sas_translate(harmless), "sasonr_translation")
   # DATALINES in a macro-generated DATA step: the macro ERROR and the
   # syntax-check mode it starts cannot be expressed by the script
   check_shape(
