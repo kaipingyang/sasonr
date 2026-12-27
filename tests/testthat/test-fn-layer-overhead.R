@@ -83,6 +83,15 @@ test_that("fn_call() and sas_rt_fcall() agree over the registry sample", {
   }
 })
 
+test_that("fn_call() forwards a named implementation option", {
+  s <- sas_session()
+  d <- as.numeric(as.Date(c("2020-01-01", "2021-01-01")))
+  args <- list(d[[1]], d[[2]], "AGE", .whole = TRUE)
+  old <- fl_run(sas_rt_fcall, "yrdif", sas_fn_yrdif, args, c(1L, 1L), TRUE, TRUE, s)
+  new <- fl_run(fn_call, "yrdif", sas_fn_yrdif, args, c(1L, 1L), TRUE, TRUE, s)
+  expect_identical(new, old)
+})
+
 test_that("the domain of the case functions marks only values outside ASCII", {
   x <- c("abc", "", NA, "\u00e9", "A\u00df", " ", "x\u4e2d")
   wide <- c(FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE)
