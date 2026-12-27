@@ -6,6 +6,7 @@ script_flat <- function(x) {
   txt <- gsub("[|]>\n *", "|> ", txt)
   txt <- gsub("[(]\n *", "(", txt)
   txt <- gsub(",\n *", ", ", txt)
+  txt <- gsub("=\n *", "= ", txt)
   txt <- gsub("\n *[)]", ")", txt)
   strsplit(txt, "\n", fixed = TRUE)[[1]]
 }
