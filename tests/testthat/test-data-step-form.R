@@ -387,7 +387,13 @@ test_that("the declarations must agree with the SAS text; other forms fail loud"
     class = "sasonr_form_mismatch"
   )
   expect_error(
-    sas_data_step(s, data = "o", set = sas_dataset("l", keep = a), body, .sas_src = src),
+    sas_data_step(
+      s,
+      data = "o",
+      set = sas_dataset("l", where = sas_expr("a > 1")),
+      body,
+      .sas_src = src
+    ),
     class = "sasonr_unsupported"
   )
   # the function returns something else than the data frame of the step

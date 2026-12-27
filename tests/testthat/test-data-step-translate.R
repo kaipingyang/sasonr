@@ -83,6 +83,31 @@ test_that("SET of several data sets and IN= are written in the declared-input fo
   expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
 })
 
+test_that("KEEP=, DROP= and RENAME= are written in the declared-input form", {
+  prog <- paste(
+    "data a; id = 1; x = 2; z = 3; run;",
+    "data b; set a(keep=id x); run;",
+    "data c; set a(drop=z); run;",
+    "data d; set a(rename=(x=y)); run;",
+    "data e; set a(keep=id x rename=(x=y)); run;",
+    sep = "\n"
+  )
+  r <- sas_run(prog)
+  txt <- tr_script_text(r)
+  expect_match(txt, 'set = sas_dataset("a", keep = c("id", "x"))', fixed = TRUE)
+  expect_match(txt, 'set = sas_dataset("a", drop = c("z"))', fixed = TRUE)
+  expect_match(txt, 'set = sas_dataset("a", rename = c(y = x))', fixed = TRUE)
+  expect_match(
+    txt,
+    'set = sas_dataset("a", keep = c("id", "x"), rename = c(y = x))',
+    fixed = TRUE
+  )
+  expect_false(grepl("sas_rt_ds", txt, fixed = TRUE))
+  s <- tr_run_script(txt)
+  expect_identical(sas_work(s), r$work)
+  expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
+})
+
 test_that("sas_run() runs the declared-input form through the shell", {
   n <- 0L
   real <- ds_form_exec
@@ -177,7 +202,7 @@ test_that("the comment above a function of WORK says why the form does not fit",
     w <- regmatches(txt, gregexpr("# a function of WORK, not of declared inputs: [^\n]*", txt))[[1]]
     sub("^# a function of WORK, not of declared inputs: ", "", w[length(w)])
   }
-  expect_equal(why("data b; set a(keep = id xv); run;"), "data set options (KEEP=)")
+  expect_equal(why("data b; set a(where = (xv > 1)); run;"), "data set options (WHERE=)")
   expect_equal(why("data b; set a; where xv > 1; run;"), "a WHERE statement")
   expect_equal(why("data b; merge a a2 end = e; by id; run;"), "END= on MERGE")
   expect_equal(why("data b; set a; by descending id; run;"), "BY DESCENDING")

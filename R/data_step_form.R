@@ -966,20 +966,7 @@ ds_form_inputs <- function(kind, x) {
   txt <- vapply(x, function(d) unclass(d)[1], "")
   p <- sas_parse(paste0("data _null_; ", kind, " ", paste(txt, collapse = " "), "; run;"))
   st <- p$steps[[1]]$stmts[[1]]
-  lapply(st$datasets, function(d) {
-    other <- setdiff(names(d$options), "in_var")
-    if (length(other)) {
-      abort_unsupported_construct(paste0(
-        "the data set option ",
-        toupper(sub("_var$", "", other[1])),
-        "= in the procedure form"
-      ))
-    }
-    list(
-      name = sub("^work[.]", "", tolower(d$name)),
-      in_var = tolower(d$options$in_var %||% NA_character_)
-    )
-  })
+  lapply(st$datasets, ds_form_input_fields)
 }
 
 # The DATA step of `.sas_src` must declare what the arguments say: its
@@ -1221,9 +1208,24 @@ ds_form_read <- function(work, spec) {
     }
   }
   dfs <- lapply(spec$inputs, function(i) {
-    d <- sas_rt_ds(work, i$name)
     m <- in_meta[[i$name]]
-    if (!spec$translated && !is.null(m) && !identical(names(d), m$vars)) {
+    has_opts <- !is.null(i$keep) || !is.null(i$drop) || !is.null(i$rename)
+    plan_names <- NULL
+    d <- if (has_opts && !is.null(m)) {
+      plan <- ds_in_plan(m$vars, i$opts, i$name, spec$line)
+      plan_names <- plan$names
+      sas_rt_ds(work, i$name, keep = plan$vars, rename = i$rename)
+    } else if (has_opts) {
+      abort_unsupported_construct(paste0(
+        "reading ",
+        toupper(i$name),
+        " with data set options in the procedure form without its metadata"
+      ))
+    } else {
+      sas_rt_ds(work, i$name)
+    }
+    expected <- if (has_opts) plan_names else m$vars
+    if (!spec$translated && !is.null(m) && !identical(names(d), expected)) {
       abort_unsupported_construct(paste0(
         "the input ",
         toupper(i$name),

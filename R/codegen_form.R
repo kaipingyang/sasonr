@@ -57,19 +57,15 @@ ds_form_translate <- function(an, step, cx, header) {
     return(no(paste0("reading with ", toupper(rd$stmt))))
   }
   kind <- rd$stmt
-  # the data sets: names in WORK or a library, IN= the only data set option
-  inputs <- list()
+  # the data sets: names in WORK or a library, with IN= and KEEP=/DROP=/
+  # RENAME= options
   for (d in rd$datasets) {
-    name <- sub("^work[.]", "", tolower(d$name))
-    other <- setdiff(names(d$options), "in_var")
+    other <- setdiff(names(d$options), c("in_var", "keep", "drop", "rename"))
     if (length(other)) {
       return(no(paste0("data set options (", toupper(sub("_var$", "", other[1])), "=)")))
     }
-    inputs <- c(
-      inputs,
-      list(list(name = name, in_var = tolower(d$options$in_var %||% NA_character_)))
-    )
   }
+  inputs <- lapply(rd$datasets, ds_form_input_fields)
   if (length(an$dsir$slots$where$effective)) {
     return(no("a WHERE statement"))
   }
@@ -86,8 +82,15 @@ ds_form_translate <- function(an, step, cx, header) {
   }
   # the reading as the program path's code does it: the data sets as stored
   src_lang <- cgi_run(source_item(an))
-  reads <- lapply(inputs, function(i) {
-    rlang::call2("sas_rt_ds", quote(work), i$name)
+  reads <- lapply(rd$datasets, function(d) {
+    args <- list(quote(work), sub("^work[.]", "", tolower(d$name)))
+    if (!is.null(d$options$keep) || !is.null(d$options$drop)) {
+      args$keep <- cg_val(d$vars)
+    }
+    if (!is.null(d$options$rename)) {
+      args$rename <- rlang::call2("c", !!!as.list(d$options$rename))
+    }
+    rlang::call2("sas_rt_ds", !!!args)
   })
   first <- list()
   if (kind == "set") {
@@ -979,12 +982,81 @@ ds_form_attrs_lang <- function(an, inputs, o, m, given) {
   rlang::call2("sas_attrs", !!!out)
 }
 
+# The input of a parsed SET/MERGE data set: its name, IN= and the data set
+# options keep/drop/rename. `opts` keeps the parsed options for ds_in_plan().
+ds_form_input_fields <- function(d) {
+  o <- d$options
+  bad <- setdiff(names(o), c("keep", "drop", "rename", "in_var"))
+  if (length(bad)) {
+    abort_unsupported_construct(paste0(
+      "the data set option ",
+      toupper(sub("_var$", "", bad[1])),
+      "= in the procedure form"
+    ))
+  }
+  items <- function(x) {
+    if (is.null(x)) {
+      return(NULL)
+    }
+    v <- vapply(
+      x,
+      function(it) {
+        nm <- if (identical(it$kind, "range")) {
+          paste0(it$from, "-", it$to)
+        } else {
+          it$text %||% it$name
+        }
+        if (!is.character(nm) || length(nm) != 1L) {
+          abort_unsupported_construct("a variable list in a data set option in the procedure form")
+        }
+        tolower(nm)
+      },
+      ""
+    )
+    sort(unique(v))
+  }
+  ren <- o$rename
+  if (!is.null(ren)) {
+    ren <- stats::setNames(tolower(unname(ren)), tolower(names(ren)))
+    ren <- ren[order(names(ren))]
+  }
+  list(
+    name = sub("^work[.]", "", tolower(d$name)),
+    in_var = tolower(o$in_var %||% NA_character_),
+    keep = items(o$keep),
+    drop = items(o$drop),
+    rename = ren,
+    opts = o
+  )
+}
+
+# The fields compared by ds_form_check_step(); the parsed option nodes carry
+# source positions and are not part of the comparison.
+ds_form_input_norm <- function(i) {
+  i$opts <- NULL
+  i
+}
+
+# The option text of a declared input (ds_form_decl()).
+ds_form_input_opts <- function(i) {
+  parts <- list(
+    keep = if (!is.null(i$keep)) paste0("keep=", paste(i$keep, collapse = " ")),
+    drop = if (!is.null(i$drop)) paste0("drop=", paste(i$drop, collapse = " ")),
+    rename = if (!is.null(i$rename)) {
+      paste0("rename=(", paste0(names(i$rename), "=", i$rename, collapse = " "), ")")
+    },
+    in_var = if (!is.na(i$in_var)) paste0("in=", i$in_var)
+  )
+  parts <- Filter(Negate(is.null), parts)
+  if (length(parts)) paste0("(", paste(unlist(parts), collapse = " "), ")") else ""
+}
+
 # The values of the declared inputs as sas_data_step() takes them: `set`, a
-# name; `merge`, the names with IN= as data set texts.
+# name; `merge`, the names with their options as data set texts.
 ds_form_decl <- function(form) {
   txt <- vapply(
     form$inputs,
-    function(i) if (is.na(i$in_var)) i$name else paste0(i$name, "(in=", i$in_var, ")"),
+    function(i) paste0(i$name, ds_form_input_opts(i)),
     ""
   )
   if (form$kind == "set") list(set = txt, merge = NULL) else list(set = NULL, merge = txt)
@@ -994,10 +1066,25 @@ ds_form_decl <- function(form) {
 # for an IN= variable), by, end, dow.
 ds_form_decl_args <- function(form) {
   ds <- lapply(form$inputs, function(i) {
-    if (is.na(i$in_var)) {
+    args <- list(i$name)
+    if (!is.null(i$keep)) {
+      args$keep <- rlang::call2("c", !!!as.list(i$keep))
+    }
+    if (!is.null(i$drop)) {
+      args$drop <- rlang::call2("c", !!!as.list(i$drop))
+    }
+    if (!is.null(i$rename)) {
+      vals <- lapply(names(i$rename), rlang::sym)
+      names(vals) <- unname(i$rename)
+      args$rename <- rlang::call2("c", !!!vals)
+    }
+    if (!is.na(i$in_var)) {
+      args$in_var <- rlang::sym(i$in_var)
+    }
+    if (length(args) == 1L) {
       i$name
     } else {
-      rlang::call2("sas_dataset", i$name, in_var = rlang::sym(i$in_var))
+      rlang::call2("sas_dataset", !!!args)
     }
   })
   inputs <- if (length(ds) == 1L) {
@@ -1161,18 +1248,13 @@ ds_form_check_step <- function(step, data, kind, inputs, by, end, dow) {
   if (!is.null(r$nobs) || !is.null(r$point) || !is.null(r$updatemode)) {
     abort_unsupported_construct("NOBS=, POINT= or UPDATEMODE= in the procedure form", step$line)
   }
-  got <- lapply(r$datasets, function(d) {
-    list(
-      name = sub("^work[.]", "", tolower(d$name)),
-      in_var = tolower(d$options$in_var %||% NA_character_)
-    )
-  })
-  if (!identical(got, inputs)) {
+  got <- lapply(r$datasets, function(d) ds_form_input_norm(ds_form_input_fields(d)))
+  if (!identical(got, lapply(inputs, ds_form_input_norm))) {
     fail(paste0(
       toupper(kind),
       " reads ",
       paste(vapply(r$datasets, `[[`, "", "name"), collapse = " "),
-      " with other data sets or IN= variables"
+      " with other data sets or data set options"
     ))
   }
   if (!identical(tolower(r$end %||% NA_character_), tolower(end %||% NA_character_))) {
