@@ -1316,12 +1316,18 @@ script_exec_after_sql <- function(eng, text, line) {
 # The recorded nodes as kept in a translation; sas_script() builds the IR
 # from them (a run never fails because of its script).
 script_raw <- function(nodes, mode, inputs, src = character(), chunk_lines = integer()) {
-  # every program line the engine took must be covered by a script node; a gap
-  # is recorded here and sas_script() fails loud with it (a run never fails
-  # because of its script)
-  gap <- script_coverage_check(src, nodes, chunk_lines)
+  # The coverage check needs one scan of the whole program.  Keep it lazy: a
+  # run that never asks for a script must not pay for that scan; sas_script()
+  # performs it and fails loud with a gap.
   structure(
-    list(nodes = nodes, mode = mode, inputs = inputs, src = src, uncovered = gap),
+    list(
+      nodes = nodes,
+      mode = mode,
+      inputs = inputs,
+      src = src,
+      uncovered = NULL,
+      check = list(nodes = nodes, src = src, chunk_lines = chunk_lines)
+    ),
     class = "sasonr_script_raw"
   )
 }
@@ -2226,6 +2232,13 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
     )
   }
   raw <- tr$script
+  if (is.null(raw$uncovered) && !is.null(raw$check)) {
+    raw$uncovered <- script_coverage_check(
+      raw$check$src,
+      raw$check$nodes,
+      raw$check$chunk_lines
+    )
+  }
   if (!is.null(raw$uncovered)) {
     abort_unsupported(raw$uncovered$why, raw$uncovered$lines)
   }
