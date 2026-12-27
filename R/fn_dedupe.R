@@ -278,7 +278,7 @@ fn_dd_fcall <- function(name, f, args, .at, .exact) {
     fixed[2L] <- TRUE
   }
   fn_dd_run(args, fixed, function(a) {
-    do.call(sas_rt_fcall, c(list(name, f), a, list(.at = .at, .exact = .exact)))
+    do.call(fn_call, c(list(name, f), a, list(.at = .at, .exact = .exact)))
   })
 }
 
