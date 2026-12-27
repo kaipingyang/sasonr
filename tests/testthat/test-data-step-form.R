@@ -390,7 +390,7 @@ test_that("the declarations must agree with the SAS text; other forms fail loud"
     sas_data_step(
       s,
       data = "o",
-      set = sas_dataset("l", where = sas_expr("a > 1")),
+      set = sas_dataset("l", label = "L"),
       body,
       .sas_src = src
     ),

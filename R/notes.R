@@ -542,7 +542,7 @@ where_push_not <- function(x) {
 }
 
 # The text of a WHERE expression (for the "WHERE ...;" line of a NOTE).
-where_text <- function(e) {
+where_text <- function(e, code = FALSE) {
   e <- where_push_not(where_fold_signs(e))
   w <- function(x, top = FALSE) {
     switch(
@@ -612,7 +612,11 @@ where_text <- function(e) {
         }
         paste0(
           w(x$lhs),
-          if (x$op == "^=") " not = " else x$op,
+          if (x$op == "^=") {
+            if (isTRUE(code)) "^=" else " not = "
+          } else {
+            x$op
+          },
           if (isTRUE(x$colon)) ":" else "",
           w(x$rhs)
         )

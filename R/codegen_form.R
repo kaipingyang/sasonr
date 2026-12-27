@@ -57,17 +57,26 @@ ds_form_translate <- function(an, step, cx, header) {
     return(no(paste0("reading with ", toupper(rd$stmt))))
   }
   kind <- rd$stmt
-  # the data sets: names in WORK or a library, with IN= and KEEP=/DROP=/
-  # RENAME= options
+  # the data sets: names in WORK or a library, with IN= and data set options
   for (d in rd$datasets) {
-    other <- setdiff(names(d$options), c("in_var", "keep", "drop", "rename"))
+    other <- setdiff(
+      names(d$options),
+      c("in_var", "keep", "drop", "rename", "where", "firstobs", "obs")
+    )
     if (length(other)) {
       return(no(paste0("data set options (", toupper(sub("_var$", "", other[1])), "=)")))
     }
   }
   inputs <- lapply(rd$datasets, ds_form_input_fields)
-  if (length(an$dsir$slots$where$effective)) {
-    return(no("a WHERE statement"))
+  stmt_where <- an$dsir$slots$where$effective
+  if (!is.null(stmt_where)) {
+    stmt_where <- where_text(stmt_where, code = TRUE)
+    inputs <- lapply(inputs, function(i) {
+      if (is.null(i$where)) {
+        i$where <- stmt_where
+      }
+      i
+    })
   }
   by <- tolower(rd$by_spec$vars %||% character())
   if (any(rd$by_spec$descending %||% FALSE)) {
@@ -82,16 +91,17 @@ ds_form_translate <- function(an, step, cx, header) {
   }
   # the reading as the program path's code does it: the data sets as stored
   src_lang <- cgi_run(source_item(an))
-  reads <- lapply(rd$datasets, function(d) {
-    args <- list(quote(work), sub("^work[.]", "", tolower(d$name)))
-    if (!is.null(d$options$keep) || !is.null(d$options$drop)) {
-      args$keep <- cg_val(d$vars)
+  old_reads <- cg_state$reads
+  cg_state$reads <- NULL
+  reads <- tryCatch(
+    lapply(rd$datasets, function(d) {
+      rec <- ds_opts_record(d)
+      cgi_run(ds_opts_apply(rec, an, where = an$dsir$slots$where$effective, truncate = FALSE))
+    }),
+    finally = {
+      cg_state$reads <- old_reads
     }
-    if (!is.null(d$options$rename)) {
-      args$rename <- rlang::call2("c", !!!as.list(d$options$rename))
-    }
-    rlang::call2("sas_rt_ds", !!!args)
-  })
+  )
   first <- list()
   if (kind == "set") {
     iv <- vapply(inputs, `[[`, "", "in_var")
@@ -986,7 +996,10 @@ ds_form_attrs_lang <- function(an, inputs, o, m, given) {
 # options keep/drop/rename. `opts` keeps the parsed options for ds_in_plan().
 ds_form_input_fields <- function(d) {
   o <- d$options
-  bad <- setdiff(names(o), c("keep", "drop", "rename", "in_var"))
+  bad <- setdiff(
+    names(o),
+    c("keep", "drop", "rename", "where", "firstobs", "obs", "in_var")
+  )
   if (length(bad)) {
     abort_unsupported_construct(paste0(
       "the data set option ",
@@ -1020,12 +1033,16 @@ ds_form_input_fields <- function(d) {
     ren <- stats::setNames(tolower(unname(ren)), tolower(names(ren)))
     ren <- ren[order(names(ren))]
   }
+  wh <- if (is.null(o$where)) NULL else where_text(o$where, code = TRUE)
   list(
     name = sub("^work[.]", "", tolower(d$name)),
     in_var = tolower(o$in_var %||% NA_character_),
     keep = items(o$keep),
     drop = items(o$drop),
     rename = ren,
+    where = wh,
+    firstobs = o$firstobs,
+    obs = o$obs,
     opts = o
   )
 }
@@ -1037,6 +1054,17 @@ ds_form_input_norm <- function(i) {
   i
 }
 
+# The WHERE statement that applies (the last one, nested statements too).
+ds_form_step_where <- function(step) {
+  last <- NULL
+  ds_form_walk(step$stmts, function(s) {
+    if (identical(s$stmt, "where")) {
+      last <<- where_text(s$cond, code = TRUE)
+    }
+  })
+  last
+}
+
 # The option text of a declared input (ds_form_decl()).
 ds_form_input_opts <- function(i) {
   parts <- list(
@@ -1044,6 +1072,13 @@ ds_form_input_opts <- function(i) {
     drop = if (!is.null(i$drop)) paste0("drop=", paste(i$drop, collapse = " ")),
     rename = if (!is.null(i$rename)) {
       paste0("rename=(", paste0(names(i$rename), "=", i$rename, collapse = " "), ")")
+    },
+    where = if (!is.null(i$where)) paste0("where=(", i$where, ")"),
+    firstobs = if (!is.null(i$firstobs)) {
+      paste0("firstobs=", format(i$firstobs, digits = 15L, scientific = FALSE, trim = TRUE))
+    },
+    obs = if (!is.null(i$obs)) {
+      paste0("obs=", format(i$obs, digits = 15L, scientific = FALSE, trim = TRUE))
     },
     in_var = if (!is.na(i$in_var)) paste0("in=", i$in_var)
   )
@@ -1077,6 +1112,15 @@ ds_form_decl_args <- function(form) {
       vals <- lapply(names(i$rename), rlang::sym)
       names(vals) <- unname(i$rename)
       args$rename <- rlang::call2("c", !!!vals)
+    }
+    if (!is.null(i$where)) {
+      args$where <- rlang::call2("sas_expr", i$where)
+    }
+    if (!is.null(i$firstobs)) {
+      args$firstobs <- i$firstobs
+    }
+    if (!is.null(i$obs)) {
+      args$obs <- i$obs
     }
     if (!is.na(i$in_var)) {
       args$in_var <- rlang::sym(i$in_var)
@@ -1249,6 +1293,15 @@ ds_form_check_step <- function(step, data, kind, inputs, by, end, dow) {
     abort_unsupported_construct("NOBS=, POINT= or UPDATEMODE= in the procedure form", step$line)
   }
   got <- lapply(r$datasets, function(d) ds_form_input_norm(ds_form_input_fields(d)))
+  sw <- ds_form_step_where(step)
+  if (!is.null(sw)) {
+    got <- lapply(got, function(i) {
+      if (is.null(i$where)) {
+        i$where <- sw
+      }
+      i
+    })
+  }
   if (!identical(got, lapply(inputs, ds_form_input_norm))) {
     fail(paste0(
       toupper(kind),

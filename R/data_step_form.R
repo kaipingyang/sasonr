@@ -1193,6 +1193,19 @@ ds_form_check_eq <- function(fn, df) {
 # statement reads them, the automatic variables added (FIRST./LAST., IN=,
 # END=), the variables named and attributed as in WORK's metadata, character
 # values as stored (padded with blanks to their length).
+ds_form_where <- function(df, text) {
+  cl <- rlang::call2(
+    "filter",
+    quote(df),
+    rlang::call2(
+      "sas_rt_where_cond",
+      rlang::call2("sas_expr", text)
+    ),
+    .ns = "dplyr"
+  )
+  eval(cl, envir = environment())
+}
+
 ds_form_read <- function(work, spec) {
   in_meta <- spec$in_meta
   ses <- sas_rt_active()
@@ -1223,6 +1236,12 @@ ds_form_read <- function(work, spec) {
       ))
     } else {
       sas_rt_ds(work, i$name)
+    }
+    if (!is.null(i$where)) {
+      d <- ds_form_where(d, i$where)
+    }
+    if (!is.null(i$firstobs) || !is.null(i$obs)) {
+      d <- sas_rt_obs_window(d, i$firstobs, i$obs)
     }
     expected <- if (has_opts) plan_names else m$vars
     if (!spec$translated && !is.null(m) && !identical(names(d), expected)) {

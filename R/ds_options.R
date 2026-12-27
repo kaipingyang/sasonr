@@ -110,7 +110,7 @@ ds_opts_record <- function(d) {
 #'   or NULL. WHERE= on the data set takes precedence over it.
 #' @return A [cgi()] item: the call (one expression) and its display text.
 #' @noRd
-ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL) {
+ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL, truncate = TRUE) {
   args <- list(rlang::sym("work"), rec$name)
   if (!is.null(rec$keep) || !is.null(rec$drop)) {
     args$keep <- cg_val(rec$vars)
@@ -153,7 +153,7 @@ ds_opts_apply <- function(rec, an, obs_col = FALSE, where = NULL) {
   # variable (defined by an earlier data set) are truncated
   m <- an$meta[[rec$name]]
   trunc <- FALSE
-  if (!is.null(an$info) && !is.null(m)) {
+  if (truncate && !is.null(an$info) && !is.null(m)) {
     tr <- list()
     # looked up once for all variables (hashed matches, not a scan per variable)
     infs <- list_lookup(an$info, rec$out_names[seq_along(rec$vars)])
