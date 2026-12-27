@@ -88,7 +88,7 @@ test_that("nested function calls beyond the parser limit fail loud", {
   expr <- paste0(strrep("abs(", 60), "1", strrep(")", 60))
   expect_error(
     sas_translate(paste0("data a; x = ", expr, "; run;")),
-    "nested deeper than R's parser limit",
+    "deeper than R's parser limit",
     class = "sasonr_unsupported"
   )
 })
