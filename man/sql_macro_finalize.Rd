@@ -23,7 +23,7 @@ is \code{TRUE}).}
 
 \item{.at}{Optional source location \code{c(line, col)} for log NOTEs.}
 
-\item{.exact}{Passed to \code{sas_rt_fcall()}.}
+\item{.exact}{Passed to \code{fn_call()}.}
 
 \item{.len}{Optional target character length forwarded to functions that
 accept \code{.len} (such as \code{CAT}, \code{CATS}, \code{CATT}, \code{CATX}).}
@@ -38,7 +38,7 @@ Thin R boundary gate for DuckDB macros that return a struct:
 \item \verb{\{value, miss_code\}} structs decode SAS special missing codes (such as
 \code{.I} / \code{.M} from \code{DIVIDE}) back into IEEE NaN payloads without recomputing.
 \item \verb{\{value, invalid\}} structs evaluate only the sparse rows flagged
-\code{invalid = TRUE} through the R function layer (\code{sas_rt_fcall()} /
+\code{invalid = TRUE} through the R function layer (\code{fn_call()} /
 \verb{sas_fn_*()}), preserving log NOTEs, \verb{_ERROR_} and strict-mode gates
 without recomputing valid rows.
 \item Structs carrying both \code{miss_code} and \code{invalid} decode \code{miss_code} first

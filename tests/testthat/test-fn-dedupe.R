@@ -92,11 +92,11 @@ test_that("a call with data errors runs on all rows", {
   bad <- rep(c("01JAN2020", "x"), length.out = n)
   expect_dd_same(function() sas_fn_input(bad, "date9."), s)
   expect_dd_same(function() sas_fn_intnx("foo", x, 1), s)
-  # translated code: sas_rt_fcall() with the wrapper
-  expect_dd_same(function() sas_rt_fcall("sqrt", sas_fn_sqrt, x, .at = c(3L, 7L)), s)
-  expect_dd_same(function() sas_rt_fcall("mod", sas_fn_mod, x, 0, .at = c(3L, 7L)), s)
+  # translated code: fn_call() with the wrapper
+  expect_dd_same(function() fn_call("sqrt", sas_fn_sqrt, x, .at = c(3L, 7L)), s)
+  expect_dd_same(function() fn_call("mod", sas_fn_mod, x, 0, .at = c(3L, 7L)), s)
   r <- expect_dd_same(
-    function() sas_rt_fcall("mod", sas_fn_mod, rep(c(7, 8), n / 2), 3, .at = c(3L, 7L)),
+    function() fn_call("mod", sas_fn_mod, rep(c(7, 8), n / 2), 3, .at = c(3L, 7L)),
     s
   )
   expect_identical(r$value, rep(c(1, 2), n / 2))

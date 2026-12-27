@@ -161,7 +161,7 @@ test_that("division of one number each agrees with the general branch", {
   expect_identical(sas_rt_div(1, 4), 0.25)
 })
 
-test_that("sas_rt_fcall() of one value per argument agrees with the general branch", {
+test_that("fn_call() of one value per argument agrees with the general branch", {
   # the value and whether anything was recorded (a data error, a place)
   with_rt <- function(expr) {
     act <- sasonr:::.active
@@ -207,11 +207,11 @@ test_that("sas_rt_fcall() of one value per argument agrees with the general bran
     a <- cl[-1]
     f <- get(paste0("sas_fn_", name), ns)
     one <- tryCatch(
-      with_rt(rlang::exec(sas_rt_fcall, name, f, !!!a, .at = c(4L, 9L))),
+      with_rt(rlang::exec(fn_call, name, f, !!!a, .at = c(4L, 9L))),
       error = function(e) class(e)[1]
     )
     gen <- tryCatch(
-      with_rt(rlang::exec(sas_rt_fcall, name, f, !!!lapply(a, rep, 2L), .at = c(4L, 9L))),
+      with_rt(rlang::exec(fn_call, name, f, !!!lapply(a, rep, 2L), .at = c(4L, 9L))),
       error = function(e) class(e)[1]
     )
     info <- paste(name, paste(format(a), collapse = ", "))
@@ -223,7 +223,7 @@ test_that("sas_rt_fcall() of one value per argument agrees with the general bran
     expect_identical(one$err, gen$err, info = info)
     expect_identical(one$noted, gen$noted, info = info)
   }
-  expect_identical(sas_rt_fcall("mod", sas_fn_mod, 7, 3, .at = c(1L, 1L)), 1)
+  expect_identical(fn_call("mod", sas_fn_mod, 7, 3, .at = c(1L, 1L)), 1)
 })
 
 test_that("dom_or() of one code each gives the first code that is not ok", {

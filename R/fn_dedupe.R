@@ -27,7 +27,7 @@
 # argument with attributes or of another length leaves the call as it is.
 #
 # Entry points: the wrapper of each function in `fn_dd_pure` (fn_layer_wrap())
-# and sas_rt_fcall() with the wrapper as its function (translated code,
+# and fn_call() with the wrapper as its function (translated code,
 # %SYSFUNC).  Calls that an implementation makes (inside a checked call) and
 # calls inside a distinct-row evaluation are left as they are.
 
@@ -270,7 +270,7 @@ fn_dd_wrapper <- function(name, vals, given) {
   fn_dd_run(args, fixed, function(a) do.call(f, a))
 }
 
-# sas_rt_fcall() of the wrapper of `name` on the distinct rows of `args` (the
+# fn_call() of the wrapper of `name` on the distinct rows of `args` (the
 # SAS arguments by position).  list(value) or NULL.
 fn_dd_fcall <- function(name, f, args, .at, .exact) {
   fixed <- rep(FALSE, length(args))

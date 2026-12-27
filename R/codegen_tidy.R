@@ -653,12 +653,12 @@ gen_binary_call <- function(e, a, b, cx) {
 }
 
 # TRUE when a call of a function of the policy table may be written as the
-# direct call of its sas_fn_* wrapper instead of sas_rt_fcall(): DATA step code
+# direct call of its sas_fn_* wrapper instead of fn_call(): DATA step code
 # (not PROC SQL), exact counts (not guarded vectorised code), SAS arguments by
 # position only (none named, none empty).  Every sas_fn_* wrapper takes the
-# place `.at`; it then runs the policy step of sas_rt_fcall() on the same
+# place `.at`; it then runs the policy step of fn_call() on the same
 # arguments (fn_layer_call() -> fcall_args()).  The calls left to
-# sas_rt_fcall(): PROC SQL, guarded vectorised code (`.exact = FALSE`) and
+# fn_call(): PROC SQL, guarded vectorised code (`.exact = FALSE`) and
 # calls with a named or an empty argument (YRDIF with the AGE basis passes
 # `.whole`).
 fn_direct_ok <- function(e, args, in_sql, inexact) {
@@ -1337,7 +1337,7 @@ gen_call <- function(e, cx) {
   }
   in_sql <- identical(cx$an$context, "sql")
   if (fn_direct_ok(e, args, in_sql, inexact)) {
-    # the wrapper itself: it runs the same policy step as sas_rt_fcall()
+    # the wrapper itself: it runs the same policy step as fn_call()
     # (fn_layer_call(), zzz_fn_layer.R) with the place `.at`
     return(cg_call(fn_r_name(e$name), c(args, if (!is.null(e$col)) cg_at(e$line, e$col))))
   }

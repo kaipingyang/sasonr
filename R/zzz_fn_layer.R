@@ -12,7 +12,7 @@
 #     user formats of the session pass;
 #   - character arguments with bytes outside ASCII (sas_rt_chr_arg());
 #   - the argument domain of the policy table (fn_policy.R) through
-#     sas_rt_fcall(): arguments outside the exact domain go through the strict
+#     fn_call(): arguments outside the exact domain go through the strict
 #     gate, invalid arguments give SAS's missing result and a data error.
 # `options(sasonr.strict = FALSE)` is the one switch; there is no per-call
 # opt-out.
@@ -20,7 +20,7 @@
 # The context decides only where the messages go:
 #   - inside a submission or a step form (a session is running): data errors
 #     are log events of the session (spec 06), with the place `.at` when
-#     translated code gives it (sas_rt_fcall()) and without a place otherwise;
+#     translated code gives it (fn_call()) and without a place otherwise;
 #     strict warnings are recorded for the one NOTE at the end of the
 #     submission;
 #   - plain R (no session running): a data error (the invalid-argument NOTE,
@@ -40,9 +40,9 @@
 #   - the context of a function (DATA step, WHERE, PROC SQL, %SYSFUNC) is
 #     checked by the analyzer only (only it knows the context); the run-time
 #     gate of a call inside a submission checks the registry status;
-#   - data errors are written by the policy step only (sas_rt_fcall()), once
+#   - data errors are written by the policy step only (fn_call()), once
 #     per call: translated code (and %SYSFUNC) calls
-#     sas_rt_fcall(name, sas_fn_<name>, ...); sas_rt_fcall() recognises the
+#     fn_call(name, sas_fn_<name>, ...); fn_call() recognises the
 #     wrapper, runs the checks of the layer on the values it holds
 #     (fn_layer_unwrap()) and calls the implementation itself, so the policy
 #     step runs once.
@@ -269,7 +269,7 @@ fn_layer_call <- function(name, env, inner, vals, given) {
   at <- info$at_pos
   args <- fn_layer_args(info, vals, given)
   .at <- if (!is.na(at)) vals[[at]]
-  # sas_rt_fcall() on these values without do.call(): `run` takes no arguments
+  # fn_call() on these values without do.call(): `run` takes no arguments
   # of its own
   invoke <- function(f, has_at) f()
   if (in_sub) {
@@ -428,11 +428,11 @@ fn_layer_data_errors <- function(rt, name) {
 # character argument, the numeric missing value in a numeric one, fail loud
 # where the argument takes either type.  This is the one place of the
 # rule: a call of the wrapper (fn_layer_call(); fn_layer_fast() leaves such a
-# call to it) and sas_rt_fcall() (translated code, %SYSFUNC) call
+# call to it) and fn_call() (translated code, %SYSFUNC) call
 # fn_layer_na_any() on the argument values and, when it is TRUE, call again
 # with fn_layer_na_blank() of the values.  A call that an implementation makes
 # (inside a checked call) is not looked at.
-# fn_layer_na_any() and fn_layer_na_blank() are in fn_policy.R (sas_rt_fcall()
+# fn_layer_na_any() and fn_layer_na_blank() are in fn_policy.R (fn_call()
 # uses them).
 
 # The wrapper `f` of `name` called again with the blank value in place of

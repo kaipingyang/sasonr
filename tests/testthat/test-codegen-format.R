@@ -129,7 +129,7 @@ test_that("long named arguments and assignments keep the 80-column width", {
 # fmt: skip
 fmt_cases_more <- function() {
   list(
-    quote(x <- (function(.i) sas_rt_fcall("hms", sas_fn_hms, 0, 0, 0, .at = c(106L, 444L), zzzzzzz))),
+    quote(x <- (function(.i) fn_call("hms", sas_fn_hms, 0, 0, 0, .at = c(106L, 444L), zzzzzzz))),
     quote(y <- !sas_true(sas_not(sas_fn_missing(sas_rt_chr_arg(dsdecod, "missing", aaaaaaaaaaaaaaaaaa))))),
     quote(z <- df[sas_true(sas_not(sas_fn_missing(sas_rt_chr_arg(dsdecod, "missing")))), c("aaaaaaaaaaa", "bbbbbbbbbbbbb")]),
     quote(if (sas_true(sas_not(sas_fn_missing(sas_rt_chr_arg(dsdecod, "missing", aaaaaaaaaaaaaaaaaa))))) {
@@ -155,7 +155,7 @@ test_that("function literals, unary operators, indexes, conditions and constants
     cg_format(fmt_cases_more()[[1]]),
     c(
       "x <- (function(.i) {",
-      "  sas_rt_fcall(\"hms\", sas_fn_hms, 0, 0, 0, .at = c(106L, 444L), zzzzzzz)",
+      "  fn_call(\"hms\", sas_fn_hms, 0, 0, 0, .at = c(106L, 444L), zzzzzzz)",
       "})"
     )
   )

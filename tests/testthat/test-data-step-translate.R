@@ -192,7 +192,7 @@ test_that("a SAS function is called directly with its place, which places its NO
     "w = sas_fn_lgamma(sas_neg(xv, .at = c(6L, 28L)), .at = c(6L, 20L))",
     fixed = TRUE
   )
-  expect_no_match(txt, "sas_rt_fcall", fixed = TRUE)
+  expect_no_match(txt, "fn_call", fixed = TRUE)
   s <- tr_run_script(txt)
   expect_identical(sas_work(s)$b$w, rep(NA_real_, 3))
   log <- as.character(sas_log(s))

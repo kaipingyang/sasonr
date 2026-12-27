@@ -1,7 +1,7 @@
 # Run-time behaviour (as SAS documents it) of function calls with missing or invalid arguments.
 #
 # For a function listed in `fn_policy`, translated code calls
-# sas_rt_fcall(name, f, args, .at): the implementation computes the values; the
+# fn_call(name, f, args, .at): the implementation computes the values; the
 # wrapper writes the log NOTEs and sets _ERROR_:
 #   miss   a missing value (any kind) in one of the positions `pos` (default:
 #          every numeric argument):
@@ -1078,17 +1078,17 @@ choose_dom <- function(a) {
 #' counts the log NOTEs ("Missing values were generated", "Invalid argument
 #' to function", "Mathematical operations could not be performed"), sets
 #' `_ERROR_` and gives the missing results that the policy table defines.
-#' @param .name Function name.
-#' @param .f Implementation.
+#' @param name Function name.
+#' @param f Implementation.
 #' @param ... Arguments.
 #' @param .at `c(line, column)` of the call.
 #' @param .exact `FALSE` in vectorised code (counts are redone row by row).
 #' @keywords internal
 #' @export
-sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
+fn_call <- function(name, f, ..., .at = NULL, .exact = TRUE) {
   fcall_args(
-    .name,
-    .f,
+    name,
+    f,
     list(...),
     .at,
     .exact,
@@ -1096,14 +1096,7 @@ sas_rt_fcall <- function(.name, .f, ..., .at = NULL, .exact = TRUE) {
   )
 }
 
-#' @rdname sas_rt_fcall
-#' @keywords internal
-#' @export
-fn_call <- function(name, f, ..., .at = NULL, .exact = TRUE) {
-  sas_rt_fcall(name, f, ..., .at = .at, .exact = .exact)
-}
-
-# sas_rt_fcall() with the arguments as a list `args`; `invoke(f, has_at)`
+# fn_call() with the arguments as a list `args`; `invoke(f, has_at)`
 # calls the implementation `f` with the arguments (and `.at` when `has_at`).
 # The function layer calls it without do.call() (fn_layer_call()).
 fcall_args <- function(.name, .f, args, .at, .exact, invoke) {
@@ -1123,7 +1116,7 @@ fcall_args <- function(.name, .f, args, .at, .exact, invoke) {
       !identical(.fn_state$fn_layer, TRUE)
   ) {
     return(do.call(
-      sas_rt_fcall,
+      fn_call,
       c(list(.name, .f), fn_layer_na_blank(args, .name), list(.at = .at, .exact = .exact))
     ))
   }
@@ -1302,7 +1295,7 @@ fcall_args <- function(.name, .f, args, .at, .exact, invoke) {
   res
 }
 
-# TRUE when every argument of a sas_rt_fcall() call is one atomic value that
+# TRUE when every argument of a fn_call() call is one atomic value that
 # is not missing (NA): the call is one row, with no missing argument and no
 # character or logical NA.  At least one argument.
 fcall_scalar <- function(args) {
@@ -1317,7 +1310,7 @@ fcall_scalar <- function(args) {
   TRUE
 }
 
-# TRUE when `res` is one value that the end of sas_rt_fcall() returns as it
+# TRUE when `res` is one value that the end of fn_call() returns as it
 # is: for a numeric function one finite double, 0 or normal; otherwise one
 # character value that is not NA.
 fcall_plain1 <- function(res, num) {
@@ -1331,7 +1324,7 @@ fcall_plain1 <- function(res, num) {
   }
 }
 
-# The log NOTE of `kind` for the rows `rows` of a sas_rt_fcall() call.
+# The log NOTE of `kind` for the rows `rows` of a fn_call() call.
 fcall_note <- function(kind, rows, name, .at, .exact, args, p) {
   k <- sum(rows)
   if (k == 0) {
@@ -1358,7 +1351,7 @@ fcall_note <- function(kind, rows, name, .at, .exact, args, p) {
   )
 }
 
-# What sas_rt_fcall() needs of a function's policy, per name (built on first
+# What fn_call() needs of a function's policy, per name (built on first
 # use): the policy entry, whether a missing argument is noted, whether the
 # result is numeric, whether a non-finite result is noted and whether its
 # missing results are the ordinary missing value.
@@ -1512,7 +1505,7 @@ fn_layer_na_blank <- function(vals, name, first = 1L, either = NULL) {
 # The checks of the function layer (zzz_fn_layer.R) ------------------------------
 #
 # Every sas_fn_* call passes them: fn_layer_call() for a call of the wrapper,
-# sas_rt_fcall() (fn_layer_unwrap()) when translated code or %SYSFUNC passes
+# fn_call() (fn_layer_unwrap()) when translated code or %SYSFUNC passes
 # the wrapper to it.
 
 # Cached registry decisions: function names whose registry status needs no gate,
@@ -1573,7 +1566,7 @@ fn_layer_check <- function(name, vals, in_sub, chr) {
   invisible()
 }
 
-# sas_rt_fcall() with the wrapper of `name` as its function (translated code,
+# fn_call() with the wrapper of `name` as its function (translated code,
 # %SYSFUNC): the checks on the argument values it holds, and the implementation
 # it calls instead (no second policy step).  NULL for any other function and
 # for a call that an implementation makes.  The wrapper is recognised by its

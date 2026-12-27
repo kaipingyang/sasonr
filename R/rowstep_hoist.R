@@ -437,8 +437,8 @@ hoist_ok <- function(e, free) {
   if (f == "-" && length(args) == 1L) {
     return(is.numeric(args[[1]]))
   }
-  if (f == "sas_rt_fcall") {
-    # sas_rt_fcall("name", sas_fn_name, ...)
+  if (f == "fn_call") {
+    # fn_call("name", sas_fn_name, ...)
     return(
       length(args) >= 2L &&
         is.character(args[[1]]) &&

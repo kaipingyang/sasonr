@@ -3329,7 +3329,7 @@ sas_double_min <- 2.2250738585072014e-308
 # plus +0 is +0.  Everything else with a subnormal operand,
 # argument or result fails loud, at these choke points: the operators
 # (values.R), the comparisons (sas_cmp(), sas_true()), the function layer
-# (fn_layer_check(), fn_layer_result(), sas_rt_fcall()), the sum statement
+# (fn_layer_check(), fn_layer_result(), fn_call()), the sum statement
 # (sas_rt_sum_incr(), sas_rt_sum_total()) and the PROC SQL summary functions.
 
 # Whether `x` holds a subnormal number.

@@ -42,7 +42,7 @@ test_that("YRDIF AGE rounded to whole years is exact", {
   )
   # a long call: once per distinct row (fn_dedupe.R), the option kept
   n <- 2100L
-  got <- sasonr:::sas_rt_fcall(
+  got <- fn_call(
     "yrdif",
     sas_fn_yrdif,
     rep(s, length.out = n),

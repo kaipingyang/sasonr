@@ -254,10 +254,10 @@ test_that("the documented examples of a character NA argument", {
   expect_identical(sas_fn_cats(NA_real_, "b"), ".b")
 })
 
-test_that("character NA through sas_rt_fcall() and inside a submission", {
+test_that("character NA through fn_call() and inside a submission", {
   expect_identical(
-    sas_rt_fcall("notalnum", sas_fn_notalnum, c("a", NA_character_)),
-    sas_rt_fcall("notalnum", sas_fn_notalnum, c("a", " "))
+    fn_call("notalnum", sas_fn_notalnum, c("a", NA_character_)),
+    fn_call("notalnum", sas_fn_notalnum, c("a", " "))
   )
   expect_identical(sas_fn_lag(c("a", NA, "b")), sas_fn_lag(c("a", " ", "b")))
   r <- sas_run("data a; length x $3; x = ''; r1 = lengthc(x); r2 = upcase(x); run;")

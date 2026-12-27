@@ -312,7 +312,6 @@ internal sas_rt_do_test
 internal sas_rt_ds
 internal sas_rt_dump_spec
 internal sas_rt_err_sync
-internal sas_rt_fcall
 internal sas_rt_file_write
 internal sas_rt_hash_call
 internal sas_rt_hash_found_rc

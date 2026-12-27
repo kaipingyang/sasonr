@@ -1,4 +1,4 @@
-# The function layer (R/zzz_fn_layer.R, sas_rt_fcall() in R/fn_policy.R):
+# The function layer (R/zzz_fn_layer.R, fn_call() in R/fn_policy.R):
 # values, conditions, data errors and log records of direct calls and of
 # calls in a step.
 
@@ -32,11 +32,11 @@ fl_run <- function(call_fn, name, f, args, at, exact, strict, s) {
   out
 }
 
-test_that("sas_rt_fcall() gives values and data errors", {
+test_that("fn_call() gives values and data errors", {
   s <- sas_session()
   call <- function(name, args, exact = TRUE, strict = TRUE, sess = s) {
     f <- get(paste0("sas_fn_", name), envir = asNamespace("sasonr"))
-    fl_run(sas_rt_fcall, name, f, args, c(3L, 7L), exact, strict, sess)
+    fl_run(fn_call, name, f, args, c(3L, 7L), exact, strict, sess)
   }
   for (sess in list(s, NULL)) {
     r <- call("substrn", list("abcdef", 2, 3), sess = sess)
@@ -59,37 +59,12 @@ test_that("sas_rt_fcall() gives values and data errors", {
   expect_true(length(unlist(r$rt)) > 0)
 })
 
-test_that("fn_call() and sas_rt_fcall() agree over the registry sample", {
-  s <- sas_session()
-  f <- function(name) get(paste0("sas_fn_", name), envir = asNamespace("sasonr"))
-  cases <- list(
-    list("upcase", list("ab")),
-    list("mod", list(c(10, 10, NA), c(3, 0, 2))),
-    list("substrn", list("abcdef", 2, 3)),
-    list("mdy", list(13, 1, 2020)),
-    list("find", list("abcb", "b", "i", 2)),
-    list("sum", list(c(1, NA, 2), c(2, 3, NA)))
-  )
-  for (case in cases) {
-    name <- case[[1]]
-    args <- case[[2]]
-    for (exact in c(TRUE, FALSE)) {
-      for (strict in c(TRUE, FALSE)) {
-        old <- fl_run(sas_rt_fcall, name, f(name), args, c(3L, 7L), exact, strict, s)
-        new <- fl_run(fn_call, name, f(name), args, c(3L, 7L), exact, strict, s)
-        expect_identical(new, old, info = paste(name, exact, strict))
-      }
-    }
-  }
-})
-
 test_that("fn_call() forwards a named implementation option", {
   s <- sas_session()
-  d <- as.numeric(as.Date(c("2020-01-01", "2021-01-01")))
+  d <- as.numeric(as.Date(c("2020-01-01", "2021-01-01")) - as.Date("1960-01-01"))
   args <- list(d[[1]], d[[2]], "AGE", .whole = TRUE)
-  old <- fl_run(sas_rt_fcall, "yrdif", sas_fn_yrdif, args, c(1L, 1L), TRUE, TRUE, s)
-  new <- fl_run(fn_call, "yrdif", sas_fn_yrdif, args, c(1L, 1L), TRUE, TRUE, s)
-  expect_identical(new, old)
+  r <- fl_run(fn_call, "yrdif", sas_fn_yrdif, args, c(1L, 1L), TRUE, TRUE, s)
+  expect_identical(r$value, 1)
 })
 
 test_that("the domain of the case functions marks only values outside ASCII", {
@@ -210,7 +185,7 @@ test_that("policy functions called directly and in a session keep omitted argume
   on.exit(sas_rt_active(old), add = TRUE)
   expect_identical(sas_fn_substrn("abcdef", 2), "bcdef")
   expect_identical(sas_fn_mod(10, 0), NA_real_)
-  expect_identical(sas_rt_fcall("mod", sas_fn_mod, 10, 3, .at = c(1L, 1L)), 1)
+  expect_identical(fn_call("mod", sas_fn_mod, 10, 3, .at = c(1L, 1L)), 1)
   expect_null(.fn_state$fn_layer)
 })
 
@@ -246,7 +221,7 @@ test_that("one-value calls skip has_subnormal() and keep the NOTEs and _ERROR_",
     n_sub <<- n_sub + 1L
     FALSE
   })
-  expect_identical(sas_rt_fcall("mod", sas_fn_mod, 10, 3, .at = c(1L, 1L)), 1)
+  expect_identical(fn_call("mod", sas_fn_mod, 10, 3, .at = c(1L, 1L)), 1)
   expect_identical(n_sub, 0L)
   withr::local_options(sasonr.step_notes = TRUE)
   res <- sas_run(

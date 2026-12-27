@@ -104,7 +104,7 @@ sql_macros_install <- function(con) {
 #' - `{value, miss_code}` structs decode SAS special missing codes (such as
 #'   `.I` / `.M` from `DIVIDE`) back into IEEE NaN payloads without recomputing.
 #' - `{value, invalid}` structs evaluate only the sparse rows flagged
-#'   `invalid = TRUE` through the R function layer (`sas_rt_fcall()` /
+#'   `invalid = TRUE` through the R function layer (`fn_call()` /
 #'   `sas_fn_*()`), preserving log NOTEs, `_ERROR_` and strict-mode gates
 #'   without recomputing valid rows.
 #' - Structs carrying both `miss_code` and `invalid` decode `miss_code` first
@@ -115,7 +115,7 @@ sql_macros_install <- function(con) {
 #' @param args List of R argument vectors (used only for rows where `invalid`
 #'   is `TRUE`).
 #' @param .at Optional source location `c(line, col)` for log NOTEs.
-#' @param .exact Passed to `sas_rt_fcall()`.
+#' @param .exact Passed to `fn_call()`.
 #' @param .len Optional target character length forwarded to functions that
 #'   accept `.len` (such as `CAT`, `CATS`, `CATT`, `CATX`).
 #' @return A vector of SAS values matching the R function layer.
