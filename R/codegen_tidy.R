@@ -96,13 +96,22 @@ gen_lang <- function(e, cx) ast_fold(e, function(x) gen_lang_step(x, cx))
 # the columns start with a dot, so they are helper columns and never enter the
 # output or the PDV-visible variable list.
 deep_arith_limit <- 40L
-deep_arith_parser_limit <- 45L
+deep_arith_parser_limit <- 100L
 
 deep_arith_call <- function(e) {
   is.call(e) &&
     is.symbol(e[[1L]]) &&
     as.character(e[[1L]]) %in%
-      c("sas_add", "sas_sub", "sas_mul", "sas_div", "sas_pow", "sas_rt_arith")
+      c(
+        "sas_add",
+        "sas_sub",
+        "sas_mul",
+        "sas_div",
+        "sas_pow",
+        "sas_rt_arith",
+        "sas_max_op",
+        "sas_min_op"
+      )
 }
 
 # TRUE when an AST contains an arithmetic chain deeper than the limit.  The
@@ -252,6 +261,12 @@ deep_lang_depth <- function(e) {
     if (!is.call(x$e)) {
       next
     }
+    # A long arithmetic chain is one flat fold call; its operations are
+    # evaluated in sequence, not as nested R calls.  Do not count them as
+    # expression nesting here.
+    if (is.symbol(x$e[[1L]]) && as.character(x$e[[1L]]) %in% c("sas_rt_lfold", "sas_rt_rfold")) {
+      next
+    }
     ch <- as.list(x$e)
     k <- length(ch)
     if (k) {
@@ -266,7 +281,7 @@ deep_arith_final <- function(e, cx, guard, line) {
   val <- deep_arith_split(e, cx, guard)
   if (deep_lang_depth(val) > deep_arith_parser_limit) {
     abort_unsupported(
-      "the generated expression is nested deeper than R's parser limit",
+      "the generated expression is nesting deeper than R's parser limit",
       line
     )
   }
