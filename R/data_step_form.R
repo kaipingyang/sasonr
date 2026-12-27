@@ -1199,10 +1199,10 @@ ds_form_read <- function(work, spec) {
   if (!is.null(ses)) {
     for (i in spec$inputs) {
       m <- ses$meta[[i$name]]
-      # a translated step follows the session's metadata (a library member is
-      # loaded when the step runs); a function written by hand keeps the
-      # metadata it was declared with, so that a changed input is caught
-      if (!is.null(m) && (isTRUE(spec$translated) || is.null(in_meta[[i$name]]))) {
+      # a library member can be loaded when the step runs: fill metadata the
+      # declaration did not have; a declaration's own metadata is kept, so
+      # that an input that changed after it was declared is caught
+      if (!is.null(m) && is.null(in_meta[[i$name]])) {
         in_meta[[i$name]] <- m
       }
     }

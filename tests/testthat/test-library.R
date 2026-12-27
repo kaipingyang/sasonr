@@ -109,6 +109,34 @@ test_that("a DATA step reading and writing library members is written in the dec
   expect_true(file.exists(file.path(d, "want.sas7bdat")))
 })
 
+test_that("a library input keeps its formats through a declared form with output KEEP=", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  sas_run(paste0(
+    "libname src '",
+    d,
+    "';\n",
+    "data src.base; x = 0; format x datetime20.; y = 1; run;"
+  ))
+  r <- sas_run(paste0(
+    "libname src '",
+    d,
+    "' access=readonly;\n",
+    "data out; set src.base(keep=x y); keep x; run;"
+  ))
+  expect_identical(names(r$work$out), "x")
+  expect_identical(toupper(r$meta$out$formats$x$text), "DATETIME20.")
+  txt <- paste(as.character(sas_script(r)), collapse = "\n")
+  expect_match(txt, 'sas_dataset("src.base", keep = c("x", "y"))', fixed = TRUE)
+  expect_false(grepl("sas_rt_ds", txt, fixed = TRUE))
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = txt, keep.source = FALSE), env))
+  s <- env$s
+  expect_identical(sas_work(s), r$work)
+  expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
+  expect_identical(toupper(sas_meta(s)$out$formats$x$text), "DATETIME20.")
+})
+
 test_that("the attributes of a written member survive a new session", {
   skip_without_writer()
   d <- withr::local_tempdir()

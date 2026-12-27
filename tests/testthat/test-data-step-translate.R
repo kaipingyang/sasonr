@@ -108,6 +108,21 @@ test_that("KEEP=, DROP= and RENAME= are written in the declared-input form", {
   expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
 })
 
+test_that("a self-named SET step keeps formats through the declared form", {
+  prog <- paste(
+    "data a; x = 0; format x datetime20.; run;",
+    "data a; set a; keep x; rename x=y; run;",
+    sep = "\n"
+  )
+  r <- sas_run(prog)
+  expect_identical(toupper(r$meta$a$formats$y$text), "DATETIME20.")
+  txt <- tr_script_text(r)
+  s <- tr_run_script(txt)
+  expect_identical(sas_work(s), r$work)
+  expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
+  expect_identical(toupper(sas_meta(s)$a$formats$y$text), "DATETIME20.")
+})
+
 test_that("sas_run() runs the declared-input form through the shell", {
   n <- 0L
   real <- ds_form_exec
