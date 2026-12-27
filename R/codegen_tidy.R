@@ -350,7 +350,7 @@ gen_lang_step <- function(e, cx) {
           if (neg_const_ok(v[[1L]])) {
             return(cg_num(-v[[1L]]))
           }
-          cg_call("sas_rt_neg", c(list(v[[1L]]), at, inexact()))
+          cg_call("sas_neg", c(list(v[[1L]]), at, inexact()))
         })
       },
       "+" = ast_open(list(e$arg), function(v) {
@@ -840,7 +840,8 @@ at_code <- function(e) {
 # the NOTE of **) both operands are evaluated.
 # A right operand without such effects keeps the plain call (sas_and()).
 # Otherwise the right operand becomes a function of the rows to evaluate
-# (sas_rt_and_sc()): in vectorised code its column references are subset to
+# (sas_and()/sas_or() with a function right operand): in vectorised code its
+# column references are subset to
 # those rows; its LAG / DIF calls are evaluated before, on every row, and
 # passed in.  WHERE conditions and PROC SQL keep the plain call.
 gen_logic_lang <- function(op, a, b, cx) {
@@ -899,7 +900,7 @@ gen_logic_lang <- function(op, a, b, cx) {
   # arms of case_when()) in prefix form otherwise
   fn <- rlang::call2("(", as.call(list(as.name("function"), formals, body, NULL)))
   args <- c(list(a, fn), if (length(pre)) list(cg_call("list", pre)))
-  cg_call(if (op == "and") "sas_rt_and_sc" else "sas_rt_or_sc", args)
+  cg_call(if (op == "and") "sas_and" else "sas_or", args)
 }
 
 # The generated value `x` as a branch of sas_if_else() / sas_select(),

@@ -238,3 +238,30 @@ test_that("translated code calls the public functions", {
     "sas_rt_(eq|and|not|or|in|concat|max_op|first|lag_vec|cmp_trunc|true|char)\\("
   )
 })
+
+test_that("sas_neg equals the old sas_rt_neg on numeric edge values", {
+  xs <- c(
+    0,
+    1,
+    -1,
+    2.5,
+    NA_real_,
+    NaN,
+    Inf,
+    -Inf,
+    .Machine$double.xmin,
+    .Machine$double.xmax
+  )
+  for (x in xs) {
+    expect_identical(
+      sas_neg(x, .at = c(1L, 1L)),
+      sasonr:::sas_rt_neg(x, .at = c(1L, 1L)),
+      info = format(x)
+    )
+    expect_identical(
+      sas_neg(x, .at = c(1L, 1L), .exact = FALSE),
+      sasonr:::sas_rt_neg(x, .at = c(1L, 1L), .exact = FALSE),
+      info = format(x)
+    )
+  }
+})

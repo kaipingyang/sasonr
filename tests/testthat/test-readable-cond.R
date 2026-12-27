@@ -75,9 +75,9 @@ test_that("the minus of a number constant is written as the negative number", {
   )
   for (v in cs) {
     expect_true(neg_const_ok(v))
-    expect_identical(-v, sas_rt_neg(v, .at = c(1L, 1L)))
+    expect_identical(-v, sas_neg(v, .at = c(1L, 1L)))
     # the call -(v) of the generated code, as it prints and parses back
-    expect_identical(eval(cg_num(-v)), sas_rt_neg(v, .at = c(1L, 1L)))
+    expect_identical(eval(cg_num(-v)), sas_neg(v, .at = c(1L, 1L)))
   }
   # declined: 0 (the sign of -0 is lost in printed code), missing values,
   # numbers below the smallest normal number, vectors
@@ -88,7 +88,7 @@ test_that("the minus of a number constant is written as the negative number", {
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
   expect_match(txt, "x <- -5", fixed = TRUE)
   expect_match(txt, "w <- -1234567.891\n", fixed = TRUE)
-  expect_match(txt, "sas_rt_neg(0", fixed = TRUE)
+  expect_match(txt, "sas_neg(0", fixed = TRUE)
   expect_identical(r$work$a$x, -5)
 })
 
@@ -236,7 +236,7 @@ test_that("comparisons without a proven R form keep the helper", {
     quote(sas_not(sas_gt(x, 1))),
     quote(sas_gt(x, 1e-310)),
     quote(sas_gt(z, 1)),
-    quote(sas_gt(x, sas_rt_neg(0, .at = c(1L, 1L))))
+    quote(sas_gt(x, sas_neg(0, .at = c(1L, 1L))))
   )) {
     cond <- rlang::call2("sas_true", e)
     expect_identical(cg_plain_cond(cond, cx), cond, info = deparse(e))

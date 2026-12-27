@@ -63,10 +63,6 @@ hoist_value_fns <- c(
   "sas_max_op",
   "sas_min_op",
   "sas_as_char",
-  "sas_rt_arith",
-  "sas_rt_div",
-  "sas_rt_pow",
-  "sas_rt_neg",
   "sas_rt_chain",
   "sas_rt_mv_res"
 )

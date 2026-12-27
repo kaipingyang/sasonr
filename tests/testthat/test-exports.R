@@ -21,3 +21,11 @@ test_that("the NAMESPACE exports are exactly the intended API", {
   expect_setequal(intersect(fns, name[kind == "public"]), fns)
   expect_true(all(helpers %in% name[kind == "internal"]))
 })
+
+test_that("every sas_* name emitted by cg_call() is exported", {
+  files <- list.files(test_path("..", "..", "R"), pattern = "[.]R$", full.names = TRUE)
+  lines <- unlist(lapply(files, readLines, warn = FALSE), use.names = FALSE)
+  hits <- grep('cg_call\\("sas_', lines, value = TRUE)
+  nm <- unique(sub('.*cg_call\\("([^"]+)".*', "\\1", hits))
+  expect_identical(sort(setdiff(nm, getNamespaceExports("sasonr"))), character())
+})

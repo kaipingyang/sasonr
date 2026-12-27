@@ -623,22 +623,6 @@ sas_rt_chain <- function(args, ops) {
 # of the LAG / DIF calls of the right operand, evaluated on every row (their
 # queues are updated also where the operand is skipped).
 
-#' AND / OR that evaluate the right operand only where needed
-#' @param a The left operand.
-#' @param b A function of the rows to evaluate (and of `pre`) giving the right operand.
-#' @param pre The values of the LAG / DIF calls of the right operand.
-#' @return 1 or 0.
-#' @export
-#' @keywords internal
-sas_rt_and_sc <- function(a, b, pre) {
-  sc_logic(truth1(a, substitute(a)), b, if (missing(pre)) NULL else pre, decide = FALSE)
-}
-#' @rdname sas_rt_and_sc
-#' @export
-sas_rt_or_sc <- function(a, b, pre) {
-  sc_logic(truth1(a, substitute(a)), b, if (missing(pre)) NULL else pre, decide = TRUE)
-}
-
 sc_logic <- function(ta, b, pre, decide) {
   # the left operand first, then the LAG / DIF calls, also where the right
   # operand is skipped

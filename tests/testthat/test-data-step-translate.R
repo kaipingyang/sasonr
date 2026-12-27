@@ -189,7 +189,7 @@ test_that("a SAS function is called directly with its place, which places its NO
   txt <- tr_script_text(sas_translate(paste0(tr_lc, "data b; set a; w = lgamma(-xv); run;")))
   expect_match(
     txt,
-    "w = sas_fn_lgamma(sas_rt_neg(xv, .at = c(6L, 28L)), .at = c(6L, 20L))",
+    "w = sas_fn_lgamma(sas_neg(xv, .at = c(6L, 28L)), .at = c(6L, 20L))",
     fixed = TRUE
   )
   expect_no_match(txt, "sas_rt_fcall", fixed = TRUE)

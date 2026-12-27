@@ -454,9 +454,7 @@ true01_calls <- c(
   "sas_not",
   "sas_true",
   "sas_fn_missing",
-  "sas_rt_chain",
-  "sas_rt_and_sc",
-  "sas_rt_or_sc"
+  "sas_rt_chain"
 )
 
 # Whether the expression `e` (unevaluated) is a call of true01_calls, also
@@ -498,12 +496,23 @@ truth <- function(x, e = NULL) {
 sas_not <- function(x) as.numeric(!truth1(x, substitute(x)))
 
 #' @rdname sas_true
+#' @param pre The values of the LAG / DIF calls of `y` when `y` is a function.
 #' @export
-sas_and <- function(x, y) as.numeric(truth1(x, substitute(x)) & truth1(y, substitute(y)))
+sas_and <- function(x, y, pre = NULL) {
+  if (is.function(y)) {
+    return(sc_logic(truth1(x, substitute(x)), y, pre, decide = FALSE))
+  }
+  as.numeric(truth1(x, substitute(x)) & truth1(y, substitute(y)))
+}
 
 #' @rdname sas_true
 #' @export
-sas_or <- function(x, y) as.numeric(truth1(x, substitute(x)) | truth1(y, substitute(y)))
+sas_or <- function(x, y, pre = NULL) {
+  if (is.function(y)) {
+    return(sc_logic(truth1(x, substitute(x)), y, pre, decide = TRUE))
+  }
+  as.numeric(truth1(x, substitute(x)) | truth1(y, substitute(y)))
+}
 
 # sas_true() of `x` given the expression `e` that gave it.
 truth1 <- function(x, e) {
@@ -717,19 +726,15 @@ op_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
 #'   operation.
 #' @return A numeric vector.
 #' @keywords internal
-#' @export
 sas_rt_arith <- op_arith
 
 #' @rdname sas_rt_arith
-#' @export
 sas_rt_div <- op_div
 
 #' @rdname sas_rt_arith
-#' @export
 sas_rt_pow <- op_pow
 
 #' @rdname sas_rt_arith
-#' @export
 sas_rt_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
   # translated code: the place of a missing operand is the operand's position;
   # without one the NOTE cannot be written
@@ -889,7 +894,9 @@ sas_pow <- function(x, y, .at = NULL, .exact = TRUE) {
 
 #' @rdname sas_add
 #' @export
-sas_neg <- function(x) op_neg(num_arg(x, "x", "sas_neg"))
+sas_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
+  op_neg(num_arg(x, "x", "sas_neg"), .at, .exact, .gen_a)
+}
 
 # Concatenation, MIN and MAX operators ----------------------------------------------
 
