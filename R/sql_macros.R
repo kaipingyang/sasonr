@@ -166,7 +166,7 @@ sql_macro_finalize <- function(
   fixed <- if (!is.null(fn_policy[[fn_low]])) {
     if (!is.null(.active$session)) {
       rlang::exec(
-        sas_rt_fcall,
+        fn_call,
         fn_low,
         f,
         !!!sub_args,
