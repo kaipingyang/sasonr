@@ -111,6 +111,10 @@ have; a missing expected variable is an ERROR before the step runs.}
 
 \item{line}{The program line of the macro invocation.}
 
+\item{resolve}{Resolve macro references in \code{text}.}
+
+\item{conversion}{\code{NULL} or a conversion name for the macro expression.}
+
 \item{name}{A macro variable name (possibly a vector).}
 
 \item{nowarn}{Suppress the WARNING for a variable that does not exist.}

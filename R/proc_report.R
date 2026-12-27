@@ -500,6 +500,8 @@ sas_report_rbreak <- function(
 
 #' @rdname sas_report_stmt
 #' @export
+#' @param text The line text.
+#' @param at Optional line position.
 sas_report_line <- function(text, at = NULL) {
   if (!rlang::is_string(text)) {
     rlang::abort("`text` of `sas_report_line()` must be one string.", class = "sasonr_error")

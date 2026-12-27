@@ -76,6 +76,10 @@ sas_report_compute(where, target = NULL, lines)
 
 \item{var}{The BREAK variable.}
 
+\item{text}{The line text.}
+
+\item{at}{Optional line position.}
+
 \item{target}{The COMPUTE target (\code{NULL}, \code{"_page_"} or a report item).}
 
 \item{lines}{The LINE statements of a COMPUTE block.}

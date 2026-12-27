@@ -41,6 +41,9 @@ call from line 1.}
 \item{base}{The BASE= data set of PROC APPEND (a name).}
 
 \item{data}{The input data set.}
+
+\item{.expect_cols}{The variables the DATA step's declared inputs must
+have; a missing expected variable is an ERROR before the step runs.}
 }
 \value{
 The session, invisibly.

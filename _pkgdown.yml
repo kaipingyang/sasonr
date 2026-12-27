@@ -399,7 +399,7 @@ reference:
   - sas_print_options
   - sas_proc_copy
   - sas_proc_report
-  - sas_report_stmt
+  - sas_report_column
   - sas_proc_format
   - sas_format_options
   - sas_proc_sql
