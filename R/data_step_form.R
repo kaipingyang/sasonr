@@ -832,9 +832,6 @@ ds_form_spec <- function(
   }
   kind <- if (!is.null(set)) "set" else "merge"
   inputs <- ds_form_inputs(kind, if (kind == "set") set else merge)
-  if (kind == "set" && length(inputs) != 1L) {
-    abort_unsupported_construct("a SET statement with several data sets in the procedure form")
-  }
   if (!is.null(end) && (kind != "set" || !rlang::is_string(end))) {
     rlang::abort(
       "`end` names the END= variable of a SET statement (a string).",
@@ -978,9 +975,6 @@ ds_form_inputs <- function(kind, x) {
         "= in the procedure form"
       ))
     }
-    if (grepl(".", d$name, fixed = TRUE) && !startsWith(tolower(d$name), "work.")) {
-      abort_unsupported_construct("a data set of another library in the procedure form")
-    }
     list(
       name = sub("^work[.]", "", tolower(d$name)),
       in_var = tolower(d$options$in_var %||% NA_character_)
@@ -1028,6 +1022,9 @@ ds_form_exprs <- function(session, step, form) {
 ds_form_exec <- function(work, symtab, spec) {
   ds_ctx_state$check <- NULL
   rd <- ds_form_read(work, spec)
+  if (!is.null(rd$in_meta)) {
+    spec$in_meta <- rd$in_meta
+  }
   if (!spec$translated) {
     ds_form_check_eq(spec$fn, rd$df)
   }
@@ -1210,9 +1207,22 @@ ds_form_check_eq <- function(fn, df) {
 # END=), the variables named and attributed as in WORK's metadata, character
 # values as stored (padded with blanks to their length).
 ds_form_read <- function(work, spec) {
+  in_meta <- spec$in_meta
+  ses <- sas_rt_active()
+  if (!is.null(ses)) {
+    for (i in spec$inputs) {
+      m <- ses$meta[[i$name]]
+      # a translated step follows the session's metadata (a library member is
+      # loaded when the step runs); a function written by hand keeps the
+      # metadata it was declared with, so that a changed input is caught
+      if (!is.null(m) && (isTRUE(spec$translated) || is.null(in_meta[[i$name]]))) {
+        in_meta[[i$name]] <- m
+      }
+    }
+  }
   dfs <- lapply(spec$inputs, function(i) {
     d <- sas_rt_ds(work, i$name)
-    m <- spec$in_meta[[i$name]]
+    m <- in_meta[[i$name]]
     if (!spec$translated && !is.null(m) && !identical(names(d), m$vars)) {
       abort_unsupported_construct(paste0(
         "the input ",
@@ -1226,7 +1236,18 @@ ds_form_read <- function(work, spec) {
   by <- spec$by
   auto <- character()
   if (spec$kind == "set") {
-    df <- dfs[[1]]
+    iv <- vapply(spec$inputs, `[[`, "", "in_var")
+    df <- if (length(dfs) == 1L && all(is.na(iv))) {
+      dfs[[1]]
+    } else {
+      sas_rt_set_input(
+        dfs,
+        in_vars = iv,
+        by = if (length(by) && length(dfs) > 1L) by else NULL,
+        descending = rep(FALSE, length(by))
+      )
+    }
+    auto <- c(auto, iv[!is.na(iv)])
     if (length(by)) {
       df <- sas_rt_check_sorted(df, by)
       # FIRST. and LAST. of the k-th BY variable from those of the one before
@@ -1258,7 +1279,13 @@ ds_form_read <- function(work, spec) {
   # names, no column attributes), as the program path's code does
   if (spec$translated) {
     disp <- stats::setNames(names(df), names(df))
-    return(list(df = tibble::as_tibble(df), auto = auto, input_vars = input_vars, disp = disp))
+    return(list(
+      df = tibble::as_tibble(df),
+      auto = auto,
+      input_vars = input_vars,
+      disp = disp,
+      in_meta = in_meta
+    ))
   }
   # numeric BY variables: `.` in one form (NA), so that a grouping by them in
   # the function (`.by =`) keeps one group per BY value as SAS compares them;
@@ -1301,7 +1328,13 @@ ds_form_read <- function(work, spec) {
   }
   disp_of <- stats::setNames(disp, names(df))
   names(df) <- disp
-  list(df = tibble::as_tibble(df), auto = auto, input_vars = input_vars, disp = disp_of)
+  list(
+    df = tibble::as_tibble(df),
+    auto = auto,
+    input_vars = input_vars,
+    disp = disp_of,
+    in_meta = in_meta
+  )
 }
 
 # The metadata of the first input data set that has variable `v` (NULL: none).

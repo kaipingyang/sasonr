@@ -60,6 +60,29 @@ test_that("the script of the form gives WORK, the log and the listing of sas_run
   expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
 })
 
+test_that("SET of several data sets and IN= are written in the declared-input form", {
+  prog <- paste(
+    "data a; input id xv; datalines;",
+    "1 2",
+    "2 5",
+    ";",
+    "data a2; set a; run;",
+    "data b; set a a2; y = xv + 1; run;",
+    "data c; set a(in=ina) a2(in=ina2); y = xv + 1; run;",
+    sep = "\n"
+  )
+  r <- sas_run(prog)
+  txt <- tr_script_text(r)
+  expect_match(txt, 'data = "b",\n    set = c("a", "a2"),', fixed = TRUE)
+  expect_match(txt, 'set = list(', fixed = TRUE)
+  expect_match(txt, 'sas_dataset("a", in_var = ina)', fixed = TRUE)
+  expect_match(txt, 'sas_dataset("a2", in_var = ina2)', fixed = TRUE)
+  expect_false(grepl("sas_rt_ds", txt, fixed = TRUE))
+  s <- tr_run_script(txt)
+  expect_identical(sas_work(s), r$work)
+  expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
+})
+
 test_that("sas_run() runs the declared-input form through the shell", {
   n <- 0L
   real <- ds_form_exec
@@ -174,7 +197,7 @@ test_that("the comment above a function of WORK says why the form does not fit",
     why("data b; do until (last.id); set a; by id; t = sum(t, xv); end; if t > 3; run;"),
     "a DOW loop with a subsetting IF or DELETE"
   )
-  expect_equal(why("data b; set a a2; run;"), "SET with several data sets")
+  expect_equal(why("data b; set a; stop; run;"), "a STOP statement ends the step")
   # MERGE without BY runs row by row
   expect_equal(why("data b; merge a a2; run;"), "a row-by-row (L3) step")
 })

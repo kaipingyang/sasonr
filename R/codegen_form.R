@@ -57,13 +57,10 @@ ds_form_translate <- function(an, step, cx, header) {
     return(no(paste0("reading with ", toupper(rd$stmt))))
   }
   kind <- rd$stmt
-  # the data sets: names in WORK, IN= the only data set option
+  # the data sets: names in WORK or a library, IN= the only data set option
   inputs <- list()
   for (d in rd$datasets) {
     name <- sub("^work[.]", "", tolower(d$name))
-    if (grepl(".", name, fixed = TRUE)) {
-      return(no("a data set of another library"))
-    }
     other <- setdiff(names(d$options), "in_var")
     if (length(other)) {
       return(no(paste0("data set options (", toupper(sub("_var$", "", other[1])), "=)")))
@@ -72,12 +69,6 @@ ds_form_translate <- function(an, step, cx, header) {
       inputs,
       list(list(name = name, in_var = tolower(d$options$in_var %||% NA_character_)))
     )
-  }
-  if (kind == "set" && length(inputs) != 1L) {
-    return(no("SET with several data sets"))
-  }
-  if (kind == "set" && !is.na(inputs[[1]]$in_var)) {
-    return(no("IN= on SET"))
   }
   if (length(an$dsir$slots$where$effective)) {
     return(no("a WHERE statement"))
@@ -100,12 +91,28 @@ ds_form_translate <- function(an, step, cx, header) {
   })
   first <- list()
   if (kind == "set") {
-    if (!identical(src_lang, reads[[1]])) {
-      fix <- ds_form_length_fix(src_lang, reads[[1]])
-      if (is.null(fix) || any(names(fix) %in% by)) {
+    iv <- vapply(inputs, `[[`, "", "in_var")
+    if (length(reads) == 1L && all(is.na(iv))) {
+      if (!identical(src_lang, reads[[1]])) {
+        fix <- ds_form_length_fix(src_lang, reads[[1]])
+        if (is.null(fix) || any(names(fix) %in% by)) {
+          return(no("a variable is read with another length than stored"))
+        }
+        first <- list(list(kind = "mutate", code = fix))
+      }
+    } else {
+      want_args <- list(
+        rlang::call2("list", !!!reads),
+        in_vars = cg_val(iv)
+      )
+      if (length(by) && length(reads) > 1L) {
+        want_args$by <- cg_val(by)
+        want_args$descending <- cg_val(rep(FALSE, length(by)))
+      }
+      want <- rlang::call2("sas_rt_set_input", !!!want_args)
+      if (!identical(src_lang, want)) {
         return(no("a variable is read with another length than stored"))
       }
-      first <- list(list(kind = "mutate", code = fix))
     }
   } else {
     want <- rlang::call2(
@@ -123,9 +130,6 @@ ds_form_translate <- function(an, step, cx, header) {
     sub("^work[.]", "", tolower(vapply(outs, `[[`, "", "name")))
   } else {
     "_null_"
-  }
-  if (any(grepl(".", data, fixed = TRUE))) {
-    return(no("an output data set of another library"))
   }
   if (anyDuplicated(data)) {
     return(no("an output data set named twice"))

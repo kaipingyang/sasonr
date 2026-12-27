@@ -85,6 +85,30 @@ test_that("a DATA step writes a member that later steps and sessions read back",
   expect_identical(back$dt, c(22354, 0))
 })
 
+test_that("a DATA step reading and writing library members is written in the declared-input form", {
+  skip_without_writer()
+  d <- withr::local_tempdir()
+  prog <- paste0(
+    "libname out '",
+    d,
+    "';\n",
+    "data base; input id x; datalines;\n1 2\n2 3\n;\n",
+    "data out.want; set base; y = x + 1; run;\n",
+    "data back; set out.want; run;"
+  )
+  r <- sas_run(prog)
+  txt <- paste(as.character(sas_script(r)), collapse = "\n")
+  expect_match(txt, 'data = "out.want",\n    set = "base",', fixed = TRUE)
+  expect_match(txt, 'data = "back",\n    set = "out.want",', fixed = TRUE)
+  expect_false(grepl("sas_rt_ds", txt, fixed = TRUE))
+  env <- new.env(parent = globalenv())
+  suppressMessages(eval(parse(text = txt, keep.source = FALSE), env))
+  s <- env$s
+  expect_identical(sas_work(s), r$work)
+  expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
+  expect_true(file.exists(file.path(d, "want.sas7bdat")))
+})
+
 test_that("the attributes of a written member survive a new session", {
   skip_without_writer()
   d <- withr::local_tempdir()
