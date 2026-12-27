@@ -2233,7 +2233,8 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
     )
   }
   log <- rlang::arg_match(log)
-  tr <- if (inherits(x, "sasonr_result")) x$translation else x
+  result <- if (inherits(x, "sasonr_result")) x else NULL
+  tr <- if (!is.null(result)) result$translation else x
   if (!inherits(tr, "sasonr_translation") || is.null(tr$script)) {
     rlang::abort(
       "`x` must be the result of `sas_translate()` or `sas_run()`.",
@@ -2241,7 +2242,11 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
     )
   }
   raw <- tr$script
-  script_shape_check(raw$src %||% character(), raw$nodes)
+  script_shape_check(
+    raw$src %||% character(),
+    raw$nodes,
+    events = if (!is.null(result)) result$log_events else tr$log_events
+  )
   coverage_note <- NULL
   if (is.null(raw$uncovered) && !is.null(raw$check)) {
     raw$uncovered <- script_coverage_check(

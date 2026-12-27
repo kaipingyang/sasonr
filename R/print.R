@@ -301,6 +301,9 @@ print.sasonr_proc_result <- function(x, ...) {
 # environment where the first read keeps the laid-out translation.
 result_translation <- function(x) {
   tr <- .subset2(x, "translation")
+  # the run's NOTE places tell a script which macro-generated steps it cannot
+  # place (script_shape_check()); a translation from sas_translate() has none
+  tr$log_events <- .subset2(x, "log_events")
   cache <- attr(x, "translation_cache", exact = TRUE)
   if (!is.environment(cache)) {
     return(translation_lay_out(tr))
