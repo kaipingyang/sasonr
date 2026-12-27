@@ -1234,9 +1234,11 @@ ds_form_read <- function(work, spec) {
     d
   })
   by <- spec$by
-  auto <- character()
+  iv <- vapply(spec$inputs, `[[`, "", "in_var")
+  auto_in <- iv[!is.na(iv)]
+  auto_flags <- character()
+  auto_end <- character()
   if (spec$kind == "set") {
-    iv <- vapply(spec$inputs, `[[`, "", "in_var")
     df <- if (length(dfs) == 1L && all(is.na(iv))) {
       dfs[[1]]
     } else {
@@ -1247,7 +1249,6 @@ ds_form_read <- function(work, spec) {
         descending = rep(FALSE, length(by))
       )
     }
-    auto <- c(auto, iv[!is.na(iv)])
     if (length(by)) {
       df <- sas_rt_check_sorted(df, by)
       # FIRST. and LAST. of the k-th BY variable from those of the one before
@@ -1263,17 +1264,17 @@ ds_form_read <- function(work, spec) {
         flags[[paste0("last.", by[k])]] <- as.numeric(c(chg[-1L], length(chg) > 0))[seq_along(chg)]
       }
       df[names(flags)] <- flags
-      auto <- c(auto, paste0(c("first.", "last."), rep(by, each = 2L)))
+      auto_flags <- paste0(c("first.", "last."), rep(by, each = 2L))
     }
     if (!is.null(spec$end)) {
       df[[spec$end]] <- as.numeric(seq_len(nrow(df)) == nrow(df))
-      auto <- c(auto, spec$end)
+      auto_end <- spec$end
     }
   } else {
-    iv <- vapply(spec$inputs, `[[`, "", "in_var")
     df <- sas_rt_merge_input(dfs, by = by, descending = rep(FALSE, length(by)), in_vars = iv)
-    auto <- c(auto, iv[!is.na(iv)], paste0(c("first.", "last."), rep(by, each = 2L)))
+    auto_flags <- paste0(c("first.", "last."), rep(by, each = 2L))
   }
+  auto <- c(auto_in, auto_flags, auto_end)
   input_vars <- setdiff(names(df), auto)
   # a translated function reads the variables as WORK stores them (lower-case
   # names, no column attributes), as the program path's code does
