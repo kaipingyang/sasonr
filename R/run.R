@@ -2809,6 +2809,7 @@ engine_program <- function(eng, code) {
 #' @export
 sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
   level <- rlang::arg_match(level)
+  script_shape_check(code, list())
   session <- SasSession$new()
   session_add_work(session, work)
   on.exit(session$close(), add = TRUE)
@@ -2825,7 +2826,7 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
     sasonr_runtime_error = function(e) script_defer_rest(eng, e),
     sasonr_syntax_error = function(e) script_defer_rest(eng, e)
   )
-  translation_lay_out(structure(
+  tr <- structure(
     list(
       steps = eng$steps,
       script = script_raw(
@@ -2837,7 +2838,9 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
       )
     ),
     class = "sasonr_translation"
-  ))
+  )
+  script_shape_check(tr$script$src %||% character(), tr$script$nodes)
+  translation_lay_out(tr)
 }
 
 #' Run a SAS program on the R engine

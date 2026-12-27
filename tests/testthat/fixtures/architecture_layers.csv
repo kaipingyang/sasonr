@@ -90,6 +90,7 @@ codegen_tidy.R,codegen
 codegen_readable.R,codegen
 script.R,api
 script_rt_probe.R,api
+script_shape.R,engine
 script_comments.R,codegen
 script_layout.R,api
 hash.R,values
