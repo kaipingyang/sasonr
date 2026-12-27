@@ -533,83 +533,6 @@ script_macro_src_check <- function(nodes, src) {
 
 # Lines the engine took (chunk_lines) that no script node covers, and a
 # whole-line node (deferred, or a macro = TRUE .sas_src node) sharing a line
-# with another node: NULL when the script covers them right, else
-# list(lines = line, why = text).  script_raw() records it; sas_script()
-# fails loud with it (a run never fails because of its script).
-# A source line holds code when the program's tokens put a statement on it
-# (sas_lex() drops comments); a line of nothing but a terminator (run; quit; ;)
-# is the end of a step whose node holds the step's text.  A macro call's
-# lines count at the call's line.
-script_coverage_check <- function(src, sc, chunk_lines) {
-  lines <- unique(as.integer(unlist(chunk_lines %||% integer())))
-  n <- length(src)
-  if (!length(lines) || is.null(sc) || !length(sc)) {
-    return(NULL)
-  }
-  if (any(vapply(sc, function(nd) identical(nd$type, "unscriptable"), TRUE))) {
-    return(NULL)
-  }
-  lines <- lines[lines >= 1L & lines <= n]
-  if (!length(lines)) {
-    return(NULL)
-  }
-  tok <- tryCatch(sas_lex(paste(src, collapse = "\n")), error = function(e) e)
-  if (inherits(tok, "condition")) {
-    # Macro quoting (for example %STR(%')) is not R lexer syntax: the
-    # coverage check cannot classify the lines, but the script itself is
-    # still valid.  A step that is genuinely unscriptable is recorded by the
-    # engine as `unscriptable` above; do not fail the script here.
-    return(list(
-      lines = 1L,
-      why = "the program could not be lexed for the script coverage check",
-      not_checked = conditionMessage(tok)
-    ))
-  }
-  if (!nrow(tok)) {
-    return(NULL)
-  }
-  term <- tok$type == "semi" |
-    (tok$type == "name" & tolower(tok$value) %in% c("run", "quit"))
-  code <- logical(n)
-  cl <- unique(as.integer(tok$line[!term]))
-  cl <- cl[cl >= 1L & cl <= n]
-  code[cl] <- TRUE
-  lines <- lines[code[lines]]
-  if (!length(lines)) {
-    return(NULL)
-  }
-  cnt <- integer(n)
-  whole <- logical(n)
-  for (nd in sc) {
-    if (is.null(nd$line) || identical(nd$type, "macro_set")) {
-      next
-    }
-    sp <- if (length(nd$macro_stack)) {
-      as.integer(nd$line)
-    } else {
-      seq.int(as.integer(nd$line), length.out = mp_count_nl(nd$sas %||% "") + 1L)
-    }
-    sp <- sp[sp >= 1L & sp <= n]
-    cnt[sp] <- cnt[sp] + 1L
-    whole[sp] <- whole[sp] | identical(nd$type, "deferred") | isTRUE(nd$macro_src)
-  }
-  none <- lines[cnt[lines] == 0L]
-  if (length(none)) {
-    return(list(
-      lines = as.integer(none[1]),
-      why = "a program line has no script node (the script would not run it again)"
-    ))
-  }
-  dup <- lines[cnt[lines] > 1L & whole[lines]]
-  if (length(dup)) {
-    return(list(
-      lines = as.integer(dup[1]),
-      why = "a program line is covered by a whole-line node and another node (the line would run twice)"
-    ))
-  }
-  NULL
-}
-
 # The calls of the macros the session defines among the tokens `tok` of
 # program lines `src` from line `line`: `calls`, one per call, as
 # "SAS line N: %name(args)" (the call from its name to the parenthesis that
@@ -2242,11 +2165,6 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
     )
   }
   raw <- tr$script
-  script_shape_check(
-    raw$src %||% character(),
-    raw$nodes,
-    events = if (!is.null(result)) result$log_events else tr$log_events
-  )
   coverage_note <- NULL
   if (is.null(raw$uncovered) && !is.null(raw$check)) {
     raw$uncovered <- script_coverage_check(
@@ -2255,6 +2173,21 @@ sas_script <- function(x, log = c("sas", "none"), tidy) {
       raw$check$chunk_lines
     )
   }
+  lines_unchecked <- !is.null(raw$uncovered) && !is.null(raw$uncovered$not_checked)
+  if (!lines_unchecked && !is.null(raw$check) && !length(raw$check$chunk_lines)) {
+    probe <- script_coverage_check(
+      raw$check$src,
+      raw$check$nodes,
+      list(seq_along(raw$check$src))
+    )
+    lines_unchecked <- !is.null(probe) && !is.null(probe$not_checked)
+  }
+  script_shape_check(
+    raw$src %||% character(),
+    raw$nodes,
+    events = if (!is.null(result)) result$log_events else tr$log_events,
+    tokens = !lines_unchecked
+  )
   if (!is.null(raw$uncovered)) {
     if (!is.null(raw$uncovered$not_checked)) {
       coverage_note <- raw$uncovered$not_checked

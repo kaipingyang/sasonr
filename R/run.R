@@ -2809,7 +2809,6 @@ engine_program <- function(eng, code) {
 #' @export
 sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
   level <- rlang::arg_match(level)
-  script_shape_check(code, list())
   session <- SasSession$new()
   session_add_work(session, work)
   on.exit(session$close(), add = TRUE)
@@ -2824,7 +2823,17 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
   tryCatch(
     engine_program(eng, code),
     sasonr_runtime_error = function(e) script_defer_rest(eng, e),
-    sasonr_syntax_error = function(e) script_defer_rest(eng, e)
+    sasonr_syntax_error = function(e) script_defer_rest(eng, e),
+    sasonr_macro_eval_error = function(e) {
+      token_shape <- script_token_shape(code)
+      if (!is.null(token_shape) && identical(token_shape$kind, "eval_missing")) {
+        abort_unsupported(
+          "an open-code %EVAL expression with a missing operand (the script cannot express the syntax-check mode yet)",
+          token_shape$line
+        )
+      }
+      resignal(e)
+    }
   )
   tr <- structure(
     list(
@@ -2839,7 +2848,19 @@ sas_translate <- function(code, work = list(), level = c("auto", "L3")) {
     ),
     class = "sasonr_translation"
   )
-  script_shape_check(tr$script$src %||% character(), tr$script$nodes)
+  raw <- tr$script
+  uncovered <- if (!is.null(raw$check)) {
+    lines_check <- raw$check$chunk_lines
+    if (!length(lines_check)) {
+      lines_check <- list(seq_along(raw$check$src))
+    }
+    script_coverage_check(raw$check$src, raw$check$nodes, lines_check)
+  }
+  script_shape_check(
+    raw$src %||% character(),
+    raw$nodes,
+    tokens = is.null(uncovered) || is.null(uncovered$not_checked)
+  )
   translation_lay_out(tr)
 }
 

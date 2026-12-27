@@ -1,13 +1,92 @@
 # Shapes that a run supports but a script cannot express yet.  The
 # translation and the script fail loud for them, naming the shape; the run
 # itself does not pay for this check.
+#
+# The coverage check: a script line that has no script node (or a whole-line
+# node and another node) is a gap; NULL when the script covers them right,
+# else list(lines = line, why = text).  script_raw() records it; sas_script()
+# fails loud with it (a run never fails because of its script).
+# A source line holds code when the program's tokens put a statement on it
+# (sas_lex() drops comments); a line of nothing but a terminator (run; quit; ;)
+# is the end of a step whose node holds the step's text.  A macro call's
+# lines count at the call's line.
+script_coverage_check <- function(src, sc, chunk_lines) {
+  lines <- unique(as.integer(unlist(chunk_lines %||% integer())))
+  n <- length(src)
+  if (!length(lines) || is.null(sc) || !length(sc)) {
+    return(NULL)
+  }
+  if (any(vapply(sc, function(nd) identical(nd$type, "unscriptable"), TRUE))) {
+    return(NULL)
+  }
+  lines <- lines[lines >= 1L & lines <= n]
+  if (!length(lines)) {
+    return(NULL)
+  }
+  tok <- tryCatch(sas_lex(paste(src, collapse = "\n")), error = function(e) e)
+  if (inherits(tok, "condition")) {
+    # Macro quoting (for example %STR(%')) is not R lexer syntax: the
+    # coverage check cannot classify the lines, but the script itself is
+    # still valid.  A step that is genuinely unscriptable is recorded by the
+    # engine as `unscriptable` above; do not fail the script here.
+    return(list(
+      lines = 1L,
+      why = "the program could not be lexed for the script coverage check",
+      not_checked = conditionMessage(tok)
+    ))
+  }
+  if (!nrow(tok)) {
+    return(NULL)
+  }
+  term <- tok$type == "semi" |
+    (tok$type == "name" & tolower(tok$value) %in% c("run", "quit"))
+  code <- logical(n)
+  cl <- unique(as.integer(tok$line[!term]))
+  cl <- cl[cl >= 1L & cl <= n]
+  code[cl] <- TRUE
+  lines <- lines[code[lines]]
+  if (!length(lines)) {
+    return(NULL)
+  }
+  cnt <- integer(n)
+  whole <- logical(n)
+  for (nd in sc) {
+    if (is.null(nd$line) || identical(nd$type, "macro_set")) {
+      next
+    }
+    sp <- if (length(nd$macro_stack)) {
+      as.integer(nd$line)
+    } else {
+      seq.int(as.integer(nd$line), length.out = mp_count_nl(nd$sas %||% "") + 1L)
+    }
+    sp <- sp[sp >= 1L & sp <= n]
+    cnt[sp] <- cnt[sp] + 1L
+    whole[sp] <- whole[sp] | identical(nd$type, "deferred") | isTRUE(nd$macro_src)
+  }
+  none <- lines[cnt[lines] == 0L]
+  if (length(none)) {
+    return(list(
+      lines = as.integer(none[1]),
+      why = "a program line has no script node (the script would not run it again)"
+    ))
+  }
+  dup <- lines[cnt[lines] > 1L & whole[lines]]
+  if (length(dup)) {
+    return(list(
+      lines = as.integer(dup[1]),
+      why = "a program line is covered by a whole-line node and another node (the line would run twice)"
+    ))
+  }
+  NULL
+}
+
 script_node_has_datalines <- function(x) {
   stack <- vector("list", 64L)
   top <- 1L
   stack[[1L]] <- x
   while (top > 0L) {
     cur <- stack[[top]]
-    stack[[top]] <- NULL
+    stack[top] <- list(NULL)
     top <- top - 1L
     if (is.call(cur)) {
       if (identical(cur[[1L]], as.name("sas_rt_infile_open"))) {
@@ -37,8 +116,8 @@ script_node_has_datalines <- function(x) {
 }
 
 script_token_shape <- function(src) {
-  tok <- tryCatch(sas_lex(paste(src, collapse = "\n")), error = function(e) NULL)
-  if (is.null(tok) || !nrow(tok)) {
+  tok <- sas_lex(paste(src, collapse = "\n"))
+  if (!nrow(tok)) {
     return(NULL)
   }
   n <- nrow(tok)
@@ -103,7 +182,7 @@ script_token_shape <- function(src) {
   NULL
 }
 
-script_shape_check <- function(src, nodes, events = NULL) {
+script_shape_check <- function(src, nodes, events = NULL, tokens = TRUE) {
   if (!is.null(events) && nrow(events)) {
     place_lines <- unique(unlist(
       lapply(events$places, function(p) {
@@ -148,18 +227,20 @@ script_shape_check <- function(src, nodes, events = NULL) {
       nd$line
     )
   }
-  token_shape <- script_token_shape(src)
-  if (!is.null(token_shape) && identical(token_shape$kind, "goto_symput")) {
-    abort_unsupported(
-      "a macro with a computed %GOTO and CALL SYMPUT (the script cannot place its log lines yet)",
-      token_shape$line
-    )
-  }
-  if (!is.null(token_shape) && identical(token_shape$kind, "eval_missing")) {
-    abort_unsupported(
-      "an open-code %EVAL expression with a missing operand (the script cannot express the syntax-check mode yet)",
-      token_shape$line
-    )
+  if (tokens) {
+    token_shape <- script_token_shape(src)
+    if (!is.null(token_shape) && identical(token_shape$kind, "goto_symput")) {
+      abort_unsupported(
+        "a macro with a computed %GOTO and CALL SYMPUT (the script cannot place its log lines yet)",
+        token_shape$line
+      )
+    }
+    if (!is.null(token_shape) && identical(token_shape$kind, "eval_missing")) {
+      abort_unsupported(
+        "an open-code %EVAL expression with a missing operand (the script cannot express the syntax-check mode yet)",
+        token_shape$line
+      )
+    }
   }
   invisible(TRUE)
 }
