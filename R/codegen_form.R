@@ -70,10 +70,12 @@ ds_form_translate <- function(an, step, cx, header) {
   inputs <- lapply(rd$datasets, ds_form_input_fields)
   stmt_where <- an$dsir$slots$where$effective
   if (!is.null(stmt_where)) {
-    stmt_where <- where_text(stmt_where, code = TRUE)
+    sw_code <- where_code_text(stmt_where)
+    sw_norm <- where_text(stmt_where)
     inputs <- lapply(inputs, function(i) {
       if (is.null(i$where)) {
-        i$where <- stmt_where
+        i$where <- sw_code
+        i$where_norm <- sw_norm
       }
       i
     })
@@ -1033,7 +1035,8 @@ ds_form_input_fields <- function(d) {
     ren <- stats::setNames(tolower(unname(ren)), tolower(names(ren)))
     ren <- ren[order(names(ren))]
   }
-  wh <- if (is.null(o$where)) NULL else where_text(o$where, code = TRUE)
+  wh <- if (is.null(o$where)) NULL else where_code_text(o$where)
+  wh_norm <- if (is.null(o$where)) NULL else where_text(o$where)
   list(
     name = sub("^work[.]", "", tolower(d$name)),
     in_var = tolower(o$in_var %||% NA_character_),
@@ -1041,6 +1044,7 @@ ds_form_input_fields <- function(d) {
     drop = items(o$drop),
     rename = ren,
     where = wh,
+    where_norm = wh_norm,
     firstobs = o$firstobs,
     obs = o$obs,
     opts = o
@@ -1051,6 +1055,7 @@ ds_form_input_fields <- function(d) {
 # source positions and are not part of the comparison.
 ds_form_input_norm <- function(i) {
   i$opts <- NULL
+  i$where <- NULL
   i
 }
 
@@ -1059,10 +1064,13 @@ ds_form_step_where <- function(step) {
   last <- NULL
   ds_form_walk(step$stmts, function(s) {
     if (identical(s$stmt, "where")) {
-      last <<- where_text(s$cond, code = TRUE)
+      last <<- s$cond
     }
   })
-  last
+  if (is.null(last)) {
+    return(NULL)
+  }
+  list(code = where_code_text(last), norm = where_text(last))
 }
 
 # The option text of a declared input (ds_form_decl()).
@@ -1296,8 +1304,8 @@ ds_form_check_step <- function(step, data, kind, inputs, by, end, dow) {
   sw <- ds_form_step_where(step)
   if (!is.null(sw)) {
     got <- lapply(got, function(i) {
-      if (is.null(i$where)) {
-        i$where <- sw
+      if (is.null(i$where_norm)) {
+        i$where_norm <- sw$norm
       }
       i
     })

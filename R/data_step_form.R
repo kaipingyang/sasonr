@@ -1008,7 +1008,7 @@ ds_form_exprs <- function(session, step, form) {
 # variables.  `work`, `symtab`: the step's WORK and macro symbol table.
 ds_form_exec <- function(work, symtab, spec) {
   ds_ctx_state$check <- NULL
-  rd <- ds_form_read(work, spec)
+  rd <- ds_form_read(work, spec, symtab)
   if (!is.null(rd$in_meta)) {
     spec$in_meta <- rd$in_meta
   }
@@ -1193,7 +1193,7 @@ ds_form_check_eq <- function(fn, df) {
 # statement reads them, the automatic variables added (FIRST./LAST., IN=,
 # END=), the variables named and attributed as in WORK's metadata, character
 # values as stored (padded with blanks to their length).
-ds_form_where <- function(df, text) {
+ds_form_where <- function(df, text, symtab = NULL) {
   cl <- rlang::call2(
     "filter",
     quote(df),
@@ -1203,10 +1203,13 @@ ds_form_where <- function(df, text) {
     ),
     .ns = "dplyr"
   )
-  eval(cl, envir = environment())
+  ev <- new.env(parent = environment())
+  ev$df <- df
+  ev$.symtab <- symtab %||% list()
+  eval(cl, envir = ev)
 }
 
-ds_form_read <- function(work, spec) {
+ds_form_read <- function(work, spec, symtab = NULL) {
   in_meta <- spec$in_meta
   ses <- sas_rt_active()
   if (!is.null(ses)) {
@@ -1238,7 +1241,7 @@ ds_form_read <- function(work, spec) {
       sas_rt_ds(work, i$name)
     }
     if (!is.null(i$where)) {
-      d <- ds_form_where(d, i$where)
+      d <- ds_form_where(d, i$where, symtab)
     }
     if (!is.null(i$firstobs) || !is.null(i$obs)) {
       d <- sas_rt_obs_window(d, i$firstobs, i$obs)

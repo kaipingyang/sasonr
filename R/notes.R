@@ -726,3 +726,105 @@ where_text <- function(e, code = FALSE) {
   }
   w(e, TRUE)
 }
+
+# The source text of a WHERE condition that parses back to the same condition
+# (unlike where_text(), the NOTE line: no sign folding, no NOT pushing, no
+# operand reordering, and MIN/MAX/BETWEEN/is missing keep their SAS spelling).
+where_code_text <- function(e) {
+  w <- function(x, top = FALSE) {
+    paren <- function(y) {
+      s <- w(y)
+      if (y$node %in% c("var", "num", "str", "missing", "call")) s else paste0("(", s, ")")
+    }
+    switch(
+      x$node,
+      num = x$text %||% r_num(x$value),
+      str = paste0("'", gsub("'", "''", x$value, fixed = TRUE), "'"),
+      missing = x$code,
+      var = x$text %||% x$name,
+      unary = if (x$op == "not") {
+        paste0("not (", w(x$arg), ")")
+      } else {
+        paste0(x$op, paren(x$arg))
+      },
+      binary = {
+        op <- switch(x$op, min = "min", max = "max", x$op)
+        if (x$op %in% c("and", "or")) {
+          paste(paren(x$lhs), op, paren(x$rhs))
+        } else {
+          paste(paren(x$lhs), op, paren(x$rhs))
+        }
+      },
+      compare = {
+        op <- if (x$op == "^=") "^=" else x$op
+        paste0(
+          paren(x$lhs),
+          op,
+          if (isTRUE(x$colon)) ":" else "",
+          paren(x$rhs)
+        )
+      },
+      chain = paste(
+        w(x$args[[1L]]),
+        paste0(
+          vapply(
+            seq_along(x$ops),
+            function(k) paste0(x$ops[k], " ", w(x$args[[k + 1L]])),
+            ""
+          ),
+          collapse = ""
+        )
+      ),
+      "in" = paste0(
+        paren(x$lhs),
+        if (isTRUE(x$negate)) " not in (" else " in (",
+        paste(
+          vapply(
+            x$items,
+            function(it) if (it$node == "range") paste0(it$from, ":", it$to) else w(it),
+            ""
+          ),
+          collapse = ", "
+        ),
+        ")"
+      ),
+      like = paste0(
+        paren(x$lhs),
+        if (isTRUE(x$negate)) " not like " else " like ",
+        paren(x$rhs)
+      ),
+      contains = paste0(
+        paren(x$lhs),
+        if (isTRUE(x$negate)) " not contains " else " contains ",
+        paren(x$rhs)
+      ),
+      between = paste0(
+        paren(x$lhs),
+        if (isTRUE(x$negate)) " not between " else " between ",
+        paren(x$lo),
+        " and ",
+        paren(x$hi)
+      ),
+      is_missing = if (isTRUE(x$negate)) {
+        paste0("not (", paren(x$lhs), " is missing)")
+      } else {
+        paste0(paren(x$lhs), " is missing")
+      },
+      call = if (x$name == "sqllike") {
+        paste0(paren(x$args[[1]]), " like ", paren(x$args[[2]]))
+      } else {
+        paste0(
+          toupper(x$name),
+          "(",
+          paste(
+            vapply(x$args, function(a) if (a$node == "of") "of" else w(a), ""),
+            collapse = ", "
+          ),
+          ")"
+        )
+      },
+      abort_unsupported(paste0("the source text of a WHERE expression node ", x$node))
+    )
+  }
+  w(e, TRUE)
+}

@@ -118,7 +118,11 @@ data c; set d; flag = x > 0; if flag; if x > 0.2; if x + 1 > y; run;
 proc print data=d; where x > y; run;"
   r <- sas_run(code, work = list(d = d))
   txt <- sx_script(r)
-  expect_match(txt, "sas_rt_where_cond(sas_expr(\"x < 1 and s = 'F'\"))", fixed = TRUE)
+  expect_match(
+    txt,
+    "set = sas_dataset(\"d\", where = sas_expr(\"(x<1) and (s='F')\"))",
+    fixed = TRUE
+  )
   expect_match(txt, "dplyr::filter(sas_expr(\"x > y\"))", fixed = TRUE)
   expect_match(txt, "k = sas_if_else(sas_expr(\"s = 'F' and y > 0\") ~ 1, .else = 2)", fixed = TRUE)
   # one helper: the helper; proven: plain R; arithmetic: the helpers stay

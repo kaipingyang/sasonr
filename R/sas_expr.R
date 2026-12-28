@@ -176,6 +176,10 @@ sx_eval <- function(ent, env, cs) {
   for (j in seq_along(vars)) {
     assign(vars[[j]], cols[[j]], envir = ev)
   }
+  symtab <- tryCatch(get(".symtab", envir = env, inherits = TRUE), error = function(e) NULL)
+  if (!is.null(symtab)) {
+    assign(".symtab", symtab, envir = ev)
+  }
   eval(if (sx_in_filter()) code$flt else code$val, ev)
 }
 
