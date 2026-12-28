@@ -69,7 +69,8 @@ dsir_cfg <- function(an, ir = FALSE) {
     no_lags = identical(an$lag_sites, 0L),
     n_readers = length(an$readers),
     array_stmt = !isTRUE(an$unrolled) &&
-      any(vapply(d$slots$attrs, function(a) a$kind == "array", NA)),
+      any(vapply(d$slots$attrs, function(a) a$kind == "array", NA)) &&
+      tree_has_string_cpp(an$stmts, "array_ref"),
     has_by = !is.null(an$by),
     by_vars = as.character(by_vars),
     recur_names = as.character(names(an$recur_plan)),

@@ -1957,6 +1957,79 @@ over_rewrite <- function(x, arr) {
   y
 }
 
+# The element variable of a reference to a non-temporary array whose
+# subscripts are all constants after truncation toward zero and in range;
+# NULL when it stays a reference (a temporary array, a missing or
+# non-constant subscript, or an out-of-range one).
+array_const_elem <- function(e, arrays) {
+  arr <- arrays[[e$name]]
+  if (is.null(arr) || isTRUE(arr$temporary)) {
+    return(NULL)
+  }
+  dims <- if (length(arr$dims)) arr$dims else arr$dim
+  los <- if (length(arr$los)) arr$los else arr$lo
+  if (length(e$index) != length(dims)) {
+    return(NULL)
+  }
+  pos <- 0
+  for (j in seq_along(dims)) {
+    k <- const_num_value(e$index[[j]])
+    if (is.null(k)) {
+      return(NULL)
+    }
+    k <- trunc(k)
+    if (is.na(k) || k < los[j] || k >= los[j] + dims[j]) {
+      return(NULL)
+    }
+    pos <- pos * dims[j] + (k - los[j])
+  }
+  arr$elems[as.integer(pos) + 1L]
+}
+
+# Replace the constant element references throughout `x`; changed$value
+# records whether any reference was replaced.
+array_const_resolve <- function(x, arrays, changed) {
+  if (!is.list(x)) {
+    return(x)
+  }
+  if (identical(x[["node"]], "array_ref")) {
+    elem <- array_const_elem(x, arrays)
+    if (!is.null(elem)) {
+      changed$value <- TRUE
+      return(structure(
+        list(
+          node = "var",
+          name = elem,
+          text = elem,
+          line = x$line,
+          col = x$col
+        ),
+        class = c("sas_var", "sas_node")
+      ))
+    }
+  }
+  at <- attributes(x)
+  out <- lapply(x, array_const_resolve, arrays = arrays, changed = changed)
+  attributes(out) <- at
+  out
+}
+
+# The statements with their constant non-temporary array references replaced
+# by the element variables, or NULL when there was no such reference.
+array_const_resolve_stmts <- function(stmts, arrays) {
+  if (
+    is.null(stmts) ||
+      !length(arrays) ||
+      !any(!vapply(arrays, function(a) isTRUE(a$temporary), NA))
+  ) {
+    return(NULL)
+  }
+  changed <- new.env(parent = emptyenv())
+  changed$value <- FALSE
+  out <- array_const_resolve(stmts, arrays, changed)
+  if (isTRUE(changed$value)) out else NULL
+}
+
 an_array <- function(s, st) {
   line <- s$line
   type <- if (s$char) "char" else "num"
@@ -2311,6 +2384,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
   st$info <- info_as_list(st$info, st$order)
   an <- as.list(st)
   an$stmts <- stmts
+  an$stmts <- array_const_resolve_stmts(an$stmts, an$arrays) %||% an$stmts
   an$step <- step
   # the declarative slots: WHERE, KEEP/DROP/RENAME, the output data sets
   an$dsir <- dsir_slots(an)
@@ -2376,10 +2450,12 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
     alt <- NULL
     fl <- dow_flatten(an)
     if (!is.null(fl)) {
+      fl$stmts <- array_const_resolve_stmts(fl$stmts, fl$arrays) %||% fl$stmts
       alt <- try_form(fl, "DOW loop as one row per BY group")
     }
     un <- if (is.null(alt)) unroll_loops(an)
     if (!is.null(un)) {
+      un <- array_const_resolve_stmts(un, an$arrays) %||% un
       an3 <- an
       an3$stmts <- un
       an3$unrolled <- TRUE

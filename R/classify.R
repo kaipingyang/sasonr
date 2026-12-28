@@ -319,6 +319,7 @@ classify_step <- function(an) {
   sc <- new.env(parent = emptyenv())
   sc$l3 <- character()
   sc$l2 <- character()
+  sc$has_array <- FALSE
   sc$sums <- list()
   sc$const_assigns <- list()
   sc$seq <- 0L
@@ -516,7 +517,9 @@ classify_step <- function(an) {
       call = add3("CALL routine"),
       stop = if (isTRUE(sc$stop_cut)) add2("STOP as a row cut") else add3("STOP statement"),
       "return" = add3("RETURN statement"),
-      array = if (!isTRUE(an$unrolled)) add3("ARRAY statement"),
+      array = {
+        sc$has_array <- TRUE
+      },
       NULL
     )
     invisible()
@@ -640,6 +643,13 @@ classify_step <- function(an) {
 
   sc$stop_cut <- !is.null(stop_cut_at(an))
   ast_fold(block_task(stmts, FALSE, NULL, TRUE), scan_task)
+  if (
+    isTRUE(sc$has_array) &&
+      !isTRUE(an$unrolled) &&
+      tree_has_string_cpp(an$stmts, "array_ref")
+  ) {
+    add3("ARRAY statement")
+  }
 
   skip_top <- integer()
   output_pattern <- NULL

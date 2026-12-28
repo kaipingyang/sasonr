@@ -141,6 +141,27 @@ data r3; set a; if y > 4 then t = 1; if h = 2 then t + x; run;
   )
 })
 
+test_that("constant array subscripts resolve to the element variable", {
+  r <- expect_lowered(
+    "
+data c1; set a; array q{2} x y; z = q{2}; run;
+data c2; set a; array q{2,2} g h x y; z = q{2,1}; w = q{1,2}; run;
+data c3; set a; array q{2} x y; z = q{1.9}; run;
+data c4; set a; array q{2} x y; do i = 1 to 2; z = q{i}; end; run;
+data c6; set a; array q{3} x1-x3 (10 20 30); z = q{2}; run;
+",
+    c("L1", "L1", "L1", "L1", "L1")
+  )
+  expect_match(r$tr$steps[[2]]$code, "z = y", fixed = TRUE)
+  expect_match(r$tr$steps[[3]]$code, "z = x", fixed = TRUE)
+  expect_match(r$tr$steps[[3]]$code, "w = h", fixed = TRUE)
+  expect_match(r$tr$steps[[4]]$code, "z = x", fixed = TRUE)
+  expect_match(r$tr$steps[[5]]$code, "z = x", fixed = TRUE)
+  expect_match(r$tr$steps[[6]]$code, "z = x2", fixed = TRUE)
+  # an out-of-range constant stays row-wise, for the runtime error of the row loop
+  expect_lowered("data c5; set a; array q{2} x y; z = q{5}; run;", "L3")
+})
+
 test_that("a temporary array of constants is a look-up", {
   r <- expect_lowered(
     "

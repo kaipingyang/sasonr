@@ -1579,6 +1579,15 @@ proto_lang <- function(inf, use_init = TRUE) {
 put_item_lang <- function(it, cx) {
   # an array element: its value; named, the element variable's name
   if (!is.null(it$ref)) {
+    if (identical(it$ref$node, "var")) {
+      nm <- it$ref$name
+      fmt <- it$fmt %||% cx$an$formats[[nm]]
+      args <- c(list(var_lang(nm, cx)), if (!is.null(fmt)) list(fmt_lang(fmt)))
+      if (it$kind == "named") {
+        return(cg_call("sas_rt_put_named", c(list(cx$an$info[[nm]]$disp %||% nm), args)))
+      }
+      return(cg_call(if (!is.null(it$fmt)) "sas_rt_put_fvalue" else "sas_rt_put_value", args))
+    }
     arr <- cx$an$arrays[[it$name]]
     v <- gen_array_lang(it$ref, cx)
     if (it$kind != "named") {

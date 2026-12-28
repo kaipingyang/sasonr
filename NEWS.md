@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* Constant array subscripts are resolved at translation to the element
+  variable, so steps whose array references are all constant can run
+  vectorised; an out-of-range constant subscript stays row-wise for the
+  runtime error. Multi-dimensional arrays and truncation follow the array
+  rules, also after DO-loop unrolling.
 * `sas_cumsum()` gains `.by` (run starts; the first row is always a run start,
   and every run start resets the total to `init`), `.when` (runs the sum
   statement only on the rows where the condition holds, as `.when` of
