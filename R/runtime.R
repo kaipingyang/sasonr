@@ -2632,12 +2632,6 @@ best_wide_e <- function(v, w, put_err, idx) {
 
 # PUT ---------------------------------------------------------------------
 
-
-
-
-
-
-
 # Data sets ---------------------------------------------------------------
 
 sort_keys <- function(df, by) {
@@ -2700,15 +2694,6 @@ key_change <- function(...) {
 }
 
 
-
-
-
-
-
-
-
-
-
 # Forward fill for a retained variable, the kernel of sas_retain(): row r
 # takes the value of the last assignment k whose flag `sets[[k]]` is true on
 # that row, otherwise the result of row r - 1 (or `init`).
@@ -2735,7 +2720,6 @@ retain_fill <- function(values, sets, init) {
 sas_rt_dif <- function(state, key, value, n = 1L, .at = NULL) {
   dif_value(value, sas_rt_lag(state, key, value, n), .at)
 }
-
 
 
 #' Normalise an arithmetic result: special missing values and overflow
@@ -2818,7 +2802,6 @@ flush_subnormal <- function(x) {
   x[sub] <- x[sub] * 0
   x
 }
-
 
 
 # A scratch view of WORK `work` (an environment) for a step that may be run

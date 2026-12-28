@@ -49,20 +49,30 @@ sas_rt_put_line <- function(..., .lit = NULL, .ls = rt_linesize(), .file = FALSE
   line <- rlang::exec(paste0, !!!unname(parts))
   if (any(nchar(line) > .ls)) {
     # the log line size is 132 (a FILE: its LRECL): an item that does not fit starts a new line
+    npart <- length(parts)
     line <- vapply(
       seq_along(line),
       function(i) {
-        cur <- ""
-        out <- character()
-        for (p in parts) {
-          t <- rep_len(p, length(line))[i]
-          if (nchar(cur) > 0 && nchar(cur) + nchar(chr_rtrim(t)) > .ls) {
-            out <- c(out, chr_rtrim(cur))
-            cur <- ""
+        out <- character(npart + 1L)
+        cur <- character(npart)
+        k <- 0L
+        m <- 0L
+        cur_n <- 0L
+        for (j in seq_len(npart)) {
+          t <- rep_len(parts[[j]], length(line))[i]
+          if (cur_n > 0L && cur_n + nchar(chr_rtrim(t)) > .ls) {
+            k <- k + 1L
+            out[k] <- chr_rtrim(paste(cur[seq_len(m)], collapse = ""))
+            m <- 0L
+            cur_n <- 0L
           }
-          cur <- paste0(cur, t)
+          m <- m + 1L
+          cur[m] <- t
+          cur_n <- cur_n + nchar(t)
         }
-        paste(c(out, chr_rtrim(cur)), collapse = "\n")
+        k <- k + 1L
+        out[k] <- chr_rtrim(paste(cur[seq_len(m)], collapse = ""))
+        paste(out[seq_len(k)], collapse = "\n")
       },
       ""
     )
@@ -613,15 +623,33 @@ sas_rt_put_layout <- function(
   }
   run <- if (is.null(.guard)) rep(TRUE, n) else rep_len(sas_true(.guard), n)
   has_next <- any(vapply(pieces, function(p) p$k == "next", logical(1)))
+  max_text <- sum(vapply(
+    pieces,
+    function(p) {
+      if (p$k != "text" || length(p$s) == 0) {
+        return(0L)
+      }
+      max(nchar(p$s), 0L, na.rm = TRUE)
+    },
+    0L
+  ))
   row <- function(i) {
-    lines <- character()
-    buf <- character()
+    lines <- character(length(pieces) + 1L)
+    buf <- rep(" ", min(.ls, 32767) + max_text + length(pieces) + 1L)
+    nl <- 0L
+    buf_len <- 0L
     col <- 1L
     for (j in seq_along(pieces)) {
       p <- pieces[[j]]
       if (p$k == "next") {
-        lines <- c(lines, chr_rtrim(paste(buf, collapse = "")))
-        buf <- character()
+        used <- buf[seq_len(buf_len)]
+        used[is.na(used)] <- " "
+        nl <- nl + 1L
+        lines[nl] <- chr_rtrim(paste(used, collapse = ""))
+        if (buf_len > 0L) {
+          buf[seq_len(buf_len)] <- " "
+        }
+        buf_len <- 0L
         col <- 1L
         next
       }
@@ -648,27 +676,25 @@ sas_rt_put_layout <- function(
       }
       t <- rep_len(p$s, n)[i]
       ch <- strsplit(t, "")[[1]]
-      if (length(buf) < col - 1L) {
-        buf <- c(buf, rep(" ", col - 1L - length(buf)))
-      }
       if (length(ch) > 0) {
         buf[col:(col + length(ch) - 1L)] <- ch
+        buf_len <- max(buf_len, col + length(ch) - 1L)
       }
       col <- col + length(ch)
       if (isTRUE(p$blank)) {
-        if (length(buf) < col) {
-          buf[col] <- " "
-        }
+        buf_len <- max(buf_len, col)
         col <- col + 1L
       }
     }
-    buf[is.na(buf)] <- " "
-    out <- c(lines, chr_rtrim(paste(buf, collapse = "")))
+    used <- buf[seq_len(buf_len)]
+    used[is.na(used)] <- " "
+    nl <- nl + 1L
+    lines[nl] <- chr_rtrim(paste(used, collapse = ""))
     # a pointer line longer than the line size is not implemented yet (sas_rt_put_line() wraps list output)
-    if (any(nchar(out) > .ls)) {
+    if (any(nchar(lines[seq_len(nl)]) > .ls)) {
       abort_unsupported_construct("PUT with pointer controls writing past the line size", .line)
     }
-    paste(out, collapse = "\n")
+    paste(lines[seq_len(nl)], collapse = "\n")
   }
   out <- rep(NA_character_, n)
   for (i in which(run)) {
