@@ -95,14 +95,14 @@ test_that("a function without a proven WHERE context warns and runs when strict 
   expect_false(sasonr:::feature_where_forbidden("DIF"))
   withr::with_options(list(sasonr.strict = TRUE), {
     expect_error(
-      sas_run("data a; x = 'abc'; run;\ndata b; set a; where anyalnum(x); run;"),
+      sas_run("data a; x = 'abc'; run;\ndata b; set a; where scan(x, 1) = 'abc'; run;"),
       class = "sasonr_strict_error"
     )
   })
   withr::with_options(list(sasonr.strict = FALSE), {
     expect_warning(
       res <- sas_run(
-        "data a; x = 'abc'; run;\ndata b; set a; where anyalnum(x); run;"
+        "data a; x = 'abc'; run;\ndata b; set a; where scan(x, 1) = 'abc'; run;"
       ),
       class = "sasonr_strict_warning"
     )
