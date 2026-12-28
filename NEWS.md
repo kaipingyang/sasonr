@@ -1,5 +1,17 @@
 # sasonr (development version)
 
+### Translated DATA steps
+
+* More DATA steps translate to the declared `sas_data_step()` form instead of
+  a function of WORK: SET from a data set in another library (`set =
+  "sdtm.ex"`), SET with several data sets (with IN= and BY, including FIRST.
+  and LAST.), the data set options KEEP=, DROP= and RENAME= (including
+  numbered ranges such as `keep = c1-c3`), and an output data set in another
+  library. Stored formats, labels and lengths of the inputs are
+  kept, also when a step reads and replaces the same data set.
+* `sas_translate()` and `sas_script()` stop with an error for DATALINES in a
+  DATA step that a macro generates; `sas_run()` is unchanged.
+
 ## sasonr 0.1.2.9000
 
 ### PROC steps in translated scripts
