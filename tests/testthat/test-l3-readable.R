@@ -54,14 +54,18 @@ test_that("DELETE, RETURN and the subsetting IF end the iteration as control flo
 test_that("DO loops with constant bounds and DO UNTIL without CONTINUE are plain loops", {
   x <- l3_code("data a; do i = 1 to 3; x = i; output; end; run;")
   expect_match(x, "pdv$i <- 1\n", fixed = TRUE)
-  expect_match(x, "while (sas_rt_do_test(pdv$i, 3, 1)) {", fixed = TRUE)
+  expect_match(x, ".seq1 <- sas_do_seq(1, 3, 1)", fixed = TRUE)
+  expect_match(x, "for (.v1 in .seq1) {", fixed = TRUE)
+  expect_match(x, "pdv$i <- attr(.seq1, \"after\")", fixed = TRUE)
+  expect_false(grepl("sas_rt_do_test", x, fixed = TRUE))
   expect_false(grepl(".from", x, fixed = TRUE))
   x <- l3_code("data a; do until (x > 2); x = sum(x, 1); output; end; run;")
   expect_false(grepl(".first", x, fixed = TRUE))
   expect_match(x, "if (sas_true(sas_gt(pdv$x, 2))) break", fixed = TRUE)
-  # CONTINUE needs the general form (the test after the body)
+  # CONTINUE is next in the for form
   x <- l3_code("data a; do i = 1 to 3; if i = 2 then continue; output; end; run;")
-  expect_match(x, ".first", fixed = TRUE)
+  expect_match(x, "for (.v1 in .seq1) {", fixed = TRUE)
+  expect_match(x, "next", fixed = TRUE)
   # the results do not depend on the form
   for (code in c(
     "data a; do i = 1 to 3; x = i; output; end; run;",

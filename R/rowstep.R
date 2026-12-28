@@ -247,8 +247,9 @@ sas_rt_step_loop <- function(st, loop) {
 
 # An estimate of how often the statements of the loop `code` run: `rows`
 # times the iterations of the nested DO loops whose TO and BY values are
-# constants (|TO / BY|; a loop with other bounds, DO WHILE and DO UNTIL count
-# once).  The largest product over the nested loops.
+# constants (|TO / BY|, also for a for loop over sas_do_seq(); a loop with
+# other bounds, DO WHILE and DO UNTIL count once).  The largest product over
+# the nested loops.
 loop_work <- function(code, rows) {
   rows * loop_work_of(code)
 }
@@ -258,6 +259,9 @@ loop_work_of <- function(e, prev = NULL) {
   }
   if (identical(e[[1]], quote(`while`)) && length(e) == 3L) {
     return(do_iterations(e[[2]], prev) * loop_work_of(e[[3]]))
+  }
+  if (identical(e[[1]], quote(`for`)) && length(e) == 4L) {
+    return(do_for_iterations(e[[3]], prev) * loop_work_of(e[[4]]))
   }
   m <- 1
   before <- NULL
@@ -303,6 +307,35 @@ do_iterations <- function(cond, prev = NULL) {
         return(if (k < 0) 0 else floor(k) + 1)
       }
       return(max(1, abs(to / by)))
+    }
+  }
+  1
+}
+
+# The iterations of a `for (v in .seq)` loop whose preceding statement
+# assigns `.seq <- sas_do_seq(from, to, by)` with constant bounds; 1
+# otherwise (the sequence is not constant or its shape is not ours).
+do_for_iterations <- function(seq, prev = NULL) {
+  if (
+    is.symbol(seq) &&
+      is.call(prev) &&
+      (identical(prev[[1]], quote(`<-`)) || identical(prev[[1]], quote(`=`))) &&
+      length(prev) == 3L &&
+      identical(prev[[2]], seq) &&
+      is.call(prev[[3]]) &&
+      identical(prev[[3]][[1]], quote(sas_do_seq))
+  ) {
+    args <- as.list(prev[[3]])[-1L]
+    if (length(args) < 2L) {
+      return(1)
+    }
+    from <- args[[1]]
+    to <- args[[2]]
+    by <- if (length(args) >= 3L) args[[3]] else 1
+    num <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x)
+    if (num(from) && num(to) && num(by) && by != 0) {
+      k <- (to - from) / by
+      return(if (k < 0) 0 else floor(k) + 1)
     }
   }
   1

@@ -262,6 +262,50 @@ sas_rt_do_test <- function(i, to, by) {
   do_within_fuzz(i, to, by)
 }
 
+#' The index values of an iterative DO
+#'
+#' The values of the index variable of a `DO index = from TO to BY by` loop,
+#' in order, computed by repeated addition and the end test's fractional-BY
+#' fuzz. The attribute `after` is the value of the index after the loop: the
+#' last value plus `by`, or `from` when the loop runs zero times. A missing or
+#' zero `by` and a missing `from` or `to` stop with the same runtime errors as
+#' the row loop.
+#' @param from,to,by Numeric scalars: the start, stop and increment.
+#' @return A numeric vector (possibly empty) with the attribute `after`.
+#' @export
+sas_do_seq <- function(from, to, by = 1) {
+  if (length(by) != 1L || !is.numeric(by) || is.na(by) || by == 0) {
+    abort_runtime("invalid DO loop BY value")
+  }
+  if (
+    length(from) != 1L ||
+      !is.numeric(from) ||
+      is.na(from) ||
+      length(to) != 1L ||
+      !is.numeric(to) ||
+      is.na(to)
+  ) {
+    abort_runtime("invalid DO loop control value")
+  }
+  from <- as.numeric(from)
+  to <- as.numeric(to)
+  by <- as.numeric(by)
+  vals <- numeric(64L)
+  n <- 0L
+  i <- from
+  while (sas_rt_do_test(i, to, by)) {
+    if (n == length(vals)) {
+      length(vals) <- 2L * length(vals)
+    }
+    n <- n + 1L
+    vals[n] <- i
+    i <- i + by
+  }
+  out <- vals[seq_len(n)]
+  attr(out, "after") <- i
+  out
+}
+
 #' The rows written by the OUTPUT statements of a vectorised step
 #'
 #' `sas_rt_snap_new(vars)` holds them; `df |> sas_rt_snap(snap, guard, to)`

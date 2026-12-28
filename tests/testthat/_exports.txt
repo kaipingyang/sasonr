@@ -395,6 +395,7 @@ internal sas_rt_zop
 public sas_data_output
 public sas_eq
 public sas_cumsum
+public sas_do_seq
 public sas_array
 internal sas_macro_symputx
 internal sas_macro_symput

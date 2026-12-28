@@ -4419,6 +4419,84 @@ gen_row_call_vars <- function(s, cx) {
   )
 }
 
+# Whether an iterative DO can run as a for loop over sas_do_seq(): the body
+# must not assign the index variable (directly, through an array element,
+# CALL, INPUT or a reading statement), leave the loop early, or combine
+# WHILE/UNTIL with TO.  Otherwise the while form with sas_rt_do_test() stays.
+loop_seq_ok <- function(s, an) {
+  if (!identical(s$kind, "iter") || is.null(s$to) || !is.null(s$while_until)) {
+    return(FALSE)
+  }
+  v <- s$var
+  if (any(vapply(an$arrays, function(a) !isTRUE(a$temporary) && v %in% a$elems, NA))) {
+    return(FALSE)
+  }
+  unsafe <- function(x) {
+    st <- x$stmt
+    if (!is.character(st) || length(st) != 1L) {
+      return(FALSE)
+    }
+    if (
+      st %in%
+        c(
+          "leave",
+          "goto",
+          "link",
+          "return",
+          "stop",
+          "delete",
+          "abort",
+          "endsas",
+          "endrsubmit",
+          "method",
+          "subset_if",
+          "call",
+          "input"
+        )
+    ) {
+      return(TRUE)
+    }
+    if (st %in% c("set", "merge", "update")) {
+      ds <- x$datasets
+      if (!is.list(ds) || !length(ds)) {
+        return(TRUE)
+      }
+      outs <- lapply(ds, `[[`, "out_names")
+      if (any(vapply(outs, is.null, NA))) {
+        return(TRUE)
+      }
+      return(v %in% unlist(outs, use.names = FALSE))
+    }
+    if (st %in% c("assign", "sum")) {
+      t <- x$target
+      return(is.list(t) && identical(t$node, "var") && identical(t$name, v))
+    }
+    if (st == "substr_assign") {
+      return(identical(x$var, v))
+    }
+    if (st == "do") {
+      if (identical(x$kind, "over")) {
+        return(TRUE)
+      }
+      return(identical(x$var, v))
+    }
+    FALSE
+  }
+  if (stmt_any(s$body, unsafe)) {
+    return(FALSE)
+  }
+  # a method expression (for example `rc = h.find();`) writes the object's
+  # data variables into the PDV, the index variable among them possibly
+  has_method <- new.env(parent = emptyenv())
+  has_method$value <- FALSE
+  array_walk_lists(s$body, function(x) {
+    if (identical(x[["node"]], "method")) {
+      has_method$value <- TRUE
+    }
+  })
+  !isTRUE(has_method$value)
+}
+
 gen_row_do <- function(s, cx) {
   g <- function(e) gen_lang(e, cx)
   body <- gen_row_block(s$body, cx)
@@ -4477,6 +4555,31 @@ gen_row_do <- function(s, cx) {
   }
   wu <- s$while_until
   const <- function(e) !is.null(e) && identical(e$node, "num")
+  if (loop_seq_ok(s, cx$an)) {
+    seq <- tmp("seq")
+    v <- tmp("v")
+    in_body <- brace(c(list(assign_lang(ref, v)), body))
+    if (const(s$from) && const(s$to) && (is.null(s$by) || const(s$by))) {
+      from_lang <- g(s$from)
+      to_lang <- g(s$to)
+      by_lang <- if (is.null(s$by)) 1 else g(s$by)
+      return(list(
+        assign_lang(ref, from_lang),
+        assign_lang(seq, rlang::call2("sas_do_seq", from_lang, to_lang, by_lang)),
+        rlang::call2("for", v, seq, in_body),
+        assign_lang(ref, rlang::call2("attr", seq, "after"))
+      ))
+    }
+    return(list(
+      assign_lang(tmp("from"), g(s$from)),
+      assign_lang(tmp("to"), g(s$to)),
+      assign_lang(tmp("by"), if (is.null(s$by)) 1 else g(s$by)),
+      assign_lang(ref, tmp("from")),
+      assign_lang(seq, rlang::call2("sas_do_seq", tmp("from"), tmp("to"), tmp("by"))),
+      rlang::call2("for", v, seq, in_body),
+      assign_lang(ref, rlang::call2("attr", seq, "after"))
+    ))
+  }
   if (plain && is.null(wu) && const(s$from) && const(s$to) && (is.null(s$by) || const(s$by))) {
     # constant bounds: the index, the test, the body, the step
     by <- if (is.null(s$by)) 1 else g(s$by)

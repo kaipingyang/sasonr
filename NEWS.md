@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* An iterative DO loop whose body does not assign its index, route it through
+  an array element, CALL or INPUT, or leave the loop early runs as a `for`
+  loop over the new public `sas_do_seq(from, to, by = 1)`. `sas_do_seq()` gives
+  the index values in order and the value after the loop as `after`; loops
+  that may change the index keep the while form with `sas_rt_do_test()`.
 * A read-only `_TEMPORARY_` array uses the same values as the other arrays: a
   constant subscript becomes its literal initial value at translation, and a
   variable subscript calls `sas_array()` with the initial values, dimensions
