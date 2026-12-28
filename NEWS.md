@@ -2,7 +2,12 @@
 
 ## sasonr 0.1.3.9000
 
-Internal changes only.
+* DATA steps that read with WHERE= / FIRSTOBS= / OBS= data set options or
+  have a WHERE statement now translate to the declared `sas_data_step()`
+  form: the condition and the row window are arguments of
+  `sas_dataset()`, e.g. `set = sas_dataset("adsl", where =
+  sas_expr("saffl = 'Y'"))`. A WHERE expression that cannot be written
+  back as the same condition keeps the previous form.
 
 # sasonr 0.1.3
 
