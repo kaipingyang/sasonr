@@ -23,7 +23,8 @@ fmt_cases <- function() {
     }),
     cg_pipe(quote(tibble::tibble(.rows = 1L)), list(quote(dplyr::mutate(r1 = sas_fn_abs(3.5))), quote(dplyr::select(r1))), target = "lab"),
     cg_pipe(quote(sas_rt_read_input(sas_rt_infile_open(c("S01 1 10", "S01 2 12", "S02 1 20", "S02 2 18"), c(5L, 6L, 7L, 8L)))),
-            list(quote(select(usubjid, visit, aval))), target = "lab")
+            list(quote(select(usubjid, visit, aval))), target = "lab"),
+    quote(y <- sas_array(aaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccccccc)[i])
   )
 }
 

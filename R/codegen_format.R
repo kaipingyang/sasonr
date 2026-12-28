@@ -316,13 +316,24 @@ cg_format <- function(e, col = 0L, tail = 0L, base = 0L) {
     return(out)
   }
   # an index with one argument too wide: the argument broken in place, the
-  # bracket after its last line (`x[c(` ... `)]`)
-  if (fn %in% c("[", "[[") && length(e) == 3L && !is.na(cg_flat(e[[2]])) && is.null(names(e))) {
-    open <- paste0(cg_flat(e[[2]]), fn)
+  # bracket after its last line (`x[c(` ... `)]`); a base that does not fit
+  # flat is itself laid out as a long call, its closing line holding `[x]`
+  if (fn %in% c("[", "[[") && length(e) == 3L && is.null(names(e))) {
     close <- if (fn == "[") "]" else "]]"
-    lines <- cg_prefix(open, cg_format(e[[3]], col + nchar(open), tail + nchar(close), base))
-    lines[length(lines)] <- paste0(lines[length(lines)], close)
-    return(lines)
+    fbase <- cg_flat(e[[2]])
+    if (!is.na(fbase) && col + nchar(fbase) + 1L <= cg_state$width) {
+      open <- paste0(fbase, fn)
+      lines <- cg_prefix(open, cg_format(e[[3]], col + nchar(open), tail + nchar(close), base))
+      lines[length(lines)] <- paste0(lines[length(lines)], close)
+      return(lines)
+    }
+    bl <- cg_format(e[[2]], col, 0L, base)
+    last_col <- cg_end_col(bl, col, base)
+    fsub <- cg_flat(e[[3]])
+    if (!is.na(fsub) && last_col + 1L + nchar(fsub) + nchar(close) <= cg_state$width) {
+      bl[length(bl)] <- paste0(bl[length(bl)], "[", fsub, close)
+      return(bl)
+    }
   }
   if (fn == "function") {
     return(cg_format_function(e, col, tail, base))

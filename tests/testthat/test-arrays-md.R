@@ -40,6 +40,24 @@ test_that("sas_array() holds the elements, dimensions and lower bounds", {
   expect_error(sas_array(1, "a"), class = "sasonr_runtime_error")
 })
 
+test_that("a long sas_array() call wraps one element per line", {
+  elements <- paste0("long_array_element_name_0", 1:6)
+  code <- paste0(
+    "data out; array q{6} ",
+    paste(elements, collapse = " "),
+    "; i = 2; y = q{i}; run;"
+  )
+  cd <- sas_translate(code)$steps[[1]]$code
+  expect_match(cd, "sas_array(\n", fixed = TRUE)
+  expect_match(cd, ")[i]", fixed = TRUE)
+  expect_false(grepl(
+    paste(elements[1:2], collapse = ", "),
+    cd,
+    fixed = TRUE
+  ))
+  expect_true(all(nchar(strsplit(cd, "\n", fixed = TRUE)[[1]]) <= 80L))
+})
+
 test_that("a multi-dimensional array is row-major; DIM, DIMn, LBOUNDn, HBOUNDn", {
   m <- put_lines(
     "data _null_; array m[2,3] (1 2 3 4 5 6); a = m[1,3]; b = m[2,1]; d1 = dim(m); d2 = dim2(m); d3 = dim(m, 2); h = hbound1(m); put a= b= d1= d2= d3= h=; run;"
