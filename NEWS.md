@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* `sas_cumsum()` gains `.by` (run starts; the first row is always a run start,
+  and every run start resets the total to `init`), `.when` (runs the sum
+  statement only on the rows where the condition holds, as `.when` of
+  `sas_fn_lag()`) and `.at`. `init` may be missing (`NA`): the total stays
+  missing until the first non-missing value, then accumulates. Translated
+  DATA steps use `sas_cumsum()` for the sum statement.
+
 ## sasonr 0.1.3.9003
 
 * With `options(sasonr.strict = FALSE)`, a function that is not yet

@@ -2701,17 +2701,54 @@ guarded_value <- function(guard, cx, gen) {
   case_call(list(rlang::sym(guard)), list(f), NA_real_)
 }
 
+# The public call for a sum plan the five arguments express: the cumulative
+# sum of the sum statement with its run starts and execution mask. A reset
+# to a value other than init cannot be written with .by; NULL keeps the
+# internal form for that shape.
+sum_stmt_public_call <- function(v, plan, e, guard, at = NULL) {
+  if (!is.null(plan$reset_stmt)) {
+    if (!identical(as.numeric(plan$reset_value), as.numeric(plan$init))) {
+      return(NULL)
+    }
+    init <- plan$init
+    by <- paste0(".rsm_", v)
+  } else if (!is.null(plan$reset_var)) {
+    init <- plan$reset_value
+    by <- plan$reset_var
+  } else {
+    init <- plan$init
+    by <- NULL
+  }
+  # dplyr recycles a constant expression; the public call needs x at the
+  # length of the rows.
+  if (!length(all.vars(e))) {
+    e <- rlang::call2("rep_len", e, quote(dplyr::n()))
+  }
+  args <- list(e, init = cg_num(as.numeric(init)))
+  if (!is.null(by)) {
+    args$.by <- rlang::sym(by)
+  }
+  if (!is.null(guard)) {
+    args$.when <- rlang::sym(guard)
+  }
+  if (!is.null(at)) {
+    args$.at <- at$.at
+  }
+  rlang::call2("sas_cumsum", !!!args)
+}
+
 # A vectorised sum statement `v + e;` (see the plans of classify_step()): the
-# increment of each row in a column `.inc_v` and the running total as the
-# (grouped) cumulative sum of collapse, which adds in row order in double
-# precision as the sum statement does (R's cumsum() accumulates in extended
-# precision). The total starts at the RETAIN value, or at the reset value on
-# every row of the FIRST. flag of `if first.g then v = c;`. Under a `guard`
-# (the sum statement inside IF/SELECT) a row where it does not run adds
-# nothing (`run =`: a missing total stays missing there). `mv_at`: the place
-# of a SUM(v, e) call the statement replaces (a DOW loop, dow_flatten()),
-# whose missing results the log counts.
-sum_stmt_items <- function(v, plan, e, guard, mv_at = NULL) {
+# public sas_cumsum() call where the plan fits, else the internal form: an
+# increment column `.inc_v` and the running total as the (grouped)
+# cumulative sum of collapse, which adds in row order in double precision
+# as the sum statement does (R's cumsum() accumulates in extended precision).
+# The total starts at the RETAIN value, or at the reset value on every row
+# of the FIRST. flag of `if first.g then v = c;`. Under a `guard` (the sum
+# statement inside IF/SELECT) a row where it does not run adds nothing
+# (`run =`: a missing total stays missing there). `mv_at`: the place of a
+# SUM(v, e) call the statement replaces (a DOW loop, dow_flatten()), whose
+# missing results the log counts; that shape stays on the internal form.
+sum_stmt_internal_items <- function(v, plan, e, guard, mv_at = NULL) {
   # a reset under conditions (`if c then v = 0;`): the rows where it runs, in
   # the column `.rsm_v` its statement made (gen_vec_stmt()); the first row
   # starts at the RETAIN value unless the reset runs there
@@ -2743,6 +2780,14 @@ sum_stmt_items <- function(v, plan, e, guard, mv_at = NULL) {
     total <- cg_call("sas_rt_mv_res", list(total, rlang::call2("c", !!!as.integer(mv_at))))
   }
   stats::setNames(list(cg_call("sas_rt_sum_incr", inc_args), total), c(inc, v))
+}
+
+sum_stmt_items <- function(v, plan, e, guard, mv_at = NULL, at = NULL) {
+  public <- if (is.null(mv_at)) sum_stmt_public_call(v, plan, e, guard, at) else NULL
+  if (!is.null(public)) {
+    return(stats::setNames(list(public), v))
+  }
+  sum_stmt_internal_items(v, plan, e, guard, mv_at)
 }
 
 # The rows where a statement under `guard` runs, as a logical column value:
@@ -2817,7 +2862,8 @@ gen_vec_stmt <- function(s, guard, cx) {
           plan,
           guarded_value(guard, cx, function() gen_lang(s$value, cx)),
           guard,
-          mv_at = s$mv_at
+          mv_at = s$mv_at,
+          at = if (!is.null(s$col)) cg_at(s$line, s$col)
         )
       )
     },

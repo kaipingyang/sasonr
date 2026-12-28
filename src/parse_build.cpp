@@ -429,13 +429,22 @@ struct Builder {
         put(l, F_LINE, ln);
         break;
       case K_S_ASSIGN:
-      case K_S_SUM:
         l = open(4, i);
         put(l, F_STMT, Rf_mkString(STMT_NAMES[k - 20]));
         put(l, F_TARGET, node(kid(i, 0)));
         put(l, F_VALUE, node(kid(i, 1)));
         put(l, F_LINE, ln);
         break;
+      case K_S_SUM: {
+        bool has_col = col[i] != NA_INTEGER;
+        l = open(has_col ? 5 : 4, i);
+        put(l, F_STMT, Rf_mkString(STMT_NAMES[k - 20]));
+        put(l, F_TARGET, node(kid(i, 0)));
+        put(l, F_VALUE, node(kid(i, 1)));
+        put(l, F_LINE, ln);
+        if (has_col) put(l, F_COL, sint(col[i]));
+        break;
+      }
       case K_S_IF:
         l = open(5, i);
         put(l, F_STMT, Rf_mkString("if"));

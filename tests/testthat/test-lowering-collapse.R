@@ -106,7 +106,8 @@ data s4; set a; by g; if first.g then t = .; t + x; run;
     c("L2", "L2", "L2", "L2")
   )
   code <- r$tr$steps[[2]]$code
-  expect_match(code, "collapse::fcumsum(.inc_t, g = sas_rt_runs(first.g))", fixed = TRUE)
+  expect_match(code, "sas_cumsum(x, init = 0, .by = first.g", fixed = TRUE)
+  expect_false(grepl("sas_rt_sum", code, fixed = TRUE))
   expect_false(grepl("group_by", code))
   expect_equal(r$work$s1$t, c(3, 4, 0))
   # a condition on the carried total itself stays row by row
@@ -228,9 +229,9 @@ data u5; do i = 0.1 to 0.5 by 0.1; output; end; run;
   )
 })
 
-test_that("the script keeps a running sum as collapse::fcumsum()", {
+test_that("the script shows a running sum as sas_cumsum()", {
   tr <- sas_translate(paste0(lc_data, "data s; set a; by g; if first.g then t = 0; t + x; run;"))
-  expect_true(any(grepl("fcumsum", as.character(sas_script(tr)))))
+  expect_true(any(grepl("sas_cumsum(", as.character(sas_script(tr)), fixed = TRUE)))
 })
 
 # missing totals, special missing values, the log of a DOW loop (review of

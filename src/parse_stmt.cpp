@@ -184,6 +184,7 @@ struct SP : P {
 
   int sum(int ln) {
     int id = mk(K_S_SUM, ln);
+    nodes[id].col = tk_col();
     int tv = mk(K_TVAR, ln);
     nodes[tv].tok = pos;
     kid(id, tv, S_TARGET, 0);

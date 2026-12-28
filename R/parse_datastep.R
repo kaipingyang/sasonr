@@ -727,6 +727,7 @@ parse_substr_assign <- function(p) {
 
 parse_assign <- function(p) {
   line <- tk_line(p)
+  start_col <- tk_col(p)
   if (tk_type(p, 1L) %in% c("lbrace", "lparen")) {
     target <- parse_array_ref(p)
   } else {
@@ -739,7 +740,7 @@ parse_assign <- function(p) {
     advance(p)
     value <- parse_expr(p)
     expect_semi(p, "sum statement")
-    return(list(stmt = "sum", target = target, value = value, line = line))
+    return(list(stmt = "sum", target = target, value = value, line = line, col = start_col))
   }
   if (!is_op(p, "=")) {
     abort_syntax(paste("expected '=' but found", tok_desc(p)), line)
@@ -760,11 +761,12 @@ parse_assign <- function(p) {
 
 parse_sum <- function(p) {
   line <- tk_line(p)
+  col <- tk_col(p)
   target <- list(node = "var", name = tk_low(p), text = tk_val(p), line = line)
   advance(p, 2L)
   value <- parse_expr(p)
   expect_semi(p, "sum statement")
-  list(stmt = "sum", target = target, value = value, line = line)
+  list(stmt = "sum", target = target, value = value, line = line, col = col)
 }
 
 parse_if <- function(p) {

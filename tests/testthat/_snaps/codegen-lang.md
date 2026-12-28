@@ -29,8 +29,7 @@
         sas_rt_check_sorted("g", FALSE) |>
         dplyr::mutate(
           first.g = sas_first(g),
-          .inc_t = sas_rt_sum_incr(v, 0, first = first.g),
-          t = sas_rt_sum_total(collapse::fcumsum(.inc_t, g = sas_rt_runs(first.g))),
+          t = sas_cumsum(v, init = 0, .by = first.g, .at = c(6L, 45L)),
           p = sas_fn_lag(v, 1L)
         )
       work$b <- .df |> dplyr::select(g, v, t, p)
