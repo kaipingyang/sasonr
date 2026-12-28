@@ -157,8 +157,7 @@ functions:
   session, the log or the program data vector, such as readers, loops,
   hash objects, the queue of each LAG call and the places of the NOTEs.
   The arithmetic operators of translated code record the place of their
-  NOTEs, so it calls `sas_rt_arith()` and `sas_rt_div()`: the same
-  computation as `sas_add()` and `sas_div()`, with the place.
+  NOTEs with the `.at` argument of the public `sas_add()` and `sas_div()`.
 
 Every call of the value layer passes one checker. Inside a step a data error
 (division by 0, an invalid argument) is a NOTE in the log; in plain R it is a

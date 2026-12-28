@@ -425,7 +425,7 @@ sas_rt_sum_total <- function(x) {
 #' @param first NULL or the FIRST. flag of the reset.
 #' @param n The number of rows (`e` is recycled to it).
 #' @param side `"lhs"` for `t + e`, `"rhs"` for `e + t`.
-#' @param .at,.exact,.gen_a,.gen_b As for the + operator ([sas_rt_arith()]).
+#' @param .at,.exact,.gen_a,.gen_b As for the + operator ([sas_add()]).
 #' @export
 #' @keywords internal
 sas_rt_recur_add <- function(

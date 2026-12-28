@@ -61,15 +61,16 @@ test_that("+ - * of one missing number agree with the general branch", {
   }
   vals <- list(0, -0, 1, 1e-310, NA_real_, sas_missing(".A"), sas_missing("._"))
   for (op in c("+", "-", "*")) {
+    op_fun <- switch(op, "+" = sas_add, "-" = sas_sub, "*" = sas_mul)
     for (a in vals) {
       for (b in vals) {
         for (ga in c(FALSE, TRUE)) {
           one <- tryCatch(
-            with_rt_places(sas_rt_arith(a, b, op, .at = c(3L, 7L), .gen_a = ga)),
+            with_rt_places(op_fun(a, b, .at = c(3L, 7L), .gen_a = ga)),
             sasonr_unsupported = function(e) "unsupported"
           )
           gen <- tryCatch(
-            with_rt_places(sas_rt_arith(c(a, a), b, op, .at = c(3L, 7L), .gen_a = ga)),
+            with_rt_places(op_fun(c(a, a), b, .at = c(3L, 7L), .gen_a = ga)),
             sasonr_unsupported = function(e) "unsupported"
           )
           info <- paste(format(a), op, format(b), ga)
@@ -142,11 +143,11 @@ test_that("division of one number each agrees with the general branch", {
   for (a in vals) {
     for (b in vals) {
       one <- tryCatch(
-        with_rt(sas_rt_div(a, b, .at = c(2L, 5L))),
+        with_rt(sas_div(a, b, .at = c(2L, 5L))),
         sasonr_unsupported = function(e) "unsupported"
       )
       gen <- tryCatch(
-        with_rt(sas_rt_div(c(a, a), b, .at = c(2L, 5L))),
+        with_rt(sas_div(c(a, a), b, .at = c(2L, 5L))),
         sasonr_unsupported = function(e) "unsupported"
       )
       info <- paste(format(a), "/", format(b))
@@ -158,7 +159,7 @@ test_that("division of one number each agrees with the general branch", {
       expect_identical(one$err, gen$err, info = info)
     }
   }
-  expect_identical(sas_rt_div(1, 4), 0.25)
+  expect_identical(sas_div(1, 4), 0.25)
 })
 
 test_that("fn_call() of one value per argument agrees with the general branch", {

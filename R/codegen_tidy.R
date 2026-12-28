@@ -108,7 +108,6 @@ deep_arith_call <- function(e) {
         "sas_mul",
         "sas_div",
         "sas_pow",
-        "sas_rt_arith",
         "sas_max_op",
         "sas_min_op"
       )
@@ -356,11 +355,11 @@ gen_lang_step <- function(e, cx) {
         if (cx$mode != "row" && identical(ct_of(e$arg)$k, "mv") && is.null(inexact())) {
           at <- c(at, list(.exact = FALSE))
         }
-        # translated code always records the place (sas_rt_neg() fails loud
+        # translated code always records the place (sas_neg() fails loud
         # without one); the minus of a number constant that is not missing,
         # not 0 (the printed code would lose its sign) and not below the
-        # smallest normal number is that negative number: sas_rt_neg() of it
-        # counts no missing value and returns it negated (sas_rt_num())
+        # smallest normal number is that negative number: sas_neg() of it
+        # counts no missing value and returns it negated (through sas_rt_num())
         ast_open(list(e$arg), function(v) {
           if (neg_const_ok(v[[1L]])) {
             return(cg_num(-v[[1L]]))
@@ -640,7 +639,7 @@ gen_binary_call <- function(e, a, b, cx) {
   # form of the operator; without one the public function (values.R)
   if (length(at) && (is.na(fun) || fun %in% c("sas_div", "sas_pow"))) {
     # the public operator with the place arguments (the same kernel as
-    # sas_rt_arith(), sas_rt_div(), sas_rt_pow(): values.R)
+    # the public arithmetic operators: values.R)
     if (is.na(fun)) {
       fun <- c("+" = "sas_add", "-" = "sas_sub", "*" = "sas_mul")[[e$op]]
     }
@@ -2596,7 +2595,7 @@ gen_vec_recur <- function(i, cx) {
     s <- an$stmts[[i]]
     full <- gen_lang(s$value, cx)
     head <- if (is.call(full)) full[[1]]
-    if (!(identical(head, quote(sas_rt_arith)) || identical(head, quote(sas_add)))) {
+    if (!identical(head, quote(sas_add))) {
       rlang::abort("gen_vec_recur(): unexpected form of `t + e`.", .internal = TRUE)
     }
     extra <- as.list(full)[-1]

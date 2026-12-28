@@ -40,7 +40,7 @@ test_that("in mutate() sas_expr() gives the SAS value, per group and per branch"
   got <- dplyr::mutate(d, f = sas_expr("x > y"), v = sas_expr("x + 1"))
   expect_identical(got$f, sas_gt(d$x, d$y))
   expect_identical(got$f, c(0, 0, 1, 0, 0, 0, 1, 0, 0, 1))
-  expect_identical(got$v, sas_rt_arith(d$x, 1, "+"))
+  expect_identical(got$v, sas_add(d$x, 1))
   grp <- dplyr::mutate(dplyr::group_by(d, g), f = sas_expr("x > y"), n = sum(sas_expr("x < 1")))
   expect_identical(grp$f, got$f)
   expect_identical(grp$n, rep(c(4, 3), each = 5))

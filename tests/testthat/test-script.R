@@ -1108,7 +1108,7 @@ test_that("a script step without the program columns of its NOTE places fails lo
       s,
       "a",
       \(work) {
-        work$a <- tibble::tibble(x = sas_rt_arith(NA_real_, 1, "+", .at = c(4L, 22L)))
+        work$a <- tibble::tibble(x = sas_add(NA_real_, 1, .at = c(4L, 22L)))
       },
       .sas_src = sas_src(4L, places = c(4L, 0L, 0L, 0L), "data a; a = .; x = a + 1; run;")
     ),

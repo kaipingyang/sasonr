@@ -316,11 +316,11 @@ test_that("sas_script() time grows linearly with the statements of a step", {
 })
 
 # a left-nested call chain as a long SAS sum translates to
-# (sas_rt_arith(sas_rt_arith(a, a, "+"), a, "+") ...)
+# (sas_add(sas_add(a, a), a) ...)
 cg_nested_sum <- function(n) {
   e <- quote(a)
   for (k in seq_len(n)) {
-    e <- rlang::call2("sas_rt_arith", e, quote(a), "+", .at = c(3L, as.integer(k)))
+    e <- rlang::call2("sas_add", e, quote(a), .at = c(3L, as.integer(k)))
   }
   rlang::call2("<-", quote(x), e)
 }
@@ -331,7 +331,7 @@ test_that("cg_format() lays out a deep expression as without the width bound", {
   cases <- list(
     cg_nested_sum(12),
     quote(f(a, "é a long string value that is quite wide indeed", b = g(h(1), `odd name`))),
-    quote(if (x > 1) y <- sas_rt_arith(a, b, "+") else z <- c(1, 2, 3)),
+    quote(if (x > 1) y <- sas_add(a, b) else z <- c(1, 2, 3)),
     quote({
       a <- mutate(df, x = 1, y = 2)
       b <- f(very_long_argument_name_one, very_long_argument_name_two, three)

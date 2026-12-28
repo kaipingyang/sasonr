@@ -8,15 +8,11 @@
 # code calls the same functions.  Anything that touches engine, session, log or
 # PDV state stays a sas_rt_* helper.
 #
-# One kernel per operation.  The arithmetic operators of translated code also
-# record the place of their missing-value and math NOTEs in the log of the
-# step: that is log state, so translated code calls the place-recording forms
-# sas_rt_arith(), sas_rt_div(), sas_rt_pow() and sas_rt_neg().  Each of them is
-# the kernel itself (op_arith(), op_div(), op_pow(), op_neg()) under its
-# exported name, with the execution arguments `.at` (the place), `.exact` and
-# `.gen_*`; the public sas_add() ... sas_neg() call the same kernel without a
-# place.  A call that needs no place (a hand-written step, the tidy form of a
-# script) uses the public name.
+# One kernel per operation.  The public arithmetic operators also take the
+# execution arguments `.at` (the place of the operator), `.exact` and `.gen_*`;
+# they record the place of their missing-value and math NOTEs in the log of
+# the step.  A call that needs no place (a hand-written step, the tidy form of
+# a script) uses the same public name without `.at`.
 #
 # Every public function passes the checker of the function layer
 # (zzz_fn_layer.R, fn_layer_value_wrap()): inside a submission or a step form
@@ -710,40 +706,6 @@ op_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
     abort_subnormal("the unary minus", .at)
   }
   sas_rt_num(-x, .at)
-}
-
-#' Arithmetic operators with their places (translated code)
-#'
-#' The kernels of [sas_add()], [sas_div()], [sas_pow()] and [sas_neg()] with
-#' the execution arguments of translated code: the place of the operator for
-#' the missing-value and math NOTEs of the step.
-#' @param a,b,x The operands.
-#' @param op `"+"`, `"-"` or `"*"`.
-#' @param .at `c(line, column)` of the operator (of the operand for the
-#'   unary minus).
-#' @param .exact `FALSE` when vectorised code may over-count.
-#' @param .gen_a,.gen_b The operand is the missing result of an earlier
-#'   operation.
-#' @return A numeric vector.
-#' @keywords internal
-sas_rt_arith <- op_arith
-
-#' @rdname sas_rt_arith
-sas_rt_div <- op_div
-
-#' @rdname sas_rt_arith
-sas_rt_pow <- op_pow
-
-#' @rdname sas_rt_arith
-sas_rt_neg <- function(x, .at = NULL, .exact = TRUE, .gen_a = FALSE) {
-  # translated code: the place of a missing operand is the operand's position;
-  # without one the NOTE cannot be written
-  if (is.null(.at) && anyNA(x) && !all(.gen_a)) {
-    abort_unsupported(
-      "missing-value NOTE of a unary minus whose operand has no source position"
-    )
-  }
-  op_neg(x, .at, .exact, .gen_a)
 }
 
 #' SAS arithmetic operators
