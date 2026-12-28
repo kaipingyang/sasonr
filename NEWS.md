@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.3.9003
+
 * With `options(sasonr.strict = FALSE)`, a function that is not yet
   established for WHERE expressions gives a warning and runs again, as before
   0.1.3.9001; only functions that SAS itself rejects in WHERE stop with an
