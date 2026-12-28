@@ -200,6 +200,28 @@ fn_message_at <- function(at) {
   sprintf(" at line %d column %d", as.integer(at[[1L]]), as.integer(at[[2L]]))
 }
 
+# A message that reports a data error may need its source place; only the
+# engine sink requires it, because a standalone call has no program place.
+fn_message_require_at <- function(rec) {
+  if (!isTRUE(rec$info$needs_at)) {
+    return(invisible())
+  }
+  at <- rec$at
+  if (is.null(at) || length(at) < 2L || anyNA(at[seq_len(2L)])) {
+    rlang::abort(
+      paste0("function-layer message ", rec$info$id, " needs a source place"),
+      class = "sasonr_error"
+    )
+  }
+  if (!nzchar(fn_message_at(at))) {
+    rlang::abort(
+      paste0("function-layer message ", rec$info$id, " needs a source place"),
+      class = "sasonr_error"
+    )
+  }
+  invisible()
+}
+
 # Validate an event and keep its raw record; rendering is done at the sink.
 fn_message_record <- function(id, at = NULL, fields = list()) {
   info <- fn_message_info(id)
@@ -209,14 +231,6 @@ fn_message_record <- function(id, at = NULL, fields = list()) {
       paste0("the fields of function-layer message ", id, " must be named"),
       class = "sasonr_error"
     )
-  }
-  if (isTRUE(info$needs_at)) {
-    if (is.null(at) || length(at) < 2L || anyNA(at[seq_len(2L)])) {
-      rlang::abort(
-        paste0("function-layer message ", id, " needs a source place"),
-        class = "sasonr_error"
-      )
-    }
   }
   list(info = info, at = at, fields = fields)
 }
@@ -228,20 +242,7 @@ fn_message_body <- function(rec) {
   tpl <- info$template
   at <- rec$at
   fields <- rec$fields
-  at_ok <- !is.null(at) && length(at) >= 2L && !anyNA(at[seq_len(2L)])
-  if (isTRUE(info$needs_at) && !at_ok) {
-    rlang::abort(
-      paste0("function-layer message ", info$id, " needs a source place"),
-      class = "sasonr_error"
-    )
-  }
   at_text <- fn_message_at(at)
-  if (isTRUE(info$needs_at) && !nzchar(at_text)) {
-    rlang::abort(
-      paste0("function-layer message ", info$id, " needs a source place"),
-      class = "sasonr_error"
-    )
-  }
   m <- gregexpr("\\{[A-Za-z0-9_]+\\}", tpl, perl = TRUE)
   if (m[[1L]][[1L]] == -1L) {
     return(tpl)

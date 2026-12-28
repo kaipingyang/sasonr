@@ -117,6 +117,7 @@ rt_error <- function(note = NULL, set_error = TRUE) {
 # body with its severity prefix, wrapped when the table asks for it.
 fn_sink_event_engine <- function(id, at = NULL, ...) {
   rec <- fn_message_record(id, at, list(...))
+  fn_message_require_at(rec)
   rt <- rt_diag()
   sets_error <- isTRUE(rec$info$sets_error)
   if (sets_error) {

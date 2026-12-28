@@ -4798,6 +4798,12 @@ sas_rt_cvt_n2c <- function(x, len = NULL) {
 
 #' @export
 sas_rt_cvt_c2n <- function(x, name = NULL, .at = NULL) {
+  in_sub <- fn_in_session()
+  if (!in_sub) {
+    rt <- .fn_sink$state_new()
+    old_rt <- .fn_sink$bind(rt)
+    on.exit(.fn_sink$bind(old_rt), add = TRUE)
+  }
   s <- strip_both(x)
   ok <- grepl("^[-+]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][-+]?[0-9]+)?$", s)
   out <- rep(NA_real_, length(s))
@@ -4810,6 +4816,9 @@ sas_rt_cvt_c2n <- function(x, name = NULL, .at = NULL) {
     } else {
       .fn_sink$event("data.invalid_numeric", at = .at, name = name, value = value)
     }
+  }
+  if (!in_sub) {
+    fn_layer_data_errors(rt, "cvt_c2n")
   }
   out
 }

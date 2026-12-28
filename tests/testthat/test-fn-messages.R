@@ -11,12 +11,16 @@ test_that("the function-layer message table has no severity prefix", {
   ]))
 })
 
-test_that("invalid numeric data needs a source place", {
+test_that("invalid numeric data without a source place renders a blank place", {
   rec <- sasonr:::fn_message_record
   body <- sasonr:::fn_message_body
-  expect_error(
-    rec("data.invalid_numeric", NULL, list(name = "x", value = "abc")),
-    class = "sasonr_error"
+  expect_identical(
+    body(rec("data.invalid_numeric", NULL, list(name = "x", value = "abc"))),
+    "Invalid numeric data, x='abc' ,."
+  )
+  expect_identical(
+    body(rec("data.invalid_numeric_value", NULL, list(value = "abc"))),
+    "Invalid numeric data, 'abc' ,."
   )
   expect_identical(
     body(rec("data.invalid_numeric", c(2L, 3L), list(name = "x", value = "abc"))),
@@ -25,5 +29,19 @@ test_that("invalid numeric data needs a source place", {
   expect_identical(
     body(rec("data.invalid_numeric_value", c(2L, 3L), list(value = "abc"))),
     "Invalid numeric data, 'abc' , at line 2 column 3."
+  )
+})
+
+test_that("standalone CVT_C2N warns and runs; the engine sink still needs a place", {
+  old <- sas_rt_active(NULL)
+  on.exit(sas_rt_active(old), add = TRUE)
+  expect_warning(v <- sas_rt_cvt_c2n("abc"), class = "sasonr_data_error")
+  expect_true(is.na(v))
+
+  s <- sas_session()
+  sas_rt_active(s)
+  expect_error(
+    sasonr:::fn_sink_event_engine("data.invalid_numeric_value", NULL, value = "abc"),
+    class = "sasonr_error"
   )
 })
