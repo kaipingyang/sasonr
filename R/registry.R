@@ -366,6 +366,7 @@ feature_check <- function(kind, name, line = NULL, context = "data") {
   st <- feature_status(kind, name)
   prec <- feature_precision(kind, name)
   feature <- paste(kind, toupper(name))
+  hard <- FALSE
   if (feature_gated(st, prec)) {
     what <- sprintf("%s %s %s", kind, toupper(name), feature_status_text(st, prec))
   } else if (kind == "function" && !context %in% (ctx <- feature_contexts(name))) {
@@ -380,6 +381,9 @@ feature_check <- function(kind, name, line = NULL, context = "data") {
       }
     )
     feature <- paste(feature, "in", feature_context_label(context))
+    # A function outside its WHERE context is refused even with
+    # sasonr.strict = FALSE: sasonr does not support it in a WHERE expression.
+    hard <- identical(context, "where")
   } else {
     return(invisible())
   }
@@ -387,7 +391,8 @@ feature_check <- function(kind, name, line = NULL, context = "data") {
     what,
     line,
     feature = feature,
-    fields = list(kind = kind, name = toupper(name), status = st, context = context)
+    fields = list(kind = kind, name = toupper(name), status = st, context = context),
+    hard = hard
   )
 }
 
@@ -397,12 +402,12 @@ feature_check <- function(kind, name, line = NULL, context = "data") {
 # runs: inside sas_run() it warns once per feature and submission and is
 # recorded for the one NOTE at the end of the submission (log_approx_close());
 # a direct call warns once per feature and R session.
-strict_gate <- function(what, line = NULL, feature = what, fields = list()) {
+strict_gate <- function(what, line = NULL, feature = what, fields = list(), hard = FALSE) {
   has_line <- !is.null(line) && length(line) == 1 && !is.na(line)
   if (!isFALSE(getOption("sasonr.strict", TRUE))) {
     msg <- paste0(
       what,
-      "; set options(sasonr.strict = FALSE) to use it",
+      if (!isTRUE(hard)) "; set options(sasonr.strict = FALSE) to use it",
       if (has_line) paste0(" (SAS line ", line, ")")
     )
     rlang::exec(
@@ -412,6 +417,17 @@ strict_gate <- function(what, line = NULL, feature = what, fields = list()) {
       sas_line = line,
       !!!fields
     )
+  }
+  if (isTRUE(hard)) {
+    msg <- paste0(what, if (has_line) paste0(" (SAS line ", line, ")"))
+    rlang::exec(
+      signal_error,
+      msg,
+      class = c("sasonr_unsupported", "sasonr_error"),
+      sas_line = line,
+      !!!fields
+    )
+    return(invisible())
   }
   msg <- paste0("sasonr: ", what, if (has_line) sprintf(" at line %s", line))
   s <- fn_cfg()

@@ -86,6 +86,16 @@ test_that("sasonr.strict applies to the DATA step, PROC SQL and %SYSFUNC", {
   })
 })
 
+test_that("a function outside its WHERE context is refused when strict is FALSE", {
+  withr::with_options(list(sasonr.strict = FALSE), {
+    expect_error(
+      sas_run("data a; x = 'abc'; run;\ndata b; set a; where anyalnum(x); run;"),
+      "function ANYALNUM is unsupported in a WHERE expression",
+      class = "sasonr_unsupported"
+    )
+  })
+})
+
 test_that("an execution-time ERROR that stops a one-observation step keeps the data set", {
   res <- withr::with_options(
     list(sasonr.step_notes = TRUE),
