@@ -1,5 +1,17 @@
 # sasonr (development version)
 
+* Breaking: the internal arithmetic aliases `sas_rt_arith()`, `sas_rt_div()`,
+  `sas_rt_pow()` and `sas_rt_neg()` are removed. Translated scripts from
+  0.1.0–0.1.2 that still call them must be regenerated or changed to the
+  public operators `sas_add()`, `sas_sub()`, `sas_mul()`, `sas_div()`,
+  `sas_pow()` and `sas_neg()`.
+* MEDIAN and PCTL: when the mean of two values overflows, a DATA step
+  gives the invalid-argument NOTE and a missing value, and a WHERE expression
+  stops with an error. LARGEST and SMALLEST keep the sign of a zero result.
+  An invalid hexadecimal string constant is a compile error of its step and
+  the following steps run. MEDIAN and PCTL are accepted in WHERE expressions
+  again.
+
 ## sasonr 0.1.3.9001
 
 * With `options(sasonr.strict = FALSE)`, a function that sasonr does not
@@ -13,11 +25,6 @@
 
 ## sasonr 0.1.3.9000
 
-* Breaking: the internal arithmetic aliases `sas_rt_arith()`, `sas_rt_div()`,
-  `sas_rt_pow()` and `sas_rt_neg()` are removed. Translated scripts from
-  0.1.0–0.1.2 that still call them must be regenerated or changed to the
-  public operators `sas_add()`, `sas_sub()`, `sas_mul()`, `sas_div()`,
-  `sas_pow()` and `sas_neg()`.
 * DATA steps that read with WHERE= / FIRSTOBS= / OBS= data set options or
   have a WHERE statement now translate to the declared `sas_data_step()`
   form: the condition and the row window are arguments of
