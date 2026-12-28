@@ -659,17 +659,6 @@ an_match_done <- function(e, st) {
   e
 }
 
-# Runtime functions behind language constructs (registry.R): only the nodes
-# marked `construct = TRUE` by the code that builds them may call them.
-construct_fns <- c(
-  "sqllike",
-  "sqlinlist",
-  "sqlcase",
-  "sqlmonotonic",
-  "cvt_n2c",
-  "cvt_c2n"
-)
-
 # An unknown function: ERROR 68-185 at the name; PROC SQL writes "Function
 # F could not be located." without a position.
 an_unknown_fn <- function(e, st) {

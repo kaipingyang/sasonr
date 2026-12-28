@@ -30,6 +30,17 @@
 # them marks them as constructs (`construct = TRUE` in the AST node) and the
 # analyzer skips the registry for them; a SAS program cannot create one.
 
+# Runtime functions behind language constructs: only the nodes marked
+# `construct = TRUE` by the code that builds them may call them.
+construct_fns <- c(
+  "sqllike",
+  "sqlinlist",
+  "sqlcase",
+  "sqlmonotonic",
+  "cvt_n2c",
+  "cvt_c2n"
+)
+
 registry_cache <- new.env(parent = emptyenv())
 
 #' Feature registry (functions, formats and informats) with the status of each feature
