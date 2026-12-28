@@ -1957,15 +1957,9 @@ over_rewrite <- function(x, arr) {
   y
 }
 
-# The element variable of a reference to a non-temporary array whose
-# subscripts are all constants after truncation toward zero and in range;
-# NULL when it stays a reference (a temporary array, a missing or
-# non-constant subscript, or an out-of-range one).
-array_const_elem <- function(e, arrays) {
-  arr <- arrays[[e$name]]
-  if (is.null(arr) || isTRUE(arr$temporary)) {
-    return(NULL)
-  }
+# The element position (1-based, row-major) of a reference whose subscripts
+# are all constants after truncation toward zero and in range; NULL otherwise.
+array_const_pos <- function(e, arr) {
   dims <- if (length(arr$dims)) arr$dims else arr$dim
   los <- if (length(arr$los)) arr$los else arr$lo
   if (length(e$index) != length(dims)) {
@@ -1983,7 +1977,37 @@ array_const_elem <- function(e, arrays) {
     }
     pos <- pos * dims[j] + (k - los[j])
   }
-  arr$elems[as.integer(pos) + 1L]
+  as.integer(pos) + 1L
+}
+
+# The element variable of a reference to a non-temporary array whose
+# subscripts are all constants after truncation toward zero and in range;
+# NULL when it stays a reference (a temporary array, a missing or
+# non-constant subscript, or an out-of-range one).
+array_const_elem <- function(e, arrays) {
+  arr <- arrays[[e$name]]
+  if (is.null(arr) || isTRUE(arr$temporary)) {
+    return(NULL)
+  }
+  pos <- array_const_pos(e, arr)
+  if (is.null(pos)) {
+    return(NULL)
+  }
+  arr$elems[pos]
+}
+
+# The literal value of element `pos` of a temporary array: its initial value
+# (a missing value or blanks for an element without one).
+array_temp_value_node <- function(arr, pos, line) {
+  v <- if (!is.null(arr$init) && pos <= length(arr$init)) arr$init[[pos]] else NULL
+  if (identical(arr$type, "char")) {
+    s <- if (is.character(v) && length(v) == 1L) v else ""
+    return(list(node = "str", value = sas_as_char(s, arr$len), line = line))
+  }
+  if (!is.numeric(v) || length(v) != 1L) {
+    v <- NA_real_
+  }
+  list(node = "num", value = v, text = format(v, digits = 17), kind = "num", line = line)
 }
 
 # Replace the constant element references throughout `x`; changed$value
@@ -2030,17 +2054,23 @@ array_const_resolve_stmts <- function(stmts, arrays) {
   if (isTRUE(changed$value)) out else NULL
 }
 
-# Whether a non-temporary array reference is a read the public sas_array()
-# can serve: one subscript per dimension, at least one subscript that reads a
-# variable and every other one a constant.  A reference with a constant
-# in-range subscript was already replaced by its element variable; the ones
-# left here are dynamic reads, out-of-range or malformed references.
-array_public_read <- function(e, arrays) {
+# Whether an array reference is a read the public sas_array() can serve: one
+# subscript per dimension, at least one subscript that reads a variable and
+# every other one a constant.  A temporary array qualifies only when it is
+# read-only in the step (`temp_ok`).  A reference with a constant in-range
+# subscript was already replaced by its element variable or literal value;
+# the ones left here are dynamic reads, out-of-range or malformed references.
+array_public_read <- function(e, arrays, temp_ok = character()) {
   arr <- arrays[[e$name]]
-  if (is.null(arr) || isTRUE(arr$temporary)) {
+  if (is.null(arr)) {
     return(FALSE)
   }
   dims <- if (length(arr$dims)) arr$dims else arr$dim
+  if (isTRUE(arr$temporary)) {
+    if (!e$name %in% temp_ok || !length(dims) || anyNA(dims) || any(dims < 1)) {
+      return(FALSE)
+    }
+  }
   if (length(e$index) != length(dims)) {
     return(FALSE)
   }
@@ -2055,10 +2085,11 @@ array_public_read <- function(e, arrays) {
   dynamic
 }
 
-# Mark the array references in read positions `sas_array = TRUE`; assignment
-# and sum targets, PUT items and the VNAME-family arguments keep the
-# row-wise path (NULL when nothing was marked).
-array_mark_reads <- function(x, arrays, changed) {
+# Mark the array references in read positions `sas_array = TRUE`; a
+# read-only temporary array with a constant in-range subscript becomes its
+# literal value.  Assignment and sum targets, PUT items and the VNAME-family
+# arguments keep the row-wise path (NULL when nothing changed).
+array_mark_reads <- function(x, arrays, temp_ok, changed) {
   if (!is.list(x)) {
     return(x)
   }
@@ -2069,7 +2100,23 @@ array_mark_reads <- function(x, arrays, changed) {
     return(x)
   }
   if (identical(x[["node"]], "array_ref")) {
-    if (!isTRUE(x$sas_array) && array_public_read(x, arrays)) {
+    arr <- arrays[[x$name]]
+    if (!is.null(arr) && isTRUE(arr$temporary) && x$name %in% temp_ok) {
+      pos <- array_const_pos(x, arr)
+      if (!is.null(pos)) {
+        changed$value <- TRUE
+        return(array_temp_value_node(arr, pos, x$line))
+      }
+      # a constant subscript outside the bounds stays row-wise for the error
+      if (all(vapply(x$index, function(idx) !is.null(const_num_value(idx)), NA))) {
+        if (isTRUE(x$sas_array)) {
+          x$sas_array <- NULL
+          changed$value <- TRUE
+        }
+        return(x)
+      }
+    }
+    if (!isTRUE(x$sas_array) && array_public_read(x, arrays, temp_ok)) {
       x$sas_array <- TRUE
       changed$value <- TRUE
     }
@@ -2086,7 +2133,7 @@ array_mark_reads <- function(x, arrays, changed) {
     if (i <= length(nm) && nm[i] %in% c("target", "targets")) {
       next
     }
-    out[[i]] <- array_mark_reads(v, arrays, changed)
+    out[[i]] <- array_mark_reads(v, arrays, temp_ok, changed)
   }
   attributes(out) <- at
   out
@@ -2098,9 +2145,10 @@ array_mark_reads_stmts <- function(stmts, arrays) {
   if (is.null(stmts) || !length(arrays)) {
     return(NULL)
   }
+  temp_ok <- array_temp_readonly(stmts, arrays)
   changed <- new.env(parent = emptyenv())
   changed$value <- FALSE
-  out <- array_mark_reads(stmts, arrays, changed)
+  out <- array_mark_reads(stmts, arrays, temp_ok, changed)
   if (isTRUE(changed$value)) out else NULL
 }
 
@@ -2580,22 +2628,6 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
           hl,
           c(
             "read-only hash look-ups as keyed matches",
-            "IF-THEN DO blocks of assignments as one IF per assignment"
-          )
-        )
-      }
-    }
-    # temporary arrays of constants as look-ups (tarr_lookup_form())
-    ta <- if (is.null(alt)) tarr_lookup_form(an)
-    if (!is.null(ta)) {
-      alt <- try_form(ta, "temporary array of constants as a look-up")
-      sp <- if (is.null(alt)) split_if_do(ta)
-      if (!is.null(sp)) {
-        ta$stmts <- sp
-        alt <- try_form(
-          ta,
-          c(
-            "temporary array of constants as a look-up",
             "IF-THEN DO blocks of assignments as one IF per assignment"
           )
         )

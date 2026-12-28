@@ -428,7 +428,6 @@ public sas_or
 public sas_pow
 public sas_sub
 public sas_true
-internal sas_rt_tarr
 public sas_if_else
 public sas_select
 public sas_copy_options

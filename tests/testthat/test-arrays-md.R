@@ -52,6 +52,14 @@ test_that("a multi-dimensional array is row-major; DIM, DIMn, LBOUNDn, HBOUNDn",
   expect_error(sas_run("data _null_; array m[2,2]; x = m[3,1]; run;", on_error = "abort"))
 })
 
+test_that("DIM, LBOUND and HBOUND are numeric in vectorised and row-wise steps", {
+  code <- "data out; array b{0:2} v1 v2 v3; x = dim(b); y = lbound(b); z = hbound(b); run;"
+  auto <- sas_run(code)
+  rows <- sas_run(code, level = "L3")
+  expect_identical(auto$work, rows$work)
+  expect_identical(c(auto$work$out$x, auto$work$out$y, auto$work$out$z), c(3, 0, 2))
+})
+
 test_that("DO OVER walks an implicitly subscripted array with _I_", {
   r <- sas_run("data out; array v v1-v3; v1 = 1; v2 = 2; v3 = 3; do over v; v = v * 10; end; run;")
   expect_identical(unlist(r$work$out[c("v1", "v2", "v3")], use.names = FALSE), c(10, 20, 30))

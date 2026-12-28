@@ -705,9 +705,14 @@ struct Facts {
   bool in_pdom_entry(int p) const { return (pdom_entry[p / 64] >> (p % 64)) & 1u; }
   bool once(int p) { return in_pdom_entry(p) && blk(p).loop == 0; }
 
-  Vars arr_vars(SEXP name) {
+  Vars arr_vars(SEXP name, bool include_temp = true) {
     auto it = arr_index.find(str1(name));
-    if (it == arr_index.end() || arr_temp[it->second]) {
+    if (it == arr_index.end()) {
+      if (!include_temp) return {};
+      return {nm.of(std::string(".ta_") + str1(name))};
+    }
+    if (arr_temp[it->second]) {
+      if (!include_temp) return {};
       return {nm.of(std::string(".ta_") + str1(name))};
     }
     return arr_elems[it->second];
@@ -761,7 +766,9 @@ struct Facts {
     Vars out = expr_reads(e);
     walk_expr(e, [&](SEXP x) {
       if (node_is(x, "array_ref")) {
-        Vars a = arr_vars(dollar(x, "name"));
+        // a public sas_array() read of a temporary array reads its constants,
+        // not the row-wise `.ta_` variable
+        Vars a = arr_vars(dollar(x, "name"), !is_true(dollar(x, "sas_array")));
         out.insert(out.end(), a.begin(), a.end());
       }
     });

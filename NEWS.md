@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* A read-only `_TEMPORARY_` array uses the same values as the other arrays: a
+  constant subscript becomes its literal initial value at translation, and a
+  variable subscript calls `sas_array()` with the initial values, dimensions
+  and lower bounds. The internal look-up helper `sas_rt_tarr()` is removed;
+  scripts translated by an earlier version must be generated again.
 * `sas_array()` is the public helper for array element values: it holds the
   element vectors, the dimensions and the lower bounds, truncates subscripts
   toward zero and stops on a missing or out-of-range subscript. Translated DATA

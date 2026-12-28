@@ -1218,18 +1218,6 @@ gen_var_info <- function(e, cx) {
 }
 
 gen_call <- function(e, cx) {
-  if (identical(e$name, ".tarr")) {
-    # a temporary array of constants as a look-up (tarr_lookup_form())
-    arr <- cx$an$arrays[[e$tarr]]
-    return(cg_call(
-      "sas_rt_tarr",
-      list(
-        gen_lang(e$args[[1]], cx),
-        cg_val(as.numeric(unlist(arr$init))),
-        as.integer(arr$lo)
-      )
-    ))
-  }
   # the arguments are generated in function-argument context (gen_missing_node())
   old_fn_arg <- cx$fn_arg
   cx$fn_arg <- TRUE
@@ -1244,9 +1232,9 @@ gen_call <- function(e, cx) {
     lo <- if (length(arr$dims) > 1L) arr$los[n] else arr$lo
     return(switch(
       e$name,
-      dim = as.integer(size),
-      lbound = as.integer(lo),
-      hbound = as.integer(lo + size - 1L)
+      dim = cg_num(as.numeric(size)),
+      lbound = cg_num(as.numeric(lo)),
+      hbound = cg_num(as.numeric(lo + size - 1L))
     ))
   }
   if (e$name %in% c("floor", "int", "ceil") && length(e$args) == 1L && is_yrdif_age(e$args[[1]])) {
@@ -1512,18 +1500,35 @@ gen_array_lang <- function(e, cx, idx = NULL) {
   }
 }
 
-# An array reference in a read position: dynamic reads of a non-temporary
-# array call the public sas_array(); write targets, PUT items, the VNAME
-# family and references with another forced reason keep the internal path.
+# The literal value of element `k` of a temporary array, in the R form the
+# generated code uses (characters padded to the array's length).
+array_temp_elem_lang <- function(arr, k) {
+  v <- if (!is.null(arr$init) && k <= length(arr$init)) arr$init[[k]] else NULL
+  if (identical(arr$type, "char")) {
+    s <- if (is.character(v) && length(v) == 1L) v else ""
+    return(char_const_lang(s, arr$len))
+  }
+  cg_num(if (is.numeric(v) && length(v) == 1L) v else NA_real_)
+}
+
+# An array reference in a read position: dynamic reads of a read-only
+# temporary array or a non-temporary array call the public sas_array(); write
+# targets, PUT items, the VNAME family and references with another forced
+# reason keep the internal path.
 gen_array_read <- function(e, cx) {
   arr <- cx$an$arrays[[e$name]]
-  if (!isTRUE(e$sas_array) || is.null(arr) || isTRUE(arr$temporary)) {
+  if (!isTRUE(e$sas_array) || is.null(arr)) {
     return(gen_array_lang(e, cx))
   }
   dims <- if (length(arr$dims)) arr$dims else arr$dim
   lower <- if (length(arr$dims)) arr$los else arr$lo
+  elems <- if (isTRUE(arr$temporary)) {
+    lapply(seq_len(arr$dim), function(k) array_temp_elem_lang(arr, k))
+  } else {
+    lapply(arr$elems, var_lang, cx = cx)
+  }
   args <- c(
-    lapply(arr$elems, var_lang, cx = cx),
+    elems,
     if (length(dims) > 1L) list(.dim = cg_val(as.integer(dims))),
     if (!all(as.integer(lower) == 1L)) list(.lower = cg_val(as.integer(lower)))
   )

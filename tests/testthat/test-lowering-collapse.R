@@ -215,25 +215,39 @@ data d6; set a; array q{2,2} g h x y; i = h; z = q{i, 1}; run;
   )
 })
 
-test_that("a temporary array of constants is a look-up", {
+test_that("a temporary array of constants reads through sas_array() or a literal", {
   r <- expect_lowered(
     "
 data t1; set a; array b {3} _temporary_ (10 20 30); p = x / b{g} * 100; run;
 data t2; set a; array b {0:3} _temporary_ (1.5 2 3 4); if h = 2 then q = b{g}; run;
+data t4; set a; array b {3} _temporary_ (10 20 30); z = b{2}; run;
+data t5; set a; array m {2,3} _temporary_ (11 12 13 21 22 23); z = m{2.2, 1.999}; run;
+data t6; set a; array b {-2:0} _temporary_ (7 8 9); z = b{-1.5}; run;
+data t7; set a; array m {2,3} _temporary_ (11 12 13 21 22 23); z = m{h, g}; run;
+data t8; set a; array c {2} $ 3 _temporary_ ('a' 'bb'); z = c{h}; run;
 ",
-    c("L1", "L1")
+    rep("L1", 7)
   )
-  expect_match(r$tr$steps[[2]]$code, "sas_rt_tarr(g, c(10, 20, 30), 1L)", fixed = TRUE)
+  code <- function(k) r$tr$steps[[k]]$code
+  expect_match(code(2), "sas_array(10, 20, 30)[g]", fixed = TRUE)
+  expect_match(code(3), "sas_array(1.5, 2, 3, 4, .lower = 0L)[g]", fixed = TRUE)
+  expect_match(code(4), "z = 20", fixed = TRUE)
+  expect_match(code(5), "z = 21", fixed = TRUE)
+  expect_match(code(6), "z = 8", fixed = TRUE)
+  expect_match(
+    code(7),
+    "sas_array(11, 12, 13, 21, 22, 23, .dim = c(2L, 3L))[",
+    fixed = TRUE
+  )
+  expect_match(code(8), "sas_array(\"a  \", \"bb \")[h]", fixed = TRUE)
   # an assigned array, character values stay row by row
   expect_lowered("data t3; set a; array b {3} _temporary_ (1 2 3); b{1} = x; z = b{g}; run;", "L3")
   # a subscript out of range: the step runs row by row (where it fails)
-  expect_identical(sas_rt_tarr(c(2, 1), c(5, 6), 1L), c(6, 5))
-  expect_error(sas_rt_tarr(c(1, 3), c(5, 6), 1L), class = "sasonr_unsupported")
-  expect_error(sas_rt_tarr(c(1, NA), c(5, 6), 1L), class = "sasonr_unsupported")
+  expect_lowered("data t9; set a; array b {3} _temporary_ (1 2 3); z = b{5}; run;", "L3")
   # a subscript that is not a whole number is truncated toward zero
-  expect_identical(sas_rt_tarr(c(1.5, 2.9999, 2 + 2^-51), c(5, 6), 1L), c(5, 6, 6))
-  expect_identical(sas_rt_tarr(c(-0.5, -1.5, 1.7), c(4, 5, 6), -1L), c(5, 4, 6))
-  expect_error(sas_rt_tarr(0.5, c(5, 6), 1L), class = "sasonr_unsupported")
+  expect_identical(sas_array(5, 6)[c(1.5, 2.9999, 2 + 2^-51)], c(5, 6, 6))
+  expect_identical(sas_array(4, 5, 6, .lower = -1L)[c(-0.5, -1.5, 1.7)], c(5, 4, 6))
+  expect_error(sas_array(5, 6)[0.5], class = "sasonr_runtime_error")
 })
 
 test_that("a DOW loop is one row per BY group", {

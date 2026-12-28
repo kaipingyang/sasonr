@@ -262,29 +262,6 @@ sas_rt_do_test <- function(i, to, by) {
   do_within_fuzz(i, to, by)
 }
 
-#' A temporary array of constants as a look-up
-#'
-#' The values of the elements at subscripts `i` of a one-dimensional
-#' _TEMPORARY_ array with initial values `vals` and lower bound `lo` that the
-#' step never assigns. A subscript that is not a whole number is truncated
-#' toward zero (as everywhere in sasonr arrays). A subscript outside the bounds
-#' after truncation (also a missing one) is unsupported here: the engine
-#' re-runs the step row by row, which raises the out-of-range error where it
-#' occurs.
-#' @param i The subscripts (numeric).
-#' @param vals The initial values of the elements.
-#' @param lo The lower bound of the array.
-#' @export
-#' @keywords internal
-sas_rt_tarr <- function(i, vals, lo) {
-  k <- trunc(as.numeric(i)) - lo + 1
-  ok <- !is.na(k) & k >= 1 & k <= length(vals)
-  if (!all(ok)) {
-    abort_unsupported("an array subscript out of range in vectorised code")
-  }
-  vals[k]
-}
-
 #' The rows written by the OUTPUT statements of a vectorised step
 #'
 #' `sas_rt_snap_new(vars)` holds them; `df |> sas_rt_snap(snap, guard, to)`
