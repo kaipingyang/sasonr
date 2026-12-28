@@ -2348,7 +2348,12 @@ row_sorted <- function(m, decreasing = FALSE) {
     return(m)
   }
   v <- as.vector(m)
-  o <- collapse::radixorder(rep.int(seq_len(nr), nc), if (decreasing) -v else v, na.last = TRUE)
+  # sort +0 and -0 as one key value: negating v for a descending sort turns
+  # -0 into +0 and would reverse the order of equal signed zeros; the key
+  # keeps the sign of the zero that LARGEST(1, -0, 0) picks.
+  key <- v
+  key[key == 0] <- 0
+  o <- collapse::radixorder(rep.int(seq_len(nr), nc), if (decreasing) -key else key, na.last = TRUE)
   matrix(v[o], nr, nc, byrow = TRUE)
 }
 
@@ -2394,8 +2399,10 @@ pctl_pos <- function(p, n) {
 
 # Policy codes (fn_policy.R) of order statistics: "?" where the result is a
 # zero picked among zeros of both signs (which zero is returned is not
-# established; the mean of two zeros is -0 only when both are -0), "inv"
-# where the sum of the two values of a mean overflows (an invalid argument),
+# established; the mean of two zeros is -0 only when both are -0), "inv" where
+# the sum of the two values of a mean overflows in a DATA step (an invalid
+# argument), "?" where that overflow is evaluated in a WHERE expression (SAS
+# stops there with a floating-point exception, so the value is not computed),
 # and, for MEDIAN (`median`), "?" where a value of the mean or the mean is a
 # subnormal number.  Only rows that can have such a result are sorted.
 os_dom <- function(m, pos, decreasing = FALSE, median = FALSE) {
@@ -2429,7 +2436,8 @@ os_dom <- function(m, pos, decreasing = FALSE, median = FALSE) {
   sub <- function(x) !is.na(x) & x != 0 & abs(x) < 2^-1022
   r <- (a + b) / 2
   code <- rep("ok", length(rows))
-  code[pair & is.finite(a) & is.finite(b) & is.infinite(a + b)] <- "inv"
+  over <- pair & is.finite(a) & is.finite(b) & is.infinite(a + b)
+  code[over] <- if (isTRUE(.fn_state$where)) "?" else "inv"
   zero1 <- !pair & !is.na(a) & a == 0 & nn > 0 & np > 0
   zero2 <- pair & a == 0 & b == 0 & nn >= 2 & np > 0
   code[zero1 | zero2] <- "?"

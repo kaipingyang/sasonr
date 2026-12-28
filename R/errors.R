@@ -219,6 +219,38 @@ err_parse_recover <- function(text) {
   )
 }
 
+# A DATA step whose compile error is an invalid hexadecimal string still
+# declares its variables for the data set it leaves empty.  Replacing invalid
+# (and non-UTF-8) hexadecimal string literals by ASCII placeholders of the
+# same byte length lets the ordinary compiler derive that metadata; this step
+# is never executed.
+err_parse_hex_recover <- function(text) {
+  toks <- tryCatch(sas_lex(text), error = function(e) NULL)
+  if (is.null(toks) || nrow(toks) == 0L) {
+    return(NULL)
+  }
+  for (k in which(toks$type == "hexstr")) {
+    h <- toks$value[k]
+    ok <- tryCatch(
+      {
+        s <- hex_to_str(h)
+        validUTF8(s)
+      },
+      error = function(e) FALSE
+    )
+    if (!ok) {
+      digits <- gsub("[^0-9A-Fa-f]", "", h)
+      nbytes <- max(1L, as.integer(ceiling(nchar(digits) / 2)))
+      toks$value[k] <- strrep("20", nbytes)
+    }
+  }
+  p <- tryCatch(sas_parse(toks, resolved = TRUE), error = function(e) e)
+  if (inherits(p, "error") || length(p$steps) != 1L || p$steps[[1]]$type != "data") {
+    return(NULL)
+  }
+  p$steps[[1]]
+}
+
 # An IF-THEN/ELSE statement at token `start` whose ELSE branch is an
 # assignment that fails: list(the IF-THEN without ELSE, the failed
 # assignment), with the parser after the failing statement; NULL when the
@@ -811,7 +843,20 @@ err_recover_step <- function(eng, text, e = NULL) {
   if (isTRUE(step$null) || !length(step$outputs)) {
     return(list(kind = "data", outputs = list(), syntax_check = !isTRUE(step$null)))
   }
-  meta <- err_data_schema(eng, step, ignored = any(grepl("^ERROR 76-322", e$sas_also %||% "")))
+  ignored <- any(grepl("^ERROR 76-322", e$sas_also %||% ""))
+  meta <- err_data_schema(eng, step, ignored = ignored)
+  if (
+    (!is.null(e) && grepl("hexadecimal constant", conditionMessage(e), fixed = TRUE)) &&
+      (is.null(meta) || any(vapply(meta, is.null, logical(1))))
+  ) {
+    alt <- err_parse_hex_recover(text)
+    if (!is.null(alt)) {
+      meta2 <- err_data_schema(eng, alt, ignored = ignored)
+      if (!is.null(meta2) && !any(vapply(meta2, is.null, logical(1)))) {
+        meta <- meta2
+      }
+    }
+  }
   if (is.null(meta) || any(vapply(meta, is.null, logical(1)))) {
     return(NULL)
   }

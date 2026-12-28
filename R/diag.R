@@ -129,6 +129,12 @@ sas_rt_where_cond <- function(x) {
     places = log_places_save(rt),
     mv_rerun = rt$mv_rerun
   )
+  # the function layer can tell that the values it computes are evaluated
+  # as part of a WHERE condition (the median/percentile interpolation
+  # overflow fails loud here, but is an invalid argument in a DATA step)
+  old_where <- .fn_state$where
+  .fn_state$where <- TRUE
+  on.exit(.fn_state$where <- old_where, add = TRUE)
   x <- truth(x, e)
   n0 <- length(saved$notes)
   added <- if (length(rt$notes) > n0) rt$notes[(n0 + 1L):length(rt$notes)] else character()

@@ -538,7 +538,7 @@ parse_prefix_step <- function(p, min_bp = 1L) {
     namelit = abort_unsupported("name literals ('...'n)", line),
     hexstr = {
       advance(p)
-      return(list(node = "str", value = hex_to_str(v, line), line = line))
+      return(list(node = "str", value = hex_to_str(v, line, paste0("'", v, "'x")), line = line))
     },
     bitstr = abort_unsupported("bit-mask constants", line),
     lparen = {

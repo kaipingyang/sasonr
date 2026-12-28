@@ -2033,7 +2033,7 @@ parse_infile <- function(p) {
     v <- tk_val(p)
     if (o %in% c("dlm", "delimiter")) {
       if (t == "hexstr") {
-        v <- hex_to_str(v, line)
+        v <- hex_to_str(v, line, paste0("'", v, "'x"))
       } else if (t != "str") {
         abort_unsupported("INFILE DLM= given by a variable", line)
       }
@@ -2108,10 +2108,13 @@ parse_file <- function(p) {
   list(stmt = "file", dest = dest, opts = opts, line = line)
 }
 
-hex_to_str <- function(h, line = NULL) {
+hex_to_str <- function(h, line = NULL, literal = NULL) {
   h <- gsub(" ", "", h, fixed = TRUE)
   if (nchar(h) %% 2 != 0 || grepl("[^0-9A-Fa-f]", h)) {
-    abort_syntax("invalid hexadecimal constant", line)
+    if (is.null(literal)) {
+      literal <- paste0("'", h, "'x")
+    }
+    abort_syntax(paste0("Invalid hexadecimal constant string ", literal, "."), line)
   }
   bytes <- strtoi(substring(h, seq(1, nchar(h), 2), seq(2, nchar(h), 2)), 16L)
   # an R string cannot hold the byte 00
