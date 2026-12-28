@@ -70,7 +70,7 @@ dsir_cfg <- function(an, ir = FALSE) {
     n_readers = length(an$readers),
     array_stmt = !isTRUE(an$unrolled) &&
       any(vapply(d$slots$attrs, function(a) a$kind == "array", NA)) &&
-      tree_has_string_cpp(an$stmts, "array_ref"),
+      array_has_forced_ref(an$stmts),
     has_by = !is.null(an$by),
     by_vars = as.character(by_vars),
     recur_names = as.character(names(an$recur_plan)),

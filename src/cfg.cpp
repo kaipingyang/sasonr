@@ -780,7 +780,9 @@ struct Facts {
       }
       if (!is_syn) {
         walk_expr(e, [&](SEXP x) {
-          if (node_is(x, "array_ref")) has_array_ref = true;
+          if (node_is(x, "array_ref") && !is_true(dollar(x, "sas_array"))) {
+            has_array_ref = true;
+          }
         });
       }
     }

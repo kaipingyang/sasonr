@@ -2030,6 +2030,107 @@ array_const_resolve_stmts <- function(stmts, arrays) {
   if (isTRUE(changed$value)) out else NULL
 }
 
+# Whether a non-temporary array reference is a read the public sas_array()
+# can serve: one subscript per dimension, at least one subscript that reads a
+# variable and every other one a constant.  A reference with a constant
+# in-range subscript was already replaced by its element variable; the ones
+# left here are dynamic reads, out-of-range or malformed references.
+array_public_read <- function(e, arrays) {
+  arr <- arrays[[e$name]]
+  if (is.null(arr) || isTRUE(arr$temporary)) {
+    return(FALSE)
+  }
+  dims <- if (length(arr$dims)) arr$dims else arr$dim
+  if (length(e$index) != length(dims)) {
+    return(FALSE)
+  }
+  dynamic <- FALSE
+  for (idx in e$index) {
+    if (length(expr_reads(idx))) {
+      dynamic <- TRUE
+    } else if (is.null(const_num_value(idx))) {
+      return(FALSE)
+    }
+  }
+  dynamic
+}
+
+# Mark the array references in read positions `sas_array = TRUE`; assignment
+# and sum targets, PUT items and the VNAME-family arguments keep the
+# row-wise path (NULL when nothing was marked).
+array_mark_reads <- function(x, arrays, changed) {
+  if (!is.list(x)) {
+    return(x)
+  }
+  if (identical(x[["stmt"]], "put")) {
+    return(x)
+  }
+  if (identical(x[["node"]], "call") && x$name %in% var_info_fns) {
+    return(x)
+  }
+  if (identical(x[["node"]], "array_ref")) {
+    if (!isTRUE(x$sas_array) && array_public_read(x, arrays)) {
+      x$sas_array <- TRUE
+      changed$value <- TRUE
+    }
+    return(x)
+  }
+  at <- attributes(x)
+  nm <- names(x)
+  out <- x
+  for (i in seq_along(x)) {
+    v <- x[[i]]
+    if (!is.list(v)) {
+      next
+    }
+    if (i <= length(nm) && nm[i] %in% c("target", "targets")) {
+      next
+    }
+    out[[i]] <- array_mark_reads(v, arrays, changed)
+  }
+  attributes(out) <- at
+  out
+}
+
+# The statements with their public array reads marked, or NULL when there was
+# nothing new to mark.
+array_mark_reads_stmts <- function(stmts, arrays) {
+  if (is.null(stmts) || !length(arrays)) {
+    return(NULL)
+  }
+  changed <- new.env(parent = emptyenv())
+  changed$value <- FALSE
+  out <- array_mark_reads(stmts, arrays, changed)
+  if (isTRUE(changed$value)) out else NULL
+}
+
+# Whether any array reference that still forces the row-wise path is left
+# (an unmarked read, a write target, a PUT item or a temporary array).
+array_has_forced_ref <- function(x) {
+  stack <- list(x)
+  top <- 1L
+  while (top > 0L) {
+    v <- stack[[top]]
+    stack[top] <- list(NULL)
+    top <- top - 1L
+    if (!is.list(v)) {
+      next
+    }
+    if (identical(v[["node"]], "array_ref") && !isTRUE(v$sas_array)) {
+      return(TRUE)
+    }
+    k <- length(v)
+    if (k) {
+      if (top + k > length(stack)) {
+        length(stack) <- 2L * (top + k)
+      }
+      stack[top + seq_len(k)] <- v
+      top <- top + k
+    }
+  }
+  FALSE
+}
+
 an_array <- function(s, st) {
   line <- s$line
   type <- if (s$char) "char" else "num"
@@ -2385,6 +2486,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
   an <- as.list(st)
   an$stmts <- stmts
   an$stmts <- array_const_resolve_stmts(an$stmts, an$arrays) %||% an$stmts
+  an$stmts <- array_mark_reads_stmts(an$stmts, an$arrays) %||% an$stmts
   an$step <- step
   # the declarative slots: WHERE, KEEP/DROP/RENAME, the output data sets
   an$dsir <- dsir_slots(an)
@@ -2431,6 +2533,7 @@ sas_analyze <- function(step, meta = list(), level = "auto") {
   # dow_flatten(), and small DO loops with constant bounds unrolled
   # (unroll_loops()): each kept only when it makes the step L1/L2
   try_form <- function(an3, why) {
+    an3$stmts <- array_mark_reads_stmts(an3$stmts, an3$arrays) %||% an3$stmts
     an3$dsir <- dsir_slots(an3)
     cls3 <- classify_step(an3)
     an3$sum_plan <- cls3$sum_plan

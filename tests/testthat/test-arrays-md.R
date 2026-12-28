@@ -2,6 +2,44 @@
 
 put_lines <- function(code) as.character(sas_log(sas_run(code), echo = FALSE))
 
+test_that("sas_array() holds the elements, dimensions and lower bounds", {
+  a <- sas_array(10, 20, 30)
+  expect_s3_class(a, "sas_array")
+  expect_identical(attr(a, "dims"), 3L)
+  expect_identical(attr(a, "lower"), 1L)
+  expect_identical(a[1], 10)
+  expect_identical(a[2.9], 20)
+  expect_identical(a[c(1, 3, 2)], c(10, 30, 20))
+  expect_identical(sas_array(10, 20, 30, .lower = 0L)[0], 10)
+  # a per-row subscript with scalar elements and a scalar subscript with columns
+  expect_identical(a[c(1, 2, 3, 2)], c(10, 20, 30, 20))
+  expect_identical(sas_array(c(1, 2), c(11, 12))[c(2, 1)], c(11, 2))
+  # row-major, and a lower bound per dimension
+  b <- sas_array(c(1, 2), c(3, 4), c(5, 6), c(7, 8), .dim = c(2, 2))
+  expect_identical(b[1, 2], c(3, 4))
+  expect_identical(b[c(1, 2), c(2, 1)], c(3, 6))
+  d <- sas_array(10, 20, 30, 40, .dim = c(2, 2), .lower = c(0L, 2L))
+  expect_identical(d[0, 3], 20)
+  expect_identical(d[c(-0, 1), c(2, 3)], c(10, 40))
+  # character values (a missing one is a blank), and a zero-length row
+  ch <- sas_array("a", "bb", NA_character_)
+  expect_identical(ch[3], " ")
+  expect_identical(a[numeric()], numeric())
+  expect_identical(ch[integer()], character())
+  # errors: missing, out-of-range, non-whole bounds, wrong number of subscripts
+  expect_error(a[0], class = "sasonr_runtime_error")
+  expect_error(a[4], class = "sasonr_runtime_error")
+  expect_error(a[NA_real_], class = "sasonr_runtime_error")
+  expect_error(a[], class = "sasonr_runtime_error")
+  expect_error(b[1], class = "sasonr_runtime_error")
+  expect_error(b[1, ], class = "sasonr_runtime_error")
+  expect_error(b[, 2], class = "sasonr_runtime_error")
+  expect_error(a["a"], class = "sasonr_runtime_error")
+  expect_error(sas_array(1, 2, .dim = c(2, 2)), class = "sasonr_runtime_error")
+  expect_error(sas_array(1, 2, .lower = c(1L, 2L, 3L)), class = "sasonr_runtime_error")
+  expect_error(sas_array(1, "a"), class = "sasonr_runtime_error")
+})
+
 test_that("a multi-dimensional array is row-major; DIM, DIMn, LBOUNDn, HBOUNDn", {
   m <- put_lines(
     "data _null_; array m[2,3] (1 2 3 4 5 6); a = m[1,3]; b = m[2,1]; d1 = dim(m); d2 = dim2(m); d3 = dim(m, 2); h = hbound1(m); put a= b= d1= d2= d3= h=; run;"

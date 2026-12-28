@@ -348,7 +348,9 @@ classify_step <- function(an) {
           env_append(sc, "cond_lags", sc$conds)
         }
       }
-      if (x$node == "array_ref") add3("array references")
+      if (x$node == "array_ref" && !isTRUE(x$sas_array)) {
+        add3("array references")
+      }
     })
   }
 
@@ -646,7 +648,7 @@ classify_step <- function(an) {
   if (
     isTRUE(sc$has_array) &&
       !isTRUE(an$unrolled) &&
-      tree_has_string_cpp(an$stmts, "array_ref")
+      array_has_forced_ref(an$stmts)
   ) {
     add3("ARRAY statement")
   }

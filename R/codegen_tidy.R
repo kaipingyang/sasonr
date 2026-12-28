@@ -329,7 +329,7 @@ gen_lang_step <- function(e, cx) {
     str = if (nzchar(e$value)) e$value else " ",
     missing = missing_lang(e$code),
     var = var_lang(e$name, cx),
-    array_ref = gen_array_lang(e, cx),
+    array_ref = gen_array_read(e, cx),
     unary = switch(
       e$op,
       "-" = {
@@ -1510,6 +1510,25 @@ gen_array_lang <- function(e, cx, idx = NULL) {
       rlang::call2("[", rlang::sym(paste0(".arr_", arr$name)), idx)
     )
   }
+}
+
+# An array reference in a read position: dynamic reads of a non-temporary
+# array call the public sas_array(); write targets, PUT items, the VNAME
+# family and references with another forced reason keep the internal path.
+gen_array_read <- function(e, cx) {
+  arr <- cx$an$arrays[[e$name]]
+  if (!isTRUE(e$sas_array) || is.null(arr) || isTRUE(arr$temporary)) {
+    return(gen_array_lang(e, cx))
+  }
+  dims <- if (length(arr$dims)) arr$dims else arr$dim
+  lower <- if (length(arr$dims)) arr$los else arr$lo
+  args <- c(
+    lapply(arr$elems, var_lang, cx = cx),
+    if (length(dims) > 1L) list(.dim = cg_val(as.integer(dims))),
+    if (!all(as.integer(lower) == 1L)) list(.lower = cg_val(as.integer(lower)))
+  )
+  arr_call <- rlang::call2("sas_array", !!!args)
+  rlang::call2("[", arr_call, !!!lapply(e$index, gen_lang, cx = cx))
 }
 
 # The position of the element that array reference `e` names.

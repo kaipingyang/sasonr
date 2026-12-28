@@ -1,5 +1,11 @@
 # sasonr (development version)
 
+* `sas_array()` is the public helper for array element values: it holds the
+  element vectors, the dimensions and the lower bounds, truncates subscripts
+  toward zero and stops on a missing or out-of-range subscript. Translated DATA
+  steps call it for variable-subscript reads of non-temporary arrays, so those
+  steps can run vectorised; variable-subscript writes, PUT and VNAME arguments
+  stay row-wise, and `_TEMPORARY_` arrays keep their look-up.
 * Constant array subscripts are resolved at translation to the element
   variable, so steps whose array references are all constant can run
   vectorised; an out-of-range constant subscript stays row-wise for the

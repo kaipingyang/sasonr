@@ -162,6 +162,59 @@ data c6; set a; array q{3} x1-x3 (10 20 30); z = q{2}; run;
   expect_lowered("data c5; set a; array q{2} x y; z = q{5}; run;", "L3")
 })
 
+test_that("variable array subscripts read through sas_array()", {
+  r <- expect_lowered(
+    "
+data d1; set a; array q{3} q1-q3; k = g; z = q{k}; run;
+data d2; set a; array q{2,2} g h x y; i = h; j = h; z = q{i, j}; run;
+data d3; set a; array q{0:2} q1-q3; k = g; z = q{k - 1}; run;
+data d4; set a; array q{3} q1-q3; k = g; if q{k} > 2 then z = 1; else z = 0; run;
+data d5; set a; by g; if first.g then t = 0; t + x; array q{3} q1-q3; k = g; z = q{k}; run;
+data d6; set a; array q{2,2} g h x y; i = h; z = q{i, 1}; run;
+",
+    c("L1", "L1", "L1", "L1", "L2", "L1")
+  )
+  code <- function(k) r$tr$steps[[k]]$code
+  expect_match(code(2), "sas_array(q1, q2, q3)[k]", fixed = TRUE)
+  expect_match(
+    code(3),
+    "sas_array(g, h, x, y, .dim = c(2L, 2L))[i, j]",
+    fixed = TRUE
+  )
+  expect_match(code(4), "sas_array(q1, q2, q3, .lower = 0L)[sas_sub(k, 1", fixed = TRUE)
+  expect_match(code(5), "sas_array(q1, q2, q3)[k]", fixed = TRUE)
+  expect_match(code(6), "sas_cumsum(x, init = 0, .by = first.g", fixed = TRUE)
+  expect_match(
+    code(7),
+    "sas_array(g, h, x, y, .dim = c(2L, 2L))[i, 1]",
+    fixed = TRUE
+  )
+  # a variable-subscript write keeps the step row-wise; a read in the same
+  # step goes through sas_array()
+  tr <- sas_translate(paste0(
+    lc_data,
+    "data d7; set a; array q{3} q1-q3; k = g; q{k} = 9; z = q{k}; run;"
+  ))
+  expect_equal(tr$steps[[2]]$level, "L3")
+  expect_match(
+    tr$steps[[2]]$code,
+    "sas_array(pdv$q1, pdv$q2, pdv$q3)[pdv$k]",
+    fixed = TRUE
+  )
+  expect_match(
+    tr$steps[[2]]$code,
+    "pdv[[.arr_q[sas_rt_idx(pdv$k, 1L, 3L)]]] <- 9",
+    fixed = TRUE
+  )
+  # PUT, the VNAME family and a temporary array keep the row-wise path
+  expect_lowered("data d8; set a; array q{3} q1-q3; k = g; put q{k}=; run;", "L3")
+  expect_lowered("data d9; set a; array q{3} q1-q3; k = g; z = vname(q{k}); run;", "L3")
+  expect_lowered(
+    "data d10; set a; array b{3} _temporary_ (1 2 3); b{1} = x; k = g; z = b{k}; run;",
+    "L3"
+  )
+})
+
 test_that("a temporary array of constants is a look-up", {
   r <- expect_lowered(
     "
