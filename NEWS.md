@@ -47,1232 +47,159 @@
 
 # sasonr 0.1.3
 
-### Translated DATA steps
+## Breaking changes
 
-* More DATA steps translate to the declared `sas_data_step()` form instead of
-  a function of WORK: SET from a data set in another library (`set =
-  "sdtm.ex"`), SET with several data sets (with IN= and BY, including FIRST.
-  and LAST.), the data set options KEEP=, DROP= and RENAME= (including
-  numbered ranges such as `keep = c1-c3`), and an output data set in another
-  library. Stored formats, labels and lengths of the inputs are
-  kept, also when a step reads and replaces the same data set.
-* `sas_translate()` and `sas_script()` stop with an error for DATALINES in a
-  DATA step that a macro generates; `sas_run()` is unchanged.
-
-## sasonr 0.1.2.9000
-
-### PROC steps in translated scripts
-
-* TITLE and FOOTNOTE statements inside a PROC step become `sas_title()` and
-  `sas_footnote()` calls before the step instead of keeping the whole step as
-  SAS text.
-* `sas_proc_copy()` is a procedure form used inside `sas_proc_step()`; members
-  of WORK are copied as data, other members as files.
-* `sas_proc_report()` is a procedure form with `sas_report_column()`,
-  `sas_report_define()`, `sas_report_break()`, `sas_report_compute()` and
-  `sas_report_line()`. Breaking: the arguments `break_` and `rbreak_` are now
-  `breaks` and `rbreaks`.
-* When PROC TRANSPOSE creates columns whose names are known only when the step
-  runs, later steps check the expected columns and stop with an error if they
-  are not there. TRANSPOSE ID column names follow the ID values.
-
-### Macro facility
-
-* Autocall: an undefined macro is looked up as `<name>.sas` in the SASAUTOS
-  directories in order; the member's macros are compiled, its statements
-  outside macro definitions run on the first call only, and the called macro
-  runs. MRECALL repeats the search; NOMAUTOSOURCE turns it off. Catalog
-  libraries, filerefs and statements outside a macro definition in a member
-  are not supported and stop with an error.
-* CALL SYMDEL deletes a global macro variable; `'NOWARN'` suppresses the
-  warning for one that does not exist. New `sas_macro_symdel()` does the same
-  from R.
-* `%SYSFUNC(OPEN())`, `ATTRN()` (NOBS, NVARS), `VARNUM()` and `CLOSE()` work on
-  members of WORK and of assigned librefs; only the member's metadata is read.
-* An open-code `%PUT` resolves macro references (`&&var&i`, `&x.suffix`,
-  macro calls) with the macro processor, so variables set by `INTO:` or
-  CALL SYMPUTX before it no longer warn.
-* CALL SYMPUT and SYMPUTX write to the right symbol table inside macros, and a
-  macro with `%GOTO` but no `%label:` is a compile-time ERROR.
-
-### Operators and helpers
-
-* `sas_and()` and `sas_or()` accept a zero-argument function as the right
-  operand; it is evaluated only on the rows where the left operand does not
-  decide the result. Unary minus in translated code is `sas_neg()`.
-* The function layer reads session settings (strict mode, precision,
-  MISSING=, YEARCUTOFF) through settings registered by the session; without a
-  session the documented defaults apply, the same as in a fresh session.
-
-### PROC FREQ
-
-* ODS OUTPUT tables of PROC FREQ (one-way and cross tabulations, chi-square
-  statistics) are available in `res@ods` and through `sas_ods_output()`.
-
-### Macro trace lines do not re-resolve local parameters
-
-* `sas_macro_put()` takes `resolve`; the translated script passes `FALSE` for
-  MPRINT/MLOGIC/SYMBOLGEN and macro-generated `%PUT` trace lines, which are
-  already rendered. A nested macro's local parameter no longer emits a
-  spurious `Apparent symbolic reference ... not resolved` warning under
-  SYMBOLGEN.
-
-### Deep arithmetic uses temporary columns
-
-* Generated arithmetic deeper than 40 nested arithmetic calls is split into
-  dot-prefixed temporary columns (`.t1`, `.t2`, ...); shallow expressions stay
-  inline. The temporary columns are helper columns: they do not enter the
-  output data set or the PDV-visible variable list. The split keeps the
-  arithmetic helper calls and their `.at` places.
-
-### Generated code stays within 80 columns
-
-* `cg_format()` now breaks a long named argument or assignment after its `=`
-  when the first line would exceed the 80-column width; the adlb script's
-  widest generated line falls from 81 to 80 columns. No per-program special
-  case is used.
-
-### Macro functions reuse the DATA step functions
-
-* `%UPCASE`/`%LOWCASE` (and their Q forms), `%INDEX` and `%SCAN` now call
-  `sas_fn_upcase()`, `sas_fn_lowcase()`, `sas_fn_index()` and
-  `sas_fn_scan()`. `%SCAN` uses the documented ASCII default delimiter list;
-  `%LENGTH` counts bytes; `%DATATYP` follows the documented lexical rule;
-  `%VERIFY` with an empty argument writes its macro ERROR and continues with
-  an empty value. Unmasked `%UPCASE`/`%LOWCASE`/`%LEFT`/`%TRIM`/`%CMPRES`
-  results that would be rescanned (an unmasked `&`, `%` or `;`) and
-  `%DATATYP` with more than one argument fail loud rather than return a
-  quiet value.
-* New `sas_macro_eval()` and `sas_macro_evalf()` evaluate `%EVAL` and
-  `%SYSEVALF` expressions from a session; open-code `%LET` and `%PUT` with a
-  whole `%EVAL`/`%SYSEVALF` value use them in the translated script.
-
-### CALL SORTN / SORTC / MISSING on whole columns
-
-* `sas_call_sortn()`, `sas_call_sortc()` and `sas_call_missing()` are the
-  CALL routines on whole columns: tibbles whose columns are the arguments
-  (sorted per row, or set to missing), for use inside `dplyr::mutate()`.
-  `sas_rt_sort_values()` (internal) is removed.
-
-* Breaking: `sas_options()` and `sas_title()` take R arguments instead of
-  SAS text, and the new verbs `sas_footnote()` and `sas_libname()` join
-  them. System options are named by their full lower-case SAS names; an
-  option that is on or off takes `TRUE` or `FALSE`:
-  `sas_options(s, center = FALSE, linesize = 100, missing = "-")`.
-  `sas_title(s, "Demographics", n = 2)` sets a title line,
-  `sas_title(s, n = 3)` clears it, and a named vector justifies the pieces:
-  `sas_footnote(s, c(left = "Program", right = "Page"))`. Macro references in
-  the text are resolved when the call runs; `.resolve = FALSE` keeps the text
-  as written. `sas_libname(s, "sdtm", "path", access = "readonly")` assigns a
-  libref. Translated scripts write these calls; statements with other
-  options stay in `sas_global()`. To migrate, replace
+* `sas_proc_report()` arguments `break_` and `rbreak_` are renamed `breaks`
+  and `rbreaks`.
+* `sas_options()` and `sas_title()` take R arguments; `sas_footnote()` and
+  `sas_libname()` are new verbs. System options use full lower-case SAS names,
+  and a logical option takes `TRUE` or `FALSE`. To migrate, replace
   `sas_options(s, "nocenter ls=100")` with
   `sas_options(s, center = FALSE, linesize = 100)` and
-  `sas_title(s, "'T'", n = 2)` with `sas_title(s, "T", n = 2, .resolve = FALSE)`.
-
-* The script of `sas_script()` has the attribute `gaps`, a data frame of the
-  steps it keeps as SAS text (`kind`, `name` and the SAS `line`):
-  `attr(sas_script(sas_translate(code)), "gaps")`.
-
-* A script from `sas_script()` now sets the global macro variables that macro
-  code set on a line it runs as translated R code: a macro call inside a
-  translated step, a macro that generates steps, or open code that shares
-  its line with a step. Before, a later step or macro statement of the
-  script did not see such a variable. The new session verb
-  `sas_macro_let()` sets them: `s |> sas_macro_let(g = "hello")`.
-
-* Every SAS function `sas_fn_*()` takes the argument `.at`, the source
-  position `c(line, column)` of the call, which places its log NOTEs.
-  Translated code sets it, so scripts call `sas_fn_hms(h, m, s, .at = ...)`
-  directly instead of through a run-time helper. Leave it `NULL` when you
-  write code by hand.
-
-* Breaking: a procedure result is now an S7 object with two properties:
-  `res@out` (the OUT= and OUTPUT data sets, as before) and `res@ods` (its ODS
-  tables as ODS OUTPUT data sets, named as SAS names them, for example
-  `res@ods$Summary`; `names(res@ods)` lists them; the tables of one name are
-  stacked). The result is self-contained: it works after its session is
-  closed. `sas_ods_output(res)` is removed; use `res@ods`. The
-  `match_all = TRUE` form of it is removed as well.
-
-* Breaking: the session verb `sas_ods_output_to()` is renamed
-  `sas_ods_output()`, after the ODS OUTPUT statement:
-  `s |> sas_ods_output(OneWayFreqs = "t")`. Table names match in any case.
+  `sas_title(s, "'T'", n = 2)` with
+  `sas_title(s, "T", n = 2, .resolve = FALSE)`.
+* A procedure result is an S7 object with `res@out` and `res@ods`; it stays
+  usable after the session closes. `sas_ods_output(res)` and its
+  `match_all = TRUE` form are removed; use `res@ods`. `sas_ods_output_to()`
+  is renamed `sas_ods_output()` (`s |> sas_ods_output(OneWayFreqs = "t")`).
   To migrate, replace `sas_ods_output_to(` with `sas_ods_output(`.
+* The macro-variable interface is one `sas_macro_*` family: `sas_symget()`,
+  `sas_symget_num()`, `sas_symput()` and `sas_symputx()` are now
+  `sas_macro_symget()`, `sas_macro_symget_num()`, `sas_macro_symput()` and
+  `sas_macro_symputx()` (no aliases). Generated scripts use the new names;
+  other CALL routines are `sas_call_<name>()`.
 
-* Library members stored as uncompressed `.sas7bdat` files are read by the
-  package's own reader, several times faster for large members.
-  Compressed files and files it does not handle are read as before.
-  `options(sasonr.sas7bdat_reader = "haven")` turns the reader off.
+## Data steps and procedures
 
-* `sas_char()`, `sas_num()`, `sas_attrs()`, `sas_symput()` and `sas_symputx()`
-  have their own help pages with examples (`?sas_attrs`, `?sas_symputx`), in
-  the "Steps and the SAS language" block of the Reference.
+* More DATA steps translate to `sas_data_step()`: SET from another library,
+  several SET data sets with IN= and BY, FIRST./LAST., KEEP/DROP/RENAME
+  (including numbered ranges), and output in another library. Stored formats,
+  labels and lengths are kept. `sas_translate()` and `sas_script()` stop for
+  macro-generated DATALINES; `sas_run()` is unchanged.
+* TITLE/FOOTNOTE inside a PROC step become `sas_title()` and `sas_footnote()`;
+  `sas_proc_copy()` is a procedure form; `sas_proc_report()` has
+  `sas_report_column()`, `sas_report_define()`, `sas_report_break()`,
+  `sas_report_compute()` and `sas_report_line()`. PROC TRANSPOSE column names
+  follow the ID values; later steps check expected columns and stop if absent.
+* PROC FREQ ODS OUTPUT tables are in `res@ods`; `sas_script()` exposes
+  `gaps`, the steps kept as SAS text, and `sas_macro_let()` sets global macro
+  variables produced by macro code on a script line.
 
-* Breaking (owner, 2026-12-22): the macro-variable interface is one `sas_macro_*`
-  family: `sas_symget()` is now `sas_macro_symget()`, `sas_symget_num()` is
-  `sas_macro_symget_num()`, `sas_symput()` is `sas_macro_symput()` and
-  `sas_symputx()` is `sas_macro_symputx()` (no aliases); the scripts generated
-  by `sas_translate()` call the new names.  The other CALL routines are
-  `sas_call_<name>()`.
+## Macro facility
 
-* New macro functions and statements: `%VERIFY` (autocall macro; the position of the first character of
-  the source that is not in the excerpt, 0 when all are there), `%QCMPRES`,
-  `%SYSGET` (a host environment variable; a warning when it is not defined),
-  `%SYSMEXECDEPTH` and `%SYSMEXECNAME` (the macro call depth, 0 in open
-  code; the name of the macro at a level, `OPEN CODE` for level 0), and the
-  macro statement `%SYSMACDELETE`.
+* Undefined macros are autoloaded from `<name>.sas` in SASAUTOS; MRECALL
+  repeats the search and NOMAUTOSOURCE turns it off. CALL SYMDEL (and
+  `sas_macro_symdel()`), `%SYSFUNC(OPEN/ATTRN/VARNUM/CLOSE)`, open-code `%PUT`
+  resolution, CALL SYMPUT/SYMPUTX symbol tables and
+  `%GOTO`/`%RETURN`/`%ABORT` work; `%GOTO` without `%label:` is a compile-time
+  ERROR.
+* New `%VERIFY`, `%QCMPRES`, `%SYSGET`, `%SYSMEXECDEPTH`, `%SYSMEXECNAME`,
+  `%SYSMACDELETE`, `sas_macro_eval()` and `sas_macro_evalf()`. `%PUT _USER_`,
+  `_LOCAL_`, `_GLOBAL_`, `_AUTOMATIC_` and `_ALL_` list variables, long `%PUT`
+  lines wrap at LINESIZE, and `%SYSFUNC(EXIST())` works.
+* `%UPCASE`/`%LOWCASE` (and Q forms), `%INDEX`, `%SCAN`, `%LENGTH` and
+  `%DATATYP` follow their documented rules; `%VERIFY` with an empty argument
+  writes the macro ERROR. `sas_macro_put(resolve = FALSE)` keeps trace lines
+  already rendered, and `%SCAN` uses the ASCII default delimiters.
+* Macro-generated DATA lines, unresolved macro calls, empty `%EVAL`/`%IF`
+  expressions, CALL EXECUTE numeric arguments and the documented
+  `%EVAL`/`%IF` character-operand errors now give the documented messages and
+  recovery. NOTE places in macro-generated text use the outermost call line
+  and the macro definition columns.
 
-* `%PUT _USER_`, `%PUT _LOCAL_`, `%PUT _GLOBAL_`, `%PUT _AUTOMATIC_` and
-  `%PUT _ALL_` list the macro variables, one per line, `<scope> <NAME>
-  <value>`: local tables from the innermost macro out, then the global
-  table, then the automatic variables, each sorted by name. `%PUT` prints a
-  value with its macro quoting removed.
+## Functions, DATA step and code generation
 
-* A `%PUT` line longer than LINESIZE is broken: after
-  the last blank within the first LINESIZE columns (the blank ends the line),
-  or at LINESIZE when there is no blank; the next line starts in column 1.
-
-* `%SYSFUNC(EXIST(...))` works: the EXIST registry row now lists the `%SYSFUNC`
-  context (the function already ran there; it looks at the WORK members after
-  the steps before it, `PROC DATASETS` DELETE groups included).
-  `%SYSFUNC(EXIST(..., gen))` still fails loud.
-* Data lines that a macro generates stop the DATA step and the macro: the
-  ERROR, the data set the stopped step leaves (0 observations,
-  the variables compiled so far), `ERROR: The macro NAME will stop executing.`,
-  the rest of the macro body skipped and syntax-check mode from the next step
-  on.
-* An unresolved macro call at the start of a DATA step statement writes the
-  macro processor's WARNING and then `ERROR 180-322: Statement is not valid or
-  it is used out of proper order.` at the `%` (the step stops and leaves its
-  data sets with the variables compiled so far, and syntax-check mode starts).
-* An empty `%EVAL` expression or `%IF` condition writes SAS's
-  `ERROR: %EVAL function has no expression to evaluate, or %IF statement has no
-  condition.` (a `%SYSEVALF` without an expression:
-  `ERROR: %SYSEVALF function has no expression to evaluate.`); in open code the
-  value is empty, inside a macro the macro stops.
-* `CALL EXECUTE` with a numeric argument converts it with BEST12. (right-aligned
-  12 columns; the conversion NOTE gives the place of the argument), and a line
-  that CALL EXECUTE generated that is not a DATA or PROC step is SAS's
-  `NOTE: Line generated by the CALL EXECUTE routine.`, its echo with the marker
-  under the first token, and `ERROR 180-322: Statement is not valid or it is
-  used out of proper order.`.  An undefined `%NRSTR`-masked macro entry gives
-  the WARNING and then the call itself as that generated line.
-* An unresolved macro call at the start of an open-code statement is SAS's
-  WARNING and the text goes to the compiler (ERROR 180-322), also when the call
-  is not followed by `;` or arguments; a second 180-322 in the same open code
-  is handled, and a PROC step after such an ERROR runs (when it stops with an
-  ERROR the syntax-check NOTE follows the stopped NOTE).  A 180-322 of a
-  statement that starts inside its program line echoes the text before the
-  statement and then the statement on a `!` line with its marker.
-* A macro-time `%EVAL` / `%IF` error is SAS's ERROR and the program goes on:
-  `A character operand was found in the %EVAL function or %IF condition where
-  a numeric operand is required. The condition was:` with the condition on its
-  own continuation line (the resolved `%EVAL` argument, or the raw `%IF`
-  condition), `Operand missing for IN operator in argument to %EVAL function.`
-  and `Required operator not found in expression: ...`. In open code the
-  expression is empty (`%put 1 %eval(...)` still prints `1`); inside a macro,
-  `ERROR: The macro NAME will stop executing.` follows the statement's `%PUT`
-  output and the macro stops. An IN list that starts with a minus sign
-  (`-1 in -1 0`) gives the character-operand ERROR.
-* `%GOTO`, `%RETURN`, `%ABORT` and `%label:` work inside macros. `%GOTO label`
-  (also a computed label, `%goto &target`) jumps to `%label:` anywhere in the
-  same macro, `%RETURN` ends the macro, and `%ABORT` ends it with
-  `ERROR: Execution terminated by an %ABORT statement.`. A label that is not
-  defined writes SAS's two ERRORs and stops the macro; the program goes on.
-  In open code the three statements write SAS's "not valid in open code" ERROR
-  and the program goes on. `OPTIONS MLOGIC` traces `%GOTO NAME (label resolves
-  to NAME).` and `%ABORT ...`; `%ABORT CANCEL` still fails loud.
-
-* NOTE places in macro-generated text are written with the line of the
-  outermost call and the column in the macro's definition text: comments and
-  `%LET` statements (and the white space after them) are not part of the text,
-  a leading white space run counts as one blank, and later lines keep their
-  indentation.  The text starts at the call's column when only blanks precede
-  the call on its line (1 otherwise); a token must fit in 255 columns, a piece
-  ends after the last token that fits and the next piece starts in column 1 at
-  the character after it.  Places are ordered by line, then by their piece and
-  offset in the definition text (the same (line, column) can appear twice after
-  wrapping); the invalid-argument NOTE of a function call in generated text
-  gives its reported column too.  Program text after a macro call on the same
-  line keeps its program column: the "NOTE place on a line with macro
-  references" unsupported error is gone for these places (a conversion NOTE on
-  such a line still fails loud).
+* `sas_and()` and `sas_or()` accept a zero-argument function on the right,
+  evaluated only when needed; unary minus is `sas_neg()`. The function layer
+  reads strict mode, precision, MISSING= and YEARCUTOFF from the session and
+  uses documented defaults without one. Every `sas_fn_*()` takes `.at`.
+* `sas_call_sortn()`, `sas_call_sortc()` and `sas_call_missing()` operate on
+  whole columns; `sas_rt_sort_values()` is removed. Generated arithmetic
+  deeper than 40 calls uses `.t` helper columns, and generated code stays
+  within 80 columns.
+* `.sas7bdat` files stored uncompressed are read by the package's own
+  reader, with `options(sasonr.sas7bdat_reader = "haven")` to turn it off.
+  `sas_char()`, `sas_num()`, `sas_attrs()` and the `sas_macro_sym*` helpers
+  have their own help pages.
 
 # sasonr 0.1.2
 
-* The site has a new menu, "Function families": an overview of how the
-  exported functions are organised, and one article each for running and
-  sessions, the steps of a script, the SAS language in R code, SAS functions,
-  formats and informats, and ODS destinations. The Reference index is grouped
-  in the same families.
-
-* Breaking: the SAS functions are renamed from `sas_f_<name>()` to
-  `sas_fn_<name>()` (for example `sas_f_substr()` is now `sas_fn_substr()`),
-  so they read apart from the formats `sas_fmt_*()`. The run-time helpers of
-  translated PROC SQL code are renamed from `sas_f_sql*()` and
-  `sas_f_cvt_*()` to `sas_rt_sql*()` and `sas_rt_cvt_*()`. The old names are
-  removed. To migrate, replace `sas_f_` with `sas_fn_` in your code, or
-  translate the SAS program again.
-
-* Breaking: PROC SORT has a procedure form like the other procedures.
-  `sas_proc_sort(df, by = ...)` sorts a data frame and returns it, and the
-  step of a session is `sas_proc_step(s, sas_proc_sort(data = "a", out =
-  "b", by = ...))`. `sas_sort_df()` is removed. To migrate, replace
-  `s |> sas_proc_sort(...)` with `s |> sas_proc_step(sas_proc_sort(...))`
-  and `sas_sort_df(df, by = c("a", "b"))` with `sas_proc_sort(df, by = c(a,
-  b))` (DESCENDING: `desc(b)`; switches such as `nodupkey = TRUE` are
-  arguments of `sas_proc_sort()`).
-
-* Breaking: `sas_proc()` is removed; `sas_deferred()` is the one call that
-  runs a step from its SAS text, and scripts write it for PROC steps that
-  have no R call. To migrate, replace `sas_proc(s, .sas_src = ...)` with
-  `sas_deferred(s, .sas_src = ...)`.
-
-* Breaking: `sas_step()` is no longer exported. `sas_data_step()` collects
-  what the stages of its function record after the function returns; remove
-  `|> sas_step()` at the end of the function.
-
-* Breaking: `sas_run()` takes the program from a file with `file =`
-  (`sas_run(file = "prog.sas")`, read as UTF-8 text); `file` is its second
-  argument, so `work`, `level`, `on_error` and `session` must be named.
-  `sas_session()` takes `file =` as its second argument, before `log`
-  (the program file of the session; `log` must be named).
-
-* Breaking: the output accessors are named after the ODS destinations.
-  `sas_listing()` is now `sas_ods_listing(x, file = NULL)`, `sas_html()` is
-  now `sas_ods_html(x, file = NULL)` and `sas_tables()` is now
-  `sas_ods_output()`. The old names are removed. To migrate:
-
-  | old | new |
-  |---|---|
-  | `sas_listing(x)` | `sas_ods_listing(x)` |
-  | `sas_html(x, file)` | `sas_ods_html(x, file)` |
-  | `sas_html(x, log = TRUE)` | `sas_ods_html(x)` and `sas_log(x, "html")` |
-  | `sas_tables(res)` | `sas_ods_output(res)` |
-  | `sas_out(res, "m")` | `res@out$m` |
-  | `sas_out(res)` | `res@out[[1]]` |
-  | `sas_stats_output(...)` | `sas_means_output(...)` (PROC MEANS and SUMMARY), `sas_univariate_output(...)` (PROC UNIVARIATE) |
-
-  On a session, `sas_ods_listing()` gives the listing so far and
-  `sas_ods_html()` gives what the HTML destination opened by
-  `sas_ods_open(s, "html", file = )` received so far (an error when none is
-  open). `sas_ods_output()` takes a procedure result only: in a session the
-  ODS OUTPUT data sets are WORK data sets. `sas_ods_listing()` writes the
-  lines to `file` when given.
-
-* Breaking: `sas_out()` is removed. The OUTPUT data sets of a procedure
-  result are its property `res@out`: a named list of tibbles, named by the
-  data set in lower case. sasonr now needs R 4.3.0 or later.
-
-* `sas_summary_output()` and `sas_summary_options()` are the same functions
-  as `sas_means_output()` and `sas_means_options()`; translated PROC SUMMARY
-  steps use them.
-
-* Breaking: `sas_by_first()` and `sas_by_last()` are renamed to
-  `sas_first()` and `sas_last()` (the SAS variables FIRST. and LAST.). The
-  old names are removed; replace them in your code, or translate the SAS
-  program again.
-
-* Breaking: run-time helpers of translated code move to public functions.
-  A conditional LAG or DIF call is now `sas_fn_lag(x, n, .when = cond)` and
-  `sas_fn_dif(x, n, .when = cond)` (was `sas_rt_lag_on()` and
-  `sas_rt_dif_on()`); a RETAIN variable set under conditions is now
-  `sas_retain(values, .when =, .init =)` (was `sas_rt_carry()`). The values
-  are the same. Scripts that call the old names must be translated again.
-
-* Breaking: the run-time helpers of earlier versions are removed: the
-  forwarders `sas_rt_eq()`, `sas_rt_ne()`, `sas_rt_lt()`, `sas_rt_le()`,
-  `sas_rt_gt()`, `sas_rt_ge()`, `sas_rt_cmp_trunc()`, `sas_rt_in()`,
-  `sas_rt_between()`, `sas_rt_true()`, `sas_rt_not()`, `sas_rt_and()`,
-  `sas_rt_or()`, `sas_rt_concat()`, `sas_rt_max_op()`, `sas_rt_min_op()`,
-  `sas_rt_first()`, `sas_rt_last()`, `sas_rt_lag_vec()`, `sas_rt_char()`,
-  `sas_rt_rtrim()`, and the stubs `sas_rt_iter_run()`, `sas_rt_iter_done()`,
-  `sas_rt_iter_read()`, `sas_rt_rows()`, `sas_rt_read_row()`,
-  `sas_rt_merge_read()`, `sas_rt_delete()` and `sas_rt_return()`. Use the
-  public functions they forwarded to (`sas_eq()`, `sas_true()`,
-  `sas_first()`, `sas_fn_lag()`, `sas_as_char()` ...), or translate the SAS
-  program again.
-
-* New step verbs for the ODS statements of a script: `sas_ods_open()`
-  (`ods listing;`, `ods html file=...;`, `ods rtf file=...;`),
-  `sas_ods_close()` (`ods html close;`, `ods _all_ close;`),
-  `sas_ods_output_to()` (`ods output Summary=m;`) and `sas_ods_proclabel()`
-  (`ods proclabel '...';`). `sas_script()` writes these calls instead of
-  `sas_global()` with the SAS text. An HTML or RTF file is still written
-  when its destination closes.
-
-* `ODS RESULTS ON|OFF`, `ODS RESULTS=ON|OFF`, `ODS RESULTS` and
-  `ODS NORESULTS` are accepted and change no output; a script has no call
-  for them. `ODS PROCLABEL 'text'` is accepted: it names the next procedure
-  step in the contents of `sas_results()`.
-
-* Translated scripts are flatter for nested IF statements. An ELSE IF chain
-  whose branches are assignments or DO blocks of assignments is one
-  `sas_if_else()` call with a data frame branch per condition. The
-  conditions of IF-THEN DO blocks nested three deep or more are one
-  `sas_if_else()` chain instead of one call per level, so a script with
-  deeply nested blocks still runs on its own. Translating and running such
-  steps takes time in proportion to their size.
-
-* `sas_if_else()` with an `.else` that is itself a `sas_if_else()` call runs
-  the two as one chain, so deep nestings of the call run in linear time.
-
-## sasonr 0.1.1.9047
-
-Internal changes only.
-
-## sasonr 0.1.1.9046
-
-* `sas_expr()` works inside dplyr verbs:
-  `dplyr::filter(df, sas_expr("x < 1 and sex = 'F'"))` keeps the rows where
-  the SAS condition is true, and `dplyr::mutate(flag = sas_expr("aval >
-  base"))` gives its SAS value (1 or 0). Grouped data and the branches of
-  `sas_if_else()` and `sas_select()` see their own rows. The text is parsed
-  once. Printing a `sas_expr()` object shows its text and, where it has
-  one, the plain R form that gives the same result.
-
-  Translated conditions that would need two or more nested helpers are
-  written as `sas_expr("...")` (`dplyr::filter(sas_expr("x > y"))` instead
-  of `dplyr::filter(sas_true(sas_gt(x, y)))`); a condition with a plain R
-  form, or with one helper, is written as before.
-
-* `sas_data_output()` covers the OUTPUT statement of the procedure form of
-  the DATA step:
-  - Several calls may write to the same data set, with `dplyr::mutate()`
-    stages between them (`output; trtn = 4; output;`). The rows come out in
-    the order of the DATA step: by input row, then in the order of the calls.
-  - `name` takes several data sets; without `name` the rows go to every data
-    set of `data`, as `OUTPUT;`.
-  - New `rename = c(new = "old")`, as RENAME and RENAME=. `keep`, `drop`,
-    `rename` and `attrs` may be lists named by data set.
-  - A function that calls `sas_data_output()` nowhere writes every row it
-    returns to every data set of `data` (the implicit output). `sas_step()`
-    at the end of the function is no longer needed.
-  - Columns whose names start with a dot are helper columns and never go
-    out.
-
-  Translated DATA steps with OUTPUT statements, several output data sets,
-  RENAME or KEEP=/DROP=/RENAME= on their outputs are now written in this
-  form. An IF condition whose variables the step assigns before the
-  condition is used is kept once in a column named after it (`.if_x_pos`);
-  any other is written where it is used. The script no longer ends the
-  step's function with `sas_step()`.
-
-* New `sas_if_else(c1 ~ v1, c2 ~ v2, .else = v)` and `sas_select()`, named
-  after the IF-THEN/ELSE statement and the SELECT group. Each condition is
-  evaluated only on the rows no earlier branch took, with SAS truth, and
-  each value only on the rows of its branch.
-  - For an IF statement without ELSE, `.else` is the variable itself
-    (`x = sas_if_else(c ~ v, .else = x)`): the rows no branch takes keep
-    its value. Without `.else` such rows are an error.
-  - `sas_select(c1 ~ v1, ..., .otherwise = v)` takes WHEN conditions;
-    `sas_select(.x = expr, 1 ~ v1, c(2, 3) ~ v2, .otherwise = v)` takes WHEN
-    values (shaped like `dplyr::case_match()`), compared with the SELECT
-    expression `.x` under the SAS rules
-    (blank padding for character values, missing values by kind). Without
-    `.otherwise`, a row that no branch takes is an error of class
-    `sasonr_select_unmatched` ("Unsatisfied WHEN clause and no OTHERWISE
-    clause").
-  - A branch whose value is a data frame (`tibble::tibble(a = 1, b = a + 1)`)
-    assigns several variables, as a DO block; call the helper without a
-    name in `dplyr::mutate()`. A variable that a branch does not assign
-    keeps its value; `.else = tibble::tibble(a = a, b = b)` keeps them all.
-
-  Translated DATA steps write IF / ELSE statements and guarded assignments
-  with `sas_if_else()`, SELECT groups with `sas_select()` and IF-THEN DO
-  blocks of assignments with data-frame branches, without function
-  literals; the internal `sas_rt_if()` is removed.
-
-* Breaking: `sas_if(cond, then, else)` is removed. Write
-  `sas_if_else(cond ~ then, .else = else)` instead.
-
-* In a filter condition (the WHERE statement and WHERE=, a subsetting IF
-  outside IF and DO blocks) translated code writes a comparison of a
-  numeric variable with a number other than 0 as an R operator, with the
-  missing-value rule written out: `x > 65`, `x < 1 | is.na(x)`,
-  `x != 65 | is.na(x)`. Other comparisons keep `sas_eq()` and the other
-  comparison functions. WHERE conditions are written without `sas_true()`,
-  and the minus of a number constant is written as the negative number.
-
-* Comparison operators (`sas_eq()` and the others) take a number below the
-  smallest normal number as 0 when the other operand is a number that is
-  not one (before: not supported); two such numbers compared with each
-  other are still not supported.
-
-## sasonr 0.1.1.9045
-
-Internal changes only.
-
-## sasonr 0.1.1.9044
-
-* `sas_script(log = "none")` writes a shorter script: PROC steps, OPTIONS
-  and TITLE statements without their SAS text (a comment names their
-  program lines), and DATA step code without the line and column arguments
-  of its log messages. A DATA step's code no longer calls a function that
-  only records the observations read for the log, in either form; the
-  "There were N observations read" NOTE comes from the reading code itself.
-
-* The R code of `sas_translate()`, `sas_run()$translation` and
-  `sas_script()` is laid out as the `air` formatter writes it (line width
-  80, indent 2), every line of it:
-  * Function literals, parentheses, unary operators, indexes, conditions and
-    constant vectors and lists are broken like calls; a function body that
-    spans lines is written in braces.
-  * The code of `PROC SORT`, `PROC FORMAT` and the procedures with a
-    procedure form is built as R code and laid out the same way;
-    `sas_sort_df()` calls leave out the arguments equal to their defaults.
-  * A character constant padded with a long run of blanks is written as
-    `sas_as_char("", 200L)`.
-  * The SQL text of `sas_proc_sql()` in a script has one clause per line;
-    long select lists, conditions, `CASE` expressions and queries in
-    parentheses break over lines. Keyword case, literals and comments are
-    kept as written.
-
-* `sas_translate()` translates more of a program before it runs:
-  * A table made by `PROC SQL` `CREATE TABLE ... AS` gets its variables,
-    types, lengths, formats and labels from the query, so the steps that
-    read it are translated. The layout of a member of a permanent library
-    that the query reads comes from the header of its file. A character
-    column whose length `PROC SQL` takes from the values has no layout
-    before the run: only the steps that read it stay SAS text.
-  * A macro variable set by `SELECT ... INTO :` keeps only the steps whose
-    text reads it as SAS text, in a `sas_deferred()` call; the steps after
-    them are translated. A `%IF` or `%DO` that reads it keeps the rest of
-    the program as SAS text, as before.
-  * When the program runs, a table made by `CREATE TABLE ... AS` is checked
-    against the layout planned from its query; a difference stops with an
-    internal error.
-  * The `OUT=` data sets of `PROC FREQ` `TABLES` requests (with `OUTCUM`,
-    `OUTPCT`, `BY` and data set options) and the data set of its `OUTPUT`
-    statement get their variables before the run, so the steps that read
-    them are translated. The run checks each of them against that layout.
-  * A DATA step that uses a macro variable set by `SELECT ... INTO :` as a
-    value is translated: in an ARRAY initial value list or an IN list the
-    script reads the numbers with the new `sas_symget_num()`, and a
-    double-quoted string is built with the new `sas_symget()`
-    (`paste0("Placebo (N=", sas_symget("n1"), ")")`). The step's SAS text
-    in the script keeps the reference (`sas_src(macro = TRUE)`) and is
-    resolved when the script runs. A value that the step did not assume (not
-    numbers, another number of values) stops with an "unsupported" error.
-    Other uses still keep the step as SAS text.
-  * `sas_translate()` no longer stops on a log whose page headers it cannot
-    place under a finite `PAGESIZE=`: a translation writes no log pages; the
-    script's run pages its log.
-
-* Breaking: `sas_script(tidy = )` is removed. A script has one code form:
-  the step verbs on a session. `sas_script(x, log = "none")` writes the same
-  code in a session made by the new `sas_session(log = "none")`, which writes
-  no step NOTEs and no log page headers; `tidy =` stops with an error that
-  names it. The tidy form read a data set of a library as an R variable
-  that does not exist (`sdtm.ex |> ...`); that form is gone.
-
-* `sas_script()` of a run (`sas_script(sas_run(code))`) now writes a step
-  with a macro call on its lines as R code, as the translation does. Such a
-  step stays SAS text only when its macro code must run again: macro
-  statements on its lines, a call that changes global macro variables, a
-  macro WARNING or SYMBOLGEN lines. A step that a macro call generated, or
-  that has one on its lines, carries the call in a comment above it
-  (`# macro call, SAS line 12: %derive(in = dm)`).
-
-## sasonr 0.1.1.9043
-
-Internal changes only.
-
-## sasonr 0.1.1.9042
-
-Internal changes only.
-
-## sasonr 0.1.1.9041
-
-* Performance: in `PROC SQL`, a join that is computed once for the next
-  join, `ORDER BY` or `GROUP BY` now keeps only the columns the query reads.
-  A self-join of a wide data set with a filter on one side runs about
-  twice as fast. The rows and their order do not change.
-
-## sasonr 0.1.1.9040
-
-* PROC SQL: a constant expression whose value is -0 (for example
-  `PROBIT(0.5)`) keeps its sign in the result. It used to give 0.
-
-* Log pages with ERRORs: under a finite PAGESIZE= a log with a step stopped
-  by an ERROR, steps in syntax-check mode and PROC SQL in NOEXEC mode is now
-  paged. Such logs used to stop with an error.
-  * A PROC step stopped by an ERROR writes no blank line after its timing
-    lines. The log shows two blank lines before the first line of the next
-    step instead, also when that step comes in a later submission of the
-    session.
-  * A DATA step whose text does not parse counts as a step of its own.
-  * The ERRORs and WARNINGs whose place in the log is known: a data set or
-    variable that does not exist, the numbered syntax ERRORs 22, 76 and 200,
-    the WARNINGs of a stopped step and an unresolved macro variable
-    reference. Other messages still stop the paging with an error.
-* `PROC PRINT`: the ERROR for a `VAR` or `BY` variable that does not exist
-  ends with a period, "ERROR: Variable X not found."
-* New option `sasonr.timing`: with `options(sasonr.timing = TRUE)` the
-  result of `sas_run()` has `$timing`, the time of each step split into
-  translating, reading library members, running the step, writing library
-  members and the log. The option is off by default; then nothing is
-  measured.
-
-## sasonr 0.1.1.9039
-
-* Performance: more DATA steps run vectorised instead of row by row.
-  * A sum statement whose total is reset to a constant under a condition on
-    the current row, such as `if level = 0 then ord = 0; else if
-    first.soc then ord + 1;`. The reset must come before the sum statement.
-  * A one-dimensional numeric `_TEMPORARY_` array with a constant initial
-    value for each element that the step never assigns, such as
-    `pct = count / bign{trtn} * 100;`. A subscript out of range still stops
-    the step with an ERROR.
-* Breaking: `sas_session_add()` is renamed `sas_work_add()`, which pairs
-  with the getter `sas_work()`. The arguments and the behaviour are the
-  same; the old name is gone.
-* RStudio addins: before Submit SAS file or Submit SAS selection runs a
-  program, a dialog lists the WORK data sets the program reads but WORK
-  lacks. Each one gets a data frame of the global environment, a data set
-  of a package or an R expression; Run adds them with `sas_work_add()`,
-  prints that call and submits the program. The new addin Manage WORK data
-  adds, replaces and removes WORK data sets the same way. In the session of
-  the addins, "File WORK.X.DATA does not exist." is followed by a NOTE that
-  shows the `sas_work_add()` call. The dialog needs the shiny and miniUI
-  packages (see `?sasonr_work_dialog`).
-* Log pages in a session: under a finite PAGESIZE= the line count of the
-  log now runs on over the submissions of a session (`sas_run(session = )`,
-  the IDE addins, the step verbs such as `sas_proc_step()`). A page header
-  can fall anywhere in a later submission, as in one long program. Such
-  programs used to stop with an error.
-* Performance: writing a member of a permanent library to its `.sas7bdat`
-  file trims the trailing blanks of each distinct character value once,
-  and reading one pads each distinct value once. A clinical program that
-  writes a large data set through `LIBNAME` runs about 2 seconds faster.
-* Performance: in `PROC SQL`, a `WHERE` condition on one table of an inner
-  join now also filters the table that is not read row by row, before the
-  join. A join that is the operand of the next join is computed once. The
-  rows and their order do not change.
-
-* Error handling: a step that reads a data set that does not exist now
-  stops with an ERROR, instead of failing as unsupported. The program goes
-  on.
-  * DATA step `SET` or `MERGE`: the step stops with 0 observations and the
-    variables it compiled. The other data sets of the statement give their
-    variables. A `WHERE` statement adds no variables. The `IN=` variable of
-    the missing data set is not written. A name in `KEEP` or `DROP` that is
-    not a variable writes "The variable x in the DROP, KEEP, or RENAME list
-    has never been referenced." Syntax-check mode starts.
-  * `PROC SORT`, `FREQ`, `MEANS`, `SUMMARY` and `REPORT` with a `DATA=` data
-    set that does not exist: each variable of `TABLES`, `CLASS` and `VAR`
-    writes "No data set open to look up variables." (`BY` of `PROC SORT`
-    only in syntax-check mode). An output data set (`OUT=`, `OUTPUT OUT=`)
-    is left with 0 variables and starts syntax-check mode, as `PROC SORT`
-    always does. `PROC REPORT` and `PROC PRINT` do not start it.
-  * `PROC SQL` reading a table that does not exist no longer starts
-    syntax-check mode at `QUIT`. `SQLOBS` is 0 and `SQLRC` is 8. Under
-    `NOEXEC` the ERROR follows the whole statement.
-  * In syntax-check mode, `PROC FREQ` stopped by its one `TABLES` variable
-    that is not on the data set leaves its `OUT=` data set with 0 variables.
-  * `LIBNAME` with a folder that does not exist writes "Library X does not
-    exist." and assigns the libref; `SYSLIBRC` is -70008. A member of such a
-    library, or a member that is not in its folder, is a data set that does
-    not exist: "File X.Y.DATA does not exist."
-  * A macro variable that does not exist in the initial value list of an
-    `ARRAY` statement writes ERROR 22, 200 and 76; the statement is ignored.
-  * In syntax-check mode an ERROR follows the line of its statement (the
-    last line of a `SET` statement). `PROC SQL` under `NOEXEC` checks the
-    columns of a WORK table. `PROC TRANSPOSE` writes "Variable X not found."
-    for its `ID` and `VAR` variables; `PROC REPORT` stops.
-  * `PROC SORT` writes one ERROR per `BY` variable that is not found.
-  * An open-code `%PUT` right after `RUN` or `QUIT` writes the WARNING for an
-    unresolved reference before the echo of its line.
-
-## sasonr 0.1.1.9038
-
-* Faster handling of character values: trailing blanks are removed in one
-  pass over each column, and the columns of SET and MERGE input are padded
-  with one pass each. Results do not change.
-
-* DATA step translation: more steps run vectorised instead of row by row.
-  Data sets, NOTEs and listings do not change.
-  * A step with several output data sets is vectorised. Without an OUTPUT
-    statement every data set gets every row. `OUTPUT a;` writes the row to
-    the named data sets only, `OUTPUT;` to all of them, in row order.
-  * `stop;` or `if c then stop;` right after the SET statement is
-    vectorised when `c` compares variables of the input data sets or `_N_`.
-    The step reads the rows up to the row that stops and writes the rows
-    before it.
-  * A PUT statement followed by other statements is vectorised. Each PUT
-    writes the values of the row as they are where it stands, and the log
-    lines come in row order, the lines of one row in statement order. Steps
-    with a sum statement or a retained variable still run row by row.
-
-## sasonr 0.1.1.9037
-
-* DATA step translation: the annotation of a step's statements and
-  expressions (variable types and lengths, the order in which variables are
-  first referenced, the variables read, type conversions) is now walked in
-  compiled code (C++). NOTEs, errors and the generated code do not change.
-  Translating a step of 200 statements takes about 335 ms instead of about
-  460 ms; the 19 DATA steps of the ADLB example take about 810 ms instead of
-  about 870 ms.
-
-## sasonr 0.1.1.9036
-
-* Log:
-  * A NOTE, WARNING or ERROR line longer than `LINESIZE=` wraps at a blank.
-    The continuation lines start under the text after the prefix (6
-    columns for a NOTE, 9 for a WARNING, 7 for an ERROR). A line that goes
-    on holds at most `LINESIZE - 1` columns; the last line may fill all
-    `LINESIZE` columns.
-  * In the source echo a blank line follows the NOTE of `CREATE TABLE ...
-    AS` in PROC SQL.
-  * Log pages under a finite `PAGESIZE=` now also cover PROC SQL steps
-    (`SELECT`, `CREATE TABLE ... AS`), PROC FORMAT, WARNING messages and
-    wrapped message lines. Other PROC SQL statements still stop the program
-    when the log needs more than one page.
-* PROC REPORT writes its table to ODS RTF (`ODS RTF FILE= ... ODS RTF
-  CLOSE;`) in the default style: one heading row (SPLIT= pieces on lines of
-  their own), the values with their leading and trailing blanks removed,
-  summary rows of BREAK and RBREAK in italics, the LINE text of COMPUTE
-  blocks as a row over all columns, and the lines of COMPUTE BEFORE _PAGE_
-  as heading rows above the column headings. WIDTH=, FLOW, SPACING=,
-  HEADLINE, HEADSKIP and the rules and blank lines of BREAK and RBREAK
-  apply to the listing only. A column is as wide as its widest cell (a
-  heading by its widest word); a LINE row widens the columns it spans
-  evenly. Forms that are not covered yet stop with a message: BREAK with PAGE, COMPUTE AFTER _PAGE_, a LINE
-  pointer other than `@1`, LEFT or RIGHT on DEFINE, NOHEADER, CENTER, more
-  than one table in a document.
-
-* PROC REPORT tables wider than the page in ODS RTF are narrowed to fit
-  when one column is wider than its longest word (or than the other
-  columns allow): that column gives up the excess width and its text wraps;
-  the other columns keep theirs. Wide tables with several such columns, a
-  LINE wider than the page or no column to narrow stop with a message, as
-  do headings between expansion characters such as `==x==`.
-
-* ODS RTF character widths were refined (bold parentheses and equals signs
-  among them): a column of long headings or values could come out one twip
-  too narrow.
-
-* ODS RTF titles and footnotes: up to three TITLE lines and four FOOTNOTE
-  lines (was two and one). The ODS RTF widths of the apostrophe, and of the
-  parentheses and the equals sign in bold text, are known.
-
-## sasonr 0.1.1.9035
-
-* DATA step translation: the control-flow graph of a step, its data-flow
-  facts and the part of the L1/L2/L3 level that depends on them are now
-  computed in compiled code (C++). The levels, their reasons and the
-  generated code do not change. Translating a step of 200 statements takes
-  about 460 ms instead of about 565 ms; the 19 DATA steps of the ADLB example
-  take about 850 ms instead of about 1 110 ms.
-
-## sasonr 0.1.1.9034
-
-* Start-up: the first `sas_run()` in a new R session no longer loads
-  collapse (with Rcpp) for a program that needs nothing from it, such as a
-  DATA step without statistics or a PROC SQL query. The first run of such a
-  program is about 0.15 s faster. Results do not change.
-
-* DATA step speed: when a data error (an invalid argument, a division by
-  zero) stops the vectorised run of a step that reads one data set with SET
-  and keeps no values across rows, only the rows with the error are run again
-  row by row; the other rows keep their vectorised values. The log (the NOTEs, the
-  PDV dumps, `_ERROR_`, the ERRORS= limit, the "Missing values" counts) and
-  the data sets are those of the row-by-row run of the whole step. A step of
-  100 000 rows with one bad row runs in about 2 s instead of about 24 s.
-  Steps that write PUT lines, read `_N_`, drop rows (a subsetting IF,
-  DELETE) or have errors on many rows still run row by row as a whole.
-
-## sasonr 0.1.1.9033
-
-* DATA step parsing is now mostly compiled code (C++). Assignments, sum
-  statements, IF, DO, SELECT, OUTPUT, BY, KEEP, DROP, LENGTH and the other
-  simple statements, with their expressions, are parsed and turned into the
-  syntax tree in C++. Other statements still use the R parser. Parsing a step
-  of 200 statements takes about 4 ms instead of about 110 ms. The syntax tree,
-  the translation and the error messages do not change.
-
-## sasonr 0.1.1.9032
-
-* PROC REPORT:
-  * DEFINE `FLOW` wraps a character value in its column: at the last blank
-    that fits, at the SPLIT= character, or after WIDTH characters when a word
-    is longer than the column. The other columns of the row print on its
-    first line.
-  * DEFINE `CENTER` centres the values and the heading of a column.
-  * A character value wider than its column is cut at the column width
-    instead of stopping the step.
-  * `COMPUTE BEFORE` / `COMPUTE AFTER` blocks (the report, an ORDER or
-    GROUP item, `_PAGE_`) with `LINE` statements: text, `@n` pointers from
-    the first page column, `n*'text'`, an item or `item.statistic` with a
-    format. A LINE without a pointer is centred over the report.
-  * A report longer than a page is cut into pages: each page repeats the
-    titles, the `COMPUTE BEFORE _PAGE_` lines and the headings, and shows the
-    ORDER values again on its first row; `COMPUTE AFTER _PAGE_` lines sit at
-    the bottom of the page. `BREAK ... / PAGE` starts a new page. The log
-    NOTE gives the range of printed pages.
-* `sas_settings()` has a `footnotes` argument (the session's FOOTNOTE
-  lines in `sas_settings(session)`).
-
-## sasonr 0.1.1.9031
-
-* Log messages:
-  * PROC FORMAT writes "NOTE: Format X has been output." (or "Informat X")
-    after each VALUE, PICTURE or INVALUE statement.
-  * A word followed by `=` in the SET statement that is not a SET option
-    gives ERROR 22-322 (with the expecting list) and ERROR 76-322.
-  * A missing right operand of `+` in an assignment (`x = 1 + ;`) gives
-    ERROR 22-322 with the expecting list.
-  * Under NOEXEC, PROC SQL still checks each statement: a table that does
-    not exist, a constant of the other type in a VALUES clause and a
-    character constant set into a numeric column by UPDATE give their
-    ERRORs instead of "Statement not executed".
-  * `<>` used as MAX in a DATA step writes
-    'NOTE: The "<>" operator is interpreted as "MAX".' once per statement.
-
-## sasonr 0.1.1.9030
-
-* The lexer is now compiled code (C++, through the cpp11 headers). Reading the
-  tokens of a program is 60 to 120 times faster: about 1 ms instead of 60 to
-  130 ms for a step of 200 statements. `sas_lex()` gives the same tokens as
-  before, with `lossless = TRUE` too; both come from the same lexer. sasonr
-  now needs a C++ compiler to be installed from source (Rtools on Windows).
-
-## sasonr 0.1.1.9029
-
-* Translating a DATA step is faster again: a DATA step looks for library
-  references outside its expressions only, the layout pass skips code that
-  has nothing to rewrite, and a batch run no longer asks for the IDE's
-  capabilities. A small step runs about 15 % faster, a step of 200 statements
-  is translated about 12 % faster, a macro-heavy step about 20 % faster.
-
-## sasonr 0.1.1.9028
-
-* `FILE PRINT` in a DATA step writes the PUT lines to the listing. Each page
-  holds the TITLE lines and then the lines that fit in PAGESIZE= (no blank
-  line after the titles). The log gets "NOTE: <n> lines were written to file
-  PRINT." before the step's other NOTEs and "NOTE: The DATA step printed
-  page N." after them; a step that writes no line gets the first NOTE only.
-  FILE PRINT options, CENTER, FOOTNOTE lines, lines longer than LINESIZE and
-  blank lines at the edge of a page fail loud.
-* A PROC SQL step without QUIT at the end of the program also writes its
-  "printed page" NOTE in the script of the program: `sas_src()` gains
-  `end = TRUE` for the last piece of a program.
-
-## sasonr 0.1.1.9027
-
-* PROC SQL moves less data between R and DuckDB. A CREATE TABLE or SELECT
-  that reads one table and does not group takes the columns it copies
-  unchanged from the R data set (only row numbers come back from DuckDB),
-  a table PROC SQL created keeps its values without trailing blanks for the
-  next statement and for the result, and a join computed once counts its
-  rows without a second query. Copying a two-million-row table with a WHERE
-  clause takes about a quarter of the time.
-
-* Every procedure that writes listing output writes the NOTE "The PROCEDURE
-  <name> printed page N." (or "printed pages N-M.") after its other NOTEs,
-  with the page numbers of the session listing. PROC SQL and PROC DATASETS
-  write it when the step ends (QUIT, or the next step). A procedure that
-  writes nothing to the listing (NOPRINT, ODS LISTING closed) writes no such
-  NOTE.
-* IF / ELSE IF chains and SELECT groups in vectorised DATA steps are faster:
-  each condition is evaluated only on the rows that no earlier branch took,
-  and each value only on the rows of its branch. A condition inside an IF
-  block is evaluated only on the block's rows.
-
-* Conditions made of comparisons and logical operators no longer scan their
-  0/1 values for numbers below the smallest normal number; such numbers in
-  the operands are still found by the comparison itself.
-
-## sasonr 0.1.1.9026
-
-* Reading and translating a program is faster: the scanner and the macro
-  processor move over runs of ordinary characters at once, a step's code is
-  laid out once, and outside an interactive session no IDE is probed. A step
-  of 200 statements is translated about 15 % faster, a macro-heavy step about
-  25 % faster.
-
-## sasonr 0.1.1.9025
-
-* Procedure output carries the default title "The sasonr System" as TITLE1
-  when no TITLE statement is in effect, in place of the default title of SAS.
-  `TITLE;` removes it and `TITLE2` keeps it, as for any TITLE1. The option
-  `sasonr.default_title` sets another default title (`""`: none);
-  `sas_settings()` starts with the same title.
-
-* Sorting and BY-group processing of character variables are faster: sort
-  keys and trimmed values are computed once per distinct value, and a
-  variable whose values have no trailing blanks is used as it is.
-
-## sasonr 0.1.1.9024
-
-* SET and MERGE write the WARNING "Multiple lengths were specified for the
-  variable ... by input data set(s)" when a later data set has a longer
-  length for a variable than the one the step took from an earlier data set.
-
-* The WHERE line of the "There were N observations read" NOTE puts a NOT
-  operand of AND or OR in parentheses, writes a chain of one operator
-  without nesting, and moves a NOT of AND/OR inward
-  (`not (a > 0 and b > 0)` is written `(a<=0) or (b<=0)`).
-
-* PROC SQL writes the NOTE "The query as specified involves ordering by an
-  item that doesn't appear in its SELECT clause."
-
-* PROC REPORT writes the NOTE "The PROCEDURE REPORT printed page N." with the
-  page number of the session listing.
-
-* PROC REPORT: a heading line after the SPLIT= character drops one leading
-  blank.
-
-* Running a program in a session that already holds many WORK data sets is
-  faster: each `sas_run()` now prepares the result only for the data sets the
-  submission created or replaced, not for every WORK data set again.
-
-* Match-merges (`MERGE` with `BY`) of data sets with many variables are
-  faster: the rows each variable takes are worked out once for all variables
-  that come from the same data sets.
-
-* Under a finite `OPTIONS PAGESIZE=` (with NODATE NONUMBER) the log is now
-  broken into pages like a batch log: each page holds PAGESIZE lines and
-  starts with the page header line `The sasonr System` after a form feed,
-  and a blank line. The lines of a batch log that
-  sasonr's log does not show (the timing lines of each step, the NOTE about printed
-  pages) count. `options(sasonr.log_start_lines =)` gives the lines of the
-  first page before the program (default 0). Before, a log longer than one
-  page stopped the program. A log whose lines are not all known (PROC SQL,
-  PROC FORMAT, ERRORs, several steps on one line, ...) still stops the program
-  when it may be longer than one page.
-
-* PROC SQL joins with a WHERE condition on one table run faster. Such a
-  condition now filters its table before the join where this keeps the order
-  of the rows, and a join that ORDER BY or GROUP BY reads again is computed
-  once per query. A self-join of a 60 000-row table filtered to one parameter
-  went from about 9 s to about 2 s.
-
-* PROC REPORT runs under `OPTIONS MISSING=`: the ordinary missing value of a
-  numeric item prints as the MISSING= character (a blank for `MISSING=' '`),
-  in the decimal point column of a `w.d` format.
-
-* PROC REPORT: the `MISSING` option (on the PROC REPORT or DEFINE statement)
-  now works with numeric ORDER and GROUP items. Rows whose value is `.`,
-  `._` or `.A`-`.Z` are kept and ordered by ORDER=; without `MISSING` they
-  are left out of the report.
-
-## sasonr 0.1.1.9023
-
-* PROC REPORT: column headings with more than one line (split at `SPLIT=` or
-  broken at the column width) now print each line of each heading. Before,
-  every heading line repeated one segment and the headings of other columns
-  could be blank.
-
-* PROC REPORT: a COLUMN item that names a data set variable and is also a
-  statistic keyword (such as `N` or `MEAN`) now stops with an error unless a
-  DEFINE statement gives it the usage DISPLAY or ANALYSIS. Such an item is the
-  statistic, not the variable, and was printed as the variable.
-
-## sasonr 0.1.1.9022
-
-* A `RETAIN` initial value of a variable read by `MERGE` with `BY` no longer
-  shows on rows of a BY group where its data set has no observation: every
-  BY group starts with the variables read by `MERGE` missing.
-
-* A DATA step that lists variables read by `MERGE` in a `RETAIN` statement
-  without initial values, only to set the order of the variables, no longer
-  runs row by row:
-
-  ```sas
-  data adlb;
-    retain studyid usubjid paramcd aval;
-    merge adlb6 adsl;
-    by usubjid;
-  run;
-  ```
-
-  Variables read by `MERGE` are retained anyway, so such a `RETAIN` changes
-  only the order. A `RETAIN` with an initial value, or of a variable the step
-  assigns, still runs row by row.
-
-* PROC SQL: a correlated subquery whose SELECT item is computed, such as
-  `where p.n in (select q.v*10 from b q where q.id = p.id)`, now runs. The
-  check for values that would write a message (an overflow, a division by
-  zero) runs for each row of the enclosing query, where its columns are
-  visible. Such a check in a correlated subquery of a grouped or HAVING
-  query is still not supported and stops with an error.
-
-## sasonr 0.1.1.9021
-
-* A DATA step that looks values up in a hash object loaded with `DATASET:`
-  no longer runs row by row. The common look-up
-
-  ```sas
-  if 0 then set param_lookup;
-  if _n_ = 1 then do;
-    declare hash par(dataset: 'param_lookup');
-    par.definekey('lbtestcd');
-    par.definedata('paramcd', 'param');
-    par.definedone();
-  end;
-  set lb;
-  if par.find() ne 0 then call missing(paramcd, param);
-  ```
-
-  runs as one keyed match over all rows. This also covers
-  `rc = h.find(); if rc ne 0 then call missing(...);`, `rc = h.check();`,
-  and `rc = h.find();` when the data variables are not retained. Results and
-  the log are unchanged.
-
-* The NOTE about the observations a hash object read with `DATASET:` now
-  comes before the step's other end-of-step NOTEs, such as "Missing values
-  were generated": the data set is read when `DEFINEDONE` runs.
-
-## sasonr 0.1.1.9020
-
-* DATA steps that assign under `IF ... THEN`, `ELSE IF`, `SELECT` or
-  `IF ... THEN DO` compute each value only on the rows where its branch runs.
-  A guarded division or `SUBSTR`, as in
-  `if base ne 0 then pchg = (aval - base) / base * 100;`, no longer makes the
-  whole step run row by row; on a step of 20000 rows this takes the time from
-  seconds to a fraction of a second. The log is unchanged.
-
-* PROC SQL: a correlated subquery that compares columns of its enclosing
-  query of both types, as in
-  `not exists (select * from b where b.id = a.id and b.adt > a.adt)`, no
-  longer stops with "comparison between character and numeric values".
-  Comparing a character value with a numeric one with `=` writes the PROC SQL
-  ERROR "Expression using equals (=) has components that are of different
-  data types.".
-
-* Hash objects accept `multidata: 'y'`: a key may hold several data items,
-  kept in the order they were added (a `DATASET:` loads every observation).
-  `FIND` makes the key's first item current; `FIND_NEXT` and `FIND_PREV`
-  move through the key's items, as in
-  `rc = h.find(); do while (rc = 0); ...; rc = h.find_next(); end;`.
-  `HAS_NEXT` and `HAS_PREV` set their `RESULT:` variable, `REMOVEDUP`
-  removes the current item, `ADD` appends an item, `REPLACE` gives every item
-  of the key the new data, `REMOVE` removes the key with all its items and
-  `NUM_ITEMS` counts the items. With `ordered: 'a'` or `'d'`, iterators and
-  `OUTPUT` sort the keys and keep each key's items in the order they were
-  added. `FIND_PREV`, `HAS_PREV` and `REMOVEDUP` after `REMOVE` of the
-  current item's key, `ADD`, `REPLACE` or `REMOVEDUP` while an iterator is on
-  an item, a hash iterator or `OUTPUT` without `ordered:`, and the other
-  methods for several items (`DO_OVER`, `REPLACEDUP`, `RESET_DUP`, `SUMDUP`)
-  stop with an error that says they are not supported.
-
-## sasonr 0.1.1.9019
-
-Internal changes only.
-
-## sasonr 0.1.1.9018
-
-* A hash object's `DATASET:` argument may now carry data set options, as in
-  `declare hash h(dataset: 'ex(where=(exdose > 0) rename=(exstdtc=st))');`.
-  `KEEP=`, `DROP=`, `RENAME=`, `WHERE=`, `FIRSTOBS=` and `OBS=` apply in the
-  same order as on a `SET` statement, so `WHERE=` uses the new names. Other
-  options, and options that name a variable that is not on the data set, stop
-  with an error that says they are not supported.
-* An `ARRAY` of character variables with different lengths now runs (as in
-  `array c{*} a b c;` or `array c{*} _character_;`): an assignment to an
-  element stores the value with that element's length, and an element used
-  as a value has the length of the longest element. A `$ length` in the
-  `ARRAY` statement applies only to the elements that have no length yet.
-* `sas_src()` has the arguments `col` and `places`: the program columns of a
-  step's text, so a script from `sas_script()` writes the NOTE places of
-  `sas_run()` for a step that starts after other text on its line and on
-  lines with macro variable references.
-* `YRDIF()` with the `'ACT/ACT'` basis now runs for dates in different
-  years: the days in 365-day years over 365 plus the days in 366-day years
-  over 366.
-* `FLOOR()`, `INT()` and `CEIL()` of `YRDIF(start, end, 'AGE')` (or of
-  `YRDIF()` with the basis omitted) now run for any two dates: the age in
-  completed years, as in `age = floor(yrdif(brthdt, rfstdt, 'AGE'))`. The
-  fractional age itself is still not supported.
-* Fixed: a statement on a line with macro references in an `IF` branch that
-  no row runs (as in a date-conversion macro) no longer stops the step because
-  of the line and column of a NOTE it never writes.
-* New: a DATA step or PROC COPY writes members through the XPORT engine
-  (`libname out xport "file.xpt";`) as version 5 transport files: names in
-  upper case, character values longer than 200 and labels longer than 40
-  truncated with their NOTEs, numbers outside the IBM floating-point range
-  stored as its smallest or largest value. Each DATA step rewrites the file;
-  PROC COPY writes all the members it copies. Names and format names longer
-  than 8 and a few numbers near the top of the range stop with an error.
-* Fixed: the largest number of a transport file is read as a number, not as
-  an infinity, and date, datetime and time variables of a transport file keep
-  their stored values.
-* Members written to a `.sas7bdat` library may now hold non-ASCII names,
-  labels and values (written in UTF-8, the session encoding).
-* A NOTE place in open code on a line with macro variable references (outside
-  any macro call) now gives the column of the token in the program line,
-  whatever the length of the resolved values; places in text that a macro
-  call or a macro variable's value generates still stop with an
-  "unsupported" error.  This holds for every kind of NOTE place and for the
-  lines of an open-code `%IF`-`%THEN`-`%DO` block.
-* Fixed: a NOTE place in a step that starts after another step or
-  procedure on the same line gives the column in the program line; it was
-  counted from the start of the step.
-* Fixed: an operation whose operands are constants is folded at compile
-  time also when an operand is itself a constant operation, as in
-  `5 + 1 / 0` or `-1e300 * 1e300`.  A constant operation that gives a missing
-  value (a missing operand, division by 0, a result too large) writes its
-  compile-time NOTE and is a missing value for the operation around it; the
-  run-time "Missing values were generated" NOTE now also lists the operation
-  around it (`a + 1 / 0`).
-* Fixed: a constant operation whose result is too large is a missing value at
-  compile time; it is no longer computed again when the step runs and listed
-  in the "Mathematical operations could not be performed" NOTE.  Its NOTE
-  now has the second line "The number is >1.80E+308 or <-1.80E+308.".
-* Fixed: an operator (`+`, `-`, `*`, `/`, `**`) whose result is too large for
-  a number when the step runs now writes "NOTE: A number has become too large
-  at line ... column ...", per value, as `DIF()` already did.
-
-## sasonr 0.1.1.9017
-
-* Fixed: an iterative `DO` loop now applies a small tolerance when its index
-  passes the stop value by a tiny floating-point amount (for example
-  `do x = 0 to 1 by 0.1;`); values on the edge of the tolerance stop with an
-  error.
-* Fixed: `UPDATE` runs one iteration per transaction row, so an explicit
-  `OUTPUT` writes a row each time and `FIRST.`/`LAST.` follow the iterations.
-  Duplicate master BY values together with `OUTPUT` or `FIRST.`/`LAST.` stop
-  with an error.
-* Fixed: a `SET` numbered range with missing members (`set a1-a5;`) reports one
-  ERROR per missing data set and keeps the variables of the existing ones.
-* Fixed: `PUT _ALL_` lists `IN=` variables first, then `END=`, `NOBS=` and
-  `POINT=` variables in the order written, then the data set variables.
-* The log no longer prints a read NOTE for a data set in a `SET` list that was
-  never read.
-
-## sasonr 0.1.1.9016
-
-* New: PROC REPORT listing output (first stage): `COLUMN`, `DEFINE` with
-  `DISPLAY`, `ORDER`, `GROUP` and `ANALYSIS`, `BREAK` and `RBREAK`, and the
-  common listing options. `COMPUTE`, `ACROSS`, `OUT=`, `BY` and ODS
-  destinations other than LISTING stop with an error for now.
-
-## sasonr 0.1.1.9015
-
-* ODS RTF documents include a bookmark for each table, and a document without
-  tables is written with the document prefix only.
-
-## sasonr 0.1.1.9014
-
-* ODS RTF writes TITLE and FOOTNOTE lines (in the page header and footer, or in
-  the body with BODYTITLE), left/right title segments (`J=L`, `J=R`), centred
-  titles, and page numbers through `ODS ESCAPECHAR` with `{thispage}` and
-  `{lastpage}`. Other title forms still stop with an error.
-
-## sasonr 0.1.1.9013
-
-Internal changes only.
-
-## sasonr 0.1.1.9012
-
-* Internal: PROC TABULATE and PROC PRINT render their listing, HTML and RTF
-  output from the render model, with one style table and one RTF column-width
-  function; output is unchanged, and very wide RTF tables no longer overflow
-  the width sum.
-
-## sasonr 0.1.1.9011
-
-* PROC RANK computes `NORMAL=BLOM`, `NORMAL=TUKEY` and `NORMAL=VW` scores; tied
-  values get the mean of the scores of their ranks. The scores are not exact
-  to the last bit, so they stop with an error unless `options(sasonr.strict = FALSE)`.
-* Internal: a render model for tables and documents (groundwork for RTF titles,
-  footnotes and PROC REPORT).
-
-## sasonr 0.1.1.9010
-
-* PROC SQL accepts `DISTINCT` in `MEDIAN`, `NMISS` and `SUMWGT`
-  (`NMISS(DISTINCT x)` counts each kind of missing value once), the
-  `NOREMERGE` option (also in `RESET`) with the system option `NOSQLREMERGE`,
-  and `SORTSEQ=ASCII`. Other `SORTSEQ=` values stop with an error.
-
-## sasonr 0.1.1.9009
-
-* PROC SQL writes the "Invalid (or missing) arguments" note for row-wise SUM,
-  MEAN, MIN and MAX with several arguments, and the documented error text for
-  an unknown function.
-
-## sasonr 0.1.1.9008
-
-Internal changes only.
-
-## sasonr 0.1.1.9007
-
-* Date functions and formats are faster: INTNX and INTCK for day, month,
-  quarter and year intervals, MDY, the DATE7., DATE9., YYMMDD10. and
-  MMDDYY10. formats, and the date informats (several times faster on columns).
-
-## sasonr 0.1.1.9006
-
-* PUT and INPUT in DATA steps that run row by row are faster (about a third
-  less time per row for programs dominated by these calls).
-
-* Date functions and formats are faster on vectors of dates between 1582 and
-  3999: `INTNX` and `INTCK` with the `DAY`, `MONTH`, `QTR` and `YEAR`
-  intervals, `MDY`, the formats `DATE7.`, `DATE9.`, `YYMMDD10.` and
-  `MMDDYY10.`, and the informats that read year, month and day digits
-  (`YYMMDD`, `MMDDYY`, `DDMMYY`, `E8601DA` and related). sasonr now imports
-  lubridate.
-
-## sasonr 0.1.1.9005
-
-* PROC COMPARE gains options and tables: `NOVALUES`, `BRIEFSUMMARY`,
-  `LISTEQUALVAR`, `TRANSPOSE`, `OUTSTATS=`, `BY` with `OUT=`, several `ID`
-  variables, data set options on `COMPARE=`, and `VAR`/`WITH` variables that
-  only one data set has (warning, note or error as documented). Its listing
-  sizes columns for long and negative values and for formatted values.
-
-* PROC COMPARE is much faster on large data: it compares column by column and
-  formats the value cells of all variables at once.
-
-* PROC COMPARE with `MAXPRINT=` or the default print limits under `BY` fails
-  loud, because how the limits count across `BY` groups is not documented.
-
-* PROC MEANS and PROC SUMMARY compute all cells of a CLASS analysis at once:
-  several times faster with many CLASS levels (for example 10 000 levels of
-  100 000 rows in about a sixth of the time before).
-* DATA steps that run row by row (DO loops calling functions such as ROUND,
-  INPUT, MOD and SUBSTR) are about a fifth faster.
-
-## sasonr 0.1.1.9004
-
-* PROC COMPARE without `MAXPRINT=` printed every unequal value. It now stops
-  with an error when a variable has more than 50 unequal values or the
-  comparison more than 500 (the documented default limits), until the output
-  at those limits is supported.
-
-* PROC MEANS builds its tables faster (about a third less time for typical
-  programs), and the macro processor scans code by segments.
-
-* Printing a result of `sas_run()` lists under "Translation" how each step
-  runs, for example `DATA step (line 3): L1 vectorised` or
-  `DATA step (line 9): L3 row by row`, in place of the former "Levels:" line.
-
-## sasonr 0.1.1.9003
-
-* Errors for unsupported features raised by a function or format now name the
-  line of the statement that called it ("(SAS line N)").
-* Running a program that stops with an unsupported feature is faster.
-
-## sasonr 0.1.1.9002
-
-* `FINV()` returns a missing value with an "Invalid argument" note for
-  probabilities from 0.999999 on, and stops with an error for arguments
-  outside the range it supports (also with `sasonr.strict = FALSE`).
-
-## sasonr 0.1.1.9001
-
-* PROC SQL query results now appear in the HTML output: the results page,
-  `sas_html()` and `ODS HTML FILE=`. Each query is its own table with the
-  titles and footnotes in effect.
-* PROC SQL accepts column modifiers before `AS` (`x format=8.2 as y`), and a
-  long numeric column heading wraps onto two lines at the right place.
-* The screenshots in the IDE article are sharper.
-
-## sasonr 0.1.1.9000
-
-Internal changes only.
+## Breaking changes
+
+* SAS functions are renamed from `sas_f_<name>()` to `sas_fn_<name>()`; the run-time helpers of translated
+  PROC SQL become `sas_rt_sql*()` and `sas_rt_cvt_*()`. The old names are removed. To migrate, replace
+  `sas_f_` with `sas_fn_` or translate the program again.
+* PROC SORT has a procedure form: `sas_proc_sort(df, by = ...)` returns a data frame, and in a session
+  `sas_proc_step(s, sas_proc_sort(...))`. `sas_sort_df()` is removed. To migrate, replace
+  `s |> sas_proc_sort(...)` with `s |> sas_proc_step(sas_proc_sort(...))` and
+  `sas_sort_df(df, by = c("a", "b"))` with `sas_proc_sort(df, by = c(a, b))`; use `desc(b)` for DESCENDING.
+* `sas_proc()` is removed; use `sas_deferred(s, .sas_src = ...)`. `sas_step()` is no longer exported; remove
+  `|> sas_step()` at the end of a step function.
+* `sas_run()` takes `file =` as its second argument (`sas_run(file = "prog.sas")`), so `work`, `level`,
+  `on_error` and `session` must be named. `sas_session()` takes `file =` before `log`; `log` must be named.
+* Output accessors follow the ODS destination names. To migrate: `sas_listing(x)` -> `sas_ods_listing(x)`,
+  `sas_html(x, file)` -> `sas_ods_html(x, file)`, `sas_html(x, log = TRUE)` -> `sas_ods_html(x)` plus
+  `sas_log(x, "html")`, `sas_tables(res)` -> `sas_ods_output(res)`, `sas_out(res, "m")` -> `res@out$m`,
+  `sas_out(res)` -> `res@out[[1]]`, `sas_stats_output(...)` -> `sas_means_output(...)` (MEANS/SUMMARY) or
+  `sas_univariate_output(...)` (UNIVARIATE). `sas_out()` is removed; results use `res@out`, and sasonr now
+  needs R 4.3.0 or later.
+* `sas_by_first()`/`sas_by_last()` are renamed `sas_first()`/`sas_last()`.
+  `sas_rt_lag_on()`/`sas_rt_dif_on()` become `sas_fn_lag(..., .when = )`/`sas_fn_dif(..., .when = )`, and
+  `sas_rt_carry()` becomes `sas_retain(..., .when =, .init =)`. Translate the program again for the old
+  run-time helper names.
+* The earlier `sas_rt_*()` forwarders and stubs are removed (for example `sas_rt_eq()`, `sas_rt_not()`,
+  `sas_rt_lag_vec()`, `sas_rt_iter_run()` and `sas_rt_return()`). Use the public functions they forwarded to
+  (`sas_eq()`, `sas_true()`, `sas_first()`, `sas_fn_lag()`, `sas_as_char()`, ...) or translate again.
+* `sas_if()` is removed; write `sas_if_else(cond ~ then, .else = else)`. `sas_script(tidy = )` is removed;
+  use `sas_script(x, log = "none")` or `sas_session(log = "none")` for the shorter form. `sas_session_add()`
+  is renamed `sas_work_add()`.
+
+## Steps, sessions and output
+
+* New ODS/output verbs: `sas_ods_open()`, `sas_ods_close()`, `sas_ods_output_to()`, `sas_ods_proclabel()`;
+  ODS RESULTS statements are accepted without changing output, and `sas_summary_output()`/`options()` alias
+  `sas_means_*()`. `sas_expr()` works in dplyr verbs, prints its SAS text and R form, and is used for
+  translated nested conditions.
+* `sas_if_else()`/`sas_select()` express IF/ELSE and SELECT groups with data-frame branches;
+  `sas_data_output()` handles several outputs, OUTPUT, RENAME and KEEP/DROP, and nested IF chains become
+  flat. Translated DATA steps use these forms.
+* `sas_script(log = "none")` is shorter and generated R follows the air layout (80 columns); more SQL, PROC
+  FREQ and DATA steps are translated ahead of the run. Macro calls on a step line become R code or stay as
+  SAS text with a comment.
+* `sas_session(log = "none")` writes no step NOTEs or log page headers. Log pages work across a session and
+  with ERRORs; `sasonr.timing` records step timings; missing data sets and
+  syntax-check messages use the documented SAS texts. RStudio addins add
+  missing WORK data sets through `sas_work_add()`.
+
+## Functions, formats and procedures
+
+* Comparison helpers accept a subnormal value as 0 against a numeric operand (two subnormals still fail
+  loud); `YRDIF()` handles ACT/ACT across years, FLOOR/INT/CEIL of AGE, `FINV()` returns missing from
+  0.999999, and character ARRAY elements may differ in length. Hash objects support DATASET options and
+  `multidata: 'y'`; PROC RANK computes NORMAL=BLOM/TUKEY/VW (strict mode needs `sasonr.strict = FALSE`).
+* PROC REPORT gained listing and RTF output, DEFINE FLOW/CENTER, COMPUTE blocks, pagination, ODS RTF tables
+  and width handling; ODS RTF supports three TITLE lines, four FOOTNOTE lines, bookmarks and title
+  formatting. PROC COMPARE gained NOVALUES, BRIEFSUMMARY, LISTEQUALVAR, TRANSPOSE, OUTSTATS=, BY with OUT=,
+  several ID variables and COMPARE= options, and runs faster; PROC MEANS/SUMMARY compute CLASS cells at
+  once.
+* PROC SQL accepts DISTINCT in MEDIAN/NMISS/SUMWGT, NOREMERGE/NOSQLREMERGE and SORTSEQ=ASCII, supports
+  computed correlated subqueries, writes query results to HTML, and runs joins faster. Missing tables no
+  longer start syntax-check mode at QUIT. Date functions and formats, PUT/INPUT and row-by-row steps are
+  faster.
+* Members can be written and read through XPORT as version 5 transport files; `.sas7bdat` holds non-ASCII
+  names, labels and values. Missing-data-set and syntax-check diagnostics cover DATA SET/MERGE, PROC
+  SORT/FREQ/MEANS/SUMMARY/REPORT/PRINT, PROC SQL, PROC TRANSPOSE and LIBNAME. FILE PRINT writes pages to the
+  listing, and the default title is "The sasonr System" (`sasonr.default_title` changes it). The site has a
+  new "Function families" menu and grouped Reference index.
+
+## Performance and translation
+
+* The lexer, DATA step parser, data-flow analysis and annotation are compiled in C++; more DATA steps run
+  vectorised (guarded assignments, multiple outputs, STOP, PUT, hash lookups), and common WORK, sort,
+  match-merge and SQL operations avoid repeated work. Reading and writing `.sas7bdat` members and character
+  handling are faster; results and logs do not change.
+* `sas_run()` in a session prepares result data only for changed WORK members; a source install needs a C++
+  compiler (Rtools on Windows).
 
 # sasonr 0.1.1
 

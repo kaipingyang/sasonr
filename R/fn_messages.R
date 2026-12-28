@@ -243,6 +243,11 @@ fn_message_body <- function(rec) {
   at <- rec$at
   fields <- rec$fields
   at_text <- fn_message_at(at)
+  # A message that reports a data error ends ` ,{at}.`; without a place
+  # (a standalone call) the separator and the empty place are dropped.
+  if (isTRUE(info$needs_at) && !nzchar(at_text)) {
+    tpl <- sub(" ,\\{at\\}\\.$", ".", tpl)
+  }
   m <- gregexpr("\\{[A-Za-z0-9_]+\\}", tpl, perl = TRUE)
   if (m[[1L]][[1L]] == -1L) {
     return(tpl)

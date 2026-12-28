@@ -16,11 +16,11 @@ test_that("invalid numeric data without a source place renders a blank place", {
   body <- sasonr:::fn_message_body
   expect_identical(
     body(rec("data.invalid_numeric", NULL, list(name = "x", value = "abc"))),
-    "Invalid numeric data, x='abc' ,."
+    "Invalid numeric data, x='abc'."
   )
   expect_identical(
     body(rec("data.invalid_numeric_value", NULL, list(value = "abc"))),
-    "Invalid numeric data, 'abc' ,."
+    "Invalid numeric data, 'abc'."
   )
   expect_identical(
     body(rec("data.invalid_numeric", c(2L, 3L), list(name = "x", value = "abc"))),
@@ -35,7 +35,11 @@ test_that("invalid numeric data without a source place renders a blank place", {
 test_that("standalone CVT_C2N warns and runs; the engine sink still needs a place", {
   old <- sas_rt_active(NULL)
   on.exit(sas_rt_active(old), add = TRUE)
-  expect_warning(v <- sas_rt_cvt_c2n("abc"), class = "sasonr_data_error")
+  expect_warning(
+    v <- sas_rt_cvt_c2n("abc"),
+    "^Invalid numeric data, 'abc'\\.$",
+    class = "sasonr_data_error"
+  )
   expect_true(is.na(v))
 
   s <- sas_session()
