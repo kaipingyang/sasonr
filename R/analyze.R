@@ -810,6 +810,9 @@ an_call <- function(e, st) {
     return(e)
   }
   if (!is.null(lk)) {
+    if (identical(st$context, "where")) {
+      feature_check("function", e$name, e$line, st$context)
+    }
     if (length(e$args) != 1) {
       abort_syntax(paste0(toupper(e$name), " takes one argument"), e$line)
     }

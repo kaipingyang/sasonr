@@ -86,11 +86,46 @@ test_that("sasonr.strict applies to the DATA step, PROC SQL and %SYSFUNC", {
   })
 })
 
-test_that("a function outside its WHERE context is refused when strict is FALSE", {
-  withr::with_options(list(sasonr.strict = FALSE), {
+test_that("a function without a proven WHERE context warns and runs when strict is FALSE", {
+  expect_false(sasonr:::feature_where_forbidden("ANYALNUM"))
+  expect_false(sasonr:::feature_where_forbidden("SUBSTR"))
+  expect_false(sasonr:::feature_where_forbidden("PUT"))
+  expect_false(sasonr:::feature_where_forbidden("SUBSTRN"))
+  expect_false(sasonr:::feature_where_forbidden("LAG"))
+  expect_false(sasonr:::feature_where_forbidden("DIF"))
+  withr::with_options(list(sasonr.strict = TRUE), {
     expect_error(
       sas_run("data a; x = 'abc'; run;\ndata b; set a; where anyalnum(x); run;"),
-      "function ANYALNUM is unsupported in a WHERE expression",
+      class = "sasonr_strict_error"
+    )
+  })
+  withr::with_options(list(sasonr.strict = FALSE), {
+    expect_warning(
+      res <- sas_run(
+        "data a; x = 'abc'; run;\ndata b; set a; where anyalnum(x); run;"
+      ),
+      class = "sasonr_strict_warning"
+    )
+    expect_identical(nrow(res$work$b), 1L)
+    expect_warning(
+      res <- sas_run(
+        "data a; x = 'abc'; run;\ndata b; set a; where substr(x, 1, 2) = 'ab'; run;"
+      ),
+      class = "sasonr_strict_warning"
+    )
+    expect_identical(nrow(res$work$b), 1L)
+    expect_warning(
+      sas_run("data a; x = 1; run;\ndata b; set a; where dif(x) = 0; run;"),
+      class = "sasonr_strict_warning"
+    )
+    expect_warning(
+      sas_run("data a; x = 1; run;\ndata b; set a; where lag(x) = 0; run;"),
+      class = "sasonr_strict_warning"
+    )
+    expect_error(
+      suppressWarnings(sas_run(
+        "data a; x = 'a1!'; s = 1e300; run;\ndata b; set a; where anyalnum(x, s); run;"
+      )),
       class = "sasonr_unsupported"
     )
   })

@@ -987,7 +987,23 @@ for (nm in c(
   paste0("any", c("alnum", "alpha", "digit", "lower", "print", "punct", "space", "upper")),
   paste0("not", c("alnum", "alpha", "digit", "lower", "print", "punct", "space", "upper"))
 )) {
-  fn_policy[[nm]] <- fpol(dom = function(a) dom_huge(dom_n(a, 2), 2^31 - 1), nan = "none")
+  fn_policy[[nm]] <- fpol(
+    dom = function(a) {
+      start <- dom_n(a, 2)
+      # In a WHERE expression a start of 1e300 or more crashes the source
+      # system; the DATA step keeps the invalid-argument note and missing.
+      if (
+        isTRUE(.fn_state$where) &&
+          any(!is.na(start) & abs(start) >= 1e300)
+      ) {
+        abort_unsupported(
+          "a start position of magnitude 1e300 or more in a WHERE expression"
+        )
+      }
+      dom_huge(start, 2^31 - 1)
+    },
+    nan = "none"
+  )
 }
 
 kth_dom <- function(a, count_missing, decreasing = FALSE) {

@@ -238,6 +238,28 @@ feature_contexts <- function(name) {
   strsplit(hit[1], " ", fixed = TRUE)[[1]]
 }
 
+# The registry column `where_forbidden` marks functions for which every active
+# WHERE row fails while the same DATA step rows run.  A function merely
+# outside its proven WHERE context is gated softly.
+feature_where_forbidden <- function(name) {
+  reg <- sas_feature_registry("functions")
+  if (!"where_forbidden" %in% names(reg)) {
+    return(FALSE)
+  }
+  i <- registry_row("functions", "function", name)
+  hit <- if (is.null(i)) {
+    reg$where_forbidden[toupper(reg$name) == toupper(name) & reg$kind == "function"]
+  } else if (is.na(i)) {
+    character()
+  } else {
+    reg$where_forbidden[[i]]
+  }
+  if (!length(hit) || is.na(hit[1L])) {
+    return(FALSE)
+  }
+  toupper(hit[1L]) %in% c("TRUE", "T", "1")
+}
+
 feature_context_label <- function(context) {
   switch(
     context,
@@ -381,9 +403,10 @@ feature_check <- function(kind, name, line = NULL, context = "data") {
       }
     )
     feature <- paste(feature, "in", feature_context_label(context))
-    # A function outside its WHERE context is refused even with
-    # sasonr.strict = FALSE: sasonr does not support it in a WHERE expression.
-    hard <- identical(context, "where")
+    # Only a function marked forbidden in a WHERE expression is refused with
+    # sasonr.strict = FALSE.  A function merely without a proven WHERE context
+    # stays a strict-mode gate.
+    hard <- identical(context, "where") && feature_where_forbidden(name)
   } else {
     return(invisible())
   }
