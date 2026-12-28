@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.3.9001
+
 * With `options(sasonr.strict = FALSE)`, a function that sasonr does not
   support in a WHERE expression now stops with an error instead of running;
   the default strict mode already did.
