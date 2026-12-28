@@ -731,52 +731,94 @@ where_text <- function(e, code = FALSE) {
 # (unlike where_text(), the NOTE line: no sign folding, no NOT pushing, no
 # operand reordering, and MIN/MAX/BETWEEN/is missing keep their SAS spelling).
 where_code_text <- function(e) {
-  w <- function(x, top = FALSE) {
-    paren <- function(y) {
-      s <- w(y)
-      if (y$node %in% c("var", "num", "str", "missing", "call")) s else paste0("(", s, ")")
+  prec <- function(x) {
+    switch(
+      x$node,
+      binary = switch(
+        x$op,
+        or = 10L,
+        and = 20L,
+        "||" = 60L,
+        "+" = 70L,
+        "-" = 70L,
+        "*" = 80L,
+        "/" = 80L,
+        min = 90L,
+        max = 90L,
+        "**" = 100L,
+        0L
+      ),
+      unary = if (identical(x$op, "not")) 90L else 110L,
+      compare = 40L,
+      chain = 40L,
+      "in" = 40L,
+      between = 40L,
+      contains = 40L,
+      like = 40L,
+      is_missing = 40L,
+      200L
+    )
+  }
+  wrap <- function(y, parent, equal = FALSE) {
+    s <- w(y)
+    p <- prec(y)
+    if (p < parent || (p == parent && !equal)) paste0("(", s, ")") else s
+  }
+  operand <- function(y) wrap(y, 40L)
+  signarg <- function(y) if (prec(y) > 110L) w(y) else paste0("(", w(y), ")")
+  notarg <- function(y) {
+    if (
+      prec(y) > 90L ||
+        (prec(y) == 90L && identical(y$node, "binary") && y$op %in% c("min", "max"))
+    ) {
+      w(y)
+    } else {
+      paste0("(", w(y), ")")
     }
+  }
+  of_item <- function(it) {
+    switch(
+      it$kind,
+      name = it$text %||% it$name,
+      range = paste0(it$text %||% it$from, "-", it$to),
+      pos_range = paste0(it$from, "--", it$to),
+      prefix = paste0(it$prefix, ":"),
+      array = paste0(it$name, "{*}"),
+      special = it$name,
+      abort_unsupported("the source text of an OF list item")
+    )
+  }
+  w <- function(x) {
     switch(
       x$node,
       num = x$text %||% r_num(x$value),
       str = paste0("'", gsub("'", "''", x$value, fixed = TRUE), "'"),
       missing = x$code,
       var = x$text %||% x$name,
-      unary = if (x$op == "not") {
-        paste0("not (", w(x$arg), ")")
+      unary = if (identical(x$op, "not")) {
+        paste0("not ", notarg(x$arg))
       } else {
-        paste0(x$op, paren(x$arg))
+        paste0(x$op, signarg(x$arg))
       },
       binary = {
+        p <- prec(x)
         op <- switch(x$op, min = "min", max = "max", x$op)
-        if (x$op %in% c("and", "or")) {
-          paste(paren(x$lhs), op, paren(x$rhs))
-        } else {
-          paste(paren(x$lhs), op, paren(x$rhs))
-        }
+        right <- identical(x$op, "**")
+        paste(wrap(x$lhs, p, equal = !right), op, wrap(x$rhs, p, equal = right))
       },
       compare = {
-        op <- if (x$op == "^=") "^=" else x$op
-        paste0(
-          paren(x$lhs),
-          op,
-          if (isTRUE(x$colon)) ":" else "",
-          paren(x$rhs)
-        )
+        op <- paste0(x$op, if (isTRUE(x$colon)) ":" else "")
+        paste(operand(x$lhs), op, operand(x$rhs))
       },
-      chain = paste(
-        w(x$args[[1L]]),
-        paste0(
-          vapply(
-            seq_along(x$ops),
-            function(k) paste0(x$ops[k], " ", w(x$args[[k + 1L]])),
-            ""
-          ),
-          collapse = ""
-        )
-      ),
+      chain = {
+        tails <- character(length(x$ops))
+        for (k in seq_along(x$ops)) {
+          tails[k] <- paste(x$ops[k], operand(x$args[[k + 1L]]))
+        }
+        paste(c(operand(x$args[[1L]]), tails), collapse = " ")
+      },
       "in" = paste0(
-        paren(x$lhs),
+        operand(x$lhs),
         if (isTRUE(x$negate)) " not in (" else " in (",
         paste(
           vapply(
@@ -789,35 +831,44 @@ where_code_text <- function(e) {
         ")"
       ),
       like = paste0(
-        paren(x$lhs),
+        operand(x$lhs),
         if (isTRUE(x$negate)) " not like " else " like ",
-        paren(x$rhs)
+        operand(x$rhs)
       ),
       contains = paste0(
-        paren(x$lhs),
+        operand(x$lhs),
         if (isTRUE(x$negate)) " not contains " else " contains ",
-        paren(x$rhs)
+        operand(x$rhs)
       ),
       between = paste0(
-        paren(x$lhs),
+        operand(x$lhs),
         if (isTRUE(x$negate)) " not between " else " between ",
-        paren(x$lo),
+        operand(x$lo),
         " and ",
-        paren(x$hi)
+        operand(x$hi)
       ),
-      is_missing = if (isTRUE(x$negate)) {
-        paste0("not (", paren(x$lhs), " is missing)")
-      } else {
-        paste0(paren(x$lhs), " is missing")
-      },
+      is_missing = paste0(
+        operand(x$lhs),
+        if (isTRUE(x$negate)) " is not missing" else " is missing"
+      ),
       call = if (x$name == "sqllike") {
-        paste0(paren(x$args[[1]]), " like ", paren(x$args[[2]]))
+        paste(operand(x$args[[1]]), "like", operand(x$args[[2]]))
       } else {
         paste0(
           toupper(x$name),
           "(",
           paste(
-            vapply(x$args, function(a) if (a$node == "of") "of" else w(a), ""),
+            vapply(
+              x$args,
+              function(a) {
+                if (identical(a$node, "of")) {
+                  paste("of", paste(vapply(a$items, of_item, ""), collapse = " "))
+                } else {
+                  w(a)
+                }
+              },
+              ""
+            ),
             collapse = ", "
           ),
           ")"
@@ -826,5 +877,5 @@ where_code_text <- function(e) {
       abort_unsupported(paste0("the source text of a WHERE expression node ", x$node))
     )
   }
-  w(e, TRUE)
+  w(e)
 }

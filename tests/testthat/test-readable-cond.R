@@ -262,7 +262,7 @@ data k; set a; by g; if x ne 65; run;"
   expect_identical(r$work, rows$work)
   expect_identical(unclass(sas_log(r)), unclass(sas_log(rows)))
   txt <- paste(as.character(sas_script(r)), collapse = "\n")
-  expect_match(txt, "where = sas_expr(\"(x<1) and (s='F')\")", fixed = TRUE)
+  expect_match(txt, "where = sas_expr(\"x < 1 and s = 'F'\")", fixed = TRUE)
   expect_match(txt, "dplyr::filter(sas_expr(\"x >= -1 or x = .A\"))", fixed = TRUE)
   expect_match(txt, "dplyr::filter(x != 65 | is.na(x))", fixed = TRUE)
   expect_identical(nrow(r$work$w), sum(sas_true(sas_and(sas_lt(d$x, 1), sas_eq(d$s, "F")))))

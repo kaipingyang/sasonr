@@ -120,7 +120,7 @@ proc print data=d; where x > y; run;"
   txt <- sx_script(r)
   expect_match(
     txt,
-    "set = sas_dataset(\"d\", where = sas_expr(\"(x<1) and (s='F')\"))",
+    "set = sas_dataset(\"d\", where = sas_expr(\"x < 1 and s = 'F'\"))",
     fixed = TRUE
   )
   expect_match(txt, "dplyr::filter(sas_expr(\"x > y\"))", fixed = TRUE)

@@ -25,6 +25,32 @@ ds_form_fail <- function(...) {
   rlang::abort(paste0(...), class = c("sasonr_form_mismatch", "sasonr_error"))
 }
 
+# where_code_text() parsed back and compared by the NOTE text: a text that
+# changes the expression falls back to the step of WORK instead of reaching
+# sas_expr().
+where_code_checked <- function(e) {
+  fail <- function() {
+    rlang::abort(
+      "a WHERE expression that cannot be written back",
+      class = c("sasonr_where_code", "sasonr_unsupported", "sasonr_error")
+    )
+  }
+  code <- tryCatch(where_code_text(e), sasonr_error = function(err) NULL)
+  if (is.null(code)) {
+    fail()
+  }
+  back <- tryCatch(sas_parse_expr(code, where = TRUE), sasonr_error = function(err) NULL)
+  if (is.null(back)) {
+    fail()
+  }
+  norm <- tryCatch(where_text(e), sasonr_error = function(err) NULL)
+  back_norm <- tryCatch(where_text(back), sasonr_error = function(err) NULL)
+  if (is.null(norm) || is.null(back_norm) || !identical(norm, back_norm)) {
+    fail()
+  }
+  list(code = code, norm = norm)
+}
+
 # The declared-input form of a vectorised step: list(form) or list(why), why
 # the step keeps the function of `work`.  `an`: its analysis; `step`: the
 # parsed step; `cx`: the context of gen_vec_step() (its stages); `header`:
@@ -67,15 +93,23 @@ ds_form_translate <- function(an, step, cx, header) {
       return(no(paste0("data set options (", toupper(sub("_var$", "", other[1])), "=)")))
     }
   }
-  inputs <- lapply(rd$datasets, ds_form_input_fields)
+  inputs <- tryCatch(
+    lapply(rd$datasets, ds_form_input_fields),
+    sasonr_where_code = function(e) NULL
+  )
+  if (is.null(inputs)) {
+    return(no("a WHERE expression that cannot be written back"))
+  }
   stmt_where <- an$dsir$slots$where$effective
   if (!is.null(stmt_where)) {
-    sw_code <- where_code_text(stmt_where)
-    sw_norm <- where_text(stmt_where)
+    sw <- tryCatch(where_code_checked(stmt_where), sasonr_where_code = function(e) NULL)
+    if (is.null(sw)) {
+      return(no("a WHERE expression that cannot be written back"))
+    }
     inputs <- lapply(inputs, function(i) {
       if (is.null(i$where)) {
-        i$where <- sw_code
-        i$where_norm <- sw_norm
+        i$where <- sw$code
+        i$where_norm <- sw$norm
       }
       i
     })
@@ -1035,16 +1069,15 @@ ds_form_input_fields <- function(d) {
     ren <- stats::setNames(tolower(unname(ren)), tolower(names(ren)))
     ren <- ren[order(names(ren))]
   }
-  wh <- if (is.null(o$where)) NULL else where_code_text(o$where)
-  wh_norm <- if (is.null(o$where)) NULL else where_text(o$where)
+  wh <- if (is.null(o$where)) NULL else where_code_checked(o$where)
   list(
     name = sub("^work[.]", "", tolower(d$name)),
     in_var = tolower(o$in_var %||% NA_character_),
     keep = items(o$keep),
     drop = items(o$drop),
     rename = ren,
-    where = wh,
-    where_norm = wh_norm,
+    where = wh$code,
+    where_norm = wh$norm,
     firstobs = o$firstobs,
     obs = o$obs,
     opts = o
@@ -1070,7 +1103,7 @@ ds_form_step_where <- function(step) {
   if (is.null(last)) {
     return(NULL)
   }
-  list(code = where_code_text(last), norm = where_text(last))
+  list(norm = where_text(last))
 }
 
 # The option text of a declared input (ds_form_decl()).

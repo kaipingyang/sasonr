@@ -117,9 +117,52 @@ test_that("WHERE=, WHERE statements, FIRSTOBS= and OBS= are written in the decla
   )
   r <- sas_run(prog)
   txt <- tr_script_text(r)
-  expect_match(txt, 'set = sas_dataset("a", where = sas_expr("x>1"))', fixed = TRUE)
+  expect_match(txt, 'set = sas_dataset("a", where = sas_expr("x > 1"))', fixed = TRUE)
   expect_match(txt, 'set = sas_dataset("a", firstobs = 1, obs = 1)', fixed = TRUE)
   expect_false(grepl("sas_rt_ds", txt, fixed = TRUE))
+  s <- tr_run_script(txt)
+  expect_identical(sas_work(s), r$work)
+  expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
+})
+
+test_that("WHERE OF lists and IS NOT NULL are written back", {
+  e <- sas_parse_expr("sum(of x1-x3) > 1", where = TRUE)
+  expect_identical(sasonr:::where_code_text(e), "SUM(of x1-x3) > 1")
+  chk <- sasonr:::where_code_checked(e)
+  expect_identical(chk$code, "SUM(of x1-x3) > 1")
+  expect_identical(chk$norm, "SUM(of)>1")
+
+  prog <- paste(
+    "data flags; input id nd; datalines;",
+    "1 .",
+    "3 1",
+    ";",
+    "run;",
+    "data a; set flags(where=(nd is not null)); run;",
+    sep = "\n"
+  )
+  r <- sas_run(prog)
+  txt <- tr_script_text(r)
+  expect_match(
+    txt,
+    'set = sas_dataset("flags", where = sas_expr("nd is not missing"))',
+    fixed = TRUE
+  )
+  expect_false(grepl("sas_rt_ds", txt, fixed = TRUE))
+  s <- tr_run_script(txt)
+  expect_identical(sas_work(s), r$work)
+})
+
+test_that("a WHERE text that does not parse back falls back to the function of WORK", {
+  prog <- paste(
+    "data a; d = '01JAN2020'd; run;",
+    "data b; set a; where d = '01JAN2020'd; run;",
+    sep = "\n"
+  )
+  r <- sas_run(prog)
+  txt <- tr_script_text(r)
+  expect_match(txt, "a WHERE expression that cannot be written back", fixed = TRUE)
+  expect_false(grepl('where = sas_expr("d = ', txt, fixed = TRUE))
   s <- tr_run_script(txt)
   expect_identical(sas_work(s), r$work)
   expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))

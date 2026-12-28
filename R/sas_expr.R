@@ -176,7 +176,7 @@ sx_eval <- function(ent, env, cs) {
   for (j in seq_along(vars)) {
     assign(vars[[j]], cols[[j]], envir = ev)
   }
-  symtab <- tryCatch(get(".symtab", envir = env, inherits = TRUE), error = function(e) NULL)
+  symtab <- get0(".symtab", envir = env, inherits = TRUE)
   if (!is.null(symtab)) {
     assign(".symtab", symtab, envir = ev)
   }
