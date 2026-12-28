@@ -1,5 +1,14 @@
 # sasonr (development version)
 
+* With `options(sasonr.strict = FALSE)`, a function that is not yet
+  established for WHERE expressions gives a warning and runs again, as before
+  0.1.3.9001; only functions that SAS itself rejects in WHERE stop with an
+  error. The ANY* and NOT* character functions stop with an error in a WHERE
+  expression when the start position is 1e300 or larger in magnitude. More
+  functions are accepted in WHERE expressions in strict mode, among them
+  PUT, PUTN, INPUT, UPCASE, LOWCASE, COMPRESS, COUNT, SUM, YRDIF, LARGEST and
+  the ANY* and NOT* functions.
+
 ## sasonr 0.1.3.9002
 
 * Breaking: the internal arithmetic aliases `sas_rt_arith()`, `sas_rt_div()`,
