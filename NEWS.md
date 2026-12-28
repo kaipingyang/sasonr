@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+## sasonr 0.1.3.9002
+
 * Breaking: the internal arithmetic aliases `sas_rt_arith()`, `sas_rt_div()`,
   `sas_rt_pow()` and `sas_rt_neg()` are removed. Translated scripts from
   0.1.0–0.1.2 that still call them must be regenerated or changed to the
