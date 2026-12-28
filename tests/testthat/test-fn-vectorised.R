@@ -12,7 +12,7 @@ test_that("INTNX and INTCK treat infinite arguments as invalid", {
   expect_identical(r$value, c(NA_real_, NA_real_))
   expect_true(length(r$conds) > 0 && data_errors(r))
   w <- tryCatch(sas_fn_intnx("month", Inf, 1), warning = function(w) conditionMessage(w))
-  expect_identical(w, "NOTE: Invalid argument to function INTNX('month',.,1).")
+  expect_identical(w, "Invalid argument to function INTNX('month',.,1).")
 })
 
 test_that("COMPARE fails loud on control characters", {

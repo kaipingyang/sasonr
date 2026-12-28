@@ -657,7 +657,7 @@ op_div <- function(a, b, .at = NULL, .exact = TRUE, .gen_a = FALSE, .gen_b = FAL
   zero <- !is.na(b) & b == 0
   dz <- zero & !is.na(a)
   if (any(dz)) {
-    .fn_sink$error(paste0("NOTE: Division by zero detected", at_text(.at), "."))
+    .fn_sink$event("op.div_zero", at = .at)
     # the place is also listed in the step's "Mathematical operations could
     # not be performed" NOTE
     if (length(.at) >= 2L && !anyNA(.at)) .fn_sink$place("math.failed", at = .at, n = sum(dz))
@@ -680,11 +680,7 @@ op_pow <- function(a, b, .at = NULL, .exact = TRUE, .count = TRUE) {
   # performed at the place of the operator
   bad <- !is.na(a) & !is.na(b) & ((a == 0 & b <= 0) | (a < 0 & b != trunc(b)))
   if (any(bad)) {
-    .fn_sink$error(paste0(
-      "NOTE: Invalid argument(s) to the exponential operator \"**\"",
-      at_text(.at),
-      "."
-    ))
+    .fn_sink$event("op.pow_invalid", at = .at)
     note_math(.at, sum(bad))
   }
   x <- a^b
@@ -1103,13 +1099,10 @@ dif_value <- function(x, lagged, .at = NULL) {
 # (at most 1000 are kept, as by the sink), the place in the step's
 # "Mathematical operations could not be performed" NOTE, and `_ERROR_`.
 note_too_large <- function(.at, n) {
-  note <- paste0(
-    "NOTE: A number has become too large",
-    at_text(.at),
-    ". The number is >1.80E+308 or <-1.80E+308."
-  )
-  for (k in seq_len(min(n, 1000L))) {
-    .fn_sink$error(note)
+  for (k in seq_len(n)) {
+    if (!.fn_sink$event("num.too_large", at = .at)) {
+      break
+    }
   }
   note_math(.at, n)
 }

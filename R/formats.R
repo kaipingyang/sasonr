@@ -3647,9 +3647,11 @@ put_date1 <- function(v, base, w, sep, d) {
 sas_fn_input <- function(s, fmt, qq = "", .at = NULL) {
   r <- input_read(s, fmt, .at)
   if (r$nbad > 0L && qq != "??") {
-    .fn_sink$error(
-      if (qq == "?") NULL else paste0("NOTE: Invalid argument to function INPUT", at_text(.at), ".")
-    )
+    if (qq == "?") {
+      .fn_sink$error()
+    } else {
+      .fn_sink$event("fmt.input_invalid", at = .at)
+    }
     # the call is also listed in the "Mathematical operations could not be performed" NOTE
     # (not for a character informat such as $HEX)
     if (qq == "" && !is.null(.at) && !r$is_char) .fn_sink$place("math.failed", at = .at)
@@ -3932,18 +3934,15 @@ sas_fn_inputc <- function(s, fmt, w = NULL, .at = NULL) {
   out
 }
 
-# The invalid-argument NOTE of INPUTC once per invalid value (rt_error()
-# keeps at most 1000 NOTEs).
+# The invalid-argument NOTE of INPUTC once per invalid value.
 input_notes <- function(nbad) {
   if (nbad < 1L) {
     return(invisible())
   }
-  note <- "NOTE: Invalid argument to function INPUT."
-  .fn_sink$error(note)
-  rt <- .fn_sink$state()
-  k <- min(nbad - 1L, max(0L, 1000L - length(rt$notes)))
-  if (k > 0L) {
-    rt$notes <- c(rt$notes, rep(note, k))
+  for (k in seq_len(nbad)) {
+    if (!.fn_sink$event("fmt.input_invalid")) {
+      break
+    }
   }
   invisible()
 }

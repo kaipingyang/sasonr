@@ -1946,14 +1946,14 @@ sas_fn_symget <- function(symtab, name, .at = NULL) {
       nm <- chr_rtrim(nm0)
       if (!nzchar(nm)) {
         rt$stop_step <- TRUE
-        .fn_sink$error("ERROR: The macro variable name is either all blank or missing.")
+        .fn_sink$event("macro.blank_name")
       }
       if (nchar(nm) > 32) {
         rt$stop_step <- TRUE
-        .fn_sink$error(sprintf(
-          "ERROR: Symbolic variable name %s must be 32 or fewer characters long.",
-          toupper(substr(nm, 1L, 33L))
-        ))
+        .fn_sink$event(
+          "macro.name_too_long",
+          name = toupper(substr(nm, 1L, 33L))
+        )
       }
       v <- if (nchar(nm) > 32 || !grepl("^[A-Za-z_][A-Za-z0-9_]*$", nm)) {
         NULL
@@ -2217,12 +2217,11 @@ sas_fn_prxchange <- function(re, times, x, .at = NULL, session = NULL) {
       # an ERROR per value is written, the result is blank and the step
       # continues (-1E300 and below: invalid argument, see fn_policy)
       if (k > -1e300) {
-        msg <- sprintf(
-          "ERROR: Argument 2 to the routine PRXCHANGE, the maximum number of replacements, must be nonnegative but the value is %s.",
-          trimws(sas_fmt_best(k, 12L))
-        )
+        value <- trimws(sas_fmt_best(k, 12L))
         for (j in seq_along(i)) {
-          .fn_sink$error(msg)
+          if (!.fn_sink$event("fn.prxchange_arg2", value = value)) {
+            break
+          }
         }
       }
       return()
@@ -2875,9 +2874,7 @@ sas_fn_constant <- function(name, p = NULL, .at = NULL) {
         if (is.na(pp) || pp != trunc(pp) || pp < 2 || pp > 8) {
           # an ERROR is written, the result is missing and the step continues (fn_policy counts the place)
           if (!is.na(pp)) {
-            .fn_sink$error(
-              "ERROR: The second argument to the CONSTANT function with first argument of EXACTINT must be between 2 and 8."
-            )
+            .fn_sink$event("fn.constant_exactint_arg2")
           }
           return(NA_real_)
         }
@@ -2923,11 +2920,7 @@ sas_fn_constant <- function(name, p = NULL, .at = NULL) {
         if (nm %in% c("bigrecip", "golden", "logbigrecip", "logsmallrecip", "smallrecip")) {
           abort_unsupported(paste0("CONSTANT('", nm, "')"))
         } else {
-          .fn_sink$error(paste0(
-            "ERROR: The first argument of the CONSTANT function must be one of the following: BIG, BIGRECIP, E, EULER, ",
-            "EXACTINT, GOLDEN, LOGBIG, LOGBIGRECIP, LOGMACEPS, LOGSMALL, LOGSMALLRECIP, MACEPS, PI, SMALL, ",
-            "SMALLRECIP, SQRTBIG, SQRTMACEPS, or SQRTSMALL."
-          ))
+          .fn_sink$event("fn.constant_name")
           NA_real_
         }
       )
@@ -3544,18 +3537,7 @@ dist_fun <- function(kind, dist, x, args) {
   )
   if (isTRUE(f$blank)) {
     # not a SAS distribution: ERROR, missing result (the step continues; fn_policy counts the place)
-    .fn_sink$error(log_wrap(
-      sprintf(
-        paste0(
-          "ERROR: The first argument of the %s function must be a character string with a value of ",
-          "BERNOULLI, BETA, BINOMIAL, CAUCHY, CHISQUARE, EXPONENTIAL, F, GAMMA, GAUSSIAN, GEOMETRIC, ",
-          "GENPOISSON, HYPERGEOMETRIC, IGAUSS, LAPLACE, LOGISTIC, LOGNORMAL, NEGB, NORMAL, PARETO, ",
-          "POISSON, T, TWEEDIE, UNIFORM, WALD, or WEIBULL."
-        ),
-        toupper(kind)
-      ),
-      indent = 7L
-    ))
+    .fn_sink$event("fn.dist_first_arg", fn = toupper(kind))
     return(rep(NaN, length(x)))
   }
   if (kind == "quantile" && d %in% c("t") && any(!is.na(x) & x == 0.5)) {
@@ -4822,14 +4804,12 @@ sas_rt_cvt_c2n <- function(x, name = NULL, .at = NULL) {
   out[ok] <- as.numeric(s[ok])
   bad <- !ok & nzchar(s) & s != "."
   if (any(bad)) {
-    .at <- .fn_sink$place_check(.at)
-    .fn_sink$error(sprintf(
-      "NOTE: Invalid numeric data, %s'%s' , at line %d column %d.",
-      if (is.null(name)) "" else paste0(name, "="),
-      s[which(bad)[1]],
-      vctrs::vec_cast(.at[1] %||% NA, integer()),
-      vctrs::vec_cast(.at[2] %||% NA, integer())
-    ))
+    value <- s[which(bad)[1]]
+    if (is.null(name)) {
+      .fn_sink$event("data.invalid_numeric_value", at = .at, value = value)
+    } else {
+      .fn_sink$event("data.invalid_numeric", at = .at, name = name, value = value)
+    }
   }
   out
 }

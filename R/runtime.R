@@ -1263,23 +1263,15 @@ cat_overflow_log <- function(fname, n_correct, .len, .at) {
   if (k > 5L) {
     return(invisible())
   }
-  rt$notes <- c(
-    rt$notes,
-    paste0(
-      "WARNING: In a call to the ",
-      toupper(fname),
-      " function, the buffer allocated for the result was not long enough to contain ",
-      "the concatenation of all the arguments. The correct result would contain ",
-      n_correct,
-      " characters, but the actual result might either be truncated to ",
-      .len,
-      " character(s) or be completely blank, depending on the calling environment. ",
-      "The following note indicates the left-most argument that caused truncation."
-    ),
-    if (k == 5L) {
-      sprintf("NOTE: Further warning from this call to %s will be suppressed.", toupper(fname))
-    }
+  .fn_sink$event(
+    "cat.truncated",
+    fn = toupper(fname),
+    n_correct = n_correct,
+    len = .len
   )
+  if (k == 5L) {
+    .fn_sink$event("cat.warning_suppressed", fn = toupper(fname))
+  }
   invisible()
 }
 
@@ -1305,20 +1297,11 @@ cat_fit_bytes <- function(out, .len, fname, args, .at, trim) {
     }
     v <- vapply(args, function(a) cat_item(a[min(i, length(a))], trim), "")
     argn <- which(cumsum(nchar(v)) > .len)[1]
-    rt <- .fn_sink$state()
-    rt$notes <- c(
-      rt$notes,
-      paste0(
-        "WARNING: In a call to the ",
-        toupper(fname),
-        " function, the buffer allocated for the result was not long enough to contain ",
-        "the concatenation of all the arguments. The correct result would contain ",
-        nchar(out[i]),
-        " characters, but the actual result might either be truncated to ",
-        .len,
-        " character(s) or be completely blank, depending on the calling environment. ",
-        "The following note indicates the left-most argument that caused truncation."
-      )
+    .fn_sink$event(
+      "cat.truncated",
+      fn = toupper(fname),
+      n_correct = nchar(out[i]),
+      len = .len
     )
     note_invalid_arg(
       fname,
@@ -1576,9 +1559,7 @@ sas_fn_ksubstr <- function(x, pos, len = NULL, .at = NULL) {
   }
   bad_l <- bad_l & !bad_p & !huge_p
   if (any(neg_l & bad_l)) {
-    .fn_sink$error(
-      "ERROR: Argument three to KSUBSTR is invalid. The value must be greater than zero."
-    )
+    .fn_sink$event("fn.ksubstr_arg3")
   }
   if (any(bad_l)) {
     note_invalid_arg("ksubstr", 3L, .at, args, bad_l, numbered = TRUE, math = FALSE)

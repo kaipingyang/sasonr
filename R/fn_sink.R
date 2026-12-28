@@ -3,8 +3,10 @@
 #
 # Functions record the log entries of a data error through the
 # sink `.fn_sink`, never through the engine:
-#   - error(note = NULL): set `_ERROR_` and queue NOTE or ERROR lines (at
-#     most 1000 per step are kept);
+#   - error(note = NULL): set `_ERROR_` only; a message is recorded by event();
+#   - event(id, at = NULL, ...): record a message from the template table
+#     R/fn_messages.R; the event owns the 1000-message limit and the
+#     errors_full() check and returns whether the message was recorded;
 #   - place(id, at, n): count a place of a merged NOTE ("math.failed",
 #     "mv.generated"); `at` is c(line, column);
 #   - place_check(at): the place written in the log (the program column on
@@ -38,6 +40,9 @@ fn_sink_state_new <- function() {
   st <- new.env(parent = emptyenv())
   st$err <- FALSE
   st$notes <- character()
+  st$event_buf <- list()
+  st$event_n <- 0L
+  st$event_cap <- 0L
   st$places <- list()
   st$cat_warn <- list()
   st$stop_step <- FALSE
@@ -47,6 +52,30 @@ fn_sink_state_new <- function() {
 }
 
 fn_sink_default_state <- function() .fn_state$diag %||% fn_sink_state_new()
+
+fn_sink_default_event <- function(id, at = NULL, ...) {
+  rec <- fn_message_record(id, at, list(...))
+  st <- fn_sink_default_state()
+  if (.fn_sink$errors_full() || length(st$notes) + (st$event_n %||% 0L) >= 1000L) {
+    if (isTRUE(rec$info$sets_error)) {
+      st$err <- TRUE
+    }
+    return(invisible(FALSE))
+  }
+  n <- (st$event_n %||% 0L) + 1L
+  cap <- st$event_cap %||% 0L
+  if (n > cap) {
+    cap <- max(16L, cap * 2L)
+    length(st$event_buf) <- cap
+    st$event_cap <- cap
+  }
+  st$event_buf[[n]] <- rec
+  st$event_n <- n
+  if (isTRUE(rec$info$sets_error)) {
+    st$err <- TRUE
+  }
+  invisible(TRUE)
+}
 
 fn_sink_default_place <- function(id, line = NULL, col = NULL, n = 1L, at = c(line, col)) {
   st <- fn_sink_default_state()
@@ -65,11 +94,9 @@ fn_sink_default <- list(
   error = function(note = NULL) {
     st <- fn_sink_default_state()
     st$err <- TRUE
-    if (!is.null(note) && length(st$notes) < 1000L) {
-      st$notes <- c(st$notes, note)
-    }
     invisible()
   },
+  event = fn_sink_default_event,
   place = fn_sink_default_place,
   place_check = function(at) at,
   mv_count = function(.at, ..., .exact = TRUE) {
@@ -153,11 +180,6 @@ note_invalid_rows <- function(fname, argn, .at, cols) {
   if (!k) {
     return(invisible())
   }
-  if (.fn_sink$errors_full()) {
-    # the NOTEs would be discarded (note_invalid_arg())
-    .fn_sink$place("math.failed", at = .at, n = k)
-    return(.fn_sink$error())
-  }
   vals <- lapply(cols, function(v) {
     # each distinct value written once
     if (is.character(v)) {
@@ -166,19 +188,24 @@ note_invalid_rows <- function(fname, argn, .at, cols) {
       .fn_sink$map_unique(v, function(u) trimws(sas_fmt_best(u, 12L)))
     }
   })
-  at <- at_text(.at)
   call <- paste0(toupper(fname), "(", do.call(paste, c(vals, sep = ",")), ")")
   .fn_sink$place("math.failed", at = .at, n = k)
-  room <- max(0L, 1000L - length(.fn_sink$state()$notes))
-  if (room == 0L) {
-    return(.fn_sink$error())
+  for (s in seq_len(k)) {
+    ok <- if (argn[s] == 0L) {
+      .fn_sink$event("fn.invalid_arg", at = .at, call = call[s])
+    } else {
+      .fn_sink$event(
+        "fn.invalid_argn",
+        at = .at,
+        argn = as.integer(argn[s]),
+        call = call[s]
+      )
+    }
+    if (!ok) {
+      break
+    }
   }
-  s <- seq_len(min(k, room))
-  .fn_sink$error(ifelse(
-    argn[s] == 0L,
-    sprintf("NOTE: Invalid argument to function %s%s.", call[s], at),
-    sprintf("NOTE: Argument %d to function %s%s is invalid.", argn[s], call[s], at)
-  ))
+  invisible()
 }
 
 # `args`/`bad`: the argument values and the failing elements; the NOTE shows
@@ -193,14 +220,6 @@ note_invalid_arg <- function(
   math = TRUE,
   trim = TRUE
 ) {
-  if (.fn_sink$errors_full()) {
-    # the ERRORS= limit was reached: the NOTE would be discarded
-    # (sas_rt_err_sync()), so only the place is counted and the error flagged
-    if (math && (numbered || !is.null(args))) {
-      .fn_sink$place("math.failed", at = .at, n = sum(bad %||% TRUE))
-    }
-    return(.fn_sink$error())
-  }
   if (numbered) {
     # "NOTE: Argument 2 to function SCAN('a b c',0) at line 3 column 7 is invalid."
     i <- if (is.null(bad)) 1L else which(bad)[1]
@@ -215,15 +234,13 @@ note_invalid_arg <- function(
     if (math) {
       .fn_sink$place("math.failed", at = .at, n = sum(bad %||% TRUE))
     }
-    return(.fn_sink$error(sprintf(
-      "NOTE: Argument %d to function %s(%s)%s is invalid.",
-      argn,
-      toupper(fname),
-      paste(vals, collapse = ","),
-      at_text(.at)
-    )))
+    return(.fn_sink$event(
+      "fn.invalid_argn",
+      at = .at,
+      argn = as.integer(argn),
+      call = paste0(toupper(fname), "(", paste(vals, collapse = ","), ")")
+    ))
   }
-  what <- if (is.null(argn)) "argument" else paste(arg_ord[argn], "argument")
   call <- toupper(fname)
   if (!is.null(args)) {
     i <- if (is.null(bad)) 1L else which(bad)[1]
@@ -246,7 +263,11 @@ note_invalid_arg <- function(
     # could not be performed (summary NOTE at the end of the step)
     if (math) .fn_sink$place("math.failed", at = .at, n = sum(bad %||% TRUE))
   }
-  .fn_sink$error(sprintf("NOTE: Invalid %s to function %s%s.", what, call, at_text(.at)))
+  if (is.null(argn)) {
+    .fn_sink$event("fn.invalid_arg", at = .at, call = call)
+  } else {
+    .fn_sink$event("fn.invalid_what", at = .at, argn = as.integer(argn), call = call)
+  }
 }
 
 # Overflow and similar: counted per place, reported at the end of the step.

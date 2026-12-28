@@ -239,7 +239,7 @@ test_that("a sas_fn_* call in an argument is checked as a call of its own", {
     }
   )
   expect_true(is.na(v))
-  expect_identical(w, "NOTE: Invalid argument to function LOG(-1).")
+  expect_identical(w, "Invalid argument to function LOG(-1).")
   # a hand-written step: the NOTE of the inner call in the log, once
   s <- sas_session()
   sas_data_step(

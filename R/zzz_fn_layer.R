@@ -395,15 +395,20 @@ fn_layer_fmt_parse <- function(text) {
 
 # The data errors a direct call recorded, as warnings of class sasonr_data_error.
 fn_layer_data_errors <- function(rt, name) {
-  msgs <- rt$notes
+  msgs <- rt$notes %||% character()
+  n_events <- rt$event_n %||% 0L
+  if (n_events > 0L) {
+    events <- rt$event_buf
+    msgs <- c(
+      msgs,
+      vapply(seq_len(n_events), function(k) fn_message_body(events[[k]]), "")
+    )
+  }
   if (!length(msgs) && !isTRUE(rt$err) && !length(.fn_sink$places(rt, "math.failed"))) {
     return(invisible())
   }
   if (!length(msgs) && length(.fn_sink$places(rt, "math.failed"))) {
-    msgs <- c(
-      msgs,
-      "NOTE: Mathematical operations could not be performed. The result of the operation has been set to a missing value."
-    )
+    msgs <- fn_message_body(fn_message_record("math.failed.summary"))
   }
   if (!length(msgs) && isTRUE(rt$err)) {
     msgs <- sprintf("_ERROR_ is set to 1 by this call of %s.", toupper(name))

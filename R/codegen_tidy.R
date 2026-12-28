@@ -1354,7 +1354,14 @@ gen_call <- function(e, cx) {
       )
     ))
   }
-  at <- if (cx$mode == "row" && e$name %in% err_fns && !is.null(e$col)) cg_at(e$line, e$col)
+  # cvt_c2n is an internal conversion: its place is known in every mode (a
+  # vectorised run must not emit the message without one, even when the run's
+  # notes are discarded before the row-by-row rerun).
+  at <- if (
+    e$name %in% err_fns && !is.null(e$col) && (cx$mode == "row" || identical(e$name, "cvt_c2n"))
+  ) {
+    cg_at(e$line, e$col)
+  }
   if (!is.null(e$prx_site) && !is.null(e$col)) {
     # PRXPARSE of a constant pattern: its call site (sas_fn_prxparse()), in
     # every mode (an unrolled loop repeats the call of one site)

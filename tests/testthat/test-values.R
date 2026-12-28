@@ -104,7 +104,7 @@ test_that("arithmetic: missing operands, special missing values, overflow and di
   # division by 0: a missing value and a data error
   w <- expect_warning(r <- sas_div(c(1, 0, NA), 0), class = "sasonr_data_error")
   expect_identical(r, c(NA_real_, NA_real_, NA_real_))
-  expect_identical(conditionMessage(w), "NOTE: Division by zero detected.")
+  expect_identical(conditionMessage(w), "Division by zero detected.")
   expect_no_warning(sas_div(NA, 0))
   # overflow
   w <- expect_warning(r <- sas_mul(1e200, c(1e200, 1)), class = "sasonr_data_error")

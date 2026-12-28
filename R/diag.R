@@ -61,6 +61,7 @@ rt_reset <- function(rt = rt_diag()) {
 fn_sink_engine <- function() {
   list(
     error = rt_error,
+    event = fn_sink_event_engine,
     place = log_place,
     place_check = log_place_check,
     mv_count = sas_mv_count,
@@ -100,13 +101,36 @@ fn_sink_engine <- function() {
 }
 
 # Flag a data error; `note` (if any) is queued for the log.
-rt_error <- function(note = NULL) {
+rt_error <- function(note = NULL, set_error = TRUE) {
   rt <- rt_diag()
-  rt$err <- TRUE
+  if (set_error) {
+    rt$err <- TRUE
+  }
   if (!is.null(note) && length(rt$notes) < 1000L) {
     rt$notes <- c(rt$notes, note)
   }
   invisible()
+}
+
+# Record one structured function-layer event in the engine's log buffer.  The
+# event owns the limit and the `_ERROR_` decision; the log text is the table
+# body with its severity prefix, wrapped when the table asks for it.
+fn_sink_event_engine <- function(id, at = NULL, ...) {
+  rec <- fn_message_record(id, at, list(...))
+  rt <- rt_diag()
+  sets_error <- isTRUE(rec$info$sets_error)
+  if (sets_error) {
+    rt$err <- TRUE
+  }
+  if (.fn_sink$errors_full() || length(rt$notes) >= 1000L) {
+    return(invisible(FALSE))
+  }
+  line <- paste0(rec$info$severity, ": ", fn_message_body(rec))
+  if (!is.na(rec$info$wrap_indent)) {
+    line <- log_wrap(line, indent = rec$info$wrap_indent)
+  }
+  rt_error(line, set_error = FALSE)
+  invisible(TRUE)
 }
 
 #' Value of a WHERE condition

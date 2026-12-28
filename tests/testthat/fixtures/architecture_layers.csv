@@ -50,6 +50,7 @@ operators.R,values
 layout.R,values
 fn_policy.R,fn
 fn_sink.R,fn
+fn_messages.R,fn
 fn_provider.R,fn
 fn_table.R,fn
 lex.R,lex
