@@ -1,4 +1,4 @@
-# sasonr (development version)
+# sasonr 0.1.3
 
 ### Translated DATA steps
 
@@ -106,8 +106,6 @@
   CALL routines on whole columns: tibbles whose columns are the arguments
   (sorted per row, or set to missing), for use inside `dplyr::mutate()`.
   `sas_rt_sort_values()` (internal) is removed.
-
-# sasonr 0.1.2.9000
 
 * Breaking: `sas_options()` and `sas_title()` take R arguments instead of
   SAS text, and the new verbs `sas_footnote()` and `sas_libname()` join
