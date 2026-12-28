@@ -1,5 +1,14 @@
 # sasonr (development version)
 
+* With `options(sasonr.strict = FALSE)`, a function that sasonr does not
+  support in a WHERE expression now stops with an error instead of running;
+  the default strict mode already did.
+* The function and format registry is updated: more functions and formats
+  are marked as supported for part of their argument domain, and under
+  strict mode the arguments outside that domain stop with an error.
+  MEDIAN, PCTL, LARGEST and COUNT are no longer accepted in a WHERE
+  expression.
+
 ## sasonr 0.1.3.9000
 
 * DATA steps that read with WHERE= / FIRSTOBS= / OBS= data set options or
