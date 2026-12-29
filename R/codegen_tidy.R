@@ -948,10 +948,12 @@ case_call <- function(conds, vals, default = NULL, select = FALSE, sel = NULL, a
   tail <- if (!is.null(default)) {
     stats::setNames(list(default), if (select) ".otherwise" else ".else")
   }
-  args <- c(if (!is.null(sel)) list(.x = sel), arms, tail)
-  if (select && !is.null(at)) {
-    args <- append(args, at)
-  }
+  args <- c(
+    if (!is.null(sel)) list(.x = sel),
+    arms,
+    tail,
+    if (isTRUE(select)) at
+  )
   cg_call(
     if (select) "sas_select" else "sas_if_else",
     args

@@ -1692,10 +1692,10 @@ substr_impl <- function(x, pos, len, .at, fname) {
     p <- pos[ok]
     f <- fill[ok]
     rep_txt <- substr(value[ok], 1L, f)
-    rep_txt <- paste(rep_txt, strrep(" ", pmax(f - nchar(rep_txt), 0L)), sep = "")
+    padded <- paste(rep_txt, strrep(" ", pmax(f - nchar(rep_txt), 0L)), sep = "")
     out[ok] <- paste0(
       substr(x[ok], 1L, p - 1L),
-      rep_txt,
+      padded,
       substr(x[ok], p + f, n[ok])
     )
   }
