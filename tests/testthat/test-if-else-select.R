@@ -242,7 +242,7 @@ data b; set a; select (x); when (1) y = 1; when (2) y = 2; end; run;"
   expect_false(grepl("sas_select(", ies_script(r), fixed = TRUE))
 })
 
-test_that("SELECT without OTHERWISE writes the SAS ERROR with the SELECT place", {
+test_that("SELECT without OTHERWISE writes the ERROR at the END statement", {
   code <- paste(
     "data have; input x; datalines;",
     "1",

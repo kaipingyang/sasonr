@@ -26,7 +26,6 @@
       # ---- DATA B (SAS line 6) -- level L2
       # L2: BY-group processing (FIRST./LAST.); sum statement (RETAIN + accumulate); unconditional LAG/DIF
       .df <- sas_rt_ds(work, "a") |>
-        sas_rt_check_sorted("g", FALSE) |>
         dplyr::mutate(
           first.g = sas_first(g),
           t = sas_cumsum(v, init = 0, .by = first.g, .at = c(6L, 45L)),

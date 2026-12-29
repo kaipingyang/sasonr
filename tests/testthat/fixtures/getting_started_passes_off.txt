@@ -48,7 +48,6 @@ work$lab <- dplyr::select(.df, usubjid, visit, aval)
 # ---- DATA CHG (SAS line 12) -- level L2
 # L2: BY-group processing (FIRST./LAST.); retained value carried forward (baseline / LOCF)
 .df <- sas_rt_ds(work, "lab") |>
-  sas_rt_check_sorted("usubjid", FALSE) |>
   dplyr::mutate(
     first.usubjid = sas_first(usubjid),
     last.usubjid = sas_last(usubjid),
@@ -63,5 +62,5 @@ work$lab <- dplyr::select(.df, usubjid, visit, aval)
   )
 work$chg <- .df |> dplyr::select(usubjid, visit, aval, base, chg)
 ## exprs
-.df <- dplyr::mutate(sas_rt_check_sorted(sas_rt_ds(work, "lab"), "usubjid", FALSE), first.usubjid = sas_first(usubjid), last.usubjid = sas_last(usubjid), .cv_base_1 = aval, .cs_base_1 = sas_true(first.usubjid), base = sas_retain(list(.cv_base_1), .when = list(.cs_base_1), .init = NA_real_), chg = sas_sub(aval, base, .at = c(17L, 14L)))
+.df <- dplyr::mutate(sas_rt_ds(work, "lab"), first.usubjid = sas_first(usubjid), last.usubjid = sas_last(usubjid), .cv_base_1 = aval, .cs_base_1 = sas_true(first.usubjid), base = sas_retain(list(.cv_base_1), .when = list(.cs_base_1), .init = NA_real_), chg = sas_sub(aval, base, .at = c(17L, 14L)))
 work$chg <- dplyr::select(.df, usubjid, visit, aval, base, chg)

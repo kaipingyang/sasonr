@@ -9,7 +9,8 @@ test_that("the feature registries give every feature a known status", {
   expect_true(all(fm$status %in% all_st))
   # every exported sas_fn_* function except the runtime of language constructs has a registry entry
   ns <- getNamespaceExports("sasonr")
-  f <- sub("^sas_fn_", "", grep("^sas_fn_", ns, value = TRUE))
+  # replacement forms (`sas_fn_substr<-`) share the registry row of their function
+  f <- sub("^sas_fn_", "", grep("^sas_fn_[a-z0-9_]+$", ns, value = TRUE))
   # LAG and DIF are registered for their whole-vector form (sas_fn_lag/sas_fn_dif);
   # the per-call queues of a DATA step are checked by the analyzer
   f <- setdiff(f, c(sasonr:::construct_fns, "monotonic"))
