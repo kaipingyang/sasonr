@@ -3,14 +3,14 @@ template:
   bootstrap: 5
 navbar:
   structure:
-    left: [getstarted, guides, families, procs, ide, reference, developers, news]
+    left: [getstarted, guides, procs, reference, more, news]
     right: [search, github]
   components:
     getstarted:
       text: Get started
       href: articles/getting-started.html
     guides:
-      text: SAS language guides
+      text: Guides
       menu:
       - text: DATA step
         href: articles/guide-datastep.html
@@ -18,9 +18,8 @@ navbar:
         href: articles/guide-sql.html
       - text: Functions, formats and rounding
         href: articles/guide-functions.html
-    families:
-      text: Function families
-      menu:
+      - text: ---
+      - text: Function families
       - text: "Overview: how the functions are organised"
         href: articles/family-overview.html
       - text: Running, translating and sessions
@@ -64,12 +63,13 @@ navbar:
         href: articles/guide-proc-contents.html
       - text: "PROC DATASETS, APPEND, DELETE"
         href: articles/guide-proc-datasets.html
-    ide:
-      text: IDE integration
-      href: articles/ide-integration.html
-    developers:
-      text: Developers
+    more:
+      text: More
       menu:
+      - text: IDE integration
+        href: articles/ide-integration.html
+      - text: ---
+      - text: Developers
       - text: Architecture
         href: articles/architecture.html
       - text: Base R and the tidyverse
@@ -160,6 +160,10 @@ reference:
   - sas_retain
   - sas_fn_lag
   - sas_cumsum
+- subtitle: Arrays and DO loops
+  contents:
+  - sas_array
+  - sas_do_seq
 - title: SAS functions, formats and informats
   desc: One R function per SAS function; each page gives the SAS syntax and the differences from base R.
 - subtitle: Character
