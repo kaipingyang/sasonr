@@ -46,7 +46,8 @@ test_that("no invalid-argument NOTE text is built after the ERRORS= limit", {
     at_text = function(.at) {
       calls <<- calls + 1L
       real_at_text(.at)
-    }
+    },
+    .package = "sasonr.functions"
   )
   r <- sas_run(
     "data a;

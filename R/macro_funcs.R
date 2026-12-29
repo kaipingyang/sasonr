@@ -608,7 +608,7 @@ mac_sysfunc <- function(text, line = NULL, ses = NULL) {
   } else {
     get(
       paste0("sas_fn_", fname),
-      envir = asNamespace("sasonr")
+      envir = asNamespace("sasonr.functions")
     )
   }
   res <- switch(

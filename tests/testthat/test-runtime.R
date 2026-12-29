@@ -24,7 +24,10 @@ test_that("SAS functions ignore missing values", {
 })
 
 test_that("MOD of one pair of integers takes the scalar path", {
-  local_mocked_bindings(stats_fma = function(...) stop("vector path"))
+  local_mocked_bindings(
+    stats_fma = function(...) stop("vector path"),
+    .package = "sasonr.functions"
+  )
   expect_identical(sas_fn_mod(10, 3), 1)
   expect_identical(sas_fn_mod(-10, 3), -1)
   expect_identical(sas_fn_mod(10, -3), 1)

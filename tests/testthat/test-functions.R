@@ -16,7 +16,7 @@ test_that("$HEXw. and HEX16. write the bytes of the value", {
   expect_equal(d2$r, "616")
   expect_equal(d2$l, 3)
   expect_equal(d$n, "3FF0000000000000")
-  expect_equal(sasonr:::fmt_hex_num(-0, 16L), "8000000000000000")
+  expect_equal(sasonr.functions:::fmt_hex_num(-0, 16L), "8000000000000000")
   expect_error(sas_run("data d; x = 1; n = put(x, hex8.); run;"), class = "sasonr_unsupported")
   # an unknown character format applied at run time fails loud instead of passing the value through
   expect_error(sas_run("data d; r = putc('a', '$nosuch8.'); run;"), class = "sasonr_unsupported")
@@ -61,12 +61,15 @@ test_that("ROUND: invalid unit, special missing, large magnitudes, fuzz", {
   )
   expect_true(is.na(d$a))
   expect_equal(d$e, 1)
-  expect_identical(sasonr:::sas_miss_code(d$b), sasonr:::sas_miss_code(NA_real_))
+  expect_identical(
+    sasonr.functions:::sas_miss_code(d$b),
+    sasonr.functions:::sas_miss_code(NA_real_)
+  )
   expect_identical(d$c, 1e15 + 1)
   expect_identical(d$f, 2^53)
   expect_identical(d$g, 123.456)
-  expect_equal(sasonr:::sas_fn_round(c(0.285, 8.675, 1.005), 0.01), c(0.29, 8.68, 1.01))
-  expect_identical(sasonr:::sas_fn_round(1e300, 1e-300), 1e300)
+  expect_equal(sasonr.functions:::sas_fn_round(c(0.285, 8.675, 1.005), 0.01), c(0.29, 8.68, 1.01))
+  expect_identical(sasonr.functions:::sas_fn_round(1e300, 1e-300), 1e300)
 })
 
 test_that("CATX: numeric items, missing items kept, buffer overflow", {
@@ -114,7 +117,7 @@ test_that("PUT: w. overflow, BEST32. of tiny values, $QUOTE. width, $w./w. on th
   expect_equal(d$n, "  123")
   expect_equal(d$s, "abc")
   expect_equal(
-    sasonr:::sas_format(
+    sasonr.functions:::sas_format(
       strrep("x", 10),
       list(name = "quote", w = 6L, d = NA_integer_, char = TRUE)
     ),

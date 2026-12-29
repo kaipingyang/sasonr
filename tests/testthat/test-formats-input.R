@@ -373,7 +373,7 @@ data a; c = put(1, fb.); l = length(c); run;"
 })
 
 test_that("Dw.p rounds to the decimals of the value's magnitude, right-aligned", {
-  d <- function(v, w, p = NA_integer_) sasonr:::fmt_d(v, w, p)
+  d <- function(v, w, p = NA_integer_) sasonr.functions:::fmt_d(v, w, p)
   expect_identical(d(0.52705, 8), "  0.5271")
   expect_identical(d(50, 8), " 50.0000")
   expect_identical(d(123.456, 8), "   123.5")
@@ -389,7 +389,7 @@ test_that("Dw.p rounds to the decimals of the value's magnitude, right-aligned",
 })
 
 test_that("Dw.p over a column shares the fewest decimals of its values", {
-  col <- function(v, w, p) trimws(sasonr:::fmt_d_column(v, w, p))
+  col <- function(v, w, p) trimws(sasonr.functions:::fmt_d_column(v, w, p))
   expect_identical(col(c(31115.1348, 501.375, NA), 8, 6L), c("31115.13", "501.38", "."))
   expect_identical(col(c(1.075, 0, NA), 8, 6L), c("1.075000", "0.000000", "."))
   expect_identical(col(c(0, 0), 8, 6L), c("0", "0"))

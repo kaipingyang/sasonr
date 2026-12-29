@@ -3,6 +3,7 @@
 # (identical() on the bits).
 
 fp_ns <- asNamespace("sasonr")
+fp_fn_ns <- asNamespace("sasonr.functions")
 
 # Run `f` on `args` with a fresh run-time state, inside a step (a session is
 # bound) or outside: the value (or the error), the warnings and messages, the
@@ -36,7 +37,7 @@ fp_run <- function(f, args, in_step = TRUE) {
     value = val,
     conditions = conds,
     rt = if (!is.null(act$rt)) as.list(act$rt, all.names = TRUE, sorted = TRUE),
-    flag = fp_ns$.fn_state$fn_layer
+    flag = fp_fn_ns$.fn_state$fn_layer
   )
 }
 fp_session <- fp_ns$SasSession$new()
@@ -70,7 +71,7 @@ test_that("a wrapper call inside a step gives the results of the general wrapper
   set.seed(20261207)
   # the wrapper without its fast path: the general call of fn_layer_call()
   general <- function(name) {
-    w <- fp_ns[[paste0("sas_fn_", name)]]
+    w <- fp_fn_ns[[paste0("sas_fn_", name)]]
     g <- function() NULL
     formals(g) <- formals(w)
     # the last statement of the body (fn_layer_wrap())
@@ -96,7 +97,7 @@ test_that("a wrapper call inside a step gives the results of the general wrapper
   )
   for (cl in calls) {
     for (in_step in c(TRUE, FALSE)) {
-      w <- fp_ns[[paste0("sas_fn_", cl[[1]])]]
+      w <- fp_fn_ns[[paste0("sas_fn_", cl[[1]])]]
       fp_same(w, general(cl[[1]]), cl[[2]], cl[[1]], in_step)
     }
   }

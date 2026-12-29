@@ -150,7 +150,7 @@ test_that("missing values stay as they are and do not count", {
   )
   o <- rk_out("proc rank data=have out=o; var x; ranks r; run;", prog, "o")
   expect_identical(o$r[c(1, 3, 5, 7, 9)], c(4, 1.5, 3, 1.5, 5))
-  expect_identical(sasonr:::sas_miss_code(o$r)[c(2, 4, 6, 8)], c(1L, 2L, 0L, 27L))
+  expect_identical(sasonr.functions:::sas_miss_code(o$r)[c(2, 4, 6, 8)], c(1L, 2L, 0L, 27L))
   g <- rk_out("proc rank data=have out=o groups=3; var x; ranks g; run;", prog, "o")$g
   expect_identical(g[c(1, 3, 5, 7, 9)], c(2, 0, 1, 0, 2))
   d <- rk_out("proc rank data=have out=o descending ties=dense; var x; ranks d; run;", prog, "o")$d
@@ -360,6 +360,9 @@ test_that("NORMAL= fails loud under strict mode: PROBIT has no precision level",
   # (PROBIT is approximate without a level: some values are worse than E3)
   local_mocked_bindings(
     precision_level = function() "E2",
+    .package = "sasonr.functions"
+  )
+  local_mocked_bindings(
     proc_stat_status = function(proc, stat, condition = "default") "approximate",
     proc_stat_precision = function(proc, stat, condition = "default") "E2"
   )

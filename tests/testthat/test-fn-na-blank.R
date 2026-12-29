@@ -165,7 +165,7 @@ na_blank_calls <- list(
 # The result of sas_fn_<fn>() with argument `k` of `args` replaced by `v`: the
 # value (or the class of the error) and the NOTEs of its data errors.
 na_blank_run <- function(fn, args, k, v) {
-  f <- getExportedValue("sasonr", paste0("sas_fn_", fn))
+  f <- getExportedValue("sasonr.functions", paste0("sas_fn_", fn))
   args[[k]] <- v
   notes <- character()
   val <- tryCatch(
@@ -292,7 +292,7 @@ na_blank_value_calls <- list(
 
 test_that("the value layer reads a character NA as the blank value", {
   for (cl in na_blank_value_calls) {
-    f <- getExportedValue("sasonr", cl[[1]])
+    f <- getExportedValue("sasonr.functions", cl[[1]])
     k <- cl[[3]]
     with_na <- cl[[2]]
     with_na[[k]][length(with_na[[k]])] <- NA_character_
@@ -306,8 +306,8 @@ test_that("a logical NA is read by the type of its argument", {
   withr::local_options(sasonr.strict = FALSE)
   for (cl in na_blank_calls) {
     info <- sprintf("%s argument %d", cl[[1]], cl[[3]])
-    ty <- sasonr:::fn_layer_arg_types[[cl[[1]]]] %||%
-      sasonr:::registry_arg_types(cl[[1]], length(cl[[2]]))
+    ty <- sasonr.functions:::fn_layer_arg_types[[cl[[1]]]] %||%
+      sasonr.functions:::registry_arg_types(cl[[1]], length(cl[[2]]))
     ty <- ty[min(cl[[3]], length(ty))]
     got <- na_blank_run(cl[[1]], cl[[2]], cl[[3]], NA)
     if (identical(ty, "char")) {

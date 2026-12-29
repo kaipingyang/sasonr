@@ -40,10 +40,13 @@ test_that("the distinct values are matched against the entries in one call", {
   invisible(sas_run(ufd_prog(1L), session = s))
   n <- integer()
   orig <- user_fmt_match
-  local_mocked_bindings(user_fmt_match = function(x, ...) {
-    n <<- c(n, length(x))
-    orig(x, ...)
-  })
+  local_mocked_bindings(
+    user_fmt_match = function(x, ...) {
+      n[length(n) + 1L] <<- length(x)
+      orig(x, ...)
+    },
+    .package = "sasonr.functions"
+  )
   with_fmt_catalog(sas_settings(s)$formats, {
     invisible(sas_format(rep(c(1, 20, 70, NA), 5000L), list(name = "agegrp", char = FALSE)))
     expect_identical(n, 4L)

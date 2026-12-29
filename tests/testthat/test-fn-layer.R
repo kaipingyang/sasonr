@@ -4,7 +4,7 @@
 # and data errors as warnings of class sasonr_data_error.
 
 fn_layer_exports <- function() {
-  fn <- grep("^sas_fn_", getNamespaceExports("sasonr"), value = TRUE)
+  fn <- grep("^sas_fn_", getNamespaceExports("sasonr.functions"), value = TRUE)
   # a replacement function (`sas_fn_substr<-`) is the left-hand SUBSTR
   # assignment, not a SAS function call
   fn[!endsWith(fn, "<-")]
@@ -14,18 +14,18 @@ test_that("every exported SAS function goes through the direct-call gate", {
   # the parts of every body, compared once over all exports
   fns <- fn_layer_exports()
   parts <- lapply(stats::setNames(fns, fns), function(fn) {
-    f <- getExportedValue("sasonr", fn)
+    f <- getExportedValue("sasonr.functions", fn)
     b <- body(f)
     k <- length(b)
     # a pure function first tries its distinct rows (fn_dedupe.R)
-    pure <- sub("^sas_fn_", "", fn) %in% sasonr:::fn_dd_pure
+    pure <- sub("^sas_fn_", "", fn) %in% sasonr.functions:::fn_dd_pure
     list(
       dedupe = if (pure) as.character(b[[2]][[3]][[2]][[3]][[1]]) else "fn_dd_wrapper",
       fast = as.character(b[[k - 1L]][[2]][[1]]),
       call = as.character(b[[k]][[1]]),
       formals_same = identical(
         formals(f),
-        formals(sasonr:::fn_layer_impl[[sub("^sas_fn_", "", fn)]])
+        formals(sasonr.functions:::fn_layer_impl[[sub("^sas_fn_", "", fn)]])
       )
     )
   })
@@ -41,12 +41,19 @@ test_that("every exported SAS function goes through the direct-call gate", {
 test_that("approximate and unsupported functions fail loud in strict mode and run otherwise", {
   reg <- sas_feature_registry("functions")
   for (fn in fn_layer_exports()) {
-    st <- sasonr:::feature_status("function", sub("^sas_fn_", "", fn))
-    if (!sasonr:::feature_gated(st) || sub("^sas_fn_", "", fn) %in% sasonr:::fn_layer_queue_fns) {
+    st <- sasonr.functions:::feature_status("function", sub("^sas_fn_", "", fn))
+    if (
+      !sasonr.functions:::feature_gated(st) ||
+        sub("^sas_fn_", "", fn) %in% sasonr.functions:::fn_layer_queue_fns
+    ) {
       next
     }
     # the gate comes before the arguments are used
-    expect_error(getExportedValue("sasonr", fn)(), class = "sasonr_strict_error", info = fn)
+    expect_error(
+      getExportedValue("sasonr.functions", fn)(),
+      class = "sasonr_strict_error",
+      info = fn
+    )
   }
   expect_error(sas_fn_probt(1.5, 10), class = "sasonr_strict_error")
   expect_error(sas_fn_exp(1), class = "sasonr_strict_error")
@@ -165,7 +172,7 @@ test_that("arguments outside the exact domain go through the strict gate in dire
   }
   # strict mode fails loud; with sasonr.strict = FALSE the call runs and warns
   for (nm in names(dom_points)) {
-    f <- getExportedValue("sasonr", paste0("sas_fn_", nm))
+    f <- getExportedValue("sasonr.functions", paste0("sas_fn_", nm))
     expect_error(
       withr::with_options(list(sasonr.strict = TRUE), do.call(f, dom_points[[nm]])),
       class = "sasonr_strict_error",
@@ -287,24 +294,30 @@ test_that("%SYSFUNC and PROC SQL calls write their NOTE once", {
 
 test_that("a function that calls another is checked once", {
   n <- 0L
-  check <- sasonr:::fn_layer_check
-  local_mocked_bindings(fn_layer_check = function(...) {
-    n <<- n + 1L
-    check(...)
-  })
+  check <- sasonr.functions:::fn_layer_check
+  local_mocked_bindings(
+    fn_layer_check = function(...) {
+      n <<- n + 1L
+      check(...)
+    },
+    .package = "sasonr.functions"
+  )
   expect_identical(sas_fn_putc("ab", "$5."), "ab   ")
   expect_identical(n, 1L)
 })
 
 test_that("the cached registry decisions can be reset", {
-  sasonr:::fn_layer_reset()
+  sasonr.functions:::fn_layer_reset()
   expect_identical(sas_fn_round(2.5), 3)
-  local_mocked_bindings(feature_status = function(kind, name) "approximate")
+  local_mocked_bindings(
+    feature_status = function(kind, name) "approximate",
+    .package = "sasonr.functions"
+  )
   # remembered as passing
   expect_identical(sas_fn_round(2.5), 3)
-  sasonr:::fn_layer_reset()
+  sasonr.functions:::fn_layer_reset()
   expect_error(sas_fn_round(2.5), class = "sasonr_strict_error")
-  sasonr:::fn_layer_reset()
+  sasonr.functions:::fn_layer_reset()
 })
 
 test_that("calls of a hand-written step pass the checker; messages go to the log", {
@@ -340,7 +353,7 @@ test_that("calls of a hand-written step pass the checker; messages go to the log
 })
 
 test_that("a direct call passes the arguments as written to the implementation", {
-  impl <- function(nm) sasonr:::fn_layer_impl[[nm]]
+  impl <- function(nm) sasonr.functions:::fn_layer_impl[[nm]]
   # an empty positional argument and the same argument by name
   expect_identical(sas_fn_collate(48, , 10), "0123456789")
   expect_identical(sas_fn_collate(48, len = 10), "0123456789")

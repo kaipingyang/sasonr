@@ -128,7 +128,7 @@ test_that("Ew.: positive values use the sign column for a decimal in E7.", {
 })
 
 test_that("the exact decimal expansion is platform independent (UCRT printf is not exact beyond 17 digits)", {
-  sig <- sasonr:::exact_significant_digits
+  sig <- sasonr.functions:::exact_significant_digits
   expect_identical(sig(123456789012345)$digits, "123456789012345")
   expect_identical(sig(123456789012345)$ex, 14L)
   expect_identical(sig(2^-21)$digits, "476837158203125")

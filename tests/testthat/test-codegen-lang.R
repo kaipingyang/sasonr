@@ -100,7 +100,7 @@ test_that("running the displayed code gives the same WORK as sas_run()", {
     for (ds in names(r$work)) {
       got <- dplyr::mutate(
         env$work[[ds]],
-        dplyr::across(dplyr::where(is.character), sasonr:::chr_rtrim)
+        dplyr::across(dplyr::where(is.character), sasonr.functions:::chr_rtrim)
       )
       expect_identical(as.data.frame(got), as.data.frame(r$work[[ds]]), info = paste(nm, ds))
     }

@@ -12,6 +12,6 @@ A data frame.
 \description{
 One row per procedure and statistic (and condition, such as a WEIGHT
 statement) with its status (\code{supported}, \code{partial}, \code{approximate},
-\code{unsupported}; see \link{sasonr_strict}).
+\code{unsupported}; see \link[sasonr.functions:sasonr_strict]{sasonr_strict}).
 }
 \keyword{internal}

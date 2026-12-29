@@ -3,15 +3,18 @@
 # layer.
 
 test_that("every public value function passes the checker of the function layer", {
-  for (fn in sasonr:::fn_layer_values) {
-    f <- getExportedValue("sasonr", fn)
+  for (fn in sasonr.functions:::fn_layer_values) {
+    f <- getExportedValue("sasonr.functions", fn)
     b <- body(f)
     expect_identical(as.character(b[[2]][[3]][[2]][[2]][[1]]), "fn_layer_value_call", info = fn)
-    expect_identical(formals(f), formals(sasonr:::fn_layer_value_impl[[fn]]), info = fn)
+    expect_identical(formals(f), formals(sasonr.functions:::fn_layer_value_impl[[fn]]), info = fn)
   }
   # LAG and DIF are functions of the function layer without a registry entry
   for (fn in c("sas_fn_lag", "sas_fn_dif")) {
-    expect_identical(as.character(body(getExportedValue("sasonr", fn))[[3]][[1]]), "fn_layer_call")
+    expect_identical(
+      as.character(body(getExportedValue("sasonr.functions", fn))[[3]][[1]]),
+      "fn_layer_call"
+    )
   }
   withr::local_options(sasonr.strict = TRUE)
   expect_identical(sas_fn_lag(1:2 + 0), c(NA, 1))
@@ -103,11 +106,11 @@ test_that("arithmetic: missing operands, special missing values, overflow and di
   expect_identical(sas_add(c(1, NA), 2), c(3, NA))
   # a special missing operand gives the ordinary missing value
   r <- sas_mul(a, 2)
-  expect_identical(sasonr:::sas_miss_code(r), 1L)
-  expect_identical(sasonr:::sas_miss_code(sas_sub(1, a)), 1L)
-  expect_identical(sasonr:::sas_miss_code(sas_div(a, 2)), 1L)
-  expect_identical(sasonr:::sas_miss_code(sas_pow(a, 2)), 1L)
-  expect_identical(sasonr:::sas_miss_code(sas_neg(a)), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(r), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(sas_sub(1, a)), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(sas_div(a, 2)), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(sas_pow(a, 2)), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(sas_neg(a)), 1L)
   expect_identical(sas_neg(c(2, -0)), c(-2, 0))
   expect_identical(sas_sub(0.3, 0.1), 0.3 - 0.1)
   # division by 0: a missing value and a data error
@@ -174,10 +177,13 @@ test_that("LAG and DIF over a whole vector", {
   expect_identical(sas_fn_lag(c("a", "b")), c(" ", "a"))
   a <- sas_missing(".A")
   # LAG returns the value as stored, a special missing value included
-  expect_identical(sasonr:::sas_miss_code(sas_fn_lag(c(a, 1))[2]), sasonr:::sas_miss_code(a))
+  expect_identical(
+    sasonr.functions:::sas_miss_code(sas_fn_lag(c(a, 1))[2]),
+    sasonr.functions:::sas_miss_code(a)
+  )
   expect_identical(sas_fn_dif(c(1, 4, 9, NA, 25)), c(NA, 3, 5, NA, NA))
   expect_identical(sas_fn_dif(c(1, 4, 9, 16), 2), c(NA, NA, 8, 12))
-  expect_identical(sasonr:::sas_miss_code(sas_fn_dif(c(1, a))[2]), 1L)
+  expect_identical(sasonr.functions:::sas_miss_code(sas_fn_dif(c(1, a))[2]), 1L)
   expect_identical(sas_fn_lag(numeric()), numeric())
   expect_error(sas_fn_lag(1, 0), class = "sasonr_error")
   expect_error(sas_fn_lag(1, 1.5), class = "sasonr_error")

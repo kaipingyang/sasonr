@@ -13,10 +13,20 @@ work_out_df <- function(n = 40) {
 count_rtrim <- function(code, work) {
   calls <- 0L
   orig <- chr_rtrim
-  local_mocked_bindings(chr_rtrim = function(x) {
-    calls <<- calls + 1L
-    orig(x)
-  })
+  local_mocked_bindings(
+    chr_rtrim = function(x) {
+      calls <<- calls + 1L
+      orig(x)
+    },
+    .package = "sasonr.functions"
+  )
+  local_mocked_bindings(
+    chr_rtrim = function(x) {
+      calls <<- calls + 1L
+      orig(x)
+    },
+    .package = "sasonr"
+  )
   r <- sas_run(code, work = work)
   list(calls = calls, r = r)
 }
@@ -97,10 +107,20 @@ test_that("a submission trims only the members it created or replaced", {
   # A is left alone by the next submission: its result form is not made again
   calls <- 0L
   orig <- chr_rtrim
-  local_mocked_bindings(chr_rtrim = function(x) {
-    calls <<- calls + 1L
-    orig(x)
-  })
+  local_mocked_bindings(
+    chr_rtrim = function(x) {
+      calls <<- calls + 1L
+      orig(x)
+    },
+    .package = "sasonr.functions"
+  )
+  local_mocked_bindings(
+    chr_rtrim = function(x) {
+      calls <<- calls + 1L
+      orig(x)
+    },
+    .package = "sasonr"
+  )
   r2 <- sas_run("data b; length d $4; d = 'y'; run;", session = s)
   expect_identical(calls, 1L)
   expect_identical(r2$work$a, r1$work$a)

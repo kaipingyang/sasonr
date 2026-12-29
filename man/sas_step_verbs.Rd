@@ -76,7 +76,7 @@ reported by its NOTE and an R warning (class \code{sasonr_data_error})
 instead of the values of the variables.
 
 \strong{Character values keep their trailing blanks} in the function (a
-variable of length 8 holds \code{"AB      "}): compare them with \code{\link[=sas_eq]{sas_eq()}},
+variable of length 8 holds \code{"AB      "}): compare them with \code{\link[sasonr.functions:sas_eq]{sas_eq()}},
 not \code{==}, which counts the blanks (a warning says so when the function
 uses \code{==} or \code{!=} on a character column).
 

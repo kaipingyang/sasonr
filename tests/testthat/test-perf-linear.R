@@ -257,7 +257,10 @@ test_that("a step of many HEX16. reads builds no condition object", {
       collapse = "\n"
     )
   }
-  local_mocked_bindings(unsupported_cond = function(msg) stop("condition built"))
+  local_mocked_bindings(
+    unsupported_cond = function(msg) stop("condition built"),
+    .package = "sasonr.functions"
+  )
   res <- sas_run(step(10L))
   expect_identical(res$work$p$id, as.character(1:10))
   expect_identical(res$work$p$u, rep(0.5, 10))
@@ -278,7 +281,10 @@ test_that("a step's run time grows linearly with its OUTPUT statements", {
       collapse = "\n"
     )
   }
-  local_mocked_bindings(unsupported_cond = function(msg) stop("condition built"))
+  local_mocked_bindings(
+    unsupported_cond = function(msg) stop("condition built"),
+    .package = "sasonr.functions"
+  )
   res <- sas_run(step(10L))
   expect_identical(res$work$p$id, as.character(1:10))
   expect_identical(res$work$p$u, rep(0.5, 10))

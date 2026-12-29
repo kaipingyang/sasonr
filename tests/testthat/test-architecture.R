@@ -400,6 +400,7 @@ arch_fn_crossings <- function(rdir, layers) {
 test_that("the function layer uses only itself and base (allow-list can only shrink)", {
   rdir <- pkg_r_dir()
   layers <- arch_read_csv("architecture_layers.csv")
+  testthat::skip_if_not(any(layers$layer == "fn"), "the function layer is in sasonr.functions")
   expect_true(any(layers$layer == "fn"))
   e <- arch_fn_crossings(rdir, layers)
   found <- unique(paste(e$from_file, e$from_fn, "->", e$to_file, e$to_fn))

@@ -81,7 +81,7 @@ test_that("a type-level unsupported construct fails loud and is not re-run", {
   # the run-time safety net is not re-run either
   e <- tryCatch(sas_true("a"), error = identity)
   expect_s3_class(e, "sasonr_unsupported_construct")
-  e <- tryCatch(sasonr:::sas_cmp("a", 1), error = identity)
+  e <- tryCatch(sasonr.functions:::sas_cmp("a", 1), error = identity)
   expect_s3_class(e, "sasonr_unsupported_construct")
   # a translation-time unsupported construct in a vectorised step: loud
   expect_error(

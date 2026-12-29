@@ -1,5 +1,6 @@
 # The exports are explicit (roxygen @export, no export pattern): any change to
-# the exported API must also change tests/testthat/_exports.txt.
+# the core exported API must also change tests/testthat/_exports.txt.  The
+# function layer's own exports live in sasonr.functions.
 
 test_that("the NAMESPACE exports are exactly the intended API", {
   f <- test_path("_exports.txt")
@@ -14,12 +15,16 @@ test_that("the NAMESPACE exports are exactly the intended API", {
   expect_identical(sort(setdiff(name, exp)), character(), label = "listed but not exported")
   # the binding of the active session is never exported
   expect_false("sas_rt_active" %in% exp)
-  # every SAS function implementation is public; the helpers of translated
-  # PROC SQL code (sas_rt_cvt_*, sas_rt_sql*) are internal
-  fns <- grep("^sas_fn_", ls(asNamespace("sasonr")), value = TRUE)
-  helpers <- paste0("sas_rt_", sasonr:::fn_layer_internal)
-  expect_setequal(intersect(fns, name[kind == "public"]), fns)
-  expect_true(all(helpers %in% name[kind == "internal"]))
+})
+
+test_that("every SAS function implementation is public in sasonr.functions", {
+  fn_exp <- getNamespaceExports("sasonr.functions")
+  fns <- grep("^sas_fn_", ls(asNamespace("sasonr.functions")), value = TRUE)
+  expect_gt(length(fns), 0L)
+  expect_setequal(intersect(fns, fn_exp), fns)
+  # the helpers of translated PROC SQL code live in one of the two packages
+  helpers <- paste0("sas_rt_", sasonr.functions:::fn_layer_internal)
+  expect_true(all(helpers %in% c(getNamespaceExports("sasonr"), fn_exp)))
 })
 
 test_that("every sas_* name emitted by cg_call() is exported", {
@@ -27,9 +32,10 @@ test_that("every sas_* name emitted by cg_call() is exported", {
   lines <- unlist(lapply(files, readLines, warn = FALSE), use.names = FALSE)
   hits <- grep('cg_call\\("sas_', lines, value = TRUE)
   nm <- unique(sub('.*cg_call\\("([^"]+)".*', "\\1", hits))
-  expect_identical(sort(setdiff(nm, getNamespaceExports("sasonr"))), character())
+  exports <- c(getNamespaceExports("sasonr"), getNamespaceExports("sasonr.functions"))
+  expect_identical(sort(setdiff(nm, exports)), character())
 })
 
 test_that("fn_call() is the exported function-layer entry", {
-  expect_identical(fn_call("upcase", sas_fn_upcase, "ab", .at = c(1L, 1L)), "AB")
+  expect_identical(sasonr.functions::fn_call("upcase", sas_fn_upcase, "ab", .at = c(1L, 1L)), "AB")
 })

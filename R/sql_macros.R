@@ -152,7 +152,7 @@ sql_macro_finalize <- function(
   fn_low <- tolower(fn)
   f <- get0(
     paste0("sas_fn_", fn_low),
-    envir = asNamespace("sasonr"),
+    envir = asNamespace("sasonr.functions"),
     inherits = FALSE
   )
   if (is.null(f)) {

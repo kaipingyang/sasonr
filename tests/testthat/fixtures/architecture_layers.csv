@@ -9,11 +9,9 @@
 # the calls against the order that exist today are listed in
 # architecture_accepted.csv and may only be removed.
 file,layer
-utils.R,base
 ast_walk.R,base
+utils_core.R,base
 errors.R,engine
-any_classes.R,base
-registry.R,fn
 session.R,state
 settings.R,state
 log.R,state
@@ -21,7 +19,6 @@ log_catalog.R,state
 log_paging.R,state
 log_render.R,state
 diag.R,state
-fn_dedupe.R,fn
 notes.R,state
 ide_caps.R,ide
 ide_results.R,ide
@@ -31,28 +28,16 @@ ide_connections.R,ide
 ide_view.R,ide
 zzz.R,ide
 step_exception.R,engine
-runtime.R,fn
-cond_helpers.R,fn
 rt_datastep.R,values
 rt_step.R,values
 rt_step_macro.R,macro
-values.R,fn
 rerun_rows.R,engine
 rowstep.R,values
 rowstep_hoist.R,values
 rowstep_frame.R,values
-formats.R,fn
-functions.R,fn
-rounding.R,fn
-stats_exact.R,fn
 sort_heap.R,values
 operators.R,values
 layout.R,values
-fn_policy.R,fn
-fn_sink.R,fn
-fn_messages.R,fn
-fn_provider.R,fn
-fn_table.R,fn
 lex.R,lex
 lex_lossless.R,lex
 cpp11.R,lex
@@ -161,7 +146,6 @@ print.R,engine
 step_layer.R,engine
 session_api.R,api
 data_api.R,api
-zzz_fn_layer.R,fn
 library.R,engine
 library_xport.R,engine
 attrs.R,values
