@@ -1780,6 +1780,7 @@ script_node <- function(nd, mode, log = "sas") {
         .sas_src = script_src_lang(lines, stext, nd),
         level = level
       )
+      lang <- script_with_by(lang, tr$by)
       if (is.null(level)) {
         lang$level <- NULL
       }
@@ -1986,6 +1987,29 @@ script_node_sql <- function(
     if (identical(mode, "trace")) "traced" else "static",
     why = "PROC SQL runs in the session"
   )
+}
+
+# The BY argument of a function-of-work sas_data_step() call: the variables,
+# with desc() for a DESCENDING BY.
+script_by_lang <- function(by) {
+  if (is.null(by) || !length(by$vars)) {
+    return(NULL)
+  }
+  items <- lapply(seq_along(by$vars), function(k) {
+    v <- rlang::sym(by$vars[k])
+    if (isTRUE(by$descending[k])) rlang::call2("desc", v) else v
+  })
+  if (length(items) == 1L) items[[1L]] else rlang::call2("c", !!!items)
+}
+
+script_with_by <- function(lang, by) {
+  by_lang <- script_by_lang(by)
+  if (is.null(by_lang)) {
+    return(lang)
+  }
+  parts <- as.list(lang)
+  parts <- c(parts[1:3], list(by = by_lang), parts[-(1:3)])
+  as.call(parts)
 }
 
 # The declared-input form of a DATA step node (codegen_form.R): list(form),
@@ -2284,7 +2308,8 @@ script_submit <- function(
   proc_form = NULL,
   form = FALSE,
   echo = TRUE,
-  src = NULL
+  src = NULL,
+  override_by = NULL
 ) {
   check_session(session)
   if (!rlang::is_string(text)) {
@@ -2313,6 +2338,7 @@ script_submit <- function(
   eng$status <- "ok"
   eng$override <- override
   eng$override_form <- isTRUE(form)
+  eng$override_by <- override_by
   cm <- session$check_mode
   eng$syntax_check <- isTRUE(cm$on)
   eng$sc_pending <- isTRUE(cm$pending)
@@ -2565,6 +2591,7 @@ sas_data_step <- function(
   dow = FALSE,
   .expect_cols = NULL
 ) {
+  by_expr <- rlang::enexpr(by)
   if (!is.null(.expect_cols)) {
     check_session(session)
     if (!is.character(.expect_cols) || anyNA(.expect_cols)) {
@@ -2599,7 +2626,7 @@ sas_data_step <- function(
     if (!is.character(data)) {
       rlang::abort("`data` must be a character vector.", class = "sasonr_error")
     }
-    by <- ds_form_by(rlang::enexpr(by))
+    by <- ds_form_by(by_expr)
     check_session(session)
     p <- ds_form_plan(session, data, fn, .sas_src, set, merge, by, end, dow)
     return(script_submit(
@@ -2613,9 +2640,10 @@ sas_data_step <- function(
       src = p$src
     ))
   }
-  if (!is.null(rlang::enexpr(by)) || !is.null(end) || !isFALSE(dow)) {
-    rlang::abort("`by`, `end` and `dow` go with `set` or `merge`.", class = "sasonr_error")
+  if (!is.null(end) || !isFALSE(dow)) {
+    rlang::abort("`end` and `dow` go with `set` or `merge`.", class = "sasonr_error")
   }
+  by_spec <- ds_data_step_by(by_expr)
   if (!is.function(fn)) {
     rlang::abort("`fn` must be a function of `work`.", class = "sasonr_error")
   }
@@ -2639,7 +2667,8 @@ sas_data_step <- function(
     macro = isTRUE(.sas_src$macro),
     override = exprs,
     level = level,
-    src = .sas_src
+    src = .sas_src,
+    override_by = by_spec
   )
 }
 

@@ -2219,12 +2219,28 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
   } else {
     as.expression(rlang::parse_exprs(paste(tr$code, collapse = "\n")))
   }
+  # The program path's step runner: a vectorised DATA step writes with
+  # sas_data_output() into a recorder bound here, and its BY order is checked
+  # by the data set reader (sas_rt_ds()) with the spec bound here.  The declared
+  # input form has its own shell (ds_form_exec()), which does both.
+  rec <- NULL
+  if (!isTRUE(tr$form) && !identical(tr$level, "L3") && !is.null(tr$exprs)) {
+    rec <- ds_rec_new(tr$outputs)
+    old_rec <- ds_rec_poke(rec)
+    on.exit(ds_rec_poke(old_rec), add = TRUE, after = FALSE)
+  }
+  by <- if (!isTRUE(tr$form)) (eng$override_by %||% tr$by) else NULL
+  old_by <- ds_ctx_state$by
+  if (!is.null(by) && length(by$vars)) {
+    ds_ctx_state$by <- by
+    on.exit(ds_ctx_state$by <- old_by, add = TRUE, after = FALSE)
+  }
   # a fail-loud condition raised without a SAS line (by a function or format
   # that the generated code calls) and the calls on the stack when it was
   # signalled: the error path maps them to the statement (nothing runs while
   # no condition is signalled)
   unlined <- NULL
-  tryCatch(
+  value <- tryCatch(
     withCallingHandlers(eval(run, envir = env), sasonr_unsupported = function(e) {
       if (!has_sas_line(e)) unlined <<- list(cnd = e, calls = sys.calls())
     }),
@@ -2247,6 +2263,16 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
     # NONOTES leaves out the NOTEs, not the ERRORs and WARNINGs (sas_rt_err_sync())
     log_buffer_add(env, if (rt_notes_on()) rt$notes else rt$notes[!startsWith(rt$notes, "NOTE")])
     rt$notes <- character()
+  }
+  if (!is.null(rec) && rec$n > 0L) {
+    x <- if (is.data.frame(env$.df)) env$.df else value
+    res <- ds_rec_result(rec, x)
+    for (nm in tr$outputs) {
+      o <- res$outputs[[nm]]
+      if (!is.null(o)) {
+        env$work[[nm]] <- ds_prog_output(o, nm)
+      }
+    }
   }
   env
 }

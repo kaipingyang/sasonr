@@ -110,6 +110,20 @@ sas_rt_ds <- function(
     to <- min(obs %||% nrow(d), nrow(d))
     d <- d[seq_len(max(0, to - from + 1)) + from - 1, , drop = FALSE]
   }
+  # the BY order of the SET a program-path step reads: the step runner binds
+  # the BY spec, so the generated body has no sas_rt_check_sorted() call; a
+  # step with several readers checks each data set it reads
+  by <- ds_ctx_state$by
+  if (!is.null(by) && length(by$vars) && !isTRUE(by$notsorted)) {
+    reads <- by$reads
+    if (is.null(reads) || tolower(name) %in% reads) {
+      d <- sas_rt_check_sorted(
+        d,
+        by$vars,
+        by$descending %||% rep(FALSE, length(by$vars))
+      )
+    }
+  }
   # the read of the data set (its NOTE; notes.R, rt_read_open())
   rt_read_open(tibble::as_tibble(d), name)
 }

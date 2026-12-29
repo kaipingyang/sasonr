@@ -215,7 +215,7 @@ dsir_level <- function(an) {
   }
   g <- dsir_cfg(an)
   # OUTPUT statements that name output data sets
-  # (sas_rt_snap() routes the rows; not in a DO loop, which stays L3 by
+  # (sas_data_output() routes the rows; not in a DO loop, which stays L3 by
   # itself) and a STOP statement that cuts the rows (stop_cut_at())
   g_l3 <- g$l3
   if ("explicit OUTPUT" %in% g_l3 && !"DO loop" %in% g_l3 && output_route_ok(an)) {

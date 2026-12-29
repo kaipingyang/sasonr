@@ -1957,11 +1957,6 @@ add_input_stages <- function(
   }
   by <- rd$by_spec
   if (!is.null(by) && !is.null(rd) && rd$stmt == "set") {
-    add_stage(
-      cx,
-      "raw",
-      rlang::call2("sas_rt_check_sorted", cg_val(by$vars), cg_val(by$descending))
-    )
     add_stage(cx, "mutate", by_flag_calls(by$vars))
   }
 }
@@ -2106,6 +2101,9 @@ and_guard <- function(guard, cond) {
 
 gen_vec_step <- function(an) {
   cx <- new_cx("vec", an)
+  cx$out_args <- vec_out_args(an)
+  cx$out_seen <- new.env(parent = emptyenv())
+  cx$out_seen$names <- character()
   add_input_stages(cx)
   # the stages of the reading (the declared-input form leaves them to its shell)
   for (k in seq_along(cx$stages)) {
@@ -2127,9 +2125,11 @@ gen_vec_step <- function(an) {
   # PUT statements before other statements keep their lines where they stand
   # (sas_rt_put_keep()): the log is ordered by row, then statement
   cx$put_at <- put_not_last(an$stmts)
-  if (snap || cx$put_at) {
+  n_output <- sum(vapply(an$stmts, function(s) identical(s$stmt, "output"), NA))
+  if ((snap && n_output > 1L) || cx$put_at) {
     # OUTPUT statements write the output columns where they stand: the
-    # row number orders the written rows (row, then statement order)
+    # row number orders the written rows (row, then statement order); PUT
+    # statements use the same row number for their log lines
     add_stage(cx, "mutate", list(.r = quote(dplyr::row_number())))
   }
   # Variables created by the step start missing (or at their RETAIN value).
@@ -2158,7 +2158,6 @@ gen_vec_step <- function(an) {
   cx$stages <- apply_codegen_passes(cx$stages, list(an = an, reads_after = vec_reads_after(cx)))
 
   c(
-    if (snap) list(snap_new_item(an)),
     if (cx$put_at) list(cgi_assign(rlang::sym(".puts"), cgi(quote(sas_rt_put_new())))),
     lapply(an$hlookups, hl_table_item, an = an),
     list(render_pipeline(".df", source_item(an), cx$stages)),
@@ -2167,6 +2166,22 @@ gen_vec_step <- function(an) {
     vec_output_item(an)
   ) |>
     structure(cx = cx)
+}
+
+# The output arguments of sas_data_output() for the program path's steps:
+# each output data set keeps its variables in PDV order and renames the ones
+# with another output name.
+vec_out_args <- function(an) {
+  outs <- an$dsir$slots$outputs
+  out <- lapply(outs, function(o) {
+    ren <- o$vars != o$out_names
+    list(
+      keep = o$vars,
+      rename = if (any(ren)) stats::setNames(o$vars[ren], o$out_names[ren])
+    )
+  })
+  names(out) <- sub("^work[.]", "", tolower(vapply(outs, `[[`, "", "name")))
+  out
 }
 
 # Hash look-ups (hash_lookup_form()) ---------------------------------------
@@ -2280,13 +2295,6 @@ walk_body_fn <- function(s, cx) {
   }
   pipe <- render_pipeline(".df", cgi(quote(.df)), sub$stages)$lang[[3L]]
   cg_fn(alist(.df = ), pipe)
-}
-
-# `.snap <- sas_rt_snap_new(<output columns>)`: the rows the OUTPUT
-# statements of a vectorised step write (sas_rt_snap()).
-snap_new_item <- function(an) {
-  vars <- unique(unlist(lapply(an$dsir$slots$outputs, `[[`, "vars"), use.names = FALSE))
-  cgi_assign(rlang::sym(".snap"), cgi(rlang::call2("sas_rt_snap_new", cg_val(vars))))
 }
 
 # The names that the code after the pipeline of a vectorised step reads from
@@ -2476,24 +2484,18 @@ select_lang <- function(o) {
 select_code <- function(o) cg_text(select_lang(o))
 
 # One item per output data set, in DATA statement order: the rows of the
-# OUTPUT statements that write to it (sas_rt_snap_rows()), or every row
+# OUTPUT statements that write to it (sas_data_output()), or every row
 # (implicit OUTPUT, or the condition of a single OUTPUT at the end).
 vec_output_item <- function(an) {
+  if (isTRUE(an$output_pattern$snap)) {
+    return(list())
+  }
   outs <- an$dsir$slots$outputs
   lapply(seq_along(outs), function(k) vec_output_one(an, outs[[k]], k))
 }
 
 vec_output_one <- function(an, o, k) {
   x <- cgi(rlang::sym(".df"))
-  if (isTRUE(an$output_pattern$snap)) {
-    x <- cgi(
-      if (length(an$dsir$slots$outputs) > 1L) {
-        rlang::call2("sas_rt_snap_rows", quote(.snap), k)
-      } else {
-        quote(sas_rt_snap_rows(.snap))
-      }
-    )
-  }
   if (!is.null(an$output_pattern$cond)) {
     x <- cgi_pipe(
       x,
@@ -2950,13 +2952,17 @@ gen_vec_stmt <- function(s, guard, cx) {
     ),
     do = gen_vec_block(s$body, guard, cx),
     output = {
+      names_out <- sub("^work[.]", "", tolower(vapply(an$dsir$slots$outputs, `[[`, "", "name")))
       to <- if (length(s$targets)) {
-        list(to = match(s$targets, vapply(an$dsir$slots$outputs, `[[`, "", "name")))
+        names_out[match(s$targets, vapply(an$dsir$slots$outputs, `[[`, "", "name"))]
+      } else {
+        names_out
       }
+      when <- if (!is.null(guard)) rlang::sym(guard) else NULL
       add_stage(
         cx,
         "raw",
-        cg_call("sas_rt_snap", c(list(quote(.snap)), if (!is.null(guard)) list(guard), to))
+        ds_form_output_call(to, names_out, cx$out_args, when, cx$out_seen)
       )
     },
     # STOP as a row cut (stop_cut_at(): only right after the reading)
@@ -4830,6 +4836,21 @@ partial_step_meta <- function(step, meta) {
   out
 }
 
+# The BY specification the step runner uses to check the read order before the
+# generated body runs.  A single SET data set gives its name, so only that
+# read is checked; several readers leave the list empty and check each read.
+step_by_spec <- function(an) {
+  by <- an$dsir$slots$by
+  if (is.null(by)) {
+    return(NULL)
+  }
+  srcs <- Filter(function(s) !is.null(s$stmt$by_spec), an$dsir$slots$source)
+  if (length(srcs) == 1L && length(srcs[[1]]$datasets) == 1L) {
+    by$reads <- tolower(srcs[[1]]$datasets[[1]]$name)
+  }
+  by
+}
+
 translate_step_code <- function(step, meta, level = "auto") {
   ct_reset()
   pm <- partial_step_meta(step, meta)
@@ -4893,6 +4914,9 @@ translate_step_code <- function(step, meta, level = "auto") {
     level = an$level,
     reasons = an$reasons,
     line = step$line,
+    # the BY variables of the SET (the engine checks their order before the
+    # step's code runs; the code itself does not call sas_rt_check_sorted())
+    by = step_by_spec(an),
     # (a hash object's OUTPUT data set is written when the method runs: its
     # NOTE comes before those of the step's output data sets)
     outputs = c(names(an$hash_outputs), vapply(an$dsir$slots$outputs, `[[`, "", "name")),

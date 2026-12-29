@@ -414,13 +414,14 @@ ds_form_output_call <- function(to, data, out_args, when, seen = NULL) {
   rlang::call2("sas_data_output", !!!args)
 }
 
-# The stages of a step whose OUTPUT statements write where they stand
-# (`sas_rt_snap()` of the program path): each a sas_data_output() call in
-# its place, the row number `.r` they were ordered by dropped (the shell
-# orders the rows by row and call).  A string when the form does not fit.
+# The stages of a step whose OUTPUT statements write where they stand: each a
+# sas_data_output() call in its place, with the output data set descriptions
+# (keep, rename, attrs) of the form.  A string when the form does not fit.
 ds_form_snap_stages <- function(stages, data, out_args) {
   is_snap <- function(st) {
-    st$kind == "raw" && is.call(st$code) && identical(st$code[[1]], as.name("sas_rt_snap"))
+    st$kind == "raw" &&
+      is.call(st$code) &&
+      identical(st$code[[1]], as.name("sas_data_output"))
   }
   seen <- new.env(parent = emptyenv())
   seen$names <- character()
@@ -434,15 +435,36 @@ ds_form_snap_stages <- function(stages, data, out_args) {
       }
     }
     if (is_snap(st)) {
-      a <- as.list(st$code)[-c(1L, 2L)]
+      a <- as.list(st$code)[-1L]
       nms <- names(a) %||% rep("", length(a))
-      guard <- a[nms == ""]
-      to <- a$to
-      when <- if (length(guard)) rlang::sym(guard[[1]])
+      pick <- which(nms == "")
+      if (!length(pick)) {
+        return("an OUTPUT statement without a target")
+      }
+      target <- a[[pick[1L]]]
+      to_names <- if (is.character(target)) {
+        tolower(sub("^work[.]", "", target))
+      } else if (is.call(target) && identical(target[[1]], as.name("c"))) {
+        vals <- as.list(target)[-1L]
+        if (!all(vapply(vals, is.character, NA))) {
+          return("an OUTPUT target that is not a data set name")
+        }
+        tolower(sub("^work[.]", "", unlist(vals, use.names = FALSE)))
+      } else {
+        return("an OUTPUT target that is not a data set name")
+      }
+      to <- match(to_names, data)
+      if (anyNA(to)) {
+        return("an OUTPUT target that is not a data set of the step")
+      }
+      when <- a$.when
+      if (!is.null(when) && is.character(when) && length(when) == 1L) {
+        when <- rlang::sym(when)
+      }
       st <- list(
         kind = "raw",
         code = ds_form_output_call(
-          if (!is.null(to)) data[to],
+          data[to],
           data,
           out_args,
           when,

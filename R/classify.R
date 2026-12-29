@@ -228,7 +228,7 @@ is_cond_output <- function(s) {
 # OUTPUT statement names only data sets of the DATA statement (or none) and
 # none stands in an iterative DO loop. The vectorised step
 # then writes, for each output data set, the rows of the OUTPUT statements
-# that name it (or name none) where they stand (sas_rt_snap()); without an
+# that name it (or name none) where they stand (sas_data_output()); without an
 # OUTPUT statement every output data set takes every row (implicit OUTPUT).
 output_route_ok <- function(an) {
   names <- vapply(an$dsir$slots$outputs, `[[`, "", "name")

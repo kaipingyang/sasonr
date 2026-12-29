@@ -147,6 +147,27 @@ ds_rec_result <- function(rec, x) {
   structure(list(outputs = outputs, symput = rec$symput), class = "sasonr_ds_result")
 }
 
+# The rows a program-path vectorised step writes through sas_data_output():
+# the output data set's variables in PDV order, renamed as its RENAME= says.
+ds_prog_output <- function(o, nm) {
+  d <- o$data
+  if (!is.null(o$keep)) {
+    d <- d[intersect(tolower(o$keep), names(d))]
+  }
+  if (!is.null(o$drop)) {
+    d <- d[setdiff(names(d), tolower(o$drop))]
+  }
+  if (!is.null(o$rename)) {
+    fail <- function(what) ds_form_fail("WORK.", toupper(nm), ": ", what, ".")
+    ren <- ds_form_rename(o$rename, names(d), fail)
+    names(d) <- unname(ren[names(d)])
+  }
+  if (anyDuplicated(names(d))) {
+    ds_form_fail("WORK.", toupper(nm), ": RENAME gives two variables the same name.")
+  }
+  d
+}
+
 # The rows of the calls `calls` to data set `nm`, in (row, call) order, and
 # the arguments they give (each argument the same wherever it is given).
 ds_rec_merge <- function(calls, nm, x) {
@@ -178,8 +199,14 @@ ds_rec_merge <- function(calls, nm, x) {
   if (length(calls) == 1L) {
     return(c(list(data = calls[[1L]]$data), args))
   }
+  parts <- lapply(calls, `[[`, "data")
+  # the program path keeps the row number `.r` in the rows; it orders rows
+  # across calls even when a subsetting IF or DELETE removed rows in between.
+  # Without it (the procedure form), the positions of the calls must belong
+  # to the same rows.
+  have_r <- all(vapply(parts, function(p) ".r" %in% names(p), NA))
   n_rows <- vapply(calls, `[[`, 0L, "n")
-  if (any(n_rows != n_rows[1L])) {
+  if (!have_r && any(n_rows != n_rows[1L])) {
     # the positions of the calls are rows of different data frames: the row
     # each one comes from is not known
     abort_unsupported_construct(paste0(
@@ -187,7 +214,6 @@ ds_rec_merge <- function(calls, nm, x) {
       toupper(nm)
     ))
   }
-  parts <- lapply(calls, `[[`, "data")
   parts <- ds_rec_fill_cols(parts, nm)
   d <- tryCatch(
     vctrs::vec_rbind(!!!parts),
@@ -200,10 +226,15 @@ ds_rec_merge <- function(calls, nm, x) {
       )
     }
   )
-  pos <- unlist(lapply(calls, `[[`, "pos"), use.names = FALSE)
+  pos <- if (have_r) {
+    unlist(lapply(parts, function(p) p$.r), use.names = FALSE)
+  } else {
+    unlist(lapply(calls, `[[`, "pos"), use.names = FALSE)
+  }
   # (radix order is stable: the rows of one input row keep the call order)
   d <- vctrs::vec_slice(d, order(pos, method = "radix"))
-  c(list(data = d, copies = max(tabulate(pos, n_rows[1L]), 1L)), args)
+  n_pos <- if (have_r) max(pos, 1L) else n_rows[1L]
+  c(list(data = d, copies = max(tabulate(pos, n_pos), 1L)), args)
 }
 
 # A column one call has and another not (a variable the step creates after
@@ -774,6 +805,39 @@ ds_form_by <- function(e) {
     )
   }
   tolower(out)
+}
+
+# The BY argument of the function-of-work form of sas_data_step(): variables
+# (or `desc(variable)`) and their order.  The procedure form has its own
+# parser above; this one also accepts DESCENDING for the program-path check.
+ds_data_step_by <- function(e) {
+  if (is.null(e)) {
+    return(NULL)
+  }
+  items <- if (is.call(e) && identical(e[[1]], as.name("c"))) as.list(e)[-1] else list(e)
+  vars <- character(length(items))
+  descending <- rep(FALSE, length(items))
+  for (k in seq_along(items)) {
+    x <- items[[k]]
+    if (is.symbol(x)) {
+      vars[k] <- as.character(x)
+    } else if (rlang::is_string(x)) {
+      vars[k] <- x
+    } else if (
+      is.call(x) &&
+        identical(x[[1]], as.name("desc")) &&
+        length(x) == 2L &&
+        is.symbol(x[[2]])
+    ) {
+      vars[k] <- as.character(x[[2]])
+      descending[k] <- TRUE
+    } else {
+      abort_unsupported_construct(
+        "a BY argument other than variable names or desc(variable)"
+      )
+    }
+  }
+  list(vars = tolower(vars), descending = descending, notsorted = FALSE)
 }
 
 # The submission of a step of the procedure form (sas_data_step() with `set`

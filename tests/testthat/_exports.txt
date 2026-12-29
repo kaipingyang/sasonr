@@ -298,9 +298,6 @@ internal sas_rt_chain
 internal sas_rt_check_sorted
 internal sas_rt_cumsum
 internal sas_rt_runs
-internal sas_rt_snap
-internal sas_rt_snap_new
-internal sas_rt_snap_rows
 internal sas_rt_stop_cut
 internal sas_rt_sum_incr
 internal sas_rt_sum_total

@@ -930,10 +930,14 @@ test_that("a function that differs from its SAS text runs as written", {
   expect_true(all(is.na(sas_work(r$form)$q$y[2:3])))
 })
 
-test_that("the function-of-work form names `by` and `end` as not its arguments", {
+test_that("the function-of-work form names `end` and `dow` as not its arguments", {
   s <- sas_session()
   expect_error(
-    sas_data_step(s, data = "q", \(work) NULL, .sas_src = sas_src(1, "data q; run;"), by = grp),
+    sas_data_step(s, data = "q", \(work) NULL, .sas_src = sas_src(1, "data q; run;"), end = "e"),
+    "go with `set` or `merge`"
+  )
+  expect_error(
+    sas_data_step(s, data = "q", \(work) NULL, .sas_src = sas_src(1, "data q; run;"), dow = TRUE),
     "go with `set` or `merge`"
   )
 })

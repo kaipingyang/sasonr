@@ -1,5 +1,12 @@
 # sasonr (development version)
 
+* Vectorised DATA steps write their OUTPUT rows with `sas_data_output()`:
+  the step runner binds the output recorder for the declared-input form and the
+  program-path code, and a BY step passes its variables to `sas_data_step()`
+  (the runner checks the order). The internal snapshot helpers
+  `sas_rt_snap_new()`, `sas_rt_snap()` and `sas_rt_snap_rows()` are removed, and
+  `sas_rt_check_sorted()` is no longer called from generated step bodies;
+  scripts translated by an earlier version must be generated again.
 * An iterative DO loop whose body does not assign its index, route it through
   an array element, CALL or INPUT, or leave the loop early runs as a `for`
   loop over the new public `sas_do_seq(from, to, by = 1)`. `sas_do_seq()` gives
