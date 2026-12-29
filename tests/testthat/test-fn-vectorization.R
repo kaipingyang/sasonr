@@ -226,10 +226,10 @@ test_that("vectorized MOD, MDY, SCAN, COMPARE, COMPRESS and STRIP keep edge sema
 
   # SCAN with positive, negative, M, B, I, empty and metachar delimiters
   sc <- c("--a--b--c--", "a-b-c", "-a-", "---", "", "abc", "a--b")
-  expect_identical(sas_fn_scan(sc, 2, "-"), c("b", "b", "", "", "", "", "b"))
-  expect_identical(sas_fn_scan(sc, -1, "-"), c("c", "c", "a", "", "", "abc", "b"))
-  expect_identical(sas_fn_scan(sc, 2, "-", "m"), c("", "b", "a", "", "", "", ""))
-  expect_identical(sas_fn_scan(sc, 2, "-", "b"), c("b", "b", "", "", "", "", "a"))
+  expect_identical(sas_fn_scan(sc, 2, "-"), c("b", "b", " ", " ", " ", " ", "b"))
+  expect_identical(sas_fn_scan(sc, -1, "-"), c("c", "c", "a", " ", " ", "abc", "b"))
+  expect_identical(sas_fn_scan(sc, 2, "-", "m"), c("", "b", "a", "", " ", " ", ""))
+  expect_identical(sas_fn_scan(sc, 2, "-", "b"), c("b", "b", " ", " ", " ", " ", "a"))
   expect_identical(
     sas_fn_scan(sc, 1, ""),
     c("--a--b--c--", "a-b-c", "-a-", "---", "", "abc", "a--b")
