@@ -186,7 +186,14 @@ mp_function <- function(nm, src, ses, mode) {
       if (trim_word) {
         mods <- gsub("[rR]", "", mods)
       }
-      out <- as.character(sas_fn_scan(x, n, dlm, mods))
+      old_macro <- .fn_state$scan_macro
+      .fn_state$scan_macro <- TRUE
+      out <- tryCatch(
+        as.character(sas_fn_scan(x, n, dlm, mods)),
+        finally = {
+          .fn_state$scan_macro <- old_macro
+        }
+      )
       out[is.na(out)] <- ""
       if (trim_word) {
         out <- sub("^ +| +$", "", out)
