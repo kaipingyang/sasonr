@@ -125,12 +125,12 @@ test_that("WHERE=, WHERE statements, FIRSTOBS= and OBS= are written in the decla
   expect_identical(unclass(sas_log(s)), unclass(sas_log(r)))
 })
 
-test_that("WHERE OF lists and IS NOT NULL are written back", {
-  e <- sas_parse_expr("sum(of x1-x3) > 1", where = TRUE)
-  expect_identical(sasonr:::where_code_text(e), "SUM(of x1-x3) > 1")
-  chk <- sasonr:::where_code_checked(e)
-  expect_identical(chk$code, "SUM(of x1-x3) > 1")
-  expect_identical(chk$norm, "SUM(of)>1")
+test_that("WHERE OF lists are a syntax error and IS NOT NULL is written back", {
+  expect_error(
+    sas_parse_expr("sum(of x1-x3) > 1", where = TRUE),
+    "Syntax error while parsing WHERE clause\\.",
+    class = "sasonr_syntax_error"
+  )
 
   prog <- paste(
     "data flags; input id nd; datalines;",
