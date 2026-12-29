@@ -164,3 +164,4 @@ step_commit.R,engine
 sql_format.R,api
 sas_expr.R,codegen
 script_global.R,api
+doc_runtime_sql.R,engine

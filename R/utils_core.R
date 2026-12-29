@@ -138,7 +138,8 @@ cnd_at_line <- function(e, line) {
     return(e)
   }
   e$sas_line <- line
-  e$message <- paste0(e$message, " (SAS line ", line, ")")
+  msg <- paste0(e$message, " (SAS line ", line, ")")
+  e$message <- msg
   e
 }
 
