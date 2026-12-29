@@ -207,7 +207,6 @@ sas_rt_check_sorted <- function(df, by, descending = rep(FALSE, length(by))) {
 }
 
 #' Collect PDV rows written by OUTPUT into a tibble
-#' @export
 #' @keywords internal
 sas_rt_rows_to_tibble <- function(rows, proto) {
   cols <- lapply(names(proto), function(v) {

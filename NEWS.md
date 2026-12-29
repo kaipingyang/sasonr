@@ -1,5 +1,7 @@
 # sasonr (development version)
 
+* The internal `sas_rt_rows_to_tibble()` is no longer exported; it remains
+  internal for the hash object's output rows.
 * `sas_fn_substr(x, pos, len) <- value` is the public replacement form of
   left-hand SUBSTR. Translated steps call it in the vectorised and row forms;
   the internal `sas_rt_substr_assign()` is removed. A replacement shorter than
