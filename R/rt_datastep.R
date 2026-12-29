@@ -186,7 +186,12 @@ sas_rt_put_rows <- function(lines, guards, n = NULL) {
 #' Stop with a SAS-style error when a data set is not sorted by the BY variables
 #' @export
 #' @keywords internal
-sas_rt_check_sorted <- function(df, by, descending = rep(FALSE, length(by))) {
+sas_rt_check_sorted <- function(
+  df,
+  by,
+  descending = rep(FALSE, length(by)),
+  lens = NULL
+) {
   missing_vars <- setdiff(by, names(df))
   if (length(missing_vars) > 0) {
     abort_runtime(paste0("BY variable ", missing_vars[1], " not found"))
@@ -195,7 +200,17 @@ sas_rt_check_sorted <- function(df, by, descending = rep(FALSE, length(by))) {
     res <- integer(nrow(df) - 1L)
     for (k in seq_along(by)) {
       x <- df[[by[k]]]
-      ck <- sas_cmp(x[-nrow(df)], x[-1L])
+      len <- if (!is.null(lens) && length(lens) >= k) lens[[k]] else NA_integer_
+      x_check <- if (is.na(len)) {
+        x
+      } else if (is.character(x)) {
+        sas_as_char(x, len)
+      } else if (is.double(x) && len < 8L) {
+        sas_num_store(x, len)
+      } else {
+        x
+      }
+      ck <- sas_cmp(x_check[-nrow(df)], x_check[-1L])
       if (descending[k]) {
         ck <- -ck
       }
@@ -204,6 +219,19 @@ sas_rt_check_sorted <- function(df, by, descending = rep(FALSE, length(by))) {
     if (any(res > 0L)) abort_runtime(paste("data set is not sorted by", paste(by, collapse = " ")))
   }
   df
+}
+
+#' Value of a numeric variable after storage with `len` bytes (3-8)
+#' @keywords internal
+sas_num_store <- function(x, len) {
+  ok <- !is.na(x)
+  if (len >= 8L || !any(ok)) {
+    return(x)
+  }
+  b <- matrix(writeBin(as.double(x[ok]), raw(), size = 8L, endian = "big"), nrow = 8L)
+  b[(len + 1L):8L, ] <- as.raw(0)
+  x[ok] <- readBin(as.vector(b), "double", n = sum(ok), size = 8L, endian = "big")
+  x
 }
 
 #' Collect PDV rows written by OUTPUT into a tibble

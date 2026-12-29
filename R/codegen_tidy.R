@@ -4875,6 +4875,23 @@ step_by_spec <- function(an) {
     ))
     if (length(reads)) by$reads <- tolower(reads)
   }
+  if (length(by$vars) && !is.null(an$info)) {
+    by$lens <- vapply(
+      by$vars,
+      function(v) {
+        inf <- an$info[[v]]
+        if (is.null(inf)) {
+          return(NA_integer_)
+        }
+        if (identical(inf$type, "char")) {
+          as.integer(inf$len %||% NA_integer_)
+        } else {
+          as.integer(an$numlen[[v]] %||% 8L)
+        }
+      },
+      1L
+    )
+  }
   by
 }
 

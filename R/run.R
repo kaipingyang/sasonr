@@ -2171,19 +2171,6 @@ engine_store_numlen <- function(eng, outputs) {
   }
 }
 
-#' Value of a numeric variable after storage with `len` bytes (3-8)
-#' @keywords internal
-sas_num_store <- function(x, len) {
-  ok <- !is.na(x)
-  if (len >= 8L || !any(ok)) {
-    return(x)
-  }
-  b <- matrix(writeBin(as.double(x[ok]), raw(), size = 8L, endian = "big"), nrow = 8L)
-  b[(len + 1L):8L, ] <- as.raw(0)
-  x[ok] <- readBin(as.vector(b), "double", n = sum(ok), size = 8L, endian = "big")
-  x
-}
-
 # Evaluate generated code; with `stage = TRUE` output data sets go to a scratch
 # copy of WORK (the caller commits them) and run-time NOTEs are discarded.
 engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
@@ -2237,6 +2224,15 @@ engine_eval <- function(eng, tr, stage = FALSE, empty = character()) {
       !is.null(tr$by$reads)
   ) {
     by$reads <- tr$by$reads
+  }
+  if (
+    !is.null(by) &&
+      is.null(by$lens) &&
+      !is.null(tr$by) &&
+      !is.null(tr$by$lens) &&
+      identical(by$vars, tr$by$vars)
+  ) {
+    by$lens <- tr$by$lens
   }
   old_by <- ds_ctx_state$by
   if (!is.null(by) && length(by$vars)) {

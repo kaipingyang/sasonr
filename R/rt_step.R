@@ -120,7 +120,8 @@ sas_rt_ds <- function(
       d <- sas_rt_check_sorted(
         d,
         by$vars,
-        by$descending %||% rep(FALSE, length(by$vars))
+        by$descending %||% rep(FALSE, length(by$vars)),
+        by$lens
       )
     }
   }
