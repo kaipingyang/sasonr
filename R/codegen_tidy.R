@@ -938,7 +938,7 @@ mask_rows_lang <- function(x, cx) {
 # `.else` / `.otherwise` (the variable itself for an IF without ELSE: the
 # rows no branch takes keep its value).  `sel`: the SELECT expression of the
 # value form (`.x`), `conds` then being the lists of WHEN values.
-case_call <- function(conds, vals, default = NULL, select = FALSE, sel = NULL) {
+case_call <- function(conds, vals, default = NULL, select = FALSE, sel = NULL, at = NULL) {
   lhs <- if (is.null(sel)) {
     conds
   } else {
@@ -948,9 +948,13 @@ case_call <- function(conds, vals, default = NULL, select = FALSE, sel = NULL) {
   tail <- if (!is.null(default)) {
     stats::setNames(list(default), if (select) ".otherwise" else ".else")
   }
+  args <- c(if (!is.null(sel)) list(.x = sel), arms, tail)
+  if (select && !is.null(at)) {
+    args <- append(args, at)
+  }
   cg_call(
     if (select) "sas_select" else "sas_if_else",
-    c(if (!is.null(sel)) list(.x = sel), arms, tail)
+    args
   )
 }
 
@@ -3081,12 +3085,12 @@ if_chain <- function(s) {
 # be subset (mask_rows_lang()) is computed over every row first
 # (all_rows_col()); the others on the rows of their branch.  The arms are
 # generated with inexact counts (any count re-runs the step row by row).
-chain_all_item <- function(v, conds, vals, default, guard, cx, select = FALSE) {
+chain_all_item <- function(v, conds, vals, default, guard, cx, select = FALSE, at = NULL) {
   sub <- function(x) mask_rows_lang(x, cx) %||% all_rows_col(x, cx)
   cm <- Map(function(x, k) if (k == 1L && is.null(guard)) x else sub(x), conds, seq_along(conds))
   vm <- lapply(vals, sub)
   dm <- if (is.null(default)) rlang::sym(v) else sub(default)
-  call <- case_call(cm, vm, dm, select)
+  call <- case_call(cm, vm, dm, select, at = if (select) at else NULL)
   if (!is.null(guard)) {
     g <- if (is.character(guard)) rlang::sym(guard) else guard
     call <- case_call(list(g), list(call), rlang::sym(v))
@@ -3336,7 +3340,8 @@ masked_chain_item <- function(
   cx,
   gen_val,
   select = FALSE,
-  sel_form = NULL
+  sel_form = NULL,
+  at = NULL
 ) {
   old <- cx$inexact
   on.exit(cx$inexact <- old)
@@ -3403,9 +3408,9 @@ masked_chain_item <- function(
   }
   keep <- rlang::sym(v)
   call <- if (use_sel) {
-    case_call(wv, vm, if (is.null(default)) keep else dm, TRUE, sel_form$sel)
+    case_call(wv, vm, if (is.null(default)) keep else dm, TRUE, sel_form$sel, at = at)
   } else {
-    case_call(cm, vm, if (is.null(default)) keep else dm, select)
+    case_call(cm, vm, if (is.null(default)) keep else dm, select, at = if (select) at else NULL)
   }
   if (!is.null(guard)) {
     # the chain on the rows of the guard; the other rows keep their value
@@ -3436,6 +3441,11 @@ when_cond_build <- function(vals, sel) {
 
 gen_vec_select <- function(s, guard, cx) {
   an <- cx$an
+  at <- if (isTRUE(s$has_otherwise)) {
+    NULL
+  } else {
+    cg_at(s$line, s$span[["col"]] %||% s$col)
+  }
   bodies <- c(lapply(s$whens, `[[`, "body"), list(s$otherwise))
   all_assign <- all(vapply(
     bodies,
@@ -3475,7 +3485,8 @@ gen_vec_select <- function(s, guard, cx) {
           coerce_var_lang(deep_arith_final(gen_lang(a$value, cx), cx, guard, s$line), v, cx)
         },
         select = TRUE,
-        sel_form = if (!is.null(sel)) list(sel = sel, cache = wc)
+        sel_form = if (!is.null(sel)) list(sel = sel, cache = wc),
+        at = at
       )
       if (!is.null(item)) {
         add_stage(cx, "mutate", item)
@@ -3491,7 +3502,11 @@ gen_vec_select <- function(s, guard, cx) {
       v,
       cx
     )
-    add_stage(cx, "mutate", chain_all_item(v, conds, vals, default, guard, cx, select = TRUE))
+    add_stage(
+      cx,
+      "mutate",
+      chain_all_item(v, conds, vals, default, guard, cx, select = TRUE, at = at)
+    )
     return(invisible())
   }
   if (!is.null(sel)) {
@@ -4658,7 +4673,14 @@ gen_row_select <- function(s, cx) {
   other <- if (s$has_otherwise) {
     gen_row_stmt(s$otherwise, cx)
   } else {
-    list(rlang::call2("sas_rt_select_error", as.integer(s$line)))
+    list(rlang::call2(
+      "sas_rt_select_error",
+      .at = rlang::call2(
+        "c",
+        as.integer(s$line),
+        as.integer(s$span[["col"]] %||% s$col %||% NA_integer_)
+      )
+    ))
   }
   # the WHEN chain from the last clause up: `if (c1) {..} else if (c2) {..} else {..}`
   conds <- lapply(s$whens, when_cond_lang, sel = if (!is.null(sel)) rlang::sym(sel), cx = cx)

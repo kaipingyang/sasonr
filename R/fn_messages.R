@@ -23,7 +23,8 @@ fn_messages <- data.frame(
     "op.div_zero",
     "op.pow_invalid",
     "num.too_large",
-    "math.failed.summary"
+    "math.failed.summary",
+    "data.select_unmatched"
   ),
   severity = c(
     "NOTE",
@@ -44,7 +45,8 @@ fn_messages <- data.frame(
     "NOTE",
     "NOTE",
     "NOTE",
-    "NOTE"
+    "NOTE",
+    "ERROR"
   ),
   sets_error = c(
     TRUE,
@@ -65,7 +67,8 @@ fn_messages <- data.frame(
     TRUE,
     TRUE,
     TRUE,
-    FALSE
+    FALSE,
+    TRUE
   ),
   template = c(
     "Invalid argument to function {call}{at}.",
@@ -110,7 +113,8 @@ fn_messages <- data.frame(
     paste0(
       "Mathematical operations could not be performed. The result of the operation has ",
       "been set to a missing value."
-    )
+    ),
+    "Unsatisfied WHEN clause and no OTHERWISE clause{at}."
   ),
   wrap_indent = c(
     NA_integer_,
@@ -122,6 +126,7 @@ fn_messages <- data.frame(
     NA_integer_,
     NA_integer_,
     7L,
+    NA_integer_,
     NA_integer_,
     NA_integer_,
     NA_integer_,
@@ -152,7 +157,8 @@ fn_messages <- data.frame(
     FALSE,
     FALSE,
     FALSE,
-    FALSE
+    FALSE,
+    TRUE
   ),
   stringsAsFactors = FALSE
 )

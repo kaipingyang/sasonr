@@ -91,6 +91,7 @@ fn_sink_default_place <- function(id, line = NULL, col = NULL, n = 1L, at = c(li
 }
 
 fn_sink_default <- list(
+  engine = function() FALSE,
   error = function(note = NULL) {
     st <- fn_sink_default_state()
     st$err <- TRUE

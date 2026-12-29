@@ -17,6 +17,7 @@
 rt_reset <- function(rt = rt_diag()) {
   rt$err <- FALSE
   rt$stop_step <- FALSE
+  rt$allow_partial_stop <- FALSE
   rt$notes <- character()
   # the step wrote the last PDV dump allowed by ERRORS= (sas_rt_iter_dump())
   rt$errors_full <- FALSE
@@ -60,6 +61,7 @@ rt_reset <- function(rt = rt_diag()) {
 # while a session is bound.
 fn_sink_engine <- function() {
   list(
+    engine = function() TRUE,
     error = rt_error,
     event = fn_sink_event_engine,
     place = log_place,

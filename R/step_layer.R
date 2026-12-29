@@ -125,7 +125,7 @@ step_finish_outputs <- function(eng, step, tr, env, sc_empty) {
       function(nm) NROW(get0(nm, envir = eng$session$work, inherits = FALSE)) > 1L,
       logical(1)
     )
-    if (any(big)) {
+    if (any(big) && !isTRUE(rt$allow_partial_stop)) {
       step_restore_outputs(eng, tr$outputs)
       abort_unsupported(
         "an execution-time ERROR that stops a DATA step with more than one observation",

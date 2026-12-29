@@ -7,7 +7,7 @@
 \usage{
 sas_if_else(..., .else)
 
-sas_select(..., .x = NULL, .otherwise)
+sas_select(..., .x = NULL, .otherwise, .at = NULL)
 }
 \arguments{
 \item{...}{Branches: two-sided formulas \code{condition ~ value} (in the value
@@ -19,6 +19,9 @@ its branch, or one per row.}
 
 \item{.x}{The SELECT expression of the value form of \code{sas_select()};
 \code{NULL}: the left sides are conditions.}
+
+\item{.at}{The source place of the SELECT statement, \code{c(line, col)}; the
+unmatched-row ERROR reports it.}
 }
 \value{
 A vector with one value per row in the common type of the values;

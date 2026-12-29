@@ -218,8 +218,15 @@ sas_rt_rows_to_tibble <- function(rows, proto) {
 }
 
 #' @export
-sas_rt_select_error <- function(line) {
-  abort_runtime("no WHEN clause matched and there is no OTHERWISE", line)
+sas_rt_select_error <- function(line = NULL, col = NULL, .at = NULL) {
+  at <- .at %||% c(line, col)
+  .fn_sink$event("data.select_unmatched", at = at)
+  rt <- rt_diag()
+  rt$stop_step <- TRUE
+  # A SELECT ERROR stops at the first unmatched observation; what was written
+  # before it stays in the output data sets ("may be incomplete").
+  rt$allow_partial_stop <- TRUE
+  sas_rt_stop_step()
 }
 
 # The bound test of an iterative DO for an index `i` past the stop value

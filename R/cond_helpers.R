@@ -67,6 +67,8 @@
 #'   its branch, or one per row.
 #' @param .x The SELECT expression of the value form of `sas_select()`;
 #'   `NULL`: the left sides are conditions.
+#' @param .at The source place of the SELECT statement, `c(line, col)`; the
+#'   unmatched-row ERROR reports it.
 #' @param .else,.otherwise The value of the rows that no branch takes.
 #' @return A vector with one value per row in the common type of the values;
 #'   for data-frame branches a data frame (a tibble) with one column per
@@ -101,16 +103,16 @@ sas_if_else <- function(..., .else) {
 
 #' @rdname sas_if_else
 #' @export
-sas_select <- function(..., .x = NULL, .otherwise) {
+sas_select <- function(..., .x = NULL, .otherwise, .at = NULL) {
   q_other <- rlang::enquo(.otherwise)
-  cond_helper(list(...), q_other, parent.frame(), "sas_select", .x)
+  cond_helper(list(...), q_other, parent.frame(), "sas_select", .x, .at)
 }
 
 # The shared front of sas_if_else() and sas_select(): the arms (a condition
 # or WHEN values, and a value, each an expression and its environment), the
 # default (NULL: none) and, for sas_select(), the SELECT value `sel`
 # (NULL: the condition form).
-cond_helper <- function(dots, q_def, penv, fn, sel) {
+cond_helper <- function(dots, q_def, penv, fn, sel, at = NULL) {
   has_sel <- !is.null(sel)
   for (a in dots) {
     if (!rlang::is_formula(a, lhs = TRUE)) {
@@ -157,7 +159,7 @@ cond_helper <- function(dots, q_def, penv, fn, sel) {
       def <- sp$def
     }
   }
-  cond_run(arms, def, cs = case_scope(env), env, fn, has_sel, sel)
+  cond_run(arms, def, cs = case_scope(env), env, fn, has_sel, sel, at)
 }
 
 # An ELSE IF chain written as nested calls, `sas_if_else(c1 ~ v1, .else =
@@ -230,7 +232,7 @@ cond_is_if_else <- function(e) {
 # (each row in at most one subset per arm, one scatter per arm and column).
 # `cs` (case_scope()): where the columns to subset live, inside an outer
 # branch its number of rows and the variable it assigns.
-cond_run <- function(arms, def, cs, env, fn, has_sel, sel) {
+cond_run <- function(arms, def, cs, env, fn, has_sel, sel, at = NULL) {
   c1 <- NULL
   if (!has_sel && length(arms)) {
     ac <- arms[[1L]]$cond
@@ -309,17 +311,27 @@ cond_run <- function(arms, def, cs, env, fn, has_sel, sel) {
     rem <- integer()
   }
   if (length(rem) && fn == "sas_select") {
-    rlang::abort(
-      c(
-        "Unsatisfied WHEN clause and no OTHERWISE clause.",
-        i = paste0(
-          "No branch of `sas_select()` takes row ",
-          rem[1L],
-          " and `.otherwise` is not given."
-        )
-      ),
-      class = c("sasonr_select_unmatched", "sasonr_runtime_error", "sasonr_error")
-    )
+    if (is.null(at)) {
+      rlang::abort(
+        c(
+          "Unsatisfied WHEN clause and no OTHERWISE clause.",
+          i = paste0(
+            "No branch of `sas_select()` takes row ",
+            rem[1L],
+            " and `.otherwise` is not given."
+          )
+        ),
+        class = c("sasonr_select_unmatched", "sasonr_runtime_error", "sasonr_error")
+      )
+    }
+    .fn_sink$event("data.select_unmatched", at = at)
+    if (!isTRUE(.fn_sink$engine())) {
+      rec <- fn_message_record("data.select_unmatched", at)
+      rlang::abort(
+        fn_message_body(rec),
+        class = c("sasonr_select_unmatched", "sasonr_runtime_error", "sasonr_error")
+      )
+    }
   }
   if (length(rem)) {
     rlang::abort(

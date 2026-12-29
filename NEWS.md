@@ -1,5 +1,10 @@
 # sasonr (development version)
 
+* A SELECT group without OTHERWISE writes the error "Unsatisfied WHEN clause
+  and no OTHERWISE clause" with the SELECT's line and column. The vectorised
+  `sas_select()` and the row loop raise the same message-table event, and the
+  DATA step stops at the first unmatched observation, keeping the
+  observations written before it.
 * Vectorised DATA steps write their OUTPUT rows with `sas_data_output()`:
   the step runner binds the output recorder for the declared-input form and the
   program-path code, and a BY step passes its variables to `sas_data_step()`

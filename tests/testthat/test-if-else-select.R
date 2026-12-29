@@ -241,3 +241,38 @@ data b; set a; select (x); when (1) y = 1; when (2) y = 2; end; run;"
   expect_identical(r$work$b$y, c(1, 2))
   expect_false(grepl("sas_select(", ies_script(r), fixed = TRUE))
 })
+
+test_that("SELECT without OTHERWISE writes the SAS ERROR with the SELECT place", {
+  code <- paste(
+    "data have; input x; datalines;",
+    "1",
+    "2",
+    "3",
+    "; run;",
+    "data want; set have;",
+    "  select (x);",
+    "    when (1) y=1;",
+    "    when (2) y=2;",
+    "  end;",
+    "run;",
+    sep = "\n"
+  )
+  r <- suppressWarnings(sas_run(code, on_error = "sas"))
+  m <- msgs(r)
+  expect_true(
+    "ERROR: Unsatisfied WHEN clause and no OTHERWISE clause at line 7 column 3." %in%
+      m
+  )
+  expect_identical(r$work$want$y, c(1, 2))
+  expect_true(any(grepl("WORK.WANT may be incomplete", m, fixed = TRUE)))
+
+  code2 <- sub("select (x);", "select;", code, fixed = TRUE)
+  code2 <- sub("when (1) y=1;", "when (x=1) y=1;", code2, fixed = TRUE)
+  code2 <- sub("when (2) y=2;", "when (x=2) y=2;", code2, fixed = TRUE)
+  r2 <- suppressWarnings(sas_run(code2, on_error = "sas"))
+  expect_true(
+    "ERROR: Unsatisfied WHEN clause and no OTHERWISE clause at line 7 column 3." %in%
+      msgs(r2)
+  )
+  expect_identical(r2$work$want$y, c(1, 2))
+})
